@@ -1,0 +1,351 @@
+// Tests for bin/lib/gptaku-pypatch.mjs and hooks/gptaku-pypatch.mjs. Run from the repo root:
+//   node --test bin/lib/gptaku-pypatch.test.mjs
+// No real home: CLAUDE_CONFIG_DIR, CODEX_HOME and the banker config folder point into a temp dir. Python is a fake:
+// a Node script behind sh shims named python3, python and py, so "3.6 first in PATH, 3.12 later" runs on every box.
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, test } from 'node:test';
+import { symlinkSkip } from '../../scripts/test-fixtures/can-symlink.mjs';
+import { NEW, OLD, stateOf } from './gptaku-pypatch.mjs';
+
+const LIB = fileURLToPath(new URL('./gptaku-pypatch.mjs', import.meta.url));
+const HOOK = fileURLToPath(new URL('../../hooks/gptaku-pypatch.mjs', import.meta.url));
+const BANKER = fileURLToPath(new URL('../banker.js', import.meta.url));
+const base = mkdtempSync(join(tmpdir(), 'gptaku-pypatch-test-'));
+after(() => rmSync(base, { recursive: true, force: true }));
+let n = 0;
+
+// The shell runs py.sh and the shims; node cannot run a shebang shim on Windows, so these tests need a POSIX shell.
+const noSh = process.platform === 'win32' && 'Windows: node cannot start the sh shims that stand in for python3, python and py';
+
+// py.sh as gptaku-core 0.2.2 and 0.3.1 ship it (upstream fivetaku/gptaku_plugins, MIT), verbatim.
+const PY_SH = `#!/bin/sh
+# Run a hook script with a working Python 3 in UTF-8 mode.
+# On Windows \`python3\` is often the Microsoft Store stub (exits non-zero), and pipes
+# default to the legacy codepage (cp949), so try real interpreters and force -X utf8.
+script="$(dirname "$0")/$1"
+for p in python3 python "py -3"; do
+  ${OLD}
+    exec $p -X utf8 -B "$script"
+  fi
+done
+echo "gptaku-core: Python 3 not found" >&2
+exit 1
+`;
+const ROUTES = 'def pick(text):\n    if (m := text.strip()):\n        return m\n';
+const SCRIPT = 'import sys, json\nfrom routes import pick\njson.load(sys.stdin)\n';
+
+// The fake interpreter: answers the two version checks and runs a hook script, failing on := below 3.8 as Python does.
+const FAKE = join(base, 'fake-python.mjs');
+writeFileSync(FAKE, `import fs from 'node:fs';
+const [ver, ...rest] = process.argv.slice(2);
+const a = (rest[0] === '-3' ? rest.slice(1) : rest).filter((x, i, all) => all[i - 1] !== '-X');
+if (process.env.FAKE_PY_SLOW && !old0(ver)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_PY_SLOW));
+function old0(v) { const [x, y] = v.split('.').map(Number); return x < 3 || (x === 3 && y < 8); }
+const [maj, min] = ver.split('.').map(Number);
+const old = maj < 3 || (maj === 3 && min < 8);
+if (a[0] === '-c') {
+  if (/version_info\\[0\\] < 3/.test(a[1])) process.exit(maj < 3 ? 1 : 0);
+  if (/version_info < \\(3, 8\\)/.test(a[1])) process.exit(old ? 1 : 0);
+  process.exit(0);
+}
+const script = a.find((x) => !x.startsWith('-'));
+const dir = script.slice(0, Math.max(script.lastIndexOf('/'), 0));
+const text = fs.readFileSync(script, 'utf8') + (fs.existsSync(dir + '/routes.py') ? fs.readFileSync(dir + '/routes.py', 'utf8') : '');
+fs.readFileSync(0);
+if (old && text.includes(':=')) { process.stderr.write('  File "routes.py", line 2\\nSyntaxError: invalid syntax\\n'); process.exit(1); }
+process.exit(text.includes('raise SystemExit(3)') ? 3 : 0);
+`);
+
+/** A folder of shims: { python3: '3.6', python: '3.12' } -> sh scripts that run the fake at that version. */
+function shims(map) {
+  const d = join(base, `bin${n++}`);
+  mkdirSync(d);
+  for (const [name, ver] of Object.entries(map)) {
+    writeFileSync(join(d, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" ${ver} "$@"\n`);
+    chmodSync(join(d, name), 0o755);
+  }
+  return d;
+}
+
+const SYS_PATH = ['/usr/bin', '/bin'].join(delimiter);
+
+/** A fake home: Claude config with gptaku-core installed at the given versions. */
+function setup({ versions = ['0.3.1'], py = PY_SH, routes = ROUTES, router = SCRIPT, path: pathDirs } = {}) {
+  const home = join(base, `home${n++}`);
+  const claude = join(home, '.claude');
+  const cache = join(claude, 'plugins', 'cache', 'gptaku-plugins', 'gptaku-core');
+  const roots = versions.map((v) => {
+    const r = join(cache, v);
+    mkdirSync(join(r, 'hooks'), { recursive: true });
+    if (py !== null) { writeFileSync(join(r, 'hooks', 'py.sh'), py); chmodSync(join(r, 'hooks', 'py.sh'), 0o755); }
+    writeFileSync(join(r, 'hooks', 'routes.py'), routes);
+    writeFileSync(join(r, 'hooks', 'session_rule.py'), SCRIPT);
+    writeFileSync(join(r, 'hooks', 'router.py'), router);
+    return r;
+  });
+  mkdirSync(join(claude, 'plugins'), { recursive: true });
+  writeFileSync(join(claude, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    plugins: { 'gptaku-core@gptaku-plugins': [{ scope: 'user', installPath: roots.at(-1), version: versions.at(-1) }] },
+  }));
+  const PATH = [...(pathDirs ?? [shims({ python3: '3.6' }), shims({ python3: '3.12', python: '3.12' })]), SYS_PATH].join(delimiter);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: claude, CODEX_HOME: join(home, '.codex'), XDG_CONFIG_HOME: join(home, '.config'), APPDATA: join(home, 'AppData'), PATH };
+  delete env.BANKER_NO_GPTAKU_PATCH;
+  return { home, roots, env };
+}
+
+const run = (args, env, file = LIB) => spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env });
+const pySh = (root) => readFileSync(join(root, 'hooks', 'py.sh'), 'utf8');
+const hookRun = (root, script, env) => spawnSync('sh', ['hooks/py.sh', script], { cwd: root, input: '{"prompt":"hi"}', encoding: 'utf8', env });
+
+test('stateOf tells original, patched, applied by upstream and a different shape', () => {
+  assert.equal(stateOf(PY_SH), 'original');
+  assert.equal(stateOf(PY_SH.replace(OLD, NEW)), 'patched');
+  assert.equal(stateOf(PY_SH.replace(OLD, 'if $p -c "import sys; sys.exit(sys.version_info < (3, 9))"; then')), 'applied');
+  assert.equal(stateOf(PY_SH.replace(OLD, 'if $p -V; then')), 'different');
+  assert.equal(stateOf(`${PY_SH}${OLD}\n`), 'different', 'two sites is not the known shape');
+});
+
+test('3.6 first in PATH and 3.12 later: the hooks fail before, the patch makes both exit 0', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  assert.match(hookRun(root, 'session_rule.py', env).stderr, /SyntaxError/, 'the fixture reproduces the reported error');
+  const r = run([], env);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok  gptaku-core 0\.3\.1 py\.sh 패치 적용$/m);
+  assert.match(r.stdout, /결과: 실패 0건/);
+  assert.ok(pySh(root).includes(NEW));
+  assert.equal(readFileSync(join(root, 'hooks', 'py.sh.bankerbak'), 'utf8'), PY_SH, 'the original is kept');
+  assert.equal(statSync(join(root, 'hooks', 'py.sh')).mode & 0o777, 0o755, 'the execute bit stays');
+  assert.ok(!pySh(root).includes('\r'), 'line ends stay LF');
+  for (const s of ['session_rule.py', 'router.py']) {
+    const h = hookRun(root, s, env);
+    assert.equal(h.status, 0, h.stderr);
+    assert.doesNotMatch(h.stderr, /SyntaxError/);
+  }
+});
+
+test('already patched: nothing changes and it says so', { skip: noSh }, () => {
+  const { roots: [root], env } = setup({ py: PY_SH.replace(OLD, NEW) });
+  const r = run([], env);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /skip  gptaku-core 0\.3\.1 py\.sh 적용됨/);
+  assert.equal(pySh(root), PY_SH.replace(OLD, NEW));
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')));
+});
+
+test('upstream changed py.sh: a different shape or its own 3.8 check is left alone', { skip: noSh }, () => {
+  for (const [py, word] of [[PY_SH.replace(OLD, 'if $p -V >/dev/null 2>&1; then'), '모양 다름'], [PY_SH.replace('[0] < 3)', ' < (3, 9))'), '적용됨']]) {
+    const { roots: [root], env } = setup({ py });
+    const r = run([], env);
+    assert.equal(r.status, 0);
+    assert.match(r.stdout, new RegExp(`py\\.sh ${word}`));
+    assert.equal(pySh(root), py);
+  }
+});
+
+test('no Python 3.8 or later on PATH: not patched, setup-python is named', { skip: noSh }, () => {
+  const { roots: [root], env } = setup({ path: [shims({ python3: '3.6', python: '3.6', py: '3.6' })] });
+  const r = run([], env);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /Python 3\.8 이상 없음 .*setup-python/);
+  assert.equal(pySh(root), PY_SH);
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')));
+});
+
+test('gptaku-core not installed: no output, exit 0', () => {
+  const { env } = setup();
+  writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: {} }));
+  for (const args of [[], ['--check'], ['--revert']]) {
+    const r = run(args, env);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('a version without py.sh (0.1.x) is reported and left alone', () => {
+  const { env } = setup({ versions: ['0.1.1'], py: null });
+  assert.match(run([], env).stdout, /skip  gptaku-core 0\.1\.1 py\.sh 없음/);
+});
+
+test('revert puts the original back and removes the backup; a backup that differs is not written over', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  assert.equal(run([], env).status, 0);
+  let r = run(['--revert'], env);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /ok  gptaku-core 0\.3\.1 py\.sh 되돌림/);
+  assert.equal(pySh(root), PY_SH);
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')));
+  writeFileSync(join(root, 'hooks', 'py.sh.bankerbak'), 'an old original\n');
+  r = run(['--revert'], env);
+  assert.match(r.stdout, /패치가 없고 백업과 글이 달라 덮지 않음/);
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('a hook that still fails after the patch is rolled back and reported as a failure', { skip: noSh }, () => {
+  const { roots: [root], env } = setup({ router: `${SCRIPT}raise SystemExit(3)\n` });
+  const r = run([], env);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /fail  gptaku-core 0\.3\.1 검증 실패, 롤백함 \(router\.py: 종료 3\)/);
+  assert.equal(pySh(root), PY_SH);
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')), 'the backup this run made is gone');
+});
+
+test('every version folder next to the installed one is patched', { skip: noSh }, () => {
+  const { roots, env } = setup({ versions: ['0.2.2', '0.3.1'] });
+  const r = run([], env);
+  assert.equal(r.status, 0, r.stdout);
+  for (const root of roots) assert.ok(pySh(root).includes(NEW), root);
+});
+
+test('a py.sh that is a link is not written', { skip: symlinkSkip || noSh }, () => {
+  const { roots: [root], env } = setup({ py: null });
+  const outside = join(base, `outside${n++}.sh`);
+  writeFileSync(outside, PY_SH);
+  symlinkSync(outside, join(root, 'hooks', 'py.sh'));
+  const r = run([], env);
+  assert.match(r.stdout, /py\.sh 쓰지 않음 \(링크임\)/);
+  assert.equal(readFileSync(outside, 'utf8'), PY_SH);
+});
+
+test('--check changes nothing and names what an apply would do', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const r = run(['--check'], env);
+  assert.match(r.stdout, /need  gptaku-core 0\.3\.1 py\.sh 패치 필요/);
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('Codex: gptaku-core installed from a Codex marketplace gets the same patch', { skip: noSh }, () => {
+  const { env } = setup({ versions: ['0.1.1'], py: null });
+  const root = join(env.CODEX_HOME, 'plugins', 'cache', 'gptaku-plugins', 'gptaku-core', '0.3.1');
+  mkdirSync(join(root, 'hooks'), { recursive: true });
+  for (const [f, t] of [['py.sh', PY_SH], ['routes.py', ROUTES], ['session_rule.py', SCRIPT], ['router.py', SCRIPT]]) writeFileSync(join(root, 'hooks', f), t);
+  chmodSync(join(root, 'hooks', 'py.sh'), 0o755);
+  assert.match(run(['--check'], env).stdout, /need  Codex gptaku-core 0\.3\.1 py\.sh 패치 필요/);
+  const r = run([], env);
+  assert.match(r.stdout, /ok  Codex gptaku-core 0\.3\.1 py\.sh 패치 적용/);
+  assert.ok(pySh(root).includes(NEW));
+});
+
+test('the hook leaves a Codex install and old version folders to banker gptaku-patch', { skip: noSh }, () => {
+  const { roots: [old, cur], env } = setup({ versions: ['0.2.2', '0.3.1'] });
+  const r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /0\.3\.1 py\.sh 패치 적용/);
+  assert.ok(pySh(cur).includes(NEW));
+  assert.equal(pySh(old), PY_SH, 'the folder installed_plugins.json does not name is left to the command');
+});
+
+test('no hook scripts to run, or no sh: not patched', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  for (const f of ['session_rule.py', 'router.py']) rmSync(join(root, 'hooks', f));
+  assert.match(run([], env).stdout, /py\.sh 검증할 훅 스크립트 없음/);
+  assert.equal(pySh(root), PY_SH);
+  const s2 = setup();
+  const r = run([], { ...s2.env, PATH: shims({ python3: '3.12' }) }); // no sh, dirname or anything else on PATH
+  assert.match(r.stdout, /sh 가 PATH 에 없어 검증할 수 없음/);
+  assert.equal(pySh(s2.roots[0]), PY_SH);
+});
+
+test('an error while verifying leaves py.sh as it was (no unverified patch)', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  writeFileSync(join(root, 'hooks', 'py.sh.banker-new'), 'left by a killed run\n'); // a leftover is written over
+  const r = run([], { ...env, TMPDIR: join(base, 'no-such-dir'), TMP: join(base, 'no-such-dir'), TEMP: join(base, 'no-such-dir') });
+  assert.equal(r.status, 0, r.stdout);
+  assert.ok(pySh(root).includes(NEW));
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.banker-new')));
+});
+
+test('banker gptaku-patch runs the same tool, and unknown arguments get the usage line', () => {
+  const { env } = setup({ versions: ['0.1.1'], py: null });
+  assert.match(run(['gptaku-patch', '--check'], env, BANKER).stdout, /py\.sh 없음/);
+  const r = run(['gptaku-patch', '--nope'], env, BANKER);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /사용법: banker gptaku-patch/);
+});
+
+// ── the SessionStart hook ────────────────────────────────────────────────
+test('hook: patches once with one line, then stays quiet; BANKER_NO_GPTAKU_PATCH=1 does nothing', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  let r = run([], { ...env, BANKER_NO_GPTAKU_PATCH: '1' }, HOOK);
+  assert.equal(r.stdout, '');
+  assert.equal(pySh(root), PY_SH);
+  r = run([], env, HOOK);
+  assert.equal(r.status, 0);
+  assert.match(JSON.parse(r.stdout).systemMessage, /gptaku-core 0\.3\.1 py\.sh 패치 적용/);
+  assert.ok(pySh(root).includes(NEW));
+  r = run([], env, HOOK);
+  assert.equal(r.stdout, '', 'an applied patch is a quiet session');
+});
+
+test('a write that fails part way leaves py.sh as the original and says so', { skip: noSh || (process.getuid?.() === 0 && 'root writes into a read-only folder') }, () => {
+  const { roots: [root], env } = setup();
+  chmodSync(join(root, 'hooks'), 0o555);
+  try {
+    const r = run([], env);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /fail  gptaku-core 0\.3\.1 py\.sh 고치지 못함 \(EACCES\)\. py\.sh 는 원본 그대로/);
+    assert.equal(pySh(root), PY_SH);
+  } finally { chmodSync(join(root, 'hooks'), 0o755); }
+});
+
+test('hook: with no Python 3.8 it tells once, and patches in a later session once 3.12 is on PATH', { skip: noSh }, () => {
+  const { roots: [root], env } = setup({ path: [shims({ python3: '3.6', python: '3.6', py: '3.6' })] });
+  let r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /Python 3\.8 이상 없음 .*banker gptaku-patch/);
+  assert.doesNotMatch(r.stdout, /되돌리기/, 'nothing was patched, so no revert hint');
+  r = run([], env, HOOK);
+  assert.equal(r.stdout, '', 'told once');
+  r = run([], { ...env, PATH: [shims({ python3: '3.6' }), shims({ python: '3.12' }), SYS_PATH].join(delimiter) }, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /py\.sh 패치 적용/);
+  assert.ok(pySh(root).includes(NEW));
+});
+
+test('hook: a slow interpreter does not run it past its time; py.sh stays the original', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const t0 = Date.now();
+  const r = run([], { ...env, FAKE_PY_SLOW: '1300' }, HOOK);
+  const took = Date.now() - t0;
+  assert.equal(r.status, 0);
+  assert.ok(took < 4500, `the hook took ${took} ms`);
+  assert.equal(pySh(root), PY_SH, 'not patched without a finished check');
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.banker-new')));
+  assert.match(JSON.parse(r.stdout).systemMessage, /시간 안에 확인하지 못해 고치지 않음.*banker gptaku-patch 로 다시/, 'told once');
+  const t1 = Date.now();
+  const again = run([], { ...env, FAKE_PY_SLOW: '1300' }, HOOK);
+  assert.equal(again.stdout, '', 'put off for a day: quiet');
+  assert.ok(Date.now() - t1 < 2000, 'and the next session does not spend the time again');
+});
+
+test('a Python 3.8 that answers too slowly is not called missing', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const r = run([], { ...env, FAKE_PY_SLOW: '2500' });
+  assert.match(r.stdout, /Python 이 1\.5초 안에 답하지 않음/);
+  assert.doesNotMatch(r.stdout, /3\.8 이상 없음/);
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('hook: a failure is told once for that py.sh and not tried again', { skip: noSh }, () => {
+  const { roots: [root], env } = setup({ router: `${SCRIPT}raise SystemExit(3)\n` });
+  let r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /검증 실패, 롤백함/);
+  assert.equal(pySh(root), PY_SH);
+  r = run([], env, HOOK);
+  assert.equal(r.stdout, '');
+  writeFileSync(join(root, 'hooks', 'router.py'), SCRIPT); // a new py.sh text or a fixed hook is tried again only when py.sh changes
+  writeFileSync(join(root, 'hooks', 'py.sh'), `${PY_SH}# new\n`);
+  r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /패치 적용/);
+});
+
+test('hook: no gptaku-core and no installed_plugins.json are quiet, exit 0', () => {
+  const { env } = setup();
+  rmSync(join(env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json'));
+  const r = run([], env, HOOK);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+});

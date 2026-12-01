@@ -726,7 +726,7 @@ try {
   // update-checkin.mjs are standalone scripts update-notify.mjs spawns detached (never declared in
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
-    'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
+    'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
     'progress-fallback.mjs'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
@@ -780,6 +780,7 @@ try {
     path.join('skills', 'omc-patch', 'scripts', 'drm-progress.test.mjs'),
     path.join('skills', 'omc-patch', 'scripts', 'hud-payload.test.mjs'),
     path.join('skills', 'omc-patch', 'scripts', 'ctx-guard.test.mjs'),
+    path.join('bin', 'lib', 'gptaku-pypatch.test.mjs'),
     path.join('skills', 'remains', 'scripts', 'boxes.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-ledger.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),
@@ -1712,8 +1713,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     + fs.readFileSync(path.join(root, 'hooks', 'update-notify.mjs'), 'utf8');
   ok(/from: 'humanizer\/scripts', to: 'presentation-graphic-gen\/scripts', files: \['consensus\.mjs', 'apply-fix\.mjs'\]/.test(adapterSrc)
      && hzDocs.every((t) => /"modelCheck": "none"/.test(t))
-     && /hooks\/retired-notify\.mjs/.test(claudeStarts) && !/retired/.test(codexHookText),
-     'humanizer-share: consensus.mjs and apply-fix.mjs are humanizer\'s copies in presentation-graphic-gen, both Codex procedures set modelCheck none, and the retired-plugin notice is a Claude-only hook no Codex hook reaches');
+     && /hooks\/retired-notify\.mjs/.test(claudeStarts) && !/retired/.test(codexHookText)
+     && /hooks\/gptaku-pypatch\.mjs/.test(claudeStarts) && !/gptaku/.test(codexHookText),
+     'humanizer-share: consensus.mjs and apply-fix.mjs are humanizer\'s copies in presentation-graphic-gen, both Codex procedures set modelCheck none, and the retired-plugin notice and the gptaku-core py.sh patch are Claude-only hooks no Codex hook reaches');
 } catch (e) {
   console.error('HARNESS ERROR:', e.message);
   failures++;

@@ -26,6 +26,8 @@ const CASES = {
   "codex/skills/ralph/scripts/gate-evidence.mjs": {},
   "codex/skills/ralph/scripts/ralph-state.mjs": {},
   "codex/skills/teamwork/scripts/teamwork.mjs": {},
+  "bin/lib/gptaku-pypatch.mjs": {},
+  "hooks/gptaku-pypatch.mjs": HOOK,
   "hooks/obsidize-hook.mjs": HOOK,
   "hooks/ralph-continue-codex.mjs": HOOK,
   "hooks/retired-notify.mjs": HOOK,
