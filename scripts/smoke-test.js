@@ -778,6 +778,8 @@ try {
     path.join('skills', 'omc-patch', 'scripts', 'omc-patch.test.mjs'),
     path.join('skills', 'omc-patch', 'scripts', 'probe-pm.test.mjs'),
     path.join('skills', 'omc-patch', 'scripts', 'drm-progress.test.mjs'),
+    path.join('skills', 'omc-patch', 'scripts', 'hud-payload.test.mjs'),
+    path.join('skills', 'omc-patch', 'scripts', 'ctx-guard.test.mjs'),
     path.join('skills', 'remains', 'scripts', 'boxes.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-ledger.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),

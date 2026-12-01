@@ -1,6 +1,6 @@
 ---
 name: omc-patch
-description: "Claude Code 의 OMC 를 다룸(Codex 에서 실행해도 같음). OMC 플러그인이 자동 업데이트된 뒤 사라진 훅 패치를 활성 버전에 다시 적용하고 OMC 마켓플레이스 자동 업데이트를 막음. 옛 킷이 남긴 헬퍼 자리 결함(project-memory 꺼짐)도 찾아 고침. 망분리 DRM 이 .txt 를 암호화하면 OMC ralph 진행 기록을 .md 로 만드는 패치도 동의를 받고 적용. 진단, 적용, 검증, 되돌리기. 'omc-patch'/'OMC 패치'/'OMC 업데이트 뒤 패치'/'훅 timed out'/'훅 프로세스 누적'/'PC 느려짐'/'project-memory 안 됨'/'DRM progress' 시 사용."
+description: "Claude Code 의 OMC 를 다룸(Codex 에서 실행해도 같음). OMC 플러그인이 자동 업데이트된 뒤 사라진 훅 패치를 활성 버전에 다시 적용하고 OMC 마켓플레이스 자동 업데이트를 막음. 옛 킷이 남긴 헬퍼 자리 결함(project-memory 꺼짐)도 찾아 고침. 망분리 DRM 이 .txt 를 암호화하면 OMC ralph 진행 기록을 .md 로 만드는 패치도 동의를 받고 적용. OMC HUD 의 payload 추정 계산과 ctx 사용률로 compact 를 요구하는 훅 경고도 각각 동의를 받고 끔. 진단, 적용, 검증, 되돌리기. 'omc-patch'/'OMC 패치'/'OMC 업데이트 뒤 패치'/'훅 timed out'/'훅 프로세스 누적'/'PC 느려짐'/'project-memory 안 됨'/'DRM progress'/'payload est'/'compact 경고' 시 사용."
 argument-hint: "[check | revert]"
 ---
 
@@ -16,6 +16,11 @@ OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 �
 - `hooks.json` 의 `PostToolUse` 훅을 제거한다.
 
 추가로 OMC 마켓플레이스 저장소의 `origin` 을 `omc-pinned://<원래 URL>` 로 바꿔 자동 업데이트를 막는다.
+
+동의를 받을 때만 하는 패치가 셋 더 있다. 각각 따로 묻고 따로 판정한다.
+- DRM 대응 패치(`scripts/drm-progress.mjs`): ralph 진행 기록을 `.md` 로
+- HUD payload 추정 끄기(`scripts/hud-payload.mjs`): 상태표시줄마다 세션 기록을 읽는 `payload est` 계산을 멈춤
+- ctx 경고 훅 끄기(`scripts/ctx-guard.mjs`): context 사용률로 `/compact` 를 요구하거나 경고하는 훅 세 곳을 끔
 
 ## 헬퍼 자리 결함
 
@@ -64,6 +69,96 @@ OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 �
 - 훅 패치의 1단계가 멈추는 결과(적용하지 않고 보고하는 행)여도 DRM 대응 패치는 따로 판정한다. 두 패치는 서로 다른 파일을 고친다.
 
 - Codex 에서 적용과 되돌리기는 훅 패치와 같이 샌드박스 밖 실행 승인이 필요하다(`규칙` 절).
+
+## 자리 패치 공통 규칙 (HUD payload, ctx 경고)
+
+아래 두 패치는 `scripts/site-patch.mjs` 엔진을 함께 쓴다. 규칙은 DRM 대응 패치와 같다.
+- 바꿀 자리가 파일마다 정확히 하나일 때만 고친다. 0개나 2개 이상이면 고치지 않고 `처음 보는 모양 (바꿀 자리 N개, ...)` 으로 알린다.
+- 파일이 여럿이면 모두 바꾸거나 하나도 바꾸지 않는다. 고친 코드가 `node --check` 를 통과하지 못하면 이번에 고친 파일을 모두 원본으로 되돌리고, 이번에 만든 백업도 지운다.
+- 다시 실행해도 결과가 같다. 이미 바뀐 자리는 `이미 적용됨` 으로 건너뛴다.
+- 링크로 플러그인 폴더 밖을 가리키거나 일반 파일이 아닌 대상, 링크인 백업 자리에는 쓰지 않는다(`쓰지 않음 (...)`).
+- 바꿀 코드 둘레도 본다(`모양 확인 자리`). 바꾼 값을 받는 코드가 아는 모양이 아니면 `모양 확인 실패` 로 고치지 않는다.
+- 되돌리기는 백업을 덮어쓰지 않는다. 바꾼 글만 원래 글로 되바꾸고 백업을 지운다. 같은 파일을 훅 패치가 함께 고쳤어도 훅 패치는 남는다.
+- 처음 보는 판
+  - 도구에 적힌 확인한 판(5.6.1, 5.7.1, 5.7.4, 5.7.5, 5.8.4, 5.8.8, 5.8.9) 밖이면 `--check` 가 `처음 보는 판` 과 바꿀 자리, 모양 확인 자리의 줄 번호와 글을 보인다. 결과 줄은 `결과: 처음 보는 판이라 적용 전에 위의 자리 줄을 확인해야 합니다.` 다.
+  - 그 줄을 읽고 확인한다. 바꿀 자리가 이 절의 표에 적힌 호출이고, 모양 확인 자리가 표의 글이면 맞다.
+  - 맞으면 사용자에게 그 줄을 보이고 적용 동의를 받은 뒤 `--accept-version <그 판>` 으로 적용한다. 그 판 이름이 아니면 도구가 거부한다.
+  - 줄이 다르면 적용하지 않고 그 줄을 그대로 보고한다.
+- 판이 바뀌면 새 판에는 패치가 없다.
+  - 활성 판에 적용하면 `~/.claude/omc-local-patches/<hud-payload|ctx-guard>.json` 에 판과 시각을 남긴다. 다른 폴더를 `--root` 로 준 적용은 남기지 않는다.
+  - `--check` 는 기록의 판이 지금 판과 다르고 지금 판에 패치가 없으면 `[!] 다른 판(X)에 적용한 이력이 있음. 지금 판(Y)에는 없음.` 을 낸다.
+  - 기록의 판이 지금 판과 같은데 패치가 없으면 `[!] 이 판(X)에 적용한 기록이 있는데 지금은 패치가 없음.` 을 낸다. 다른 도구(훅 패치 되돌리기 등)가 파일을 원본으로 되돌린 경우다.
+  - 인자 없는 `--revert` 는 이 기록을 지운다.
+  - `--check --root <폴더>` 는 그 폴더를 `(지정)` 으로 적고 기록과 비교하지 않는다.
+
+| `--check` 의 결과 줄 | 다음 |
+|---|---|
+| `결과: 적용되지 않았습니다.` | 아래 언제 묻나 조건이면 2단계에서 묻는다 |
+| `결과: 처음 보는 판이라 적용 전에 위의 자리 줄을 확인해야 합니다.` | 위의 처음 보는 판 절차 |
+| `결과: 적용된 상태입니다.` | 할 일 없음 |
+| `결과: 이 판에는 바꿀 코드가 없어 할 일이 없습니다.` | 할 일 없음 |
+| `결과: 파일 중 일부가 없어 고치지 않습니다. ...` | 묻지 않고 그 줄과 `없음` 줄을 보고 |
+| `결과: 고칠 수 없는 파일이 있습니다. ...` | 묻지 않고 위의 `[!]` 줄과 `처음 보는 모양` 줄을 그대로 보고 |
+| `결과:` 줄 없이 `[!] 활성 OMC 판을 installed_plugins.json 에서 찾지 못함` | 훅 패치 1단계의 `활성 버전을 확인하지 못했습니다.` 와 같이 다룬다 |
+
+- 두 패치는 훅 패치와 DRM 대응 패치와 따로 판정한다. 훅 패치가 멈추는 결과여도 따로 묻는다.
+- Codex 에서 적용과 되돌리기는 훅 패치와 같이 샌드박스 밖 실행 승인이 필요하다.
+
+## HUD payload 추정 끄기 (동의할 때만)
+
+- OMC 5.x HUD 는 상태표시줄을 그릴 때마다 `dist/hud/index.js` 에서 `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 로 세션 기록 파일을 읽는다. 22MB 를 넘으면 `[!] payload est ~N MB / 32 MB` 경고를 그린다.
+- 이 값은 기록 파일 바이트를 센 것이라 실제 요청의 2.5~3배로 나온다(실측: OMC 26MB 일 때 payload-mon PL 11.4MB).
+- 설정으로는 끌 수 없다. `hud-config.json` 의 `layout.detail` 에서 `payloadWarning` 을 빼거나 `setup-omc-hud` 래퍼가 그 줄을 지워도 표시만 숨고, 기록 파일 읽기는 계속된다.
+- `scripts/hud-payload.mjs` 가 그 호출을 `null /* omc-patch: hud-payload off */` 로 바꿔 계산 자체를 멈춘다. 원본은 `dist/hud/index.js.omcbak` 다.
+- 고치는 판은 상태표시줄이 HUD 를 실제로 불러오는 판이다. 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)는 `installed_plugins.json` 을 보지 않고 `OMC_PLUGIN_ROOT`, 플러그인 캐시에서 `dist/hud/index.js` 가 있는 가장 높은 판, 마켓플레이스 사본 순서로 고른다. 도구도 같은 규칙을 쓴다.
+  - `--check` 와 적용은 `상태표시줄이 HUD 를 불러오는 판: <폴더>` 줄을 낸다. 그 판의 줄은 `(상태표시줄)` 로 표시된다.
+  - 활성 판과 다르면 `[!] 활성 판(...)과 다름. 상태표시줄이 쓰는 판을 고침` 이 함께 나온다. 활성 판에 HUD 빌드가 없거나, 캐시에 더 높은 판이 남은 경우다. 보고에 적는다.
+
+  | 파일 | 바꾸는 것 | 모양 확인 자리 |
+  |---|---|---|
+  | `dist/hud/index.js` | `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 를 `null` 로 | `dist/hud/elements/context-warning.js` 의 `if (!payloadEstimate` (null 이면 경고 줄을 그리지 않음) |
+
+- HUD 의 다른 줄(ctx, 모델, 사용량, 에이전트 등)은 그대로다.
+- `setup-omc-hud` 래퍼와 함께 쓸 때
+  - 래퍼(`omc-hud-custom.mjs`)는 PL 을 알면 OMC 의 `payload est` 줄을 지우고, payload-mon 모듈이 잰 PL 값으로 자기 경고를 낸다. PL 이 32 MiB 의 70% 이상이면 `[!] payload ~N MB / 32 MB`, 85% 이상이면 `[!!] ...` 줄을 그린다.
+  - 이 패치는 OMC 의 추정만 끈다. 래퍼의 PL 칸과 PL 기준 경고는 payload-mon 모듈을 쓰므로 그대로 동작한다.
+  - 래퍼가 PL 을 모르면(payload-mon 모듈을 찾지 못함) OMC 의 줄을 그대로 두던 자리라, 패치 뒤에는 payload 경고가 없다. 래퍼 없이 OMC HUD 만 쓰는 PC 도 같다. PL 기준 경고가 필요하면 `setup-omc-hud` 를 안내한다.
+- HUD 의 ctx 경고 줄(`[!] ctx N% >= M% threshold - run /compact`)은 훅이 아니라 HUD 요소라 이 패치 밖이다. 숨기려면 `hud-config.json` 의 `contextLimitWarning.threshold` 를 고친다.
+- `hud-config.json` 에서 숨긴 경우
+  - `--check` 끝의 `hud-config:` 줄이 상태를 알린다. `hud-config: 설정 없음`, `hud-config: 숨김 없음` 이면 할 일 없음.
+  - `hud-config: payloadWarning 숨김 (...)` 이면 전에 `layout.detail` 에서 `payloadWarning` 을 빼 표시만 숨긴 상태다. 그 아래 `되돌릴 백업: <경로>` 줄은 숨기지 않은 백업(`hud-config.json.bak-*`, `setup-omc-hud` 가 만든 `hud-config.json.backup.<시각>`)이고 새것부터 나온다.
+  - 2단계에서 원래대로 되돌릴지 함께 묻는다. 패치를 적용하면 계산이 멈추므로 숨김은 그대로 두어도 된다.
+  - 되돌리기를 고르면 `--restore-config '<백업 경로>'` 를 실행한다. `layout` 만 그 백업대로 바꾸고 다른 키는 지금 값 그대로다. 바꾸기 전 파일은 `hud-config.json.bak-omc-patch-<시각>` 으로 남기고 `바꾸기 전 파일을 남김` 줄로 알린다.
+  - `hud-config: settings.json 의 omcHud.layout.detail 이 payloadWarning 을 숨김` 줄이 있으면 OMC 가 `hud-config.json` 보다 먼저 보는 `settings.json` 의 `omcHud` 에서 숨긴 상태다. 이 도구는 `settings.json` 을 고치지 않는다. 되돌리려면 사용자가 그 배열에 `payloadWarning` 을 넣게 안내한다.
+  - `되돌릴 백업 없음` 이면 그 사실만 알리고, 원하면 사용자가 `layout.detail` 에 `payloadWarning` 을 직접 넣게 안내한다.
+  - `hud-config: 읽지 못함 (...)` 이면 그 줄을 그대로 보고한다.
+
+언제 묻나
+- 사용자가 `payload est` 경고, HUD payload, 이 패치를 말했을 때
+- 1단계의 `hud-config:` 줄이 `payloadWarning 숨김` 일 때
+- 고칠 판은 `패치 필요` 인데 `다른 판(...)에 적용한 이력이 있음`, `이 판(...)에 적용한 기록이 있는데` 줄이나 다른 판의 `적용됨` 줄이 있을 때
+- 위가 아니면 묻지 않는다. 처음 보는 판의 절차도 이 조건일 때만 한다.
+
+## ctx 경고 훅 끄기 (동의할 때만)
+
+- OMC 훅 세 곳이 context 사용률을 재서 `/compact` 를 요구하거나 경고한다. `scripts/ctx-guard.mjs` 가 세 곳의 사용률을 0 으로 읽게 바꿔 경고와 차단만 멈춘다.
+
+  | 파일 | 훅 | 끄는 것 | 바꾸는 것 |
+  |---|---|---|---|
+  | `scripts/context-guard-stop.mjs` | Stop | 75% 이상이면 정지를 막고 `Run /compact immediately` | `(await resolveContextPercent(data, transcriptPath, data.cwd)) ?? 0` 의 호출을 `0` 으로 |
+  | `scripts/post-tool-verifier.mjs` | PostToolUse | 70%, 90% 에서 `Plan a /compact soon`, `Run /compact now` | `await maybeBuildPreemptiveCompactionMessage(toolName, data, directory)` 를 `''` 로 |
+  | `scripts/lib/pre-tool-enforcer-preflight.mjs` | PreToolUse(Task) | 72% 이상이면 에이전트 띄우기를 막고 `run /compact now` | `estimateContextPercent(transcriptPath)` 를 `0` 으로 |
+
+- 모양 확인 자리는 각 파일의 `if (pct >= THRESHOLD)`, `messages.filter(Boolean)`, `if (contextPercent < threshold) return null;` 다.
+- 훅의 다른 일(정지 처리와 모드 이어가기, 도구 뒤 안내, 에이전트 규칙)은 그대로다. Claude Code 자신의 자동 compaction 과 context 한도 정지도 그대로다.
+- 원본은 `<파일>.omcbak-ctx` 다. `post-tool-verifier.mjs` 는 훅 패치도 고치는 파일이라 훅 패치의 `.omcbak` 과 이름을 나눴다.
+- 훅 패치는 `hooks.json` 에서 PostToolUse 훅을 빼므로, 훅 패치가 적용된 동안 `post-tool-verifier.mjs` 는 돌지 않는다. 그래도 세 파일을 함께 고친다. 훅 패치를 되돌리면 그 훅이 다시 돈다.
+- 훅 스크립트는 호출마다 새로 읽으므로 적용은 바로 반영된다.
+
+언제 묻나
+- 사용자가 ctx 경고, compact 요구, 이 패치를 말했을 때
+- 활성 판은 `패치 필요` 인데 `다른 판(...)에 적용한 이력이 있음`, `이 판(...)에 적용한 기록이 있는데` 줄이나 다른 판의 `적용됨` 줄이 있을 때
+- 위가 아니면 묻지 않는다. 처음 보는 판의 절차도 이 조건일 때만 한다.
 
 ## 인자
 
@@ -123,7 +218,7 @@ OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 �
 
 ## 절차
 
-스크립트는 `<이 스킬 디렉터리 절대경로>/scripts/` 의 `omc-patch.mjs` 와 `probe-pm.mjs` 다. Node 18 이상과 `git` 이 필요하다.
+스크립트는 `<이 스킬 디렉터리 절대경로>/scripts/` 의 `omc-patch.mjs` 와 `probe-pm.mjs` 다. 동의를 받는 패치는 `drm-progress.mjs`, `hud-payload.mjs`, `ctx-guard.mjs` 이고, 뒤의 둘은 같은 폴더의 `site-patch.mjs` 를 불러 쓴다. Node 18 이상과 `git` 이 필요하다.
 활성 플러그인 폴더(아래 `R`, `$r`)는 명령마다 다시 구한다. 명령마다 새 셸일 수 있다.
 
 bash:
@@ -172,6 +267,14 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
   ```
 
   결과 줄은 `DRM 대응 패치` 절의 표대로 다룬다. 훅 패치의 `결과:` 줄과 따로 판정한다.
+- HUD payload 추정 끄기와 ctx 경고 훅 끄기도 진단한다. 읽기만 한다.
+
+  ```bash
+  node "<이 스킬 디렉터리 절대경로>/scripts/hud-payload.mjs" --check
+  node "<이 스킬 디렉터리 절대경로>/scripts/ctx-guard.mjs" --check
+  ```
+
+  결과 줄은 `자리 패치 공통 규칙` 절의 표대로, 각각 따로 판정한다. `hud-payload.mjs` 의 `hud-config:` 줄은 `HUD payload 추정 끄기` 절대로 다룬다. `[!] 다른 판(...)에 적용한 이력이 있음` 줄이 있으면 보고에 적는다.
 - 인자가 `check` 이면 여기서 결과만 보고하고 끝낸다.
 
 ### 2. 확인 (적용 전 필수)
@@ -184,7 +287,10 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
   - 적용할 항목도 있으면 답은 셋이다. 지우고 적용(승인한 파일을 지운 뒤 3단계로, 적용은 실패 0건), 남기고 적용(3단계로, 그 줄 하나가 실패로 남아 `실패 1건`), 적용하지 않음(여기서 끝냄).
   - 1단계 결과가 위 표의 `PINNED` 줄이면 적용할 항목이 없다. 적용은 묻지 않고 지울지 남길지만 묻는다. 어느 쪽이든 그 뒤 4단계로 건너뛴다.
 - DRM 대응 패치를 물을 조건이면(`DRM 대응 패치` 절) 따로 묻는다. "DRM 대응: OMC ralph 의 `progress.txt` 를 `progress.md` 로 만들도록 패치할까요?" 훅 패치만 승인하고 이것은 거절할 수 있다. 훅 패치가 모두 적용된 상태여도 이 질문은 한다.
-- 승인이 없으면 적용하지 않는다.
+- HUD payload 추정 끄기를 물을 조건이면 따로 묻는다. "HUD payload 추정 끄기: OMC HUD 가 상태표시줄마다 세션 기록을 읽어 `payload est` 를 계산하는 호출을 멈출까요? `setup-omc-hud` 래퍼의 PL 경고는 그대로입니다." `hud-config: payloadWarning 숨김` 이었으면 `되돌릴 백업` 경로를 보이고, `layout` 을 그 백업대로 되돌릴지도 함께 묻는다.
+- ctx 경고 훅 끄기를 물을 조건이면 따로 묻는다. "ctx 경고 끄기: OMC 훅이 context 사용률로 `/compact` 를 요구하거나 경고하는 세 곳(Stop 차단, 도구 뒤 경고, 에이전트 띄우기 차단)을 끌까요? Claude Code 의 자동 compaction 은 그대로입니다."
+- 처음 보는 판이면 두 질문에 `--check` 가 보인 자리 줄을 함께 보인다(`자리 패치 공통 규칙` 절).
+- 질문마다 따로 승인하거나 거절할 수 있다. 승인이 없으면 적용하지 않는다.
 
 ### 3. 적용
 
@@ -229,7 +335,24 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
 
    - `완료. 실패 0건.` 을 확인한다. 실패가 있으면 멈추고 출력을 그대로 보고한다. 이때 세 파일은 바뀌지 않았거나 원본으로 되돌아가 있다.
 
-### 4. 검증 (다섯 가지 모두. DRM 대응 패치를 했으면 여섯)
+4. HUD payload 추정 끄기를 승인받았으면 적용한다. 처음 보는 판이면 끝에 `--accept-version '<판>'` 을 붙인다.
+
+   ```bash
+   node "<이 스킬 디렉터리 절대경로>/scripts/hud-payload.mjs"
+   ```
+
+   - `완료. 실패 0건.` 을 확인한다. 실패가 있으면 멈추고 출력을 그대로 보고한다. 파일은 바뀌지 않았거나 원본으로 되돌아가 있다.
+   - `hud-config.json` 되돌리기도 승인받았으면 `node "<이 스킬 디렉터리 절대경로>/scripts/hud-payload.mjs" --restore-config '<백업 경로>'` 를 실행하고 `결과: hud-config.json 의 layout 을 백업대로 되돌렸습니다.` 를 확인한다.
+
+5. ctx 경고 훅 끄기를 승인받았으면 적용한다. 처음 보는 판이면 끝에 `--accept-version '<판>'` 을 붙인다.
+
+   ```bash
+   node "<이 스킬 디렉터리 절대경로>/scripts/ctx-guard.mjs"
+   ```
+
+   - `완료. 실패 0건.` 을 확인한다. 실패가 있으면 멈추고 출력을 그대로 보고한다. 세 파일은 바뀌지 않았거나 원본으로 되돌아가 있다.
+
+### 4. 검증 (다섯 가지 모두. 동의받은 패치마다 하나씩 더)
 
 1. 다시 진단한다. `결과: 모두 적용된 상태입니다.` 가 나와야 하고, 활성 버전에 `헬퍼 자리 결함` 줄이 없어야 한다. 사용자가 `PINNED` 를 남기기로 했으면 `결과: 고정 기록(PINNED)의 옛 URL 칸이 이 도구로 지울 수 없는 곳에 있습니다.` 나 `결과: 고정 기록(PINNED)을 확인하지 못했습니다.` 와 그 `[!]` 줄이 나오는 것은 정상이다. 나머지 검증을 계속한다.
 
@@ -310,11 +433,30 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
 
 6. DRM 대응 패치를 적용했으면 `drm-progress.mjs --check` 가 `결과: 적용된 상태입니다.` 를 내야 한다.
 
+7. HUD payload 추정 끄기를 적용했으면 두 가지를 확인한다.
+   - `hud-payload.mjs --check` 가 `결과: 적용된 상태입니다.` 를 낸다.
+   - 패치한 판의 HUD 를 실제 세션 기록으로 한 번 그린다. 기록을 주지 않으면 `~/.claude/projects` 에서 가장 최근 세션 기록을 쓴다. 지금 세션의 기록 경로를 알면 그것을 준다.
+
+     ```bash
+     node "<이 스킬 디렉터리 절대경로>/scripts/hud-payload.mjs" --render
+     ```
+
+     - 도구가 세 번 그린다: OMC HUD 를 실제 기록으로, `settings.json` 의 상태표시줄 명령을 실제 기록으로, OMC HUD 를 23MB 가짜 기록(OMC 경고 기준 22MB 를 넘음)으로.
+     - OMC HUD 는 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)로 그린다(`OMC HUD (로더)` 줄). 로더가 실제로 불러오는 판을 타므로, 패치가 다른 판에 들어갔으면 가짜 기록 줄에 `payload est` 가 나와 실패한다. 로더가 없으면 고친 판의 `dist/hud/index.js` 를 그린다.
+     - 가짜 기록은 패치 전이면 `payload est` 줄이 나오는 크기라 실제 기록이 작아도 패치를 확인한다. 다만 `settings.json` 이나 `hud-config.json` 이 `payloadWarning` 을 숨기면 패치 전에도 줄이 나오지 않는다. 그때 도구가 `참고:` 줄로 알리며, 패치는 `--check` 의 결과 줄로 판정한다.
+     - 줄마다 `종료 0, payload est 줄 0, ctx 있음` 이어야 한다. 상태표시줄 명령이 `setup-omc-hud` 래퍼(`omc-hud-custom`)이고 그 래퍼가 payload-mon 모듈 사본(`payload-mon/payload-size.mjs`, 래퍼 곁이나 `~/.claude/hud/`)을 가졌으면 `PL 있음` 도 있어야 한다. 사본이 없으면 래퍼가 PL 칸을 그리지 않으므로 `참고:` 줄로만 알리고 판정에 넣지 않는다. `결과: payload est 줄이 없고 HUD 가 그려집니다.` 와 종료 코드 0 이면 통과다.
+     - 그리는 동안 OMC 가 남기는 상태는 임시 폴더(`OMC_STATE_DIR`)에 두고 끝나면 지운다.
+     - `결과: payload est 줄이 남았거나 ...` 면 위 줄을 그대로 보고하고 멈춘다. HUD 는 상태표시줄 명령이 돌 때마다 파일을 새로 읽으므로 재시작 없이 반영된다.
+8. ctx 경고 훅 끄기를 적용했으면 `ctx-guard.mjs --check` 가 `결과: 적용된 상태입니다.` 를 내야 한다.
+
 ### 5. 보고
 
 - 활성 버전, 패치 건수, 헬퍼 자리 결함 처리 여부, PostToolUse 제거 목록, 고정 상태, project-memory 확인 결과
 - `PINNED` 줄이 있었으면 어떻게 했는지(지운 경로, 또는 남긴 기록과 그 경로. 다른 이름이 있던 기록은 다른 이름의 경로)
 - DRM 대응 패치를 했으면 그 결과. 이미 있는 `.omc/progress.txt` 는 그대로 남고 새 진행 기록은 `.omc/progress.md` 에 생긴다는 점
+- HUD payload 추정 끄기를 했으면 `--render` 의 세 줄과 결과, `hud-config.json` 을 되돌렸는지
+- ctx 경고 훅 끄기를 했으면 그 결과. Claude Code 의 자동 compaction 은 그대로라는 점
+- 두 패치는 OMC 판이 바뀌면 사라진다. 판이 바뀐 뒤 이 스킬을 다시 돌리면 1단계가 `다른 판(...)에 적용한 이력이 있음` 으로 알린다는 점
 - 훅 스크립트 패치는 바로 적용된다. 훅이 호출될 때마다 파일을 새로 읽기 때문이다.
 - PostToolUse 제거는 `hooks.json` 변경이라 각 세션을 다시 시작해야 적용된다.
 - Windows 에서 이미 쌓인 커널 풀은 재부팅으로만 회수된다. 재부팅은 사용자가 직접 한다.
@@ -336,6 +478,15 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --revert
   ```
 
   `되돌리기 완료.` 를 확인한다. `되돌리기를 끝내지 못했습니다.` 면 위의 `[!]` 줄을 그대로 보고한다.
+- HUD payload 추정 끄기나 ctx 경고 훅 끄기가 적용돼 있으면(`--check` 에 `적용됨` 줄) 그것도 되돌릴지 따로 묻는다. 고른 것만 실행한다.
+
+  ```bash
+  node "<이 스킬 디렉터리 절대경로>/scripts/hud-payload.mjs" --revert
+  node "<이 스킬 디렉터리 절대경로>/scripts/ctx-guard.mjs" --revert
+  ```
+
+  - `되돌리기 완료.` 를 확인한다. 판 하나의 파일을 모두 되돌리거나 하나도 되돌리지 않는다. 바꾼 뒤 손으로 고쳐 모양이 달라진 파일이 있으면 `되돌리지 않음: <파일> (처음 보는 모양이라 되돌리지 않음. 원본 백업: <경로>)` 로 알린다. 그 줄을 그대로 보고하고, 백업으로 덮어쓸지는 사용자가 정한다.
+  - `hud-config.json` 은 되돌리지 않는다.
 - 되돌린 뒤 Claude Code 를 다시 시작해야 반영된다.
 - `되돌리기를 끝내지 못했습니다.` 가 나오면 위의 `[!]` 줄을 그대로 보고한다. 종료 코드는 1 이다. 백업이 없어 남은 파일과 hooks.json 도 이 끝 줄로 끝난다.
 - 고정 기록(`PINNED`)을 지우지 못하면(읽기 전용 폴더, 폴더인 `PINNED`) `[!] 고정 기록(PINNED)을 지우지 못함` 으로 알리고 실패로 센다. 링크인 `PINNED` 너머에 옛 URL 칸이 있으면 링크를 두고 `[!]` 로 알린다. 옛 URL 칸이 든 기록에 같은 파일의 다른 이름이 있으면 이 이름만 지우고 `[!]` 로 알린다. 셋 다 origin 은 그대로 되돌린다. 위 `규칙` 절의 `PINNED` 줄 다루기대로 사용자에게 묻는다.
@@ -380,3 +531,10 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --revert
   - `settings.json` 이 그렇다면 `DISABLE_AUTOUPDATER` 줄을 생략한다.
 - 도구가 처리하지 못한 오류는 경로를 정화한 한 줄과 종료 1 로 끝난다.
 - 도구의 주석과 출력 문구는 한글이다.
+- 훅 패치와 ctx 경고 훅 끄기는 `scripts/post-tool-verifier.mjs` 를 함께 고친다.
+  - ctx 패치를 되돌려도 훅 패치는 남는다(바꾼 글만 되바꿈).
+  - 훅 패치를 되돌리면 그 파일은 훅 패치의 `.omcbak` 으로 돌아간다. ctx 패치를 훅 패치 뒤에 했으면 그 파일의 ctx 패치도 함께 사라진다. 그 뒤 `ctx-guard.mjs --check` 가 `결과: 적용되지 않았습니다.` 를 내면 다시 적용한다.
+  - ctx 패치를 훅 패치보다 먼저 했으면 훅 패치의 `.omcbak` 에 ctx 패치가 든다. 그 뒤 ctx 만 되돌리고 나중에 훅 패치를 되돌리면 `post-tool-verifier.mjs` 만 ctx 패치된 채 돌아온다. 그때 `ctx-guard.mjs --check` 는 `적용됨` 과 `패치 필요` 가 섞인 채 `결과: 적용되지 않았습니다.` 를 낸다. 끄려면 다시 적용하고, 켜려면 다시 되돌린다.
+  - 4단계 2 의 `*.omcbak` 목록에 ctx 백업(`.omcbak-ctx`)은 들지 않는다.
+- `hud-payload.mjs`, `ctx-guard.mjs` 는 `--check`, `--revert`, `--root <폴더>`, `--accept-version <판>`, `--help` 만 받는다. `hud-payload.mjs` 는 `--render [<기록>]`, `--restore-config <백업>` 도 받는다. 그 밖의 인자는 사용법과 함께 종료 1 로 멈춘다.
+- `--render` 는 사용자의 상태표시줄 명령을 실제로 한 번 실행한다. Claude Code 가 상태표시줄을 그릴 때 하는 일과 같다. 그리는 동안 작업 폴더는 임시 폴더이고 끝나면 지운다.

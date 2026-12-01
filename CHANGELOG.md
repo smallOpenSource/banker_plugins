@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `omc-patch`: OMC HUD payload 추정 끄기(`scripts/hud-payload.mjs`). 동의를 받을 때만 적용한다.
+  - OMC 5.x HUD 는 상태표시줄을 그릴 때마다 `dist/hud/index.js` 의 `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 로 세션 기록 파일을 읽어 `[!] payload est ~N MB / 32 MB` 를 만든다. 기록 파일 바이트라 실제 요청의 2.5~3배로 나온다(실측: OMC 26MB, payload-mon PL 11.4MB). `hud-config.json` 의 `layout.detail` 에서 빼도 표시만 숨고 계산은 계속된다.
+  - 그 호출을 `null` 로 바꿔 계산 자체를 멈춘다. 원본은 `dist/hud/index.js.omcbak`. `setup-omc-hud` 래퍼의 PL 칸과 PL 기준 경고(70%, 85%)는 payload-mon 모듈을 쓰므로 그대로다.
+  - 고치는 판은 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)와 같은 규칙으로 고른다: `OMC_PLUGIN_ROOT`, 캐시에서 HUD 빌드가 있는 가장 높은 판, 마켓플레이스 사본. 활성 판과 다르면 `--check` 가 알린다.
+  - `--check` 가 `hud-config.json` 이나 `settings.json` 의 `omcHud` 에서 `payloadWarning` 을 숨긴 상태와 되돌릴 백업(`hud-config.json.bak-*`, `hud-config.json.backup.*`)을 알린다. `--restore-config <백업>` 은 `layout` 만 그 백업대로 되돌리고, 바꾸기 전 파일을 `hud-config.json.bak-omc-patch-<시각>` 으로 남긴다.
+  - `--render [<세션 기록>]` 은 상태표시줄 로더로 OMC HUD 를 실제 세션 기록과 23MB 가짜 기록으로, 상태표시줄 명령을 실제 기록으로 그려 `payload est` 줄 0개, 종료 0, ctx 칸(래퍼면 PL 칸도)을 확인한다. OMC 상태는 임시 폴더에 두고 지운다.
+- `omc-patch`: ctx 경고 훅 끄기(`scripts/ctx-guard.mjs`). 동의를 받을 때만 적용한다. OMC 훅이 context 사용률로 `/compact` 를 요구하거나 경고하는 세 곳의 사용률을 0 으로 읽게 바꾼다.
+  - `context-guard-stop.mjs`(Stop, 75% 에서 정지를 막음), `post-tool-verifier.mjs`(PostToolUse, 70%, 90% 경고), `lib/pre-tool-enforcer-preflight.mjs`(PreToolUse Task, 72% 에서 막음).
+  - 훅의 다른 일과 Claude Code 자신의 자동 compaction 은 그대로다. 원본은 `<파일>.omcbak-ctx`(훅 패치의 `.omcbak` 과 겹치지 않게).
+- 두 패치의 공통 엔진 `scripts/site-patch.mjs`: 바꿀 자리가 정확히 하나일 때만 고침, 여러 파일은 모두 바꾸거나 하나도 바꾸지 않음, `node --check` 실패 시 롤백(이번에 만든 백업도 지움), 링크와 일반 파일 아닌 대상과 링크인 백업 자리 거부, 다시 실행해도 같은 결과, 판정은 `결과:` 줄.
+  - 바꾼 값을 받는 코드도 확인한다(`모양 확인 자리`). 확인한 판(5.6.1, 5.7.1, 5.7.4, 5.7.5, 5.8.4, 5.8.8, 5.8.9) 밖이면 `--check` 가 자리 줄을 보이고, 적용은 `--accept-version <그 판>` 을 줄 때만 한다.
+  - 되돌리기는 백업을 덮지 않고 바꾼 글만 원래 글로 되바꾼다. 같은 파일의 훅 패치는 남는다.
+  - 활성 판(HUD 는 상태표시줄 판)에 적용하면 `~/.claude/omc-local-patches/<이름>.json` 에 판을 남긴다. OMC 판이 바뀌어 패치가 사라지면 `--check` 가 `다른 판(...)에 적용한 이력이 있음`, 같은 판에서 사라지면 `이 판(...)에 적용한 기록이 있는데` 로 알린다.
+  - SKILL 은 1단계에서 둘을 진단하고, 2단계에서 DRM 대응 패치처럼 따로 동의를 받고, 4단계에서 `--render` 와 `--check` 로 검증한다.
+
 ## [0.32.0] - 2026-11-26
 
 ### Added
