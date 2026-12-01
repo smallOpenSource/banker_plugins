@@ -1,7 +1,7 @@
 // Tests for bin/lib/gptaku-pypatch.mjs and hooks/gptaku-pypatch.mjs. Run from the repo root:
 //   node --test bin/lib/gptaku-pypatch.test.mjs
 // No real home: CLAUDE_CONFIG_DIR, CODEX_HOME and the banker config folder point into a temp dir. Python is a fake:
-// a Node script behind sh shims named python3, python and py, so "3.6 first in PATH, 3.12 later" runs on every box.
+// a POSIX sh script behind sh shims named python3, python and py, so "3.6 first in PATH, 3.12 later" runs on every box.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import {
@@ -366,6 +366,24 @@ test('hook: after "too slow" was told, "no Python 3.8" for the same py.sh is tol
   assert.match(JSON.parse(r.stdout).systemMessage, /Python 3\.8 이상 없음/, 'a different kind of notice is not swallowed');
   r = run([], { ...env, PATH: [shims({ python3: '3.6' }), SYS_PATH].join(delimiter) }, HOOK);
   assert.equal(r.stdout, '', 'and each kind once');
+  const again = JSON.parse(readFileSync(state, 'utf8'));
+  for (const f of Object.values(again.failed)) f.at -= 25 * 60 * 60 * 1000;
+  writeFileSync(state, JSON.stringify(again));
+  r = run([], { ...env, FAKE_PY_SLOW: '1700' }, HOOK);
+  assert.equal(r.stdout, '', '"too slow" again after "no Python" is not told a second time');
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('hook: an sh that does not answer in time is not called missing', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const slowSh = join(base, `slowsh${n++}`);
+  mkdirSync(slowSh);
+  writeFileSync(join(slowSh, 'sh'), '#!/bin/sh\nsleep 2.5\nexec /bin/sh "$@"\n');
+  chmodSync(join(slowSh, 'sh'), 0o755);
+  const r = run([], { ...env, PATH: [slowSh, env.PATH].join(delimiter) }, HOOK);
+  const msg = JSON.parse(r.stdout).systemMessage;
+  assert.match(msg, /시간 안에 확인하지 못해 고치지 않음 \(sh 가 1\.5초 안에 답하지 않음\. banker gptaku-patch 로 다시\)/);
+  assert.doesNotMatch(msg, /PATH 에 없어/);
   assert.equal(pySh(root), PY_SH);
 });
 

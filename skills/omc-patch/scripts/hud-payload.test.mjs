@@ -15,6 +15,9 @@ import { stateOf, transform, untransform } from "./site-patch.mjs";
 import { SPEC } from "./hud-payload.mjs";
 
 const TOOL = fileURLToPath(new URL("./hud-payload.mjs", import.meta.url));
+// The tool follows OMC_PLUGIN_ROOT first, as the status line loader does. A value from the shell running the tests would
+// point the apply runs at a real OMC folder, so it is dropped here; the tests that need it set their own.
+delete process.env.OMC_PLUGIN_ROOT;
 const base = mkdtempSync(join(tmpdir(), "hud-payload-test-"));
 after(() => rmSync(base, { recursive: true, force: true }));
 let n = 0;
@@ -443,6 +446,7 @@ test("a HUD loaded from the marketplace git clone is not patched; the check says
   r = run([], h);
   assert.equal(r.status, 1, r.stdout);
   assert.equal(result(r), "결과: 적용되지 않았습니다.");
+  assert.equal(r.stdout.split("\n").filter((l) => l.includes("마켓플레이스 git 사본")).length, 1, "said once");
   assert.equal(read(market), INDEX_JS);
   assert.ok(!existsSync(join(market, `${INDEX}.omcbak`)));
   r = run(["--root", market], h);

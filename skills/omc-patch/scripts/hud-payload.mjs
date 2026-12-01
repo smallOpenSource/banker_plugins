@@ -43,7 +43,7 @@ export const SPEC = {
   targetLabel: "상태표시줄",
   applyTarget: "상태표시줄이 불러오는 판",
   targetMissing: "상태표시줄이 불러올 OMC 판을 찾지 못함 (OMC_PLUGIN_ROOT, 플러그인 캐시, 마켓플레이스 사본, installed_plugins.json)",
-  targetNote: (target) => hudNote(target),
+  targetNote: (target, mode) => hudNote(target, mode),
   applyBlock: (root) => (isMarketClone(root) ? MARKET_BLOCK(root) : null),
   extraUsage: [
     "  node hud-payload.mjs --render [<세션 기록>]       상태표시줄이 불러오는 HUD 를 실제 세션 기록으로 그려 확인",
@@ -103,12 +103,13 @@ export function isMarketClone(root) {
 }
 const MARKET_BLOCK = (root) => `상태표시줄이 마켓플레이스 git 사본(${root})에서 HUD 를 불러옴. 고치면 그 사본의 작업 트리가 바뀌어 마켓플레이스 갱신을 막을 수 있어 고치지 않음. 플러그인 캐시에 빌드된 판이 생기면 다시 실행`;
 
-function hudNote(target) {
+/** 대상 판 줄과 [!] 줄. 적용 모드의 마켓플레이스 사본 줄은 applyBlock 이 찍는다(두 번 찍지 않게). */
+function hudNote(target, mode) {
   const active = activeRoot();
   const env = process.env.OMC_PLUGIN_ROOT;
   log(`  상태표시줄이 HUD 를 불러오는 판: ${target ?? "찾지 못함"}`);
   if (target && env && samePath(target, env)) bad(`OMC_PLUGIN_ROOT(${env}) 를 따름. 이 셸의 값이라 상태표시줄을 띄운 Claude Code 의 값과 다를 수 있음`);
-  if (target && isMarketClone(target)) bad(MARKET_BLOCK(target));
+  if (target && mode !== "apply" && isMarketClone(target)) bad(MARKET_BLOCK(target));
   if (target && active && !samePath(target, active)) bad(`활성 판(${active})과 다름. 상태표시줄이 쓰는 판을 고침`);
 }
 

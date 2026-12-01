@@ -24,7 +24,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { DEFERRED, SHORT_OF_TIME, applyOne, hasSh, pythonState, survey, targets } from '../bin/lib/gptaku-pypatch.mjs';
+import { DEFERRED, SHORT_OF_TIME, applyOne, pythonState, shState, survey, targets } from '../bin/lib/gptaku-pypatch.mjs';
 import { configDir, readRegular, writeByRename } from '../bin/lib/telemetry-config.mjs';
 
 const BUDGET_MS = 3500;
@@ -41,7 +41,7 @@ function drainStdin() {
   });
 }
 
-/** { failed: { <py.sh>: { hash, at } }, told: { <py.sh>: "<hash>:<종류>" } } */
+/** { failed: { <py.sh>: { hash, at } }, told: { <py.sh>: { hash, kinds: [종류...] } } } */
 function readState() {
   try {
     const j = JSON.parse(readRegular(STATE()));
@@ -69,10 +69,13 @@ function note(st, x, r, now, spent) {
   return r.noPython ? tellOnce(st, x, r, 'none') : null;
 }
 
+/** 그 py.sh 글에 그 종류(slow, none)를 처음 알릴 때만 줄을 돌려준다. 글이 바뀌면 다시 센다. */
 function tellOnce(st, x, r, kind) {
-  const key = `${hash(x.src)}:${kind}`;
-  if (st.told[x.file] === key) return null;
-  st.told[x.file] = key;
+  const h = hash(x.src);
+  const prev = st.told[x.file];
+  const kinds = prev?.hash === h && Array.isArray(prev.kinds) ? prev.kinds : [];
+  if (kinds.includes(kind)) return null;
+  st.told[x.file] = { hash: h, kinds: [...kinds, kind] };
   return r.text.replace(/^\S+\s+/, '');
 }
 
@@ -86,7 +89,7 @@ export function sessionPatch(env = process.env, start = Date.now()) {
   if (!todo.length) return { lines: [] };
   const deadline = start + BUDGET_MS;
   let probed; let shOk;
-  const opts = { deadline, probe: () => (probed ??= pythonState(env, deadline)), sh: () => (shOk ??= hasSh(env, deadline)) };
+  const opts = { deadline, probe: () => (probed ??= pythonState(env, deadline)), sh: () => (shOk ??= shState(env, deadline)) };
   const results = todo.map((x) => [x, applyOne(x, env, opts)]);
   let spent = false;
   const lines = results.map(([x, r]) => { const l = note(st, x, r, start, spent); spent ||= Boolean(r.tried); return l; }).filter(Boolean);

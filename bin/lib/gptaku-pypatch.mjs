@@ -144,11 +144,14 @@ export function pythonState(env = process.env, deadline = 0) {
 
 export const hasPython38 = (env = process.env, deadline = 0) => pythonState(env, deadline) === 'ok';
 
-/** sh 를 띄울 수 있는지(Windows 의 cmd, PowerShell 에서는 PATH 에 없을 수 있다). */
-export function hasSh(env = process.env, deadline = 0) {
+/** sh 를 띄울 수 있는지: ok | slow(시간 안에 답하지 않음) | none. Windows 의 cmd, PowerShell 에서는 PATH 에 없을 수 있다. */
+export function shState(env = process.env, deadline = 0) {
   const r = spawnSync('sh', ['-c', 'exit 0'], { env, stdio: 'ignore', timeout: within(deadline, caps(deadline).sh), windowsHide: true });
-  return !r.error && r.status === 0;
+  if (r.error?.code === 'ETIMEDOUT') return 'slow';
+  return !r.error && r.status === 0 ? 'ok' : 'none';
 }
+
+export const hasSh = (env = process.env, deadline = 0) => shState(env, deadline) === 'ok';
 
 /** 판 폴더에서 훅 스크립트를 sh <shRel> 로 돌린다. 실패한 까닭들, 통과면 []. */
 export function verify(root, env = process.env, shRel = 'hooks/py.sh', deadline = 0) {
@@ -187,14 +190,16 @@ export const SHORT_OF_TIME = '훅 시간이 모자람';
 /** 고칠 수 없는 환경이면 그 문구, 고칠 수 있으면 null. 훅 스크립트, sh, Python 순서로 본다. */
 function blocker(x, probe, sh, deadline = 0) {
   if (!SCRIPTS.some((s) => fs.existsSync(path.join(x.root, 'hooks', s)))) return 'py.sh 검증할 훅 스크립트 없음 (session_rule.py, router.py)';
-  if (!sh()) return 'py.sh sh 가 PATH 에 없어 검증할 수 없음';
+  const s = sh();
+  if (s === 'slow') return `${DEFERRED} (sh 가 ${caps(deadline).sh / 1000}초 안에 답하지 않음${again(deadline)})`;
+  if (s !== 'ok') return 'py.sh sh 가 PATH 에 없어 검증할 수 없음';
   return { ok: null, slow: slowPython(deadline), none: NO_PYTHON }[probe()];
 }
 
 /** 지금 고치지 않을 까닭(알릴 문구), 고칠 수 있으면 null. */
 function notNow(x, env, opts, deadline) {
   const probe = opts.probe || (() => pythonState(env, deadline));
-  const sh = opts.sh || (() => hasSh(env, deadline));
+  const sh = opts.sh || (() => shState(env, deadline));
   const why = SKIP_WORD(x) || blocker(x, probe, sh, deadline);
   if (why) return why;
   return late(deadline, 1500) ? `${DEFERRED} (${SHORT_OF_TIME}${again(deadline)})` : null;
@@ -266,7 +271,7 @@ const once = (f) => { let v; let done = false; return () => (done ? v : ((done =
 export function runAll(mode, env = process.env, opts = {}) {
   const items = targets(env, opts).map(survey);
   const probe = once(() => pythonState(env, opts.deadline));
-  const sh = once(() => hasSh(env, opts.deadline));
+  const sh = once(() => shState(env, opts.deadline));
   const one = {
     check: (x) => ({ kind: 'check', text: checkOne(x, env, probe, sh) }),
     revert: safeRevert,

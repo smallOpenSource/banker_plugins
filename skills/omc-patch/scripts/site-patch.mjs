@@ -465,7 +465,7 @@ export function main(spec, argv, { onCheck } = {}) {
   if (early !== null) return early;
   log(`${spec.title}  모드: ${o.mode}`);
   const active = o.root || targetRoot(spec);
-  if (!o.root) spec.targetNote?.(active);
+  if (!o.root) spec.targetNote?.(active, o.mode);
   if (!active && o.mode !== "revert") { bad(spec.targetMissing || "활성 OMC 판을 installed_plugins.json 에서 찾지 못함"); return 1; }
   return RUN[o.mode](spec, o, active, onCheck);
 }
