@@ -180,7 +180,8 @@ export const DEFERRED = 'py.sh 시간 안에 확인하지 못해 고치지 않�
 // 훅에서는 시간 제한 없는 명령으로 다시 하라고 안내한다. 명령에서는 그 명령 자신이라 안내하지 않는다.
 const again = (deadline) => (deadline ? '. banker gptaku-patch 로 다시' : '');
 const slowPython = (deadline) => `${DEFERRED} (Python 이 ${caps(deadline).probe / 1000}초 안에 답하지 않음${again(deadline)})`;
-// 훅의 남은 시간이 모자라 시작하지 않은 경우. 훅은 이것을 미루지 않고 다음 세션에 바로 다시 한다.
+// 훅의 남은 시간이 모자라 시작하지 않은 경우. 앞 판이 검증에 시간을 썼으면 훅은 미루지 않고 다음 세션에 바로 다시
+// 하고, 그 밖(이 판의 확인만으로 시간이 갔음)은 느린 PC 로 보고 하루 미룬다.
 export const SHORT_OF_TIME = '훅 시간이 모자람';
 
 /** 고칠 수 없는 환경이면 그 문구, 고칠 수 있으면 null. 훅 스크립트, sh, Python 순서로 본다. */
@@ -200,7 +201,7 @@ function notNow(x, env, opts, deadline) {
 }
 
 /**
- * 판 하나. { kind: ok | skip | fail, text, noPython? }.
+ * 판 하나. { kind: ok | skip | fail, text, noPython?, tried? }. tried: 새 글을 써서 검증까지 갔음(시간을 썼음).
  * probe, sh: 한 번만 재도록 호출부가 넘기는 함수. deadline: 이 시각까지 끝내야 함(0 이면 제한 없음).
  */
 export function applyOne(x, env = process.env, opts = {}) {
@@ -208,9 +209,9 @@ export function applyOne(x, env = process.env, opts = {}) {
   const deadline = opts.deadline || 0;
   const stop = notNow(x, env, opts, deadline);
   if (stop) return say('skip', stop, { noPython: stop === NO_PYTHON });
-  try { return swapIn(x, env, deadline, say); } catch (e) {
+  try { return { ...swapIn(x, env, deadline, say), tried: true }; } catch (e) {
     try { fs.unlinkSync(x.tmp); } catch { /* 없음 */ }
-    return say('fail', `py.sh 고치지 못함 (${e.code || e.message}). py.sh 는 원본 그대로`);
+    return say('fail', `py.sh 고치지 못함 (${e.code || e.message}). py.sh 는 원본 그대로`, { tried: true });
   }
 }
 

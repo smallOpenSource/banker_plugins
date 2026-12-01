@@ -44,7 +44,8 @@ const SCRIPT = 'import sys, json\nfrom routes import pick\njson.load(sys.stdin)\
 // The fake interpreter: answers the two version checks and runs a hook script, failing on := below 3.8 as Python does.
 // It is a POSIX sh script, not Node: a hook run starts it three times per hook script, and a Node start per call made
 // the hook tests miss the hook's 3.5 s budget on a loaded box. It uses shell builtins only (no PATH lookups) except
-// sleep for FAKE_PY_SLOW (milliseconds).
+// sleep for FAKE_PY_SLOW (milliseconds, every call of a 3.8 or later) and for a "# fake-sleep <seconds>" line in a hook
+// script (that script's run only).
 const FAKE = join(base, 'fake-python.sh');
 writeFileSync(FAKE, `ver=$1; shift
 [ "$1" = -3 ] && shift
@@ -64,14 +65,16 @@ while [ $# -gt 0 ]; do
   case $1 in -X) shift 2; continue ;; -*) shift; continue ;; esac
   script=$1; break
 done
-walrus=0; quit3=0
+walrus=0; quit3=0; nap=
 for f in "$script" "\${script%/*}/routes.py"; do
   [ -f "$f" ] || continue
   while IFS= read -r l || [ -n "$l" ]; do
     case $l in *':='*) walrus=1 ;; esac
     case $l in *'raise SystemExit(3)'*) quit3=1 ;; esac
+    case $l in '# fake-sleep '*) nap=\${l#'# fake-sleep '} ;; esac
   done < "$f"
 done
+if [ -n "$nap" ]; then sleep "$nap"; fi
 while IFS= read -r l; do :; done
 if [ "$old" = 1 ] && [ "$walrus" = 1 ]; then printf '  File "routes.py", line 2\\nSyntaxError: invalid syntax\\n' >&2; exit 1; fi
 if [ "$quit3" = 1 ]; then exit 3; fi
@@ -366,20 +369,36 @@ test('hook: after "too slow" was told, "no Python 3.8" for the same py.sh is tol
   assert.equal(pySh(root), PY_SH);
 });
 
-test('hook: a version folder left without time is not put off; the next session patches it', { skip: noSh }, async () => {
-  const { roots: [root], env } = setup();
-  const { sessionPatch } = await import('../../hooks/gptaku-pypatch.mjs');
-  const keep = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = env.XDG_CONFIG_HOME;
-  try {
-    const short = sessionPatch(env, Date.now() - 3000); // 0.5 s of the 3.5 s budget left
-    assert.deepEqual(short.lines, [], 'no notice for a run that never started');
-    assert.equal(pySh(root), PY_SH);
-    const next = sessionPatch(env, Date.now());
-    assert.match(next.lines.join('\n'), /py\.sh 패치 적용/, 'not put off for a day');
-  } finally {
-    if (keep === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = keep;
-  }
+test('hook: a version left without time after an earlier one was verified is not put off; the next session patches it', { skip: noSh }, () => {
+  const { roots: [first, second], env } = setup({ versions: ['0.3.0', '0.3.1'] });
+  writeFileSync(join(first, 'hooks', 'router.py'), `${SCRIPT}# fake-sleep 2.2\n`); // verifying the first spends the budget
+  const file = join(env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json');
+  writeFileSync(file, JSON.stringify({ plugins: { 'gptaku-core@gptaku-plugins': [
+    { scope: 'user', installPath: first, version: '0.3.0' }, { scope: 'project', projectPath: '/p', installPath: second, version: '0.3.1' },
+  ] } }));
+  let r = run([], env, HOOK);
+  assert.ok(pySh(first).includes(NEW), r.stdout);
+  assert.equal(pySh(second), PY_SH, 'no time left for the second');
+  assert.doesNotMatch(r.stdout, /0\.3\.1/, 'a version that never started is not told');
+  r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /gptaku-core 0\.3\.1 py\.sh 패치 적용/, 'not put off for a day');
+  assert.ok(pySh(second).includes(NEW));
+});
+
+test('hook: one version whose own checks use up the time is told once and put off, not retried every session', { skip: noSh }, () => {
+  const slow36 = join(base, `slow${n++}`);
+  mkdirSync(slow36);
+  writeFileSync(join(slow36, 'python3'), `#!/bin/sh\nsleep 0.9\nexec /bin/sh "${FAKE}" 3.6 "$@"\n`);
+  chmodSync(join(slow36, 'python3'), 0o755);
+  const { roots: [root], env } = setup({ path: [slow36, shims({ python: '3.12' })] });
+  const slow = { ...env, FAKE_PY_SLOW: '1300' }; // python3 0.9 s, then python 1.3 s: over 2 s before any verify
+  let r = run([], slow, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /시간 안에 확인하지 못해 고치지 않음/);
+  assert.equal(pySh(root), PY_SH);
+  const t1 = Date.now();
+  r = run([], slow, HOOK);
+  assert.equal(r.stdout, '', 'told once');
+  assert.ok(Date.now() - t1 < 2000, 'put off: the next session does not spend the time again');
 });
 
 test('a hook script killed by a signal is a failure, not a time-out', { skip: noSh }, () => {
