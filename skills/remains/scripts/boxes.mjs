@@ -13,7 +13,7 @@
 // SIGTERM), what it started on the box is ended before the folder is removed; each box reports `cleaned`.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -302,7 +302,9 @@ export function resolveTree(repo, ref) {
   try {
     const index = resolve(repo, git(repo, ["rev-parse", "--git-path", "index"]).trim());
     const copy = join(tmp, "index");
-    if (existsSync(index)) copyFileSync(index, copy);
+    // 사본의 수정 시각을 원본과 같게 둔다. git 은 파일이 index 보다 늦게 바뀌었을 때만 내용을 다시 본다(racy-git).
+    // 지금 시각이 찍힌 사본이면, 마지막 index 쓰기와 같은 초에 같은 크기로 바뀐 파일을 바뀌지 않은 것으로 본다.
+    if (existsSync(index)) { copyFileSync(index, copy); const st = statSync(index); utimesSync(copy, st.atime, st.mtime); }
     const env = { ...process.env, GIT_INDEX_FILE: copy };
     const made = git(repo, ["-c", "user.name=banker-remains", "-c", "user.email=banker-remains@localhost", "stash", "create"], env).trim();
     return { sha: made || git(repo, ["rev-parse", "HEAD"]).trim(), untracked, modified: 0 };

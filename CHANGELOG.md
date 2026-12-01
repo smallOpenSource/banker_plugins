@@ -27,6 +27,7 @@
   - 업스트림이 `py.sh` 의 검사를 고치면 `모양 다름` 이나 `적용됨` 으로 자연히 멈춘다.
 
 ### Fixed
+- `remains` 박스 시험의 `--ref worktree`: 저장소 index 의 사본을 지금 시각으로 만들어, 마지막 index 쓰기와 같은 초에 같은 크기로 바뀐 파일을 바뀌지 않은 것으로 보고 옛 내용을 박스로 보낼 수 있었다(git 의 racy-git 확인이 꺼짐). 사본의 수정 시각을 원본과 같게 둔다. Rocky8 박스 시험에서 드러남.
 - 시험: 부하가 걸린 박스에서 흔들리던 시험의 대기 시간. init-dir 서비스 시험의 시작 확인은 템플릿 기본값 2초(0.8초에서는 감독이 PID 파일을 쓰기 전에 확인했음), 시간 제한 시험은 3초와 4초, ralph-qa 좌석 시간 제한 시험은 5~6초. gptaku 시험의 가짜 Python 은 node 대신 셸 스크립트(호출마다 node 를 띄워 훅 기한 3.5초를 넘겼음).
 - README: 플러그인 훅 표에 `progress-fallback`, `retired-notify`, `gptaku-pypatch` 를 넣고, `omc-patch` 의 동의 패치 셋과 `banker gptaku-patch` 를 적음.
 
