@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -467,6 +467,31 @@ test("resolveTree worktree: does not write the repository's index, so a held ind
     assert.equal(g("show", `${t.sha}:f`).stdout, "b\n", "the change in the work tree is sent");
     assert.deepEqual(readFileSync(join(repo, ".git", "index")), index, "the index is as it was");
     assert.ok(existsSync(join(repo, ".git", "index.lock")), "the lock held by someone else is left alone");
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("resolveTree worktree: a file changed in the same second as the last index write is still sent (racy git)", () => {
+  const d = mkdtempSync(join(tmpdir(), "boxes-racy-"));
+  try {
+    const repo = join(d, "r");
+    const g = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+    mkdirSync(repo);
+    g("init", "-q");
+    g("config", "core.checkStat", "minimal"); // whole seconds and size only, as a git built without nanoseconds
+    g("config", "core.trustctime", "false");
+    const f = join(repo, "f");
+    writeFileSync(f, "a\n");
+    const past = new Date(Math.floor(Date.now() / 1000) * 1000 - 60000);
+    utimesSync(f, past, past); // older than the index git writes next, so git does not mark the entry racy itself
+    g("add", "f");
+    g("commit", "-qm", "i");
+    writeFileSync(f, "b\n"); // same size; put back the time the index recorded, and give the index that time too
+    utimesSync(f, past, past);
+    utimesSync(join(repo, ".git", "index"), past, past);
+    const t = resolveTree(repo, "worktree");
+    assert.equal(g("show", `${t.sha}:f`).stdout, "b\n", "a copy of the index with a new time made git trust the stale stat");
   } finally {
     rmSync(d, { recursive: true, force: true });
   }

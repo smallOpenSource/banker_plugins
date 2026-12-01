@@ -1,7 +1,7 @@
 // Tests for bin/lib/gptaku-pypatch.mjs and hooks/gptaku-pypatch.mjs. Run from the repo root:
 //   node --test bin/lib/gptaku-pypatch.test.mjs
 // No real home: CLAUDE_CONFIG_DIR, CODEX_HOME and the banker config folder point into a temp dir. Python is a fake:
-// a Node script behind sh shims named python3, python and py, so "3.6 first in PATH, 3.12 later" runs on every box.
+// a POSIX sh script behind sh shims named python3, python and py, so "3.6 first in PATH, 3.12 later" runs on every box.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import {
@@ -42,25 +42,43 @@ const ROUTES = 'def pick(text):\n    if (m := text.strip()):\n        return m\n
 const SCRIPT = 'import sys, json\nfrom routes import pick\njson.load(sys.stdin)\n';
 
 // The fake interpreter: answers the two version checks and runs a hook script, failing on := below 3.8 as Python does.
-const FAKE = join(base, 'fake-python.mjs');
-writeFileSync(FAKE, `import fs from 'node:fs';
-const [ver, ...rest] = process.argv.slice(2);
-const a = (rest[0] === '-3' ? rest.slice(1) : rest).filter((x, i, all) => all[i - 1] !== '-X');
-if (process.env.FAKE_PY_SLOW && !old0(ver)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_PY_SLOW));
-function old0(v) { const [x, y] = v.split('.').map(Number); return x < 3 || (x === 3 && y < 8); }
-const [maj, min] = ver.split('.').map(Number);
-const old = maj < 3 || (maj === 3 && min < 8);
-if (a[0] === '-c') {
-  if (/version_info\\[0\\] < 3/.test(a[1])) process.exit(maj < 3 ? 1 : 0);
-  if (/version_info < \\(3, 8\\)/.test(a[1])) process.exit(old ? 1 : 0);
-  process.exit(0);
-}
-const script = a.find((x) => !x.startsWith('-'));
-const dir = script.slice(0, Math.max(script.lastIndexOf('/'), 0));
-const text = fs.readFileSync(script, 'utf8') + (fs.existsSync(dir + '/routes.py') ? fs.readFileSync(dir + '/routes.py', 'utf8') : '');
-fs.readFileSync(0);
-if (old && text.includes(':=')) { process.stderr.write('  File "routes.py", line 2\\nSyntaxError: invalid syntax\\n'); process.exit(1); }
-process.exit(text.includes('raise SystemExit(3)') ? 3 : 0);
+// It is a POSIX sh script, not Node: a hook run starts it three times per hook script, and a Node start per call made
+// the hook tests miss the hook's 3.5 s budget on a loaded box. It uses shell builtins only (no PATH lookups) except
+// sleep for FAKE_PY_SLOW (milliseconds, every call of a 3.8 or later) and for a "# fake-sleep <seconds>" line in a hook
+// script (that script's run only).
+const FAKE = join(base, 'fake-python.sh');
+writeFileSync(FAKE, `ver=$1; shift
+[ "$1" = -3 ] && shift
+maj=\${ver%%.*}; rest=\${ver#*.}; min=\${rest%%.*}
+old=0
+if [ "$maj" -lt 3 ] || { [ "$maj" -eq 3 ] && [ "$min" -lt 8 ]; }; then old=1; fi
+if [ -n "$FAKE_PY_SLOW" ] && [ "$old" = 0 ]; then sleep "$((FAKE_PY_SLOW / 1000)).$(printf %03d $((FAKE_PY_SLOW % 1000)))"; fi
+if [ "$1" = -c ]; then
+  case $2 in
+    *'version_info[0] < 3'*) if [ "$maj" -lt 3 ]; then exit 1; fi; exit 0 ;;
+    *'version_info < (3, 8)'*) exit "$old" ;;
+  esac
+  exit 0
+fi
+script=
+while [ $# -gt 0 ]; do
+  case $1 in -X) shift 2; continue ;; -*) shift; continue ;; esac
+  script=$1; break
+done
+walrus=0; quit3=0; nap=
+for f in "$script" "\${script%/*}/routes.py"; do
+  [ -f "$f" ] || continue
+  while IFS= read -r l || [ -n "$l" ]; do
+    case $l in *':='*) walrus=1 ;; esac
+    case $l in *'raise SystemExit(3)'*) quit3=1 ;; esac
+    case $l in '# fake-sleep '*) nap=\${l#'# fake-sleep '} ;; esac
+  done < "$f"
+done
+if [ -n "$nap" ]; then sleep "$nap"; fi
+while IFS= read -r l; do :; done
+if [ "$old" = 1 ] && [ "$walrus" = 1 ]; then printf '  File "routes.py", line 2\\nSyntaxError: invalid syntax\\n' >&2; exit 1; fi
+if [ "$quit3" = 1 ]; then exit 3; fi
+exit 0
 `);
 
 /** A folder of shims: { python3: '3.6', python: '3.12' } -> sh scripts that run the fake at that version. */
@@ -68,7 +86,7 @@ function shims(map) {
   const d = join(base, `bin${n++}`);
   mkdirSync(d);
   for (const [name, ver] of Object.entries(map)) {
-    writeFileSync(join(d, name), `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" ${ver} "$@"\n`);
+    writeFileSync(join(d, name), `#!/bin/sh\nexec /bin/sh "${FAKE}" ${ver} "$@"\n`);
     chmodSync(join(d, name), 0o755);
   }
   return d;
@@ -181,6 +199,9 @@ test('revert puts the original back and removes the backup; a backup that differ
   assert.match(r.stdout, /ok  gptaku-core 0\.3\.1 py\.sh 되돌림/);
   assert.equal(pySh(root), PY_SH);
   assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')));
+  writeFileSync(join(root, 'hooks', 'py.sh.banker-new'), 'left by a killed run\n');
+  run(['--revert'], env);
+  assert.ok(!existsSync(join(root, 'hooks', 'py.sh.banker-new')), 'revert clears what a killed run left');
   writeFileSync(join(root, 'hooks', 'py.sh.bankerbak'), 'an old original\n');
   r = run(['--revert'], env);
   assert.match(r.stdout, /패치가 없고 백업과 글이 달라 덮지 않음/);
@@ -191,7 +212,7 @@ test('a hook that still fails after the patch is rolled back and reported as a f
   const { roots: [root], env } = setup({ router: `${SCRIPT}raise SystemExit(3)\n` });
   const r = run([], env);
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /fail  gptaku-core 0\.3\.1 검증 실패, 롤백함 \(router\.py: 종료 3\)/);
+  assert.match(r.stdout, /fail  gptaku-core 0\.3\.1 검증 실패, py\.sh 는 원본 그대로 \(router\.py: 종료 3\)/);
   assert.equal(pySh(root), PY_SH);
   assert.ok(!existsSync(join(root, 'hooks', 'py.sh.bankerbak')), 'the backup this run made is gone');
 });
@@ -321,18 +342,99 @@ test('hook: a slow interpreter does not run it past its time; py.sh stays the or
   assert.ok(Date.now() - t1 < 2000, 'and the next session does not spend the time again');
 });
 
-test('a Python 3.8 that answers too slowly is not called missing', { skip: noSh }, () => {
+test('a Python 3.8 that answers too slowly is not called missing; the command waits longer than the hook', { skip: noSh }, () => {
   const { roots: [root], env } = setup();
-  const r = run([], { ...env, FAKE_PY_SLOW: '2500' });
-  assert.match(r.stdout, /Python 이 1\.5초 안에 답하지 않음/);
-  assert.doesNotMatch(r.stdout, /3\.8 이상 없음/);
+  let r = run([], { ...env, FAKE_PY_SLOW: '2500' });
+  assert.match(r.stdout, /ok  gptaku-core 0\.3\.1 py\.sh 패치 적용/, 'the command has no deadline: 2.5 s is not too slow');
+  run(['--revert'], env);
+  assert.equal(pySh(root), PY_SH);
+  r = run([], { ...env, FAKE_PY_SLOW: '5600' });
+  assert.match(r.stdout, /Python 이 5초 안에 답하지 않음\)/);
+  assert.doesNotMatch(r.stdout, /3\.8 이상 없음|banker gptaku-patch 로 다시/, 'the command does not send the user to itself');
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('hook: after "too slow" was told, "no Python 3.8" for the same py.sh is told too', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  let r = run([], { ...env, FAKE_PY_SLOW: '1700' }, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /Python 이 1\.5초 안에 답하지 않음\. banker gptaku-patch 로 다시/);
+  const state = join(env.XDG_CONFIG_HOME, 'banker', 'gptaku-pypatch.json');
+  const st = JSON.parse(readFileSync(state, 'utf8'));
+  for (const f of Object.values(st.failed)) f.at -= 25 * 60 * 60 * 1000; // a day later
+  writeFileSync(state, JSON.stringify(st));
+  r = run([], { ...env, PATH: [shims({ python3: '3.6' }), SYS_PATH].join(delimiter) }, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /Python 3\.8 이상 없음/, 'a different kind of notice is not swallowed');
+  r = run([], { ...env, PATH: [shims({ python3: '3.6' }), SYS_PATH].join(delimiter) }, HOOK);
+  assert.equal(r.stdout, '', 'and each kind once');
+  const again = JSON.parse(readFileSync(state, 'utf8'));
+  for (const f of Object.values(again.failed)) f.at -= 25 * 60 * 60 * 1000;
+  writeFileSync(state, JSON.stringify(again));
+  r = run([], { ...env, FAKE_PY_SLOW: '1700' }, HOOK);
+  assert.equal(r.stdout, '', '"too slow" again after "no Python" is not told a second time');
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('hook: an sh that does not answer in time is not called missing', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const slowSh = join(base, `slowsh${n++}`);
+  mkdirSync(slowSh);
+  writeFileSync(join(slowSh, 'sh'), '#!/bin/sh\nsleep 2.5\nexec /bin/sh "$@"\n');
+  chmodSync(join(slowSh, 'sh'), 0o755);
+  const r = run([], { ...env, PATH: [slowSh, env.PATH].join(delimiter) }, HOOK);
+  const msg = JSON.parse(r.stdout).systemMessage;
+  assert.match(msg, /시간 안에 확인하지 못해 고치지 않음 \(sh 가 1\.5초 안에 답하지 않음\. banker gptaku-patch 로 다시\)/);
+  assert.doesNotMatch(msg, /PATH 에 없어/);
+  assert.equal(pySh(root), PY_SH);
+});
+
+test('hook: a version left without time after an earlier one was verified is not put off; the next session patches it', { skip: noSh }, () => {
+  const { roots: [first, second], env } = setup({ versions: ['0.3.0', '0.3.1'] });
+  writeFileSync(join(first, 'hooks', 'router.py'), `${SCRIPT}# fake-sleep 2.2\n`); // verifying the first spends the budget
+  const file = join(env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json');
+  writeFileSync(file, JSON.stringify({ plugins: { 'gptaku-core@gptaku-plugins': [
+    { scope: 'user', installPath: first, version: '0.3.0' }, { scope: 'project', projectPath: '/p', installPath: second, version: '0.3.1' },
+  ] } }));
+  let r = run([], env, HOOK);
+  assert.ok(pySh(first).includes(NEW), r.stdout);
+  assert.equal(pySh(second), PY_SH, 'no time left for the second');
+  assert.doesNotMatch(r.stdout, /0\.3\.1/, 'a version that never started is not told');
+  r = run([], env, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /gptaku-core 0\.3\.1 py\.sh 패치 적용/, 'not put off for a day');
+  assert.ok(pySh(second).includes(NEW));
+});
+
+test('hook: one version whose own checks use up the time is told once and put off, not retried every session', { skip: noSh }, () => {
+  const slow36 = join(base, `slow${n++}`);
+  mkdirSync(slow36);
+  writeFileSync(join(slow36, 'python3'), `#!/bin/sh\nsleep 0.9\nexec /bin/sh "${FAKE}" 3.6 "$@"\n`);
+  chmodSync(join(slow36, 'python3'), 0o755);
+  const { roots: [root], env } = setup({ path: [slow36, shims({ python: '3.12' })] });
+  const slow = { ...env, FAKE_PY_SLOW: '1300' }; // python3 0.9 s, then python 1.3 s: over 2 s before any verify
+  let r = run([], slow, HOOK);
+  assert.match(JSON.parse(r.stdout).systemMessage, /시간 안에 확인하지 못해 고치지 않음/);
+  assert.equal(pySh(root), PY_SH);
+  const t1 = Date.now();
+  r = run([], slow, HOOK);
+  assert.equal(r.stdout, '', 'told once');
+  assert.ok(Date.now() - t1 < 2000, 'put off: the next session does not spend the time again');
+});
+
+test('a hook script killed by a signal is a failure, not a time-out', { skip: noSh }, () => {
+  const { roots: [root], env } = setup();
+  const killer = join(base, `killer${n++}`);
+  mkdirSync(killer);
+  writeFileSync(join(killer, 'python'), '#!/bin/sh\ncase $1 in -c) exit 0 ;; esac\nkill -SEGV $$\n');
+  chmodSync(join(killer, 'python'), 0o755);
+  const r = run([], { ...env, PATH: [shims({ python3: '3.6' }), killer, SYS_PATH].join(delimiter) });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /fail  gptaku-core 0\.3\.1 검증 실패, py\.sh 는 원본 그대로 \(session_rule\.py: (신호 SIGSEGV 로 끝남|종료 139)/);
   assert.equal(pySh(root), PY_SH);
 });
 
 test('hook: a failure is told once for that py.sh and not tried again', { skip: noSh }, () => {
   const { roots: [root], env } = setup({ router: `${SCRIPT}raise SystemExit(3)\n` });
   let r = run([], env, HOOK);
-  assert.match(JSON.parse(r.stdout).systemMessage, /검증 실패, 롤백함/);
+  assert.match(JSON.parse(r.stdout).systemMessage, /검증 실패, py\.sh 는 원본 그대로/);
   assert.equal(pySh(root), PY_SH);
   r = run([], env, HOOK);
   assert.equal(r.stdout, '');

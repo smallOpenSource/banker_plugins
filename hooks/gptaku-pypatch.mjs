@@ -8,9 +8,12 @@
  *   - 고칠 것이 없으면(gptaku-core 없음, py.sh 없음, 이미 적용됨, 모양 다름) py.sh 만 읽고 아무것도 찍지 않는다.
  *   - 시작부터 3.5초 안에 끝낸다(훅 제한 5초). 시간이 모자라면 고치지 않고 다음 세션에 한다. 고치는 도중에 끊겨도
  *     py.sh 는 원본이거나 검증된 글이다(새 글은 임시 파일에서 검증한 뒤에만 rename).
- *   - 고쳤으면 한 줄 알린다. 실패와 시간 안에 끝내지 못한 경우(느린 PC)는 그 py.sh 글에 한 번 알리고 하루 동안 다시
- *     시도하지 않는다(그동안 세션 시작이 느려지지 않게). banker gptaku-patch 는 시간 제한 없이 바로 다시 할 수 있다.
+ *   - 고쳤으면 한 줄 알린다. 실패와 검증이 시간 안에 끝나지 않은 경우(느린 PC)는 그 py.sh 글에 한 번 알리고 하루 동안
+ *     다시 시도하지 않는다(그동안 세션 시작이 느려지지 않게). banker gptaku-patch 는 시간 제한 없이 바로 다시 할 수 있다.
  *     "Python 3.8 이상 없음" 은 한 번 알리되 다음 세션에도 다시 찾는다(설치하면 바로 고친다).
+ *     같은 세션에서 앞 판이 검증에 시간을 써서 남은 시간이 모자라 시작하지 못한 판은 미루지 않고 다음 세션에 바로
+ *     다시 한다. 앞 판이 없거나 검증까지 가지 않았는데 시간이 모자라면 느린 PC 로 보고 하루 미룬다.
+ *     알림 기록은 py.sh 글과 알린 종류로 남겨, 같은 글이라도 다른 종류(예: 느림 뒤 없음)는 다시 알린다.
  *     이 기록은 banker 설정 폴더의 gptaku-pypatch.json 이다.
  *   - BANKER_NO_GPTAKU_PATCH=1 이면 아무것도 하지 않는다.
  *   - 같은 세션 시작에서 gptaku-core 의 훅도 함께 돌므로, 새 판의 첫 세션에서는 그 훅의 오류가 한 번 더 보일 수 있다.
@@ -21,7 +24,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { DEFERRED, applyOne, hasSh, pythonState, survey, targets } from '../bin/lib/gptaku-pypatch.mjs';
+import { DEFERRED, SHORT_OF_TIME, applyOne, pythonState, shState, survey, targets } from '../bin/lib/gptaku-pypatch.mjs';
 import { configDir, readRegular, writeByRename } from '../bin/lib/telemetry-config.mjs';
 
 const BUDGET_MS = 3500;
@@ -38,7 +41,7 @@ function drainStdin() {
   });
 }
 
-/** { failed: { <py.sh>: { hash, at } }, told: { <py.sh>: hash } } */
+/** { failed: { <py.sh>: { hash, at } }, told: { <py.sh>: { hash, kinds: [종류...] } } } */
 function readState() {
   try {
     const j = JSON.parse(readRegular(STATE()));
@@ -53,18 +56,26 @@ function saveState(st) {
 /** 하루 안에 같은 글로 실패한 py.sh 면 참. */
 const recentlyFailed = (st, x, now) => st.failed[x.file]?.hash === hash(x.src) && now - st.failed[x.file].at < RETRY_MS;
 
-/** 결과 하나를 기록에 넣고, 알릴 줄이면 돌려준다. 시간 안에 끝내지 못한 것은 실패처럼 하루 미루고 한 번 알린다. */
-function note(st, x, r, now) {
+/**
+ * 결과 하나를 기록에 넣고, 알릴 줄이면 돌려준다. 시간 안에 끝내지 못한 것은 실패처럼 하루 미루고 한 번 알린다.
+ * spent: 이 세션에서 앞 판이 검증에 시간을 썼음. 그 때문에 시작하지 못한 판은 다음 세션에 바로 다시.
+ */
+function note(st, x, r, now, spent) {
+  if (spent && r.text.includes(SHORT_OF_TIME)) return null;
   const deferred = r.text.includes(DEFERRED);
   if (r.kind === 'fail' || deferred) st.failed[x.file] = { hash: hash(x.src), at: now };
-  if (deferred) return tellOnce(st, x, r);
+  if (deferred) return tellOnce(st, x, r, 'slow');
   if (r.kind === 'ok' || r.kind === 'fail') return r.text.replace(/^\S+\s+/, '');
-  return r.noPython ? tellOnce(st, x, r) : null;
+  return r.noPython ? tellOnce(st, x, r, 'none') : null;
 }
 
-function tellOnce(st, x, r) {
-  if (st.told[x.file] === hash(x.src)) return null;
-  st.told[x.file] = hash(x.src);
+/** 그 py.sh 글에 그 종류(slow, none)를 처음 알릴 때만 줄을 돌려준다. 글이 바뀌면 다시 센다. */
+function tellOnce(st, x, r, kind) {
+  const h = hash(x.src);
+  const prev = st.told[x.file];
+  const kinds = prev?.hash === h && Array.isArray(prev.kinds) ? prev.kinds : [];
+  if (kinds.includes(kind)) return null;
+  st.told[x.file] = { hash: h, kinds: [...kinds, kind] };
   return r.text.replace(/^\S+\s+/, '');
 }
 
@@ -78,9 +89,10 @@ export function sessionPatch(env = process.env, start = Date.now()) {
   if (!todo.length) return { lines: [] };
   const deadline = start + BUDGET_MS;
   let probed; let shOk;
-  const opts = { deadline, probe: () => (probed ??= pythonState(env, deadline)), sh: () => (shOk ??= hasSh(env)) };
+  const opts = { deadline, probe: () => (probed ??= pythonState(env, deadline)), sh: () => (shOk ??= shState(env, deadline)) };
   const results = todo.map((x) => [x, applyOne(x, env, opts)]);
-  const lines = results.map(([x, r]) => note(st, x, r, start)).filter(Boolean);
+  let spent = false;
+  const lines = results.map(([x, r]) => { const l = note(st, x, r, start, spent); spent ||= Boolean(r.tried); return l; }).filter(Boolean);
   saveState(st);
   return { lines, patched: results.some(([, r]) => r.kind === 'ok') };
 }

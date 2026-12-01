@@ -26,7 +26,8 @@ const FAKE_WIN32 = new URL("../../../scripts/test-fixtures/fake-win32.mjs", impo
 const base = mkdtempSync(join(tmpdir(), "init-dir-service-"));
 const home = join(base, "home");
 mkdirSync(home);
-const ENV = { ...process.env, HOME: home, USERPROFILE: home, NODE: process.execPath, SERVICE_START_CHECK_MS: "800", SERVICE_STOP_GRACE_MS: "2000" };
+const ENV = { ...process.env, HOME: home, USERPROFILE: home, NODE: process.execPath, SERVICE_START_CHECK_MS: "2000", SERVICE_STOP_GRACE_MS: "2000" };
+// SERVICE_START_CHECK_MS is the template default: at 800 ms a loaded box had not written the pid file yet.
 const started = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -383,20 +384,20 @@ test("AC11: a suite past its time limit is FAIL (timeout) and its whole process 
   const grand = join(root, "grandchild.pid");
   // The suite starts a grandchild that writes its PID, then both wait forever.
   const script = `const c=require('child_process').spawn(process.execPath,['-e','require(\\'fs\\').writeFileSync(process.argv[1],String(process.pid));setInterval(()=>{},1e3)',process.argv[1]],{stdio:'ignore'});setInterval(()=>{},1e3)`;
-  writeFileSync(join(root, "tests", "tests.conf"), `timeout=1\nunit=${node} -e "process.exit(0)"\nslow=${node} -e "${script}" "${grand}"\n`);
+  writeFileSync(join(root, "tests", "tests.conf"), `timeout=3\nunit=${node} -e "process.exit(0)"\nslow=${node} -e "${script}" "${grand}"\n`);
   const began = Date.now();
   const r = wrapper(root, "tests", "run");
   assert.equal(r.status, 1, r.stdout + r.stderr);
   const lines = r.stdout.trimEnd().split(/\r?\n/);
   assert.match(lines[0], /^PASS unit \(\d+\.\d+s\)$/);
-  assert.match(lines[1], /^FAIL slow \(\d+\.\d+s, timeout 1초\)$/);
+  assert.match(lines[1], /^FAIL slow \(\d+\.\d+s, timeout 3초\)$/);
   assert.equal(lines.at(-1), "결과: 통과 1, 실패 1, 건너뜀 0");
   assert.ok(Date.now() - began < 20000, "the limit ended the run");
   assert.ok(existsSync(grand), "the grandchild started");
   const pid = Number(readFileSync(grand, "utf8"));
   assert.ok(await waitFor(() => !alive(pid)), `grandchild ${pid} is gone`);
-  const env = wrapper(root, "tests", "run", ["slow"], { TESTS_TIMEOUT_SECONDS: "2" });
-  assert.match(env.stdout, /^FAIL slow \(\d+\.\d+s, timeout 2초\)$/m);
+  const env = wrapper(root, "tests", "run", ["slow"], { TESTS_TIMEOUT_SECONDS: "4" });
+  assert.match(env.stdout, /^FAIL slow \(\d+\.\d+s, timeout 4초\)$/m);
   assert.ok(await waitFor(() => !alive(Number(readFileSync(grand, "utf8")))));
 });
 

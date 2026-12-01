@@ -409,7 +409,7 @@ function usage(spec) {
   return [
     "사용법:",
     `  node ${spec.id}.mjs --check                     진단만`,
-    `  node ${spec.id}.mjs [--accept-version <판>]     활성 판에 적용`,
+    `  node ${spec.id}.mjs [--accept-version <판>]     ${spec.applyTarget || "활성 판"}에 적용`,
     `  node ${spec.id}.mjs --revert                    설치된 모든 판을 되돌림`,
     `  node ${spec.id}.mjs --root <플러그인 폴더> [--check | --revert | --accept-version <판>]`,
     ...(spec.extraUsage || []),
@@ -465,8 +465,8 @@ export function main(spec, argv, { onCheck } = {}) {
   if (early !== null) return early;
   log(`${spec.title}  모드: ${o.mode}`);
   const active = o.root || targetRoot(spec);
-  if (!o.root) spec.targetNote?.(active);
-  if (!active && o.mode !== "revert") { bad("활성 OMC 판을 installed_plugins.json 에서 찾지 못함"); return 1; }
+  if (!o.root) spec.targetNote?.(active, o.mode);
+  if (!active && o.mode !== "revert") { bad(spec.targetMissing || "활성 OMC 판을 installed_plugins.json 에서 찾지 못함"); return 1; }
   return RUN[o.mode](spec, o, active, onCheck);
 }
 
@@ -487,6 +487,8 @@ function argError(spec, o) {
 
 function applyMain(spec, o, active) {
   log(`  대상: ${active}`);
+  const block = !o.root && spec.applyBlock?.(active);
+  if (block) { bad(block); log(); log("결과: 적용되지 않았습니다."); return 1; }
   const isActive = !o.root || realOr(o.root) === realOr(targetRoot(spec) ?? "");
   const fail = applyRoot(spec, active, o.accept, isActive);
   log();

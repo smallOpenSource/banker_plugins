@@ -88,7 +88,7 @@ Claude Code는 `/banker:<이름>`, Codex는 `$banker-<이름>`(플러그인 설�
 | `anti-drm` | 망분리 PC 의 DRM 이 `.txt`, `.csv` 같은 파일을 암호화해 에이전트가 읽지 못할 때 | 금지 확장자 대신 `.md`, `.html`, `.tsv` 로 만들게 하는 규칙을 켜 두면 끌 때까지 모든 세션에 적용 |
 | `never-public` | 원격 제어, 세션 올리기, 피드백, 텔레메트리 같은 부가 통신을 끄고 싶을 때 | Claude Code 의 원격 제어, 세션 올리기, 피드백, 텔레메트리, 오류 보고, claude.ai 플러그인과 스킬 동기화, banker 의 업데이트 확인과 사용량 체크인, Codex 의 분석, 피드백, 지표 내보내기, 업데이트 확인을 한 번에 끔. 모델 호출, 자동 업데이트, 사용자가 부르는 스킬의 통신은 남음(`on` 이 늘 알림). `off` 는 켜기 전 값으로 되돌림 |
 | `in-korean` | `language` 를 korean 으로 해도 영어로 답할 때 | 매 프롬프트와 세션 시작, compaction 뒤에 한국어로 답하라는 짧은 지시를 훅으로 넣음 |
-| `omc-patch` | OMC 자동 업데이트 뒤 훅이 느려지거나 훅 프로세스가 쌓일 때, project-memory 가 안 될 때 | 사라진 훅 패치를 다시 적용하고 OMC 자동 업데이트를 고정 |
+| `omc-patch` | OMC 자동 업데이트 뒤 훅이 느려지거나 훅 프로세스가 쌓일 때, project-memory 가 안 될 때, 상태표시줄의 `payload est` 나 ctx 사용률 경고가 거슬릴 때 | 사라진 훅 패치를 다시 적용하고 OMC 자동 업데이트를 고정. 동의하면 HUD 의 payload 추정 계산과 ctx 사용률로 compact 를 요구하는 훅 경고를 끔 |
 | `remains` | 작업 뒤에 남은 버그, 하자, 미검증 항목을 한눈에 보고 싶을 때 | 남은 항목을 표로 정리하고, 등록한 테스트박스에서 시험까지 돌림 |
 | `trouble-shooting` | 문제가 생겨 원인과 해결방법을 정리해야 할 때 | 현상, 문제점, 원인, 해결방법, 조치계획을 표로 간결히 보고(`--no-plan` 은 해결방법까지) |
 | `ultra-chain` | 조사부터 결과 공유까지 한 번에, 여러 OS 에서 돌아야 하는 기능을 만들 때 | 조사 → 인터뷰 → 검토자 3명 이상의 합의 계획 → 목업 승인 → 구현 → OS 박스 시험과 합의 검증 → 시각 검토 → 과정 보고서 |
@@ -175,7 +175,7 @@ Claude Code 2.1.296 은 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(Ta
 | `anti-drm` | DRM 이 암호화하는 확장자(기본 11개: 텍스트·오피스·한글·PDF·CSV) 대신 대체 확장자(`.md`·`.html`·`.tsv`)로 파일을 만들게 하는 규칙 켜기·끄기(on 기본, 처음 켤 때 금지 확장자와 대체 확장자를 물음, `config` 로 변경, 끌 때까지 유지) |
 | `never-public` | 로컬 PC 밖 부가 통신을 끄는 설정 켜기·끄기. Claude Code `settings.json` 의 `disableRemoteControl`, `autoUploadSessions`, `remoteControlAtStartup`, `attribution`, `feedbackSurveyRate`, `feedbackDrafts`, `enableArtifact`, `syncClaudeAiPlugins`, `syncClaudeAiSkills`(claude.ai 에서 받은 스킬과 플러그인이 다음 시작 때 `.trash` 로 옮겨져 이름을 보이고 `--yes` 확인 뒤에만 끔, `off` 뒤에는 다시 받음), `env.DISABLE_TELEMETRY`(기능 플래그 조회도 꺼짐), `env.DISABLE_ERROR_REPORTING`, banker 설정(`telemetry`, `updateCheck`, `promptedStarV1`), Codex `config.toml`(`check_for_update_on_startup`, `analytics`, `feedback`, `otel` 내보내기 셋). 켜기 전 값을 기록해 `off` 가 그대로 되돌림(원래 없던 키는 지움). 모델 API, 자동 업데이트(`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` 은 업데이트 경로까지 막아 넣지 않음), Codex 마켓플레이스 동기화, 웹 검색, MCP, 사용자가 부르는 banker 스킬(update-banker, setup-*, deep-research, wbs-gen 공휴일, 3d-intro Azure 등)의 통신은 남음 |
 | `in-korean` | 답변 언어를 한국어로 고정하는 사용자 범위 훅(SessionStart, UserPromptSubmit) 켜기·끄기(on 기본). node 없이 고정 JSON 한 줄을 찍고, Claude Code 에는 `language` 가 없으면 `"korean"` 도 넣음. Codex 는 `/hooks` 신뢰 뒤 돎 |
-| `omc-patch` | OMC 자동 업데이트 뒤 사라진 훅 패치를 재적용하고 OMC 마켓플레이스 자동 업데이트를 고정(진단·확인·적용·검증·되돌리기). 옛 킷이 블록 안에 넣은 헬퍼(project-memory 꺼짐)를 찾아 고치고, project-memory 훅이 실제로 일하는지 임시 폴더에서 확인 |
+| `omc-patch` | OMC 자동 업데이트 뒤 사라진 훅 패치를 재적용하고 OMC 마켓플레이스 자동 업데이트를 고정(진단·확인·적용·검증·되돌리기). 옛 킷이 블록 안에 넣은 헬퍼(project-memory 꺼짐)를 찾아 고치고, project-memory 훅이 실제로 일하는지 임시 폴더에서 확인. 동의를 받고 HUD payload 추정 끄기(`hud-payload.mjs`, 상태표시줄이 불러오는 판), ctx 경고 훅 끄기(`ctx-guard.mjs`, Stop 차단, 도구 뒤 경고, Task 앞 차단)도 함 |
 | `remains` | 남은 버그, 하자, 미검증 항목을 찾아 표로 보여 줌. 테스트박스(`~/.config/banker/test-boxes.json`)가 등록돼 있으면 각 OS 에서 시험을 돌려 확인(읽기와 시험만, 고치지 않음) |
 | `trouble-shooting` | 문제를 조사해 현상, 문제점, 원인, 해결방법, 조치계획을 표 하나로 간결히 보고(문제마다 한 행, `--no-plan` 은 해결방법까지, 고치지 않고 보고만) |
 | `ultra-chain` | 자료 조사, 모호성 제거, 검토자 3명 이상의 합의 계획, 목업 승인, 비판 검증 구현, 실제 OS 테스트박스 시험과 합의 검증, 시각 검토, 과정 시각화, 결과 공유를 한 명령으로 잇는 9단계 연쇄. 사람이 볼 곳은 인터뷰의 취향 질문과 목업 승인으로 줄임. `--agents`(기본 3)가 합의 계획, 비판 검증, 합의 검증의 검토자 수와 시각 판정자 수를 정하고 전원 승인일 때만 넘어감. 실행 기록과 단일 HTML 보고서를 남기고, push 나 외부 게시는 요청할 때만 |
@@ -238,6 +238,7 @@ banker setup            # 대상 플래그가 없으면 Claude Code와 Codex 둘
 banker setup --claude   # Claude Code만 (마켓플레이스 등록 후 /banker:*)
 banker setup --codex    # Codex CLI만 (~/.codex/skills/banker-*)
 banker doctor           # 설치 상태 점검
+banker gptaku-patch     # gptaku-core 의 hooks/py.sh 가 Python 3.8 이상을 고르게 고침(--check 진단, --revert 되돌림)
 banker uninstall        # 제거
 ```
 
@@ -308,7 +309,10 @@ banker uninstall        # 제거
 |---|---|---|
 | PostToolUse | `obsidize-hook` · `telemetry-count-skill` | 위키 정규화 · 스킬 사용 카운트 |
 | UserPromptExpansion | `telemetry-count` | `/banker:*` 직접호출 카운트 |
+| UserPromptExpansion | `progress-fallback` | mod 를 지원하지 않는 Claude Code 에서 `/banker:progress` 를 막고 한 줄 안내 |
 | SessionStart | `update-notify` | 업데이트 알림 |
+| SessionStart | `retired-notify` | banker 가 지우기로 한 다른 플러그인(`humanize-korean@im-not-ai`)이 있으면 지우는 명령을 한 번 알림 |
+| SessionStart | `gptaku-pypatch` | 설치된 gptaku-core 판의 `hooks/py.sh` 가 Python 3.6 을 고르면 3.8 이상을 고르게 고치고 검증(3.5초 안, `BANKER_NO_GPTAKU_PATCH=1` 로 끔, 되돌리기 `banker gptaku-patch --revert`) |
 
 **setup 스킬이 사용자 설정 파일을 패치 (해당 스킬 실행 시)**
 
@@ -327,7 +331,7 @@ banker uninstall        # 제거
 | `anti-drm` | `rules/banker-anti-drm.md` 생성 (`off` 로 삭제) + 설정 `~/.config/banker/anti-drm.json`(두 런타임 공용, `off` 뒤에도 남음, anti-drm 이 쓰지 않은 파일이 있었으면 `.bak`) | `AGENTS.md`(내용이 있는 `AGENTS.override.md` 우선) 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개(`.anti-drm.bak` 백업·멱등, `off` 로 원복) |
 | `never-public` | `settings.json` 값 13개(원격 제어, 세션 올리기, 커밋과 PR 표기, 피드백 설문과 초안, 아티팩트, claude.ai 플러그인과 스킬 동기화, `env` 의 `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`. `env` 의 다른 키는 그대로) + banker 설정 `config.json` 의 `telemetry`, `updateCheck`, `promptedStarV1`. 켜기 전 값은 `<파일>.never-public.json`, 처음 `on` 의 원래 바이트는 `<파일>.never-public.bak`, `off` 로 원복하고 둘 다 지움(원래 없던 키는 지움, `on` 뒤에 사용자가 바꾼 키는 그대로) | `config.toml` 의 `check_for_update_on_startup`, `[analytics] enabled`, `[feedback] enabled`, `[otel]` 의 `exporter`, `trace_exporter`, `metrics_exporter` 줄만 고침(주석과 다른 키 보존, `config.toml.never-public.bak` 백업, `off` 로 원복). Codex 에서 실행해도 Claude Code 와 banker 설정을 함께 바꿈 |
 | `in-korean` | `hooks.SessionStart`, `hooks.UserPromptSubmit` 맨 뒤에 `# banker:in-korean` 표지 훅 묶음 1개씩 + `language` 가 없으면 `"korean"`(`.in-korean.bak` 백업, 기록 `.in-korean.json`, `off` 로 그 훅과 넣은 `language` 만 뺌) | `hooks.json` 의 같은 두 이벤트 맨 뒤에 훅 묶음 1개씩(`command` 와 `commandWindows`, `hooks.json.in-korean.bak` 백업, `off` 로 뺌). 새 훅은 `/hooks` 에서 신뢰해야 돎 |
-| `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
+| `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움. 동의를 받은 패치만: DRM progress(`dist/hooks/ralph/progress.js`, `bridge/cli.cjs`, `skills/ralph/SKILL.md`, `.omcbak`), HUD payload 추정 끄기(상태표시줄이 불러오는 판의 `dist/hud/index.js`, `.omcbak`, 마켓플레이스 git 사본이면 고치지 않음), ctx 경고 훅 끄기(`scripts/context-guard-stop.mjs`, `scripts/post-tool-verifier.mjs`, `scripts/lib/pre-tool-enforcer-preflight.mjs`, `.omcbak-ctx`). 셋 다 `--revert` 로 되돌리고, 뒤의 둘은 적용한 판을 `~/.claude/omc-local-patches/<이름>.json` 에 기록 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
 | `remains` | 설정 파일 미변경. `~/.config/banker/test-boxes.json` 은 읽기만 함(사용자가 만들거나, 사용자가 준 정보로 확인받고 만듦). 처음 접속하는 박스의 호스트 키가 `~/.ssh/known_hosts` 에 더해짐. 테스트박스에는 임시 폴더를 만들고 끝나면 지움(시간 초과나 중단 때는 시작한 프로세스를 먼저 끝냄, 못 지우면 결과에 표시) | 동일 |
 | `tune-tmux` | tmux, psmux 설정 파일(`~/.tmux.conf` 등)에 `# banker:tune-tmux:start` 표지 블록 1개(바이트가 바뀔 때만 첫 원본을 `<파일>.tune-tmux.bak` 에 백업·멱등, `off` 로 블록만 뺌). `--reload` 는 떠 있는 서버에 반영 | 동일. 설정 파일이 작업 폴더 밖이라 `on`, `off`, `--reload` 는 승인 요청 |
 | `motion-graphic-setup` | 설정 파일 미패치 (Node/ffmpeg 확보 + `npx hyperframes` 설치만) | 동일 (`config.toml` 미변경) |
