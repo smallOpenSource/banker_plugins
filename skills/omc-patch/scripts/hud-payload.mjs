@@ -3,10 +3,10 @@
  * OMC HUD payload 추정 끄기.
  *
  *   node hud-payload.mjs --check                     진단만 (hud-config.json 의 숨김 상태도 봄)
- *   node hud-payload.mjs [--accept-version <판>]     활성 판에 적용
+ *   node hud-payload.mjs [--accept-version <판>]     상태표시줄이 불러오는 판에 적용
  *   node hud-payload.mjs --revert                    설치된 모든 판을 되돌림
  *   node hud-payload.mjs --root <플러그인 폴더> [--check | --revert | --accept-version <판>]
- *   node hud-payload.mjs --render [<세션 기록>]       활성 판의 HUD 를 실제 세션 기록으로 그려 확인
+ *   node hud-payload.mjs --render [<세션 기록>]       상태표시줄이 불러오는 HUD 를 실제 세션 기록으로 그려 확인
  *   node hud-payload.mjs --restore-config <백업>     hud-config.json 의 layout 을 그 백업(hud-config.json.bak-*)대로 되돌림
  *
  * OMC 5.x HUD 는 상태표시줄을 그릴 때마다 dist/hud/index.js 에서 estimatePayloadFromTranscriptPath() 로 세션 기록 파일을
@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import {
   closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { activeRoot, bad, claudeDir, log, main, ok, whyNot, writeAtomic } from "./site-patch.mjs";
@@ -41,9 +41,12 @@ export const SPEC = {
   guards: [{ rel: "dist/hud/elements/context-warning.js", text: "if (!payloadEstimate", why: "경고 줄 함수가 null 을 받으면 줄을 그리지 않음" }],
   targetRoot: () => hudRoot() ?? activeRoot(),
   targetLabel: "상태표시줄",
+  applyTarget: "상태표시줄이 불러오는 판",
+  targetMissing: "상태표시줄이 불러올 OMC 판을 찾지 못함 (OMC_PLUGIN_ROOT, 플러그인 캐시, 마켓플레이스 사본, installed_plugins.json)",
   targetNote: (target) => hudNote(target),
+  applyBlock: (root) => (isMarketClone(root) ? MARKET_BLOCK(root) : null),
   extraUsage: [
-    "  node hud-payload.mjs --render [<세션 기록>]       활성 판의 HUD 를 실제 세션 기록으로 그려 확인",
+    "  node hud-payload.mjs --render [<세션 기록>]       상태표시줄이 불러오는 HUD 를 실제 세션 기록으로 그려 확인",
     "  node hud-payload.mjs --restore-config <백업>     hud-config.json 의 layout 을 그 백업대로 되돌림",
   ],
 };
@@ -91,11 +94,22 @@ export function hudRoot() {
 }
 
 const realOr = (p) => { try { return realpathSync(p); } catch { return p; } };
+const samePath = (a, b) => Boolean(a && b) && realOr(a) === realOr(b);
+
+/** 마켓플레이스 git 사본인지. 그 사본을 고치면 작업 트리가 바뀌어 마켓플레이스 갱신(git)을 막을 수 있다. */
+export function isMarketClone(root) {
+  // 경로로만 본다. 캐시의 판 폴더에도 .git 이 있을 수 있다(다른 플러그인에서 실측).
+  return samePath(root, join(claudeDir(), "plugins", "marketplaces", "omc"));
+}
+const MARKET_BLOCK = (root) => `상태표시줄이 마켓플레이스 git 사본(${root})에서 HUD 를 불러옴. 고치면 그 사본의 작업 트리가 바뀌어 마켓플레이스 갱신을 막을 수 있어 고치지 않음. 플러그인 캐시에 빌드된 판이 생기면 다시 실행`;
 
 function hudNote(target) {
   const active = activeRoot();
+  const env = process.env.OMC_PLUGIN_ROOT;
   log(`  상태표시줄이 HUD 를 불러오는 판: ${target ?? "찾지 못함"}`);
-  if (target && active && realOr(target) !== realOr(active)) bad(`활성 판(${active})과 다름. 상태표시줄이 쓰는 판을 고침`);
+  if (target && env && samePath(target, env)) bad(`OMC_PLUGIN_ROOT(${env}) 를 따름. 이 셸의 값이라 상태표시줄을 띄운 Claude Code 의 값과 다를 수 있음`);
+  if (target && isMarketClone(target)) bad(MARKET_BLOCK(target));
+  if (target && active && !samePath(target, active)) bad(`활성 판(${active})과 다름. 상태표시줄이 쓰는 판을 고침`);
 }
 
 // ── hud-config.json 의 숨김 ───────────────────────────────────────────────
@@ -231,9 +245,15 @@ function report(label, r, withPl, needPl = false) {
 export function wrapperDrawsPl(cmd) {
   const m = /"([^"]*omc-hud-custom\.mjs)"|(\S*omc-hud-custom\.mjs)/.exec(cmd || "");
   if (!m) return false;
-  const file = m[1] || m[2];
+  const file = expandHome(m[1] || m[2]);
   const dirs = [dirname(file), dirname(realOr(file)), join(claudeDir(), "hud")];
   return dirs.some((d) => { try { return statSync(join(d, "payload-mon", "payload-size.mjs")).isFile(); } catch { return false; } });
+}
+
+/** 셸이 풀어 주는 맨 앞의 ~, $HOME, ${HOME}. */
+function expandHome(p) {
+  const home = process.env.HOME || homedir();
+  return p.replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, () => home);
 }
 
 function statusLineCommand() {

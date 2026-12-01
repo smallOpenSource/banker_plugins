@@ -33,6 +33,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { randomHex } from './telemetry-config.mjs';
+
 export const OLD = 'if $p -c "import sys; sys.exit(sys.version_info[0] < 3)" </dev/null >/dev/null 2>&1; then';
 export const NEW = 'if $p -c "import sys; sys.exit(sys.version_info < (3, 8))" </dev/null >/dev/null 2>&1; then';
 const HAS_NEW_CHECK = /sys\.version_info\s*<\s*\(\s*3\s*,\s*(?:[89]|[1-9]\d)\s*\)/;
@@ -40,7 +42,9 @@ const BAK = '.bankerbak';
 const TMP = '.banker-new';
 const CANDIDATES = [['python3'], ['python'], ['py', '-3']];
 const SCRIPTS = ['session_rule.py', 'router.py'];
-const CAP = { probe: 1500, verify: 3000 };
+// 한 번의 실행 상한. 훅(기한 있음)은 짧게, 명령(기한 없음)은 느린 PC 를 생각해 길게.
+const CAP = { hook: { probe: 1500, verify: 3000, sh: 1500 }, cli: { probe: 5000, verify: 15000, sh: 5000 } };
+const caps = (deadline) => (deadline ? CAP.hook : CAP.cli);
 const TIMED_OUT = '시간 초과';
 
 // ── 시간 ─────────────────────────────────────────────────────────────────
@@ -118,7 +122,8 @@ export function survey({ root, host = 'claude' }) {
 // ── 쓰기 ─────────────────────────────────────────────────────────────────
 /** 같은 폴더의 새 임시 파일에 쓰고 rename. 권한은 mode(없으면 원래 파일의 권한). */
 export function writeKeepMode(p, data, mode = fs.existsSync(p) ? fs.statSync(p).mode & 0o7777 : 0o644) {
-  const tmp = `${p}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  // 이름에 난수: Windows 의 wx 는 끊어진 링크를 따라가므로 미리 알 수 있는 이름이면 링크를 심어 둘 수 있다.
+  const tmp = `${p}.${process.pid}.${randomHex()}.tmp`;
   const fd = fs.openSync(tmp, 'wx', mode);
   try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
   try { fs.chmodSync(tmp, mode); fs.renameSync(tmp, p); } catch (e) { try { fs.unlinkSync(tmp); } catch { /* 없음 */ } throw e; }
@@ -130,7 +135,7 @@ export function pythonState(env = process.env, deadline = 0) {
   let slow = false;
   for (const [cmd, ...pre] of CANDIDATES) {
     const r = spawnSync(cmd, [...pre, '-c', 'import sys; sys.exit(sys.version_info < (3, 8))'],
-      { env, stdio: 'ignore', timeout: within(deadline, CAP.probe), windowsHide: true });
+      { env, stdio: 'ignore', timeout: within(deadline, caps(deadline).probe), windowsHide: true });
     if (!r.error && r.status === 0) return 'ok';
     if (r.error?.code === 'ETIMEDOUT') slow = true;
   }
@@ -140,8 +145,8 @@ export function pythonState(env = process.env, deadline = 0) {
 export const hasPython38 = (env = process.env, deadline = 0) => pythonState(env, deadline) === 'ok';
 
 /** sh 를 띄울 수 있는지(Windows 의 cmd, PowerShell 에서는 PATH 에 없을 수 있다). */
-export function hasSh(env = process.env) {
-  const r = spawnSync('sh', ['-c', 'exit 0'], { env, stdio: 'ignore', timeout: 3000, windowsHide: true });
+export function hasSh(env = process.env, deadline = 0) {
+  const r = spawnSync('sh', ['-c', 'exit 0'], { env, stdio: 'ignore', timeout: within(deadline, caps(deadline).sh), windowsHide: true });
   return !r.error && r.status === 0;
 }
 
@@ -150,10 +155,12 @@ export function verify(root, env = process.env, shRel = 'hooks/py.sh', deadline 
   const input = JSON.stringify({ hook_event_name: 'x', prompt: 'hello', session_id: 't', cwd: os.tmpdir() });
   return SCRIPTS.filter((s) => fs.existsSync(path.join(root, 'hooks', s))).flatMap((s) => {
     const r = spawnSync('sh', [shRel, s], {
-      cwd: root, input, encoding: 'utf8', timeout: within(deadline, CAP.verify), windowsHide: true, env: { ...env, CLAUDE_PLUGIN_ROOT: root },
+      cwd: root, input, encoding: 'utf8', timeout: within(deadline, caps(deadline).verify), windowsHide: true, env: { ...env, CLAUDE_PLUGIN_ROOT: root },
     });
-    if (r.error?.code === 'ETIMEDOUT' || (r.signal && !r.error)) return [`${s}: ${TIMED_OUT}`];
+    // 시간 제한에 걸린 것만 시간 초과다. 다른 신호(SIGSEGV 등)로 죽은 것은 실패다.
+    if (r.error?.code === 'ETIMEDOUT') return [`${s}: ${TIMED_OUT}`];
     if (r.error) return [`${s}: 실행하지 못함 (${r.error.code || r.error.message})`];
+    if (r.signal) return [`${s}: 신호 ${r.signal} 로 끝남`];
     if (r.status !== 0) return [`${s}: 종료 ${r.status}`];
     return /SyntaxError/.test(r.stderr || '') ? [`${s}: SyntaxError`] : [];
   });
@@ -170,22 +177,26 @@ const SKIP_WORD = (x) => ({
 const NO_PYTHON = 'py.sh Python 3.8 이상 없음 (python3, python, py -3 에서 찾지 못함. setup-python 으로 설치한 뒤 banker gptaku-patch)';
 // 시간 안에 끝내지 못한 경우. 훅은 이 문구로 시작하는 결과를 하루 미루고 한 번 알린다.
 export const DEFERRED = 'py.sh 시간 안에 확인하지 못해 고치지 않음';
-const SLOW_PYTHON = `${DEFERRED} (Python 이 ${CAP.probe / 1000}초 안에 답하지 않음. banker gptaku-patch 로 다시)`;
+// 훅에서는 시간 제한 없는 명령으로 다시 하라고 안내한다. 명령에서는 그 명령 자신이라 안내하지 않는다.
+const again = (deadline) => (deadline ? '. banker gptaku-patch 로 다시' : '');
+const slowPython = (deadline) => `${DEFERRED} (Python 이 ${caps(deadline).probe / 1000}초 안에 답하지 않음${again(deadline)})`;
+// 훅의 남은 시간이 모자라 시작하지 않은 경우. 훅은 이것을 미루지 않고 다음 세션에 바로 다시 한다.
+export const SHORT_OF_TIME = '훅 시간이 모자람';
 
 /** 고칠 수 없는 환경이면 그 문구, 고칠 수 있으면 null. 훅 스크립트, sh, Python 순서로 본다. */
-function blocker(x, probe, sh) {
+function blocker(x, probe, sh, deadline = 0) {
   if (!SCRIPTS.some((s) => fs.existsSync(path.join(x.root, 'hooks', s)))) return 'py.sh 검증할 훅 스크립트 없음 (session_rule.py, router.py)';
   if (!sh()) return 'py.sh sh 가 PATH 에 없어 검증할 수 없음';
-  return { ok: null, slow: SLOW_PYTHON, none: NO_PYTHON }[probe()];
+  return { ok: null, slow: slowPython(deadline), none: NO_PYTHON }[probe()];
 }
 
 /** 지금 고치지 않을 까닭(알릴 문구), 고칠 수 있으면 null. */
 function notNow(x, env, opts, deadline) {
   const probe = opts.probe || (() => pythonState(env, deadline));
-  const sh = opts.sh || (() => hasSh(env));
-  const why = SKIP_WORD(x) || blocker(x, probe, sh);
+  const sh = opts.sh || (() => hasSh(env, deadline));
+  const why = SKIP_WORD(x) || blocker(x, probe, sh, deadline);
   if (why) return why;
-  return late(deadline, 1500) ? `${DEFERRED} (훅 시간이 모자람. banker gptaku-patch 로 다시)` : null;
+  return late(deadline, 1500) ? `${DEFERRED} (${SHORT_OF_TIME}${again(deadline)})` : null;
 }
 
 /**
@@ -208,8 +219,8 @@ function swapIn(x, env, deadline, say) {
   const mode = fs.statSync(x.file).mode & 0o7777;
   writeKeepMode(x.tmp, x.src.replace(OLD, () => NEW), mode);
   const bad = verify(x.root, env, `hooks/py.sh${TMP}`, deadline);
-  if (bad.some((b) => b.endsWith(TIMED_OUT))) { fs.unlinkSync(x.tmp); return say('skip', `${DEFERRED} (${bad.join(', ')}. banker gptaku-patch 로 다시)`); }
-  if (bad.length) { fs.unlinkSync(x.tmp); return say('fail', `검증 실패, 롤백함 (${bad.join(', ')})`); }
+  if (bad.some((b) => b.endsWith(TIMED_OUT))) { fs.unlinkSync(x.tmp); return say('skip', `${DEFERRED} (${bad.join(', ')}${again(deadline)})`); }
+  if (bad.length) { fs.unlinkSync(x.tmp); return say('fail', `검증 실패, py.sh 는 원본 그대로 (${bad.join(', ')})`); }
   if (readText(x.file) !== x.src) { fs.unlinkSync(x.tmp); return say('skip', 'py.sh 가 그 사이 바뀜. 다음에 다시 봄'); }
   if (!fs.existsSync(x.bak)) writeKeepMode(x.bak, x.src, mode);
   fs.renameSync(x.tmp, x.file);
@@ -226,6 +237,8 @@ function checkOne(x, env, probe, sh) {
 export function revertOne(x) {
   const say = (kind, what) => ({ kind, text: line(kind, x, what) });
   if (x.state === 'unsafe') return say('fail', `되돌리지 않음 (${x.why})`);
+  // 끊긴 실행이 남긴 임시 파일. survey 가 링크와 일반 파일 아닌 것을 이미 걸렀다.
+  if (fs.existsSync(x.tmp)) fs.unlinkSync(x.tmp);
   const bak = fs.existsSync(x.bak) ? readText(x.bak) : null;
   if (x.state === 'patched') {
     const orig = x.src.replace(NEW, () => OLD);
@@ -252,7 +265,7 @@ const once = (f) => { let v; let done = false; return () => (done ? v : ((done =
 export function runAll(mode, env = process.env, opts = {}) {
   const items = targets(env, opts).map(survey);
   const probe = once(() => pythonState(env, opts.deadline));
-  const sh = once(() => hasSh(env));
+  const sh = once(() => hasSh(env, opts.deadline));
   const one = {
     check: (x) => ({ kind: 'check', text: checkOne(x, env, probe, sh) }),
     revert: safeRevert,

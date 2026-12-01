@@ -433,3 +433,51 @@ test("render: the setup-omc-hud wrapper must show PL only when it has payload-mo
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /상태표시줄 명령: 종료 0, payload est 줄 0, ctx 있음, PL 없음/);
 });
+
+test("a HUD loaded from the marketplace git clone is not patched; the check says why", () => {
+  const h = home();
+  const market = plugin({ dir: join(h, ".claude", "plugins", "marketplaces", "omc") });
+  activate(h, market);
+  let r = run(["--check"], h);
+  assert.match(r.stdout, /마켓플레이스 git 사본.*고치지 않음/);
+  r = run([], h);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(result(r), "결과: 적용되지 않았습니다.");
+  assert.equal(read(market), INDEX_JS);
+  assert.ok(!existsSync(join(market, `${INDEX}.omcbak`)));
+  r = run(["--root", market], h);
+  assert.equal(r.status, 0, "--root names the folder on purpose");
+});
+
+test("OMC_PLUGIN_ROOT in use is called out: it is this shell's value", () => {
+  const h = home();
+  const own = plugin({ version: "5.8.8" });
+  const r = spawnSync(process.execPath, [TOOL, "--check"], { encoding: "utf8", env: { ...process.env, HOME: h, USERPROFILE: h, OMC_PLUGIN_ROOT: own } });
+  assert.match(r.stdout, /OMC_PLUGIN_ROOT\(.*\) 를 따름\. 이 셸의 값이라/);
+});
+
+test("no version found: the message names where the status line looks; usage names the loaded version", () => {
+  const r = run([], home());
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /상태표시줄이 불러올 OMC 판을 찾지 못함 \(OMC_PLUGIN_ROOT, 플러그인 캐시/);
+  const help = run(["--help"]);
+  assert.match(help.stdout, /상태표시줄이 불러오는 판에 적용/);
+  assert.doesNotMatch(help.stdout, /활성 판/);
+});
+
+test("the wrapper path may start with ~ or $HOME, as the shell expands it", async () => {
+  const { wrapperDrawsPl } = await import("./hud-payload.mjs");
+  const h = home();
+  mkdirSync(join(h, "w", "payload-mon"), { recursive: true });
+  writeFileSync(join(h, "w", "payload-mon", "payload-size.mjs"), "export {};\n");
+  const keep = process.env.HOME;
+  process.env.HOME = h;
+  try {
+    for (const cmd of ["node ~/w/omc-hud-custom.mjs", "node $HOME/w/omc-hud-custom.mjs", 'node "${HOME}/w/omc-hud-custom.mjs"']) {
+      assert.equal(wrapperDrawsPl(cmd), true, cmd);
+    }
+    assert.equal(wrapperDrawsPl("node ~other/w/omc-hud-custom.mjs"), false, "another user's home is not this one");
+  } finally {
+    if (keep === undefined) delete process.env.HOME; else process.env.HOME = keep;
+  }
+});

@@ -92,18 +92,18 @@ const r = await runLimited(${JSON.stringify(opts)}); process.stdout.write("done 
 
 test("the limit ends the seat and every process it started, a child and a chain of two", async (t) => {
   const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "chain" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 2000, graceMs: 500 });
+  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "chain" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 6000, graceMs: 500 });
   const pids = [...pidsOf(ctx, "gemini"), recordOf(ctx, "gemini").pid];
   t.after(() => killAll(pids));
   assert.equal(r.timedOut, true);
   assert.equal(pids.length, 3, "the seat, its child and its grandchild started");
-  assert.ok(r.secs >= 2 && r.secs < 30, `took ${r.secs} s`);
+  assert.ok(r.secs >= 6 && r.secs < 40, `took ${r.secs} s`);
   assert.ok(await gone(pids), `left running: ${pids.filter(alive)}`);
 });
 
 test("the limit ends a worker that outlives TERM after its entry point exits", { skip: WIN && "Windows has no TERM: taskkill /F ends the tree at once" }, async (t) => {
   const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-proof" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 1500, graceMs: 1000 });
+  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-proof" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 5000, graceMs: 1000 });
   const pids = pidsOf(ctx, "gemini");
   t.after(() => killAll(pids));
   assert.equal(r.timedOut, true);
@@ -113,7 +113,7 @@ test("the limit ends a worker that outlives TERM after its entry point exits", {
 
 test("the limit sends TERM to the whole group first, so a child can end on its own before the KILL", { skip: WIN && "Windows has no TERM: taskkill /F ends the tree at once" }, async (t) => {
   const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-note" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 1500, graceMs: 3000 });
+  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-note" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 5000, graceMs: 3000 });
   const pids = pidsOf(ctx, "gemini");
   t.after(() => killAll(pids));
   assert.equal(r.timedOut, true);

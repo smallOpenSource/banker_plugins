@@ -6,7 +6,8 @@
 - `omc-patch`: OMC HUD payload 추정 끄기(`scripts/hud-payload.mjs`). 동의를 받을 때만 적용한다.
   - OMC 5.x HUD 는 상태표시줄을 그릴 때마다 `dist/hud/index.js` 의 `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 로 세션 기록 파일을 읽어 `[!] payload est ~N MB / 32 MB` 를 만든다. 기록 파일 바이트라 실제 요청의 2.5~3배로 나온다(실측: OMC 26MB, payload-mon PL 11.4MB). `hud-config.json` 의 `layout.detail` 에서 빼도 표시만 숨고 계산은 계속된다.
   - 그 호출을 `null` 로 바꿔 계산 자체를 멈춘다. 원본은 `dist/hud/index.js.omcbak`. `setup-omc-hud` 래퍼의 PL 칸과 PL 기준 경고(70%, 85%)는 payload-mon 모듈을 쓰므로 그대로다.
-  - 고치는 판은 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)와 같은 규칙으로 고른다: `OMC_PLUGIN_ROOT`, 캐시에서 HUD 빌드가 있는 가장 높은 판, 마켓플레이스 사본. 활성 판과 다르면 `--check` 가 알린다.
+  - 고치는 판은 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)와 같은 규칙으로 고른다: `OMC_PLUGIN_ROOT`, 캐시에서 HUD 빌드가 있는 가장 높은 판, 마켓플레이스 사본. 활성 판과 다르거나 `OMC_PLUGIN_ROOT`(도구를 실행한 셸의 값)를 따랐으면 `--check` 가 알린다. 마켓플레이스 git 사본이면 고치지 않는다(작업 트리가 바뀌어 마켓플레이스 갱신을 막을 수 있음). `--root` 로 준 폴더는 고친다.
+  - 래퍼 경로의 맨 앞 `~`, `$HOME`, `${HOME}` 은 셸처럼 풀어 PL 칸 여부를 판단한다.
   - `--check` 가 `hud-config.json` 이나 `settings.json` 의 `omcHud` 에서 `payloadWarning` 을 숨긴 상태와 되돌릴 백업(`hud-config.json.bak-*`, `hud-config.json.backup.*`)을 알린다. `--restore-config <백업>` 은 `layout` 만 그 백업대로 되돌리고, 바꾸기 전 파일을 `hud-config.json.bak-omc-patch-<시각>` 으로 남긴다.
   - `--render [<세션 기록>]` 은 상태표시줄 로더로 OMC HUD 를 실제 세션 기록과 23MB 가짜 기록으로, 상태표시줄 명령을 실제 기록으로 그려 `payload est` 줄 0개, 종료 0, ctx 칸(래퍼면 PL 칸도)을 확인한다. OMC 상태는 임시 폴더에 두고 지운다.
 - `omc-patch`: ctx 경고 훅 끄기(`scripts/ctx-guard.mjs`). 동의를 받을 때만 적용한다. OMC 훅이 context 사용률로 `/compact` 를 요구하거나 경고하는 세 곳의 사용률을 0 으로 읽게 바꾼다.
@@ -20,10 +21,14 @@
 - gptaku-core `hooks/py.sh` 의 Python 버전 패치(`bin/lib/gptaku-pypatch.mjs`, `banker gptaku-patch [--check|--revert]`).
   - gptaku-core 0.2.2 부터 훅은 `sh hooks/py.sh <스크립트>` 로 돌고, `py.sh` 는 `python3`, `python`, `py -3` 순서로 major 버전 3 이상만 본다. RHEL8, Rocky8 은 `/usr/bin/python3` 가 3.6 이라 먼저 잡혀 `hooks/routes.py` 의 `:=` 에서 SessionStart, UserPromptSubmit 훅이 `SyntaxError: invalid syntax` 로 실패한다.
   - 그 검사를 `sys.version_info < (3, 8)` 로 바꾼다. 바꿀 글이 정확히 한 번 있고, `py.sh` 가 링크가 아닌 일반 파일이고, 같은 후보 가운데 3.8 이상이 있고, 검증할 `sh` 와 훅 스크립트가 있을 때만 고친다. 원본은 `py.sh.bankerbak`(있으면 덮지 않음), 줄 끝과 실행 권한은 그대로다.
-  - 새 글을 `py.sh.banker-new` 에 써서 `session_rule.py`, `router.py` 가 종료 0 이고 `SyntaxError` 가 없을 때만 `py.sh` 로 rename 한다. 끊기거나 실패해도 `py.sh` 는 원본이거나 검증된 글이다. 결과는 `ok`, `skip`(적용됨, 모양 다름, py.sh 없음, Python 3.8 이상 없음 등), `fail` 줄과 `결과: 실패 N건`.
+  - 새 글을 `py.sh.banker-new` 에 써서 `session_rule.py`, `router.py` 가 종료 0 이고 `SyntaxError` 가 없을 때만 `py.sh` 로 rename 한다. 끊기거나 실패해도 `py.sh` 는 원본이거나 검증된 글이다(실패 줄 `검증 실패, py.sh 는 원본 그대로`). 신호로 죽은 훅 스크립트는 시간 초과가 아니라 실패다. 쓰는 임시 파일 이름에는 난수를 붙인다. `--revert` 는 끊긴 실행이 남긴 `py.sh.banker-new` 도 지운다. 결과는 `ok`, `skip`(적용됨, 모양 다름, py.sh 없음, Python 3.8 이상 없음 등), `fail` 줄과 `결과: 실패 N건`.
   - 대상은 Claude Code 의 설치 폴더와 같은 `gptaku-core` 폴더 아래의 다른 판, Codex 의 `<CODEX_HOME>/plugins/cache/<마켓>/gptaku-core/<판>`(0.3.0 부터 같은 `py.sh`). `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따른다. gptaku-core 가 없으면 아무것도 찍지 않는다.
-  - `update-banker` 2c 단계가 실행하고, gptaku-core 가 따로 업데이트돼 생긴 새 판은 Claude Code 전용 SessionStart 훅(`hooks/gptaku-pypatch.mjs`)이 3.5초 안에 고친다. 훅은 고쳤을 때, 실패했거나 느린 PC 에서 시간 안에 확인하지 못했을 때(같은 글은 한 번 알리고 하루 뒤 다시), Python 3.8 이상이 없을 때(한 번 알리고 세션마다 다시 찾음)만 한 줄 알린다. 3.8 이상이 1.5초 안에 답하지 않으면 없다고 하지 않고 시간 안에 확인하지 못했다고 알린다. `BANKER_NO_GPTAKU_PATCH=1` 이면 아무것도 하지 않는다. Codex 훅에는 넣지 않아 `banker-hooks-rev` 는 그대로다.
+  - `update-banker` 2c 단계가 실행하고, gptaku-core 가 따로 업데이트돼 생긴 새 판은 Claude Code 전용 SessionStart 훅(`hooks/gptaku-pypatch.mjs`)이 3.5초 안에 고친다. 훅은 고쳤을 때, 실패했거나 느린 PC 에서 시간 안에 확인하지 못했을 때(같은 글은 한 번 알리고 하루 뒤 다시), Python 3.8 이상이 없을 때(한 번 알리고 세션마다 다시 찾음)만 한 줄 알린다. 3.8 이상이 1.5초 안에 답하지 않으면 없다고 하지 않고 시간 안에 확인하지 못했다고 알린다(명령은 기한이 없어 Python 확인 5초, 검증 15초까지 기다림). 같은 `py.sh` 글이라도 알림 종류(느림, 없음)가 다르면 따로 알린다. 앞 판이 시간을 써서 시작하지 못한 판은 미루지 않고 다음 세션에 바로 한다. `BANKER_NO_GPTAKU_PATCH=1` 이면 아무것도 하지 않는다. Codex 훅에는 넣지 않아 `banker-hooks-rev` 는 그대로다.
   - 업스트림이 `py.sh` 의 검사를 고치면 `모양 다름` 이나 `적용됨` 으로 자연히 멈춘다.
+
+### Fixed
+- 시험: 부하가 걸린 박스에서 흔들리던 시험의 대기 시간. init-dir 서비스 시험의 시작 확인은 템플릿 기본값 2초(0.8초에서는 감독이 PID 파일을 쓰기 전에 확인했음), 시간 제한 시험은 3초와 4초, ralph-qa 좌석 시간 제한 시험은 5~6초. gptaku 시험의 가짜 Python 은 node 대신 셸 스크립트(호출마다 node 를 띄워 훅 기한 3.5초를 넘겼음).
+- README: 플러그인 훅 표에 `progress-fallback`, `retired-notify`, `gptaku-pypatch` 를 넣고, `omc-patch` 의 동의 패치 셋과 `banker gptaku-patch` 를 적음.
 
 ## [0.32.0] - 2026-11-26
 
