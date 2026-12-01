@@ -105,12 +105,13 @@ const MARKET_BLOCK = (root) => `상태표시줄이 마켓플레이스 git 사본
 
 /** 대상 판 줄과 [!] 줄. 적용 모드의 마켓플레이스 사본 줄은 applyBlock 이 찍는다(두 번 찍지 않게). */
 function hudNote(target, mode) {
+  log(`  상태표시줄이 HUD 를 불러오는 판: ${target ?? "찾지 못함"}`);
+  if (!target) return;
   const active = activeRoot();
   const env = process.env.OMC_PLUGIN_ROOT;
-  log(`  상태표시줄이 HUD 를 불러오는 판: ${target ?? "찾지 못함"}`);
-  if (target && env && samePath(target, env)) bad(`OMC_PLUGIN_ROOT(${env}) 를 따름. 이 셸의 값이라 상태표시줄을 띄운 Claude Code 의 값과 다를 수 있음`);
-  if (target && mode !== "apply" && isMarketClone(target)) bad(MARKET_BLOCK(target));
-  if (target && active && !samePath(target, active)) bad(`활성 판(${active})과 다름. 상태표시줄이 쓰는 판을 고침`);
+  if (samePath(target, env)) bad(`OMC_PLUGIN_ROOT(${env}) 를 따름. 이 셸의 값이라 상태표시줄을 띄운 Claude Code 의 값과 다를 수 있음`);
+  if (mode !== "apply" && isMarketClone(target)) bad(MARKET_BLOCK(target));
+  if (active && !samePath(target, active)) bad(`활성 판(${active})과 다름. 상태표시줄이 쓰는 판을 고침`);
 }
 
 // ── hud-config.json 의 숨김 ───────────────────────────────────────────────
