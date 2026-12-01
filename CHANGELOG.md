@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.33.0] - 2026-12-01
 
 ### Added
 - `omc-patch`: OMC HUD payload 추정 끄기(`scripts/hud-payload.mjs`). 동의를 받을 때만 적용한다.

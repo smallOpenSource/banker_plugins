@@ -432,5 +432,10 @@
     "banker:setup-omc-hud",
     "banker:transfer-string",
     "banker:update-banker"
+  ],
+  "0.33.0": [
+    "banker:omc-patch",
+    "banker:remains",
+    "banker:update-banker"
   ]
 }
