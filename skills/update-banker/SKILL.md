@@ -174,6 +174,34 @@ in60() { "$@" & p=$!; ( sleep 60 && kill "$p" ) > /dev/null 2>&1 & k=$!; wait "$
 - `banker setup --claude` 도 같은 일을 하고, 이 단계 없이 자동 업데이트로 새 판을 받은 사용자에게는 Claude Code 의 SessionStart 훅(`hooks/retired-notify.mjs`)이 이 플러그인이 있을 때 한 번 지우는 명령을 알린다(훅은 지우지 않는다).
 - Codex 에는 해당이 없다. 그 저장소의 Codex 설치(`install.sh --codex-only`)는 `~/.codex/skills/humanize-korean` 하나뿐이고 세 스킬이 없다.
 
+### 2c. gptaku-core 의 py.sh 를 Python 3.8 이상으로 (Claude Code, Codex)
+gptaku-core 0.2.2 부터 훅은 `sh hooks/py.sh <스크립트>` 로 돈다. `py.sh` 는 `python3`, `python`, `py -3` 순서로 major 버전이 3 이상인지만 본다. RHEL8, Rocky8 은 `/usr/bin/python3` 가 3.6 이라 먼저 잡히고, `hooks/routes.py` 의 `:=` 때문에 SessionStart, UserPromptSubmit 훅이 `SyntaxError: invalid syntax` 로 실패한다. banker 가 그 검사를 `sys.version_info < (3, 8)` 로 고친다. 1단계 게이트를 통과한 `banker` 로 실행한다. gptaku-core 가 없으면 아무것도 찍지 않는다.
+
+```bash
+banker gptaku-patch
+```
+
+- 대상은 Claude Code 의 설치 폴더(`installed_plugins.json` 의 `gptaku-core@*`)와 같은 `gptaku-core` 폴더 아래의 다른 판, Codex 의 `<CODEX_HOME>/plugins/cache/<마켓>/gptaku-core/<판>` 이다. gptaku-core 0.3.0 부터 같은 `hooks.json` 과 `py.sh` 로 Codex 에도 설치된다. 훅 명령 글은 바뀌지 않아 Codex `/hooks` 신뢰도 그대로다. Codex 쪽 줄은 `Codex gptaku-core ...` 로 나온다.
+- 새 글을 `py.sh.banker-new` 에 써서 그것으로 `session_rule.py`, `router.py` 를 돌려 본 뒤 통과할 때만 `py.sh` 로 바꾼다. 도중에 끊겨도 `py.sh` 는 원본이거나 검증된 글이다.
+
+| 줄 | 뜻 |
+|---|---|
+| `ok  gptaku-core <판> py.sh 패치 적용` | 고쳤고 두 훅이 종료 0, `SyntaxError` 없음. 원본은 `py.sh.bankerbak` |
+| `skip  gptaku-core <판> py.sh 적용됨` | 이미 3.8 이상을 검사함 |
+| `skip  gptaku-core <판> py.sh 모양 다름` | 바꿀 글이 정확히 한 번 있지 않음(업스트림이 바뀜). 고치지 않음. 새 규칙이 필요한지 사람이 판단 |
+| `skip  gptaku-core <판> py.sh 없음` | 그 판에는 `py.sh` 가 없음(0.2.1 이하는 `python3` 를 바로 부름) |
+| `skip  ... Python 3.8 이상 없음 ...` | `python3`, `python`, `py -3` 가운데 3.8 이상이 없어 고치지 않음. `setup-python` 으로 설치한 뒤 다시 실행 |
+| `skip  ... sh 가 PATH 에 없어 검증할 수 없음` | 검증할 수 없어 고치지 않음(Windows 의 cmd, PowerShell). Git Bash 의 `sh` 가 PATH 에 있는 셸에서 다시 실행 |
+| `skip  ... 검증할 훅 스크립트 없음` | 고치지 않음. 그 줄을 보고 |
+| `skip  ... py.sh 시간 안에 확인하지 못해 고치지 않음 (...)` | Python 이 1.5초 안에 답하지 않았거나 검증이 시간 안에 끝나지 않음(느린 PC). 고치지 않음. 다시 실행하고, 같으면 그 줄을 보고 |
+| `skip  ... py.sh 쓰지 않음 (링크임)` 등 | `py.sh`, 백업, 임시 파일 자리가 링크이거나 일반 파일이 아님. 고치지 않음 |
+| `fail  gptaku-core <판> 검증 실패, 롤백함 (...)`, `fail  ... 고치지 못함 (...)` | `py.sh` 는 원본 그대로. 그 줄을 그대로 보고 |
+
+- 판정은 줄과 끝의 `결과: 실패 N건` 으로 한다. 진단만 하려면 `--check`(`need ...` 줄), 되돌리려면 `--revert`(바꾼 글을 되바꾸고 백업과 같으면 백업을 지움. 패치가 없고 백업과 글이 다르면 덮지 않음).
+- gptaku-core 는 banker 와 따로 업데이트된다. Claude Code 의 SessionStart 훅(`hooks/gptaku-pypatch.mjs`)이 세션마다 설치된 판을 보고 고친다(3.5초 안, 옛 판과 Codex 설치본은 이 명령이 다룸). 고쳤을 때, 실패했거나 시간 안에 확인하지 못했을 때(같은 글은 한 번 알리고 하루 뒤 다시 시도), Python 3.8 이상이 없을 때(한 번 알리고 다음 세션에도 다시 찾음)만 한 줄 알린다. `BANKER_NO_GPTAKU_PATCH=1` 이면 훅은 아무것도 하지 않는다.
+- `banker` 는 root 로 돌지 않는다. root 로 Claude Code 를 쓰는 서버에서는 이 명령이 거부되고, 훅이 고친다.
+- Codex 에서 돌리면 `~/.claude` 와 `~/.codex` 쓰기라 샌드박스 밖 실행 승인이 필요하다(`--check` 는 승인 없이 된다).
+
 ### 3. Codex 채널
 `codex` 가 없으면 스킵이다. 에러가 아니다. **1단계 게이트를 통과하지 않았다면 이 단계에 진입하지 마라.**
 

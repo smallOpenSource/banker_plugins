@@ -1,5 +1,5 @@
 {
-  "description": "banker hooks: obsidizer wiki canonicalization (PostToolUse, inert until `obsidizer --enable`) + anonymous usage counting (PostToolUse Skill / UserPromptExpansion, count-default-on, opt-out BANKER_NO_TELEMETRY, no-op without endpoint) + update-check notification (SessionStart, opt-out BANKER_NO_UPDATE_CHECK) + a one-time notice, with its uninstall command, for a plugin whose skills banker retired (SessionStart, Claude Code only, never uninstalls). modules: Claude Mods (function hooks) serving /graceful-pause (Claude Code 2.1.289+), which runs at once even mid-turn, and /progress, a pane of the session's progress; without mods, /progress expands commands/progress.md and a UserPromptExpansion hook answers it with one message.",
+  "description": "banker hooks: obsidizer wiki canonicalization (PostToolUse, inert until `obsidizer --enable`) + anonymous usage counting (PostToolUse Skill / UserPromptExpansion, count-default-on, opt-out BANKER_NO_TELEMETRY, no-op without endpoint) + update-check notification (SessionStart, opt-out BANKER_NO_UPDATE_CHECK) + a one-time notice, with its uninstall command, for a plugin whose skills banker retired (SessionStart, Claude Code only, never uninstalls). modules: Claude Mods (function hooks) serving /graceful-pause (Claude Code 2.1.289+), which runs at once even mid-turn, and /progress, a pane of the session's progress; without mods, /progress expands commands/progress.md and a UserPromptExpansion hook answers it with one message + gptaku-core py.sh patch (SessionStart, Claude Code only; makes gptaku-core hooks/py.sh pick Python 3.8+, opt-out BANKER_NO_GPTAKU_PATCH=1).",
   "modules": ["./register.mjs"],
   "hooks": {
     "PostToolUse": [
@@ -63,6 +63,16 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PLUGIN_ROOT\"/hooks/run.cjs \"$CLAUDE_PLUGIN_ROOT\"/hooks/retired-notify.mjs",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PLUGIN_ROOT\"/hooks/run.cjs \"$CLAUDE_PLUGIN_ROOT\"/hooks/gptaku-pypatch.mjs",
             "timeout": 5
           }
         ]

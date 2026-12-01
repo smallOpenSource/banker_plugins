@@ -64,7 +64,7 @@ function starRepo(spawn = cp.spawnSync) {
 function parseArgs(argv) {
   const a = { cmd: null, sub: null, claude: false, codex: false, scope: 'user', scopeExplicit: false, dryRun: false, help: false, version: false };
   for (const t of argv) {
-    if (t === 'setup' || t === 'doctor' || t === 'uninstall' || t === 'help' || t === 'telemetry' || t === 'hooks') { if (!a.cmd) a.cmd = t; }
+    if (t === 'setup' || t === 'doctor' || t === 'uninstall' || t === 'help' || t === 'telemetry' || t === 'hooks' || t === 'gptaku-patch') { if (!a.cmd) a.cmd = t; }
     else if (t === 'on' || t === 'off' || t === 'status' || t === 'enable' || t === 'disable') { if (!a.sub) a.sub = t; } // telemetry, hooks subcommand
     else if (a.cmd === 'hooks' && /^[a-z]+$/.test(t)) (a.hookIds = a.hookIds || []).push(t);
     else if (t === '--claude') a.claude = true;
@@ -696,6 +696,7 @@ Usage:
   banker uninstall [--claude] [--codex] [--scope user|project] [--dry-run]
   banker telemetry <on|off|status>
   banker hooks <status|enable|disable> [update|count|obsidize]   (Codex hooks in $CODEX_HOME/hooks.json, default ~/.codex)
+  banker gptaku-patch [--check|--revert]   (gptaku-core hooks/py.sh picks Python 3.8+; also run by a SessionStart hook)
   banker doctor
   banker help
 
@@ -717,6 +718,12 @@ async function main() {
   if (a.cmd === 'doctor') { await doctor(); return; }
   if (a.cmd === 'telemetry') { await telemetryCmd(a.sub); return; }
   if (a.cmd === 'hooks') { assertNotRoot(); await hooksCmd(a.sub, a.hookIds); return; }
+  if (a.cmd === 'gptaku-patch') { // gptaku-core 의 py.sh 가 Python 3.8 이상을 고르게 함 (bin/lib/gptaku-pypatch.mjs)
+    assertNotRoot();
+    const gp = await import(pathToFileURL(path.join(__dirname, 'lib', 'gptaku-pypatch.mjs')).href);
+    process.exitCode = gp.main(process.argv.slice(process.argv.indexOf('gptaku-patch') + 1));
+    return;
+  }
   assertNotRoot();
   if (a.cmd === 'setup') {
     log(`banker setup${a.dryRun ? ' (dry-run)' : ''}: claude=${a.claude} codex=${a.codex}`);

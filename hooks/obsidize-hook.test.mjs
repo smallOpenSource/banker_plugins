@@ -340,9 +340,10 @@ test('hooks.json: Skill / UserPromptExpansion / SessionStart entries route throu
   for (const entry of expansions) assertRunCjsCommand(entry, `UserPromptExpansion ${entry.matcher}`);
 
   assert.ok(Array.isArray(config.hooks.SessionStart), 'SessionStart must exist as an array');
-  // update-notify (update check) and retired-notify (the one-time notice for a plugin banker retired, Claude Code only)
+  // update-notify (update check), retired-notify (the one-time notice for a plugin banker retired) and gptaku-pypatch
+  // (gptaku-core's py.sh picks Python 3.8 or later); the last two are Claude Code only
   const starts = config.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command.split('/').pop()).join());
-  assert.deepEqual(starts, ['update-notify.mjs', 'retired-notify.mjs'], 'the update notice first, then the retired-plugin notice');
+  assert.deepEqual(starts, ['update-notify.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs'], 'the update notice first, then the retired-plugin notice, then the gptaku-core py.sh patch');
   for (const entry of config.hooks.SessionStart) assertRunCjsCommand(entry, `SessionStart ${entry.hooks[0].command.split('/').pop()}`);
 });
 

@@ -17,6 +17,13 @@
   - 되돌리기는 백업을 덮지 않고 바꾼 글만 원래 글로 되바꾼다. 같은 파일의 훅 패치는 남는다.
   - 활성 판(HUD 는 상태표시줄 판)에 적용하면 `~/.claude/omc-local-patches/<이름>.json` 에 판을 남긴다. OMC 판이 바뀌어 패치가 사라지면 `--check` 가 `다른 판(...)에 적용한 이력이 있음`, 같은 판에서 사라지면 `이 판(...)에 적용한 기록이 있는데` 로 알린다.
   - SKILL 은 1단계에서 둘을 진단하고, 2단계에서 DRM 대응 패치처럼 따로 동의를 받고, 4단계에서 `--render` 와 `--check` 로 검증한다.
+- gptaku-core `hooks/py.sh` 의 Python 버전 패치(`bin/lib/gptaku-pypatch.mjs`, `banker gptaku-patch [--check|--revert]`).
+  - gptaku-core 0.2.2 부터 훅은 `sh hooks/py.sh <스크립트>` 로 돌고, `py.sh` 는 `python3`, `python`, `py -3` 순서로 major 버전 3 이상만 본다. RHEL8, Rocky8 은 `/usr/bin/python3` 가 3.6 이라 먼저 잡혀 `hooks/routes.py` 의 `:=` 에서 SessionStart, UserPromptSubmit 훅이 `SyntaxError: invalid syntax` 로 실패한다.
+  - 그 검사를 `sys.version_info < (3, 8)` 로 바꾼다. 바꿀 글이 정확히 한 번 있고, `py.sh` 가 링크가 아닌 일반 파일이고, 같은 후보 가운데 3.8 이상이 있고, 검증할 `sh` 와 훅 스크립트가 있을 때만 고친다. 원본은 `py.sh.bankerbak`(있으면 덮지 않음), 줄 끝과 실행 권한은 그대로다.
+  - 새 글을 `py.sh.banker-new` 에 써서 `session_rule.py`, `router.py` 가 종료 0 이고 `SyntaxError` 가 없을 때만 `py.sh` 로 rename 한다. 끊기거나 실패해도 `py.sh` 는 원본이거나 검증된 글이다. 결과는 `ok`, `skip`(적용됨, 모양 다름, py.sh 없음, Python 3.8 이상 없음 등), `fail` 줄과 `결과: 실패 N건`.
+  - 대상은 Claude Code 의 설치 폴더와 같은 `gptaku-core` 폴더 아래의 다른 판, Codex 의 `<CODEX_HOME>/plugins/cache/<마켓>/gptaku-core/<판>`(0.3.0 부터 같은 `py.sh`). `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따른다. gptaku-core 가 없으면 아무것도 찍지 않는다.
+  - `update-banker` 2c 단계가 실행하고, gptaku-core 가 따로 업데이트돼 생긴 새 판은 Claude Code 전용 SessionStart 훅(`hooks/gptaku-pypatch.mjs`)이 3.5초 안에 고친다. 훅은 고쳤을 때, 실패했거나 느린 PC 에서 시간 안에 확인하지 못했을 때(같은 글은 한 번 알리고 하루 뒤 다시), Python 3.8 이상이 없을 때(한 번 알리고 세션마다 다시 찾음)만 한 줄 알린다. 3.8 이상이 1.5초 안에 답하지 않으면 없다고 하지 않고 시간 안에 확인하지 못했다고 알린다. `BANKER_NO_GPTAKU_PATCH=1` 이면 아무것도 하지 않는다. Codex 훅에는 넣지 않아 `banker-hooks-rev` 는 그대로다.
+  - 업스트림이 `py.sh` 의 검사를 고치면 `모양 다름` 이나 `적용됨` 으로 자연히 멈춘다.
 
 ## [0.32.0] - 2026-11-26
 
