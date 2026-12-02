@@ -437,5 +437,8 @@
     "banker:omc-patch",
     "banker:remains",
     "banker:update-banker"
+  ],
+  "0.33.1": [
+    "banker:omc-patch"
   ]
 }
