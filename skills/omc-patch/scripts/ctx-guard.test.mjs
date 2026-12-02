@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import { SPEC } from "./ctx-guard.mjs";
+import { SPEC as HUD_SPEC } from "./hud-payload.mjs";
 
 const TOOL = fileURLToPath(new URL("./ctx-guard.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "ctx-guard-test-"));
@@ -179,4 +180,12 @@ test("a version the tool has not seen is refused until --accept-version names it
 test("the spec's sites and guards are what the hooks in the fixtures contain", () => {
   for (const f of SPEC.files) assert.equal(FILES[f.rel].split(f.find).length - 1, 1, f.rel);
   for (const g of SPEC.guards) assert.ok(FILES[g.rel].includes(g.text), g.rel);
+});
+
+test("the known versions are one list: ctx-guard, hud-payload and the SKILL's unseen-version rule name the same", () => {
+  assert.deepEqual(HUD_SPEC.knownVersions, SPEC.knownVersions);
+  const skill = readFileSync(fileURLToPath(new URL("../SKILL.md", import.meta.url)), "utf8");
+  const m = /도구에 적힌 확인한 판\(([^)]*)\) 밖이면/.exec(skill);
+  assert.ok(m, "the SKILL names the known versions");
+  assert.deepEqual(m[1].split(", "), SPEC.knownVersions);
 });

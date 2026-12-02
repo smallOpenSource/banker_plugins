@@ -45,9 +45,14 @@ const SCRIPT = 'import sys, json\nfrom routes import pick\njson.load(sys.stdin)\
 // It is a POSIX sh script, not Node: a hook run starts it three times per hook script, and a Node start per call made
 // the hook tests miss the hook's 3.5 s budget on a loaded box. It uses shell builtins only (no PATH lookups) except
 // sleep for FAKE_PY_SLOW (milliseconds, every call of a 3.8 or later) and for a "# fake-sleep <seconds>" line in a hook
-// script (that script's run only).
+// script (that script's run only). With FAKE_PY_STAMP set, the first call of the run makes that file (a builtin, no
+// process), and a "# fake-wait <ms>" line in a hook script waits, through FAKE_NODE (an absolute path), until the stamp's
+// time plus <ms>. The first call comes after the hook started, so the wait ends at a time fixed from inside the hook's
+// budget: slow steps before it do not push it later, as a relative sleep did on a loaded box, and a slow hook start
+// does not leave more budget after it, as a time fixed by the test before spawning the hook did.
 const FAKE = join(base, 'fake-python.sh');
 writeFileSync(FAKE, `ver=$1; shift
+if [ -n "$FAKE_PY_STAMP" ] && [ ! -f "$FAKE_PY_STAMP" ]; then : > "$FAKE_PY_STAMP"; fi
 [ "$1" = -3 ] && shift
 maj=\${ver%%.*}; rest=\${ver#*.}; min=\${rest%%.*}
 old=0
@@ -65,16 +70,18 @@ while [ $# -gt 0 ]; do
   case $1 in -X) shift 2; continue ;; -*) shift; continue ;; esac
   script=$1; break
 done
-walrus=0; quit3=0; nap=
+walrus=0; quit3=0; nap=; hold=
 for f in "$script" "\${script%/*}/routes.py"; do
   [ -f "$f" ] || continue
   while IFS= read -r l || [ -n "$l" ]; do
     case $l in *':='*) walrus=1 ;; esac
     case $l in *'raise SystemExit(3)'*) quit3=1 ;; esac
     case $l in '# fake-sleep '*) nap=\${l#'# fake-sleep '} ;; esac
+    case $l in '# fake-wait '*) hold=\${l#'# fake-wait '} ;; esac
   done < "$f"
 done
 if [ -n "$nap" ]; then sleep "$nap"; fi
+if [ -n "$hold" ]; then "$FAKE_NODE" -e 'const s = require("fs").statSync(process.env.FAKE_PY_STAMP).mtimeMs; setTimeout(() => {}, Math.max(0, s + Number(process.argv[1]) - Date.now()))' "$hold"; fi
 while IFS= read -r l; do :; done
 if [ "$old" = 1 ] && [ "$walrus" = 1 ]; then printf '  File "routes.py", line 2\\nSyntaxError: invalid syntax\\n' >&2; exit 1; fi
 if [ "$quit3" = 1 ]; then exit 3; fi
@@ -328,11 +335,19 @@ test('hook: with no Python 3.8 it tells once, and patches in a later session onc
 
 test('hook: a slow interpreter does not run it past its time; py.sh stays the original', { skip: noSh }, () => {
   const { roots: [root], env } = setup();
+  // The bound is on top of what starting the hook costs on this box (measured with the hook switched off), so a loaded
+  // box does not fail it while a hook that ran past its 3.5 s budget still does.
+  const startCost = () => {
+    const b0 = Date.now();
+    assert.equal(run([], { ...env, BANKER_NO_GPTAKU_PATCH: '1' }, HOOK).stdout, '');
+    return Date.now() - b0;
+  };
+  const start = Math.min(startCost(), startCost()); // the lesser of two: one slow start does not widen the bound
   const t0 = Date.now();
   const r = run([], { ...env, FAKE_PY_SLOW: '1300' }, HOOK);
   const took = Date.now() - t0;
   assert.equal(r.status, 0);
-  assert.ok(took < 4500, `the hook took ${took} ms`);
+  assert.ok(took - start < 4000, `the hook took ${took} ms, ${start} ms of it to start`);
   assert.equal(pySh(root), PY_SH, 'not patched without a finished check');
   assert.ok(!existsSync(join(root, 'hooks', 'py.sh.banker-new')));
   assert.match(JSON.parse(r.stdout).systemMessage, /시간 안에 확인하지 못해 고치지 않음.*banker gptaku-patch 로 다시/, 'told once');
@@ -389,12 +404,15 @@ test('hook: an sh that does not answer in time is not called missing', { skip: n
 
 test('hook: a version left without time after an earlier one was verified is not put off; the next session patches it', { skip: noSh }, () => {
   const { roots: [first, second], env } = setup({ versions: ['0.3.0', '0.3.1'] });
-  writeFileSync(join(first, 'hooks', 'router.py'), `${SCRIPT}# fake-sleep 2.2\n`); // verifying the first spends the budget
+  // Verifying the first ends 2.6 s after the hook's first interpreter call (FAKE_PY_STAMP), which comes after the
+  // budget started: at most 0.9 s of the 3.5 s is left, under the 1.5 s a version needs, however slow the steps before
+  // were. It ends inside the budget while that first call comes within 0.9 s of the hook's start.
+  writeFileSync(join(first, 'hooks', 'router.py'), `${SCRIPT}# fake-wait 2600\n`);
   const file = join(env.CLAUDE_CONFIG_DIR, 'plugins', 'installed_plugins.json');
   writeFileSync(file, JSON.stringify({ plugins: { 'gptaku-core@gptaku-plugins': [
     { scope: 'user', installPath: first, version: '0.3.0' }, { scope: 'project', projectPath: '/p', installPath: second, version: '0.3.1' },
   ] } }));
-  let r = run([], env, HOOK);
+  let r = run([], { ...env, FAKE_NODE: process.execPath, FAKE_PY_STAMP: join(base, `stamp${n++}`) }, HOOK);
   assert.ok(pySh(first).includes(NEW), r.stdout);
   assert.equal(pySh(second), PY_SH, 'no time left for the second');
   assert.doesNotMatch(r.stdout, /0\.3\.1/, 'a version that never started is not told');
