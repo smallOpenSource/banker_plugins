@@ -25,7 +25,7 @@ import { main } from "./site-patch.mjs";
 const MARK = "/* omc-patch: ctx-guard off */";
 
 // 바꿀 자리 모양을 확인한 판(설치본과 말뭉치에서 자리마다 정확히 하나).
-export const KNOWN_VERSIONS = ["5.6.1", "5.7.1", "5.7.4", "5.7.5", "5.8.4", "5.8.8", "5.8.9"];
+export const KNOWN_VERSIONS = ["5.6.1", "5.7.0", "5.7.1", "5.7.4", "5.7.5", "5.7.21", "5.7.31", "5.8.4", "5.8.6", "5.8.8", "5.8.9", "5.8.10"];
 
 export const SPEC = {
   id: "ctx-guard",

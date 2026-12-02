@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `omc-patch`: HUD payload 추정 끄기와 ctx 경고 훅 끄기의 확인한 판에 5.7.0, 5.7.21, 5.7.31, 5.8.6, 5.8.10 을 더했다. 이 판에서는 `--accept-version` 없이 적용한다.
+  - 각 판의 실제 OMC 사본으로 잼. HUD 는 적용 전 23MB 가짜 기록에서 `payload est` 1줄, 적용 뒤 0줄, ctx 칸 그대로. ctx 경고 훅은 적용, `--check` 적용됨. 두 패치 모두 되돌린 뒤 원본과 같음.
+
 ## [0.33.0] - 2026-12-01
 
 ### Added
