@@ -168,6 +168,19 @@ test("a folder in place of the file is not a regular file", () => {
   assert.match(r.stdout, /일반 파일이 아님/);
 });
 
+// 2026-12-02 measured on real OMC copies of each version (payload est 1 line before, 0 after, revert leaves the original).
+test("the versions added to the known list (measured on real OMC copies, here a 5.8.9-shaped fixture) apply without --accept-version", () => {
+  for (const v of ["5.7.0", "5.7.21", "5.7.31", "5.8.6", "5.8.10"]) {
+    assert.ok(SPEC.knownVersions.includes(v), v);
+    const root = plugin({ version: v });
+    const c = run(["--check", "--root", root]);
+    assert.match(c.stdout, new RegExp(`판 ${v.replace(/\./g, "\\.")} \\(확인한 판\\)`), v);
+    assert.equal(result(c), "결과: 적용되지 않았습니다.", v);
+    assert.equal(run(["--root", root]).status, 0, v);
+    assert.notEqual(read(root), INDEX_JS, v);
+  }
+});
+
 test("a version the tool has not seen needs --accept-version with that version", () => {
   const root = plugin({ version: "9.9.9" });
   let r = run(["--check", "--root", root]);

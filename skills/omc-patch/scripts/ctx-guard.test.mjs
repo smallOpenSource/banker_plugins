@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import { SPEC } from "./ctx-guard.mjs";
+import { SPEC as HUD_SPEC } from "./hud-payload.mjs";
 
 const TOOL = fileURLToPath(new URL("./ctx-guard.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "ctx-guard-test-"));
@@ -153,6 +154,17 @@ test("a file this patch changed but someone edited since is not reverted", () =>
   assert.deepEqual(snapshot(root), before, "nothing is reverted when one file cannot be");
 });
 
+// 2026-12-02 measured on real OMC copies of each version (apply, --check applied, revert leaves the original).
+test("the versions added to the known list (measured on real OMC copies, here a 5.8.9-shaped fixture) apply without --accept-version", () => {
+  for (const v of ["5.7.0", "5.7.21", "5.7.31", "5.8.6", "5.8.10"]) {
+    assert.ok(SPEC.knownVersions.includes(v), v);
+    const root = plugin({ version: v });
+    assert.equal(result(run(["--check", "--root", root])), "결과: 적용되지 않았습니다.", v);
+    assert.equal(run(["--root", root]).status, 0, v);
+    assert.deepEqual(backups(root), RELS, v);
+  }
+});
+
 test("a version the tool has not seen is refused until --accept-version names it", () => {
   const root = plugin({ version: "6.0.0" });
   const r = run(["--check", "--root", root]);
@@ -168,4 +180,12 @@ test("a version the tool has not seen is refused until --accept-version names it
 test("the spec's sites and guards are what the hooks in the fixtures contain", () => {
   for (const f of SPEC.files) assert.equal(FILES[f.rel].split(f.find).length - 1, 1, f.rel);
   for (const g of SPEC.guards) assert.ok(FILES[g.rel].includes(g.text), g.rel);
+});
+
+test("the known versions are one list: ctx-guard, hud-payload and the SKILL's unseen-version rule name the same", () => {
+  assert.deepEqual(HUD_SPEC.knownVersions, SPEC.knownVersions);
+  const skill = readFileSync(fileURLToPath(new URL("../SKILL.md", import.meta.url)), "utf8");
+  const m = /도구에 적힌 확인한 판\(([^)]*)\) 밖이면/.exec(skill);
+  assert.ok(m, "the SKILL names the known versions");
+  assert.deepEqual(m[1].split(", "), SPEC.knownVersions);
 });
