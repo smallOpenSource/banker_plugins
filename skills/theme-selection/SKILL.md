@@ -1,12 +1,13 @@
 ---
 name: theme-selection
-description: "프로젝트에 테마 74종을 라이트와 다크 한 쌍씩(148 조합) CSS 사용자 지정 속성으로 입힘. 대비 보정을 거친 값을 내고, 테마 고르개(HTML과 스크립트)와 대비 감사(check)도 냄. 프로젝트의 DESIGN.md 도 읽어 테마로 더함. 명령(list, css 등) 없이 부르면 색 값에서 계산한 설명과 색 미리보기를 붙인 선택지로 테마를 고르게 함. Node 만 쓰고 인터넷을 쓰지 않음. 'theme-selection'/'테마 선택'/'테마 추가'/'테마 입히기'/'다크모드 추가' 시 사용. 일반 UI 작업에서는 자동 실행 금지."
-argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only SLUGS] [--default SLUG] [--prefix STR] [--dark-via attr|media|class] [--out FILE] [--json]"
+description: "프로젝트에 테마 74종을 라이트와 다크 한 쌍씩(148 조합) CSS 사용자 지정 속성으로 입힘. 대비 보정을 거친 값을 내고, 테마 고르개(HTML과 스크립트)와 대비 감사(check)도 냄. widget 은 테마를 실제 화면 견본으로 비교하는 갤러리를 로컬 서버(127.0.0.1)로 띄우고, 사용자가 정한 테마를 받아 CSS 로 이음. 프로젝트의 DESIGN.md 도 읽어 테마로 더함. 명령(list, css 등) 없이 부르면 색 값에서 계산한 설명과 색 미리보기를 붙인 선택지로 테마를 고르게 함. Node 로 돌고(Python 3.7 이상이 있으면 갤러리 묶음을 푸는 데 씀) 인터넷을 쓰지 않음. 'theme-selection'/'테마 선택'/'테마 추가'/'테마 입히기'/'다크모드 추가' 시 사용. 일반 UI 작업에서는 자동 실행 금지."
+argument-hint: "[list | css | json | widget [--snippet] | check] [--design-md PATH] [--only SLUGS] [--default SLUG] [--prefix STR] [--dark-via attr|media|class] [--out FILE] [--json] [--minutes N] [--no-open]"
 ---
 
 # theme-selection - 테마 74종, 라이트와 다크, 대비 보정
 
 테마 74종, 라이트와 다크 148 조합, 대비 보정 포함, 인터넷 없음. 엔진은 Node 하나(`scripts/themes.mjs`)이고 의존성이 없다.
+갤러리는 `scripts/gallery.mjs` 가 띄운다. 화면과 글꼴은 `assets/gallery/` 에 압축해 두고 실행할 때 푼다.
 붙이는 방법은 `references/integrate.md`, 보정이 이 모양인 이유는 `references/contrast.md` 에 있다.
 번들 팔레트의 출처와 라이선스는 `assets/NOTICE.md` 에 있다.
 
@@ -34,6 +35,7 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
    - 슬러그(폴더 이름이나 확장자를 뗀 파일 이름)는 글자(한글 포함), 숫자, `.`, `-`, `_` 만 받는다. 빈칸, 다른 기호, 보이지 않는 글자가 있으면 종료 코드 2 로 멈춘다. 이름을 바꾸자고 사용자에게 알린다.
    - 한글 이름은 NFC 로 맞춰 읽는다. macOS 의 분해형 폴더 이름도 `--only 쇼핑몰` 과 맞는다.
 3. 쓸 테마를 정한다.
+   - 명령이 `widget` 이고 `--snippet`, `--out` 이 없으면 갤러리 절을 따른다. 갤러리에서 정한 테마로 4단계를 잇는다.
    - `$ARGUMENTS` 에 명령(`list`, `css`, `json`, `widget`, `check`)이 없을 때만 테마 고르기 절대로 선택지로 묻는다. 비었을 때, 자유 글이나 옵션만 있을 때가 모두 그렇다.
    - 고른 슬러그를 `--only` 로 주고, `전부` 를 골랐으면 `--only` 없이 낸다.
    - 자유 글은 셸에 넣지 않는다. 테마 이름이면 맞춰 보기를 거친 `slug` 로 쓰고 묻지 않는다. 분위기를 말한 글(예: 따뜻한 느낌)은 첫 질문에서 먼저 권할 무리의 참고로만 쓴다.
@@ -45,8 +47,8 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
    - `node <스킬>/scripts/themes.mjs css --only a,b,c --out <프로젝트 CSS 경로>`
    - `--out` 은 이미 있는 파일을 묻지 않고 덮어쓴다. 그 경로에 파일이 있으면 먼저 사용자에게 묻는다.
    - 프로젝트가 다크를 `class` 나 `@media` 로 다루면 `--dark-via class` 나 `--dark-via media` 를 준다.
-5. 테마를 고르는 사람이 있는 화면이면 고르개를 붙인다.
-   - `node <스킬>/scripts/themes.mjs widget --only a,b,c` 가 세 덩이를 낸다. CSS 를 낼 때와 같은 `--only`, `--default`, `--dark-via` 를 준다. `--default` 가 다르면 첫 방문의 고르개 테마와 `:root` 테마가 갈린다.
+5. 테마를 고르는 사람이 있는 화면이면 고르개를 붙인다. 프로젝트 화면에 붙이는 고르개이고, 갤러리와 다르다.
+   - `node <스킬>/scripts/themes.mjs widget --snippet --only a,b,c` 가 세 덩이를 낸다. CSS 를 낼 때와 같은 `--only`, `--default`, `--dark-via` 를 준다. `--default` 가 다르면 첫 방문의 고르개 테마와 `:root` 테마가 갈린다.
    - 모드 버튼은 `data-mode` 속성과 `.dark` 클래스를 함께 바꾼다. 그래서 `attr`, `class` 둘 다 맞는다. `media` 면 모드 버튼 없이 낸다(다크는 OS 설정을 따름).
    - 어디에 두는지는 `references/integrate.md` 의 고르개 절을 따른다.
    - 모드만 쓰는 화면은 고르개 없이 `--dark-via media` 로 끝낸다. `:root` 가 기본 테마의 다크도 들고 있어 `<html>` 에 속성이 없어도 OS 가 다크면 다크가 된다.
@@ -88,7 +90,7 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
    - 기타 낱말과 이름이 같은 테마(DESIGN.md 폴더 `전부` 등)는 엔진이 `label` 에 ` (슬러그)` 를 붙여 낸다. 선택지로 고르거나 그 `label` 을 적어 고른다.
    - 슬러그나 표시명: 쉼표로 여럿 적을 수 있다. 아래 맞춰 보기를 거친다.
 4. 여러 테마가 필요하면 더 고른다.
-   - 사용자가 고르개나 여러 테마를 말했거나 `widget` 을 부를 일이면, 하나를 고를 때마다 `더 고르기` 와 `이대로 진행` 을 묻는다. `더 고르기` 면 첫 질문부터 다시 묻는다.
+   - 사용자가 고르개나 여러 테마를 말했거나 `widget --snippet` 을 부를 일이면, 하나를 고를 때마다 `더 고르기` 와 `이대로 진행` 을 묻는다. `더 고르기` 면 첫 질문부터 다시 묻는다.
    - 그 밖에는 하나를 고르면 끝낸다. 기타에 슬러그를 쉼표로 여럿 적은 경우만 여럿이다.
    - 처음 고른 테마를 `--default` 로 준다.
 5. 고른 슬러그를 `--only` 로 4단계부터 잇는다. `전부` 면 `--only` 없이 잇는다.
@@ -100,6 +102,58 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
 - 선택지로 고른 답은 그 선택지에 실은 테마의 `slug` 를 쓴다.
 - 명령에는 사용자가 적은 글이 아니라 맞은 테마의 `slug` 를 쓴다. 엔진의 허용 목록과 이름 규칙을 지난 글자만 셸에 간다.
 - 맞지 않는 항목이 하나라도 있으면 실행하지 않는다. 그 항목을 사용자에게 알리고 다시 묻는다.
+
+## 갤러리
+
+`widget` 명령(`--snippet`, `--out` 없음)이 띄운다. 테마마다 같은 견본 화면(카드, 표, 차트, 버튼, 상태 칩)을 라이트와 다크로 그려 비교한다.
+사용자가 `이 테마로 결정` 을 누르면 서버가 그 slug 를 기록하고 스스로 끝난다.
+
+1. 띄운다. `node <스킬>/scripts/gallery.mjs` 에 2단계의 `--design-md` 와 `--only`, `--default` 를 같게 준다.
+   - 이 셋 말고 `--minutes N`(서버 수명, 기본 30, 최대 240)과 `--no-open` 만 받는다. 다른 옵션은 종료 코드 2.
+   - `$ARGUMENTS` 의 다른 옵션(`--dark-via`, `--prefix`, `--target`, `--label-target`, `--out` 을 뺀 css 옵션)은 갤러리에 주지 않고 4단계 css 에 준다.
+   - 곧 끝나고 `갤러리:` 줄의 주소, `브라우저:` 줄, `GALLERY_RESULT id=<id> ...` 줄을 낸다. 서버는 백그라운드에 남는다.
+   - 서버가 뜨면 주소를 기본 브라우저로 연다(Linux `xdg-open`, macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`). `--no-open` 이면 열지 않는다.
+   - SSH 접속이거나 Linux 에 화면(`DISPLAY`, `WAYLAND_DISPLAY`)이 없으면 열지 않는다. 열지 못해도 갤러리는 그대로이고 `브라우저:` 줄이 까닭을 말한다.
+   - 묶음 풀기는 Python 3.7 이상이 있으면 transfer-string(`transfer_string.py`), 없으면 Node zlib 이다. 둘 다 묶음과 원본의 sha256 을 확인한다. 출력의 `묶음 풀기:` 줄이 어느 쪽인지 말한다.
+2. 사용자에게 `갤러리:` 줄의 주소와 `브라우저:` 줄을 그대로 알린다. 브라우저가 열렸으면 그 창에서 고르라고 하고, 열리지 않았으면 주소를 직접 열라고 한다.
+   - `원격 접속이면` 줄이 있으면 그 `ssh -L` 안내도 함께 알린다.
+   - 브라우저를 볼 사람이 없는 실행(헤드리스, 다른 스킬의 연쇄)이면 갤러리를 띄우지 않는다. `--only` 로 테마를 달라고 알리고 끝낸다.
+   - 브라우저 창을 직접 띄우는 대신 사용자가 주소를 따로 열겠다고 하면 `--no-open` 을 준다.
+3. 정한 테마를 받는다. `node <스킬>/scripts/gallery.mjs --wait <id>`
+   - 정했으면 종료 코드 0 과 `GALLERY_PICK slug=<slug>` 줄을 낸다. 같은 id 로 다시 돌려도 같은 slug 를 낸다.
+   - 3 이면 아직 고르지 않았다. 4 면 서버가 테마를 받지 못하고 끝났다(시간 초과, 끝내기, 응답 없이 꺼짐). 4 는 사용자에게 알리고 다시 띄울지 묻는다.
+   - 서버는 첫 고르기만 받는다. 다른 창에서 다른 테마를 누르면 그 창은 이미 정한 테마를 보인다.
+4. 받은 slug 를 `--only <slug> --default <slug>` 로 4단계부터 잇는다.
+   - 프로젝트 CSS 경로를 모르면 사용자에게 묻는다. 사용자가 보기만 원했으면 slug 와 4단계 명령을 알리고 끝낸다.
+5. 테마를 받지 않고 그만두면 `node <스킬>/scripts/gallery.mjs --stop <id>` 로 서버를 끝낸다. 출력에 `GALLERY_PICK slug=<slug>` 줄이 있으면 사용자가 끝내기 전에 이미 정한 것이다. 그 테마를 쓸지 사용자에게 묻는다.
+   - 상태 폴더에 끝냄 요청을 쓰고 서버가 닫힌 것을 확인한다. 네트워크를 쓰지 않는다.
+   - 이미 끝났거나 꺼져 있었으면 그렇다고 알리고 종료 0 이다. 없는 id 는 4 다.
+   - 5 면 서버가 8초 안에 닫히지 않았다. 끝냈다고 말하지 않는다. 출력의 pid 와 남은 수명을 알린다.
+
+| 런타임 | 띄우기 | 기다리기 |
+|---|---|---|
+| Claude Code | 바로 실행 | `--wait <id>` 를 백그라운드(`run_in_background`)로 돌린다. 기본 600초 기다린다. 3 으로 끝나면 다시 돌린다 |
+| Codex | 처음부터 `sandbox_permissions: "require_escalated"` 로 승인 요청. 샌드박스 안에서 돌리면 OS 마다 다르다(아래 표). 종료 4 와 승인 요청 안내가 나오면 승인 요청으로 다시 돌린다. 승인을 못 받으면 `!` 를 붙인 같은 명령 줄을 사용자에게 보인다 | 사용자가 정했다고 말한 뒤 `--wait <id> --seconds 5` 를 돌린다. 3 이면 아직 고르지 않았다고 알린다 |
+
+| OS | Codex 샌드박스 안에서 띄우면(0.165.0 실측) |
+|---|---|
+| Linux | 명령이 끝날 때 서버도 함께 꺼진다. 띄우지 않고 종료 4 |
+| macOS | 포트 열기가 막힌다(EPERM). 종료 4 |
+| Windows | 서버가 뜨고 명령이 끝나도 산다. elevated 방식이면 서버가 샌드박스 계정으로 돈다 |
+
+- Codex 의 `--wait`, `--stop` 은 임시 폴더만 쓰므로 샌드박스 안에서 돈다. 임시 폴더 쓰기가 막혀 실패하면 승인 요청으로 다시 돌린다.
+- Codex 는 세션을 닫으면 서버가 꺼질 수 있다. 다시 띄운다.
+- 서버는 127.0.0.1 의 남는 포트에만 붙고, 주소에 무작위 토큰을 넣는다. Host, Origin, Content-Type 을 확인하고 목록에 있는 slug 만 받는다.
+- 상태 폴더는 임시 폴더의 `banker-theme-gallery-<사용자>/<id>/` 다. 서버는 0.5초마다 그 안의 `beat` 파일을 새로 쓴다. 10초 넘게 멈추면 꺼진 것으로 본다.
+- 하루 지난 상태 폴더는 다음 띄우기가 지운다.
+
+| 종료 코드 | 뜻 |
+|---|---|
+| 0 | 됨 |
+| 2 | 인자가 틀림(남은 테마 없음 포함) |
+| 3 | `--wait` 가 기다린 시간 안에 고르지 않음 |
+| 4 | 서버가 끝났거나 시작하지 못함(묶음 확인 실패 포함). 없는 id. 임시 폴더를 쓰지 못함 |
+| 5 | `--stop` 뒤에도 서버가 닫히지 않음 |
 
 ## 경고
 
@@ -124,7 +178,7 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
 | `list` | `슬러그<탭>표시명` 한 줄에 하나. `--json` 이면 무리, 설명, 미리보기 |
 | `css` | CSS 사용자 지정 속성. 라이트와 다크 |
 | `json` | 보정된 팔레트를 JSON 으로 |
-| `widget` | 테마 고르개 HTML 과 스크립트 둘 |
+| `widget` | 엔진에서는 테마 고르개 HTML 과 스크립트 둘. 스킬 인자 `widget` 은 갤러리(갤러리 절), `widget --snippet` 이나 `widget --out` 만 이 출력 |
 | `check` | 대비 감사. 하나라도 어긋나면 종료 코드 1 |
 
 | 옵션 | 뜻 |
@@ -139,6 +193,8 @@ argument-hint: "[list | css | json | widget | check] [--design-md PATH] [--only 
 | `--no-correct` | 보정 없이 원본 값을 냄. 대조군 전용 |
 | `--out FILE` | 표준출력 대신 파일로. 있는 파일은 덮어씀. 그 파일 자체가 심볼릭 링크면 쓰지 않음(종료 2). 상위 폴더의 링크는 따라감 |
 | `--json` | `check` 와 `list` 에서만. 기계가 읽는 감사 결과, 무리와 설명 |
+| `--snippet` | `widget` 에서만. 출력은 `widget` 그대로. 스킬 인자에서 갤러리 대신 세 덩이를 고르는 표시 |
+| `--no-open` | 갤러리에서만. 기본 브라우저를 열지 않고 주소만 낸다 |
 
 | 종료 코드 | 뜻 |
 |---|---|

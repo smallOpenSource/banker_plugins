@@ -521,6 +521,8 @@ test("parseArgs 는 틀린 인자를 거부한다", () => {
   assert.throws(() => parseArgs(["check", "--dark-via", "inline"]));
   assert.throws(() => parseArgs(["nope"]));
   assert.throws(() => parseArgs(["css", "--json"]));
+  assert.throws(() => parseArgs(["css", "--snippet"]));
+  assert.equal(parseArgs(["widget", "--snippet"]).snippet, true);
   assert.throws(() => parseArgs(["check", "--target", "0"]));
   assert.throws(() => parseArgs(["check", "--prefix"]));
 });
@@ -555,7 +557,7 @@ test("parseArgs 는 옵션을 모두 읽고, 값은 - 로 시작해도 값이다
   assert.deepEqual(opts, {
     command: "css", designMd: ["a", "b"], only: ["airbnb", "stripe"],
     default: "stripe", prefix: "t-", darkVia: "class", target: 2.5,
-    labelTarget: 7, correct: false, out: "o.css", json: false,
+    labelTarget: 7, correct: false, out: "o.css", json: false, snippet: false,
   });
   assert.equal(parseArgs(["check", "--json"]).json, true);
   for (const argv of [["-h"], ["css", "--help"], ["help"]]) {

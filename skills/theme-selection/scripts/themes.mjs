@@ -1035,7 +1035,8 @@ const USAGE = `node scripts/themes.mjs <list|css|json|widget|check> [options]
   --label-target N    버튼 글자 목표 (기본 4.5)
   --no-correct        원본 값을 그대로 낸다 (대조군 전용)
   --out FILE          표준출력 대신 파일로
-  --json              check 와 list 에서만. 기계가 읽는 감사 결과, 무리와 설명`;
+  --json              check 와 list 에서만. 기계가 읽는 감사 결과, 무리와 설명
+  --snippet           widget 에서만. 붙여 넣을 세 덩이를 낸다(widget 의 출력 그대로)`;
 
 class ArgError extends Error {}
 
@@ -1088,6 +1089,9 @@ const VALUE_OPTIONS = new Map([
 const FLAG_OPTIONS = new Map([
   ["--no-correct", (opts) => { opts.correct = false; }],
   ["--json", (opts) => { opts.json = true; }],
+  // 🔴 스킬의 `widget` 은 갤러리(gallery.mjs)를 띄우고, `widget --snippet` 만 이 엔진에 옵니다.
+  // 그 인자를 그대로 넘겨도 멈추지 않게 받습니다. 출력은 바뀌지 않습니다.
+  ["--snippet", (opts) => { opts.snippet = true; }],
   ["-h", (opts) => { opts.command = "help"; }],
   ["--help", (opts) => { opts.command = "help"; }],
 ]);
@@ -1106,6 +1110,9 @@ function checkCommand(opts) {
   if (!COMMANDS.has(opts.command)) {
     throw new ArgError(`unknown command ${opts.command}`);
   }
+  if (opts.snippet && opts.command !== "widget") {
+    throw new ArgError("--snippet is for widget only");
+  }
   if (opts.json && !JSON_COMMANDS.has(opts.command)) {
     throw new ArgError("--json is for check and list only");
   }
@@ -1115,7 +1122,7 @@ export function parseArgs(argv) {
   const opts = { command: null, designMd: [], only: null, default: null,
                  prefix: "", darkVia: "attr", target: TARGET,
                  labelTarget: LABEL_TARGET, correct: true, out: null,
-                 json: false };
+                 json: false, snippet: false };
   const rest = [...argv];
   while (rest.length) applyArg(opts, rest.shift(), rest);
   checkCommand(opts);
