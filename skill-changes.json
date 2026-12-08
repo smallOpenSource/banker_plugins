@@ -440,5 +440,10 @@
   ],
   "0.33.1": [
     "banker:omc-patch"
+  ],
+  "0.34.0": [
+    "banker:remains",
+    "banker:theme-selection",
+    "banker:ultra-chain"
   ]
 }

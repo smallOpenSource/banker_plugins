@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.34.0] - 2026-12-08
+
+### Added
+- `theme-selection`: `widget` 이 테마 74종을 같은 견본 화면(카드, 표, 차트, 버튼, 상태 칩)으로 라이트와 다크에서 비교하는 로컬 갤러리를 띄운다(`scripts/gallery.mjs`).
+  - 서버는 127.0.0.1 에만 열린다. `이 테마로 결정` 을 누르면 slug 를 기록하고 스스로 끝난다. 첫 결정만 받고, 다른 창은 이미 정한 테마를 보인다.
+  - `--wait <id>` 는 정한 테마를 `GALLERY_PICK slug=<slug>` 줄로 받는다(종료 0, 아직이면 3, 받지 못하고 끝났으면 4). `--stop <id>` 는 서버를 끝내고, 그 전에 정한 테마가 있으면 같은 줄로 알린다. `--minutes N`(기본 30, 최대 240)과 `--no-open` 을 받는다.
+  - 기본 브라우저로 연다(`BROWSER`, Windows `rundll32`, macOS `open`, Linux `xdg-open`). SSH 접속이거나 Linux 에 화면이 없으면 열지 않고 `ssh -L` 안내를 낸다.
+  - 화면 틀과 글꼴 Noto Sans KR 2.04 가변(SIL OFL 1.1)은 transfer-string 묶음으로 두고 실행할 때 푼다. Python 3.7 이상이 있으면 `transfer_string.py`, 없으면 Node zlib 으로 풀고, 둘 다 묶음과 원본의 sha256 을 확인한다. 내려받기는 없다.
+  - 갤러리 틀의 글자색은 테마 색을 대비 4.5 이상이 될 때까지 글자색 쪽으로 섞어 쓴다. 148조합 모두 견본 글자 대비 3 이상, 틀 글자 4.5 이상, 글자 11px 이상을 시험으로 확인한다.
+  - Codex 샌드박스 안에서는 OS 마다 다르다(Linux, macOS 는 종료 4 와 승인 요청 안내, Windows 는 서버가 산다). SKILL 이 처음부터 승인 요청으로 띄우게 안내한다.
+  - 붙여 넣는 고르개 출력은 이제 `widget --snippet` 이다(출력은 그대로).
+- `remains`: `boxes.mjs snapshot` 이 지금 작업 트리의 커밋을 만들어 `{sha, head, untracked}` 를 낸다. 바뀐 것이 없으면 HEAD 다. 저장소의 index 는 바꾸지 않는다.
+- 저장소 도구 `scripts/pack-theme-gallery.mjs`: 갤러리 틀과 글꼴을 묶고 `gallery-pack.mjs` 의 sha256 을 갱신한다. 두 길로 풀어 원본과 같은지 확인한 뒤에만 쓰고, 확인이 실패하면 아무 파일도 바꾸지 않는다. npm 패키지에는 들어가지 않는다.
+
+### Fixed
+- `remains`: `--ref worktree` 가 `git add -N` 으로 올린 새 파일이 바뀐 트리에서 `git stash create` 실패로 시작하지 못하던 것. index 사본에 `add -u`, `write-tree`, `commit-tree` 로 지금 트리의 커밋을 만든다.
+- `ultra-chain`: 0단계의 기준 커밋을 `git stash create` 대신 `boxes.mjs snapshot` 으로 만든다. 같은 원인으로 `git add -N` 파일이 있으면 기준 커밋을 만들지 못하던 것.
+
 ## [0.33.1] - 2026-12-02
 
 ### Changed
