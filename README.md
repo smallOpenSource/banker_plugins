@@ -133,7 +133,7 @@ Claude Code 2.1.296 은 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(Ta
 | `make-notion-guide` | API 호출 가이드를 노션 양식 문서로 작성 |
 | `pdf-vision-extract` | 비주얼 PDF를 고해상도 PNG로 변환(비전 입력) |
 | `nothing-design` | Nothing 스타일 UI 디자인 적용 |
-| `theme-selection` | 테마 74종을 라이트와 다크 CSS 변수로 입힘(대비 보정 포함). 테마 고르개와 대비 감사도 냄. 명령(`list`, `css` 등) 없이 부르면 색 값에서 계산한 설명과 색 미리보기를 붙인 선택지로 고름 |
+| `theme-selection` | 테마 74종을 라이트와 다크 CSS 변수로 입힘(대비 보정 포함). 테마 고르개와 대비 감사도 냄. `widget` 은 테마를 견본 화면으로 비교하는 로컬 갤러리를 띄우고 정한 테마를 CSS 로 이음. 명령(`list`, `css` 등) 없이 부르면 색 값에서 계산한 설명과 색 미리보기를 붙인 선택지로 고름 |
 | `rfp-author` | 외주 제안요청서(RFP) 저작 (범용 프레임워크) |
 | `humanizer` | 어색한 문장 때문에 생기는 AI 티를 없애는 윤문. 작은 모델(sonnet, haiku, Codex 는 luna)과 낮은 노력(medium, low, none)의 독립 좌석 3개 이상이 고칠 곳을 내고 다른 좌석 3개 이상의 다수결로 합의한 수정만 적용, 새 합의가 0건인 회차까지 반복. 글의 언어를 판정해 그 언어 기준으로 검토(한국어는 번역투와 피동 등, 영어는 영문 패턴 목록, 그 밖은 원어민 편집자 기준). 내용은 더하거나 빼지 않고 코드, 경로, 숫자, 인용은 그대로 |
 | `lineage` | 세션 대화를 카카오톡 스타일 단일 HTML로 export. 세션 모델이 턴마다 1줄 요약을 쓰고 남길 턴을 고름(`--rulebase` 는 규칙만), 마크다운 렌더, 다중 세션 병합 |
@@ -507,6 +507,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
   원본 라이선스 고지는 `skills/setup-omc-hud/assets/LICENSE-omc_hud` 에 포함.
 - `skills/theme-selection/assets`: 번들 팔레트(`palettes.json`)는 [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) 의 DESIGN.md 에서 색 값을 읽어 만든 것, **MIT License**(© 2026 VoltAgent).\
   원본 라이선스 고지는 `skills/theme-selection/assets/LICENSE` 와 `NOTICE.md` 에 포함.\
+  갤러리 글꼴은 Google Fonts 의 [Noto Sans KR](https://fonts.google.com/noto/specimen/Noto+Sans+KR) 2.04 가변 글꼴, **SIL Open Font License 1.1**(`assets/gallery/OFL-NotoSansKR.md`). 원본을 transfer-string 문자열(deflate)로 묶어 두고 실행할 때 풀어 원본 sha256 과 맞는지 확인합니다.\
   테마 이름의 상표는 각 소유자에게 있으며, banker 는 그 회사들과 관계가 없습니다.
 - `skills/wide-pptx/vendor`: [PptxGenJS](https://github.com/gitbrent/PptxGenJS) 4.0.1 의 `pptxgen.bundle.js` 를 고치지 않고 벤더링, **MIT License**.\
   안에 든 JSZip(MIT 또는 GPLv3 중 MIT), pako(MIT), core-js 등의 고지는 같은 폴더의 `LICENSE-*.md` 와 `THIRD-PARTY-NOTICES.md` 에 포함.
@@ -524,7 +525,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
   - [h264-mp4-encoder](https://github.com/TrevorSundberg/h264-mp4-encoder) 1.0.12(`video-gen` 과 같은 파일), **MIT License**. 안의 minih264 는 public domain(CC0), libmp4v2 는 **Mozilla Public License 1.1**(전문 `h264-mp4-encoder/MPL-1.1.md`). libmp4v2 소스 묶음은 위와 같은 `third_party/libmp4v2-d49b4466.tar.gz` 입니다.
   - [PptxGenJS](https://github.com/gitbrent/PptxGenJS) 4.0.1 의 `pptxgen.bundle.js`(`wide-pptx` 와 같은 파일), **MIT License**. 안에 든 JSZip, pako, core-js 등의 고지는 `pptxgenjs/` 의 `LICENSE-*.md` 와 `THIRD-PARTY-NOTICES.md` 에 포함.
 
-코드로 포함(재배포)하는 서드파티는 `humanizer`, `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-omc-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Noto 글꼴(`video-gen`, `presentation-graphic-gen`)입니다.\
+코드로 포함(재배포)하는 서드파티는 `humanizer`, `scroll-world`(`3d-intro-build`), `omc_hud`(`setup-omc-hud`), PptxGenJS(`wide-pptx`), CanvasKit 과 h264-mp4-encoder 와 aimotion 도우미(`video-gen`), harfbuzz-subset.wasm 과 h264-mp4-encoder 와 PptxGenJS(`presentation-graphic-gen`)이고, 데이터로 포함하는 것은 `awesome-design-md`(`theme-selection`)와 Noto 글꼴(`video-gen`, `presentation-graphic-gen`, `theme-selection`)입니다.\
 아래는 스킬이 **런타임에 의존하거나 연동**하는 외부 요소로, banker 가 재배포하지 않으며 각 라이선스·상표는 소유자에게 있습니다.
 
 **의존 라이브러리·도구 (사용 시 별도 설치, 라이선스는 각 프로젝트 소유)**

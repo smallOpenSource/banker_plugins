@@ -64,7 +64,7 @@ module.exports = {
 ```
 
 이 방식은 `bg-surface text-ink-on-surface` 처럼 쓴다. Tailwind 의 `dark:` 변형을 쓰려면 `--dark-via class` 로 CSS 를 내고 `darkMode: "class"` 를 맞춘다.
-고르개를 붙이면 `widget` 에도 `--dark-via class` 를 준다. 모드 버튼이 `data-mode` 와 `.dark` 를 함께 바꾸므로 이 설정과 맞는다.
+고르개를 붙이면 `widget --snippet` 에도 `--dark-via class` 를 준다. 모드 버튼이 `data-mode` 와 `.dark` 를 함께 바꾸므로 이 설정과 맞는다.
 `--prefix` 를 줬다면 `var(--<prefix>bg)` 처럼 이름을 맞춘다.
 
 ## React 와 Vue
@@ -102,10 +102,10 @@ Vue 3 도 같다. `ref` 에 이름을 담고 `watchEffect` 안에서 `document.d
 
 ## 고르개 붙이기
 
-`widget` 이 세 덩이를 주석으로 가른 하나의 출력으로 낸다.
+`widget --snippet` 이 세 덩이를 주석으로 가른 하나의 출력으로 낸다.
 
 ```
-node <스킬>/scripts/themes.mjs widget --only superhuman,airbnb,stripe --out widget.html
+node <스킬>/scripts/themes.mjs widget --snippet --only superhuman,airbnb,stripe --out widget.html
 ```
 
 CSS 를 낼 때와 같은 `--dark-via` 를 준다. 모드 버튼은 `data-mode` 와 `.dark` 를 함께 바꾸고, `--dark-via media` 면 버튼이 없다(다크는 OS 설정을 따름).

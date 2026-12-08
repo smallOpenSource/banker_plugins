@@ -85,6 +85,7 @@ const CASES = {
   "skills/setup-omc-hud/assets/codex-status-line.mjs": {},
   "skills/setup-omc-hud/scripts/claude-update-last.mjs": {},
   "skills/smart-compact/scripts/codex-gate.mjs": {},
+  "skills/theme-selection/scripts/gallery.mjs": {},
   "skills/theme-selection/scripts/themes.mjs": {},
   "skills/tone-compact/scripts/tone-compact.mjs": {},
   "skills/transfer-string/scripts/transfer-string.mjs": {},

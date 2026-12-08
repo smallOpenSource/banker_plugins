@@ -18,6 +18,20 @@
 - MIT 조건에 따라 원본의 저작권 고지와 허가 고지를 `LICENSE` 로 함께 배포한다.
 - `LICENSE` 는 2026-10-15 에 원본 저장소의 `LICENSE`(GitHub blob `5cea5d78a41df83eafe1fb9fc0710675a5b7acf6`)를 글자 그대로 옮긴 것이다.
 
+## 갤러리 글꼴
+
+대상: `gallery/NotoSansKR-VF.ttf.b64`
+
+| 항목 | 내용 |
+|---|---|
+| 출처 | Google Fonts 의 Noto Sans KR 가변 글꼴(wght 100~900), 판 2.04 |
+| 라이선스 | SIL Open Font License 1.1, © 2014-2021 Adobe. 전문은 `gallery/OFL-NotoSansKR.md` |
+| 원본 sha256 | `018174e8cdd366aff67c8d366c7dc806a7babbe7f2819fc23b00d59f7b8353d0`(10,415,532 바이트) |
+| 묶은 꼴 | transfer-string 문자열(deflate, Base64). 풀면 원본과 바이트까지 같다 |
+
+- 글꼴은 고치지 않았다. 갤러리 서버가 풀어 그대로 낸다.
+- 예약 글꼴 이름(RFN)은 "Source" 다. banker 는 이 이름을 쓰지 않는다.
+
 ## 상표
 
 - 테마 이름(예: Airbnb, Apple)은 그 디자인이 참고한 사이트를 가리킬 뿐이다.
@@ -26,5 +40,5 @@
 
 ## 이 스킬의 자작 파일
 
-- `SKILL.md`, `scripts/`, `references/` 는 banker 의 파일이다.
+- `SKILL.md`, `scripts/`, `references/`, `gallery/gallery.html.b64`(갤러리 화면) 는 banker 의 파일이다.
 - banker 의 MIT 라이선스(저장소 루트 `LICENSE`)를 따른다.

@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="ko" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231b1938'/%3E%3Cg transform='rotate%2858 22 47%29'%3E%3Crect x='16' y='11' width='12' height='40' rx='4' fill='%234f7cff'/%3E%3Crect x='18' y='15' width='8' height='3' rx='1.5' fill='%23fff' fill-opacity='.75'/%3E%3C/g%3E%3Cg transform='rotate%2829 22 47%29'%3E%3Crect x='16' y='11' width='12' height='40' rx='4' fill='%23ffca55'/%3E%3Crect x='18' y='15' width='8' height='3' rx='1.5' fill='%231b1938' fill-opacity='.6'/%3E%3C/g%3E%3Crect x='16' y='11' width='12' height='40' rx='4' fill='%23ff6b5a'/%3E%3Crect x='18' y='15' width='8' height='3' rx='1.5' fill='%23fff' fill-opacity='.75'/%3E%3Ccircle cx='22' cy='47' r='3.2' fill='%23fff'/%3E%3Ccircle cx='22' cy='47' r='1.4' fill='%231b1938'/%3E%3C/svg%3E">
+  <title>테마 갤러리 - theme-selection</title>
+  <!--
+    theme-selection 의 테마 갤러리 틀. 이 파일은 저장소의 원본이고, 스킬에는
+    scripts/pack-theme-gallery.mjs 가 transfer-string 형식(deflate)으로 묶은
+    skills/theme-selection/assets/gallery/gallery.html.b64 가 들어간다.
+    실행할 때 gallery.mjs 가 아래 gallery-data 자리에 테마 JSON 을 넣어 로컬 서버로 보인다.
+    글꼴(font.ttf)과 선택 받기(pick)는 같은 서버의 상대 주소다. 인터넷 주소는 하나도 없다.
+  -->
+  <style>
+    @font-face { font-family: "Noto Sans KR"; src: url("font.ttf") format("truetype"); font-style: normal; font-weight: 100 900; font-display: block; }
+    .font-loader { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; background: #f8f8f8; color: #111; font: 18px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+    .font-ready .font-loader { display: none; }
+
+    /* 바깥 화면(갤러리 자체)의 색. 기본 테마의 값을 스크립트가 덮는다. 스크립트가 없을 때만 이 값이 보인다. */
+    :root { --bg: #ffffff; --surface: #ffffff; --ink: #292827; --dim: #6b6b6a; --rule: #e8e4dd; --accent: #1b1938; --ink-on-surface: #292827; --dim-on-surface: #6b6b6a; --accent-on-surface: #1b1938; --label-on-accent: #ffffff; --shadow: rgba(0,0,0,.08); }
+    :root { font-family: "Noto Sans KR", "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; }
+    * { box-sizing: border-box; }
+    /* 화면 전체를 브라우저 확대 110% 처럼 키운다(사용자 지시). zoom 을 모르는 옛 브라우저는 100% 로 보인다. */
+    html { zoom: 1.1; }
+    /* 한글은 낱말 단위로 줄을 바꾼다(기본값은 글자 사이에서도 끊어 "보세/요" 처럼 갈라진다). */
+    body { min-width: 290px; min-height: 100vh; margin: 0; background: var(--bg); color: var(--ink); word-break: keep-all; overflow-wrap: break-word; transition: background .2s, color .2s; }
+    button, input, select { color: inherit; font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .page { width: min(1440px, calc(100% - 56px)); margin: 0 auto; padding: 16px 0 calc(260px + env(safe-area-inset-bottom, 0px)); }
+    /* 머리는 한 줄(로고, 제목과 설명, 안내와 모드 버튼)로 줄여 미리보기가 첫 화면에 더 들어오게 한다. 좁으면 오른쪽 묶음이 다음 줄로 간다. */
+    .topline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; margin-bottom: 14px; }
+    .brand { display: flex; flex: 1 1 520px; min-width: 0; align-items: center; gap: 12px; }
+    .brand-mark { display: block; width: 44px; height: 44px; flex: none; }
+    .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+    h1 { margin: 0; font-size: 21px; letter-spacing: -.04em; }
+    .title-tag { color: var(--dim); font-size: 12px; font-weight: 700; }
+    .lead { margin: 2px 0 0; color: var(--dim); font-size: 13px; line-height: 1.5; }
+    .top-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 10px; }
+    /* 패널 테두리 위로 튀어나온 두 버튼: 왼쪽 위는 결정 버튼, 오른쪽 위는 모드 토글. 모서리는 이전, 다음 버튼과 같은 9px 이다. */
+    .mode-toggle, .apply-button { position: absolute; z-index: 1; top: -29px; height: 40px; border: 2px solid var(--ink-on-surface); border-radius: 9px; box-shadow: 0 -4px 12px rgba(0,0,0,.12); }
+    /* 모드 토글: 바뀔 모드의 아이콘(라이트에서는 달, 다크에서는 해)만 보이고, 누르면 그 모드로 바뀐다. */
+    .mode-toggle { right: 22px; display: grid; width: 40px; place-items: center; padding: 0; background: var(--surface); color: var(--ink-on-surface); }
+    .mode-option { display: grid; place-items: center; }
+    .mode-option svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .mode-toggle:hover { border-color: var(--accent); }
+    :root[data-mode="light"] .mode-option[data-value="light"], :root[data-mode="dark"] .mode-option[data-value="dark"] { display: none; }
+    .intro-note { flex: none; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 999px; color: var(--dim); font-size: 12px; }
+
+    /* 조작 패널. 넓은 화면에서는 아래 가운데에 떠 있고, 좁은 화면에서는 본문 흐름에 들어가 미리보기를 가리지 않는다. */
+    .carousel-bar { position: fixed; z-index: 1000; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: grid; width: min(480px, calc(100% - 24px)); gap: 8px; margin: 0; padding: 12px 14px; transform: translateX(-50%); border: 2px solid var(--ink-on-surface); border-radius: 18px; background: var(--surface); color: var(--ink-on-surface); box-shadow: 0 14px 44px rgba(0,0,0,.24); }
+    .carousel-heading { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(120px, .9fr); align-items: center; gap: 10px; }
+    .slide-identity { display: flex; min-width: 0; align-items: center; gap: 10px; }
+    .slide-index { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border: 2px solid var(--accent-on-surface); border-radius: 10px; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .slide-title { overflow: hidden; margin: 0; font-size: 19px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+    .slide-group { overflow: hidden; margin-top: 2px; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .progress-meta { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; font-weight: 700; }
+    .progress-track { height: 6px; overflow: hidden; border: 1px solid var(--ink-on-surface); border-radius: 99px; background: var(--surface); }
+    .progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--accent-on-surface); transition: width .2s; }
+    .theme-finder { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px 10px; }
+    .finder-field { display: grid; min-width: 0; gap: 7px; }
+    .finder-field label { font-size: 12px; font-weight: 800; }
+    .theme-filter, .theme-select { width: 100%; min-width: 0; height: 34px; padding: 0 9px; border: 2px solid var(--ink-on-surface); border-radius: 8px; background: var(--surface); color: var(--ink-on-surface); font-size: 13px; font-weight: 700; }
+    .theme-filter::placeholder { color: var(--dim-on-surface); font-weight: 400; opacity: 1; }
+    .theme-select:disabled { opacity: 1; border-style: dashed; }
+    /* 검색어가 있을 때만 찾은 수를 보인다. 전체 수는 진행 표시(22 / 74)에 있다. */
+    .filter-status { grid-column: 1 / -1; font-size: 12px; font-weight: 700; }
+    .filter-status:empty { display: none; }
+    .nav-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .nav-button { display: flex; min-width: 0; height: 42px; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border: 2px solid var(--accent-on-surface); border-radius: 9px; background: var(--accent-on-surface); color: var(--label-on-accent); font-size: 14px; font-weight: 800; }
+    .nav-button:hover { filter: brightness(1.08); }
+    /* 넓은 화면에서는 테마 이름과 검색을 한 줄에, 이전과 다음 버튼을 그 아래 줄에 둔다. 패널 폭을 줄여 미리보기 가운데를 덜 가린다. */
+    @media (min-width: 961px) {
+      .page { padding-bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
+      .carousel-bar { width: min(860px, calc(100% - 48px)); grid-template-columns: minmax(230px, 1fr) minmax(0, 1.5fr); align-items: center; gap: 10px 16px; padding: 12px 16px; }
+      .carousel-heading { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+      .nav-controls { grid-column: 1 / -1; }
+    }
+    .nav-button.keyboard-selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-on-surface), transparent 55%); }
+
+    /* 미리보기 대시보드. 색은 모두 --demo-* 이고, 스크립트가 고른 테마의 값을 넣는다. */
+    .demo-frame { --demo-bg: #fff; --demo-surface: #fff; --demo-ink: #222; --demo-dim: #666; --demo-rule: #ddd; --demo-accent: #333; --demo-warn: #a33; --demo-surface-ink: #222; --demo-surface-dim: #666; --demo-accent-surface: #333; --demo-warn-surface: #a33; --demo-label: #fff; --demo-page-label: #fff; --demo-shadow: rgba(0,0,0,.08); border: 1px solid var(--demo-rule); border-radius: 21px; background: var(--demo-bg); color: var(--demo-ink); box-shadow: 0 16px 48px var(--demo-shadow); transition: background-color .2s, color .2s, border-color .2s; touch-action: pan-y; }
+    .demo-app { display: grid; min-height: 590px; grid-template-columns: 218px minmax(0, 1fr); overflow: hidden; border-radius: inherit; background: var(--demo-bg); }
+    .sidebar { display: flex; flex-direction: column; padding: 22px 14px; border-right: 1px solid var(--demo-rule); background: var(--demo-surface); }
+    .sidebar, .metric, .panel { color: var(--demo-surface-ink); }
+    .side-logo { display: flex; align-items: center; gap: 10px; padding: 0 8px 24px; font-size: 14px; font-weight: 780; }
+    .side-logo-icon { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 9px; background: var(--demo-accent-surface); color: var(--demo-label); font-size: 14px; }
+    .nav-label { margin: 5px 8px 8px; color: var(--demo-surface-dim); font-size: 11px; font-weight: 700; letter-spacing: .09em; }
+    .nav-label.second { margin-top: 24px; }
+    .side-nav { display: grid; gap: 4px; }
+    .side-link { display: flex; align-items: center; gap: 10px; padding: 10px 9px; border-radius: 9px; color: var(--demo-surface-dim); font-size: 12px; }
+    .side-link.active { background: var(--demo-accent-surface); color: var(--demo-label); font-weight: 730; }
+    .nav-symbol { width: 17px; text-align: center; font-size: 14px; }
+    .side-bottom { margin-top: auto; padding: 12px 9px 0; border-top: 1px solid var(--demo-rule); color: var(--demo-surface-dim); font-size: 11px; line-height: 1.6; }
+    .app-main { min-width: 0; padding: 22px 26px 25px; }
+    .app-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 25px; }
+    .breadcrumb { color: var(--demo-dim); font-size: 11px; }
+    .breadcrumb strong { color: var(--demo-ink); font-weight: 650; }
+    .app-tools { display: flex; align-items: center; gap: 9px; }
+    .app-search { width: clamp(130px, 18vw, 220px); min-height: 34px; padding: 0 10px; border: 1px solid var(--demo-rule); border-radius: 8px; background: var(--demo-bg); color: var(--demo-ink); font-size: 11px; }
+    .app-search::placeholder { color: var(--demo-dim); opacity: 1; }
+    .tiny-icon { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid var(--demo-rule); border-radius: 9px; color: var(--demo-dim); font-size: 13px; }
+    .app-title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
+    .app-title-row h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.04em; }
+    .app-title-row p { margin: 0; color: var(--demo-dim); font-size: 11px; }
+    /* 페이지 바탕 위의 버튼은 --accent 와 --label-on-page-accent 짝이다(패널 위 버튼은 --accent-on-surface 와 --label-on-accent). */
+    .primary-action { flex: none; min-height: 36px; white-space: nowrap; padding: 0 13px; border: 0; border-radius: 9px; background: var(--demo-accent); color: var(--demo-page-label); font-size: 12px; font-weight: 700; }
+    .primary-action:hover { filter: brightness(1.08); }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .metric { min-width: 0; padding: 14px; border: 1px solid var(--demo-rule); border-radius: 13px; background: var(--demo-surface); }
+    .metric-label { color: var(--demo-surface-dim); font-size: 11px; }
+    .metric-value { overflow: hidden; margin: 8px 0 6px; font-size: clamp(16px, 2vw, 23px); font-weight: 760; letter-spacing: -.04em; text-overflow: ellipsis; white-space: nowrap; }
+    .metric-foot { display: flex; align-items: center; gap: 5px; color: var(--demo-surface-dim); font-size: 11px; }
+    .positive { color: var(--demo-accent-surface); font-weight: 750; }
+    .negative { color: var(--demo-warn-surface); font-weight: 750; }
+    .chart-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(180px, .85fr); gap: 13px; margin-bottom: 14px; }
+    .panel { min-width: 0; padding: 15px; border: 1px solid var(--demo-rule); border-radius: 13px; background: var(--demo-surface); }
+    .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .panel-title { margin: 0; font-size: 12px; font-weight: 750; }
+    .panel-subtitle { margin: 4px 0 0; color: var(--demo-surface-dim); font-size: 11px; }
+    .range-pill { padding: 5px 8px; border: 1px solid var(--demo-rule); border-radius: 7px; color: var(--demo-surface-dim); font-size: 11px; white-space: nowrap; }
+    .chart { display: flex; height: 125px; align-items: flex-end; justify-content: space-between; gap: 9px; padding: 9px 4px 0; border-bottom: 1px solid var(--demo-rule); background: repeating-linear-gradient(to bottom, transparent 0, transparent 30px, color-mix(in srgb, var(--demo-rule), transparent 35%) 31px); }
+    .bar-group { display: flex; height: 100%; flex: 1; align-items: flex-end; justify-content: center; gap: 3px; }
+    .bar { width: min(11px, 40%); min-height: 5px; border-radius: 4px 4px 0 0; background: var(--demo-accent-surface); opacity: .88; }
+    .bar.secondary { background: var(--demo-surface-dim); opacity: .5; }
+    /* 패널 안의 글자는 패널 짝(--*-on-surface)을 쓴다. 페이지 짝(--dim)은 패널 바탕과 대비를 보장하지 않는다. */
+    .chart-labels { display: flex; justify-content: space-around; padding: 7px 2px 0; color: var(--demo-surface-dim); font-size: 11px; }
+    .traffic-list { display: grid; gap: 12px; padding-top: 5px; }
+    .traffic-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; color: var(--demo-surface-dim); font-size: 11px; }
+    .traffic-name { color: var(--demo-surface-ink); }
+    .traffic-track { height: 5px; grid-column: 1 / -1; overflow: hidden; border-radius: 9px; background: var(--demo-bg); }
+    .traffic-fill { height: 100%; border-radius: inherit; background: var(--demo-accent-surface); }
+    .traffic-row:nth-child(2) .traffic-fill { opacity: .75; }
+    .traffic-row:nth-child(3) .traffic-fill { opacity: .55; }
+    .traffic-row:nth-child(4) .traffic-fill { opacity: .36; }
+    .table-panel { padding: 0; overflow: hidden; }
+    .table-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 15px 10px; }
+    .text-button { padding: 5px 7px; border: 0; background: transparent; color: var(--demo-accent-surface); font-size: 11px; font-weight: 700; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; color: var(--demo-surface-ink); text-align: left; white-space: nowrap; }
+    th { padding: 8px 12px; border-top: 1px solid var(--demo-rule); background: var(--demo-surface); color: var(--demo-surface-dim); font-size: 11px; font-weight: 650; }
+    td { padding: 10px 12px; border-top: 1px solid var(--demo-rule); font-size: 11px; }
+    .num { text-align: right; }
+    .customer { display: flex; align-items: center; gap: 7px; }
+    .customer-dot { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: var(--demo-accent-surface); color: var(--demo-label); font-size: 11px; font-weight: 750; }
+    /* 상태 칩: 글자는 --surface-ink, 색은 점과 테두리로만 보인다. 옅게 깐 바탕 위 강조색 글자는 대비가 3 아래로 내려간다. */
+    .status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--demo-accent-surface); border-radius: 99px; color: var(--demo-surface-ink); font-size: 11px; font-weight: 700; }
+    .status::before { width: 7px; height: 7px; border-radius: 50%; background: var(--demo-accent-surface); content: ""; }
+    .status.warn { border-color: var(--demo-warn-surface); }
+    .status.warn::before { background: var(--demo-warn-surface); }
+    .amount { font-weight: 720; }
+    .demo-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 15px; border-top: 1px solid var(--demo-rule); color: var(--demo-surface-dim); font-size: 11px; }
+    .demo-colors { display: flex; align-items: center; gap: 5px; }
+    .color-chip { width: 12px; height: 12px; border: 1px solid color-mix(in srgb, var(--demo-surface-ink), transparent 70%); border-radius: 4px; background: var(--demo-bg); }
+    .color-chip.surface { background: var(--demo-surface); }
+    .color-chip.accent { background: var(--demo-accent); }
+    .color-chip.warn { background: var(--demo-warn); }
+
+    /* 결정 상태 글은 패널의 마지막 줄이다. 결정 버튼을 누르기 전에는 비어 있어 숨는다. */
+    .pick-state { grid-column: 1 / -1; color: var(--dim-on-surface); font-size: 13px; line-height: 1.5; }
+    .pick-state:empty { display: none; }
+    .pick-state.done, .pick-state.error { color: var(--ink-on-surface); font-weight: 700; }
+    .apply-button { left: 22px; padding: 0 16px; background: var(--accent-on-surface); color: var(--label-on-accent); font-size: 14px; font-weight: 800; white-space: nowrap; }
+    .apply-button:hover:not(:disabled) { filter: brightness(1.08); }
+    .apply-button:disabled { opacity: .55; }
+    .help { margin-top: 13px; color: var(--dim); font-size: 12px; text-align: center; }
+
+    @media (max-width: 950px) {
+      .page { width: min(100% - 32px, 1440px); }
+      .demo-app { grid-template-columns: 175px minmax(0, 1fr); }
+      .app-main { padding: 19px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      .page { width: min(100% - 22px, 1440px); padding-top: 16px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+      .brand { align-items: flex-start; }
+      /* 좁은 화면에서는 안내 문구가 줄을 바꿔 폭 안에 들어오게 한다. */
+      .top-actions { flex: 1 1 100%; flex-wrap: nowrap; }
+      .intro-note { flex: 1 1 auto; min-width: 0; border-radius: 12px; }
+      .carousel-bar { position: relative; left: auto; bottom: auto; width: auto; margin: 32px 0 14px; transform: none; box-shadow: 0 6px 20px rgba(0,0,0,.12); }
+      .carousel-heading { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .theme-finder { grid-template-columns: minmax(0, 1fr); }
+      .demo-app { display: block; min-height: 0; }
+      .sidebar { display: none; }
+      .app-main { padding: 14px; }
+      .app-topbar { margin-bottom: 19px; }
+      .app-search { width: 130px; }
+      .tiny-icon { display: none; }
+      .chart-grid { grid-template-columns: 1fr; }
+      .metrics { gap: 8px; }
+      .metric { padding: 11px; }
+      .metric-value { font-size: 19px; }
+      /* 좁은 화면에서는 주문 번호 열을 숨겨 금액 열이 표 밖으로 밀려나지 않게 한다. */
+      .table-panel th:nth-child(2), .table-panel td:nth-child(2) { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+  <script id="gallery-data" type="application/json">__GALLERY_DATA__</script>
+</head>
+<body>
+  <div class="font-loader" aria-hidden="true">폰트 로드 중</div>
+  <main class="page">
+    <header class="topline">
+      <div class="brand"><svg class="brand-mark" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1b1938"/><g transform="rotate(58 22 47)"><rect x="16" y="11" width="12" height="40" rx="4" fill="#4f7cff"/><rect x="18" y="15" width="8" height="3" rx="1.5" fill="#fff" fill-opacity=".75"/></g><g transform="rotate(29 22 47)"><rect x="16" y="11" width="12" height="40" rx="4" fill="#ffca55"/><rect x="18" y="15" width="8" height="3" rx="1.5" fill="#1b1938" fill-opacity=".6"/></g><rect x="16" y="11" width="12" height="40" rx="4" fill="#ff6b5a"/><rect x="18" y="15" width="8" height="3" rx="1.5" fill="#fff" fill-opacity=".75"/><circle cx="22" cy="47" r="3.2" fill="#fff"/><circle cx="22" cy="47" r="1.4" fill="#1b1938"/></svg><div><div class="title-row"><h1 id="page-title">테마를 직접 둘러보세요</h1><span class="title-tag">theme-selection 테마 갤러리</span></div><p class="lead">같은 대시보드가 <span id="theme-count">여러 </span>가지 테마로 어떻게 달라지는지 넘겨 보세요. 마음에 드는 테마에서 <strong>이 테마로 결정</strong>을 누르면 그 테마가 스킬로 전달됩니다.</p></div></div>
+      <div class="top-actions"><span class="intro-note">미리보기는 실제 앱 화면이 아닌 샘플 대시보드입니다</span></div>
+    </header>
+    <section class="carousel-bar" aria-label="테마 넘기기">
+      <button id="mode-toggle" class="mode-toggle" type="button" aria-pressed="false" aria-label="Dark 미리보기" title="Dark 로 보기"><span class="mode-option" data-value="light"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span class="mode-option" data-value="dark"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></span></button>
+      <div class="carousel-heading">
+        <div class="slide-identity" aria-live="polite" aria-atomic="true">
+          <span id="slide-index" class="slide-index">01</span>
+          <div style="min-width:0"><h2 id="slide-title" class="slide-title">불러오는 중</h2><div id="slide-group" class="slide-group">테마 미리보기</div></div>
+        </div>
+        <div><div class="progress-meta"><span>테마 둘러보기</span><span id="progress-text">0 / 0</span></div><div id="progress-track" class="progress-track" role="progressbar" aria-label="테마 위치" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"><div id="progress-fill" class="progress-fill"></div></div></div>
+      </div>
+      <div class="theme-finder">
+        <div class="finder-field"><label for="theme-filter">테마 이름이나 슬러그 검색</label><input id="theme-filter" class="theme-filter" type="search" placeholder="예: Claude, claude" autocomplete="off" aria-controls="theme-select"></div>
+        <div class="finder-field"><label for="theme-select">검색 결과에서 고르기</label><select id="theme-select" class="theme-select"></select></div>
+        <div id="filter-status" class="filter-status" aria-live="polite"></div>
+      </div>
+      <div class="nav-controls"><button id="previous" class="nav-button" type="button" title="이전 테마 (왼쪽 화살표)"><span aria-hidden="true">&larr;</span><span>이전 테마</span></button><button id="next" class="nav-button" type="button" title="다음 테마 (오른쪽 화살표)"><span>다음 테마</span><span aria-hidden="true">&rarr;</span></button></div>
+      <div id="pick-state" class="pick-state" aria-live="polite"></div>
+      <button id="pick-theme" class="apply-button" type="button">이 테마로 결정</button>
+    </section>
+    <section id="demo" class="demo-frame" tabindex="0" aria-label="테마 미리보기">
+      <div class="demo-app">
+        <aside class="sidebar" aria-label="샘플 대시보드 탐색">
+          <div class="side-logo"><span class="side-logo-icon">N</span><span>Northstar</span></div>
+          <div class="nav-label">워크스페이스</div>
+          <nav class="side-nav"><div class="side-link active"><span class="nav-symbol">▦</span>개요</div><div class="side-link"><span class="nav-symbol">◷</span>분석</div><div class="side-link"><span class="nav-symbol">▤</span>주문</div><div class="side-link"><span class="nav-symbol">♙</span>고객</div><div class="side-link"><span class="nav-symbol">◇</span>상품</div></nav>
+          <div class="nav-label second">설정</div><nav class="side-nav"><div class="side-link"><span class="nav-symbol">⚙</span>환경 설정</div><div class="side-link"><span class="nav-symbol">?</span>도움말</div></nav>
+          <div class="side-bottom">Northstar Studio<br>무료 체험 12일 남음</div>
+        </aside>
+        <div class="app-main">
+          <div class="app-topbar"><div class="breadcrumb">워크스페이스&nbsp; / &nbsp;<strong>개요</strong></div><div class="app-tools"><input class="app-search" type="search" placeholder="대시보드 검색" aria-label="샘플 대시보드 검색" tabindex="-1"><span class="tiny-icon" aria-hidden="true">♧</span><span class="tiny-icon" aria-hidden="true">◉</span></div></div>
+          <div class="app-title-row"><div><h2>좋은 아침이에요, Alex</h2><p>스토어의 주요 지표를 확인해 보세요.</p></div><button class="primary-action" type="button" tabindex="-1">+ 보고서 만들기</button></div>
+          <div class="metrics">
+            <article class="metric"><div class="metric-label">총 매출</div><div class="metric-value">$48,294</div><div class="metric-foot"><span class="positive">▲ 12.8%</span><span>지난달 대비</span></div></article>
+            <article class="metric"><div class="metric-label">총 주문</div><div class="metric-value">1,429</div><div class="metric-foot"><span class="positive">▲ 8.2%</span><span>지난달 대비</span></div></article>
+            <article class="metric"><div class="metric-label">전환율</div><div class="metric-value">3.64%</div><div class="metric-foot"><span class="positive">▲ 1.4%</span><span>지난달 대비</span></div></article>
+            <article class="metric"><div class="metric-label">평균 주문액</div><div class="metric-value">$86.40</div><div class="metric-foot"><span class="negative">▼ 2.1%</span><span>지난달 대비</span></div></article>
+          </div>
+          <div class="chart-grid">
+            <section class="panel" aria-label="매출 추이 예시"><div class="panel-head"><div><h3 class="panel-title">매출 추이</h3><p class="panel-subtitle">월별 매출 흐름</p></div><span class="range-pill">최근 7개월</span></div><div class="chart" aria-hidden="true"><div class="bar-group"><i class="bar secondary" style="height:38%"></i><i class="bar" style="height:54%"></i></div><div class="bar-group"><i class="bar secondary" style="height:48%"></i><i class="bar" style="height:42%"></i></div><div class="bar-group"><i class="bar secondary" style="height:42%"></i><i class="bar" style="height:64%"></i></div><div class="bar-group"><i class="bar secondary" style="height:60%"></i><i class="bar" style="height:58%"></i></div><div class="bar-group"><i class="bar secondary" style="height:54%"></i><i class="bar" style="height:78%"></i></div><div class="bar-group"><i class="bar secondary" style="height:71%"></i><i class="bar" style="height:86%"></i></div><div class="bar-group"><i class="bar secondary" style="height:78%"></i><i class="bar" style="height:100%"></i></div></div><div class="chart-labels"><span>1월</span><span>2월</span><span>3월</span><span>4월</span><span>5월</span><span>6월</span><span>7월</span></div></section>
+            <section class="panel"><div class="panel-head"><div><h3 class="panel-title">유입 경로</h3><p class="panel-subtitle">방문자 비중</p></div><span class="range-pill">이번 달</span></div><div class="traffic-list"><div class="traffic-row"><span class="traffic-name">직접 방문</span><span>48%</span><div class="traffic-track"><div class="traffic-fill" style="width:48%"></div></div></div><div class="traffic-row"><span class="traffic-name">검색</span><span>29%</span><div class="traffic-track"><div class="traffic-fill" style="width:29%"></div></div></div><div class="traffic-row"><span class="traffic-name">소셜 미디어</span><span>16%</span><div class="traffic-track"><div class="traffic-fill" style="width:16%"></div></div></div><div class="traffic-row"><span class="traffic-name">추천</span><span>7%</span><div class="traffic-track"><div class="traffic-fill" style="width:7%"></div></div></div></div></section>
+          </div>
+          <section class="panel table-panel"><div class="table-heading"><div><h3 class="panel-title">최근 주문</h3><p class="panel-subtitle">최근 스토어 주문 내역</p></div><button class="text-button" type="button" tabindex="-1">모든 주문 보기</button></div><div class="table-scroll"><table><thead><tr><th>고객</th><th>주문 번호</th><th>날짜</th><th>상태</th><th class="num">금액</th></tr></thead><tbody><tr><td><div class="customer"><span class="customer-dot">SM</span>Sam Mitchell</div></td><td>#NS-2048</td><td>7월 24일</td><td><span class="status">완료</span></td><td class="amount num">$240.00</td></tr><tr><td><div class="customer"><span class="customer-dot">JL</span>Jamie Lee</div></td><td>#NS-2047</td><td>7월 24일</td><td><span class="status">배송 중</span></td><td class="amount num">$128.50</td></tr><tr><td><div class="customer"><span class="customer-dot">AR</span>Alex Rivera</div></td><td>#NS-2046</td><td>7월 23일</td><td><span class="status warn">처리 중</span></td><td class="amount num">$86.00</td></tr></tbody></table></div><div class="demo-foot"><span>샘플 데이터, 최근 주문 3건</span><span class="demo-colors" aria-label="미리보기 색"><span class="color-chip" title="바탕"></span><span class="color-chip surface" title="표면"></span><span class="color-chip accent" title="강조"></span><span class="color-chip warn" title="경고"></span></span></div></section>
+        </div>
+      </div>
+    </section>
+    <p class="help">키보드 왼쪽, 오른쪽 화살표나 버튼으로 넘기기. 이름을 입력해 바로 찾기. 결정한 테마는 스킬이 받아 다음 단계로 이어 갑니다.</p>
+  </main>
+  <script>
+  (function () {
+    "use strict";
+    var root = document.documentElement;
+    // 글꼴이 늦거나 실패해도 5초 뒤에는 화면을 보인다.
+    function fontReady() { root.classList.add("font-ready"); }
+    setTimeout(fontReady, 5000);
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('16px "Noto Sans KR"').then(fontReady, fontReady);
+    } else {
+      fontReady();
+    }
+
+    var data = JSON.parse(document.getElementById("gallery-data").textContent);
+    var themes = data.themes;
+    var groupLabels = {};
+    data.groups.forEach(function (group) { groupLabels[group.id] = group.label; });
+    // --demo-* 이름과 그 값을 가져올 팔레트 이름. 팔레트 이름은 엔진의 json 출력(renderJson)과 같다.
+    var DEMO_VARS = {"--demo-bg": "bg", "--demo-surface": "surface", "--demo-ink": "ink", "--demo-dim": "dim", "--demo-rule": "rule", "--demo-accent": "accent", "--demo-warn": "warn", "--demo-surface-ink": "ink-on-surface", "--demo-surface-dim": "dim-on-surface", "--demo-accent-surface": "accent-on-surface", "--demo-warn-surface": "warn-on-surface", "--demo-label": "label-on-accent", "--demo-page-label": "label-on-page-accent"};
+    // 바깥 화면의 변수와 팔레트 이름. 바깥 화면은 기본 테마의 색이다.
+    var CHROME_VARS = ["bg", "surface", "ink", "dim", "rule", "accent", "ink-on-surface", "dim-on-surface", "accent-on-surface", "label-on-accent"];
+    var SHADOW = { light: "rgba(0,0,0,.08)", dark: "rgba(0,0,0,.45)" };
+
+    var demo = document.getElementById("demo");
+    var filterInput = document.getElementById("theme-filter");
+    var themeSelect = document.getElementById("theme-select");
+    var filterStatus = document.getElementById("filter-status");
+    var previousButton = document.getElementById("previous");
+    var nextButton = document.getElementById("next");
+    var modeButton = document.getElementById("mode-toggle");
+    var pickButton = document.getElementById("pick-theme");
+    var pickState = document.getElementById("pick-state");
+    var chrome = themes.filter(function (theme) { return theme.slug === data.default; })[0] || themes[0];
+    var index = Math.max(0, themes.indexOf(chrome));
+    var mode = "light";
+    var picked = null;
+    var sending = false;
+
+    document.getElementById("theme-count").textContent = String(themes.length);
+    document.getElementById("progress-track").setAttribute("aria-valuemax", String(themes.length));
+
+    // WCAG 상대 휘도. #rgb, #rrggbb 만 읽고, 못 읽으면 null 이다.
+    function luminance(color) {
+      var hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color || "");
+      if (!hex) return null;
+      var h = hex[1].length === 3 ? hex[1].replace(/./g, "$&$&") : hex[1];
+      var weights = [0.2126, 0.7152, 0.0722];
+      return [0, 2, 4].reduce(function (sum, at, i) {
+        var v = parseInt(h.slice(at, at + 2), 16) / 255;
+        return sum + weights[i] * (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      }, 0);
+    }
+
+    function contrast(a, b) {
+      var x = luminance(a), y = luminance(b);
+      if (x === null || y === null) return Infinity;
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    function hexOf(rgb) {
+      return "#" + rgb.map(function (v) { return ("0" + Math.round(v).toString(16)).slice(-2); }).join("");
+    }
+
+    function rgbOf(color) {
+      var h = color.slice(1).length === 3 ? color.slice(1).replace(/./g, "$&$&") : color.slice(1);
+      return [0, 2, 4].map(function (at) { return parseInt(h.slice(at, at + 2), 16); });
+    }
+
+    // from 을 to 쪽으로 10% 씩 섞어, base 와의 대비가 need 이상이 되는 첫 색을 고른다. 보조 글자가 본문 글자와 같아지지 않게 한다.
+    function towardContrast(from, to, base, need) {
+      if (luminance(from) === null || luminance(to) === null || contrast(from, base) >= need) return from;
+      var a = rgbOf(from), b = rgbOf(to);
+      for (var step = 1; step < 10; step += 1) {
+        var mixed = hexOf(a.map(function (v, i) { return v + (b[i] - v) * step / 10; }));
+        if (contrast(mixed, base) >= need) return mixed;
+      }
+      return to;
+    }
+
+    // 채운 버튼 색이 표면과 4.5 대비가 안 되면 꺼진 버튼처럼 보이므로, 글자색(ink-on-surface)으로 채우고 글자는 표면색으로 쓴다.
+    function weakAccent(palette) {
+      return contrast(palette["accent-on-surface"], palette.surface) < 4.5;
+    }
+
+    // 본문 글자색이 바탕과 4.5 대비가 안 되는 테마도 있다. 그때는 바탕에 더 잘 보이는 검정이나 흰색을 쓴다.
+    function readable(color, base) {
+      if (contrast(color, base) >= 4.5) return color;
+      return contrast("#000000", base) >= contrast("#ffffff", base) ? "#000000" : "#ffffff";
+    }
+
+    // 바깥 화면의 보조 글자는 본문 글자라 4.5 가 필요하다. 테마의 dim 은 3.0 까지만 보정되므로 모자라면 ink 쪽으로 섞는다.
+    // 견본 화면(--demo-*)은 사용자가 받을 테마 색을 그대로 보여야 하므로 건드리지 않는다.
+    function chromeValue(palette, name) {
+      var ink = readable(palette.ink, palette.bg), inkOnSurface = readable(palette["ink-on-surface"], palette.surface);
+      if (name === "ink") return ink;
+      if (name === "ink-on-surface") return inkOnSurface;
+      if (name === "dim") return towardContrast(palette.dim, ink, palette.bg, 4.5);
+      if (name === "dim-on-surface") return towardContrast(palette["dim-on-surface"], inkOnSurface, palette.surface, 4.5);
+      if (name === "accent-on-surface" && weakAccent(palette)) return inkOnSurface;
+      if (name === "label-on-accent" && weakAccent(palette)) return palette.surface;
+      return palette[name];
+    }
+
+    function paintChrome() {
+      var palette = chrome[mode];
+      CHROME_VARS.forEach(function (name) { root.style.setProperty("--" + name, chromeValue(palette, name)); });
+      root.style.setProperty("--shadow", SHADOW[mode]);
+      root.setAttribute("data-mode", mode);
+    }
+
+    function paintDemo(theme) {
+      var palette = theme[mode];
+      Object.keys(DEMO_VARS).forEach(function (name) { demo.style.setProperty(name, palette[DEMO_VARS[name]]); });
+      demo.style.setProperty("--demo-shadow", SHADOW[mode]);
+    }
+
+    function matchesOf(query) {
+      return themes.filter(function (theme) {
+        return theme.label.toLocaleLowerCase().indexOf(query) >= 0 || theme.slug.toLocaleLowerCase().indexOf(query) >= 0;
+      });
+    }
+
+    function option(value, label, disabled) {
+      var item = document.createElement("option");
+      item.value = value;
+      item.textContent = label;
+      item.disabled = !!disabled;
+      return item;
+    }
+
+    function updateOptions() {
+      var query = filterInput.value.trim().toLocaleLowerCase();
+      var current = themes[index];
+      var matches = matchesOf(query);
+      var items = [];
+      if (!matches.length) {
+        items.push(option("", "일치하는 테마가 없습니다", true));
+        filterStatus.textContent = "검색 결과가 없습니다. 지금 미리보기는 그대로입니다.";
+      } else {
+        if (matches.indexOf(current) < 0) items.push(option(current.slug, "지금 미리보기: " + current.label + " (검색 밖)"));
+        matches.forEach(function (theme) { items.push(option(theme.slug, theme.label + " (" + theme.slug + ")")); });
+        filterStatus.textContent = query ? matches.length + "개 테마 찾음" : "";
+      }
+      themeSelect.replaceChildren.apply(themeSelect, items);
+      themeSelect.disabled = !matches.length;
+      themeSelect.value = matches.length ? current.slug : "";
+    }
+
+    function render() {
+      var theme = themes[index];
+      paintChrome();
+      paintDemo(theme);
+      document.getElementById("slide-index").textContent = String(index + 1).padStart(2, "0");
+      document.getElementById("slide-title").textContent = theme.label;
+      document.getElementById("slide-group").textContent = (groupLabels[theme.group] || theme.group) + ", " + theme.slug;
+      document.getElementById("progress-text").textContent = (index + 1) + " / " + themes.length;
+      document.getElementById("progress-fill").style.width = ((index + 1) / themes.length * 100) + "%";
+      document.getElementById("progress-track").setAttribute("aria-valuenow", String(index + 1));
+      modeButton.setAttribute("aria-pressed", String(mode === "dark"));
+      modeButton.title = mode === "dark" ? "Light 로 보기" : "Dark 로 보기";
+      demo.setAttribute("aria-label", theme.label + " 테마의 " + (mode === "dark" ? "다크" : "라이트") + " 미리보기");
+      if (picked === null) {
+        pickButton.setAttribute("aria-label", theme.label + " 테마로 결정");
+      }
+      updateOptions();
+    }
+
+    function move(amount) {
+      index = (index + amount + themes.length) % themes.length;
+      render();
+    }
+
+    function clearKeyboardMark() {
+      previousButton.classList.remove("keyboard-selected");
+      nextButton.classList.remove("keyboard-selected");
+    }
+
+    function showState(text, kind) {
+      pickState.className = "pick-state" + (kind ? " " + kind : "");
+      pickState.textContent = text;
+    }
+
+    function finish(theme, already) {
+      picked = theme.slug;
+      pickButton.disabled = true;
+      pickButton.textContent = "전달함";
+      var head = already ? "이미 다른 창에서 결정한 테마: " : "결정한 테마: ";
+      showState(head + theme.label + " (" + theme.slug + "). 스킬은 이 테마를 받습니다. 터미널이나 에이전트 대화로 돌아가십시오. 이 창은 닫아도 됩니다.", "done");
+    }
+
+    // 409 는 다른 창에서 먼저 정했다는 뜻입니다. 서버는 첫 고르기만 받습니다.
+    function readAnswer(response, theme) {
+      if (response.ok) { finish(theme, false); return null; }
+      return response.json().catch(function () { return {}; }).then(function (body) {
+        if (response.status === 409 && typeof body.slug === "string") { finish({ slug: body.slug, label: String(body.label || body.slug) }, true); return; }
+        throw new Error("HTTP " + response.status);
+      });
+    }
+
+    function sendPick() {
+      if (sending || picked !== null) return;
+      var theme = themes[index];
+      sending = true;
+      pickButton.disabled = true;
+      showState(theme.label + " 테마를 전달하는 중입니다.", "");
+      fetch("pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: theme.slug }),
+        cache: "no-store",
+        credentials: "omit"
+      }).then(function (response) {
+        return readAnswer(response, theme);
+      }).catch(function () {
+        sending = false;
+        pickButton.disabled = false;
+        showState("전달하지 못했습니다. 갤러리 서버가 끝났을 수 있습니다. 스킬을 다시 실행해 새 주소를 여십시오.", "error");
+      });
+    }
+
+    previousButton.addEventListener("click", function () { clearKeyboardMark(); move(-1); });
+    nextButton.addEventListener("click", function () { clearKeyboardMark(); move(1); });
+    modeButton.addEventListener("click", function () { mode = mode === "light" ? "dark" : "light"; render(); });
+    pickButton.addEventListener("click", sendPick);
+    filterInput.addEventListener("input", updateOptions);
+    themeSelect.addEventListener("change", function () {
+      for (var i = 0; i < themes.length; i += 1) {
+        if (themes[i].slug === themeSelect.value) { index = i; render(); return; }
+      }
+    });
+    // 조합키를 누르고 있거나, 한글 조합 중이거나, 입력칸에서 누른 키는 테마 넘기기로 쓰지 않는다.
+    function keyIsTaken(event) {
+      var target = event.target;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return true;
+      return !!(target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+    }
+
+    // 왼쪽 화살표는 -1, 오른쪽 화살표는 1, 그 밖은 0.
+    function arrowStep(event) {
+      if (keyIsTaken(event)) return 0;
+      if (event.key === "ArrowLeft") return -1;
+      return event.key === "ArrowRight" ? 1 : 0;
+    }
+
+    document.addEventListener("keydown", function (event) {
+      var step = arrowStep(event);
+      if (!step) return;
+      event.preventDefault();
+      clearKeyboardMark();
+      (step < 0 ? previousButton : nextButton).classList.add("keyboard-selected");
+      move(step);
+    });
+    var touchStartX = null;
+    demo.addEventListener("touchstart", function (event) {
+      if (event.changedTouches.length === 1) touchStartX = event.changedTouches[0].clientX;
+    }, { passive: true });
+    demo.addEventListener("touchend", function (event) {
+      if (touchStartX === null || event.changedTouches.length !== 1) return;
+      var delta = event.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(delta) > 55) move(delta < 0 ? 1 : -1);
+      touchStartX = null;
+    }, { passive: true });
+    demo.addEventListener("touchcancel", function () { touchStartX = null; }, { passive: true });
+    render();
+  })();
+  </script>
+</body>
+</html>
