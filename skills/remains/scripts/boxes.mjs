@@ -45,6 +45,7 @@ const USAGE = `usage:
   node boxes.mjs list
   node boxes.mjs probe [--box <name>]...
   node boxes.mjs run (--node-test | --cmd "<command>") [--ref <commit>|worktree] [--box <name>]... [--timeout <min>] [--out <dir>]
+  node boxes.mjs snapshot      지금 트리의 커밋(추적하는 파일, run --ref worktree 가 보내는 것)을 JSON 으로
 `;
 const EXAMPLE = { boxes: [
   { name: "macos", os: "darwin", ssh: "user@mac-host", path: ["/usr/local/bin"] },
@@ -288,8 +289,10 @@ function git(cwd, args, env = process.env) {
 export const gitWords = (args) => args.filter((a, i) => a !== "-c" && args[i - 1] !== "-c" && !a.startsWith("--no-optional-locks")).join(" ");
 
 // The commit to send. `worktree` is a commit object made from the tracked files as they are now
-// (git stash create: no stash entry, no change to the work tree). Untracked files are never sent.
-// Neither step writes the repository's index: status takes no optional lock, and stash create works on a copy of
+// (add -u, write-tree and commit-tree on a copy of the index: no stash entry, no change to the work tree).
+// Untracked files are never sent. A new file added with `git add -N` is tracked and is sent as it is now:
+// `git stash create` refused such a tree ("not uptodate. Cannot merge"), so the snapshot no longer uses it.
+// No step writes the repository's index: status takes no optional lock, and the rest works on a copy of
 // the index (GIT_INDEX_FILE), so two runs at once, or a git command of the user's, do not meet on index.lock.
 export function resolveTree(repo, ref) {
   const status = git(repo, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]).split("\n").filter(Boolean);
@@ -305,12 +308,20 @@ export function resolveTree(repo, ref) {
     // 사본의 수정 시각을 원본과 같게 둔다. git 은 파일이 index 보다 늦게 바뀌었을 때만 내용을 다시 본다(racy-git).
     // 지금 시각이 찍힌 사본이면, 마지막 index 쓰기와 같은 초에 같은 크기로 바뀐 파일을 바뀌지 않은 것으로 본다.
     if (existsSync(index)) { copyFileSync(index, copy); const st = statSync(index); utimesSync(copy, st.atime, st.mtime); }
-    const env = { ...process.env, GIT_INDEX_FILE: copy };
-    const made = git(repo, ["-c", "user.name=banker-remains", "-c", "user.email=banker-remains@localhost", "stash", "create"], env).trim();
-    return { sha: made || git(repo, ["rev-parse", "HEAD"]).trim(), untracked, modified: 0 };
+    return { sha: snapshotCommit(repo, { ...process.env, GIT_INDEX_FILE: copy }), untracked, modified: 0 };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// HEAD itself when nothing tracked differs from it, otherwise a new commit (child of HEAD) of the tracked files now.
+function snapshotCommit(repo, env) {
+  git(repo, ["add", "-u"], env);
+  const tree = git(repo, ["write-tree"], env).trim();
+  const head = git(repo, ["rev-parse", "HEAD"]).trim();
+  if (tree === git(repo, ["rev-parse", "HEAD^{tree}"]).trim()) return head;
+  const who = ["-c", "user.name=banker-remains", "-c", "user.email=banker-remains@localhost"];
+  return git(repo, [...who, "commit-tree", tree, "-p", head, "-m", "banker-remains worktree"], env).trim();
 }
 
 function testFiles(repo, sha) {
@@ -384,7 +395,7 @@ function checkArgs(a) {
 
 export function parseArgs(argv) {
   const [cmd, ...rest] = argv;
-  if (!["list", "probe", "run"].includes(cmd)) throw new Error("명령은 list, probe, run 중 하나입니다");
+  if (!["list", "probe", "run", "snapshot"].includes(cmd)) throw new Error("명령은 list, probe, run, snapshot 중 하나입니다");
   const a = { cmd, boxes: [], ref: "HEAD", nodeTest: false, command: null, timeoutMin: 20, out: null };
   for (let i = 0; i < rest.length; i++) i = takeOption(a, rest, i);
   return checkArgs(a);
@@ -439,6 +450,15 @@ async function runWithStop(boxes, a, deps, repo) {
   }
 }
 
+// The work tree as a commit, for a caller that needs a diff base with the user's uncommitted changes in it
+// (ultra-chain <base>). The repository's index, work tree and stash list stay as they are.
+function snapshot(d) {
+  const repo = git(d.cwd, ["rev-parse", "--show-toplevel"]).trim();
+  const { sha, untracked } = resolveTree(repo, "worktree");
+  d.out.write(`${JSON.stringify({ sha, head: git(repo, ["rev-parse", "HEAD"]).trim(), untracked })}\n`);
+  return 0;
+}
+
 const withDefaults = (d) => ({ file: configFile(), out: process.stdout, err: process.stderr, exec: spawnExec, cwd: process.cwd(), signals: process, ...d });
 
 // Exit 0: done and every box passed. 1: a box was unreachable, failed, timed out, ran no tests or was left
@@ -447,6 +467,7 @@ export async function main(argv, deps = {}) {
   const d = withDefaults(deps);
   try {
     const a = parseArgs(argv);
+    if (a.cmd === "snapshot") return snapshot(d);
     const reg = loadBoxes(d.file);
     if (a.cmd === "list") return list(reg, d.out, d.err);
     const boxes = pick(reg, a.boxes);

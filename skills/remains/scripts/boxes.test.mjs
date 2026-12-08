@@ -497,6 +497,62 @@ test("resolveTree worktree: a file changed in the same second as the last index 
   }
 });
 
+test("resolveTree worktree: a new file added with git add -N and then changed is sent, and a clean tree sends HEAD", { skip: !HAS_GIT && "git not found" }, () => {
+  const d = mkdtempSync(join(tmpdir(), "boxes-ita-"));
+  try {
+    const repo = join(d, "r");
+    const g = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+    mkdirSync(repo);
+    g("init", "-q");
+    writeFileSync(join(repo, "f"), "a\n");
+    g("add", "f");
+    g("commit", "-qm", "i");
+    const head = g("rev-parse", "HEAD").stdout.trim();
+    assert.equal(resolveTree(repo, "worktree").sha, head, "nothing changed: HEAD is sent as it is");
+    writeFileSync(join(repo, "n"), "first\n");
+    g("add", "-N", "n");
+    writeFileSync(join(repo, "n"), "second\n");
+    writeFileSync(join(repo, "f"), "b\n");
+    const index = readFileSync(join(repo, ".git", "index"));
+    const t = resolveTree(repo, "worktree");
+    assert.equal(g("show", `${t.sha}:n`).stdout, "second\n", "the intent-to-add file goes as it is now");
+    assert.equal(g("show", `${t.sha}:f`).stdout, "b\n");
+    assert.equal(g("rev-parse", `${t.sha}^`).stdout.trim(), head, "the snapshot is a child of HEAD");
+    assert.deepEqual(readFileSync(join(repo, ".git", "index")), index, "the index is as it was");
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("snapshot: prints the work tree's commit and HEAD as JSON without a registration file, and leaves the index", { skip: !HAS_GIT && "git not found" }, async () => {
+  const d = mkdtempSync(join(tmpdir(), "boxes-snap-"));
+  try {
+    const repo = join(d, "r");
+    const g = (...a) => spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...a], { encoding: "utf8" });
+    mkdirSync(repo);
+    g("init", "-q");
+    writeFileSync(join(repo, "f"), "a\n");
+    g("add", "f");
+    g("commit", "-qm", "i");
+    writeFileSync(join(repo, "n"), "new\n");
+    g("add", "-N", "n");
+    writeFileSync(join(repo, "u"), "untracked\n");
+    const index = readFileSync(join(repo, ".git", "index"));
+    let text = "";
+    const out = { write: (s) => { text += s; } };
+    const code = await main(["snapshot"], { cwd: repo, out, err: out, file: join(d, "none.json") });
+    assert.equal(code, 0, text);
+    const r = JSON.parse(text);
+    assert.equal(r.head, g("rev-parse", "HEAD").stdout.trim());
+    assert.equal(g("show", `${r.sha}:n`).stdout, "new\n");
+    assert.equal(g("cat-file", "-e", `${r.sha}:u`).status === 0, false, "an untracked file is not in it");
+    assert.equal(r.untracked, 1);
+    assert.deepEqual(readFileSync(join(repo, ".git", "index")), index);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("gitWords: a failure message names the command, not the -c values or -c alone", () => {
   assert.equal(gitWords(["-c", "user.name=a", "-c", "user.email=b", "stash", "create"]), "stash create");
   assert.equal(gitWords(["--no-optional-locks", "status", "--porcelain"]), "status --porcelain");
