@@ -50,6 +50,7 @@ const CASES = {
   "skills/humanizer/scripts/consensus.mjs": {},
   "skills/humanizer/scripts/lang.mjs": {},
   "skills/in-korean/scripts/in-korean.mjs": {},
+  "skills/in-korean/scripts/korean-check.mjs": HOOK,
   "skills/init-dir/scripts/init-dir.mjs": {},
   "skills/make-evidence/scripts/evidence.mjs": {},
   "skills/motion-graphic-make/references/curate.mjs": STOP,
