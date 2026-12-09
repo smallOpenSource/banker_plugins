@@ -79,3 +79,39 @@ test("the guard's patterns catch the shapes they are for (template, joined, Pyth
   assert.equal(caught("writeFileSync(lock, `${process.pid} ${iso(Date.now())}\\n`, { flag: 'wx' });"), false, "a lock's contents, not its name");
 });
 
+
+// Windows Chrome and Edge (Chromium 153 and later) test a fresh profile's OS account for a blank password with an
+// empty-password sign-in. Windows counts each test as a failed sign-in (event 4625), so a few launches lock the user's
+// account (and locked the Windows test box out of SSH). A browser started on a profile folder it makes (its own
+// --user-data-dir, a Playwright persistent context) runs the test; Playwright's launch() does not (no startup window,
+// pages in a separate context). Such a launch writes the answer into the profile's Local State first (cdp.mjs
+// seedLocalState), and a doc that tells the agent to start one says so. Test files count too: the boxes run them.
+const BROWSER_PROFILE = /['"`]--user-data-dir|['"`]--headless|launchPersistentContext\(|launch_persistent_context\(|\buser_data_dir\s*=|\buserDataDir\s*[:=]/;
+const DOC_PROFILE = /launchPersistentContext|launch_persistent_context|--user-data-dir/;
+const SEEDED = /seedLocalState\(|os_password_blank/;
+
+test("no file starts a Chromium-family browser on its own profile without first answering the blank-password test", () => {
+  const files = repoFiles().filter((f) => f !== "scripts/class-guards.test.mjs" && !/(^|\/)node_modules\//.test(f));
+  const code = files.filter((f) => /\.(mjs|js|cjs|ts|py)$/.test(f));
+  const docs = files.filter((f) => /^skills\/.*\.md$/.test(f));
+  assert.ok(code.length > 100 && docs.length > 50, `found ${code.length} code files and ${docs.length} skill docs`);
+  const hits = [];
+  for (const [list, pattern, answer] of [[code, BROWSER_PROFILE, SEEDED], [docs, DOC_PROFILE, /Local State/]]) {
+    for (const f of list) {
+      const text = readFileSync(join(ROOT, f), "utf8");
+      if (pattern.test(text) && !answer.test(text)) hits.push(f);
+    }
+  }
+  assert.deepEqual(hits, []);
+});
+
+test("the browser-profile guard's patterns catch the launch shapes they are for", () => {
+  for (const line of ["const args = ['--headless=new', `--user-data-dir=${dir}`];", "await chromium.launchPersistentContext(dir, {});",
+    "ctx = p.chromium.launch_persistent_context(user_data_dir=d)", "puppeteer.launch({ userDataDir: dir })"]) {
+    assert.ok(BROWSER_PROFILE.test(line), line);
+  }
+  for (const line of ["const browser = await chromium.launch();", "browser = p.chromium.launch(headless=True)", "// headless shell"]) {
+    assert.equal(BROWSER_PROFILE.test(line), false, line);
+  }
+  assert.ok(SEEDED.test("seedLocalState(profile);") && DOC_PROFILE.test("use launchPersistentContext"));
+});

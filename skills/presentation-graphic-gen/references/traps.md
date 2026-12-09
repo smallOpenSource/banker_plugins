@@ -22,6 +22,7 @@
 | vendor 손상 | 다른 바이트로 실행 | `build.mjs`, `make.mjs` 는 시작할 때 vendor 파일 전부를 원본 sha256 과 대조하고, 하나라도 다르면 작업 전에 종료 코드 3. 다른 도우미도 읽는 파일이 다르면 3 | vendor 변조 시험(글꼴, wasm, h264, PptxGenJS 각각) |
 | snap Chromium | `/tmp` 의 프로필과 덱을 못 봐 브라우저가 뜨지 않거나 빈 화면 | 프로필은 홈 아래, 못 읽는 덱은 까닭과 `CHROME` 안내로 종료 코드 2(`offline-install.md`) | 판단 함수 단위 시험 |
 | 디버깅 포트 | 같은 PC 의 다른 사용자가 열린 포트로 브라우저를 조종 | 포트를 열지 않고 브라우저의 파이프(`--remote-debugging-pipe`)로만 말함 | `cdp.test.mjs` |
+| Windows 빈 암호 확인 | Chrome, Edge 153 이상은 새 프로필로 뜰 때마다 빈 암호로 Windows 로그온을 시도함. 실패 1건씩 쌓여 잠금 정책이 있으면 사용자 계정이 잠김 | 띄우기 전에 프로필의 `Local State` 에 답을 씀(`seedLocalState`) | `cdp.test.mjs`, `scripts/class-guards.test.mjs` |
 
 ## 같은 채널을 여러 단계에서 움직이는 법
 
