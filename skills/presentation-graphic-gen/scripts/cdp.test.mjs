@@ -4,13 +4,13 @@
 // Run: node --test scripts/cdp.test.mjs
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, describe, test } from 'node:test';
 import { SKILL } from './build.mjs';
-import { findBrowser, isSnap, launch, nulSplitter, playwrightCandidates, scratchBase, snapBrowser, snapCanRead, snapUnreadable } from './cdp.mjs';
+import { findBrowser, isSnap, launch, nulSplitter, playwrightCandidates, scratchBase, seedLocalState, snapBrowser, snapCanRead, snapUnreadable } from './cdp.mjs';
 
 const TMP = mkdtempSync(join(tmpdir(), 'pgg-cdp-test-'));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -59,6 +59,21 @@ test('snap Chromium can read non-hidden folders under home only; anything else f
   assert.equal(e.exit, 2);
   assert.match(e.message, /snap Chromium cannot read \/tmp\/x\/deck\.html/);
   assert.match(e.message, /set CHROME to a browser not installed by snap/);
+});
+
+test('Windows: the new profile starts with a Local State that answers the blank-password test (each test is a failed sign-in)', () => {
+  const win = mkdtempSync(join(TMP, 'seed-win-'));
+  assert.equal(seedLocalState(win, 'win32'), true);
+  const state = JSON.parse(readFileSync(join(win, 'Local State'), 'utf8'));
+  assert.deepEqual(state, { password_manager: { os_password_blank: false, os_password_last_changed: '9223372036854775807' } });
+  assert.equal(typeof state.password_manager.os_password_last_changed, 'string', 'Chrome reads this int64 pref from a string');
+  assert.throws(() => seedLocalState(win, 'win32'), { code: 'EEXIST' }, 'an existing Local State is never overwritten');
+  for (const os of ['linux', 'darwin']) {
+    const d = mkdtempSync(join(TMP, `seed-${os}-`));
+    assert.equal(seedLocalState(d, os), false);
+    assert.deepEqual(readdirSync(d), [], `${os}: the profile stays empty`);
+  }
+  assert.match(SRC, /scratchDir\(browser, 'pgg-chrome-'\);\n  seedLocalState\(profile\);\n  const args/, 'launch() seeds the profile before the browser starts');
 });
 
 test('pipe protocol: NUL-terminated JSON messages, split across chunks or several in one chunk', () => {
@@ -116,6 +131,10 @@ describe('launch over the pipe', { skip: SKIP }, () => {
       assert.deepEqual(events, [p2.sessionId], 'events carry the session of the tab that sent them');
       assert.ok(!existsSync(join(b.profile, 'DevToolsActivePort')), 'no port file: no debugging port is open');
       assert.ok(b.profile.startsWith(tmpdir()), 'not a snap: the profile is in the OS temp folder');
+      if (process.platform === 'win32') {
+        const state = JSON.parse(readFileSync(join(b.profile, 'Local State'), 'utf8'));
+        assert.equal(state.password_manager?.os_password_blank, false, 'the running browser kept the seeded answer');
+      }
       b.close();
       closed = true;
       let alive = true;

@@ -4,7 +4,8 @@
 // Used by check.mjs, record.mjs, pptx-edit.mjs, pptx.mjs and the tests.
 //   const b = await launch();  const p = await b.open(url);  await p.eval('expr');  await p.shot(file);  b.close();
 // Browser: env CHROME, else Chrome, Edge, Chromium, then Playwright's chromium cache (Windows, macOS, Linux).
-// Each launch uses a fresh profile folder from mkdtemp that close() removes.
+// Each launch uses a fresh profile folder from mkdtemp that close() removes. On Windows the folder starts with a
+// Local State that stops the browser's blank-password sign-in test (each test is a failed sign-in, see seedLocalState).
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -114,6 +115,18 @@ export function scratchBase(snap, home = homedir()) {
   return snap ? join(home, 'snap', 'chromium', 'common') : tmpdir();
 }
 
+/** Windows Chrome and Edge (Chromium 153 and later) test a fresh profile's OS account for a blank password with an
+ * empty-password LogonUser. Windows counts each test as a failed sign-in (event 4625), so ten launches inside the
+ * lockout window lock the user's account (Chromium issue 562403601). A Local State that already holds the answer skips
+ * the test: os_password_blank false only means Chrome would ask for the OS password before it shows saved passwords.
+ * Written into the new empty profile before the browser starts; other OSes do not run the test. */
+export function seedLocalState(profile, platform = process.platform) {
+  if (platform !== 'win32') return false;
+  const state = { password_manager: { os_password_blank: false, os_password_last_changed: '9223372036854775807' } };
+  writeFileSync(join(profile, 'Local State'), JSON.stringify(state), { flag: 'wx' });
+  return true;
+}
+
 /** A new empty folder in scratchBase (the caller removes it). */
 export function scratchDir(browser, prefix) {
   const base = scratchBase(snapBrowser(browser));
@@ -202,6 +215,7 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] 
   browser = resolve(browser);
   const snap = snapBrowser(browser);
   const profile = scratchDir(browser, 'pgg-chrome-');
+  seedLocalState(profile);
   const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--allow-file-access-from-files', '--hide-scrollbars', '--mute-audio', '--window-size=1920,1080', '--force-device-scale-factor=1',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'];
