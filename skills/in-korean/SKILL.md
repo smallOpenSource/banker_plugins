@@ -1,6 +1,6 @@
 ---
 name: in-korean
-description: "답변 언어를 한국어로 고정하는 훅을 켜고 끔. 매 프롬프트와 세션 시작, compaction 뒤에 한국어로 답하라는 짧은 지시를 넣음. 설정의 language 를 korean 으로 해도 영어로 답하는 모델을 막음. 인자가 없으면 `on`. 'in-korean'/'한국어로 고정'/'영어로 답해서 문제'/'한국어 답변 강제' 시 사용."
+description: "답변 언어를 한국어로 고정하는 훅을 켜고 끔. 매 프롬프트와 세션 시작, compaction 뒤에 한국어로 답하라는 짧은 지시를 넣고, 영어로 쓴 답변은 한 번 막아 한국어로 다시 쓰게 함. 설정의 language 를 korean 으로 해도 영어로 답하는 모델을 막음. 인자가 없으면 `on`. 'in-korean'/'한국어로 고정'/'영어로 답해서 문제'/'한국어 답변 강제' 시 사용."
 argument-hint: "on | off | status"
 ---
 
@@ -32,11 +32,11 @@ argument-hint: "on | off | status"
 
    | 인자 | 스크립트 성공 | 스크립트 실패 |
    |---|---|---|
-   | `on` | 이 세션부터 바로 한국어로 답함. 훅은 새 세션부터 매 프롬프트에 지시를 넣음 | 이 세션에만 한국어로 답함. 실패 메시지 전달 |
+   | `on` | 이 세션부터 바로 한국어로 답함. 지시 훅은 새 세션부터 매 프롬프트에 지시를 넣음 | 이 세션에만 한국어로 답함. 실패 메시지 전달 |
    | `off` | 이 세션에서 한국어 고정 중지. 다음 세션부터 훅 없음 | 실패 메시지 전달 |
    | `status` | 두 런타임 상태 전달 | 같음 |
 
-   - Codex 에서 `on` 뒤: Codex 를 다시 열 때 뜨는 Hooks need review 창이나 `/hooks` 에서 banker in-korean 훅 2개를 신뢰해야 돎. 신뢰 전에는 지시가 들어가지 않음
+   - Codex 에서 `on` 뒤: Codex 를 다시 열 때 뜨는 Hooks need review 창이나 `/hooks` 에서 banker in-korean 훅 4개를 신뢰해야 돎. 신뢰 전에는 지시와 검사가 돌지 않음
    - Claude Code 에서 `on` 뒤: 실행 중인 세션은 설정 파일 감시로 곧 읽음. 다음 프롬프트에도 지시가 없으면 다시 시작
 
 4. 종료 코드
@@ -58,18 +58,47 @@ argument-hint: "on | off | status"
 
 켜져 있는 동안 이 세션도 이 지시를 따른다.
 
+## 검사 훅
+
+지시만으로는 영어 자료를 오래 다룬 뒤의 영어 답변을 막지 못한다. 그래서 쓴 글을 보는 훅 2개를 함께 넣는다.
+
+| 이벤트 | 보는 글 | 영어일 때 |
+|---|---|---|
+| Stop | 이번 턴의 마지막 답변 | 한 번 막고 한국어로 다시 쓰게 함 |
+| PreToolUse | 도구 직전에 보인 진행 설명 | 맥락에 경고를 넣음. 도구는 막지 않음 |
+
+- 판정: 아래를 뺀 글에 영문이 40자 이상이고 한글이 30% 미만이면 영어
+  - 코드 블록과 인라인 코드
+  - URL 과 경로
+  - 점이 든 식별자
+- 이미 한 번 막은 뒤의 Stop(`stop_hook_active`)은 막지 않음. 끝없이 막히지 않음
+- 글은 Stop 입력의 `last_assistant_message` 에서 읽음. 없으면 기록 파일의 끝 부분에서 읽음
+  - 기록 형식은 Claude Code 와 Codex 를 모두 읽음
+- 검사는 `scripts/korean-check.mjs` 가 함
+  - `on` 이 사본을 `<설정 폴더>/banker-in-korean-check.mjs` 로 둠. 플러그인 판 폴더는 업데이트 때 지워지기 때문
+  - 사본은 node 내장 모듈만 씀
+- 명령 끝의 `rev=` 는 사본의 해시. 검사 코드가 바뀌면 Codex 가 다시 신뢰를 물음
+- Codex 명령은 사본이 없으면 아무것도 하지 않고 끝남. 열린 Codex 세션은 `off` 뒤에도 훅을 다시 읽지 않기 때문
+- 훅마다 node 를 한 번 띄움. 도구 호출마다 수십 밀리초
+- 알려진 한계
+  - 영어 용어를 백틱 없이 많이 쓴 한국어 답은 영어로 판정될 수 있음. 용어를 백틱으로 감싸면 빠짐
+  - 다른 Stop 훅(예: OMC ralph)이 먼저 막은 뒤의 Stop 은 `stop_hook_active` 라 검사하지 않음
+
 ## 동작
 
 | 런타임 | `on` | `off` |
 |---|---|---|
-| Claude Code | `<설정 폴더>/settings.json` 의 `hooks.SessionStart`, `hooks.UserPromptSubmit` 맨 뒤에 묶음 하나씩. `language` 가 없으면 `"korean"` 도 넣음 | 그 훅만 뺌. `on` 이 넣은 `language` 도 뺌 |
-| Codex | `<CODEX_HOME>/hooks.json` 의 같은 두 이벤트 맨 뒤에 묶음 하나씩 | 그 훅만 뺌 |
+| Claude Code | `<설정 폴더>/settings.json` 의 `hooks.SessionStart`, `hooks.UserPromptSubmit`, `hooks.PreToolUse`, `hooks.Stop` 맨 뒤에 묶음 하나씩. 검사 사본을 둠. `language` 가 없으면 `"korean"` 도 넣음 | 그 훅과 검사 사본만 뺌. `on` 이 넣은 `language` 도 뺌 |
+| Codex | `<CODEX_HOME>/hooks.json` 의 같은 네 이벤트 맨 뒤에 묶음 하나씩. 검사 사본을 둠 | 그 훅과 검사 사본만 뺌 |
 
 - 설정 폴더: Claude Code `$CLAUDE_CONFIG_DIR`, 없으면 `~/.claude`. Codex `$CODEX_HOME`, 없으면 `~/.codex`
-- 훅은 node 를 띄우지 않고 고정 JSON 한 줄(`hookSpecificOutput.additionalContext`)을 찍음. 프롬프트마다 몇 밀리초
+- 지시 훅은 node 를 띄우지 않고 고정 JSON 한 줄(`hookSpecificOutput.additionalContext`)을 찍음. 프롬프트마다 몇 밀리초
   - macOS, Linux: `printf`
   - Windows 의 Claude Code: `echo`(Git Bash 와, Git Bash 가 없을 때의 PowerShell 모두에서 같은 글)
   - Codex: `command`(POSIX `printf`)와 `commandWindows`(PowerShell `Write-Output`)를 함께 적음
+- 검사 훅의 node
+  - Claude Code: PATH 의 `node`. banker 플러그인 훅과 같음
+  - Codex: node 의 절대 경로. 이미 적힌 node 가 있으면 그대로 두고, 없어졌으면 `on` 이 그 `on` 을 돌린 node 로 고침. node 판을 바꾸면 `status` 가 `이 판과 다름` 을 보임
 - 명령 끝의 `# banker:in-korean` 이 표지. 다른 훅은 건드리지 않음. 맨 뒤에 더하므로 Codex 의 다른 훅 신뢰가 그대로 남음
 - SessionStart 에 matcher 가 없어 시작, 이어가기, `/clear`, compaction 뒤 모두 돎
 - `language` 가 한국어가 아닌 값이면 바꾸지 않고 알림. 훅의 지시가 한국어로 고정함
@@ -78,7 +107,8 @@ argument-hint: "on | off | status"
 - Codex `off` 는 우리 묶음 뒤에 다른 묶음이 있었을 때만 그 훅의 재신뢰를 알림
 - `banker uninstall` 은 이 훅이 남아 있으면 한 줄로 알림
 - 플러그인을 지워도 사용자 설정의 이 훅은 남음. 지우기 전에 런타임마다 `off`
-- 이미 켜져 있으면 변경 없음. banker 업데이트로 지시 글이 바뀌었으면 `status` 가 `이 판과 다름` 을 보이고 `on` 이 같은 자리에서 고침
+- 이미 켜져 있으면 변경 없음. banker 업데이트로 지시 글이나 검사가 바뀌었으면 `status` 가 `이 판과 다름` 을 보이고 `on` 이 같은 자리에서 고침
+  - 검사 훅이 없던 옛 판으로 켠 경우도 `이 판과 다름`. `on` 이 검사 훅 2개를 더함
 
 ## 문제 해결
 
@@ -90,3 +120,4 @@ argument-hint: "on | off | status"
 | 잠금을 얻지 못함 | banker 나 teamwork 가 `hooks.json` 을 고치는 중. 잠시 뒤 다시 실행. 10초 넘은 잠금은 저절로 치움 |
 | 설정 폴더가 없음 | 해당 런타임 미설치. 또는 설정 폴더 환경 변수 값 확인 |
 | 쓸 권한이 없음 | Codex 면 승인 요청이나 `!` 명령. 그 밖은 파일과 폴더 권한 확인 |
+| 경로에 작은따옴표나 제어 문자가 있음 | 설정 폴더나 node 경로가 훅 명령에 넣을 수 없는 글자를 가짐. 설정 폴더 환경 변수나 node 위치를 바꾼 뒤 다시 실행 |

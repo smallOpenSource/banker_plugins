@@ -757,6 +757,7 @@ try {
     path.join('skills', 'anti-drm', 'scripts', 'anti-drm.test.mjs'),
     path.join('skills', 'never-public', 'scripts', 'never-public.test.mjs'),
     path.join('skills', 'in-korean', 'scripts', 'in-korean.test.mjs'),
+    path.join('skills', 'in-korean', 'scripts', 'korean-check.test.mjs'),
     path.join('skills', 'theme-selection', 'scripts', 'themes.test.mjs'),
     ...['pm-check', 'pm-config', 'pm-data', 'pm-html', 'pm-memory', 'pm-render', 'pm-server', 'pm-skill', 'pm-sources', 'pm-wbs', 'progress-mon']
       .map((n) => path.join('skills', 'progress-mon', 'scripts', `${n}.test.mjs`)),
