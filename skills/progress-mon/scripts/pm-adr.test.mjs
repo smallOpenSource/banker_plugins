@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runCheck } from './pm-check.mjs';
 import { adrRows, adrSchema, cleanAdr } from './pm-adr.mjs';
 import { checkNote, refText } from './pm-adr-view.mjs';
+import { CSS } from './pm-html.mjs';
 import { renderTab, command as renderCommand } from './pm-render.mjs';
 import { serve } from './pm-server.mjs';
 import { validate } from './pm-config.mjs';
@@ -143,7 +144,7 @@ test('주장에는 증거: 구현됨 기능의 증명, 검증한 모듈의 evide
   const { lines, fails } = check(ctx);
   assert.equal(fails, 0, lines.join('\n'));
   const h = renderTab(ctx, configOf(ctx), 'adr', NOW);
-  assert.ok(h.includes('<span class="b unv">미검증: 렌더 시험을 아직 돌리지 않음</span>'));
+  assert.ok(h.includes('<span class="b unv ml">미검증: 렌더 시험을 아직 돌리지 않음</span>'));
 });
 
 test('주장에는 증거: 확인 못 한 참조(출력 없는 명령, 파일에 없는 시험 이름, git 이 꺼진 커밋)는 증거로 세지 않아 FAIL, 확인된 file 참조 하나면 통과', T, () => {
@@ -504,6 +505,38 @@ test('렌더 escape: 결정과 모듈과 참조의 <script>, ", & 는 escape 된
   assert.ok(!h.includes('<script>'), 'script 태그 없음');
   assert.ok(h.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;&amp;&#39;'));
   assert.ok(h.includes(`근거 없음: &lt;script&gt;`));
+});
+
+test('렌더 줄바꿈: 글 칸의 \\n 은 .ml(white-space:pre-line) 칸 안에 그대로, 참조 줄은 <br> 로 잇고 .ml 아님', T, () => {
+  const a = readFix('adr.json');
+  const d = a.decisions[0];
+  d.context = '맥락 1\n맥락 2';
+  d.options[0].pros = '장점 1\n장점 2';
+  d.decision = '결론 1\n결론 2';
+  d.why = '이유 1\n이유 2';
+  d.optimization.process = '처리 1\n처리 2';
+  d.tradeoffs.gaveUp[0].why = '포기 1\n포기 2';
+  a.project.verification[0].module = '기능 1\n기능 2';
+  a.project.flow.logic = '흐름 1\n흐름 2';
+  a.project.proof.notImplemented[0].why = '사유 1\n사유 2';
+  const ctx = project({ adr: a, files: false });
+  const h = renderTab(ctx, configOf(ctx), 'adr', NOW);
+  assert.ok(CSS.includes('.ml{white-space:pre-line}'));
+  assert.ok(h.includes('.ml{white-space:pre-line}'), '화면에 같은 CSS');
+  for (const s of [
+    '<div class="meta ml">맥락: 맥락 1\n맥락 2</div>',
+    '<td class="ml">장점 1\n장점 2</td>',
+    '<div class="ml"><b>결론</b>: 결론 1\n결론 2</div>',
+    '<div class="meta ml">이유: 이유 1\n이유 2</div>',
+    '<div class="ml">처리 1\n처리 2</div>',
+    '<td class="ml">포기 1\n포기 2</td>',
+    '<td class="ml">기능 1\n기능 2</td>',
+    '<td class="ml">흐름 1\n흐름 2</td>',
+    '<td class="ml">사유 1\n사유 2</td>',
+  ]) assert.ok(h.includes(s), s);
+  assert.ok(h.includes('시험 <code>test/app.test.mjs</code> 의 설정 읽기<br>명령 <code>node --test test/</code>'), '참조 줄은 그대로');
+  assert.ok(!/<td class="[^"]*ml[^"]*">[^<]*(?:시험|명령|파일) <code>/.test(h), '참조 칸은 .ml 아님');
+  for (const tab of ['history', 'req', 'workflow', 'arch', 'wbs']) assert.ok(!/class="[^"]*\bml\b/.test(renderTab(ctx, configOf(ctx), tab, NOW)), tab);
 });
 
 test('자료 없음과 깨진 JSON: 다른 탭처럼 자료 없음 안내와 references/adr.md', T, () => {

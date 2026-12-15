@@ -1,5 +1,6 @@
 // pm-html.mjs: 화면 조각 공통. escape, 색과 수 검사, 글 폭 추정, 줄 나눔, 공통 CSS, 탭 머리, favicon.
 // CSS, 탭 머리는 옛 진척도 서버와 같은 바이트(같은 모양 원칙). favicon 만은 진척으로 읽히는 체크리스트 모양으로 바꿈.
+// CSS 에 더한 것은 .ml(글의 줄바꿈 보존) 하나. ADR 탭의 글 칸만 쓴다.
 
 // 본문과 속성 모두 & < > " ' 를 바꾼다.
 export const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -53,7 +54,7 @@ tr.doing td{background:#fff8e6}tr.todo td{color:#777}
 small{color:#888;margin-right:4px}
 .tabs{border-bottom:1px solid #ccc;margin:0 0 12px}.tabs a{display:inline-block;padding:6px 16px;margin-right:4px;border:1px solid #ccc;border-bottom:0;border-radius:6px 6px 0 0;background:#e9ebef;color:#333;text-decoration:none;position:relative;top:1px}
 .tabs a.on{background:#fff;font-weight:bold}
-h2{font-size:16px;margin:18px 0 6px}.b.part{background:#e1ecfb;color:#1a4f9c}.b.miss{background:#fde2e0;color:#b3261e}.b.unv{background:#f3e5f5;color:#6a1b9a}.b.excl{background:#eceff1;color:#546e7a}
+h2{font-size:16px;margin:18px 0 6px}.b.part{background:#e1ecfb;color:#1a4f9c}.b.miss{background:#fde2e0;color:#b3261e}.b.unv{background:#f3e5f5;color:#6a1b9a}.b.excl{background:#eceff1;color:#546e7a}.ml{white-space:pre-line}
 .s{display:inline-block;font-family:Consolas,monospace;font-size:12px;padding:0 4px;margin:1px;border-radius:4px;background:#eee;color:#777}.s.ok{background:#e3f3e4;color:#2e7d32}td.st{width:144px;min-width:144px;max-width:144px;white-space:normal;font-size:0}td.st .s{width:34px;box-sizing:border-box;text-align:center}
 .fwrap{overflow-x:auto;background:#fff;box-shadow:0 1px 3px #0001;border-radius:6px;padding:8px;margin-bottom:6px}.dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px}
 svg.flow text{font-family:"Malgun Gothic",system-ui,sans-serif}svg.flow .no{font-size:11px;fill:#fff;text-anchor:middle;font-weight:bold}svg.flow .lb{font-size:14px;font-weight:bold;fill:#222}

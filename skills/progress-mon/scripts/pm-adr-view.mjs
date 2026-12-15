@@ -27,20 +27,20 @@ const sec = (title, body) => `<h3>${esc(title)}</h3>${body}`;
 // 칸이 gap 이면 근거 없음, 아니면 body(값).
 const slotHtml = (v, body) => (isGap(v) ? `<div>${gapHtml(v)}</div>` : obj(v) || Array.isArray(v) ? body(v) : `<div>${gapHtml({ gap: '칸 없음' })}</div>`);
 
-const evidenceHtml = (x) => (x.status === 'unverified' ? `<span class="b unv">미검증: ${esc(x.why)}</span>${arr(x.evidence).length ? `<br>${refsHtml(x.evidence)}` : ''}` : refsHtml(x.evidence));
+const evidenceHtml = (x) => (x.status === 'unverified' ? `<span class="b unv ml">미검증: ${esc(x.why)}</span>${arr(x.evidence).length ? `<br>${refsHtml(x.evidence)}` : ''}` : refsHtml(x.evidence));
 
 function verificationHtml(v) {
-  return table(['id', '단위 기능', '결과', 'evidence'], arr(v).filter(obj).map((x) => `<tr>${td(esc(x.id), 'h')}${td(esc(x.module))}${td(esc(x.result || '-'))}${td(evidenceHtml(x), 'n')}</tr>`));
+  return table(['id', '단위 기능', '결과', 'evidence'], arr(v).filter(obj).map((x) => `<tr>${td(esc(x.id), 'h')}${td(esc(x.module), 'ml')}${td(esc(x.result || '-'), 'ml')}${td(evidenceHtml(x), 'n')}</tr>`));
 }
 
 function flowHtml(f) {
-  const rows = [['입력', f.input], ['처리', f.logic], ['출력', f.output]].map(([k, t]) => `<tr>${td(k, 't')}${td(str(t) ? esc(t) : gapHtml({ gap: '빈 칸' }))}</tr>`);
+  const rows = [['입력', f.input], ['처리', f.logic], ['출력', f.output]].map(([k, t]) => `<tr>${td(k, 't')}${td(str(t) ? esc(t) : gapHtml({ gap: '빈 칸' }), 'ml')}</tr>`);
   return `${table(['구분', '내용'], rows)}<div class="meta">참조: ${refsHtml(f.refs)}</div>`;
 }
 
 function proofHtml(p) {
-  const impl = arr(p.implemented).filter(obj).map((x) => `<tr>${td(esc(x.feature))}${td(esc(arr(x.modules).join(', ')), 'h')}${td(refsHtml(x.proofs), 'n')}</tr>`);
-  const not = arr(p.notImplemented).filter(obj).map((x) => `<tr>${td(esc(x.feature))}${td(esc(x.why))}</tr>`);
+  const impl = arr(p.implemented).filter(obj).map((x) => `<tr>${td(esc(x.feature), 'ml')}${td(esc(arr(x.modules).join(', ')), 'h')}${td(refsHtml(x.proofs), 'n')}</tr>`);
+  const not = arr(p.notImplemented).filter(obj).map((x) => `<tr>${td(esc(x.feature), 'ml')}${td(esc(x.why), 'ml')}</tr>`);
   return `<div class="meta">구현된 기능과 증명 위치</div>${table(['구현된 기능', '모듈', '증명 위치'], impl)}<div class="meta">구현 못 한 기능</div>${table(['구현 못 한 기능', '사유'], not)}`;
 }
 
@@ -54,19 +54,19 @@ function decisionRow(d) {
 }
 
 function tradeoffsHtml(t) {
-  const gave = arr(t.gaveUp).filter(obj).map((x) => `<tr>${td(esc(x.what))}${td(esc(x.why))}</tr>`);
-  const got = arr(t.gained).filter(obj).map((x) => `<tr>${td(esc(x.what))}${td(esc(x.purpose))}</tr>`);
+  const gave = arr(t.gaveUp).filter(obj).map((x) => `<tr>${td(esc(x.what), 'ml')}${td(esc(x.why), 'ml')}</tr>`);
+  const got = arr(t.gained).filter(obj).map((x) => `<tr>${td(esc(x.what), 'ml')}${td(esc(x.purpose), 'ml')}</tr>`);
   return `${table(['포기한 것', '이유'], gave)}${table(['얻은 것', '목적'], got)}`;
 }
 
 function decisionHtml(d) {
-  const opts = arr(d.options).filter(obj).map((x) => `<tr>${td(esc(x.name))}${td(esc(x.pros))}${td(esc(x.cons))}</tr>`);
-  const rejected = str(d.rejected) ? `<div class="meta">버린 선택지: ${esc(d.rejected)}</div>` : '';
-  const optim = (o) => `<div>${esc(o.process)}</div><div class="meta">참조한 모듈: ${esc(arr(o.modules).join(', ') || '없음')}</div><div class="meta">참조: ${refsHtml(o.refs)}</div>`;
-  const scale = (s) => `<div>${esc(s.argument)}</div>${str(s.limits) ? `<div class="meta">한계: ${esc(s.limits)}</div>` : ''}<div class="meta">참조: ${refsHtml(s.refs)}</div>`;
+  const opts = arr(d.options).filter(obj).map((x) => `<tr>${td(esc(x.name), 'ml')}${td(esc(x.pros), 'ml')}${td(esc(x.cons), 'ml')}</tr>`);
+  const rejected = str(d.rejected) ? `<div class="meta ml">버린 선택지: ${esc(d.rejected)}</div>` : '';
+  const optim = (o) => `<div class="ml">${esc(o.process)}</div><div class="meta">참조한 모듈: ${esc(arr(o.modules).join(', ') || '없음')}</div><div class="meta">참조: ${refsHtml(o.refs)}</div>`;
+  const scale = (s) => `<div class="ml">${esc(s.argument)}</div>${str(s.limits) ? `<div class="meta ml">한계: ${esc(s.limits)}</div>` : ''}<div class="meta">참조: ${refsHtml(s.refs)}</div>`;
   return `<h2>${esc(d.id)} ${esc(d.title)} <small>${esc(STATUS[d.status] || d.status)}</small></h2>
-<div class="meta">맥락: ${esc(d.context)}</div>${table(['선택지', '장점', '단점'], opts)}${rejected}
-<div><b>결론</b>: ${esc(d.decision)}</div><div class="meta">이유: ${esc(d.why)}</div>
+<div class="meta ml">맥락: ${esc(d.context)}</div>${table(['선택지', '장점', '단점'], opts)}${rejected}
+<div class="ml"><b>결론</b>: ${esc(d.decision)}</div><div class="meta ml">이유: ${esc(d.why)}</div>
 ${sec('최적화 로직', slotHtml(d.optimization, optim))}${sec('확장 대응', slotHtml(d.scaling, scale))}${sec('포기와 얻은 것', slotHtml(d.tradeoffs, tradeoffsHtml))}
 <div class="meta">근거 출처: ${refsHtml(d.sources)}</div>`;
 }
