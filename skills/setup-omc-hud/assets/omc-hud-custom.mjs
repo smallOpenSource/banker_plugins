@@ -42,7 +42,7 @@
  *     this file; those tools insert them.
  *
  * Why a wrapper: OMC's render.js hardcodes " | " separators, the "[...]" label
- * brackets, the "Model: " prefix, the "percent(time)" rate layout and the
+ * brackets, the "Model: " prefix ("model:[...]" in newer OMC), the "percent(time)" rate layout and the
  * "session:Nm" label. None are configurable, so we transform the final text.
  * All data (usage %, reset times, tool counts, cwd) still comes from OMC.
  *
@@ -448,6 +448,13 @@ const shortModelPct = (seg) => {
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1, 2).toLowerCase()}:${m[2]}` : seg;
 };
 
+// OMC 5.8 and older write a label as "Model: Opus 5.6", "repo:o/r", "branch:x (wt:y)"; newer ones (seen in 5.27.0,
+// 5.29.1) as "model:[Opus 5.6]", "repo:[o/r]", "branch:[x] wt:[y]". Both are read, and shown the old way.
+const unlabel = (s, label) => s.replace(new RegExp(`^${label}:\\s*`, "i"), "").replace(/^\[(.*)\]$/, "$1");
+const plainGit = (s) => s
+  .replace(/^branch:\[(.*)\] wt:\[(.*)\]$/, "branch:$1 (wt:$2)")
+  .replace(/^(repo|branch):\[(.*)\]$/, "$1:$2");
+
 // OMC's payload warning ("[!] payload est ~28 MB / 32 MB - consider /compact soon", "[!!] ... - compact may fail;
 // consider new session") measures the transcript file, about 2.5 to 3 times the request. With PL's bytes the line
 // is taken out and, from 70% of the 32 MiB limit on, the same warning is put in its place from PL (85%: [!!]).
@@ -554,10 +561,11 @@ try {
     if (/^\[?OMC#/.test(s)) {
       const m = s.match(/OMC#([0-9][0-9.]*)/);
       f.label = m ? `OMC#${m[1]}` : s; // drop brackets + trailing "L"
-    } else if (/^Model:/.test(s) || /^(Opus|Sonnet|Haiku)\b/.test(s)) {
-      const m = s.match(/(?:Model:\s*)?([A-Za-z]+)\s*([0-9][0-9.]*)/);
+    } else if (/^model:/i.test(s) || /^(Opus|Sonnet|Haiku)\b/.test(s)) {
+      const body = unlabel(s, "model");
+      const m = body.match(/^([A-Za-z]+)\s*([0-9][0-9.]*)/);
       // Opus 4.8 -> Op4.8/high; an unknown id (Model: claude-x-5) keeps its name.
-      const name = m ? `${m[1].slice(0, 2)}${m[2]}` : s.replace(/^Model:\s*/, "");
+      const name = m ? `${m[1].slice(0, 2)}${m[2]}` : body;
       f.model = `${name}${effort ? "/" + effort : ""}`;
     } else if (/^5h:/.test(s)) {
       f.r5 = slash(s);
@@ -629,7 +637,7 @@ try {
   let branch = "";
   const pathParts = pathLine
     .split(/\s*\|\s*/)
-    .map((p) => p.trim())
+    .map((p) => plainGit(p.trim()))
     .filter((p) => {
       const m = p.match(/^branch:\s*(.+)$/);
       if (m) branch = m[1];

@@ -685,7 +685,8 @@ test('codex: a linked vault, linked or hard-linked pages, and names outside the 
 // could change it), and says why on stderr. The tree gets codex-routes.mjs beside the hook copy, where the hook imports it.
 function codexHomeFor(tree, roots) {
   mkdirSync(join(tree.pluginRoot, 'bin', 'lib'), { recursive: true });
-  copyFileSync(join(HERE, '..', 'bin', 'lib', 'codex-routes.mjs'), join(tree.pluginRoot, 'bin', 'lib', 'codex-routes.mjs'));
+  // codex-routes.mjs and the file it imports
+  for (const f of ['codex-routes.mjs', 'telemetry-config.mjs']) copyFileSync(join(HERE, '..', 'bin', 'lib', f), join(tree.pluginRoot, 'bin', 'lib', f));
   const home = mkdtempSync(join(tree.tmp, 'codexhome-'));
   const list = roots.map((r) => `'${r}'`).join(', ');
   if (roots.length) writeFileSync(join(home, 'config.toml'), `[sandbox_workspace_write]\nwritable_roots = [${list}]\n`);

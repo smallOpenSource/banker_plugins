@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 /*
- * The cases skills/append_wiki/wiki.mjs is held to OMC 5.8.4 with, shared by the golden generator
+ * The cases skills/append_wiki/wiki.mjs is held to OMC with, shared by the golden generator
  * (scripts/gen-omc-wiki-golden.mjs, which runs them through OMC's dist) and the test (skills/append_wiki/wiki.test.mjs,
- * which runs them through wiki.mjs and compares with the fixtures in omc-wiki-5.8.4/).
+ * which runs them through wiki.mjs and compares with the fixtures in omc-wiki-5.8.4/ and omc-wiki-5.29.1/).
+ * OMC names pages in two ways (up to 5.8 by the ASCII part of the title, newer ones with a hash), hence two fixtures;
+ * NAME_SCENARIOS and NAME_TITLES, about the newer names, are only in the second.
  *
  * Run as a child process, so OMC's in-process caches and a frozen clock touch nothing else:
  *   node omc-wiki-cases.mjs scenario <impl> <name>   cwd: a git project; prints {"steps":[..],"final":{..}}
  *   node omc-wiki-cases.mjs where <impl> <wd JSON>   prints {"dir":".."} or {"error":".."}
+ *   node omc-wiki-cases.mjs names <impl>             prints {"<title>":"<file name>"} for NAME_TITLES (newer OMC)
  *   node omc-wiki-cases.mjs validate <impl>          prints [true|false, ..] for VALIDATION (omc: zod, banker: wiki.mjs)
  * <impl> is `banker` or `omc=<OMC plugin folder>`.
  */
@@ -20,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const WIKI_MJS = path.join(HERE, '..', '..', 'skills', 'append_wiki', 'wiki.mjs');
 export const FIXTURE_DIR = path.join(HERE, 'omc-wiki-5.8.4');
+export const NAMES_FIXTURE_DIR = path.join(HERE, 'omc-wiki-5.29.1');
 
 // ============================================================================
 // A clock frozen per step: `new Date()` and Date.now() give the step's time, as both implementations read the clock
@@ -168,6 +172,47 @@ export const SCENARIOS = {
     { ...ingest(1, 'Future'), deliberate: 'Error ingesting into wiki: Wiki page future.md has schemaVersion 2' },
     { ...ingest(2, 'Other'), deliberate: 'Error ingesting into wiki: Wiki page future.md has schemaVersion 2' },
     { ...call(3, 'wiki_delete', { page: 'future' }), deliberate: 'Error deleting wiki page: Wiki page future.md has schemaVersion 2' },
+  ],
+};
+
+// ============================================================================
+// Page names of newer OMC (5.27.0, 5.29.1). In these scenarios the page of each title is there already, or its old name
+// is taken, so wiki.mjs and OMC must pick the same file and write the same bytes. (A title with no page yet is where
+// they differ on purpose: wiki.mjs takes the old name; wiki.test.mjs holds that.)
+// ============================================================================
+
+const pageOf = (title, { links = '[]', body = `${title} seeded.` } = {}) => ['---', `title: "${title}"`, 'tags: []',
+  'created: 2026-01-01T00:00:00.000Z', 'updated: 2026-01-01T00:00:00.000Z', 'sources: []', `links: ${links}`,
+  'category: reference', 'confidence: medium', 'schemaVersion: 1', '---', '', `# ${title}`, '', body, ''].join('\n');
+const LONG_ASCII = 'Claude Code Context Usage Signals And Compaction Automation Ceiling Extra Words';
+const EXPIRY = 'JWT 만료 정책'; // jwt.md, jwt-e139ecc177c37cb5.md
+
+export const NAME_TITLES = [
+  'JWT', 'jwt!', EXPIRY, 'JWT 갱신 정책', 'jwt  만료--정책', '한글 제목', '한글제목', LONG_ASCII, `${LONG_ASCII} More`, 'A'.repeat(64), 'A'.repeat(65),
+  'Index', 'Index 정책', 'CON 정책', 'Café Menu', 'Cafe\u0301 Menu', 'ΑΣ test', '⚠️ Warning', '日本語 ABC', '!!!', 'Ünïcode', 'a'.repeat(60) + ' 한글',
+];
+export const NAME_SCENARIOS = {
+  'hashed-page': [
+    seed(0, 'jwt-e139ecc177c37cb5.md', pageOf(EXPIRY)),
+    ingest(1, EXPIRY),
+    call(2, 'wiki_add', { title: EXPIRY, content: 'Again.' }),
+    call(3, 'wiki_list'),
+  ],
+  'old-page': [seed(0, 'jwt.md', pageOf(EXPIRY)), ingest(1, EXPIRY), ingest(2, 'JWT 갱신 정책'), ingest(3, 'JWT 갱신 정책'), ingest(4, EXPIRY)],
+  'both-pages': [seed(0, 'jwt.md', pageOf(EXPIRY)), seed(0, 'jwt-e139ecc177c37cb5.md', pageOf(EXPIRY)), ingest(1, EXPIRY)],
+  'old-cjk-and-cut-pages': [
+    seed(0, 'page-0dd0c789.md', pageOf('한글 제목')),
+    seed(0, 'claude-code-context-usage-signals-and-compaction-automation-ceil.md', pageOf(LONG_ASCII)),
+    ingest(1, '한글 제목'), ingest(2, LONG_ASCII), ingest(3, `${LONG_ASCII} More`),
+  ],
+  'reserved-old-name': [ingest(0, 'Index 정책'), ingest(1, 'Index 정책')],
+  'stored-links': [
+    seed(0, 'jwt-e139ecc177c37cb5.md', pageOf(EXPIRY)),
+    seed(0, 'reader.md', pageOf('Reader', { links: '["jwt.md", "gone.md"]', body: `See [[${EXPIRY}]] and [[gone]].` })),
+    ingest(1, 'Writer', { content: `See [[${EXPIRY}]], [[Reader]] and [[jwt-e139ecc177c37cb5]].` }),
+    call(2, 'wiki_read', { page: 'reader' }),
+    call(3, 'wiki_read', { page: 'writer' }),
+    call(4, 'wiki_lint'),
   ],
 };
 
@@ -398,7 +443,7 @@ async function runScenario(impl, name) {
   const { call } = await loadImpl(impl);
   const omc = path.join(process.cwd(), '.omc');
   const steps = [];
-  for (const step of SCENARIOS[name]) {
+  for (const step of SCENARIOS[name] || NAME_SCENARIOS[name]) {
     freezeClock(step.at);
     let result = null;
     if (step.seed) {
@@ -433,9 +478,16 @@ async function runValidate(impl) {
   return VALIDATION.map(([tool, input]) => z.object(tools.find((t) => t.name === tool).schema).safeParse(input).success);
 }
 
+async function runNames(impl) {
+  const nameOf = impl === 'banker'
+    ? (await import(pathToFileURL(WIKI_MJS).href)).titleKeyName
+    : (await import(pathToFileURL(path.join(impl.replace(/^omc=/, ''), 'dist', 'hooks', 'wiki', 'storage.js')).href)).titleToSlug;
+  return Object.fromEntries(NAME_TITLES.map((title) => [title, nameOf(title)]));
+}
+
 async function main([mode, impl, arg]) {
-  const runs = { scenario: () => runScenario(impl, arg), where: () => runWhere(impl, arg === undefined ? undefined : JSON.parse(arg)), validate: () => runValidate(impl) };
-  if (!runs[mode] || !impl) throw new Error('usage: omc-wiki-cases.mjs scenario|where|validate <impl> [arg]');
+  const runs = { names: () => runNames(impl), scenario: () => runScenario(impl, arg), where: () => runWhere(impl, arg === undefined ? undefined : JSON.parse(arg)), validate: () => runValidate(impl) };
+  if (!runs[mode] || !impl) throw new Error('usage: omc-wiki-cases.mjs scenario|where|names|validate <impl> [arg]');
   process.stdout.write(JSON.stringify(await runs[mode]()));
 }
 

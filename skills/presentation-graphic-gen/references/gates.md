@@ -80,7 +80,7 @@ FAIL decorations: 1 decoration(s) off their text
 | `anim-match` | 편집 덱: 움직임이 HTML 과 같음(계산) | `--html` 과 브라우저가 있을 때. 슬라이드의 `p:timing` 만 읽는 독립 시뮬레이터(`pptx-anim-sim.mjs`)와 페이지를 단계마다 0, 15, 50, 85%, 끝, 키프레임 사이에서 비교. 슬라이드 시작(전환 0.25초 동안, 자동 묶음 앞)은 섹션 시작의 페이지와 보이는 투명도를 비교. 끝: 위치 1px, 크기 0.5%, 투명도 0.02. 중간: 위치 1px, 크기 1%, 투명도 0.05, Wipe 0.2. 투명도는 그린 대로(페이지는 요소 투명도 x 색 투명도, 시뮬레이터는 XML 의 채우기, 선, 첫 글자색 alpha x 재생 값을 겹쳐 계산) 비교. 시뮬레이터는 PowerPoint 2019 실측을 따름(`p:bldP` 글 도형은 첫 효과만, `fill="hold"` 진입 Fade 뒤 Fade 끝내기는 재생 안 함, Fade 진입은 불투명 1 로 끝남). 클릭 시작 = 앞 클릭 끝(보이는 값으로). 없으면 SKIP |
 | `anim-render` | 편집 덱: 다시 그린 도형도 같음 | `--html` 과 브라우저가 있을 때. 단계 끝마다 슬라이드 XML 만으로 그린 도형(시뮬레이터 상태)과 페이지를 픽셀 비교. 채널 차이 48 초과 픽셀 0.5% 이하. 없으면 SKIP |
 | `text-fit` | 편집 덱: 글 상자가 글에 맞음 | `--html` 과 브라우저가 있을 때. 상자마다 XML 의 실행을 페이지 글꼴로 재어, 상자를 만든 폭(글 + 4% + 4px)과 6px 또는 3% 안. 빈칸이 닫혀 한 상자로 붙은 줄은 FAIL. 없으면 SKIP |
-| `anim-powerpoint` | 편집 덱: PowerPoint 로 확인함 | 늘 SKIP(시험 PC 에 PowerPoint 가 없음). PowerPoint 가 있는 PC 에서 `com --anim` |
+| `anim-powerpoint` | 편집 덱: PowerPoint 로 확인함 | 늘 SKIP(`verify` 는 PowerPoint 를 돌리지 않음). PowerPoint 가 있는 Windows PC 에서 `com --anim` |
 
 - `--frames <폴더>` 는 연속성 비교에 쓴 디코딩 프레임(`NN-last.png`, `NN-first.png`)을 저장한다. 몇 장을 직접 본다. 폴더가 비어 있지 않으면 작업 전에 종료 코드 2(`--force` 로만 다시 씀).
 - 끝 프레임은 브라우저가 `requestVideoFrameCallback` 으로 마지막 두 프레임 중 하나라고 알린 때만 잡는다. `ended` 때 요소가 보이는 프레임은 쓰지 않는다(Windows Chrome 은 끝을 보이기 전에 `ended` 를 낼 수 있다). 알림이 없으면 처음부터 다시 재생하고, 게이트 줄에 `; N end frame(s) taken on a later play`, 쌍 줄에 `end frame on play N` 을 적는다. 5번 재생해도 없으면 `no end frame of <영상> in 5 plays` 오류. 쌍 하나의 대기 시간은 두 영상 길이로 정해서, 긴 영상도 이 오류가 시간 초과보다 먼저 난다.

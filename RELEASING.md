@@ -58,14 +58,14 @@ push 전 스모크(`node scripts/smoke-test.js`)는 필수다. Codex 플러그�
      A4P_REQUIRE_BUILDERS=1 node --test skills/vertical-pptx/a4p.test.mjs
    ```
 
-   OMC 없는 위키 대체(`skills/append_wiki/wiki.mjs`)가 OMC 의 위키 형식과 아직 같은지 대조한다. 이 스크립트는 OMC 5.8.4 의 위키 도구를 다시 구현한 것이라, OMC 가 형식을 바꾸면 말없이 옛 형식으로 쓰게 된다.
+   OMC 없는 위키 대체(`skills/append_wiki/wiki.mjs`)가 OMC 의 위키 형식과 아직 같은지 대조한다. 이 스크립트는 OMC 의 위키 도구를 다시 구현한 것이라, OMC 가 형식을 바꾸면 말없이 옛 형식으로 쓰게 된다. 정답 폴더는 둘이다: `omc-wiki-5.8.4/`(5.8 까지의 파일 이름)와 `omc-wiki-5.29.1/`(5.27 부터의 해시가 붙는 파일 이름). 대조하는 판의 이름 규칙에 맞는 쪽을 스크립트가 고른다.
    ```bash
-   # 캐시에서 온전한(dist/ 와 node_modules/ 가 있는) 가장 새 OMC 판으로 시험의 정답 파일과 같은 답을 내는지 본다. 아무것도 쓰지 않는다.
+   # 캐시에서 빌드가 있는(dist/) 가장 새 OMC 판으로 시험의 정답 파일과 같은 답을 내는지 본다. 아무것도 쓰지 않는다.
    node scripts/gen-omc-wiki-golden.mjs --check
    ```
    - 종료 0: 같다. 대조한 OMC 판을 릴리스 보고에 적는다. `note: newer version folders are not intact` 줄이 나오면 가장 새 판과 대조한 것이 아니므로 그 줄도 적는다.
-   - 종료 1: OMC 가 다르게 답한다. 출력이 다른 항목을 적는다. 그 OMC 의 `src/hooks/wiki`, `src/tools/wiki-tools.ts` 를 보고 `wiki.mjs` 를 맞춘다. 그다음 정답 파일 폴더 이름(`scripts/test-fixtures/omc-wiki-<판>/`)과 그것을 가리키는 `FIXTURE_DIR`(`scripts/test-fixtures/omc-wiki-cases.mjs`)을 그 판으로 바꾸고, `node scripts/gen-omc-wiki-golden.mjs <그 판 폴더>` 로 다시 만든다. 맞추기 전에는 릴리스하지 않는다. 스크립트가 오류로 죽어도 종료 1 이니, 출력에 다른 항목 목록이 없으면 오류부터 본다.
-   - 종료 2: 온전한 OMC 판이 없다(빌드 없이 깔린 판뿐). 대조하지 못했다고 릴리스 보고에 적고 진행한다.
+   - 종료 1: OMC 가 다르게 답한다. 출력이 다른 항목을 적는다. 그 OMC 의 `src/hooks/wiki`, `src/tools/wiki-tools.ts` 를 보고 `wiki.mjs` 를 맞춘다. 그다음 새 정답 폴더 이름(`scripts/test-fixtures/omc-wiki-<판>/`)과 그것을 가리키는 `NAMES_FIXTURE_DIR`(`scripts/test-fixtures/omc-wiki-cases.mjs`)을 그 판으로 바꾸고, `node scripts/gen-omc-wiki-golden.mjs <그 판 폴더>` 로 다시 만든다. 맞추기 전에는 릴리스하지 않는다. 스크립트가 오류로 죽어도 종료 1 이니, 출력에 다른 항목 목록이 없으면 오류부터 본다.
+   - 종료 2: 빌드가 있는 OMC 판이 없거나, 빌려 쓸 `zod` 를 이 PC 에서 찾지 못했다(5.8.6 부터의 판 폴더에는 `node_modules/` 가 없음). 대조하지 못한 것이다. 5.27 의 파일 이름 변경은 이 종료 2 를 적기만 하고 넘어가 놓쳤다. 전역 npm 의 OMC 나 `zod` 를 갖춘 PC 에서 다시 돌려 0 을 얻은 뒤 진행한다.
 
    Codex 쪽 대체(`wiki.mjs --profile=omx`)도 OMX 의 형식과 아직 같은지 같은 방식으로 대조한다. 기준은 전역 npm 의 `oh-my-codex`(또는 `BANKER_OMX_DIR`)다.
    ```bash

@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { skillNames } from './telemetry-config.mjs';
+
 export const PLUGIN = 'banker';
 export const DEFAULT_MARKETPLACE = 'banker-plugins';
 const NAME_RE = /^[A-Za-z0-9._-]{1,80}$/;
@@ -115,10 +117,11 @@ export function writableRootsNote(home, places) {
   return '';
 }
 
-// npm 길로 설치된 banker 스킬이 있는지(<홈>/skills/banker-*/SKILL.md).
+// npm 길로 설치된 banker 스킬이 있는지(<홈>/skills/banker-<이름>/SKILL.md). banker 가 설치한 적 없는 이름은 사용자의 스킬이다.
 export function npmRoute(home) {
+  const { codexNpm } = skillNames();
   try {
-    return fs.readdirSync(path.join(home, 'skills')).some((d) => d.startsWith('banker-') && fs.existsSync(path.join(home, 'skills', d, 'SKILL.md')));
+    return fs.readdirSync(path.join(home, 'skills')).some((d) => codexNpm.has(d) && fs.existsSync(path.join(home, 'skills', d, 'SKILL.md')));
   } catch {
     return false;
   }
@@ -189,14 +192,15 @@ export function pluginVersionNote(version) {
     + 'Codex 를 올리거나 npm 길(banker setup --codex)을 쓰십시오';
 }
 
-// `codex --version` 의 판(x.y.z). 없거나 2초 안에 답하지 않으면 ''. Windows 는 codex.cmd 를 cmd 로 부른다. cmd 는
+// `codex --version` 의 판(x.y.z). 없거나 2초 안에 답하지 않으면 ''. Windows 는 cmd 로 부른다: 확장자를 적지 않아 npm 의
+// codex.cmd 도, codex.exe 만 있는 설치도 찾는다(PATHEXT). cmd 는
 // 이름만 준 명령을 PATH 보다 지금 폴더에서 먼저 찾으므로(훅의 지금 폴더는 세션 폴더) 홈 폴더에서 부르고
 // NoDefaultCurrentDirectoryInExePath 로 지금 폴더 찾기를 끈다.
 export function codexCliVersion(spawn) {
   const win = process.platform === 'win32';
   try {
     const opts = { encoding: 'utf8', timeout: 2000, shell: win, input: '', windowsHide: true, cwd: os.homedir(), env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' } };
-    const r = spawn(win ? 'codex.cmd --version' : 'codex', win ? [] : ['--version'], opts);
+    const r = spawn(win ? 'codex --version' : 'codex', win ? [] : ['--version'], opts);
     return (/(\d+\.\d+\.\d+)/.exec(String(r.stdout || '')) || [])[1] || '';
   } catch {
     return '';

@@ -118,6 +118,58 @@ test("a missing file stops the patch: the result asks to check the OMC install",
   assert.deepEqual(snapshot(root), files);
 });
 
+// OMC 5.27.0 and 5.29.1 have no preflight file, and their pre-tool-enforcer.mjs imports none.
+const PREFLIGHT_REL = "scripts/lib/pre-tool-enforcer-preflight.mjs";
+const DROPPED = {
+  ...FILES,
+  [PREFLIGHT_REL]: null,
+  "scripts/pre-tool-enforcer.mjs": "import { evaluateForceAgentDelegation } from './lib/force-agent-delegation-preflight.mjs';\n",
+};
+const LEFT = RELS.filter((rel) => rel !== PREFLIGHT_REL);
+
+test("a file OMC dropped is no broken install: the other two hooks are patched, checked and reverted", async () => {
+  for (const version of ["5.27.0", "5.29.1"]) {
+    const root = plugin({ version, files: DROPPED });
+    const before = snapshot(root);
+    let r = run(["--check", "--root", root]);
+    assert.equal(r.status, 0, r.stdout);
+    assert.match(r.stdout, /pre-tool-enforcer-preflight\.mjs: 이 판에는 해당 없음/);
+    assert.doesNotMatch(r.stdout, /모양 확인 실패/);
+    assert.equal(result(r), "결과: 적용되지 않았습니다.");
+    r = run(["--root", root]);
+    assert.equal(r.status, 0, r.stdout);
+    assert.deepEqual(backups(root), LEFT);
+    assert.deepEqual(await (await load(root, RELS[0])).decide(), { continue: true });
+    assert.equal(await (await load(root, RELS[1])).message(), "tool ok");
+    assert.equal(result(run(["--check", "--root", root])), "결과: 적용된 상태입니다.");
+    assert.match(run(["--root", root]).stdout, /이미 적용됨/);
+    assert.equal(run(["--revert", "--root", root]).status, 0);
+    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(backups(root), []);
+  }
+});
+
+test("a missing file that OMC still imports is a broken install, and so is one whose importer is gone", () => {
+  const importer = "import { evaluateAgentHeavyPreflight } from './lib/pre-tool-enforcer-preflight.mjs';\n";
+  for (const text of [importer, null]) {
+    const root = plugin({ version: "5.29.1", files: { ...DROPPED, "scripts/pre-tool-enforcer.mjs": text } });
+    const before = snapshot(root);
+    const r = run(["--root", root]);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /pre-tool-enforcer-preflight\.mjs: 없음/);
+    assert.match(r.stdout, /파일 중 일부가 없어 고치지 않음/);
+    assert.deepEqual(snapshot(root), before);
+    assert.deepEqual(backups(root), []);
+  }
+});
+
+test("an unseen version without the dropped file shows only the sites it has", () => {
+  const root = plugin({ version: "6.0.0", files: DROPPED });
+  const r = run(["--check", "--root", root]);
+  assert.equal(result(r), "결과: 처음 보는 판이라 적용 전에 위의 자리 줄을 확인해야 합니다.");
+  assert.doesNotMatch(r.stdout, /preflight\.mjs: (읽지 못함|없음)/);
+});
+
 test("a syntax error after the second write rolls back the first file too", () => {
   // The verifier has a syntax error of its own, so node --check fails right after it is written.
   const files = { ...FILES, "scripts/post-tool-verifier.mjs": `${VERIFIER}const = ;\n` };

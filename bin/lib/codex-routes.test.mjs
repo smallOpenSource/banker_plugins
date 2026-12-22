@@ -1,6 +1,6 @@
 // Tests for codex-routes.mjs. Run from the repo root: node --test bin/lib/codex-routes.test.mjs
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -49,8 +49,13 @@ test('the npm route is a banker-* skill with a SKILL.md, nothing else', () => {
   mkdirSync(join(h, 'skills', 'hud'), { recursive: true });
   writeFileSync(join(h, 'skills', 'hud', 'SKILL.md'), '');
   assert.equal(npmRoute(h), false, 'a banker-* folder without SKILL.md, and an OMX skill');
+  npmSkill(h, 'my-own');
+  assert.equal(npmRoute(h), false, 'a banker-* skill banker never installed is the user\'s own');
   npmSkill(h, 'lineage');
   assert.equal(npmRoute(h), true);
+  const old = home();
+  npmSkill(old, 'game-qa');
+  assert.equal(npmRoute(old), true, 'a skill of an earlier banker');
 });
 
 test('plugin routes are the banker@<marketplace> tables of config.toml that are not turned off', () => {
@@ -130,6 +135,16 @@ test('a codex.cmd in the current folder or the home folder is not what codex --v
   process.env.PATH = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
   assert.equal(homedir(), fake);
   assert.equal(codexCliVersion(spawnSync), '', 'neither planted codex.cmd ran');
+});
+
+test('codex.exe alone on PATH answers codex --version', { skip: process.platform !== 'win32' && 'cmd.exe and PATHEXT' }, (t) => {
+  const d = home();
+  // A codex.exe that answers --version in the shape of codex: node.exe prints vX.Y.Z.
+  copyFileSync(process.execPath, join(d, 'codex.exe'));
+  const saved = process.env.PATH;
+  t.after(() => { process.env.PATH = saved; });
+  process.env.PATH = `${d};${join(process.env.SystemRoot || 'C:\\Windows', 'System32')}`;
+  assert.equal(codexCliVersion(spawnSync), process.versions.node);
 });
 
 // Plan B9 (S11): the hooks check config.toml's writable_roots as the teamwork engine reads them.

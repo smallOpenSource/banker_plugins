@@ -543,12 +543,14 @@ test('serve 앞 실행: 신원 경로와 Host 검사', T, async () => {
   }
 });
 
-test('사설 IP 바인드(PM_TEST_PRIVATE_IP)', T, async (t) => {
-  const ip = process.env.PM_TEST_PRIVATE_IP;
-  if (!ip) {
-    t.diagnostic('PM_TEST_PRIVATE_IP 없음. 사설 바인드 미검증');
-    return;
-  }
+// 이 PC 의 사설 IPv4 하나. PM_TEST_PRIVATE_IP 가 있으면 그것.
+const privateIp = () => process.env.PM_TEST_PRIVATE_IP || Object.values(os.networkInterfaces()).flat()
+  .filter((a) => a && (a.family === 'IPv4' || a.family === 4) && !a.internal).map((a) => a.address)
+  .find((a) => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(a));
+
+test('사설 IP 바인드', T, async (t) => {
+  const ip = privateIp();
+  if (!ip) return t.skip('이 PC 에 사설 IPv4 가 없음');
   const p = project('.omc/progress-mon');
   const port = await freePort();
   try {

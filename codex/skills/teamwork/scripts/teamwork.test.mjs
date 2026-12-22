@@ -330,6 +330,17 @@ ptest('hooks 나 우리 이벤트 값의 꼴이 다르면 TypeError 대신 까�
   assert.deepEqual(hooksOf(h).SessionStart, [{ matcher: 'x' }, 'odd']);
 });
 
+ptest('hooks.json 이 UTF-8 이 아니면(cp949) 바꾸지 않고 까닭과 6 으로 끝난다', () => {
+  const h = home();
+  const file = path.join(h, 'hooks.json');
+  const bytes = Buffer.from('{"hooks":{},"note":"\xc7\xd1"}', 'latin1');
+  fs.writeFileSync(file, bytes);
+  const r = run(h, ['on']);
+  assert.equal(r.code, 6, r.err);
+  assert.match(r.err, /UTF-8 이 아님.*훅을 바꾸지 않았습니다/);
+  assert.ok(fs.readFileSync(file).equals(bytes));
+});
+
 // 지울 수 없는 낡은 잠금(일반 파일, 비지 않은 폴더)도 횟수 상한에서 이름 있는 실패로 끝난다 (예전에는 끝없이 돎)
 ptest('지울 수 없는 오래된 잠금이면 기다린 뒤 까닭과 6 으로 끝난다', () => {
   for (const [make, code] of [[(l) => fs.writeFileSync(l, 'x'), 'ENOTDIR'], [(l) => { fs.mkdirSync(l); fs.writeFileSync(path.join(l, 'f'), 'x'); }, 'ENOTEMPTY']]) {

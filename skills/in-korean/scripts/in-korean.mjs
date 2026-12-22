@@ -85,14 +85,16 @@ export function liveNode(data) {
 }
 
 // 검사 명령. 경로는 작은따옴표 안이라 sh, bash, PowerShell 모두 글자 그대로 받는다(pathWhy 가 작은따옴표 든 경로를 거부).
-// - claude: Claude Code 는 Git Bash 와 PowerShell 어느 쪽에서도 돌도록 banker 플러그인 훅처럼 PATH 의 node 를 부른다.
+// - claude, claude-win: Claude Code 는 banker 플러그인 훅처럼 PATH 의 node 를 부른다. macOS, Linux 는 사본이 없으면 아무것도
+//   하지 않고 끝난다: settings.json 을 dotfiles 로 여러 PC 에 이으면 사본이 없는 PC 에서 도구 호출마다 오류가 보인다.
+//   Windows 는 Git Bash 와 PowerShell 어느 쪽에서도 돌아야 해 두 셸에 공통인 꼴(가드 없음)을 쓴다.
 // - posix, powershell: Codex 는 node 의 절대 경로를 부른다(npm 길의 banker Codex 훅과 같음). 사본이 없으면 아무것도 하지
 //   않고 끝난다: Codex 는 열린 세션이 훅을 다시 읽지 않아, off 가 사본을 지운 뒤에도 그 세션이 이 명령을 계속 부른다.
-//   Claude Code 는 설정 파일 감시로 곧 다시 읽어 이 가드가 필요 없다.
 export function checkCommand(event, shell, check) {
   const tail = `${CHECKS[event]} # ${MARK} rev=${check.rev}`;
   if (shell === 'powershell') return `if (Test-Path -LiteralPath '${check.script}') { & '${check.node}' '${check.script}' ${CHECKS[event]} } # ${MARK} rev=${check.rev}`;
-  if (shell === 'claude') return `node '${check.script}' ${tail}`;
+  if (shell === 'claude-win') return `node '${check.script}' ${tail}`;
+  if (shell === 'claude') return `[ -f '${check.script}' ] || exit 0; node '${check.script}' ${tail}`;
   return `[ -f '${check.script}' ] || exit 0; '${check.node}' '${check.script}' ${tail}`;
 }
 
@@ -103,17 +105,17 @@ export function pathWhy(check, rt) {
   return p ? `경로에 작은따옴표나 제어 문자가 있어 훅 명령에 넣을 수 없음(${JSON.stringify(p)})` : '';
 }
 
-function checkEntry(event, runtime, check) {
+function checkEntry(event, runtime, platform, check) {
   if (!check) throw new Error(`${event} 훅에는 검사 사본 정보가 필요함`);
   if (runtime === 'codex') {
     return { type: 'command', command: checkCommand(event, 'posix', check), commandWindows: checkCommand(event, 'powershell', check), timeout: TIMEOUT.codex };
   }
-  return { type: 'command', command: checkCommand(event, 'claude', check), timeout: TIMEOUT.claude };
+  return { type: 'command', command: checkCommand(event, platform === 'win32' ? 'claude-win' : 'claude', check), timeout: TIMEOUT.claude };
 }
 
 // 넣을 훅 항목. Codex 는 command(POSIX)와 commandWindows(PowerShell)를 함께 적는다.
 export function hookEntry(event, runtime, platform = process.platform, check = null) {
-  if (CHECKS[event]) return checkEntry(event, runtime, check);
+  if (CHECKS[event]) return checkEntry(event, runtime, platform, check);
   if (runtime === 'codex') {
     return { type: 'command', command: shellCommand(event, 'posix'), commandWindows: shellCommand(event, 'powershell'), timeout: TIMEOUT.codex };
   }
@@ -162,7 +164,7 @@ export function hookState(doc, runtime, platform, check = null) {
   return states.every((s) => s === 'off') ? 'off' : 'stale';
 }
 
-// hooks 와 두 이벤트의 꼴이 우리가 고칠 수 있는지. 까닭, 또는 ''.
+// hooks 와 우리 이벤트들의 꼴이 우리가 고칠 수 있는지. 까닭, 또는 ''.
 function shapeWhy(file, data) {
   if (data.hooks !== undefined && !isObject(data.hooks)) return `${file} 의 hooks 가 객체가 아님`;
   const bad = EVENTS.find((ev) => data.hooks?.[ev] !== undefined && !Array.isArray(data.hooks[ev]));
@@ -388,7 +390,7 @@ export function main(argv, o = defaults(), env = process.env) {
 // 직접 실행일 때만. 링크로 부른 경로도 같게 본다(realpath 가 못 읽으면 resolve 로 비교).
 const invokedDirectly = () => {
   const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === fileURLToPath(import.meta.url);
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
 if (invokedDirectly()) {

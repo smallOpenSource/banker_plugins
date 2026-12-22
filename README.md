@@ -298,7 +298,7 @@ banker uninstall        # 제거
 | 런타임 | 대상 | 동작 |
 |---|---|---|
 | Claude Code | 플러그인 레지스트리 | `claude plugin marketplace add` + 설치 → `/banker:*` (`settings.json` 직접수정 없음) |
-| Codex CLI | `~/.codex/skills/banker-*/`, `~/.codex/prompts/banker-*.md` | 기존 `banker-*` 정리 후 복사(멱등). `AGENTS.md`·`config.toml` 미변경 |
+| Codex CLI | `~/.codex/skills/banker-*/`, `~/.codex/prompts/banker-*.md` | banker 가 설치한 `banker-*` 정리 후 복사(멱등). `AGENTS.md`·`config.toml` 미변경 |
 | Codex CLI | `~/.codex/hooks.json`, `~/.codex/hooks-custom/banker/` | 업데이트 알림(`SessionStart`), 사용량 카운팅(`Stop`), banker `ralph` 계속(`Stop`, 실행을 시작한 세션이 그 실행을 끝내기 전에는 턴을 이어 감, `BANKER_NO_RALPH_CONTINUE` 로 끔) 훅. 사본은 작업 폴더 밖에 두고, 이벤트마다 맨 뒤에 묶음 1개를 더하며, 쓰기 전 `hooks.json.banker.bak` 백업. `banker hooks status`, `banker hooks enable <이름>`, `banker hooks disable <이름>` 으로 확인하고 켜고 끔. Codex 를 다시 열 때 Hooks need review 창이나 `/hooks` 에서 신뢰해야 돎. Codex 홈(`CODEX_HOME`)이 지금 폴더나 그 저장소 안이면 샌드박스가 고칠 수 있어 훅을 설치하지 않음 |
 
 **플러그인 자체 훅 — `hooks/hooks.json` (설치 시 Claude Code에서 자동 발화)**
@@ -331,7 +331,7 @@ banker uninstall        # 제거
 | `anti-drm` | `rules/banker-anti-drm.md` 생성 (`off` 로 삭제) + 설정 `~/.config/banker/anti-drm.json`(두 런타임 공용, `off` 뒤에도 남음, anti-drm 이 쓰지 않은 파일이 있었으면 `.bak`) | `AGENTS.md`(내용이 있는 `AGENTS.override.md` 우선) 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개(`.anti-drm.bak` 백업·멱등, `off` 로 원복) |
 | `never-public` | `settings.json` 값 13개(원격 제어, 세션 올리기, 커밋과 PR 표기, 피드백 설문과 초안, 아티팩트, claude.ai 플러그인과 스킬 동기화, `env` 의 `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`. `env` 의 다른 키는 그대로) + banker 설정 `config.json` 의 `telemetry`, `updateCheck`, `promptedStarV1`. 켜기 전 값은 `<파일>.never-public.json`, 처음 `on` 의 원래 바이트는 `<파일>.never-public.bak`, `off` 로 원복하고 둘 다 지움(원래 없던 키는 지움, `on` 뒤에 사용자가 바꾼 키는 그대로) | `config.toml` 의 `check_for_update_on_startup`, `[analytics] enabled`, `[feedback] enabled`, `[otel]` 의 `exporter`, `trace_exporter`, `metrics_exporter` 줄만 고침(주석과 다른 키 보존, `config.toml.never-public.bak` 백업, `off` 로 원복). Codex 에서 실행해도 Claude Code 와 banker 설정을 함께 바꿈 |
 | `in-korean` | `hooks.SessionStart`, `hooks.UserPromptSubmit`, `hooks.PreToolUse`, `hooks.Stop` 맨 뒤에 `# banker:in-korean` 표지 훅 묶음 1개씩 + 검사 사본 `banker-in-korean-check.mjs` + `language` 가 없으면 `"korean"`(`.in-korean.bak` 백업, 기록 `.in-korean.json`, `off` 로 그 훅, 사본, 넣은 `language` 만 뺌) | `hooks.json` 의 같은 네 이벤트 맨 뒤에 훅 묶음 1개씩(`command` 와 `commandWindows`)과 검사 사본 `banker-in-korean-check.mjs`(`hooks.json.in-korean.bak` 백업, `off` 로 뺌). 새 훅은 `/hooks` 에서 신뢰해야 돎 |
-| `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움. 동의를 받은 패치만: DRM progress(`dist/hooks/ralph/progress.js`, `bridge/cli.cjs`, `skills/ralph/SKILL.md`, `.omcbak`), HUD payload 추정 끄기(상태표시줄이 불러오는 판의 `dist/hud/index.js`, `.omcbak`, 마켓플레이스 git 사본이면 고치지 않음), ctx 경고 훅 끄기(`scripts/context-guard-stop.mjs`, `scripts/post-tool-verifier.mjs`, `scripts/lib/pre-tool-enforcer-preflight.mjs`, `.omcbak-ctx`). 셋 다 `--revert` 로 되돌리고, 뒤의 둘은 적용한 판을 `~/.claude/omc-local-patches/<이름>.json` 에 기록 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
+| `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅은 ralph 를 시작하는 `post-tool-verifier` 하나만 Skill 호출에 남기고 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움. 동의를 받은 패치만: DRM progress(`dist/hooks/ralph/progress.js`, `bridge/cli.cjs`, `skills/ralph/SKILL.md`, `.omcbak`), HUD payload 추정 끄기(상태표시줄이 불러오는 판의 `dist/hud/index.js`, `.omcbak`, 마켓플레이스 git 사본이면 고치지 않음), ctx 경고 훅 끄기(`scripts/context-guard-stop.mjs`, `scripts/post-tool-verifier.mjs`, 그 판에 있으면 `scripts/lib/pre-tool-enforcer-preflight.mjs`, `.omcbak-ctx`). 셋 다 `--revert` 로 되돌리고, 뒤의 둘은 적용한 판을 `~/.claude/omc-local-patches/<이름>.json` 에 기록 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
 | `remains` | 설정 파일 미변경. `~/.config/banker/test-boxes.json` 은 읽기만 함(사용자가 만들거나, 사용자가 준 정보로 확인받고 만듦). 처음 접속하는 박스의 호스트 키가 `~/.ssh/known_hosts` 에 더해짐. 테스트박스에는 임시 폴더를 만들고 끝나면 지움(시간 초과나 중단 때는 시작한 프로세스를 먼저 끝냄, 못 지우면 결과에 표시) | 동일 |
 | `tune-tmux` | tmux, psmux 설정 파일(`~/.tmux.conf` 등)에 `# banker:tune-tmux:start` 표지 블록 1개(바이트가 바뀔 때만 첫 원본을 `<파일>.tune-tmux.bak` 에 백업·멱등, `off` 로 블록만 뺌). `--reload` 는 떠 있는 서버에 반영 | 동일. 설정 파일이 작업 폴더 밖이라 `on`, `off`, `--reload` 는 승인 요청 |
 | `motion-graphic-setup` | 설정 파일 미패치 (Node/ffmpeg 확보 + `npx hyperframes` 설치만) | 동일 (`config.toml` 미변경) |
@@ -360,7 +360,7 @@ banker uninstall        # 제거
   - `teamwork`(Codex 전용): Node 18 이상, Codex 0.149.0 이상(`codex queue`), Linux 와 macOS. Windows 는 `on` 이 까닭을 밝히고 끝납니다. Codex 0.160.1 Windows 에서 승인 규칙 판정(`codex execpolicy check`)이 PowerShell 로 부르는 래퍼에는 맞지 않아(래퍼를 바로 부르는 꼴만 맞음) 쓸 때마다 승인을 물어야 하기 때문입니다. \
     처음 `on` 뒤 새 세션에서 훅을 한 번 신뢰합니다(Hooks need review). 엔진 판이 오르면 훅 명령의 해시가 바뀌어 한 번 다시 묻습니다. 설치 전부터 열려 있던 세션(`on` 을 돌린 세션 포함)은 다시 열어야 훅과 승인 규칙이 적용되고(그 전에는 `role`, `send`, `reply` 마다 승인을 물음), 훅을 신뢰하기 전에는 `codex exec` 가 멈출 수 있습니다. \
     승인 규칙은 래퍼의 `peers`, `role`, `send`, `reply`, `status`, `version` 만 허용하고 `on`, `off`, `uninstall` 은 승인을 받습니다. 래퍼와 훅은 샌드박스 밖에서 돌므로 `node`, `codex`, `ps`, `sh` 는 `on` 때 찾은 절대 경로만 쓰고, 임시 폴더, 작업 폴더와 그 git 저장소, `writable_roots` 아래의 프로그램과 Codex 홈은 거부합니다. `hooks.json` 은 banker 훅 설치와 같은 잠금과 같은 규칙(링크이거나 꼴이 다르면 바꾸지 않음)으로 고칩니다. 기록한 프로그램은 훅과 `send` 때마다 그 세션 기준으로 다시 봅니다. 피어 목록의 폴더는 훅이 기록한 세션 폴더만 제어 문자를 바꿔 보여 주고, `send --file` 은 그 세션 폴더와 임시 폴더 안의 파일만 읽습니다. `codex queue` 는 15초 시간 제한이 있습니다. \
-    남은 위험: 샌드박스 안 세션이 저장소 파일의 지시를 받으면 `send` 로 같은 기기의 더 넓은 권한 세션에 사용자 턴을 넣을 수 있습니다. 받는 쪽 방어는 훅이 넣는 규칙(피어 본문은 데이터, 위험 동작은 그 세션 사용자 확인)과 피어 턴의 `send` 금지뿐입니다. 래퍼를 거치지 않은 `codex queue` 직접 호출로 머리말을 위조할 수 있는지는 재지 않았습니다. Codex 0.165.0 은 TUI 를 `/quit` 으로 닫아도 대화를 상주 서버에서 이어 가므로, 닫은 세션도 피어 목록에 남아 받은 요청을 화면 없이 처리합니다(목록에서 빠지는 것은 24시간 활동이 없을 때). \
+    남은 위험: 샌드박스 안 세션이 저장소 파일의 지시를 받으면 `send` 로 같은 기기의 더 넓은 권한 세션에 사용자 턴을 넣을 수 있습니다. 받는 쪽 방어는 훅이 넣는 규칙(피어 본문은 데이터, 위험 동작은 그 세션 사용자 확인)과 피어 턴의 `send` 금지뿐입니다. 래퍼를 거치지 않은 `codex queue` 직접 호출은 샌드박스 밖에서 머리말을 위조할 수 있습니다. `workspace-write` 샌드박스 안에서는 네트워크를 허용해도 실패합니다(Codex 0.179.0, Linux 실측. macOS, Windows, 옛 판은 재지 않음). Codex 0.165.0 은 TUI 를 `/quit` 으로 닫아도 대화를 상주 서버에서 이어 가므로, 닫은 세션도 피어 목록에 남아 받은 요청을 화면 없이 처리합니다(목록에서 빠지는 것은 24시간 활동이 없을 때). \
     `banker uninstall --codex` 는 다른 banker 설치 길(사용자 범위 npm 스킬, Codex 플러그인)이 남아 있지 않을 때만 teamwork 도 지웁니다. 두 길이 모두 없어지면 훅은 멈추고 정리 명령을 한 번 안내합니다.
   - `transfer-string`(`compress-string`, `decompress-string` 명령 포함): Python 3.7 이상(표준 라이브러리만 사용). PATH 밖의 Python 은 `TRANSFER_STRING_PYTHON` 에 절대경로를 지정합니다. 클립보드는 Windows PowerShell, macOS `pbcopy`, Linux `wl-copy`, `xclip`, `xsel` 중 있는 것을 쓰고, 없으면 결과 파일만 씁니다.
   - `lineage`: Python 3.7+ (표준 라이브러리만 사용). RHEL8/Rocky8은 기본 `python3` 가 3.6이라 `setup-python` 등으로 3.11을 설치해 지정해야 합니다.
@@ -379,11 +379,11 @@ claude plugin uninstall banker                    # 제거
 
 ```bash
 npm i -g @kaydash9999/banker-plugins   # 최신 버전 설치
-banker setup                            # 재설치 (기존 banker-* 정리 후 클린 설치)
+banker setup                            # 재설치 (banker 가 설치한 banker-* 정리 후 클린 설치)
 banker uninstall                        # 제거
 ```
 
-Codex는 재설치할 때마다 기존 `banker-*` 를 먼저 정리하므로 옛 버전이 중복으로 남지 않습니다.
+Codex는 재설치할 때마다 banker 가 설치했던 `banker-*` 를 먼저 정리하므로 옛 버전이 중복으로 남지 않습니다. 새 판에 없는 옛 스킬은 지운 이름을 알리고, 직접 만든 `banker-*` 는 그대로 둡니다.
 
 > 다른 플러그인 `humanize-korean@im-not-ai` 의 `humanize`, `humanize-redo`, `humanize-scan` 은 효과가 없어 banker 가 지웁니다(윤문은 `humanizer`).\
 > `banker setup --claude` 와 `/banker:update-banker` 가 그 플러그인을 `claude plugin uninstall humanize-korean@im-not-ai --scope <범위>` 로 지우고(user, local 범위. project 범위는 공유 설정이라 명령만 안내), 마켓플레이스 등록은 그대로 둡니다.\

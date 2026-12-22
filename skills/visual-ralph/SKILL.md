@@ -16,7 +16,7 @@ description: "프론트엔드 UI 를 레퍼런스(생성 이미지, 정적 이�
 | 단계 | Claude Code (OMC) | Codex (OMX) |
 |---|---|---|
 | 구현 루프 | `Skill("oh-my-claudecode:ralph")` | banker `$banker-ralph`(플러그인 길 `$banker:ralph`). OMX 0.21 이 `$ralph` 를 없애 OMX 것은 부르지 않음 |
-| 비주얼 판정 | `Skill("oh-my-claudecode:visual-verdict")` | OMX Visual Verdict |
+| 비주얼 판정 | `Skill("oh-my-claudecode:visual-verdict")` | 판정 에이전트 1명. OMX 는 `visual-verdict` 를 없앴으니 부르지 않음(5단계) |
 | 이미지 이해 | **Read 툴 네이티브**(이미지 직접 판독) | `vision` 에이전트 |
 | UI 레퍼런스 생성 | **Stitch**(`/banker:setup-stitch` MCP UI-gen); 없으면 **정적/라이브 URL 레퍼런스**로 폴백(생성 불요) | `$imagegen` + `omx imagegen continuation`(Stop-hook 큐) |
 | 아티팩트/상태 경로 | `.omc/artifacts/visual-ralph/<slug>/` | `.omx/artifacts/visual-ralph/<slug>/` |
@@ -76,9 +76,16 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 
 ### 5. 매 편집 전 Visual Verdict
 이터레이션마다: (1) 현재 스샷을 기록된 viewport/state로 캡처 → (2) 승인 레퍼런스 vs 생성 스샷을
-**Visual Verdict**(Claude=`visual-verdict` 스킬, Codex=OMX Visual Verdict; 이미지 이해는 위 매핑)로
+**Visual Verdict**(Claude=`visual-verdict` 스킬, Codex=아래 판정 에이전트)로
 비교 → (3) JSON 판정을 권위로 취급 → (4) `score < 90` 이면 `differences[]`·`suggestions[]` 를 다음
 편집 계획으로 → (5) 다음 편집 전 재실행. 판정 형태: `score·verdict·category_match·differences[]·suggestions[]·reasoning`.
+
+Codex 의 판정 에이전트
+- `spawn_agent` 를 역할과 `model` 없이 띄운다. 저자 대화는 넘기지 않는다(multi-agent v2 는 `fork_turns="none"`)
+- 지시 앞머리에 파일 쓰기와 명령 실행 금지를 적는다. 레퍼런스와 스샷은 이미지 파일의 절대 경로로 주고, `view_image` 로 두 장을 직접 보게 한다
+- 출력은 위 판정 형태의 JSON 하나만 받는다. `score` 는 0~100 정수, `verdict` 는 `pass`(90 이상), `revise`, `fail` 중 하나다
+- 이미지를 열지 못했다고 하거나 JSON 이 아니면 판정이 아니다. 한 번만 다시 띄우고, 그래도 같으면 멈추고 사용자에게 알린다
+- 하위 에이전트를 띄울 수 없으면 이 세션이 `view_image` 로 직접 보고 같은 JSON 을 쓴다. 보고에 `독립 판정 아님` 을 적는다
 
 ### 6. 픽셀 diff는 2차 증거로만
 매치 진단이 어려울 때만 픽셀 diff/오버레이로 핫스팟 국소화. Verdict를 대체하지 않는다. 최종 diff 증거는

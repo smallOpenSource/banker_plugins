@@ -22,7 +22,9 @@ export function codexConfigFile(env = process.env) {
 
 export class Refused extends Error {}
 
-// { text, mode, exists }. 없으면 빈 글. 링크나 일반 파일이 아니면 Refused.
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }); // BOM 은 글에 남기고, 다른 인코딩은 거부
+
+// { text, mode, exists }. 없으면 빈 글. 링크나 일반 파일이 아니거나 UTF-8 이 아니면 Refused.
 export function readToml(file) {
   let st;
   try {
@@ -32,7 +34,17 @@ export function readToml(file) {
     throw e;
   }
   if (!st.isFile()) throw new Refused(`${file} 이 일반 파일이 아님(링크이거나 다른 종류)`);
-  return { text: fs.readFileSync(file, 'utf8'), mode: st.mode & 0o7777, exists: true };
+  return { text: decode(file), mode: st.mode & 0o7777, exists: true };
+}
+
+// 다른 인코딩(cp949 주석 등)을 그냥 읽으면 못 읽은 글자가 U+FFFD 로 바뀐 채 다시 쓰인다.
+function decode(file) {
+  const bytes = fs.readFileSync(file);
+  try {
+    return utf8.decode(bytes);
+  } catch {
+    throw new Refused(`${file} 이 UTF-8 이 아님`);
+  }
 }
 
 // 원본을 backup 에 복사한 뒤(원본이 있을 때) 새 파일에 써서 바꿔 넣는다. 백업도 같은 방식이라 백업 자리의 링크는

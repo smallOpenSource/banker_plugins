@@ -110,6 +110,12 @@ test('hooks files of the wrong shape, links, and unreadable ones change nothing'
     assert.equal(enableHooks(p, ['count'], PKG, process.execPath, WORK).code, 1, body);
     assert.equal(readFileSync(p.hooks, 'utf8'), body);
   }
+  const cp949 = Buffer.from('{"hooks":{},"note":"\xc7\xd1"}', 'latin1');
+  writeFileSync(p.hooks, cp949);
+  const r = enableHooks(p, ['count'], PKG, process.execPath, WORK);
+  assert.equal(r.code, 1);
+  assert.match(JSON.stringify(r), /UTF-8 이 아님/);
+  assert.ok(readFileSync(p.hooks).equals(cp949), 'another encoding is not written back with U+FFFD');
   const q = home();
   const real = join(root, `real${n++}`);
   writeFileSync(real, '{"hooks":{}}');
@@ -331,6 +337,7 @@ test('the copy carries everything the hooks import or start: relative imports an
       const target = P.normalize(P.join(P.dirname(rel), m[1]));
       assert.ok(inCopy.has(target), `${rel} imports ${target}, which the copy lacks`);
     }
+    for (const m of src.matchAll(/'\.\/([\w.-]+\.json)'/g)) assert.ok(names.has(m[1]), `${rel} reads ${m[1]}, which the copy lacks`);
     for (const m of src.matchAll(/'([\w.-]+\.mjs)'/g)) assert.ok(names.has(m[1]), `${rel} names ${m[1]}, which the copy lacks`);
   }
 });

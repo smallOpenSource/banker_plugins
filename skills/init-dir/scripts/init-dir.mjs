@@ -26,7 +26,7 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, parse, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { HTML, applyBlocks } from "./marker-block.mjs";
 import { FOLDERS, PURPOSES, blockBody, summaryLines, writeTemplates } from "./templates.mjs";
 
@@ -327,7 +327,7 @@ function finish(o, r) {
   return { code: r.code, stdout: o.json ? jsonOf(r.report) : textLines(r.report).join("\n"), stderr: "" };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(real(process.argv[1])).href) {
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const r = run(process.argv.slice(2));
   if (r.stdout) process.stdout.write(`${r.stdout}\n`);
   if (r.stderr) process.stderr.write(`${r.stderr}\n`);

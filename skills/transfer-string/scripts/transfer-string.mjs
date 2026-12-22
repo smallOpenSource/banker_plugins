@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const WIN = process.platform === "win32";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -303,7 +303,7 @@ const real = (p) => {
   }
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(real(process.argv[1])).href) {
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const [op = "", ...rest] = process.argv.slice(2);
   process.exitCode = run(op, rest);
 }

@@ -30,7 +30,12 @@ process.stdin.on("end", async () => {
   if (mode === "slow") await new Promise((r) => setTimeout(r, 5000));
   if (mode === "loud") process.stdout.write("x".repeat(17 * 1024 * 1024));
   if (mode === "crash") process.exit(3);
-  if (mode !== "silent") {
+  if (mode === "non-git") { // OMC 5.27 and later, for a folder that is no git repository
+    const dir = join(env.OMC_STATE_DIR, "non-git", "project-memory");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "project-a76ca2c9dacb2b66.json"), JSON.stringify({ projectRoot: data.cwd,
+      techStack: { languages: [{ name: "JavaScript" }] }, build: { scripts: { build: "node build.js" } }, lastScanned: 1 }));
+  } else if (mode !== "silent") {
     mkdirSync(join(data.cwd, ".omc"), { recursive: true });
     const build = mode === "wrong" ? "x" : "node build.js";
     writeFileSync(join(data.cwd, ".omc", "project-memory.json"), JSON.stringify({ projectRoot: data.cwd,
@@ -71,7 +76,7 @@ test("green when the hook writes the scratch project's memory; the hook gets a s
 test("red when the hook ran but wrote nothing, which is what a helper stuck in a block looks like", () => {
   const r = run(["--plugin", plugin("silent")]);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /PROBE RED: no project-memory\.json/);
+  assert.match(r.out, /PROBE RED: project-memory 파일이 없음/);
 });
 
 test("red when the memory is wrong, the hook fails or it does not finish in time", () => {
@@ -103,6 +108,13 @@ test("usage errors exit 2; the temp scratch goes away unless --keep", () => {
   const kept = run(["--plugin", plugin("good"), "--keep"]);
   assert.equal(existsSync(scratchOf(kept.out)), true);
   rmSync(scratchOf(kept.out), { recursive: true, force: true });
+});
+
+test("green when the hook keeps the memory in project-memory/<name>-<hash>.json (OMC 5.27 outside git)", () => {
+  const r = run(["--plugin", plugin("non-git")]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /memfiles\s+1/);
+  assert.match(r.out, /PROBE GREEN/);
 });
 
 test("helpers: memory checks, file search, argument parsing and the cleaned environment", () => {

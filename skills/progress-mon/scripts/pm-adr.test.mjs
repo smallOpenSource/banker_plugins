@@ -479,7 +479,7 @@ test('렌더: 프로젝트 요약의 검증, 흐름, 증거와 결정 상세의 
   const h = renderTab(ctx, configOf(ctx), 'adr', NOW);
   for (const s of ['검증', '흐름', '증거', '최적화 로직', '확장 대응', '포기와 얻은 것']) assert.ok(h.includes(`<h3>${s}</h3>`), s);
   assert.equal((h.match(/<h3>최적화 로직<\/h3>/g) || []).length, 2, '결정마다');
-  assert.ok(h.includes('<span class="b miss">근거 없음: 규모 확장 근거를 아직 재지 않음</span>'));
+  assert.ok(h.includes('<span class="b miss ml">근거 없음: 규모 확장 근거를 아직 재지 않음</span>'));
   assert.ok(h.includes('파일 <code>src/app.mjs:3</code> <small>render 함수</small>'));
   assert.ok(h.includes('시험 <code>test/app.test.mjs</code> 의 설정 읽기'));
   assert.ok(h.includes('커밋 <code>1a2b3c4</code>'));
@@ -510,30 +510,33 @@ test('렌더 escape: 결정과 모듈과 참조의 <script>, ", & 는 escape 된
 test('렌더 줄바꿈: 글 칸의 \\n 은 .ml(white-space:pre-line) 칸 안에 그대로, 참조 줄은 <br> 로 잇고 .ml 아님', T, () => {
   const a = readFix('adr.json');
   const d = a.decisions[0];
-  d.context = '맥락 1\n맥락 2';
-  d.options[0].pros = '장점 1\n장점 2';
-  d.decision = '결론 1\n결론 2';
-  d.why = '이유 1\n이유 2';
-  d.optimization.process = '처리 1\n처리 2';
-  d.tradeoffs.gaveUp[0].why = '포기 1\n포기 2';
-  a.project.verification[0].module = '기능 1\n기능 2';
-  a.project.flow.logic = '흐름 1\n흐름 2';
-  a.project.proof.notImplemented[0].why = '사유 1\n사유 2';
+  const p = a.project;
+  const names = [];
+  const two = (name) => (names.push(name), `${name} 1\n${name} 2`);
+  Object.assign(d, { context: two('맥락글'), rejected: two('버림글'), decision: two('결론글'), why: two('이유글') });
+  Object.assign(d.options[0], { name: two('선택지글'), pros: two('장점글'), cons: two('단점글') });
+  d.optimization.process = two('처리글');
+  Object.assign(d.scaling, { argument: two('논거글'), limits: two('한계글') });
+  Object.assign(d.tradeoffs.gaveUp[0], { what: two('포기글'), why: two('포기이유글') });
+  Object.assign(d.tradeoffs.gained[0], { what: two('얻음글'), purpose: two('목적글') });
+  a.decisions[1].scaling = { gap: two('빈칸글') };
+  Object.assign(p.verification[0], { module: two('기능글'), result: two('결과글') });
+  p.verification.push({ id: 'M-9', module: '미검증 모듈', status: 'unverified', why: two('미검증글') });
+  Object.assign(p.flow, { input: two('입력글'), logic: two('흐름글'), output: two('출력글') });
+  p.proof.implemented[0].feature = two('구현글');
+  Object.assign(p.proof.notImplemented[0], { feature: two('못함글'), why: two('사유글') });
   const ctx = project({ adr: a, files: false });
   const h = renderTab(ctx, configOf(ctx), 'adr', NOW);
   assert.ok(CSS.includes('.ml{white-space:pre-line}'));
   assert.ok(h.includes('.ml{white-space:pre-line}'), '화면에 같은 CSS');
-  for (const s of [
-    '<div class="meta ml">맥락: 맥락 1\n맥락 2</div>',
-    '<td class="ml">장점 1\n장점 2</td>',
-    '<div class="ml"><b>결론</b>: 결론 1\n결론 2</div>',
-    '<div class="meta ml">이유: 이유 1\n이유 2</div>',
-    '<div class="ml">처리 1\n처리 2</div>',
-    '<td class="ml">포기 1\n포기 2</td>',
-    '<td class="ml">기능 1\n기능 2</td>',
-    '<td class="ml">흐름 1\n흐름 2</td>',
-    '<td class="ml">사유 1\n사유 2</td>',
-  ]) assert.ok(h.includes(s), s);
+  // 글 바로 앞의 여는 태그가 그 글을 담은 요소. 결론만 앞에 <b>결론</b> 이 있어 그 표지를 뺀다.
+  const flat = h.replace('<b>결론</b>', '결론');
+  for (const n of names) {
+    const at = flat.indexOf(`${n} 1\n${n} 2`);
+    assert.ok(at > 0, `${n} 이 줄바꿈째 화면에 있음`);
+    const tag = flat.slice(flat.lastIndexOf('<', at), flat.indexOf('>', flat.lastIndexOf('<', at)) + 1);
+    assert.match(tag, /^<\w+ class="(?:[^"]* )?ml"/, `${n}: ${tag}`);
+  }
   assert.ok(h.includes('시험 <code>test/app.test.mjs</code> 의 설정 읽기<br>명령 <code>node --test test/</code>'), '참조 줄은 그대로');
   assert.ok(!/<td class="[^"]*ml[^"]*">[^<]*(?:시험|명령|파일) <code>/.test(h), '참조 칸은 .ml 아님');
   for (const tab of ['history', 'req', 'workflow', 'arch', 'wbs']) assert.ok(!/class="[^"]*\bml\b/.test(renderTab(ctx, configOf(ctx), tab, NOW)), tab);

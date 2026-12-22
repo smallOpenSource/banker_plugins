@@ -29,6 +29,7 @@ export const PAYLOAD = [
   'bin/lib/telemetry-config.mjs',
   'bin/lib/codex-routes.mjs',
   'bin/lib/codex-names.mjs',
+  'bin/lib/skill-names.json',
   'hooks/update-notify.mjs',
   'hooks/update-fetch.mjs',
   'hooks/update-checkin.mjs',
@@ -165,10 +166,13 @@ export function loadHooks(file, events) {
   const kind = fileKind(file);
   if (kind === 'missing') return { doc: { hooks: {} } };
   if (kind) return { why: kind };
+  const bytes = fs.readFileSync(file);
   let doc;
   try {
-    doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
+    doc = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  } catch (e) {
+    // 다른 인코딩(cp949 등)을 그냥 읽으면 못 읽은 글자가 U+FFFD 로 바뀐 채 다시 쓰인다.
+    if (!(e instanceof SyntaxError)) return { why: `${file} 이 UTF-8 이 아님` };
     doc = null;
   }
   if (!isObject(doc)) return { why: `${file} 이 JSON 객체가 아님` };

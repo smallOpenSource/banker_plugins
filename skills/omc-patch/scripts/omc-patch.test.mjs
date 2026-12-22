@@ -182,6 +182,91 @@ test("--no-update apply patches only the active version, removes PostToolUse, pi
   assert.match(chk.out, /결과: 모두 적용된 상태입니다\./);
 });
 
+// OMC starts a ralph loop called through the Skill tool in its PostToolUse post-tool-verifier.mjs; without it the loop
+// ends after one turn and nothing says so. The apply keeps that one hook, for Skill calls only.
+const HOOK = (name) => ({ type: "command", command: "node", timeout: 10, args: ["${CLAUDE_PLUGIN_ROOT}/scripts/run.cjs", `\${CLAUDE_PLUGIN_ROOT}/scripts/${name}.mjs`] });
+const VERIFIER_JSON = JSON.stringify({ hooks: {
+  Stop: [{ hooks: [HOOK("stopper")] }],
+  PostToolUse: [{ matcher: "*", hooks: [HOOK("post-tool-verifier"), HOOK("foo")] }, { matcher: "Read|Write", hooks: [HOOK("foo")] }],
+} }, null, 2) + "\n";
+function verifierBundle() {
+  const plug = bundle();
+  writeFileSync(join(plug, "hooks", "hooks.json"), VERIFIER_JSON);
+  writeFileSync(join(plug, "scripts", "post-tool-verifier.mjs"), SCRIPT("post-tool-verifier"));
+  return { plug, hj: join(plug, "hooks", "hooks.json") };
+}
+const KEPT = [{ matcher: "Skill", hooks: [HOOK("post-tool-verifier")] }];
+const post = (hj) => JSON.parse(read(hj)).hooks.PostToolUse;
+
+test("apply leaves post-tool-verifier for Skill calls only and takes the other PostToolUse hooks out; a second apply changes nothing; revert gives the file back", () => {
+  const { plug, hj } = verifierBundle();
+  assert.match(run(bareHome(), ["--check", "--root", plug]).out, /PostToolUse 남아있음: post-tool-verifier, foo, foo/);
+  const r = run(bareHome(), ["--root", plug]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /ok {2}제거: foo, foo \/ Skill 호출에만 남김: post-tool-verifier/);
+  assert.deepEqual(post(hj), KEPT);
+  assert.match(run(bareHome(), ["--check", "--root", plug]).out, /결과: 모두 적용된 상태입니다\./);
+  const text = read(hj);
+  assert.match(run(bareHome(), ["--root", plug]).out, /ok {2}이미 제거됨/);
+  assert.equal(read(hj), text);
+  assert.equal(read(`${hj}.omcbak`), VERIFIER_JSON, "the backup is the original");
+  assert.equal(run(bareHome(), ["--revert", "--root", plug]).code, 0);
+  assert.equal(read(hj), VERIFIER_JSON);
+});
+
+test("an install whose PostToolUse an older omc-patch took out whole gets the ralph hook back from the backup, and revert still gives the original", () => {
+  const { plug, hj } = verifierBundle();
+  assert.equal(run(bareHome(), ["--root", plug]).code, 0);
+  const old = JSON.parse(read(hj));
+  delete old.hooks.PostToolUse;
+  writeFileSync(hj, JSON.stringify(old, null, 2) + "\n");
+  const c = run(bareHome(), ["--check", "--root", plug]);
+  assert.match(c.out, /hooks\.json 에 ralph 시작 훅 없음: post-tool-verifier/);
+  assert.match(c.out, /결과: 적용되지 않은 항목이 있습니다/);
+  assert.equal(post(hj), undefined, "a check writes nothing");
+  const r = run(bareHome(), ["--root", plug]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /ok {2}되살림: post-tool-verifier/);
+  assert.deepEqual(post(hj), KEPT);
+  assert.equal(read(`${hj}.omcbak`), VERIFIER_JSON);
+  assert.equal(run(bareHome(), ["--revert", "--root", plug]).code, 0);
+  assert.equal(read(hj), VERIFIER_JSON);
+});
+
+test("without that backup the missing ralph hook is named, not called done, and nothing is written", () => {
+  const { plug, hj } = verifierBundle();
+  const old = JSON.parse(read(hj));
+  delete old.hooks.PostToolUse;
+  const text = JSON.stringify(old, null, 2) + "\n";
+  writeFileSync(hj, text);
+  for (const args of [["--check", "--root", plug], ["--root", plug]]) {
+    const { out } = run(bareHome(), args);
+    assert.match(out, /\[!\] ralph 시작 훅 없음: post-tool-verifier\. 되살릴 백업\(hooks\.json\.omcbak\)도 없음/);
+    assert.match(out, /OMC 플러그인을 지우고 다시 설치/);
+    assert.doesNotMatch(out, /이미 제거됨/);
+    assert.doesNotMatch(out, /모두 적용된 상태입니다/);
+    assert.equal(read(hj), text);
+  }
+  assert.match(run(bareHome(), ["--check", "--root", plug]).out, /결과: 적용할 항목은 없지만 ralph 시작 훅이 없습니다/);
+  assert.match(run(bareHome(), ["--root", plug]).out, /완료\. 실패 0건\.\n\[!\] ralph 시작 훅은 되살리지 못했습니다/);
+  const back = run(bareHome(), ["--revert", "--root", plug]).out;
+  assert.match(back, /되돌릴 백업 없음 \(PostToolUse 훅이 원래 없었는지/);
+  assert.doesNotMatch(back, /이 도구가 지운 적 없음/);
+});
+
+test("the hooks OMC 5.27 starts from scripts/lib/session-advisory.mjs instead of hooks.json are patched too", () => {
+  const plug = bundle();
+  mkdirSync(join(plug, "scripts", "lib"));
+  writeFileSync(join(plug, "scripts", "lib", "session-advisory.mjs"), "const { a } = await import('../pm-session.mjs');\nconst t = await import('./tree.mjs');\n");
+  writeFileSync(join(plug, "scripts", "pm-session.mjs"), SCRIPT("pm-session"));
+  const r = run(bareHome(), ["--root", plug]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /패치 3건 \/ 실패 0건/);
+  assert.match(read(join(plug, "scripts", "pm-session.mjs")), /__omcRaceImport\(import\(/);
+  assert.equal(run(bareHome(), ["--revert", "--root", plug]).code, 0);
+  assert.equal(read(join(plug, "scripts", "pm-session.mjs")), SCRIPT("pm-session"));
+});
+
 test("--revert restores files, hooks.json and origin", { skip: !HAS_GIT && "git not found" }, () => {
   const f = fakeHome([{ v: "5.6.1", active: true }]);
   assert.equal(run(f.home, ["--no-update"]).code, 0);

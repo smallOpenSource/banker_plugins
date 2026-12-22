@@ -364,7 +364,7 @@ img{width:384px;height:216px;display:block;outline:1px solid #444}.lab{overflow:
 // real paths on both sides: node runs a script reached through a link (macOS /var is /private/var) by its real path.
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-if (process.argv[1] && ranAs(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
   const argv = process.argv.slice(2);
   let file = null, script = null, out = null, force = false;
   for (let i = 0; i < argv.length; i++) {

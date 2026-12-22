@@ -69,7 +69,7 @@ node "<이 스킬 디렉터리 절대경로>/references/verifier-probe.mjs" --ru
 
 | CLI | 근거 | 채택하는 경우 | 묻는 경우 |
 |---|---|---|---|
-| codex | 내장 카탈로그(`codex debug models --bundled`)의 `priority`, 설정 파일의 `model`·`model_provider`. 설정 파일은 `/etc/codex/managed_config.toml`, `$CODEX_HOME/config.toml`, `/etc/codex/config.toml` 순으로 앞선다(Windows 는 `config.toml` 만) | 1위가 설정 모델과 같음. 설정 모델이 없고 기본 프로바이더 | 1위와 설정 모델이 다름(그 프로바이더가 1위를 주는지 모름). 사용자 프로바이더. 카탈로그를 못 읽음. 옛 `profile` 키(0.144.5 미만) |
+| codex | 내장 카탈로그(`codex debug models --bundled`)의 `priority`, 설정 파일의 `model`·`model_provider`. 설정 파일은 `/etc/codex/managed_config.toml`, `$CODEX_HOME/config.toml`, `/etc/codex/config.toml` 순으로 앞선다(Windows 는 `managed_config.toml` 이 없고, 시스템 파일은 `%ProgramData%\OpenAI\Codex\config.toml`) | 1위가 설정 모델과 같음. 설정 모델이 없고 기본 프로바이더 | 1위와 설정 모델이 다름(그 프로바이더가 1위를 주는지 모름). 사용자 프로바이더. 카탈로그를 못 읽음. 옛 `profile` 키(0.144.5 미만) |
 | gemini | `$GEMINI_MODEL`, 시스템, 사용자, 시스템 기본값(`system-defaults.json`, `$GEMINI_CLI_SYSTEM_DEFAULTS_PATH`) 설정의 `model.name`(사용자 설정은 `$GEMINI_CLI_HOME` 이 있으면 그 아래). 좌석이 페이로드 폴더에서 돌아 저장소의 작업 공간 설정은 읽지 않는다 | 설정이 없거나 `pro`: `pro` 별칭(그 계정이 쓸 수 있는 가장 강한 Pro 모델). `auto` 는 요청마다 Pro 와 Flash 사이를 고르므로 최고 모델로 보지 않는다 | 설정 모델이 `pro` 가 아님: `pro` 와 그 모델 |
 | opencode | 전역·`$OPENCODE_CONFIG`·`~/.opencode`·`$OPENCODE_CONFIG_DIR`·관리 설정의 `model` 과 프로바이더 모델, models.dev 목록의 로컬 사본. `$OPENCODE_CONFIG_CONTENT` 는 좌석 명령이 덮으므로 읽지 않는다 | 설정 모델 말고는 돌릴 모델이 없음: `enabled_providers` 가 설정에 모델을 적은 사용자 프로바이더(models.dev 에 없는 것)로만 묶임 | 그 밖 전부(opencode 에는 성능 순위가 없다). 아는 모델이 없으면 이름을 묻는다 |
 
@@ -82,7 +82,7 @@ node "<이 스킬 디렉터리 절대경로>/references/verifier-probe.mjs" --ru
   - 여러 줄 문자열, 배열, 인라인 표가 끝까지 닫히지 않았거나, 프로브가 자리를 잡지 못한 줄(따옴표 없는 비ASCII 키, 키도 표 머리도 아닌 줄)이 있는 설정. `notes` 에 그 파일과 줄 번호를 적는다
   - 따옴표 키에 이스케이프(`\`)가 든 설정. codex 는 `"sandbox\u005Fmode"` 를 `sandbox_mode` 로 풀어 읽는데 프로브는 쓴 그대로 둔다. `notes` 는 그 줄 번호와, 이스케이프 키도 까닭일 수 있음을 적는다
 - codex 는 관리 설정 파일(`/etc/codex/managed_config.toml`)을 `-c` 보다 나중에 얹는다. 그 파일이 좌석이 끄거나 고정하는 키(`notify`, `otel`, `mcp_servers`, `web_search`, `tools`, `analytics`, `features`, `hooks`, `sandbox_mode`, `sandbox_workspace_write`, `approval_policy`)를 정하거나 프로브가 그 파일을 끝까지 읽지 못하면 좌석을 세우지 않는다(`cli-call-failed`). 읽지 못했으면 `notes` 에 그 줄 번호를 적는다.
-- codex 는 요구 파일(`/etc/codex/requirements.toml`)을 `-c`, `--disable`, `-s` 보다 앞세워, 허용하지 않는 값 대신 요구 값으로 돈다. 0.144.5 를 가짜 `/etc` 에서 돌려 보니 `features.shell_tool = true` 가 `--disable shell_tool` 을 무르고 셸 도구가 돌아왔다. 그래서 이 파일이 있으면 다음 경우만 좌석을 세우고, 나머지는 `cli-call-failed` 다.
+- codex 는 요구 파일(`/etc/codex/requirements.toml`, Windows 는 `%ProgramData%\OpenAI\Codex\requirements.toml`)을 `-c`, `--disable`, `-s` 보다 앞세워, 허용하지 않는 값 대신 요구 값으로 돈다. 0.144.5 를 가짜 `/etc` 에서 돌려 보니 `features.shell_tool = true` 가 `--disable shell_tool` 을 무르고 셸 도구가 돌아왔다. 그래서 이 파일이 있으면 다음 경우만 좌석을 세우고, 나머지는 `cli-call-failed` 다.
   - 허용 목록 `allowed_sandbox_modes`, `allowed_approval_policies`, `allowed_web_search_modes` 가 좌석 값(`read-only`, `never`, `disabled`)을 담는다.
   - 그 밖의 키는 `enforce_residency` 뿐이다.
   - 프로브가 그 파일을 끝까지 읽는다.
@@ -500,7 +500,7 @@ Codex 에서 역할을 지정했다면 백본 줄에 `type=<역할> · model=<�
 - 좌석 명령과 정리 명령은 opencode 를 띄운다. 캐시 폴더의 `version` 파일이 없거나 낡았으면(opencode 를 갱신한 뒤 첫 시작) 그 시작이 models.dev 사본(`~/.cache/opencode/models.json`)을 지우고, 목록 갱신을 끈 채라 다시 받지 않는다(1.3.10 실측).
   그러면 다음 실행의 프로브는 `single-candidate` 로 앉히던 좌석도 `no-catalog` 로 묻고, 물을 수 없는 실행은 `fallback` 으로 앉는다. 프로브는 그 경우 `notes` 에 까닭을 적는다. 네트워크가 되는 곳에서 갱신 차단 env 없이 opencode 를 한 번 띄우면 사본이 돌아온다. 네트워크가 없는 곳에서는 사본이 돌아오지 않아 이 상태가 이어진다. 프로브의 알림도 그렇게 적는다.
 - **프로브가 못 보는 설정이 있다.** opencode 의 원격 설정(`.well-known`, 계정 설정)과 로그인으로 쓰는 내장 프로바이더 모델, gemini 의 `.env`, codex 의 `-c` 덮어쓰기와 프로필, MDM·클라우드 관리 설정이다. 못 보는 쪽 모델은 질문의 직접 입력으로 고른다. codex 좌석은 실행 뒤 `model:` 줄로 실제 모델을 확인한다(외부 좌석 전송 절).
-- codex 의 관리 설정 파일(`/etc/codex/managed_config.toml`)과 요구 파일(`/etc/codex/requirements.toml`)은 프로브가 읽는다. macOS MDM 관리 설정과 업무 계정의 클라우드 요구는 읽지 못해, 그 환경에서는 좌석이 플래그로 끈 것이 실제로 꺼졌는지 모른다. Windows 의 두 파일 위치는 확인하지 못해 읽지 않는다.
+- codex 의 관리 설정 파일(`/etc/codex/managed_config.toml`)과 요구 파일(`/etc/codex/requirements.toml`)은 프로브가 읽는다. Windows 는 `%ProgramData%\OpenAI\Codex` 의 `requirements.toml` 과 `config.toml` 을 읽는다(2026-12-22 Windows 실측. codex 는 거기의 `managed_config.toml` 을 읽지 않는다). macOS MDM 관리 설정과 업무 계정의 클라우드 요구는 읽지 못해, 그 환경에서는 좌석이 플래그로 끈 것이 실제로 꺼졌는지 모른다.
 - codex 좌석에 남는 읽기 도구는 이미지를 여는 `view_image` 하나다. 이 도구를 끌 설정은 0.144.5 에서 찾지 못했다. 이미지 파일은 디스크 어디서나 읽을 수 있어 데이터 경계 지시로만 막는다.
 - 세 CLI 모두 사용자 전역 지시 파일을 시스템 지시에 싣는다: codex `$CODEX_HOME/AGENTS.md`, gemini `<홈>/.gemini/GEMINI.md`, opencode `~/.config/opencode/AGENTS.md`. 좌석 명령은 이 파일을 끄지 못한다. 출력 형식을 정하는 지시가 단독 `VERDICT:` 줄 계약과 부딪칠 수 있어, 좌석이 그 줄을 내지 않으면 이 파일부터 본다.
 - gemini 는 설정의 훅을 끌 CLI 수단이 없어, 훅이 있으면 좌석에서도 돈다. 사용 통계도 설정으로만 꺼진다(메타데이터라 페이로드는 실리지 않는다, 0.62.0 소스).

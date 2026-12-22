@@ -2,10 +2,12 @@
 // that path (remains 0.29.0 F). The check used to answer false then, so the command printed nothing and exited 0.
 // Each file is run twice by its real path, once as usual and once with realpath failing for argv[1]
 // (realpath-fails.mjs); both runs must give the same exit code and output, and the usual run must show that it ran.
-import { test } from "node:test";
+// A third run goes through a linked folder with --preserve-symlinks-main, where import.meta.url names the link: a check
+// that resolved only argv[1] took the command for an import there and exited 0 with nothing said.
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -126,7 +128,13 @@ test("every tracked file that checks process.argv[1] against import.meta.url is 
   assert.deepEqual([...listed].filter((f) => !found.includes(f)), [], "a listed file is gone or no longer checks argv[1]");
 });
 
-function run(file, c, extraEnv) {
+// The repo through a folder link (a junction on Windows needs no privilege).
+const linkDir = mkdtempSync(join(tmpdir(), "entry-link-"));
+const LINK = join(linkDir, "repo");
+symlinkSync(realpathSync(ROOT), LINK, "junction");
+after(() => { rmSync(LINK, { force: true }); rmSync(linkDir, { recursive: true, force: true }); });
+
+function run(file, c, extraEnv, nodeArgs = []) {
   const work = mkdtempSync(join(tmpdir(), "entry-realpath-"));
   const home = join(work, "home");
   const cwd = join(work, "cwd");
@@ -137,7 +145,7 @@ function run(file, c, extraEnv) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, ".codex"), XDG_CONFIG_HOME: join(home, ".config"), CLAUDE_CONFIG_DIR: join(home, ".claude"), APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local"), BANKER_NO_UPDATE_CHECK: "1", BANKER_NO_TELEMETRY: "1", BANKER_TEST_STDIN_MARK: mark, ...extraEnv };
   for (const k of ["CODEX_THREAD_ID", "TMUX", "CLAUDE_PLUGIN_ROOT", "PLUGIN_ROOT", "NODE_OPTIONS"]) delete env[k];
   try {
-    const r = spawnSync(process.execPath, ["--import", PRELOAD, file, ...(c.args ?? BOGUS)], { cwd, env, input: c.input ?? "", encoding: "utf8", timeout: 60000 });
+    const r = spawnSync(process.execPath, [...nodeArgs, "--import", PRELOAD, file, ...(c.args ?? BOGUS)], { cwd, env, input: c.input ?? "", encoding: "utf8", timeout: 60000 });
     const out = `${r.stdout}${r.stderr}`.split(work).join("<work>");
     return { status: r.status, signal: r.signal, out, stdin: existsSync(mark) };
   } finally {
@@ -154,5 +162,9 @@ for (const [rel, c] of Object.entries(CASES)) {
     else assert.ok(usual.status !== 0 || usual.out.trim() !== "", "the usual run says something, so a silent exit 0 is told apart");
     const failing = run(file, c, { BANKER_TEST_REALPATH_FAILS: "1" });
     assert.deepEqual({ status: failing.status, out: failing.out, stdin: failing.stdin }, { status: usual.status, out: usual.out, stdin: usual.stdin });
+    const linked = run(join(LINK, rel), c, {}, ["--preserve-symlinks-main"]);
+    assert.equal(linked.status, usual.status, `through a link with --preserve-symlinks-main: ${linked.out}`);
+    if (c.stdin) assert.ok(linked.stdin, "through a link the payload is read");
+    else assert.equal(linked.out.trim() !== "", usual.out.trim() !== "", "through a link the command says what it says");
   });
 }

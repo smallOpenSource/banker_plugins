@@ -90,6 +90,17 @@ export function collectBody(res, maxBytes, done) {
   res.on('error', () => once(null));
 }
 
+// banker 의 스킬 이름({ all: Claude, Codex 이름과 은퇴한 이름, codexNpm: `banker setup --codex` 가 만드는 폴더 이름 }).
+// scripts/sync-codex-plugin.js 가 매니페스트에서 만든다. 읽지 못하면 빈 목록이라 아무 이름도 세거나 보내지 않는다.
+export function skillNames(file = fileURLToPath(new URL('./skill-names.json', import.meta.url))) {
+  try {
+    const { all, codexNpm } = JSON.parse(readRegular(file));
+    return { all: new Set(all), codexNpm: new Set(codexNpm) };
+  } catch {
+    return { all: new Set(), codexNpm: new Set() };
+  }
+}
+
 // 일반 파일의 글. 그 밖(FIFO, 폴더)과 오류는 ''. 막지 않고 열어 FIFO 를 기다리지 않는다.
 export function readRegular(file) {
   let fd;

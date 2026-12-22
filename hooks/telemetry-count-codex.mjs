@@ -30,7 +30,7 @@ import { join } from 'node:path';
 
 import { CLAUDE_NAMES } from '../bin/lib/codex-names.mjs';
 import { codexHomeOf, hookPlaces, pluginRoutes, writableRootsNote } from '../bin/lib/codex-routes.mjs';
-import { appendUsageLog, CODEX_SHAPE_MISS_PATH, configDir, countingActive, randomHex, readRegular, recordUsedSkill, SKILL_NAME_RE, writeByRename } from '../bin/lib/telemetry-config.mjs';
+import { appendUsageLog, CODEX_SHAPE_MISS_PATH, configDir, countingActive, randomHex, readRegular, recordUsedSkill, SKILL_NAME_RE, skillNames, writeByRename } from '../bin/lib/telemetry-config.mjs';
 
 export { codexHomeOf };
 
@@ -273,16 +273,18 @@ function writeTurns(lines) {
 
 // 이 Codex 에 설치된 banker 스킬인지. 플러그인 길은 그 홈의 config.toml 에 켜져 있는 banker@<마켓플레이스> 의 것이고,
 // 기록의 경로 그대로 plugins/cache 아래에 있어야 한다(지운 플러그인이 남긴 폴더나 다른 마켓플레이스의 banker 는 세지 않음).
+// npm 길은 banker 가 설치하는 이름만이다: 사용자가 직접 만든 banker-* 스킬의 이름은 세지 않는다.
 export function installed(entry, home, routes = pluginRoutes(home)) {
   const [name, rel] = entry.split('\t');
   if (rel) return routes.includes(`banker@${rel.split('/')[2]}`) && existsSync(join(home, ...rel.split('/')));
-  return existsSync(join(home, 'skills', `banker-${name.slice('banker:'.length)}`, 'SKILL.md'));
+  const folder = `banker-${name.slice('banker:'.length)}`;
+  return skillNames().codexNpm.has(folder) && existsSync(join(home, 'skills', folder, 'SKILL.md'));
 }
 
 // 'banker:<Codex 이름>' 을 'banker:<Claude 이름>' 으로. 이름이 같은 스킬은 그대로.
 export function claudeName(entry) {
   const name = entry.slice('banker:'.length);
-  return Object.hasOwn(CLAUDE_NAMES, name) ? `banker:${CLAUDE_NAMES[name]}` : entry;
+  return Object.prototype.hasOwnProperty.call(CLAUDE_NAMES, name) ? `banker:${CLAUDE_NAMES[name]}` : entry;
 }
 
 // 이 턴에 아직 세지 않은 이름만 센다. far 는 기록 읽기 한도(시험이 낮춤): max 줄로 읽는 끝 부분, 그 밖은 farSkills 의 것.

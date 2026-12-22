@@ -2,6 +2,8 @@
 // and starts or stops a server. Pure Node, no network beyond the ready check on the URL it is given.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { dirname, resolve, win32 } from "node:path";
 import { EXCLUDE, Usage, git, lines, runDir, stamp } from "./me-git.mjs";
 
@@ -163,13 +165,20 @@ export function runMetrics(text, exit) {
 
 // ---- long-running servers -------------------------------------------------------------------------------------
 
-async function reachable(url) {
-  try {
-    await fetch(url, { signal: AbortSignal.timeout(2000) });
-    return true;
-  } catch {
-    return false;
-  }
+// Whether anything answers at url, within 2 seconds. node:http, not fetch: Node 16 has none, and a server that answered
+// was then taken for one that did not.
+function reachable(url) {
+  return new Promise((done) => {
+    try {
+      const u = new URL(url);
+      const req = (u.protocol === "https:" ? https : http).get(u, { agent: false }, (res) => { res.destroy(); done(true); });
+      const timer = setTimeout(() => req.destroy(new Error("timeout")), 2000);
+      req.on("error", () => done(false));
+      req.on("close", () => clearTimeout(timer));
+    } catch {
+      done(false);
+    }
+  });
 }
 
 async function waitReady(child, ready, waitS) {

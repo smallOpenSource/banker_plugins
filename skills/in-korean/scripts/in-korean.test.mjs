@@ -17,8 +17,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'in-korean.mjs');
 const root = mkdtempSync(join(tmpdir(), 'in-korean-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
-function place({ claude = true, codex = true, platform = process.platform } = {}) {
-  const d = join(root, `p${n++}`);
+function place({ claude = true, codex = true, platform = process.platform, name = 'p' } = {}) {
+  const d = join(root, `${name}${n++}`);
   const o = { claudeDir: join(d, 'claude'), codexDir: join(d, 'codex'), platform };
   if (claude) mkdirSync(o.claudeDir, { recursive: true });
   if (codex) mkdirSync(o.codexDir, { recursive: true });
@@ -304,9 +304,12 @@ test('on puts a copy of the check in the config folder, status shows a changed c
   }
 });
 
-test('Claude Code calls node from PATH (Git Bash and PowerShell both find it); Codex calls the node that ran on, by its full path', () => {
+test('Claude Code calls node from PATH (on Windows in a form Git Bash and PowerShell both run); Codex calls the node that ran on, by its full path', () => {
   const check = { script: '/home/u/.claude/banker-in-korean-check.mjs', node: '/opt/node/bin/node', rev: 'abc' };
   assert.equal(hookEntry('Stop', 'claude', 'win32', check).command, `node '${check.script}' --stop # ${MARK} rev=abc`);
+  for (const os of ['linux', 'darwin']) {
+    assert.equal(hookEntry('Stop', 'claude', os, check).command, `[ -f '${check.script}' ] || exit 0; node '${check.script}' --stop # ${MARK} rev=abc`);
+  }
   const cx = hookEntry('PreToolUse', 'codex', 'linux', check);
   assert.equal(cx.command, `[ -f '${check.script}' ] || exit 0; '/opt/node/bin/node' '${check.script}' --pre-tool # ${MARK} rev=abc`);
   assert.equal(cx.commandWindows, `if (Test-Path -LiteralPath '${check.script}') { & '/opt/node/bin/node' '${check.script}' --pre-tool } # ${MARK} rev=abc`);
@@ -339,17 +342,22 @@ function runCheck(shell, args, command, input, env) {
   return r.stdout.trim();
 }
 // Turns both runtimes on in a temp place and returns their check commands, the shells and a transcript with English narration.
+// The folder name has Korean and a space, as a Windows user folder can: the check commands carry the full path.
 function checkCommands(platform) {
-  const { d, o, settings, hooks } = place({ platform });
+  const { d, o, settings, hooks } = place({ platform, name: '홍 길동 ' });
   assert.equal(main(['on', '--runtime', 'claude'], o).code, 0);
   assert.equal(main(['on', '--runtime', 'codex'], o).code, 0);
   const t = join(d, 'transcript.jsonl');
   writeFileSync(t, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: ENGLISH_ANSWER }] } })}\n`);
   const of = (file, ev) => ours(json(file), ev)[0];
-  return { t, copy: join(o.codexDir, CHECK_FILE), claude: (ev) => of(settings, ev).command, codex: (ev) => of(hooks, ev) };
+  return { t, copy: join(o.codexDir, CHECK_FILE), claudeCopy: join(o.claudeDir, CHECK_FILE), claude: (ev) => of(settings, ev).command, codex: (ev) => of(hooks, ev) };
 }
 function assertChecks(go) {
-  assert.equal(JSON.parse(go('Stop', STOP_IN)).decision, 'block');
+  const out = JSON.parse(go('Stop', STOP_IN));
+  assert.equal(out.decision, 'block');
+  assert.match(out.reason, /한국어로 다시 써서/, 'the Korean came through the shell whole');
+  const mixed = '박스 세 대에서 전체 시험을 다시 돌려 모두 통과했습니다. Rocky Windows macOS release gate result PASS all';
+  assert.equal(go('Stop', JSON.stringify({ last_assistant_message: mixed })), '', 'the Korean went in through the shell whole');
   assert.equal(go('Stop', JSON.stringify({ last_assistant_message: ENGLISH_ANSWER, stop_hook_active: true })), '', 'never twice');
   assert.equal(go('Stop', JSON.stringify({ last_assistant_message: '모든 박스에서 통과했습니다.' })), '');
 }
@@ -359,8 +367,12 @@ test('the check commands run the copy in sh and bash (Codex and Claude Code on L
   const env = withNode(process.env);
   assertChecks((ev, input) => runCheck('sh', ['-c'], c.codex(ev).command, input, process.env));
   assertChecks((ev, input) => runCheck('bash', ['-c'], c.claude(ev), input, env));
+  // Without its copy a command ends before it reads its input, so these calls send none: a write to it could meet EPIPE.
   rmSync(c.copy);
-  assert.equal(runCheck('sh', ['-c'], c.codex('Stop').command, STOP_IN, process.env), '', 'a Codex session still holding the hook after off: no copy, no output, exit 0');
+  assert.equal(runCheck('sh', ['-c'], c.codex('Stop').command, '', process.env), '', 'a Codex session still holding the hook after off: no copy, no output, exit 0');
+  rmSync(c.claudeCopy);
+  for (const sh of ['sh', 'bash']) assert.equal(runCheck(sh, ['-c'], c.claude('Stop'), '', env), '', 'a settings.json shared with a PC that has no copy');
+  writeFileSync(c.claudeCopy, checkSource());
   writeFileSync(c.copy, checkSource());
   const pre = JSON.parse(runCheck('sh', ['-c'], c.codex('PreToolUse').command, PRE_IN(c.t), process.env));
   assert.equal(pre.hookSpecificOutput.hookEventName, 'PreToolUse');
@@ -374,7 +386,7 @@ test('the check commands run the copy in PowerShell (Codex on Windows, Claude Co
   assertChecks((ev, input) => ps(c.claude(ev), input, withNode(PSE.env)));
   assert.equal(JSON.parse(ps(c.codex('PreToolUse').commandWindows, PRE_IN(c.t), PSE.env)).hookSpecificOutput.hookEventName, 'PreToolUse');
   rmSync(c.copy);
-  assert.equal(ps(c.codex('Stop').commandWindows, STOP_IN, PSE.env), '', 'no copy, no output, exit 0');
+  assert.equal(ps(c.codex('Stop').commandWindows, '', PSE.env), '', 'no copy, no output, exit 0');
 });
 
 test('the Claude Code check commands run the copy in Git Bash', { skip: (!isWin && 'Git Bash is the Windows shell of Claude Code') || (!GIT_BASH && 'Git for Windows is not installed') }, () => {

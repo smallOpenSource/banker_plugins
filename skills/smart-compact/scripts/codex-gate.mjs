@@ -248,13 +248,30 @@ function loadHooks(file) {
   const kind = fileKind(file);
   if (kind === "missing") return { doc: { hooks: {} }, groups: [] };
   if (kind) return { why: kind };
-  const doc = readJson(file);
+  const { doc, why } = readHooksDoc(file);
+  if (why) return { why };
   if (!isObject(doc)) return { why: `${file} 이 JSON 객체가 아님` };
   if (doc.hooks === undefined) doc.hooks = {};
   if (!isObject(doc.hooks)) return { why: `${file} 의 hooks 가 객체가 아님` };
   const ups = doc.hooks.UserPromptSubmit;
   if (ups !== undefined && !Array.isArray(ups)) return { why: `${file} 의 UserPromptSubmit 이 배열이 아님` };
   return { doc, groups: ups || [] };
+}
+
+// { doc }: the parsed file, null when it is not JSON; { why }: it cannot be read. Another encoding (cp949) is refused: read as
+// UTF-8 its letters would become U+FFFD and be written back.
+function readHooksDoc(file) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(file));
+  } catch (e) {
+    return { why: e.code === "ERR_ENCODING_INVALID_ENCODED_DATA" ? `${file} 이 UTF-8 이 아님` : `${file} 을 읽지 못함(${e.code})` };
+  }
+  try {
+    return { doc: JSON.parse(text) };
+  } catch {
+    return { doc: null };
+  }
 }
 
 // "" for a regular file, "missing", or why the file cannot be used.

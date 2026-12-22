@@ -27,7 +27,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { HASH, commitBlock, findBlock, markers, planBlock } from "./marker-block.mjs";
 import { scan } from "./payload-scan.mjs";
 
@@ -480,7 +480,7 @@ function finish(o, r) {
   return { code: r.code, stdout: r.report ? textLines(r.report, r.code).join("\n") : "", stderr };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(real(process.argv[1])).href) {
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const r = run(process.argv.slice(2));
   if (r.stdout) process.stdout.write(`${r.stdout}\n`);
   if (r.stderr) process.stderr.write(`${r.stderr}\n`);

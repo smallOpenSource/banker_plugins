@@ -1,20 +1,26 @@
 #!/usr/bin/env node
 /*
- * banker wiki fallback: OMC 5.8.4's seven wiki tools (wiki_ingest, wiki_add, wiki_query, wiki_list, wiki_read,
- * wiki_delete, wiki_lint) without OMC, for a session whose OMC MCP server does not load. Zero deps, node >= 16.7.
+ * banker wiki fallback: OMC's seven wiki tools (wiki_ingest, wiki_add, wiki_query, wiki_list, wiki_read, wiki_delete,
+ * wiki_lint; 5.8.4's, with the page names of 5.29.1 too) without OMC, for a session whose OMC MCP server does not
+ * load. Zero deps, node >= 16.7.
  *
  * It writes the same .omc/wiki an OMC session writes, so the two can share it, even at the same time:
  *  - the folder OMC picks (src/lib/worktree-paths.ts: the session's git toplevel, OMC_STATE_DIR/<projectId>,
  *    a .omc-workspace marker, the outermost superproject, $HOME/.omc for a folder outside git), and the same refusals
  *    of a workingDirectory in another repository;
- *  - the page format, slugs, append-on-same-title merge, index.md and log.md (src/hooks/wiki/storage.ts, ingest.ts);
+ *  - the page format, append-on-same-title merge, index.md and log.md (src/hooks/wiki/storage.ts, ingest.ts);
+ *  - the file OMC has for a title. OMC up to 5.8 names a page by the ASCII part of its title ("JWT 정책" is jwt.md); newer
+ *    ones (seen in 5.27.0, 5.29.1) add a hash when that part does not tell the title (jwt-<16 hex>.md) and still find the
+ *    old name. pickPage finds a page under either name;
  *  - OMC's lock (<wiki>/.wiki-lock.lock, O_EXCL, {"pid","timestamp"}, 5 s wait at 50 ms, a lock over 30 s old whose
  *    pid is dead is reaped) and its atomic write (.<name>.tmp.<uuid>, mode 0600, fsync, rename, folder fsync);
  *  - the response text of src/tools/wiki-tools.ts, byte for byte, so a reader of OMC's answers reads these too.
  * Input limits are the tools' declared zod schema (title <= 200, content <= 50,000, tags <= 20 of <= 50, ...).
- * It differs from OMC on purpose in three places, each a stop with an error and no file changed:
+ * A new page gets the old name, which every OMC finds, and the hashed one only when another title has the old name.
+ * It differs from OMC on purpose in four more places, each a stop with an error and no file changed:
  *  - a page in the wiki has schemaVersion > 1 (a newer OMC format): ingest, add and delete do not write;
  *  - the page a title maps to exists but does not parse: OMC overwrites it (its body is lost), this does not;
+ *  - that page is not UTF-8: OMC writes it back with the bytes it could not read replaced, this does not;
  *  - wiki_delete of index.md, log.md or environment.md: OMC deletes it, this refuses.
  * After an ingest or add, when <wiki>/.obsidizer exists, each changed page goes through skills/obsidizer/obsidize.mjs
  * as hooks/obsidize-hook.mjs runs it (the hook watches MCP tool calls and `omx wiki` commands, never this script).
@@ -26,7 +32,7 @@
  * never reaped); a temporary file beside the target, then rename; OMX's simpler frontmatter reading (no BOM
  * removal, tags split on every comma); OMX's answers, which are JSON (pretty, or one line with --json, as
  * `omx wiki` prints them). No git, no .gitignore. The same inputs are checked against the same schema (OMX checks
- * none), and the same three stops hold (OMX itself refuses to delete its reserved files); wiki_refresh, OMX's eighth
+ * none), and the same stops hold (OMX itself refuses to delete its reserved files); wiki_refresh, OMX's eighth
  * tool, is not here.
  *
  * Usage: node wiki.mjs <tool> [--input '<json>' | --input-file <path>] [--json] [--profile=omc|omx]
@@ -663,11 +669,12 @@ function acquireLock(lockPath) {
 function ensureWikiDir(ctx) {
   if (!fs.existsSync(ctx.wikiDir)) fs.mkdirSync(ctx.wikiDir, { recursive: true });
   const ignore = path.join(ctx.omcRoot, '.gitignore');
-  const has = () => fs.existsSync(ignore) && fs.readFileSync(ignore, 'utf-8').includes('wiki/');
+  // latin1 keeps every byte: a .gitignore in another encoding (a cp949 comment) comes back as it was.
+  const has = () => fs.existsSync(ignore) && fs.readFileSync(ignore, 'latin1').includes('wiki/');
   try {
     if (!fs.existsSync(ignore)) return atomicWrite(ignore, 'wiki/\n');
-    const content = fs.readFileSync(ignore, 'utf-8');
-    if (!content.includes('wiki/')) atomicWrite(ignore, `${content.trimEnd()}\nwiki/\n`);
+    const content = fs.readFileSync(ignore, 'latin1');
+    if (!content.includes('wiki/')) atomicWrite(ignore, Buffer.from(`${content.replace(/[ \t\r\n\v\f]+$/, '')}\nwiki/\n`, 'latin1'));
   } catch (err) {
     // This runs before the lock, as in OMC: another writer may be making the same file. Its result is what is wanted.
     if (!has()) throw err;
@@ -689,7 +696,7 @@ function withOmcLock(ctx, fn) {
 
 // How the omc profile reads, names, writes and locks; the omx profile's is OMX_STORE.
 const OMC_STORE = {
-  owner: 'OMC', parse: parseFrontmatter, slug: titleToSlug, write: atomicWrite, ensure: ensureWikiDir, lock: withOmcLock,
+  owner: 'OMC', parse: parseFrontmatter, pick: pickPage, write: atomicWrite, ensure: ensureWikiDir, lock: withOmcLock,
   stopsBeforeLock: true,
 };
 
@@ -803,6 +810,11 @@ export function serializePage(page) {
   return `---\n${yaml}\n---\n${page.content}`;
 }
 
+const MAX_SLUG = 64;
+const TITLE_HASH = 16;
+const asciiBase = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const titleHash = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, TITLE_HASH);
+
 // The file name for a slug base, or a hash of the title when nothing is left of it.
 function slugFile(base, title) {
   if (base) return `${base}.md`;
@@ -811,8 +823,59 @@ function slugFile(base, title) {
   return `page-${Math.abs(hash).toString(16).padStart(8, '0')}.md`;
 }
 
+/** The name OMC up to 5.8 gives a title: its ASCII part. Different titles can share it. */
 export function titleToSlug(title) {
-  return slugFile(title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 64), title);
+  return slugFile(asciiBase(title).slice(0, MAX_SLUG), title);
+}
+
+const hashedName = (key) => `${asciiBase(key).slice(0, MAX_SLUG - TITLE_HASH - 1).replace(/-$/, '') || 'page'}-${titleHash(key)}.md`;
+
+/**
+ * The name newer OMC gives a title (titleToSlug of 5.27.0 and 5.29.1, src/hooks/wiki/storage.ts, MIT): the ASCII part
+ * when it says it all, else that part with a hash of all the words. Two titles with one name are the same title to it
+ * ("JWT" and "jwt!").
+ */
+export function titleKeyName(title) {
+  const base = asciiBase(title);
+  if (!base) return `page-${titleHash(title)}.md`;
+  const words = title.replace(/(?:[^\p{L}\p{M}\p{N}]\p{M}*)+/gu, '-').replace(/^-|-$/g, '').toLowerCase().normalize('NFC');
+  const mixed = /(?![a-z0-9])[\p{L}\p{N}]/u.test(words);
+  return !mixed && base.length <= MAX_SLUG ? `${base}.md` : hashedName(mixed ? words : base);
+}
+
+/** The names a page of this title can have: old (what every OMC finds) and hashed (when another title has the old one). */
+export function pageNames(title) {
+  const old = titleToSlug(title);
+  const key = titleKeyName(title);
+  return { old, key, hashed: key === old ? hashedName(asciiBase(title)) : key };
+}
+
+/**
+ * The file of a title, whether or not it is there yet. In this order:
+ *  - a reserved old name, or a Windows device name with no such page: the newer name (refused later if it is one too);
+ *  - the page under the old name, when it is of this title, or has no title and the title has only that name (as OMC);
+ *  - the page under the hashed name;
+ *  - no page: the old name. Also when the old name is taken by a page that does not parse (it may be this title's, so the
+ *    caller stops there); taken by another title, the hashed name.
+ */
+function pickPage(ctx, title, look = pageLook(ctx, ctx.wikiDir)) {
+  const { old, key, hashed } = pageNames(title);
+  if (RESERVED.has(old)) return key;
+  const there = process.platform === 'win32' && DEVICE_RE.test(old) ? null : look(old);
+  if (!there && DEVICE_RE.test(old)) return key;
+  if ((there?.title === '' && key === old) || (there?.title !== undefined && titleKeyName(there.title) === key)) return old;
+  if (look(hashed)) return hashed;
+  return there?.title !== undefined ? hashed : old;
+}
+
+// What is under a page name in dir: null for nothing, { title } for a page, {} for a file that does not parse.
+function pageLook(ctx, dir) {
+  return (filename) => {
+    const filePath = safeWikiPath(dir, filename);
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const page = readPage(ctx, filename, dir);
+    return page ? { title: page.frontmatter.title } : {};
+  };
 }
 
 // A Windows device name, alone or before an extension (con.md, nul.md, com1.md, lpt9.md): on Windows such a file opens
@@ -896,8 +959,9 @@ function appendLogUnsafe(ctx, entry) {
   const line = `## [${entry.timestamp}] ${entry.operation}\n`
     + `- **Pages:** ${entry.pagesAffected.join(', ') || 'none'}\n`
     + `- **Summary:** ${entry.summary}\n\n`;
-  const existing = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf-8') : '# Wiki Log\n\n';
-  ctx.p.write(logPath, existing + line);
+  // Bytes, not text: a log saved in another encoding keeps what it had.
+  const existing = fs.existsSync(logPath) ? fs.readFileSync(logPath) : Buffer.from('# Wiki Log\n\n');
+  ctx.p.write(logPath, Buffer.concat([existing, Buffer.from(line)]));
 }
 
 function withWikiLock(ctx, fn) {
@@ -926,10 +990,40 @@ function refuseNewerSchema(ctx) {
 // Operations (src/hooks/wiki/ingest.ts, query.ts, lint.ts)
 // ============================================================================
 
+const linkNames = (content) => [...new Set((content.match(/\[\[([^\]]+)\]\]/g) || []).map((m) => m.slice(2, -2).trim()))];
+
+// The file a [[name]] leads to. A name can also be a page's file name (page-43a9c84c): its title is another one then, so
+// with no page of that title the file by that name is taken.
+function linkTarget(ctx, name, look) {
+  const picked = ctx.p.pick(ctx, name, look);
+  if (ctx.p !== OMC_STORE || look(picked)) return picked;
+  const { old, key } = pageNames(name);
+  return key === old && look(old) ? old : picked;
+}
+
 function extractWikiLinks(ctx, content) {
-  const matches = content.match(/\[\[([^\]]+)\]\]/g);
-  if (!matches) return [];
-  return [...new Set(matches.map((m) => ctx.p.slug(m.slice(2, -2).trim())))];
+  const look = pageLook(ctx, ctx.wikiDir);
+  return [...new Set(linkNames(content).map((name) => linkTarget(ctx, name, look)))];
+}
+
+/**
+ * The links of a page as the files they lead to now. Links are stored as file names, so [[JWT 정책]] saved as one of the
+ * title's names may have its page under the other; the names in the text tell which title a stored link was. A stored
+ * link is left out only when it has no page and every title behind it has one (resolveStoredLinks of OMC 5.29.1, which
+ * looks from the old name only).
+ */
+function currentLinks(ctx, page, look) {
+  if (ctx.p !== OMC_STORE) return page.frontmatter.links;
+  const behind = new Map();
+  for (const name of linkNames(page.content)) {
+    const { old, key, hashed } = pageNames(name);
+    for (const file of new Set([old, key, hashed, ...(asciiBase(name) ? [] : ['.md'])])) behind.set(file, [...(behind.get(file) || []), name]);
+  }
+  return [...new Set(page.frontmatter.links.flatMap((link) => {
+    const names = behind.get(link) || [];
+    const moved = names.map((name) => linkTarget(ctx, name, look)).filter((file) => file !== link && look(file));
+    return names.length > 0 && moved.length === names.length && !look(link) ? moved : [link, ...moved];
+  }))];
 }
 
 function createPage(ctx, slug, input, now) {
@@ -968,12 +1062,25 @@ function mergePage(ctx, existing, input, now) {
   };
 }
 
-// Deliberate difference: OMC takes a page it cannot parse for no page and writes a new one over it.
+// Deliberate differences: OMC takes a page it cannot parse for no page and writes a new one over it, and writes a page
+// that is not UTF-8 (saved as cp949 by an editor) back with U+FFFD for what it could not read.
 function refuseUnparsable(ctx, slug, existing) {
   const filePath = safeWikiPath(ctx.wikiDir, slug);
+  if (existing && !isUtf8(fs.readFileSync(filePath))) {
+    throw new Error(`Existing wiki page ${slug} is not UTF-8, so it was not overwritten; save it as UTF-8 first.`);
+  }
   if (!existing && filePath && fs.existsSync(filePath)) {
     throw new Error(`Existing wiki page ${slug} has no readable frontmatter, so it was not overwritten; `
       + 'fix or remove it first.');
+  }
+}
+
+function isUtf8(bytes) {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -982,18 +1089,23 @@ function refuseUnparsable(ctx, slug, existing) {
 function ingestTarget(ctx, slug) {
   if (RESERVED.has(slug)) throw new Error(`Cannot write to reserved wiki file: ${slug}`);
   refuseNewerSchema(ctx);
+  const filePath = safeWikiPath(ctx.wikiDir, slug);
+  // Seen before the read: before the lock another session may publish this page right after it, and that one is not unparsable.
+  const wasThere = Boolean(filePath) && fs.existsSync(filePath);
   const existing = readPage(ctx, slug, ctx.wikiDir);
-  refuseUnparsable(ctx, slug, existing);
+  if (existing || wasThere) refuseUnparsable(ctx, slug, existing);
   if (!existing) refuseDeviceName(slug);
   return existing;
 }
 
 function ingestKnowledge(ctx, input) {
-  const slug = refuseDeviceName(ctx.p.slug(input.title), { creating: false });
+  const pick = () => refuseDeviceName(ctx.p.pick(ctx, input.title), { creating: false });
   const now = new Date().toISOString();
   const result = { created: [], updated: [], totalAffected: 0 };
-  if (ctx.p.stopsBeforeLock) ingestTarget(ctx, slug);
+  if (ctx.p.stopsBeforeLock) ingestTarget(ctx, pick());
+  else pick();
   withWikiLock(ctx, () => {
+    const slug = pick(); // in the lock: another session may have made a page of this title, or taken its name, since
     const existing = ingestTarget(ctx, slug);
     writePageUnsafe(ctx, existing ? mergePage(ctx, existing, input, now) : createPage(ctx, slug, input, now));
     (existing ? result.updated : result.created).push(slug);
@@ -1082,8 +1194,8 @@ function queryWiki(ctx, queryText, options) {
   return limited;
 }
 
-function pageIssues(page, incoming, filenames, now) {
-  const { title, updated, links, confidence } = page.frontmatter;
+function pageIssues(page, links, incoming, filenames, now) {
+  const { title, updated, confidence } = page.frontmatter;
   const issue = (severity, type, message) => ({ page: page.filename, severity, type, message });
   const issues = [];
   if (!incoming.has(page.filename) || incoming.get(page.filename).size === 0) {
@@ -1136,15 +1248,17 @@ function structuralContradictions(pages) {
 function lintWiki(ctx) {
   const pages = readAllPages(ctx);
   const filenames = new Set(pages.map((p) => p.filename));
+  const titles = new Map(pages.map((p) => [p.filename, { title: p.frontmatter.title }]));
+  const linksOf = new Map(pages.map((p) => [p.filename, currentLinks(ctx, p, (f) => titles.get(f) ?? null)]));
   const incoming = new Map();
   for (const page of pages) {
-    for (const link of page.frontmatter.links) {
+    for (const link of linksOf.get(page.filename)) {
       if (!incoming.has(link)) incoming.set(link, new Set());
       incoming.get(link).add(page.filename);
     }
   }
   const now = Date.now();
-  const issues = [...pages.flatMap((p) => pageIssues(p, incoming, filenames, now)), ...structuralContradictions(pages)];
+  const issues = [...pages.flatMap((p) => pageIssues(p, linksOf.get(p.filename), incoming, filenames, now)), ...structuralContradictions(pages)];
   const count = (type) => issues.filter((i) => i.type === type).length;
   const stats = {
     totalPages: pages.length, orphanCount: count('orphan'), staleCount: count('stale'), brokenRefCount: count('broken-ref'),
@@ -1177,7 +1291,7 @@ function toolIngest(ctx, a) {
 }
 
 function toolAdd(ctx, a) {
-  const slug = refuseDeviceName(titleToSlug(a.title), { creating: false });
+  const slug = refuseDeviceName(pickPage(ctx, a.title), { creating: false });
   if (readPage(ctx, slug)) {
     return failure(`Page "${slug}" already exists. Use wiki_ingest to merge content into it, or wiki_delete to remove it first.`);
   }
@@ -1224,11 +1338,12 @@ function toolRead(ctx, a) {
   const page = readPage(ctx, filename);
   if (!page) return failure(`Wiki page not found: ${filename}`);
   const fm = page.frontmatter;
+  const links = currentLinks(ctx, page, pageLook(ctx, ctx.readDir));
   const header = [
     `## ${fm.title}`,
     `**Category:** ${fm.category} | **Confidence:** ${fm.confidence} | **Updated:** ${fm.updated}`,
     `**Tags:** ${fm.tags.join(', ')}`,
-    fm.links.length > 0 ? `**Links:** ${fm.links.join(', ')}` : '',
+    links.length > 0 ? `**Links:** ${links.join(', ')}` : '',
     fm.sources.length > 0 ? `**Sources:** ${fm.sources.join(', ')}` : '',
     '',
   ].filter(Boolean).join('\n');
@@ -1510,7 +1625,7 @@ function withOmxLock(ctx, fn) {
 }
 
 const OMX_STORE = {
-  owner: 'OMX', parse: omxParseFrontmatter, slug: omxTitleToSlug, write: omxAtomicWrite, ensure: omxEnsureWikiDir, lock: withOmxLock,
+  owner: 'OMX', parse: omxParseFrontmatter, pick: (ctx, title) => omxTitleToSlug(title), write: omxAtomicWrite, ensure: omxEnsureWikiDir, lock: withOmxLock,
 };
 
 // The tools' answers: OMX's server puts JSON.stringify(data, null, 2) in its text, and `omx wiki` prints that

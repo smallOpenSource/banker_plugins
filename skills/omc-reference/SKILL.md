@@ -8,7 +8,7 @@ user-invocable: false
 
 Use this built-in reference when you need detailed agent/tool/skill catalog information that does not need to live in every `CLAUDE.md` / `AGENTS.md` session.
 
-**런타임 — 이 문서는 양 런타임 카탈로그를 병기한다.** Claude Code는 **OMC(oh-my-claudecode)**, Codex CLI는 대응 프레임워크 **OMX(oh-my-codex)** 를 쓴다. 아래 §Agent Catalog ~ §Commit Protocol 은 **OMC(Claude) 5.6.1** 기준이고, 말미의 **§OMX (Codex) Catalog** 에 OMX 대응 카탈로그를 실측 정리했다. 이름이 대체로 대응하나 1:1은 아닐 수 있으니 설치 환경(`~/.claude` ↔ `~/.codex`) 기준으로 확인하라. **OMC 5.0.0 은 워크플로 17개를 별칭 없이 삭제했다**(§Retired in OMC 5). 삭제된 이름을 부르면 실패한다.
+**런타임 — 이 문서는 양 런타임 카탈로그를 병기한다.** Claude Code는 **OMC(oh-my-claudecode)**, Codex CLI는 대응 프레임워크 **OMX(oh-my-codex)** 를 쓴다. 아래 §Agent Catalog ~ §Commit Protocol 은 **OMC(Claude) 5.29.1** 기준이고(에이전트 모델은 판마다 다를 수 있음. 설치된 판의 `agents/<이름>.md` 의 `model:` 이 기준), 말미의 **§OMX (Codex) Catalog** 에 OMX 대응 카탈로그를 실측 정리했다. 이름이 대체로 대응하나 1:1은 아닐 수 있으니 설치 환경(`~/.claude` ↔ `~/.codex`) 기준으로 확인하라. **OMC 5.0.0 은 워크플로 17개를 별칭 없이 삭제했다**(§Retired in OMC 5). 삭제된 이름을 부르면 실패한다.
 
 ## Agent Catalog
 
@@ -22,7 +22,7 @@ Prefix: `oh-my-claudecode:`. See `agents/*.md` for full prompts.
 - `executor` (sonnet) — implementation and refactoring
 - `verifier` (sonnet) — completion evidence and validation
 - `tracer` (sonnet) — trace gathering and evidence capture
-- `security-reviewer` (opus) — trust boundaries and vulnerabilities
+- `security-reviewer` (sonnet; opus up to 5.8.10) — trust boundaries and vulnerabilities
 - `code-reviewer` (opus) — comprehensive code review
 - `test-engineer` (sonnet) — testing strategy and regression coverage
 - `designer` (sonnet) — UX and interaction design
@@ -79,7 +79,7 @@ The session model chosen with `/model` drives only the main loop; delegated agen
 
 ## Skills Registry
 
-Invoke built-in workflows via `/oh-my-claudecode:<name>` (OMC 5.6.1).
+Invoke built-in workflows via `/oh-my-claudecode:<name>` (OMC 5.29.1).
 
 ### Canonical workflows (Tier-0)
 - `plan` → `execute` → `review` → `verify` — plan, build, review, verify. As plugin skills they are `/oh-my-claudecode:plan` and `/oh-my-claudecode:review`; a standalone install (`omc setup` copying skills into `~/.claude/skills/`) names them `omc-plan` and `omc-review`, because the bare names collide with Claude Code's own `/plan` and `/review`
@@ -108,6 +108,14 @@ Invoke built-in workflows via `/oh-my-claudecode:<name>` (OMC 5.6.1).
 
 ### Utility skills
 - `ask`, `cancel`, `remember`, `skillify`, `skill`, `wiki`, `omc-setup`, `omc-doctor`, `hud`, `project-session-manager` (alias `psm`), `configure-notifications`
+
+### More skills in 5.29.1
+Names only; read a skill's own description before calling it. Versions up to 5.8.10 may lack them.
+- Debug, CI and review: `fix-ci`, `fix-merge-conflicts`, `get-pr-comments`, `babysit`, `interrogate`, `blast-radius`, `co-change`, `actions-audit`, `repo-health`, `agent-quality`, `design-audit`, `benchmark-checklist`, `architect`, `arena`
+- Method: `sdd`, `principles`, `statechart`, `typescript-best-practices`, `hillclimb`, `reframe`, `figure-it-out`, `sharpen`, `correct`, `guard`, `create-verification-skill`, `maintain-verification-skill`, `create-formal-verification-skill`, `maintain-formal-verification-skill`
+- Explain and write: `how`, `why`, `teach`, `learn-codebase`, `in-your-own-words`, `technical-writing`, `doc-delivery`, `doc-sync`, `show-me-your-work`, `ketchup`, `ketchup-video`, `video-pipeline`, `bro`
+- Work tracking: `task-list`, `standup`, `what-did-i-get-done`, `goal-draft`, `pr-program`, `plan-clusters`, `stacked-delivery`, `handoff`, `session-flow`, `beads`, `recall`, `reflect`, `km`, `pathfinder`
+- Delivery and setup: `blue-green-deploy`, `release-watch`, `whats-new`, `accounts`, `models`, `personal-mode`, `agent-topology`, `bot-webhook-ui`, `data-analysis`, `screenpipe`
 
 ### Retired in OMC 5 (removed, no alias)
 
@@ -180,23 +188,40 @@ Not-tested: End-to-end plugin marketplace install in a fresh Claude profile
 
 **런타임:** oh-my-codex(OMX), Codex CLI. 설치/점검 `omx setup` · `omx doctor`. 스킬은
 `~/.codex/skills/<name>/SKILL.md`(**dir == frontmatter name**)를 자동탐색. 실측 기준 oh-my-codex
-0.20.2 패키지 — `omx setup` 이 까는 묶음은 그 일부일 수 있고 버전에 따라 목록이 바뀌니 설치 환경에서 확인.
-OMX 는 OMC 5 와 달리 `ultraqa`·`ultrawork`·`swarm`·`pipeline` 을 아직 제공한다.
+0.22.11 패키지 — `omx setup` 이 까는 묶음은 그 일부일 수 있고 버전에 따라 목록이 바뀌니 설치 환경에서 확인.
+`omx setup --plugin` 으로 설치하면 스킬은 `~/.codex/plugins/cache/oh-my-codex-local/oh-my-codex/<판>/skills/<name>/SKILL.md` 에만 있고 `~/.codex/skills/`, `~/.codex/prompts/` 는 비어 있다.
+OMC 5 와 달리 `ultraqa` 는 아직 있고, `ralph`·`ultrawork`·`pipeline`·`swarm` 은 OMX 에서도 없어졌다(아래 표).
 
 ### OMX Agent Prompts
-`~/.codex/prompts/*.md` (OMX 오케스트레이션이 사용). OMC 에이전트에 대응 + Codex 확장:
+`~/.codex/prompts/*.md`, 하위 에이전트 정의는 `~/.codex/agents/*.toml` (OMX 오케스트레이션이 사용, 0.22.11 기준. `--plugin` 설치에는 `agents/*.toml` 만 있음). OMC 에이전트에 대응 + Codex 확장:
 - 대응: `analyst` · `architect` · `critic` · `debugger` · `executor` · `verifier` · `explore` · `planner` · `git-master` · `designer` · `qa-tester` · `security-reviewer` · `test-engineer` · `writer` · `code-reviewer` · `code-simplifier`
-- 확장: `vision` · `researcher` · `ux-researcher` · `product-manager` · `product-analyst` · `information-architect` · `dependency-expert` · `api-reviewer` · `performance-reviewer` · `quality-reviewer` · `quality-strategist` · `style-reviewer` · `scholastic` · `team-orchestrator` · `team-executor` · `build-fixer` · `explore-harness` · `sisyphus-lite` · `prometheus-strict-{metis,momus,oracle}`
+- 확장: `vision` · `researcher` · `ux-researcher` · `product-manager` · `product-analyst` · `information-architect` · `dependency-expert` · `api-reviewer` · `performance-reviewer` · `quality-reviewer` · `quality-strategist` · `style-reviewer` · `team-orchestrator` · `team-executor` · `build-fixer` · `explore-harness`
 
 ### OMX Skills Registry
 `$<name>` 로 호출:
-- **오케스트레이션**: `ralph` · `ralplan` · `plan` · `ultraqa` · `ultrawork` · `ultragoal` · `autopilot` · `team` · `swarm` · `pipeline` · `tdd` · `ai-slop-cleaner` · `visual-ralph` · `visual-verdict` · `ralph-init` · `cancel`
-- **리서치/분석**: `autoresearch` · `autoresearch-goal` · `best-practice-research` · `deepsearch` · `analyze` · `trace`
-- **자문/리뷰**: `ask`(로컬 Claude/Gemini 자문 통합 진입점; 구 `ask-claude`·`ask-gemini` 스킬도 병존) · `review` · `code-review` · `security-review`
-- **셋업/유틸**: `omx-setup` · `doctor` · `hud` · `wiki` · `note` · `skill` · `help` · `configure-notifications` · `ecomode` · `design` · `frontend-ui-ux` · `web-clone` · `build-fix` · `git-master` · `performance-goal` · `prometheus-strict` · `deep-interview` · `worker`
+- **오케스트레이션**: `ralplan` · `plan` · `ultraqa` · `ultragoal` · `autopilot` · `team` · `ai-slop-cleaner` · `visual-ralph` · `deep-interview` · `cancel` · `worker`
+- **리서치/분석**: `autoresearch` · `best-practice-research` · `analyze`
+- **자문/리뷰**: `ask`(로컬 Claude/Gemini 자문 통합 진입점) · `code-review`
+- **셋업/유틸**: `omx-setup` · `doctor` · `hud` · `wiki` · `skill` · `configure-notifications` · `design` · `git-master` · `performance-goal`
+
+OMX 0.22.11 에서 없어진 스킬. 이름을 불러도 안내 글만 나오거나 스킬이 없다:
+
+| 없어진 이름 | 대신 |
+|---|---|
+| `ralph`, `ralph-init` | banker `ralph`(npm 길 `$banker-ralph`, 플러그인 길 `$banker:ralph`) 또는 `$ultragoal`. `omx ralph` CLI 는 남아 있음 |
+| `ultrawork`, `swarm`, `ecomode` | `$team` |
+| `pipeline`, `prometheus-strict` | `$plan` |
+| `autoresearch-goal` | `$autoresearch` |
+| `deepsearch` | `$analyze` |
+| `review`, `security-review` | `$code-review`(보안 검토는 `security-reviewer` 프롬프트) |
+| `visual-verdict`, `web-clone` | `$visual-ralph` |
+| `frontend-ui-ux` | `$design` |
+| `ask-claude`, `ask-gemini` | `$ask` |
+| `help` | `$omx-setup` 이나 `omx doctor` |
+| `tdd`, `trace`, `note`, `build-fix` | 대체 스킬 없음 |
 
 ### OMX Interfaces
-- **스킬**: `~/.codex/skills/<name>/`(dir==name). **커맨드/프롬프트**: `~/.codex/prompts/<name>.md`(스킬 목록과 별개 표면).
+- **스킬**: `~/.codex/skills/<name>/`(dir==name. `--plugin` 설치는 위의 plugins/cache 경로). **커맨드/프롬프트**: `~/.codex/prompts/<name>.md`(스킬 목록과 별개 표면).
 - **외부 LLM**: `$ask`(로컬 Claude/Gemini CLI 자문).
 - **MCP**: `codex mcp add <NAME> (--url <URL> | -- <COMMAND>...)`.
 - **`/copy` 등 슬래시 명령은 Codex TUI 내장**(컴파일 바이너리 — `~/.codex/skills`·`prompts`·`--help` 목록엔 안 뜸).

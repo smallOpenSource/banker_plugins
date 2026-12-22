@@ -23,7 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { HASH, commitBlock, markers, planBlock } from "./marker-block.mjs";
 import * as tc from "./tmux-config.mjs";
 import { appRows } from "./app-notes.mjs";
@@ -282,7 +282,7 @@ const real = (p) => {
   }
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(real(process.argv[1])).href) {
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const r = run(process.argv.slice(2));
   if (r.stdout) process.stdout.write(`${r.stdout}\n`);
   if (r.stderr) process.stderr.write(`${r.stderr}\n`);

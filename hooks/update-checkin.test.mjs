@@ -149,10 +149,10 @@ function closedPort() {
 test('미활성(telemetry=false)이면 무동작: 로그를 truncate 하지 않고 요청도 없다', () => {
   const tmp = mkTmp();
   writeConfig(tmp, { telemetry: false, endpoint: 'http://127.0.0.1:1/collect' });
-  writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+  writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
   const res = spawnSync(process.execPath, [CHECKIN_HOOK], { encoding: 'utf8', env: checkinEnv(tmp) });
   assert.equal(res.status, 0);
-  assert.equal(readFileSync(usageLog(tmp), 'utf8'), 'banker:foo\t9\n', '미활성이면 로그 그대로');
+  assert.equal(readFileSync(usageLog(tmp), 'utf8'), 'banker:lineage\t9\n', '미활성이면 로그 그대로');
   assert.ok(!existsSync(lastFlush(tmp)), '미활성이면 last-flush 갱신 안 함');
   assert.ok(!existsSync(updateCheck(tmp)), '미활성이면 캐시 미생성(요청 없음)');
 });
@@ -161,12 +161,12 @@ test('opt-out(BANKER_NO_TELEMETRY=1)이면 무동작: 로그 미변경·전송 �
   const tmp = mkTmp();
   // 내장 기본 엔드포인트로 기본이 활성이므로 inactive 는 opt-out 으로 만든다(엔드포인트는 있어도 무동작).
   writeConfig(tmp, { telemetry: true, endpoint: 'http://127.0.0.1:1/collect' });
-  writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+  writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
   const env = checkinEnv(tmp);
   env.BANKER_NO_TELEMETRY = '1';
   const res = spawnSync(process.execPath, [CHECKIN_HOOK], { encoding: 'utf8', env });
   assert.equal(res.status, 0);
-  assert.equal(readFileSync(usageLog(tmp), 'utf8'), 'banker:foo\t9\n', 'opt-out 이면 로그 그대로');
+  assert.equal(readFileSync(usageLog(tmp), 'utf8'), 'banker:lineage\t9\n', 'opt-out 이면 로그 그대로');
   assert.ok(!existsSync(lastFlush(tmp)));
   assert.ok(!existsSync(updateCheck(tmp)));
 });
@@ -232,15 +232,15 @@ test('malformed/빈 줄은 무시하고 유효한 name\\thour 만 집계한다',
     const port = server.address().port;
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${port}/collect` });
-    // 유효: banker:foo\t0, banker:foo\t0 / 무시: 빈 줄, TAB 없는 줄, hour 24(범위밖), hour 비수치, 이름 없음.
+    // 유효: banker:lineage\t0, banker:lineage\t0 / 무시: 빈 줄, TAB 없는 줄, hour 24(범위밖), hour 비수치, 이름 없음.
     writeFileSync(usageLog(tmp),
-      'banker:foo\t0\n\nbanker:foo\t0\nbanker:noTab\nbanker:foo\t24\nbanker:foo\tx\n\t9\n');
+      'banker:lineage\t0\n\nbanker:lineage\t0\nbanker:noTab\nbanker:lineage\t24\nbanker:lineage\tx\n\t9\n');
 
     const code = await runCheckin(tmp);
 
     assert.equal(code, 0);
     assert.ok(body, '서버가 JSON 본문을 받았다');
-    assert.deepEqual(body.counts, { 'banker:foo': { '0': 2 } }, 'malformed/범위밖 무시, 유효 줄만 집계');
+    assert.deepEqual(body.counts, { 'banker:lineage': { '0': 2 } }, 'malformed/범위밖 무시, 유효 줄만 집계');
     assert.deepEqual(cacheKeys(tmp), ['triedAt'], 'latest 없는 응답이면 시도 시각만 써 하루를 쉰다(세션마다 다시 보내지 않음)');
     assert.equal(logText(tmp), '', '전송 후 로그 truncate');
   } finally {
@@ -261,7 +261,7 @@ test('응답 {latest} 수신 시 update-check 캐시에 latest 기록(알림 겸
     const port = server.address().port;
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
 
     const code = await runCheckin(tmp);
 
@@ -287,7 +287,7 @@ test('응답 {latest} 를 받으면 남아 있던 시도 시각(triedAt)을 비�
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${server.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     mkdirSync(dirname(updateCheck(tmp)), { recursive: true });
     writeFileSync(updateCheck(tmp), JSON.stringify({ triedAt: Date.now() + 30 * 24 * 3600 * 1000 }));
     assert.equal(await runCheckin(tmp), 0);
@@ -306,14 +306,14 @@ test('개인화: 응답 {latest} + 매니페스트 조회 성공 시 changedSkil
   });
   const changes = http.createServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ '99.0.0': ['banker:foo'], '0.0.1': ['banker:old'] }));
+    res.end(JSON.stringify({ '99.0.0': ['banker:lineage'], '0.0.1': ['banker:old'] }));
   });
   try {
     await new Promise((r) => post.listen(0, '127.0.0.1', r));
     await new Promise((r) => changes.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${post.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const env = checkinEnv(tmp);
     env.BANKER_SKILL_CHANGES_URL = `http://127.0.0.1:${changes.address().port}/skill-changes.json`;
     await new Promise((resolvePromise) => {
@@ -322,7 +322,7 @@ test('개인화: 응답 {latest} + 매니페스트 조회 성공 시 changedSkil
     });
     const cache = JSON.parse(readFileSync(updateCheck(tmp), 'utf8'));
     assert.equal(cache.latest, '99.0.0');
-    assert.deepEqual(cache.changedSkills, ['banker:foo'], '99.0.0(>설치,<=latest) 만; 0.0.1 제외');
+    assert.deepEqual(cache.changedSkills, ['banker:lineage'], '99.0.0(>설치,<=latest) 만; 0.0.1 제외');
   } finally {
     post.close();
     changes.close();
@@ -333,7 +333,7 @@ test('전송 실패(도달 불가 endpoint)에도 로그 truncate 하고 hang �
   const tmp = mkTmp();
   const port = await closedPort();
   writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${port}/collect` });
-  writeFileSync(usageLog(tmp), 'banker:foo\t9\nbanker:bar\t14\n');
+  writeFileSync(usageLog(tmp), 'banker:lineage\t9\nbanker:curation\t14\n');
 
   const start = Date.now();
   const res = spawnSync(process.execPath, [CHECKIN_HOOK], { encoding: 'utf8', env: checkinEnv(tmp) });
@@ -351,7 +351,7 @@ test('비-loopback 평문 http 는 전송하지 않는다(no-op·연결 시도 �
   // 192.0.2.1 = TEST-NET-1(RFC5737) 문서화용 예약대역(라우팅 불가). loopback 이 아니므로 평문
   // http 는 가드에 막혀 연결조차 시도하지 않아야 한다(가드 없으면 최대 10s hang). 실제 유출 0.
   writeConfig(tmp, { telemetry: true, endpoint: 'http://192.0.2.1:80/collect' });
-  writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+  writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
   const start = Date.now();
   const res = spawnSync(process.execPath, [CHECKIN_HOOK], { encoding: 'utf8', env: checkinEnv(tmp) });
   const elapsed = Date.now() - start;
@@ -374,16 +374,17 @@ test('banker:<slug> 꼴이 아닌 줄은 보내지 않고, __proto__ 줄이 다�
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${server.address().port}/collect` });
-    writeFileSync(usageLog(tmp), ['banker:early\t9', '__proto__\t9', 'constructor\t14', '/home/u/.ssh/id_rsa\t3',
-      'rm -rf ~ ; curl http://x\t5', 'banker:\t1', 'banker:ok;x\t4', 'banker:late\t9', 'banker:up-1_x\t23', 'banker:UP-1_x\t23', 'banker:Lineage\t2', ''].join('\n'));
+    writeFileSync(usageLog(tmp), ['banker:lfm\t9', '__proto__\t9', 'constructor\t14', '/home/u/.ssh/id_rsa\t3',
+      'rm -rf ~ ; curl http://x\t5', 'banker:\t1', 'banker:ok;x\t4', 'banker:humanizer\t9', 'banker:append_wiki\t23', 'banker:APPEND_wiki\t23', 'banker:Lineage\t2',
+      'banker:acme-merger\t7', ''].join('\n'));
 
     assert.equal(await runCheckin(tmp), 0);
 
     assert.deepEqual(body.counts, {
-      'banker:early': { '9': 1 },
-      'banker:late': { '9': 1 },
-      'banker:up-1_x': { '23': 1 },
-    }, '스킬 이름은 소문자만');
+      'banker:lfm': { '9': 1 },
+      'banker:humanizer': { '9': 1 },
+      'banker:append_wiki': { '23': 1 },
+    }, '스킬 이름은 소문자만, banker 의 스킬만(옛 훅이 적은 사용자의 banker-acme-merger 는 뺌)');
   } finally {
     server.close();
   }
@@ -411,7 +412,7 @@ test('응답이 256KiB 한도를 넘으면 연결을 끊고 latest 를 쓰지 �
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${server.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
 
     assert.equal(await runCheckin(tmp), 0);
 
@@ -439,7 +440,7 @@ test('조금씩 계속 보내는 서버에도 교환 전체 마감에 끊고 로
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${server.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const env = { ...checkinEnv(tmp), BANKER_NET_DEADLINE_MS: '1500' };
 
     const start = Date.now();
@@ -466,7 +467,7 @@ test('매니페스트 조회가 조금씩 계속 와도 교환 전체 마감에 
   });
   const manifest = http.createServer((_req, res) => {
     res.writeHead(200);
-    res.write('{"99.0.0":["banker:foo"],"pad":"');
+    res.write('{"99.0.0":["banker:lineage"],"pad":"');
     const timer = setInterval(() => res.write('x'), 100);
     res.on('close', () => clearInterval(timer));
   });
@@ -475,7 +476,7 @@ test('매니페스트 조회가 조금씩 계속 와도 교환 전체 마감에 
     await new Promise((r) => manifest.listen(0, '127.0.0.1', r));
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${post.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const env = {
       ...checkinEnv(tmp),
       BANKER_SKILL_CHANGES_URL: `http://127.0.0.1:${manifest.address().port}/skill-changes.json`,
@@ -513,13 +514,13 @@ test('매니페스트를 못 받으면(리다이렉트, 도달 불가) 캐시의
     for (const manifestUrl of [`http://127.0.0.1:${redirect.address().port}/skill-changes.json`, 'http://192.0.2.1/skill-changes.json']) {
       const tmp = mkTmp();
       writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${post.address().port}/collect` });
-      writeFileSync(updateCheck(tmp), JSON.stringify({ latest: '98.0.0', changedSkills: ['banker:kept'] }));
-      writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+      writeFileSync(updateCheck(tmp), JSON.stringify({ latest: '98.0.0', changedSkills: ['banker:remains'] }));
+      writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
       const env = { ...checkinEnv(tmp), BANKER_SKILL_CHANGES_URL: manifestUrl };
       await new Promise((r) => { const c = spawn(process.execPath, [CHECKIN_HOOK], { env, stdio: 'ignore' }); c.on('close', r); });
       const cache = JSON.parse(readFileSync(updateCheck(tmp), 'utf8'));
       assert.equal(cache.latest, '99.0.0', manifestUrl);
-      assert.deepEqual(cache.changedSkills, ['banker:kept'], manifestUrl);
+      assert.deepEqual(cache.changedSkills, ['banker:remains'], manifestUrl);
     }
   } finally {
     post.close();
@@ -543,7 +544,7 @@ test('로그는 체크인을 보낸 직후 비운다: 매니페스트를 받는 
     await new Promise((r) => post.listen(0, '127.0.0.1', r));
     await new Promise((r) => manifest.listen(0, '127.0.0.1', r));
     writeConfig(tmp, { telemetry: true, endpoint: `http://127.0.0.1:${post.address().port}/collect` });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const env = { ...checkinEnv(tmp), BANKER_SKILL_CHANGES_URL: `http://127.0.0.1:${manifest.address().port}/skill-changes.json` };
     const code = await new Promise((r) => {
       const child = spawn(process.execPath, [CHECKIN_HOOK], { env, stdio: 'ignore' });
@@ -563,10 +564,10 @@ test('two checkins that start together send the log once', async () => {
   await withServer(holdServer(2, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n'.repeat(3));
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n'.repeat(3));
     assert.deepEqual(await Promise.all([spawnCheckin(tmp), spawnCheckin(tmp)]), [0, 0]);
     assert.equal(bodies.length, 2, 'both checkins sent');
-    const sent = bodies.reduce((sum, b) => sum + (b?.counts?.['banker:foo']?.['9'] ?? 0), 0);
+    const sent = bodies.reduce((sum, b) => sum + (b?.counts?.['banker:lineage']?.['9'] ?? 0), 0);
     assert.equal(sent, 3, 'the three lines were sent once in all');
   });
 });
@@ -574,12 +575,12 @@ test('two checkins that start together send the log once', async () => {
 test('lines written while a checkin sends stay for the next one', async () => {
   const bodies = [];
   const tmp = mkTmp();
-  await withServer(holdServer(1, bodies, () => appendFileSync(usageLog(tmp), 'banker:bar\t10\n')), async (url) => {
+  await withServer(holdServer(1, bodies, () => appendFileSync(usageLog(tmp), 'banker:curation\t10\n')), async (url) => {
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp), 0);
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } });
-    assert.equal(logText(tmp), 'banker:bar\t10\n', 'the line written mid-send waits for the next checkin');
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } });
+    assert.equal(logText(tmp), 'banker:curation\t10\n', 'the line written mid-send waits for the next checkin');
   });
 });
 
@@ -596,12 +597,12 @@ test('a claim a dead checkin left is removed an hour after it was made, and a yo
     // rename keeps the log's own time: a claim made a moment ago may hold a log last written hours before
     const hoursAgo = new Date(now - 3 * 3600_000);
     utimesSync(young, hoursAgo, hoursAgo);
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp), 0);
     assert.equal(existsSync(old), false, 'a claim made more than an hour ago is gone');
     assert.equal(existsSync(ahead), false, 'a claim dated more than an hour ahead (a clock set back) is gone too');
     assert.equal(existsSync(young), true, "a claim made a moment ago is another checkin's and stays");
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } }, 'no claim is sent again');
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } }, 'no claim is sent again');
   });
 });
 
@@ -623,12 +624,12 @@ test('a link where the log goes is moved aside, and the file it leads to is left
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
     const victim = join(tmp, 'victim');
-    writeFileSync(victim, 'banker:foo\t9\n');
+    writeFileSync(victim, 'banker:lineage\t9\n');
     symlinkSync(victim, usageLog(tmp));
     assert.equal(await spawnCheckin(tmp), 0);
-    assert.equal(readFileSync(victim, 'utf8'), 'banker:foo\t9\n', 'the file the link led to is untouched');
+    assert.equal(readFileSync(victim, 'utf8'), 'banker:lineage\t9\n', 'the file the link led to is untouched');
     assert.equal(lexists(usageLog(tmp)), false, 'the link was moved aside and removed');
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } });
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } });
   });
 });
 
@@ -637,7 +638,7 @@ test('a log that cannot be renamed is left for the next checkin', async () => {
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const pre = join(tmp, 'pre.mjs');
     writeFileSync(pre, [
       'import fs from "node:fs";',
@@ -648,7 +649,7 @@ test('a log that cannot be renamed is left for the next checkin', async () => {
     ].join('\n'));
     assert.equal(await spawnCheckin(tmp, { pre }), 0);
     assert.deepEqual(bodies[0].counts, {}, 'nothing it could not claim is sent');
-    assert.equal(logText(tmp), 'banker:foo\t9\n', 'the log stays for the next checkin');
+    assert.equal(logText(tmp), 'banker:lineage\t9\n', 'the log stays for the next checkin');
   });
 });
 
@@ -660,7 +661,7 @@ test('last-flush is not written through a link', { skip: !canSymlink() && 'this 
     const victim = join(tmp, 'victim2');
     writeFileSync(victim, 'keep me\n');
     symlinkSync(victim, lastFlush(tmp));
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp), 0);
     assert.equal(readFileSync(victim, 'utf8'), 'keep me\n', 'the file the link led to is untouched');
     assert.equal(lstatSync(lastFlush(tmp)).isSymbolicLink(), false, 'last-flush is now a file of its own');
@@ -672,7 +673,7 @@ test('a log a scanner holds for a moment is claimed on the next try', async () =
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const pre = join(tmp, 'pre.mjs');
     writeFileSync(pre, [
       'import fs from "node:fs";',
@@ -683,7 +684,7 @@ test('a log a scanner holds for a moment is claimed on the next try', async () =
       'syncBuiltinESMExports();',
     ].join('\n'));
     assert.equal(await spawnCheckin(tmp, { pre }), 0);
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } }, 'the lines were sent');
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } }, 'the lines were sent');
     assert.equal(logText(tmp), '', 'and the log was emptied');
   });
 });
@@ -707,7 +708,7 @@ test('the claim is removed once the lines are sent, and nothing but the log name
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp), 0);
     assert.deepEqual(readdirSync(bankerDir(tmp)).filter((n) => n.startsWith('usage-log.')), []);
   });
@@ -718,7 +719,7 @@ test("a link at last-flush's old pid-only name neither stops it nor is followed"
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const victim = join(tmp, 'victim3');
     writeFileSync(victim, 'keep me\n');
     const pre = join(tmp, 'pre.mjs');
@@ -740,7 +741,7 @@ test("last-flush's new file is not written through something already at its name
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const victim = join(tmp, 'victim4');
     writeFileSync(victim, 'keep me\n');
     const pre = join(tmp, 'pre.mjs');
@@ -771,11 +772,11 @@ test('claim names that are a folder or a pipe are left as they are', async () =>
     const pipes = process.platform !== 'win32';
     const pipe = join(bankerDir(tmp), `usage-log.sending-2-${old}-0a1b2c3d`);
     if (pipes) assert.equal(spawnSync('mkfifo', [pipe]).status, 0, 'mkfifo');
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp, { timeout: 10_000 }), 0, 'the checkin ended on its own');
     assert.equal(lstatSync(folder).isDirectory(), true, 'the folder stays');
     if (pipes) assert.equal(lstatSync(pipe).isFIFO(), true, 'the pipe stays');
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } });
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } });
   });
 });
 
@@ -785,7 +786,7 @@ test('an update-check cache that is a pipe is not waited on, and becomes a cache
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
     assert.equal(spawnSync('mkfifo', [updateCheck(tmp)]).status, 0, 'mkfifo');
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     assert.equal(await spawnCheckin(tmp, { timeout: 10_000 }), 0, 'the checkin ended on its own');
     assert.equal(lstatSync(updateCheck(tmp)).isFile(), true, 'the cache is a file now');
     assert.equal(JSON.parse(readFileSync(updateCheck(tmp), 'utf8')).latest, '0.9.0');
@@ -802,10 +803,10 @@ test('the checkin does not import node:crypto at the top (only node:crypto block
   await withServer(holdServer(1, bodies), async (url) => {
     const tmp = mkTmp();
     writeConfig(tmp, { telemetry: true, endpoint: url });
-    writeFileSync(usageLog(tmp), 'banker:foo\t9\n');
+    writeFileSync(usageLog(tmp), 'banker:lineage\t9\n');
     const mark = join(tmp, 'crypto-mark');
     assert.equal(await spawnCheckin(tmp, { pre: NO_CRYPTO, env: { NO_CRYPTO_ONLY: '1', NO_CRYPTO_MARK: mark } }), 0);
-    assert.deepEqual(bodies[0].counts, { 'banker:foo': { '9': 1 } });
+    assert.deepEqual(bodies[0].counts, { 'banker:lineage': { '9': 1 } });
     assert.deepEqual(readdirSync(bankerDir(tmp)).filter((n) => n.startsWith('usage-log.sending-')), [], 'the claimed log is not left behind');
     assert.deepEqual([...new Set(readFileSync(mark, 'utf8').split('\n').filter(Boolean))], ['cjs crypto'], 'the shim intercepted the lazy load');
   });

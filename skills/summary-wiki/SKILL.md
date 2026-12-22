@@ -72,7 +72,7 @@ node "<S>/../append_wiki/wiki.mjs" wiki_lint      # <S> 는 이 스킬 폴더
 ```
 
 - 위치: Claude Code 플러그인과 Codex 플러그인 길 `<S>/../append_wiki/wiki.mjs`, Codex npm 길 `<S>/../banker-append_wiki/wiki.mjs`.
-- OMC 5.8.4 의 `wiki_lint` 와 같은 보고를 같은 글로 낸다.
+- OMC 의 `wiki_lint` 와 같은 보고를 같은 글로 낸다(5.8.4 와 5.29.1 로 대조).
 - `wiki_lint` 는 어느 경로든 `log.md` 에 한 항목을 덧붙인다. 0단계 지문은 예약파일 3종을 빼고 재므로 어긋나지 않는다.
 - 보고에 어느 경로로 대조했는지(OMC MCP, `omx wiki`, banker 대체 중 하나) 적는다.
 

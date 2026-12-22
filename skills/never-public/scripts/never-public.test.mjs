@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
 import { BANKER_WANT, CLAUDE_WANT, CODEX_WANT, defaults, main, parseArgs, REMAINING, RESYNC, syncedNames } from './never-public.mjs';
+import { readToml, Refused } from './codex-config.mjs';
 import { deletePath, readJson, serialize } from './settings-json.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -129,6 +130,16 @@ test('other refusals: a JSON array, a non-object parent, a folder at the setting
   const { o, settings } = place({ codex: false });
   mkdirSync(settings);
   assert.match(main(['on'], o).message, /일반 파일이 아님/);
+});
+
+test('a Codex config.toml in another encoding (a cp949 comment) is refused, byte for byte as it was', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'np-toml-')), 'config.toml');
+  const bytes = Buffer.from('# \xc7\xd1\xb1\xdb\nmodel = "x"\n', 'latin1');
+  writeFileSync(file, bytes);
+  assert.throws(() => readToml(file), (e) => e instanceof Refused && /UTF-8 이 아님/.test(e.message));
+  writeFileSync(file, '\uFEFF# 한글\n');
+  assert.equal(readToml(file).text, '\uFEFF# 한글\n', 'a BOM stays in the text');
+  rmSync(dirname(file), { recursive: true, force: true });
 });
 
 test('an empty settings.json reads as {} and keeps working', () => {

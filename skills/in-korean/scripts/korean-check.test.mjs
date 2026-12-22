@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { decidePreTool, decideStop, entryOf, judge, lastAnswer, prose, run, TAG } from './korean-check.mjs';
+import { decidePreTool, decideStop, entryOf, judge, lastAnswer, prose, readFlushed, run, TAG } from './korean-check.mjs';
 
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), 'korean-check.mjs');
 const root = mkdtempSync(join(tmpdir(), 'korean-check-'));
@@ -34,7 +34,7 @@ test('English reports are English; Korean ones with tables, code, paths and URLs
 });
 
 test('long text without slashes or dots is judged in linear time (the hook has 5 to 10 seconds)', () => {
-  for (const t of ['a'.repeat(200000), 'ab.'.repeat(70000), 'word '.repeat(40000)]) {
+  for (const t of ['a'.repeat(200000), 'ab.'.repeat(70000), 'word '.repeat(40000), '-.'.repeat(100000)]) {
     const s = Date.now();
     judge(t);
     assert.ok(Date.now() - s < 1000, `${t.length} chars took ${Date.now() - s} ms`);
@@ -45,6 +45,27 @@ test('code, inline code, URLs, paths and dotted names are taken out before count
   const p = prose('보기 ```js\nconst longEnglishIdentifier = 1;\n``` `someInlineCode` https://example.com/a/b C:\\Users\\x\\file.txt skills/a/b.mjs cdp.mjs');
   assert.doesNotMatch(p, /longEnglish|someInline|example|Users|skills|cdp/);
   assert.match(p, /보기/);
+  assert.equal(judge('설정은 .claude.json, .eslintrc.json, .prettierrc.yaml, .dockerignore.bak 네 파일에서 읽습니다').latin, 0, 'a dotted name may start with a dot');
+});
+
+test('~~~ blocks, indented fences and a fence left open are code too; prose between two blocks is counted', () => {
+  const code = 'const settings = loadSettingsFromTheUserFolder(argument);\nreturn settings.filter(Boolean).map(String);';
+  for (const t of [`~~~js\n${code}\n~~~`, `- 항목\n  \`\`\`js\n  ${code}\n  \`\`\``, `\`\`\`js\n${code}`, `~~~js\r\n${code}\r\n~~~\r\n`]) {
+    assert.equal(judge(`설정은 아래와 같습니다.\n\n${t}`).english, false, t);
+  }
+  // An opening fence that does not start its line still pairs with the closing one.
+  const tail = '이 설정을 적용한 뒤 서버를 다시 시작하고 상태를 확인합니다.';
+  assert.equal(judge(`설정은 다음과 같습니다: \`\`\`js\n${code}\n\`\`\`\n${tail}`).english, false);
+  assert.equal(judge(`\`\`\`npm i\`\`\` installs the package, and every check passed without any errors.`).english, true);
+  assert.equal(judge(`~~~\na\n~~~\nThe configuration was updated and every check passed without errors.\n~~~\nb\n~~~`).english, true);
+});
+
+test('the edges of the count: 40 Latin letters at least, under 30% Hangul', () => {
+  const counts = (hangul, latin) => judge(`${'가'.repeat(hangul)} ${'a'.repeat(latin)}`);
+  assert.deepEqual(counts(0, 39), { english: false, hangul: 0, latin: 39 });
+  assert.equal(counts(0, 40).english, true);
+  assert.equal(counts(30, 70).english, false, 'exactly 30%');
+  assert.equal(counts(29, 71).english, true);
 });
 
 test('Stop blocks an English answer once and never when stop_hook_active is set (no loop)', () => {
@@ -56,6 +77,24 @@ test('Stop blocks an English answer once and never when stop_hook_active is set 
   assert.equal(decideStop({ last_assistant_message: ENGLISH, stop_hook_active: true }), null);
   assert.equal(decideStop({ last_assistant_message: KOREAN }), null);
   for (const bad of [null, 'x', 3]) assert.equal(decideStop(bad), null);
+});
+
+test('Stop leaves a whole-JSON answer alone (claude -p, codex exec: blocking replaces the result), and asks to print an exception again', () => {
+  const verdict = { verdict: 'APPROVE', summary: 'All of the requirements in the plan are covered by a test that fails without the change.' };
+  assert.equal(judge(JSON.stringify(verdict)).english, true, 'English by the count alone');
+  for (const t of [JSON.stringify(verdict), `\n${JSON.stringify([verdict], null, 2)}\n`]) assert.equal(decideStop({ last_assistant_message: t }), null);
+  assert.equal(decideStop({ last_assistant_message: `{ this is not JSON } ${ENGLISH}` }).decision, 'block');
+  assert.match(decideStop({ last_assistant_message: ENGLISH }).reason, /글자 그대로 빠짐없이 다시 출력/);
+});
+
+test('pre-tool: a subagent\'s tool call is not judged (its transcript_path is the parent session\'s)', () => {
+  assert.equal(decidePreTool({ transcript_path: 't', agent_id: 'a1', agent_type: 'Explore' }, () => claudeText(NARRATION)), null);
+});
+
+test('the printed line is ASCII, so no shell code page can change the Korean in it', () => {
+  const out = run(['--stop'], JSON.stringify({ last_assistant_message: ENGLISH }));
+  assert.ok(/^[\x20-\x7e]+\n$/.test(out), out);
+  assert.match(JSON.parse(out).reason, /한국어로 다시 써서/);
 });
 
 test('Claude Code transcript: only the text after the last user entry (prompt or tool result) counts', () => {
@@ -88,6 +127,12 @@ test('Codex rollout: assistant output_text counts, developer messages are skippe
   assert.equal(lastAnswer(beforeTool), NARRATION, 'the narration before a tool call');
   assert.equal(entryOf({ type: 'response_item', payload: { type: 'function_call_output' } }), 'stop');
   assert.equal(entryOf({ type: 'session_meta' }), null);
+  // A search or an image made on the server leaves one line and no output line: the text before it is an earlier step.
+  for (const type of ['tool_search_output', 'web_search_call', 'image_generation_call']) {
+    const step = line({ type: 'response_item', payload: { type } });
+    assert.equal(lastAnswer([codexText(NARRATION), step, codexText('한국어 설명입니다.')].join('\n')), '한국어 설명입니다.', type);
+  }
+  for (const type of ['custom_tool_call', 'tool_search_call', 'reasoning']) assert.equal(entryOf({ type: 'response_item', payload: { type } }), null, type);
 });
 
 test('pre-tool: English narration adds a warning to the context, Korean adds nothing, the tool is never blocked', () => {
@@ -99,6 +144,22 @@ test('pre-tool: English narration adds a warning to the context, Korean adds not
   assert.equal(decidePreTool({ transcript_path: 't' }, () => claudeText('게이트 스크립트에 감사 단계를 연결합니다.')), null);
   assert.equal(decidePreTool({}), null);
   assert.equal(decidePreTool({ transcript_path: 3 }), null);
+});
+
+test('pre-tool waits a moment for Claude Code to write this tool call (and the text before it) into the transcript', () => {
+  const user = line({ type: 'user', message: { content: 'go' } });
+  const text = line({ type: 'assistant', message: { content: [{ type: 'text', text: NARRATION }] } });
+  const call = line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_01', name: 'Bash' }] } });
+  const states = [null, user, `${user}\n${text}`, `${user}\n${text}\n${call}`];
+  let reads = 0;
+  const late = () => { const s = states[Math.min(reads++, 3)]; if (s === null) throw new Error('ENOENT'); return s; };
+  assert.match(decidePreTool({ transcript_path: 't', tool_use_id: 'toolu_01' }, late).hookSpecificOutput.additionalContext, /한국어로 씁니다/);
+  assert.equal(reads, 4);
+  let slept = 0;
+  assert.equal(readFlushed('toolu_never', () => user, (ms) => { slept += ms; })('t', 1), user, 'what is there is read after the wait');
+  assert.equal(slept, 300, 'and the wait has an end');
+  const read = () => user;
+  for (const id of ['call_1', undefined, 3]) assert.equal(readFlushed(id, read), read, 'Codex and unknown ids do not wait');
 });
 
 test('run: the mode comes from the command line, bad input gives no output', () => {
@@ -122,6 +183,11 @@ test('the hook as the runtimes start it: stdin JSON in, one line or nothing out,
   assert.equal(JSON.parse(go('--stop', JSON.stringify({ transcript_path: e, stop_hook_active: false })).stdout).decision, 'block');
   assert.equal(go('--stop', JSON.stringify({ transcript_path: e, stop_hook_active: true })).stdout, '');
   assert.equal(JSON.parse(go('--pre-tool', JSON.stringify({ transcript_path: e })).stdout).hookSpecificOutput.hookEventName, 'PreToolUse');
+  // Pre-tool reads the last 1 MB only: the English 1.5 MB from the end reaches Stop (4 MB) and not pre-tool.
+  const far = join(root, 'far.jsonl');
+  writeFileSync(far, `${claudeText(ENGLISH)}\n${'x'.repeat(3 << 19)}\n${line({ type: 'assistant', message: { content: [{ type: 'text', text: '다음 단계입니다.' }] } })}\n`);
+  assert.equal(go('--pre-tool', JSON.stringify({ transcript_path: far })).stdout, '');
+  assert.equal(JSON.parse(go('--stop', JSON.stringify({ transcript_path: far })).stdout).decision, 'block');
   const junk = go('--stop', 'not json');
   assert.equal(junk.status, 0);
   assert.equal(junk.stdout, '');

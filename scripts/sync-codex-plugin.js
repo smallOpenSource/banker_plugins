@@ -12,7 +12,7 @@
  *   ./codex/command-skills/              commands/<name>.md as skills (Codex 0.144+ has no custom prompts), written here
  * A claude-only skill (ultraqa) is in no path, and Codex reads no folder the list does not name (Codex 0.160.1 and
  * 0.165.0, measured), so it never shows there. bin/lib/codex-names.mjs (Claude name to Codex name, for the usage count
- * and the update notice) is written here too.
+ * and the update notice) and bin/lib/skill-names.json (the names that are banker's) are written here too.
  * `commands: []` keeps Codex 0.160+ from also turning commands/ (Claude Code commands) into source-command-* skills.
  * codex/hooks.json is written here too. Codex runs a trusted hook outside its sandbox, so each command finds node on
  * PATH, resolves its real path, and runs nothing when that is relative or under the temp folder or the session folder
@@ -34,6 +34,7 @@ const RENAMED_DIR = 'codex/renamed-skills';
 const BUNDLE_DIRS = ['./codex/skills/', './codex/command-skills/'];
 const HOOKS_FILE = './codex/hooks.json';
 const NAMES_FILE = 'bin/lib/codex-names.mjs';
+const SKILL_NAMES_FILE = 'bin/lib/skill-names.json';
 // What a generated copy leaves out: what the npm package leaves out (package.json files), tests and their caches.
 const NOT_COPIED = /(?:^|\/)(?:__pycache__|\.omc)(?:\/|$)|\.test\.(?:mjs|ts)$|(?:^|\/)test_[^/]*\.py$/;
 
@@ -295,6 +296,20 @@ function namesText(m = manifest()) {
     + 'export const CLAUDE_NAMES = Object.freeze(Object.fromEntries(Object.entries(CODEX_NAMES).map(([a, b]) => [b, a])));\n';
 }
 
+// bin/lib/skill-names.json: which names are banker's. A name that only looks like one (banker-<x>, the user's own skill)
+// is neither counted, sent nor taken for an install. all: Claude and Codex names of this version and the retired ones;
+// codexNpm: the folders `banker setup --codex` makes, or once made, under skills/.
+// Data, not code, so a new skill does not change the hooks' rev and Codex does not ask for trust again.
+function skillNamesText(m = manifest()) {
+  const list = (names) => [...new Set([...names, ...(m.retired || [])])].sort();
+  const npm = m.surfaces.filter((s) => s.target !== 'claude-only').map(codexName);
+  return `${JSON.stringify({
+    note: 'Written by scripts/sync-codex-plugin.js from codex/manifest.json. Do not edit.',
+    all: list(m.surfaces.flatMap((s) => [s.name, codexName(s)])),
+    codexNpm: list(npm).map((n) => `banker-${n}`),
+  }, null, 2)}\n`;
+}
+
 // .codex-plugin/plugin.json with the skills list in place.
 function pluginText(m = manifest()) {
   return `${JSON.stringify({ ...JSON.parse(read('.codex-plugin/plugin.json')), skills: skillList(m) }, null, 2)}\n`;
@@ -306,6 +321,7 @@ function targets(m = manifest()) {
     ...commandSkills(m).map((s) => ({ rel: path.relative(root, s.file).split(path.sep).join('/'), data: s.text })),
     ...renamedCopies(m),
     { rel: NAMES_FILE, data: namesText(m) },
+    { rel: SKILL_NAMES_FILE, data: skillNamesText(m) },
     { rel: '.codex-plugin/plugin.json', data: pluginText(m) },
   ];
 }
@@ -412,4 +428,4 @@ function removeEmptyDirs(dir) {
 
 if (require.main === module) main();
 
-module.exports = { commandSkills, pluginProblems, hooksText, hookFiles, hooksRev, shCommand, psCommand, HOOK_TIMEOUT, skillList, renamedCopies, renameMap, namesText, targets, staleOf, BUNDLE_DIRS, RENAMED_DIR, NAMES_FILE, HOOKS_FILE };
+module.exports = { commandSkills, pluginProblems, hooksText, hookFiles, hooksRev, shCommand, psCommand, HOOK_TIMEOUT, skillList, renamedCopies, renameMap, namesText, skillNamesText, targets, staleOf, BUNDLE_DIRS, RENAMED_DIR, NAMES_FILE, HOOKS_FILE };

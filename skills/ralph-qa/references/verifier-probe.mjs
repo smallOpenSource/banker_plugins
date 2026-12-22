@@ -28,7 +28,8 @@
  * name on a command line.
  *
  * Sources, all local: codex's bundled catalog (ordered by `priority`) and its config files
- * (/etc/codex/managed_config.toml, config.toml under $CODEX_HOME or ~/.codex, /etc/codex/config.toml;
+ * (/etc/codex/managed_config.toml, config.toml under $CODEX_HOME or ~/.codex, /etc/codex/config.toml, which on
+ * Windows is under %ProgramData%\OpenAI\Codex;
  * their MCP servers, however the TOML defines them, are listed as `mcpServers` so the seat can
  * turn them off, and a server it cannot turn off keeps codex unseated, as does a managed file
  * that sets a key the seat turns off); gemini's $GEMINI_MODEL, its system and user settings.json
@@ -515,13 +516,18 @@ function ask(seat, options, fallback, reason, noAskReason = "no-default-model") 
 
 const codexConfigPath = (world) => join(world.env.CODEX_HOME || join(world.home, ".codex"), "config.toml");
 const CODEX_MANAGED = "/etc/codex/managed_config.toml";
-const CODEX_REQUIREMENTS = "/etc/codex/requirements.toml";
+
+// A file in codex's system folder: /etc/codex, on Windows %ProgramData%\OpenAI\Codex. Measured
+// there on 2026-12-22: config.toml and requirements.toml are read, managed_config.toml is not.
+const codexSystemFile = (world, name) => (world.platform === "win32"
+  ? `${world.env.ProgramData || "C:\\ProgramData"}\\OpenAI\\Codex\\${name}` : `/etc/codex/${name}`);
 
 // codex's config files the probe can read, highest precedence first (codex 0.144.5): the legacy
-// managed file, the user's config.toml, the system one. MDM and cloud layers are not files here.
+// managed file (not on Windows), the user's config.toml, the system one. MDM and cloud layers are
+// not files here.
 function codexConfigFiles(world) {
   const user = codexConfigPath(world);
-  return world.platform === "win32" ? [user] : [CODEX_MANAGED, user, "/etc/codex/config.toml"];
+  return [...(world.platform === "win32" ? [] : [CODEX_MANAGED]), user, codexSystemFile(world, "config.toml")];
 }
 
 // Those layers as one: the first layer with a value wins, MCP servers add up.
@@ -574,7 +580,7 @@ function managedBlockedSeat(seat, world, notes) {
 }
 
 // What the seat sets that a requirements file may allow, and keys that hold no seat guard. codex
-// holds /etc/codex/requirements.toml over -c, --disable and -s and runs the required value
+// holds its requirements.toml over -c, --disable and -s and runs the required value
 // instead (0.144.5 under a fake /etc: a pinned features.shell_tool brings exec_command back under
 // --disable shell_tool, a disallowed approval policy falls back with a warning, a sandbox list
 // without read-only stops every run). Any other key could do the same to a guard.
@@ -583,14 +589,14 @@ const GUARD_FREE = ["enforce_residency"];
 
 // The unseated seat when the requirements file could undo a seat guard; null otherwise.
 function requirementsBlockedSeat(seat, world, notes) {
-  if (world.platform === "win32") return null;
-  const text = world.readFile(CODEX_REQUIREMENTS);
+  const file = codexSystemFile(world, "requirements.toml");
+  const text = world.readFile(file);
   if (text === null || text === undefined) return null;
   const read = readToml(text);
   const allows = (k) => SEAT_ALLOWS[k] !== undefined && (read.arrays[k] ?? []).includes(SEAT_ALLOWS[k]);
   const keys = read.roots.filter((k) => !GUARD_FREE.includes(k) && !allows(k));
   if (!keys.length && !read.broken) return null;
-  notes.push(`${CODEX_REQUIREMENTS} ${keys.length ? `sets ${keys.join(", ")}` : unreadAt(read)}, which codex holds over the seat's -c, --disable and -s flags: the seat cannot hold its guards`);
+  notes.push(`${file} ${keys.length ? `sets ${keys.join(", ")}` : unreadAt(read)}, which codex holds over the seat's -c, --disable and -s flags: the seat cannot hold its guards`);
   return { ...seat, decision: "unseated", reason: "cli-call-failed" };
 }
 

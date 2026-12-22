@@ -537,11 +537,14 @@ function readHook(n, f, r) {
 }
 
 // hooks.json 과 그 백업이 부르는 훅 이름. 읽지 못하는 파일은 건너뛴다. hooks.json 은 [3/4] 가 이름과 이유를 대고 센다.
+// OMC 5.27 은 SessionStart 훅 몇 개를 hooks.json 에서 빼고 scripts/lib/session-advisory.mjs 가 부르게 했다(import("../<이름>.mjs")).
 function hookNames(root) {
   const files = [join(root, "hooks", "hooks.json"), `${join(root, "hooks", "hooks.json")}.omcbak`];
   const readOrEmpty = (f) => { try { return readRegular(f, "utf8"); } catch { return ""; } };
   const src = files.filter(existsSync).map(readOrEmpty).join("");
-  return [...new Set([...src.matchAll(/scripts\/([\w-]+)\.mjs/g)].map((m) => m[1]))].sort();
+  const advisory = readOrEmpty(join(root, "scripts", "lib", "session-advisory.mjs"));
+  const names = [...src.matchAll(/scripts\/([\w-]+)\.mjs/g), ...advisory.matchAll(/import\(\s*["']\.\.\/([\w-]+)\.mjs["']\s*\)/g)];
+  return [...new Set(names.map((m) => m[1]))].sort();
 }
 
 // ── 어디가 «진짜» 모듈 최상위인가 ────────────────────────────────────────────
@@ -1095,6 +1098,19 @@ const realOr = (p) => {
 const fileKey = (p) => (process.platform === "win32" ? realOr(p).toLowerCase() : realOr(p));
 
 // ── 3. PostToolUse 훅 제거 ───────────────────────────────────────────────────
+// 도구 호출마다 뜨는 훅을 없애되 하나는 남긴다. OMC 는 post-tool-verifier.mjs 에서 Skill(ralph) 호출을 보고 그 세션의
+// ralph 상태를 만들고, Stop 훅은 그 상태가 있어야 루프를 잇는다. 이 훅까지 지우면 Skill 로 부른 ralph 가 오류 없이 한
+// 번만 돌고 끝난다. 그래서 이 훅만 matcher "Skill" 로 좁혀 남긴다: 다른 도구 호출에는 뜨지 않는다.
+const KEEP_HOOK = "post-tool-verifier";
+// OMC 5.8.x writes the exec form ("command": "node", "args": [".../scripts/<name>.mjs"]), older ones one command line
+const hookLine = (h) => [h?.command, ...(Array.isArray(h?.args) ? h.args : [])].filter((x) => typeof x === "string").join(" ");
+const hookName = (h) => hookLine(h).match(/([\w-]+)\.mjs/)?.[1] || "?";
+const hooksIn = (groups) => (Array.isArray(groups) ? groups : []).flatMap((g) => (Array.isArray(g?.hooks) ? g.hooks : []));
+// 적용 뒤에 있어야 할 PostToolUse. 남길 훅이 없으면 undefined(키를 지움).
+function keptPostToolUse(groups) {
+  const hooks = hooksIn(groups).filter((h) => hookName(h) === KEEP_HOOK);
+  return hooks.length ? [{ matcher: "Skill", hooks }] : undefined;
+}
 // [3/4] 에서 지금 다루는 판의 이름표(`5.6.1: `, 판이 하나면 빈 글). hooks.json 의 [!] 줄도 어느 판의 것인지 알려야 한다.
 let hjTag = "";
 const hjBad = (s) => bad(`${hjTag}${s}`);
@@ -1105,7 +1121,7 @@ function patchHooksJson(root) {
   const why = whyNotWrite(root, hj, `${hj}.omcbak`);
   if (why && MODE !== "check") { hjBad(`hooks.json 을 건드리지 않음 (${why})`); return "unsafe"; }
   try {
-    return MODE === "revert" ? revertHooksJson(root, hj) : removePostToolUse(hj, why);
+    return MODE === "revert" ? revertHooksJson(root, hj) : trimPostToolUse(root, hj, why);
   } catch (e) {
     hjBad(hooksJsonFailure(e));
     return "unsafe";
@@ -1288,9 +1304,10 @@ function staleHooksJson(hj, saved) {
   return !now.equals(saved) && hasPostToolUse(hj);
 }
 
-// 글이 PostToolUse 가 든 JSON 인가. 적용이 옛 hooks.json 백업을 바꾸기 전에 지금 글이 원본(지우기 전)인지도 본다.
+// 글이 이 도구가 고치기 전의 PostToolUse 가 든 JSON 인가. 적용이 옛 hooks.json 백업을 바꾸기 전에 지금 글이 원본인지도 본다.
+const untrimmed = (groups) => !!groups && JSON.stringify(groups) !== JSON.stringify(keptPostToolUse(groups));
 const postToolUseIn = (text) => {
-  try { return !!JSON.parse(text)?.hooks?.PostToolUse; }
+  try { return untrimmed(JSON.parse(text)?.hooks?.PostToolUse); }
   catch { return false; }
 };
 const hasPostToolUse = (p) => {
@@ -1298,20 +1315,44 @@ const hasPostToolUse = (p) => {
   catch { return false; }
 };
 
-function removePostToolUse(hj, why) {
+// 옛 판의 이 도구는 KEEP_HOOK 까지 지웠다. 그 판의 백업에서 그 훅을 되찾는다. 백업이나 훅 스크립트가 없으면 undefined.
+function lostKeptHook(root, bak) {
+  if (!existsSync(join(root, "scripts", `${KEEP_HOOK}.mjs`))) return undefined;
+  const saved = readBackup(bak);
+  if (saved === null) return undefined;
+  try { return keptPostToolUse(JSON.parse(saved.toString("utf8"))?.hooks?.PostToolUse); }
+  catch { return undefined; }
+}
+
+// 결과: "already", "lost"(그 훅이 없고 되찾을 백업도 없음), "needs"(--check), "failed", 또는 { removed, kept, restored }.
+function trimPostToolUse(root, hj, why) {
   const bak = `${hj}.omcbak`;
   const j = JSON.parse(readHooksJson(hj));
-  if (!j.hooks?.PostToolUse) return "already";
-  // OMC 5.8.x writes the exec form ("command": "node", "args": [".../scripts/<name>.mjs"]), older ones one command line
-  const line = (h) => [h.command, ...(Array.isArray(h.args) ? h.args : [])].filter((x) => typeof x === "string").join(" ");
-  const list = j.hooks.PostToolUse.flatMap((g) => (g.hooks || []).map((h) => line(h).match(/([\w-]+)\.mjs/)?.[1] || "?"));
-  if (MODE === "check") { hjBad(`hooks.json PostToolUse 남아있음${why ? `, 쓸 수 없음 (${why})` : ""}: ${list.join(", ")}`); return "needs"; }
-  freshBackup(hj, bak, `${hjTag}hooks.json`, postToolUseIn);
-  backup(hj, bak);
-  delete j.hooks.PostToolUse;
+  const now = j.hooks?.PostToolUse;
+  const restored = !now && !!j.hooks && !backupSpotWhy(bak) ? lostKeptHook(root, bak) : undefined;
+  if (!untrimmed(now) && !restored) return !now && j.hooks && existsSync(join(root, "scripts", `${KEEP_HOOK}.mjs`)) ? "lost" : "already";
+  const kept = restored ?? keptPostToolUse(now);
+  const removed = hooksIn(now).map(hookName).filter((n) => n !== KEEP_HOOK);
+  if (MODE === "check") {
+    const cannot = why ? `, 쓸 수 없음 (${why})` : "";
+    hjBad(restored ? `hooks.json 에 ralph 시작 훅 없음${cannot}: ${KEEP_HOOK} (옛 판의 이 도구가 지움)`
+      : `hooks.json PostToolUse 남아있음${cannot}: ${hooksIn(now).map(hookName).join(", ")}`);
+    return "needs";
+  }
+  // 되찾을 때의 백업은 원본 그대로 둔다: 지금 글은 이미 고친 글이다.
+  if (!restored) { freshBackup(hj, bak, `${hjTag}hooks.json`, postToolUseIn); backup(hj, bak); }
+  if (kept) j.hooks.PostToolUse = kept;
+  else delete j.hooks.PostToolUse;
+  const before = readRegular(hj);
   writeAtomic(hj, JSON.stringify(j, null, 2) + "\n");
-  try { JSON.parse(readRegular(hj, "utf8")); return list; }
-  catch { writeAtomic(hj, readRegular(bak)); hjBad("hooks.json 손상으로 롤백"); return "failed"; }
+  try { JSON.parse(readRegular(hj, "utf8")); return { removed, kept: !!kept, restored: !!restored }; }
+  catch { writeAtomic(hj, restored ? before : readRegular(bak)); hjBad("hooks.json 손상으로 롤백"); return "failed"; }
+}
+
+// 적용 결과 한 줄.
+function trimLine({ removed, kept, restored }) {
+  if (restored) return `되살림: ${KEEP_HOOK} (Skill 호출에만. ralph 루프를 시작하는 훅)`;
+  return `제거: ${removed.join(", ") || "없음"}${kept ? ` / Skill 호출에만 남김: ${KEEP_HOOK}` : ""}`;
 }
 
 // ── 4. 자동 업데이트 차단 ────────────────────────────────────────────────────
@@ -1736,17 +1777,24 @@ log();
 log("[3/4] PostToolUse 훅 제거");
 const hjNeedBy = {};
 const hjFailBy = {};
+const hjLostBy = {};
 for (const v of targets) {
   const root = rootOf(v);
   if (!existsSync(root)) continue;
   const tag = targets.length > 1 ? `${v}: ` : "";
   hjTag = tag;
   const hj = patchHooksJson(root);
-  if (Array.isArray(hj)) ok(`${tag}제거: ${hj.join(", ")}`);
+  if (typeof hj === "object") ok(`${tag}${trimLine(hj)}`);
   else if (hj === "already") ok(`${tag}이미 제거됨`);
+  // 고칠 수 없는 것이라 실패나 "패치 필요" 로 세지 않고 알리기만 한다.
+  else if (hj === "lost") {
+    hjLostBy[v] = true;
+    bad(`${tag}ralph 시작 훅 없음: ${KEEP_HOOK}. 되살릴 백업(hooks.json.omcbak)도 없음`);
+    log("      Skill 도구로 부른 ralph 루프가 시작되지 않습니다. OMC 플러그인을 지우고 다시 설치한 뒤 이 도구를 다시 실행하면 돌아옵니다.");
+  }
   else if (hj === "needs") hjNeedBy[v] = true;
   else if (hj === "reverted" || hj === "ambiguous" || hj === "linked") { /* patchHooksJson 이 출력함 */ }
-  else if (hj === "no-backup") ok(`${tag}되돌릴 백업 없음 (이 도구가 지운 적 없음)`);
+  else if (hj === "no-backup") ok(`${tag}되돌릴 백업 없음 (${hasPostToolUse(join(root, "hooks", "hooks.json")) ? "이 도구가 지운 적 없음" : "PostToolUse 훅이 원래 없었는지 옛 도구가 지웠는지는 알 수 없음"})`);
   // 판 폴더에 hooks.json 이 없으면 고친 것도 확인한 것도 없다. 실패로 센다.
   else if (hj === "no-file") { bad(`${tag}hooks.json 파일 자체가 없음`); r.fail++; hjFailBy[v] = true; failed.add(fileKey(join(root, "hooks", "hooks.json"))); }
   // "failed" 는 고친 hooks.json 이 JSON 으로 읽히지 않아 되돌린 경우다. 고치지 못했으니 실패로 센다.
@@ -1836,6 +1884,7 @@ if (MODE === "check") {
     [pinOnly && pin === "scrub-blocked", PIN_LINES["scrub-blocked"]],
     [pinOnly && pin === "scrub-unsure", PIN_LINES["scrub-unsure"]],
     [!clean, `결과: 적용되지 않은 항목이 있습니다. ${rerun}`],
+    [hjLostBy[active], "결과: 적용할 항목은 없지만 ralph 시작 훅이 없습니다. 위의 [!] 줄을 확인하십시오."],
     [true, "결과: 모두 적용된 상태입니다."],
   ];
   log(RESULTS.find(([when]) => when)[1]);
@@ -1860,6 +1909,7 @@ if (MODE === "check") {
     : "되돌리기 완료. Claude Code 를 재시작해야 반영됩니다.");
 } else {
   log(`완료. 실패 ${r.fail}건.`);
+  if (hjLostBy[active]) log("[!] ralph 시작 훅은 되살리지 못했습니다. 위의 [3/4] 줄을 확인하십시오.");
   if (r.misplaced) log(`[!] 헬퍼 자리 결함 ${r.misplaced}건은 고치지 않았습니다. ${misplacedHint()}`);
   log("    훅 스크립트 패치는 즉시 적용됩니다 (훅이 호출될 때마다 파일을 새로 읽습니다).");
   log("[!] PostToolUse 훅 제거는 hooks.json 변경이라 각 세션이 다시 시작될 때부터 적용됩니다.");

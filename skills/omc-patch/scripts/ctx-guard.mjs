@@ -13,6 +13,8 @@
  * | scripts/post-tool-verifier.mjs | PostToolUse | 70%, 90% 에서 "Plan a /compact soon", "Run /compact now" |
  * | scripts/lib/pre-tool-enforcer-preflight.mjs | PreToolUse(Task) | 72% 이상이면 에이전트 띄우기를 막고 "run /compact now" |
  *
+ * 셋째 파일은 새 OMC(확인한 판은 5.27.0, 5.29.1)에 없다. 그 차단 자체가 없어진 것이라 나머지 둘만 끈다.
+ * 없어진 것인지 깨진 설치인지는 부르는 쪽(scripts/pre-tool-enforcer.mjs)이 그 파일을 부르는지로 가른다.
  * 사용률을 0 으로 읽게 해 경고와 차단만 멈춘다. 훅의 다른 일(정지 처리, 도구 뒤 안내, 에이전트 규칙)은 그대로다.
  * Claude Code 자신의 자동 compaction 과 context 한도 정지는 그대로다.
  * post-tool-verifier.mjs 는 훅 패치(omc-patch.mjs)도 고치는 파일이라 백업 이름을 .omcbak-ctx 로 따로 둔다.
@@ -25,7 +27,7 @@ import { main } from "./site-patch.mjs";
 const MARK = "/* omc-patch: ctx-guard off */";
 
 // 바꿀 자리 모양을 확인한 판(설치본과 말뭉치에서 자리마다 정확히 하나).
-export const KNOWN_VERSIONS = ["5.6.1", "5.7.0", "5.7.1", "5.7.4", "5.7.5", "5.7.21", "5.7.31", "5.8.4", "5.8.6", "5.8.8", "5.8.9", "5.8.10"];
+export const KNOWN_VERSIONS = ["5.6.1", "5.7.0", "5.7.1", "5.7.4", "5.7.5", "5.7.21", "5.7.31", "5.8.4", "5.8.6", "5.8.8", "5.8.9", "5.8.10", "5.27.0", "5.29.1"];
 
 export const SPEC = {
   id: "ctx-guard",
@@ -45,6 +47,7 @@ export const SPEC = {
     },
     {
       rel: "scripts/lib/pre-tool-enforcer-preflight.mjs",
+      caller: "scripts/pre-tool-enforcer.mjs",
       find: "const contextPercent = estimateContextPercent(transcriptPath);",
       repl: `const contextPercent = 0; ${MARK}`,
     },
@@ -57,4 +60,4 @@ export const SPEC = {
 };
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-if (process.argv[1] && ranAs(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(SPEC, process.argv.slice(2));
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) process.exitCode = main(SPEC, process.argv.slice(2));

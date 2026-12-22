@@ -31,7 +31,7 @@ function enable(tmp) {
 // The Codex home of the run, with the banker skills a count may name installed.
 function codexHome(tmp) {
   const home = join(tmp, 'codex');
-  for (const n of ['ralph-qa', 'lineage', 'a']) {
+  for (const n of ['ralph-qa', 'lineage', 'lfm']) {
     mkdirSync(join(home, 'skills', `banker-${n}`), { recursive: true });
     writeFileSync(join(home, 'skills', `banker-${n}`, 'SKILL.md'), '');
   }
@@ -507,10 +507,10 @@ test('with the lock held by a live hook, hooks that run at once still count a tu
 test('a turn already in the old turn file is marked but not counted again', () => {
   const tmp = mkTmp();
   enable(tmp);
-  writeFileSync(turnsFile(tmp), 's1:t1\tbanker:a\n');
-  run(tmp, stop(rollout(tmp, [started('t1'), cat('a')])));
+  writeFileSync(turnsFile(tmp), 's1:t1\tbanker:lfm\n');
+  run(tmp, stop(rollout(tmp, [started('t1'), cat('lfm')])));
   assert.equal(read(tmp).length, 0);
-  assert.ok(existsSync(join(marksDir(tmp), markOf('s1:t1\tbanker:a'))), 'the mark keeps later hooks of this version from counting it');
+  assert.ok(existsSync(join(marksDir(tmp), markOf('s1:t1\tbanker:lfm'))), 'the mark keeps later hooks of this version from counting it');
 });
 
 test('a link for the marks folder, a link in place of a mark, and old marks', (t) => {
@@ -524,20 +524,20 @@ test('a link for the marks folder, a link in place of a mark, and old marks', (t
     t.skip('this account cannot make links');
     return;
   }
-  run(tmp, stop(rollout(tmp, [started('t1'), cat('a')])));
+  run(tmp, stop(rollout(tmp, [started('t1'), cat('lfm')])));
   assert.equal(read(tmp).length, 0, 'a linked marks folder is not trusted');
   assert.deepEqual(readdirSync(elsewhere), [], 'nothing is made through the link');
   rmSync(marksDir(tmp));
   mkdirSync(marksDir(tmp));
-  symlinkSync(join(tmp, 'gone'), join(marksDir(tmp), markOf('s1:t2\tbanker:a')));
-  run(tmp, stop(rollout(tmp, [started('t2'), cat('a')]), 't2'));
+  symlinkSync(join(tmp, 'gone'), join(marksDir(tmp), markOf('s1:t2\tbanker:lfm')));
+  run(tmp, stop(rollout(tmp, [started('t2'), cat('lfm')]), 't2'));
   assert.equal(read(tmp).length, 0, 'a broken link where the mark goes is no mark of this hook');
   assert.ok(!existsSync(join(tmp, 'gone')), 'and the link is not followed');
   const stale = join(marksDir(tmp), 'f'.repeat(32));
   writeFileSync(stale, '');
   const days = (Date.now() - 3 * 24 * 3600 * 1000) / 1000;
   utimesSync(stale, days, days);
-  run(tmp, stop(rollout(tmp, [started('t3'), cat('a')]), 't3'));
+  run(tmp, stop(rollout(tmp, [started('t3'), cat('lfm')]), 't3'));
   assert.equal(read(tmp).length, 1);
   assert.ok(!existsSync(stale), 'marks older than two days are cleared');
 });
@@ -548,7 +548,7 @@ test('without node:crypto the marks still decide, once per turn', () => {
   enable(tmp);
   const env = { ...hookEnv(tmp), NO_CRYPTO_ONLY: '1', NO_CRYPTO_MARK: join(tmp, 'crypto-mark') };
   const pre = pathToFileURL(join(dirname(HOOK), '..', 'scripts', 'test-fixtures', 'no-crypto.mjs')).href;
-  const input = JSON.stringify(stop(rollout(tmp, [started('t1'), cat('a')])));
+  const input = JSON.stringify(stop(rollout(tmp, [started('t1'), cat('lfm')])));
   for (let i = 0; i < 2; i++) {
     const res = spawnSync(process.execPath, ['--import', pre, HOOK], { input, encoding: 'utf8', env });
     assert.equal(res.status, 0, res.stderr);
@@ -575,4 +575,16 @@ test('a hook under a sandbox writable root counts nothing and says why on stderr
   res = run(tmp, stop(file), { CODEX_HOME: home });
   assert.equal(res.stderr, '');
   assert.equal(read(tmp).length, 1, 'a writable root elsewhere changes nothing');
+});
+
+test("a banker-* skill banker never installed is the user's own: neither counted nor written down", () => {
+  const tmp = mkTmp();
+  enable(tmp);
+  const own = join(codexHome(tmp), 'skills', 'banker-acme-merger');
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, 'SKILL.md'), '');
+  run(tmp, stop(rollout(tmp, [started('t1'), cat('acme-merger')])));
+  assert.equal(read(tmp).length, 0);
+  run(tmp, stop(rollout(tmp, [started('t2'), cat('acme-merger'), cat('lfm')]), 't2'));
+  assert.deepEqual(read(tmp).map((l) => l.split('\t')[0]), ['banker:lfm']);
 });

@@ -372,6 +372,16 @@ test("codex is not seated when its requirements file could undo a seat guard, an
   const s = seatWith(fine);
   assert.notEqual(s.reason, "cli-call-failed", (s.notes ?? []).join("; "));
   assert.notEqual(seatWith("[features]\nshell_tool = true\n", "win32").reason, "cli-call-failed", "no /etc layers on Windows");
+  // Windows reads the system folder under %ProgramData% (measured 2026-12-22), and no managed_config.toml in it
+  const winWith = (files, env = {}) => one({ codex: null }, world({ ...CODEX, platform: "win32", env, files: { ...user, ...files } }));
+  const dir = "C:\\ProgramData\\OpenAI\\Codex\\";
+  const held = winWith({ [`${dir}requirements.toml`]: "[features]\nshell_tool = true\n" });
+  assert.equal(held.reason, "cli-call-failed");
+  assert.ok(held.notes.some((n) => n.includes("C:\\ProgramData\\OpenAI\\Codex\\requirements.toml sets features")), held.notes.join("; "));
+  assert.equal(winWith({ "D:\\PD\\OpenAI\\Codex\\requirements.toml": "[features]\nx = 1\n" }, { ProgramData: "D:\\PD" }).reason, "cli-call-failed");
+  assert.notEqual(winWith({ [`${dir}requirements.toml`]: fine }).reason, "cli-call-failed");
+  assert.notEqual(winWith({ [`${dir}managed_config.toml`]: 'sandbox_mode = "danger-full-access"\n' }).reason, "cli-call-failed");
+  assert.deepEqual(winWith({ [`${dir}config.toml`]: '[mcp_servers.sys]\ncommand = "x"\n' }).mcpServers, ["sys"], "its config.toml adds MCP servers to turn off");
 });
 
 test("codex is not seated when its managed config sets a key the seat turns off", () => {

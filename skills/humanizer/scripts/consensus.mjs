@@ -457,7 +457,7 @@ export function run(argv) {
 // real paths on both sides: node runs a script reached through a link (macOS /var is /private/var) by its real path.
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-if (process.argv[1] && ranAs(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
   try {
     process.stdout.write(run(process.argv.slice(2)).join('\n') + '\n');
   } catch (e) {

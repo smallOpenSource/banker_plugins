@@ -322,6 +322,78 @@ test('setup --codex: an update installs the Codex names, says what was renamed, 
   assert.doesNotMatch(again, /이름 바뀜/, 'a second run renames nothing');
 }));
 
+// A banker-* that banker never installed is the user's own: update and uninstall used to delete it with the rest.
+test('setup --codex and uninstall --codex take out only what banker installed, and name the retired and the kept', () => withXdg((dir) => {
+  const home = path.join(dir, 'codex');
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), text); };
+  const has = (rel) => fs.existsSync(path.join(home, rel));
+  const { retired } = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../codex/manifest.json', import.meta.url)), 'utf8'));
+  for (const n of [...retired, 'my-own', 'lineage']) put(`skills/banker-${n}/SKILL.md`, `---\nname: banker-${n}\n---\nold ${n}\n`);
+  put('prompts/banker-my-prompt.md', 'mine\n');
+  put('prompts/banker-setup.md', 'old\n');
+  const env = { CODEX_HOME: home, HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'), BANKER_NO_UPDATE_CHECK: '1', BANKER_NO_TELEMETRY: '1' };
+  const mine = () => {
+    assert.equal(fs.readFileSync(path.join(home, 'skills', 'banker-my-own', 'SKILL.md'), 'utf8'), '---\nname: banker-my-own\n---\nold my-own\n');
+    assert.equal(fs.readFileSync(path.join(home, 'prompts', 'banker-my-prompt.md'), 'utf8'), 'mine\n');
+  };
+  const kept = (out) => { for (const n of ['banker-my-own', 'banker-my-prompt.md']) assert.match(out, new RegExp(`left as it is \\(banker did not install it\\): .*${n}`)); };
+
+  const dry = run(['setup', '--codex', '--dry-run'], dir, env).out;
+  assert.doesNotMatch(dry, /\[dry-run\] sweep .*banker-my-/);
+  assert.match(dry, /\[dry-run\] skills this version no longer has, removed: .*banker-game-qa/);
+  kept(dry);
+  assert.ok(has('skills/banker-game-qa'), 'a dry run removes nothing');
+
+  const { out, code } = run(['setup', '--codex'], dir, env);
+  assert.equal(code, 0, out);
+  mine();
+  kept(out);
+  const line = out.split('\n').find((l) => l.includes('no longer has, removed'));
+  for (const n of retired) { assert.ok(line.includes(`banker-${n}`), n); assert.ok(!has(`skills/banker-${n}`), n); }
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'skills', 'banker-lineage', 'SKILL.md'), 'utf8'), /old lineage/);
+  assert.doesNotMatch(run(['setup', '--codex'], dir, env).out, /no longer has/, 'a second run has none left');
+
+  const gone = run(['uninstall', '--codex'], dir, env).out;
+  mine();
+  kept(gone);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'skills')), ['banker-my-own']);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'prompts')), ['banker-my-prompt.md']);
+  assert.match(run(['doctor'], dir, env).out, /installed banker skills in .*: 0\n/, 'doctor does not count the user\'s own');
+}));
+
+// The names this repository's history ever sent to Codex: each is a surface now or in `retired`. A rename without its
+// line there would leave the old skill beside the new one on every update.
+test('codex/manifest.json: every Codex name in the git history is a surface or retired', (t) => {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const git = (args, input) => spawnSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 1 << 28 });
+  const names = (m) => m.surfaces.filter((s) => s.target !== 'claude-only').map((s) => s.codexName || s.name);
+  const now = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'));
+  const known = new Set([...names(now), ...now.retired]);
+  const revs = git(['rev-list', 'HEAD', '--', 'codex/manifest.json']).stdout.split('\n').filter(Boolean);
+  if (!revs.length) return t.skip('no git history here (a copy of the tree, not a clone)');
+  const all = git(['cat-file', '--batch=@@%(objecttype)'], revs.map((r) => `${r}:codex/manifest.json\n`).join('')).stdout;
+  const missing = new Set();
+  for (const text of all.split('@@blob\n').slice(1)) for (const n of names(JSON.parse(text))) if (!known.has(n)) missing.add(n);
+  assert.deepEqual([...missing], []);
+  assert.deepEqual(now.retired.filter((n) => names(now).includes(n)), [], 'a retired name is not in use');
+});
+
+test('setup --codex and uninstall --codex end with exit 1 when the Codex hooks could not be changed, and leave hooks.json as it is', () => withXdg((dir) => {
+  const codex = path.join(dir, 'codex');
+  fs.mkdirSync(codex, { recursive: true });
+  const file = path.join(codex, 'hooks.json');
+  // Broken JSON, and JSON whose Korean is cp949.
+  for (const bytes of [Buffer.from('{"hooks": {,,}'), Buffer.concat([Buffer.from('{"note":"'), Buffer.from([0xc7, 0xd1]), Buffer.from('","hooks":{}}')])]) {
+    fs.writeFileSync(file, bytes);
+    for (const cmd of ['setup', 'uninstall']) {
+      const { out, code } = run([cmd, '--codex'], dir, { CODEX_HOME: codex, HOME: dir, USERPROFILE: dir });
+      assert.strictEqual(code, 1, `${cmd}: ${out}`);
+      assert.match(out, /Codex hooks not changed: /);
+      assert.ok(fs.readFileSync(file).equals(bytes), cmd);
+    }
+  }
+}));
+
 // The dry run of uninstall --codex says what the real run does: the user-scope npm skills go in the same run, so they do
 // not keep teamwork; a Codex plugin install does.
 test('uninstall --codex --dry-run: teamwork goes when only the npm skills it removes are left, and stays beside the plugin', () => withXdg((dir) => {
@@ -463,3 +535,92 @@ test('setup --claude: an uninstall that leaves the plugin in place is reported a
   assert.match(out, /\[dry-run\] claude plugin uninstall humanize-korean@im-not-ai --scope user/);
   assert.ok(!fs.existsSync(log), 'a dry run starts no claude');
 }));
+
+// A claude that writes "nope" and exits 3 (claude.cmd on Windows, as npm installs it): what banker says about the step
+// follows Claude Code's own records, and a step that did not happen ends with exit 1.
+function brokenClaude(dir, code = "console.error('nope'); process.exit(3);\n") {
+  const bin = path.join(dir, 'brokenbin');
+  fs.mkdirSync(bin, { recursive: true });
+  const js = path.join(bin, 'broken.cjs');
+  fs.writeFileSync(js, code);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
+  else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+function claudeRecords(dir, { plugin, marketplace }) {
+  const plugins = path.join(dir, 'claude-config', 'plugins');
+  fs.mkdirSync(plugins, { recursive: true });
+  fs.writeFileSync(path.join(plugins, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: plugin ? { 'banker@banker-plugins': [{ scope: 'user' }] } : {} }));
+  fs.writeFileSync(path.join(plugins, 'known_marketplaces.json'), JSON.stringify(marketplace ? { 'banker-plugins': { source: marketplace } } : {}));
+}
+
+test('setup --claude: steps claude refuses end with exit 1 and no "available" line; a marketplace in place already is said so', () => withXdg((dir) => {
+  const env = brokenClaude(dir);
+  let { out, code } = run(['setup', '--claude'], dir, env);
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /step failed \(exit 3\): claude plugin marketplace add/);
+  assert.match(out, /step failed \(exit 3\): claude plugin install banker@banker-plugins/);
+  assert.match(out, /setup did not finish/);
+  assert.doesNotMatch(out, /available as \/banker/);
+  // The same name from GitHub is not this package's folder: the marketplace step is still a failure.
+  claudeRecords(dir, { plugin: true, marketplace: { source: 'github', repo: 'smallOpenSource/banker_plugins' } });
+  ({ out, code } = run(['setup', '--claude'], dir, env));
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /step failed \(exit 3\): claude plugin marketplace add/);
+  // A record of the plugin is no proof either (settings.json broken: recorded, and off). claude 2.1.355 ends an install of
+  // what is installed with 0.
+  claudeRecords(dir, { plugin: true, marketplace: { source: 'directory', path: path.resolve(BANKER, '..', '..') } });
+  ({ out, code } = run(['setup', '--claude'], dir, env));
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /step failed \(exit 3\), but it was already in place: claude plugin marketplace add/);
+  assert.match(out, /step failed \(exit 3\): claude plugin install/);
+  assert.doesNotMatch(out, /available as \/banker/);
+  const installs = "if (process.argv.includes('marketplace')) process.exit(3);\n";
+  ({ out, code } = run(['setup', '--claude'], dir, brokenClaude(dir, installs)));
+  assert.strictEqual(code, 0, out);
+  assert.match(out, /already in place: claude plugin marketplace add/);
+  assert.match(out, /available as \/banker/);
+}));
+
+test('uninstall --claude: what is left is read after both steps (removing the marketplace takes a project-scope plugin out)', () => withXdg((dir) => {
+  const code = `const fs = require('fs'), path = require('path');
+if (!process.argv.includes('marketplace')) process.exit(1);
+for (const f of ['installed_plugins.json', 'known_marketplaces.json']) fs.writeFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, 'plugins', f), '{}');
+`;
+  claudeRecords(dir, { plugin: true, marketplace: { source: 'directory', path: dir } });
+  const r = run(['uninstall', '--claude'], dir, brokenClaude(dir, code));
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /\(not present\) claude plugin uninstall banker/);
+}));
+
+test('uninstall --claude: a refused step is a failure while the record shows banker, and "not present" when it does not', () => withXdg((dir) => {
+  const env = brokenClaude(dir);
+  claudeRecords(dir, { plugin: true, marketplace: false });
+  let { out, code } = run(['uninstall', '--claude'], dir, env);
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /failed \(exit 3\), still there: claude plugin uninstall banker/);
+  assert.match(out, /\(not present\) claude plugin marketplace remove banker-plugins/);
+  claudeRecords(dir, { plugin: false, marketplace: false });
+  ({ out, code } = run(['uninstall', '--claude'], dir, env));
+  assert.strictEqual(code, 0, out);
+}));
+
+test('setup --claude and uninstall --claude without a claude on PATH end with exit 1; a dry run does not', () => withXdg((dir) => {
+  const env = { PATH: path.join(dir, 'empty') };
+  for (const cmd of ['setup', 'uninstall']) {
+    const { out, code } = run([cmd, '--claude'], dir, env);
+    assert.strictEqual(code, 1, out);
+    assert.match(out, /claude CLI not found/);
+    assert.strictEqual(run([cmd, '--claude', '--dry-run'], dir, env).code, 0);
+  }
+}));
+
+test('claude.cmd goes through System32 cmd.exe with every word quoted; a word cmd.exe would read is refused', async () => {
+  const { claudeCommand } = await import('./lib/claude-cli.mjs');
+  const env = { SystemRoot: 'C:\\Windows' };
+  assert.deepEqual(claudeCommand('C:\\n p\\claude.cmd', ['plugin', 'marketplace', 'add', 'C:\\a b\\'], env), {
+    file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/v:off', '/s', '/c', '""C:\\n p\\claude.cmd" "plugin" "marketplace" "add" "C:\\a b\\\\""'], verbatim: true,
+  });
+  assert.match(claudeCommand('C:\\claude.cmd', ['C:\\R&D'], env).why, /cmd\.exe would read/);
+  assert.deepEqual(claudeCommand('/usr/bin/claude', ['a&b'], env), { file: '/usr/bin/claude', args: ['a&b'], verbatim: false });
+});

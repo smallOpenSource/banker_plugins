@@ -12,7 +12,7 @@
 //                   state against the page at that time, pixel by pixel
 //   text-fit        (page and browser) every text box's runs, measured in the page's fonts, are as wide as the box
 //                   was made for (a line whose gap was closed into one box is much narrower)
-//   anim-powerpoint always SKIP here: no PowerPoint on the test PCs (pptx.mjs com --anim on a PC that has it)
+//   anim-powerpoint always SKIP here: verify does not run PowerPoint (pptx.mjs com --anim does, on a PC that has it)
 import { measure, openDeck, stepWindows } from './pptx-anim-extract.mjs';
 import { renderCompare, textFit } from './pptx-anim-render.mjs';
 import { itemsAt, readSlide, stateAt, wipeVisible } from './pptx-anim-sim.mjs';

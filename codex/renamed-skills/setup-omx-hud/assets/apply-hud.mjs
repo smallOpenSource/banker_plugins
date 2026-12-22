@@ -164,7 +164,12 @@ if (odd) refuse([`[x] ${odd}; nothing changed. Move it aside and re-run.`]);
 let settings = {};
 let settingsRaw = null;
 if (existsSync(settingsPath)) {
-  settingsRaw = readFileSync(settingsPath, "utf8");
+  try {
+    settingsRaw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(settingsPath));
+  } catch (e) {
+    if (e.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw e;
+    refuse(["[x] settings.json is not UTF-8; nothing changed. Save it as UTF-8 and re-run."]);
+  }
   const read = readSettings(settingsRaw);
   if (read.refusal) refuse([read.refusal]);
   settings = read.settings;

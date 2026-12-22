@@ -128,22 +128,48 @@ function copyFile(src, dest, dryRun) {
   fs.copyFileSync(src, dest);
 }
 
-// Remove every prior `banker-*` skill dir and prompt file so a re-run is a clean
-// reinstall — a skill dropped from the manifest (or renamed) never lingers as a stale duplicate.
-function sweepCodexArtifacts(base, dryRun) {
-  let removed = 0;
+// What banker has put into a Codex home, by folder (skills) and file (prompts) name: the surfaces of this version and the
+// names an earlier one used (manifest `retired`). Any other banker-* is not banker's: a skill of the user's own, say.
+function codexArtifactNames(m) {
+  const now = eligible(m).map(s => `banker-${codexNameOf(s)}`);
+  const retired = (m.retired || []).map(n => `banker-${n}`);
+  const commands = eligible(m).filter(s => s.type === 'command').map(s => `banker-${s.name}.md`);
+  return { skills: new Set([...now, ...retired]), prompts: new Set(commands), retired: new Set(retired) };
+}
+
+// The banker-* entries of <base>/skills and <base>/prompts, as { ours: [{ name, path, retired }], others: [path] }.
+function codexArtifacts(base, m) {
+  const names = codexArtifactNames(m);
+  const found = { ours: [], others: [] };
   for (const sub of ['skills', 'prompts']) {
     const dir = path.join(base, sub);
     let entries = [];
     try { entries = fs.readdirSync(dir).filter(d => d.startsWith('banker-')); } catch { /* dir absent */ }
-    for (const e of entries) {
-      const p = path.join(dir, e);
-      if (dryRun) { log(`  [dry-run] sweep ${p}`); continue; }
-      fs.rmSync(p, { recursive: true, force: true });
-      removed++;
+    for (const name of entries) {
+      const p = path.join(dir, name);
+      if (names[sub].has(name)) found.ours.push({ name, path: p, retired: names.retired.has(name) });
+      else found.others.push(p);
     }
   }
-  return removed;
+  return found;
+}
+
+function reportOthers(others) {
+  for (const p of others) log(`  left as it is (banker did not install it): ${p}`);
+}
+
+// Take out what banker installed before, so a re-run is a clean reinstall and a skill that was dropped or renamed never
+// lingers as a stale duplicate. The dropped and renamed ones are named; a banker-* that banker never installed stays.
+function sweepCodexArtifacts(base, dryRun, m) {
+  const { ours, others } = codexArtifacts(base, m);
+  for (const e of ours) {
+    if (dryRun) log(`  [dry-run] sweep ${e.path}`);
+    else fs.rmSync(e.path, { recursive: true, force: true });
+  }
+  const old = ours.filter(e => e.retired).map(e => e.name);
+  if (old.length) log(`  ${dryRun ? '[dry-run] ' : ''}skills this version no longer has, removed: ${old.join(', ')}`);
+  reportOthers(others);
+  return dryRun ? 0 : ours.length;
 }
 
 // Read a SKILL.md frontmatter `name:` (used by doctor to verify the Codex dir==name rule).
@@ -186,17 +212,43 @@ function writeCommandSkill(src, destDir, name, dryRun, codex = {}) {
 }
 
 /* ---------- Claude Code target ---------- */
-function setupClaude(dryRun) {
+async function loadClaudeCli() {
+  return import(pathToFileURL(path.join(__dirname, 'lib', 'claude-cli.mjs')).href);
+}
+
+// claude is not on PATH. With --claude alone nothing was done, so the command fails; with both tools the other goes on.
+function noClaude(text, { codex, dryRun }) {
+  warn(text);
+  if (!codex && !dryRun) process.exitCode = 1;
+  return false;
+}
+
+async function setupClaude(a) {
   log('• Claude Code:');
-  if (!have('claude')) { warn('  claude CLI not found on PATH — install Claude Code first. Skipping --claude.'); return false; }
-  const steps = [
-    ['claude', ['plugin', 'marketplace', 'add', PKG_ROOT]],          // local dir is a marketplace (.claude-plugin/marketplace.json)
-    ['claude', ['plugin', 'install', `${PLUGIN_NAME}@${MARKETPLACE}`]],
+  const cc = await loadClaudeCli();
+  const exe = cc.findClaude();
+  if (!exe) return noClaude('  claude CLI not found on PATH — install Claude Code first. Skipping --claude.', a);
+  const id = `${PLUGIN_NAME}@${MARKETPLACE}`;
+  // claude ends an install of what is installed with 0, so any other end is a failure. A record of the plugin does not
+  // say otherwise: with a settings.json claude cannot read it is there and the plugin is off, and it can be of one project.
+  const steps = [                                                     // [arguments, is it in place already?]
+    [['plugin', 'marketplace', 'add', PKG_ROOT], () => cc.marketplaceFrom(MARKETPLACE, PKG_ROOT)], // local dir is a marketplace (.claude-plugin/marketplace.json)
+    [['plugin', 'install', id], () => false],
   ];
-  for (const [bin, args] of steps) {
-    if (dryRun) { log(`  [dry-run] ${bin} ${args.join(' ')}`); continue; }
-    try { cp.execFileSync(bin, args, { stdio: 'inherit', ...bareSpawnOpts() }); }
-    catch (e) { warn(`  step failed (may already be applied): ${bin} ${args.join(' ')}`); }
+  let failed = false;
+  for (const [args, inPlace] of steps) {
+    const cmd = `claude ${args.join(' ')}`;
+    if (a.dryRun) { log(`  [dry-run] ${cmd}`); continue; }
+    const r = cc.runClaude(exe, args, bareSpawnOpts());
+    if (r.ok) continue;
+    if (inPlace()) { warn(`  step failed (${r.why}), but it was already in place: ${cmd}`); continue; }
+    warn(`  step failed (${r.why}): ${cmd}`);
+    failed = true;
+  }
+  if (failed) {
+    warn('  ⚠ Claude Code setup did not finish. See the messages above, then run banker setup --claude again.');
+    process.exitCode = 1;
+    return true;
   }
   log('  → skills/commands available as /banker:* (reload-plugins or restart to apply).');
   log('  → for all-in-one / ultra-chain / ultra-init / front-qa, install OMC too: run /banker:setup and pick oh-my-claudecode (or `omc update`).');
@@ -211,14 +263,15 @@ async function retireClaude(dryRun) {
   const rp = await import(pathToFileURL(path.join(__dirname, 'lib', 'retired-plugins.mjs')).href);
   const installs = rp.retiredInstalls();
   if (!installs.length) return;
+  const cc = await loadClaudeCli();
   log('• Retired plugins (their skills did not work; banker\'s humanizer replaces them):');
   for (const inst of installs) {
     const step = rp.uninstallStep(inst);
     const cmd = rp.commandText(step);
     if (!step.run) { warn(`  left as it is: ${inst.id} (scope ${inst.scope}): ${step.why}. To remove it: ${cmd}`); continue; }
     if (dryRun) { log(`  [dry-run] ${cmd}`); continue; }
-    try { cp.execFileSync('claude', step.args, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 60000, ...bareSpawnOpts(), cwd: step.cwd }); }
-    catch (e) { warn(`  ${cmd} failed${e && e.code === 'ETIMEDOUT' ? ' (no end in 60 seconds)' : ''}`); }
+    const r = cc.runClaude(cc.findClaude(), step.args, { stdio: ['ignore', 'inherit', 'inherit'], timeout: 60000, ...bareSpawnOpts(), cwd: step.cwd });
+    if (!r.ok) warn(`  ${cmd} failed (${r.why})`);
     const left = rp.retiredInstalls().some((i) => i.id === inst.id && i.scope === inst.scope && i.projectPath === inst.projectPath);
     log(left ? `  still installed: ${inst.id} (scope ${inst.scope}). To remove it: ${cmd}` : `  uninstalled: ${inst.id} (scope ${inst.scope})`);
   }
@@ -232,8 +285,8 @@ function setupCodex(dryRun, scope) {
   const skillsDir = path.join(base, 'skills');
   const promptsDir = path.join(base, 'prompts');
   const renames = renamedInstalls(skillsDir, m);
-  // Clean reinstall: remove any prior banker-* first so an update never leaves a stale duplicate.
-  const swept = sweepCodexArtifacts(base, dryRun);
+  // Clean reinstall: remove what an earlier banker installed first so an update never leaves a stale duplicate.
+  const swept = sweepCodexArtifacts(base, dryRun, m);
   if (swept) log(`  swept ${swept} prior banker-* artifact(s) before reinstall.`);
   let nSkill = 0, nCmd = 0;
   for (const s of eligible(m)) {
@@ -382,7 +435,9 @@ async function doctor() {
   const base = codexBase('user');
   const sdir = path.join(base, 'skills');
   let installed = [];
-  try { installed = fs.readdirSync(sdir).filter(d => d.startsWith('banker-')); } catch {}
+  const m = readManifest();
+  const names = codexArtifactNames(m).skills;
+  try { installed = fs.readdirSync(sdir).filter(d => names.has(d)); } catch {}
   log(`  codex CLI: ${have('codex') ? 'found' : 'NOT found'}`);
   log(`  installed banker skills in ${sdir}: ${installed.length}`);
   await warnCodexHomeHere(base);
@@ -403,7 +458,6 @@ async function doctor() {
   const projectNpm = (await loadCodexRoutes()).projectNpmRoot(process.cwd());
   if (plugins.length && (installed.length || projectNpm)) log(`  ⚠ banker is installed both ways${projectNpm && !installed.length ? ` (npm in ${path.join(projectNpm, '.codex')})` : ''}: skills show twice ($banker-<name> and $banker:<name>). Keep one: banker uninstall --codex, or codex plugin remove ${plugins[0].split(' ')[0]}`);
   if (have('codex') && installed.length === 0 && !plugins.length) log('  ⚠ codex found but 0 banker skills installed — run: banker setup --codex, or codex plugin add banker@banker-plugins');
-  const m = readManifest();
   const nSkills = eligible(m).filter(s => s.type === 'skill').length;
   log(`  manifest: ${eligible(m).length} codex-eligible surfaces (${nSkills} skills) of ${m.surfaces.length}.`);
   log('Dependencies: all-in-one / ultra-chain / ultra-init / front-qa need OMC (Claude) or OMX (Codex); browser skills need playwright.');
@@ -448,12 +502,28 @@ function leftoverLine(hooks, values) {
 }
 
 /* ---------- uninstall ---------- */
-function uninstallClaude(dryRun) {
+async function uninstallClaude(a) {
   log('• Claude Code uninstall:');
-  if (!have('claude')) { warn('  claude CLI not found; skipping.'); return; }
-  for (const args of [['plugin', 'uninstall', PLUGIN_NAME], ['plugin', 'marketplace', 'remove', MARKETPLACE]]) {
-    if (dryRun) { log(`  [dry-run] claude ${args.join(' ')}`); continue; }
-    try { cp.execFileSync('claude', args, { stdio: 'inherit', ...bareSpawnOpts() }); } catch { warn(`  (not present) claude ${args.join(' ')}`); }
+  const cc = await loadClaudeCli();
+  const exe = cc.findClaude();
+  if (!exe) { noClaude('  claude CLI not found; skipping.', a); return; }
+  const id = `${PLUGIN_NAME}@${MARKETPLACE}`;
+  const steps = [                                                     // [arguments, is it still there?]
+    [['plugin', 'uninstall', PLUGIN_NAME], () => cc.installedScopes(id).length > 0],
+    [['plugin', 'marketplace', 'remove', MARKETPLACE], () => cc.marketplaceKnown(MARKETPLACE)],
+  ];
+  const refused = [];
+  for (const [args, left] of steps) {
+    const cmd = `claude ${args.join(' ')}`;
+    if (a.dryRun) { log(`  [dry-run] ${cmd}`); continue; }
+    const r = cc.runClaude(exe, args, bareSpawnOpts());
+    if (!r.ok) refused.push({ cmd, why: r.why, left });
+  }
+  // Read after both: removing the marketplace takes the plugin out too, in every scope.
+  for (const { cmd, why, left } of refused) {
+    if (!left()) { warn(`  (not present) ${cmd}`); continue; }
+    warn(`  ⚠ failed (${why}), still there: ${cmd}`);
+    process.exitCode = 1;
   }
 }
 function uninstallCodex(dryRun, scopes) {
@@ -461,19 +531,17 @@ function uninstallCodex(dryRun, scopes) {
   for (const scope of scopes) {
     log(`• Codex uninstall (scope=${scope}):`);
     const base = codexBase(scope);
-    let removedAny = false;
-    for (const sub of ['skills', 'prompts']) {
-      const dir = path.join(base, sub);
-      let entries = [];
-      try { entries = fs.readdirSync(dir).filter(d => d.startsWith('banker-')); } catch {}
-      for (const e of entries) {
-        const p = path.join(dir, e);
-        if (dryRun) { log(`  [dry-run] rm ${p}`); continue; }
-        fs.rmSync(p, { recursive: true, force: true });
-      }
-      if (entries.length) { log(`  removed ${entries.length} banker-* from ${dir}`); removedAny = true; }
+    const { ours, others } = codexArtifacts(base, readManifest());
+    for (const e of ours) {
+      if (dryRun) log(`  [dry-run] rm ${e.path}`);
+      else fs.rmSync(e.path, { recursive: true, force: true });
     }
-    if (!removedAny) log(`  (nothing in ${base})`);
+    for (const dir of new Set(ours.map(e => path.dirname(e.path)))) {
+      const n = ours.filter(e => path.dirname(e.path) === dir).length;
+      log(`  ${dryRun ? '[dry-run] would remove' : 'removed'} ${n} banker-* from ${dir}`);
+    }
+    if (!ours.length) log(`  (nothing in ${base})`);
+    reportOthers(others);
   }
 }
 
@@ -489,7 +557,7 @@ async function uninstallTeamwork(dryRun) {
   if (dryRun) { log(`  [dry-run] teamwork uninstall in ${base}`); return; }
   const r = cp.spawnSync(process.execPath, [path.join(PKG_ROOT, 'codex', 'skills', 'teamwork', 'scripts', 'teamwork.mjs'), 'uninstall'], { env: { ...process.env, CODEX_HOME: base }, encoding: 'utf8' });
   if (r.status === 0) log('  removed teamwork (its hooks, approval rule and state)');
-  else warn(`  teamwork not removed (exit ${r.status}): ${(r.stderr || '').trim()}`);
+  else { warn(`  teamwork not removed (exit ${r.status}): ${(r.stderr || '').trim()}`); process.exitCode = 1; }
 }
 
 /* ---------- Codex hooks ---------- */
@@ -506,7 +574,7 @@ async function setupCodexHooks(dryRun, scope) {
   const ch = await loadCodexHooks();
   if (dryRun) { log(`  [dry-run] Codex hooks: ${ch.DEFAULT_HOOKS.join(', ')} -> ${codexHookPaths(ch).hooks}`); return; }
   const r = ch.enableHooks(codexHookPaths(ch), ch.DEFAULT_HOOKS, PKG_ROOT);
-  if (r.code) { warn(`  Codex hooks not changed: ${r.msg}`); return; }
+  if (r.code) { warn(`  Codex hooks not changed: ${r.msg}`); process.exitCode = 1; return; }
   log(`  → Codex hooks ${ch.DEFAULT_HOOKS.join(', ')} in ${codexHookPaths(ch).hooks}${r.changed.length ? ` (changed: ${r.changed.join(', ')})` : ' (already in place)'}.`);
   if (r.note) log(`  → ${r.note}`);
   if (r.changed.length) log(`  → ${ch.TRUST_NOTE}`);
@@ -516,7 +584,7 @@ async function uninstallCodexHooks(dryRun) {
   const ch = await loadCodexHooks();
   if (dryRun) { log(`  [dry-run] remove banker Codex hooks from ${codexHookPaths(ch).hooks}`); return; }
   const r = ch.removeAll(codexHookPaths(ch));
-  if (r.code) warn(`  Codex hooks not changed: ${r.msg}`);
+  if (r.code) { warn(`  Codex hooks not changed: ${r.msg}`); process.exitCode = 1; }
   else if (r.changed.length) log(`  removed banker Codex hooks: ${r.changed.join(', ')}${r.shifted.length ? ` (later ${r.shifted.join(', ')} hooks may need trusting again in /hooks)` : ''}`);
 }
 
@@ -727,7 +795,7 @@ async function main() {
   assertNotRoot();
   if (a.cmd === 'setup') {
     log(`banker setup${a.dryRun ? ' (dry-run)' : ''}: claude=${a.claude} codex=${a.codex}`);
-    if (a.claude && setupClaude(a.dryRun)) await retireClaude(a.dryRun);
+    if (a.claude && await setupClaude(a)) await retireClaude(a.dryRun);
     if (a.codex && setupCodex(a.dryRun, a.scope)) {
       await setupCodexHooks(a.dryRun, a.scope);
       if (a.scope === 'user') await warnCodexPlugin(codexBase('user'));
@@ -738,7 +806,7 @@ async function main() {
     return;
   }
   if (a.cmd === 'uninstall') {
-    if (a.claude) uninstallClaude(a.dryRun);
+    if (a.claude) await uninstallClaude(a);
     if (a.codex) {
       uninstallCodex(a.dryRun, a.scopeExplicit ? [a.scope] : ['user', 'project']);
       if (!a.scopeExplicit || a.scope === 'user') { await uninstallCodexHooks(a.dryRun); await uninstallTeamwork(a.dryRun); }

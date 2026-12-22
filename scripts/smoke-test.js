@@ -153,6 +153,15 @@ try {
     const shipLs = cp.spawnSync('git', ['-C', root, 'ls-files', '-z', '--', 'skills', 'codex', 'commands'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const shipTracked = new Set(shipLs.status === 0 ? shipLs.stdout.split('\0').filter(Boolean) : []);
     const shipUntracked = shipped.filter((f) => !shipTracked.has(f));
+    // The other way round: every file of a skill that the package ships (package.json files[]: no tests) is in its
+    // supportingFiles. omc-patch once shipped four scripts the manifest did not name.
+    const shipNew = cp.spawnSync('git', ['-C', root, 'ls-files', '-z', '-o', '--exclude-standard', '--', 'skills', 'codex/skills'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const shipNamed = new Set(shipped);
+    const shipSkills = new Set(shipSurfaces.filter((s) => s.type !== 'command').map((s) => `${s.target === 'codex-only' ? 'codex/skills' : 'skills'}/${s.name}/`));
+    const shipMissed = [...shipTracked, ...String(shipNew.stdout).split('\0')].filter((f) => shipSkills.has((/^(?:codex\/)?skills\/[^/]+\//.exec(f) || [''])[0])
+      && !/\.test\.(?:mjs|ts)$|(?:^|\/)test_[^/]*\.py$/.test(f) && !shipNamed.has(f) && fs.existsSync(path.join(root, f)));
+    ok(shipNew.status === 0 && shipMissed.length === 0,
+       `every packaged file of a skill is in its manifest supportingFiles${shipMissed.length ? ` (missing: ${shipMissed.join(', ')})` : ''}`);
     // exit 0: some path is ignored (one `<source>:<line>:<pattern>\t<path>` line each), 1: none, other: git failed
     const shipIgn = shipUntracked.length
       ? cp.spawnSync('git', ['-C', root, 'check-ignore', '-v', '--stdin'], { input: shipUntracked.join('\n') + '\n', encoding: 'utf8' })
@@ -346,7 +355,7 @@ try {
   delete env2.CODEX_HOME;
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
-  const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-'));
+  const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
   const wantSkills = 78 + 2 + codexOnlyNames.length;
   ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 78 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
@@ -362,7 +371,8 @@ try {
   const setupSkill = fs.readFileSync(path.join(instDir, 'banker-setup', 'SKILL.md'), 'utf8');
   ok(/^---\nname: banker-setup\ndescription: "/.test(setupSkill) && setupSkill.includes('$ARGUMENTS'),
      'the setup command skill has its own name and description and keeps the command body');
-  ok(!fs.existsSync(staleDir), 'stale banker-* swept on reinstall (no leftover duplicate)');
+  ok(fs.existsSync(staleDir), 'a banker-* that banker never installed is left alone on reinstall');
+  fs.rmSync(staleDir, { recursive: true, force: true }); // the rest of the run looks at banker's own
   ok(!fs.existsSync(renamedAwayDir), 'renamed-away banker-game-qa swept on update (replaced by play-qa)');
   ok(installed.includes('banker-play-qa'), 'renamed skill installed as banker-play-qa');
   ok(!fs.existsSync(renamedStitchDir), 'renamed-away banker-setup-stitch-proxy swept (replaced by setup-stitch)');
@@ -766,7 +776,7 @@ try {
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
-    path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
+    path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
     path.join('skills', 'append_wiki', 'wiki-omx.test.mjs'), path.join('scripts', 'test-fixtures', 'omx-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omx-wiki-0.20.2', 'golden.json'), path.join('scripts', 'test-fixtures', 'omx-wiki-0.20.2', 'cli.json'),
     path.join('scripts', 'gen-omx-wiki-golden.mjs'),
@@ -863,7 +873,7 @@ try {
   ok(rqRefs.every((f) => fs.existsSync(path.join(pkgRoot, 'skills', 'ralph-qa', 'references', f))
        && fs.existsSync(path.join(instDir, 'banker-ralph-qa', 'references', f))),
      'S2-c: the npm package and the Codex install both carry the probe, the scanner, the gemini policy, its seat helper and the seat runner');
-  // The wiki fallback: append_wiki ships wiki.mjs (OMC 5.8.4's wiki tools without OMC, and OMX 0.20.2's with
+  // The wiki fallback: append_wiki ships wiki.mjs (OMC's wiki tools without OMC, and OMX 0.20.2's with
   // --profile=omx), and compact-wiki, summary-wiki and obsidizer run the same file from the sibling append_wiki folder, as all-in-one reaches ralph-qa: <S>/../append_wiki
   // on the Claude Code plugin and the Codex plugin, <S>/../banker-append_wiki on the Codex npm copy. Each route below
   // must lead to a byte-identical copy, and the tests must stay out of the two the package builds (the Codex plugin is
@@ -1262,6 +1272,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const tooNew = [[/Object\.hasOwn\(/, 'Object.hasOwn'], [/\bstructuredClone\(/, 'structuredClone'], [/\.findLast(?:Index)?\(/, 'findLast'],
     [/AbortSignal\.timeout\(/, 'AbortSignal.timeout'], [/\bcause:/, 'Error cause'], [/\.toSorted\(|\.toReversed\(|\.toSpliced\(/, 'change-array-by-copy']];
   const newHits = runnerFiles.flatMap((f, i) => tooNew.filter(([re]) => re.test(runnerSrc[i])).map(([, what]) => `${f}: ${what}`));
+  // The CLI and the hooks run on any Node the engines floor lets in, and a hook swallows the error: counting stopped silently.
+  const everyNode = ['bin', 'bin/lib', 'hooks'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => /\.[mc]?js$/.test(f) && !/\.test\.mjs$/.test(f)).map((f) => `${d}/${f}`));
+  const hookHits = everyNode.flatMap((f) => [...tooNew, [/(?:^|[^.\w])fetch\(/, 'fetch']].filter(([re]) => re.test(fs.readFileSync(path.join(root, f), 'utf8'))).map(([, what]) => `${f}: ${what}`));
+  ok(everyNode.length > 20 && hookHits.length === 0, `S25-d2: bin/ and hooks/ use no API newer than Node 16.7${hookHits.length ? ` (${hookHits.join('; ')})` : ''}`);
   ok(newHits.length === 0, `S25-d: the runner uses no API newer than Node 16.7, package.json's engines floor${newHits.length ? ` (${newHits.join('; ')})` : ''}`);
   const rqBlocks = [...rqSkill.matchAll(/```(?:bash|powershell|sh)\n([\s\S]*?)```/g)].map((m) => m[1]).join('\n');
   ok(!/codex exec|gemini --skip-trust|opencode run|GIT_INDEX_FILE|add -N|mktemp -d|<상한>/.test(rqBlocks)

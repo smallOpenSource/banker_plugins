@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // project-memory probe for /banker:omc-patch. Runs one OMC plugin folder's project-memory-session.mjs the
 // way Claude Code runs it at SessionStart, in a scratch project with its own home and state folder, then
-// checks that the hook really wrote project-memory.json. A hook whose patched import died inside a block
+// checks that the hook really wrote its project memory. A hook whose patched import died inside a block
 // still exits 0 and prints {"continue":true}; only the file shows whether it did its work.
 // The user's ~/.claude and the current project's .omc are not touched. Pure Node, no dependencies.
 //
@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HOOK = join("scripts", "project-memory-session.mjs");
@@ -64,13 +64,17 @@ function makeScratch(scratch) {
   return project;
 }
 
-// Every project-memory.json under the scratch folder, wherever the hook chose to put it.
+// OMC 5.27 keeps the memory of a folder that is no git repository in project-memory/<name>-<hash>.json, older ones in
+// project-memory.json.
+const isMemory = (dir, name) => name === "project-memory.json" || (basename(dir) === "project-memory" && name.endsWith(".json"));
+
+// Every project memory under the scratch folder, wherever the hook chose to put it.
 export function findMemoryFiles(dir, depth = 0) {
   if (depth > 8) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = join(dir, e.name);
     if (e.isDirectory()) return findMemoryFiles(p, depth + 1);
-    return e.isFile() && e.name === "project-memory.json" ? [p] : [];
+    return e.isFile() && isMemory(dir, e.name) ? [p] : [];
   });
 }
 
@@ -91,7 +95,7 @@ const MEMORY_CHECKS = [
 
 // The first check that fails, or null when the memory describes the scratch project.
 export function memoryProblem(mem, project) {
-  if (!mem || typeof mem !== "object") return "project-memory.json 을 JSON 으로 읽지 못함";
+  if (!mem || typeof mem !== "object") return "project-memory 를 JSON 으로 읽지 못함";
   const failed = MEMORY_CHECKS.find(([passes]) => !passes(mem, project));
   return failed ? failed[1](mem) : null;
 }
@@ -108,10 +112,10 @@ function verdict(run, files, project) {
   if (run.error?.code === "ENOBUFS") return "PROBE RED: 훅 출력이 16MB 를 넘음";
   if (run.error?.code === "ETIMEDOUT" || run.signal) return "PROBE RED: 훅이 시간 안에 끝나지 않음";
   if (run.status !== 0) return `PROBE RED: 훅 종료 코드 ${run.status}`;
-  if (!files.length) return "PROBE RED: no project-memory.json (훅이 돌았지만 아무 일도 하지 않음)";
-  if (files.length > 1) return `PROBE RED: project-memory.json 이 ${files.length}개`;
+  if (!files.length) return "PROBE RED: project-memory 파일이 없음 (훅이 돌았지만 아무 일도 하지 않음)";
+  if (files.length > 1) return `PROBE RED: project-memory 파일이 ${files.length}개`;
   const problem = memoryProblem(readJson(files[0]), project);
-  return problem ? `PROBE RED: ${problem}` : "PROBE GREEN: 스크래치 프로젝트의 project-memory.json 이 만들어짐";
+  return problem ? `PROBE RED: ${problem}` : "PROBE GREEN: 스크래치 프로젝트의 project-memory 가 만들어짐";
 }
 
 export function probe({ plugin, scratch, timeout }) {
@@ -184,7 +188,7 @@ export function main(argv, out = process.stdout) {
 const invokedDirectly = () => {
   // a path realpath cannot read is compared as given (resolve): answering false made the command exit 0 doing nothing.
   const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === fileURLToPath(import.meta.url);
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
 if (invokedDirectly()) process.exitCode = main(process.argv.slice(2));

@@ -131,7 +131,10 @@ test("runMetrics picks up node, pytest and jest counts", () => {
   assert.deepEqual(runMetrics("Tests:       1 failed, 4 passed, 5 total", "1"), ["run.exit=1", "run.tests.failed=1", "run.tests.passed=4", "run.tests.total=5"]);
 });
 
-test("serve refuses a URL that already answers, notices an exit, and stop marks a server that died first", async () => {
+test("serve refuses a URL that already answers, notices an exit, and stop marks a server that died first", async (t) => {
+  const { fetch } = globalThis; // Node 16 has none, and the check must not need it
+  delete globalThis.fetch;
+  t.after(() => { if (fetch) globalThis.fetch = fetch; });
   const dir = tmp("me-serve-");
   const port = 40000 + (process.pid % 20000);
   const url = `http://127.0.0.1:${port}/`;

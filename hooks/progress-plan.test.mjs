@@ -30,7 +30,7 @@ test('a background task\'s notice reads as a notice with its summary', () => {
 
 test('plan files are the plan folders\' markdown, a ralph PRD and the ultragoal goals', () => {
   for (const p of ['/w/.omc/plans/a.md', 'C:\\w\\.omc\\plans\\a.md', '/w/docs/superpowers/plans/2026-a.md', '/home/u/.claude/plans/slug.md',
-    '/w/.omc/prd.json', '/w/.omc/state/sessions/abc/prd.json', '/w/.omc/ultragoal/goals.json', '/w/prd.json']) assert.ok(isPlanPath(p), p);
+    '/w/.omc/prd.json', '/w/.omc/state/sessions/abc/prd.json', '/w/.omc/ultragoal/goals.json', '/w/.omc/ultragoal/plans/p1/goals.json', '/w/prd.json']) assert.ok(isPlanPath(p), p);
   for (const p of ['/w/notes.md', '/w/.omc/plans/sub/a.txt', '/w/.omc/wiki/a.md', '/w/prd.json.bak', '/w/.omc/ultragoal/ledger.jsonl', '', undefined]) {
     assert.ok(!isPlanPath(p), String(p));
   }

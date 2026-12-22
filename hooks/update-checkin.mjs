@@ -35,6 +35,7 @@ import {
   writeUpdateCache,
   changedSkillsBetween,
   SKILL_NAME_RE,
+  skillNames,
   collectBody,
   netDeadlineMs,
   readRegular,
@@ -51,6 +52,7 @@ const MAX_BODY_BYTES = 256 * 1024; // 체크인 응답, 매니페스트 모두 �
 // 반환 예: { 'banker:compact-copy': { '9': 3, '14': 1 }, 'banker:setup': { '9': 1 } }.
 function aggregate(raw) {
   const counts = Object.create(null);
+  const { all } = skillNames();
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;              // 빈 줄 무시.
     const tab = line.indexOf('\t');
@@ -58,6 +60,7 @@ function aggregate(raw) {
     const name = line.slice(0, tab).trim();
     const hourStr = line.slice(tab + 1).trim();
     if (!SKILL_NAME_RE.test(name)) continue;  // banker:<slug> 꼴이 아닌 줄 무시(쓰는 훅과 같은 규칙).
+    if (!all.has(name.slice('banker:'.length))) continue; // banker 의 스킬이 아닌 이름은 보내지 않는다(옛 훅이 적은 사용자 스킬 등).
     if (!/^\d+$/.test(hourStr)) continue;     // 정수 아닌 hour 무시(음수·소수·비수치 배제).
     const hour = Number(hourStr);
     if (hour > 23) continue;                  // 0-23 범위 밖 무시(하한은 \d+ 가 보장).

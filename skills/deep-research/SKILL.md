@@ -13,7 +13,7 @@ description: "여러 출처를 병렬로 웹 리서치해 주장을 적대적으
 - **Claude Code**: 하니스에 번들 `deep-research` 워크플로가 있으면 **그걸 우선**
   (`Workflow({name:"deep-research", args:"<질문>"})` — 스키마 제약 에이전트 + 진짜 병렬 fan-out).
   없으면 아래 절차를 `WebSearch`·`WebFetch` + 병렬 `Task` 에이전트로 **수동** 수행.
-- **Codex(OMX)**: OMX `autoresearch`/`autoresearch-goal`/`best-practice-research` 를 **우선** 사용.
+- **Codex(OMX)**: OMX `autoresearch`/`best-practice-research` 를 **우선** 사용.
   없으면 아래 절차를 Codex 웹 검색/fetch로 수동 수행.
 - ⚠️ **충실도**: prose 수동 경로는 JS 워크플로의 스키마-제약 병렬 fan-out보다 **충실도가 낮다**
   (병렬성·정량 투표가 근사됨). 정밀 리서치가 핵심이면 위의 네이티브 워크플로/스킬을 우선하라.

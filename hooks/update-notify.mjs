@@ -38,7 +38,7 @@ const PLUGIN = CODEX && process.argv.includes('--plugin');
 // Codex 에서 banker 스킬을 부르는 이름: npm 길은 $banker-<이름>, 플러그인은 $banker:<이름>.
 const skillCall = (name) => (PLUGIN ? `$banker:${name}` : `$banker-${name}`);
 // 알림에 보이는 스킬 이름. 바뀐 스킬 목록은 Claude 이름이라 Codex 에서는 Codex 이름으로(setup-omc 는 setup-omx).
-export const shownName = (name, codex = CODEX) => (codex && Object.hasOwn(CODEX_NAMES, name) ? CODEX_NAMES[name] : name);
+export const shownName = (name, codex = CODEX) => (codex && Object.prototype.hasOwnProperty.call(CODEX_NAMES, name) ? CODEX_NAMES[name] : name);
 
 function readStdin() {
   return new Promise((resolvePromise, rejectPromise) => {

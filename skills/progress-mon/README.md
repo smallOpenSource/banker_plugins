@@ -8,7 +8,7 @@
 | 경로 | 역할 |
 |---|---|
 | `SKILL.md` | frontmatter `name`, `description` 만. 인자 없는 호출 절차, 하위 명령, init 절차, 런타임 표 |
-| `README.md` | 이 문서. 구조, 시험, banker 통합 메모, 넘김 요청문 |
+| `README.md` | 이 문서. 구조, 시험, banker 통합 메모 |
 | `scripts/progress-mon.mjs` | CLI 진입. 인자 해석, 런타임 판별, 하위 명령 분기, `--help`, 종료 코드. 자료 폴더가 있으면 `state.json` 의 `skillDir` 갱신 |
 | `scripts/pm-config.mjs` | 프로젝트 루트와 자료 폴더 결정, `config.json` 읽기, 기본값, 형식 검사, 원자적 쓰기(임시 파일과 rename, Windows 재시도) |
 | `scripts/pm-sources.mjs` | events.jsonl, git log, 워크플로 journal, `items.json` 읽기. 스토리와 라벨 판정 함수, 시각 해석, 읽기 캐시 |
@@ -51,8 +51,7 @@
 
 - 내부용 `serve`: `start` 와 같은 인자로 서버를 앞에서 실행(시험, 디버그, Codex 사용자 터미널 안내). `--help` 에는 나오지 않는다
 - 시험 전용 환경 변수 `PROGRESS_MON_NOW`(ISO 시각): `serve` 가 요청마다 렌더에 넘기는 시각을 고정
-- `PM_TEST_PRIVATE_IP=<이 PC 사설 IPv4>`: 있으면 사설 주소 바인드 시험을 실제로 돌린다. 없으면 그 시험은 TAP 진단 줄만 남기고 사설 바인드는 미검증
-  - cmd 예: `set PM_TEST_PRIVATE_IP=10.0.0.5&& set CI=true&& node --test --test-reporter=tap skills-dev/progress-mon/scripts/`
+- 사설 주소 바인드 시험은 이 PC 의 사설 IPv4 하나를 골라 돌린다. 다른 주소로 돌리려면 `PM_TEST_PRIVATE_IP=<주소>`. 사설 IPv4 가 없는 PC 에서는 이유를 밝히고 건너뛴다
 
 ## 대상 OS
 
@@ -64,7 +63,7 @@
 | macOS | 확인. 188/188 |
 | Linux(Rocky8, Node 22) | 확인. 188/188 |
 | Node 18(v18.20.8, Rocky8) | 확인. 187/187. 폴더 진입 로더 확인 시험 1개는 Node 18 에 해당 없음 |
-| 사설 IP 바인드(`PM_TEST_PRIVATE_IP`) | Linux PC 에서만 확인. 박스 주소가 사설 대역이 아니라 박스에서는 미검증 |
+| 사설 IP 바인드 | 확인. macOS, Windows, Rocky8 박스의 사설 주소(2026-12-22) |
 
 ## 보안 요약
 
@@ -99,17 +98,6 @@ override 에 banker 블록이나 이 스킬 블록만 있으면 `init`, `status`
 | 서버 | 없음 | 있음(127.0.0.1 기본) |
 
 - `hooks/hooks.json` 의 `UserPromptExpansion` matcher `^banker:progress$` 는 끝이 고정이라 `banker:progress-mon` 을 가로채지 않는다
-
-### manifest
-
-`codex/manifest.json` 의 `surfaces` 에 넣을 항목 초안:
-
-```json
-{ "name": "progress-mon", "type": "skill", "target": "both",
-  "reason": "project progress web screen with six tabs (progress, requirements, workflow, architecture, ADR, WBS) on a local server; init reads the code and writes the tab data, registers a one-line update rule in project memory; item, note, stage, story keep it current; pure Node, no deps",
-  "supportingFiles": ["README.md", "references/adr.md", "references/arch.md", "references/authoring.md", "references/config.md", "references/flow.md", "references/inventory.md", "references/items.md", "references/req-spec.md", "references/reqs.md", "references/wbs.md", "scripts/index.js", "scripts/pm-adr.mjs", "scripts/pm-adr-view.mjs", "scripts/pm-check.mjs", "scripts/pm-config.mjs", "scripts/pm-data.mjs", "scripts/pm-html.mjs", "scripts/pm-memory.mjs", "scripts/pm-render.mjs", "scripts/pm-server.mjs", "scripts/pm-sources.mjs", "scripts/pm-wbs-view.mjs", "scripts/progress-mon.mjs", "scripts/wg-dates.mjs", "scripts/wg-html.mjs", "scripts/wg-plan.mjs", "assets/fixture/README.md", "assets/fixture/config.json", "assets/fixture/events.jsonl", "assets/fixture/items.json", "assets/fixture/commits.json", "assets/fixture/req-spec.json", "assets/fixture/reqs.json", "assets/fixture/flow.json", "assets/fixture/arch.json", "assets/fixture/adr.json", "assets/fixture/wbs.json", "assets/fixture/workflows/wf_ex1/journal.jsonl", "assets/fixture/workflows/wf_ex1/agent-a01.jsonl", "assets/fixture/workflows/wf_ex1/agent-a02.jsonl", "assets/fixture/workflows/wf_ex1/agent-a03.jsonl", "assets/fixture/workflows/wf_ex1/agent-a04.jsonl", "assets/fixture/variants/arch-auto/arch.json", "assets/fixture/variants/check-auto/arch.json", "assets/fixture/variants/check-overlap/arch.json", "assets/fixture/variants/history-manual/config.json", "assets/fixture/variants/history-manual/items.json", "assets/fixture/variants/workflow-wide/flow.json", "assets/fixture/variants/legacy-init/rules.json", "assets/fixture/variants/legacy-init/state.json", "assets/fixture/variants/legacy-adr/rules.json", "assets/fixture/variants/wbs-hour/wbs.json"],
-  "caveat": "needs Node 18 or later (above the package engines floor); binds 127.0.0.1 only by default, --host takes a private IPv4 with a warning; data lives in .omc/progress-mon/ (Codex .omx/progress-mon/); on Codex start, stop, status and init each ask for sandbox_permissions require_escalated, and a long-lived screen runs from the user's terminal (serve) since closing the session may stop the server" }
-```
 
 ### Codex 변환
 
@@ -146,25 +134,3 @@ banker 0.20.5 설치본(파일 239개)과 비교한 결과.
 
 - 넣지 않았다. frontmatter 는 `name`, `description` 만이 이 스킬의 수용 기준이다
 - banker SKILL.md 63개 가운데 13개만 `argument-hint` 를 쓴다. banker 쪽 판단으로 추가할 수 있다
-
-## 넘김 요청문
-
-banker 플러그인 개발 세션에 붙여 넣는 글.
-
-```
-banker 플러그인에 새 스킬 progress-mon 을 넣어 주세요.
-
-- 원본: 함께 준 폴더 progress-mon/ 하나. skills/progress-mon/ 으로 그대로 복사
-- 스크립트와 시험은 고치지 않음. 시험이 banker 환경에서 실패할 때만 고치고, 고친 내용을 알려 주세요
-- 할 일
-  - codex/manifest.json surfaces 에 README.md 의 항목 초안 추가
-  - LIST.md, README.md, CHANGELOG.md, skill-changes.json 을 banker 관례대로 갱신
-  - 버전 올림은 RELEASING.md 절차
-- 확인
-  - node --test skills/progress-mon/scripts/ 통과
-  - scripts/hidden-chars.test.mjs, scripts/powershell-syntax.test.mjs 통과
-  - banker setup --codex 뒤 ~/.codex/skills/banker-progress-mon/SKILL.md 의 name 이 banker-progress-mon
-  - /banker:progress 와 /banker:progress-mon 이 서로 가로채지 않음
-  - 기존 파일 이름과 겹침 없음(README.md 기록 참고)
-- 대상 OS: Windows 10 x64 확인, macOS 와 Linux 는 미검증
-```

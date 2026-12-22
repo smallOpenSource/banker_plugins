@@ -30,7 +30,7 @@
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { OWN, ORACLE, Usage } from "./me-git.mjs";
 import { runLogged, serve, stop } from "./me-run.mjs";
 import { precheck } from "./me-precheck.mjs";
@@ -160,6 +160,6 @@ export async function main(argv) {
 // real paths on both sides: node runs a script reached through a link by its real path, so a plain resolve() of a
 // linked argv[1] never matched and the command exited 0 doing nothing. A name realpath cannot read is compared as given.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-if (process.argv[1] && import.meta.url === pathToFileURL(ranAs(process.argv[1])).href) {
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
   main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
 }

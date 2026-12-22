@@ -26,7 +26,7 @@ import { activeRoot, bad, claudeDir, log, main, ok, whyNot, writeAtomic } from "
 const HUD = join("dist", "hud", "index.js");
 
 // 바꿀 자리 모양을 확인한 판(설치본과 말뭉치에서 자리가 정확히 하나).
-export const KNOWN_VERSIONS = ["5.6.1", "5.7.0", "5.7.1", "5.7.4", "5.7.5", "5.7.21", "5.7.31", "5.8.4", "5.8.6", "5.8.8", "5.8.9", "5.8.10"];
+export const KNOWN_VERSIONS = ["5.6.1", "5.7.0", "5.7.1", "5.7.4", "5.7.5", "5.7.21", "5.7.31", "5.8.4", "5.8.6", "5.8.8", "5.8.9", "5.8.10", "5.27.0", "5.29.1"];
 
 export const SPEC = {
   id: "hud-payload",
@@ -124,7 +124,8 @@ const isBackupName = (n) => BACKUP_PREFIXES.some((x) => n.startsWith(x));
 function readJson(p, allowLink = false) {
   const why = allowLink ? null : whyNot(null, p);
   if (why) throw new Error(why);
-  return JSON.parse(readFileSync(p, "utf8").replace(/^\uFEFF/, ""));
+  // 다른 인코딩이면 던진다. 그냥 읽으면 못 읽은 글자가 U+FFFD 로 바뀐 채 되돌리기가 다시 쓴다(디코더가 BOM 은 뗀다).
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(p)));
 }
 
 const hidesPayload = (cfg) => Array.isArray(cfg?.layout?.detail) && !cfg.layout.detail.includes("payloadWarning");
@@ -329,4 +330,4 @@ function cli(argv) {
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-if (process.argv[1] && ranAs(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = cli(process.argv.slice(2));
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) process.exitCode = cli(process.argv.slice(2));

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.34.1] - 2026-12-22
 
 ### Added
 - `in-korean`: 실제로 쓴 글을 보는 검사 훅 2개를 더한다. 지시 훅은 "한국어로 쓰라" 고 넣기만 해서, 영어 자료를 오래 다룬 뒤에는 지시가 있어도 영어 답변이 나왔다(한 세션의 답변 252개 가운데 63개).
@@ -11,15 +11,40 @@
   - Claude Code 는 PATH 의 `node` 로, Codex 는 `on` 을 돌린 node 의 절대 경로로 부른다. 명령 끝의 `rev=` 가 사본의 해시라, 검사 코드가 바뀌면 Codex 가 다시 신뢰를 묻는다.
   - Codex 0.165.0 실측: Stop 의 `block` 이 같은 턴을 이어 가 한국어로 다시 답했다. PreToolUse 의 경고가 모델에 닿아, 마지막 답을 처음부터 한국어로 썼다.
   - 이미 켜 둔 경우 `status` 가 `이 판과 다름` 을 보인다. `on` 을 다시 실행하면 검사 훅이 더해진다. Codex 는 새 훅 2개를 `/hooks` 에서 신뢰해야 돈다.
+  - 글 전체가 JSON 이면 막지 않는다. `claude -p`, `codex exec` 의 결과를 다른 프로그램이 읽는 경우다. 서브에이전트의 도구 호출은 보지 않는다.
+  - Claude Code 는 도구 직전의 글을 기록하면서 거의 동시에 훅을 띄운다. 이번 도구 호출이 기록에 보일 때까지 0.3초까지 기다린다(2.1.355 실측, 기다리지 않으면 첫 호출의 글을 놓칠 때가 있음).
+- Codex: 훅 코드가 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `cc0b4f7d4e17` 에서 `8be7adcb8980` 로 바뀌었다.
+  - teamwork 를 켜 두었으면, 스킬로 `on` 을 다시 실행한 뒤 teamwork 훅의 신뢰도 한 번 다시 묻는다.
+- `omc-patch`: 확인한 OMC 판에 5.27.0, 5.29.1 을 더했다.
+
+### Changed
+- `omc-patch`: `hooks.json` 에서 PostToolUse 훅을 모두 빼지 않고, `post-tool-verifier` 하나를 Skill 호출에만 남긴다. Skill 로 부른 OMC `ralph` 의 루프 상태를 이 훅이 만들기 때문이다. 지금까지는 ralph 가 오류 없이 한 번만 돌고 끝났다.
+  - 0.34.0 이하로 패치한 설치는 `--check` 가 `ralph 시작 훅 없음` 으로 알리고, 다시 적용하면 백업에서 되살린다. 백업이 없으면 그렇다고 알린다.
+- `append_wiki`: OMC 없이 쓰는 `wiki.mjs` 가 OMC 5.27 부터의 파일 이름(긴 이름과 ASCII 아닌 이름에 해시가 붙음)도 찾는다. 옛 이름의 페이지도 그대로 찾는다.
+- `omc-reference`: 목록을 OMC 5.29.1, OMX 0.22.11 에 맞췄다. OMX 에서 없어진 스킬과 대신 쓸 것을 표로 적었다.
+- `visual-ralph`: Codex 에서 없어진 OMX `visual-verdict` 대신 판정 에이전트를 띄운다.
+- 진척도 패널: OMC, OMX 의 `ultragoal/plans/<id>/goals.json` 도 읽는다.
 
 ### Fixed
+- `banker setup --codex`, `banker uninstall --codex`: 이름이 `banker-` 로 시작하면 사용자가 직접 만든 스킬까지 지우던 것. 이제 banker 가 설치했던 이름만 지운다. 새 판에 없는 옛 스킬은 지운 이름을 알리고, 나머지는 `left as it is` 로 알리고 그대로 둔다.
+- `omc-patch`: ctx 경고 훅 끄기가 OMC 5.27 이상에서 전체를 거부하던 것. OMC 가 없앤 파일은 해당 없음으로 보고 나머지를 고친다. 새 OMC 가 `session-advisory.mjs` 에서 부르는 SessionStart 훅도 훅 패치에 넣는다.
+- `setup-omc-hud`: 상태표시줄 래퍼가 새 OMC 의 표기(`model:[Opus 5.6]`, `branch:[main]`)를 읽지 못하던 것. 이미 설치한 래퍼에는 `setup-omc-hud` 를 다시 실행하면 적용된다.
+- 사용량 카운팅: Codex 에서 `banker-` 로 시작하는 사용자 스킬의 이름도 세어 보내던 것. banker 의 스킬 이름만 세고 보낸다.
+- `banker setup`, `banker uninstall`: `claude` 명령이나 Codex 훅 설치가 실패해도 성공으로 끝나던 것. 되지 않은 단계가 있으면 종료 코드 1 이다. 마켓플레이스가 이미 있던 경우와 지울 것이 없던 경우는 Claude Code 의 기록을 읽어 실패와 구분한다. Windows 에서 npm 으로 깐 `claude.cmd` 도 찾는다.
+- UTF-8 이 아닌(cp949 등) 파일을 다시 쓸 때 글자가 깨지던 것. `append_wiki` 의 페이지, `settings.json`, Codex 의 `config.toml` 과 `hooks.json` 은 고치지 않고 까닭을 알린다. 위키의 `log.md` 와 `.gitignore` 는 원래 바이트를 지키고 덧붙인다.
+- Windows 의 Codex 조직 정책(`%ProgramData%\OpenAI\Codex`)을 보지 않던 것. `ralph-qa` 는 그 정책이 좌석의 제한을 무르면 좌석을 세우지 않고, `setup-bypass-permissions` 는 정책이 막는 값을 켰다고 하지 않는다.
+- `append_wiki`: 두 세션이 같은 이름의 페이지를 동시에 만들 때, 방금 생긴 정상 페이지를 "읽을 수 없는 페이지" 로 보고 저장을 거부할 때가 있던 것.
+- `deep-research`: Codex 에서 없어진 OMX `autoresearch-goal` 을 먼저 쓰라고 하던 것.
+- 최소 Node 16.7 에서 조용히 멈추던 곳: 사용량 카운팅과 바뀐 스킬 알림(`Object.hasOwn`), `make-evidence` 의 서버 확인(`fetch`).
+- 폴더 링크와 `--preserve-symlinks-main` 을 함께 쓰면 스크립트 33개가 아무 출력 없이 끝나던 것.
+- Windows 에서 `codex.exe` 로 깐 Codex 의 판을 읽지 못해 낮은 판 경고가 나오지 않던 것.
 - `presentation-graphic-gen`: Windows 에서 브라우저를 띄울 때마다 사용자 계정에 로그온 실패가 1건씩 쌓여, 잠금 정책이 있는 PC 에서 계정이 잠기던 것.
   - Chrome, Edge 153 이상은 새 프로필로 뜰 때 OS 계정 암호가 비었는지 빈 암호 로그온으로 확인한다. Windows 는 이를 틀린 암호(이벤트 4625)로 센다(Chromium 이슈 562403601).
   - `cdp.mjs` 가 브라우저를 띄우기 전에 새 프로필의 `Local State` 에 그 답을 미리 쓴다. 바뀌는 것은 저장된 암호를 보이기 전에 OS 암호를 물을 수 있다는 것뿐이다.
   - Windows 박스에서 Chrome 154 를 3번 띄우면 실패가 3건이었다. 고친 뒤에는 Chrome 154 5번, Edge 154 3번에서 0건이다. 전체 시험 중 박스 계정이 잠겨 SSH 가 끊기던 일도 이 때문이었다.
   - 같은 종류가 다시 들어오지 않게 저장소 시험 `scripts/class-guards.test.mjs` 가 막는다. 브라우저를 자기 프로필(`--user-data-dir`, Playwright 영구 컨텍스트)로 띄우는 코드와 시험, 에이전트에게 그렇게 띄우라고 안내하는 스킬 문서는 답을 미리 써야 통과한다. Playwright 의 `launch()` 는 시작 창 없이 별도 컨텍스트로 열어 이 확인을 하지 않는다(박스 실측 0건).
 - `progress-mon`: ADR 탭의 글 칸에 든 줄바꿈(`\n`)이 한 줄로 이어 보이던 것.
-  - 공통 CSS 에 `.ml{white-space:pre-line}` 하나를 더하고, ADR 탭의 글 칸에만 붙인다. 맥락, 선택지 표, 버린 선택지, 결론, 이유, 최적화 로직, 확장 대응과 한계, 포기와 얻은 것 표, 검증 표의 단위 기능과 결과, 미검증 사유, 흐름 표, 증거 표다.
+  - 공통 CSS 에 `.ml{white-space:pre-line}` 하나를 더하고, ADR 탭의 글 칸에만 붙인다. 맥락, 선택지 표, 버린 선택지, 결론, 이유, 최적화 로직, 확장 대응과 한계, 포기와 얻은 것 표, 검증 표의 단위 기능과 결과, 미검증 사유, 흐름 표, 증거 표다. `근거 없음` 의 사유도 같다.
   - 참조 줄(`<br>` 로 잇는 칸)과 다른 탭의 화면은 그대로다. 서버 화면과 export, `--static` 단일 HTML 이 같은 CSS 를 쓴다.
 
 ## [0.34.0] - 2026-12-08

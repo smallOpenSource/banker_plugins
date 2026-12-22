@@ -663,13 +663,20 @@ function desiredHooks(cfg, rev, remove) {
 }
 
 // hooks.json 을 객체로, 또는 바꾸지 않을 까닭. banker 의 bin/lib/codex-hooks.mjs loadHooks 와 같은 규칙:
-// 링크나 일반 파일이 아니면, JSON 객체가 아니면, hooks 가 객체가 아니면, 우리 이벤트 값이 배열이 아니면 바꾸지 않는다
+// 링크나 일반 파일이 아니면, UTF-8 이 아니면, JSON 객체가 아니면, hooks 가 객체가 아니면, 우리 이벤트 값이 배열이 아니면 바꾸지 않는다
 function loadHooks() {
   let st = null;
   try { st = fs.lstatSync(HOOKS); } catch (e) { if (e.code !== 'ENOENT') return { why: `${HOOKS} 을 확인하지 못함(${e.code})` }; }
   if (!st) return { cfg: { hooks: {} }, exists: false };
   if (!st.isFile()) return { why: `${HOOKS} 이 일반 파일이 아님(링크나 폴더)` };
-  const cfg = readJson(HOOKS, null);
+  const bytes = fs.readFileSync(HOOKS);
+  let cfg = null;
+  try {
+    cfg = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  } catch (e) {
+    // 다른 인코딩(cp949 등)을 그냥 읽으면 못 읽은 글자가 U+FFFD 로 바뀐 채 다시 쓰인다
+    if (!(e instanceof SyntaxError)) return { why: `${HOOKS} 이 UTF-8 이 아님` };
+  }
   if (!isObj(cfg)) return { why: `${HOOKS} 이 JSON 객체가 아님` };
   if (cfg.hooks !== undefined && !isObj(cfg.hooks)) return { why: `${HOOKS} 의 hooks 가 객체가 아님` };
   const bad = Object.keys(HOOK_ARGS).find((ev) => cfg.hooks?.[ev] !== undefined && !Array.isArray(cfg.hooks[ev]));

@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 
 import { definedInline, findKey, removeKey, setKey, tablesSetting, writeToml } from './codex-config.mjs';
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
-import { overridingProfile, policyBlock, status, turnOff, turnOn } from './codex-bypass.mjs';
+import { overridingProfile, policyBlock, policyFiles, status, turnOff, turnOn } from './codex-bypass.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'codex-bypass.mjs');
 const root = mkdtempSync(join(tmpdir(), 'codex-bypass-'));
@@ -61,6 +61,12 @@ test('with no record, off takes the keys away only when both hold this script\'s
   if (process.platform !== 'win32') assert.equal(statSync(fresh).mode & 0o777, 0o600);
   turnOff({ file: fresh });
   assert.equal(readFileSync(fresh, 'utf8').trim(), '');
+});
+
+test('the organization policy files: /etc/codex, and on Windows requirements.toml under %ProgramData%', () => {
+  assert.deepEqual(policyFiles('linux', {}), ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml']);
+  assert.deepEqual(policyFiles('win32', { ProgramData: 'D:\\PD' }), ['D:\\PD\\OpenAI\\Codex\\requirements.toml']);
+  assert.deepEqual(policyFiles('win32', {}), ['C:\\ProgramData\\OpenAI\\Codex\\requirements.toml']);
 });
 
 test('an organization policy that does not allow the values, a linked config, and a missing --yes change nothing', (t) => {

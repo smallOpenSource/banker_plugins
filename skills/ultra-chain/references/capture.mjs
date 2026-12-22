@@ -224,7 +224,7 @@ export async function main(argv, out = process.stdout, err = process.stderr, loa
 const invokedDirectly = () => {
   // a path realpath cannot read is compared as given (resolve): answering false made the command exit 0 doing nothing.
   const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === fileURLToPath(import.meta.url);
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
 if (invokedDirectly()) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

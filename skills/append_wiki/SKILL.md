@@ -33,7 +33,7 @@ ToolSearch(query="select:mcp__plugin_oh-my-claudecode_t__wiki_ingest,mcp__plugin
   - 스키마가 하나라도 돌아오지 않음
   - 세션에 `plugin:oh-my-claudecode:t` 연결 실패 안내가 있음
   - 첫 호출 `wiki_list()` 가 연결 오류로 끝남
-- 대체 경로는 이 스킬 폴더의 `wiki.mjs` 다(`<스킬 폴더>` 는 이 SKILL.md 가 있는 폴더의 절대경로). OMC 5.8.4 의 위키 도구 7개를 node 내장 모듈만으로 다시 구현했다.
+- 대체 경로는 이 스킬 폴더의 `wiki.mjs` 다(`<스킬 폴더>` 는 이 SKILL.md 가 있는 폴더의 절대경로). OMC 의 위키 도구 7개를 node 내장 모듈만으로 다시 구현했다(5.8.4 기준. 파일 이름은 5.29.1 까지의 두 규칙을 모두 찾음).
   같은 도구 이름과 입력을 받고, 같은 `.omc/wiki` 에 같은 저장 위치 규칙, 같은 잠금, 같은 응답 글로 쓴다. 그래서 OMC 가 살아 있는 다른 세션과 같은 위키에 동시에 써도 된다.
   ```bash
   node "<스킬 폴더>/wiki.mjs" wiki_list
@@ -46,9 +46,10 @@ ToolSearch(query="select:mcp__plugin_oh-my-claudecode_t__wiki_ingest,mcp__plugin
   - 종료 코드는 0 성공, 1 도구 오류(출력 글이 이유), 2 사용법 오류다.
   - 대체 경로는 Bash 의 지금 폴더를 세션 폴더로 본다(OMC 서버는 세션을 시작한 폴더를 본다). 부르기 전에 지금 폴더가 이 세션의 프로젝트 안인지 확인한다.
   - 입력 길이는 도구 스키마대로 검사한다(제목 200자, 본문 50,000자, 태그 20개 각 50자, sources 10개 각 100자). 넘으면 1 로 끝나고 아무것도 쓰지 않는다.
-  - ingest 가 OMC 와 다르게 멈추는 곳이 둘 있다. 둘 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
+  - ingest 가 OMC 와 다르게 멈추는 곳이 셋 있다. 셋 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
     - 위키에 `schemaVersion` 이 1 보다 큰 페이지가 있음(더 새 OMC 형식)
     - 제목이 가리키는 페이지 파일이 있는데 프론트매터를 읽을 수 없음(OMC 는 덮어써서 본문을 잃는다)
+    - 제목이 가리키는 페이지가 UTF-8 이 아님(cp949 등). 사용자에게 UTF-8 로 저장해 달라고 한 뒤 다시 실행한다
   - `<위키 폴더>/.obsidizer` 가 있으면 대체 경로가 바뀐 페이지마다 obsidizer 캐노니컬라이저를 직접 부른다. obsidizer 훅은 MCP 호출만 보고 Bash 호출은 보지 않기 때문이다.
 - 쓰기(`wiki_ingest`)가 연결 오류로 끝나면 바로 다시 쓰지 않는다.
   - 위키 폴더(보통 `.omc/wiki/`)의 `log.md` 끝을 먼저 본다. 호출한 뒤의 시각으로 그 제목의 `Created new page "<title>"` 또는 `Updated "<title>" with new content` 항목이 있으면 이미 쓰였다.
@@ -92,9 +93,10 @@ omx wiki wiki_ingest --input "$(cat <JSON 파일>)" --json
   - 지금 폴더(또는 입력의 `workingDirectory`)의 `omx_wiki/` 에 쓴다. `omx wiki` 와 같고, git 은 보지 않는다. 부르기 전에 지금 폴더가 프로젝트 루트인지 확인한다.
   - JSON 파일은 편집 도구로 UTF-8 로 쓴다. 인자가 아니라 파일로 넘기므로 PowerShell 에서도 위의 `Arg` 변환이 필요 없다.
   - 입력 길이는 도구 스키마대로 검사한다(OMX 는 검사하지 않는다). 넘으면 1 로 끝나고 아무것도 쓰지 않는다.
-  - OMX 와 다르게 멈추는 곳이 둘 있다. 둘 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
+  - OMX 와 다르게 멈추는 곳이 셋 있다. 셋 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
     - 위키에 `schemaVersion` 이 1 보다 큰 페이지가 있음
     - 제목이 가리키는 페이지 파일이 있는데 프론트매터를 읽을 수 없음(BOM 으로 시작하는 파일 포함. OMX 는 덮어써서 본문을 잃는다)
+    - 제목이 가리키는 페이지가 UTF-8 이 아님(cp949 등). 사용자에게 UTF-8 로 저장해 달라고 한 뒤 다시 실행한다
   - `omx_wiki/.obsidizer` 가 있으면 대체 경로가 바뀐 페이지를 obsidizer 캐노니컬라이저에 직접 넘긴다. Codex 의 obsidizer 훅은 `omx wiki` 명령만 보기 때문이다.
 - `omx wiki` 쓰기(`wiki_ingest`, `wiki_add`)가 JSON 답 없이 오류로 끝나면 바로 대체 경로로 다시 쓰지 않는다.
   - `omx_wiki/log.md` 끝을 먼저 본다. 호출한 뒤의 시각으로 그 제목의 `Created new page "<title>"` 또는 `Updated "<title>" with new content` 항목이 있으면 이미 쓰였다.
@@ -123,6 +125,7 @@ title이면 교체가 아니라 추가).
   cross-link 깨짐 위험). 본문은 한글로 충실히.
 - 슬러그 규칙: 소문자 + 하이픈(예: title "ThreadPool Deadlock Acquire-Before-Pool"
   → slug `threadpool-deadlock-acquire-before-pool`). 콜론/특수문자는 제거됨.
+  - title 은 ASCII 만으로 짧게 짓는다. slug 가 64자를 넘거나 title 에 ASCII 아닌 글자가 있으면 OMC 5.27 이상은 이름 끝에 16자 해시를 붙이고, 그 전 판은 잘라 낸다. 어느 쪽인지 짐작하지 말고 저장 응답의 `Created:`, `Updated:` 뒤 파일 이름을 slug 로 쓴다.
 - 표·코드블록·파일경로(`path:line`)로 증거 밀도 높게. 추측 금지, 검증된 사실만.
 
 ### 4) 적재
@@ -138,6 +141,7 @@ wiki_ingest({
 ```
 관련 페이지는 본문에 `[[related-slug]]` 로 연결한다. 페이지가 여러 개면 순차 ingest 하되,
 앞 페이지의 cross-link 슬러그가 뒤 페이지 슬러그와 일치하도록 영문 title을 먼저 확정한다.
+저장 응답의 파일 이름이 미리 쓴 slug 와 다르면, 그 slug 를 쓴 페이지의 링크를 응답의 이름으로 고친다.
 
 ### 5) 검증
 `wiki_lint()` 로 broken cross-reference / orphan / stale / oversized 를 점검하고,
@@ -145,7 +149,7 @@ wiki_ingest({
 
 **environment.md 위생 (이식 가능 셀프힐 — Claude Code 만. Codex 의 `omx_wiki/` 에는 이 파일이 생기지 않으므로 건너뛴다).**
 `.omc/wiki/environment.md` 는 append_wiki 가 아니라 OMC **SessionStart hook**
-(`hooks/wiki/session-hooks`)이 `project-memory.json` 에서 자동생성한다. OMC 5.8.4 의 이 hook 에는 **알려진 버그**가
+(`hooks/wiki/session-hooks`)이 `project-memory.json` 에서 자동생성한다. OMC 5.8.4, 5.27.0, 5.29.1 의 이 hook 에는(5.8.9, 5.8.10 은 해당 없음) **알려진 버그**가
 하나 남아 있다. `## Build Commands` 반복문이 `if (val)` 만 보고 객체형 `build` 값(예: `scripts`)을 그대로 문자열화해
 `[object Object]` 로 남긴다(`session-hooks.ts:320-325`). `techStack.frameworks`(객체 `{name,version}` 배열)는 5.8.4 에서
 `languages` 와 같은 `.map(name)` 으로 고쳐졌다(`session-hooks.ts:308-313`). 그보다 옛 판에서는 `**Frameworks:**` 줄에도

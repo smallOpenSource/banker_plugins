@@ -128,7 +128,7 @@ argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scen
 - 장면 코드에서 `Math.random`, 시계, 타이머, `requestAnimationFrame`, 콜백을 쓰면 빌드가 거절한다. 무작위는 `s.rand(seed)`, `d.rand(seed)`.
 - 밑줄, 형광은 `s.underline`, `s.mark` 로만. 손으로 폭을 정한 막대는 `decorations` 게이트가 떨어뜨린다.
 - 한 도형을 따로 움직이는 조각으로 만들지 않는다. 1px 조각을 늘린 테두리는 GPU 로 그리는 브라우저에서 픽셀 비율이 1 이 아니면 모서리가 벌어진다. 헤드리스 시험 화면에서는 보이지 않으므로 `decorations-played` 게이트가 구조로 잡는다.
-- Chromium(Playwright 판 포함)은 H.264 를 풀지 못해 PPTX 영상 연속성 게이트가 SKIP 이 된다. Chrome 이나 Edge 로 다시 돌린다.
+- 배포판의 일반 Chromium 은 H.264 를 풀지 못해 PPTX 영상 연속성 게이트가 SKIP 이 될 수 있다. 그때는 Chrome 이나 Edge 로 다시 돌린다. 지금의 Playwright 가 받는 Chrome for Testing 은 푼다(145, 149, Linux 실측).
 - 편집 PPTX 는 그림, SVG, 회전한 요소, 그라데이션은 잘라 낸 그림으로 바꿔 넣는다. 글꼴은 넣지 않으므로 보는 PC 에 Noto Sans, Noto Sans KR 이 있어야 한다.
 - 편집 PPTX 의 Wipe 속도, 섹션 첫 단계의 시작, 빛번짐은 근사다(투명도와 기하는 표본 키프레임이라 정확). 근사 목록을 보고에 그대로 옮긴다. PowerPoint 2016 이상과 Microsoft 365 만 보장한다(실측은 2019).
 - `vendor/` 의 파일은 고치지 않는다. sha256 이 다르면 실행을 멈춘다.

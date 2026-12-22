@@ -192,6 +192,15 @@ test("status tells a hook that another tool dropped, and why hooks.json cannot b
   assert.match(status(p).msg, /hooks\.json 을 읽지 못함: .*JSON 객체가 아님/);
 });
 
+test("a hooks.json in another encoding (cp949) is refused, byte for byte as it was", () => {
+  const p = home();
+  seed(p);
+  const bytes = Buffer.from(JSON.stringify({ hooks: {}, note: "@" }).replace("@", "\xc7\xd1"), "latin1");
+  writeFileSync(p.hooks, bytes);
+  assert.match(turnOn(p, 50).msg, /UTF-8 이 아님/);
+  assert.ok(readFileSync(p.hooks).equals(bytes));
+});
+
 test("bad thresholds and hooks files of the wrong shape change nothing", () => {
   const p = home();
   for (const t of [0, 96, 50.5, NaN]) assert.equal(turnOn(p, t).code, 1, String(t));

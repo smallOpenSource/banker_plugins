@@ -186,7 +186,8 @@ const PLAN_PATHS = [
   // A ralph PRD and ultragoal's goals wherever they sit: OMC_STATE_DIR moves OMC's state out of .omc (a mod cannot
   // read that variable), and a project may keep its PRD at the top. Only a file that parses as one becomes the plan.
   /\/prd\.json$/,
-  /\/ultragoal\/goals\.json$/,
+  // --plan-id keeps each plan's goals in its own folder: ultragoal/plans/<id>/goals.json.
+  /\/ultragoal\/(?:plans\/[^/]+\/)?goals\.json$/,
 ];
 // Plan folders keep a plan's review rounds beside it (ralplan's `<plan>-critic-r2.md`,
 // `architect-review-r1.md`) and OMC's open questions: a name that ends so is a weak plan, the plan only while the

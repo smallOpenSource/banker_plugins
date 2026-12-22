@@ -95,6 +95,29 @@ test("OMC 출력이 다 있으면 첫 줄이 요청한 순서", () => {
   );
 });
 
+test("모델 칸은 OMC 의 옛 표기와 새 표기(대괄호) 모두 같은 모양", () => {
+  for (const model of ["Model: Opus 5.6", "model: Opus 5.6", "model:[Opus 5.6]", "Opus 5.6"]) {
+    const line = firstLine(renderWith({ omc: omcOut({ model }) }));
+    assert.ok(line.startsWith("Op5.6/high|5h:8%/1h23m|"), `${model}: ${line}`);
+    assert.doesNotMatch(line, /model|\[|\]/i, model);
+  }
+  assert.ok(firstLine(renderWith({ omc: omcOut({ model: "model:[claude-x-5]" }) })).startsWith("claude-x-5/high|"));
+  assert.ok(firstLine(renderWith({ omc: omcOut({ model: "model:[Opus]" }) })).startsWith("Opus/high|"));
+});
+
+test("저장소, 브랜치, 워크트리 칸은 OMC 의 옛 표기와 새 표기 모두 같은 모양", () => {
+  const line = (git) => firstLine(renderWith({ omc: omcOut().replace(PATH_LINE, `/home/u/proj | ${git}`) }));
+  const pairs = [
+    ["branch:main", "branch:[main]"],
+    ["branch:fix/a-b (wt:my-wt)", "branch:[fix/a-b] wt:[my-wt]"],
+    ["repo:o/r | branch:main", "repo:[o/r] | branch:[main]"],
+  ];
+  for (const [old, now] of pairs) assert.equal(line(now), line(old), now);
+  assert.match(line("branch:[main]"), /\|user\|main\|claude/);
+  assert.match(line("branch:[fix/a-b] wt:[my-wt]"), /\|user\|fix\/a-b \(wt:my-wt\)\|/);
+  assert.match(line("repo:[o/r] | branch:[main]"), /\|repo:o\/r\|user\|main\|/);
+});
+
 test("횟수 칸은 에이전트, 툴, 스킬 순서이고 0 인 칸은 없음", () => {
   const counts = (c) => firstLine(renderWith({ omc: omcOut({ counts: c, agents: null }) })).split("|ctx:12%|")[1].split("|/home")[0];
   assert.equal(counts("🔧14 🤖1 ⚡3"), "🤖1|🔧14|⚡3");

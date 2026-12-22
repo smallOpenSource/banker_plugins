@@ -3,7 +3,7 @@
 import { DECISION_SLOTS, STATUS, adrTally, arr, isGap, obj, str } from './pm-adr.mjs';
 import { esc } from './pm-html.mjs';
 
-const gapHtml = (v) => `<span class="b miss">근거 없음: ${esc(v.gap)}</span>`;
+const gapHtml = (v) => `<span class="b miss ml">근거 없음: ${esc(v.gap)}</span>`;
 
 // 참조 한 줄 글. 파일을 읽거나 링크하지 않는다.
 export function refText(x) {

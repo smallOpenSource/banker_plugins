@@ -516,7 +516,7 @@ export function main(argv, o = defaults()) {
 // 직접 실행일 때만. 링크로 부른 경로도 같게 본다(realpath 가 못 읽으면 resolve 로 비교).
 const invokedDirectly = () => {
   const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === fileURLToPath(import.meta.url);
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
 if (invokedDirectly()) {

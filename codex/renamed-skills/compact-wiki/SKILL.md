@@ -38,14 +38,15 @@ ToolSearch(query="select:mcp__plugin_oh-my-claudecode_t__wiki_list,mcp__plugin_o
   - 스키마가 하나라도 돌아오지 않음
   - 세션에 `plugin:oh-my-claudecode:t` 연결 실패 안내가 있음
   - 첫 호출 `wiki_list()` 가 연결 오류로 끝남
-- 대체 경로는 append_wiki 스킬 폴더의 `wiki.mjs` 다. OMC 5.8.4 의 위키 도구 7개를 같은 이름, 같은 입력, 같은 `.omc/wiki`, 같은 잠금으로 다시 구현했다.
+- 대체 경로는 append_wiki 스킬 폴더의 `wiki.mjs` 다. OMC 의 위키 도구 7개를 같은 이름, 같은 입력, 같은 `.omc/wiki`, 같은 잠금으로 다시 구현했다(5.8.4 기준. 파일 이름은 5.29.1 까지의 두 규칙을 모두 찾음).
   - 위치: Claude Code 플러그인과 Codex 플러그인 길 `<S>/../append_wiki/wiki.mjs`, Codex npm 길 `<S>/../banker-append_wiki/wiki.mjs`(`<S>` 는 이 스킬 폴더).
   - 아래 단계의 `wiki_xxx({...})` 는 `node "<S>/../append_wiki/wiki.mjs" wiki_xxx --input-file <같은 JSON 을 쓴 파일>` 이다. 짧은 JSON 은 `--input '<json>'` 도 된다. 병합본처럼 긴 본문은 파일로 넘긴다.
   - 종료 코드는 0 성공, 1 도구 오류(출력 글이 이유), 2 사용법 오류다.
   - Bash 의 지금 폴더를 세션 폴더로 본다. 부르기 전에 지금 폴더가 이 세션의 프로젝트 안인지 확인한다.
-  - OMC 와 다르게 멈추는 곳이 셋 있다. 셋 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
+  - OMC 와 다르게 멈추는 곳이 넷 있다. 넷 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
     - 위키에 `schemaVersion` 이 1 보다 큰 페이지가 있음: ingest 와 delete 를 하지 않음
     - 정본 제목이 가리키는 페이지 파일이 있는데 프론트매터를 읽을 수 없음
+    - 정본 제목이 가리키는 페이지가 UTF-8 이 아님(cp949 등). 사용자에게 UTF-8 로 저장해 달라고 한 뒤 다시 실행한다
     - `wiki_delete` 로 `index.md`, `log.md`, `environment.md` 를 지우려 함
 - 쓰기(`wiki_ingest`, `wiki_delete`)가 연결 오류로 끝나면 바로 다시 하지 않는다. 위키 폴더의 `log.md` 끝에 호출한 뒤의 시각으로 그 항목(`Created new page "<title>"`, `Updated "<title>" with new content`, `Deleted page "<file>"`)이 있는지 먼저 본다. 있으면 이미 된 것이다. ingest 를 두 번 하면 같은 Update 절이 둘 생긴다.
 - 한 번 대체 경로로 바꾸면 이 실행이 끝날 때까지 대체 경로만 쓴다. 8단계 보고에 어느 경로로 썼는지(OMC MCP 또는 banker 대체) 적는다.
@@ -84,9 +85,10 @@ omx wiki wiki_delete --input '{"page":"<slug>"}' --json
   - 지금 폴더(또는 입력의 `workingDirectory`)의 `omx_wiki/` 에 쓴다. `omx wiki` 와 같고, git 은 보지 않는다. 부르기 전에 지금 폴더가 프로젝트 루트인지 확인한다.
   - JSON 파일은 편집 도구로 UTF-8 로 쓴다. 인자가 아니라 파일로 넘기므로 PowerShell 에서도 위의 `Arg` 변환이 필요 없다.
   - 입력 길이는 도구 스키마대로 검사한다(OMX 는 검사하지 않는다). 넘으면 1 로 끝나고 아무것도 쓰지 않는다.
-  - OMX 와 다르게 멈추는 곳이 둘 있다. 둘 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
+  - OMX 와 다르게 멈추는 곳이 셋 있다. 셋 다 1 로 끝나고 파일을 바꾸지 않는다. 멈추면 위키 파일을 손으로 고치지 말고 보고한다.
     - 위키에 `schemaVersion` 이 1 보다 큰 페이지가 있음: ingest 와 delete 를 하지 않음
     - 정본 제목이 가리키는 페이지 파일이 있는데 프론트매터를 읽을 수 없음(BOM 으로 시작하는 파일 포함)
+    - 정본 제목이 가리키는 페이지가 UTF-8 이 아님(cp949 등). 사용자에게 UTF-8 로 저장해 달라고 한 뒤 다시 실행한다
 - `omx wiki` 쓰기(`wiki_ingest`, `wiki_delete`)가 JSON 답 없이 오류로 끝나면 바로 대체 경로로 다시 하지 않는다. `omx_wiki/log.md` 끝에 호출한 뒤의 시각으로 그 항목(`Created new page "<title>"`, `Updated "<title>" with new content`, `Deleted wiki page <file>`)이 있는지 먼저 본다. 있으면 이미 된 것이다.
 - 한 번 대체 경로로 바꾸면 이 실행이 끝날 때까지 대체 경로만 쓴다. 위키 파일을 손으로 지우거나 쓰지 않는다(목차와 이력이 어긋난다). `node` 도 없으면 멈추고 OMX 설치를 안내한다.
 
@@ -119,7 +121,7 @@ Codex 는 `omx_wiki/` 를 `.omx/` 아래로 떠 둔다(`mkdir -p .omx && cp -r o
 2. **병합본 작성(합집합)**: 모든 고유 사실·결정·함정·코드·`path:line`·출처·태그·`[[link]]`를 **빠짐없이** 한 정본에 모은다. 충돌(옛↔새)은 **최신을 본문, 옛 고유맥락은 "과거 경위" 노트로 보존**(무근거 폐기 금지). 단순 중복 문장만 1회로 축약.
 3. **정본 ingest**: `wiki_ingest({title: <정본 영문 title>, …, sources: <원본들의 sources 합집합>, tags: <합집합>})`. (같은 title append 전략이므로, 정본 슬러그를 먼저 확정.)
 4. **검증(삭제 전 필수)**: 병합본을 `wiki_read` 로 다시 읽어 **원본 각 페이지의 고유 항목이 전부 들어갔는지 체크리스트로 대조**. 하나라도 빠지면 보강 후 재검증. ✅ 전까지 **삭제 안 함**.
-5. **cross-link 리포인트**: 삭제될 슬러그를 가리키는 `[[old-slug]]` 를 다른 페이지에서 찾아 정본 슬러그로 교체(`wiki_query`/grep `.omc/wiki`).
+5. **cross-link 리포인트**: 삭제될 슬러그를 가리키는 `[[old-slug]]` 를 다른 페이지에서 찾아 정본 슬러그로 교체(`wiki_query`/grep `.omc/wiki`). 정본 슬러그는 title 로 짐작하지 말고 저장 응답의 `Created:`, `Updated:` 뒤 파일 이름에서 읽는다(OMC 5.27 이상은 긴 제목과 ASCII 아닌 제목에 해시를 붙임).
 6. **그 다음에만 삭제**: 흡수된 잉여 페이지를 `wiki_delete`. (정본은 유지.)
 
 ### 6) supersede 처리

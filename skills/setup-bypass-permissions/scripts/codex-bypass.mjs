@@ -21,7 +21,11 @@ import { codexConfigFile, denied, eolOf, findKey, readToml, Refused, removeKey, 
 
 const WANT = { approval_policy: '"never"', sandbox_mode: '"danger-full-access"' };
 const KEYS = Object.keys(WANT);
-const POLICY_FILES = ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml'];
+// Codex 가 읽는 조직 정책 파일. Windows 는 managed_config.toml 을 읽지 않는다(2026-12-22 실측).
+export const policyFiles = (platform = process.platform, env = process.env) => (platform === 'win32'
+  ? [`${env.ProgramData || 'C:\\ProgramData'}\\OpenAI\\Codex\\requirements.toml`]
+  : ['/etc/codex/requirements.toml', '/etc/codex/managed_config.toml']);
+const POLICY_FILES = policyFiles();
 
 const recordOf = (file) => `${file}.bypass-permissions.json`;
 const backupOf = (file) => `${file}.bypass-permissions.bak`;

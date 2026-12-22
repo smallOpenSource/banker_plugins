@@ -46,6 +46,7 @@ init 절차의 ADR 단계와 갱신 규칙(SKILL.md)에서 에이전트가 쓰�
 - `modules`, `refs`(flow), `limits`, `date`, `rejected`, `sources` 는 선택. 그 밖 칸은 필수
 - 모듈 `status` 는 선택. 없거나 `"verified"` 면 검증한 모듈(`result`, `evidence` 필수), `"unverified"` 면 미검증 모듈(`why` 필수, `result`, `evidence` 선택)
 - 모든 글은 화면에서 escape 한다. 비밀값(키, 토큰, 비밀번호)을 적지 않는다
+- 글 칸의 `\n` 은 화면에서 줄바꿈으로 보인다. 결정 제목, 모듈 id, 참조의 `note` 는 한 줄로 보인다
 
 ## 사용자 항목과 칸
 

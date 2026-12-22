@@ -4,8 +4,9 @@
  * Zero deps: node:test + node:assert only. Every case runs in a temp folder with its own git project, HOME and temp,
  * never in the real ~/.claude, ~/.omc or this repo's .omc/wiki.
  *
- * Parity with OMC 5.8.4 is checked against the fixtures in scripts/test-fixtures/omc-wiki-5.8.4/, which
- * scripts/gen-omc-wiki-golden.mjs wrote from OMC's own dist, so these tests need no OMC installed.
+ * Parity with OMC is checked against the fixtures in scripts/test-fixtures/omc-wiki-5.8.4/ (page names up to 5.8) and
+ * omc-wiki-5.29.1/ (hashed page names), which scripts/gen-omc-wiki-golden.mjs wrote from OMC's own dist, so these tests
+ * need no OMC installed.
  */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,10 +16,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
-  FIXTURE_DIR, LOCATION_CASES, SCENARIOS, VALIDATION, buildLocationLayout, caseCwd, caseEnv, caseExtraEnv, caseWd,
+  FIXTURE_DIR, LOCATION_CASES, NAMES_FIXTURE_DIR, NAME_SCENARIOS, NAME_TITLES, SCENARIOS, VALIDATION, buildLocationLayout, caseCwd, caseEnv, caseExtraEnv, caseWd,
   digest, makeBase, makeProject, normalizeWhere, runChild,
 } from '../../scripts/test-fixtures/omc-wiki-cases.mjs';
-import { parseFrontmatter, refuseDeviceName, serializePage, titleToSlug, tokenize, validateInput } from './wiki.mjs';
+import { pageNames, parseFrontmatter, refuseDeviceName, serializePage, titleKeyName, titleToSlug, tokenize, validateInput } from './wiki.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WIKI = path.join(HERE, 'wiki.mjs');
@@ -97,6 +98,165 @@ test('helpers agree with OMC on slugs, tokens and a frontmatter round trip', () 
   const page = { filename: 'x.md', frontmatter: { title: 'a "q" \\ b\nc', tags: ['t, u'], created: 'C', updated: 'U', sources: [],
     links: ['y.md'], category: 'pattern', confidence: 'low', schemaVersion: 1 }, content: '\n# x\n' };
   assert.deepEqual(parseFrontmatter(serializePage(page)), { frontmatter: page.frontmatter, content: page.content });
+});
+
+// ============================================================================
+// Page names: newer OMC (5.27.0, 5.29.1) names pages with a hash; one title must stay one file whoever writes it
+// ============================================================================
+
+const namesFixture = (name) => JSON.parse(fs.readFileSync(path.join(NAMES_FIXTURE_DIR, name), 'utf8'));
+const newer = namesFixture('golden.json').scenarios;
+
+test('page names: titleKeyName gives the names OMC 5.29.1 gives', () => {
+  const { names } = namesFixture('names.json');
+  assert.deepEqual(Object.keys(names), NAME_TITLES, 'fixture and titles agree: rerun scripts/gen-omc-wiki-golden.mjs');
+  for (const title of NAME_TITLES) assert.equal(titleKeyName(title), names[title], title);
+});
+
+for (const [name, steps] of Object.entries(NAME_SCENARIOS)) {
+  test(`golden ${name}: where a title has a page or its old name is taken, the same file and bytes as OMC 5.29.1`, () => {
+    const gold = newer[name];
+    assert.equal(gold.digest, digest(steps), 'the scenario changed since the fixture was written: rerun scripts/gen-omc-wiki-golden.mjs');
+    const base = freshBase();
+    const ours = runChild('scenario', 'banker', name, { cwd: makeProject(base, name), env: caseEnv(base) });
+    steps.forEach((step, i) => assert.deepEqual(ours.steps[i], gold.steps[i], `${name} step ${i}`));
+    assert.deepEqual(ours.final, gold.final);
+  });
+}
+
+test('golden main against OMC 5.29.1: only the names of new pages differ', () => {
+  const steps = SCENARIOS.main;
+  assert.equal(newer.main.digest, digest(steps));
+  const base = freshBase();
+  const ours = runChild('scenario', 'banker', 'main', { cwd: makeProject(base, 'main'), env: caseEnv(base) });
+  const titles = steps.filter((s) => s.tool === 'wiki_ingest' || s.tool === 'wiki_add').map((s) => s.input.title);
+  const oldNames = (text) => titles.reduce((t, title) => t.split(titleKeyName(title)).join(titleToSlug(title)), text);
+  const lines = (r) => (r ? { ...r, text: oldNames(r.text).split('\n').sort() } : r); // lists are in file name order
+  steps.forEach((s, i) => assert.deepEqual(lines(ours.steps[i].result), lines(newer.main.steps[i].result), `step ${i} (${s.tool || 'seed'})`));
+  const pages = (final) => Object.fromEntries(Object.entries(final).filter(([f]) => !/\/(index|log)\.md$/.test(f)).map(([f, v]) => [oldNames(f), oldNames(v)]));
+  assert.deepEqual(pages(ours.final), pages(newer.main.final));
+});
+
+const EXPIRY = 'JWT 만료 정책';
+const RENEWAL = 'JWT 갱신 정책';
+const pagesIn = (p) => fs.readdirSync(p.wikiDir).filter((f) => f.endsWith('.md') && !['index.md', 'log.md'].includes(f)).sort();
+const ok = (run) => { assert.equal(run.status, 0, run.stdout + run.stderr); return run.stdout; };
+
+test('page names: a new page takes the old name every OMC finds; a title whose old name another title has takes the hashed one', () => {
+  const p = project();
+  ok(p.cli(ingestArgs({ title: EXPIRY, content: 'a' })));
+  assert.deepEqual(pagesIn(p), ['jwt.md']);
+  ok(p.cli(ingestArgs({ title: RENEWAL, content: 'b' })));
+  ok(p.cli(ingestArgs({ title: 'JWT', content: 'c' })));
+  const want = ['jwt-b36fc871973d1728.md', 'jwt-fc93cb07e1ad9289.md', 'jwt.md'];
+  assert.deepEqual(pagesIn(p), want);
+  assert.equal(pageNames('JWT').hashed, 'jwt-fc93cb07e1ad9289.md');
+  for (const title of ['jwt!', RENEWAL, EXPIRY]) ok(p.cli(ingestArgs({ title, content: `more of ${title}` })));
+  assert.deepEqual(pagesIn(p), want, 'writing again goes to the same files');
+  assert.match(p.page('jwt-fc93cb07e1ad9289.md'), /more of jwt!/);
+  assert.match(p.page('jwt.md'), new RegExp(`more of ${EXPIRY}`));
+  assert.doesNotMatch(p.page('jwt.md'), new RegExp(`more of (${RENEWAL}|jwt!)`));
+});
+
+test('page names: with the short title first, the longer one goes beside it', () => {
+  const p = project();
+  ok(p.cli(ingestArgs({ title: 'JWT', content: 'a' })));
+  ok(p.cli(ingestArgs({ title: EXPIRY, content: 'b' })));
+  assert.deepEqual(pagesIn(p), ['jwt-e139ecc177c37cb5.md', 'jwt.md']);
+  const add = p.cli(['wiki_add', '--input', JSON.stringify({ title: EXPIRY, content: 'c' })]);
+  assert.equal(add.status, 1);
+  assert.match(add.stdout + add.stderr, /Page "jwt-e139ecc177c37cb5\.md" already exists/);
+});
+
+test('page names: an old-named file that does not parse stops the write, unless the title has its hashed page', () => {
+  const p = project();
+  fs.mkdirSync(p.wikiDir, { recursive: true });
+  fs.writeFileSync(path.join(p.wikiDir, 'jwt.md'), 'no frontmatter\n');
+  for (const title of ['JWT', EXPIRY]) {
+    const run = p.cli(ingestArgs({ title, content: 'x' }));
+    assert.equal(run.status, 1, title);
+    assert.match(run.stdout + run.stderr, /jwt\.md has no readable frontmatter/);
+  }
+  assert.deepEqual(pagesIn(p), ['jwt.md']);
+  const other = project('q');
+  ok(other.cli(ingestArgs({ title: 'JWT', content: 'x' })));
+  ok(other.cli(ingestArgs({ title: EXPIRY, content: 'x' })));
+  fs.writeFileSync(path.join(other.wikiDir, 'jwt.md'), 'no frontmatter\n');
+  ok(other.cli(ingestArgs({ title: EXPIRY, content: 'second' })));
+  assert.match(other.page('jwt-e139ecc177c37cb5.md'), /second/);
+  assert.equal(other.page('jwt.md'), 'no frontmatter\n');
+});
+
+test('page names: an old-named page without a title is appended to, as OMC does, not doubled', () => {
+  const p = project();
+  fs.mkdirSync(p.wikiDir, { recursive: true });
+  fs.writeFileSync(path.join(p.wikiDir, 'deploy-notes.md'), '---\ntags: ["x"]\ncategory: reference\n---\n\nold body\n');
+  ok(p.cli(ingestArgs({ title: 'Deploy Notes', content: 'new body' })));
+  assert.deepEqual(pagesIn(p), ['deploy-notes.md']);
+  assert.match(p.page('deploy-notes.md'), /old body[\s\S]*new body/);
+  // A title whose old name says only a part of it is not taken for that page's.
+  fs.writeFileSync(path.join(p.wikiDir, 'jwt.md'), '---\ntags: ["x"]\n---\n\nold body\n');
+  ok(p.cli(ingestArgs({ title: EXPIRY, content: 'x' })));
+  assert.deepEqual(pagesIn(p), ['deploy-notes.md', 'jwt-e139ecc177c37cb5.md', 'jwt.md']);
+});
+
+test('page names: links lead to the file a title has, a file name links to that file, and lint finds none broken', () => {
+  const p = project();
+  ok(p.cli(ingestArgs({ title: EXPIRY, content: 'a' })));
+  ok(p.cli(ingestArgs({ title: 'JWT', content: 'b' })));
+  ok(p.cli(ingestArgs({ title: '한글 제목', content: 'c' })));
+  ok(p.cli(ingestArgs({ title: 'Reader', content: `[[JWT]] [[${EXPIRY}]] [[page-0dd0c789]] [[한글 제목]]` })));
+  assert.match(p.page('reader.md'), /^links: \["jwt-fc93cb07e1ad9289\.md", "jwt\.md", "page-0dd0c789\.md"\]$/m);
+  assert.doesNotMatch(ok(p.cli(['wiki_lint'])), /broken-ref/);
+  // A link newer OMC stored under the hashed name, before this script made the page under the old one.
+  const q = project('q');
+  ok(q.cli(ingestArgs({ title: 'Reader', content: `[[${EXPIRY}]]` })));
+  const file = path.join(q.wikiDir, 'reader.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('links: ["jwt.md"]', 'links: ["jwt-e139ecc177c37cb5.md"]'));
+  assert.match(ok(q.cli(['wiki_lint'])), /broken-ref/);
+  ok(q.cli(ingestArgs({ title: EXPIRY, content: 'a' })));
+  assert.doesNotMatch(ok(q.cli(['wiki_lint'])), /broken-ref/);
+  assert.match(ok(q.cli(['wiki_read', '--input', '{"page":"reader"}'])), /\*\*Links:\*\* jwt\.md/);
+});
+
+test('page names: two processes writing titles with one old name at once lose and mix nothing', async () => {
+  for (const [a, b] of [[EXPIRY, RENEWAL], [EXPIRY, 'JWT']]) {
+    for (let round = 0; round < 4; round++) {
+      const p = project();
+      const start = (title) => new Promise((resolve) => {
+        const c = spawn(process.execPath, [WIKI, ...ingestArgs({ title, content: `body of ${title}.` })], { cwd: p.cwd, env: p.env, stdio: 'ignore' });
+        c.on('close', resolve);
+      });
+      assert.deepEqual(await Promise.all([start(a), start(b)]), [0, 0]);
+      const pages = pagesIn(p).map((f) => parseFrontmatter(p.page(f)));
+      assert.deepEqual(pages.map((x) => x.frontmatter.title).sort(), [a, b].sort());
+      for (const x of pages) assert.equal(x.content.split('body of ').length, 2, 'one body per page, its own');
+      for (const x of pages) assert.ok(x.content.includes(`body of ${x.frontmatter.title}.`));
+    }
+  }
+});
+
+// The two processes above meet this only now and then: the other one's page appears between two looks at the same name.
+test('page names: a page another session publishes between any two looks is never taken for an unreadable one', () => {
+  const preload = path.join(freshBase(), 'publish.cjs');
+  fs.writeFileSync(preload, `const fs = require('node:fs'), path = require('node:path');
+const real = fs.existsSync; let looks = 0;
+fs.existsSync = (p) => {
+  if (path.basename(String(p)) === 'jwt.md' && ++looks === Number(process.env.PUBLISH_AT)) {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, process.env.PUBLISH_PAGE);
+  }
+  return real(p);
+};
+`);
+  const other = project();
+  ok(other.cli(ingestArgs({ title: RENEWAL, content: 'other body.' })));
+  for (let at = 1; at <= 6; at++) {
+    const p = project();
+    const env = { ...p.env, NODE_OPTIONS: `--require ${JSON.stringify(preload.replace(/\\/g, '/'))}`, PUBLISH_AT: String(at), PUBLISH_PAGE: other.page('jwt.md') };
+    const run = p.cli(ingestArgs({ title: EXPIRY, content: 'own body.' }), { env });
+    assert.equal(run.status, 0, `look ${at}: ${run.stdout}${run.stderr}`);
+  }
 });
 
 // ============================================================================
@@ -462,6 +622,29 @@ test('CLI: an --input-file that is not UTF-8 stops with exit 2 and writes nothin
   const ok = p.cli(['ingest', '--input-file', le, '--json']);
   assert.equal(ok.status, 0, ok.stderr);
   assert.ok(p.page('code-page.md').includes('한글 본문'));
+});
+
+test('a page, log.md or .omc/.gitignore in another encoding (cp949) keeps its bytes', () => {
+  const p = project();
+  const han = Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]); // "한글" in cp949
+  fs.mkdirSync(p.wikiDir, { recursive: true });
+  const ignore = path.join(p.wikiDir, '..', '.gitignore');
+  fs.writeFileSync(ignore, Buffer.concat([Buffer.from('# '), han, Buffer.from('\nlogs/\n\n')]));
+  assert.equal(p.cli(ingestArgs({ title: 'Alpha Page', content: 'one' })).status, 0);
+  assert.ok(fs.readFileSync(ignore).equals(Buffer.concat([Buffer.from('# '), han, Buffer.from('\nlogs/\nwiki/\n')])));
+
+  const log = path.join(p.wikiDir, 'log.md');
+  fs.appendFileSync(log, han);
+  const page = path.join(p.wikiDir, 'alpha-page.md');
+  const bytes = Buffer.concat([fs.readFileSync(page), han]);
+  fs.writeFileSync(page, bytes);
+  const r = p.cli(ingestArgs({ title: 'Alpha Page', content: 'two' }));
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout + r.stderr, /alpha-page\.md is not UTF-8, so it was not overwritten/);
+  assert.ok(fs.readFileSync(page).equals(bytes));
+  assert.equal(p.cli(ingestArgs({ title: 'Beta Page', content: 'x' })).status, 0, 'other pages are written');
+  assert.ok(fs.readFileSync(log).includes(han), 'the log keeps the bytes it had');
+  assert.ok(fs.readFileSync(page).equals(bytes));
 });
 
 test('git runs from the home folder: a git.exe in the project folder is never started (Windows looks there first)', { skip: process.platform !== 'win32' && 'only Windows looks up a bare program name in the current folder' }, () => {

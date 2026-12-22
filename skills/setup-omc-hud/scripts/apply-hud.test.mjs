@@ -169,6 +169,17 @@ test("settings.json 이 깨진 JSON, null, 배열이면 종료 1 이고 아무�
   assertRefused("[]", /\[x\] settings\.json holds an array, not a JSON object; nothing changed/);
 });
 
+test("settings.json 이 UTF-8 이 아니면(cp949) 종료 1 이고 바이트가 그대로", () => {
+  const cfg = fresh();
+  const bytes = Buffer.from('{"env":{"NOTE":"\xc7\xd1\xb1\xdb"}}', "latin1");
+  writeFileSync(join(cfg, "settings.json"), bytes);
+  const r = install({ cfg });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /\[x\] settings\.json is not UTF-8; nothing changed/);
+  assert.ok(readFileSync(join(cfg, "settings.json")).equals(bytes));
+  assert.ok(!existsSync(join(cfg, "hud")), "nothing installed");
+});
+
 test("빈 settings.json 은 Claude Code 처럼 {} 로 읽고 statusLine 을 넣음", () => {
   for (const empty of ["", " \n", "\uFEFF"]) {
     const cfg = fresh();
@@ -569,8 +580,8 @@ test("렌더 확인: 상태표시줄 명령이 실패하면 stderr 의 Error 줄
 
 test("settings.json 백업은 원본과 같은 바이트와 권한", () => {
   const cfg = fresh();
-  // Not UTF-8 inside a JSON string (a CP949 editor, say): parsing still works, the backup must keep the bytes.
-  const original = Buffer.concat([Buffer.from('{"note":"'), Buffer.from([0xb0, 0xa1]), Buffer.from('"}')]);
+  // A byte order mark, CRLF and no final newline: none of them may change in the backup.
+  const original = Buffer.from('\ufeff{\r\n\t"note": "가"\r\n}');
   writeFileSync(join(cfg, "settings.json"), original);
   if (POSIX) chmodSync(join(cfg, "settings.json"), 0o600);
   const r = install({ cfg });

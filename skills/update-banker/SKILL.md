@@ -110,7 +110,7 @@ banker --version
 
 두 값이 **일치할 때만** 다음 단계로 간다. 불일치면 **즉시 중단**하고 보고한다. 우회하지 마라.
 
-**이유:** `banker setup --codex` 는 copy 전에 `sweepCodexArtifacts()` 로 `~/.codex/skills` **와 `~/.codex/prompts`** 의 모든 `banker-*` 를 **먼저 지운다**(bin/banker.js 의 sweep 루프는 `skills` 와 `prompts` 두 디렉터리를 돈다). 구버전 bin 으로 실행하면 sweep 은 현재 설치분 전부를 지우고, 복원은 **그 구버전 매니페스트에 있는 개수만큼만** 한다. 차액은 조용히 사라지고 종료 코드는 성공이다.
+**이유:** `banker setup --codex` 는 copy 전에 `sweepCodexArtifacts()` 로 `~/.codex/skills` **와 `~/.codex/prompts`** 에서 banker 가 설치한 것을 **먼저 지운다**(`skills` 와 `prompts` 두 디렉터리를 돈다. 0.34.0 까지는 이름이 `banker-` 로 시작하면 모두 지웠다). 구버전 bin 으로 실행하면 sweep 은 현재 설치분을 지우고, 복원은 **그 구버전 매니페스트에 있는 개수만큼만** 한다. 차액은 조용히 사라지고 종료 코드는 성공이다.
 
 **폭발 반경은 두 축 모두다.** 스킬만 세면 프롬프트 소실이 구조적으로 안 보인다. 프롬프트는 매니페스트의 `type: command` 중 **`target: both` 인 것만** 복원된다. 그러니 세야 할 것은 raw command 엔트리 수가 아니라 **복원 대상 수**다. 구버전 매니페스트의 복원 대상 command 가 0 이면 게이트를 우회한 순간 **프롬프트 손실률은 100%** 다(엔트리가 있어도 `target` 이 `both` 가 아니면 복원되지 않는다).
 
@@ -222,7 +222,10 @@ banker setup --codex --dry-run | grep -E '→ [0-9]+ skills'                    
 ```
 
 - **축별로** copy 수가 sweep 수보다 작으면 그 차액은 이번 갱신으로 사라진다. 1단계 게이트를 통과하지 않은 상태라면 그건 소실이다. 실행하지 말고 1단계로 돌아가라.
-- 게이트를 통과한 상태의 차액이라도 **"배포본에서 빠진 것" 으로 단정하지 마라.** sweep 은 `banker-` 접두사만 보므로 **사용자가 손수 만든 `banker-*`** 도 함께 지운다. 차액에 해당하는 이름을 사용자에게 그대로 제시하고, 배포본 것인지 사용자 것인지의 판정은 사용자에게 맡긴다. 사용자 소유가 섞여 있으면 실행 전에 백업을 제안한다.
+- 게이트를 통과한 상태의 차액이라도 **이름을 확인한다.** 0.34.1 부터 sweep 은 banker 가 설치했던 이름만 지운다(지금 배포본의 이름과 `codex/manifest.json` 의 `retired`).
+  - `skills this version no longer has, removed: ...` 줄의 이름은 새 판에 없는 옛 스킬이다. 보고에 그대로 적는다.
+  - `left as it is (banker did not install it): ...` 줄은 사용자가 손수 만든 `banker-*` 라 그대로 남은 것이다. 지우지 않고 보고에 적는다.
+  - PATH 의 `banker` 가 0.34.0 이하면 손수 만든 `banker-*` 도 지운다. 1단계 게이트를 먼저 통과한다.
 - `--scope project` 는 `./.codex` 를 대상으로 한다. 기본은 `user`(`~/.codex`).
 - 스킬은 `~/.codex/skills/banker-<name>/` 으로, 커맨드는 `~/.codex/prompts/banker-<name>.md` 로 설치된다. 스킬은 프론트매터 name 이 디렉터리명과 일치하도록 재작성된다. `~/.codex/AGENTS.md` 는 건드리지 않는다.
 
@@ -312,7 +315,7 @@ humanize-korean : user, local -> 없음        지움 (project 1곳은 명령만
 - **낡은 npm 캐시 값을 최신으로 읽는 것.** 레지스트리에 닿지 못해도 `npm view` 는 캐시의 옛 값을 종료 0 으로 낸다. 0단계의 `npm ping` 이 실패하면 멈춘다.
 - **순서를 바꾸는 것.** Codex 를 npm 보다 먼저 돌리면 sweep 이 현재 설치분을 지우고 구버전 개수만 복원한다. `~/.codex/skills` 와 `~/.codex/prompts` **둘 다** 다. 이것이 이 스킬에서 데이터가 사라지는 유일하고 실재하는 경로다.
 - **스킬만 세는 것.** 프롬프트 축을 빼면 구버전 매니페스트의 **복원 대상 command 가 0** 일 때 생기는 **프롬프트 100% 소실**을 구조적으로 볼 수 없다. `banker doctor` 도 프롬프트를 세지 않으므로 대체가 안 된다.
-- **sweep 차액을 "배포본에서 빠진 것" 으로 단정하는 것.** sweep 은 `banker-` 접두사만 본다. 사용자가 손수 만든 것도 지운다. 오귀속하지 말고 이름을 제시하라.
+- **sweep 차액을 "배포본에서 빠진 것" 으로 단정하는 것.** 0.34.0 이하의 sweep 은 `banker-` 접두사만 봐서 사용자가 손수 만든 것도 지운다. 0.34.1 부터는 banker 가 설치했던 이름만 지우고 나머지는 `left as it is` 로 알린다. 출력의 이름을 그대로 제시하라.
 - **dry-run 에서 `swept` 요약줄을 찾는 것.** 그 줄은 dry-run 에 없다. 개별 `[dry-run] sweep` 줄을 축별로 세라.
 - **채널 부재를 실패로 처리하는 것.** `target: both` 라 한쪽 런타임에 다른 쪽 CLI 가 없는 게 정상이다. 런타임은 있는데 플러그인만 미설치인 경우도 부재다.
 - **`banker --version` 이 옛 값인 것을 곧장 설치 실패로 단정하는 것.** PATH·셸 해시 캐시를 먼저 본다.

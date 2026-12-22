@@ -10,6 +10,8 @@
  *   - 링크로 플러그인 폴더 밖을 가리키거나 일반 파일이 아닌 대상에는 쓰지 않는다. 백업 자리가 링크여도 쓰지 않는다.
  *   - 판정은 출력의 "결과:" 줄과 "완료. 실패 N건." 줄로 한다.
  *   - 처음 보는 판(spec.knownVersions 밖)은 --accept-version <그 판> 을 줄 때만 고친다. --check 가 바꿀 자리 줄을 보인다.
+ *   - 고칠 파일이 없으면 고치지 않는다. 다만 spec 의 그 파일에 caller(그 파일을 부르는 파일)가 적혀 있고, caller 가 그 판에
+ *     있으면서 그 파일을 부르지 않으면 OMC 가 없앤 것이라 "해당 없음" 으로 넘기고 나머지를 고친다.
  * 되돌리기는 백업을 덮지 않고 바꾼 글을 원래 글로 되바꾼다. 같은 파일을 다른 패치(훅 패치의 import 시간 제한)가 함께 고쳐도
  * 그 패치는 남는다.
  */
@@ -20,7 +22,7 @@ import {
   renameSync, statSync, unlinkSync, writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 const PLUGIN_KEY = "oh-my-claudecode@omc";
 const OMC_NAMES = [[".claude-plugin/plugin.json", "oh-my-claudecode"], ["package.json", "oh-my-claude-sisyphus"]];
@@ -111,31 +113,45 @@ export function pluginVersion(root) {
   return null;
 }
 
+/** 없는 파일이 OMC 가 없앤 것인지: 부르는 파일이 있고 그 안에 이 파일 이름이 없음. 읽지 못하면 거짓(깨진 설치로 봄). */
+function droppedByOmc(root, f) {
+  if (!f.caller) return false;
+  try { return !readFileSync(join(root, f.caller), "utf8").includes(basename(f.rel)); } catch { return false; }
+}
+
 function surveyFile(spec, root, f) {
   const path = join(root, f.rel);
   const item = { ...f, path, bak: `${path}${spec.backupSuffix}` };
   const why = whyNot(root, path) || whyNot(root, item.bak, { backup: true });
   if (why) return { ...item, state: "unsafe", why };
-  if (!existsSync(path)) return { ...item, state: "missing" };
+  if (!existsSync(path)) return { ...item, state: droppedByOmc(root, f) ? "dropped" : "missing" };
   try { item.src = readFileSync(path, "utf8"); } catch (e) { return { ...item, state: "unreadable", why: e.code || e.message }; }
   return { ...item, ...stateOf(item.src, f) };
 }
 
+/** 모양을 확인할 줄. OMC 가 없앤 파일의 줄은 뺀다. */
+function guardsFor(spec, items) {
+  const dropped = new Set(items.filter((x) => x.state === "dropped").map((x) => x.rel));
+  return (spec.guards || []).filter((g) => !dropped.has(g.rel));
+}
+
 /** 바꿀 코드 둘레가 아는 모양인지. 읽지 못하거나 글이 없으면 그 줄. */
-function guardMisses(root, spec) {
-  return (spec.guards || []).filter((g) => {
+function guardMisses(root, guards) {
+  return guards.filter((g) => {
     try { return !readFileSync(join(root, g.rel), "utf8").includes(g.text); } catch { return true; }
   });
 }
 
-/** { items, misses, version, sum } */
+/** { items, guards, misses, version, sum } */
 export function survey(spec, root) {
   const items = spec.files.map((f) => surveyFile(spec, root, f));
-  const misses = guardMisses(root, spec);
-  return { items, misses, version: pluginVersion(root), sum: summarize(items, misses) };
+  const guards = guardsFor(spec, items);
+  const misses = guardMisses(root, guards);
+  return { items, guards, misses, version: pluginVersion(root), sum: summarize(items, misses) };
 }
 
-function summarize(items, misses) {
+function summarize(all, misses) {
+  const items = all.filter((x) => x.state !== "dropped");
   const present = items.filter((x) => x.state !== "missing");
   if (!present.length) return "none";
   if (present.some((x) => ["unsafe", "unreadable", "unknown"].includes(x.state))) return "blocked";
@@ -146,7 +162,7 @@ function summarize(items, misses) {
 
 function describe(x) {
   const word = {
-    missing: "없음", original: "패치 필요", patched: "적용됨", unsafe: `쓰지 않음 (${x.why})`, unreadable: `읽지 못함 (${x.why})`,
+    missing: "없음", dropped: "이 판에는 해당 없음 (OMC 가 없앤 파일)", original: "패치 필요", patched: "적용됨", unsafe: `쓰지 않음 (${x.why})`, unreadable: `읽지 못함 (${x.why})`,
     unknown: `처음 보는 모양 (바꿀 자리 ${x.sites}개, 바꾼 자리 ${x.marks}개. 고치지 않음)`,
   }[x.state];
   return `${x.rel}: ${word}`;
@@ -237,7 +253,7 @@ function rollBack(done, textOf) {
 /** 파일 하나를 어떻게 되돌릴지: { act: restore | drop | keep, text?, note? } 또는 { block }. */
 function revertPlan(x) {
   if (x.state === "unsafe" || x.state === "unreadable") return { block: x.why };
-  if (x.state === "missing") return { act: "keep" };
+  if (x.state === "missing" || x.state === "dropped") return { act: "keep" };
   if (x.state === "patched") return { act: "restore", text: untransform(x.src, x) };
   const hasBak = existsSync(x.bak);
   if (x.state === "original") return hasBak ? { act: "drop", note: "이미 원본. 백업 정리" } : { act: "keep" };
@@ -355,7 +371,7 @@ const RESULT = {
 };
 
 /** 바꿀 자리와 모양 확인 자리의 줄 번호와 글. 처음 보는 판에서 사람이 확인하게 보인다. */
-function siteLines(root, s, spec) {
+function siteLines(root, s) {
   const at = (rel, text) => {
     try {
       const lines = readFileSync(join(root, rel), "utf8").split("\n");
@@ -365,8 +381,8 @@ function siteLines(root, s, spec) {
   };
   log("  바꿀 자리:");
   for (const x of s.items.filter((y) => y.state === "original")) log(at(x.rel, x.find));
-  if ((spec.guards || []).length) log("  모양 확인 자리:");
-  for (const g of spec.guards || []) log(at(g.rel, g.text));
+  if (s.guards.length) log("  모양 확인 자리:");
+  for (const g of s.guards) log(at(g.rel, g.text));
 }
 
 function historyLine(spec, s) {
@@ -396,7 +412,7 @@ export function checkRoots(spec, roots, target, onCheck, given = false) {
   const s = all[roots.indexOf(target)];
   if (s.sum !== "none") s.misses.forEach(missLine);
   const result = resultOf(spec, s);
-  if (result === "unverified") siteLines(target, s, spec);
+  if (result === "unverified") siteLines(target, s);
   if (!given) historyLine(spec, s);
   if (onCheck) onCheck(s);
   log();

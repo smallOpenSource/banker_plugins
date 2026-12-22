@@ -507,7 +507,7 @@ function main(arg) {
 const invokedDirectly = () => {
   // a path realpath cannot read is compared as given (resolve): answering false made the command exit 0 doing nothing.
   const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === fileURLToPath(import.meta.url);
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
 if (invokedDirectly()) process.exitCode = main((process.argv[2] || "status").toLowerCase());
