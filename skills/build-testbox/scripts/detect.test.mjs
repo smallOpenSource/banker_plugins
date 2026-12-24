@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { launchSeeded } from "./browser-cell.mjs";
 import { which } from "./proc.mjs";
 import { fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 
@@ -34,7 +35,8 @@ async function startsHeadless(dir, name) {
   const pw = mod.chromium ? mod : mod.default;
   for (const opts of name === "chromium" ? [{}, { channel: "chromium" }] : [{}]) {
     try {
-      const b = await pw[name].launch({ ...opts, timeout: 30000 });
+      const o = { ...opts, timeout: 30000 };
+      const b = await (process.platform === "win32" && opts.channel ? launchSeeded(pw[name], o) : pw[name].launch(o));
       await b.close();
       return true;
     } catch { /* next build */ }

@@ -7,7 +7,8 @@
 //
 // spec: { url, jobs, timeoutMs, settleMs, outDir, cells: [{ id, device, browser, png }] }
 // Prints one line "BANKER_TESTBOX_RESULT <json>": { cells: [...] } or { fatal, detail }.
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -30,9 +31,36 @@ const VARIANTS = {
   webkit: [["webkit", {}]],
 };
 
-async function tryLaunch(pw, name, options, timeoutMs) {
+// The full Chromium (153 and later) on Windows tests a fresh profile's account for a blank password with a sign-in that
+// fails; ten of them lock the account. A Local State that already holds the answer skips the test, and only a persistent
+// context takes a profile. Its browser() is null in an older Playwright, which then launches as before.
+export async function launchSeeded(type, options) {
+  const profile = mkdtempSync(join(tmpdir(), "banker-testbox-profile-"));
+  const remove = () => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the OS cleans its temp folder */ } };
   try {
-    return { browser: await pw[name].launch({ ...options, timeout: timeoutMs }) };
+    const answer = { password_manager: { os_password_blank: false, os_password_last_changed: "9223372036854775807" } };
+    writeFileSync(join(profile, "Local State"), JSON.stringify(answer), { flag: "wx" });
+    const context = await type.launchPersistentContext(profile, options);
+    const browser = context.browser();
+    if (browser) {
+      // Not on "disconnected": it comes while the browser is still writing its profile.
+      const close = browser.close.bind(browser);
+      browser.close = async () => { try { await close(); } finally { remove(); } };
+      return browser;
+    }
+    await context.close();
+  } catch (e) {
+    remove();
+    throw e;
+  }
+  remove();
+  return type.launch(options);
+}
+
+async function tryLaunch(pw, name, options, timeoutMs, platform = process.platform) {
+  const start = platform === "win32" && options.channel ? launchSeeded : (type, o) => type.launch(o);
+  try {
+    return { browser: await start(pw[name], { ...options, timeout: timeoutMs }) };
   } catch (e) {
     const message = String((e && e.message) || e);
     return { reason: classifyLaunchError(message), detail: firstLine(message).slice(0, 300) };
@@ -48,10 +76,10 @@ function worstReason(failures, name) {
 }
 
 // { browser, variant } or { reason, detail }.
-async function launchBest(pw, name, timeoutMs = 30000) {
+export async function launchBest(pw, name, timeoutMs = 30000, platform = process.platform) {
   const failures = [];
   for (const [variant, options] of VARIANTS[name] || []) {
-    const r = await tryLaunch(pw, name, options, timeoutMs);
+    const r = await tryLaunch(pw, name, options, timeoutMs, platform);
     if (r.browser) return { browser: r.browser, variant };
     failures.push({ ...r, variant });
   }
@@ -59,10 +87,10 @@ async function launchBest(pw, name, timeoutMs = 30000) {
 }
 
 // detect: each variant started and closed. { runnable, variant, reason, detail, variants: { <v>: { ok, reason?, detail? } } }
-export async function probeBrowser(pw, name, timeoutMs = 30000) {
+export async function probeBrowser(pw, name, timeoutMs = 30000, platform = process.platform) {
   const variants = {};
   for (const [variant, options] of VARIANTS[name] || []) {
-    const r = await tryLaunch(pw, name, options, timeoutMs);
+    const r = await tryLaunch(pw, name, options, timeoutMs, platform);
     if (r.browser) await r.browser.close().catch(() => {});
     variants[variant] = r.browser ? { ok: true } : { ok: false, reason: r.reason, detail: r.detail };
   }

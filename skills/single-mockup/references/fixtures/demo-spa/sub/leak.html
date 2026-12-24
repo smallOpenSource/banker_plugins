@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>음성 대조</title>
+<link rel="stylesheet" href="../css/design.css">
+<link rel="stylesheet" href="../css/layout.css">
+</head>
+<body>
+<header><a href="../index.html">홈으로</a></header>
+<main>
+  <div id="box" class="card leak"></div>
+  <div id="styled" class="card leak"></div>
+  <div id="leak2" class="card leak2">JS 가 넣은 style 규칙을 쓰는 요소</div>
+</main>
+<script>
+// 의도된 누락: 아래 자원은 일부러 없는 것(검사기가 놓침으로 잡아야 함)
+document.getElementById("box").innerHTML = '<img src="../img/none.png" alt="없는 그림">';
+var st = document.createElement("style");
+st.textContent = ".leak2 { background: url(../img/none2.png); }";
+document.head.appendChild(st);
+document.getElementById("styled").style.backgroundImage = "url(../img/none.png)";
+var ext = document.createElement("img");
+ext.src = "https://example.invalid/x.png";
+document.body.appendChild(ext);
+fetch("data/none.json").then(function (r) { return r.text(); }).catch(function () {});
+</script>
+</body>
+</html>

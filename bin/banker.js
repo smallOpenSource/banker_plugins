@@ -626,43 +626,63 @@ async function loadTelemetry() {
 // Interactive-only. ABSOLUTE rule: never prompt or persist in a non-TTY / CI / dry-run context.
 // scripts/smoke-test.js runs `setup --claude --dry-run` non-interactively; a blocking read here
 // would hang CI forever. The isTTY + dryRun guard below is the single gate that prevents that.
-async function maybeFirstRunPrompts(a) {
-  if (!process.stdin.isTTY || a.dryRun) return;                     // non-TTY / CI / dry-run: do nothing
-  const tc = await loadTelemetry();
+// io: 시험이 답, 출력, 별 누르기, 설정을 주입하는 자리.
+async function maybeFirstRunPrompts(a, io) {
+  const { isTTY, ask, out, star, loadConfig } = { isTTY: process.stdin.isTTY, ask: askLine, out: log, star: starRepo, loadConfig: loadTelemetry, ...io };
+  if (!isTTY || a.dryRun) return;                                   // non-TTY / CI / dry-run: do nothing
+  const tc = await loadConfig();
   const cfg = tc.readConfig();
   const askStar = cfg.promptedStarV1 !== true;
   // count-default-on: 카운팅은 opt-in 질문이 아니라 투명 고지(차단 프롬프트 아님). --claude 관여 시에만 1회 출력.
   const showTelemetryNotice = a.claude && cfg.promptedTelemetryV2 !== true;
   if (!askStar && !showTelemetryNotice) return;                     // already shown before - never re-show
 
-  const readline = require('readline');
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q) => new Promise((res) => rl.question(q, res));
-  const next = { ...cfg };
-  try {
-    if (askStar) {
-      const ans = (await ask('banker가 유용했다면 GitHub 별(star)을 눌러 주세요. [Y/n] ')).trim().toLowerCase();
-      if (ans === '' || ans === 'y' || ans === 'yes') {
-        log('GitHub 별을 누르는 중...'); // gh 네트워크가 느리면 최대 10초 블로킹이라 진행 표시.
-        const star = starRepo(); // gh CLI 로 실제 별을 단다(인증 필요).
-        if (star.ok) {
-          log('감사합니다. GitHub 별을 눌렀습니다.');
-        } else {
-          log(`자동으로 누르지 못했습니다(${star.reason}). 아래에서 직접 눌러 주세요:`);
-          log(`  ${REPO_URL}`);
-        }
-      }
-      next.promptedStarV1 = true;
-    }
-    if (showTelemetryNotice) {
-      log('banker 는 익명 사용량 카운트를 기본 수집합니다(스킬별 호출수·버전·OS·식별자 없음).');
-      log('끄려면 BANKER_NO_TELEMETRY=1 또는 `banker telemetry off`. 자세히: PRIVACY.md');
-      next.promptedTelemetryV2 = true;
-    }
-  } finally {
-    rl.close();
+  // 답을 기다리는 동안 다른 프로세스가 바꾼 값을 지키려고 적을 때마다 다시 읽음
+  const record = (key) => tc.writeConfig({ ...tc.readConfig(), [key]: true });
+  if (askStar) {
+    const yes = isYes(await ask(STAR_QUESTION));
+    record('promptedStarV1');                                       // gh 가 도는 동안 Ctrl-C 로 끝나도 다시 묻지 않게 먼저 적음
+    if (yes) pressStar(star, out);
   }
-  tc.writeConfig(next);
+  if (showTelemetryNotice) {
+    out('banker 는 익명 사용량 카운트를 기본 수집합니다(스킬별 호출수·버전·OS·식별자 없음).');
+    out('끄려면 BANKER_NO_TELEMETRY=1 또는 `banker telemetry off`. 자세히: PRIVACY.md');
+    record('promptedTelemetryV2');
+  }
+}
+
+// 사용자의 계정으로 하는 일이라 기본은 아니오: y 나 yes 라고 쓴 답만 예.
+const STAR_QUESTION = 'GitHub 별(star)로 banker 를 응원하시겠어요? y 를 입력하면 로그인된 gh 계정으로 별을 누릅니다. [y/N] ';
+function isYes(answer) {
+  return answer !== null && /^y(es)?$/i.test(answer.trim());
+}
+
+function pressStar(star, out) {
+  out('GitHub 별을 누르는 중...'); // gh 네트워크가 느리면 최대 10초 블로킹이라 진행 표시.
+  const r = star(); // gh CLI 로 실제 별을 단다(인증 필요).
+  if (r.ok) {
+    out('감사합니다. GitHub 별을 눌렀습니다.');
+    return;
+  }
+  out(`자동으로 누르지 못했습니다(${r.reason}). 아래에서 직접 눌러 주세요:`);
+  out(`  ${REPO_URL}`);
+}
+
+// 한 줄을 묻는다. 답 없이 끊기면(Ctrl-C, Ctrl-D, 입력 끝) null. 그때 readline 은 question 의 답을 주지 않고 close 만
+// 내므로 close 에서 끝낸다. close 가 터미널을 원래 상태로 돌린다.
+function askLine(question, input = process.stdin, output = process.stdout) {
+  const rl = require('readline').createInterface({ input, output });
+  return new Promise((resolve) => {
+    let answer = null;
+    const stop = () => rl.close();
+    process.once('SIGINT', stop); // 출력이 터미널이 아니면 Ctrl-C 가 readline 이 아니라 신호로 온다
+    rl.once('close', () => {
+      process.removeListener('SIGINT', stop);
+      if (answer === null) output.write('\n');
+      resolve(answer);
+    });
+    rl.question(question, (text) => { answer = text; rl.close(); });
+  });
 }
 
 /* ---------- telemetry subcommand (US-08, count-default-on) ---------- */
@@ -817,9 +837,9 @@ async function main() {
     return;
   }
 }
-// CLI 로 직접 실행될 때만 main 을 돌린다. 테스트가 require 로 import 하면 main 은 안 돌고 starRepo 만 노출.
+// CLI 로 직접 실행될 때만 main 을 돌린다. 테스트가 require 로 import 하면 main 은 안 돌고 아래 함수만 노출.
 if (require.main === module) {
   main().catch((e) => { warn('banker:', e && e.message ? e.message : e); process.exitCode = 1; });
 }
 
-module.exports = { starRepo };
+module.exports = { starRepo, askLine, maybeFirstRunPrompts };

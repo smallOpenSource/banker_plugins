@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "source": { "har": "demo.har", "entries": 17, "firstRequestAt": "2026-05-28T09:00:00.000Z" },
+  "clock": { "recorded": "2026-05-28T09:00:00.000Z" },
+  "apiPrefixes": ["/api"],
+  "routes": [
+    {
+      "method": "GET", "path": "/api/items", "query": "page=1&sort=name",
+      "seq": [{ "status": 200, "headers": { "content-type": "application/json" },
+        "body": "{\"items\":[{\"id\":1,\"name\":\"alpha\"},{\"id\":2,\"name\":\"beta\"}],\"page\":1}", "enc": "utf8", "t": 100 }]
+    },
+    {
+      "method": "GET", "path": "/api/items/1", "query": "",
+      "seq": [{ "status": 200, "headers": { "content-type": "application/json" },
+        "body": "{\"id\":1,\"name\":\"alpha\",\"owner\":{\"name\":\"kim\",\"token\":\"***\"}}", "enc": "utf8", "t": 130 }]
+    },
+    {
+      "method": "GET", "path": "/api/config", "query": "",
+      "seq": [{ "status": 200, "headers": { "content-type": "application/json" },
+        "body": "{\"theme\":\"light\",\"apiBase\":\"/api\",\"auth\":{\"token\":\"***\"}}", "enc": "utf8", "t": 160 }]
+    },
+    {
+      "method": "GET", "path": "/api/status", "query": "",
+      "seq": [
+        { "status": 200, "headers": { "content-type": "application/json" }, "body": "{\"state\":\"running\",\"step\":1}", "enc": "utf8", "t": 300 },
+        { "status": 200, "headers": { "content-type": "application/json" }, "body": "{\"state\":\"running\",\"step\":2}", "enc": "utf8", "t": 400 },
+        { "status": 200, "headers": { "content-type": "application/json" }, "body": "{\"state\":\"done\",\"step\":3}", "enc": "utf8", "t": 500 }
+      ]
+    },
+    {
+      "method": "GET", "path": "/api/items", "query": "page=5&sort=name",
+      "seq": [{ "status": 200, "headers": { "content-type": "application/json" },
+        "body": "{\"items\":[{\"id\":9,\"name\":\"omega\"}],\"page\":5}", "enc": "utf8", "t": 600 }]
+    },
+    {
+      "method": "POST", "path": "/api/items", "query": "",
+      "seq": [{ "status": 201, "headers": { "content-type": "application/json" },
+        "body": "{\"id\":3,\"name\":\"gamma\",\"token\":\"***\"}", "enc": "utf8", "t": 700 }]
+    },
+    {
+      "method": "GET", "path": "/api/items/1/avatar", "query": "",
+      "seq": [{ "status": 200, "headers": { "content-type": "image/png" },
+        "body": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "enc": "base64", "t": 800 }]
+    }
+  ],
+  "skipped": { "static": 5, "websocket": 1, "noContent": 0, "tooLarge": 0, "otherOrigin": 1, "preflight": 1 },
+  "redacted": { "headers": 10, "keys": 3 }
+}

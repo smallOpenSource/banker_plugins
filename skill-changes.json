@@ -474,5 +474,10 @@
     "banker:ultra-chain",
     "banker:update-banker",
     "banker:visual-ralph"
+  ],
+  "0.35.0": [
+    "banker:build-testbox",
+    "banker:never-public",
+    "banker:single-mockup"
   ]
 }

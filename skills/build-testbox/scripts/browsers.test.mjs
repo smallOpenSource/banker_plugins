@@ -1,11 +1,11 @@
 // Unit tests: launch error reasons, pass rule, result merge, --browser-in-container steps with a fake engine.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { classifyLaunchError, judge, pool } from "./browser-cell.mjs";
+import { classifyLaunchError, judge, launchBest, pool, probeBrowser } from "./browser-cell.mjs";
 import { containerUrl, copySteps, mergeResults, parseResult } from "./browsers.mjs";
 import { locatePlaywright } from "./detect.mjs";
 import { calls, fakeBin, fakeEnv, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
@@ -105,4 +105,48 @@ test("--browser-in-container (fake engine): missing image is needs-image with th
   assert.equal(r.status, 4);
   assert.ok(res.cells.every((c) => c.reason === "needs-image" && /--playwright-image/.test(c.hint)));
   assert.ok(!calls(fake).some((c) => ["pull", "create"].includes(c.args[0])));
+});
+
+// A browser type that records how it was started; persistentBrowser null is an older Playwright's context.browser().
+function fakeType(calls, persistentBrowser) {
+  return {
+    launch: async (o) => {
+      calls.push(["launch", o.channel || "shell"]);
+      if (!o.channel) throw new Error("Executable doesn't exist at x");
+      return { close: async () => {} };
+    },
+    launchPersistentContext: async (dir, o) => {
+      if (persistentBrowser) persistentBrowser.dir = dir;
+      calls.push(["persistent", o.channel, dir, JSON.parse(readFileSync(join(dir, "Local State"), "utf8")).password_manager.os_password_blank]);
+      return { browser: () => persistentBrowser, close: async () => {} };
+    },
+  };
+}
+
+test("on Windows the full Chromium starts on a profile that already answers the blank-password test", async () => {
+  const run = async (platform, browser) => {
+    const calls = [];
+    const r = await probeBrowser({ chromium: fakeType(calls, browser) }, "chromium", 1000, platform);
+    return [r.variant, calls];
+  };
+  // Like a real one, it still writes to its profile while it closes.
+  const running = () => {
+    const b = { close: async () => { await new Promise((r) => setTimeout(r, 20)); b.wrote = existsSync(b.dir); } };
+    return b;
+  };
+  const browser = running();
+  const [variant, calls] = await run("win32", browser);
+  assert.equal(variant, "chromium");
+  assert.deepEqual(calls.map((c) => [c[0], c[1], c[3]]), [["launch", "shell", undefined], ["persistent", "chromium", false]]);
+  assert.equal(existsSync(calls[1][2]), false, "the profile is removed when the browser closes");
+  assert.equal(browser.wrote, true, "and not before it has closed");
+  const cells = [];
+  const best = await launchBest({ chromium: fakeType(cells, running()) }, "chromium", 1000, "win32");
+  assert.deepEqual([best.variant, cells.map((c) => c[0])], ["chromium", ["launch", "persistent"]]);
+  await best.browser.close();
+  assert.equal(existsSync(cells[1][2]), false);
+  const old = (await run("win32", null))[1];
+  assert.deepEqual(old.map((c) => c[0]), ["launch", "persistent", "launch"]);
+  assert.equal(existsSync(old[1][2]), false);
+  assert.deepEqual((await run("linux", browser))[1], [["launch", "shell"], ["launch", "chromium"]]);
 });

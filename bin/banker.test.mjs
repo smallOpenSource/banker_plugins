@@ -3,8 +3,9 @@
  * 카운팅은 opt-in 이 아니라 기본-on(default-on): off 는 opt-out 저장, on 은 opt-out 해제(기본값 복귀).
  * status 는 카운팅(countingActive)·업데이트-체크(noUpdateCheck) 양쪽 상태를 정직하게 표시한다.
  * 블랙박스로 실제 CLI 를 자식프로세스로 실행한다. stdin 은 파이프('' 입력)라 항상 비TTY 이며,
- * 프롬프트/고지 경로는 절대 진입하지 않는다(hang 불가) — 인터랙티브 TTY 경로(별 프롬프트·텔레메트리
- * 투명 고지)는 이 하네스로 재현 불가하므로 비TTY 가드만 검증한다.
+ * 프롬프트/고지 경로는 절대 진입하지 않는다(hang 불가). 인터랙티브 경로는 자식프로세스 없이 본다:
+ * 별 물음([y/N], y 와 yes 만 예)과 텔레메트리 투명 고지는 maybeFirstRunPrompts 에 답, 출력, 별 누르기를 주입하고,
+ * 끊긴 입력(Ctrl-C, Ctrl-D, 입력 끝)은 askLine 에 가짜 터미널 스트림을 주어 확인한다. 진짜 gh 는 부르지 않는다.
  * XDG_CONFIG_HOME 임시 디렉터리로 실제 config 격리.
  * 파일명이 .test.mjs 라 package.json files[] 의 test 제외 글롭으로 배포에서 빠진다.
  */
@@ -13,12 +14,13 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-// banker.js 는 require.main 가드가 있어 import 해도 main 이 안 돌고 starRepo 만 노출한다(주입 spawn 으로 단위테스트).
-const { starRepo } = createRequire(import.meta.url)('./banker.js');
+// banker.js 는 require.main 가드가 있어 import 해도 main 이 안 돈다. 노출한 함수는 모두 주입으로 시험한다.
+const { starRepo, askLine, maybeFirstRunPrompts } = createRequire(import.meta.url)('./banker.js');
 
 const BANKER = fileURLToPath(new URL('./banker.js', import.meta.url));
 
@@ -178,7 +180,7 @@ test('help 에 telemetry 서브커맨드가 문서화됨', () => withXdg((dir) =
   assert.match(run(['help'], dir).out, /banker telemetry <on\|off\|status>/);
 }));
 
-// ---- starRepo (Y = 실제 GitHub star; gh CLI 인증 사용) ----
+// ---- starRepo (y = 실제 GitHub star; gh CLI 인증 사용) ----
 
 test('starRepo: gh 미설치면 {ok:false} + PUT 시도 안 함', () => {
   const seen = [];
@@ -220,6 +222,143 @@ test('starRepo: PUT non-zero 인데 stderr 없으면 reason=`gh exited N`', () =
   const r = starRepo(spawn);
   assert.strictEqual(r.ok, false);
   assert.match(r.reason, /gh exited 7/);
+});
+
+// ---- 첫 대화형 setup 의 별 물음과 텔레메트리 고지 ----
+
+// maybeFirstRunPrompts 를 메모리 설정으로 돌린다. gh 는 starRepo 에 가짜 spawn 을 넣어 부른 명령만 적는다.
+async function firstRun(answer, { a = {}, cfg = {}, isTTY = true, gh = () => ({ status: 0 }) } = {}) {
+  const seen = { asked: [], gh: [], out: [], writes: [] };
+  let stored = cfg;
+  await maybeFirstRunPrompts({ claude: false, codex: true, dryRun: false, ...a }, {
+    isTTY,
+    ask: async (question) => { seen.asked.push(question); return answer; },
+    out: (line) => seen.out.push(line),
+    star: () => starRepo((cmd, args) => { seen.gh.push([cmd, ...args].join(' ')); return gh(args, seen); }),
+    loadConfig: async () => ({ readConfig: () => ({ ...stored }), writeConfig: (obj) => { seen.writes.push(obj); stored = obj; return true; } }),
+  });
+  return { ...seen, out: seen.out.join('\n') };
+}
+const STAR_PUT = 'gh api -X PUT /user/starred/smallOpenSource/banker_plugins';
+
+test('별 물음: [y/N] 이고 y 를 입력하면 로그인된 gh 계정으로 누른다고 알린다', async () => {
+  const { asked } = await firstRun('');
+  assert.deepEqual(asked, ['GitHub 별(star)로 banker 를 응원하시겠어요? y 를 입력하면 로그인된 gh 계정으로 별을 누릅니다. [y/N] ']);
+});
+
+for (const answer of ['y', 'Y', 'yes', 'YES', 'Yes', '  y  ', '\tyes ']) {
+  test(`별 물음: ${JSON.stringify(answer)} 는 예. gh 로 별을 한 번 누르고 물었음을 적는다`, async () => {
+    const r = await firstRun(answer);
+    assert.deepEqual(r.gh, ['gh --version', STAR_PUT]);
+    assert.match(r.out, /GitHub 별을 눌렀습니다/);
+    assert.deepEqual(r.writes, [{ promptedStarV1: true }]);
+  });
+}
+
+// null 은 답 없이 끊긴 입력(Ctrl-C, Ctrl-D, 입력 끝)에 askLine 이 주는 값.
+for (const answer of ['', '   ', 'n', 'N', 'no', 'ye', 'yy', 'yes please', 'y n', 'ok', '1', '예', 'ㅛ', null]) {
+  test(`별 물음: ${JSON.stringify(answer)} 는 아니오. gh 를 한 번도 부르지 않고 물었음을 적는다`, async () => {
+    const r = await firstRun(answer);
+    assert.equal(r.asked.length, 1);
+    assert.deepEqual(r.gh, []);
+    assert.equal(r.out, '');
+    assert.deepEqual(r.writes, [{ promptedStarV1: true }]);
+  });
+}
+
+test('별 물음: y 인데 gh 가 실패하면 이유와 저장소 주소를 보이고 물었음을 적는다', async () => {
+  const r = await firstRun('y', { gh: () => ({ error: new Error('ENOENT'), status: null }) });
+  assert.deepEqual(r.gh, ['gh --version']);
+  assert.match(r.out, /자동으로 누르지 못했습니다\(gh CLI 없음\)/);
+  assert.match(r.out, /https:\/\/github\.com\/smallOpenSource\/banker_plugins/);
+  assert.deepEqual(r.writes, [{ promptedStarV1: true }]);
+});
+
+// gh 가 도는 동안의 Ctrl-C 는 setup 을 끝낸다. 그때 이미 적혀 있어야 다음 실행에서 또 묻지 않는다.
+test('별 물음: gh 를 부르기 전에 물었음을 적는다', async () => {
+  const atCall = [];
+  await firstRun('y', { gh: (_args, seen) => { atCall.push([...seen.writes]); return { status: 0 }; } });
+  assert.deepEqual(atCall, [[{ promptedStarV1: true }], [{ promptedStarV1: true }]]);
+});
+
+test('첫 실행: 끊긴 입력 뒤에도 --claude 의 텔레메트리 고지가 나오고 두 키를 적는다', async () => {
+  const r = await firstRun(null, { a: { claude: true } });
+  assert.match(r.out, /익명 사용량 카운트를 기본 수집합니다/);
+  assert.match(r.out, /banker telemetry off/);
+  assert.deepEqual(r.gh, []);
+  assert.deepEqual(r.writes, [{ promptedStarV1: true }, { promptedStarV1: true, promptedTelemetryV2: true }]);
+});
+
+test('첫 실행: promptedStarV1 이 true 면 다시 묻지 않는다. 고지만 남았으면 고지만 한다', async () => {
+  const done = await firstRun('y', { cfg: { promptedStarV1: true } });
+  assert.deepEqual(done, { asked: [], gh: [], out: '', writes: [] });
+  const notice = await firstRun('y', { a: { claude: true }, cfg: { promptedStarV1: true } });
+  assert.deepEqual([notice.asked, notice.gh], [[], []]);
+  assert.match(notice.out, /익명 사용량 카운트/);
+  assert.deepEqual(notice.writes, [{ promptedStarV1: true, promptedTelemetryV2: true }]);
+});
+
+test('첫 실행: 비대화형과 dry-run 은 묻지도 적지도 않는다', async () => {
+  const none = { asked: [], gh: [], out: '', writes: [] };
+  assert.deepEqual(await firstRun('y', { a: { claude: true }, isTTY: false }), none);
+  assert.deepEqual(await firstRun('y', { a: { claude: true, dryRun: true } }), none);
+});
+
+// 답을 기다리는 동안 다른 프로세스가 config.json 을 바꿈. 실제 파일과 실제 `banker telemetry off` 로 본다.
+test('첫 실행: 답을 기다리는 동안 다른 프로세스가 바꾼 설정을 덮어쓰지 않는다', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'banker-cli-'));
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = dir;
+  try {
+    fs.mkdirSync(path.dirname(cfgPath(dir)), { recursive: true });
+    fs.writeFileSync(cfgPath(dir), JSON.stringify({ updateCheck: false }));
+    await maybeFirstRunPrompts({ claude: true, dryRun: false }, {
+      isTTY: true,
+      ask: async () => { assert.equal(run(['telemetry', 'off'], dir).code, 0); return ''; },
+      out: () => {},
+      star: () => assert.fail('엔터에 별을 누름'),
+    });
+    assert.deepEqual(readCfg(dir), { updateCheck: false, telemetry: false, promptedStarV1: true, promptedTelemetryV2: true });
+  } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = before;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// askLine 을 가짜 터미널로 돌린다. 답이 안 오면 시험이 멈추지 않고 'no answer' 로 끝난다.
+async function askWith(act, { terminal = true } = {}) {
+  const input = Object.assign(new PassThrough(), { isTTY: true, raw: [], setRawMode(on) { this.raw.push(on); } });
+  const output = Object.assign(new PassThrough(), { isTTY: terminal, columns: 80 });
+  const listeners = process.listeners('SIGINT');
+  const pending = askLine('Q? [y/N] ', input, output);
+  act(input, process.listeners('SIGINT').filter((l) => !listeners.includes(l)));
+  let timer;
+  const answer = await Promise.race([pending, new Promise((res) => { timer = setTimeout(res, 3000, 'no answer'); })]);
+  clearTimeout(timer);
+  assert.deepEqual(process.listeners('SIGINT'), listeners, '신호 처리를 남기지 않음');
+  return { answer, raw: input.raw, out: String(output.read() || '') };
+}
+
+test('askLine: 엔터까지의 글을 그대로 주고 터미널을 원래 상태로 돌린다', async () => {
+  const typed = await askWith((input) => input.write(' Yes \r'));
+  assert.equal(typed.answer, ' Yes ');
+  assert.deepEqual(typed.raw, [true, false]);
+  assert.equal((await askWith((input) => input.write('\r'))).answer, '');
+});
+
+for (const [name, act] of [['Ctrl-C', (input) => input.write('\x03')], ['Ctrl-D', (input) => input.write('\x04')], ['입력 끝', (input) => input.end()], ['y 를 치다 만 Ctrl-C', (input) => input.write('y\x03')]]) {
+  test(`askLine: 답 없음(null) - ${name}. 줄을 바꾸고 터미널을 원래 상태로 돌린다`, async () => {
+    const r = await askWith(act);
+    assert.equal(r.answer, null);
+    assert.deepEqual(r.raw, [true, false]);
+    assert.match(r.out, /\n$/);
+  });
+}
+
+// 출력을 파일이나 파이프로 보내면 readline 이 터미널 모드가 아니라 Ctrl-C 가 글자가 아닌 SIGINT 로 온다.
+test('askLine: 출력이 터미널이 아닐 때의 SIGINT 도 답 없음(null)', async () => {
+  const r = await askWith((_input, added) => { assert.equal(added.length, 1); added[0]('SIGINT'); }, { terminal: false });
+  assert.equal(r.answer, null);
 });
 
 // 0.20.5 (final batch deferred row 13): a try time ahead of now does not count as rest, but a last check less than a day

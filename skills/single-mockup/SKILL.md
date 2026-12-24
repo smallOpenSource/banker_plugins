@@ -1,0 +1,385 @@
+---
+name: single-mockup
+description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작하는 HTML 파일 하나로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 file:// 로 열림. 받는 팀은 그 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝함. 'single-mockup'/'단일 HTML 목업'/'한 파일 목업'/'오프라인 목업'/'CSS 만 고쳐 튜닝'/'화면을 목업으로' 시 사용."
+---
+
+# single-mockup
+
+기존 서비스를 오프라인에서 원본과 같게 동작하는 단일 HTML 로 만듦. 원래 앱 JS 를 그대로 돌림. 정적판을 먼저 만들지 않음.
+
+## 언제 쓰나
+
+| 상황 | 판단 |
+|---|---|
+| 서비스의 정적 빌드 결과(HTML, JS, CSS, 그림, 글꼴)를 얻을 수 있음 | 씀 |
+| 소스가 있고 단일 청크로 다시 빌드할 수 있음 | 씀. 1단계에서 [bundlers.md](references/bundlers.md) |
+| 받는 팀이 파일 하나를 받아 디자인 CSS 만 고침 | 씀 |
+| 서버와 네트워크 없이 file:// 로 열어야 함 | 씀 |
+
+## 쓰지 않음
+
+| 상황 | 이유 |
+|---|---|
+| 정적 파일을 못 얻음(라이브 주소만 있음) | 빌드 입력이 없음. 정적 파일 추출은 이 스킬 범위 밖 |
+| 서버 렌더가 요청마다 HTML 을 만듦 | 페이지 틀을 미리 얻을 수 없음 |
+| 여러 청크 빌드를 다시 빌드할 수 없음 | 단일 파일에는 모듈 해석기가 없음 |
+| CSS-in-JS 앱이라 디자인 CSS 파일이 거의 없음 | 디자인 블록이 비어 튜닝 효과가 작음. 빌드 경고 `design-small` |
+| 받는 팀이 폴더 구조(HTML 과 CSS 파일 여럿)를 원함 | 이 스킬의 산출물은 파일 하나뿐 |
+
+## 원칙
+
+| 원칙 | 이유 |
+|---|---|
+| 원래 앱 JS 를 그대로 돌림. 화면을 새로 그리지 않음 | 원본과 같은 동작은 원래 코드에서만 나옴 |
+| 정적판 먼저 금지 | 동작 범위가 늘면 처음부터 다시 만들게 됨 |
+| 받는 팀이 고칠 곳은 디자인 블록뿐 | 디자인 블록에는 그림과 글꼴 data URI 가 없음 |
+| 되돌림 비용이 큰 질문만 기다림 | 나머지는 권장값으로 진행하고 바뀌면 그 부분만 다시 함 |
+| 놓친 요청은 숨기지 않고 셈 | 바깥 요청 0, 놓친 파일 0, 답 없는 API 0 이 통과 조건 |
+| 크기와 속도는 절대 기준으로 잼 | 원본과 같아도 열리지 않을 만큼 크면 쓸 수 없음 |
+| 실기기 확인을 4단계 통과 직후 요청 | 받는 팀 PC 에서만 드러나는 차이를 일찍 앎 |
+
+## 전제
+
+- Node 16.7 이상. 도구는 Node 내장 모듈만 씀. 새 npm 의존성 없음. 내려받는 것 없음
+- 브라우저 검사는 playwright 모듈과 Chromium 실행 파일이 있을 때만
+  - 없으면 사용자 승인 뒤 주 세션이 `setup-playwright` 스킬로 설치(Claude Code `/banker:setup` 의 setup-playwright, Codex npm 길 `$banker-setup-playwright`, 플러그인 길 `$banker:setup-playwright`). 서브에이전트는 설치하지 않음
+  - 그 스킬은 브라우저만 받을 수 있음. Node 용 모듈은 `npm i -g playwright` 로 따로 설치(같은 승인에 넣음)
+  - 승인 전에는 `--browser auto`(기본)로 정적 검사만 돌리고 "브라우저 검사 안 함"(`partial: true`)으로 보고
+  - `--browser on` 에서 못 찾으면 종료 2
+- playwright 모듈 찾는 순서: `--playwright <모듈 경로>`, 환경 변수 `SINGLE_MOCKUP_PLAYWRIGHT`, 작업 폴더에서 위로 올라가며(그리고 `NODE_PATH`) `playwright`, `playwright-core`, `@playwright/test`, 끝으로 전역 npm 폴더(`npm root -g`)의 같은 이름들
+- Chromium 찾는 순서
+  1. `--chromium <실행 파일>`
+  2. 환경 변수 `SINGLE_MOCKUP_CHROMIUM`
+  3. playwright 가 기대하는 판의 headless shell, 없으면 그 판의 전체 Chromium
+  4. 그 판이 없으면 `PLAYWRIGHT_BROWSERS_PATH`(없으면 OS 마다 playwright 가 쓰는 캐시 폴더) 안 `chromium_headless_shell-<번호>`, `chromium-<번호>` 가운데 가장 큰 번호(같으면 headless shell)
+  - macOS 에 SSH 로 접속한 셸처럼 화면 세션이 없으면 전체 Chromium 은 뜨자마자 끝날 수 있음. 그때는 1, 2 로 전체 Chromium 을 주지 않음
+  - Windows 의 전체 Chrome, Edge, Chromium(153 이상)은 새 프로필로 뜰 때마다 로그온 실패를 1건 남겨, 쌓이면 계정이 잠길 수 있음. 도구가 막지만 옛 playwright(영구 컨텍스트의 `browser()` 가 null)에서는 막지 못함. 그때는 headless shell 을 씀
+
+## 경로 표기와 용어
+
+| 표기 | 뜻 |
+|---|---|
+| `<R>` | 이 스킬의 `references` 폴더 절대 경로. 실행 환경별 값은 실행 환경 매핑 표 |
+| `<작업 폴더>` | 이번 작업의 쓰기 폴더. 0단계에서 만듦 |
+| `<사이트>` | 단일 파일로 묶을 사이트 폴더(정적 빌드 결과). 묶는 도구는 읽기만. 다시 빌드했으면 작업 폴더 안 사본의 빌드 출력 |
+| `<이름>` | 결과 파일 이름. 모든 단계에서 같은 이름을 씀 |
+| `<단일>` | 결과 단일 파일 `<작업 폴더>/out/<이름>.html` |
+
+- `<작업 폴더>` 기본값: 대상 git 저장소 밖 `<사용자 작업 폴더>/single-mockup-<서비스>`. `<사용자 작업 폴더>` 는 사용자가 정함. `/tmp` 금지
+- 명령은 모두 한 줄이고 bash, PowerShell, cmd 에서 같음
+  - `< >` 칸만 바꾸고 큰따옴표는 그대로 둠. 빼면 빈칸, `#`, `|`, `>` 이 든 값을 셸이 나누거나 다르게 읽음
+  - 폴더 경로 끝에 `\` 를 붙이지 않음. 값 안에 큰따옴표를 쓰지 않음. PowerShell 5.1 이 지움(선택자는 `[data-x=a]` 꼴)
+  - 결과를 `>` 로 파일에 쓰지 않음. PowerShell 5.1 은 UTF-16 으로 씀. 도구의 `--out`, `--report`, `--json` 을 씀
+
+| 용어 | 뜻 |
+|---|---|
+| 디자인 블록 | 단일 파일 안 `<style data-src="<CSS 파일 이름>">` 블록. CSS 파일 하나가 블록 하나. 받는 팀이 고치는 곳 |
+| 그림과 글꼴 자료 블록 | `data-role="mock-assets"` 블록. 그림 변수와 `@font-face` 가 있음. 고치지 않음 |
+| 내장 파일 | 단일 파일 안에 넣은 사이트 파일(`type="text/x-mock-file"` 블록). 앱 JS, JSON, 그림 |
+| 런타임 | 단일 파일 안에서 도는 `mock-runtime.js`. 요청을 가로채 내장 파일과 응답 표로 답함 |
+| 응답 표 | 녹화를 바꾼 JSON(`mock.json`). 가짜 API 의 답 |
+| 앱 자체 가짜 API | 앱 코드에 원래 있는 가짜 응답 |
+| 원본 폴더판 | `<사이트>` 폴더를 그대로 연 원래 화면. 5단계 비교 기준 |
+| 정적판 | 원래 앱 JS 없이 모양만 그린 견본 화면 |
+| 페이지 | 사이트 폴더의 HTML 파일 하나 |
+| 상태 | 페이지에 query 나 hash 를 더한 비교 대상 |
+| 화면 | 사람이 녹화 때 보는 화면 하나. 녹화 범위와 시간 예산의 단위 |
+| 보고 JSON | 도구가 `--json`, `--report` 로 쓰는 파일. 항목의 뜻은 [report.md](references/report.md) |
+| 브라우저 저장소 | `localStorage`, `sessionStorage` |
+
+## 흐름 0~7단계
+
+| 단계 | 할 일 | 산출물 | 기다림 | 문서 |
+|---|---|---|---|---|
+| 0 | 착수 질문. 입력 확인, 작업 폴더와 장부 | 장부 첫 줄, 질문 답 | 입력과 1묶음 답만 | [questions.md](references/questions.md), [ledger.md](references/ledger.md) |
+| 1 | 입력 형태 판별과 빌드 설정 | `<사이트>` 확정 | 안 함 | [bundlers.md](references/bundlers.md) |
+| 2 | 녹화(HAR)와 응답 표 | `<작업 폴더>/mock.json` | 녹화할 사람이 있으면 그 녹화만 | 이 파일 2단계 |
+| 3 | 빌드 | `<단일>`, 빌드 보고 | 안 함 | [report.md](references/report.md) 1절 |
+| 4 | 검사(정적, 브라우저). 통과하면 실기기 확인 요청 | 검사 보고 | 안 함 | [gates.md](references/gates.md) |
+| 5 | 원본 폴더판 비교(화면, 편집, 속도) | 비교 보고 | 안 함 | [gates.md](references/gates.md) |
+| 6 | 받는 팀 안내 | 안내 문서 | 안 함 | [handoff-template.md](references/handoff-template.md) |
+| 7 | 넘김(독립 검토, sha256 대조, 최종 보고) | 최종 보고 | 검토 합의까지 | [gates.md](references/gates.md) |
+
+- 단계 경계마다 [budget.md](references/budget.md) 표와 `RESUME.md`(틀은 [ledger.md](references/ledger.md))를 갱신
+- 규모가 크면 [plan-template.md](references/plan-template.md) 를 채워 `<작업 폴더>/plan.md` 로 두고 그 계획으로 진행
+  - 큰 규모: 페이지 5개 초과, 다시 빌드 필요, 녹화 화면 10개 초과 가운데 하나
+  - 판단 시점: 0단계 1묶음 답 뒤. 1단계에서 다시 빌드로 정해지면 그때 한 번 더
+  - 단계 절차와 관문은 작은 규모와 같음. 끝의 검토도 7단계의 독립 검토
+- 서브에이전트를 띄울 때 지시 맨 앞에 [preamble.md](references/preamble.md) 고정 문구를 붙임
+
+### 0단계. 착수 질문
+
+1. 요청문에서 입력값을 찾음. 목록은 `questions.md` 0절
+2. 빠진 입력만 답변 글의 질문 하나로 받음
+3. `<작업 폴더>` 와 그 안의 `out` 폴더를 만듦. `ledger.jsonl` 과 `RESUME.md` 를 `ledger.md` 틀로 만듦
+4. 1묶음(동작 범위, 입력 형태, API 응답 출처, 페이지 범위)을 질문 도구로 물음. 답을 기다림. Codex 는 두 번에 나눔(`questions.md` 묻는 순서)
+5. 1묶음 답 바로 뒤 답변 글에 2묶음 4개와 3묶음 기본값 표를 제시함. 답을 기다리지 않음
+6. 2묶음과 3묶음은 답이 없으면 권장값과 `provisional` 표시로 진행
+7. 답과 결정은 받은 즉시 장부에 한 줄씩 기록
+
+- 질문 도구를 쓸 수 없는 세션이면 1묶음도 답변 글의 번호 선택지로 제시하고 1묶음 답만 기다림
+- 장부의 지금 상태는 아래 명령으로 읽음. 다시 돌릴 항목만 보려면 `--todo` 를 더함
+
+```bash
+node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl"
+```
+
+### 1단계. 입력 형태 판별과 빌드 설정
+
+| 입력 | 처리 |
+|---|---|
+| 정적 폴더(빌드 결과 또는 손으로 쓴 정적 사이트) | 그대로 `<사이트>` |
+| 소스만 있음 | `bundlers.md` 설정으로 단일 청크, 상대 base, 해시 라우터로 다시 빌드. 출력 폴더가 `<사이트>` |
+| 정적 폴더와 소스 둘 다 | 정적 폴더로 시작. 아래 다시 빌드 행에 해당하면 소스로 다시 빌드 |
+| history 라우터(0단계 라우터 입력) | 정적 폴더가 있어도 해시 방식으로 다시 빌드. `bundlers.md` 8절 |
+| 여러 청크 빌드본만 있음 | 다시 빌드할 수 없으면 쓰지 않음 |
+
+- `<사이트>` 에서 진입 HTML 과 다른 페이지 목록을 정함
+- 시험 빌드 한 번으로 멈춤 조건을 먼저 봄(3단계 명령에서 `--mock` 만 뺌). 종료 1 이면 표준 오류의 설정 이름대로 다시 빌드. 종료 2 는 인자나 입력이 틀린 것
+- 원본 폴더와 소스 git 저장소는 읽기만. 다시 빌드는 작업 폴더 안 사본에서 함
+- 사본의 의존성은 3묶음 승인 항목. 원본 `node_modules` 를 항목마다 링크해 읽기만 함. 방법은 `bundlers.md` 9절
+- 설치는 사용자 승인 뒤 주 세션만 함. 서브에이전트는 설치하지 않음
+- 다시 빌드 설정은 기존 설정에 필요한 키만 덮어씀(플러그인 유지). 페이지가 여럿이면 `bundlers.md` 3절 다중 페이지
+
+### 2단계. 녹화(HAR)와 응답 표
+
+- API 응답 출처가 "앱 자체 가짜 API" 또는 "응답 없음" 이면 이 단계를 건너뜀. 3, 5단계는 "응답 표가 없는 길" 명령을 씀
+- 녹화 방법
+  - 브라우저 개발자 도구 네트워크 탭에서 "Save all as HAR with content"
+  - 또는 playwright `browser.newContext({ recordHar: { path: "rec.har", content: "embed" } })`. 파일은 `context.close()` 때 써짐
+- 녹화 범위: 1묶음 페이지 범위 답의 화면과 상태를 차례로 엶. 날짜 고르기, 목록 더 보기처럼 조회 조건이 바뀌는 동작도 포함. 화면이 다 뜬 뒤 다음으로 옮김
+- 응답 표 만들기. `<API 접두사>` 는 앞 슬래시 없이 씀(`/api` 면 `api`). Windows 의 Git Bash 는 `/api` 를 폴더 경로로 바꿈. 접두사가 여럿이면 `--api` 를 되풀이함
+
+```bash
+node "<R>/har-to-mock.mjs" "<작업 폴더>/rec.har" --out "<작업 폴더>/mock.json" --api "<API 접두사>"
+```
+
+- `--api` 는 늘 줌. 없으면 자원 종류와 응답 형식으로 고르는데, playwright 녹화에는 자원 종류가 없어 본문 없는 저장, 삭제 응답이 빠짐
+- 확인: 표준 출력 마지막 줄 JSON
+
+| 항목 | 볼 것 |
+|---|---|
+| `routes` | 0 보다 큼 |
+| `bodyMissing.count` | 0. 아니면 `paths` 의 화면을 다시 녹화하거나 장부에 사유. 빈 본문으로 답하게 됨 |
+| `skipped.otherOrigin` | 크면 `--origin` 으로 API origin 을 더 줌 |
+| `recordedAt.local` | 녹화 시각(이 PC 의 현지 시각). 받는 팀 안내의 `{시작 시각}` |
+
+- 인증 헤더(Authorization, Cookie, Set-Cookie, Proxy-Authorization)는 늘 지워짐. 원본 HAR 은 작업 폴더 밖으로 내보내지 않음
+
+#### 인증 가드(0단계 인증 가드 방식 답이 "브라우저 저장소 토큰" 일 때)
+
+| 길 | 할 일 | 쓰는 때 |
+|---|---|---|
+| 길 1: 로그인 응답까지 녹화 | 로그인 화면부터 녹화. 로그인 응답이 응답 표에 들어가 앱이 스스로 브라우저 저장소에 토큰을 씀 | 받는 팀이 로그인 화면도 봐야 할 때 |
+| 길 2: `--storage` 로 가짜 토큰 | 3단계 빌드에 `--storage "<작업 폴더>/storage.json"`. 앱 JS 보다 먼저, 키가 없을 때만 브라우저 저장소에 넣음 | 첫 화면을 로그인 뒤 화면으로 열 때 |
+
+- `storage.json` 꼴: `{"local":{"<키>":"<가짜 값>"},"session":{}}`. 값은 문자열. 파일 도구로 쓰거나 아래 명령으로 만듦
+- JWT 를 해석하는 앱(토큰 안의 만료 시각이나 사용자 이름을 읽음)이면 JWT 꼴 가짜 토큰을 만듦. 녹화 시각부터 1년 뒤에 끝남
+
+```bash
+node "<R>/workdir.mjs" token --mock "<작업 폴더>/mock.json" --key "<브라우저 저장소 키>" --out "<작업 폴더>/storage.json"
+```
+
+- 응답 표가 없거나 빌드에 `--clock <ISO>` 를 줄 때는 `--mock` 대신 `--clock "<ISO 시각>"`
+- 앱이 읽는 필드(이름, 역할)가 더 있으면 JSON 객체로 적은 파일을 `--claims "<작업 폴더>/claims.json"` 으로 줌
+- 받는 팀 PC 의 브라우저 저장소에 같은 키가 이미 있으면 그 값이 쓰임. 그래서 받는 팀 안내 7절 "로그인" 행을 남김
+- `--ready` 와 길
+  - 길 1: 단일 파일은 로그인 화면부터 열림. `--ready` 는 로그인 화면의 선택자. 로그인 뒤 화면은 검사하지 못하므로 그 사실을 장부와 최종 보고에 적음. 검사용 빌드를 따로 만들지 않음(검사한 파일과 넘긴 파일이 같아야 함)
+  - 길 2: `--ready` 는 로그인 뒤에만 있는 선택자. 로그인 화면에 머문 대상은 `browser.detail[].readyMissing` 이 `true` 이고 실패
+- 5단계는 `storage` 를 원본 폴더판에도 같은 규칙으로 넣음. 넣은 키 수는 `browser.origStorageSeeded`
+- 원본 폴더판에도 선택자가 없으면(`detail[].origReadyMissing`) 아래 순서로 고침
+  1. `browser.origStorageSeeded` 가 0 이면 3단계 빌드에 `--storage` 를 주고 다시 빌드
+  2. 0 보다 크면 소스의 인증 가드 코드에서 키 이름과 값 꼴(JWT 여부, 필요한 필드)을 확인해 `storage.json` 을 고치고 다시 빌드
+  3. 그래도 `true` 면 원본 폴더판 스크린샷을 보고 선택자를 고침
+
+### 3단계. 빌드
+
+```bash
+node "<R>/build-single.mjs" "<사이트>" --entry "<진입 HTML>" --pages "<다른 페이지 목록>" --mock "<작업 폴더>/mock.json" --out "<작업 폴더>/out/<이름>.html" --report "<작업 폴더>/out/build.json"
+```
+
+- `<진입 HTML>` 예: `index.html`. `<다른 페이지 목록>` 예: `about.html,sub/page.html`. 다른 페이지가 없으면 `--pages` 를 뺌. 폴더의 HTML 전부면 `--pages` 대신 `--pages-auto`
+- 응답 표가 없는 길: 시각을 정해 `--clock` 으로 줌. 안 주면 시계가 고정되지 않고 `clock-missing` 경고가 나옴. 실제 시계를 고른 경우만 `--clock off`
+
+```bash
+node "<R>/build-single.mjs" "<사이트>" --entry "<진입 HTML>" --pages "<다른 페이지 목록>" --clock "<ISO 시각>" --out "<작업 폴더>/out/<이름>.html" --report "<작업 폴더>/out/build.json"
+```
+
+- 종료 1(멈춤)
+  - 상대 청크 `import`: `bundlers.md` 로 단일 청크 다시 빌드
+  - 마크업의 바깥 주소(`--external fail` 기본): 지울 수 있으면 `--external drop`, 아니면 작업 폴더 안 사본에서 고침
+  - 사이트 폴더 밖을 가리키는 심볼릭 링크: 작업 폴더 안 사본에서 링크를 지우거나 실제 파일로 바꾼 뒤 사본을 `<사이트>` 로 씀. 필요 없는 링크면 `--exclude` 로 뺌
+  - 선언이 없고 UTF-8 도 CP949 도 아닌 페이지: 사본을 UTF-8 로 바꿈
+- 종료 2: 인자나 입력이 틀림(없는 폴더와 페이지, 응답 표가 아닌 JSON, 입력을 덮어쓰는 `--out`). 표준 오류의 경로를 고침
+- 경고마다 할 일은 [report.md](references/report.md) 1절. 경고를 남기고 넘어가면 장부에 사유 한 줄
+- `--exclude "<글롭>"`: 쓰지 않는 파일(라이선스 원문, 참조 없는 폴더)을 뺌. 되풀이할 수 있음. 보고의 `unreferenced` 가 후보
+  - 폴더가 맞으면 그 아래를 모두 뺌(`assets`, `./assets/`, `assets/**` 가 같음). `/` 가 없는 글롭은 어느 폴더에서든 이름으로 맞춤
+  - 글롭마다 뺀 수는 보고의 `excluded`. 0 이면 `exclude-no-match` 경고
+- 기본 제외: 점으로 시작하는 파일과 폴더, 소스 맵(`*.map`). 뺀 수는 `defaultExcluded`. 필요한 것이면 사본에서 이름과 참조를 바꿈
+- 디자인 블록이 될 CSS 를 좁히려면 `--design-css "a.css,b.css"`
+
+### 4단계. 검사
+
+```bash
+node "<R>/check-single.mjs" "<작업 폴더>/out/<이름>.html" --browser on --ready "<선택자>" --tmp "<작업 폴더>/tmp" --json "<작업 폴더>/out/check.json"
+```
+
+- `--ready` 는 늘 줌. 화면이 다 그려졌을 때만 있는 선택자(데이터가 든 목록의 첫 행). 없으면 불러오는 중인 화면을 보고 통과할 수 있음(`readyChecked: false`)
+  - 선택자 하나가 모든 페이지에 쓰임. 페이지마다 다르면 쉼표 목록(`.dash, .admin-shell`)
+- 검사 브라우저는 바깥으로 나가지 않음. 받는 팀이 오프라인에서 여는 것과 같음
+- `--clock` 은 주지 않음. 받는 팀이 여는 상태의 시계(런타임 자체 시계)는 이 검사에서만 봄
+- 통과 기준: 종료 0 이고 `browser.ran` 이 `true`. `false` 면 통과로 보지 않고 "브라우저 검사 안 함" 으로 보고. 관문은 [gates.md](references/gates.md)
+- 종료 1 이면 `browser.failed` 의 이름을 [report.md](references/report.md) 2절에서 찾아 고침. 자주 보는 것
+
+| `browser.failed` | 할 일 |
+|---|---|
+| `apiMisses` | `lists.apiMissesNotAllowed` 의 조회마다 다시 녹화하거나 `--api` 를 고침. 녹화할 수 없는 것만 면제 |
+| `missedFiles` | `lists.missedFiles` 의 파일을 사이트에 넣음. 원본에서도 없는 파일이면 사본에서 참조를 지우고 다시 빌드. 이미 사이트에 있으면 그 파일을 부르는 코드를 찾아 [limits.md](references/limits.md) 3절의 할 일대로 사본을 고침 |
+| `consoleErrors` | `lists.unexplained` 를 봄. 원본에도 있는 오류면 면제 |
+| `readyMissing` | 선택자를 고치거나 인증 가드 절 순서대로 고침 |
+| `pages` | `pagesFailed[].reason` 을 봄: `timeout`, `error`, `path`, `blank` |
+
+- 면제 파일 `<작업 폴더>/allow.list`(UTF-8): 줄마다 종류, 탭, 값, 탭, 사유. 종류는 `api`(값은 `GET /api/x` 꼴), `console`(오류 글의 일부), `storage`(키). 사유 없는 줄과 모두 면제하는 값(`*`)은 종료 2
+  - 만들었으면 4, 5단계 명령에 `--allow "<작업 폴더>/allow.list"` 를 더함
+  - 면제한 조회는 받는 팀 화면에 오류로 보임. 안내 7절 "실패로 보이는 조회" 에 적음
+- 진입 페이지에서 이동 시험 11종을 함께 돎. 종류는 [report.md](references/report.md) 4절
+- 종료 0 이면 바로 실기기 확인을 요청함. 회신은 기다리지 않고 5단계로 감
+  - 줄 것: `<단일>` 파일과 아래 세 가지 확인 부탁
+  - Windows 드라이브 문자 경로에서 열기, 한글과 공백이 든 폴더에서 열기, 받는 팀 브라우저에서 첫 화면
+
+### 5단계. 원본 폴더판 비교
+
+```bash
+node "<R>/check-single.mjs" "<작업 폴더>/out/<이름>.html" --browser on --ready "<선택자>" --compare-dir "<사이트>" --compare-serve --mock "<작업 폴더>/mock.json" --clock recorded --edit-probe auto --perf --shots "<작업 폴더>/out/shots" --tmp "<작업 폴더>/tmp" --json "<작업 폴더>/out/compare.json"
+```
+
+- 응답 표가 없는 길: `--mock` 을 빼고 빌드에 준 것과 같은 `--clock`
+
+```bash
+node "<R>/check-single.mjs" "<작업 폴더>/out/<이름>.html" --browser on --ready "<선택자>" --compare-dir "<사이트>" --compare-serve --clock "<ISO 시각>" --edit-probe auto --perf --shots "<작업 폴더>/out/shots" --tmp "<작업 폴더>/tmp" --json "<작업 폴더>/out/compare.json"
+```
+
+- `--compare-serve` 는 원본 폴더판을 로컬 서버로 열고 `--mock` 응답 표로 답함. `--mock` 은 3단계 빌드와 같은 파일. 원본 폴더판의 바깥 요청도 실제로 나가지 않고 응답 표로 답함
+- `--clock` 은 원본 폴더판과 단일 파일을 같은 시각으로 고정. `recorded` 는 단일 파일에 든 녹화 시각. playwright `page.clock` 이 있는 버전에서만 됨. 빌드가 `--clock off` 였으면 뺌
+- `--edit-probe auto` 는 진입 페이지에 켜진 디자인 블록에서 색 규칙을 골라 고쳐 봄. `editProbe` 가 `not-found` 나 `unchanged` 면 [report.md](references/report.md) 6절을 보고 고칠 곳을 직접 줌: `--edit-probe ".card|background-color|#ff00ff"`(진입 페이지에 보이는 요소의 선택자, 속성, 새 값). 디자인 CSS 파일이 없는 사이트면 `skipped` 이고 통과. 정적 검사 `design-blocks` 도 경고만 남김
+- 상태 비교: 목록 파일이 없으면 페이지마다 `a[href^="#/"]` 링크를 5개까지 자동으로 더함. 더 보려면 `--states "<작업 폴더>/states.list"`. 그때 자동 상태는 더하지 않음
+  - 줄마다 `<페이지>?<query>#<hash>`. 페이지는 사이트 폴더 기준 경로. query 와 hash 는 없어도 됨. `#` 으로 시작하는 줄은 주석이라 해시만 바꾸는 상태도 페이지를 적음
+
+```text
+index.html?date=2026-01-05
+index.html#/report
+admin.html?tab=users&page=2
+```
+
+- 상태 수: 2단계 녹화 범위의 화면과 조회 조건마다 한 줄. 한 번 실행이 30분을 넘으면(`detail[].ms` 합) 목록 파일을 나눠 따로 돌림
+- 통과 기준
+
+| 항목 | 기준 |
+|---|---|
+| 종료 코드 | 0 |
+| `browser.apiMissesNotAllowed` | 0. 아니면 주소마다 녹화를 보충하거나 `--allow` 사유. `origFailedRequests` 는 참고 값이고 기준이 아님 |
+| `browser.consoleErrorsExtra` | 0. 원본 폴더판에 없는 콘솔 오류 수. 원본에도 있는 오류는 실패가 아님 |
+| `browser.diffOverOwnLimit` | 빈 목록. 대상마다 원본 폴더판 3장의 흔들림 2배(최소 0.001)가 한도 |
+| `browser.editProbe` | `changed`. 디자인 CSS 파일이 없는 사이트만 `skipped` |
+| `browser.firstLoadMs` | 5000 이하. 종료 코드에 들지 않아 값으로 판정 |
+| `browser.heapMB` | 1024 이하. 종료 코드에 들지 않아 값으로 판정 |
+
+- `browser.lists.nearest`(근사로 답한 조회)는 받는 팀 안내의 근사 목록에 옮김
+- `detail[].settleStable` 이 `false` 인 대상은 상한까지 화면이 멈추지 않은 것. 스크린샷으로 확인
+- 스크린샷은 직접 봄. 화소 비교 통과가 화면 완성을 뜻하지 않음. 원본도 같은 오류 화면이면 차이가 0
+- 검사가 가리지 못하는 것은 [limits.md](references/limits.md)
+
+### 6단계. 받는 팀 안내
+
+- `handoff-template.md` 의 가로줄 아래만 채워 `<작업 폴더>/out/handoff.md` 로 둠
+- 담는 것: 여는 법, 디자인 블록 찾는 법, 고치는 법, 고치면 안 되는 곳, 주소의 `__mp`, 원본과 다른 점
+- 용어는 빌드 주석과 같게 씀: "디자인 블록", "그림과 글꼴 자료"
+- 근사 목록과 실패로 보이는 조회는 주소가 아니라 화면 이름과 조회 조건 말로 옮김(예: "실적 화면, 2026-01-06 조회")
+- 이 서비스에 해당하는 한계는 [limits.md](references/limits.md) 에서 골라 안내 7절에 한 줄씩
+
+### 7단계. 넘김
+
+순서가 중요한 절차. 아래 순서를 바꾸지 않습니다.
+
+1. 독립 검토자 3명 합의. 실행 환경 매핑 표의 "독립 검토" 행
+2. 안내 문서 한글 검수 3명 합의. 독립 검토자 3명이 끝난 뒤 시작(동시 에이전트 3 이하)
+3. `<작업 폴더>/out/handoff.sha256` 을 파일 도구로 씀. 한 줄: `compare.json` 의 `fileSha256` 값, 빈칸 둘, `<이름>.html`
+4. 아래 명령이 종료 0 인지 봄. 종료 1 이면 검사한 파일과 넘길 파일이 다른 것이라 4단계부터 다시 함
+
+```bash
+node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
+```
+
+5. 넘길 파일 목록(`<이름>.html`, `handoff.md`, `handoff.sha256`)과 sha256 을 사용자에게 보고. 받는 팀의 대조 명령은 안내 1절에 있음
+6. 최종 보고에 실기기 확인 항목을 결과 또는 미확인으로 적음. 회신은 기다리지 않음
+
+## 사람 확인 지점
+
+| 지점 | 기다림 |
+|---|---|
+| 0단계 입력(사이트 폴더 또는 소스, 진입 HTML) | 기다림 |
+| 1묶음 답 | 기다림. 그동안 입력 판별과 시험 빌드는 진행 |
+| 2묶음, 3묶음 답 | 안 기다림. 권장값과 `provisional` |
+| 녹화(사람이 브라우저로 녹화할 때) | 그 녹화만 기다림. 시험 빌드는 응답 표 없이 진행 |
+| 실기기 확인 | 4단계 통과 직후 요청. 안 기다림. 최종 보고에 결과 또는 미확인 |
+| 넘길 파일 목록 보고 | 보고 뒤 바로 넘김 |
+
+## 시간 예산
+
+- 한 단계가 보통 예산의 1.5배를 초과하면 즉시 단계별 표로 보고. 표와 시점 관문은 `budget.md`
+
+## 선택 기능
+
+값 가리기(`--redact-keys`)와 금지어 검사(`--forbid`)는 사용자가 요청할 때만 씀. 기본 단계와 관문에는 없음. 쓰는 법과 못 하는 일은 [optional.md](references/optional.md).
+
+## 도구와 런타임
+
+옵션 전부와 종료 코드는 도구마다 `--help`.
+
+| 파일 | 하는 일 |
+|---|---|
+| `har-to-mock.mjs` | HAR 를 응답 표 JSON 으로 |
+| `build-single.mjs` | 사이트 폴더를 단일 파일로 |
+| `check-single.mjs` | 정적 검사 8종, 브라우저 검사, 원본 폴더판 비교 |
+| `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기, sha256 대조 |
+| `common.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
+| `mock-runtime.js` | 단일 파일 안에서 도는 런타임. 빌드가 넣음. 블록 형식은 파일 머리 주석 |
+
+- 종료 코드 공통
+  - 0: 통과
+  - 1: 실패. 기준 미달 또는 멈춤 조건
+  - 2: 판정 불가. 인자 오류, 입력 못 읽음, 쓰기 실패, `--browser on` 인데 브라우저 없음
+- 표준 출력 마지막 줄은 `{"tool":"<이름>","ok":true,"exit":0,...}` 꼴 JSON 한 줄. 종료 1, 2 도 같음
+- 도구 시험(시험 파일이 있는 설치본에서만. git 저장소와 Claude Code 플러그인 캐시에 있고 npm 패키지와 Codex 설치 폴더에는 없음): `node --test --test-reporter=tap "<R>/*.test.mjs"`(Node 21 이상). 종료 0 이고 `# tests` 가 0 보다 큼. 브라우저 시험은 playwright 가 없으면 건너뜀
+
+## 실행 환경 매핑
+
+| 항목 | Claude Code | Codex |
+|---|---|---|
+| 질문 도구 | `AskUserQuestion`. 한 번에 질문 4개, 질문마다 선택지 4개 | `request_user_input`. 한 번에 질문 3개, 질문마다 선택지 3개. 없으면 번호 선택지 평문으로 묻고 기다림 |
+| 서브에이전트 | Agent 도구(model 없이 세션 모델) | `spawn_agent`(model 없이). 저자 대화를 물려주지 않고 띄움 |
+| 오래 도는 명령 | Bash `run_in_background` 와 완료 알림 | 오래 도는 exec 세션 |
+| `<R>` | `<이 스킬 폴더 절대 경로>/references` | npm 길 `~/.codex/skills/banker-single-mockup/references` |
+| `<R>`(이어서) | 같음 | 플러그인 길 `~/.codex/plugins/cache/<마켓플레이스>/banker/<버전>/skills/single-mockup/references`. `CODEX_HOME` 이 있으면 `~/.codex` 대신 그 폴더 |
+| 독립 검토 | `Skill("banker:ralph-qa")`. `--gates` 없이. 대상은 `<작업 폴더>/out` 과 보고 JSON | npm 길 `$banker-ralph-qa`, 플러그인 길 `$banker:ralph-qa`. 같은 인자. Skill 도구가 없으니 그 `SKILL.md` 를 읽고 따름 |
+| 스크린샷 보기 | Read 도구 | `view_image` |
+| 브라우저 실행 | 그대로 | 샌드박스가 Chromium 을 막으면 샌드박스 밖 실행 승인을 요청 |
+
+- `<R>` 은 `~` 를 푼 절대 경로로 바꿔 씀. 큰따옴표 안의 `~` 는 풀리지 않음
+
+## references 문서 지도
+
+| 파일 | 용도 |
+|---|---|
+| [questions.md](references/questions.md) | 입력 확인과 착수 질문 전문. 선택지, 권장값, 되돌림 비용 |
+| [bundlers.md](references/bundlers.md) | 단일 청크 빌드 설정, 상대 base, 해시 라우터, CSS 압축 끄기, Vite 다중 페이지, 사본 의존성 |
+| [report.md](references/report.md) | 빌드 경고와 할 일, 검사 보고 항목, 이동 시험, 면제 파일, 편집 시험 |
+| [gates.md](references/gates.md) | 절차 관문과 판정. 기준 개정 규칙, 검토 방식 |
+| [limits.md](references/limits.md) | 알려진 한계와 할 일 |
+| [handoff-template.md](references/handoff-template.md) | 받는 팀 안내 틀 |
+| [ledger.md](references/ledger.md) | 장부 `ledger.jsonl` 한 줄 형식과 `RESUME.md` 틀 |
+| [budget.md](references/budget.md) | 단계별 시간 예산, 시점 관문, 초과 때 보고 규칙 |
+| [preamble.md](references/preamble.md) | 서브에이전트 지시 앞에 붙일 고정 문구와 줄마다 이유 |
+| [plan-template.md](references/plan-template.md) | 큰 작업의 계획 틀 |
+| [optional.md](references/optional.md) | 선택 기능: 값 가리기, 가짜 값, 금지어 검사 |
+| `fixtures/` | 시험용 데모 앱(`fixtures/demo-spa/`)과 데모 HAR(`fixtures/demo.har`) |

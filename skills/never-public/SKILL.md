@@ -29,7 +29,7 @@ argument-hint: "on | off | status"
 | Claude Code | 같음 | `env.DISABLE_ERROR_REPORTING` | `"1"` | 오류 보고 |
 | banker | `<banker 설정 폴더>/config.json` | `telemetry` | `false` | 스킬 사용량 기록과 체크인 |
 | banker | 같음 | `updateCheck` | `false` | 세션 시작 때의 새 판 확인(npm, GitHub) |
-| banker | 같음 | `promptedStarV1` | `true` | `banker setup` 의 GitHub 별 질문(답하면 `gh` 로 요청) |
+| banker | 같음 | `promptedStarV1` | `true` | `banker setup` 의 GitHub 별 질문(`y` 로 답하면 로그인된 `gh` 계정으로 별을 누름) |
 | Codex | `<CODEX_HOME>/config.toml` | `check_for_update_on_startup` | `false` | 시작 때의 새 판 확인 |
 | Codex | 같음 | `[analytics] enabled` | `false` | 사용 분석 이벤트 |
 | Codex | 같음 | `[feedback] enabled` | `false` | `/feedback` 올리기 |

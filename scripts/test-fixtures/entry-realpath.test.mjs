@@ -19,6 +19,7 @@ const BOGUS = ["--no-such-flag-x"];
 // Hooks print nothing for an empty payload; that they read stdin shows that main ran.
 const HOOK = { args: [], input: "{}", stdin: true };
 const STOP = { args: ["--stop"] }; // a review server start would keep running; --stop with no state just says so
+const HELP = { args: ["--help"] }; // its error line carries the elapsed ms, which differs from run to run
 
 const CASES = {
   "codex/renamed-skills/append_wiki/wiki.mjs": {},
@@ -87,6 +88,10 @@ const CASES = {
   "skills/setup-bypass-permissions/scripts/codex-bypass.mjs": {},
   "skills/setup-omc-hud/assets/codex-status-line.mjs": {},
   "skills/setup-omc-hud/scripts/claude-update-last.mjs": {},
+  "skills/single-mockup/references/build-single.mjs": HELP,
+  "skills/single-mockup/references/check-single.mjs": HELP,
+  "skills/single-mockup/references/har-to-mock.mjs": HELP,
+  "skills/single-mockup/references/workdir.mjs": HELP,
   "skills/smart-compact/scripts/codex-gate.mjs": {},
   "skills/theme-selection/scripts/gallery.mjs": {},
   "skills/theme-selection/scripts/themes.mjs": {},

@@ -1,6 +1,6 @@
 {
   "name": "banker",
-  "version": "0.34.1",
+  "version": "0.35.0",
   "description": "Codex CLI plugin: QA, audit, docs, architecture, setup, media, and wiki skills, with an update notice and usage counting hooks.",
   "author": {
     "name": "smallOpenSource",
@@ -78,6 +78,7 @@
     "./skills/setup-python/",
     "./skills/setup-sandbox/",
     "./skills/setup-stitch/",
+    "./skills/single-mockup/",
     "./skills/smart-compact/",
     "./skills/summary-wiki/",
     "./skills/theme-selection/",

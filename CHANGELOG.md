@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.35.0] - 2026-12-24
+
+### Added
+- 새 스킬 `single-mockup`: 기존 서비스를 오프라인에서 동작하는 단일 HTML 로 만든다. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어, 서버와 네트워크 없이 `file://` 로 열린다. 받는 팀은 파일 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝한다.
+  - 도구 4개: `har-to-mock.mjs`(녹화를 응답 표로), `build-single.mjs`(사이트 폴더를 단일 HTML 로), `check-single.mjs`(검사), `workdir.mjs`(가짜 토큰, 장부, sha256 대조). Node 내장 모듈만 쓰고 새 의존성과 내려받기가 없다. 빌드는 Node 만으로 된다.
+  - 브라우저 검사에는 Node 용 playwright 패키지와 Chromium 이 필요하다. 없으면 정적 검사 8종만 돌고 "브라우저 검사 안 함" 으로 알린다.
+  - 브라우저 검사는 바깥 요청, 놓친 파일, 녹화 밖 API, 빈 화면, 콘솔 오류, 페이지 이동 11종을 본다. 원본 폴더판이 있으면 화면과 콘솔 오류를 대상마다 견주고, 디자인 블록을 고치면 화면이 바뀌는지도 본다. 검사 브라우저는 원본판을 열 때도 바깥으로 나가지 않는다.
+  - 여러 페이지는 같은 파일을 `?__mp=<페이지>` 로 다시 연다. 뒤로 가기, 새로 고침, 새 탭도 같은 페이지를 연다.
+  - EUC-KR(CP949) 페이지와 CSS 는 UTF-8 로 바꿔 넣는다. 시계는 녹화한 시각에 맞춘다.
+  - 여러 청크로 나뉜 빌드는 묶지 못한다. 단일 청크로 다시 빌드하는 설정을 `references/bundlers.md` 에, 알려진 한계를 `references/limits.md` 에 적었다.
+  - Windows(Node 24), macOS(Node 22), Rocky Linux 8(Node 22), 개발 PC 의 Linux(Node 20, 24)에서 화면 없이 띄운 Chromium 으로 시험했다. Node 16.7, Firefox, Safari, 실제 서비스의 HAR 은 확인하지 않았다.
+  - 시험용 데모 앱과 데모 HAR 을 `references/fixtures/` 에 둔다. 데모 글꼴은 Noto Sans KR 의 부분 파일(SIL OFL 1.1)이다.
+
+### Changed
+- `banker setup`: 첫 대화형 실행의 GitHub 별 물음을 `[Y/n]` 에서 `[y/N]` 으로 바꾼다. 지금까지는 엔터만 쳐도 로그인된 `gh` 계정으로 별을 눌렀다. 사용자의 계정으로 하는 일이라, 이제 `y` 나 `yes` 라고 답할 때만 누른다. 묻는 글에도 `y` 를 입력하면 로그인된 `gh` 계정으로 별을 누른다고 적었다.
+  - 엔터, `n`, 그 밖의 글은 아니오다. `gh` 를 부르지 않는다.
+  - 이미 물은 적이 있으면(`promptedStarV1`) 다시 묻지 않는다.
+
+### Fixed
+- `banker setup`: 별 물음에서 Ctrl-C 나 Ctrl-D 를 누르면 `done.` 과 텔레메트리 고지 없이 끝나고, 다음 실행에서 또 묻던 것. 이제 아니오로 보고 나머지를 마친다.
+- `banker setup`: 별 물음의 답을 기다리는 동안 다른 프로세스가 바꾼 banker 설정(예: `banker telemetry off`)을 옛 값으로 덮어쓰던 것.
+- `build-testbox`: Windows 에서 `detect` 를 부를 때마다 로그온 실패가 1건 남던 것. 전체 Chromium(153 이상)은 새 프로필로 뜨면 빈 암호로 로그온해 보고, 실패가 쌓이면 계정이 잠길 수 있다. 이제 그 확인의 답을 미리 쓴 프로필로 띄운다.
+
 ## [0.34.1] - 2026-12-22
 
 ### Added

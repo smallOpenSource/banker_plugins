@@ -1,0 +1,16 @@
+/* 배치와 글꼴 */
+@font-face {
+  font-family: "DemoSans";
+  src: url(../fonts/demo.woff2) format("woff2");
+  font-weight: 100 900;
+}
+body { margin: 0; font-family: "DemoSans", sans-serif; background: var(--surface); }
+header { display: flex; align-items: center; gap: var(--gap); padding: var(--gap); background: var(--brand); color: var(--brand-text); }
+header a { color: var(--brand-text); }
+main { padding: var(--gap); }
+.hero { height: 80px; background: url(../img/bg.svg) repeat; border-radius: var(--radius); }
+.card { padding: var(--gap); margin: var(--gap) 0; background: #fff; border-radius: var(--radius); }
+.route { display: none; }
+.tab { display: none; }
+.tab:target { display: block; }
+.leak { min-height: 24px; }
