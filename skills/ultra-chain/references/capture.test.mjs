@@ -2,11 +2,13 @@
 // No browser: a fake Playwright records what the script asks for and writes a dummy PNG.
 import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { UsageError, main, parseArgs, toUrl } from "./capture.mjs";
+import { plantedNpm } from "../../../scripts/test-fixtures/planted-npm.mjs";
 
 const tmp = mkdtempSync(join(tmpdir(), "capture-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -122,4 +124,18 @@ test("--help prints the usage, --full among it, and exits 0 without loading a br
   assert.match(out.text, /--full .*CLI 출력/);
   assert.equal(loaded, false);
   assert.equal(await main(["-h"], sink(), sink()), 0);
+});
+
+// npm runs from the home folder; on Windows cmd.exe would take an npm.cmd lying there before the one on PATH.
+test("the global npm root comes from the npm on PATH, not from one in the home folder", () => {
+  const npm = plantedNpm();
+  try {
+    const code = `import { loadPlaywright } from ${JSON.stringify(new URL("./capture.mjs", import.meta.url).href)}; console.log((await loadPlaywright()).chromium);`;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: npm.env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(npm.result(), { seen: "1", planted: false });
+    assert.equal(r.stdout.trim(), "global");
+  } finally {
+    npm.remove();
+  }
 });

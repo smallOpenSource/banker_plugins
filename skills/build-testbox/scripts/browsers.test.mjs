@@ -1,14 +1,14 @@
 // Unit tests: launch error reasons, pass rule, result merge, --browser-in-container steps with a fake engine.
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { classifyLaunchError, judge, launchBest, pool, probeBrowser } from "./browser-cell.mjs";
-import { containerUrl, copySteps, mergeResults, parseResult } from "./browsers.mjs";
+import { containerUrl, copySteps, mergeResults, parseResult, runBrowserGroup } from "./browsers.mjs";
 import { locatePlaywright } from "./detect.mjs";
-import { calls, fakeBin, fakeEnv, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
+import { calls, fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
 
@@ -149,4 +149,69 @@ test("on Windows the full Chromium starts on a profile that already answers the 
   assert.deepEqual(old.map((c) => c[0]), ["launch", "persistent", "launch"]);
   assert.equal(existsSync(old[1][2]), false);
   assert.deepEqual((await run("linux", browser))[1], [["launch", "shell"], ["launch", "chromium"]]);
+});
+
+// A folder with a fake Playwright whose browser writes into the profile folder the parent named (as the full Chromium
+// on Windows does) and then ends without cleaning ("crash") or never answers ("hang").
+function stuckPlaywright(how) {
+  const dir = fakePlaywrightDir();
+  writeFileSync(join(dir, "node_modules", "playwright", "index.mjs"), `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const type = { launch: () => {
+  const spec = JSON.parse(readFileSync(process.argv[process.argv.indexOf("--spec") + 1], "utf8"));
+  mkdirSync(join(spec.profileDir, "p", "Default"), { recursive: true });
+  writeFileSync(join(spec.profileDir, "p", "Local State"), "{}");
+  if (${JSON.stringify(how)} === "crash") process.exit(1);
+  setInterval(() => {}, 1000);
+  return new Promise(() => {});
+} };
+export const devices = { "Desktop Chrome": { defaultBrowserType: "chromium" } };
+export const chromium = type;
+export const webkit = type;
+`);
+  return dir;
+}
+
+test("the profiles of a child that ended without cleaning up go with the folder the parent made for them", async () => {
+  const pw = stuckPlaywright("crash");
+  const added = [];
+  const temps = new Set();
+  temps.add = (dir) => { added.push(dir); return Set.prototype.add.call(temps, dir); };
+  const o = { devices: ["Desktop Chrome"], browsers: ["chromium"], jobs: 1, timeout: 30, url: "http://127.0.0.1:9/", browserInContainer: false };
+  const cells = await runBrowserGroup({ o, out: tempDir(), engine: null, tracker: { containers: new Set(), temps },
+    pw: { devices: { "Desktop Chrome": { defaultBrowserType: "chromium" } } }, pwInfo: { entry: join(pw, "node_modules", "playwright", "index.mjs") } });
+  assert.deepEqual(cells.map((c) => [c.status, c.reason]), [["unverified", "launch-failed"]]);
+  assert.equal(added.length, 1, "the folder is in tracker.temps, so an interrupted run removes it too");
+  assert.equal(existsSync(added[0]), false);
+  assert.equal(temps.size, 0);
+});
+
+test("SIGTERM during a run removes the profiles of its browser child", { skip: process.platform === "win32" && "Windows: 프로세스에 SIGTERM 을 보낼 수 없음(OS 고유)", timeout: 60000 }, async () => {
+  const temp = tempDir();
+  const argv = [TESTBOX, "run", "--url", "http://127.0.0.1:9/", "--os", "none", "--devices", "Desktop Chrome", "--playwright-dir", stuckPlaywright("hang"), "--out", tempDir()];
+  const child = spawn(process.execPath, argv, { env: { ...process.env, TMPDIR: temp }, stdio: "ignore" });
+  const ended = new Promise((done) => child.on("exit", (code) => done(code)));
+  const seen = () => readdirSync(temp).some((n) => existsSync(join(temp, n, "p", "Local State")));
+  for (const until = Date.now() + 30000; !seen() && child.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(seen(), "the browser wrote its profile");
+  child.kill("SIGTERM");
+  assert.equal(await ended, 143);
+  assert.deepEqual(readdirSync(temp), []);
+});
+
+test("a seeded profile goes into the folder it is given, and goes away when the process exits before the browser closed", async () => {
+  const dir = tempDir();
+  const made = [];
+  const best = await launchBest({ chromium: fakeType(made, { close: async () => {} }) }, "chromium", 1000, "win32", dir);
+  assert.equal(dirname(made[1][2]), dir);
+  await best.browser.close();
+  assert.deepEqual(readdirSync(dir), []);
+  // detect starts browsers in its own process: Playwright ends them on Ctrl-C, then the process exits.
+  const cell = new URL("./browser-cell.mjs", import.meta.url).href;
+  const code = `import { launchSeeded } from ${JSON.stringify(cell)};
+await launchSeeded({ launchPersistentContext: async () => ({ browser: () => ({ close: async () => {} }) }) }, {}, process.env.PROFILES);
+process.exit(5);`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, PROFILES: dir } });
+  assert.equal(r.status, 5, r.stderr);
+  assert.deepEqual(readdirSync(dir), []);
 });

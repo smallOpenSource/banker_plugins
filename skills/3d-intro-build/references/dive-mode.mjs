@@ -17,6 +17,11 @@
  *                  { only: 'first' } makes scene 1's dive (and its exit only with exit: true, choice c) and
  *                  stops at the first pair gate: the dive landed, and with an exit both versions to compare
  *
+ * An intro.json edited while the clips were being made keeps the edit: only clip, connectors, connectorStills and the
+ * finale's still are filled in it. One the clips no longer fit (other scenes, broken JSON, or a given manifest that also
+ * differed from the file) is left as it is, and the filled manifest goes beside it as intro.clips-<time>.json. Either
+ * way a 'note' event names the file, and the result's `file` is the one written.
+ *
  * A generated clip is kept as <name>.raw.mp4 beside <name>.raw.json, the fingerprint of what made it
  * (prompt, seed frame, seconds, size, MOVE, provider order). A run after the gate (or after a stop) reuses
  * it only when that fingerprint is the same, so it does not pay for a leg twice; a changed leg (a new MOVE,
@@ -28,6 +33,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { estimateCost, extractFirstFrame, extractLastFrame, probeDims, resolveFfmpeg } from './azure-adapter.mjs';
 import { generateClip, parseProviderOrder } from './video-pool.mjs';
 import { borderColour, cameraMotion, postClip, resizePng, seamSsim, solidPlate } from './clip-post.mjs';
@@ -103,6 +109,7 @@ async function prepare(o) {
   fs.mkdirSync(dir, { recursive: true });
   const bin = o.ffmpeg || await resolveFfmpeg();
   const ctx = { o, emit, dir, bin, n: o.manifest.sections.length, seeds: [], seams: [], raw: {}, shown: {} };
+  ctx.before = textOf(manifestFile(ctx));
   for (let i = 0; i < ctx.n; i++) ctx.seeds.push(await sizedStill(ctx, i));
   return ctx;
 }
@@ -248,19 +255,68 @@ async function plateFrom(ctx, i, png, what) {
   return { png: plate, sec: ctx.o.landSec };
 }
 
-function writeManifest(ctx) {
-  const m = ctx.o.manifest;
+const manifestFile = (ctx) => path.join(ctx.o.projectDir, ctx.o.manifestOut || 'intro.json');
+const finaleFirst = (ctx) => path.join(ctx.dir, 'finale-first.png');
+
+// A file's text, null when it is not there.
+function textOf(file) {
+  try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
+
+function parsed(text) {
+  try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
+}
+
+// `m` with what this run made: the clips, the connectors and the finale's poster.
+function filled(ctx, m) {
   const last = ctx.n - 1;
-  const finaleFirst = path.join(ctx.dir, 'finale-first.png');
-  return extractFirstFrame(ctx.finale, finaleFirst, { ffmpeg: ctx.bin }).then(() => {
-    const sections = m.sections.map((s, i) => ({ ...s, clip: relOf(ctx, path.join(ctx.dir, i === last ? 'finale.mp4' : `dive-${i + 1}.mp4`)), ...(i === last ? { still: relOf(ctx, finaleFirst) } : {}) }));
-    const gaps = Array.from({ length: last }, (_, i) => i + 1);
-    const manifest = { ...m, sections, connectors: gaps.map((g) => (ctx.o.exit ? relOf(ctx, path.join(ctx.dir, `exit-${g}.mp4`)) : null)) };
-    if (ctx.o.exit) manifest.connectorStills = gaps.map((g) => relOf(ctx, path.join(ctx.dir, `exit-${g}-first.png`)));
-    const file = path.join(ctx.o.projectDir, ctx.o.manifestOut || 'intro.json');
-    fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
-    return { stage: 'done', manifest, file, seams: ctx.seams };
-  });
+  const sections = m.sections.map((s, i) => ({ ...s, clip: relOf(ctx, path.join(ctx.dir, i === last ? 'finale.mp4' : `dive-${i + 1}.mp4`)), ...(i === last ? { still: relOf(ctx, finaleFirst(ctx)) } : {}) }));
+  const gaps = Array.from({ length: last }, (_, i) => i + 1);
+  const manifest = { ...m, sections, connectors: gaps.map((g) => (ctx.o.exit ? relOf(ctx, path.join(ctx.dir, `exit-${g}.mp4`)) : null)) };
+  if (ctx.o.exit) manifest.connectorStills = gaps.map((g) => relOf(ctx, path.join(ctx.dir, `exit-${g}-first.png`)));
+  return manifest;
+}
+
+// Whether `m` has the scenes the clips were made from: as many, with the same stills in the same order (the finale's may be an earlier run's poster).
+function sameScenes(ctx, m) {
+  const made = ctx.o.manifest.sections;
+  if (!Array.isArray(m?.sections) || m.sections.length !== made.length) return false;
+  return m.sections.every((s, i) => s && (s.still === made[i].still || (i === ctx.n - 1 && s.still === relOf(ctx, finaleFirst(ctx)))));
+}
+
+// Whether the edited manifest can take the clips: same scenes, and nothing in the manifest given that the file did not
+// already hold when the run began (filled() evens out the fields this run writes), which the edited file would lack.
+function takesClips(ctx, edited) {
+  if (!sameScenes(ctx, edited)) return false;
+  const before = ctx.before === null ? null : parsed(ctx.before);
+  return ctx.before === null || (sameScenes(ctx, before) && isDeepStrictEqual(filled(ctx, before), filled(ctx, JSON.parse(JSON.stringify(ctx.o.manifest)))));
+}
+
+// The manifest to fill and the file it goes to. The file is read again here: making the clips takes minutes, and an
+// edit made meanwhile (a text, the theme) must not be written over.
+function manifestTarget(ctx) {
+  const file = manifestFile(ctx);
+  let now = '';
+  try { now = textOf(file); } catch { /* cannot be read: left as it is, like one that is not JSON */ }
+  if (now === null || now === ctx.before) return { m: ctx.o.manifest, file };
+  const name = path.basename(file);
+  const edited = parsed(now);
+  if (takesClips(ctx, edited)) {
+    ctx.emit({ type: 'note', file: name, message: `${name} changed while the clips were made: the change is kept and only the clip fields are filled in` });
+    return { m: edited, file };
+  }
+  const { dir, name: stem, ext } = path.parse(file);
+  const beside = path.join(dir, `${stem}.clips-${new Date().toISOString().replace(/[:.]/g, '-')}${ext}`);
+  ctx.emit({ type: 'note', file: path.basename(beside), message: `${name} changed while the clips were made and they do not fit it any more: it is left as it is, and the manifest with the clips is ${path.basename(beside)}` });
+  return { m: ctx.o.manifest, file: beside };
+}
+
+async function writeManifest(ctx) {
+  await extractFirstFrame(ctx.finale, finaleFirst(ctx), { ffmpeg: ctx.bin });
+  const { m, file } = manifestTarget(ctx);
+  const manifest = filled(ctx, m);
+  fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
+  return { stage: 'done', manifest, file, seams: ctx.seams };
 }
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import {
   mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, existsSync, utimesSync, chmodSync, readdirSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,9 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const TS = await findTransferString();
 const needPython = () => assert.ok(TS.exe, `Python 3.7 이상이 없음(${TS.why}): 설치하거나 TRANSFER_STRING_PYTHON 에 절대 경로를 지정`);
 const tmp = () => mkdtempSync(join(tmpdir(), "gallery-test-"));
+// 서버를 띄운 시험의 폴더 정리. 서버는 포트를 닫은 뒤에 프로세스가 끝나고, Windows 는 그때까지 서버의 작업 폴더를 잠급니다
+// (EPERM). rmSync 는 maxRetries 를 줘도 잠긴 폴더에 바로 던지므로 다시 시도하는 비동기 rm 을 씁니다.
+const removeRoot = (root) => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 
 /* ------------------------------------------------------------ 묶음 형식 */
 
@@ -370,7 +374,7 @@ test("CLI: 띄우기, 페이지와 글꼴 받기, 테마 정하기, --wait 로 �
     id = null;
   } finally {
     if (id) cli(["--stop", id], env);
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 
@@ -394,7 +398,7 @@ test("CLI: 테마를 정한 뒤 --wait 없이 --stop 해도 그 결정을 알린
     id = null;
   } finally {
     if (id) cli(["--stop", id], env);
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 
@@ -416,7 +420,7 @@ test("CLI: --stop 은 서버를 끝내고, 끝난 갤러리의 --wait 는 4 로 
     assert.ok(closed, "--stop 뒤에도 서버가 남음");
     assert.equal(cli(["--wait", id, "--seconds", "1"], env).status, EXIT.ended);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 
@@ -441,7 +445,7 @@ test("CLI: 상태 폴더가 지워지면 서버도 닫는다", async () => {
     assert.ok(await closedSoon(Number(port), "/"), "상태 폴더를 지운 뒤에도 서버가 남음");
     id = null;
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 
@@ -496,7 +500,7 @@ test("CLI: 서버가 끝냄 표지 없이 죽으면 --wait 는 4, --stop 은 이
       }
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 
@@ -534,7 +538,7 @@ test("CLI: 살아 있는 서버는 beat 를 새로 써서 10초가 지나도 꺼
     assert.match(w.stdout, /GALLERY_WAITING/);
   } finally {
     if (id) cli(["--stop", id], env);
-    rmSync(root, { recursive: true, force: true });
+    await removeRoot(root);
   }
 });
 

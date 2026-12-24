@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as bs from './build-single.mjs';
-import { startServer } from './check-single.mjs';
+import { decodePng, startServer } from './check-single.mjs';
 import { cp949 } from '../../../scripts/test-fixtures/cp949-bytes.mjs';
 import { found, needBrowser, openBrowser } from '../../../scripts/test-fixtures/find-browser.mjs';
 
@@ -55,7 +55,7 @@ function check(s, args, allow, { outer, watch } = {}) {
     child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
     child.on('close', (status) => {
       clearInterval(timer);
-      const report = JSON.parse(fs.readFileSync(json, 'utf8'));
+      const report = fs.existsSync(json) ? JSON.parse(fs.readFileSync(json, 'utf8')) : {}; // 신호로 멈추면 보고가 없음
       resolve({ status, stderr, report, br: report.browser });
     });
   });
@@ -620,6 +620,42 @@ test('단일 파일은 --tmp 아래의 사본으로 엶: 옆의 파일을 읽어
   assert.ok(made.inner.has('check-single'), Array.from(made.inner).join());
 });
 
+// 진짜 playwright 를 부르되, 불릴 때 setup 을, 브라우저가 뜬 뒤 started 를 도는 모듈. 띄우는 인자(프로필도)는 check-single.mjs 가 준 그대로
+function wrapPw(s, setup, started) {
+  fs.mkdirSync(s.at('pw'), { recursive: true });
+  fs.writeFileSync(s.at('pw/index.js'), 'const fs = require("fs");\nconst real = require(' + JSON.stringify(found.pw) + ').chromium;\n' + setup + '\n' +
+    'const then = async (work) => { const got = await work; ' + started + '; return got; };\n' +
+    'const call = (o, k) => (...args) => (/^launch/.test(k) ? then(o[k](...args)) : o[k](...args));\n' +
+    'module.exports = { chromium: new Proxy(real, { get: (o, k) => (typeof o[k] === "function" ? call(o, k) : o[k]) }) };\n');
+  return ['--playwright', s.at('pw'), '--tmp', s.at('t')];
+}
+
+test('임시 폴더를 못 지워도 통과한 검사는 종료 0 이고 보고가 그대로이며, 남은 폴더를 표준 오류에 알림', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': page('app.js'), 'app.js': '' });
+  const locked = `for (const [o, k] of [[fs, "rmSync"], [fs.promises, "rm"]]) {
+  const real = o[k];
+  o[k] = function (p) { if (/check-single-[^\\\\/]*$/.test(String(p))) { const e = Object.assign(new Error("EPERM, Permission denied"), { code: "EPERM" }); if (k === "rm") return Promise.reject(e); throw e; } return real.apply(o, arguments); };
+}`;
+  const r = await check(s, wrapPw(s, locked, ''));
+  assertRun(r, 0, []);
+  assert.strictEqual(r.report.static.pass, 8);
+  const left = fs.readdirSync(s.at('t')).filter((n) => n.startsWith('check-single-'));
+  assert.strictEqual(left.length, 1);
+  assert.ok(r.stderr.includes('경고: 임시 폴더를 지우지 못함') && r.stderr.includes(left[0]), r.stderr);
+});
+
+test('브라우저가 떠 있을 때 SIGINT, SIGTERM, SIGHUP 을 받으면 브라우저를 닫고 임시 폴더를 비운 뒤 128+신호 번호로 끝남', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': page('app.js'), 'app.js': '' });
+  for (const [name, code] of [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]]) {
+    // Windows 의 process.kill 은 신호를 전하지 않고 바로 끝냄
+    const raise = 'setTimeout(() => { if (process.platform === "win32") process.emit("' + name + '", "' + name + '"); else process.kill(process.pid, "' + name + '"); }, 700)';
+    const r = await check(s, wrapPw(s, '', raise));
+    assert.deepStrictEqual([r.status, fs.readdirSync(s.at('t')), r.report], [code, [], {}], name + ' ' + r.stderr);
+  }
+});
+
 // 원본과 단일판이 응답 머리와 시각을 같은 글로 봄
 const HEADER_APP = `function say(k, v) { console.error(k + " " + v); }
 var H = "content-disposition";
@@ -731,7 +767,131 @@ test('원본과 화면이 다르면 diff, 원본만 답을 받은 조회가 있�
   assert.deepStrictEqual(out.br.lists.navOutward, ['https://x.example.test/a.gif']);
 });
 
+// 처음 온 사람에게만 화면을 덮는 안내창
+const WELCOME = `if (!localStorage.getItem("seen")) {
+  localStorage.setItem("seen", "1");
+  var d = document.createElement("div");
+  d.textContent = "처음 오셨네요";
+  d.style.cssText = "position:fixed;left:0;top:300px;width:100%;height:500px;background:#036;color:#fff";
+  document.body.appendChild(d);
+}
+`;
+
+test('첫 방문에만 안내창이 뜨는 사이트: 두 판을 모두 첫 방문으로 견줘 같으면 통과하고, 안내창보다 작은 실제 차이도 diff 로 실패', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': page('app.js', LINK), 'b.html': page('app.js'), 'app.js': WELCOME }, table(), ['--pages', 'b.html']);
+  const limits = (r) => r.br.detail.map((d) => [d.page, d.noise, d.noiseLimit]);
+  const same = await check(s, s.compare);
+  assertRun(same, 0, []);
+  fs.writeFileSync(path.join(s.site, 'a.css'), CSS + 'p { background: #eee; }\n');
+  const diff = await check(s, s.compare.concat('--pages', 'index.html'));
+  assertRun(diff, 1, ['diff']);
+  assert.deepStrictEqual(diff.br.diffOverOwnLimit.map((d) => d.page), ['index.html']);
+  assert.deepStrictEqual(limits(same), [['index.html', 0, 0.001], ['b.html', 0, 0.001]]);
+});
+
+test('다시 온 사람에게만 나는 오류와 원본에도 없는 파일은 쪽 이동 시험에서 나도 원본에 있는 것으로 봄. 단일판에만 있으면 실패', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = (more) => 'if (localStorage.getItem("went")) { new Image().src = "none.png"; console.error("다시 옴 " + document.title);' + more + ' }\n';
+  const files = (more) => ({ 'index.html': page('a.js', LINK), 'b.html': page('b.js'), 'a.js': 'localStorage.setItem("went", "1");', 'b.js': app(more) });
+  const s = setup(t, files(''), table(), ['--pages', 'b.html']);
+  const ok = await check(s, s.compare);
+  assertRun(ok, 0, []);
+  assert.deepStrictEqual(pagesOf(ok.br.lists.navUnexplained), ['b.html']);
+  const only = setup(t, files(' if (window.__mock) console.error("단일판에만");'), table(), ['--pages', 'b.html']);
+  const bad = await check(only, only.compare);
+  assertRun(bad, 1, ['navConsoleErrors']);
+  assert.deepStrictEqual(bad.br.lists.navUnexplained.filter((e) => !e.inOriginal).map((e) => e.text), ['단일판에만']);
+});
+
 // ---------- 이동, 주소, 재조회 ----------
+
+test('/ 로 끝나는 API 를 되풀이 조회하고 그 사이에 HTML 조각을 읽어도 원본의 녹화 순서가 처음으로 돌아가지 않아 두 판의 화면이 같음', async (t) => {
+  if (!needBrowser(t)) return;
+  const poll = `(async function () {
+  var out = [];
+  for (var i = 0; i < 3; i++) { out.push(await (await fetch("/api/items/")).text()); await fetch("part.html"); }
+  document.querySelector("p").textContent = out.join(" ");
+  console.error("답 " + out.join(" "));
+})();`;
+  const mock = table({ method: 'GET', path: '/api/items/', query: '', seq: ['A', 'B'].map((body) => ({ status: 200, headers: {}, body, enc: 'utf8' })) });
+  const s = setup(t, { 'index.html': page('app.js'), 'app.js': poll, 'part.html': '<b>조각</b>' }, mock);
+  const r = await check(s, s.compare);
+  assertRun(r, 0, []);
+  assert.deepStrictEqual(r.br.lists.consoleErrors.map((e) => [e.text, e.inOriginal]), [['답 A B B', true]]);
+});
+
+test('--external keep-links 로 남긴 바깥 링크: 원본과 같은 글과 모양이고, 검사는 자원 요청으로 세지 않고, 누르면 그 주소로 감', async (t) => {
+  if (!needBrowser(t)) return;
+  const out = await outside(t);
+  const href = 'http://' + out.host + '/help?a=1&amp;b=2';
+  const body = '<a id="x" href="' + href + '">도움말</a><map name="m"><area href="' + href + '"></map><a href="b.html">다음</a>';
+  const s = setup(t, { 'index.html': page('a.js', body), 'b.html': page('a.js', body), 'a.js': 'console.error("주소 " + x.href + " " + x.getAttribute("href"));' },
+    null, ['--pages-auto', '--external', 'keep-links']);
+  const r = await check(s, s.compare);
+  assertRun(r, 0, []);
+  assert.deepStrictEqual([r.br.outward, r.br.navOutward, r.br.nav.link, out.hits], [0, 0, 'ok', []]);
+  const p = await newPage();
+  await p.goto(pathToFileURL(s.at('o.html')).href);
+  await Promise.all([p.waitForURL('http://' + out.host + '/**'), p.click('#x')]);
+  assert.ok(out.hits.includes('GET /help?a=1&b=2'), out.hits.join());
+  await p.close();
+});
+
+test('--pages-auto 로 페이지가 된 HTML 을 앱이 fetch, XHR 로 읽어 넣어도 원본과 같은 글과 화면이고 놓친 파일이 없음', async (t) => {
+  if (!needBrowser(t)) return;
+  const part = '<link rel="stylesheet" href="part.css"><img id="i" src="img/i.svg"><a href="b.html?x=1">다음</a><script src="a.js"></script>';
+  const app = `function put(id, text) { console.error(id + " " + text); document.getElementById(id).innerHTML = text; }
+fetch("part.html?v=1").then(function (r) { return r.text(); }).then(function (x) { put("one", x); });
+fetch("sub/").then(function (r) { return r.text(); }).then(function (x) { put("two", x); });
+var q = new XMLHttpRequest(); q.open("GET", "part.html"); q.onload = function () { put("three", q.responseText); }; q.send();
+[l.href, l.getAttribute("href"), location.href, location.pathname + "?x=2"].forEach(function (u, i) {
+  fetch(u).then(function (r) { return r.text(); }).then(function (x) { console.error("링크 " + i + " " + x); });
+});`;
+  const slots = '<a id="l" href="b.html?q=1#z">다음</a><div id="one"></div><div id="two"></div><div id="three"></div>';
+  const site = { 'index.html': page('app.js', slots), 'b.html': page('a.js') };
+  const s = setup(t, { 'index.html': site['index.html'], 'part.html': part, 'part.css': 'a { color: red; }', 'sub/index.html': '<h2>하위</h2><img src="/img/i.svg">',
+    'b.html': site['b.html'], 'a.js': '', 'app.js': app, 'img/i.svg': svg(30) }, null, ['--pages-auto']);
+  const r = await check(s, s.compare.concat('--pages', 'index.html,b.html'));
+  assertRun(r, 0, []);
+  assert.deepStrictEqual([r.br.missedFiles, r.br.lists.consoleErrors.map((e) => e.text).sort()],
+    [0, ['one ' + part, 'three ' + part, 'two <h2>하위</h2><img src="/img/i.svg">']
+      .concat(['b.html', 'b.html', 'index.html', 'index.html'].map((p, i) => '링크 ' + i + ' ' + site[p])).sort()]);
+});
+
+// 그려진 화면의 색 모음('r,g,b')
+async function paintedColors(p) {
+  const { rgba } = decodePng(await p.screenshot());
+  const seen = new Set();
+  for (let i = 0; i < rgba.length; i += 4) seen.add(rgba[i] + ',' + rgba[i + 1] + ',' + rgba[i + 2]);
+  return seen;
+}
+
+test('image-set 의 따옴표 주소(디자인 CSS, style, 스크립트)와 스크립트가 넣는 feImage 의 그림이 원본과 같은 화면이고 놓친 파일이 없음', async (t) => {
+  if (!needBrowser(t)) return;
+  const paint = (color) => '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="' + color + '"/></svg>';
+  const css = CSS + 'div { width: 80px; height: 80px; }\n#a { background: image-set("img/a2.svg" type("image/none") 1x, "img/a.svg" 1x); }\n';
+  const fe = '<svg width="80" height="80"><filter id="f" x="0" y="0" width="1" height="1"><feImage href="img/e.svg"></feImage></filter><rect width="80" height="80" filter="url(#f)"></rect></svg>';
+  const app = `d.style.backgroundImage = 'image-set("img/d.svg" 1x)';
+g.innerHTML = ${JSON.stringify(fe.replace(/#?\bf\b(?=[)"])/g, (m) => m + '2'))};
+h.setAttribute('href', 'img/h.svg');`;
+  const body = '<style>#c { background: -webkit-image-set("img/c.svg" 1x); }</style><div id="a"></div><div id="c"></div><div id="d"></div><div id="g"></div>' + fe +
+    '<svg width="80" height="80"><filter id="f3" x="0" y="0" width="1" height="1"><feImage id="h"></feImage></filter><rect width="80" height="80" filter="url(#f3)"></rect></svg>';
+  const img = Object.fromEntries([['a', 'red'], ['a2', 'black'], ['c', 'lime'], ['d', 'blue'], ['e', 'orange'], ['h', 'purple']].map(([n, c]) => ['img/' + n + '.svg', paint(c)]));
+  const s = setup(t, Object.assign({ 'index.html': page('app.js', body), 'a.css': css, 'app.js': app }, img));
+  const r = await check(s, s.compare);
+  assertRun(r, 0, []);
+  assert.strictEqual(r.br.missedFiles, 0);
+  // 두 판 모두 그림이 없어서 같은 것이 아님
+  const p = await newPage();
+  for (const url of [pathToFileURL(path.join(s.site, 'index.html')).href, pathToFileURL(s.at('o.html')).href]) {
+    await p.goto(url);
+    await p.waitForTimeout(300);
+    const colors = await paintedColors(p);
+    ['255,0,0', '0,255,0', '0,0,255', '255,165,0', '128,0,128'].forEach((c) => assert.ok(colors.has(c), url + ' 에 없는 색 ' + c + ': ' + [...colors].join(' ')));
+  }
+  await p.close();
+});
 
 // 페이지에서 script 를 돌리고 새 문서가 열릴 때까지 기다림
 async function leave(page, script) {
@@ -836,6 +996,132 @@ test('새 창, 이름 있는 창, iframe 으로 보내는 GET form 이 원본과
   const [opened] = await Promise.all([page.waitForEvent('popup'), page.evaluate(clicks(0))]);
   await opened.waitForURL(single + '?q=1');
   await page.close();
+});
+
+// base 요소가 있는 하위 페이지. action 이 없는 form 은 base 가 아니라 지금 페이지로 감
+test('base 가 있는 하위 페이지의 action 없는 GET form 과, 링크에서 읽은 주소를 action 에 넣은 GET form 이 원본과 같은 페이지를 엶', async (t) => {
+  if (!needBrowser(t)) return;
+  const body = '<a href="view.html">보기</a><form><input name="q" value="1"></form>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', body.replace('view', 'sub/view')), 'sub/index.html': NAMED('하위'), 'sub/view.html': NAMED('보기'),
+    'sub/list.html': NAMED('목록', body).replace('<head>', '<head><base href="./">').replace('a.css', '../a.css') }, table(), ['--pages-auto']);
+  const f = 'var f = document.forms[0], a = document.querySelector("a"); ';
+  const send = 'f.requestSubmit()';
+  // [form 을 맞추는 코드, 진입 페이지에서 열리는 페이지, 목록에서 열리는 페이지]
+  const steps = [['', '첫 화면', '목록'], ['f.action = a.getAttribute("href"); ', '보기', '보기'], ['f.action = a.href; ', '보기', '보기'],
+    ['f.action = a.getAttribute("href") + "?gone=1"; ', '보기', '보기'], ['f.setAttribute("action", a.href + "?gone=1#x"); ', '보기', '보기']];
+  for (const [name, at] of [['index.html', 1], ['sub/list.html', 2]]) {
+    for (const url of [pathToFileURL(path.join(s.site, name)).href, pathToFileURL(s.at('o.html')).href + (at === 1 ? '' : '?__mp=' + name)]) {
+      for (const step of steps) {
+        const page = await newPage();
+        await page.goto(url);
+        const [opened] = await Promise.all([page.waitForEvent('popup'), page.evaluate(f + step[0] + 'f.target = "_blank"; ' + send)]);
+        await opened.waitForFunction(() => location.search && document.title && document.readyState === 'complete');
+        assert.deepStrictEqual((await opened.evaluate(place)).slice(0, 2), [step[at], 'q=1'], url + ' 새 창 ' + step[0]);
+        for (const how of [send, 'f.submit()']) {
+          await page.goto(url);
+          await leave(page, f + step[0] + how);
+          assert.deepStrictEqual((await page.evaluate(place)).slice(0, 2), [step[at], 'q=1'], url + ' ' + how + ' ' + step[0]);
+        }
+        await page.close();
+      }
+    }
+  }
+});
+
+test('지금 페이지의 조각만 다른 링크와 이동은 처음부터 문서 안 이동이라 화면의 상태가 남음. query 가 다르면 원본처럼 새로 읽음', async (t) => {
+  if (!needBrowser(t)) return;
+  const body = '<a id="r" href="index.html#/r">r</a><a id="same" href="index.html#/r">r</a><a id="q" href="index.html?x=1#/r">q</a>' +
+    '<script>var log = []; addEventListener("hashchange", function () { log.push(location.hash); });</script>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', body), 'list.html': NAMED('목록', body.replace(/index\.html/g, 'list.html')) }, table(), ['--pages', 'list.html']);
+  const seen = [];
+  for (const single of [false, true]) {
+    for (const name of ['index.html', 'list.html']) {
+      const page = await newPage();
+      const url = single ? pathToFileURL(s.at('o.html')).href + (name === 'index.html' ? '' : '?__mp=' + name) : pathToFileURL(path.join(s.site, name)).href;
+      await page.goto(url);
+      await page.evaluate(() => { window.kept = 1; });
+      const out = [];
+      const from = await page.evaluate(() => history.length);
+      const step = async (code) => {
+        await page.evaluate((c) => { setTimeout(c, 0); }, code);
+        await page.waitForTimeout(150);
+        out.push(await page.evaluate((n) => [window.kept, location.hash, window.log.join(), history.length - n], from));
+      };
+      for (const code of ['r.click()', 'same.click()', 'location.href = "' + name + '#/s"', 'location.replace("' + name + '#/t")', 'location.href = location.pathname + location.search + "#/u"', 'history.back()']) await step(code);
+      await leave(page, 'q.click()');
+      out.push([await page.evaluate(() => window.kept), await page.evaluate(place)]);
+      seen.push(out);
+      await page.close();
+    }
+  }
+  assert.deepStrictEqual(seen[0].map((x) => x[0]), [1, 1, 1, 1, 1, 1, undefined]);
+  assert.deepStrictEqual(seen[0].slice(0, 4).map((x) => x[1]), ['#/r', '#/r', '#/s', '#/t']);
+  assert.deepStrictEqual(seen.slice(2), seen.slice(0, 2));
+});
+
+// 만든 파일의 글을 통째로 iframe 의 srcdoc 에 넣은 페이지. 그 틀을 돌려줌
+async function frameOf(page, host, html) {
+  await page.goto(host);
+  await page.evaluate((text) => { const f = document.createElement('iframe'); f.srcdoc = text; document.body.append(f); }, html);
+  return page.frames()[1];
+}
+const FRAME_APP = `addEventListener("hashchange", function () { note.textContent += " 조각" + location.hash; });
+var img = new Image(); img.src = new URL("../i.svg", document.baseURI).href;
+Promise.all([fetch("d.json").then(function (r) { return r.text(); }), fetch("/api/x").then(function (r) { return r.text(); }),
+  fetch(new Request("/api/x")).then(function (r) { return r.text(); }), img.decode().then(function () { return img.naturalWidth; }, function () { return "없음"; })])
+  .then(function (all) { note.textContent = location.search.replace(/[?&]?__mp=[^&]*/, "") + " " + all.join(" "); note.className = "ok"; });`;
+test('여러 페이지로 만든 파일의 글을 다른 페이지의 srcdoc 에 넣어도 부모 페이지의 주소를 기준으로 열리고, 그 틀 안에서 페이지를 옮김', async (t) => {
+  if (!needBrowser(t)) return;
+  const body = '<a id="next" href="b.html?id=5">다음</a><a id="self" href="#x">조각</a><a id="route" href="a.html#y">경로</a><form><input name="q" value="1"></form>' +
+    '<img src="../i.svg"><p id="note"></p><script>' + FRAME_APP + '</script>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<p id="note" class="ok"></p>'), 'sub/a.html': NAMED('목록', body).replace('a.css', '../a.css'),
+    'sub/b.html': NAMED('상세', body).replace('a.css', '../a.css').replace('b.html', 'a.html').replace('a.html#', 'b.html#'), 'sub/d.json': '7', 'i.svg': svg(30) },
+  table(route('GET', '/api/x', '녹화')), ['--pages-auto']);
+  bs.build(bs.readArgs([s.site, '--entry', 'sub/a.html', '--pages-auto', '--mock', s.at('mock.json'), '--out', s.at('o.html')]));
+  const html = fs.readFileSync(s.at('o.html'), 'utf8');
+  fs.writeFileSync(s.at('host.html'), '<!DOCTYPE html><meta charset="utf-8"><title>바깥</title><body>');
+  const server = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(req.url.indexOf('/view/') ? '' : fs.readFileSync(s.at('host.html'))); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  for (const host of [pathToFileURL(s.at('host.html')).href + '?v=1#z', 'http://127.0.0.1:' + server.address().port + '/view/host?v=1']) {
+    const page = await newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const frame = await frameOf(page, host, html);
+    const seen = async (title) => {
+      await frame.waitForFunction((x) => document.title === x && document.querySelector('#note.ok'), title, { timeout: 5000 });
+      return frame.evaluate(() => [document.title, document.getElementById('note').textContent, document.querySelector('img').naturalWidth, document.baseURI.split('/.mock-vroot/')[1].split('?')[0]]);
+    };
+    const first = ['목록', ' 7 녹화 녹화 30', 30, 'sub/a.html'];
+    assert.deepStrictEqual(await seen('목록'), first, host);
+    await frame.evaluate(() => { document.getElementById('self').click(); });
+    await frame.waitForFunction(() => /조각#x$/.test(document.getElementById('note').textContent));
+    await frame.evaluate(() => { document.getElementById('route').click(); });
+    await frame.waitForFunction(() => /조각#x 조각#y$/.test(document.getElementById('note').textContent));
+    // query 는 브라우저가 못 바꾸게 하지만 오류는 없고, location.pathname 으로 만든 주소도 지금 페이지
+    assert.deepStrictEqual(await frame.evaluate(() => {
+      history.pushState({ a: 1 }, '', '?tab=2#z');
+      const seen = [history.state.a, location.hash];
+      history.replaceState(null, '', location.pathname + location.search + '#w');
+      return seen.concat(location.hash);
+    }), [1, '#z', '#w']);
+    await frame.evaluate(() => { document.getElementById('next').click(); });
+    assert.deepStrictEqual(await seen('상세'), ['상세', '?id=5 7 녹화 녹화 30', 30, 'sub/b.html']);
+    await frame.evaluate(() => { setTimeout(() => document.forms[0].requestSubmit(), 0); });
+    await frame.waitForFunction(() => /q=1/.test(location.search) && document.querySelector('#note.ok'));
+    assert.deepStrictEqual((await seen('상세')).slice(0, 2), ['상세', '?q=1 7 녹화 녹화 30']);
+    await frame.evaluate(() => { setTimeout(() => { location.search = '?t=1'; }, 0); });
+    await frame.waitForFunction(() => /t=1/.test(location.search) && document.querySelector('#note.ok'));
+    assert.deepStrictEqual((await seen('상세')).slice(0, 2), ['상세', '?t=1 7 녹화 녹화 30']);
+    await frame.evaluate(() => { setTimeout(() => { location.href = 'a.html?t=2'; }, 0); });
+    assert.deepStrictEqual((await seen('목록')).slice(0, 2), ['목록', '?t=2 7 녹화 녹화 30']);
+    await frame.evaluate(() => { setTimeout(() => { location.href = location.pathname + '?t=3'; }, 0); });
+    await frame.waitForFunction(() => /t=3/.test(location.search) && document.querySelector('#note.ok'));
+    await frame.evaluate(() => { setTimeout(() => history.back(), 0); });
+    await frame.waitForFunction(() => /t=2/.test(location.search) && document.querySelector('#note.ok'));
+    assert.deepStrictEqual([await page.title(), page.frames().length, await frame.evaluate(() => window.__mock.misses), errors], ['바깥', 2, [], []], host);
+    await page.close();
+  }
 });
 
 // submit 이벤트에서 앱이 보는 값
@@ -1426,6 +1712,52 @@ test('빈 창, 빈 iframe, srcdoc, 섀도 나무에 쓴 그림과 SVG 의 image,
 
 // ---------- 글로 넣는 HTML ----------
 
+// 붙지 않은 요소를 틀로 쓰는 앱, 앱이 다시 읽는 template, 끝까지 글인 plaintext
+async function insertTemplates() {
+  const wait = () => new Promise((r) => setTimeout(r, 200));
+  const box = document.body.appendChild(document.createElement('div'));
+  await wait();
+  const out = {};
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<p style="background:url(i3.svg)"><img src="i3.svg"></p>';
+  const before = tpl.innerHTML;
+  const copy = document.importNode(tpl.content, true);
+  const parsed = new DOMParser().parseFromString('<img src="i3.svg">', 'text/html');
+  const shallow = document.importNode(parsed.body.firstChild);
+  box.append(copy, shallow);
+  await wait();
+  out.source = [tpl.innerHTML === before, parsed.body.innerHTML];
+  out.copies = Array.from(box.querySelectorAll('img'), (x) => [x.naturalWidth, x.getAttribute('src')]);
+  const fill = async (html, change) => {
+    const t = document.createElement('div');
+    t.innerHTML = html;
+    box.innerHTML = change(t.innerHTML);
+    await wait();
+    return Array.from(box.querySelectorAll('img'), (x) => [x.naturalWidth, x.getAttribute('src')]);
+  };
+  out.part = await fill('<img src="i{n}.svg">', (h) => h.replace(/\{n\}/g, '3'));
+  out.names = await fill('<img src="{폴더}i{ n }.svg?v={v}"><img srcset="i{n}.svg 1x">', (h) => h.replace(/\{폴더\}/g, '/').replace(/\{ ?n ?\}/g, '3'));
+  out.once = await fill('<img src="i{n}.svg">', (h) => h.replace('{n}', '3'));
+  const urls = { whole: '/i3.svg', data: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="9"/>') };
+  for (const k of Object.keys(urls)) out[k] = await fill('<img src="{{주소}}">', (h) => h.replace(/\{\{주소\}\}/g, urls[k]));
+  box.innerHTML = '<i></i><plaintext>';
+  box.lastChild.innerHTML = '<img src="i3.svg">';
+  out.plain = [box.lastChild.textContent, box.querySelectorAll('img').length];
+  box.innerHTML = '<plaintext><img src="i3.svg"></plaintext><img src="i3.svg">';
+  out.plainHtml = [box.textContent, box.querySelectorAll('img').length];
+  return out;
+}
+test('글로 넣는 HTML 의 틀: importNode 가 원본 template 을 바꾸지 않고, 붙지 않은 요소에서 읽은 틀을 채운 그림이 나오고, plaintext 의 글은 그대로', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면'), 'i3.svg': svg(30) });
+  const server = await startServer(s.site, table());
+  try {
+    const [orig, single] = await renderBoth(s, insertTemplates, server.url + 'index.html');
+    assert.deepStrictEqual([orig.source, orig.part, orig.whole, orig.data[0][0]], [[true, '<img src="i3.svg">'], [[30, 'i3.svg']], [[30, '/i3.svg']], 12]);
+    assert.deepStrictEqual(single, orig);
+  } finally { await server.close(); }
+});
+
 // 요소에 HTML 글을 넣는 여러 길로 주소를 넣고, 읽은 주소와 그려진 폭을 돌려줌. 요소는 미리 붙여 둠(방금 붙이면 지켜보기가 먼저 돌아 새는 것이 가려짐)
 async function insertHtml() {
   const root = window.__mock ? window.__mock.vroot : location.origin + '/';
@@ -1737,6 +2069,62 @@ test('document.write 로 넣은 파일 script 가 순서대로 실행되고, fet
         new URL(r.url).pathname.slice(-6), new URL(x.responseURL).pathname.slice(-6), (window.__mock ? window.__mock.misses : []).length];
     }, server.url + 'index.html');
     assert.deepStrictEqual(orig, ['number', 'i.svg', '글', 10, '/api/e', '/api/e', 0]);
+    assert.deepStrictEqual(single, orig);
+  } finally { await server.close(); }
+});
+
+// XHR 로 받은 XML 과 HTML 문서. 응답 형식, responseType, overrideMimeType 의 짝마다 읽은 값
+async function readXml() {
+  const describe = (x, name) => {
+    try {
+      const d = x[name];
+      if (d === null) return null;
+      return [d instanceof Document, d.contentType, d.documentElement && d.documentElement.localName, d.documentElement && d.documentElement.textContent.trim(), d === x[name]];
+    } catch (e) { return e.name; }
+  };
+  const ask = (url, type, set, sync) => new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    if (set === 'before') x.overrideMimeType('text/xml');
+    x.open('GET', url, !sync);
+    if (set && set !== 'before') x.overrideMimeType(set);
+    if (type) x.responseType = type;
+    const early = [describe(x, 'responseXML')];
+    x.onreadystatechange = () => { if (x.readyState === 2) early.push(describe(x, 'responseXML')); };
+    x.onloadend = () => resolve([early, describe(x, 'responseXML'), type === 'document' ? describe(x, 'response') : '']);
+    x.send();
+  });
+  const out = {};
+  for (const url of ['f.xml', '/api/xml', '/api/plain', '/api/rss', '/api/svg', '/api/html', '/api/bad', '/api/none', '/api/json', '/api/empty', '/api/void', '/api/htmlvoid', '/api/htmlempty', '/api/kr', '/api/fail']) {
+    for (const type of ['', 'document', 'text', 'json']) out[url + ' ' + type] = await ask(url, type);
+  }
+  for (const set of ['text/xml', 'application/xml; charset=utf-8', 'text/plain', 'before']) for (const url of ['/api/plain', '/api/xml']) out[url + ' 형식 ' + set] = await ask(url, '', set);
+  out.sync = (await ask('/api/xml', '', '', true)).slice(1); // 동기 요청은 도중의 readystatechange 가 없음
+  const x = new XMLHttpRequest();
+  x.open('GET', '/api/xml');
+  x.send();
+  await new Promise((r) => { x.onload = r; });
+  const items = x.responseXML.getElementsByTagName('item');
+  document.body.append(document.importNode(items[0], true));
+  out.used = [items.length, items[1].getAttribute('id'), document.body.lastChild.textContent];
+  x.open('GET', '/api/none');
+  out.again = x.responseXML;
+  return out;
+}
+test('XHR 의 responseXML 과 responseType document 가 원본과 같음(형식마다, 깨진 XML, 빈 답, EUC-KR, overrideMimeType, 동기)', async (t) => {
+  if (!needBrowser(t)) return;
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<list><item id="1">가</item><item id="2">나</item></list>';
+  const typed = (p, type, body, status) => ({ method: 'GET', path: p, query: '', seq: [{ status: status || 200, headers: type ? { 'content-type': type } : {}, body, enc: 'utf8' }] });
+  const kr = typed('/api/kr', 'text/xml', cp949('<?xml version="1.0" encoding="euc-kr"?><a>자료</a>').toString('base64'));
+  kr.seq[0].enc = 'base64';
+  const many = (r) => Object.assign(r, { seq: Array(16).fill(r.seq[0]) }); // 녹화를 다 쓴 조회는 늦춰지므로 넉넉히 둠
+  const mock = table(...[typed('/api/xml', 'text/xml; charset=utf-8', xml), typed('/api/plain', 'text/plain', xml), typed('/api/rss', 'application/rss+xml', '<rss>글</rss>'),
+    typed('/api/svg', 'image/svg+xml', svg(3)), typed('/api/html', 'text/html; charset=utf-8', '<p>글<b>b'), typed('/api/bad', 'text/xml', '<a><b></a>'), typed('/api/none', '', xml),
+    typed('/api/json', 'application/json', '{"a":1}'), typed('/api/empty', 'text/xml', ''), typed('/api/void', 'text/xml', '', 204), typed('/api/htmlvoid', 'text/html', '', 204), typed('/api/htmlempty', 'text/html', ''), kr, typed('/api/fail', 'application/xml', '<e>오류</e>', 500)].map(many));
+  const s = setup(t, { 'index.html': NAMED('t'), 'f.xml': '\uFEFF' + xml }, mock);
+  const server = await startServer(s.site, mock);
+  try {
+    const [orig, single] = await renderBoth(s, readXml, server.url + 'index.html');
+    assert.deepStrictEqual([orig['/api/xml '][1], orig['/api/kr '][1][3], orig['/api/bad '][1], orig['/api/xml json'][1]], [[true, 'text/xml', 'list', '가나', true], '자료', null, 'InvalidStateError']);
     assert.deepStrictEqual(single, orig);
   } finally { await server.close(); }
 });

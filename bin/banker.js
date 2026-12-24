@@ -47,18 +47,26 @@ function bareSpawnOpts() {
 function starRepo(spawn = cp.spawnSync) {
   try {
     const v = spawn('gh', ['--version'], { stdio: 'ignore', timeout: 3000, windowsHide: true, ...bareSpawnOpts() });
+    if (interrupted(v)) return { ok: false, reason: ghFailure(v) };
     if (v.error || v.status !== 0) return { ok: false, reason: 'gh CLI 없음' };
     const r = spawn('gh', ['api', '-X', 'PUT', `/user/starred/${REPO_SLUG}`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000, windowsHide: true, ...bareSpawnOpts() });
-    if (r.error) return { ok: false, reason: r.error.message };
-    if (r.status !== 0) {
-      const msg = (`${r.stderr || r.stdout || ''}`).trim().split('\n')[0] || `gh exited ${r.status}`;
-      return { ok: false, reason: msg };
-    }
-    return { ok: true };
+    const reason = ghFailure(r);
+    return reason === null ? { ok: true } : { ok: false, reason };
   } catch (e) {
     return { ok: false, reason: (e && e.message) || String(e) };
   }
+}
+// Ctrl-C 로 끝난 자식. Windows 는 신호 대신 종료 코드 STATUS_CONTROL_C_EXIT 로 온다.
+function interrupted(r) {
+  return r.signal === 'SIGINT' || r.status === 0xC000013A;
+}
+// gh 가 실패한 까닭, 성공이면 null.
+function ghFailure(r) {
+  if (interrupted(r)) return 'Ctrl-C 로 멈춤';
+  if (r.error) return r.error.message;
+  if (r.status === 0) return null;
+  return (`${r.stderr || r.stdout || ''}`).trim().split('\n')[0] || `gh exited ${r.status}`;
 }
 
 function parseArgs(argv) {
@@ -641,7 +649,7 @@ async function maybeFirstRunPrompts(a, io) {
   const record = (key) => tc.writeConfig({ ...tc.readConfig(), [key]: true });
   if (askStar) {
     const yes = isYes(await ask(STAR_QUESTION));
-    record('promptedStarV1');                                       // gh 가 도는 동안 Ctrl-C 로 끝나도 다시 묻지 않게 먼저 적음
+    record('promptedStarV1');                                       // gh 가 도는 동안 끊겨도(터미널 닫힘 등) 다시 묻지 않게 먼저 적음
     if (yes) pressStar(star, out);
   }
   if (showTelemetryNotice) {
@@ -659,13 +667,21 @@ function isYes(answer) {
 
 function pressStar(star, out) {
   out('GitHub 별을 누르는 중...'); // gh 네트워크가 느리면 최대 10초 블로킹이라 진행 표시.
-  const r = star(); // gh CLI 로 실제 별을 단다(인증 필요).
+  const r = holdingInterrupt(star); // gh CLI 로 실제 별을 단다(인증 필요).
   if (r.ok) {
     out('감사합니다. GitHub 별을 눌렀습니다.');
     return;
   }
   out(`자동으로 누르지 못했습니다(${r.reason}). 아래에서 직접 눌러 주세요:`);
   out(`  ${REPO_URL}`);
+}
+
+// fn 이 도는 동안의 Ctrl-C 는 자식(gh)만 끝내고 setup 은 나머지(고지, done.)를 마치게 한다. 받는 함수가 있으면
+// Node 가 그 신호로 끝나지 않는다.
+function holdingInterrupt(fn) {
+  const hold = () => {};
+  process.on('SIGINT', hold);
+  try { return fn(); } finally { process.removeListener('SIGINT', hold); }
 }
 
 // 한 줄을 묻는다. 답 없이 끊기면(Ctrl-C, Ctrl-D, 입력 끝) null. 그때 readline 은 question 의 답을 주지 않고 close 만

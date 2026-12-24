@@ -15,6 +15,7 @@ description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타
 **진행 전 가용성을 먼저 확인**하고, 문제가 있으면 **설치부터 안내**한다(추정, 임의 재설치 금지):
 - 확인: `npx hyperframes doctor`(오프라인에서는 전역 설치한 `hyperframes doctor`. 깔린 것이 없으면 `npx` 가 패키지를 받으려 해 네트워크가 없으면 약 70초 뒤 실패한다)
 - 실패/미설치면 먼저 `motion-graphic-setup` 스킬로 설치(Claude Code: `/banker:setup` 에서 motion-graphic-setup / Codex: `banker-motion-graphic-setup`, 플러그인 설치면 `banker:motion-graphic-setup`). 설치, 검증 후 이 스킬을 이어서 진행한다.
+- Windows 는 스냅숏 전에 `hyperframes browser path` 의 끝이 `chrome-headless-shell.exe` 인지 본다. 아니면 `hyperframes browser ensure` 로 마련한다(`motion-graphic-setup` 3절). 없으면 `snapshot`, `check` 가 설치된 전체판 Chrome 을 띄우고, 전체판은 새 프로필마다 Windows 로그온 실패를 1건 남겨 쌓이면 계정이 잠길 수 있다(hyperframes 로는 재지 않음). `HYPERFRAMES_BROWSER_PATH` 로 전체판 Chrome 을 주지 않는다.
 - 독립 검증에서 배치한 페이지를 잴 때는 Node 용 playwright 패키지와 Chromium 이 필요하다(`npm i -g playwright && npx playwright install chromium`).
 
 ## hyperframes 란 (요약)

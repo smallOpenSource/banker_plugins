@@ -2,7 +2,7 @@
 // its limit with every process it started, keeps PowerShell's exit codes, and tells observed from reported.
 // Run: node --test skills/ralph-qa/references/gate-evidence.test.mjs
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -114,6 +114,31 @@ test("past the limit the whole tree ends: the command and the child it started a
   assert.equal(alive(), false, "the grandchild was ended with the tree");
 });
 
+// The command leads its own process group, so neither Ctrl-C nor the end of the runner reaches it: the runner ends it.
+// A signal cannot be sent to a process on Windows (kill ends it at once), where Ctrl-C takes the taskkill path.
+for (const [sig, code, stubborn] of [["SIGINT", 130, false], ["SIGTERM", 143, true], ["SIGHUP", 129, false]]) {
+  test(`${sig} to the runner ends the command and the child it started, and exits ${code}`, { skip: (WIN && "POSIX only") || (!HAS_GIT && "no git"), timeout: 60000 }, async (t) => {
+    const w = world(t);
+    const pidFile = join(w.dir, "pids.md");
+    const script = join(w.dir, "spawner.mjs");
+    writeFileSync(script, `import { spawn } from "node:child_process";\nimport { renameSync, writeFileSync } from "node:fs";\n`
+      + `${stubborn ? 'process.on("SIGTERM", () => {});\n' : ""}const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { stdio: "ignore" });\n`
+      + `writeFileSync(process.argv[2] + ".new", process.pid + " " + c.pid);\nrenameSync(process.argv[2] + ".new", process.argv[2]);\nsetTimeout(() => {}, 120000);\n`);
+    const runner = spawn(NODE, [TOOL, "run", "--dir", w.d, "--id", "hang", "--cmd", nodeCmd(script, pidFile), "--timeout", "60", "--cwd", w.repo], { env: w.env, stdio: "ignore" });
+    const ended = new Promise((done) => runner.on("exit", (c, s) => done([c, s])));
+    const until = Date.now() + 20000;
+    while (!existsSync(pidFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    const pids = readFileSync(pidFile, "utf8").split(" ").map(Number);
+    t.after(() => pids.forEach((p) => { try { process.kill(p, "SIGKILL"); } catch { /* gone */ } }));
+    runner.kill(sig);
+    assert.deepEqual(await ended, [code, null]);
+    const alive = () => pids.filter((p) => { try { return process.kill(p, 0); } catch { return false; } });
+    for (const end = Date.now() + 5000; alive().length && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(alive(), [], "nothing the command started is left");
+    assert.equal(existsSync(join(w.d, "evidence.md")), false, "a run cut short leaves no record");
+  });
+}
+
 test("the shell keeps the command's exit code, also after a trailing comment", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
   assert.equal(run(w, "a", nodeCmd("-e", "process.exit(3)")).json.exit, 3);
@@ -211,7 +236,6 @@ test("init makes the gate folder once; its records span the iterations, so a luc
 // L3: each seq is claimed with a file of its own, so two runs at once in one folder never share a seq or a name.
 test("two runs at once in one gate folder get two seqs and two output files", { skip: !HAS_GIT && "no git" }, async (t) => {
   const w = world(t);
-  const { spawn } = await import("node:child_process");
   const one = (id) => new Promise((done) => {
     const c = spawn(NODE, [TOOL, "run", "--dir", w.d, "--id", id, "--cmd", nodeCmd("-e", "setTimeout(() => console.log('ok'), 300)"), "--timeout", "30", "--cwd", w.repo], { env: w.env, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";

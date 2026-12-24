@@ -20,10 +20,12 @@
 //   --edit-probe auto 는 진입 페이지에 켜진 디자인 블록을 모두 보고 화면에 드러나는 색 규칙을 골라 고쳐 봄.
 //   디자인 CSS 가 없는 사이트(설정에도 없음)면 고칠 블록이 없으므로 건너뜀
 //   --clock recorded 는 단일 파일에 든 녹화 시각. 없으면 인자 오류
-//   --tmp 는 검사 도구와 브라우저의 임시 파일을 둘 폴더. 없으면 만들고, 넣은 것은 끝나면 지움
+//   --tmp 는 검사 도구와 브라우저의 임시 파일을 둘 폴더. 없으면 만들고, 넣은 것은 끝나거나 신호로 멈추면 지움.
+//   못 지운 폴더는 표준 오류에 알리고 결과와 종료 코드는 그대로 둠
 // 종료: 0 통과, 1 검사 실패, 2 인자 오류, 읽을 수 없는 입력, --browser on 인데 playwright 나 브라우저를 못 찾음,
 //       명시한 --playwright, --chromium 경로가 틀림, 브라우저 단계 오류(정적 결과는 JSON 에 남음), 응답 표 형식 틀림,
-//       --json 이나 --shots 가 입력을 덮어씀, 쓰기 실패, 예상 못 한 예외
+//       --json 이나 --shots 가 입력을 덮어씀, 쓰기 실패, 예상 못 한 예외.
+//       브라우저 단계에서 SIGHUP, SIGINT, SIGTERM 을 받으면 보고 없이 128+신호 번호
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,7 +49,8 @@ const USAGE = [
   '--timeout-ms: 기다림 하나의 상한. 넘은 페이지는 닫고 실패(timeout)로 적음',
   '--edit-probe auto: 진입 페이지에 켜진 디자인 블록을 모두 보고 색 규칙을 골라 고쳐 봄. 못 찾으면 실패이므로 고칠 곳을 직접 줌. 디자인 블록이 없는 사이트면 건너뜀',
   '--clock recorded: 단일 파일에 든 녹화 시각. --tmp: 임시 파일을 둘 폴더',
-  '--allow 파일: 줄마다 <종류><탭><값><탭><사유>. 종류와 값: api(GET /api/x 꼴), console(오류 글의 일부), storage(키)'
+  '--allow 파일: 줄마다 <종류><탭><값><탭><사유>. 종류와 값: api(GET /api/x 꼴), console(오류 글의 일부), storage(키)',
+  '종료: 0 통과, 1 검사 실패, 2 인자 오류, 입력 못 읽음, 브라우저 단계 오류, --browser on 인데 playwright 나 브라우저가 없음, 쓰기 실패'
 ].join('\n');
 const PW_NAMES = ['playwright', 'playwright-core', '@playwright/test'];
 const CHROME_REL = ['chrome-linux64/chrome', 'chrome-linux-arm64/chrome', 'chrome-linux/chrome', 'chrome-win64/chrome.exe', 'chrome-win/chrome.exe',
@@ -81,6 +84,8 @@ const ORIGINAL_SHOTS = 3;
 const QUIET_MS = 5000; // 요청과 글꼴이 끝나기를 기다리는 상한. 넘어도 실패가 아님
 const READY_AGAIN_MS = 1000; // 같은 화면에서 이미 --ready 선택자를 못 찾았을 때의 기다림
 const CLOSE_MS = 40000; // playwright 는 브라우저가 30초 안에 안 닫히면 죽임
+const STOP_MS = 5000; // 신호를 받은 뒤 띄우기와 닫기를 저마다 기다리는 상한
+const STOP_SIGNALS = ['SIGHUP', 'SIGINT', 'SIGTERM'];
 const VROOT_MARK = '/.mock-vroot/';
 const READY_RULE = '--ready 선택자가 끝내 없는 단일판 대상이 하나라도 있으면 실패. 원본에도 없으면(origReadyMissing) 선택자나 ' +
   '원본 쪽 문제일 수 있으나 목표 화면을 확인하지 못했으므로 그래도 실패';
@@ -275,7 +280,8 @@ function refValues(attr, value) {
   if (attr !== 'srcset') return [value];
   return value.split(',').map((s) => s.trim().split(/\s+/)[0]).filter(Boolean);
 }
-// 마크업의 src, href, srcset, poster, data 속성 가운데 파일 밖을 가리키는 것. a, area 의 상대 주소는 이동이라 뺌
+// 마크업의 src, href, srcset, poster, data 속성 가운데 파일 밖을 가리키는 것. a, area 의 상대 주소는 이동이라 뺌.
+// 빌드가 --external keep-links 로 남긴 바깥 링크는 누를 때만 열리므로 link: true 로 따로 셈
 function markupOutside(markup, where) {
   const out = [];
   const attrRe = /\s(src|href|srcset|poster|data)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
@@ -283,7 +289,8 @@ function markupOutside(markup, where) {
     attrs.replace(attrRe, (x, name, v1, v2, v3) => {
       const attr = name.toLowerCase();
       refValues(attr, decodeEntities(v1 !== undefined ? v1 : v2 !== undefined ? v2 : v3)).forEach((v) => {
-        if (isOutsideRef(tag.toLowerCase(), v)) out.push({ where, ref: tag.toLowerCase() + '[' + attr + ']=' + v });
+        const t = tag.toLowerCase();
+        if (isOutsideRef(t, v)) out.push({ where, ref: t + '[' + attr + ']=' + v, link: Boolean(NAV_TAGS[t]) && attr === 'href' && /^\s*https?:\/\//i.test(v) });
       });
       return x;
     });
@@ -316,7 +323,8 @@ function checkSingleFile(c) {
   let items = markupOutside(c.html, '바깥 마크업');
   p.pages.forEach((b) => { items = items.concat(markupOutside(rt.unescapeText(b.text), '페이지 ' + b.path)); });
   items = items.concat(cssOutside(p.design, '디자인 블록'), cssOutside(p.assets, '자원 블록'));
-  return listResult(items);
+  const refs = items.filter((x) => !x.link).map((x) => ({ where: x.where, ref: x.ref }));
+  return Object.assign(listResult(refs), { links: items.length - refs.length });
 }
 function checkSize(c) {
   const limit = c.opts.maxMb * 1024 * 1024;
@@ -472,10 +480,11 @@ function loadPw(req, id, reason, searched) {
     return mod && mod.chromium && mod.chromium.launch ? { mod, path: file, reason, searched } : null;
   } catch (e) { return null; }
 }
-// npm i -g 가 넣는 폴더. 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 함. 못 찾으면 null
+// npm i -g 가 넣는 폴더. 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 함. 못 찾으면 null.
+// NoDefaultCurrentDirectoryInExePath 는 Windows 의 cmd.exe 가 홈에 놓인 npm.cmd 를 먼저 잡지 않게 함
 export function npmGlobalRoot() {
   const opts = { encoding: 'utf8', cwd: os.homedir(), timeout: 20000, windowsHide: true,
-    env: Object.assign({}, process.env, { npm_config_update_notifier: 'false' }) };
+    env: Object.assign({}, process.env, { npm_config_update_notifier: 'false', NoDefaultCurrentDirectoryInExePath: '1' }) };
   const r = process.platform === 'win32' ? spawnSync('npm.cmd root -g', Object.assign({ shell: true }, opts)) : spawnSync('npm', ['root', '-g'], opts);
   const p = String(r.stdout || '').trim();
   return r.status === 0 && path.isAbsolute(p) ? p : null;
@@ -675,13 +684,18 @@ function serveFile(st, pathname, res) {
   res.writeHead(200, { 'content-type': MIME[ext] === MIME.html ? htmlType(buf) : MIME[ext] || 'application/octet-stream' });
   res.end(buf);
 }
-// 녹화 안 한 API 는 연결을 끊음. 단일판(file://)에서 같은 요청이 네트워크 실패가 되는 것과 실패 뜻을 맞춤
+// 새 페이지를 여는 조회인지. 앱이 fetch, XHR 로 읽는 HTML 조각(sec-fetch-dest: empty)은 아님
+function opensPage(method, u, req) {
+  return method === 'GET' && /(\.html?|\/)$/i.test(u.pathname) && req.headers['sec-fetch-dest'] !== 'empty';
+}
+// 녹화 안 한 API 는 연결을 끊음. 단일판(file://)에서 같은 요청이 네트워크 실패가 되는 것과 실패 뜻을 맞춤.
+// 녹화 순서는 페이지 파일을 내줄 때만 되돌림. / 로 끝나는 API 가 순서를 되돌리면 단일판과 답이 달라짐
 function serve(st, u, req, res) {
   const method = String(req.method || 'GET').toUpperCase();
-  if (method === 'GET' && /(\.html?|\/)$/i.test(u.pathname)) st.cursor = Object.create(null);
   const r = findAnswer(st, method, u, st.table.pageOrigin);
   if (r) { answerRoute(st, r, res); return; }
   if (rt.classifyMiss(u.pathname, st.prefixes) === 'api') { req.socket.destroy(); return; }
+  if (opensPage(method, u, req)) st.cursor = Object.create(null);
   serveFile(st, u.pathname, res);
 }
 function plainAnswer(res, status, text) {
@@ -765,9 +779,11 @@ function fulfillHeader(value) {
   const text = bytes.toString('utf8');
   return Buffer.from(text).equals(bytes) ? text : value;
 }
-// 종류마다 하나. orig 는 원본판, nav 와 edit 는 저장소를 페이지 검사와 나누려고 따로 둠
+// 종류마다 하나. single 과 orig 는 열 때마다 새로 만들어 두 판을 모두 첫 방문으로 견줌(첫 방문에만 뜨는 안내창이 원본끼리의
+// 차이로 세어져 한도를 키우지 않게). origAgain 은 원본의 다시 방문, nav 와 edit 는 저장소를 페이지 검사와 나누려고 따로 둠
+const FRESH_KINDS = { single: 1, orig: 1 };
 async function newContext(env, o, kind) {
-  const orig = kind === 'orig';
+  const orig = kind === 'orig' || kind === 'origAgain';
   const ctx = await env.browser.newContext(Object.assign(ctxOpts(o), orig ? { serviceWorkers: 'block' } : {}));
   if (kind === 'nav') ctx.on('page', (p) => env.navRecs.push(recordPage(p, newRecord())));
   if (!orig) { await blockOutward(ctx); return ctx; }
@@ -787,11 +803,14 @@ async function withPage(env, kind, o, fn) {
     await closePages(env, kind, o);
   }
 }
-// 컨텍스트는 대상들이 함께 쓰므로 페이지만 닫음. 닫히지 않는 페이지가 있을 때만 컨텍스트를 버리고 다음에 새로 만듦
+// FRESH_KINDS 가 아닌 컨텍스트는 대상들이 함께 쓰므로 페이지만 닫음. 닫히지 않는 페이지가 있으면 컨텍스트를 버리고 다음에 새로 만듦
 async function closePages(env, kind, o) {
   const ctx = env.ctx[kind];
   try {
     for (const p of ctx.pages()) await limited(p.close().catch(() => {}), o.timeoutMs, '페이지 닫기');
+    if (!FRESH_KINDS[kind]) return;
+    env.ctx[kind] = null;
+    await limited(ctx.close().catch(() => {}), o.timeoutMs, '컨텍스트 닫기');
   } catch (e) {
     env.ctx[kind] = null;
     ctx.close().catch(() => {});
@@ -988,9 +1007,9 @@ async function visitSingle(env, o, t) {
     return Object.assign({ rec: snapshot(rec), info: null }, failureOf(env, e));
   }
 }
-function visitOriginal(env, o, t, readyMs) {
+function visitOriginal(env, o, t, readyMs, kind) {
   env.table.cursor = Object.create(null);
-  return withPage(env, 'orig', o, async (page) => {
+  return withPage(env, kind || 'orig', o, async (page) => {
     const rec = recordPage(page, newRecord());
     const tm = await gotoTimed(page, originalUrl(env, t), o, readyMs);
     const st = await settle(page, o);
@@ -1657,9 +1676,10 @@ async function editProbe(env, o, noiseLimit, dead) {
 
 // 단일 파일은 빈 폴더의 사본으로 엶. 옆에 있는 파일을 읽어 놓친 파일이 가려지거나 검사 도중 파일이 바뀌는 일을 막음
 function newEnv(o, input, parsed) {
+  const cfg = readConfig(parsed);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'check-single-'));
   const file = path.join(tmp, 'single', path.basename(o.file));
-  return { html: input.html, file, fileUrl: pathToFileURL(file).href, cfg: readConfig(parsed), tmp, server: null, browser: null,
+  return { html: input.html, file, fileUrl: pathToFileURL(file).href, cfg, tmp, server: null, launching: null, browser: null, stopping: null,
     ctx: {}, navRecs: [], orig: false, origSeed: { source: null, keys: 0 }, table: null };
 }
 // 단일 파일 설정 storage 를 원본 페이지에도 같은 규칙으로 넣는 init 스크립트(앱보다 먼저, 키가 없을 때만).
@@ -1687,10 +1707,11 @@ async function launchSeeded(chromium, opts, tmp) {
 }
 // Chromium 이 임시 폴더에 만드는 .org.chromium.* 폴더는 강제로 끝나면 남으므로, 끝에 지우는 폴더(tmp)를 임시 폴더로 줌.
 // 거기 두는 소켓의 경로는 104바이트쯤을 넘을 수 없어, 그 폴더에서 띄우고 '.' 으로 줌. MAC_ 이름은 macOS 의 Chromium 이 읽음
+// 신호는 stopRun 이 다룸. playwright 의 처리는 임시 폴더를 지우기 전에 끝내거나(SIGINT) 끝내지 않음(SIGTERM, SIGHUP).
 // platform 은 시험이 줌
 export async function launchBrowser(found, args, tmp, platform) {
   const chromium = found.pw.mod.chromium;
-  const opts = { headless: true, executablePath: path.resolve(found.cr.path), args };
+  const opts = { headless: true, executablePath: path.resolve(found.cr.path), args, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
   if ((platform || process.platform) === 'win32') return /headless[-_]shell/i.test(path.basename(opts.executablePath)) ? chromium.launch(opts) : launchSeeded(chromium, opts, tmp);
   opts.env = Object.assign({}, process.env, { TMPDIR: '.', MAC_CHROMIUM_TMPDIR: '.' });
   const cwd = process.cwd();
@@ -1702,7 +1723,8 @@ async function startEnv(env, o, input, found) {
   const built = env.cfg && env.cfg.mock;
   const mock = input.mock || built;
   if (o.compareServe) env.server = await startServer(o.compareDir, mock); // 실행 인자에 포트가 들어가 브라우저보다 먼저
-  env.browser = await launchBrowser(found, blockArgs(env.server), env.tmp);
+  env.launching = launchBrowser(found, blockArgs(env.server), env.tmp);
+  env.browser = await env.launching;
   if (!o.compareDir) return;
   env.orig = true;
   env.origBase = env.server ? env.server.url : pathToFileURL(path.resolve(o.compareDir)).href.replace(/\/?$/, '/');
@@ -1710,10 +1732,30 @@ async function startEnv(env, o, input, found) {
   env.missStatus = (built && built.missStatus) || 404;
   env.origSeed = storageInitScript(env.cfg && env.cfg.storage);
 }
-async function closeEnv(env) {
-  if (env.browser) await limited(env.browser.close(), CLOSE_MS, '브라우저 닫기').catch(() => {});
-  if (env.server) await limited(env.server.close(), CLOSE_MS, '검사 서버 닫기').catch(() => {});
-  fs.rmSync(env.tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+// Windows 의 rmSync 는 잠긴 파일을 다시 시도하지 않으므로 fs.promises.rm 을 씀. 못 지워도 끝난 검사의 결과를 바꾸지 않음
+async function closeEnv(env, ms) {
+  if (env.browser) await limited(env.browser.close(), ms, '브라우저 닫기').catch(() => {});
+  if (env.server) await limited(env.server.close(), ms, '검사 서버 닫기').catch(() => {});
+  try { await fs.promises.rm(env.tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { warnLeft(env, e); }
+}
+function warnLeft(env, e) { process.stderr.write('경고: 임시 폴더를 지우지 못함. 직접 지우세요: ' + env.tmp + ' (' + errText(e) + ')\n'); }
+// 신호를 받으면 띄우는 중인 브라우저까지 닫고 임시 폴더를 지운 뒤 끝냄
+async function stopRun(env, signal) {
+  process.stderr.write('check-single: ' + signal + ' 을 받아 멈춤\n');
+  if (env.launching) await limited(env.launching.then((b) => { env.browser = b; }), STOP_MS, '브라우저 띄우기').catch(() => {});
+  await closeEnv(env, STOP_MS);
+  quitNow(env, signal);
+}
+// 아직 떠 있는 브라우저는 playwright 가 exit 때 죽이므로, 그 뒤에 걸어 남은 것을 한 번 더 지움
+function quitNow(env, signal) {
+  process.once('exit', () => { try { fs.rmSync(env.tmp, { recursive: true, force: true }); } catch (e) { warnLeft(env, e); } });
+  process.exit(128 + os.constants.signals[signal]);
+}
+// 한 번 더 받으면 기다리지 않고 끝냄. 돌려주는 함수는 신호 처리를 거둠
+function watchSignals(env) {
+  const on = (signal) => { if (env.stopping) quitNow(env, signal); else env.stopping = stopRun(env, signal); };
+  STOP_SIGNALS.forEach((s) => process.on(s, on));
+  return () => STOP_SIGNALS.forEach((s) => process.removeListener(s, on));
 }
 function badExplicit(o, pw, cr) {
   if (o.playwright && pw.reason !== 'arg') return '--playwright 로 준 경로에서 playwright 를 못 찾음: ' + o.playwright;
@@ -1734,18 +1776,47 @@ function entryLimit(sum, cfg) {
   const d = sum.detail.find((x) => x.source === 'page' && cfg && x.page === cfg.entry);
   return d && typeof d.noiseLimit === 'number' ? d.noiseLimit : MIN_NOISE;
 }
-// 페이지마다 원본 오류를 모음. 페이지 검사에 없던 페이지(--pages 로 뺀 것)는 여기서 원본을 엶
-async function origErrorsByPage(env, o, visits, pages) {
+// 페이지 검사에서 연 원본의 오류를 페이지마다 모음
+function origErrorsByPage(env, visits) {
   const out = Object.create(null);
   visits.filter((v) => v.orig).forEach((v) => {
     const page = pageOf(env, v.target);
     out[page] = (out[page] || []).concat(v.orig.errors);
   });
-  for (const page of new Set(pages.filter((p) => p && !out[p]))) {
-    const { shots } = await originalShots(env, o, { page, query: '', hash: '' });
-    out[page] = [].concat.apply([], shots.map((s) => s.rec.errors));
-  }
   return out;
+}
+// 저장소를 이어 쓰는 원본에서 진입 페이지와 pages 를 두 바퀴 엶. 이동 시험처럼 다른 페이지를 거친 방문과 다시 방문의 오류, 실패한 요청.
+// 페이지 검사에 없던 페이지(--pages 로 뺀 것)도 여기서 봄. 멈춘 페이지는 거기까지의 것만
+async function revisitOriginal(env, o, pages) {
+  const seen = { errors: Object.create(null), failed: new Set() };
+  const wait = Object.create(null);
+  const round = Array.from(new Set([pageOf(env, {})].concat(pages))).filter(Boolean);
+  round.forEach((page) => { seen.errors[page] = []; });
+  for (const page of round.concat(round)) {
+    if (wait[page] === null) continue;
+    try {
+      const v = await visitOriginal(env, o, { page, query: '', hash: '' }, wait[page], 'origAgain');
+      if (v.readyMissing) wait[page] = READY_AGAIN_MS;
+      seen.errors[page] = seen.errors[page].concat(v.rec.errors);
+      v.rec.failed.forEach((u) => seen.failed.add(apiRel(u, env.origBase)));
+    } catch (e) {
+      if (!isTimeout(e)) throw e;
+      wait[page] = null;
+    }
+  }
+  return seen;
+}
+// 이동 시험의 오류마다 inOriginal 을 채움. 첫 방문의 원본에 없는 것만 다시 방문한 원본과 견줌
+async function markNavErrors(env, o, errors, visits) {
+  if (!env.orig) { errors.forEach((e) => { e.inOriginal = null; }); return; }
+  const first = origErrorsByPage(env, visits);
+  errors.forEach((e) => { e.inOriginal = inOriginal(env, e, first[e.page] || []); });
+  const left = errors.filter((e) => !e.inOriginal);
+  if (!left.length) return;
+  const again = await revisitOriginal(env, o, left.map((e) => e.page));
+  // 없는 파일의 오류 글은 http 와 file 이 다르므로 원본에서도 실패한 요청인지로 봄
+  const missing = (e) => /^Failed to load resource/.test(e.text) && again.failed.has(singleWhere(e.url));
+  left.forEach((e) => { e.inOriginal = inOriginal(env, e, again.errors[e.page] || []) || missing(e); });
 }
 // 쪽 이동 시험 페이지의 오류는 페이지 검사에서 찾은 놓친 요청과 쪽 이동 중 바깥 요청으로 설명되는지 보고,
 // 남은 것은 오류가 난 페이지의 원본 오류(query, hash 무관)와 견줌
@@ -1753,13 +1824,12 @@ async function navErrorSummary(env, o, sum, nav, visits) {
   const l = sum.lists;
   const keys = errorKeys([].concat(l.missedFiles, l.missedFilesExcluded, l.apiMisses, l.outward, l.nativeMisses, nav.navOutward));
   const unexplained = leftErrors(nav.navErrors, keys, o);
-  const orig = env.orig ? await origErrorsByPage(env, o, visits, unexplained.map((e) => e.page)) : null;
-  unexplained.forEach((e) => { e.inOriginal = orig ? inOriginal(env, e, orig[e.page] || []) : null; });
+  await markNavErrors(env, o, unexplained, visits);
   l.navOutward = nav.navOutward;
   l.navConsoleErrors = nav.navErrors;
   l.navUnexplained = unexplained;
   return { navOutward: nav.navOutward.length, navConsoleErrors: nav.navErrors.length, navConsoleErrorsUnexplained: unexplained.length,
-    navConsoleErrorsExtra: orig ? unexplained.filter((e) => !e.inOriginal).length : null };
+    navConsoleErrorsExtra: env.orig ? unexplained.filter((e) => !e.inOriginal).length : null };
 }
 function allowReport(o) {
   const line = (a) => ({ kind: a.kind, value: a.value, reason: a.reason });
@@ -1784,6 +1854,7 @@ async function runBrowser(o, input, parsed) {
   const found = locate(o);
   if (found.skip) return found.skip;
   const env = newEnv(o, input, parsed);
+  const unwatch = watchSignals(env);
   try {
     fs.mkdirSync(path.dirname(env.file));
     fs.writeFileSync(env.file, input.bytes);
@@ -1792,7 +1863,9 @@ async function runBrowser(o, input, parsed) {
   } catch (e) {
     return { ran: false, fatal: true, reason: '브라우저 단계 오류: ' + errText(e) };
   } finally {
-    await closeEnv(env);
+    if (!env.stopping) await closeEnv(env, CLOSE_MS);
+    if (env.stopping) await env.stopping; // stopRun 이 프로세스를 끝냄
+    unwatch();
   }
 }
 const FAIL_RULES = [

@@ -40,10 +40,23 @@ function defaultOut() {
   return existsSync(dir) ? `${dir}-${randomTag().slice(0, 4)}` : dir;
 }
 
+// Windows keeps a file locked for a moment after its process was ended, and rmSync throws on it at once whatever its
+// maxRetries: tried for two seconds, then left to the OS.
+function removeDir(dir) {
+  for (let i = 0; i < 10; i += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
+}
+
 function cleanup(tracker, engine) {
   killAll();
   if (engine) removeAllSync(engine, [...tracker.containers]);
-  for (const dir of tracker.temps) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tracker.temps) removeDir(dir);
   const n = tracker.containers.size;
   tracker.containers.clear();
   tracker.temps.clear();

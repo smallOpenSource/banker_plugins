@@ -30,9 +30,10 @@ function resolveFrom(base) {
   try { return createRequire(join(base, "noop.js")).resolve("playwright"); } catch { return null; }
 }
 
-// npm's global root, asked from the home folder so a project's npm.cmd or .npmrc is not used.
+// npm's global root, asked from the home folder so a project's npm.cmd or .npmrc is not used; the variable keeps cmd.exe
+// on Windows from taking an npm.cmd in the home folder before the one on PATH.
 function globalRoot() {
-  const opts = { encoding: "utf8", cwd: homedir(), timeout: 30000 };
+  const opts = { encoding: "utf8", cwd: homedir(), timeout: 30000, env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } };
   const r = process.platform === "win32" ? spawnSync("npm.cmd root -g", { ...opts, shell: true }) : spawnSync("npm", ["root", "-g"], opts);
   return String(r.stdout || "").trim();
 }

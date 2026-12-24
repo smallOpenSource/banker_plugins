@@ -1,6 +1,7 @@
 // The browser group of build-testbox: plans one cell per device and runs browser-cell.mjs on the host (a child
 // process) or inside the Playwright image (--browser-in-container). Downloads nothing.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,11 +79,19 @@ function specOf(o, cells, outDir, url) {
 async function runOnHost(ctx, cells) {
   const { o, out } = ctx;
   const specFile = join(out, "browser-spec.json");
-  writeFileSync(specFile, JSON.stringify(specOf(o, cells, out, o.url)));
-  const r = await runProc(process.execPath, [CELL_SCRIPT, "--playwright", ctx.pwInfo.entry, "--spec", specFile], { cwd: out, timeoutMs: groupLimit(o, cells.length) });
-  const log = join(out, "browser.log");
-  writeFileSync(log, r.out);
-  return mergeResults(cells, r, { out, log, where: "host" });
+  // The child's browser profiles go here: a child ended by its time limit or a signal cannot remove them itself.
+  const profileDir = mkdtempSync(join(tmpdir(), `${NAME_PREFIX}-profiles-`));
+  ctx.tracker.temps.add(profileDir);
+  try {
+    writeFileSync(specFile, JSON.stringify({ ...specOf(o, cells, out, o.url), profileDir }));
+    const r = await runProc(process.execPath, [CELL_SCRIPT, "--playwright", ctx.pwInfo.entry, "--spec", specFile], { cwd: out, timeoutMs: groupLimit(o, cells.length) });
+    const log = join(out, "browser.log");
+    writeFileSync(log, r.out);
+    return mergeResults(cells, r, { out, log, where: "host" });
+  } finally {
+    await rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* the OS cleans its temp folder */ });
+    ctx.tracker.temps.delete(profileDir);
+  }
 }
 
 // Inside a container the host's loopback is the container's on Linux with --network host; elsewhere the engine's

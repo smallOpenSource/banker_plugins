@@ -5,9 +5,11 @@
 //
 //   node browser-cell.mjs --playwright <playwright entry file> --spec <spec.json>
 //
-// spec: { url, jobs, timeoutMs, settleMs, outDir, cells: [{ id, device, browser, png }] }
+// spec: { url, jobs, timeoutMs, settleMs, outDir, profileDir?, cells: [{ id, device, browser, png }] }
+// profileDir: where new profiles go (default: the OS temp folder); the parent removes it when it ends this process.
 // Prints one line "BANKER_TESTBOX_RESULT <json>": { cells: [...] } or { fatal, detail }.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -34,9 +36,11 @@ const VARIANTS = {
 // The full Chromium (153 and later) on Windows tests a fresh profile's account for a blank password with a sign-in that
 // fails; ten of them lock the account. A Local State that already holds the answer skips the test, and only a persistent
 // context takes a profile. Its browser() is null in an older Playwright, which then launches as before.
-export async function launchSeeded(type, options) {
-  const profile = mkdtempSync(join(tmpdir(), "banker-testbox-profile-"));
-  const remove = () => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the OS cleans its temp folder */ } };
+export async function launchSeeded(type, options, base = tmpdir()) {
+  const profile = mkdtempSync(join(base, "banker-testbox-profile-"));
+  // The async rm: on Windows rmSync throws on a file still locked (EPERM) at once, whatever its maxRetries.
+  const remove = () => rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* the OS cleans its temp folder */ });
+  const removeNow = () => { try { rmSync(profile, { recursive: true, force: true }); } catch { /* as above */ } };
   try {
     const answer = { password_manager: { os_password_blank: false, os_password_last_changed: "9223372036854775807" } };
     writeFileSync(join(profile, "Local State"), JSON.stringify(answer), { flag: "wx" });
@@ -45,20 +49,22 @@ export async function launchSeeded(type, options) {
     if (browser) {
       // Not on "disconnected": it comes while the browser is still writing its profile.
       const close = browser.close.bind(browser);
-      browser.close = async () => { try { await close(); } finally { remove(); } };
+      browser.close = async () => { try { await close(); } finally { await remove(); process.off("exit", removeNow); } };
+      // Ctrl-C during detect: Playwright, whose exit listener is the older one, ends the browser, and the process exits.
+      process.on("exit", removeNow);
       return browser;
     }
     await context.close();
   } catch (e) {
-    remove();
+    await remove();
     throw e;
   }
-  remove();
+  await remove();
   return type.launch(options);
 }
 
-async function tryLaunch(pw, name, options, timeoutMs, platform = process.platform) {
-  const start = platform === "win32" && options.channel ? launchSeeded : (type, o) => type.launch(o);
+async function tryLaunch(pw, name, options, timeoutMs, platform = process.platform, profileDir = undefined) {
+  const start = platform === "win32" && options.channel ? (type, o) => launchSeeded(type, o, profileDir) : (type, o) => type.launch(o);
   try {
     return { browser: await start(pw[name], { ...options, timeout: timeoutMs }) };
   } catch (e) {
@@ -76,10 +82,10 @@ function worstReason(failures, name) {
 }
 
 // { browser, variant } or { reason, detail }.
-export async function launchBest(pw, name, timeoutMs = 30000, platform = process.platform) {
+export async function launchBest(pw, name, timeoutMs = 30000, platform = process.platform, profileDir = undefined) {
   const failures = [];
   for (const [variant, options] of VARIANTS[name] || []) {
-    const r = await tryLaunch(pw, name, options, timeoutMs, platform);
+    const r = await tryLaunch(pw, name, options, timeoutMs, platform, profileDir);
     if (r.browser) return { browser: r.browser, variant };
     failures.push({ ...r, variant });
   }
@@ -157,7 +163,7 @@ export async function pool(items, jobs, fn) {
 
 async function runBrowser(pw, name, cells, spec) {
   const startedAt = new Date().toISOString();
-  const launched = await launchBest(pw, name, Math.min(spec.timeoutMs, 60000));
+  const launched = await launchBest(pw, name, Math.min(spec.timeoutMs, 60000), process.platform, spec.profileDir);
   if (!launched.browser) {
     const endedAt = new Date().toISOString();
     return cells.map((c) => ({ id: c.id, status: "unverified", reason: launched.reason, detail: launched.detail, startedAt, endedAt }));

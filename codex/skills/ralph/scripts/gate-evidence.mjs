@@ -14,7 +14,8 @@
  *        one command (one gate, never several joined), POSIX `sh -c`, Windows PowerShell 7 (pwsh) when on PATH,
  *        else 5.1, with an exit that keeps the command's code; its output on the descriptor of a new file
  *        <d>/gate-<id>-<iter>-<seq>.md (no Node pipes); past the limit its whole tree ends (POSIX: its process group, TERM then
- *        KILL; Windows: taskkill /T /F); after it ends on its own the group is sent KILL too (POSIX). One
+ *        KILL; Windows: taskkill /T /F); after it ends on its own the group is sent KILL too (POSIX). SIGINT, SIGTERM
+ *        or SIGHUP to this program ends that tree the same way, records nothing and exits 130, 143 or 129. One
  *        `observed` line goes to <d>/evidence.md: the command, folder, times, exit or signal, timedOut, the output
  *        file and its sha256, the work tree fingerprint after it, the verdict and the failure signature. Each seq is
  *        claimed with a file of its own (<d>/.seq-<n>.md, made with "wx"), so two runs at once never share one.
@@ -201,6 +202,24 @@ function endTree(ctx, child) {
   setTimeout(() => killGroup(child.pid, "SIGKILL"), GRACE_MS).unref();
 }
 
+const STOP_SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+// SIGINT, SIGTERM and SIGHUP to this runner end the command's tree with `end`, as its limit does (the command leads its
+// own process group, so Ctrl-C does not reach it); execute() then exits with `code`, 128 + the signal's number, and
+// writes no record. A tree that does not end holds the exit back no longer than twice the grace time.
+function watchSignals(end) {
+  const signals = { code: 0, off: () => handlers.forEach(([sig, h]) => process.off(sig, h)) };
+  const stop = (code) => {
+    if (signals.code) return;
+    signals.code = code;
+    setTimeout(() => process.exit(code), 2 * GRACE_MS).unref();
+    end();
+  };
+  const handlers = Object.entries(STOP_SIGNALS).map(([sig, code]) => [sig, () => stop(code)]);
+  handlers.forEach(([sig, h]) => process.on(sig, h));
+  return signals;
+}
+
 // Runs `cmd` with its output on `fd` (a new output file, closed here); resolves { exit, signal, timedOut, secs, shell }.
 // The child writes to the output file's descriptor itself, not through Node's pipes: those are AF_UNIX socket pairs,
 // and in the Codex Linux sandbox their output can be lost (zero bytes recorded for a command that printed).
@@ -208,6 +227,7 @@ export function execute({ cmd, cwd, limitMs, fd }, ctx) {
   const sh = shellFor(cmd, ctx);
   const t0 = Date.now();
   return new Promise((done) => {
+    const signals = watchSignals(() => endTree(ctx, child));
     const child = spawn(sh.exe, sh.args, { cwd, env: ctx.env, stdio: ["ignore", fd, fd], detached: ctx.platform !== "win32", windowsHide: true });
     let timedOut = false;
     let settled = false;
@@ -215,6 +235,7 @@ export function execute({ cmd, cwd, limitMs, fd }, ctx) {
       if (settled) return;
       settled = true;
       clearTimeout(limit);
+      signals.off();
       closeSync(fd);
       const { code = null, signal = null } = status || {};
       done({ exit: error ? null : code, signal, timedOut, secs: Math.round((Date.now() - t0) / 100) / 10, shell: sh.name, error: error || null });
@@ -227,6 +248,7 @@ export function execute({ cmd, cwd, limitMs, fd }, ctx) {
     // After the shell ends, what it left in its group ends too (POSIX).
     child.on("exit", (code, signal) => {
       if (ctx.platform !== "win32") killGroup(child.pid, "SIGKILL");
+      if (signals.code) process.exit(signals.code);
       finish({ code, signal });
     });
   });

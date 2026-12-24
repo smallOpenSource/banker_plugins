@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { launchSeeded } from "./browser-cell.mjs";
 import { which } from "./proc.mjs";
 import { fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
+import { plantedNpm } from "../../../scripts/test-fixtures/planted-npm.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
 
@@ -117,4 +118,18 @@ test("Playwright location: --playwright-dir before BUILD_TESTBOX_PLAYWRIGHT_DIR;
   const blank = spawnSync(process.execPath, [TESTBOX, "detect", "--playwright-dir", " "], { encoding: "utf8" });
   assert.equal(blank.status, 2);
   assert.match(blank.stderr, /--playwright-dir/);
+});
+
+// npm runs from the home folder; on Windows cmd.exe would take an npm.cmd lying there before the one on PATH.
+test("the global npm root comes from the npm on PATH, not from one in the home folder", () => {
+  const npm = plantedNpm();
+  try {
+    const code = `import { locatePlaywright } from ${JSON.stringify(new URL("./detect.mjs", import.meta.url).href)}; console.log(locatePlaywright(false, process.cwd(), null, {}).info?.version);`;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: npm.env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(npm.result(), { seen: "1", planted: false });
+    assert.equal(r.stdout.trim(), "0.0.0-global");
+  } finally {
+    npm.remove();
+  }
 });

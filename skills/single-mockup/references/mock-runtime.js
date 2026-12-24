@@ -20,6 +20,8 @@
           css 항목은 경로 글 또는 {"src":"경로","media":"print","alternate":true}(link 의 media,
           rel="alternate stylesheet"). media 와 alternate 는 있을 때만 씀
          "cssImports":{"블록 경로":["가져온 블록 경로", ...]},   @import 로 가져온 블록이 있는 블록만. 적용 순서
+         "pageEdits":{"페이지 경로":[[자리, 길이, "원래 태그"], ...]},   틀에서 빌드가 바꾼 태그. 자리는 이스케이프를 푼 틀의 글자 번호.
+          앱이 fetch 로 읽는 페이지의 원래 글을 되살림. 바꾼 태그가 있는 페이지만. --external drop 으로 지운 주소는 뺀 글
          "mock":{"apiPrefixes":["/api"],"routes":[...],"missStatus":404} 또는 null,
           routes 와 apiPrefixes 는 har-to-mock 출력 그대로. missStatus 는 없으면 404.
           origin 이 둘 이상인 녹화는 pageOrigin 과 routes[].origin 이 있음
@@ -54,6 +56,8 @@
      후보 1: 단일 파일 폴더에서 그 주소까지의 상대 글(.. 포함)을 지금 페이지 기준으로 다시 풂(가상 루트에서 멈춤)
      후보 2: 드라이브 글자(/C:)를 뗀 경로를 루트 주소로 봄
    VFS, 페이지 표, 응답 표에 먼저 맞는 후보를 고름. 둘 다 없으면 후보 1 로 놓침 기록.
+     후보 2 가 / 이면 먼저 봄(얕은 폴더에서는 / 와 ../ 가 같은 주소가 됨)
+   다른 페이지의 srcdoc 안(about:srcdoc)에서는 부모 문서의 주소를 단일 파일의 주소로 보고, 이동만 about:srcdoc 에 query(__mp)를 붙여 함.
    단일 파일 자신의 주소는 __mp 가 있거나 진입 페이지에서면 가상 아님. 그 밖의 페이지에서 __mp 가 없으면 지금 페이지의 주소.
 
    ==== 지금 페이지 ====
@@ -76,7 +80,8 @@
 
    ==== 조회 순서(fetch, XHR) ====
    1 VFS 정확 일치(GET, HEAD)  2 응답 표(정확 일치, 없으면 같은 method 와 경로의 가장 가까운 녹화)
-   3 그 밖: file: 이면 원래 함수로 넘김(nativeMisses), http(s): 이면 missStatus 로 답함(misses)
+   3 페이지의 원래 글(GET, HEAD. 폴더 주소는 그 폴더의 index.html)
+   4 그 밖: file: 이면 원래 함수로 넘김(nativeMisses), http(s): 이면 missStatus 로 답함(misses)
    origin 이 적힌 경로는 그 origin 의 요청에만 답함. 상대 주소와 file: 은 pageOrigin 의 요청.
 
    ==== 판단 ====
@@ -112,7 +117,7 @@
     img: ['src', 'srcset'], iframe: ['src', 'srcdoc'], source: ['src', 'srcset'], video: ['src', 'poster'],
     audio: ['src'], link: ['href'], a: ['href'], object: ['data'], embed: ['src'], track: ['src']
   };
-  var SVG_HREF = { image: 1, use: 1 };
+  var SVG_HREF = { image: 1, use: 1, feImage: 1, feimage: 1 }; // 글로 넣는 HTML 의 태그 이름은 소문자로 봄
   var XHTML = 'http://www.w3.org/1999/xhtml';
   var SVG = 'http://www.w3.org/2000/svg';
   var XLINK = 'http://www.w3.org/1999/xlink';
@@ -251,12 +256,14 @@
       .filter(function (p) { return m[2].indexOf(p) === 0; }).sort().pop();
     if (!name) return null;
     var text = m[2].slice(name.length);
-    if (!m[1] && /(^|\/)index\.html$/.test(name) && /^[^?#&=]*[.\/]/.test(text)) return { s: name.slice(0, -10) + text, root: true };
+    // index.html? 링크도 같은 꼴이 되므로, = 가 있으면 값(user.name=kim)으로 봄
+    if (!m[1] && /(^|\/)index\.html$/.test(name) && /^[^?#&=]*[.\/][^?#=]*(?:[?#]|$)/.test(text)) return { s: name.slice(0, -10) + text, root: true };
     return { s: name + '?' + (m[1] ? m[1].slice(0, -1) + text : text.replace(/^\?/, '')), root: true };
   }
   // 페이지 링크와, 앱이 location.pathname 으로 만든 단일 파일 자신의 주소를 절대 주소로. 그 밖은 그대로
   function absoluteSelf(s, ctx) {
     var self = ctx.self ? tryUrl(ctx.self) : null;
+    if (ctx.framed && /^srcdoc(?=[?#]|$)/.test(s)) return ctx.self + s.slice(6); // srcdoc 틀 안의 location.pathname
     return self && (isBuiltPageLink(s) || s.split(/[?#]/)[0] === self.pathname) ? tryUrl(s, ctx.self).href : s;
   }
   // 절대 주소를 가상 루트 기준(root) 또는 페이지 기준 상대 글로. {s, root, alt} 또는 null.
@@ -269,7 +276,7 @@
     return stripQuery(abs.href) === ctx.self ? ownPage(abs, ctx) : fileRelative(abs, ctx);
   }
   function fileRelative(abs, ctx) {
-    if (abs.protocol !== 'file:' || !ctx.dir) return null;
+    if (!ctx.dir || (abs.protocol !== 'file:' && !ctx.framed)) return null;
     var rel = relFromDir(abs, ctx.dir);
     if (rel === null) return null;
     return { s: rel, root: false, alt: abs.pathname.replace(/^\/[A-Za-z]:(?=\/)/, '') + tailOf(abs) };
@@ -280,21 +287,21 @@
     var raw = u.pathname.slice(1);
     return { path: safeDecode(raw), rawPath: raw, query: u.search.slice(1), hash: u.href.slice(stripHash(u).length) };
   }
-  // 주소를 가상 경로로. ctx: {vroot, page, base, entry, pages, dir, self}. 가상이 아니면 null. 후보 2 가 다르면 alt 에 둠
+  // 주소를 가상 경로로. ctx: {vroot, page, base, entry, pages, dir, self, framed}. 가상이 아니면 null. 다른 후보가 있으면 alt 에 둠
   function normalizeVirtual(ref, ctx) {
     var s = absoluteSelf(String(ref), ctx);
     var base = VBASE + encPath(ctx.base === undefined ? ctx.page || '' : ctx.base);
-    var alt = null;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) {
-      var rel = absToRelative(s, ctx);
-      if (!rel) return null;
-      s = rel.s;
-      if (rel.root) base = VBASE;
-      if (rel.alt) alt = rel.alt;
-    }
-    var v = parseVirtual(s, base);
-    var a = v && alt !== null ? parseVirtual(alt, VBASE) : null;
-    if (a && a.path !== v.path) v.alt = a;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) return parseVirtual(s, base);
+    var rel = absToRelative(s, ctx);
+    if (!rel) return null;
+    return withAlt(parseVirtual(rel.s, rel.root ? VBASE : base), rel.alt ? parseVirtual(rel.alt, VBASE) : null);
+  }
+  // 후보 1(v)과 후보 2(a). 드라이브 맨 위(a 의 경로가 빈 글)는 앱이 / 로 적은 것으로 보고 앞에 둠.
+  // 단일 파일이 얕은 폴더에 있으면 / 와 ../ 가 같은 주소가 됨
+  function withAlt(v, a) {
+    if (!v || !a || a.path === v.path) return v;
+    if (a.path === '') { a.alt = v; return a; }
+    v.alt = a;
     return v;
   }
 
@@ -396,20 +403,37 @@
       return hex ? String.fromCodePoint(n > 0 && n < 0xD800 || n > 0xDFFF && n < 0x110000 ? n : 0xFFFD) : c || '';
     });
   }
-  // CSS 글의 토큰마다 fn(글, 주소, 자리). 주소는 url() 만 있고 역슬래시를 푼 값. fn 이 null 이면 그대로
+  // 토큰 사이의 글을 차례로 주면, 거기까지 열린 괄호 가운데 맨 안쪽이 image-set( 인지 돌려줌
+  function imageSetScanner() {
+    var open = [];
+    return function (gap) {
+      gap.replace(/([\w-]{0,20})\(|[);{}]/g, function (m, name) {
+        if (m === ')') open.pop();
+        else if (name === undefined) open = [];
+        else open.push(/^(-webkit-)?image-set$/i.test(name));
+      });
+      return !!open[open.length - 1];
+    };
+  }
+  // CSS 글의 토큰마다 fn(글, 주소, 자리). 주소는 url() 과 image-set 바로 안의 따옴표 글에만 있고 역슬래시를 푼 값. fn 이 null 이면 그대로
   function mapCssTokens(text, fn) {
-    return String(text).replace(CSS_TOKEN_RE, function (m, dq, sq, bare, at) {
-      var ref = [dq, sq, bare].find(function (v) { return v !== undefined; });
+    var s = String(text);
+    var inSet = /image-set\(/i.test(s) ? imageSetScanner() : null;
+    var pos = 0;
+    return s.replace(CSS_TOKEN_RE, function (m, dq, sq, bare, at) {
+      var set = inSet && inSet(s.slice(pos, at)) ? /^(["'])([\s\S]*)\1$/.exec(m) : null;
+      pos = at + m.length;
+      var ref = [dq, sq, bare, set ? set[2] : undefined].find(function (v) { return v !== undefined; });
       var n = fn(m, ref === undefined ? ref : cssUnescape(ref), at);
       return n === null || n === undefined ? m : n;
     });
   }
-  // CSS 글 안 url() 을 fn 결과로. fn 이 null 이면 그대로. 주석과 문자열 안은 건너뜀
+  // CSS 글 안 url() 과 image-set 의 따옴표 주소를 fn 결과로(url() 로 적음). fn 이 null 이면 그대로. 주석과 문자열 안은 건너뜀
   function mapCssUrls(text, fn) {
     return mapCssTokens(text, function (m, ref) {
       var n = ref === undefined ? null : fn(ref);
       if (n === null || n === undefined) return null;
-      var q = /^url\(\s*(['"]?)/i.exec(m)[1];
+      var q = /^(?:url\(\s*)?(['"]?)/i.exec(m)[1];
       if (/['()\s]/.test(n)) q = '"';
       return 'url(' + q + String(n).replace(/["\\\n]/g, encodeURIComponent) + q + ')';
     });
@@ -454,8 +478,8 @@
     var dir = fileUrl.slice(0, fileUrl.lastIndexOf('/') + 1);
     var mock = config.mock || {};
     var st = {
-      win: win, cfg: config, files: files || Object.create(null), design: Object.create(null), blobs: Object.create(null),
-      fileUrl: fileUrl, dir: dir, vroot: dir + '.mock-vroot/', pagePath: config.entry,
+      win: win, cfg: config, files: files || Object.create(null), tpls: Object.create(null), design: Object.create(null), blobs: Object.create(null),
+      fileUrl: fileUrl, home: fileUrl, dir: dir, vroot: dir + '.mock-vroot/', pagePath: config.entry,
       blobPaths: Object.create(null), refs: new win.WeakMap(), docs: new win.WeakMap(), filled: new win.WeakMap(),
       table: routeTable(mock), seqCount: Object.create(null), recalls: Object.create(null),
       prefixes: apiPrefixesOf(mock), missStatus: mock.missStatus || 404,
@@ -468,8 +492,10 @@
   }
   function canonPath(p) { var u = tryUrl(String(p || '/'), VBASE); return u ? u.pathname : String(p); }
   function ctxOf(st, base) {
-    return { vroot: st.vroot, page: base === undefined ? st.pagePath : base, base: base === undefined ? st.base : base, entry: st.cfg.entry, pages: st.cfg.pages, dir: st.dir, self: st.fileUrl };
+    return { vroot: st.vroot, page: base === undefined ? st.pagePath : base, base: base === undefined ? st.base : base, entry: st.cfg.entry, pages: st.cfg.pages, dir: st.dir, self: st.fileUrl, framed: isFramed(st) };
   }
+  // 다른 페이지의 srcdoc 안인지(머리 주석)
+  function isFramed(st) { return st.home !== st.fileUrl; }
   function pageUrl(st) { return virtualPageUrl(st.vroot, st.pagePath, st.win.location.search, st.win.location.hash); }
   // 상대 주소의 기준 경로. 페이지에 base 요소가 있었으면 그 경로
   function baseUrl(st) { return st.vroot + encPath(st.base === undefined ? st.pagePath : st.base); }
@@ -526,6 +552,16 @@
     if (!f) return null;
     return f.enc === 'base64' ? b64bytes(st.win, f.text) : unescapeText(f.text);
   }
+  // 앱이 읽는 페이지의 원래 글. 페이지 틀에서 빌드가 바꾼 태그를 되돌림
+  function pageSource(st, p) {
+    var t = unescapeText(st.tpls[p].textContent);
+    var at = 0;
+    return ((st.cfg.pageEdits || {})[p] || []).map(function (e) {
+      var head = t.slice(at, e[0]);
+      at = e[0] + e[1];
+      return head + e[2];
+    }).join('') + t.slice(at);
+  }
   function blobUrl(st, body, type) { return st.win.URL.createObjectURL(new st.win.Blob([body], { type: type })); }
   function cssImportsOf(st, p) { return (st.cfg.cssImports || {})[p] || []; }
   // 디자인 블록이 된 CSS 의 글. 자료 블록과 @import 로 가져온 블록은 꺼져 있을 수 있어 앞에서 함께 부름
@@ -578,7 +614,19 @@
   function missedUrl(st, tag, v) {
     var abs = virtualAbs(st, v) + v.hash;
     if (tag !== 'a') recordFileMiss(st, abs);
-    return abs;
+    return withBraces(st, abs);
+  }
+  // 없는 주소의 틀 자리({n}, {{이름}})는 글 그대로 둠. 앱이 innerHTML 로 읽어 채움
+  function withBraces(st, abs) {
+    var text = st.vroot + abs.slice(st.vroot.length).replace(/(?:%7B)+[^\/]*?(?:%7D)+/gi, safeDecode);
+    var u = text === abs ? null : tryUrl(text);
+    return u && u.href === abs ? text : abs;
+  }
+  // 틀 자리({{주소}})에 앱이 https:, data:, / 로 시작하는 주소를 채웠으면 앞에 붙인 가상 폴더를 뗌
+  function filledRef(st, s) {
+    var dir = baseUrl(st).replace(/[^\/]*$/, '');
+    var rest = s.indexOf(dir) === 0 ? s.slice(dir.length) : '';
+    return /^(\/|[a-z][a-z0-9+.-]*:)/i.test(rest) ? rest : s;
   }
   // @import 뒤의 따옴표 글도 주소임(@import "a.css")
   function mapImports(st, text, base) {
@@ -593,7 +641,7 @@
   function mapCss(st, text, base) {
     var t = String(text);
     if (/@import/i.test(t)) t = mapImports(st, t, base);
-    if (!/url\(/i.test(t)) return t;
+    if (!/url\(|image-set\(/i.test(t)) return t;
     return mapCssUrls(t, function (ref) {
       var n = mapUrl(st, 'css', ref, base);
       return n === ref ? null : n;
@@ -694,7 +742,7 @@
   }
   function fixStyleText(st, el, late) {
     var t = el.textContent;
-    if (!/url\(|@import/i.test(t)) return;
+    if (!/url\(|image-set\(|@import/i.test(t)) return;
     var n = mapCss(st, t);
     if (n === t) return;
     el.textContent = n;
@@ -707,7 +755,7 @@
     // 이미 바꾼 값을 다시 쓰면 그 변경을 observer 가 또 받아 끝없이 돎
     if (v && (hasFile(st, v.path) || virtualAbs(st, v) !== src)) setScriptSrc(st, el, src);
   }
-  // SVG image, use 의 href 와 xlink:href
+  // SVG image, use, feImage 의 href 와 xlink:href
   function fixSvg(st, el, late) {
     if (!SVG_HREF[el.localName]) return;
     fixAttr(st, el, 'svg', 'href', late);
@@ -747,14 +795,22 @@
     var s = String(url);
     var m = upper(method);
     if (PASS_REQ.test(s)) return PASS;
-    var v = toVirtual(st, s, m);
+    var v = toVirtual(st, s, m) || ownVirtual(st, s);
     return v ? resolveVirtualReq(st, m, v) : resolveOtherReq(st, m, s);
+  }
+  // 앱이 읽는 a.href(?__mp=)와 location.href 를 그 페이지의 가상 경로로
+  function ownVirtual(st, s) {
+    var u = tryUrl(s, st.fileUrl);
+    return u && isOwnUrl(st, u.href) ? parseVirtual(encPath(pageFromLocation(u.search, st.cfg)) + '?' + stripPageParam(u.search), VBASE) : null;
   }
   function resolveVirtualReq(st, m, v) {
     var url = virtualAbs(st, v);
     if ((m === 'GET' || m === 'HEAD') && hasFile(st, v.path)) return { type: 'vfs', path: v.path, url: url };
     var r = lookupRoute(st.table, m, '/' + v.rawPath, v.query, st.table.pageOrigin);
-    return r ? routeAnswer(r, url) : { type: 'native', url: url, kind: classifyMiss('/' + v.rawPath, st.prefixes) };
+    if (r) return routeAnswer(r, url);
+    var page = m === 'GET' || m === 'HEAD' ? pageOf(st, v) : null;
+    if (page !== null && hasOwn(st.tpls, page)) return { type: 'vfs', path: page, url: url };
+    return { type: 'native', url: url, kind: classifyMiss('/' + v.rawPath, st.prefixes) };
   }
   // 가상이 아닌 주소(다른 host 의 file:, http(s):). 단일 파일과 같은 origin 이면 페이지의 것으로 봄.
   function resolveOtherReq(st, m, s) {
@@ -770,7 +826,7 @@
   function takeAnswer(st, ans, method) {
     if (ans.type === 'vfs') {
       st.stats.vfsHits++;
-      return { status: 200, headers: { 'content-type': mimeOf(ans.path) }, body: fileBody(st, ans.path) };
+      return { status: 200, headers: { 'content-type': mimeOf(ans.path) }, body: hasFile(st, ans.path) ? fileBody(st, ans.path) : pageSource(st, ans.path) };
     }
     if (ans.type === 'route') return takeRoute(st, ans);
     if (ans.kind === 'file') recordFileMiss(st, ans.url, method);
@@ -880,16 +936,40 @@
     if (name === 'readyState') return f.state;
     if (name === 'status') return ready ? status : 0;
     if (name === 'statusText') return ready && status === 200 ? 'OK' : '';
-    if (name === 'responseURL') return ready ? stripHash(f.ans.url) : '';
-    return null;
+    return ready ? stripHash(f.ans.url) : '';
   }
   // response 는 responseType 에 맞춰. 끝나기 전에는 빈 값
   function typedBody(st, spec, rt, text) {
     var body = spec.body;
     if (rt === 'json') { try { return JSON.parse(text); } catch (e) { return null; } }
     if (rt === 'arraybuffer') return typeof body === 'string' ? new st.win.TextEncoder().encode(body).buffer : body.slice().buffer;
-    if (rt === 'blob') return new st.win.Blob([body], { type: spec.headers['content-type'] || '' });
-    return rt === 'document' ? null : text;
+    return rt === 'blob' ? new st.win.Blob([body], { type: spec.headers['content-type'] || '' }) : text;
+  }
+  // 문서로 읽을 글. 바이트의 인코딩은 응답 형식, XML 선언, meta 차례로 봄
+  function documentText(win, body, type) {
+    if (typeof body === 'string') return body.replace(/^\uFEFF/, '');
+    var head = String.fromCharCode.apply(null, body.subarray(0, 1024));
+    var m = /charset\s*=\s*["']?([\w-]+)/i.exec(type) || /^<\?xml[^>]*?encoding\s*=\s*["']([\w-]+)/i.exec(head) || /<meta[^>]*?charset\s*=\s*["']?([\w-]+)/i.exec(head);
+    try { return new win.TextDecoder(m ? m[1] : 'utf-8').decode(body); } catch (e) { return bodyText(win, body); }
+  }
+  // 답의 문서. 형식이 없으면 XML 로 읽음. HTML 은 responseType 이 document 일 때만. XML 과 HTML 이 아니거나 깨진 XML 이면 null
+  function parseDocument(st, f, rt) {
+    var type = f.mime || headerOf(f, 'content-type') || 'text/xml';
+    var mime = type.split(';')[0].trim().toLowerCase();
+    var html = mime === 'text/html';
+    if (html ? rt !== 'document' : !/^(text|application)\/xml$|\+xml$/.test(mime)) return null;
+    var as = /^(text\/html|text\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(mime) ? mime : 'application/xml';
+    var doc = new st.win.DOMParser().parseFromString(documentText(st.win, f.spec.body, type), as);
+    if (as !== mime) Object.defineProperty(doc, 'contentType', { configurable: true, value: mime });
+    return !html && doc.getElementsByTagNameNS('*', 'parsererror').length ? null : doc;
+  }
+  // 같은 답은 같은 문서. responseType 이 문서나 빈 글이 아니면 responseXML 은 브라우저처럼 던짐
+  function xhrDocument(st, xhr, f, name) {
+    var rt = xhr.responseType;
+    if (name === 'responseXML' && rt !== '' && rt !== 'document') throw new st.win.DOMException('responseType 이 문서가 아님', 'InvalidStateError');
+    if (f.state !== 4 || !f.spec || f.aborted || f.spec.status === 0) return null;
+    if (f.doc === undefined) f.doc = parseDocument(st, f, rt);
+    return f.doc;
   }
   function xhrBody(st, xhr, f, name) {
     var done = f.state === 4 && !!f.spec;
@@ -899,6 +979,7 @@
     return done ? typedBody(st, f.spec, rt, text) : null;
   }
   function xhrValue(st, xhr, f, name) {
+    if (name === 'responseXML' || (name === 'response' && xhr.responseType === 'document')) return xhrDocument(st, xhr, f, name);
     return name === 'responseText' || name === 'response' ? xhrBody(st, xhr, f, name) : xhrMeta(f, name);
   }
   function fireXhr(st, xhr, type) {
@@ -958,12 +1039,13 @@
       fireXhr(st, this, 'readystatechange');
     };
   }
-  function xhrSend(st, o, fakes) {
+  function xhrSend(st, o, fakes, mimes) {
     return function () {
       var f = fakes.get(this);
       if (!f) return o.send.apply(this, arguments);
       var xhr = this;
       f.spec = takeAnswer(st, f.ans, f.method);
+      f.mime = mimes.get(this);
       fireXhr(st, xhr, 'loadstart');
       if (!f.async) { finishFake(st, xhr, f); return; }
       answerLater(st, f.spec, function () { finishFake(st, xhr, f); });
@@ -974,13 +1056,17 @@
     if (!X) return;
     var P = X.prototype;
     var fakes = new st.win.WeakMap();
+    var mimes = new st.win.WeakMap(); // overrideMimeType 의 값. open 보다 먼저 부를 수 있음
     var o = {};
     ['open', 'send', 'setRequestHeader', 'abort', 'getResponseHeader', 'getAllResponseHeaders', 'overrideMimeType']
       .forEach(function (n) { o[n] = P[n]; });
     P.open = xhrOpen(st, o, fakes);
-    P.send = xhrSend(st, o, fakes);
+    P.send = xhrSend(st, o, fakes, mimes);
     P.setRequestHeader = function () { if (!fakes.get(this)) return o.setRequestHeader.apply(this, arguments); };
-    P.overrideMimeType = function () { if (!fakes.get(this)) return o.overrideMimeType.apply(this, arguments); };
+    P.overrideMimeType = function (mime) {
+      mimes.set(this, String(mime));
+      if (!fakes.get(this)) return o.overrideMimeType.apply(this, arguments);
+    };
     P.getResponseHeader = function (n) { var f = fakes.get(this); return f ? headerOf(f, n) : o.getResponseHeader.apply(this, arguments); };
     P.getAllResponseHeaders = function () { var f = fakes.get(this); return f ? allHeaders(f) : o.getAllResponseHeaders.apply(this, arguments); };
     P.abort = function () {
@@ -1185,13 +1271,20 @@
         var k = all ? arguments.length : Math.min(1, arguments.length);
         // 가져온 뒤 앱이 주소를 채울 수 있어, 모르는 주소는 화면에 넣을 때 놓친 파일로 셈
         st.quiet = n === 'importNode' || n === 'adoptNode';
-        for (var i = 0; i < k; i++) fixTree(st, arguments[i], false);
+        var a = n === 'importNode' ? copyFirst(arguments) : arguments;
+        for (var i = 0; i < k; i++) fixTree(st, a[i], false);
         st.quiet = false;
-        var out = orig.apply(this, arguments);
+        var out = orig.apply(this, a);
         adoptFrames(st);
         return out;
       };
     });
+  }
+  // importNode 의 원본(template 등)은 앱이 다시 읽으므로 사본을 고쳐 가져옴. 화면이 있는 문서의 요소는 이미 고쳐져 있음
+  function copyFirst(args) {
+    var a = Array.from(args);
+    if (a[0] && a[0].ownerDocument && !a[0].ownerDocument.defaultView) a[0] = a[0].cloneNode(!!a[1]);
+    return a;
   }
   function patchInsert(st) {
     var win = st.win;
@@ -1258,7 +1351,7 @@
     var v = toVirtual(st, s);
     if (!v) return null;
     var page = pageOf(st, v);
-    if (page !== null) return { url: st.fileUrl + pageLink(page, v.query, v.hash), miss: false };
+    if (page !== null) return { url: st.home + pageLink(page, v.query, v.hash), miss: false };
     if (hasFile(st, v.path)) return { url: asset(st, v.path) + v.hash, miss: false };
     return { url: virtualAbs(st, v) + v.hash, miss: true };
   }
@@ -1315,11 +1408,28 @@
       return real ? wrapWindow(st, real) : real;
     };
   }
-  // 바꿀 이동인지. 뒤로/앞으로, 다시 읽기, 문서 안 이동(조각, pushState), 내려받기, 가상이 아닌 주소는 그대로 둠
-  function navTarget(st, e) {
+  // 볼 이동인지. 뒤로/앞으로, 다시 읽기, 문서 안 이동(조각, pushState), 내려받기는 그대로 둠
+  function leavesPage(e) {
     var t = e.navigationType;
-    if (t === 'traverse' || t === 'reload' || e.hashChange || e.destination.sameDocument || typeof e.downloadRequest === 'string') return false;
-    return !!toVirtual(st, e.destination.url);
+    return t !== 'traverse' && t !== 'reload' && !e.hashChange && !e.destination.sameDocument && typeof e.downloadRequest !== 'string';
+  }
+  // srcdoc 틀 안의 이동 주소를 단일 파일의 주소로. # 만 적은 링크는 바깥 페이지의 주소에 # 을 붙인 것으로 옴
+  function inFile(st, x) {
+    if (!isFramed(st)) return x;
+    var s = String(x);
+    if (stripHash(s) === st.frameBase) s = stripHash(st.win.location.href) + s.slice(stripHash(s).length);
+    // 뒤의 것은 location.pathname(srcdoc)을 바깥 페이지의 폴더에서 푼 주소
+    var own = [st.home, st.dir + 'srcdoc'].filter(function (h) { return stripQuery(s) === h; })[0];
+    return own ? st.fileUrl + s.slice(own.length) : s;
+  }
+  // 단일 파일 안 이동의 실제 주소. 지금 페이지의 조각만 다르면 지금 주소에 조각만 바꿈(__mp 가 붙고 빠진 차이로 새로 읽지 않음)
+  function ownMove(st, x) {
+    var u = tryUrl(inFile(st, x));
+    if (!u || !isOwnUrl(st, u.href)) return x;
+    var here = st.win.location;
+    var tail = tailOf(u);
+    if (tail.indexOf('#') < 0 || pageFromLocation(u.search, st.cfg) !== st.pagePath || stripPageParam(u.search) !== stripPageParam(here.search)) return st.home + tail;
+    return stripHash(here.href) + tail.slice(tail.indexOf('#'));
   }
   function patchNavigate(st) {
     var nav = st.win.navigation;
@@ -1329,18 +1439,19 @@
     nav.addEventListener('navigate', function (e) {
       var pass = letGo;
       letGo = false;
-      if (pass || !navTarget(st, e)) return;
-      var url = e.destination.url;
+      if (pass || !leavesPage(e)) return;
+      var url = inFile(st, e.destination.url);
       var how = upper(e.navigationType);
-      var m = navUrl(st, how, url);
-      if (m === url) return;
+      var n = navUrl(st, how, url);
+      var m = ownMove(st, n);
+      if (m === e.destination.url) return;
       if (!e.cancelable) { record(st, st.misses, 'nav', how, url, { cancelable: false }); return; }
       e.preventDefault();
-      if (m === st.win.location.href && isOwnUrl(st, url) && !hasPageParam(tryUrl(url).search)) {
+      if (n === st.win.location.href && isOwnUrl(st, url) && !hasPageParam(tryUrl(url).search)) {
         // __mp 를 붙인 주소에서 같은 query 로 다시 가려는 것. 또 붙이면 주소를 자기 상태에 맞추는 앱이 끝없이 돎
         letGo = true;
         notePage(st, true);
-        st.win.location.replace(url);
+        st.win.location.replace(st.home + url.slice(st.fileUrl.length));
         return;
       }
       if (e.navigationType === 'replace') st.win.location.replace(m); else st.win.location.assign(m);
@@ -1350,16 +1461,25 @@
   function staysHere(win, target) {
     return !target || /^_self$/i.test(target) || target === win.name || (win.parent === win && /^_(parent|top)$/i.test(target));
   }
-  // 다른 창으로 보내는 GET form 은 navigate 가 오지 않아, 제출하는 동안만 주소와 __mp(값으로 보냄)를 맞춤.
-  // 되돌리는 함수를 돌려줌
+  // form 의 action 이 여는 페이지. 빈 action 은 base 가 아니라 지금 페이지. 페이지가 아니면 null
+  function formPage(st, action) {
+    if (!action) return st.pagePath;
+    var v = toVirtual(st, action);
+    return v ? pageOf(st, v) : linkPage(st, action);
+  }
+  // 링크에서 읽은 페이지 주소(?__mp=)의 페이지. 그 꼴이 아니면 null
+  function linkPage(st, action) {
+    var u = tryUrl(action, st.fileUrl);
+    return u && isOwnUrl(st, u.href) && hasPageParam(u.search) ? pageFromLocation(u.search, st.cfg) : null;
+  }
+  // GET form 은 action 의 query 를 버림. 다른 창으로 보내면 navigate 가 오지 않고, 이 창이면 action 의 __mp 만 없어지므로
+  // 제출하는 동안만 주소와 __mp(값으로 보냄)를 맞춤. 되돌리는 함수를 돌려줌
   function aimForm(st, form, button) {
     var g = st.native.getAttribute;
     var from = function (n) { return button && g.call(button, 'form' + n) !== null ? [button, 'form' + n] : [form, n]; };
     var read = function (n) { var f = from(n); return g.call(f[0], f[1]) || ''; };
     var action = read('action');
-    if (upper(read('method')) !== 'GET' || staysHere(st.win, read('target')) || (!action && st.pagePath === st.cfg.entry)) return function () {};
-    var v = isBuiltPageLink(action) ? { path: pageFromLocation(action.split('#')[0], st.cfg) } : toVirtual(st, action);
-    var page = v && pageOf(st, v);
+    var page = needsAim(st, read('method'), read('target'), action) ? formPage(st, action) : null;
     if (!page) return function () {};
     var at = from('action');
     var add = function (e) { e.formData.append(PAGE_PARAM, page); };
@@ -1369,6 +1489,11 @@
       form.removeEventListener('formdata', add);
       if (action) st.native.setAttribute.call(at[0], at[1], action);
     };
+  }
+  function needsAim(st, method, target, action) {
+    if (upper(method) !== 'GET') return false;
+    if (staysHere(st.win, target)) return /[?&]__mp=/.test(action);
+    return !!action || st.pagePath !== st.cfg.entry;
   }
   function patchForms(st) {
     var win = st.win;
@@ -1389,8 +1514,10 @@
   function isOwnUrl(st, u) { return stripQuery(u) === st.fileUrl; }
   // pushState, replaceState 의 주소에도 지금 페이지를 붙임. 방금 준 주소를 또 요구하면 앱이 쓴 그대로 둠
   function keepPage(st, url) {
-    var u = tryUrl(url, st.win.location.href);
-    var m = u && isOwnUrl(st, u.href) ? mapNav(st, u.href) : null;
+    var u = tryUrl(url, inFile(st, st.win.location.href));
+    if (!u || !isOwnUrl(st, inFile(st, u.href))) return url;
+    if (isFramed(st)) return stripHash(st.win.location.href) + u.hash; // 브라우저가 about:srcdoc 의 query 를 못 바꾸게 함
+    var m = mapNav(st, u.href);
     if (m === null || (m === st.kept && m === st.win.location.href)) return url;
     st.kept = m;
     return m;
@@ -1501,14 +1628,14 @@
       });
     });
   }
-  var URL_HINT = /(?:src(?:set|doc)?|href|poster|data)\s*=|url\(|@import/i;
+  var URL_HINT = /(?:src(?:set|doc)?|href|poster|data)\s*=|url\(|image-set\(|@import/i;
   // 안이 글인 요소. 그 내용은 태그로 보지 않음
-  var RAW_TAGS = '(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)';
+  var RAW_TAGS = '(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript|plaintext)';
   var RAW_TEXT_RE = new RegExp('^' + RAW_TAGS + '$', 'i');
   // 주석 또는 태그. 묶음: 이름, 안이 글인 요소의 이름과 내용, 속성부터 > 까지. \3 은 그 내용만큼 나아감(없으면 0글자).
-  // 되돌아가는 자리가 없어 긴 글에서 멎지 않음
+  // 되돌아가는 자리가 없어 긴 글에서 멎지 않음. plaintext 는 닫는 태그가 없어 끝까지 글
   var REST = '(?:[^>=]+|=\\s*(?:"[^"]*(?:"|$)|\'[^\']*(?:\'|$))?)*(?:>|$)';
-  var TAG_RE = new RegExp(LT + '(?:!--[\\s\\S]*?(?:-->|$)|(' + RAW_TAGS + '(?=(?=[\\s/>])' + REST + '([\\s\\S]*?)(?:' + LT + '/\\2|$))|/?[a-z][^\\s/>]*)(' + REST + ')\\3)', 'gi');
+  var TAG_RE = new RegExp(LT + '(?:!--[\\s\\S]*?(?:-->|$)|(' + RAW_TAGS + '(?=(?=[\\s/>])' + REST + '([\\s\\S]*?)(?:' + LT + '/(?!plaintext)\\2|$))|/?[a-z][^\\s/>]*)(' + REST + ')\\3)', 'gi');
   // 속성 하나. 값이 없는 것도 한 번에 읽음
   var ATTR_RE = /([^\s\/>=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>][^\s>]*))?/g;
   // 속성 값의 문자 참조. 요소 내용과 규칙이 달라(&copy=1) 속성으로 읽음. 감싼 innerHTML 을 다시 부르지 않음
@@ -1522,6 +1649,10 @@
   function holdsUrl(tag, n) {
     return n === 'style' || isUrlAttr(tag, n) || (tag === 'script' && n === 'src') || (hasOwn(SVG_HREF, tag) && /^(xlink:)?href$/.test(n));
   }
+  // 원래 글을 따로 남기지 않아도 되는지. 앱이 innerHTML 로 읽은 글에는 남긴 글이 이미 있음
+  function keepsRaw(st, attrs, n, raw, val) {
+    return isBuiltPageLink(val) || attrs.indexOf('data-mock-raw-' + n + '=') >= 0 || unmapAttr(st, n, val) === raw;
+  }
   // live 면 바꾼 주소에서 되돌릴 수 없는 원래 글(./a.png, /a.png, style)을 자리표로 남김
   function mapWrittenAttrs(st, tag, attrs, live) {
     var seen = {}; // 같은 속성이 또 있으면 브라우저는 앞의 것만 씀
@@ -1529,11 +1660,12 @@
       var n = name.toLowerCase();
       if (!value || seen[n] || !holdsUrl(tag, n)) return m;
       seen[n] = 1;
-      var raw = decodeAttr(st, value);
+      var text = decodeAttr(st, value);
+      var raw = filledRef(st, text);
       var val = mapAttr(st, tag, n, raw);
-      if (val === raw) return m;
+      if (val === text) return m;
       var out = name + '="' + escapeAttr(val) + '"';
-      return !live || isBuiltPageLink(val) || unmapAttr(st, n, val) === raw ? out : out + ' data-mock-raw-' + n + '="' + escapeAttr(raw) + '"';
+      return !live || keepsRaw(st, attrs, n, raw, val) ? out : out + ' data-mock-raw-' + n + '="' + escapeAttr(raw) + '"';
     });
   }
   // template 을 여는 태그면 1, 닫는 태그면 -1. 섀도 나무가 되는 것은 바로 쓰이므로 세지 않음
@@ -1609,11 +1741,6 @@
     mark.parentNode.removeChild(mark);
     for (var k = 0; k < all.length; k++) all[k].disabled = on.indexOf(all[k]) < 0 || alt.indexOf(all[k]) >= 0;
   }
-  function pageTemplate(doc, p) {
-    var t = doc.querySelectorAll('script[type="text/x-mock-page"]');
-    for (var i = 0; i < t.length; i++) if (t[i].getAttribute('data-path') === p) return unescapeText(t[i].textContent);
-    return null;
-  }
   function hasPlaceholder(el) {
     var at = el.attributes;
     for (var i = 0; i < at.length; i++) if (at[i].name.indexOf('data-mock-') === 0) return true;
@@ -1678,9 +1805,8 @@
     var page = st.cfg.pages[st.pagePath] || {};
     arrangeBlocks(doc, 'style[data-src]:not([data-role])', page.css);
     arrangeBlocks(doc, 'style[data-role="mock-assets"][data-src]', page.css);
-    var tpl = pageTemplate(doc, st.pagePath);
-    if (tpl === null) throw new Error('mock-runtime: 페이지 틀 없음 ' + st.pagePath);
-    var d = new st.win.DOMParser().parseFromString(tpl, 'text/html');
+    if (!hasOwn(st.tpls, st.pagePath)) throw new Error('mock-runtime: 페이지 틀 없음 ' + st.pagePath);
+    var d = new st.win.DOMParser().parseFromString(unescapeText(st.tpls[st.pagePath].textContent), 'text/html');
     var ha = d.documentElement.attributes;
     for (var i = 0; i < ha.length; i++) st.native.setAttribute.call(doc.documentElement, ha[i].name, ha[i].value);
     doc.title = d.title;
@@ -1709,15 +1835,30 @@
       return hasOwn(st.design, st.blobPaths[s.href]) && !s.disabled && (!s.media.mediaText || win.matchMedia(s.media.mediaText).matches);
     }).map(function (s) { var p = st.blobPaths[s.href]; return { sheet: s, blocks: cssImportsOf(st, p).concat(p) }; });
   }
+  // 주소를 푸는 기준. srcdoc 과 빈 창에 쓴 문서의 기준은 부모 문서의 주소
+  function baseHref(win) {
+    var h = win.location.href;
+    if (!/^about:/.test(h)) return h;
+    return /^(file|https?):/.test(win.document.baseURI) ? win.document.baseURI : 'file:///mock.html';
+  }
+  // 내장 파일(file)이나 페이지 틀(page) 블록의 요소. 경로 -> 요소
+  function blocksOf(doc, kind) {
+    var out = Object.create(null);
+    var list = doc.querySelectorAll('script[type="text/x-mock-' + kind + '"]');
+    for (var i = 0; i < list.length; i++) out[list[i].getAttribute('data-path')] = list[i];
+    return out;
+  }
   function stateFromDocument(win) {
     var doc = win.document;
     var cfgEl = doc.getElementById('mock-config');
     if (!cfgEl) throw new Error('mock-runtime: 설정 블록 없음');
     var cfg = JSON.parse(unescapeText(cfgEl.textContent));
-    var files = Object.create(null);
-    var list = doc.querySelectorAll('script[type="text/x-mock-file"]');
-    for (var i = 0; i < list.length; i++) files[list[i].getAttribute('data-path')] = list[i];
-    var st = createState(win, cfg, files, win.location.href);
+    var st = createState(win, cfg, blocksOf(doc, 'file'), baseHref(win));
+    st.tpls = blocksOf(doc, 'page');
+    if (/^about:srcdoc/.test(win.location.href)) {
+      st.home = stripQuery(win.location.href);
+      st.frameBase = stripHash(doc.baseURI);
+    }
     st.design = designOf(doc);
     st.pagePath = bootPage(win, cfg);
     st.base = (cfg.pages[st.pagePath] || {}).base;

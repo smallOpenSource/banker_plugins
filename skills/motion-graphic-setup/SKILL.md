@@ -167,6 +167,24 @@ hf doctor
 - `doctor`: Node·ffmpeg·설치된 스킬 등 실행 환경을 종합 진단한다.
 - 오프라인에서 쓰려면: 전역이나 프로젝트에 깔린 것이 없으면 `npx hyperframes` 는 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패한다. 네트워크가 되는 곳에서 `npm i -g hyperframes@<판>` 으로 깔아 두고 `hyperframes <명령>` 을 직접 부른다. 0단계 확인이 오프라인이면 `npx` 를 쓰지 않고, 네트워크가 필요한 `init` 의 최신 확인과 `skills update` 는 "오프라인이라 설치하지 않음" 으로 보고한다.
 
+### Windows: chrome-headless-shell 을 먼저 마련
+Windows 에서는 `doctor` 와 첫 스냅숏보다 먼저 한다(전역 설치가 없으면 `npx hyperframes ...`).
+```powershell
+hyperframes browser ensure   # 없으면 chrome-headless-shell 을 받음
+hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
+```
+- 까닭: 전체판 Chrome(153 이상)은 새 프로필로 뜰 때마다 빈 암호로 Windows 로그온을 해 봐서 실패(보안 로그 4625)를 1건 남긴다. 잠금 정책이 있는 PC 는 스냅숏을 되풀이하다 계정이 잠길 수 있다. `chrome-headless-shell` 은 남기지 않는다.
+- `HYPERFRAMES_BROWSER_PATH`(다른 이름 `PRODUCER_HEADLESS_SHELL_PATH`)에 전체판 `chrome.exe` 를 주지 않는다. hyperframes 의 오류 안내가 그렇게 하라고 하면 바로 따르지 말고, 사용자에게 위 까닭을 알려 정하게 한다.
+- hyperframes 가 브라우저를 찾는 순서(0.8.216 코드로 확인)
+
+  | 명령 | 순서 |
+  |---|---|
+  | `snapshot`, `check` | 위 환경 변수, `~/.cache/hyperframes/chrome` 의 headless shell, `~/.cache/puppeteer/chrome-headless-shell`, **설치된 전체판 Chrome**, 내려받기 |
+  | `render`, `browser ensure` | 위 환경 변수, `~/.cache/hyperframes/chrome` 의 headless shell, 내려받기 |
+
+- 오프라인이면 `browser ensure` 는 받지 못하고 실패한다. 미리 받아 둔 `chrome-headless-shell.exe` 의 절대 경로를 `HYPERFRAMES_BROWSER_PATH` 로 준다. 그것도 없으면 "오프라인이라 chrome-headless-shell 을 마련하지 못함" 으로 보고하고 스냅숏으로 넘어가지 않는다.
+- hyperframes 를 Windows 에서 돌려 4625 를 재지는 않았다. 근거는 위 코드와 Playwright 로 Chromium 156 을 띄운 Windows 실측(전체판 한 번에 1건, headless shell 0건)이다.
+
 ## 4. 검증 (보고 의무)
 ```bash
 node -v                                                    # v22.x.x 이상 기대

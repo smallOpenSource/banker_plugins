@@ -208,6 +208,15 @@ test("--api 접두사에 맞지 않는 경로는 정적으로 센다", () => {
   assert.deepStrictEqual([out.routes.length, out.skipped.static, out.apiPrefixes], [1, 2, ["/api"]]);
 });
 
+test("--api 접두사는 경로의 마디 단위로 맞는다: /api 는 /apiary.js, /apix 에 맞지 않음. 끝의 / 는 떼고 봄", () => {
+  const paths = ["/api", "/api/x", "/apiary.js", "/apix", "/v1/a", "/v10/a"];
+  const har = harOf([doc()].concat(paths.map((p) => entry(BASE + p))));
+  const got = (api) => convert(har, opts({ api }), "a.har").routes.map((r) => r.path);
+  assert.deepStrictEqual(got(["/api"]), ["/api", "/api/x"]);
+  assert.deepStrictEqual(got(["/api/", "/v1"]), ["/api", "/api/x", "/v1/a"]);
+  assert.deepStrictEqual(got(["/"]), ["/"].concat(paths));
+});
+
 test("--origin 을 주면 첫 문서 origin 대신 쓴다", () => {
   const es = [doc(), entry(BASE + "/api/a"), entry("https://other.example.test/api/b")];
   const out = convert(harOf(es), opts({ origin: ["https://other.example.test"] }), "a.har");

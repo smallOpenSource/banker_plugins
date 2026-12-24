@@ -2,6 +2,7 @@
 // in intro-e2e.test.mjs (INTRO_E2E=1). Run from the repo root:
 //   node --test skills/3d-intro-build/references/verify-intro.test.mjs
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import {
   parseViewport, relLuminance, screenshot, worstContrast, blankRuns, configFromIntroJs, decodePng, isBlank, meanAbsDiff, segmentsOf,
 } from './verify-intro.mjs';
 import { assemble } from './assemble.mjs';
+import { plantedNpm } from '../../../scripts/test-fixtures/planted-npm.mjs';
 
 test('the default screens are the ones the guide lists and a phone on its side, touch where a phone is', () => {
   assert.deepEqual(VIEWPORTS.map((v) => `${v.width}x${v.height}${v.touch ? ' touch' : ''}`),
@@ -264,4 +266,18 @@ test('exitCode: a seam whose poster went unmeasured is not a pass (3), a failure
   assert.equal(exitCode({ failures: 0, seams: { posterUnmeasured: 0 } }), 0);
   assert.equal(exitCode({ failures: 0, seams: { posterUnmeasured: 2 } }), 3);
   assert.equal(exitCode({ failures: 1, seams: { posterUnmeasured: 2 } }), 1);
+});
+
+// npm runs from the home folder; on Windows cmd.exe would take an npm.cmd lying there before the one on PATH.
+test('the global npm root comes from the npm on PATH, not from one in the home folder', () => {
+  const npm = plantedNpm();
+  try {
+    const code = `import { loadPlaywright } from ${JSON.stringify(new URL('./verify-intro.mjs', import.meta.url).href)}; console.log((await loadPlaywright({ importBeside: () => Promise.reject(new Error('not beside')) })).chromium);`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: npm.env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(npm.result(), { seen: '1', planted: false });
+    assert.equal(r.stdout.trim(), 'global');
+  } finally {
+    npm.remove();
+  }
 });

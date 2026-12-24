@@ -129,13 +129,24 @@ function readSettings(raw) {
   } catch (e) {
     const at = jsonErrorAt(text, String(e && e.message));
     return {
-      refusal:
-        `[x] settings.json is not valid JSON${at ? ` (${at})` : ""}; nothing changed. ` +
-        "Claude Code cannot read it either: comments and trailing commas are not allowed. Fix it and re-run.",
+      bad: `settings.json is not valid JSON${at ? ` (${at})` : ""}`,
+      fix: "Claude Code cannot read it either: comments and trailing commas are not allowed. Fix it and re-run.",
     };
   }
   if (value && typeof value === "object" && !Array.isArray(value)) return { settings: value, empty: false };
-  return { refusal: `[x] settings.json holds ${kindOf(value)}, not a JSON object; nothing changed. Fix it and re-run.` };
+  return { bad: `settings.json holds ${kindOf(value)}, not a JSON object`, fix: "Fix it and re-run." };
+}
+// settings.json as it is now: { settings, raw, empty } (raw null when it is not there), or { bad, fix } when it cannot be used.
+function loadSettings() {
+  if (!existsSync(settingsPath)) return { settings: {}, raw: null, empty: false };
+  let raw;
+  try {
+    raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(settingsPath));
+  } catch (e) {
+    if (e.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw e;
+    return { bad: "settings.json is not UTF-8", fix: "Save it as UTF-8 and re-run." };
+  }
+  return { ...readSettings(raw), raw };
 }
 // A target that is there but no regular file (a folder, a FIFO, a device), or a folder the install writes into that
 // is there but no folder, is refused before anything is read or written: reading or writing a FIFO waits for good,
@@ -161,20 +172,9 @@ function oddTarget() {
 const odd = oddTarget();
 if (odd) refuse([`[x] ${odd}; nothing changed. Move it aside and re-run.`]);
 
-let settings = {};
-let settingsRaw = null;
-if (existsSync(settingsPath)) {
-  try {
-    settingsRaw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(settingsPath));
-  } catch (e) {
-    if (e.code !== "ERR_ENCODING_INVALID_ENCODED_DATA") throw e;
-    refuse(["[x] settings.json is not UTF-8; nothing changed. Save it as UTF-8 and re-run."]);
-  }
-  const read = readSettings(settingsRaw);
-  if (read.refusal) refuse([read.refusal]);
-  settings = read.settings;
-  if (read.empty) log("[..] settings.json is empty; read as {} as Claude Code does");
-}
+const atStart = loadSettings();
+if (atStart.bad) refuse([`[x] ${atStart.bad}; nothing changed. ${atStart.fix}`]);
+if (atStart.empty) log("[..] settings.json is empty; read as {} as Claude Code does");
 
 // Inside the command's double quotes these still act: a quote ends the path, $ and `
 // run what follows, %VAR% expands, a backslash escapes, a line break ends the command.
@@ -493,8 +493,18 @@ function otherNames(file) {
 
 // 4. Point settings.json statusLine at the custom formatter; its other fields (padding, ...) stay.
 //    A settings.json that already says exactly this is neither backed up nor written.
+//    It is read again here, right before the write: another program (Claude Code's /config, say) may have changed it
+//    since step 0, for long when git had to be asked for the loader. One that can no longer be read, or is gone, is not written.
 const objectOr = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+function settingsNow() {
+  const now = loadSettings();
+  if (now.raw === null && atStart.raw !== null) Object.assign(now, { bad: "settings.json is gone", fix: "Put it back (or leave it out) and re-run." });
+  if (!now.bad) return now;
+  log(`[x] ${now.bad}: it changed while this ran. settings.json was not written, so statusLine is not set. ${now.fix}`);
+  throw new Error("settings.json not written");
+}
 function pointStatusLine() {
+  const { settings, raw } = settingsNow();
   // Quoted so a config dir with spaces (C:/Users/First Last/.claude) still runs.
   const command = `node "${cmdPath}"`;
   const prior = objectOr(settings.statusLine);
@@ -503,11 +513,11 @@ function pointStatusLine() {
   }
   settings.statusLine = { ...prior, type: "command", command };
   const next = JSON.stringify(settings, null, 2) + "\n";
-  if (next === settingsRaw) {
+  if (next === raw) {
     log(`[ok] statusLine -> ${command} (settings.json unchanged, no backup)`);
     return;
   }
-  if (settingsRaw !== null) {
+  if (raw !== null) {
     const backup = settingsPath + ".backup." + stamp;
     copyFileSync(settingsPath, backup); // the original bytes and mode
     log("[ok] Backed up settings.json -> " + backup);

@@ -417,6 +417,35 @@ test("mapCssUrls: 따옴표 안의 괄호와 다른 따옴표, 역슬래시 글�
   assert.strictEqual(map(".w\\[\\'\\]{b:url(c.png)}"), ".w\\[\\'\\]{b:url(\"n(1)'.png\")}");
 });
 
+test("mapCssUrls: image-set 바로 안의 따옴표 글은 주소. type() 과 다른 자리의 글은 그대로", () => {
+  const seen = [];
+  const out = rt.mapCssUrls(".a{b:image-set(\"a.png\" 1x, 'b\\'c.png' type('image/png') 2x);content:\"d.png\"} .e{b:-WEBKIT-IMAGE-SET(calc(1) url(f.png) 1x, \"g.png\" 2x} .h{content:\"h.png\"}",
+    (u) => { seen.push(u); return u === "a.png" ? "blob:1" : null; });
+  assert.deepStrictEqual(seen, ["a.png", "b'c.png", "f.png", "g.png"]);
+  assert.ok(out.startsWith(".a{b:image-set(url(\"blob:1\") 1x, 'b\\'c.png' type('image/png') 2x);content:\"d.png\"}"), out);
+});
+
+test("앱이 fetch, XHR 로 읽는 페이지: 원래 글로 답함. 응답 표가 먼저이고, GET 과 HEAD 만", async () => {
+  const mock = { version: 1, apiPrefixes: ["/api"], routes: [{ method: "GET", path: "/about.html", query: "ajax=1", seq: [{ status: 200, headers: {}, body: "녹화", enc: "utf8" }] }] };
+  const { st, win } = setup({ mock });
+  const el = (text) => ({ textContent: rt.escapeText(text) }); // 페이지 틀 블록의 요소
+  st.tpls = { "about.html": el("<p>소개"), "sub/page.html": el("<b>1</b><a href=\"?__mp=about.html\">가</a><img data-mock-res-src=\"a.png\">끝"), "index.html": el("<p>첫") };
+  const changed = ["<a href=\"?__mp=about.html\">", "<img data-mock-res-src=\"a.png\">"];
+  const at = (tag) => rt.unescapeText(st.tpls["sub/page.html"].textContent).indexOf(tag);
+  st.cfg.pageEdits = { "sub/page.html": [[at(changed[0]), changed[0].length, "<a href=../about.html>"], [at(changed[1]), changed[1].length, "<img src='../a.png'>"]] };
+  const text = async (u, init) => (await win.fetch(u, init)).text();
+  const r = await win.fetch("sub/page.html?t=1");
+  assert.deepStrictEqual([r.status, r.headers.get("content-type"), await r.text()], [200, "text/html", "<b>1</b><a href=../about.html>가</a><img src='../a.png'>끝"]);
+  assert.deepStrictEqual([await text("about.html?ajax=1"), await text("/")], ["녹화", "<p>첫"]);
+  const x = new win.XMLHttpRequest();
+  x.open("GET", "sub/page.html");
+  await new Promise((resolve) => { x.addEventListener("load", resolve); x.send(); });
+  assert.strictEqual(x.responseText.slice(-1), "끝");
+  assert.strictEqual(st.nativeMisses.length, 0);
+  await assert.rejects(win.fetch("sub/page.html", { method: "POST" }));
+  assert.strictEqual(st.nativeMisses.length, 1);
+});
+
 test("asset: data-charset 이 있는 내장 파일은 blob 형식에 그 charset 을 붙임", async () => {
   const files = baseFiles();
   files["a.js"] = Object.assign(textFile("1"), { charset: "utf-8" });
@@ -528,6 +557,26 @@ test("mapNav: 스크립트가 여는 주소와 페이지 링크에 글을 붙인
     }
   }
   assert.ok(n > 500, String(n));
+});
+
+// 드라이브 맨 위나 얕은 폴더에서는 "/" 와 위로 올라가는 주소가 같은 file: 주소가 됨
+test("mapNav: 단일 파일이 얕은 폴더에 있어도 하위 페이지의 / 는 맨 위 페이지. 맨 위 페이지가 없으면 그 폴더", () => {
+  const css = { css: [] };
+  const all = { "index.html": css, "sub/index.html": css, "sub/deep/index.html": css, "sub/deep/x.html": css };
+  const { "index.html": top, ...noTop } = all;
+  const open = (self, pages, entry, dest) => {
+    const win = { WeakMap, Date, URL, location: { href: self, search: "", hash: "" } };
+    const st = rt.createState(win, { version: 1, entry, pages, mock: null }, {}, self);
+    st.pagePath = "sub/deep/x.html";
+    return rt.mapNav(st, dest);
+  };
+  for (const [self, root] of [["file:///C:/o.html", "file:///C:/"], ["file:///C:/m/o.html", "file:///C:/"], ["file:///C:/Users/k/o.html", "file:///C:/"], ["file:///o.html", "file:///"], ["file:///m/o.html", "file:///"]]) {
+    assert.strictEqual(open(self, all, "index.html", root), self + "?__mp=index.html", self);
+    assert.strictEqual(open(self, all, "index.html", root + "?a=1#x"), self + "?a=1&__mp=index.html#x", self);
+  }
+  assert.strictEqual(open("file:///C:/m/o.html", all, "index.html", "file:///C:/m/"), "file:///C:/m/o.html?__mp=sub/deep/index.html");
+  assert.strictEqual(open("file:///C:/m/o.html", all, "index.html", "file:///C:/m/x.html"), "file:///C:/m/o.html?__mp=sub/deep/x.html");
+  assert.strictEqual(open("file:///C:/m/o.html", noTop, "sub/index.html", "file:///C:/"), "file:///C:/m/o.html?__mp=sub/index.html");
 });
 
 test("mapNav: 페이지는 query 주소, VFS 는 blob, 없는 대상은 가상 루트 주소. 폴더 밖 file: 도 같은 규칙", () => {
@@ -665,7 +714,9 @@ test("원문 안전: 인라인 script 를 깨는 글자와 ES2018 이후 문법 
   assert.ok(!/<\/script|<!--|<script/i.test(SRC));
   assert.ok(!/\?\.|\?\?/.test(SRC));
   assert.ok(!/\.\.\.[A-Za-z_$]/.test(SRC.replace(/\/\*[\s\S]*?\*\//g, "")));
-  assert.ok(SRC.length <= 80000);
+  // 런타임은 단일 HTML 마다 그대로 들어가므로 크기를 막아 둠. 파일은 나누지 않음(빌드가 블록 하나로 넣음).
+  // 80000 에서 올림: srcdoc 틀 안의 주소와 이동, XHR 의 XML 문서, 조각 이동을 고치는 데 약 6,000자가 듦
+  assert.ok(SRC.length <= 88000, String(SRC.length));
 });
 
 // ---------- 저장소 미리 채우기 ----------
@@ -863,6 +914,10 @@ test("페이지 링크의 페이지 이름에 이어진 글은 원래 주소 뒤
   // # 로 끝나는 주소는 # 가 남아야 다음에 붙이는 글이 조각이 됨
   assert.strictEqual(map("about.html?id=1#", ""), "?id=1&__mp=about.html#");
   assert.strictEqual(map("?__mp=about.html", "?id=5#"), "?id=5&__mp=about.html#");
+  // index.html? 뒤에 붙인 값의 점과 / 는 파일 이름이 아님. 폴더 주소 뒤의 파일 이름은 그 폴더에서 찾음
+  assert.strictEqual(map("?__mp=index.html", "user.name=kim&b=1"), "?user.name=kim&b=1&__mp=index.html");
+  assert.strictEqual(map("?__mp=index.html", "to=/a/b.html#x"), "?to=/a/b.html&__mp=index.html#x");
+  assert.strictEqual(map("?__mp=index.html", "about.html?a=1"), "?a=1&__mp=about.html");
   assert.strictEqual(map("file:///site/about.html?id=1#", ""), "?id=1&__mp=about.html#");
   assert.strictEqual(map("file:///site/a.html?id=1#", ""), "?id=1&__mp=site/a.html#"); // 루트 주소로 본 후보
   assert.strictEqual(rt.mapNav(st, "?__mp=about.html?id=5"), "file:///site/out/demo.html?id=5&__mp=about.html");
@@ -884,10 +939,27 @@ test("글로 넣는 HTML: 되돌릴 수 없는 원래 글만 자리표로 남기
   assert.strictEqual(map("<img src=img/logo.png><img src='./img/logo.png'>"), '<img src="B"><img src="B" data-mock-raw-src="./img/logo.png">');
   assert.strictEqual(map('<b style="background:url(img/logo.png)">'), '<b style="background:url(B)" data-mock-raw-style="background:url(img/logo.png)">');
   assert.strictEqual(map('<a href="about.html">'), '<a href="?__mp=about.html">');
+  // plaintext 뒤는 끝까지 글. 닫는 태그도 글임
+  const plain = '<plaintext><img src="img/logo.png"></plaintext><img src="img/logo.png">';
+  assert.strictEqual(map(plain), plain);
   const keep = '<template><img src="{{주소}}"><template></template><img src="img/logo.png"></template><noscript><img src="img/logo.png"></noscript><p a=1 b>x</p>';
   assert.strictEqual(map(keep), keep);
   assert.strictEqual(map("</template><img src=img/logo.png>"), '</template><img src="B">');
   assert.deepStrictEqual(st.misses, []);
+});
+
+test("글로 넣는 HTML: 없는 파일의 주소에 든 틀의 자리({n})는 글 그대로 남고, 채운 글을 넣으면 그 파일이 됨", () => {
+  const { st } = setup({ href: "file:///site/out/demo.html?__mp=sub%2Fpage.html" });
+  const map = (html) => rt.mapWritten(st, html, true, true).replace(/blob:[^"' )]+/g, "B");
+  const part = map('<img src="../img/{이름}.png">');
+  assert.ok(part.startsWith('<img src="' + VROOT + 'img/{이름}.png"'), part);
+  assert.match(map(part.replace(/\{이름\}/g, "logo")), /^<img src="B"/);
+  const whole = map('<img src="{{주소}}">');
+  assert.match(map(whole.replace(/\{\{주소\}\}/g, "/img/logo.png")), /^<img src="B"/);
+  assert.match(map(whole.replace(/\{\{주소\}\}/g, "../img/logo.png")), /^<img src="B"/);
+  assert.match(map(whole.replace(/\{\{주소\}\}/g, "https://x.example.test/a.png")), /^<img src="https:\/\/x\.example\.test\/a\.png"/);
+  assert.match(map(whole.replace(/\{\{주소\}\}/g, "data:image/gif;base64,R0")), /^<img src="data:image\/gif;base64,R0"/);
+  assert.deepStrictEqual(st.misses.map((m) => m.url), [VROOT + "img/%7B%EC%9D%B4%EB%A6%84%7D.png", VROOT + "sub/%7B%7B%EC%A3%BC%EC%86%8C%7D%7D"]);
 });
 
 test("document.write 의 글: 온전한 태그의 주소만 바꾸고 script 와 style 의 내용, 주석, 잘린 태그는 그대로 둠", () => {

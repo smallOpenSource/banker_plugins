@@ -3,8 +3,8 @@
 // and, when a browser is found, a real launch over the pipe that opens no debugging port.
 // Run: node --test scripts/cdp.test.mjs
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -112,6 +112,53 @@ test('every command file can be imported when argv[1] is not a file (node -e): n
   }
 });
 
+// A program that launches a browser (argv[2]), prints { pid, profile } and then runs argv[3] or waits.
+const HOLDER = join(TMP, 'holder.mjs');
+writeFileSync(HOLDER, `import { launch } from ${JSON.stringify(pathToFileURL(join(SKILL, 'scripts', 'cdp.mjs')).href)};
+const b = await launch({ browser: process.argv[2] });
+process.stdout.write(JSON.stringify({ pid: b.pid, profile: b.profile }) + '\\n', () => { if (process.argv[3] === 'exit') process.exit(7); });
+setInterval(() => {}, 1000);
+`);
+
+// Starts HOLDER, calls act(child) once the browser runs, and resolves { code, signal, pid, profile }.
+function hold(browser, args, act) {
+  return new Promise((done, fail) => {
+    const c = spawn(process.execPath, [HOLDER, browser, ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; if (out.endsWith('\n')) act(c); });
+    c.on('close', (code, signal) => { try { done({ code, signal, ...JSON.parse(out) }); } catch (e) { fail(e); } });
+  });
+}
+
+async function goneSoon(pid) {
+  for (let k = 0; k < 50; k++) { try { process.kill(pid, 0); await new Promise((r) => setTimeout(r, 100)); } catch { return true; } }
+  return false;
+}
+
+// Windows cannot send these to a process (kill ends it at once); there the exit test below covers the same clean-up.
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  test(`${sig} while a browser runs: the browser ends, its profile is removed, exit ${code}`, { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
+    // a hung browser: it answers the first command and does not end when its pipe closes
+    const fake = join(TMP, 'hung-browser.mjs'), exe = join(TMP, 'hung-browser');
+    writeFileSync(fake, `import { createReadStream, writeSync } from 'node:fs';
+const s = createReadStream(null, { fd: 3 });
+s.on('data', () => writeSync(4, JSON.stringify({ id: 1, result: {} }) + '\\0'));
+s.on('error', () => {});
+setInterval(() => {}, 1000);
+`);
+    writeFileSync(exe, `#!/bin/sh\nexec "${process.execPath}" "${fake}"\n`, { mode: 0o755 });
+    const r = await hold(exe, [], (c) => c.kill(sig));
+    try {
+      assert.deepEqual([r.code, r.signal], [code, null]);
+      assert.equal(await goneSoon(r.pid), true, 'the browser is gone');
+      assert.equal(existsSync(r.profile), false, 'the profile folder is removed');
+    } finally {
+      try { process.kill(r.pid, 'SIGKILL'); } catch { /* gone */ }
+      rmSync(r.profile, { recursive: true, force: true });
+    }
+  });
+}
+
 const BROWSER = findBrowser();
 const SKIP = BROWSER ? false : 'no Chrome, Edge or Chromium found (set CHROME to the browser executable); launch test not run';
 if (SKIP) process.stdout.write(`# SKIP cdp launch test: ${SKIP}\n`);
@@ -145,6 +192,25 @@ describe('launch over the pipe', { skip: SKIP }, () => {
     } finally {
       if (!closed) b.close();
     }
+  });
+
+  test('a program that exits without close() leaves neither the browser nor its profile, and keeps its exit code', async () => {
+    const r = await hold(BROWSER, ['exit'], () => {});
+    assert.equal(r.code, 7);
+    assert.equal(await goneSoon(r.pid), true, 'the browser is gone');
+    assert.equal(existsSync(r.profile), false, 'the profile folder is removed');
+  });
+
+  test('after close() a signal ends the program as before: no handler stays', async () => {
+    const before = ['SIGINT', 'SIGTERM', 'SIGHUP', 'exit'].map((e) => process.listenerCount(e));
+    const [b1, b2] = await Promise.all([launch({ browser: BROWSER }), launch({ browser: BROWSER })]);
+    try {
+      b1.close();
+      assert.equal(process.listenerCount('SIGINT'), before[0] + 1, 'one handler while a browser still runs');
+    } finally {
+      b2.close();
+    }
+    assert.deepEqual(['SIGINT', 'SIGTERM', 'SIGHUP', 'exit'].map((e) => process.listenerCount(e)), before);
   });
 
   test('a program that is not a browser fails to start with the reason (no 20 s wait when it exits)', async () => {

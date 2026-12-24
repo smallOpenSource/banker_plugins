@@ -198,7 +198,7 @@ node "<R>/workdir.mjs" token --mock "<작업 폴더>/mock.json" --key "<브라�
 node "<R>/build-single.mjs" "<사이트>" --entry "<진입 HTML>" --pages "<다른 페이지 목록>" --mock "<작업 폴더>/mock.json" --out "<작업 폴더>/out/<이름>.html" --report "<작업 폴더>/out/build.json"
 ```
 
-- `<진입 HTML>` 예: `index.html`. `<다른 페이지 목록>` 예: `about.html,sub/page.html`. 다른 페이지가 없으면 `--pages` 를 뺌. 폴더의 HTML 전부면 `--pages` 대신 `--pages-auto`
+- `<진입 HTML>` 예: `index.html`. `<다른 페이지 목록>` 예: `about.html,sub/page.html`. 다른 페이지가 없으면 `--pages` 를 뺌. 폴더의 HTML 전부면 `--pages` 대신 `--pages-auto`. 다른 페이지가 `fetch` 로 불러 넣는 HTML 조각은 목록에서 뺌(내장 파일로 들어감)
 - 응답 표가 없는 길: 시각을 정해 `--clock` 으로 줌. 안 주면 시계가 고정되지 않고 `clock-missing` 경고가 나옴. 실제 시계를 고른 경우만 `--clock off`
 
 ```bash
@@ -207,7 +207,7 @@ node "<R>/build-single.mjs" "<사이트>" --entry "<진입 HTML>" --pages "<다�
 
 - 종료 1(멈춤)
   - 상대 청크 `import`: `bundlers.md` 로 단일 청크 다시 빌드
-  - 마크업의 바깥 주소(`--external fail` 기본): 지울 수 있으면 `--external drop`, 아니면 작업 폴더 안 사본에서 고침
+  - 마크업의 바깥 주소(`--external fail` 기본): 지울 수 있으면 `--external drop`, 아니면 작업 폴더 안 사본에서 고침. 바깥 사이트로 가는 링크(`a`, `area` 의 `http`, `https`)만 있으면 `--external keep-links` 로 링크를 그대로 둠. 그림, CSS 같은 자원의 바깥 주소는 그래도 종료 1
   - 사이트 폴더 밖을 가리키는 심볼릭 링크: 작업 폴더 안 사본에서 링크를 지우거나 실제 파일로 바꾼 뒤 사본을 `<사이트>` 로 씀. 필요 없는 링크면 `--exclude` 로 뺌
   - 선언이 없고 UTF-8 도 CP949 도 아닌 페이지: 사본을 UTF-8 로 바꿈
 - 종료 2: 인자나 입력이 틀림(없는 폴더와 페이지, 응답 표가 아닌 JSON, 입력을 덮어쓰는 `--out`). 표준 오류의 경로를 고침
@@ -350,7 +350,7 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
   - 1: 실패. 기준 미달 또는 멈춤 조건
   - 2: 판정 불가. 인자 오류, 입력 못 읽음, 쓰기 실패, `--browser on` 인데 브라우저 없음
 - 표준 출력 마지막 줄은 `{"tool":"<이름>","ok":true,"exit":0,...}` 꼴 JSON 한 줄. 종료 1, 2 도 같음
-- 도구 시험(시험 파일이 있는 설치본에서만. git 저장소와 Claude Code 플러그인 캐시에 있고 npm 패키지와 Codex 설치 폴더에는 없음): `node --test --test-reporter=tap "<R>/*.test.mjs"`(Node 21 이상). 종료 0 이고 `# tests` 가 0 보다 큼. 브라우저 시험은 playwright 가 없으면 건너뜀
+- 도구 시험(시험 파일이 있는 설치본에서만. git 저장소, Claude Code 플러그인 캐시, Codex 플러그인 캐시에 있고 npm 패키지와 Codex npm 길 설치 폴더에는 없음): `node --test --test-reporter=tap "<R>/*.test.mjs"`(Node 21 이상). 종료 0 이고 `# tests` 가 0 보다 큼. 브라우저 시험은 playwright 가 없으면 건너뜀
 
 ## 실행 환경 매핑
 

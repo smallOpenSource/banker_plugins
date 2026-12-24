@@ -126,10 +126,10 @@ function resolveFrom(base) {
 }
 
 // npm's global root, asked from the home folder: from the project, cmd.exe on Windows would take an
-// npm.cmd from that folder first. On Windows the command goes as one string (no argument list with
-// shell: true, which Node 24 deprecates).
+// npm.cmd from that folder first (the variable keeps it from taking one in the home folder). On Windows
+// the command goes as one string (no argument list with shell: true, which Node 24 deprecates).
 function globalRoot() {
-  const opts = { encoding: "utf8", cwd: homedir() };
+  const opts = { encoding: "utf8", cwd: homedir(), env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" } };
   const r = process.platform === "win32" ? spawnSync("npm.cmd root -g", { ...opts, shell: true }) : spawnSync("npm", ["root", "-g"], opts);
   return String(r.stdout || "").trim();
 }

@@ -38,10 +38,8 @@ const HANDOFF = DOCS['handoff-template.md'].slice(DOCS['handoff-template.md'].in
 // 가로 칸이 있는 표의 행. 첫 칸이 name 인 것
 const rows = (text, name) => text.split('\n').filter((l) => l.startsWith('| ' + name + ' |'));
 
-const helps = Object.fromEntries(TOOLS.map((t) => {
-  const r = spawnSync(process.execPath, [path.join(here, t + '.mjs'), '--help'], { encoding: 'utf8' });
-  return [t, new Set((r.stdout.match(/--[a-z][a-z-]*/g) || []).concat('--help'))];
-}));
+const helpText = Object.fromEntries(TOOLS.map((t) => [t, spawnSync(process.execPath, [path.join(here, t + '.mjs'), '--help'], { encoding: 'utf8' }).stdout]));
+const helps = Object.fromEntries(TOOLS.map((t) => [t, new Set((helpText[t].match(/--[a-z][a-z-]*/g) || []).concat('--help'))]));
 const optionsIn = (text) => text.match(/(?<![\w-])--[a-z][a-z-]*/g) || [];
 
 test('문서 속 옵션이 모두 도구의 --help 에 있음', () => {
@@ -57,6 +55,23 @@ test('문서 속 옵션이 모두 도구의 --help 에 있음', () => {
     if (tool) optionsIn(s).forEach((o) => { checked++; assert.ok(helps[tool].has(o), tool + ' 에 없는 옵션 ' + o + ': ' + s); });
   });
   assert.ok(checked > 40, String(checked));
+});
+
+test('도구 4개의 --help 에 종료 0, 1, 2 의 뜻을 적은 줄이 하나씩 있고, build-single 은 --wrap, --external 의 뜻도 적음', () => {
+  TOOLS.forEach((t) => {
+    const exits = helpText[t].split('\n').filter((l) => l.startsWith('종료:'));
+    assert.strictEqual(exits.length, 1, t);
+    assert.match(exits[0], /^종료: 0 \D+, 1 \D+, 2 /, t);
+  });
+  ['--wrap N: ', '--external fail'].forEach((x) => assert.ok(helpText['build-single'].split('\n').some((l) => l.startsWith(x)), x));
+  assert.match(DOCS['SKILL.md'], /종료 코드는 도구마다 `--help`/);
+});
+
+test('README 와 SKILL.md: 원본과 견주는 것은 화면과 콘솔 오류. 시험 파일은 플러그인 길에 있고 npm 길에 없음', () => {
+  const readme = read('../../../README.md').split('\n').find((l) => l.startsWith('| `single-mockup` |'));
+  assert.match(readme, /원본 폴더판과 화면, 콘솔 오류를 견주고 페이지 이동을 시험하는 브라우저 검사/);
+  const line = DOCS['SKILL.md'].split('\n').find((l) => l.startsWith('- 도구 시험('));
+  assert.match(line, /Codex 플러그인 캐시에 있고 npm 패키지와 Codex npm 길 설치 폴더에는 없음/);
 });
 
 test('명령은 bash, PowerShell, cmd 에서 같은 한 줄', () => {

@@ -14,7 +14,7 @@ class UsageError extends Error {}
 
 const USAGE = [
   "쓰기: node har-to-mock.mjs <입력.har> --out <응답표.json>",
-  "  [--api <경로 접두사>]...          기본: xhr, fetch 자원과 JSON, 글 응답 전부. 앞 슬래시는 빼도 됨(api)",
+  "  [--api <경로 접두사>]...          기본: xhr, fetch 자원과 JSON, 글 응답 전부. 앞 슬래시는 빼도 됨(api). api 는 /api 와 /api/... 에만 맞음",
   "  [--origin <origin>]...            기본: 첫 문서 요청의 origin",
   "  [--strip-headers a,b]             기본 제거 4종(Authorization, Cookie, Set-Cookie, Proxy-Authorization)에 더함",
   "  [--redact-keys k1,k2] [--redact-file <키 목록 파일>]",
@@ -147,8 +147,14 @@ function isWebsocket(entry, url) {
   return url.protocol === "ws:" || url.protocol === "wss:" || entry._resourceType === "websocket";
 }
 
+// 접두사와 같거나 그 아래 경로인지. /api 는 /apiary.js 에 맞지 않음
+function underPrefix(pathname, prefix) {
+  const p = prefix.replace(/\/+$/, "");
+  return pathname === p || pathname.startsWith(p + "/");
+}
+
 function isApi(entry, url, content, opts) {
-  if (opts.api.length) return opts.api.some((p) => url.pathname.startsWith(p));
+  if (opts.api.length) return opts.api.some((p) => underPrefix(url.pathname, p));
   const type = entry._resourceType;
   if (type === "xhr" || type === "fetch") return true;
   if (type && STATIC_TYPES.includes(type)) return false;

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
@@ -274,12 +274,62 @@ test('별 물음: y 인데 gh 가 실패하면 이유와 저장소 주소를 보
   assert.deepEqual(r.writes, [{ promptedStarV1: true }]);
 });
 
-// gh 가 도는 동안의 Ctrl-C 는 setup 을 끝낸다. 그때 이미 적혀 있어야 다음 실행에서 또 묻지 않는다.
+// gh 가 도는 동안 setup 이 끊길 수 있다(터미널을 닫는 등). 그때 이미 적혀 있어야 다음 실행에서 또 묻지 않는다.
 test('별 물음: gh 를 부르기 전에 물었음을 적는다', async () => {
   const atCall = [];
   await firstRun('y', { gh: (_args, seen) => { atCall.push([...seen.writes]); return { status: 0 }; } });
   assert.deepEqual(atCall, [[{ promptedStarV1: true }], [{ promptedStarV1: true }]]);
 });
+
+test('별 물음: gh 가 도는 동안만 SIGINT 를 받아 두고, 끝나면(던져도) 신호 처리를 남기지 않는다', async () => {
+  const before = process.listeners('SIGINT');
+  const held = [];
+  await firstRun('y', { gh: () => { held.push(process.listeners('SIGINT').length - before.length); return { status: 0 }; } });
+  assert.deepEqual(held, [1, 1]);
+  assert.deepEqual(process.listeners('SIGINT'), before);
+  await assert.rejects(maybeFirstRunPrompts({ claude: false, dryRun: false }, {
+    isTTY: true, ask: async () => 'y', out: () => {}, star: () => { throw new Error('star'); },
+    loadConfig: async () => ({ readConfig: () => ({}), writeConfig: () => true }),
+  }), /star/);
+  assert.deepEqual(process.listeners('SIGINT'), before);
+});
+
+test('별 물음: Ctrl-C 로 끝난 gh 는 없는 것이 아니라 멈춘 것으로 알리고, 다음 gh 를 부르지 않는다', async () => {
+  const stopped = { status: null, signal: 'SIGINT' };
+  const first = await firstRun('y', { gh: () => stopped });
+  assert.deepEqual(first.gh, ['gh --version']);
+  assert.match(first.out, /자동으로 누르지 못했습니다\(Ctrl-C 로 멈춤\)/);
+  const second = await firstRun('y', { gh: (args) => (args.includes('--version') ? { status: 0 } : stopped) });
+  assert.match(second.out, /자동으로 누르지 못했습니다\(Ctrl-C 로 멈춤\)/);
+});
+
+// 터미널의 Ctrl-C 처럼 프로세스 묶음 전체에 SIGINT 를 준다. gh 자리에는 잠만 자는 node 를 둔다.
+const interruptedSetup = (stage) => `
+  const cp = require('node:child_process');
+  const { starRepo, maybeFirstRunPrompts } = require(${JSON.stringify(BANKER)});
+  const out = (line) => process.stdout.write(line + '\\n');
+  const gh = (_cmd, args, opts) => ((args.includes('--version') ? 'version' : 'put') === ${JSON.stringify(stage)}
+    ? cp.spawnSync(process.execPath, ['-e', "process.stdout.write('ASLEEP\\\\n'); setTimeout(() => {}, 20000)"], { ...opts, stdio: ['ignore', 'inherit', 'inherit'] })
+    : { status: 0 });
+  let cfg = {};
+  maybeFirstRunPrompts({ claude: true, dryRun: false }, {
+    isTTY: true, ask: async () => 'y', out, star: () => starRepo(gh),
+    loadConfig: async () => ({ readConfig: () => cfg, writeConfig: (c) => { cfg = c; return true; } }),
+  }).then(() => out('done. ' + JSON.stringify(cfg)));`;
+for (const stage of ['version', 'put']) {
+  test(`별 물음: gh 가 도는 동안(${stage}) Ctrl-C 를 눌러도 텔레메트리 고지와 done. 까지 간다`, { skip: process.platform === 'win32' && 'Windows has no process-group SIGINT to send' }, async () => {
+    const child = spawn(process.execPath, ['-e', interruptedSetup(stage)], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    child.stdout.on('data', (chunk) => {
+      const waiting = !text.includes('ASLEEP');
+      text += chunk;
+      if (waiting && text.includes('ASLEEP')) process.kill(-child.pid, 'SIGINT');
+    });
+    const end = await new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+    assert.deepEqual(end, { code: 0, signal: null }, text);
+    assert.match(text, /Ctrl-C 로 멈춤[\s\S]*익명 사용량 카운트[\s\S]*done\. \{"promptedStarV1":true,"promptedTelemetryV2":true\}/);
+  });
+}
 
 test('첫 실행: 끊긴 입력 뒤에도 --claude 의 텔레메트리 고지가 나오고 두 키를 적는다', async () => {
   const r = await firstRun(null, { a: { claude: true } });

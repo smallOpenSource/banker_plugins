@@ -8,13 +8,14 @@ import path from 'node:path';
 import http from 'node:http';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as cs from './check-single.mjs';
 import { loadRuntime } from './common.mjs';
 import { cp949 } from '../../../scripts/test-fixtures/cp949-bytes.mjs';
 import * as bs from './build-single.mjs';
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
+import { plantedNpm } from '../../../scripts/test-fixtures/planted-npm.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CS = path.join(here, 'check-single.mjs');
@@ -480,6 +481,20 @@ test('playwright 찾기: 가까운 곳에 없으면 전역 npm 폴더. npm i -g 
   assert.match(r.stderr + r.stdout, /브라우저 실행 파일을 못 찾음/);
 });
 
+// npm 은 홈 폴더에서 부르므로 Windows 의 cmd.exe 는 홈에 놓인 npm.cmd 를 PATH 의 것보다 먼저 잡음
+test('playwright 찾기: 전역 npm 폴더는 PATH 의 npm 에게 묻고, 홈 폴더에 놓인 같은 이름의 파일은 부르지 않음', () => {
+  const npm = plantedNpm();
+  try {
+    const code = 'import { npmGlobalRoot } from ' + JSON.stringify(new URL('./check-single.mjs', import.meta.url).href) + '; console.log(npmGlobalRoot());';
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: npm.env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(npm.result(), { seen: '1', planted: false });
+    assert.strictEqual(r.stdout.trim(), npm.root);
+  } finally {
+    npm.remove();
+  }
+});
+
 function fakeExe(root, rel) {
   const p = path.join(root, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -548,6 +563,78 @@ test('브라우저 띄우기: Windows 의 전체판은 빈 암호 확인의 답�
   for (const [name, platform] of [['chrome-headless-shell.exe', 'win32'], ['headless_shell.exe', 'win32'], ['chrome', 'linux'], ['chrome', 'darwin']]) {
     assert.deepStrictEqual(await run(name, platform, 'seeded'), ['plain', [['launch', exe(name)]]], name + ' ' + platform);
   }
+});
+
+// ---------- 임시 폴더 정리 ----------
+
+// launch 가 code 를 도는 가짜 playwright 로 검사를 돌림. {status, signal, stdout, stderr, report, left: --tmp 에 남은 이름}
+function runFake(t, code) {
+  const dir = tmp(t);
+  const at = (name) => path.join(dir, name);
+  fs.writeFileSync(at('demo.html'), demo());
+  fs.writeFileSync(at('chrome'), '');
+  fs.mkdirSync(at('pw'));
+  fs.writeFileSync(at('pw/index.js'), 'const fs = require("fs");\nconst marks = ' + JSON.stringify(at('marks')) + ';\n' +
+    'module.exports = { chromium: { executablePath: () => "", launch: async (opts) => {\n' + code + '\n} } };\n' +
+    'module.exports.chromium.launchPersistentContext = async (d, opts) => ({ browser: () => module.exports.chromium.launch(opts) });\n');
+  const args = [CS, at('demo.html'), '--browser', 'on', '--playwright', at('pw'), '--chromium', at('chrome'), '--tmp', at('t'), '--json', at('r.json')];
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
+    const out = { stdout: '', stderr: '' };
+    ['stdout', 'stderr'].forEach((k) => child[k].setEncoding('utf8').on('data', (d) => { out[k] += d; }));
+    child.on('close', (status, signal) => {
+      clearTimeout(timer);
+      const read = (name) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : null);
+      resolve(Object.assign(out, { status, signal, report: JSON.parse(read('r.json')), marks: read('marks'), left: fs.readdirSync(at('t')) }));
+    });
+  });
+}
+// 검사 도구의 임시 폴더를 지우려 하면 던지게 함(Windows 의 잠긴 파일)
+const LOCKED = (where, name) => `const real_${name} = ${where}.${name};
+${where}.${name} = function (p) {
+  if (!/check-single-/.test(String(p))) return real_${name}.apply(${where}, arguments);
+  const e = Object.assign(new Error("EPERM, Permission denied"), { code: "EPERM" });
+  ${name === 'rmSync' ? 'throw e' : 'return Promise.reject(e)'};
+};
+`;
+
+test('임시 폴더를 못 지워도 끝난 정적 결과와 종료 코드가 그대로이고, 남은 폴더를 표준 오류에 알림', async (t) => {
+  const r = await runFake(t, LOCKED('fs', 'rmSync') + LOCKED('fs.promises', 'rm') + 'throw new Error("못 띄움");');
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.deepStrictEqual([r.report.static && r.report.static.pass, r.report.browser && r.report.browser.reason], [8, '브라우저 단계 오류: 못 띄움']);
+  assert.strictEqual(r.left.length, 1);
+  assert.ok(r.stderr.includes('경고: 임시 폴더를 지우지 못함') && r.stderr.includes(r.left[0]), r.stderr);
+});
+
+// Windows 의 rmSync 는 maxRetries 를 줘도 잠긴 파일에 바로 던지고, fs.promises.rm 만 다시 시도함
+test('임시 폴더 지우기는 잠긴 파일을 다시 시도하는 fs.promises.rm 으로 함', async (t) => {
+  const r = await runFake(t, LOCKED('fs', 'rmSync') + 'throw new Error("못 띄움");');
+  assert.deepStrictEqual([r.status, r.left, r.report.static && r.report.static.pass], [2, [], 8], r.stderr);
+  assert.ok(!r.stderr.includes('경고: 임시 폴더'), r.stderr);
+});
+
+// 받은 신호를 자기에게 보냄. Windows 의 process.kill 은 신호를 전하지 않고 바로 끝냄
+const RAISE = (name) => `if (process.platform === "win32") process.emit("${name}", "${name}"); else process.kill(process.pid, "${name}");\n`;
+const HANG = 'setInterval(() => {}, 1000);\nreturn new Promise(() => {});'; // 뜨지 않는 브라우저 프로세스가 잡고 있는 것처럼
+const SIGNALS = [['SIGHUP', 129], ['SIGINT', 130], ['SIGTERM', 143]];
+
+test('브라우저가 뜨기 전에 SIGINT, SIGTERM, SIGHUP 을 받으면 임시 폴더를 지우고 128+신호 번호로 끝남', async (t) => {
+  await Promise.all(SIGNALS.map(async ([name, code]) => {
+    const hung = await runFake(t, RAISE(name) + HANG);
+    assert.deepStrictEqual([hung.status, hung.signal, hung.left, hung.report], [code, null, [], null], name + ' ' + hung.stderr);
+  }));
+});
+
+test('띄우는 도중에 신호를 받으면 뜬 브라우저를 닫은 뒤 끝나고, 검사 결과를 내지 않음. 한 번 더 받으면 기다리지 않음', async (t) => {
+  const browser = '({ isConnected: () => false, newContext: async () => { throw new Error("닫힘"); }, close: async () => { fs.appendFileSync(marks, "닫음"); } })';
+  const late = await runFake(t, RAISE('SIGTERM') + 'await new Promise((r) => setTimeout(r, 500));\nreturn ' + browser + ';');
+  assert.deepStrictEqual([late.status, late.left, late.report, late.stdout], [143, [], null, ''], late.stderr);
+  assert.match(late.marks || '', /^(닫음)+$/);
+  const t0 = Date.now();
+  const twice = await runFake(t, RAISE('SIGINT') + 'setTimeout(() => {' + RAISE('SIGINT') + '}, 300);\n' + HANG);
+  assert.deepStrictEqual([twice.status, twice.left], [130, []], twice.stderr);
+  assert.ok(Date.now() - t0 < 4000, (Date.now() - t0) + 'ms');
 });
 
 test('브라우저 찾기: 아무것도 없으면 경로 없음과 이유', (t) => {
@@ -723,6 +810,18 @@ test('원본 서버: 응답 표 정확, 근사, 폴링 순서와 페이지마다
   }
 });
 
+test('원본 서버: / 로 끝나는 API 도 녹화 순서대로 답하고, 다른 API 의 순서를 되돌리지 않음', async (t) => {
+  const seq = (p) => ({ method: 'GET', path: p, query: '', seq: ['A', 'B'].map((body) => ({ status: 200, headers: {}, body, enc: 'utf8' })) });
+  const srv = await cs.startServer(tmp(t), { version: 1, apiPrefixes: ['/api'], routes: [seq('/api/items'), seq('/api/items/')] });
+  t.after(() => srv.close());
+  const ask = async (p, n) => { const out = []; for (let i = 0; i < n; i++) out.push((await get(srv.url + p)).body); return out; };
+  assert.deepStrictEqual(await ask('api/items/', 3), ['A', 'B', 'B']);
+  assert.deepStrictEqual(await ask('api/items', 1), ['A']);
+  await ask('api/items/', 1);
+  await get(srv.url + 'api/none/'); // 녹화 밖 API
+  assert.deepStrictEqual(await ask('api/items', 1), ['B']);
+});
+
 test('원본 서버: 이름에 한글과 공백이 든 파일을 퍼센트 인코딩 주소로 내줌', async (t) => {
   const site = tmp(t);
   fs.mkdirSync(path.join(site, 'files'));
@@ -824,4 +923,10 @@ test('--clock, --tmp: 시각이 아닌 값, 녹화 시각이 없는 단일 파�
   assert.strictEqual(none[0], 2);
   assert.match(none[1], /단일 파일에 녹화 시각이 없음/);
   assert.strictEqual(run()[0], 0);
+});
+
+test('--help 에 종료 코드 0, 1, 2 의 뜻이 있음', () => {
+  const r = spawnSync(process.execPath, [CS, '--help'], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^종료: 0 .*, 1 .*, 2 ./m);
 });

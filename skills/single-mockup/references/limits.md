@@ -28,7 +28,9 @@
 | 앱이 submit 의 전파를 멈추고 다른 창으로 그대로 보내는 GET form 은 주소를 맞추지 못함 | 새 창에 다른 페이지가 열릴 수 있음 |
 | 같은 창 `location` 이동 보정은 Navigation API 가 있는 브라우저만 | 그 밖은 `misses` 의 `nav` 로 기록되고 대상이 열리지 않음 |
 | history 방식 라우터가 경로를 바꿈 | file:// 에서 깨짐. 검사는 `historySecurityErrors` 로 실패. 첫 로드에서 `pushState` 를 부르지 않는 앱은 이 값이 0 일 수 있음 |
-| 만든 파일의 글을 다른 페이지의 iframe `srcdoc` 에 넣으면 기준 주소가 없어 열리지 않을 수 있음(여러 페이지로 만든 파일, 스크립트 주소로 상대 경로를 푸는 앱) | 화면이 비고 콘솔 오류가 남. 파일을 직접 열거나 iframe 의 `src` 로 부름 |
+| 만든 파일의 글을 다른 페이지의 iframe `srcdoc` 에 넣으면 화면과 같은 창 이동은 되지만, 새 창과 안쪽 iframe 으로 여는 페이지에는 바깥 페이지가 열림. `new URL("a", location.href)` 는 오류가 나고, `pushState`, `replaceState` 는 주소의 query 를 바꾸지 못함(조각은 바뀜). `sandbox` 에 `allow-same-origin` 이 없으면 페이지 이동도 안 됨 | 이 꼴을 쓰는 앱이면 파일을 직접 열거나 iframe 의 `src` 로 부름. `sandbox` 를 쓰면 `allow-same-origin` 을 더함 |
+| 단일 파일이 놓인 폴더가 하위 페이지의 폴더보다 얕으면(드라이브 맨 위에 두고 `sub/p.html` 을 엶), 그 페이지의 스크립트가 `location` 에 넣는 `../`, `../b.html`, `/b.html` 과 드라이브 맨 위의 `./` 를 가리지 못함. `/` 는 맨 위 페이지로 감 | 여러 폴더에 같은 이름의 페이지(`index.html` 등)가 있으면 다른 폴더의 것이 열림. 하위 폴더에 페이지가 있으면 단일 파일을 그 깊이만큼 깊은 폴더에 둠(받는 팀 안내에도 적음) |
+| `--external keep-links` 로 남긴 바깥 링크는 네트워크가 있어야 열림. 검사는 그 링크를 누르지 않음 | 오프라인에서 누르면 브라우저의 연결 오류 화면이 나옴. 안내 7절 "바깥 사이트 링크" 에 적음 |
 | 뒤로 가기 캐시 복원과 팝업 차단은 시험하지 않음 | 원본과 같다고 가정함 |
 
 ## 3. 자원 주소
@@ -39,7 +41,7 @@
 | 한계 | 영향과 할 일 |
 |---|---|
 | `src` 속성 값과 `getAttribute` 는 원본과 같은 글. `currentSrc`, `innerHTML`, `outerHTML`, `style.backgroundImage` 를 읽은 글과 `img[src$=".png"]` 같은 선택자에는 `blob:` 주소가 보임 | 그 글에서 파일 이름을 찾는 앱 코드와 CSS 가 안 맞음. 읽은 글의 파일 이름을 바꿔 다시 넣으면 그림이 바뀌지 않는데, 놓친 파일로 세지 않아 검사는 이 꼴을 잡지 못함. 앱 소스에서 이 값들과 jQuery 의 `html()` 로 읽은 글을 찾거나 바꾸는 코드를 찾아 봄. 있으면 사본에서 `getAttribute("src")`, `getAttribute("style")` 로 읽거나 class 로 고르게 고쳐 다시 빌드 |
-| 페이지 링크의 `href` 와 `getAttribute("href")` 는 `?__mp=detail.html` 꼴(query 가 있으면 `?id=5&__mp=detail.html`)로 읽히고, `a[href="detail.html"]` 같은 선택자에 안 맞음. 읽은 주소의 끝에 글을 붙이는 것(`a.href += "?id=5"`, 폴더 링크의 `a.href + "b.html"`)은 원본과 같음 | 선택자로 고르는 기능과 CSS 가 빠짐. `?` 앞만 잘라 쓰거나(`a.href.split("?")[0]`) `a.search`, `a.pathname` 을 읽고 바꾸거나, 링크 주소를 기준으로 푸는(`new URL("b.html", a.href)`) 코드는 그 페이지가 아니라 지금 페이지를 엶. 검사는 이 꼴을 잡지 못함. 앱 소스에서 찾아, 있으면 사본에서 링크를 class 나 `data-` 속성으로 고르고, 주소는 파일 이름부터 새로 적어 넣게(`a.href = "detail.html?id=" + id`) 고쳐 다시 빌드 |
+| 페이지 링크의 `href` 와 `getAttribute("href")` 는 `?__mp=detail.html` 꼴(query 가 있으면 `?id=5&__mp=detail.html`)로 읽히고, `a[href="detail.html"]` 같은 선택자에 안 맞음. 읽은 주소의 끝에 글을 붙이는 것(`a.href += "?id=5"`, 폴더 링크의 `a.href + "b.html"`)은 원본과 같음. 폴더 링크(`sub/`)에 점, `/`, `?` 가 없는 이름을 붙이는 것은 제외(그 폴더의 `index.html` 이 열림) | 선택자로 고르는 기능과 CSS 가 빠짐. `?` 앞만 잘라 쓰거나(`a.href.split("?")[0]`) `a.search`, `a.pathname` 을 읽고 바꾸거나, 링크 주소를 기준으로 푸는(`new URL("b.html", a.href)`) 코드는 그 페이지가 아니라 지금 페이지를 엶. 검사는 이 꼴을 잡지 못함. 앱 소스에서 찾아, 있으면 사본에서 링크를 class 나 `data-` 속성으로 고르고, 주소는 파일 이름부터 새로 적어 넣게(`a.href = "detail.html?id=" + id`) 고쳐 다시 빌드 |
 | 주소를 바꾼 요소에 `data-mock-res-`, `data-mock-raw-` 로 시작하는 속성이 더 있음 | 속성 수나 목록을 견주는 앱 코드에서만 다름. 그런 코드가 있으면 사본에서 `data-mock-` 로 시작하는 이름을 빼고 견줌 |
 | HTML 에 처음부터 적힌 `srcdoc` 을 읽으면 주소를 바꾼 글이 보임 | 화면은 같음. 할 일 없음 |
 | 이미 화면에 붙은 `style` 에 넣은 글의 `@import` 는 원래 주소가 먼저 요청됨 | 화면에는 뒤이어 적용되지만 놓친 파일로 셈. 사본에서 `style` 에 글을 넣은 뒤 화면에 붙이거나 그 CSS 를 `link` 로 부르게 고쳐 다시 빌드 |
@@ -51,6 +53,7 @@
 | SVG 요소의 `mask`, `clip-path`, `filter`, `fill` 을 속성이나 `style` 에 적어 다른 파일의 조각(`url(a.svg#m)`)을 부르는 것은 안 됨(디자인 CSS 에 적은 것은 됨) | 그 효과가 빠짐. 놓친 파일로 세거나 5단계 화면 비교에서 차이로 나옴. 사본에서 그 조각을 페이지의 `svg` 안으로 옮기고 `url(#m)` 으로 부르게 고쳐 다시 빌드 |
 | SVG 의 `href.baseVal` 대입과 `cssRules[0].style` 의 그림 대입은 못 바꿈 | 그 그림이 안 나오고 놓친 파일로 셈. 사본에서 `setAttribute("href", 값)`, `style.setProperty` 로 바꿔 다시 빌드 |
 | `document.write` 가 `script`, `link`, `iframe`, `video`, `style` 태그 하나를 여러 번에 잘라 쓰면 원래 주소가 먼저 요청됨(`img` 는 됨) | `script` 는 실행되지 않고 나머지는 뒤이어 나옴. 모두 놓친 파일로 셈. 사본에서 온전한 태그를 한 번에 쓰게 고쳐 다시 빌드 |
+| `--pages-auto` 는 다른 페이지가 `fetch` 로 불러 넣는 HTML 조각(머리말, 메뉴)도 페이지로 넣음. 앱은 조각의 원래 글을 받지만, 검사는 조각도 따로 열어 봄 | 조각 안의 상대 주소가 부르는 페이지 기준이면 빌드 경고 `missing-file` 과 정적 검사 `single-file` 실패가, 혼자 열어 그릴 것이 없으면 `blank` 실패가 나옴. `--pages-auto` 대신 조각을 뺀 목록을 `--pages` 로 주고 다시 빌드 |
 | 스크립트가 `fetch` 나 XHR 로 읽는 디자인 CSS 는 못 받음(`link` 와 `@import` 로 부르는 것은 됨) | 그 글을 쓰는 기능이 빠지고 놓친 파일로 셈. `--design-css` 에서 그 CSS 를 빼고 다시 빌드하면 받지만 디자인 블록이 없어짐 |
 | 빈 창, 빈 iframe, `srcdoc` 안에서 도는 script 의 `fetch` 와 이동은 바꾸지 않음. 사이트의 파일과 녹화한 API 도 답하지 못함 | 놓친 파일로 셈(API 는 `file:///api/x` 꼴). iframe 이면 사본에서 `parent.fetch` 로 바꿔 다시 빌드하면 됨. 이동이면 실패로 보고하고 사유를 장부에 적음 |
 | 빈 창, 빈 iframe, `srcdoc` 의 요소에서 읽는 `src`, `href` 는 바꾼 주소 | 그 글에서 파일 이름을 찾는 앱 코드가 안 맞음. 사본에서 넣은 주소를 변수에 두고 쓰게 고쳐 다시 빌드 |

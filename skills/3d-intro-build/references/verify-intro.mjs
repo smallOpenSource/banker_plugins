@@ -162,9 +162,11 @@ function resolveFrom(base) {
 
 // npm's global root. npm runs from the home folder: run from the project, cmd.exe on Windows would
 // take an npm.cmd from that folder first, and a relative PATH entry would do the same anywhere.
+// NoDefaultCurrentDirectoryInExePath keeps cmd.exe from taking one in the home folder.
 function globalRoot() {
   const win = process.platform === 'win32';
-  const r = spawnSync(win ? 'npm.cmd' : 'npm', ['root', '-g'], { encoding: 'utf8', shell: win, cwd: os.homedir() });
+  const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' };
+  const r = spawnSync(win ? 'npm.cmd' : 'npm', ['root', '-g'], { encoding: 'utf8', shell: win, cwd: os.homedir(), env });
   return String(r.stdout || '').trim();
 }
 

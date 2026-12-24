@@ -8,6 +8,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as bs from "./build-single.mjs";
+import { runStatic } from "./check-single.mjs";
 import { loadRuntime } from "./common.mjs";
 import { symlinkSkip } from "../../../scripts/test-fixtures/can-symlink.mjs";
 import { cp949 } from "../../../scripts/test-fixtures/cp949-bytes.mjs";
@@ -234,6 +235,23 @@ test("CSS: url() 은 변수로, @font-face 는 정적 자원 블록으로, url(#
   assert.strictEqual(report.vfs.omittedCssOnly, 2);
 });
 
+test("CSS: image-set 의 따옴표 주소도 변수로. type() 의 글, content 의 글, 주석은 그대로. 바깥 주소와 없는 파일도 url() 처럼 다룸", (t) => {
+  const css = ".a{background:image-set(\"i.png\" 1x, /* \"no.png\" */ 'j.png?v=2' type(\"image/png\") 2x)}\n.b::before{content:\"i.png\" \"image-set(\"}\n" +
+    ".c{background:-webkit-image-set( url(i.png) 1x, \"none.png\" 2x) , url(j.png)}\n";
+  const dir = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "a.css": css + BIG_CSS, "i.png": PNG, "j.png": PNG });
+  const { report, html } = run(dir);
+  const design = styleOf(html, "a.css");
+  assert.ok(design.includes("image-set(var(--mock-asset-i-png) 1x, /* \"no.png\" */ var(--mock-asset-j-png) type(\"image/png\") 2x)"), design);
+  assert.ok(design.includes("content:\"i.png\" \"image-set(\""), design);
+  assert.ok(design.includes("-webkit-image-set( var(--mock-asset-i-png) 1x, \"none.png\" 2x) , var(--mock-asset-j-png)"), design);
+  assert.deepStrictEqual(codeOf(report, "css-missing-url").map((w) => w.items), [["none.png"]]);
+  assert.deepStrictEqual(report.unreferenced, []);
+  const failed = runStatic(html).checks.filter((c) => !c.ok).map((c) => c.name);
+  assert.deepStrictEqual(failed, ["single-file", "design-no-asset-url"], "없는 파일의 주소는 url() 처럼 정적 검사가 잡음");
+  const out = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "a.css": ".a{background:image-set(\"https://example.test/x.png\" 1x)}\n" + BIG_CSS });
+  assert.match(cli(out).stderr, /바깥 주소가 있음\(1건\)[\s\S]*https:\/\/example\.test\/x\.png/);
+});
+
 test("@import 는 가져온 파일을 앞 블록으로 펼침", (t) => {
   const dir = mkSite(t, { "index.html": PAGE("<link rel=\"stylesheet\" href=\"main.css\">"),
     "main.css": "@import url(\"base.css\");\n" + BIG_CSS, "base.css": ":root { --brand: #0055aa; }\n" });
@@ -274,6 +292,49 @@ test("--external fail 은 종료 1, drop 은 속성을 지우고 셈", (t) => {
   const tpl = blocks(html, "page")["index.html"].text;
   assert.ok(tpl.includes("<img>") && tpl.includes("<a>y</a>"));
   assert.strictEqual(cli(dir, ["--external", "keep"]).status, 2);
+});
+
+test("--external keep-links 는 http, https 의 a 와 area 의 href 만 남기고 셈. 자원과 그 밖의 바깥 주소는 종료 1. 정적 검사는 남긴 링크를 자원으로 세지 않음", (t) => {
+  const links = "<a class=x href='https://help.example.test/a?b=1&amp;c=2'>도움말</a><map name=m><area href=\"HTTP://example.test/\"></map><a href=\"b.html\">b</a>";
+  const site = (body) => mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>", body), "b.html": PAGE("", links), "a.css": BIG_CSS });
+  const args = ["--pages", "b.html", "--external", "keep-links"];
+  const { report, html } = run(site(links), args);
+  assert.deepStrictEqual([report.rewrites.externalLinksKept, report.rewrites.externalDropped], [4, 0]);
+  const pages = blocks(html, "page");
+  Object.keys(pages).forEach((p) => assert.ok(pages[p].text.includes(links.replace("\"b.html\"", "\"?__mp=b.html\"")), pages[p].text));
+  const single = runStatic(html).checks.find((c) => c.name === "single-file");
+  assert.deepStrictEqual([single.ok, single.count, single.links], [true, 0, 4]);
+  const kept = cli(site(links), ["--pages", "b.html"]);
+  assert.strictEqual(kept.status, 1);
+  assert.match(kept.stderr, /바깥 주소가 있음\(4건\).*--external drop.*--external keep-links/);
+  const bad = ["<img src=\"https://example.test/x.png\">", "<svg><image href=\"https://example.test/x.png\"/></svg>", "<a href=\"//cdn.example.test/y\">y</a>",
+    "<a href=\"ftp://example.test/\">f</a>", "<img srcset=\"https://example.test/x.png 2x\">", "<base href=\"https://example.test/\">", "<link rel=icon href=https://example.test/i.png>"];
+  bad.forEach((tag) => {
+    const r = cli(site(links + tag), args);
+    assert.strictEqual(r.status, 1, tag);
+    assert.match(r.stderr, /바깥 주소가 있음\(1건\)/, tag);
+  });
+});
+
+test("앱이 fetch 하는 페이지의 원래 글: 틀에서 바꾼 태그만 설정 pageEdits 에 적음. drop 으로 지운 바깥 주소는 되살리지 않음", (t) => {
+  const part = "<link rel=stylesheet href=a.css>\r\n<nav><a href='b.html?x=1#y'>b</a><img src=../site/img/a.png alt=\"<글>\"><script src=\"app.js\"></script>\uE000</nav><img class=c src=https://example.test/x.png>";
+  const dir = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "part.html": part, "b.html": PAGE(), "a.css": BIG_CSS, "site/img/a.png": PNG, "app.js": "1" });
+  const { html } = run(dir, ["--pages-auto", "--external", "drop"]);
+  const cfg = configOf(html);
+  const tpl = blocks(html, "page")["part.html"].text;
+  let at = 0;
+  const source = cfg.pageEdits["part.html"].map(([from, len, old]) => { const head = tpl.slice(at, from); at = from + len; return head + old; }).join("") + tpl.slice(at);
+  assert.strictEqual(source, part.replace("\r\n", "\n").replace(" src=https://example.test/x.png", ""));
+  assert.strictEqual(cfg.pageEdits["b.html"], undefined);
+  assert.doesNotMatch(html, /https:\/\/example\.test/);
+});
+
+test("앱이 fetch 하는 페이지를 위해 늘어나는 크기는 바꾼 태그만큼. 글이 많은 페이지를 두 번 넣지 않음", (t) => {
+  const row = (i) => "<tr><td>" + "가".repeat(200) + "</td><td><a href=\"b.html?id=" + i + "\">보기</a></td></tr>";
+  const body = "<table>" + Array.from({ length: 2000 }, (_, i) => row(i)).join("") + "</table>";
+  const { html } = run(mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>", body), "b.html": PAGE(), "a.css": BIG_CSS }), ["--pages-auto"]);
+  const extra = Buffer.byteLength(JSON.stringify(configOf(html).pageEdits));
+  assert.ok(extra < Buffer.byteLength(body) * 0.1, String(extra / Buffer.byteLength(body)));
 });
 
 test("doctype 이 다르면 경고 doctype-mismatch", (t) => {

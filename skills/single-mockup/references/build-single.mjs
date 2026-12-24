@@ -4,9 +4,11 @@
 // 쓰기:
 //   node build-single.mjs <사이트 폴더> --entry <진입 HTML> --out <파일.html>
 //     [--pages p1.html,p2.html | --pages-auto] [--mock <응답표.json>] [--design-css a.css,b.css]
-//     [--exclude <글롭>]... [--external fail|drop] [--clock recorded|off|<ISO>]
+//     [--exclude <글롭>]... [--external fail|drop|keep-links] [--clock recorded|off|<ISO>]
 //     [--wrap N] [--max-mb N] [--storage <저장소.json>] [--report <보고.json>]
 //   --exclude 글롭: 앞의 ./ 와 끝의 / 는 떼고 봄. / 가 없으면 어느 깊이의 이름에나 맞음. 폴더가 맞으면 그 아래를 모두 뺌
+//   --external drop 은 바깥 주소를 지움. keep-links 는 a, area 의 http, https 링크만 원래 글로 남기고 그 밖의 바깥 주소에서 멈춤
+//   --wrap 은 base64 로 넣는 내장 파일을 N 글자마다 줄바꿈. 0(기본)이면 한 줄
 //   --clock 기본값 recorded 는 응답 표의 녹화 시각. 응답 표에 없으면 시계를 넣지 않고 경고 clock-missing
 //   페이지, CSS, JS 는 BOM, 파일 안 선언, 부르는 문서의 charset, UTF-8, CP949 순서로 인코딩을 정해 UTF-8 로 넣음.
 //   모듈 스크립트는 UTF-8. 태그가 부르지 않은 CSS, JS 는 UTF-8 로 풀리면 UTF-8, 아니면 진입 페이지의 charset(UTF-8 이면 다른 charset 을 쓰는 첫 페이지의 것).
@@ -54,11 +56,14 @@ const BUNDLER_HINT = [
 const USAGE = [
   '쓰기: node build-single.mjs <사이트 폴더> --entry <진입 HTML> --out <파일.html>',
   '  [--pages p1.html,p2.html | --pages-auto] [--mock <응답표.json>] [--design-css a.css,b.css]',
-  '  [--exclude <글롭>]... [--external fail|drop] [--clock recorded|off|<ISO>]',
+  '  [--exclude <글롭>]... [--external fail|drop|keep-links] [--clock recorded|off|<ISO>]',
   '  [--wrap N] [--max-mb N] [--storage <저장소.json>] [--report <보고.json>]',
   '--exclude 글롭: 폴더가 맞으면 그 아래를 모두 뺌(assets, ./assets/ 는 같음). 맞는 파일이 없으면 경고 exclude-no-match',
+  '--external fail(기본): 바깥 주소가 있으면 종료 1. drop: 지우고 묶음. keep-links: a, area 의 http, https 링크만 남기고 그 밖의 바깥 주소는 종료 1',
+  '--wrap N: base64 로 넣는 내장 파일을 N 글자마다 줄바꿈(편집기나 전송 도구가 긴 줄을 못 다룰 때). 기본 0 은 한 줄',
   '--clock 기본값 recorded: 응답 표의 녹화 시각. 응답 표에 없으면 시계를 넣지 않고 경고 clock-missing',
-  '인코딩: 페이지, CSS, JS 는 UTF-8 로 바꿔 넣음. 못 푼 바이트는 경고 encoding-replaced(수는 바이트)'
+  '인코딩: 페이지, CSS, JS 는 UTF-8 로 바꿔 넣음. 못 푼 바이트는 경고 encoding-replaced(수는 바이트)',
+  '종료: 0 성공(경고 포함), 1 멈춤(상대 청크 import, 바깥 주소, 사이트 폴더 밖을 가리키는 링크, 인코딩을 알 수 없는 페이지), 2 인자 오류, 입력 못 읽음, 입력을 덮어씀, 쓰기 실패'
 ].join('\n');
 
 class BuildError extends Error {
@@ -161,7 +166,7 @@ function sitePath(p) { return p.replace(/\\/g, '/').replace(/^\.?\//, ''); }
 function checkArgs(o) {
   if (o.help) return o;
   if (!o.site || !o.entry || !o.out) throw new BuildError('사이트 폴더, --entry, --out 이 필요함', 2);
-  if (o.external !== 'fail' && o.external !== 'drop') throw new BuildError('--external 은 fail 또는 drop', 2);
+  if (['fail', 'drop', 'keep-links'].indexOf(o.external) < 0) throw new BuildError('--external 은 fail, drop, keep-links 가운데 하나', 2);
   if (o.clock !== 'recorded' && o.clock !== 'off' && Number.isNaN(Date.parse(o.clock))) {
     throw new BuildError('--clock 은 recorded, off, ISO 시각 가운데 하나', 2);
   }
@@ -304,7 +309,7 @@ function rawEnd(html, name, i) {
   return c ? c.index : html.length;
 }
 // 여는 태그마다 onTag(name, attrs) 를 부르고, raw 글 요소(script, style 등)의 내용은 onRaw 로 넘김
-// onTag 가 null 을 돌려주면 태그를 그대로, 글을 돌려주면 그 글로 바꿈. onClose 는 닫는 태그의 이름을 받음
+// onTag 는 원래 태그의 글과 결과에서의 자리도 받음. null 을 돌려주면 태그를 그대로, 글을 돌려주면 그 글로 바꿈. onClose 는 닫는 태그의 이름을 받음
 function mapTags(html, onTag, onRaw, onClose) {
   const re = /<!--|<(\/?)([a-zA-Z][^\s\/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   let out = '';
@@ -321,7 +326,7 @@ function mapTags(html, onTag, onRaw, onClose) {
     const name = m[2].toLowerCase();
     const attrs = parseAttrs(m[3]);
     // 따옴표 없는 값의 끝에 붙은 / 는 값의 일부(href=sub/)
-    const r = onTag(name, attrs, m[3].replace(ATTR_RE, '').includes('/'));
+    const r = onTag(name, attrs, m[3].replace(ATTR_RE, '').includes('/'), m[0], out.length);
     out += r === null ? m[0] : r;
     i = re.lastIndex;
     if (!RAW_TAGS.has(name)) continue;
@@ -385,7 +390,10 @@ function countScript(info, attrs) {
 function isDesignCss(ctx, p) {
   return ctx.all.has(p) && extOf(p) === 'css' && (!ctx.opts.designCss || ctx.opts.designCss.indexOf(p) >= 0);
 }
-function externalAttr(ctx, file, a) {
+// 누를 때만 열리는 바깥 링크. // 로 시작하는 주소는 file:// 에서 다른 곳을 가리키므로 아님
+function isOuterLink(tag, a) { return (tag === 'a' || tag === 'area') && a.name === 'href' && /^\s*https?:\/\//i.test(a.value); }
+function externalAttr(ctx, file, tag, a) {
+  if (ctx.opts.external === 'keep-links' && isOuterLink(tag, a)) { ctx.rewrites.externalLinksKept++; return false; }
   ctx.externals.push({ file, attr: a.name, url: a.value });
   if (ctx.opts.external !== 'drop') return false;
   a.removed = true;
@@ -398,12 +406,12 @@ function setPlaceholder(ctx, a, name, value) {
   Object.assign(a, { name, value, changed: true });
   ctx.rewrites.assetAttrs++;
 }
-function mapSrcsetAttr(ctx, page, a) {
+function mapSrcsetAttr(ctx, page, tag, a) {
   const out = [];
   for (const part of a.value.split(',').map((s) => s.trim()).filter(Boolean)) {
     const sp = part.split(/\s+/);
     const r = pageRef(ctx, page, sp[0]);
-    if (r && r.external) return externalAttr(ctx, page, a);
+    if (r && r.external) return externalAttr(ctx, page, tag, a);
     if (!r || !ctx.files.has(r.path)) return false;
     ctx.used.add(r.path);
     out.push([r.path].concat(sp.slice(1)).join(' '));
@@ -414,10 +422,10 @@ function mapSrcsetAttr(ctx, page, a) {
 }
 // 주소 속성 하나. 페이지 링크는 query 상대 주소, 내장 파일은 자리표, 바깥은 기록(drop 이면 지움)
 function mapResAttr(ctx, page, tag, a) {
-  if (a.name === 'srcset') return mapSrcsetAttr(ctx, page, a);
+  if (a.name === 'srcset') return mapSrcsetAttr(ctx, page, tag, a);
   const r = pageRef(ctx, page, a.value);
   if (!r) return false;
-  if (r.external) return externalAttr(ctx, page, a);
+  if (r.external) return externalAttr(ctx, page, tag, a);
   if (ctx.pages.has(r.path) && (a.name === 'href' || tag === 'iframe')) return pageLinkAttr(ctx, a, r);
   return localTarget(ctx, page, tag, r.path) && placeholderAttr(ctx, tag, a, r);
 }
@@ -508,7 +516,7 @@ function takeBase(ctx, page, attrs) {
   const a = attrs.find((x) => x.name === 'href');
   if (!a) return false;
   const r = resolveRef(page, a.value);
-  if (r && r.external) return externalAttr(ctx, page, a);
+  if (r && r.external) return externalAttr(ctx, page, 'base', a);
   if (r && !ctx.bases.has(page)) ctx.bases.set(page, r.path);
   Object.assign(a, { name: 'data-mock-raw-href', changed: true });
   return true;
@@ -519,9 +527,14 @@ function pageTag(ctx, page, info, name, attrs, selfClose) {
   if (name === 'noscript') info.inNoscript = true;
   if (name === 'base') return !info.inNoscript && takeBase(ctx, page, attrs) ? tagText(name, attrs, selfClose) : null;
   if (name === 'link' && takeDesignLink(ctx, page, info, attrs)) return '';
-  let changed = false;
-  for (const a of attrs) if (RES_ATTRS.indexOf(a.name) >= 0 && mapResAttr(ctx, page, name, a)) changed = true;
-  return changed ? tagText(name, attrs, selfClose) : null;
+  return mapResAttrs(ctx, page, name, attrs) ? tagText(name, attrs, selfClose) : null;
+}
+function mapResAttrs(ctx, page, tag, attrs) {
+  return attrs.filter((a) => RES_ATTRS.indexOf(a.name) >= 0 && mapResAttr(ctx, page, tag, a)).length > 0;
+}
+// 앱이 이 페이지를 fetch 로 읽을 때 되돌릴 원래 태그. --external drop 으로 지운 속성은 빼고 적음
+function sourceTag(name, attrs, selfClose, old) {
+  return attrs.some((a) => a.removed) ? tagText(name, attrs.map((a) => Object.assign({}, a, { changed: false })), selfClose) : old;
 }
 function pageRaw(ctx, page, name, body, attrs) {
   if (name === 'style') ctx.inlineStyleBytes += Buffer.byteLength(body);
@@ -531,18 +544,24 @@ function pageRaw(ctx, page, name, body, attrs) {
   }
   return body;
 }
-function transformPage(ctx, page, html) {
+function transformPage(ctx, page, source) {
+  const html = source.replace(/\r\n?/g, '\n'); // 브라우저가 틀 블록을 읽을 때도 이렇게 바꿈. edits 의 자리를 맞춤
+  const edits = [];
   const info = { path: page, scripts: 0, defer: 0, async: 0, module: 0, inlineJson: 0, styles: 0, css: [] };
   Object.defineProperty(info, 'cssMeta', { value: {}, enumerable: false });
   Object.defineProperty(info, 'cssLinks', { value: [], enumerable: false });
   Object.defineProperty(info, 'inNoscript', { value: false, writable: true, enumerable: false });
   Object.defineProperty(info, 'inlineStyleSeen', { value: false, writable: true, enumerable: false });
   const out = mapTags(html,
-    (name, attrs, selfClose) => pageTag(ctx, page, info, name, attrs, selfClose),
+    (name, attrs, selfClose, old, at) => {
+      const text = pageTag(ctx, page, info, name, attrs, selfClose);
+      if (text !== null) edits.push([at, text.length, sourceTag(name, attrs, selfClose, old)]);
+      return text;
+    },
     (name, body, attrs) => (info.inNoscript ? body : pageRaw(ctx, page, name, body, attrs)),
     (name) => { if (name === 'noscript') info.inNoscript = false; });
   if (!/^\uFEFF?\s*(<!--[\s\S]*?-->\s*)*<!doctype\s+html\s*>/i.test(html)) addWarning(ctx, 'doctype-mismatch', page);
-  return { path: page, html: out, source: html, info };
+  return { path: page, html: out, source: html, edits, info };
 }
 
 // ---------- 디자인 블록과 정적 자원 블록 ----------
@@ -577,7 +596,7 @@ function externalCss(ctx, cssPath, ref, m) {
   return 'none';
 }
 function cssQuote(v) { return 'url("' + v.replace(/["\\\n]/g, encodeURIComponent) + '")'; }
-// url() 토큰마다 fn(글, 주소). 주석과 문자열 안은 그대로
+// url() 과 image-set 의 따옴표 주소마다 fn(글, 주소). 주석과 그 밖의 문자열 안은 그대로
 function mapUrlTokens(text, fn) { return mapCssTokens(text, (m, ref) => (ref === undefined ? null : fn(m, ref))); }
 // @font-face 안 url() 은 data URI 로(정적 자원 블록에 들어감)
 function fontFaceToData(ctx, cssPath, block) {
@@ -1012,7 +1031,7 @@ function makeContext(opts) {
     root, opts, all, allList, pageList, pages, files: new Set(allList.filter((p) => !pages.has(p))), defaultExcluded: counter.n, excluded: counter.user,
     charsets: new Map(),
     designSet: new Set(), cssImports: {}, used: new Set(), cssUsed: new Set(), varNames: new Map(), varTaken: new Set(),
-    rewrites: { newUrlCurrentScript: 0, importMetaUrl: 0, keptBaseUri: 0, keptPage: 0, pageLinks: 0, assetAttrs: 0, externalDropped: 0 },
+    rewrites: { newUrlCurrentScript: 0, importMetaUrl: 0, keptBaseUri: 0, keptPage: 0, pageLinks: 0, assetAttrs: 0, externalDropped: 0, externalLinksKept: 0 },
     bases: new Map(), warnings: [], externals: [], chunkImports: [], unreferenced: [], inlineStyleBytes: 0, mock: readMock(opts.mock),
     storage: readStorage(opts.storage)
   };
@@ -1032,7 +1051,7 @@ function stopIfNeeded(ctx) {
   }
   if (ctx.externals.length && ctx.opts.external !== 'drop') {
     const list = ctx.externals.slice(0, 10).map((x) => '  ' + x.file + ' ' + x.attr + ': ' + x.url).join('\n');
-    throw new BuildError('바깥 주소가 있음(' + ctx.externals.length + '건). 지우고 묶으려면 --external drop\n' + list, 1);
+    throw new BuildError('바깥 주소가 있음(' + ctx.externals.length + '건). 지우고 묶으려면 --external drop, a 와 area 의 http, https 링크만 남기려면 --external keep-links\n' + list, 1);
   }
 }
 function makeConfig(ctx, pages) {
@@ -1040,6 +1059,7 @@ function makeConfig(ctx, pages) {
   const cfg = { version: 1, entry: ctx.opts.entry, pages: {}, mock: mockConfig(mock), clock: clockConfig(ctx.opts.clock, mock),
     options: { bfcache: 'keep' } };
   pages.forEach((p) => { cfg.pages[p.path] = { base: ctx.bases.get(p.path), css: p.info.css.map((c) => cssItem(c, p.info.cssMeta[c])) }; });
+  pages.filter((p) => p.edits.length).forEach((p) => { cfg.pageEdits = Object.assign(cfg.pageEdits || {}, { [p.path]: p.edits }); });
   if (Object.keys(ctx.cssImports).length) cfg.cssImports = ctx.cssImports;
   if (ctx.storage) cfg.storage = ctx.storage;
   return cfg;

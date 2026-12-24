@@ -4,7 +4,8 @@
 // Used by check.mjs, record.mjs, pptx-edit.mjs, pptx.mjs and the tests.
 //   const b = await launch();  const p = await b.open(url);  await p.eval('expr');  await p.shot(file);  b.close();
 // Browser: env CHROME, else Chrome, Edge, Chromium, then Playwright's chromium cache (Windows, macOS, Linux).
-// Each launch uses a fresh profile folder from mkdtemp that close() removes. On Windows the folder starts with a
+// Each launch uses a fresh profile folder from mkdtemp that close() removes. SIGINT, SIGTERM, SIGHUP and any other exit
+// of this program close every browser it still has (only SIGKILL leaves the folder behind). On Windows the folder starts with a
 // Local State that stops the browser's blank-password sign-in test (each test is a failed sign-in, see seedLocalState).
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -166,6 +167,25 @@ function removeDir(dir) {
   }
 }
 
+// The close() of every browser this program has running. While there is one, a signal exits with 128 + its number and
+// the exit closes them all; after the last close() the handlers go, so signals work as if this file were not loaded.
+const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+const running = new Set();
+const closeAll = () => { for (const close of [...running]) close(); };
+const onSignal = (sig) => process.exit(SIGNAL_EXIT[sig]);
+
+function setHandlers(how) {
+  process[how]('exit', closeAll);
+  for (const sig of Object.keys(SIGNAL_EXIT)) process[how](sig, onSignal);
+}
+function track(close) {
+  if (!running.size) setHandlers('on');
+  running.add(close);
+}
+function untrack(close) {
+  if (running.delete(close) && !running.size) setHandlers('off');
+}
+
 /** Splits a byte stream into NUL-terminated messages; feed(chunk) calls onMessage(text) per complete message. */
 export function nulSplitter(onMessage) {
   let parts = [];
@@ -230,7 +250,9 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] 
     killTree(proc);
     pipe.end();
     removeDir(profile);
+    untrack(close);
   };
+  track(close);
   // a file the snap browser cannot see fails here with the reason, not later as a page that never loads
   const send = (method, params = {}, sessionId, ms) => {
     const url = params && typeof params.url === 'string' ? params.url : '';

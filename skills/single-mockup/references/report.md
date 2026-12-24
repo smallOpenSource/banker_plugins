@@ -13,7 +13,7 @@
 | `css-import-condition` | `@import` 의 조건(media, supports, layer)을 블록 하나로 감쌀 수 없어 조건 없이 넣음. 부르는 자리마다 조건이 다르거나 `@namespace` 가 있음 | 사본에서 그 CSS 를 조건마다 다른 파일로 나눠 다시 빌드. 5단계 화면 비교로 확인 |
 | `css-import-ignored` | 다른 규칙 뒤에 있거나 주소를 읽을 수 없어 브라우저도 버리는 `@import` 를 지움 | 원본 화면에 그 CSS 가 적용되는지 봄. 적용되면 사본에서 `@import` 를 파일 맨 앞으로 옮겨 다시 빌드 |
 | `css-onload` | 디자인 CSS 를 부르는 link 의 `onload` 에 빌드가 읽지 못한 코드가 있음. 디자인 블록에서는 `onload` 가 실행되지 않음. 자기 `media` 나 `rel` 에 글을 넣는 코드만 읽어 켜진 뒤의 상태로 넣음. `rel="preload"` 를 함수로 켜면(`onload="on(this)"` 꼴) link 로 남아 화면은 원본과 같음. 어느 페이지도 보통 link 로 부르지 않는 CSS 면 디자인 블록이 없음 | 사본에서 `onload` 를 지우고 `rel="stylesheet"` 와 켜진 뒤의 `media` 로 고쳐 다시 빌드. 앱이 기다리는 다른 일을 하면 그 코드를 script 로 옮김 |
-| `css-missing-url` | CSS `url()` 이나 `@import` 의 대상 파일이 없음 | `missing-file` 과 같음 |
+| `css-missing-url` | CSS `url()`, `image-set()`, `@import` 의 대상 파일이 없음 | `missing-file` 과 같음 |
 | `missing-file` | 참조한 파일이 사이트 폴더에 없음 | 원본에서도 실패하면 사본에서 참조를 지우고 다시 빌드. 원본에는 있으면 사이트 폴더에 넣음 |
 | `exclude-no-match` | `--exclude` 글롭에 맞는 파일이 없음. 빼려던 파일이 들어갔을 수 있음 | 글롭의 경로를 사이트 폴더 기준으로 고쳐 다시 빌드 |
 | `clock-missing` | 응답 표에 녹화 시각이 없거나 응답 표가 없어 시계를 넣지 않음 | 시각을 고정하려면 `--clock <ISO>`, 실제 시계를 고른 것이면 `--clock off` |
@@ -35,11 +35,13 @@
 | `defaultExcluded` | 기본 제외로 뺀 수 |
 | `designBlocks[].src` | 디자인 블록 이름. 받는 팀 안내의 디자인 블록 목록 |
 | `pages[].path` | 넣은 페이지 |
+| `rewrites.externalLinksKept` | `--external keep-links` 로 남긴 바깥 링크 수 |
 
 ## 2. 실패 이름
 
 종료 1 이면 `browser.failed` 에 이름이 있음. 정적 검사의 실패는 `static.checks[]` 가운데 `ok` 가 `false` 인 것.
 
+- `single-file`: 마크업이나 디자인 블록이 파일 밖의 주소를 부름. `items[]` 의 주소를 사본에서 고침. `--external keep-links` 로 남긴 바깥 링크는 실패로 보지 않고 `links` 에 수만 적음
 - `design-blocks`: 디자인 블록이 없거나 자리가 틀림. 빌드 설정에도 디자인 블록이 없는 파일(디자인 CSS 파일이 없는 사이트)은 `ok` 이고 `warning` 과 표준 오류의 경고만 남음. 설정에는 있는데 파일에 없으면 실패
 
 | 이름 | 까닭 | 볼 항목과 할 일 |

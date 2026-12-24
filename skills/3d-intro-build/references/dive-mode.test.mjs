@@ -191,3 +191,69 @@ test('runDiveLegs: a raw clip is reused only for the same leg; a changed MOVE or
   await assert.rejects(() => run({ diveSeconds: 12 }), (e) => e.kind === 'reuse_unknown' && e.leg === 'exit-1');
   assert.equal(calls.length, n, 'an unrecorded clip stops before any paid call');
 });
+
+// Runs the whole dive mode and calls `edit(file, dir)` while the last clip is being made.
+async function editedMeanwhile(t, { before = (m) => m, edit, change = () => {}, ...opts }) {
+  const { dir, manifest } = project(t);
+  const file = path.join(dir, opts.manifestOut || 'intro.json');
+  const saved = before(structuredClone(manifest));
+  if (saved) fs.writeFileSync(file, JSON.stringify(saved));
+  change(manifest);
+  const make = fakeGenerate(dir, []);
+  const events = [];
+  const generate = async (o) => { if (o.prompt === 'finale') edit(file); return make(o); };
+  const r = await D.runDiveLegs({ projectDir: dir, manifest, size: SIZE, promptFor, generate, ffmpeg: FF, onEvent: (e) => events.push(e), ...opts });
+  return { dir, file, r, notes: events.filter((e) => e.type === 'note' && e.file) };
+}
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+const rewrite = (change) => (file) => { const m = readJson(file); change(m); fs.writeFileSync(file, `\uFEFF${JSON.stringify(m)}`); };
+const CLIPS = ['clips/dive-1.mp4', 'clips/dive-2.mp4', 'clips/finale.mp4'];
+
+test('runDiveLegs: text and theme edited in intro.json while the clips were made stay; only the clip fields are filled', { skip: needFf, timeout: 180_000 }, async (t) => {
+  const edit = rewrite((m) => { m.theme.bg = '#000000'; m.sections[0].title = 'Edited'; m.added = true; });
+  const { dir, file, r, notes } = await editedMeanwhile(t, { edit, exit: true });
+  const m = readJson(file);
+  assert.deepEqual([m.theme.bg, m.added, m.sections.map((s) => s.title)], ['#000000', true, ['Edited', 'Title 2', 'Title 3']]);
+  assert.deepEqual(m.sections.map((s) => s.clip), CLIPS);
+  assert.deepEqual([m.connectors, m.connectorStills, m.sections[2].still], [['clips/exit-1.mp4', 'clips/exit-2.mp4'], ['clips/exit-1-first.png', 'clips/exit-2-first.png'], 'clips/finale-first.png']);
+  assert.deepEqual([r.file, r.manifest], [file, m]);
+  assert.equal(notes.length, 1);
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.json')), ['intro.json']);
+});
+
+test('runDiveLegs: an intro.json that appeared while the clips were made is kept too', { skip: needFf, timeout: 180_000 }, async (t) => {
+  const { file } = await editedMeanwhile(t, { before: () => null, edit: (f) => fs.writeFileSync(f, JSON.stringify({ added: true, sections: [1, 2, 3].map((i) => ({ still: `s${i}.png`, title: `New ${i}` })) })) });
+  const m = readJson(file);
+  assert.deepEqual([m.added, m.sections.map((s) => s.title), m.sections.map((s) => s.clip)], [true, ['New 1', 'New 2', 'New 3'], CLIPS]);
+});
+
+test('runDiveLegs: with the file untouched the manifest given is what is written, as before', { skip: needFf, timeout: 180_000 }, async (t) => {
+  const { file, r, notes } = await editedMeanwhile(t, { change: (m) => { m.sections[0].title = 'Given'; }, edit: () => {} });
+  assert.deepEqual([r.file, readJson(file).sections[0].title, notes], [file, 'Given', []]);
+});
+
+test('runDiveLegs: an intro.json the clips no longer fit is left as it is and the filled one goes beside it', { skip: needFf, timeout: 300_000 }, async (t) => {
+  const cases = {
+    'a scene removed': { edit: rewrite((m) => { m.sections.pop(); }) },
+    'scenes in another order': { edit: rewrite((m) => { m.sections.reverse(); }) },
+    'cut-off JSON': { edit: (f) => fs.writeFileSync(f, '{"sections":[') },
+    'the given manifest had changes of its own': { change: (m) => { m.sections[0].title = 'Given'; }, edit: rewrite((m) => { m.added = true; }) },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    let left;
+    const { dir, file, r, notes } = await editedMeanwhile(t, { ...c, edit: (f) => { c.edit(f); left = fs.readFileSync(f); } });
+    assert.ok(fs.readFileSync(file).equals(left), `${name}: intro.json is as it was edited`);
+    assert.match(path.basename(r.file), /^intro\.clips-[\dTZ-]+\.json$/, name);
+    assert.equal(path.dirname(r.file), dir, name);
+    assert.deepEqual([readJson(r.file).sections.map((s) => s.clip), readJson(r.file)], [CLIPS, r.manifest], name);
+    assert.deepEqual(notes.map((e) => e.file), [path.basename(r.file)], name);
+  }
+});
+
+test('runDiveLegs: a run over its own earlier intro.json with the first manifest still merges an edit', { skip: needFf, timeout: 180_000 }, async (t) => {
+  const { file, r } = await editedMeanwhile(t, {
+    before: (m) => { m.sections[2].still = 'clips/finale-first.png'; m.sections[0].clip = 'old.mp4'; m.connectors = [null, null]; return m; },
+    edit: rewrite((m) => { m.sections[1].title = 'Edited'; }),
+  });
+  assert.deepEqual([r.file, readJson(file).sections[1].title, readJson(file).sections.map((s) => s.clip)], [file, 'Edited', CLIPS]);
+});

@@ -218,7 +218,9 @@ test("long lines take linear time, so a big generated file cannot stall the chec
   // time either way (about 1x); a quadratic one about 16 times as long on the one line, so a shape over 3x fails.
   // Both sides do the same work, timed in turn, best of five. The clock is CPU time on Linux and macOS, where load on
   // the machine does not count; on Windows a process's CPU time moves in clock ticks, so there it is wall time. A
-  // shape between 3x and 6x is timed again, twice at most.
+  // shape between 3x and 6x is timed again, twice at most. Some systems move CPU time in ticks as well (10 ms or so),
+  // where a short scan reads as 0: each timing then repeats the scan until the shortest of the cut side's five fills
+  // 10 ms and four steps of the clock.
   const SHAPES = [["", "secret", 4000], ["postgres://", "a", 24000], ["", "password", 3000], ["", "pwd", 8000], ["", "a.", 12000],
     ["", "token=a|", 20000], ["", "pwd:", 10000], ["", "token=", 10000], ["", "--token=", 15000], ["", "credential=", 8000],
     ["", "secret_key:abc_def_ghi|", 2500], ["", "token:", 8000], ["", "DB_PASS=", 10000],
@@ -226,21 +228,30 @@ test("long lines take linear time, so a big generated file cannot stall the chec
     [" ", "pwd", 8000], ['"', "pwd", 8000]];
   const clock = process.platform === "win32" ? () => Number(process.hrtime.bigint()) / 1e6
     : () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
-  const ms = (t) => {
+  const step = () => {
+    const from = clock();
+    let now = from;
+    while (now === from) now = clock();
+    return now - from;
+  };
+  const floor = Math.max(10, 4 * Math.min(step(), step(), step(), step(), step()));
+  const ms = (t, times) => {
     const start = clock();
-    scan(t);
+    for (let i = 0; i < times; i += 1) scan(t);
     return clock() - start;
   };
   const ratio = (one, cut) => {
-    ms(cut); // warm up
-    ms(one);
-    const a = [];
-    const b = [];
-    for (let i = 0; i < 5; i += 1) {
-      b.push(ms(cut));
-      a.push(ms(one));
+    ms(cut, 1); // warm up
+    ms(one, 1);
+    for (let times = 1; ; times *= 2) {
+      const a = [];
+      const b = [];
+      for (let i = 0; i < 5; i += 1) {
+        b.push(ms(cut, times));
+        a.push(ms(one, times));
+      }
+      if (Math.min(...b) >= floor) return Math.min(...a) / Math.min(...b);
     }
-    return Math.min(...a) / Math.max(Math.min(...b), 0.001);
   };
   const slow = [];
   for (const [pre, unit, n, post = ""] of SHAPES) {

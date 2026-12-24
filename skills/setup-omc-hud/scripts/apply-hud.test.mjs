@@ -677,6 +677,63 @@ test("예기치 못한 오류로 중간에 멈추면 종료 2 와 [x] 줄, 스�
   assert.equal(r.err, "", "no stack trace");
 });
 
+// A preload that puts `bytes` in settings.json (null removes it) while the installer writes hud-config.json: after the
+// first read, before the statusLine is written. The render check's child has its own node, so it does not run there.
+function changedMeanwhile(cfg, bytes) {
+  const file = join(root, `meanwhile-${++seq}.mjs`);
+  const target = JSON.stringify(join(cfg, "settings.json"));
+  writeFileSync(file, [
+    'import fs from "node:fs";',
+    'import { syncBuiltinESMExports } from "node:module";',
+    "const real = fs.writeFileSync;",
+    "fs.writeFileSync = function (p, ...rest) {",
+    '  if (String(p).endsWith("hud-config.json")) {',
+    bytes === null ? `    fs.rmSync(${target});` : `    real.call(this, ${target}, Buffer.from("${Buffer.from(bytes).toString("base64")}", "base64"));`,
+    "  }",
+    "  return real.call(this, p, ...rest);",
+    "};",
+    "syncBuiltinESMExports();",
+    "",
+  ].join("\n"));
+  return ["--import", pathToFileURL(file).href];
+}
+
+test("설치하는 동안 다른 프로그램이 바꾼 settings.json 은 statusLine 만 바꿈", () => {
+  const now = JSON.stringify({ model: "new", added: true, statusLine: { type: "command", command: "other-tool", padding: 2 } });
+  for (const before of [JSON.stringify({ model: "old", gone: 1 }), null]) {
+    const cfg = fresh();
+    if (before !== null) writeFileSync(join(cfg, "settings.json"), before);
+    const r = install({ cfg, nodeArgs: changedMeanwhile(cfg, now) });
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(settingsOf(cfg), { model: "new", added: true, statusLine: { type: "command", command: `node "${slash(cfg)}/hud/omc-hud-custom.mjs"`, padding: 2 } }, `before ${before}`);
+    assert.match(r.out, /statusLine ran "other-tool"/);
+    const kept = backups(cfg, "settings.json");
+    assert.equal(kept.length, 1, `before ${before}: one backup`);
+    assert.equal(readFileSync(join(cfg, kept[0]), "utf8"), now, "the backup holds what was replaced");
+  }
+});
+
+test("설치하는 동안 settings.json 이 읽을 수 없게 되거나 없어지면 쓰지 않고 알림, 종료 2", () => {
+  const cases = [
+    ['{"model":"SECRET",', /settings\.json is not valid JSON \(line 1, column 19\)/],
+    ["[]", /settings\.json holds an array, not a JSON object/],
+    [Buffer.from('{"note":"\xc7\xd1"}', "latin1"), /settings\.json is not UTF-8/],
+    [null, /settings\.json is gone/],
+  ];
+  for (const [now, why] of cases) {
+    const cfg = fresh();
+    writeFileSync(join(cfg, "settings.json"), JSON.stringify({ model: "old" }));
+    const r = install({ cfg, nodeArgs: changedMeanwhile(cfg, now) });
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, why);
+    assert.match(r.out, /changed while this ran.*settings\.json was not written, so statusLine is not set/);
+    assert.ok(!/nothing changed|SECRET/.test(r.out), r.out);
+    if (now === null) assert.ok(!existsSync(join(cfg, "settings.json")));
+    else assert.ok(readFileSync(join(cfg, "settings.json")).equals(Buffer.from(now)));
+    assert.deepEqual(backups(cfg, "settings.json"), []);
+  }
+});
+
 test("기존 statusLine 의 다른 필드는 두고, 다른 명령이었으면 알림", () => {
   const cfg = fresh();
   const prior = { type: "command", command: "node /x/wrap.mjs", padding: 2, refreshInterval: 30 };
