@@ -303,31 +303,85 @@ test('별 물음: Ctrl-C 로 끝난 gh 는 없는 것이 아니라 멈춘 것으
   assert.match(second.out, /자동으로 누르지 못했습니다\(Ctrl-C 로 멈춤\)/);
 });
 
-// 터미널의 Ctrl-C 처럼 프로세스 묶음 전체에 SIGINT 를 준다. gh 자리에는 잠만 자는 node 를 둔다.
-const interruptedSetup = (stage) => `
+// gh 자리에는 잠만 자는 node 를 둔다. 잠들면 ready 파일을 쓴다: Windows 에서는 상속한 출력이 있으면 자식이 콘솔을 함께
+// 쓰게 되므로, starRepo 가 준 옵션(출력 포함)을 바꾸지 않아야 진짜 gh 와 같다.
+const interruptedSetup = (stage, ready) => `
   const cp = require('node:child_process');
   const { starRepo, maybeFirstRunPrompts } = require(${JSON.stringify(BANKER)});
   const out = (line) => process.stdout.write(line + '\\n');
+  const sleeper = 'require("node:fs").writeFileSync(process.argv[1], ""); setTimeout(() => {}, 20000)';
   const gh = (_cmd, args, opts) => ((args.includes('--version') ? 'version' : 'put') === ${JSON.stringify(stage)}
-    ? cp.spawnSync(process.execPath, ['-e', "process.stdout.write('ASLEEP\\\\n'); setTimeout(() => {}, 20000)"], { ...opts, stdio: ['ignore', 'inherit', 'inherit'] })
+    ? cp.spawnSync(process.execPath, ['-e', sleeper, ${JSON.stringify(ready)}], opts)
     : { status: 0 });
   let cfg = {};
   maybeFirstRunPrompts({ claude: true, dryRun: false }, {
     isTTY: true, ask: async () => 'y', out, star: () => starRepo(gh),
     loadConfig: async () => ({ readConfig: () => cfg, writeConfig: (c) => { cfg = c; return true; } }),
   }).then(() => out('done. ' + JSON.stringify(cfg)));`;
+
+// 터미널의 Ctrl-C 처럼 프로세스 묶음 전체에 SIGINT 를 준다.
+async function pressCtrlCPosix(script, ready) {
+  const child = spawn(process.execPath, [script], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  let text = '';
+  child.stdout.on('data', (chunk) => { text += chunk; });
+  const ended = new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
+  for (const until = Date.now() + 15000; !fs.existsSync(ready) && child.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(fs.existsSync(ready), `gh 자리의 node 가 돎: ${text}`);
+  const at = Date.now();
+  process.kill(-child.pid, 'SIGINT');
+  const { code, signal } = await ended;
+  return { code: signal || code, ms: Date.now() - at, text };
+}
+
+// Windows 의 Ctrl-C 는 콘솔에 붙은 모든 프로세스가 받는다. 새 콘솔에서 도는 PowerShell 이 setup 을 띄우고 그 콘솔에 Ctrl-C 를 보낸다.
+const CTRL_C_PS1 = `param($Node, $Script, $Ready, $Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class Con {
+  public delegate bool Handler(uint type);
+  [DllImport("kernel32")] public static extern bool SetConsoleCtrlHandler(Handler h, bool add);
+  [DllImport("kernel32")] public static extern bool GenerateConsoleCtrlEvent(uint type, uint group);
+  static Handler keep = delegate(uint type) { return true; };
+  public static void Survive() { SetConsoleCtrlHandler(null, false); SetConsoleCtrlHandler(keep, true); }
+}
+'@
+[Con]::Survive()
+$p = Start-Process -FilePath $Node -ArgumentList ('"' + $Script + '"') -NoNewWindow -PassThru -RedirectStandardOutput $Out
+$null = $p.Handle
+$until = (Get-Date).AddSeconds(20)
+while (-not (Test-Path -LiteralPath $Ready) -and -not $p.HasExited -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 20 }
+$at = [Diagnostics.Stopwatch]::StartNew()
+$sent = [Con]::GenerateConsoleCtrlEvent(0, 0)
+$p.WaitForExit()
+"$sent $($p.ExitCode) $($at.ElapsedMilliseconds)"
+`;
+function pressCtrlCWindows(script, ready, dir) {
+  const ps1 = path.join(dir, 'ctrl-c.ps1');
+  const outFile = path.join(dir, 'out.txt');
+  fs.writeFileSync(ps1, CTRL_C_PS1);
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  // windowsHide 와 파이프만 쓴 출력이면 자식이 창 없는 새 콘솔을 가져, 시험을 돌리는 콘솔에는 Ctrl-C 가 가지 않는다.
+  const r = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, process.execPath, script, ready, outFile],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 90000 });
+  const m = /^True (-?\d+) (\d+)\s*$/m.exec(r.stdout);
+  assert.ok(m && fs.existsSync(ready), `Ctrl-C 를 보냄: ${r.stdout}${r.stderr}`);
+  return { code: Number(m[1]), ms: Number(m[2]), text: fs.readFileSync(outFile, 'utf8') };
+}
+
 for (const stage of ['version', 'put']) {
-  test(`별 물음: gh 가 도는 동안(${stage}) Ctrl-C 를 눌러도 텔레메트리 고지와 done. 까지 간다`, { skip: process.platform === 'win32' && 'Windows has no process-group SIGINT to send' }, async () => {
-    const child = spawn(process.execPath, ['-e', interruptedSetup(stage)], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
-    let text = '';
-    child.stdout.on('data', (chunk) => {
-      const waiting = !text.includes('ASLEEP');
-      text += chunk;
-      if (waiting && text.includes('ASLEEP')) process.kill(-child.pid, 'SIGINT');
-    });
-    const end = await new Promise((resolve) => child.once('close', (code, signal) => resolve({ code, signal })));
-    assert.deepEqual(end, { code: 0, signal: null }, text);
-    assert.match(text, /Ctrl-C 로 멈춤[\s\S]*익명 사용량 카운트[\s\S]*done\. \{"promptedStarV1":true,"promptedTelemetryV2":true\}/);
+  test(`별 물음: gh 가 도는 동안(${stage}) Ctrl-C 를 누르면 바로 텔레메트리 고지와 done. 까지 간다`, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'banker-ctrl-c-'));
+    try {
+      const [script, ready] = [path.join(dir, 'setup.cjs'), path.join(dir, 'ready')];
+      fs.writeFileSync(script, interruptedSetup(stage, ready));
+      const r = await (process.platform === 'win32' ? pressCtrlCWindows : pressCtrlCPosix)(script, ready, dir);
+      assert.equal(r.code, 0, r.text);
+      assert.match(r.text, /Ctrl-C 로 멈춤[\s\S]*익명 사용량 카운트[\s\S]*done\. \{"promptedStarV1":true,"promptedTelemetryV2":true\}/);
+      assert.ok(r.ms < 2500, `gh 의 시간 제한(3초, 10초)을 기다리지 않음: ${r.ms} ms`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 }
 
@@ -650,6 +704,8 @@ test('starRepo: gh runs from the home folder with NoDefaultCurrentDirectoryInExe
   for (const o of seen) {
     assert.equal(o.cwd, os.homedir());
     assert.equal(o.env.NoDefaultCurrentDirectoryInExePath, '1');
+    // windowsHide would give gh a console of its own on Windows, out of reach of the terminal's Ctrl-C.
+    assert.ok(!o.windowsHide);
   }
 });
 

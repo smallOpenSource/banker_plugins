@@ -209,10 +209,20 @@ test('빌드 경고, 실패 이름, 이동 시험, 정해진 보고 항목이 �
   inRow(names(check.slice(check.indexOf('const FAIL_RULES'), check.indexOf('export function browserFailures')), /\['(\w+)'/g), '## 2. 실패 이름', 14);
   inRow(names(check.slice(check.indexOf('const NAV_CASES'), check.indexOf('async function runNavCase')), /\['(\w+)'/g), '## 4. 페이지 이동 시험', 11);
   inRow(['readyChecked', 'clock', 'serverErrors', 'seqWraps'], '## 3. 보고 항목', 4);
+  ['storedDetail[]', 'storedMs'].forEach((x) => assert.ok(check.includes(x.replace('[]', '')) && section(report, '## 3. 보고 항목').includes('`' + x + '`'), x));
   inRow(['changed', 'unchanged', 'not-found', 'skipped', 'timeout'], '## 6. 편집 시험', 5);
   ['timeout', 'error', 'path', 'blank'].forEach((r) => assert.strictEqual(rows(report, '`reason` `' + r + '`').length, 1, r));
   ['apiMissesNotAllowed', 'storageMissesNotAllowed', 'excluded', 'side', 'editDetail.reason']
     .forEach((x) => assert.ok(report.includes('`' + x + '`'), x));
+});
+
+test('둘 폴더의 조건: 안내 틀의 여는 법과 limits.md 의 얕은 폴더 한계가 어긋나지 않음', () => {
+  const open = section(HANDOFF, '### 2. 여는 법');
+  assert.doesNotMatch(open, /아무 폴더/);
+  assert.match(open, /^- 파일을 PC 의 \{둘 폴더\}에 /m);
+  assert.match(open, /^- [^\n]*다른 폴더로 옮겨도 열립니다\{옮길 때 조건\}$/m);
+  assert.match(rows(DOCS['handoff-template.md'], '`{둘 폴더}`, `{옮길 때 조건}`')[0], /하위 폴더의 페이지.*없으면 "아무 폴더".*단계 이상 안쪽.*limits\.md\) 2절/);
+  assert.match(section(DOCS['limits.md'], '## 2. 페이지 주소와 이동'), /하위 폴더에 페이지가 있으면 단일 파일을 그 깊이만큼 깊은 폴더에 둠\(받는 팀 안내에도 적음\)/);
 });
 
 test('디자인 CSS 파일이 없는 사이트는 통과이고, 고칠 블록이 없다고 보고함', () => {

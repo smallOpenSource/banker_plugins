@@ -159,6 +159,101 @@ setInterval(() => {}, 1000);
   });
 }
 
+// The same signals before the browser has answered, and folders of scratchDir other than a profile. Each program gets its
+// own temp folder, which must be empty in the end. The browser stand-in never answers and writes its pid to $STARTED.
+const CDP_URL = JSON.stringify(pathToFileURL(join(SKILL, 'scripts', 'cdp.mjs')).href);
+const SILENT = join(TMP, 'silent-browser');
+writeFileSync(join(TMP, 'silent-browser.mjs'), `import { renameSync, writeFileSync } from 'node:fs';
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => {});
+writeFileSync(process.env.STARTED + '.tmp', String(process.pid));
+renameSync(process.env.STARTED + '.tmp', process.env.STARTED);
+setInterval(() => {}, 1000);
+`);
+writeFileSync(SILENT, `#!/bin/sh\nexec "${process.execPath}" "${join(TMP, 'silent-browser.mjs')}"\n`, { mode: 0o755 });
+
+// Runs `code` (a module that got launch, scratchDir and SILENT) in its own temp folder, calls act(child) once the file $STARTED is
+// there, and resolves { code, signal, temp, pid (what $STARTED holds), left (what stayed in the temp folder) }.
+let runs = 0;
+async function inOwnTemp(code, act = () => {}) {
+  const temp = join(TMP, `temp-${++runs}`), started = join(TMP, `started-${runs}`), file = join(TMP, `program-${runs}.mjs`);
+  mkdirSync(temp);
+  writeFileSync(file, `import fs from 'node:fs';\nimport { syncBuiltinESMExports } from 'node:module';\nconst SILENT = ${JSON.stringify(SILENT)};\n${code}`);
+  const c = spawn(process.execPath, [file], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp, STARTED: started } });
+  const ended = new Promise((done) => c.on('close', (status, signal) => done({ code: status, signal })));
+  for (const until = Date.now() + 15000; !existsSync(started) && c.exitCode === null && c.signalCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 20));
+  act(c);
+  const end = await ended;
+  return { ...end, temp, pid: existsSync(started) ? Number(readFileSync(started, 'utf8')) : null, left: readdirSync(temp) };
+}
+const posixOnly = { skip: process.platform === 'win32' && 'POSIX only' };
+
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  test(`${sig} while the browser is still starting: the browser ends, no folder stays, exit ${code}`, posixOnly, async () => {
+    const r = await inOwnTemp(`const { launch } = await import(${CDP_URL});\nawait launch({ browser: SILENT });`, (c) => c.kill(sig));
+    try {
+      assert.deepEqual([r.code, r.signal, r.left], [code, null, []]);
+      assert.equal(await goneSoon(r.pid), true, 'the browser is gone');
+    } finally {
+      try { process.kill(r.pid, 'SIGKILL'); } catch { /* gone */ }
+    }
+  });
+
+  test(`${sig} at the moment a folder is made: the handlers are already there, no folder stays, exit ${code}`, posixOnly, async () => {
+    const r = await inOwnTemp(`const real = fs.mkdtempSync;
+fs.mkdtempSync = (...a) => { const dir = real(...a); process.kill(process.pid, '${sig}'); return dir; };
+syncBuiltinESMExports();
+const { launch } = await import(${CDP_URL});
+await launch({ browser: SILENT });`);
+    assert.deepEqual([r.code, r.signal, r.left], [code, null, []]);
+    if (r.pid) assert.equal(await goneSoon(r.pid), true, 'the browser is gone');
+  });
+
+  test(`${sig} with a folder of scratchDir in use: it is removed, exit ${code}`, posixOnly, async () => {
+    const r = await inOwnTemp(`const { scratchDir } = await import(${CDP_URL});
+fs.writeFileSync(scratchDir(SILENT, 'pgg-verify-') + '/v1.mp4', 'x');
+fs.writeFileSync(process.env.STARTED, '0');
+setInterval(() => {}, 1000);`, (c) => c.kill(sig));
+    assert.deepEqual([r.code, r.signal, r.left], [code, null, []]);
+  });
+}
+
+test('an exit while the browser is still starting leaves neither the browser nor a folder', posixOnly, async () => {
+  const r = await inOwnTemp(`const { launch, scratchDir } = await import(${CDP_URL});
+scratchDir(SILENT, 'pgg-verify-');
+launch({ browser: SILENT });
+setInterval(() => { if (fs.existsSync(process.env.STARTED)) process.exit(7); }, 20);`);
+  assert.deepEqual([r.code, r.left], [7, []]);
+  assert.equal(await goneSoon(r.pid), true, 'the browser is gone');
+});
+
+// Chrome starts its network service while it starts itself, and that process makes the profile folder when it is missing.
+test('a helper process of the browser does not bring the profile back after it was removed', posixOnly, async () => {
+  const exe = join(TMP, 'browser-with-helper');
+  writeFileSync(exe, `#!/bin/sh
+for a in "$@"; do case "$a" in --user-data-dir=*) dir="\${a#*=}";; esac; done
+(for i in 1 2 3 4 5 6 7 8 9 10; do sleep 0.1; mkdir -p "$dir"; done) &
+exec "${process.execPath}" "${join(TMP, 'silent-browser.mjs')}"
+`, { mode: 0o755 });
+  const r = await inOwnTemp(`const { launch } = await import(${CDP_URL});\nawait launch({ browser: ${JSON.stringify(exe)} });`, (c) => c.kill('SIGTERM'));
+  assert.equal(r.code, 143);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.deepEqual(readdirSync(r.temp), []);
+});
+
+test('an exit removes the folders of scratchDir; removeScratch removes one and takes the handlers off after the last', async () => {
+  const r = await inOwnTemp(`const { removeScratch, scratchDir } = await import(${CDP_URL});
+const count = () => ['SIGINT', 'SIGTERM', 'SIGHUP', 'exit'].map((e) => process.listenerCount(e)).join();
+const before = count();
+const [a, b] = [scratchDir(SILENT, 'pgg-a-'), scratchDir(SILENT, 'pgg-b-')];
+removeScratch(a);
+if (fs.existsSync(a) || !fs.existsSync(b) || count() === before) process.exit(1);
+removeScratch(b);
+if (fs.existsSync(b) || count() !== before) process.exit(2);
+fs.writeFileSync(scratchDir(SILENT, 'pgg-c-') + '/v1.mp4', 'x');
+process.exit(7);`);
+  assert.deepEqual([r.code, r.left], [7, []]);
+});
+
 const BROWSER = findBrowser();
 const SKIP = BROWSER ? false : 'no Chrome, Edge or Chromium found (set CHROME to the browser executable); launch test not run';
 if (SKIP) process.stdout.write(`# SKIP cdp launch test: ${SKIP}\n`);

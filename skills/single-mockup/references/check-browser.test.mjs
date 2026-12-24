@@ -41,12 +41,12 @@ function setup(t, files, mock, extra) {
   return { at, site: at('site'), compare: ['--compare-dir', at('site'), '--compare-serve', '--mock', at('mock.json')] };
 }
 // 시험 안의 서버가 답할 수 있게 비동기로 돌림. {status, stderr, br: 보고의 browser}
-// outer 는 도구가 물려받는 임시 폴더. watch 는 도는 동안 20ms 마다 부름
-function check(s, args, allow, { outer, watch } = {}) {
+// outer 는 도구가 물려받는 임시 폴더. watch 는 도는 동안 20ms 마다 부름. autoStates 는 상태 목록 없이 돌림
+function check(s, args, allow, { outer, watch, autoStates } = {}) {
   const json = s.at('r.json');
   if (allow) fs.writeFileSync(s.at('allow.txt'), allow);
-  const argv = [CS, s.at('o.html'), '--browser', 'on', '--playwright', found.pw, '--chromium', found.cr, '--states', s.at('states.txt'),
-    '--settle-max-ms', '800', '--json', json].concat(allow ? ['--allow', s.at('allow.txt')] : [], args || []);
+  const argv = [CS, s.at('o.html'), '--browser', 'on', '--playwright', found.pw, '--chromium', found.cr,
+    '--settle-max-ms', '800', '--json', json].concat(autoStates ? [] : ['--states', s.at('states.txt')], allow ? ['--allow', s.at('allow.txt')] : [], args || []);
   return new Promise((resolve) => {
     const env = Object.assign({}, process.env, outer ? { TMPDIR: outer, TEMP: outer, TMP: outer } : {});
     const child = spawn(process.execPath, argv, { stdio: ['ignore', 'ignore', 'pipe'], env });
@@ -231,8 +231,9 @@ test('--viewport 로 준 크기로 화면을 찍어 --shots 폴더에 둠', asyn
   if (!needBrowser(t)) return;
   const s = setup(t, { 'index.html': page('app.js'), 'app.js': '' });
   assertRun(await check(s, ['--viewport', '800x600', '--shots', s.at('shots')]), 0, []);
-  const sizes = fs.readdirSync(s.at('shots')).map((f) => fs.readFileSync(path.join(s.at('shots'), f))).map((png) => [png.readUInt32BE(16), png.readUInt32BE(20)]);
-  assert.deepStrictEqual(sizes, [[800, 600]]);
+  const size = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+  const shots = fs.readdirSync(s.at('shots')).sort().map((f) => [f, size(fs.readFileSync(path.join(s.at('shots'), f)))]);
+  assert.deepStrictEqual(shots, ['0-single.png', 'stored1-0-single.png', 'stored2-0-single.png'].map((f) => [f, [800, 600]]));
 });
 
 // ---------- 인코딩과 CSS ----------
@@ -800,8 +801,122 @@ test('다시 온 사람에게만 나는 오류와 원본에도 없는 파일은 
   assert.deepStrictEqual(pagesOf(ok.br.lists.navUnexplained), ['b.html']);
   const only = setup(t, files(' if (window.__mock) console.error("단일판에만");'), table(), ['--pages', 'b.html']);
   const bad = await check(only, only.compare);
-  assertRun(bad, 1, ['navConsoleErrors']);
+  assertRun(bad, 1, ['consoleErrors', 'navConsoleErrors']);
   assert.deepStrictEqual(bad.br.lists.navUnexplained.filter((e) => !e.inOriginal).map((e) => e.text), ['단일판에만']);
+});
+
+// ---------- 저장소를 이어 쓰는 방문 ----------
+
+const over = (r) => r.br.diffOverOwnLimit.map((d) => [d.page, d.stored]);
+const BOX = 'var d = document.createElement("div"); d.className = "box"; d.textContent = "상자"; document.body.appendChild(d);';
+const TEAM_CSS = CSS + '.box { height: 300px; background: #036; }\n';
+
+test('앞이나 뒤의 페이지가 남긴 값이 있어야 그려지는 화면: 같으면 통과, 그 화면만 다르면 diff 로 실패', async (t) => {
+  if (!needBrowser(t)) return;
+  // [a, index, z 의 스크립트, 걸리는 자리]. a 는 뒤의 z 가 남긴 값을 읽으므로 둘째 바퀴에만 그려짐
+  const cases = [
+    ['', 'localStorage.setItem("team", "A");', 'if (localStorage.getItem("team")) { ' + BOX + ' }', ['z.html', 1]],
+    ['if (sessionStorage.getItem("team")) { ' + BOX + ' }', '', 'sessionStorage.setItem("team", "A");', ['a.html', 2]]
+  ];
+  for (const [a, index, z, want] of cases) {
+    const s = setup(t, { 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'a.html': page('a.js'), 'z.html': page('z.js'), 'i.js': index, 'a.js': a, 'z.js': z },
+      table(), ['--pages', 'a.html,z.html']);
+    assertRun(await check(s, s.compare), 0, []);
+    fs.writeFileSync(path.join(s.site, 'a.css'), TEAM_CSS.replace('#036', '#063'));
+    const diff = await check(s, s.compare.concat('--shots', s.at('shots')));
+    assertRun(diff, 1, ['diff']);
+    assert.deepStrictEqual(over(diff), [want]);
+    assert.ok(diff.br.detail.every((d) => d.diff === 0), JSON.stringify(diff.br.detail));
+    assert.ok(fs.readdirSync(s.at('shots')).some((n) => n.startsWith('stored' + want[1])), fs.readdirSync(s.at('shots')).join());
+  }
+});
+
+test('저장소를 이어 쓰는 방문은 방문 횟수, 안내창, 로그인 뒤 이동처럼 다시 온 사람에게 달라지는 화면을 같은 순서의 원본과 견줘 통과', async (t) => {
+  if (!needBrowser(t)) return;
+  const count = 'var n = Number(localStorage.getItem("n") || 0) + 1; localStorage.setItem("n", n); document.querySelector("p").style.fontSize = 20 + n * 9 + "px";';
+  const login = 'if (localStorage.getItem("token")) location.href = "index.html"; else localStorage.setItem("token", "1");';
+  // 값이 있을 때만 그리는, 열 때마다 화소가 다른 그림. 원본끼리의 흔들림을 재야 통과함
+  const noisy = `if (localStorage.getItem("token")) { var c = document.createElement("canvas"); c.width = c.height = 200; document.body.appendChild(c);
+    var x = c.getContext("2d"), m = x.createImageData(200, 200); for (var i = 0; i < m.data.length; i++) m.data[i] = i % 4 === 3 ? 255 : Math.random() * 256; x.putImageData(m, 0, 0); }`;
+  const s = setup(t, { 'index.html': page('h.js', LINK), 'b.html': page('b.js'), 'login.html': page('l.js'), 'l.js': login, 'h.js': WELCOME + count, 'b.js': WELCOME + count + noisy },
+    table(), ['--pages', 'b.html,login.html']);
+  for (const mode of [s.compare, ['--compare-dir', s.site]]) {
+    const r = await check(s, mode);
+    assertRun(r, 0, []);
+    assert.deepStrictEqual([r.br.pages, r.br.storedDetail.length, r.br.detail.length], [3, 6, 3]);
+    const b = r.br.storedDetail.filter((d) => d.page === 'b.html' && d.stored === 2);
+    assert.ok(b.length === 1 && b.every((d) => d.diff > 0.001 && d.noise > 0.001), JSON.stringify(b));
+  }
+  assertRun(await check(s, []), 0, []);
+});
+
+test('저장소를 이어 쓰는 방문에서만 부르는 없는 파일, 콘솔 오류, 해시 화면도 봄. 비교가 없어도 같음', async (t) => {
+  if (!needBrowser(t)) return;
+  const files = (code) => ({ 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'b.html': page('b.js'), 'i.js': 'localStorage.setItem("team", "A");',
+    'b.js': 'if (localStorage.getItem("team")) { ' + code + ' }' });
+  const miss = setup(t, files('new Image().src = "gone.png";'), table(), ['--pages', 'b.html']);
+  const alone = await check(miss, []);
+  assertRun(alone, 1, ['missedFiles']);
+  assertRun(await check(miss, miss.compare), 0, []);
+  const err = setup(t, files('console.error("팀 화면");'), table(), ['--pages', 'b.html']);
+  const e = await check(err, err.compare);
+  assertRun(e, 0, []);
+  assert.deepStrictEqual(e.br.lists.consoleErrors.map((x) => [x.text, x.page, x.inOriginal]), [['팀 화면', 'b.html', true]]);
+  const menu = 'var a = document.createElement("a"); a.href = "#/t"; a.textContent = "팀"; document.body.appendChild(a); if (location.hash) { ' + BOX + ' }';
+  const hash = setup(t, files(menu), table(), ['--pages', 'b.html']);
+  fs.writeFileSync(path.join(hash.site, 'a.css'), TEAM_CSS.replace('#036', '#063'));
+  const h = await check(hash, hash.compare, null, { autoStates: true });
+  assertRun(h, 1, ['diff']);
+  assert.deepStrictEqual(h.br.diffOverOwnLimit.map((d) => [d.page, d.hash, d.stored]), [['b.html', '#/t', 1]]);
+});
+
+test('저장소를 이어 쓰는 방문의 둘째 바퀴에 처음 나온 해시 화면이 있어도 원본을 더 돌릴 때 걸음이 어긋나지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  // a 의 해시 링크는 뒤의 z 가 남긴 값이 있어야(둘째 바퀴) 나옴. 해시 화면은 열 때마다 달라 원본을 더 돌리게 함
+  const a = `if (localStorage.getItem("team")) { var l = document.createElement("a"); l.href = "#/t"; l.textContent = "팀"; document.body.appendChild(l); }
+if (location.hash) { ${BOX} d.style.height = 100 + Math.random() * 300 + "px"; }`;
+  const s = setup(t, { 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'a.html': page('a.js'), 'z.html': page('z.js'), 'i.js': '', 'a.js': a, 'z.js': 'localStorage.setItem("team", "A");' },
+    table(), ['--pages', 'a.html,z.html']);
+  const { br } = await check(s, s.compare.concat('--shots', s.at('shots')), null, { autoStates: true });
+  assert.deepStrictEqual(br.storedDetail.map((d) => [d.stored, d.page, d.hash]), [[1, 'index.html', ''], [1, 'a.html', ''], [1, 'z.html', ''],
+    [2, 'index.html', ''], [2, 'a.html', ''], [2, 'z.html', ''], [2, 'a.html', '#/t']]);
+  assert.ok(fs.existsSync(path.join(s.at('shots'), 'stored2-3-original-3.png')), '원본을 더 돌림');
+  assert.deepStrictEqual(br.storedDetail.map((d) => d.noise > 0), [false, false, false, false, false, false, true], JSON.stringify(br.storedDetail));
+});
+
+test('저장소를 이어 쓰는 방문에서만 멈추는 페이지는 어느 판이 멈췄는지 적고 끝남', async (t) => {
+  if (!needBrowser(t)) return;
+  const hang = (when) => ({ 'index.html': page('i.js'), 'b.html': page('b.js'), 'i.js': 'localStorage.setItem("team", "A");',
+    'b.js': 'if (localStorage.getItem("team") && ' + when + ') for (;;) {}' });
+  for (const [when, side] of [['window.__mock', 'single'], ['!window.__mock', 'original']]) {
+    const s = setup(t, hang(when), table(), ['--pages', 'b.html']);
+    const r = await check(s, s.compare.concat('--timeout-ms', '4000'));
+    assert.strictEqual(r.status, 1, r.stderr);
+    assert.deepStrictEqual(r.br.pagesFailed.map((p) => [p.target.page, p.target.stored, p.side, p.reason]), [['b.html', 1, side, 'timeout']]);
+  }
+});
+
+test('쿠키로 다시 온 사람을 가리는 앱은 단일 파일(file:)에서 늘 첫 방문이라 --compare-serve 비교에서 diff 로 드러남', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = WELCOME.replace('!localStorage.getItem("seen")', '!/seen/.test(document.cookie)').replace('localStorage.setItem("seen", "1")', 'document.cookie = "seen=1"');
+  const s = setup(t, { 'index.html': page('app.js'), 'b.html': page('app.js'), 'app.js': app }, table(), ['--pages', 'b.html']);
+  const r = await check(s, s.compare);
+  assertRun(r, 1, ['diff']);
+  assert.deepStrictEqual(over(r), [['b.html', 1], ['index.html', 2]]);
+  assertRun(await check(s, ['--compare-dir', s.site]), 0, []);
+});
+
+test('편집 시험: 첫 방문에만 뜨는 안내창의 색 규칙이 후보여도 늘 첫 방문으로 열어 changed', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = 'if (!localStorage.getItem("seen")) { localStorage.setItem("seen", "1"); var d = document.createElement("div"); d.className = "welcome"; d.innerHTML = "<b>처음</b>"; document.body.appendChild(d); }';
+  const css = CSS + '.welcome { position: fixed; inset: 0; background: #036; color: #fff; }\n.welcome b { color: #ff0; }\n';
+  const s = setup(t, { 'a.css': css, 'index.html': page('app.js'), 'app.js': app });
+  for (const how of ['auto', '.welcome|background|#ff00ff']) {
+    const r = await check(s, ['--edit-probe', how]);
+    assertRun(r, 0, []);
+    assert.deepStrictEqual([r.br.editProbe, r.br.editDetail.selector, r.br.editDetail.after], ['changed', '.welcome', r.br.editDetail.after], how);
+    assert.match(r.br.editDetail.after, /255, 0, 255/);
+  }
 });
 
 // ---------- 이동, 주소, 재조회 ----------
@@ -1033,6 +1148,7 @@ test('지금 페이지의 조각만 다른 링크와 이동은 처음부터 문�
   const body = '<a id="r" href="index.html#/r">r</a><a id="same" href="index.html#/r">r</a><a id="q" href="index.html?x=1#/r">q</a>' +
     '<script>var log = []; addEventListener("hashchange", function () { log.push(location.hash); });</script>';
   const s = setup(t, { 'index.html': NAMED('첫 화면', body), 'list.html': NAMED('목록', body.replace(/index\.html/g, 'list.html')) }, table(), ['--pages', 'list.html']);
+  const post = (action) => 'var f = document.createElement("form"); f.method = "post"; f.action = "' + action + '"; document.body.append(f); f.submit();';
   const seen = [];
   for (const single of [false, true]) {
     for (const name of ['index.html', 'list.html']) {
@@ -1050,11 +1166,19 @@ test('지금 페이지의 조각만 다른 링크와 이동은 처음부터 문�
       for (const code of ['r.click()', 'same.click()', 'location.href = "' + name + '#/s"', 'location.replace("' + name + '#/t")', 'location.href = location.pathname + location.search + "#/u"', 'history.back()']) await step(code);
       await leave(page, 'q.click()');
       out.push([await page.evaluate(() => window.kept), await page.evaluate(place)]);
+      // 조각만 다른 주소로 보내는 POST form 은 문서 안 이동이 아니라 새로 읽음
+      for (const hash of ['#/p', '#/p2']) {
+        await page.goto(url);
+        await page.evaluate(() => { window.kept = 1; });
+        if (hash === '#/p2') await page.evaluate((h) => { location.hash = h; }, hash);
+        await Promise.all([page.waitForEvent('load'), page.evaluate(post(name + hash))]);
+        out.push([await page.evaluate(() => window.kept), await page.evaluate(place)]);
+      }
       seen.push(out);
       await page.close();
     }
   }
-  assert.deepStrictEqual(seen[0].map((x) => x[0]), [1, 1, 1, 1, 1, 1, undefined]);
+  assert.deepStrictEqual(seen[0].map((x) => x[0]), [1, 1, 1, 1, 1, 1].concat(Array(3).fill(undefined)));
   assert.deepStrictEqual(seen[0].slice(0, 4).map((x) => x[1]), ['#/r', '#/r', '#/s', '#/t']);
   assert.deepStrictEqual(seen.slice(2), seen.slice(0, 2));
 });

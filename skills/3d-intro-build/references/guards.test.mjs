@@ -350,3 +350,15 @@ test('SKILL: Step 1 takes the default CLIP_MODE from defaultClipMode, says dive 
   assert.doesNotMatch(build, /2026-11-02/, 'the retirement date comes from the probe');
   assert.doesNotMatch(build, /near-seamless\*\* 하되/);
 });
+
+// dive-mode.mjs manifestTarget: when the scenes changed meanwhile, the clips are in intro.clips-<time>.json, not in intro.json.
+test('SKILL: the dive example and Step 5 say done.file can be intro.clips-<time>.json, and how to assemble then', () => {
+  const build = fs.readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8');
+  const example = build.split('\n').filter((l) => l.startsWith('// ')).join('\n');
+  assert.match(example, /done\.file = <projectDir>\/intro\.json/);
+  assert.match(example, /intro\.clips-<시각>\.json/);
+  const step5 = build.slice(build.indexOf('## Step 5'), build.indexOf('## Step 6'));
+  assert.match(step5, /`done\.file` 이 `intro\.clips-<시각>\.json`/);
+  assert.match(step5, /--manifest <done\.file>/);
+  assert.match(step5, /seamReport\(projectDir, \{ manifest: /);
+});

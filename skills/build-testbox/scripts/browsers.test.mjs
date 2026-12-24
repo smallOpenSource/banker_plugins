@@ -207,11 +207,42 @@ test("a seeded profile goes into the folder it is given, and goes away when the 
   await best.browser.close();
   assert.deepEqual(readdirSync(dir), []);
   // detect starts browsers in its own process: Playwright ends them on Ctrl-C, then the process exits.
+  assert.deepEqual(exitWithProfile(dir, OPENED), { status: 5, locked: 0 });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+const OPENED = "async () => ({ browser: () => ({ close: async () => {} }) })";
+
+// Runs launchSeeded with this launchPersistentContext in a process that then exits with 5; the first `locks` rmSync calls
+// throw EPERM, as Windows does while the ended browser's files are still locked. locked: how many did.
+function exitWithProfile(dir, launchPersistentContext, locks = 0) {
   const cell = new URL("./browser-cell.mjs", import.meta.url).href;
-  const code = `import { launchSeeded } from ${JSON.stringify(cell)};
-await launchSeeded({ launchPersistentContext: async () => ({ browser: () => ({ close: async () => {} }) }) }, {}, process.env.PROFILES);
+  const code = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.rmSync;
+let locked = 0;
+fs.rmSync = (...a) => { if (locked < ${locks}) { locked += 1; throw Object.assign(new Error("EPERM"), { code: "EPERM" }); } return real(...a); };
+syncBuiltinESMExports();
+const { launchSeeded } = await import(${JSON.stringify(cell)});
+await launchSeeded({ launchPersistentContext: ${launchPersistentContext} }, {}, process.env.PROFILES);
+process.on("exit", () => fs.writeSync(1, String(locked)));
 process.exit(5);`;
-  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, PROFILES: dir } });
-  assert.equal(r.status, 5, r.stderr);
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, PROFILES: dir }, timeout: 20000 });
+  assert.equal(r.stderr, "");
+  return { status: r.status, locked: Number(r.stdout) };
+}
+
+test("a seeded profile still locked when the process exits is tried again for up to 2 seconds", () => {
+  const dir = tempDir();
+  assert.deepEqual(exitWithProfile(dir, OPENED, 3), { status: 5, locked: 3 });
+  assert.deepEqual(readdirSync(dir), []);
+  const start = Date.now();
+  assert.equal(exitWithProfile(dir, OPENED, 1e9).status, 5, "one that stays locked does not hold the exit for long");
+  assert.ok(Date.now() - start < 6000, `${Date.now() - start} ms`);
+});
+
+test("a seeded profile goes away when the process exits while the browser is still starting", () => {
+  const dir = tempDir();
+  assert.equal(exitWithProfile(dir, "async () => process.exit(5)").status, 5);
   assert.deepEqual(readdirSync(dir), []);
 });

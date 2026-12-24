@@ -5,7 +5,8 @@
 //   const b = await launch();  const p = await b.open(url);  await p.eval('expr');  await p.shot(file);  b.close();
 // Browser: env CHROME, else Chrome, Edge, Chromium, then Playwright's chromium cache (Windows, macOS, Linux).
 // Each launch uses a fresh profile folder from mkdtemp that close() removes. SIGINT, SIGTERM, SIGHUP and any other exit
-// of this program close every browser it still has (only SIGKILL leaves the folder behind). On Windows the folder starts with a
+// of this program, also while a browser is still starting, close every browser it still has and remove every folder of
+// scratchDir (only SIGKILL leaves them behind). On Windows the folder starts with a
 // Local State that stops the browser's blank-password sign-in test (each test is a failed sign-in, see seedLocalState).
 import { spawn, execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -128,11 +129,24 @@ export function seedLocalState(profile, platform = process.platform) {
   return true;
 }
 
-/** A new empty folder in scratchBase (the caller removes it). */
+/** A new empty folder in scratchBase. The caller removes it with removeScratch; a signal or an exit before that does too. */
 export function scratchDir(browser, prefix) {
   const base = scratchBase(snapBrowser(browser));
   mkdirSync(base, { recursive: true });
-  return mkdtempSync(join(base, prefix));
+  if (!scratch.size) setHandlers('on'); // before the folder is there: a signal without a handler ends the program at once
+  try {
+    const dir = mkdtempSync(join(base, prefix));
+    scratch.set(dir, () => {});
+    return dir;
+  } finally {
+    if (!scratch.size) setHandlers('off');
+  }
+}
+
+/** Removes a folder of scratchDir. */
+export function removeScratch(dir) {
+  removeDir(dir);
+  if (scratch.delete(dir) && !scratch.size) setHandlers('off');
 }
 
 /** Whether a snap browser can read the file: under home, no hidden folder on the way (except ~/snap/chromium/). Pure. */
@@ -155,7 +169,7 @@ function killTree(proc) {
   if (!proc.pid || proc.exitCode != null || proc.signalCode != null) return;
   try {
     if (process.platform === 'win32') execFileSync(taskkill(), ['/T', '/F', '/PID', String(proc.pid)], { stdio: 'ignore', windowsHide: true });
-    else proc.kill('SIGKILL');
+    else process.kill(-proc.pid, 'SIGKILL'); // its whole group: a helper it has just started would make the profile folder again
   } catch { /* already gone */ }
 }
 
@@ -167,23 +181,20 @@ function removeDir(dir) {
   }
 }
 
-// The close() of every browser this program has running. While there is one, a signal exits with 128 + its number and
-// the exit closes them all; after the last close() the handlers go, so signals work as if this file were not loaded.
+// The folders of scratchDir still in use, each with what to end before it is removed (the browser of a profile). While
+// there is one, a signal exits with 128 + its number and the exit ends the browsers, then removes the folders; after the
+// last one the handlers go, so signals work as if this file were not loaded.
 const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
-const running = new Set();
-const closeAll = () => { for (const close of [...running]) close(); };
+const scratch = new Map();
+const closeAll = () => {
+  for (const end of [...scratch.values()]) end();
+  for (const dir of [...scratch.keys()]) removeScratch(dir);
+};
 const onSignal = (sig) => process.exit(SIGNAL_EXIT[sig]);
 
 function setHandlers(how) {
   process[how]('exit', closeAll);
   for (const sig of Object.keys(SIGNAL_EXIT)) process[how](sig, onSignal);
-}
-function track(close) {
-  if (!running.size) setHandlers('on');
-  running.add(close);
-}
-function untrack(close) {
-  if (running.delete(close) && !running.size) setHandlers('off');
 }
 
 /** Splits a byte stream into NUL-terminated messages; feed(chunk) calls onMessage(text) per complete message. */
@@ -241,7 +252,8 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] 
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'];
   if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
   args.push(...extraArgs, 'about:blank');
-  const proc = spawn(browser, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
+  // detached: a process group of its own, for killTree (on Windows it would only open a console window)
+  const proc = spawn(browser, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
   const pipe = pipeTransport(proc, onEvent);
   let closed = false;
   const close = () => {
@@ -249,10 +261,9 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] 
     closed = true;
     killTree(proc);
     pipe.end();
-    removeDir(profile);
-    untrack(close);
+    removeScratch(profile);
   };
-  track(close);
+  scratch.set(profile, close); // no await since scratchDir: a signal is handled only after this
   // a file the snap browser cannot see fails here with the reason, not later as a page that never loads
   const send = (method, params = {}, sessionId, ms) => {
     const url = params && typeof params.url === 'string' ? params.url : '';

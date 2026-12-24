@@ -23,6 +23,7 @@
 | Vite 설정 이름과 `mergeConfig` 병합 규칙(객체는 합침, 배열은 이어 붙임, 그 밖은 뒤 값) | Vite 7.3.3 의 타입 정의와 배포 소스 | 확인함 |
 | Rollup `output.inlineDynamicImports` 와 여러 입력 제한 | Rollup 4.61.0 의 타입 정의와 오류 문구 | 확인함 |
 | 3절 설정과 다중 페이지, 9절 사본 | Vite 6.4.4, 8.1.5, 8.4.1 로 두 페이지를 빌드해 단일 파일로 묶고 4, 5단계 검사 통과 | 확인함. Linux 에서만 |
+| 9절 `copy-src.mjs` | Windows 와 Linux 에서 그대로 돌림. 한글과 공백이 든 경로, 스코프 패키지, 이미 링크된 패키지, `.bin` | 확인함. Windows 에서는 관리자 권한 없이 junction 으로 만들어지고, 사본을 지워도 원본은 그대로 |
 | webpack, Create React App, Vue CLI, Angular 설정 이름 | 시험하지 않음 | 확인 못 함. 쓰기 전에 그 버전의 공식 문서로 확인 |
 | 라우터 라이브러리의 해시 방식 이름 | 시험하지 않음 | 확인 못 함 |
 

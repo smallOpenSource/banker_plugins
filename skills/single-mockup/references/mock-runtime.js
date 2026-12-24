@@ -403,16 +403,18 @@
       return hex ? String.fromCodePoint(n > 0 && n < 0xD800 || n > 0xDFFF && n < 0x110000 ? n : 0xFFFD) : c || '';
     });
   }
-  // 토큰 사이의 글을 차례로 주면, 거기까지 열린 괄호 가운데 맨 안쪽이 image-set( 인지 돌려줌
+  // 토큰 사이의 글을 차례로 주면, 거기까지 열린 괄호 가운데 맨 안쪽이 image-set( 인지 돌려줌.
+  // @ 부터 { 나 ; 까지(@supports 의 조건 등)는 묻기만 하고 파일을 부르지 않으므로 아님
   function imageSetScanner() {
     var open = [];
+    var asks = false;
     return function (gap) {
-      gap.replace(/([\w-]{0,20})\(|[);{}]/g, function (m, name) {
+      gap.replace(/([\w-]{0,20})\(|[);{}@]/g, function (m, name) {
         if (m === ')') open.pop();
-        else if (name === undefined) open = [];
+        else if (name === undefined) { open = []; asks = m === '@'; }
         else open.push(/^(-webkit-)?image-set$/i.test(name));
       });
-      return !!open[open.length - 1];
+      return !asks && !!open[open.length - 1];
     };
   }
   // CSS 글의 토큰마다 fn(글, 주소, 자리). 주소는 url() 과 image-set 바로 안의 따옴표 글에만 있고 역슬래시를 푼 값. fn 이 null 이면 그대로
@@ -1431,6 +1433,12 @@
     if (tail.indexOf('#') < 0 || pageFromLocation(u.search, st.cfg) !== st.pagePath || stripPageParam(u.search) !== stripPageParam(here.search)) return st.home + tail;
     return stripHash(here.href) + tail.slice(tail.indexOf('#'));
   }
+  // POST form 은 조각만 다른 주소로 보내도 원본처럼 새로 읽음
+  function moveTo(here, how, x, post) {
+    var again = post && x.indexOf('#') >= 0 && stripHash(x) === stripHash(here.href);
+    if (how === 'REPLACE') here.replace(x); else here.assign(x);
+    if (again) here.reload();
+  }
   function patchNavigate(st) {
     var nav = st.win.navigation;
     if (!nav) { record(st, st.misses, 'nav', 'NAVIGATE', '', { reason: 'no-navigation-api' }); return; }
@@ -1454,7 +1462,7 @@
         st.win.location.replace(st.home + url.slice(st.fileUrl.length));
         return;
       }
-      if (e.navigationType === 'replace') st.win.location.replace(m); else st.win.location.assign(m);
+      moveTo(st.win.location, how, m, !!e.formData);
     });
   }
   // form 의 target 이 이 창인지

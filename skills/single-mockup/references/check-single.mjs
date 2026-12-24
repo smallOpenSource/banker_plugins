@@ -15,6 +15,8 @@
 //     console  콘솔 오류 글의 일부
 //     storage  넣지 못한 브라우저 저장소 키
 //   모두 면제하는 값(*, 빈 값)과 사유가 빈 줄은 인자 오류. 쓰이지 않은 줄은 경고
+//   페이지와 상태를 저마다 빈 저장소로 연 뒤(첫 방문), 탭 하나에서 저장소를 이어 쓰며 차례로 두 바퀴 더 엶.
+//   비교가 있으면 원본도 같은 순서로 열어 걸음마다 견줌
 //   --ready 선택자가 나타난 뒤에 화면을 봄. 없으면 불러오는 중인 화면을 봤을 수 있어 경고와 readyChecked: false
 //   --timeout-ms 는 기다림 하나(열기, --ready, 페이지의 답, 스크린샷)의 상한. 넘은 페이지는 닫고 pagesFailed 에 timeout 으로 적음
 //   --edit-probe auto 는 진입 페이지에 켜진 디자인 블록을 모두 보고 화면에 드러나는 색 규칙을 골라 고쳐 봄.
@@ -81,6 +83,7 @@ const SETTLE_STEP_MS = 400;
 const SETTLE_SAME = 2;
 const MIN_NOISE = 0.001;
 const ORIGINAL_SHOTS = 3;
+const STORED_ROUNDS = 2; // 저장소를 이어 쓰는 방문의 바퀴 수. 둘째 바퀴에서는 뒤의 페이지가 남긴 값도 앞의 페이지가 봄
 const QUIET_MS = 5000; // 요청과 글꼴이 끝나기를 기다리는 상한. 넘어도 실패가 아님
 const READY_AGAIN_MS = 1000; // 같은 화면에서 이미 --ready 선택자를 못 찾았을 때의 기다림
 const CLOSE_MS = 40000; // playwright 는 브라우저가 30초 안에 안 닫히면 죽임
@@ -780,10 +783,11 @@ function fulfillHeader(value) {
   return Buffer.from(text).equals(bytes) ? text : value;
 }
 // 종류마다 하나. single 과 orig 는 열 때마다 새로 만들어 두 판을 모두 첫 방문으로 견줌(첫 방문에만 뜨는 안내창이 원본끼리의
-// 차이로 세어져 한도를 키우지 않게). origAgain 은 원본의 다시 방문, nav 와 edit 는 저장소를 페이지 검사와 나누려고 따로 둠
-const FRESH_KINDS = { single: 1, orig: 1 };
+// 차이로 세어져 한도를 키우지 않게). edit 도 같음(안내창의 규칙을 고치면 다시 열 때 그 요소가 없음).
+// origAgain 은 원본의 다시 방문, nav 는 저장소를 페이지 검사와 나누려고 따로 둠. walk 와 origWalk 는 walkTabs 가 만들고 닫음
+const FRESH_KINDS = { single: 1, orig: 1, edit: 1 };
 async function newContext(env, o, kind) {
-  const orig = kind === 'orig' || kind === 'origAgain';
+  const orig = /^orig/.test(kind);
   const ctx = await env.browser.newContext(Object.assign(ctxOpts(o), orig ? { serviceWorkers: 'block' } : {}));
   if (kind === 'nav') ctx.on('page', (p) => env.navRecs.push(recordPage(p, newRecord())));
   if (!orig) { await blockOutward(ctx); return ctx; }
@@ -990,32 +994,33 @@ function contentInPage(reachable) {
   const search = (top) => Array.prototype.some.call(top.querySelectorAll('*'), (el) => shown(el) || (!!el.shadowRoot && search(el.shadowRoot)));
   return !!document.body && search(document);
 }
+// 열린 탭에서 단일판의 대상 하나를 봄. rec 는 그 탭의 기록
+async function seeSingle(env, o, t, page, rec, readyMs) {
+  const tm = await gotoTimed(page, singleUrl(env, t), o, readyMs);
+  const st = await settle(page, o);
+  const info = Object.assign(await ask(page, o, readMockInPage), { loadMs: tm.loadMs, readyMs: tm.readyMs,
+    drawn: (await ask(page, o, '(' + contentInPage + ')((' + reachableInPage + ')())')) && !isFlat(decodePng(st.raw)) });
+  const heapMB = o.perf ? await limited(heapOf(page), o.timeoutMs, '힙 크기') : null;
+  return { rec: snapshot(rec), info, raw: env.orig || o.shots ? st.raw : null, heapMB, settleMs: st.ms, settleStable: st.stable,
+    readyMissing: o.ready ? tm.readyMs === null : undefined };
+}
+async function seeOriginal(env, o, t, page, rec, readyMs) {
+  env.table.cursor = Object.create(null);
+  const tm = await gotoTimed(page, originalUrl(env, t), o, readyMs);
+  const st = await settle(page, o);
+  return { rec: snapshot(rec), raw: st.raw, settleMs: st.ms, settleStable: st.stable,
+    readyMissing: o.ready ? tm.readyMs === null : undefined };
+}
 async function visitSingle(env, o, t) {
   const rec = newRecord();
   try {
-    return await withPage(env, 'single', o, async (page) => {
-      recordPage(page, rec);
-      const tm = await gotoTimed(page, singleUrl(env, t), o);
-      const st = await settle(page, o);
-      const info = Object.assign(await ask(page, o, readMockInPage), { loadMs: tm.loadMs, readyMs: tm.readyMs,
-        drawn: (await ask(page, o, '(' + contentInPage + ')((' + reachableInPage + ')())')) && !isFlat(decodePng(st.raw)) });
-      const heapMB = o.perf ? await limited(heapOf(page), o.timeoutMs, '힙 크기') : null;
-      return { rec: snapshot(rec), info, raw: env.orig || o.shots ? st.raw : null, heapMB, settleMs: st.ms, settleStable: st.stable,
-        readyMissing: o.ready ? tm.readyMs === null : undefined };
-    });
+    return await withPage(env, 'single', o, (page) => seeSingle(env, o, t, page, recordPage(page, rec)));
   } catch (e) {
     return Object.assign({ rec: snapshot(rec), info: null }, failureOf(env, e));
   }
 }
 function visitOriginal(env, o, t, readyMs, kind) {
-  env.table.cursor = Object.create(null);
-  return withPage(env, kind || 'orig', o, async (page) => {
-    const rec = recordPage(page, newRecord());
-    const tm = await gotoTimed(page, originalUrl(env, t), o, readyMs);
-    const st = await settle(page, o);
-    return { rec: snapshot(rec), raw: st.raw, settleMs: st.ms, settleStable: st.stable,
-      readyMissing: o.ready ? tm.readyMs === null : undefined };
-  });
+  return withPage(env, kind || 'orig', o, (page) => seeOriginal(env, o, t, page, recordPage(page, newRecord()), readyMs));
 }
 // 원본을 ORIGINAL_SHOTS 번 찍음. 원본이 멈추면 거기까지의 것과 그 사유
 async function originalShots(env, o, t) {
@@ -1038,8 +1043,7 @@ function saveShots(o, idx, v) {
 }
 // noise 는 원본끼리 차이의 최대, diff 는 단일판과 가장 가까운 원본의 차이.
 // 한도는 대상마다 max(2*noise, MIN_NOISE)
-async function compareOriginal(env, o, t, v) {
-  const { shots, failure } = await originalShots(env, o, t);
+function compareOriginal(env, o, v, { shots, failure }) {
   v.origFailure = failure;
   if (!failure) comparePixels(v, shots);
   const all = (name) => [].concat.apply([], shots.map((s) => s.rec[name]));
@@ -1060,7 +1064,7 @@ function comparePixels(v, shots) {
 async function visitTarget(env, o, t, idx) {
   const t0 = Date.now();
   const v = { target: t, single: await visitSingle(env, o, t) };
-  if (env.orig && v.single.raw) await compareOriginal(env, o, t, v);
+  if (env.orig && v.single.raw) compareOriginal(env, o, v, await originalShots(env, o, t));
   v.ms = Date.now() - t0;
   saveShots(o, idx, v);
   v.single.raw = null;
@@ -1094,6 +1098,109 @@ async function visitAll(env, o) {
   return visits;
 }
 
+// ---------- 브라우저: 저장소를 이어 쓰는 방문 ----------
+// 첫 방문끼리의 비교는 앞 페이지가 저장소에 남긴 값이 있어야 그려지는 화면을 못 봄. 그래서 탭 하나에서 대상들을 차례로 이어서 엶.
+// 원본도 새 저장소에서 같은 순서로 열어 걸음마다 견줌. 두 판이 거쳐 온 방문이 같으므로, 첫 방문의 안내창이나 방문 횟수처럼
+// 올 때마다 달라지는 화면이 차이로 세어지지 않음
+
+function targetId(t) { return [t.page, t.query, t.hash].join('\n'); }
+const SEE = { walk: seeSingle, origWalk: seeOriginal };
+async function openTab(env, o, kind) {
+  const ctx = await limited(newContext(env, o, kind), o.timeoutMs, '브라우저 컨텍스트 열기');
+  const page = await limited(ctx.newPage(), o.timeoutMs, '새 페이지 열기');
+  return { kind, ctx, page, rec: recordPage(page, newRecord()), missed: new Set() };
+}
+async function stepTab(env, o, tab, t) {
+  const again = tab.missed.has(targetId(t)) ? READY_AGAIN_MS : 0;
+  try {
+    await clearTab(tab, o);
+    const seen = await limited(SEE[tab.kind](env, o, t, tab.page, tab.rec, again), targetMs(o), '대상 하나의 검사');
+    if (seen.readyMissing) tab.missed.add(targetId(t));
+    return seen;
+  } catch (e) {
+    return Object.assign({ rec: snapshot(tab.rec), info: null }, failureOf(env, e));
+  }
+}
+// targets 를 STORED_ROUNDS 바퀴 도는 걸음. 도는 동안 늘어난 대상도 나옴
+function* storedSteps(targets) {
+  for (let round = 1; round <= STORED_ROUNDS; round++) for (let i = 0; i < targets.length; i++) yield Object.assign({}, targets[i], { stored: round });
+}
+// kinds 마다 새 저장소의 탭을 하나씩 열고, 함께 걸음을 맞춰 steps 의 대상을 차례로 엶. 걸음마다 {t, seen: 탭마다 본 것}. after 는 걸음마다 부름.
+// 하나가 멈추면 뒤의 걸음은 저장소가 달라지므로 거기서 그침
+async function walkTabs(env, o, steps, kinds, after) {
+  const tabs = [];
+  const out = [];
+  try {
+    for (const kind of kinds) tabs.push(await openTab(env, o, kind));
+    for (const t of steps) {
+      const seen = await Promise.all(tabs.map((tab) => stepTab(env, o, tab, t)));
+      out.push({ t, seen });
+      if (seen.some((x) => x.reason)) break;
+      if (after) after(t, seen);
+    }
+    return out;
+  } finally {
+    for (const tab of tabs) await limited(tab.ctx.close().catch(() => {}), o.timeoutMs, '컨텍스트 닫기').catch(() => {});
+  }
+}
+// 다음 대상을 열기 전에 앞 문서와 새 창을 치움. 조각만 다른 대상도 새로 읽게 함
+async function clearTab({ ctx, page, rec }, o) {
+  for (const p of ctx.pages()) if (p !== page) await limited(p.close().catch(() => {}), o.timeoutMs, '페이지 닫기');
+  if (page.url() !== 'about:blank') await page.goto('about:blank', { timeout: o.timeoutMs });
+  Object.assign(rec, newRecord());
+}
+// 이어 쓰는 저장소에서만 나오는 해시 링크도 대상에 더함. targets 를 바꿈
+function addStoredStates(o, targets, t, seen) {
+  if (t.state) return;
+  moreStates(o, { target: t, single: seen }).filter((s) => !targets.some((x) => targetId(x) === targetId(s))).forEach((s) => targets.push(s));
+}
+// 걸음마다 단일판과 그때까지 돌린 원본 바퀴들을 견준 방문. 원본이 먼저 그쳤으면 그 걸음까지만
+function storedVisits(env, o, single, walks, first) {
+  const n = Math.min.apply(null, walks.map((w) => w.length).concat(single.length));
+  return single.slice(0, n).map((s, i) => {
+    const v = { target: s.t, single: s.seen[0] };
+    const before = first.get(targetId(s.t));
+    if (!walks.length || !v.single.info) return v;
+    const shots = walks.map((w) => w[i]);
+    const stuck = shots.find((x) => x.reason);
+    compareOriginal(env, o, v, { shots: shots.filter((x) => !x.reason), failure: stuck ? { reason: stuck.reason, error: stuck.error } : null });
+    // 첫 방문의 원본에 있던 오류는 이 걸음의 원본에서 안 났어도 원본의 오류
+    if (before && before.orig) v.orig.errors = v.orig.errors.concat(before.orig.errors);
+    return v;
+  });
+}
+// 원본을 더 돌려 흔들림을 재야 하는지: 첫 방문에서 걸리지 않은 대상이 한도를 넘거나, 첫 방문에 없던 오류가 원본에 없음
+function needsMoreWalks(env, visits, first) {
+  return visits.some((v) => {
+    if (!v.orig || v.origFailure) return false;
+    const before = first.get(targetId(v.target));
+    const known = new Set(before ? before.single.rec.errors.map(lastingId) : []);
+    return (v.diff > v.noiseLimit && !(before && before.diff > before.noiseLimit)) ||
+      v.single.rec.errors.some((e) => !known.has(lastingId(e)) && !inOriginal(env, e, v.orig.errors));
+  });
+}
+// 원본은 한 바퀴 묶음만 돌리고, 걸리는 것이 있을 때만 ORIGINAL_SHOTS 묶음까지 더 돌림. 멈춘 대상은 첫 방문에서 이미 실패라 뺌
+async function visitStored(env, o, visits) {
+  const first = new Map(visits.map((v) => [targetId(v.target), v]));
+  const targets = visits.filter((v) => v.single.info && !v.origFailure).map((v) => v.target);
+  if (!targets.length) return [];
+  const single = await walkTabs(env, o, storedSteps(targets), env.orig ? ['walk', 'origWalk'] : ['walk'],
+    (t, seen) => addStoredStates(o, targets, t, seen[0]));
+  const walks = env.orig ? [single.map((s) => s.seen[1])] : [];
+  // 처음 밟은 걸음을 그대로 따라감. 녹화 순서를 함께 쓰므로 하나씩
+  const again = async () => walks.push((await walkTabs(env, o, single.map((s) => s.t), ['origWalk'])).map((s) => s.seen[0]));
+  let out = storedVisits(env, o, single, walks, first);
+  if (needsMoreWalks(env, out, first)) {
+    while (walks.length < ORIGINAL_SHOTS) await again();
+    out = storedVisits(env, o, single, walks, first);
+  }
+  out.forEach((v) => {
+    saveShots(o, 'stored' + v.target.stored + '-' + targets.findIndex((t) => targetId(t) === targetId(v.target)), v);
+    v.single.raw = v.origRaws = null;
+  });
+  return out;
+}
+
 // ---------- 브라우저: 셈 ----------
 
 function relPath(u, base) {
@@ -1118,7 +1225,7 @@ function originalFailed(visits, env) {
 }
 function newSets() {
   return { outward: new Set(), files: new Set(), excluded: new Set(), apis: new Map(), native: new Set(), nearest: new Set(),
-    navMisses: new Set(), seqWraps: 0, blocked: new Set(), storage: new Map(), errors: [], origOutward: new Set(), aborted: new Set() };
+    navMisses: new Set(), seqWraps: 0, blocked: new Set(), storage: new Map(), errors: [], errorIds: new Map(), origOutward: new Set(), aborted: new Set() };
 }
 function addFileMiss(sets, u, vroot, origFailed) {
   const k = stripHash(u);
@@ -1176,7 +1283,7 @@ function addVisit(sets, env, v, prefixes, origFailed) {
   addMisses(sets, s.info, isApi, origFailed);
   addFailed(sets, s, isApi, origFailed);
   s.info.nearest.forEach((k) => sets.nearest.add(k));
-  sets.seqWraps += s.info.stats.seqWraps || 0;
+  if (!v.target.stored) sets.seqWraps += s.info.stats.seqWraps || 0;
 }
 // 놓친 요청의 이름과 면제 여부
 function apiSummary(sets, o) {
@@ -1215,10 +1322,16 @@ function inOriginal(env, e, origErrors) {
   });
 }
 function errorId(e) { return e.text + ' @ ' + stripHash(e.url); }
+// 다시 연 화면의 오류와 견주는 이름. 열 때마다 바뀌는 blob 주소를 뺌
+function lastingId(e) { return plainText(e.text, null) + ' @ ' + singleWhere(e.url); }
 // 같은 대상의 같은 오류는 한 번만 셈. 원본 오류는 그 대상의 것만 견줌
 function addErrors(env, sets, v) {
+  const id = targetId(v.target);
+  const before = v.target.stored && sets.errorIds.get(id) || new Set();
   const seen = new Set();
-  v.single.rec.errors.filter((e) => !seen.has(errorId(e)) && seen.add(errorId(e))).forEach((e) => {
+  const fresh = v.single.rec.errors.filter((e) => !before.has(lastingId(e)) && !seen.has(errorId(e)) && seen.add(errorId(e)));
+  sets.errorIds.set(id, new Set(Array.from(before).concat(fresh.map(lastingId))));
+  fresh.forEach((e) => {
     sets.errors.push({ text: e.text, url: e.url, page: pageOf(env, v.target), query: v.target.query, hash: v.target.hash,
       inOriginal: env.orig ? inOriginal(env, e, v.orig ? v.orig.errors : []) : null });
   });
@@ -1242,21 +1355,31 @@ function explainErrors(sets, o) {
   return { all: sets.errors, unexplained, extra: unexplained.filter((e) => !e.inOriginal) };
 }
 // 실패한 대상의 사유: timeout(상한 안에 끝나지 않음), error(열지 못함), path(다른 페이지가 열림), blank(그려진 내용 없음).
-// 단일판은 열렸는데 원본이 멈췄으면 side 는 original
+// 단일판은 열렸는데 원본이 멈췄으면 side 는 original.
+// 저장소를 이어 쓰면 원본도 다른 페이지로 가거나 비어 있을 수 있으므로, 앞의 것은 화면 비교로만 보고 뒤의 것은 원본과 같으면 뺌
 function pageFailure(v) {
   const i = v.single.info;
   if (!i) return { side: 'single', reason: v.single.reason, error: v.single.error };
-  if (v.target.page && i.path !== v.target.page) return { side: 'single', reason: 'path', error: '다른 페이지가 열림: ' + i.path };
-  if (!i.drawn) return { side: 'single', reason: 'blank', error: '그려진 내용 없음(보이는 글, 그림이 없거나 화면 전체가 한 색)' };
+  if (!v.target.stored && v.target.page && i.path !== v.target.page) return { side: 'single', reason: 'path', error: '다른 페이지가 열림: ' + i.path };
+  if (!i.drawn && !(v.target.stored && v.diff === 0)) return { side: 'single', reason: 'blank', error: '그려진 내용 없음(보이는 글, 그림이 없거나 화면 전체가 한 색)' };
   return v.origFailure ? Object.assign({ side: 'original' }, v.origFailure) : null;
 }
+// 저장소를 이어 쓴 방문은 같은 대상의 앞 방문이 이미 걸렸으면 또 적지 않음
+function firstHits(visits, bad) {
+  const seen = new Set();
+  return visits.filter((v) => {
+    if (!bad(v) || (v.target.stored && seen.has(targetId(v.target)))) return false;
+    seen.add(targetId(v.target));
+    return true;
+  });
+}
 function pageFailures(visits) {
-  return visits.map((v) => ({ v, why: pageFailure(v) })).filter((x) => x.why)
+  return firstHits(visits, pageFailure).map((v) => ({ v, why: pageFailure(v) }))
     .map((x) => Object.assign({ target: x.v.target, path: x.v.single.info ? x.v.single.info.path : null }, x.why));
 }
 function maxOf(xs) { const n = xs.filter((x) => typeof x === 'number'); return n.length ? Math.max.apply(null, n) : null; }
 function perfOf(visits) {
-  const pages = visits.filter((v) => !v.target.state && v.single.info);
+  const pages = visits.filter((v) => !v.target.state && !v.target.stored && v.single.info);
   return {
     firstLoadMs: maxOf(pages.map((v) => (v.single.info.readyMs !== null ? v.single.info.readyMs : v.single.info.loadMs))),
     heapMB: maxOf(pages.map((v) => v.single.heapMB))
@@ -1264,7 +1387,7 @@ function perfOf(visits) {
 }
 function visitDetail(v) {
   const i = v.single.info || {};
-  return { page: v.target.page, query: v.target.query, hash: v.target.hash, source: v.target.source, path: i.path,
+  return { page: v.target.page, query: v.target.query, hash: v.target.hash, source: v.target.source, stored: v.target.stored, path: i.path,
     drawn: i.drawn, error: v.single.error, ms: v.ms, stats: i.stats, loadMs: i.loadMs, readyMs: i.readyMs,
     readyMissing: v.single.readyMissing, origReadyMissing: v.origReadyMissing, settleMs: v.single.settleMs, settleStable: v.single.settleStable,
     origSettleMs: v.origSettleMs, origSettleStable: v.origSettleStable, diff: v.diff, noise: v.noise, noiseLimit: v.noiseLimit };
@@ -1275,10 +1398,10 @@ function diffSummary(visits) {
   if (!cmp.length) return { maxDiffRatio: null, noiseLimit: MIN_NOISE, originalShots: null, diffOverOwnLimit: [], diffJudge: null };
   return {
     maxDiffRatio: maxOf(cmp.map((v) => v.diff)), noiseLimit: maxOf(cmp.map((v) => v.noiseLimit)), originalShots: ORIGINAL_SHOTS,
-    diffOverOwnLimit: cmp.filter((v) => v.diff > v.noiseLimit).map((v) => ({ page: v.target.page, query: v.target.query,
-      hash: v.target.hash, diff: v.diff, noiseLimit: v.noiseLimit })),
+    diffOverOwnLimit: firstHits(cmp, (v) => v.diff > v.noiseLimit).map((v) => ({ page: v.target.page, query: v.target.query,
+      hash: v.target.hash, stored: v.target.stored, diff: v.diff, noiseLimit: v.noiseLimit })),
     diffJudge: '대상마다 diff <= max(2*noise, ' + MIN_NOISE + '). noise 는 원본 ' + ORIGINAL_SHOTS +
-      '장끼리 차이의 최대, diff 는 가장 가까운 원본과의 차이. noiseLimit 은 보고용 최댓값'
+      '장끼리 차이의 최대, diff 는 가장 가까운 원본과의 차이. noiseLimit 은 보고용 최댓값. 저장소를 이어 쓰는 방문은 첫 원본과의 차이가 ' + MIN_NOISE + ' 을 넘을 때만 ' + ORIGINAL_SHOTS + '장'
   };
 }
 // 원본 실패와 단일판 놓친 API 비교. serve 모드는 원본도 같은 응답 표로 답하므로 늘 같음
@@ -1314,12 +1437,14 @@ function summarize(env, visits, o) {
   const err = explainErrors(sets, o);
   const apis = apiSummary(sets, o);
   const api = apiCompareSummary(env, apis, origFailed);
+  const first = visits.filter((v) => !v.target.stored);
   return Object.assign({
-    pages: visits.filter((v) => !v.target.state).length, states: visits.filter((v) => v.target.state).length,
+    pages: first.filter((v) => !v.target.state).length, states: first.filter((v) => v.target.state).length,
     autoStates: o.stateLines ? null : AUTO_STATES_RULE, readyChecked: !!o.ready, readyRule: o.ready ? READY_RULE : null,
     consoleErrorsExtra: env.orig ? err.extra.length : null, apiCompare: api.apiCompare,
     origFailedRequests: api.origFailedRequests, apiMissesExtra: api.apiMissesExtra, pagesFailed: pageFailures(visits),
-    lists: listsOf(sets, err, origFailed, api, apis), detail: visits.map(visitDetail)
+    lists: listsOf(sets, err, origFailed, api, apis), detail: first.map(visitDetail),
+    storedDetail: visits.filter((v) => v.target.stored).map(visitDetail)
   }, countsOf(env, sets, err, apis, storageLeft(sets, o)), diffSummary(visits), perfOf(visits));
 }
 
@@ -1837,8 +1962,10 @@ function allowReport(o) {
     allowUnused: o.allowList.filter((a) => !a.items.length).map(line) };
 }
 async function inspect(env, o, found) {
-  const visits = await visitAll(env, o);
-  const sum = summarize(env, visits, o);
+  const first = await visitAll(env, o);
+  const t0 = Date.now();
+  const visits = first.concat(await visitStored(env, o, first));
+  const sum = Object.assign(summarize(env, visits, o), { storedMs: Date.now() - t0 });
   const dead = deadEntry(env, visits);
   const nav = await navTests(env, o, dead);
   const navSum = await navErrorSummary(env, o, sum, nav, visits);
@@ -1882,7 +2009,8 @@ const FAIL_RULES = [
   ['navOutward', (b) => b.navOutward > 0],
   ['navConsoleErrors', (b, o) => (o.compareDir ? b.navConsoleErrorsExtra : b.navConsoleErrorsUnexplained) > 0],
   ['historySecurityErrors', (b) => b.historySecurityErrors > 0],
-  ['readyMissing', (b) => (b.detail || []).some((d) => d.readyMissing === true)]
+  ['readyMissing', (b) => (b.detail || []).some((d) => d.readyMissing === true) ||
+    (b.storedDetail || []).some((d) => d.readyMissing === true && d.origReadyMissing === false)]
 ];
 export function browserFailures(b, o) { return FAIL_RULES.filter((r) => r[1](b, o)).map((r) => r[0]); }
 
@@ -1892,6 +2020,7 @@ function shortBrowser(b) {
   const s = Object.assign({}, b);
   delete s.lists;
   delete s.detail;
+  delete s.storedDetail;
   delete s.navDetail;
   delete s.editDetail;
   s.pagesFailed = b.pagesFailed.length;

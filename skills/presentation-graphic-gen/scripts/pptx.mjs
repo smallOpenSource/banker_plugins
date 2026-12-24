@@ -16,11 +16,11 @@
 // of slide n+1's video are compared after decoding in the browser (and, with --media, the recorded frames too).
 // Editable decks: every slide has native text boxes with the theme fonts (Latin Noto Sans, East Asian Noto Sans KR).
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deckData, parseScript, readText } from './build.mjs';
-import { findBrowser, launch, scratchDir } from './cdp.mjs';
+import { findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
 import { animGates } from './pptx-anim-gates.mjs';
 import { KR, LATIN, mp4Info, notesText, paragraphs, sectionNotes, sectionTitle, slideTitle, xmlText } from './pptx-common.mjs';
 import { decodePng } from './png.mjs';
@@ -194,8 +194,9 @@ export async function verify(file, { script, media = null, frames = null, html =
     if (!browser) gate('continuity', null, 'no browser to decode the videos (set CHROME)');
     else {
       const dir = scratchDir(browser, 'pgg-verify-'); // where the browser can read it (a snap browser cannot read /tmp)
-      const b = await launch({ browser });
+      let b;
       try {
+        b = await launch({ browser });
         infos.forEach((x) => { if (x.bytes) writeFileSync(join(dir, `v${x.n}.mp4`), x.bytes); });
         writeFileSync(join(dir, 'frames.html'), FRAME_PAGE);
         const page = await b.open(null);
@@ -226,8 +227,8 @@ export async function verify(file, { script, media = null, frames = null, html =
             rows.map((r) => `${r.pair}: mean ${r.mean != null ? r.mean.toFixed(3) : '-'}, max ${r.max}, share over 32 ${r.share != null ? r.share.toFixed(5) : '-'}${r.plays > 1 ? `, end frame on play ${r.plays}` : ''}`));
         }
       } finally {
-        b.close();
-        rmSync(dir, { recursive: true, force: true });
+        if (b) b.close();
+        removeScratch(dir);
       }
     }
     if (media) {

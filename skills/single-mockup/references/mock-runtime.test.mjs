@@ -423,6 +423,9 @@ test("mapCssUrls: image-set 바로 안의 따옴표 글은 주소. type() 과 �
     (u) => { seen.push(u); return u === "a.png" ? "blob:1" : null; });
   assert.deepStrictEqual(seen, ["a.png", "b'c.png", "f.png", "g.png"]);
   assert.ok(out.startsWith(".a{b:image-set(url(\"blob:1\") 1x, 'b\\'c.png' type('image/png') 2x);content:\"d.png\"}"), out);
+  seen.length = 0;
+  rt.mapCssUrls("@supports (b:image-set(\"x.png\" 1x)){.a{b:image-set(\"a.png\" 1x)}} @import \"i.css\" supports(b:image-set(\"y.png\" 1x));.b{b:image-set(\"b.png\" 1x)}", (u) => { seen.push(u); });
+  assert.deepStrictEqual(seen, ["a.png", "b.png"], "@supports 의 조건은 묻기만 하고 파일을 부르지 않음");
 });
 
 test("앱이 fetch, XHR 로 읽는 페이지: 원래 글로 답함. 응답 표가 먼저이고, GET 과 HEAD 만", async () => {
@@ -715,8 +718,9 @@ test("원문 안전: 인라인 script 를 깨는 글자와 ES2018 이후 문법 
   assert.ok(!/\?\.|\?\?/.test(SRC));
   assert.ok(!/\.\.\.[A-Za-z_$]/.test(SRC.replace(/\/\*[\s\S]*?\*\//g, "")));
   // 런타임은 단일 HTML 마다 그대로 들어가므로 크기를 막아 둠. 파일은 나누지 않음(빌드가 블록 하나로 넣음).
-  // 80000 에서 올림: srcdoc 틀 안의 주소와 이동, XHR 의 XML 문서, 조각 이동을 고치는 데 약 6,000자가 듦
-  assert.ok(SRC.length <= 88000, String(SRC.length));
+  // 80000 에서 올림: srcdoc 틀 안의 주소와 이동, XHR 의 XML 문서, 조각 이동을 고치는 데 약 6,000자가 듦.
+  // 88000 에서 올림: 조각만 다른 주소로 보내는 POST form 과 @supports 조건 안의 image-set 을 고치는 데 약 300자가 듦
+  assert.ok(SRC.length <= 89000, String(SRC.length));
 });
 
 // ---------- 저장소 미리 채우기 ----------

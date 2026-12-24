@@ -46,20 +46,20 @@
 
 | 이름 | 까닭 | 볼 항목과 할 일 |
 |---|---|---|
-| `pages` | 열지 못했거나 그려지지 않은 대상 | `pagesFailed[]`. 3절 |
+| `pages` | 열지 못했거나 그려지지 않은 대상 | `pagesFailed[]`. 3절. `target.stored` 가 있으면 7절 |
 | `outward` | 단일 파일이 바깥 주소를 부름 | `lists.outward`. 사본에서 지우거나 사이트에 넣음 |
 | `missedFiles` | 내장 파일에 없는 파일을 부름. 원본 폴더판도 실패한 파일은 비교가 있을 때 빠짐(`missedFilesExcluded`) | `lists.missedFiles`. 사이트에 넣음. 원본에서도 없는 파일이면 사본에서 참조를 지우고 다시 빌드. 이미 사이트에 있는 파일이나 녹화한 API 면 런타임이 바꾸지 못하는 요청이므로 [limits.md](limits.md) 3절을 봄 |
 | `apiMisses` | 응답 표가 답하지 못한 조회 | `apiMissesNotAllowed`(면제를 뺀 수), `lists.apiMissesNotAllowed`. 녹화를 보충하거나 면제 |
 | `storageMisses` | `--storage` 의 값을 브라우저 저장소에 넣지 못함 | `storageMissesNotAllowed`(면제를 뺀 수), `lists.storageMisses`. 값의 크기를 줄이거나 면제 |
 | `consoleErrors` | 놓친 요청으로 설명되지 않는 콘솔 오류. 비교가 있으면 그 대상의 원본에 없는 것만, 없으면 모두 | `lists.unexplained`(`inOriginal` 이 `false` 인 것). 비교 없는 4단계에서 원본에도 있는 오류로 실패하면 면제 |
-| `diff` | 원본 폴더판과 화면이 다름 | `diffOverOwnLimit`. `--shots` 스크린샷으로 다른 곳을 찾음 |
+| `diff` | 원본 폴더판과 화면이 다름 | `diffOverOwnLimit`. `--shots` 스크린샷으로 다른 곳을 찾음. `stored` 가 있으면 7절 |
 | `apiMissesExtra` | `--compare-serve` 없는 비교에서 원본은 답을 받은 조회 | `lists.apiMissesExtra` |
 | `editProbe` | 디자인 블록을 고쳐도 화면이 안 바뀜, 또는 시험을 못 함 | `editProbe`, `editDetail`. 6절 |
 | `nav` | 이동 시험 실패 | `nav`, `navDetail`. 4절 |
 | `navOutward` | 이동 시험 중 바깥 요청 | `lists.navOutward` |
 | `navConsoleErrors` | 이동 시험 중 콘솔 오류. 비교가 있으면 오류가 난 페이지의 원본에 없는 것만 | `lists.navUnexplained` |
 | `historySecurityErrors` | history 방식 라우터가 file:// 에서 막힘 | 해시 방식으로 다시 빌드. [bundlers.md](bundlers.md) 8절 |
-| `readyMissing` | `--ready` 선택자가 끝내 없음 | `detail[].readyMissing`. 원본에도 없으면 `origReadyMissing` 도 `true` 이고 선택자가 틀린 것 |
+| `readyMissing` | `--ready` 선택자가 끝내 없음 | `detail[].readyMissing`. 원본에도 없으면 `origReadyMissing` 도 `true` 이고 선택자가 틀린 것. `storedDetail[]` 은 원본에만 있을 때만 실패 |
 
 ## 3. 보고 항목
 
@@ -67,7 +67,7 @@
 
 | 항목 | 뜻 |
 |---|---|
-| `target` | 페이지, query, hash |
+| `target` | 페이지, query, hash. 저장소를 이어 쓰는 방문이면 바퀴 번호 `stored` |
 | `side` | `single`(단일 파일)이나 `original`(원본 폴더판. 단일 파일은 열렸는데 원본이 멈춤) |
 | `reason` `timeout` | 기다림 하나가 `--timeout-ms`(기본 30000)를 넘음. 끝나지 않는 스크립트를 찾거나, 느린 화면이면 값을 늘림 |
 | `reason` `error` | 페이지를 열지 못함. `error` 의 글을 봄 |
@@ -91,7 +91,8 @@
 | `origStorageSeeded` | 원본 폴더판에 넣은 저장소 키 수 |
 | `firstLoadMs`, `heapMB`, `switchMs` | 첫 로드, heap(`--perf`), 페이지 전환. 앞의 둘은 관문 7 의 값으로 판정 |
 | `navSkipped` | 건너뛴 이동 시험. 진입 페이지에 이 창에서 다른 페이지로 가는 링크가 없으면 `link`(나머지는 스크립트로 이동), 페이지가 하나면 모두 |
-| `detail[].ms` | 그 대상에 걸린 시간 |
+| `detail[].ms` | 그 대상의 첫 방문에 걸린 시간 |
+| `storedDetail[]`, `storedMs` | 저장소를 이어 쓰는 방문의 대상별 결과와 걸린 시간. 7절 |
 | `detail[].settleStable` | `false` 면 `--settle-max-ms`(기본 8000)까지 화면이 멈추지 않음 |
 
 `partial` 이 `true` 면 브라우저 검사를 하지 않은 것. 까닭은 `browser.reason`.
@@ -135,7 +136,7 @@ storage	big-cache	크기 한도를 넘는 캐시. 화면은 다시 만듦
 
 ## 6. 편집 시험
 
-`--edit-probe`. 디자인 블록만 고친 사본을 열어 계산 값과 화면이 함께 바뀌는지 봄. 화면 전체의 차이(`diffRatio`)가 한도(`noiseLimit`)에 못 미치면 고친 요소의 자리만 다시 봄(`elementDiffRatio`, `elementNoiseLimit`). 작은 제목 하나만 바뀌어도 `changed`.
+`--edit-probe`. 디자인 블록만 고친 사본을 열어 계산 값과 화면이 함께 바뀌는지 봄. 열 때마다 빈 저장소로 엶(첫 방문). 화면 전체의 차이(`diffRatio`)가 한도(`noiseLimit`)에 못 미치면 고친 요소의 자리만 다시 봄(`elementDiffRatio`, `elementNoiseLimit`). 작은 제목 하나만 바뀌어도 `changed`.
 
 | `editProbe` | 뜻 | 할 일 |
 |---|---|---|
@@ -149,3 +150,22 @@ storage	big-cache	크기 한도를 넘는 캐시. 화면은 다시 만듦
   - 그 규칙에 없는 속성이면 켜진 블록 가운데 마지막 것의 끝에 규칙을 덧붙임(`editDetail.method` 가 `appended`)
   - 같은 선택자와 속성이 켜진 블록 여럿에 있으면 앞 블록을 고침. 고친 블록은 `editDetail.block`
 - `auto` 는 진입 페이지에 켜진 블록만 봄. 스크립트가 link 로 불러 적용한 디자인 CSS 의 블록도 켜진 것으로 봄. 다른 페이지에만 쓰는 블록, 꺼진 블록, 지금 맞지 않는 `@media` 안의 규칙은 고르지 않음
+
+## 7. 첫 방문과 저장소를 이어 쓰는 방문
+
+페이지와 상태마다 화면을 두 가지로 봄. 브라우저 저장소에 값이 있는지에 따라 화면이 달라지기 때문.
+
+| 방문 | 여는 법 | 보고 |
+|---|---|---|
+| 첫 방문 | 대상마다 빈 저장소. 원본 폴더판은 3번 | `detail[]` |
+| 저장소를 이어 쓰는 방문 | 첫 방문이 모두 끝난 뒤, 빈 저장소의 탭 하나에서 모든 대상을 차례로 두 바퀴 엶. 원본 폴더판도 새 탭에서 같은 순서로 엶. 걸음마다 두 판을 견줌 | `storedDetail[]`. `stored` 는 바퀴 번호(1, 2) |
+
+- 앞 페이지가 저장소에 남긴 값이 있어야 그려지는 화면은 첫째 바퀴에, 뒤의 페이지가 남긴 값을 읽는 화면은 둘째 바퀴에 나옴
+- 두 판이 거쳐 온 방문이 같음. 첫 방문 안내창이나 방문 횟수처럼 올 때마다 달라지는 화면은 차이로 세지 않음
+- 한도는 첫 방문과 같은 규칙. 원본 폴더판과의 차이가 0.001 을 넘거나 원본에 없는 콘솔 오류가 나올 때만 원본 폴더판을 두 번 더 돌려 흔들림을 잼
+- 놓친 파일, 녹화 밖 API, 바깥 요청, 콘솔 오류도 셈. 비교가 없는 4단계에서도 단일 파일만 이렇게 엶
+- `target.stored` 나 `diffOverOwnLimit[].stored` 가 있는 실패는 첫 방문에서는 걸리지 않은 것. 첫 방문에서 이미 걸린 대상은 또 적지 않음
+- 스크린샷은 `--shots` 폴더의 `stored<바퀴>-<순서>-single.png`, `stored<바퀴>-<순서>-original-1.png`
+- 앱이 다른 페이지로 옮겨 가도 `path` 로 실패하지 않음. 화면이 원본과 같은지만 봄
+- 걸리는 시간: 비교에서는 대상마다 두 판을 함께 두 번 더 엶. 비교가 없으면 단일 파일만 두 번 더 엶. 그림 없는 8쪽 사이트의 5단계 비교가 72초에서 112초로 늘어남(첫 방문 비교 66초, 이어 쓰는 방문 41초). 원본을 두 번 더 돌리면 이어 쓰는 방문이 110초
+- 한계는 [limits.md](limits.md) 1절

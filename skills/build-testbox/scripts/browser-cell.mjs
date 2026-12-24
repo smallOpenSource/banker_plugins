@@ -33,14 +33,31 @@ const VARIANTS = {
   webkit: [["webkit", {}]],
 };
 
+// For an exit listener, which cannot wait for a promise. Tries for 2 seconds: the files of a browser that has just ended
+// can still be locked on Windows.
+function removeDirNow(dir) {
+  for (let i = 0; i < 10; i += 1) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
+}
+
 // The full Chromium (153 and later) on Windows tests a fresh profile's account for a blank password with a sign-in that
 // fails; ten of them lock the account. A Local State that already holds the answer skips the test, and only a persistent
 // context takes a profile. Its browser() is null in an older Playwright, which then launches as before.
 export async function launchSeeded(type, options, base = tmpdir()) {
   const profile = mkdtempSync(join(base, "banker-testbox-profile-"));
   // The async rm: on Windows rmSync throws on a file still locked (EPERM) at once, whatever its maxRetries.
-  const remove = () => rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* the OS cleans its temp folder */ });
-  const removeNow = () => { try { rmSync(profile, { recursive: true, force: true }); } catch { /* as above */ } };
+  const removeNow = () => removeDirNow(profile);
+  const remove = async () => {
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* the OS cleans its temp folder */ });
+    process.off("exit", removeNow);
+  };
+  process.on("exit", removeNow); // from here on: Ctrl-C can come while the browser is still starting
   try {
     const answer = { password_manager: { os_password_blank: false, os_password_last_changed: "9223372036854775807" } };
     writeFileSync(join(profile, "Local State"), JSON.stringify(answer), { flag: "wx" });
@@ -49,8 +66,9 @@ export async function launchSeeded(type, options, base = tmpdir()) {
     if (browser) {
       // Not on "disconnected": it comes while the browser is still writing its profile.
       const close = browser.close.bind(browser);
-      browser.close = async () => { try { await close(); } finally { await remove(); process.off("exit", removeNow); } };
-      // Ctrl-C during detect: Playwright, whose exit listener is the older one, ends the browser, and the process exits.
+      browser.close = async () => { try { await close(); } finally { await remove(); } };
+      // Put last again: at the exit Playwright's own listener, added by the launch, must end the browser first.
+      process.off("exit", removeNow);
       process.on("exit", removeNow);
       return browser;
     }

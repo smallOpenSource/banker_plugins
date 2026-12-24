@@ -252,6 +252,16 @@ test("CSS: image-set 의 따옴표 주소도 변수로. type() 의 글, content 
   assert.match(cli(out).stderr, /바깥 주소가 있음\(1건\)[\s\S]*https:\/\/example\.test\/x\.png/);
 });
 
+test("CSS: @supports 조건 안의 image-set 글은 부르지 않는 이름이라 그대로 두고, 그 블록 안의 것은 변수로", (t) => {
+  const cond = "@supports (background: image-set(\"x.png\" 1x)) and (not (background: -webkit-image-set('https://example.test/y.png' 1x)))";
+  const dir = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "a.css": cond + " {\n.a{background:image-set(\"i.png\" 1x)}\n}\n" + BIG_CSS, "i.png": PNG });
+  const { report, html } = run(dir);
+  const design = styleOf(html, "a.css");
+  assert.ok(design.includes(cond + " {\n.a{background:image-set(var(--mock-asset-i-png) 1x)}"), design);
+  assert.deepStrictEqual(codeOf(report, "css-missing-url"), []);
+  assert.deepStrictEqual(runStatic(html).checks.filter((c) => !c.ok), []);
+});
+
 test("@import 는 가져온 파일을 앞 블록으로 펼침", (t) => {
   const dir = mkSite(t, { "index.html": PAGE("<link rel=\"stylesheet\" href=\"main.css\">"),
     "main.css": "@import url(\"base.css\");\n" + BIG_CSS, "base.css": ":root { --brand: #0055aa; }\n" });
@@ -944,7 +954,7 @@ test("euc-kr 을 모르는 Node: EUC-KR 파일이 있으면 종료 2 와 안내,
   };
   const bad = go({ "index.html": cp949(krPage("<meta charset=euc-kr>")) });
   assert.deepStrictEqual([bad[0], bad[2]], [2, false], bad[1]);
-  assert.match(bad[1], /index\.html: 이 Node 에 EUC-KR 변환표가 없음/);
+  assert.match(bad[1], /index\.html: 이 Node 에 EUC-KR 변환표가 없음.*nodejs\.org.*Rocky.*RHEL.*nodejs-full-i18n/);
   const sniffed = go({ "index.html": krPage("<meta charset=utf-8>"), "a.css": "@charset \"euc-kr\";", "a.js": "" });
   assert.strictEqual(sniffed[0], 2);
   const ok = go({ "index.html": krPage("<meta charset=utf-8>"), "a.css": KR_CSS, "a.js": KR_JS });

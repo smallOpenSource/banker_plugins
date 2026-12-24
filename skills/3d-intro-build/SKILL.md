@@ -290,6 +290,7 @@ const gate = await runDiveLegs({ projectDir, manifest, size: ORIENTATION, creds,
 // gate.withoutExit(c 면 gate.withExit 도)를 검토 페이지에 올리고 판정을 받는다. b 에서 c 로 바꾸려면 gate.switchToExitUsd 를 먼저 승인받는다
 const done = await runDiveLegs({ projectDir, manifest, size: ORIENTATION, creds, promptFor, exit: 사람이_고른_값, onEvent: log });
 // done.file = <projectDir>/intro.json (sections[i].clip, connectors, connectorStills, finale 포스터)
+// 클립을 만드는 동안 intro.json 의 장면 구성이 바뀌었으면 done.file 은 옆의 intro.clips-<시각>.json 이다(note 이벤트로 알림). 그때 intro.json 에는 클립이 없다
 ```
 
 - 멈추는 경우는 4A 와 같다(아래 표). `runDiveLegs` 는 `generateClip` 의 오류를 그대로 던진다. 이미 만든 leg 는 `clips/<이름>.raw.mp4` 로 남으니 원인을 고친 뒤 다시 부르면 남은 leg 만 만든다.
@@ -323,6 +324,8 @@ const done = await runDiveLegs({ projectDir, manifest, size: ORIENTATION, creds,
 
 씬, 커넥터, 테마를 `intro.json` 매니페스트로 적고(`assemble.mjs` 헤더에 형식), 조립한 뒤 서빙한다.
 카피(`eyebrow`, `title`, `body`, `tags`)와 `theme`, 그리고 선택 항목을 채운다.
+dive 모드의 `done.file` 이 `intro.clips-<시각>.json` 이면 클립은 그 파일에만 있으니 `intro.json` 을 그대로 조립하지 않는다. 사용자에게 알리고, 어느 장면 구성을 쓸지 정해 두 파일을 `intro.json` 하나로 합친 뒤 조립한다.
+클립을 만든 장면 구성을 그대로 쓰기로 했으면 합치지 않고 `assemble.mjs` 에 `--manifest <done.file>` 을, 아래의 `seamReport` 에 `seamReport(projectDir, { manifest: '<파일 이름>' })` 을 주어도 된다.
 
 | 매니페스트 항목 | 쓰임 |
 |---|---|

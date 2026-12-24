@@ -495,10 +495,12 @@ function otherNames(file) {
 //    A settings.json that already says exactly this is neither backed up nor written.
 //    It is read again here, right before the write: another program (Claude Code's /config, say) may have changed it
 //    since step 0, for long when git had to be asked for the loader. One that can no longer be read, or is gone, is not written.
+//    Nor is one that had settings and is now empty (a program clears a file before it writes it again): they would be lost.
 const objectOr = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 function settingsNow() {
   const now = loadSettings();
   if (now.raw === null && atStart.raw !== null) Object.assign(now, { bad: "settings.json is gone", fix: "Put it back (or leave it out) and re-run." });
+  if (now.empty && atStart.raw !== null && !atStart.empty) Object.assign(now, { bad: "settings.json is empty", fix: "Another program may be writing it: check that your settings are back and re-run." });
   if (!now.bad) return now;
   log(`[x] ${now.bad}: it changed while this ran. settings.json was not written, so statusLine is not set. ${now.fix}`);
   throw new Error("settings.json not written");

@@ -2,7 +2,7 @@
 // (make.mjs --format both on a small deck, verify both directions) skips with the reason when no browser is found.
 // Run: node --test scripts/pptx.test.mjs
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { SKILL, parseScript } from './build.mjs';
-import { findBrowser, launch, scratchDir } from './cdp.mjs';
+import { findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
 import { mp4Info, notesText, patchNotes, patchSlide, writeNew } from './pptx-common.mjs';
 import { FRAME_PAGE, VIDEO_MEAN_TOL, VIDEO_SHARE_TOL, compareMs, verify } from './pptx.mjs';
 import { buildVideoPptx } from './pptx-video.mjs';
@@ -194,6 +194,21 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
     assert.doesNotMatch(r.stdout, /ALL PASS/);
   });
 
+  test('verify stopped by a signal leaves neither its folder of MP4 copies nor the profile', { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
+    const temp = join(dir, 'temp'), exe = join(dir, 'silent-browser'); // never answers, so verify waits for it
+    mkdirSync(temp);
+    writeFileSync(exe, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+    const c = spawn(process.execPath, [join(SKILL, 'scripts', 'pptx.mjs'), 'verify', join(out, `mini-video-${STAMP}.pptx`), '--script', script],
+      { stdio: 'ignore', env: { ...process.env, CHROME: exe, TMPDIR: temp } });
+    const ended = new Promise((done) => c.on('close', (code) => done(code)));
+    const has = (prefix) => readdirSync(temp).some((n) => n.startsWith(prefix));
+    for (const until = Date.now() + 15000; !(has('pgg-verify-') && has('pgg-chrome-')) && c.exitCode === null && Date.now() < until;) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(has('pgg-verify-') && has('pgg-chrome-'), 'verify is waiting for the browser');
+    c.kill('SIGINT');
+    assert.equal(await ended, 130);
+    assert.deepEqual(readdirSync(temp), []);
+  });
+
   test('verify --frames writes the decoded frames once; the same folder again is refused (exit 2) unless --force', () => {
     const frames = join(dir, 'frames');
     const args = [join(SKILL, 'scripts', 'pptx.mjs'), 'verify', join(out, `mini-video-${STAMP}.pptx`), '--script', script, '--frames', frames];
@@ -279,7 +294,7 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
       await assert.rejects(p.eval(`(window.hide = 9, compare('a.mp4', 'b.mp4', ${m.fps}, false))`), /no end frame of a\.mp4 in 5 plays/);
     } finally {
       b.close();
-      rmSync(page, { recursive: true, force: true });
+      removeScratch(page);
     }
   });
 
@@ -302,7 +317,7 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
       assert.ok(Date.now() - t0 > 30000, String(Date.now() - t0));
     } finally {
       b.close();
-      rmSync(page, { recursive: true, force: true });
+      removeScratch(page);
     }
   });
 });

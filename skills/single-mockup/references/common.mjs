@@ -204,7 +204,8 @@ function decodeLatin(buf) {
 }
 function krDecoder() {
   try { return new TextDecoder('euc-kr'); } catch (e) {
-    throw new Error('이 Node 에 EUC-KR 변환표가 없음. 전체 ICU 가 든 Node(nodejs.org 배포판)로 다시 실행하거나 파일을 UTF-8 로 바꿈');
+    throw new Error('이 Node 에 EUC-KR 변환표가 없음. 전체 ICU 가 든 Node(nodejs.org 배포판)로 다시 실행하거나 파일을 UTF-8 로 바꿈. ' +
+      'Rocky, RHEL 의 Node 는 nodejs-full-i18n 패키지를 설치해도 됨');
   }
 }
 const KR_TRAILS = Array.from({ length: 0xFE - 0x40 }, (v, i) => i + 0x41).filter((t) => t <= 0x5A || (t >= 0x61 && t <= 0x7A) || t >= 0x81);

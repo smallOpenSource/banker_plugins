@@ -713,12 +713,14 @@ test("설치하는 동안 다른 프로그램이 바꾼 settings.json 은 status
   }
 });
 
-test("설치하는 동안 settings.json 이 읽을 수 없게 되거나 없어지면 쓰지 않고 알림, 종료 2", () => {
+test("설치하는 동안 settings.json 이 읽을 수 없게 되거나 비거나 없어지면 쓰지 않고 알림, 종료 2", () => {
   const cases = [
     ['{"model":"SECRET",', /settings\.json is not valid JSON \(line 1, column 19\)/],
     ["[]", /settings\.json holds an array, not a JSON object/],
     [Buffer.from('{"note":"\xc7\xd1"}', "latin1"), /settings\.json is not UTF-8/],
     [null, /settings\.json is gone/],
+    ["", /settings\.json is empty/],
+    ["\uFEFF \n", /settings\.json is empty/],
   ];
   for (const [now, why] of cases) {
     const cfg = fresh();
@@ -731,6 +733,16 @@ test("설치하는 동안 settings.json 이 읽을 수 없게 되거나 없어�
     if (now === null) assert.ok(!existsSync(join(cfg, "settings.json")));
     else assert.ok(readFileSync(join(cfg, "settings.json")).equals(Buffer.from(now)));
     assert.deepEqual(backups(cfg, "settings.json"), []);
+  }
+});
+
+test("처음부터 비었거나 없던 settings.json 은 쓰기 직전에 비어 있어도 statusLine 을 넣음", () => {
+  for (const before of ["", null]) {
+    const cfg = fresh();
+    if (before !== null) writeFileSync(join(cfg, "settings.json"), before);
+    const r = install({ cfg, nodeArgs: changedMeanwhile(cfg, "") });
+    assert.equal(r.status, 0, `before ${before}: ${r.out}`);
+    assert.deepEqual(Object.keys(settingsOf(cfg)), ["statusLine"]);
   }
 });
 

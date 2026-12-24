@@ -44,13 +44,15 @@ function bareSpawnOpts() {
 // GitHub 저장소에 별을 단다 (gh CLI 인증 사용). star 는 repo 쓰기 권한이 필요 없어 인증된 어느 계정으로도
 // 가능하다. gh 미설치/미인증/실패는 {ok:false, reason} 로 반환해 호출부가 URL 안내로 폴백하게 한다.
 // spawn 은 테스트 주입용(기본 cp.spawnSync). 자체 timeout·오류삼킴으로 setup 을 절대 막지 않는다.
+// windowsHide 는 주지 않는다: Windows 에서 gh 가 따로 콘솔을 가져 터미널의 Ctrl-C 를 못 받는다(박스에서 잼). 터미널에서만
+// 부르므로 gh 는 그 콘솔을 함께 쓰고 창이 새로 뜨지 않는다.
 function starRepo(spawn = cp.spawnSync) {
   try {
-    const v = spawn('gh', ['--version'], { stdio: 'ignore', timeout: 3000, windowsHide: true, ...bareSpawnOpts() });
+    const v = spawn('gh', ['--version'], { stdio: 'ignore', timeout: 3000, ...bareSpawnOpts() });
     if (interrupted(v)) return { ok: false, reason: ghFailure(v) };
     if (v.error || v.status !== 0) return { ok: false, reason: 'gh CLI 없음' };
     const r = spawn('gh', ['api', '-X', 'PUT', `/user/starred/${REPO_SLUG}`],
-      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000, windowsHide: true, ...bareSpawnOpts() });
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000, ...bareSpawnOpts() });
     const reason = ghFailure(r);
     return reason === null ? { ok: true } : { ok: false, reason };
   } catch (e) {
