@@ -4,5 +4,5 @@ const { BANKER_TEST_NODE_VERSION: wanted } = process.env;
 if (wanted) Object.defineProperty(process, 'versions', { value: { ...process.versions, node: wanted } });
 
 export const asNode = (version) => ({ NODE_OPTIONS: `--import=${import.meta.url}`, BANKER_TEST_NODE_VERSION: version });
-// 두 persona 스킬의 진입 파일은 Node 22 미만이면 끝난다. 낮은 Node 에서 도는 시험(CI 의 Node 20)도 진입 파일을 건너뛰지 않게 한다.
+// 두 persona 스킬의 진입 파일은 Node 22 미만이면 끝난다. 낮은 Node 에서 돌린 시험도 진입 파일을 건너뛰지 않게 한다.
 export const ENTRY_ENV = Number(process.versions.node.split('.')[0]) < 22 ? asNode('22.21.0') : {};

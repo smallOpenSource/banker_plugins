@@ -40,8 +40,8 @@ push 전 스모크(`node scripts/smoke-test.js`)는 필수다. Codex 플러그�
    # git 의 패턴 '*.test.mjs' 는 폴더 경계를 넘어 모든 깊이에서 찾고, 따옴표로 감싸 셸이 펼치지 않는다.
    # 예전의 `find .` 는 git 이 무시하는 사본(work/, .omc/, node_modules/)의 시험까지 돌렸다(추적 112 vs find 314).
    # --others --exclude-standard 는 아직 add 하지 않은 새 시험 파일도 넣는다.
-   # 시험은 두 묶음이다. scripts/slow-tests.txt 에 적힌 느린 시험(두 persona 스킬의 브라우저 시험, Node 22 이상)과
-   # 나머지 전부인 빠른 시험. 새 시험 파일은 저절로 빠른 묶음에 들어간다. 목록이 틀리면 명령이 종료 2 로 끝나
+   # 시험은 두 묶음이다. scripts/slow-tests.txt 에 적힌 느린 시험(두 persona 스킬의 브라우저 시험)과
+   # 나머지 전부인 빠른 시험. 둘 다 Node 22 이상으로 돌린다. 새 시험 파일은 저절로 빠른 묶음에 들어간다. 목록이 틀리면 명령이 종료 2 로 끝나
    # 시험을 시작하지 않는다. $(...) 를 node --test 에 바로 넣지 않는 까닭도 이것이다(빈 답이면 다른 파일을 돌린다).
    # 느린 시험은 동시 2개까지만. 제한 없이 돌리면 Windows 에서 chrome.exe 가 1,200개까지 늘었다.
    fast=$(node scripts/test-files.mjs fast) && node --test $fast

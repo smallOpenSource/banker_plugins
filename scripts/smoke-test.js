@@ -525,7 +525,7 @@ try {
        && !fs.readdirSync(path.join(pfDir, 'scripts')).some((f) => f.endsWith('.test.mjs')),
        `banker-${skill} carries its ${pfFiles.length} supporting files and no tests into the Codex install`);
   }
-  // Both entries stop below Node 22, and CI runs this file on Node 20: the entry is told a newer one there.
+  // Both entries stop below Node 22: when this file runs on an older Node, the entry is told a newer one.
   const pfNode = Number(process.versions.node.split('.')[0]) >= 22 ? {} : {
     NODE_OPTIONS: `--import=${require('url').pathToFileURL(path.join(root, 'scripts', 'test-fixtures', 'node-version.mjs')).href}`, BANKER_TEST_NODE_VERSION: '22.21.0',
   };

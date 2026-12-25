@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { nodeProblem } from "../skills/presentation-graphic-gen/scripts/node-version.mjs";
 import { testFiles } from "./test-files.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -85,8 +86,17 @@ test("릴리스 절차와 CI 는 시험 파일을 손으로 고르지 않고 이
   const release = readFileSync(join(ROOT, "RELEASING.md"), "utf8"), ci = readFileSync(join(ROOT, ".github/workflows/harness-setup-ci.yml"), "utf8");
   for (const group of ["fast", "slow"]) assert.ok(release.includes(`node scripts/test-files.mjs ${group}`), group);
   assert.ok(ci.includes("node scripts/test-files.mjs fast"));
-  assert.ok(!ci.includes("test-files.mjs slow"), "Node 20 의 CI 는 빠른 묶음만 돌린다");
+  assert.ok(!ci.includes("test-files.mjs slow"), "CI 는 빠른 묶음만 돌린다");
   for (const text of [release, ci]) assert.doesNotMatch(text, /node --test \$\(|\$\(find \. -name '\*\.test\.mjs'/);
+});
+
+// presentation-graphic-gen 의 명령은 Node 22 미만에서 종료 2 로 끝난다. CI 가 Node 20 으로 돌려 빠른 묶음이 늘 실패했다.
+test("빠른 묶음을 돌리는 CI 잡의 Node 는 그 묶음의 스킬이 요구하는 최저 판 이상", () => {
+  const ci = readFileSync(join(ROOT, ".github/workflows/harness-setup-ci.yml"), "utf8");
+  const jobs = ci.split(/^ {2}(?=[\w-]+:$)/m).filter((job) => job.includes("test-files.mjs fast"));
+  assert.equal(jobs.length, 1);
+  const [, version] = /node-version: '(\d+)'/.exec(jobs[0]);
+  assert.equal(nodeProblem(`${version}.0.0`), null);
 });
 
 test("PERSONA_FEEDBACK_REQUIRE_BROWSER=1 이면 브라우저가 없는 것이 건너뜀이 아니라 실패", () => {

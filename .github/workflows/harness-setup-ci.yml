@@ -37,7 +37,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # 빠른 묶음의 presentation-graphic-gen 이 요구하는 최저 판. 더 낮으면 명령이 종료 2 로 끝나 시험이 실패한다.
+          node-version: '22'
       # 수를 박아 두지 않는다(스킬을 더할 때마다 낡음). smoke-test.js 5.5 와 같은 기준: 매니페스트 스킬 집합 ==
       # skills/ 의 SKILL.md 폴더, codex-only == codex/skills/, both 가 아닌 것은 claude-only ultraqa 하나.
       - name: manifest skills == skills/ (codex-only == codex/skills/, only ultraqa claude-only)
@@ -54,7 +55,7 @@ jobs:
           # (bin/ 2 · hooks/telemetry-* 2 · hooks/update-* 3 · azure-adapter 1).
           # 셸 글롭(skills/*/*.test.mjs)도 답이 아니다 — 한 단계만 훑어 skills/*/references/
           # 하위를 놓친다. RELEASING.md 의 검증 명령과 같은 스크립트가 파일을 고른다.
-          # 느린 묶음(두 persona 스킬의 브라우저 시험)은 Node 22 이상이 필요해 이 잡(Node 20)에서 돌리지 않는다.
+          # 느린 묶음(두 persona 스킬의 브라우저 시험)은 오래 걸려 이 잡에서 돌리지 않는다. 박스 게이트가 돌린다.
           files=$(node scripts/test-files.mjs fast)
           # 빈 답이면 node --test 가 자체 탐색으로 넘어가 조용히 초록이 된다.
           [ -n "$files" ] || { echo "no fast test files - scripts/test-files.mjs broke"; exit 1; }
@@ -62,8 +63,8 @@ jobs:
           node --test $files
           # 이 러너에 없는 것 때문인 skip 은 정상이다. 까닭은 skip 마다 출력에 나온다.
           # Windows 나 macOS 전용 시험, 빌더(pptxgenjs, python-pptx)가 없을 때의 vertical-pptx tier-2,
-          # pwsh 가 없을 때의 PowerShell 시험, user namespace 가 막혀 `unshare -r` 이 안 될 때의 시험,
-          # Node 20 에 없는 기능(ZSTD, NODE_USE_ENV_PROXY)을 쓰는 setup-persona-feedback 의 시험이 그렇다.
+          # pwsh 가 없을 때의 PowerShell 시험, user namespace 가 막혀 `unshare -r` 이 안 될 때의 시험이
+          # 그렇다.
           # 시험이 늘 때마다 달라지므로 수는 적지 않는다.
       - name: hook files ship via npm (files[] includes "hooks")
         run: |

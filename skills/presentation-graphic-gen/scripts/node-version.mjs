@@ -1,5 +1,6 @@
-// node-version.mjs: the lowest Node of this skill. Each command calls needNode before any other work: an older Node lacks
-// functions this code uses, and the error it gives by itself ("Object.hasOwn is not a function") does not say what to do.
+// node-version.mjs: the lowest Node of this skill, the one SKILL.md names and the tests run on. Each command calls
+// needNode before any other work: a much older Node (16) lacks functions this code uses, and the error it gives by itself
+// ("Object.hasOwn is not a function") does not say what to do.
 
 /** Why this Node cannot run the skill, or null. */
 export const nodeProblem = (version = process.versions.node) => (Number(version.split('.')[0]) >= 22 ? null
