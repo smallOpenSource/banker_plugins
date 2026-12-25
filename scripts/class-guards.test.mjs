@@ -144,3 +144,43 @@ test("a skill the README or its own description puts under /banker:setup is in t
   const list = [...text("commands/setup.md").matchAll(/^ {3}- \*\*([\w-]+)\*\* /gm)].map((m) => m[1]);
   assert.deepEqual([...new Set([...named, ...described])].filter((s) => !list.includes(s)), []);
 });
+
+// On Windows, Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 end the whole process, with nothing to catch, inside fs.rmSync,
+// and inside fs.cpSync of a folder without a filter, when the path holds a character outside ASCII: with a Korean account
+// name `banker setup --codex` left no skill at all. The shipped code uses remove-tree.mjs, unlinkSync, an awaited rm, and
+// cpSync with a filter to a place where nothing is yet (over a file that is there it ends the process all the same).
+const CRASH_EXEMPT = [["skills/single-mockup/", "under review by another worker; to be fixed right after"]];
+const NAMED_REMOVE = /\brmSync\b|\brmdirSync\s*\([^;]*\brecursive\b/;
+// Without comments: a line of one, and what follows // after a space.
+const codeLines = (text) => text.split("\n").map((l) => (/^\s*(\/\/|\*|\/\*)/.test(l) ? "" : l.replace(/\s\/\/.*$/, "")));
+// The text of each call of `name`, up to its closing parenthesis.
+function callsOf(name, text) {
+  return [...text.matchAll(new RegExp(`\\b${name}\\(`, "g"))].map((m) => {
+    let depth = 0;
+    let end = m.index + name.length;
+    do depth += { "(": 1, ")": -1 }[text[end]] ?? 0; while (++end < text.length && depth > 0);
+    return text.slice(m.index, end);
+  });
+}
+function crashingCalls(text) {
+  const lines = codeLines(text);
+  return [...lines.filter((l) => NAMED_REMOVE.test(l)), ...callsOf("cpSync", lines.join("\n")).filter((c) => !/\bfilter\b/.test(c))].map((l) => l.trim());
+}
+
+test("no shipped file calls fs.rmSync, or fs.cpSync without a filter", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  const files = [...shipped, ...docs].filter((f) => !CRASH_EXEMPT.some(([start]) => f.startsWith(start)));
+  assert.ok(files.length > 250, `found ${files.length} files`);
+  assert.deepEqual(files.flatMap((f) => crashingCalls(readFileSync(join(ROOT, f), "utf8")).map((l) => `${f}: ${l}`)), []);
+});
+
+test("the crashing-call guard's patterns catch the shapes they are for", () => {
+  for (const line of ["fs.rmSync(dir, { recursive: true, force: true });", 'import { mkdirSync, rmSync } from "node:fs";', "  rmSync,", "const { rmSync: gone } = fs;",
+    "fs.rmdirSync(dir, { recursive: true });", "cpSync(join(a, b), join(c, d), { recursive: true });", "fs.cpSync(\n  a,\n  b,\n);", "x(); fs.rmSync(p); // tidy"]) {
+    assert.equal(crashingCalls(line).length, 1, line);
+  }
+  for (const line of ["// fs.rmSync ends the process", " * rmSync(path, { force: true })", "unlinkSync(p); // not rmSync", "rmdirSync(dir);", "removeTree(dir);",
+    "fs.cpSync(a, b, { recursive: true, filter: () => true });", "await fs.promises.rm(dir, { recursive: true });"]) {
+    assert.deepEqual(crashingCalls(line), [], line);
+  }
+});
