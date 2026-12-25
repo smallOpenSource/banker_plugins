@@ -21,6 +21,8 @@
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
+ *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, and scripts/ of the
+ *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
  *   node scripts/sync-adapter.js          # copy canonical -> mirror (byte-identical)
@@ -30,6 +32,10 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
+const REMOVERS = [
+  'build-testbox', 'git-init', 'in-korean', 'init-dir', 'make-evidence', 'never-public', 'omc-patch', 'payload-mon',
+  'persona-feedback-ui', 'presentation-graphic-gen', 'remains', 'setup-hud', 'theme-selection', 'tune-tmux',
+];
 const MIRRORS = [
   { from: '3d-intro-build/references', to: '3d-intro-setup/references', files: ['azure-adapter.mjs', 'video-pool.mjs'] },
   { from: '3d-intro-build/references', to: 'motion-graphic-make/references', files: ['preview-lib.mjs', 'serve.mjs', 'curate.mjs'] },
@@ -49,6 +55,10 @@ const MIRRORS = [
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
+  { from: 'skills/ralph-qa/references', to: 'bin/lib', files: ['remove-tree.mjs'], root: true },
+  { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },
+  { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
+  ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
 const check = process.argv.includes('--check');
 

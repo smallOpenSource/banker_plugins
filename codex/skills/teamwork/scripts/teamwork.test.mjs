@@ -203,10 +203,14 @@ ptest('죽은 Codex 프로세스의 세션은 목록에서 빠진다', () => {
   assert.ok(!fs.existsSync(f));
 });
 
-ptest('uninstall 은 우리 훅만 지우고 다른 훅은 남긴다', () => {
+ptest('uninstall 은 우리 훅과 상태 폴더만 지우고 다른 훅과 링크가 가리키던 폴더는 남긴다', () => {
   const h = home();
   run(h, ['on']);
+  const kept = path.join(h, '남길 폴더');
+  fs.mkdirSync(path.join(kept, '안쪽'), { recursive: true });
+  fs.symlinkSync(kept, path.join(h, 'teamwork', '링크'));
   assert.equal(run(h, ['uninstall']).code, 0);
+  assert.ok(fs.existsSync(path.join(kept, '안쪽')));
   const hooks = JSON.parse(fs.readFileSync(path.join(h, 'hooks.json'), 'utf8')).hooks;
   assert.equal(hooks.SessionStart, undefined);
   assert.deepEqual(hooks.UserPromptSubmit.flatMap((g) => g.hooks.map((x) => x.command)), ['/usr/bin/true other-tool']);

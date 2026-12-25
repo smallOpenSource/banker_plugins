@@ -17,13 +17,14 @@
 //          [앞 전부의 crc32 4바이트]   (숫자는 big-endian)
 //   파일 내용 = blob 의 표준 Base64 한 줄.
 
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync, constants } from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { removeTree } from "./remove-tree.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const SKILL_DIR = join(HERE, "..");
@@ -230,7 +231,7 @@ export function unpackWithTransferString(text, name, ts, env = process.env) {
     });
     return readFileSync(resultFile(r, dir));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
   }
 }
 

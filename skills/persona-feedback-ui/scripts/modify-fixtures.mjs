@@ -4,7 +4,7 @@
 // Items: S01-1 (a color, with a probe) and S04-1 (a new marked line) are approved as shown. S01-2 is refused. S01-2,
 // S01-3 and S01-4 change one rule and shared a combination set, so S01-4 now needs a record (`combo`), and S01-3 was
 // approved with an instruction (`user-instruction`). approvalRecords(dir) writes these two and the document title.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import { chooseSets, hashSets } from './lib/change-set.mjs';
 import { presentedHash } from './lib/checkpoint.mjs';
 import { createRun, readJson, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { loadRun } from './lib/schema.mjs';
+import { removeTree } from './remove-tree.mjs';
 
 const HTML = readFileSync(fileURLToPath(new URL('../assets/sample/mock-hash.html', import.meta.url)), 'utf8');
 const go = (route) => ({ do: 'goto', value: `#/${route}` }), click = (selector) => ({ do: 'click', selector });
@@ -107,7 +108,7 @@ export async function openSpace() {
   let count = 0;
   try {
     const first = await approvedRun(root);
-    return { first, close, copy: (from = first) => { const dir = join(root, 'persona-feedback', `copy-${++count}`); cpSync(from, dir, { recursive: true }); return dir; }, drop: (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+    return { first, close, copy: (from = first) => { const dir = join(root, 'persona-feedback', `copy-${++count}`); cpSync(from, dir, { recursive: true, filter: () => true }); return dir; }, drop: (dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 }) };
   } catch (e) { close(); throw e; }
 }
 

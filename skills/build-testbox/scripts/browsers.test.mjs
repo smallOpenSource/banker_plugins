@@ -222,15 +222,15 @@ test("a seeded profile goes into the folder it is given, and goes away when the 
 
 const OPENED = "async () => ({ browser: () => ({ close: async () => {} }) })";
 
-// Runs launchSeeded with this launchPersistentContext in a process that then exits with 5; the first `locks` rmSync calls
+// Runs launchSeeded with this launchPersistentContext in a process that then exits with 5; the first `locks` unlinkSync calls
 // throw EPERM, as Windows does while the ended browser's files are still locked. locked: how many did.
 function exitWithProfile(dir, launchPersistentContext, locks = 0) {
   const cell = new URL("./browser-cell.mjs", import.meta.url).href;
   const code = `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-const real = fs.rmSync;
+const real = fs.unlinkSync;
 let locked = 0;
-fs.rmSync = (...a) => { if (locked < ${locks}) { locked += 1; throw Object.assign(new Error("EPERM"), { code: "EPERM" }); } return real(...a); };
+fs.unlinkSync = (...a) => { if (locked < ${locks}) { locked += 1; throw Object.assign(new Error("EPERM"), { code: "EPERM" }); } return real(...a); };
 syncBuiltinESMExports();
 const { launchSeeded } = await import(${JSON.stringify(cell)});
 await launchSeeded({ launchPersistentContext: ${launchPersistentContext} }, {}, process.env.PROFILES);

@@ -4,9 +4,10 @@
 //   const browser = await openBrowser();
 //   try { const page = await browser.newPage({ url, viewport, clock, seed }); await page.goto(url); await page.step({ do: 'click', selector }); }
 //   finally { await browser.close(); }
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { launch, sleep } from '../cdp.mjs';
 import { PfError, sha256 } from './run-state.mjs';
+import { removeTree } from '../remove-tree.mjs';
 
 const WAIT_MS = 5000, SHOT_MS = 120000, MAX_WAIT_MS = 20000, QUIT_MS = 10000, REMOVE_MS = 30000;
 /** How much longer than a wait inside the page its answer may take. A slow computer answers late, which says nothing about the page. */
@@ -285,7 +286,7 @@ export const stepText = (s) => [s.do, s.selector, s.do === 'fill' ? '' : s.value
 /** Removes a folder that a closed browser used. Windows keeps it locked until the last process of the browser is gone. */
 export function removeProfile(dir, ms = REMOVE_MS) {
   for (const end = Date.now() + ms; ;) {
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* locked, retry */ }
+    try { removeTree(dir); } catch { /* locked, retry */ }
     if (!existsSync(dir)) return;
     if (Date.now() >= end) { process.stderr.write(`브라우저의 임시 폴더를 지우지 못함: ${dir}\n`); return; }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);

@@ -22,7 +22,7 @@
  * 3 the holiday calendar could not be reached (ask the user for the holidays instead).
  */
 import { randomBytes } from "node:crypto";
-import { constants, copyFileSync, existsSync, linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, realpathSync } from "node:fs";
+import { constants, copyFileSync, existsSync, linkSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { keyMs, mmdd } from "./wg-dates.mjs";
@@ -30,6 +30,12 @@ import { fetchText, ICS_URL, parseIcs, publicHolidays } from "./wg-holidays.mjs"
 import { toHtml } from "./wg-html.mjs";
 import { layout } from "./wg-plan.mjs";
 import { toXlsx } from "./wg-xlsx.mjs";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXAMPLE = join(HERE, "..", "assets", "example.json");
@@ -124,7 +130,7 @@ function copyExclusive(tmp, target) {
   try {
     copyFileSync(tmp, target, constants.COPYFILE_EXCL);
   } catch (e) {
-    if (e.code !== "EEXIST") rmSync(target, { force: true });
+    if (e.code !== "EEXIST") removeFile(target);
     throw e;
   }
 }
@@ -137,7 +143,7 @@ function placeNew(tmp, target) {
     if (e.code === "EEXIST") throw e;
     copyExclusive(tmp, target);
   }
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
 }
 
 function writeOut(target, data, force) {
@@ -147,7 +153,7 @@ function writeOut(target, data, force) {
     if (force) renameSync(tmp, target);
     else placeNew(tmp, target);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     const why = e.code === "EEXIST" ? "이미 있음(덮어쓰려면 --force)" : e.message;
     throw new Usage(`쓰지 못함 ${target}: ${why}`);
   }

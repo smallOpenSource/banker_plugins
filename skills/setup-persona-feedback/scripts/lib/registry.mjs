@@ -1,11 +1,17 @@
 // The country editions this skill knows (assets/registry.json) and the user's checked copy of them (source.json).
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { SourceError } from './hf-parquet.mjs';
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+export function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
 
 const REGISTRY = fileURLToPath(new URL('../../assets/registry.json', import.meta.url));
 
@@ -60,7 +66,7 @@ export function writeFile(file, data, mode = 0o644) {
     writeFileSync(tmp, data, { flag: 'wx', mode });
     renameSync(tmp, file);
   } catch (e) {
-    try { rmSync(tmp, { force: true }); } catch { /* the first error is the one to tell */ }
+    try { removeFile(tmp); } catch { /* the first error is the one to tell */ }
     throw new SourceError('file', `파일을 쓸 수 없음: ${file} (${e.code})`);
   }
 }

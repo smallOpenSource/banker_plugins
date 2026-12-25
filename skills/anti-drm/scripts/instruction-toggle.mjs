@@ -58,12 +58,17 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 /** The banker skills that keep a block in Codex's instructions files. */
 export const BANKER_SLUGS = ["tone-compact", "anti-drm"];
@@ -184,12 +189,12 @@ export function toggleSpec({ slug, staleText, updatedText }) {
  */
 export function writeFresh(file, data, mode = 0o644) {
   const tmp = `${file}.${process.pid}.tmp`;
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
   try {
     writeNew(tmp, data, mode);
     renameOver(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -223,7 +228,7 @@ function dropFollowed(path, made) {
   try {
     const target = realpathSync(path);
     const st = statSync(target, { bigint: true });
-    if (sameInode(made, st) && st.size === 0n) rmSync(target, { force: true });
+    if (sameInode(made, st) && st.size === 0n) removeFile(target);
   } catch {
     // gone already, or the link changed again: nothing of ours to take back
   }
@@ -317,7 +322,7 @@ function claudeOff(t, o) {
   if (state === "off") return done("Claude Code: 이미 꺼져 있습니다 (변경 없음).");
   if (state === "foreign") return refuse(`같은 이름의 다른 파일이 있어 그대로 두었습니다: ${where(file)}`);
   try {
-    rmSync(file);
+    unlinkSync(file);
   } catch (e) {
     if (denied(e)) return refuse(`지울 권한이 없어 끄지 못했습니다 (${e.code}): ${where(file)}`);
     throw e;
@@ -560,7 +565,7 @@ function writeBlocked(changes) {
 function apply(t, changes) {
   for (const { file, after } of changes) {
     if (file.bytes !== null) writeFresh(`${file.path}.${t.slug}.bak`, file.bytes, 0o600);
-    if (after === "" && !isLink(file.path) && !hasOtherNames(file.path)) rmSync(file.path, { force: true });
+    if (after === "" && !isLink(file.path) && !hasOtherNames(file.path)) removeFile(file.path);
     else if (file.bytes === null) writeNew(file.path, after, 0o644);
     else writeFileSync(file.path, after, { mode: 0o644, flag: "w" });
   }
@@ -664,7 +669,7 @@ function writeToken(fd, token) {
 function dropMade(path, made, token) {
   if (made === null || made.ino === 0n) return false;
   try {
-    if (sameInode(made, lstatSync(path, { bigint: true })) && heldWords(path, token)) rmSync(path, { force: true });
+    if (sameInode(made, lstatSync(path, { bigint: true })) && heldWords(path, token)) removeFile(path);
     return true;
   } catch (e) {
     return e.code === "ENOENT";
@@ -692,7 +697,7 @@ function dropStale(path) {
   }
   if (st.isDirectory() || Math.abs(Date.now() - st.mtimeMs) <= LOCK_STALE_MS) return;
   try {
-    rmSync(path, { force: true });
+    removeFile(path);
   } catch (e) {
     if (e.code !== "ESTALE") throw e;
   }
@@ -723,7 +728,7 @@ function takeLock(dir, waitMs) {
 function dropLock(lock) {
   for (let tried = 1; ; tried++) {
     try {
-      if (readFile(lock.path)?.text === lock.token) rmSync(lock.path, { force: true });
+      if (readFile(lock.path)?.text === lock.token) removeFile(lock.path);
       return;
     } catch (e) {
       if (e.code !== "ESTALE" || tried >= 3) return; /* already gone, or not this run's to take away */

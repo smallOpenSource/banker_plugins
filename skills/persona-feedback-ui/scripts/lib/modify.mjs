@@ -11,7 +11,7 @@
 //
 // Working files that are no contract: modify/work.json (what the approved set was checked with) and
 // modify/candidates.json (shared names without a verdict, which goes to modify/cross-probes.json).
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentText, rebuild, rebuildProblems, recordProblems, unjudgedIdentifiers } from './change-set.mjs';
 import { requireApproval } from './checkpoint.mjs';
@@ -20,6 +20,7 @@ import { pickStates, commands as previewCommands } from './preview.mjs';
 import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { ADDED, agreedTexts, insideWords, lateTexts, noteCopy } from './wording.mjs';
+import { removeTree } from '../remove-tree.mjs';
 
 const PAGE = 'out/modify.html', WORK = 'modify/work.json', REVIEW = 'modify/review.json', CHECKED = ['modify/approved-elements.json', 'modify/approved-check.json', 'modify/approved-shots'], TITLE_END = ' (개선안)';
 const NEEDED = ['base.html', 'screen-plan.json', 'items.json', 'decisions-2.json', 'previews.json', 'approval-2.json', 'status.json'];
@@ -231,7 +232,7 @@ async function checkApproved(m, { stdout, stderr }) {
   const late = unfinished(m);
   if (late.length) return refuse([`승인 조합의 점검이 시간 상한을 넘음. 점검하지 못한 자리: ${late.join(', ')}. 다시 실행하면 끝난 자리를 두고 새 시간으로 이어감`], stderr);
   if (!readJson(join(m.runDir, CHECKED[1])).combination.statesChecked) {
-    rmSync(join(m.runDir, CHECKED[2]), { recursive: true, force: true }); // the next run tries every place again
+    removeTree(join(m.runDir, CHECKED[2])); // the next run tries every place again
     return refuse(['승인 조합을 어느 상태에서도 재생하지 못함'], stderr);
   }
   writeJson(join(m.runDir, WORK), { schemaVersion: 1, ...checkState(m) });

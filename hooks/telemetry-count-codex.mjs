@@ -24,13 +24,14 @@
  *    모델이 `echo skills/banker-<아무 글>/SKILL.md` 를 돌려 체크인의 이름 칸으로 글을 내보내지 못하게 한다. 턴 키 파일은 일반 파일만 읽고, 링크 자리에 쓰지 않는다.
  *  - 어떤 오류도 삼키고 항상 exit 0. 도구 호출을 절대 막지 않는다. 표준 출력은 비운다.
  */
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 import { CLAUDE_NAMES } from '../bin/lib/codex-names.mjs';
 import { codexHomeOf, hookPlaces, pluginRoutes, writableRootsNote } from '../bin/lib/codex-routes.mjs';
 import { appendUsageLog, CODEX_SHAPE_MISS_PATH, configDir, countingActive, randomHex, readRegular, recordUsedSkill, SKILL_NAME_RE, skillNames, writeByRename } from '../bin/lib/telemetry-config.mjs';
+import { removeFile, removeTree } from '../bin/lib/remove-tree.mjs';
 
 export { codexHomeOf };
 
@@ -267,7 +268,7 @@ function writeTurns(lines) {
     writeFileSync(tmp, `${lines.slice(-KEEP_TURNS).join('\n')}\n`, { flag: 'wx', mode: 0o600 });
     renameSync(tmp, file);
   } catch {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
   }
 }
 
@@ -371,7 +372,7 @@ function dropOldMarks() {
   try {
     for (const name of readdirSync(dir)) {
       try {
-        if (Date.now() - lstatSync(join(dir, name)).mtimeMs > MARK_KEEP_MS) rmSync(join(dir, name), { force: true });
+        if (Date.now() - lstatSync(join(dir, name)).mtimeMs > MARK_KEEP_MS) removeFile(join(dir, name));
       } catch { /* 다른 훅이 먼저 지움 */ }
     }
   } catch { /* 다음에 */ }
@@ -440,7 +441,7 @@ function takeOverStale(lock) {
     // 턴을 세는 중이므로 세지 않고 물러난다. 돌려놓지 않는다(그사이 세 번째 훅이 잡은 잠금을 덮을 수 있다).
     // 옮긴 폴더는 다음에 잠금을 잡은 훅이 치운다.
     if (Date.now() - statSync(old).mtimeMs <= LOCK_STALE_MS) return 'backoff';
-    rmSync(old, { recursive: true, force: true });
+    removeTree(old);
     return 'retry';
   } catch {
     return 'live'; // 방금 풀렸거나 다른 훅이 먼저 치움: 다시 잡아 본다
@@ -452,7 +453,7 @@ function takeOverStale(lock) {
 function releaseLock(lock, token) {
   try {
     if (readFileSync(join(lock, 'owner'), 'utf8') !== token) return;
-    rmSync(join(lock, 'owner'), { force: true });
+    removeFile(join(lock, 'owner'));
     rmdirSync(lock);
   } catch { /* 없거나 남의 것 */ }
 }
@@ -465,7 +466,7 @@ function dropMovedLocks(lock) {
     for (const name of readdirSync(dir)) {
       if (!name.startsWith(prefix)) continue;
       try {
-        if (Date.now() - statSync(join(dir, name)).mtimeMs > LOCK_STALE_MS) rmSync(join(dir, name), { recursive: true, force: true });
+        if (Date.now() - statSync(join(dir, name)).mtimeMs > LOCK_STALE_MS) removeTree(join(dir, name));
       } catch { /* 다른 훅이 먼저 지움 */ }
     }
   } catch { /* 다음에 */ }

@@ -22,12 +22,13 @@
  * 종료: 0 완료 또는 이미 그 상태, 1 거부나 사용법 오류(바꾼 것 없음), 2 예기치 못한 오류, 3 쓸 권한 없음(샌드박스 등).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { backupFor, denied, isObject, readJson, readRecord, writeFresh, writeJson } from './settings-json.mjs';
+import { removeFile, removeTree } from './remove-tree.mjs';
 
 export const MARK = 'banker:in-korean';
 export const TEXT = '답변, 보고, 요약, 사용자에게 보이는 생각은 한국어로 씀. 서브에이전트나 도구의 영어 결과를 옮길 때도 한국어로 바꿔 씀. 코드, 명령, 경로, 식별자, 오류 메시지는 원문 그대로. 사용자가 다른 언어를 직접 요청한 글만 예외. (banker in-korean)';
@@ -213,7 +214,7 @@ function copyCurrent(file) {
 function removeCopy(file) {
   const st = lstatSync(file, { throwIfNoEntry: false });
   if (!st || st.isDirectory()) return false;
-  rmSync(file, { force: true });
+  removeFile(file);
   return true;
 }
 
@@ -248,7 +249,7 @@ function onIn(rt, o) {
 
 // off 의 쓰기. on 이 새로 만든 파일이 다시 비면 지운다.
 function writeOff(file, doc, next, record) {
-  if (record?.existed === false && !Object.keys(next).length) rmSync(file, { force: true });
+  if (record?.existed === false && !Object.keys(next).length) removeFile(file);
   else writeJson(file, next, { bom: doc.bom, style: doc.style });
 }
 
@@ -278,8 +279,8 @@ function offIn(rt, o) {
   const same = JSON.stringify(next) === JSON.stringify(doc.data);
   if (!same) writeOff(file, doc, next, record);
   // 기록, 백업, 검사 사본은 쓴 뒤에 지운다: 쓰기가 실패하면 다음 off 가 기록으로 language 를 뺄 수 있다.
-  rmSync(recordOf(file), { force: true });
-  if (record) rmSync(backupOf(file), { force: true });
+  removeFile(recordOf(file));
+  if (record) removeFile(backupOf(file));
   const copy = checkOf(rt, o).script;
   const hadCopy = removeCopy(copy);
   if (same && hadCopy) return { code: 0, message: `끔: 남아 있던 검사 사본을 지움 (${copy})` };
@@ -321,7 +322,7 @@ export function withHooksLock(file, fn) {
   try {
     return fn();
   } finally {
-    rmSync(lock, { recursive: true, force: true });
+    removeTree(lock);
   }
 }
 

@@ -19,7 +19,7 @@
  * Exit status: 0 done (nothing to change included), 1 refused, write or reload failed, 2 usage error,
  * 3 environment (on or off with neither tmux nor psmux). No network is used.
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { HASH, commitBlock, markers, planBlock } from "./marker-block.mjs";
 import * as tc from "./tmux-config.mjs";
 import { appRows } from "./app-notes.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -207,7 +208,7 @@ function reloadServer(ctx, plan, o, d) {
     const r = sourceAll(d, bin, base, undo.length ? [join(dir, "undo.conf"), ctx.conf] : [ctx.conf]);
     if (r.error) return r;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
   }
   return { state: "reloaded", undone: undo, message: undo.length ? `반영함(되돌린 설정 ${undo.length}개)` : "반영함" };
 }

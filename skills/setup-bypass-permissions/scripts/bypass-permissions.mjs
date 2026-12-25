@@ -39,10 +39,16 @@
  * Every output ends with the line `설정 파일: <path>`.
  */
 import { randomBytes } from "node:crypto";
-import { accessSync, chmodSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const MODE = "bypassPermissions";
 const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
@@ -189,13 +195,13 @@ function writeFresh(file, data, mode) {
     throw Object.assign(new Error(`쓸 자리에 폴더가 있습니다: ${file}`), { code: "EISDIR" });
   }
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
   try {
     writeFileSync(tmp, data, { flag: "wx", mode });
     chmodSync(tmp, mode); // the umask has no say
     renameSync(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -261,7 +267,7 @@ export function turnOn(opts = {}) {
   try {
     res = commit(o, before, serialize(next, bom), "켰습니다. 다음 세션부터 도구 실행 확인 없이 진행합니다. 되돌리려면 off.", true);
   } catch (e) {
-    rmSync(stateOf(o.settingsFile), { force: true }); // the settings were not replaced
+    removeFile(stateOf(o.settingsFile)); // the settings were not replaced
     throw e;
   }
   // From here the record stays, even when the read-back fails: the mode may be on, and only the
@@ -303,7 +309,7 @@ export function turnOff(opts = {}) {
   const { data, bom, why } = parseParts(parts);
   if (why) return refusal(why, o.settingsFile);
   if (data.permissions?.defaultMode !== MODE) {
-    rmSync(stateOf(o.settingsFile), { force: true }); // a record of an `on` that no longer holds
+    removeFile(stateOf(o.settingsFile)); // a record of an `on` that no longer holds
     return { ok: true, message: "이미 꺼져 있습니다 (변경 없음)." };
   }
   const denial = writeDenial(o.settingsFile, before);
@@ -314,7 +320,7 @@ export function turnOff(opts = {}) {
     : "껐습니다. banker 가 켠 기록이 없거나 그 기록을 믿을 수 없어 defaultMode 를 지웠습니다(Claude Code 의 기본 시작 모드).";
   const res = commit(o, before, serialize(restored(data, state), bom), done, false);
   confirmMode(o, false);
-  rmSync(stateOf(o.settingsFile), { force: true });
+  removeFile(stateOf(o.settingsFile));
   return res;
 }
 

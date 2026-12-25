@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { codexConfigFile, denied, eolOf, findKey, readToml, Refused, removeKey, setKey, tablesSetting, writeToml } from './codex-config.mjs';
+import { codexConfigFile, denied, eolOf, findKey, readToml, Refused, removeFile, removeKey, setKey, tablesSetting, writeToml } from './codex-config.mjs';
 
 const WANT = { approval_policy: '"never"', sandbox_mode: '"danger-full-access"' };
 const KEYS = Object.keys(WANT);
@@ -99,7 +99,7 @@ export function turnOff({ file = codexConfigFile() } = {}) {
     else if (ours) next = removeKey(next, '', k);
   }
   if (next !== text && exists) writeToml(file, next, { mode });
-  fs.rmSync(recordOf(file), { force: true });
+  removeFile(recordOf(file));
   return { code: 0, msg: next === text ? '이미 꺼져 있음' : record ? '끔: 켜기 전 값으로 되돌림' : '끔: 이 스크립트가 쓰는 두 값의 키를 뺌' };
 }
 

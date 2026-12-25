@@ -5,7 +5,7 @@
 //   elementsDoc(set, sha256, list, unstable)   captures in the elements.json format of plan 7.3
 //   measure(page)                  the elements of the page as it is now
 // Commands: shoot cur (current screens), shoot aft (the improved page and spec/*.json).
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { sleep } from '../cdp.mjs';
 import { decodePng } from '../png.mjs';
@@ -14,6 +14,7 @@ import { itemElements, readPages } from './preview-compare.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, STYLE_PROPS, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
+import { removeTree } from '../remove-tree.mjs';
 
 /** The longest side of one picture in device pixels. WebP cannot hold more. */
 export const MAX_SIDE = 16383;
@@ -307,7 +308,7 @@ async function shoot({ runDir, dir, run, html, file, set, jobs, probes = [], for
   if (bad) throw new PfError(`파일 이름으로 쓸 수 없거나 겹치는 상태 이름: ${bad}`);
   const source = { file, sha256: sha256(html) }, final = formats.includes('webp') ? 'webp' : 'png';
   const at = join(runDir, dir);
-  rmSync(at, { recursive: true, force: true });
+  removeTree(at);
   mkdirSync(at, { recursive: true });
   const states = [], probeResults = [], captures = [], unstable = [];
   const server = await serve({ html });
@@ -493,7 +494,7 @@ async function shootImproved({ runDir, run, stdout, stderr }) {
     shot.index.probesSkipped = wanted.slice(limit).map((p) => ({ id: p.id, reason: '상한' }));
     writeJson(join(runDir, 'shots', 'aft', 'index.json'), shot.index);
     writeJson(join(runDir, 'shots', 'aft', 'elements.json'), shot.elements);
-    rmSync(join(runDir, PROBED), { recursive: true, force: true });
+    removeTree(join(runDir, PROBED));
     const now = probed.length ? await shoot({ runDir, dir: PROBED, run, html: base, file: 'out/mock.html', set: 'current', jobs: probed, formats, stdout: { write: (s) => stdout.write(`현재 화면 ${s}`) } }) : null;
 
     // The original steps are tried again where the improvement brought its own: does the old way still work?
@@ -515,7 +516,7 @@ async function shootImproved({ runDir, run, stdout, stderr }) {
 
     const picture = (index, s, boxes) => ({ w: s.w, h: s.h, dpr: s.dpr, clipCss: s.clipCss, source: { ...index.source, capturedAt: s.capturedAt },
       tiles: s.tiles.map(({ file, sha256: hash, yCss, hCss }) => ({ file, sha256: hash, yCss, hCss })), boxes });
-    rmSync(join(runDir, 'spec'), { recursive: true, force: true });
+    removeTree(join(runDir, 'spec'));
     for (const screen of plan.screens) {
       const states = jobs.filter((j) => j.screen === screen.id).map((j) => {
         const item = items.find((i) => i.id === j.entry?.item), curKey = j.entry ? (item?.screen === screen.id ? item.state : screen.states[0].key) : j.key;

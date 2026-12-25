@@ -22,13 +22,14 @@
  * 종료: 0 완료 또는 이미 그 상태, 1 거부나 사용법 오류(바꾼 것 없음), 2 예기치 못한 오류(메시지의 바꾼 파일 확인),
  * 3 이 계정이 쓸 수 없음(샌드박스 등).
  */
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { codexConfigFile, definedInline, dropEmptyTable, eolOf, findKey, nameParts, readToml, Refused, removeKey, scan, setKey, unclosedKey, writeToml } from './codex-config.mjs';
 import { backupFor, blockedParent, deletePath, denied, getPath, readJson, readRecord, sameValue, setPath, writeFresh, writeJson } from './settings-json.mjs';
+import { removeFile } from './remove-tree.mjs';
 
 const SLUG = 'never-public';
 
@@ -173,17 +174,17 @@ function offJson(t, { doc }) {
   const record = readRecord(recordOf(t.file));
   // 기록이 없으면 되돌릴 값을 모른다: on 의 값과 같은 키를 남겨 둔다(사용자가 스스로 둔 값일 수 있다).
   if (!record?.keys) {
-    rmSync(recordOf(t.file), { force: true }); // 깨진 기록
+    removeFile(recordOf(t.file)); // 깨진 기록
     return { changed: [], kept: [], noRecord: true };
   }
   const data = JSON.parse(JSON.stringify(doc.data));
   const { changed, kept } = restoreAll(t, data, record);
   // on 이 새로 만든 파일이 다시 비면 지운다.
-  if (changed.length && record.existed === false && !Object.keys(data).length) rmSync(t.file, { force: true });
+  if (changed.length && record.existed === false && !Object.keys(data).length) removeFile(t.file);
   else if (changed.length) writeJson(t.file, data, { bom: doc.bom, style: doc.style });
   // 되돌렸으니 기록과 켜기 전 백업을 지운다(백업에는 설정의 비밀 값이 있을 수 있음).
-  rmSync(recordOf(t.file), { force: true });
-  rmSync(backupOf(t.file), { force: true });
+  removeFile(recordOf(t.file));
+  removeFile(backupOf(t.file));
   return { changed, kept };
 }
 
@@ -299,10 +300,10 @@ function restoreAllToml(t, doc, record) {
 function offToml(t, { doc }) {
   const record = readRecord(recordOf(t.file));
   const { text, changed, kept } = restoreAllToml(t, doc, record);
-  if (text !== doc.text && record?.existed === false && !text.trim()) rmSync(t.file, { force: true });
+  if (text !== doc.text && record?.existed === false && !text.trim()) removeFile(t.file);
   else if (text !== doc.text) writeToml(t.file, text, { mode: doc.mode });
-  rmSync(recordOf(t.file), { force: true });
-  if (record) rmSync(backupOf(t.file), { force: true }); // 되돌렸으니 켜기 전 백업도 지운다
+  removeFile(recordOf(t.file));
+  if (record) removeFile(backupOf(t.file)); // 되돌렸으니 켜기 전 백업도 지운다
   return { changed, kept, noRecord: !record?.keys };
 }
 

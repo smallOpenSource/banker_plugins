@@ -17,12 +17,18 @@
  * Exit status: 0 done, 1 the deck has errors, 2 usage error or a file that could not be read or written.
  */
 import { randomBytes } from "node:crypto";
-import { constants, copyFileSync, existsSync, linkSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, realpathSync } from "node:fs";
+import { constants, copyFileSync, existsSync, linkSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toHtml } from "./wp-html.mjs";
 import { deckBase, readDeck } from "./wp-model.mjs";
 import { toPptx } from "./wp-pptx.mjs";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXAMPLE = join(HERE, "..", "assets", "example.json");
@@ -107,7 +113,7 @@ function copyExclusive(tmp, target) {
   try {
     copyFileSync(tmp, target, constants.COPYFILE_EXCL);
   } catch (e) {
-    if (e.code !== "EEXIST") rmSync(target, { force: true });
+    if (e.code !== "EEXIST") removeFile(target);
     throw e;
   }
 }
@@ -120,7 +126,7 @@ function placeNew(tmp, target) {
     if (e.code === "EEXIST") throw e;
     copyExclusive(tmp, target);
   }
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
 }
 
 function writeOut(target, data, force) {
@@ -130,7 +136,7 @@ function writeOut(target, data, force) {
     if (force) renameSync(tmp, target);
     else placeNew(tmp, target);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     const why = e.code === "EEXIST" ? "이미 있음(덮어쓰려면 --force)" : e.message;
     throw new Usage(`쓰지 못함 ${target}: ${why}`);
   }

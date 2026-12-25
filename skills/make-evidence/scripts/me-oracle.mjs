@@ -1,14 +1,18 @@
 // make-evidence: the oracle writer's room, and the seeded bugs run in a separate worktree of HEAD. The user's work
 // tree is never written. Pure Node, no network.
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { EVIDENCE, EXCLUDE, KINDS, ORACLE, Usage, git, gitOut, headOf, lines, sha256, topOf, treePrint } from "./me-git.mjs";
 import { claimLog, runLogged } from "./me-run.mjs";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 // Inside means below, not equal; a path on another Windows drive is outside (relative() returns it absolute).
 export const inside = (top, p) => { const r = relative(top, p); return r !== "" && !r.startsWith("..") && !isAbsolute(r); };
 const slash = (p) => p.split("\\").join("/");
+// The filter keeps Node on its JavaScript copy: on Windows some versions end the process in the other one when the path
+// holds a character outside ASCII (remove-tree.mjs). `to` must not be there yet.
+const copyFolder = (from, to) => cpSync(from, to, { recursive: true, filter: () => true });
 
 function walk(dir, base = dir) {
   const out = [];
@@ -36,7 +40,8 @@ export function makeRoom(repo, req = ["README.md"]) {
     const src = join(top, f);
     if (!existsSync(src) || !lstatSync(src).isFile()) throw new Error(`방에 넣을 파일이 없음: ${f}`);
     mkdirSync(dirname(join(dir, f)), { recursive: true });
-    cpSync(src, join(dir, f));
+    removeFile(join(dir, f)); // the same file may be named twice
+    copyFileSync(src, join(dir, f));
   }
   mkdirSync(join(dir, ORACLE), { recursive: true });
   writeFileSync(noteOf(dir), JSON.stringify({ repo: top, files }, null, 2));
@@ -66,8 +71,8 @@ export function collectRoom(roomDir, repo, { replace = false } = {}) {
   if (!replace && isFilled(dest)) problems.push(`${ORACLE}/ 가 이미 있음(판정기 빈틈을 고친 새 판정기일 때만 --replace)`);
   const previous = lines(gitOut(top, ["log", "-1", "--format=%h %ad %s", "--date=iso", "--", ORACLE]))[0] || null;
   if (problems.length) return { problems, made, previous };
-  rmSync(dest, { recursive: true, force: true });
-  cpSync(join(roomDir, ORACLE), dest, { recursive: true });
+  removeTree(dest);
+  copyFolder(join(roomDir, ORACLE), dest);
   return { problems, made, previous };
 }
 
@@ -119,8 +124,8 @@ export function addWorktree(repo, links = []) {
   // The oracle and the evidence scripts as they are now, committed or not, so the run uses them.
   for (const p of [ORACLE, `${EVIDENCE}/scripts`]) {
     if (!existsSync(join(top, p))) continue;
-    rmSync(join(wt, p), { recursive: true, force: true });
-    cpSync(join(top, p), join(wt, p), { recursive: true });
+    removeTree(join(wt, p));
+    copyFolder(join(top, p), join(wt, p));
   }
   for (const rel of rels) {
     mkdirSync(dirname(join(wt, rel)), { recursive: true });
@@ -133,11 +138,11 @@ export function removeWorktree(wt) {
   const { repo, links } = metaOf(wt);
   for (const rel of links) {
     const at = join(wt, rel);
-    try { if (lstatSync(at).isSymbolicLink()) rmSync(at); } catch { /* not there */ } // the link, never its target
+    try { if (lstatSync(at).isSymbolicLink()) unlinkSync(at); } catch { /* not there */ } // the link, never its target
   }
   git(repo, ["worktree", "remove", "--force", wt]);
   git(repo, ["worktree", "prune"]);
-  rmSync(dirname(wt), { recursive: true, force: true });
+  removeTree(dirname(wt));
 }
 
 // ---- oracle lines and the verdict -----------------------------------------------------------------------------

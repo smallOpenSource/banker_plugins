@@ -24,12 +24,13 @@
 import { randomBytes } from "node:crypto";
 import {
   readFileSync, writeFileSync, writeSync, existsSync, copyFileSync, readdirSync,
-  unlinkSync, mkdirSync, rmSync, symlinkSync, lstatSync, realpathSync,
+  unlinkSync, mkdirSync, symlinkSync, lstatSync, realpathSync,
   chmodSync, renameSync, statSync, accessSync, openSync, fstatSync, closeSync, fsyncSync, constants as FS_CONST,
 } from "node:fs";
 import { join, dirname, basename, resolve, sep as PATH_SEP, delimiter as PATH_LIST_SEP } from "node:path";
 import { homedir, hostname } from "node:os";
 import { execFileSync } from "node:child_process";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 // 인자 없는 apply 가 맞춰 놓는 판. banker 의 omc-patch 스킬은 늘 --no-update 로 돌려 이 값으로 판을 바꾸지 않는다.
 const TARGET_VERSION = "5.7.0";
@@ -370,10 +371,10 @@ function unpackTarget(dest) {
     git(["archive", `v${TARGET_VERSION}`, "-o", join(part, "_src.tar")]);
     execFileSync("tar", ["-xf", join(part, "_src.tar"), "-C", part], { cwd: homedir(), stdio: "ignore" });
     unlinkSync(join(part, "_src.tar"));
-    if (existsSync(dest)) rmSync(dest, { recursive: true, force: true });
+    if (existsSync(dest)) removeTree(dest);
     renameSync(part, dest);
   } catch (e) {
-    rmSync(part, { recursive: true, force: true });
+    removeTree(part);
     throw e;
   }
 }
@@ -441,13 +442,13 @@ function writeAtomic(file, data, mode, { follow = true } = {}) {
   const real = follow ? realOr(file) : file;
   const tmp = join(dirname(real), `.${basename(real)}.omc-tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
   const m = mode ?? modeOf(real);
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
   try {
     writeSynced(tmp, data, m);
     chmodSync(tmp, m);
     renameRetry(tmp, real);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }

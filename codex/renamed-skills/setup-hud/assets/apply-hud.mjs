@@ -48,13 +48,19 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const SELF = dirname(fileURLToPath(import.meta.url));
 // Same rules as OMC's getClaudeConfigDir: trim, expand a leading "~", then make
@@ -444,7 +450,7 @@ const isLink = (p) => {
 };
 const removeTmp = (tmp) => {
   try {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
   } catch {
     /* a folder at that name: left alone */
   }
@@ -469,7 +475,7 @@ function writeSettings(file, text) {
   }
   const tmp = `${target}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     writeFileSync(tmp, text, { flag: "wx", mode });
     if (mode !== undefined && process.platform !== "win32") chmodSync(tmp, mode);
     if (!keepsInode(old, tmp)) return renameSync(tmp, target);

@@ -14,7 +14,7 @@
  *  - 어떤 오류도 삼키고 항상 exit 0. 세션을 절대 막지 않는다. 비TTY 안전.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, realpathSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +27,7 @@ import {
 import { CODEX_NAMES } from '../bin/lib/codex-names.mjs';
 import { codexCliVersion, codexHomeOf, DEFAULT_MARKETPLACE, dualInstallNote, homeInSession, hookPlaces, pluginRootInfo, pluginVersionNote, writableRootsNote } from '../bin/lib/codex-routes.mjs';
 import { codexVersionOf } from './telemetry-count-codex.mjs';
+import { removeFile } from '../bin/lib/remove-tree.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // 업데이트 안내에 쓰는 npm 패키지 이름(고지 문구·이모지/em-dash 없음).
@@ -264,7 +265,7 @@ export function* claimSteps(mine, now) {
 
 function dropOldClaims(dir, sid, now) {
   try {
-    rmSync(join(configDir(), 'codex-dual-notified'), { force: true });
+    removeFile(join(configDir(), 'codex-dual-notified'));
     for (const d of readdirSync(dir)) {
       try {
         if (d !== sid && now - statSync(join(dir, d)).mtimeMs > CLAIM_KEEP_MS) rmdirSync(join(dir, d));

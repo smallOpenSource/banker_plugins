@@ -21,9 +21,10 @@
  * a .env it finds walking up from its folder). No shell and no network: git runs as a program with its arguments.
  */
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { removeTree } from "./remove-tree.mjs";
 
 // A stop: `code` names it, the message is a Korean line (the caller puts its name before it), `detail` the paths or
 // lines it concerns.
@@ -126,7 +127,7 @@ export function makeRunFolder(ctx, kind) {
     d = mkdtempSync(join(base, `${kind}.`));
     writeFileSync(join(d, `.${kind}`), "", { mode: 0o600 });
   } catch (e) {
-    if (d) rmSync(d, { recursive: true, force: true });
+    if (d) removeTree(d);
     throw new Stop("base-not-writable", `기준 폴더에 쓸 수 없다(${e.code}): ${base}`);
   }
   return { dir: d, base };
@@ -159,8 +160,8 @@ export function runFolder(dir, ctx, kinds) {
 export function removeMarked(p, marker) {
   const was = lstatOr(p);
   try {
-    for (const name of listDir(p).filter((n) => n !== marker)) rmSync(join(p, name), { recursive: true, force: true, maxRetries: 3 });
-    rmSync(p, { recursive: true, force: true, maxRetries: 3 });
+    for (const name of listDir(p).filter((n) => n !== marker)) removeTree(join(p, name), { maxRetries: 3 });
+    removeTree(p, { maxRetries: 3 });
   } catch (e) {
     keepMarked(p, marker, was);
     throw e;
@@ -213,7 +214,7 @@ export function spawnFiles(exe, args, { input, digest, ...opts } = {}) {
     return { ...r, stdout: (digest || readFileSync)(join(t, "out")), stderr: readFileSync(join(t, "err")) };
   } finally {
     for (const fd of fds) closeSync(fd);
-    rmSync(t, { recursive: true, force: true });
+    removeTree(t);
   }
 }
 

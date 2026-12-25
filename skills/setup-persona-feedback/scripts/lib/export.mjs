@@ -2,7 +2,7 @@
 //   국가 묶음  시드 순서로 읽은 row group 의 행에서 시드로 고르게 뽑는다. 나이와 성별을 맞추지 않는다
 //   규칙 묶음  규칙마다 나이와 성별 칸, 직업 단계별로 뽑는다. 칸 안의 비근로자 비율이 유지된다
 // 본문은 행 조회 서비스가 아니라 파일에서 row group 마다 받아 <파일>.part/ 에 둔다. 상한에서 멈추면 같은 명령이 이어받는다.
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,7 +10,7 @@ import { columnsOf, idOf, packBundle } from './bundle.mjs';
 import { checkHub, checkSexes, goesOn, hubInfo, tellCautions } from './editions.mjs';
 import { SourceError } from './hf-parquet.mjs';
 import { openGate } from './net-env.mjs';
-import { getEdition, licenseUrlOf, readJson, readSource, savedEdition, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
+import { getEdition, licenseUrlOf, readJson, readSource, removeFile, savedEdition, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
 import { byRank, canonicalJson, cellsOf, checkRule, inCell, isFilled, readRules, sha256, tierOf, withDefaults } from './sampler.mjs';
 import { openSource } from './source.mjs';
 import { megabytes } from './source-network.mjs';
@@ -121,7 +121,7 @@ function readPart(file, key) {
 
 function clearParts(dir) {
   try {
-    for (const file of partFiles(dir)) rmSync(file, { force: true });
+    for (const file of partFiles(dir)) removeFile(file);
     if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
   } catch (e) {
     throw new SourceError('file', `이어받기 폴더를 지울 수 없음: ${dir} (${e.code})`);

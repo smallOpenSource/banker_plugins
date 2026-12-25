@@ -10,8 +10,9 @@
  * - 경로 값: ['attribution', 'commit'] 처럼 키 배열로 읽고, 두고, 뺀다. 빼서 빈 객체가 된 부모는 지운다(만든 쪽이 뺄 때).
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
+import { removeFile } from './remove-tree.mjs';
 
 export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const sameValue = (a, b) => isDeepStrictEqual(a, b);
@@ -79,7 +80,7 @@ export function writeFresh(file, data, mode = 0o600) {
     chmodSync(tmp, mode); // umask 와 관계없이
     renameSync(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }

@@ -11,7 +11,7 @@
 //   reportLines(runDir)        what the last report to the user has to name
 //   otherVerdicts(doc, checked)  what the check of the approved set called intended and no recorded difference tells
 // modify/compare-work.json is no contract: causes found so far, and what repair and removal were used.
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { withBrowser } from './browser-adapter.mjs';
 import { captureState, commands as captureCommands, elementsDoc } from './capture.mjs';
@@ -23,6 +23,7 @@ import { PfError, beginPhase, finishPhase, hashInputs, hashJson, hashPath, readJ
 import { checkRun, layoutProps, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { agreedTexts, insideWords } from './wording.mjs';
+import { removeFile } from '../remove-tree.mjs';
 
 const RESULT = 'preview-compare.json', REVIEW = 'modify/compare-review.json', WORK = 'modify/compare-work.json', RECHECK = 'modify/recheck-input.json', SHOWN_EXPECTED = 8, WEAK_SHARE = 0.5;
 const COMBINATION_REVIEWER = '승인 조합 검토자';
@@ -407,7 +408,7 @@ function recheckInput(m) {
 /** What is missing in recheck.json, or []. A recheck of an older page is thrown away. */
 function recheckProblems(m) {
   const [input, file] = [RECHECK, 'recheck.json'].map((f) => join(m.runDir, f));
-  if (!existsSync(input) || readJson(input).modifySha256 !== m.modifySha256) { rmSync(file, { force: true }); writeJson(input, recheckInput(m)); }
+  if (!existsSync(input) || readJson(input).modifySha256 !== m.modifySha256) { removeFile(file); writeJson(input, recheckInput(m)); }
   if (!m.items.length) writeJson(file, { schemaVersion: 1, checks: [] });
   if (!existsSync(file)) return ['recheck.json 이 없음'];
   const recheck = readJson(file), problems = validate('recheck', recheck);

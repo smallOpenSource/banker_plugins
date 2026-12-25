@@ -25,12 +25,18 @@
  */
 import {
   chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync,
-  renameSync, rmSync, statSync, writeFileSync,
+  renameSync, statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const SELF = fileURLToPath(import.meta.url);
 const COPY_NAME = "banker-smart-compact-gate.mjs";
@@ -72,7 +78,7 @@ function writeAtomic(file, data) {
     if (mode !== null) chmodSync(tmp, mode);
     renameSync(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -352,7 +358,7 @@ export function turnOff(p) {
     saveHooks(p, doc);
     note = shifts ? "껐습니다. 뒤에 있던 UserPromptSubmit 훅은 /hooks 에서 다시 신뢰해야 할 수 있습니다" : "껐습니다";
   }
-  for (const f of [p.config, p.state, p.copy]) rmSync(f, { force: true });
+  for (const f of [p.config, p.state, p.copy]) removeFile(f);
   return { code: 0, msg: note };
 }
 

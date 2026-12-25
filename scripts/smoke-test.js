@@ -554,7 +554,7 @@ try {
   const idirFiles = mfAllSkills.find((s) => s.name === 'init-dir').supportingFiles;
   const idirWalk = (d) => fs.readdirSync(d, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? idirWalk(path.join(d, e.name)) : [e.name]));
-  ok(idirFiles.length === 25 && idirFiles.every((f) => fs.existsSync(path.join(idirDir, ...f.split('/'))))
+  ok(idirFiles.length === 26 && idirFiles.every((f) => fs.existsSync(path.join(idirDir, ...f.split('/'))))
      && !idirWalk(idirDir).some((f) => f.endsWith('.test.mjs')),
      `banker-init-dir carries its ${idirFiles.length} supporting files and no tests into the Codex install`);
   const idirRun = cp.spawnSync(process.execPath, [path.join(idirDir, 'scripts', 'init-dir.mjs'), '--help'], { encoding: 'utf8' });
@@ -574,12 +574,13 @@ try {
     const sRun = cp.spawnSync(process.execPath, [path.join(sDir, 'scripts', `${skill}.mjs`), 'status'], { encoding: 'utf8', env: statusEnv });
     ok(sRun.status === 0 && sRun.stdout.startsWith(first), `the Codex copy of ${skill} runs status (status ${sRun.status}, stderr ${JSON.stringify(sRun.stderr)})`);
   }
-  // git-init runs scripts/git-init.mjs with copies of init-dir's marker-block.mjs and ralph-qa's payload-scan.mjs beside
-  // it (scripts/sync-adapter.js keeps them byte-identical); the Codex copy keeps those three files and none of the tests.
+  // git-init runs scripts/git-init.mjs with copies of init-dir's marker-block.mjs and ralph-qa's payload-scan.mjs and
+  // remove-tree.mjs beside it (scripts/sync-adapter.js keeps them byte-identical); the Codex copy keeps those four files
+  // and none of the tests.
   ok(installed.includes('banker-git-init'), 'new git-init installed as banker-git-init');
   const ginitDir = path.join(instDir, 'banker-git-init');
   const ginitFiles = mfAllSkills.find((s) => s.name === 'git-init').supportingFiles;
-  ok(ginitFiles.length === 3 && ginitFiles.every((f) => fs.existsSync(path.join(ginitDir, ...f.split('/'))))
+  ok(ginitFiles.length === 4 && ginitFiles.every((f) => fs.existsSync(path.join(ginitDir, ...f.split('/'))))
      && !fs.readdirSync(path.join(ginitDir, 'scripts')).some((f) => f.endsWith('.test.mjs')),
      `banker-git-init carries its ${ginitFiles.length} supporting files and no tests into the Codex install`);
   const ginitRun = cp.spawnSync(process.execPath, [path.join(ginitDir, 'scripts', 'git-init.mjs'), '--help'], { encoding: 'utf8' });
@@ -590,26 +591,26 @@ try {
        `${f} is byte-identical across ${src[0]} and git-init`);
   }
   // build-testbox runs scripts/testbox.mjs with its modules beside it (browser-cell.mjs is copied into the Playwright image
-  // and runs there alone); the Codex copy keeps all of them and neither the tests nor the test-only fakes, which live in
+  // and runs there with remove-tree.mjs alone); the Codex copy keeps all of them and neither the tests nor the test-only fakes, which live in
   // scripts/test-fixtures/testbox-fakes.mjs (outside package.json's files).
   ok(installed.includes('banker-build-testbox'), 'new build-testbox installed as banker-build-testbox');
   const tboxDir = path.join(instDir, 'banker-build-testbox');
   const tboxFiles = mfAllSkills.find((s) => s.name === 'build-testbox').supportingFiles;
   const tboxScripts = fs.readdirSync(path.join(tboxDir, 'scripts'));
-  ok(tboxFiles.length === 9 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
+  ok(tboxFiles.length === 10 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
      && !tboxScripts.some((f) => f.endsWith('.test.mjs') || /fakes/.test(f)),
      `banker-build-testbox carries its ${tboxFiles.length} supporting files and no tests or fakes into the Codex install (got ${tboxScripts.join(', ')})`);
   const tboxRun = cp.spawnSync(process.execPath, [path.join(tboxDir, 'scripts', 'testbox.mjs'), '--help'], { encoding: 'utf8' });
   ok(tboxRun.status === 0 && tboxRun.stdout.split(/\r?\n/)[0].startsWith('build-testbox: '),
      `the Codex copy of build-testbox runs (status ${tboxRun.status}, stderr ${JSON.stringify(tboxRun.stderr)})`);
-  // tune-tmux runs scripts/tune-tmux.mjs with a copy of init-dir's marker-block.mjs beside it (scripts/sync-adapter.js keeps
-  // it byte-identical); the Codex copy keeps its five files and neither the tests nor the test-only full-screen app, which
+  // tune-tmux runs scripts/tune-tmux.mjs with copies of init-dir's marker-block.mjs and ralph-qa's remove-tree.mjs beside it
+  // (scripts/sync-adapter.js keeps them byte-identical); the Codex copy keeps its six files and neither the tests nor the test-only full-screen app, which
   // lives in scripts/test-fixtures/alt-screen-probe.mjs (outside package.json's files).
   ok(installed.includes('banker-tune-tmux'), 'new tune-tmux installed as banker-tune-tmux');
   const ttmuxDir = path.join(instDir, 'banker-tune-tmux');
   const ttmuxFiles = mfAllSkills.find((s) => s.name === 'tune-tmux').supportingFiles;
   const ttmuxScripts = fs.readdirSync(path.join(ttmuxDir, 'scripts'));
-  ok(ttmuxFiles.length === 5 && ttmuxFiles.every((f) => fs.existsSync(path.join(ttmuxDir, ...f.split('/'))))
+  ok(ttmuxFiles.length === 6 && ttmuxFiles.every((f) => fs.existsSync(path.join(ttmuxDir, ...f.split('/'))))
      && !ttmuxScripts.some((f) => f.endsWith('.test.mjs') || /probe/.test(f)),
      `banker-tune-tmux carries its ${ttmuxFiles.length} supporting files and no tests or probe into the Codex install (got ${ttmuxScripts.join(', ')})`);
   const ttmuxRun = cp.spawnSync(process.execPath, [path.join(ttmuxDir, 'scripts', 'tune-tmux.mjs'), '--help'], { encoding: 'utf8' });
@@ -622,7 +623,7 @@ try {
   ok(installed.includes('banker-make-evidence'), 'new make-evidence installed as banker-make-evidence');
   const mevDir = path.join(instDir, 'banker-make-evidence');
   const mevFiles = mfAllSkills.find((s) => s.name === 'make-evidence').supportingFiles;
-  ok(mevFiles.length === 7 && mevFiles.every((f) => fs.existsSync(path.join(mevDir, ...f.split('/'))))
+  ok(mevFiles.length === 8 && mevFiles.every((f) => fs.existsSync(path.join(mevDir, ...f.split('/'))))
      && !fs.readdirSync(path.join(mevDir, 'scripts')).some((f) => f.endsWith('.test.mjs')),
      `banker-make-evidence carries its ${mevFiles.length} supporting files and no tests into the Codex install`);
   const mevRun = cp.spawnSync(process.execPath, [path.join(mevDir, 'scripts', 'evidence.mjs'), '--help'], { encoding: 'utf8' });
@@ -902,7 +903,7 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'run-folder.mjs', 'gate-evidence.mjs'];
+    'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
@@ -960,9 +961,9 @@ try {
   fs.rmSync(omxCwd, { recursive: true, force: true });
   ok(omxList.status === 0 && omxList.stdout === '{"pages":[],"index":null}\n' && omxMade.length === 0,
      `wiki fallback: the Codex npm copy answers --profile=omx as \`omx wiki wiki_list --json\` does in an empty folder and makes nothing (exit ${omxList.status}: ${omxList.stdout.trim()}${omxList.stderr.trim()})`);
-  // ultraqa ships its runner and the two shared modules in the npm package (the Claude plugin reads skills/), its test
+  // ultraqa ships its runner and the three shared modules in the npm package (the Claude plugin reads skills/), its test
   // stays in the repo, and the two copies are ralph-qa's byte for byte (scripts/sync-adapter.js).
-  const uqaRefs = ['uqa-run.mjs', 'gate-evidence.mjs', 'run-folder.mjs', 'tmux-drive.md'];
+  const uqaRefs = ['uqa-run.mjs', 'gate-evidence.mjs', 'run-folder.mjs', 'remove-tree.mjs', 'tmux-drive.md'];
   ok(uqaRefs.every((f) => fs.existsSync(path.join(pkgRoot, 'skills', 'ultraqa', 'references', f)))
      && fs.existsSync(path.join(pkgRoot, 'skills', 'ultraqa', 'NOTICE.md'))
      && !fs.existsSync(path.join(pkgRoot, 'skills', 'ultraqa', 'references', 'uqa-run.test.mjs'))
@@ -976,7 +977,7 @@ try {
      && /\|\| exit \/b 1/.test(remSkill) && /\|\| exit 1/.test(remSkill),
      'ultraqa keeps the gate command as found; remains tells a for loop to stop at the first failing pass');
   const uqaFm = uqaSkill.slice(0, uqaSkill.indexOf('---', 4));
-  const sameCopy = ['gate-evidence.mjs', 'run-folder.mjs'].every((f) => fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', f))
+  const sameCopy = ['gate-evidence.mjs', 'run-folder.mjs', 'remove-tree.mjs'].every((f) => fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', f))
     .equals(fs.readFileSync(path.join(root, 'skills', 'ultraqa', 'references', f))));
   ok(/Claude Code 전용/.test(uqaFm) && /OMC 에서 없어진 옛 ultraqa 와 다른 banker 스킬/.test(uqaFm) && /이 스킬은 OMC 에이전트와 OMC 명령을 부르지 않는다/.test(uqaSkill)
      && /`\/banker:ultraqa`/.test(uqaSkill) && /Codex 는 OMX 의 `\$ultraqa` 를 쓴다/.test(uqaSkill) && !/\/prompts:(?:architect|executor|qa-tester)` 로|omx state (?:write|read|clear)/.test(uqaSkill)

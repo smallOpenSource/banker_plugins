@@ -19,13 +19,19 @@
  * Exit status: 0 done, 1 the scene file has errors, 2 usage error or a file that could not be read or written.
  */
 import { randomBytes } from "node:crypto";
-import { constants, copyFileSync, linkSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, linkSync, lstatSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { catalogText } from "./vg-catalog.mjs";
 import { deckToScenes } from "./vg-deck.mjs";
 import { readScenes, sceneBase } from "./vg-model.mjs";
 import { layoutWarnings, probeImages, renderMp4, renderStill } from "./vg-render.mjs";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXAMPLE = join(HERE, "..", "assets", "example.json");
@@ -117,7 +123,7 @@ function copyExclusive(tmp, dest) {
   try {
     copyFileSync(tmp, dest, constants.COPYFILE_EXCL);
   } catch (e) {
-    if (e.code !== "EEXIST") rmSync(dest, { force: true });
+    if (e.code !== "EEXIST") removeFile(dest);
     throw e;
   }
 }
@@ -134,10 +140,10 @@ function writeOut(dest, data, force) {
         if (e.code === "EEXIST") throw e;
         copyExclusive(tmp, dest);
       }
-      rmSync(tmp, { force: true });
+      removeFile(tmp);
     }
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw new Usage(`쓰지 못함 ${dest}: ${e.code === "EEXIST" ? "이미 있음(덮어쓰려면 --force)" : e.message}`);
   }
   return dest;

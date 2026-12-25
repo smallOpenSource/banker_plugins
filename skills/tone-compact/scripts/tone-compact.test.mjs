@@ -1321,8 +1321,8 @@ test("Codex: a refusal partway through a move names the file it changed first, a
   writeFileSync(s.override, "# override\n");
   assert.equal(cli(["on", "--runtime", "codex"], cliEnv(s)).code, 0);
   writeFileSync(s.override, read(s.override).replace("# override\n", ""));
-  const pre = [...FS_HOOK, "const real = fs.rmSync;",
-    `fs.rmSync = (p, ...a) => { if (String(p) === ${JSON.stringify(s.override)}) throw Object.assign(new Error("EACCES: permission denied, unlink"), { code: "EACCES" }); return real(p, ...a); };`,
+  const pre = [...FS_HOOK, "const real = fs.unlinkSync;",
+    `fs.unlinkSync = (p, ...a) => { if (String(p) === ${JSON.stringify(s.override)}) throw Object.assign(new Error("EACCES: permission denied, unlink"), { code: "EACCES" }); return real(p, ...a); };`,
     "syncBuiltinESMExports();"].join("\n");
   const r = cliWith(s, pre, ["on", "--runtime", "codex"]);
   assert.equal(r.code, 1, r.out);
@@ -1508,7 +1508,7 @@ test("Codex: an ESTALE while a dead run's lock is removed is looked at again, an
   const old = new Date(Date.now() - 10 * 60_000);
   utimesSync(lock, old, old);
   let done = false;
-  const r = onWithFs(s, "rmSync", (real) => (p, ...a) => {
+  const r = onWithFs(s, "unlinkSync", (real) => (p, ...a) => {
     if (done || String(p) !== lock) return real(p, ...a);
     done = true;
     throw estale("unlink");

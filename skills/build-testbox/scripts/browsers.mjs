@@ -1,6 +1,6 @@
 // The browser group of build-testbox: plans one cell per device and runs browser-cell.mjs on the host (a child
 // process) or inside the Playwright image (--browser-in-container). Downloads nothing.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -11,8 +11,10 @@ import { NAME_PREFIX, engineReason, imageState, randomTag, rmArgs } from "./cont
 import { playwrightImage } from "./detect.mjs";
 import { firstLine, runProc } from "./proc.mjs";
 import { cellOf } from "./report.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
-const CELL_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "browser-cell.mjs");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CELL_SCRIPT = join(HERE, "browser-cell.mjs");
 export const DEFAULT_DEVICES = ["Desktop Chrome", "Pixel 7", "Desktop Safari", "iPhone 15"];
 const KNOWN = { "Desktop Chrome": "chromium", "Pixel 7": "chromium", "Desktop Safari": "webkit", "iPhone 15": "webkit" };
 const iso = () => new Date().toISOString();
@@ -106,7 +108,7 @@ export function containerUrl(url, engine, platform = process.platform) {
 function stageRunner(o, cells, url) {
   const dir = mkdtempSync(join(tmpdir(), `${NAME_PREFIX}-pw-`));
   mkdirSync(join(dir, "node_modules"));
-  copyFileSync(CELL_SCRIPT, join(dir, "browser-cell.mjs"));
+  for (const f of ["browser-cell.mjs", "remove-tree.mjs"]) copyFileSync(join(HERE, f), join(dir, f)); // the cell and what it imports
   writeFileSync(join(dir, "spec.json"), JSON.stringify(specOf(o, cells, "/tb/out", url)));
   return dir;
 }
@@ -155,7 +157,7 @@ async function runInContainer(ctx, cells) {
     return mergeResults(cells, s.r, { out, log, where: "container", image: ctx.image, network: s.network, engine: engine.name });
   } finally {
     await runProc(engine.bin, rmArgs(engine, name), { timeoutMs: 60000 });
-    rmSync(stageDir, { recursive: true, force: true });
+    removeTree(stageDir);
     ctx.tracker.containers.delete(name);
     ctx.tracker.temps.delete(stageDir);
   }

@@ -1,11 +1,12 @@
 // make-evidence: runs a command into a log (secrets masked, exit code kept, time limit over the process tree),
 // and starts or stops a server. Pure Node, no network beyond the ready check on the URL it is given.
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { dirname, resolve, win32 } from "node:path";
 import { EXCLUDE, Usage, git, lines, runDir, stamp } from "./me-git.mjs";
+import { removeFile } from "./remove-tree.mjs";
 
 // ---- secrets --------------------------------------------------------------------------------------------------
 
@@ -221,6 +222,6 @@ export function stop({ pidFile, why: given = "stopped" }) {
     const r = redact(readFileSync(file, "utf8"));
     writeFileSync(file, `${r.text}${r.text.endsWith("\n") ? "" : "\n"}# redacted=${r.n}\nexit=${why}\n`);
   }
-  rmSync(pidFile, { force: true });
+  removeFile(pidFile);
   return { pid: Number(pid), file };
 }

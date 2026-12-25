@@ -21,7 +21,7 @@ import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  mkdirSync, writeFileSync, readFileSync, renameSync, rmSync, lstatSync, readdirSync, statSync, realpathSync,
+  mkdirSync, writeFileSync, readFileSync, renameSync, lstatSync, readdirSync, statSync, realpathSync,
   existsSync, chmodSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -31,6 +31,7 @@ import {
   parseArgs, resolveThemes, renderJson, byLabel, groupOf, GROUPS,
 } from "./themes.mjs";
 import { unpackGallery, PackError } from "./gallery-pack.mjs";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 export const EXIT = { ok: 0, usage: 2, notYet: 3, ended: 4, notStopped: 5 };
@@ -172,7 +173,7 @@ function readJson(file) {
 // 정리 실패는 결과를 바꾸지 않습니다. 남은 폴더는 prune 이 지웁니다.
 function removeDir(dir) {
   try {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    removeTree(dir, { maxRetries: 5, retryDelay: 100 });
   } catch { /* prune 에 맡김 */ }
 }
 
@@ -366,7 +367,7 @@ async function listenGallery({ dir, stateFile, minutes, html, font, slugs, label
   let picked = null;
   const beatFile = join(dir, BEAT);
   const exit = () => {
-    try { rmSync(beatFile, { force: true }); } catch { /* beat 가 멈추면 꺼진 것으로 봄 */ }
+    try { removeFile(beatFile); } catch { /* beat 가 멈추면 꺼진 것으로 봄 */ }
     process.exit(0);
   };
   const close = (reason) => {

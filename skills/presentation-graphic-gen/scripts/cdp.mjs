@@ -9,10 +9,11 @@
 // scratchDir (only SIGKILL leaves them behind). On Windows the folder starts with a
 // Local State that stops the browser's blank-password sign-in test (each test is a failed sign-in, see seedLocalState).
 import { spawn, execFileSync } from 'node:child_process';
-import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { removeTree } from './remove-tree.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const CMD_MS = 30000; // the reply time of one protocol command, unless the caller gives its own
@@ -184,7 +185,7 @@ function killTree(proc) {
 function removeDir(dir) {
   // Windows keeps the profile locked until the last process of the browser is gone, on a busy PC for some seconds
   for (const end = Date.now() + (process.platform === 'win32' ? 15000 : 3000); ;) {
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* locked, retry */ }
+    try { removeTree(dir); } catch { /* locked, retry */ }
     if (!existsSync(dir) || Date.now() >= end) break;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
   }

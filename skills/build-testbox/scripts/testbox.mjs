@@ -2,7 +2,7 @@
 // build-testbox: a test bed each PC builds for itself. Browser matrix (Playwright Chromium and WebKit, desktop and
 // mobile emulation) and container OS (Rocky Linux) run in parallel.
 // run downloads nothing; setup downloads only after --yes. Pure Node 18+, no dependency.
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UsageError, parseArgs } from "./args.mjs";
@@ -12,6 +12,7 @@ import { detect, hostInfo, loadPlaywright, renderDetect } from "./detect.mjs";
 import { killAll } from "./proc.mjs";
 import { buildResults, renderSummary, writeResults } from "./report.mjs";
 import { applySetup, planSetup, renderPlan, renderSetup, setupExitCode } from "./setup.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 const USAGE = `build-testbox: 브라우저 행렬과 컨테이너 OS 를 병렬로 돌리는 시험 환경(detect, run, setup)
 usage:
@@ -40,12 +41,11 @@ function defaultOut() {
   return existsSync(dir) ? `${dir}-${randomTag().slice(0, 4)}` : dir;
 }
 
-// Windows keeps a file locked for a moment after its process was ended, and rmSync throws on it at once whatever its
-// maxRetries: tried for two seconds, then left to the OS.
+// Windows keeps a file locked for a moment after its process was ended: tried for two seconds, then left to the OS.
 function removeDir(dir) {
   for (let i = 0; i < 10; i += 1) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir);
       return;
     } catch {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);

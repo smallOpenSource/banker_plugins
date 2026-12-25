@@ -126,11 +126,13 @@ function have(bin) {
   return false;
 }
 
-function copyDir(src, dest, dryRun) {
+// fs.rmSync, and fs.cpSync without a filter, end Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows without a word when
+// the path holds a character outside ASCII (the account's name, say). fs.promises.rm and a filter keep clear of that.
+async function copyDir(src, dest, dryRun) {
   if (dryRun) { log(`  [dry-run] copy ${path.relative(PKG_ROOT, src)} -> ${dest}`); return; }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.rmSync(dest, { recursive: true, force: true });            // idempotent: replace
-  fs.cpSync(src, dest, { recursive: true });                    // COPY (not symlink) — Windows-safe
+  await fs.promises.rm(dest, { recursive: true, force: true });  // idempotent: replace
+  fs.cpSync(src, dest, { recursive: true, filter: () => true }); // COPY (not symlink) — Windows-safe
 }
 function copyFile(src, dest, dryRun) {
   if (dryRun) { log(`  [dry-run] copy ${path.relative(PKG_ROOT, src)} -> ${dest}`); return; }
@@ -170,11 +172,11 @@ function reportOthers(others) {
 
 // Take out what banker installed before, so a re-run is a clean reinstall and a skill that was dropped or renamed never
 // lingers as a stale duplicate. The dropped and renamed ones are named; a banker-* that banker never installed stays.
-function sweepCodexArtifacts(base, dryRun, m) {
+async function sweepCodexArtifacts(base, dryRun, m) {
   const { ours, others } = codexArtifacts(base, m);
   for (const e of ours) {
     if (dryRun) log(`  [dry-run] sweep ${e.path}`);
-    else fs.rmSync(e.path, { recursive: true, force: true });
+    else await fs.promises.rm(e.path, { recursive: true, force: true });
   }
   const old = ours.filter(e => e.retired).map(e => e.name);
   if (old.length) log(`  ${dryRun ? '[dry-run] ' : ''}skills this version no longer has, removed: ${old.join(', ')}`);
@@ -289,7 +291,7 @@ async function retireClaude(dryRun) {
 }
 
 /* ---------- Codex target ---------- */
-function setupCodex(dryRun, scope) {
+async function setupCodex(dryRun, scope) {
   log(`• Codex CLI (scope=${scope}):`);
   const m = readManifest();
   const base = codexBase(scope);
@@ -297,13 +299,13 @@ function setupCodex(dryRun, scope) {
   const promptsDir = path.join(base, 'prompts');
   const renames = renamedInstalls(skillsDir, m);
   // Clean reinstall: remove what an earlier banker installed first so an update never leaves a stale duplicate.
-  const swept = sweepCodexArtifacts(base, dryRun, m);
+  const swept = await sweepCodexArtifacts(base, dryRun, m);
   if (swept) log(`  swept ${swept} prior banker-* artifact(s) before reinstall.`);
   let nSkill = 0, nCmd = 0;
   for (const s of eligible(m)) {
     if (s.type === 'skill') {
       const dest = path.join(skillsDir, `banker-${codexNameOf(s)}`);
-      copyDir(skillSource(s), dest, dryRun);
+      await copyDir(skillSource(s), dest, dryRun);
       setCodexSkillName(path.join(dest, 'SKILL.md'), `banker-${codexNameOf(s)}`, dryRun, s.codexDescription); // dir==name (Codex discovery)
       nSkill++;
     } else if (s.type === 'command') {
@@ -537,7 +539,7 @@ async function uninstallClaude(a) {
     process.exitCode = 1;
   }
 }
-function uninstallCodex(dryRun, scopes) {
+async function uninstallCodex(dryRun, scopes) {
   // sweep each scope (default = both user+project so project installs aren't orphaned)
   for (const scope of scopes) {
     log(`• Codex uninstall (scope=${scope}):`);
@@ -545,7 +547,7 @@ function uninstallCodex(dryRun, scopes) {
     const { ours, others } = codexArtifacts(base, readManifest());
     for (const e of ours) {
       if (dryRun) log(`  [dry-run] rm ${e.path}`);
-      else fs.rmSync(e.path, { recursive: true, force: true });
+      else await fs.promises.rm(e.path, { recursive: true, force: true });
     }
     for (const dir of new Set(ours.map(e => path.dirname(e.path)))) {
       const n = ours.filter(e => path.dirname(e.path) === dir).length;
@@ -835,7 +837,7 @@ async function main() {
   if (a.cmd === 'setup') {
     log(`banker setup${a.dryRun ? ' (dry-run)' : ''}: claude=${a.claude} codex=${a.codex}`);
     if (a.claude && await setupClaude(a)) await retireClaude(a.dryRun);
-    if (a.codex && setupCodex(a.dryRun, a.scope)) {
+    if (a.codex && await setupCodex(a.dryRun, a.scope)) {
       await setupCodexHooks(a.dryRun, a.scope);
       if (a.scope === 'user') await warnCodexPlugin(codexBase('user'));
     }
@@ -847,7 +849,7 @@ async function main() {
   if (a.cmd === 'uninstall') {
     if (a.claude) await uninstallClaude(a);
     if (a.codex) {
-      uninstallCodex(a.dryRun, a.scopeExplicit ? [a.scope] : ['user', 'project']);
+      await uninstallCodex(a.dryRun, a.scopeExplicit ? [a.scope] : ['user', 'project']);
       if (!a.scopeExplicit || a.scope === 'user') { await uninstallCodexHooks(a.dryRun); await uninstallTeamwork(a.dryRun); }
     }
     const left = await leftoverNote();

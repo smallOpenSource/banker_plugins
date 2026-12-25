@@ -5,14 +5,14 @@
 //             people: [[전역 행 번호, 파일 순번, 파일 안 행 번호, [규칙 순번], 열 값...]] }
 // rules 가 비어 있으면 국가 묶음, 아니면 그 규칙들에 맞는 사람만 담은 규칙 묶음이다. 열 값의 순서는 columns 의 값, text 순.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import { SourceError } from './hf-parquet.mjs';
 import { matchPerson } from './hf-rows.mjs';
-import { bundlesDir, getEdition, isCommit, isObject, withSplit, writeFile } from './registry.mjs';
+import { bundlesDir, getEdition, isCommit, isObject, removeFile, withSplit, writeFile } from './registry.mjs';
 import { canonicalJson, checkRule } from './sampler.mjs';
 
 export const ATTACHED_DIR = fileURLToPath(new URL('../../assets/bundles/', import.meta.url));
@@ -181,7 +181,7 @@ export function saveBundle(ctx, file) {
 
 function remove(file) {
   try {
-    rmSync(file, { force: true });
+    removeFile(file);
   } catch (e) {
     throw new SourceError('file', `등록한 묶음을 지울 수 없음: ${file} (${e.code})`);
   }

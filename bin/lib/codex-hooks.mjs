@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { removeFile, removeTree } from './remove-tree.mjs';
 
 // 훅마다 이벤트, 스크립트(패키지 기준 경로), 인자, 도구 이름 matcher(있으면 그 도구 호출 뒤에만 돈다).
 export const HOOKS = {
@@ -30,6 +31,7 @@ export const PAYLOAD = [
   'bin/lib/codex-routes.mjs',
   'bin/lib/codex-names.mjs',
   'bin/lib/skill-names.json',
+  'bin/lib/remove-tree.mjs',
   'hooks/update-notify.mjs',
   'hooks/update-fetch.mjs',
   'hooks/update-checkin.mjs',
@@ -39,6 +41,7 @@ export const PAYLOAD = [
   'hooks/ralph-continue-codex.mjs',
   'codex/skills/ralph/scripts/ralph-state.mjs',
   'codex/skills/ralph/scripts/gate-evidence.mjs',
+  'codex/skills/ralph/scripts/remove-tree.mjs',
   'codex/skills/ralph/scripts/run-folder.mjs',
 ];
 // ralph: the Codex ralph keeps its turn going until its run ends (as the OMC ralph's Stop hook does in Claude Code).
@@ -61,7 +64,7 @@ function writeAtomic(file, data) {
     if (mode !== null) fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -220,7 +223,7 @@ export function withHooksLock(file, fn, onBusy) {
   try {
     return fn();
   } finally {
-    fs.rmSync(lock, { recursive: true, force: true });
+    removeTree(lock);
   }
 }
 
@@ -369,7 +372,7 @@ function copyCurrent(p, pkgRoot) {
 // 모든 banker 훅을 빼고 사본 폴더를 지운다(banker uninstall --codex).
 export function removeAll(p) {
   const r = disableHooks(p, Object.keys(HOOKS));
-  if (r.code === 0) fs.rmSync(p.dir, { recursive: true, force: true });
+  if (r.code === 0) removeTree(p.dir);
   return r;
 }
 

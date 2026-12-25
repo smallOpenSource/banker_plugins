@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import cp from 'node:child_process';
-import { probeDims, resolveFfmpeg } from './azure-adapter.mjs';
+import { probeDims, removeFile, resolveFfmpeg } from './azure-adapter.mjs';
 
 export const ENCODE = ['-c:v', 'libx264', '-crf', '20', '-g', '8', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an'];
 /** reverseClip holds every frame in memory, so it takes at most this long a clip and 1280x720 pixels. */
@@ -189,7 +189,7 @@ const sizeOf = (size) => (typeof size === 'string' ? size.split('x').map(Number)
 export async function solidPlate(rgb, size, out, opts = {}) {
   const [w, h] = sizeOf(size);
   const hex = rgb.map((c) => Math.min(255, Math.max(0, Math.round(c))).toString(16).padStart(2, '0')).join('');
-  fs.rmSync(out, { force: true });
+  removeFile(out);
   must(ff(await binOf(opts), ['-y', '-f', 'lavfi', '-i', `color=c=0x${hex}:s=${w}x${h}`, '-frames:v', '1', out]), 'solidPlate');
   return out;
 }
@@ -197,7 +197,7 @@ export async function solidPlate(rgb, size, out, opts = {}) {
 /** A PNG scaled to `size` ('720x1280' or {width, height}), e.g. a classic-path still before it seeds a clip. Returns out. */
 export async function resizePng(png, size, out, opts = {}) {
   const [w, h] = sizeOf(size);
-  fs.rmSync(out, { force: true });
+  removeFile(out);
   must(ff(await binOf(opts), ['-y', '-i', png, '-vf', `scale=${w}:${h}:flags=lanczos,setsar=1,format=rgb24`, '-frames:v', '1', out]), 'resizePng');
   return out;
 }
@@ -238,7 +238,7 @@ export async function seamSsim(aMp4, bMp4, opts = {}) {
   try {
     return ssimPng(bin, lastFramePng(bin, aMp4, path.join(dir, 'a.png')), firstFramePng(bin, bMp4, path.join(dir, 'b.png')));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    await fs.promises.rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -277,7 +277,7 @@ function refuseLongReverse(info) {
 function encode(bin, clip, out, info, steps) {
   const inputs = ['-i', clip];
   if (steps.land) inputs.push('-loop', '1', '-t', n4(landSec(steps.land)), '-framerate', String(info.fps), '-i', steps.land.png);
-  fs.rmSync(out, { force: true });
+  removeFile(out);
   must(ff(bin, ['-y', ...inputs, '-filter_complex', filterGraph(info, steps), '-map', '[out]', ...ENCODE, out]), 'postClip');
 }
 

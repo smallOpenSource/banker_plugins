@@ -358,6 +358,21 @@ test("clearCache deletes a cache folder this account controls and leaves any oth
   assert.ok(existsSync(join(shared, "theirs.json")));
 });
 
+test("clearCache takes folders and links in the cache, never what a link leads to, and is quiet when nothing is there", () => {
+  const dir = freshDir();
+  const cache = join(dir, "캐시 폴더");
+  const kept = join(dir, "kept");
+  mkdirSync(join(cache, "안쪽", "deep"), { recursive: true, mode: 0o700 });
+  mkdirSync(kept);
+  writeFileSync(join(kept, "mine.txt"), "keep me");
+  writeFileSync(join(cache, "안쪽", "deep", "a.json"), "{}");
+  symlinkSync(kept, join(cache, "link"), "junction");
+  clearCache(cache);
+  assert.equal(existsSync(cache), false);
+  assert.equal(readFileSync(join(kept, "mine.txt"), "utf8"), "keep me");
+  clearCache(cache);
+});
+
 // Deferred 18: every file number made to pass 2^53, as NTFS file IDs do (seen on the Windows test box): the
 // numbers stay apart as BigInt and all read as one Number.
 function withHighFileIds(fn) {

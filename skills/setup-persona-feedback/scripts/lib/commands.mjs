@@ -1,5 +1,5 @@
 // The commands of persona-source.mjs. That file is the entry and describes them; it loads this one on a Node that can run it.
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -11,7 +11,7 @@ import { exportBundle } from './export.mjs';
 import { createClient, HUB, SourceError } from './hf-parquet.mjs';
 import { CERTIFICATE_HELP, certificatePlan, openGate, proxiesOf, runAgain, trySystemCertificates } from './net-env.mjs';
 import { nodeProblem } from './node-version.mjs';
-import { getEdition, isCommit, isNonWorker, isObject, isOrigin, licenseUrlOf, loadRegistry, readJson, readSource, sameOrigin, savedEdition, settingsFiles, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
+import { getEdition, isCommit, isNonWorker, isObject, isOrigin, licenseUrlOf, loadRegistry, readJson, readSource, removeFile, sameOrigin, savedEdition, settingsFiles, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
 import { canonicalJson, checkRule, isPartial, readRules, ruleSha256, shortageText, uuidListSha256, withDefaults } from './sampler.mjs';
 import { nameOf, openSource, usesNetwork } from './source.mjs';
 import { FILE_LIMIT, megabytes } from './source-network.mjs';
@@ -299,7 +299,7 @@ function filledBefore(file, { revision, origin, ruleHash, uuids }) {
 
 function removeOld(file) {
   try {
-    rmSync(file, { force: true });
+    removeFile(file);
   } catch (e) {
     throw new SourceError('file', `이전 패널의 파일을 지울 수 없음: ${file} (${e.code})`);
   }

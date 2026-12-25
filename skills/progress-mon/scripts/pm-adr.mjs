@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataReal, dirIdentity, git, noBom, readRegular, samePath, writeAtomic, writeNewIn, UsageError } from './pm-config.mjs';
+import { dataReal, dirIdentity, git, noBom, readRegular, removeFile, samePath, writeAtomic, writeNewIn, UsageError } from './pm-config.mjs';
 
 const ADR_FILE = 'adr.json';
 const ADR_CHECK_FILE = 'adr-check.json';
@@ -417,7 +417,7 @@ export function reject(file, now, limit = 999, opts = {}) {
   if (!id || (opts.want !== undefined && !samePath(id.real, opts.want))) throw new UsageError(`자료 폴더가 링크라 옮기지 않음: ${path.dirname(file)}. ${path.basename(file)} 그대로`);
   const after = (at) => {
     const cur = fs.lstatSync(at(path.basename(file)), { bigint: true, throwIfNoEntry: false });
-    if (cur?.isFile() && cur.dev === src.dev && cur.ino === src.ino) fs.rmSync(at(path.basename(file)), { force: true });
+    if (cur?.isFile() && cur.dev === src.dev && cur.ino === src.ino) removeFile(at(path.basename(file)));
   };
   for (let i = 1; i <= limit; i++) {
     const name = i === 1 ? base : `${base}-${i}`;

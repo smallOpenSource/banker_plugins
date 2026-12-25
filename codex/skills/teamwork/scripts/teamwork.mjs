@@ -48,6 +48,16 @@ function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
 
+// fs.rmSync 를 쓰지 않는다. Windows 의 Node 23, 24.0~24.13.0, 25.0~25.3 은 경로에 한글 같은 글자가 있으면 rmSync 에서 말없이 끝난다.
+// 이 파일은 BIN_DIR 로 혼자 복사되어 다른 모듈을 부르지 못한다. removeTree 는 링크를 따라가지 않는다
+const unlessGone = (fn) => { try { return fn(); } catch (e) { if (e.code !== 'ENOENT') throw e; return undefined; } };
+const removeFile = (file) => { unlessGone(() => fs.unlinkSync(file)); };
+function removeTree(at) {
+  if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) { removeFile(at); return; }
+  for (const name of unlessGone(() => fs.readdirSync(at)) ?? []) removeTree(path.join(at, name));
+  unlessGone(() => fs.rmdirSync(at));
+}
+
 // 상태 파일은 이 사용자만 읽고 쓴다 (메시지 전문과 작업 경로가 들어 있음)
 function ensureDir(dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); }
 
@@ -60,7 +70,7 @@ function writeAtomic(file, data, mode) {
     fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -622,7 +632,7 @@ export function withHooksLock(file, fn) {
       sleep(25);
     }
   }
-  try { return fn(); } finally { fs.rmSync(lock, { recursive: true, force: true }); }
+  try { return fn(); } finally { removeTree(lock); }
 }
 
 function hookCommand(arg, rev = '') { return `${shq(WRAPPER)} hook ${arg}${rev ? ` --rev ${rev}` : ''}`; }
@@ -790,9 +800,9 @@ function install() {
 
 function uninstall() {
   if (fs.existsSync(HOOKS)) mergeHooks('', true);
-  if (readText(RULES).startsWith(RULES_MARK)) fs.rmSync(RULES, { force: true });
+  if (readText(RULES).startsWith(RULES_MARK)) removeFile(RULES);
   else if (fs.existsSync(RULES)) out(`${RULES} 는 teamwork 가 만든 파일이 아니라 두었습니다.`);
-  fs.rmSync(TW, { recursive: true, force: true });
+  removeTree(TW);
 }
 
 // ---------- 명령 ----------
@@ -817,7 +827,7 @@ function cmdOn() {
   const fresh = !isInstalled();
   const r = install();
   writeJson(STATE, { enabled: true, since: new Date().toISOString(), version: VERSION, tools: r.tools, source: r.source });
-  fs.rmSync(ORPHAN, { force: true });
+  removeFile(ORPHAN);
   const id = selfId();
   // 명령의 지금 폴더는 기록하지 않는다(샌드박스 안 모델이 고를 수 있음). 세션 폴더는 훅 입력(cwd)만 기록한다
   if (id) register(id, { pid: findCodexPid(process.ppid) });

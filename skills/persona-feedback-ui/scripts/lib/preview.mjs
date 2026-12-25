@@ -11,7 +11,7 @@
 // Working files that are no contract, all under previews/ (approved: modify/): work.json (results of build and their
 // cache keys), candidates.json (shared names without a verdict), review.json (differences for the reviewer, who fills
 // verdict, why and resolution; `spots` says which comparisons showed each), combination/ (pictures and measurements of the last set).
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { decodePng } from '../png.mjs';
 import { withBrowser } from './browser-adapter.mjs';
@@ -25,6 +25,7 @@ import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hash
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { insideWords } from './wording.mjs';
+import { removeTree } from '../remove-tree.mjs';
 
 const NOISE = 8; // a channel difference up to this is not a change
 const NO_PICTURE = '시안 없음(대안)';
@@ -352,7 +353,7 @@ function dropOldProbes(ctx) {
   for (const f of existsSync(at) ? readdirSync(at).filter((v) => v.endsWith('.json')) : []) {
     const path = `previews/elements/${f}`, doc = ctx.docs.get(path)?.value;
     if (!old(f.slice(0, -5)) && !doc?.items?.some((e) => e.probe && !ids.includes(e.probe))) continue;
-    rmSync(join(at, f));
+    unlinkSync(join(at, f));
     ctx.docs.delete(path);
   }
   const gone = Object.keys(work.looks ?? {}).filter(old);
@@ -785,7 +786,7 @@ function candidates({ runDir, stdout }) {
  */
 async function replayAll(ctx, pages, browser, { dir, html, stateSteps, states, probes, left, stdout }) {
   const at = join(ctx.runDir, dir), file = join(at, 'index.json'), page = sha256(html), old = existsSync(file) ? readJson(file) : null, same = old?.page === page && old.settings === hashJson(settingsOf(ctx.run));
-  if (!same) rmSync(at, { recursive: true, force: true });
+  if (!same) removeTree(at);
   mkdirSync(at, { recursive: true });
   const index = { schemaVersion: 1, page, settings: hashJson(settingsOf(ctx.run)), places: same ? old.places : [] }, done = [], statesSkipped = [], probesSkipped = [], url = await pages.urlOf(html);
   const crossed = new Set(probes.filter((p) => p.items).map((p) => p.id)), jobs = [...states.map((s) => stateIn(ctx, s, stateSteps)), ...probes.map((p) => probeIn(ctx, p, stateSteps))];
@@ -1214,7 +1215,7 @@ async function combineApproved({ runDir, stdout, stderr }) {
     // The same set and at most a new document title: the check of the recommended set holds.
     if (c && c.setSha256 === page.setSha256 && records.every((r) => r.reason === 'document') && !later && existsSync(from)) {
       const doc = readJson(join(runDir, 'previews', 'elements', 'combination.json')), at = join(runDir, SHOTS);
-      rmSync(at, { recursive: true, force: true });
+      removeTree(at);
       mkdirSync(at, { recursive: true });
       for (const f of readdirSync(from)) copyFileSync(join(from, f), join(at, f));
       return finish(ctx.previews.conflicts, c, { ...doc, source: { set: 'approved', sha256: page.sha256 } });

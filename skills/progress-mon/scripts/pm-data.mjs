@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { dataLabel, defaults, loadConfig, eventsPath, writeAtomic, writeNew, notPlainFile, git, noBom, readRegular, realNative, UsageError } from './pm-config.mjs';
+import { dataLabel, defaults, loadConfig, eventsPath, writeAtomic, writeNew, notPlainFile, git, noBom, readRegular, realNative, removeFile, UsageError } from './pm-config.mjs';
 import { stageList } from './pm-sources.mjs';
 import { planMemory, applyMemory } from './pm-memory.mjs';
 
@@ -73,7 +73,7 @@ function breakStale(file, seen, fsx) {
         // 깨진 정리 잠금
       }
       if (!Number.isFinite(born)) born = fsx.statSync(brk).mtimeMs;
-      if (Date.now() - born > BREAK_STALE_MS && readRegular(brk, 'utf8', fsx) === seenRaw) fsx.rmSync(brk, { force: true });
+      if (Date.now() - born > BREAK_STALE_MS && readRegular(brk, 'utf8', fsx) === seenRaw) removeFile(brk, fsx);
     } catch {
       // 그 사이 지워짐
     }
@@ -83,14 +83,14 @@ function breakStale(file, seen, fsx) {
   try {
     const cur = readLock(file, fsx);
     if (sameLock(cur, seen) && staleLock(cur, Date.now())) {
-      fsx.rmSync(file, { force: true });
+      removeFile(file, fsx);
       removed = true;
     }
   } catch {
     // 지우지 못함. 기다리며 다시 본다
   }
   try {
-    fsx.rmSync(brk, { force: true });
+    removeFile(brk, fsx);
   } catch {
     // 남으면 BREAK_STALE_MS 뒤 다른 프로세스가 지운다
   }
@@ -146,7 +146,7 @@ export async function acquireLock(dataDir, { fsx = fs, waitMs = LOCK_WAIT_MS, la
 // 잠금 해제: 내용의 pid 와 무작위 값이 자기 것일 때만 지운다.
 export function releaseLock(h, fsx = fs) {
   const info = readLock(h.file, fsx);
-  if (info && info.pid === h.mine.pid && info.token === h.mine.token) fsx.rmSync(h.file, { force: true });
+  if (info && info.pid === h.mine.pid && info.token === h.mine.token) removeFile(h.file, fsx);
 }
 
 // ---------- items.json ----------

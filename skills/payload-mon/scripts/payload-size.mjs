@@ -42,8 +42,10 @@ import {
   openSync,
   readFileSync,
   readSync,
+  readdirSync,
   renameSync,
-  rmSync,
+  rmdirSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -159,6 +161,23 @@ function sumEntries(fd, from, size, bytes) {
 const cacheFile = (dir, transcriptPath) =>
   join(dir, createHash("sha1").update(transcriptPath).digest("hex").slice(0, 16) + ".json");
 
+// Does what rmSync(at, { recursive: true, force: true }) does; a link goes, never what it leads to. That call ends Node 23,
+// 24.0 to 24.13.0 and 25.0 to 25.3 on Windows without a word when the path holds a character outside ASCII (the account's
+// name, say). This file is copied on its own beside the status line, so it takes nothing from remove-tree.mjs.
+const unlessGone = (fn) => {
+  try {
+    return fn();
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+    return undefined;
+  }
+};
+function removeTree(at) {
+  if (!lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) return void unlessGone(() => unlinkSync(at));
+  for (const name of unlessGone(() => readdirSync(at)) ?? []) removeTree(join(at, name));
+  unlessGone(() => rmdirSync(at));
+}
+
 // Whether dir is a real folder (not a link) that this account owns and no other
 // account can write to. Windows has no uid and gives each account its own temp.
 function ownedDir(dir) {
@@ -188,7 +207,7 @@ function saveCache(file, state) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (!ownedDir(dir)) return; // a folder this account does not control: no cache
     const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-    rmSync(tmp, { force: true });
+    unlessGone(() => unlinkSync(tmp));
     writeFileSync(tmp, JSON.stringify(state), { flag: "wx", mode: 0o600 });
     renameSync(tmp, file);
   } catch {
@@ -201,7 +220,7 @@ function saveCache(file, state) {
  * one another account created first is left alone, as it was never used.
  */
 export function clearCache(dir = CACHE_DIR) {
-  if (ownedDir(dir)) rmSync(dir, { recursive: true, force: true });
+  if (ownedDir(dir)) removeTree(dir);
 }
 
 /**

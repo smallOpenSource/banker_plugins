@@ -6,9 +6,10 @@
  * Every function that runs a program takes `exec(cmd, args)` returning { status, stdout, stderr, error }, so the
  * tests can stand in for tmux on every OS. No network is used.
  */
-import { accessSync, constants, lstatSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { devNull, homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { removeFile } from "./remove-tree.mjs";
 
 /** The tool and version in `tmux -V` output. psmux says "tmux 3.3.8" on line 1 and "psmux" on line 2. */
 export function parseVersion(text) {
@@ -180,7 +181,7 @@ function psmuxBehavior(caps) {
 // The socket file of a private server, removed after kill-server (tmux leaves it behind; measured 2.7 and 3.6a).
 function removeSocket(path, sock) {
   if (!path || basename(path) !== sock) return;
-  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) rmSync(path, { force: true });
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) removeFile(path);
 }
 
 /** Runs fn(sock) against a private server started with no config, then kills it: { value } or { error }. */

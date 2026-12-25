@@ -14,6 +14,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+// fs.rmSync(file, { force: true }) 와 같음. Windows 의 Node 23, 24.0~24.13.0, 25.0~25.3 은 경로에 한글 같은 글자가 있으면
+// rmSync 에서 말없이 끝남.
+export function removeFile(file) {
+  try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
+
 // Codex 처럼 상대 경로 CODEX_HOME 은 지금 폴더 기준으로 푼다.
 export function codexConfigFile(env = process.env) {
   const home = env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(os.homedir(), '.codex');
@@ -63,7 +69,7 @@ function replaceFile(file, data, mode) {
     if (mode !== null) fs.chmodSync(tmp, mode);
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }

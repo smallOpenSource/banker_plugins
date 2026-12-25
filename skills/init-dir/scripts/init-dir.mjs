@@ -23,12 +23,13 @@
  * system root). No network is used.
  */
 import { randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HTML, applyBlocks } from "./marker-block.mjs";
 import { FOLDERS, PURPOSES, blockBody, summaryLines, writeTemplates } from "./templates.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 export const USAGE = [
   "init-dir: 프로젝트 관리 폴더(logs, scripts, work, mockup, tests, docs, KB)를 만들고 폴더 목적을 AGENTS.md, CLAUDE.md 에 기록",
@@ -226,7 +227,7 @@ function makeFolder(root, name) {
     renameSync(tmp, join(root, name));
     return files;
   } catch (e) {
-    rmSync(tmp, { recursive: true, force: true });
+    removeTree(tmp);
     if (statSync(join(root, name), { throwIfNoEntry: false })?.isDirectory()) return null;
     throw e;
   }

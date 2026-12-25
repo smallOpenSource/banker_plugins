@@ -27,10 +27,11 @@
  * spelt with an 8.3 short one).
  * Exit 2 on a usage error, or for check, a seat folder that does not exist.
  */
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "./remove-tree.mjs";
 
 export const POLICY = fileURLToPath(new URL("./gemini-read-only.toml", import.meta.url));
 
@@ -207,7 +208,7 @@ function check(seat) {
 
 // Removes `dirs`; gives back what it removed and the folders it left because their name is another project's too.
 function removeFolders({ dirs, skipped }) {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  for (const dir of dirs) removeTree(dir);
   return { removed: dirs, skipped };
 }
 

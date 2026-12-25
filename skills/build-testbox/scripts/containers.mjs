@@ -3,13 +3,14 @@
 // No bind mount (SELinux relabel, Windows paths). Containers are named banker-testbox-<random>-<os> and removed on
 // success, failure, time-out and signal.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { imageFor } from "./args.mjs";
 import { pool } from "./browser-cell.mjs";
 import { firstLine, runProc, which } from "./proc.mjs";
 import { cellOf } from "./report.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -115,7 +116,7 @@ function stageSource(src, out) {
     for (const rel of sourceFiles(src, out)) if (copyEntry(src, dir, rel)) count += 1;
     return { dir, count };
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
     return { error: firstLine(e.message) };
   }
 }
@@ -192,7 +193,7 @@ export async function runOsGroup(ctx) {
     return await pool(ctx.o.os, ctx.o.jobs, (os) => runContainerCell(c, os));
   } finally {
     if (staged && staged.dir) {
-      rmSync(staged.dir, { recursive: true, force: true });
+      removeTree(staged.dir);
       ctx.tracker.temps.delete(staged.dir);
     }
   }

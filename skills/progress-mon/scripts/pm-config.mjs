@@ -178,6 +178,16 @@ function pickContext({ cwd = process.cwd(), project, runtime, data } = {}) {
 // 사용법 오류(종료 1).
 export class UsageError extends Error {}
 
+// fs.rmSync(file, { force: true }) 와 같음. Windows 의 Node 23, 24.0~24.13.0, 25.0~25.3 은 경로에 한글 같은 글자가 있으면
+// rmSync 에서 말없이 끝남.
+export function removeFile(file, fsx = fs) {
+  try {
+    fsx.unlinkSync(file);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+
 // 고정 이름(잠금, 백업, 처음 만드는 설정)에 새 파일을 만든다(wx). 그 이름에 무엇이든 있으면 끊어진 링크까지 EEXIST.
 // 까닭: Windows 의 wx 는 끊어진 링크를 따라가 그 너머에 파일을 만든다(macOS, Linux 는 EEXIST). 그래서 먼저 lstat 로
 // 보고, 연 뒤 쓰기 전에 연 파일(fstat)과 이름(lstat)을 대조한다. 이름이 없거나 링크이거나 다른 파일이면 아무것도 쓰지
@@ -198,7 +208,7 @@ export function writeNew(file, data, opts = {}, fsx = fs) {
       fsx.writeFileSync(fd, data);
       opts.written?.(made, fd);
     } catch (e) {
-      if (namesOpened(file, made, fsx) === true) fsx.rmSync(file, { force: true });
+      if (namesOpened(file, made, fsx) === true) removeFile(file, fsx);
       throw e;
     }
     opts.after?.();
@@ -237,7 +247,7 @@ function dropFollowed(file, made, fsx) {
   try {
     const target = fsx.realpathSync(file);
     const at = fsx.statSync(target, { bigint: true });
-    if (at.dev === made.dev && at.ino === made.ino && at.size === 0n) fsx.rmSync(target, { force: true });
+    if (at.dev === made.dev && at.ino === made.ino && at.size === 0n) removeFile(target, fsx);
   } catch {
     // 링크가 또 바뀜: 되돌릴 것을 찾지 못함
   }
@@ -418,7 +428,7 @@ export async function writeAtomic(file, text, fsx = fs) {
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   const fail = (e) => {
     try {
-      fsx.rmSync(tmp, { force: true });
+      removeFile(tmp, fsx);
     } catch {
       // 임시 파일을 못 지워도 원본은 그대로
     }

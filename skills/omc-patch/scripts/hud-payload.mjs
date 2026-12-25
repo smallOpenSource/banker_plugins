@@ -16,12 +16,13 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeSync,
+  closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { activeRoot, bad, claudeDir, log, main, ok, whyNot, writeAtomic } from "./site-patch.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 const HUD = join("dist", "hud", "index.js");
 
@@ -316,7 +317,7 @@ export function render(arg) {
   log(`  그리는 파일: ${hud.file}`);
   const work = mkdtempSync(join(tmpdir(), "omc-hud-render-"));
   let good;
-  try { good = drawAll(hud, real, work); } finally { rmSync(work, { recursive: true, force: true }); }
+  try { good = drawAll(hud, real, work); } finally { removeTree(work); }
   log();
   log(good ? "결과: payload est 줄이 없고 HUD 가 그려집니다." : "결과: payload est 줄이 남았거나 HUD 가 제대로 그려지지 않았습니다.");
   return good ? 0 : 1;

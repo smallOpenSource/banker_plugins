@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { privateIPv4, dataLabel, loadConfig, noBom, writeAtomic, writeNew, readRegular, UsageError } from './pm-config.mjs';
+import { privateIPv4, dataLabel, loadConfig, noBom, writeAtomic, writeNew, readRegular, removeFile, UsageError } from './pm-config.mjs';
 import { workflowRoots } from './pm-sources.mjs';
 import { memoryWarnings } from './pm-memory.mjs';
 
@@ -63,7 +63,7 @@ export const writeState = (dataDir, info) => writeAtomic(statePath(dataDir), JSO
 
 function dropState(dataDir) {
   try {
-    fs.rmSync(statePath(dataDir), { force: true });
+    removeFile(statePath(dataDir));
   } catch {
     // 지울 수 없으면 남김. 다음 start 가 낡은 기록으로 판정한다.
   }
@@ -583,7 +583,7 @@ function takeOverLock(file, now) {
   if (code !== null) {
     // 넘겨받던 start 가 죽어 남은 표지는 START_LOCK_STALE_MS 뒤 치운다(이번은 기다리고 다음에 넘겨받음)
     try {
-      if (now - fs.lstatSync(taking).mtimeMs > START_LOCK_STALE_MS) fs.rmSync(taking, { force: true });
+      if (now - fs.lstatSync(taking).mtimeMs > START_LOCK_STALE_MS) removeFile(taking);
     } catch {
       // 그 사이 지워짐, 또는 표지가 없음(EPERM 등)
     }
@@ -591,11 +591,11 @@ function takeOverLock(file, now) {
   }
   try {
     if (!staleLock(file, now)) return { code: 'EEXIST', slot: file };
-    fs.rmSync(file, { force: true });
+    removeFile(file);
     const again = makeLockFile(file);
     return again === null ? null : { code: again, slot: file };
   } finally {
-    fs.rmSync(taking, { force: true });
+    removeFile(taking);
   }
 }
 
@@ -645,7 +645,7 @@ export async function takeStartLock(dataDir, waitMs = START_LOCK_WAIT_MS, pendin
 
 // 잠금은 이 프로세스의 것일 때만 돌려준다.
 export function giveBackLock(file) {
-  if (lockPid(file) === process.pid) fs.rmSync(file, { force: true });
+  if (lockPid(file) === process.pid) removeFile(file);
 }
 
 // serve 를 분리 실행하고 자기 탐침으로 최대 5초 기다린다. 동시에 부른 start 는 잠금 순서대로, 뒤쪽은 앞쪽 서버를 재사용한다.

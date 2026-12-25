@@ -6,13 +6,14 @@
 //                     far as it can, says what is missing with exit code 1, and closes the phase when nothing is.
 //                     Then it writes agents/screens/<screen id>.json, what the opinion agents get of the screens.
 // Both keep the requests, the transferred data and the 429 answers of the setup skill as metrics of their phase.
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { approvedCandidate } from './checkpoint.mjs';
 import { runSetup } from './find-setup.mjs';
 import { applyNames, exposures } from './names.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, hashJson, readJson, readRun, recordMetrics, resolveRun, writeFileAtomic, writeJson } from './run-state.mjs';
 import { groupBy, validate } from './schema.mjs';
+import { removeTree } from '../remove-tree.mjs';
 
 const refuse = (problems) => { throw new PfError(`${problems.join('\n')}\n검사 실패 ${problems.length}건`); };
 
@@ -58,7 +59,7 @@ function shortElement({ selector, role, text, attrs, before, after, graphic, rec
 /** One file for each screen of the plan, without what the survey noted (`observed`, `cautions`): an opinion must not repeat it. */
 function writeScreens(runDir) {
   const { screens } = readJson(join(runDir, 'screen-plan.json')), { items, styles } = readJson(join(runDir, 'elements.json'));
-  rmSync(join(runDir, SCREENS), { recursive: true, force: true });
+  removeTree(join(runDir, SCREENS));
   for (const { id, title, viewport, tasks, states } of screens) {
     const seen = items.filter((e) => e.screen === id && e.visible).map((e) => ({ state: e.state, line: JSON.stringify(shortElement(e, styles)) })).filter((e) => e.line !== 'null');
     // An element that is the same in several states is written once. One line for each element, for a reader of text.

@@ -4,7 +4,7 @@
 // Items: 1 has the alternatives B (with a preview) and C (without) and K (keep), 2 depends on 1, 3 is a wording,
 // 4 is held below the threshold with a question, 5 is held without a preview, 6 and 7 overlap and have a combination
 // set, 8 keeps the screen as it is.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commands as draft } from './lib/build-draft.mjs';
@@ -13,6 +13,7 @@ import { presentedHash } from './lib/checkpoint.mjs';
 import { closeCheckpoint, createRun, hashJson, hashPath, openCheckpoint, readJson, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { STYLE_PROPS, loadRun } from './lib/schema.mjs';
 import { main } from './pf.mjs';
+import { removeTree } from './remove-tree.mjs';
 
 const REV = 'a1'.repeat(20), AT = '2026-01-02T03:04:05.000Z', SAID = { answeredBy: 'test', userText: '시험용 답' };
 export const BASE = `<!doctype html><title>메모</title>
@@ -129,7 +130,7 @@ export function present(dir) {
 /** An empty run folder of a small page. The folder goes when the test ends. */
 export function emptyRun(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'pf-checkpoint-'));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  t.after(() => removeTree(cwd));
   writeFileSync(join(cwd, 'memo.html'), BASE);
   const dir = createRun({ mock: 'memo.html', cwd });
   updateRun(dir, (r) => { r.base = { sha256: sha256(BASE), byteIdentical: true, transforms: [] }; });

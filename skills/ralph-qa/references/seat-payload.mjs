@@ -29,13 +29,14 @@
  * stop is a Stop with the 0.20.4 wording. The secret scan and the size are reported, not stopped
  * on: the author masks prompt.md and runs check.
  */
-import { closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, spawnFiles } from "./run-folder.mjs";
 import { which } from "./seat-spawn.mjs";
+import { removeFile } from "./remove-tree.mjs";
 
 export const MAX_BYTES = 524288;
 const GIT_TIMEOUT_MS = 120000;
@@ -339,7 +340,7 @@ function baseTree(git, base) {
 function copyIndex(git, top, idx) {
   const out = String(git(["rev-parse", "--git-path", "index"]).stdout).trim();
   const real = isAbsolute(out) ? out : join(top, out);
-  rmSync(idx, { force: true });
+  removeFile(idx);
   if (existsSync(real)) {
     copyFileSync(real, idx);
     const st = statSync(real);
@@ -558,7 +559,7 @@ function assemble(ctx, spec, tree) {
 
 export function buildPayload({ dir, repo, base, id, env = process.env }) {
   checkId(id);
-  for (const f of OUTPUTS) rmSync(join(dir, f), { force: true });
+  for (const f of OUTPUTS) removeFile(join(dir, f));
   const short = readShort(dir, id);
   const spec = readSpec(readAuthor(dir, "spec.md"));
   const { top, git } = topLevel(repo, env, dir);
@@ -573,8 +574,8 @@ export function buildPayload({ dir, repo, base, id, env = process.env }) {
     writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n` });
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length };
   } finally {
-    rmSync(ctx.idx, { force: true });
-    rmSync(`${ctx.idx}.lock`, { force: true });
+    removeFile(ctx.idx);
+    removeFile(`${ctx.idx}.lock`);
   }
 }
 // What run.md says of the last prepare in `dir`: its id, base, tree and repo. A folder without one was never prepared

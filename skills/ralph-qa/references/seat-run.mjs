@@ -19,7 +19,7 @@
  * (the DRM of a closed network encrypts files by their extension, and .md is one it leaves readable).
  */
 import { fork } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,7 @@ import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
@@ -119,7 +120,7 @@ function makeFolders(ctx) {
       writeFileSync(join(o, ".ralph-qa"), "", { mode: 0o600 });
       return { d, o, base };
     } catch (e) {
-      rmSync(d, { recursive: true, force: true });
+      removeTree(d);
       if (e.code !== "EEXIST") throw new Stop("base-not-writable", `기준 폴더에 쓸 수 없다(${e.code}): ${base}`);
     }
   }
@@ -138,7 +139,7 @@ function insideRepo(ctx, dir) {
 function init(_o, ctx) {
   const made = makeFolders(ctx);
   if (insideRepo(ctx, made.d)) {
-    for (const p of [made.d, made.o]) rmSync(p, { recursive: true, force: true });
+    for (const p of [made.d, made.o]) removeTree(p);
     throw new Stop("inside-repo", `기준 폴더가 git 저장소 안이다: ${made.base}`);
   }
   return [{ ok: true, dir: made.d, out: made.o, base: made.base }, 0, made.d];
@@ -167,7 +168,7 @@ export function makeMarkSent(d, now) {
       writeFileSync(file, `${process.pid} ${new Date(now()).toISOString()}\n`, { flag: "wx", mode: 0o600 });
       state = { ok: true };
     } catch (e) {
-      if (e.code !== "EEXIST") rmSync(file, { force: true });
+      if (e.code !== "EEXIST") removeFile(file);
       state = e.code === "EEXIST" ? { already: true } : { err: e };
     }
     return state;
@@ -296,16 +297,16 @@ export function takeOver(d, lock, now = Date.now()) {
   const taking = join(d, TAKING_NAME);
   if (!makeLock(taking, now)) {
     const st = lstatOr(taking);
-    if (st?.isFile() && now - st.mtimeMs >= STALE_TAKING_MS) rmSync(taking, { force: true });
+    if (st?.isFile() && now - st.mtimeMs >= STALE_TAKING_MS) removeFile(taking);
     throw new Stop("busy", "다른 send 가 이 폴더의 낡은 잠금을 넘겨받는 중이다");
   }
   try {
     if (liveLock(d, now) || freshUnread(d, now)) throw justStarted();
-    rmSync(lock, { force: true });
+    removeFile(lock);
     if (!makeLock(lock, now)) throw justStarted();
     return lock;
   } finally {
-    rmSync(taking, { force: true });
+    removeFile(taking);
   }
 }
 
@@ -335,7 +336,7 @@ export function keepFresh(lock, every = 60000) {
 
 // The lock goes back only while it is this process's (a send past 15 minutes without its touches may have lost it).
 function giveBack(lock) {
-  if (lockPid(dirname(lock)) === process.pid) rmSync(lock, { force: true });
+  if (lockPid(dirname(lock)) === process.pid) removeFile(lock);
 }
 
 // The lock, and only then the last look for result-send.md: a send that checked before another gave the lock back
@@ -700,7 +701,7 @@ async function afterSeat(ctx, run, seat) {
     notes.push(`좌석 기록을 지우지 못했다(${e.code || e.message})`);
   }
   try {
-    rmSync(copy, { recursive: true, force: true, maxRetries: 3 });
+    removeTree(copy, { maxRetries: 3 });
   } catch (e) {
     notes.push(`사본을 지우지 못했다: ${copy} (${e.code || e.message})`);
   }

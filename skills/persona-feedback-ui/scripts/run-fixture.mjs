@@ -3,11 +3,12 @@
 //   const space = await openComplete();  const dir = space.copy();  ...  space.close();
 // To the run of modify-fixtures.mjs it adds the panel, the opinions, a wording (S04-2) and an open question (S01-1), and
 // it goes on from the answer to reviews.html. What only `finish` writes is not there yet.
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answer, change, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 import { readJson, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { approvalRecords, compose, diff, edit, openSpace, record, rule } from './modify-fixtures.mjs';
+import { removeTree } from './remove-tree.mjs';
 
 const PREFLIGHT = { schemaVersion: 1, headCount: 1, routing: 'hash', editability: 'source', editabilityEvidence: { samples: 2, traced: 2, markerSurvivedRerender: true }, scriptKinds: ['js'], external: [], storage: ['onjari-state'], titleWrites: 1, usesClock: true, usesRandom: false,
   frameBusting: false, csp: null, srcdocParity: { start: true, mismatchedStates: [] }, limits: [{ code: 'web-font', message: '글꼴은 이 PC 의 것으로 보임' }], verdict: 'limited' };
@@ -59,7 +60,7 @@ async function propose(dir) {
     r.checkpoints.length = 1;
     for (const p of ['prepare', 'scout', 'candidates', 'panel', 'wording', 'after-wording']) r.phases[p].status = 'skipped'; // made here by hand
   });
-  for (const f of ['approval-2.json', 'answer.json', 'checkpoint-2']) rmSync(join(dir, f), { recursive: true, force: true });
+  for (const f of ['approval-2.json', 'answer.json', 'checkpoint-2']) removeTree(join(dir, f));
   writeJson(join(dir, 'status.json'), { schemaVersion: 1, items: {} });
   await ok(dir, 'opinions', 'check', '--freeze');
   await ok(dir, 'items', 'check');
@@ -81,7 +82,7 @@ async function propose(dir) {
 /** The user answers checkpoint 2 again and refuses every item, so the improved page is the current one with another title. `title` are the edits of the title. */
 export async function refuseAll(dir, title) {
   updateRun(dir, (r) => { r.checkpoints.length = 1; });
-  for (const f of ['approval-2.json', 'answer.json', 'modify', 'preview-compare.json', 'recheck.json', 'report.json', 'after-plan.json', 'spec', 'shots/aft']) rmSync(join(dir, f), { recursive: true, force: true });
+  for (const f of ['approval-2.json', 'answer.json', 'modify', 'preview-compare.json', 'recheck.json', 'report.json', 'after-plan.json', 'spec', 'shots/aft']) removeTree(join(dir, f));
   writeJson(join(dir, 'status.json'), { schemaVersion: 1, items: {} });
   await openDraft(dir, '화면이 없는 환경');
   await ok(dir, 'checkpoint', 'open', '2');

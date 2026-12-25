@@ -23,6 +23,12 @@ import crypto from 'node:crypto';
 // call time — a destructured `import { spawnSync }` snapshots the binding and cannot be stubbed.
 import cp from 'node:child_process';
 
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+export function removeFile(file) {
+  try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
+
 // ---------------------------------------------------------------------------
 // small internal helpers (not exported)
 // ---------------------------------------------------------------------------
@@ -326,7 +332,7 @@ function writeKeyFile(file, body) {
   try {
     moved = fillTemp(fd, body, old) && renamed(tmp, file);
   } finally {
-    if (!moved) fs.rmSync(tmp, { force: true });
+    if (!moved) removeFile(tmp);
   }
   return moved ? chmodPrivate(file) : writeInPlace(file, body);
 }
@@ -992,7 +998,7 @@ function runFf(bin, args, cwd) {
 // One ffmpeg run that must make `out`: an earlier file there is removed first, and the run counts only when ffmpeg
 // ended by itself with 0 and `out` is a file with something in it. A killed or failed ffmpeg's partial file is not a result.
 function ffOut(name, bin, args, out) {
-  fs.rmSync(out, { force: true });
+  removeFile(out);
   const r = runFf(bin, args);
   const size = (() => { try { return fs.statSync(out).size; } catch { return 0; } })();
   if (r.code === 0 && size > 0) return out;

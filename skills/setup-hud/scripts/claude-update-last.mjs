@@ -30,10 +30,11 @@
  */
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 const OPEN = "// >>> claude-update-last >>>";
 const CLOSE = "// <<< claude-update-last <<<";
@@ -146,12 +147,12 @@ function insertBlock(base) {
 // leaves the old file as it was.
 function writeFresh(file, data) {
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
   try {
     writeFileSync(tmp, data, { flag: "wx" });
     renameSync(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -167,7 +168,7 @@ function syntaxError(text) {
     const r = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
     return r.status === 0 ? "" : String(r.stderr || r.error).trim().split("\n").slice(0, 3).join(" | ");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
   }
 }
 

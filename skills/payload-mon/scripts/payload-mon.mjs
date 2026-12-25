@@ -56,13 +56,13 @@ import {
   realpathSync,
   renameSync,
   rmdirSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CACHE_DIR, clearCache, estimatePayloadBytes, REQUEST_LIMIT_BYTES, SHOW_FROM_BYTES } from "./payload-size.mjs";
+import { removeFile, removeTree } from "./remove-tree.mjs";
 
 const OPEN = "// >>> payload-mon >>>";
 const CLOSE = "// <<< payload-mon <<<";
@@ -217,14 +217,14 @@ function linkedFolder(file) {
 // leaves the old file as it was.
 function writeFresh(file, data, mode) {
   const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  rmSync(tmp, { force: true });
+  removeFile(tmp);
   try {
     writeFileSync(tmp, data, { flag: "wx", mode });
     const id = fileId(tmp);
     renameSync(tmp, file);
     return id;
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -251,7 +251,7 @@ function checkFolder(copy, stamp, data, written) {
   if (folderStamp(dir) === stamp && readBytes(copy)?.equals(data)) return;
   try {
     const landed = join(realpathSync(dir), basename(copy));
-    if (fileId(landed) === written && readFileSync(landed).equals(data)) rmSync(landed, { force: true });
+    if (fileId(landed) === written && readFileSync(landed).equals(data)) removeFile(landed);
   } catch {
     /* nothing there to take back */
   }
@@ -300,7 +300,7 @@ function syntaxError(text) {
     const r = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
     return r.status === 0 ? "" : String(r.stderr || r.error).trim().split("\n").slice(0, 3).join(" | ");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeTree(dir);
   }
 }
 
@@ -388,7 +388,7 @@ function removeBlocks(o, src) {
 function removeLeftovers(o) {
   const all = [...new Set([moduleCopy(o.hudFile), besideLink(o.hudFile)])];
   const copies = all.filter((copy) => !linkedFolder(copy));
-  for (const remove of [() => clearCache(o.cacheDir), ...copies.map((copy) => () => rmSync(copy, { force: true }))]) {
+  for (const remove of [() => clearCache(o.cacheDir), ...copies.map((copy) => () => removeFile(copy))]) {
     try {
       remove();
     } catch {

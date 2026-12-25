@@ -48,11 +48,17 @@
  * SERVICE_START_READY_MS (15000), SERVICE_START_CHECK_MS (2000).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { uptime } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { unlinkSync(file); } catch (e) { if (e.code !== "ENOENT") throw e; }
+}
 
 const SELF = fileURLToPath(import.meta.url);
 const SCRIPTS = dirname(dirname(SELF));
@@ -125,14 +131,14 @@ function writePid(file, value) {
     writeFileSync(tmp, `${JSON.stringify(value)}\n`, { flag: "wx" });
     renameSync(tmp, file);
   } catch (e) {
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
 
 // Removes the pid file when it still names this supervisor.
 function dropPid(file, supervisor) {
-  if (readPid(file)?.supervisor === supervisor) rmSync(file, { force: true });
+  if (readPid(file)?.supervisor === supervisor) removeFile(file);
 }
 
 function alive(pid) {
@@ -176,7 +182,7 @@ function signalGroup(pid, signal) {
 
 // Moves file.5 to file.6 and so on down to file to file.1; the oldest (file.6) goes.
 function shift(file) {
-  rmSync(nth(file, KEEP - 1), { force: true });
+  removeFile(nth(file, KEEP - 1));
   for (let i = KEEP - 2; i >= 0; i--) if (existsSync(nth(file, i))) renameSync(nth(file, i), nth(file, i + 1));
 }
 
@@ -397,7 +403,7 @@ function makeLockFile(file) {
       try {
         writeSync(fd, text);
       } catch (e) {
-        if (namesOpened(file, made) === true) rmSync(file, { force: true });
+        if (namesOpened(file, made) === true) removeFile(file);
         throw e;
       }
     } finally {
@@ -424,7 +430,7 @@ function namesOpened(file, made) {
     try {
       const target = realpathSync(file);
       const at = statSync(target, { bigint: true });
-      if (at.dev === made.dev && at.ino === made.ino && at.size === 0n) rmSync(target, { force: true });
+      if (at.dev === made.dev && at.ino === made.ino && at.size === 0n) removeFile(target);
     } catch {
       // the link changed again: nothing of ours to find
     }
@@ -447,7 +453,7 @@ function lstatNow(file) {
 // rm that leaves a busy file for the next try (a lock left so has a dead pid once this start ends: stale).
 function rmNow(file) {
   try {
-    rmSync(file, { force: true });
+    removeFile(file);
   } catch (e) {
     if (!BUSY.has(e.code)) throw e;
   }
@@ -577,7 +583,7 @@ async function startLocked(conf) {
     console.error(`감독 없이 자식이 살아 있음(PID ${own.child}). 먼저 stop 을 실행하세요`);
     return 1;
   }
-  rmSync(p.pid, { force: true });
+  removeFile(p.pid);
   const sup = spawn(process.execPath, [SELF, "__supervise"], { cwd: ROOT, detached: true, stdio: "ignore", windowsHide: true });
   sup.unref();
   const ready = await waitReady(sup, p.pid);
@@ -622,7 +628,7 @@ async function stop(conf) {
   const own = owned(cur);
   if (own.unknown) return unverifiable(own);
   if (!own.supervisor && !own.child) {
-    rmSync(p.pid, { force: true });
+    removeFile(p.pid);
     console.log(`실행 중 아님: ${conf.name}`);
     return 0;
   }
@@ -632,7 +638,7 @@ async function stop(conf) {
     console.error(`멈추지 못함: ${conf.name} (감독 PID ${cur.supervisor}, 자식 PID ${own.child ?? cur.child})`);
     return 1;
   }
-  rmSync(p.pid, { force: true });
+  removeFile(p.pid);
   console.log(`멈춤: ${conf.name}`);
   return 0;
 }

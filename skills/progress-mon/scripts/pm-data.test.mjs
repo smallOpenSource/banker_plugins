@@ -312,12 +312,12 @@ test('살아 있는 pid 의 잠금은 오래되어도 지우지 않고 5초 뒤 
   assert.deepEqual(fs.readFileSync(path.join(dataOf(p), 'items.json')), before);
 });
 
-// 잠금 시험용 폴더와 대역 fs. removed: rmSync 로 지운 경로.
+// 잠금 시험용 폴더와 대역 fs. removed: unlinkSync 로 지운 경로.
 function lockDir() {
   const d = path.join(ROOT, `lock${++n}`);
   fs.mkdirSync(d);
   const removed = [];
-  const fsx = { ...fs, rmSync: (f, o) => (removed.push(f), fs.rmSync(f, o)) };
+  const fsx = { ...fs, unlinkSync: (f) => (removed.push(f), fs.unlinkSync(f)) };
   return { d, lock: path.join(d, 'items.json.lock'), brk: path.join(d, 'items.json.lock.break'), removed, fsx };
 }
 

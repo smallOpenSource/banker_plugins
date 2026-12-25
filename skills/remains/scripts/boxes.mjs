@@ -13,10 +13,11 @@
 // SIGTERM), what it started on the box is ended before the folder is removed; each box reports `cleaned`.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "./remove-tree.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -310,7 +311,7 @@ export function resolveTree(repo, ref) {
     if (existsSync(index)) { copyFileSync(index, copy); const st = statSync(index); utimesSync(copy, st.atime, st.mtime); }
     return { sha: snapshotCommit(repo, { ...process.env, GIT_INDEX_FILE: copy }), untracked, modified: 0 };
   } finally {
-    rmSync(tmp, { recursive: true, force: true });
+    removeTree(tmp);
   }
 }
 
@@ -362,7 +363,7 @@ async function runAll(boxes, a, { exec, out, ctl }, repo) {
     out.write(`${JSON.stringify(report, null, 1)}\n`);
     return results.every(passed) ? 0 : 1;
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    removeTree(work);
   }
 }
 

@@ -49,6 +49,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+function removeFile(file) {
+  try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
+
 // ---------------------------------------------------------------------------
 // CONSTANTS
 // ---------------------------------------------------------------------------
@@ -2116,7 +2122,7 @@ export function main(argv) {
         fs.writeFileSync(tmp, rep.out, { flag: 'wx' });
         fs.renameSync(tmp, target);
       } catch (e) {
-        fs.rmSync(tmp, { force: true });
+        removeFile(tmp);
         throw e;
       }
 

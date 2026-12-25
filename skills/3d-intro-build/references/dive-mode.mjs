@@ -34,7 +34,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { estimateCost, extractFirstFrame, extractLastFrame, probeDims, resolveFfmpeg } from './azure-adapter.mjs';
+import { estimateCost, extractFirstFrame, extractLastFrame, probeDims, removeFile, resolveFfmpeg } from './azure-adapter.mjs';
 import { generateClip, parseProviderOrder } from './video-pool.mjs';
 import { borderColour, cameraMotion, postClip, resizePng, seamSsim, solidPlate } from './clip-post.mjs';
 
@@ -185,7 +185,7 @@ function writeAtomic(file, data) {
     fs.writeFileSync(tmp, data, { flag: 'wx' });
     fs.renameSync(tmp, file);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }

@@ -194,14 +194,18 @@ export const siblingState = (dir) => path.join(path.dirname(dir), `${path.basena
 export function writeState(file, info) {
   const tmp = `${file}.${crypto.randomBytes(8).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(info, null, 2) + '\n', { flag: 'wx' });
-  try { fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  try { fs.renameSync(tmp, file); } catch (e) { removeState(tmp); throw e; }
 }
 
 export function readState(file) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
-export const removeState = (file) => fs.rmSync(file, { force: true });
+// Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
+// without a word when the path holds a character outside ASCII (the account's name, say).
+export function removeState(file) {
+  try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+}
 
 // Removes a state file if it can. One that cannot be removed (a folder made read-only) stays; the
 // next start finds it stale. Stopping and closing go on either way.

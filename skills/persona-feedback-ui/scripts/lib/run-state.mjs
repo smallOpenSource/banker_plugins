@@ -13,8 +13,9 @@
 // counts for that content only, and beginPhase forgets it.
 import { isUtf8 } from 'node:buffer';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { removeFile } from '../remove-tree.mjs';
 
 /** An error whose message is for the user. pf.mjs ends with its exit code. */
 export class PfError extends Error {
@@ -77,7 +78,7 @@ export function writeFileAtomic(file, data) {
       }
     }
   } catch (e) {
-    try { rmSync(tmp, { force: true }); } catch { /* the first error is the one to tell */ }
+    try { removeFile(tmp); } catch { /* the first error is the one to tell */ }
     throw new PfError(`${file} 을 쓰지 못함(${e.code ?? e.message})`, 2);
   }
 }

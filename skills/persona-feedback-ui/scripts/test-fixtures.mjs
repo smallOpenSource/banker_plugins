@@ -1,6 +1,6 @@
 // Mocks that the tests build in a temp folder instead of shipping them: a minified framework bundle, a page packed as
 // base64, and a page whose JSX is turned into JavaScript in the browser. Each page renders without a network.
-//   const dir = fixtureDir();  const html = writeBundledMock(dir);  ...  rmSync(dir, { recursive: true, force: true });
+//   const dir = fixtureDir();  const html = writeBundledMock(dir);  ...  removeTree(dir); // remove-tree.mjs
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

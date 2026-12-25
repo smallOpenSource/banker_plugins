@@ -5,7 +5,7 @@
 //                  state may load files of its own, and may look different inside a frame. This ends the scout phase
 // The result is preflight.json (plan 7.1). An unsupported mock gets no base.html and exit code 1, so checkpoint 1 is
 // never reached. The mock and the files it loads are data: nothing of them runs outside the browser.
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { sleep } from '../cdp.mjs';
 import { withBrowser } from './browser-adapter.mjs';
@@ -18,6 +18,7 @@ import { COMMENT, asRead, isCode, maskCode, scanHtml } from './no-overlay.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, updateRun, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
+import { removeFile } from '../remove-tree.mjs';
 
 const KINDS = { Stylesheet: 'css', Script: 'js', Image: 'img', Media: 'img', Font: 'font', XHR: 'fetch', Fetch: 'fetch', EventSource: 'fetch', WebSocket: 'fetch', Ping: 'fetch' };
 const CLICKS = 8, SAMPLES = 1000, MARK = 'PFMARK', MARK_TRIES = 3, ROUNDS = 3, WATCH_MS = 5000, SHIFT = 40, SILENT_MS = 10000;
@@ -835,7 +836,7 @@ export const commands = {
       if (plan && html !== null) stdout.write(`화면 계획의 상태 ${states}개를 모두 재생함\n`);
       stdout.write(`판정: ${VERDICTS[report.verdict]}\n`);
       if (html === null) {
-        for (const f of OUTPUTS.slice(1)) rmSync(join(runDir, f), { force: true });
+        for (const f of OUTPUTS.slice(1)) removeFile(join(runDir, f));
         updateRun(runDir, (r) => { r.base = null; });
         failPhase(runDir, phase, report.limits.map((l) => l.code).join(', '));
         return 1;

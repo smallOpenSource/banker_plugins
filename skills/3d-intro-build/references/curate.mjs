@@ -40,7 +40,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LOOPBACK, READ_FLAGS, answersPid, decodePath, forgetSelf, hostAllowed, hostWarning, isRunning, listen, portMatches,
-  readState, resolveInside, send, sendFile, stopServer, urlFor, writeState,
+  readState, removeState, resolveInside, send, sendFile, stopServer, urlFor, writeState,
 } from './preview-lib.mjs';
 
 const INPUT = 'curate-input.json';
@@ -137,7 +137,7 @@ export function readDecisions(dir) {
 function writeJson(file, value) {
   const tmp = `${file}.${crypto.randomBytes(8).toString('hex')}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });
-  try { fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  try { fs.renameSync(tmp, file); } catch (e) { removeState(tmp); throw e; }
 }
 
 const writeDecisions = (dir, all) => writeJson(path.join(dir, DECISIONS), all);

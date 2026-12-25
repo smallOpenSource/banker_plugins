@@ -1601,6 +1601,15 @@ function omxEnsureWikiDir(ctx) {
   fs.mkdirSync(ctx.wikiDir, { recursive: true });
 }
 
+// Does what fs.rmSync(at, { recursive: true, force: true }) does; a link goes, never what it leads to. That call ends
+// Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows without a word when the path holds a character outside ASCII.
+const unlessGone = (fn) => { try { return fn(); } catch (err) { if (err.code !== 'ENOENT') throw err; return undefined; } };
+function removeTree(at) {
+  if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isDirectory()) { unlessGone(() => fs.unlinkSync(at)); return; }
+  for (const name of unlessGone(() => fs.readdirSync(at)) ?? []) removeTree(path.join(at, name));
+  unlessGone(() => fs.rmdirSync(at));
+}
+
 // OMX's lock: the folder <wiki>/.wiki-lock.lock, made with mkdir. A folder left by a writer that died stays until
 // removed by hand, as in OMX (it has no owner to check), so a write then stops after 5 s.
 function withOmxLock(ctx, fn) {
@@ -1620,7 +1629,7 @@ function withOmxLock(ctx, fn) {
   try {
     return fn();
   } finally {
-    fs.rmSync(lockPath, { recursive: true, force: true });
+    removeTree(lockPath);
   }
 }
 

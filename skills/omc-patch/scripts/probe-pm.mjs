@@ -12,10 +12,11 @@
 // Prints PROBE GREEN or PROBE RED with the reason. Exit 0 green, 1 red, 2 usage (no hook script, the
 // scratch folder already exists, a bad option).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "./remove-tree.mjs";
 
 const HOOK = join("scripts", "project-memory-session.mjs");
 const PACKAGE = { name: "omc-pm-probe", version: "0.0.0", scripts: { build: "node build.js", test: "node test.js" } };
@@ -154,7 +155,7 @@ function claimScratch(dir) {
 
 function removeTemp(scratch, out) {
   try {
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    removeTree(scratch, { maxRetries: 3, retryDelay: 200 });
   } catch (e) {
     out.write(`probe-pm: 임시 폴더를 지우지 못함(${e.code || e.message}): ${scratch}\n`);
   }

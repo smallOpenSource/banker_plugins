@@ -35,11 +35,11 @@ import {
   readlinkSync,
   realpathSync,
   renameSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { removeFile } from "./remove-tree.mjs";
 
 /** Comment syntaxes. */
 export const HTML = Object.freeze({ open: "<!--", close: "-->" });
@@ -279,7 +279,7 @@ function writeAtomic(file, data, mode) {
     renameSync(tmp, file);
   } catch (e) {
     if (fd !== null) closeSync(fd);
-    rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
 }
@@ -312,7 +312,7 @@ function takeBack(path, made) {
   try {
     const target = realpathSync(path);
     const st = statSync(target, { bigint: true });
-    if (st.dev === made.dev && st.ino === made.ino && st.size === 0n) rmSync(target, { force: true });
+    if (st.dev === made.dev && st.ino === made.ino && st.size === 0n) removeFile(target);
   } catch {
     // the link changed again: nothing of ours to find
   }
@@ -328,7 +328,7 @@ function writeFresh(path, bytes, mode) {
     try {
       const made = fstatSync(fd, { bigint: true });
       const st = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-      if (st && st.isFile() && st.dev === made.dev && st.ino === made.ino) rmSync(path, { force: true });
+      if (st && st.isFile() && st.dev === made.dev && st.ino === made.ino) removeFile(path);
     } catch {
       // cannot tell the name is still that file: it stays, and the write's own error is what is reported
     }

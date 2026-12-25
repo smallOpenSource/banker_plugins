@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Browser cells of build-testbox. Runs on the host (a child of testbox.mjs) or inside the Playwright image
-// (--browser-in-container), so it imports no other file of this skill. Each browser type starts once; each device
-// gets its own context. A cell passes when the response is 2xx or 3xx (a file URL has none) and the page threw nothing.
+// (--browser-in-container), so the only file of this skill it imports is remove-tree.mjs, which stageRunner (browsers.mjs)
+// puts beside it. Each browser type starts once; each device gets its own context. A cell passes when the response is 2xx or 3xx (a file URL has none) and the page threw nothing.
 //
 //   node browser-cell.mjs --playwright <playwright entry file> --spec <spec.json>
 //
 // spec: { url, jobs, timeoutMs, settleMs, outDir, profileDir?, cells: [{ id, device, browser, png }] }
 // profileDir: where new profiles go (default: the OS temp folder); the parent removes it when it ends this process.
 // Prints one line "BANKER_TESTBOX_RESULT <json>": { cells: [...] } or { fatal, detail }.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { removeTree } from "./remove-tree.mjs";
 
 export const RESULT_TAG = "BANKER_TESTBOX_RESULT ";
 
@@ -38,7 +39,7 @@ const VARIANTS = {
 function removeDirNow(dir) {
   for (let i = 0; i < 10; i += 1) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      removeTree(dir);
       return;
     } catch {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
@@ -51,7 +52,7 @@ function removeDirNow(dir) {
 // context takes a profile. Its browser() is null in an older Playwright, which then launches as before.
 export async function launchSeeded(type, options, base = tmpdir()) {
   const profile = mkdtempSync(join(base, "banker-testbox-profile-"));
-  // The async rm: on Windows rmSync throws on a file still locked (EPERM) at once, whatever its maxRetries.
+  // The async rm waits between its tries without holding the event loop: on Windows a file can still be locked (EPERM).
   const removeNow = () => removeDirNow(profile);
   const remove = async () => {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => { /* the OS cleans its temp folder */ });
