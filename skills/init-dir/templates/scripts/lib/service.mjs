@@ -25,7 +25,8 @@
  * grace time has passed, taskkill /T /F (stop and the supervisor alike).
  * `start` first waits until the supervisor has written the pid file: a loaded PC can take seconds to bring node up,
  * and a service on its way is not a stopped one. The start check (SERVICE_START_CHECK_MS) counts from there. A
- * supervisor not up within SERVICE_START_READY_MS is ended, so a start that failed runs nothing later.
+ * supervisor not up within SERVICE_START_READY_MS is ended the way `stop` ends it, with the child it may have just
+ * started, so a start that failed runs nothing later.
  * If the supervisor dies the child may die of SIGPIPE at its next write; `status` reports both separately.
  * On Windows the child is the shell, which dies with the supervisor (its job object); what the shell ran lives on
  * and counts as the child when its parent is the recorded shell PID and its command line holds the command.
@@ -222,6 +223,15 @@ function supervise(conf) {
   const warn = (text) => err?.write(Buffer.from(`service: ${text}\n`));
   const out = openLog(p.out, warn);
   err = openLog(p.err, warn);
+  let killTimer = null;
+  const term = () => {
+    signalGroup(child.pid, "SIGTERM");
+    killTimer ??= setTimeout(() => signalGroup(child.pid, "SIGKILL"), STOP_GRACE_MS);
+  };
+  // Before the child: a signal that comes before its PID is in the pid file still ends it, as the handler runs after that.
+  process.on("SIGTERM", term);
+  process.on("SIGINT", term);
+  if (!WIN) process.on("SIGHUP", () => {});
   // Not detached on Windows: a detached shell has no console, so what it runs gets a new console of its own (its
   // output goes there, not into the logs). See orphanOf for what this costs when the supervisor dies.
   const child = spawn(conf.command, { shell: true, cwd: ROOT, detached: !WIN, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -229,14 +239,6 @@ function supervise(conf) {
   child.stderr.on("data", (c) => err.write(c));
   child.on("error", (e) => warn(e.message));
   writePid(p.pid, { supervisor: process.pid, child: child.pid ?? null, startedAt: new Date().toISOString(), command: conf.command });
-  let killTimer = null;
-  const term = () => {
-    signalGroup(child.pid, "SIGTERM");
-    killTimer ??= setTimeout(() => signalGroup(child.pid, "SIGKILL"), STOP_GRACE_MS);
-  };
-  process.on("SIGTERM", term);
-  process.on("SIGINT", term);
-  if (!WIN) process.on("SIGHUP", () => {});
   child.on("close", (code) => {
     clearTimeout(killTimer);
     out.close();
@@ -546,11 +548,15 @@ async function waitReady(sup, file) {
   }
 }
 
-// Ends a supervisor that did not come up in time, and the child when the pid file came while it was being ended.
+// Ends a supervisor that did not come up in time, as stop does: it is asked first (POSIX), since it may have just started
+// a child whose PID is not in the pid file yet, and it ends that child. Then the child the pid file names, if one came.
 async function endLate(sup, conf, file) {
   const own = { supervisor: sup.pid, child: null };
-  terminate(own, true);
-  await waitGone(own, 3000);
+  terminate(own, WIN);
+  if (!(await waitGone(own, STOP_GRACE_MS))) {
+    terminate(own, true);
+    await waitGone(own, 3000);
+  }
   if (readPid(file)?.supervisor === sup.pid) {
     signalGroup(readPid(file)?.child, "SIGKILL");
     dropPid(file, sup.pid);

@@ -509,6 +509,21 @@ test("start: a supervisor not up within the limit is ended, so a start that fail
   assert.ok(await waitFor(() => !alive(p.supervisor) && !groupAlive(p.child)));
 });
 
+// The supervisor has started the child and is held before it writes the pid file, so no one else knows the child's PID.
+test("start: a supervisor ended between starting the child and writing its pid file leaves no child behind", async () => {
+  const root = project("scripts");
+  configure(root, WAITER);
+  const mark = join(base, `late${n++}.pid`);
+  const s = svc(root, "start", slowSupervise({ SLOW_SUPERVISE_AT: "spawn", SLOW_SUPERVISE_MS: "9000", SLOW_SUPERVISE_MARK: mark, SERVICE_START_READY_MS: "6000", SERVICE_STOP_GRACE_MS: "10000" }));
+  assert.ok(existsSync(mark), "the supervisor started the child in time");
+  const child = Number(readFileSync(mark, "utf8"));
+  started.push({ child });
+  assert.equal(s.status, 1, s.stdout + s.stderr);
+  assert.match(s.stderr, /감독이 6000ms 안에 준비되지 않아 끝냄: app/);
+  assert.ok(await waitFor(() => !groupAlive(child)), "the child is gone");
+  assert.deepEqual(readdirSync(join(root, "logs")).filter((f) => /pid|lock/.test(f)), []);
+});
+
 // Runs the start wrapper without waiting, as a user starting it twice at once.
 function startAsync(root, env = {}) {
   const opts = { cwd: root, env: { ...ENV, ...env } };
