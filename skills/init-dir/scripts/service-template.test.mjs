@@ -21,13 +21,15 @@ const LOCK_RACE = new URL("../../../scripts/test-fixtures/lock-race.mjs", import
 const LOCK_BUSY = new URL("../../../scripts/test-fixtures/lock-busy-once.mjs", import.meta.url).href;
 // Preload that makes every command-line read take seconds, as PowerShell does on a loaded Windows (scripts/test-fixtures).
 const SLOW_CMDLINE = new URL("../../../scripts/test-fixtures/slow-cmdline.mjs", import.meta.url).href;
+// Preload that makes the supervisor, and it only, come up late or not at all, as on a loaded PC (scripts/test-fixtures).
+const SLOW_SUPERVISE = new URL("../../../scripts/test-fixtures/slow-supervise.mjs", import.meta.url).href;
 // Preload that runs the Windows branch on POSIX and records each program it starts (scripts/test-fixtures).
 const FAKE_WIN32 = new URL("../../../scripts/test-fixtures/fake-win32.mjs", import.meta.url).href;
 const base = mkdtempSync(join(tmpdir(), "init-dir-service-"));
 const home = join(base, "home");
 mkdirSync(home);
 const ENV = { ...process.env, HOME: home, USERPROFILE: home, NODE: process.execPath, SERVICE_START_CHECK_MS: "2000", SERVICE_STOP_GRACE_MS: "2000" };
-// SERVICE_START_CHECK_MS is the template default: at 800 ms a loaded box had not written the pid file yet.
+// SERVICE_START_CHECK_MS is the template default. It counts from the pid file on, so a supervisor slow to come up does not eat it.
 const started = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -456,6 +458,57 @@ test("command lines unreadable (no /proc, no ps; preload): stop, status, start, 
   }
 });
 
+// Rocky8 box, full suite under load: node took over 2 seconds to bring the supervisor up, and start called a service that
+// was on its way "멈춤" and exited 1, while it went on to run. Here the supervisor takes 3 seconds and the check is 300 ms.
+const slowSupervise = (env) => ({ NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${SLOW_SUPERVISE}`.trim(), ...env });
+
+test("start: a supervisor slow to come up is waited for, not reported as stopped; the next start finds it running", async () => {
+  const root = project("scripts");
+  configure(root, WAITER);
+  const slow = slowSupervise({ SLOW_SUPERVISE_MS: "3000", SERVICE_START_CHECK_MS: "300" });
+  const s = svc(root, "start", slow);
+  assert.equal(s.status, 0, s.stdout + s.stderr);
+  const p = pidOf(root);
+  assert.match(s.stdout, new RegExp(`시작함: app \\(감독 PID ${p.supervisor}, 자식 PID ${p.child}\\)`));
+  const again = svc(root, "start", slow);
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(again.stdout, new RegExp(`이미 실행 중: app \\(감독 PID ${p.supervisor},`));
+  assert.equal(svc(root, "stop").status, 0);
+  assert.ok(await waitFor(() => !alive(p.supervisor) && !groupAlive(p.child)));
+});
+
+// The ready limit is past the 30 seconds the wrapper may take here: a start that waited it out would end with no status.
+test("start: a supervisor that dies before its pid file, and a command that ends at once, are reported as stopped", () => {
+  const root = project("scripts");
+  configure(root, WAITER);
+  const dies = svc(root, "start", slowSupervise({ SLOW_SUPERVISE_DIE: "1", SERVICE_START_READY_MS: "60000" }));
+  assert.equal(dies.status, 1, dies.stdout + dies.stderr);
+  assert.match(dies.stderr, /시작 뒤 2000ms 안에 멈춤: app\. /);
+  assert.equal(existsSync(join(root, "logs", "app.pid")), false);
+  writeFileSync(join(root, "scripts", "service.conf"), "name=app\ncommand=echo boom>&2&& exit 3\n");
+  const ends = svc(root, "start", { SERVICE_START_CHECK_MS: "4000" });
+  assert.equal(ends.status, 1, ends.stdout + ends.stderr);
+  assert.match(ends.stderr, /시작 뒤 4000ms 안에 멈춤: app\. .*\r?\n {2}boom/);
+  assert.equal(existsSync(join(root, "logs", "app.pid")), false);
+});
+
+test("start: a supervisor not up within the limit is ended, so a start that failed runs nothing later", async () => {
+  const root = project("scripts");
+  configure(root, WAITER);
+  const mark = join(base, `late${n++}.pid`);
+  const s = svc(root, "start", slowSupervise({ SLOW_SUPERVISE_MS: "600000", SLOW_SUPERVISE_MARK: mark, SERVICE_START_READY_MS: "3000" }));
+  if (existsSync(mark)) started.push({ supervisor: Number(readFileSync(mark, "utf8")) });
+  assert.equal(s.status, 1, s.stdout + s.stderr);
+  assert.match(s.stderr, /감독이 3000ms 안에 준비되지 않아 끝냄: app/);
+  assert.ok(await waitFor(() => !existsSync(mark) || !alive(Number(readFileSync(mark, "utf8")))), "the late supervisor is gone");
+  assert.deepEqual(readdirSync(join(root, "logs")).filter((f) => /pid|lock/.test(f)), []);
+  const next = svc(root, "start");
+  assert.equal(next.status, 0, next.stdout + next.stderr);
+  const p = pidOf(root);
+  assert.equal(svc(root, "stop").status, 0);
+  assert.ok(await waitFor(() => !alive(p.supervisor) && !groupAlive(p.child)));
+});
+
 // Runs the start wrapper without waiting, as a user starting it twice at once.
 function startAsync(root, env = {}) {
   const opts = { cwd: root, env: { ...ENV, ...env } };
@@ -578,7 +631,7 @@ test("start lock: a lock another start makes after the stale one was judged is n
   const root = project("scripts");
   configure(root, WAITER);
   const lock = staleLock(root);
-  const r = serviceDirect(root, "start", {}, ["--import", LOCK_RACE]);
+  const r = serviceDirect(root, "start", { SERVICE_START_READY_MS: "1000" }, ["--import", LOCK_RACE]); // the wait is 5 seconds plus both limits
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /다른 start 가 \d+ms 넘게 진행 중/);
   assert.equal(JSON.parse(readFileSync(lock, "utf8")).race, "A", "the fresh lock made after the stale one was judged is still there");

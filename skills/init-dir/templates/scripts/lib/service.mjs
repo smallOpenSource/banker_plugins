@@ -23,25 +23,28 @@
  * `stop` sends SIGTERM to the supervisor, which passes it to the child's process group; after 10 seconds both
  * are killed. With the supervisor gone, the child is stopped directly. Windows uses taskkill /T and, when the
  * grace time has passed, taskkill /T /F (stop and the supervisor alike).
+ * `start` first waits until the supervisor has written the pid file: a loaded PC can take seconds to bring node up,
+ * and a service on its way is not a stopped one. The start check (SERVICE_START_CHECK_MS) counts from there. A
+ * supervisor not up within SERVICE_START_READY_MS is ended, so a start that failed runs nothing later.
  * If the supervisor dies the child may die of SIGPIPE at its next write; `status` reports both separately.
  * On Windows the child is the shell, which dies with the supervisor (its job object); what the shell ran lives on
  * and counts as the child when its parent is the recorded shell PID and its command line holds the command.
  *
- * Exit status: 0 done (status: supervisor and child running), 1 failed (died within the start check, could not
- * stop, status found it not fully running), 2 settings (command= empty, bad name, usage), 3 environment (the
- * wrappers did not find Node 18 or later).
+ * Exit status: 0 done (status: supervisor and child running), 1 failed (died within the start check, supervisor not
+ * up in time, could not stop, status found it not fully running), 2 settings (command= empty, bad name, usage),
+ * 3 environment (the wrappers did not find Node 18 or later).
  *
  * Two `start` runs at once launch one supervisor: start holds logs/<name>.start.lock (made with O_EXCL, holding its
  * pid and time, removed when it ends). A later start waits for it, then sees the service running; it gives up (exit
- * 1) only when one start has held the lock for 5 seconds plus the start check, as a new holder starts the wait over.
- * A lock whose pid is dead, is another program, or is older than 30 seconds plus the start check is removed, by one
- * start at a time:
- * the one holding logs/<name>.start.lock.break (O_EXCL), which reads the lock again and removes only the lock it
- * judged stale. A link or a folder at either name is refused (exit 1), a link to nothing among them: Windows opens
- * O_EXCL through such a link and makes the file it leads to, so the name is looked at before the open and again after.
+ * 1) only when one start has held the lock for 5 seconds plus both start limits (SERVICE_START_READY_MS and
+ * SERVICE_START_CHECK_MS), as a new holder starts the wait over. A lock whose pid is dead, is another program, or is
+ * older than 30 seconds plus both limits is removed, by one start at a time: the one holding
+ * logs/<name>.start.lock.break (O_EXCL), which reads the lock again and removes only the lock it judged stale. A link
+ * or a folder at either name is refused (exit 1), a link to nothing among them: Windows opens O_EXCL through such a
+ * link and makes the file it leads to, so the name is looked at before the open and again after.
  *
  * Environment (tuning): SERVICE_LOG_ROTATE_BYTES (default 104857600), SERVICE_STOP_GRACE_MS (10000),
- * SERVICE_START_CHECK_MS (2000).
+ * SERVICE_START_READY_MS (15000), SERVICE_START_CHECK_MS (2000).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -67,10 +70,11 @@ const envInt = (name, fallback) => {
 };
 const ROTATE_BYTES = envInt("SERVICE_LOG_ROTATE_BYTES", 100 * 1024 * 1024);
 const STOP_GRACE_MS = envInt("SERVICE_STOP_GRACE_MS", 10000);
+const START_READY_MS = envInt("SERVICE_START_READY_MS", 15000);
 const START_CHECK_MS = envInt("SERVICE_START_CHECK_MS", 2000);
 const BOOT_SLACK_MS = 5000;
-const LOCK_STALE_MS = 30000 + START_CHECK_MS;
-const LOCK_WAIT_MS = 5000 + START_CHECK_MS;
+const LOCK_STALE_MS = 30000 + START_READY_MS + START_CHECK_MS;
+const LOCK_WAIT_MS = 5000 + START_READY_MS + START_CHECK_MS;
 const BREAK_STALE_MS = 5000;
 // On Windows a file being deleted while another process has it open answers EPERM, EACCES or EBUSY: busy, try again.
 const BUSY = new Set(["EEXIST", "EPERM", "EACCES", "EBUSY"]);
@@ -531,6 +535,29 @@ async function start(conf) {
   }
 }
 
+// Waits for the supervisor to write the pid file: "up", "gone" (it ended first) or "late" (START_READY_MS passed).
+async function waitReady(sup, file) {
+  let gone = false;
+  sup.once("exit", () => (gone = true));
+  for (const until = Date.now() + START_READY_MS; ; await sleep(50)) {
+    if (readPid(file)?.supervisor === sup.pid) return "up";
+    if (gone) return "gone";
+    if (Date.now() >= until) return "late";
+  }
+}
+
+// Ends a supervisor that did not come up in time, and the child when the pid file came while it was being ended.
+async function endLate(sup, conf, file) {
+  const own = { supervisor: sup.pid, child: null };
+  terminate(own, true);
+  await waitGone(own, 3000);
+  if (readPid(file)?.supervisor === sup.pid) {
+    signalGroup(readPid(file)?.child, "SIGKILL");
+    dropPid(file, sup.pid);
+  }
+  return say(console.error, `감독이 ${START_READY_MS}ms 안에 준비되지 않아 끝냄: ${conf.name}. PC 부하가 크면 잠시 뒤 다시 실행하세요`, 1);
+}
+
 async function startLocked(conf) {
   const p = pathsOf(conf.name);
   const cur = readPid(p.pid);
@@ -547,7 +574,9 @@ async function startLocked(conf) {
   rmSync(p.pid, { force: true });
   const sup = spawn(process.execPath, [SELF, "__supervise"], { cwd: ROOT, detached: true, stdio: "ignore", windowsHide: true });
   sup.unref();
-  await sleep(START_CHECK_MS);
+  const ready = await waitReady(sup, p.pid);
+  if (ready === "late") return endLate(sup, conf, p.pid);
+  if (ready === "up") await sleep(START_CHECK_MS);
   const now = readPid(p.pid);
   if (now?.supervisor === sup.pid && alive(now.supervisor) && groupAlive(now.child)) {
     console.log(`시작함: ${conf.name} (감독 PID ${now.supervisor}, 자식 PID ${now.child})`);
