@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   TEXT_PARTS, VIEWPORTS, colorAlpha, contrastRatio, fillContrast, insideViewport, intersects, judge, loadPlaywright, parseArgs, parseColor,
-  parseViewport, relLuminance, screenshot, worstContrast, blankRuns, configFromIntroJs, decodePng, isBlank, meanAbsDiff, segmentsOf,
+  parseViewport, relLuminance, screenshot, toolNoise, worstContrast, blankRuns, configFromIntroJs, decodePng, isBlank, meanAbsDiff, segmentsOf,
 } from './verify-intro.mjs';
 import { assemble } from './assemble.mjs';
 import { plantedNpm } from '../../../scripts/test-fixtures/planted-npm.mjs';
@@ -280,4 +280,28 @@ test('the global npm root comes from the npm on PATH, not from one in the home f
   } finally {
     npm.remove();
   }
+});
+
+test('--browser picks the engine: Chromium by default, Firefox and WebKit without the touch screens', () => {
+  assert.equal(parseArgs(['http://x/']).browser, 'chromium');
+  for (const browser of ['firefox', 'webkit']) {
+    const o = parseArgs(['http://x/', '--browser', browser]);
+    assert.equal(o.browser, browser);
+    assert.deepEqual(o.viewports, VIEWPORTS.filter((v) => !v.touch), 'its default sizes are the ones without touch');
+    assert.throws(() => parseArgs(['http://x/', `--browser=${browser}`, '--viewports', '1280x800,390x844t']), /touch screens \(t\) are measured with chromium only/);
+  }
+  assert.throws(() => parseArgs(['http://x/', '--browser', 'safari']), /--browser takes chromium, firefox or webkit/);
+});
+
+test("WebKit's refusal of the style Playwright adds for a capture is not a page error; the same line outside a capture is", async () => {
+  const refusal = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.";
+  const seen = [];
+  const page = { screenshot: async () => { seen.push(toolNoise(page, refusal), toolNoise(page, 'Failed to load resource')); return Buffer.alloc(0); } };
+  assert.equal(toolNoise(page, refusal), false, 'before a capture');
+  await screenshot(page, {});
+  assert.deepEqual(seen, [true, false], 'during a capture only that line');
+  assert.equal(toolNoise(page, refusal), false, 'after a capture');
+  page.screenshot = async () => { throw new Error('gone'); };
+  await assert.rejects(screenshot(page, {}), /gone/);
+  assert.equal(toolNoise(page, refusal), false, 'after a failed capture');
 });

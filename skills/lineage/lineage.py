@@ -2003,31 +2003,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .me .bubble,.bot .bubble{overflow:hidden}
   .me .bubble>details,.bot .bubble>details{margin:-8px -12px}
   details{cursor:pointer}
-  summary{padding:8px 12px;list-style:none;outline:none;position:relative;
+  /* the arrow has the right padding to itself, level with the first line */
+  summary{padding:8px 28px 8px 12px;list-style:none;outline:none;position:relative;
           font-weight:500}
   summary::-webkit-details-marker{display:none}
-  summary::after{content:"\25BE";position:absolute;right:10px;top:8px;
-                 color:#999;font-size:10px;transition:transform .15s}
-  details[open]>summary::after{transform:rotate(180deg)}
-  details[open]>summary{border-bottom:1px solid #eee;background:#fafbfc}
+  summary::after{content:"\25BE";position:absolute;right:10px;top:8px;width:10px;
+                 line-height:20px;text-align:center;opacity:.55;font-size:10px;
+                 transition:transform .15s}
+  details[open]>summary::after{top:2px;transform:rotate(180deg)}
+  details[open]>summary{min-height:24px;padding-top:0;padding-bottom:0;
+                        border-bottom:1px solid rgba(0,0,0,.08);background:rgba(0,0,0,.03)}
   details[open]>summary .sum{display:none}          /* hide summary when open (both speakers) */
   .me details[open]>summary{background:rgba(0,0,0,.05)}
   .detail{padding:8px 12px 10px;font-size:13px}
   .bot .detail,.row.agent .detail{color:#333}
   .from{font-size:11px;color:var(--agent-bar);font-weight:600;margin-bottom:4px}
-  .detail p,.detail li,.detail blockquote{white-space:pre-wrap;margin:4px 0}
-  .detail h3,.detail h4,.detail h5,.detail h6{margin:8px 0 4px;font-size:13.5px}
-  .detail ul,.detail ol{margin:4px 0;padding-left:20px}
-  .detail code{background:#f1f3f5;padding:1px 5px;border-radius:3px;
-               font-family:"SF Mono",Menlo,Consolas,monospace;font-size:12px}
-  .detail pre{background:#1e1e1e;color:#e0e0e0;padding:8px 10px;border-radius:6px;
-              overflow-x:auto;font-size:11.5px;line-height:1.4;margin:6px 0}
-  .detail pre code{background:none;padding:0;color:inherit}
-  .detail table{border-collapse:collapse;margin:6px 0;font-size:12px}
-  .detail th,.detail td{border:1px solid #d4dde5;padding:3px 8px;text-align:left}
-  .detail blockquote{border-left:3px solid #c6d1dc;padding-left:8px;color:#556}
-  .detail a{color:#0e6b6b}
-  .me .plain{white-space:pre-wrap}
+  /* a short user bubble (.plain) and an opened one (.detail) hold the same markdown */
+  .plain p,.plain li,.plain blockquote,
+  .detail p,.detail li,.detail blockquote{white-space:pre-wrap;margin:6px 0}
+  .plain li,.detail li{margin:3px 0}
+  .plain h3,.plain h4,.plain h5,.plain h6,
+  .detail h3,.detail h4,.detail h5,.detail h6{margin:10px 0 4px;font-size:1.04em}
+  .plain ul,.plain ol,.detail ul,.detail ol{margin:6px 0;padding-left:20px}
+  .plain code,.detail code{background:rgba(0,0,0,.06);padding:1px 5px;border-radius:3px;
+               font-family:"SF Mono",Menlo,Consolas,monospace;font-size:.92em}
+  .plain pre,.detail pre{background:#1e1e1e;color:#e0e0e0;padding:8px 10px;border-radius:6px;
+              overflow-x:auto;font-size:11.5px;line-height:1.4;margin:8px 0}
+  .plain pre code,.detail pre code{background:none;padding:0;color:inherit;font-size:inherit}
+  .plain table,.detail table{border-collapse:collapse;margin:8px 0;font-size:.92em}
+  .plain th,.plain td,
+  .detail th,.detail td{border:1px solid rgba(0,0,0,.16);padding:3px 8px;text-align:left}
+  .plain blockquote,.detail blockquote{border-left:3px solid rgba(0,0,0,.2);
+                                       padding-left:8px;opacity:.8}
+  .plain a,.detail a{color:#0e6b6b}
+  .plain>:first-child,.detail>:first-child{margin-top:0}
+  .plain>:last-child,.detail>:last-child{margin-bottom:0}
+  .raw{white-space:pre-wrap}
   .tools{background:#eef3f8;border-left:3px solid #5a7fa3;padding:6px 10px;
          margin-top:6px;font-size:11.5px;color:#365675;border-radius:4px}
   .time{font-size:10px;color:var(--meta);margin:0 4px;white-space:nowrap}
@@ -2178,6 +2189,11 @@ class _Rows:
             self.counts[k] = self.counts.get(k, 0) + v
         return r
 
+    def body(self, redacted):
+        """The bubble's HTML of a redacted body: without markdown its own line breaks show (.raw is pre-wrap)."""
+        out = render_body(redacted, markdown=self.markdown)
+        return out if self.markdown else '<div class="raw">%s</div>' % out
+
 
 def _pills(rs, t, all_sessions):
     """The session pill (--all-sessions, when the session changes) and the date pill (when the day changes) before
@@ -2210,7 +2226,7 @@ def _user_row(rs, t, summaries, time_hm):
     if len(red) > USER_FOLD:
         reviewed = _reviewed_fold(t, summaries)
         summary = html.escape(rs.red(reviewed) if reviewed else user_fold_summary(red))
-        body = render_body(red, markdown=rs.markdown)
+        body = rs.body(red)
         return (
             '<div class="row me"><span class="time">%s</span>'
             '<div class="bubble"><details%s>'
@@ -2221,7 +2237,7 @@ def _user_row(rs, t, summaries, time_hm):
     return (
         '<div class="row me"><span class="time">%s</span>'
         '<div class="bubble"><div class="plain">%s</div></div></div>'
-        % (time_hm, render_body(red, markdown=rs.markdown))
+        % (time_hm, rs.body(red))
     )
 
 
@@ -2241,7 +2257,7 @@ def _tools_line(tools, redact_extra):
 def _bot_row(rs, t, summary, time_hm):
     """An assistant or agent bubble: the summary, the details (body, tools) and, for an agent, who sent it."""
     esc_sum = html.escape(rs.red(summary))
-    detail_body = render_body(rs.red(t["text"]), markdown=rs.markdown)
+    detail_body = rs.body(rs.red(t["text"]))
     tools_html = _tools_line(t.get("tools"), rs.extra)
     role = t["role"]
     if role == "agent":

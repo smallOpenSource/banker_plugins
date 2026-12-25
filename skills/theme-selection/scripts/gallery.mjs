@@ -539,7 +539,7 @@ async function start(opts, out) {
     `갤러리: ${state.url}`,
     `테마: ${state.themes}개, 처음 보이는 테마 ${resolved.default}`,
     `묶음 풀기: ${how}`,
-    ...state.notes.map((note) => `참고: ${note}`),
+    ...[...resolved.notes, ...state.notes].map((note) => `참고: ${note}`),
     `서버는 테마를 정하거나 ${state.minutes}분이 지나면 끝납니다.`,
   ];
   lines.push(opts.open ? await openBrowser(state.url) : "브라우저: 열지 않았습니다(--no-open). 주소를 직접 여십시오");

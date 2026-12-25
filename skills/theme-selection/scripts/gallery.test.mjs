@@ -334,6 +334,9 @@ test("CLI: 띄우기, 페이지와 글꼴 받기, 테마 정하기, --wait 로 �
   let id = null;
   try {
     assert.equal(cli(["--only", "nope"], env).status, EXIT.usage, "남은 테마 없음");
+    const typo = cli(["--only", "airbnb,linear", "--default", "airbnb"], env);
+    assert.equal(typo.status, EXIT.usage, "없는 슬러그가 섞임");
+    assert.match(typo.stderr, /no such theme: "linear"/);
     assert.equal(cli(["--out", "x.html"], env).status, EXIT.usage);
     const r = cli(["--only", "airbnb,stripe", "--default", "stripe"], env);
     assert.equal(r.status, 0, r.stderr);

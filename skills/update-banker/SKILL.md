@@ -142,7 +142,7 @@ claude plugin update banker@banker-plugins
 - **옵션은 문서가 아니라 live `--help` 가 정본이다.** 공식문서의 옵션표는 실제 CLI 보다 뒤처져 있다(`plugin install` 의 `--config` 누락 확인). 옵션을 쓰기 전에 `claude plugin update --help` 로 확인하라.
 - `<plugin>` 은 bare name(`banker`) 또는 `plugin@marketplace`(`banker@banker-plugins`) 둘 다 받는다. 마켓플레이스가 여럿이면 후자로 특정한다.
 - **반영에는 재시작이 필요하다**(help 가 명시). 재시작 전 관측이 옛 값인 것은 실패가 아니다.
-- **DISPUTED:** `claude plugin marketplace update banker-plugins` 를 먼저 돌려야 하는지는 **미결이다.** 확정된 것은 "마켓플레이스 갱신 단독으로는 설치본이 교체되지 않는다"(카탈로그·리스팅만 갱신)까지다. "항상 2단계"는 확정이 아니다. git-source 통제 실험에서 `claude plugin update <p>@<mkt>` 단독으로 마켓플레이스 clone 의 git HEAD 가 전진한 사례가 있다. 2단계를 기정사실로 쓰지 말고, 4단계 프로브가 전진을 보이지 않을 때에 한해 `marketplace update` 를 추가로 돌린 뒤 그 사실을 보고하라.
+- **마켓플레이스를 따로 갱신할 필요는 대개 없다.** `claude plugin update` 가 마켓플레이스 복제본부터 새로 받는다. 단 그 마켓플레이스를 30초쯤 안에 등록했거나 갱신했으면 다시 받지 않고, 새 판이 있어도 `already at the latest version` 으로 끝난다(Claude Code 2.1.358, git 원천 실측: 25초 전이면 그대로, 45초 전이면 새 판). 4단계 프로브가 전진을 보이지 않으면 `claude plugin marketplace update banker-plugins` 를 돌리고 `claude plugin update banker@banker-plugins` 를 **다시** 돌린 뒤 그 사실을 보고한다. 마켓플레이스 갱신 단독으로는 설치본이 바뀌지 않는다(카탈로그만 새로 받음).
 
 ### 2b. 효과 없는 다른 플러그인 지우기 (Claude Code)
 banker 는 다른 플러그인 `humanize-korean@im-not-ai`(마켓플레이스 `epoko77-ai/im-not-ai`)의 스킬 `humanize`, `humanize-redo`, `humanize-scan` 을 효과가 없어 지우기로 했다(윤문은 banker 의 `humanizer`). 플러그인에서 스킬만 골라 지울 수 없으므로 플러그인째 지운다. `claude` 가 없거나 그 플러그인이 없으면 아무것도 하지 않는다. 로컬 파일과 `claude plugin uninstall` 만 쓰므로 네트워크가 없어도 된다(0단계가 레지스트리 때문에 멈출 때도 이 단계는 한다).
@@ -213,11 +213,11 @@ banker setup --codex             # 확인 후에만
 ```
 
 - **dry-run 은 `swept N ...` 요약줄을 출력하지 않는다.** 그 줄은 실제 삭제를 세는 카운터에 걸려 있어 dry-run 경로에서는 발화하지 않는다. 개별 `[dry-run] sweep <경로>` 줄만 나온다. `grep -c 'swept'` 로 세려 하지 마라. 0 이 나온다.
-- **축을 섞지 마라.** raw sweep 줄은 skills 와 prompts 가 **혼합**이고 copy 요약줄은 `→ N skills ..., M prompts` 로 **분리** 출력이라, 그대로 비교하면 사과 대 오렌지다. 축을 맞춰 센다:
+- **축을 섞지 마라.** raw sweep 줄은 skills 와 prompts 가 **혼합**이고 copy 요약줄은 `→ N skills ..., M prompts` 로 **분리** 출력이라, 그대로 비교하면 사과 대 오렌지다. 축을 맞춰 센다. 경로 구분자는 Windows 에서 `\` 라 둘 다 받는다:
 
 ```bash
-banker setup --codex --dry-run | grep '\[dry-run\] sweep' | grep -c '/skills/'    # sweep 대상 skills
-banker setup --codex --dry-run | grep '\[dry-run\] sweep' | grep -c '/prompts/'   # sweep 대상 prompts
+banker setup --codex --dry-run | grep '\[dry-run\] sweep' | grep -c '[\\/]skills[\\/]'    # sweep 대상 skills
+banker setup --codex --dry-run | grep '\[dry-run\] sweep' | grep -c '[\\/]prompts[\\/]'   # sweep 대상 prompts
 banker setup --codex --dry-run | grep -E '→ [0-9]+ skills'                        # copy 대상 skills·prompts
 ```
 
@@ -250,8 +250,8 @@ ls "${CODEX_HOME:-$HOME/.codex}/plugins/cache/banker-plugins/banker/"
 프로브 1, Claude(`jq` 에 의존하지 않는다. 없을 수 있다. Node 는 banker 가 이미 요구한다).
 **부재 내성이 필수다.** `command -v claude` 는 런타임만 보므로, 런타임이 있어도 플러그인 키가 없을 수 있다. 아래는 파일 부재·키 부재를 모두 스킵으로 보고하고 정상 종료한다:
 ```bash
-node -e "const f=require('os').homedir()+'/.claude/plugins/installed_plugins.json';
-let j;try{j=require(f)}catch{console.log('absent');process.exit(0)}
+node -e "const f=(process.env.CLAUDE_CONFIG_DIR||require('os').homedir()+'/.claude')+'/plugins/installed_plugins.json';
+let j;try{j=JSON.parse(require('fs').readFileSync(f,'utf8'))}catch{console.log('absent');process.exit(0)}
 const e=j.plugins&&j.plugins['banker@banker-plugins'];
 console.log(e&&e[0]?e[0].version:'absent (Claude 채널 미설치 -> 스킵)')"
 ```
@@ -263,13 +263,14 @@ banker --version
 (cd ~ && npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000)
 ```
 
-프로브 3, Codex. **축이 둘이다**(skills, prompts). 각각 설치분과 매니페스트를 대조한다. 스킬만 세면 프롬프트 소실을 못 본다:
+프로브 3, Codex. **축이 둘이다**(skills, prompts). 각각 설치분과 매니페스트를 대조한다. 스킬만 세면 프롬프트 소실을 못 본다. skills 에는 Codex 전용 스킬과, 스킬로도 깔리는 커맨드가 함께 들어간다. 사용자가 손수 만든 `banker-*` 가 있으면 설치분이 그만큼 많다:
 ```bash
-ls ~/.codex/skills  2>/dev/null | grep -c '^banker-'    # 설치된 skills
-ls ~/.codex/prompts 2>/dev/null | grep -c '^banker-'    # 설치된 prompts
+C="${CODEX_HOME:-$HOME/.codex}"
+ls "$C/skills"  2>/dev/null | grep -c '^banker-'    # 설치된 skills
+ls "$C/prompts" 2>/dev/null | grep -c '^banker-'    # 설치된 prompts
 M="$(npm root -g)/@kaydash9999/banker-plugins/codex/manifest.json"
-node -e "const s=require(process.argv[1]).surfaces,n=t=>s.filter(x=>x.type===t&&x.target==='both').length;
-console.log('manifest skills:',n('skill'));console.log('manifest commands:',n('command'))" "$M"
+node -e "const s=require(process.argv[1]).surfaces.filter(x=>x.target!=='claude-only');
+console.log('manifest skills:',s.length);console.log('manifest commands:',s.filter(x=>x.type==='command'&&x.target==='both').length)" "$M"
 ```
 
 보조로 `banker doctor` 가 디스크 카운트와 매니페스트 카운트를 나란히 찍어준다. **다만 프롬프트 카운트가 없어 프로브 3 을 대체하지 못한다.** 스킬 축의 교차 확인용으로만 쓴다.

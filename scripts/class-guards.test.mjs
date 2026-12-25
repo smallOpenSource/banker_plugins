@@ -117,3 +117,18 @@ test("the browser-profile guard's patterns catch the launch shapes they are for"
   }
   assert.ok(SEEDED.test("seedLocalState(profile);") && DOC_PROFILE.test("use launchPersistentContext"));
 });
+
+// "x | head -1 || y" never runs y: a pipe ends with its last command's status, and these end 0 on empty input. A check
+// before it ("command -v x && x -version | head -1 || y") still reaches y, so a line with && ahead of the pipe passes.
+const DEAD_FALLBACK = /^(?!.*&&.*\|\|).*[^|]\|\s*(head|tail|tr|cut|sort|uniq|wc|sed|awk)\b[^|;&]*\|\|/;
+
+test("no command in the skill docs hides a failed command behind a pipe that always succeeds", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.ok(docs.length > 50, `found ${docs.length} docs`);
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
+    .flatMap((line, i) => (DEAD_FALLBACK.test(line) && !line.startsWith("|") ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+  assert.ok(DEAD_FALLBACK.test('command -v soffice | head -1 || echo "none"'));
+  assert.ok(!DEAD_FALLBACK.test("command -v java >/dev/null && java -version 2>&1 | head -1 || echo none"));
+  assert.ok(!DEAD_FALLBACK.test("x --help | grep -q y || echo none"));
+});

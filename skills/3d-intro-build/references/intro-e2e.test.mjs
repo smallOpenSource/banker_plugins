@@ -5,6 +5,7 @@
 // under a strict CSP, then measured by verify-intro.mjs.
 // Needs Playwright with Chromium and ffmpeg (FFMPEG_PATH or PATH), so it runs only when asked:
 //   INTRO_E2E=1 node --test skills/3d-intro-build/references/intro-e2e.test.mjs
+// INTRO_E2E_ENGINES=firefox,webkit also runs the scroll checks in those engines (their Playwright builds are needed).
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +20,7 @@ import { runDiveLegs } from './dive-mode.mjs';
 import { spawnSync } from 'node:child_process';
 
 const RUN = process.env.INTRO_E2E === '1';
+const ENGINES = String(process.env.INTRO_E2E_ENGINES || '').split(',').map((s) => s.trim()).filter(Boolean);
 const SCENES = [['#0B1220', '#1E3A5F'], ['#132A13', '#31572C'], ['#2B0F3A', '#5A189A']];
 const SIZE = { width: 640, height: 360 };
 
@@ -469,3 +471,73 @@ test('a poster that never answers keeps the page loading: verify-intro does not 
   assert.deepEqual(report.viewports[0].loadFailures, ['page load did not finish within 2000 ms (measured while still loading)']);
   assert.ok(report.failures > 0, 'not a pass');
 });
+
+// ---- desktop Firefox and WebKit (Safari's engine): the clips really follow the scroll ----
+
+// The clip in view at each scroll position from `from` to `to` (vh): its time and whether it is painted.
+async function scrubTimes(page, from, to, n) {
+  const out = [];
+  for (let k = 0; k <= n; k++) {
+    await page.evaluate((v) => window.scrollTo(0, v * window.innerHeight), from + ((to - from) * k) / n);
+    await page.waitForTimeout(700);
+    out.push(await page.evaluate(async () => {
+      const e = [...document.querySelectorAll('.sw-scene')].sort((a, b) => Number(getComputedStyle(b).opacity) - Number(getComputedStyle(a).opacity))[0];
+      const v = e.querySelector('video');
+      // a slow PC may still be on its last seek (readyState 1 while it runs): up to 5 s to finish it
+      for (const t0 = performance.now(); v && (v.seeking || v.readyState < 2) && performance.now() - t0 < 5000;) await new Promise((r) => requestAnimationFrame(r));
+      return { painted: e.classList.contains('has-clip'), t: v ? v.currentTime : null, ready: v ? v.readyState : 0, error: v && v.error ? v.error.message : null };
+    }));
+  }
+  return out;
+}
+
+for (const engine of ['firefox', 'webkit']) {
+  const skip = (!RUN && 'set INTRO_E2E=1 (needs Playwright)') || (!ENGINES.includes(engine) && `INTRO_E2E_ENGINES does not name ${engine}`);
+  test(`${engine}: the assembled intro passes every measure at the desktop sizes, input included`, { skip, timeout: 600_000 }, async (t) => {
+    const server = await servedIntro(t, DARK);
+    const report = await verifyIntro(server.url, { browser: engine, viewports: [{ width: 1280, height: 800 }, { width: 860, height: 900 }, { width: 1280, height: 800, reduce: true }] });
+    for (const v of report.viewports) {
+      assert.deepEqual(v.consoleErrors, [], `${v.viewport}: console`);
+      for (const s of v.scenes) assert.deepEqual(s.failures, [], `${v.viewport} scene ${s.scene}`);
+      assert.deepEqual(v.inputFailures, [], `${v.viewport}: input`);
+      const clips = v.scenes.slice(1).map((s) => s.clip);
+      assert.ok(clips.every((c) => c === (/reduced/.test(v.viewport) ? 'off' : 'shown')), `${v.viewport}: clips ${clips}`);
+    }
+    assert.equal(report.failures, 0);
+  });
+
+  test(`${engine}: a flight clip plays with the scroll, forwards and back, and its picture changes`, { skip, timeout: 600_000 }, async (t) => {
+    const server = await servedIntro(t, DARK);
+    const browser = await (await loadPlaywright())[engine].launch();
+    t.after(() => browser.close());
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    await page.goto(server.url, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.IntroStepNav?.current);
+    await page.evaluate(() => window.IntroStepNav.current.hold(true));
+    // conn 1 runs from 0.6 to 2.0 vh (diveScroll 0.6, connScroll 1.4); its ends stay clear of the crossfades. The engine
+    // marks a clip painted (has-clip) at its first seek, so go there first and wait for it
+    await page.evaluate(() => window.scrollTo(0, 1.3 * window.innerHeight));
+    await page.waitForFunction(() => [...document.querySelectorAll('.sw-scene.has-clip')].some((e) => Number(getComputedStyle(e).opacity) > 0.9));
+    const forward = await scrubTimes(page, 0.8, 1.8, 5);
+    const last = decodePng(await page.screenshot({ type: 'png' })).data;
+    const back = await scrubTimes(page, 1.8, 0.8, 5);
+    const first = decodePng(await page.screenshot({ type: 'png' })).data;
+    for (const s of [...forward, ...back]) assert.deepEqual([s.painted, s.error, s.ready >= 2], [true, null, true], JSON.stringify({ forward, back }));
+    assert.ok(forward.every((s, i) => i === 0 || s.t > forward[i - 1].t + 0.05), `forwards: ${forward.map((s) => s.t)}`);
+    assert.ok(back.every((s, i) => i === 0 || s.t < back[i - 1].t - 0.05), `back: ${back.map((s) => s.t)}`);
+    assert.ok(meanAbsDiff(first, last) > 3, `the picture changes along the clip (${meanAbsDiff(first, last)})`);
+  });
+
+  test(`${engine}: a dive site shows no blank screen and no poster flicker at its seams, on a slow network too`, { skip, timeout: 900_000 }, async (t) => {
+    const { dir } = await diveProject(t);
+    const { server } = await serveDive(t, dir);
+    const browser = await (await loadPlaywright())[engine].launch();
+    t.after(() => browser.close());
+    for (const slowClipsMs of [0, 4000]) {
+      const r = await seamProbe(browser, server.url, { viewport: { width: 1280, height: 720 }, slowClipsMs, reload: slowClipsMs > 0 });
+      assert.equal(r.boundaries.length, 4);
+      assert.deepEqual(r.failures, [], JSON.stringify(r.boundaries.map((b) => [b.to, b.maxDiff, b.posterDiff, b.blank])));
+      if (slowClipsMs) assert.equal(r.posterUnmeasured, 0, JSON.stringify(r.boundaries.map((b) => [b.to, b.posterDiff, b.posterWhy])));
+    }
+  });
+}

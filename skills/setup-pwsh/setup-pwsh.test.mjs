@@ -1,0 +1,85 @@
+// SKILL.md 의 프로필 쓰기(2절)와 확인 블록을 그대로 뽑아 임시 자리에서 돌린다. 내려받지 않고, 진짜 프로필은 건드리지 않는다.
+// 실행: node --test skills/setup-pwsh/setup-pwsh.test.mjs
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { pwshEnv } from "../../scripts/test-fixtures/pwsh-env.mjs";
+
+const WIN = process.platform === "win32";
+const onPath = (name) => (process.env.PATH ?? "").split(delimiter).map((d) => join(d, name)).find(existsSync);
+const PWSH = onPath(WIN ? "pwsh.exe" : "pwsh");
+const PS51 = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
+const root = mkdtempSync(join(tmpdir(), "banker-setup-pwsh-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+const SKILL = readFileSync(fileURLToPath(new URL("SKILL.md", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+const blocks = (heading) => {
+  const section = SKILL.slice(SKILL.indexOf(heading)).split("\n## ").slice(0, 1).join("");
+  return [...section.matchAll(/```powershell\n([\s\S]*?)```/g)].map((m) => m[1]);
+};
+const WRITE = blocks("## 2. `$PROFILE` 작성")[0];
+const CHECK = blocks("## 검증")[0].split("\n").filter((l) => /^pwsh .*profile-load-ok/.test(l));
+const BOM = "\ufeff";
+
+function run(exe, script, env) {
+  const file = join(mkdtempSync(join(root, "s-")), "t.ps1");
+  writeFileSync(file, BOM + script);   // 5.1 은 BOM 이 없으면 한글을 ANSI 로 읽는다
+  return spawnSync(exe, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+}
+// 블록이 보는 $PROFILE 을 임시 폴더의 5.1 자리로 바꿔 돌린다. 쓰는 곳은 그 옆 PowerShell 폴더(pwsh 7 의 자리)여야 한다
+function writeTwice(exe) {
+  const { home, env } = pwshEnv();
+  after(() => rmSync(home, { recursive: true, force: true }));
+  const sep = WIN ? "\\" : "/";
+  const at = (dir) => [home, "문서 폴더", dir, "Microsoft.PowerShell_profile.ps1"].join(sep);
+  const script = `$PROFILE = '${at("WindowsPowerShell")}'\n${WRITE}`;
+  const target = WIN ? at("PowerShell") : at("WindowsPowerShell");   // 백슬래시 경로는 Windows 에만 있다
+  const first = run(exe, script, env);
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(first.stderr.trim(), "");
+  assert.ok(existsSync(target), `${target} 이 없음`);
+  const once = readFileSync(target);
+  assert.equal(run(exe, script, env).status, 0);
+  assert.deepEqual(readFileSync(target), once);
+  assert.ok(once.includes("# BANKER_PWSH_BEGIN") && once.includes("# BANKER_PWSH_END"));
+  assert.notEqual(once.subarray(0, 3).toString("hex"), "efbbbf");
+  if (WIN) assert.ok(!existsSync(at("WindowsPowerShell")), "5.1 의 프로필에 쓰면 안 됨");
+}
+
+test("프로필 폴더가 없어도 만들어 쓰고, 두 번 돌려도 같다(pwsh 7)", { skip: PWSH ? false : "pwsh 가 없음" }, () => writeTwice(PWSH));
+
+test("Windows PowerShell 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 쓴다", { skip: PS51 ? false : "Windows 에서만 돎" }, () => writeTwice(PS51));
+
+test("5.1 의 프로필 자리를 pwsh 7 의 자리로 바꾸는 식은 다른 자리를 건드리지 않는다", { skip: PWSH ? false : "pwsh 가 없음" }, () => {
+  const { home, env } = pwshEnv();
+  after(() => rmSync(home, { recursive: true, force: true }));
+  const line = WRITE.split("\n").find((l) => l.startsWith("$prof ="));
+  assert.ok(line, "2절에 $prof 를 정하는 줄이 있어야 함");
+  const cases = [
+    ["C:\\Users\\WindowsPowerShell\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1", "C:\\Users\\WindowsPowerShell\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1"],
+    ["C:\\Users\\a\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1", "C:\\Users\\a\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1"],
+  ];
+  for (const [from, to] of cases) {
+    const r = run(PWSH, `$PROFILE = '${from}'\n${line}\n$prof`, env);
+    assert.equal(r.stdout.trim(), to, r.stderr);
+  }
+});
+
+// 확인 줄은 새 pwsh 가 제 $PROFILE 을 읽는지 본다. Windows 의 그 자리는 HOME 을 따르지 않아(문서 폴더) 진짜 프로필이라 여기서 바꾸지 않는다
+test("확인 줄은 블록이 오류 없이 읽힐 때만 profile-load-ok 를 낸다", { skip: WIN ? "프로필 자리가 임시 홈을 따르지 않음(Linux 에서 돎)" : PWSH ? false : "pwsh 가 없음" }, () => {
+  assert.equal(CHECK.length, 1, "검증 절에 profile-load-ok 를 내는 pwsh 줄이 하나 있어야 함");
+  for (const [text, ok] of [[null, false], ["$x = 1\n", false], ["# BANKER_PWSH_BEGIN\n$x = 1\n", true], ["# BANKER_PWSH_BEGIN\nno-such-command-x\n", false], ["# BANKER_PWSH_BEGIN\nif ({\n", false]]) {
+    const { home, env } = pwshEnv();
+    after(() => rmSync(home, { recursive: true, force: true }));
+    const prof = join(home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1");
+    if (text !== null) {
+      mkdirSync(dirname(prof), { recursive: true });
+      writeFileSync(prof, text);
+    }
+    const r = run(PWSH, CHECK[0], env);
+    assert.equal(/^profile-load-ok$/m.test(r.stdout), ok, `${JSON.stringify(text)}: ${r.stdout}${r.stderr}`);
+  }
+});

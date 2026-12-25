@@ -23,7 +23,8 @@ export const DECISION_SLOTS = [
 export const arr = (v) => (Array.isArray(v) ? v : []);
 export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 export const str = (v) => typeof v === 'string' && v.trim().length > 0;
-export const isGap = (v) => Boolean(obj(v)) && Object.hasOwn(v, 'gap');
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k); // Object.hasOwn 은 Node 16.7 에 없음
+export const isGap = (v) => Boolean(obj(v)) && own(v, 'gap');
 // json 경로 조각(['decisions', 0, 'scaling']) 을 글(decisions[0].scaling)로.
 const jp = (parts) => parts.reduce((a, k) => (typeof k === 'number' ? `${a}[${k}]` : a ? `${a}.${k}` : k), '') || '$';
 
@@ -187,7 +188,7 @@ function decision(S, d, parts, seen) {
   fields(S, d, parts, [['id', 'str'], ['title', 'str'], ['context', 'str'], ['decision', 'str'], ['why', 'str'], ['rejected', 'str', true]]);
   if (str(d.id) && seen.has(d.id)) S.bad([...parts, 'id'], `결정 id 겹침: ${d.id}`);
   seen.add(d.id);
-  if (!Object.hasOwn(STATUS, d.status)) S.bad([...parts, 'status'], `${Object.keys(STATUS).join(', ')} 가운데 하나가 아님: ${d.status}`);
+  if (!own(STATUS, d.status)) S.bad([...parts, 'status'], `${Object.keys(STATUS).join(', ')} 가운데 하나가 아님: ${d.status}`);
   if (d.date !== undefined && !(typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date))) S.bad([...parts, 'date'], `YYYY-MM-DD 가 아님: ${d.date}`);
   options(S, d, parts);
   slot(S, d, 'optimization', parts, { kind: 'obj', check: (v, q) => (want(S, v, 'process', q, 'str'), modules(S, v, q), refList(S, v, 'refs', q)) });
@@ -362,7 +363,7 @@ function readAdr(dataDir) {
 // 검사 전체(check 와 정리가 같이 씀). 돌려줌: { missing } | { error } | { value, sha, S, diverge }
 function inspectAdr(ctx, config) {
   const got = readAdr(ctx.dataDir);
-  if (!Object.hasOwn(got, 'value')) return got;
+  if (!own(got, 'value')) return got;
   const S = examine(got.value, ctx, config);
   const diverge = S.schema.length ? [] : divergence(ctx, got.value);
   return { value: got.value, sha: got.sha, S, diverge };

@@ -11,7 +11,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CATALOG } from "./vg-catalog.mjs";
 import { deckToScenes } from "./vg-deck.mjs";
 import { Painter } from "./vg-draw.mjs";
-import { loadEngine } from "./vg-engine.mjs";
+import { tagColor, yuvFrame } from "./mp4-color.mjs";
+import { loadEngine, mp4Writer } from "./vg-engine.mjs";
 import { counter, decimals, ease, fitGap, grouped, rand, stagger, stripes, track } from "./vg-fx.mjs";
 import { cleanText, imageInfo, readScenes } from "./vg-model.mjs";
 import { drawFrame, probeImages, renderMp4, renderStill, sceneAt } from "./vg-render.mjs";
@@ -297,6 +298,47 @@ test("a render that fails reports its own error, not the encoder's", async () =>
   const { model } = readScenes({ fps: 12, scenes: [{ type: "title", duration: 0.5, title: "t" }] }, HERE);
   const broken = { ...model, scenes: [{ ...model.scenes[0], type: "nope" }] };
   await assert.rejects(renderMp4(broken), (e) => !/abort\(/.test(e.message));
+});
+
+// Every player reads an untagged picture of 720 lines or more as BT.709, and PowerPoint reads a tagged one so too. The
+// encoder's own RGB conversion is BT.601, which showed other colors there.
+test("a frame becomes BT.709 limited-range YCbCr, with one chroma value for four pixels", () => {
+  // the 8-bit BT.709 values of each color, [Y, Cb, Cr]
+  const colors = { white: [255, 255, 255, 235, 128, 128], black: [0, 0, 0, 16, 128, 128], red: [255, 0, 0, 63, 102, 240], green: [0, 255, 0, 173, 42, 26], blue: [0, 0, 255, 32, 240, 118] };
+  for (const [name, [r, g, b, ...want]] of Object.entries(colors)) {
+    const px = new Uint8Array(4 * 2 * 4);
+    for (let o = 0; o < px.length; o += 4) px.set([r, g, b, 255], o);
+    const yuv = yuvFrame(px, 4, 2);
+    assert.equal(yuv.length, 12, "4 x 2 pixels: 8 of Y, 2 of Cb, 2 of Cr");
+    [yuv[0], yuv[8], yuv[10]].forEach((v, i) => assert.ok(Math.abs(v - want[i]) <= 1, `${name}: ${[yuv[0], yuv[8], yuv[10]]} for ${want}`));
+  }
+  const half = Uint8Array.from([255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
+  assert.deepEqual([...yuvFrame(half, 2, 2)], [235, 16, 235, 16, 128, 128]);
+});
+
+test("the MP4 says how its colors were made, and its pictures stay where the index points", async () => {
+  const px = new Uint8Array(64 * 48 * 4).fill(200);
+  const w = await mp4Writer({ width: 64, height: 48, fps: 30 });
+  for (let f = 0; f < 3; f++) w.add(px);
+  const { bytes } = w.finish();
+  // [start, end] of the box of this type between two offsets
+  const find = (type, [from, to]) => {
+    for (let at = from; at + 8 <= to; at += bytes.readUInt32BE(at)) {
+      if (bytes.toString("latin1", at + 4, at + 8) === type) return [at + 8, at + bytes.readUInt32BE(at)];
+    }
+    return assert.fail(`no ${type} box`);
+  };
+  let box = [0, bytes.length];
+  for (const type of ["moov", "trak", "mdia", "minf", "stbl"]) box = find(type, box);
+  const entry = find("avc1", [find("stsd", box)[0] + 8, find("stsd", box)[1]]);
+  const parts = [entry[0] + 78, entry[1]]; // the boxes of a video sample entry start after its 78 bytes of fields
+  assert.ok(find("avcC", parts));
+  const [from, to] = find("colr", parts);
+  assert.equal(bytes.subarray(from, to).toString("hex"), "6e636c78" + "0001" + "000d" + "0001" + "00", "nclx: BT.709 primaries, sRGB, BT.709 matrix, limited range");
+  const first = bytes.readUInt32BE(find("stco", box)[0] + 8);
+  const mdat = find("mdat", [0, bytes.length]);
+  assert.ok(first >= mdat[0] && first < mdat[1], "the first chunk is still inside mdat");
+  assert.throws(() => tagColor(Buffer.from("not an mp4 at all, just text")), /moov 상자가 없음/);
 });
 
 test("the CLI checks outputs before rendering and never replaces a file without --force", () => {

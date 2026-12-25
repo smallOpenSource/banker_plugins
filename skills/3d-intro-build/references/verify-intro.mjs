@@ -15,19 +15,21 @@
  *
  * Usage:
  *   node verify-intro.mjs <url> [--out report.json] [--header <selector>] [--min-contrast 4.5]
- *        [--viewports 1280x800,390x844t] [--no-input] [--no-contrast] [--playwright-from-project]
+ *        [--browser chromium|firefox|webkit] [--viewports 1280x800,390x844t] [--no-input] [--no-contrast] [--playwright-from-project]
  *        [--seams] [--slow-clips <ms>]
  *     --seams      also probe every seam between clips at the first screen size (seamProbe below)
  *     --slow-clips hold each clip request this many ms first (a slow network), to catch a poster flicker
  *     --seam-reload  load the page afresh before each seam, so that every seam meets its clip still on the way
- *     --viewports  a trailing t marks a touch screen, r reduced motion (default: the six below)
+ *     --browser    the engine to measure with (default: chromium). Firefox and WebKit take no touch screens
+ *     --viewports  a trailing t marks a touch screen, r reduced motion (default: the six below; Firefox and WebKit
+ *                  the three without touch)
  *     --header     the site's fixed header (default: the engine's .sw-topbar)
  *     --playwright-from-project  also look in the current folder's node_modules, before the global npm root (your own project only)
  *   Exit 0 when nothing failed and everything was measured, 1 when something failed, 3 when nothing failed
  *   but --seams could not measure a poster at some seam (posterUnmeasured: no pass); the report (JSON)
  *   goes to --out or stdout.
  *
- * Needs Playwright with Chromium (setup-playwright skill: npx playwright install chromium), found
+ * Needs Playwright with that browser (setup-playwright skill: npx playwright install chromium), found
  * beside this script or in the global npm root, and in the project only when asked.
  */
 import { spawnSync } from 'node:child_process';
@@ -42,6 +44,9 @@ export const VIEWPORTS = [
   { width: 1280, height: 800 }, { width: 1920, height: 1080 }, { width: 860, height: 900 },
   { width: 390, height: 844, touch: true }, { width: 375, height: 667, touch: true }, { width: 844, height: 390, touch: true },
 ];
+// The engines to measure with. Touch screens are chromium only: Firefox has no mobile context, and the swipe goes
+// through the Chrome DevTools protocol.
+export const BROWSERS = ['chromium', 'firefox', 'webkit'];
 // What a copy panel must not cover.
 const COVERS = ['.isn-hint', '.sw-hint', '.isn-skip', '.isn-main', '.sw-route'];
 // The text of a panel measured for contrast: its parts, and the label of each CTA button (against
@@ -336,16 +341,24 @@ async function pixels(context, png) {
   return { width: img.width, height: img.height, data: Uint8ClampedArray.from(img.data) };
 }
 
+// Playwright adds a style of its own to the page for each capture. Under a CSP WebKit refuses it and says so in the
+// console (seen once per capture, and never without one): that line, while a capture runs, is not the page's error.
+const capturing = new WeakSet();
+export const toolNoise = (page, text) => capturing.has(page) && /^Refused to apply a stylesheet because its hash/.test(text);
+
 // Chromium now and then answers a screenshot with "Unable to capture screenshot" while it is busy (seen once in three
 // full runs on a loaded Linux box). That error alone is tried again, up to three times with a short wait; any other
 // error is the page's and is thrown at once.
 export async function screenshot(page, opts, { tries = 3, waitMs = 150 } = {}) {
   for (let n = 1; ; n++) {
+    capturing.add(page);
     try {
       return await page.screenshot(opts);
     } catch (e) {
       if (n >= tries || !/Unable to capture screenshot/i.test(String(e?.message))) throw e;
       await new Promise((r) => setTimeout(r, waitMs * n));
+    } finally {
+      capturing.delete(page);
     }
   }
 }
@@ -489,7 +502,7 @@ async function measureViewport(browser, url, vp, o) {
     hasTouch: Boolean(vp.touch), isMobile: Boolean(vp.touch), reducedMotion: vp.reduce ? 'reduce' : 'no-preference' });
   const page = await context.newPage();
   const consoleErrors = [];
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !toolNoise(page, m.text())) consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => consoleErrors.push(String(e.message || e)));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   // a page whose load does not come within loadMs is measured as it stands, and that is a failure of this screen
@@ -513,21 +526,27 @@ async function measureViewport(browser, url, vp, o) {
 // captureMs, loadMs, fetchMs: the longest wait for one screen capture, the page's load and intro.js; past them that
 // part is not measured (with the reason, never a pass) and the run goes on. A font or an image that never answers
 // would otherwise hold a capture 30 s and throw away every result.
-const VERIFY_DEFAULTS = { viewports: VIEWPORTS, header: '.sw-topbar', minContrast: 4.5, input: true, contrast: true, playwrightFromProject: false, seams: false, slowClipsMs: 0, seamReload: false,
+const VERIFY_DEFAULTS = { browser: 'chromium', header: '.sw-topbar', minContrast: 4.5, input: true, contrast: true, playwrightFromProject: false, seams: false, slowClipsMs: 0, seamReload: false,
   captureMs: 10_000, loadMs: 15_000, fetchMs: 15_000 };
+function viewportsFor(browser, viewports) {
+  if (!BROWSERS.includes(browser)) throw new Error(`verify-intro: --browser takes chromium, firefox or webkit: ${browser}`);
+  if (browser === 'chromium') return viewports || VIEWPORTS;
+  if (viewports?.some((v) => v.touch)) throw new Error('verify-intro: touch screens (t) are measured with chromium only');
+  return viewports || VIEWPORTS.filter((v) => !v.touch);
+}
 const isTimeout = (e) => e?.name === 'TimeoutError';
 
 export async function verifyIntro(url, opts = {}) {
   const o = { ...VERIFY_DEFAULTS, ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)) };
-  const { chromium } = await loadPlaywright({ fromProject: o.playwrightFromProject });
-  const browser = await chromium.launch();
+  o.viewports = viewportsFor(o.browser, o.viewports);
+  const browser = await (await loadPlaywright({ fromProject: o.playwrightFromProject }))[o.browser].launch();
   try {
     const results = [];
     const limits = { captureMs: o.captureMs, loadMs: o.loadMs };
     for (const vp of o.viewports) results.push(await measureViewport(browser, url, vp, { header: o.header, minContrast: o.minContrast, input: o.input, contrast: o.contrast, ...limits }));
     const seam = o.seams ? await seamProbe(browser, url, { viewport: o.viewports[0], slowClipsMs: Number(o.slowClipsMs) || 0, reload: Boolean(o.seamReload), ...limits, fetchMs: o.fetchMs }) : null;
     const failures = results.reduce((a, r) => a + r.failures, 0) + (seam ? seam.failures.length : 0);
-    return { url, viewports: results, ...(seam ? { seams: seam } : {}), failures };
+    return { url, browser: o.browser, viewports: results, ...(seam ? { seams: seam } : {}), failures };
   } finally {
     await browser.close();
   }
@@ -812,12 +831,12 @@ export function parseViewport(v) {
   return { width: Number(m[1]), height: Number(m[2]), touch: m[3].includes('t'), reduce: m[3].includes('r') };
 }
 
-const FLAGS = { '--out': 'out', '--header': 'header', '--min-contrast': 'minContrast', '--viewports': 'viewports', '--slow-clips': 'slowClipsMs' };
+const FLAGS = { '--out': 'out', '--browser': 'browser', '--header': 'header', '--min-contrast': 'minContrast', '--viewports': 'viewports', '--slow-clips': 'slowClipsMs' };
 const SWITCHES = { '--no-input': ['input', false], '--no-contrast': ['contrast', false], '--playwright-from-project': ['playwrightFromProject', true], '--seams': ['seams', true], '--seam-reload': ['seamReload', true] };
 
 /** The command line: a URL, --flag value or --flag=value, and the switches. */
 export function parseArgs(argv) {
-  const o = { url: null, out: null, header: '.sw-topbar', minContrast: 4.5, viewports: VIEWPORTS, input: true, contrast: true, playwrightFromProject: false, seams: false, slowClipsMs: 0, seamReload: false };
+  const o = { url: null, out: null, header: '.sw-topbar', minContrast: 4.5, browser: 'chromium', viewports: null, input: true, contrast: true, playwrightFromProject: false, seams: false, slowClipsMs: 0, seamReload: false };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].includes('=') ? [argv[i].slice(0, argv[i].indexOf('=')), argv[i].slice(argv[i].indexOf('=') + 1)] : [argv[i], null];
     if (SWITCHES[flag]) o[SWITCHES[flag][0]] = SWITCHES[flag][1];
@@ -828,6 +847,7 @@ export function parseArgs(argv) {
   o.minContrast = Number(o.minContrast);
   o.slowClipsMs = Number(o.slowClipsMs) || 0;
   if (typeof o.viewports === 'string') o.viewports = o.viewports.split(',').map(parseViewport);
+  o.viewports = viewportsFor(o.browser, o.viewports);
   return o;
 }
 
@@ -842,7 +862,7 @@ if (invokedDirectly()) {
   let o;
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
   if (!o.url) {
-    console.error('usage: node verify-intro.mjs <url> [--out report.json] [--header <selector>] [--min-contrast 4.5] [--viewports 1280x800,390x844t] [--no-input] [--no-contrast] [--playwright-from-project] [--seams] [--slow-clips <ms>] [--seam-reload]');
+    console.error('usage: node verify-intro.mjs <url> [--out report.json] [--header <selector>] [--min-contrast 4.5] [--browser chromium|firefox|webkit] [--viewports 1280x800,390x844t] [--no-input] [--no-contrast] [--playwright-from-project] [--seams] [--slow-clips <ms>] [--seam-reload]');
     process.exit(2);
   }
   verifyIntro(o.url, o).then((r) => {

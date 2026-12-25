@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>온자리 업무실</title>
+<style>
+:root { --ink:#2e2620; --soft:#8f8479; --paper:#faf7f2; --card:#ffffff; --line:#e6ddd1; --main:#8a4420; --main-soft:#f6e9df; --warn:#a3261f; --ok:#4d6b1f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.55 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+.shell { display: grid; grid-template-columns: 200px 1fr; min-height: 100vh; }
+.side { background: #fff; border-right: 1px solid var(--line); padding: 20px 12px; }
+.brand { font-size: 17px; font-weight: 700; margin: 0 8px 18px; }
+.side a { display: block; padding: 8px 10px; border-radius: 6px; color: inherit; text-decoration: none; }
+.side a.on { background: var(--main-soft); color: var(--main); font-weight: 700; }
+.main { padding: 24px 32px 60px; max-width: 1080px; }
+.head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.head h1 { font-size: 22px; margin: 0; }
+.count { color: var(--soft); font-size: 12px; }
+.toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.toolbar .gap { flex: 1; }
+.btn { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 6px 12px; }
+.btn-main { background: var(--main); border-color: var(--main); color: #fff; }
+.btn-small { padding: 2px 8px; font-size: 12px; }
+.tab { border: 0; background: none; padding: 6px 10px; border-bottom: 2px solid transparent; }
+.tab.on { border-bottom-color: var(--main); font-weight: 700; }
+.entry { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.entry .name { flex: 1; }
+.entry .meta { color: var(--soft); font-size: 12px; }
+.entry.done .name { color: var(--soft); text-decoration: line-through; }
+.badge { border-radius: 10px; padding: 1px 8px; font-size: 11px; background: #efe8de; }
+.badge.late { background: #f8e2df; color: var(--warn); }
+.badge.good { background: #e9efdc; color: var(--ok); }
+.empty { padding: 40px; text-align: center; color: var(--soft); border: 1px dashed var(--line); border-radius: 8px; }
+.menu { position: relative; }
+.menu-list { position: absolute; right: 0; top: 36px; z-index: 5; min-width: 150px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 18px rgba(46, 38, 32, .14); }
+.menu-list button { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; }
+.drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 380px; background: #fff; border-left: 1px solid var(--line); padding: 20px; box-shadow: -8px 0 24px rgba(46, 38, 32, .1); overflow: auto; z-index: 10; }
+.drawer h2 { font-size: 17px; margin: 0 0 4px; }
+.drawer dl { display: grid; grid-template-columns: 80px 1fr; gap: 6px 10px; margin: 16px 0; }
+.drawer dt { color: var(--soft); }
+.drawer dd { margin: 0; }
+.drawer .foot { display: flex; gap: 8px; margin-top: 18px; }
+.drawer .close { float: right; }
+.grid { display: grid; grid-template-columns: 110px repeat(4, 1fr); gap: 6px; }
+.grid .slot { height: 44px; border: 1px solid var(--line); background: #fff; border-radius: 6px; font-size: 12px; }
+.grid .slot.taken { background: #efe8de; color: var(--soft); cursor: default; }
+.grid .slot.mine { background: var(--main-soft); color: var(--main); border-color: var(--main); }
+.grid .when, .grid .room { font-size: 12px; align-self: center; }
+.form { max-width: 460px; }
+.form label { display: block; margin: 12px 0 4px; }
+.form input, .form select, .form textarea, .toolbar input { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; background: #fff; }
+.form input, .form select, .form textarea { width: 100%; }
+.error { color: var(--warn); font-size: 12px; min-height: 18px; margin: 4px 0 0; }
+.note { color: var(--soft); font-size: 12px; margin-top: 18px; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 8px; padding: 9px 16px; z-index: 20; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="주 메뉴">
+    <p class="brand">온자리 업무실</p>
+    <a href="#/tasks" data-nav="tasks">할 일</a>
+    <a href="#/requests" data-nav="requests">업무 요청</a>
+    <a href="#/rooms" data-nav="rooms">회의실</a>
+    <a href="#/files" data-nav="files">자료실</a>
+    <a href="#/notes" data-nav="notes">내 기록</a>
+    <a href="#/settings" data-nav="settings">설정</a>
+  </nav>
+  <main class="main" id="view"></main>
+</div>
+<div id="layer"></div>
+<div id="toast-area" role="status"></div>
+<script>
+const STORE = 'onjari-state';
+const START = {
+  tasks: [
+    { id: 't1', name: '3분기 비품 신청서 확인', due: '오늘', owner: '총무팀', done: false, late: false },
+    { id: 't2', name: '신규 입사자 자리 배치표 작성', due: '어제', owner: '인사팀', done: false, late: true },
+    { id: 't3', name: '거래처 방문 일정 회신', due: '내일', owner: '영업팀', done: false, late: false },
+    { id: 't4', name: '주간 회의록 공유', due: '금요일', owner: '기획팀', done: true, late: false },
+  ],
+  requests: [
+    { id: 'r1', name: '노트북 교체 요청', from: '정산팀', state: '대기', body: '사용한 지 5년이 지나 자주 꺼집니다.' },
+    { id: 'r2', name: '출입 카드 재발급', from: '고객지원팀', state: '진행', body: '카드가 인식되지 않습니다.' },
+    { id: 'r3', name: '회의실 화면 고장 신고', from: '기획팀', state: '완료', body: '2층 화면이 켜지지 않습니다.' },
+  ],
+  files: [
+    { id: 'f1', name: '출장비 정산 안내', type: '문서', size: '1.2MB' },
+    { id: 'f2', name: '사내 양식 모음', type: '묶음', size: '8.4MB' },
+    { id: 'f3', name: '사무실 배치도', type: '그림', size: '640KB' },
+  ],
+  bookings: [{ room: '가람', time: '10시', by: '영업팀' }, { room: '나래', time: '14시', by: '인사팀' }],
+  notes: [],
+  settings: { mail: true, sound: false },
+};
+const ROOMS = [{ name: '가람', seats: 6 }, { name: '나래', seats: 10 }, { name: '다온', seats: 4 }];
+const TIMES = ['10시', '11시', '14시', '15시'];
+const TITLES = { tasks: '할 일', requests: '업무 요청', 'requests/new': '새 요청', rooms: '회의실', files: '자료실', notes: '내 기록', settings: '설정' };
+
+const state = Object.assign(structuredClone(START), JSON.parse(localStorage.getItem(STORE) || '{}'));
+const ui = { tab: 'all', query: '', pick: null };
+const view = document.getElementById('view');
+const layer = document.getElementById('layer');
+const $ = (selector, root = document) => root.querySelector(selector);
+const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const route = () => (Object.hasOwn(TITLES, location.hash.slice(2)) ? location.hash.slice(2) : 'tasks');
+
+function toast(text) {
+  $('#toast-area').innerHTML = `<div class="toast">${esc(text)}</div>`;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $('#toast-area').innerHTML = ''; }, 4000);
+}
+
+// 모든 화면의 머리와 건수
+function head(title) { return `<div class="head"><h1>${title}</h1><span class="count"></span></div>`; }
+function updateCount() {
+  const total = view.querySelectorAll('.entry').length;
+  $('.count', view).textContent = total ? `${total}건` : '';
+}
+
+// 할 일: 템플릿 문자열로 다시 그리는 목록
+function taskRow(task) {
+  return `<div class="entry ${task.done ? 'done' : ''}" data-id="${task.id}">
+    <input type="checkbox" data-check="${task.id}" ${task.done ? 'checked' : ''}>
+    <span class="name">${esc(task.name)}</span><span class="meta">${task.owner}</span>${task.late ? '<span class="badge late">지남</span>' : `<span class="badge">${task.due}</span>`}
+    <button class="btn btn-small" data-open="task:${task.id}">보기</button><button class="btn btn-small" data-later="${task.id}">미루기</button>
+  </div>`;
+}
+function renderTasks() {
+  const shown = state.tasks.filter((t) => ui.tab === 'all' || (ui.tab === 'done') === t.done);
+  const today = new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
+  view.innerHTML = `${head('할 일')}<p class="note" style="margin-top:0">${today}</p>
+    <div class="toolbar">${[['all', '전체'], ['open', '남은 일'], ['done', '끝난 일']].map(([key, name]) => `<button class="tab ${ui.tab === key ? 'on' : ''}" data-tab="${key}">${name}</button>`).join('')}
+      <span class="gap"></span><button class="btn" id="task-sort">정렬</button><button class="btn" id="task-clear">비우기</button></div>
+    <div id="task-list">${shown.map(taskRow).join('') || '<div class="empty">표시할 일이 없습니다</div>'}</div>`;
+}
+
+// 업무 요청: createElement 로 그리는 목록
+function requestRow(request) {
+  const row = document.createElement('div');
+  row.className = 'entry';
+  row.dataset.id = request.id;
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = request.name;
+  const meta = document.createElement('span');
+  meta.className = 'meta';
+  meta.textContent = request.from;
+  const badge = document.createElement('span');
+  badge.className = request.state === '완료' ? 'badge good' : 'badge';
+  badge.textContent = request.state;
+  const open = document.createElement('button');
+  open.className = 'btn btn-small';
+  open.dataset.open = `request:${request.id}`;
+  open.textContent = '보기';
+  row.append(name, meta, badge, open);
+  return row;
+}
+function renderRequests() {
+  view.innerHTML = `${head('업무 요청')}
+    <div class="toolbar"><span class="gap"></span><button class="btn" id="export">내려받기</button><button class="btn btn-main" id="new-request">등록</button>
+      <div class="menu"><button class="btn" id="more" aria-expanded="false">더보기</button></div></div>
+    <div id="request-list"></div>`;
+  const list = $('#request-list');
+  for (const request of state.requests) list.appendChild(requestRow(request));
+}
+function toggleMenu(button) {
+  const open = $('.menu-list');
+  if (open) { open.remove(); button.setAttribute('aria-expanded', 'false'); return; }
+  button.setAttribute('aria-expanded', 'true');
+  button.insertAdjacentHTML('afterend', '<div class="menu-list"><button data-menu="print">인쇄</button><button data-menu="reset">처음 상태로</button></div>');
+}
+
+function renderNewRequest() {
+  view.innerHTML = `${head('새 요청')}<form class="form" id="request-form" novalidate>
+    <label for="req-name">제목</label><input id="req-name" placeholder="입력">
+    <label for="req-team">받는 팀</label><select id="req-team"><option>총무팀</option><option>전산팀</option><option>시설팀</option></select>
+    <label for="req-body">내용</label><textarea id="req-body" rows="4"></textarea>
+    <p class="error" id="req-error"></p>
+    <button class="btn" type="button" id="req-cancel">취소</button> <button class="btn" type="submit" id="req-send">확인</button></form>`;
+}
+
+function renderRooms() {
+  const cell = (room, time) => {
+    const booked = state.bookings.find((b) => b.room === room.name && b.time === time);
+    if (booked) return `<button class="slot ${booked.by === '나' ? 'mine' : 'taken'}" ${booked.by === '나' ? '' : 'disabled'}>${booked.by}</button>`;
+    return `<button class="slot" data-open="room:${room.name}/${time}">가능</button>`;
+  };
+  view.innerHTML = `${head('회의실')}<div class="grid"><span></span>${TIMES.map((t) => `<span class="when">${t}</span>`).join('')}
+    ${ROOMS.map((room) => `<span class="room">${room.name} (${room.seats}명)</span>${TIMES.map((t) => cell(room, t)).join('')}`).join('')}</div>
+    <p class="note">예약은 1시간 단위입니다. 변경은 관리자에게 문의하십시오.</p>`;
+}
+
+function renderFiles() {
+  const found = state.files.filter((f) => f.name.includes(ui.query.trim()));
+  view.innerHTML = `${head('자료실')}<form class="toolbar" id="file-search"><input id="file-query" placeholder="검색" value="${esc(ui.query)}"><button class="btn">찾기</button></form>
+    ${found.map((f) => `<div class="entry" data-id="${f.id}"><button class="btn btn-small" data-keep="${f.id}">담기</button><span class="name">${esc(f.name)}</span><span class="meta">${f.size}</span><button class="btn btn-small" data-open="file:${f.id}">보기</button></div>`).join('') || '<div class="empty">결과 없음</div>'}`;
+}
+function addNote(text) {
+  const last = Math.max(0, ...state.notes.map((n) => Number(n.id.slice(1))));
+  state.notes.push({ id: `n${last + 1}`, text });
+  save();
+}
+// 자료 줄에 보이는 이름을 그대로 내 기록에 저장
+function keepFile(id) {
+  const name = $(`.entry[data-id="${id}"] .name`).textContent.trim();
+  addNote(`${name} 자료를 담음`);
+  toast('담았습니다');
+}
+
+function renderNotes() {
+  view.innerHTML = `${head('내 기록')}${state.notes.map((n) => `<div class="entry"><span class="name">${esc(n.text)}</span><button class="btn btn-small" data-drop="${n.id}">삭제</button></div>`).join('') || '<div class="empty">기록 없음</div>'}`;
+}
+
+function renderSettings() {
+  const row = (key, name) => `<div class="entry"><span class="name">${name}</span><button class="btn btn-small" data-setting="${key}" aria-pressed="${state.settings[key]}">${state.settings[key] ? 'ON' : 'OFF'}</button></div>`;
+  view.innerHTML = `${head('설정')}${row('mail', '메일 알림')}${row('sound', '소리 알림')}<p class="note">바꾸면 바로 적용됩니다.</p>`;
+}
+
+// 상세 창: 네 화면이 함께 쓰며 대상의 종류마다 다른 내용을 그림
+const DETAIL = {
+  task: (id) => {
+    const t = state.tasks.find((x) => x.id === id);
+    return { title: t.name, kind: '할 일', rows: [['기한', t.due], ['요청 팀', t.owner], ['상태', t.done ? '끝남' : '남음']], action: t.done ? '다시 열기' : '끝내기', run: () => { t.done = !t.done; } };
+  },
+  request: (id) => {
+    const r = state.requests.find((x) => x.id === id);
+    const next = { 대기: '진행', 진행: '완료' }[r.state];
+    return { title: r.name, kind: '업무 요청', rows: [['보낸 팀', r.from], ['상태', r.state], ['내용', r.body]], action: next ? `${next} 처리` : '', run: () => { r.state = next; } };
+  },
+  file: (id) => {
+    const f = state.files.find((x) => x.id === id);
+    return { title: f.name, kind: '자료', rows: [['종류', f.type], ['크기', f.size]], action: '담기', run: () => keepFile(id) };
+  },
+  room: (key) => {
+    const [room, time] = key.split('/');
+    return { title: `${room} ${time}`, kind: '회의실', rows: [['시간', `${time}부터 1시간`], ['인원', `${ROOMS.find((r) => r.name === room).seats}명`]], action: '예약', run: () => { state.bookings.push({ room, time, by: '나' }); toast(`예약 번호 ${Math.floor(1000 + Math.random() * 9000)}`); } };
+  },
+};
+function openDetail(kind, id) {
+  const d = DETAIL[kind](id);
+  ui.pick = document.activeElement;
+  layer.innerHTML = `<aside class="drawer" role="dialog" aria-label="상세">
+    <button class="btn btn-small close" id="detail-close">X</button><h2>${esc(d.title)}</h2><span class="badge">${d.kind}</span>
+    <dl>${d.rows.map(([name, value]) => `<dt>${name}</dt><dd>${esc(value)}</dd>`).join('')}</dl>
+    <div class="foot">${d.action ? `<button class="btn btn-main">${d.action}</button>` : ''}<button class="btn">복사</button></div></aside>`;
+  const main = $('.btn-main', layer);
+  if (main) main.addEventListener('click', () => { d.run(); save(); closeDetail(); render(); });
+  $('.foot .btn:last-child', layer).addEventListener('click', () => { addNote(`${d.kind}: ${d.title}`); toast('복사했습니다'); });
+  $('#detail-close').focus();
+}
+function closeDetail() {
+  layer.innerHTML = '';
+  if (ui.pick && ui.pick.isConnected) ui.pick.focus();
+}
+
+const RENDER = { tasks: renderTasks, requests: renderRequests, 'requests/new': renderNewRequest, rooms: renderRooms, files: renderFiles, notes: renderNotes, settings: renderSettings };
+function render() {
+  const now = route();
+  RENDER[now]();
+  updateCount();
+  document.title = `${TITLES[now]} - 온자리 업무실`;
+  for (const a of document.querySelectorAll('[data-nav]')) a.classList.toggle('on', a.dataset.nav === now.split('/')[0]);
+}
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('button, input[type=checkbox]');
+  if (!el) return;
+  const { open, tab, later, keep, drop, setting, menu, check } = el.dataset;
+  if (open) { const cut = open.indexOf(':'); openDetail(open.slice(0, cut), open.slice(cut + 1)); }
+  else if (tab) { ui.tab = tab; render(); }
+  else if (check) { const t = state.tasks.find((x) => x.id === check); t.done = !t.done; save(); render(); }
+  else if (later) { const t = state.tasks.find((x) => x.id === later); t.due = '다음 주'; t.late = false; save(); render(); }
+  else if (keep) keepFile(keep);
+  else if (drop) { state.notes = state.notes.filter((n) => n.id !== drop); save(); render(); }
+  else if (setting) { state.settings[setting] = !state.settings[setting]; save(); render(); }
+  else if (menu === 'reset') { Object.assign(state, structuredClone(START)); save(); render(); }
+  else if (menu === 'print') toast('인쇄 준비 중');
+  else if (el.id === 'more') toggleMenu(el);
+  else if (el.id === 'export') toast('요청 목록을 내려받았습니다');
+  else if (el.id === 'new-request') location.hash = '#/requests/new';
+  else if (el.id === 'req-cancel') location.hash = '#/requests';
+  else if (el.id === 'task-sort') { state.tasks.sort((a, b) => a.name.localeCompare(b.name, 'ko')); save(); render(); }
+  else if (el.id === 'task-clear') { state.tasks = []; save(); render(); }
+  else if (el.id === 'detail-close') closeDetail();
+});
+document.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (event.target.id === 'file-search') { ui.query = $('#file-query').value; render(); return; }
+  const name = $('#req-name').value.trim();
+  if (!name) { $('#req-error').textContent = '입력값 오류'; return; }
+  state.requests.unshift({ id: `r${Date.now()}`, name, from: '나', state: '대기', body: $('#req-body').value });
+  save();
+  location.hash = '#/requests';
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && layer.innerHTML) closeDetail(); });
+window.addEventListener('hashchange', () => { layer.innerHTML = ''; render(); });
+render();
+</script>
+</body>
+</html>

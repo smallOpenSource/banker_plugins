@@ -29,6 +29,8 @@ test('the WASM encoder writes an H.264 MP4 that mp4Info reads back (codec, size,
   assert.equal(frames, 6);
   const info = mp4Info(bytes);
   assert.deepEqual({ codec: info.codec, avcC: info.avcC, w: info.width, h: info.height, n: info.samples, fps: info.fps }, { codec: 'avc1', avcC: true, w: 64, h: 48, n: 6, fps: 30 });
+  // nclx: BT.709 primaries, sRGB, BT.709 matrix, limited range
+  assert.ok(bytes.includes(Buffer.from('636f6c72' + '6e636c78' + '0001000d0001' + '00', 'hex')), 'the MP4 says how its colors were made');
   assert.equal(mp4Info(Buffer.from('not an mp4 at all, just text')), null);
 });
 

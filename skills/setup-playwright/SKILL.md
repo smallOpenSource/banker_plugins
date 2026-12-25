@@ -115,7 +115,8 @@ PW
     dbus-glib fontconfig freetype gdk-pixbuf2 glib2 gtk3 libdrm libX11 \
     libXcomposite libXcursor libXdamage libXext libXfixes libXi libXrandr \
     libXrender libXScrnSaver libXtst libxkbcommon mesa-libgbm pango nss nspr \
-    xorg-x11-server-Xvfb liberation-fonts dejavu-sans-fonts
+    xorg-x11-server-Xvfb liberation-fonts dejavu-sans-fonts \
+    google-noto-sans-cjk-ttc-fonts   # 한글 글꼴. 없으면 캡처한 화면에 한글이 나오지 않음
   ```
   Xvfb 가상 디스플레이 = **systemd 서비스**:
   ```bash
@@ -137,7 +138,7 @@ XVFB
   sudo systemctl daemon-reload && sudo systemctl enable --now xvfb.service
   systemctl is-active xvfb.service   # active
   ```
-  그다음 §8(conda) 또는 §2(venv)로 브라우저 설치 후 `ls /app/playwright-browsers | grep -i chromium`.
+  그다음 §2(venv 또는 conda)로 브라우저 설치 후 `ls /app/playwright-browsers | grep -i chromium`.
 - **non-root 폴백 (sudo 불가)**:
   - 라이브러리: 시스템에 이미 있으면 OK. 없으면 dnf 불가 → **관리자에게 위 dnf 목록 요청**(정직 보고; 가짜 성공 금지). conda/venv 가 일부 libs 를 가져오기도 함.
   - Xvfb: systemd 대신 **`xvfb-run` / 백그라운드 Xvfb / `systemctl --user`**:
@@ -154,16 +155,19 @@ XVFB
 ## 4. 검증 (보고 의무)
 ```bash
 ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" | grep -i chromium     # 브라우저 존재
-[ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (headless면 §3)"; }
-# launch smoke test (Node 또는 venv)
-DISPLAY=${DISPLAY:-:99} npx playwright --version 2>/dev/null || \
-  (cd ~ && ~/.venvs/playwright/bin/python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); b=p.chromium.launch(headless=True); print('launch OK'); b.close(); p.stop()")
+[ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
+# launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
+S=$(mktemp -d)
+npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
+(cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
+conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
+rm -rf "$S"
 ```
 4-field 보고: 변경(설치 항목·env 파일) / Evidence(위 출력) / 검증(launch OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 
 ## 함정
 - **RHEL8 `npx playwright install` 경고**: ubuntu24.04 폴백 빌드라 라이브러리 불일치 가능 → dnf 라이브러리(§3) + 별도 브라우저(§2)가 안전.
 - **non-root 라이브러리 벽**: 시스템 `.so` 부재는 user-space로 못 넘기도 함 → 정직히 "관리자 dnf 필요" 보고(가짜 성공 금지).
-- **DISPLAY 미설정 headless**: Linux에서 `DISPLAY` 없거나 Xvfb 죽으면 launch 실패 → §3 확인.
+- **DISPLAY 미설정**: headless 는 `DISPLAY` 도 Xvfb 도 필요 없다(Rocky 8.10 실측). Linux 에서 화면을 띄우는 headed 실행만 `DISPLAY` 가 없거나 Xvfb 가 죽으면 launch 가 실패한다. 그때 §3 을 본다.
 - **env 미적용**: `/etc/profile.d`·`~/.bashrc` 는 새 셸에만 적용 → 현재 셸엔 `source` 하거나 명령에 인라인 `DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=… ` export.
 - **MCP 공유**: `@playwright/mcp` 등은 같은 `PLAYWRIGHT_BROWSERS_PATH` env 면 동일 브라우저를 공유 → 중복 설치 불필요.

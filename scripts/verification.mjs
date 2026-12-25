@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// 구성요소마다 실제로 돌려 본 근거가 verification.md 에 있는지 본다. 릴리스 게이트가 부른다(RELEASING.md 7번).
+//   node scripts/verification.mjs [저장소 폴더]    TAP 을 냄. 종료 0 모두 있음, 1 근거 없는 구성요소가 있음, 2 볼 수 없음
+// 구성요소의 이름은 저장소의 경로다: skills/<이름>, codex/{skills,command-skills,renamed-skills}/<이름>, commands/<파일>, hooks/<파일>,
+// codex/hooks.json, .claude-plugin, .codex-plugin, bin.
+// 근거의 커밋 뒤에 그 경로의 배포되는 파일이 바뀌었으면(커밋 전 변경도) 근거가 없는 것으로 본다. 시험 파일의 변경은 보지 않는다.
+// 지원하는 OS 마다 근거가 있어야 하고, 시험 파일이 없는 스킬, 명령, 매니페스트는 지원하는 런타임마다 세션으로 돌린 근거가 있어야 한다.
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const TABLE = "scripts/verification.md";
+const COLUMNS = ["구성요소", "무엇을", "커밋", "OS", "런타임", "기록"];
+const PARTIAL = ["구성요소", "지원 OS", "지원 런타임", "까닭"]; // 일부 OS 나 런타임만 지원하는 구성요소의 표
+const OSES = ["macOS", "Windows", "Rocky 8"], SESSIONS = ["Claude Code", "Codex"];
+const RUNTIME = /^(Claude Code|Codex|Node|Python|PowerShell) \d+(\.\d+)*$/;
+const UNKNOWN = /미확인|미실측|\?/;
+// package.json 의 files 가 배포에서 빼는 시험 파일
+const TEST_FILE = /(\.test\.(mjs|ts)|(^|\/)test_[^/]*\.py)$/;
+
+function git(repo, args) {
+  const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return { ok: r.status === 0, out: r.stdout || "" };
+}
+
+const list = (repo, dir) => (existsSync(join(repo, dir)) ? readdirSync(join(repo, dir)).filter((n) => !n.startsWith(".")).map((n) => `${dir}/${n}`) : []);
+const surfaces = (repo) => JSON.parse(readFileSync(join(repo, "codex/manifest.json"), "utf8")).surfaces;
+const items = (cell) => cell.split(",").map((s) => s.trim());
+
+/** 배포되는 구성요소의 경로(정렬됨). 매니페스트와 폴더 둘 다에서 모은다. */
+export function components(repo) {
+  const all = surfaces(repo);
+  const skills = all.filter((s) => s.type === "skill").map((s) => `${s.target === "codex-only" ? "codex/skills" : "skills"}/${s.name}`);
+  const commands = all.filter((s) => s.type === "command").flatMap((s) => [`commands/${s.name}.md`, `codex/command-skills/${s.name}`]);
+  const found = ["commands", "hooks", "codex/skills", "codex/command-skills", "codex/renamed-skills"].flatMap((d) => list(repo, d));
+  const whole = ["codex/hooks.json", ".claude-plugin", ".codex-plugin"].filter((p) => existsSync(join(repo, p)));
+  return [...new Set(["bin", ...skills, ...commands, ...found, ...whole])].filter((p) => !TEST_FILE.test(p)).sort();
+}
+
+/** 표 둘의 줄: { evidence, partial }, 줄마다 { id, line, cells }. 머리줄이 없거나 칸 수가 틀리면 던진다. */
+export function readTables(repo) {
+  const tables = { evidence: [], partial: [] };
+  let head = null;
+  readFileSync(join(repo, TABLE), "utf8").split(/\r?\n/).forEach((text, i) => {
+    if (!text.startsWith("|")) { head = null; return; }
+    const cells = text.split("|").slice(1, -1).map((c) => c.trim());
+    if (!head) {
+      head = [COLUMNS, PARTIAL].find((h) => h.join() === cells.join());
+      if (!head) throw new Error(`${TABLE}:${i + 1}: 모르는 표의 머리줄`);
+    } else if (cells.length !== head.length) throw new Error(`${TABLE}:${i + 1}: 칸이 ${head.length}개가 아님`);
+    else if (!cells.every((c) => /^:?-+:?$/.test(c))) tables[head === COLUMNS ? "evidence" : "partial"].push({ id: cells[0], line: i + 1, cells });
+  });
+  return tables;
+}
+
+function changedSince(repo, commit, id) {
+  const diff = git(repo, ["diff", "--name-only", "-z", commit, "--", id]);
+  const fresh = git(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--", id]);
+  if (!diff.ok || !fresh.ok) throw new Error(`git 이 ${id} 의 변경을 답하지 못함`);
+  return `${diff.out}${fresh.out}`.split("\0").filter((f) => f && !TEST_FILE.test(f));
+}
+
+/** 빈 칸, 모른다고 적은 칸, 정한 이름이 아닌 OS 와 런타임. */
+function cellProblem({ line, cells }, columns, names) {
+  const blank = columns.filter((_, i) => cells[i] === "" || cells[i] === "-");
+  if (blank.length) return `${line}번째 줄에 빈 칸(${blank.join(", ")})`;
+  const unknown = columns.filter((_, i) => UNKNOWN.test(cells[i]));
+  if (unknown.length) return `${line}번째 줄에 모른다고 적은 칸(${unknown.join(", ")})`;
+  const strange = names.flatMap(([i, ok]) => items(cells[i]).filter((v) => !ok(v)));
+  return strange.length ? `${line}번째 줄에 정한 이름이 아닌 값(${strange.join(", ")})` : "";
+}
+const isOs = (v) => OSES.includes(v);
+
+function commitProblem(repo, id, commit) {
+  if (!commit) return "커밋 칸에 커밋 번호가 없음";
+  if (!git(repo, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]).ok) return `커밋 ${commit} 이 저장소에 없음`;
+  const changed = changedSince(repo, commit, id);
+  return changed.length ? `${commit} 뒤에 바뀜(${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` 외 ${changed.length - 3}개` : ""})` : "";
+}
+
+/** 기록 칸의 경로(쉼표로 여럿, ~ 는 홈)가 모두 있는지, 박스 도구가 남긴 what.txt 가 옆에 있으면 거기에 이 커밋이 적혀 있는지. */
+function recordProblem(repo, cell, commit) {
+  const paths = items(cell).map((p) => p.replace(/^`|`$/g, "")).map((name) => ({ name, at: resolve(repo, name.replace(/^~(?=\/)/, homedir())) }));
+  const gone = paths.filter((p) => !existsSync(p.at)).map((p) => p.name);
+  if (gone.length) return `기록이 없음(${gone.join(", ")})`;
+  const what = (at) => [at, dirname(at)].map((d) => join(d, "what.txt")).find(existsSync);
+  const other = paths.filter((p) => what(p.at) && !readFileSync(what(p.at), "utf8").includes(commit)).map((p) => p.name);
+  return other.length ? `기록이 ${commit} 을 잰 것이 아님(${other.join(", ")})` : "";
+}
+
+function rowProblem(repo, row) {
+  const commit = (/\b[0-9a-f]{7,40}\b/.exec(row.cells[2]) || [])[0];
+  return cellProblem(row, COLUMNS, [[3, isOs], [4, (v) => RUNTIME.test(v)]]) || commitProblem(repo, row.id, commit) || recordProblem(repo, row.cells[5], commit);
+}
+
+/** 스킬, 명령, 매니페스트를 부르는 런타임. 훅과 bin 은 스크립트로 돌린 것으로 충분해 빈 목록이다. */
+function sessionsOf(id, claudeOnly) {
+  if (id === "bin" || id === "codex/hooks.json" || id.startsWith("hooks/")) return [];
+  if (id === ".codex-plugin" || id.startsWith("codex/")) return ["Codex"];
+  return id === ".claude-plugin" || id.startsWith("commands/") || claudeOnly.includes(id) ? ["Claude Code"] : SESSIONS;
+}
+
+/** 구성요소가 지원하는 OS 와 런타임. 기본은 전부이고, 일부만이면 표의 줄이 정한다. */
+function scopes(repo, all, partial) {
+  const claudeOnly = surfaces(repo).filter((s) => s.target === "claude-only").map((s) => `skills/${s.name}`);
+  return new Map(all.map((id) => {
+    const row = partial.find((r) => r.id === id), sessions = sessionsOf(id, claudeOnly);
+    return [id, row ? { os: items(row.cells[1]), sessions: sessions.filter((s) => items(row.cells[2]).includes(s)) } : { os: OSES, sessions }];
+  }));
+}
+
+/** 줄은 모두 맞는데 덮지 못한 OS 와 런타임. */
+function coverage(repo, id, rows, scope) {
+  const have = (i) => rows.flatMap((r) => items(r.cells[i]));
+  const os = scope.os.filter((o) => !have(3).includes(o));
+  const sessions = scope.sessions.filter((s) => !have(4).some((v) => v.startsWith(`${s} `)));
+  const tested = git(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", id]).out.split("\0").some((f) => TEST_FILE.test(f));
+  const problem = [os.length ? `근거 없는 OS(${os.join(", ")})` : "", sessions.length && !tested ? `시험 파일이 없는데 세션으로 돌린 근거도 없는 런타임(${sessions.join(", ")})` : ""];
+  return { problem: problem.filter(Boolean).join(" / "), sessions };
+}
+
+function partialProblems(all, partial) {
+  const seen = new Set();
+  return partial.map((r) => {
+    const twice = seen.has(r.id);
+    seen.add(r.id);
+    if (!all.includes(r.id)) return { id: r.id, problem: "저장소에 없는 구성요소" };
+    return { id: r.id, problem: twice ? `${r.line}번째 줄이 겹침` : cellProblem(r, PARTIAL, [[1, isOs], [2, (v) => SESSIONS.includes(v)]]) };
+  }).filter((r) => r.problem);
+}
+
+/** [{ id, problem, sessions }]: 구성요소마다 한 줄. 근거가 있으면 problem 이 빈 글, sessions 는 세션으로 돌리지 않은 런타임. */
+export function check(repo) {
+  const { evidence, partial } = readTables(repo), all = components(repo), scope = scopes(repo, all, partial);
+  const results = all.map((id) => {
+    const mine = evidence.filter((r) => r.id === id);
+    if (!mine.length) return { id, problem: "표에 없음" };
+    const problem = mine.map((r) => rowProblem(repo, r)).filter(Boolean).join(" / ");
+    return problem ? { id, problem } : { id, ...coverage(repo, id, mine, scope.get(id)) };
+  });
+  const gone = evidence.filter((r) => !all.includes(r.id)).map((r) => ({ id: r.id, problem: "저장소에 없는 구성요소" }));
+  return [...results, ...gone, ...partialProblems(all, partial)];
+}
+
+function main([repo = fileURLToPath(new URL("..", import.meta.url))]) {
+  try {
+    const results = check(resolve(repo));
+    const bad = results.filter((r) => r.problem).length;
+    console.log("TAP version 13");
+    results.forEach((r, i) => console.log(`${r.problem ? "not ok" : "ok"} ${i + 1} - 검증 근거: ${r.id}${r.problem ? `: ${r.problem}` : ""}`));
+    results.filter((r) => !r.problem && r.sessions.length).forEach((r) => console.log(`# 시험 실행기로만 돌림(세션 근거 없음): ${r.id}(${r.sessions.join(", ")})`));
+    console.log(`1..${results.length}\n# tests ${results.length}\n# pass ${results.length - bad}\n# fail ${bad}`);
+    return bad ? 1 : 0;
+  } catch (e) {
+    console.error(e.message);
+    return 2;
+  }
+}
+
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));

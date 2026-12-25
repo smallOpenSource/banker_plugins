@@ -19,7 +19,8 @@ const HB_SUBSET_SETS_LAYOUT_FEATURE_TAG = 6;
 
 /** Instantiates hb-subset; the module has no imports. */
 export async function loadSubsetter(wasmBytes) {
-  const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+  // not WebAssembly.instantiate: on Node 22.0.0 a process whose instantiate failed often never ends (30 of 40 runs)
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(wasmBytes), {});
   const e = instance.exports;
   if (typeof e._initialize === 'function') e._initialize();
   for (const f of ['malloc', 'free', 'hb_blob_create', 'hb_face_create', 'hb_subset_input_create_or_fail', 'hb_subset_or_fail', 'hb_face_reference_blob', 'hb_blob_get_data']) {

@@ -13,6 +13,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -748,6 +749,72 @@ class TestRenderIntegration(unittest.TestCase):
             ".detail p,.detail li,.detail blockquote{white-space:pre-wrap",
             L.HTML_TEMPLATE,
         )
+
+    def _css(self, selector, prop):
+        """The value of `prop` for `selector` in the page's style, the last rule that sets it."""
+        style = L.HTML_TEMPLATE.split("<style>")[1].split("</style>")[0]
+        style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
+        found = None
+        for sels, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style):
+            if selector not in [x.strip() for x in sels.split(",")]:
+                continue
+            for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body):
+                if k == prop:
+                    found = v.strip()
+        return found
+
+    def test_fold_arrow_keeps_clear_of_the_text(self):
+        # the arrow sits in the summary's right padding: its box and a gap fit there, so no letter runs under it
+        pad = [
+            int(x.replace("px", "")) for x in self._css("summary", "padding").split()
+        ]
+        arrow = {
+            k: int(self._css("summary::after", k)[:-2]) for k in ("right", "width")
+        }
+        self.assertEqual(len(pad), 4)
+        self.assertGreaterEqual(pad[1], arrow["right"] + arrow["width"] + 4)
+
+    def test_open_bar_holds_the_arrow(self):
+        # an open bubble hides its summary: the bar keeps a height of its own, so the arrow does not hang over its edge
+        bar = int(self._css("details[open]>summary", "min-height")[:-2])
+        top = int(self._css("details[open]>summary::after", "top")[:-2])
+        line = int(self._css("summary::after", "line-height")[:-2])
+        self.assertGreaterEqual(bar, top + line)
+
+    def test_plain_bubble_takes_the_block_styles(self):
+        # a short user bubble holds the same markdown as a folded one, so each block rule names both
+        for block, prop in (
+            ("p", "margin"),
+            ("li", "white-space"),
+            ("blockquote", "border-left"),
+            ("h3", "margin"),
+            ("ul", "padding-left"),
+            ("code", "background"),
+            ("pre", "background"),
+            ("table", "border-collapse"),
+            ("td", "border"),
+            ("a", "color"),
+        ):
+            detail = self._css(".detail " + block, prop)
+            self.assertIsNotNone(detail, block)
+            self.assertEqual(self._css(".plain " + block, prop), detail, block)
+        # no margin above the first block or below the last: only the bubble's own padding shows
+        for box in (".detail", ".plain"):
+            self.assertEqual(self._css(box + ">:first-child", "margin-top"), "0")
+            self.assertEqual(self._css(box + ">:last-child", "margin-bottom"), "0")
+        # the newline between two blocks is no line of its own
+        self.assertIsNone(self._css(".me .plain", "white-space"))
+        self.assertIsNone(self._css(".plain", "white-space"))
+
+    def test_no_markdown_keeps_line_breaks_in_every_bubble(self):
+        self.assertEqual(self._css(".raw", "white-space"), "pre-wrap")
+        out = self._render(
+            [_turn("user", "one\ntwo"), _turn("assistant", "three\nfour")],
+            markdown=False,
+        )
+        self.assertIn('<div class="raw">one\ntwo</div>', out)
+        self.assertIn('<div class="raw">three\nfour</div>', out)
+        self.assertNotIn('class="raw"', self._render([_turn("user", "one\ntwo")]))
 
     def test_keyboard_ecode_and_composing(self):
         # E-2: e.code priority + isComposing guard present
@@ -3016,21 +3083,22 @@ _GOLDEN_RECORDS = [
 ]
 # sha256 of the HTML lineage 2.0.0 (the last release before the reviewed flow) wrote for
 # _GOLDEN_RECORDS, per flag set. A change here means --rulebase no longer behaves as 2.x;
-# update a value only when that is the intent.
+# update a value only when that is the intent. (Remade once: the style sheet's arrow and bubble spacing, and
+# the .raw wrap of --no-markdown. With the old template and no wrap, the 2.0.0 values still came out.)
 _GOLDEN_2X = {
-    (): "6c49e1dac908dd5d8ddf969fa2817d8596704126d559037c8ac0a0bf44fb38d1",  # pragma: allowlist secret
+    (): "c5ac1f5c9c4a6cafc8cf9c3e39bec12b4c13fc76d1e97721d769914f1aa38a05",  # pragma: allowlist secret
     (
         "--open",
         "--no-markdown",
-    ): "5388c8c294e1ff748f37529c6f23caf47311a8892cff4cc8b7724bee07d6161a",  # pragma: allowlist secret
+    ): "2f1a2b9c68925375956b8168623d78e1b4821935336b21e06e33aff3c4dac8a2",  # pragma: allowlist secret
     (
         "--keep-trivia",
         "--keep-tool-only",
-    ): "b58abd7b02102c263fccf0c353f21fa2e0763870681ed65a035bda2c9a00b17e",  # pragma: allowlist secret
+    ): "00a314323f3b44cdb229b985bf8151c7ada0f604c21d09321655deea15a17643",  # pragma: allowlist secret
     (
         "--redact-mode",
         "mask",
-    ): "2abc87b671c96b5c0610649c94599dd3a8857393b31f5e0422f15ae57038b28a",  # pragma: allowlist secret
+    ): "ea7113938cba6a8201d460dfaf73ba62057c0d4c51e88f60af6f7fab9993a03d",  # pragma: allowlist secret
 }
 
 
@@ -3438,7 +3506,9 @@ class TestPatternsForPages(_ReviewCase):
             "`DB_PASSWORD=abcd****wxyz`.",
             "(password: abcd****wxyz).",
         ):
-            self.assertEqual(L.review_redact(done)[0], done, done)
+            # the pattern is what is tested: detect-secrets, where it is installed, hides a mask such as ab****cd again
+            with _no_detect_secrets():
+                self.assertEqual(L.review_redact(done)[0], done, done)
 
     def test_password_bare_hides_a_value_that_is_more_than_a_mask(self):
         pw = self.PW
@@ -6875,12 +6945,13 @@ def _split_main_corpus(root):
 
 
 # sha256 (_split_digest) of each corpus above on lineage 3.0.9 before the split
+# (render_rows and main were remade with _GOLDEN_2X, for the same two reasons)
 _GOLDEN_SPLIT = {
     "redact": "6f7bd9a55258b818860b3283a44c4dbccceb41fa1bf277f536db9b41d7e8b230",  # pragma: allowlist secret
     "redact-ds": "763682e69ce09cb631179b8696c76825c652ac4f790af611f45467fe0b9a560a",  # pragma: allowlist secret
     "render_markdown": "62a8a24847d443599ad7431ce90da4e57b979c6a7a2ee12a5c2d6306daabfde4",  # pragma: allowlist secret
-    "render_rows": "4107ed7e7fe070648d8faff9fa34affe3f05ed0b7b95a489d407d0d89fd79ef4",  # pragma: allowlist secret
-    "main": "226ecddd63e95fc7c7ab8c75899ed61614a7a4cef971bf16fcfbe291b29faab1",  # pragma: allowlist secret
+    "render_rows": "8fddbe019431ac6692eff604a6890f4dcf716e7a59871ce22a8b88b8126c77bd",  # pragma: allowlist secret
+    "main": "117a809fce77eaa96f6848295edb11e63b7069117e129c32161b50f1934484b1",  # pragma: allowlist secret
 }
 
 

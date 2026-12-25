@@ -1,6 +1,6 @@
 ---
 name: build-testbox
-description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 시험용 브라우저 행렬(Playwright Chromium 과 WebKit, 데스크톱과 모바일 기기 에뮬레이션)과 배포 시험용 컨테이너 OS(Rocky Linux 8, 9. macOS 는 Apple Silicon 의 Tart VM 만)를 병렬로 실행. run 은 내려받지 않고 못 돈 칸은 unverified 와 사유로 끝남. 받기는 확인 뒤 setup --yes 로만. 'build-testbox'/'테스트박스 구성'/'멀티 OS 브라우저 시험'/'컨테이너 OS 시험'/'사파리 크롬 모바일 시험' 시 사용."
+description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 시험용 브라우저 행렬(Playwright Chromium 과 WebKit, 데스크톱과 모바일 기기 에뮬레이션)과 배포 시험용 컨테이너 OS(Rocky Linux 8, 9)를 병렬로 실행. run 은 내려받지 않고 못 돈 칸은 unverified 와 사유로 끝남. 받기는 확인 뒤 setup --yes 로만. 'build-testbox'/'테스트박스 구성'/'멀티 OS 브라우저 시험'/'컨테이너 OS 시험'/'사파리 크롬 모바일 시험' 시 사용."
 ---
 
 # build-testbox: 브라우저 행렬과 컨테이너 OS 를 병렬로 돌리는 시험 환경
@@ -20,10 +20,10 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 |---|---|---|
 | 브라우저(서비스 시험) | 기기 하나가 칸 하나. 기본 `Desktop Chrome`, `Pixel 7`(chromium), `Desktop Safari`, `iPhone 15`(webkit) | 호스트의 Playwright, 또는 `--browser-in-container` 로 Playwright 공식 이미지 |
 | 컨테이너 OS(배포 시험) | OS 하나가 칸 하나. 기본 `rocky8`, `rocky9` | docker 또는 podman |
-| macOS | `--os macos` | Apple Silicon Mac 의 Tart VM |
 
 - 두 묶음은 같은 순간에 시작한다. 묶음 안에서도 칸마다 `--jobs` 개까지 동시에 돈다
 - Safari 는 WebKit 에뮬레이션, 모바일은 Playwright 기기 에뮬레이션이다. 실제 Safari, iOS 시뮬레이터는 범위 밖이다
+- macOS 칸은 없다. `--os`, `--image`, `--images` 에 `macos` 를 주면 아무 칸도 돌리지 않고 안내와 함께 종료 2 로 끝난다. 스킬 자체는 macOS 에서도 돈다(브라우저 칸과 Rocky 칸)
 
 ## 언제 쓰나
 
@@ -35,7 +35,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 
 - Playwright 자체의 설치와 OS 라이브러리, Xvfb 준비. setup-playwright 를 쓴다
 - 등록된 SSH 테스트박스에서 저장소 시험을 돌릴 때. remains 를 쓴다
-- 비 Apple 호스트에서 macOS 를 띄우려 할 때. 라이선스상 하지 않는다(아래 "macOS" 절)
+- macOS 안에서 명령을 시험할 때. 그 Mac 의 셸에서 직접 돌린다
 
 ## setup-playwright 와 역할 나눔
 
@@ -72,7 +72,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 
 | 명령 | 내용 |
 |---|---|
-| `detect [--json] [--engine ...] [--os ...] [--image <os>=<이미지>] [--playwright-from-project] [--playwright-dir <폴더>]` | 호스트 OS, 아키텍처, Apple Silicon 여부, Playwright 위치와 판, 브라우저별 실제 headless 실행 결과(chromium 은 headless shell 과 전체 chromium 을 따로), 엔진(docker 가 podman 에뮬레이션인지), 로컬 이미지 유무(`image inspect`), Tart 와 VM 목록. 내려받지 않음 |
+| `detect [--json] [--engine ...] [--os ...] [--image <os>=<이미지>] [--playwright-from-project] [--playwright-dir <폴더>]` | 호스트 OS, 아키텍처, Playwright 위치와 판, 브라우저별 실제 headless 실행 결과(chromium 은 headless shell 과 전체 chromium 을 따로), 엔진(docker 가 podman 에뮬레이션인지), 로컬 이미지 유무(`image inspect`). 내려받지 않음 |
 | `run [옵션]` | 브라우저 묶음과 컨테이너 묶음을 병렬 실행. 내려받지 않음 |
 | `setup [--images <os,...>] [--browsers <이름,...>] [--playwright-image] [--yes]` | `--yes` 가 없으면 받을 것과 대략 크기만 보이고 종료 0. 이름을 주지 않으면 로컬에 없는 기본 이미지와 빌드가 없는 브라우저가 대상 |
 
@@ -84,7 +84,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | `--browsers chromium,webkit` | 브라우저 거름 | 둘 다 |
 | `--devices "<이름>,..."` | Playwright 기기 이름. 기기의 `defaultBrowserType` 으로 돎 | 위 4개 |
 | `--browser-in-container` | 브라우저 칸을 `mcr.microsoft.com/playwright:v<호스트 Playwright 판>-noble` 안에서 돌림. http, https URL 만 | 꺼짐 |
-| `--os rocky8,rocky9,macos` | 컨테이너와 VM 대상. `none` 이면 컨테이너 묶음을 빼고, 다른 이름은 `--image` 와 함께 | `rocky8,rocky9` |
+| `--os rocky8,rocky9` | 컨테이너 대상. `none` 이면 컨테이너 묶음을 빼고, 다른 이름은 `--image` 와 함께 | `rocky8,rocky9` |
 | `--image <os>=<이미지>` | 이미지 바꾸기. `playwright=<이미지>` 는 `--browser-in-container` 이미지 | rocky8 `docker.io/rockylinux/rockylinux:8`, rocky9 `:9` |
 | `--cmd "<명령>"` | 컨테이너 안 `/src` 에서 `sh -c` 로 실행 | `cat /etc/os-release` |
 | `--src <dir>` | 컨테이너로 넣을 소스 | 작업 폴더 |
@@ -95,7 +95,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | `--playwright-from-project` | 프로젝트 `node_modules` 의 Playwright(그 프로젝트 코드가 돎) | 꺼짐 |
 | `--playwright-dir <폴더>` | 이 폴더의 `node_modules/playwright` 를 씀. `detect`, `setup` 에도 씀. 환경 변수 `BUILD_TESTBOX_PLAYWRIGHT_DIR` 보다 앞 | 없음 |
 | `--allow-remote` | loopback 이 아닌 URL 도 엶 | 꺼짐 |
-| `--tart-vm <이름>`, `--json` | Tart VM 이름(없으면 첫 로컬 VM), 결과 JSON 한 줄 출력 | 꺼짐 |
+| `--json` | 결과 JSON 한 줄 출력 | 꺼짐 |
 
 - 배포 시험 명령은 사용자가 준다. Rocky 기본 이미지에는 node, npm 이 없다
   - 온라인 예: `--cmd "dnf -y install nodejs && node -v"`(bridge 네트워크와 저장소 미러 필요)
@@ -110,7 +110,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | 상태 | 사유 | 뜻과 안내 |
 |---|---|---|
 | `pass` | | 통과 |
-| `fail` | `exit-<n>` | 컨테이너나 VM 안 명령이 0 이 아닌 값으로 끝남 |
+| `fail` | `exit-<n>` | 컨테이너 안 명령이 0 이 아닌 값으로 끝남 |
 | `fail` | `http-<n>` | 응답이 2xx, 3xx 가 아님 |
 | `fail` | `page-error` | 페이지가 예외를 던짐, 또는 페이지를 열지 못함 |
 | `unverified` | `needs-playwright` | Playwright 패키지 없음. setup-playwright |
@@ -119,29 +119,24 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | `unverified` | `needs-engine` | docker, podman 없음이나 엔진에 연결 못 함 |
 | `unverified` | `needs-network` | `setup` 의 원천에 닿지 못함 |
 | `unverified` | `needs-tool` | 컨테이너 안 명령 종료 127(명령 없음). 이미지에 도구를 넣거나 `--cmd` 를 바꿈 |
-| `unverified` | `needs-tart` | Apple Silicon Mac 에 Tart 없음 |
-| `unverified` | `needs-vm` | Tart VM 없음이나 꺼짐(VM 이미지 약 25GB) |
-| `unverified` | `tart-exec-unsupported` | `tart exec --help` 실패. Tart 를 올림 |
 | `unverified` | `host-deps` | 브라우저 실행에 필요한 OS 라이브러리 없음(Rocky 8 의 WebKit 등). `--browser-in-container` |
 | `unverified` | `launch-failed` | 그 밖의 실행 실패. 로그 확인 |
 | `unverified` | `unknown-device` | 이 Playwright 판에 없는 기기 이름 |
 | `unverified` | `timeout` | 시간 초과 |
 | `unverified` | `sandbox` | 엔진이나 브라우저의 권한 오류(Codex 샌드박스, 소켓 권한). 승인 뒤 다시 |
-| `unsupported` | `apple-sla` | 비 Apple 호스트의 macOS. 요구 축소 항목 |
-| `unsupported` | `tart-needs-apple-silicon` | Intel Mac 이나 x86_64 macOS 가상 머신. Tart 는 Apple Silicon 전용 |
 
 - `--url` 이 없으면 브라우저 칸은 만들지 않고 요약에 "브라우저 묶음 요청 안 됨" 한 줄을 쓴다(판정에 넣지 않음). `--os none` 도 같은 꼴
-- Firefox 기기(`Desktop Firefox`)는 사용 오류다(범위 밖)
+- Firefox 기기(`Desktop Firefox`)와 `macos` 칸은 사용 오류다(범위 밖)
 
 ## 종료 코드
 
 | 명령 | 코드 |
 |---|---|
-| `run` | 0 요청한 모든 칸 `pass`, 1 `fail` 1칸 이상, 4 `fail` 없이 `unverified` 나 `unsupported` 1칸 이상, 2 사용 오류, 3 내부 오류나 결과 폴더 쓰기 실패, 129, 130, 143 SIGHUP, SIGINT, SIGTERM(만든 컨테이너를 지운 뒤) |
+| `run` | 0 요청한 모든 칸 `pass`, 1 `fail` 1칸 이상, 4 `fail` 없이 `unverified` 1칸 이상, 2 사용 오류, 3 내부 오류나 결과 폴더 쓰기 실패, 129, 130, 143 SIGHUP, SIGINT, SIGTERM(만든 컨테이너를 지운 뒤) |
 | `setup` | 0 받고 확인됨(또는 계획만 보임), 1 일부 실패, 4 실패 없이 닿지 못한 원천이 있음("네트워크 필요"), 2 사용 오류 |
 | `detect` | 0, 사용 오류 2 |
 
-- 요약 첫 줄: `pass <n>, fail <n>, unverified <n>, unsupported <n>`
+- 요약 첫 줄: `pass <n>, fail <n>, unverified <n>`
 - 결과: `<out>/results.json`(칸마다 상태, 사유, 시작과 끝 시각, 로그 경로, 컨테이너 칸은 네트워크 모드), `<out>/summary.md`. 화면에도 같은 표를 낸다
 
 ## setup 확인 절차
@@ -163,15 +158,6 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 - 받는 순서: 이미지(준 순서), 그다음 브라우저. 하나씩 받고, 받을 때마다 `image inspect` 나 실제 headless 실행으로 확인한다
 - 브라우저 설치는 `npx --no-install playwright install <이름>` 을 홈 폴더에서 실행한다(`--playwright-dir` 이나 `BUILD_TESTBOX_PLAYWRIGHT_DIR` 이면 그 폴더, `--playwright-from-project` 면 작업 폴더)
 - Playwright 패키지를 찾지 못하면 브라우저 항목은 받지 않고 `failed` 로 남기며(종료 1) 찾아본 곳을 적는다
-
-## macOS
-
-- 비 Apple 호스트: `unsupported(apple-sla)`. Apple macOS 사용권 계약(SLA)은 이미 macOS 가 도는 Apple 하드웨어에서만 가상 사본(최대 2개)을 허용한다. 비 Apple 호스트용 macOS 컨테이너(dockur/macos 등)는 그 프로젝트 스스로 EULA 위반을 밝히므로 안내하지 않는다
-- macOS 지만 Apple Silicon 이 아님: `unsupported(tart-needs-apple-silicon)`. `sysctl hw.model` 은 믿지 않는다. QEMU 위 OpenCore 가상 머신(x86_64)도 `MacPro7,1` 같은 값을 낸다(실측). Apple Silicon 판정은 `process.arch` 가 `arm64` 이거나 `sysctl -n hw.optional.arm64` 가 1(Rosetta 아래 Node)
-- Apple Silicon Mac: Tart 없음 `needs-tart`, VM 없음이나 꺼짐 `needs-vm`, `tart exec --help` 실패 `tart-exec-unsupported`, 그 밖은 `tart exec <vm> -- sh -c "<cmd>"`
-  - VM 은 사용자가 `tart clone` 으로 받고(약 25GB) `tart run` 으로 켠다. 이 스킬은 VM 을 받거나 켜지 않는다
-  - macOS 칸에는 소스 사본을 넣지 않는다. 명령만 돈다
-- 사용자 보고(요구 축소): macOS 는 Apple Silicon 호스트의 Tart VM 만 지원하고, 비 Apple 호스트는 라이선스 사유로 `unsupported`. 실제 Safari, iOS 시뮬레이터는 WebKit 에뮬레이션으로 대신한다
 
 ## Codex 샌드박스 승인
 
@@ -209,5 +195,3 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 - Playwright 지원 OS: https://playwright.dev/docs/intro , Rocky 8 의 WebKit 라이브러리 부족 보고: https://github.com/microsoft/playwright/issues/11122
 - Playwright 공식 이미지: https://playwright.dev/docs/docker
 - Rocky Linux 이미지(`docker.io/rockylinux/rockylinux`): https://hub.docker.com/r/rockylinux/rockylinux
-- Apple macOS 사용권 계약: https://www.apple.com/legal/sla/ , 비 Apple 호스트 macOS 컨테이너의 EULA 위반 명시: https://github.com/dockur/macos
-- Tart 요구 조건(Apple Silicon, macOS 13 이상)과 라이선스: https://tart.run/quick-start/ , https://tart.run/licensing/

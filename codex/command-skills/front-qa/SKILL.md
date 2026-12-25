@@ -36,7 +36,7 @@ description: "스펙 파일(기본 `docs/note.md`)을 바탕으로 프론트엔�
    - critic(opus) APPROVE까지 ITERATE.
    - 로컬 커밋 + `scripts/parity-gate.sh:TEST_FLOOR` 실측 상향(같은 커밋). dead-code 제거 시 floor 하향도 정당(문서화).
    - 위험 스테이지(env·deps·build·CSS토큰·스키마)는 **전체 parity-gate** 실행.
-4. **홀리스틱 리뷰(Step7)**: critic(opus)이 **스펙 N항목 逐条 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
+4. **홀리스틱 리뷰(Step7)**: critic(opus)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
 5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경.
 6. **regression(Step7.6)** + `/oh-my-claudecode:cancel`.
 

@@ -1,5 +1,5 @@
-// Unit tests with fake executables: engine choice, error reasons, an engine permission error (sandbox), the macOS
-// judgment (non-Apple, Intel Mac, fake tart), source copy selection.
+// Unit tests with fake executables: engine choice, error reasons, an engine permission error (sandbox), source
+// copy selection.
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { parseArgs } from "./args.mjs";
-import { engineReason, macosCell, rmArgs, runContainerCell, selectEngine, sourceFiles, startOutcome } from "./containers.mjs";
+import { engineReason, rmArgs, runContainerCell, selectEngine, sourceFiles, startOutcome } from "./containers.mjs";
 import { calls, fakeBin, fakeEnv, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
@@ -59,7 +59,7 @@ test("engine permission error (fake engine): unverified(sandbox) with the approv
   assert.equal(res.cells[0].status, "unverified");
   assert.equal(res.cells[0].reason, "sandbox");
   assert.match(res.cells[0].hint, /승인/);
-  assert.match(r.stdout, /^pass 0, fail 0, unverified 1, unsupported 0/);
+  assert.match(r.stdout, /^pass 0, fail 0, unverified 1$/m);
 });
 
 test("missing image (fake engine): needs-image and no pull, no create", () => {
@@ -90,42 +90,6 @@ test("SIGHUP during a run (fake engine) removes the container it made and exits 
   const log = calls(fake);
   const name = log.find((c) => c.args[0] === "create").args[2];
   assert.ok(log.some((c) => c.args[0] === "rm" && c.args.includes(name)), JSON.stringify(log.map((c) => c.args.slice(0, 2))));
-});
-
-function macCtx(host, args = [], extra = {}) {
-  const fake = fakeBin(["tart"]);
-  const env = { ...fakeEnv(fake, extra), PATH: fake.dir, Path: fake.dir };
-  return { fake, ctx: { host, o: parseArgs(["run", "--os", "macos", ...args]), env, out: tempDir() } };
-}
-
-test("macOS: non-Apple host is unsupported(apple-sla), an Intel Mac is unsupported(tart-needs-apple-silicon)", async () => {
-  for (const platform of ["linux", "win32"]) {
-    const { ctx, fake } = macCtx({ platform, arch: "x64" });
-    const c = await macosCell(ctx);
-    assert.deepEqual([c.status, c.reason], ["unsupported", "apple-sla"]);
-    assert.equal(calls(fake).length, 0);
-  }
-  const { ctx, fake } = macCtx({ platform: "darwin", arch: "x64", appleSilicon: false, hwModel: "MacPro7,1" });
-  const c = await macosCell(ctx);
-  assert.deepEqual([c.status, c.reason], ["unsupported", "tart-needs-apple-silicon"]);
-  assert.equal(calls(fake).length, 0, "Tart is not tried on an Intel Mac");
-});
-
-test("macOS on Apple Silicon: needs-tart, needs-vm, tart-exec-unsupported, a run", async () => {
-  const host = { platform: "darwin", arch: "arm64", appleSilicon: true };
-  const none = macCtx(host);
-  none.ctx.env = { ...none.ctx.env, PATH: tempDir(), Path: undefined };
-  assert.equal((await macosCell(none.ctx)).reason, "needs-tart");
-  assert.equal((await macosCell(macCtx(host).ctx)).reason, "needs-vm");
-  assert.equal((await macosCell(macCtx(host, ["--tart-vm", "other"], { FAKE_TART_VMS: "sequoia" }).ctx)).reason, "needs-vm");
-  assert.equal((await macosCell(macCtx(host, [], { FAKE_TART_VMS: "sequoia", FAKE_MODE: "noexec" }).ctx)).reason, "tart-exec-unsupported");
-  const ok = macCtx(host, ["--cmd", "sw_vers"], { FAKE_TART_VMS: "sequoia" });
-  const c = await macosCell(ok.ctx);
-  assert.deepEqual([c.status, c.vm], ["pass", "sequoia"]);
-  assert.deepEqual(calls(ok.fake).at(-1).args, ["exec", "sequoia", "--", "sh", "-c", "sw_vers"]);
-  assert.match(readFileSync(c.log, "utf8"), /tart ran/);
-  const bad = await macosCell(macCtx(host, [], { FAKE_TART_VMS: "sequoia", FAKE_EXIT: "3" }).ctx);
-  assert.deepEqual([bad.status, bad.reason], ["fail", "exit-3"]);
 });
 
 function git(dir, ...args) {

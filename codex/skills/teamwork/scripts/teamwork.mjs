@@ -1063,7 +1063,7 @@ const COMMANDS = {
 
 function main(argv) {
   const [cmd = 'on', ...rest] = argv;
-  if (!Object.hasOwn(COMMANDS, cmd)) { usage(); process.exit(EXIT.USAGE); }
+  if (!Object.keys(COMMANDS).includes(cmd)) { usage(); process.exit(EXIT.USAGE); }
   if (cmd !== 'version' && cmd !== 'hook') delegateIfNewer(argv);
   COMMANDS[cmd](rest);
 }

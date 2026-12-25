@@ -10,6 +10,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deckData, parseScript, readText } from './build.mjs';
+import { needNode } from './node-version.mjs';
 import { MASTER, SLIDE_H, SLIDE_W, defineMaster, notesText, patchNotes, patchSlide, patchTheme, slideTitle, writeNew } from './pptx-common.mjs';
 import { exitOf, pptxgen } from './vendor.mjs';
 
@@ -90,6 +91,7 @@ export async function buildVideoPptx({ parsed, media, out, force = false }) {
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('pptx-video');
   const argv = process.argv.slice(2);
   let script = null, media = null, out = null, force = false;
   for (let i = 0; i < argv.length; i++) {

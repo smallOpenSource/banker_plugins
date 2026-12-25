@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# md -> docx : headings / tables / bullets / blockquote / bold, Korean font, fixed-width tables, page numbers
+# md -> docx : headings / tables / bullets (2 levels) / blockquote / bold, Korean font, fixed-width tables, page numbers
 # usage: python md2docx.py <input.md> <output.docx> [font]
 #   - 이 서버엔 pandoc/soffice 부재 → python-docx 사용 (pip install python-docx)
 #   - 표는 고정 레이아웃 + tblGrid/gridCol(twips)로 비균등폭(맨왼쪽 fit-content). cell.width만으로는 균등폭으로 렌더됨.
@@ -23,7 +23,6 @@ FONT = (
 
 def set_korean(style):
     style.font.name = FONT
-    style.font.size = Pt(10)
     rpr = style.element.get_or_add_rPr()
     rfonts = rpr.find(qn("w:rFonts"))
     if rfonts is None:
@@ -36,6 +35,9 @@ def set_korean(style):
         "w:cs",
     ):  # eastAsia 필수(누락 시 한글 깨짐)
         rfonts.set(qn(a), FONT)
+    # 제목 스타일의 테마 글꼴은 위 값보다 앞선다. 남기면 제목이 고른 글꼴을 따르지 않는다(Word 16.0 실측: 영문과 숫자가 Calibri).
+    for a in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        rfonts.attrib.pop(qn(a), None)
 
 
 def add_runs(p, text):
@@ -46,6 +48,12 @@ def add_runs(p, text):
             p.add_run(part[2:-2].replace("`", "")).bold = True
         else:
             p.add_run(part.replace("`", ""))
+
+
+def split_row(line):
+    # 맨 앞뒤의 | 는 하나씩만 뗀다(빈 첫 칸이 남게). \| 는 칸 안의 글자다.
+    inner = re.sub(r"(?<!\\)\|$", "", line[1:])
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", inner)]
 
 
 def is_sep(cells):
@@ -60,7 +68,8 @@ def set_table_widths(t):
     ncol = len(t.columns)
     if ncol < 2:
         return
-    TOTAL = 6.5  # 본문 폭(inch)
+    sec = doc.sections[0]
+    TOTAL = (sec.page_width - sec.left_margin - sec.right_margin) / Inches(1)
     col0 = 0.6
     for row in t.rows:
         w = 0.22  # 셀 패딩
@@ -91,9 +100,11 @@ def set_table_widths(t):
 
 
 doc = Document()
-set_korean(doc.styles["Normal"])
+doc.styles["Normal"].font.size = Pt(10)
+for name in ["Normal", "Title"] + ["Heading %d" % k for k in range(1, 6)]:
+    set_korean(doc.styles[name])
 
-lines = open(SRC, encoding="utf-8").read().split("\n")
+lines = open(SRC, encoding="utf-8-sig").read().split("\n")
 i, n = 0, len(lines)
 while i < n:
     s = lines[i].strip()
@@ -105,12 +116,9 @@ while i < n:
         while i < n and lines[i].strip().startswith("|"):
             block.append(lines[i].strip())
             i += 1
-
-        def split_row(tl):
-            return [c.strip() for c in tl.strip("|").split("|")]
-
         rows = [split_row(tl) for tl in block]
-        rows = [r for r in rows if not is_sep(r)]
+        # 구분선은 둘째 줄까지에만 있다. 그 아래의 - 만 있는 행은 값이다.
+        rows = [r for k, r in enumerate(rows) if k > 1 or not is_sep(r)]
         if rows:
             ncol = max(len(r) for r in rows)
             t = doc.add_table(rows=0, cols=ncol)
@@ -126,23 +134,25 @@ while i < n:
             set_table_widths(t)
             doc.add_paragraph()  # spacer after table (표와 다음 단락 겹침 방지)
         continue
-    if s.startswith("### "):
-        doc.add_heading(s[4:], level=2)
-    elif s.startswith("## "):
-        doc.add_heading(s[3:], level=1)
-    elif s.startswith("# "):
-        h0 = doc.add_heading("", level=0)
-        add_runs(h0, s[2:])
-        for r in h0.runs:
-            r.font.size = Pt(20)
+    heading = re.match(r"(#{1,6}) +(.+)", s)
+    if heading:
+        h = doc.add_heading("", level=len(heading.group(1)) - 1)
+        add_runs(h, heading.group(2))
+        if h.style.name == "Title":
+            for r in h.runs:
+                r.font.size = Pt(20)
+    elif re.fullmatch(r"-{3,}|\*{3,}|_{3,}", s):
+        pass  # 가로줄은 글이 아니라 옮기지 않는다
     elif s.startswith("> "):
         p = doc.add_paragraph()
         add_runs(p, s[2:])
         for run in p.runs:
             run.italic = True
             run.font.size = Pt(8)
-    elif s.startswith("- "):
-        add_runs(doc.add_paragraph(style="List Bullet"), s[2:])
+    elif s.startswith(("- ", "* ")):
+        nested = lines[i].startswith(("  ", "\t"))
+        style = "List Bullet 2" if nested else "List Bullet"
+        add_runs(doc.add_paragraph(style=style), s[2:])
     else:
         add_runs(doc.add_paragraph(), s)
     i += 1

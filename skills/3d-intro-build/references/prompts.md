@@ -20,7 +20,7 @@ Higgsfield·Monid 같은 외부 CLI 플래그는 쓰지 않는다 — 크기·�
 - **`SUBJECT`** — 대상 비즈니스/제품 + 한 줄 소개.
 - **`BRAND`** — 화면에 표시할 브랜드명.
 - **`SCENES[]` (순서 있는 씬 목록)** — 권장 5~7개. 이야기 순서는 브랜드에 맞게 정한다(예: 문제 제기, 해법, 결론, 또는 도착, 경험, 초대). 장면 하나에 뜻 하나다(7절). 각 씬마다 `id`, `label`, `subject`(장면에 뭐가 있는지), `eyebrow`, `title`, `body`, `tags[]`(0~3). 마지막 씬 = 결론(히어로 제품) + CTA. CTA 는 이 장면에만 둔다.
-- **`ORIENTATION`** — `720x1280`(세로) 또는 `1280x720`(가로). 스틸과 영상 크기가 이 값으로 통일된다. 세로는 모바일/스토리, 가로는 데스크톱/랜딩에 맞는다.
+- **`ORIENTATION`** — `720x1280`(세로) 또는 `1280x720`(가로). 스틸과 영상 크기가 이 값으로 통일된다. 세로는 세로 화면(키오스크, 세로 모니터), 가로는 데스크톱/랜딩에 맞는다.
 - **`BUDGET`** — 상한 USD. 씬 수 × (이미지 1장 + 영상 클립)로 추정하며, 어떤 유료 호출보다 먼저 승인 게이트에서 총액을 제시한다.
 
 부수 항목(없으면 기본값 사용):
@@ -29,7 +29,6 @@ Higgsfield·Monid 같은 외부 CLI 플래그는 쓰지 않는다 — 크기·�
 - `TONE` — 한두 단어(cozy/premium, playful, industrial…).
 - `STYLE` — 아트디렉션(기본은 아래 clay diorama).
 - `CAMERA_FEEL` — 기본은 `CLIP_MODE` 를 따른다. dive 면 "장면마다 바깥에서 들어감"(장면별 MOVE: push-in, arc, crane. 8절), chain 이나 holdFlight 면 fly-through(디오라마를 내려다보다 안으로 급강하) | walkthrough(한 번에 쭉 전진) | locked-iso(고정 아이소메트릭 활공). 느낌으로 제시하고 트레이드오프 한 줄씩 곁들인다.
-- `MOBILE` — yes/no. yes 면 세로 9:16 렌더를 별도로 만들어 `clipMobile`/`stillMobile` 로 배선한다(대략 2배 비용, 승인 게이트에 반영).
 - `STILLS_SOURCE` — 기본 `gpt-image-2`(`generateImage`). 씬 간 코히전을 더 강하게 원하면 `FLUX.2-pro`(`generateImageFlux`) 옵트인.
 - `CLIP_MODE` — 세 가지를 보이고 고르게 한다(SKILL Step 1): a `chain`(4절), b `dive` 나가기 없음(기본, 8절), c `dive` 나가기 있음. provider 와 관계없이 기본은 b 다(sora-2 비교 페이지에서 사용자가 고름). 영상이 WAN 으로 돌면 고를 때 "WAN 에서 dive 는 미측정" 을 알린다. `holdFlight`(장면마다 정지 클립, 장면 사이 첫과 끝 프레임을 지정한 비행 클립. WAN 필요, 이 스킬에서 미검증)는 원할 때만.
 - `SITE` — 단독 인트로 페이지 또는 기존 사이트 위에 붙임. 붙이면 그 사이트의 CSP, 본문 시작 선택자, 고정 헤더 선택자, 지원 언어를 받는다.

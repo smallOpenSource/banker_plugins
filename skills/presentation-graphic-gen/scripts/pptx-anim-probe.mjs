@@ -11,7 +11,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deflateSync, crc32 } from 'node:zlib';
+import { deflateSync } from 'node:zlib';
+import { needNode } from './node-version.mjs';
 import { patchSlide, writeNew } from './pptx-common.mjs';
 import { exitOf, pptxgen } from './vendor.mjs';
 
@@ -101,6 +102,16 @@ const PROBES = [
     timing: (s, id) => timing([group(id, true, [fadeIn(id, s.P, 800)])], `<p:bldP spid="${s.P}" grpId="0"/>`) },
 ];
 
+// CRC-32 of a PNG chunk. zlib.crc32 exists only from Node 22.2, and this skill runs from 22.0.
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
 // a 64x64 opaque PNG of one color
 function png(rgb) {
   const chunk = (type, data) => { const len = Buffer.alloc(4), crc = Buffer.alloc(4), td = Buffer.concat([Buffer.from(type, 'latin1'), data]); len.writeUInt32BE(data.length); crc.writeUInt32BE(crc32(td)); return Buffer.concat([len, td, crc]); };
@@ -155,6 +166,7 @@ export const PROBE_IDS = PROBES.map((p) => p.id);
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('pptx-anim-probe');
   const argv = process.argv.slice(2), force = argv.includes('--force'), com = argv.includes('--com');
   const pos = argv.filter((a) => !a.startsWith('--'));
   if (pos.length !== 1 || argv.some((a) => a.startsWith('--') && !['--force', '--com'].includes(a))) { process.stderr.write('usage: node scripts/pptx-anim-probe.mjs <out dir> [--force]\n       node scripts/pptx-anim-probe.mjs --com <out dir> [--force]\n'); process.exit(2); }

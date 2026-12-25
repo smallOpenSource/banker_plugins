@@ -18,6 +18,9 @@
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> presentation-graphic-gen/scripts (seat consensus loop; tests at the source)
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> never-public/scripts (Codex config.toml line edits)
  *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts   (JSON settings read, atomic write, backup)
+ *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
+ *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
+ *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
  *   node scripts/sync-adapter.js          # copy canonical -> mirror (byte-identical)
@@ -43,6 +46,9 @@ const MIRRORS = [
   { from: 'humanizer/scripts', to: 'presentation-graphic-gen/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'setup-bypass-permissions/scripts', to: 'never-public/scripts', files: ['codex-config.mjs'] },
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
+  { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
+  { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
 ];
 const check = process.argv.includes('--check');
 

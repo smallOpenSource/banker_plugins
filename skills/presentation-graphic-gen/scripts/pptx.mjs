@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deckData, parseScript, readText } from './build.mjs';
 import { findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
+import { needNode } from './node-version.mjs';
 import { animGates } from './pptx-anim-gates.mjs';
 import { KR, LATIN, mp4Info, notesText, paragraphs, sectionNotes, sectionTitle, slideTitle, xmlText } from './pptx-common.mjs';
 import { decodePng } from './png.mjs';
@@ -352,6 +353,7 @@ async function comAnimMain(args) {
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('pptx');
   const argv = process.argv.slice(2);
   if (argv[0] === 'com' && argv.includes('--anim')) await comAnimMain(argv.slice(1).filter((x) => x !== '--anim'));
   if (argv[0] === 'com') {

@@ -28,10 +28,16 @@ description: "`vertical-pptx` 의 의존성(pptxgenjs, python-pptx)과 시각 �
 uname -sm                                             # OS + 아키텍처
 sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no"
 command -v node >/dev/null && node -v || echo "node=없음"
-command -v soffice libreoffice 2>/dev/null | head -1 || echo "soffice=없음"
+# PATH, 없으면 이 스킬이 까는 자리(2절)와 macOS, Windows(Git Bash)의 기본 자리
+SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-distro/usr/lib64/libreoffice/program" "$HOME/.local/lo-upstream/opt" \
+  /Applications/LibreOffice.app/Contents/MacOS "/c/Program Files/LibreOffice/program" "$HOME/AppData/Local/Programs/LibreOffice/program" \
+  \( -name soffice -o -name soffice.com \) 2>/dev/null | head -1)
+echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
 for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
 ```
+
+`soffice` 가 `~/.local/lo-distro` 아래에서 나오면 2-b 의 `LD_LIBRARY_PATH` 도 걸어야 돈다(없으면 `libgpgmepp.so.6: cannot open shared object file` 로 종료 127).
 
 **python 버전 주의.** `python3` 이 3.6 이나 3.7 인 배포판이 있다(RHEL8/Rocky8 계열의 기본이 3.6.8 이다).
 python-pptx 는 그보다 높은 버전을 요구하므로 `python3` 을 그대로 쓰지 말고 위 스캔에서 고른 인터프리터를 쓴다.

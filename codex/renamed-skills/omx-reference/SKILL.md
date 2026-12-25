@@ -47,13 +47,13 @@ The session model chosen with `/model` drives only the main loop; delegated agen
 
 ### External AI / orchestration
 - `/team N:executor "task"` (`team-exec` worker type: executor, debugger, designer, codex, gemini, antigravity)
-- `omc team N:codex|gemini "..."`
-- `omc ask <claude|codex|gemini|antigravity|grok|cursor>` (skill: `/oh-my-claudecode:ask`)
+- `omc team N:claude|codex|gemini|cursor|grok|antigravity[:role] "..."`
+- `omc ask <claude|codex|gemini|antigravity|grok|cursor|muse>` (skill: `/oh-my-claudecode:ask`)
 - Multi-model synthesis (formerly `/ccg`, removed in 5.0.0): `/oh-my-claudecode:ask codex` + `/oh-my-claudecode:ask antigravity`, then synthesize, or `/team`
 
 ### OMC CLI (OMC 5)
 - `omc ralph verify [--write-baseline] [--session <id>]` — feedback baseline and gate that `ralph` runs itself; the global CLI must match the plugin (a 4.x CLI lacks it, and `ralph` then stops)
-- `omc ultragoal create-goals|complete-goals|checkpoint|record-review-blockers|status` — durable multi-goal ledger under `.omc/ultragoal/`
+- `omc ultragoal create-goals|complete-goals|add-goal|checkpoint|record-review-blockers|record-user-blocker|status|list-plans` — durable multi-goal ledger under `.omc/ultragoal/`
 
 ### OMC state
 - `state_read`, `state_write`, `state_clear`, `state_list_active`, `state_get_status`, `state_migrate_non_git`
@@ -67,7 +67,7 @@ The session model chosen with `/model` drives only the main loop; delegated agen
 - Claude Code 2.1.178+ removed native `TeamCreate`/`TeamDelete`. With `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` each session has one implicit team: spawn teammates directly with the Agent/Task tool (`name="worker-N"`) and coordinate through `SendMessage` and the shared task list (`TaskCreate`, `TaskList`, `TaskGet`, `TaskUpdate`)
 
 ### Notepad
-- `notepad_read`, `notepad_write_priority`, `notepad_write_working`, `notepad_write_manual`
+- `notepad_read`, `notepad_write_priority`, `notepad_write_working`, `notepad_write_manual`, `notepad_prune`, `notepad_stats`
 
 ### Project memory
 - `project_memory_read`, `project_memory_write`, `project_memory_add_note`, `project_memory_add_directive`
@@ -75,7 +75,7 @@ The session model chosen with `/model` drives only the main loop; delegated agen
 ### Code intelligence
 - LSP: `lsp_hover`, `lsp_goto_definition`, `lsp_find_references`, `lsp_diagnostics`, and related helpers
 - AST: `ast_grep_search`, `ast_grep_replace`
-- Utility: `python_repl`
+- Utility: `python_repl`, `deepinit_manifest`, `list_omc_skills`, `load_omc_skills_local`, `load_omc_skills_global`
 
 ## Skills Registry
 

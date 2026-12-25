@@ -47,16 +47,17 @@ jobs:
         run: node scripts/smoke-test.js
       - name: version sync (SoT drift guard — plugin.json == package.json == marketplace.json)
         run: node scripts/sync-version.js --check
-      - name: unit suites (every *.test.mjs — enumerated by find, not by hand)
+      - name: unit suites (fast group - every *.test.mjs not in scripts/slow-tests.txt)
         run: |
           set -e
           # 손으로 나열하면 드리프트한다. 이 자리에 4개만 적혀 있어서 8개가 CI 밖이었다
           # (bin/ 2 · hooks/telemetry-* 2 · hooks/update-* 3 · azure-adapter 1).
           # 셸 글롭(skills/*/*.test.mjs)도 답이 아니다 — 한 단계만 훑어 skills/*/references/
-          # 하위를 놓친다. RELEASING.md 의 검증 명령이 같은 이유로 같은 형태를 쓴다.
-          files=$(find . -name '*.test.mjs' -not -path '*/node_modules/*')
-          # find 가 빈 결과를 내면 node --test 가 자체 탐색으로 넘어가 조용히 초록이 된다.
-          [ -n "$files" ] || { echo "no *.test.mjs found — the find pattern broke"; exit 1; }
+          # 하위를 놓친다. RELEASING.md 의 검증 명령과 같은 스크립트가 파일을 고른다.
+          # 느린 묶음(두 persona 스킬의 브라우저 시험)은 Node 22 이상이 필요해 이 잡(Node 20)에서 돌리지 않는다.
+          files=$(node scripts/test-files.mjs fast)
+          # 빈 답이면 node --test 가 자체 탐색으로 넘어가 조용히 초록이 된다.
+          [ -n "$files" ] || { echo "no fast test files - scripts/test-files.mjs broke"; exit 1; }
           echo "$files"
           node --test $files
           # 로컬 실측(node 20.20.2, 이 잡과 같은 메이저, pwsh 7 이 PATH 에 있을 때): 636 tests / 630 pass / 0 fail / 6 skip.

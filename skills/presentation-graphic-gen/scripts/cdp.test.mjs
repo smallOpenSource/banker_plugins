@@ -47,6 +47,14 @@ test('snap Chromium: the profile always goes under ~/snap/chromium/common (a fol
   assert.equal(snapCanRead(join(base, 'pgg-chrome-x', 'Default'), home), true);
 });
 
+test('Linux: a temp folder whose path leaves no room for the socket of the browser is not used, /tmp is', { skip: process.platform === 'win32' && 'POSIX only: Windows has no /tmp' }, () => {
+  const at = (tmp, platform) => scratchBase(false, TMP, { tmp, platform }), long = `/${'x'.repeat(62)}`;
+  assert.equal(at(long, 'linux'), '/tmp');
+  assert.equal(at(`/${'\uac00'.repeat(21)}`, 'linux'), '/tmp', 'the room is counted in bytes');
+  assert.equal(at(long.slice(1), 'linux'), long.slice(1), '62 bytes are not too many');
+  for (const platform of ['darwin', 'win32']) assert.equal(at(long, platform), long, platform);
+});
+
 test('snap Chromium can read non-hidden folders under home only; anything else fails with a sentence that names CHROME', () => {
   const home = join(TMP, 'home');
   assert.equal(snapCanRead(join(home, 'talks', 'deck.html'), home), true);
@@ -158,6 +166,30 @@ setInterval(() => {}, 1000);
     }
   });
 }
+
+test('a browser that breaks down while it starts: the reason names the signal, at once', { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
+  const exe = join(TMP, 'broken-browser');
+  const breaksBy = (signal) => writeFileSync(exe, `#!/bin/sh\nkill -${signal} $$\n`, { mode: 0o755 });
+  breaksBy('ABRT');
+  await assert.rejects(launch({ browser: exe }), /browser did not start: \S+ \(Browser\.getVersion: the browser exited \(SIGABRT\)\)/);
+  // timed without a core dump: Linux lets systemd-coredump finish before it tells of the exit, 3 s each on a busy PC
+  breaksBy('KILL');
+  const from = Date.now();
+  for (let i = 0; i < 5; i++) await assert.rejects(launch({ browser: exe }), /browser did not start: \S+ \(Browser\.getVersion: the browser exited \(SIGKILL\)\)/);
+  assert.ok(Date.now() - from < 10000, `took ${Date.now() - from} ms`);
+});
+
+test('Linux: when /tmp cannot be used either, the reason names the long path', { skip: process.platform !== 'linux' && 'Linux only' }, () => {
+  const exe = join(TMP, 'stops-at-once'), temp = join(TMP, 'y'.repeat(80));
+  mkdirSync(temp);
+  writeFileSync(exe, '#!/bin/sh\nkill -ABRT $$\n', { mode: 0o755 });
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+fs.accessSync = (p) => { throw new Error(p); }; syncBuiltinESMExports();
+const { launch } = await import(${JSON.stringify(pathToFileURL(join(SKILL, 'scripts', 'cdp.mjs')).href)});
+await launch({ browser: ${JSON.stringify(exe)} }).catch((e) => console.log(e.message));`], { encoding: 'utf8', env: { ...process.env, TMPDIR: temp } });
+  assert.match(r.stdout, /exited \(SIGABRT\); the path of the temp folder has more than 62 bytes, set TMPDIR to a shorter one\)/, r.stderr);
+  assert.deepEqual(readdirSync(temp), []);
+});
 
 // The same signals before the browser has answered, and folders of scratchDir other than a profile. Each program gets its
 // own temp folder, which must be empty in the end. The browser stand-in never answers and writes its pid to $STARTED.
@@ -308,7 +340,34 @@ describe('launch over the pipe', { skip: SKIP }, () => {
     assert.deepEqual(['SIGINT', 'SIGTERM', 'SIGHUP', 'exit'].map((e) => process.listenerCount(e)), before);
   });
 
-  test('a program that is not a browser fails to start with the reason (no 20 s wait when it exits)', async () => {
+  // the browser keeps a socket in its temp folder and stops when the path is too long; ended at once, it leaves that folder
+  test('Linux: with a temp folder of a long path too the browser starts, and nothing stays in it', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
+    for (const name of ['short', 'x'.repeat(80)]) {
+      const temp = join(TMP, name), code = `const { launch } = await import(${CDP_URL}); const b = await launch(); await b.open(null); b.close();`;
+      mkdirSync(temp);
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, CHROME: BROWSER, TMPDIR: temp } });
+      assert.deepEqual([r.status, r.stderr, readdirSync(temp)], [0, '', []], name);
+    }
+  });
+
+  // full Chrome wants a folder for its crash reports there and ends without one (a sandbox, a home that is read only)
+  test('Linux: the browser starts where the folder of the settings cannot be written', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
+    const settings = join(TMP, 'settings-is-a-file'), code = `const { launch } = await import(${CDP_URL}); const b = await launch(); await b.open(null); b.close();`;
+    writeFileSync(settings, '');
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, CHROME: BROWSER, XDG_CONFIG_HOME: settings } });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+  });
+
+  // seen on a busy macOS: once in some hundred starts the browser hangs without a word, and the next one starts
+  test('a browser that says nothing is ended and started once more', { skip: process.platform === 'win32' && 'POSIX only: the stand-in is a script', timeout: 120000 }, async () => {
+    const stand = join(TMP, 'hangs-first.sh'), first = join(TMP, 'first-pid');
+    writeFileSync(stand, `#!/bin/sh\nif [ -e "${first}" ]; then exec "${BROWSER}" "$@"; fi\necho $$ > "${first}"\nexec sleep 300\n`, { mode: 0o755 });
+    const b2 = await launch({ browser: stand });
+    try { assert.equal(await (await b2.open(null)).eval('1 + 1'), 2); } finally { b2.close(); }
+    assert.throws(() => process.kill(Number(readFileSync(first, 'utf8')), 0), { code: 'ESRCH' });
+  });
+
+  test('a program that is not a browser fails to start with the reason (no 60 s wait when it exits)', async () => {
     const t0 = Date.now();
     await assert.rejects(launch({ browser: process.execPath }), /browser did not start: \S.* \(Browser\.getVersion: the browser (exited|pipe broke)/i);
     assert.ok(Date.now() - t0 < 15000, `took ${Date.now() - t0} ms`);

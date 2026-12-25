@@ -584,8 +584,8 @@ test("a wrapper that exists but cannot be read is not taken for a missing one", 
   }
 });
 
-// The bundled v4 wrapper (../assets/omc-hud-custom.mjs) as the sample: it already puts the notice
-// last as claude<running>→<latest>, so the block finds nothing to move and only has to come and go cleanly.
+// The bundled v4 wrapper (../assets/omc-hud-custom.mjs) as the sample: it leaves the notice out, so the
+// block finds nothing to move and only has to come and go cleanly.
 const V4 = readFileSync(new URL("../assets/omc-hud-custom.mjs", import.meta.url), "utf8");
 // Stands in for omc-hud.mjs next to the wrapper, printing OMC 5.7.4's two lines and a hint below.
 const V4_OMC = [
@@ -594,7 +594,7 @@ const V4_OMC = [
   "[!] claude 2.1.302 - paste: ! claude update",
   "",
 ].join("\n");
-const V4_LINE = "Op5.5/high|se:0.7h|ctx:12%|🤖1|🔧14|⚡3|/work|main|claude2.1.300→2.1.302";
+const V4_LINE = "Op5.5/high|se:0.7h|ctx:12%|🤖1|🔧14|⚡3|/work|main";
 
 function setupV4(text = V4) {
   const c = setup(text);
@@ -645,15 +645,17 @@ test("BOM 으로 시작하는 첨부 래퍼도 on, off 하고 BOM 을 지킴", (
   assert.equal(readFileSync(c.hudFile, "utf8"), BOM + V4);
 });
 
-test("첨부 래퍼에 블록이 있어도 출력이 같고 갱신 안내는 한 번", () => {
+test("첨부 래퍼에 블록이 있어도 출력이 같고 갱신 안내는 없음. on 이 그렇다고 말함", () => {
   const c = setupV4();
   const before = renderV4(c);
   assert.equal(before.split("\n")[0], V4_LINE);
-  assert.equal(turnOn(c).ok, true);
+  const on = turnOn(c);
+  assert.equal(on.ok, true);
+  assert.match(on.message, /이 래퍼는 Claude Code 갱신 안내를 보이지 않으므로/);
+  assert.doesNotMatch(on.message, /맨 끝에 표시됩니다/);
   const after = renderV4(c);
   assert.equal(after, before);
-  assert.doesNotMatch(after, /\[Claude#/);
-  assert.equal(after.split("claude2.1.300→2.1.302").length - 1, 1);
+  assert.doesNotMatch(after, /claude|2\.1\.30/i);
 });
 
 test("payload-mon on, claude-update-last on 뒤 둘 다 off 하면 첨부 래퍼와 바이트로 같음", () => {

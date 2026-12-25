@@ -9,7 +9,10 @@
  * When a newer Claude Code is out, OMC's HUD prints "[Claude#<running>] -> <latest>
  * claude update" on its main line. The omc_hud wrapper lays that line out again in
  * a fixed order: the older wrapper drops segments it does not know, so the notice
- * never shows, and the current one shows them dimmed before the path, mid-line.
+ * never shows, and wrapper v3 shows them dimmed before the path, mid-line. Wrapper
+ * v4 (setup-omc-hud 0.20.0) needs no block, and the one shipped now leaves the
+ * notice out on purpose, so there the block does nothing and `on` says so. What this
+ * script is still for is `off`: taking the block out of a wrapper that has one.
  * The block runs right before the wrapper joins its segments, takes the notice out
  * of wherever it landed and adds it, dimmed, after every other segment. OMC's own
  * hint on the line below ("[!] claude <latest> - paste: ! claude update") is left
@@ -40,6 +43,8 @@ export const BLOCKS =
   /^[ \t]*\/\/ >>> claude-update-last >>>(?:(?!\/\/ >>> claude-update-last >>>)[\s\S])*?\/\/ <<< claude-update-last <<<[ \t]*(?:\r?\n|(?![\s\S]))/gm;
 // The block goes right before the line that joins the segments into the statusline.
 const JOIN_LINE = /^ {2}let result = colored\.join\(SEP\);\r?$/gm;
+// The wrapper that leaves the notice out (../assets/omc-hud-custom.mjs).
+const HIDES_NOTICE = /^ *if \(UPDATE_NOTICE\.test\(s\)\) continue;\r?$/m;
 // What the block reads at that line, all in the wrapper's own scope there.
 const NAMES = [/\bconst segs\b/, /\bconst colored\b/, /\bconst stripAnsi\b/, /\bconst A = /];
 
@@ -187,7 +192,9 @@ export function turnOn(opts = {}) {
   if (inPlace(src)) return { ok: true, message: "이미 켜져 있습니다 (변경 없음)." };
   const why = misfit(src);
   if (why) return refusal(why, o.hudFile);
-  const done = "켰습니다. 다음 statusline 갱신부터 Claude Code 갱신 안내가 줄 맨 끝에 표시됩니다.";
+  const done = HIDES_NOTICE.test(src)
+    ? "블록을 넣었습니다. 이 래퍼는 Claude Code 갱신 안내를 보이지 않으므로 표시는 그대로입니다."
+    : "켰습니다. 다음 statusline 갱신부터 Claude Code 갱신 안내가 줄 맨 끝에 표시됩니다.";
   return commit(o.hudFile, src, insertBlock(src.replace(BLOCKS, "")), done);
 }
 

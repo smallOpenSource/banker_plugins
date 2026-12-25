@@ -118,6 +118,19 @@ test('check: 고정 adr.json 은 FAIL 0, 커밋은 git 저장소가 아니라 WA
   assert.deepEqual(check(project({ adr: null })).lines.slice(-1), ['adr 근거 없음 0칸, 미검증 0, 구현 못 함 0, 참조 없는 서술 0'], 'adr.json 이 없어도 0 으로');
 });
 
+test('Node 16.7 에 없는 내장 함수(Object.hasOwn, findLastIndex)가 없어도 check 와 static 이 같은 결과를 냄', T, () => {
+  const ctx = project();
+  const old = (...args) => {
+    const code = `delete Object.hasOwn; delete Array.prototype.findLastIndex; process.argv.splice(1, 0, ${JSON.stringify(CLI)}); import(${JSON.stringify(pathToFileURL(CLI).href)});`;
+    const r = spawnSync(process.execPath, ['-e', code, '--', ...args], { cwd: ctx.project, env: ENV, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  assert.deepEqual(old('check'), cli(['check'], ctx.project));
+  const file = path.join(ctx.project, 'old.html'), r = old('static', file);
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.doesNotMatch(r.err + fs.readFileSync(file, 'utf8'), /is not a function/);
+});
+
 test('주장에는 증거: 구현됨 기능의 증명, 검증한 모듈의 evidence 가 gap 뿐이거나 참조 0개면 FAIL 과 벗어나는 길', T, () => {
   const cases = [
     [(a) => (a.project.verification[1].evidence = [{ gap: '시험 안 돌림' }]), 'FAIL adr.json project.verification[1].evidence 증거 없음: 확인된 검증 증거가 없음(FAIL, WARN 없이 확인된 참조 0개). 증거를 지어내지 말고 그 모듈을 미검증으로 옮김: status "unverified" 와 why(사유)'],

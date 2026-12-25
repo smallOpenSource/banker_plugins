@@ -126,7 +126,7 @@ test("containers: a local Rocky image passes, the screen table equals summary.md
   const tableOf = (s) => s.split("\n").filter((l) => l.startsWith("|"));
   assert.deepEqual(tableOf(r.stdout), tableOf(md));
   assert.match(md, /브라우저 묶음 요청 안 됨/);
-  assert.equal(r.stdout.split("\n")[0], "pass 1, fail 0, unverified 0, unsupported 0");
+  assert.equal(r.stdout.split("\n")[0], "pass 1, fail 0, unverified 0");
 });
 
 test("containers: exit 3 is fail(exit-3), an image not here is needs-image (not pulled), a missing command is needs-tool", async (t) => {

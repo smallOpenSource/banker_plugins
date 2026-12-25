@@ -112,9 +112,9 @@ node -v
 **위 경로가 모두 막히면(권한 없음·미러 문제 등) → `setup-node` 스킬로 위임한다.**
 
 ## 2. ffmpeg 확보
-hyperframes 렌더러(headless Chrome 캡처 + ffmpeg 인코딩)가 요구하는 `ffmpeg` 실행 파일을 확보한다.
-1순위는 시스템 패키지, 2순위(권한 없음, 저장소 미제공)는 프로젝트-로컬 `ffmpeg-static` npm 폴백이다.
-오프라인이면 `ffmpeg-static` 도 받을 수 없다(npm 설치에 네트워크가 필요하다). 미리 받아 둔 ffmpeg 실행 파일의 절대 경로를 `export FFMPEG_PATH=<절대 경로>` 로 준다.
+hyperframes 렌더러(headless Chrome 캡처 + ffmpeg 인코딩)가 요구하는 `ffmpeg` 와 `ffprobe` 실행 파일을 확보한다. 시스템 패키지에는 둘 다 들어 있다.
+1순위는 시스템 패키지, 2순위(권한 없음, 저장소 미제공)는 프로젝트-로컬 npm 폴백(`ffmpeg-static` 과 `@ffprobe-installer/ffprobe`)이다.
+오프라인이면 `ffmpeg-static` 도 받을 수 없다(npm 설치에 네트워크가 필요하다). 미리 받아 둔 ffmpeg 실행 파일의 절대 경로를 `export HYPERFRAMES_FFMPEG_PATH=<절대 경로>` 로, ffprobe 는 `export HYPERFRAMES_FFPROBE_PATH=<절대 경로>` 로 준다.
 
 **★ banker 플러그인 자체(스킬 파일·npm 패키지 배포물)에는 ffmpeg 바이너리를 절대 번들하지 않는다.** 아래 폴백은 사용자 프로젝트의 `node_modules` 에만 설치된다.
 
@@ -147,11 +147,14 @@ ffmpeg -version
 
 ### 폴백 — project-local `ffmpeg-static` (시스템 패키지 설치가 불가할 때만)
 ```bash
-npm install --no-save ffmpeg-static
-export FFMPEG_PATH="$(node -e "console.log(require('ffmpeg-static'))")"
-"$FFMPEG_PATH" -version | head -1
+npm install --no-save ffmpeg-static @ffprobe-installer/ffprobe
+export HYPERFRAMES_FFMPEG_PATH="$(node -e "console.log(require('ffmpeg-static'))")"
+export HYPERFRAMES_FFPROBE_PATH="$(node -e "console.log(require('@ffprobe-installer/ffprobe').path)")"
+"$HYPERFRAMES_FFMPEG_PATH" -version | head -1
+"$HYPERFRAMES_FFPROBE_PATH" -version | head -1
 ```
 - `--no-save`: 전역이 아니라 **현재 프로젝트의 `node_modules`** 에만 받는다 — 사용자 워크스페이스 소관이며 banker 플러그인 소관이 아니다.
+- hyperframes 0.8.216 은 `FFMPEG_PATH` 를 읽지 않고, ffprobe 가 없으면 `render` 가 `FFprobe not found` 로 종료 1 이다(Windows 실측 2026-12-25). `ffmpeg-static` 에는 ffprobe 가 없어 둘을 함께 받는다.
 - hyperframes 가 이 바이너리를 인식하는지는 §3 의 `doctor` 로 확인한다.
 - 재강조: 이 폴백은 사용자 프로젝트에 설치되는 npm 의존성일 뿐, banker 플러그인 저장소(`skills/`)나 배포 아티팩트에는 어떤 ffmpeg 바이너리도 포함되지 않는다.
 
@@ -182,8 +185,11 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
   | `snapshot`, `check` | 위 환경 변수, `~/.cache/hyperframes/chrome` 의 headless shell, `~/.cache/puppeteer/chrome-headless-shell`, **설치된 전체판 Chrome**, 내려받기 |
   | `render`, `browser ensure` | 위 환경 변수, `~/.cache/hyperframes/chrome` 의 headless shell, 내려받기 |
 
-- 오프라인이면 `browser ensure` 는 받지 못하고 실패한다. 미리 받아 둔 `chrome-headless-shell.exe` 의 절대 경로를 `HYPERFRAMES_BROWSER_PATH` 로 준다. 그것도 없으면 "오프라인이라 chrome-headless-shell 을 마련하지 못함" 으로 보고하고 스냅숏으로 넘어가지 않는다.
-- hyperframes 를 Windows 에서 돌려 4625 를 재지는 않았다. 근거는 위 코드와 Playwright 로 Chromium 156 을 띄운 Windows 실측(전체판 한 번에 1건, headless shell 0건)이다.
+- 오프라인이면 `browser ensure` 는 `Failed to install chrome-headless-shell` 과 종료 1 로 바로 끝난다(Windows 에서 연결을 막고 실측). 그 뒤 `browser path` 는 종료 0 으로 전체판 `chrome.exe` 를 내므로 종료 코드만 보지 않는다. 내려받기는 `HTTPS_PROXY` 를 따르지 않는다(Linux 실측). 미리 받아 둔 `chrome-headless-shell.exe` 의 절대 경로를 `HYPERFRAMES_BROWSER_PATH` 로 준다. 그것도 없으면 "오프라인이라 chrome-headless-shell 을 마련하지 못함" 으로 보고하고 스냅숏으로 넘어가지 않는다.
+- Windows 실측(2026-12-24, hyperframes 0.8.216, Chrome 154, headless shell 없음, SSH 세션): `snapshot` 1회에 4625 가 3건 늘었다. hyperframes 가 그 한 번에 전체판 Chrome 을 세 번(GPU 확인, 캡처, 시작 진단) 새 프로필로 띄운다.
+  - 잠금 한도가 10회면 이런 스냅숏 네 번으로 계정이 잠긴다. 실패한 스냅숏을 바로 되풀이하지 않는다.
+  - 그 스냅숏은 `The browser did not finish starting within 30000 ms.` 로 159초 뒤 종료 1 이었다. 세 번 모두 브라우저가 답하지 않아 상한을 다 쓴 시간이다: GPU 확인 120초, 캡처 30초, 시작 진단 8초(0.8.216 코드. 답하지 않는 가짜 브라우저로 Linux 에서 같은 글과 158초를 재현). 전체판 Chrome 이 SSH 세션에서 답하지 않은 까닭은 모른다.
+- Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell` 152.0.7977.30): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
 
 ## 4. 검증 (보고 의무)
 ```bash
@@ -196,7 +202,7 @@ if command -v hyperframes >/dev/null; then hyperframes doctor; else npx hyperfra
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.
-- **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `FFMPEG_PATH` 로).
+- **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로).
 - **ffmpeg 바이너리 미번들 원칙**: `ffmpeg-static` 폴백은 사용자 프로젝트 `node_modules` 한정 — banker 플러그인 배포물에는 절대 포함하지 않는다(라이선스·배포 크기·플랫폼별 바이너리 불일치 회피).
 - **GEMINI_API_KEY 는 선택**: AI 이미지 생성이 필요한 카테고리에서만 쓰이고, 무료 폼 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다 — 이 스킬은 어떤 API 키도 요구하지 않는다.
 - **Windows PATH 충돌**: winget Node 와 nvm-windows 동시 설치 금지(상세는 `setup-node` 함정 참조).

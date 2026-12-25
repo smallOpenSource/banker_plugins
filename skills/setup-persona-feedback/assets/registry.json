@@ -1,0 +1,662 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-22",
+  "licenses": {
+    "cc-by-4.0": "https://creativecommons.org/licenses/by/4.0/",
+    "cc-by-sa-4.0": "https://creativecommons.org/licenses/by-sa/4.0/"
+  },
+  "editions": {
+    "Korea": {
+      "name": "한국",
+      "language": "ko",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Korea",
+      "sha": "ada0f5b53a38bb5a30cce09358adde883c1ab63a",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Korea, CC BY 4.0",
+      "minAge": 19,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "province"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "남자",
+        "여자"
+      ],
+      "nonWorker": {
+        "pattern": "무직|전직|구직",
+        "label": "무직, 구직 중"
+      },
+      "caveats": [],
+      "notices": [
+        "데이터 카드에 적힌 상위 출처: 국가데이터처 KOSIS, 대법원, 국민건강보험공단 '국민건강보험공단_건강검진정보_20241231'(공공누리 제0유형), 한국농촌경제연구원 '2024년 식품소비행태조사 결과발표대회논문 자료집'(공공누리 제4유형), NAVER Cloud"
+      ]
+    },
+    "USA": {
+      "name": "미국",
+      "language": "en",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-USA",
+      "sha": "5b4cd35ab46490c1da1bd2b5a2324d6f871be180",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-USA, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "state"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "nonWorker": {
+        "pattern": "^(not_in_workforce|no_occupation)$",
+        "label": "비경제활동, 직업 없음"
+      },
+      "caveats": [
+        "0세부터 있어 18세 미만은 뽑지 않음"
+      ],
+      "notices": []
+    },
+    "Japan": {
+      "name": "일본",
+      "language": "ja",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Japan",
+      "sha": "f1f37019d8497143c507b3deb547e65646de2ab7",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Japan, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "prefecture"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "女",
+        "男"
+      ],
+      "nonWorker": {
+        "pattern": "引退|離職|学生",
+        "label": "은퇴, 이직 뒤 구직 중, 학생"
+      },
+      "caveats": [
+        "occupation 은 직업이 아니라 업종과 기업 규모라서 직무 이름으로는 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "India": {
+      "name": "인도",
+      "language": "en",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-India",
+      "sha": "adefeefcc0fc3f85726d20bed0e4ed8d66372a54",
+      "config": "default",
+      "split": "en_IN",
+      "splits": [
+        "en_IN",
+        "hi_Deva_IN",
+        "hi_Latn_IN"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-India, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "state"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "sexesBySplit": {
+        "hi_Deva_IN": [
+          "महिला",
+          "पुरुष"
+        ],
+        "hi_Latn_IN": [
+          "Mahila",
+          "Purush"
+        ]
+      },
+      "nonWorker": null,
+      "caveats": [
+        "언어가 다른 분할 3개 가운데 하나만 고름. 기본은 영어(en_IN)"
+      ],
+      "notices": []
+    },
+    "Singapore": {
+      "name": "싱가포르",
+      "language": "en",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Singapore",
+      "sha": "a3994709410410f834bd949d643d3f2796908969",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Singapore, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "planning_area"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "occupation 이 직종 대분류 14개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "Brazil": {
+      "name": "브라질",
+      "language": "pt",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Brazil",
+      "sha": "441be2bd83a829020452ba9242efd31d212ae602",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Brazil, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "state"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Feminino",
+        "Masculino"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "occupation 이 직종 대분류 11개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "France": {
+      "name": "프랑스",
+      "language": "fr",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-France",
+      "sha": "ca99b66bb9cd7bc5dc6e5bef0f77ed7bfc443715",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-France, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "departement"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Femme",
+        "Homme"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "occupation 이 직종 대분류 8개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "Germany": {
+      "name": "독일",
+      "language": "de",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Germany",
+      "sha": "dc3131fdb38b558830cb38fbffc1dd08a482bc7b",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Germany, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "bundesland"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Männlich",
+        "Weiblich"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "같은 직업도 남성형과 여성형 이름이 따로 있으므로 둘 다 고름"
+      ],
+      "notices": []
+    },
+    "UK": {
+      "name": "영국",
+      "language": "en",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-UK",
+      "sha": "0bb75b1469b90795eb56fa8a64927dac77dd0a11",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-UK, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "region"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "occupation 은 직업 분류 번호가 붙은 중분류",
+        "표본을 다시 배포하면 데이터 카드의 상위 통계 출처 고지(Open Government Licence v3.0)도 함께 적음"
+      ],
+      "notices": [
+        "데이터 카드의 상위 통계 고지(Open Government Licence v3.0, https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/): Source: Office for National Statistics licensed under the Open Government Licence v.3.0. © Crown copyright. Data supplied by National Records of Scotland. Source: NISRA: Website: www.nisra.gov.uk. Contains OS data © Crown copyright and database right 2024. Contains Royal Mail data © Royal Mail copyright and database right 2024.",
+        "데이터 카드의 그 밖의 상위 출처: Central Statistics Office, Ireland(CC BY 4.0), Rentfrow, Jokela, Lamb(2015) doi:10.1371/journal.pone.0122245(CC BY 4.0), 다른 Nemotron-Personas 데이터셋(NVIDIA, CC BY 4.0), Companies House: People with Significant Control data, US Social Security Administration(public domain)"
+      ]
+    },
+    "Belgium": {
+      "name": "벨기에",
+      "language": "en",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Belgium",
+      "sha": "b13368c38c5667c9b8b035accaf0d2b3298b38b3",
+      "config": "default",
+      "split": "en_BE",
+      "splits": [
+        "nl_BE",
+        "fr_BE",
+        "de_BE",
+        "en_BE"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Belgium, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "region"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "sexesBySplit": {
+        "nl_BE": [
+          "Vrouw",
+          "Man"
+        ],
+        "fr_BE": [
+          "Femme",
+          "Homme"
+        ],
+        "de_BE": [
+          "Frau",
+          "Mann"
+        ]
+      },
+      "nonWorker": null,
+      "caveats": [
+        "분할 4개는 같은 사람을 다른 언어로 옮긴 것이므로 하나만 사용. 기본은 영어(en_BE)",
+        "occupation 이 직종 대분류 12개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "El-Salvador": {
+      "name": "엘살바도르",
+      "language": "es",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-El-Salvador",
+      "sha": "68f6a21c17973d6a34ac6354d50a31c1fbcec14f",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-El-Salvador, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "department"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Femenino",
+        "Masculino"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "occupation 이 직업이 아니라 업종"
+      ],
+      "notices": []
+    },
+    "Vietnam": {
+      "name": "베트남",
+      "language": "vi",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Vietnam",
+      "sha": "950724d49b7b41eee7925ae035a2059286c890ff",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Vietnam, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "region"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Nam",
+        "Nữ"
+      ],
+      "nonWorker": null,
+      "caveats": [],
+      "notices": []
+    },
+    "Malaysia": {
+      "name": "말레이시아",
+      "language": "ms",
+      "optional": false,
+      "dataset": "nvidia/Nemotron-Personas-Malaysia",
+      "sha": "79a50e90c576493ad8fd406636a85b6696ef1979",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/{split}(-\\d+-of-\\d+)?\\.parquet$",
+      "codec": "ZSTD",
+      "license": "cc-by-4.0",
+      "attribution": "NVIDIA, Nemotron-Personas-Malaysia, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "uuid",
+        "sex": "sex",
+        "age": "age",
+        "occupation": "occupation",
+        "education": "education_level",
+        "region": "state"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "skills_and_expertise_list",
+        "career_goals_and_ambitions"
+      ],
+      "sexes": [
+        "Lelaki",
+        "Perempuan"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "ZSTD 압축이라 Node 22.15 이상 필요",
+        "occupation 이 직종 대분류 11개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": []
+    },
+    "Mexico": {
+      "name": "멕시코",
+      "language": "es",
+      "optional": true,
+      "dataset": "Danielbrdz/Barcenas-Personas-Mexico",
+      "sha": "a63723c196c71c290bf7d69164cfd3a18e299a31",
+      "config": "default",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^data/cve_ent=\\d+/personas_\\d+\\.parquet$",
+      "codec": "SNAPPY",
+      "license": "cc-by-sa-4.0",
+      "attribution": "Danielbrdz, Barcenas-Personas-Mexico, CC BY-SA 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "persona_id",
+        "sex": "sexo",
+        "age": "edad",
+        "occupation": "ocupacion_sinco",
+        "education": "nivel_educativo",
+        "region": "nom_ent"
+      },
+      "text": [
+        "persona",
+        "professional_persona",
+        "financial_and_digital_persona",
+        "cultural_background"
+      ],
+      "sexes": [
+        "hombre",
+        "mujer"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "0세부터 있어 18세 미만은 뽑지 않음",
+        "CC BY-SA 4.0 이므로 옮겨 쓴 결과물도 같은 조건으로 배포해야 함을 알림",
+        "파일이 주마다 나뉘어 있어 적게 읽으면 일부 주의 사람만 뽑힘",
+        "occupation 이 직종 대분류 10개뿐이라 세부 직업은 고를 수 없음"
+      ],
+      "notices": [
+        "CC BY-SA 4.0: 이 자료를 옮겨 쓴 결과물을 배포할 때는 같은 조건(CC BY-SA 4.0)으로 배포"
+      ]
+    },
+    "Spain": {
+      "name": "스페인",
+      "language": "es",
+      "optional": true,
+      "dataset": "apol/spain-reference-personas-frontier",
+      "sha": "0f4ef831c175a7c97a007cb647337aa189873a3d",
+      "config": "persona_core",
+      "split": "train",
+      "splits": [
+        "train"
+      ],
+      "files": "^persona_core\\.parquet$",
+      "codec": "UNCOMPRESSED",
+      "license": "cc-by-4.0",
+      "attribution": "apol, spain-reference-personas-frontier, CC BY 4.0",
+      "minAge": 18,
+      "columns": {
+        "uuid": "synthetic_person_id",
+        "sex": "gender",
+        "age": "age",
+        "occupation": "occupation_class",
+        "education": "education",
+        "region": "region"
+      },
+      "text": [
+        "device_access",
+        "internet_intensity",
+        "platform_mix",
+        "decision_style",
+        "spanish_proficiency",
+        "household_type",
+        "caregiving_role"
+      ],
+      "sexes": [
+        "Female",
+        "Male"
+      ],
+      "nonWorker": null,
+      "caveats": [
+        "25~34세가 실제보다 많고 45~54세가 적음(데이터 카드 기준 최대 4.16%p)",
+        "문장으로 된 소개가 없고 항목 값만 있음",
+        "성별 Other 는 균등 할당 칸이 없어 뽑히지 않음"
+      ],
+      "notices": []
+    }
+  }
+}

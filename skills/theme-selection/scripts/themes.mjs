@@ -500,9 +500,13 @@ function designFiles(full) {
     .filter(([, design]) => isFile(design));
 }
 
-export function loadDesignMd(path) {
+// `notes` 는 테마를 얻지 못한 까닭을 모읍니다. 색이 없는 DESIGN.md(구조를 적은 문서
+// 등)는 틀린 입력이 아니라서 멈추지 않고 알리기만 합니다.
+export function loadDesignMd(path, notes = []) {
   const out = [];
-  for (const [raw, file] of designFiles(resolve(path))) {
+  const files = designFiles(resolve(path));
+  if (!files.length) notes.push(`--design-md: no DESIGN.md in ${JSON.stringify(path)}`);
+  for (const [raw, file] of files) {
     // 🔴 이름을 NFC 로 맞춥니다. macOS 는 한글 폴더 이름을 흔히 분해형(NFD)으로
     // 두어, 그대로 쓰면 사용자가 친 `--only 쇼핑몰`(NFC)과 맞지 않습니다.
     const slug = raw.normalize("NFC");
@@ -513,7 +517,10 @@ export function loadDesignMd(path) {
         + `${JSON.stringify(slug)} ${SLUG_RULE}`);
     }
     const theme = themeFromDesign(readDesign(file));
-    if (theme === null) continue;
+    if (theme === null) {
+      notes.push(`--design-md: no colors in ${JSON.stringify(file)}; not a theme`);
+      continue;
+    }
     out.push([slug, { label: labelOf(slug), light: theme.light,
                       dark: theme.dark, source: file }]);
   }
@@ -538,15 +545,27 @@ export function loadBundled(file = join(HERE, "..", "assets", "palettes.json")) 
   return { themes, default: data.default, source: data.source };
 }
 
+// 없는 이름은 걸러 버리지 않고 멈춥니다. 오타 하나로 테마가 빠지거나 다른 테마가
+// `:root` 에 들어가도 종료 코드가 0 이면 알 수 없습니다.
+function assertKnown(flag, names, themes) {
+  const missing = names.filter((slug) => !themes.has(slug));
+  if (!missing.length) return;
+  throw new Error(`${flag}: no such theme: `
+    + `${missing.map((slug) => JSON.stringify(slug)).join(", ")} (see \`list\`)`);
+}
+
 // 번들 위에 `--design-md` 를 얹습니다. 🔴 뒤가 이기고, 같은 슬러그는 번들을
 // 덮습니다. 그 덮기가 없으면 소비자가 자기 DESIGN.md 로 번들 테마를 고칠 수
 // 없습니다. `bundled` 는 시험이 다른 번들을 넣을 때만 줍니다.
 export function resolveThemes(opts, bundled = loadBundled()) {
   const themes = new Map(bundled.themes);
+  const notes = [];
   for (const path of opts.designMd) {
-    for (const [slug, theme] of loadDesignMd(path)) themes.set(slug, theme);
+    for (const [slug, theme] of loadDesignMd(path, notes)) themes.set(slug, theme);
   }
   assertSlugs(themes.keys());
+  assertKnown("--only", opts.only ?? [], themes);
+  if (opts.default !== null) assertKnown("--default", [opts.default], themes);
   let slugs = [...themes.keys()];
   if (opts.only !== null) {
     const allow = new Set(opts.only);
@@ -558,7 +577,11 @@ export function resolveThemes(opts, bundled = loadBundled()) {
   // 박으면 화면이 색을 통째로 잃습니다.
   let fallback = opts.default === null ? bundled.default : opts.default;
   if (!picked.has(fallback)) fallback = slugs.length ? slugs[0] : null;
-  return { themes: picked, default: fallback, source: bundled.source };
+  if (opts.default !== null && fallback !== null && fallback !== opts.default) {
+    notes.push(`--default ${JSON.stringify(opts.default)} is not in --only;`
+      + ` using ${JSON.stringify(fallback)}`);
+  }
+  return { themes: picked, default: fallback, source: bundled.source, notes };
 }
 
 // 표시명 순서. 고르개가 보여 주는 순서와 `list` 를 같게 둡니다.
@@ -1027,8 +1050,8 @@ const PREFIX = /^[A-Za-z0-9_-]*$/;
 const USAGE = `node scripts/themes.mjs <list|css|json|widget|check> [options]
 
   --design-md PATH    DESIGN.md 를 읽어 테마를 더하거나 덮는다 (여러 번 가능)
-  --only SLUGS        쉼표로 가른 허용 목록
-  --default SLUG      :root 가 들 테마 (기본 superhuman)
+  --only SLUGS        쉼표로 가른 허용 목록 (없는 이름이 있으면 종료 코드 2)
+  --default SLUG      :root 가 들 테마 (기본 superhuman, 없는 이름이면 종료 코드 2)
   --prefix STR        변수 이름 앞에 붙는다 (영문, 숫자, -, _)
   --dark-via MODE     attr | media | class
   --target N          -on-surface 와 accent 의 목표 (기본 3.0)
@@ -1219,6 +1242,8 @@ function resolveOrNull(opts) {
     process.stderr.write("no themes left after --only\n");
     return null;
   }
+  // 표준출력은 산출물이라 알림은 표준오류로 냅니다.
+  for (const note of resolved.notes) process.stderr.write(`notice: ${note}\n`);
   return resolved;
 }
 

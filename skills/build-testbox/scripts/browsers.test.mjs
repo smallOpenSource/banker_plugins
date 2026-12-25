@@ -186,6 +186,15 @@ test("the profiles of a child that ended without cleaning up go with the folder 
   assert.equal(temps.size, 0);
 });
 
+test("run --os none on the host never starts a container engine (a slow or broken docker cannot hold it up)", () => {
+  const fake = fakeBin(["docker", "podman"]);
+  const argv = [TESTBOX, "run", "--url", "http://127.0.0.1:9/", "--os", "none", "--devices", "Desktop Chrome", "--playwright-dir", stuckPlaywright("crash"), "--out", tempDir(), "--json"];
+  const r = spawnSync(process.execPath, argv, { env: fakeEnv(fake), encoding: "utf8" });
+  assert.equal(r.status, 4, r.stderr);
+  assert.deepEqual(calls(fake), []);
+  assert.ok(JSON.parse(r.stdout).notes.includes("컨테이너 묶음 요청 안 됨(--os none)"));
+});
+
 test("SIGTERM during a run removes the profiles of its browser child", { skip: process.platform === "win32" && "Windows: 프로세스에 SIGTERM 을 보낼 수 없음(OS 고유)", timeout: 60000 }, async () => {
   const temp = tempDir();
   const argv = [TESTBOX, "run", "--url", "http://127.0.0.1:9/", "--os", "none", "--devices", "Desktop Chrome", "--playwright-dir", stuckPlaywright("hang"), "--out", tempDir()];

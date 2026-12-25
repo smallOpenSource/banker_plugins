@@ -1,0 +1,26 @@
+:root { --ink: #22301f; --soft: #7d8a78; --paper: #f4f7f0; --line: #d9e2d2; --main: #3f6b2b; --warn: #9c3a12; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+#app { max-width: 480px; min-height: 100vh; margin: 0 auto; padding: 0 16px 88px; background: #fff; }
+button { font: inherit; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--main); outline-offset: 2px; }
+.top { display: flex; align-items: center; gap: 10px; height: 56px; }
+.top img { width: 26px; height: 26px; }
+.top h1 { flex: 1; margin: 0; font-size: 18px; }
+.top button { border: 0; background: none; color: var(--main); min-height: 32px; }
+.card { display: block; width: 100%; margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; }
+.card b { display: block; }
+.card small { color: var(--soft); }
+.wide { width: 100%; min-height: 44px; border: 0; border-radius: 10px; background: var(--main); color: #fff; }
+.plain { width: 100%; min-height: 32px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.field { display: block; margin: 0 0 12px; }
+.field input { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.error { min-height: 20px; margin: 0 0 8px; color: var(--warn); font-size: 12px; }
+.chips { display: flex; gap: 6px; margin: 0 0 12px; }
+.chips button { min-height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; font-size: 12px; }
+.chips button[aria-pressed="true"] { background: var(--main); color: #fff; }
+.empty { padding: 48px 0; text-align: center; color: var(--soft); }
+.bar { position: fixed; left: 50%; bottom: 0; display: flex; width: 100%; max-width: 480px; transform: translateX(-50%); border-top: 1px solid var(--line); background: #fff; }
+.bar a { flex: 1; padding: 14px 0; text-align: center; color: var(--soft); text-decoration: none; }
+.bar a[aria-current="page"] { color: var(--main); font-weight: 700; }
+@media (min-width: 700px) { #app { border-inline: 1px solid var(--line); } }

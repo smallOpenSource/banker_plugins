@@ -60,8 +60,9 @@ async function defaultItems(o, engine, pw) {
 
 export async function planSetup(o) {
   const loaded = await loadPlaywright(o.fromProject, o.playwrightDir);
-  const engine = selectEngine(o.engine, await detectEngines());
   const named = Boolean(o.setupImages || o.playwrightImage || o.browsersGiven);
+  const images = !named || o.setupImages || o.playwrightImage;   // browsers alone need no engine
+  const engine = images ? selectEngine(o.engine, await detectEngines()) : null;
   const items = named ? itemsFromArgs(o, loaded.info && loaded.info.version) : await defaultItems(o, engine, loaded.pw);
   return { items, engine, loaded };
 }

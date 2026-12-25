@@ -1,4 +1,4 @@
-// Test-only helpers for build-testbox: fake executables (an engine, npx, tart) put first on PATH, and a log of the
+// Test-only helpers for build-testbox: fake executables (an engine, npx) put first on PATH, and a log of the
 // calls they got. Each fake is a Node script behind a POSIX sh wrapper and a Windows .cmd wrapper.
 // Not shipped (scripts/ is outside package.json's files), so the npm package, the Codex install copy and the Codex
 // plugin's skills/build-testbox/ never carry it.
@@ -12,8 +12,7 @@ import { delimiter, join } from "node:path";
 //   missing  image inspect fails with "image not known", the rest as ok
 //   denied   every call fails with a permission error (exit 125)
 //   hang     start never ends (a container still running when the run is stopped), the rest as ok
-// npx: exit 0. tart: list prints FAKE_TART_VMS as JSON, exec --help fails when FAKE_MODE is noexec, exec prints
-// "tart ran" and exits FAKE_EXIT (0).
+// npx: exit 0.
 const FAKE_SOURCE = String.raw`
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -43,13 +42,7 @@ function engine() {
   if (mode === "denied") { process.stderr.write("Error: open /run/podman/podman.sock: permission denied\n"); return 125; }
   return (ENGINE[args[0]] || (() => 0))();
 }
-function tart() {
-  if (args[0] === "list") { say(JSON.stringify((process.env.FAKE_TART_VMS || "").split(",").filter(Boolean).map((Name) => ({ Name, Source: "local" })))); return 0; }
-  if (args[0] === "exec" && args[1] === "--help") return mode === "noexec" ? (process.stderr.write("Error: unknown subcommand exec\n"), 64) : 0;
-  if (args[0] === "exec") { say("tart ran " + args.slice(1).join(" ")); return Number(process.env.FAKE_EXIT || 0); }
-  return 0;
-}
-process.exitCode = tool === "tart" ? tart() : tool === "npx" ? 0 : engine();
+process.exitCode = tool === "npx" ? 0 : engine();
 `;
 
 // Temporary folders made here are removed when the test process exits.

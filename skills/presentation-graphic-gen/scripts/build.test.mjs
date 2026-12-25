@@ -41,6 +41,25 @@ const MINI = `# 시험 대본
 ### 9-9
 `;
 
+// Node 22 is the lowest version: an older one is told so in one line, before anything it lacks is called. consensus.mjs,
+// apply-fix.mjs (copies of humanizer's) and cdp.mjs run on Node 16.7 too and have no such check.
+test('an older Node: every command names Node 22 and stops with exit 2, writing nothing', () => {
+  const dir = mkdtempSync(join(TMP, 'oldnode-')), old = join(dir, 'old.cjs'), cwd = join(dir, 'cwd');
+  mkdirSync(cwd);
+  writeFileSync(old, `Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '16.7.0' } });
+    delete Object.hasOwn; delete require('node:zlib').crc32; require('node:module').syncBuiltinESMExports();`);
+  const commands = readdirSync(join(SKILL, 'scripts')).filter((f) => /\.mjs$/.test(f) && !/\.test\.mjs$/.test(f)
+    && /^if \(process\.argv\[1\] /m.test(readFileSync(join(SKILL, 'scripts', f), 'utf8')) && !['consensus.mjs', 'apply-fix.mjs', 'cdp.mjs'].includes(f));
+  assert.ok(commands.length >= 8, `${commands}`);
+  for (const f of commands) {
+    const r = spawnSync(process.execPath, ['--require', old, join(SKILL, 'scripts', f), SAMPLE], { cwd, encoding: 'utf8' });
+    assert.equal(r.status, 2, `${f}: ${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`^${f.slice(0, -4)}: Node 22 or later is needed \\(this is 16\\.7\\.0\\)[^\\n]*\\n$`), f);
+    assert.equal(r.stdout, '', f);
+  }
+  assert.deepEqual(readdirSync(cwd), []);
+});
+
 test('parseScript reads sections, steps, 화면 lines, 말 and keeps stage directions apart', () => {
   const p = parseScript(MINI);
   assert.deepEqual(p.errors, []);

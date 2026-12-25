@@ -142,6 +142,11 @@ test('loadWanPool: scans WAN_<n> entries in numeric order, trims endpoints, skip
   assert.notEqual(pool[0].fp, P.loadWanPool({ WAN_2_ENDPOINT: WAN(2), WAN_2_API_KEY: 'rotated' })[0].fp, 'a rotated key gets a new fingerprint');
 });
 
+test('a Node without fetch: the WAN probe names Node 18 instead of a network failure for every key', async () => {
+  globalThis.fetch = undefined;
+  await assert.rejects(P.probeWanPool({ creds: creds() }), /^Error: Node 18 이상 필요\(지금 \d+\./);
+});
+
 test('classifyWanError: documented codes map to pool actions; HTTP status is the fallback signal', () => {
   const cases = [
     [{ status: 401, code: 'InvalidApiKey' }, 'unusable'],

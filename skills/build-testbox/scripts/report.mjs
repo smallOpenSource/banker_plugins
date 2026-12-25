@@ -3,14 +3,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const STATUSES = ["pass", "fail", "unverified", "unsupported"];
+export const STATUSES = ["pass", "fail", "unverified"];
 
 // Every reason a cell can end with. fail reasons are patterns (exit-<n>, http-<n>, page-error).
 export const UNVERIFIED_REASONS = [
   "needs-playwright", "needs-browser", "needs-image", "needs-engine", "needs-network", "needs-tool",
-  "needs-tart", "needs-vm", "tart-exec-unsupported", "host-deps", "launch-failed", "unknown-device", "timeout", "sandbox",
+  "host-deps", "launch-failed", "unknown-device", "timeout", "sandbox",
 ];
-export const UNSUPPORTED_REASONS = ["apple-sla", "tart-needs-apple-silicon"];
 export const FAIL_REASON = /^(exit-\d+|http-\d+|page-error)$/;
 
 const SANDBOX_HINT = "권한 오류. Codex 는 컨테이너, 브라우저 실행을 sandbox_permissions: \"require_escalated\" 로 승인 요청한 뒤 다시 실행";
@@ -24,16 +23,11 @@ const HINTS = {
   "needs-engine": () => "docker, podman 없음(또는 엔진에 연결 못 함)",
   "needs-network": () => "setup 원천에 닿지 못함",
   "needs-tool": () => "컨테이너 안 명령 없음(종료 127). 이미지에 도구를 넣거나 --cmd 를 바꿈",
-  "needs-tart": () => "Tart 없음(Apple Silicon 의 macOS 13 이상, https://tart.run)",
-  "needs-vm": () => "Tart VM 없음이나 꺼짐. tart clone 으로 받기(약 25GB) 뒤 tart run, --tart-vm <이름>",
-  "tart-exec-unsupported": () => "이 Tart 판에 tart exec 없음. Tart 를 올림",
   "host-deps": () => "브라우저 실행에 필요한 OS 라이브러리 없음. --browser-in-container 사용",
   "launch-failed": () => "실행 실패. 로그 확인",
   "unknown-device": () => "이 Playwright 판에 없는 기기 이름",
   timeout: () => "시간 초과. --timeout 을 늘림",
   sandbox: () => SANDBOX_HINT,
-  "apple-sla": () => "Apple SLA 상 macOS 는 Apple 하드웨어에서만. 비 Apple 호스트는 지원 안 함",
-  "tart-needs-apple-silicon": () => "Tart 는 Apple Silicon(arm64) 전용. 이 macOS 는 Intel 이거나 가상 머신",
 };
 
 export function hintOf(cell) {
@@ -43,20 +37,20 @@ export function hintOf(cell) {
 }
 
 function countOf(cells) {
-  const counts = { pass: 0, fail: 0, unverified: 0, unsupported: 0 };
+  const counts = { pass: 0, fail: 0, unverified: 0 };
   for (const c of cells) counts[c.status] += 1;
   return counts;
 }
 
-// 0 every requested cell passed, 1 a fail, 4 no fail but an unverified or unsupported cell.
+// 0 every requested cell passed, 1 a fail, 4 no fail but an unverified cell.
 export function exitCodeOf(cells) {
   const n = countOf(cells);
   if (n.fail) return 1;
-  if (n.unverified || n.unsupported) return 4;
+  if (n.unverified) return 4;
   return 0;
 }
 
-export const summaryLine = (n) => `pass ${n.pass}, fail ${n.fail}, unverified ${n.unverified}, unsupported ${n.unsupported}`;
+export const summaryLine = (n) => `pass ${n.pass}, fail ${n.fail}, unverified ${n.unverified}`;
 
 const cellText = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
@@ -83,7 +77,7 @@ export function buildResults({ cells, notes, host, startedAt, out }) {
   const done = cells.map((c) => ({ ...c, hint: c.hint ?? hintOf(c) }));
   return {
     tool: "build-testbox",
-    schema: 1,
+    schema: 2,
     startedAt,
     endedAt: new Date().toISOString(),
     out,

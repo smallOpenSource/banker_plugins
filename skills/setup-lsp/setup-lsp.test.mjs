@@ -1,0 +1,213 @@
+// setup-lsp 의 브리지 고침 블록(SKILL.md 6절)을 그대로 뽑아 임시 홈의 브리지에 돌린다. 내려받지 않는다.
+// 실행: node --test skills/setup-lsp/setup-lsp.test.mjs
+// 브리지 자리는 lsp-mcp(커밋 aaa98e7)의 해당 줄만 옮긴 것이다. 실제 언어 서버로 심볼과 진단까지 보는 확인은 여기서 하지 않는다.
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, test } from "node:test";
+import { findPython, needPython } from "../../scripts/test-fixtures/find-python.mjs";
+import { pwshEnv } from "../../scripts/test-fixtures/pwsh-env.mjs";
+
+const WIN = process.platform === "win32";
+const EXT = WIN ? ".cmd" : "";
+const python = findPython("import sys; sys.exit(sys.version_info < (3, 6))", "3.6 이상");
+const pyBin = python.bin && spawnSync(python.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+const root = mkdtempSync(join(tmpdir(), "banker-setup-lsp-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+const CLIENT = `            "capabilities": {
+                "workspace": {
+                    "workspaceFolders": True,
+                    "configuration": True,
+                },
+            },
+`;
+const CONFIG = `[servers.typescript]
+command = "typescript-language-server"
+args = ["--stdio"]
+file_extensions = ["ts", "tsx", "js", "jsx", "mjs", "cjs"]
+`;
+
+const SKILL = readFileSync(fileURLToPath(new URL("SKILL.md", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+// 6절의 파이썬 블록(heredoc 안쪽)
+function fixScript() {
+  const found = [...SKILL.matchAll(/<< 'PY'[^\n]*\n([\s\S]*?)\nPY\n/g)].map((m) => m[1]).filter((b) => b.includes("executeCommand"));
+  assert.equal(found.length, 1, "브리지 고침 블록이 하나 있어야 함");
+  return found[0];
+}
+
+function bridge(name, { client = CLIENT, config = CONFIG, servers = ["vtsls"] } = {}) {
+  const home = join(root, name);
+  const src = join(home, ".local", "src", "lsp-mcp");
+  const bin = join(home, "bin");
+  for (const d of [join(src, "src", "codex_lsp_bridge"), join(src, "config"), bin]) mkdirSync(d, { recursive: true });
+  const files = { client: join(src, "src", "codex_lsp_bridge", "lsp_client.py"), config: join(src, "config", "default.toml") };
+  writeFileSync(files.client, client);
+  writeFileSync(files.config, config);
+  for (const s of servers) {
+    writeFileSync(join(bin, s + EXT), WIN ? "@echo off\r\n" : "#!/bin/sh\n");
+    if (!WIN) chmodSync(join(bin, s), 0o755);
+  }
+  const run = () => spawnSync(pyBin, ["-"], {
+    cwd: home, input: fixScript(), encoding: "utf8",
+    env: { ...process.env, HOME: home, USERPROFILE: home, PATH: [bin, ...(WIN ? [join(process.env.SystemRoot, "System32")] : [])].join(delimiter) },
+  });
+  const read = () => ({ client: readFileSync(files.client, "utf8").replace(/\r\n/g, "\n"), config: readFileSync(files.config, "utf8").replace(/\r\n/g, "\n") });
+  return { run, read };
+}
+
+test("Spring 서버가 보는 executeCommand 를 브리지가 알리고, 두 번 돌려도 같다", (t) => {
+  if (!needPython(t, python)) return;
+  const b = bridge("spring");
+  const first = b.run();
+  assert.equal(first.status, 0, first.stderr + first.stdout);
+  const once = b.read();
+  assert.match(once.client, /"configuration": True,\n {20}"executeCommand": \{"dynamicRegistration": False\},\n {16}\},/);
+  assert.equal(b.run().status, 0);
+  assert.deepEqual(b.read(), once);
+});
+
+test("스킬이 깐 vtsls 로 바꾸고, 없던 bash 서버를 더한다", (t) => {
+  if (!needPython(t, python)) return;
+  const b = bridge("servers");
+  assert.equal(b.run().status, 0);
+  const { config } = b.read();
+  assert.ok(config.includes(`command = "vtsls${EXT}"`), config);
+  assert.ok(!config.includes("typescript-language-server"));
+  assert.ok(config.includes(`[servers.bash]\ncommand = "bash-language-server${EXT}"\nargs = ["start"]\nfile_extensions = ["sh", "bash"]\nlanguage_id = "shellscript"\n`), config);
+});
+
+test("6절이 적은 jdtls 는 Windows 에서 뜨는 이름(jdtls.bat)이 되고, 다른 OS 에서는 그대로다", (t) => {
+  if (!needPython(t, python)) return;
+  const b = bridge("java", { config: `${CONFIG}\n[servers.java]\ncommand = "jdtls"\nargs = []\n` });
+  assert.equal(b.run().status, 0);
+  const once = b.read();
+  assert.ok(once.config.includes(`[servers.java]\ncommand = "jdtls${WIN ? ".bat" : ""}"\n`), once.config);
+  assert.equal(b.run().status, 0);
+  assert.deepEqual(b.read(), once);
+});
+
+test("jdtls 와 Spring 서버는 Java 21 로 뜨는 판을 고정해 받고, 끝나지 않는 jdtls --version 을 부르지 않는다", () => {
+  assert.match(SKILL, /jdtls\/milestones\/1\.61\.0\/jdt-language-server-1\.61\.0-\d+\.tar\.gz/);
+  assert.match(SKILL, /extension\/vscode-spring-boot\/2\.5\.0\/assetbyname/);
+  assert.doesNotMatch(SKILL, /vscode-spring-boot\/latest/);
+  assert.doesNotMatch(SKILL, /snapshots\/jdt-language-server-latest/);
+  assert.doesNotMatch(SKILL, /^\s*jdtls(\.bat)? --version/m);
+});
+
+test("Spring JAR 자리를 깔린 JAR 의 실제 자리로 바꾼다", (t) => {
+  if (!needPython(t, python)) return;
+  const wrong = "/c/Users/a b/.local/spring-boot-ls/extension/jars/spring-boot-language-server.jar"; // 옛 자리, Git Bash 의 $HOME 을 그대로 적은 꼴
+  const b = bridge("spring-jar", { config: `${CONFIG}\n[servers.spring-boot-properties]\ncommand = "java"\nargs = ["-jar", "${wrong}"]\n` });
+  assert.equal(b.run().status, 0);
+  assert.ok(b.read().config.includes(`"${wrong}"`), "깔린 JAR 가 없으면 그대로 둔다");
+  const real = join(root, "spring-jar", ".local", "spring-boot-ls", "extension", "language-server");
+  mkdirSync(real, { recursive: true });
+  writeFileSync(join(real, "spring-boot-language-server.jar"), "");
+  assert.equal(b.run().status, 0);
+  const once = b.read();
+  assert.ok(once.config.includes(`args = ["-jar", "${join(real, "spring-boot-language-server.jar").replaceAll("\\", "/")}"]\n`), once.config);
+  assert.equal(b.run().status, 0);
+  assert.deepEqual(b.read(), once);
+});
+
+test("typescript-language-server 가 이미 있거나 bash 서버가 이미 적혀 있으면 그대로 둔다", (t) => {
+  if (!needPython(t, python)) return;
+  const config = `${CONFIG}\n[servers.bash]\ncommand = "my-bash"\n`;
+  const b = bridge("kept", { config, servers: ["vtsls", "typescript-language-server"] });
+  assert.equal(b.run().status, 0);
+  assert.equal(b.read().config, config);
+});
+
+test("브리지 코드가 바뀌어 고칠 자리가 없거나 둘이면 실패로 끝나고 파일을 바꾸지 않는다", (t) => {
+  if (!needPython(t, python)) return;
+  for (const [name, client] of [["moved", "capabilities = build()\n"], ["twice", CLIENT + CLIENT]]) {
+    const b = bridge(name, { client });
+    const r = b.run();
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout + r.stderr, /spring: NOT FIXED/);
+    assert.equal(b.read().client, client);
+  }
+});
+
+// Claude Code 가 Windows 에서 쓰는 Git for Windows 의 bash (System32\bash.exe 는 WSL)
+const BASH = WIN ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).map((d) => join(d, "Git", "bin", "bash.exe")).find(existsSync) : "bash";
+// 원본의 자리: scripts/lsp_smoke_test.py 는 PYTHONPATH 의 codex_lsp_bridge 를 불러 --config 를 읽고 --file 을 연다
+const SMOKE = `import argparse, os
+import codex_lsp_bridge
+a = argparse.ArgumentParser()
+for k in ("--config", "--file"): a.add_argument(k, required=True)
+a.add_argument("--timeout", type=float)
+o = a.parse_args()
+open(o.config, encoding="utf-8").read(), open(o.file, encoding="utf-8").read()
+print("document_symbols: ok list(len=1)\\nhover: ok\\nError: cwd=" + os.path.basename(os.getcwd()))
+`;
+
+test("브리지 확인 명령이 원본의 자리(scripts, src, config)를 쓰고 답 줄과 까닭 줄만 보인다", { skip: BASH ? false : "Git Bash 가 없음" }, (t) => {
+  if (!needPython(t, python)) return;
+  const home = join(root, "smoke"), src = join(home, ".local", "src", "lsp-mcp"), bin = join(home, "bin"), work = join(home, "한글 폴더");
+  bridge("smoke");
+  for (const d of [join(src, "scripts"), work]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(src, "scripts", "lsp_smoke_test.py"), SMOKE);
+  writeFileSync(join(src, "src", "codex_lsp_bridge", "__init__.py"), "");
+  writeFileSync(join(work, "a.ts"), "let a;\n");
+  writeFileSync(join(bin, "python3.12"), `#!/bin/sh\nexec "${pyBin.replaceAll("\\", "/")}" "$@"\n`);
+  chmodSync(join(bin, "python3.12"), 0o755);
+  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).filter((b) => b.includes("lsp_smoke_test.py"));
+  assert.equal(blocks.length, 1, "브리지 확인 블록이 하나 있어야 함");
+  const slash = (p) => p.replaceAll("\\", "/"), script = `PATH="$HOME/bin:$PATH"\n${blocks[0].replace("<절대 경로의 파일>", `"${slash(join(work, "a.ts"))}"`)}\n`;
+  const r = spawnSync(BASH, ["-c", script], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: slash(home), USERPROFILE: home, PYTHONIOENCODING: "utf-8" } });
+  assert.equal(r.stdout.replaceAll("\r", ""), "document_symbols: ok list(len=1)\nError: cwd=한글 폴더\n", r.stderr);
+});
+
+// 0절의 프로젝트 언어 감지. 언어의 표시 파일이 하나만 있어도 찾아야 한다
+const LANGS = {
+  ts: ["tsconfig.json", "package.json"], py: ["pyproject.toml", "setup.py", "main.py"], bash: ["run.sh"],
+  java: ["pom.xml", "build.gradle", "build.gradle.kts"], spring: ["src/main/resources/application.yml", "src/main/resources/application.properties"],
+};
+// 제목 줄(# 프로젝트 언어)부터 그 코드 블록의 끝까지
+function langBlock(fence) {
+  const found = [...SKILL.matchAll(new RegExp("```" + fence + "\\n([\\s\\S]*?)\\n```", "g"))].map((m) => m[1]).filter((b) => b.includes("# 프로젝트 언어"));
+  assert.equal(found.length, 1, `언어 감지 ${fence} 블록이 하나 있어야 함`);
+  return found[0].slice(found[0].indexOf("# 프로젝트 언어"));
+}
+
+function checkLangs(kind, run) {
+  const dir = (files) => {
+    const d = mkdtempSync(join(root, `lang-${kind}-`));
+    for (const f of files) { mkdirSync(join(d, f, ".."), { recursive: true }); writeFileSync(join(d, f), ""); }
+    return d;
+  };
+  const langs = (files) => {
+    const r = run(dir(files));
+    assert.equal(r.error, undefined);
+    assert.equal(r.stderr, "", files.join(", "));
+    return [...r.stdout.matchAll(/^lang: (\w+)\r?$/gm)].map((m) => m[1]);
+  };
+  for (const [lang, files] of Object.entries(LANGS)) for (const f of files) assert.deepEqual(langs([f]), [lang], `${f} 하나`);
+  assert.deepEqual(langs(Object.values(LANGS).flat()), Object.keys(LANGS), "모두 있음");
+  assert.deepEqual(langs(["README.md", "sub/main.py", "sub/pom.xml"]), [], "하위 폴더의 파일은 세지 않음");
+}
+
+test("프로젝트 언어 감지(bash): 표시 파일이 하나만 있어도 그 언어를 찾는다", { skip: BASH ? false : "Git Bash 가 없음" }, () => {
+  const script = langBlock("bash");
+  checkLangs("sh", (cwd) => spawnSync(BASH, ["-c", script], { cwd, encoding: "utf8" }));
+});
+
+// macOS 의 기본 셸. 맞는 파일이 없는 glob 을 만나면 명령이 멈추는 셸이라 따로 잰다
+const ZSH = "/bin/zsh";
+test("프로젝트 언어 감지(zsh): 맞는 파일이 없어도 멈추지 않는다", { skip: existsSync(ZSH) ? false : "zsh 가 없음(macOS 박스에서 돎)" }, () => {
+  const script = langBlock("bash");
+  checkLangs("zsh", (cwd) => spawnSync(ZSH, ["-f", "-c", script], { cwd, encoding: "utf8" }));
+});
+
+const PWSH = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : (process.env.PATH ?? "").split(delimiter).map((d) => join(d, "pwsh")).find(existsSync);
+test("프로젝트 언어 감지(PowerShell): 표시 파일이 하나만 있어도 그 언어를 찾는다", { skip: PWSH ? false : "PowerShell 이 없음(Windows 박스에서 돎)" }, (t) => {
+  const ps = pwshEnv();
+  t.after(() => rmSync(ps.home, { recursive: true, force: true }));
+  const script = langBlock("powershell").replace(/^#.*\n/, "");
+  checkLangs("ps", (cwd) => spawnSync(PWSH, ["-NoProfile", "-NonInteractive", "-Command", script], { cwd, env: ps.env, encoding: "utf8" }));
+});

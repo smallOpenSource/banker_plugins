@@ -1,0 +1,304 @@
+// The link to the consensus loop (I11): texts go out into text.md, the copies of the consensus tools edit it, and the
+// agreed texts come back while the opinions stay as they are.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hashPath, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
+import { linkPreviews } from './lib/preview.mjs';
+import { agreedTexts, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
+import { answer, change, item, pf, proposalRun } from './checkpoint-fixtures.mjs';
+
+const CONSENSUS = fileURLToPath(new URL('consensus.mjs', import.meta.url));
+const seat = (name) => ({ seat: name, model: 'sonnet', effort: 'low' });
+const SEATS = { scope: 'full', proposers: ['p1', 'p2', 'p3'].map(seat), voters: ['v1', 'v2', 'v3'].map(seat) };
+const textOf = (dir, pass = 'wording') => readFileSync(join(dir, pass, 'text.md'), 'utf8');
+
+/** A run before the first pass: no text is agreed. */
+const start = (t, edit) => proposalRun(t, (f) => { delete f['wording/agreed.json']; edit?.(f); });
+/** One round with the real tools: every seat proposes the same edits, and the voters answer as given. */
+function round(dir, n, edits, { pass = 'wording', vote = 'accept', apply = true } = {}) {
+  const at = join(dir, pass, `round-0${n}`), reply = (list) => `${JSON.stringify(list)}\nMODEL: claude-sonnet-4-5`;
+  if (!existsSync(join(dir, pass, 'seats.json'))) writeJson(join(dir, pass, 'seats.json'), SEATS);
+  const run = (...args) => { const r = spawnSync(process.execPath, [CONSENSUS, ...args, '--root', join(dir, pass)], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  for (const p of ['p1', 'p2', 'p3']) writeFileAtomic(join(at, `${p}.md`), reply(edits.map(([from, to]) => ({ file: 'text.md', from, to, kind: '어색함', reason: '자연스럽게' }))));
+  const merged = run('merge', at);
+  for (const v of ['v1', 'v2', 'v3']) writeFileAtomic(join(at, `${v}.md`), reply(readJson(join(at, 'candidates.json')).candidates.map((c) => ({ id: c.id, vote, preferredTo: c.to[0] }))));
+  return merged + run('tally', at, ...(apply ? ['--apply'] : []));
+}
+const fine = async (dir, ...argv) => { const r = await pf(dir, 'wording', ...argv); assert.equal(r.code, 0, r.err); return r.out; };
+
+test('agreed texts come back to every place, and the opinions and the words of the mock stay', async (t) => {
+  const dir = start(t, (f) => { f['items.json'].items[0].problem = ['"저장" 단추가 무엇을 저장하는지에 대하여 알 수 없음']; }), opinions = hashPath(join(dir, 'opinions.json'));
+  assert.deepEqual(unagreedScreenTexts(dir), ['S01-3 화면 문구', 'C01 화면 문구']);
+  await fine(dir, 'extract');
+  assert.match(textOf(dir), /^`1 S01-1 제목`\n개선 1\n/);
+  assert.match(textOf(dir), /`\d+ S01-3 화면 문구`\n메모 저장\n/, 'a new screen text stands without quotes');
+  assert.doesNotMatch(textOf(dir), /목록 보기|모르겠음/, 'neither the mock nor the opinions');
+  assert.equal(readRun(dir).phases.wording.status, 'running');
+  const log = round(dir, 1, [['저장하는지에 대하여 알 수 없음', '저장하는지 알 수 없음'], ['메모 저장', '메모 남기기'], ['"저장" 단추가', '"보관" 단추가']]);
+  assert.match(log, /DROP p1 text\.md: .*changes protected text/);
+  assert.match(log, /round 1: 2 new consensus/);
+  round(dir, 2, []);
+  assert.match(await fine(dir, 'apply'), /바뀐 문안 2개/);
+  const items = readJson(join(dir, 'items.json')).items;
+  assert.deepEqual(items[0].problem, ['"저장" 단추가 무엇을 저장하는지 알 수 없음']);
+  assert.deepEqual([items[2].wording[0].before, items[2].wording[0].after], ['저장', '메모 남기기']);
+  assert.equal(readJson(join(dir, 'copy.json')).entries[0].text, '메모 남기기');
+  assert.equal(readJson(join(dir, 'decisions-2.json')).decisions[2].options[0].text, '메모 남기기', 'equal texts stay equal');
+  assert.equal(hashPath(join(dir, 'opinions.json')), opinions);
+  assert.equal(readRun(dir).phases.wording.status, 'done');
+  assert.deepEqual(unagreedScreenTexts(dir), []);
+  assert.equal((await pf(dir, 'wording', 'apply')).code, 2, 'nothing is open any more');
+  assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
+});
+test('a rejected edit leaves the text, which then counts as agreed', async (t) => {
+  const dir = start(t);
+  await fine(dir, 'extract');
+  round(dir, 1, [['메모 저장', '메모 남기기']], { vote: 'reject' });
+  await fine(dir, 'apply');
+  assert.equal(readJson(join(dir, 'copy.json')).entries[0].text, '메모 저장');
+  assert.deepEqual(unagreedScreenTexts(dir), []);
+});
+test('a later text gets a pass of its own with the same seats', async (t) => {
+  const dir = start(t);
+  await fine(dir, 'extract');
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  change(dir, 'copy.json', (c) => c.entries.push({ id: 'C02', item: item(1), option: 'A', text: '새 안내' }));
+  assert.deepEqual(unagreedScreenTexts(dir), ['C02 화면 문구']);
+  assert.match(await fine(dir, 'extract'), /문안 1개를 뽑음: wording\/after-1\//);
+  assert.deepEqual(readJson(join(dir, 'wording/after-1/seats.json')), SEATS);
+  round(dir, 1, [['새 안내', '안내']], { pass: 'wording/after-1' });
+  round(dir, 2, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  assert.equal(readJson(join(dir, 'copy.json')).entries[1].text, '안내');
+});
+test('after the approval only new screen texts, and after the improved page only report sentences, go out', async (t) => {
+  const dir = proposalRun(t);
+  assert.equal((await pf(dir, 'checkpoint', 'open', '2')).code, 0);
+  assert.equal((await answer(dir, 2, { answer: 'approved' })).code, 0);
+  const approval = hashPath(join(dir, 'approval-2.json')), items = hashPath(join(dir, 'items.json'));
+  change(dir, 'copy.json', (c) => c.entries.push({ id: 'C02', item: item(1), option: 'A', text: '승인 뒤 문구' }));
+  assert.match(await fine(dir, 'extract'), /문안 1개를/);
+  assert.match(textOf(dir), /C02 화면 문구`\n승인 뒤 문구/);
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  updateRun(dir, (r) => { Object.assign(r.phases.modify, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z' }); });
+  writeFileAtomic(join(dir, 'out/modify.html'), '<p>개선본</p>');
+  change(dir, 'copy.json', (c) => c.entries.push({ id: 'C03', item: item(1), option: 'A', text: '늦은 문구' }));
+  writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: [{ item: item(1), order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: '문구가 확인되어짐' }] });
+  await fine(dir, 'extract');
+  assert.equal(textOf(dir, 'wording/after-1'), '`1 S01-1 해소 확인`\n문구가 확인되어짐\n', 'screen texts are left alone');
+  round(dir, 1, [['확인되어짐', '확인됨']], { pass: 'wording/after-1' });
+  round(dir, 2, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  assert.equal(readJson(join(dir, 'recheck.json')).checks[0].evidence, '문구가 확인됨');
+  assert.equal(readRun(dir).phases['after-wording'].status, 'done');
+  assert.deepEqual([hashPath(join(dir, 'approval-2.json')), hashPath(join(dir, 'items.json')), hashPath(join(dir, 'out/modify.html'))], [approval, items, sha256('<p>개선본</p>')]);
+});
+
+for (const [name, spoil, expected] of [
+  ['an edited opinion', (dir) => change(dir, 'opinions.json', (o) => { o.opinions[0].text = '고친 의견'; }), /바뀌면 안 되는 파일이 바뀜: opinions\.json/],
+  ['an edit of text.md that nobody agreed on', (dir) => writeFileAtomic(join(dir, 'wording/text.md'), textOf(dir).replace('개선 2', '개선 이')), /합의하지 않은 수정/],
+  ['a source changed meanwhile', (dir) => change(dir, 'copy.json', (c) => { c.entries[0].text = '다른 문구'; }), /뽑은 뒤 원본이 바뀜/],
+  ['no round', (dir) => rmSync(join(dir, 'wording/round-01'), { recursive: true }), /합의를 하지 않음/],
+  ['a round without a tally', (dir) => rmSync(join(dir, 'wording/round-01/round.json')), /끝나지 않은 회차/],
+  ['new consensus in the last round', (dir) => { rmSync(join(dir, 'wording/round-01'), { recursive: true }); round(dir, 1, [['메모 저장', '메모 남기기']]); }, /새 합의가 1건/],
+  ['consensus that was not applied to text.md', (dir) => { rmSync(join(dir, 'wording/round-01'), { recursive: true }); round(dir, 1, [['메모 저장', '메모 남기기']], { apply: false }); rmSync(join(dir, 'wording/decided.json')); round(dir, 2, []); }, /합의하지 않은 수정/],
+  ['an agreed text that breaks a contract', (dir) => { rmSync(join(dir, 'wording/round-01'), { recursive: true }); round(dir, 1, [['메모 저장', '저장']]); round(dir, 2, []); }, /원본은 그대로임[^]*문구가 같음/],
+]) {
+  test(`apply refuses ${name} and changes nothing`, async (t) => {
+    const dir = start(t);
+    await fine(dir, 'extract');
+    round(dir, 1, []);
+    spoil(dir);
+    const before = ['items.json', 'copy.json', 'decisions-2.json'].map((f) => hashPath(join(dir, f))), r = await pf(dir, 'wording', 'apply');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.err, expected);
+    assert.deepEqual(['items.json', 'copy.json', 'decisions-2.json'].map((f) => hashPath(join(dir, f))), before);
+  });
+}
+test('the fifth round ends the loop even with new consensus', async (t) => {
+  const dir = start(t);
+  await fine(dir, 'extract');
+  const words = ['메모 저장', '메모 두기', '메모 넣기', '메모 쓰기', '메모 적기', '메모 남기기'];
+  for (let n = 1; n <= 4; n++) round(dir, n, [[words[n - 1], words[n]]]);
+  assert.match((await pf(dir, 'wording', 'apply')).err, /새 합의가 1건/);
+  round(dir, 5, [[words[4], words[5]]]);
+  await fine(dir, 'apply');
+  assert.equal(readJson(join(dir, 'copy.json')).entries[0].text, '메모 남기기');
+});
+test('extract asks for frozen opinions, goes on with an open pass, and starts again only before the first round', async (t) => {
+  const loose = start(t, (f) => { f['opinions.json'].frozenSha256 = ''; });
+  assert.match((await pf(loose, 'wording', 'extract')).err, /동결하지 않았거나/);
+  const dir = start(t);
+  await fine(dir, 'extract');
+  assert.match(await fine(dir, 'extract'), /이어감: wording/);
+  change(dir, 'copy.json', (c) => { c.entries[0].text = '첫 회차 전에 고침'; });
+  assert.match(await fine(dir, 'extract'), /뽑음: wording\/text\.md/);
+  assert.match(textOf(dir), /첫 회차 전에 고침/);
+  round(dir, 1, []);
+  change(dir, 'copy.json', (c) => { c.entries[0].text = '회차 뒤에 고침'; });
+  assert.match((await pf(dir, 'wording', 'extract')).err, /합의하는 동안 원본 문안이 바뀜/);
+  assert.equal((await pf(dir, 'wording', 'extract', 'x')).code, 2);
+});
+test('a text that looks like a number line is refused, line breaks and spaces are kept in order', async (t) => {
+  const bad = start(t, (f) => { f['items.json'].items[0].fix = ['첫 줄\n`2 S01-1 문제`\n둘째 줄']; });
+  assert.match((await pf(bad, 'wording', 'extract')).err, /번호 줄과 같은 줄/);
+  const dir = start(t, (f) => { f['items.json'].items[0].fix = ['첫 줄\r\n\r\n둘째 줄']; });
+  await fine(dir, 'extract');
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  assert.deepEqual(readJson(join(dir, 'items.json')).items[0].fix, ['첫 줄\n\n둘째 줄']);
+});
+
+/** A run that got its answer to checkpoint 2, with the first pass done by the real commands. What the other steps wrote does not count here. */
+async function approved(t, given = { answer: 'approved' }) {
+  const dir = start(t);
+  await fine(dir, 'extract');
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  assert.equal((await pf(dir, 'checkpoint', 'open', '2')).code, 0);
+  assert.equal((await answer(dir, 2, given)).code, 0);
+  updateRun(dir, (r) => { for (const [name, p] of Object.entries(r.phases)) if (name !== 'wording' && r.phases.modify !== p && Object.keys(r.phases).indexOf(name) < Object.keys(r.phases).indexOf('modify')) p.status = 'skipped'; });
+  return dir;
+}
+const add = (dir, id, text, n = 1) => change(dir, 'copy.json', (c) => c.entries.push({ id, item: item(n), option: 'A', text }));
+const next = async (dir) => /다음 단계: (.*)/.exec((await pf(dir, 'start', '--resume', dir)).out)[1];
+
+test('a run that stopped after a new text of step 11 was agreed goes on with the page, and with a text that is not agreed it stops at the texts', async (t) => {
+  const dir = await approved(t);
+  assert.match(await next(dir), /^modify/);
+  add(dir, 'C02', '새 안내');
+  assert.match(await next(dir), /^wording\(다시 실행\. .*copy\.json/);
+  await fine(dir, 'extract');
+  assert.match(await next(dir), /^wording/, 'the pass is open');
+  round(dir, 1, [['새 안내', '안내']], { pass: 'wording/after-1' });
+  round(dir, 2, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  assert.match(await next(dir), /^modify/);
+  add(dir, 'C03', '더 늦은 안내');
+  assert.match(await next(dir), /^wording\(다시 실행\. .*copy\.json/, 'only the agreed content counts');
+});
+test('a run of an earlier version, where nothing was noted, goes on after one more extract', async (t) => {
+  const dir = await approved(t);
+  add(dir, 'C02', '새 안내');
+  await fine(dir, 'extract');
+  round(dir, 1, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  updateRun(dir, (r) => { r.phases.modify.outputs = {}; });
+  assert.match(await next(dir), /^wording/);
+  assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
+  assert.match(await next(dir), /^modify/);
+});
+test('a new text that is not agreed when the page is made already is named, and step 11 takes it out again', async (t) => {
+  const dir = await approved(t), modify = (status) => updateRun(dir, (r) => { Object.assign(r.phases.modify, { status, startedAt: '2026-01-02T03:04:05.000Z' }); });
+  modify('done');
+  assert.deepEqual([lateTexts(dir), openWording(dir)], [[], []]);
+  add(dir, 'C02', '늦은 안내');
+  const late = /합의하지 않은 화면 문구: C02 화면 문구\. modify compose 를 다시 실행한 뒤 wording extract/;
+  assert.match(openWording(dir).join(), late);
+  updateRun(dir, (r) => { r.phases['after-wording'].status = 'skipped'; });
+  assert.match(openWording(dir).join(), late, 'also when step 14 is left out');
+  updateRun(dir, (r) => { r.phases['after-wording'].status = 'pending'; });
+  const r = await pf(dir, 'wording', 'extract');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.err, late);
+  assert.equal(readRun(dir).phases['after-wording'].status, 'pending');
+  modify('running'); // as modify compose leaves it
+  assert.match(lateTexts(dir).join(), /C02 화면 문구\. wording extract/);
+  await fine(dir, 'extract');
+  round(dir, 1, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  modify('done');
+  assert.deepEqual([lateTexts(dir), openWording(dir)], [[], []]);
+  assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
+});
+test('a text that the user gave word for word is kept, and the proposal is told', async (t) => {
+  const dir = await approved(t, { answer: 'changed', userText: '1번은 안내를 바꿔 주세요', changes: [{ target: item(1), instruction: '안내는 "여기에 적읍니다" 로' }] });
+  add(dir, 'C02', '여기에 적읍니다');
+  add(dir, 'C03', '저장이 되어짐', 2);
+  await fine(dir, 'extract');
+  round(dir, 1, [['여기에 적읍니다', '여기에 적습니다'], ['저장이 되어짐', '저장함']], { pass: 'wording/after-1' });
+  round(dir, 2, [], { pass: 'wording/after-1' });
+  assert.match(await fine(dir, 'apply'), /바뀐 문안 1개[^]*사용자가 정한 문구라 고치지 않음: 여기에 적읍니다\. 합의한 제안: 여기에 적습니다/);
+  assert.deepEqual(readJson(join(dir, 'copy.json')).entries.slice(1).map((e) => e.text), ['여기에 적읍니다', '저장함']);
+  assert.deepEqual(unagreedScreenTexts(dir), []);
+});
+
+test('what the program wrote about a missing preview is not agreed on, a reason that somebody wrote is', async (t) => {
+  const reasons = (d) => d.decisions.flatMap((x) => x.options.map((o) => o.noPreviewReason)).filter(Boolean), written = [];
+  const dir = start(t, (f) => {
+    const { decisions } = f['decisions-2.json'], { entries } = f['previews.json'];
+    for (const o of decisions.flatMap((d) => d.options)) if (o.text !== '아이콘 추가') o.noPreviewReason = '';
+    entries.find((e) => e.items[0] === item(6)).status = 'no-visible-change';
+    f['decisions-2.json'].decisions = linkPreviews(decisions, entries);
+    written.push(...new Set(reasons(f['decisions-2.json'])));
+  });
+  assert.deepEqual(written.sort(), ['글로 설명함', '시안 없음', '시안 없음(대안)', '현재 화면', '화면 변화 없음'], 'all that linkPreviews can write');
+  await fine(dir, 'extract');
+  assert.deepEqual(textOf(dir).split('\n').filter((l, i, all) => /시안 없는 이유`$/.test(all[i - 1] ?? '')), ['글로 설명함']);
+});
+test('step 14 asks for the sentences of the supplements, not for approved texts and names of states', async (t) => {
+  const dir = proposalRun(t);
+  updateRun(dir, (r) => { r.checkpoints.push({ n: 2, openedAt: '2026-01-02T03:04:05.000Z', closedAt: '2026-01-02T03:04:05.000Z', inputFollowUps: 0 }); Object.assign(r.phases.modify, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z' }); });
+  const entry = (text, where, id = item(1)) => ({ item: id, sel: '#save', kind: 'change', text, where });
+  writeJson(join(dir, 'diff-catalog.json'), { schemaVersion: 1, entries: [entry('저장 단추: 메모 저장', '메모(처음)'), entry('대비를 높임으로써 잘 보이게 함', '구현하며 더한 보완'), entry('개선본임을 제목에 표시', '문서 전체', 'DOC')] });
+  assert.match(openWording(dir).join(), /합의하지 않은 문안 2개: S01-1 변경 설명, DOC 변경 설명\. wording extract/);
+  await fine(dir, 'extract');
+  assert.equal(textOf(dir), '`1 S01-1 변경 설명`\n대비를 높임으로써 잘 보이게 함\n\n`2 DOC 변경 설명`\n개선본임을 제목에 표시\n');
+  assert.match(openWording(dir).join(), /문안 합의가 끝나지 않음: wording\. /);
+  round(dir, 1, [['높임으로써', '높여']]);
+  round(dir, 2, []);
+  const raw = readJson(join(dir, 'diff-catalog.json'));
+  assert.equal(agreedTexts(dir, 'diff-catalog.json').of('대비를 높임으로써 잘 보이게 함'), '대비를 높임으로써 잘 보이게 함', 'nothing is agreed before apply');
+  await fine(dir, 'apply');
+  assert.deepEqual(openWording(dir), []);
+  const of = agreedTexts(dir, 'diff-catalog.json');
+  assert.deepEqual(raw.entries.map((e) => of.of(e.text)), readJson(join(dir, 'diff-catalog.json')).entries.map((e) => e.text), 'the same source gives the agreed text again');
+  assert.equal(of.of('다른 까닭'), '다른 까닭');
+  assert.equal(agreedTexts(dir, 'recheck.json').of('대비를 높임으로써 잘 보이게 함'), '대비를 높임으로써 잘 보이게 함', 'only in the file it was agreed for');
+});
+test('the reason of an item that stays open follows the agreed sentence, and any other reason stays', async (t) => {
+  const dir = await approved(t), AT = '2026-01-02T03:04:05.000Z', done = { status: 'done', startedAt: AT, inputs: {} };
+  const seen = '전화번호가 화면에 표시되어지지 않아 풀리지 않음', compared = '단추의 색이 옅어져 있음', own = '예시를 둘 자리를 찾지 못함';
+  const pixels = { pair: 'approved-final', screen: 'S01', state: 'a', selector: '#save', property: 'pixels', before: null, after: null, verdict: 'mismatch', cause: { code: 'unknown', item: null, seq: null, verifiedBy: null }, derivedFrom: null, declared: false, review: { accepted: false, evidence: '', reviewer: '' } };
+  const entry = (n, differences, reportText) => ({ item: item(n), previewId: null, verdict: differences.length ? 'mismatch' : 'match', differences, moved: null, probes: [], repair: { attempted: false, result: null }, reportText });
+  const check = (n, evidence) => ({ item: item(n), order: 'before-first', result: 'unresolved', withinApprovedFix: true, evidence });
+  writeJson(join(dir, 'preview-compare.json'), { schemaVersion: 1, modifySha256: sha256('m'), approvedSetSha256: sha256('s'), entries: [entry(1, [], '시안과 같음'), entry(2, [pixels], compared), entry(3, [], '시안과 같음')], sideEffects: [], derivedShifts: [], pixelChecks: [], removedRecords: [], skipped: [] });
+  writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: [check(1, seen), check(3, '자리가 비어져 있음')] });
+  writeJson(join(dir, 'status.json'), { schemaVersion: 1, items: { [item(1)]: { status: 'unresolved', reason: seen }, [item(2)]: { status: 'unresolved', reason: `그림만 다름. ${compared}` }, [item(3)]: { status: 'unresolved', reason: own } } });
+  updateRun(dir, (r) => { Object.assign(r.phases.modify, done); r.phases.after.status = 'skipped'; Object.assign(r.phases.compare, done, { outputs: { 'status.json': hashPath(join(dir, 'status.json')) } }); });
+  await fine(dir, 'extract');
+  round(dir, 1, [['표시되어지지 않아', '보이지 않아'], ['옅어져 있음', '옅음'], ['비어져 있음', '비어 있음']], { pass: 'wording/after-1' });
+  round(dir, 2, [], { pass: 'wording/after-1' });
+  await fine(dir, 'apply');
+  const reason = (n) => readJson(join(dir, 'status.json')).items[item(n)].reason;
+  assert.equal(readJson(join(dir, 'recheck.json')).checks[0].evidence, '전화번호가 화면에 보이지 않아 풀리지 않음');
+  assert.deepEqual([1, 2, 3].map(reason), ['전화번호가 화면에 보이지 않아 풀리지 않음', '그림만 다름. 단추의 색이 옅음', own]);
+  assert.match(await next(dir), /^reports/, 'the comparison is not asked for again');
+  change(dir, 'status.json', (s) => { s.items[item(1)].reason = '손으로 고침'; });
+  assert.match(await next(dir), /^compare\(다시 실행\. .*status\.json/);
+});
+test('an open pass before checkpoint 2 is named, a finished one is not', async (t) => {
+  const dir = start(t);
+  assert.deepEqual(openWording(dir), [], 'not begun yet: the checkpoint names the screen texts itself');
+  await fine(dir, 'extract');
+  assert.match(openWording(dir).join(), /문안 합의가 끝나지 않음: wording/);
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  assert.deepEqual(openWording(dir), []);
+  updateRun(dir, (r) => { r.phases.wording.status = 'running'; });
+  assert.match(openWording(dir).join(), /wording extract 를 다시 실행/);
+});
+test('inside words are found in a sentence for the user, and words of the screen in quotes are none', () => {
+  assert.deepEqual(insideWords('묶음 S02-2-A 의 .card small, S02-2-P1 에서 #app > p 의 fontSize 와 [data-go="v1"], 이 fix 와 pixels'), ['S02-2-A', '.card', 'S02-2-P1', '#app', 'fontSize', '[data-go=""]', 'fix', 'pixels']);
+  for (const [text, found] of [['main > ul > li:nth-of-type(2) > span 의 color 가 같음', ['main > ul > li:nth-of-type(2) > span', 'color']], ['font-size 와 border-color 가 S01-2 와 같음', ['font-size', 'border-color']], ['.row:nth-child(2n + 1) 만 다름', ['.row', ':nth-child(2n + 1)']], ["Don't 와 can't 사이의 .card", ['.card']]]) assert.deepEqual(insideWords(text), found, text);
+  for (const fine of ["새 말 'Quick fix' 도 같음", "새 말 'Don't fix it'도 같음", '새 말 ‘Reset order’ 도 같음', '홈 > 설정 > 알림', '3개 > 2개', 'S01-2 의 새 말 "Quick fix" 도 같은 색', '대비가 3.63에서 6.05로 오름. 45 min', '색 #f2b8b0, mock.html, (개선안) [닫기]', 'Today, 10:30 / Not sent']) assert.deepEqual(insideWords(fine), [], fine);
+});
+test('the consensus tools are the files of the humanizer skill', () => {
+  for (const f of ['consensus.mjs', 'apply-fix.mjs']) assert.equal(hashPath(fileURLToPath(new URL(f, import.meta.url))), hashPath(fileURLToPath(new URL(`../../humanizer/scripts/${f}`, import.meta.url))), f);
+});

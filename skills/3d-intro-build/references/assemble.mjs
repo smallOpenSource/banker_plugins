@@ -46,14 +46,12 @@
  *     "sections": [                                     // required, >= 1, in order
  *       { "id":"sceneA", "label":"Scene A",
  *         "still":"still-1.png",  "clip":"dive-1.mp4",       // required (relative to projectDir)
- *         "stillMobile":"still-1-m.png", "clipMobile":"dive-1-m.mp4", // optional
  *         "accent":"#8FB98A",
  *         "eyebrow":"...", "title":"...", "body":"...", "tags":["...","..."],
  *         "scroll":1.6, "linger":0.45,                        // optional pacing
  *         "cta": { "primary":{"label":"","href":""}, "secondary":{"label":"","href":""} } } // last only
  *     ],
  *     "connectors": ["conn-1.mp4", null, ...],          // optional, len = sections.length-1
- *     "connectorsMobile": ["conn-1-m.mp4", ...],        // optional, same length
  *     "connectorStills": ["conn-1-first.png", ...]      // optional, same length: each connector's poster,
  *                                                       // its clip's actual first frame (dive mode's exits).
  *                                                       // Without it the engine shows the next scene's still.
@@ -104,9 +102,7 @@ const SECTION_FIELDS = ['accent', 'eyebrow', 'title', 'body', 'scroll', 'linger'
 // Where each media field of a section is copied (the source extension is kept).
 const MEDIA = [
   ['still', (id, src) => `assets/${id}${extOf(src)}`],
-  ['stillMobile', (id, src) => `assets/${id}-m${extOf(src)}`],
   ['clip', (id, src) => `assets/vid/${id}${extOf(src) || '.mp4'}`],
-  ['clipMobile', (id, src) => `assets/vid/${id}-m${extOf(src) || '.mp4'}`],
 ];
 
 // A section id becomes a file name under assets/, so it is letters, digits, '-' and '_' only (no ../ or a separator).
@@ -116,6 +112,13 @@ function requireFields(s, i) {
   if (!s || !s.id) throw new Error(`assemble: section[${i}] missing "id"`);
   if (!SECTION_ID_RE.test(String(s.id))) throw new Error(`assemble: section[${i}] id ${JSON.stringify(String(s.id)).slice(0, 80)} must be letters, digits, '-' or '_' (it names files under assets/)`);
   for (const k of ['still', 'clip']) if (!s[k]) throw new Error(`assemble: section[${i}] (${s.id}) missing "${k}"`);
+}
+
+// The engine's separate clips for phones: phone playback is not supported, so a manifest that names one stops here.
+function refusePhoneClips(manifest) {
+  const sections = Array.isArray(manifest.sections) ? manifest.sections : [];
+  const named = manifest.connectorsMobile ? 'connectorsMobile' : ['clipMobile', 'stillMobile'].find((k) => sections.some((s) => s?.[k]));
+  if (named) throw new Error(`assemble: "${named}" is not supported (no phone playback): remove it from the manifest. Narrow screens use the same clips`);
 }
 
 // One section of the engine config, its still and clips copied into assets/.
@@ -129,8 +132,8 @@ function sectionOut(s, i, copy) {
 }
 
 // Connectors: one per gap between sections, in order; a null entry means "crossfade directly".
-function connectorsOut(list, n, suffix, copy) {
-  return gapsOut(list, n, copy, (i, src) => `assets/vid/conn${i + 1}${suffix}${extOf(src) || '.mp4'}`);
+function connectorsOut(list, n, copy) {
+  return gapsOut(list, n, copy, (i, src) => `assets/vid/conn${i + 1}${extOf(src) || '.mp4'}`);
 }
 
 // One copied file (or null) per gap between sections.
@@ -140,7 +143,7 @@ function gapsOut(list, n, copy, dest) {
 }
 
 // The config in the shape mountScrollWorld reads (see scrub-engine.js).
-function engineConfig(m, sections, { connectors, connectorsMobile, connectorStills }) {
+function engineConfig(m, sections, { connectors, connectorStills }) {
   const config = {};
   for (const k of ['brand', 'cta']) if (m[k]) config[k] = m[k];
   config.hint = m.hint || 'scroll to fly in';
@@ -150,7 +153,7 @@ function engineConfig(m, sections, { connectors, connectorsMobile, connectorStil
   for (const k of ['nav', 'atmosphere']) if (m[k] === false) config[k] = false;
   config.sections = sections;
   config.connectors = connectors;
-  return Object.assign(config, setLists({ connectorsMobile, connectorStills }));
+  return Object.assign(config, setLists({ connectorStills }));
 }
 
 // The per-gap lists that hold at least one file. connectorStills is the engine's opt-in connector
@@ -168,8 +171,7 @@ function buildConfig(manifest, projectDir, outDir) {
   const copy = (src, dest) => { copied.push(copyAsset(projectDir, outDir, src, dest)); return dest; };
   const sectionsOut = sections.map((s, i) => sectionOut(s, i, copy));
   const gaps = {
-    connectors: connectorsOut(manifest.connectors, sectionsOut.length, '', copy),
-    connectorsMobile: connectorsOut(manifest.connectorsMobile, sectionsOut.length, '-m', copy),
+    connectors: connectorsOut(manifest.connectors, sectionsOut.length, copy),
     connectorStills: gapsOut(manifest.connectorStills, sectionsOut.length, copy, (i, src) => `assets/conn${i + 1}-poster${extOf(src)}`),
   };
   return { config: engineConfig(manifest, sectionsOut, gaps), copied };
@@ -355,6 +357,7 @@ export function assemble({ projectDir, outDir, manifestPath } = {}) {
   }
   const manifest = JSON.parse(fs.readFileSync(mPath, 'utf8'));
   if (manifest.panel && !PANELS[manifest.panel]) throw new Error(`assemble: unknown panel "${manifest.panel}" (known: ${Object.keys(PANELS).join(', ')})`);
+  refusePhoneClips(manifest);
 
   fs.mkdirSync(out, { recursive: true });
   const { config, copied } = buildConfig(manifest, proj, out);

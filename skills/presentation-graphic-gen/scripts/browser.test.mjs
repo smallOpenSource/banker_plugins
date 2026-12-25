@@ -12,6 +12,7 @@ import { SAMPLE, SKILL } from './build.mjs';
 import { check } from './check.mjs';
 import { findBrowser, launch, sleep } from './cdp.mjs';
 import { decodePng, diffPng } from './png.mjs';
+import { mp4Writer } from './record.mjs';
 
 const BROWSER = findBrowser();
 const SKIP = BROWSER ? false : 'no Chrome, Edge or Chromium found (set CHROME to the browser executable); browser tests not run';
@@ -64,6 +65,30 @@ describe('engine in a browser', { skip: SKIP }, () => {
         'PASS snapshots', 'PASS step-count', 'PASS text-size'].sort());
       assert.match(r.stdout, /PASS continuity: jump == play for 16\/16 steps/);
     }
+  });
+
+  test('a recorded MP4 shows the colors it was made from', { timeout: 120000 }, async () => {
+    const colors = [[31, 56, 100], [255, 0, 0], [0, 255, 0], [60, 180, 90]], w = 1280, h = 720;
+    const px = new Uint8Array(w * h * 4);
+    for (let o = 0; o < px.length; o += 4) px.set([...colors[Math.floor((o / 4 % w) / (w / 4))], 255], o);
+    const enc = await mp4Writer({ width: w, height: h, fps: 30, quality: 10 });
+    for (let i = 0; i < 5; i++) enc.add(px);
+    writeFileSync(join(TMP, 'color.mp4'), enc.finish().bytes);
+    writeFileSync(join(TMP, 'color.html'), '<!doctype html><html data-ready="1"><script>window.__deck = {}</script><video muted src="color.mp4"></video>');
+    const p = await b.open(url(join(TMP, 'color.html')));
+    let shown;
+    try {
+      shown = await p.eval(`(async () => {
+        const v = document.querySelector('video');
+        await new Promise((ok, no) => { v.onended = ok; v.onerror = () => no(new Error('the video does not play: ' + v.error.message)); v.play().catch(no); });
+        const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h};
+        const g = c.getContext('2d'); g.drawImage(v, 0, 0);
+        return [0, 1, 2, 3].map((i) => [...g.getImageData((i + 0.5) * ${w / 4}, ${h / 2}, 1, 1).data].slice(0, 3)); })()`);
+    } finally {
+      await p.close(); // left open it is the front tab, and full Chrome draws nothing in the tab of the tests after it
+    }
+    // 12: Chromium's own rounding shows the blue of (0, 255, 0) as 11; the encoded value is exact. BT.601 pixels gave 25 on red.
+    colors.forEach((c, i) => c.forEach((v, k) => assert.ok(Math.abs(v - shown[i][k]) <= 12, `${c} is shown as ${shown[i]}`)));
   });
 
   test('check.mjs fails a deck with an error, small text and text outside the safe area', { timeout: 120000 }, async () => {

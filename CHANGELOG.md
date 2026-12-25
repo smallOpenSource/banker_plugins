@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.36.0] - 미출시
+
+### Added
+- `setup-omc-hud`: ultracode 가 켜져 있으면 상태표시줄의 강도 뒤에 `/U` 를 붙인다(`Op5.6/high/U`). `U` 의 색은 Claude Code 의 ultracode 색이다. 켜짐은 대화 기록에 남은 표지로 정하므로, 한계는 스킬 문서의 "표시 형식" 에 적었다.
+
+### Fixed
+- `setup-omc-hud`: 상태표시줄의 계정이 지금 로그인한 계정이 아니라 `.claude.json` 에 먼저 적힌 예전 계정으로 나오던 것. 이제 `oauthAccount` 의 이메일만 쓰고, 모르면 비운다.
+- `setup-omc-hud`: Claude Code 새 판 안내(`claude2.1.354→2.1.358`)를 상태표시줄에 보이지 않는다. OMC 가 낸 원래 안내 글도 나오지 않는다. 이미 설치한 래퍼에는 `setup-omc-hud` 를 다시 실행하면 적용된다.
+
 ## [0.35.0] - 2026-12-24
 
 ### Added

@@ -541,9 +541,14 @@ export const DOWNLOAD_TIMEOUT_MS = 600_000;
 // An image is made while its request waits, and is billed: it keeps the 300 s undici gave it.
 const IMAGE_TIMEOUT_MS = 300_000;
 
+// Without it every request would come back as a network error (status 0), and the caller would retry or drop the key.
+export function needFetch() {
+  if (typeof globalThis.fetch !== 'function') throw new Error(`Node 18 이상 필요(지금 ${process.versions.node}). setup-node 로 설치`);
+}
+
 /**
  * Fetch an Azure URL trying the `api-key` header first and, on 401/403, retrying with
- * `Authorization: Bearer`. Never throws on HTTP status; a network error, before the answer or
+ * `Authorization: Bearer`. Throws on a Node without fetch (below 18). Never throws on HTTP status; a network error, before the answer or
  * while its body is read, yields {status:0} with `error` (its name and codes only, no message text) and `errno` (a code such as
  * ECONNRESET or TimeoutError). Each request is limited to `timeoutMs` (default 120 s, 600 s
  * for a binary download). `retryAfterMs` carries the server's Retry-After hint (null when absent).
@@ -551,6 +556,7 @@ const IMAGE_TIMEOUT_MS = 300_000;
  * @returns {Promise<{status:number, ok:boolean, ct:string, body:any, authStyle:string|null, retryAfterMs:number|null, error?:Error, errno?:string|null}>}
  */
 export async function azFetch(url, opts = {}) {
+  needFetch();
   const { key, binary = false } = opts;
   const limitMs = Math.ceil(opts.timeoutMs ?? (binary ? DOWNLOAD_TIMEOUT_MS : API_TIMEOUT_MS)); // AbortSignal.timeout takes whole ms only
   let last;

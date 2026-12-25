@@ -148,12 +148,12 @@ test("acceptance 5: the shipped psmux table puts no block; exit 0 with the count
   const r = tune(home, ["on", "--target", "psmux"], { platform: "win32", fake: { psmux: PSMUX_V } });
   assert.equal(r.code, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /충분/, "no claim that the defaults are enough");
-  assert.match(r.stdout, /^넣은 줄 0: psmux 기본값 유지\. 미확인 2, 안 됨 3$/m);
-  assert.match(r.stdout, /psmux 기본값으로 되는 것:\n  - 마우스\(mouse on\)\n  - set-clipboard on\n  - 휠로 copy-mode 진입/);
-  assert.match(r.stdout, /확인 못 한 것:\n  - 드래그한 글이 Windows 클립보드로 가는지/);
+  assert.match(r.stdout, /^넣은 줄 0: psmux 기본값 유지\. 미확인 1, 안 됨 3$/m);
+  assert.match(r.stdout, /psmux 기본값으로 되는 것:\n  - 마우스\(mouse on\)\n  - set-clipboard on\n  - 휠로 copy-mode 진입[^\n]*\n  - 전체 화면 앱[^\n]*PageUp\/PageDown[^\n]*\n  - 마우스 드래그 복사\(고른 글이 Windows 클립보드로 감[^\n]*콘솔 입력으로 보낸 마우스로 확인/);
+  assert.match(r.stdout, /확인 못 한 것:\n  - 물리 마우스[^\n]*Windows Terminal/);
   assert.match(r.stdout, /안 되는 것:\n  - 앱 밖\(셸\) PageUp 은 prefix 뒤에만[^\n]*\n  - PageDown 이 바닥에서 copy-mode 를 빠지지 않음[^\n]*\n  - #\{alternate_on\} 이 늘 0/);
   const j = json(tune(home, ["on", "--target", "psmux", "--json"], { platform: "win32", fake: { psmux: PSMUX_V } }));
-  assert.deepEqual([j.changed, j.note, j.psmux.unverified.length, j.psmux.broken.length], [false, "넣은 줄 0: psmux 기본값 유지. 미확인 2, 안 됨 3", 2, 3]);
+  assert.deepEqual([j.changed, j.note, j.psmux.unverified.length, j.psmux.broken.length], [false, "넣은 줄 0: psmux 기본값 유지. 미확인 1, 안 됨 3", 1, 3]);
   assert.deepEqual(readFileSync(join(home, ".psmux.conf")), before);
   assert.deepEqual(readdirSync(home).sort(), [".psmux.conf"], "no backup, no new file");
   const caps = JSON.parse(readFileSync(join(HERE, "psmux-caps.json"), "utf8"));
@@ -161,6 +161,21 @@ test("acceptance 5: the shipped psmux table puts no block; exit 0 with the count
   const st = tune(home, ["status", "--target", "psmux"], { platform: "win32", fake: { psmux: PSMUX_V } });
   assert.match(st.stdout, /바닥에서 빠지지 않음/);
   assert.match(st.stdout, /alternate_on\} 이 늘 0/);
+  assert.match(st.stdout, /고른 글이 Windows 클립보드로 감\(psmux 3\.3\.8, 콘솔 입력으로 보낸 마우스로 확인\)/);
+  assert.doesNotMatch(st.stdout, /지원하지 않음|미실측/, "drag copy is supported and the app keys were measured");
+});
+
+test("psmux --force-drag adds no line, says why it was left out, and changes nothing", () => {
+  const home = fresh();
+  const conf = join(home, ".psmux.conf");
+  writeFileSync(conf, "set -g @mine 1\n");
+  const win = { platform: "win32", fake: { psmux: PSMUX_V } };
+  const r = tune(home, ["on", "--force-drag"], win);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /force-drag: psmux 3\.3\.8 에서 확인 안 됨: 경고 없이 버려짐/);
+  assert.equal(tune(home, ["off", "--force-drag"], win).code, 0);
+  assert.equal(readFileSync(conf, "utf8"), "set -g @mine 1\n");
+  assert.deepEqual(readdirSync(home), [".psmux.conf"]);
 });
 
 test("acceptance 5: a verified line goes in, a line equal to the psmux default does not", () => {
@@ -195,7 +210,7 @@ test("psmux on with zero lines takes out an old tune-tmux block like off, keeps 
   const r = tune(home, ["on", "--target", "psmux"], { platform: "win32", fake: { psmux: PSMUX_V } });
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^결과: 바꿈: /m);
-  assert.match(r.stdout, /^넣은 줄 0: psmux 기본값 유지\. 미확인 2, 안 됨 3$/m);
+  assert.match(r.stdout, /^넣은 줄 0: psmux 기본값 유지\. 미확인 1, 안 됨 3$/m);
   assert.match(r.stdout, /^넣을 줄이 0개라 옛 tune-tmux 블록을 뺌\(off 와 같음\)$/m);
   assert.equal(readFileSync(conf, "utf8"), "set -g @mine 1\n", "only the block is gone");
   const again = json(tune(home, ["on", "--target", "psmux", "--json"], { platform: "win32", fake: { psmux: PSMUX_V } }));

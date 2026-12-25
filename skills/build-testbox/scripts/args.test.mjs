@@ -26,7 +26,7 @@ test("run defaults", () => {
 test("run options parse", () => {
   const o = parseArgs(["run", "--url", "http://127.0.0.1:8080/x", "--browsers", "chromium", "--devices", "Desktop Chrome,Pixel 7",
     "--os", "rocky8,mine", "--image", "mine=localhost/mine:1", "--cmd", "exit 3", "--network", "none", "--jobs", "2", "--timeout", "5",
-    "--engine", "podman", "--json", "--tart-vm", "vm-1"]);
+    "--engine", "podman", "--json"]);
   assert.equal(o.url, "http://127.0.0.1:8080/x");
   assert.deepEqual(o.browsers, ["chromium"]);
   assert.deepEqual(o.devices, ["Desktop Chrome", "Pixel 7"]);
@@ -36,7 +36,6 @@ test("run options parse", () => {
   assert.equal(o.timeout, 5);
   assert.equal(o.engine, "podman");
   assert.equal(o.json, true);
-  assert.equal(o.tartVm, "vm-1");
   assert.deepEqual(parseArgs(["run", "--url", "http://localhost:1/", "--os", "none"]).os, []);
 });
 
@@ -57,9 +56,18 @@ test("usage errors", () => {
   usage(["run", "--os", "none"], /돌릴 칸이 없습니다/);
   usage(["run", "--devices", "Pixel 7,Pixel 7", "--url", "http://127.0.0.1/"], /같은 기기/);
   usage(["detect", "--cmd", "x"], /쓸 수 없는/);
-  usage(["setup", "--images", "macos"], /macOS/);
-  usage(["run", "--tart-vm", "a b"], /--tart-vm/);
+  usage(["run", "--tart-vm", "vm-1"], /쓸 수 없는/);
   usage(["run", "--browser-in-container", "--url", "./missing-file.html"], /파일이 없습니다/);
+});
+
+test("a macOS cell is refused with what to do instead, whatever the option and also with an image of its own", () => {
+  const guide = /macOS 칸은 지원하지 않습니다.*그 Mac 의 셸에서 직접/;
+  usage(["run", "--os", "macos"], guide);
+  usage(["run", "--os", "rocky8,macos"], guide);
+  usage(["run", "--os", "macos", "--image", "macos=localhost/mac:1"], guide);
+  usage(["run", "--image", "macos=localhost/mac:1"], guide);
+  usage(["detect", "--os", "macos"], guide);
+  usage(["setup", "--images", "macos"], guide);
 });
 
 test("loopback rule and local files", () => {

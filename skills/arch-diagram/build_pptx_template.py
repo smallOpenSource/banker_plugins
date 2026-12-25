@@ -5,7 +5,7 @@
   - shape: 'rrect'(서비스) | 'db'(실린더/DB) | 'cube'(HW/GPU) | 'cloud'(외부 플랫폼)
   - 화살표는 parent.right-center -> child.left-center 자동 라우팅(좌->우 트리 기준)
 채워진 예시는 NODES/EDGES/OUT/TITLE 를 대상 시스템 값으로 교체해 사용.
-검증: 빌드 후 재오픈해 슬라이드/커넥터(p:cxnSp)/화살촉(a:tailEnd)/경계 확인. soffice 無 → 픽셀렌더 Unknown.
+검증: 빌드 후 재오픈해 슬라이드/커넥터(p:cxnSp)/화살촉(a:tailEnd)/경계 확인. soffice 없으면 픽셀렌더 Unknown.
 """
 
 import os

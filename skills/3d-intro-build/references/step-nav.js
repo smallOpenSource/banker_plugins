@@ -341,20 +341,18 @@
     })(t0);
   }
 
-  const isMobile = function () {
+  const isSmall = function () {
     return window.matchMedia('(hover: none) and (pointer: coarse)').matches || window.matchMedia('(max-width: 860px)').matches;
   };
 
-  /** The clip URLs the engine will fetch on this device, absolute, in playback order. */
+  /** The clip URLs the engine will fetch, absolute, in playback order. */
   function clipUrls(config) {
-    const m = isMobile();
     const sections = config.sections || [];
     const conns = config.connectors || [];
-    const connsM = config.connectorsMobile || [];
     const urls = [];
     sections.forEach(function (s, i) {
-      urls.push((m && s.clipMobile) || s.clip);
-      if (i < sections.length - 1) urls.push((m && connsM[i]) || conns[i]);
+      urls.push(s.clip);
+      if (i < sections.length - 1) urls.push(conns[i]);
     });
     return urls.filter(Boolean).map(function (u) { return new URL(u, location.href).href; });
   }
@@ -368,7 +366,7 @@
 
   /**
    * Starts the clip downloads now and serves the engine's later fetch of the same URL from them, so
-   * one URL is fetched once. On a phone or with Save-Data only the first three clips start early.
+   * one URL is fetched once. On a narrow or touch screen or with Save-Data only the first three clips start early.
    * Does nothing under reduced motion (the engine loads no clips then).
    */
   function prefetch(config, options) {
@@ -392,7 +390,7 @@
       if (!urls.has(url) || (init && init.method && init.method !== 'GET')) return original(input, init);
       return blobOf(url).then(function (b) { return new Response(b, { status: 200, headers: { 'Content-Type': b.type } }); });
     };
-    const lean = isMobile() || Boolean(navigator.connection && navigator.connection.saveData);
+    const lean = isSmall() || Boolean(navigator.connection && navigator.connection.saveData);
     (lean ? all.slice(0, 3) : all).forEach(function (u) { blobOf(u).catch(function () {}); });
   }
 

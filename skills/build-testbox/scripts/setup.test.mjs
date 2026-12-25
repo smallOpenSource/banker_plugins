@@ -1,9 +1,10 @@
 // setup tests with a fake engine and a fake npx. Nothing is downloaded: sources are local servers or closed ports.
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { calls, fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
@@ -61,6 +62,25 @@ test("--yes with an unreachable source: exit 4 and 네트워크 필요, nothing 
   assert.match(r.stdout, /네트워크 필요/);
   assert.match(r.stdout, /needs-network 2/);
   assert.ok(!calls(fake).some((c) => c.args[0] === "pull" || c.tool === "npx"));
+});
+
+test("setup for browsers alone never starts a container engine", async () => {
+  const fake = fakeBin(["docker", "podman"]);
+  const r = await run(["setup", "--browsers", "chromium", "--json"], fakeEnv(fake));
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).plan, [{ kind: "browser", key: "chromium" }]);
+  assert.deepEqual(calls(fake), []);
+});
+
+test("--yes on a Node without fetch: names Node 18 (exit 2), never 네트워크 필요", async () => {
+  const fake = fakeBin(["podman", "npx"]);
+  const old = join(tempDir("banker-testbox-oldnode-"), "old.cjs");
+  writeFileSync(old, "delete globalThis.fetch;\n");
+  const env = fakeEnv(fake, { PLAYWRIGHT_DOWNLOAD_HOST: "http://127.0.0.1:1", NODE_OPTIONS: `--require ${JSON.stringify(old)}` });
+  const r = await run(["setup", "--yes", "--browsers", "chromium", "--engine", "podman"], env);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /setup --yes 는 Node 18 이상 필요\(지금 \d+\./);
+  assert.equal(r.stdout, "");
 });
 
 test("--yes with a source that never answers: ends within 15 seconds of checking, exit 4", async () => {

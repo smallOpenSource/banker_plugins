@@ -648,7 +648,7 @@ function routePorts(G, r, isZone) {
     const p = horiz ? [px, cross[j]] : [cross[j], py];
     const at = horiz ? px : py;
     const step = d % 2 ? -1 : 1;
-    let i = step > 0 ? line.findIndex((v) => v > at) : line.findLastIndex((v) => v < at);
+    let i = step > 0 ? line.findIndex((v) => v > at) : line.length - 1 - [...line].reverse().findIndex((v) => v < at);
     for (; i >= 0 && i < line.length; i += step) {
       const n = horiz ? j * nx + i : i * nx + j;
       // 첫 선분은 화살표가 들어가게 ARROW 이상. 자기 상자를 M 만큼 키운 띠 안이거나 ARROW 보다 가까우면 더 나가 본다.

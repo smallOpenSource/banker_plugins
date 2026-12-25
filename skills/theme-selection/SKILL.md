@@ -32,6 +32,7 @@ argument-hint: "[list | css | json | widget [--snippet] | check] [--design-md PA
    - 파일, `DESIGN.md` 를 담은 폴더, `<이름>/DESIGN.md` 를 담은 폴더를 모두 받는다.
    - `<이름>/DESIGN.md` 가 여럿이면 그 부모 폴더 하나를 넘긴다. 하위 경로를 하나씩 셸에 적지 않는다. 폴더 이름은 엔진이 검사한다.
    - 여러 번 줄 수 있고 뒤가 이긴다. 슬러그가 같으면 번들을 덮는다.
+   - 표준오류에 `notice:` 줄이 나오면 사용자에게 그대로 알린다(색이 없어 테마가 되지 않은 DESIGN.md 등).
    - 슬러그(폴더 이름이나 확장자를 뗀 파일 이름)는 글자(한글 포함), 숫자, `.`, `-`, `_` 만 받는다. 빈칸, 다른 기호, 보이지 않는 글자가 있으면 종료 코드 2 로 멈춘다. 이름을 바꾸자고 사용자에게 알린다.
    - 한글 이름은 NFC 로 맞춰 읽는다. macOS 의 분해형 폴더 이름도 `--only 쇼핑몰` 과 맞는다.
 3. 쓸 테마를 정한다.
@@ -183,9 +184,9 @@ argument-hint: "[list | css | json | widget [--snippet] | check] [--design-md PA
 
 | 옵션 | 뜻 |
 |---|---|
-| `--design-md PATH` | DESIGN.md 를 읽어 테마를 더하거나 덮는다. 여러 번 줄 수 있고 뒤가 이김 |
-| `--only SLUGS` | 쉼표로 가른 허용 목록. 기본은 전부 |
-| `--default SLUG` | `:root` 가 들 테마. 기본 `superhuman`. 걸러져 없으면 첫 슬러그 |
+| `--design-md PATH` | DESIGN.md 를 읽어 테마를 더하거나 덮는다. 여러 번 줄 수 있고 뒤가 이김. DESIGN.md 가 없거나 색이 없으면 테마로 넣지 않고 표준오류에 `notice:` 줄로 알림(종료 0) |
+| `--only SLUGS` | 쉼표로 가른 허용 목록. 기본은 전부. 없는 이름이 하나라도 있으면 그 이름을 대고 종료 2 |
+| `--default SLUG` | `:root` 가 들 테마. 기본 `superhuman`. 없는 이름이면 종료 2. `--only` 에 걸러져 없으면 첫 슬러그를 쓰고 표준오류에 `notice:` 줄로 알림 |
 | `--prefix STR` | 변수 13개와 `--shadow` 앞에 붙는 문자열. 영문, 숫자, `-`, `_` 만. 기본은 빈 문자열 |
 | `--dark-via MODE` | `attr`(기본), `media`, `class`. `css` 와 `widget` 에 같은 값을 준다 |
 | `--target N` | `-on-surface` 와 `accent` 의 목표 대비. 기본 3.0 |
@@ -200,7 +201,7 @@ argument-hint: "[list | css | json | widget [--snippet] | check] [--design-md PA
 |---|---|
 | 0 | 정상 |
 | 1 | `check` 가 어긋난 자리를 찾음 |
-| 2 | 인자가 틀림(허용 밖 슬러그와 접두사 포함). 파일을 읽거나 쓰지 못함(`--out` 이 심볼릭 링크 포함) |
+| 2 | 인자가 틀림(없는 슬러그와 허용 밖 접두사 포함). 파일을 읽거나 쓰지 못함(`--out` 이 심볼릭 링크 포함) |
 
 `list --json` 은 아래 필드를 낸다. 설명과 미리보기는 CSS 로 나가는 값(보정 뒤)을 말하고, `--target`, `--no-correct` 를 따른다.
 

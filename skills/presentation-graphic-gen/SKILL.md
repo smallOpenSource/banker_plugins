@@ -66,7 +66,7 @@ argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scen
 ## 절차
 
 ### 1. 준비 확인
-- `node --version` 이 22 이상인지 본다.
+- `node --version` 이 22 이상인지 본다. 낮으면 만들기 명령이 `Node 22 or later is needed` 한 줄을 내고 종료 코드 2 로 끝난다. 그때는 `setup-node` 를 안내한다.
 - 브라우저가 있는지 본다: `node "<S>/scripts/cdp.mjs"` 가 `browser <경로>` 를 내면 있다. 없으면 `no Chrome, Edge or Chromium found` 를 내고 종료 코드 2 로 끝난다. 찾는 순서는 환경 변수 `CHROME`, Chrome, Edge, Chromium, Playwright 의 chromium 이다.
 - 없으면 `<S>/references/offline-install.md` 의 순서를 사용자에게 안내하고 멈춘다. 이 스킬은 아무것도 내려받지 않는다.
 - Linux 의 snap Chromium 은 `/tmp` 와 숨김 폴더를 읽지 못한다. 덱을 홈 폴더 아래에 두거나 `CHROME` 으로 다른 브라우저를 지정한다(`offline-install.md`).

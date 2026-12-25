@@ -13,7 +13,7 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
 - 계층/의존 트리(FE→BE→DB, 외부 서비스 연계 등)를 소스(puml)+렌더(png)+편집가능 덱(pptx)으로 동시 산출할 때
 
 ## 환경 / 사전요구 (예시 — 대상 박스에 맞게)
-- PlantUML jar: `tools/plantuml-epl-*.jar` + `java`(예: 21) + **graphviz `dot`**(component/description 레이아웃 필수)
+- PlantUML jar: `tools/plantuml-epl-*.jar` + `java`(예: 21) + **graphviz `dot`**(component/description 레이아웃 필수. 없으면 종료 0 인데 PNG 에 `Dot executable does not exist` 글만 나옴). jar 는 `docs-setup` 이 `~/bin/plantuml.jar` 에 둠
 - **python-pptx** (`python3`)
 - **CJK 폰트**(예: Noto Sans CJK) → PlantUML PNG 한글 정상
 - ⚠️ **libreoffice/soffice 없으면** → pptx 픽셀 렌더 불가(구조검증만)
@@ -21,18 +21,18 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
 ## 워크플로우
 1. **토폴로지 확정 (코드 실측, 넘겨짚기 금지)**: 노드·엣지를 FE 설정(예: `config.json`의 apiBaseUrl/llmBaseUrl)·BE 설정(예: `application-*.yml`의 DB/캐시)·라우팅 코드(예: LLM→외부 호출) 등 file:LINE으로 확인. 코드에 없는 외부 인프라(GPU·생성형AI플랫폼 등)는 사용자 확인 + "미검증" 표기.
 2. **PlantUML 작성** → `output/architecture/<name>.puml`. **인라인 색상**(`rectangle "Frontend\n:8080" as FE #E1F5FF`). 좌→우 트리는 `left to right direction`. shape 의미: `rectangle`(서비스)·`database`(DB 실린더)·`node`(HW/GPU 큐브)·`cloud`(외부 플랫폼).
-3. **문법검사**: `java -jar tools/plantuml-epl-*.jar -checkonly <puml>` (exit 0). 실패 시 `cat <puml> | java -jar <jar> -syntax`로 **오류 라인 특정**.
-4. **PNG 렌더 + 육안검사(필수)**: `java -jar <jar> -tpng <puml> -o output/architecture`. 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
+3. **문법검사**: `java -jar tools/plantuml-epl-*.jar -checkonly <puml>` (exit 0). 실패 시 `cat <puml> | java -jar <jar> -syntax`로 **오류 라인 특정**(출력의 줄 번호는 0부터 세므로 1을 더함, 1.2026.6 실측).
+4. **PNG 렌더 + 육안검사(필수)**: `java -jar <jar> -tpng <puml>`. PNG 는 `<puml>` 옆에 생김. `-o <폴더>` 는 지금 폴더가 아니라 `<puml>` 의 폴더 기준이라 쓰지 않음(`output/architecture/output/architecture/` 가 생김). 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
 5. **편집가능 PPTX 빌드**: `build_pptx_template.py` 복사·수정(NODES/EDGES/OUT/TITLE) → `python3` 실행 → `output/architecture/<name>.pptx`. 네이티브 도형이라 PowerPoint에서 이동/편집 가능.
-6. **PPTX 구조검증**(soffice 無): 재오픈해 슬라이드 수·커넥터(`p:cxnSp`)·화살촉(`a:tailEnd`)·경계이탈 0·노드 텍스트 확인. **픽셀 렌더는 "Unknown" 명시**(시각은 동일 토폴로지 PNG로 대체).
+6. **PPTX 구조검증**(soffice 없음): 재오픈해 슬라이드 수·커넥터(`p:cxnSp`)·화살촉(`a:tailEnd`)·경계이탈 0·노드 텍스트 확인. **픽셀 렌더는 "Unknown" 명시**(시각은 동일 토폴로지 PNG로 대체).
 7. **배치 + 커밋**: 산출물(puml/png/pptx) → `output/architecture/`. 커밋은 **`git add <명시경로>` → `git diff --cached --stat` 검토 → commit**(인덱스 전체가 커밋되므로 pre-staged 혼입 방지). push는 사용자 "push" 시.
 
 ## 함정 (실측, 반드시 회피)
-- **★PlantUML stereotype 중첩 skinparam 금지**: `skinparam rectangle { BackgroundColor<<x>> #.. }` 블록 → "Assumed diagram type: sequence" 문법오류(exit 200). → **인라인 색상** `as X #RRGGBB` 사용.
+- **★PlantUML stereotype 중첩 skinparam 금지**: `skinparam rectangle { BackgroundColor<<x>> #.. }` 블록 → "Assumed diagram type: sequence" 문법오류(exit 200. 1.2026.6 에서는 통과). → **인라인 색상** `as X #RRGGBB` 사용.
 - **렌더 출력 파일명** = `@startuml` 뒤 name. 원하는 파일명과 다르면 `mv` 필요.
 - **python-pptx 화살촉**: connector에 `conn._element.spPr.get_or_add_ln()` 얻어 `a:tailEnd`(type=triangle) append(line.color 설정 후). add_connector만으론 화살표 없음.
 - **python-pptx 한글**: run의 `<a:latin>`+`<a:ea>`+`<a:cs>` typeface 모두 지정(ea 누락 시 일부 뷰어 tofu).
-- **pptx 픽셀 렌더 불가**(soffice 無): 구조검증으로 대체, 시각은 PlantUML PNG로.
+- **pptx 픽셀 렌더 불가**(soffice 없음): 구조검증으로 대체, 시각은 PlantUML PNG로.
 
 ## verify-before-claim (DoD)
 "완료" 전 4-field: ① 변경 파일(git diff --stat) ② Evidence(checkonly exit 0 / PNG 육안 / pptx 구조검증 커넥터·화살촉 수) ③ 검증 layer ④ Unknown(pptx 픽셀렌더·외부 인프라 미검증). ⏳ 0일 때만 "완료".

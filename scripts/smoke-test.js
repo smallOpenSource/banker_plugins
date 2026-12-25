@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (79 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (81 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 79, `codex dry-run plans 79 skill copies (got ${copies})`);
+  ok(copies === 81, `codex dry-run plans 81 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -356,8 +356,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 79 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 79 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 81 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 81 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -509,6 +509,39 @@ try {
   ok(pmonPlugin.includes('./skills/progress-mon/') && pmonDoc.includes('`~/.codex/plugins/cache/<마켓플레이스>/banker/<판>/skills/progress-mon/`')
      && pmonDoc.includes('`~/.codex/skills/banker-progress-mon/`') && pmonPluginRun.status === 0 && pmonPluginRun.stdout.startsWith('progress-mon: '),
      `progress-mon: the Codex plugin path (plugins/cache/banker-plugins/banker/${pluginVer}/skills/progress-mon/) is in the plugin list and the SKILL.md runtime table, and the script runs from a built cache copy there`);
+  // persona-feedback-ui starts persona-source.mjs of the setup-persona-feedback folder beside it, which is named with the
+  // banker- prefix in the npm install and without it in the plugin cache. Both layouts have to reach it; a cache copy
+  // with the UI skill alone has to say so instead.
+  const pfNames = ['persona-feedback-ui', 'setup-persona-feedback'];
+  for (const skill of pfNames) {
+    const pfDir = path.join(instDir, `banker-${skill}`);
+    const pfFiles = mfAllSkills.find((s) => s.name === skill).supportingFiles;
+    ok(installed.includes(`banker-${skill}`) && pfFiles.every((f) => fs.existsSync(path.join(pfDir, ...f.split('/'))))
+       && !fs.readdirSync(path.join(pfDir, 'scripts')).some((f) => f.endsWith('.test.mjs')),
+       `banker-${skill} carries its ${pfFiles.length} supporting files and no tests into the Codex install`);
+  }
+  // Both entries stop below Node 22, and CI runs this file on Node 20: the entry is told a newer one there.
+  const pfNode = Number(process.versions.node.split('.')[0]) >= 22 ? {} : {
+    NODE_OPTIONS: `--import=${require('url').pathToFileURL(path.join(root, 'scripts', 'test-fixtures', 'node-version.mjs')).href}`, BANKER_TEST_NODE_VERSION: '22.21.0',
+  };
+  const pfList = (uiDir) => cp.spawnSync(process.execPath, ['--input-type=module', '-e',
+    'const m = await import(process.argv[1]); console.log(m.findSetup()); process.exitCode = await m.runSetup(["list"], { cwd: process.cwd(), stdout: process.stdout, stderr: process.stderr });',
+    require('url').pathToFileURL(path.join(uiDir, 'scripts', 'lib', 'find-setup.mjs')).href],
+  { encoding: 'utf8', env: { ...env2, ...pfNode, XDG_CONFIG_HOME: path.join(home2, '.config') } });
+  const pfReaches = (r, skillsDir, name) => r.status === 0 && /^Korea /m.test(r.stdout)
+    && fs.realpathSync(r.stdout.split(/\r?\n/)[0]) === fs.realpathSync(path.join(skillsDir, name, 'scripts', 'persona-source.mjs'));
+  const pfNpm = pfList(path.join(instDir, 'banker-persona-feedback-ui'));
+  ok(pfReaches(pfNpm, instDir, 'banker-setup-persona-feedback'),
+     `persona-source.mjs is reachable from the npm Codex install of persona-feedback-ui (status ${pfNpm.status}, stderr ${JSON.stringify(pfNpm.stderr)})`);
+  const pfCache = path.dirname(cacheDir);
+  const pfCopy = (skill) => fs.cpSync(path.join(root, 'skills', skill), path.join(pfCache, skill), { recursive: true });
+  pfCopy('persona-feedback-ui');
+  const pfAlone = pfList(path.join(pfCache, 'persona-feedback-ui'));
+  ok(pfAlone.status !== 0 && pfAlone.stderr.includes('banker-setup-persona-feedback'), `persona-feedback-ui without the setup skill beside it stops and names it (status ${pfAlone.status})`);
+  pfCopy('setup-persona-feedback');
+  const pfPlugin = pfList(path.join(pfCache, 'persona-feedback-ui'));
+  ok(pfNames.every((n) => pmonPlugin.includes(`./skills/${n}/`)) && pfReaches(pfPlugin, pfCache, 'setup-persona-feedback'),
+     `persona-source.mjs is reachable from the Codex plugin install of persona-feedback-ui, and the plugin lists both skills (status ${pfPlugin.status}, stderr ${JSON.stringify(pfPlugin.stderr)})`);
   // init-dir runs scripts/init-dir.mjs from the skill's own folder and copies its templates/ into the project; the Codex
   // copy keeps every supporting file (the .cmd templates stay LF there and are written CRLF) and none of the tests.
   ok(installed.includes('banker-init-dir'), 'new init-dir installed as banker-init-dir');
@@ -775,6 +808,12 @@ try {
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
+    ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'classify', 'compare',
+      'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
+      'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'schema', 'static-server', 'wording']
+      .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
+    ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
+      .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
     path.join('skills', 'append_wiki', 'wiki-omx.test.mjs'), path.join('scripts', 'test-fixtures', 'omx-wiki-cases.mjs'),
@@ -1277,6 +1316,15 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const hookHits = everyNode.flatMap((f) => [...tooNew, [/(?:^|[^.\w])fetch\(/, 'fetch']].filter(([re]) => re.test(fs.readFileSync(path.join(root, f), 'utf8'))).map(([, what]) => `${f}: ${what}`));
   ok(everyNode.length > 20 && hookHits.length === 0, `S25-d2: bin/ and hooks/ use no API newer than Node 16.7${hookHits.length ? ` (${hookHits.join('; ')})` : ''}`);
   ok(newHits.length === 0, `S25-d: the runner uses no API newer than Node 16.7, package.json's engines floor${newHits.length ? ` (${newHits.join('; ')})` : ''}`);
+  // The entries of the two persona skills say "Node 22" on an older Node, so an older Node has to be able to load them.
+  const pfEntries = [['setup-persona-feedback', 'persona-source.mjs'], ['persona-feedback-ui', 'pf.mjs'], ['setup-persona-feedback', 'lib/node-version.mjs']].map(([d, f]) => `skills/${d}/scripts/${f}`);
+  const pfHits = pfEntries.flatMap((f) => {
+    const src = fs.readFileSync(path.join(root, f), 'utf8');
+    const late = [...tooNew, [/(?:^|[^.\w])fetch\(/m, 'fetch'], [/^import [^;]*\bparseArgs\b/m, 'a static import of parseArgs']].filter(([re]) => re.test(src)).map(([, what]) => what);
+    const imports = [...src.matchAll(/^(?:import|export)\s(?:[^;'"]*\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => m[1]).filter((m) => !m.startsWith('node:') && !m.endsWith('/node-version.mjs'));
+    return [...late, ...imports.map((m) => `a static import of ${m}`)].map((what) => `${f}: ${what}`);
+  });
+  ok(pfHits.length === 0, `S25-d3: the entries of the two persona skills load on Node 16.7: no newer API, and only node: modules and the version check are imported statically${pfHits.length ? ` (${pfHits.join('; ')})` : ''}`);
   const rqBlocks = [...rqSkill.matchAll(/```(?:bash|powershell|sh)\n([\s\S]*?)```/g)].map((m) => m[1]).join('\n');
   ok(!/codex exec|gemini --skip-trust|opencode run|GIT_INDEX_FILE|add -N|mktemp -d|<상한>/.test(rqBlocks)
      && !/<상한>|GIT_INDEX_FILE=|cp -p "\$i"|new-files\.md|payload-scan\.mjs" "\$d/.test(rqSkill) && /\*\*좌석 명령과 git 사슬을 손으로 짜지 않는다\.\*\*/.test(sendSection)
@@ -1341,7 +1389,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // A skill that downloads first sees whether its sources answer within 10 s and reports "오프라인이라 설치하지 않음"
   // instead of waiting on every command (npm 70 s, curl and git without end); the curl, wget and git calls left have limits.
   const DL_DOCS = ['setup-node', 'setup-python', 'setup-java', 'setup-lsp', 'setup-playwright', 'setup-mcp', 'setup-stitch',
-    'setup-tmux', 'setup-pwsh', 'setup-sandbox', 'setup-omc', 'setup-harness-factory', 'setup-insane-search', 'docs-setup',
+    'setup-tmux', 'setup-pwsh', 'setup-sandbox', 'setup-omc', 'setup-harness-factory', 'setup-insane-search', 'docs-setup', 'setup-persona-feedback',
     'vertical-pptx-setup', 'motion-graphic-setup', '3d-intro-setup', 'audit-security'].map((d) => path.join('skills', d, 'SKILL.md'))
     .concat(path.join('commands', 'setup.md'));
   const NET_CHECK = /\bin15 sh -c 'cd ~ && exec npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier'|\(cd ~ && npm ping --fetch-retries=0 --fetch-timeout=10000\)|curl(?:\.exe)?(?: --ssl-no-revoke)? (?:-K - )?-sSI -o (?:\/dev\/null|NUL) --connect-timeout 5 --max-time 10\b/;
@@ -1382,6 +1430,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     return !m || !installsPkg(t, m[1]) || !/`npm` 이 없으면\(명령 없음\) 오프라인이 아니라 확인하지 못한 것이다/.test(t);
   });
   const setupCmd = fs.readFileSync(path.join(root, 'commands', 'setup.md'), 'utf8');
+  // setup-persona-feedback takes any Chromium-family browser: setup-playwright comes first only when the PC has none
+  ok([setupCmd, fs.readFileSync(path.join(root, 'codex', 'command-skills', 'setup', 'SKILL.md'), 'utf8')].every((t) => {
+    const order = t.split(/\r?\n/).find((l) => l.includes('**의존 순서 강제**')) || '';
+    return order.includes('`setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만')
+      && !/setup-persona-feedback[^;]*setup-node·setup-playwright/.test(order) && !t.includes('의존: node·playwright');
+  }), 'setup: setup-persona-feedback needs setup-node first, and setup-playwright only without a Chromium-family browser');
   ok(npmDocs.length >= 8 && noFallback.length === 0
      && /`npm` 이 아직 없으면\(새 PC\) npm 쪽은 오프라인이 아니라 확인하지 못한 것이다/.test(setupCmd)
      && /결과는 알림으로만 쓰고, 이것만으로 항목을 건너뛰지 않는다/.test(setupCmd)
@@ -1534,7 +1588,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // not a total limit that cuts a slow line still receiving, and a cut download leaves no file that looks installed.
   const fixedTmp = DL_DOCS.flatMap((f) => joinedLines(fs.readFileSync(path.join(root, f), 'utf8'))
     .filter((l) => /\bcd \/(?:var\/)?tmp\b|(?:-o|-O|--output|--output-dir|--destdir|-C|>)[= ]?\s*"?\/(?:var\/)?tmp\b|\b\w+=\/(?:var\/)?tmp\//.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
-  const BIG = /jdt-language-server-latest|"\$VSIX_URL"|"\$FALLBACK"|LibreOffice_\$\{V\}_(?:Linux|MacOS)|releases\/latest\/download\/plantuml\.jar/;
+  const BIG = /jdt-language-server-|"\$VSIX_URL"|"\$FALLBACK"|LibreOffice_\$\{V\}_(?:Linux|MacOS)|releases\/latest\/download\/plantuml\.jar/;
   const bigLines = DL_DOCS.flatMap((f) => joinedLines(fs.readFileSync(path.join(root, f), 'utf8'))
     .filter((l) => /\bcurl -/.test(l) && BIG.test(l)).map((l) => [f, l]));
   const noStall = bigLines.filter(([, l]) => !/--speed-limit 1000 --speed-time 30/.test(l) || /--max-time/.test(l)).map(([f, l]) => `${f}: ${l.trim().slice(0, 60)}`);
@@ -1654,6 +1708,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     .map((l) => `${d}: ${l.trim().slice(0, 60)}`));
   ok(ffWrong.length === 0 && ffDocs.every(([, t]) => /오프라인이면 `ffmpeg-static` 도 받을 수 없다/.test(t) && /미리 받아 둔 ffmpeg 실행 파일의 절대 경로/.test(t)),
      `airgap-7: ffmpeg-static is not offered as the offline fallback; offline, FFMPEG_PATH points at an ffmpeg brought in beforehand (found ${JSON.stringify(ffWrong)})`);
+  // hyperframes 0.8.216 does not read FFMPEG_PATH, and its render stops without ffprobe (measured on Windows).
+  const hfFf = ffDocs.find(([d]) => d === 'motion-graphic-setup')[1];
+  ok(!/(?:export |\$)FFMPEG_PATH/.test(hfFf) && /export HYPERFRAMES_FFMPEG_PATH=/.test(hfFf) && /HYPERFRAMES_FFPROBE_PATH/.test(hfFf) && /npm install --no-save ffmpeg-static @ffprobe-installer\/ffprobe/.test(hfFf),
+     'motion-graphic-setup: ffmpeg and ffprobe are given by the names hyperframes reads');
   // A tool called through npx asks the registry for a version each time (offline: about 70 s, then a failure): the skills
   // that call one give the offline way (a pinned global install, then the executable by name), and Stitch says it needs the network.
   const mgSetup = fs.readFileSync(path.join(root, 'skills', 'motion-graphic-setup', 'SKILL.md'), 'utf8');

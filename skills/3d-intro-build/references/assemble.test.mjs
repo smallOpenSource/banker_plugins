@@ -170,3 +170,17 @@ test('intro.js decodes every poster at load and after scrolling stops (a jump wo
     assert.match(intro, /addEventListener\('scroll', [\s\S]*setTimeout\(warm, 400\)/);
   }
 });
+
+test('phone clips are refused with what to do instead, and nothing is built', () => {
+  const section = { id: 'a', still: 's1.png', clip: 'hold-1.mp4' };
+  const cases = [
+    [{ sections: [{ ...section, clipMobile: 'hold-2.mp4' }] }, 'clipMobile'],
+    [{ sections: [{ ...section, stillMobile: 's2.png' }] }, 'stillMobile'],
+    [{ connectorsMobile: ['flight-1.mp4'] }, 'connectorsMobile'],
+  ];
+  for (const [manifest, name] of cases) {
+    const dir = project(manifest);
+    assert.throws(() => assemble({ projectDir: dir }), new RegExp(`"${name}" is not supported.*remove it from the manifest`));
+    assert.equal(fs.existsSync(path.join(dir, 'site')), false);
+  }
+});

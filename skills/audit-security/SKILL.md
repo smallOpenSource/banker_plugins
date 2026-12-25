@@ -137,16 +137,16 @@ semgrep scan --config p/security-audit --config p/owasp-top-ten \
 ## Secret triage — **git-tracked vs gitignored가 심각도를 가른다** (핵심)
 gitleaks/detect-secrets raw finding은 **노출 여부 미판정**. 각 경로에 대해:
 ```bash
-git ls-files --error-unmatch <path>   # exit 0 = 커밋됨(repo 노출, 高)
+git ls-files --error-unmatch <path>   # exit 0 = 커밋됨(repo 노출, 위험 높음)
 git check-ignore <path>               # exit 0 = gitignored(로컬 전용, repo 노출 아님)
 ```
-- **커밋됨(tracked)** = repo 히스토리 노출 → 실 키면 rotate 대상(高).
-- **gitignored 로컬** = privkey.pem/.env 등 dev box 파일 — **repo 노출 아님**, 파일권한 이슈만(低). "secret 누출"로 과대경보 금지.
+- **커밋됨(tracked)** = repo 히스토리 노출 → 실 키면 rotate 대상(위험 높음).
+- **gitignored 로컬** = privkey.pem/.env 등 dev box 파일 — **repo 노출 아님**, 파일권한 이슈만(위험 낮음). "secret 누출"로 과대경보 금지.
 
 ## 제약 보존 — 재경보 / 과대경보 금지
 - **알려진·의도적 설정**(예: 의도적 CORS `*` / allow-hosts `0.0.0.0`)은 프로젝트의 수용 결정 — 결함으로 flag 금지.
 - **기인지·수용된 노출**(예: 개인+비공개 repo의 인지된 PAT) = finding 목록엔 두되 "신규 위협"으로 재경보 X.
-- **테스트 픽스처 secret**(JWT 샘플 등) = 실 키 여부 사용자 판단. placeholder(`default="dummy"` 등)는 低위험.
+- **테스트 픽스처 secret**(JWT 샘플 등) = 실 키 여부 사용자 판단. placeholder(`default="dummy"` 등)는 위험 낮음.
 
 ## 산출물 / 리포트 컨벤션
 - **방안·권고** 리포트: no-root 스택, 현 갭, 설치/실행 플랜, local-first 정책.

@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { build, parseArgs, parseScript, readText, report, stamp } from './build.mjs';
 import { findBrowser } from './cdp.mjs';
 import { check } from './check.mjs';
+import { needNode } from './node-version.mjs';
 import { verify } from './pptx.mjs';
 import { buildEditPptx, editReport } from './pptx-edit.mjs';
 import { buildVideoPptx } from './pptx-video.mjs';
@@ -109,6 +110,7 @@ export function doneReport(r) {
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('make');
   try {
     const r = await make(process.argv.slice(2));
     process.stdout.write(doneReport(r));

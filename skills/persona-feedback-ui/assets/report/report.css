@@ -1,0 +1,71 @@
+/* The look of 01, 02 and draft.html. Orange boxes mark the current screen, green boxes the changed one. */
+:root{--ink:#24292f;--sub:#57606a;--line:#d8dee4;--head:#2f3e46;--link:#1f6f78;--cur:#d9480f;--aft:#2b8a3e}
+*{box-sizing:border-box}
+body{font-family:"Noto Sans KR","Noto Sans","Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:var(--ink);margin:0;background:#f4f5f6;line-height:1.6;overflow-wrap:break-word}
+main{max-width:1500px;margin:0 auto;padding:28px 36px 60px;background:#fff}
+a{color:var(--link)}
+h1{font-size:28px;color:var(--head);margin:0 0 10px}
+h2{font-size:21px;color:var(--head);margin:36px 0 10px;border-bottom:2px solid var(--line);padding-bottom:6px;scroll-margin-top:12px}
+h3{font-size:17px;color:var(--head);margin:22px 0 8px;scroll-margin-top:12px}
+h4{font-size:15px;color:var(--head);margin:14px 0 4px;scroll-margin-top:12px}
+ul{margin:4px 0 10px;padding-left:22px}
+table{border-collapse:collapse;width:100%;margin:8px 0 14px;font-size:14px}
+caption{text-align:left;font-weight:700;padding:4px 0}
+th,td{border:1px solid var(--line);padding:7px 9px;vertical-align:top;text-align:left}
+th{background:#eef1f2;color:var(--head)}
+nav a,nav b{margin-right:12px}
+nav{font-size:14px;margin:0 0 10px}
+.lead,.warn,.obs,.ask{border-left:4px solid var(--link);background:#eef6f6;padding:6px 16px;margin:10px 0;font-size:14.5px}
+.warn{border-color:var(--cur);background:#fff7f0}
+.ask{border-color:#8a6d00;background:#fdf9e7}
+.obs{border-color:var(--aft);background:#f0f8f1}
+.note{color:var(--sub);font-size:13.5px;margin:4px 0}
+.badge{display:inline-block;background:#fff3d6;color:#6b4a00;border:1px solid #e6cf95;border-radius:999px;padding:1px 10px;margin-right:6px;font-size:12.5px;font-weight:700}
+.badge.bad{background:#fdecea;color:#8c1d18;border-color:#efb8b3}
+.badge.new{background:#e6f4e9;color:#1d5e2c;border-color:#add6b6}
+.idb{display:inline-block;background:var(--head);color:#fff;border-radius:4px;padding:0 7px;margin-right:6px;font-weight:700;font-size:13px;text-decoration:none;white-space:nowrap}
+.syn{display:inline-block;background:#f1ecf8;color:#4b2e7f;border:1px solid #cdbde6;border-radius:999px;padding:0 9px;margin-right:4px;font-size:12.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+.pq{font-weight:700;color:#c92a2a}
+span.pq{display:block;border-left:3px solid var(--line);padding-left:8px;margin:4px 0}
+code{font-family:Consolas,"Courier New",monospace;font-size:13px;background:#eef1f2;border-radius:3px;padding:0 4px}
+article.item{border:1px solid var(--line);border-radius:8px;padding:6px 18px 12px;margin:16px 0;scroll-margin-top:12px}
+article.item>h3{margin:12px 0 4px}
+details{margin:8px 0}
+summary{cursor:pointer;color:var(--link);font-weight:700;font-size:14.5px}
+.scroll{overflow-x:auto}
+.scroll table{min-width:1000px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:10px 0;font-size:14px}
+.swc{display:inline-block;width:16px;height:12px;border:2px solid var(--cur);border-radius:2px;vertical-align:-1px;margin:0 4px}
+.swc.aft{border-color:var(--aft)}
+.nb,.pb b{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;padding:0 4px;text-align:center;font-size:12px;font-weight:700;color:#fff;background:var(--cur)}
+.nb.aft,.pb.aft b{background:var(--aft)}
+.nb{margin-right:6px}
+ul.bl{list-style:none;padding:0;margin:8px 0 0;font-size:13px}
+ol.ops{list-style:none;padding:0;margin:8px 0;font-size:14px}
+ol.ops>li{margin:6px 0;padding:6px 10px;border:1px solid var(--line);border-radius:6px}
+
+/* pictures: .zw holds the place, .zb becomes the whole window when the hidden checkbox is on */
+table.cmp{table-layout:fixed}
+table.cmp td{width:50%;padding:14px 12px}
+.zw{position:relative}
+.zc{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.zc:focus-visible+.zb{outline:3px solid var(--link);outline-offset:2px}
+.zw.tall .zb{max-height:760px;overflow:auto;padding:10px}
+.ov{display:block;position:relative;width:100%;aspect-ratio:var(--rn);border:1px solid var(--line);cursor:zoom-in}
+.bg{position:absolute;left:0;width:100%;background-size:100% 100%;background-repeat:no-repeat;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+/* No fill: the colors of the picture count. The line lies around the element, not on its letters; the clear border keeps the place of the number. */
+.pb{position:absolute;border:2px solid transparent;outline:2px solid var(--cur);border-radius:3px}
+.pb.aft{outline-color:var(--aft)}
+/* the place of a number is chosen for a wide and a narrow picture, see numberPlaces in report-kit.mjs */
+.pb b{position:absolute;z-index:1;left:var(--x);top:var(--y)}
+.ov,.crop{container-type:inline-size}
+@container (max-width:539.9px){.pb b{left:var(--nx);top:var(--ny)}}
+.zc:checked+.zb{position:fixed;inset:0;max-height:none;overflow:auto;padding:4vh 3vw;background:rgba(20,24,28,.92);z-index:1000}
+.zc:checked+.zb .ov{width:min(94vw,calc(90vh*var(--rn)));margin:auto;cursor:zoom-out}
+.zw.tall .zc:checked+.zb .ov{width:min(94vw,1200px)}
+/* 2px more than the part, for the line of a box at the edge of the picture */
+.crop{position:relative;overflow:clip;overflow-clip-margin:2px;width:100%;aspect-ratio:var(--rn);outline:1px dashed var(--sub);outline-offset:2px;margin-top:7px;background:#eef1f2}
+.crop .in{position:absolute}
+
+@media print{table.cmp,article.item{break-inside:avoid}}
+@media (max-width:760px){main{padding:18px 14px 40px}main table:not(.cmp){display:block;overflow-x:auto}table.cmp,table.cmp tbody,table.cmp tr,table.cmp td{display:block;width:100%}table.cmp thead{display:none}}

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>느루 강좌</title>
+<style>
+:root { --ink:#33262f; --soft:#94858f; --paper:#fbf6f9; --line:#eadde5; --main:#7b3563; --light:#f5e8f0; --warn:#b03a1a; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.6 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.page { max-width: 720px; min-height: 100vh; margin: 0 auto; padding: 0 20px 60px; background: #fff; }
+header { display: flex; align-items: center; gap: 14px; height: 60px; border-bottom: 1px solid var(--line); }
+header b { flex: 1; font-size: 18px; color: var(--main); }
+header button { border: 0; background: none; font-size: 12px; }
+h1 { font-size: 20px; margin: 22px 0 10px; }
+.kinds { display: flex; gap: 6px; margin: 0 0 14px; }
+.kinds button { border: 1px solid var(--line); border-radius: 14px; padding: 3px 12px; background: #fff; font-size: 12px; }
+.kinds button.on { background: var(--main); color: #fff; }
+.course { display: flex; gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.course .day { width: 52px; height: 52px; border-radius: 10px; background: var(--light); color: var(--main); display: grid; place-items: center; font-weight: 700; }
+.course .text { flex: 1; }
+.course small, .hint { display: block; color: var(--soft); font-size: 11px; }
+.act { border: 0; border-radius: 8px; padding: 9px 18px; background: var(--main); color: #fff; }
+.act[disabled] { background: #d9ccd4; cursor: default; }
+.sub { border: 1px solid var(--line); border-radius: 8px; padding: 8px 16px; background: #fff; }
+.steps { display: flex; gap: 6px; padding: 0; margin: 0 0 18px; list-style: none; font-size: 11px; color: var(--soft); }
+.steps .now { color: var(--main); font-weight: 700; }
+.field { display: block; margin: 0 0 14px; }
+.field input { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.pay { display: block; margin: 0 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.error { min-height: 20px; color: var(--warn); font-size: 12px; margin: 0; }
+.bill { padding: 12px 14px; border-radius: 8px; background: var(--light); margin: 0 0 14px; }
+.empty { padding: 50px 0; text-align: center; color: var(--soft); }
+dialog { border: 0; border-radius: 12px; padding: 22px; max-width: 340px; }
+dialog::backdrop { background: rgba(51, 38, 47, .45); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><b>느루 강좌</b><button data-page="list">강좌</button><button data-page="mine">신청 내역</button></header>
+  <main id="page"></main>
+</div>
+<dialog id="ask"><p></p><button class="sub" value="no">취소</button> <button class="act" value="yes">확인</button></dialog>
+<script>
+// 주소가 바뀌지 않는 한 장짜리 화면
+const COURSES = [
+  { id: 'c1', name: '느린 걷기 모임', kind: '운동', day: '월', time: '오전 10시', price: 12000, left: 5, about: '무릎에 부담이 적은 길을 함께 걷습니다.' },
+  { id: 'c2', name: '스마트폰 사진 정리', kind: '생활', day: '화', time: '오후 2시', price: 20000, left: 1, about: '사진을 옮기고 지우는 방법을 배웁니다.' },
+  { id: 'c3', name: '집밥 반찬 교실', kind: '요리', day: '수', time: '오전 11시', price: 35000, left: 0, about: '한 번에 반찬 세 가지를 만듭니다.' },
+  { id: 'c4', name: '쉬운 의자 체조', kind: '운동', day: '금', time: '오후 4시', price: 10000, left: 8, about: '의자에 앉아서 하는 체조입니다.' },
+];
+const now = { page: 'list', kind: '전체', course: null, name: '', birth: '', pay: '' };
+const mine = [];
+const page = document.getElementById('page');
+const ask = document.getElementById('ask');
+const won = (n) => `${n.toLocaleString('ko-KR')}원`;
+// 65세 이상 할인: 기준 연도에서 태어난 해를 뺌
+const isSenior = () => new Date().getFullYear() - Number(now.birth.slice(0, 4)) >= 65;
+const price = () => (isSenior() ? now.course.price / 2 : now.course.price);
+const steps = (n) => `<ol class="steps">${['정보 입력', '결제', '완료'].map((s, i) => `<li class="${i === n ? 'now' : ''}">${i + 1}. ${s}</li>`).join('')}</ol>`;
+
+const PAGES = {
+  list: () => `<h1>이번 달 강좌</h1>
+    <div class="kinds">${['전체', '운동', '생활', '요리', '음악'].map((k) => `<button data-kind="${k}" class="${k === now.kind ? 'on' : ''}">${k}</button>`).join('')}</div>
+    ${COURSES.filter((c) => now.kind === '전체' || c.kind === now.kind).map((c) => `<div class="course"><span class="day">${c.day}</span><span class="text">${c.name}<small>${c.time} / ${won(c.price)} / 남은 자리 ${c.left}</small></span><button class="sub" data-course="${c.id}">상세</button></div>`).join('') || '<p class="empty">강좌 없음</p>'}`,
+  course: () => `<h1>${now.course.name}</h1><p>${now.course.about}</p>
+    <div class="bill">${now.course.day}요일 ${now.course.time}<br>${won(now.course.price)}<span class="hint">65세 이상은 결제 단계에서 할인됩니다.</span></div>
+    <button class="sub" data-page="list">목록</button> <button class="act" data-page="info" ${now.course.left ? '' : 'disabled'}>${now.course.left ? '신청' : '마감'}</button>`,
+  info: () => `<h1>${now.course.name}</h1>${steps(0)}
+    <label class="field">이름<input id="name" value="${now.name.replace(/"/g, "&quot;")}"></label>
+    <label class="field">생년월일<input id="birth" placeholder="YYYYMMDD" value="${now.birth}"></label>
+    <p class="error" role="alert"></p><button class="sub" data-page="course">이전</button> <button class="act" data-do="info">다음</button>`,
+  pay: () => `<h1>${now.course.name}</h1>${steps(1)}<div class="bill">결제 금액 ${won(price())}${isSenior() ? '<span class="hint">65세 이상 할인 적용</span>' : ''}</div>
+    ${['카드', '계좌 이체', '현장 결제'].map((p) => `<label class="pay"><input type="radio" name="pay" value="${p}"> ${p}</label>`).join('')}
+    <p class="error" role="alert"></p><button class="sub" data-page="info">이전</button> <button class="act" data-do="pay">결제</button>`,
+  done: () => `<h1>신청 완료</h1>${steps(2)}<p>${now.course.name} 신청이 끝났습니다.</p><button class="act" data-page="mine">확인</button>`,
+  mine: () => `<h1>신청 내역</h1>${mine.map((m, i) => `<div class="course"><span class="text">${m.name}<small>${m.pay} / ${won(m.price)}</small></span><button class="sub" data-cancel="${i}">취소</button></div>`).join('') || '<p class="empty">내역 없음</p>'}`,
+};
+function show(name) { now.page = name; page.innerHTML = PAGES[name](); }
+const fail = (text) => { page.querySelector('.error').textContent = text; };
+
+function submitInfo() {
+  now.name = page.querySelector('#name').value.trim();
+  now.birth = page.querySelector('#birth').value.trim();
+  if (!now.name || !/^(19|20)\d{6}$/.test(now.birth)) fail('형식이 올바르지 않습니다');
+  else show('pay');
+}
+function submitPay() {
+  const picked = page.querySelector('input[name=pay]:checked');
+  if (!picked) { fail('선택 필요'); return; }
+  mine.push({ name: now.course.name, pay: picked.value, price: price() });
+  show('done');
+}
+function askCancel(index) {
+  ask.querySelector('p').textContent = `${mine[index].name} 신청을 취소하시겠습니까?`;
+  ask.onclick = (event) => {
+    if (!event.target.value) return;
+    ask.close();
+    if (event.target.value === 'yes') { mine.splice(index, 1); show('mine'); }
+  };
+  ask.showModal();
+}
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-page], [data-kind], [data-course], [data-do], [data-cancel]');
+  if (!el) return;
+  if (el.dataset.page) show(el.dataset.page);
+  else if (el.dataset.kind) { now.kind = el.dataset.kind; show('list'); }
+  else if (el.dataset.course) { now.course = COURSES.find((c) => c.id === el.dataset.course); show('course'); }
+  else if (el.dataset.do === 'info') submitInfo();
+  else if (el.dataset.do === 'pay') submitPay();
+  else askCancel(Number(el.dataset.cancel));
+});
+show('list');
+</script>
+</body>
+</html>

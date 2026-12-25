@@ -13,7 +13,8 @@ description: "가동 중인 웹 페이지를 Playwright 로 열어 버튼, DOM, 
 ## 0. 전제조건: playwright (없으면 설치부터)
 
 이 스킬은 playwright 브라우저가 있어야 동작한다. **진행 전 설치 여부를 먼저 확인**하고, 없으면 **설치부터 안내**한다(추정·임의 재설치 금지):
-- 확인: `ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | grep -qi chromium && echo ok`
+- 확인: `(cd ~ && <python> -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('ok')")`
+  - `<python>` 은 하니스를 돌릴 파이썬(`setup-playwright` 가 만드는 것은 `~/.venvs/playwright/bin/python`). 폴더에 chromium 이 있어도 파이썬 playwright 의 판과 다르면 뜨지 않으므로 실제로 띄워 봄.
 - 미설치면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
 
 ## 언제
@@ -53,13 +54,13 @@ launch 옵션(★중요·시행착오로 확정):
    ·HTTPS/cert·이벤트 구동에 백엔드(worker 등)가 필요한지. "서버 진실" 프로브:
    `curl -ks <url>/assets/index-*.js | grep -F "<신규 기능 마커>"`로 배포가 변경을 담았는지 확인(브라우저 불요).
 1. **하니스 작성**: `harness.py`(이 스킬 디렉터리)를 복사/수정. ★모든 `wait_*`에 timeout, 모든 루프에
-   deadline 바운드(hang 가드). 구조화 PASS/FAIL 출력. 스크린샷은 `OUT` 디렉터리에 저장.
+   deadline 바운드(hang 가드). 구조화 PASS/FAIL 출력, FAIL 이 하나라도 있으면 종료 1. 스크린샷은 `OUT` 디렉터리에 저장.
 2. **콘솔/네트워크 수집**: `page.on("console")`·`page.on("pageerror")`. 단, **favicon.ico 404는 무해**
    (앱 미동봉 자동요청). `Framebuffer Incomplete`는 위 swiftshader로 해소.
 3. **DOM 점검**: testid/role/text로 버튼 클릭→상태 전환·바인딩 단언(playwright 동기 API).
 4. **★캔버스 비주얼 점검**(WebGL): `canvas` 요소 스크린샷(`locator("canvas").screenshot`)으로 고해상 캡처.
    - 색/글로우/애니메이션은 **PIL로 정량 분석**(PIL 설치된 별도 python 환경 —
-     playwright env엔 PIL 없을 수 있음). `Image.get_flattened_data()`로 픽셀 스캔.
+     playwright env엔 PIL 없을 수 있음). `Image.get_flattened_data()`(이 메서드가 없는 옛 Pillow 는 `getdata()`)로 픽셀 스캔.
    - **틴트 글로우 검출**: Phaser `setTint(0xRRGGBB)`는 곱연산(텍스처색×틴트)이라 순수색이 아니라
      "해당 채널 우세"(예 green 틴트=g가 r·b보다 우세). idle vs 활성 프레임의 해당-색-우세 픽셀 수 비교.
    - **줌/배경 혼입 주의**: 줌 레벨이 다르면 비교 무효(배경 화분 등 자연색 혼입). **동일 줌 프레임 간

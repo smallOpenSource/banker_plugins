@@ -30,9 +30,15 @@ if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { (ffmpeg -version)[0] } e
 이 스킬과 어댑터의 절대경로를 이후 모든 스니펫에서 재사용한다(치환 후 사용):
 ```bash
 SKILL_DIR="<이 SKILL.md 가 위치한 디렉터리의 절대경로>"   # 예: .../skills/3d-intro-setup
-ADAPTER="$SKILL_DIR/references/azure-adapter.mjs"
-POOL="$SKILL_DIR/references/video-pool.mjs"
+ADAPTER="$(node -p "require('url').pathToFileURL(process.argv[1]).href" "$SKILL_DIR/references/azure-adapter.mjs")"
+POOL="$(node -p "require('url').pathToFileURL(process.argv[1]).href" "$SKILL_DIR/references/video-pool.mjs")"
 ```
+```powershell
+$SKILL_DIR = "<이 SKILL.md 가 위치한 디렉터리의 절대경로>"
+$ADAPTER = node -p "require('url').pathToFileURL(process.argv[1]).href" "$SKILL_DIR\references\azure-adapter.mjs"
+$POOL = node -p "require('url').pathToFileURL(process.argv[1]).href" "$SKILL_DIR\references\video-pool.mjs"
+```
+두 값은 `file://` URL 이다. `import()` 는 Windows 의 `C:\...`, Git Bash 의 `/c/...` 경로를 받지 않는다. Node 가 아직 없으면 §1 뒤에 정한다.
 **이미 확보 확인**: `node -v` 가 18 이상이고 `ffmpeg` 가 있으면 §1~§2 는 건너뛴다.
 크레덴셜도 이미 완전하면(§3 첫 단계) 프롬프트 없이 §4 프리플라이트로 직행한다.
 
@@ -150,6 +156,19 @@ mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (um
 ```bash
 if [ -L .gitignore ]; then echo ".gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; else grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null || { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; fi
 ```
+
+**Windows PowerShell 에서는** 위 세 블록 대신 아래 둘을 쓴다. PowerShell 5.1 의 `>>` 는 UTF-16 으로 써서 `.gitignore` 와 키 파일을 깨뜨린다. 이 절의 `node -e` 블록은 PowerShell 에서도 그대로 돈다(모드 (b) 끝의 `rm -f` 만 `Remove-Item -Force` 로 바꾼다).
+```powershell
+$K = "$env:USERPROFILE\.config\banker\3d-intro\env"
+node -e "const fs = require('fs'); fs.mkdirSync(require('path').dirname(process.argv[1]), { recursive: true }); fs.closeSync(fs.openSync(process.argv[1], 'a'))" $K
+icacls $K   # 이 계정, SYSTEM, Administrators 만 보이면 된다
+```
+```powershell
+node -e "const fs = require('fs'), f = '.gitignore', rule = '.env.3d-intro.local*'; let st = null; try { st = fs.lstatSync(f) } catch {}
+if (st && st.isSymbolicLink()) { console.log('.gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다'); process.exit(0) }
+const t = st ? fs.readFileSync(f, 'latin1') : ''; if (!t.split(/\r?\n/).includes(rule)) fs.appendFileSync(f, (t && !t.endsWith('\n') ? '\n' : '') + rule + '\n')"
+```
+Windows 에는 0600 이 없다(Git Bash 의 `ls -l` 은 `-rw-r--r--` 로 보인다). 새 파일은 폴더의 권한을 물려받으므로, 다른 계정도 읽는 폴더의 프로젝트에서는 프로젝트 키 파일 대신 홈 키 파일을 쓴다.
 
 ### 모드 (a) — 직접 입력
 엔드포인트와 배포명을 리소스별로 대화로 묻는다: endpoint(예: `https://<resource>.openai.azure.com` 또는 `https://<resource>.cognitiveservices.azure.com`), 배포명(deployment).
@@ -273,7 +292,7 @@ node -e "
   const pass = sora.status === 200 && soraOk && img.status === 400 && wan.every((w) => w.authOk);
   console.log(pass ? 'PREFLIGHT PASS -- \$0 과금' : 'PREFLIGHT FAIL');
   console.log('source:', c._source, '| Sora key', redact(c.AZURE_SORA_API_KEY), '| Image key', redact(c.AZURE_IMAGE_API_KEY));
-  process.exit(pass ? 0 : 1);
+  process.exitCode = pass ? 0 : 1;   // fetch 바로 뒤의 process.exit 는 Windows 의 Node 를 비정상 종료시킬 수 있음
 })();
 "
 ```
@@ -314,5 +333,5 @@ command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffm
 - **이미지 배포 429**: 낮은 티어(S0) 이미지 배포는 연속 호출에 `429 RateLimitReached` 를 낸다. 프리플라이트를 짧은 간격으로 반복하지 않는다.
 - **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → motion-graphic-setup 과 동일하게 RPM Fusion 또는 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `FFMPEG_PATH` 로).
 - **ffmpeg 바이너리 미번들 원칙**: 위 폴백은 홈 폴더의 전용 폴더 `~/.config/banker/3d-intro/tools` 에만 설치한다(§2). banker 플러그인 배포물에는 절대 포함하지 않는다.
-- **프리플라이트는 배포명 실존까지는 증명 못 한다**: `images.badreq` 400 은 "리소스가 살아있고 키가 맞다"는 뜻이지 `AZURE_GPT_IMAGE_DEPLOYMENT` 로 지정한 배포가 실제 존재·활성 상태인지는 증명하지 않는다 — 무과금으로는 확인할 방법이 없어 첫 실제 생성(3d-intro-build)에서만 드러난다.
+- **프리플라이트가 이미지 배포에서 확인하는 것과 못 하는 것**: `images.badreq` 400 은 그 배포명으로 라우팅된 뒤 프롬프트 누락으로 거부된 답이다(같은 경로에 model 없는 `{}` 를 보내면 404 `DeploymentNotFound` 가 먼저 온다, 실측). 실제로 그림이 나오는지(할당량, 콘텐츠 정책)는 무과금으로 확인할 방법이 없어 첫 실제 생성(3d-intro-build)에서만 드러난다.
 - **`.env.3d-intro.local` 자동 gitignore 는 이 저장소 한정**: 이 저장소는 `.env.*.local` 과 `.env.*.local.*.tmp` 패턴으로 커버되지만, 다른 프로젝트에 이 스킬을 쓸 때는 그 프로젝트의 `.gitignore` 를 §3 저장 단계에서 별도로 확인·추가해야 한다.

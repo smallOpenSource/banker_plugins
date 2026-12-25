@@ -1,5 +1,5 @@
-// detect: host, Playwright, browsers (a real headless start, not a file check), container engines, local images and
-// Tart. Downloads nothing.
+// detect: host, Playwright, browsers (a real headless start, not a file check), container engines and local
+// images. Downloads nothing.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,23 +8,9 @@ import { dirname, join } from "node:path";
 import { BROWSERS, DEFAULT_IMAGES, imageFor } from "./args.mjs";
 import { importPlaywright, probeBrowser } from "./browser-cell.mjs";
 import { detectEngines, imageState, selectEngine } from "./containers.mjs";
-import { firstLine, runProc, which } from "./proc.mjs";
+import { firstLine } from "./proc.mjs";
 
-function sysctl(key) {
-  const bin = existsSync("/usr/sbin/sysctl") ? "/usr/sbin/sysctl" : "sysctl";
-  const r = spawnSync(bin, ["-n", key], { encoding: "utf8", timeout: 10000 });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
-
-// appleSilicon: an arm64 Mac (also when this Node runs under Rosetta). hw.model is reported but not trusted.
-export function hostInfo() {
-  const host = { platform: process.platform, arch: process.arch, release: release(), node: process.version, appleSilicon: false, hwModel: null };
-  if (host.platform === "darwin") {
-    host.hwModel = sysctl("hw.model");
-    host.appleSilicon = host.arch === "arm64" || sysctl("hw.optional.arm64") === "1";
-  }
-  return host;
-}
+export const hostInfo = () => ({ platform: process.platform, arch: process.arch, release: release(), node: process.version });
 
 function resolveFrom(base) {
   try { return createRequire(join(base, "noop.js")).resolve("playwright"); } catch { return null; }
@@ -103,7 +89,7 @@ async function browsersOf(pw) {
 }
 
 async function imagesOf(o, engine, pwVersion) {
-  const names = [...new Set([...Object.keys(DEFAULT_IMAGES), ...(o.os || []).filter((x) => x !== "macos")])];
+  const names = [...new Set([...Object.keys(DEFAULT_IMAGES), ...(o.os || [])])];
   const targets = names.map((os) => [os, imageFor(o, os)]).filter(([, img]) => img);
   if (pwVersion) targets.push(["playwright", o.images.playwright || playwrightImage(pwVersion)]);
   const images = {};
@@ -113,32 +99,19 @@ async function imagesOf(o, engine, pwVersion) {
 
 export const playwrightImage = (version) => `mcr.microsoft.com/playwright:v${version}-noble`;
 
-async function tartOf(host) {
-  if (host.platform !== "darwin") return { present: false, reason: "apple-sla" };
-  if (!host.appleSilicon) return { present: false, reason: "tart-needs-apple-silicon" };
-  const tart = which("tart");
-  if (!tart) return { present: false, reason: "needs-tart" };
-  const r = await runProc(tart, ["list", "--format", "json"], { timeoutMs: 30000 });
-  let vms = [];
-  try { vms = JSON.parse(r.stdout).map((v) => v.Name || v.name).filter(Boolean); } catch { vms = []; }
-  return { present: true, path: tart, vms };
-}
-
 export async function detect(o) {
-  const host = hostInfo();
   const loaded = await loadPlaywright(o.fromProject, o.playwrightDir);
   const engines = await detectEngines();
   const engine = selectEngine(o.engine, engines);
   const playwright = loaded.info ? { found: !loaded.error, ...loaded.info, error: loaded.error } : { found: false, error: loaded.error };
   return {
     tool: "build-testbox",
-    host,
+    host: hostInfo(),
     playwright,
     browsers: await browsersOf(loaded.pw),
     engines,
     engine: engine ? { name: engine.name, kind: engine.kind, path: engine.bin } : null,
     images: await imagesOf(o, engine, loaded.pw ? loaded.info.version : null),
-    tart: await tartOf(host),
   };
 }
 
@@ -147,21 +120,15 @@ function browserLine(name, b) {
   return `- ${name}: 실행 불가(${b.reason})${b.detail ? ` ${b.detail.slice(0, 160)}` : ""}`;
 }
 
-function hostLine(h) {
-  const mac = h.platform === "darwin" ? `, Apple Silicon ${h.appleSilicon ? "예" : "아니오"}, hw.model ${h.hwModel}` : "";
-  return `호스트: ${h.platform} ${h.arch}${mac}`;
-}
-
 function playwrightLine(p) {
   return p.found ? `Playwright: ${p.version} (${p.from}, ${p.dir})` : `Playwright: 없음 (${p.error})`;
 }
 
 export function renderDetect(d) {
-  const lines = [hostLine(d.host), playwrightLine(d.playwright)];
+  const lines = [`호스트: ${d.host.platform} ${d.host.arch}`, playwrightLine(d.playwright)];
   for (const name of BROWSERS) lines.push(browserLine(name, d.browsers[name]));
   const emu = d.engines.docker.present && d.engines.docker.podmanEmulation ? ", docker 는 podman 에뮬레이션" : "";
   lines.push(`엔진: ${d.engine ? `${d.engine.name}${emu}` : "없음"}`);
   for (const [key, img] of Object.entries(d.images)) lines.push(`- 이미지 ${key}: ${img.image} ${img.present ? "있음" : `없음(${img.reason})`}`);
-  lines.push(`Tart: ${d.tart.present ? `VM ${d.tart.vms.join(", ") || "없음"}` : d.tart.reason}`);
   return `${lines.join("\n")}\n`;
 }

@@ -1,0 +1,15 @@
+{
+  "note": "시험용 대상 10종. 동봉 한국판 묶음에서 모자란 칸을 세는 데 씀. T01~T05 는 직업을 가리지 않고 부족이 없어야 함. T06 은 웹 프로그래머, T07 과 T08 은 occupations 출력에서 고른 흔한 직업, T09 와 T10 은 드문 직업",
+  "candidates": [
+    { "id": "T01", "recommended": true, "seed": "target-1", "rule": { "country": "Korea", "audience": "20~64세 전체", "workforce": false, "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } },
+    { "id": "T02", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "20~34세", "workforce": false, "bands": [[20, 34]], "size": 30 } },
+    { "id": "T03", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "35~49세", "workforce": false, "bands": [[35, 49]], "size": 30 } },
+    { "id": "T04", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "50~64세", "workforce": false, "bands": [[50, 64]], "size": 30 } },
+    { "id": "T05", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "65세 이상", "workforce": false, "bands": [[65, 99]], "size": 30 } },
+    { "id": "T06", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "웹 프로그래머", "workforce": true, "occupations": [{ "value": "웹 프로그래머", "tier": 1 }], "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } },
+    { "id": "T07", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "경리 사무원", "workforce": true, "occupations": [{ "value": "경리 사무원", "tier": 1 }], "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } },
+    { "id": "T08", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "건물 청소원", "workforce": true, "occupations": [{ "value": "건물 청소원", "tier": 1 }], "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } },
+    { "id": "T09", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "약사", "workforce": true, "occupations": [{ "value": "약사", "tier": 1 }], "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } },
+    { "id": "T10", "recommended": false, "seed": "target-1", "rule": { "country": "Korea", "audience": "보안 관제원", "workforce": true, "occupations": [{ "value": "보안 관제원", "tier": 1 }], "bands": [[20, 34], [35, 49], [50, 64]], "size": 30 } }
+  ]
+}

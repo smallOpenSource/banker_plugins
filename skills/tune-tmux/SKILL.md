@@ -139,9 +139,9 @@ tmux 설정 파일에 `# banker:tune-tmux:start` .. `# banker:tune-tmux:end` 블
 
 ## psmux(Windows)
 
-psmux 3.3.8 실측(Windows 10 22H2 박스, 2026-11-01) 결과 블록에 넣을 줄이 없다.
+psmux 3.3.8 실측(Windows 10 22H2 박스, 2026-11-01 과 2026-12-25) 결과 블록에 넣을 줄이 없다.
 psmux 기본값으로 모든 요구가 채워지는 것은 아니다. 되는 것, 확인 못 한 것, 안 되는 것이 나뉜다.
-`on` 은 종료 0 과 `넣은 줄 0: psmux 기본값 유지. 미확인 2, 안 됨 3` 줄, 그 아래 세 목록을 낸다(`--json` 은 `note` 와 `psmux`).
+`on` 은 종료 0 과 `넣은 줄 0: psmux 기본값 유지. 미확인 1, 안 됨 3` 줄, 그 아래 세 목록을 낸다(`--json` 은 `note` 와 `psmux`).
 그 설정 파일에 옛 tune-tmux 블록이 있으면 `off` 처럼 블록만 뺀다(`넣을 줄이 0개라 옛 tune-tmux 블록을 뺌` 줄). 없으면 파일을 바꾸지 않는다.
 판단 근거는 `scripts/psmux-caps.json` 의 표다. `verified: true` 이고 psmux 기본값이 아닌 줄만 넣는다. 세 목록은 같은 파일의 `behavior` 다.
 
@@ -149,19 +149,23 @@ psmux 기본값으로 모든 요구가 채워지는 것은 아니다. 되는 것
 |---|---|
 | 기본값으로 되는 것 | 마우스(`mouse on`) |
 | 기본값으로 되는 것 | `set-clipboard on` |
-| 기본값으로 되는 것 | 휠로 copy-mode 진입(`scroll-enter-copy-mode on`) |
-| 확인 못 한 것 | 드래그한 글이 Windows 클립보드로 가는지 |
-| 확인 못 한 것 | 전체 화면 앱 안의 PageUp/PageDown 을 앱이 받는지 |
+| 기본값으로 되는 것 | 휠로 copy-mode 진입과 스크롤(`scroll-enter-copy-mode on`) |
+| 기본값으로 되는 것 | 전체 화면 앱 안의 PageUp/PageDown 을 앱이 받음 |
+| 기본값으로 되는 것 | 마우스 드래그로 고른 글이 Windows 클립보드로 감 |
+| 확인 못 한 것 | 물리 마우스와 Windows Terminal 에서의 드래그 복사 |
 | 안 되는 것 | 앱 밖 PageUp 은 prefix 뒤에만 copy-mode 진입 |
 | 안 되는 것 | PageDown 이 바닥에서 copy-mode 를 빠지지 않음 |
 | 안 되는 것 | `#{alternate_on}` 이 늘 0 이라 전체 화면 앱을 구분하지 못함 |
 
+확인 범위: 드래그 복사, 휠, 전체 화면 앱의 PageUp/PageDown 은 psmux 3.3.8 에 콘솔 입력으로 보낸 마우스와 키로 쟀다(2026-12-25, 10회 되풀이 10회 통과).
+물리 마우스와 Windows Terminal 로는 재지 않았다.
+
 | 사용자 요구 | psmux 기본값으로 되는 것 | 안 되거나 미확인 |
 |---|---|---|
-| 드래그 복사 | `mouse on`, `mouse-selection on`, `set-clipboard on` 이 기본이라 내장 선택이 동작 | 고른 글이 OS 클립보드로 가는지는 실제 마우스와 데스크톱이 필요해 미확인 |
+| 드래그 복사 | `mouse on`, `mouse-selection on`, `set-clipboard on` 이 기본이라 내장 선택이 동작하고, 고른 글이 Windows 클립보드로 감 | 물리 마우스와 Windows Terminal 에서는 미확인 |
 | PageUp | prefix 뒤 PageUp 이 copy-mode 진입과 한 쪽 위로(기본 바인딩 `copy-mode -u`) | 루트 PageUp 바인딩은 넣지 않음. Windows 10 에서 `#{alternate_on}` 이 늘 0 이라 넣으면 전체 화면 앱이 PageUp 을 못 받음(실측: 앱 로그가 빔) |
 | PageDown | copy-mode 안에서 아래로 스크롤 | 바닥에서 copy-mode 를 빠지지 않음(`-e` 미지원). Escape 로 빠짐 |
-| 전체 화면 앱(Claude Code, Codex) | tune-tmux 가 키를 가로채지 않음 | 블록 없이 앱이 PageUp 을 받는지는 미실측. 휠은 psmux 이슈 #597, #598 |
+| 전체 화면 앱(Claude Code, Codex) | PageUp/PageDown 을 앱이 받음(키를 받는 시험 앱으로 실측). tune-tmux 가 가로채지 않음 | 휠은 psmux 이슈 #597, #598 |
 
 - psmux 함정(실측)
   - 붙인 짧은 플래그를 풀지 못한다. `copy-mode -eu` 는 `-u` 가 사라지므로 `copy-mode -e -u` 처럼 따로 쓴다
@@ -217,7 +221,7 @@ psmux 기본값으로 모든 요구가 채워지는 것은 아니다. 되는 것
 
 - 실제 Claude Code 전체 화면을 tmux 안에서 띄워 드래그와 PageUp/PageDown 이 앱별 표대로인지
 - 실제 Codex Fullscreen 을 tmux 안에서 띄워 같은 확인
-- psmux 에서 드래그한 글이 Windows 클립보드로 가는지, 블록 없이 전체 화면 앱이 PageUp 을 받는지
+- psmux 에서 물리 마우스로, Windows Terminal 안에서 드래그한 글이 Windows 클립보드로 가는지
 
 ## 출처(조사한 것)
 

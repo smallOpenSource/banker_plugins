@@ -18,6 +18,7 @@
 """
 
 import os
+import sys
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("AUDIT_URL", "https://127.0.0.1:33006/")
@@ -31,6 +32,9 @@ LAUNCH_ARGS = [
     "--no-sandbox",
 ]
 
+# 한국어 Windows 의 파이프(cp949)에 없는 글자(—, 이모지)를 찍다 죽지 않게 한다.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 results = []
 console = []
 
@@ -41,6 +45,14 @@ def check(name, cond, detail=""):
         f"[{'PASS' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""),
         flush=True,
     )
+
+
+def on_console(m):
+    # 404 같은 불러오기 실패는 글에 주소가 없어 위치의 주소를 붙인다.
+    text = m.text
+    if m.type == "error" and m.location.get("url"):
+        text = f"{text} ({m.location['url']})"
+    console.append((m.type, text))
 
 
 def benign(msg: str) -> bool:
@@ -54,16 +66,20 @@ with sync_playwright() as p:
         ignore_https_errors=True, viewport={"width": 1680, "height": 950}
     )
     page = ctx.new_page()
-    page.on("console", lambda m: console.append((m.type, m.text)))
+    page.on("console", on_console)
     page.on("pageerror", lambda e: console.append(("pageerror", str(e))))
 
     # ── 로드 ──
     # ★SSE/WebSocket 영속 연결 앱은 'networkidle'에 절대 도달 안 함(타임아웃) → 쓰지 말 것.
     #   domcontentloaded + 명시 selector/timeout 대기로 안정화한다.
-    page.goto(URL, wait_until="domcontentloaded", timeout=30000)
-    page.wait_for_selector("body", timeout=15000)
+    res = page.goto(URL, wait_until="domcontentloaded", timeout=30000)
+    # 높이 0 인 body(내용이 모두 fixed/absolute 인 화면)는 visible 이 되지 않는다.
+    page.wait_for_selector("body", state="attached", timeout=15000)
     page.wait_for_timeout(1500)
-    check("페이지 로드", True, URL)
+    # res 가 None 인 것은 about:blank 처럼 요청이 없는 주소다.
+    check(
+        "페이지 로드", res is None or res.ok, f"{URL} HTTP {res.status if res else '-'}"
+    )
 
     # ── CHECKS(대상 앱에 맞게 수정) ─────────────────────────────────────────────
     # 예: 캔버스 존재·단일.
@@ -90,3 +106,4 @@ print("※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 
 print(
     "  crawl env python + PIL ImageChops.difference로 동일줌 프레임 변화영역 격리 후 크롭·확대."
 )
+sys.exit(0 if passed == len(results) else 1)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // build-testbox: a test bed each PC builds for itself. Browser matrix (Playwright Chromium and WebKit, desktop and
-// mobile emulation) and container OS (Rocky Linux; macOS only as a Tart VM on Apple Silicon) run in parallel.
+// mobile emulation) and container OS (Rocky Linux) run in parallel.
 // run downloads nothing; setup downloads only after --yes. Pure Node 18+, no dependency.
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -18,18 +18,18 @@ usage:
   node testbox.mjs detect [--json] [--engine auto|docker|podman] [--os <os,...>] [--image <os>=<이미지>] [--playwright-from-project]
                           [--playwright-dir <폴더>]
   node testbox.mjs run [--url <loopback URL|파일>] [--browsers chromium,webkit] [--devices "<기기>,..."] [--browser-in-container]
-                       [--os rocky8,rocky9,macos|none] [--image <os>=<이미지>] [--cmd "<명령>"] [--src <dir>]
+                       [--os rocky8,rocky9|none] [--image <os>=<이미지>] [--cmd "<명령>"] [--src <dir>]
                        [--engine auto|docker|podman] [--network bridge|none|host] [--jobs N] [--timeout <초>] [--out <dir>]
-                       [--playwright-from-project] [--playwright-dir <폴더>] [--allow-remote] [--tart-vm <이름>] [--json]
+                       [--playwright-from-project] [--playwright-dir <폴더>] [--allow-remote] [--json]
   node testbox.mjs setup [--images <os,...>] [--browsers <이름,...>] [--playwright-image] [--yes] [--engine ...] [--image <os>=<이미지>]
                          [--playwright-dir <폴더>]
-  detect  호스트, Playwright, 브라우저(실제 headless 실행), 엔진, 로컬 이미지, Tart. 내려받지 않음
+  detect  호스트, Playwright, 브라우저(실제 headless 실행), 엔진, 로컬 이미지. 내려받지 않음
   run     브라우저 묶음(--url 이 있을 때)과 컨테이너 묶음을 같은 순간에 시작. 내려받지 않음. 결과는 <out>/results.json, summary.md
   setup   --yes 가 없으면 받을 것과 크기만 보임. --yes 면 원천마다 15초 확인 뒤 받고 detect 와 같은 확인
 Playwright 찾는 순서: --playwright-dir, BUILD_TESTBOX_PLAYWRIGHT_DIR(둘 다 node_modules 를 담은 폴더), --playwright-from-project 의 프로젝트, 전역 npm root
 기본: --devices "Desktop Chrome,Pixel 7,Desktop Safari,iPhone 15", --os rocky8,rocky9, --cmd "cat /etc/os-release",
       --jobs min(4, CPU 수), --timeout 300, --out ./.testbox/<시각>
-exit(run): 0 모든 칸 pass, 1 fail 1칸 이상, 4 fail 없이 unverified 나 unsupported, 2 사용 오류, 3 내부 오류나 결과 쓰기 실패,
+exit(run): 0 모든 칸 pass, 1 fail 1칸 이상, 4 fail 없이 unverified, 2 사용 오류(macos 칸은 안내와 함께), 3 내부 오류나 결과 쓰기 실패,
            129, 130, 143 SIGHUP, SIGINT, SIGTERM(만든 컨테이너를 지운 뒤)
 exit(setup): 0 받고 확인됨(또는 계획만), 1 일부 실패, 4 네트워크 필요, 2 사용 오류
 `;
@@ -80,7 +80,7 @@ function notesOf(o, engines, engine) {
   const notes = [];
   if (!o.url) notes.push("브라우저 묶음 요청 안 됨(--url 없음)");
   if (!o.os.length) notes.push("컨테이너 묶음 요청 안 됨(--os none)");
-  if (o.os.some((x) => x !== "macos")) {
+  if (o.os.length) {
     const emu = engine && engine.name === "docker" && engines.docker.podmanEmulation ? "(podman 에뮬레이션)" : "";
     notes.push(`컨테이너 엔진: ${engine ? engine.name + emu : "없음"}`);
   }
@@ -97,8 +97,9 @@ async function runCommand(o) {
   const out = o.out || defaultOut();
   mkdirSync(out, { recursive: true });
   const host = hostInfo();
-  const engines = await detectEngines();
-  const engine = selectEngine(o.engine, engines);
+  // Only containers need an engine: without them a docker that answers slowly must not hold the browsers up.
+  const engines = o.os.length || o.browserInContainer ? await detectEngines() : null;
+  const engine = engines && selectEngine(o.engine, engines);
   const tracker = { containers: new Set(), temps: new Set() };
   const off = installSignals(tracker, engine);
   const ctx = { o, out, engine, tracker, host, env: process.env };
@@ -116,6 +117,8 @@ async function runCommand(o) {
 }
 
 async function setupCommand(o) {
+  // without fetch every source would read as unreachable (네트워크 필요)
+  if (o.yes && typeof fetch !== "function") throw new UsageError(`setup --yes 는 Node 18 이상 필요(지금 ${process.versions.node}). setup-node 로 설치`);
   const plan = await planSetup(o);
   if (!o.yes) {
     process.stdout.write(o.json ? `${JSON.stringify({ plan: plan.items })}\n` : renderPlan(plan.items));

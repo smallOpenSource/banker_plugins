@@ -1,0 +1,73 @@
+{
+  "name": "hyparquet",
+  "version": "1.35.3",
+  "description": "Parquet file parser for JavaScript",
+  "author": "Hyperparam",
+  "homepage": "https://hyperparam.app",
+  "keywords": [
+    "ai",
+    "data",
+    "dataset",
+    "hyperparam",
+    "hyparquet",
+    "geoparquet",
+    "llm",
+    "ml",
+    "parquet",
+    "parquetjs",
+    "parser",
+    "snappy",
+    "thrift"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyparam/hyparquet.git"
+  },
+  "files": [
+    "src",
+    "types"
+  ],
+  "type": "module",
+  "types": "types/index.d.ts",
+  "main": "src/index.js",
+  "exports": {
+    ".": {
+      "browser": {
+        "types": "./types/index.d.ts",
+        "import": "./src/index.js",
+        "default": "./src/index.js"
+      },
+      "default": {
+        "types": "./types/node.d.ts",
+        "import": "./src/node.js",
+        "default": "./src/node.js"
+      }
+    },
+    "./src/*.js": {
+      "types": "./types/*.d.ts",
+      "import": "./src/*.js",
+      "default": "./src/*.js"
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build:types": "tsc -p ./tsconfig.build.json",
+    "coverage": "vitest run --coverage --coverage.include=src",
+    "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "prepare": "npm run build:types",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "eslint-plugin-jsdoc": "65.9.0",
+    "globals": "17.15.0",
+    "hyparquet-compressors": "1.1.5",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

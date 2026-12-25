@@ -403,7 +403,7 @@ node verify_a4p.mjs 16by9.pptx --convert-a4p --out a4p.pptx      # 위 + 슬라�
 
 "완료" 전 4-field: ① 변경 파일 ② Evidence(`verify_a4p.mjs` exit code + VERDICT 줄 + `fontSource`) ③ 검증 layer ④ Unknown.
 `fontSource` 가 `estimate` 면 오버플로에 대해 "통과" 라고 적지 않는다. "미측정" 이 정직한 값이다.
-픽셀 렌더 검증은 **Unknown** 이다(soffice 부재). 구조·좌표·메트릭 검증으로 대체하고 그렇게 표기한다.
+픽셀 렌더 검증은 `soffice` 가 있으면 `vertical-pptx-setup` 3절대로 한다. 없으면 **Unknown** 이다. 그때는 구조·좌표·메트릭 검증으로 대체하고 그렇게 표기한다.
 
 ## 참고
 

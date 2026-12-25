@@ -86,7 +86,7 @@ EOF
 chmod +x ~/bin/plantuml
 grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
 ```
-- **graphviz(dot)**: PlantUML 의 일부 다이어그램(시퀀스 외)이 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac). 없으면 시퀀스·컴포넌트류는 dot 없이 렌더됨(정직 안내).
+- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac). 없으면 시퀀스와 activity(`start`, `stop` 문법)만 그려짐(1.2026.6 실측). 컴포넌트류는 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
 - java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk` / 관리자 요청.
 
 ## 4. 소비 스킬 연결
@@ -97,15 +97,15 @@ grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bash
 ## 5. 검증 (보고 의무)
 ```bash
 (cd ~ && "$PY" -c "import pptx, fitz; print('pptx', pptx.__version__, '| pymupdf OK')")
-~/bin/plantuml -version 2>/dev/null | head -1 || java -jar ~/bin/plantuml.jar -version 2>/dev/null | head -1
-command -v dot >/dev/null && dot -V 2>&1 | head -1 || echo "graphviz(dot) 없음(시퀀스류는 OK)"
+{ ~/bin/plantuml -version || java -jar ~/bin/plantuml.jar -version; } 2>/dev/null | head -1   # 아무것도 안 나오면 둘 다 실패
+command -v dot >/dev/null && dot -V 2>&1 | head -1 || echo "graphviz(dot) 없음(시퀀스와 activity 만 됨, 컴포넌트류는 오류 글만 든 그림)"
 ```
 4-field 보고: 변경(설치 항목·venv 경로·env 파일) / Evidence(위 출력) / 검증(import·-version OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 
 ## 함정
 - **system pip 빌드 벽**: RHEL8 등에서 Pillow sdist 빌드 실패 → 최신 pip + venv 로 **wheel** 설치가 안전. 안 되면 dnf dev 헤더 or conda(정직 보고).
 - **python 경로 혼선**: 설치 python 과 소비 스킬 python 이 다르면 `ModuleNotFoundError` → 선택한 `$PY` 명시·재사용.
-- **plantuml java/dot 의존**: java 없으면 렌더 불가, dot 없으면 일부 다이어그램만 제한 → 정직 안내.
+- **plantuml java/dot 의존**: java 없으면 렌더 불가, dot 없으면 컴포넌트류는 종료 0 인데 오류 글만 든 그림이 나옴(시퀀스와 activity 는 됨) → 정직 안내. 종료 코드로 판정하지 않음.
 - **PATH 미적용**: `~/.bashrc` 는 새 셸에만 → 현재 셸엔 `source ~/.bashrc` 또는 절대경로.
 
 ARGUMENTS: [--python <path>] [--ask] (없으면 자동 감지 — 전용 venv 우선)

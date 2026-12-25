@@ -1272,6 +1272,11 @@ test('generateImage: a v1 answer cut off mid-body is not sent again on the class
   assert.equal(calls.length, 1);
 });
 
+test('azFetch on a Node without fetch names Node 18: it is not a network error (status 0), which a caller would retry', async () => {
+  globalThis.fetch = undefined;
+  await assert.rejects(A.azFetch(`${EP}/x`, { key: KEY }), /^Error: Node 18 이상 필요\(지금 \d+\./);
+});
+
 test('azFetch and pollVideo: a time limit or a clock in fractions of a ms is taken as whole ms, never a throw', async () => {
   installFetch(() => mockJson({ id: 'v', status: 'completed' }));
   assert.equal((await A.azFetch(`${EP}/x`, { key: KEY, timeoutMs: 1.5 })).status, 200);

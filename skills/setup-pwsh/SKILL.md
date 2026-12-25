@@ -53,16 +53,22 @@ if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
 winget install --id Microsoft.PowerShell -e
 winget install --id Microsoft.WindowsTerminal -e
 winget install --id Git.Git -e
-git config --global core.autocrlf input
 ```
 winget 은 이미 설치된 패키지를 스스로 skip 한다(멱등) - 강제 재설치 불필요.
+방금 설치한 `pwsh`, `git` 은 지금 셸의 `PATH` 에 아직 없다. 새 터미널을 열고 나서 다음으로 간다.
+```powershell
+git config --global core.autocrlf input
+```
 
 ## 2. `$PROFILE` 작성 - UTF-8 무BOM 전용 경로
 **`Add-Content`/`Out-File -Encoding UTF8` 금지** - 둘 다 CP949 재인코딩 또는 UTF-8 BOM 혼입으로
 이후 한글 주석·파싱을 깨뜨린다. 반드시 아래 방식만 쓴다:
 ```powershell
+# 5.1 의 $PROFILE 은 pwsh 7 이 읽지 않는 다른 파일(WindowsPowerShell 폴더)이다. 5.1 에서 돌려도 pwsh 7 의 파일에 쓴다
+$prof = $PROFILE -replace '\\WindowsPowerShell\\(?=[^\\]+$)', '\PowerShell\'
+New-Item -ItemType Directory -Force -Path (Split-Path $prof) | Out-Null   # 프로필 폴더는 처음에 없다
 $marker = "# BANKER_PWSH_BEGIN"
-$existing = if (Test-Path $PROFILE) { [System.IO.File]::ReadAllText($PROFILE) } else { "" }
+$existing = if (Test-Path -LiteralPath $prof) { [System.IO.File]::ReadAllText($prof) } else { "" }
 if ($existing -notmatch [regex]::Escape($marker)) {
   # <java21-bin>/<python-dir> 은 실제 설치 경로로 교체 - 추정 금지, §0/설치 로그에서 확인 후 채운다
   # (winget install Microsoft.OpenJDK.21 후 `Get-ChildItem "$env:ProgramFiles" -Filter "*jdk-21*"` 등으로 확인)
@@ -76,7 +82,7 @@ $marker
 # BANKER_PWSH_END
 "@
   $content = $existing + "`n" + $block
-  [System.IO.File]::WriteAllText($PROFILE, $content, (New-Object System.Text.UTF8Encoding($false)))
+  [System.IO.File]::WriteAllText($prof, $content, (New-Object System.Text.UTF8Encoding($false)))
 }
 ```
 - PATH 순서 원칙: **Java21 을 맨 앞**에 둬 PATH 상에 남아있을 수 있는 구버전 Java 를 덮고, 그다음
@@ -100,16 +106,20 @@ pwsh -v
 $PSVersionTable.PSVersion
 git config --get core.autocrlf                                     # input 기대
 
-$b = [System.IO.File]::ReadAllBytes($PROFILE)[0..2]
+$prof = $PROFILE -replace '\\WindowsPowerShell\\(?=[^\\]+$)', '\PowerShell\'   # §2 와 같은 파일
+$b = [System.IO.File]::ReadAllBytes($prof)[0..2]
 if (("{0:X2}{1:X2}{2:X2}" -f $b[0],$b[1],$b[2]) -eq "EFBBBF") { "BOM 있음 -- 재작성 필요" } else { "무BOM 확인" }
 
-pwsh -Command "Write-Output 'profile-load-ok'"                     # $PROFILE 이 에러 없이 실제 로드되는지
+# 새 pwsh 가 제 프로필을 읽은 뒤, 거기에 블록이 있고 오류가 없었는지 본다
+pwsh -NoLogo -Command 'if (-not $Error.Count -and (Select-String -LiteralPath $PROFILE -SimpleMatch BANKER_PWSH_BEGIN -Quiet -ErrorAction SilentlyContinue)) { ''profile-load-ok'' } else { ''프로필이 읽히지 않음''; $PROFILE; $Error }'
 ```
 4-field 보고: 변경(설치 패키지·`$PROFILE` 마커블록·settings.json 병합 여부) / Evidence(위 출력) /
 검증(무BOM·`profile-load-ok`·autocrlf=input) / Unknown(관리자 권한이 필요한 항목 등).
 
 ## 함정
-- **CP949/BOM 오염**: `$PROFILE` 은 오직 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))`
+- **`$PROFILE` 은 셸마다 다르다**: 5.1 은 `문서\WindowsPowerShell`, pwsh 7 은 `문서\PowerShell` 폴더의 파일이다.
+  5.1 에서 `$PROFILE` 에 그대로 쓰면 pwsh 7 은 읽지 않는다.
+- **CP949/BOM 오염**: 프로필은 오직 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))`
   로만 쓴다 - `Add-Content`/`Out-File -Encoding UTF8` 은 절대 쓰지 않는다.
 - **MS Store Python stub**: `python`/`python3` 를 MS Store 앱 실행 별칭(App execution aliases)이
   가로채 스토어를 여는 경우가 있다 → 설정 → 앱 → 고급 앱 설정 → 앱 실행 별칭에서 꺼야 실제 설치된
@@ -119,7 +129,7 @@ pwsh -Command "Write-Output 'profile-load-ok'"                     # $PROFILE �
 - **Process/User/Machine 3-scope 동기화**: `SetEnvironmentVariable(..., 'User')` 직후 현재
   프로세스(`Process` scope)에는 반영되지 않을 수 있다 - 새 pwsh 세션에서 재확인.
 - **이미지 붙여넣기**: 터미널에 이미지 붙여넣기는 `Ctrl+V` 가 아니라 **`Alt+V`**.
-- **비-Windows 오인 실행**: 이 스킬은 Windows 전용이다 - `$IsWindows` 감지 없이 무작정 진행하지
+- **비-Windows 오인 실행**: 이 스킬은 Windows 전용이다 - §0 의 `$env:OS` 판정 없이 진행하지
   않는다.
 
 ARGUMENTS: 없음 (비-Windows 는 자동 감지 후 "Windows 전용 - 해당 없음" no-op 보고)

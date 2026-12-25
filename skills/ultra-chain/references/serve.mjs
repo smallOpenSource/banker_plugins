@@ -23,7 +23,7 @@
  *   --port other than the one it listens on or its own start asked for) it exits 1: --stop first.
  *   A request whose Host is a DNS name other than localhost is refused (DNS rebinding).
  *   On listen it writes the state file and prints  PREVIEW http://localhost:<port>/
- *   PREVIEW_HOST=0.0.0.0 binds every interface (on-device phone checks) and prints a warning.
+ *   PREVIEW_HOST=0.0.0.0 binds every interface (another PC on the network) and prints a warning.
  *
  * Runtime: Node >=18 builtins only. No shell, cross-platform.
  */

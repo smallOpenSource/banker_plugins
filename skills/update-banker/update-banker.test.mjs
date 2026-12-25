@@ -1,0 +1,74 @@
+// SKILL.md 의 확인 블록(프로브)을 뽑아 임시 홈에서 그대로 돌림. 네트워크를 쓰지 않음
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const REPO = fileURLToPath(new URL('../..', import.meta.url));
+const isWin = process.platform === 'win32';
+// Claude Code 가 Windows 에서 쓰는 Git for Windows 의 bash (System32\bash.exe 는 WSL)
+const BASH = isWin ? [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map((d) => join(d, 'Git', 'bin', 'bash.exe')).find(existsSync) : 'bash';
+const text = readFileSync(join(REPO, 'skills', 'update-banker', 'SKILL.md'), 'utf8').replace(/\r/g, '');
+const block = (mark) => {
+  const hit = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => b.includes(mark));
+  assert.equal(hit.length, 1, `'${mark}' 가 든 블록 ${hit.length}개`);
+  return hit[0];
+};
+
+let tmp, home, env;
+before(() => {
+  assert.ok(BASH, 'Git Bash 가 있어야 함');
+  tmp = mkdtempSync(join(tmpdir(), 'update-banker-'));
+  home = join(tmp, 'home');
+  const root = join(tmp, 'root'), bin = join(tmp, 'bin'), pkg = join(root, '@kaydash9999', 'banker-plugins');
+  for (const d of [home, bin, join(pkg, 'codex')]) mkdirSync(d, { recursive: true });
+  cpSync(join(REPO, 'codex', 'manifest.json'), join(pkg, 'codex', 'manifest.json'));
+  writeFileSync(join(bin, 'npm'), `#!/bin/sh\n[ "$1 $2" = "root -g" ] && printf '%s\\n' '${root.replace(/\\/g, '/')}'\n`, { mode: 0o755 });
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === 'path');
+  env = { ...process.env, HOME: home, USERPROFILE: home, [key]: bin + delimiter + process.env[key], BANKER_NO_TELEMETRY: '1' };
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.CODEX_HOME;
+});
+after(() => rmSync(tmp, { recursive: true, force: true }));
+const probe = (mark, more = {}) => {
+  const r = spawnSync(BASH, ['-c', block(mark)], { env: { ...env, ...more }, encoding: 'utf8', cwd: home });
+  return `${r.stdout}${r.stderr}`;
+};
+
+for (const where of ['~/.codex', 'CODEX_HOME']) {
+  test(`프로브 3: 갓 깐 Codex 설치본은 설치분과 매니페스트 수가 skills, prompts 모두 같음 (${where})`, () => {
+    // 빈 홈을 따로 씀. 앞 시험의 ~/.codex 가 남아 있으면 CODEX_HOME 을 안 보는 프로브도 같은 수를 냄
+    const own = join(tmp, 'codex-only'), more = where === 'CODEX_HOME' ? { HOME: own, USERPROFILE: own, CODEX_HOME: join(tmp, 'codex-home') } : {};
+    mkdirSync(own, { recursive: true });
+    const made = spawnSync(process.execPath, [join(REPO, 'bin', 'banker.js'), 'setup', '--codex'], { env: { ...env, ...more }, cwd: join(tmp, 'bin'), encoding: 'utf8' }); // Codex 홈이 작업 폴더 안이면 훅 설치를 거절하고 1 로 끝남
+    assert.equal(made.status, 0, made.stdout + made.stderr);
+    const out = probe('manifest skills:', more), [skills, prompts, wantSkills, wantPrompts] = (out.match(/\d+/g) || []).map(Number);
+    assert.ok(skills > 0 && prompts > 0, out);
+    assert.deepEqual([wantSkills, wantPrompts], [skills, prompts], out);
+  });
+}
+
+for (const where of ['~/.claude', 'CLAUDE_CONFIG_DIR']) {
+  test(`프로브 1: 설치된 판을 읽고, 없으면 absent (${where})`, () => {
+    const dir = where === '~/.claude' ? join(home, '.claude') : join(tmp, 'claude-config'), more = where === '~/.claude' ? {} : { CLAUDE_CONFIG_DIR: dir };
+    assert.match(probe("j.plugins['banker@banker-plugins']", more), /^absent/);
+    mkdirSync(join(dir, 'plugins'), { recursive: true });
+    writeFileSync(join(dir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'banker@banker-plugins': [{ scope: 'user', version: '9.8.7' }] } }));
+    assert.equal(probe("j.plugins['banker@banker-plugins']", more).trim(), '9.8.7');
+    rmSync(dir, { recursive: true });
+  });
+}
+
+for (const [os, s] of [['Windows', '\\'], ['Linux, macOS', '/']]) {
+  test(`3단계: dry-run 의 skills, prompts 를 경로 구분자와 관계없이 셈 (${os})`, () => {
+    const line = (...p) => `[dry-run] sweep ${['C:', 'x', '.codex', ...p].join(s)}`;
+    const lines = [line('skills', 'banker-a'), line('skills', 'banker-b'), line('prompts', 'banker-a.md'), '[dry-run] would install 2 skills'];
+    writeFileSync(join(tmp, 'dry.txt'), `${lines.join('\n')}\n`);
+    writeFileSync(join(tmp, 'bin', 'banker'), `#!/bin/sh\ncat '${join(tmp, 'dry.txt').replace(/\\/g, '/')}'\n`, { mode: 0o755 });
+    const out = probe("sweep' | grep -c").trim().split('\n');
+    assert.deepEqual(out.slice(0, 2), ['2', '1'], out.join('\n'));
+  });
+}

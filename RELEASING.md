@@ -32,14 +32,20 @@ banker 는 3채널(npm · GitHub · Claude 마켓플레이스)로 배포된다.
 push 전 스모크(`node scripts/smoke-test.js`)는 필수다. Codex 플러그인 스킬 목록에서 빠진 스킬은 Codex 가 경고 없이 건너뛰므로, 스모크의 목록 집합 단언과 `sync-codex-plugin.js --check` 를 넘긴 판만 올린다.
 
 7. **검증** — 유닛·스모크가 초록인지 확인한다.
+   - 구성요소마다 실제로 돌려 본 근거가 `scripts/verification.md` 에 있어야 한다. `node scripts/verification.mjs` 가 근거가 없거나 근거의 커밋 뒤에 바뀐 구성요소의 이름을 보이고 실패하며, 박스 게이트도 이것을 돌린다. 돌려 본 것만 적고, 근거는 구성요소를 커밋한 뒤에 그 커밋 번호로 적는다.
    ```bash
-   # 셸 글롭이 아니라 git ls-files 로 전량을 넘긴다. 글롭(`skills/*/*.test.mjs`)은 한 단계만 훑어서
+   # 셸 글롭이 아니라 scripts/test-files.mjs 가 git ls-files 로 얻은 전량을 넘긴다. 글롭(`skills/*/*.test.mjs`)은 한 단계만 훑어서
    # `skills/*/references/` 안의 테스트를 놓친다 — 0.12.0 까지 azure-adapter.test.mjs 가,
    # 0.13.0 에서는 verifier-probe.test.mjs 가 그 구멍에 빠졌다(로컬 전량 241 vs 글롭 201).
    # git 의 패턴 '*.test.mjs' 는 폴더 경계를 넘어 모든 깊이에서 찾고, 따옴표로 감싸 셸이 펼치지 않는다.
    # 예전의 `find .` 는 git 이 무시하는 사본(work/, .omc/, node_modules/)의 시험까지 돌렸다(추적 112 vs find 314).
    # --others --exclude-standard 는 아직 add 하지 않은 새 시험 파일도 넣는다.
-   node --test $(git ls-files --cached --others --exclude-standard '*.test.mjs')
+   # 시험은 두 묶음이다. scripts/slow-tests.txt 에 적힌 느린 시험(두 persona 스킬의 브라우저 시험, Node 22 이상)과
+   # 나머지 전부인 빠른 시험. 새 시험 파일은 저절로 빠른 묶음에 들어간다. 목록이 틀리면 명령이 종료 2 로 끝나
+   # 시험을 시작하지 않는다. $(...) 를 node --test 에 바로 넣지 않는 까닭도 이것이다(빈 답이면 다른 파일을 돌린다).
+   # 느린 시험은 동시 2개까지만. 제한 없이 돌리면 Windows 에서 chrome.exe 가 1,200개까지 늘었다.
+   fast=$(node scripts/test-files.mjs fast) && node --test $fast
+   slow=$(node scripts/test-files.mjs slow) && PERSONA_FEEDBACK_REQUIRE_BROWSER=1 node --test --test-concurrency=2 $slow
    # function hooks 의 *.test.ts 는 엔진 자체 키트(claude plugin test)에서 돈다. 엔진은 --plugin-dir 로
    # 불러온 플러그인 폴더에 타입 파일(.claude-plugin/types/, 루트 tsconfig.json)을 쓴다. 키트가 쓰는 것은
    # 보지 못했지만 같은 엔진이라 사본에서 돌린다. 사본에는 git 이 추적하거나 추적할 파일만 담아

@@ -1,0 +1,275 @@
+// build-reviews.test.mjs: test I9, the final file. What it holds against the files of out/, and in a real browser its
+// menu, its links, the state of its documents and what it leaves alone. The browser part skips with the reason when no
+// Chrome, Edge or Chromium is found.
+import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
+import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
+import { openBrowser } from './lib/browser-adapter.mjs';
+import { dataOf, mirrorPage } from './lib/build-mirror.mjs';
+import { DOCUMENTS, embeddedDocuments, reviewsPage, reviewsProblems } from './lib/build-reviews.mjs';
+import { jsonText } from './lib/html-inject.mjs';
+import { readRun, sha256, writeJson } from './lib/run-state.mjs';
+import { serve } from './lib/static-server.mjs';
+import { change, item, pf } from './checkpoint-fixtures.mjs';
+import { finishedRun, ok } from './report-fixtures.mjs';
+
+const HASH_MOCK = readFileSync(fileURLToPath(new URL('../assets/sample/mock-hash.html', import.meta.url)), 'utf8');
+const PREFLIGHT = { schemaVersion: 1, headCount: 0, routing: 'none', editability: 'source', editabilityEvidence: { samples: 2, traced: 2, markerSurvivedRerender: null }, scriptKinds: [], external: [], storage: [], titleWrites: 0, usesClock: false, usesRandom: false,
+  frameBusting: false, csp: null, srcdocParity: { start: true, mismatchedStates: [] }, limits: [], verdict: 'supported' };
+const NAMES = ['대조', '페르소나 피드백', '개선제안', '개선제안본', '원본'];
+
+/** The final file with its data changed by `work`. */
+const changed = (html, work) => { const data = dataOf(html), before = jsonText(data); work(data); assert.ok(html.includes(before)); return html.replace(before, () => jsonText(data)); };
+
+test('the final file holds the five documents of out/ in their order, each picture once', async (t) => {
+  const dir = await finishedRun(t);
+  writeJson(join(dir, 'preflight.json'), PREFLIGHT);
+  const said = async (...args) => { const r = await pf(dir, 'reviews', ...args); return `${r.code} ${r.out}${r.err}`; };
+  assert.throws(() => reviewsProblems(dir), /reviews 를 먼저 실행/);
+  assert.match(await said('--fast'), /^2 .*모르는 인자/);
+  assert.match(await said('more'), /^2 .*모르는 인자: more/);
+  assert.match(await said(), /^1 .*먼저 실행할 명령: report, mirror/);
+  await ok(pf(dir, 'report'));
+  assert.match(await said(), /^1 .*먼저 실행할 명령: mirror/);
+  await ok(pf(dir, 'mirror'));
+  assert.match(await said(), /^0 .*reviews\.html: [\d.]+MB/);
+  assert.match(await said(), /^0 .*다시 만들지 않음/);
+  assert.equal(readRun(dir).phases.reviews.status, 'done');
+
+  const html = readFileSync(join(dir, 'out/reviews.html'), 'utf8'), inside = embeddedDocuments(html), data = dataOf(html);
+  assert.deepEqual(reviewsProblems(dir), []);
+  assert.deepEqual(inside.map((d) => d.name), NAMES);
+  for (const d of inside) assert.equal(sha256(d.html), sha256(readFileSync(join(dir, 'out', d.file))), d.file);
+  assert.doesNotMatch(html, /<(?:script|img|iframe|link)[^>]*(?:src|href)="(?!data:)/);
+  // the run has pictures that both reports show
+  const [persona, proposal] = data.documents.slice(1, 3).map((d) => new Set(d.pieces)), shared = [...persona].filter((n) => proposal.has(n));
+  assert.ok(shared.length > 0);
+  assert.equal(new Set(data.pieces).size, data.pieces.length);
+
+  const problems = (work) => reviewsProblems(dir, changed(html, work)), order = /^최종 파일의 문서나 순서가 다름/;
+  assert.match(problems((d) => { d.documents.reverse(); }).join(), order);
+  assert.match(problems((d) => { d.documents.pop(); }).join(), order);
+  assert.match(problems((d) => { d.documents.push({ ...d.documents[4], id: 'draft', name: '제시본', file: 'draft.html' }); }).join(), order);
+  assert.match(problems((d) => { d.documents[0].name = '비교'; }).join(), order);
+  assert.throws(() => problems((d) => { d.pieces[0] = d.pieces[0].slice(0, 40); }), /문서를 풀지 못함: 대조/);
+
+  // one letter of a file, and a link that leads out of the five
+  const file = join(dir, 'out/02-persona-feedback.html'), report = readFileSync(file, 'utf8');
+  writeFileSync(file, report.replace('페르소나', '페르소니'));
+  assert.deepEqual(reviewsProblems(dir), ['최종 파일에 든 페르소나 피드백 문서가 out/02-persona-feedback.html 과 다름']);
+  assert.match(await said(), /^1 .*먼저 실행할 명령: report/);
+  const linked = report.replace('href="mock.html"', 'href="../base.html"');
+  writeFileSync(file, linked);
+  const texts = Object.fromEntries(DOCUMENTS.map((d) => [d.file, readFileSync(join(dir, 'out', d.file), 'utf8')]));
+  assert.deepEqual(reviewsProblems(dir, reviewsPage(texts, readRun(dir))), ['페르소나 피드백 문서의 링크가 다섯 문서 밖을 가리킴: ../base.html']);
+  writeFileSync(file, report);
+  assert.deepEqual(reviewsProblems(dir), []);
+
+  // material that changed after the mirror was made
+  change(dir, 'diff-catalog.json', (v) => { v.entries[0].text = '다른 설명'; });
+  assert.match(await said(), /^1 .*먼저 실행할 명령: report, mirror/);
+});
+
+test('the screens of a page that moves by path say that they need a web server', async (t) => {
+  const dir = await finishedRun(t), notices = () => dataOf(readFileSync(join(dir, 'out/reviews.html'), 'utf8')).documents.map((d) => d.notice);
+  const build = async (routing) => { writeJson(join(dir, 'preflight.json'), { ...PREFLIGHT, routing }); for (const name of ['report', 'mirror', 'reviews']) await ok(pf(dir, name)); };
+  await build('hash');
+  assert.deepEqual(notices(), Array(5).fill(undefined));
+  await build('history-path');
+  assert.deepEqual(notices().slice(0, 3), Array(3).fill(undefined));
+  assert.match(notices()[3], /modify\.html 을 웹 서버에 올려 여십시오/);
+  assert.match(notices()[4], /mock\.html 을 웹 서버에 올려 여십시오/);
+  assert.deepEqual(reviewsProblems(dir), []);
+  assert.deepEqual(reviewsProblems(dir, changed(readFileSync(join(dir, 'out/reviews.html'), 'utf8'), (d) => { delete d.documents[4].notice; })), ['최종 파일의 원본 문서에 웹 서버로 열라는 안내가 없음']);
+});
+
+test('a document with a picture of several MB is packed, and its picture kept once', async (t) => {
+  const dir = await finishedRun(t), settings = readRun(dir), src = `data:image/png;base64,${randomBytes(6e6).toString('base64')}`, picture = `<p><img src="${src}">`;
+  const texts = { ...Object.fromEntries(DOCUMENTS.map((d) => [d.file, '<p>글'])), 'modify.html': `${picture}<p>새 글`, 'mock.html': picture };
+  const html = reviewsPage(texts, settings), { documents, pieces } = dataOf(html), of = (id) => documents.find((d) => d.id === id).pieces;
+  for (const d of embeddedDocuments(html)) assert.ok(d.html === texts[d.file], d.file);
+  assert.deepEqual([of('modify').length, of('mock').length, of('modify')[1] === of('mock')[1]], [3, 3, true]);
+  assert.ok(gunzipSync(Buffer.from(pieces[of('mock')[1]], 'base64')).toString() === src);
+  // a small picture is not worth a piece
+  assert.equal(dataOf(reviewsPage({ ...texts, 'mock.html': `<img src="${src.slice(0, 4000)}">` }, settings)).documents.at(-1).pieces.length, 1);
+});
+
+describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () => {
+  let browser, dir, html;
+  before(async () => {
+    browser = await openBrowser();
+    const releases = [], run = await finishedRun({ after: (f) => releases.push(f) });
+    dir = { path: run, remove: () => releases.forEach((f) => f()) };
+    writeJson(join(run, 'preflight.json'), PREFLIGHT);
+    await ok(pf(run, 'report'));
+    // the reports of the small run beside the larger sample mock, which has screens, storage and links
+    const settings = { ...readRun(run), input: { path: 'mock-hash.html' }, clock: { startAt: '2026-03-02T01:00:00.000Z', timezone: 'Asia/Seoul' } }, modify = HASH_MOCK.replace('>비우기<', '>모두 비우기<');
+    const report = (f) => readFileSync(join(run, 'out', f), 'utf8');
+    html = reviewsPage({ 'mirror.html': mirrorPage({ mock: HASH_MOCK, modify, run: settings, limits: [], changes: [] }), 'modify.html': modify, 'mock.html': HASH_MOCK,
+      '01-uiux-improvement.html': report('01-uiux-improvement.html'), '02-persona-feedback.html': report('02-persona-feedback.html') }, settings);
+  });
+  after(async () => { await browser?.close(); dir?.remove(); });
+
+  async function reviews(work, { page: text = html, hash = '', url = null } = {}) {
+    const server = url ? null : await serve({ html: text }), address = url ?? server.url, page = await browser.newPage({ ...(url ? {} : { url: address }), viewport: { w: 1600, h: 900, dpr: 1, mobile: false, touch: false } });
+    const r = {
+      page, address,
+      async until(check, about) { for (const end = Date.now() + 15000; Date.now() < end; await new Promise((f) => { setTimeout(f, 50); })) if (await check().catch(() => false)) return; assert.fail(about); },
+      /** Runs code in the document of a name, or null while it is not there. */
+      inside: (name, code) => page.run(({ n, c }) => { const f = document.querySelector(`#stage iframe[title="${n}"]`); return f ? f.contentWindow.eval(c) : null; }, { n: name, c: code }),
+      shown: () => page.run(() => [document.getElementById('current').textContent, [...document.querySelectorAll('#stage iframe:not(.away)')].map((f) => f.title).join(), location.hash, document.title]),
+      ready: (name) => r.until(async () => await r.inside(name, 'location.href.startsWith("about:srcdoc") && document.readyState === "complete"') && page.run(() => document.getElementById('note').hidden), `${name} opens`),
+      async choose(name) { await page.click('#menu'); await page.click(`#list li:nth-child(${NAMES.indexOf(name) + 1}) button`); await r.ready(name); },
+      /** Clicks an element inside the shown document. */
+      async click(name, selector) {
+        const p = await page.run(({ n, s }) => { const f = document.querySelector(`#stage iframe[title="${n}"]`), el = f.contentDocument.querySelector(s); el.scrollIntoView({ block: 'center' }); const a = f.getBoundingClientRect(), b = el.getBoundingClientRect(); return { x: a.left + b.left + b.width / 2, y: a.top + b.top + b.height / 2 }; }, { n: name, s: selector });
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...p, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
+      },
+    };
+    try { await page.goto(address + hash); await work(r); } finally { await page.close(); await server?.close(); }
+  }
+  const clean = (r) => { assert.deepEqual(r.page.errors, []); assert.deepEqual(r.page.requests.filter((q) => q.url !== r.address && !q.url.endsWith('/favicon.ico')), []); };
+
+  test('the comparison opens first, also for an unknown address; the address of a document opens that one', async () => {
+    const opens = (hash, name, id) => reviews(async (r) => { await r.ready(name); assert.deepEqual(await r.shown(), [name, name, `#${id}`, `검토 모음 - ${name}`]); clean(r); }, { hash });
+    await opens('', '대조', 'mirror');
+    await opens('#nothing', '대조', 'mirror');
+    await opens('#proposal', '개선제안', 'proposal');
+  });
+
+  test('the notice of a page that moves by path is seen above the two screens only', async () => {
+    const texts = Object.fromEntries(embeddedDocuments(html).map((d) => [d.file, d.html])), page = reviewsPage(texts, { ...readRun(dir.path), input: { path: 'mock-hash.html' } }, 'history-path');
+    await reviews(async (r) => {
+      const strip = () => r.page.run(() => { const n = document.getElementById('notice'), b = n.getBoundingClientRect(), f = document.querySelector('#stage iframe:not(.away)').getBoundingClientRect(); return { height: b.height, above: b.bottom <= f.top + 1, text: n.textContent }; });
+      await r.ready('대조');
+      assert.equal((await strip()).height, 0);
+      await r.choose('개선제안본');
+      const seen = await strip();
+      assert.ok(seen.height > 20 && seen.above, JSON.stringify(seen));
+      assert.match(seen.text, /modify\.html 을 웹 서버에/);
+      await r.choose('개선제안');
+      assert.equal((await strip()).height, 0);
+      clean(r);
+    }, { page });
+  });
+
+  test('the menu has the five names in order and works with the keyboard', () => reviews(async (r) => {
+    await r.ready('대조');
+    const focus = () => r.page.run(() => document.activeElement.textContent.trim() || document.activeElement.id), open = () => r.page.run(() => !document.getElementById('list').hidden);
+    await r.page.run(() => document.getElementById('menu').focus());
+    await r.page.press('Enter');
+    assert.deepEqual(await r.page.run(() => [...document.querySelectorAll('#list button')].map((b) => b.textContent)), NAMES);
+    assert.equal(await focus(), '대조');
+    for (const [key, name] of [['ArrowUp', '원본'], ['ArrowDown', '대조'], ['End', '원본'], ['Home', '대조'], ['ArrowDown', '페르소나 피드백']]) { await r.page.press(key); assert.equal(await focus(), name, key); }
+    await r.page.press('Escape');
+    assert.deepEqual([await focus(), await open()], ['menu', false]);
+    await r.page.press('ArrowDown');
+    await r.page.press('End');
+    await r.page.press('Enter');
+    await r.ready('원본');
+    assert.deepEqual((await r.shown()).slice(0, 2), ['원본', '원본']);
+    await r.page.click('#menu');
+    await r.page.click('#shield');
+    assert.equal(await open(), false);
+    clean(r);
+  }));
+
+  test('a document keeps its screen, its scroll position and what was typed while another one is shown', () => reviews(async (r) => {
+    await r.choose('원본');
+    await r.click('원본', '[data-nav="files"]');
+    await r.until(() => r.inside('원본', 'Boolean(document.getElementById("file-query"))'), 'the screen changes');
+    await r.click('원본', '#file-query');
+    await r.page.send('Input.insertText', { text: '양식' });
+    await r.choose('개선제안');
+    await r.inside('개선제안', 'scrollTo(0, 700)');
+    await r.choose('원본');
+    assert.deepEqual(await r.inside('원본', '[location.hash, document.getElementById("file-query").value]'), ['#/files', '양식']);
+    await r.choose('개선제안');
+    assert.equal(await r.inside('개선제안', 'scrollY'), 700);
+    clean(r);
+  }));
+
+  test('links lead to the other documents and to a place in the same one', () => reviews(async (r) => {
+    await r.ready('대조');
+    await r.click('대조', '#guide-close');
+    await r.click('대조', '#bar a[href^="01-"]');
+    await r.ready('개선제안');
+    assert.equal((await r.shown())[0], '개선제안');
+    const other = await r.inside('개선제안', '[...document.querySelectorAll("a")].map((a) => a.getAttribute("href")).find((h) => /^02-.*#./.test(h))');
+    await r.click('개선제안', `a[href="${other}"]`);
+    await r.ready('페르소나 피드백');
+    await r.until(() => r.inside('페르소나 피드백', `location.hash === "${other.slice(other.indexOf('#'))}"`), 'the link reaches its place');
+    const own = await r.inside('페르소나 피드백', '[...document.querySelectorAll("nav a, li a")].map((a) => a.getAttribute("href")).filter((h) => /^#./.test(h)).at(-1)');
+    for (const again of [false, true]) {
+      if (again) await r.inside('페르소나 피드백', 'scrollTo(0, 0)');
+      await r.click('페르소나 피드백', `a[href="${own}"]`);
+      await r.until(() => r.inside('페르소나 피드백', `location.hash === "${own}" && scrollY > 0`), `${own} ${again}`);
+    }
+    assert.equal((await r.shown())[2], '#persona');
+    clean(r);
+  }));
+
+  test('the comparison works inside, also when its address is changed twice to the same screen', () => reviews(async (r) => {
+    await r.ready('대조');
+    await r.click('대조', '#guide-start');
+    const titles = (want) => r.until(() => r.inside('대조', `[0, 1].every((n) => frames[n].document.querySelector('#view h1').textContent === '${want}')`), `both show ${want}`);
+    for (let i = 0; i < 2; i++) {
+      await r.inside('대조', 'location.hash = "#/rooms"');
+      await titles('회의실');
+      await r.inside('대조', 'frames[0].document.querySelector(\'[data-nav="tasks"]\').click()');
+      await titles('할 일');
+      await r.until(() => r.inside('대조', 'location.hash === "#/tasks"'), 'the comparison follows');
+    }
+    await r.until(() => r.inside('대조', '/^차이 1곳/.test(document.getElementById("toast").textContent)'), 'the difference is shown');
+    clean(r);
+  }));
+
+  test('the current and the improved screen have the real clock and new random numbers; the comparison does not', () => reviews(async (r) => {
+    const drawn = [];
+    for (const name of ['개선제안본', '원본']) {
+      await r.choose(name);
+      assert.ok(Math.abs(await r.inside(name, 'Date.now()') - await r.page.run(() => Date.now())) < 60000, name);
+      drawn.push(await r.inside(name, 'Math.random()'));
+    }
+    assert.notEqual(drawn[0], drawn[1]);
+    await r.choose('대조');
+    assert.equal(await r.inside('대조', 'frames[0].eval("new Date().getFullYear() + new Date().getMonth() / 100")'), 2026.02);
+  }));
+
+  test('the storage of the reader stays as it is; without the shim it does not', async () => {
+    const use = async (r) => {
+      await r.page.run(() => { localStorage.setItem('onjari-state', '{"tasks":[]}'); sessionStorage.setItem('mine', '1'); });
+      await r.page.goto(r.address);
+      await r.choose('원본');
+      const first = await r.inside('원본', 'state.tasks.length');
+      if (first) await r.click('원본', '[data-later="t2"]');
+      await r.inside('원본', 'save()');
+      return [first, await r.page.run(() => [{ ...localStorage }, { ...sessionStorage }])];
+    };
+    await reviews(async (r) => assert.deepEqual(await use(r), [4, [{ 'onjari-state': '{"tasks":[]}' }, { mine: '1' }]]));
+    const bare = changed(html, (d) => { const mock = embeddedDocuments(html).at(-1).html, n = d.pieces.push(gzipSync(mock).toString('base64')) - 1; d.documents.at(-1).pieces = [n]; });
+    await reviews(async (r) => { const [first, [local]] = await use(r); assert.equal(first, 0); assert.notEqual(local['onjari-state'], '{"tasks":[]}'); }, { page: bare });
+  });
+
+  test('from a folder of its own, opened as a file, every document opens', async (t) => {
+    const alone = mkdtempSync(join(tmpdir(), 'pf-reviews-'));
+    t.after(() => rmSync(alone, { recursive: true, force: true }));
+    writeFileSync(join(alone, '옮긴 파일.html'), html);
+    await reviews(async (r) => { await r.ready('대조'); for (const name of NAMES.slice(1)) await r.choose(name); clean(r); }, { url: pathToFileURL(join(alone, '옮긴 파일.html')).href });
+  });
+
+  test('a damaged document says so and names the file; the others still open', () => reviews(async (r) => {
+    await r.page.click('#menu');
+    await r.page.click('#list li:nth-child(5) button');
+    await r.until(() => r.page.run(() => /열지 못했습니다.*mock\.html/.test(document.getElementById('note').textContent)), 'the message');
+    await r.choose('개선제안본');
+    assert.equal(await r.inside('개선제안본', 'state.tasks.length'), 4);
+    assert.ok(r.page.errors.length > 0);
+  }, { page: changed(html, (d) => { const n = d.documents.at(-1).pieces[0]; d.pieces[n] = `${d.pieces[n].slice(0, 400)}AAAA${d.pieces[n].slice(404)}`; }) }));
+});

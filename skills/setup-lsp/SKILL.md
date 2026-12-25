@@ -31,14 +31,24 @@ command -v java >/dev/null && java -version 2>&1 | head -1   || echo "java 없�
 for c in vtsls basedpyright-langserver ruff bash-language-server jdtls codex-lsp-bridge; do
   command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"
 done
-# 프로젝트 언어 (--lang 미지정 시 이 결과로 선택)
-ls tsconfig.json package.json >/dev/null 2>&1 && echo "lang: ts"
-{ ls pyproject.toml setup.py >/dev/null 2>&1 || ls ./*.py >/dev/null 2>&1; } && echo "lang: py"
-ls ./*.sh >/dev/null 2>&1 && echo "lang: bash"
-ls pom.xml build.gradle build.gradle.kts >/dev/null 2>&1 && echo "lang: java"
-ls src/main/resources/application.* >/dev/null 2>&1 && echo "lang: spring"
+# 프로젝트 언어 (--lang 미지정 시 이 결과로 선택). 표시 파일이 하나만 있어도 그 언어다
+has() { [ -n "$(find "$@" 2>/dev/null)" ]; }     # `ls a b` 는 하나라도 없으면 실패하므로 쓰지 않음
+has tsconfig.json package.json -maxdepth 0 && echo "lang: ts"
+{ has pyproject.toml setup.py -maxdepth 0 || has . -maxdepth 1 -name '*.py'; } && echo "lang: py"
+has . -maxdepth 1 -name '*.sh' && echo "lang: bash"
+has pom.xml build.gradle build.gradle.kts -maxdepth 0 && echo "lang: java"
+has src/main/resources -maxdepth 1 -name 'application.*' && echo "lang: spring"
 ```
-> Windows(PowerShell): `Get-Command claude,codex,npm,pipx,java`, `Test-Path tsconfig.json,pom.xml` 등으로 동일 감지. jdtls 는 `jdtls.bat`.
+> Windows(PowerShell): 명령은 `Get-Command claude,codex,npm,pipx,java -ErrorAction SilentlyContinue` 로 본다. jdtls 는 `jdtls.bat`. 언어는 아래 블록으로 본다(`Test-Path a, b` 는 참과 거짓의 목록을 내므로 `if` 에 그대로 넣으면 늘 참이다):
+
+```powershell
+# 프로젝트 언어
+if ((Test-Path tsconfig.json, package.json) -contains $true) { 'lang: ts' }
+if ((Test-Path pyproject.toml, setup.py, *.py) -contains $true) { 'lang: py' }
+if (Test-Path *.sh) { 'lang: bash' }
+if ((Test-Path pom.xml, build.gradle, build.gradle.kts) -contains $true) { 'lang: java' }
+if (Test-Path src/main/resources/application.*) { 'lang: spring' }
+```
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -121,27 +131,29 @@ for c in basedpyright-langserver ruff; do command -v $c >/dev/null && echo "✓ 
 
 ## 5. jdtls + Spring Boot LS (java·spring - JDK 21 필요)
 
-**jdtls (Java LSP)** - Eclipse 최신 스냅샷:
+**jdtls (Java LSP)** - Java 21 로 뜨는 가장 새 판 1.61.0. 1.62.0 부터와 최신 스냅샷은 Java 25 가 있어야 뜬다(2026-12-25 Java 21 로 실측: 1.60.0, 1.61.0 은 심볼을 답하고 1.62.0, 1.63.0, 1.64.0, 스냅샷 1.65.0 은 시작하다 끝남). `bin/jdtls` 의 Java 판 확인은 21 까지만 봐서 까닭을 말해 주지 않는다:
 ```bash
-mkdir -p ~/.local/jdtls
 T=$(mktemp -d) \
   && curl -fL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/jdtls.tar.gz" \
-       "https://download.eclipse.org/jdtls/snapshots/jdt-language-server-latest.tar.gz" \
-  && tar -xzf "$T/jdtls.tar.gz" -C ~/.local/jdtls
+       "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz" \
+  && { sha256sum "$T/jdtls.tar.gz" 2>/dev/null || shasum -a 256 "$T/jdtls.tar.gz"; } | grep -q 338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64 \
+  && mkdir -p "$T/new" ~/.local && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" \
+  && rm -rf ~/.local/jdtls && mv "$T/new" ~/.local/jdtls \
+  || echo "✗ jdtls 를 깔지 못함(내려받기나 sha256 확인 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈
 rm -rf "$T"
 chmod +x ~/.local/jdtls/bin/jdtls
 which jdtls        # PATH 에 ~/.local/jdtls/bin 필요
 ```
-> jdtls 는 **Java 21 미만이면 무증상으로 죽는다** → §1 preflight 필수. Windows 는 `~/.local/jdtls\bin` 을 PATH 에 넣고 `jdtls.bat` 로 호출.
+> jdtls 는 **Java 21 미만이면 무증상으로 죽는다** → §1 preflight 필수. Windows 는 `~/.local/jdtls\bin` 을 PATH 에 넣고 `jdtls.bat` 로 호출. 이 파일은 `python` 을 부르므로, `python -V` 가 스토어 안내(WindowsApps)만 내면 서버가 뜨지 않는다(실측). 먼저 `setup-python`.
 
-**Spring Boot Language Server** - VSIX(=ZIP) 다운로드. vsassets.io/marketplace 가 **HTML 에러페이지**를 반환할 수 있어 **ZIP 매직바이트(`504b0304`) 검증** 후 `find` 로 `*-exec.jar` 탐색 + 심볼릭 링크:
+**Spring Boot Language Server** - VSIX(=ZIP) 2.5.0 다운로드(2026-12-25 의 가장 새 정식판, Java 21). `latest` 는 미리 보기판 2.6 을 주고, 그 판은 Java 25 가 없으면 `UnsupportedClassVersionError` 로 끝난다(실측). vsassets.io/marketplace 가 **HTML 에러페이지**를 반환할 수 있어 **ZIP 매직바이트(`504b0304`) 검증** 후 `find` 로 `*-exec.jar` 탐색 + 심볼릭 링크:
 ```bash
 (
 set -euo pipefail
 TARGET="$HOME/.local/spring-boot-ls"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; VSIX="$T/sbls.vsix"; LINK=spring-boot-language-server.jar
 mkdir -p "$TARGET"
-VSIX_URL="https://vmware.gallery.vsassets.io/_apis/public/gallery/publisher/vmware/extension/vscode-spring-boot/latest/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage"
-FALLBACK="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/vmware/vsextensions/vscode-spring-boot/latest/vspackage"
+VSIX_URL="https://vmware.gallery.vsassets.io/_apis/public/gallery/publisher/vmware/extension/vscode-spring-boot/2.5.0/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage"
+FALLBACK="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/vmware/vsextensions/vscode-spring-boot/2.5.0/vspackage"
 curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "User-Agent: Mozilla/5.0" -o "$VSIX" "$VSIX_URL" 2>/dev/null \
   || curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "User-Agent: Mozilla/5.0" -o "$VSIX" "$FALLBACK"
 # ZIP 매직 검증 (HTML 에러페이지면 즉시 중단)
@@ -165,7 +177,7 @@ pipx install --editable ~/.local/src/lsp-mcp     # → ~/.local/bin/codex-lsp-br
 which codex-lsp-bridge && codex-lsp-bridge --help | head -5
 ```
 
-**브리지에 Java/Spring 서버 등록** - `config/default.toml` 에 `[servers.java]`/`[servers.spring-boot-properties]` append. **idempotent guard 필수**: 두 번 실행하면 중복 선언 → TOML 파싱 실패 → `codex-lsp-bridge` 즉사 → `MCP client for 'lsp_bridge' failed to start`. 기본 default.toml 에 이미 있는 서버(ts/py/bash 등)는 그대로 두고 java/spring 만 추가:
+**브리지에 Java/Spring 서버 등록** - `config/default.toml` 에 `[servers.java]`/`[servers.spring-boot-properties]` append. **idempotent guard 필수**: 두 번 실행하면 중복 선언 → TOML 파싱 실패 → `codex-lsp-bridge` 즉사 → `MCP client for 'lsp_bridge' failed to start`. 기본 default.toml 에 이미 있는 서버(py/ts 등)는 그대로 두고 java/spring 만 추가(ts 와 bash 는 아래 '브리지 고침'):
 ```bash
 cd ~/.local/src/lsp-mcp
 cp -n config/default.toml config/default.toml.bak    # 최초 1회만 백업
@@ -180,7 +192,7 @@ language_id = "java"
 
 [servers.spring-boot-properties]
 command = "java"
-args = ["-jar", "$HOME/.local/spring-boot-ls/extension/jars/spring-boot-language-server.jar"]
+args = ["-jar", "$HOME/.local/spring-boot-ls/extension/language-server/spring-boot-language-server.jar"]
 file_extensions = ["properties", "yml", "yaml"]
 language_id = "spring-boot-properties"
 EOF
@@ -190,8 +202,57 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
   || echo "⚠ tomllib(3.11+) 미가용 - append 는 위 grep guard 로 이미 적용됨, setup-python 설치 후 재검증"
 cd - >/dev/null
 ```
-> Spring JAR 경로는 §5 `find` 실제 결과와 일치해야 함(환경마다 디렉토리 상이). 깨졌으면 `cp config/default.toml.bak config/default.toml` 복구.
+> Spring JAR 자리는 판마다 다르다(2.5.0 은 `extension/language-server/`). 아래 '브리지 고침' 이 깔린 자리로 맞춘다. 깨졌으면 `cp config/default.toml.bak config/default.toml` 복구.
 > Windows: `Get-Content -Raw` 로 읽어 `-match '\[servers\.java\]'` guard 후 `[System.IO.File]::WriteAllText(path, text, [System.Text.UTF8Encoding]::new($false))` 로만 append(CP949/BOM 회피).
+
+**브리지 고침** - 원본 브리지(커밋 `aaa98e7`, 2026-12-24 실측)는 이 스킬이 깐 서버와 맞지 않는다. 아래 블록이 표의 자리를 고친다. 두 번 돌려도 같다:
+
+| 서버 | 원본에서 나는 증상 | 고침 |
+|---|---|---|
+| Spring | `initialize` 가 `ServerCapabilities.getExecuteCommandProvider() is null` 로 실패 | 브리지가 `workspace.executeCommand` 능력을 알림(`lsp_client.py` 한 줄) |
+| TypeScript | 설정이 깔지 않은 `typescript-language-server` 를 불러 `FileNotFoundError` | 그 명령이 없고 `vtsls` 가 있으면 `vtsls` 로 바꿈 |
+| Bash | `No language server configured for *.sh` | `[servers.bash]` 를 더함 |
+| Java(Windows 만) | 위에 적은 `jdtls` 가 확장자 없이는 뜨지 않아 `FileNotFoundError` | `jdtls.bat` 으로 바꿈 |
+| Spring | 적힌 JAR 자리가 깔린 자리와 달라 `java` 가 찾지 못하고 진단이 오지 않음(VSIX 판마다 폴더가 다르고, Git Bash 의 `$HOME` 은 `/c/Users/...` 라 `java` 가 읽지 못함) | 깔린 JAR 를 찾아 그 자리로 바꿈 |
+
+```bash
+(cd ~ && python3 - << 'PY'   # Windows 는 python
+import os, re, sys
+from pathlib import Path
+from shutil import which
+root = Path.home() / ".local" / "src" / "lsp-mcp"
+ext = ".cmd" if os.name == "nt" else ""
+def edit(rel, change):
+    p = root / rel
+    old = p.read_text(encoding="utf-8")
+    new = change(old)
+    if new != old:
+        p.write_text(new, encoding="utf-8")
+    return new
+seat = '"configuration": True,\n'
+line = " " * 20 + '"executeCommand": {"dynamicRegistration": False},\n'
+def spring(t):
+    return t if '"executeCommand"' in t or t.count(seat) != 1 else t.replace(seat, seat + line)
+def servers(t):
+    if which("vtsls") and not which("typescript-language-server"):
+        t = t.replace('command = "typescript-language-server"', f'command = "vtsls{ext}"')
+    if os.name == "nt":
+        t = t.replace('command = "jdtls"', 'command = "jdtls.bat"')
+    jar = next((root.parents[1] / "spring-boot-ls").rglob("spring-boot-language-server.jar"), None)
+    if jar:
+        t = re.sub(r'"[^"\n]*spring-boot-language-server\.jar"', lambda _: f'"{jar.as_posix()}"', t)
+    if "[servers.bash]" not in t:
+        t = t.rstrip() + f'\n\n[servers.bash]\ncommand = "bash-language-server{ext}"\nargs = ["start"]\n'
+        t += 'file_extensions = ["sh", "bash"]\nlanguage_id = "shellscript"\n'
+    return t
+edit("config/default.toml", servers)
+ok = '"executeCommand"' in edit("src/codex_lsp_bridge/lsp_client.py", spring)
+print("spring: OK" if ok else "spring: NOT FIXED (lsp_client.py changed upstream, add workspace.executeCommand by hand)")
+sys.exit(0 if ok else 1)
+PY
+)
+```
+> `NOT FIXED` 면 브리지 코드가 바뀐 것이다. Spring 이 안 된다고 보고하고 `initialize` 의 `capabilities.workspace` 를 직접 본다. 브리지를 새로 받거나 갱신하면 이 블록을 다시 돌린다. 이미 떠 있는 브리지는 Codex 를 다시 시작해야 고침을 읽는다.
 
 ## 7. 배선 (Codex config.toml · Claude 네이티브)
 
@@ -251,7 +312,7 @@ command -v basedpyright-langserver >/dev/null && echo "✓ basedpyright-langserv
 vtsls --version
 bash-language-server --version
 ruff --version
-jdtls --version 2>/dev/null || which jdtls           # Windows: jdtls.bat
+which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
 # Codex 만:
 codex-lsp-bridge --help | head -3
 grep -q 'lsp_bridge' ~/.codex/config.toml && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
@@ -259,6 +320,15 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 (cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.codex/config.toml',encoding='utf-8').read()); print('✓ config.toml valid')") 2>/dev/null || echo "⚠ tomllib(3.11+) 미가용 - setup-python 후 재검증"
 # Claude 만: lsp_servers 도구로 인식 서버 나열
 ```
+
+Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나로 돌린다(파일을 바꾸지 않음, 파이썬 3.11 이상):
+```bash
+B="$HOME/.local/src/lsp-mcp"; F=<절대 경로의 파일>     # 예: .../application.yml, Foo.java, a.ts, run.sh
+PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
+(cd "$(dirname "$F")" && PYTHONPATH="$B/src" "$PY" "$B/scripts/lsp_smoke_test.py" --config "$B/config/default.toml" --timeout 60 --file "$F") 2>&1 | grep -E "^document_symbols|Error:" | cut -c1-300
+```
+- `document_symbols: ok list(len=1)` 처럼 나오면 된 것이다. 그 줄이 없거나 `error` 면 안 되는 것이고 남은 줄이 까닭이다. `type_definition` 과 `signature_help` 의 `error` 는 그 서버가 지원하지 않는 요청이다.
+- Spring 은 `application.yml` 의 심볼이 늘 `list(len=0)` 이다(실측). 문법이 틀린 yml 을 브리지의 `wait_for_diagnostics` 로 물어 `YAML_SYNTAX_ERROR` 가 나오면 서버가 실제로 읽은 것이다. 브리지는 Java 클래스패스를 넘기지 않으므로 속성 이름의 완성과 설명은 나오지 않는다.
 4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵 등).
 
 ## 함정

@@ -9,7 +9,7 @@
 // scratchDir (only SIGKILL leaves them behind). On Windows the folder starts with a
 // Local State that stops the browser's blank-password sign-in test (each test is a failed sign-in, see seedLocalState).
 import { spawn, execFileSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -110,11 +110,19 @@ export function snapBrowser(browser, platform = process.platform) {
   return isSnap(browser, real, head);
 }
 
+// Linux: the browser keeps a socket in its temp folder, /org.chromium.Chromium.<6>/SingletonSocket or a longer name, and
+// ends itself while it starts when the path has more than the 107 bytes that a socket may have. Measured: 62 bytes work.
+const SOCKET_ROOM = 62;
+const isLong = (dir, platform = process.platform) => platform === 'linux' && Buffer.byteLength(dir) > SOCKET_ROOM;
+const canWrite = (dir) => { try { accessSync(dir, constants.W_OK | constants.X_OK); return true; } catch { return false; } };
+
 /** Where the profile and other files the browser must read go: OS temp, or for a snap ~/snap/chromium/common, the one
  * folder under home a snap Chromium may write (any hidden folder is unreadable to it). scratchDir creates it when the
- * snap has never run; snapd creates its own folders with MkdirAll, so one that already exists is kept. Pure. */
-export function scratchBase(snap, home = homedir()) {
-  return snap ? join(home, 'snap', 'chromium', 'common') : tmpdir();
+ * snap has never run; snapd creates its own folders with MkdirAll, so one that already exists is kept. When the path of
+ * the OS temp folder is too long for the browser, /tmp is used. */
+export function scratchBase(snap, home = homedir(), { tmp = tmpdir(), platform = process.platform } = {}) {
+  if (snap) return join(home, 'snap', 'chromium', 'common');
+  return isLong(tmp, platform) && canWrite('/tmp') ? '/tmp' : tmp;
 }
 
 /** Windows Chrome and Edge (Chromium 153 and later) test a fresh profile's OS account for a blank password with an
@@ -174,9 +182,10 @@ function killTree(proc) {
 }
 
 function removeDir(dir) {
-  for (let i = 0; i < 10; i++) {
+  // Windows keeps the profile locked until the last process of the browser is gone, on a busy PC for some seconds
+  for (const end = Date.now() + (process.platform === 'win32' ? 15000 : 3000); ;) {
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* locked, retry */ }
-    if (!existsSync(dir)) break;
+    if (!existsSync(dir) || Date.now() >= end) break;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
   }
 }
@@ -226,7 +235,8 @@ function pipeTransport(proc, onEvent) {
       if (d.error) p.rej(new Error(`${p.method}: ${d.error.message}`)); else p.res(d.result);
     } else if (d.method && onEvent) onEvent(d.method, d.params, d.sessionId);
   }));
-  for (const s of [toB, fromB]) s.on('error', () => failAll('the browser pipe broke'));
+  // a browser that breaks down breaks its pipe first: its exit, which says more, comes a moment later
+  for (const s of [toB, fromB]) s.on('error', () => { if (!gone) setTimeout(() => failAll('the browser pipe broke'), 1000); });
   proc.on('exit', (code, sig) => failAll(`the browser exited (${sig || code})`));
   proc.on('error', (e) => failAll(`the browser did not run (${e.code || e.message})`));
   const send = (method, params = {}, sessionId, ms = CMD_MS) => new Promise((res, rej) => {
@@ -240,20 +250,99 @@ function pipeTransport(proc, onEvent) {
   return { send, end };
 }
 
-/** Starts a headless browser. onEvent(method, params, sessionId) receives protocol events; extraArgs are added browser flags. */
-export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] } = {}) {
+// Linux: what the browser writes beside its profile goes into the profile. One that is ended at once leaves its temp files
+// behind, and full Chrome ends when it has no folder for its crash reports (~/.config that cannot be written).
+function browserEnv(profile, snap) {
+  if (process.platform !== 'linux' || snap) return process.env;
+  return { ...process.env, BREAKPAD_DUMP_LOCATION: profile, ...(isLong(profile) ? {} : { TMPDIR: profile }) };
+}
+
+function browserArgs(profile, extraArgs) {
+  const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+    '--allow-file-access-from-files', '--hide-scrollbars', '--mute-audio', '--window-size=1920,1080', '--force-device-scale-factor=1',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'];
+  if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
+  if (process.platform === 'darwin') args.push('--use-mock-keychain'); // a wait of 10 s for the user's keychain when the browser ends
+  return [...args, ...extraArgs, 'about:blank'];
+}
+
+/** Opens a tab. init: scripts run before any page script on every load (tests use it to hold document.fonts.ready);
+ * dpr: the device pixel ratio the page sees (check.mjs plays the deck at 1.5 as well). */
+async function openPage(send, url, options = {}) {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  await preparePage((method, params = {}) => send(method, params, sessionId), options);
+  const page = pageOf(send, { targetId, sessionId });
+  if (url) await page.goto(url);
+  return page;
+}
+async function preparePage(send, { width = 1920, height = 1080, dpr = 1, network = false, init = [], media = [] }) {
+  for (const domain of ['Runtime', 'Page', 'Log', ...(network ? ['Network'] : [])]) await send(`${domain}.enable`);
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
+  if (media.length) await send('Emulation.setEmulatedMedia', { features: media });
+  for (const source of init) await send('Page.addScriptToEvaluateOnNewDocument', { source });
+}
+const TYPED = { ' ': ' ', Enter: '\r', b: 'b' }; // the keys that write something
+function pageOf(send, { targetId, sessionId }) {
+  const page = {
+    sessionId, targetId,
+    // ms: the reply time for an expression that awaits longer than one command (pptx.mjs compareMs)
+    async eval(expression, ms) {
+      const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId, ms);
+      if (r.exceptionDetails) throw new Error('eval: ' + (r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text) + ' :: ' + expression.slice(0, 100));
+      return r.result.value;
+    },
+    async goto(u, { wait = true } = {}) {
+      await send('Page.navigate', { url: u }, sessionId);
+      if (wait) await page.ready();
+    },
+    async ready(ms = 20000) {
+      for (let k = 0; k < ms / 100; k++) {
+        let ok = false;
+        try { ok = await page.eval("document.documentElement.dataset.ready === '1' && !!window.__deck"); } catch { /* navigating */ }
+        if (ok) return;
+        await sleep(100);
+      }
+      throw new Error('page not ready');
+    },
+    async press(key) {
+      const [code, vk] = KEYS[key];
+      for (const type of ['keyDown', 'keyUp']) {
+        const text = type === 'keyDown' ? TYPED[key] : undefined;
+        await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text }, sessionId);
+      }
+    },
+    async click(x, y) {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+    },
+    async settle(ms = 20000) {
+      for (let k = 0; k < ms / 50; k++) { if (!(await page.eval('__deck.animating'))) return true; await sleep(50); }
+      return false;
+    },
+    // PNG screenshot (bytes); clip = { x, y, width, height } in CSS px
+    async shot(file, clip) {
+      const r = await send('Page.captureScreenshot', clip ? { format: 'png', clip: Object.assign({ scale: 1 }, clip) } : { format: 'png' }, sessionId);
+      const bytes = Buffer.from(r.data, 'base64');
+      if (file) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, bytes); }
+      return bytes;
+    },
+    close: () => send('Target.closeTarget', { targetId }),
+  };
+  return page;
+}
+
+/** Starts a headless browser. onEvent(method, params, sessionId) receives protocol events; extraArgs are added browser flags.
+ * One that says nothing is ended and started again, `again` times: on a busy macOS a start hangs now and then. */
+export async function launch({ onEvent, browser = findBrowser(), extraArgs = [], again = 1 } = {}) {
   if (!browser) throw new Error('no Chrome, Edge or Chromium found (set CHROME to the browser executable)');
   browser = resolve(browser);
   const snap = snapBrowser(browser);
   const profile = scratchDir(browser, 'pgg-chrome-');
   seedLocalState(profile);
-  const args = ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-    '--allow-file-access-from-files', '--hide-scrollbars', '--mute-audio', '--window-size=1920,1080', '--force-device-scale-factor=1',
-    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions'];
-  if (process.platform === 'linux' && typeof process.getuid === 'function' && process.getuid() === 0) args.push('--no-sandbox');
-  args.push(...extraArgs, 'about:blank');
+  const args = browserArgs(profile, extraArgs);
   // detached: a process group of its own, for killTree (on Windows it would only open a console window)
-  const proc = spawn(browser, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+  const env = browserEnv(profile, snap);
+  const proc = spawn(browser, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32', env });
   const pipe = pipeTransport(proc, onEvent);
   let closed = false;
   const close = () => {
@@ -273,76 +362,16 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [] 
     }
     return pipe.send(method, params, sessionId, ms);
   };
-  let timer;
   try {
-    await Promise.race([pipe.send('Browser.getVersion'), new Promise((res, rej) => { timer = setTimeout(() => rej(new Error('no reply in 20 s')), 20000); })]);
+    await pipe.send('Browser.getVersion');
   } catch (e) {
     close();
-    throw new Error(`browser did not start: ${browser} (${e.message})`);
-  } finally {
-    clearTimeout(timer);
+    if (again && /: no reply in/.test(e.message)) return launch({ onEvent, browser, extraArgs, again: again - 1 });
+    const long = isLong(env.TMPDIR ?? tmpdir()) ? `; the path of the temp folder has more than ${SOCKET_ROOM} bytes, set TMPDIR to a shorter one` : '';
+    throw new Error(`browser did not start: ${browser} (${e.message}${long})`);
   }
 
-  // init: scripts run before any page script on every load (tests use it to hold document.fonts.ready);
-  // dpr: the device pixel ratio the page sees (check.mjs plays the deck at 1.5 as well)
-  async function open(url, { width = 1920, height = 1080, dpr = 1, network = false, init = [], media = [] } = {}) {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-    await send('Runtime.enable', {}, sessionId);
-    await send('Page.enable', {}, sessionId);
-    await send('Log.enable', {}, sessionId);
-    if (network) await send('Network.enable', {}, sessionId);
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false }, sessionId);
-    if (media.length) await send('Emulation.setEmulatedMedia', { features: media }, sessionId);
-    for (const source of init) await send('Page.addScriptToEvaluateOnNewDocument', { source }, sessionId);
-    const page = {
-      sessionId, targetId,
-      // ms: the reply time for an expression that awaits longer than one command (pptx.mjs compareMs)
-      async eval(expression, ms) {
-        const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId, ms);
-        if (r.exceptionDetails) throw new Error('eval: ' + (r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text) + ' :: ' + expression.slice(0, 100));
-        return r.result.value;
-      },
-      async goto(u, { wait = true } = {}) {
-        await send('Page.navigate', { url: u }, sessionId);
-        if (wait) await page.ready();
-      },
-      async ready(ms = 20000) {
-        for (let k = 0; k < ms / 100; k++) {
-          let ok = false;
-          try { ok = await page.eval("document.documentElement.dataset.ready === '1' && !!window.__deck"); } catch { /* navigating */ }
-          if (ok) return;
-          await sleep(100);
-        }
-        throw new Error('page not ready');
-      },
-      async press(key) {
-        const [code, vk] = KEYS[key];
-        for (const type of ['keyDown', 'keyUp']) {
-          const text = type === 'keyDown' ? (key === ' ' ? ' ' : key === 'Enter' ? '\r' : key === 'b' ? 'b' : undefined) : undefined;
-          await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text }, sessionId);
-        }
-      },
-      async click(x, y) {
-        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
-      },
-      async settle(ms = 20000) {
-        for (let k = 0; k < ms / 50; k++) { if (!(await page.eval('__deck.animating'))) return true; await sleep(50); }
-        return false;
-      },
-      // PNG screenshot (bytes); clip = { x, y, width, height } in CSS px
-      async shot(file, clip) {
-        const r = await send('Page.captureScreenshot', clip ? { format: 'png', clip: Object.assign({ scale: 1 }, clip) } : { format: 'png' }, sessionId);
-        const bytes = Buffer.from(r.data, 'base64');
-        if (file) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, bytes); }
-        return bytes;
-      },
-      close: () => send('Target.closeTarget', { targetId }),
-    };
-    if (url) await page.goto(url);
-    return page;
-  }
-  return { send, open, close, browser, snap, profile, pid: proc.pid };
+  return { send, open: (url, options) => openPage(send, url, options), close, browser, snap, profile, pid: proc.pid };
 }
 
 // node scripts/cdp.mjs: prints the browser the gates will use, or says none was found (exit 2)

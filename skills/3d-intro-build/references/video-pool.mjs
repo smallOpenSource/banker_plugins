@@ -42,7 +42,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import cp from 'node:child_process';
 import {
-  createVideo, pollVideo, downloadVideo, resolveFfmpeg, redact, fetchGuarded, safeForKey, keyHeldBack, probeSoraDeployment,
+  createVideo, pollVideo, downloadVideo, resolveFfmpeg, redact, fetchGuarded, safeForKey, keyHeldBack, probeSoraDeployment, needFetch,
   API_TIMEOUT_MS, DOWNLOAD_TIMEOUT_MS, HELD_KEY, errnoOf, timeLeft, isMp4, isImage, FF_TIMEOUT_MS,
 } from './azure-adapter.mjs';
 
@@ -348,6 +348,7 @@ const WAN_FETCH_DEFAULTS = { method: 'GET', binary: false, timeoutMs: API_TIMEOU
 // The body is read inside the try: a connection that drops mid-body is a network failure, which
 // the caller's retry sees, not a throw past it.
 async function wanFetch(url, opts = {}) {
+  needFetch();
   const o = { ...WAN_FETCH_DEFAULTS, ...defined(opts) };
   try {
     const r = await fetchGuarded(url, {

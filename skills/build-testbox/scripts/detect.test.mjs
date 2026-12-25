@@ -75,7 +75,7 @@ test("detect --json matches independently found values and downloads nothing", a
     const present = engine ? spawnSync(engine.bin, ["image", "inspect", img.image], { stdio: "ignore" }).status === 0 : false;
     assert.equal(img.present, present, `${key} ${img.image}`);
   }
-  if (process.platform !== "darwin") assert.equal(d.tart.reason, "apple-sla");
+  assert.deepEqual(Object.keys(d.host), ["platform", "arch", "release", "node"]);
   assert.deepEqual(imageList(engine), before, "no image was pulled");
 });
 

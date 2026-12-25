@@ -16,6 +16,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deckData, parseScript, readText } from './build.mjs';
 import { findBrowser } from './cdp.mjs';
+import { needNode } from './node-version.mjs';
 import { extractDeck } from './pptx-anim-extract.mjs';
 import { planSection } from './pptx-anim-plan.mjs';
 import { glowXml, timingXml, transitionXml } from './pptx-anim-xml.mjs';
@@ -135,6 +136,7 @@ export function editReport(r) {
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('pptx-edit');
   const argv = process.argv.slice(2);
   let html = null, script = null, out = null, force = false;
   for (let i = 0; i < argv.length; i++) {

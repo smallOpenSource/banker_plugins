@@ -18,6 +18,7 @@ import { PassThrough } from 'node:stream';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { pwshVars } from '../scripts/test-fixtures/pwsh-env.mjs';
 
 // banker.js 는 require.main 가드가 있어 import 해도 main 이 안 돈다. 노출한 함수는 모두 주입으로 시험한다.
 const { starRepo, askLine, maybeFirstRunPrompts } = createRequire(import.meta.url)('./banker.js');
@@ -363,7 +364,7 @@ function pressCtrlCWindows(script, ready, dir) {
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   // windowsHide 와 파이프만 쓴 출력이면 자식이 창 없는 새 콘솔을 가져, 시험을 돌리는 콘솔에는 Ctrl-C 가 가지 않는다.
   const r = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ps1, process.execPath, script, ready, outFile],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 90000 });
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 90000, env: { ...process.env, HOME: dir, USERPROFILE: dir, ...pwshVars(dir) } });
   const m = /^True (-?\d+) (\d+)\s*$/m.exec(r.stdout);
   assert.ok(m && fs.existsSync(ready), `Ctrl-C 를 보냄: ${r.stdout}${r.stderr}`);
   return { code: Number(m[1]), ms: Number(m[2]), text: fs.readFileSync(outFile, 'utf8') };

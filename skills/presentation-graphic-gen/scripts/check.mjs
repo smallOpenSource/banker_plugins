@@ -26,6 +26,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseScript, readText } from './build.mjs';
 import { findBrowser, launch } from './cdp.mjs';
+import { needNode } from './node-version.mjs';
 import { diffPng } from './png.mjs';
 import { exitOf } from './vendor.mjs';
 
@@ -365,6 +366,7 @@ img{width:384px;height:216px;display:block;outline:1px solid #444}.lab{overflow:
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('check');
   const argv = process.argv.slice(2);
   let file = null, script = null, out = null, force = false;
   for (let i = 0; i < argv.length; i++) {

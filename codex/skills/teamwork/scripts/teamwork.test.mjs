@@ -484,6 +484,15 @@ ptest('--file 은 작업 폴더와 임시 폴더 밖의 파일을 거절한다',
   assert.match(r.err, /안의 파일만 보낼 수 있습니다/);
 });
 
+test('Node 16.7 에 없는 Object.hasOwn 이 없어도 판과 사용법을 보인다', () => {
+  const old = (cmd) => spawnSync(process.execPath, ['-e', `delete Object.hasOwn; process.argv.splice(1, 0, ${JSON.stringify(SCRIPT)}); import(${JSON.stringify(pathToFileURL(SCRIPT).href)});`, '--', cmd], { cwd: CWD, encoding: 'utf8' });
+  const now = (cmd) => spawnSync(process.execPath, [SCRIPT, cmd], { cwd: CWD, encoding: 'utf8' });
+  for (const cmd of ['version', 'nope', 'constructor']) {
+    const [a, b] = [old(cmd), now(cmd)];
+    assert.deepEqual([a.status, a.stdout, a.stderr], [b.status, b.stdout, b.stderr], cmd);
+  }
+});
+
 ptest('승인 규칙 파일은 0600 이다', () => {
   const h = home();
   run(h, ['on']);

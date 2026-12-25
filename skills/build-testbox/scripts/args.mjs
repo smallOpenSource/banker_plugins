@@ -10,7 +10,6 @@ export const BROWSERS = ["chromium", "webkit"];
 export const DEFAULT_IMAGES = { rocky8: "docker.io/rockylinux/rockylinux:8", rocky9: "docker.io/rockylinux/rockylinux:9" };
 const OS_NAME = /^[a-z][a-z0-9-]{0,30}$/;
 const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/;
-const VM_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 const list = (v) => String(v).split(",").map((s) => s.trim()).filter(Boolean);
@@ -33,10 +32,13 @@ function browsersOf(v) {
   return [...new Set(names)];
 }
 
+const MAC_GUIDE = "macOS 칸은 지원하지 않습니다. macOS 에서 명령을 시험하려면 그 Mac 의 셸에서 직접 돌리고, 다른 칸은 macos 를 빼고 다시 실행하십시오";
+
 function osOf(v) {
   if (v === "none") return [];
   const names = list(v);
   for (const n of names) if (!OS_NAME.test(n)) throw new UsageError(`--os 이름은 영문 소문자, 숫자, - 입니다: ${n}`);
+  if (names.includes("macos")) throw new UsageError(MAC_GUIDE);
   if (!names.length) throw new UsageError("--os 가 비었습니다(컨테이너 묶음을 빼려면 --os none)");
   return [...new Set(names)];
 }
@@ -46,6 +48,7 @@ function imageOf(o, v) {
   const name = at > 0 ? v.slice(0, at) : "";
   const image = at > 0 ? v.slice(at + 1) : "";
   if (!OS_NAME.test(name) || !IMAGE.test(image)) throw new UsageError(`--image 는 <os>=<이미지> 입니다: ${v}`);
+  if (name === "macos") throw new UsageError(MAC_GUIDE);
   o.images[name] = image;
 }
 
@@ -86,7 +89,6 @@ const VALUES = {
   "--jobs": (o, v) => { o.jobs = intIn("--jobs", v, 1, 64); },
   "--timeout": (o, v) => { o.timeout = intIn("--timeout", v, 1, 86400); },
   "--out": (o, v) => { o.out = resolve(v); },
-  "--tart-vm": (o, v) => { if (!VM_NAME.test(v)) throw new UsageError(`--tart-vm 이름이 맞지 않습니다: ${v}`); o.tartVm = v; },
   "--images": (o, v) => { o.setupImages = osOf(v); },
   "--playwright-dir": (o, v) => { if (!String(v).trim()) throw new UsageError("--playwright-dir 가 비었습니다"); o.playwrightDir = resolve(v); },
 };
@@ -99,7 +101,7 @@ const SWITCHES = {
 const ALLOWED = {
   detect: ["--json", "--engine", "--image", "--os", "--playwright-from-project", "--playwright-dir"],
   run: ["--url", "--browsers", "--devices", "--browser-in-container", "--os", "--image", "--cmd", "--src", "--engine",
-    "--network", "--jobs", "--timeout", "--out", "--playwright-from-project", "--playwright-dir", "--allow-remote", "--tart-vm", "--json"],
+    "--network", "--jobs", "--timeout", "--out", "--playwright-from-project", "--playwright-dir", "--allow-remote", "--json"],
   setup: ["--images", "--browsers", "--playwright-image", "--yes", "--engine", "--image", "--playwright-from-project", "--playwright-dir", "--json"],
 };
 
@@ -108,7 +110,7 @@ function defaults(command) {
     command, json: false, yes: false, browserInContainer: false, playwrightImage: false, fromProject: false, playwrightDir: null, allowRemote: false,
     urlArg: null, url: null, browsers: [...BROWSERS], browsersGiven: false, devices: null, os: ["rocky8", "rocky9"], images: {},
     cmd: "cat /etc/os-release", src: process.cwd(), engine: "auto", network: null,
-    jobs: Math.max(1, Math.min(4, cpus().length || 1)), timeout: 300, out: null, tartVm: null, setupImages: null,
+    jobs: Math.max(1, Math.min(4, cpus().length || 1)), timeout: 300, out: null, setupImages: null,
   };
 }
 
@@ -135,14 +137,14 @@ function validateBrowserArgs(o) {
 
 function validateRun(o) {
   validateBrowserArgs(o);
-  const noImage = o.os.find((os) => os !== "macos" && !imageFor(o, os));
+  const noImage = o.os.find((os) => !imageFor(o, os));
   if (noImage) throw new UsageError(`--os ${noImage} 의 이미지를 --image ${noImage}=<이미지> 로 주십시오`);
   if (!o.url && !o.os.length) throw new UsageError("돌릴 칸이 없습니다(--url 과 --os 가 모두 비었음)");
   return o;
 }
 
 function validateSetup(o) {
-  for (const os of o.setupImages || []) if (os === "macos" || !imageFor(o, os)) throw new UsageError(`--images ${os} 는 받을 이미지가 없습니다(macOS 는 Tart 로 따로)`);
+  for (const os of o.setupImages || []) if (!imageFor(o, os)) throw new UsageError(`--images ${os} 는 받을 이미지가 없습니다`);
   return o;
 }
 

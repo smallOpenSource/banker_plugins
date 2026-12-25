@@ -13,6 +13,8 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync, realpathSync } from 
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findBrowser, launch } from './cdp.mjs';
+import { tagColor, yuvFrame } from './mp4-color.mjs';
+import { needNode } from './node-version.mjs';
 import { decodePng } from './png.mjs';
 import { exitOf, h264Encoder } from './vendor.mjs';
 
@@ -29,11 +31,11 @@ export async function mp4Writer({ width, height, fps, quality = 20, speed = 5 })
   enc.initialize();
   let count = 0, done = false;
   return {
-    add(rgba) { enc.addFrameRgba(rgba); count++; },
+    add(rgba) { enc.addFrameYuv(yuvFrame(rgba, width, height)); count++; },
     finish() {
       done = true;
       enc.finalize();
-      const bytes = Buffer.from(enc.FS.readFile(enc.outputFilename));
+      const bytes = tagColor(Buffer.from(enc.FS.readFile(enc.outputFilename)));
       enc.FS.unlink(enc.outputFilename);
       enc.delete();
       return { bytes, frames: count };
@@ -100,6 +102,7 @@ export async function record(file, { out = null, fps = 30, hold = 0.5, quality =
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  needNode('record');
   const argv = process.argv.slice(2);
   const o = {};
   let file = null;

@@ -643,6 +643,55 @@ test("CLI 종료 코드: 0 정상, 1 check 어긋남, 2 인자 틀림", () => {
   }
 });
 
+// 없는 이름을 말없이 버리면 테마 하나가 빠진 CSS 가 종료 코드 0 으로 나갑니다
+// (`linear` 의 실제 슬러그는 `linear.app`).
+test("--only 와 --default 의 없는 슬러그는 이름을 대고 종료 코드 2 다", () => {
+  for (const command of ["list", "css", "json", "widget", "check"]) {
+    const res = run(SCRIPT, [command, "--only", "linear,notion,nope"]);
+    assert.equal(res.status, 2, `${command}: ${res.stderr}`);
+    assert.equal(res.stdout, "");
+    assert.match(res.stderr, /^--only: no such theme: "linear", "nope"/m);
+    assert.doesNotMatch(res.stderr, /"notion"/, "있는 이름까지 없다고 했다");
+  }
+  const typo = run(SCRIPT, ["css", "--only", "notion", "--default", "notoin"]);
+  assert.equal(typo.status, 2, typo.stderr);
+  assert.equal(typo.stdout, "");
+  assert.match(typo.stderr, /^--default: no such theme: "notoin"/m);
+  const empty = run(SCRIPT, ["css", "--only", " , "]);
+  assert.equal(empty.status, 2);
+  assert.match(empty.stderr, /no themes left after --only/);
+});
+
+test("--only 에 없는 --default 는 첫 슬러그를 쓰고 표준오류로 알린다", () => {
+  const res = run(SCRIPT, ["json", "--only", "stripe,airbnb", "--default", "notion"]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(JSON.parse(res.stdout).default, "airbnb");
+  assert.match(res.stderr, /^notice: --default "notion" is not in --only; using "airbnb"$/m);
+  const quiet = run(SCRIPT, ["json", "--only", "stripe,airbnb"]);
+  assert.equal(quiet.status, 0);
+  assert.equal(quiet.stderr, "", "--default 를 주지 않았으면 알릴 것이 없다");
+});
+
+test("--design-md 에서 테마를 얻지 못하면 표준오류로 알리고 나머지로 진행한다", () => {
+  const root = scratch("no-colors");
+  try {
+    for (const name of ["brand", "service"]) mkdirSync(join(root, name));
+    writeFileSync(join(root, "brand", "DESIGN.md"), YAML_DESIGN);
+    writeFileSync(join(root, "service", "DESIGN.md"), "# 서비스 구조\n\n색을 적지 않은 문서\n");
+    const mixed = run(SCRIPT, ["list", "--design-md", root]);
+    assert.equal(mixed.status, 0, mixed.stderr);
+    assert.match(mixed.stdout, /^brand\tBrand$/m);
+    assert.match(mixed.stderr, /^notice: --design-md: no colors in .*service[^\n]*; not a theme$/m);
+    assert.doesNotMatch(mixed.stderr, /brand/);
+    mkdirSync(join(root, "empty"));
+    const none = run(SCRIPT, ["list", "--design-md", join(root, "empty")]);
+    assert.equal(none.status, 0);
+    assert.match(none.stderr, /^notice: --design-md: no DESIGN\.md in .*empty/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("--out 은 표준출력과 같은 내용을 쓰고, 못 쓰면 종료 코드 2 다", () => {
   const root = scratch("out");
   try {

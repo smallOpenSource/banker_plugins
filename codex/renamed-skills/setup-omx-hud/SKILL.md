@@ -49,7 +49,7 @@ node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" statu
 ## 표시 형식
 
 ```
-<model>/<effort>|5h:<pct>/<reset>|wk:<pct>/<reset>|<mm>:<pct>/<reset>|think|PL:<mb>M|se:<hours>h|ctx:<pct>%|🤖<agents>|🔧<tools>|⚡<skills>|<cwd>|<account>|<branch>|claude<cur>→<new>
+<model>/<effort>/U|5h:<pct>/<reset>|wk:<pct>/<reset>|<mm>:<pct>/<reset>|think|PL:<mb>M|se:<hours>h|ctx:<pct>%|🤖<agents>|🔧<tools>|⚡<skills>|<cwd>|<account>|<branch>
 <에이전트 목록, 경고 같은 상세 줄>
 ```
 
@@ -57,6 +57,7 @@ node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" statu
 |---|---|---|---|
 | `<model>` | 모델 이름 앞 2글자와 버전 | `Op5.5` | 항상 |
 | `<effort>` | 추론 강도 | `high` | Claude Code 가 넘기거나 OMC 가 effort 칸을 낼 때 |
+| `/U` | ultracode 켜짐 | `Op5.5/high/U`, 강도를 모르면 `Op5.5/U` | ultracode 가 켜져 있을 때. 꺼졌거나 알 수 없으면 없음 |
 | `<pct>`, `<reset>` | 사용률과 초기화까지 남은 시간 | `96%`, `1h5m` | 사용량 정보가 있을 때 |
 | `<mm>` | 모델별 사용량의 모델 이름 앞 2글자 | `Fa` | OMC 가 모델별 사용량을 낼 때 |
 | `think` | 확장 사고 표시 | `think` | 확장 사고가 켜져 있을 때 |
@@ -67,14 +68,27 @@ node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" statu
 | `<tools>` | 도구 호출 수 | `14` | 1 이상일 때 |
 | `<skills>` | 스킬 호출 수 | `3` | 1 이상일 때 |
 | `<cwd>` | 작업 폴더 | `/home/user/project` | 항상 |
-| `<account>` | 로그인 계정 이메일의 `@` 앞부분 | `user` | `.claude.json` 에 이메일이 있을 때 |
+| `<account>` | 지금 로그인한 계정 이메일의 `@` 앞부분 | `user` | `.claude.json` 의 `oauthAccount` 에 이메일이 있을 때. 예전 계정(`knownAccounts`)은 보이지 않음 |
 | `<branch>` | git 브랜치 | `main` | git 저장소 안일 때 |
-| `<cur>`, `<new>` | 지금 Claude Code 판과 새 판 | `2.1.300`, `2.1.302` | 새 판이 있을 때. 지금 판을 모르면 `claude→<new>` |
 
 - 조건이 맞지 않는 칸은 구분자 `|` 와 함께 빠진다.
 - 색
   - `%` 는 70% 미만 초록, 85% 미만 노랑, 그 이상 분홍(256색 213)
   - `<mb>` 는 32MB 대비 같은 기준
+  - `/U` 의 `U` 는 Claude Code 의 ultracode 색. 256색 141, 밝은 테마(`settings.json` 의 `theme` 이 `light` 로 시작)는 93. 앞의 `/` 는 모델과 강도 사이의 `/` 와 같은 흐린 색
+- `/U` 는 대화 기록에 남은 켬, 끔 표지로 정한다. Claude Code 가 상태표시줄에 ultracode 를 넘기지 않기 때문이다(2.1.358 실측). 한계는 다음과 같다.
+  - 켜고 끈 것은 상태표시줄이 다음에 그려질 때 반영된다.
+  - 답하는 도중에 `/effort` 로 켜거나 끈 것과 단축키로 모델을 바꾼 것은 기록에 남지 않는다. 다음 메시지까지 옛 값이 보인다.
+  - `claude --effort ultracode` 나 설정 `"ultracode": true` 로 켠 것은 첫 메시지 뒤에 보인다.
+  - `/clear` 뒤에는 켜져 있어도 다음 메시지까지 보이지 않는다.
+  - 세션을 이어 열면 ultracode 는 꺼진 채 시작하고 `/U` 도 없다. `--effort ultracode` 로 이어 열거나 켜진 채 `/resume` 으로 옮기면 켜져 있지만, `/U` 는 다음 메시지에 답이 온 뒤에 보인다.
+  - 켜진 채 `/branch` 로 세션을 가르면 켜져 있어도 다음 메시지에 답이 올 때까지 `/U` 가 없다.
+  - Claude Code 가 강제로 끝났으면(SIGKILL, 정전) 기록에 끝낸 표지가 없다. 이어 연 뒤 첫 입력이 명령(`/effort` 등)이면 다음 메시지까지 옛 값이 보일 수 있다.
+  - ultracode 를 지원하지 않는 모델(`claude-sonnet-4-5` 등)로 바꾸면 `/U` 가 빠진다. 지원하는 모델로 되돌리면 ultracode 는 바로 다시 켜지지만, `/U` 는 그 모델이 다음 메시지에 답한 뒤에 보인다.
+  - 상태표시줄 입력에 `prompt_id` 를 내지 않는 옛 Claude Code 에서는 늘 보이지 않는다.
+  - 기록이 크면 처음 몇 번은 비어 있을 수 있다. 한 번에 0.3초까지만 읽고 다음에 이어 읽는다(켜져 있는 100MB 기록에서 두세 번째에 나옴). 임시 폴더의 캐시를 쓸 수 없으면 이어 읽지 못해 큰 기록에서 계속 비어 있을 수 있다.
+  - 큰 기록에서 아주 멀리 되감으면 되감은 자리를 찾다가 0.3초를 넘길 수 있다. 그러면 켜져 있어도 다음 켬 표지가 기록에 남을 때까지 `/U` 가 보이지 않는다.
+  - 읽은 자리는 임시 폴더의 `omc-hud-ultracode-<uid>/`(Windows 는 `omc-hud-ultracode/`)에 둔다. 지워도 된다.
 - OMC 는 ctx 가 80% 를 넘으면 뒤에 `COMPRESS?`, `CRITICAL` 을 붙인다. 래퍼는 이 글자를 빼고 색으로만 보인다.
 - OMC 5.8.x 의 payload 경고 줄(`[!] payload est ~28 MB / 32 MB - ...`)은 세션 기록 파일의 바이트를 센다. 줄 메타데이터, 도구 결과 원본 사본, 훅 기록까지 세므로 실제 요청보다 2.5~3배 크다. `PL:` 이 있으면 래퍼가 그 줄을 빼고, PL 이 32MB 의 70% 이상일 때만 같은 자리에 PL 기준 경고를 낸다.
   - 70% 이상: 노랑 `[!] payload ~23.1 MB / 32 MB - consider /compact soon`
@@ -85,7 +99,7 @@ node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" statu
   - `PL:` 이 없으면(payload-mon 꺼짐, 기록 경로가 없거나 읽지 못함) OMC 의 줄을 그대로 둔다.
 - ralph, autopilot, `agents:<n>`(실행 중인 에이전트) 같은 OMC 상태 칸은 활성일 때만 `⚡<skills>` 와 `<cwd>` 사이에 흐리게 나온다.
 - 화면 폭을 넘으면 칸 사이에서 다음 줄로 넘어간다.
-- 둘째 줄부터는 OMC 의 상세 줄(에이전트 목록, todo, 경고)이다. OMC 와 Claude Code 의 갱신 안내 줄은 뺀다.
+- 둘째 줄부터는 OMC 의 상세 줄(에이전트 목록, todo, 경고)이다. OMC 와 Claude Code 의 갱신 안내는 어디에도 보이지 않는다.
 - 첨부 HUD 설정은 OMC 출력을 8줄까지 둔다. 넘으면 OMC 가 상세 줄을 `... (+N lines)` 한 줄로 접는다.
 
 ## 0. 감지
@@ -143,7 +157,7 @@ node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.
 
 ## 인자 off, status
 
-옛 래퍼(v3)에 넣었던 Claude 갱신 안내 블록(`claude-update-last`)을 다룬다. v4 래퍼는 갱신 안내를 직접 줄 맨 끝에 두므로 새 설치에는 이 블록이 필요 없다.
+옛 래퍼(v3)에 넣었던 Claude 갱신 안내 블록(`claude-update-last`)을 다룬다. v4 래퍼에는 이 블록이 필요 없다. 지금 래퍼는 갱신 안내를 보이지 않으므로 블록이 남아 있어도 하는 일이 없다.
 
 ```bash
 node "<이 스킬 디렉터리 절대경로>/scripts/claude-update-last.mjs" off
@@ -159,7 +173,7 @@ node "<이 스킬 디렉터리 절대경로>/scripts/claude-update-last.mjs" off
   - 읽을 수 있는 글(UTF-8, 탭과 줄바꿈과 ESC 밖의 제어 문자 없음)이 아니면, OMC 마켓플레이스 git 저장소에서 같은 파일을 읽는다. `installed_plugins.json` 에 적힌 설치 커밋을 본다. 판의 태그(`v<판>`)도 보지만, Claude Code 의 마켓플레이스 복제본에는 보통 태그가 없다. 그때 `[!] ... using the same file from the OMC marketplace git repository at <커밋>` 이 나온다.
   - 그것도 없으면 기존 로더가 있을 때는 `[!] ...; keeping existing hud/omc-hud.mjs` 로 두고, 나머지를 설치한다.
   - 기존 로더도 없으면 `[x] ...; nothing changed.` 와 종료 1 로 멈춘다. 그 줄을 그대로 보고하고, 평문 OMC 사본이나 DRM 이 걸리지 않는 곳에서의 재설치를 안내한다.
-  - 이 대체 경로는 망분리 PC 에서 실측하지 않았다. git 객체가 DRM 대상이 아니라는 가정이다.
+  - 템플릿을 무작위 바이트로 바꿔 암호화를 흉내 내고 망을 막은 Linux 와 macOS 에서 이 대체 경로로 설치되는 것을 쟀다. 실제 DRM 제품으로는 재지 않았고, git 객체가 DRM 대상이 아니라는 것은 가정이다.
 - 다시 설치하면 래퍼와 `hud-config.json` 을 첨부 파일로 덮어쓴다. 손으로 고친 내용은 `.backup.<시각>` 에만 남는다.
 - 도구가 쓴 그대로의 payload-mon, claude-update-last 블록만 다른 래퍼와 바뀌는 내용이 없는 `settings.json` 은 백업하지 않는다. 블록 안을 손으로 고쳤으면 그 래퍼를 백업한다.
 - `settings.json` 의 `omcHud` 값은 `hud-config.json` 의 같은 키를 덮어쓴다. 래퍼가 기대는 아래 키를 바꾸면 칸이 달라지거나 OMC 원문이 그대로 나온다.
@@ -173,10 +187,10 @@ node "<이 스킬 디렉터리 절대경로>/scripts/claude-update-last.mjs" off
 - 래퍼는 statusLine 프로세스가 받은 터미널 폭(stderr, stdout 의 `columns`, 그다음 `COLUMNS`)으로 줄을 접는다. 폭을 받지 못하면 한 줄로 나오고 Claude Code 가 끝을 자른다.
 - Claude Code 는 자기 화면이 터미널이면 그 폭과 높이를 `COLUMNS`, `LINES` 로 넘긴다(2.1.303 에서 확인). 그래서 보통은 접힌다.
 - 분홍은 256색 코드다. 256색을 못 쓰는 터미널에서는 기본 색으로 보인다.
-- statusLine 은 PATH 의 `node` 를 쓴다. GUI 로 띄운 Claude Code(macOS Dock, VS Code 확장)는 PATH 에 `/opt/homebrew/bin` 같은 폴더가 빠질 수 있다(추정). 상태표시줄이 안 나오면 PATH 를 확인한다.
+- statusLine 은 PATH 의 `node` 를 쓴다. macOS 에서 GUI 로 띄운 앱(Dock, VS Code 확장)은 launchd 의 PATH `/usr/bin:/bin:/usr/sbin:/sbin` 을 받아 `/usr/local/bin` 과 `/opt/homebrew/bin` 이 빠진다(macOS 26 의 LaunchAgent 로 잼. 그 PATH 에서 `sh -c 'node -v'` 는 종료 127, `zsh -lc` 는 node 를 찾음). 상태표시줄이 안 나오면 터미널에서 띄우거나 PATH 를 확인한다.
 - 설정 폴더 경로에 `"`, 백틱, `$`, `%`, `\`, 줄바꿈이 있으면 설치 스크립트가 거부한다. statusLine 명령의 큰따옴표 안에서도 셸이 이 글자를 해석해, 명령이 깨지거나 경로 속 명령이 실행되기 때문이다.
 - 기존 statusLine 의 다른 필드(`padding`, `refreshInterval` 등)는 그대로 둔다. 다른 래퍼(smart-compact 등)가 감싼 명령은 이 래퍼의 명령으로 바뀐다. 이전 값은 `settings.json` 백업에 있다.
-- 갱신 안내는 OMC 의 문구 `[Claude#<cur>] -> <new> claude update` 로 찾는다. OMC 가 문구를 바꾸면 줄이지 못하고 원문이 경로 앞 칸에 남는다. 상태표시줄은 깨지지 않는다.
+- 갱신 안내는 OMC 의 문구 `[Claude#<cur>] -> <new> claude update` 로 찾는다. OMC 가 문구를 바꾸면 빼지 못하고 원문이 경로 앞 칸에 나온다. 상태표시줄은 깨지지 않는다.
 - `[!] omc <ver> - paste: ` 와 `[!] claude <new> - paste: ` 로 시작하는 갱신 안내 줄은 뺀다. OMC 가 이 문구를 바꾸면 다시 보인다.
 - 설치는 네트워크를 쓰지 않는다. 다만 OMC 가 렌더할 때 네트워크로 얻는 정보(새 Claude Code 판 같은)는 오프라인에서 빠질 수 있다.
 - 래퍼, HUD 설정, 모듈 사본은 플러그인 밖(`<설정 폴더>/hud/`, `<설정 폴더>/.omc/`)에 있다. 플러그인을 지워도 상태표시줄은 남는다.
