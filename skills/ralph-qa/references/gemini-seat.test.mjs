@@ -43,7 +43,7 @@ test("check prints the policy path for a seat folder, and refuses a changed or m
   assert.equal(ok.stdout.trim(), POLICY);
   const copy = join(dir, "refs");
   mkdirSync(copy);
-  copyFileSync(SEAT, join(copy, "gemini-seat.mjs"));
+  for (const f of ["gemini-seat.mjs", "remove-tree.mjs"]) copyFileSync(join(dirname(SEAT), f), join(copy, f)); // the seat helper and what it imports
   const changed = run(join(copy, "gemini-seat.mjs"), ["check", seat]);
   assert.equal(changed.status, 1, "no policy next to the script");
   assert.match(changed.stderr, /missing or is not the shipped deny-all policy/);
