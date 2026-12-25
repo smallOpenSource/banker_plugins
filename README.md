@@ -194,12 +194,12 @@ Claude Code 2.1.296 은 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(Ta
 | `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎 클립은 `motion-graphic-make` 로 넘김 |
 | `motion-graphic-make` | 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
 | `motion-sites` | MotionSites 의 `motionsites-web-builder` 스킬을 짧은 이름으로 부름. 첫 실행 때 원본 플러그인을 MotionSites 마켓플레이스에서 설치하고 Playwright 와 Chromium 을 갖춘 뒤 프롬프트를 그대로 넘김. 원본은 banker 에 복사하지 않음(예시와 미디어 재배포 금지), 첫 실행에 네트워크 필요 |
-| `3d-intro-build` | 스크롤-스크럽 3D 인트로 사이트 제작 (Azure gpt-image 스틸 + WAN 키 풀 영상, 소진 시 Sora-2 폴백, 유료). 단계별 검토 페이지, 엄격한 CSP 에서 도는 페이지, 실제 브라우저 독립 검증. 영상 모드는 chain, dive 나가기 없음(기본), dive 나가기 있음 가운데 고름. 장면 단위 이동(장면 시작점에 멈춤, Home, End, 장면 점은 바로 이동)은 기본 켬이고 끌 수 있음, 기존 사이트 통합은 선택. 결과 페이지는 데스크톱의 Chrome, Edge, Safari, Firefox 를 지원하고 휴대폰 재생은 지원하지 않음 |
+| `3d-intro-build` | 스크롤-스크럽 3D 인트로 사이트 제작 (Azure gpt-image 스틸 + WAN 키 풀 영상, 소진 시 Sora-2 폴백, 유료). 단계별 검토 페이지, 엄격한 CSP 에서 도는 페이지, 실제 브라우저 독립 검증. 영상 모드는 chain, dive 나가기 없음(기본), dive 나가기 있음 가운데 고름. 장면 단위 이동(장면 시작점에 멈춤, Home, End, 장면 점은 바로 이동)은 기본 켬이고 끌 수 있음, 기존 사이트 통합은 선택. 결과 페이지는 데스크톱의 Chrome, Edge, Safari(같은 엔진인 WebKit 으로 잼), Firefox 를 지원하고 휴대폰 재생은 지원하지 않음 |
 
 ### 스킬: 개발환경 setup (OS별 · 런타임별)
 
 USER_RESOURCES 가이드의 공통 요소를 OS별·런타임별(Claude Code/Codex)로 구성하는 얇은 실행 유닛.\
-`/banker:setup` 오케스트레이터가 의존 순서(런타임 먼저)로 조합한다.
+`/banker:setup` 오케스트레이터가 의존 순서(런타임 먼저)로 조합한다. `tune-tmux` 는 목록에 없으니 따로 부른다.
 
 | 스킬 | 설명 |
 |---|---|

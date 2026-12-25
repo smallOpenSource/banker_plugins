@@ -13,7 +13,7 @@
   - 네트워크 없이도 쓴다. 한국판에서 고른 3,000명(CC BY 4.0)이 스킬에 들어 있다. 다른 국가나 대상은 네트워크 되는 PC 에서 `export` 로 묶음을 만들어 `import` 한다.
   - 사내 미러는 `HF_ENDPOINT` 와 `PERSONA_SOURCE_ROWS_ENDPOINT` 로 지정한다. 한 번에 100 MB 까지 받고, 넘으면 같은 명령을 다시 실행해 이어받는다.
   - parquet 를 읽는 코드로 hyparquet 1.35.3(MIT)을 함께 넣었다.
-- `/banker:setup`: 고르는 목록에 `setup-persona-feedback` 을 더하고, 의존성 라이브러리 묶음을 둘(브라우저와 문서와 페르소나, 영상)로 나눴다. 이 항목을 고르면 `setup-playwright` 는 Chrome, Edge, Chromium 이 모두 없을 때만 먼저 실행한다.
+- `/banker:setup`: 고르는 목록에 `setup-persona-feedback` 과 빠져 있던 `vertical-pptx-setup` 을 더하고, 의존성 라이브러리 묶음을 둘(브라우저와 문서와 페르소나, 영상)로 나눴다. `setup-persona-feedback` 을 고르면 `setup-playwright` 는 Chrome, Edge, Chromium 이 모두 없을 때만 먼저 실행한다.
 - `setup-hud`: ultracode 가 켜져 있으면 상태표시줄의 강도 뒤에 `/U` 를 붙인다(`Op5.6/high/U`). `U` 의 색은 Claude Code 의 ultracode 색이다. 켜짐은 대화 기록에 남은 표지로 정하므로, 한계는 스킬 문서의 "표시 형식" 에 적었다.
 - `3d-intro-build`: `verify-intro.mjs` 가 `--browser chromium|firefox|webkit` 을 받는다. Firefox 157.0(macOS, Windows)과 WebKit 27.2(macOS)에서 스크롤 영상, 이음매, 입력을 실제로 쟀다. 터치 화면 크기는 chromium 으로만 잰다.
 - `3d-intro-setup`: Windows PowerShell 용 키 파일과 `.gitignore` 블록을 더했다.
@@ -45,7 +45,7 @@
 ### Removed
 아래는 가진 시험 장비로 확인할 수 없는 환경이다. 확인하지 못한 것을 지원한다고 적지 않으려고 지원 목록에서 뺐다.
 
-- `3d-intro-build`: 휴대폰(iPhone, Android) 재생과 휴대폰용 세로 클립. 매니페스트에 `clipMobile`, `stillMobile`, `connectorsMobile` 이 있으면 `assemble.mjs` 가 안내를 내고 종료 1 로 끝난다. 데스크톱의 Chrome, Edge, Safari, Firefox 와 좁은 화면의 배치는 그대로 지원한다.
+- `3d-intro-build`: 휴대폰(iPhone, Android) 재생과 휴대폰용 세로 클립. 매니페스트에 `clipMobile`, `stillMobile`, `connectorsMobile` 이 있으면 `assemble.mjs` 가 안내를 내고 종료 1 로 끝난다. 데스크톱의 Chrome, Edge, Safari, Firefox 와 좁은 화면의 배치는 그대로 지원한다. Safari 는 같은 엔진인 Playwright 의 WebKit 으로 쟀고, 실제 Safari 로는 재지 못했다.
 - `build-testbox`: Apple 칩 Mac 의 macOS 칸(Tart). `macos` 를 주면 안내를 내고 종료 2 로 끝난다. `--tart-vm` 과 `unsupported` 상태가 없어져 칸의 상태는 통과, 실패, 미검증 셋이고, `results.json` 의 `schema` 는 2 다. macOS 에서 이 스킬을 쓰는 것은 그대로 된다.
 - Codex 앱과 IDE 확장에서의 훅. banker 훅은 Codex CLI 에서만 지원한다. 그 환경이 훅을 불러도 node 를 찾지 못하면 아무것도 돌리지 않고 까닭을 알린다.
 
@@ -61,7 +61,7 @@
   - Linux 에서 임시 폴더 경로가 길거나 `~/.config` 에 쓸 수 없으면 Chrome 이 죽던 것.
   - macOS 에서 Chrome 을 닫을 때마다 약 10초 기다리던 것.
   - 색표를 쓰는 PNG(graphviz 등이 만드는 것)를 읽지 못하던 것.
-  - Node 22 보다 낮으면 알 수 없는 오류로 끝나던 것. 이제 필요한 판을 알리고 종료 2 로 끝난다.
+  - Node 16 같은 옛 판에서 알 수 없는 오류로 끝나던 것. 이제 문서에 적힌 최저 판인 Node 22 보다 낮으면 필요한 판을 알리고 종료 2 로 끝난다. **지금까지 돌던 Node 20 도 막힌다.**
 - `3d-intro-build`: 클립을 만드는 동안 고친 `intro.json` 을 덮어쓰던 것. 이제 클립 항목만 채우고, 장면 구성이 바뀌었으면 옆에 `intro.clips-<시각>.json` 으로 저장하고 알린다.
 - `3d-intro-setup`: Windows 에서 어댑터를 불러오지 못하던 것과 프리플라이트가 비정상 종료하던 것. 이미지 배포 확인의 설명도 바로잡았다.
 - `build-testbox`

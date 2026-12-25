@@ -60,6 +60,7 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    **의존성 라이브러리 (브라우저, 문서, 페르소나)**
    - **setup-playwright** — Playwright + 브라우저 + Xvfb(RHEL8/Rocky8 폴백). (`ultra-ui-qa`·`audit-web-page`·`play-qa`·`ultra-chain` 의존성)
    - **docs-setup** — arch-diagram·pdf-vision-extract 의존성(python-pptx·pymupdf·plantuml). (의존: python)
+   - **vertical-pptx-setup** — `vertical-pptx` 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice(선택). (의존: node. python 은 python-pptx 를 쓸 때만)
    - **setup-persona-feedback** — 합성 페르소나 데이터와 브라우저를 확인하고 기본 국가판을 저장(패키지와 토큰 없음). (`persona-feedback-ui` 의존성. 의존: node. playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만)
 
    **의존성 라이브러리 (영상)**
@@ -74,7 +75,7 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
      - 입력하면 그 스킬이 위험 경고를 보여 주고 한 번 더 확인받는다. 되돌리기는 `off`.
 
 2. **실행**: 선택된 각 항목을 호출한다(미선택은 건드리지 않음). 단 `setup-bypass-permissions` 는 호출하지 않는다(위 권한 항목의 안내만). Claude Code는 `Skill("banker:<name>")`, **Codex 런타임에선 설치된 `banker-<name>` 스킬(플러그인 설치면 `banker:<name>`)을 적용**한다(예: `Skill("banker:setup-node")`).
-   - **의존 순서 강제**: 뒤 계층을 고르면 전제 스킬을 먼저 실행한다 — `setup-lsp` 전에 setup-node·setup-python·setup-java; `setup-mcp` 전에 setup-node·setup-python; `docs-setup` 전에 setup-python; `setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만 그 앞에 실행한다. 이미 설치돼 있으면 각 스킬이 감지해 skip(멱등).
+   - **의존 순서 강제**: 뒤 계층을 고르면 전제 스킬을 먼저 실행한다 — `setup-lsp` 전에 setup-node·setup-python·setup-java; `setup-mcp` 전에 setup-node·setup-python; `docs-setup` 전에 setup-python; `vertical-pptx-setup` 전에 setup-node; `setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만 그 앞에 실행한다. 이미 설치돼 있으면 각 스킬이 감지해 skip(멱등).
    - 각 스킬이 OS를 감지해 알맞은 절차로 설치하고 끝에 검증한다. 한 항목이 실패해도 정직히 보고하고 다음 항목 진행.
 
 3. **마무리 보고(한글)**: 설치된 항목·검증 결과·**재시작/reload 필요 여부**.

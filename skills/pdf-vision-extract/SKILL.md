@@ -133,4 +133,4 @@ Then `grep` the `.md` for labels and cross-reference with the PNGs.
 
 ## Example invocation history
 
-- `docs/UI_260515.pdf` (95 p, 9.3 MB) → `docs/design/UI/page-001.png` … `page-095.png` at 2400 long-edge
+- `docs/UI_260515.pdf` (95 p, 9.3 MB) → `docs/design/UI/page-001.png` … `page-095.png`, each page sized as in step 3

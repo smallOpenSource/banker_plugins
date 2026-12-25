@@ -132,3 +132,15 @@ test("no command in the skill docs hides a failed command behind a pipe that alw
   assert.ok(!DEAD_FALLBACK.test("command -v java >/dev/null && java -version 2>&1 | head -1 || echo none"));
   assert.ok(!DEAD_FALLBACK.test("x --help | grep -q y || echo none"));
 });
+
+// vertical-pptx-setup was in the README table of what /banker:setup calls, and its own description named the command,
+// while the list of the command did not have it.
+test("a skill the README or its own description puts under /banker:setup is in the list of that command", () => {
+  const text = (f) => readFileSync(join(ROOT, f), "utf8");
+  const [, table] = text("README.md").split(/^### 스킬: 설치 \(`\/banker:setup` 가 호출\)\r?\n/m);
+  const named = [...table.split(/^#+ /m)[0].matchAll(/^\| `([\w-]+)` \|/gm)].map((m) => m[1]);
+  const described = readdirSync(join(ROOT, "skills")).filter((d) => existsSync(join(ROOT, "skills", d, "SKILL.md")) && /^description: .*\/banker:setup`/m.test(text(`skills/${d}/SKILL.md`)));
+  assert.ok(named.length > 8 && described.length > 15, `${named.length} in the README, ${described.length} by description`);
+  const list = [...text("commands/setup.md").matchAll(/^ {3}- \*\*([\w-]+)\*\* /gm)].map((m) => m[1]);
+  assert.deepEqual([...new Set([...named, ...described])].filter((s) => !list.includes(s)), []);
+});
