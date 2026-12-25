@@ -25,6 +25,7 @@
 //   --tmp 는 검사 도구와 브라우저의 임시 파일을 둘 폴더. 없으면 만들고, 넣은 것은 끝나거나 신호로 멈추면 지움.
 //   못 지운 폴더는 표준 오류에 알리고 결과와 종료 코드는 그대로 둠
 // 종료: 0 통과, 1 검사 실패, 2 인자 오류, 읽을 수 없는 입력, --browser on 인데 playwright 나 브라우저를 못 찾음,
+//       --browser on 이나 --playwright 로 쓸 playwright 에 이 Node 가 모자람,
 //       명시한 --playwright, --chromium 경로가 틀림, 브라우저 단계 오류(정적 결과는 JSON 에 남음), 응답 표 형식 틀림,
 //       --json 이나 --shots 가 입력을 덮어씀, 쓰기 실패, 예상 못 한 예외.
 //       브라우저 단계에서 SIGHUP, SIGINT, SIGTERM 을 받으면 보고 없이 128+신호 번호
@@ -52,7 +53,7 @@ const USAGE = [
   '--edit-probe auto: 진입 페이지에 켜진 디자인 블록을 모두 보고 색 규칙을 골라 고쳐 봄. 못 찾으면 실패이므로 고칠 곳을 직접 줌. 디자인 블록이 없는 사이트면 건너뜀',
   '--clock recorded: 단일 파일에 든 녹화 시각. --tmp: 임시 파일을 둘 폴더',
   '--allow 파일: 줄마다 <종류><탭><값><탭><사유>. 종류와 값: api(GET /api/x 꼴), console(오류 글의 일부), storage(키)',
-  '종료: 0 통과, 1 검사 실패, 2 인자 오류, 입력 못 읽음, 브라우저 단계 오류, --browser on 인데 playwright 나 브라우저가 없음, 쓰기 실패'
+  '종료: 0 통과, 1 검사 실패, 2 인자 오류, 입력 못 읽음, 브라우저 단계 오류, --browser on 인데 playwright 나 브라우저가 없거나 playwright 에 Node 가 모자람, 쓰기 실패'
 ].join('\n');
 const PW_NAMES = ['playwright', 'playwright-core', '@playwright/test'];
 const CHROME_REL = ['chrome-linux64/chrome', 'chrome-linux-arm64/chrome', 'chrome-linux/chrome', 'chrome-win64/chrome.exe', 'chrome-win/chrome.exe',
@@ -496,13 +497,30 @@ export function runStatic(html, opts) {
 
 function isFile(p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
-function loadPw(req, id, reason, searched) {
-  searched.push(id);
+// playwright 는 자기 engines 보다 낮은 Node 에서 불러오면 process.exit 로 이 검사까지 끝냄. 그래서 불러오기 전에 그 모듈의 package.json 으로 봄.
+// 모자라면 사유, 쓸 수 있거나 요구하는 판을 모르면 null
+function nodeTooOld(file) {
+  let dir = path.dirname(file);
+  while (!isFile(path.join(dir, 'package.json')) && dir !== path.dirname(dir)) dir = path.dirname(dir);
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const need = /^\s*>=\s*(\d+(?:\.\d+)*)/.exec(pkg.engines.node)[1];
+    const [want, have] = [need, process.versions.node].map((v) => v.split('.').map((n) => parseInt(n, 10)));
+    const i = want.findIndex((n, k) => n !== have[k]);
+    return i >= 0 && want[i] > have[i]
+      ? 'playwright ' + pkg.version + ' 에는 Node ' + need + ' 이상이 필요함(지금 ' + process.versions.node + '): ' + file : null;
+  } catch (e) { return null; }
+}
+// seen: 찾아본 이름과 경로(searched), 찾았으나 Node 가 모자라 불러오지 않은 것(refused)
+function loadPw(req, id, reason, seen) {
+  seen.searched.push(id);
   let file;
   try { file = req.resolve(id); } catch (e) { return null; }
+  const text = nodeTooOld(file);
+  if (text) { seen.refused.push({ reason, text }); return null; }
   try {
     const mod = req(file);
-    return mod && mod.chromium && mod.chromium.launch ? { mod, path: file, reason, searched } : null;
+    return mod && mod.chromium && mod.chromium.launch ? Object.assign({ mod, path: file, reason }, seen) : null;
   } catch (e) { return null; }
 }
 // npm i -g 가 넣는 폴더. 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 함. 못 찾으면 null.
@@ -517,22 +535,23 @@ export function npmGlobalRoot() {
 // 순서: --playwright, SINGLE_MOCKUP_PLAYWRIGHT, 작업 폴더에서 위로(그리고 NODE_PATH) playwright, playwright-core, @playwright/test,
 // 끝으로 전역 npm 폴더의 같은 이름들. o.globalRoot 는 시험이 줌
 export function findPlaywright(o) {
-  const searched = [];
+  const seen = { searched: [], refused: [] };
   const req = createRequire(path.join(path.resolve(o.cwd || process.cwd()), '__check-single__.js'));
   const tries = [[o.arg, 'arg'], [o.env, 'env']].filter((x) => x[0]);
   for (const t of tries) {
-    const r = loadPw(req, path.resolve(t[0]), t[1], searched);
+    const r = loadPw(req, path.resolve(t[0]), t[1], seen);
     if (r) return r;
   }
-  const byName = (from, how) => PW_NAMES.reduce((hit, n) => hit || loadPw(from, n, how + n, searched), null);
+  const byName = (from, how) => PW_NAMES.reduce((hit, n) => hit || loadPw(from, n, how + n, seen), null);
   const near = byName(req, 'module:');
   if (near) return near;
   const root = (o.globalRoot || npmGlobalRoot)();
-  if (root) searched.push(root);
+  if (root) seen.searched.push(root);
   const far = root && byName(createRequire(path.join(path.dirname(root), '__check-single__.js')), 'npm-global:');
   if (far) return far;
-  return { mod: null, path: null, reason: 'playwright 를 못 찾음(--playwright, SINGLE_MOCKUP_PLAYWRIGHT, 작업 폴더와 NODE_PATH 와 전역 npm 폴더의 ' +
-    PW_NAMES.join(', ') + '). 설치: npm i -g playwright', searched };
+  const reason = seen.refused.length ? seen.refused[0].text : 'playwright 를 못 찾음(--playwright, SINGLE_MOCKUP_PLAYWRIGHT, 작업 폴더와 NODE_PATH 와 ' +
+    '전역 npm 폴더의 ' + PW_NAMES.join(', ') + '). 설치: npm i -g playwright(1.64 는 Node 20 이상)';
+  return Object.assign({ mod: null, path: null, reason }, seen);
 }
 const FULL_DIR = 'chromium-';
 const SHELL_DIR = 'chromium_headless_shell-';
@@ -1932,7 +1951,10 @@ function watchSignals(env) {
   return () => STOP_SIGNALS.forEach((s) => process.removeListener(s, on));
 }
 function badExplicit(o, pw, cr) {
-  if (o.playwright && pw.reason !== 'arg') return '--playwright 로 준 경로에서 playwright 를 못 찾음: ' + o.playwright;
+  if (o.playwright && pw.reason !== 'arg') {
+    const old = pw.refused.find((x) => x.reason === 'arg');
+    return old ? old.text : '--playwright 로 준 경로에서 playwright 를 못 찾음: ' + o.playwright;
+  }
   if (o.chromium && cr && cr.reason !== 'arg') return '--chromium 으로 준 실행 파일이 없음: ' + o.chromium;
   return null;
 }

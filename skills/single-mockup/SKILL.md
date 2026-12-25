@@ -46,7 +46,8 @@ description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작
   - 없으면 사용자 승인 뒤 주 세션이 `setup-playwright` 스킬로 설치(Claude Code `/banker:setup` 의 setup-playwright, Codex npm 길 `$banker-setup-playwright`, 플러그인 길 `$banker:setup-playwright`). 서브에이전트는 설치하지 않음
   - 그 스킬은 브라우저만 받을 수 있음. Node 용 모듈은 `npm i -g playwright` 로 따로 설치(같은 승인에 넣음)
   - 승인 전에는 `--browser auto`(기본)로 정적 검사만 돌리고 "브라우저 검사 안 함"(`partial: true`)으로 보고
-  - `--browser on` 에서 못 찾으면 종료 2
+  - Node 도 playwright 가 요구하는 판이어야 함(1.64 는 Node 20 이상). 모자라면 playwright 를 불러오지 않고 `browser.reason` 에 필요한 판과 경로를 남김. Node 를 올려 다시 돌림
+  - `--browser on` 에서 못 찾거나 Node 가 모자라면 종료 2
 - playwright 모듈 찾는 순서: `--playwright <모듈 경로>`, 환경 변수 `SINGLE_MOCKUP_PLAYWRIGHT`, 작업 폴더에서 위로 올라가며(그리고 `NODE_PATH`) `playwright`, `playwright-core`, `@playwright/test`, 끝으로 전역 npm 폴더(`npm root -g`)의 같은 이름들
 - Chromium 찾는 순서
   1. `--chromium <실행 파일>`
@@ -366,7 +367,7 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 - 종료 코드 공통
   - 0: 통과
   - 1: 실패. 기준 미달 또는 멈춤 조건
-  - 2: 판정 불가. 인자 오류, 입력 못 읽음, 쓰기 실패, `--browser on` 인데 브라우저 없음
+  - 2: 판정 불가. 인자 오류, 입력 못 읽음, 쓰기 실패, `--browser on` 인데 브라우저 검사를 못 함
 - 표준 출력 마지막 줄은 `{"tool":"<이름>","ok":true,"exit":0,...}` 꼴 JSON 한 줄. 종료 1, 2 도 같음
 - 도구 시험(시험 파일이 있는 설치본에서만. git 저장소, Claude Code 플러그인 캐시, Codex 플러그인 캐시에 있고 npm 패키지와 Codex npm 길 설치 폴더에는 없음): `node --test --test-reporter=tap "<R>/*.test.mjs"`(Node 21 이상). 종료 0 이고 `# tests` 가 0 보다 큼. 브라우저 시험은 playwright 가 없으면 건너뜀
 

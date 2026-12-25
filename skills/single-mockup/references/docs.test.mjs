@@ -240,6 +240,12 @@ test('모자란 녹화의 종류마다 report.md 8절에 뜻과 할 일이 있�
   [step(5), DOCS['gates.md']].forEach((text) => ['recording.gaps', 'recording.pagesNotRecorded'].forEach((name) => assert.ok(text.includes(name), name)));
 });
 
+test('playwright 가 요구하는 Node: 설치를 권하는 SKILL.md 전제와 도구의 안내, 시험한 범위가 같은 판을 말함', () => {
+  assert.match(section(DOCS['SKILL.md'], '## 전제'), /1\.64 는 Node 20 이상.*`browser\.reason`/);
+  assert.match(rows(section(DOCS['limits.md'], '## 7. '), 'Node')[0], /1\.64 는 Node 20 이상/);
+  assert.match(read('check-single.mjs'), /설치: npm i -g playwright\(1\.64 는 Node 20 이상\)/);
+});
+
 test('실시간 연결로 진행하는 화면은 "쓰지 않음" 표와 1단계에서 먼저 알리고, limits.md 의 srcdoc 줄은 2절과 7절이 같음', () => {
   assert.ok(DOCS['SKILL.md'].split('\n').some((l) => /^\| 핵심 동작이 실시간 연결\(SSE, WebSocket\)/.test(l)));
   assert.match(step(1), /`EventSource`, `WebSocket`/);

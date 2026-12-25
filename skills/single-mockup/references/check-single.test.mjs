@@ -523,6 +523,49 @@ test('playwright 찾기: 가까운 곳에 없으면 전역 npm 폴더. npm i -g 
   assert.match(r.stderr + r.stdout, /브라우저 실행 파일을 못 찾음/);
 });
 
+// playwright 는 자기 engines 보다 낮은 Node 에서 불러오면 process.exit(1) 을 부름. 그것을 흉내 낸 모듈. 돌려주는 값은 불러올 파일
+function pickyModule(root, name, node) {
+  const file = fs.realpathSync(path.join(fakeModule(root, name), 'index.js')); // macOS 의 임시 폴더는 링크
+  fs.writeFileSync(path.join(path.dirname(file), 'package.json'), JSON.stringify({ name, version: '9.9.9', main: 'index.js', engines: { node } }));
+  fs.writeFileSync(file, 'console.error("Please update your version of Node.js."); process.exit(1);');
+  return file;
+}
+const refusal = (file, node) => 'playwright 9.9.9 에는 Node ' + node + ' 이상이 필요함(지금 ' + process.versions.node + '): ' + file;
+
+test('playwright 가 이 Node 보다 높은 Node 를 요구해도 정적 검사와 JSON 이 남음. auto 는 종료 0, on 과 --playwright 는 종료 2', (t) => {
+  const root = tmp(t, 'cs-pwn-');
+  const file = pickyModule(path.join(root, 'work'), 'playwright', '>=99');
+  const html = path.join(root, 'demo.html');
+  fs.writeFileSync(html, demo());
+  const env = Object.assign({}, process.env, { npm_config_prefix: path.join(root, 'pre') });
+  ['SINGLE_MOCKUP_PLAYWRIGHT', 'SINGLE_MOCKUP_CHROMIUM', 'NODE_PATH'].forEach((k) => delete env[k]);
+  const given = ['--playwright', path.dirname(file)];
+  for (const [args, exit] of [[[], 0], [['--browser', 'on'], 2], [given, 2], [given.concat('--browser', 'on'), 2]]) {
+    const json = path.join(root, 'r' + args.length + '.json');
+    const r = spawnSync(process.execPath, [CS, html, '--json', json].concat(args), { cwd: path.join(root, 'work'), encoding: 'utf8', env });
+    const what = args.join(' ') + '\n' + r.stderr;
+    assert.strictEqual(r.status, exit, what);
+    for (const report of [lastJson(r), JSON.parse(fs.readFileSync(json, 'utf8'))]) {
+      assert.deepStrictEqual([report.exit, report.partial, report.static.pass, report.browser.ran], [exit, true, 8, false], what);
+      assert.strictEqual(report.browser.reason, refusal(file, '99'), what);
+    }
+    assert.ok(r.stderr.includes('브라우저 검사 안 함: ' + refusal(file, '99')), what);
+  }
+});
+
+test('playwright 찾기: 이 Node 로 못 쓰는 것은 지나쳐 다음 것을 씀. 요구하는 판과 같은 Node 면 씀', (t) => {
+  const root = tmp(t, 'cs-pwn-');
+  const [major, minor, patch] = process.versions.node.split('.').map((n) => parseInt(n, 10));
+  const over = major + '.' + minor + '.' + (patch + 1);
+  const file = pickyModule(root, 'playwright', '>=' + over);
+  const find = (more) => cs.findPlaywright(Object.assign({ globalRoot: none, cwd: root }, more));
+  assert.deepStrictEqual([find().mod, find().reason], [null, refusal(file, over)]);
+  const enough = fakeModule(root, 'playwright-core');
+  fs.writeFileSync(path.join(enough, 'package.json'), JSON.stringify({ name: 'playwright-core', main: 'index.js', engines: { node: '>=' + major + '.' + minor } }));
+  assert.strictEqual(find().reason, 'module:playwright-core');
+  assert.strictEqual(find({ env: file }).reason, 'module:playwright-core');
+});
+
 // npm 은 홈 폴더에서 부르므로 Windows 의 cmd.exe 는 홈에 놓인 npm.cmd 를 PATH 의 것보다 먼저 잡음
 test('playwright 찾기: 전역 npm 폴더는 PATH 의 npm 에게 묻고, 홈 폴더에 놓인 같은 이름의 파일은 부르지 않음', () => {
   const npm = plantedNpm();
