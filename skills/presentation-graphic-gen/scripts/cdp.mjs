@@ -118,11 +118,11 @@ const canWrite = (dir) => { try { accessSync(dir, constants.W_OK | constants.X_O
 
 /** Where the profile and other files the browser must read go: OS temp, or for a snap ~/snap/chromium/common, the one
  * folder under home a snap Chromium may write (any hidden folder is unreadable to it). scratchDir creates it when the
- * snap has never run; snapd creates its own folders with MkdirAll, so one that already exists is kept. When the path of
- * the OS temp folder is too long for the browser, /tmp is used. */
+ * snap has never run; snapd creates its own folders with MkdirAll, so one that already exists is kept. When a profile in
+ * the OS temp folder has too long a path to be the temp folder of the browser (browserEnv), /tmp is used. */
 export function scratchBase(snap, home = homedir(), { tmp = tmpdir(), platform = process.platform } = {}) {
   if (snap) return join(home, 'snap', 'chromium', 'common');
-  return isLong(tmp, platform) && canWrite('/tmp') ? '/tmp' : tmp;
+  return isLong(join(tmp, 'pgg-chrome-XXXXXX'), platform) && canWrite('/tmp') ? '/tmp' : tmp;
 }
 
 /** Windows Chrome and Edge (Chromium 153 and later) test a fresh profile's OS account for a blank password with an

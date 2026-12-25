@@ -196,9 +196,11 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
     assert.doesNotMatch(r.stdout, /ALL PASS/);
   });
 
-  test('verify stopped by a signal leaves neither its folder of MP4 copies nor the profile', { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
-    const temp = join(dir, 'temp'), exe = join(dir, 'silent-browser'); // never answers, so verify waits for it
-    mkdirSync(temp);
+  test('verify stopped by a signal leaves neither its folder of MP4 copies nor the profile', { skip: process.platform === 'win32' && 'POSIX only' }, async (t) => {
+    // Linux: a profile goes to /tmp when the path of its own temp folder would be long
+    const temp = mkdtempSync(join(process.platform === 'linux' ? '/tmp' : tmpdir(), 'pgg-stop-'));
+    t.after(() => rmSync(temp, { recursive: true, force: true }));
+    const exe = join(dir, 'silent-browser'); // never answers, so verify waits for it
     writeFileSync(exe, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
     const c = spawn(process.execPath, [join(SKILL, 'scripts', 'pptx.mjs'), 'verify', join(out, `mini-video-${STAMP}.pptx`), '--script', script],
       { stdio: 'ignore', env: { ...process.env, CHROME: exe, TMPDIR: temp } });

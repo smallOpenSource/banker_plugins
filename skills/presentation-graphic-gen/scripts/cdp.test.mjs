@@ -41,17 +41,17 @@ test('snap Chromium is recognized by its path, its real path, or a wrapper scrip
 
 test('snap Chromium: the profile always goes under ~/snap/chromium/common (a folder the snap can read), never the OS temp folder or a hidden folder', () => {
   const home = join(TMP, 'home');
-  assert.equal(scratchBase(false, home), tmpdir());
+  assert.equal(scratchBase(false, home, { platform: 'darwin' }), tmpdir());
   const base = scratchBase(true, home);
   assert.equal(base, join(home, 'snap', 'chromium', 'common'), 'also when the snap has never run and the folder does not exist yet');
   assert.equal(snapCanRead(join(base, 'pgg-chrome-x', 'Default'), home), true);
 });
 
-test('Linux: a temp folder whose path leaves no room for the socket of the browser is not used, /tmp is', { skip: process.platform === 'win32' && 'POSIX only: Windows has no /tmp' }, () => {
-  const at = (tmp, platform) => scratchBase(false, TMP, { tmp, platform }), long = `/${'x'.repeat(62)}`;
+test('Linux: a temp folder whose path leaves no room for the socket of the browser in a profile there is not used, /tmp is', { skip: process.platform === 'win32' && 'POSIX only: Windows has no /tmp' }, () => {
+  const at = (tmp, platform) => scratchBase(false, TMP, { tmp, platform }), long = `/${'x'.repeat(44)}`; // a profile in it: 63 bytes
   assert.equal(at(long, 'linux'), '/tmp');
-  assert.equal(at(`/${'\uac00'.repeat(21)}`, 'linux'), '/tmp', 'the room is counted in bytes');
-  assert.equal(at(long.slice(1), 'linux'), long.slice(1), '62 bytes are not too many');
+  assert.equal(at(`/${'\uac00'.repeat(15)}`, 'linux'), '/tmp', 'the room is counted in bytes');
+  assert.equal(at(long.slice(0, -1), 'linux'), long.slice(0, -1), 'a profile of 62 bytes is not too long');
   for (const platform of ['darwin', 'win32']) assert.equal(at(long, platform), long, platform);
 });
 
@@ -304,7 +304,7 @@ describe('launch over the pipe', { skip: SKIP }, () => {
       for (let k = 0; k < 50 && !events.length; k++) await new Promise((r) => setTimeout(r, 20));
       assert.deepEqual(events, [p2.sessionId], 'events carry the session of the tab that sent them');
       assert.ok(!existsSync(join(b.profile, 'DevToolsActivePort')), 'no port file: no debugging port is open');
-      assert.ok(b.profile.startsWith(tmpdir()), 'not a snap: the profile is in the OS temp folder');
+      assert.ok(b.profile.startsWith(join(scratchBase(false), 'pgg-chrome-')), 'not a snap: the profile is in the OS temp folder, or in /tmp when that path is long');
       if (process.platform === 'win32') {
         const state = JSON.parse(readFileSync(join(b.profile, 'Local State'), 'utf8'));
         assert.equal(state.password_manager?.os_password_blank, false, 'the running browser kept the seeded answer');
@@ -341,12 +341,15 @@ describe('launch over the pipe', { skip: SKIP }, () => {
   });
 
   // the browser keeps a socket in its temp folder and stops when the path is too long; ended at once, it leaves that folder
-  test('Linux: with a temp folder of a long path too the browser starts, and nothing stays in it', { skip: process.platform !== 'linux' && 'Linux only' }, async () => {
-    for (const name of ['short', 'x'.repeat(80)]) {
-      const temp = join(TMP, name), code = `const { launch } = await import(${CDP_URL}); const b = await launch(); await b.open(null); b.close();`;
+  test('Linux: with a temp folder of a long path too the browser starts, and nothing stays in it', { skip: process.platform !== 'linux' && 'Linux only' }, async (t) => {
+    // 50 bytes: the folder itself is short enough for the socket, a profile in it is not
+    const middle = mkdtempSync('/tmp/pgg-cdp-middle-'), room = 50 - Buffer.byteLength(middle) - 1;
+    t.after(() => rmSync(middle, { recursive: true, force: true }));
+    for (const temp of [join(TMP, 'short'), join(middle, 'x'.repeat(room)), join(TMP, 'x'.repeat(80))]) {
+      const code = `const { launch } = await import(${CDP_URL}); const b = await launch(); await b.open(null); b.close();`;
       mkdirSync(temp);
       const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, CHROME: BROWSER, TMPDIR: temp } });
-      assert.deepEqual([r.status, r.stderr, readdirSync(temp)], [0, '', []], name);
+      assert.deepEqual([r.status, r.stderr, readdirSync(temp)], [0, '', []], `${Buffer.byteLength(temp)} bytes`);
     }
   });
 

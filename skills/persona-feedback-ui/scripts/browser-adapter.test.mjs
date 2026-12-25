@@ -416,7 +416,7 @@ describe('the browser leaves nothing behind', { skip: SKIP }, () => {
     test(`after ${sig}, exit ${code}`, { skip: process.platform === 'win32' && 'POSIX only', timeout: 60000 }, async () => {
       const adapter = JSON.stringify(new URL('./lib/browser-adapter.mjs', import.meta.url).href);
       for (const when of ['starting', 'running']) {
-        const dir = mkdtempSync(join(tmpdir(), 'pf-signal-')), work = `const { withBrowser } = await import(${adapter}); await withBrowser(async (b) => { await b.newPage(); console.log('ready'); await new Promise((r) => setTimeout(r, 60000)); });`;
+        const dir = mkdtempSync(join(process.platform === 'linux' ? '/tmp' : tmpdir(), 'pf-signal-')), work = `const { withBrowser } = await import(${adapter}); await withBrowser(async (b) => { await b.newPage(); console.log('ready'); await new Promise((r) => setTimeout(r, 60000)); });`;
         const p = spawn(process.execPath, ['--input-type=module', '-e', work], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TMPDIR: dir } }), over = new Promise((r) => p.once('exit', (...how) => r(how)));
         let out = '';
         p.stdout.on('data', (d) => { out += d; });
