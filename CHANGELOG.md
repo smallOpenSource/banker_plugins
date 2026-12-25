@@ -3,11 +3,91 @@
 ## [0.36.0] - 미출시
 
 ### Added
-- `setup-omc-hud`: ultracode 가 켜져 있으면 상태표시줄의 강도 뒤에 `/U` 를 붙인다(`Op5.6/high/U`). `U` 의 색은 Claude Code 의 ultracode 색이다. 켜짐은 대화 기록에 남은 표지로 정하므로, 한계는 스킬 문서의 "표시 형식" 에 적었다.
+- 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
+  - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.
+  - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
+  - `single-mockup` 으로 묶은 여러 쪽 파일도 다룬다. 0.35.0 까지의 `single-mockup` 으로 묶은 파일은 새 판으로 다시 묶어야 한다. Firefox 로 연 대조 화면과 `reviews.html` 은 첫 화면만 보이고, 쓸 브라우저(Chrome, Edge, Safari)를 알린다.
+  - 압축한 프레임워크 묶음처럼 소스에서 문구를 고칠 수 없는 mock 은 첫 확인 전에 까닭을 알리고 멈춘다.
+  - Node 22 이상과 Chromium 계열 브라우저가 필요하다. 한글 글꼴이 없으면 설치 명령을 알리고 멈춘다.
+- 새 스킬 `setup-persona-feedback`: `persona-feedback-ui` 가 쓸 합성 페르소나 데이터(NVIDIA Nemotron-Personas 의 국가판 등 공개 데이터셋)와 브라우저를 확인하고 기본 국가판을 저장한다. 설치하는 패키지와 토큰이 없다.
+  - 네트워크 없이도 쓴다. 한국판에서 고른 3,000명(CC BY 4.0)이 스킬에 들어 있다. 다른 국가나 대상은 네트워크 되는 PC 에서 `export` 로 묶음을 만들어 `import` 한다.
+  - 사내 미러는 `HF_ENDPOINT` 와 `PERSONA_SOURCE_ROWS_ENDPOINT` 로 지정한다. 한 번에 100 MB 까지 받고, 넘으면 같은 명령을 다시 실행해 이어받는다.
+  - parquet 를 읽는 코드로 hyparquet 1.35.3(MIT)을 함께 넣었다.
+- `/banker:setup`: 고르는 목록에 `setup-persona-feedback` 을 더하고, 의존성 라이브러리 묶음을 둘(브라우저와 문서와 페르소나, 영상)로 나눴다. 이 항목을 고르면 `setup-playwright` 는 Chrome, Edge, Chromium 이 모두 없을 때만 먼저 실행한다.
+- `setup-hud`: ultracode 가 켜져 있으면 상태표시줄의 강도 뒤에 `/U` 를 붙인다(`Op5.6/high/U`). `U` 의 색은 Claude Code 의 ultracode 색이다. 켜짐은 대화 기록에 남은 표지로 정하므로, 한계는 스킬 문서의 "표시 형식" 에 적었다.
+- `3d-intro-build`: `verify-intro.mjs` 가 `--browser chromium|firefox|webkit` 을 받는다. Firefox 157.0(macOS, Windows)과 WebKit 27.2(macOS)에서 스크롤 영상, 이음매, 입력을 실제로 쟀다. 터치 화면 크기는 chromium 으로만 잰다.
+- `3d-intro-setup`: Windows PowerShell 용 키 파일과 `.gitignore` 블록을 더했다.
+- `setup-lsp`: '브리지 고침' 블록을 더했다. lsp-mcp 브리지에서 Spring 서버의 초기화가 실패하던 것, TypeScript 와 Bash 서버가 맞지 않던 것, Windows 에서 `jdtls` 가 뜨지 않던 것을 고친다. Windows PowerShell 용 언어 감지 블록도 더했다.
+- `init-dir`: 서비스 `start` 가 감독이 뜨기를 기다리는 시간을 환경 변수 `SERVICE_START_READY_MS`(기본 15000)로 바꿀 수 있다.
+- 저장소 도구(npm 패키지에는 들어가지 않음)
+  - `scripts/verification.md`, `scripts/verification.mjs`: 구성요소마다 지원 OS 와 런타임에서 돌린 근거를 적는 표와 검사. 근거가 없거나 근거 뒤에 바뀐 구성요소가 있으면 이름을 보이고 실패한다.
+  - `scripts/test-files.mjs`, `scripts/slow-tests.txt`: 시험을 빠른 묶음과 느린 묶음으로 나눈다. 릴리스 절차와 CI 가 같은 목록을 읽는다.
+
+### Changed
+- 스킬 이름 `setup-omc-hud` 를 `setup-hud` 로 바꿨다. Codex 의 `setup-omx-hud` 도 `setup-hud` 로 합쳤다.
+  - 부르는 이름은 Claude Code `/banker:setup-hud`, Codex `$banker-setup-hud`, Codex 플러그인 `$banker:setup-hud` 다. 옛 이름으로는 부를 수 없다.
+  - 이미 설치한 상태표시줄은 그대로 동작한다.
+  - `banker setup --codex` 는 옛 이름의 폴더를 지우고 `이름 바뀜:` 으로 알린다. Codex 의 `[[skills.config]]` 로 옛 이름을 꺼 두었으면 새 이름으로 다시 적어야 한다.
+  - 바뀐 스킬 알림은 옛 이름을 쓰던 사용자에게도 나온다.
+- Codex: 훅이 실행하는 파일이 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `8be7adcb8980` 에서 `469397796847` 로 바뀌었다.
+- `setup-hud`: Claude Code 새 판 안내(`claude2.1.354→2.1.358`)와 OMC 갱신 안내를 상태표시줄에 보이지 않는다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
+- `motion-graphic-setup`: 시스템에 ffmpeg 를 설치할 수 없을 때의 npm 폴백이 `@ffprobe-installer/ffprobe` 도 받는다. **새로 받는 꾸러미다.** 지금까지는 `ffmpeg-static` 만 받았는데 거기에는 ffprobe 가 없어 hyperframes 의 `render` 가 `FFprobe not found` 로 끝났다. 둘 다 현재 프로젝트의 `node_modules` 에만 받고, `--no-save` 라 `package.json` 은 바뀌지 않는다.
+  - 실행 파일은 hyperframes 가 실제로 읽는 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로 준다. 전에 안내한 `FFMPEG_PATH` 는 hyperframes 가 읽지 않는다.
+- `motion-graphic-setup`, `motion-graphic-make`: Windows 에서는 `chrome-headless-shell` 을 먼저 마련하고 전체판 Chrome 을 주지 않게 안내한다. 전체판 Chrome 은 새 프로필로 뜰 때마다 Windows 로그온 실패를 남겨 계정이 잠길 수 있다.
+- `setup-lsp`: 받는 판을 Java 21 에서 뜨는 것으로 고정했다(jdtls 1.61.0 은 sha256 확인, Spring Boot Language Server 2.5.0). 최신판은 Java 25 가 있어야 뜬다. 확인 단계는 서버에서 실제로 답을 받는다.
+- `setup-playwright`: 확인 명령이 브라우저를 실제로 띄워 화면을 찍는다. RHEL 8 계열의 설치 명령에 한글 글꼴(`google-noto-sans-cjk-ttc-fonts`)을 더했다.
+- `pdf-vision-extract`: 그림 크기를 긴 변 2400px 하나로 고정하지 않고 쪽 모양과 모델의 한도(긴 변 2576px, 4784 토큰)에 맞춰 정한다. A4 와 4:3 쪽의 그림이 한도를 넘어 다시 줄여지던 것이 없어진다.
+- `rfp-author`: 배점표를 발주 방식으로 하나만 고르게 했다. 직발주(기본 모드)는 기술 40, 보안 30, 일정과 관리와 인력 20, 가격 10 이고, 공공 입찰은 기술 80, 가격 20 이다. 전에는 문서마다 다른 배점을 기본으로 적었다.
+- `tune-tmux`: Windows psmux 의 안내를 실측에 맞췄다. 드래그 복사, 휠 스크롤, 전체 화면 앱의 PageUp/PageDown 은 psmux 기본값으로 된다(psmux 3.3.8, 콘솔 입력으로 보낸 마우스로 확인). 물리 마우스와 Windows Terminal 에서의 드래그 복사는 확인하지 못했다.
+- `omc-reference`(Codex 는 `omx-reference`): 빠진 도구와 하위 명령을 더했다.
+- `omc-patch` 문서: OMC 5.29.1 의 Windows 에서 `run.cjs` 가 훅을 제한 시간보다 1.5초 먼저 끝내는 것을 적었다.
+
+### Removed
+아래는 가진 시험 장비로 확인할 수 없는 환경이다. 확인하지 못한 것을 지원한다고 적지 않으려고 지원 목록에서 뺐다.
+
+- `3d-intro-build`: 휴대폰(iPhone, Android) 재생과 휴대폰용 세로 클립. 매니페스트에 `clipMobile`, `stillMobile`, `connectorsMobile` 이 있으면 `assemble.mjs` 가 안내를 내고 종료 1 로 끝난다. 데스크톱의 Chrome, Edge, Safari, Firefox 와 좁은 화면의 배치는 그대로 지원한다.
+- `build-testbox`: Apple 칩 Mac 의 macOS 칸(Tart). `macos` 를 주면 안내를 내고 종료 2 로 끝난다. `--tart-vm` 과 `unsupported` 상태가 없어져 칸의 상태는 통과, 실패, 미검증 셋이고, `results.json` 의 `schema` 는 2 다. macOS 에서 이 스킬을 쓰는 것은 그대로 된다.
+- Codex 앱과 IDE 확장에서의 훅. banker 훅은 Codex CLI 에서만 지원한다. 그 환경이 훅을 불러도 node 를 찾지 못하면 아무것도 돌리지 않고 까닭을 알린다.
 
 ### Fixed
-- `setup-omc-hud`: 상태표시줄의 계정이 지금 로그인한 계정이 아니라 `.claude.json` 에 먼저 적힌 예전 계정으로 나오던 것. 이제 `oauthAccount` 의 이메일만 쓰고, 모르면 비운다.
-- `setup-omc-hud`: Claude Code 새 판 안내(`claude2.1.354→2.1.358`)를 상태표시줄에 보이지 않는다. OMC 가 낸 원래 안내 글도 나오지 않는다. 이미 설치한 래퍼에는 `setup-omc-hud` 를 다시 실행하면 적용된다.
+- `setup-hud`: 상태표시줄의 계정이 지금 로그인한 계정이 아니라 `.claude.json` 에 먼저 적힌 예전 계정으로 나오던 것. 이제 `oauthAccount` 의 이메일만 쓰고, 모르면 비운다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
+- `setup-hud`: 설치하는 동안 다른 프로그램이 `settings.json` 에 쓴 변경을 잃던 것. 이제 `statusLine` 만 바꾼다. 그사이 파일이 깨졌거나 없어졌거나 비었으면 쓰지 않고 까닭을 알린 뒤 종료 2 로 끝난다.
+- `banker setup`: GitHub 별을 누르는 동안 Ctrl-C 를 누르면 텔레메트리 고지와 `done.` 없이 끝나던 것. 이제 `Ctrl-C 로 멈춤` 을 알리고 나머지를 마친다. Windows 에서도 바로 멈춘다.
+- `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
+- `update-banker`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따르지 않던 것, 정상 설치를 어긋난 것으로 세던 것, Windows 에서 dry-run 의 수가 0 으로 나오던 것.
+- `video-gen`, `presentation-graphic-gen`: MP4 의 색이 원래 색과 다르게 보이던 것. 화면 색을 BT.709 로 바꾸고 파일에 그 표시를 넣는다.
+- `presentation-graphic-gen`
+  - Ctrl-C 나 중지 신호로 끊으면 브라우저와 임시 프로필 폴더가 남던 것.
+  - Linux 에서 임시 폴더 경로가 길거나 `~/.config` 에 쓸 수 없으면 Chrome 이 죽던 것.
+  - macOS 에서 Chrome 을 닫을 때마다 약 10초 기다리던 것.
+  - 색표를 쓰는 PNG(graphviz 등이 만드는 것)를 읽지 못하던 것.
+  - Node 22 보다 낮으면 알 수 없는 오류로 끝나던 것. 이제 필요한 판을 알리고 종료 2 로 끝난다.
+- `3d-intro-build`: 클립을 만드는 동안 고친 `intro.json` 을 덮어쓰던 것. 이제 클립 항목만 채우고, 장면 구성이 바뀌었으면 옆에 `intro.clips-<시각>.json` 으로 저장하고 알린다.
+- `3d-intro-setup`: Windows 에서 어댑터를 불러오지 못하던 것과 프리플라이트가 비정상 종료하던 것. 이미지 배포 확인의 설명도 바로잡았다.
+- `build-testbox`
+  - 컨테이너를 쓰지 않는 실행(`--os none`)과 브라우저만 받는 `setup` 이 docker, podman 을 기다리던 것.
+  - 시간 초과나 중단으로 끝나면 브라우저 프로필 폴더가 남던 것.
+- `3d-intro-build`, `build-testbox`, `ultra-chain`: Windows 에서 전역 Playwright 를 찾을 때 홈 폴더에 있는 `npm.cmd` 를 먼저 실행하던 것.
+- `3d-intro-build`, `3d-intro-setup`, `build-testbox`: Node 18 미만에서 `fetch` 가 없는 것을 네트워크 문제로 알리던 것. 이제 필요한 판을 알린다.
+- `init-dir`: 느린 PC 에서 늦게 뜨는 서비스를 `start` 가 "멈춤" 으로 잘못 알리던 것. 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
+- `setup-lsp`: 표시 파일이 하나만 있는 프로젝트의 언어를 놓치던 것과 `jdtls --version` 확인이 끝나지 않던 것.
+- `setup-pwsh`: Windows PowerShell 5.1 에서 돌리면 pwsh 7 이 읽지 않는 프로필에 쓰고, 읽히지 않아도 `profile-load-ok` 라고 하던 것.
+- `rfp-author` 의 `md2docx.py`
+  - `-` 만 있는 표 행과 빈 첫 칸을 버리고, 칸 안의 `\|` 를 칸 구분으로 자르던 것.
+  - 표가 본문 폭을 넘고, 제목이 고른 글꼴을 따르지 않던 것.
+  - 제목의 `**` 와 `####`, `---`, `* ` 가 글로 남고, 안쪽 목록이 한 단계로 나오던 것.
+  - BOM 이 있는 파일의 첫 제목을 놓치던 것.
+- `audit-web-page` 의 점검 도구
+  - 한국어 Windows 에서 첫 결과를 찍다 죽던 것과, body 높이가 0 인 화면에서 죽던 것.
+  - FAIL 이 있어도 종료 0 이던 것과, HTTP 오류 화면을 로드 통과로 알리던 것.
+  - `favicon.ico` 의 404 를 앱 오류로 세던 것. 404 는 이제 주소를 함께 보인다.
+- `arch-diagram`: 안내한 렌더 명령이 PNG 를 `output/architecture/output/architecture/` 에 만들던 것. graphviz 가 없으면 종료 0 인데 오류 글만 든 그림이 나온다는 것도 적었다.
+- `docs-setup`, `vertical-pptx-setup`: PlantUML 이나 LibreOffice 가 없어도 없다고 알리지 않던 확인 명령. `vertical-pptx-setup` 은 macOS, Windows 의 기본 자리도 찾는다.
+- `vertical-pptx`: pptxgenjs 나 python-pptx 가 없을 때의 안내가 다른 스킬(`docs-setup`)을 가리키던 것. 이제 `vertical-pptx-setup` 을 가리킨다.
+- `theme-selection`: `--only`, `--default` 에 없는 이름이 있어도 말없이 넘어가던 것. 이제 그 이름을 알리고 종료 2 로 끝난다.
+- `lineage`: 펼침 화살표가 글자와 겹치던 것과 말풍선의 여백이 들쭉날쭉하던 것.
+- `progress-mon`, Codex `teamwork`: Node 16.7 에 없는 함수(`Object.hasOwn`, `findLastIndex`)를 불러 오류로 끝나던 것.
+- 문서: `make-notion-guide` 의 없는 파일 참조, `refresh-readme` 예시의 틀린 수, `audit-security` 와 `/banker:front-qa` 의 한자 약자, README 와 `/banker:setup` 의 `setup-node`, `setup-stitch`, `setup-sandbox`, `ultra-init` 설명과 `visual-ralph` 의 OMC 요구사항.
 
 ## [0.35.0] - 2026-12-24
 
