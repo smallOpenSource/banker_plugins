@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 
 const require = createRequire(import.meta.url);
@@ -275,8 +275,56 @@ test("cli: by default the base is the last commit that touched plugin.json, not 
 
 test("a skill deleted whole is not named, though its files changed", needGit, () => {
   const { dir, base } = fixture();
+  put(dir, "codex/manifest.json", JSON.stringify({ surfaces: [{ name: "alpha", formerCodexNames: ["older"] }] }));
   git(dir, "rm", "-rq", "skills/beta");
   assert.deepEqual(changedSkills(base, commit(dir), dir), []);
+});
+
+// The notice of an installed older version matches the names its user ran, so the release that renames a skill lists both.
+test("a renamed skill is named by its new name and by the name it left; the next release names the new one only", needGit, () => {
+  const { dir, base } = fixture();
+  put(dir, "codex/manifest.json", JSON.stringify({ surfaces: [{ name: "alpha" }, { name: "gamma", formerCodexNames: ["beta", "beta-x"] }] }));
+  git(dir, "mv", "skills/beta", "skills/gamma");
+  const renamed = commit(dir);
+  assert.deepEqual(changedSkills(base, renamed, dir), ["banker:beta", "banker:gamma"]);
+  put(dir, "skills/gamma/notes.md", "newer notes\n");
+  assert.deepEqual(changedSkills(renamed, commit(dir), dir), ["banker:gamma"]);
+});
+
+test("the old name of a skill that is gone as well is not named", needGit, () => {
+  const { dir, base } = fixture();
+  put(dir, "codex/manifest.json", JSON.stringify({ surfaces: [{ name: "gamma", formerCodexNames: ["beta"] }] }));
+  git(dir, "rm", "-rq", "skills/beta");
+  assert.deepEqual(changedSkills(base, commit(dir), dir), []);
+});
+
+// 0.36.0 renames setup-omc-hud to setup-hud. The 0.35.0 hooks as released, read from the git history, tell a user of the old name.
+const V0350 = "8477e70";
+const OLD_HOOK_FILES = [".claude-plugin/plugin.json", "hooks/update-notify.mjs", "hooks/telemetry-count-codex.mjs",
+  ...["telemetry-config.mjs", "codex-names.mjs", "codex-routes.mjs", "skill-names.json"].map((f) => `bin/lib/${f}`)];
+test("the 0.35.0 update notice names the renamed skill to a user of its old name (Claude Code and Codex)", needGit, async (t) => {
+  if (spawnSync("git", ["cat-file", "-e", `${V0350}^{commit}`], { cwd: REPO }).status !== 0) {
+    t.skip("the 0.35.0 commit is not here (an archive copy or a shallow clone of the repository)");
+    return;
+  }
+  const old = join(root, "v0.35.0");
+  for (const rel of OLD_HOOK_FILES) put(old, rel, `${git(REPO, "show", `${V0350}:${rel}`)}\n`);
+  const changed = changedSkills(V0350, null);
+  assert.ok(changed.includes("banker:setup-hud") && changed.includes("banker:setup-omc-hud"), changed.join(", "));
+  const { changedSkillsBetween } = await import(pathToFileURL(join(old, "bin", "lib", "telemetry-config.mjs")).href);
+  const changedSkillsSeen = changedSkillsBetween({ "0.36.0": changed }, "0.35.0", "0.36.0");
+  const notice = (...argv) => {
+    const xdg = mkdtempSync(join(root, "xdg-"));
+    put(xdg, "banker/update-check.json", JSON.stringify({ latest: "0.36.0", checkedAt: Date.now(), changedSkills: changedSkillsSeen }));
+    put(xdg, "banker/used-skills.json", JSON.stringify(["banker:setup-omc-hud"])); // both runtimes record the Claude name
+    const env = { ...process.env, XDG_CONFIG_HOME: xdg, HOME: xdg, USERPROFILE: xdg, CODEX_HOME: join(xdg, "codex"), CLAUDE_CONFIG_DIR: join(xdg, "claude") };
+    for (const k of Object.keys(env)) if (/^BANKER_/.test(k)) delete env[k];
+    const r = spawnSync(process.execPath, [join(old, "hooks", "update-notify.mjs"), ...argv], { input: "{}", encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout).systemMessage;
+  };
+  assert.match(notice(), /^banker 0\.36\.0 사용 가능 \(현재 0\.35\.0\)\. 자주 쓰는 스킬이 이번 업데이트에서 바뀌었습니다: setup-omc-hud\. /);
+  assert.match(notice("--codex"), /자주 쓰는 스킬이 이번 업데이트에서 바뀌었습니다: setup-omx-hud\. /);
 });
 
 test("npm's environment drops every spelling of the keys it sets, keeps a name an object inherits, and keeps npm's cache in this test's folder", () => {

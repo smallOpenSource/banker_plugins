@@ -78,7 +78,7 @@ const INPUT_DECL = /^(?:let|const) input\b/m;
 const PL_SEGMENT = /colored\.push\(`PL:/;
 const MB = 1024 * 1024;
 
-// The same rules as setup-omc-hud's installer (OMC's getClaudeConfigDir): trim, expand a leading "~",
+// The same rules as setup-hud's installer (OMC's getClaudeConfigDir): trim, expand a leading "~",
 // make it absolute, drop a trailing separator. A value no shell expanded ("~/x" in quotes) still finds
 // the wrapper the installer put there.
 function configDir() {

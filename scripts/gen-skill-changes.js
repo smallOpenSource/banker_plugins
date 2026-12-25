@@ -19,6 +19,8 @@
  * 규약:
  *   - 변경이 0건이면 그 버전 키를 추가하지 않는다(빈 배열 항목은 알림에 무의미).
  *   - skills/ 에 아직 존재하는(SKILL.md 있는) 디렉터리만 센다(삭제된 스킬은 개인화 대상이 아니라 제외).
+ *   - 다만 이 범위에서 이름이 바뀐 스킬은 옛 이름도 함께 적는다(codex/manifest.json 의 formerCodexNames 로 앎).
+ *     옛 판의 알림은 사용자가 써 본 옛 이름과 견주므로, 새 이름만 적으면 그 사용자에게 안내가 나오지 않는다.
  *   - npm 묶음에 들어가지 않는 파일(package.json files 의 ! 항목: 시험 파일, __pycache__, .omc)만 바뀐 스킬은
  *     세지 않는다. 사용자에게는 바뀐 것이 없다(0.16.3 에서 obsidizer 시험만 바뀌어 손으로 뺐다).
  *   - 과거(설치 버전 이하) 항목은 어떤 클라이언트도 읽지 않으므로(알림은 installed<v<=latest 만 계산) 백필은
@@ -78,6 +80,17 @@ function prevReleaseRef() {
   }
 }
 
+// skills/<name> 에 SKILL.md 가 있는지.
+const hasSkill = (root, name) => fs.existsSync(path.join(root, 'skills', name, 'SKILL.md'));
+
+// 지금 있는 스킬들이 전에 쓰던 이름(codex/manifest.json 의 formerCodexNames). 매니페스트가 없으면 빈 집합.
+function formerNames(root) {
+  const file = path.join(root, 'codex', 'manifest.json');
+  if (!fs.existsSync(file)) return new Set();
+  const { surfaces } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return new Set(surfaces.filter((s) => hasSkill(root, s.name)).flatMap((s) => s.formerCodexNames || []));
+}
+
 // from..to 사이에 묶음에 들어가는 파일이 바뀐 skills/<name> 를 banker:<name> ID 배열로. to 미지정이면
 // 작업트리(uncommitted 포함). 파일 이름은 -z 로 받아 git 의 따옴표 처리 없이 그대로 본다.
 // --no-renames: 이름 바꾸기를 지운 것과 새로 만든 것으로 받아, 옛 이름이 있던 스킬도 센다.
@@ -86,12 +99,13 @@ function changedSkills(from, to, root = ROOT) {
   const range = to ? `${from}..${to}` : from; // to 없으면 from..작업트리.
   const raw = git(['diff', '--name-only', '-z', '--no-renames', '--end-of-options', range, '--', 'skills/'], root);
   const patterns = excludedPatterns(root);
+  const former = formerNames(root);
   const names = new Set();
   for (const rel of raw.split('\0')) {
     const m = rel.match(/^skills\/([^/]+)\//);
     if (!m || !isShipped(rel, patterns)) continue;
-    // 아직 존재하는 스킬만(삭제된 것 제외).
-    if (fs.existsSync(path.join(root, 'skills', m[1], 'SKILL.md'))) names.add(`banker:${m[1]}`);
+    // 아직 존재하는 스킬과, 이 범위에서 새 이름으로 바뀐 스킬의 옛 이름만(삭제된 것 제외).
+    if (hasSkill(root, m[1]) || former.has(m[1])) names.add(`banker:${m[1]}`);
   }
   return [...names].sort();
 }

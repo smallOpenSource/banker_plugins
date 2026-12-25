@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const cp = require('child_process');
 const { pathToFileURL } = require('url');
-const { codexFrontmatter, commandSkillText } = require('./lib/command-skill.cjs');
+const { codexFrontmatter, commandSkillText, goneCodexNames } = require('./lib/command-skill.cjs');
 
 const PKG_ROOT = path.resolve(__dirname, '..');
 const MANIFEST = path.join(PKG_ROOT, 'codex', 'manifest.json');
@@ -139,10 +139,10 @@ function copyFile(src, dest, dryRun) {
 }
 
 // What banker has put into a Codex home, by folder (skills) and file (prompts) name: the surfaces of this version and the
-// names an earlier one used (manifest `retired`). Any other banker-* is not banker's: a skill of the user's own, say.
+// names an earlier one used (manifest `formerCodexNames`, `retired`). Any other banker-* is not banker's: a skill of the user's own, say.
 function codexArtifactNames(m) {
   const now = eligible(m).map(s => `banker-${codexNameOf(s)}`);
-  const retired = (m.retired || []).map(n => `banker-${n}`);
+  const retired = goneCodexNames(m).map(n => `banker-${n}`);
   const commands = eligible(m).filter(s => s.type === 'command').map(s => `banker-${s.name}.md`);
   return { skills: new Set([...now, ...retired]), prompts: new Set(commands), retired: new Set(retired) };
 }
@@ -208,10 +208,11 @@ function setCodexSkillName(skillMd, newName, dryRun, description) {
 function codexNameOf(s) { return s.codexName || s.name; }
 function codexRenames(m) { return Object.fromEntries(eligible(m).filter(s => s.codexName).map(s => [s.name, s.codexName])); }
 
-// Installed banker-<old> skill folders whose skill Codex now names apart, as [old, new] folder names (found before the sweep).
+// Installed banker-<old> skill folders of a skill that has another name now (manifest formerCodexNames), as [old, new]
+// folder names (found before the sweep).
 function renamedInstalls(skillsDir, m) {
-  return eligible(m).filter(s => s.codexName && fs.existsSync(path.join(skillsDir, `banker-${s.name}`, 'SKILL.md')))
-    .map(s => [`banker-${s.name}`, `banker-${s.codexName}`]);
+  return eligible(m).flatMap(s => (s.formerCodexNames || []).map(old => [`banker-${old}`, `banker-${codexNameOf(s)}`]))
+    .filter(([old]) => fs.existsSync(path.join(skillsDir, old, 'SKILL.md')));
 }
 
 // A command as a Codex skill (bin/lib/command-skill.cjs, shared with the Codex plugin's codex/command-skills/).

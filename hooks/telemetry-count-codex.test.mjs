@@ -236,7 +236,7 @@ test('a plugin skill counts by its name when its SKILL.md is in this home\'s plu
   assert.deepEqual(read(tmp).map((l) => l.split('\t')[0]).sort(), ['banker:lfm', 'banker:setup']);
 });
 
-// Codex names three skills apart (codex/manifest.json codexName). Their use counts by the Claude name on both routes,
+// Codex names two skills apart (codex/manifest.json codexName). Their use counts by the Claude name on both routes,
 // so the personalized notice (skill-changes.json, Claude names) matches what Codex users ran.
 test('a skill Codex names apart counts by its Claude name, on the npm route and the plugin route (codex/renamed-skills)', () => {
   const tmp = mkTmp();
@@ -244,13 +244,14 @@ test('a skill Codex names apart counts by its Claude name, on the npm route and 
   const home = codexHome(tmp);
   mkdirSync(join(home, 'skills', 'banker-setup-omx'), { recursive: true });
   writeFileSync(join(home, 'skills', 'banker-setup-omx', 'SKILL.md'), '');
-  const hud = pluginSkill(home, 'codex/renamed-skills', 'setup-omx-hud');
+  const ref = pluginSkill(home, 'codex/renamed-skills', 'omx-reference');
+  const hud = pluginSkill(home, 'codex/renamed-skills', 'setup-hud'); // a copy too (its description differs), the name is the same
   const wiki = pluginSkill(home, 'codex/renamed-skills', 'append_wiki');
-  assert.deepEqual([...namesIn(`cat ${hud}`)], ['banker:setup-omx-hud\tplugins/cache/banker-plugins/banker/0.22.0/codex/renamed-skills/setup-omx-hud/SKILL.md']);
-  const f = rollout(tmp, [started('t1'), injected('setup-omx'), call(`cat ${hud}`), injectedPlugin(wiki, 'append_wiki'),
-    cat('setup-omc'), call(`cat ${home}/plugins/cache/banker-plugins/banker/0.22.0/codex/renamed-skills/omx-reference/SKILL.md`)]);
+  assert.deepEqual([...namesIn(`cat ${ref}`)], ['banker:omx-reference\tplugins/cache/banker-plugins/banker/0.22.0/codex/renamed-skills/omx-reference/SKILL.md']);
+  const f = rollout(tmp, [started('t1'), injected('setup-omx'), call(`cat ${ref}`), call(`cat ${hud}`), injectedPlugin(wiki, 'append_wiki'),
+    cat('setup-omc'), call(`cat ${home}/plugins/cache/banker-plugins/banker/0.22.0/codex/renamed-skills/compact-wiki/SKILL.md`)]);
   run(tmp, stop(f));
-  assert.deepEqual(read(tmp).map((l) => l.split('\t')[0]).sort(), ['banker:append_wiki', 'banker:setup-omc', 'banker:setup-omc-hud']);
+  assert.deepEqual(read(tmp).map((l) => l.split('\t')[0]).sort(), ['banker:append_wiki', 'banker:omc-reference', 'banker:setup-hud', 'banker:setup-omc']);
 });
 
 test('the names map the hooks read is the one codex/manifest.json gives', async () => {
@@ -258,7 +259,7 @@ test('the names map the hooks read is the one codex/manifest.json gives', async 
   const m = JSON.parse(readFileSync(join(dirname(HOOK), '..', 'codex', 'manifest.json'), 'utf8'));
   const want = Object.fromEntries(m.surfaces.filter((s) => s.codexName).map((s) => [s.name, s.codexName]));
   assert.deepEqual({ ...CODEX_NAMES }, want);
-  assert.deepEqual(Object.keys(want).sort(), ['omc-reference', 'setup-omc', 'setup-omc-hud']);
+  assert.deepEqual(Object.keys(want).sort(), ['omc-reference', 'setup-omc']);
   for (const [claude, codex] of Object.entries(want)) assert.equal(CLAUDE_NAMES[codex], claude);
 });
 

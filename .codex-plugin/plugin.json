@@ -21,7 +21,7 @@
     "./codex/renamed-skills/append_wiki/",
     "./codex/renamed-skills/compact-wiki/",
     "./codex/renamed-skills/omx-reference/",
-    "./codex/renamed-skills/setup-omx-hud/",
+    "./codex/renamed-skills/setup-hud/",
     "./codex/renamed-skills/setup-omx/",
     "./codex/renamed-skills/setup-tmux/",
     "./skills/3d-intro-build/",

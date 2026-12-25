@@ -23,8 +23,8 @@ const HELP = { args: ["--help"] }; // its error line carries the elapsed ms, whi
 
 const CASES = {
   "codex/renamed-skills/append_wiki/wiki.mjs": {},
-  "codex/renamed-skills/setup-omx-hud/assets/codex-status-line.mjs": {},
-  "codex/renamed-skills/setup-omx-hud/scripts/claude-update-last.mjs": {},
+  "codex/renamed-skills/setup-hud/assets/codex-status-line.mjs": {},
+  "codex/renamed-skills/setup-hud/scripts/claude-update-last.mjs": {},
   "codex/skills/progress/scripts/progress.mjs": {},
   "codex/skills/ralph/scripts/gate-evidence.mjs": {},
   "codex/skills/ralph/scripts/ralph-state.mjs": {},
@@ -93,8 +93,8 @@ const CASES = {
   "skills/remains/scripts/boxes.mjs": {},
   "skills/setup-bypass-permissions/scripts/bypass-permissions.mjs": {},
   "skills/setup-bypass-permissions/scripts/codex-bypass.mjs": {},
-  "skills/setup-omc-hud/assets/codex-status-line.mjs": {},
-  "skills/setup-omc-hud/scripts/claude-update-last.mjs": {},
+  "skills/setup-hud/assets/codex-status-line.mjs": {},
+  "skills/setup-hud/scripts/claude-update-last.mjs": {},
   "skills/setup-persona-feedback/scripts/persona-source.mjs": {},
   "skills/single-mockup/references/build-single.mjs": HELP,
   "skills/single-mockup/references/check-single.mjs": HELP,
@@ -120,8 +120,8 @@ const CASES = {
 
 // Files that name process.argv[1] and import.meta.url but decide nothing from realpath.
 const NOT_AN_ENTRY_CHECK = {
-  "codex/renamed-skills/setup-omx-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
-  "skills/setup-omc-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
+  "codex/renamed-skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
+  "skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
   "hooks/telemetry-count-codex.mjs": "matches argv[1] by its file name, no realpath",
 };
 

@@ -1,4 +1,4 @@
-// Tests for codex-status-line.mjs. Run: node --test skills/setup-omc-hud/assets/codex-status-line.test.mjs
+// Tests for codex-status-line.mjs. Run: node --test skills/setup-hud/assets/codex-status-line.test.mjs
 import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

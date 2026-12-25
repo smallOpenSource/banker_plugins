@@ -535,20 +535,21 @@ test('doctor: a Codex home inside this folder, other than its top .codex, is fla
   assert.doesNotMatch(doctorIn(path.join(dir, 'other')), /is inside this folder/);
 }));
 
-// Plan 22.5, 22.7: Codex names three skills apart (codex/manifest.json codexName). An update sweeps the old folders,
-// installs the new names, says so, and every installed frontmatter says OMX, not OMC (omc-patch and payload-mon keep
-// their names and say they handle Claude Code's OMC).
+// Plan 22.5, 22.7: Codex names two skills apart (codex/manifest.json codexName), and setup-hud had two older names there
+// (setup-omc-hud, then setup-omx-hud until 0.35.0). An update sweeps the old folders (formerCodexNames), installs the new
+// names, says so, and every installed frontmatter says OMX, not OMC (omc-patch and payload-mon keep their names and say
+// they handle Claude Code's OMC).
 test('setup --codex: an update installs the Codex names, says what was renamed, and no installed frontmatter says OMC', () => withXdg((dir) => {
   const home = path.join(dir, 'codex');
   const skills = path.join(home, 'skills');
-  for (const old of ['setup-omc', 'omc-reference', 'setup-omc-hud']) {
+  for (const old of ['setup-omc', 'omc-reference', 'setup-omc-hud', 'setup-omx-hud']) {
     fs.mkdirSync(path.join(skills, `banker-${old}`), { recursive: true });
     fs.writeFileSync(path.join(skills, `banker-${old}`, 'SKILL.md'), `---\nname: banker-${old}\n---\n`);
   }
   const env = { CODEX_HOME: home, HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'), BANKER_NO_UPDATE_CHECK: '1', BANKER_NO_TELEMETRY: '1' };
   const { out, code } = run(['setup', '--codex', '--scope', 'user'], dir, env);
   assert.equal(code, 0, out);
-  for (const [from, to] of [['setup-omc', 'setup-omx'], ['omc-reference', 'omx-reference'], ['setup-omc-hud', 'setup-omx-hud']]) {
+  for (const [from, to] of [['setup-omc', 'setup-omx'], ['omc-reference', 'omx-reference'], ['setup-omc-hud', 'setup-hud'], ['setup-omx-hud', 'setup-hud']]) {
     assert.match(out, new RegExp(`이름 바뀜: banker-${from} 에서 banker-${to} \\(부를 때는 \\$banker-${to}\\)`));
     assert.ok(!fs.existsSync(path.join(skills, `banker-${from}`)), `banker-${from} swept`);
     assert.ok(fs.existsSync(path.join(skills, `banker-${to}`, 'SKILL.md')), `banker-${to} installed`);
@@ -566,12 +567,35 @@ test('setup --codex: an update installs the Codex names, says what was renamed, 
   assert.doesNotMatch(again, /이름 바뀜/, 'a second run renames nothing');
 }));
 
+// A 0.35.0 install holds one old name. The notice, the skills.config line and the removal all come from formerCodexNames.
+test('setup --codex over a 0.35.0 install: banker-setup-omx-hud becomes banker-setup-hud, and uninstall --codex takes the old folder too', () => withXdg((dir) => {
+  const home = path.join(dir, 'codex');
+  const old = path.join(home, 'skills', 'banker-setup-omx-hud');
+  const putOld = () => { fs.mkdirSync(old, { recursive: true }); fs.writeFileSync(path.join(old, 'SKILL.md'), '---\nname: banker-setup-omx-hud\n---\n'); };
+  const env = { CODEX_HOME: home, HOME: path.join(dir, 'home'), USERPROFILE: path.join(dir, 'home'), BANKER_NO_UPDATE_CHECK: '1', BANKER_NO_TELEMETRY: '1' };
+  putOld();
+  const dry = run(['setup', '--codex', '--dry-run'], dir, env).out;
+  assert.match(dry, /이름 바뀜: banker-setup-omx-hud 에서 banker-setup-hud /);
+  assert.ok(fs.existsSync(old), 'a dry run removes nothing');
+  const { out, code } = run(['setup', '--codex'], dir, env);
+  assert.equal(code, 0, out);
+  assert.deepEqual(out.split('\n').filter((l) => l.includes('이름 바뀜:')), ['  이름 바뀜: banker-setup-omx-hud 에서 banker-setup-hud (부를 때는 $banker-setup-hud)']);
+  assert.match(out, /옛 이름으로 끈 설정\(config\.toml 의 \[\[skills\.config\]\]\)은 새 이름에 닿지 않으니/);
+  assert.match(out, /skills this version no longer has, removed: banker-setup-omx-hud\n/);
+  assert.doesNotMatch(out, /left as it is \(banker did not install it\)/);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'skills')).filter((d) => d.endsWith('-hud')), ['banker-setup-hud']);
+  putOld();
+  run(['uninstall', '--codex'], dir, env);
+  assert.deepEqual(fs.readdirSync(path.join(home, 'skills')), []);
+}));
+
 // A banker-* that banker never installed is the user's own: update and uninstall used to delete it with the rest.
 test('setup --codex and uninstall --codex take out only what banker installed, and name the retired and the kept', () => withXdg((dir) => {
   const home = path.join(dir, 'codex');
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), text); };
   const has = (rel) => fs.existsSync(path.join(home, rel));
-  const { retired } = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../codex/manifest.json', import.meta.url)), 'utf8'));
+  const manifest = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../codex/manifest.json', import.meta.url)), 'utf8'));
+  const retired = [...manifest.retired, ...formerNames(manifest)];
   for (const n of [...retired, 'my-own', 'lineage']) put(`skills/banker-${n}/SKILL.md`, `---\nname: banker-${n}\n---\nold ${n}\n`);
   put('prompts/banker-my-prompt.md', 'mine\n');
   put('prompts/banker-setup.md', 'old\n');
@@ -605,21 +629,32 @@ test('setup --codex and uninstall --codex take out only what banker installed, a
   assert.match(run(['doctor'], dir, env).out, /installed banker skills in .*: 0\n/, 'doctor does not count the user\'s own');
 }));
 
-// The names this repository's history ever sent to Codex: each is a surface now or in `retired`. A rename without its
-// line there would leave the old skill beside the new one on every update.
-test('codex/manifest.json: every Codex name in the git history is a surface or retired', (t) => {
+// The old Codex names of the surfaces (manifest formerCodexNames).
+function formerNames(m) { return m.surfaces.flatMap((s) => s.formerCodexNames || []); }
+
+test('codex/manifest.json: an old Codex name is written once, in formerCodexNames or in retired, and none is in use', () => {
+  const m = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../codex/manifest.json', import.meta.url)), 'utf8'));
+  const gone = [...m.retired, ...formerNames(m)];
+  assert.deepEqual(gone.filter((n, i) => gone.indexOf(n) !== i), []);
+  assert.deepEqual(m.surfaces.map((s) => s.codexName || s.name).filter((n) => gone.includes(n)), []);
+  assert.deepEqual(m.surfaces.find((s) => s.name === 'setup-hud')?.formerCodexNames, ['setup-omc-hud', 'setup-omx-hud']);
+});
+
+// The names this repository's history ever sent to Codex: each is a surface now, a former name of one, or in `retired`. A
+// rename without its line there would leave the old skill beside the new one on every update.
+test('codex/manifest.json: every Codex name in the git history is a surface, a former name or retired', (t) => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const git = (args, input) => spawnSync('git', args, { cwd: root, input, encoding: 'utf8', maxBuffer: 1 << 28 });
   const names = (m) => m.surfaces.filter((s) => s.target !== 'claude-only').map((s) => s.codexName || s.name);
   const now = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'));
-  const known = new Set([...names(now), ...now.retired]);
+  const known = new Set([...names(now), ...now.retired, ...formerNames(now)]);
   const revs = git(['rev-list', 'HEAD', '--', 'codex/manifest.json']).stdout.split('\n').filter(Boolean);
   if (!revs.length) return t.skip('no git history here (a copy of the tree, not a clone)');
   const all = git(['cat-file', '--batch=@@%(objecttype)'], revs.map((r) => `${r}:codex/manifest.json\n`).join('')).stdout;
   const missing = new Set();
   for (const text of all.split('@@blob\n').slice(1)) for (const n of names(JSON.parse(text))) if (!known.has(n)) missing.add(n);
   assert.deepEqual([...missing], []);
-  assert.deepEqual(now.retired.filter((n) => names(now).includes(n)), [], 'a retired name is not in use');
+  assert.deepEqual([...now.retired, ...formerNames(now)].filter((n) => names(now).includes(n)), [], 'a retired name is not in use');
 });
 
 test('setup --codex and uninstall --codex end with exit 1 when the Codex hooks could not be changed, and leave hooks.json as it is', () => withXdg((dir) => {

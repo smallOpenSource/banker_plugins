@@ -1,5 +1,5 @@
 // Tests for ../assets/omc-hud-custom.mjs (the statusline wrapper). Run from the repo root:
-// node --test skills/setup-omc-hud/scripts/*.test.mjs
+// node --test skills/setup-hud/scripts/*.test.mjs
 // Each render copies the wrapper into a temp hud/ folder next to a fake omc-hud.mjs that prints a fixed
 // OMC output, the way OMC 5.7.4 lays it out (captured from a real render on 2026-10-19).
 import { strict as assert } from "node:assert";

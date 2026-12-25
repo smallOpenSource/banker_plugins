@@ -1,4 +1,4 @@
-// Tests for ../assets/apply-hud.mjs. Run from the repo root: node --test skills/setup-omc-hud/scripts/*.test.mjs
+// Tests for ../assets/apply-hud.mjs. Run from the repo root: node --test skills/setup-hud/scripts/*.test.mjs
 // Every run gets its own HOME, USERPROFILE and CLAUDE_CONFIG_DIR under a temp folder, with a fake OMC
 // version folder that holds only the two files the installer copies.
 import { strict as assert } from "node:assert";
@@ -416,13 +416,13 @@ test("렌더 확인: 새 판이 불러오기에 실패해 옛 판이 그리면 [
   assert.equal(r.status, 0, r.out);
   const want = /\[!!\] Render check: the statusline loads OMC 5\.7\.4, not the installed 5\.7\.5; 5\.7\.5 does not load \(Error: Cannot find package 'zod' imported from x\)\./;
   assert.match(r.out, want);
-  assert.match(r.out, /run setup-omc-hud again after it/);
+  assert.match(r.out, /run setup-hud again after it/);
 });
 
 test("렌더 확인: OMC 가 불러오기에 실패하면 [!!] 와 OMC 의 줄", () => {
   const { out } = renderWith('console.log("[OMC HUD] HUD import failed from /x/dist/hud/index.js: Cannot find package \'zod\'");\n');
   assert.match(out, /\[!!\] Render check: OMC's HUD does not load: \[OMC HUD\] HUD import failed/);
-  assert.match(out, /run setup-omc-hud again after it/);
+  assert.match(out, /run setup-hud again after it/);
 });
 
 test("렌더 확인의 자식은 설정 폴더에서 돌아, 설치를 돌린 폴더의 파일이 끼어들지 않음", () => {

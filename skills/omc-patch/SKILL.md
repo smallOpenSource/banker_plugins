@@ -113,7 +113,7 @@ OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 �
 
 - OMC 5.x HUD 는 상태표시줄을 그릴 때마다 `dist/hud/index.js` 에서 `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 로 세션 기록 파일을 읽는다. 22MB 를 넘으면 `[!] payload est ~N MB / 32 MB` 경고를 그린다.
 - 이 값은 기록 파일 바이트를 센 것이라 실제 요청의 2.5~3배로 나온다(실측: OMC 26MB 일 때 payload-mon PL 11.4MB).
-- 설정으로는 끌 수 없다. `hud-config.json` 의 `layout.detail` 에서 `payloadWarning` 을 빼거나 `setup-omc-hud` 래퍼가 그 줄을 지워도 표시만 숨고, 기록 파일 읽기는 계속된다.
+- 설정으로는 끌 수 없다. `hud-config.json` 의 `layout.detail` 에서 `payloadWarning` 을 빼거나 `setup-hud` 래퍼가 그 줄을 지워도 표시만 숨고, 기록 파일 읽기는 계속된다.
 - `scripts/hud-payload.mjs` 가 그 호출을 `null /* omc-patch: hud-payload off */` 로 바꿔 계산 자체를 멈춘다. 원본은 `dist/hud/index.js.omcbak` 다.
 - 고치는 판은 상태표시줄이 HUD 를 실제로 불러오는 판이다. 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)는 `installed_plugins.json` 을 보지 않고 `OMC_PLUGIN_ROOT`, 플러그인 캐시에서 `dist/hud/index.js` 가 있는 가장 높은 판, 마켓플레이스 사본 순서로 고른다. 도구도 같은 규칙을 쓴다.
   - `--check` 와 적용은 `상태표시줄이 HUD 를 불러오는 판: <폴더>` 줄을 낸다. 그 판의 줄은 `(상태표시줄)` 로 표시된다.
@@ -126,14 +126,14 @@ OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 �
   | `dist/hud/index.js` | `estimatePayloadFromTranscriptPath(resolvedTranscriptPath)` 를 `null` 로 | `dist/hud/elements/context-warning.js` 의 `if (!payloadEstimate` (null 이면 경고 줄을 그리지 않음) |
 
 - HUD 의 다른 줄(ctx, 모델, 사용량, 에이전트 등)은 그대로다.
-- `setup-omc-hud` 래퍼와 함께 쓸 때
+- `setup-hud` 래퍼와 함께 쓸 때
   - 래퍼(`omc-hud-custom.mjs`)는 PL 을 알면 OMC 의 `payload est` 줄을 지우고, payload-mon 모듈이 잰 PL 값으로 자기 경고를 낸다. PL 이 32 MiB 의 70% 이상이면 `[!] payload ~N MB / 32 MB`, 85% 이상이면 `[!!] ...` 줄을 그린다.
   - 이 패치는 OMC 의 추정만 끈다. 래퍼의 PL 칸과 PL 기준 경고는 payload-mon 모듈을 쓰므로 그대로 동작한다.
-  - 래퍼가 PL 을 모르면(payload-mon 모듈을 찾지 못함) OMC 의 줄을 그대로 두던 자리라, 패치 뒤에는 payload 경고가 없다. 래퍼 없이 OMC HUD 만 쓰는 PC 도 같다. PL 기준 경고가 필요하면 `setup-omc-hud` 를 안내한다.
+  - 래퍼가 PL 을 모르면(payload-mon 모듈을 찾지 못함) OMC 의 줄을 그대로 두던 자리라, 패치 뒤에는 payload 경고가 없다. 래퍼 없이 OMC HUD 만 쓰는 PC 도 같다. PL 기준 경고가 필요하면 `setup-hud` 를 안내한다.
 - HUD 의 ctx 경고 줄(`[!] ctx N% >= M% threshold - run /compact`)은 훅이 아니라 HUD 요소라 이 패치 밖이다. 숨기려면 `hud-config.json` 의 `contextLimitWarning.threshold` 를 고친다.
 - `hud-config.json` 에서 숨긴 경우
   - `--check` 끝의 `hud-config:` 줄이 상태를 알린다. `hud-config: 설정 없음`, `hud-config: 숨김 없음` 이면 할 일 없음.
-  - `hud-config: payloadWarning 숨김 (...)` 이면 전에 `layout.detail` 에서 `payloadWarning` 을 빼 표시만 숨긴 상태다. 그 아래 `되돌릴 백업: <경로>` 줄은 숨기지 않은 백업(`hud-config.json.bak-*`, `setup-omc-hud` 가 만든 `hud-config.json.backup.<시각>`)이고 새것부터 나온다.
+  - `hud-config: payloadWarning 숨김 (...)` 이면 전에 `layout.detail` 에서 `payloadWarning` 을 빼 표시만 숨긴 상태다. 그 아래 `되돌릴 백업: <경로>` 줄은 숨기지 않은 백업(`hud-config.json.bak-*`, `setup-hud` 가 만든 `hud-config.json.backup.<시각>`)이고 새것부터 나온다.
   - 2단계에서 원래대로 되돌릴지 함께 묻는다. 패치를 적용하면 계산이 멈추므로 숨김은 그대로 두어도 된다.
   - 되돌리기를 고르면 `--restore-config '<백업 경로>'` 를 실행한다. `layout` 만 그 백업대로 바꾸고 다른 키는 지금 값 그대로다. 바꾸기 전 파일은 `hud-config.json.bak-omc-patch-<시각>` 으로 남기고 `바꾸기 전 파일을 남김` 줄로 알린다.
   - `hud-config: settings.json 의 omcHud.layout.detail 이 payloadWarning 을 숨김` 줄이 있으면 OMC 가 `hud-config.json` 보다 먼저 보는 `settings.json` 의 `omcHud` 에서 숨긴 상태다. 이 도구는 `settings.json` 을 고치지 않는다. 되돌리려면 사용자가 그 배열에 `payloadWarning` 을 넣게 안내한다.
@@ -298,7 +298,7 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
   - 적용할 항목도 있으면 답은 셋이다. 지우고 적용(승인한 파일을 지운 뒤 3단계로, 적용은 실패 0건), 남기고 적용(3단계로, 그 줄 하나가 실패로 남아 `실패 1건`), 적용하지 않음(여기서 끝냄).
   - 1단계 결과가 위 표의 `PINNED` 줄이면 적용할 항목이 없다. 적용은 묻지 않고 지울지 남길지만 묻는다. 어느 쪽이든 그 뒤 4단계로 건너뛴다.
 - DRM 대응 패치를 물을 조건이면(`DRM 대응 패치` 절) 따로 묻는다. "DRM 대응: OMC ralph 의 `progress.txt` 를 `progress.md` 로 만들도록 패치할까요?" 훅 패치만 승인하고 이것은 거절할 수 있다. 훅 패치가 모두 적용된 상태여도 이 질문은 한다.
-- HUD payload 추정 끄기를 물을 조건이면 따로 묻는다. "HUD payload 추정 끄기: OMC HUD 가 상태표시줄마다 세션 기록을 읽어 `payload est` 를 계산하는 호출을 멈출까요? `setup-omc-hud` 래퍼의 PL 경고는 그대로입니다." `hud-config: payloadWarning 숨김` 이었으면 `되돌릴 백업` 경로를 보이고, `layout` 을 그 백업대로 되돌릴지도 함께 묻는다.
+- HUD payload 추정 끄기를 물을 조건이면 따로 묻는다. "HUD payload 추정 끄기: OMC HUD 가 상태표시줄마다 세션 기록을 읽어 `payload est` 를 계산하는 호출을 멈출까요? `setup-hud` 래퍼의 PL 경고는 그대로입니다." `hud-config: payloadWarning 숨김` 이었으면 `되돌릴 백업` 경로를 보이고, `layout` 을 그 백업대로 되돌릴지도 함께 묻는다.
 - ctx 경고 훅 끄기를 물을 조건이면 따로 묻는다. "ctx 경고 끄기: OMC 훅이 context 사용률로 `/compact` 를 요구하거나 경고하는 세 곳(Stop 차단, 도구 뒤 경고, 에이전트 띄우기 차단. 새 OMC 는 앞의 둘)을 끌까요? Claude Code 의 자동 compaction 은 그대로입니다."
 - 처음 보는 판이면 두 질문에 `--check` 가 보인 자리 줄을 함께 보인다(`자리 패치 공통 규칙` 절).
 - 질문마다 따로 승인하거나 거절할 수 있다. 승인이 없으면 적용하지 않는다.
@@ -455,7 +455,7 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
      - 도구가 세 번 그린다: OMC HUD 를 실제 기록으로, `settings.json` 의 상태표시줄 명령을 실제 기록으로, OMC HUD 를 23MB 가짜 기록(OMC 경고 기준 22MB 를 넘음)으로.
      - OMC HUD 는 상태표시줄 로더(`~/.claude/hud/omc-hud.mjs`)로 그린다(`OMC HUD (로더)` 줄). 로더가 실제로 불러오는 판을 타므로, 패치가 다른 판에 들어갔으면 가짜 기록 줄에 `payload est` 가 나와 실패한다. 로더가 없으면 고친 판의 `dist/hud/index.js` 를 그린다.
      - 가짜 기록은 패치 전이면 `payload est` 줄이 나오는 크기라 실제 기록이 작아도 패치를 확인한다. 다만 `settings.json` 이나 `hud-config.json` 이 `payloadWarning` 을 숨기면 패치 전에도 줄이 나오지 않는다. 그때 도구가 `참고:` 줄로 알리며, 패치는 `--check` 의 결과 줄로 판정한다.
-     - 줄마다 `종료 0, payload est 줄 0, ctx 있음` 이어야 한다. 상태표시줄 명령이 `setup-omc-hud` 래퍼(`omc-hud-custom`)이고 그 래퍼가 payload-mon 모듈 사본(`payload-mon/payload-size.mjs`, 래퍼 곁이나 `~/.claude/hud/`)을 가졌으면 `PL 있음` 도 있어야 한다. 사본이 없으면 래퍼가 PL 칸을 그리지 않으므로 `참고:` 줄로만 알리고 판정에 넣지 않는다. `결과: payload est 줄이 없고 HUD 가 그려집니다.` 와 종료 코드 0 이면 통과다.
+     - 줄마다 `종료 0, payload est 줄 0, ctx 있음` 이어야 한다. 상태표시줄 명령이 `setup-hud` 래퍼(`omc-hud-custom`)이고 그 래퍼가 payload-mon 모듈 사본(`payload-mon/payload-size.mjs`, 래퍼 곁이나 `~/.claude/hud/`)을 가졌으면 `PL 있음` 도 있어야 한다. 사본이 없으면 래퍼가 PL 칸을 그리지 않으므로 `참고:` 줄로만 알리고 판정에 넣지 않는다. `결과: payload est 줄이 없고 HUD 가 그려집니다.` 와 종료 코드 0 이면 통과다.
      - 그리는 동안 OMC 가 남기는 상태는 임시 폴더(`OMC_STATE_DIR`)에 두고 끝나면 지운다.
      - `결과: payload est 줄이 남았거나 ...` 면 위 줄을 그대로 보고하고 멈춘다. HUD 는 상태표시줄 명령이 돌 때마다 파일을 새로 읽으므로 재시작 없이 반영된다.
 8. ctx 경고 훅 끄기를 적용했으면 `ctx-guard.mjs --check` 가 `결과: 적용된 상태입니다.` 를 내야 한다.

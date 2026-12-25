@@ -408,7 +408,7 @@ test("the check tells when this very version had the patch and lost it", () => {
   assert.match(run(["--check", "--root", root], h).stdout, /\(지정\)/);
 });
 
-test("hud-config: a backup named by setup-omc-hud is offered, and restore keeps the file it replaces", () => {
+test("hud-config: a backup named by setup-hud is offered, and restore keeps the file it replaces", () => {
   const h = home();
   const omc = join(h, ".claude", ".omc");
   mkdirSync(omc, { recursive: true });
@@ -429,7 +429,7 @@ test("hud-config: payloadWarning hidden in settings.json omcHud is reported", ()
   assert.match(run(["--check", "--root", plugin()], h).stdout, /settings\.json 의 omcHud\.layout\.detail 이 payloadWarning 을 숨김/);
 });
 
-test("render: the setup-omc-hud wrapper must show PL only when it has payload-mon's module copy", () => {
+test("render: the setup-hud wrapper must show PL only when it has payload-mon's module copy", () => {
   const h = home();
   activate(h, plugin());
   const wrapper = join(base, `w${n++}`, "omc-hud-custom.mjs");

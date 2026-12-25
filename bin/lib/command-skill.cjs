@@ -15,8 +15,14 @@
 const CODEX_PHRASES = [
   ['oh-my-claudecode(또는 `setup-omc` 스킬 / `npm install -g oh-my-claude-sisyphus@latest`)', 'oh-my-codex(OMX)(또는 `setup-omx` 스킬)'],
   ['**setup-omc** — oh-my-claudecode(OMC) 설치/갱신(Codex는 OMX).', '**setup-omx** — oh-my-codex(OMX) 설치/갱신.'],
-  ['**setup-omc-hud** — omc_hud 상태표시줄(래퍼 v4, 스킬에 든 파일로 오프라인 설치).', '**setup-omx-hud** — Codex TUI 상태표시줄(`[tui] status_line`)을 OMX 프리셋으로. 같은 머신의 Claude Code omc_hud 래퍼(v4)를 고르면 스킬에 든 파일로 오프라인 설치.'],
+  ['**setup-hud** — omc_hud 상태표시줄(래퍼 v4, 스킬에 든 파일로 오프라인 설치).', '**setup-hud** — Codex TUI 상태표시줄(`[tui] status_line`)을 OMX 프리셋으로. 같은 머신의 Claude Code omc_hud 래퍼(v4)를 고르면 스킬에 든 파일로 오프라인 설치.'],
 ];
+
+// The skill names an earlier banker gave Codex and this version does not use, from codex/manifest.json: the ones a surface
+// had before (formerCodexNames) and the ones with no surface left (retired).
+function goneCodexNames(m) {
+  return [...(m.retired || []), ...m.surfaces.flatMap((s) => s.formerCodexNames || [])];
+}
 
 function codexNames(text, rename) {
   const keys = Object.keys(rename || {}).sort((a, b) => b.length - a.length);
@@ -47,4 +53,4 @@ function codexFrontmatter(src, name, description) {
   return `${src.slice(0, fm.index)}---${fm[1]}${block}${fm[3]}---${src.slice(fm.index + fm[0].length)}`;
 }
 
-module.exports = { commandSkillText, codexNames, codexFrontmatter, CODEX_PHRASES };
+module.exports = { commandSkillText, codexNames, codexFrontmatter, goneCodexNames, CODEX_PHRASES };

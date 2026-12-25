@@ -849,7 +849,7 @@ test("CLAUDE_CONFIG_DIR 가 따옴표 안 ~/x 여도 홈 아래 래퍼를 씀", 
   const hudFile = join(config, "hud", "omc-hud-custom.mjs");
   mkdirSync(dirname(hudFile), { recursive: true });
   writeFileSync(hudFile, HUD);
-  // A value a shell never expanded ("~/x", say, in quotes), with a stray space: setup-omc-hud's installer
+  // A value a shell never expanded ("~/x", say, in quotes), with a stray space: setup-hud's installer
   // reads it as <home>/x, so payload-mon has to find the wrapper there too.
   const env = cliEnv(c, { PAYLOAD_MON_HUD_FILE: "", CLAUDE_CONFIG_DIR: "~/x " });
   const on = spawnSync(process.execPath, [CLI, "on"], { encoding: "utf8", env });

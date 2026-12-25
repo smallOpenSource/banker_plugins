@@ -1,12 +1,13 @@
 ---
-name: setup-omx-hud
-description: "Codex TUI 상태표시줄(`[tui] status_line`)을 OMX 프리셋으로 켜고 끔. OMX 의 `$hud` 는 HUD 를 보이거나 설정을 안내하고, 이 스킬은 줄이 비었을 때만 banker 표시와 함께 넣고 그 줄만 뺌. 같은 머신의 Claude Code 상태표시줄 래퍼를 고르면 내려받지 않고 설치. 'setup-omx-hud'/'상태표시줄 설치' 또는 banker `setup` 명령 시 사용."
+name: setup-hud
+description: "Claude Code 상태표시줄 omc_hud 래퍼를 스킬에 든 파일로 설치. 내려받지 않고 오프라인에서 모든 OS 같은 명령으로 동작하며, PL 칸에 쓰는 payload-mon 모듈도 켬. Codex 는 TUI 상태표시줄(`[tui] status_line`)을 OMX 프리셋으로 켜고 끔. 'setup-hud'/'omc_hud 설치'/'상태표시줄 설치' 또는 `/banker:setup` 시 사용. 옛 이름 'setup-omc-hud' 로 불러도 사용."
 argument-hint: "[off|status]"
 ---
 
-# setup-omc-hud: omc_hud 상태표시줄 설치 (오프라인)
+# setup-hud: omc_hud 상태표시줄 설치 (오프라인)
 
 이 스킬 폴더의 `assets/` 에 든 파일로 상태표시줄 래퍼 v4 를 설치한다. 답변은 한글.
+0.35.0 까지의 이름은 `setup-omc-hud`(Codex 는 `setup-omx-hud`)다. 이름만 바뀌었고, 옛 이름으로 깐 상태표시줄도 이 스킬로 다시 설치하거나 끈다.
 
 - 내려받는 것이 없다. 네트워크가 없어도 끝까지 된다.
 - Windows, Linux, macOS 모두 `node` 명령 하나로 같은 절차를 밟는다.
@@ -143,8 +144,8 @@ node "<이 스킬 디렉터리 절대경로>\assets\apply-hud.mjs"
 node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.mjs" on
 ```
 
-- Codex npm 사본(`banker-setup-omx-hud`)에서 실행할 때 경로는 `<이 스킬 디렉터리 절대경로>/../banker-payload-mon/scripts/payload-mon.mjs` 다.
-- Codex 플러그인 사본(`codex/renamed-skills/setup-omx-hud`)에서 실행할 때 경로는 `<이 스킬 디렉터리 절대경로>/../../../skills/payload-mon/scripts/payload-mon.mjs` 다.
+- Codex npm 사본(`banker-setup-hud`)에서 실행할 때 경로는 `<이 스킬 디렉터리 절대경로>/../banker-payload-mon/scripts/payload-mon.mjs` 다.
+- Codex 플러그인 사본(`codex/renamed-skills/setup-hud`)에서 실행할 때 경로는 `<이 스킬 디렉터리 절대경로>/../../../skills/payload-mon/scripts/payload-mon.mjs` 다.
 - 이유: `PL:` 칸은 payload-mon 이 래퍼 옆(`hud/payload-mon/`)에 두는 크기 계산 모듈을 쓴다. 모듈이 없으면 `PL:` 이 나오지 않는다. 래퍼 파일이 링크면 링크가 가리키는 파일 옆에 둔다. 래퍼는 이 모듈을 링크가 가리키는 파일 옆에서, 로더(`omc-hud.mjs`)는 statusLine 명령의 경로 옆에서 먼저 찾는다.
 - 출력 `켰습니다. 다음 statusline 갱신부터 PL 칸에 요청 크기가 늘 표시됩니다.` 를 확인한다. `이미 켜져 있습니다`, `모듈 사본을 이 버전으로 맞췄습니다` 도 정상이다.
 

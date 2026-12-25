@@ -1,4 +1,4 @@
-// Tests for claude-update-last.mjs. Run from the repo root: node --test skills/setup-omc-hud/scripts/*.test.mjs
+// Tests for claude-update-last.mjs. Run from the repo root: node --test skills/setup-hud/scripts/*.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import {

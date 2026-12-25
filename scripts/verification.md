@@ -20,8 +20,8 @@
 | codex/renamed-skills/append_wiki |  |  |  |  |  |
 | codex/renamed-skills/compact-wiki |  |  |  |  |  |
 | codex/renamed-skills/omx-reference |  |  |  |  |  |
+| codex/renamed-skills/setup-hud |  |  |  |  |  |
 | codex/renamed-skills/setup-omx |  |  |  |  |  |
-| codex/renamed-skills/setup-omx-hud |  |  |  |  |  |
 | codex/renamed-skills/setup-tmux |  |  |  |  |  |
 | codex/skills/graceful-pause |  |  |  |  |  |
 | codex/skills/progress |  |  |  |  |  |
@@ -97,13 +97,13 @@
 | skills/rfp-author |  |  |  |  |  |
 | skills/setup-bypass-permissions | 두 런타임 설정 켜기, 상태, 끄기(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | skills/setup-harness-factory |  |  |  |  |  |
+| skills/setup-hud |  |  |  |  |  |
 | skills/setup-insane-search |  |  |  |  |  |
 | skills/setup-java |  |  |  |  |  |
 | skills/setup-lsp |  |  |  |  |  |
 | skills/setup-mcp |  |  |  |  |  |
 | skills/setup-node |  |  |  |  |  |
 | skills/setup-omc |  |  |  |  |  |
-| skills/setup-omc-hud |  |  |  |  |  |
 | skills/setup-persona-feedback |  |  |  |  |  |
 | skills/setup-playwright |  |  |  |  |  |
 | skills/setup-pwsh |  |  |  |  |  |

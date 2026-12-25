@@ -116,7 +116,7 @@ function hudNote(target, mode) {
 
 // ── hud-config.json 의 숨김 ───────────────────────────────────────────────
 const hudConfig = () => join(claudeDir(), ".omc", "hud-config.json");
-// hud-config.json.bak-* 와 setup-omc-hud 가 만드는 hud-config.json.backup.<시각>.
+// hud-config.json.bak-* 와 setup-hud 가 만드는 hud-config.json.backup.<시각>.
 const BACKUP_PREFIXES = ["hud-config.json.bak-", "hud-config.json.backup."];
 const isBackupName = (n) => BACKUP_PREFIXES.some((x) => n.startsWith(x));
 
@@ -234,7 +234,7 @@ function draw(cmd, args, transcript, cwd, shell = false) {
   };
 }
 
-/** needPl: setup-omc-hud 래퍼(omc-hud-custom)면 PL 칸도 나와야 통과. */
+/** needPl: setup-hud 래퍼(omc-hud-custom)면 PL 칸도 나와야 통과. */
 function report(label, r, withPl, needPl = false) {
   const exit = r.timedOut ? `${TIMEOUT_MS / 1000}초 안에 끝나지 않음` : `종료 ${r.status}`;
   log(`      ${label}: ${exit}, payload est 줄 ${r.payload}, ctx ${r.ctx ? "있음" : "없음"}${withPl ? `, PL ${r.pl ? "있음" : "없음"}` : ""}`);
@@ -242,7 +242,7 @@ function report(label, r, withPl, needPl = false) {
 }
 
 /**
- * setup-omc-hud 래퍼가 PL 칸을 그릴 수 있는지. 래퍼는 payload-mon 의 모듈 사본(payload-mon/payload-size.mjs)이
+ * setup-hud 래퍼가 PL 칸을 그릴 수 있는지. 래퍼는 payload-mon 의 모듈 사본(payload-mon/payload-size.mjs)이
  * 래퍼 곁(링크면 링크 너머도)이나 설정 폴더의 hud/ 에 있을 때만 PL 칸을 그린다. 그때만 PL 을 통과 조건에 넣는다.
  */
 export function wrapperDrawsPl(cmd) {

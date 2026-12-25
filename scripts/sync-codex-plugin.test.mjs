@@ -720,9 +720,18 @@ test('the skills list names every shared skill once, a renamed copy for the six 
     assert.ok(list.includes(want), want);
   }
   assert.deepEqual(MANIFEST.surfaces.filter((s) => s.codexName || s.codexDescription).map((s) => s.name).sort(),
-    ['append_wiki', 'compact-wiki', 'omc-reference', 'setup', 'setup-omc', 'setup-omc-hud', 'setup-tmux']);
+    ['append_wiki', 'compact-wiki', 'omc-reference', 'setup', 'setup-hud', 'setup-omc', 'setup-tmux']);
   for (const s of MANIFEST.surfaces.filter((x) => x.target === 'claude-only')) assert.ok(!list.some((p) => p.includes(`/${s.name}/`)), s.name);
   assert.ok(!list.some((p) => p.includes('/ultraqa/')));
+});
+
+// Usage counted under an old name before an update is still sent after it, and an old npm folder still tells an install.
+test('skill-names.json keeps the names a renamed skill had (manifest formerCodexNames) and the retired ones', () => {
+  const { all, codexNpm } = JSON.parse(readFileSync(join(ROOT, 'bin', 'lib', 'skill-names.json'), 'utf8'));
+  const old = [...MANIFEST.retired, ...MANIFEST.surfaces.flatMap((s) => s.formerCodexNames || [])];
+  for (const n of ['game-qa', 'setup-omc', 'setup-omc-hud', 'setup-omx-hud']) assert.ok(old.includes(n), n);
+  assert.deepEqual(old.filter((n) => !all.includes(n) || !codexNpm.includes(`banker-${n}`)), []);
+  assert.ok(all.includes('setup-hud') && codexNpm.includes('banker-setup-hud'));
 });
 
 test('a renamed copy is its source with only the frontmatter name and description changed, and no tests', () => {
@@ -784,7 +793,7 @@ test('the command skills say the Codex install skill installs OMX, and every Cod
   for (const [from] of CODEX_PHRASES) assert.ok(commands.includes(from), `no command says: ${from}`);
   for (const name of ['front-qa', 'setup']) {
     const text = readFileSync(join(ROOT, 'codex', 'command-skills', name, 'SKILL.md'), 'utf8');
-    for (const line of text.split('\n').filter((l) => /setup-omx/.test(l))) {
+    for (const line of text.split('\n').filter((l) => /setup-omx|setup-hud/.test(l))) {
       assert.doesNotMatch(line, /oh-my-claudecode|oh-my-claude-sisyphus|omc_hud 상태표시줄\(/, `${name}: ${line}`);
     }
     for (const [from] of CODEX_PHRASES) assert.ok(!text.includes(from), `${name} still says: ${from}`);

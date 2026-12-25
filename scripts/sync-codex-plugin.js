@@ -26,7 +26,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { codexFrontmatter, commandSkillText } = require('../bin/lib/command-skill.cjs');
+const { codexFrontmatter, commandSkillText, goneCodexNames } = require('../bin/lib/command-skill.cjs');
 
 const root = path.resolve(__dirname, '..');
 const CMD_DIR = path.join(root, 'codex', 'command-skills');
@@ -297,11 +297,11 @@ function namesText(m = manifest()) {
 }
 
 // bin/lib/skill-names.json: which names are banker's. A name that only looks like one (banker-<x>, the user's own skill)
-// is neither counted, sent nor taken for an install. all: Claude and Codex names of this version and the retired ones;
+// is neither counted, sent nor taken for an install. all: Claude and Codex names of this version, the former and the retired ones;
 // codexNpm: the folders `banker setup --codex` makes, or once made, under skills/.
 // Data, not code, so a new skill does not change the hooks' rev and Codex does not ask for trust again.
 function skillNamesText(m = manifest()) {
-  const list = (names) => [...new Set([...names, ...(m.retired || [])])].sort();
+  const list = (names) => [...new Set([...names, ...goneCodexNames(m)])].sort();
   const npm = m.surfaces.filter((s) => s.target !== 'claude-only').map(codexName);
   return `${JSON.stringify({
     note: 'Written by scripts/sync-codex-plugin.js from codex/manifest.json. Do not edit.',

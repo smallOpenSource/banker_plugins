@@ -287,10 +287,10 @@ try {
       ['skills/omc-patch/SKILL.md', n, "OMC's and OMX's ralph progress file, named by them: the DRM patch renames OMC's to .md"]),
     ...['.txt', '.omc/progress.txt', 'progress.txt'].map((n) =>
       ['skills/omc-patch/scripts/drm-progress.mjs', n, 'the name the DRM patch replaces in OMC; it writes progress.md']),
-    ['skills/setup-omc-hud/assets/apply-hud.mjs', 'hud-wrapper-template.txt', "OMC's HUD loader template, named by OMC; the installer only reads it"],
+    ['skills/setup-hud/assets/apply-hud.mjs', 'hud-wrapper-template.txt', "OMC's HUD loader template, named by OMC; the installer only reads it"],
     ...['scripts/lib/hud-wrapper-template.txt', '.txt'].map((n) =>
-      ['skills/setup-omc-hud/assets/apply-hud.mjs', n, "the same OMC template, read from OMC's git repository when a DRM encrypted the file"]),
-    ['skills/setup-omc-hud/SKILL.md', 'scripts/lib/hud-wrapper-template.txt', "OMC's HUD loader template, named by OMC: the DRM fallback the skill describes"],
+      ['skills/setup-hud/assets/apply-hud.mjs', n, "the same OMC template, read from OMC's git repository when a DRM encrypted the file"]),
+    ['skills/setup-hud/SKILL.md', 'scripts/lib/hud-wrapper-template.txt', "OMC's HUD loader template, named by OMC: the DRM fallback the skill describes"],
     ...['cjdict.txt', 'laodict.txt', '//github.com/rober42539/lao-dictionary/laodict.txt', '//github.com/rober42539/lao-dictionary/LICENSE.txt', 'burmesedict.txt', 'FTL.TXT'].map((n) =>
       ['skills/video-gen/vendor/canvaskit/THIRD-PARTY-NOTICES.md', n, 'upstream ICU and FreeType license texts quoted as published; they name their own files']),
     ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain'].map((s) =>
@@ -348,6 +348,10 @@ try {
   const renamedOmcDir = path.join(home2, '.codex', 'skills', 'banker-setup-omc');
   fs.mkdirSync(renamedOmcDir, { recursive: true });
   fs.writeFileSync(path.join(renamedOmcDir, 'SKILL.md'), '---\nname: banker-setup-omc\n---\n');
+  // rename-case guard 5: setup-omx-hud (0.35.0) -> setup-hud (codex/manifest.json formerCodexNames)
+  const renamedHudDir = path.join(home2, '.codex', 'skills', 'banker-setup-omx-hud');
+  fs.mkdirSync(renamedHudDir, { recursive: true });
+  fs.writeFileSync(path.join(renamedHudDir, 'SKILL.md'), '---\nname: banker-setup-omx-hud\n---\n');
   const removedPauseDir = path.join(home2, '.codex', 'skills', 'banker-graceful_pause');
   fs.mkdirSync(removedPauseDir, { recursive: true });
   fs.writeFileSync(path.join(removedPauseDir, 'SKILL.md'), '---\nname: banker-graceful_pause\n---\n');
@@ -379,9 +383,10 @@ try {
   ok(installed.includes('banker-setup-stitch'), 'renamed skill installed as banker-setup-stitch');
   ok(!fs.existsSync(renamedFactoryDir), 'renamed-away banker-harness-factory swept (replaced by setup-harness-factory)');
   ok(installed.includes('banker-setup-harness-factory'), 'renamed skill installed as banker-setup-harness-factory');
-  ok(!fs.existsSync(renamedOmcDir) && ['banker-setup-omx', 'banker-omx-reference', 'banker-setup-omx-hud'].every((d) => installed.includes(d))
-     && !installed.some((d) => /^banker-(setup-omc|omc-reference|setup-omc-hud)$/.test(d)),
-     'Codex names: banker-setup-omc swept, banker-setup-omx, banker-omx-reference and banker-setup-omx-hud installed');
+  ok(!fs.existsSync(renamedOmcDir) && !fs.existsSync(renamedHudDir)
+     && ['banker-setup-omx', 'banker-omx-reference', 'banker-setup-hud'].every((d) => installed.includes(d))
+     && !installed.some((d) => /^banker-(setup-omc|omc-reference|setup-om[cx]-hud)$/.test(d)),
+     'Codex names: banker-setup-omc and banker-setup-omx-hud swept, banker-setup-omx, banker-omx-reference and banker-setup-hud installed');
   ok(installed.includes('banker-docs-setup'), 'new docs-setup installed as banker-docs-setup');
   ok(installed.includes('banker-obsidizer'), 'obsidizer installed as banker-obsidizer');
   ok(installed.includes('banker-motion-graphic-setup'), 'new motion-graphic-setup installed as banker-motion-graphic-setup');
@@ -433,11 +438,11 @@ try {
   const toggleAd = fs.readFileSync(path.join(root, 'skills', 'anti-drm', 'scripts', 'instruction-toggle.mjs'));
   ok(toggleTc.equals(toggleAd), 'instruction-toggle.mjs is byte-identical across tone-compact and anti-drm');
   const cfgBp = fs.readFileSync(path.join(root, 'skills', 'setup-bypass-permissions', 'scripts', 'codex-config.mjs'));
-  const cfgHud = fs.readFileSync(path.join(root, 'skills', 'setup-omc-hud', 'assets', 'codex-config.mjs'));
-  ok(cfgBp.equals(cfgHud), 'codex-config.mjs is byte-identical across setup-bypass-permissions and setup-omc-hud');
+  const cfgHud = fs.readFileSync(path.join(root, 'skills', 'setup-hud', 'assets', 'codex-config.mjs'));
+  ok(cfgBp.equals(cfgHud), 'codex-config.mjs is byte-identical across setup-bypass-permissions and setup-hud');
   ok(['scripts/codex-bypass.mjs', 'scripts/codex-config.mjs'].every((f) => fs.existsSync(path.join(instDir, 'banker-setup-bypass-permissions', ...f.split('/'))))
-     && ['assets/codex-status-line.mjs', 'assets/codex-config.mjs'].every((f) => fs.existsSync(path.join(instDir, 'banker-setup-omx-hud', ...f.split('/')))),
-     'the Codex install carries the Codex config scripts of setup-bypass-permissions and setup-omc-hud');
+     && ['assets/codex-status-line.mjs', 'assets/codex-config.mjs'].every((f) => fs.existsSync(path.join(instDir, 'banker-setup-hud', ...f.split('/')))),
+     'the Codex install carries the Codex config scripts of setup-bypass-permissions and setup-hud');
   const tcSkill = fs.readFileSync(path.join(tcDir, 'SKILL.md'), 'utf8');
   ok(/^---\nname: banker-tone-compact\n/.test(tcSkill) && tcSkill.includes('<!-- tone-compact:rules:start -->') && tcSkill.includes('<!-- tone-compact:rules:end -->'),
      'Codex copy of tone-compact keeps its rule markers after the name rewrite');
@@ -625,15 +630,15 @@ try {
      `the Codex copy of make-evidence runs (status ${mevRun.status}, stderr ${JSON.stringify(mevRun.stderr)})`);
   ok(!fs.existsSync(removedPauseDir) && !installed.includes('banker-graceful_pause'),
      'removed graceful_pause swept on update and not reinstalled (Claude Code has /graceful-pause instead)');
-  // setup-omc-hud installs the statusline from the files in its own folder (assets/), downloading nothing, and its
+  // setup-hud installs the statusline from the files in its own folder (assets/), downloading nothing, and its
   // off/status arguments run scripts/claude-update-last.mjs; every copy of that folder ships them, Codex's included
   // (there the skill points at OMX's hud, so they sit unused). Run the installed copy's installer once, against a
   // temp config with a stand-in OMC: a copy that has the files but cannot install from them would pass alone.
-  const hudSkillDir = path.join(instDir, 'banker-setup-omx-hud');
+  const hudSkillDir = path.join(instDir, 'banker-setup-hud');
   const hudFiles = ['scripts/claude-update-last.mjs', 'assets/apply-hud.mjs', 'assets/omc-hud-custom.mjs',
     'assets/hud-config.json', 'assets/LICENSE-omc_hud'];
   ok(hudFiles.every((f) => fs.existsSync(path.join(hudSkillDir, ...f.split('/')))),
-     `banker-setup-omx-hud carries ${hudFiles.join(', ')} into the Codex install`);
+     `banker-setup-hud carries ${hudFiles.join(', ')} into the Codex install`);
   const hudCfg = path.join(tmp, 'hud cfg');
   const omcLib = path.join(hudCfg, 'plugins', 'cache', 'omc', 'oh-my-claudecode', '5.7.4', 'scripts', 'lib');
   fs.mkdirSync(omcLib, { recursive: true });
@@ -644,11 +649,11 @@ try {
   let hudCmd = '';
   try { hudCmd = JSON.parse(fs.readFileSync(path.join(hudCfg, 'settings.json'), 'utf8')).statusLine.command; } catch { /* not written */ }
   ok(hudRun.status === 0 && hudCmd === `node "${path.join(hudCfg, 'hud', 'omc-hud-custom.mjs').split(path.sep).join('/')}"`,
-     `the Codex copy of setup-omc-hud installs the statusline from its own files (status ${hudRun.status}, command ${JSON.stringify(hudCmd)})`);
+     `the Codex copy of setup-hud installs the statusline from its own files (status ${hudRun.status}, command ${JSON.stringify(hudCmd)})`);
   // ...and its procedure works offline: SKILL.md runs no download (the bundled files replaced the omc_hud one).
-  const hudSkill = fs.readFileSync(path.join(root, 'skills', 'setup-omc-hud', 'SKILL.md'), 'utf8');
+  const hudSkill = fs.readFileSync(path.join(root, 'skills', 'setup-hud', 'SKILL.md'), 'utf8');
   const fetches = hudSkill.match(/\b(?:wget|curl|git clone|Invoke-WebRequest|iwr|npm (?:i|install))\b|raw\.githubusercontent|github\.com\/smallOpenSource\/omc_hud/g) || [];
-  ok(fetches.length === 0, `setup-omc-hud's SKILL.md downloads nothing (found ${JSON.stringify(fetches)})`);
+  ok(fetches.length === 0, `setup-hud's SKILL.md downloads nothing (found ${JSON.stringify(fetches)})`);
   // setup-bypass-permissions runs its scripts from its own folder, and must never start on the model's
   // say-so: Claude Code reads disable-model-invocation from SKILL.md, Codex reads agents/openai.yaml.
   const bpDir = path.join(instDir, 'banker-setup-bypass-permissions');
@@ -835,9 +840,9 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-ledger.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
-    path.join('skills', 'setup-omc-hud', 'scripts', 'claude-update-last.test.mjs'),
-    path.join('skills', 'setup-omc-hud', 'scripts', 'apply-hud.test.mjs'),
-    path.join('skills', 'setup-omc-hud', 'scripts', 'omc-hud-custom.test.mjs'),
+    path.join('skills', 'setup-hud', 'scripts', 'claude-update-last.test.mjs'),
+    path.join('skills', 'setup-hud', 'scripts', 'apply-hud.test.mjs'),
+    path.join('skills', 'setup-hud', 'scripts', 'omc-hud-custom.test.mjs'),
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'bypass-permissions.test.mjs'),
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'fallbacks.test.mjs'),
     path.join('hooks', 'graceful-pause.test.mjs'), path.join('hooks', 'graceful-pause.engine.test.ts'),
