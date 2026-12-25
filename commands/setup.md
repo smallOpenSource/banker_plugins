@@ -39,7 +39,7 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    - 맨 아래 **권한** 항목은 이 다중 선택에 넣지 않고, 그 항목의 규칙대로 따로 묻는다.
 
    **런타임 (기반 — 먼저)**
-   - **setup-node** — nvm + Node 22(winget/nvm-windows). npx 기반 MCP·CLI 전제.
+   - **setup-node** — nvm + 현재 Node LTS(22 이상. Windows 는 winget/nvm-windows). npx 기반 MCP·CLI 전제.
    - **setup-python** — Python 3.11 + pipx + uv(PEP668). `setup-lsp`·`setup-mcp`·`docs-setup` 전제.
    - **setup-java** — JDK 21 + JAVA_HOME(Debian=Adoptium). `setup-lsp` 의 jdtls 요구.
 
@@ -51,11 +51,11 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    - **setup-sandbox** — OS별 샌드박스(bubblewrap+userns / AppContainer / Seatbelt) + rust + git safe.directory.
 
    **프레임워크·플러그인**
-   - **setup-omc** — oh-my-claudecode(OMC) 설치/갱신(Codex는 OMX). `all-in-one`·`ultra-chain`·`ultra-init`·`/banker:front-qa` 의존성.
+   - **setup-omc** — oh-my-claudecode(OMC) 설치/갱신(Codex는 OMX). `all-in-one`·`ultra-chain`·`ultra-init`·`/banker:front-qa` 의존성. Claude Code 에서는 `visual-ralph` 도.
    - **setup-harness-factory** — revfactory/harness(팀 아키텍처 팩토리) 설치+구성+안내(Codex=meta-harness).
    - **setup-insane-search** — insane-search 플러그인(차단 사이트 우회, Claude/Codex 양쪽).
    - **setup-hud** — omc_hud 상태표시줄(래퍼 v4, 스킬에 든 파일로 오프라인 설치).
-   - **setup-stitch** — Stitch(디자인 생성) MCP 프록시 등록(RockyLinux8 proxy-script, API key 필요).
+   - **setup-stitch** — Stitch(디자인 생성) MCP 프록시 등록(macOS, Linux 는 프록시 스크립트, Windows 는 WSL2 권장. API key 필요).
 
    **의존성 라이브러리 (브라우저, 문서, 페르소나)**
    - **setup-playwright** — Playwright + 브라우저 + Xvfb(RHEL8/Rocky8 폴백). (`ultra-ui-qa`·`audit-web-page`·`play-qa`·`ultra-chain` 의존성)

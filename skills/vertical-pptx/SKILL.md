@@ -351,13 +351,13 @@ pptxgenjs 는 `fontFace` 하나면 되고, python-pptx 는 `a:ea`·`a:cs` 를 �
 | 도구 | 필요한 곳 | 없으면 |
 |---|---|---|
 | node (>= 16.7) | `verify_a4p.mjs` 전부 · `build_a4p.js` | 검증 자체가 불가능하다 |
-| pptxgenjs (>= 4) | `build_a4p.js` 빌드 경로 | exit 2 + `docs-setup` 안내 |
-| python 3.9+ 와 python-pptx | `build_a4p.py` | exit 2 + `docs-setup` 안내 |
+| pptxgenjs (>= 4) | `build_a4p.js` 빌드 경로 | exit 2 + `vertical-pptx-setup` 안내 |
+| python 3.9+ 와 python-pptx | `build_a4p.py` | exit 2 + `vertical-pptx-setup` 안내 |
 
 `verify_a4p.mjs` 는 node stdlib 만 쓴다. 외부 의존성이 0 이라 어디서든 판정만은 돌릴 수 있다.
 
 스크립트는 **의존성을 자동 설치하지 않는다.** exit 2 와 함께 사람이 읽고 따라 할 수 있는 안내를 내고 멈춘다.
-런타임 준비 절차는 `docs-setup` 스킬(`/banker:docs-setup`)에 있다.
+런타임 준비 절차는 `vertical-pptx-setup` 스킬(`/banker:vertical-pptx-setup`)에 있다.
 
 일회성으로 붙여 볼 때는 프로젝트 트리를 건드리지 않는 스크래치 설치를 쓴다.
 네트워크가 필요한 설치다. 먼저 `vertical-pptx-setup` 의 네트워크 확인을 돌리고, 닿지 않으면 설치하지 않고 "오프라인이라 설치하지 않음(필요한 것: pptxgenjs 또는 python-pptx)" 으로 알린다.

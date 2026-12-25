@@ -73,7 +73,7 @@ Claude Code는 `/banker:<이름>`, Codex는 `$banker-<이름>`(플러그인 설�
 | 워크플로 | 언제 쓰나 | 하는 일 |
 |---|---|---|
 | `ultra-interview` | 처음 프로젝트 아이디어를 구체화할 때 | 최신 정보를 반영한 소크라테스식 인터뷰 |
-| `ultra-init` | 프로젝트 기획이 충분히 구체적일 때 | 데모를 구현 |
+| `ultra-init` | 아이디어나 대략적인 요구만으로 끝까지 맡기고 싶을 때 | 한 번의 지시로 계획, 구현, QA 통과까지 자율 실행 |
 | `curation` | 질문에 답하기 어렵거나 의사결정이 어려울 때 | 합리적 선택지 제공 (`--perf` = 품질 우선, `--deep` = 확신 0.80 초과까지 추가 조사) |
 | `all-in-one` | 요건이 명확한 단계에서 | 계획 → 구현 → `ralph-qa` 검증 |
 | `ralph-qa` | 검증이 충분하지 않을 때 | 세션 모델로 띄운 독립 검토 에이전트 3개 이상의 합의 루프 (+ 플래그로 고른 CLI 좌석) |
@@ -203,7 +203,7 @@ USER_RESOURCES 가이드의 공통 요소를 OS별·런타임별(Claude Code/Cod
 
 | 스킬 | 설명 |
 |---|---|
-| `setup-node` | nvm + Node 22 (winget/nvm-windows) |
+| `setup-node` | nvm + 현재 Node LTS(22 이상. Windows 는 winget 이나 nvm-windows) |
 | `setup-python` | Python 3.11 + pipx + uv (PEP668) |
 | `setup-java` | JDK 21 + JAVA_HOME (Debian=Adoptium Temurin) |
 | `setup-lsp` | 언어별 LSP(vtsls·basedpyright·bash·jdtls·spring) + lsp-mcp 브리지 (node·python·java 의존) |
@@ -211,7 +211,7 @@ USER_RESOURCES 가이드의 공통 요소를 OS별·런타임별(Claude Code/Cod
 | `tune-tmux` | 설치된 tmux, psmux 의 설정 파일에 표지 블록을 넣고 빼서 마우스 드래그 복사(OS 클립보드)와 PageUp/PageDown 스크롤을 맞춤. 전체 화면 앱(Claude Code, Codex)의 키와 마우스는 빼앗지 않고 앱별 동작을 `status` 로 안내. 첫 원본 백업, `off` 는 블록만 뺌, `--reload` 로 떠 있는 서버에 반영. psmux 는 넣는 줄 0(기본값으로 되는 것: 마우스, set-clipboard, 휠 copy-mode, 전체 화면 앱 안 PageUp/PageDown, 드래그한 글의 Windows 클립보드 전달(psmux 3.3.8, 콘솔 입력으로 보낸 마우스로 확인). 확인 못 한 것: 물리 마우스와 Windows Terminal 에서의 드래그 복사. 안 되는 것: 앱 밖 PageUp 은 prefix 필요, PageDown 은 바닥에서 copy-mode 를 안 빠짐, `alternate_on` 이 늘 0 이라 앱 구분 불가). `on` 은 미확인, 안 됨 수를 보이고 옛 블록이 있으면 뺌 |
 | `setup-pwsh` | Windows PowerShell 7 환경(비-Windows no-op) |
 | `setup-mcp` | 공통 MCP 서버(context7·seq-thinking·filesystem·git·fetch) |
-| `setup-sandbox` | OS별 샌드박스(bubblewrap+userns / Seatbelt) + rust + git safe.directory |
+| `setup-sandbox` | OS별 샌드박스(Linux 는 bubblewrap+userns, macOS 는 Seatbelt, Windows 는 Codex 의 AppContainer. Claude Code 의 샌드박스는 Windows 에서 WSL2 안에서만 됨) + rust + git safe.directory |
 
 ### 스킬: 설치 (`/banker:setup` 가 호출)
 
@@ -222,7 +222,7 @@ USER_RESOURCES 가이드의 공통 요소를 OS별·런타임별(Claude Code/Cod
 | `setup-playwright` | Playwright + headless 브라우저 (RHEL8/Rocky8·non-root·no-conda 폴백) |
 | `setup-hud` | omc_hud 상태표시줄(래퍼 v4). 스킬에 든 파일로 오프라인 설치, 모든 OS 같은 명령, 설치 직후 렌더 확인. 0.35.0 까지의 이름은 `setup-omc-hud` |
 | `setup-insane-search` | insane-search 플러그인 설치 (Claude·Codex) |
-| `setup-stitch` | Stitch 디자인 MCP 프록시 등록(RockyLinux8 proxy) |
+| `setup-stitch` | Stitch 디자인 MCP 프록시 등록(macOS, Linux 는 프록시 스크립트, Windows 는 WSL2 권장) |
 | `docs-setup` | arch-diagram·pdf-vision-extract 의존성(pptx·pymupdf·plantuml) 설치 |
 | `setup-persona-feedback` | `persona-feedback-ui` 가 쓸 합성 페르소나 데이터(공개 데이터셋 국가판)와 브라우저를 확인하고 기본 국가판을 저장. 패키지와 토큰은 쓰지 않음 |
 | `vertical-pptx-setup` | vertical-pptx 의존성(pptxgenjs·python-pptx) + 시각 검증용 LibreOffice (OS·권한 적응형) |
@@ -338,7 +338,7 @@ banker uninstall        # 제거
 | `omc-patch` | 활성 OMC 버전의 `scripts/*.mjs` 와 `hooks/hooks.json` 수정(`.omcbak` 백업, `PostToolUse` 훅은 ralph 를 시작하는 `post-tool-verifier` 하나만 Skill 호출에 남기고 제거) + OMC 마켓플레이스 `origin` 을 `omc-pinned://` 로 고정(기록 `~/.claude/omc-local-patches/PINNED`, `revert` 로 원복). 헬퍼 자리 결함은 활성 폴더만 되돌린 뒤 다시 패치. project-memory 확인은 임시 폴더에서만 하고 끝나면 지움. 동의를 받은 패치만: DRM progress(`dist/hooks/ralph/progress.js`, `bridge/cli.cjs`, `skills/ralph/SKILL.md`, `.omcbak`), HUD payload 추정 끄기(상태표시줄이 불러오는 판의 `dist/hud/index.js`, `.omcbak`, 마켓플레이스 git 사본이면 고치지 않음), ctx 경고 훅 끄기(`scripts/context-guard-stop.mjs`, `scripts/post-tool-verifier.mjs`, 그 판에 있으면 `scripts/lib/pre-tool-enforcer-preflight.mjs`, `.omcbak-ctx`). 셋 다 `--revert` 로 되돌리고, 뒤의 둘은 적용한 판을 `~/.claude/omc-local-patches/<이름>.json` 에 기록 | — (Codex에서 실행해도 Claude Code 의 OMC 캐시만 다룸) |
 | `remains` | 설정 파일 미변경. `~/.config/banker/test-boxes.json` 은 읽기만 함(사용자가 만들거나, 사용자가 준 정보로 확인받고 만듦). 처음 접속하는 박스의 호스트 키가 `~/.ssh/known_hosts` 에 더해짐. 테스트박스에는 임시 폴더를 만들고 끝나면 지움(시간 초과나 중단 때는 시작한 프로세스를 먼저 끝냄, 못 지우면 결과에 표시) | 동일 |
 | `tune-tmux` | tmux, psmux 설정 파일(`~/.tmux.conf` 등)에 `# banker:tune-tmux:start` 표지 블록 1개(바이트가 바뀔 때만 첫 원본을 `<파일>.tune-tmux.bak` 에 백업·멱등, `off` 로 블록만 뺌). `--reload` 는 떠 있는 서버에 반영 | 동일. 설정 파일이 작업 폴더 밖이라 `on`, `off`, `--reload` 는 승인 요청 |
-| `motion-graphic-setup` | 설정 파일 미패치 (Node/ffmpeg 확보 + `npx hyperframes` 설치만) | 동일 (`config.toml` 미변경) |
+| `motion-graphic-setup` | 설정 파일 미패치 (Node/ffmpeg 확보 + `npx hyperframes` 설치만). 시스템에 ffmpeg 를 설치할 수 없으면 현재 프로젝트의 `node_modules` 에 `ffmpeg-static` 과 `@ffprobe-installer/ffprobe` 를 받음(`--no-save` 라 `package.json` 은 그대로) | 동일 (`config.toml` 미변경) |
 | `3d-intro-setup` | `settings.json` 미패치 — 크레덴셜을 untracked env 파일에 기록(`.env.3d-intro.local` 또는 `~/.config/banker/3d-intro/env`) | 동일 (`config.toml` 미변경) |
 | `setup-persona-feedback` | `settings.json` 미패치. `~/.config/banker/persona-feedback/source.json`(`XDG_CONFIG_HOME` 이 있으면 그 폴더)에 기본 국가판, 커밋, 원천을 저장하고, `import` 한 묶음은 옆의 `bundles/` 에 둠. `persona-feedback-ui` 도 처음 쓰는 국가를 여기에 더함 | 동일 (`config.toml` 미변경). 작업 폴더 밖 쓰기라 승인 요청, 거부되면 `persona-feedback-ui` 는 실행 폴더에 저장 |
 | `setup-bypass-permissions` | `permissions.defaultMode` = `bypassPermissions` (켜기 전 내용은 `settings.json.bypass-permissions.bak`, 되돌리기 기록은 `settings.json.bypass-permissions.json`, `off` 로 원복. 관리 정책, 설정 파일의 금지 키, root 계정이면 거부) | 대상 `codex` 면 `~/.codex/config.toml` 최상위의 `approval_policy` = `"never"`, `sandbox_mode` = `"danger-full-access"` (켜기 전 원본 `config.toml.bypass-permissions.bak`, 되돌리기 기록 `config.toml.bypass-permissions.json`, `off` 로 원복. 조직 정책이 막으면 거부). 대상 `claude` 면 Codex 에서 실행해도 Claude Code 설정을 바꿈 |
@@ -350,7 +350,7 @@ banker uninstall        # 제거
 - Claude Code (마켓플레이스 경로): 스킬이 `/banker:*` 로 동작.
 - 또는 Node.js ≥ 16.7 (npm 전역 설치 경로): `banker` CLI 제공.
 - 일부 스킬은 별도 의존성이 필요하며 `/banker:setup` 으로 설치합니다. 의존성이 없으면 각 스킬이 실행 전에 설치부터 안내합니다.
-  - `all-in-one`, `ultra-chain`, `ultra-init`, `/banker:front-qa`: oh-my-claudecode(OMC) 5 와 같은 버전대의 `omc` CLI(`ralph` 가 `omc ralph verify` 를 부르므로 4.x CLI 로는 멈춤). Codex에서는 계획 단계에 OMX(`$ralplan`)가 필요하고, 구현 단계는 banker 의 Codex 전용 `ralph` 라 OMX 가 필요 없습니다. 마지막 QA 의 `ralph-qa` 는 banker 에 들어 있습니다.
+  - `all-in-one`, `ultra-chain`, `ultra-init`, `visual-ralph`, `/banker:front-qa`: oh-my-claudecode(OMC) 5 와 같은 버전대의 `omc` CLI(`ralph` 가 `omc ralph verify` 를 부르므로 4.x CLI 로는 멈춤). Codex에서는 계획 단계에 OMX(`$ralplan`)가 필요하고(`visual-ralph` 는 계획 단계가 없음), 구현 단계는 banker 의 Codex 전용 `ralph` 라 OMX 가 필요 없습니다. 마지막 QA 의 `ralph-qa` 는 banker 에 들어 있습니다.
   - `ralph`(Codex 전용): git 저장소. 기록은 저장소 밖 게이트 폴더에 두므로 `workspace-write` 샌드박스에서는 실행기 호출에 승인이 필요할 수 있습니다.
   - `audit-web-page`, `play-qa`, `ultra-ui-qa`: playwright. `3d-intro-build` 의 독립 검증(`verify-intro.mjs`)도 Node 용 playwright 패키지와 Chromium 을 씁니다(`npm i -g playwright && npx playwright install chromium`). Safari 와 Firefox 로도 재려면 `webkit`, `firefox` 도 받습니다.
   - `single-mockup`: 녹화 변환과 빌드, 정적 검사는 Node 16.7 이상만으로 됩니다(npm 의존 없음). 브라우저 검사와 원본 비교에는 Node 용 playwright 패키지와 Chromium 이 필요하고, 없으면 "브라우저 검사 안 함" 으로 알립니다. 입력은 서비스의 정적 빌드 결과(HTML, JS, CSS)이고, 여러 청크로 나뉜 빌드는 단일 청크로 다시 빌드해야 합니다.
@@ -360,6 +360,8 @@ banker uninstall        # 제거
   - `remains`: 테스트박스를 쓰려면 이 머신에 `ssh`, `scp`, `git`, 박스에 `tar` 와 시험에 필요한 런타임(예: Node)이 있어야 하고, SSH 키로 암호 없이 접속돼야 합니다.
   - `ultra-chain`: 위 OMC(Codex 는 OMX), 웹 조사 수단, 시각 검토의 캡처에는 Node 용 playwright 패키지와 Chromium, OS 시험에는 `remains` 와 같은 테스트박스 조건.
   - `persona-feedback-ui`, `setup-persona-feedback`: Node 22 이상(말레이시아판은 22.15 이상, 프록시 환경 변수를 쓰는 PC 는 22.21 이상이나 24 이상)과 Chromium 계열 브라우저(Chrome, Edge, Chromium, Playwright 의 Chromium). 인물 자료는 Hugging Face 의 공개 데이터셋이나 `HF_ENDPOINT` 로 지정한 사내 미러에서 읽습니다. 닿지 않으면 스킬에 든 한국판 3,000명이나, 네트워크 되는 PC 에서 `export` 로 만들어 `import` 한 묶음을 씁니다.
+  - `presentation-graphic-gen`: Node 22 이상과 Chromium 계열 브라우저(Chrome, Edge, Chromium). 그보다 낮은 Node 에서는 필요한 판을 알리고 끝납니다.
+  - `motion-graphic-setup`, `motion-graphic-make`: Node 22 이상과 `ffmpeg`, `ffprobe`, hyperframes 가 화면을 찍을 Chromium.
   - `build-testbox`: Node 18 이상. 브라우저 칸의 Playwright(전역 설치. 저장소 의존성 아님)와 컨테이너 칸의 docker 또는 podman 은 선택이며, 없으면 그 칸은 `unverified` 와 사유로 끝납니다. macOS 칸은 지원하지 않습니다(`--os macos` 는 안내를 내고 끝남).
   - `init-dir`: 만든 틀(서비스 시작, 정지 스크립트와 시험 실행기)은 대상 프로젝트에 Node 18 이상이 필요합니다.
   - `/graceful-pause`: Claude Code 2.1.289 이상(mod). 그보다 오래된 Claude Code 는 명령을 등록하지 않고 한 줄로 알립니다. Codex 는 스킬 `$banker-graceful-pause` 입니다(0.144.5 에서 확인).
@@ -571,12 +573,13 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 | 개발환경·LSP | rustup | 각 프로젝트 | `setup-sandbox` |
 | 미디어·영상 | hyperframes (HeyGen) | Apache-2.0 | `motion-graphic-setup`·`motion-graphic-make` |
 | 미디어·영상 | ffmpeg | LGPL-2.1+/GPL | `motion-graphic-setup`·`motion-graphic-make`·`3d-intro-setup`·`3d-intro-build` |
+| 미디어·영상 | ffmpeg-static, @ffprobe-installer/ffprobe(시스템 ffmpeg 를 설치할 수 없을 때만 받음) | 각 프로젝트 | `motion-graphic-setup` |
 
 **연동·참조 (외부 프레임워크·서비스·브랜드, banker 는 재배포하지 않음)**
 
 | 분류 | 항목 | 라이선스 | 사용/설치 스킬 |
 |---|---|---|---|
-| 프레임워크 | oh-my-claudecode(OMC)·oh-my-codex(OMX), by [Yeachan-Heo](https://github.com/Yeachan-Heo) | MIT | `all-in-one`·`ultra-chain`·`ultra-init`·`/banker:front-qa`·`setup-omc`·`ultraqa`(OMX ultraqa 를 본뜸, `skills/ultraqa/NOTICE.md`) |
+| 프레임워크 | oh-my-claudecode(OMC)·oh-my-codex(OMX), by [Yeachan-Heo](https://github.com/Yeachan-Heo) | MIT | `all-in-one`·`ultra-chain`·`ultra-init`·`visual-ralph`·`/banker:front-qa`·`setup-omc`·`ultraqa`(OMX ultraqa 를 본뜸, `skills/ultraqa/NOTICE.md`) |
 | 플러그인 | insane-search (© fivetaku, [fivetaku/gptaku_plugins](https://github.com/fivetaku/gptaku_plugins)) | MIT | `setup-insane-search` |
 | 팀 아키텍처 팩토리 | revfactory/harness (© Minho Hwang, [revfactory/harness](https://github.com/revfactory/harness)) · Codex 포트 SaehwanPark/meta-harness | Apache-2.0 | `setup-harness-factory`(설치·구성만 안내) |
 | 데이터셋(실행할 때 받음. 한국판 3,000명은 포함) | [NVIDIA Nemotron-Personas](https://huggingface.co/nvidia) 국가판 13개 | CC BY 4.0 | `setup-persona-feedback`·`persona-feedback-ui` |

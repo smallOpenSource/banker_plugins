@@ -1412,9 +1412,36 @@ test('U12 the builder maps a schema violation to 3 and a missing pptxgenjs to 2'
     env: { ...process.env, NODE_PATH: '', HOME: empty, USERPROFILE: empty, npm_config_prefix: empty },
   });
   assert.equal(r.status, 2, `expected exit 2, got ${r.status}. stdout: ${r.stdout} stderr: ${r.stderr}`);
-  assert.match(r.stdout, /docs-setup/, 'exit 2 goes to stdout because it is instructions, not a stack trace');
+  assert.match(r.stdout, /\/banker:vertical-pptx-setup/, 'exit 2 goes to stdout because it is instructions, not a stack trace');
   assert.match(r.stdout, /npm i pptxgenjs/);
   assert.equal(fs.existsSync(tmp('u12-env.pptx')), false, 'a failed environment check writes nothing');
+});
+
+// U12b: both messages of the python builder send the reader to the same setup skill. Up to 0.35.0 they named docs-setup,
+// which prepares arch-diagram and pdf-vision-extract.
+const PY_GUIDE_PROBE = String.raw`
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import build_a4p as b
+missing = b.pptx_missing_message('probe')
+b.MIN_PYTHON = (99, 0)
+try:
+    b.load_pptx()
+    old = ''
+except b.EnvError as e:
+    old = str(e)
+print(json.dumps([missing, old]))
+`;
+
+test('U12b the python builder names vertical-pptx-setup when python-pptx is missing and when python is too old', (t) => {
+  if (!pythonModule.ok) {
+    if (process.env.A4P_REQUIRE_BUILDERS === '1') assert.fail(`${pythonModule.reason} (A4P_REQUIRE_BUILDERS=1)`);
+    t.skip(pythonModule.reason);
+    return;
+  }
+  const r = spawnSync(pythonModule.bin, ['-B', '-c', PY_GUIDE_PROBE, HERE], { encoding: 'utf8', cwd: TMP });
+  assert.equal(r.status, 0, r.stderr);
+  for (const text of JSON.parse(r.stdout.trim().split('\n').pop())) assert.match(text, /\/banker:vertical-pptx-setup/);
 });
 
 // ===========================================================================

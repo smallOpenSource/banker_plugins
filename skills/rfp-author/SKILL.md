@@ -28,11 +28,11 @@ description: "소프트웨어 외주 제안요청서(RFP)를 작성. 한국 공�
 ## 번들 구성
 | 파일 | 내용 | 신뢰도 |
 |---|---|---|
-| [references/korean-rfp-framework.md](references/korean-rfp-framework.md) | 요구사항 15유형 + 7항목 작성표 + 평가 80/20 + 목차 + 법적근거 | primary 검증 |
+| [references/korean-rfp-framework.md](references/korean-rfp-framework.md) | 요구사항 15유형 + 7항목 작성표 + 공공 입찰 배점(80/20) + 목차 + 법적근거 | primary 검증 |
 | [references/compliance-and-ai-llm.md](references/compliance-and-ai-llm.md) | 금융규제(전금감14의2/FSI CSP/위탁규정) + NIST AI 600-1 12위험 + 국제 계약절 | 한국·NIST primary / 국제계약 template+법무 |
 | [references/this-project-scope.md](references/this-project-scope.md) | 프로젝트별 과업내용/산출물/기술요구(SFR/PER/ECR/INR/DAR/SER/COR…) 채우는 **빈 템플릿** | 프로젝트 SoT로 채움 |
 | [references/research-provenance.md](references/research-provenance.md) | 출처·confidence·**반증 항목**·caveat·**OPEN 항목** | 추적성 백본 |
-| [references/vendor-rfp-structure.md](references/vendor-rfp-structure.md) | ★**요건 발의형 벤더 RFP 10절 구조** + 간이배점 + 물량 명시 + 노출 게이트 | 실증 레시피 |
+| [references/vendor-rfp-structure.md](references/vendor-rfp-structure.md) | ★**요건 발의형 벤더 RFP 10절 구조** + 직발주 간이배점(40/30/20/10) + 물량 명시 + 노출 게이트 | 실증 레시피 |
 | [templates/rfp-skeleton.md](templates/rfp-skeleton.md) | 채울 수 있는 10절 제안요청서 + 7항목표 + 평가표 + 마일스톤 | 템플릿 |
 | [scripts/md2docx.py](scripts/md2docx.py) | md→docx 변환(한국어 폰트·고정폭 표·페이지번호). pandoc/soffice 부재 환경용 → python-docx | 도구 |
 
@@ -41,10 +41,10 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
 
 0. **전문가 작업 방식 조사** — `lfm` 을 두 분야로 부른다(`--no-questions`). ① 과업의 분야(그 종류의 시스템을 잘 만드는 그룹이 어떤 단계, 산출물, 품질 기준, 검수로 일하는지) ② 소프트웨어 외주 발주와 제안 평가(공공 SW 사업 관리 지침을 내는 기관, 조달 기관 등). 결과는 `references/expert-practices.md` 에 내부 추적용으로 둔다. ①의 계획 적용 항목은 기능, 기술, 보안, 비기능 요건과 산출물, 검수 기준 후보가 되고, ②는 평가 기준, 마일스톤, 검수 절차 후보가 된다. 2단계 합의에서 `M-n` 마다 적용, 조정, 제외를 정한다. 벤더 발송본에는 그룹 이름, 출처, `lfm` 이라는 말을 넣지 않는다(노출 게이트). "웹 조사 불가" 면 그 사실을 `references/expert-practices.md` 에 적고 진행한다.
 1. **과업내용 추출** — 현 코드/spec → 요구사항. `research`(OMC 5 에서 삭제된 `deep-dive` 의 대체) 또는 agent `feature-dev:code-explorer` 로 화면·API·데이터·외부연계를 SFR/INR/DAR로 도출 → `references/this-project-scope.md` 채움(file:LINE 동반). 디자인은 PDF/이미지 추출 도구로 `<DesignRef(page-section)>` 형태 인용키 추출.
-2. **구조·범위·배점 합의** — `ralplan --deliberate`로 RFP 구조·15유형 범위·평가 정성/정량 배점을 Planner→Architect→Critic 합의(Planner는 SoT word-for-word 인용 의무). broad/risky 결정만. `references/expert-practices.md` 의 `M-n` 마다 판정(적용, 조정, 제외)과 이유를 합의에 포함한다.
+2. **구조·범위·배점 합의** — `ralplan --deliberate`로 RFP 구조·15유형 범위·평가 정성/정량 배점을 Planner→Architect→Critic 합의(Planner는 SoT word-for-word 인용 의무). broad/risky 결정만. 배점표는 발주 방식으로 하나만 고른다: 직발주(기본 모드)는 간이배점(기술 40, 보안 30, 일정·사업관리·수행인력 20, 가격 10. vendor-rfp-structure §2), 공공 입찰은 기술 80, 가격 20(korean-rfp-framework §3). 두 표를 섞지 않는다. `references/expert-practices.md` 의 `M-n` 마다 판정(적용, 조정, 제외)과 이유를 합의에 포함한다.
 3. **섹션 병렬 작성** — 5+ 섹션이면 `team`(워커별 절 담당), 소규모는 agent `oh-my-claudecode:writer`. 각 절은 `templates/rfp-skeleton.md`를 채우고 `references/`를 인용.
 4. **미검증 보강** — OPEN 항목(특히 망분리/PIPA/보안성심의/secure-coding)은 `autoresearch`/`deep-research` 또는 agent `document-specialist`로 **추가 리서치 후** SER에 반영. 미보강 시 〈OPEN〉 유지.
-5. **검수(별도 lane)** — agent `oh-my-claudecode:critic` 또는 `verify`로 ① 반증 항목 미혼입 ② currency(2020 진흥법) ③ 인용 추적성 ④ 기밀 누출 0 ⑤ 배점 합(80+20 또는 채택 배점) 검증.
+5. **검수(별도 lane)** — agent `oh-my-claudecode:critic` 또는 `verify`로 ① 반증 항목 미혼입 ② currency(2020 진흥법) ③ 인용 추적성 ④ 기밀 누출 0 ⑤ 배점표가 발주 방식과 맞고(직발주는 간이배점, 공공 입찰은 80+20) 합이 100 인지 검증.
 6. **산출물 변환** — 아래 §산출물.
 
 | 작업 | 권장 도구 |

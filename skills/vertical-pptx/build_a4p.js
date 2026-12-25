@@ -669,7 +669,7 @@ function pptxgenMissingMessage() {
     'pptxgenjs 를 찾지 못했다. 이 스킬은 의존성을 자동 설치하지 않는다.',
     '',
     '  설치:  npm i pptxgenjs   (프로젝트) 또는  npm i -g pptxgenjs   (전역)',
-    '  안내:  docs-setup 스킬이 이 스킬의 런타임 준비 절차를 담고 있다 (/banker:docs-setup).',
+    '  안내:  vertical-pptx-setup 스킬이 이 스킬의 런타임 준비 절차를 담고 있다 (/banker:vertical-pptx-setup).',
     '  대안:  pptxgenjs 를 설치할 수 없는 환경이면 build_a4p.py (python-pptx) 를 쓴다.',
     '',
     `  찾아본 곳: ${moduleSearchPaths().join(', ') || '(없음)'}`,

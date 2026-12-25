@@ -758,7 +758,7 @@ def pptx_missing_message(reason):
             "",
             "  설치:  python -m pip install python-pptx",
             "         (전역 설치가 막힌 환경이면 --target <dir> 로 받고 PYTHONPATH 에 그 경로를 넣는다)",
-            "  안내:  docs-setup 스킬이 이 스킬의 런타임 준비 절차를 담고 있다 (/banker:docs-setup).",
+            "  안내:  vertical-pptx-setup 스킬이 이 스킬의 런타임 준비 절차를 담고 있다 (/banker:vertical-pptx-setup).",
             "  대안:  node 를 쓸 수 있으면 build_a4p.js (pptxgenjs) 로 같은 deck JSON 을 빌드한다.",
             "         검증기 verify_a4p.mjs 는 node 전용이라 검증 경로는 어느 쪽이든 node 를 요구한다.",
             "",
@@ -779,7 +779,7 @@ def load_pptx():
             "python {0}.{1} 이상이 필요하다 (실행 중인 인터프리터: {2} — python {3}.{4}.{5}).\n"
             "  이 파일은 셰방에 의존하지 않는다. 쓸 인터프리터를 직접 지정해 부른다:\n"
             "    /path/to/python{0}.{1}+ build_a4p.py --in deck.json --out out.pptx\n"
-            "  안내: docs-setup 스킬 (/banker:docs-setup).".format(
+            "  안내: vertical-pptx-setup 스킬 (/banker:vertical-pptx-setup).".format(
                 MIN_PYTHON[0],
                 MIN_PYTHON[1],
                 sys.executable or "(알 수 없음)",
