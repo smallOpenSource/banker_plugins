@@ -29,7 +29,7 @@
   - 이미 설치한 상태표시줄은 그대로 동작한다.
   - `banker setup --codex` 는 옛 이름의 폴더를 지우고 `이름 바뀜:` 으로 알린다. Codex 의 `[[skills.config]]` 로 옛 이름을 꺼 두었으면 새 이름으로 다시 적어야 한다.
   - 바뀐 스킬 알림은 옛 이름을 쓰던 사용자에게도 나온다.
-- Codex: 훅이 실행하는 파일이 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `8be7adcb8980` 에서 `469397796847` 로 바뀌었다.
+- Codex: 훅이 실행하는 파일이 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `8be7adcb8980` 에서 `79b5c4d7f868` 로 바뀌었다.
 - `setup-hud`: Claude Code 새 판 안내(`claude2.1.354→2.1.358`)와 OMC 갱신 안내를 상태표시줄에 보이지 않는다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
 - `motion-graphic-setup`: 시스템에 ffmpeg 를 설치할 수 없을 때의 npm 폴백이 `@ffprobe-installer/ffprobe` 도 받는다. **새로 받는 꾸러미다.** 지금까지는 `ffmpeg-static` 만 받았는데 거기에는 ffprobe 가 없어 hyperframes 의 `render` 가 `FFprobe not found` 로 끝났다. 둘 다 현재 프로젝트의 `node_modules` 에만 받고, `--no-save` 라 `package.json` 은 바뀌지 않는다.
   - 실행 파일은 hyperframes 가 실제로 읽는 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로 준다. 전에 안내한 `FFMPEG_PATH` 는 hyperframes 가 읽지 않는다.
@@ -51,6 +51,8 @@
 
 ### Fixed
 - `setup-hud`: 상태표시줄의 계정이 지금 로그인한 계정이 아니라 `.claude.json` 에 먼저 적힌 예전 계정으로 나오던 것. 이제 `oauthAccount` 의 이메일만 쓰고, 모르면 비운다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
+- Windows 에서 계정 이름이나 폴더 이름에 한글처럼 영문이 아닌 글자가 있으면 `banker setup --codex`, `banker uninstall` 과 여러 스킬이 오류 글 없이 도중에 끝나던 것. `banker setup --codex` 는 스킬을 하나도 설치하지 못했다. Node 23, 24.0~24.13.0, 25.0~25.3 의 결함이고, 이제 그 판에서도 끝까지 돈다.
+  - 이미 설치한 상태표시줄에는 `payload-mon on` 을 다시 실행하면 적용된다. `init-dir` 로 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
 - `setup-hud`: 설치하는 동안 다른 프로그램이 `settings.json` 에 쓴 변경을 잃던 것. 이제 `statusLine` 만 바꾼다. 그사이 파일이 깨졌거나 없어졌거나 비었으면 쓰지 않고 까닭을 알린 뒤 종료 2 로 끝난다.
 - `banker setup`: GitHub 별을 누르는 동안 Ctrl-C 를 누르면 텔레메트리 고지와 `done.` 없이 끝나던 것. 이제 `Ctrl-C 로 멈춤` 을 알리고 나머지를 마친다. Windows 에서도 바로 멈춘다.
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
