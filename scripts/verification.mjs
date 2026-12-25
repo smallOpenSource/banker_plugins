@@ -2,13 +2,14 @@
 // 구성요소마다 실제로 돌려 본 근거가 verification.md 에 있는지 본다. 릴리스 게이트가 부른다(RELEASING.md 7번).
 //   node scripts/verification.mjs [저장소 폴더]    TAP 을 냄. 종료 0 모두 있음, 1 근거 없는 구성요소가 있음, 2 볼 수 없음
 // 구성요소의 이름은 저장소의 경로다: skills/<이름>, codex/{skills,command-skills,renamed-skills}/<이름>, commands/<파일>, hooks/<파일>,
-// codex/hooks.json, .claude-plugin, .codex-plugin, bin.
+// codex/hooks.json, codex/manifest.json, .claude-plugin, .codex-plugin, bin. 글만 담은 문서(codex/transform-matrix.md)는 돌려 볼 것이 없어 넣지 않는다.
 // 근거의 커밋 뒤에 그 경로의 배포되는 파일이 바뀌었으면(커밋 전 변경도) 근거가 없는 것으로 본다. 시험 파일의 변경은 보지 않는다.
+// 훅은 import 로 불러 쓰는 파일(bin/lib 등)이 바뀌어도 그렇게 본다.
 // 지원하는 OS 마다 근거가 있어야 하고, 시험 파일이 없는 스킬, 명령, 매니페스트는 지원하는 런타임마다 세션으로 돌린 근거가 있어야 한다.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TABLE = "scripts/verification.md";
@@ -35,7 +36,7 @@ export function components(repo) {
   const skills = all.filter((s) => s.type === "skill").map((s) => `${s.target === "codex-only" ? "codex/skills" : "skills"}/${s.name}`);
   const commands = all.filter((s) => s.type === "command").flatMap((s) => [`commands/${s.name}.md`, `codex/command-skills/${s.name}`]);
   const found = ["commands", "hooks", "codex/skills", "codex/command-skills", "codex/renamed-skills"].flatMap((d) => list(repo, d));
-  const whole = ["codex/hooks.json", ".claude-plugin", ".codex-plugin"].filter((p) => existsSync(join(repo, p)));
+  const whole = ["codex/hooks.json", "codex/manifest.json", ".claude-plugin", ".codex-plugin"].filter((p) => existsSync(join(repo, p)));
   return [...new Set(["bin", ...skills, ...commands, ...found, ...whole])].filter((p) => !TEST_FILE.test(p)).sort();
 }
 
@@ -55,9 +56,20 @@ export function readTables(repo) {
   return tables;
 }
 
+const IMPORT = /\b(?:from|import|(?:import|require)\s*\()\s*["'](\.{1,2}\/[^"']+)["']/g;
+/** 훅과, 그 훅이 import 를 따라가며 불러 쓰는 파일. 지금 없는 파일도 넣는다(지운 것도 바뀐 것). */
+function loadedBy(repo, id, seen = new Set()) {
+  if (seen.has(id)) return seen;
+  seen.add(id);
+  const text = existsSync(join(repo, id)) ? readFileSync(join(repo, id), "utf8") : "";
+  for (const [, path] of text.matchAll(IMPORT)) loadedBy(repo, posix.join(posix.dirname(id), path), seen);
+  return seen;
+}
+
 function changedSince(repo, commit, id) {
-  const diff = git(repo, ["diff", "--name-only", "-z", commit, "--", id]);
-  const fresh = git(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--", id]);
+  const paths = id.startsWith("hooks/") ? [...loadedBy(repo, id)] : [id];
+  const diff = git(repo, ["diff", "--name-only", "-z", commit, "--", ...paths]);
+  const fresh = git(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths]);
   if (!diff.ok || !fresh.ok) throw new Error(`git 이 ${id} 의 변경을 답하지 못함`);
   return `${diff.out}${fresh.out}`.split("\0").filter((f) => f && !TEST_FILE.test(f));
 }
@@ -95,9 +107,9 @@ function rowProblem(repo, row) {
   return cellProblem(row, COLUMNS, [[3, isOs], [4, (v) => RUNTIME.test(v)]]) || commitProblem(repo, row.id, commit) || recordProblem(repo, row.cells[5], commit);
 }
 
-/** 스킬, 명령, 매니페스트를 부르는 런타임. 훅과 bin 은 스크립트로 돌린 것으로 충분해 빈 목록이다. */
+/** 스킬, 명령, 플러그인 매니페스트를 부르는 런타임. 훅과 bin, bin 이 읽는 codex/manifest.json 은 스크립트로 돌린 것으로 충분해 빈 목록이다. */
 function sessionsOf(id, claudeOnly) {
-  if (id === "bin" || id === "codex/hooks.json" || id.startsWith("hooks/")) return [];
+  if (["bin", "codex/hooks.json", "codex/manifest.json"].includes(id) || id.startsWith("hooks/")) return [];
   if (id === ".codex-plugin" || id.startsWith("codex/")) return ["Codex"];
   return id === ".claude-plugin" || id.startsWith("commands/") || claudeOnly.includes(id) ? ["Claude Code"] : SESSIONS;
 }

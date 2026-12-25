@@ -16,13 +16,13 @@ after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDel
 
 const HEAD = "| 구성요소 | 무엇을 | 커밋 | OS | 런타임 | 기록 |\n|---|---|---|---|---|---|\n";
 const PARTIAL = "\n| 구성요소 | 지원 OS | 지원 런타임 | 까닭 |\n|---|---|---|---|\n";
-const ALL = [".claude-plugin", ".codex-plugin", "bin", "codex/command-skills/setup", "codex/hooks.json", "codex/renamed-skills/wbs", "codex/skills/ralph", "commands/progress.md", "commands/setup.md", "hooks/notify.mjs", "skills/only-claude", "skills/wbs"];
+const ALL = [".claude-plugin", ".codex-plugin", "bin", "codex/command-skills/setup", "codex/hooks.json", "codex/manifest.json", "codex/renamed-skills/wbs", "codex/skills/ralph", "commands/progress.md", "commands/setup.md", "hooks/notify.mjs", "skills/only-claude", "skills/wbs"];
 const FILES = {
   "codex/manifest.json": JSON.stringify({ surfaces: [
     { name: "wbs", type: "skill", target: "both" }, { name: "only-claude", type: "skill", target: "claude-only" },
     { name: "ralph", type: "skill", target: "codex-only" }, { name: "setup", type: "command", target: "both" },
   ] }),
-  "bin/banker.js": "1\n", "commands/setup.md": "1\n", "commands/progress.md": "1\n", "hooks/notify.mjs": "1\n", "hooks/notify.test.mjs": "1\n",
+  "bin/banker.js": "1\n", "bin/lib/names.mjs": "1\n", "commands/setup.md": "1\n", "commands/progress.md": "1\n", "hooks/notify.mjs": "1\n", "hooks/notify.test.mjs": "1\n",
   "codex/hooks.json": "{}\n", "codex/renamed-skills/wbs/SKILL.md": "1\n", ".claude-plugin/plugin.json": "{}\n", ".codex-plugin/plugin.json": "{}\n", "work/logs/a.log": "TAP\n",
   "codex/skills/ralph/SKILL.md": "1\n", "codex/command-skills/setup/SKILL.md": "1\n",
   "skills/wbs/SKILL.md": "1\n", "skills/wbs/scripts/wbs.test.mjs": "1\n", "skills/only-claude/SKILL.md": "1\n",
@@ -92,13 +92,32 @@ test("아직 추적하지 않는 새 파일과 지운 파일도 바뀐 것으로
   assert.deepEqual(run(dir).bad.map((l) => l.split(": ")[1]), ["codex/skills/ralph", "skills/only-claude"]);
 });
 
-test("Codex 훅 목록, 이름을 바꾼 스킬, 두 매니페스트도 봄: 바뀌거나 표에 없으면 실패", () => {
-  for (const [id, file] of [["codex/hooks.json", "codex/hooks.json"], ["codex/renamed-skills/wbs", "codex/renamed-skills/wbs/SKILL.md"], [".claude-plugin", ".claude-plugin/plugin.json"], [".codex-plugin", ".codex-plugin/plugin.json"]]) {
+test("Codex 훅 목록과 스킬 목록, 이름을 바꾼 스킬, 두 매니페스트도 봄: 바뀌거나 표에 없으면 실패", () => {
+  for (const [id, file] of [["codex/hooks.json", "codex/hooks.json"], ["codex/manifest.json", "codex/manifest.json"], ["codex/renamed-skills/wbs", "codex/renamed-skills/wbs/SKILL.md"], [".claude-plugin", ".claude-plugin/plugin.json"], [".codex-plugin", ".codex-plugin/plugin.json"]]) {
     const { dir, commit } = repo();
-    put(dir, file, "2\n");
+    put(dir, file, `${FILES[file]}\n`);
     assert.deepEqual(run(dir).bad, [`검증 근거: ${id}: ${commit} 뒤에 바뀜(${file})`]);
     assert.deepEqual(run(repo({ [id]: () => "" }).dir).bad, [`검증 근거: ${id}: 표에 없음`]);
   }
+});
+
+test("훅이 import 로 불러 쓰는 파일이 바뀌거나 없어져도 그 훅의 근거는 낡은 것", () => {
+  const { dir } = repo();
+  // 바뀐 것은 불러 쓰는 파일뿐이게, import 를 넣은 훅을 커밋하고 표의 커밋을 거기에 맞춘다
+  put(dir, "hooks/notify.mjs", 'import { a } from "./a.mjs";\n');
+  put(dir, "hooks/a.mjs", 'import * as names from "../bin/lib/names.mjs";\nexport const a = names;\n');
+  put(dir, "hooks/other.cjs", 'const names = import("../bin/lib/names.mjs");\n');
+  const table = readFileSync(join(dir, "scripts/verification.md"), "utf8"), row = table.split("\n").find((l) => l.startsWith("| hooks/notify.mjs |"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "u");
+  const commit = git(dir, "rev-parse", "--short", "HEAD"), rows = ["hooks/a.mjs", "hooks/other.cjs"].map((id) => `${row.replace("hooks/notify.mjs", id)}\n`).join("");
+  put(dir, "scripts/verification.md", (table + rows).replace(/\| [0-9a-f]{7,} \|/g, `| ${commit} |`));
+  assert.deepEqual(run(dir).bad, []);
+  put(dir, "bin/lib/names.mjs", "2\n");
+  const old = ["bin", "hooks/a.mjs", "hooks/notify.mjs", "hooks/other.cjs"].map((id) => `검증 근거: ${id}: ${commit} 뒤에 바뀜(bin/lib/names.mjs)`);
+  assert.deepEqual(run(dir).bad, old);
+  rmSync(join(dir, "bin/lib/names.mjs"));
+  assert.deepEqual(run(dir).bad, old);
 });
 
 /** skills/wbs 줄의 i 번째 칸만 바꾼 저장소의 결과. */
@@ -123,8 +142,8 @@ test("지원하는 OS 가 빠지면 그 이름을 보이며 실패하고, 줄을
 test("시험 파일이 없는 스킬, 명령, 매니페스트는 지원하는 런타임의 세션 근거가 있어야 하고, 있는 스킬은 이름만 알림", () => {
   const node = (c, good) => good.replace("Claude Code 2.1.312, Codex 0.179.0, ", "");
   const missing = (id) => (/런타임\((.*)\)$/.exec(run(repo({ [id]: node }).dir).bad[0] || "") || [])[1];
-  assert.deepEqual(["skills/only-claude", "commands/setup.md", ".claude-plugin", "codex/skills/ralph", "codex/renamed-skills/wbs", ".codex-plugin", "hooks/notify.mjs", "codex/hooks.json", "bin"].map(missing),
-    ["Claude Code", "Claude Code", "Claude Code", "Codex", "Codex", "Codex", undefined, undefined, undefined]);
+  assert.deepEqual(["skills/only-claude", "commands/setup.md", ".claude-plugin", "codex/skills/ralph", "codex/renamed-skills/wbs", ".codex-plugin", "hooks/notify.mjs", "codex/hooks.json", "codex/manifest.json", "bin"].map(missing),
+    ["Claude Code", "Claude Code", "Claude Code", "Codex", "Codex", "Codex", undefined, undefined, undefined, undefined]);
   const tested = run(repo({ "skills/wbs": node }).dir);
   assert.equal(tested.rc, 0, tested.text);
   assert.match(tested.text, /^# 시험 실행기로만 돌림\(세션 근거 없음\): skills\/wbs\(Claude Code, Codex\)$/m);
