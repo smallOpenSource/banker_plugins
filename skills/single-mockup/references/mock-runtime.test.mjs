@@ -719,8 +719,9 @@ test("원문 안전: 인라인 script 를 깨는 글자와 ES2018 이후 문법 
   assert.ok(!/\.\.\.[A-Za-z_$]/.test(SRC.replace(/\/\*[\s\S]*?\*\//g, "")));
   // 런타임은 단일 HTML 마다 그대로 들어가므로 크기를 막아 둠. 파일은 나누지 않음(빌드가 블록 하나로 넣음).
   // 80000 에서 올림: srcdoc 틀 안의 주소와 이동, XHR 의 XML 문서, 조각 이동을 고치는 데 약 6,000자가 듦.
-  // 88000 에서 올림: 조각만 다른 주소로 보내는 POST form 과 @supports 조건 안의 image-set 을 고치는 데 약 300자가 듦
-  assert.ok(SRC.length <= 89000, String(SRC.length));
+  // 88000 에서 올림: 조각만 다른 주소로 보내는 POST form 과 @supports 조건 안의 image-set 을 고치는 데 약 300자가 듦.
+  // 89000 에서 올림: file:// 의 새 문서에 sessionStorage 가 빈 채로나 옛 값으로 열리는 것을 막고, 그래도 덜 오면 되돌리는 데(carrySession) 약 5,600자가 듦
+  assert.ok(SRC.length <= 95500, String(SRC.length));
 });
 
 // ---------- 저장소 미리 채우기 ----------
@@ -886,6 +887,27 @@ test("재조회: 늦추는 동안이나 부르기 전에 abort 하면 AbortError
   x.send();
   await nap(1100);
   assert.deepStrictEqual(got.map((g) => /alpha/.test(g)), [true]);
+});
+
+test("상태 글: fetch 와 XHR 이 녹화한 statusText 를 줌. 칸이 없는 옛 응답 표는 200 만 OK, latin1 밖 글자도 던지지 않음", async () => {
+  const seq = (path_, status, statusText) => ({ method: "GET", path: path_, query: "", seq: [Object.assign({ status, headers: {}, body: "x", enc: "utf8" }, statusText === undefined ? {} : { statusText })] });
+  const mock = { apiPrefixes: ["/api"], routes: [seq("/api/none", 404, "Not Found"), seq("/api/h2", 200, ""), seq("/api/own", 409, "Busy\nnow"), seq("/api/ko", 500, "실패"), seq("/api/old", 200), seq("/api/old404", 404)] };
+  const { win } = setup({ mock, keepRoutes: true });
+  const want = { "/api/none": "Not Found", "/api/h2": "", "/api/own": "Busy now", "/api/ko": Buffer.from("실패").toString("latin1"), "/api/old": "OK", "/api/old404": "",
+    "data/items.json": "OK", "https://t.example.test/api/no": "Not Found" };
+  for (const [url, text_] of Object.entries(want)) {
+    const res = await win.fetch(url);
+    assert.deepStrictEqual([res.statusText, res.clone().statusText], [text_, text_], url);
+    const x = new win.XMLHttpRequest();
+    x.open("GET", url, false);
+    assert.strictEqual(x.statusText, "", url + " 보내기 전");
+    x.send();
+    assert.deepStrictEqual([x.status, x.statusText], [res.status, text_], url);
+  }
+  const gone = new win.XMLHttpRequest();
+  gone.open("GET", "/api/none");
+  gone.abort();
+  assert.strictEqual(gone.statusText, "");
 });
 
 // ---------- 페이지를 지키는 주소 ----------

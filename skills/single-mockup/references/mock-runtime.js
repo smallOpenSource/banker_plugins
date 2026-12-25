@@ -62,6 +62,7 @@
 
    ==== 지금 페이지 ====
    주소의 __mp, 없으면 sessionStorage 의 "__mp:기록 열쇠"(navigation.currentEntry.key), 그것도 없으면 진입 페이지.
+   file: 에서는 떠날 때 sessionStorage 의 사본을 window.name 에 남기고, 다음 문서에 덜 왔으면 되돌림(carrySession).
    진입이 아닌 페이지에서 query 를 바꾸는 이동, form 제출, pushState, replaceState 의 주소에 __mp 를 붙임.
 
    ==== 공개 window.__mock ====
@@ -103,6 +104,9 @@
   var E2 = '\uE002';
   var VBASE = 'http://v/';
   var PAGE_PARAM = '__mp';
+  var CARRY = PAGE_PARAM + ':session';
+  var REREADS = 5;
+  var REAL_CLOCK = PAGE_PARAM + ':clock';
   var SKIP_URL = /^\s*(#|blob:|data:|javascript:|mailto:|tel:|about:)/i;
   var PASS_REQ = /^\s*(blob:|data:|about:)/i;
   var MIME = {
@@ -828,12 +832,12 @@
   function takeAnswer(st, ans, method) {
     if (ans.type === 'vfs') {
       st.stats.vfsHits++;
-      return { status: 200, headers: { 'content-type': mimeOf(ans.path) }, body: hasFile(st, ans.path) ? fileBody(st, ans.path) : pageSource(st, ans.path) };
+      return { status: 200, statusText: 'OK', headers: { 'content-type': mimeOf(ans.path) }, body: hasFile(st, ans.path) ? fileBody(st, ans.path) : pageSource(st, ans.path) };
     }
     if (ans.type === 'route') return takeRoute(st, ans);
     if (ans.kind === 'file') recordFileMiss(st, ans.url, method);
     else record(st, st.misses, ans.kind, method, ans.url);
-    return { status: st.missStatus, headers: {}, body: '' };
+    return { status: st.missStatus, statusText: st.missStatus === 404 ? 'Not Found' : '', headers: {}, body: '' };
   }
   // 응답 머리의 값을 브라우저가 받는 글로. latin1 밖 글자는 UTF-8 바이트를 한 글자씩, 제어 글자는 빈칸
   function wireHeader(value) {
@@ -841,6 +845,8 @@
     if (!/[^\x00-\xff]/.test(s)) return s;
     return Array.prototype.map.call(new TextEncoder().encode(s), function (b) { return String.fromCharCode(b); }).join('');
   }
+  // 녹화한 상태 글. 그 칸이 없는 옛 응답 표면 200 만 OK. 검사 도구의 원본 서버도 함께 씀
+  function statusTextOf(e) { return e.statusText === undefined ? (e.status === undefined || e.status === 200 ? 'OK' : '') : wireHeader(e.statusText); }
   function wireHeaders(headers) {
     var out = {};
     Object.keys(headers || {}).forEach(function (h) { out[h] = wireHeader(headers[h]); });
@@ -856,7 +862,7 @@
     if (over) st.stats.seqWraps++;
     var e = r.seq[Math.min(n, r.seq.length - 1)] || {};
     var body = e.enc === 'base64' ? b64bytes(st.win, e.body || '') : (e.body || '');
-    return { status: e.status === undefined ? 200 : e.status, headers: wireHeaders(e.headers), body: body, pace: paceOf(st, k, over) };
+    return { status: e.status === undefined ? 200 : e.status, statusText: statusTextOf(e), headers: wireHeaders(e.headers), body: body, pace: paceOf(st, k, over) };
   }
   // 답의 때 {delay, calls}. 앞 답이 끝난 뒤의 첫 호출만 재호출로 셈. 함께 나간 병렬 호출은 세지 않음
   function paceOf(st, k, over) {
@@ -898,7 +904,7 @@
   function makeResponse(win, spec, url) {
     var s = spec.status;
     var nullBody = s === 101 || s === 204 || s === 205 || s === 304;
-    var res = new win.Response(nullBody ? null : spec.body, { status: s < 200 || s > 599 ? 200 : s, headers: spec.headers });
+    var res = new win.Response(nullBody ? null : spec.body, { status: s < 200 || s > 599 ? 200 : s, statusText: spec.statusText, headers: spec.headers });
     return withUrl(win, res, stripHash(url));
   }
   // 만든 Response 의 url 은 빈 글이라 복제본에도 줌. 고정하면 Response 를 Proxy 로 감싸는 앱이 던짐
@@ -937,7 +943,7 @@
     var status = f.spec ? f.spec.status : 0;
     if (name === 'readyState') return f.state;
     if (name === 'status') return ready ? status : 0;
-    if (name === 'statusText') return ready && status === 200 ? 'OK' : '';
+    if (name === 'statusText') return ready && f.spec ? f.spec.statusText : '';
     return ready ? stripHash(f.ans.url) : '';
   }
   // response 는 responseType 에 맞춰. 끝나기 전에는 빈 값
@@ -1424,13 +1430,17 @@
     var own = [st.home, st.dir + 'srcdoc'].filter(function (h) { return stripQuery(s) === h; })[0];
     return own ? st.fileUrl + s.slice(own.length) : s;
   }
-  // 단일 파일 안 이동의 실제 주소. 지금 페이지의 조각만 다르면 지금 주소에 조각만 바꿈(__mp 가 붙고 빠진 차이로 새로 읽지 않음)
-  function ownMove(st, x) {
+  // 빈 query 가 붙은 주소인지. a.html?#x 는 a.html#x 와 다른 주소. __mp 가 있으면 ?&__mp= 꼴로 적어 둠
+  function isBareQuery(tail) { return /^\?(&|#|$)/.test(tail); }
+  // 단일 파일 안 이동의 실제 주소. 지금 페이지의 조각만 다르면 지금 주소에 조각만 바꿈(__mp 가 붙고 빠진 차이로 새로 읽지 않음).
+  // bare 는 앱이 간 주소의 query 가 빈 것(보낼 칸이 없는 GET form 등). 원본처럼 새로 읽음
+  function ownMove(st, x, bare) {
     var u = tryUrl(inFile(st, x));
     if (!u || !isOwnUrl(st, u.href)) return x;
     var here = st.win.location;
-    var tail = tailOf(u);
-    if (tail.indexOf('#') < 0 || pageFromLocation(u.search, st.cfg) !== st.pagePath || stripPageParam(u.search) !== stripPageParam(here.search)) return st.home + tail;
+    var tail = bare && hasPageParam(u.search) ? '?&' + tailOf(u).slice(1) : tailOf(u);
+    var same = pageFromLocation(u.search, st.cfg) === st.pagePath && stripPageParam(u.search) === stripPageParam(here.search);
+    if (tail.indexOf('#') < 0 || !same || isBareQuery(tail) !== isBareQuery(tailOf(here))) return st.home + tail;
     return stripHash(here.href) + tail.slice(tail.indexOf('#'));
   }
   // POST form 은 조각만 다른 주소로 보내도 원본처럼 새로 읽음
@@ -1451,7 +1461,7 @@
       var url = inFile(st, e.destination.url);
       var how = upper(e.navigationType);
       var n = navUrl(st, how, url);
-      var m = ownMove(st, n);
+      var m = ownMove(st, n, /^[^#]*\?#/.test(url));
       if (m === e.destination.url) return;
       if (!e.cancelable) { record(st, st.misses, 'nav', how, url, { cancelable: false }); return; }
       e.preventDefault();
@@ -1557,6 +1567,117 @@
       if (hasPageParam(win.location.search)) win.sessionStorage.removeItem(k); else p = win.sessionStorage.getItem(k);
     } catch (e) { p = null; }
     return p !== null && hasOwn(cfg.pages, p) ? p : pageFromLocation(win.location.search, cfg);
+  }
+  // file:// 로 연 Chromium 은 앱이 값을 적고 바로 옮기면 다음 문서에 sessionStorage 를 가끔 빈 채로나 옛 값으로 엶(http 원본에서는 안 남).
+  // 떠날 때 둘을 남기고 다음 문서가 앱보다 먼저 걷음. 모두 떠난 때를 적어, 바로 앞 문서가 남긴 것만 씀.
+  // 검사의 --clock 은 문서마다 시계를 되돌리므로 바꾸기 전의 시계를 REAL_CLOCK 에 [연 때, 지금] 으로 남겨 줌
+  // - sessionStorage 에 표시: 있으면 앱이 떠나며(pagehide, visibilitychange, unload) 적거나 비운 것까지 다 온 것
+  // - window.name 에 사본: beforeunload 때의 값. 앱이 옮긴 때는 늘 닿음. Chromium 156 은 pagehide 에서 적은 이름을 한 문서 늦게 줌
+  // localStorage 는 다른 탭과 함께 쓰므로 여기서 열지 않음(storage 처리기를 붙이는 것도 엶). 열면 그때의 값이 굳어, 앱이 시작할 때까지
+  // (큰 파일은 0.3초쯤) 다른 탭이 적은 값을 앱의 첫 읽기가 못 봄. 되돌리면 다른 탭의 새 값을 덮음
+  function takeName(win) {
+    if (win.name.indexOf(CARRY) !== 0) return null;
+    var kept = JSON.parse(win.name.slice(CARRY.length));
+    win.name = kept.name;
+    return kept;
+  }
+  function takeKey(store) {
+    var v = store.getItem(CARRY);
+    if (v !== null) store.removeItem(CARRY);
+    return JSON.parse(v);
+  }
+  // 이 문서를 연 이동의 종류. 검사의 --clock 은 performance 의 기록을 비우므로 뒤에 봄
+  function openedBy(win) {
+    var act = win.navigation && win.navigation.activation;
+    return act ? act.navigationType : (win.performance.getEntriesByType('navigation')[0] || {}).type;
+  }
+  // 바로 앞 문서가 이 파일의 것인지. 새로 고침은 늘 그러함. activation 이 없는 Chromium 102, 109 는 기록에 이 파일의 다른 문서가 있는지로 가림
+  function followsOwn(win) {
+    var here = stripQuery(win.location.href);
+    var nav = win.navigation;
+    var before = !nav ? [] : nav.activation ? [nav.activation.from] : nav.entries().filter(function (e) { return e.key !== nav.currentEntry.key; });
+    return openedBy(win) === 'reload' || before.some(function (e) { return !!e && stripQuery(e.url || '') === here; });
+  }
+  // 다시 읽은 수와 사본(pass)은 history.state 에 둠. 다시 읽은 문서에 늘 돌아오고, window.name 은 안 주는 브라우저가 있음
+  function reread(win, pass) {
+    var state = { app: win.history.state };
+    state[CARRY] = pass;
+    try { win.history.replaceState(state, ''); } catch (e) { return false; }
+    win.location.reload();
+    return true;
+  }
+  // 다시 읽은 문서면 남긴 pass. 앱의 history.state 를 되돌림
+  function takeReread(win, now) {
+    var state = win.history.state;
+    if (!state || !hasOwn(state, CARRY)) return null;
+    win.history.replaceState(state.app, '');
+    // 다시 읽는 도중에 떠났다가 돌아온 문서의 사본은 옛것
+    return openedBy(win) === 'reload' ? state[CARRY] : { since: now(), tries: REREADS };
+  }
+  // 앞 문서가 남긴 것을 걷음. came 은 sessionStorage 가 다 왔는지, items 는 되돌릴 사본
+  function takeCarried(win, opened, now) {
+    var named = takeName(win);
+    var again = takeReread(win, now) || { since: opened - 15, tries: 0 }; // beforeunload 는 이동을 시작한 때보다 조금 앞섬
+    var since = again.since;
+    var fresh = function (kept) { return !!kept && kept.at >= since; };
+    // 바로 앞 문서의 beforeunload 보다 먼저 남긴 표시는 두 문서 앞의 것. 연달아 옮기면 그것도 15ms 안에 듦
+    if (fresh(named)) since = named.at;
+    var items = again.items || (fresh(named) ? named.items : null);
+    return { since: since, tries: again.tries + 1, came: fresh(takeKey(win.sessionStorage)), items: items };
+  }
+  // 안 온 sessionStorage 를 사본으로 되돌림. 먼저 다시 읽고 true 를 줌. 사본이 왔으면 한 번,
+  // 안 왔으면(바쁠 때 주소 창이나 새로 고침으로 옮기면 가끔) REREADS 번까지
+  function restoreSession(win, opened, now) {
+    var pass = takeCarried(win, opened, now);
+    if (pass.came) return false;
+    if (pass.tries <= (pass.items ? 1 : REREADS) && followsOwn(win) && reread(win, pass)) return true;
+    if (!pass.items) return false;
+    var store = win.sessionStorage;
+    Object.keys(store).forEach(function (k) { if (!hasOwn(pass.items, k)) store.removeItem(k); });
+    Object.keys(pass.items).forEach(function (k) { store.setItem(k, pass.items[k]); });
+    return false;
+  }
+  function tryIt(fn) {
+    return function (e) { try { fn(e); } catch (x) { /* 저장소가 막히거나 가득 찬 문서 */ } };
+  }
+  function carrySession(win) {
+    // Chromium 에서만 남
+    if (win.location.protocol !== 'file:' || !/Chrome\//.test(win.navigator.userAgent)) return;
+    // 브라우저가 문서 전환을 다 처리하기 전에 저장소를 열면 그 문서는 끝까지 빈 저장소를 받고, 적은 값은 다른 탭과 다음 문서에 안 감.
+    // 이 호출은 브라우저의 답을 기다리므로 그 뒤에는 처리가 끝나 있음. 시간만 기다려서는 바쁠 때 모자람
+    win.URL.revokeObjectURL(win.URL.createObjectURL(new win.Blob([])));
+    if (win.parent !== win) return;
+    var clock = win[REAL_CLOCK] || [win.performance.timeOrigin, win.Date.now];
+    delete win[REAL_CLOCK];
+    try { if (restoreSession(win, clock[0], clock[1])) return true; } catch (e) { /* 저장소가 막힌 문서 */ }
+    watchLeaving(win, clock[1]);
+  }
+  function watchLeaving(win, now) {
+    var takeBack = tryIt(function () { takeName(win); });
+    var nameIt = tryIt(function () {
+      takeName(win);
+      win.name = CARRY + JSON.stringify({ at: now(), items: Object.assign({}, win.sessionStorage), name: win.name });
+      win.setTimeout(takeBack, 5000); // 앱이나 사용자가 떠나기를 그만둔 때
+    });
+    var markIt = tryIt(function () { win.sessionStorage.setItem(CARRY, JSON.stringify({ at: now() })); });
+    win.addEventListener('beforeunload', nameIt);
+    // 앱이 beforeunload 에서 적은 것까지 담도록, 앱이 옮길 때마다 그 처리기들의 뒤로 다시 붙임
+    if (win.navigation) win.navigation.addEventListener('navigate', function () {
+      win.removeEventListener('beforeunload', nameIt);
+      win.addEventListener('beforeunload', nameIt);
+    });
+    // 떠날 때는 pagehide, visibilitychange, unload 의 차례로 옴. 앱의 처리기가 적거나 비운 뒤에 다시 남기도록 뒤의 둘은 pagehide 에서 붙임.
+    // 되살아나면 뗌(unload 처리기는 뒤로 가기 캐시를 막음)
+    var ends = ['visibilitychange', 'unload'];
+    win.addEventListener('pagehide', function () {
+      markIt();
+      ends.forEach(function (n) { win.addEventListener(n, markIt); });
+    });
+    win.addEventListener('pageshow', tryIt(function () {
+      ends.forEach(function (n) { win.removeEventListener(n, markIt); });
+      takeName(win);
+      takeKey(win.sessionStorage);
+    }));
   }
   // 뒤로 가기 캐시 복원. 기본은 그대로 둠(원본 MPA 와 같은 복원). options.bfcache=reload 면 다시 읽음
   function watchPageshow(st) {
@@ -1904,6 +2025,7 @@
     });
   }
   function boot(win, pub) {
+    if (carrySession(win)) return;
     var st = stateFromDocument(win);
     seedStorage(st);
     var html = prepareDocument(st);
@@ -1933,7 +2055,7 @@
     pageFromLocation: pageFromLocation, pageLink: pageLink, virtualPageUrl: virtualPageUrl,
     classifyMiss: classifyMiss, apiPrefixesOf: apiPrefixesOf, makeClock: makeClock,
     routeTable: routeTable, lookupRoute: lookupRoute, mapWritten: mapWritten,
-    wireHeader: wireHeader, mapCssTokens: mapCssTokens, mapCssUrls: mapCssUrls, mapSrcset: mapSrcset, arrangeBlocks: arrangeBlocks,
+    wireHeader: wireHeader, statusTextOf: statusTextOf, mapCssTokens: mapCssTokens, mapCssUrls: mapCssUrls, mapSrcset: mapSrcset, arrangeBlocks: arrangeBlocks,
     createState: createState, seedStorage: seedStorage, installNet: installNet,
     mapUrl: mapUrl, mapCss: mapCss, asset: asset, mapNav: mapNav, patchOpen: patchOpen, patchNavigate: patchNavigate
   };

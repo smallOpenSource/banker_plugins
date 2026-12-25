@@ -28,6 +28,8 @@
 - 관문 3 판정
   - 0 이 아니면 `browser.lists.apiMissesNotAllowed` 의 주소마다 녹화를 보충하거나 `--allow` 파일에 사유를 적음
   - 면제한 조회(`browser.allowed` 의 `api`)는 받는 팀 안내 7절 "실패로 보이는 조회" 에 옮김
+  - 녹화가 모자라도 원본 폴더판이 같은 응답 표로 답해 화면 비교는 통과함. `<비교>` 의 `recording.gaps` 와 `recording.pagesNotRecorded` 가 빈 목록이거나 줄마다 장부 사유가 있어야 통과([report.md](report.md) 8절)
+  - 단일 파일의 첫 화면이 2단계에서 남긴 실제 서비스의 첫 화면과 같은 상태인지 사람이 견준 결과를 장부에 적음
   - 근사 답은 `browser.nearestHits`(수)와 `browser.lists.nearest`(목록)를 기록하고 안내의 근사 목록에 옮김
   - `browser.origFailedRequests` 는 참고 값. 기준으로 쓰지 않음
 - 관문 5 판정

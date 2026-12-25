@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -44,7 +45,7 @@ const optionsIn = (text) => text.match(/(?<![\w-])--[a-z][a-z-]*/g) || [];
 
 test('문서 속 옵션이 모두 도구의 --help 에 있음', () => {
   // 도구의 옵션이 아닌 것: 다른 스킬과 프로그램의 옵션, CSS 변수
-  const other = new Set(['--gates', '--test', '--test-reporter', '--base-href', '--brand', '--mock-asset-', '--mock-asset-img-bg-svg']);
+  const other = new Set(['--gates', '--test', '--test-reporter', '--configuration', '--brand', '--mock-asset-', '--mock-asset-img-bg-svg']);
   const known = new Set(TOOLS.flatMap((t) => [...helps[t]]));
   eachLine((line, at) => optionsIn(line).forEach((o) => assert.ok(known.has(o) || other.has(o), at + ' 모르는 옵션 ' + o)));
   // 도구 이름과 함께 적은 명령은 그 도구의 옵션만
@@ -214,6 +215,49 @@ test('빌드 경고, 실패 이름, 이동 시험, 정해진 보고 항목이 �
   ['timeout', 'error', 'path', 'blank'].forEach((r) => assert.strictEqual(rows(report, '`reason` `' + r + '`').length, 1, r));
   ['apiMissesNotAllowed', 'storageMissesNotAllowed', 'excluded', 'side', 'editDetail.reason']
     .forEach((x) => assert.ok(report.includes('`' + x + '`'), x));
+});
+
+test('녹화 안내: playwright 가 첫째 길이고 개발자 도구는 옮기기 전마다 저장. 메뉴 이름은 지금 것', () => {
+  const guide = step(2);
+  const lines = guide.split('\n');
+  const at = (part) => lines.findIndex((l) => l.startsWith('| ' + part));
+  assert.ok(at('playwright(첫째)') > 0 && at('playwright(첫째)') < at('개발자 도구('), '순서');
+  assert.match(lines[at('playwright(첫째)')], /recordHar: \{ path: "rec\.har", content: "embed" \}/);
+  assert.match(lines[at('개발자 도구(')], /"Export HAR \(sanitized\)".*바뀌기 직전마다.*`rec-1\.har`, `rec-2\.har`/);
+  assert.match(guide, /"Export HAR \(with sensitive data\)"/);
+  // 견줄 첫 화면을 2단계에서 남기고 5단계와 관문 3이 씀
+  [guide, step(5)].forEach((text) => assert.ok(text.includes('live-first.png')));
+  assert.match(DOCS['gates.md'], /실제 서비스의 첫 화면/);
+});
+
+test('모자란 녹화의 종류마다 report.md 8절에 뜻과 할 일이 있고, 2단계와 5단계와 관문이 그 항목을 봄', () => {
+  const texts = read('har-to-mock.mjs').split('const GAP_TEXT = {')[1].split('\n};')[0];
+  const kinds = [...texts.matchAll(/^  (\w+): "/gm)].map((m) => m[1]);
+  assert.strictEqual(kinds.length, 6);
+  const table = section(DOCS['report.md'], '## 8. ').split('\n').map((l) => (l.match(/^\| `(\w+)` \|/) || [])[1]).filter(Boolean);
+  assert.deepStrictEqual(table.slice().sort(), kinds.sort());
+  ['`bodyDropped.count`', '`eventStreams.count`', '`recording.gaps`', '`recording.documents`'].forEach((name) => assert.strictEqual(rows(step(2), name).length, 1, name));
+  [step(5), DOCS['gates.md']].forEach((text) => ['recording.gaps', 'recording.pagesNotRecorded'].forEach((name) => assert.ok(text.includes(name), name)));
+});
+
+test('실시간 연결로 진행하는 화면은 "쓰지 않음" 표와 1단계에서 먼저 알리고, limits.md 의 srcdoc 줄은 2절과 7절이 같음', () => {
+  assert.ok(DOCS['SKILL.md'].split('\n').some((l) => /^\| 핵심 동작이 실시간 연결\(SSE, WebSocket\)/.test(l)));
+  assert.match(step(1), /`EventSource`, `WebSocket`/);
+  ['## 2. ', '## 7. '].forEach((n) => {
+    const line = section(DOCS['limits.md'], n).split('\n').find((l) => l.includes('srcdoc') && l.includes('Firefox'));
+    assert.ok(line && line.includes('주소 오류 화면'), n);
+  });
+  assert.match(section(DOCS['limits.md'], '## 4. '), /응답 표가 첫 녹화부터 다시 답함/);
+  // 개발자 도구의 HAR 에는 열려 있는 연결이 없어 eventStreams 가 0 이어도 실시간 연결이 있을 수 있음
+  assert.match(rows(step(2), '`eventStreams.count`')[0], /0 이어도/);
+  assert.match(section(DOCS['limits.md'], '## 4. '), /개발자 도구의 HAR 에는 열려 있는 연결이 없음/);
+});
+
+test('서비스 워커가 있는 앱: 도구가 뺀 요청의 이름이 report.md 8절에 있고, limits.md 4절에 file:// 에서의 동작이 있음', () => {
+  assert.ok(read('har-to-mock.mjs').includes('table.skipped.serviceWorker'));
+  assert.match(section(DOCS['report.md'], '## 8. '), /`skipped\.serviceWorker`/);
+  assert.match(section(DOCS['limits.md'], '## 4. '), /서비스 워커/);
+  assert.ok(DOCS['plan-template.md'].includes('recording.gaps'));
 });
 
 test('둘 폴더의 조건: 안내 틀의 여는 법과 limits.md 의 얕은 폴더 한계가 어긋나지 않음', () => {
@@ -388,4 +432,383 @@ test('응답 표가 없는 길의 3, 5단계 명령도 데모 정적 사이트�
   d.run(compare, QUICK);
   const b = d.json('compare.json').browser;
   assert.deepStrictEqual([b.failed, b.editProbe, Date.parse(b.clock)], [[], 'changed', Date.parse('2026-01-05T09:00:00+09:00')]);
+});
+
+// ---------- bundlers.md 의 조각과 명령을 그대로 돌림 ----------
+// 번들러는 설치하지 않음. 가짜 패키지로 조각이 번들러에 넘기는 값과 쓰는 자리를 봄. 진짜 번들러로 확인한 판은 bundlers.md 2절
+
+const BUNDLERS = DOCS['bundlers.md'];
+// 첫 주석 줄이 이름인 js 조각
+function snippet(name) {
+  const found = blocks(BUNDLERS, 'js').filter((b) => b.startsWith('// ' + name));
+  assert.strictEqual(found.length, 1, '조각 ' + name);
+  return found[0];
+}
+// 이름에서 글로 적은 파일들을 만듦
+function writeTree(dir, files) {
+  Object.entries(files).forEach(([name, text]) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  });
+}
+// 링크를 따라가지 않은 파일과 링크 목록
+function tree(dir, base) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    const name = path.relative(base || dir, p).split(path.sep).join('/');
+    if (e.isDirectory()) return [name + '/'].concat(tree(p, base || dir));
+    return [name + (e.isSymbolicLink() ? ' 링크' : ' ' + fs.readFileSync(p, 'utf8'))];
+  }).sort();
+}
+// bundlers.md 의 절에 적힌 명령을 셸로 돌림
+function runDoc(command, values) {
+  return spawnSync(fill(command.trimEnd(), values), { shell: true, encoding: 'utf8', timeout: 60000, env: shellEnv() });
+}
+const COPY = blocks(section(BUNDLERS, '## 9. '), 'bash');
+function copyRig(t) {
+  const work = path.join(workDir(t), '작업 폴더');
+  const from = path.join(path.dirname(work), '원본 소스');
+  fs.mkdirSync(work);
+  writeTree(work, { 'copy-src.mjs': snippet('copy-src.mjs') });
+  writeTree(from, { 'src/a.js': 'a', '.git/HEAD': 'h', 'shared/s.js': 's', 'packages/app/p.js': 'p',
+    'node_modules/pkg/index.js': 'pkg', 'node_modules/@s/p/index.js': 'sp', 'node_modules/.bin/tool': 'tool',
+    'node_modules/.cache/old': 'c', 'node_modules/.vite/old': 'v', 'node_modules/.tmp/old': 't', 'node_modules/.package-lock.json': '{}',
+    'packages/app/node_modules/dep/index.js': 'dep', 'packages/app/node_modules/.cache/old': 'c' });
+  return { from, to: path.join(work, 'src'), values: { '<작업 폴더>': work, '<소스>': from } };
+}
+
+test('bundlers.md 9절: 사본에서 캐시와 생성 파일을 써도 원본이 그대로', (t) => {
+  const { from, to, values } = copyRig(t);
+  const link = (target, name) => fs.symlinkSync(target, path.join(from, name), 'junction');
+  link(path.join(from, 'shared'), 'src/linked');
+  link(from, 'src/up');
+  link(path.join(from, '없는 폴더'), 'src/broken');
+  link(path.join(from, '없는 패키지'), 'node_modules/gone');
+  const before = tree(from);
+  const r = runDoc(COPY[0], values);
+  assert.strictEqual(r.status, 0, r.stderr);
+  ['up', 'broken'].forEach((n) => assert.ok(r.stdout.includes('복사 안 함: ' + path.join(from, 'src', n)), r.stdout));
+  // 빌드 도구가 쓰는 자리
+  writeTree(to, { 'node_modules/.cache/new': '1', 'node_modules/.cache/old': '1', 'node_modules/.vite/new': '1', 'node_modules/.vite-temp/new': '1',
+    'node_modules/.tmp/new': '1', 'packages/app/node_modules/.cache/new': '1', 'src/linked/gen.js': '1', 'src/a.js': '1' });
+  assert.deepStrictEqual(tree(from), before);
+  const text = (name) => fs.readFileSync(path.join(to, name), 'utf8');
+  assert.deepStrictEqual(['node_modules/pkg/index.js', 'node_modules/@s/p/index.js', 'node_modules/.bin/tool', 'packages/app/node_modules/dep/index.js',
+    'src/linked/s.js', 'packages/app/p.js'].map(text), ['pkg', 'sp', 'tool', 'dep', 's', 'p']);
+  assert.ok(fs.lstatSync(path.join(to, 'node_modules/pkg')).isSymbolicLink());
+  assert.ok(!fs.existsSync(path.join(to, '.git')));
+});
+
+test('bundlers.md 9절: copy 는 node_modules 도 복사해 패키지 안에 써도 원본이 그대로', (t) => {
+  const { from, to, values } = copyRig(t);
+  const before = tree(from);
+  const r = runDoc(COPY[1], values);
+  assert.strictEqual(r.status, 0, r.stderr);
+  writeTree(to, { 'node_modules/pkg/index.js': '1', 'node_modules/@s/p/new': '1', 'node_modules/.bin/new': '1', 'packages/app/node_modules/dep/index.js': '1' });
+  assert.deepStrictEqual(tree(from), before);
+});
+
+test('bundlers.md 9절: 사본이 소스 안이어도 끝나고, 있는 사본은 종료 1. node_modules 없는 소스는 copy 로만 됨', (t) => {
+  const { from, values } = copyRig(t);
+  const inner = path.join(from, 'work');
+  fs.mkdirSync(inner);
+  fs.copyFileSync(path.join(values['<작업 폴더>'], 'copy-src.mjs'), path.join(inner, 'copy-src.mjs'));
+  const at = Object.assign({}, values, { '<작업 폴더>': inner });
+  assert.strictEqual(runDoc(COPY[0], at).status, 0);
+  assert.ok(fs.existsSync(path.join(inner, 'src/src/a.js')) && !fs.existsSync(path.join(inner, 'src/work/src')));
+  assert.strictEqual(runDoc(COPY[0], at).status, 1);
+  fs.rmSync(path.join(from, 'node_modules'), { recursive: true });
+  const r = runDoc(COPY[0], values);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /원본에 node_modules 가 없음/);
+  assert.ok(!fs.existsSync(path.join(values['<작업 폴더>'], 'src')));
+  assert.strictEqual(runDoc(COPY[1], values).status, 0);
+  assert.ok(fs.existsSync(path.join(values['<작업 폴더>'], 'src/src/a.js')));
+});
+
+// 여러 패키지를 묶은 저장소. target(링크 자리, 가리키는 폴더)이 링크에 적을 글. Windows 의 junction 은 늘 절대 경로가 됨
+function workspaceRig(t, target) {
+  const { from, to, values } = copyRig(t);
+  const link = (name, dir) => {
+    const [at, real] = [path.join(from, name), path.join(from, dir)];
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.symlinkSync(target(at, real), at, 'junction');
+  };
+  // tool.js 는 자기 폴더에 gen.js 를 만듦
+  writeTree(from, { 'packages/ui/package.json': '{"name":"@org/ui","main":"i.js"}', 'packages/ui/i.js': 'ORIG', 'packages/app/package.json': '{}',
+    'packages/ui/tool.js': 'require("fs").writeFileSync(require("path").join(__dirname, "gen.js"), "1");',
+    'node_modules/@org/real/index.js': 'real', 'node_modules/.store/ext@1/node_modules/ext/index.js': 'ext' });
+  link('node_modules/@org/ui', 'packages/ui');
+  link('node_modules/ui', 'packages/ui');
+  link('packages/app/node_modules/@org/ui', 'packages/ui');
+  link('packages/app/node_modules/ext', 'node_modules/.store/ext@1/node_modules/ext');
+  // .bin: npm 은 Windows 에서 상대 경로를 부르는 파일을, 다른 OS 에서 링크를 둠
+  const bin = path.join(from, 'node_modules/.bin/ui-tool');
+  if (process.platform === 'win32') fs.writeFileSync(bin, 'require("../@org/ui/tool.js");');
+  else fs.symlinkSync(target(bin, path.join(from, 'packages/ui/tool.js')), bin);
+  return { from, to, values };
+}
+const LINK_TEXT = { '상대 링크': (at, real) => path.relative(path.dirname(at), real), '절대 링크': (at, real) => real };
+const UI_SPOTS = ['node_modules/@org/ui', 'node_modules/ui', 'packages/app/node_modules/@org/ui'];
+
+Object.entries(LINK_TEXT).forEach(([kind, target]) => ['링크', 'copy'].forEach((way, i) => {
+  test('bundlers.md 9절: 묶은 저장소(' + kind + ', ' + way + ' 방식)의 옆 패키지는 사본에서 읽고, 거기에 써도 원본이 그대로', (t) => {
+    const { from, to, values } = workspaceRig(t, target);
+    const before = tree(from);
+    const r = runDoc(COPY[i], values);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /소스 밖/);
+    const [real, home] = [(name) => fs.realpathSync(path.join(to, name)), fs.realpathSync(to)];
+    UI_SPOTS.forEach((name) => assert.strictEqual(real(name), path.join(home, 'packages', 'ui'), name));
+    // 옆 패키지를 고치면 앱이 읽는 자리에 보임
+    fs.writeFileSync(path.join(to, 'packages/ui/i.js'), 'EDITED');
+    const used = createRequire(path.join(to, 'packages/app/p.js')).resolve('@org/ui');
+    assert.strictEqual(fs.readFileSync(used, 'utf8'), 'EDITED');
+    // 받아 온 패키지가 부르는 옆 패키지는 copy 에서만 사본. 링크 방식은 원본(문서의 안내)
+    const outer = createRequire(path.join(real('node_modules/pkg'), 'index.js')).resolve('@org/ui');
+    assert.strictEqual(fs.readFileSync(outer, 'utf8'), way === 'copy' ? 'EDITED' : 'ORIG');
+    // 링크를 지나서 쓰기, .bin 의 도구가 자기 패키지에 쓰기, @ 폴더에 새 패키지 쓰기
+    UI_SPOTS.forEach((name, n) => fs.writeFileSync(path.join(to, name, 'new' + n), '1'));
+    const run = spawnSync(process.execPath, [path.join(to, 'node_modules/.bin/ui-tool')], { encoding: 'utf8' });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert.ok(fs.existsSync(path.join(to, 'packages/ui/gen.js')));
+    writeTree(to, { 'node_modules/@org/new/index.js': '1', 'node_modules/.bin/new': '1' });
+    const ext = 'packages/app/node_modules/ext/index.js';
+    assert.deepStrictEqual([ext, 'node_modules/@org/real/index.js'].map((name) => fs.readFileSync(path.join(to, name), 'utf8')), ['ext', 'real']);
+    if (way === 'copy') writeTree(to, { [ext]: '1', 'node_modules/@org/real/index.js': '1' });
+    assert.deepStrictEqual(tree(from), before);
+  });
+}));
+
+test('bundlers.md 9절: 패키지 하나만 소스로 주면 옆 패키지가 소스 밖이라고 알림. node_modules 가 밖을 가리키는 링크여도 copy 는 원본에 쓰지 않음', (t) => {
+  const { from, values } = workspaceRig(t, LINK_TEXT['상대 링크']);
+  const app = path.join(from, 'packages/app');
+  const r = runDoc(COPY[0], { ...values, '<소스>': app });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['소스 밖을 가리킴: ' + path.join(app, 'node_modules', '@org', 'ui')]);
+  // 다른 폴더의 node_modules 를 링크한 소스
+  const two = path.join(path.dirname(from), '둘째 소스');
+  writeTree(two, { 'a.js': 'a' });
+  fs.symlinkSync(path.join(from, 'node_modules/.store/ext@1/node_modules'), path.join(two, 'node_modules'), 'junction');
+  fs.symlinkSync(path.join(from, 'node_modules/.store/ext@1/node_modules/ext'), path.join(from, 'node_modules/.store/ext@1/node_modules/again'), 'junction');
+  const before = tree(from);
+  const to = path.join(values['<작업 폴더>'], 'two', 'src');
+  const c = runDoc(COPY[1].replace('"<작업 폴더>/src"', '"' + to + '"'), { ...values, '<소스>': two });
+  assert.strictEqual(c.status, 0, c.stderr);
+  assert.strictEqual(c.stdout, '');
+  writeTree(to, { 'node_modules/again/index.js': '1' });
+  assert.strictEqual(fs.readFileSync(path.join(to, 'node_modules/ext/index.js'), 'utf8'), '1');
+  assert.deepStrictEqual(tree(from), before);
+});
+
+// 가짜 vite: 설정을 읽고 병합하고 플러그인의 config 를 차례로 부르는 데까지 진짜와 같음. VITE8 이면 rollupOptions 가 rolldownOptions 의 다른 이름
+const FAKE_VITE = `import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
+const obj = (v) => Object.prototype.toString.call(v) === '[object Object]';
+function alias(build) {
+  build.rolldownOptions = build.rolldownOptions || build.rollupOptions;
+  Object.defineProperty(build, 'rollupOptions', { get: () => build.rolldownOptions, set: (v) => { build.rolldownOptions = v; }, configurable: true, enumerable: true });
+}
+export const defineConfig = (c) => c;
+export function mergeConfig(a, b, at = '') {
+  const out = { ...a };
+  if (at === 'build' && process.env.VITE8) alias(out);
+  for (const key in b) {
+    if (Array.isArray(out[key]) || Array.isArray(b[key])) out[key] = [].concat(out[key] ?? [], b[key]);
+    else out[key] = obj(out[key]) && obj(b[key]) ? mergeConfig(out[key], b[key], key) : b[key];
+  }
+  return out;
+}
+export async function build({ configFile }) {
+  const make = (await import(pathToFileURL(configFile))).default;
+  let config = await make({ command: 'build', mode: 'production' });
+  const order = (p) => (p.enforce === 'post' ? 1 : 0);
+  for (const p of [...(config.plugins || [])].sort((x, y) => order(x) - order(y))) {
+    const more = p.config && await p.config(config, {});
+    if (more) config = mergeConfig(config, more);
+  }
+  fs.appendFileSync('calls.jsonl', JSON.stringify({ build: config.build, base: config.base, cacheDir: config.cacheDir, define: config.define }) + '\\n');
+}
+`;
+function viteCalls(t, orig, pages, env) {
+  const src = path.join(workDir(t), 'src');
+  writeTree(src, { 'package.json': '{"type":"module"}', 'vite.config.js': orig, 'vite.single.config.js': snippet('vite.single.config.js'),
+    'build-pages.mjs': snippet('build-pages.mjs'), 'dist-single/old.html': '', 'node_modules/vite/index.js': FAKE_VITE,
+    'node_modules/vite/package.json': '{"name":"vite","type":"module","exports":"./index.js"}' });
+  // 다른 폴더에서 불러도 사본 뿌리에서 빌드함
+  const r = spawnSync(process.execPath, [path.join(src, 'build-pages.mjs'), ...pages], { encoding: 'utf8', cwd: path.dirname(src), env: Object.assign({}, process.env, env) });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(!fs.existsSync(path.join(src, 'dist-single')));
+  return { src, calls: fs.readFileSync(path.join(src, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) };
+}
+
+test('bundlers.md 3절: 기존 설정이 청크를 어떻게 나누든 출력은 inlineDynamicImports 하나', (t) => {
+  const chunk = '{ manualChunks: { v: ["a"] }, codeSplitting: true, dir: "/tmp/x" }';
+  const cases = [
+    ['{ define: { X: 1 }, build: { rollupOptions: { input: ["a.html", "b.html"], output: ' + chunk + ' } } }', {}],
+    ['{ define: { X: 1 }, build: { rollupOptions: { output: ' + chunk + ' } } }', { VITE8: '1' }],
+    ['{ define: { X: 1 }, build: { rolldownOptions: { output: ' + chunk + ' } } }', { VITE8: '1' }],
+    ['async () => ({ define: { X: 1 }, build: { rollupOptions: { output: [' + chunk + ', {}] } } })', {}],
+    ['Promise.resolve({ define: { X: 1 }, root: "client" })', {}],
+    ['{ define: { X: 1 }, plugins: [{ config: () => ({ build: { rollupOptions: { output: ' + chunk + ' } } }) }] }', {}],
+  ];
+  cases.forEach(([orig, env]) => {
+    const { src, calls } = viteCalls(t, 'export default ' + orig + ';\n', ['index.html', 'sub/admin.html'], env);
+    calls.forEach((c, i) => {
+      const { rollupOptions, rolldownOptions, ...build } = c.build;
+      assert.deepStrictEqual(rollupOptions, { input: path.join(src, ['index.html', 'sub/admin.html'][i]), output: { inlineDynamicImports: true } }, orig);
+      if (env.VITE8) assert.deepStrictEqual(rolldownOptions, rollupOptions, orig);
+      assert.deepStrictEqual(build, { outDir: path.join(src, 'dist-single'), emptyOutDir: false, cssCodeSplit: false, cssMinify: false });
+      assert.deepStrictEqual([c.base, c.cacheDir, c.define], ['./', '.vite-single-cache', { X: 1 }], orig);
+    });
+    assert.strictEqual(calls.length, 2);
+  });
+});
+
+test('bundlers.md 4절: 자원 주소는 auto 이고 청크를 나누는 설정을 끔', (t) => {
+  const dir = workDir(t);
+  writeTree(dir, { 'webpack.config.js': snippet('webpack.config.js'), 'package.json': '{}',
+    'node_modules/webpack/index.js': 'exports.optimize = { LimitChunkCountPlugin: class { constructor(o) { this.o = o; } } };' });
+  const r = spawnSync(process.execPath, ['-p', 'JSON.stringify(require("./webpack.config.js"))'], { cwd: dir, encoding: 'utf8' });
+  assert.deepStrictEqual(JSON.parse(r.stdout), { output: { publicPath: 'auto' }, optimization: { splitChunks: false, runtimeChunk: false }, plugins: [{ o: { maxChunks: 1 } }] });
+});
+
+// 가짜 react-scripts, webpack, craco. 빌드는 webpack 이 받은 설정을 got.json 에 적음
+const FAKE_CRA = {
+  'node_modules/react-scripts/package.json': '{"name":"react-scripts"}',
+  'node_modules/react-scripts/node_modules/webpack/index.js': `const fs = require('fs');
+module.exports = (config, done) => { require('crypto').createHash('md4').update('x').digest('hex'); fs.writeFileSync('got.json', JSON.stringify({ config,
+  minimizer: config.optimization.minimizer.map((m) => m.constructor.name), env: [process.env.PUBLIC_URL, process.env.BUILD_PATH, process.env.SKIP_PREFLIGHT_CHECK], craco: global.craco })); done(); };
+module.exports.optimize = { LimitChunkCountPlugin: class { constructor(o) { this.o = o; } } };`,
+  'node_modules/react-scripts/scripts/build.js': `const webpack = require('webpack');
+class OptimizeCssAssetsWebpackPlugin {} class CssMinimizerPlugin {} class TerserPlugin {}
+webpack({ output: { filename: '[name].[contenthash:8].js', chunkFilename: '[name].[contenthash:8].chunk.js', path: '/out' }, plugins: [{ kept: 1 }],
+  optimization: { splitChunks: { chunks: 'all' }, runtimeChunk: { name: 'r' }, minimizer: [new TerserPlugin(), new OptimizeCssAssetsWebpackPlugin(), new CssMinimizerPlugin()] } }, () => console.log('done'));`
+};
+const FAKE_CRACO = "global.craco = true; require('react-scripts/scripts/build.js');";
+
+test('bundlers.md 5절: react-scripts, craco, eject 어느 쪽이든 webpack 이 받는 설정은 청크 하나이고 설치할 것이 없음', (t) => {
+  const command = blocks(section(BUNDLERS, '## 5. '), 'bash')[0];
+  const craco = (bin, script) => ({ 'node_modules/@craco/craco/package.json': JSON.stringify({ bin: { craco: bin } }), ['node_modules/@craco/craco/' + script]: FAKE_CRACO });
+  // eject 한 앱: react-scripts 가 없고 webpack 이 바로 node_modules 에 있음
+  const ejected = { 'scripts/build.js': FAKE_CRA['node_modules/react-scripts/scripts/build.js'], 'config/webpack.config.js': '',
+    'node_modules/webpack/index.js': FAKE_CRA['node_modules/react-scripts/node_modules/webpack/index.js'] };
+  [['react-scripts build', FAKE_CRA, undefined], ['craco build', { ...FAKE_CRA, ...craco('./bin/craco.js', 'scripts/build.js') }, true],
+    ['craco build', { ...FAKE_CRA, ...craco('./dist/bin/craco.js', 'dist/scripts/build.js') }, true], ['node scripts/build.js', ejected, undefined]].forEach(([script, files, on]) => {
+    const work = workDir(t);
+    const src = path.join(work, 'src');
+    writeTree(src, Object.assign({ 'package.json': JSON.stringify({ scripts: { build: script } }), 'build-cra.mjs': snippet('build-cra.mjs') }, files));
+    const r = runDoc(command, { '<작업 폴더>': work });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /done/);
+    const got = JSON.parse(fs.readFileSync(path.join(src, 'got.json'), 'utf8'));
+    assert.deepStrictEqual(got.config.output, { filename: 'static/js/[name].js', chunkFilename: 'static/js/[name].chunk.js', path: '/out', publicPath: './' });
+    assert.deepStrictEqual([got.config.optimization.splitChunks, got.config.optimization.runtimeChunk], [false, false]);
+    assert.deepStrictEqual(got.config.plugins, [{ kept: 1 }, { o: { maxChunks: 1 } }]);
+    assert.deepStrictEqual([got.minimizer, got.env, got.craco], [['TerserPlugin'], ['.', 'build', 'true'], on]);
+  });
+});
+
+// 가짜 @vue/cli-service: 읽은 설정의 chainWebpack, configureWebpack 을 차례로 부르고 플러그인을 적용한 뒤의 값을 got.json 에 적음
+const FAKE_VUE = {
+  'node_modules/@vue/cli-service/package.json': '{"name":"@vue/cli-service","main":"lib/Service.js"}',
+  'node_modules/@vue/cli-service/node_modules/webpack/index.js': `exports.optimize = { LimitChunkCountPlugin: class { constructor(o) { this.o = o; } apply(c) { c.limit = this.o; } } };`,
+  'node_modules/@vue/cli-service/lib/Service.js': `const fs = require('fs'), path = require('path');
+class CssMinimizerPlugin {} class TerserPlugin {}
+module.exports = class Service {
+  constructor(context) { this.context = context; }
+  loadUserOptions() { return require(path.join(this.context, 'vue.config.js')); }
+  async run(name, args) {
+    require('crypto').createHash('md4').update('x').digest('hex');
+    const { chainWebpack, configureWebpack, ...options } = (await this.loadUserOptions()) || {};
+    const plugins = new Map([['html', {}], ['optimize-css', {}]]);
+    chainWebpack({ plugins, plugin: (n) => ({ use: (p) => plugins.set(n, p) }) });
+    const compiler = { options: { optimization: { splitChunks: { chunks: 'all' }, minimizer: [new TerserPlugin(), new CssMinimizerPlugin()] } } };
+    if (configureWebpack) configureWebpack(compiler.options);
+    plugins.forEach((p) => p.apply && p.apply(compiler));
+    const { optimization } = compiler.options;
+    fs.writeFileSync('got.json', JSON.stringify({ name, args, options, plugins: [...plugins.keys()], limit: compiler.limit, optimization: { ...optimization, minimizer: optimization.minimizer.map((m) => m.constructor.name) } }));
+    if (options.fail) throw new Error('빌드 실패');
+  }
+};`,
+};
+function vueBuild(t, config) {
+  const work = workDir(t);
+  writeTree(path.join(work, 'src'), { 'package.json': '{}', 'vue.config.js': config, 'build-vue.mjs': snippet('build-vue.mjs'), ...FAKE_VUE });
+  const r = runDoc(blocks(section(BUNDLERS, '## 6. '), 'bash')[0], { '<작업 폴더>': work });
+  return { r, got: JSON.parse(fs.readFileSync(path.join(work, 'src/got.json'), 'utf8')) };
+}
+
+test('bundlers.md 6절: 기존 Vue CLI 설정은 남고 webpack 이 받는 설정은 청크 하나. 빌드가 실패하면 종료 1', (t) => {
+  const own = `{ lintOnSave: false, publicPath: '/app/', css: { extract: false, loaderOptions: { a: 1 } }, chainWebpack: (c) => c.plugin('mine').use({}), configureWebpack: (c) => { c.optimization.runtimeChunk = 'single'; } }`;
+  [[own, true], ['Promise.resolve(' + own + ')', true], ['undefined', false]].forEach(([config, mine]) => {
+    const { r, got } = vueBuild(t, 'module.exports = ' + config + ';');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual([got.name, got.args.module], ['build', false]);
+    assert.deepStrictEqual(got.options, { ...(mine ? { lintOnSave: false } : {}), publicPath: './', outputDir: 'dist-single', filenameHashing: false,
+      css: { ...(mine ? { loaderOptions: { a: 1 } } : {}), extract: true } });
+    assert.deepStrictEqual([got.plugins, got.limit], [['html', ...(mine ? ['mine'] : []), 'single'], { maxChunks: 1 }]);
+    assert.deepStrictEqual(got.optimization, { splitChunks: false, runtimeChunk: false, minimizer: ['TerserPlugin'] });
+  });
+  assert.strictEqual(vueBuild(t, 'module.exports = { fail: true };').r.status, 1);
+});
+
+// 가짜 Angular: ng 는 받은 인자를 적고 빌더의 출력 꼴(진입 script 2개와 지연 청크)을 만듦. esbuild 는 받은 값을 적음
+const FAKE_NG = {
+  'node_modules/@angular/cli/package.json': '{"name":"@angular/cli"}',
+  'node_modules/@angular/cli/bin/ng.js': `const fs = require('fs');
+const [command, name, , configs] = process.argv.slice(2);
+const build = JSON.parse(fs.readFileSync('angular.json', 'utf8')).projects[name].architect.build;
+fs.writeFileSync('ng.json', JSON.stringify({ command, name, configs, single: build.configurations.single, kept: build.configurations.production, analytics: process.env.NG_CLI_ANALYTICS }));
+if (fs.existsSync('fail')) process.exit(3);
+fs.mkdirSync('dist-single');
+['main.js', 'polyfills.js', 'chunk-A.js', 'scripts.js'].forEach((f) => fs.writeFileSync('dist-single/' + f, ''));
+fs.writeFileSync('dist-single/index.html', '<head><link rel="modulepreload" href="chunk-A.js"></head><script src="polyfills.js" type="module"></script><script src="scripts.js" defer></script><script src="main.js" type="module"></script>');`,
+  'node_modules/@angular/build/package.json': '{"name":"@angular/build"}',
+  'node_modules/@angular/build/node_modules/esbuild/index.js': `const fs = require('fs');
+exports.buildSync = (o) => { fs.writeFileSync('esbuild.json', JSON.stringify(o)); fs.writeFileSync(o.outfile, 'one');
+  return { metafile: { inputs: { '<stdin>': {}, 'dist-single/main.js': {}, 'dist-single/polyfills.js': {}, 'dist-single/chunk-A.js': {} } } }; };`,
+};
+function ngBuild(t, builder, more, extra) {
+  const work = workDir(t);
+  const src = path.join(work, 'src');
+  const build = { builder, configurations: { production: { outputHashing: 'all' } }, defaultConfiguration: 'production' };
+  writeTree(src, { 'angular.json': JSON.stringify({ projects: { shop: { architect: { build } }, admin: { architect: { build } } } }), 'package.json': '{}',
+    'build-ng.mjs': snippet('build-ng.mjs'), ...FAKE_NG, ...more });
+  const r = runDoc(blocks(section(BUNDLERS, '## 7. '), 'bash')[0].trimEnd() + (extra || ''), { '<작업 폴더>': work });
+  const json = (f) => JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
+  return { r, src, json, files: () => fs.readdirSync(path.join(src, 'dist-single')).sort() };
+}
+
+test('bundlers.md 7절: Angular 의 진입 script 와 청크가 파일 하나가 되고, browser 빌더의 출력은 그대로. 빌드가 실패하면 종료 1', (t) => {
+  const a = ngBuild(t, '@angular/build:application');
+  assert.strictEqual(a.r.status, 0, a.r.stderr);
+  const ng = a.json('ng.json');
+  assert.deepStrictEqual([ng.command, ng.name, ng.configs, ng.analytics, ng.kept], ['build', 'shop', 'production,single', 'false', { outputHashing: 'all' }]);
+  assert.deepStrictEqual(ng.single, { outputPath: { base: 'dist-single', browser: '' }, baseHref: './', outputHashing: 'none', budgets: [],
+    optimization: { scripts: true, styles: { minify: false, inlineCritical: false }, fonts: false } });
+  assert.deepStrictEqual(a.files(), ['index.html', 'scripts.js', 'single.js']);
+  assert.strictEqual(fs.readFileSync(path.join(a.src, 'dist-single/index.html'), 'utf8'), '<head></head><script src="scripts.js" defer></script><script src="single.js" type="module"></script>');
+  const { stdin, bundle, format, splitting } = a.json('esbuild.json');
+  assert.deepStrictEqual([stdin.contents, bundle, format, splitting], ['import "./polyfills.js";\nimport "./main.js";', true, 'esm', undefined]);
+  const b = ngBuild(t, '@angular-devkit/build-angular:browser', {}, ' admin');
+  assert.strictEqual(b.r.status, 0, b.r.stderr);
+  assert.deepStrictEqual([b.json('ng.json').name, b.json('ng.json').single.outputPath, b.files().length], ['admin', 'dist-single', 5]);
+  // browser 빌더는 뒤에 멈출 줄이 없어, 빌드의 종료 코드를 넘기는 줄만이 실패를 알림
+  ['@angular/build:application', '@angular-devkit/build-angular:browser'].forEach((builder) =>
+    assert.strictEqual(ngBuild(t, builder, { fail: '' }).r.status, 1, builder));
+});
+
+test('확인하지 않은 것을 지원 목록에 두지 않음: bundlers.md 와 limits.md', () => {
+  [BUNDLERS, DOCS['limits.md']].forEach((text) => {
+    text.split('\n').forEach((line) => assert.doesNotMatch(line, /미확인|확인 못 함|시험하지 않음/));
+  });
+});
+
+test('여러 청크 빌드의 범위가 문서끼리 같음: 상대 import 청크만 다시 빌드하고 webpack 의 script 청크는 그대로 씀', () => {
+  const lines = [['SKILL.md', '## 쓰지 않음'], ['SKILL.md', '### 1단계.'], ['limits.md', '## 6. ']]
+    .flatMap(([name, start]) => section(DOCS[name], start).split('\n').filter((l) => /^\| .*여러 청크/.test(l)));
+  assert.strictEqual(lines.length, 3);
+  lines.forEach((l) => assert.match(l, /상대 `import`.*webpack.*script 청크.*bundlers\.md.*1절/, l));
+  assert.match(section(BUNDLERS, '## 1. '), /webpack 이 script 태그로 부르는 청크는 여럿이어도/);
 });

@@ -274,6 +274,28 @@ function readConfig(parsed) {
   try { return JSON.parse(rt.unescapeText(parsed.config.text)); } catch (e) { return null; }
 }
 
+// ---------- 녹화가 모자란 곳 ----------
+
+// 녹화한 문서의 경로가 어느 페이지인지. 앞에 붙은 배포 경로는 봐주고, 서버가 떼고 내주는 .html 과 index.html 도 맞춰 봄.
+// 여럿이면 이름이 긴 쪽. 없으면 null
+function pageOfDocument(pathname, pages) {
+  let doc = pathname;
+  try { doc = decodeURIComponent(pathname); } catch (e) { /* 풀 수 없는 경로는 적힌 그대로 */ }
+  const fits = (name) => ('/' + doc.replace(/^\//, '')).endsWith('/' + name);
+  const hits = pages.map((p) => ({ p, name: [p, p.replace(/(^|\/)index\.html?$/i, '$1'), p.replace(/\.html?$/i, '')].find(fits) })).filter((x) => x.name !== undefined);
+  return hits.length ? hits.sort((a, b) => b.name.length - a.name.length)[0].p : null;
+}
+// har-to-mock 이 응답 표에 적은 것과, 단일 파일의 페이지 가운데 녹화 때 열지 않은 것. 원본 폴더판도 같은 응답 표로 답해 화면 비교로는
+// 드러나지 않으므로 따로 알림. 종료 코드는 바꾸지 않음. 어느 페이지에도 안 맞는 문서는 서버가 주소를 바꾼 진입 페이지로 봄
+function recordingOf(mock, cfg) {
+  const rec = mock && mock.source && mock.source.recording;
+  if (!rec || !cfg || !cfg.pages) return null;
+  const pages = Object.keys(cfg.pages);
+  const docs = rec.documents || [];
+  const opened = new Set(docs.map((d) => pageOfDocument(String(d.path), pages) || cfg.entry));
+  return { documents: docs.length, pages: pages.length, pagesNotRecorded: pages.filter((p) => !opened.has(p)), gaps: rec.gaps || [], startedByReload: Boolean(rec.startedByReload) };
+}
+
 // ---------- 정적 검사 ----------
 
 function stripCode(markup) {
@@ -661,12 +683,12 @@ function takeAnswer(st, r) {
   const e = r.seq[Math.min(n, r.seq.length - 1)] || {};
   const headers = {};
   Object.keys(e.headers || {}).forEach((h) => { if (!DROP_HEADERS[h.toLowerCase()]) headers[h] = rt.wireHeader(e.headers[h]); });
-  return { status: e.status === undefined ? 200 : e.status, headers, body: Buffer.from(e.body || '', e.enc === 'base64' ? 'base64' : 'utf8') };
+  return { status: e.status === undefined ? 200 : e.status, statusText: rt.statusTextOf(e), headers, body: Buffer.from(e.body || '', e.enc === 'base64' ? 'base64' : 'utf8') };
 }
 function answerRoute(st, r, res) {
   const a = takeAnswer(st, r);
   if (a.status === 0) { res.destroy(); return; } // 녹화된 네트워크 실패
-  res.writeHead(a.status, a.headers);
+  res.writeHead(a.status, a.statusText, a.headers);
   res.end(a.body);
 }
 // 빌드와 같은 규칙으로 정한 charset. 알 수 없으면 붙이지 않고 브라우저에 맡김
@@ -771,7 +793,7 @@ async function answerOutward(env, route) {
   const req = route.request();
   const u = new URL(req.url());
   const r = findAnswer(env.table, req.method(), u, u.origin);
-  const a = r ? takeAnswer(env.table, r) : { status: env.missStatus, headers: {}, body: '' };
+  const a = r ? takeAnswer(env.table, r) : { status: env.missStatus, headers: {}, body: '' }; // 상태 글은 playwright 가 상태 코드의 표준 글로 씀
   if (a.status === 0) return route.abort();
   Object.keys(a.headers).forEach((h) => { a.headers[h] = fulfillHeader(a.headers[h]); });
   return route.fulfill({ status: a.status, headers: corsHeaders(a.headers, req.headers().origin), body: a.body });
@@ -786,11 +808,17 @@ function fulfillHeader(value) {
 // 차이로 세어져 한도를 키우지 않게). edit 도 같음(안내창의 규칙을 고치면 다시 열 때 그 요소가 없음).
 // origAgain 은 원본의 다시 방문, nav 는 저장소를 페이지 검사와 나누려고 따로 둠. walk 와 origWalk 는 walkTabs 가 만들고 닫음
 const FRESH_KINDS = { single: 1, orig: 1, edit: 1 };
+// 페이지 안에서 돎. 런타임은 저장소의 사본이 바로 앞 문서의 것인지 때로 가림. --clock 이 시계를 바꾸기 전에 진짜 시계를 남겨 줌
+function keepRealClock() { window['__mp:clock'] = [performance.timeOrigin, Date.now.bind(Date)]; }
 async function newContext(env, o, kind) {
   const orig = /^orig/.test(kind);
   const ctx = await env.browser.newContext(Object.assign(ctxOpts(o), orig ? { serviceWorkers: 'block' } : {}));
   if (kind === 'nav') ctx.on('page', (p) => env.navRecs.push(recordPage(p, newRecord())));
-  if (!orig) { await blockOutward(ctx); return ctx; }
+  if (!orig) {
+    await blockOutward(ctx);
+    if (o.clock) await ctx.addInitScript(keepRealClock);
+    return ctx;
+  }
   await ctx.route((u) => isOutward(env, u.href), (route) => answerOutward(env, route).catch(() => route.abort().catch(() => {})));
   if (env.origSeed.source) await ctx.addInitScript(env.origSeed.source);
   return ctx;
@@ -860,17 +888,24 @@ async function settle(page, o) {
   }
   return { ms: Date.now() - t0, stable: same >= SETTLE_SAME, raw: prev };
 }
+// 본 창이 옮긴 때. 옮기는 일을 시키기 전에 부름
+function mainMoved(page, o) {
+  return page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: o.timeoutMs });
+}
 // 이동 시작(goto 직전)부터 load 이벤트, 준비 선택자까지를 Node 쪽 실제 시계로 잼(--clock 과 무관)
-// 준비 선택자는 load 뒤 readyMs(기본 --timeout-ms)까지 기다림. 끝내 없으면 tm.readyMs 는 null
+// 준비 선택자는 새 문서로 옮긴 뒤부터 찾고(앞 문서에도 같은 것이 있을 수 있음), load 뒤 readyMs(기본 --timeout-ms)까지 기다림.
+// 끝내 없으면 tm.readyMs 는 null.
+// 이미 그 주소면 다시 읽음(goto 는 조각이 있는 같은 주소를 새로 읽지 않음)
 async function gotoTimed(page, url, o, readyMs) {
   const tm = { loadMs: null, readyMs: null };
   const wait = readyMs || o.timeoutMs;
   if (o.clock) await limited(page.clock.install({ time: o.clock }), o.timeoutMs, '시계 넣기');
   const t0 = Date.now();
   page.once('load', () => { tm.loadMs = Date.now() - t0; });
-  const ready = o.ready ? page.locator(o.ready).first().waitFor({ state: 'attached', timeout: o.timeoutMs + wait })
+  const ready = o.ready ? mainMoved(page, o).then(() => page.locator(o.ready).first().waitFor({ state: 'attached', timeout: o.timeoutMs + wait }))
     .then(() => { tm.readyMs = Date.now() - t0; }, () => {}) : Promise.resolve();
-  await page.goto(url, { waitUntil: 'load', timeout: o.timeoutMs });
+  const how = { waitUntil: 'load', timeout: o.timeoutMs };
+  await (page.url() === new URL(url).href ? page.reload(how) : page.goto(url, how));
   if (tm.loadMs === null) tm.loadMs = Date.now() - t0;
   await limited(ready, wait, '--ready').catch(() => {});
   return tm;
@@ -1113,7 +1148,7 @@ async function openTab(env, o, kind) {
 async function stepTab(env, o, tab, t) {
   const again = tab.missed.has(targetId(t)) ? READY_AGAIN_MS : 0;
   try {
-    await clearTab(tab, o);
+    await clearTab(tab, o, tab.kind === 'walk' ? singleUrl(env, t) : originalUrl(env, t));
     const seen = await limited(SEE[tab.kind](env, o, t, tab.page, tab.rec, again), targetMs(o), '대상 하나의 검사');
     if (seen.readyMissing) tab.missed.add(targetId(t));
     return seen;
@@ -1143,11 +1178,25 @@ async function walkTabs(env, o, steps, kinds, after) {
     for (const tab of tabs) await limited(tab.ctx.close().catch(() => {}), o.timeoutMs, '컨텍스트 닫기').catch(() => {});
   }
 }
-// 다음 대상을 열기 전에 앞 문서와 새 창을 치움. 조각만 다른 대상도 새로 읽게 함
-async function clearTab({ ctx, page, rec }, o) {
+// 다음 대상(url)을 열기 전에 새 창을 닫고, 앞 문서가 떠난 뒤부터 새로 적게 함. 앞 문서에서 바로 url 로 감: 사이에 about:blank 를 두면
+// file: 의 다음 문서에 저장소가 덜 왔을 때(PC 가 바쁘면 가끔) 런타임이 앞 문서를 몰라 되찾지 못함
+async function clearTab({ ctx, page, rec }, o, url) {
   for (const p of ctx.pages()) if (p !== page) await limited(p.close().catch(() => {}), o.timeoutMs, '페이지 닫기');
-  if (page.url() !== 'about:blank') await page.goto('about:blank', { timeout: o.timeoutMs });
-  Object.assign(rec, newRecord());
+  if (stripHash(page.url()) === stripHash(new URL(url).href)) await setAddress(page, o, url);
+  const left = (frame) => {
+    if (frame !== page.mainFrame()) return;
+    page.off('framenavigated', left);
+    Object.assign(rec, newRecord());
+  };
+  page.on('framenavigated', left);
+}
+// 조각만 다른 주소로 가면 문서를 새로 읽지 않으므로, 주소를 먼저 맞춰 gotoTimed 가 다시 읽게 함. 앱이 감싼 replaceState 는 거치지 않음.
+// 런타임이 이 기록 자리에 적은 페이지(앱이 __mp 를 지웠을 때 쓰는 것)를 지워, 새로 연 것처럼 주소의 페이지가 열리게 함
+async function setAddress(page, o, url) {
+  await Promise.all([mainMoved(page, o), ask(page, o, (u) => {
+    History.prototype.replaceState.call(history, null, '', u);
+    if (window.navigation) sessionStorage.removeItem('__mp:' + navigation.currentEntry.key);
+  }, url)]);
 }
 // 이어 쓰는 저장소에서만 나오는 해시 링크도 대상에 더함. targets 를 바꿈
 function addStoredStates(o, targets, t, seen) {
@@ -2052,14 +2101,21 @@ function printReasons(st, browser) {
     process.stderr.write('쪽 이동 시험 건너뜀: ' + browser.navSkipped.map((k) => k + '(' + (browser.navDetail[k] || '') + ')').join(', ') + '\n');
   }
 }
+function printRecording(rec) {
+  if (!rec) return;
+  rec.gaps.forEach((g) => printList('경고: 녹화가 모자람 ' + g.kind, g.paths || []));
+  printList('경고: 녹화 때 열지 않은 페이지(API 를 부르지 않는 페이지면 괜찮음)', rec.pagesNotRecorded);
+  if (rec.startedByReload) process.stderr.write('확인: 녹화가 새로 고침으로 시작함. 단일 파일의 첫 화면을 조작하기 전 실제 서비스의 첫 화면과 견주세요\n');
+}
 function finish(o, t0, st, browser) {
   if (browser.ran) browser.failed = browserFailures(browser, o);
   let exit = st.fail || (browser.failed && browser.failed.length) ? 1 : 0;
   if (browser.fatal || (!browser.ran && o.browser === 'on')) exit = 2;
   const report = { tool: 'check-single', ok: exit === 0, exit, ms: Date.now() - t0, file: path.resolve(o.file),
-    fileSha256: o.fileSha256, mockRoutes: o.mockRoutes, static: { pass: st.pass, fail: st.fail, checks: st.checks }, browser,
+    fileSha256: o.fileSha256, mockRoutes: o.mockRoutes, recording: o.recording, static: { pass: st.pass, fail: st.fail, checks: st.checks }, browser,
     partial: !browser.ran };
   printReasons(st, browser);
+  printRecording(o.recording);
   if (o.json) writeJson(o.json, report);
   printResult(Object.assign({}, report, { static: { pass: st.pass, fail: st.fail },
     browser: browser.ran ? shortBrowser(browser) : browser }));
@@ -2092,6 +2148,7 @@ async function main(argv) {
     o.fileSha256 = input.sha256;
     o.mockRoutes = input.mock ? input.mock.routes.length : null;
     const st = runStatic(input.html, { maxMb: o.maxMb, forbidTerms: input.terms, forbidAllow: input.allow });
+    o.recording = recordingOf(input.mock, readConfig(st.parsed));
     if (o.clock === 'recorded') o.clock = recordedClock(st.parsed);
     const browser = o.browser === 'off' ? { ran: false, reason: '--browser off' } : await runBrowser(o, input, st.parsed);
     return finish(o, t0, st, browser);

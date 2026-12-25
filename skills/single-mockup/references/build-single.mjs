@@ -51,7 +51,7 @@ const BUNDLER_HINT = [
   '단일 파일에는 모듈 해석기가 없음. 청크를 하나로 합쳐 다시 빌드하세요(bundlers.md 참고)',
   '  Vite: build.rollupOptions.output.inlineDynamicImports: true, build.cssCodeSplit: false,',
   '        build.assetsInlineLimit 큰 값, base: "./"',
-  '  webpack: new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }), output.publicPath: "./" 또는 "auto"'
+  '  webpack: new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }), output.publicPath: "auto"(webpack 4 는 "./")'
 ].join('\n');
 const USAGE = [
   '쓰기: node build-single.mjs <사이트 폴더> --entry <진입 HTML> --out <파일.html>',

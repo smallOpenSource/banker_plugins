@@ -116,7 +116,7 @@
 | 단계 | 산출물 | 시험 명령 | 수용 기준 꼴 | 멈춤 조건 |
 |---|---|---|---|---|
 | 1 입력 판별 | `<사이트>` | 시험 빌드 | 종료 0, 또는 종료 1 의 설정 이름으로 다시 빌드 | 다시 빌드 불가 |
-| 2 녹화 | `mock.json` | `har-to-mock.mjs` | 종료 0, `routes` 0 초과, `bodyMissing.count` 0 | 녹화 권한 없음 |
+| 2 녹화 | `mock.json` | `har-to-mock.mjs` | 종료 0, `routes` 0 초과, `bodyMissing.count` 0, `recording.gaps` 빈 목록 | 녹화 권한 없음 |
 | 3 빌드 | 단일 파일, `build.json` | `build-single.mjs` | 종료 0, 경고마다 할 일을 했거나 사유 기록 | 상대 청크 import, 바깥 주소 |
 | 4 검사 | `check.json` | `check-single.mjs --browser on --ready`(`--clock` 없음) | 종료 0. 관문 1, 2, 3, 4, 5. 통과 직후 실기기 확인 요청(관문 11) | 브라우저 없음은 "미확인" 으로 보고 |
 | 5 원본 폴더판 비교 | `compare.json` | `check-single.mjs --ready --compare-dir --compare-serve --clock --edit-probe auto --perf` | 종료 0. 관문 3, 4, 6, 7. `diffOverOwnLimit` 빈 목록 | 크기와 속도 미달은 실패로 보고 |

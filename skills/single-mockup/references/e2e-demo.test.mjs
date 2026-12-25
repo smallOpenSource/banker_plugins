@@ -353,3 +353,154 @@ test('행마다 그림을 innerHTML 로 넣고 ETag 로 재검증하는 두 쪽 
   assert.deepStrictEqual([orig[1][0], orig[1][1], errors], [['연필고치기', '지우개고치기'], [24, 24], []]);
   assert.match(orig[5][0][0], /저장했습니다/);
 });
+
+// ---------- 페이지를 옮기고 새로 고치는 녹화 ----------
+
+// 두 페이지가 같은 조회를 부르고, 상세에서 승인하면 그 답이 바뀜. 실시간 연결 하나가 끝까지 열려 있음
+const REVIEW_APP = (api) => `new EventSource('/api/events');
+fetch('${api}').then((r) => r.json().then((o) => { document.getElementById('row').textContent = o.state + ' ' + r.status + ' ' + r.statusText; document.body.className = 'ok'; }));
+document.getElementById('approve').onclick = () => fetch('/api/approve', { method: 'POST' }).then((r) => r.text().then(() => { document.getElementById('said').textContent = r.status + ' ' + r.statusText; }));
+`;
+const review = (title, script, to) => '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + title + '</title><link rel="stylesheet" href="a.css"></head><body><h1>' + title +
+  '</h1><p id="row"></p><p id="said"></p><button id="approve">승인</button><a href="' + to + '">옮김</a><script src="' + script + '"></script></body></html>\n';
+const REVIEW_SITE = { 'index.html': review('목록', 'a.js', 'b.html'), 'b.html': review('상세', 'b.js', 'index.html'), 'a.css': 'h1 { color: #234567; }\n',
+  'a.js': REVIEW_APP('/api/list'), 'b.js': REVIEW_APP('/api/item') };
+async function reviewServer(t) {
+  let state = '대기';
+  const server = http.createServer((req, res) => {
+    const file = REVIEW_SITE[req.url.slice(1) || 'index.html'];
+    if (file) { res.writeHead(200, { 'content-type': TYPES[path.extname(req.url)] || TYPES['.html'] }); res.end(file); return; }
+    if (req.url === '/api/events') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); return; }
+    if (req.url === '/api/approve') { state = '승인됨'; res.writeHead(202, 'Approved now', { 'content-type': 'application/json' }); res.end('{}'); return; }
+    if (!/^\/api\//.test(req.url)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ state }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  return 'http://127.0.0.1:' + server.address().port + '/';
+}
+// 목록을 보고 상세로 옮겨 승인한 뒤 새로 고침. 화면마다의 글을 돌려줌
+async function useReview(page) {
+  const seen = [];
+  const look = async () => { await page.waitForSelector('body.ok'); await page.waitForTimeout(200); seen.push(await page.evaluate(() => document.title + ' ' + document.getElementById('row').textContent)); };
+  await look();
+  await page.click('a');
+  await page.waitForFunction(() => document.title === '상세');
+  await look();
+  await page.click('#approve');
+  await page.waitForFunction(() => document.getElementById('said').textContent);
+  await page.waitForTimeout(500); // 녹화가 본문을 받아 적을 틈. 안내대로 화면이 다 뜬 뒤 옮김
+  seen.push(await page.evaluate(() => document.getElementById('said').textContent));
+  return seen;
+}
+// 개발자 도구의 기본 녹화: 마지막 문서부터만 남고, 문서 번호는 붙인 뒤로 이어짐
+function lastDocumentOnly(har) {
+  const from = har.log.entries.map((e) => /^text\/html/.test(e.request.headers.find((h) => h.name.toLowerCase() === 'accept').value)).lastIndexOf(true);
+  return { log: { creator: { name: 'WebInspector', version: '537.36' }, pages: [{ id: 'page_3', title: har.log.entries[from].request.url }],
+    entries: har.log.entries.slice(from).map((e) => Object.assign({}, e, { pageref: 'page_3' })) } };
+}
+
+test('페이지를 옮기고 승인하고 새로 고친 녹화: playwright recordHar 는 모자란 곳 없이 첫 화면부터 원본과 같고, 뒤만 남은 녹화는 응답 표와 비교 보고가 모자란 것을 알림', async (t) => {
+  if (!needBrowser(t)) return;
+  const dir = workDir(t);
+  const at = (name) => path.join(dir, name);
+  fs.mkdirSync(at('site'));
+  Object.entries(REVIEW_SITE).forEach(([name, text]) => fs.writeFileSync(at('site/' + name), text));
+  const browser = await openBrowser();
+  t.after(() => browser.close());
+  const ctx = await browser.newContext({ recordHar: { path: at('rec.har'), content: 'embed' } });
+  const live = await ctx.newPage();
+  await ctx.newPage(); // 요청 없는 빈 탭
+  await live.goto(await reviewServer(t));
+  const orig = await useReview(live);
+  assert.deepStrictEqual(orig, ['목록 대기 200 OK', '상세 대기 200 OK', '202 Approved now']);
+  await live.reload();
+  await live.waitForSelector('body.ok');
+  await ctx.close();
+  fs.writeFileSync(at('tail.har'), JSON.stringify(lastDocumentOnly(JSON.parse(fs.readFileSync(at('rec.har'), 'utf8')))));
+  const make = (name) => {
+    const m = node([path.join(here, 'har-to-mock.mjs'), at(name + '.har'), '--out', at(name + '.json'), '--api', 'api']);
+    assert.strictEqual(m.status, 0, m.stderr);
+    const b = node([BS, at('site'), '--entry', 'index.html', '--pages-auto', '--mock', at(name + '.json'), '--out', at(name + '.html')]);
+    assert.strictEqual(b.status, 0, b.stderr);
+    const c = node([CS, at(name + '.html'), '--browser', 'on', '--playwright', found.pw, '--chromium', found.cr, '--compare-dir', at('site'), '--compare-serve', '--mock', at(name + '.json'),
+      '--clock', 'recorded', '--json', at(name + '-compare.json')]);
+    return { m, made: JSON.parse(m.stdout.trim().split('\n').pop()), c, report: JSON.parse(fs.readFileSync(at(name + '-compare.json'), 'utf8')) };
+  };
+  const good = make('rec');
+  assert.deepStrictEqual([good.made.recording.gaps, good.made.bodyMissing.count, good.made.eventStreams.count], [[], 0, 3], good.m.stderr);
+  assert.deepStrictEqual(good.made.recording.documents.map((d) => [d.path, d.api]), [['/', 1], ['/b.html', 2], ['/b.html', 1]]);
+  assert.doesNotMatch(good.m.stderr, /경고/);
+  assert.deepStrictEqual([good.c.status, good.report.recording.gaps, good.report.recording.pagesNotRecorded, good.report.browser.failed], [0, [], [], []], good.c.stderr);
+  const page = await browser.newPage();
+  await page.goto(pathToFileURL(at('rec.html')).href);
+  assert.deepStrictEqual(await useReview(page), orig);
+  // 첫 화면이 승인 뒤 상태이고 목록의 답이 없는데, 원본 폴더판도 같은 응답 표로 답함. 모자란 녹화는 보고가 알림
+  const bad = make('tail');
+  assert.deepStrictEqual(bad.made.recording.gaps.map((g) => [g.kind, g.paths]), [['clearedLog', ['page_1', 'page_2']], ['startsLater', ['/']]]);
+  assert.match(bad.m.stderr, /^경고 clearedLog 2건/m);
+  assert.deepStrictEqual([bad.report.recording.gaps, bad.report.recording.pagesNotRecorded], [bad.made.recording.gaps, ['index.html']]);
+  assert.match(bad.c.stderr, /^경고: 녹화가 모자람 clearedLog 2건: page_1, page_2$/m);
+  assert.match(bad.c.stderr, /^경고: 녹화 때 열지 않은 페이지[^\n]* 1건: index\.html$/m);
+});
+
+// ---------- 서비스 워커를 거친 녹화 ----------
+
+// 워커가 화면의 조회를 받아 서버에 다시 보내므로, playwright 는 같은 조회를 두 번 적음
+const WORKER_SITE = {
+  'index.html': '<!DOCTYPE html><html><head><meta charset="utf-8"><title>수</title></head><body><p id="n"></p><button id="add">더하기</button><script src="app.js"></script></body></html>\n',
+  'app.js': `const load = () => fetch('/api/n').then((r) => r.json()).then((o) => { document.getElementById('n').textContent = o.n; });
+document.getElementById('add').onclick = () => fetch('/api/add', { method: 'POST' }).then((r) => r.text()).then(load);
+const claimed = () => new Promise((done) => { if (navigator.serviceWorker.controller) done(); else navigator.serviceWorker.oncontrollerchange = done; });
+Promise.resolve().then(() => navigator.serviceWorker.register('/sw.js')).then(claimed).catch(() => {}).then(load);
+`,
+  'sw.js': `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => { if (e.request.method === 'GET') e.respondWith(fetch(e.request)); });
+`,
+};
+async function workerServer(t) {
+  let n = 1;
+  const server = http.createServer((req, res) => {
+    const name = req.url.slice(1) || 'index.html';
+    if (req.url === '/api/add') n += 1;
+    const known = WORKER_SITE[name] || (/^api\//.test(name) && JSON.stringify({ n }));
+    res.writeHead(known ? 200 : 404, { 'content-type': /^api\//.test(name) ? 'application/json' : TYPES[path.extname(name)] || 'text/plain' });
+    res.end(known || '');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  return 'http://127.0.0.1:' + server.address().port + '/';
+}
+async function useCounter(page) {
+  const seen = [];
+  const look = async () => { await page.waitForFunction((n) => document.getElementById('n').textContent !== n, seen[seen.length - 1] || ''); await page.waitForTimeout(500); seen.push(await page.innerText('#n')); };
+  await look();
+  for (let i = 0; i < 2; i++) { await page.click('#add'); await look(); }
+  return seen;
+}
+
+test('서비스 워커가 있는 앱의 playwright 녹화: 워커가 보낸 요청을 빼서, 단일 파일의 조회가 원본과 같은 차례로 답함', async (t) => {
+  if (!needBrowser(t)) return;
+  const dir = workDir(t);
+  const at = (name) => path.join(dir, name);
+  fs.mkdirSync(at('site'));
+  Object.entries(WORKER_SITE).forEach(([name, text]) => fs.writeFileSync(at('site/' + name), text));
+  const browser = await openBrowser();
+  t.after(() => browser.close());
+  const ctx = await browser.newContext({ recordHar: { path: at('rec.har'), content: 'embed' } });
+  const live = await ctx.newPage();
+  await live.goto(await workerServer(t));
+  assert.deepStrictEqual(await useCounter(live), ['1', '2', '3']);
+  await ctx.close();
+  const m = node([path.join(here, 'har-to-mock.mjs'), at('rec.har'), '--out', at('mock.json'), '--api', 'api']);
+  assert.strictEqual(m.status, 0, m.stderr);
+  assert.ok(JSON.parse(m.stdout.trim().split('\n').pop()).skipped.serviceWorker >= 3, m.stdout);
+  const b = node([BS, at('site'), '--entry', 'index.html', '--mock', at('mock.json'), '--out', at('sw.html')]);
+  assert.strictEqual(b.status, 0, b.stderr);
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  await page.goto(pathToFileURL(at('sw.html')).href);
+  assert.deepStrictEqual(await useCounter(page), ['1', '2', '3']);
+});

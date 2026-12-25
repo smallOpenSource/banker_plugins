@@ -416,6 +416,48 @@ test('--mock: 응답 표가 아닌 JSON 은 종료 2, 경로 0개는 종료 코�
   assert.deepStrictEqual([run([]).stderr.includes('응답 표'), lastJson(run([])).mockRoutes], [false, null]);
 });
 
+test('--mock 에 적힌 모자란 녹화와 녹화 때 열지 않은 페이지를 보고와 표준 오류에 알리고, 종료 코드는 그대로', (t) => {
+  const { dir, run } = checkSetup(t);
+  const mock = path.join(dir, 'mock.json');
+  const recording = (paths, more) => {
+    const documents = paths.map((p) => ({ path: p, api: 1 }));
+    fs.writeFileSync(mock, JSON.stringify({ version: 1, routes: [], source: { recording: Object.assign({ documents, gaps: [], startedByReload: false }, more) } }));
+    const r = run(['--mock', mock]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    return { rec: lastJson(r).recording, stderr: r.stderr };
+  };
+  const gap = { kind: 'clearedLog', paths: ['page_1'] };
+  const bad = recording(['/about.html'], { gaps: [gap], startedByReload: true });
+  assert.deepStrictEqual(bad.rec, { documents: 1, pages: 3, pagesNotRecorded: ['index.html', 'sub/page.html'], gaps: [gap], startedByReload: true });
+  assert.match(bad.stderr, /^경고: 녹화가 모자람 clearedLog 1건: page_1$/m);
+  assert.match(bad.stderr, /^경고: 녹화 때 열지 않은 페이지[^\n]* 2건: index\.html, sub\/page\.html$/m);
+  assert.match(bad.stderr, /^확인: 녹화가 새로 고침으로 시작함/m);
+  // 배포 경로가 앞에 붙은 주소, .html 을 뗀 주소, 폴더 주소, 서버가 진입 페이지로 답한 주소도 그 페이지로 셈
+  for (const paths of [['/', '/about.html', '/sub/page.html'], ['/app/', '/app/about', '/app/sub/page'], ['/login', '/about', '/sub/page.html']]) {
+    const ok = recording(paths);
+    assert.deepStrictEqual([ok.rec.pagesNotRecorded, /녹화가 모자람|열지 않은|확인:/.test(ok.stderr)], [[], false], paths.join());
+  }
+  fs.writeFileSync(mock, '{"version":1,"routes":[]}'); // 옛 응답 표
+  assert.deepStrictEqual([lastJson(run(['--mock', mock])).recording, lastJson(run([])).recording], [null, null]);
+});
+
+test('녹화한 문서의 페이지 찾기: 이름의 끝이 같은 페이지가 여럿이면 긴 쪽, 퍼센트 인코딩된 한글 주소는 풀어서 견줌', (t) => {
+  const dir = tmp(t);
+  const pages = ['index.html', 'sub/index.html', '보고서.html'];
+  fs.mkdirSync(path.join(dir, 'site', 'sub'), { recursive: true });
+  pages.forEach((p) => fs.writeFileSync(path.join(dir, 'site', p), '<!DOCTYPE html><html><head><title>t</title></head><body><p>본문</p></body></html>\n'));
+  const at = (name) => path.join(dir, name);
+  bs.build(bs.readArgs([at('site'), '--entry', 'index.html', '--pages', 'sub/index.html,보고서.html', '--out', at('o.html')]));
+  const missing = (...paths) => {
+    const recording = { documents: paths.map((p) => ({ path: p, api: 0 })), gaps: [], startedByReload: false };
+    fs.writeFileSync(at('mock.json'), JSON.stringify({ version: 1, routes: [], source: { recording } }));
+    const r = spawnSync(process.execPath, [CS, at('o.html'), '--browser', 'off', '--mock', at('mock.json')], { encoding: 'utf8' });
+    return lastJson(r).recording.pagesNotRecorded;
+  };
+  assert.deepStrictEqual(missing('/app/sub/index.html'), ['index.html', '보고서.html']);
+  assert.deepStrictEqual(missing('/' + encodeURIComponent('보고서') + '.html'), ['index.html', 'sub/index.html']);
+});
+
 test('쓸 수 없는 --json 은 검사 실패 사유를 알린 뒤 스택 없이 종료 2 와 JSON 한 줄', (t) => {
   const { dir, run } = checkSetup(t);
   const r = run(['--max-mb', '0.001', '--json', path.join(dir, 'demo.html', 'r.json')]);
@@ -860,6 +902,19 @@ test('원본 서버: origin 이 적힌 응답 표도 받아 답함', async () =>
     assert.strictEqual((await get(srv.url + 'api/a')).body, 'a');
     // 정렬이 앞서도 다른 origin 의 답은 쓰지 않음
     assert.strictEqual((await get(srv.url + 'api/a?only=b')).body, 'a');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('원본 서버: 상태 글은 단일판과 같은 규칙. 녹화한 글, HTTP/2 의 빈 글, 칸이 없는 옛 응답 표', async () => {
+  const seq = (p, status, more) => ({ method: 'GET', path: p, query: '', seq: [Object.assign({ status, headers: {}, body: 'x', enc: 'utf8' }, more)] });
+  const srv = await cs.startServer(DEMO, { version: 1, apiPrefixes: ['/api'], routes: [seq('/api/own', 409, { statusText: 'Busy now' }), seq('/api/h2', 200, { statusText: '' }),
+    seq('/api/ko', 500, { statusText: '실패\r\nX: 1' }), seq('/api/old', 200), seq('/api/old404', 404)] });
+  const said = (p) => new Promise((resolve, reject) => { http.get(srv.url + p, (res) => { res.resume(); resolve([res.statusCode, res.statusMessage]); }).on('error', reject); });
+  try {
+    assert.deepStrictEqual(await Promise.all(['api/own', 'api/h2', 'api/ko', 'api/old', 'api/old404'].map(said)),
+      [[409, 'Busy now'], [200, ''], [500, Buffer.from('실패  X: 1').toString('latin1')], [200, 'OK'], [404, '']]);
   } finally {
     await srv.close();
   }

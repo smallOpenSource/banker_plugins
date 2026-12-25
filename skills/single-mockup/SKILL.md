@@ -22,8 +22,9 @@ description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작
 |---|---|
 | 정적 파일을 못 얻음(라이브 주소만 있음) | 빌드 입력이 없음. 정적 파일 추출은 이 스킬 범위 밖 |
 | 서버 렌더가 요청마다 HTML 을 만듦 | 페이지 틀을 미리 얻을 수 없음 |
-| 여러 청크 빌드를 다시 빌드할 수 없음 | 단일 파일에는 모듈 해석기가 없음 |
+| 상대 `import` 로 이어진 여러 청크 빌드(Vite, Angular `application` 빌더)를 다시 빌드할 수 없음 | 단일 파일에는 모듈 해석기가 없음. webpack 의 script 청크는 해당 없음([bundlers.md](references/bundlers.md) 1절) |
 | CSS-in-JS 앱이라 디자인 CSS 파일이 거의 없음 | 디자인 블록이 비어 튜닝 효과가 작음. 빌드 경고 `design-small` |
+| 핵심 동작이 실시간 연결(SSE, WebSocket)로 진행됨(예: 진행률이 차오르는 분석) | 실시간 연결은 단일 파일에서 늘 막혀 처음 상태에 멈춤. 그 단계가 없어도 되는 목업이면 쓰고, 멈추는 화면을 장부와 받는 팀 안내에 적음 |
 | 받는 팀이 폴더 구조(HTML 과 CSS 파일 여럿)를 원함 | 이 스킬의 산출물은 파일 하나뿐 |
 
 ## 원칙
@@ -132,10 +133,11 @@ node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl"
 | 소스만 있음 | `bundlers.md` 설정으로 단일 청크, 상대 base, 해시 라우터로 다시 빌드. 출력 폴더가 `<사이트>` |
 | 정적 폴더와 소스 둘 다 | 정적 폴더로 시작. 아래 다시 빌드 행에 해당하면 소스로 다시 빌드 |
 | history 라우터(0단계 라우터 입력) | 정적 폴더가 있어도 해시 방식으로 다시 빌드. `bundlers.md` 8절 |
-| 여러 청크 빌드본만 있음 | 다시 빌드할 수 없으면 쓰지 않음 |
+| 여러 청크 빌드본만 있음 | 상대 `import` 로 이어진 청크면 쓰지 않음. webpack 의 script 청크는 그대로 `<사이트>`(`bundlers.md` 1절) |
 
 - `<사이트>` 에서 진입 HTML 과 다른 페이지 목록을 정함
 - 시험 빌드 한 번으로 멈춤 조건을 먼저 봄(3단계 명령에서 `--mock` 만 뺌). 종료 1 이면 표준 오류의 설정 이름대로 다시 빌드. 종료 2 는 인자나 입력이 틀린 것
+- 소스나 빌드 결과에서 `EventSource`, `WebSocket`, `text/event-stream` 을 찾음. 있으면 그것으로 진행하는 화면을 사용자에게 알리고, 멈춰도 되는지 답을 받아 장부에 적음("쓰지 않음" 표)
 - 원본 폴더와 소스 git 저장소는 읽기만. 다시 빌드는 작업 폴더 안 사본에서 함
 - 사본의 의존성은 3묶음 승인 항목. 원본 `node_modules` 를 항목마다 링크해 읽기만 함. 방법은 `bundlers.md` 9절
 - 설치는 사용자 승인 뒤 주 세션만 함. 서브에이전트는 설치하지 않음
@@ -144,9 +146,16 @@ node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl"
 ### 2단계. 녹화(HAR)와 응답 표
 
 - API 응답 출처가 "앱 자체 가짜 API" 또는 "응답 없음" 이면 이 단계를 건너뜀. 3, 5단계는 "응답 표가 없는 길" 명령을 씀
-- 녹화 방법
-  - 브라우저 개발자 도구 네트워크 탭에서 "Save all as HAR with content"
-  - 또는 playwright `browser.newContext({ recordHar: { path: "rec.har", content: "embed" } })`. 파일은 `context.close()` 때 써짐
+- 녹화 방법. 위의 것부터 고름
+
+| 길 | 할 일 | 페이지를 옮기거나 새로 고칠 때 |
+|---|---|---|
+| playwright(첫째) | `browser.newContext({ recordHar: { path: "rec.har", content: "embed" } })`. 파일은 `context.close()` 때 써짐. 사람이 조작하면 `launch({ headless: false })` 로 창을 띄움 | 앞 응답이 모두 남음 |
+| 개발자 도구(playwright 가 없을 때) | 네트워크 탭을 연 채 첫 페이지를 새로 고치고 조작한 뒤 "Export HAR (sanitized)". 옛 이름은 "Save all as HAR with content" | 앞 응답을 잃음. 문서가 바뀌기 직전마다(링크, 제출, 새로 고침) `rec-1.har`, `rec-2.har` 로 따로 저장 |
+
+- 개발자 도구의 로그 보존(Preserve log)을 켜도 앞 페이지의 본문은 빈 채로 저장될 수 있음. 저장은 그래도 옮기기 전마다 함
+- 쿠키로 로그인하는 서비스도 "Export HAR (sanitized)" 로 충분함. 응답 표에는 인증 헤더가 들어가지 않아 "Export HAR (with sensitive data)" 는 필요 없음
+- 녹화 첫머리에 실제 서비스의 첫 화면을 스크린샷으로 남김(`<작업 폴더>/live-first.png`). 5단계에서 견줌
 - 녹화 범위: 1묶음 페이지 범위 답의 화면과 상태를 차례로 엶. 날짜 고르기, 목록 더 보기처럼 조회 조건이 바뀌는 동작도 포함. 화면이 다 뜬 뒤 다음으로 옮김
 - 응답 표 만들기. `<API 접두사>` 는 앞 슬래시 없이 씀(`/api` 면 `api`). Windows 의 Git Bash 는 `/api` 를 폴더 경로로 바꿈. 접두사가 여럿이면 `--api` 를 되풀이함
 
@@ -154,6 +163,8 @@ node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl"
 node "<R>/har-to-mock.mjs" "<작업 폴더>/rec.har" --out "<작업 폴더>/mock.json" --api "<API 접두사>"
 ```
 
+- 녹화 파일이 여럿이면 첫 인자 뒤에 이어 적음(`"<작업 폴더>/rec-1.har" "<작업 폴더>/rec-2.har"`). 시간순으로 합치고 겹친 요청은 하나만 남김
+- 종료 1 이고 `lostBodies` 경고면 페이지를 옮기며 본문을 잃은 녹화라 응답 표를 쓰지 않은 것. 다시 녹화하거나 옮기기 전에 저장한 파일을 함께 줌. 잃은 요청이 목업에 없어도 될 때만 `--allow-lost` 를 더하고 장부에 사유
 - `--api` 는 늘 줌. 없으면 자원 종류와 응답 형식으로 고르는데, playwright 녹화에는 자원 종류가 없어 본문 없는 저장, 삭제 응답이 빠짐
 - 확인: 표준 출력 마지막 줄 JSON
 
@@ -161,6 +172,10 @@ node "<R>/har-to-mock.mjs" "<작업 폴더>/rec.har" --out "<작업 폴더>/mock
 |---|---|
 | `routes` | 0 보다 큼 |
 | `bodyMissing.count` | 0. 아니면 `paths` 의 화면을 다시 녹화하거나 장부에 사유. 빈 본문으로 답하게 됨 |
+| `bodyDropped.count` | 0. 아니면 본문이 없어 뺀 응답이 있음. `paths` 에 `(첫 답)` 이 붙은 것은 첫 화면이 뒤의 상태로 보일 수 있어 다시 녹화 |
+| `eventStreams.count` | 0. 아니면 `paths` 의 실시간 연결(SSE)은 재생하지 못함. 다시 녹화하지 않음. 1단계에서 받은 답대로 장부에 적음. 개발자 도구는 아직 열려 있는 연결을 저장하지 않으므로, 0 이어도 1단계에서 찾은 실시간 연결은 그대로 적음 |
+| `recording.gaps` | 빈 목록. 아니면 녹화가 모자란 것. 종류마다 할 일은 [report.md](references/report.md) 8절 |
+| `recording.documents` | 녹화 때 연 문서와 문서마다의 API 요청 수. 녹화한 순서와 페이지 수가 실제 조작과 맞는지 봄. `null` 이면 도구가 문서를 가릴 수 없는 HAR 이라 사람이 확인 |
 | `skipped.otherOrigin` | 크면 `--origin` 으로 API origin 을 더 줌 |
 | `recordedAt.local` | 녹화 시각(이 PC 의 현지 시각). 받는 팀 안내의 `{시작 시각}` |
 
@@ -281,6 +296,7 @@ admin.html?tab=users&page=2
 | `browser.apiMissesNotAllowed` | 0. 아니면 주소마다 녹화를 보충하거나 `--allow` 사유. `origFailedRequests` 는 참고 값이고 기준이 아님 |
 | `browser.consoleErrorsExtra` | 0. 원본 폴더판에 없는 콘솔 오류 수. 원본에도 있는 오류는 실패가 아님 |
 | `browser.diffOverOwnLimit` | 빈 목록. 대상마다 원본 폴더판 3장의 흔들림 2배(최소 0.001)가 한도 |
+| `recording.gaps`, `recording.pagesNotRecorded` | 빈 목록. 아니면 다시 녹화하거나 줄마다 장부에 사유. 종료 코드에 들지 않음. [report.md](references/report.md) 8절 |
 | `browser.editProbe` | `changed`. 디자인 CSS 파일이 없는 사이트만 `skipped` |
 | `browser.firstLoadMs` | 5000 이하. 종료 코드에 들지 않아 값으로 판정 |
 | `browser.heapMB` | 1024 이하. 종료 코드에 들지 않아 값으로 판정 |
@@ -288,6 +304,7 @@ admin.html?tab=users&page=2
 - `browser.lists.nearest`(근사로 답한 조회)는 받는 팀 안내의 근사 목록에 옮김
 - `detail[].settleStable` 이 `false` 인 대상은 상한까지 화면이 멈추지 않은 것. 스크린샷으로 확인
 - 스크린샷은 직접 봄. 화소 비교 통과가 화면 완성을 뜻하지 않음. 원본도 같은 오류 화면이면 차이가 0
+- 단일 파일의 첫 화면을 2단계에서 남긴 실제 서비스의 첫 화면(`live-first.png`)과 견줌. 원본 폴더판도 같은 응답 표로 답하므로, 녹화가 모자라거나 뒤의 상태로 시작하면 두 판이 똑같이 틀리고 비교는 통과함
 - 검사가 가리지 못하는 것은 [limits.md](references/limits.md)
 
 ### 6단계. 받는 팀 안내

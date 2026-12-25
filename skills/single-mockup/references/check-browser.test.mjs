@@ -123,6 +123,35 @@ test('원본판과 단일판의 바깥 요청 10종은 바깥 서버에 닿지 �
   }
 });
 
+// 상태 글을 화면과 콘솔에 쓰는 앱
+const STATUS_APP = `var note = document.createElement("div"); document.body.appendChild(note);
+function say(text) { note.textContent += text + " / "; console.error("상태 " + text); }
+["/api/none", "/api/own", "/api/h2", "n.json", "https://other.example.test/api/gone", "https://other.example.test/none"].reduce(function (p, u) {
+  return p.then(function () { return fetch(u); }).then(function (r) {
+    say(u + " " + r.status + " [" + r.statusText + "]");
+    return new Promise(function (done) {
+      var x = new XMLHttpRequest(); x.open("GET", u);
+      x.onload = function () { say("xhr " + x.status + " [" + x.statusText + "]"); done(); };
+      x.send();
+    });
+  });
+}, Promise.resolve()).then(function () { note.className = "ok"; });
+`;
+test('녹화한 상태 글(statusText)이 단일판과 원본판의 fetch, XHR 에서 같아 화면과 콘솔 비교를 통과함', async (t) => {
+  if (!needBrowser(t)) return;
+  const said = (r, statusText) => { r.seq[0].statusText = statusText; return r; };
+  const home = 'https://home.example.test';
+  const mock = Object.assign(table(said(route('GET', '/api/none', 'x', 404), 'Not Found'), said(route('GET', '/api/own', 'x', 409), 'Busy now'), said(route('GET', '/api/h2', 'x'), ''),
+    Object.assign(said(route('GET', '/api/gone', 'x', 410), 'Gone'), { origin: 'https://other.example.test' })), { pageOrigin: home });
+  mock.routes.slice(0, 3).forEach((r) => { r.origin = home; });
+  const s = setup(t, { 'index.html': page('app.js'), 'app.js': STATUS_APP, 'n.json': '1' }, mock);
+  const { status, br, stderr } = await check(s, s.compare.concat('--ready', '.ok'), 'api\tGET /none\t일부러 부르는 녹화 밖 API\n');
+  const texts = Array.from(new Set(br.lists.consoleErrors.map((e) => e.text))).filter((x) => /^상태/.test(x));
+  assert.deepStrictEqual(texts, ['상태 /api/none 404 [Not Found]', '상태 xhr 404 [Not Found]', '상태 /api/own 409 [Busy now]', '상태 xhr 409 [Busy now]', '상태 /api/h2 200 []', '상태 xhr 200 []',
+    '상태 n.json 200 [OK]', '상태 xhr 200 [OK]', '상태 https://other.example.test/api/gone 410 [Gone]', '상태 xhr 410 [Gone]', '상태 https://other.example.test/none 404 [Not Found]'], stderr);
+  assert.deepStrictEqual([status, br.failed, br.consoleErrorsExtra], [0, [], 0], stderr + JSON.stringify(br.lists));
+});
+
 // ---------- 녹화 밖 API, 면제, 소켓과 저장소 ----------
 
 const LIVE_APP = `fetch("/api/ok").catch(function () {});
@@ -513,6 +542,17 @@ test('늦게 나타나는 화면은 --ready 로 기다려 그 뒤의 일까지 �
   assert.match(blind.stderr, /경고: --ready 가 없어/);
 });
 
+test('이어 쓰는 방문의 --ready 는 앞 문서에 남은 같은 선택자가 아니라 새로 연 문서의 것을 기다림', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': page('app.js'), 'app.js': LATE_APP });
+  // 여는 일이 늦은(바쁜 PC) 브라우저. 그 사이에 앞 문서를 볼 수 있음
+  const slow = wrapPw(s, '', withContext('const open = c.newPage.bind(c); c.newPage = async () => { const p = await open(); for (const k of ["goto", "reload"]) { ' +
+    'const go = p[k].bind(p); p[k] = async (...a) => { await new Promise((ok) => setTimeout(ok, 300)); return go(...a); }; } return p; };'));
+  const r = await check(s, s.compare.concat(slow, '--ready', '#main'), 'api\tGET /api/late\t늦은 조회\n');
+  assertRun(r, 0, []);
+  assert.ok(r.br.storedDetail.length === 2 && r.br.storedDetail.every((d) => d.readyMs >= 2000), JSON.stringify(r.br.storedDetail));
+});
+
 // 상한 안에 끝난 뒤 남은 임시 파일이 없는지도 봄. 브라우저가 강제로 끝나면 스스로 지우지 못하는 폴더(.org.chromium.*)는
 // 도구가 끝에 지우는 check-single-* 안에 생겨야 함
 async function checkHang(s, args) {
@@ -850,6 +890,74 @@ test('저장소를 이어 쓰는 방문은 방문 횟수, 안내창, 로그인 �
   assertRun(await check(s, []), 0, []);
 });
 
+// 브라우저가 만드는 모든 컨텍스트(c)를 손보는 wrapPw 의 뒷부분. Windows 의 전체판은 컨텍스트를 돌려줌
+const withContext = (code) => 'const b = got.newContext ? got : got.browser(); const make = b.newContext.bind(b); b.newContext = async (o) => { const c = await make(o); ' + code + ' return c; }';
+const withInit = (fn) => withContext('await c.addInitScript(' + fn + ');');
+// Chromium 이 바쁠 때 가끔 하는 일을 늘 하게 함: 앞 문서가 값을 남긴 file: 문서에 저장소가 안 옴. 런타임이 다시 읽은 문서에는 옴.
+// 시험의 코드도 createObjectURL 로 브라우저의 문서 전환 처리를 기다린 뒤에 저장소를 엶. 먼저 열면 그 문서의 localStorage 가 끝까지 빔
+const lateStorage = () => {
+  if (location.protocol !== 'file:' || window.parent !== window) return;
+  URL.revokeObjectURL(URL.createObjectURL(new Blob([])));
+  if (!localStorage.length || (history.state && history.state['__mp:session'])) return;
+  const none = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+  for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: none });
+};
+
+test('저장소가 늦게 오는 브라우저에서도 이어 쓰는 방문이 정상 단일 파일을 통과시키고, 다른 화면은 그대로 diff. 조각만 다른 대상과 시계를 고정한 검사도 같음', async (t) => {
+  if (!needBrowser(t)) return;
+  const count = 'for (const s of [localStorage, sessionStorage]) s.setItem("n", Number(s.getItem("n") || 0) + 1); ' + BOX +
+    ' d.style.cssText = "height: " + localStorage.getItem("n") * 40 + "px; width: " + sessionStorage.getItem("n") * 40 + "px";';
+  // 주소의 __mp 를 지우는 페이지. 그 뒤에 여는 진입 페이지는 같은 주소가 됨
+  const bare = '<script>for (var i = 0; i < 2; i++) history.replaceState(null, "", location.pathname); document.querySelector("p").textContent = "둘째";</script>';
+  const s = setup(t, { 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'b.html': page('i.js'), 'c.html': page('i.js', bare), 'i.js': count }, table(), ['--pages', 'b.html,c.html']);
+  fs.writeFileSync(s.at('states.txt'), 'index.html#/a\nindex.html#/b\n');
+  const late = wrapPw(s, '', withInit(lateStorage));
+  for (const more of [[], ['--clock', '2026-01-01T00:00:00Z']]) {
+    const r = await check(s, s.compare.concat(late, more));
+    assertRun(r, 0, []);
+    assert.deepStrictEqual(r.br.storedDetail.map((d) => [d.stored, d.path, d.hash]), [1, 2].flatMap((n) => [[n, 'index.html', ''], [n, 'b.html', ''], [n, 'c.html', ''], [n, 'index.html', '#/a'], [n, 'index.html', '#/b']]));
+  }
+  // 둘째 화면부터만 다른 판. 첫 방문에서는 걸리지 않음
+  fs.writeFileSync(path.join(s.site, 'i.js'), count + ' if (localStorage.getItem("n") > 3) d.style.background = "#063";');
+  const diff = await check(s, s.compare.concat(late));
+  assertRun(diff, 1, ['diff']);
+  assert.deepStrictEqual(diff.br.diffOverOwnLimit.map((d) => [d.page, d.hash, d.stored]), [['index.html', '#/a', 1], ['index.html', '#/b', 1], ['index.html', '', 2], ['b.html', '', 2], ['c.html', '', 2]]);
+});
+
+// Chromium 156 이 바쁠 때 가끔 하는 일을 늘 하게 함: window.name 에는 두 문서 앞의 사본이 오고, 저장소는 두 번 다시 읽은 뒤에야 옴.
+// 이 코드는 검사가 시계를 바꾸기 전에 돎
+const staleName = () => {
+  if (location.protocol !== 'file:' || window.parent !== window) return;
+  URL.revokeObjectURL(URL.createObjectURL(new Blob([])));
+  if (!localStorage.length) return;
+  const { tries } = (history.state && history.state['__mp:session']) || { tries: 0 };
+  if (tries >= 2) return;
+  const old = { at: performance.timeOrigin - 1000, items: { n: '1' }, name: '' };
+  window.name = tries ? '' : '__mp:session' + JSON.stringify(old); // 바로 앞 문서의 이름이 다시 읽은 문서에 늦게 오는 것도 막음
+  const none = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+  for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: none });
+};
+
+test('시계를 고정한 검사에서도 늦게 온 옛 window.name 을 앞 문서의 것으로 보지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const count = 'for (const s of [localStorage, sessionStorage]) s.setItem("n", Number(s.getItem("n") || 0) + 1); ' + BOX +
+    ' d.style.cssText = "height: " + localStorage.getItem("n") * 40 + "px; width: " + sessionStorage.getItem("n") * 40 + "px";';
+  const s = setup(t, { 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'b.html': page('i.js'), 'c.html': page('i.js'), 'i.js': count }, table(), ['--pages', 'b.html,c.html']);
+  const r = await check(s, s.compare.concat(wrapPw(s, '', withInit(staleName)), '--clock', '2026-01-01T00:00:00Z'));
+  assertRun(r, 0, []);
+  assert.strictEqual(r.br.storedDetail.length, 6);
+});
+
+test('앞 화면이 떠나며 낸 콘솔 오류를 이어 쓰는 방문의 다음 대상에 세지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = 'addEventListener("pagehide", function () { console.error("떠남"); });';
+  const s = setup(t, { 'index.html': page('i.js'), 'b.html': page('i.js'), 'i.js': app }, table(), ['--pages', 'b.html']);
+  for (const mode of [[], s.compare]) {
+    const { br } = await check(s, mode);
+    assert.deepStrictEqual([br.storedDetail.length, br.lists.consoleErrors], [4, []]); // 페이지를 옮겨 보는 시험(navConsoleErrors)은 떠나는 문서의 것도 셈
+  }
+});
+
 test('저장소를 이어 쓰는 방문에서만 부르는 없는 파일, 콘솔 오류, 해시 화면도 봄. 비교가 없어도 같음', async (t) => {
   if (!needBrowser(t)) return;
   const files = (code) => ({ 'a.css': TEAM_CSS, 'index.html': page('i.js'), 'b.html': page('b.js'), 'i.js': 'localStorage.setItem("team", "A");',
@@ -1183,6 +1291,39 @@ test('지금 페이지의 조각만 다른 링크와 이동은 처음부터 문�
   assert.deepStrictEqual(seen.slice(2), seen.slice(0, 2));
 });
 
+// 보낼 칸이 없는 GET form 과 "a.html?#x" 는 도착 주소의 query 가 비어 있어, 조각만 다른 a.html 과 다른 주소
+test('보낼 칸이 없는 GET form 을 지금 페이지의 조각만 다른 주소로 보내면 원본처럼 새로 읽음. 빈 query 끼리는 문서 안 이동', async (t) => {
+  if (!needBrowser(t)) return;
+  const form = '<form id="f"><input value="이름 없음"><button>보냄</button></form>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', form), 'list.html': NAMED('목록', form) }, table(), ['--pages', 'list.html']);
+  const seen = [];
+  for (const single of [false, true]) {
+    for (const name of ['index.html', 'list.html']) {
+      const send = (action, how) => 'f.action = "' + action + '"; ' + (how || 'f.submit()');
+      const flows = [[send(name + '#x'), send(name + '#x'), send(name + '#y'), 'location.href = "' + name + '#z"'], [send(name + '#x', 'f.requestSubmit()'), send(name + '#')],
+        ['location.href = "' + name + '#/list?#x"', 'location.href = "' + name + '#/list?#y"', 'location.href = "' + (name === 'index.html' ? 'list.html' : 'index.html') + '#/list?#x"'],
+        ['location.hash = "x"', send(name + '#x')], ['location.href = "' + name + '?#a"', 'location.href = "?#b"', 'location.replace("' + name + '?#c")'], ['f.submit()', 'f.submit()'],
+        [send(name + '?gone=1#x'), send((name === 'index.html' ? 'list.html' : 'index.html') + '#x'), send((name === 'index.html' ? 'list.html' : 'index.html') + '#y')]];
+      for (const flow of flows) {
+        const page = await newPage();
+        await page.goto(single ? pathToFileURL(s.at('o.html')).href + (name === 'index.html' ? '' : '?__mp=' + name) : pathToFileURL(path.join(s.site, name)).href);
+        const out = [];
+        for (const code of flow) {
+          await page.evaluate((c) => { window.kept = 1; setTimeout(c, 0); }, code);
+          await page.waitForTimeout(200);
+          await page.waitForFunction(() => document.title && document.readyState === 'complete');
+          out.push([await page.evaluate(() => window.kept === 1), await page.evaluate(place)]);
+        }
+        seen.push(out);
+        await page.close();
+      }
+    }
+  }
+  const half = seen.length / 2;
+  assert.deepStrictEqual(seen[0].map((x) => [x[0], x[1][2]]), [[false, '#x'], [true, '#x'], [true, '#y'], [false, '#z']]); // 이 꼴이 아니면 시험이 헛돎
+  assert.deepStrictEqual(seen.slice(half), seen.slice(0, half));
+});
+
 // 만든 파일의 글을 통째로 iframe 의 srcdoc 에 넣은 페이지. 그 틀을 돌려줌
 async function frameOf(page, host, html) {
   await page.goto(host);
@@ -1288,6 +1429,494 @@ test('submit 이벤트에서 앱이 읽는 FormData 와 action 은 원본과 같
   const read = ['q', 'view.html', 'view.html?b=1'];
   assert.deepStrictEqual(out[0].slice(0, 3), [['form 아님', 'form 아님', read, read, read, '늦게 붙임 q'], ['q'], ['보기', 'q=1', '']]);
   assert.deepStrictEqual(out[1], out[0]);
+});
+
+test('Chromium 이 file:// 의 새 문서에 sessionStorage 를 빈 채로 열어도 앱은 앞 문서가 적은 값을 봄. window.name 은 앱의 것 그대로', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = 'window.seen = [sessionStorage.getItem("token"), sessionStorage.length, window.name]; addEventListener("pagehide", () => { if (window.last) sessionStorage.setItem("last", window.last); });';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a><script src="i.js"></script>'), 'b.html': NAMED('둘째', '<script src="i.js"></script>'), 'i.js': app }, table(), ['--pages', 'b.html']);
+  // 그 일은 바쁠 때만 가끔 나므로, 문서마다 런타임보다 먼저 같은 처지를 만듦. 끝내 안 오는 때와, 다시 읽은 문서에는 오는 때(실제 브라우저)
+  const never = () => { if (location.protocol === 'file:') sessionStorage.clear(); };
+  const late = () => {
+    if (location.protocol !== 'file:' || (history.state && history.state['__mp:session'])) return;
+    Object.defineProperty(window, 'sessionStorage', { configurable: true, value: { length: 0, getItem: () => null, setItem() {}, removeItem() {} } });
+  };
+  for (const init of [never, late]) {
+    const page = await newPage();
+    const seen = () => page.waitForFunction(() => window.seen).then((h) => h.jsonValue());
+    await page.goto(pathToFileURL(s.at('o.html')).href);
+    assert.deepStrictEqual(await seen(), [null, 0, '']);
+    await page.addInitScript(init);
+    await page.evaluate(() => { sessionStorage.setItem('token', 'T'); window.name = 'app'; });
+    await page.reload();
+    assert.deepStrictEqual(await seen(), ['T', 1, 'app']);
+    // 끝내 안 오면 되돌릴 것은 beforeunload 때의 사본뿐(limits.md 2절)
+    const last = init === late ? '떠나며 적음' : null;
+    await page.evaluate(() => { window.last = '떠나며 적음'; });
+    await leave(page, 'document.querySelector("a").click()');
+    assert.deepStrictEqual([await seen(), await page.evaluate(() => [document.title, sessionStorage.getItem('last')])], [['T', last ? 2 : 1, 'app'], ['둘째', last]]);
+    await page.goBack();
+    assert.deepStrictEqual([await seen(), await page.evaluate(() => [document.title, sessionStorage.getItem('last')])], [['T', last ? 2 : 1, 'app'], ['첫 화면', last]]);
+    // 앱이 비운 것은 되살리지 않음
+    await page.evaluate(() => { delete window.last; sessionStorage.clear(); });
+    await page.reload();
+    assert.deepStrictEqual(await seen(), [null, 0, 'app']);
+    await page.close();
+  }
+});
+
+test('Chromium 이 file:// 의 새 문서에 sessionStorage 를 옛 값으로 열어도 앱은 바로 앞 문서의 값을 봄. 늦게 온 옛 사본은 안 쓰고, 다른 탭에는 아무것도 보이지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = 'window.seen = [Object.keys(sessionStorage).filter((k) => k.indexOf("__mp:")).sort().map((k) => k + "=" + sessionStorage[k]).join(), localStorage.length, window.name];' +
+    'addEventListener("beforeunload", () => { if (window.last) sessionStorage.setItem("last", window.last); });';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a><script src="i.js"></script>'), 'b.html': NAMED('둘째', '<script src="i.js"></script>'), 'i.js': app }, table(), ['--pages', 'b.html']);
+  const probe = await newPage();
+  const context = await probe.context().browser().newContext();
+  await probe.close();
+  const page = await context.newPage();
+  // 런타임이 다시 읽는 중인 문서에는 seen 이 없음
+  const seen = () => page.waitForFunction(() => window.seen).then((h) => h.jsonValue());
+  const url = pathToFileURL(s.at('o.html')).href;
+  await page.goto(url);
+  await page.evaluate(() => sessionStorage.setItem('lang', 'ko'));
+  await leave(page, 'document.querySelector("a").click()');
+  assert.deepStrictEqual(await seen(), ['lang=ko', 0, '']);
+  // 런타임보다 먼저 옛 값으로 바꿈
+  await page.addInitScript(() => { if (location.protocol === 'file:') { sessionStorage.clear(); sessionStorage.setItem('lang', 'ko'); sessionStorage.setItem('gone', '1'); } });
+  await page.evaluate(() => { sessionStorage.setItem('token', 'T'); window.last = 'L'; });
+  await leave(page, 'location.href = "index.html"');
+  assert.deepStrictEqual(await seen(), ['lang=ko,last=L,token=T', 0, '']);
+  await page.evaluate(() => { delete window.last; sessionStorage.setItem('token', 'U'); window.name = 'app'; });
+  await leave(page, 'document.querySelector("a").click()');
+  assert.deepStrictEqual(await seen(), ['lang=ko,last=L,token=U', 0, 'app']);
+  const other = await context.newPage();
+  await other.goto(url);
+  assert.deepStrictEqual(await other.evaluate(() => window.seen), ['', 0, '']);
+  await page.reload();
+  await seen();
+  assert.deepStrictEqual(await page.evaluate(() => { localStorage.setItem('app', '1'); return Object.keys(localStorage); }), ['app']);
+  // 앞서 떠난 문서의 이름이 늦게 닿음
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:') return;
+    if (!history.state) window.name = '__mp:session' + JSON.stringify({ at: performance.timeOrigin - 1000, name: 'old', items: { bad: '1' } });
+    localStorage.setItem('app', '1');
+  });
+  await page.reload();
+  assert.deepStrictEqual(await seen(), ['gone=1,lang=ko', 1, 'old']);
+  await context.close();
+});
+
+test('저장소가 다 왔으면 앱이 사본을 남긴 뒤(unload)에 적은 값도 그대로', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<script>window.seen = [sessionStorage.lang, sessionStorage.late, localStorage.late];</script>') }, table());
+  const page = await newPage();
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  await page.evaluate(() => sessionStorage.setItem('lang', 'ko'));
+  // 저장소가 표시와 함께 온 문서. 사본에는 뒤에 적은 값이 없음. 바쁜 브라우저는 이 값을 안 줄 때가 있어 시험이 넣음
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:') return;
+    sessionStorage.setItem('lang', 'ko');
+    sessionStorage.setItem('__mp:session', JSON.stringify({ at: Date.now() }));
+    for (const store of [sessionStorage, localStorage]) store.setItem('late', '1');
+  });
+  await page.reload();
+  assert.deepStrictEqual(await page.waitForFunction(() => window.seen).then((h) => h.jsonValue()), ['ko', '1', '1']);
+  await page.evaluate(() => localStorage.clear());
+  await page.close();
+});
+
+test('새로 고친 file:// 의 문서에 저장소가 통째로 안 오면 런타임이 앱보다 먼저 한 번만 다시 읽어 되찾음', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<script>localStorage.runs = Number(localStorage.runs || 0) + 1; window.seen = [sessionStorage.getItem("token"), localStorage.runs, window.name];</script>') }, table());
+  const page = await newPage();
+  const seen = () => page.waitForFunction(() => window.seen).then((h) => h.jsonValue());
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  assert.deepStrictEqual(await seen(), [null, '1', '']);
+  // 다시 읽은 문서에는 저장소가 옴
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:' || (history.state && history.state['__mp:session'])) return;
+    window.name = '';
+    const none = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+    for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: none });
+  });
+  await page.evaluate(() => sessionStorage.setItem('token', 'T'));
+  await page.reload();
+  assert.deepStrictEqual(await seen(), ['T', '2', '']);
+  await page.close();
+});
+
+test('다시 읽기는 window.name 도 저장소도 끝내 안 오는 브라우저에서 다섯 번에 멎고, 앱의 history.state 는 그대로', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', '<script>window.seen = history.state;</script>') }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  let docs = 0;
+  await page.exposeFunction('counted', () => { docs++; });
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:') return;
+    window.counted();
+    window.name = '';
+    const none = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+    for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: none });
+  });
+  // 옮긴 문서와 새로 고친 문서마다 여섯 번(처음과 다시 읽기 다섯 번)만 열림
+  await page.evaluate(() => { setTimeout(() => document.querySelector('a').click(), 0); });
+  await page.waitForTimeout(1500);
+  assert.deepStrictEqual([docs, await page.evaluate(() => [document.title, window.seen])], [6, ['둘째', null]]);
+  await page.evaluate(() => { history.replaceState({ step: 3 }, ''); setTimeout(() => location.reload(), 0); });
+  await page.waitForTimeout(1500);
+  assert.deepStrictEqual([docs, await page.evaluate(() => [document.title, window.seen, history.state])], [12, ['둘째', { step: 3 }, { step: 3 }]]);
+  await page.close();
+  // 다시 읽는 도중에 떠났다가 뒤로 온 문서: 남은 표시의 옛 사본은 쓰지 않음
+  const back = await newPage();
+  await back.goto(pathToFileURL(s.at('o.html')).href + '?__mp=b.html');
+  await back.evaluate(() => {
+    const old = Date.now() - 9000;
+    history.replaceState({ app: { step: 4 }, '__mp:session': { since: old, at: old, items: { token: '옛 값' } } }, '');
+  });
+  await back.goto(pathToFileURL(s.at('o.html')).href);
+  await back.addInitScript(() => { if (location.protocol === 'file:') { sessionStorage.clear(); localStorage.clear(); window.name = ''; } });
+  await back.goBack();
+  assert.deepStrictEqual(await back.evaluate(() => [document.title, window.seen, sessionStorage.getItem('token')]), ['둘째', { step: 4 }, null]);
+  await back.close();
+});
+
+test('window.name 도 저장소도 다시 읽은 문서에까지 안 오다가 그다음에 오면, 그때까지 다시 읽어 되찾음', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', '<script>window.seen = [localStorage.getItem("team"), sessionStorage.getItem("token")];</script>') }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  let docs = 0;
+  await page.exposeFunction('counted', () => { docs++; });
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  await page.addInitScript(() => {
+    const state = history.state && history.state['__mp:session'];
+    if (location.protocol !== 'file:') return;
+    window.counted();
+    window.name = '';
+    // 세 번 다시 읽은 뒤에 앞 문서의 저장소가 옴
+    if (state && state.tries >= 3) return;
+    const none = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+    for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: none });
+  });
+  await page.evaluate(() => { localStorage.setItem('team', 'A'); sessionStorage.setItem('token', 'T'); setTimeout(() => document.querySelector('a').click(), 0); });
+  await page.waitForFunction(() => window.seen);
+  assert.deepStrictEqual([docs, await page.evaluate(() => window.seen)], [4, ['A', 'T']]);
+  await page.evaluate(() => localStorage.clear());
+  await page.close();
+});
+
+// 새 문서의 앱이 본 localStorage 와 sessionStorage. 런타임이 다시 읽는 중인 문서에는 seen 이 없음
+const SEEN = '<script>window.seen = [Object.entries(localStorage).sort().join(" "), sessionStorage.getItem("token")];</script>';
+const seenOf = (p, title) => p.waitForFunction((want) => window.seen && document.title === want && window.seen, title).then((h) => h.jsonValue());
+
+test('런타임은 브라우저의 문서 전환 처리를 기다린 뒤 sessionStorage 만 열고 localStorage 는 앱이 처음 열 때까지 열지 않음. 적고 바로 옮긴 값이 새로 연 탭에도 보이고 다시 읽지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = '<script>if (window.order) order.push("앱");</script>' + SEEN;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>' + app), 'b.html': NAMED('둘째', app) }, table(), ['--pages', 'b.html']);
+  const url = pathToFileURL(s.at('o.html')).href;
+  const probe = await newPage();
+  // 저장소를 여는 일(storage 처리기를 붙이는 것도)과 브라우저의 답을 기다리는 호출의 차례
+  await probe.addInitScript(() => {
+    const order = window.order = [];
+    for (const k of ['localStorage', 'sessionStorage']) {
+      const { get } = Object.getOwnPropertyDescriptor(window, k);
+      Object.defineProperty(window, k, { configurable: true, get() { order.push(k); return get.call(window); } });
+    }
+    const [add, make] = [window.addEventListener, URL.createObjectURL];
+    window.addEventListener = function (type) { if (type === 'storage') order.push(type); return add.apply(this, arguments); };
+    URL.createObjectURL = function () { order.push('답을 기다림'); return make.apply(this, arguments); };
+  });
+  await probe.goto(url);
+  const order = await probe.evaluate(() => window.order);
+  const before = order.slice(0, order.indexOf('앱'));
+  assert.deepStrictEqual([before[0], ['sessionStorage', 'localStorage', 'storage'].map((k) => before.includes(k)), order.includes('localStorage')], ['답을 기다림', [true, false, false], true], order.join());
+  // 떠날 때도 localStorage 를 열지 않음
+  assert.deepStrictEqual(await probe.evaluate(() => {
+    window.order.length = 0;
+    for (const e of [new Event('beforeunload'), new PageTransitionEvent('pagehide'), new Event('visibilitychange'), new Event('unload'), new PageTransitionEvent('pageshow')]) dispatchEvent(e);
+    return ['sessionStorage', 'localStorage', 'storage'].map((k) => window.order.includes(k));
+  }), [true, false, false]);
+  const browser = probe.context().browser();
+  await probe.close();
+  // 브라우저의 처리를 기다리지 않고 먼저 열면 Chromium 156 은 거의 늘 잃음
+  for (let i = 0; i < 8; i++) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    let docs = 0;
+    page.on('framenavigated', () => { docs++; });
+    await page.goto(url);
+    await seenOf(page, '첫 화면');
+    await leave(page, 'localStorage.setItem("team", "A"); sessionStorage.setItem("token", "T"); location.href = "b.html"');
+    assert.deepStrictEqual([await seenOf(page, '둘째'), docs], [['team,A', 'T'], 2], String(i));
+    const other = await context.newPage();
+    await other.goto(url);
+    assert.deepStrictEqual(await seenOf(other, '첫 화면'), ['team,A', null], String(i));
+    await context.close();
+  }
+});
+
+test('옮기는 사이에 다른 탭이 적고 지운 localStorage 는 다른 탭의 것 그대로. 떠난 문서가 열려 있는 동안 두 탭이 이미 바꾼 키도 같음', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = '<script>window.seen = ["theirs", "mine", "cut"].map((k) => localStorage.getItem(k)); window.heard = []; addEventListener("storage", (e) => window.heard.push(e.key));</script>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>' + app), 'b.html': NAMED('둘째', app) }, table(), ['--pages', 'b.html']);
+  const url = pathToFileURL(s.at('o.html')).href;
+  const probe = await newPage();
+  const context = await probe.context().browser().newContext();
+  await probe.close();
+  const [page, other] = [await context.newPage(), await context.newPage()];
+  for (const p of [page, other]) await p.goto(url);
+  await page.evaluate(() => { localStorage.setItem('mine', 'A'); localStorage.setItem('cut', 'A'); });
+  // 옮기고 새로 고치는 동안 다른 탭에 보인 키와 이벤트는 앱의 것뿐
+  await leave(page, 'document.querySelector("a").click()');
+  await page.reload();
+  await page.evaluate(() => localStorage.setItem('end', '1'));
+  await other.waitForFunction(() => window.heard.includes('end'));
+  assert.deepStrictEqual(await other.evaluate(() => [window.heard, Object.keys(localStorage).sort()]), [['mine', 'cut', 'end'], ['cut', 'end', 'mine']]);
+  // 떠날 문서가 열려 있는 동안 다른 탭이 theirs 를 적음. page 는 theirs 에 손대지 않음
+  await other.evaluate(() => localStorage.setItem('theirs', 'v1'));
+  await page.waitForFunction(() => localStorage.getItem('theirs') === 'v1');
+  // 떠난 뒤에, 런타임보다 먼저: 다른 탭이 더 새 값을 적고 지움. 앞서 남긴 표시가 있으면 시작하던 다른 탭이 걷은 것으로 함
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:') return;
+    localStorage.removeItem('__mp:session');
+    localStorage.setItem('theirs', 'v2');
+    localStorage.setItem('mine', 'B');
+    localStorage.removeItem('cut');
+  });
+  await page.evaluate(() => localStorage.setItem('mine', 'A2'));
+  await leave(page, 'location.href = "index.html"');
+  assert.deepStrictEqual(await seenOf(page, '첫 화면'), ['v2', 'B', null]);
+  await context.close();
+});
+
+test('파일이 커서 앱이 늦게 시작해도 앱의 첫 줄은 다른 탭이 방금 적은 localStorage 값을 봄. 새로 연 탭도, 옮긴 문서도', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = '<script>window.seen = [Date.now() - Number(localStorage.getItem("clock"))];</script>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>' + app), 'b.html': NAMED('둘째', app), 'c.html': NAMED('적는 탭') }, table(), ['--pages', 'b.html,c.html']);
+  const url = pathToFileURL(s.at('o.html')).href;
+  const probe = await newPage();
+  const context = await probe.context().browser().newContext();
+  await probe.close();
+  const writer = await context.newPage();
+  await writer.goto(url + '?__mp=c.html');
+  await writer.evaluate(() => { setInterval(() => localStorage.setItem('clock', Date.now()), 5); });
+  await writer.waitForFunction(() => localStorage.getItem('clock'));
+  // 큰 파일을 풀고 쓰는 시간 대신, 런타임이 화면을 쓰기 바로 앞에서 1초를 보냄
+  await context.addInitScript(() => {
+    const write = document.write;
+    document.write = function () { for (const end = Date.now() + 1000; Date.now() < end;); return write.apply(document, arguments); };
+  });
+  // 얼마나 옛 값인지(ms). 바쁜 PC 에서는 적는 탭이 쉴 수 있어 다섯 번까지 봄
+  const late = { '새로 연 탭': [], '옮긴 문서': [] };
+  for (let i = 0; i < 5 && Object.values(late).some((all) => !all.some((ms) => ms < 500)); i++) {
+    const page = await context.newPage();
+    await page.goto(url);
+    late['새로 연 탭'].push(...await seenOf(page, '첫 화면'));
+    await leave(page, 'document.querySelector("a").click()');
+    late['옮긴 문서'].push(...await seenOf(page, '둘째'));
+    await page.close();
+  }
+  for (const [name, all] of Object.entries(late)) assert.ok(all.some((ms) => ms < 500), name + ' ' + all.join());
+  await context.close();
+});
+
+test('연달아 옮겨 두 문서 앞의 표시가 함께 온 옛 sessionStorage 를 다 온 것으로 보지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', SEEN) }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  // 두 문서 앞이 떠난 때는 이 문서를 열기 10ms 앞. sessionStorage 가 그때의 값으로 옴
+  await page.addInitScript(() => {
+    if (location.protocol !== 'file:' || (history.state && history.state['__mp:session'])) return;
+    sessionStorage.clear();
+    sessionStorage.setItem('__mp:session', JSON.stringify({ at: performance.timeOrigin - 10 }));
+  });
+  await page.evaluate(() => { localStorage.setItem('team', 'A'); sessionStorage.setItem('token', 'T'); });
+  await leave(page, 'document.querySelector("a").click()');
+  assert.deepStrictEqual(await seenOf(page, '둘째'), ['team,A', 'T']);
+  await page.close();
+});
+
+test('sessionStorage 가 가득 차 표시를 못 남겼거나 끝내 비어 오면 한 번만 다시 읽고 window.name 의 사본으로 되돌림. 앱이 beforeunload 에서 적은 값까지', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>' + SEEN), 'b.html': NAMED('둘째', SEEN) }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  let docs = 0;
+  await page.exposeFunction('counted', () => { docs++; });
+  await page.addInitScript(() => { if (location.protocol === 'file:') window.counted(); });
+  await page.evaluate(() => {
+    localStorage.setItem('team', 'A');
+    sessionStorage.setItem('token', 'T');
+    Storage.prototype.setItem = () => { throw new DOMException('가득 참', 'QuotaExceededError'); };
+  });
+  await leave(page, 'location.reload()');
+  assert.deepStrictEqual([await seenOf(page, '첫 화면'), docs], [['team,A', 'T'], 2]);
+  // 문서마다 비어 옴. 되돌린 문서에서 다시 떠나도 같음
+  await page.addInitScript(() => { if (location.protocol === 'file:') sessionStorage.clear(); });
+  await page.evaluate(() => { addEventListener('beforeunload', () => sessionStorage.setItem('token', 'U')); });
+  for (const [title, script] of [['둘째', 'document.querySelector("a").click()'], ['둘째', 'delete window.seen; location.reload()']]) {
+    docs = 0;
+    await leave(page, script);
+    assert.deepStrictEqual([await seenOf(page, title), docs], [['team,A', 'U'], 2], script);
+  }
+  await page.close();
+});
+
+test('되돌린 문서가 앱의 첫 줄에서 바로 옮기거나 다시 읽은 문서여도, 되돌린 sessionStorage 의 키가 그다음 문서까지 감', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', '<script>location.replace("c.html");</script>'),
+    'c.html': NAMED('셋째', '<script>window.seen = [localStorage.getItem("team"), ["token", "gone", "temp"].map((k) => sessionStorage.getItem(k)).join()];</script>') }, table(), ['--pages', 'b.html,c.html']);
+  for (const lost of [false, true]) {
+    const page = await newPage();
+    await page.goto(pathToFileURL(s.at('o.html')).href);
+    // 문서마다 sessionStorage 가 옛 값으로 옴. lost 면 처음 연 문서에는 저장소가 통째로 안 와 런타임이 다시 읽음
+    await page.addInitScript((none) => {
+      if (location.protocol !== 'file:') return;
+      sessionStorage.clear();
+      Object.assign(sessionStorage, { gone: '1', temp: '1' });
+      if (!none || (history.state && history.state['__mp:session'])) return;
+      const empty = { length: 0, getItem: () => null, setItem() {}, removeItem() {} };
+      for (const k of ['sessionStorage', 'localStorage']) Object.defineProperty(window, k, { configurable: true, value: empty });
+    }, lost);
+    await page.evaluate(() => {
+      sessionStorage.setItem('gone', '1');
+      sessionStorage.clear();
+      localStorage.setItem('team', 'A');
+      sessionStorage.setItem('token', 'T');
+      setTimeout(() => document.querySelector('a').click(), 0);
+    });
+    assert.deepStrictEqual(await seenOf(page, '셋째'), ['A', 'T,,'], String(lost));
+    await page.close();
+  }
+});
+
+test('떠나며 저장소를 비우거나 지우는 앱(unload, visibilitychange, pagehide, beforeunload)의 다음 문서는 원본처럼 그 값이 없음. unload 가 없는 브라우저도 같음', async (t) => {
+  if (!needBrowser(t)) return;
+  const app = '<script>window.seen = [localStorage.getItem("token"), sessionStorage.getItem("token")];</script>';
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>' + app), 'b.html': NAMED('둘째', '<a href="index.html">처음</a>' + app) }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  const out = [], want = [];
+  let title = '첫 화면', n = 0;
+  const each = async (event, areas, act, move) => {
+    const value = 'T' + (++n), name = [event, areas, act, move].join(' ');
+    await page.evaluate(([ev, on, how, v]) => {
+      delete window.seen;
+      localStorage.setItem('token', v);
+      sessionStorage.setItem('token', v);
+      const wipe = () => on.forEach((area) => window[area + 'Storage'][how]('token'));
+      (ev === 'visibilitychange' ? document : window).addEventListener(ev, wipe);
+    }, [event, areas, act, value]);
+    await page.evaluate((link) => { setTimeout(() => { if (link) document.querySelector('a').click(); else location.reload(); }, 0); }, move === '링크');
+    if (move === '링크') title = title === '둘째' ? '첫 화면' : '둘째';
+    out.push([name, await seenOf(page, title)]);
+    want.push([name, ['local', 'session'].map((area) => (areas.includes(area) ? null : value))]);
+  };
+  const all = async (events) => {
+    for (const event of events) for (const areas of [['local'], ['session'], ['local', 'session']]) for (const act of ['clear', 'removeItem']) for (const move of ['링크', '새로 고침']) await each(event, areas, act, move);
+  };
+  await all(['unload', 'visibilitychange', 'pagehide', 'beforeunload']);
+  await page.addInitScript(() => addEventListener('unload', (e) => e.stopImmediatePropagation(), true));
+  await page.reload();
+  await all(['visibilitychange', 'pagehide']);
+  assert.deepStrictEqual(out, want);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await page.close();
+});
+
+test('뒤로 가기 캐시에서 되살아난 문서: 떠날 때의 처리기가 쌓이지 않고 남긴 표시도 걷힘', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', SEEN) }, table(), ['--pages', 'b.html']);
+  const page = await newPage();
+  // 런타임보다 먼저, 창에 붙어 있는 처리기를 셈
+  await page.addInitScript(() => {
+    const held = window.held = { unload: new Set(), visibilitychange: new Set() };
+    for (const [name, how] of [['addEventListener', 'add'], ['removeEventListener', 'delete']]) {
+      const orig = EventTarget.prototype[name];
+      EventTarget.prototype[name] = function (type, fn) { if (this === window && held[type]) held[type][how](fn); return orig.apply(this, arguments); };
+    }
+  });
+  await page.goto(pathToFileURL(s.at('o.html')).href);
+  // file: 에는 뒤로 가기 캐시를 쓰지 않으므로 그 이벤트를 만들어 줌
+  assert.deepStrictEqual(await page.evaluate(() => {
+    const count = () => [window.held.unload.size, window.held.visibilitychange.size, sessionStorage.length];
+    const seen = [count()];
+    for (let i = 0; i < 3; i++) {
+      dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      seen.push(count());
+      dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      seen.push(count());
+    }
+    return seen;
+  }), [[0, 0, 0], [1, 1, 1], [0, 0, 0], [1, 1, 1], [0, 0, 0], [1, 1, 1], [0, 0, 0]]);
+  await page.close();
+});
+
+test('바깥 사이트에 갔다가 뒤로 온 문서는 다시 읽지 않음. navigation.activation 이 없는 브라우저는 기록 목록으로 가림', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a>'), 'b.html': NAMED('둘째', SEEN) }, table(), ['--pages', 'b.html']);
+  for (const [old, times] of [[false, 1], [true, 6]]) {
+    const page = await newPage();
+    let docs = 0;
+    await page.exposeFunction('counted', () => { docs++; });
+    await page.addInitScript((hide) => {
+      if (location.protocol !== 'file:') return;
+      window.counted();
+      if (hide) Object.defineProperty(navigation, 'activation', { value: undefined });
+    }, old);
+    await page.goto(pathToFileURL(s.at('o.html')).href);
+    await page.evaluate(() => { sessionStorage.setItem('token', 'T'); });
+    await leave(page, 'document.querySelector("a").click()');
+    await seenOf(page, '둘째');
+    await page.waitForTimeout(100); // 떠난 때가 돌아온 문서를 연 때보다 15ms 넘게 앞서게 함
+    await page.goto('data:text/html,<title>out</title>');
+    await page.waitForTimeout(100);
+    docs = 0;
+    await page.goBack({ waitUntil: 'commit' });
+    assert.strictEqual((await seenOf(page, '둘째'))[1], 'T');
+    assert.strictEqual(docs, times, String(old));
+    await page.close();
+  }
+});
+
+test('떠나기를 그만둔 문서와 되살아난 문서에서 앱은 자기 window.name 을 봄. Chromium 이 아니면 저장소와 이름에 손대지 않음', async (t) => {
+  if (!needBrowser(t)) return;
+  const s = setup(t, { 'index.html': NAMED('첫 화면', '<a href="b.html">다음</a><button>누름</button>'), 'b.html': NAMED('둘째') }, table(), ['--pages', 'b.html']);
+  const url = pathToFileURL(s.at('o.html')).href;
+  const page = await newPage();
+  page.on('dialog', (d) => d.dismiss());
+  await page.goto(url);
+  await page.click('button'); // 사용자의 조작이 있어야 떠나기를 묻는 창이 뜸
+  await page.evaluate(() => { window.name = 'app'; addEventListener('beforeunload', (e) => { e.preventDefault(); window.asked = true; }); });
+  await page.evaluate(() => { setTimeout(() => document.querySelector('a').click(), 0); });
+  await page.waitForFunction(() => window.asked);
+  assert.match(await page.evaluate(() => window.name), /^__mp:session/);
+  await page.waitForFunction(() => window.name === 'app', null, { timeout: 15000 });
+  assert.strictEqual(await page.title(), '첫 화면');
+  await page.close();
+  // 뒤로 가기 캐시에서 되살아난 문서. file: 에는 쓰지 않으므로 그 이벤트를 만들어 줌
+  const back = await newPage();
+  await back.goto(url);
+  assert.deepStrictEqual(await back.evaluate(() => {
+    window.name = 'app';
+    dispatchEvent(new Event('beforeunload'));
+    dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    const left = [window.name.indexOf('__mp:session'), Object.keys(sessionStorage), Object.keys(localStorage)];
+    dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    return [left, window.name, Object.keys(sessionStorage), Object.keys(localStorage)];
+  }), [[0, ['__mp:session'], []], 'app', [], []]);
+  const other = await back.context().browser().newContext({ userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15' });
+  await back.close();
+  const safari = await other.newPage();
+  await safari.goto(url);
+  assert.deepStrictEqual(await safari.evaluate(() => {
+    window.name = 'app';
+    dispatchEvent(new Event('beforeunload'));
+    dispatchEvent(new PageTransitionEvent('pagehide'));
+    return [window.name, Object.keys(sessionStorage), Object.keys(localStorage)];
+  }), ['app', [], []]);
+  await other.close();
 });
 
 test('주소가 자기 상태와 다르면 맞추는 앱(replaceState, location.replace, location.href)이 원본처럼 멎음', async (t) => {
