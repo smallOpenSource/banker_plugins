@@ -169,6 +169,7 @@ node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 - 단추가 `대조 제한: 볼 수 없는 개선 N건` 이면 그 항목은 이 창에서 볼 수 없다. 단추를 누르면 까닭과 항목이 나온다. 01 의 그림으로 안내한다.
 - 창의 폭이 800px 보다 좁으면 한쪽씩 보인다.
 - 주소의 경로로 화면을 옮기는 mock 은 결과 파일을 바로 열면 눌러도 화면이 바뀌지 않는다. `unsupported.md` 를 본다.
+- `single-mockup` 으로 묶은 여러 쪽 파일은 Firefox 로 연 `mirror.html` 과 `reviews.html` 에서 쪽을 옮길 수 없다. `unsupported.md` 를 본다.
 
 보고서 HTML 을 손으로 고치지 않는다. 원인이 된 JSON 이나 기록을 고치고 다시 만든다.
 

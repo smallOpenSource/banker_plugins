@@ -3,7 +3,7 @@
 ## 0단계: 준비
 
 1. SKILL.md 의 "시작" 대로 `start` 와 `preflight` 를 실행한다.
-2. `preflight` 가 `제한` 을 알리면 그 내용을 적어 두고 계속한다. 최종 보고의 한계에 넣는다.
+2. `preflight` 의 판정이 `제한 지원` 이면 그 내용을 적어 두고 계속한다. 최종 보고의 한계에 넣는다.
 3. 종료 1이면 `unsupported.md` 를 읽는다.
 
 `preflight` 는 자산을 넣은 기준 문서 `base.html` 과 `out/mock.html` 을 만든다. 이후 모든 화면은 `base.html` 에서 나온다.

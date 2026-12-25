@@ -58,6 +58,13 @@
     event.preventDefault();
     if (to !== d) show(to, hash); else if (hash) goTo(d, hash);
   }
+  /** Whether the frame of `d` holds what this page cannot read, and says so. A file of single-mockup has its pages at
+   *  about:srcdoc?..., and Firefox shows an error page there without a load event. */
+  function isAway(d) {
+    const away = !d.frame.contentDocument;
+    if (away || d.state === 'away') { d.state = away ? 'away' : ''; if (current === d) tell(); }
+    return away;
+  }
   async function load(d, hash) {
     d.state = '문서를 여는 중';
     d.frame = document.createElement('iframe');
@@ -66,7 +73,12 @@
     try {
       const html = (await Promise.all(d.pieces.map(piece))).join('');
       await new Promise((done) => {
-        d.frame.addEventListener('load', () => { if (d.frame.contentWindow.location.href.startsWith('about:srcdoc')) done(); });
+        d.frame.addEventListener('load', () => {
+          const w = d.frame.contentWindow;
+          if (isAway(d) || !w.location.href.startsWith('about:srcdoc')) return;
+          w.addEventListener('pagehide', () => setTimeout(isAway, 0, d));
+          done();
+        });
         d.frame.srcdoc = html;
       });
       // the two screens handle their own links, see shim.js
@@ -80,12 +92,22 @@
     }
     tell();
   }
+  const PROBLEMS = {
+    failed: '이 문서를 열지 못했습니다. 같은 폴더의 파일을 직접 여십시오: ',
+    away: '누른 곳이 여는 화면을 이 브라우저에서는 여기에 보일 수 없습니다. 화면을 옮겨 보려면 이 파일을 Chrome, Edge, Safari 로 여십시오. 같은 폴더의 파일을 직접 열어도 됩니다: ',
+  };
   function tell() {
-    const note = $('note'), failed = current.state === 'failed';
-    note.hidden = !current.state;
-    note.className = failed ? 'failed' : '';
-    note.textContent = failed ? '이 문서를 열지 못했습니다. 같은 폴더의 파일을 직접 여십시오: ' : current.state;
-    if (failed) note.append(Object.assign(document.createElement('a'), { href: current.file, textContent: current.file }));
+    const note = $('note'), { state, file } = current, problem = PROBLEMS[state], add = (name, values) => note.append(Object.assign(document.createElement(name), values));
+    note.hidden = !state;
+    note.className = problem ? 'failed' : '';
+    note.textContent = problem ?? state;
+    if (problem) add('a', { href: file, textContent: file });
+    if (state === 'away') add('button', { type: 'button', textContent: '처음부터 다시 열기', onclick: openAgain });
+  }
+  function openAgain() {
+    current.frame.remove();
+    current.frame = null;
+    show(current);
   }
   function show(d, hash = '') {
     current = d;

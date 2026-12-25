@@ -300,6 +300,15 @@ test('the documents tell the limits that the output keeps, for both tools', () =
   }
 });
 
+test('the documents name the verdicts of preflight as it prints them', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const printed = [.../const VERDICTS = \{(.+)\};/.exec(read('./lib/preflight.mjs'))[1].matchAll(/'(.+?)'/g)].map((m) => m[1]);
+  assert.equal(printed.length, 3);
+  const named = ['unsupported.md', 'scout.md'].map((f) => [...read(`../references/${f}`).matchAll(/판정이 ((?:`[^`]+`(?:, )?)+)/g)].flatMap((m) => [...m[1].matchAll(/`([^`]+)`/g)].map((x) => x[1])));
+  assert.deepEqual(named, [[printed[2], printed[1]], [printed[1]]]);
+  assert.ok(read('../references/unsupported.md').includes(`- \`${printed[1]}\` 을 \`${printed[0]}\` 으로 적지 않는다.`));
+});
+
 // ---------- an empty partial change ----------
 
 test('an empty partial change asks once more, then stops without a guess, and goes on after a resume', async (t) => {

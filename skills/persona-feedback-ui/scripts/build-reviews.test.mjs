@@ -10,6 +10,7 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
+import { writePagedMock } from '../../../scripts/test-fixtures/persona-paged.mjs';
 import { openBrowser } from './lib/browser-adapter.mjs';
 import { dataOf, mirrorPage } from './lib/build-mirror.mjs';
 import { DOCUMENTS, embeddedDocuments, reviewsPage, reviewsProblems } from './lib/build-reviews.mjs';
@@ -255,6 +256,69 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     await reviews(async (r) => assert.deepEqual(await use(r), [4, [{ 'onjari-state': '{"tasks":[]}' }, { mine: '1' }]]));
     const bare = changed(html, (d) => { const mock = embeddedDocuments(html).at(-1).html, n = d.pieces.push(gzipSync(mock).toString('base64')) - 1; d.documents.at(-1).pieces = [n]; });
     await reviews(async (r) => { const [first, [local]] = await use(r); assert.equal(first, 0); assert.notEqual(local['onjari-state'], '{"tasks":[]}'); }, { page: bare });
+  });
+
+  /** The final file with another current and improved screen. */
+  const showing = (screen) => reviewsPage({ ...Object.fromEntries(embeddedDocuments(html).map((d) => [d.file, d.html])), 'modify.html': screen, 'mock.html': screen }, { ...readRun(dir.path), input: { path: 'mock.html' } });
+  const heading = (r, name, want) => r.until(async () => await r.inside(name, 'document.querySelector("h1").textContent') === want, `${name} shows ${want}`);
+
+  test('a file of single-mockup moves through its pages in the current and the improved screen', async (t) => {
+    const folder = mkdtempSync(join(tmpdir(), 'pf-paged-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    await reviews(async (r) => {
+      for (const name of ['원본', '개선제안본']) {
+        await r.choose(name);
+        for (const [selector, want] of [['#first', '물품 상세 정보'], ['#help', '대여 도움말'], ['#back', '물품 상세 정보'], ['#list', '빌릴 수 있는 물품']]) {
+          await r.click(name, selector);
+          await heading(r, name, want);
+          await r.ready(name);
+        }
+      }
+      clean(r);
+    }, { page: showing(readFileSync(writePagedMock(folder), 'utf8')) });
+  });
+
+  test('a page of a single-mockup file that opens in a window or a frame of its own says where to open it, and is not the final file again', () => reviews(async (r) => {
+    await r.page.goto(`${r.address}?id=1&__mp=detail.html`);
+    assert.match(await r.page.run(() => document.body.innerText), /볼 수 없습니다\. 원본\(mock\.html\)이나 개선제안본\(modify\.html\)을 직접 열어 보십시오\.$/);
+    assert.deepEqual([r.page.errors, await r.page.run(() => document.querySelectorAll('iframe').length)], [[], 0]);
+  }));
+
+  test('a screen that ends on something the page cannot read says which browsers and which file to use, and opens again from the start', async () => {
+    // as in the comparison, see build-mirror.test.mjs: Firefox gives an error page and no load event for it. Here a document of
+    // another origin has the same effect, once with the event and once without
+    const page = showing('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>화면</title></head><body><h1>처음 화면</h1><button id="away" onclick="location.href = \'data:text/html,<p>x\'">이동</button></body></html>');
+    for (const [name, file, quiet] of [['원본', 'mock.html', false], ['개선제안본', 'modify.html', true]]) await reviews(async (r) => {
+      const note = () => r.page.run(() => { const n = document.getElementById('note'); return n.hidden ? '' : `${n.textContent} ${n.querySelector('a')?.getAttribute('href')}`; });
+      const pick = async (other) => { await r.page.click('#menu'); await r.page.click(`#list li:nth-child(${NAMES.indexOf(other) + 1}) button`); };
+      const leave = async () => {
+        await r.click(name, '#away');
+        await r.until(() => r.page.run((n) => document.querySelector(`#stage iframe[title="${n}"]`).contentDocument === null, name), 'the frame is away');
+        await r.until(async () => { const text = await note(); return /Chrome, Edge, Safari 로 여십시오/.test(text) && text.endsWith(` ${file}`); }, 'the note');
+      };
+      await r.choose(name);
+      await r.inside(name, 'localStorage.setItem("kept", "1")');
+      if (quiet) await r.page.run(() => { window.hold = (e) => e.stopPropagation(); document.addEventListener('load', window.hold, true); });
+      await leave();
+      if (quiet) await r.page.run(() => document.removeEventListener('load', window.hold, true));
+      await r.choose('개선제안');
+      assert.equal(await note(), '');
+      await pick(name);
+      assert.match(await note(), /Chrome, Edge, Safari/);
+      if (!quiet) {
+        // back with the button of the browser
+        await r.page.run(() => history.back());
+        await r.ready(name);
+        await heading(r, name, '처음 화면');
+        await leave();
+      }
+      await r.page.click('#note button');
+      await r.ready(name);
+      await heading(r, name, '처음 화면');
+      assert.equal(await r.inside(name, 'localStorage.getItem("kept")'), null);
+      assert.equal(await r.page.run(() => document.querySelectorAll('#stage iframe').length), 3);
+      clean(r);
+    }, { page });
   });
 
   test('from a folder of its own, opened as a file, every document opens', async (t) => {

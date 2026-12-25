@@ -1,6 +1,6 @@
 # 지원하지 않거나 제한되는 mock
 
-`start` 가 UTF-8 이 아닌 HTML 이나 관찰 파일이라며 멈추거나 `preflight` 의 판정이 `미지원`, `제한` 일 때 읽는다. 자세한 까닭은 실행 폴더의 `preflight.json` 에서 `limits` 와 `editability` 를 본다.
+`start` 가 UTF-8 이 아닌 HTML 이나 관찰 파일이라며 멈추거나 `preflight` 의 판정이 `지원하지 않음`, `제한 지원` 일 때 읽는다. 자세한 까닭은 실행 폴더의 `preflight.json` 에서 `limits` 와 `editability` 를 본다.
 
 ## 멈추는 경우
 
@@ -39,19 +39,20 @@
 | 실행 중에 자료를 부르는 `fetch` | 실패한 모습 그대로 진행 | 자료가 있어야 보이는 화면 |
 | canvas, 안쪽 iframe, 닫힌 shadow DOM | 그림 캡처 | 안쪽을 바꾸는 시안과 대조 |
 | `single-mockup` 파일에서 새 창으로 여는 쪽 | 캡처와 시안. 결과 파일을 바로 열면 새 창도 됨 | 대조 화면에서 누르면 새 창에 볼 수 없다는 안내만 나옴 |
-| `single-mockup` 으로 묶은 여러 쪽 파일의 `mirror.html` 을 Firefox 로 엶 | 첫 화면의 대조. 처음으로 단추로 첫 화면에 돌아옴 | 쪽을 옮기면 틀에 브라우저의 주소 오류가 나오고, 대조할 수 없다는 안내가 뜸. Chrome, Edge, Safari 로 열게 안내함. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
+| `single-mockup` 으로 묶은 여러 쪽 파일의 `mirror.html` 을 Firefox 로 엶. `reviews.html` 의 `대조` 도 같음 | 첫 화면의 대조. 처음으로 단추로 첫 화면에 돌아옴 | 쪽을 옮기면 틀에 브라우저의 주소 오류가 나오고, 대조할 수 없다는 안내가 뜸. Chrome, Edge, Safari 로 열게 안내함. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
+| 같은 파일의 `reviews.html` 을 Firefox 로 열고 `개선제안본`, `원본` 을 봄 | 첫 화면. `처음부터 다시 열기` 단추로 첫 화면에 돌아옴. `mock.html`, `modify.html` 을 직접 열면 쪽도 옮길 수 있음 | 쪽을 옮기면 같은 주소 오류가 나오고, 쓸 브라우저와 직접 열 파일을 알리는 안내가 뜸. `preflight` 의 판정과 `limits` 에는 나오지 않음 |
 | `cookie`, `IndexedDB` | 캡처와 시안 | 대조 화면의 좌우가 저장소를 함께 씀 |
 | `new URL(x, location.href)` | 그 밖의 화면 | 오류가 난 자리 |
 
 - 경로를 바꾸는 mock 은 `mock.html`, `modify.html` 을 웹 서버에 올려 열어야 눌러 볼 수 있다. 원본도 같다. 개선본에 이것을 고치는 코드를 넣지 않는다. 01 의 한계, `reviews.html` 의 그 문서 위, `finish` 의 출력에 같은 안내가 나온다. 최종 보고에도 적는다.
 - 대조 화면에서 볼 수 없는 개선이 있으면 단추가 `대조 제한: 볼 수 없는 개선 N건` 이 되고, 누르면 열리지 않는 화면의 이름과 상태, 항목이 나온다. 그 항목은 01 의 그림으로 안내한다.
 - 안쪽을 볼 수 없는 요소의 문제는 의견으로는 적을 수 있다. 바꿀 수 없으면 항목의 권고를 지금 그대로 둔다.
-- `제한` 을 `지원` 으로 적지 않는다.
+- `제한 지원` 을 `지원` 으로 적지 않는다.
 
 ## 그대로 지원하는 경우
 
 - 해시로 이동하는 mock, 주소가 바뀌지 않는 mock
-- `single-mockup` 으로 묶은 여러 쪽 파일. 대조 화면에서도 쪽을 옮길 수 있음. 새 창이나 안쪽 iframe 으로 여는 쪽과 Firefox 로 연 대조 화면은 제한(위의 표)
+- `single-mockup` 으로 묶은 여러 쪽 파일. 대조 화면에서도 쪽을 옮길 수 있음. 새 창이나 안쪽 iframe 으로 여는 쪽, Firefox 로 연 `mirror.html` 과 `reviews.html` 은 제한(위의 표)
 - 같은 폴더의 CSS, JS, 이미지(문서 안에 넣음)
 - `createElement` 로 그리는 화면, `<head>` 가 없는 문서
 - 날짜와 난수를 쓰는 화면(시각과 난수를 고정함)
