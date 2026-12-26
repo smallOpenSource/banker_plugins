@@ -97,7 +97,6 @@ jobs:
       - name: setup-python (3.11 + pipx + uv + tomllib)
         run: |
           set -e
-          dnf -y module enable python311 >/dev/null 2>&1 || true
           dnf -y install python3.11 python3.11-pip >/dev/null
           python3.11 --version
           python3.11 -m pip install --user pipx >/dev/null

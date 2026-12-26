@@ -1569,8 +1569,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      'airgap-4r: setup-playwright checks the ffmpeg download server too when only the chromium mirror is given');
   // B7-11: with neither source of Node 22, the RHEL block installs no older nodejs of the distribution with sudo.
   const mgDoc = docText(path.join('skills', 'motion-graphic-setup', 'SKILL.md'));
-  ok(!/^sudo dnf install -y nodejs\s*$/m.test(mgDoc) && /^if \[ "\$ok" = 1 \]; then sudo dnf install -y nodejs; else echo "Node 22 저장소/m.test(mgDoc),
-     'airgap-9d: the motion-graphic-setup RHEL block installs nodejs only when a Node 22 source is set up');
+  ok(!/^sudo dnf install -y nodejs\s*$/m.test(mgDoc) && /^if \[ "\$ok" = 1 \]; then sudo dnf install -y nodejs && \{ command -v npm >\/dev\/null \|\| sudo dnf install -y npm; \}; else echo "Node 22 저장소/m.test(mgDoc),
+     'airgap-9d: the motion-graphic-setup RHEL block installs nodejs (and npm when that brought none) only when a Node 22 source is set up');
   // B7-13: the installs outside the setup skills check first and keep out of the project's tree and its .npmrc.
   const vpDoc = docText(path.join('skills', 'vertical-pptx', 'SKILL.md'));
   const pveDoc = docText(path.join('skills', 'pdf-vision-extract', 'SKILL.md'));

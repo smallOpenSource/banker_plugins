@@ -1,0 +1,72 @@
+// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 네 가지가 다시 들어오면 실패한다(2026-12-26 빈 컨테이너 실측).
+//   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
+//   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
+// 돌리기: node --test scripts/install-lines.test.mjs
+import { strict as assert } from "node:assert";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+// 배포되는 폴더와 CI. 시험 파일은 뺀다.
+const textFiles = (dir) => readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+  const path = `${dir}/${e.name}`;
+  if (e.isDirectory()) return e.name === "node_modules" ? [] : textFiles(path);
+  return /\.(md|mjs|js|cjs|py|sh|json|ya?ml)$/.test(e.name) && !/\.test\./.test(e.name) ? [path] : [];
+});
+const FILES = ["README.md", ...["skills", "commands", "codex", "bin", "hooks", ".github"].flatMap(textFiles)];
+const read = (file) => readFileSync(join(ROOT, file), "utf8").replace(/\r\n/g, "\n").replace(/\\\n\s*/g, " ");
+
+// 함께 붙여 넣는 단위: 코드 블록 하나, 블록 밖에서는 한 줄. 주석 줄은 뺀다.
+const unitsOf = (text) => {
+  const blocks = [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1].split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"));
+  return [...blocks, ...text.replace(/```[^\n]*\n[\s\S]*?```/g, "").split("\n")];
+};
+const UNITS = FILES.flatMap((file) => unitsOf(read(file)).map((text) => ({ file, text })));
+// 설치 명령 하나(다음 명령이나 주석, 따옴표 앞까지)와 그 단위 안의 자리
+const installs = (text) => [...text.matchAll(/\b(?:dnf|apt|apt-get) (?:-y )?install\b[^\n;&|`#']*/g)].map((m) => ({ line: m[0], at: m.index }));
+const names = (line) => line.split(/\s+/);
+const where = ({ file, text }) => `${file}: ${text.trim().slice(0, 80)}`;
+const section = (file, heading) => read(file).split(/\n(?=#{2,3} )/).find((s) => s.startsWith(heading)) || "";
+
+test("찾는 방법이 안내의 줄을 실제로 봄", () => {
+  const found = UNITS.flatMap(({ text }) => installs(text));
+  assert.ok(found.length >= 25, `설치 명령 ${found.length}개`);
+  assert.ok(found.some(({ line }) => names(line).includes("ffmpeg")) && found.some(({ line }) => names(line).includes("nss")));
+});
+
+test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /\bdnf\b[^\n]*\bmodule\b[^\n]*\b(?:python31\d|\S+\/common)\b/.test(text)).map(where), []);
+  assert.match(section("skills/setup-python/SKILL.md", "## 1. Rocky Linux 8"), /^sudo dnf install -y python3\.11 python3\.11-pip$/m);
+});
+
+test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
+  const units = UNITS.filter(({ text }) => /\bdnf module enable [^\n]*\bnodejs:\d+/.test(text));
+  assert.ok(units.length >= 1);
+  assert.deepEqual(units.filter(({ text }) => !/dnf install -y nodejs && \{ command -v npm >\/dev\/null \|\| sudo dnf install -y npm; \}/.test(text)).map(where), []);
+  // NodeSource 의 nodejs 는 npm 을 품고 있어, 한 명령에 둘을 적으면 배포판의 옛 npm 과 부딪혀 아무것도 깔리지 않는다
+  assert.deepEqual(units.filter(({ text }) => /rpm\.nodesource\.com/.test(text) && installs(text).some(({ line }) => names(line).includes("nodejs") && names(line).includes("npm"))).map(where), []);
+});
+
+test("dnf 로 ffmpeg 를 까는 줄 앞에서 powertools 나 crb 를 켬", () => {
+  const units = UNITS.filter(({ text }) => installs(text).some(({ line }) => line.startsWith("dnf") && names(line).includes("ffmpeg")));
+  assert.ok(units.length >= 2, `ffmpeg 를 까는 곳 ${units.length}개`);
+  const early = units.filter(({ text }) => {
+    const on = text.search(/dnf config-manager --set-enabled (?:powertools|crb)\b/);
+    return on < 0 || installs(text).some(({ line, at }) => names(line).includes("ffmpeg") && at < on);
+  });
+  assert.deepEqual(early.map(where), []);
+});
+
+test("브라우저 라이브러리를 까는 줄에 fontconfig 와 한글 글꼴이 있음", () => {
+  const lines = UNITS.flatMap(({ file, text }) => installs(text).filter(({ line }) => names(line).some((n) => /^(?:nss|libnss3|mesa-libgbm|libgbm1)$/.test(n))).map(({ line }) => ({ file, text: line })));
+  assert.deepEqual([...new Set(lines.map(({ file }) => file))].sort(), ["skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]);
+  assert.deepEqual(lines.filter(({ text }) => !names(text).includes("fontconfig") || !/\b(?:google-noto-sans-cjk-ttc-fonts|fonts-noto-cjk)\b/.test(text)).map(where), []);
+});
+
+test("headless shell 을 마련하는 두 스킬의 검증 절이 Linux 의 한글 글꼴을 봄", () => {
+  for (const file of ["skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]) {
+    assert.match(section(file, "## 4. 검증"), /^\[ "\$\(uname -s\)" = Linux \] && \{ fc-list ':charset=ac00' file 2>\/dev\/null \| grep -q \. && echo "[^"]+" \|\| echo "[^"]+"; \}/m, file);
+  }
+});

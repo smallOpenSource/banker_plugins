@@ -60,9 +60,11 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-sudo dnf -y module install python311/common
+sudo dnf install -y python3.11 python3.11-pip
 python3.11 --version
+(cd ~ && python3.11 -m pip --version)
 ```
+- `python311` 이라는 dnf 모듈은 없다(모듈은 3.9 까지). `python3.11` 만 깔면 pip 이 없어 아래 pipx 줄이 `No module named pip` 로 멈춘다(빈 Rocky 8 컨테이너 실측).
 - ⚠️ **RHEL8 기본 `python3`는 3.6.** `pymupdf`/`playwright` 등은 3.8+ 휠만 배포하므로 3.6/3.7에선 설치 자체가 실패한다(sdist 빌드 시도 → 헤더 부재로 재실패).
 - 시스템 기본 `python3`를 3.11로 바꾸는 것은 **선택**이며 위험을 감수할 때만:
   ```bash
@@ -111,7 +113,7 @@ PY=$(command -v python3.11 || command -v python3.12 || command -v python3)
 case "${ID:-}${ID_LIKE:-}" in
   *debian*|*ubuntu*) sudo apt-get install -y pipx ;;                                  # python3-pip 동반, PEP668 무충돌
   *)                 (cd ~ && "$PY" -m pip install --user pipx) \
-                       || (cd ~ && "$PY" -m pip install --user pipx --break-system-packages) ;; # RHEL8/macOS: 인터프리터에 pip 번들. 홈에서: -m 은 지금 폴더의 모듈을 먼저 불러온다
+                       || (cd ~ && "$PY" -m pip install --user pipx --break-system-packages) ;; # RHEL8 은 1절의 python3.11-pip, macOS 는 인터프리터에 든 pip. 홈에서: -m 은 지금 폴더의 모듈을 먼저 불러온다
 esac
 command -v pipx >/dev/null && pipx ensurepath || (cd ~ && "$PY" -m pipx ensurepath)
 # macOS 대안: brew install pipx && pipx ensurepath

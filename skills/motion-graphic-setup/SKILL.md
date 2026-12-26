@@ -95,9 +95,10 @@ else
     && sudo -E bash "$T/nodesource.sh" && ok=1
   rm -rf "$T"
 fi
-if [ "$ok" = 1 ]; then sudo dnf install -y nodejs; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
-node -v
+if [ "$ok" = 1 ]; then sudo dnf install -y nodejs && { command -v npm >/dev/null || sudo dnf install -y npm; }; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
+node -v; npm -v
 ```
+AppStream 22 스트림의 `nodejs` 에는 npm 이 없어 따로 깐다. NodeSource 의 `nodejs` 에는 npm 이 들어 있다. 그때 한 명령에 `nodejs npm` 을 함께 적으면 배포판의 옛 npm 과 부딪혀 아무것도 깔리지 않는다(빈 Rocky 8 컨테이너 실측).
 두 원천이 다 실패하면 배포판 기본 스트림(RHEL8 은 22 미만)을 깔지 않는다.
 22 스트림이 없거나 sudo 가 불가하면 **`setup-node` 스킬로 위임**(nvm 경로, RHEL8 glibc 2.28 사전확인 포함) — 이쪽이 더 안전하다.
 
@@ -134,9 +135,14 @@ ffmpeg -version | head -1
 ⚠️ 기본 BaseOS/AppStream 저장소에는 `ffmpeg` 가 없다(라이선스 문제로 RPM Fusion 필요).
 ```bash
 sudo dnf install -y https://download1.rpmfusion.org/free/el/rpmfusion-free-release-8.noarch.rpm
+sudo dnf config-manager --set-enabled powertools   # ffmpeg 가 쓰는 SDL2 가 이 저장소에 있음
 sudo dnf install -y ffmpeg
 ffmpeg -version | head -1
 ```
+- `powertools` 를 켜지 않으면 마지막 설치가 `nothing provides libSDL2-2.0.so.0()(64bit)` 로 실패한다(빈 Rocky 8 컨테이너 실측).
+- Rocky 9 는 첫 줄 주소의 `8` 을 `9` 로, `powertools` 를 `crb` 로 바꾼다(빈 Rocky 9 컨테이너 실측).
+- RHEL 에는 `powertools` 저장소가 없다. EPEL 과 CodeReady Builder(`codeready-builder-for-rhel-8-x86_64-rpms`)를 먼저 켠다(RHEL 에서는 확인하지 않음).
+
 사내망/에어갭 등으로 RPM Fusion 접근이 막히면 dnf 를 포기하고 바로 아래 폴백으로 진행한다.
 
 ### Windows
@@ -170,6 +176,24 @@ hf doctor
 - `doctor`: Node·ffmpeg·설치된 스킬 등 실행 환경을 종합 진단한다.
 - 오프라인에서 쓰려면: 전역이나 프로젝트에 깔린 것이 없으면 `npx hyperframes` 는 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패한다. 네트워크가 되는 곳에서 `npm i -g hyperframes@<판>` 으로 깔아 두고 `hyperframes <명령>` 을 직접 부른다. 0단계 확인이 오프라인이면 `npx` 를 쓰지 않고, 네트워크가 필요한 `init` 의 최신 확인과 `skills update` 는 "오프라인이라 설치하지 않음" 으로 보고한다.
 
+### Linux: 브라우저 라이브러리와 글꼴을 먼저 설치
+Linux 에서는 첫 스냅숏보다 먼저 한다. hyperframes 가 받는 `chrome-headless-shell` 이 쓰는 라이브러리와 `fontconfig`, 한글 글꼴이다.
+```bash
+# RHEL8, Rocky8, Rocky9
+sudo dnf install -y alsa-lib at-spi2-atk at-spi2-core atk libX11 libXcomposite libXdamage libXext libXfixes \
+  libXrandr libxcb libxkbcommon mesa-libgbm nspr nss nss-util fontconfig google-noto-sans-cjk-ttc-fonts
+```
+```bash
+# Ubuntu 24.04, Debian 13. 더 낮은 판에는 libasound2t64 가 없으므로 libasound2 로 바꿈(그 판에서는 확인하지 않음)
+sudo apt-get update
+sudo apt-get install -y libasound2t64 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libdbus-1-3 libgbm1 libglib2.0-0 \
+  libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+  fontconfig fonts-noto-cjk
+```
+- 라이브러리가 없으면 브라우저가 `error while loading shared libraries` 로 뜨지 않는다.
+- `fontconfig` 와 글꼴이 없으면 글자가 하나도 그려지지 않는데 오류 없이 종료 0 으로 끝난다. 글자를 넣은 스냅숏이 빈 쪽과 바이트까지 같았다(빈 Rocky 8, Debian 13 컨테이너 실측).
+- `sudo` 를 쓸 수 없으면 관리자에게 위 줄을 요청하고, 보고의 Unknown 에 적는다.
+
 ### Windows: chrome-headless-shell 을 먼저 마련
 Windows 에서는 `doctor` 와 첫 스냅숏보다 먼저 한다(전역 설치가 없으면 `npx hyperframes ...`).
 ```powershell
@@ -196,13 +220,14 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 node -v                                                    # v22.x.x 이상 기대
 command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
 if command -v hyperframes >/dev/null; then hyperframes doctor; else npx hyperframes doctor; fi   # 종합 진단(node/ffmpeg/스킬셋)
+[ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
 4-field 보고: 변경(설치 경로·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.
-- **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로).
+- **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 과 `powertools` 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로).
 - **ffmpeg 바이너리 미번들 원칙**: `ffmpeg-static` 폴백은 사용자 프로젝트 `node_modules` 한정 — banker 플러그인 배포물에는 절대 포함하지 않는다(라이선스·배포 크기·플랫폼별 바이너리 불일치 회피).
 - **GEMINI_API_KEY 는 선택**: AI 이미지 생성이 필요한 카테고리에서만 쓰이고, 무료 폼 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다 — 이 스킬은 어떤 API 키도 요구하지 않는다.
 - **Windows PATH 충돌**: winget Node 와 nvm-windows 동시 설치 금지(상세는 `setup-node` 함정 참조).
