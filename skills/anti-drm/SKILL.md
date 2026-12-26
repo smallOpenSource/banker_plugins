@@ -78,10 +78,10 @@ argument-hint: "on | off | status | config"
 
 - Claude Code: `AskUserQuestion` 한 번에 세 질문
 - Codex: 같은 세 질문을 한 메시지로 묻고 답을 기다림
-- `config` 에서는 질문 문구에 지금 값을 넣음 (예: `지금: .txt .pdf`)
-
   - 글로 물으면 고를 값이 화면에 뜨지 않으므로 질문마다 아래 선택지를 권고 표시와 함께 모두 적음
   - 질문 1 은 묶음마다 든 확장자, 질문 2 는 대체 확장자와 쓰는 곳, 질문 3 은 탭과 쉼표
+- `config` 에서는 질문 문구에 지금 값을 넣음 (예: `지금: .txt .pdf`)
+
 ### 질문 1. 금지 확장자 (여러 개 선택)
 
 - 문서: `.txt` `.doc` `.docx` `.hwp` `.hwpx`
