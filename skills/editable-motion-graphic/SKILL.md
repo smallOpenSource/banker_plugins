@@ -1,6 +1,6 @@
 ---
 name: editable-motion-graphic
-description: "입체 물건과 움직이는 화면을 겹친 웹용 투명 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 유료 API 와 생성 모델은 쓰지 않음. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 평면 그래픽은 `motion-graphic-make`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen` 을 씀. 'editable-motion-graphic'/'수정 가능한 모션 그래픽'/'입체 모션 그래픽'/'투명 모션 그래픽' 시 사용."
+description: "입체 물건과 움직이는 화면을 겹친 웹용 투명 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 유료 API 와 생성 모델은 쓰지 않음. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 평면 그래픽은 `motion-graphic-make`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen`, 바깥 AI 영상 서비스는 `video-build-guide` 를 씀. 'editable-motion-graphic'/'수정 가능한 모션 그래픽'/'입체 모션 그래픽'/'투명 모션 그래픽' 시 사용."
 argument-hint: "[<프로젝트 폴더>]"
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: motion-graphic-make
-description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 워크플로로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 렌더링은 hyperframes 가 하고 이 스킬은 얇은 래퍼. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
+description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 워크플로로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 렌더링은 hyperframes 가 하고 이 스킬은 얇은 래퍼. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
 ---
 
 # motion-graphic-make - 무료 모션 그래픽 제작 (hyperframes 위임)
@@ -9,6 +9,14 @@ description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타
 이 스킬은 **얇은 래퍼(thin wrapper)** 다. 실제 창작, 렌더링 로직을 소유하지 않고, hyperframes(Apache-2.0, HeyGen 오픈소스)의 `/motion-graphics` 워크플로에 그대로 위임한다.
 전제조건(Node>=22, ffmpeg) 설치는 `motion-graphic-setup` 스킬이 담당한다.
 답변은 한글(기술 토큰 영문).
+
+## 쓰지 않을 때
+| 원하는 것 | 쓸 스킬 |
+|---|---|
+| 설치 없이 바로 만드는 글, 차트, 숫자, 사진, 슬라이드의 MP4 | `video-gen` |
+| 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` |
+| 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` |
+| 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` |
 
 ## 0. 전제조건: hyperframes (없으면 설치부터)
 이 스킬은 hyperframes CLI 가 설치, 정상 동작해야 한다.

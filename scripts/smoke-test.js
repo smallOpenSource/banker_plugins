@@ -1813,6 +1813,16 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // source); Codex seats name the parent model, so both Codex procedures turn the reply model check off. The notice
   // for a retired plugin is a Claude Code SessionStart hook of its own: no Codex hook runs it or imports it, so the
   // Codex hooks' banker-hooks-rev does not change with it.
+  // Five skills make a video or a motion graphic. Each hands a request that is another's to that one: its body names the
+  // other four, and so does its description (video-gen's names the kinds of its list instead). The README has the table.
+  const films = ['video-gen', 'motion-graphic-make', 'codebase-video', 'editable-motion-graphic', 'video-build-guide'];
+  const filmMissed = films.flatMap((s) => {
+    const [, head, ...body] = fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8').split(/^---$/m);
+    const others = films.filter((o) => o !== s);
+    return [...others.filter((o) => !body.join('---').includes(`\`${o}\``)).map((o) => `${s} body: ${o}`),
+      ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
+  }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
+  ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
   const adapterSrc = fs.readFileSync(path.join(root, 'scripts', 'sync-adapter.js'), 'utf8');
   const hzDocs = ['skills/humanizer/references/consensus-loop.md', 'skills/humanizer/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md', 'skills/presentation-graphic-gen/SKILL.md']
     .map((f) => fs.readFileSync(path.join(root, f), 'utf8'));

@@ -14,10 +14,13 @@ export const CATALOG = [
   { id: "motion-graphic", name: "HTML 모션 그래픽", how: "motion-graphic-make", what: "HyperFrames(HTML, CSS, GSAP) 블록으로 만드는 풍부한 모션 그래픽", needs: "HyperFrames 와 Chrome, ffmpeg 가 설치된 PC" },
   { id: "3d-intro", name: "AI 3D 인트로", how: "3d-intro-build", what: "Azure 영상 생성 모델로 만드는 3D 인트로", needs: "Azure 키(유료), 인터넷" },
   { id: "motion-site", name: "모션 웹사이트", how: "motion-sites", what: "영상이 아니라 스크롤로 움직이는 웹 페이지", needs: "주제와 내용" },
+  { id: "3d-scene", name: "3차원 장면 영상", how: "codebase-video", what: "주제를 받아 물건과 사람의 3차원 장면을 코드로 짓고 렌더한 MP4", needs: "Blender 와 ffmpeg 가 설치된 PC" },
+  { id: "transparent-3d", name: "투명한 입체 그래픽", how: "editable-motion-graphic", what: "웹 페이지에 얹는 투명 WebM. 소스를 고쳐 다시 렌더", needs: "Blender, Python, ffmpeg 가 설치된 PC" },
+  { id: "ai-service", name: "바깥 AI 서비스 영상", how: "video-build-guide", what: "Muse, Google Flow 같은 서비스에 넣을 글을 만들고 받은 조각을 합침", needs: "서비스 계정, ffmpeg 가 설치된 PC" },
 ];
 
 /** The catalog as a text table for the terminal. */
 export function catalogText() {
-  const rows = CATALOG.map((c) => `${c.id.padEnd(15)} ${c.how.padEnd(20)} ${c.name} - ${c.what} (필요: ${c.needs})`);
-  return `${"종류".padEnd(15)} ${"만드는 곳".padEnd(20)} 설명\n${rows.join("\n")}\n`;
+  const rows = CATALOG.map((c) => `${c.id.padEnd(15)} ${c.how.padEnd(24)} ${c.name} - ${c.what} (필요: ${c.needs})`);
+  return `${"종류".padEnd(15)} ${"만드는 곳".padEnd(24)} 설명\n${rows.join("\n")}\n`;
 }

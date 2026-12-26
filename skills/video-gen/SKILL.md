@@ -1,6 +1,6 @@
 ---
 name: video-gen
-description: "만들 수 있는 영상 목록을 보여 주고 고르게 한 뒤, 내용을 받지 않았으면 인터뷰해서 영상을 만듦. 내장 종류는 타이틀, 키네틱 타이포, 슬라이드 영상, 차트, 카운터, 이름 자막, 인용, 사진, 크레딧. 스킬 안의 WASM 엔진과 Noto 글꼴로 설치와 내려받기 없이 MP4 를 만듦. HTML 모션 그래픽, AI 3D 인트로, 모션 웹사이트는 해당 banker 스킬로 넘김. 'video-gen'/'영상 만들어'/'동영상 생성'/'소개 영상'/'모션 영상' 시 사용."
+description: "만들 수 있는 영상 목록을 보여 주고 고르게 한 뒤, 내용을 받지 않았으면 인터뷰해서 영상을 만듦. 내장 종류는 타이틀, 키네틱 타이포, 슬라이드 영상, 차트, 카운터, 이름 자막, 인용, 사진, 크레딧. 스킬 안의 WASM 엔진과 Noto 글꼴로 설치와 내려받기 없이 MP4 를 만듦. HTML 모션 그래픽, 3차원 장면, 투명한 입체 그래픽, 바깥 AI 서비스 영상, AI 3D 인트로, 모션 웹사이트는 해당 banker 스킬로 넘김. 'video-gen'/'영상 만들어'/'동영상 생성'/'소개 영상'/'모션 영상' 시 사용."
 argument-hint: "[<종류>] [--dir <폴더>] [--scene <scene.json>] [--deck <deck.json>] [--size 1280x720|1920x1080|1080x1920|1080x1080]"
 ---
 
@@ -71,6 +71,9 @@ argument-hint: "[<종류>] [--dir <폴더>] [--scene <scene.json>] [--deck <deck
 | `motion-graphic` HTML 모션 그래픽 | `motion-graphic-make` 스킬 | HyperFrames, Chrome, ffmpeg 가 있는 PC |
 | `3d-intro` AI 3D 인트로 | `3d-intro-build` 스킬 | Azure 키(유료), 인터넷 |
 | `motion-site` 모션 웹사이트 | `motion-sites` 스킬 | 주제와 내용 |
+| `3d-scene` 3차원 장면 영상 | `codebase-video` 스킬 | Blender, ffmpeg 가 있는 PC |
+| `transparent-3d` 투명한 입체 그래픽 | `editable-motion-graphic` 스킬 | Blender, Python, ffmpeg 가 있는 PC |
+| `ai-service` 바깥 AI 서비스 영상 | `video-build-guide` 스킬 | 서비스 계정, ffmpeg 가 있는 PC |
 
 한 영상에 여러 종류를 장면으로 이어 붙일 수 있다(예: 타이틀, 차트, 크레딧).
 
@@ -103,7 +106,7 @@ argument-hint: "[<종류>] [--dir <폴더>] [--scene <scene.json>] [--deck <deck
 
 ### 1. 종류 고르기
 - 인자에 종류가 없으면 `node "$G" list` 를 돌려 표를 보여 주고 확인 질문으로 고르게 한다. 질문 하나에 선택지는 4개까지라, 사용자의 말에 맞는 종류 3개와 "다른 종류" 를 낸다. 여러 종류를 이은 영상도 고를 수 있다고 알린다.
-- 고른 것이 다른 스킬 종류(`motion-graphic`, `3d-intro`, `motion-site`)면 그 스킬로 넘기고 이 스킬은 끝낸다. `motion-graphic` 은 렌더 엔진이 없으면 내장 종류로 비슷하게 만들 수 있다고 함께 알린다.
+- 고른 것이 다른 스킬 종류(`motion-graphic`, `3d-intro`, `motion-site`, `3d-scene`, `transparent-3d`, `ai-service`)면 그 스킬로 넘기고 이 스킬은 끝낸다. `motion-graphic` 은 렌더 엔진이 없으면 내장 종류로 비슷하게 만들 수 있다고 함께 알린다.
 
 ### 2. 인터뷰
 - 고른 종류의 "필요한 것" 가운데 받지 않은 것만 한 번에 묻는다(확인 질문 하나에 최대 4문항). 목적, 길이(초), 화면 크기(가로, 세로)도 정해지지 않았으면 함께 묻는다.

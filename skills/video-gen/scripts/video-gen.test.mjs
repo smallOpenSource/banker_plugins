@@ -226,6 +226,8 @@ test("a wide-pptx deck becomes scenes, nothing invented", () => {
 test("the catalog names a built-in kind or a banker skill for every entry", () => {
   const skills = readdirSync(join(HERE, "..", ".."));
   for (const c of CATALOG) assert.ok(c.how === "내장" || skills.includes(c.how), `${c.id}: ${c.how}`);
+  const doc = readFileSync(join(HERE, "..", "SKILL.md"), "utf8");
+  for (const c of CATALOG.filter((x) => x.how !== "내장")) assert.ok(doc.includes(`| \`${c.id}\` ${c.name} | \`${c.how}\` 스킬 |`), `SKILL.md: ${c.id}`);
 });
 
 test("stills are deterministic PNGs and a short render is a valid H.264 MP4", async () => {

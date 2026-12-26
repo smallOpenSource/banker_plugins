@@ -1,6 +1,6 @@
 ---
 name: codebase-video
-description: "사용자에게 주제를 받아 3차원 장면을 코드(블렌더 파이썬)로 짓고 렌더해 영상 파일만 만듦. 이름은 코드로 만드는 영상이라는 뜻이고, 저장소나 소스 코드를 분석해 설명하는 스킬이 아님. 유료 생성 API 를 쓰지 않고 웹 페이지도 만들지 않음. 스크롤 인트로 페이지는 `3d-intro-build`, 글자와 차트 영상은 `video-gen`, 10초 안팎 모션 그래픽은 `motion-graphic-make` 로 넘김. 'codebase-video'/'코드로 3D 영상'/'블렌더 영상'/'3D 영상 만들어'/'모형 영상' 시 사용."
+description: "사용자에게 주제를 받아 3차원 장면을 코드(블렌더 파이썬)로 짓고 렌더해 영상 파일만 만듦. 이름은 코드로 만드는 영상이라는 뜻이고, 저장소나 소스 코드를 분석해 설명하는 스킬이 아님. 유료 생성 API 를 쓰지 않고 웹 페이지도 만들지 않음. 스크롤 인트로 페이지는 `3d-intro-build`, 글자와 차트 영상은 `video-gen`, 평면 모션 그래픽은 `motion-graphic-make` 로 넘김. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'codebase-video'/'코드로 3D 영상'/'블렌더 영상'/'3D 영상 만들어'/'모형 영상' 시 사용."
 ---
 
 # codebase-video
@@ -20,7 +20,9 @@ description: "사용자에게 주제를 받아 3차원 장면을 코드(블렌�
 | 요청 | 갈 곳 |
 |---|---|
 | 스크롤하면 움직이는 3D 인트로 웹 페이지 | `3d-intro-build` |
-| 10초 안팎의 모션 그래픽. 로고, 지도, 글자 | `motion-graphic-make` |
+| 10초 안팎의 평면 모션 그래픽. 로고, 지도, 글자 | `motion-graphic-make` |
+| 웹 페이지에 얹는 투명한 입체 그래픽 | `editable-motion-graphic` |
+| 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` |
 | 글자, 차트, 사진, 슬라이드로 만드는 영상 | `video-gen` |
 | 저장소나 소스 코드를 설명하는 영상 | `video-gen` |
 
