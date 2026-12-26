@@ -816,6 +816,9 @@ function setupScript(heading) {
     .replaceAll('$POOL', pathToFileURL(path.join(HERE, 'video-pool.mjs')).href);
 }
 
+// The JSON a mode (b) run prints. A line saying that the sample file was removed comes before it.
+const jsonOf = (stdout) => JSON.parse(stdout.slice(stdout.indexOf('{')));
+
 // A project folder without a key file, and a home folder whose fallback key file holds a key the person wrote.
 function setupFolders() {
   const root = mkTmp('setup-doc-');
@@ -840,7 +843,7 @@ test('3d-intro-setup: modes (a) and (b) write into the key file already in use, 
   assert.equal(keyOf(), 'placeholder-human-key-0001', 'a variable name in the sample never replaces the key');
   fs.writeFileSync(sample, `curl https://sora.example.com/openai/v1/videos -H "${API_KEY_HEADER}${SAMPLE_KEY_2}"`);
   r = f.run('### 모드 (b)', [sample, 'sora']);
-  const out = JSON.parse(r.stdout);
+  const out = jsonOf(r.stdout);
   assert.deepEqual([out.apiKey, out.replaced], [A.redact(SAMPLE_KEY_2), A.redact('placeholder-human-key-0001')], 'a replaced key is shown by length');
   assert.ok(!r.stdout.includes('placeholder-'), 'no key text on screen');
   assert.equal(keyOf(), SAMPLE_KEY_2);
@@ -857,7 +860,7 @@ test('3d-intro-setup: a sample for another endpoint without its own key is not s
   fs.writeFileSync(sample, 'client = AzureOpenAI(azure_endpoint="https://other.example.net", api_key=subscription_key)');
   const r = f.run('### 모드 (b)', [sample, 'sora']);
   assert.equal(r.status, 3, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout).endpointChanged, { from: 'https://sora.example.com', to: 'https://other.example.net' });
+  assert.deepEqual(jsonOf(r.stdout).endpointChanged, { from: 'https://sora.example.com', to: 'https://other.example.net' });
   assert.equal(fs.readFileSync(f.homeFile, 'utf8'), before, 'nothing written');
 });
 
