@@ -90,35 +90,41 @@ const r = await runLimited(${JSON.stringify(opts)}); process.stdout.write("done 
   assert.match(readFileSync(ctx.err, "utf8"), /Policy file error/);
 });
 
+// Runs the stub in a mode under a limit: { ctx, pids } (its children). The limit runs from the seat's start, so on a busy
+// PC it can end before the stub has done what the test looks at (enough says so): that run must have timed out with
+// nothing left too, and is followed by one with a longer limit.
+async function limited(t, mode, { limitMs, graceMs, enough }) {
+  let last;
+  for (const ms of [limitMs, 40000]) {
+    const ctx = scratch(t);
+    const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: mode }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: ms, graceMs });
+    const pids = pidsOf(ctx, "gemini");
+    t.after(() => killAll(pids));
+    assert.equal(r.timedOut, true);
+    assert.ok(r.secs >= ms / 1000 && r.secs < ms / 1000 + 34, `took ${r.secs} s of ${ms} ms`);
+    assert.ok(await gone(pids), `left running: ${pids.filter(alive)}`);
+    last = { ctx, pids };
+    if (enough(last)) break;
+  }
+  return last;
+}
+
 test("the limit ends the seat and every process it started, a child and a chain of two", async (t) => {
-  const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "chain" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 6000, graceMs: 500 });
-  const pids = [...pidsOf(ctx, "gemini"), recordOf(ctx, "gemini").pid];
-  t.after(() => killAll(pids));
-  assert.equal(r.timedOut, true);
-  assert.equal(pids.length, 3, "the seat, its child and its grandchild started");
-  assert.ok(r.secs >= 6 && r.secs < 40, `took ${r.secs} s`);
-  assert.ok(await gone(pids), `left running: ${pids.filter(alive)}`);
+  const { ctx, pids } = await limited(t, "chain", { limitMs: 6000, graceMs: 500, enough: (x) => x.pids.length === 2 });
+  assert.equal(pids.length, 2, "the seat's child and its grandchild started");
+  const seat = [recordOf(ctx, "gemini").pid];
+  t.after(() => killAll(seat));
+  assert.ok(await gone(seat), "the seat is still running");
 });
 
 test("the limit ends a worker that outlives TERM after its entry point exits", { skip: WIN && "Windows has no TERM: taskkill /F ends the tree at once" }, async (t) => {
-  const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-proof" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 5000, graceMs: 1000 });
-  const pids = pidsOf(ctx, "gemini");
-  t.after(() => killAll(pids));
-  assert.equal(r.timedOut, true);
-  assert.equal(pids.length, 1);
-  assert.ok(await gone(pids), "the worker outlived the limit");
+  const { pids } = await limited(t, "term-proof", { limitMs: 5000, graceMs: 1000, enough: (x) => x.pids.length === 1 });
+  assert.equal(pids.length, 1, "the worker started, and limited saw it end");
 });
 
 test("the limit sends TERM to the whole group first, so a child can end on its own before the KILL", { skip: WIN && "Windows has no TERM: taskkill /F ends the tree at once" }, async (t) => {
-  const ctx = scratch(t);
-  const r = await runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "term-note" }), stdin: "ignore", stdout: ctx.out, stderr: ctx.err, limitMs: 5000, graceMs: 3000 });
-  const pids = pidsOf(ctx, "gemini");
-  t.after(() => killAll(pids));
-  assert.equal(r.timedOut, true);
-  assert.equal(pids.length, 1);
-  assert.ok(existsSync(join(ctx.log, `term-${pids[0]}.md`)), "the child got no TERM of its own");
+  const noted = ({ ctx, pids }) => pids.length === 1 && existsSync(join(ctx.log, `term-${pids[0]}.md`));
+  assert.ok(noted(await limited(t, "term-note", { limitMs: 5000, graceMs: 3000, enough: noted })), "the child got no TERM of its own");
 });
 
 test("what a seat leaves running in its group after it exits on its own is ended", { skip: WIN && "Windows keeps no group: taskkill /T needs the seat alive" }, async (t) => {
@@ -153,7 +159,8 @@ test("stopAll ends every seat still running and each run says it was stopped", a
   const ctx = scratch(t);
   const run = (out) => runLimited({ exe: stub(ctx), args: [], cwd: ctx.dir, env: seatEnv(ctx, { RQ_STUB_MODE: "hang" }), stdin: "ignore", stdout: out, stderr: ctx.err, limitMs: 60000 });
   const runs = [run(ctx.out), run(join(ctx.dir, "out2.md"))];
-  await new Promise((r) => setTimeout(r, 1500));
+  // each seat writes its record, then its child's pid: with both pids there, all four have started
+  for (const end = Date.now() + 50000; pidsOf(ctx, "gemini").length < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
   const t0 = Date.now();
   await stopAll();
   const results = await Promise.all(runs);

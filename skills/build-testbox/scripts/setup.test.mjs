@@ -14,13 +14,12 @@ const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
 
 function run(argv, env) {
   return new Promise((resolveRun) => {
-    const started = Date.now();
     const child = spawn(process.execPath, [TESTBOX, ...argv], { env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (d) => { stdout += d; });
     child.stderr.on("data", (d) => { stderr += d; });
-    child.on("close", (status) => resolveRun({ status, stdout, stderr, ms: Date.now() - started }));
+    child.on("close", (status) => resolveRun({ status, stdout, stderr }));
   });
 }
 
@@ -85,14 +84,17 @@ test("--yes on a Node without fetch: names Node 18 (exit 2), never 네트워크 
 
 test("--yes with a source that never answers: ends within 15 seconds of checking, exit 4", async () => {
   const sockets = [];
-  const tcp = createTcpServer((s) => sockets.push(s));
+  let asked = 0; // the check starts when it connects: what comes before is Node and the engine starting, slow on a busy PC
+  const tcp = createTcpServer((s) => { asked ||= Date.now(); sockets.push(s); });
   const port = await listen(tcp);
   const fake = fakeBin(["podman"]);
   try {
     const r = await run(["setup", "--yes", "--images", "x", "--image", `x=127.0.0.1:${port}/rocky:8`, "--engine", "podman"], fakeEnv(fake));
     assert.equal(r.status, 4, r.stdout + r.stderr);
     assert.match(r.stdout, /15초 안에 답 없음/);
-    assert.ok(r.ms < 20000, `took ${r.ms} ms`);
+    assert.ok(asked > 0, "the source was asked");
+    const ms = Date.now() - asked;
+    assert.ok(ms < 20000, `took ${ms} ms from the check's start to the end of the run`);
   } finally {
     for (const s of sockets) s.destroy();
     tcp.close();

@@ -1006,14 +1006,21 @@ async function gone(pids, ms = 5000) {
 }
 
 test("a seat past the limit fails with timeout and its whole tree is gone when send returns", { skip: SKIP }, async (t) => {
-  const w = world(t);
-  const p = prepared(w);
-  const r = send(w, p, ["gemini=pro"], ["--limit", "2"], { RQ_STUB_MODE: "chain" });
-  assert.equal(r.code, 0, r.stderr);
-  assert.deepEqual([seatOf(r, "gemini").status, seatOf(r, "gemini").why], ["failed", "timeout"]);
-  const pids = [...pidsIn(w), ...records(w, "gemini").map((x) => x.pid)];
-  assert.equal(pids.length, 3);
-  assert.ok(await gone(pids), `left: ${pids.filter(alive)}`);
+  // The limit runs from the seat's start, so on a busy PC a short one ends before the stub has started its child and
+  // grandchild. A run cut that early must end the same way, and is followed by one with a longer limit.
+  let pids = [];
+  for (const limit of ["2", "10", "40"]) {
+    if (pids.length === 3) break;
+    const w = world(t);
+    const p = prepared(w);
+    const r = send(w, p, ["gemini=pro"], ["--limit", limit], { RQ_STUB_MODE: "chain" });
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual([seatOf(r, "gemini").status, seatOf(r, "gemini").why], ["failed", "timeout"]);
+    // by its name: a run cut while it writes its record leaves half of it
+    pids = [...pidsIn(w), ...readdirSync(w.log).map((f) => Number(/^gemini-(\d+)\.md$/.exec(f)?.[1])).filter(Boolean)];
+    assert.ok(await gone(pids), `left: ${pids.filter(alive)}`);
+  }
+  assert.equal(pids.length, 3, "the seat, its child and its grandchild started");
 });
 
 test("a gemini seat that would write its record late is ended with its group, and its record is cleaned", { skip: SKIP || (WIN && "Windows keeps no group") }, async (t) => {
