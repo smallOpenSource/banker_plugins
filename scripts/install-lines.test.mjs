@@ -7,10 +7,13 @@
 //   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
 //   hyperframes init 은 현재 폴더에 my-video/ 를 만든다. 스킬셋은 skills update 만으로 깔리고, git 이 없으면 깔리지 않는다. doctor 는 스킬셋이 없어도 통과한다.
 //   npm i -g 로 깐 모듈은 이름만 준 require 가 찾지 못한다(Node 가 전역 폴더를 보지 않음).
+// 실제 세션에서 결과를 틀리게 만든 스킬 글도 끝에서 함께 본다(2026-12-27): 돌릴 수 있는 명령은 돌리고, 나머지는 꼭 있어야 할 말만 찾는다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -210,4 +213,78 @@ test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 �
   }
   assert.match(section(file, "## 1. 빌더 설치"), /`NODE_PATH` 를 걸지 않는다/);
   assert.match(section(file, "## 4. 검증"), /깔린 정확한 판을 적는다: node\([^\n]*pptxgenjs\([^\n]*LibreOffice\(/);
+});
+
+test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은 깐 것과 있던 것을 나눠 보고함", () => {
+  const file = "skills/setup-python/SKILL.md";
+  assert.doesNotMatch(read(file), /RHEL8 기본 `python3`/);
+  assert.match(section(file, "## 1. Rocky Linux 8"), /`python3=미설치` 였으면 3\.6 은 없다/);
+  assert.match(section(file, "## 검증"), /^command -v python3 .*\|\| echo "python3=미설치"$/m);
+  for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
+});
+
+test("motion-graphic-make 는 정지 화면을 뽑아 검증 주체에게 넘기고, 보지 못한 APPROVE 를 받지 않음", () => {
+  const flow = section("skills/motion-graphic-make/SKILL.md", "## 흐름");
+  const verify = flow.slice(flow.indexOf("6. **독립 검증**"), flow.indexOf("7. **정리**"));
+  assert.match(verify, /^\s*ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 /m);
+  assert.match(verify, /정지 화면을 직접 봤다고 해야 완료로 간다/);
+});
+
+test("audit-mock 의 ruff 규칙에 비밀번호 규칙(S)이 없고, 자격증명 판정을 보고서에 적지 않음", () => {
+  const text = read("skills/audit-mock/SKILL.md");
+  assert.deepEqual(text.match(/ruff\(py\): `([^`]+)`/)[1].split(",").filter((r) => !/^[A-Z]+\d*$/.test(r) || /^S\d/.test(r)), []);
+  assert.match(text, /보고서에도 자격증명의 유무나 판정을 적지 않는다/);
+});
+
+test("refresh-git-ignore 는 무시된 경로의 목록을 규칙의 목록으로 읽지 않게 함", () => {
+  const text = read("skills/refresh-git-ignore/SKILL.md");
+  assert.doesNotMatch(text, /중복 추가 방지/);
+  assert.equal(text.match(/grep -nxF/g).length, 2);
+});
+
+test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 단정하고, 못 한 검수를 알림", () => {
+  const text = read("skills/rfp-author/SKILL.md");
+  const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));
+  for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/]) assert.match(review, word);
+  assert.match(section("skills/rfp-author/references/vendor-rfp-structure.md", "## 3."), /없는 수치는 그 칸에 `〈OPEN: 발주자 확인〉`/);
+  assert.match(read("skills/rfp-author/templates/rfp-skeleton.md"), /\*\*전부를 발주자에게 양도한다\*\*/);
+});
+
+test("interval-report 는 READ-BACK 이 지금 시각을 찍고, 보고서를 heredoc 으로 쓰지 않게 함", () => {
+  const file = "skills/interval-report/SKILL.md";
+  assert.match(section(file, "### READ-BACK 불변 규칙"), /^printf 'now=%s [^\n]*date '\+%Y-%m-%d %H:%M %Z'/m);
+  assert.match(section(file, "### 2. 보고서 렌더"), /셸 heredoc 으로 쓰지 않는다/);
+});
+
+test("summary-wiki 는 비밀값이 든 부분만 빼고, 찾은 값을 답에도 적지 않게 함", () => {
+  const check = section("skills/summary-wiki/SKILL.md", "### 4. 검증");
+  assert.match(check, /\*\*그 값이 든 부분만\*\* 지우고[^\n]*페이지 전체를 빼지 않는다/);
+  assert.match(check, /\*\*답과 보고에도 적지 않는다\.\*\*/);
+});
+
+test("summary-wiki 의 사실 대조 명령이 다른 페이지에서 온 숫자를 찍음(Windows 는 PowerShell 로)", () => {
+  const lines = read("skills/summary-wiki/SKILL.md").split("\n").filter((l) => l.startsWith("node -e "));
+  assert.equal(lines.length, 1);
+  // PowerShell 5.1 은 인자 속의 큰따옴표를 지우고, 두 셸 모두 작은따옴표에서 글을 끊는다
+  assert.doesNotMatch(lines[0].slice("node -e '".length, lines[0].lastIndexOf("'")), /["']/);
+  const dir = mkdtempSync(join(tmpdir(), "banker-digest-"));
+  const digest = (old) => `# wiki digest\n\n- 페이지: 2\n\n## DB Version\n\`db-version\` / \`.omc/wiki/db-version.md\`\n\n- PostgreSQL 16.2, 11월 8일 교체\n- 백업 14시, 1200건\n\n## DB Version Old\n\`db-version-old\` / \`.omc/wiki/db-version-old.md\`\n\n- PostgreSQL 12.4${old}\n`;
+  const run = (text) => {
+    writeFileSync(join(dir, "docs", "wiki-digest.md"), text);
+    const [cmd, args] = process.platform === "win32" ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(lines[0], "utf16le").toString("base64")]] : ["sh", ["-c", lines[0]]];
+    const r = spawnSync(cmd, args, { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim().split(/\r?\n/);
+  };
+  try {
+    mkdirSync(join(dir, ".omc", "wiki"), { recursive: true });
+    mkdirSync(join(dir, "docs"));
+    writeFileSync(join(dir, ".omc", "wiki", "db-version.md"), "---\ntitle: DB Version\n---\nPostgreSQL 16.2. 2026-11-08 교체. 백업 14:00, 1,200건\n");
+    writeFileSync(join(dir, ".omc", "wiki", "db-version-old.md"), "---\ntitle: DB Version Old\n---\nPostgreSQL 12.4, [[db-version]]\n");
+    assert.deepEqual(run(digest("")), ["sections=2 to-check=0"]);
+    assert.deepEqual(run(digest(" (2026-11-08 에 16.2 로 교체)")), [".omc/wiki/db-version-old.md 2026 11 8 16.2", "sections=2 to-check=1"]);
+    assert.deepEqual(run("## 출처 없음\n\n- 값 3\n"), ["no source path: section 1 3", "sections=1 to-check=1"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

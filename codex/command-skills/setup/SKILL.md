@@ -83,7 +83,7 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    - **의존 순서 강제**: 뒤 계층을 고르면 전제 스킬을 먼저 실행한다 — `setup-lsp` 전에 setup-node·setup-python·setup-java; `setup-mcp` 전에 setup-node·setup-python; `docs-setup` 전에 setup-python; `vertical-pptx-setup` 전에 setup-node; `setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만 그 앞에 실행한다. 이미 설치돼 있으면 각 스킬이 감지해 skip(멱등).
    - 각 스킬이 OS를 감지해 알맞은 절차로 설치하고 끝에 검증한다. 한 항목이 실패해도 정직히 보고하고 다음 항목 진행.
 
-3. **마무리 보고(한글)**: 설치된 항목·검증 결과·**재시작/reload 필요 여부**.
+3. **마무리 보고(한글)**: 항목과 딸린 OS 패키지마다 이번에 깐 것, 이미 있던 것, 못 깐 것(명령과 오류 첫 줄)으로 나눠 적는다. 검증 결과와 **재시작/reload 필요 여부**도 적는다. 명령 출력에서 보지 않은 상태는 적지 않는다.
    - 플러그인 설치(insane-search)는 `/reload-plugins`(Claude) 또는 재시작 후 반영(Codex는 재시작).
    - MCP 추가(stitch)는 세션 갱신 후 연결 확인 — Claude `claude mcp list`, Codex `codex mcp list`.
 
