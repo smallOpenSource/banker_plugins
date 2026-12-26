@@ -48,4 +48,5 @@
 | macOS | 22.23.3 | 6.1.1, 9.1 | Chromium, Firefox |
 
 - Windows 는 Windows 10 에서, macOS 는 가상 Intel Mac 에서 돌렸다.
-- 실제 Mac, Apple Silicon Mac, macOS 의 Safari, Windows 의 Edge 에서는 아직 시험하지 않았다.
+- macOS 의 Safari 에서는 작업 페이지를 두 판으로 나누어 봤다. 27.0(macOS 26.7.1, 가상 Intel Mac)에서는 올리기, 영상 재생, 완성본 내려받기를 확인했다. 27.2(macOS 15.8.3, 가상 Apple Silicon Mac)에서는 글 복사, 완성본이 저절로 보이는 것, 꺼진 서버 알림을 확인했다.
+- 실제 Mac 과 Windows 의 Edge 에서는 아직 시험하지 않았다. Apple Silicon Mac 에서는 위의 Safari 27.2 로 작업 페이지만 봤다.
