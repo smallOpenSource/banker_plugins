@@ -1,7 +1,8 @@
-// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 다섯 가지와, Codex 가 받지 않는 마켓플레이스 주소가 다시 들어오면 실패한다(2026-12-26, 27 실측).
+// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 것들과, Codex 가 받지 않는 마켓플레이스 주소가 다시 들어오면 실패한다(2026-12-26, 27 실측).
 //   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
 //   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
+//   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -45,6 +46,11 @@ test("Codex 에 마켓플레이스가 아닌 insane-search 저장소나 없어�
 test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
   assert.deepEqual(UNITS.filter(({ text }) => /\bdnf\b[^\n]*\bmodule\b[^\n]*\b(?:python31\d|\S+\/common)\b/.test(text)).map(where), []);
   assert.match(section("skills/setup-python/SKILL.md", "## 1. Rocky Linux 8"), /^sudo dnf install -y python3\.11 python3\.11-pip$/m);
+});
+
+test("readlink 에 글롭을 주지 않음(두 자리에 맞으면 경로가 두 줄이 됨)", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /\breadlink -f [^\s)]*\*/.test(text)).map(where), []);
+  assert.match(section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8"), /^JAVA21_HOME=\$\(readlink -f \/usr\/lib\/jvm\/java-21-openjdk\)/m);
 });
 
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
