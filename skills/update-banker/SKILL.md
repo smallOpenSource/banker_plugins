@@ -96,8 +96,10 @@ command -v codex  >/dev/null && in15 codex plugin list 2>/dev/null | grep -E '^b
 - 사내 미러가 `npm ping` 에 답하지 않으면, 빈 임시 캐시로 한 번 더 묻고 그 값으로 판정한다. 캐시가 비어 있어 옛 값이 나올 수 없다. 이것도 실패하면 위처럼 멈춘다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다.
 
 ```bash
-(cd ~ && T=$(mktemp -d) && { npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier; r=$?; rm -rf "$T"; exit $r; })
+(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)
 ```
+
+찍힌 임시 폴더는 판정한 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`). 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고하고 이어 간다.
 
 부재한 채널은 그 자리에서 "스킵" 으로 확정한다. 없는 채널을 되살리려 들지 마라(그건 설치지 갱신이 아니다).
 

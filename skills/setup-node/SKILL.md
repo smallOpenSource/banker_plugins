@@ -84,10 +84,9 @@ NVM_LATEST=$(curl -fsSL --connect-timeout 10 --max-time 30 https://api.github.co
 if [ -z "$NVM_LATEST" ]; then
   echo "nvm 최신 태그를 받지 못했습니다. 설치하지 않습니다(https://github.com/nvm-sh/nvm/releases 에서 태그를 확인해 다시 실행)."
 else
-  T=$(mktemp -d)
+  T=$(mktemp -d); echo "임시 폴더: $T"
   curl -fsSL --connect-timeout 10 --max-time 120 -o "$T/install.sh" \
     "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_LATEST}/install.sh" && bash "$T/install.sh"
-  rm -rf "$T"
 fi
 
 # 설치 스크립트가 rc 파일을 자동 갱신하나, 컨테이너 등 미반영 환경 대비 idempotent 마커도 병행(nvm 이 깔렸을 때만)
@@ -106,6 +105,7 @@ nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설�
 nvm alias default 'lts/*'
 node -v && npm -v || echo "node 가 뜨지 않음. 설치된 것으로 보지 않는다(오류에 libatomic.so.1 이 있으면 1~3절의 libatomic 줄부터)"
 ```
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 4. macOS (Apple Silicon / Intel)
 curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 위 "nvm 공통 설치"를 zsh(`~/.zshrc`)에 그대로 적용.

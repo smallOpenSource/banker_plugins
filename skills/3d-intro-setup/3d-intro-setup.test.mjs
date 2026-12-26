@@ -65,8 +65,8 @@ const SHELLS = {
   } } } : {}),
 };
 const paths = (lang) => block(lang, 'azure-adapter.mjs').replace(/<[^>]*절대경로>/, () => SKILL);
-/** 어댑터를 부르는 node -e 블록. PowerShell 에서도 같은 글을 씀. 마지막 줄의 rm 은 bash 것 */
-const nodeBlock = (sh, mark) => `${paths(sh.lang)}\n${sh.lang === 'bash' ? block('bash', mark) : block('bash', mark).replace(/\nrm -f .*/, '')}`;
+/** 어댑터를 부르는 node -e 블록. PowerShell 에서도 같은 글을 씀. */
+const nodeBlock = (sh, mark) => `${paths(sh.lang)}\n${block('bash', mark)}`;
 const noKey = (r) => { for (const k of [SORA, IMAGE, NEXT]) assert.ok(!r.text.includes(k), '키가 출력에 나옴'); return r; };
 const ignored = async (p, f) => (await go(p, 'git', ['check-ignore', '-q', f])).rc === 0;
 
@@ -96,7 +96,7 @@ for (const [name, sh] of Object.entries(SHELLS)) describe(name, () => {
     writeFileSync(sample, `curl -X POST "${base}/openai/v1/videos?api-version=preview" -H "Authorization: Bearer ${NEXT}" -d '{"model": "sora-2"}'\n`);
     r = noKey(await sh.run(p, nodeBlock(sh, 'parseConsoleSample'))); assert.equal(r.rc, 0, r.text);
     assert.match(readFileSync(p.key, 'utf8'), new RegExp(`^AZURE_SORA_API_KEY=${NEXT}$`, 'm'));
-    if (sh.lang === 'bash') assert.ok(!existsSync(sample));
+    if (sh.lang === 'bash') { await sh.run(p, block('bash', 'rm -f "$HOME/.config/banker/3d-intro/sample.md"')); assert.ok(!existsSync(sample)); }
     r = noKey(await sh.run(p, nodeBlock(sh, 'PREFLIGHT PASS'))); assert.match(r.text, /PREFLIGHT PASS/, r.text); assert.equal(r.rc, 0);
   });
 

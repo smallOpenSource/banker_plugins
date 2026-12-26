@@ -66,13 +66,13 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 command -v uv >/dev/null || {
-  T=$(mktemp -d)
+  T=$(mktemp -d); echo "임시 폴더: $T"
   curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
-  rm -rf "$T"
 }
 (cd ~ && uv python install 3.11 && uv tool install pipx --python 3.11)
 uv python find 3.11      # 설치한 python 의 경로
 ```
+- 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 - PATH 는 공통 설치의 rc 블록으로 남긴다.
 - 시스템에 설치하려면 사용자가 해당 절의 `sudo` 명령을 직접 실행해야 한다고 보고에 적는다.
 
@@ -136,9 +136,8 @@ esac
 command -v pipx >/dev/null && pipx ensurepath || (cd ~ && "$PY" -m pipx ensurepath)
 # macOS 대안: brew install pipx && pipx ensurepath
 
-T=$(mktemp -d)                                      # uv: macOS/Linux 공통, 항상 최신 fetch(버전 고정 불필요)
+T=$(mktemp -d); echo "임시 폴더: $T"               # uv: macOS/Linux 공통, 항상 최신 fetch(버전 고정 불필요). 받았을 때만 실행(셸에 바로 넘기면 받기 실패도 종료 0)
 curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
-rm -rf "$T"                                         # 받았을 때만 실행(셸에 바로 넘기면 받기 실패도 종료 0)
 
 RC_FILE="$HOME/.bashrc"   # macOS는 $HOME/.zshrc
 grep -q '### BANKER_PYTHON_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE" <<'EOF'
@@ -149,6 +148,7 @@ export PATH="$HOME/.local/bin:$PATH"
 EOF
 source "$RC_FILE"
 ```
+찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
 ```powershell
 Push-Location ~; python -m pip install --user pipx; python -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게)
 $D = Join-Path $env:TEMP ([guid]::NewGuid())     # 예측할 수 없는 새 폴더(공용 TEMP 에서 남이 미리 둔 파일을 실행하지 않게)

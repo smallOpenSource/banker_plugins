@@ -4,6 +4,7 @@
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
 //   nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않는다.
 //   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
+//   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -120,4 +121,28 @@ test("Chromium 을 받으라는 안내에 Linux 의 라이브러리와 글꼴이
   const lines = linesWith(/npx playwright install chromium/).filter(({ file, text }) => file !== "skills/setup-playwright/SKILL.md" && !/^\s*(?:\*|\/\/)/.test(text));
   assert.ok(lines.length >= 8, `안내 ${lines.length}개`);
   assert.deepEqual(lines.filter(({ text }) => !/Linux[^\n]*setup-playwright[^\n]*(?:라이브러리와 글꼴|libraries and fonts)/.test(text)).map(where), []);
+});
+
+// 한 명령으로 도는 것: 코드 블록 하나, 블록 밖에서는 백틱 하나. 주석은 뺀다
+const FENCE = /```[^\n]*\n([\s\S]*?)```/g;
+const commandsOf = (text) => [...[...text.matchAll(FENCE)].map((m) => m[1]), ...[...text.replace(FENCE, "").matchAll(/`([^`\n]+)`/g)].map((m) => m[1])]
+  .map((c) => c.split("\n").map((l) => l.replace(/(?:^|\s)#\s.*$/, "")).join("\n").trim());
+const FORCED = /(?:^|[^\w-])rm\s+(?:-\S+\s+)*(?:-[a-zA-Z]*f|--force\b)/;
+const alone = (c) => /^(?:sudo )?rm (?:-\S+ ?)+[^\n;&|]*$/.test(c);
+const COMMANDS = FILES.filter((file) => file.endsWith(".md")).flatMap((file) => commandsOf(read(file)).map((text) => ({ file, text })));
+
+test("강제 지우기(rm -f, rm -rf)는 다른 명령과 묶지 않음(codex exec 가 명령 전체를 거절함)", () => {
+  assert.ok(["T=1; rm -rf \"$T\"", "trap 'rm -rf \"$T\"' EXIT", "a && rm -f b", "x\n  rm -fr y"].every((c) => FORCED.test(c) && !alone(c)));
+  assert.ok(["rm -rf \"<찍힌 경로>\"", "rm -f ~/a.part"].every((c) => FORCED.test(c) && alone(c)));
+  const forced = COMMANDS.filter(({ text }) => FORCED.test(text));
+  assert.ok(forced.length >= 20, `강제 지우기 ${forced.length}개`);
+  assert.deepEqual(forced.filter(({ text }) => !alone(text)).map(where), []);
+});
+
+test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이 있음", () => {
+  const made = COMMANDS.filter(({ text }) => /\n|&&/.test(text))
+    .flatMap(({ file, text }) => [...text.matchAll(/\b([A-Z]+)=\$\(mktemp -d[^)]*\)([^\n]*)/g)].map(([, name, rest]) => ({ file, text, name, rest })));
+  assert.ok(made.length >= 20, `임시 폴더 ${made.length}개`);
+  assert.deepEqual(made.filter(({ name, rest }) => !/^(?:;| &&) echo "임시 폴더: \$([A-Z]+)"/.exec(rest)?.[1].startsWith(name)).map(where), []);
+  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`')), []);
 });

@@ -80,7 +80,6 @@ java 필요(`java -version`). plantuml.jar + 래퍼:
 mkdir -p ~/bin
 [ -f ~/bin/plantuml.jar ] || { curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o ~/bin/plantuml.jar.part \
   https://github.com/plantuml/plantuml/releases/latest/download/plantuml.jar && mv ~/bin/plantuml.jar.part ~/bin/plantuml.jar; }
-rm -f ~/bin/plantuml.jar.part     # 받다가 끊긴 조각(완성본만 plantuml.jar 이름을 얻는다)
 cat > ~/bin/plantuml <<'EOF'
 #!/bin/bash
 exec java -jar "$HOME/bin/plantuml.jar" "$@"
@@ -88,6 +87,7 @@ EOF
 chmod +x ~/bin/plantuml
 grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
 ```
+- 완성본만 `plantuml.jar` 이름을 얻는다. 받다가 끊겨 조각이 남았으면 따로 지운다: `rm -f ~/bin/plantuml.jar.part`. 위 블록에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 - **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac). 없으면 시퀀스와 activity(`start`, `stop` 문법)만 그려짐(1.2026.6 실측). 컴포넌트류는 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
 - java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk` / 관리자 요청.
 

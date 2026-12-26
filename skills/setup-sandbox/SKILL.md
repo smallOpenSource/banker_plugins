@@ -109,14 +109,14 @@ command -v sandbox-exec >/dev/null && echo "Seatbelt 내장 OK"
 ## 4. 폴드인 - rust/cargo
 ```bash
 command -v cargo >/dev/null || {
-  T=$(mktemp -d)
+  T=$(mktemp -d); echo "임시 폴더: $T"
   curl --proto '=https' --tlsv1.2 -sSf --connect-timeout 10 --max-time 120 -o "$T/rustup-init.sh" https://sh.rustup.rs \
     && sh "$T/rustup-init.sh" -y                    # 받았을 때만 실행
-  rm -rf "$T"
 }
 source "$HOME/.cargo/env" 2>/dev/null
 cargo --version
 ```
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를
