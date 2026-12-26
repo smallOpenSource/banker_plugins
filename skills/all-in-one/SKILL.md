@@ -304,15 +304,15 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
-cycle of its own. When it has its end word, run
+cycle of its own. When it has its end word, write its report by its own
+contract (`보고 계약`) while `<g>` still exists, then run
 `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`,
 made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
 
 Report the real outcome by ralph-qa's end word (the word before any parenthesis):
-- **`APPROVE`** → "ALL-IN-ONE COMPLETE" with ralph-qa's verdict line, its
-  iteration count and its gate block.
+- **`APPROVE`** → "ALL-IN-ONE COMPLETE" with the QA block of the final report.
 - **`ITERATE`** (its `--max` spent; `원인 gate` when only the gates held it) or
-  **`INCONCLUSIVE`** → "STOPPED" with the verdict line, the gate block and the
+  **`INCONCLUSIVE`** → "STOPPED" with the same QA block and the
   blockers left. Do **not** claim success if the gate did not approve.
 
 ## Orchestrator rules
@@ -335,8 +335,15 @@ When the pipeline ends (complete or stopped), give a concise honest summary:
   (1 line).
 - **Implementation**: stories/stages completed, files changed, the ralph critic
   verdict.
-- **QA**: the `--qa` goals, ralph-qa's verdict line and gate block (APPROVE, or
-  STOPPED with its blockers), and the baseline failures that predate the
+- **QA**: the `--qa` goals and the QA block, copied character for character from
+  ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
+  replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
+  ```
+  <ralph-qa's gate block, every line from 게이트(관측): on>
+  <ralph-qa's verdict line, 판정: ...>
+  반복: <iterations run>/<--max>
+  ```
+  Then the blockers left (STOPPED), and the baseline failures that predate the
   change (the `baseline` gates and ralph's Step-8 list), listed apart.
 - **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
   that did not pass.
@@ -388,4 +395,5 @@ first to expand it into a spec.
       `observed` gate records (or STOPPED with its verdict line); baseline
       failures reported apart, not fixed
 - [ ] Final report states plan/implementation/QA outcomes and any unmet items
-      plainly
+      plainly, and holds ralph-qa's gate block, verdict line and iteration count
+      as written
