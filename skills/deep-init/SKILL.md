@@ -56,7 +56,7 @@ MANUAL 보존 병합 → 계층 검증)은 **런타임 무관**(순수 fs + 문�
 ### Working In This Directory
 {이 영역 수정 시 특수 지침}
 ### Testing Requirements
-{변경 검증 방법}
+{변경 검증 방법. 시험 파일을 찾아보고, 있으면 그 파일과 실행 명령. 이 영역을 보는 시험이 없으면 "시험 없음" 과 대신 확인할 방법}
 ### Common Patterns
 {여기서 쓰는 코드 패턴/규약}
 
@@ -92,6 +92,7 @@ MANUAL 보존 병합 → 계층 검증)은 **런타임 무관**(순수 fs + 문�
 | 부모 참조 해석 | 각 `<!-- Parent: -->` 경로 존재 확인 | 경로 수정/고아 제거 |
 | 고아 AGENTS.md 없음 | 파일 위치 ↔ 디렉터리 구조 대조 | 고아 삭제 |
 | 완전성 | 전 디렉터리에 AGENTS.md 유무 | 누락 생성 |
+| 시험 안내가 사실 | 문서가 말한 시험 파일이 실제로 있는지 확인. `package.json` 등의 시험 명령만으로는 시험이 있다고 보지 않음 | 없으면 "시험 없음" 으로 고침 |
 | timestamp 최신 | `<!-- Generated: -->` 확인 | 오래된 것 재생성 |
 
 검증 스크립트: `find . -name AGENTS.md -type f` / `grep -r "<!-- Parent:" --include=AGENTS.md .`
