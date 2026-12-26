@@ -48,6 +48,7 @@ from emg_tools import (
     need,
     pick_blender,
     python_problem,
+    sandbox_help,
 )
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -758,7 +759,8 @@ class Project:
             got = len(list(seq.glob("*.png"))) if seq.is_dir() else 0
             if r.returncode or abs(got - frames) > 1:
                 said = ending(r.stdout + "\n" + r.stderr)
-                raise Stop(1, f"화면 {name} 렌더 실패. 나온 그림 {got}장\n{said}")
+                why = f"화면 {name} 렌더 실패. {sandbox_help(said)}나온 그림 {got}장"
+                raise Stop(1, f"{why}\n{said}")
             _write(seq / DONE, json.dumps(_sizes(seq)))
             _remove(home)
             os.replace(seq, home)
@@ -1188,7 +1190,7 @@ def check_screens(project, times):
             raise Stop(2, f"화면 {name} 에 잘못이 있음. {why}")
         if lost:
             said = ending(r.stderr if report else r.stdout + "\n" + r.stderr)
-            again = "한 번 더 돌리고, 같으면 화면을 고칠 것"
+            again = sandbox_help(lost + said) + "한 번 더 돌리고, 같으면 화면을 고칠 것"
             raise Stop(1, f"화면 {name} 을 살피지 못함. {again}. {lost}\n{said}")
         kept = dict(list(done.items())[-20:])
         _write(book, json.dumps({**kept, key: sorted([*old, *new])}))
@@ -1258,7 +1260,8 @@ def _snapshots(project, times, tmp):
             row[name] = folder / f"at-{t:g}s.png"
             if not row[name].is_file():
                 said = ending(r.stdout + "\n" + r.stderr)
-                raise Stop(1, f"화면 {name} 의 {t:g}초를 찍지 못함\n{said}")
+                why = f"화면 {name} 의 {t:g}초를 찍지 못함. {sandbox_help(said)}".rstrip()
+                raise Stop(1, f"{why}\n{said}")
     return rows
 
 

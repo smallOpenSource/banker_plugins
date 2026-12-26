@@ -913,6 +913,35 @@ class Cli(unittest.TestCase):
                     self.assertIn(words, got.exception.message)
                     self.assertEqual(message in got.exception.message, want == 1)
 
+    def test_sandbox_is_named_before_the_page(self):
+        """화면: 샌드박스가 브라우저를 막으면 화면을 고치라기에 앞서 샌드박스 밖을 말함"""
+        project = emg.Project(self.root)
+        project.tools["hyperframes"], project.hyper = "hyper", "0"
+        project.hyper_env = {"HYPERFRAMES_BROWSER_PATH": "x"}
+        page = project.html_screens()["main"]
+        said = "{} setup process exited without a result"  # HyperFrames 0.8.216 의 글
+        lost = {"code": "check_runtime_failure", "severity": "error"}
+        found = [{**lost, "message": said.format("browser")}]
+        with self.assertRaises(emg.Stop) as got:
+            self.checked(project, [0], runtime={"findings": found}, browserSkipped=True)
+        self.assertEqual(got.exception.code, 1)
+        self.assertRegex(got.exception.message, "샌드박스 밖에서.*승인.*화면을 고칠 것")
+        for text in (said.format("lint"), "Error: disk full"):
+            done = subprocess.CompletedProcess([], 1, "", text)
+            for work in (
+                lambda: project.render_screen("main", page, project.screen_folder(page)),
+                lambda: emg._snapshots(project, [0], temp_folder(self)),
+            ):
+                with self.subTest(text), mock.patch.object(
+                    emg, "run_quiet", return_value=done
+                ), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(
+                    emg.Stop
+                ) as got:
+                    work()
+                self.assertEqual(got.exception.code, 1)
+                self.assertIn(text, got.exception.message)
+                self.assertEqual("샌드박스 밖" in got.exception.message, "setup" in text)
+
     def test_force_stops_when_a_file_cannot_be_removed(self):
         with mock.patch.object(
             shutil, "rmtree", side_effect=PermissionError(13, "x", "a.png")
@@ -1165,6 +1194,44 @@ class Cli(unittest.TestCase):
         self.assertEqual(got.exception.code, 3)
         for word in ("4.2.0", "4.5", str(paths["a"])):
             self.assertIn(word, got.exception.message)
+
+    def test_refused_blender_is_passed_over(self):
+        """emg: 운영체제가 실행을 거절한 블렌더는 지나쳐 다음 것을 고름"""
+        paths, _ = self.machine(a="", b="")
+        bad, good = paths["a"], paths["b"]
+        bad.write_bytes(b"\x7fELF" + bytes(range(256)) * 4)  # 이 PC 에서 돌 수 없는 파일
+        bad.chmod(0o755)
+        real = subprocess.Popen
+
+        def machine(refusal=None):
+            """good 만 답하는 PC. refusal 이 없으면 bad 는 정말로 띄워 본다."""
+
+            def start_(args, **kw):
+                if str(good) in args:
+                    said = "print('Blender 4.5.18')"
+                    return real([sys.executable, "-c", said], **kw)
+                if refusal and str(bad) in args:
+                    raise refusal
+                return real(args, **kw)
+
+            return mock.patch.object(emg.subprocess, "Popen", start_)
+
+        home = str(self.tmp / "none")
+        cells = {"PATH": os.pathsep.join(str(p.parent) for p in (bad, good))}
+        cells.update({"HOME": home, "ProgramFiles": home, "ProgramFiles(x86)": home})
+        for refusal in (
+            None,
+            OSError(86, "Bad CPU type in executable"),  # 칩이 다른 Mac 용
+            OSError(26, "Text file busy"),
+            OSError(8, "%1 is not a valid Win32 application", None, 193),
+        ):
+            with self.subTest(refusal), machine(refusal):
+                got = emg_tools.pick_blender(emg._ask, "", cells, home)
+                self.assertEqual(got["program"], str(good))
+                self.assertEqual(len(got["notes"]), 1)
+                only = {**cells, "PATH": str(bad.parent)}
+                self.stops(3, str(bad if refusal is None else refusal.strerror),
+                           emg_tools.pick_blender, emg._ask, "", only, home)
 
     def test_no_blender_fits(self):
         """쓸 것이 없으면 3. 돌려 보지 않은 판만 있으면 가장 새 것을 알리고 쓴다."""
@@ -1651,6 +1718,15 @@ section.data.dimensions = "2D"
 wire.data.bevel_mode = "OBJECT"
 wire.data.bevel_object = section
 seen(section.data, "render_resolution_u", 5)
+
+# 변형이 가리키는 숨긴 곡선이 다시 가리키는 숨긴 단면
+guide, rib = tube([(0, 0, 0), (1, 0, 0), (2, 0, 0)], .1), tube([(0, 0, 0), (.1, 0, .1), (.2, 0, 0)], 0)
+guide.hide_render = rib.hide_render = True
+rib.data.dimensions = "2D"
+guide.data.bevel_mode = "OBJECT"
+guide.data.bevel_object = rib
+o.modifiers.new("bend", "CURVE").object = guide
+seen(rib.data, "render_resolution_u", 5)
 
 kinds = [k.identifier for k in bpy.types.Attribute.bl_rna.properties["data_type"].enum_items]
 for kind, cell in (("QUATERNION", "value"), ("FLOAT4", "vector")):
@@ -3841,7 +3917,11 @@ class Smoke(Hyper):
     def test_failed_check(self):
         """점검에 떨어진 판으로는 그리지 않는다. 떨어진 것은 적지 않는다."""
         self.picture_screen()
-        for spoil, word in (("color", "정면 색"), ("print", "지문이 다름")):
+        for spoil, word in (
+            ("color", "정면 색"),
+            ("print", "지문이 다름"),
+            ("outline", "윤곽이 기준 그림과 다름: ball IoU"),
+        ):
             with env(EMG_FAKE_VERSION="5.4.0", EMG_FAKE_SPOIL=spoil):
                 for command_ in ("draft", "build"):
                     with self.subTest(spoil, command=command_):
@@ -3852,6 +3932,17 @@ class Smoke(Hyper):
         self.assertFalse(self.home.exists())
         with env(EMG_FAKE_VERSION="5.4.0"):
             self.runs(0, "build", self.root)
+
+    def test_blender_dies_while_drawing(self):
+        """emg: 그리다 죽은 블렌더의 종료 코드와 까닭을 말함"""
+        self.picture_screen()
+        with env(EMG_FAKE_SPOIL="die"):
+            for command_ in ("draft", "build"):
+                with self.subTest(command_):
+                    text = self.runs(1, command_, self.root)
+                    self.assertIn("Blender 가 132 로 끝남", text)
+                    self.assertRegex(text, "CPU 에 없는 명령.*4.5 LTS")
+        self.assertFalse((self.root / "out/film.webm").exists())
 
     def test_unusable_blender_and_ready_layers(self):
         """emg: 층이 최신이면 못 쓰는 블렌더가 있어도 0"""

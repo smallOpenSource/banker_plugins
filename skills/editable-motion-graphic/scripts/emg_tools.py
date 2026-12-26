@@ -460,6 +460,13 @@ def hyper_env(browser, tools):
     }
 
 
+def sandbox_help(text):
+    """HyperFrames 가 띄운 node 의 답이 사라졌으면 할 일을, 아니면 빈 글. Codex 의 Linux 샌드박스에서 늘 난다."""
+    if "setup process exited without a result" not in text:
+        return ""
+    return "샌드박스 안이면 샌드박스 밖에서 다시 부름(Codex 는 승인을 청함). "
+
+
 def ending(text):
     """도구가 낸 글의 끝. 전체판 Chrome 을 권하는 줄은 뺀다."""
     rows = [x for x in text.splitlines() if x.strip() and not FULL_CHROME.search(x)]
