@@ -1904,6 +1904,16 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
+    ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
+    ['skills/editable-motion-graphic/SKILL.md', /"정식 렌더 예상" 의 초는 시안에 걸린 시간이 아니다/],
+    ['skills/editable-motion-graphic/references/authoring.md', /`stand\(o, on=받침\)` 을 부른다/],
+    ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],
+    ['skills/vertical-pptx-setup/SKILL.md', /보고에 적는다: "LibreOffice 는 선택이다\./],
+    ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
+    ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
+    ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
+    ['skills/all-in-one/SKILL.md', /^ {2}계획: <plan or prd file path>, <test-spec file path>$/m],
+    ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
   ];
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);

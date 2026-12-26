@@ -22,6 +22,7 @@
   - Blender 4.5 이상 6.0 미만, ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy 가 필요하다. HTML 화면에는 HyperFrames 0.8.216 도 필요하다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Linux x64 다. 시험한 Mac 은 그래픽 장치가 없는 가상 Intel Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
   - 예제 화면의 글꼴로 Noto Sans KR 의 부분 파일 두 개(SIL OFL 1.1)를 함께 넣었다.
   - `BANKER_BLENDER` 로 `codebase-video` 와 함께 쓸 Blender 하나를 정할 수 있다.
+  - 물건을 다른 물건 위에 얹을 때는 `stand(o, on=받침)` 을 쓴다. `draft` 가 잰 초로 `build --plan` 도 정식 렌더의 예상 시간을 낸다.
 - 새 스킬 `video-build-guide`: Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합친다. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않는다.
   - 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄운다. 도구는 Node 내장 모듈만 쓰고 네트워크를 쓰지 않는다.
   - Node 16.7 이상(macOS 는 22.23 이상)이 필요하다. 재기, 편집, 합치기에는 ffmpeg 도 필요하다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 지원하는 PC 는 Windows x64, Intel Mac, Linux x64 다. 시험한 Mac 은 그래픽 장치가 없는 가상 Intel Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
@@ -231,6 +232,9 @@
 - `setup-omc`(Codex 는 `setup-omx`): Rocky 8 의 dnf `nodejs:22` 에서 `omx setup` 이 `does not match the managed command grammar` 로 실패할 때 할 일을 적었다. nvm 의 Node 로 바꿔 다시 설치한다.
 - `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author`, `/banker:front-qa`: Codex 의 대체 계획 절차가 작은 작업에서도 5회 안에 합의하지 못하고 멈추던 것. 지적받은 한 곳만 고쳐 계획 안의 모순이 남았고, Critic 을 건너뛴 회차도 있었다. 이제 고칠 때마다 계획과 시험 명세를 처음부터 다시 읽어 맞추고, 회차마다 두 검토자의 판정을 모두 받는다. 상한 5회와, 합의하지 못한 계획으로 구현하지 않는 것은 그대로다.
 - `setup-node`: nvm 이 Node 압축 파일을 검증한 출력(`Checksums matched!`)을 보고, 검증한 적 없는 nvm 설치 스크립트까지 검증했다고 보고하던 것. 이제 둘을 나눠 적는다.
+- `vertical-pptx-setup`: `soffice --version` 만 보고 렌더가 된다고 보고하던 것. 이제 표본 덱을 PDF 로 바꿔 보고, 못 봤으면 "판만 확인, PDF 변환 미확인" 으로 적는다. LibreOffice 가 선택이라는 것도 알린다.
+- `lfm`: 목차나 제목만 본 쪽을 읽은 출처로 달고, 원문에 없는 관행을 그 그룹의 것으로 적던 것. 이제 관행마다 그 쪽의 원문 구절을 옮겨 적고, 구절이 없는 줄은 표에 두지 않는다. 공통 관행은 그룹마다 구절이 있어야 한다.
+- `all-in-one`: 마지막 보고에 계획 파일의 경로가 빠지던 것. 고정된 `계획:` 줄에 계획과 시험 명세의 경로를 적는다. Codex 의 대체 계획 절차를 쓰는 다른 스킬의 보고도 같다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

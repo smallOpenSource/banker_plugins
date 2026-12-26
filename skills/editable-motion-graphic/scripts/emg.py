@@ -1087,15 +1087,19 @@ def estimate(project, missing, secs):
     return {"motion": motion, "still": still}
 
 
-def tell_estimate(project, missing, secs):
-    guess = estimate(project, missing, secs)
+def tell_estimate(project, plan):
+    """draft 와 build --plan 이 함께 쓴다. 이 계획에서 잰 초가 앞 보고서의 것보다 먼저다."""
+    missing = project.missing(plan)
+    old = {k: v.get("secs") for k, v in project.report.get("layers", {}).items()}
+    guess = estimate(project, missing, {**old, **layer_secs(plan)})
     if not missing:
         print("입체 층: 새로 그릴 것 없음")
     elif guess is None:
         print(f"입체 층: 새 그림 {len(missing)}장. 예상 시간은 모름(잰 기록이 없음)")
     else:
         print(
-            f"입체 층: 새 그림 {len(missing)}장, 예상 {guess['motion'] + guess['still']:.0f}초"
+            f"입체 층: 새 그림 {len(missing)}장, 정식 렌더 예상 "
+            f"{guess['motion'] + guess['still']:.0f}초"
             f"(움직임 {guess['motion']:.0f}초, 정지 그림 {guess['still']:.0f}초)"
         )
     for name, path in project.stale_screens().items():
@@ -1154,8 +1158,7 @@ def draft(root, at, threads):
             c.sheet(rows, project.out / "draft.png")
             print(f"시안: {project.out / 'draft.png'}")
         low = _match(c, project, result["match"], tmp)
-        old = {k: v.get("secs") for k, v in project.report.get("layers", {}).items()}
-        tell_estimate(project, project.missing(plan), {**old, **layer_secs(plan)})
+        tell_estimate(project, plan)
         tell_notes(project)
     if trouble:
         raise trouble
@@ -1293,14 +1296,10 @@ def build(root, plan_only, force, threads):
         plan = project.plan if project.current() else None
         if plan_only:
             plan = plan or project.scan("none", threads)[0]
-            missing = project.missing(plan)
-            for name, row in tally(plan, missing).items():
+            for name, row in tally(plan, project.missing(plan)).items():
                 label = "정지 그림" if name == "still" else name
                 print(f"층 {label}: 새 장 {row['new']}, 다시 쓸 장 {row['reused']}")
-            old = {
-                k: v.get("secs") for k, v in project.report.get("layers", {}).items()
-            }
-            tell_estimate(project, missing, old)
+            tell_estimate(project, plan)
             tell_notes(project)
             return 0
         return _build(project, plan, threads)
