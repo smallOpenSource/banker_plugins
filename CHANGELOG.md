@@ -42,7 +42,7 @@
 - `setup-lsp`: '브리지 고침' 블록을 더했다. lsp-mcp 브리지에서 Spring 서버의 초기화가 실패하던 것, TypeScript 와 Bash 서버가 맞지 않던 것, Windows 에서 `jdtls` 가 뜨지 않던 것을 고친다. Windows PowerShell 용 언어 감지 블록도 더했다.
 - `init-dir`: 서비스 `start` 가 감독이 뜨기를 기다리는 시간을 환경 변수 `SERVICE_START_READY_MS`(기본 15000)로 바꿀 수 있다.
 - 저장소 도구(npm 패키지에는 들어가지 않음)
-  - `scripts/verification.md`, `scripts/verification.mjs`: 구성요소마다 지원 OS 와 런타임에서 돌린 근거를 적는 표와 검사. 근거가 없거나 근거 뒤에 바뀐 구성요소가 있으면 이름을 보이고 실패한다.
+  - `scripts/verification.md`, `scripts/verification.mjs`: 구성요소마다 지원 OS 와 런타임에서 돌린 근거를 적는 표와 검사. 근거가 없거나 근거 뒤에 바뀐 구성요소가 있으면 이름을 보이고 실패한다. 모든 `SKILL.md` 에 함께 넣은 PowerShell 안내 줄만 다르면 근거를 그대로 둔다. Windows 의 Codex 에서 돌린 근거는 다시 확인해야 한다.
   - `scripts/test-files.mjs`, `scripts/slow-tests.txt`: 시험을 빠른 묶음과 느린 묶음으로 나눈다. 릴리스 절차와 CI 가 같은 목록을 읽는다.
 
 ### Changed
@@ -131,6 +131,7 @@
 - `setup-lsp`: 표시 파일이 하나만 있는 프로젝트의 언어를 놓치던 것과 `jdtls --version` 확인이 끝나지 않던 것.
 - Rocky 8 의 설치 명령
   - `setup-python`: 없는 dnf 모듈(`python311`)을 불러 실패하던 것. 이제 `python3.11` 과 `python3.11-pip` 을 설치한다.
+  - `setup-java`: Java 21 의 경로를 두 줄로 읽어, 그 값을 `alternatives` 에 넣은 뒤 `java` 명령이 없어지던 것. 이제 경로 하나만 읽는다.
   - `motion-graphic-setup`: Node 22 를 설치해도 npm 이 없던 것.
   - `motion-graphic-setup`, `3d-intro-setup`: ffmpeg 설치가 `libSDL2` 를 찾지 못해 실패하던 것. `powertools` 저장소(Rocky 9 는 `crb`)를 먼저 켠다.
   - `motion-sites`, `setup-playwright`: `apt-get` 만 부르는 `playwright install-deps` 와 `--with-deps` 를 Rocky, RHEL 에도 안내하던 것. 이제 dnf 줄을 안내한다.
@@ -150,12 +151,18 @@
 - `theme-selection`: `--only`, `--default` 에 없는 이름이 있어도 말없이 넘어가던 것. 이제 그 이름을 알리고 종료 2 로 끝난다.
 - `lineage`: 펼침 화살표가 글자와 겹치던 것과 말풍선의 여백이 들쭉날쭉하던 것.
 - `progress-mon`, Codex `teamwork`: Node 16.7 에 없는 함수(`Object.hasOwn`, `findLastIndex`)를 불러 오류로 끝나던 것.
-- 문서: `make-notion-guide` 의 없는 파일 참조, `refresh-readme` 예시의 틀린 수, `audit-security` 와 `/banker:front-qa` 의 한자 약자, README 와 `/banker:setup` 의 `setup-node`, `setup-stitch`, `setup-sandbox`, `ultra-init` 설명과 `visual-ralph` 의 OMC 요구사항.
-- `compact-wiki`: 주제가 다른 페이지에 같은 사실이 남던 것과, 정본에 병합본을 넣으면 옛 본문 뒤에 덧붙어 중복이 남던 것. 겹치는 사실은 한 페이지에만 남기고, 본문을 바꿔 쓰는 순서를 적었다. 바꿔 쓴 페이지의 `created` 는 그날로 바뀐다.
+- 문서: `setup-harness-factory` 의 Codex 에 마켓플레이스가 없다는 설명, `make-notion-guide` 의 없는 파일 참조, `refresh-readme` 예시의 틀린 수, `audit-security` 와 `/banker:front-qa` 의 한자 약자, README 와 `/banker:setup` 의 `setup-node`, `setup-stitch`, `setup-sandbox`, `ultra-init` 설명과 `visual-ralph` 의 OMC 요구사항.
+- `compact-wiki`: 주제가 다른 페이지에 같은 사실이 남던 것과, 정본에 병합본을 넣으면 옛 본문 뒤에 덧붙어 중복이 남던 것. 겹치는 사실은 한 페이지에만 남기고, 본문을 바꿔 쓰는 순서를 적었다. 바꿔 쓴 페이지의 `created` 는 그날로 바뀐다. 쪽을 합치며 사실을 빠뜨린 채 원본을 지우던 것과, 계획을 승인했다고 스냅샷까지 지우던 것도 고쳤다. 이제 함께 든 `compact.mjs` 가 스냅샷을 뜨고, 그 안의 문장, 태그, 출처가 새 위키에 있는지 견준다. 빠진 것이 있으면 페이지를 지우지 않고, 같은 문장이 두 쪽에 남아 있으면 끝났다고 하지 않는다. 스냅샷은 사용자가 지우라고 할 때만 지운다.
+- `obsidizer`
+  - 끊긴 링크를 알리기만 하고 고치지 않은 채 끝나던 것. 이제 끊긴 링크마다 이름이 비슷한 쪽을 찾고, 제목만 적고 링크하지 않은 곳도 찾아 미리보기에 고칠 방법을 적는다. 적용하라고 하면 그 고침까지 한다.
+  - 위키 폴더를 정규화할 때 본문에 끊긴 링크가 있으면 `obsidize.mjs` 가 종료 3 으로 끝난다. **전에는 종료 0 이었다.** 쓰기는 마친 뒤이고, `--dry-run` 과 자동 정규화 훅은 그대로 종료 0 이다.
+  - `[[쪽|표시 글]]` 을 정규화한 뒤 `links[]` 에 없는 쪽의 이름이 남던 것과, `[[쪽.md]]` 로 적은 링크가 `links[]` 와 관련 줄에서 빠지던 것. 전에 남은 이름은 `obsidizer` 를 다시 실행하면 지우거나 알린다.
+  - Codex 에서 `--enable` 로 켜 둔 훅은 옛 사본으로 돈다. `--enable` 을 다시 실행해야 적용된다.
 - `cleansing-memory`: 하면 안 되는 일과 위험한 시간대까지 시작할 때 읽히지 않는 파일로 옮기던 것. 이제 `MEMORY.md` 에 한 줄로 남긴다. 지운 옛 값은 날짜와 함께 표로 보고한다.
 - `init-dir`: 폴더의 목적을 일부만 알리던 것. 이제 답에 모든 폴더의 결과와 목적을 표로 보인다.
 - `deep-init`: 시험이 없는 저장소의 `AGENTS.md` 에 시험으로 검증한다고 적던 것. 이제 시험 파일이 있는지 보고, 없으면 없다고 적는다.
-- `lfm`: 관행 표의 출처가 자료 이름뿐이던 것과, 한 그룹의 관행이 공통 관행에 들어가던 것. 이제 줄마다 URL 을, 공통 관행은 그룹마다 URL 을 단다.
+- `lfm`: 관행 표의 출처가 자료 이름뿐이던 것과, 한 그룹의 관행이 공통 관행에 들어가던 것. 이제 줄마다 URL 을, 공통 관행은 그룹마다 URL 을 단다. 열지 않은 쪽을 출처로 달던 것과, `--out` 을 주면 답에 계획 적용 항목이 빠지던 것도 고쳤다. 이제 이번에 열어 읽은 쪽만 출처로 달고, 파일을 써도 답에 적용 항목 표 전체를 싣는다.
+- `deep-research`: 주장을 반증해 보는 단계를 건너뛰거나, 열지 않은 쪽을 출처로 달던 것. 이제 검증자 3명의 표를 받은 뒤에만 보고서를 쓰고, 주장마다 유지와 반증의 표 수를 적는다. 하위 에이전트를 띄울 수 없으면 한 세션이 세 번 보고, 독립 검증이 아니라고 적는다. 웹이 안 되는데 모델의 지식으로 결론을 쓰던 것도 고쳤다. 그때는 "웹 조사 불가" 와 오류만 알리고 끝낸다.
 - `make-notion-guide`: 호출 예시가 엔드포인트 하나에만 있던 것. 이제 엔드포인트마다 curl 과 실제 응답을 싣고, 부를 수 없는 것은 "응답 미실측" 과 까닭을 적는다.
 - `pdf-vision-extract`: 디자인 폴더가 없는 프로젝트에서 그림을 임시 폴더에 두던 것. 이제 `docs/design/<PDF 이름>/` 에 둔다.
 - `humanizer`: Claude Code 에서 좌석에 정한 노력을 주지 않고 띄우던 것. 띄우는 단계에 모델과 노력을 함께 주라고 적었다.
@@ -163,7 +170,7 @@
 - `humanizer`: 하위 에이전트의 모델을 정한 설정이 있는 PC 에서 윤문이 좌석을 세지 못해 멈추던 것. 좌석이 밝힌 모델로 `seats.json` 을 고쳐 이어 간다.
 - `presentation-graphic-gen`: 대본의 연출(`[...]`)이 장면에 빠져도 알리지 않던 것. 이제 연출대로 움직임을 만들고, 연출의 밑줄, 형광, 취소선이 장면에 없으면 빌드가 경고한다. 다듬기 좌석은 모델과 노력을 늘 인자로 주고 띄운다.
 - `ralph-qa`: 외부 플래그 없이 돌릴 때 출처-독립 좌석이 저자의 요약을 받거나 보고의 줄이 빠지던 것. 기본 실행의 순서와 좌석마다 주는 것, 외부 0 의 보고 예시를 앞에 적었다. 저자가 아는 결함을 좌석 지시에서 비차단으로 미리 정하지 않는다.
-- `nothing-design`: 다크와 라이트를 묻지 않고 고치던 것과, 기존 화면의 글과 동작까지 바꾸던 것. 이제 답을 받은 뒤에 고치고, 기존 화면은 스타일과 배치만 바꾼다.
+- `nothing-design`: 다크와 라이트를 묻지 않고 고치던 것과, 기존 화면의 글과 동작까지 바꾸던 것. 이제 답을 받은 뒤에 고치고, 기존 화면은 스타일과 배치만 바꾼다. `claude -p`, `codex exec` 처럼 물을 수 없는 실행이고 요청에 모드가 없으면, 파일을 고치지 않고 모드를 적어 다시 보낼 요청을 알린다.
 - `refresh-readme`: 고쳐 쓴 문장의 가운뎃점이 쉼표로 바뀌어도 통과하던 것. 구분자를 그대로 쓰고, 줄이 아니라 글자를 센다. 고친 문장은 모두 드리프트 표에 적는다.
 - `single-mockup`: 시험 빌드의 HTML 이 넘길 폴더 `out` 에 남던 것과, 받은 녹화만 있어 라이브 첫 화면을 견줄 수 없으면 검토가 끝나지 않던 것. 시험 빌드는 `tmp` 에 만들고, 견줄 수 없는 것은 "미확인" 으로 보고한다. 최종 보고에 검토자의 판정을 적는다.
 - `motion-graphic-make`: 대화로 승인하면 판정 기록(`decisions.json`)을 남기지 않고 렌더로 가던 것. 이제 기록이 있어야 다음 단계로 간다. 예시 명령의 경로를 스킬 폴더의 절대 경로로 적었다.
@@ -173,20 +180,31 @@
 - `setup-omc`(Codex 는 `setup-omx`): Codex 에서 OMX 가 없으면 설치 명령을 몰라 멈추던 것. 설치와 갱신 명령, RHEL 8 계열에서 `better-sqlite3` 빌드가 실패할 때 할 일, 구성이 바꾸는 파일을 적었다.
 - `setup-stitch`: 키가 아직 없을 때 받는 곳, 넣는 곳, 커밋 금지, 확인 방법을 빠짐없이 알린다. Codex 에서 셸에 export 한 키가 프록시에 닿지 않던 안내를 고쳤다(`env_vars` 설정이 필요).
 - `setup-python`, `setup-lsp`: `sudo` 를 쓸 수 없는 Linux 에서 `sudo dnf` 만 안내하던 것. 이제 uv 로 사용자 폴더에 설치한다. `setup-lsp` 는 깐 서버가 `initialize` 에 답하는지 확인하는 명령도 갖는다.
-- `setup-hud`: 지금 상태를 물으면 앞의 설치 결과로 답하던 것과, 쓰던 상태표시줄로 되돌리는 순서가 없던 것. 물을 때마다 다시 확인하고, 되돌릴 때는 백업에서 `statusLine` 값만 옮긴다. PL 칸이 세션 기록 파일의 크기가 아니라는 것도 적었다.
-- `/banker:front-qa`: 스펙이 작으면 계획, critic 검토, 브랜치와 커밋을 건너뛰던 것. 작아도 모두 하고, 결과 표의 근거를 항목마다 `파일:줄` 로 적는다.
+- `setup-node`: `libatomic` 이 없는 Linux 에서 설치한 Node 가 뜨지 않던 것(빈 Rocky 8 에서 확인). 이제 설치 전에 `libatomic`(Ubuntu, Debian 은 `libatomic1`)이 있는지 보고, 없으면 설치한다. `sudo` 를 쓸 수 없으면 필요한 명령을 알린다. `node` 와 `npm` 이 실제로 떠야 설치된 것으로 본다.
+- `setup-insane-search`: Codex 에서 안내한 마켓플레이스 주소를 Codex 가 받지 않아 설치가 실패하던 것. 이제 Claude Code 와 같은 `fivetaku/gptaku_plugins` 의 `insane-search@gptaku-plugins` 를 설치한다.
+- Codex 0.179.0 의 `codex exec` 가 설치나 확인 명령을 통째로 거절하던 것. 같은 명령 안에 임시 폴더를 지우는 `rm -rf` 나 `Remove-Item -Force` 가 있었기 때문이다. 이제 명령은 임시 폴더의 경로를 찍기만 하고, 정리는 결과를 본 뒤 따로 한다. 정리가 거절되면 남은 경로를 알린다. 고친 스킬은 `3d-intro-setup`, `audit-security`, `docs-setup`, `motion-graphic-setup`, `omc-patch`, `setup-lsp`, `setup-mcp`, `setup-node`, `setup-omc`(Codex 는 `setup-omx`), `setup-playwright`, `setup-python`, `setup-sandbox`, `setup-stitch`, `setup-tmux`, `update-banker`, `vertical-pptx-setup` 이다.
+  - `3d-intro-setup`: 키가 든 샘플 파일도 같은 까닭으로 지워지지 않을 수 있었다. 이제 샘플을 읽는 명령이 읽자마자 지운다. 저장에 실패하면 샘플을 다시 붙여야 한다. 전에 `codex exec` 로 샘플을 넣었으면 `~/.config/banker/3d-intro/sample.md` 가 남았는지 보고 지운다.
+- Windows 의 Codex 가 PowerShell 5.1 로 스킬과 한글 파일을 읽으면 글자가 깨지던 것. 이제 모든 `SKILL.md` 의 맨 앞에 UTF-8 로 읽고 파일 도구로 쓰라는 영어 안내 한 줄이 있다. 엑셀이 저장한 CSV 처럼 CP949 인 파일은 `-Encoding Default` 로 읽으라고 적었다.
+  - `humanizer`: PowerShell 에서 좌석에 넘기는 지시의 한글이 깨지던 것.
+  - `setup-lsp`: `default.toml` 을 읽어 다시 쓰는 안내대로 하면 그 파일의 한글이 깨지던 것.
+- `setup-hud`: 지금 상태를 물으면 앞의 설치 결과로 답하던 것과, 쓰던 상태표시줄로 되돌리는 순서가 없던 것. 물을 때마다 다시 확인하고, 되돌릴 때는 백업에서 `statusLine` 값만 옮긴다. PL 칸이 세션 기록 파일의 크기가 아니라는 것도 적었다. `smart-compact` 가 감싼 상태표시줄도 켜진 것으로 답한다. 되돌릴 때 `smart-compact` 가 켜져 있으면 먼저 끄고, 그 사실과 다시 켜는 법을 알린다.
+- `/banker:front-qa`: 스펙이 작으면 계획, critic 검토, 브랜치와 커밋을 건너뛰던 것. 작아도 모두 하고, 결과 표의 근거를 항목마다 `파일:줄` 로 적는다. 계획 파일과 critic 의 판정이 실제로 있어야 완료로 보고한다. 스펙에 없지만 레퍼런스와 달랐던 것과 맞춘 방법도 보고한다.
 - `smart-compact`: 끌 때 다른 설정 폴더를 보고 "무장된 적 없음" 이라고 답하던 것. 이제 켠 뒤에 바꾼 다른 설정은 지키고, 0.35.0 까지의 판이 손으로 넣은 래퍼와 훅도 뺀다. 원래 상태표시줄을 찾지 못하면 `statusLine` 을 비우고 그 사실을 알린다.
 - `vertical-pptx`: 덱의 글자가 없는 폰트로 잰 폭을 `measured` 로 적던 것. 이제 `GLYPH_MISSING` 경고와 함께 `estimate` 로 남기고, 이모지나 기호 때문이면 할 일을 알린다. 여러 파일로 나뉜 폰트(Droid Sans 등)는 한글이 있는 파일로 잰다.
 - `video-gen`: 마지막 장면의 글자가 끝 페이드와 겹쳐 온전히 보이지 않던 것. 이제 페이드가 시작되기 전에 모두 보인다.
 - `ultra-chain`: 작은 모델이 작업을 작은 수정으로 보고 단계를 밟지 않은 채 코드를 바로 고치던 것. 첫 동작과, 불렸으면 작업이 작아 보여도 단계를 밟는다는 것을 맨 앞에 적었다. `all-in-one`, `ultra-init`, `rfp-author`, `visual-ralph` 도 첫 동작을 앞에 적었다.
 - `all-in-one`, `ultra-init`, `ultra-chain`: 마지막 보고에 `ralph-qa` 의 판정이 문장으로만 남던 것. 이제 게이트 블록, 판정 줄, 반복 수를 글자 그대로 옮긴다. 게이트 기록 폴더를 지우기 전에 지웠다고 적지 않고, 지운 결과를 따로 적는다.
-- `ultra-interview`: 추천대로 정하라고 맡긴 항목을 법이 걸렸다는 까닭으로 미해결에 남겨 통과하지 못하던 것. 이제 추천값으로 해결로 세고 번호를 적는다. 조사할 수 있는 항목은 조사한 뒤에만 질문으로 내리고, 근거 URL 은 항목마다 적는다.
+- `ultra-interview`: 추천대로 정하라고 맡긴 항목을 법이 걸렸다는 까닭으로 미해결에 남겨 통과하지 못하던 것. 이제 추천값으로 해결로 세고 번호를 적는다. 조사할 수 있는 항목은 조사한 뒤에만 질문으로 내리고, 근거 URL 은 항목마다 적는다. 법의 판본이 여럿이면 어느 판을 볼지 묻지 않고, 오늘 시행 중인 판을 열어 쓴다.
+- `anti-drm`: Codex 에서 금지할 확장자와 대체 확장자를 물을 때 고를 값을 보이지 않던 것. 이제 질문마다 선택지를 권고와 함께 모두 적는다.
+- `interval-report`: 상태 칸에 끝난 시각이 섞이고, 예상 잔여를 숫자 하나로 적던 것. 이제 상태 칸에는 상태만 쓰고 `끝난 시각` 칸을 따로 둔다. 예상 잔여와 예상 종료는 둘 다 범위로 적는다.
+- `tune-tmux`: 확인용 tmux 서버를 띄우지 못했을 때도 이 tmux 가 조건식을 읽지 못한다고 알리던 것. 이제 확인하지 못했다는 것과 그 까닭만 알린다. 그 까닭을 풀고 `on` 을 다시 실행하면 된다. tmux 를 새로 설치할 일이 아니다.
 - `ultra-ui-qa`: 화면을 찍지 않고 DOM 측정만으로 판정하던 것. 이제 화면마다 스크린샷을 열어 본 뒤 판정하고, 첫 줄에 표에서 센 PASS, FAIL, 확인불가 수를 적는다.
 - `ultraqa`: 보고서를 답에 싣지 않은 채 실행 폴더를 지우던 것. 이제 채운 보고서를 답에 싣고, 손으로 돌린 명령은 신고 절에만 적는다. 시험끼리 모순처럼 소스로 고칠 수 없는 실패는 `ULTRAQA BLOCKED` 로 끝낸다.
-- `visual-ralph`: 사용자가 준 그림이면 승인을 묻지 않고, 작은 수정이면 `ralph` 와 Visual Verdict 를 건너뛰던 것. 이제 둘 다 거친다. 목표 그림과 화면 크기를 이미 분명히 정해 줬으면 다시 묻지 않고 그 말을 승인으로 기록한다. 브라우저는 깔린 것부터 찾고, 내려받기는 허락을 받은 뒤에만 한다.
+- `visual-ralph`: 사용자가 준 그림이면 승인을 묻지 않고, 작은 수정이면 `ralph` 와 Visual Verdict 를 건너뛰던 것. 이제 둘 다 거친다. 목표 그림과 화면 크기를 이미 분명히 정해 줬으면 다시 묻지 않고 그 말을 승인으로 기록한다. 브라우저는 깔린 것부터 찾고, 내려받기는 허락을 받은 뒤에만 한다. 그림을 보고 어림한 점수로 끝내지 않는다. 마지막 스크린샷의 판정을 `verdict-<n>.json` 으로 남기고 `ralph` 의 검토와 정리까지 마쳐야 완료로 보고한다.
 - `summary-wiki`: 다른 페이지에서 안 사실이 옛 페이지의 절에 섞이던 것. 이제 항목의 숫자, 이름, 날짜를 그 절의 원본 파일과 견준다.
 - `wbs-gen`: 자료에 없는 우선순위와 선행 조건을 예시 틀을 따라 채우던 것. 이제 없으면 비워 두고, 예시에도 두 칸을 비운 작업을 넣었다.
 - `progress`(Codex): 지금 위치를 늘 progress 를 부른 요청으로 말하던 것. 이제 진행 중인 단계나, 끝낸 수와 다음 할 일을 말한다.
+- `graceful-pause`(Codex): 남은 단계 가운데 바로 다음 것만 보고하던 것. 이제 남은 단계를 모두 적는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
