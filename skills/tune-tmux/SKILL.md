@@ -4,7 +4,7 @@ description: "tmux, psmux 설정 파일에 표지 블록을 넣고 빼서, tmux 
 argument-hint: "[status|on|off] [--target auto|tmux|psmux] [--conf <경로>] [--follow-symlink] [--force-drag] [--reload] [--dry-run] [--json]"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # tune-tmux: tmux, psmux 의 드래그 복사와 PageUp/PageDown 스크롤
 
@@ -72,9 +72,10 @@ tmux 설정 파일에 `# banker:tune-tmux:start` .. `# banker:tune-tmux:end` 블
    - 계획만 보려면 `--dry-run`. 기계가 읽을 출력은 `--json`(JSON 한 줄)
    - `--force-drag` 는 사용자가 맞바꿈(아래 절)을 듣고 고를 때만 붙임
 4. 결과 처리
+   - `status` 는 `블록 줄:` 아래의 줄을 코드 블록에 그대로 옮겨 "`on` 하면 들어갈 줄" 로 보임. "기본 블록" 이라고만 줄이지 않음
    - `결과:` 줄, `넣지 않은 줄:` 의 이유, `경고:` 줄을 그대로 전함
    - psmux 의 `넣은 줄 0: psmux 기본값 유지. 미확인 n, 안 됨 n` 줄과 그 아래 세 목록(되는 것, 확인 못 한 것, 안 되는 것)을 그대로 전함. 종료 0 을 "원하는 동작이 다 됨" 으로 보고하지 않음
-   - `status` 의 앱별 동작 표를 사용자에게 보이고, 쓰는 앱(Claude Code, Codex)의 행을 짚어 줌
+   - `status` 의 앱별 동작 표를 사용자에게 보이고, 지금 이 세션의 앱(Claude Code 나 Codex)의 동작은 표와 따로 한 줄로 짚어 줌
 5. 종료 코드
 
    | 코드 | 뜻 | 처리 |

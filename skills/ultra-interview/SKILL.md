@@ -3,7 +3,7 @@ name: ultra-interview
 description: "리서치를 선행해 사람에게 묻는 질문을 최소화하면서, 이산 체크리스트로 센 모호성이 3% 이하가 될 때까지 인터뷰를 반복. 공개 정보나 맥락이 답하는 항목은 질문이 아니라 가정으로 제시. 'ultra-interview'/'울트라 인터뷰'/'리서치 선행 인터뷰'/'요구사항 확정' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # ultra-interview: 리서치 선행 인터뷰 (모호성 3% 이하까지)
 

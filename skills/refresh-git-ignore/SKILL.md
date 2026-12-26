@@ -3,7 +3,7 @@ name: refresh-git-ignore
 description: "저장소의 `.gitignore` 를 갱신. 기존 항목은 지우지 않고, 여러 번 실행해도 결과가 같음. 런타임과 빌드 아티팩트만 추가하고 추적 중인 파일은 보호. 'refresh-git-ignore'/'.gitignore 갱신'/'.gitignore 정리'/'git status 잡음 줄여' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # refresh-git-ignore — .gitignore 안전 갱신
 
@@ -29,7 +29,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 ### 1. 스캔
 - repo 루트 확인: `ROOT=$(git rev-parse --show-toplevel)`
 - `git status --porcelain | awk '$1=="??"{print $2}'` → 미추적 전수
-- `git status --porcelain --ignored | awk '$1=="!!"{print $2}'` → 이미 ignore된 것(중복 추가 방지)
+- `git status --porcelain --ignored | awk '$1=="!!"{print $2}'` → 이미 무시되는 **경로**(규칙 목록이 아님). 같은 규칙이 이미 있는지는 `grep -nxF -- '<패턴>' .gitignore` 로 봄
 
 ### 2. 분류 (각 미추적 경로마다 — ★핵심 판정)
 - **tracked 서브트리 콘텐츠?** `git ls-files <dir> | wc -l` > 0 이면 그 디렉터리는 **추적 중** → 미커밋분은 **ignore 아님, 커밋 대상**(건너뜀). (예: 상태/계획/스크린샷 디렉터리, QA 노트, 설정/훅 디렉터리)
@@ -38,14 +38,16 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 - 애매하면 ignore 안 함(보수적). 소스/문서일 가능성 있으면 제외하고 리포트에 surface
 
 ### 3. 제안 → 적용
-- ignore 후보를 패턴으로 묶어(과도한 개별 경로 금지) `.gitignore` 말미에 **날짜+사유 주석과 함께 append**(기존 행 무수정)
+- ignore 후보를 패턴으로 묶어(과도한 개별 경로 금지) `.gitignore` 말미에 **`# refresh-git-ignore <날짜>: <사유>` 주석과 함께 append**(기존 행 무수정)
 - ★append-only: 기존 규칙(특히 주석처리된 blanket 규칙 같은 **폐기된 과거 의도**)을 **되살리지 말 것** — 그건 정책 변경이라 사용자 명시 필요
+- 다시 실행: `refresh-git-ignore` 주석이 붙은 블록은 앞선 실행이 넣은 것. 미커밋이어도 그대로 두고, 더할 것이 없으면 "변경 없음" 으로 끝냄
 
 ### 4. 검증 (보고 의무)
 - 후보 패턴이 의도대로: `git check-ignore -v <artifact>` = 매치
 - ★**안전 가드**: `git check-ignore -q <의도적-tracked>` 가 **전부 not-ignored**여야 함(추적 중인 `.env*`·인증서·대표 tracked 서브트리 파일 1~2건) — 하나라도 ignored면 패턴 과광역 → 즉시 정정
 - `git status` 미추적 카운트 감소(해당 아티팩트만; 동시 세션 churn으로 총수 변동은 무시)
 - tracked 파일이 새로 ignored 상태로 바뀌지 않음(`git status` M 목록 불변)
+- 중복이라고 적거나 줄을 빼라고 권하려면 위 `grep -nxF` 가 같은 패턴을 두 줄 이상 낸 출력을 붙임. `git diff` 의 `+` 줄은 HEAD 에 없던 줄이지 중복이 아님
 
 ### 5. 리포트 (4-field)
 변경 파일(.gitignore) / evidence(check-ignore 매치+가드 not-ignored) / 검증(status 비교) / Unknown(애매해서 제외한 항목·정책 분기 필요 항목). 커밋은 "push" 대기 명시.

@@ -19,6 +19,16 @@ test("every unverified reason has a hint", () => {
   assert.match(hintOf({ group: "browser", status: "unverified", reason: "needs-browser", browser: "webkit" }), /setup --browsers webkit/);
 });
 
+test("a webkit cell without its build on an EL8 host points at the Playwright image, not at getting webkit", () => {
+  const c = (browser) => cellOf({ id: browser, group: "browser", target: "t", browser }, "unverified", "needs-browser");
+  const hints = (host) => buildResults({ cells: [c("webkit"), c("chromium")], notes: [], host, startedAt: new Date().toISOString(), out: "/x" }).cells.map((x) => x.hint);
+  const [webkit, chromium] = hints({ el8: true });
+  assert.match(webkit, /setup --playwright-image.*run --browser-in-container/);
+  assert.doesNotMatch(webkit, /--browsers webkit/);
+  assert.match(chromium, /setup --browsers chromium/);
+  assert.match(hints({ el8: false })[0], /setup --browsers webkit/);
+});
+
 test("fail reasons have the documented shapes", () => {
   for (const r of ["exit-3", "exit-1", "http-404", "http-500", "page-error"]) assert.match(r, FAIL_REASON);
   for (const r of ["exit-", "http-x", "timeout"]) assert.doesNotMatch(r, FAIL_REASON);

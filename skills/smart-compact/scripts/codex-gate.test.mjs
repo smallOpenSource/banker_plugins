@@ -82,7 +82,8 @@ test("the hook speaks once per session at the threshold and again after the use 
   assert.match(r.text, /\$banker-append_wiki/);
   assert.match(r.text, /\$banker-ready-compact/);
   assert.match(r.text, /메모리에 적었어도 위키에/);
-  assert.match(r.text, /"다음 메시지가 이어갈 프롬프트입니다\. \/copy, \/compact, 붙여 넣기를/);
+  assert.ok(r.text.indexOf("(1) $banker-append_wiki") < r.text.indexOf("(2) $banker-ready-compact"));
+  assert.doesNotMatch(r.text, /\/copy|붙여 넣기/, "the hook shows the guide, the model is not asked to write it");
   state = r.state;
   assert.equal(decide(high, cfg, state).text, "", "said once while the use stays high");
   assert.equal(decide(low, cfg, state).text, "", "below the threshold: silent");
@@ -335,6 +336,7 @@ test("the hook command prints the Codex hook output once, then nothing", () => {
   const first = spawnSync(process.execPath, [p.copy, "hook"], { input, encoding: "utf8", env: { ...process.env, CODEX_HOME: p.home } });
   assert.equal(first.status, 0);
   const out = JSON.parse(first.stdout);
+  assert.match(out.systemMessage, /마지막 메시지가 이어갈 프롬프트.*\/copy, \/compact, 붙여 넣기/);
   assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
   assert.match(out.hookSpecificOutput.additionalContext, /사용률 45% \(임계 30%\)/);
   const second = cli(p, ["hook"], input);

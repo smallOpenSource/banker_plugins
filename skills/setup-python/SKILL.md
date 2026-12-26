@@ -3,7 +3,7 @@ name: setup-python
 description: "Python 3.11 이상과 pipx, uv 를 설치. OS별 PEP 668 제약과 RHEL8 의 기본 3.6 을 피해 감. 라이브러리(python-pptx, pymupdf)는 `docs-setup` 이 맡고 이 스킬은 런타임만 설치. 'setup-python'/'Python 설치'/'pipx 설치'/'uv 설치' 또는 `/banker:setup` 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # setup-python: Python 3.11+ 런타임 + pipx·uv 설치
 
@@ -83,10 +83,10 @@ python3.11 --version
 (cd ~ && python3.11 -m pip --version)
 ```
 - `python311` 이라는 dnf 모듈은 없다(모듈은 3.9 까지). `python3.11` 만 깔면 pip 이 없어 아래 pipx 줄이 `No module named pip` 로 멈춘다(빈 Rocky 8 컨테이너 실측).
-- ⚠️ **RHEL8 기본 `python3`는 3.6.** `pymupdf`/`playwright` 등은 3.8+ 휠만 배포하므로 3.6/3.7에선 설치 자체가 실패한다(sdist 빌드 시도 → 헤더 부재로 재실패).
-- 시스템 기본 `python3`를 3.11로 바꾸는 것은 **선택**이며 위험을 감수할 때만:
+- ⚠️ **`python36` 이 깔린 RHEL8 의 `python3` 는 3.6.** `pymupdf`/`playwright` 등은 3.8+ 휠만 배포하므로 3.6/3.7에선 설치 자체가 실패한다(sdist 빌드 시도 → 헤더 부재로 재실패).
+- 0단계가 `python3=미설치` 였으면 3.6 은 없다(빈 컨테이너 등). `python3.11` 꾸러미가 `python3` 이름을 alternatives 에 스스로 등록하므로, 그때는 설치 뒤 `python3` 가 3.11 이다.
+- `python36` 이 있을 때 시스템 기본 `python3`를 3.11로 바꾸는 것은 **선택**이며 위험을 감수할 때만:
   ```bash
-  # sudo alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 30
   # sudo alternatives --set python3 /usr/bin/python3.11
   ```
   실행하지 않아도 무방하다. `docs-setup` 등 소비 스킬은 `python3.11`처럼 버전 명시 커맨드를 직접 탐지해 쓰므로 시스템 기본을 바꿀 필요가 없다.
@@ -166,16 +166,18 @@ PowerShell 의 임시 폴더도 따로 지운다(`Remove-Item -Recurse -Force "<
 ## 검증 (보고 의무)
 ```bash
 python3.11 --version 2>/dev/null || python3 --version
+command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
 pipx --version
 uv --version
 ```
+기본 `python3` 의 판은 이 출력에서 본 것만 적는다.
 4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위 출력) / 검증(`--version` 전부 OK) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
 
 ## 함정
 - **PEP668 externally-managed-environment**(Ubuntu 24.04·Debian 12): 직접 `pip install`이 거부됨 → apt `pipx` 패키지 또는 `--break-system-packages`.
 - **macOS PATH 자동 미등록**: `python@3.11`은 keg-only → `brew --prefix`로 경로 확인 후 수동 추가하지 않으면 "command not found".
 - **Windows MS Store 스텁**: 앱 실행 별칭을 꺼두지 않으면 `python`이 스토어 설치 페이지로 리다이렉트.
-- **RHEL8 python3.6 잔존**: 시스템 기본을 바꾸지 않아도 소비 스킬들이 버전 명시 커맨드로 우회하므로 문제 없음.
+- **RHEL8 python3.6 잔존**(`python36` 이 있던 때만): 시스템 기본을 바꾸지 않아도 소비 스킬들이 버전 명시 커맨드로 우회하므로 문제 없음.
 - **pipx vs uv 역할 혼동**: pipx=CLI 도구 격리 설치(`basedpyright`·`ruff` 등), uv=venv/패키지 고속 관리. 상호 대체가 아니라 병행 사용.
 
 ARGUMENTS: [--version <x.y>] (없으면 3.11 자동 설치)

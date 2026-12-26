@@ -3,7 +3,7 @@ name: single-mockup
 description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작하는 HTML 파일 하나로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 file:// 로 열림. 받는 팀은 그 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝함. 'single-mockup'/'단일 HTML 목업'/'한 파일 목업'/'오프라인 목업'/'CSS 만 고쳐 튜닝'/'화면을 목업으로' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # single-mockup
 

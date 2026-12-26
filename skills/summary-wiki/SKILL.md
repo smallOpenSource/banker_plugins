@@ -3,7 +3,7 @@ name: summary-wiki
 description: "지금까지 쌓인 위키 페이지 전부를 `docs/` 아래 단일 파일로 개조식 요약. 사용자가 아는 지식과 위키 내용의 차이를 찾는 동기화 검토용. 읽기 전용이며, 낡은 목록을 줄 수 있는 `wiki_list` 대신 파일을 직접 열거함. 'summary-wiki'/'위키 요약'/'위키 지식 동기화'/'위키 digest' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # summary-wiki: 위키 전량을 docs/ 단일 파일로 개조식 요약 (sync 검토용)
 
@@ -231,7 +231,8 @@ docs/wiki-digest.md
 
 **시크릿 스캔이 먼저다(게이트).** 통과 전에는 경로를 사용자에게 알리지도, 파일을 다른 곳으로 옮기지도 마라.
 - digest 에 키·토큰·자격증명·내부 호스트·개인정보가 실렸는지 본다. 위키는 감사받은 적이 없으므로 **깨끗하다고 가정할 근거가 없다.**
-- 하나라도 나오면 digest 에서 지우고 **그 자리에 원본 경로만 남긴다.** 사용자는 원본으로 가면 된다. digest 가 사본을 만들 이유가 없다.
+- 나오면 **그 값이 든 부분만** 지우고 그 항목에 원본 경로를 남긴다. 같은 페이지의 다른 사실(포트 등)은 그대로 적는다. 페이지 전체를 빼지 않는다.
+- 찾은 값은 **답과 보고에도 적지 않는다.** 페이지 경로와 종류(예: 관리자 비밀번호)만 알린다.
 
 **개수 대조.** 열거 수와 digest 의 절 개수가 같아야 한다.
 ```bash
@@ -239,6 +240,13 @@ echo "$PAGES" | wc -l                    # 열거 수
 grep -c '^## ' docs/wiki-digest.md       # digest 절 수
 ```
 다르면 digest 는 미완성이다. 차액을 찾아 채우기 전까지 보고하지 마라.
+
+**사실 대조.** 절마다 항목의 숫자(판, 날짜, 값)를 그 절의 출처 파일에서 찾아, 없는 것을 찍는다. 그대로 복사해 저장소 맨 위에서 돌린다(bash, zsh, PowerShell 같음. `--out` 을 줬으면 끝의 경로만 바꿈).
+```bash
+node -e 'const fs=require(`fs`);const nums=s=>(s.replace(/(\d),(?=\d{3})/g,`$1`).replace(/:00\b/g,``).match(/\d+(?:\.\d+)*/g)||[]).map(x=>x.replace(/^0+(?=\d)/,``));let n=0,bad=0;for(const s of fs.readFileSync(process.argv[1],`utf8`).split(/^## /m).slice(1)){n++;const p=(s.match(/\x60([^\x60]+\.md)\x60/)||[])[1];const have=new Set(p?nums(fs.readFileSync(p,`utf8`)):[]);const miss=[...new Set(nums(s.split(/\r?\n/).filter(l=>/^\s*[-*] /.test(l)).join(`\n`)))].filter(x=>!have.has(x));if(!p||miss.length){bad++;console.log(p||`no source path: section ${n}`,miss.join(` `))}}console.log(`sections=${n} to-check=${bad}`)' docs/wiki-digest.md
+```
+- 찍힌 숫자마다 그 출처 파일을 다시 연다. 표기만 다르면(`오후 2시` 와 `14:00` 처럼) 둔다. 다른 페이지에서 온 것이면 그 항목에서 지운다.
+- 고쳤으면 다시 돌린다. 마지막 줄 `sections=` 의 수는 절 개수와 같아야 한다.
 
 **위키 무변경 확인.** 0단계 지문과 같아야 한다.
 ```bash
@@ -250,7 +258,7 @@ echo "$PAGES" | xargs cksum | cksum      # 0단계 값과 동일해야 한다
 - 예약파일 3종이 절로 섞여 들어가지 않았는가.
 - 절 헤더 제목이 **원본 `title:` 과 문자열이 같은가.** 파일명에서 복원한 제목이 하나라도 있으면 틀렸다.
 - 모든 절에 슬러그와 파일 경로가 붙었는가.
-- 각 항목의 숫자, 이름, 날짜가 **그 절의 원본 파일에 있는가.** 없으면 지운다.
+- 사실 대조가 찍은 숫자를 모두 처리했는가. 이름과 말도 **그 절의 원본 파일에 있는가.** 없으면 지운다.
 - `[[...|...]]` piped 링크가 0인가.
 - 서술형 종결(`-다`·`-습니다`)이 항목에 남지 않았는가. 마침표 방식이 문서 전체에서 일관된가.
 - 3단 이상 중첩이 없는가.
@@ -278,7 +286,6 @@ docs/wiki-digest.md: 17 페이지 요약(예약 3종 제외, 파일 직접 열�
 - **caveat 를 형제 스킬에서 복사하는 것.** Codex 에 `wiki_*` MCP 는 없다.
 - **전량 read 의 비용을 무시하는 것.** 요약하려다 compaction 을 유발할 수 있다.
 - **compact-wiki 로 미끄러지는 것.** 읽는 김에 합치기 시작하면 읽기 전용 보장이 깨진다.
-- **파일을 썼다는 사실로 완료를 선언하는 것.** 판정은 개수 대조와 지문 대조다.
 
 ## 원칙
 - 열거는 파일에서 한다. 인덱스는 위키가 아니다.

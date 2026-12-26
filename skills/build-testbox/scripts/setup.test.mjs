@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { calls, fakeBin, fakeEnv, fakePlaywrightDir, pickyPlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
-import { downloadHosts, registryUrl, setupExitCode } from "./setup.mjs";
+import { downloadHosts, registryUrl, renderPlan, setupExitCode, withNotes } from "./setup.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
 
@@ -37,6 +37,16 @@ test("registry and download source URLs", () => {
   assert.equal(setupExitCode([{ status: "ok" }]), 0);
   assert.equal(setupExitCode([{ status: "ok" }, { status: "needs-network" }]), 4);
   assert.equal(setupExitCode([{ status: "failed" }, { status: "needs-network" }]), 1);
+});
+
+test("the plan on an EL8 host: webkit does not run there once got, the Playwright image does it; other lines and hosts are as before", () => {
+  const items = [{ kind: "image", key: "rocky8", image: "r:8" }, { kind: "browser", key: "chromium" }, { kind: "browser", key: "webkit" }];
+  const plain = renderPlan(items);
+  assert.doesNotMatch(plain, /EL8/);
+  assert.equal(renderPlan(withNotes(items, false)), plain);
+  const el8 = renderPlan(withNotes(items, true)).split("\n");
+  assert.match(el8[3], /^- 브라우저 webkit, 약 100MB\. 이 호스트\(EL8\)에서는 받아도 .* 돌지 않음\. 대신 setup --playwright-image\(약 2GB\)를 받고 run 에 --browser-in-container 를 줌$/);
+  assert.deepEqual(el8.filter((_, i) => i !== 3), plain.split("\n").filter((_, i) => i !== 3));
 });
 
 test("without --yes: plan only, exit 0, nothing pulled or installed", async () => {

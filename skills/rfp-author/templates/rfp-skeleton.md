@@ -70,7 +70,7 @@
 ★ 두 방식 모두 "분야별 ±10점 가감" 같은 rule **금지**(반증 R1).
 
 ## 6. 입찰 유의사항 / 계약 조건 (compliance §3)
-- IP: 저작권·상표 포함 **전부 발주자 귀속** — 계약에 *"and hereby assigns"* 명시(★default는 개발사 보유, 명시 필수).
+- IP: 수행사는 산출물의 저작재산권·상표권 **전부를 발주자에게 양도한다**. 〔이 문장은 그대로 둠. 영문 계약은 *"and hereby assigns"*. default 는 개발사 보유라 명시 필수〕
 - 검수: deliverable별 명시·testable 기준 + 단계 UAT(단일 30일 deemed-acceptance 의존 금지).
 - 비밀유지·손해배상·준거법(한국법)·변경(서면). 〈Korean law 법무 검토〉
 

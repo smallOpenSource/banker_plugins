@@ -376,13 +376,13 @@ try {
   ok(/^---\nname: banker-setup\ndescription: "/.test(setupSkill) && setupSkill.includes('$ARGUMENTS'),
      'the setup command skill has its own name and description and keeps the command body');
   // Every SKILL.md, in the repo and as banker setup --codex installs it, starts its body with the line on how Windows
-  // PowerShell reads UTF-8. ASCII, or it would come out garbled like the rest of the file.
-  const { PS_UTF8_NOTE } = require('../bin/lib/command-skill.cjs');
+  // PowerShell reads UTF-8 and passes on exit codes. ASCII, or it would come out garbled like the rest of the file.
+  const { PS_NOTE } = require('../bin/lib/command-skill.cjs');
   const skillDocs = [...['skills', 'codex/skills', 'codex/renamed-skills', 'codex/command-skills'].map((d) => path.join(root, d)), instDir]
     .flatMap((d) => fs.readdirSync(d).map((n) => path.join(d, n, 'SKILL.md'))).filter((f) => f !== path.join(staleDir, 'SKILL.md') && fs.existsSync(f));
-  const noNote = skillDocs.filter((f) => fs.readFileSync(f, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/, 3).join('\n') !== `\n${PS_UTF8_NOTE}\n`);
-  ok(/^[\x20-\x7e]+$/.test(PS_UTF8_NOTE), 'the PowerShell line of the skills is one line of ASCII');
-  ok(noNote.length === 0, `every SKILL.md (${skillDocs.length}) has the PowerShell line (PS_UTF8_NOTE in bin/lib/command-skill.cjs) between blank lines right after its frontmatter (missing: ${noNote.join(', ') || 'none'})`);
+  const noNote = skillDocs.filter((f) => fs.readFileSync(f, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/, 3).join('\n') !== `\n${PS_NOTE}\n`);
+  ok(/^[\x20-\x7e]+$/.test(PS_NOTE), 'the PowerShell line of the skills is one line of ASCII');
+  ok(noNote.length === 0, `every SKILL.md (${skillDocs.length}) has the PowerShell line (PS_NOTE in bin/lib/command-skill.cjs) between blank lines right after its frontmatter (missing: ${noNote.join(', ') || 'none'})`);
   ok(fs.existsSync(staleDir), 'a banker-* that banker never installed is left alone on reinstall');
   fs.rmSync(staleDir, { recursive: true, force: true }); // the rest of the run looks at banker's own
   ok(!fs.existsSync(renamedAwayDir), 'renamed-away banker-game-qa swept on update (replaced by play-qa)');
@@ -779,6 +779,8 @@ try {
         env: { ...process.env, HOME: home, USERPROFILE: home, PYTHONDONTWRITEBYTECODE: '1' } });
     const tail = ((pyRes.stderr || pyRes.stdout || '').trim().split('\n').pop() || '').slice(0, 80);
     const failed = failedTestNames(`${pyRes.stdout || ''}${pyRes.stderr || ''}`).slice(0, 5);
+    // what each failed test said: a machine reached only through CI leaves no other record
+    if (pyRes.status !== 0) console.log((pyRes.stderr || pyRes.stdout || String(pyRes.error || '')).trim().split('\n').slice(-40).join('\n'));
     ok(pyRes.status === 0, `lineage.py regression suite passes under ${py} (${failed.length ? failed.join(', ') : tail})`);
   } else {
     console.log('SKIP: no python>=3.7 found — lineage.py suite not run (EL8 default python3=3.6 exits at import)');

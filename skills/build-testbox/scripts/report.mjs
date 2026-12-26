@@ -16,7 +16,9 @@ const SANDBOX_HINT = "권한 오류. Codex 는 컨테이너, 브라우저 실행
 
 const HINTS = {
   "needs-playwright": () => "Playwright 패키지 없음. setup-playwright 스킬로 설치",
-  "needs-browser": (c) => `브라우저 미설치. build-testbox setup --browsers ${c.browser || "<이름>"}`,
+  "needs-browser": (c, host) => (host.el8 && c.browser === "webkit"
+    ? "이 호스트(EL8)에서는 webkit 을 받아도 OS 라이브러리(glibc)가 모자라 돌지 않음. build-testbox setup --playwright-image(약 2GB) 뒤 run --browser-in-container"
+    : `브라우저 미설치. build-testbox setup --browsers ${c.browser || "<이름>"}`),
   "needs-image": (c) => (c.group === "browser"
     ? "Playwright 공식 이미지가 로컬에 없음. build-testbox setup --playwright-image"
     : `로컬 이미지 없음. build-testbox setup --images ${c.target}`),
@@ -30,9 +32,10 @@ const HINTS = {
   sandbox: () => SANDBOX_HINT,
 };
 
-export function hintOf(cell) {
+// host is hostInfo() of detect.mjs.
+export function hintOf(cell, host = {}) {
   const h = HINTS[cell.reason];
-  if (h) return h(cell);
+  if (h) return h(cell, host);
   return cell.status === "fail" ? "로그 확인" : "";
 }
 
@@ -74,7 +77,7 @@ export function renderSummary(results) {
 }
 
 export function buildResults({ cells, notes, host, startedAt, out }) {
-  const done = cells.map((c) => ({ ...c, hint: c.hint ?? hintOf(c) }));
+  const done = cells.map((c) => ({ ...c, hint: c.hint ?? hintOf(c, host) }));
   return {
     tool: "build-testbox",
     schema: 2,

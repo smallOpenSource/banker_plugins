@@ -3,7 +3,7 @@ name: interval-report
 description: "오래 걸리는 작업의 중간 보고를 `docs/intermission.md` 로 만들고 계획한 작업이 끝날 때까지 갱신. 시작 시각은 `date` 로 재서 파일에 남기고, ETA 는 단일 숫자 대신 범위와 확신 라벨로 냄. 'interval-report'/'중간 보고'/'진행 상황 보고'/'intermission' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # interval-report: 장기 수행 중간 보고 (docs/intermission.md)
 
@@ -79,7 +79,7 @@ else
 fi
 NOW=$(date +%s)
 ELAPSED=$(( NOW - START ))
-printf 'start=%s elapsed=%dh %02dm\n' "$START" $(( ELAPSED / 3600 )) $(( ELAPSED % 3600 / 60 ))
+printf 'now=%s start=%s elapsed=%dh %02dm\n' "$(date '+%Y-%m-%d %H:%M %Z')" "$START" $(( ELAPSED / 3600 )) $(( ELAPSED % 3600 / 60 ))
 ```
 
 - **왜 영속이 필수인가:** compaction·resume 후에는 모델이 시작 시각을 기억하지 못한다. 그때 `now` 로 재스탬프하면 elapsed 가 0 으로 붕괴한다. 붕괴는 조용하고, 하필 **긴 작업일수록 잘 일어난다**(길수록 compaction 을 겪으니까). 즉 리포트가 가장 필요한 순간에 리포트가 가장 낙관적으로 거짓말한다. 이 규칙은 편의보다 우선한다.
@@ -153,6 +153,8 @@ docs/intermission.md
 ### 2. 보고서 렌더
 필수 항목 8개는 **전부** 있어야 한다: 시작 시간 / 현재 상태 / elapsed / 예상 잔여 / 예상 종료 / 진행·잔여 작업 표 / 발생 이벤트 / 인지 중인 constraints.
 
+보고서는 파일 도구로 쓴다(Claude Code 는 Write 나 Edit, Codex 는 `apply_patch`). 셸 heredoc 으로 쓰지 않는다. 따옴표 없는 heredoc 안의 백틱과 `$( )` 는 명령으로 실행돼, 보고서에 적은 작업이 한 번 더 돈다.
+
 **작업 표는 하나다.** 완료분과 잔여분을 따로 두지 마라. 하나의 표에 순서대로 놓아야 trajectory 가 한눈에 들어온다. 상태 값은 `완료`·`진행중`·`대기` 3종뿐이다.
 상태 칸에는 그 낱말만 쓴다. 끝난 시각이나 설명을 붙이지 않는다(나쁨: `완료 (15:20 종료)`). 시각은 `끝난 시각` 칸에, 설명은 이벤트 절에 쓴다.
 
@@ -195,7 +197,7 @@ updated_human: "2026-07-16 16:20 KST"
 - 롤백 절차는 아직 검증되지 않았다. 5번의 전제 조건이다.
 ```
 
-- **발생 이벤트**는 사용자가 알아야 할 것만 적는다. 로그가 아니다. 기준은 "이걸 몰랐다면 사용자가 다르게 판단했을까" 다. 아니면 빼라. 다만 **가정이 깨진 사건은 반드시 남긴다.**
+- **발생 이벤트**는 사용자가 알아야 할 것만 적는다. 로그가 아니다. 기준은 "이걸 몰랐다면 사용자가 다르게 판단했을까" 다. 아니면 빼라. 다만 **가정이 깨진 사건은 반드시 남긴다.** 명령의 종료 출력을 끝까지 받기 전에는 실패나 중단으로 적지 않는다. 나중에 다른 사실이 나오면 앞의 이벤트를 고친다.
 - **constraints** 는 지금 인지하고 있는 제약이다. 환경·순서 의존·승인 게이트·외부 대기. 사용자가 풀어줄 수 있는 것이 여기 있으면 그게 이 절의 값어치다.
 - 항목에 쓸 내용이 없으면 항목을 **지우지 말고** "없음" 이라고 적는다. 없는 항목과 빈 항목은 다르다.
 
@@ -208,7 +210,8 @@ updated_human: "2026-07-16 16:20 KST"
 - ETA 의 가정이 깨졌을 때. **이때가 가장 중요하다.** 가정이 깨졌는데 ETA 를 그대로 두면 그 순간부터 보고서는 거짓이다.
 - 사용자가 물었을 때.
 
-매 갱신마다 0단계 READ-BACK 을 먼저 한다. `updated_human` 을 새로 찍고 `started_epoch` 는 손대지 않는다.
+매 갱신마다 0단계 READ-BACK 을 먼저 한다. 그 출력의 `now` 로 `updated_human` 을, 방금 끝난 작업이 있으면 `끝난 시각` 도 적는다. `started_epoch` 는 손대지 않는다.
+작업이 끝날 때마다 바로 갱신한다. 작업 하나의 소요 시간은 그 앞뒤에 찍은 `date +%s` 의 차이로만 적는다.
 갱신할 게 없으면 갱신하지 않는다. 같은 내용으로 타임스탬프만 바꾸는 것은 신호가 아니라 잡음이다.
 
 ### 4. 검증 (보고 의무)
@@ -245,7 +248,6 @@ docs/intermission.md 갱신: elapsed 1h 21m, 2/5 완료, 예상 잔여 40m ~ 2h 
 - **꼬리에서 선형 외삽을 믿는 것.** 9/10 이 남은 노력이 가장 큰 지점일 수 있다.
 - **표를 둘로 쪼개는 것.** 완료 표와 잔여 표를 나누면 trajectory 가 끊긴다. 표는 하나다.
 - **이벤트 절을 로그로 만드는 것.** 전부 적으면 아무것도 안 적은 것과 같다. 기준은 "사용자의 판단이 달라졌을까" 다.
-- **파일만 쓰고 끝내는 것.** 파일은 언제나 써진다. 검증은 4단계 체크리스트다.
 - **`.gitignore` 를 정리하려 드는 것.** 여기서 하는 일은 한 줄 멱등 추가지 정리가 아니다(정리는 `refresh-git-ignore` 소관이고 이 스킬이 부를 일이 아니다).
 - **남의 repo 를 조용히 건드리는 것.** `.gitignore` 변경은 알리고 진행한다.
 - **`date` 의 계산 옵션에 의존하는 것.** GNU 와 BSD 가 갈린다. epoch 뺄셈만 쓴다.

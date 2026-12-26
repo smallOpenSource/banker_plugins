@@ -3,7 +3,7 @@ name: audit-mock
 description: "하드코딩된 값, mock, stub, 열거형을 정적 감사로 검출. 코드는 읽기만 함. 'audit-mock'/'하드코딩 검출'/'mock 감사'/'stub 감사'/'SQL 없이 하드코딩 반환' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # audit-mock — 하드코딩 / mock·stub / 열거형 read-only 정적 감사
 
@@ -19,7 +19,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ## 불변 원칙
 1. **read-only**: 소스·`pom.xml`/`.eslintrc`/`pyproject.toml`/CI **일절 무변경**. 규칙·러너·결과는 감사 대상 저장소 밖의 작업 폴더(`$RESEARCH_DIR`, 없으면 `mktemp -d` 로 만든 개인 폴더)에 격리. 저장소 안의 폴더(예: `.audit/`)는 쓰지 않는다. 저장소가 그 자리에 링크를 심어 두면 결과 쓰기가 링크 너머 파일을 덮는다. 만든 폴더의 경로는 리포트에 적는다. ast-grep은 search만(replace 금지).
-2. **자격증명 스캔 제외** (audit-security가 담당 — gitleaks/secret 룰 넣지 말 것).
+2. **자격증명 스캔 제외** (audit-security가 담당 — gitleaks/secret 룰 넣지 말 것). 스캔하지 않았으므로 보고서에도 자격증명의 유무나 판정을 적지 않는다. 접속 설정 파일을 정당 목록에 올릴 때는 `실 DB 어댑터`, `infra config` 로만 적는다.
 3. **verify-before-claim**: 모든 finding은 `file:LINE`+스니펫 동반. "0건 = clean 보증" **금지** — 구조규칙은 강한 규칙이라 데이터경로 분기 stub을 놓칠 수 있음 → 정밀감사(레인 B) 필수. 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료".
 4. **TP/FP·verdict 분류**: literal이 **화면코드/단위/컬럼키/SQL fragment/라벨/config**면 `legit-constant`(재flag 금지). **숫자/라벨이 응답 row의 DATA VALUE로** 주입되면 `hardcoded-stub`. 데이터 부재 시 **+0/dummy 발명**이면 `fabricated-fallback`. 순수연산은 `legit-computed`(flag 안 함).
 
@@ -35,7 +35,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 ### 레인 A — 빠른 정적 스캔 (반복 가능, 전 앱)
 - 규칙(예: `rules/semgrep/{mocking,hardcoding,enum}.yml` + `rules/pmd/ruleset.xml`)으로 스캔. 검증: `semgrep --validate --config <rules>`.
 - semgrep(3언어): `mocking`(service-returns-stub-no-query / fe-returns-literal-no-fetch / returns-canned-no-io / msw-outside-tests / 마커), `hardcoding`(url·host·port / magic-number), `enum`(taxonomy naming / enum decl / string-literal union).
-- PMD(java): `AvoidLiteralsInIfCondition`·`AvoidDuplicateLiterals`. ruff(py): `PLR2004,S105-107,F841,ERA,T20,B`. jscpd: 동일언어 복붙.
+- PMD(java): `AvoidLiteralsInIfCondition`·`AvoidDuplicateLiterals`. ruff(py): `PLR2004,F841,ERA,T20,B`. jscpd: 동일언어 복붙.
 - 결과 집계: `semgrep.json`을 rule·app별 카운트 + 파일에서 실제 라인 read(semgrep `lines`는 미로그인 시 "requires login"으로 가려짐 → 직접 read 보강).
 
 ### 레인 B — 정밀 데이터-경로 감사 (멀티에이전트, stub 정조준)

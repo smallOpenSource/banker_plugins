@@ -1513,6 +1513,27 @@ test('U12 the builder maps a schema violation to 3 and a missing pptxgenjs to 2'
   assert.equal(fs.existsSync(tmp('u12-env.pptx')), false, 'a failed environment check writes nothing');
 });
 
+// U12c: `npm i -g` puts pptxgenjs in npm's prefix, which ~/.npmrc may move away from the folders beside node. The builder
+// asks npm for it, so nobody has to put NODE_PATH in a shell profile. fs.existsSync answers false in the child, which
+// empties moduleSearchPaths() and keeps a pptxgenjs that is really installed on this machine out of the way.
+test('U12c the builder finds a pptxgenjs in the npm prefix set in ~/.npmrc, without NODE_PATH', () => {
+  const home = tmp('u12c-home');
+  const prefix = path.join(home, 'npm-global');
+  const pkg = path.join(prefix, ...(process.platform === 'win32' ? [] : ['lib']), 'node_modules', 'pptxgenjs');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(home, '.npmrc'), `prefix=${prefix.replaceAll('\\', '/')}\n`);
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'process.exit(42);\n');
+  const builder = path.join(home, 'build_a4p.js');
+  fs.copyFileSync(BUILD_JS, builder);
+  const deckPath = path.join(home, 'deck.json');
+  fs.writeFileSync(deckPath, JSON.stringify({ meta: {}, pages: [{ title: 't', blocks: [{ type: 'body', text: 'x' }] }] }));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(npm_config_.*|prefix)$/i.test(k)));
+  const r = spawnSync(process.execPath, ['-e', `require('fs').existsSync = () => false;
+    require(process.argv[1]).main(['--in', process.argv[2], '--out', process.argv[3]]).catch((e) => { console.log(e.message); process.exit(e.exitCode); });`,
+  builder, deckPath, path.join(home, 'out.pptx')], { cwd: home, encoding: 'utf8', env: { ...env, NODE_PATH: '', HOME: home, USERPROFILE: home } });
+  assert.equal(r.status, 42, `the stub was not loaded. stdout: ${r.stdout} stderr: ${r.stderr}`);
+});
+
 // U12b: both messages of the python builder send the reader to the same setup skill. Up to 0.35.0 they named docs-setup,
 // which prepares arch-diagram and pdf-vision-extract.
 const PY_GUIDE_PROBE = String.raw`

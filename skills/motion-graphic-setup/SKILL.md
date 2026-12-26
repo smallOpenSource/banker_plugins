@@ -1,15 +1,15 @@
 ---
 name: motion-graphic-setup
-description: "모션 그래픽을 만드는 hyperframes 의 전제 조건을 갖춤. Node 22 이상과 ffmpeg 를 설치(OS 패키지 먼저, 안 되면 프로젝트 안 ffmpeg-static). 이어서 `npx hyperframes` 의 `init`, `skills update`, `doctor` 를 차례로 실행. 'motion-graphic-setup'/'모션 그래픽 설치'/'hyperframes 설치' 또는 `/banker:setup` 시 사용."
+description: "모션 그래픽을 만드는 hyperframes 의 전제 조건을 갖춤. Node 22 이상, ffmpeg(OS 패키지 먼저, 안 되면 프로젝트 안 ffmpeg-static), git 을 설치. 이어서 `npx hyperframes` 의 `skills update`, `doctor` 를 차례로 실행. 'motion-graphic-setup'/'모션 그래픽 설치'/'hyperframes 설치' 또는 `/banker:setup` 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # motion-graphic-setup — hyperframes(모션 그래픽 CLI) 설치
 
 무료(free) 모션 그래픽 제작 도구 hyperframes 의 실행 전제조건을 설치한다.
 hyperframes 는 Node.js CLI 로, HTML/CSS/GSAP 로 만든 애니메이션을 headless Chrome + ffmpeg 로 MP4/투명 오버레이 비디오로 렌더링한다.
-실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(hyperframes `/motion-graphics` 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
+실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(`/hyperframes` 스킬에 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
 **OS·arch·기존 설치 여부를 먼저 감지**해 알맞은 경로를 고른다.
 설치는 **멱등**(이미 있으면 skip·검증만). 답변은 한글(기술 토큰 영문).
 
@@ -23,15 +23,18 @@ command -v node   >/dev/null && echo "node=$(node -v)"        || echo "node=미�
 command -v npx    >/dev/null && echo "npx=yes"                 || echo "npx=미설치"
 command -v npm    >/dev/null && echo "npm=$(npm -v)"           || echo "npm=미설치"
 command -v ffmpeg >/dev/null && ffmpeg -version 2>&1 | head -1 || echo "ffmpeg=미설치"
+git --version 2>/dev/null || echo "git=미설치"
 ```
 ```powershell
 $PSVersionTable.PSVersion
 winget --version
 if (Get-Command node -ErrorAction SilentlyContinue) { node -v } else { "node: 미설치" }
 if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { (ffmpeg -version)[0] } else { "ffmpeg: 미설치" }
+if (Get-Command git -ErrorAction SilentlyContinue) { git --version } else { "git: 미설치" }
 ```
-**이미 설치 확인**: `node -v` 가 22 이상 **이고** `ffmpeg` 가 존재 **이고** hyperframes 진단이 통과하면, 아래 §1~§3 은 건너뛰고 §4 검증만 수행한다.
+**이미 설치 확인**: `node -v` 가 22 이상 **이고** `ffmpeg` 가 존재 **이고** hyperframes 진단과 스킬셋 확인이 통과하면, 아래 §1~§3 은 건너뛰고 §4 검증만 수행한다.
 - 진단은 전역 설치가 있으면 `hyperframes doctor` 다. 없으면 아래 네트워크 확인이 통과한 뒤에만 `npx hyperframes doctor` 를 부른다. 깔린 것이 없는 `npx` 는 패키지를 받으려 해, 오프라인이면 약 70초 뒤 실패하고 그 실패가 "미설치" 로 읽힌다.
+- 스킬셋 확인은 같은 방법으로 부르는 `skills check` 다(종료 0 이면 깔려 있고 최신). `doctor` 는 스킬셋이 없어도 통과한다(0.8.216 실측).
 - 전역 설치가 없고 네트워크 확인이 실패하면 진단하지 않는다. hyperframes 는 "오프라인이라 확인하지 못함" 으로 둔다.
 
 ### 네트워크 확인 (내려받기 전)
@@ -167,16 +170,28 @@ export HYPERFRAMES_FFPROBE_PATH="$(node -e "console.log(require('@ffprobe-instal
 - 재강조: 이 폴백은 사용자 프로젝트에 설치되는 npm 의존성일 뿐, banker 플러그인 저장소(`skills/`)나 배포 아티팩트에는 어떤 ffmpeg 바이너리도 포함되지 않는다.
 
 ## 3. hyperframes 설치 · 최신화
+스킬셋은 git 으로 받는다. `git --version` 이 되지 않으면 먼저 설치한다.
+
+| OS | git 설치 |
+|---|---|
+| macOS | `brew install git` |
+| Ubuntu, Debian | `sudo apt-get install -y git` |
+| RHEL, Rocky | `sudo dnf install -y git` |
+| Windows | `winget install --id Git.Git -e` (새 셸부터 잡힘) |
+
+git 을 설치할 수 없으면 `skills update` 를 부르지 않고 "git 이 없어 스킬셋을 설치하지 않음" 으로 보고한다.
 ```bash
 hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyperframes "$@"; fi; }   # 전역 설치가 있으면 그것을 부른다
-hf init
 hf skills update
 hf doctor
 ```
-- `init`: 최초 실행 시 스캐폴딩과 함께 전역 스킬셋(라우터 `/hyperframes` + `hyperframes-*` 도메인 스킬 + `media-use`)을 설치하고, 이미 있으면 최신 여부만 GitHub 기준으로 확인한다.
-- `skills update`: 코어 스킬만 골라 최신화한다(비대화형 환경 권장 경로) — 이미 최신이면 no-op.
-- `doctor`: Node·ffmpeg·설치된 스킬 등 실행 환경을 종합 진단한다.
-- 오프라인에서 쓰려면: 전역이나 프로젝트에 깔린 것이 없으면 `npx hyperframes` 는 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패한다. 네트워크가 되는 곳에서 `npm i -g hyperframes@<판>` 으로 깔아 두고 `hyperframes <명령>` 을 직접 부른다. 0단계 확인이 오프라인이면 `npx` 를 쓰지 않고, 네트워크가 필요한 `init` 의 최신 확인과 `skills update` 는 "오프라인이라 설치하지 않음" 으로 보고한다.
+- `skills update`: 전역 스킬셋(진입점 `/hyperframes` 와 `hyperframes-cli`, `hyperframes-registry`, `media-use`. 판에 따라 더 있음)을 GitHub 에서 설치하고, 이미 깔린 것은 최신화한다 — 이미 최신이면 no-op.
+  - 자리는 `~/.claude/skills`(`CLAUDE_CONFIG_DIR` 이 있으면 그 아래 `skills`)와 `~/.agents/skills`(Codex 가 읽는 곳)다. 현재 폴더에는 아무것도 만들지 않는다. 새로 깔린 스킬은 새 세션부터 잡힌다.
+  - 실패하면 종료 1 이다. 뒤의 `doctor` 가 통과해도 스킬셋은 설치되지 않은 것으로 보고한다.
+- `init` 은 부르지 않는다. 현재 폴더에 영상 프로젝트(`my-video/`)를 만드는 명령이고, 스킬셋은 `skills update` 만으로 깔린다(빈 Rocky 8 컨테이너 실측).
+- `doctor`: Node·ffmpeg 등 실행 환경을 진단한다. 스킬셋은 보지 않는다.
+- Windows PowerShell 에서는 `hf` 없이 같은 명령을 `hyperframes ...`(전역 설치가 없으면 `npx hyperframes ...`)로 부른다.
+- 오프라인에서 쓰려면: 전역이나 프로젝트에 깔린 것이 없으면 `npx hyperframes` 는 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패한다. 네트워크가 되는 곳에서 `npm i -g hyperframes@<판>` 으로 깔아 두고 `hyperframes <명령>` 을 직접 부른다. 0단계 확인이 오프라인이면 `npx` 를 쓰지 않고, 네트워크가 필요한 `skills update` 는 "오프라인이라 설치하지 않음" 으로 보고한다.
 
 ### Linux: 브라우저 라이브러리와 글꼴을 먼저 설치
 Linux 에서는 첫 스냅숏보다 먼저 한다. hyperframes 가 받는 `chrome-headless-shell` 이 쓰는 라이브러리와 `fontconfig`, 한글 글꼴이다.
@@ -222,16 +237,19 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 node -v                                                    # v22.x.x 이상 기대
 command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
-if command -v hyperframes >/dev/null; then hyperframes doctor; else npx hyperframes doctor; fi   # 종합 진단(node/ffmpeg/스킬셋)
+if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi   # 진단(node, ffmpeg)과 스킬셋 확인
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
-4-field 보고: 변경(설치 경로·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
+- `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
+- 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄).
+
+4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.
 - **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 과 `powertools` 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로).
 - **ffmpeg 바이너리 미번들 원칙**: `ffmpeg-static` 폴백은 사용자 프로젝트 `node_modules` 한정 — banker 플러그인 배포물에는 절대 포함하지 않는다(라이선스·배포 크기·플랫폼별 바이너리 불일치 회피).
-- **GEMINI_API_KEY 는 선택**: AI 이미지 생성이 필요한 카테고리에서만 쓰이고, 무료 폼 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다 — 이 스킬은 어떤 API 키도 요구하지 않는다.
+- **API 키 불필요**: 이 스킬은 어떤 API 키도 요구하지 않는다. `motion-graphic-make` 의 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다.
 - **Windows PATH 충돌**: winget Node 와 nvm-windows 동시 설치 금지(상세는 `setup-node` 함정 참조).
 - **새 셸에만 반영**: NodeSource/dnf 모듈 설치 직후 PATH 갱신은 새 터미널이 필요할 수 있다.
-- **hyperframes 스킬 갱신은 네트워크 필요**: `hyperframes init`/`skills update` 는 GitHub 에서 최신 스킬을 당겨온다 — 오프라인/에어갭 환경이면 실패를 정직히 보고(가짜 성공 금지).
+- **hyperframes 스킬 갱신은 네트워크와 git 필요**: `hyperframes skills update` 는 GitHub 에서 최신 스킬을 당겨온다 — 오프라인/에어갭 환경이면 실패를 정직히 보고(가짜 성공 금지).

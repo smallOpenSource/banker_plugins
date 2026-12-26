@@ -3,7 +3,7 @@ name: vertical-pptx-setup
 description: "`vertical-pptx` 의 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice 를 OS 와 권한에 맞춰 설치. root 권한이 없으면 홈 프리픽스에 풀어 설치. 'vertical-pptx-setup'/'LibreOffice 설치'/'pptx 렌더 검증 준비' 또는 `/banker:setup` 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # vertical-pptx-setup — vertical-pptx 실행·검증 환경 설치
 
@@ -87,11 +87,25 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 **node 경로(권장).** `fontFace` 하나로 한글 3슬롯(`a:latin`·`a:ea`·`a:cs`)이 전부 채워져 한글 깨짐 위험이 구조적으로 낮다.
 
 ```bash
-npm i -g pptxgenjs@4          # 전역이 막히면 프로젝트 지역 설치 후 NODE_PATH 로 가리킨다
-node -e "require('pptxgenjs')" && echo "pptxgenjs ok"
+npm i -g pptxgenjs@4
+node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"
+npm ls -g pptxgenjs --depth=0   # 깔린 정확한 판
 ```
 
-`require('pptxgenjs')` 로 확인한다.
+세 줄은 bash 와 PowerShell 에서 같다.
+Node 는 전역 폴더를 찾지 않으므로, 이름만 준 `require('pptxgenjs')` 는 잘 깔려 있어도 `Cannot find module` 로 실패한다. 그래서 `npm root -g` 의 경로로 확인한다.
+
+**`NODE_PATH` 를 걸지 않는다.** `vertical-pptx` 의 빌더가 전역 폴더를 스스로 찾아 새 터미널에서도 된다. `~/.bashrc` 나 Windows 환경 변수를 바꾸지 않고, 사용자에게 `export` 를 시키지도 않는다.
+직접 짠 pptxgenjs 스크립트만 그 실행에 준다: `NODE_PATH="$(npm root -g)" node <스크립트>`, PowerShell 은 `$env:NODE_PATH = npm root -g; node <스크립트>`.
+
+전역이 막히면(`EACCES`) 덱을 만들 프로젝트 폴더에 깐다. 그 폴더에서 부른 빌더가 찾는다.
+
+```bash
+npm i pptxgenjs@4
+node -e "require('pptxgenjs'); console.log('pptxgenjs ok')"
+npm ls pptxgenjs --depth=0
+```
+
 `require('pptxgenjs/package.json')` 은 패키지의 `exports` 필드가 서브경로를 막아 `ERR_PACKAGE_PATH_NOT_EXPORTED` 로 실패한다.
 설치가 멀쩡한데 확인 명령만 틀려서 "설치 실패" 로 오판하기 쉬운 자리다.
 
@@ -262,11 +276,13 @@ A4 세로는 **210 x 297 mm = 595 x 842 pt** 다.
 
 ```bash
 node -v                                             # 검증기 전제
-node -e "require('pptxgenjs')" && echo builder-node-ok
+node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"   # 프로젝트에 깔았으면 1절의 그 확인
+npm ls -g pptxgenjs --depth=0                        # 깔린 정확한 판
 (cd ~ && $PY -c "import pptx") && echo builder-python-ok       # 둘 중 하나면 충분
 $SOFFICE --version                                   # 선택
 ```
 
+깔린 정확한 판을 적는다: node(`node -v`), pptxgenjs(`npm ls` 가 찍은 `4.0.1` 꼴. `pptxgenjs@4` 는 판이 아니라 설치 명령이다)나 python-pptx(1절의 확인), LibreOffice(`$SOFFICE --version`).
 보고에는 **고른 경로와 그 이유**를 함께 적는다.
 "설치했다" 만으로는 다음 사람이 같은 결정을 재현할 수 없다.
 root 가 없어서 홈 프리픽스로 갔다면 그 사실이 곧 다음 사람에게 필요한 정보다.

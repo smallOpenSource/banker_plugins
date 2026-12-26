@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { launchSeeded } from "./browser-cell.mjs";
+import { parseOsRelease, renderDetect } from "./detect.mjs";
 import { which } from "./proc.mjs";
 import { fakeBin, fakeEnv, fakePlaywrightDir, pickyPlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 import { plantedNpm } from "../../../scripts/test-fixtures/planted-npm.mjs";
@@ -75,8 +76,28 @@ test("detect --json matches independently found values and downloads nothing", a
     const present = engine ? spawnSync(engine.bin, ["image", "inspect", img.image], { stdio: "ignore" }).status === 0 : false;
     assert.equal(img.present, present, `${key} ${img.image}`);
   }
-  assert.deepEqual(Object.keys(d.host), ["platform", "arch", "release", "node"]);
+  assert.deepEqual(Object.keys(d.host), ["platform", "arch", "release", "node", "os", "el8"]);
   assert.deepEqual(imageList(engine), before, "no image was pulled");
+});
+
+test("the os-release text tells the name to show and whether the host is EL8", () => {
+  const rocky = (v) => `NAME="Rocky Linux"\nID="rocky"\nID_LIKE="rhel centos fedora"\nVERSION_ID="${v}"\nPRETTY_NAME="Rocky Linux ${v} (x)"\n`;
+  assert.deepEqual(parseOsRelease(rocky("8.10")), { os: "Rocky Linux 8.10 (x)", el8: true });
+  assert.deepEqual(parseOsRelease(rocky("9.4")), { os: "Rocky Linux 9.4 (x)", el8: false });
+  assert.equal(parseOsRelease('ID="rhel"\nID_LIKE="fedora"\nVERSION_ID="8.6"\n').el8, true);
+  assert.equal(parseOsRelease('ID="ol"\nID_LIKE="fedora"\nVERSION_ID="8.9"\n').el8, true, "Oracle Linux names no rhel");
+  assert.equal(parseOsRelease("ID='centos'\r\nVERSION_ID='8'\r\n").el8, true);
+  assert.equal(parseOsRelease('ID=debian\nVERSION_ID="8"\n').el8, false, "another system's 8");
+  assert.equal(parseOsRelease('ID="rocky"\nVERSION_ID="80"\n').el8, false);
+  assert.deepEqual(parseOsRelease(""), { os: null, el8: false });
+});
+
+test("detect names the distribution on the host line", () => {
+  const gone = { runnable: false, reason: "needs-playwright" };
+  const base = { playwright: { found: false, error: "x" }, browsers: { chromium: gone, webkit: gone }, engines: { docker: { present: false } }, engine: null, images: {} };
+  const first = (os) => renderDetect({ ...base, host: { platform: "linux", arch: "x64", os } }).split("\n")[0];
+  assert.equal(first("Rocky Linux 8.10 (x)"), "호스트: linux x64, Rocky Linux 8.10 (x)");
+  assert.equal(first(null), "호스트: linux x64");
 });
 
 test("detect text output and --help first line", () => {

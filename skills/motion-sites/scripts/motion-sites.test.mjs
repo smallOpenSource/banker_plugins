@@ -3,7 +3,7 @@
 // Run: node --test skills/motion-sites/scripts/motion-sites.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -328,4 +328,11 @@ test("status and run: PYTHONIOENCODING set to cp949 on the PC does not win over 
   const env = { ...process.env, PYTHONIOENCODING: "cp949", CODEX_HOME: codexHome(), MOTION_SITES_HOME: fresh(), MOTION_SITES_PYTHON: bin };
   const s = status("codex", { env, runner: (cmd, args) => run(py[0], [py[1], ...args], { env }) });
   assert.deepEqual([s.python, s.ready], [{ bin, playwright: true, chromium: true }, true]);
+});
+
+test("SKILL.md: only steps marked ok are reported as installed, no upstream promo line, no made-up business facts", () => {
+  const doc = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+  assert.match(doc, /`steps` 에 `ok` 로 나온 것만 설치했다고 말한다/);
+  assert.match(doc, /`Built from \.\.\. More designs, backgrounds and the MotionSites MCP` 줄도 넣지 않는다/);
+  assert.match(doc, /사용자가 말하지 않은 가게나 회사의 사실은 페이지에 쓰지 않는다/);
 });
