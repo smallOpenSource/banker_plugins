@@ -1334,7 +1334,7 @@ test('unfolded sections stay unfolded when the plan is read again, and one the p
   assert.ok(!rowSaying(await eng.draw(), 'b'), 'B left the plan in between, so it comes back folded');
 });
 
-test('opening the pane offers the to-do tool once, where the model has no task list tool of Claude Code\'s', async () => {
+test('opening the pane offers the to-do tool once, unless the session keeps a list with Claude Code\'s own tool', async () => {
   const eng = engine();
   await eng.raise('command.run', { command: 'progress', args: 'on' });
   assert.equal(eng.seen.tools.length, 1);
@@ -1349,11 +1349,31 @@ test('opening the pane offers the to-do tool once, where the model has no task l
   for (const tools of [['TodoWrite'], ['TaskCreate', 'TaskUpdate']]) {
     const other = engine({ tools });
     await other.raise('command.run', { command: 'progress', args: '' });
-    assert.equal(other.seen.tools.length, 0, tools.join());
+    assert.equal(other.seen.tools.length, 1, `${tools.join()} may wait behind ToolSearch, unseen by the model`);
+  }
+  const uses = { TodoWrite: [{ todos: [{ content: 'A', status: 'pending' }] }], TaskCreate: [{ subject: 'A' }, { result: { task: { id: '1' } } }] };
+  for (const [tool, [args, answer]] of Object.entries(uses)) {
+    const busy = engine({ tools: [tool] });
+    await busy.tool({ tool, ...args }, answer);
+    await busy.raise('command.run', { command: 'progress', args: 'on' });
+    assert.equal(busy.seen.tools.length, 0, `${tool} is in use`);
   }
   const quiet = engine();
   await quiet.raise('command.run', { command: 'progress', args: 'off' });
   assert.equal(quiet.seen.tools.length, 0, 'off offers nothing');
+});
+
+test('with both kinds of list in a session, the one the model turned to last is the steps', async () => {
+  const eng = engine({ tools: ['TaskCreate', 'TaskUpdate'] });
+  await eng.raise('command.run', { command: 'progress', args: 'on' });
+  await eng.raise('turn.start', { turnId: 't1', text: '작업' });
+  await eng.raise('tool.call', { tool: TODO_TOOL, todos: [{ content: '가', status: 'in_progress' }] });
+  await eng.tool({ tool: 'TaskCreate', subject: '하위 일', agentId: 'a1' }, { result: { task: { id: '1' } } });
+  assert.deepEqual(labels(await eng.draw()), ['가'], 'a subagent\'s task leaves the session\'s list');
+  await eng.tool({ tool: 'TaskCreate', subject: '나' }, { result: { task: { id: '2' } } });
+  assert.deepEqual(labels(await eng.draw()), ['하위 일', '나']);
+  await eng.raise('tool.call', { tool: TODO_TOOL, todos: [{ content: '다', status: 'in_progress' }] });
+  assert.deepEqual(labels(await eng.draw()), ['다']);
 });
 
 test('an engine without the tool list still opens the pane', async () => {
@@ -1407,6 +1427,7 @@ test('the to-do tool is listed up front rather than behind ToolSearch, and its h
 
 test('with the pane closed the to-do tool keeps the list and says it need not be sent; a subagent hears its list is not shown', async () => {
   const eng = engine();
+  for (const args of ['on', 'off']) await eng.raise('command.run', { command: 'progress', args });
   await eng.raise('turn.start', { turnId: 't1', text: '작업' });
   const closed = await eng.raise('tool.call', { tool: TODO_TOOL, todos: [{ content: '하나', status: 'in_progress' }] });
   assert.match(closed.result, /꺼져 있습니다.*부르지 않아도 됩니다/);

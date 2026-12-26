@@ -11,12 +11,11 @@
  * read begun before a change keeps what changed after it began; the engine's own order of
  * overlapping calls is not something this module can see.
  *
- * Claude 5 models get no task list tool in Claude Code 2.1.296 and 2.1.300 unless
- * CLAUDE_CODE_ENABLE_TODO_TOOLS is set; older models and a background job get one. (Seen in a
- * live 2.1.300 session with Haiku 5.5: with the variable TaskCreate, TaskUpdate, TaskList and
- * TaskGet came and the pane showed their list; without it, none.) Opening the pane offers the
- * model one of its own (`mcp__banker__todo`, TodoWrite's shape) where it has none, and the list it
- * sends is the steps.
+ * Claude Code gives a Claude 5 model no task list tool (2.1.296 and 2.1.300), or lists it behind
+ * ToolSearch (2.1.358), where a model that is not told to look for it leaves it. So opening the pane
+ * offers the model one of its own (`mcp__banker__todo`, TodoWrite's shape), listed up front, unless
+ * the session already keeps a list with Claude Code's; `$.tool.list()` names a tool behind ToolSearch
+ * like any other, so its being there decides nothing. The list the model sends is the steps.
  * Above them the pane shows the plan file the session touched last (progress-plan.mjs reads it):
  * the whole plan as a tree that folds like a toggle list, its sections folded at first.
  * A prompt's harness tags leave its title, and a background task's notice (or a teammate's message)
@@ -49,10 +48,9 @@ const PLAN_TOUCH = new Set(['Write', 'Edit', 'MultiEdit', 'Read', 'NotebookEdit'
 // The id of the step made for work already under way when the module loaded mid-turn.
 const AT_HAND = 'now';
 // The pane's own to-do tool. The model calls it as `mcp__<plugin>__todo`; it sends the whole list
-// each time, as TodoWrite does. Claude Code's own list tools, where the model has one, take its place.
+// each time, as TodoWrite does.
 const TODO = 'todo';
 export const TODO_TOOL = `mcp__banker__${TODO}`;
-const LIST_TOOLS = new Set(['TodoWrite', 'TaskCreate']);
 const TODO_STATUS = new Set(['pending', 'in_progress', 'completed']);
 const TODO_SPEC = {
   name: TODO,
@@ -354,6 +352,7 @@ function createTask(s, e, r, now, { order }) {
   const m = s.marks.get(String(id));
   const status = m && order < (m.statusAt ?? 0) ? m.status : 'pending';
   if (status === 'deleted') return;
+  if (!e.agentId) s.todos = null; // the session went on to the Tasks list: a to-do list sent before gives way
   putTask(s, { id: String(id), subject: e.subject, description: e.description, activeForm: e.activeForm, status }, now);
 }
 
@@ -828,9 +827,9 @@ async function showPane($, pane) {
   else if (!pane.isShown) await $.ui.open({ id: PANE, title: TITLE, focus: true });
 }
 
-// Offers the model the to-do tool where it has no task list tool of Claude Code's and the tool is not
-// there yet. An engine without a tool list offers nothing; a registration the engine refuses (`--bare`,
-// a user MCP server of the same name) is said in one line, and the pane goes on with prompts as steps.
+// Offers the model the to-do tool where the session keeps no list yet and the tool is not there. An
+// engine without a tool list offers nothing; a registration the engine refuses (`--bare`, a user MCP
+// server of the same name) is said in one line, and the pane goes on with prompts as steps.
 async function offerTodo($) {
   let tools;
   try {
@@ -838,7 +837,7 @@ async function offerTodo($) {
   } catch {
     return;
   }
-  if (tools.some((t) => LIST_TOOLS.has(t.name) || t.name === TODO_TOOL)) return;
+  if (listItems(ref.s).length || tools.some((t) => t.name === TODO_TOOL)) return;
   try {
     await $.tool.register(TODO_SPEC);
   } catch (e) {

@@ -215,7 +215,7 @@ test('a plan file the session writes shows above the steps as a tree that folds,
 
 test('opening the pane offers the to-do tool, listed up front, and the list it gets becomes the steps', async ($, on) => {
   const offered: any[] = []
-  on('tool.list', () => ({ value: [{ name: 'Bash', description: 'shell', mcp: false }] }))
+  on('tool.list', () => ({ value: ['Bash', 'TaskCreate'].map((name) => ({ name, description: '', mcp: false })) }))
   on('tool.register', (_: unknown, e: any) => {
     offered.push(e)
     return { value: { tool: `mcp__banker__${e.name}` } }
