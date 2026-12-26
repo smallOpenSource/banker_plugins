@@ -1,0 +1,31 @@
+{
+  "name": "이름을 적음",
+  "rows": [
+    {
+      "kind": "image", "model": "모델을 적음", "input": ["text", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": null, "pictures": null, "sound": null, "plan": null, "how": null,
+      "proof": {},
+      "note": null
+    },
+    {
+      "kind": "video", "model": "모델을 적음", "input": ["text", "start", "start-end", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": null, "pictures": null, "sound": null, "plan": null, "how": null,
+      "proof": {},
+      "note": null
+    }
+  ],
+  "tag": {"value": "@Image{n}", "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "tagless": {"value": null, "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "language": {"value": null, "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "speech": {"value": null, "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "text": {"value": null, "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "phrases": {
+    "value": {"noMusic": ["no music"], "noSpeech": ["no speech"], "oneShot": ["no cuts"]},
+    "proof": {
+      "noMusic": {"basis": "ours", "source": null, "quote": null, "checked": null},
+      "noSpeech": {"basis": "ours", "source": null, "quote": null, "checked": null},
+      "oneShot": {"basis": "ours", "source": null, "quote": null, "checked": null}
+    },
+    "note": null
+  },
+  "words": {"value": null, "proof": {"basis": null, "source": null, "quote": null, "checked": null}, "note": null},
+  "recheck": []
+}

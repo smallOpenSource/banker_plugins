@@ -1,0 +1,49 @@
+{
+  "title": "예시: 종이배",
+  "ratio": "9:16",
+  "size": [1080, 1920],
+  "fps": 24,
+  "length": 12,
+  "language": "ko",
+  "use": {},
+  "images": [
+    {
+      "id": "boat",
+      "name": "물가의 종이배",
+      "needs": [{ "from": "layout", "id": "boat-layout", "label": "배치 그림" }],
+      "prompt": "Use [[1]] only as a layout for positions and sizes. Vertical 9:16 photo. A white folded paper boat rests on still water near a stone edge, in soft morning light. The words \"천천히, 멀리\" are painted in large dark blue letters on the wall behind it. Calm colors, sharp focus, nothing else in the frame.",
+      "meaning": ["배치 그림에서는 자리와 크기만 가져옴", "아침 빛, 돌가의 잔잔한 물, 흰 종이배", "뒤쪽 벽에 큰 글자"],
+      "text": ["천천히, 멀리"],
+      "look": ["글자가 한 글자도 틀리지 않았는가", "배가 하나인가"]
+    }
+  ],
+  "clips": [
+    {
+      "id": "leave",
+      "name": "떠나는 배",
+      "seconds": 6,
+      "keep": 6,
+      "pictures": [{ "id": "boat", "role": "start", "label": "첫 장면" }],
+      "prompt": "Open on [[1]] with nothing changed. The paper boat slowly drifts away from the stone edge. Fixed camera. Single continuous shot, no cuts, no scene cuts. The words \"천천히, 멀리\" on the wall stay exactly the same. Soft water sounds. No music. No speech, no dialogue.",
+      "meaning": ["첫 장면은 앞에서 만든 그림 그대로", "배가 천천히 멀어짐. 카메라는 멈춤", "물소리만 남"],
+      "text": ["천천히, 멀리"],
+      "say": "작은 배도 먼 곳까지 갑니다.",
+      "voice": "story",
+      "look": ["끝날 때까지 글자가 바뀌지 않는가", "배가 갑자기 커지거나 둘이 되지 않는가"]
+    },
+    {
+      "id": "arrive",
+      "name": "건너편에 닿음",
+      "seconds": 6,
+      "keep": 6,
+      "pictures": [],
+      "prompt": "Vertical 9:16. A white folded paper boat glides in from the left and gently touches a mossy bank, in soft morning light. Slow push in. Single continuous shot, no cuts, no scene cuts. Soft water sounds. No music. No speech, no dialogue.",
+      "meaning": ["왼쪽에서 들어온 배가 이끼 낀 둑에 닿음", "카메라가 천천히 다가감"],
+      "look": ["배가 멈추는 곳이 자연스러운가"]
+    }
+  ],
+  "voices": [
+    { "id": "story", "prompt": "차분한 목소리로 천천히 읽음: \"작은 배도 먼 곳까지 갑니다.\"", "say": "작은 배도 먼 곳까지 갑니다.", "look": ["숫자와 이름을 바르게 읽는가"] }
+  ],
+  "music": { "prompt": "Calm piano and soft strings, slow, warm, 20 seconds, instrumental, no vocals.", "seconds": 20, "look": ["노래하는 목소리가 없는가"] }
+}

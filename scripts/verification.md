@@ -130,6 +130,7 @@
 | skills/update-banker |  |  |  |  |  |
 | skills/vertical-pptx |  |  |  |  |  |
 | skills/vertical-pptx-setup |  |  |  |  |  |
+| skills/video-build-guide |  |  |  |  |  |
 | skills/video-gen |  |  |  |  |  |
 | skills/visual-ralph |  |  |  |  |  |
 | skills/wbs-gen |  |  |  |  |  |

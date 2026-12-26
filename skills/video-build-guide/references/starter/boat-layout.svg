@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <rect width="1080" height="1920" fill="#e9e4da"/>
+  <rect y="1150" width="1080" height="770" fill="#a9c3cf"/>
+  <rect y="1090" width="1080" height="70" fill="#8d8a84"/>
+  <text x="540" y="620" font-size="150" font-weight="700" text-anchor="middle" fill="#1d2f5c" font-family="sans-serif">천천히, 멀리</text>
+  <path d="M330 1420h420l-90 130H420zM540 1240l120 180H420z" fill="#ffffff" stroke="#5b6470" stroke-width="6"/>
+</svg>

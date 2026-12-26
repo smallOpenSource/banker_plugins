@@ -22,6 +22,10 @@
   - Blender 4.5 이상 6.0 미만, ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy 가 필요하다. HTML 화면에는 HyperFrames 0.8.216 도 필요하다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Linux x64 다.
   - 예제 화면의 글꼴로 Noto Sans KR 의 부분 파일 두 개(SIL OFL 1.1)를 함께 넣었다.
   - `BANKER_BLENDER` 로 `codebase-video` 와 함께 쓸 Blender 하나를 정할 수 있다.
+- 새 스킬 `video-build-guide`: Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합친다. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않는다.
+  - 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄운다. 도구는 Node 내장 모듈만 쓰고 네트워크를 쓰지 않는다.
+  - Node 16.7 이상(macOS 는 22.23 이상)이 필요하다. 재기, 편집, 합치기에는 ffmpeg 도 필요하다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 지원하는 PC 는 Windows x64, Intel Mac, Linux x64 다.
+  - 서비스 규격은 공식 문서의 값이다. 앱의 상한은 쓰는 사람이 서비스 화면에서 본다.
 - 라이선스 표기: `package.json` 과 Codex 플러그인의 `license` 가 `MIT` 에서 `MIT AND GPL-3.0-or-later` 로 바뀐다. Blender 의 파이썬 기능을 부르는 파일만 GPL-3.0-or-later 이고 나머지는 그대로 MIT 다. 파일의 목록은 README 의 라이선스 절에, 전문은 그 스킬 폴더의 `COPYING-GPL-3.0.md` 에 있다. 만든 영상과 그림에는 걸리지 않는다.
 - `single-mockup`
   - 만든 파일을 다른 페이지의 iframe `srcdoc` 에 넣어도 열린다. 0.35.0 으로 만든 여러 쪽 파일은 열리지 않을 수 있어 다시 빌드해야 한다. Firefox 는 첫 화면만 된다(아래 알려진 제한).

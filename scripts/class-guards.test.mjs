@@ -392,6 +392,7 @@ const PIPED_FOR = [
   ]],
   ["starts Blender or ffmpeg only, no node program, and gives it no stdin: measured inside the sandbox", [
     "skills/codebase-video/references/common.mjs: cmd: async",
+    "skills/video-build-guide/references/ffmpeg.mjs: bin: async",
   ]],
 ];
 const PIPED = new Set(PIPED_FOR.flatMap(([, calls]) => calls));

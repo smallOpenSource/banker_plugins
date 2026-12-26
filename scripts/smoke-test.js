@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (83 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (84 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 83, `codex dry-run plans 83 skill copies (got ${copies})`);
+  ok(copies === 84, `codex dry-run plans 84 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -293,7 +293,7 @@ try {
     ['skills/setup-hud/SKILL.md', 'scripts/lib/hud-wrapper-template.txt', "OMC's HUD loader template, named by OMC: the DRM fallback the skill describes"],
     ...['cjdict.txt', 'laodict.txt', '//github.com/rober42539/lao-dictionary/laodict.txt', '//github.com/rober42539/lao-dictionary/LICENSE.txt', 'burmesedict.txt', 'FTL.TXT'].map((n) =>
       ['skills/video-gen/vendor/canvaskit/THIRD-PARTY-NOTICES.md', n, 'upstream ICU and FreeType license texts quoted as published; they name their own files']),
-    ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain'].map((s) =>
+    ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain', 'video-build-guide'].map((s) =>
       [`skills/${s}/references/preview-lib.mjs`, '.txt', 'a MIME type the preview server serves; no file is written']),
   ];
   // Every text file under skills/ and commands/, in any letter case (a DRM matches NOTES.TXT too). A file that is
@@ -360,8 +360,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 83 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 83 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 84 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 84 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -413,6 +413,8 @@ try {
     const b = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'references', f));
     ok(a.equals(b), `${f} is byte-identical across 3d-intro-build and ultra-chain`);
   }
+  ok(['3d-intro-build', 'video-build-guide'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'references', 'preview-lib.mjs'))).every((b, i, all) => b.equals(all[0])),
+     'preview-lib.mjs is byte-identical across 3d-intro-build and video-build-guide');
   // payload-mon runs on its two scripts: payload-mon.mjs patches the HUD wrapper and copies payload-size.mjs
   // beside it, so a Codex copy missing either one can neither turn the segment on nor compute it.
   ok(installed.includes('banker-payload-mon'), 'new payload-mon installed as banker-payload-mon');
@@ -822,6 +824,7 @@ try {
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
     ...['cbv', 'common', 'docs', 'e2e', 'find-blender', 'media', 'parts', 'pour', 'run', 'test-kit']
       .map((n) => path.join('skills', 'codebase-video', 'references', `${n}.test.mjs`)),
+    ...['av', 'docs', 'kit', 'lab', 'page', 'whole'].map((n) => path.join('skills', 'video-build-guide', 'references', `${n}.test.mjs`)),
     ...['emg.test.mjs', 'test_emg.py', 'test_fake_blender.py', 'test_fake_hyper.py'].map((f) => path.join('skills', 'editable-motion-graphic', 'scripts', f)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),

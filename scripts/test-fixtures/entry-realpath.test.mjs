@@ -114,6 +114,7 @@ const CASES = {
   "skills/ultraqa/references/gate-evidence.mjs": {},
   "skills/ultraqa/references/uqa-run.mjs": {},
   "skills/vertical-pptx/verify_a4p.mjs": {},
+  "skills/video-build-guide/references/vbg.mjs": {},
   "skills/video-gen/scripts/video-gen.mjs": {},
   "skills/wbs-gen/scripts/wbs-gen.mjs": {},
   "skills/wide-pptx/scripts/wide-pptx.mjs": {},

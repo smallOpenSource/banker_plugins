@@ -1,0 +1,96 @@
+:root { --ink: #16211d; --soft: #55645d; --line: #cfd9d4; --ground: #edf2ef; --paper: #fff; --dark: #17342b; --go: #0a6b4b; --warn: #8a4b00; --bad: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.6 Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, pre, figure { margin: 0; }
+a { color: var(--go); text-underline-offset: 3px; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+
+.top { padding: 28px max(20px, calc((100% - 1320px) / 2)) 24px; background: var(--dark); color: #f3f7f5; }
+.top h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.2; letter-spacing: -0.02em; }
+.top .spec { margin-top: 6px; color: #b9cdc4; }
+.top .count { margin-top: 2px; font-weight: 700; }
+.alert { margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: #ffe9c7; color: #4a2900; }
+.alert button { margin-left: 12px; }
+
+.desk { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; width: min(1320px, 100% - 40px); margin: 0 auto 80px; }
+nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding: 28px 4px; }
+nav h2 { margin: 18px 0 4px; font-size: 14px; color: var(--soft); }
+nav h2:first-child { margin-top: 0; }
+nav a { display: block; padding: 7px 10px; border-left: 3px solid var(--line); color: var(--ink); line-height: 1.35; text-decoration: none; }
+nav a:hover { background: #dfe8e3; }
+nav small { display: block; font-size: 14px; color: var(--soft); }
+nav .next { border-color: var(--go); font-weight: 700; }
+nav .next small { color: var(--go); }
+nav .fix { border-color: var(--warn); font-weight: 700; }
+nav .fix small { color: var(--warn); }
+nav .done { border-color: #7fae9a; }
+
+main > h2 { margin-top: 40px; font-size: 22px; letter-spacing: -0.01em; }
+main > h2:first-child { margin-top: 28px; }
+main > .lead { max-width: 60em; margin-top: 4px; color: var(--soft); }
+.card { margin-top: 18px; padding: 20px 22px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); scroll-margin-top: 12px; }
+.card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.card h3 { font-size: 19px; line-height: 1.35; }
+.state { font-weight: 700; color: var(--soft); }
+.state.next, .state.done { color: var(--go); }
+.state.fix { color: var(--warn); }
+.pick { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 8px; }
+.pick div { display: flex; gap: 8px; }
+dt { color: var(--soft); }
+.pick dd { font-weight: 700; }
+.how { margin-top: 4px; }
+.body { display: grid; grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.3fr) minmax(0, 0.95fr); gap: 24px; margin-top: 18px; }
+.body.bare { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.step { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; margin-bottom: 8px; }
+h4 { font-size: 16px; }
+.note-list { margin-top: 16px; }
+.note-list ul { margin-top: 4px; padding-left: 20px; }
+
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); align-items: start; gap: 16px 12px; }
+figcaption { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; font-size: 15px; line-height: 1.35; }
+.no { flex: none; min-width: 24px; padding: 1px 0; border-radius: 5px; background: var(--dark); color: #fff; font-weight: 700; text-align: center; }
+.shot { display: block; width: 100%; min-height: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #f6f9f7; overflow: hidden; }
+.shot img, .shot video { display: block; width: 100%; height: auto; }
+.shot span { display: block; padding: 6px; color: var(--go); font-size: 15px; }
+.empty { display: grid; place-items: center; min-height: 130px; padding: 12px; border: 2px dashed #9fb0a8; border-radius: 8px; font-size: 15px; text-align: center; }
+
+.paper { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+pre { padding: 14px 16px; max-height: 420px; overflow: auto; background: #f6f9f7; font: inherit; font-size: 15px; line-height: 1.65; white-space: pre-wrap; }
+button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--go); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+button.quiet { border: 1px solid var(--go); background: transparent; color: var(--go); }
+button:hover { filter: brightness(0.92); }
+
+.drop { padding: 12px; border: 2px dashed #7f938a; border-radius: 10px; }
+.drop:focus, .drop.over { border-color: var(--go); background: #eef7f2; }
+.view { display: grid; place-items: center; min-height: 120px; color: var(--soft); text-align: center; }
+.view img, .view video { display: block; max-width: 100%; max-height: 440px; border-radius: 6px; background: #000; }
+.view audio { width: 100%; }
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 15px; color: var(--soft); }
+.told { margin-top: 8px; font-weight: 700; color: var(--go); }
+.told.bad { color: var(--bad); }
+.told:empty { display: none; }
+.closed .ways, .file .ways { display: none; }
+.away { display: none; color: var(--soft); }
+.closed .away, .file .away { display: block; margin-top: 8px; }
+
+.mend { margin-top: 20px; padding: 14px 16px 18px; border-radius: 10px; background: #fff3df; }
+.mend pre { background: #fffaf1; }
+.mend .body { margin-top: 10px; }
+.film { max-width: 560px; }
+.film .view video { max-height: 620px; }
+
+@media (max-width: 1100px) {
+  .desk { display: block; }
+  nav { position: static; max-height: none; padding-bottom: 0; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 6px; }
+  .body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .body > .attach { grid-column: 1 / -1; }
+}
+@media (max-width: 720px) {
+  .desk { width: calc(100% - 24px); }
+  .top { padding-inline: 16px; }
+  .card { padding: 16px 14px 18px; }
+  .body, .body.bare { grid-template-columns: minmax(0, 1fr); }
+}
+nav ul { padding: 0; list-style: none; }
