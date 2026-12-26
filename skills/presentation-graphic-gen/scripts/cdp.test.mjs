@@ -362,11 +362,13 @@ describe('launch over the pipe', { skip: SKIP }, () => {
   });
 
   // seen on a busy macOS: once in some hundred starts the browser hangs without a word, and the next one starts
-  test('a browser that says nothing is ended and started once more', { skip: process.platform === 'win32' && 'POSIX only: the stand-in is a script', timeout: 120000 }, async () => {
-    const stand = join(TMP, 'hangs-first.sh'), first = join(TMP, 'first-pid');
+  test('a browser that says nothing is ended and started once more', { skip: process.platform === 'win32' && 'POSIX only: the stand-in is a script', timeout: 120000 }, async (t) => {
+    const said = [], stand = join(TMP, 'hangs-first.sh'), first = join(TMP, 'first-pid');
     writeFileSync(stand, `#!/bin/sh\nif [ -e "${first}" ]; then exec "${BROWSER}" "$@"; fi\necho $$ > "${first}"\nexec sleep 300\n`, { mode: 0o755 });
+    t.mock.method(process.stderr, 'write', (line) => said.push(line));
     const b2 = await launch({ browser: stand });
     try { assert.equal(await (await b2.open(null)).eval('1 + 1'), 2); } finally { b2.close(); }
+    assert.deepEqual(said.filter((l) => l.includes('Browser.getVersion')), [], 'it does not say that it waits on when it ends the browser');
     assert.throws(() => process.kill(Number(readFileSync(first, 'utf8')), 0), { code: 'ESRCH' });
   });
 
@@ -385,6 +387,9 @@ describe('launch over the pipe', { skip: SKIP }, () => {
       assert.equal(await page.eval(later(1500)), 1500);
       assert.equal(said[0], `cdp: no reply for 30 s to Runtime.evaluate (${later(1500)}), waiting up to 240 s\n`);
       assert.match(said[1], /^cdp: no reply for 60 s to /);
+      said.length = 0;
+      await assert.rejects(page.eval(later(1500), 60000), /no reply in 60000 ms$/);
+      assert.equal(said.length, 1, 'nothing more at the moment the wait ends');
       said.length = 0;
       await assert.rejects(page.eval(later(1500), 10000), /Runtime\.evaluate: no reply in 10000 ms$/, 'a caller with a reply time of its own gets that time');
       assert.deepEqual(said, []);

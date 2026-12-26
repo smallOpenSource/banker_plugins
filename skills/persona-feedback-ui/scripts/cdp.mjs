@@ -228,13 +228,13 @@ export function nulSplitter(onMessage) {
   };
 }
 
-/** Says on stderr, every LATE_MS until it is cleared, which command still has no reply. */
+/** Says on stderr, every LATE_MS until it is cleared, which command still has no reply and is waited for. */
 function sayLate(method, params, ms) {
   const what = params.expression ? `${method} (${params.expression.replace(/\s+/g, ' ').slice(0, 60)})` : method;
   let sec = 0;
   return setInterval(() => {
     sec += LATE_MS / 1000;
-    process.stderr.write(`cdp: no reply for ${sec} s to ${what}, waiting up to ${Math.ceil(ms / 1000)} s\n`);
+    if (sec * 1000 < ms) process.stderr.write(`cdp: no reply for ${sec} s to ${what}, waiting up to ${Math.ceil(ms / 1000)} s\n`);
   }, LATE_MS);
 }
 
