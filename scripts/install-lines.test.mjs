@@ -1,4 +1,4 @@
-// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 다섯 가지가 다시 들어오면 실패한다(2026-12-26 빈 컨테이너 실측).
+// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 다섯 가지와, Codex 가 받지 않는 마켓플레이스 주소가 다시 들어오면 실패한다(2026-12-26, 27 실측).
 //   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
 //   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
@@ -35,6 +35,11 @@ test("찾는 방법이 안내의 줄을 실제로 봄", () => {
   const found = UNITS.flatMap(({ text }) => installs(text));
   assert.ok(found.length >= 25, `설치 명령 ${found.length}개`);
   assert.ok(found.some(({ line }) => names(line).includes("ffmpeg")) && found.some(({ line }) => names(line).includes("nss")));
+});
+
+test("Codex 에 마켓플레이스가 아닌 insane-search 저장소나 없어진 이름을 안내하지 않음", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /marketplace add \S*fivetaku\/insane-search|\bgptaku-codex\b|\binsane-research-codex\b/.test(text)).map(where), []);
+  assert.match(section("skills/setup-insane-search/SKILL.md", "## Codex CLI"), /^codex plugin marketplace add https:\/\/github\.com\/fivetaku\/gptaku_plugins\.git\ncodex plugin add insane-search@gptaku-plugins$/m);
 });
 
 test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
