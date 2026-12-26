@@ -42,7 +42,6 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 ## 쓰지 않을 때
 - repo 전반 디자인 가이드/`DESIGN.md` 소스만 원할 때 → designer 레인.
 - UI 레퍼런스 타깃이 없는 비주얼-무관 백엔드/API.
-- 최종 정적 레퍼런스를 이미 갖고 비교·수정만 필요 → 바로 `ralph` 에 Visual Verdict 지침과 함께 위임.
 
 ## 워크플로
 
@@ -50,6 +49,11 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 스택 선택 전 로컬 증거 확인: 패키지 매니저·스크립트, 프론트 프레임워크·라우팅, 스타일 시스템·디자인
 토큰 규약, 스샷/테스트 툴링, 재사용할 기존 컴포넌트. **React/Vue/Tailwind/Playwright 등을 repo 증거
 없이 하드코딩 금지.**
+
+스샷에 쓸 브라우저는 이미 깔린 것부터 찾는다: `PLAYWRIGHT_BROWSERS_PATH` 의 폴더, 없으면 Playwright 기본 폴더
+(Linux `~/.cache/ms-playwright`, macOS `~/Library/Caches/ms-playwright`, Windows `%LOCALAPPDATA%\ms-playwright`),
+그다음 시스템의 Chrome, Edge, Chromium. 모두 보기 전에는 없다고 하지 않는다. 내려받는 설치(`playwright install` 등)는
+사용자가 허락한 뒤에만 한다.
 
 ### 2. 비주얼 레퍼런스 확립
 - **라이브 URL**: URL 파생 레퍼런스를 아티팩트에 기록 + viewport·콘텐츠 상태·인터랙션 제약 반영.
@@ -61,15 +65,17 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
   - Codex 런타임에서 OMX 루프(OMX 0.20.x 의 ralph 모드 등)가 켜져 있을 때만, 내장 이미지 툴 호출 전에 continuation 체크포인트를 큐잉(banker `ralph` 는 OMX Stop 체크포인트를 쓰지 않으므로 이 단계가 없음. 이미지 생성은 구현 위임 전에 끝냄):
     `omx imagegen continuation <session> --artifact <slug> --generated-dir "$CODEX_HOME/generated_images/<session>" --work-dir ".omx/artifacts/visual-ralph/<slug>"`
     (내장 이미지 생성이 턴을 즉시 종료할 수 있어, 다음 Stop 체크포인트가 아티팩트 회수·QA를 재개.)
-- 승인된 레퍼런스는 **워크스페이스로 복사**한다(예: `.omc/artifacts/visual-ralph/<slug>/reference.png`).
+- 승인된 레퍼런스는 사용자가 준 파일이어도 **위 표의 아티팩트 경로로 복사**한다(예: `.omc/artifacts/visual-ralph/<slug>/reference.png`).
   생성 디렉터리에만 두지 말 것.
 
 ### 3. 명시적 사용자 승인 (필수 게이트)
-레퍼런스 생성/캡처 후 **멈추고** 한 장의 레퍼런스 이미지/상태를 승인받거나 재생성/조정 요청을 받는다.
+레퍼런스를 생성했든, 캡처했든, 사용자가 파일로 줬든 **멈추고** 한 장의 레퍼런스 이미지/상태를 승인받거나
+재생성/조정 요청을 받는다. 이 그림이 목표인지와 viewport 를 함께 묻고, 답을 받기 전에는 턴을 이어 가지 않는다.
 승인 전: 구현 시작 금지·`ralph` 호출 금지·러프 이미지를 최종 취급 금지. 승인 후 그 이미지/URL 파생
 베이스라인이 **비주얼 진실원본**이 된다(방향 전환·레퍼런스 교체는 명시 요청 필요).
 
 ### 4. `ralph` 에 구현 위임
+파일 하나만 고치는 일도 이 세션이 직접 고치지 않고 `ralph` 에 넘긴다.
 승인 레퍼런스 경로/URL 베이스라인, (URL 태스크면)소스 URL·viewport·상태·인터랙션 패리티, 사용자 서술,
 탐지한 repo/프론트 컨텍스트, 정확한 스샷 명령/viewport, 아래 완료 체크리스트를 넘긴다. ralph 는 승인 후
 자율 반복(코드 편집→앱 실행→스샷→개선)한다.
@@ -97,6 +103,8 @@ Storybook·DESIGN.md 정렬 등)로 인코딩해야 완료다. 최소 캡처: �
 radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포넌트 패턴 우선(새 디자인 레이어 신설 금지).
 
 ## 완료 체크리스트
+`ralph` 나 Visual Verdict 를 돌리지 않았으면 완료라고 하지 않고, 돌리지 않은 것과 까닭을 보고한다.
+
 - [ ] 승인 레퍼런스(이미지/URL 파생 아티팩트)가 워크스페이스에 저장됨.
 - [ ] 스샷 재현 명령·viewport·route·seed/state·출력 경로 문서화.
 - [ ] Visual Verdict 최종 score `≥ 90`(승인 레퍼런스 대비).
