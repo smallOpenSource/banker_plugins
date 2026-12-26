@@ -337,6 +337,7 @@ const PIPED_FOR = [
   ["Claude Code's status line runs it", [
     ...both("skills/setup-hud/assets/omc-hud-custom.mjs: process.execPath"),
     ...both("codex/renamed-skills/setup-hud/assets/omc-hud-custom.mjs: process.execPath"),
+    "skills/smart-compact/scripts/claude-gate-run.mjs: shell: stdin",
   ]],
   ["runs beside a write to the Claude or Codex settings folder, which the sandbox refuses: only outside it", [
     ...both("bin/banker.js: process.execPath"),

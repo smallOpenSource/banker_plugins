@@ -810,6 +810,7 @@ try {
     path.join('skills', 'payload-mon', 'scripts', 'payload-mon.test.mjs'),
     path.join('skills', 'payload-mon', 'scripts', 'payload-size.test.mjs'),
     path.join('skills', 'smart-compact', 'scripts', 'codex-gate.test.mjs'),
+    path.join('skills', 'smart-compact', 'scripts', 'claude-gate.test.mjs'),
     path.join('skills', 'tone-compact', 'scripts', 'tone-compact.test.mjs'),
     path.join('skills', 'anti-drm', 'scripts', 'anti-drm.test.mjs'),
     path.join('skills', 'never-public', 'scripts', 'never-public.test.mjs'),
