@@ -6,9 +6,10 @@ import { basename, dirname, join, posix as P } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { codexPaths, disableHooks, enableHooks, formatCommand, homeInWorkspace, hookGuard, HOOK_TIMEOUT, HOOKS, hookStatus, PAYLOAD, removeAll, repoAbove, safeNode } from './codex-hooks.mjs';
+import { codexPaths, disableHooks, enableHooks, formatCommand, homeInWorkspace, hookGuard, HOOK_TIMEOUT, HOOKS, hookStatus, PAYLOAD, removeAll, repoAbove, safeNode, withHooksLock } from './codex-hooks.mjs';
 import { homeInSession } from './codex-routes.mjs';
 import { shortPath } from '../../scripts/test-fixtures/short-path.mjs';
+import { LIVE_LOCKS, withSlowPauses } from '../../scripts/test-fixtures/slow-pause.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const root = mkdtempSync(join(tmpdir(), 'codex-hooks-test-'));
@@ -374,6 +375,23 @@ test('a stale empty lock folder is cleared and the change goes through', () => {
   utimesSync(lock, old, old);
   assert.equal(enableHooks(p, ['update'], PKG, process.execPath, WORK).code, 0);
   assert.ok(!existsSync(lock));
+});
+
+// A PC whose 25 ms rests take far longer: the wait still ends at 5 seconds and the lock another run holds stays.
+test('a live lock stays and the wait ends at 5 seconds even when every rest is slow', () => {
+  for (const { name, age, wallMs } of LIVE_LOCKS) {
+    const p = home();
+    const lock = `${p.hooks}.lock`;
+    mkdirSync(lock);
+    const at = new Date(Date.now() - age);
+    utimesSync(lock, at, at);
+    let ran = false;
+    const r = withSlowPauses(500, () => withHooksLock(p.hooks, () => { ran = true; }, (msg) => msg), wallMs);
+    assert.equal(r.error, undefined, name);
+    assert.equal(r.value, `${p.hooks} 의 잠금(${lock})을 얻지 못함`, name);
+    assert.equal(r.waited, 5000, name);
+    assert.ok(!ran && existsSync(lock), `${name}: the lock stays and nothing is changed`);
+  }
 });
 
 // Plan S11 Q2: Windows' JS realpath keeps an 8.3 short name (TEMP=C:\Users\LONGNA~1\...) as it is; the guard resolves

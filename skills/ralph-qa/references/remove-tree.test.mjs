@@ -118,9 +118,22 @@ test("a slash after a file's name is no name of the file: it stays, as with rmSy
     removeTree(`${file}\\`);
     return assert.deepEqual(fs.readdirSync(dir), []);
   }
+  for (const p of [`${file}/`, `${file}//`]) assert.throws(() => removeTree(p), { code: "ENOTDIR" }, p);
+  // A link to the file: Linux and macOS 26 answer ENOTDIR here too. macOS 15 takes the name, and then the link alone goes.
+  const link = `${join(dir, "링크")}/`;
   fs.symlinkSync(file, join(dir, "링크"));
-  for (const p of [`${file}/`, `${file}//`, join(dir, "링크/")]) assert.throws(() => removeTree(p), { code: "ENOTDIR" }, p);
-  return assert.deepEqual(fs.readdirSync(dir).sort(), ["링크", "파일.txt"]);
+  let refused = "";
+  try {
+    fs.lstatSync(link);
+  } catch (e) {
+    refused = e.code;
+  }
+  if (refused) {
+    assert.equal(refused, "ENOTDIR");
+    assert.throws(() => removeTree(link), { code: "ENOTDIR" });
+  } else removeTree(link);
+  assert.deepEqual(fs.readdirSync(dir).sort(), refused ? ["링크", "파일.txt"] : ["파일.txt"]);
+  return assert.equal(fs.readFileSync(file, "utf8"), "x");
 });
 
 test("a folder that may not be read goes when it is empty; one that is not stays, and the refusal to read comes through", () => {

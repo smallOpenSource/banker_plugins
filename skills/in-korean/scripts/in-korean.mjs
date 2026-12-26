@@ -293,10 +293,10 @@ function offIn(rt, o) {
 
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// 10초 넘은 잠금은 죽은 쓰기로 보고 치운다. true: 치웠거나 그사이 풀림.
-function clearStale(lock) {
+// since(기다리기 시작한 때)에 이미 10초 넘은 잠금은 죽은 쓰기로 보고 치운다. true: 치웠거나 그사이 풀림.
+function clearStale(lock, since) {
   try {
-    if (Date.now() - lstatSync(lock).mtimeMs <= 10000) return false;
+    if (since - lstatSync(lock).mtimeMs <= 10000) return false;
     rmdirSync(lock);
     return true;
   } catch {
@@ -305,18 +305,21 @@ function clearStale(lock) {
 }
 
 // hooks.json 옆의 잠금 폴더(banker codex-hooks.mjs, teamwork 와 같은 규칙). 5초 안에 못 얻으면 바꾸지 않는다.
+// 쉬기가 길어지는 느린 PC 에서도 5초이게 횟수가 아니라 시계로 잰다.
 // Codex 홈이 없으면(ENOENT) 잠금 없이 fn 이 까닭을 알린다.
 export function withHooksLock(file, fn) {
   const lock = `${file}.lock`;
-  for (let i = 0; ; i++) {
+  const since = Date.now();
+  const until = performance.now() + 5000;
+  for (;;) {
     try {
       mkdirSync(lock);
       break;
     } catch (e) {
       if (e.code === 'ENOENT') return fn();
       if (e.code !== 'EEXIST') throw e;
-      if (i > 200) return refuse(`${file} 의 잠금(${lock})을 얻지 못함. 다른 banker 나 teamwork 가 돌고 있지 않으면 그 폴더를 확인`);
-      if (!clearStale(lock)) pause(25);
+      if (performance.now() >= until) return refuse(`${file} 의 잠금(${lock})을 얻지 못함. 다른 banker 나 teamwork 가 돌고 있지 않으면 그 폴더를 확인`);
+      if (!clearStale(lock, since)) pause(25);
     }
   }
   try {
