@@ -376,12 +376,21 @@ try {
   ok(/^---\nname: banker-setup\ndescription: "/.test(setupSkill) && setupSkill.includes('$ARGUMENTS'),
      'the setup command skill has its own name and description and keeps the command body');
   // Every SKILL.md, in the repo and as banker setup --codex installs it, starts its body with the line on how Windows
-  // PowerShell reads UTF-8. ASCII, or it would come out garbled like the rest of the file.
-  const { PS_UTF8_NOTE } = require('../bin/lib/command-skill.cjs');
+  // PowerShell reads UTF-8. ASCII, or it would come out garbled like the rest of the file. A skill that names an exit code
+  // other than 0 and 1 has the exit code note on the same line, and no other skill has it.
+  const { PS_UTF8_NOTE, PS_EXIT_NOTE, namesExitCodes, skillNamesExitCodes } = require('../bin/lib/command-skill.cjs');
   const skillDocs = [...['skills', 'codex/skills', 'codex/renamed-skills', 'codex/command-skills'].map((d) => path.join(root, d)), instDir]
     .flatMap((d) => fs.readdirSync(d).map((n) => path.join(d, n, 'SKILL.md'))).filter((f) => f !== path.join(staleDir, 'SKILL.md') && fs.existsSync(f));
-  const noNote = skillDocs.filter((f) => fs.readFileSync(f, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/, 3).join('\n') !== `\n${PS_UTF8_NOTE}\n`);
-  ok(/^[\x20-\x7e]+$/.test(PS_UTF8_NOTE), 'the PowerShell line of the skills is one line of ASCII');
+  const noteLines = (f) => fs.readFileSync(f, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/, 3).join('\n');
+  const withExit = `\n${PS_UTF8_NOTE} ${PS_EXIT_NOTE}\n`;
+  const noNote = skillDocs.filter((f) => ![`\n${PS_UTF8_NOTE}\n`, withExit].includes(noteLines(f)));
+  const wrongExit = skillDocs.filter((f) => (noteLines(f) === withExit) !== skillNamesExitCodes(path.dirname(f)));
+  ok(/^[\x20-\x7e]+$/.test(PS_UTF8_NOTE + PS_EXIT_NOTE), 'the PowerShell line of the skills is one line of ASCII');
+  const coded = ['종료 3 이면', '종료 1 또는 2 | 멈춤', '종료 코드가 2 다', '끝 코드 4 로', '(exit 3, nothing)', '**exit code 2**', 'rc 127', '종료 코드 0 은 완료, 1 은 거부. 2 는 오류', '`reply` 가 4 로 끝남',
+    '| 명령 | 종료 코드 |\n|---|---|\n| `a` | 0, 1, 2 |', '4. 종료 코드\n\n   | 코드 | 뜻 |\n   |---|---|\n   | **2** | 오류 |', '종료 코드는 다음과 같다.\r\n   - 0: 통과\r\n   - 130, 143: 멈춤'];
+  const uncoded = ['종료 0', '종료 1 이면 3절로', '종료 5종', '예상 종료: 17:30', '종료 코드 0, 출력과 sha256', '종료 기준이 3% 이하', '| 명령 | 종료 코드 |\n|---|---|\n| 3 | 0, 1 |', `${PS_UTF8_NOTE} ${PS_EXIT_NOTE}`];
+  ok(coded.every(namesExitCodes) && !uncoded.some(namesExitCodes), `namesExitCodes finds exit codes other than 0 and 1 and nothing else (wrong: ${[...coded.filter((t) => !namesExitCodes(t)), ...uncoded.filter(namesExitCodes)].join(' / ') || 'none'})`);
+  ok(wrongExit.length === 0, `the exit code note (PS_EXIT_NOTE) is in the SKILL.md of every skill that names an exit code other than 0 and 1, and in no other (wrong: ${wrongExit.join(', ') || 'none'})`);
   ok(noNote.length === 0, `every SKILL.md (${skillDocs.length}) has the PowerShell line (PS_UTF8_NOTE in bin/lib/command-skill.cjs) between blank lines right after its frontmatter (missing: ${noNote.join(', ') || 'none'})`);
   ok(fs.existsSync(staleDir), 'a banker-* that banker never installed is left alone on reinstall');
   fs.rmSync(staleDir, { recursive: true, force: true }); // the rest of the run looks at banker's own

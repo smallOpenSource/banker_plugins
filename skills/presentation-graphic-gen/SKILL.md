@@ -4,7 +4,7 @@ description: "사용자의 화면/말 대본 초안으로 키를 한 번 누를 
 argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scenes <폴더>] [--stamp <yymmdd+HHMM>] [--force]"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # presentation-graphic-gen: 키 진행 모션 그래픽 발표 자료(HTML, PPTX)
 

@@ -85,15 +85,15 @@ test("근거의 커밋 뒤에 배포되는 파일이 바뀌면 실패하고, 시
   assert.deepEqual(run(dir).bad, dirty.bad);
 });
 
-const NOTE = commandSkill.PS_UTF8_NOTE, NOTED = ["skills/wbs", "codex/command-skills/setup", "codex/renamed-skills/wbs"];
+const NOTE = commandSkill.PS_UTF8_NOTE, BOTH = `${NOTE} ${commandSkill.PS_EXIT_NOTE}`, NOTED = ["skills/wbs", "codex/command-skills/setup", "codex/renamed-skills/wbs"];
 /** 앞머리 바로 뒤에 insert 를 넣은 SKILL.md 의 글. */
 const skill = (insert = "", body = "# 본문\n") => `---\nname: x\n---\n\n${insert}${body}`;
-/** NOTED 의 SKILL.md 가 insert 없이 커밋되고 근거의 OS 와 런타임이 os, runtime 인 저장소. */
-function noted(eol = "\n", os = "macOS, Windows, Rocky 8", runtime = "Claude Code 2.1.312") {
+/** NOTED 의 SKILL.md 가 insert(기본은 없음)와 함께 커밋되고 근거의 OS 와 런타임이 os, runtime 인 저장소. */
+function noted(eol = "\n", os = "macOS, Windows, Rocky 8", runtime = "Claude Code 2.1.312", insert = "") {
   const row = (c, good) => good.replace("macOS, Windows, Rocky 8", os).replace("Claude Code 2.1.312, Codex 0.179.0", runtime);
   const { dir } = repo(Object.fromEntries(NOTED.map((id) => [id, row])));
   const write = (id, text) => put(dir, `${id}/SKILL.md`, text.replaceAll("\n", eol));
-  for (const id of NOTED) write(id, skill());
+  for (const id of NOTED) write(id, skill(insert));
   git(dir, "add", "-A");
   git(dir, "commit", "-qm", "u");
   const commit = git(dir, "rev-parse", "--short", "HEAD"), table = readFileSync(join(dir, "scripts/verification.md"), "utf8");
@@ -126,6 +126,23 @@ test("안내 줄 말고 다른 것도 바뀌었으면 바뀐 것: 다른 글자,
   assert.deepEqual(changed(), ["skills/wbs"]);
 });
 
+test("안내 줄이 없음, 읽는 법만, 종료 코드 안내까지의 셋 사이에서 바뀐 것은 바뀐 것으로 보지 않고, 글도 함께 바뀌면 바뀐 것", () => {
+  const lines = ["", `${NOTE}\n\n`, `${BOTH}\n\n`];
+  for (const eol of ["\n", "\r\n"]) for (const from of lines) {
+    const { write, changed } = noted(eol, undefined, undefined, from);
+    for (const to of lines) {
+      for (const id of NOTED) write(id, skill(to));
+      assert.deepEqual(changed(), [], JSON.stringify([eol, from, to]));
+      write("skills/wbs", skill(to, "# 본문.\n"));
+      assert.deepEqual(changed(), ["skills/wbs"], JSON.stringify([eol, from, to]));
+    }
+    for (const bad of [`${BOTH}.\n\n`, `${commandSkill.PS_EXIT_NOTE}\n\n`, `${NOTE}\n\n${commandSkill.PS_EXIT_NOTE}\n\n`]) {
+      write("skills/wbs", skill(bad));
+      assert.deepEqual(changed(), ["skills/wbs"], JSON.stringify([eol, from, bad]));
+    }
+  }
+});
+
 test("근거 줄에 Windows 와 Codex 가 함께 있으면 안내 줄만 들어가도 바뀐 것", () => {
   const after = (os, runtime) => { const { write, changed } = noted("\n", os, runtime); for (const id of NOTED) write(id, skill(`${NOTE}\n\n`)); return changed(); };
   const all = [...NOTED].sort();
@@ -133,6 +150,9 @@ test("근거 줄에 Windows 와 Codex 가 함께 있으면 안내 줄만 들어�
   assert.deepEqual(after("macOS, Windows, Rocky 8", "Claude Code 2.1.312, Codex 0.179.0"), all, "OS 가 여럿이면 안전한 쪽");
   assert.deepEqual(after("macOS, Rocky 8", "Codex 0.179.0"), []);
   assert.deepEqual(after("Windows", "Claude Code 2.1.312, Node 24.13"), []);
+  const { write, changed } = noted("\n", "Windows", "Codex 0.179.0", `${NOTE}\n\n`);
+  for (const id of NOTED) write(id, skill(`${BOTH}\n\n`));
+  assert.deepEqual(changed(), all, "읽는 법만 있던 줄에 종료 코드 안내가 더해진 것도 바뀐 것");
 });
 
 test("아직 추적하지 않는 새 파일과 지운 파일도 바뀐 것으로 봄", () => {
