@@ -1,8 +1,8 @@
-# Codex 의 대체 계획 절차 (`spawn_agent` 에 `agent_type` 이 없을 때)
+# Codex 의 대체 계획 절차 (`spawn_agent` 에 `agent_type` 이 없거나, OMX `ralplan` 이 판정 전에 실행 오류로 끝났을 때)
 
 Codex 에서 OMX `ralplan` 을 부르는 banker 스킬(`all-in-one`, `ultra-chain`, `ultra-init`, `rfp-author`, `front-qa`)이 함께 쓴다. Claude Code 에서는 쓰지 않는다.
 
-OMX 0.22.11 의 `ralplan` 은 역할을 지정할 수 없는 세션에서 멈추거나 검토를 거친 다른 절차를 쓰라고 정한다. Codex 0.179.0 의 `spawn_agent` 인자는 `task_name`, `message`, `fork_turns`, `model`, `reasoning_effort` 뿐이고 `agent_type` 이 없다. 이 문서가 그 다른 절차다.
+OMX 0.22.11 의 `ralplan` 은 역할을 지정할 수 없는 세션에서 멈추거나 검토를 거친 다른 절차를 쓰라고 정한다. Codex 0.179.0 의 `spawn_agent` 인자는 `task_name`, `message`, `fork_turns`, `model`, `reasoning_effort` 뿐이고 `agent_type` 이 없다. 이 문서가 그 다른 절차다. 역할을 지정할 수 있어도 OMX `ralplan` 이 검토자 판정 전에 실행 오류로 끝나면 이 절차로 이어 간다.
 
 ## 고르기
 
@@ -10,14 +10,26 @@ OMX 0.22.11 의 `ralplan` 은 역할을 지정할 수 없는 세션에서 멈추
 
 | `spawn_agent` | 할 일 |
 |---|---|
-| 인자에 `agent_type` 이 있음 | 이 문서를 쓰지 않는다. 부른 스킬의 글대로 OMX `ralplan` 을 부른다 |
+| 인자에 `agent_type` 이 있음 | 부른 스킬의 글대로 OMX `ralplan` 을 부른다. 아래 "OMX `ralplan` 이 실행 오류로 끝났을 때" 에 해당할 때만 이 문서의 절차를 쓴다 |
 | 인자에 `agent_type` 이 없음 | 아래 절차로 계획을 세우고 부른 스킬의 다음 단계로 이어 간다. 멈출 까닭이 아니다 |
 | 도구가 없거나, 띄우기가 두 번 이어서 실패 | 멈춘다(아래 "멈춤") |
 
+### OMX `ralplan` 이 실행 오류로 끝났을 때
+
+OMX `ralplan` 을 불렀는데 Architect 나 Critic 의 판정이 하나도 나오기 전에 OMX 쪽 실행 오류로 끝났으면, 아래 절차로 계획을 세우고 부른 스킬의 다음 단계로 이어 간다. 멈출 까닭이 아니다.
+
+- 실행 오류: `omx` 명령, OMX 의 상태 기록이나 훅이 오류를 내거나 이 세션을 거부해 계획을 시작하거나 이어 갈 수 없음. 예: `canonical mode binding native mutex process error`, `omx ralplan preflight` 의 `"ok":false`.
+- 해당하지 않는 것. 이때는 이 절차로 바꾸지 않고 부른 스킬의 규칙을 따른다.
+  - 판정이 하나라도 나온 뒤에 끝남. 합의 실패(회차 소진, 남은 막는 지적)도, 판정 뒤의 실행 오류도 여기에 든다. 이 절차로 새 판정을 받아 앞의 판정을 덮지 않는다.
+  - 사용자의 결정이나 승인, 빠진 정보가 필요해 멈춤.
+- 고치려고 `omx setup` 이나 설치를 돌리지 않는다. OMX `ralplan` 을 다시 부르지도 않는다.
+- OMX 의 `ralplan` 모드가 켜진 채 남았는지 `omx state list-active --json` 으로 본다. 켜져 있으면 OMX 의 `$cancel` 로 끈다. 남은 모드는 구현 단계의 쓰기를 막을 수 있다. 확인하거나 끄지 못하면 그 오류를 보고에 적고 이어 간다.
+- OMX 가 `.omx/plans/` 에 남긴 초안은 참고 자료로만 읽는다. 승인된 계획으로 보지 않는다.
+
 ## 하지 않는 것
 
-- OMX `ralplan` 의 `SKILL.md` 를 따르지 않는다. `omx ralplan` 의 `run`, `start`, `preflight`, `role-intent` 도 돌리지 않는다. 이 절차에는 OMX 가 필요 없다.
-- OMX 의 합의 기록(`ralplan_consensus_gate`, `ralplan_architect_review`, `ralplan_critic_review`, `ralplan_execution_handoff`)이나 권한 증거를 만들거나 흉내 내지 않는다. `.omx/state/` 에 쓰지 않는다.
+- OMX `ralplan` 의 `SKILL.md` 를 따르지 않는다. 이 절차를 시작한 뒤에는 `omx ralplan` 의 `run`, `start`, `preflight`, `role-intent` 도 돌리지 않는다. 이 절차에는 OMX 가 필요 없다.
+- OMX 의 합의 기록(`ralplan_consensus_gate`, `ralplan_architect_review`, `ralplan_critic_review`, `ralplan_execution_handoff`)이나 권한 증거를 만들거나 흉내 내지 않는다. `.omx/state/` 에 직접 쓰지 않는다.
 - 이 세션이 Architect 나 Critic 을 대신하지 않는다. 판정은 새로 띄운 하위 에이전트의 답에서만 온다.
 - 계획을 쓰는 동안 코드를 고치지 않는다. `$ultragoal`, `$team` 으로 넘어가지 않는다.
 
@@ -46,6 +58,7 @@ OMX 0.22.11 의 `ralplan` 은 역할을 지정할 수 없는 세션에서 멈추
    - `task_name`: `plan_architect_r<회차>`. Critic 은 `plan_critic_r<회차>`
    - `fork_turns: "none"`. 저자 대화를 넘기지 않는다. `fork_turns` 가 없고 `fork_context` 가 있는 판이면 `fork_context` 를 주지 않는다
    - `model` 과 `reasoning_effort` 는 주지 않는다(세션 것을 물려받음)
+   - 인자에 `agent_type` 이 있어도 주지 않는다. Codex 환경 지시가 역할을 요구할 때만 Architect 에 `architect`, Critic 에 `critic` 을 준다
    - `message`: 아래 "지시"
 2. `wait_agent` 로 답을 기다린다. 기다리는 시간이 다 됐을 뿐이면 다시 기다린다. 답을 받은 에이전트는 `close_agent` 가 있으면 닫는다.
 3. 같은 방법으로 Critic 을 띄우고 답을 기다린다. Architect 가 `ITERATE` 여도 띄운다. 두 답의 지적을 한 번에 고치기 위해서다.
@@ -91,7 +104,7 @@ OMX 0.22.11 의 `ralplan` 은 역할을 지정할 수 없는 세션에서 멈추
 ## 3. 합의한 뒤
 
 - 합의한 계획을 더 고치지 않는다. 막지 않는 지적은 보고에 적는다. 계획을 고쳐야 하면 새 회차로 다시 판정받는다.
-- 보고에 한 줄을 적는다: `계획: banker 대체 절차(spawn_agent 에 agent_type 없음), <n>회차 합의`. OMX `ralplan` 의 합의라고 적지 않는다.
+- 보고에 한 줄을 적는다: `계획: banker 대체 절차(spawn_agent 에 agent_type 없음), <n>회차 합의`. 실행 오류 뒤에 이 절차로 왔으면 괄호 안에 `OMX ralplan 실행 오류: <오류 글 한 줄>` 을 적는다. OMX `ralplan` 의 합의라고 적지 않는다.
 - 두 파일의 경로를 들고 부른 스킬의 다음 단계로 간다. 부른 스킬이 계획 뒤 승인을 받게 돼 있으면(`--checkpoint`, `--gated`) 그 승인은 그대로 받는다.
 
 5회 안에 합의하지 못하면 가장 나은 계획과 남은 막는 지적을 보이고, 부른 스킬이 정한 "합의 실패" 규칙을 따른다. 합의하지 못한 계획으로 구현하지 않는다.

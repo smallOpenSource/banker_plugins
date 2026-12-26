@@ -1284,16 +1284,19 @@ try {
     };
     return [
       ...(/`agent_type` 이 (?:있으면|없으면)/.test(t) && /OMX `\$?ralplan` 을 부르(?:지도|지 않)/.test(t) ? [] : [`${n}: no agent_type choice`]),
+      ...(/검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도[^\n]*합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다/.test(t) ? [] : [`${n}: no runtime-error choice`]),
       ...(same(path.join(instDir, `banker-${n}`), npm) ? [] : [`${n}: npm path`]),
       ...(same(path.join(root, pluginSeat[n] || `skills/${n}`), plugin) ? [] : [`${n}: plugin path`]),
     ];
   });
-  ok(planBad.length === 0, `codex-plan-path: all-in-one, ultra-init, ultra-chain, front-qa and rfp-author plan by codex-plan.md when spawn_agent has no agent_type, and their paths reach it on the npm and the plugin route${planBad.length ? ` (${planBad.join(', ')})` : ''}`);
+  ok(planBad.length === 0, `codex-plan-path: all-in-one, ultra-init, ultra-chain, front-qa and rfp-author plan by codex-plan.md when spawn_agent has no agent_type or OMX ralplan ends in a runtime error before a verdict, and their paths reach it on the npm and the plugin route${planBad.length ? ` (${planBad.join(', ')})` : ''}`);
   ok(/`fork_turns: "none"`/.test(planDoc) && /최대 5회/.test(planDoc) && /모두 새 에이전트로 띄운다/.test(planDoc) && /읽기 전용이다/.test(planDoc)
      && /VERDICT: APPROVE 또는 VERDICT: ITERATE/.test(planDoc) && /사전 부검\(pre-mortem\) 3개/.test(planDoc) && /`\.omx\/plans\/`/.test(planDoc)
      && /권한 증거를 만들거나 흉내 내지 않는다/.test(planDoc) && /하위 에이전트를 띄울 수 없을 때만 멈춘다/.test(planDoc)
-     && /대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다/.test(ucStage(3)),
-     'codex-plan-doc: the plan procedure judges with fresh sub-agents without the author\'s context, five rounds at most, forges no OMX record, and stops only when no sub-agent can be spawned');
+     && /대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다/.test(ucStage(3))
+     && /판정이 하나도 나오기 전에 OMX 쪽 실행 오류로 끝났으면/.test(planDoc) && /판정이 하나라도 나온 뒤에 끝남/.test(planDoc)
+     && /사용자의 결정이나 승인, 빠진 정보가 필요해 멈춤/.test(planDoc),
+     'codex-plan-doc: the plan procedure judges with fresh sub-agents without the author\'s context, five rounds at most, forges no OMX record, takes over a runtime error only before any verdict, and stops only when no sub-agent can be spawned');
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');

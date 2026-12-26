@@ -71,7 +71,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 1 자료 조사 | `Skill("banker:deep-research")` | `$banker-deep-research` |
 | 1 전문가 작업 방식 | `Skill("banker:lfm")` | `$banker-lfm` |
 | 2 모호성 제거 | `Skill("banker:ultra-interview")` | `$banker-ultra-interview` |
-| 3 합의 계획 | `Skill("oh-my-claudecode:ralplan")` `--deliberate`, 이어서 `Skill("banker:ralph-qa")` | `$ralplan --deliberate`(`spawn_agent` 에 `agent_type` 이 없으면 `<rq>/codex-plan.md`), 이어서 `$banker-ralph-qa`(플러그인 길 `$banker:ralph-qa`) |
+| 3 합의 계획 | `Skill("oh-my-claudecode:ralplan")` `--deliberate`, 이어서 `Skill("banker:ralph-qa")` | `$ralplan --deliberate`(`spawn_agent` 에 `agent_type` 이 없거나 판정 전에 실행 오류로 끝나면 `<rq>/codex-plan.md`), 이어서 `$banker-ralph-qa`(플러그인 길 `$banker:ralph-qa`) |
 | 5 구현 | `Skill("oh-my-claudecode:ralph")` `--critic=critic`, 이어서 이 스킬의 critic 좌석 `<agents>` 개 루프 | banker `$banker-ralph`(플러그인 길 `$banker:ralph`), 이어서 이 스킬의 critic 좌석 `<agents>` 개 루프(banker `ralph` 에는 `--critic` 이 없다. OMX 0.21 이 `$ralph` 를 없앰) |
 | 5 critic 좌석 에이전트 | `Agent` 의 `Plan` 유형, `model` 없이 | `spawn_agent`, 역할 규칙은 아래 |
 | 6 합의 검증 | `Skill("banker:ralph-qa")` | `$banker-ralph-qa`(플러그인 길 `$banker:ralph-qa`) |
@@ -86,7 +86,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 - Codex 의 하위 에이전트(critic 좌석, 시각 판정자)는 저자 대화를 넘기지 않는다. multi-agent v2 는 `fork_turns="none"` 을 주고, v1 은 `fork_context` 를 주지 않는다. 판정을 받으면 `close_agent` 로 닫는다.
 - Codex 의 동시 하위 에이전트 한도보다 `<agents>` 가 크면 나눠 띄우고, 모두 받은 뒤 합친다.
 - Codex 환경 지시가 역할(`agent_type`)을 요구하면, 고정 모델이 세션 모델과 같은 역할을 쓰고 지시 앞머리에 파일 쓰기 금지를 적는다. 그런 역할이 없으면 역할 없이 띄운다. 쓴 역할과 모델, 강도를 판정 기록의 `note` 에 적는다.
-- **Codex 의 계획 단계 고르기.** 계획을 시작하기 전에 이 세션의 `spawn_agent` 도구 정의를 본다(판 번호로 짐작하지 않음). 인자에 `agent_type` 이 있으면 OMX `ralplan` 을 부른다. 없으면(Codex 0.179.0 등) OMX `ralplan` 을 부르지도, 그 `SKILL.md` 를 따르지도 않는다. OMX `ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 대신 `<rq>/codex-plan.md` 를 읽고 그 대체 절차로 계획을 세운 뒤 다음 단계로 이어 간다. 아래 tmux 밖 실행 규칙은 OMX `ralplan` 을 부를 때만 계획 단계에 쓴다.
+- **Codex 의 계획 단계 고르기.** 계획을 시작하기 전에 이 세션의 `spawn_agent` 도구 정의를 본다(판 번호로 짐작하지 않음). 인자에 `agent_type` 이 있으면 OMX `ralplan` 을 부른다. 없으면(Codex 0.179.0 등) OMX `ralplan` 을 부르지도, 그 `SKILL.md` 를 따르지도 않는다. OMX `ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 대신 `<rq>/codex-plan.md` 를 읽고 그 대체 절차로 계획을 세운 뒤 다음 단계로 이어 간다. `agent_type` 이 있어 부른 OMX `ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 멈추지 않고 `<rq>/codex-plan.md` 의 대체 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다(그 문서의 "고르기"). 아래 tmux 밖 실행 규칙은 OMX `ralplan` 을 부를 때만 계획 단계에 쓰고, 판정 전의 실행 오류에는 그 규칙의 `STOPPED` 보다 이 규칙을 먼저 쓴다.
 - **Codex 의 tmux 밖 실행.** banker `ralph` 는 tmux 가 필요 없다. OMX 의 런타임 워크플로(`team` 등)는 OMX tmux 런타임을 요구한다. OMX 의 `AGENTS.md` 는 tmux 밖(Codex App, 일반 `codex`, `codex exec`)이면 그 사실을 알리고 가장 가까운 대체 경로로 계속하라고 정한다(oh-my-codex 0.20.2 `templates/AGENTS.md`). 그래서 tmux 밖이라는 사실만으로는 멈추지 않는다. 그 단계는 이 세션이 그 스킬의 `SKILL.md` 절차를 네이티브 하위 에이전트로 그대로 따르고, 보고에 `<단계>: tmux 밖 대체 실행(OMX 런타임 없음)` 한 줄을 적는다. 종결 낱말은 다른 멈춤 조건과 마지막 ralph-qa 판정으로만 정한다. 대체 실행도 할 수 없으면(하위 에이전트 기능이 꺼짐 등) `STOPPED(omx-runtime-unavailable)` 로 멈추고 tmux 안의 OMX 에서 다시 실행하라고 안내한다.
 - Codex 의 오래 도는 명령은 기다리는 시간을 박스 `--timeout` 보다 길게 둔다. 기다리다 끊기면 박스 정리와 결과 JSON 이 남지 않는다.
 - Codex 세션을 닫으면 그 세션에서 띄운 서버도 끝날 수 있다. 오래 볼 미리보기는 사용자 터미널에서 띄우게 안내한다(9단계).

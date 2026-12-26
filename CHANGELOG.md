@@ -100,7 +100,8 @@
 - `setup-hud`: 설치하는 동안 다른 프로그램이 `settings.json` 에 쓴 변경을 잃던 것. 이제 `statusLine` 만 바꾼다. 그사이 파일이 깨졌거나 없어졌거나 비었으면 쓰지 않고 까닭을 알린 뒤 종료 2 로 끝난다.
 - `banker setup`: GitHub 별을 누르는 동안 Ctrl-C 를 누르면 텔레메트리 고지와 `done.` 없이 끝나던 것. 이제 `Ctrl-C 로 멈춤` 을 알리고 나머지를 마친다. Windows 에서도 바로 멈춘다.
 - Codex 0.179.0 처럼 하위 에이전트에 역할을 지정할 수 없는 Codex 에서 `all-in-one` 이 계획 단계에서 `STOPPED` 로 끝나던 것. 같은 계획 단계를 쓰는 `ultra-chain`, `ultra-init`, `rfp-author`, `/banker:front-qa` 도 함께 고쳤다. 이제 OMX `ralplan` 대신 banker 의 절차로 계획하고 이어 간다. 세션이 초안을 쓰고, 새로 띄운 하위 에이전트 둘(Architect, Critic)이 최대 5회 판정한다.
-  - 역할을 지정할 수 있는 Codex 와 Claude Code 에서는 그대로다. 하위 에이전트를 아예 띄울 수 없을 때만 멈춘다.
+  - 역할을 지정할 수 있는 Codex 에서는 그대로 OMX `ralplan` 을 부른다. 그 `ralplan` 이 검토자 판정 전에 실행 오류(`canonical mode binding native mutex process error` 등)로 끝나면 멈추지 않고 같은 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 그대로 멈춘다.
+  - Claude Code 에서는 그대로다. 대체 절차는 하위 에이전트를 아예 띄울 수 없을 때만 멈춘다.
   - 그런 Codex 에서 `ralph-qa` 의 검토자와 `lineage` 품질 게이트의 critic 도 역할 없이 띄운다고 분명히 적었다.
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
 - `update-banker`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따르지 않던 것, 정상 설치를 어긋난 것으로 세던 것, Windows 에서 dry-run 의 수가 0 으로 나오던 것.
