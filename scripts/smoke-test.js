@@ -1020,12 +1020,13 @@ try {
      && ['same-failure', 'max-cycles', 'matrix', 'staleEvidence'].every((k) => uqaSkill.includes(k)) && /Windows 면 그 사실을 알리고/.test(uqaSkill)
      && /사용자가 이어 가라고 할 때만 재개한다/.test(uqaSkill) && sameCopy,
      'ultraqa-b: ultraqa says it is Claude Code only and apart from the old OMC ultraqa, calls no OMC agent, refuses COMPLETE by status, blocks --interactive without tmux, resumes only when asked, and its shared modules are ralph-qa\'s byte for byte');
-  // The limitation must stay stated PRECISELY: per-call effort has no path, but agent-DEFINITION
-  // frontmatter does. banker ships no agents, which is the real reason the backbone knob is closed.
-  ok(/외부 전용 \(codex\)/.test(rqSkill) && /백본에는 전송 경로가 없다/.test(rqSkill)
-     && /백본의 reasoning effort 는 이 스킬이 호출 단위로 지정하지 못한다/.test(rqSkill)
+  // The limitation must stay stated PRECISELY: the Agent tool has a per-call effort (Claude Code 2.1.358) and the skill
+  // chooses not to pass it. Left out, effort comes from the agent definition or the session, and banker ships no agents.
+  ok(/외부 전용 \(codex\)/.test(rqSkill) && /백본에는 보내지 않는다/.test(rqSkill)
+     && /백본의 reasoning effort 는 이 스킬이 호출 단위로 지정하지 않는다/.test(rqSkill)
+     && /길이 없어서가 아니라 이 스킬의 결정이다/.test(rqSkill) && !/effort 파라미터가 없다/.test(rqSkill)
      && /에이전트 정의의 프론트매터/.test(rqSkill) && /banker 는 에이전트를 배포하지 않으므로/.test(rqSkill),
-     'S3: --effort is scoped to the codex seat and the backbone limitation names its real cause (no agents shipped)');
+     'S3: --effort is scoped to the codex seat and the backbone effort is left to the session as a decision of the skill, not for want of an Agent parameter');
   // The backbone runs the SESSION's model: not chosen, inherited. An agent type whose definition
   // pins a model would silently run something else, so the doc must rule those out, and the report
   // must say what actually ran.

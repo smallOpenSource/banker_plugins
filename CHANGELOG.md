@@ -74,6 +74,7 @@
 - `smart-compact`: Claude Code 쪽 설치, 해제, 상태 보기를 스크립트(`scripts/claude-gate.mjs`)가 맡는다. 전에는 모델이 래퍼와 훅을 손으로 썼다. 파일은 설정 폴더(`CLAUDE_CONFIG_DIR`, 없으면 `~/.claude`)의 `banker-smart-compact/` 에 둔다. 0.35.0 까지의 판으로 켜 둔 사용자는 `smart-compact` 를 한 번 다시 실행해야 새 래퍼와 훅으로 바뀐다.
 - `smart-compact`: 켜 둔 채 임계값 없이 다시 켜면 쓰던 임계값을 지킨다(Claude Code, Codex). 전에는 50% 로 돌아갔다.
 - `append_wiki`, `smart-compact`: 이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 위키에 적는다. `CLAUDE.md`(Codex 는 `AGENTS.md`)에 이미 같은 내용이 있으면 뺀다.
+- `ralph-qa` 문서: Agent 도구에 `effort` 파라미터가 없다던 설명을 바로잡았다. Claude Code 2.1.358 에는 있다(옛 판에는 없을 수 있다). 백본 검토자가 세션 모델과 세션 강도를 물려받는 것은 그대로이고, 강도를 지정하지 않는 것은 이 스킬의 결정이다.
 - `vertical-pptx`: 넘침 판정에 줄간을 넣었다. 줄간 때문에 넘치던 상자가 이제 `TEXT_OVERFLOW` 로 나온다. 기본 2행 상자의 용량 안내도 한글 약 165자로 바로잡았다.
 
 ### Removed
