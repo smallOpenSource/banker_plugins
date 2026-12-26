@@ -470,7 +470,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-report.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-report.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -597,7 +597,7 @@ try {
   const tboxDir = path.join(instDir, 'banker-build-testbox');
   const tboxFiles = mfAllSkills.find((s) => s.name === 'build-testbox').supportingFiles;
   const tboxScripts = fs.readdirSync(path.join(tboxDir, 'scripts'));
-  ok(tboxFiles.length === 10 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
+  ok(tboxFiles.length === 11 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
      && !tboxScripts.some((f) => f.endsWith('.test.mjs') || /fakes/.test(f)),
      `banker-build-testbox carries its ${tboxFiles.length} supporting files and no tests or fakes into the Codex install (got ${tboxScripts.join(', ')})`);
   const tboxRun = cp.spawnSync(process.execPath, [path.join(tboxDir, 'scripts', 'testbox.mjs'), '--help'], { encoding: 'utf8' });
