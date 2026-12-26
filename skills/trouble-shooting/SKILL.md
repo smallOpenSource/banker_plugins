@@ -4,6 +4,8 @@ description: "문제를 조사해 현상, 문제점, 원인, 해결방법, 조�
 argument-hint: "[--no-plan] [문제 설명]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # trouble-shooting - 현상, 문제점, 원인, 해결방법, 조치계획 표
 
 문제를 조사해 현상, 문제점, 원인, 해결방법, 조치계획을 세우고 표 하나로 간결히 보고한다. `--no-plan` 이면 조치계획을 빼고 해결방법까지만 한다.

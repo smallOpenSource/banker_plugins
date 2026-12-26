@@ -4,6 +4,8 @@ description: "구현한 서비스의 증거 문서 여섯(optimize, verify, flow
 argument-hint: "[--host <host>] [--port <port>] [--only <문서,...>] [--oracle-only] [--no-commit]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # make-evidence: 실행으로 만드는 증거 문서 여섯
 
 구현한 서비스가 README 의 요구를 지키는지, 실제로 실행한 결과로 보이는 문서 여섯을 만든다.

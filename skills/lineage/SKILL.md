@@ -6,6 +6,8 @@ version: 3.1.2
 schema_version: 1
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # lineage — Session Conversation → KakaoTalk HTML
 
 ## Purpose

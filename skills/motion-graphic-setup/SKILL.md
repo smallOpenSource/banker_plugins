@@ -3,6 +3,8 @@ name: motion-graphic-setup
 description: "모션 그래픽을 만드는 hyperframes 의 전제 조건을 갖춤. Node 22 이상과 ffmpeg 를 설치(OS 패키지 먼저, 안 되면 프로젝트 안 ffmpeg-static). 이어서 `npx hyperframes` 의 `init`, `skills update`, `doctor` 를 차례로 실행. 'motion-graphic-setup'/'모션 그래픽 설치'/'hyperframes 설치' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # motion-graphic-setup — hyperframes(모션 그래픽 CLI) 설치
 
 무료(free) 모션 그래픽 제작 도구 hyperframes 의 실행 전제조건을 설치한다.

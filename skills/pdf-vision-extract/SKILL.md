@@ -3,6 +3,8 @@ name: pdf-vision-extract
 description: "그림 위주의 PDF 를 쪽마다 고해상도 PNG 로 바꿔 레이아웃 손실 없이 비전 입력으로 읽음. 'pdf-vision-extract'/'PDF를 이미지로'/'디자인 PDF 추출' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # pdf-vision-extract
 
 ## When to use

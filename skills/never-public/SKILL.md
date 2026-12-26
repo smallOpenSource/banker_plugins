@@ -4,6 +4,8 @@ description: "로컬 PC 밖으로 나가는 부가 통신을 끄는 설정을 �
 argument-hint: "on | off | status"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # never-public: 로컬 PC 밖 통신 끄기
 
 인자: `$ARGUMENTS`

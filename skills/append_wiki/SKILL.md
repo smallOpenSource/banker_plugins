@@ -3,6 +3,8 @@ name: append_wiki
 description: "새로 알게 된 비자명한 지식을 `.omc/wiki`(Codex 는 `omx_wiki/`) 에 구조화해 넣고 기존 페이지와 병합. 'append_wiki'/'위키 기록'/'wiki에 정리'/'알게 된 내용 기록' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # append_wiki — 작업 지식을 wiki에 적재
 
 이번 작업에서 **새로 배운 비자명한 지식**을 위키에 구조화해 남기는 워크플로우.

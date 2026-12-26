@@ -4,6 +4,8 @@ description: "입체 물건과 움직이는 화면을 겹친 웹용 투명 모�
 argument-hint: "[<프로젝트 폴더>]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # editable-motion-graphic: 고칠 수 있는 입체 모션 그래픽
 
 웹 페이지의 배경 위에 얹는 투명한 입체 모션 그래픽을 소스로 만든다. 답변은 한글.

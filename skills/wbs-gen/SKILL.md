@@ -4,6 +4,8 @@ description: "WBS(작업 분해 구조)를 간트 차트 한 장으로 만들어
 argument-hint: "[--xlsx] [--html] [--dir <폴더>] [--plan <plan.json>]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # wbs-gen: WBS 간트 차트(XLSX, HTML)
 
 WBS 와 일정을 받아 간트 차트 한 장을 XLSX 와 HTML 로 만든다. 답변은 한글.

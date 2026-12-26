@@ -3,6 +3,8 @@ name: deep-init
 description: "코드베이스 전체에 계층형 `AGENTS.md` 문서를 만들거나 갱신. 상위 문서 참조와 `MANUAL` 섹션은 보존. 'deep-init'/'deepinit'/'AGENTS.md 생성'/'코드베이스 문서화' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # deep-init — 계층형 AGENTS.md 초기화
 
 코드베이스 전 디렉터리에 **AI가 읽는 문서** `AGENTS.md` 를 계층형으로 생성한다. 각 파일은

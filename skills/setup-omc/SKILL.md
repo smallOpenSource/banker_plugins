@@ -3,6 +3,8 @@ name: setup-omc
 description: "`all-in-one`, `ultra-init`, `front-qa` 가 의존하는 oh-my-claudecode(OMC)를 설치하거나 갱신. Codex 에서는 oh-my-codex(OMX)가 대상. 'setup-omc'/'OMC 설치'/'oh-my-claudecode 설치' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # OMC(Claude Code), OMX(Codex) 설치/갱신
 
 지금 실행 중인 런타임의 것만 설치한다. 사용자가 다른 쪽을 말했으면 그쪽을 한다.

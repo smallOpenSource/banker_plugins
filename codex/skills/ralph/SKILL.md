@@ -4,6 +4,8 @@ description: "Codex 전용. Claude Code 의 ralph 처럼 작업이 실제로 끝
 argument-hint: "<작업 또는 계획 파일 경로> [--gates=<id,...>] [--max=<n>] [--no-deslop] [--resume]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # ralph: Codex 의 검증 반복 구현
 
 인자: `$ARGUMENTS` (Codex 는 사용자 메시지에서 읽음)

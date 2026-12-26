@@ -11,6 +11,11 @@
  * (CODEX_PHRASES) is written for Codex as a whole first: the name alone would send an OMX skill to install OMC. Codex
  * skills get no $ARGUMENTS substitution, so a note says where the arguments come from.
  */
+// The line every SKILL.md has right after its frontmatter (scripts/smoke-test.js checks it). Windows PowerShell 5.1 reads a
+// UTF-8 file without a BOM in the system code page, so on Korean Windows a skill the model reads itself comes out garbled.
+// ASCII, so the line stays readable then. A BOM instead would hide the frontmatter from parsers that want `---` first.
+const PS_UTF8_NOTE = "Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.";
+
 // [command text, its Codex text]. scripts/sync-codex-plugin.test.mjs checks that each still occurs in commands/.
 const CODEX_PHRASES = [
   ['oh-my-claudecode(또는 `setup-omc` 스킬 / `npm install -g oh-my-claude-sisyphus@latest`)', 'oh-my-codex(OMX)(또는 `setup-omx` 스킬)'],
@@ -38,7 +43,7 @@ function commandSkillText(text, name, invoke, { description, rename } = {}) {
   const body = codexNames(rename ? CODEX_PHRASES.reduce((t, [from, to]) => t.split(from).join(to), raw) : raw, rename);
   const note = '> Codex: 이 명령은 스킬로 설치됐다. 본문의 `$ARGUMENTS`, `$1` 은 사용자가 `' + invoke + '` 뒤에 쓴 글이다.\n\n';
   const line = description ? JSON.stringify(description) : (desc ? desc[1] : '""');
-  return `---\nname: ${name}\ndescription: ${line}\n---\n\n${note}${body}`;
+  return `---\nname: ${name}\ndescription: ${line}\n---\n\n${PS_UTF8_NOTE}\n\n${note}${body}`;
 }
 
 // A SKILL.md with its frontmatter name set (added first when missing) and, when given, its description: only those
@@ -53,4 +58,4 @@ function codexFrontmatter(src, name, description) {
   return `${src.slice(0, fm.index)}---${fm[1]}${block}${fm[3]}---${src.slice(fm.index + fm[0].length)}`;
 }
 
-module.exports = { commandSkillText, codexNames, codexFrontmatter, goneCodexNames, CODEX_PHRASES };
+module.exports = { PS_UTF8_NOTE, commandSkillText, codexNames, codexFrontmatter, goneCodexNames, CODEX_PHRASES };

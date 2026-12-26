@@ -5,6 +5,8 @@ argument-hint: "[--short] [--checkpoint] [--critic=critic|architect|codex] [--qa
 level: 4
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # /all-in-one — Plan → Implement → QA, one command
 
 [ALL-IN-ONE ACTIVATED — SEQUENTIAL 3-STAGE PIPELINE]

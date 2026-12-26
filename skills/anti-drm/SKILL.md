@@ -4,6 +4,8 @@ description: "망분리 DRM 이 암호화하는 확장자(.txt, .csv 등) 대신
 argument-hint: "on | off | status | config"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # anti-drm: DRM 이 암호화하는 확장자 피하기
 
 - 망분리 PC 의 DRM 은 정해진 확장자의 파일을 암호화함

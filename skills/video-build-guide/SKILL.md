@@ -4,6 +4,8 @@ description: "Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자�
 argument-hint: "[<주제>] [--dir <영상 폴더>]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # video-build-guide: 바깥 AI 서비스로 만드는 영상
 
 사용자가 바깥 AI 서비스 화면에서 직접 그림, 영상, 음악을 만든다. 이 스킬은 거기에 넣을 글과 그림을 쓰고, 받은 조각을 살펴 편집하고 합친다. 답변은 한글.

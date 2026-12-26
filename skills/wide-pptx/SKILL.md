@@ -4,6 +4,8 @@ description: "발표용 16:9 슬라이드를 PPTX 와 단일 HTML 덱으로 만�
 argument-hint: "[--pptx] [--html] [--dir <폴더>] [--deck <deck.json>] [--minutes <발표 분>]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # wide-pptx: 발표용 16:9 슬라이드(PPTX, HTML)
 
 발표 내용을 받아 16:9 슬라이드를 PPTX 와 HTML 덱으로 만든다. 답변은 한글.

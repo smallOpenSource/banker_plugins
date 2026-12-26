@@ -3,6 +3,8 @@ name: vertical-pptx
 description: "A4 세로(210x297mm) 규격의 PPTX 를 생성, 검증, 수리. 16:9 덱을 A4 세로로 변환하기도 함. 'A4 세로 pptx'/'세로형 슬라이드'/'인쇄용 pptx'/'vertical-pptx' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # vertical-pptx - A4 세로(210x297mm) 규격 PPTX
 
 인쇄해서 돌리는 문서형 덱을 A4 세로 규격으로 만들고, 그 결과가 정말 A4 세로인지 파일 바이트로 판정한다.

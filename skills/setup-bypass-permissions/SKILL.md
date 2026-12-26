@@ -5,6 +5,8 @@ argument-hint: "[status|on|off] [claude|codex]"
 disable-model-invocation: true
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # setup-bypass-permissions: 권한 확인 끄기
 
 ## 인자

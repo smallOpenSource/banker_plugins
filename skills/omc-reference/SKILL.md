@@ -4,6 +4,8 @@ description: "OMC 와 OMX 의 에이전트, 도구, 팀, 커밋, 스킬 레지�
 user-invocable: false
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # OMC Reference
 
 Use this built-in reference when you need detailed agent/tool/skill catalog information that does not need to live in every `CLAUDE.md` / `AGENTS.md` session.

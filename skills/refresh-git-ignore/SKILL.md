@@ -3,6 +3,8 @@ name: refresh-git-ignore
 description: "저장소의 `.gitignore` 를 갱신. 기존 항목은 지우지 않고, 여러 번 실행해도 결과가 같음. 런타임과 빌드 아티팩트만 추가하고 추적 중인 파일은 보호. 'refresh-git-ignore'/'.gitignore 갱신'/'.gitignore 정리'/'git status 잡음 줄여' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # refresh-git-ignore — .gitignore 안전 갱신
 
 **현재 repo**(cwd, `git rev-parse --show-toplevel`)의 `.gitignore`를 **비파괴·반복가능**하게 갱신하는 워크플로우. 미추적 파일을 분류해 **"진짜 런타임/빌드 아티팩트"만** ignore 규칙에 추가하고, **이미 추적 중인 서브트리·의도적 tracked 파일은 절대 건드리지 않는다**. CLAUDE.md/memory가 "규칙"이라면 이 스킬은 ".gitignore를 깨지 않게 갱신하는 절차".

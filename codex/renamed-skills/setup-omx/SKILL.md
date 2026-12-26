@@ -3,6 +3,8 @@ name: setup-omx
 description: "oh-my-codex(OMX)를 설치하거나 갱신. OMX 의 `$omx-setup` 은 설치된 OMX 로 `omx setup` 만 다시 돌리고, 이 스킬은 OMX 가 없으면 설치부터 안내함. banker 의 `all-in-one`, `ultra-init`, `front-qa` 가 의존. 'setup-omx'/'OMX 설치'/'oh-my-codex 설치' 또는 banker `setup` 명령 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # OMC(Claude Code), OMX(Codex) 설치/갱신
 
 지금 실행 중인 런타임의 것만 설치한다. 사용자가 다른 쪽을 말했으면 그쪽을 한다.

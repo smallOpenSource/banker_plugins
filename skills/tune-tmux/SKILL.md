@@ -4,6 +4,8 @@ description: "tmux, psmux 설정 파일에 표지 블록을 넣고 빼서, tmux 
 argument-hint: "[status|on|off] [--target auto|tmux|psmux] [--conf <경로>] [--follow-symlink] [--force-drag] [--reload] [--dry-run] [--json]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # tune-tmux: tmux, psmux 의 드래그 복사와 PageUp/PageDown 스크롤
 
 tmux 설정 파일에 `# banker:tune-tmux:start` .. `# banker:tune-tmux:end` 블록 하나를 넣거나 뺀다.

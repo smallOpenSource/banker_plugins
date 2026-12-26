@@ -4,6 +4,8 @@ description: "Claude Code 상태표시줄 omc_hud 래퍼를 스킬에 든 파일
 argument-hint: "[off|status]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # setup-hud: omc_hud 상태표시줄 설치 (오프라인)
 
 이 스킬 폴더의 `assets/` 에 든 파일로 상태표시줄 래퍼 v4 를 설치한다. 답변은 한글.

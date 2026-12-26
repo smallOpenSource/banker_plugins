@@ -4,6 +4,8 @@ description: "`persona-feedback-ui` 가 쓸 합성 페르소나 데이터와 브
 argument-hint: "[국가]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # setup-persona-feedback: 페르소나 데이터 준비
 
 `persona-feedback-ui` 가 화면 의견을 받을 때 쓰는 합성 인물의 출처를 이 PC 에서 확인하고 기본 국가판을 정한다. 답변은 한글.

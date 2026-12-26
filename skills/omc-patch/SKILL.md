@@ -4,6 +4,8 @@ description: "Claude Code 의 OMC 를 다룸(Codex 에서 실행해도 같음). 
 argument-hint: "[check | revert]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # omc-patch — OMC 훅 패치 재적용과 자동 업데이트 고정
 
 OMC(oh-my-claudecode)가 새 버전으로 자동 업데이트되면 로컬 훅 패치가 사라진다. 그러면 도구 호출마다 훅 프로세스가 많이 생기고, Windows 에서는 커널 풀(paged pool)이 계속 늘어 PC 가 느려진다.

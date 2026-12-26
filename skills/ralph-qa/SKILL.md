@@ -3,6 +3,8 @@ name: ralph-qa
 description: "작업 결과를 자기 채점하지 않도록 독립 검증과 개선을 반복. 세션 모델로 독립 검토 에이전트를 3개 이상 띄워 정족수 판정이 `APPROVE` 가 될 때까지 검토. 외부 좌석은 `--codex`, `--gemini`, `--opencode` 를 줄 때만 앉고, 그 CLI 에서 가장 뛰어난 모델이 분명하지 않으면 선택지로 물음. 'ralph-qa'/'교차검증'/'다른 LLM으로 검증'/'독립 QA' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # ralph-qa — 독립 검증 루프 (백본 + 좌석)
 
 방금 만든 결과를 **같은 세션이 자기채점**하는 대신, 독립 좌석들에 넘겨

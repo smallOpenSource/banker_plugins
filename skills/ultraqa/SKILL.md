@@ -4,6 +4,8 @@ description: "Claude Code 전용. OMX ultraqa 를 본뜬 적대적 동적 e2e QA
 argument-hint: "--tests | --build | --lint | --typecheck | --custom \"<명령이나 패턴>\" | --interactive [목표] [--resume]"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # ultraqa - 적대적 동적 e2e QA 순환 (Claude Code 전용)
 
 목표 명령과 적대 시나리오를 실제로 돌려 행동의 결함을 찾고, 진단, 고침, 재시험을 반복한다.

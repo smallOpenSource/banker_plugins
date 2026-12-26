@@ -3,6 +3,8 @@ name: audit-security
 description: "의존성 CVE(SCA), 코드 정적 분석(SAST), 시크릿 노출을 여러 도구로 교차 검증해 보안을 진단. 코드는 읽기만 함. 'audit-security'/'보안 진단'/'CVE 스캔'/'SCA 스캔'/'SAST 스캔'/'secret 스캔' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # audit-security — CVE / SAST / Secrets read-only 보안 진단 (no-root)
 
 프로젝트 전체(서브앱: backend/frontend/service 등)의 **보안 취약점**을 **코드·빌드 무변경(읽기 전용)**·**no-root(sudo 없음, root 아님)** user-space 도구로 진단.

@@ -3,6 +3,8 @@ name: audit-mock
 description: "하드코딩된 값, mock, stub, 열거형을 정적 감사로 검출. 코드는 읽기만 함. 'audit-mock'/'하드코딩 검출'/'mock 감사'/'stub 감사'/'SQL 없이 하드코딩 반환' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # audit-mock — 하드코딩 / mock·stub / 열거형 read-only 정적 감사
 
 프로젝트 전체(서브앱: backend/frontend/service 등)에서 **하드코딩·mock/stub·열거형(enum/taxonomy)**을 **코드·빌드 무변경(읽기 전용)**으로 검출.

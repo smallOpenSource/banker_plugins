@@ -4,6 +4,8 @@ description: "답변과 새 문서를 ASD-STE100 에 기반한 한글 개조식�
 argument-hint: "on | off | status"
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # tone-compact: 간결한 한글 문체 규칙 켜기, 끄기
 
 인자: `$ARGUMENTS`

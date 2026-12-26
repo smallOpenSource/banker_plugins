@@ -3,6 +3,8 @@ name: audit-web-page
 description: "가동 중인 웹 페이지를 Playwright 로 열어 버튼, DOM, 콘솔을 라이브 점검하고, WebGL 과 Canvas 는 스크린샷으로 판정. 'audit-web-page'/'라이브 웹 검증'/'playwright로 페이지 점검'/'캔버스 렌더 확인'/'WebGL 렌더 확인' 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # audit-web-page — 라이브 웹 페이지 점검 (playwright)
 
 가동 중인 웹앱을 **실제 브라우저로** 점검한다: 버튼·내비·폼 동작, DOM 바인딩, 콘솔 에러,
