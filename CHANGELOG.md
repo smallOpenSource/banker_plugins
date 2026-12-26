@@ -98,6 +98,7 @@
 - `3d-intro-build`, `build-testbox`, `ultra-chain`: Windows 에서 전역 Playwright 를 찾을 때 홈 폴더에 있는 `npm.cmd` 를 먼저 실행하던 것.
 - `single-mockup`, `3d-intro-build`, `ultra-chain`, `build-testbox`: playwright 가 요구하는 판보다 낮은 Node 로 돌리면 보고 없이 종료 1 로 끝나던 것(playwright 1.64 는 Node 20 이상). 이제 필요한 판과 playwright 의 자리를 알린다. `single-mockup` 은 정적 검사를, `build-testbox` 는 브라우저를 뺀 나머지 칸을 마치고 보고서를 낸다.
 - `ultra-chain`: Chromium 이 시스템 라이브러리가 없어 뜨지 않을 때 없는 라이브러리의 이름을 보이지 않던 것.
+- Linux 의 Codex 샌드박스(`workspace-write`) 안에서 `transfer-string` 과 `theme-selection` 이 설치된 Python 을, `git-init`, `append_wiki`, `make-evidence`, `motion-sites` 가 git 을, `tune-tmux` 가 tmux 를, `single-mockup`, `3d-intro-build`, `ultra-chain`, `build-testbox` 가 전역 Playwright 를 없거나 실행하지 못한 것으로 알리던 것. `vertical-pptx` 의 글꼴 찾기와 `omc-patch` 의 확인 명령(`probe-pm.mjs`, `hud-payload.mjs --render`)도 샌드박스 안에서 맞는 답을 낸다.
 - `3d-intro-build`, `3d-intro-setup`, `build-testbox`: Node 18 미만에서 `fetch` 가 없는 것을 네트워크 문제로 알리던 것. 이제 필요한 판을 알린다.
 - `init-dir`: 느린 PC 에서 늦게 뜨는 서비스를 `start` 가 "멈춤" 으로 잘못 알리던 것. 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
 - `setup-lsp`: 표시 파일이 하나만 있는 프로젝트의 언어를 놓치던 것과 `jdtls --version` 확인이 끝나지 않던 것.
