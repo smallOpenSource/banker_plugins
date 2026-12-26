@@ -92,8 +92,8 @@ function wrapper(root, dir, name, args = [], env = {}) {
 }
 const svc = (root, name, env) => wrapper(root, "scripts", name, [], env);
 
-function configure(root, script) {
-  const command = `"${process.execPath}" -e "${script}"`;
+function configure(root, script, arg = "") {
+  const command = `"${process.execPath}" -e "${script}"${arg && ` "${arg}"`}`;
   writeFileSync(join(root, "scripts", "service.conf"), `name=app\ncommand=${command}\n`);
 }
 const pidOf = (root) => {
@@ -186,6 +186,26 @@ test("AC10: with the supervisor killed, status reports it gone and the child apa
   assert.equal(alive(left), false, `the child status named (PID ${left}) is gone`);
 });
 
+// Windows PowerShell writes a command line in the console's code page (949 on a Korean Windows): read as UTF-8, a command
+// with Korean letters (C:\\Users\\홍길동\\...) did not match, status said there was no child and stop left it running.
+const KOREAN = "홍길동 폴더/서버.js";
+const sayChild = (st) => Number(/자식: 실행 중 \(PID (\d+)\)/.exec(st.stdout)?.[1]);
+
+test("with the supervisor killed, a child whose command has Korean letters is still found and stopped", async () => {
+  const root = project("scripts");
+  configure(root, WAITER, KOREAN);
+  assert.equal(svc(root, "start").status, 0);
+  const p = pidOf(root);
+  process.kill(p.supervisor, "SIGKILL");
+  assert.ok(await waitFor(() => !alive(p.supervisor)));
+  const st = svc(root, "status");
+  const left = sayChild(st);
+  assert.ok(left, st.stdout + st.stderr);
+  started.push({ child: left });
+  assert.equal(svc(root, "stop").status, 0);
+  assert.equal(alive(left), false, `the child status named (PID ${left}) is gone`);
+});
+
 test("AC10: empty command= makes start exit 2; a missing Node makes the wrapper exit 3; .sh files are 0755", () => {
   const root = project("scripts");
   const s = svc(root, "start");
@@ -231,6 +251,18 @@ test("Windows branch (preload): stop and status run System32's powershell.exe an
   const st = fakeWin(root, join("scripts", "lib", "service.mjs"), ["status"], mark);
   assert.equal(st.status, 1, st.stdout + st.stderr);
   assert.deepEqual(ranOf(mark), [WIN_PS]);
+});
+
+test("Windows branch (preload): a command with Korean letters is read from PowerShell as it is", { skip: process.platform !== "linux" && "Linux 에서 Windows 분기를 흉내(/proc)" }, async () => {
+  const root = project("scripts");
+  configure(root, WAITER, KOREAN);
+  assert.equal(svc(root, "start").status, 0);
+  const p = pidOf(root);
+  process.kill(p.supervisor, "SIGKILL");
+  assert.ok(await waitFor(() => !alive(p.supervisor)));
+  const st = fakeWin(root, join("scripts", "lib", "service.mjs"), ["status"], join(base, `win${n++}.log`));
+  assert.equal(sayChild(st), p.child, st.stdout + st.stderr);
+  assert.equal(svc(root, "stop").status, 0);
 });
 
 test("Windows branch (preload): a suite past its time limit is ended through System32's taskkill.exe by full path", { skip: process.platform !== "linux" && "Linux 에서 Windows 분기를 흉내" }, () => {

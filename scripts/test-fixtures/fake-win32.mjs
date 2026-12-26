@@ -3,7 +3,8 @@
 // 진짜 OS 에 맞게 고르게). spawnSync, spawn 에 넘긴 실행 파일 이름은 그대로 env FAKE_WIN32_MARK 파일에 한 줄씩 적는다.
 // 이름의 끝이 taskkill(.exe) 이면 실행하지 않고 /PID 의 프로세스에 신호를 보낸 뒤 종료 0 을 돌려주고(/F 는 SIGKILL,
 // 아니면 SIGTERM), powershell(.exe) 이면 실행하지 않고 -Filter "ProcessId=<n>" 의 /proc/<n>/cmdline 을 출력으로,
-// ParentProcessId 는 빈 출력으로 돌려준다. 그 밖의 이름은 진짜로 실행한다(fc-match 를 불렀는지도 적힘).
+// ParentProcessId 는 빈 출력으로 돌려준다. 명령에 {0:x4} 가 있으면 글자마다 16진수 네 자리로, 없으면 한국어
+// Windows 의 코드 페이지(949)로 쓴 것을 UTF-8 로 읽은 것처럼 ASCII 밖 글자를 U+FFFD 로 바꿔 준다. 그 밖의 이름은 진짜로 실행한다(fc-match 를 불렀는지도 적힘).
 // scripts/ 는 package.json 의 files 에 없어 배포에 들지 않는다.
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
@@ -32,7 +33,9 @@ function powershell(args) {
   const m = /\bProcessId=(\d+)/.exec(args.join(' '));
   if (!m || /ParentProcessId=/.test(args.join(' '))) return done('');
   try {
-    return done(`${fs.readFileSync(`/proc/${m[1]}/cmdline`, 'utf8').replace(/\0/g, ' ').trim()}\n`);
+    const text = fs.readFileSync(`/proc/${m[1]}/cmdline`, 'utf8').replace(/\0/g, ' ').trim();
+    const hex = () => text.replace(/[^]/g, (c) => c.charCodeAt(0).toString(16).padStart(4, '0'));
+    return done(`${args.join(' ').includes('{0:x4}') ? hex() : text.replace(/[^\x00-\x7f]/g, '\uFFFD')}\n`);
   } catch {
     return done('');
   }

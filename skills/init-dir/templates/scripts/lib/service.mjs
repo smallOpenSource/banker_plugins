@@ -277,10 +277,19 @@ function commandLine(pid) {
   return procCommandLine(pid) ?? toolCommandLine(pid);
 }
 
+// Runs PowerShell and gives the text of an expression as spawnSync's stdout. PowerShell writes to a pipe in the
+// console's code page (949 on a Korean Windows), which cannot be read back as UTF-8, so each character crosses as four
+// hex digits. No .NET encoding class: a PC locked to constrained language mode refuses those.
+function powershellText(expression) {
+  const script = `-join (([string](${expression})).ToCharArray() | ForEach-Object { '{0:x4}' -f [int]$_ })`;
+  const r = spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+  return { ...r, stdout: (r.stdout?.match(/[0-9a-f]{4}/g) ?? []).map((h) => String.fromCharCode(parseInt(h, 16))).join("") };
+}
+
 // `ps` on POSIX, PowerShell on Windows.
 function toolCommandLine(pid) {
   const r = WIN
-    ? spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`], { encoding: "utf8", windowsHide: true, timeout: 20000 })
+    ? powershellText(`(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction Stop).CommandLine`)
     : spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 10000 });
   if (r.error) return { why: r.error.code || r.error.message };
   if (r.status === 0) return { text: r.stdout.trim() };
@@ -331,8 +340,7 @@ function owned(cur) {
 // when its command line holds the recorded command. null elsewhere, or when none is found or readable.
 function orphanOf(cur) {
   if (!WIN || !Number.isInteger(cur.child) || cur.child <= 0) return null;
-  const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${cur.child}" | ForEach-Object { [string]$_.ProcessId + ' ' + $_.CommandLine }`;
-  const r = spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+  const r = powershellText(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${cur.child}" -ErrorAction Stop | ForEach-Object { [string]$_.ProcessId + ' ' + $_.CommandLine }) -join [char]10`);
   if (r.error || r.status !== 0) return null;
   const lines = r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const hit = lines.find((l) => isChild(cur.command)(l.slice(l.indexOf(" ") + 1)));
