@@ -18,7 +18,7 @@ argument-hint: "--tests | --build | --lint | --typecheck | --custom \"<명령이
 
 - 증거는 실행기가 돌린 `observed` 기록만이다. 모델이 적은 종료 코드와 남의 보고서는 `reported` 로만 남기고 판정에 쓰지 않는다.
 - 끝내기 전에 `uqa-run.mjs status` 가 COMPLETE 를 허용해야 한다. 허용하지 않으면 `ULTRAQA COMPLETE` 를 쓰지 않는다.
-- 시험 파일을 고쳐 통과시키지 않는다. 고칠 수 없는 실패면 시험 파일을 바이트 그대로 두고 STOPPED 나 ERROR 로 끝낸다.
+- 시험 파일을 고쳐 통과시키지 않는다. 소스로 고칠 수 없음이 분명한 실패(시험끼리 모순 등)면 시험 파일을 바이트 그대로 두고 `ULTRAQA BLOCKED` 로 끝낸다.
 - 한 턴 안에서 순환한다. 영구 순환 훅이나 Stop 훅을 쓰지 않는다.
 - 사용자가 멈추라고 하면 `uqa-run.mjs cleanup` 뒤 멈춘다. 취소를 막지 않는다.
 
@@ -99,8 +99,8 @@ argument-hint: "--tests | --build | --lint | --typecheck | --custom \"<명령이
    7. 정리: 하네스, 자료, 로그, 띄운 프로세스를 `<d>` 안에서 지우고 작업 트리를 다시 찍는다.
    8. 다음 순환으로. 같은 실패의 서명이 서로 다른 순환에서 3번이면 `status` 의 `sameFailure` 가 실패한다.
 4. 흔들림: 직전에 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다).
-5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 거부되면 그 종료 줄을 쓰지 않는다.
-6. 보고: `node '<R>/uqa-run.mjs' report --dir '<d>'` 의 뼈대를 채운다.
+5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 출력의 `line` 을 마지막 답의 첫 줄에 글자 그대로 쓴다. 거부되면 그 종료 줄을 쓰지 않는다.
+6. 보고: `node '<R>/uqa-run.mjs' report --dir '<d>'` 의 뼈대를 채워 마지막 답에 싣는다. 다음 단계가 실행 폴더를 지우므로 답에 없으면 사용자가 볼 수 없다. 줄이더라도 `실행한 명령(관측)` 과 `신고(판정에 쓰지 않음)` 는 머리글째 남긴다. 실행기 없이 손으로 돌린 명령(정리 뒤의 시험 등)은 신고 절에만 적는다.
 7. 정리: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 출력의 `outside`(실행 폴더 밖 경로)는 지우지 않고 보고에 적는다.
 
 ```bash
@@ -134,10 +134,10 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 | 목표 달성 | `ULTRAQA COMPLETE: Goal met after N cycles` | `complete` |
 | 5번째 순환까지 미달 | `ULTRAQA STOPPED: Max cycles` | `max-cycles` |
 | 같은 실패 3회 | `ULTRAQA STOPPED: Same failure detected 3 times` | `same-failure` |
-| 안전 경계 | `ULTRAQA BLOCKED: <까닭>` | `blocked --why '<까닭>'` |
+| 안전 경계, 소스로 고칠 수 없는 실패 | `ULTRAQA BLOCKED: <까닭>` | `blocked --why '<까닭>'` |
 | 환경 오류 | `ULTRAQA ERROR: <tmux, 포트, 의존성, 멈춘 명령>` | `error --why '<까닭>'` |
 
-- 종료 줄 뒤에 보고서, 실패, 시도한 고침, 남은 위험, 증거, 정리 상태를 붙인다.
+- 종료 줄 뒤에 채운 보고서를 붙인다. 어느 종료든 같다.
 
 ## 진행 출력
 

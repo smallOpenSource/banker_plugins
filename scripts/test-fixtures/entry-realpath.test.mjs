@@ -101,6 +101,8 @@ const CASES = {
   "skills/single-mockup/references/check-single.mjs": HELP,
   "skills/single-mockup/references/har-to-mock.mjs": HELP,
   "skills/single-mockup/references/workdir.mjs": HELP,
+  "skills/smart-compact/scripts/claude-gate-run.mjs": {},
+  "skills/smart-compact/scripts/claude-gate.mjs": {},
   "skills/smart-compact/scripts/codex-gate.mjs": {},
   "skills/theme-selection/scripts/gallery.mjs": {},
   "skills/theme-selection/scripts/themes.mjs": {},

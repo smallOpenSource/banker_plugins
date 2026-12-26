@@ -30,7 +30,7 @@
     { "kind": "task", "wbs": "2.1", "task": "항목별 데이터 추출 매핑", "owner": "김철수", "priority": "확정예정", "pending": "항목 확정", "start": "08/04", "end": "08/07", "part": "data" },
     { "kind": "task", "wbs": "2.2", "task": "계열사 종합 수치", "owner": "김철수", "priority": "선택", "pending": "계열사 마트 제공", "start": "08/10", "end": "08/14", "part": "data" },
     { "kind": "group", "wbs": "3", "task": "데이터 엔지니어링", "owner": "엔지니어링팀", "part": "eng" },
-    { "kind": "task", "wbs": "3.1", "task": "마트와 파이프라인 변경", "owner": "이영희", "priority": "확정예정", "pending": "데이터 원천 확인", "start": "08/10", "end": "08/14", "part": "eng" },
+    { "kind": "task", "wbs": "3.1", "task": "마트와 파이프라인 변경", "owner": "이영희", "start": "08/10", "end": "08/14", "part": "eng" },
     { "kind": "group", "wbs": "4", "task": "백엔드", "owner": "백엔드팀", "part": "be" },
     { "kind": "task", "wbs": "4.1", "task": "API 리팩터링", "owner": "박민수", "priority": "확정예정", "pending": "화면 항목 확정", "start": "08/04", "end": "08/14", "part": "be" },
     { "kind": "group", "wbs": "5", "task": "프론트엔드", "owner": "프론트팀", "part": "fe" },

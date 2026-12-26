@@ -53,7 +53,7 @@ export function drawFrame(P, model, T) {
   const tr = transitionOf(model, k, t);
   if (tr) drawTransition(P, model, tr, s, t);
   else DRAW[s.type](P, s, model.theme, t);
-  const fade = smooth((T - (model.duration - 0.5)) / 0.5);
+  const fade = smooth((T - (model.duration - model.fade)) / model.fade);
   if (fade > 0) P.rect(0, 0, P.W, P.H, model.theme.bg, clamp(fade));
 }
 

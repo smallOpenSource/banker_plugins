@@ -274,26 +274,45 @@ test("decimals are kept in the numbers a chart or counter shows", () => {
   assert.equal(counter(10, 0, 3.5, 0, 1, decimals([0, 3.5])), 3.5);
 });
 
+const chartOf = (kind) => ({ kind, labels: ["A", "B", "C"], series: [{ name: "s", values: [100, 50, 12.5] }, { name: "t", values: [20, 80, 40] }] });
+/** One scene of every kind whose content enters and then rests. */
+const ENTERING = [
+  { type: "title", title: "제목 Title", subtitle: "부제" },
+  { type: "kinetic", lines: ["짧은 장면도", "끝까지 Shown"] },
+  { type: "bullets", title: "짧은 글머리", bullets: ["하나", "둘", "셋", "넷", "다섯"] },
+  { type: "chart", title: "막대", chart: chartOf("bar") },
+  { type: "chart", title: "꺾은선", chart: chartOf("line") },
+  { type: "counter", label: "평균", from: 0, to: 3.5, unit: "점" },
+  { type: "quote", quote: "짧아도 다 보임", by: "video-gen" },
+];
+const nameOf = (scene) => `${scene.type} ${scene.chart ? scene.chart.kind : ""}`;
+
 test("a scene of the shortest length ends on the same frame as a long one: everything shown, at rest", async () => {
-  const chart = (kind) => ({ kind, labels: ["A", "B", "C"], series: [{ name: "s", values: [100, 50, 12.5] }, { name: "t", values: [20, 80, 40] }] });
-  const kinds = [
-    { type: "title", title: "제목 Title", subtitle: "부제" },
-    { type: "kinetic", lines: ["짧은 장면도", "끝까지 Shown"] },
-    { type: "bullets", title: "짧은 글머리", bullets: ["하나", "둘", "셋", "넷", "다섯"] },
-    { type: "chart", title: "막대", chart: chart("bar") },
-    { type: "chart", title: "꺾은선", chart: chart("line") },
-    { type: "counter", label: "평균", from: 0, to: 3.5, unit: "점" },
-    { type: "quote", quote: "짧아도 다 보임", by: "video-gen" },
-  ];
   const last = async (scene, duration) => {
     const { model, errors } = readScenes({ fps: 12, scenes: [{ ...scene, duration, transition: "cut" }, { type: "title", duration: 2, title: "끝", transition: "cut" }] }, HERE);
     assert.deepEqual(errors, []);
     return renderStill(model, duration - 1 / 24);
   };
-  for (const scene of kinds) {
-    const name = `${scene.type} ${scene.chart ? scene.chart.kind : ""}`;
-    assert.ok((await last(scene, 0.5)).equals(await last(scene, 6)), `${name}: the last frame of a 0.5 s scene matches a 6 s one`);
+  for (const scene of ENTERING) {
+    assert.ok((await last(scene, 0.5)).equals(await last(scene, 6)), `${nameOf(scene)}: the last frame of a 0.5 s scene matches a 6 s one`);
   }
+});
+
+// The end of the video fades to the background. Whatever enters in the last scene must be there before that starts.
+test("the last scene shows everything at rest before the video fades out, however short", async () => {
+  const still = (scenes, at) => {
+    const { model, errors } = readScenes({ fps: 12, scenes }, HERE);
+    assert.deepEqual(errors, []);
+    return renderStill(model, at);
+  };
+  for (const scene of ENTERING) {
+    const rest = await still([{ ...scene, duration: 6, transition: "cut" }, { type: "title", duration: 2, title: "끝", transition: "cut" }], 5.9);
+    for (const [duration, fade] of [[0.5, 0.25], [1, 0.5], [2, 0.5]]) {
+      assert.ok((await still([{ ...scene, duration }], duration - fade)).equals(rest), `${nameOf(scene)}, ${duration} s: all shown when the fade starts`);
+    }
+  }
+  const [title] = ENTERING;
+  assert.ok(!(await still([{ ...title, duration: 2 }], 1.7)).equals(await still([{ ...title, duration: 2 }], 1.5)), "the end does fade");
 });
 
 test("a render that fails reports its own error, not the encoder's", async () => {

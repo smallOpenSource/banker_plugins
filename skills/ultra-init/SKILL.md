@@ -7,6 +7,11 @@ level: 4
 
 # ultra-init — 자율 풀사이클 오케스트레이터 (Autonomous Full-Cycle Orchestrator)
 
+## 시작 (Start here)
+Once this skill is invoked, run its phases in order even when the work looks small. Do not switch to another skill or go straight to editing files.
+1. First action: Phase 0. Read the brief and the flags, then run the tool check for this runtime (`omc ralph verify --help` on Claude Code, `omx --version` on Codex).
+2. Then Phase 1. No product file changes before Phase 2.
+
 ## 한 줄 요약
 거친 브리프 하나를 받아 **계획 → 영속 실행 → QA**까지 멈추지 않고 끝내는, OMC 스킬을 묶은 단일 진입점.
 
@@ -87,12 +92,18 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 - With `scenarios`: ralph-qa's nine adversarial classes (malformed input, repeated interruption, prompt injection, cancel and resume, stale state, dirty work tree, hung command, flaky test, misleading success output) each get a scenario row run as `scenario-<n>`, or a one-line reason it does not apply.
 - Never fix a baseline failure here; report it apart. A baseline failure whose failing lines point at a file the change touched counts as new, as in ralph: the seats raise it as a blocker.
 - If `<g>` is gone (the runner stops with `not-a-run-folder`: a logout or reboot emptied `$XDG_RUNTIME_DIR`, or it was removed): make a new one with `gate-evidence.mjs init` and hand that, with no iteration 0. Never run iteration 0 on the changed tree. Failures that were there before then count as this change's: put the line `gate baseline: none (<g> was gone)` in the summary, with ralph's closeout baseline list beside it.
-- ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates again and the same seats judge again, up to its `--max` (5). ultra-init adds no cycle. Read its end word (the word before any parenthesis): `APPROVE` is green; `ITERATE` (its `--max` spent; `원인 gate` when only the gates held it) or `INCONCLUSIVE` is a stop: report its verdict line, gate block and blockers left. Afterwards run `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`, made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
+- ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates again and the same seats judge again, up to its `--max` (5). ultra-init adds no cycle. Read its end word (the word before any parenthesis): `APPROVE` is green; `ITERATE` (its `--max` spent; `원인 gate` when only the gates held it) or `INCONCLUSIVE` is a stop: report the QA block of Phase 4 and the blockers left. When it has its end word, write its report by its own contract (`보고 계약`) while `<g>` still exists; its `정리(관측)` line says `게이트 기록 폴더는 호출자가 지움(<g>)`, since `<g>` is not removed yet. Then run `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`, made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
 - This is a belt-and-suspenders gate over ralph's own regression: a final all-green check under ultra-init's authority (ralph has already finished, so there is no competing loop).
 
 ### Phase 4 — COMPLETE (완료 / 정리)
 - `Skill("oh-my-claudecode:cancel")` → clear ralph / mode state cleanly (don't leave stale state files). On Codex banker's `ralph` sets no OMX mode: there is nothing to cancel for it.
-- Emit a **concise, evidence-backed summary**: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, ralph-qa's verdict line with its gate block (per dimension), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
+- Emit a **concise, evidence-backed summary**: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
+- **QA block:** copied character for character from ralph-qa's report; a sentence such as "QA approved, all tests passed" does not replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
+  ```
+  <ralph-qa's gate block, every line from 게이트(관측): on>
+  <ralph-qa's verdict line, 판정: ...>
+  반복: <iterations run>/<--max>
+  ```
 - **Resuming an interrupted run:** the plan file in `.omc/plans/` and ralph's PRD (`.omc/state/sessions/<id>/prd.json`, with its stories' `passes` flags) are the durable record. Hand both to a new `ralph` run; for a new session, prepare it with `ready-compact --hand-off`, which must also carry the `<g>` path (the pre-change record) and the first ralph session id. On resume, Phase 3 judges against the iteration-0 records in `<g>`; never run iteration 0 again on the half-changed tree, and do not judge by the baseline a new ralph records there: either would excuse regressions made before the interruption. The same goes for a resume in the same session.
 
 <Stop_Conditions>
@@ -115,7 +126,7 @@ Otherwise: do not stop, and do not ask for permission between phases.
 - [ ] Phase 2: every ralph story `passes: true`; reviewer verification passed; ai-slop-cleaner deslop done; post-deslop regression green
 - [ ] Before Phase 2: each targeted dimension but `scenarios` ran once through `gate-evidence.mjs run --iter 0` on the unchanged tree
 - [ ] Phase 3: ralph-qa (`--gates=<dimensions>`) ended `APPROVE` on `observed` gate records for every targeted dimension (typecheck / lint / build / tests, and scenarios when asked); baseline failures reported apart, not fixed
-- [ ] Phase 4: mode state cancelled & cleaned; summary names the plan path
+- [ ] Phase 4: mode state cancelled & cleaned; summary names the plan path and holds ralph-qa's gate block, verdict line and iteration count as written
 - [ ] Final summary emitted with fresh evidence (no "should" / "looks good" claims — show actual command output)
 </Final_Checklist>
 

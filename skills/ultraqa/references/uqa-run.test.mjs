@@ -202,6 +202,7 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   assert.deepEqual([r.code, r.json.line], [0, "ULTRAQA COMPLETE: Goal met after 2 cycles"], r.stdout);
   const md = call(w, RUN, ["report", "--dir", d]).stdout;
   assert.ok(md.includes("## 실행한 명령(관측)") && md.includes("## 신고(판정에 쓰지 않음)") && md.includes("| ADV-2 | repeated-interruption |"), md);
+  assert.match(md, /종료 조건: .*소스로 고칠 수 없는 실패/, "the report names every end the skill allows");
   r = call(w, RUN, ["cleanup", "--dir", d]);
   assert.equal(r.code, 0);
   assert.ok(!existsSync(d));

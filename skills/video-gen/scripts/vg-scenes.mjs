@@ -1,16 +1,14 @@
 // vg-scenes.mjs: one draw function per scene type. Each draws the scene at local time t (0 .. duration) on a
 // Painter, from the scene and the theme only, so any frame can be drawn on its own. Every scene clears the frame
 // first, and entrances fit the scene's length (gaps shrink, then starts and effect lengths scale), so everything is
-// shown at rest before the scene ends, however short.
+// shown at rest by the scene's `settle` time (vg-model.mjs), however short the scene.
 import { clamp, counter, decimals, ease, fitGap, grouped, lerp, smooth, stagger } from "./vg-fx.mjs";
 import { PALETTE } from "./vg-model.mjs";
 
 const enter = (t, at = 0, dur = 0.6) => ease.outCubic(clamp((t - at) / dur));
 const margin = (P) => Math.round(P.W * 0.08);
-// Entrances finish this long before the scene ends, so its last moment shows everything at rest.
-const REST = 0.3;
-/** 1 when entrances that take `base` seconds fit before REST, less in a shorter scene: starts and lengths scale by it. */
-const pace = (duration, base) => Math.min(1, (duration - REST) / base);
+/** 1 when entrances that take `base` seconds fit before `settle`, less in a shorter scene: starts and lengths scale by it. */
+const pace = (settle, base) => Math.min(1, settle / base);
 // Splits text into what a reader sees as characters (a Hangul syllable, an emoji with its skin tone).
 const SEG = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("ko", { granularity: "grapheme" }) : null;
 export const graphemes = (s) => (SEG ? Array.from(SEG.segment(s), (x) => x.segment) : Array.from(s));
@@ -29,7 +27,7 @@ function title(P, s, th, t) {
   P.clear(th.bg);
   const m = margin(P);
   const cy = P.H * 0.46;
-  const k = pace(s.duration, 1.5);
+  const k = pace(s.settle, 1.5);
   P.rect(m, cy - 18 * P.u, P.W * 0.18 * enter(t, 0.2 * k, 0.8 * k), 8 * P.u, th.accent);
   const a = stagger(t, 0, { start: 0.35 * k, dur: 0.7 * k, curve: ease.outBack });
   const h = P.text(s.title, m, cy + (1 - clamp(a)) * 40 * P.u, { size: 64 * P.u, bold: true, color: th.fg, width: P.W - 2 * m }, { alpha: clamp(a) }).h;
@@ -43,8 +41,8 @@ function kinetic(P, s, th, t) {
   const lh = size * 1.35;
   const lines = s.lines.map(graphemes);
   const total = lines.reduce((n, l) => n + l.length, 0);
-  const k = pace(s.duration, 0.7);
-  const gap = fitGap(total, 0.06, 0.2 * k, 0.5 * k, s.duration - REST);
+  const k = pace(s.settle, 0.7);
+  const gap = fitGap(total, 0.06, 0.2 * k, 0.5 * k, s.settle);
   let y = P.H / 2 - (lines.length * lh) / 2;
   let i = 0;
   lines.forEach((chars, li) => {
@@ -63,10 +61,10 @@ function kinetic(P, s, th, t) {
 function bullets(P, s, th, t) {
   P.clear(th.bg);
   const m = margin(P);
-  const k = pace(s.duration, 1.2);
+  const k = pace(s.settle, 1.2);
   let y = heading(P, th, s.title, t, k);
   const size = 32 * P.u;
-  const gap = fitGap(s.bullets.length, 0.35, 0.6 * k, 0.6 * k, s.duration - REST);
+  const gap = fitGap(s.bullets.length, 0.35, 0.6 * k, 0.6 * k, s.settle);
   s.bullets.forEach((b, i) => {
     const p = stagger(t, i, { start: 0.6 * k, gap, dur: 0.6 * k });
     P.circle(m + 10 * P.u, y + size * 0.62, 7 * P.u * p, th.accent);
@@ -78,7 +76,7 @@ function bullets(P, s, th, t) {
 function chart(P, s, th, t) {
   P.clear(th.bg);
   const m = margin(P);
-  const top = heading(P, th, s.title, t, pace(s.duration, 1.2)) + 30 * P.u;
+  const top = heading(P, th, s.title, t, pace(s.settle, 1.2)) + 30 * P.u;
   const box = { x: m + 60 * P.u, y: top, w: P.W - 2 * m - 60 * P.u, h: Math.max(40 * P.u, P.H - top - m - 40 * P.u) };
   const all = s.chart.series.flatMap((x) => x.values);
   const hi = all.reduce((a, b) => Math.max(a, b), 0);
@@ -87,7 +85,7 @@ function chart(P, s, th, t) {
   P.line([[box.x, y(0)], [box.x + box.w, y(0)]], th.muted, 2 * P.u, 0.6);
   const slot = box.w / s.chart.labels.length;
   s.chart.labels.forEach((l, i) => P.text(l, box.x + slot * i, box.y + box.h + 10 * P.u, { size: 18 * P.u, color: th.muted, width: slot, align: "center" }));
-  const geo = { box, y, slot, d: decimals(all), end: s.duration - REST };
+  const geo = { box, y, slot, d: decimals(all), end: s.settle };
   if (s.chart.kind === "line") lineSeries(P, s, t, geo);
   else barSeries(P, s, th, t, geo);
   legend(P, s, th, box);
@@ -145,9 +143,9 @@ function count(P, s, th, t) {
   P.clear(th.bg);
   const d = decimals([s.from, s.to]);
   const start = Math.min(0.4, s.duration * 0.15);
-  const roll = Math.max(0.1, s.duration - REST - start);
+  const roll = Math.max(0.1, s.settle - start);
   const v = counter(t, s.from, s.to, start, roll, d);
-  const k = pace(s.duration, 0.8);
+  const k = pace(s.settle, 0.8);
   const unit = s.unit ? ` ${s.unit}` : "";
   const size = 120 * P.u;
   if (s.label) P.text(s.label, 0, P.H / 2 - size * 0.9, { size: 30 * P.u, color: th.muted, width: P.W, align: "center" }, { alpha: enter(t, 0.1 * k, 0.6 * k) });
@@ -185,7 +183,7 @@ function lowerthird(P, s, th, t) {
 function quote(P, s, th, t) {
   P.clear(th.bg);
   const m = margin(P);
-  const k = pace(s.duration, 2);
+  const k = pace(s.settle, 2);
   const pop = stagger(t, 0, { start: 0.1 * k, dur: 0.6 * k, curve: ease.outBack });
   P.text("“", m, P.H * 0.18, { size: 160 * P.u, bold: true, color: th.accent }, { alpha: clamp(pop), scale: lerp(0.4, 1, clamp(pop)) });
   const a = enter(t, 0.5 * k, 0.8 * k);
@@ -200,7 +198,7 @@ function image(P, s, th, t) {
   P.image(s.image, { x: 0, y: 0, w: P.W, h: P.H }, opts);
   if (!s.caption) return;
   const m = margin(P);
-  const q = pace(s.duration, 1);
+  const q = pace(s.settle, 1);
   const a = enter(t, 0.4 * q, 0.6 * q);
   const size = 26 * P.u;
   const c = P.measure(s.caption, { size, width: P.W - 2 * m - 40 * P.u });

@@ -1,6 +1,6 @@
 ---
 name: all-in-one
-description: "코딩 작업을 한 명령으로 계획부터 QA 통과까지 엄격하게 진행. `ralplan` 으로 합의 계획, `ralph` 로 검증 구현을 하고, 두 런타임 모두 `ralph-qa` 의 독립 검토자 3명 이상과 실행기가 돌린 게이트 증거로 마무리. 'all-in-one'/'all in one' 시 사용. 한 줄 수정은 이 스킬 대신 `ralph`, 아이디어 확장은 `autopilot`."
+description: "코딩 작업을 한 명령으로 계획부터 QA 통과까지 엄격하게 진행. `ralplan` 으로 합의 계획, `ralph` 로 검증 구현을 하고, 두 런타임 모두 `ralph-qa` 의 독립 검토자 3명 이상과 실행기가 돌린 게이트 증거로 마무리. 'all-in-one'/'all in one' 시 사용. 부르기 전에 고름: 한 줄 수정은 `ralph`, 아이디어 확장은 `autopilot`. 불렸으면 작업이 작아 보여도 단계를 모두 밟음."
 argument-hint: "[--short] [--checkpoint] [--critic=critic|architect|codex] [--qa=tests,build,lint,typecheck,scenarios] [--codex[=<model>]] [--gemini[=<model>]] [--opencode[=<provider/model>]] [--no-deslop] <task description>"
 level: 4
 ---
@@ -8,6 +8,16 @@ level: 4
 # /all-in-one — Plan → Implement → QA, one command
 
 [ALL-IN-ONE ACTIVATED — SEQUENTIAL 3-STAGE PIPELINE]
+
+## Start here
+
+Once this skill is invoked, run its stages in order even when the task looks
+small. Do not switch to another skill or go straight to editing files: "When
+NOT to use" is for choosing before the invocation.
+
+1. First action: the §0 check for this runtime (`omc ralph verify --help` on
+   Claude Code, `omx --version` on Codex).
+2. Then Stage 1. No product file changes before Stage 2.
 
 ## 0. Prerequisite: OMC 5 with a matching `omc` CLI (check first)
 
@@ -304,15 +314,16 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
-cycle of its own. When it has its end word, run
+cycle of its own. When it has its end word, write its report by its own
+contract (`보고 계약`) while `<g>` still exists. Its `정리(관측)` line says
+`게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Then run
 `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`,
 made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
 
 Report the real outcome by ralph-qa's end word (the word before any parenthesis):
-- **`APPROVE`** → "ALL-IN-ONE COMPLETE" with ralph-qa's verdict line, its
-  iteration count and its gate block.
+- **`APPROVE`** → "ALL-IN-ONE COMPLETE" with the QA block of the final report.
 - **`ITERATE`** (its `--max` spent; `원인 gate` when only the gates held it) or
-  **`INCONCLUSIVE`** → "STOPPED" with the verdict line, the gate block and the
+  **`INCONCLUSIVE`** → "STOPPED" with the same QA block and the
   blockers left. Do **not** claim success if the gate did not approve.
 
 ## Orchestrator rules
@@ -335,8 +346,16 @@ When the pipeline ends (complete or stopped), give a concise honest summary:
   (1 line).
 - **Implementation**: stories/stages completed, files changed, the ralph critic
   verdict.
-- **QA**: the `--qa` goals, ralph-qa's verdict line and gate block (APPROVE, or
-  STOPPED with its blockers), and the baseline failures that predate the
+- **QA**: the `--qa` goals and the QA block, copied character for character from
+  ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
+  replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
+  ```
+  <ralph-qa's gate block, every line from 게이트(관측): on>
+  <ralph-qa's verdict line, 판정: ...>
+  반복: <iterations run>/<--max>
+  ```
+  Then the result of the `<g>` cleanup (removed, or the path left and why), the
+  blockers left (STOPPED), and the baseline failures that predate the
   change (the `baseline` gates and ralph's Step-8 list), listed apart.
 - **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
   that did not pass.
@@ -388,4 +407,5 @@ first to expand it into a spec.
       `observed` gate records (or STOPPED with its verdict line); baseline
       failures reported apart, not fixed
 - [ ] Final report states plan/implementation/QA outcomes and any unmet items
-      plainly
+      plainly, and holds ralph-qa's gate block, verdict line and iteration count
+      as written
