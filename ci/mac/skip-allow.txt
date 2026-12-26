@@ -38,6 +38,8 @@ fast	os	PowerShell: a session in USERPROFILE runs a node.exe kept under it; a pr
 fast	os	PowerShell: at session start a node under TEMP is refused with a systemMessage	PowerShell commands (sync-codex-plugin.test.mjs)
 fast	os	PowerShell: the node PATH names runs the hook; one under TEMP or the session folder runs nothing	PowerShell commands (sync-codex-plugin.test.mjs)
 fast	os	PowerShell: what a node.cmd shim starts by name is not taken from a PATH entry in the session folder	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a node.cmd shim that names a node.exe under a folder with Korean letters runs it	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a refusal names a folder with Korean letters as it is, on stderr and as a systemMessage	PowerShell commands (sync-codex-plugin.test.mjs)
 fast	os	a take is read only up to the size it had when its hash began, so an endless file still ends	needs /proc/self/pagemap (curate.test.mjs)
 fast	os	git runs from the home folder: a git.exe in the project folder is never started (Windows looks there first)	only Windows looks up a bare program name in the current folder (wiki.test.mjs)
 fast	os	Windows: a git.exe inside the folder being initialized is not run (git starts from the home folder with -C)	Windows 만 일하는 폴더에서 프로그램을 먼저 찾음 (git-init.test.mjs)
