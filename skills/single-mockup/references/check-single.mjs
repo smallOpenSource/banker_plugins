@@ -520,13 +520,16 @@ function loadPw(req, id, reason, seen) {
 // npm i -g 가 넣는 폴더. 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 함. 못 찾으면 null.
 // NoDefaultCurrentDirectoryInExePath 는 Windows 의 cmd.exe 가 홈에 놓인 npm.cmd 를 먼저 잡지 않게 함
 // Codex 의 Linux 샌드박스에서는 node 프로그램(npm)이 Node 의 pipe 에 쓴 출력이 사라지고, stdin 이 pipe 면 EPERM 이 난다. 그래서
-// npm 은 셸의 pipe 에 쓰고, 셸의 printf 가 넘겨준다.
+// npm 은 셸의 pipe 에 쓰고, 셸의 printf 가 넘겨준다. 첫 줄은 npm 의 PID: 시간 제한은 셸만 끝내므로 npm 은 여기서 끝낸다.
 export function npmGlobalRoot() {
   const opts = { encoding: 'utf8', cwd: os.homedir(), timeout: 20000, windowsHide: true,
     env: Object.assign({}, process.env, { npm_config_update_notifier: 'false', NoDefaultCurrentDirectoryInExePath: '1' }) };
-  const r = process.platform === 'win32' ? spawnSync('npm.cmd root -g', Object.assign({ shell: true }, opts))
-    : spawnSync('r=$(npm root -g) && printf "%s\\n" "$r"', Object.assign({ shell: true, stdio: ['ignore', 'pipe', 'ignore'] }, opts));
-  const p = String(r.stdout || '').trim();
+  const win = process.platform === 'win32';
+  const r = win ? spawnSync('npm.cmd root -g', Object.assign({ shell: true }, opts))
+    : spawnSync('exec 3>&1; r=$(/bin/sh -c \'echo $$ >&3; exec npm root -g 3>&-\') && printf "%s\\n" "$r"', Object.assign({ shell: true, stdio: ['ignore', 'pipe', 'ignore'] }, opts));
+  const out = String(r.stdout || '');
+  if (!win && r.status === null && parseInt(out, 10) > 0) try { process.kill(parseInt(out, 10)); } catch (e) { /* 이미 끝남 */ }
+  const p = (win ? out : out.slice(out.indexOf('\n') + 1)).trim();
   return r.status === 0 && path.isAbsolute(p) ? p : null;
 }
 // 순서: --playwright, SINGLE_MOCKUP_PLAYWRIGHT, 작업 폴더에서 위로(그리고 NODE_PATH) playwright, playwright-core, @playwright/test,
