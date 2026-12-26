@@ -16,16 +16,16 @@ argument-hint: "[off|status]"
 **런타임:** Claude Code 상태표시줄(`<설정 폴더>/settings.json` 의 `statusLine`)이 대상이다.
 Codex 에서 실행했고 요청이 대상을 말하지 않으면, 설치 전에 어느 쪽인지 묻는다(질문 도구가 없으면 번호 선택지를 평문으로). 인자가 `off`, `status` 여도 같다.
 
-| 대상 | 할 일 |
-|---|---|
-| Codex 자신의 상태표시줄 | 아래 "Codex 상태표시줄" 절을 한다 |
-| 같은 머신의 Claude Code 상태표시줄 | 아래 0~3단계를 그대로 한다 |
+| 대상 | 바뀌는 파일(물을 때 함께 적음) | 할 일 |
+|---|---|---|
+| Codex 자신의 상태표시줄 | `~/.codex/config.toml` | 아래 "Codex 상태표시줄" 절을 한다 |
+| 같은 머신의 Claude Code 상태표시줄 | `~/.claude/settings.json`, `~/.claude/hud/` | 아래 0~3단계를 그대로 한다 |
 
 - 물을 수 없는 실행(`codex exec` 등)이고 대상이 없으면 아무것도 설치하지 않고 두 선택지를 알린다. 시험한 두 모델이 대상 없는 요청에 서로 다른 쪽을 설치했다.
 - Claude Code 쪽 설치는 `~/.claude` 에 쓴다. Codex 의 `workspace-write` 샌드박스가 이 쓰기를 막으므로, `apply-hud.mjs` 와 `payload-mon on` 은 샌드박스 밖 실행으로 승인을 요청해 돌린다. 승인한 실행은 Codex 0.144.5 에서 확인했다. 승인을 요청할 수 없거나(승인 정책 `never`) 거부되면, 같은 명령을 Codex 입력창에서 `!` 를 붙여 사용자가 직접 실행하게 안내한다(예: `!node "<이 스킬 디렉터리 절대경로>/assets/apply-hud.mjs"`). 사용자가 친 `!` 명령은 샌드박스 밖에서 돈다(Codex 0.144.5, `-a never` 에서 실측). `codex exec` 처럼 사람이 없는 실행이면 그 명령을 보고하고 멈춘다. `--add-dir ~/.claude` 처럼 설정 폴더를 통째로 여는 방법은 쓰지 않는다. 그 세션이 훅과 설정을 고칠 수 있게 되어 샌드박스가 무력해진다.
 - OMX 의 `omx hud --tmux` 는 지금 tmux 창을 나눠 HUD 칸을 새로 띄운다. 사용자가 그 칸을 원한다고 했을 때만 실행한다.
 
-**인자가 `off` 또는 `status` 일 때:** 대상이 Claude Code 면 0~3단계를 건너뛰고 "인자 off, status" 절만 실행한다. 대상이 Codex 면 아래 "Codex 상태표시줄" 절의 `off`, `status` 만 실행하고 그 밖의 절(`claude-update-last` 포함)은 하지 않는다.
+**인자가 `off` 또는 `status` 일 때:** 대상이 Claude Code 면 0~3단계를 건너뛰고 "인자 off, status" 절만 실행한다. `status` 면 "지금 상태를 물을 때" 절도 함께 한다. 상태표시줄 자체를 끄려는 요청이면 "쓰던 상태표시줄로 되돌릴 때" 절을 한다. 대상이 Codex 면 아래 "Codex 상태표시줄" 절의 `off`, `status` 만 실행하고 그 밖의 절(`claude-update-last` 포함)은 하지 않는다.
 
 ### Codex 상태표시줄
 
@@ -62,7 +62,7 @@ node "<이 스킬 디렉터리 절대경로>/assets/codex-status-line.mjs" statu
 | `<pct>`, `<reset>` | 사용률과 초기화까지 남은 시간 | `96%`, `1h5m` | 사용량 정보가 있을 때 |
 | `<mm>` | 모델별 사용량의 모델 이름 앞 2글자 | `Fa` | OMC 가 모델별 사용량을 낼 때 |
 | `think` | 확장 사고 표시 | `think` | 확장 사고가 켜져 있을 때 |
-| `<mb>` | 요청 크기 추정치(MB, 소수 1자리) | `0.5` | payload-mon 모듈이 있을 때 |
+| `<mb>` | 다음 API 요청의 크기 추정치(MB, 소수 1자리). 세션 기록 파일의 크기가 아님 | `0.5` | payload-mon 모듈이 있을 때 |
 | `<hours>` | 세션 시간(시간, 소수 1자리) | `0.7` | 항상 |
 | `ctx:<pct>%` | 대화 맥락 사용률 | `ctx:12%` | OMC 가 ctx 를 낼 때 |
 | `<agents>` | 이 세션의 에이전트 호출 수 | `1` | 1 이상일 때 |
@@ -155,6 +155,26 @@ node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.
 - 1단계의 `Render check` 줄
 - 2단계 결과
 - statusLine 이 바뀌었으면 Claude Code 재시작 안내
+
+## 지금 상태를 물을 때
+
+앞 턴의 설치 결과나 기억으로 답하지 않고, 물을 때마다 아래를 다시 실행한 뒤 답한다(경로는 2단계와 같다).
+
+```bash
+node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.mjs" status
+```
+
+- PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다.
+- `주의: statusLine 명령에 ... 보이지 않습니다` 가 있으면 상태표시줄이 이 래퍼가 아닌 다른 명령을 쓴다. 그 줄이 없고 래퍼가 있으면 이 래퍼를 쓴다.
+- 아래 `claude-update-last.mjs status` 는 옛 갱신 안내 블록만 본다. 상태표시줄이 켜졌는지는 말하지 않는다.
+
+## 쓰던 상태표시줄로 되돌릴 때
+
+1. 설정 폴더의 `settings.json.backup.<시각>` 중 `statusLine` 이 이 래퍼(`omc-hud-custom.mjs`)가 아닌 가장 새 백업을 고른다. 고를 백업이 없으면 멈추고 알린다.
+2. 지금 `settings.json` 을 새 이름으로 복사해 둔다.
+3. 백업의 `statusLine` 값만 지금 `settings.json` 에 옮긴다. 백업에 `statusLine` 이 없으면 지금 파일에서 그 키를 뺀다. 백업 파일로 통째로 덮지 않는다. 설치 뒤에 바뀐 다른 설정을 잃는다.
+4. `settings.json` 을 다시 읽어 JSON 이 맞는지 본다.
+5. 돌아간 명령의 첫 낱말(원문에는 토큰이 들 수 있음), 2의 사본 경로, 남은 파일(`hud/`, `.omc/hud-config.json`, payload-mon 모듈)을 보고한다. 남은 파일은 설정이 가리키지 않으면 하는 일이 없다. 지우는 것은 사용자가 고를 때만 한다.
 
 ## 인자 off, status
 

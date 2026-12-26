@@ -167,6 +167,7 @@
 - `setup-omc`(Codex 는 `setup-omx`): Codex 에서 OMX 가 없으면 설치 명령을 몰라 멈추던 것. 설치와 갱신 명령, RHEL 8 계열에서 `better-sqlite3` 빌드가 실패할 때 할 일, 구성이 바꾸는 파일을 적었다.
 - `setup-stitch`: 키가 아직 없을 때 받는 곳, 넣는 곳, 커밋 금지, 확인 방법을 빠짐없이 알린다. Codex 에서 셸에 export 한 키가 프록시에 닿지 않던 안내를 고쳤다(`env_vars` 설정이 필요).
 - `setup-python`, `setup-lsp`: `sudo` 를 쓸 수 없는 Linux 에서 `sudo dnf` 만 안내하던 것. 이제 uv 로 사용자 폴더에 설치한다. `setup-lsp` 는 깐 서버가 `initialize` 에 답하는지 확인하는 명령도 갖는다.
+- `setup-hud`: 지금 상태를 물으면 앞의 설치 결과로 답하던 것과, 쓰던 상태표시줄로 되돌리는 순서가 없던 것. 물을 때마다 다시 확인하고, 되돌릴 때는 백업에서 `statusLine` 값만 옮긴다. PL 칸이 세션 기록 파일의 크기가 아니라는 것도 적었다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
