@@ -1,9 +1,10 @@
 // Child processes for build-testbox: PATH lookup (PATHEXT on Windows), a promise-returning runner with a time limit
 // and a set of live children, so a signal handler can stop them all. No shell: arguments go to the program as given.
 // On Windows a .cmd or .bat goes through cmd.exe with each argument quoted (Node refuses to spawn them directly).
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, extname, isAbsolute, join, win32 } from "node:path";
+import { spawnPiped } from "./spawn-piped.mjs";
 
 const LIVE = new Set();
 const MAX_OUT = 8 * 1024 * 1024;
@@ -78,16 +79,23 @@ export function runProc(cmd, args = [], opts = {}) {
   const { parts, add } = collector();
   return new Promise((resolveRun) => {
     let timedOut = false;
+    let error = null;
+    let timer = null;
     let child;
+    const closed = (code, signal) => {
+      clearTimeout(timer);
+      LIVE.delete(child);
+      resolveRun({ code, signal, ...parts, timedOut, error });
+    };
     try {
       const detached = process.platform !== "win32"; // its own process group, so a time-out ends what it started too
-      child = spawn(bin, argv, { cwd: opts.cwd, env: opts.env || process.env, stdio: ["ignore", "pipe", "pipe"], detached, ...extra });
+      child = spawnPiped(bin, argv, { cwd: opts.cwd, env: opts.env || process.env, detached, ...extra }, closed);
     } catch (e) {
       resolveRun({ code: null, signal: null, ...parts, timedOut, error: e.code || String(e.message) });
       return;
     }
     LIVE.add(child);
-    const timer = opts.timeoutMs ? setTimeout(() => { timedOut = true; killTree(child); }, opts.timeoutMs) : null;
+    if (opts.timeoutMs) timer = setTimeout(() => { timedOut = true; killTree(child); }, opts.timeoutMs);
     // After a time-out, a process that left the tree may still hold the pipes: they are closed a second after the exit,
     // so the run ends instead of waiting for it.
     child.on("exit", () => {
@@ -95,13 +103,7 @@ export function runProc(cmd, args = [], opts = {}) {
     });
     child.stdout.on("data", add("stdout"));
     child.stderr.on("data", add("stderr"));
-    let error = null;
     child.on("error", (e) => { error = e.code || String(e.message); });
-    child.on("close", (code, signal) => {
-      if (timer) clearTimeout(timer);
-      LIVE.delete(child);
-      resolveRun({ code, signal, ...parts, timedOut, error });
-    });
   });
 }
 

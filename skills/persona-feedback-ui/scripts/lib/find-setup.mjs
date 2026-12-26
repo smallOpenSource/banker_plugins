@@ -1,10 +1,10 @@
 // find-setup.mjs: the setup-persona-feedback skill beside this one, and its persona-source.mjs as a child process.
 // The Codex adapter puts every skill in a folder named banker-<skill>, so two names are looked for.
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PfError } from './run-state.mjs';
+import { spawnPiped } from './spawn-piped.mjs';
 
 const SKILLS = fileURLToPath(new URL('../../../', import.meta.url));
 const NAMES = ['setup-persona-feedback', 'banker-setup-persona-feedback'];
@@ -19,9 +19,9 @@ export function findSetup(skills = SKILLS) {
 /** Runs persona-source.mjs with its output passed on. Resolves to its exit code: 0, 1, 2 or 3 as in pf.mjs. */
 export function runSetup(args, { cwd, stdout, stderr, script = findSetup() }) {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [script, ...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // A null code: ended by a signal.
+    const child = spawnPiped(process.execPath, [script, ...args], { cwd, windowsHide: true }, (code) => done(code ?? 2));
     for (const [from, to] of [[child.stdout, stdout], [child.stderr, stderr]]) from.setEncoding('utf8').on('data', (s) => to.write(s));
     child.on('error', (e) => fail(new PfError(`persona-source.mjs 를 실행하지 못함(${e.code})`, 2)));
-    child.on('close', (code) => done(code ?? 2)); // null: ended by a signal
   });
 }

@@ -7,6 +7,7 @@ import https from "node:https";
 import { dirname, resolve, win32 } from "node:path";
 import { EXCLUDE, Usage, git, lines, runDir, stamp } from "./me-git.mjs";
 import { removeFile } from "./remove-tree.mjs";
+import { spawnPiped } from "./spawn-piped.mjs";
 
 // ---- secrets --------------------------------------------------------------------------------------------------
 
@@ -134,7 +135,7 @@ export async function runLogged({ log, argv, cwd = process.cwd(), timeoutS = 300
   return new Promise((done) => {
     const state = { file, timeoutS, count: { n: 0 }, ended: false, timedOut: false, error: null, timer: null, grace: null, onSignal: null };
     const sinks = [lineSink(fd, state.count), lineSink(fd, state.count)];
-    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true });
+    const child = spawnPiped(cmd, args, { cwd, detached: process.platform !== "win32", windowsHide: true }, (code, signal) => finish(code, signal));
     const finish = closer(state, fd, sinks, child, done);
     state.onSignal = (sig) => { killTree(child.pid); finish(null, sig, "interrupted"); process.exit(130); };
     for (const s of SIGNALS) process.once(s, state.onSignal);
@@ -147,7 +148,6 @@ export async function runLogged({ log, argv, cwd = process.cwd(), timeoutS = 300
     child.stderr.setEncoding("utf8").on("data", (c) => sinks[1].push(c));
     child.on("error", (e) => { state.error = e.code || e.message; finish(null, null); });
     child.on("exit", (code, signal) => { state.grace = setTimeout(() => finish(code, signal, "orphan"), GRACE_MS); });
-    child.on("close", (code, signal) => finish(code, signal));
   });
 }
 
