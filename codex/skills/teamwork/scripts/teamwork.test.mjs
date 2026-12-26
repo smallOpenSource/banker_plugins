@@ -11,6 +11,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LIVE_LOCKS, withSlowPauses } from '../../../../scripts/test-fixtures/slow-pause.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '../../../..');
@@ -345,7 +346,7 @@ ptest('hooks.json 이 UTF-8 이 아니면(cp949) 바꾸지 않고 까닭과 6 �
   assert.ok(fs.readFileSync(file).equals(bytes));
 });
 
-// 지울 수 없는 낡은 잠금(일반 파일, 비지 않은 폴더)도 횟수 상한에서 이름 있는 실패로 끝난다 (예전에는 끝없이 돎)
+// 지울 수 없는 낡은 잠금(일반 파일, 비지 않은 폴더)도 5초 상한에서 이름 있는 실패로 끝난다 (예전에는 끝없이 돎)
 ptest('지울 수 없는 오래된 잠금이면 기다린 뒤 까닭과 6 으로 끝난다', () => {
   for (const [make, code] of [[(l) => fs.writeFileSync(l, 'x'), 'ENOTDIR'], [(l) => { fs.mkdirSync(l); fs.writeFileSync(path.join(l, 'f'), 'x'); }, 'ENOTEMPTY']]) {
     const h = home();
@@ -359,6 +360,22 @@ ptest('지울 수 없는 오래된 잠금이면 기다린 뒤 까닭과 6 으로
     assert.match(r.err, new RegExp(`낡은 잠금 .*hooks\\.json\\.lock 을 지우지 못해 고치지 않았습니다\\(${code}\\)\\. 다른 banker 나 teamwork 가 돌고 있지 않으면 직접 지우십시오`));
     assert.equal(fs.readFileSync(path.join(h, 'hooks.json'), 'utf8'), before);
     assert.ok(fs.existsSync(lock), '남의 잠금은 그대로');
+  }
+});
+
+// 25ms 쉬기가 훨씬 길어지는 느린 PC: 그래도 5초에 끝나고, 다른 실행이 쥔 잠금은 그대로다
+test('쉬기가 느려도 살아 있는 잠금은 그대로 두고 5초에 포기한다', () => {
+  for (const { name, age, wallMs } of LIVE_LOCKS) {
+    const file = path.join(fs.mkdtempSync(path.join(CWD, 'lock-')), 'hooks.json');
+    const lock = `${file}.lock`;
+    fs.mkdirSync(lock);
+    const at = new Date(Date.now() - age);
+    fs.utimesSync(lock, at, at);
+    let ran = false;
+    const r = withSlowPauses(500, () => engine.withHooksLock(file, () => { ran = true; }), wallMs);
+    assert.equal(r.error?.message, `${file} 의 잠금(${lock})을 얻지 못해 고치지 않았습니다.`, name);
+    assert.equal(r.waited, 5000, name);
+    assert.ok(!ran && fs.existsSync(lock), `${name}: 잠금은 남고 바꾼 것은 없음`);
   }
 });
 

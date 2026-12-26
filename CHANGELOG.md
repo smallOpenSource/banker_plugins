@@ -280,6 +280,7 @@
 - `audit-mock`: 서브앱 사이에서 값이 다른 열거형(`cancelled` 와 `canceled`)을 정당한 상수로 두던 것. 값을 하나씩 견줘 `enum-mismatch` 로 올린다.
 - `play-qa`: 결함이 없을 때 보고에 `실제 결함: 0건` 이라고 적는다.
 - Windows 의 Codex 가 스킬 파일의 한국어를 깨진 채 읽고도 다시 읽지 않고 진행하던 것. 모든 `SKILL.md` 의 영어 안내 줄이 이제, 이 파일의 한국어가 깨져 보이면 `-Encoding UTF8` 로 다시 읽으라는 말로 시작한다.
+- `banker setup --codex`, `in-korean`, Codex `teamwork`: 느린 PC 에서 다른 실행이 Codex 의 `hooks.json` 을 고치는 중일 때 5초를 넘겨 기다리다 그 실행의 잠금(`hooks.json.lock`)을 지우고 함께 고칠 수 있던 것. 이제 5초가 지나면 바꾸지 않고 까닭을 알린다. 이미 켠 `teamwork` 는 `on` 을 다시 실행하면 적용되고, Codex 가 그 훅의 신뢰를 한 번 다시 묻는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

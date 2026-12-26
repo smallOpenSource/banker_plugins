@@ -202,12 +202,15 @@ function saveHooks(p, doc) {
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // hooks.json 을 고치는 쪽(banker 와 Codex 전용 스킬 teamwork 의 엔진)이 함께 쓰는 잠금: hooks.json 옆의 폴더
-// hooks.json.lock. 10초 넘은 잠금은 죽은 쓰기로 보고 치우고, 5초 안에 못 얻으면 바꾸지 않는다(까닭을 돌려줌).
-// 치우지 못한 낡은 잠금(일반 파일, 비지 않은 폴더, 권한)도 기다림과 횟수에 들어, 끝없이 돌지 않고 그 까닭으로 끝난다.
+// hooks.json.lock. 기다리기 시작할 때 이미 10초 넘은 잠금은 죽은 쓰기로 보고 치우고, 5초 안에 못 얻으면 바꾸지 않는다
+// (까닭을 돌려줌). 5초는 횟수가 아니라 시계로 잰다: 쉬기가 길어지는 느린 PC 에서 기다림이 10초를 넘으면 살아 있는 잠금을
+// 치우게 된다. 치우지 못한 낡은 잠금(일반 파일, 비지 않은 폴더, 권한)도 이 5초에 들어, 끝없이 돌지 않고 그 까닭으로 끝난다.
 export function withHooksLock(file, fn, onBusy) {
   const lock = `${file}.lock`;
+  const since = Date.now();
+  const until = performance.now() + 5000;
   let stuck = '';
-  for (let i = 0; ; i++) {
+  for (;;) {
     try {
       fs.mkdirSync(lock);
       break;
@@ -215,8 +218,8 @@ export function withHooksLock(file, fn, onBusy) {
       // Codex 홈이 아직 없으면 다툴 파일도 없다. 그 밖에 잠금을 만들 수 없으면 바꾸지 않는다.
       if (e.code === 'ENOENT') return fn();
       if (e.code !== 'EEXIST') return onBusy(`잠금 ${lock} 을 확인하지 못함(${e.code})`);
-      if (i > 200) return onBusy(stuck ? `${file} 의 낡은 잠금 ${lock} 을 지우지 못함(${stuck}). 다른 banker 나 teamwork 가 돌고 있지 않으면 직접 지우십시오` : `${file} 의 잠금(${lock})을 얻지 못함`);
-      stuck = clearStale(lock);
+      if (performance.now() >= until) return onBusy(stuck ? `${file} 의 낡은 잠금 ${lock} 을 지우지 못함(${stuck}). 다른 banker 나 teamwork 가 돌고 있지 않으면 직접 지우십시오` : `${file} 의 잠금(${lock})을 얻지 못함`);
+      stuck = clearStale(lock, since);
       if (stuck !== '') pause(25);
     }
   }
@@ -227,11 +230,11 @@ export function withHooksLock(file, fn, onBusy) {
   }
 }
 
-// 낡은 잠금 치우기: 치웠거나 그사이 풀렸으면 ''(바로 다시 잡음), 10초가 안 된 잠금이면 null(기다림), 10초 넘었는데
+// 낡은 잠금 치우기: 치웠거나 그사이 풀렸으면 ''(바로 다시 잡음), since 에 10초가 안 된 잠금이면 null(기다림), 10초 넘었는데
 // 지우지 못했으면 그 오류 코드(기다림, 마지막에 까닭으로 알림).
-function clearStale(lock) {
+function clearStale(lock, since) {
   try {
-    if (Date.now() - fs.statSync(lock).mtimeMs <= 10000) return null;
+    if (since - fs.statSync(lock).mtimeMs <= 10000) return null;
     fs.rmdirSync(lock);
     return '';
   } catch (e) {
