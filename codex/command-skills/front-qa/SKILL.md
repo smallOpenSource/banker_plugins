@@ -31,16 +31,16 @@ description: "스펙 파일(기본 `docs/note.md`)을 바탕으로 프론트엔�
 
 1. **스펙 정독**: 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
-2. **`/ralplan --deliberate`**(Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다): Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
+2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
-3. **`/ralph --critic=critic`**: 새 feature 브랜치(현 HEAD off). 스테이지별:
+3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
-   - critic(opus) APPROVE까지 ITERATE.
+   - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
    - 로컬 커밋 + `scripts/parity-gate.sh:TEST_FLOOR` 실측 상향(같은 커밋). dead-code 제거 시 floor 하향도 정당(문서화).
    - 위험 스테이지(env·deps·build·CSS토큰·스키마)는 **전체 parity-gate** 실행.
-4. **홀리스틱 리뷰(Step7)**: critic(opus)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
+4. **홀리스틱 리뷰(Step7)**: critic(opus, 3단계와 같은 하위 에이전트를 새로 부름)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
 5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경.
 6. **regression(Step7.6)** + `/oh-my-claudecode:cancel`.
 
@@ -58,5 +58,19 @@ description: "스펙 파일(기본 `docs/note.md`)을 바탕으로 프론트엔�
 
 ## 완료 보고
 - 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다.
+## 완료 보고 전 관문
+
+아래가 하나라도 없으면 완료 보고를 쓰지 않고 그 단계로 돌아간다. 스펙이 작거나 시험이 모두 통과한 것은 건너뛸 까닭이 아니다.
+
+| 있어야 하는 것 | Claude Code | Codex | 없으면 |
+|---|---|---|---|
+| 계획 파일 | `.omc/plans/` 의 이번 계획 | `.omx/plans/` 의 이번 계획 | 2단계 |
+| 스테이지마다 critic 판정 | critic 하위 에이전트의 APPROVE | banker `ralph` 의 `RALPH COMPLETE` 줄 | 3단계 |
+| 홀리스틱 리뷰 판정과 충족표 | critic 하위 에이전트의 APPROVE | 같은 `ralph` 의 검토자 판정 | 4단계 |
+
+- 계획 파일은 폴더를 열어 실제로 있는지 확인한다.
+- 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 멈춘 단계와 오류를 적어 미완료로 보고한다.
+
 - 테스트 수 변화(기준 floor→최종)·각 스테이지 critic 판정·게이트 결과.
 - 미충족/수용-범위한정/후속분리 항목 정직 명시.
+- 스펙에 없지만 레퍼런스와 달랐던 것(정렬, 기본값, 빈 상태, 문구 등)과 맞춘 방법을 한 줄씩. 맞추지 않은 차이는 그 까닭을 적고, 차이가 없었으면 "없음" 으로 적는다.
