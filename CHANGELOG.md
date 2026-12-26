@@ -144,6 +144,8 @@
   - 한국어 Windows 에서 첫 결과를 찍다 죽던 것과, body 높이가 0 인 화면에서 죽던 것.
   - FAIL 이 있어도 종료 0 이던 것과, HTTP 오류 화면을 로드 통과로 알리던 것.
   - `favicon.ico` 의 404 를 앱 오류로 세던 것. 404 는 이제 주소를 함께 보인다.
+  - 눌러 보지 않은 버튼이나 열어 보지 않은 그림이 있어도 화면 전체를 통과로 적던 것. 이제 버튼, 링크, 입력, 그림의 목록을 먼저 뽑고, 결과를 적지 않은 항목이 남으면 통과가 아니라 종료 2 로 끝난다. 한 가지 색뿐인 그림을 알린다.
+  - canvas 가 둘 이상이면 실패로 알리던 것. 그림은 이제 `canvas.png` 대신 `image-<번호>.png` 로 하나씩 찍는다.
 - `arch-diagram`: 안내한 렌더 명령이 PNG 를 `output/architecture/output/architecture/` 에 만들던 것. graphviz 가 없으면 종료 0 인데 오류 글만 든 그림이 나온다는 것도 적었다.
 - `docs-setup`, `vertical-pptx-setup`: PlantUML 이나 LibreOffice 가 없어도 없다고 알리지 않던 확인 명령. `vertical-pptx-setup` 은 macOS, Windows 의 기본 자리도 찾는다.
 - `vertical-pptx`: pptxgenjs 나 python-pptx 가 없을 때의 안내가 다른 스킬(`docs-setup`)을 가리키던 것. 이제 `vertical-pptx-setup` 을 가리킨다.
