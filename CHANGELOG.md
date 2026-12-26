@@ -13,6 +13,11 @@
   - 네트워크 없이도 쓴다. 한국판에서 고른 3,000명(CC BY 4.0)이 스킬에 들어 있다. 다른 국가나 대상은 네트워크 되는 PC 에서 `export` 로 묶음을 만들어 `import` 한다.
   - 사내 미러는 `HF_ENDPOINT` 와 `PERSONA_SOURCE_ROWS_ENDPOINT` 로 지정한다. 한 번에 100 MB 까지 받고, 넘으면 같은 명령을 다시 실행해 이어받는다.
   - parquet 를 읽는 코드로 hyparquet 1.35.3(MIT)을 함께 넣었다.
+- 새 스킬 `codebase-video`: 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 영상 파일만 만든다. 저장소를 설명하는 스킬이 아니다. 유료 API, 웹 페이지, 소리, 화면 글자는 없다.
+  - 명령 하나(`references/cbv.mjs`)로 준비 확인, 시안, 검사, 시간 어림, 렌더, 굽기를 한다. Node 내장 모듈만 쓰고 새 의존성과 내려받기가 없다.
+  - Blender 4.5 이상 6.0 미만과 libx264 가 든 ffmpeg 4.4 이상이 필요하다. 없으면 종료 코드 3 과 설치 안내를 낸다. GPU 는 쓰지 않는다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Linux x64 다.
+  - 장면표, 시안, 어림한 렌더 시간을 보여 주고 확인받은 뒤에만 본 렌더를 한다. 본 렌더는 540초마다 멈추고, 다시 부르면 빠진 장만 그린다.
+- 라이선스 표기: `package.json` 과 Codex 플러그인의 `license` 가 `MIT` 에서 `MIT AND GPL-3.0-or-later` 로 바뀐다. Blender 의 파이썬 기능을 부르는 파일만 GPL-3.0-or-later 이고 나머지는 그대로 MIT 다. 파일의 목록은 README 의 라이선스 절에, 전문은 그 스킬 폴더의 `COPYING-GPL-3.0.md` 에 있다. 만든 영상과 그림에는 걸리지 않는다.
 - `single-mockup`
   - 만든 파일을 다른 페이지의 iframe `srcdoc` 에 넣어도 열린다. 0.35.0 으로 만든 여러 쪽 파일은 열리지 않을 수 있어 다시 빌드해야 한다. Firefox 는 첫 화면만 된다(아래 알려진 제한).
   - `build-single.mjs --external keep-links`: 바깥 사이트로 가는 링크(`a`, `area` 의 `http`, `https`)를 지우지 않고 남긴다. 그림이나 CSS 의 바깥 주소는 그대로 종료 1 이다.

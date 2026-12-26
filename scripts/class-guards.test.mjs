@@ -390,6 +390,9 @@ const PIPED_FOR = [
   ["opens the browser with stdio ignored", [
     "skills/theme-selection/scripts/gallery.mjs: spawn as a value: async",
   ]],
+  ["starts Blender or ffmpeg only, no node program, and gives it no stdin: measured inside the sandbox", [
+    "skills/codebase-video/references/common.mjs: cmd: async",
+  ]],
 ];
 const PIPED = new Set(PIPED_FOR.flatMap(([, calls]) => calls));
 

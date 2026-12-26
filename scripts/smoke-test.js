@@ -3,7 +3,7 @@
 /*
  * S6 verification harness (no network). Run: `node scripts/smoke-test.js`.
  * npm pack -> install the tarball into a TEMP prefix + TEMP HOME (npm's cache and logs in the TEMP folder too) -> dry-run setup for both
- * targets -> assert planned actions match the manifest (81 skills + 2 command prompts, AGENTS.md
+ * targets -> assert planned actions match the manifest (82 skills + 2 command prompts, AGENTS.md
  * untouched, no writes). Exits non-zero on any failed assertion.
  */
 const fs = require('fs');
@@ -95,7 +95,7 @@ try {
   // the dry-run prints the package-relative source with the OS separator (skills\x on Windows): match on /
   const codexOut = bankerRun(['setup', '--codex', '--scope', 'project', '--dry-run'], { cwd: home, env }).replace(/\\/g, '/');
   const copies = (codexOut.match(/\[dry-run\] copy skills\//g) || []).length;
-  ok(copies === 81, `codex dry-run plans 81 skill copies (got ${copies})`);
+  ok(copies === 82, `codex dry-run plans 82 skill copies (got ${copies})`);
   const codexOnlyNames = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.filter((s) => s.target === 'codex-only').map((s) => s.name);
   const coCopies = (codexOut.match(/\[dry-run\] copy codex\/skills\//g) || []).length;
@@ -360,8 +360,8 @@ try {
   bankerRun(['setup', '--codex', '--scope', 'user'], { cwd: home2, env: env2 });
   const instDir = path.join(home2, '.codex', 'skills');
   const installed = fs.readdirSync(instDir).filter((d) => d.startsWith('banker-') && d !== 'banker-STALE');
-  const wantSkills = 81 + 2 + codexOnlyNames.length;
-  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 81 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
+  const wantSkills = 82 + 2 + codexOnlyNames.length;
+  ok(installed.length === wantSkills, `real codex install has ${wantSkills} banker-* skills: 82 skills, 2 commands, ${codexOnlyNames.length} codex-only (got ${installed.length})`);
   ok(['banker-setup', 'banker-front-qa', 'banker-graceful-pause'].every((d) => installed.includes(d)),
      'the commands and the codex-only skills are installed as Codex skills');
   ok(!installed.includes('banker-ultraqa'), 'the real codex install has no banker-ultraqa (claude-only; Codex keeps OMX $ultraqa)');
@@ -820,6 +820,8 @@ try {
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
+    ...['cbv', 'common', 'docs', 'e2e', 'find-blender', 'media', 'parts', 'pour', 'run', 'test-kit']
+      .map((n) => path.join('skills', 'codebase-video', 'references', `${n}.test.mjs`)),
     path.join('skills', 'append_wiki', 'wiki.test.mjs'), path.join('scripts', 'test-fixtures', 'omc-wiki-cases.mjs'),
     path.join('scripts', 'test-fixtures', 'omc-wiki-5.8.4', 'golden.json'), path.join('scripts', 'test-fixtures', 'omc-wiki-5.29.1', 'golden.json'), path.join('scripts', 'gen-omc-wiki-golden.mjs'),
     path.join('skills', 'append_wiki', 'wiki-omx.test.mjs'), path.join('scripts', 'test-fixtures', 'omx-wiki-cases.mjs'),
@@ -855,6 +857,29 @@ try {
     ok(fs.existsSync(path.join(root, f)), `${f} exists in the repo (CI runs the suites from here, not the tarball)`);
     ok(!fs.existsSync(path.join(pkgRoot, f)), `${f} is NOT npm-packaged (files[] negation holds)`);
   }
+  // The Python files that call Blender are GPL-3.0-or-later, the rest is MIT. A file calls it by importing bpy, bmesh or
+  // mathutils, or a file here that does: those are the files with the SPDX line and the files the README names. The
+  // license text comes with each such skill in the npm package and the Codex install, and both package files say so.
+  const gplFiles = [];
+  for (const { name, supportingFiles } of mfAllSkills.filter((s) => s.target !== 'codex-only')) {
+    const py = (supportingFiles || []).filter((f) => f.endsWith('.py')).map((f) => {
+      const text = fs.readFileSync(path.join(root, 'skills', name, f), 'utf8');
+      return { f, spdx: /^# SPDX-License-Identifier: GPL-3\.0-or-later$/m.test(text), uses: [...text.matchAll(/^[ \t]*(?:import|from)[ \t]+(\w+)/gm)].map((m) => m[1]) };
+    });
+    const calls = new Set(['bpy', 'bmesh', 'mathutils']);
+    for (let before = 0; before !== calls.size;) {
+      before = calls.size;
+      py.filter((p) => p.uses.some((m) => calls.has(m))).forEach((p) => calls.add(path.basename(p.f, '.py')));
+    }
+    gplFiles.push(...py.filter((p) => p.spdx || p.uses.some((m) => calls.has(m))).map((p) => ({ ...p, name, uses: p.uses.some((m) => calls.has(m)) })));
+  }
+  const gplReadme = (fs.readFileSync(path.join(root, 'README.md'), 'utf8').split('**GPL-3.0-or-later 인 파일')[1] || '').split('\n**')[0];
+  const gplBad = gplFiles.filter((p) => !p.spdx || !p.uses || !(gplReadme.split(`- \`skills/${p.name}\``)[1] || '').split('\n- ')[0].includes(`\`${p.f}\``)).map((p) => `${p.name}/${p.f}`);
+  const gplText = [...new Set(gplFiles.map((p) => p.name))].filter((n) => ![path.join(pkgRoot, 'skills', n), path.join(instDir, `banker-${n}`)]
+    .every((d) => fs.existsSync(path.join(d, 'COPYING-GPL-3.0.md')) && fs.readFileSync(path.join(d, 'COPYING-GPL-3.0.md'), 'utf8').includes('GNU GENERAL PUBLIC LICENSE')));
+  const licenses = ['package.json', path.join('.codex-plugin', 'plugin.json')].map((f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')).license);
+  ok(gplFiles.length > 0 && gplBad.length === 0 && gplText.length === 0 && licenses.every((l) => l === 'MIT AND GPL-3.0-or-later'),
+     `the ${gplFiles.length} Python files that call Blender, the files marked GPL-3.0-or-later and the ones the README names are the same, with the license text in both installs (wrong: [${gplBad.join(', ')}]; no text: [${gplText.join(', ')}]; license: ${licenses.join(' | ')})`);
   const hooksJson = JSON.parse(fs.readFileSync(path.join(root, 'hooks', 'hooks.json'), 'utf8'));
   const declaredTimeouts = [];
   (function collectTimeouts(node) {

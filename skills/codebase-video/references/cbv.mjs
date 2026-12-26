@@ -1,0 +1,351 @@
+#!/usr/bin/env node
+// cbv.mjs - 코드로 지은 3차원 장면을 시안, 검사, 렌더, 굽기까지. 사용법은 --help
+// 표준 출력 마지막 줄은 JSON 한 줄. 끝 코드: 0 됨, 1 흠이나 장면 오류, 2 인자, 입력, 파일 오류, 3 프로그램 없음, 4 남음
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bakeAll, verify } from './bake.mjs';
+import { EXIT, GUIDE, ToolError, halt, needProgram, numbers, parseArgs, realPath, run, say, threadCount, writeJson } from './common.mjs';
+import { pickBlender } from './find-blender.mjs';
+import { bake, cropText, evenly, grab, inspect, sheet } from './media.mjs';
+import { CHANGED, DEFAULTS, HERE, blender, blenderOf, claim, dropFrames, fingerprint, frameDir, frameName, missingFrames, openProject, readState, standing, wholeFrames, writeState } from './project.mjs';
+
+const USAGE = `사용: node cbv.mjs <명령> [인자]
+  doctor [--smoke]                                   블렌더와 ffmpeg 확인. --smoke 는 작은 장면을 그리고 구워 검사함
+  init   --dir 폴더                                  영상 폴더의 틀을 만듦
+  still  --dir 폴더 [--shot 번호] [--count 6] [--at 0,1.5] [--zoom x,y,배율]   시안 모음 그림
+  check  --dir 폴더 [--shot 번호]                    겹친 면, 파고듦, 닿지 않음, 튐, 화면 밖
+  time   --dir 폴더                                  본 렌더 시간을 어림
+  render --dir 폴더 [--shot 번호] [--frames a-b] [--limit 540] [--fresh] [--keep]   빠진 장만 그림
+  bake   --dir 폴더 --out 파일.mp4 [--poster 초]     영상, 대표 그림, 모음 그림
+  verify 파일.mp4                                    완성 영상 검사
+  블렌더를 부르는 명령에는 [--threads 수]
+끝 코드: 0 됨, 1 흠이나 장면 오류, 2 인자나 입력이 틀림(파일을 읽거나 쓰지 못한 때도), 3 프로그램 없음, 4 그릴 장이 남음`;
+
+const clock = (sec) => (sec < 90 ? `${Math.ceil(sec)}초` : `${Math.round(sec / 60)}분`);
+
+// ---------- doctor, init ----------
+
+async function ffmpegFacts(program) {
+  const [v, enc] = [await run(program, ['-hide_banner', '-version']), await run(program, ['-hide_banner', '-encoders'])];
+  return { version: (v.out.match(/ffmpeg version (\S+)/) || [])[1], x264: /\blibx264\b/.test(enc.out) };
+}
+
+// 부품을 모두 쓰는 작은 장면을 본 절차 그대로 다룸: 검사, 그리기, 장 확인, 굽기, 장 꺼내기, 영상 검사
+async function smoke(threads, picked) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cbv-smoke-'));
+  try {
+    copyStarter(dir);
+    fs.copyFileSync(path.join(HERE, 'blender', 'smoke.py'), path.join(dir, 'shots', '01-main.py'));
+    writeJson(path.join(dir, 'video.json'), { ...DEFAULTS, size: [320, 180], samples: 4 });
+    const p = { ...openProject(dir), blender: picked };
+    const [shot] = p.shots;
+    const { faults } = await blender(p, shot, { do: 'check' }, { threads });
+    if (faults.length) throw new ToolError(EXIT.bad, '시험 장면이 검사에 걸림: ' + faults.map(faultLine).join(', '));
+    await blender(p, shot, { do: 'draw', frames: [0, 1], out: frameDir(p, shot) }, { threads });
+    const bad = missingFrames(2, await wholeFrames(p, shot));
+    if (bad.length) throw new ToolError(EXIT.bad, '블렌더가 그린 시험 장을 읽을 수 없음: ' + bad.map(frameName).join(', '));
+    await smokeVideo(p, shot, path.join(dir, 'smoke'));
+  } finally { await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5 }); }
+}
+async function smokeVideo(p, shot, stem) {
+  await sheet([path.join(frameDir(p, shot), frameName(1))], stem + '-still.png', cropText(p.video.size));
+  await bake(path.join(p.out, 'frames'), [shot.name], p.video, stem + '.mp4');
+  await grab(stem + '.mp4', [0, 1], stem + '-sheet.png', 160);
+  const { faults } = await inspect(stem + '.mp4', { frames: 2, cuts: [], size: p.video.size });
+  if (faults.length) throw new ToolError(EXIT.bad, '시험 영상에 흠: ' + faults.join(', '));
+}
+
+// 프로그램 하나를 봄. 없거나 맞지 않으면 까닭을 missing 에 적고 null
+async function look(missing, facts, work) {
+  try { return await work(); } catch (e) {
+    if (!(e instanceof ToolError) || e.code !== EXIT.missing) throw e;
+    missing.push(e.message);
+    Object.assign(facts, e.more);
+    return null;
+  }
+}
+
+async function doctor(o) {
+  const facts = { blender: null, ffmpeg: null, cores: os.cpus().length, threads: threadCount(o.threads), freeGB: null };
+  try { const s = fs.statfsSync(process.cwd()); facts.freeGB = Math.round(s.bavail * s.bsize / 1e9); } catch { /* Node 18.15 앞에는 없음 */ }
+  const missing = [];
+  const picked = await look(missing, facts, pickBlender);
+  if (picked) {
+    picked.notes.forEach(say);
+    Object.assign(facts, { blender: picked.program, blenderVersion: picked.version, testedVersion: picked.tested });
+  }
+  await look(missing, facts, async () => {
+    facts.ffmpeg = needProgram('ffmpeg');
+    const f = await ffmpegFacts(facts.ffmpeg);
+    facts.ffmpegVersion = f.version;
+    if (!f.x264) missing.push(`ffmpeg 에 libx264 가 없음(${facts.ffmpeg}). 설치 안내: ${GUIDE}`);
+  });
+  if (missing.length) throw new ToolError(EXIT.missing, missing.join('. '), facts);
+  if (o.smoke) await smoke(o.threads, picked);
+  say(`블렌더 ${facts.blenderVersion}, ffmpeg ${facts.ffmpegVersion}, 스레드 ${facts.threads}/${facts.cores}` + (o.smoke ? ', 시험 장면을 그리고 구움' : ''));
+  return { ...facts, smoke: Boolean(o.smoke) };
+}
+
+// 폴더를 통째로 복사함. Node 의 폴더 복사 함수는 Windows 의 일부 판에서 한글 경로를 잘못 읽어 쓰지 않음
+function copyTree(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of fs.readdirSync(from).filter((n) => n !== '__pycache__')) {
+    const [a, b] = [path.join(from, name), path.join(to, name)];
+    if (fs.statSync(a).isDirectory()) copyTree(a, b); else fs.copyFileSync(a, b);
+  }
+}
+function copyStarter(dir) {
+  copyTree(path.join(HERE, 'starter'), dir);
+  copyTree(path.join(HERE, 'kit'), path.join(dir, 'kit'));
+}
+
+function init(o) {
+  if (!o.dir) throw new ToolError(EXIT.input, '--dir 에 만들 폴더가 필요함');
+  const dir = path.resolve(o.dir);
+  const there = ['plan.md', 'video.json', 'shots', 'kit'].filter((n) => fs.existsSync(path.join(dir, n)));
+  if (there.length) throw new ToolError(EXIT.input, '이미 있어 덮지 않음: ' + there.join(', '));
+  fs.mkdirSync(dir, { recursive: true });
+  copyStarter(dir);
+  writeJson(path.join(dir, 'video.json'), DEFAULTS);
+  say('만듦: ' + dir);
+  return { dir };
+}
+
+// ---------- still, check ----------
+
+function stillFrames(o, total, fps) {
+  if (o.at) return [...new Set(numbers(o.at, '--at').map((t) => Math.min(total - 1, Math.round(t * fps))))];
+  return evenly(o.count || 6, total);
+}
+function readZoom(o) {
+  if (!o.zoom) return null;
+  const z = numbers(o.zoom, '--zoom');
+  if (z.length !== 3 || z[0] > 1 || z[1] > 1 || z[2] < 1) throw new ToolError(EXIT.input, '--zoom 은 x,y,배율. x 와 y 는 0~1(왼쪽 위가 0,0), 배율은 1 이상');
+  return z;
+}
+
+async function still(o) {
+  const p = openProject(o.dir, o.shot);
+  const zoom = readZoom(o);
+  const made = [];
+  for (const shot of p.shots) {
+    const { total } = await blender(p, shot, { do: 'count' }, o);
+    const frames = stillFrames(o, total, p.video.fps);
+    const dir = path.join(p.out, 'still', shot.name);
+    const scale = Math.round(Math.min(100, 57600 / Math.max(...p.video.size)) * (zoom ? zoom[2] : 1));
+    await blender(p, shot, { do: 'draw', frames, out: dir, scale, samples: Math.min(16, p.video.samples), zoom }, o);
+    const out = path.join(p.out, `still-${shot.name}${zoom ? '-zoom' : ''}.png`);
+    if (fs.existsSync(out)) fs.renameSync(out, out.replace(/\.png$/, '-prev.png'));
+    await sheet(frames.map((f) => path.join(dir, frameName(f))), out, zoom ? 'null' : cropText(p.video.size));
+    const at = frames.map((f) => Number((f / p.video.fps).toFixed(2)));
+    say(`${out}  (왼쪽 위부터 ${at.join(', ')}초)`);
+    made.push({ shot: shot.name, file: out, at });
+  }
+  return { sheets: made };
+}
+
+const faultLine = (f) => `${f.kind} ${f.what} ${f.value}${f.unit} (${f.at}초)`;
+
+async function check(o) {
+  const p = openProject(o.dir, o.shot);
+  const faults = [];
+  for (const shot of p.shots) {
+    const got = await blender(p, shot, { do: 'check' }, o);
+    got.faults.forEach((f) => { say(`${shot.name}: ${faultLine(f)}`); faults.push({ shot: shot.name, ...f }); });
+  }
+  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults });
+  say('걸린 것 없음');
+  return { faults };
+}
+
+// ---------- time, render ----------
+
+const HOW = '. 다시 그리려면 --fresh, 전에 그린 장을 그대로 쓰려면 --keep';
+const HOW_NEW = '. 크기나 초당 장 수가 달라 전에 그린 장은 쓸 수 없음. --fresh 로 다시 그림';
+
+// 장면마다 지문, 총 장 수, 그린 장의 상태
+async function survey(p, o) {
+  const { version } = await blenderOf(p);
+  const list = [];
+  for (const shot of p.shots) {
+    const print = fingerprint(p, shot, version);
+    const now = standing(p, shot, print);
+    const old = readState(p, shot);
+    const total = old && old.print === print ? old.total : (await blender(p, shot, { do: 'count' }, o)).total;
+    list.push({ shot, print, now, total });
+  }
+  return list;
+}
+
+// 전에 그린 장과 크기, 초당 장 수가 같은지. 다르면 이어 붙일 때 찌그러지거나 시각이 섞임
+function sameShape(p, shot) {
+  const old = readState(p, shot);
+  return Boolean(old) && String(old.size) === String(p.video.size) && old.fps === p.video.fps;
+}
+
+// 그린 장을 어떻게 할지 정함. 바뀐 장면이 있는데 고르지 않았거나 고른 것을 할 수 없으면 2
+function settle(p, list, o) {
+  const changed = list.filter((x) => x.now === 'changed').map((x) => x.shot);
+  const usable = changed.every((s) => sameShape(p, s));
+  const names = changed.map((s) => s.name);
+  if (names.length && !o.fresh && !(o.keep && usable)) throw new ToolError(EXIT.input, CHANGED + names.join(', ') + (usable ? HOW : HOW_NEW), { changed: names });
+  for (const x of list) {
+    dropFrames(p, x.shot, (n) => o.fresh || n >= x.total); // 줄인 장면에 --keep 을 쓰면 끝의 옛 장이 남으므로 함께 지움
+    writeState(p, x.shot, { print: x.print, total: x.total, size: p.video.size, fps: p.video.fps });
+  }
+}
+
+const drawInto = (p, x, frames, o, limit, onFrame) => blender(p, x.shot, { do: 'draw', frames, out: frameDir(p, x.shot), limit }, { ...o, onFrame });
+
+// 처음 장은 준비 시간이 섞여 길고, 가운데 장이 보통 속도에 가까움
+async function time(o) {
+  const p = openProject(o.dir);
+  const free = await claim(p);
+  try { return await probe(p, o); } finally { free(); }
+}
+async function probe(p, o) {
+  const list = await survey(p, o);
+  settle(p, list, o);
+  let left = 0;
+  for (const x of list) {
+    const need = missingFrames(x.total, await wholeFrames(p, x.shot));
+    if (!need.length) continue;
+    const picks = [...new Set([need[0], need[need.length >> 1], need[Math.floor(need.length * 0.85)]])];
+    const got = await drawInto(p, x, picks, o, 0);
+    const warm = got.frames.slice(1).map(([, s]) => s);
+    const each = warm.length ? warm.reduce((a, b) => a + b, 0) / warm.length : got.frames[0][1];
+    left += each * (need.length - picks.length);
+    say(`${x.shot.name}: ${x.total}장, 한 장 약 ${each.toFixed(1)}초`);
+  }
+  say(`남은 렌더 시간 약 ${clock(left)}`);
+  return { seconds: Math.round(left) };
+}
+
+function readRange(o, total) {
+  if (!o.frames) return null;
+  const m = o.frames.match(/^(\d+)(?:-(\d+))?$/);
+  const [a, b] = m ? [Number(m[1]), Number(m[2] || m[1])] : [1, 0];
+  if (!m || a > b || b >= total) throw new ToolError(EXIT.input, `--frames 는 a-b. 이 장면은 0-${total - 1}`);
+  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
+}
+
+function progress(done, all, t0) {
+  return (n, sec) => {
+    done.count += 1;
+    const left = (Date.now() - t0) / 1000 / done.count * (all - done.count);
+    say(`장 ${n} (${sec.toFixed(1)}초)  이번에 ${done.count}/${all}, 남은 시간 약 ${clock(left)}`);
+  };
+}
+
+async function render(o) {
+  if (o.frames && (o.shot === undefined || o.fresh)) throw new ToolError(EXIT.input, '--frames 는 --shot 과 함께 씀. 그린 장을 모두 지우고 다시 그리는 --fresh 와는 함께 쓰지 않음');
+  const t0 = Date.now(); // 표지를 기다리는 시간도 상한에 듦
+  const p = openProject(o.dir, o.shot);
+  const free = await claim(p);
+  try { return await drawAll(p, o, t0); } finally { free(); }
+}
+async function drawAll(p, o, t0) {
+  const list = await survey(p, o);
+  const ranges = list.map((x) => readRange(o, x.total));
+  settle(p, list, o);
+  const work = [];
+  for (const [i, x] of list.entries()) work.push({ x, need: ranges[i] || missingFrames(x.total, await wholeFrames(p, x.shot)), drawn: [] });
+  // 다시 그릴 옛 장을 먼저 지움. 남겨 두면 상한에 멈췄을 때 다 그린 것으로 셈
+  for (const { x, need } of work) dropFrames(p, x.shot, (n) => need.includes(n));
+  const stopped = await drawEach(p, work, o, t0);
+  const left = await countLeft(p, work);
+  if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left });
+  say('다 그림');
+  return { left };
+}
+
+// 장면을 차례로 그리고, 그린 장의 번호를 drawn 에 적음. 시간 상한에 걸려 멈췄으면 true
+// 부를 때마다 한 장은 그려 되풀이하면 끝나게 함. 다음 장면은 앞에서 잰 준비 시간과 한 장이 남은 시간에 들 때만 시작함
+async function drawEach(p, work, o, t0) {
+  const limit = o.limit === undefined ? 540 : o.limit;
+  const report = progress({ count: 0 }, work.reduce((s, w) => s + w.need.length, 0), Date.now());
+  let cost = 0;
+  for (const w of work.filter((x) => x.need.length)) {
+    const rest = limit - (Date.now() - t0) / 1000;
+    if (limit && cost && rest < cost) return true;
+    const began = Date.now();
+    let ready = 0;
+    const onFrame = (n, sec, { frames }) => {
+      if (frames.length === 1) ready = (Date.now() - began) / 1000 - sec;
+      cost = Math.max(cost, ready + sec);
+      report(n, sec);
+    };
+    const got = await drawInto(p, w.x, w.need, o, limit && Math.max(rest, 0.01), onFrame); // 0 은 상한 없음
+    w.drawn = got.frames.map(([n]) => n);
+    if (got.stopped) return true;
+  }
+  return false;
+}
+
+// 남은 장 수. 방금 그린 장이 깨져 있으면 다시 불러도 끝나지 않으므로 오류로 멈춤
+async function countLeft(p, work) {
+  let left = 0;
+  for (const { x, drawn } of work) {
+    const miss = missingFrames(x.total, await wholeFrames(p, x.shot));
+    const bad = miss.filter((n) => drawn.includes(n));
+    if (bad.length) throw new ToolError(EXIT.bad, `${x.shot.name}: 방금 그린 장이 깨져 있음: ${bad.slice(0, 5).join(', ')}. 디스크의 빈 자리를 확인`, { broken: bad });
+    left += miss.length;
+  }
+  return left;
+}
+
+// ---------- 진입 ----------
+
+const DRAW = { '--dir': 'text', '--shot': 'text', '--threads': 'number' };
+export const COMMANDS = {
+  doctor: [doctor, { '--smoke': 'bool', '--threads': 'number' }],
+  init: [init, { '--dir': 'text' }],
+  still: [still, { ...DRAW, '--count': 'number', '--at': 'text', '--zoom': 'text' }],
+  check: [check, DRAW],
+  time: [time, { '--dir': 'text', '--fresh': 'bool', '--keep': 'bool', '--threads': 'number' }],
+  render: [render, { ...DRAW, '--frames': 'text', '--limit': 'number', '--fresh': 'bool', '--keep': 'bool' }],
+  bake: [bakeAll, { '--dir': 'text', '--out': 'text', '--poster': 'number' }],
+  verify: [verify, {}],
+};
+
+// 파일 오류도 스택 대신 까닭과 끝 코드로 알림. 샌드박스는 쓰지 못하는 자리를 없는 자리로도 알림. 그 밖의 오류는 도구의 잘못이라 그대로 냄
+function told(e) {
+  if (e instanceof ToolError) return e;
+  if (e.errno === undefined) throw e;
+  return new ToolError(EXIT.input, '파일을 읽거나 쓰지 못함: ' + e.message);
+}
+
+export async function main(argv) {
+  const [name, ...rest] = argv;
+  if (!name || name === '--help') { say(USAGE); return name ? EXIT.ok : EXIT.input; }
+  const base = { tool: 'cbv', command: name };
+  // 사용자의 멈춤. 그린 장은 남으므로 그리는 명령은 4
+  const stop = () => halt(new ToolError(['render', 'time'].includes(name) ? EXIT.left : EXIT.bad, '멈춤 신호를 받음', { halted: true }));
+  process.on('SIGINT', stop).on('SIGTERM', stop);
+  try {
+    if (!COMMANDS[name]) throw new ToolError(EXIT.input, '모르는 명령: ' + name + '\n' + USAGE);
+    const [work, spec] = COMMANDS[name];
+    const o = parseArgs(rest, spec);
+    if (o.rest.length > (name === 'verify' ? 1 : 0)) throw new ToolError(EXIT.input, '모르는 인자: ' + o.rest.join(' '));
+    say(JSON.stringify({ ...base, ok: true, exit: 0, ...(await work(o)) }));
+    return EXIT.ok;
+  } catch (error) {
+    const e = told(error);
+    process.stderr.write(`cbv ${name}: ${e.message}\n`);
+    say(JSON.stringify({ ...base, ok: false, exit: e.code, error: e.message.split('\n')[0], ...e.more }));
+    return e.code;
+  } finally { process.removeListener('SIGINT', stop).removeListener('SIGTERM', stop); }
+}
+
+// realpath 가 읽지 못하는 경로는 resolve 로 견줌. false 로 답하면 아무 일도 안 하고 끝 코드 0 이 됨
+function invokedDirectly() {
+  return Boolean(process.argv[1]) && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url));
+}
+
+if (invokedDirectly()) {
+  // 출력을 받던 쪽이 먼저 닫혀도(head 따위) 하던 일은 끝까지 함
+  process.stdout.on('error', (e) => { if (e.code !== 'EPIPE') throw e; });
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+}

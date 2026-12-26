@@ -49,6 +49,7 @@ const CASES = {
   "skills/append_wiki/wiki.mjs": {},
   "skills/build-testbox/scripts/browser-cell.mjs": {},
   "skills/build-testbox/scripts/testbox.mjs": {},
+  "skills/codebase-video/references/cbv.mjs": {},
   "skills/git-init/scripts/git-init.mjs": {},
   "skills/git-init/scripts/payload-scan.mjs": {},
   "skills/humanizer/scripts/apply-fix.mjs": {},

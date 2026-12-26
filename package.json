@@ -56,6 +56,6 @@
     "url": "git+https://github.com/smallOpenSource/banker_plugins.git"
   },
   "homepage": "https://github.com/smallOpenSource/banker_plugins#readme",
-  "license": "MIT",
+  "license": "MIT AND GPL-3.0-or-later",
   "author": "smallOpenSource"
 }
