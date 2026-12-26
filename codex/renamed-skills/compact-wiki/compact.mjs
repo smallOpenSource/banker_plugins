@@ -28,8 +28,10 @@ const EMPTY = new Set(["이다", "이며", "이고", "한다", "하며", "하고
 const PARTICLE = /^(.)[은는이가을를의에로와과도]$/u;
 // A number and the unit written onto it are one word: "4개" is not "4시간".
 const WORD = /\d+(?:\.\d+)*(?:(?![은는이가을를의에로와과도])[\uac00-\ud7a3])?|[a-z0-9_]+|[\uac00-\ud7a3]+|\p{L}+/gu;
-// What stands before the words of a line: a quote mark, a list mark or number, a checkbox.
-const LEAD = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
+// What stands before the words of a line: a quote mark, a list mark or number, a checkbox. "2025. " and "12. 27. " open a date, not a list.
+const LEAD = /^[\s>]*(?:[-*+]\s+|(?!\d{1,2}\.\s+\d{1,2}\.(?!\d))\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/;
+// Where a sentence ends. Not inside or right after a date: cut there, "2025. 12. 27. 회의" would pass once each number stands anywhere.
+const SENTENCE_END = /(?<=[.!?。])(?<!\d\.(?=\s+\d{1,2}\.))(?<!\d\.\s+\d{1,2}\.|\d{4}\.\d{1,2}\.\d{1,2}\.)\s+/u;
 const LINK_LABEL = /^(?:관련|참고|같이 보기|see also|related|links?)?$/;
 
 const fail = (why) => { throw new Error(why); };
@@ -75,9 +77,9 @@ function pagesOf(dir, without = new Set()) {
 /** The sentences of a page: { page, text (as written), key (plain), prose }. A line that only holds links has none. */
 function sentences(page) {
   return page.lines.flatMap(({ text, prose }) => {
-    if ((/\[\[/.test(text) && LINK_LABEL.test(plain(text).replace(/[\s·,|:]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
+    if ((/\[\[/.test(text) && LINK_LABEL.test(plain(text.replace(WIKILINK, " ")).replace(/[\s·,|:]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
     // The list number goes first: split with it, "1. 문을 연다." would be the two sentences "1." and "문을 연다."
-    return (prose ? text.replace(LEAD, "").split(/(?<=[.!?。])\s+/u) : [text]).map((s) => ({ page: page.name, text: s.trim(), key: plain(s), prose })).filter((s) => wordsOf(s.key).length);
+    return (prose ? text.replace(LEAD, "").split(SENTENCE_END) : [text]).map((s) => ({ page: page.name, text: s.trim(), key: plain(s), prose })).filter((s) => wordsOf(s.key).length);
   });
 }
 

@@ -116,6 +116,37 @@ test("a related line with several links, as obsidizer writes it, is no sentence 
   assert.doesNotMatch(r.out, /말이 바뀐 문장/);
 });
 
+test("a related line whose links carry display text is no sentence, while words beside a link are", () => {
+  const p = project({ "a.md": page("A", `${LUNCH}\n\n관련: [[b|총무 안내]] · [[c]]`), "b.md": page("B", KEY), "c.md": page("C", "[[a|식당]] 옆에 등불이 있다.") });
+  p.put("a.md", page("A", LUNCH));
+  const r = p.check();
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /말이 바뀐 문장/);
+  p.put("c.md", page("C", "창고는 비어 있다."));
+  assert.match(p.check().out, /빠진 것 1개[^\n]*\n {2}\[\w{8}\] c\.md: \[\[a\|식당\]\] 옆에 등불이 있다\./);
+});
+
+test("a date that opens a line is no list number: a changed year or a dropped line is lost, though the year stands elsewhere", () => {
+  // The other lines hold every single number of the dates, so only the whole date can tell.
+  const rest = "2023. 1. 3. 창을 닦았다.\n11. 27. 등불을 껐다.\n2024. 2. 5. 문을 닫았다.";
+  for (const [was, now] of [["2025. 12. 27. 문을 고쳤다.", "2024. 12. 27. 문을 고쳤다."], ["2025. 12. 27.", "2024. 12. 27."], ["- 2025. 12. 27. 문을 고쳤다.", "- 2024. 12. 27. 문을 고쳤다."], ["- 2025. 12. 27.", "- 2024. 12. 27."], ["> 1. 2025. 12. 27. 문을 고쳤다.", "> 1. 2024. 12. 27. 문을 고쳤다."], ["2025.12.27. 문을 고쳤다.", "2024.12.27. 문을 고쳤다."], ["2025.12.27.", "2024.12.27."], ["2025. 12.27. 문을 고쳤다.", "2024. 12.27. 문을 고쳤다."], ["25. 12. 27. 문을 고쳤다.", "24. 12. 27. 문을 고쳤다."], ["12. 27. 문을 고쳤다.", "11. 27. 문을 고쳤다."], ["12. 27.(토) 문을 고쳤다.", "11. 27.(토) 문을 고쳤다."], ["12. 27.", "11. 27."]]) {
+    const p = project({ "a.md": page("A", `${was}\n${now}\n${rest}`) });
+    assert.equal(p.check().code, 0, was);
+    p.put("a.md", page("A", `${now}\n${rest}`));
+    const r = p.check();
+    assert.equal(r.code, 1, `${was}\n${r.out}`);
+    assert.match(r.out, /빠진 것 1개/, was);
+  }
+});
+
+test("a dated heading with another year is gone, and a renumbered list is not", () => {
+  const p = project({ "a.md": page("A", `## 2025. 12. 27. 회의\n\n## 2024. 12. 27. 회의\n\n1. ${LUNCH}\n2. 2.5배로 늘린다.`) });
+  p.put("a.md", page("A", `## 2024. 12. 27. 회의\n\n3. ${LUNCH}\n4. 2.5배로 늘린다.`));
+  const r = p.check();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /없어진 제목 1개[^\n]*\n {2}a\.md: 2025\. 12\. 27\. 회의\n/);
+});
+
 test("a heading that is gone is listed for reading, and does not change the exit code", () => {
   const p = project({ "a.md": page("A", `## 2판 결정, 3월 4일\n\n${LUNCH}\n\n## 경위\n\n${KEY}`) });
   p.put("a.md", page("A", `## 경위\n\n${LUNCH}\n${KEY}`));

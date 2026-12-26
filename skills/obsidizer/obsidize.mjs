@@ -230,9 +230,9 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Obsidian's link target: everything before the first `#` (heading/block anchor) or `|`
- * (display text). `[[a#S]]` and `[[a|A]]` carry the same graph edge as `[[a]]`.
+ * (display text). `[[a#S]]`, `[[a|A]]` and `[[a.md]]` carry the same graph edge as `[[a]]`.
  */
-const linkTarget = (inner) => inner.split(/[#|]/)[0].trim();
+const linkTarget = (inner) => inner.split(/[#|]/)[0].trim().replace(/\.md$/, '');
 
 /**
  * Body wikilinks that resolve to a page on disk, as `<basename>.md`.
@@ -611,8 +611,9 @@ export function findLinkWork(model) {
     const { prose, code } = splitCode(page.fm.body);
     const inners = [...prose.matchAll(WIKILINK)].map(([, inner]) => inner);
     const targets = inners.map(linkTarget).filter(Boolean);
-    // wiki_ingest stores [[seat-map.png]] in links[] as "seat-map-png.md": the same attachment, not a second link.
-    const stored = new Set(inners.filter((i) => attached(linkTarget(i))).map((i) => norm(i).slice(0, 64)));
+    // wiki_ingest stores [[seat-map.png]] in links[] as "seat-map-png.md", and [[rota.md]] as "rota-md.md": the same target, not a second link.
+    const spelledOut = (i) => /^[^#|]*\.md\s*(?:[#|]|$)/.test(i) && model.basenames.has(`${linkTarget(i)}.md`);
+    const stored = new Set(inners.filter((i) => attached(linkTarget(i)) || spelledOut(i)).map((i) => norm(i).slice(0, 64)));
     const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''))
       .filter((l) => !attached(l) && !stored.has(l.replace(/-[0-9a-f]{16}$/, '')) && !code.includes(`[[${l}`));
     const all = new Set([...targets.filter((t) => !attached(t)), ...listed]);
