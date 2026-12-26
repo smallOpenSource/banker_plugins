@@ -119,7 +119,7 @@ test("the page links only files the run folder holds; a folder, a missing file o
   const { dir } = initRun({ base: "runs", cwd: fresh(), rand: "bbbb" });
   writeFileSync(join(dir, "02-spec.md"), "# spec\n");
   mkdirSync(join(dir, "mock", "expected"), { recursive: true });
-  appendEvent(dir, { stage: "plan", status: "done", artifacts: [{ label: "명세", path: "02-spec.md" }, { label: "기대 출력", path: "mock/expected" }],
+  appendEvent(dir, { stage: "plan", status: "note", artifacts: [{ label: "명세", path: "02-spec.md" }, { label: "기대 출력", path: "mock/expected" }],
     checklist: [{ item: "AC-10 해석", ref: "02-spec.md AC-10" }, { item: "명세 확인", ref: "02-spec.md" }] });
   appendEvent(dir, { stage: "qa", status: "note", tests: [{ where: "local", os: "linux", status: "pass", log: "qa/gone.txt" }] });
   // A new run folder counts its judges (chain-ledger --agents), so the pass carries the default three.

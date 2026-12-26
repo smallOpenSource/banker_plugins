@@ -10,9 +10,21 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 # ultra-init — 자율 풀사이클 오케스트레이터 (Autonomous Full-Cycle Orchestrator)
 
 ## 시작 (Start here)
-Once this skill is invoked, run its phases in order even when the work looks small. Do not switch to another skill or go straight to editing files.
+Once this skill is invoked, run its phases in order even when the work looks small. Do not switch to another skill or go straight to editing files. The user accepted the cost by choosing this command: "too small for consensus, ralph or ralph-qa" is no reason to leave one out. Writing the plan yourself, coding without `ralph`, or running the tests yourself in place of `ralph-qa` is a skipped phase.
 1. First action: Phase 0. Read the brief and the flags, then run the tool check for this runtime (`omc ralph verify --help` on Claude Code, `omx --version` on Codex).
-2. Then Phase 1. No product file changes before Phase 2.
+2. Before Phase 1, put the five rows below on the task list, one item each, with the evidence in the item's text (Claude Code `TaskCreate`, or `TodoWrite` where it is missing; Codex `update_plan`).
+
+   | Item | Call | Evidence that closes it |
+   |---|---|---|
+   | Phase 1 plan | `ralplan` | the plan file, and an approval from an Architect and from a Critic, each a sub-agent spawned in this run |
+   | Before Phase 2 baseline | `gate-evidence.mjs` `init`, `run --iter 0` | an iteration-0 record per dimension in `<g>/evidence.md` (or its `not-a-git-tree` stop) |
+   | Phase 2 build | `ralph` | Claude Code: this session's `prd.json` with every story `passes: true`. Codex: the `RALPH COMPLETE` line |
+   | Phase 3 QA | `ralph-qa` | its `판정:` line, given by 3 or more reviewer sub-agents |
+   | Phase 4 complete | `cancel`, the summary | the QA block copied from ralph-qa's report |
+
+3. Before you start an item, look at the evidence of the item above it. If it is not there, do that item now; do not start the next one. No product file changes before `ralph` has been called in Phase 2.
+4. ralplan ends by marking the plan `pending approval` and stopping. That ends Phase 1, not the run: in the same turn go on to the baseline (`--gated` alone waits for the user here).
+5. If you end with any item left out, the first line of the final message is `STOPPED(<item> 건너뜀)`. Do not write it up as finished.
 
 ## 한 줄 요약
 거친 브리프 하나를 받아 **계획 → 영속 실행 → QA**까지 멈추지 않고 끝내는, OMC 스킬을 묶은 단일 진입점.
@@ -66,7 +78,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 - **Codex 의 계획과 상태 경로.** 이 문서의 `.omc/plans/`, `.omc/state/sessions/<id>/prd.json` 은 Claude Code(OMC) 경로다. Codex 에서는 OMX 경로를 쓴다: 계획은 `.omx/plans/`(ralplan 이 쓰는 `prd-*.md`, `test-spec-*.md`), ralph 의 진행 기록은 저장소 밖 게이트 폴더의 `ralph.md`(banker `ralph` 의 `ralph-state.mjs`). Codex 에서 `.omc/` 아래에 계획을 쓰지 않는다.
 
 ### Phase 1 — PLAN: ralplan --deliberate (합의 계획)
-- Invoke `Skill("oh-my-claudecode:ralplan")` with `--deliberate <brief>` in **non-interactive** mode (so it produces the consensus-approved plan, marks it `pending approval`, and **stops without launching team/ralph itself** — ultra-init controls the hand-off).
+- Invoke `Skill("oh-my-claudecode:ralplan")` with `--deliberate <brief>` (`--short`: the brief alone, which drops the deliberate items but not the Architect and Critic sub-agents) in **non-interactive** mode (so it produces the consensus-approved plan, marks it `pending approval`, and **stops without launching team/ralph itself** — ultra-init controls the hand-off).
 - **Codex without `agent_type` in `spawn_agent`:** do not call OMX's `$ralplan`. Plan by `<RQ>/codex-plan.md` (Phase 0), with its `--deliberate` items unless `--short` was passed, and go on with the plan it leaves in `.omx/plans/`. Do the same when OMX's `$ralplan` ends in a runtime error before any reviewer verdict (Phase 0). The Phase 4 summary carries the one line it asks for.
 - **Codex: plan only.** OMX 0.21's `$ralplan` ends by moving on to `$ultragoal`. Tell it to write the plan and stop there: no `$ultragoal`, `$ralph`, `$team` or implementation. Phase 2 is banker's `ralph`.
 - ralplan runs **Planner → Architect → Critic** to consensus (max 5 iterations), and in deliberate mode adds a **pre-mortem (3 scenarios) + expanded test plan (unit/integration/e2e/observability)**.
@@ -99,7 +111,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 
 ### Phase 4 — COMPLETE (완료 / 정리)
 - `Skill("oh-my-claudecode:cancel")` → clear ralph / mode state cleanly (don't leave stale state files). On Codex banker's `ralph` sets no OMX mode: there is nothing to cancel for it.
-- Emit a **concise, evidence-backed summary**: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
+- Emit a **concise, evidence-backed summary**. Its first line is `완료` only when every item of the task list has its evidence, else `STOPPED(<item> 건너뜀)`. Then: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
 - **QA block:** copied character for character from ralph-qa's report; a sentence such as "QA approved, all tests passed" does not replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
   ```
   <ralph-qa's gate block, every line from 게이트(관측): on>

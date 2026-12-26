@@ -74,7 +74,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ### 2. 시나리오
 
-[scenario.md](references/scenario.md) 를 읽고 조각 표를 쓴다. 조각마다 역할, 초, 구도, 카메라 움직임 하나, 동작 하나, 소리, 화면 글자를 적는다. 표는 영상 폴더의 `scenario.md` 에 남긴다. 사용자에게 보이고 확인을 받은 뒤에 글을 쓴다.
+[scenario.md](references/scenario.md) 를 읽고 조각 표를 쓴다. 조각마다 역할, 초, 구도, 카메라 움직임 하나, 동작 하나, 소리, 화면 글자를 적는다. 표를 먼저 영상 폴더의 `scenario.md` 에 저장하고, 저장한 표를 사용자에게 보인다(폴더가 없으면 `init` 부터). 고칠 점이 나오면 파일을 고쳐 다시 보인다. 확인을 받은 뒤에 글을 쓴다.
 
 ### 3. 보낼 내용
 
