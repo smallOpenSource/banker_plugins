@@ -61,8 +61,12 @@ async function copy() {
   see('클립보드의 글이 같음', got === want, `${got.length}/${want.length}`);
 }
 
+// safaridriver 는 숨은(hidden) 파일 칸에 넣으면 오류 없이 change 를 내지 않음(Safari 27.2, macOS 15 러너). 넣는 동안만 보이게 함. 사람은 '파일 고르기' 단추로 고름
 async function upload(id, file) {
+  await js(`const n = document.querySelector('#${id} input[type=file]'); n.hidden = false; window.changed = 0; n.addEventListener('change', () => { window.changed += 1; });`);
   await at('POST', `/element/${await find(`#${id} input[type=file]`)}/value`, { text: file });
+  console.log(`${id}: change ${await until('return window.changed', 3)}번`);
+  await js(`document.querySelector('#${id} input[type=file]').hidden = true;`);
   const state = await until(`const t = document.querySelector('#${id} .state').textContent; return t === '1판 올림' && t`);
   return see(`올리기 ${path.basename(file)}`, state, await js(`return document.querySelector('#${id} .state').textContent + ' ' + document.querySelector('#${id} .told').textContent`));
 }

@@ -14,8 +14,8 @@ PW=1.64.1; HF=0.8.216
 die() { echo "PROVISION-FAIL $*" >&2; exit 1; }
 note() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a "$MAC_OUT/tools.tsv"; }
 give() { echo "$1=$2" >> "${GITHUB_ENV:?}"; }
-fetch() { # 주소 sha256 파일
-  curl --fail --location --silent --show-error --retry 3 --retry-all-errors --max-time 1500 --output "$3" "$1"
+fetch() { # 주소 sha256 파일. 429 의 Retry-After 가 길면 45분을 다 쓰므로 다시 하기는 10분까지만
+  curl --fail --location --silent --show-error --retry 3 --retry-all-errors --retry-max-time 600 --max-time 1500 --output "$3" "$1"
   echo "$2  $3" | shasum -a 256 -c -
 }
 limited() { local s=$1; shift; perl -e 'alarm shift; exec @ARGV or die' "$s" "$@"; }
