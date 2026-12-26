@@ -11,7 +11,21 @@ import { detectEngines, imageState, selectEngine } from "./containers.mjs";
 import { nodeNeeded } from "./playwright-node.mjs";
 import { firstLine } from "./proc.mjs";
 
-export const hostInfo = () => ({ platform: process.platform, arch: process.arch, release: release(), node: process.version });
+const EL_IDS = ["rhel", "centos", "rocky", "almalinux", "ol"];
+
+// { os, el8 } from the text of /etc/os-release. el8: Rocky 8, RHEL 8 and the like, whose glibc (2.28) is too old for
+// the WebKit build Playwright downloads. os is the name to show, null when the text names none.
+export function parseOsRelease(text) {
+  const get = (key) => (new RegExp(`^${key}=(["']?)(.*)\\1\\s*$`, "m").exec(text) || [])[2] || "";
+  const ids = `${get("ID")} ${get("ID_LIKE")}`.split(/\s+/);
+  return { os: get("PRETTY_NAME") || null, el8: /^8(\.|$)/.test(get("VERSION_ID")) && ids.some((id) => EL_IDS.includes(id)) };
+}
+
+function osRelease() {
+  try { return process.platform === "linux" ? readFileSync("/etc/os-release", "utf8") : ""; } catch { return ""; }
+}
+
+export const hostInfo = () => ({ platform: process.platform, arch: process.arch, release: release(), node: process.version, ...parseOsRelease(osRelease()) });
 
 function resolveFrom(base) {
   try { return createRequire(join(base, "noop.js")).resolve("playwright"); } catch { return null; }
@@ -140,7 +154,7 @@ function playwrightLine(p) {
 }
 
 export function renderDetect(d) {
-  const lines = [`호스트: ${d.host.platform} ${d.host.arch}`, playwrightLine(d.playwright)];
+  const lines = [`호스트: ${d.host.platform} ${d.host.arch}${d.host.os ? `, ${d.host.os}` : ""}`, playwrightLine(d.playwright)];
   for (const name of BROWSERS) lines.push(browserLine(name, d.browsers[name]));
   const emu = d.engines.docker.present && d.engines.docker.podmanEmulation ? ", docker 는 podman 에뮬레이션" : "";
   lines.push(`엔진: ${d.engine ? `${d.engine.name}${emu}` : "없음"}`);

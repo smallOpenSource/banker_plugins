@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { BROWSERS, DEFAULT_IMAGES, imageFor } from "./args.mjs";
 import { probeBrowser } from "./browser-cell.mjs";
 import { detectEngines, imageState, selectEngine } from "./containers.mjs";
-import { loadPlaywright, playwrightImage } from "./detect.mjs";
+import { hostInfo, loadPlaywright, playwrightImage } from "./detect.mjs";
 import { firstLine, runProc } from "./proc.mjs";
 
 export const NET_TIMEOUT_MS = 15000;
@@ -58,13 +58,18 @@ async function defaultItems(o, engine, pw) {
   return items;
 }
 
+const EL8_WEBKIT = "이 호스트(EL8)에서는 받아도 OS 라이브러리(glibc)가 모자라 돌지 않음. 대신 setup --playwright-image(약 2GB)를 받고 run 에 --browser-in-container 를 줌";
+
+// On an EL8 host the webkit item says that getting it does not make its cells run, and what does.
+export const withNotes = (items, el8) => items.map((it) => (el8 && it.kind === "browser" && it.key === "webkit" ? { ...it, note: EL8_WEBKIT } : it));
+
 export async function planSetup(o) {
   const loaded = await loadPlaywright(o.fromProject, o.playwrightDir);
   const named = Boolean(o.setupImages || o.playwrightImage || o.browsersGiven);
   const images = !named || o.setupImages || o.playwrightImage;   // browsers alone need no engine
   const engine = images ? selectEngine(o.engine, await detectEngines()) : null;
   const items = named ? itemsFromArgs(o, loaded.info && loaded.info.version) : await defaultItems(o, engine, loaded.pw);
-  return { items, engine, loaded };
+  return { items: withNotes(items, hostInfo().el8), engine, loaded };
 }
 
 const label = (it) => (it.kind === "image" ? `이미지 ${it.key}: ${it.image || "(Playwright 판을 모름)"}` : `브라우저 ${it.key}`);
@@ -72,7 +77,7 @@ const label = (it) => (it.kind === "image" ? `이미지 ${it.key}: ${it.image ||
 export function renderPlan(items) {
   if (!items.length) return "받을 것 없음\n";
   const lines = ["받을 것(--yes 를 주면 받음):"];
-  for (const it of items) lines.push(`- ${label(it)}, ${SIZES[it.key] || "크기 모름"}`);
+  for (const it of items) lines.push(`- ${label(it)}, ${SIZES[it.key] || "크기 모름"}${it.note ? `. ${it.note}` : ""}`);
   lines.push("받으려면 확인을 받은 뒤 같은 인자에 --yes 를 붙여 다시 실행");
   return `${lines.join("\n")}\n`;
 }

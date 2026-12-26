@@ -121,6 +121,7 @@
   - 이미지가 없으면 요청한 Rocky 칸을 빼고 브라우저만 돌려, 그 칸이 결과에 남지 않을 수 있던 것. 스킬에 순서를 적었다. 요청한 칸은 준비물이 없어도 모두 한 번에 돌리고, 못 돈 칸은 미검증과 사유로 남는다. 보고는 `pass`, `fail`, `unverified` 의 수로 시작한다.
   - 컨테이너를 쓰지 않는 실행(`--os none`)과 브라우저만 받는 `setup` 이 docker, podman 을 기다리던 것.
   - 시간 초과나 중단으로 끝나면 브라우저 프로필 폴더가 남던 것.
+  - Rocky 8, RHEL 8 계열 호스트에서 webkit 을 받으면 Safari 칸이 돈다고 안내하던 것. 받아도 OS 라이브러리가 모자라 돌지 않는다. 이제 `setup` 의 계획과 `run` 의 안내가 Playwright 공식 이미지(약 2GB)와 `--browser-in-container` 를 가리키고, `detect` 는 배포판 이름과 판을 보인다.
 - `3d-intro-build`, `build-testbox`, `ultra-chain`: Windows 에서 전역 Playwright 를 찾을 때 홈 폴더에 있는 `npm.cmd` 를 먼저 실행하던 것.
 - `single-mockup`, `3d-intro-build`, `ultra-chain`, `build-testbox`: playwright 가 요구하는 판보다 낮은 Node 로 돌리면 보고 없이 종료 1 로 끝나던 것(playwright 1.64 는 Node 20 이상). 이제 필요한 판과 playwright 의 자리를 알린다. `single-mockup` 은 정적 검사를, `build-testbox` 는 브라우저를 뺀 나머지 칸을 마치고 보고서를 낸다.
 - `ultra-chain`: Chromium 이 시스템 라이브러리가 없어 뜨지 않을 때 없는 라이브러리의 이름을 보이지 않던 것.

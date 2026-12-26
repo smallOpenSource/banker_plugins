@@ -79,14 +79,15 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
    - 예(브라우저와 Rocky 8, 9 를 함께 청함): `run --url http://127.0.0.1:3000 --os rocky8,rocky9 --cmd "sh install.sh"`
 3. 결과를 보고한다. 보고의 첫 줄은 `run` 요약의 첫 줄(`pass <n>, fail <n>, unverified <n>`)을 그대로 옮긴 것이다. 그 아래에 못 돈 칸을 하나씩 사유와 함께 적는다
 4. 받으면 돌 수 있는 칸이 있으면(`needs-image`, `needs-browser`) 같은 보고에 `setup` 계획을 보이고 확인을 받는다(아래 "setup 확인 절차")
-   - 받았으면 2와 같은 인자로 `run` 을 다시 돌리고 3부터 다시 한다
+   - Rocky 8, RHEL 8 계열(EL8) 호스트의 webkit 칸은 `needs-browser` 여도 webkit 을 받으면 돈다고 말하지 않는다. Playwright 공식 이미지(약 2GB, `setup --playwright-image`)와 `run --browser-in-container` 가 필요하다고 알리고, 그 크기를 합계에 넣는다. 호스트 판은 `detect` 첫 줄에 나온다
+   - 받았으면 2와 같은 인자로(EL8 의 webkit 칸은 `--browser-in-container` 를 더해) `run` 을 다시 돌리고 3부터 다시 한다
    - 사용자가 받지 않기로 하면 그 칸은 `unverified` 로 끝난다. 마지막 보고의 첫 줄도 3과 같다
 
 ## 하위 명령
 
 | 명령 | 내용 |
 |---|---|
-| `detect [--json] [--engine ...] [--os ...] [--image <os>=<이미지>] [--playwright-from-project] [--playwright-dir <폴더>]` | 호스트 OS, 아키텍처, Playwright 위치와 판, 브라우저별 실제 headless 실행 결과(chromium 은 headless shell 과 전체 chromium 을 따로), 엔진(docker 가 podman 에뮬레이션인지), 로컬 이미지 유무(`image inspect`). 내려받지 않음 |
+| `detect [--json] [--engine ...] [--os ...] [--image <os>=<이미지>] [--playwright-from-project] [--playwright-dir <폴더>]` | 호스트 OS(Linux 는 배포판과 판도), 아키텍처, Playwright 위치와 판, 브라우저별 실제 headless 실행 결과(chromium 은 headless shell 과 전체 chromium 을 따로), 엔진(docker 가 podman 에뮬레이션인지), 로컬 이미지 유무(`image inspect`). 내려받지 않음 |
 | `run [옵션]` | 브라우저 묶음과 컨테이너 묶음을 병렬 실행. 내려받지 않음 |
 | `setup [--images <os,...>] [--browsers <이름,...>] [--playwright-image] [--yes]` | `--yes` 가 없으면 받을 것과 대략 크기만 보이고 종료 0. 이름을 주지 않으면 로컬에 없는 기본 이미지와 빌드가 없는 브라우저가 대상 |
 
@@ -128,7 +129,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | `fail` | `http-<n>` | 응답이 2xx, 3xx 가 아님 |
 | `fail` | `page-error` | 페이지가 예외를 던짐, 또는 페이지를 열지 못함 |
 | `unverified` | `needs-playwright` | Playwright 패키지 없음(setup-playwright). 또는 그 Playwright 가 요구하는 것보다 낮은 Node(사유에 필요한 판) |
-| `unverified` | `needs-browser` | 브라우저 빌드 없음. `setup --browsers <이름>` |
+| `unverified` | `needs-browser` | 브라우저 빌드 없음. `setup --browsers <이름>`. EL8 호스트의 webkit 은 `setup --playwright-image` 뒤 `--browser-in-container` |
 | `unverified` | `needs-image` | 로컬 이미지 없음. `setup --images <os>` 또는 `setup --playwright-image` |
 | `unverified` | `needs-engine` | docker, podman 없음이나 엔진에 연결 못 함 |
 | `unverified` | `needs-network` | `setup` 의 원천에 닿지 못함 |
@@ -164,7 +165,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 |---|---|
 | rocky8, rocky9 이미지 | 약 200MB, 약 180MB |
 | chromium(headless shell 포함) | 약 280MB |
-| webkit | 약 100MB |
+| webkit | 약 100MB(EL8 호스트는 이것으로 돌지 않음. 아래 공식 이미지) |
 | Playwright 공식 이미지(`--playwright-image`) | 약 2GB |
 
 - `--yes` 는 받기 전에 원천마다 15초 안의 확인을 한다. 레지스트리는 `https://<호스트>/v2/`(docker.io 는 `registry-1.docker.io`, loopback 레지스트리는 http), 브라우저는 `PLAYWRIGHT_DOWNLOAD_HOST`(chromium 은 `PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST` 도) 또는 `https://cdn.playwright.dev`. 주소의 사용자 정보는 뗀다. HTTP 답이면 401, 404 도 닿은 것이다
@@ -194,7 +195,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ## 함정
 
-- Rocky 8, RHEL 8 은 Playwright 공식 지원 OS 가 아니다. WebKit 은 OS 라이브러리 부족으로 `host-deps` 가 되기 쉽다. `--browser-in-container`(공식 이미지 약 2GB, `setup --playwright-image`)로 돌린다
+- Rocky 8, RHEL 8 은 Playwright 공식 지원 OS 가 아니다. WebKit 은 받아도 OS 라이브러리(glibc 2.28)가 모자라 돌지 않는다. `--browser-in-container`(공식 이미지 약 2GB, `setup --playwright-image`)로 돌린다
 - `--browser-in-container` 는 호스트 Playwright 패키지와 그것이 의존하는 `playwright-core` 를 `cp` 로 넣는다. 공식 이미지 판은 호스트 Playwright 판과 같아야 한다. Linux 밖에서는 loopback URL 을 `host.containers.internal`(podman)이나 `host.docker.internal`(docker)로 바꿔 연다. 이 경로는 Linux 밖에서 실측하지 않았다
 - `--network host` 는 칸의 네트워크 격리를 푼다. `results.json` 의 칸에 네트워크 모드가 남는다
 - rootless podman 의 엔진 기본 네트워크는 `bridge` 가 아니라 `slirp4netns` 나 `pasta` 일 수 있다. `results.json` 에는 엔진이 실제로 쓴 모드를 적는다
