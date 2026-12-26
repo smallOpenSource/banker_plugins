@@ -874,6 +874,7 @@ test('U6 a font without the glyphs of the text never makes the width measured', 
   const face = V.loadFace(fs.readFileSync(TTF_PATH), 0);
   assert.deepEqual(V.runWidthEmu('A가', 10, face), { emu: 1.5 * 10 * V.EMU_PER_PT, em: 1.5, missing: 1 }, 'the missing one is estimated, not taken from .notdef');
   assert.deepEqual(V.runWidthEmu('A\u200b\ufeffB', 10, face), { emu: 1.5 * 10 * V.EMU_PER_PT, em: 1.5, missing: 0 }, 'a character that draws nothing is not a missing glyph');
+  assert.deepEqual(V.runWidthEmu('A\tB', 10, face), { emu: 1.5 * 10 * V.EMU_PER_PT, em: 1.5, missing: 0 }, 'a tab is a move, not a glyph');
 
   withEnv({ PATH: TMP }, () => { // no fc-match: only the file that is given
     const r = verifyHangul({}, { fontFile: TTF_PATH });
@@ -881,7 +882,7 @@ test('U6 a font without the glyphs of the text never makes the width measured', 
     assert.deepEqual(r.fonts.map((f) => [f.source, f.path, f.missingGlyphs]), [['estimate', TTF_PATH, 1]]);
     const [lack, ...rest] = r.findings;
     assert.deepEqual([lack.code, lack.severity, rest.length], ['GLYPH_MISSING', 'warn', 0]);
-    assert.match(lack.detail, /가/);
+    assert.match(lack.detail, /가[\s\S]*이모지나 기호면/);
 
     // 20 Hangul at 1.0 em and A 0.5, B 1.0: three lines of 8 em. By .notdef (0.25 em) it would have been one.
     const over = verifyHangul({ pt: 10, cx: 8 * 127000, cy: 2.5 * 127000 }, { fontFile: TTF_PATH });
@@ -890,6 +891,8 @@ test('U6 a font without the glyphs of the text never makes the width measured', 
     const whole = verifyHangul({ text: 'ABCD' }, { fontFile: TTF_PATH });
     assert.equal(whole.fontSource, 'measured', 'a font that has every character still measures');
     assert.deepEqual(whole.findings, []);
+    const tabbed = verifyHangul({ text: 'AB\tCD' }, { fontFile: TTF_PATH });
+    assert.deepEqual([tabbed.fontSource, tabbed.findings], ['measured', []], 'a tab does not take the label away');
   });
 });
 

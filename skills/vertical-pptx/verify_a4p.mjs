@@ -1457,7 +1457,8 @@ export function runWidthEmu(text, szPt, font) {
   let missing = 0;
   for (const ch of String(text)) {
     const cp = ch.codePointAt(0);
-    if (cp === 0x0a || cp === 0x0d) continue;
+    // A tab moves to the next stop, by any distance above 0, whether or not the font has a glyph for it: 0 keeps the floor.
+    if (cp === 0x09 || cp === 0x0a || cp === 0x0d) continue;
     const glyph = font ? font.advanceEm(cp) : null;
     if (glyph && !glyph.missing) {
       em += glyph.em;
@@ -1634,7 +1635,8 @@ function reportFonts(report, used, fontFile, fontFilePath) {
     report.findings.push(finding(
       'GLYPH_MISSING',
       `"${name}" 로 찾은 ${font.path} 에 이 덱의 글자 ${missing.length}종이 없다(예: ${missing.slice(0, 5).join(' ')}). `
-      + '뷰어는 그 글자를 다른 폰트로 그리므로 폭은 어림이고 measured 가 아니다. 그 글자가 있는 폰트로 다시 빌드한다.',
+      + '뷰어는 그 글자를 다른 폰트로 그리므로 폭은 어림이고 measured 가 아니다. 그 글자가 있는 폰트로 다시 빌드한다. '
+      + '본문 폰트에 드문 이모지나 기호면 그 글자를 빼거나, estimate 로 두고 그렇게 보고한다.',
       { severity: 'warn' },
     ));
   }
