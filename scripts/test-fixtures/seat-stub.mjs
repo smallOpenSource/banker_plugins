@@ -4,7 +4,9 @@
 //
 // stubBin(dir) writes the entry points a test puts on PATH: on POSIX a `#!/bin/sh` file per name
 // that execs this module with node, on Windows a `<name>.cmd` that runs it through cmd.exe, the way
-// npm's shims run codex and gemini.
+// npm's shims run codex and gemini: by %~dp0, a script beside it. cmd.exe reads a .cmd file in the console's code
+// page (949 on a Korean Windows), so this module's own path, written out in it, would not be found under a home folder
+// with Korean letters.
 //
 // RQ_STUB_LOG: a folder for one record per call, `<name>-<pid>.md` (JSON: args, cwd, the env names
 // below, stdin length), the stdin bytes `<name>-<pid>-stdin.md` and the pids the call started,
@@ -35,9 +37,10 @@ const sh = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 
 export function stubBin(dir, names = ["codex", "gemini", "opencode"]) {
   mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "seat-stub-here.mjs"), `process.argv[1] = ${JSON.stringify(SELF)};\nawait import(${JSON.stringify(import.meta.url)});\n`);
   for (const name of names) {
     if (process.platform === "win32") {
-      writeFileSync(join(dir, `${name}.cmd`), `@"${process.execPath}" "${SELF}" ${name} %*\r\n`);
+      writeFileSync(join(dir, `${name}.cmd`), `@"${process.execPath}" "%~dp0seat-stub-here.mjs" ${name} %*\r\n`);
     } else {
       const file = join(dir, name);
       writeFileSync(file, `#!/bin/sh\nexec ${sh(process.execPath)} ${sh(SELF)} ${name} "$@"\n`);

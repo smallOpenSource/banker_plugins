@@ -4267,8 +4267,9 @@ test("the SKILL's PowerShell temp tar line keeps a hook name inside quotes and r
     mkdirSync(tmp, { recursive: true });
     const log = join(dir, "calls.log");
     const ps1 = join(dir, "line.ps1");
-    // a function sets no exit code; the real git does, and the line reads it
-    writeFileSync(ps1, [`function git { "git $args" | Out-File -Append -Encoding ascii '${log}'; $global:LASTEXITCODE = 0 }`, `function tar { "tar $args" | Out-File -Append -Encoding ascii '${log}' }`,
+    // a function sets no exit code; the real git does, and the line reads it. The BOM: Windows PowerShell 5.1 reads a file
+    // without one in the system code page, and a home folder with Korean letters in it would not be found.
+    writeFileSync(ps1, [`\uFEFFfunction git { "git $args" | Out-File -Append -Encoding ascii '${log}'; $global:LASTEXITCODE = 0 }`, `function tar { "tar $args" | Out-File -Append -Encoding ascii '${log}' }`,
       fillTarLine(line, dir, name), ""].join("\r\n"));
     const where = tmpOk ? tmp : "Q:\\no-such-folder";
     const pse = pwshEnv({ ...process.env, TMP: where, TEMP: where });

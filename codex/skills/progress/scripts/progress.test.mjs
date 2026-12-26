@@ -129,7 +129,8 @@ test('--follow redraws at the next tick when only the plan file changed, without
   const f = write(`rollout-2026-10-29T00-00-00-${ID}.jsonl`, [meta(w), said('go'), sh(`cat ${planFile}`, w)]);
   let reads = 0;
   const shown = [];
-  const draw = follower(f, 2, { read: (file) => { reads++; return readRecord(file); }, write: (t) => shown.push(t), columns: () => 100 });
+  // wide: the plan line ends with the count after the plan file's path, and a long temp folder cut it off at 100 columns
+  const draw = follower(f, 2, { read: (file) => { reads++; return readRecord(file); }, write: (t) => shown.push(t), columns: () => 1000 });
   assert.equal(draw(), true);
   assert.equal(draw(), false, 'nothing changed: no redraw');
   assert.equal(reads, 1);

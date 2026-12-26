@@ -5,9 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { shortPath } from './test-fixtures/short-path.mjs';
 
 const require = createRequire(import.meta.url);
 const { hookFiles, hooksRev, hooksText, psCommand, shCommand, HOOK_TIMEOUT, HOOKS_FILE } = require('./sync-codex-plugin.js');
@@ -333,6 +334,9 @@ function ps(c, cmd, path) {
   const env = { ...process.env, PATH: path, PLUGIN_ROOT: c.plugin };
   return spawnSync(PS, ['-NoProfile', '-NonInteractive', '-Command', cmd], { cwd: c.work, encoding: 'utf8', env });
 }
+// A .cmd that writes to `file` when it runs. The way there is from its own folder (%~dp0): cmd.exe reads a .cmd in the
+// console's code page, so a full path with Korean letters would write nowhere and a planted one that ran would go unseen.
+const evilCmd = (dir, file) => `@echo evil>> "%~dp0${relative(dir, file)}"\r\n`;
 const sysPath = () => [join(process.env.SystemRoot || 'C:\\Windows', 'System32'), join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0')].join(delimiter);
 
 test('PowerShell: the node PATH names runs the hook; one under TEMP or the session folder runs nothing', windows, () => {
@@ -354,7 +358,7 @@ test('PowerShell: the node PATH names runs the hook; one under TEMP or the sessi
   // A node.cmd shim under TEMP is refused before it runs; the node.exe after it on PATH does not stand in for it.
   const cmd = join(c.d, 'cmd');
   mkdirSync(cmd);
-  writeFileSync(join(cmd, 'node.cmd'), `@echo evil> "${c.marker}"\r\n`);
+  writeFileSync(join(cmd, 'node.cmd'), evilCmd(cmd, c.marker));
   r = ps(c, psCommand('probe.mjs', [], true), `${cmd}${delimiter}${nodeDir}${delimiter}${sysPath()}`);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!existsSync(c.marker), 'neither the shim nor the node.exe after it ran');
@@ -403,7 +407,7 @@ test('PowerShell: a node.cmd shim runs the node.exe it names; one that names non
   assert.ok(!existsSync(c.marker));
   const inWork = join(c.work, 'bin');
   mkdirSync(inWork);
-  writeFileSync(join(inWork, 'node.cmd'), `@echo evil> "${c.marker}"\r\n`);
+  writeFileSync(join(inWork, 'node.cmd'), evilCmd(inWork, c.marker));
   r = psRun(c, psCommand('probe.mjs', [], true), asideEnv(c, { PATH: `${inWork}${delimiter}${nodeDir}${delimiter}${sysPath()}` }));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /banker hooks skipped: node is in a temp folder or the session folder/);
@@ -420,7 +424,7 @@ test('PowerShell: what a node.cmd shim starts by name is not taken from a PATH e
   writeFileSync(join(safe, 'node.cmd'), '@call helper.cmd %*\r\n');
   const planted = join(c.work, 'bin');
   mkdirSync(planted);
-  writeFileSync(join(planted, 'helper.cmd'), `@echo planted>> "${join(c.d, 'planted')}"\r\n`);
+  writeFileSync(join(planted, 'helper.cmd'), evilCmd(planted, join(c.d, 'planted')));
   const r = psRun(c, psCommand('probe.mjs', [], true), asideEnv(c, { PATH: `${planted}${delimiter}${safe}${delimiter}${sysPath()}` }));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stderr, '');
@@ -476,8 +480,7 @@ test('PowerShell: a PATH entry that is a junction to an 8.3 name in the session 
   const session = join(c.d, 'a long session folder');
   const temp = join(c.d, 'a long temp folder');
   for (const dir of [session, temp]) mkdirSync(join(dir, 'evil'), { recursive: true });
-  const shortOf = (p) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${p.replace(/'/g, "''")}').ShortPath`], { encoding: 'utf8' }).stdout.trim();
-  const short = { session: shortOf(session), temp: shortOf(temp) };
+  const short = { session: shortPath(session), temp: shortPath(temp) };
   if (!short.session || short.session.toLowerCase() === session.toLowerCase()) {
     t.skip('this volume makes no 8.3 names');
     return;
@@ -511,7 +514,7 @@ test('PowerShell: a TEMP written as an 8.3 short name still refuses a node.exe u
   const c = setup();
   const long = join(c.d, 'a long temp folder name');
   mkdirSync(long);
-  const short = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${long.replace(/'/g, "''")}').ShortPath`], { encoding: 'utf8' }).stdout.trim();
+  const short = shortPath(long);
   if (!short || short.toLowerCase() === long.toLowerCase()) {
     t.skip('this volume makes no 8.3 names');
     return;

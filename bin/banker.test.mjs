@@ -817,14 +817,15 @@ test('setup --claude: an uninstall that leaves the plugin in place is reported a
   assert.ok(!fs.existsSync(log), 'a dry run starts no claude');
 }));
 
-// A claude that writes "nope" and exits 3 (claude.cmd on Windows, as npm installs it): what banker says about the step
-// follows Claude Code's own records, and a step that did not happen ends with exit 1.
+// A claude that writes "nope" and exits 3 (claude.cmd on Windows, as npm installs it: the script beside it by %~dp0,
+// since cmd.exe reads the file in the console's code page and a path with Korean letters would break): what banker says
+// about the step follows Claude Code's own records, and a step that did not happen ends with exit 1.
 function brokenClaude(dir, code = "console.error('nope'); process.exit(3);\n") {
   const bin = path.join(dir, 'brokenbin');
   fs.mkdirSync(bin, { recursive: true });
   const js = path.join(bin, 'broken.cjs');
   fs.writeFileSync(js, code);
-  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
+  if (process.platform === 'win32') fs.writeFileSync(path.join(bin, 'claude.cmd'), `@"${process.execPath}" "%~dp0broken.cjs" %*\r\n`);
   else fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(js)} "$@"\n`, { mode: 0o755 });
   return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
 }

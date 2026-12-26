@@ -63,7 +63,8 @@ export function fakeBin(names) {
     const sh = join(dir, name);
     writeFileSync(sh, `#!/bin/sh\nexec "${process.execPath}" "${script}" "${name}" "$@"\n`);
     chmodSync(sh, 0o755);
-    writeFileSync(`${sh}.cmd`, `@echo off\r\n"${process.execPath}" "${script}" "${name}" %*\r\n`);
+    // by %~dp0, as npm's shims do: cmd.exe reads the file in the console's code page, so a path with Korean letters breaks
+    writeFileSync(`${sh}.cmd`, `@echo off\r\n"${process.execPath}" "%~dp0fake.mjs" "${name}" %*\r\n`);
   }
   const log = join(dir, "calls.jsonl");
   writeFileSync(log, "");

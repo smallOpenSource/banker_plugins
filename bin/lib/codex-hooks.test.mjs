@@ -8,6 +8,7 @@ import { after, test } from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { codexPaths, disableHooks, enableHooks, formatCommand, homeInWorkspace, hookGuard, HOOK_TIMEOUT, HOOKS, hookStatus, PAYLOAD, removeAll, repoAbove, safeNode } from './codex-hooks.mjs';
 import { homeInSession } from './codex-routes.mjs';
+import { shortPath } from '../../scripts/test-fixtures/short-path.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const root = mkdtempSync(join(tmpdir(), 'codex-hooks-test-'));
@@ -380,7 +381,7 @@ test('a stale empty lock folder is cleared and the change goes through', () => {
 test('the npm hook command refuses a script under a TEMP written as an 8.3 short name', { skip: process.platform !== 'win32' && '8.3 short names are Windows only' }, (t) => {
   const long = realpathSync(mkdtempSync(join(outsideBase, 'codex-hooks a long temp folder ')));
   t.after(() => rmSync(long, { recursive: true, force: true }));
-  const short = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject Scripting.FileSystemObject).GetFolder('${long.replace(/'/g, "''")}').ShortPath`], { encoding: 'utf8' }).stdout.trim();
+  const short = shortPath(long);
   if (!short || short.toLowerCase() === long.toLowerCase()) {
     t.skip('this volume makes no 8.3 names');
     return;
