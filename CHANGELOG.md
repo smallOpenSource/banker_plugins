@@ -234,6 +234,10 @@
 - `setup-node`: nvm 이 Node 압축 파일을 검증한 출력(`Checksums matched!`)을 보고, 검증한 적 없는 nvm 설치 스크립트까지 검증했다고 보고하던 것. 이제 둘을 나눠 적는다.
 - `vertical-pptx-setup`: `soffice --version` 만 보고 렌더가 된다고 보고하던 것. 이제 표본 덱을 PDF 로 바꿔 보고, 못 봤으면 "판만 확인, PDF 변환 미확인" 으로 적는다. LibreOffice 가 선택이라는 것도 알린다.
 - `lfm`: 목차나 제목만 본 쪽을 읽은 출처로 달고, 원문에 없는 관행을 그 그룹의 것으로 적던 것. 이제 관행마다 그 쪽의 원문 구절을 옮겨 적고, 구절이 없는 줄은 표에 두지 않는다. 공통 관행은 그룹마다 구절이 있어야 한다.
+- `setup-harness-factory`: 안내가 지금의 harness v2 와 meta-harness 에 맞지 않던 것.
+  - harness 에 더는 필요 없는 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` 를 늘 `settings.json` 에 넣게 하던 것을 고쳤다. 이제 사용자가 Agent Teams 를 원할 때만 넣는다. 이미 넣은 값은 그대로 두고 필요 없다고 알린다.
+  - Codex 의 meta-harness 는 폐기 예정인 `--layout codex` 대신 `--agent codex` 로 깐다. 이 인스톨러가 `~/.claude/skills/harness` 같은 폴더를 묻지 않고 지울 수 있어, 계획을 먼저 보고 `--keep-stale` 로 깔게 했다. 받은 저장소는 작업 폴더가 아니라 임시 폴더에 둔다.
+  - 실행 모드, 스킬 이름, 만들어 내는 폴더, 토큰 비용의 설명을 원본과 공식 문서에 맞췄고, 갱신과 제거 방법을 더했다.
 - `all-in-one`: 마지막 보고에 계획 파일의 경로가 빠지던 것. 고정된 `계획:` 줄에 계획과 시험 명세의 경로를 적는다. Codex 의 대체 계획 절차를 쓰는 다른 스킬의 보고도 같다.
 
 ### 알려진 제한
