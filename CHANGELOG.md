@@ -145,6 +145,7 @@
 - `lineage`: 펼침 화살표가 글자와 겹치던 것과 말풍선의 여백이 들쭉날쭉하던 것.
 - `progress-mon`, Codex `teamwork`: Node 16.7 에 없는 함수(`Object.hasOwn`, `findLastIndex`)를 불러 오류로 끝나던 것.
 - 문서: `make-notion-guide` 의 없는 파일 참조, `refresh-readme` 예시의 틀린 수, `audit-security` 와 `/banker:front-qa` 의 한자 약자, README 와 `/banker:setup` 의 `setup-node`, `setup-stitch`, `setup-sandbox`, `ultra-init` 설명과 `visual-ralph` 의 OMC 요구사항.
+- `compact-wiki`: 주제가 다른 페이지에 같은 사실이 남던 것과, 정본에 병합본을 넣으면 옛 본문 뒤에 덧붙어 중복이 남던 것. 겹치는 사실은 한 페이지에만 남기고, 본문을 바꿔 쓰는 순서를 적었다. 바꿔 쓴 페이지의 `created` 는 그날로 바뀐다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
