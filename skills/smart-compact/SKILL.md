@@ -32,7 +32,7 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
 - 이 스킬 폴더의 `scripts/claude-gate.mjs` 가 설치, 해제, 상태 보기와 훅이 넣는 글을 맡는다. 래퍼나 훅을 직접 쓰지 않고
   `settings.json` 을 손으로 고치지 않는다. 이 SKILL.md 가 있는 디렉터리의 절대경로로 실행한다.
   ```bash
-  node "<이 스킬 디렉터리 절대경로>/scripts/claude-gate.mjs" on --threshold <N>   # 무장(N 은 1~95 정수, 기본 50)
+  node "<이 스킬 디렉터리 절대경로>/scripts/claude-gate.mjs" on [--threshold <N>]   # 무장(N 은 1~95 정수, 없으면 쓰던 값, 처음이면 50)
   node "<이 스킬 디렉터리 절대경로>/scripts/claude-gate.mjs" off                   # 해제
   node "<이 스킬 디렉터리 절대경로>/scripts/claude-gate.mjs" status
   ```
@@ -49,11 +49,12 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
 - 래퍼는 원래 상태표시줄 명령을 같은 입력으로 돌려 출력을 그대로 보인다. 임계 이상이면 사용률을 세션별로 적고,
   아래에 `⚠ smart-compact ARMED (NN%)` 한 줄을 더한다.
 - 훅은 그 값을 읽어 세션마다 한 번 `additionalContext` 로 체인 실행을 지시한다. `/compact` 로 내려갔다가 다시 넘으면 또 알린다.
-- 다시 `on` 하면 임계값만 바꾼다. banker 를 갱신했거나 setup-hud 같은 도구가 `statusLine` 을 바꿨으면 그때의 것으로 맞춘다.
+- 다시 `on` 하면 임계값만 바꾼다. `--threshold` 없이 부르면 쓰던 임계값을 지킨다. banker 를 갱신했거나 setup-hud 같은 도구가 `statusLine` 을 바꿨으면 그때의 것으로 맞춘다.
   `status` 가 "온전하지 않음" 이면 `on` 을 다시 실행한다.
 - `off` 는 지금 `settings.json` 에서 이 스킬의 것만 뺀다. 무장한 뒤에 사용자가 바꾼 설정은 남는다.
   그 사이 다른 도구가 바꾼 `statusLine` 도 그대로 둔다.
 - 0.35.0 까지는 모델이 래퍼와 훅을 손으로 넣었다. `on` 은 그것을 이 판의 것으로 바꾸고, `off` 는 뺀다.
+  쓰던 상태표시줄 스크립트에 신호 코드를 직접 넣은 경우(백업의 명령이 지금 명령과 같음)에는 그 명령을 그대로 둔다.
 - 종료 코드: 0 완료 또는 이미 그 상태, 1 거부(바꾼 것 없음), 2 예기치 못한 오류, 3 읽거나 쓸 권한 없음.
 
 **Codex (OMX):**
@@ -63,7 +64,7 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
 - 이 스킬 폴더의 `scripts/codex-gate.mjs` 가 계산과 훅을 맡는다. statusLine 래퍼는 쓰지 않는다(Codex 상태표시줄은
   OMX 가 `config.toml` 의 `[tui]` `status_line` 으로 관리한다). 이 SKILL.md 가 있는 디렉터리의 절대경로로 실행한다.
   ```bash
-  node "<이 스킬 디렉터리 절대경로>/scripts/codex-gate.mjs" on --threshold <N>   # 무장(N 은 1~95 정수, 기본 50)
+  node "<이 스킬 디렉터리 절대경로>/scripts/codex-gate.mjs" on [--threshold <N>]   # 무장(N 은 1~95 정수, 없으면 쓰던 값, 처음이면 50)
   node "<이 스킬 디렉터리 절대경로>/scripts/codex-gate.mjs" off                   # 해제
   node "<이 스킬 디렉터리 절대경로>/scripts/codex-gate.mjs" status
   node "<이 스킬 디렉터리 절대경로>/scripts/codex-gate.mjs" usage <rollout 경로>  # 수동 확인
@@ -89,7 +90,7 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
   - Codex 는 신뢰하지 않은 새 훅을 돌리지 않는다. `on` 뒤 Codex 를 다시 열면 "Hooks need review" 창이 뜬다.
     거기서 Review hooks 나 Trust all 을 고르거나, 나중에 `/hooks` 에서 이 훅을 신뢰하라고 사용자에게 알린다.
     "Continue without trusting" 을 고르면 무장되지 않은 것과 같다.
-  - 다시 `on` 하면 임계값만 바꾼다. node 경로가 바뀌었거나 banker 를 갱신해 훅 명령이나 사본이 낡았으면, 같은 자리에서 명령과
+  - 다시 `on` 하면 임계값만 바꾼다. `--threshold` 없이 부르면 쓰던 임계값을 지킨다. node 경로가 바뀌었거나 banker 를 갱신해 훅 명령이나 사본이 낡았으면, 같은 자리에서 명령과
     사본을 고친다. 그때는 이 훅만 다시 신뢰하면 된다. `status` 가 "이 판과 다름" 이면 `on` 을 다시 실행한다.
   - `off` 는 이 훅 항목과 사본, 설정, 세션 상태만 지운다. 같은 묶음의 다른 훅은 남긴다. 이 묶음 뒤에 다른 묶음이 있었으면
     그 훅들의 번호가 당겨져 다시 신뢰해야 할 수 있다고 알린다.
@@ -109,7 +110,7 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
 ## 게이트 체인
 무장 후 임계 초과가 감지되면 순서대로:
 
-1. **`append-wiki`** — 이번 작업의 비자명 지식을 wiki에 적재(휘발 방지). 사용자가 이번 대화에서 정한 규칙과 결정은 메모리에 적었어도 적재한다. *(banker `append_wiki`, both)*
+1. **`append-wiki`** — 이번 작업의 비자명 지식을 wiki에 적재(휘발 방지). 이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 적재한다(CLAUDE.md 나 AGENTS.md 에 이미 같은 내용이 있으면 뺀다). *(banker `append_wiki`, both)*
 2. *(한 줄 안내)* 다음 메시지가 resume 프롬프트이며, 그 뒤 `/copy` → `/compact` → 붙여넣기 순서임을 알린다.
 3. **`ready-compact`** — 내구 메모리 기록 + resume 프롬프트. 마지막 메시지가 프롬프트뿐이다. *(banker `ready-compact`, both)*
 4. *(유저 · TUI)* **`/copy`** → **`/compact`** → **paste**(복사된 resume 프롬프트 입력).
@@ -119,8 +120,8 @@ description: "컨텍스트 사용률이 임계(기본 50%)를 넘으면 `append_
 Codex=`$banker-append_wiki`·`$banker-ready-compact`, 플러그인 설치면 `$banker:append_wiki`·`$banker:ready-compact`; `/copy`·compaction은 양쪽 TUI 내장.)
 
 ## 활성화
-`smart-compact [--threshold N]` (기본 N=50):
-1. 런타임의 스크립트로 `on` 을 실행한다. Claude Code 는 `claude-gate.mjs`, Codex 는 `codex-gate.mjs` 다.
+`smart-compact [--threshold N]` (처음 켤 때 기본 N=50):
+1. 런타임의 스크립트로 `on` 을 실행한다. 사용자가 N 을 주지 않았으면 `--threshold` 를 붙이지 않는다. Claude Code 는 `claude-gate.mjs`, Codex 는 `codex-gate.mjs` 다.
 2. 출력을 그대로 보고한다. `주의` 줄과 종료 코드 0 이 아닌 결과도 빼지 않는다.
 3. 임계를 넘은 뒤의 `/copy`, `/compact`, 붙여넣기는 사용자가 직접 한다고 알린다.
 
@@ -138,4 +139,4 @@ Codex=`$banker-append_wiki`·`$banker-ready-compact`, 플러그인 설치면 `$b
 - **Codex 훅은 신뢰해야 돈다** — 설치 뒤 "Hooks need review" 창이나 `/hooks` 에서 신뢰하라고 반드시 알린다.
 - **Codex 훅 묶음은 맨 뒤에** — 앞에 끼우면 OMX 훅의 신뢰가 풀린다. `hooks.json` 을 손으로 고치지 말고 `codex-gate.mjs` 를 쓴다.
 
-ARGUMENTS: [--threshold N] | --cancel   (없으면 기본 임계 50%로 무장)
+ARGUMENTS: [--threshold N] | --cancel   (없으면 쓰던 임계로, 처음이면 50%로 무장)

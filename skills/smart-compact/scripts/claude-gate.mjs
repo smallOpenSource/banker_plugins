@@ -3,7 +3,7 @@
  * smart-compact for Claude Code: a statusline wrapper that sees the context use and a UserPromptSubmit hook that tells
  * the session when it passes a threshold. Both run claude-gate-run.mjs; codex-gate.mjs does this for Codex.
  *
- *   node claude-gate.mjs on [--threshold N]   arm: wrap the statusline and add the hook (N from 1 to 95, default 50)
+ *   node claude-gate.mjs on [--threshold N]   arm: wrap the statusline and add the hook (N from 1 to 95; the one in use, else 50)
  *   node claude-gate.mjs off                  disarm: put the earlier statusline command back and take the hook out
  *   node claude-gate.mjs status               say whether it is armed and every part is in place and current
  *
@@ -48,6 +48,7 @@ export function places(env = process.env) {
   };
 }
 
+const inRange = (n) => Number.isInteger(n) && n >= 1 && n <= 95;
 const refuse = (why) => ({ code: 1, msg: `거부: ${why}. 아무것도 바꾸지 않음` });
 
 // The command for one mode, or null for a path the shell would still read into. Windows runs it with Git Bash or
@@ -99,19 +100,23 @@ export function ownerOf(entry, p) {
 
 /* ---------- settings.json without smart-compact ---------- */
 
-// The statusLine the backup holds: { line } (null when there was none), or null when the backup cannot tell.
-function lineInBackup(p) {
+// The statusLine the backup holds: { line } (null when there was none), or null when the backup cannot tell. One of ours
+// tells only when it is the very command in use: the model then put its code in the user's own statusline script.
+function lineInBackup(p, current) {
   const { why, exists, raw, data } = readJson(p.backup);
   if (why || !exists) return null;
   const line = data.statusLine;
-  if (typeof line?.command === "string") return ownerOf(line, p) ? null : { line };
+  if (typeof line?.command === "string") {
+    const owner = ownerOf(line, p);
+    return !owner || (owner === "old" && line.command === current?.command) ? { line } : null;
+  }
   // Without that key, a backup that names a statusline in another way was written in a shape this does not know.
   return line === null || !/status.?line/i.test(raw.toString("utf8")) ? { line: null } : null;
 }
 
 // The earlier statusline: { line, unknown }. `line` keeps the fields of the present one (padding and so on).
 function earlierLine(data, record, owner, p) {
-  const known = owner === "ours" && record && record.previous !== undefined ? { line: record.previous } : lineInBackup(p);
+  const known = owner === "ours" && record && record.previous !== undefined ? { line: record.previous } : lineInBackup(p, data.statusLine);
   if (!known) return { line: undefined, unknown: true };
   if (!known.line) return { line: undefined, unknown: false };
   const fields = owner === "old" ? { ...known.line, ...data.statusLine } : data.statusLine;
@@ -166,8 +171,9 @@ export function strip(data, record, p) {
     if (earlier.line) next.statusLine = earlier.line;
     else delete next.statusLine;
   }
-  const old = [owner === "old" ? data.statusLine : null, ...hooks.filter(([o]) => o === "old").map(([, h]) => h)].filter(Boolean);
-  return { next, owner, hooks: hooks.length, armed, unknown, old: old.map((e) => e.command) };
+  const kept = owner === "old" && next.statusLine?.command === data.statusLine.command;
+  const old = [owner === "old" && !kept ? data.statusLine : null, ...hooks.filter(([o]) => o === "old").map(([, h]) => h)].filter(Boolean);
+  return { next, owner, hooks: hooks.length, armed, unknown, kept, old: old.map((e) => e.command) };
 }
 
 /* ---------- on and off ---------- */
@@ -223,7 +229,7 @@ function planOn(p, threshold) {
 }
 
 export function turnOn(p, threshold) {
-  if (!(Number.isInteger(threshold) && threshold >= 1 && threshold <= 95)) return refuse("임계값은 1~95 정수");
+  if (!inRange(threshold)) return refuse("임계값은 1~95 정수");
   const { bad, doc, found, next, record } = planOn(p, threshold);
   if (bad) return refuse(bad);
   mkdirSync(p.dir, { recursive: true, mode: 0o700 });
@@ -232,7 +238,7 @@ export function turnOn(p, threshold) {
   writeFresh(p.record, `${JSON.stringify(record, null, 2)}\n`);
   const backup = found.armed || found.old.length ? null : p.backup;
   if (!sameValue(next, doc.data)) writeJson(p.settings, next, { bom: doc.bom, style: doc.style, raw: doc.raw, backup });
-  const left = found.old.length ? removeOld(p, found.old, found.unknown) : [];
+  const left = found.old.length ? removeOld(p, found) : [];
   return { code: 0, msg: onLines(p, record, found, left).join("\n") + notes(doc.data) };
 }
 
@@ -254,11 +260,12 @@ const inside = (dir, file) => {
 };
 
 // Takes away what was made by hand up to 0.35.0: the scripts the removed commands ran, the signal files, and the folder
-// `smart-compact` once empty. The scripts stay when the earlier statusline is unknown, since the wrapper may hold it.
-// Returns the names left in the config folder.
-function removeOld(p, commands, unknown) {
-  const mine = (f) => inside(p.config, f) && (/smart-compact/i.test(relative(p.config, f)) || namesSignal(f));
-  const scripts = unknown ? [] : commands.flatMap((c) => filesIn(c, p)).filter(mine);
+// `smart-compact` once empty. The scripts stay when the earlier statusline is unknown, since the wrapper may hold it, and
+// so does one the earlier statusline runs. Returns the names left in the config folder.
+function removeOld(p, { old, unknown, next }) {
+  const needed = filesIn(next.statusLine?.command || "", p);
+  const mine = (f) => inside(p.config, f) && !needed.includes(f) && (/smart-compact/i.test(relative(p.config, f)) || namesSignal(f));
+  const scripts = unknown ? [] : old.flatMap((c) => filesIn(c, p)).filter(mine);
   const signals = readdirSync(p.config).filter((n) => n.startsWith(SIGNAL)).map((n) => join(p.config, n));
   for (const f of [...scripts, ...signals]) if (!statSync(f, { throwIfNoEntry: false })?.isDirectory()) removeFile(f);
   try {
@@ -270,10 +277,11 @@ function removeOld(p, commands, unknown) {
 }
 
 // The backup stays when it may be the only copy of a statusline: it could not be read, or nothing of ours was in
-// settings.json to tell that its statusline is back in place.
-function backupStays(p, data, { unknown, armed, owner }) {
-  if (unknown) return true;
-  const line = armed || owner ? null : lineInBackup(p)?.line;
+// settings.json to tell that its statusline is back in place. It also stays beside a statusline that reads as ours by
+// its script: only the backup tells the next `on` or `off` that it is the user's own.
+function backupStays(p, data, { unknown, armed, owner, next }) {
+  if (unknown || ownerOf(next.statusLine, p)) return true;
+  const line = armed || owner ? null : lineInBackup(p, data.statusLine)?.line;
   return Boolean(line) && line.command !== data.statusLine?.command;
 }
 
@@ -282,23 +290,45 @@ function writeOff(p, doc, next, record) {
   else writeJson(p.settings, next, { bom: doc.bom, style: doc.style });
 }
 
-export function turnOff(p) {
+// Takes our folder away; "" or why it is still there. A statusline running at this moment may write into sessions/ after
+// it was listed (ENOTEMPTY), so the folder is listed again. Once config.json is gone, no statusline writes any more.
+function clearDir(dir, remove) {
+  for (let i = 1; ; i += 1) {
+    try {
+      remove(dir, { maxRetries: 2 });
+      return "";
+    } catch (e) {
+      if (e.code !== "ENOTEMPTY" || i === 5) return e.code || e.message;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, i * 50);
+    }
+  }
+}
+
+export function turnOff(p, remove = removeTree) {
   const { doc, record, why } = load(p);
   if (why) return refuse(why);
   const found = strip(doc.data, record, p);
-  const had = Boolean(found.owner) || found.hooks > 0;
+  const had = Boolean(found.owner && !found.kept) || found.hooks > 0;
   const stays = backupStays(p, doc.data, found);
   if (had) writeOff(p, doc, found.next, record);
   // After settings.json: when that write fails, the next `off` still has the record and the backup.
-  const files = [p.dir, p.backup].filter((f) => lstatSync(f, { throwIfNoEntry: false }));
-  removeTree(p.dir);
+  const there = (f) => Boolean(lstatSync(f, { throwIfNoEntry: false }));
+  const [hadDir, hadBackup] = [there(p.dir), there(p.backup)];
+  const held = clearDir(p.dir, remove);
   if (!stays) removeFile(p.backup);
-  const left = removeOld(p, found.old, found.unknown);
-  return { code: 0, msg: [offLine(p, had, files.length > 0),
-    ...(had && !found.owner ? ["- 상태표시줄은 그 사이 다른 명령으로 바뀌어 있어 그대로 두었습니다"] : []),
-    ...(found.unknown ? [`- 주의: ${UNKNOWN}. statusLine 을 비웠으니 쓰던 것이 있었으면 다시 설정하십시오`] : []),
-    ...(stays && files.includes(p.backup) ? [`- 백업은 남겼습니다(원래 상태표시줄을 확인할 때 봄): ${p.backup}`] : []),
+  const left = removeOld(p, found);
+  return { code: 0, msg: [offLine(p, had, (hadDir && !held) || (hadBackup && !stays)),
+    ...lineNotes(doc.data, had, found),
+    ...(held ? [`- 주의: 폴더를 다 지우지 못했습니다(${held}): ${p.dir}. 설정에는 smart-compact 가 없어 돌지 않습니다. off 를 다시 실행하면 지웁니다`] : []),
+    ...(stays && hadBackup ? [`- 백업은 남겼습니다(원래 상태표시줄을 확인할 때 봄): ${p.backup}`] : []),
     ...leftLine(left)].join("\n") };
+}
+
+// What `off` did with the statusline when it did not simply put the earlier one back.
+function lineNotes(data, had, { owner, unknown, kept }) {
+  if (kept) return [`- 상태표시줄 명령이 백업의 것과 같아 그대로 두었습니다. 그 스크립트에 옛 판의 신호 코드가 남아 있습니다: ${data.statusLine.command}`];
+  if (unknown) return [`- 주의: ${UNKNOWN}. statusLine 을 비웠으니 쓰던 것이 있었으면 다시 설정하십시오`];
+  return had && !owner ? ["- 상태표시줄은 그 사이 다른 명령으로 바뀌어 있어 그대로 두었습니다"] : [];
 }
 
 function offLine(p, found, files) {
@@ -322,24 +352,30 @@ function problems(p, data, record) {
 export function status(p) {
   const { doc, record, why } = load(p);
   if (why) return { code: 0, msg: `알 수 없음: ${why}` };
-  const { owner, hooks, old } = strip(doc.data, record, p);
+  const { owner, hooks, old, kept } = strip(doc.data, record, p);
   if (old.length) return { code: 0, msg: `켜짐, 단 0.35.0 까지의 판이 손으로 넣은 것임(${p.settings}). on 으로 바꾸거나 off 로 끔` };
-  if (!owner && !hooks) return { code: 0, msg: `꺼짐(${p.settings})` };
+  if ((!owner || kept) && !hooks) return { code: 0, msg: `꺼짐(${p.settings})` };
   const found = problems(p, doc.data, record);
   const state = found.length ? `켜짐이 온전하지 않음. on 을 다시 실행\n- ${found.join("\n- ")}` : `켜짐(임계 ${record.threshold}%, ${p.settings})`;
   return { code: 0, msg: state + notes(doc.data) };
 }
 
-// on's arguments: --threshold N or --threshold=N, nothing else.
+// The threshold for an `on` that names none: the recorded one, so that `on` after an update keeps it, else 50.
+function thresholdInUse(p) {
+  const n = readRecord(p.record)?.threshold;
+  return inRange(n) ? n : 50;
+}
+
+// on's arguments: --threshold N or --threshold=N, nothing else; null for none.
 function parseOn(args) {
-  if (args.length === 0) return 50;
+  if (args.length === 0) return null;
   const one = args.length === 1 && /^--threshold=(\d+)$/.exec(args[0]);
   if (one) return Number(one[1]);
   return args.length === 2 && args[0] === "--threshold" && /^\d+$/.test(args[1]) ? Number(args[1]) : NaN;
 }
 
 const COMMANDS = {
-  on: (p, rest) => turnOn(p, parseOn(rest)),
+  on: (p, rest) => turnOn(p, parseOn(rest) ?? thresholdInUse(p)),
   off: (p, rest) => (rest.length ? null : turnOff(p)),
   status: (p, rest) => (rest.length ? null : status(p)),
 };

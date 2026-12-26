@@ -2,7 +2,7 @@
 /**
  * smart-compact for Codex: a UserPromptSubmit hook that tells the session when its context passes a threshold.
  *
- *   node codex-gate.mjs on [--threshold N]   arm: save N (default 50), copy the hook, add it to hooks.json
+ *   node codex-gate.mjs on [--threshold N]   arm: save N (default the one in use, else 50), copy the hook, add it to hooks.json
  *   node codex-gate.mjs off                  disarm: take the hook out, with its copy, threshold and state
  *   node codex-gate.mjs status               say whether it is armed and the hook is in place and current
  *   node codex-gate.mjs usage <rollout>      print the context use the session record shows
@@ -146,7 +146,7 @@ export const percent = (u) => Math.round((u.used * 100) / u.window);
 export function nudge(pct, threshold) {
   return `smart-compact: 컨텍스트 사용률 ${pct}% (임계 ${threshold}%). 이번 응답에서 위생 체인을 차례로 실행한다. `
     + "(1) $banker-append_wiki 로 이번 작업의 비자명한 지식을 위키에 적재한다. "
-    + "사용자가 이번 대화에서 정한 규칙과 결정은 메모리에 적었어도 위키에 적재한다. "
+    + "이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 위키에 적재한다. AGENTS.md 에 이미 같은 내용이 있으면 뺀다. "
     + "(2) 다음 안내 한 줄을 그대로 쓴다: \"다음 메시지가 이어갈 프롬프트입니다. /copy, /compact, 붙여 넣기를 차례로 직접 해 주세요.\" "
     + "(3) $banker-ready-compact 를 실행한다. 마지막 메시지는 그 프롬프트뿐이고, 뒤에 아무것도 붙이지 않는다. "
     + "banker 를 Codex 플러그인으로 설치했으면 $banker:append_wiki, $banker:ready-compact 다.";
@@ -386,9 +386,9 @@ export function status(p, node = process.execPath) {
   return { code: 0, msg: `켜짐(임계 ${config.threshold}%). 알림이 없으면 /hooks 에서 이 훅을 신뢰했는지 확인` };
 }
 
-// on's arguments: --threshold N or --threshold=N, nothing else.
+// on's arguments: --threshold N or --threshold=N, nothing else; null for none.
 function parseOn(args) {
-  if (args.length === 0) return 50;
+  if (args.length === 0) return null;
   const one = args.length === 1 && /^--threshold=(\d+)$/.exec(args[0]);
   if (one) return Number(one[1]);
   return args.length === 2 && args[0] === "--threshold" && /^\d+$/.test(args[1]) ? Number(args[1]) : NaN;
@@ -400,7 +400,7 @@ function usageLine(file) {
 }
 
 const COMMANDS = {
-  on: (p, rest) => turnOn(p, parseOn(rest)),
+  on: (p, rest) => turnOn(p, parseOn(rest) ?? validConfig(readJson(p.config))?.threshold ?? 50),
   off: (p, rest) => (rest.length ? null : turnOff(p)),
   status: (p, rest) => (rest.length ? null : status(p)),
   usage: (p, rest) => (rest.length === 1 ? usageLine(rest[0]) : null),

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { command, main, ownerOf, places, status, turnOff, turnOn } from "./claude-gate.mjs";
 import { decide, note, nudge, shellFor } from "./claude-gate-run.mjs";
+import { removeTree } from "./remove-tree.mjs";
 
 const CLI = fileURLToPath(new URL("./claude-gate.mjs", import.meta.url));
 const SOURCE = fileURLToPath(new URL("./claude-gate-run.mjs", import.meta.url));
@@ -184,6 +185,69 @@ test("a hand-made wrapper whose earlier statusline is unknown keeps its script a
     assert.ok(existsSync(join(p.config, "smart-compact", "statusline.mjs")));
     assert.equal(existsSync(p.backup), backup !== null);
     assert.equal(json(p.settings).statusLine, undefined);
+  }
+});
+
+// The model could also put the signal code in the user's own statusline script: the backup then names the same command.
+test("a statusline script of the user's that got the signal code stays, through off, on and off again", () => {
+  const p = home();
+  byHand(p, { statusline: "my-line.mjs" });
+  const line = json(p.settings).statusLine;
+  write(p.backup, { ...seed(), statusLine: line });
+  const script = join(p.config, "my-line.mjs");
+  const mineStays = () => {
+    assert.deepEqual(json(p.settings).statusLine, line);
+    assert.ok(existsSync(script));
+    assert.ok(existsSync(p.backup), "only the backup tells whose it is");
+  };
+  assert.match(turnOff(p).msg, /껐습니다[\s\S]*그대로 두었습니다\. 그 스크립트에/);
+  mineStays();
+  assert.equal(prompts(p).length, 1);
+  assert.match(status(p).msg, /^꺼짐/);
+  assert.match(turnOff(p).msg, /^켜져 있지 않습니다/);
+  mineStays();
+  turnOn(p, 50);
+  assert.deepEqual(json(p.record).previous, line);
+  for (let i = 0; i < 2; i++) {
+    turnOff(p);
+    mineStays();
+  }
+});
+
+test("off keeps a script that both the hand-made hook and the statusline it leaves run", () => {
+  const p = home();
+  byHand(p, { statusline: "both.mjs", hook: "both.mjs" });
+  write(p.backup, { ...seed(), statusLine: json(p.settings).statusLine });
+  turnOff(p);
+  assert.ok(existsSync(join(p.config, "both.mjs")));
+});
+
+test("a backup that names our own copy never becomes the earlier statusline", () => {
+  const p = home(seed());
+  turnOn(p, 50);
+  write(p.backup, json(p.settings));
+  rmSync(p.record);
+  turnOn(p, 50);
+  assert.equal(json(p.record).previous, null);
+});
+
+test("off lists the folder again when a session writes into it, and says so when it stays", () => {
+  const failing = (times, code) => (dir, options) => {
+    if (times-- > 0) throw Object.assign(new Error(code), { code });
+    removeTree(dir, options);
+  };
+  const p = home(seed());
+  turnOn(p, 50);
+  assert.doesNotMatch(turnOff(p, failing(2, "ENOTEMPTY")).msg, /주의/);
+  assert.deepEqual(readdirSync(p.config), ["settings.json"]);
+  for (const code of ["ENOTEMPTY", "EBUSY"]) {
+    turnOn(p, 50);
+    const r = turnOff(p, failing(Infinity, code));
+    assert.equal(r.code, 0);
+    assert.match(r.msg, new RegExp(`껐습니다[\\s\\S]*다 지우지 못했습니다\\(${code}\\)`));
+    assert.deepEqual(json(p.settings), seed());
+    assert.match(turnOff(p).msg, /켜져 있지 않았습니다[\s\S]*남은 파일만/);
+    assert.deepEqual(readdirSync(p.config), ["settings.json"]);
   }
 });
 
@@ -396,6 +460,9 @@ test("the command line: threshold forms, exit codes, disableAllHooks", () => {
   assert.deepEqual(json(p.settings), { ...seed(), disableAllHooks: true });
   assert.match(run("on", "--threshold=30").stdout, /임계 30%[\s\S]*disableAllHooks/);
   assert.match(run().stdout, /켜짐\(임계 30%/);
-  assert.match(run("on").stdout, /임계 50%/);
+  assert.match(run("on").stdout, /임계 30%/, "on without a number keeps the one in use");
+  write(p.record, { ...json(p.record), threshold: 500 });
+  assert.match(run("on").stdout, /임계 50%/, "a recorded number out of range is not used");
   assert.equal(run("off").status, 0);
+  assert.match(run("on").stdout, /임계 50%/, "off forgets it");
 });

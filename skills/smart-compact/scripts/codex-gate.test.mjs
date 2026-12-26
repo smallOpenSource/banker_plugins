@@ -350,6 +350,15 @@ test("the hook exits 0 silently on input it cannot use", () => {
   }
 });
 
+test("on without a number keeps the threshold in use, else 50", () => {
+  const p = home();
+  assert.match(cli(p, ["on"]).stdout, /임계 50%/);
+  cli(p, ["on", "--threshold", "30"]);
+  assert.match(cli(p, ["on"]).stdout, /임계 30%/);
+  cli(p, ["off"]);
+  assert.match(cli(p, ["on"]).stdout, /임계 50%/);
+});
+
 test("usage and the command line answer with exit codes", () => {
   const p = home();
   const u = cli(p, ["usage", rollout([meta, count(50000)])]);
