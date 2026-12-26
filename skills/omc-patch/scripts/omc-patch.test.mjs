@@ -4287,7 +4287,11 @@ test("the SKILL's PowerShell temp tar line keeps a hook name inside quotes and r
     const calls = existsSync(log) ? read(log) : "";
     if (tmpOk) {
       assert.match(calls, /^git -C .* archive -o .*\\src\.tar v5\.6\.1 scripts\/x\$\(New-Item -ItemType File -Path PWNED\)\.mjs\r?\ntar -xf /, `${r.stdout}${r.stderr}`);
-      assert.deepEqual(readdirSync(tmp), [], "the temp folder is gone");
+      // the line only names the folder: codex exec rejects a whole command that has Remove-Item -Force in it
+      assert.doesNotMatch(line, /Remove-Item/);
+      const left = readdirSync(tmp);
+      assert.equal(left.length, 1);
+      assert.ok(r.stdout.includes(left[0]), r.stdout);
     } else assert.equal(calls, "", "git or tar ran without a temp folder");
   }
 });

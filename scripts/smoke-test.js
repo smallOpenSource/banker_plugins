@@ -1688,14 +1688,15 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      && loBlockDone(fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8')),
      `airgap-4e: downloads go to a private folder, the large ones use stall detection, plantuml.jar gets its name only when complete, and the LibreOffice tarball is unpacked in the block that got it (fixed /tmp: ${JSON.stringify(fixedTmp)}, large ${bigLines.length}, no stall detection: ${JSON.stringify(noStall)})`);
   // PowerShell: a script saved under a name another user can guess ($PID) in a shared TEMP can be swapped before it runs;
-  // it goes into a new folder with a GUID name, removed afterwards.
+  // it goes into a new folder with a GUID name. The block prints it, and a separate command removes it (codex exec rejects
+  // a whole command that has Remove-Item -Force in it).
   const psGuess = DL_DOCS.flatMap((f) => joinedLines(fs.readFileSync(path.join(root, f), 'utf8'))
     .filter((l) => /\$env:TEMP\b/.test(l) && !/\[guid\]::NewGuid\(\)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
   const pySkill = fs.readFileSync(path.join(root, 'skills', 'setup-python', 'SKILL.md'), 'utf8');
   ok(psGuess.length === 0 && /\$D = Join-Path \$env:TEMP \(\[guid\]::NewGuid\(\)\)/.test(pySkill)
-     && /New-Item -ItemType Directory -ErrorAction Stop \$D/.test(pySkill) && /finally \{ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$D \}/.test(pySkill)
+     && /New-Item -ItemType Directory -ErrorAction Stop \$D/.test(pySkill) && /^"임시 폴더: \$D"$/m.test(pySkill) && /따로 지운다\(`Remove-Item -Recurse -Force "<찍힌 경로>"`\)/.test(pySkill)
      && /-File \$T\n\s*if \(\$LASTEXITCODE -ne 0\) \{ "uv 설치 스크립트가 실패했습니다\(종료 \$LASTEXITCODE\)" \}/.test(pySkill),
-     `airgap-4f: a PowerShell download goes into a new folder with a GUID name that is removed afterwards (guessable: ${JSON.stringify(psGuess)})`);
+     `airgap-4f: a PowerShell download goes into a new folder with a GUID name that a separate command removes (guessable: ${JSON.stringify(psGuess)})`);
   // The pip index check: pip's own settings (`pip config get` does not read PIP_CONFIG_FILE, `pip config list` does;
   // install before global, the env first), and the user info of the index URL is cut before curl: a secret in a
   // command's arguments shows in `ps` to the other users of the machine. Reachability needs no login (401 answers too).

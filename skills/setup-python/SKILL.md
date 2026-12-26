@@ -152,14 +152,16 @@ source "$RC_FILE"
 ```powershell
 Push-Location ~; python -m pip install --user pipx; python -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게)
 $D = Join-Path $env:TEMP ([guid]::NewGuid())     # 예측할 수 없는 새 폴더(공용 TEMP 에서 남이 미리 둔 파일을 실행하지 않게)
+"임시 폴더: $D"
 try {
   New-Item -ItemType Directory -ErrorAction Stop $D | Out-Null
   $T = Join-Path $D "uv-install.ps1"
   Invoke-RestMethod -TimeoutSec 60 -OutFile $T -ErrorAction Stop https://astral.sh/uv/install.ps1
   powershell -ExecutionPolicy ByPass -File $T
   if ($LASTEXITCODE -ne 0) { "uv 설치 스크립트가 실패했습니다(종료 $LASTEXITCODE)" }
-} catch { "uv 설치 스크립트를 받지 못했습니다: $($_.Exception.Message)" } finally { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $D }
+} catch { "uv 설치 스크립트를 받지 못했습니다: $($_.Exception.Message)" }
 ```
+PowerShell 의 임시 폴더도 따로 지운다(`Remove-Item -Recurse -Force "<찍힌 경로>"`). 한 명령에 묶으면 여기서도 `codex exec` 가 전체를 거절한다.
 
 ## 검증 (보고 의무)
 ```bash

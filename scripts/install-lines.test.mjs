@@ -4,7 +4,7 @@
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
 //   nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않는다.
 //   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
-//   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다.
+//   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -127,13 +127,13 @@ test("Chromium 을 받으라는 안내에 Linux 의 라이브러리와 글꼴이
 const FENCE = /```[^\n]*\n([\s\S]*?)```/g;
 const commandsOf = (text) => [...[...text.matchAll(FENCE)].map((m) => m[1]), ...[...text.replace(FENCE, "").matchAll(/`([^`\n]+)`/g)].map((m) => m[1])]
   .map((c) => c.split("\n").map((l) => l.replace(/(?:^|\s)#\s.*$/, "")).join("\n").trim());
-const FORCED = /(?:^|[^\w-])rm\s+(?:-\S+\s+)*(?:-[a-zA-Z]*f|--force\b)/;
-const alone = (c) => /^(?:sudo )?rm (?:-\S+ ?)+[^\n;&|]*$/.test(c);
+const FORCED = /(?:^|[^\w-])rm\s+(?:-\S+\s+)*(?:-[a-zA-Z]*f|--force\b)|\bRemove-Item\b[^\n;|]*\s-Force\b/i;
+const alone = (c) => /^(?:(?:sudo )?rm (?:-\S+ ?)+|Remove-Item )[^\n;&|{}]*$/i.test(c);
 const COMMANDS = FILES.filter((file) => file.endsWith(".md")).flatMap((file) => commandsOf(read(file)).map((text) => ({ file, text })));
 
-test("강제 지우기(rm -f, rm -rf)는 다른 명령과 묶지 않음(codex exec 가 명령 전체를 거절함)", () => {
-  assert.ok(["T=1; rm -rf \"$T\"", "trap 'rm -rf \"$T\"' EXIT", "a && rm -f b", "x\n  rm -fr y"].every((c) => FORCED.test(c) && !alone(c)));
-  assert.ok(["rm -rf \"<찍힌 경로>\"", "rm -f ~/a.part"].every((c) => FORCED.test(c) && alone(c)));
+test("강제 지우기(rm -f, rm -rf, Remove-Item -Force)는 다른 명령과 묶지 않음(codex exec 가 명령 전체를 거절함)", () => {
+  assert.ok(["T=1; rm -rf \"$T\"", "trap 'rm -rf \"$T\"' EXIT", "a && rm -f b", "x\n  rm -fr y", "try { x } finally { Remove-Item -Recurse -Force $D }", "x; Remove-Item $T -Force"].every((c) => FORCED.test(c) && !alone(c)));
+  assert.ok(["rm -rf \"<찍힌 경로>\"", "rm -f ~/a.part", "Remove-Item -Recurse -Force \"<찍힌 경로>\""].every((c) => FORCED.test(c) && alone(c)));
   const forced = COMMANDS.filter(({ text }) => FORCED.test(text));
   assert.ok(forced.length >= 20, `강제 지우기 ${forced.length}개`);
   assert.deepEqual(forced.filter(({ text }) => !alone(text)).map(where), []);
@@ -145,4 +145,8 @@ test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍�
   assert.ok(made.length >= 20, `임시 폴더 ${made.length}개`);
   assert.deepEqual(made.filter(({ name, rest }) => !/^(?:;| &&) echo "임시 폴더: \$([A-Z]+)"/.exec(rest)?.[1].startsWith(name)).map(where), []);
   assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`')), []);
+  const windows = COMMANDS.filter(({ text }) => /\n|;/.test(text) && /NewGuid\(\)|GetRandomFileName\(\)/.test(text));
+  assert.ok(windows.length >= 2, `PowerShell 의 임시 폴더 ${windows.length}개`);
+  assert.deepEqual(windows.filter(({ text }) => !/"임시 폴더: \$[A-Z]"/.test(text)).map(where), []);
+  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`')).map(where), []);
 });
