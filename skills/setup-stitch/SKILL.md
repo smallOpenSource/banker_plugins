@@ -49,21 +49,29 @@ claude mcp remove stitch 2>/dev/null            # 기존 있으면 제거
 claude mcp add stitch -- ~/bin/stitch-proxy.sh
 claude mcp list                                  # stitch: … - ✔ Connected 기대
 ```
-키를 평문 파일에 두기 싫으면 `STITCH_API_KEY` 를 `~/.bashrc`(비커밋) 등에 export 하고 스크립트는 참조만.
+키를 스크립트에 두기 싫으면 `STITCH_API_KEY` 를 셸에서 export 하고(예: 비커밋 `~/.bashrc`) 스크립트의 export 줄은 뺀다. Codex 는 아래 설정이 더 있어야 한다.
 
 **Codex CLI:** 같은 프록시 스크립트를 Codex에도 붙인다 — `claude mcp` 대신 `codex mcp` 를 쓴다.
 ```bash
 codex mcp remove stitch 2>/dev/null
 codex mcp add stitch -- ~/bin/stitch-proxy.sh
-codex mcp list                                   # stitch 연결 확인
+codex mcp list                                   # stitch 등록 확인. enabled 는 등록됐다는 뜻이지 연결됐다는 뜻이 아님
 ```
+- 연결은 Codex 를 다시 시작한 뒤 `/mcp` 에서 본다.
+- 키를 셸에서 export 하는 방식이면 `~/.codex/config.toml` 의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
 
 ## 2. windows
 `~/bin` 셸 스크립트 대신 **WSL2** 권장(위 절차 그대로). native 면 `.cmd` 래퍼에 `set STITCH_API_KEY=…` 후
 `npx -y @_davideast/stitch-mcp proxy` 실행, `claude mcp add stitch -- cmd /c <래퍼>.cmd`.
 
 ## 3. 검증·보고
-- `claude mcp list` 에서 `stitch` 가 **✔ Connected**.
+- Claude Code: `claude mcp list` 에서 `stitch` 가 **✔ Connected**. Codex: `/mcp` 에 `stitch` 의 도구가 보임.
+- 키가 아직 없으면 등록까지만 하고 아래를 모두 알린다. 키를 채팅에 붙여 달라고 하지 않는다.
+  1. 받는 곳: https://stitch.withgoogle.com/settings
+  2. 넣는 곳: 사용자가 자기 터미널에서 `~/bin/stitch-proxy.sh` 의 `YOUR_STITCH_API_KEY` 를 바꿈(환경변수 방식을 골랐으면 그 자리)
+  3. 키가 든 파일은 커밋하지 않음
+  4. 넣은 뒤: 에이전트를 다시 시작하고 Claude Code 는 `claude mcp list`, Codex 는 `/mcp` 로 확인
+  5. 그 전의 연결 실패는 정상
 - 미연결: key 오타 / npx 네트워크 / Node 부재 점검. MCP 반영엔 세션 갱신 필요할 수 있음.
 
 ## 함정
