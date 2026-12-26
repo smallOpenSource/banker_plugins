@@ -88,9 +88,11 @@
 |---|---|---|
 | 글의 언어 | 영어를 권함 | https://support.google.com/flow/answer/16353544?hl=en |
 | 말소리, 화면 글자 | 말소리는 영어만 완전 지원. 화면 글자는 바르게 그린다고 하지만 어느 언어인지는 밝히지 않음 | https://aistudio.google.com/docs/omni |
-| 그림 이름표 | 붙여 넣은 글의 `@이름` 은 글자일 뿐임. `@` 를 다시 치고 나온 목록에서 그림을 직접 고름 | https://support.google.com/flow/answer/16353334?hl=en |
+| 그림 이름표 | `@` 뒤에 그 그림의 이름을 쳐서 고름. 글을 붙여 넣은 뒤 `@이름` 이 그림으로 바뀌었는지 확인하고, 아니면 다시 고름 | https://support.google.com/flow/answer/16353334?hl=en |
 | 소리 없는 영상 | 프로젝트 설정의 Return silent videos 를 켜면 모든 영상이 소리 없이 나옴 | https://support.google.com/flow/answer/16935308?hl=en |
-| 이어 만들기 | Extend. 구독 요금제의 `Omni Flash 1.2` 에서만 됨. 웹에서만 되고 한 번에 3~10초 | https://support.google.com/flow/answer/16935718?hl=en |
+| 처음과 끝 그림의 길이 | 앱 도움말의 Frames to Video 는 3~10초, 구독이면 3~15초. 개발자 문서의 API 값은 3~10초 | https://support.google.com/flow/answer/16352836?hl=en 과 https://aistudio.google.com/docs/omni |
+| Veo 3.1 Lite | 앱에서 고를 수 있는지 화면에서 먼저 봄. 도움말은 안내하지만, 개발자 문서는 이 모델의 API 가 2026-10-22 에 끝났다고 적음. 참고 그림도 도움말에는 되고 개발자 문서의 표에는 n/a | https://support.google.com/flow/answer/16352836?hl=en 과 https://aistudio.google.com/docs/veo |
+| 이어 만들기 | Extend. 구독 요금제의 `Omni Flash 1.2` 에서만 됨. 웹에서만 되고 한 번에 3~10초 | https://support.google.com/flow/answer/16935718?hl=en 과 https://support.google.com/flow/answer/16352836?hl=en |
 | 이어 붙이기 | Scenebuilder. 조각의 순서 바꾸기, 앞뒤 자르기, 장면 내려받기 | https://support.google.com/flow/answer/16935718?hl=en |
 | 음악 | 따로 있는 Google Flow Music. 5분까지 | https://support.google.com/flow/answer/17084348?hl=en |
 | 막히는 것 | 유명인. 알아볼 수 있는 미성년자가 나오는 영상의 편집 | https://support.google.com/flow/answer/16353544?hl=en |

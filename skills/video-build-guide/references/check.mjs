@@ -120,7 +120,7 @@ function checkSeconds(x, found, row, rep) {
     const cap = Number.isFinite(found.cap) ? `. 시작이나 끝 그림이 있으면 ${found.cap}초까지` : '';
     return rep.error(x.id, `${found.model}: 이 입력 방식(${found.input})에서 받는 길이가 아님: ${x.seconds}초${spans.length ? `. 되는 길이 ${spans.join(' 또는 ')}` : ''}${cap}`);
   }
-  if (row.best && x.seconds > row.best[1]) rep.note(x.id, `${found.model}: ${row.best[1]}초 안쪽을 권함. 길면 나누는 편이 나음`);
+  if (row.best && x.seconds > row.best[1]) rep.note(x.id, `${found.model}: 서비스가 권하는 길이는 ${row.best[1]}초까지. 더 길면 나눌지 서비스 안내를 봄`);
 }
 
 function ratioFits(list, ratio) {
