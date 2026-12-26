@@ -6,7 +6,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { CODE, Stop, inside, real, wrong } from './common.mjs';
+import { CODE, Stop, inside, makeDir, real, wrong } from './common.mjs';
 import { mergedFile, pageSlots, shownFiles } from './page.mjs';
 import { LOOPBACK, answersPid, decodePath, forgetSelf, hostAllowed, hostWarning, isRunning, listen, portMatches, readState, stopServer, thisMachine, urlFor, writeState } from './preview-lib.mjs';
 import { FILE_NAME, LIMIT, save, tidy } from './store.mjs';
@@ -173,7 +173,7 @@ export async function runServe(dir, a) {
   const got = await listen(server, { host, port }).catch((e) => { throw noServer(e); });
   const url = urlFor(host, got);
   try {
-    fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
+    makeDir(path.join(dir, 'out'));
     writeState(stateFile(dir), { pid: process.pid, port: got, requestedPort: port || got, host, url, dir });
   } catch (e) { close(); throw e; } // 기록이 없으면 --stop 이 찾지 못하는 서버가 남음
   for (const out of [process.stdout, process.stderr]) out.on('error', () => {}); // 읽던 쪽이 닫혀도 서버는 그대로 돎

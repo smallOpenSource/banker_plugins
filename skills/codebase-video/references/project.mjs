@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXIT, ToolError, checkHalt, dropFile, ending, halt, readJson, realPath, run, say, threadCount, writeJson } from './common.mjs';
+import { EXIT, ToolError, checkHalt, dropFile, ending, halt, makeDir, readJson, realPath, run, say, threadCount, writeJson } from './common.mjs';
 import { crashHelp, pickBlender } from './find-blender.mjs';
 import { PAD, wholePng } from './media.mjs';
 
@@ -105,7 +105,7 @@ export async function blender(p, shot, job, { threads, onFrame } = {}) {
   const full = { dir: p.root, shot: shot.file, ...p.video, scale: 100, frames: [], limit: 0, pad: PAD, zoom: null, start: Date.now() / 1000, ...job };
   const { program } = await blenderOf(p);
   const file = path.join(p.out, 'jobs', `${shot.name}-${job.do}-${crypto.randomBytes(6).toString('hex')}.json`);
-  if (full.out) fs.mkdirSync(full.out, { recursive: true });
+  if (full.out) makeDir(full.out);
   writeJson(file, full);
   const got = { total: null, frames: [], faults: [], stopped: false, done: false };
   // 장면 평가를 여러 스레드로 하면 서버가 바쁠 때 쏟아지는 알갱이의 자리가 실행마다 갈림. 렌더 스레드는 -t 그대로
@@ -245,7 +245,7 @@ function keepFresh(file, token, beat) {
 // 표지를 얻음. 돌려주는 함수를 부르면 풀림. watch, beat, junk 는 ms
 export async function claim(p, { watch = 20e3, beat = 5e3, junk = 60e3 } = {}) {
   const [file, token] = [path.join(p.out, 'drawing.lock'), crypto.randomBytes(12).toString('hex')];
-  fs.mkdirSync(p.out, { recursive: true });
+  makeDir(p.out);
   if (!put(file, token)) {
     const old = await watchOver(file, watch);
     if (old !== null) clearOld(file, old, junk);

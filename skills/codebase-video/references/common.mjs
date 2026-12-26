@@ -62,9 +62,19 @@ export function readJson(file) {
     throw new ToolError(EXIT.input, 'JSON 을 읽을 수 없음: ' + file + ' (' + e.message + ')');
   }
 }
+// 폴더를 위에서부터 한 단계씩 만듦. 이미 있으면 넘어감. Windows 의 Node 22.9.0 은 한글이 든 자리(예: 영상)에서 recursive 로 여러 단계를 만들면 말없이 죽음
+export function makeDir(dir) {
+  try { fs.mkdirSync(dir); } catch (e) {
+    const up = path.dirname(dir);
+    if (e.code === 'ENOENT' && !fs.existsSync(up) && up !== dir) { makeDir(up); makeDir(dir); return; }
+    if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return;
+    if (e.code === 'ENOENT' && fs.statSync(up, { throwIfNoEntry: false })?.isFile()) e.code = 'ENOTDIR'; // Windows 는 파일 아래에 만들려 해도 ENOENT 를 냄
+    throw e;
+  }
+}
 // 다른 이름으로 쓴 뒤 바꿔 끼움. 도중에 끊겨도 반쪽 파일이 남지 않고, 실패하면 그 다른 이름도 치움
 export function writeJson(file, obj) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  makeDir(path.dirname(file));
   const part = `${file}.${crypto.randomBytes(6).toString('hex')}.part`;
   try {
     fs.writeFileSync(part, JSON.stringify(obj, null, 1) + '\n', { flag: 'wx' });

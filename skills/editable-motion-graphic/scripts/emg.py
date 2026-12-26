@@ -39,6 +39,7 @@ from emg_tools import (
     Stop,
     ask_browser,
     ask_node,
+    blocked,
     crash_help,
     ending,
     find_tools,
@@ -47,7 +48,6 @@ from emg_tools import (
     need,
     pick_blender,
     python_problem,
-    sandbox_help,
 )
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -243,7 +243,7 @@ def _ask(name, exe, *words, timeout=120, env=None):
     try:
         return run_quiet([exe, *words], timeout=timeout, env=env or {})
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise Stop(3, f"{name}: 실행하지 못함: {e}") from e
+        raise Stop(3, f"{name}: 실행하지 못함: {exe}: {e}") from e
 
 
 def has_alpha(ffmpeg):
@@ -255,14 +255,15 @@ def has_alpha(ffmpeg):
 def version(name, exe):
     """도구의 판. 읽지 못하면 실행할 수 없는 도구로 본다."""
     ff = name.startswith("ff")
-    text = _ask(name, exe, "-version" if ff else "--version").stdout
+    done = _ask(name, exe, "-version" if ff else "--version")
     # ffmpeg 의 개발판은 이름이 숫자가 아니다. 뒤에 나오는 gcc 의 판을 읽지 않게 한다
     hit = re.search(
         r"version n?(\d+\.\d+(?:\.\d+)?|\S+)" if ff else r"(\d+\.\d+(?:\.\d+)?)",
-        text,
+        done.stdout,
     )
     if not hit:
-        raise Stop(3, f"{name}: 판을 읽지 못함: {exe}")
+        why = f"{name}: 판을 읽지 못함(종료 {done.returncode}): {exe}"
+        raise Stop(3, why + blocked(done.returncode, exe))
     return hit[1]
 
 
@@ -757,8 +758,7 @@ class Project:
             got = len(list(seq.glob("*.png"))) if seq.is_dir() else 0
             if r.returncode or abs(got - frames) > 1:
                 said = ending(r.stdout + "\n" + r.stderr)
-                why = f"화면 {name} 렌더 실패. {sandbox_help(said)}나온 그림 {got}장"
-                raise Stop(1, f"{why}\n{said}")
+                raise Stop(1, f"화면 {name} 렌더 실패. 나온 그림 {got}장\n{said}")
             _write(seq / DONE, json.dumps(_sizes(seq)))
             _remove(home)
             os.replace(seq, home)
@@ -1188,7 +1188,7 @@ def check_screens(project, times):
             raise Stop(2, f"화면 {name} 에 잘못이 있음. {why}")
         if lost:
             said = ending(r.stderr if report else r.stdout + "\n" + r.stderr)
-            again = sandbox_help(lost + said) + "한 번 더 돌리고, 같으면 화면을 고칠 것"
+            again = "한 번 더 돌리고, 같으면 화면을 고칠 것"
             raise Stop(1, f"화면 {name} 을 살피지 못함. {again}. {lost}\n{said}")
         kept = dict(list(done.items())[-20:])
         _write(book, json.dumps({**kept, key: sorted([*old, *new])}))
@@ -1258,8 +1258,7 @@ def _snapshots(project, times, tmp):
             row[name] = folder / f"at-{t:g}s.png"
             if not row[name].is_file():
                 said = ending(r.stdout + "\n" + r.stderr)
-                why = f"화면 {name} 의 {t:g}초를 찍지 못함. {sandbox_help(said)}".rstrip()
-                raise Stop(1, f"{why}\n{said}")
+                raise Stop(1, f"화면 {name} 의 {t:g}초를 찍지 못함\n{said}")
     return rows
 
 

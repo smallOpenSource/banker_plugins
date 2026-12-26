@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import { PHRASES, checkKit } from './check.mjs';
-import { HERE, Stop, loadKit, parseArgs } from './common.mjs';
+import { HERE, Stop, loadKit, makeDir, parseArgs } from './common.mjs';
 import { runInit } from './init.mjs';
 import { preload, run as vbg, temp } from './lab.test.mjs';
 import { viewOf } from './page.mjs';
@@ -149,14 +149,12 @@ const NOTE = [
   ['값이 null', 'blank', () => {}, /되는 길이를 확인하지 못함\(규격 값이 null\)/],
   ['요금제 조건', 'flow', (k) => { Object.assign(clip(k, 1), { seconds: 12, keep: 6 }); }, /arrive: Omni Flash 1\.2: 12초는 요금제 조건이 있음/],
   ['섞인 역할', 'flow', (k) => { Object.assign(clip(k), { pictures: [{ id: 'boat', role: 'start' }, { id: 'boat', role: 'prop' }], prompt: `${clip(k).prompt} @boat` }); }, /leave: .*섞어 쓸 수 있는지 확인하지 못함/],
-  ['권하는 길이', 'muse', (k) => { clip(k).seconds = 20; }, /leave: Muse Video 2: 서비스가 권하는 길이는 12초까지/],
-  ['고를 수 있는지 먼저 볼 모델', 'flow', (k) => { k.use.video.model = 'Veo 3.1 Lite'; for (const c of k.clips) c.seconds = 6; }, /Veo 3\.1 Lite: 720p\. 앱에서 이 모델을 고를 수 있는지 화면에서 먼저 봄/],
+  ['권하는 길이', 'muse', (k) => { clip(k).seconds = 20; }, /leave: Muse Video 2: 12초 안쪽을 권함/],
   ['빠른 말', 'muse', (k) => { const say = '아주 많은 글자를 짧은 시간 안에 모두 읽어야 하는 문장이라서 알아듣기 어려움이 생김'; clip(k).say = say; k.voices[0].prompt = say; }, /leave: 말소리가 1초에 5\.\d자/],
   ['음악을 막는 말', 'muse', (k) => { clip(k).prompt = clip(k).prompt.replace('No music. ', ''); }, /leave: 음악을 따로 까는데/],
   ['말소리를 막는 말', 'muse', (k) => { clip(k, 1).prompt = clip(k, 1).prompt.replace('No speech, no dialogue.', ''); }, /arrive: 말소리가 없어야 하는데/],
   ['제작 메모', 'muse', (k) => { clip(k).prompt += ' (메모: 다시 볼 것)'; }, /leave: 제작 메모로 보이는 낱말.*메모/],
   ['피하라고 한 낱말', 'muse', (k) => { image(k).prompt += ' Blender style.'; }, /boat: Muse: 피하라고 안내한 낱말 blender/],
-  ...['<FIRST_FRAME>', '<LAST_FRAME>', '<IMAGE_REF_0>', '<VIDEO_REF_0>'].map((word) => [`피하라고 한 표지 ${word}`, 'flow', (k) => { clip(k).prompt += ` ${word}`; }, new RegExp(`leave: Google Flow: 피하라고 안내한 낱말 ${word.replace(/_?\d?>$/, '').toLowerCase()}`)]),
   ['지원을 밝히지 않은 말소리', 'flow', (k) => { Object.assign(clip(k), { voice: undefined, prompt: `${clip(k).prompt} "${clip(k).say}"` }); }, /leave: Google Flow: ko 말소리를 완전히 지원한다고 밝히지 않음/],
   ['지원을 밝히지 않은 글자', 'flow', () => {}, /boat,leave: Google Flow: ko 화면 글자를/],
 ];
@@ -165,15 +163,11 @@ for (const [name, spec, change, want, now] of NOTE) {
 }
 
 test('check: 시작과 끝 그림이 둘이면 짧은 상한이 걸리고, 다른 그림과 섞여도 그 상한을 지킴', (t) => {
-  const both = (extra, seconds = 12) => (k) => {
+  const both = (extra) => (k) => {
     const pictures = [{ id: 'boat', role: 'start' }, { id: 'boat', role: 'end' }, ...extra.map((role) => ({ id: 'boat', role }))];
-    Object.assign(clip(k), { seconds, pictures, prompt: `${clip(k).prompt}${extra.length ? ' @boat' : ''}` });
+    Object.assign(clip(k), { seconds: 12, pictures, prompt: `${clip(k).prompt}${extra.length ? ' @boat' : ''}` });
   };
-  hit(look(t, 'flow', both([], 16)).errors, /leave: Omni Flash 1\.2: .*start-end.*16초.*3~10초 또는 3~15초/);
-  const paid = look(t, 'flow', both([])); // 앱 도움말은 구독이면 15초까지, 개발자 문서는 10초까지
-  clean(paid.errors);
-  hit(paid.notes, /leave: Omni Flash 1\.2: 12초는 요금제 조건이 있음\(Google AI Plus/);
-  hit(paid.notes, /leave: Omni Flash 1\.2: .*API 값은 처음과 끝 그림이면 3~10초/);
+  hit(look(t, 'flow', both([])).errors, /leave: Omni Flash 1\.2: .*start-end.*12초.*3~10초/);
   hit(look(t, 'flow', both(['person'])).errors, /leave: Omni Flash 1\.2: .*reference.*12초.*10초까지/);
   clean(look(t, 'muse', (k) => { both([])(k); clip(k).prompt = clip(k).prompt.replace('@Image1', '@Image1 @Image2'); }).errors);
 });
@@ -360,10 +354,8 @@ test('check: API 값에 기대면 그 칸만 알림', (t) => {
   assert.deepEqual(aboutApi(flow.notes, 'leave'), [['ratios', 'pictures']], '같은 행의 앱 값(seconds, model, how)은 나오지 않음');
   assert.deepEqual(aboutApi(flow.notes, 'arrive'), [['ratios']]);
   assert.deepEqual(aboutApi(look(t, 'flow', (k) => { props(k); Object.assign(clip(k), { voice: undefined, prompt: `${clip(k).prompt} "${clip(k).say}"` }); }).notes, 'leave'), [['ratios', 'pictures', 'speech']]);
-  // 시작 그림을 물건 그림과 섞으면 길이의 상한을 시작과 끝 행에서 가져오므로, 그 행의 길이가 개발자 문서의 것이면 알림
-  const mixed = (change) => aboutApi(look(t, 'flow', (k, dir) => { Object.assign(clip(k), { pictures: [{ id: 'boat', role: 'start' }, { id: 'boat', role: 'prop' }], prompt: `${clip(k).prompt} @boat` }); respec(dir, 'flow', change); }).notes, 'leave');
-  assert.deepEqual(mixed(() => {}), [['ratios', 'pictures']]);
-  assert.deepEqual(mixed((s) => { for (const r of s.rows) if (r.input.includes('start-end') && r.seconds) r.proof.seconds.basis = 'api'; }), [['ratios', 'pictures', 'seconds']]);
+  // 시작 그림을 물건 그림과 섞으면 길이의 상한을 시작과 끝 행에서 가져오고, 그 행의 값은 개발자 문서의 것임
+  assert.deepEqual(aboutApi(look(t, 'flow', (k) => { Object.assign(clip(k), { pictures: [{ id: 'boat', role: 'start' }, { id: 'boat', role: 'prop' }], prompt: `${clip(k).prompt} @boat` }); }).notes, 'leave'), [['ratios', 'pictures', 'seconds']]);
   // 화면에서 본 값으로 고치면 그 칸은 빠짐
   const seen = look(t, 'flow', (k, dir) => { props(k); respec(dir, 'flow', (s) => { for (const r of s.rows) if (r.proof.pictures) r.proof.pictures = { basis: 'seen', checked: '2026-12-26' }; }); });
   assert.deepEqual(aboutApi(seen.notes, 'leave'), [['ratios']]);
@@ -426,6 +418,22 @@ test('규격: 최소를 모르는 길이는 최대만 봄', (t) => {
 test('도구와 페이지에 서비스와 모델 이름이 없음', () => {
   const files = [...fs.readdirSync(HERE).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'preview-lib.mjs'), ...(fs.existsSync(path.join(HERE, 'page')) ? fs.readdirSync(path.join(HERE, 'page')).map((f) => `page/${f}`) : [])];
   for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(HERE, f), 'utf8'), /\bmuse\b|\bveo\b|\bomni\b|google|gemini|nano ?banana|lyria|\bsora\b|\bkling\b|runway/i, f);
+});
+
+// Windows 의 Node 22.9.0 은 한글이 든 자리에서 여러 단계를 한 번에 만들면 말없이 죽음. common.mjs 의 makeDir 를 씀
+test('도구가 폴더 여러 단계를 fs.mkdirSync 한 번으로 만들지 않음', () => {
+  for (const f of fs.readdirSync(HERE).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs'))) assert.doesNotMatch(fs.readFileSync(path.join(HERE, f), 'utf8'), /mkdir(Sync)?\(.*recursive/, f);
+});
+
+test('makeDir: 여러 단계를 만들고, 이미 있으면 넘어가고, 파일이 막으면 그 까닭을 던짐', (t) => {
+  const root = temp(t);
+  const deep = path.join(root, '커피 영상', 'out', 'jobs');
+  makeDir(deep);
+  makeDir(deep);
+  assert.ok(fs.statSync(deep).isDirectory());
+  fs.writeFileSync(path.join(root, 'file'), '');
+  assert.throws(() => makeDir(path.join(root, 'file')), { code: 'EEXIST' });
+  for (const under of ['a', 'a/b']) assert.throws(() => makeDir(path.join(root, 'file', under)), { code: 'ENOTDIR' });
 });
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

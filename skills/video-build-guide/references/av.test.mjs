@@ -84,12 +84,18 @@ test('ffmpeg: 가짜 실행 파일을 정말로 부름', (t) => {
   const r = run(['inspect', '--dir', dir], { FFMPEG_PATH: fakeFfmpeg(temp(t), 'ffmpeg version 4.3 Copyright (c) 2000-2020 the FFmpeg developers') });
   assert.equal(r.code, 3, r.err);
   assert.match(r.last.reason, /이상이 필요함: .* 은 4\.3 판/);
+  if (process.platform === 'win32') return; // Windows 에는 신호가 없음
+  const dead = path.join(temp(t), 'ffmpeg');
+  fs.writeFileSync(dead, '#!/bin/sh\nkill -9 $$\n', { mode: 0o755 }); // macOS 가 격리 표시가 붙은 것을 끝내는 모양
+  const killed = run(['inspect', '--dir', dir], { FFMPEG_PATH: dead });
+  assert.deepEqual([killed.code, killed.last.reason], [3, `ffmpeg 가 돌지 않음(${dead}): 신호 SIGKILL`]);
+  assert.equal(/xattr -d com\.apple\.quarantine/.test(killed.last.next), deviceOf().name === 'darwin x64');
 });
 
-test('기기: 돌려 본 것과 아닌 것', () => {
+test('기기: 영상 명령을 막지 않는 것과 막는 것', () => {
   const ok = (...a) => deviceOf(...a).ok;
   assert.deepEqual([ok('win32', 'x64', 'Intel'), ok('linux', 'x64', 'AMD EPYC'), ok('darwin', 'x64', 'Intel(R) Core(TM) i7')], [true, true, true]);
-  // Apple Silicon 은 GitHub Actions 의 macos-latest 에서 돌림. x64 Node 가 Rosetta 로 돌아도 같은 기기로 봄
+  // Apple Silicon 은 아직 시험하지 않음(GitHub Actions 에서 돌릴 예정). x64 Node 가 Rosetta 로 돌아도 같은 기기로 봄
   assert.deepEqual([deviceOf('darwin', 'arm64', 'Apple M2'), deviceOf('darwin', 'x64', 'Apple M2 (Virtual)')], [{ name: 'darwin arm64', ok: true }, { name: 'darwin arm64', ok: true }]);
   assert.equal(deviceOf('darwin', 'x64', 'Intel').name, 'darwin x64');
   assert.deepEqual([ok('linux', 'arm64', ''), ok('win32', 'arm64', 'Snapdragon'), ok('linux', 'ia32', 'Intel'), ok('freebsd', 'x64', 'Intel')], [false, false, false, false]);
@@ -1038,7 +1044,10 @@ ffmpegTest('완성본 검사: 60fps 의 100장과 301장은 걸림 0건', (t) =>
     p.write({ segments: [{ id: 'a', slot: 'a', use: 1, end: frames / 60 }] });
     const { code, last } = merged(p.dir);
     assert.deepEqual([code, last.hits], [0, []], `${frames}장`);
-    gaps.push(last.values.soundSeconds - last.values.seconds);
+    // 소리를 AAC 한 묶음(1024)의 배수로 늘려 둠. ffmpeg 9.1 전의 판은 스스로 이렇게 적고, 9.1 은 화면과 같은 길이로 적음
+    const pack = remade(last.file, `pack-${frames}.mp4`, ['-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-af', `atrim=end=${frames / 60},apad=whole_len=${Math.ceil((frames * 800) / 1024) * 1024}`, '-c:a', 'aac', '-b:a', '256k']);
+    assert.deepEqual(pack.hits, [], `${frames}장, 묶음의 배수`);
+    gaps.push(pack.values.soundSeconds - pack.values.seconds);
     for (const [name, audio] of [['short', `atrim=end=${frames / 60 - 0.1}`], ['long', `atrim=end=${frames / 60},apad=pad_dur=0.1`]]) {
       const r = remade(last.file, `${name}-${frames}.mp4`, ['-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-af', audio, '-c:a', 'aac', '-b:a', '256k']);
       assert.equal(r.hits.length, 1, `${name} ${r.hits}`);

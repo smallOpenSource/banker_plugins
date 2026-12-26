@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ID, has, isObject, readJson, slotsOf, wrong } from './common.mjs';
+import { ID, has, isObject, makeDir, readJson, slotsOf, wrong } from './common.mjs';
 import { rate } from './measure.mjs';
 import { versions } from './store.mjs';
 
@@ -139,4 +139,4 @@ export function narrationAt(n, segments, fps) {
   return s.at / rate(fps).value + (n.at ?? 0);
 }
 
-export const outDir = (dir) => { const d = path.join(dir, 'out'); fs.mkdirSync(d, { recursive: true }); return d; };
+export const outDir = (dir) => { const d = path.join(dir, 'out'); makeDir(d); return d; };

@@ -363,6 +363,14 @@ FILM_COLOR = (
 )
 
 
+def _one_record(log):
+    """ffmpeg 6.1 은 첫 훑기의 기록을 똑같이 두 번 이어 적고, 둘째 훑기가 그것을 읽지 못하고 멈춘다. 한 벌만 남긴다."""
+    text = log.read_bytes()
+    half = text[: len(text) // 2]
+    if half + half == text:
+        log.write_bytes(half)
+
+
 def _film_pass(folder, count, fps, ffmpeg, step, crf, target, ahead):
     """folder 의 그림을 ffmpeg 로 한 번 훑는다. step 은 1 이나 2, ahead 는 미리 볼 장 수."""
     frames = str(folder).replace("%", "%%") + "/%04d.png"
@@ -387,6 +395,8 @@ def _film_pass(folder, count, fps, ffmpeg, step, crf, target, ahead):
         raise Stop(
             1, f"ffmpeg 이 영상을 만들지 못했습니다: {done.stderr.strip()[-600:]}"
         )
+    if step == 1:
+        _one_record(folder / "pass-0.log")
 
 
 def _find_crf(size_at, max_bytes):

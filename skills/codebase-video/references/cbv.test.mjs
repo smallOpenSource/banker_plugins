@@ -55,6 +55,14 @@ test('doctor: 둘 다 있으면 0, 하나라도 없거나 4.5 아래거나 6.0 �
   assert.deepEqual([old.last.blenderVersion, old.last.ffmpegVersion], ['4.4.3', '0-fake']);
 });
 
+test('doctor: ffmpeg 가 답 없이 죽으면 libx264 가 아니라 그 까닭을 말함. macOS 에서는 격리 표시를 푸는 법도', (t) => {
+  const env = fakePrograms(tempDir(t));
+  fs.writeFileSync(env.CODEBASE_VIDEO_FFMPEG, "process.kill(process.pid, 'SIGKILL');");
+  const r = cbv(['doctor'], { env });
+  assert.deepEqual([r.code, /ffmpeg 가 답하지 않음.*fake-ffmpeg.*install\.md/.test(r.err), /libx264/.test(r.err)], [3, true, false], r.err);
+  assert.equal(/xattr -d com\.apple\.quarantine ".*fake-ffmpeg\.mjs"/.test(r.err), process.platform === 'darwin', r.err);
+});
+
 test('doctor: 돌려 보지 않은 판은 0 이고, JSON 과 글로 알림', (t) => {
   const env = fakePrograms(tempDir(t));
   const at = (version) => { const r = cbv(['doctor'], { env: { ...env, FAKE_VERSION: version } }); return [r.code, r.last.testedVersion, /돌려 보지 않은 판/.test(r.out)]; };

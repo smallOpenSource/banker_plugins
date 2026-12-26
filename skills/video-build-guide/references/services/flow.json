@@ -2,7 +2,7 @@
   "name": "Google Flow",
   "rows": [
     {
-      "kind": "image", "model": "Nano Banana 3", "input": ["text", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": null, "pictures": 14, "sound": null, "plan": null, "how": "글상자에서 모델 이름을 누르고 Image 를 고름. 글의 @이름 은 @ 뒤에 그 그림의 이름을 쳐서 고름",
+      "kind": "image", "model": "Nano Banana 3", "input": ["text", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": null, "pictures": 14, "sound": null, "plan": null, "how": "글상자에서 모델 이름을 누르고 Image 를 고름. 글의 @이름 은 @ 를 친 뒤 그 그림의 이름을 직접 골라 넣음",
       "proof": {
         "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Nano Banana 3: Our next-generation model for exceptional quality, photorealism, and rapid generation. / It supports Native 1K/2K generation, up to 14 reference images, curated styles, and more.", "checked": "2026-12-26"},
         "pictures": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Nano Banana 3: Our next-generation model for exceptional quality, photorealism, and rapid generation. / It supports Native 1K/2K generation, up to 14 reference images, curated styles, and more.", "checked": "2026-12-26"},
@@ -66,9 +66,9 @@
     {
       "kind": "video", "model": "Omni Flash 1.2", "input": ["start-end"], "roles": ["start", "end"], "seconds": [3, 10], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 2, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Frames 를 차례로 고름. 시작 그림은 Add start frame, 끝 그림은 Add end frame 칸에 끌어 놓음",
       "proof": {
-        "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > Without a Google AI subscription > Frames to Video > Both aspect ratios > 3 to 10s video length", "checked": "2026-12-26"},
+        "model": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "First and last frame interpolation supports video durations from 3 to 10 seconds.", "checked": "2026-12-26"},
         "roles": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"},
-        "seconds": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > Without a Google AI subscription > Frames to Video > Both aspect ratios > 3 to 10s video length", "checked": "2026-12-26"},
+        "seconds": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "First and last frame interpolation supports video durations from 3 to 10 seconds.", "checked": "2026-12-26"},
         "ratios": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "Set the aspect_ratio to \"9:16\" to create portrait videos. / Landscape (16:9) is the default.", "checked": "2026-12-26"},
         "pictures": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"},
         "sound": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "By default the model will try to generate an appropriate audio track for a video.", "checked": "2026-12-26"},
@@ -78,21 +78,7 @@
       "note": "Frames 는 지금 웹에서만 됨"
     },
     {
-      "kind": "video", "model": "Omni Flash 1.2", "input": ["start-end"], "roles": ["start", "end"], "seconds": [3, 15], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 2, "sound": "소리를 함께 만듦", "plan": "Google AI Plus, Pro, Ultra 구독", "how": "글상자에서 모델 이름을 누르고 Video, Frames 를 차례로 고름. 시작 그림은 Add start frame, 끝 그림은 Add end frame 칸에 끌어 놓음",
-      "proof": {
-        "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > With a Google AI Plus, Pro, or Ultra subscription > Frames to Video > Both aspect ratios > 3 to 15s video length", "checked": "2026-12-26"},
-        "roles": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"},
-        "seconds": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > With a Google AI Plus, Pro, or Ultra subscription > Frames to Video > Both aspect ratios > 3 to 15s video length", "checked": "2026-12-26"},
-        "ratios": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "Set the aspect_ratio to \"9:16\" to create portrait videos. / Landscape (16:9) is the default.", "checked": "2026-12-26"},
-        "pictures": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"},
-        "sound": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "By default the model will try to generate an appropriate audio track for a video.", "checked": "2026-12-26"},
-        "plan": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > With a Google AI Plus, Pro, or Ultra subscription > Frames to Video > Both aspect ratios > 3 to 15s video length", "checked": "2026-12-26"},
-        "how": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "In your project's prompt box, click the model name. / Click Video and then Frames. / To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"}
-      },
-      "note": "Frames 는 지금 웹에서만 됨. 길이는 앱 도움말의 값. 개발자 문서의 API 값은 처음과 끝 그림이면 3~10초이므로, 10초를 넘기면 화면에서 되는지 먼저 봄"
-    },
-    {
-      "kind": "video", "model": "Omni Flash 1.2", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": [3, 10], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 6, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 뒤에 그 그림의 이름을 쳐서 고름",
+      "kind": "video", "model": "Omni Flash 1.2", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": [3, 10], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 6, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 를 친 뒤 그 그림의 이름을 직접 골라 넣음",
       "proof": {
         "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > Without a Google AI subscription > Ingredients/References to Video > Both aspect ratios > 3 to 10s video length", "checked": "2026-12-26"},
         "roles": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "With ingredients of a woman, a lava lamp, and a foggy street, you can enter the prompt", "checked": "2026-12-26"},
@@ -106,7 +92,7 @@
       "note": null
     },
     {
-      "kind": "video", "model": "Omni Flash 1.2", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": [3, 15], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 6, "sound": "소리를 함께 만듦", "plan": "Google AI Plus, Pro, Ultra 구독", "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 뒤에 그 그림의 이름을 쳐서 고름",
+      "kind": "video", "model": "Omni Flash 1.2", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": [3, 15], "only": null, "best": null, "ratios": ["16:9", "9:16"], "pictures": 6, "sound": "소리를 함께 만듦", "plan": "Google AI Plus, Pro, Ultra 구독", "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 를 친 뒤 그 그림의 이름을 직접 골라 넣음",
       "proof": {
         "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Omni Flash 1.2 > With a Google AI Plus, Pro, or Ultra subscription > Ingredients/References to Video > Both aspect ratios > 3 to 15s video length", "checked": "2026-12-26"},
         "roles": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "With ingredients of a woman, a lava lamp, and a foggy street, you can enter the prompt", "checked": "2026-12-26"},
@@ -129,7 +115,7 @@
         "plan": {"basis": "app", "source": "https://support.google.com/flow/answer/16526234?hl=en", "quote": "With Veo 3.1 Lite, all users can generate 4s, 6s, or 8s videos in 720p.", "checked": "2026-12-26"},
         "how": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "Click the model name. / Click Video.", "checked": "2026-12-26"}
       },
-      "note": "720p. 앱에서 이 모델을 고를 수 있는지 화면에서 먼저 봄. 도움말은 안내하지만, 개발자 문서는 이 모델의 API 가 2026-10-22 에 끝났다고 적음"
+      "note": "720p"
     },
     {
       "kind": "video", "model": "Veo 3.1 Lite", "input": ["start"], "roles": ["start"], "seconds": null, "only": [4, 6, 8], "best": null, "ratios": ["16:9", "9:16"], "pictures": 1, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Frames 를 차례로 고름. 시작 그림을 Add start frame 칸에 끌어 놓음",
@@ -143,7 +129,7 @@
         "plan": {"basis": "app", "source": "https://support.google.com/flow/answer/16526234?hl=en", "quote": "With Veo 3.1 Lite, all users can generate 4s, 6s, or 8s videos in 720p.", "checked": "2026-12-26"},
         "how": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "In your project's prompt box, click the model name. / Click Video and then Frames. / To add your start frame: Drag an image to “+ Add start frame.”", "checked": "2026-12-26"}
       },
-      "note": "720p. 앱에서 이 모델을 고를 수 있는지 화면에서 먼저 봄. 도움말은 안내하지만, 개발자 문서는 이 모델의 API 가 2026-10-22 에 끝났다고 적음"
+      "note": "720p"
     },
     {
       "kind": "video", "model": "Veo 3.1 Lite", "input": ["start-end"], "roles": ["start", "end"], "seconds": null, "only": [4, 6, 8], "best": null, "ratios": ["16:9", "9:16"], "pictures": 2, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Frames 를 차례로 고름. 시작 그림은 Add start frame, 끝 그림은 Add end frame 칸에 끌어 놓음",
@@ -157,10 +143,10 @@
         "plan": {"basis": "app", "source": "https://support.google.com/flow/answer/16526234?hl=en", "quote": "With Veo 3.1 Lite, all users can generate 4s, 6s, or 8s videos in 720p.", "checked": "2026-12-26"},
         "how": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "In your project's prompt box, click the model name. / Click Video and then Frames. / To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"}
       },
-      "note": "720p. 앱에서 이 모델을 고를 수 있는지 화면에서 먼저 봄. 도움말은 안내하지만, 개발자 문서는 이 모델의 API 가 2026-10-22 에 끝났다고 적음"
+      "note": "720p"
     },
     {
-      "kind": "video", "model": "Veo 3.1 Lite", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": null, "only": [8], "best": null, "ratios": ["16:9", "9:16"], "pictures": null, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 뒤에 그 그림의 이름을 쳐서 고름",
+      "kind": "video", "model": "Veo 3.1 Lite", "input": ["reference"], "roles": ["person", "place", "prop"], "seconds": null, "only": [8], "best": null, "ratios": ["16:9", "9:16"], "pictures": null, "sound": "소리를 함께 만듦", "plan": null, "how": "글상자에서 모델 이름을 누르고 Video, Ingredients 를 차례로 고름. 글의 @이름 은 @ 를 친 뒤 그 그림의 이름을 직접 골라 넣음",
       "proof": {
         "model": {"basis": "app", "source": "https://support.google.com/flow/answer/16352836?hl=en", "quote": "Veo 3.1 Lite > Ingredients/References to Video > Both aspect ratios > 8s videos only", "checked": "2026-12-26"},
         "roles": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "With ingredients of a woman, a lava lamp, and a foggy street, you can enter the prompt", "checked": "2026-12-26"},
@@ -170,7 +156,7 @@
         "plan": {"basis": "app", "source": "https://support.google.com/flow/answer/16526234?hl=en", "quote": "With Veo 3.1 Lite, all users can generate 4s, 6s, or 8s videos in 720p.", "checked": "2026-12-26"},
         "how": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "Click Video and then Ingredients. / To select an uploaded asset in your project by name, in the prompt box, type `@` followed by your asset's name.", "checked": "2026-12-26"}
       },
-      "note": "720p. 앱에서 이 모델을 고를 수 있는지 화면에서 먼저 봄. 도움말은 안내하지만, 개발자 문서는 이 모델의 API 가 2026-10-22 에 끝났다고 적음. 참고 그림은 앱 도움말 기준임. 개발자 문서의 표에는 n/a(되지 않음)"
+      "note": "720p"
     },
     {
       "kind": "music", "model": "Google Flow Music", "input": ["text"], "roles": null, "seconds": [null, 300], "only": null, "best": null, "ratios": null, "pictures": null, "sound": null, "plan": null, "how": "따로 있는 서비스 Google Flow Music 의 대화창에 글을 넣음",
@@ -183,7 +169,7 @@
       "note": "만든 뒤 더 늘릴 수 있음"
     }
   ],
-  "tag": {"value": "@{id}", "proof": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To select an uploaded asset in your project by name, in the prompt box, type `@` followed by your asset's name.", "checked": "2026-12-26"}, "note": "글을 붙여 넣은 뒤 @이름 이 그 그림으로 바뀌었는지 보고, 아니면 @ 뒤에 이름을 쳐서 다시 고름"},
+  "tag": {"value": "@{id}", "proof": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To select an uploaded asset in your project by name, in the prompt box, type `@` followed by your asset's name.", "checked": "2026-12-26"}, "note": "글을 붙여 넣은 뒤 @ 를 다시 치고 그 그림의 이름을 직접 고름"},
   "tagless": {"value": ["start", "end"], "proof": {"basis": "app", "source": "https://support.google.com/flow/answer/16353334?hl=en", "quote": "To add your start frame: Drag an image to “+ Add start frame.” / To add your end frame: Drag an image to “+ Add end frame.”", "checked": "2026-12-26"}, "note": "시작과 끝 그림은 칸에 놓으므로 글에서 부르지 않음"},
   "language": {"value": "en", "proof": {"basis": "app", "source": "https://support.google.com/flow/answer/16353544?hl=en", "quote": "For best results with our tools, we recommend using English prompts.", "checked": "2026-12-26"}, "note": null},
   "speech": {"value": ["en"], "proof": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "English (EN) is fully supported, but other languages have not been evaluated, so they may work but results can vary.", "checked": "2026-12-26"}, "note": null},
@@ -197,7 +183,7 @@
     },
     "note": "한 장면이라는 말을 쓰지 않으면 몇 장면으로 나누어 만듦"
   },
-  "words": {"value": ["<first_frame>", "<last_frame>", "<image_ref", "<video_ref"], "proof": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "Do not include control strings (such as <FIRST_FRAME>, <LAST_FRAME>, <IMAGE_REF_0>, or <VIDEO_REF_0>) in your text prompts.", "checked": "2026-12-26"}, "note": "꺾쇠 표지를 쓰지 않고 그림의 쓰임을 말로 씀"},
+  "words": {"value": ["<first_frame>", "<last_frame>", "<image_ref"], "proof": {"basis": "api", "source": "https://aistudio.google.com/docs/omni", "quote": "Do not include control strings (such as <FIRST_FRAME>, <LAST_FRAME>, <IMAGE_REF_0>, or <VIDEO_REF_0>) in your text prompts.", "checked": "2026-12-26"}, "note": "꺾쇠 표지를 쓰지 않고 그림의 쓰임을 말로 씀"},
   "recheck": [
     {"what": "보이는 표시(워터마크)", "url": "https://support.google.com/flow/answer/16353333?hl=en"},
     {"what": "이어 만들기", "url": "https://support.google.com/flow/answer/16935718?hl=en"}

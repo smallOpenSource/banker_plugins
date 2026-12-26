@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { COMMANDS } from './cbv.mjs';
 import { ENV_NAME } from './common.mjs';
+import { verdict } from './find-blender.mjs';
 import { HERE } from './test-kit.test.mjs';
 
 const NAMES = fs.readdirSync(HERE).filter((n) => n.endsWith('.md'));
@@ -94,6 +95,21 @@ test('지원 범위: 돌려 보지 않았다는 말과 돌려 보지 않은 설�
   assert.match(section(SKILL, '1단계'), /끝 코드 2 .*파일이나 권한/);
 });
 
+// Codex 는 스킬이 많으면 설명 없이 이름과 경로만 모델에 줌. 이름만 보고 연 모델이 첫 문단에서 갈 곳을 알아야 함
+test('저장소를 소개하는 영상이면 멈추고 video-gen 으로 가라는 말이 제목 바로 아래에 있음', () => {
+  const first = SKILL.split(/^# codebase-video$/m)[1].trim().split('\n')[0];
+  assert.match(first, /코드베이스, 저장소, 소스 코드.*이 스킬이 아님.*멈추고 `video-gen`/);
+  assert.match(section(SKILL, '쓰지 않음'), /저장소.*\| `video-gen` \|/);
+});
+
+test('돌려 본 PC: 지원하는 세 OS 가 모두 있고, 블렌더의 판은 돌려 본 계열이고 빠진 계열이 없음', () => {
+  const rows = section(DOCS['limits.md'], '돌려 본 PC').split('\n').filter((l) => /^\| \w+ x64/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+  assert.deepEqual(rows.map((r) => r[1].split(' ')[0]), ['Linux', 'Windows', 'macOS']);
+  const series = rows.flatMap((r) => r[2].split(', '));
+  for (const v of series) assert.equal(verdict(v), 'tested', v);
+  assert.deepEqual([...new Set(series.map((v) => v.split('.').slice(0, 2).join('.')))].sort(), ['4.5', '5.2', '5.3']);
+});
+
 // 2026-12-25 사용자 결정: 블렌더의 파이썬 기능을 부르는 파일만 GPL-3.0-or-later, 나머지는 저장소와 같은 MIT
 test('라이선스: 블렌더 안에서 도는 파이썬 파일 모두의 첫 줄이 GPL 이고, 전문과 안내가 있음', () => {
   const files = ['blender', 'kit', 'starter/shots'].flatMap((d) => fs.readdirSync(path.join(HERE, d)).filter((n) => n.endsWith('.py')).map((n) => path.join(HERE, d, n)));
@@ -113,6 +129,12 @@ test('실행 코드에 fs.rmSync 와 fs.cpSync 가 없음', () => {
   const code = fs.readdirSync(HERE).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs'));
   assert.ok(code.length >= 5, code.join());
   for (const n of code) assert.doesNotMatch(fs.readFileSync(path.join(HERE, n), 'utf8'), /\b(rmSync|cpSync)\b/, n);
+});
+
+// Windows 의 Node 22.9.0 은 한글이 든 자리에서 여러 단계를 한 번에 만들면 말없이 죽음. common.mjs 의 makeDir 를 씀
+test('실행 코드가 폴더 여러 단계를 fs.mkdirSync 한 번으로 만들지 않음', () => {
+  const code = fs.readdirSync(HERE).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs'));
+  for (const n of code) assert.doesNotMatch(fs.readFileSync(path.join(HERE, n), 'utf8'), /mkdir(Sync)?\(.*recursive/, n);
 });
 
 test('문서가 말하는 부품 함수가 부품 파일에 있음', () => {

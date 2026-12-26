@@ -353,6 +353,16 @@ def crash_help(code, text, system=sys.platform, apple=None):
 # ---- HyperFrames 와 그것이 쓰는 도구 ----
 
 
+def blocked(code, program, system=sys.platform):
+    """macOS 는 브라우저로 받은 서명 없는 프로그램을 오류 글 없이 SIGKILL 로 끝낸다. 그때 할 일."""
+    if system != "darwin" or code != -9:
+        return ""
+    return (
+        ". 브라우저로 받은 파일이면 macOS 가 막은 것임. 받은 곳이 맞으면 "
+        f'xattr -d com.apple.quarantine "{program}"'
+    )
+
+
 def ask_node(tools, ask):
     """HyperFrames 를 실제로 돌리는 node 의 (판, 자리). 받아 주지 않는 판이면 멈춘다.
 
@@ -448,13 +458,6 @@ def hyper_env(browser, tools):
         "HYPERFRAMES_FFMPEG_PATH": tools["ffmpeg"],
         "HYPERFRAMES_FFPROBE_PATH": tools["ffprobe"],
     }
-
-
-def sandbox_help(text):
-    """HyperFrames 가 띄운 node 의 답이 사라졌으면 할 일을, 아니면 빈 글. Codex 의 Linux 샌드박스에서 늘 난다."""
-    if "setup process exited without a result" not in text:
-        return ""
-    return "샌드박스 안이면 샌드박스 밖에서 다시 부름(Codex 는 승인을 청함). "
 
 
 def ending(text):

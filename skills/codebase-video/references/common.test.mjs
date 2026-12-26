@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { dropFile, findProgram, foundPrograms, needProgram, numbers, parseArgs, places, readJson, run, threadCount, writeJson } from './common.mjs';
+import { dropFile, findProgram, foundPrograms, makeDir, needProgram, numbers, parseArgs, places, readJson, run, threadCount, writeJson } from './common.mjs';
 import { HERE, tempDir } from './test-kit.test.mjs';
 
 const code = (n) => (e) => e.code === n;
@@ -168,4 +168,15 @@ test('실행: 줄마다 부르고 끝 코드와 출력을 돌려줌, 없는 프�
   const r = await run(f, [], { onLine: (l) => lines.push(l) });
   assert.deepEqual([r.code, lines, r.err.trim()], [5, ['가', '나'], '문제']);
   await assert.rejects(run(path.join('no', 'such'), []), code(3));
+});
+
+test('makeDir: 여러 단계를 만들고, 이미 있으면 넘어가고, 파일이 막으면 그 까닭을 던짐', (t) => {
+  const root = tempDir(t);
+  const deep = path.join(root, '커피 영상', 'out', 'jobs');
+  makeDir(deep);
+  makeDir(deep);
+  assert.ok(fs.statSync(deep).isDirectory());
+  fs.writeFileSync(path.join(root, 'file'), '');
+  assert.throws(() => makeDir(path.join(root, 'file')), { code: 'EEXIST' });
+  for (const under of ['a', 'a/b']) assert.throws(() => makeDir(path.join(root, 'file', under)), { code: 'ENOTDIR' });
 });

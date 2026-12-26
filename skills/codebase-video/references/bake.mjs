@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXIT, ToolError, dropFile, readJson, realPath, say, writeJson } from './common.mjs';
+import { EXIT, ToolError, dropFile, makeDir, readJson, realPath, say, writeJson } from './common.mjs';
 import { bake, evenly, grab, inspect } from './media.mjs';
 import { CHANGED, blenderOf, fingerprint, missingFrames, openProject, readState, standing, wholeFrames } from './project.mjs';
 
@@ -93,7 +93,7 @@ export async function bakeAll(o) {
   const stem = out.replace(/\.mp4$/i, '');
   const files = { video: out, poster: stem + '.png', sheet: stem + '-sheet.png' };
   keepOthers(files);
-  fs.mkdirSync(path.dirname(out), { recursive: true });
+  makeDir(path.dirname(out));
   sweep(files);
   const want = { size: p.video.size, fps: p.video.fps, frames: sum(totals), cuts: totals.slice(1).map((_, i) => sum(totals.slice(0, i + 1))) };
   const parts = partsOf(files);

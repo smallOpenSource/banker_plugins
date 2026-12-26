@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { isMine, removeFile, removeFolder } from './common.mjs';
+import { isMine, makeDir, removeFile, removeFolder } from './common.mjs';
 
 const PLAYED = 'mp4|mov|webm|mp3|wav|m4a|aac|ogg|flac';
 export const FILE_NAME = new RegExp(`^(\\d{1,4})\\.(png|jpg|webp|${PLAYED})$`);
@@ -149,7 +149,7 @@ async function pour(stream, file, max) {
 export async function save(root, slot, kind, stream, { max = LIMIT[kind], check = () => {} } = {}) {
   const [look, refuse] = KINDS[kind];
   const dir = path.join(root, slot);
-  fs.mkdirSync(dir, { recursive: true });
+  makeDir(dir);
   const part = path.join(dir, `${randomUUID()}.part`);
   try {
     await pour(stream, part, max);

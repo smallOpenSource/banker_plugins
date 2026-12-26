@@ -24,7 +24,9 @@ Intel Mac 의 절. 블렌더 5.0 부터는 Intel Mac 용이 나오지 않으므�
 
 1. `blender-4.5.18-macos-x64.dmg` 를 열어 `Blender.app` 을 응용 프로그램 폴더로 옮김. `/Applications/Blender.app` 에서 저절로 찾음
 2. ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받아 풀고, 아래 표의 환경 변수로 가리킴
+3. 브라우저로 받았으면 `xattr -d com.apple.quarantine <푼 ffmpeg 의 경로>` 를 한 번 돌림. 이 빌드에는 서명이 없어, 그대로 두면 macOS 가 실행을 막음
 
+- 실제 Mac 에서는 아직 시험하지 않음. 시험한 Mac 은 [limits.md](limits.md) "돌려 본 PC"
 - Apple Silicon 은 [limits.md](limits.md) "알려진 한계"
 
 ## Linux
@@ -86,5 +88,5 @@ tar -xf blender-5.3.1-linux-x64.tar.xz -C ~/blender
 
 | 모양 | 까닭 | 할 일 |
 |---|---|---|
-| macOS 의 끝 코드 139(SIGSEGV) | 기본 Metal 장치를 얻지 못했을 수 있음. 샌드박스가 그래픽 장치를 가려도 남 | 샌드박스 밖에서 다시 부름. Codex 는 승인을 청함. Apple Silicon 은 블렌더 5.3 이상이면 장치가 없어도 뜸 |
+| macOS 의 끝 코드 139(SIGSEGV) | 기본 Metal 장치를 얻지 못했을 수 있음. 샌드박스가 그래픽 장치를 가리거나 그래픽 장치가 없는 가상 Mac 이어도 남 | 샌드박스 밖에서 다시 부름. Codex 는 승인을 청함. Apple Silicon 은 블렌더 5.3 이상이면 장치가 없어도 뜸 |
 | `Illegal instruction`, 끝 코드 132, Windows 의 `EXCEPTION_ILLEGAL_INSTRUCTION` | 이 CPU 에 없는 명령. 옛 CPU 이거나 CPU 기능을 가린 가상 머신 | 가상 머신이면 CPU 종류를 호스트와 같게 바꿈. 블렌더 5.x 이면 4.5 LTS 로 바꿔 봄 |
