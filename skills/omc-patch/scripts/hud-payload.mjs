@@ -16,7 +16,7 @@
  */
 import { spawnSync } from "node:child_process";
 import {
-  closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeSync,
+  closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -219,10 +219,23 @@ function hudInput(transcript, cwd) {
   });
 }
 
+/**
+ * 입력과 출력을 cwd(임시 폴더)의 파일로 주고받는 spawnSync. Codex 의 Linux 샌드박스에서는 Node 의 pipe 로 준 입력이 자식에게
+ * 가지 않고, node 자식이 pipe 에 쓴 출력도 사라진다.
+ */
+function spawnWithFiles(cmd, args, input, opts) {
+  const [inFile, outFile] = ["hud-in.json", "hud-out.txt"].map((n) => join(opts.cwd, n));
+  writeFileSync(inFile, input);
+  const fds = [openSync(inFile, "r"), openSync(outFile, "w")];
+  let r;
+  try { r = spawnSync(cmd, args, { ...opts, stdio: [...fds, "ignore"] }); } finally { fds.forEach((fd) => closeSync(fd)); }
+  return { ...r, stdout: readFileSync(outFile, "utf8") };
+}
+
 /** 한 번 그린 결과: { status, payload, ctx, pl, text } */
 function draw(cmd, args, transcript, cwd, shell = false) {
-  const r = spawnSync(cmd, args, {
-    input: hudInput(transcript, cwd), cwd, encoding: "utf8", timeout: TIMEOUT_MS, shell, windowsHide: true,
+  const r = spawnWithFiles(cmd, args, hudInput(transcript, cwd), {
+    cwd, timeout: TIMEOUT_MS, shell, windowsHide: true,
     // OMC 가 남기는 상태(hud-stdin-cache 등)는 임시 폴더에. 사용자의 .omc 에 남기지 않는다.
     env: { ...process.env, COLUMNS: "200", OMC_NOTIFY: "0", OMC_STATE_DIR: join(cwd, ".omc-state") },
   });

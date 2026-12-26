@@ -494,10 +494,11 @@ let fcMatchAvailable = null;
 function fcMatch(pattern) {
   // Windows 에는 fc-match 가 보통 없고, 이름만 주면 지금 폴더(사용자 프로젝트)의 fc-match.exe 를 먼저 찾는다. 폰트 폴더 탐색만 쓴다.
   if (fcMatchAvailable === false || process.platform === 'win32') return null;
+  // stdin 은 pipe 가 아니라 ignore: Codex 의 Linux 샌드박스에서는 stdin 이 pipe 면 프로그램이 돌았는데도 spawnSync 가 EPERM 을 알린다.
   let res;
   try {
     res = cp.spawnSync('fc-match', ['--format=%{file}|%{family}', pattern], {
-      encoding: 'utf8', timeout: 5000, windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 5000, windowsHide: true,
     });
   } catch (e) {
     fcMatchAvailable = false;

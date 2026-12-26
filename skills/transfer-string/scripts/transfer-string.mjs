@@ -237,11 +237,12 @@ export function quietEnv(env = process.env) {
 }
 
 /** What one Python is: { exe } (absolute, 3.7 or later) or null. -X utf8: without it a Windows Python prints
- * sys.executable in the ANSI code page (measured: cp949 for a Korean user folder), which would not read back. */
+ * sys.executable in the ANSI code page (measured: cp949 for a Korean user folder), which would not read back. stdin is
+ * ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran. */
 export function probe([cmd, ...pre], env = process.env) {
   if (!isAbsolute(cmd) || !runnable(cmd)) return null;
   const r = spawnSync(cmd, [...pre, "-X", "utf8", "-I", "-c", PROBE], {
-    cwd: runDir(), encoding: "utf8", env: quietEnv(env), timeout: PROBE_MS, windowsHide: true,
+    cwd: runDir(), stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: quietEnv(env), timeout: PROBE_MS, windowsHide: true,
   });
   if (r.error || r.status !== 0) return null;
   const exe = (r.stdout || "").trim().split(/\r?\n/).pop();

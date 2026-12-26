@@ -519,10 +519,13 @@ function loadPw(req, id, reason, seen) {
 }
 // npm i -g 가 넣는 폴더. 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 함. 못 찾으면 null.
 // NoDefaultCurrentDirectoryInExePath 는 Windows 의 cmd.exe 가 홈에 놓인 npm.cmd 를 먼저 잡지 않게 함
+// Codex 의 Linux 샌드박스에서는 node 프로그램(npm)이 Node 의 pipe 에 쓴 출력이 사라지고, stdin 이 pipe 면 EPERM 이 난다. 그래서
+// npm 은 셸의 pipe 에 쓰고, 셸의 printf 가 넘겨준다.
 export function npmGlobalRoot() {
   const opts = { encoding: 'utf8', cwd: os.homedir(), timeout: 20000, windowsHide: true,
     env: Object.assign({}, process.env, { npm_config_update_notifier: 'false', NoDefaultCurrentDirectoryInExePath: '1' }) };
-  const r = process.platform === 'win32' ? spawnSync('npm.cmd root -g', Object.assign({ shell: true }, opts)) : spawnSync('npm', ['root', '-g'], opts);
+  const r = process.platform === 'win32' ? spawnSync('npm.cmd root -g', Object.assign({ shell: true }, opts))
+    : spawnSync('r=$(npm root -g) && printf "%s\\n" "$r"', Object.assign({ shell: true, stdio: ['ignore', 'pipe', 'ignore'] }, opts));
   const p = String(r.stdout || '').trim();
   return r.status === 0 && path.isAbsolute(p) ? p : null;
 }

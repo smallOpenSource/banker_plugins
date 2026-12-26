@@ -16,10 +16,11 @@ export class Usage extends Error {}
 
 // Programs start from the home folder (Windows looks for a program in the working folder first); git gets the
 // folder through -C.
+// stdin is ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran.
 export const runDir = () => (existsSync(homedir()) ? homedir() : tmpdir());
 
 export function git(cwd, args, extra = {}) {
-  const r = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: runDir(), encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true, ...extra });
+  const r = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: runDir(), stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true, ...extra });
   if (r.error) throw new Error(`git 을 실행하지 못함: ${r.error.message}`);
   return r;
 }

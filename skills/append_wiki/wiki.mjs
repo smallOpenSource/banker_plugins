@@ -76,12 +76,13 @@ const CANONICALIZERS = [
 // up in the current folder first, so starting it in the project would let a git.exe there run (as in banker 0.16.2).
 // The script's folder always exists (the home folder may not). git -C <dir> behaves as if started in <dir>, so the
 // answers are the same as OMC's cwd: <dir>.
+// stdin is ignored, not a pipe: in the Codex Linux sandbox execFileSync throws EPERM for a stdin pipe though the program ran.
 const GIT_START = path.dirname(fileURLToPath(import.meta.url));
 function git(args, cwd, english = false) {
   return execFileSync('git', ['-C', path.resolve(cwd), ...args], {
     cwd: GIT_START,
     encoding: 'utf-8',
-    stdio: ['pipe', 'pipe', 'pipe'],
+    stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     timeout: 5000,
     ...(english ? { env: { ...process.env, LC_ALL: 'C' } } : {}),
@@ -1716,7 +1717,7 @@ function obsidize(wikiDir, data, onlyPlainNames = false) {
   const pages = names.map((n) => path.join(wikiDir, n));
   for (const page of pages.filter((p) => fs.existsSync(p))) {
     const run = spawnSync(process.execPath, [canonicalizer, page, '--profile=omc', '--json'], {
-      encoding: 'utf8', timeout: OBSIDIZE_TIMEOUT_MS, windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: OBSIDIZE_TIMEOUT_MS, windowsHide: true,
     });
     const why = run.error ? run.error.message : run.status !== 0 ? `exit ${run.status}: ${run.stderr || run.stdout}` : '';
     if (why) process.stderr.write(`wiki.mjs: obsidizer did not canonicalize ${path.basename(page)}: ${why.trim()}\n`);

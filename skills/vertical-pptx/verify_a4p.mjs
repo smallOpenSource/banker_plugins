@@ -1269,9 +1269,10 @@ function fcMatch(name) {
   // Windows rarely has fc-match, and a bare name would be looked for in the working folder (the user's project) first:
   // there the font folders are walked instead.
   if (process.platform === 'win32') return null;
+  // stdin is ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran.
   let r;
   try {
-    r = spawnSync('fc-match', [`--format=%{file}`, fcEscape(name)], { encoding: 'utf8', timeout: 4000 });
+    r = spawnSync('fc-match', [`--format=%{file}`, fcEscape(name)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 4000 });
   } catch {
     return null;
   }

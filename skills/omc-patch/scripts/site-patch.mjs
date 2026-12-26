@@ -94,8 +94,9 @@ export function writeAtomic(p, data, mode = 0o644) {
   try { renameSync(tmp, target); } catch (e) { try { unlinkSync(tmp); } catch { /* 이미 없음 */ } throw e; }
 }
 
+// stdin 은 pipe 가 아님: Codex 의 Linux 샌드박스에서는 stdin 이 pipe 면 프로그램이 돌았는데도 execFileSync 가 EPERM 을 던진다.
 function syntaxOk(p) {
-  try { execFileSync(process.execPath, ["--check", p], { stdio: "pipe", windowsHide: true }); return true; }
+  try { execFileSync(process.execPath, ["--check", p], { stdio: "ignore", windowsHide: true }); return true; }
   catch { return false; }
 }
 

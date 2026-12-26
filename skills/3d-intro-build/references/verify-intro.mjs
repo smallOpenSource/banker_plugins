@@ -170,10 +170,13 @@ function resolveFrom(base) {
 // npm's global root. npm runs from the home folder: run from the project, cmd.exe on Windows would
 // take an npm.cmd from that folder first, and a relative PATH entry would do the same anywhere.
 // NoDefaultCurrentDirectoryInExePath keeps cmd.exe from taking one in the home folder.
+// In the Codex Linux sandbox what a node program (npm) writes to Node's own pipe is lost, and a stdin pipe is reported as
+// EPERM: npm writes to the shell's pipe, and the shell's printf passes it on.
 function globalRoot() {
   const win = process.platform === 'win32';
-  const env = { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' };
-  const r = spawnSync(win ? 'npm.cmd' : 'npm', ['root', '-g'], { encoding: 'utf8', shell: win, cwd: os.homedir(), env });
+  const opts = { encoding: 'utf8', shell: true, cwd: os.homedir(), env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' } };
+  const r = win ? spawnSync('npm.cmd', ['root', '-g'], opts)
+    : spawnSync('r=$(npm root -g) && printf "%s\\n" "$r"', { ...opts, stdio: ['ignore', 'pipe', 'ignore'] });
   return String(r.stdout || '').trim();
 }
 

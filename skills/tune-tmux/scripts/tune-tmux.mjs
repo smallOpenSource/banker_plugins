@@ -74,7 +74,8 @@ const loadCaps = () => JSON.parse(readFileSync(new URL("./psmux-caps.json", impo
 function defaults(deps) {
   const env = deps.env ?? process.env;
   // from the home folder: Windows looks for tmux or psmux in the working folder first
-  const exec = (cmd, args) => spawnSync(cmd, args, { cwd: runDir(), encoding: "utf8", env, timeout: 15000, windowsHide: true });
+  // stdin is ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran.
+  const exec = (cmd, args) => spawnSync(cmd, args, { cwd: runDir(), stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env, timeout: 15000, windowsHide: true });
   return { env, platform: process.platform, exec, caps: null, ...deps };
 }
 

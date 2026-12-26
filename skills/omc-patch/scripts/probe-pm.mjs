@@ -12,7 +12,7 @@
 // Prints PROBE GREEN or PROBE RED with the reason. Exit 0 green, 1 red, 2 usage (no hook script, the
 // scratch folder already exists, a bad option).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,8 +124,15 @@ export function probe({ plugin, scratch, timeout }) {
   const project = makeScratch(scratch);
   const payload = JSON.stringify({ session_id: "omc-patch-probe", transcript_path: join(scratch, "transcript.jsonl"),
     cwd: project, hook_event_name: "SessionStart", source: "startup" });
-  const run = spawnSync(process.execPath, [script], { cwd: project, input: payload, env: probeEnv(process.env, scratch, plugin),
-    encoding: "utf8", timeout: Math.max(1, Math.ceil(timeout * 1000)), maxBuffer: MAX_OUTPUT, windowsHide: true });
+  // The payload goes in as a file: in the Codex Linux sandbox nothing sent through Node's stdin pipe reaches the hook.
+  const payloadFile = join(scratch, "hook-input.json");
+  writeFileSync(payloadFile, payload);
+  const fd = openSync(payloadFile, "r");
+  let run;
+  try {
+    run = spawnSync(process.execPath, [script], { cwd: project, stdio: [fd, "pipe", "pipe"], env: probeEnv(process.env, scratch, plugin),
+      encoding: "utf8", timeout: Math.max(1, Math.ceil(timeout * 1000)), maxBuffer: MAX_OUTPUT, windowsHide: true });
+  } finally { closeSync(fd); }
   const files = findMemoryFiles(scratch);
   return { script, run, files, line: verdict(run, files, project) };
 }

@@ -147,7 +147,8 @@ function git(args, cwd, { env, timeout } = {}) {
     const error = r.status === 124 ? Object.assign(new Error("git timed out"), { code: "ETIMEDOUT" }) : r.error;
     return { ok: !error && r.status === 0, out: r.stdout ?? "", err: (r.stderr ?? "").trim(), error };
   }
-  const r = spawnSync("git", argv, { ...opts, timeout });
+  // stdin is ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran.
+  const r = spawnSync("git", argv, { ...opts, stdio: ["ignore", "pipe", "pipe"], timeout });
   return { ok: !r.error && r.status === 0, out: r.stdout ?? "", err: (r.stderr ?? "").trim(), error: r.error };
 }
 

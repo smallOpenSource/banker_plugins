@@ -219,14 +219,15 @@ function resultFile(r, dir) {
   return file[1];
 }
 
-/** transfer_string.py decompress 로 풉니다. 빈 임시 폴더에 문자열을 두고, 결과 파일을 읽은 뒤 폴더를 지웁니다. */
+/** transfer_string.py decompress 로 풉니다. 빈 임시 폴더에 문자열을 두고, 결과 파일을 읽은 뒤 폴더를 지웁니다.
+ * stdin 은 ignore 입니다: Codex 의 Linux 샌드박스에서는 stdin 이 pipe 면 프로그램이 돌았는데도 spawnSync 가 EPERM 을 알립니다. */
 export function unpackWithTransferString(text, name, ts, env = process.env) {
   const dir = mkdtempSync(join(tmpdir(), "banker-gallery-unpack-"));
   try {
     const input = join(dir, `${name}.b64`);
     writeFileSync(input, text, { mode: 0o600 });
     const r = spawnSync(ts.exe, ["-I", ts.script, "decompress", input, "--keep-name"], {
-      cwd: dir, encoding: "utf8", env: ts.quietEnv ? ts.quietEnv(env) : env, timeout: 120000, windowsHide: true,
+      cwd: dir, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", env: ts.quietEnv ? ts.quietEnv(env) : env, timeout: 120000, windowsHide: true,
       maxBuffer: 1024 * 1024,
     });
     return readFileSync(resultFile(r, dir));
