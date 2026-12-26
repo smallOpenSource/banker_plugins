@@ -6,9 +6,11 @@
 //   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
 //   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
 //   hyperframes init 은 현재 폴더에 my-video/ 를 만든다. 스킬셋은 skills update 만으로 깔리고, git 이 없으면 깔리지 않는다. doctor 는 스킬셋이 없어도 통과한다.
+//   npm i -g 로 깐 모듈은 이름만 준 require 가 찾지 못한다(Node 가 전역 폴더를 보지 않음).
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -174,4 +176,23 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   const check = section(file, "## 4. 검증");
   assert.match(check, /then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi/);
   assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
+});
+
+test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 설정에 NODE_PATH 를 넣게 하지 않음", () => {
+  // 이름만 준 require 는 같은 명령에서 프로젝트에 깔았을 때만 된다
+  const bare = ({ text }) => [...text.matchAll(/\bnode (?:-e|-p|--eval|--print) [^\n]*?\brequire\('([^'./][^']*)'\)/g)].some(([, name]) => !isBuiltin(name));
+  const local = ({ text }) => /\bnpm (?:i|install) (?!-g\b|--global\b)/.test(text);
+  assert.ok(bare({ text: "node -e \"require('pptxgenjs')\"" }) && !bare({ text: "node -p \"require('fs')\"" }) && !local({ text: "npm i -g pptxgenjs@4" }));
+  const found = COMMANDS.filter(bare);
+  assert.ok(found.length >= 1);
+  assert.deepEqual(found.filter((c) => !local(c)).map(where), []);
+
+  const file = "skills/vertical-pptx-setup/SKILL.md";
+  const check = `node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"`;
+  for (const heading of ["## 1. 빌더 설치", "## 4. 검증"]) {
+    const lines = section(file, heading).split("\n");
+    assert.ok(lines.some((l) => l.startsWith(check)) && lines.some((l) => l.startsWith("npm ls -g pptxgenjs --depth=0")), heading);
+  }
+  assert.match(section(file, "## 1. 빌더 설치"), /`NODE_PATH` 를 걸지 않는다/);
+  assert.match(section(file, "## 4. 검증"), /깔린 정확한 판을 적는다: node\([^\n]*pptxgenjs\([^\n]*LibreOffice\(/);
 });
