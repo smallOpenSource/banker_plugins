@@ -89,6 +89,7 @@ argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scen
 
 ### 6. 장면 쓰기
 - 섹션마다 `scenes/NN.js` 하나. 장면 API 는 `<S>/references/scene-api.md`. 예시는 `<S>/assets/sample/scenes/`.
+- 단계마다 대본의 연출(`[...]`)을 읽고 적힌 움직임, 방향, 차례를 모두 장면에 넣는다. 5단계의 `s.fadeIn` 을 그대로 두지 않는다. 배치도 연출에 맞춘다(예: "위에서 아래로" 면 세로로 놓음). 연출이 없는 단계만 스스로 정한다. 넣지 못한 연출은 까닭과 함께 보고에 적는다.
 - 한 번에 한 가지씩 바꾸고 다시 만든다. 화면 글은 `d.lines(id)` 로 대본에서 가져오고 새로 쓰지 않는다.
 - 밑줄, 형광, 취소선은 `s.underline`, `s.mark`, `s.strike` 로만 그린다. 폭을 손으로 정한 막대는 게이트가 떨어뜨린다.
 - 강조는 `s.focus`(또는 `s.chips` 의 `ring`)로만 한다. 대상 안에 붙은 테두리 하나가 대상의 둥근 모양을 따라 켜지고 꺼진다. 조각을 이어 붙인 사각형 테두리를 직접 만들지 않는다.
@@ -96,6 +97,7 @@ argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scen
 ### 7. 만들기와 게이트
 - `node "$M" <대본> --format html --dir <폴더>` 를 실행한다. 게이트 줄이 모두 `PASS` 여야 한다. 읽는 법은 `<S>/references/gates.md`.
 - 컨택트 시트(`check-.../contact-sheet.png`), 단계별 정지 화면, 키로 재생한 화면(`played/`) 몇 장을 직접 열어 본다. 글이 상자 밖에 있거나, 장식이 글에서 벗어나거나, 깜빡이는 곳이 있으면 장면을 고친다.
+- 단계마다 대본의 연출과 화면을 견준다. 게이트는 빠진 연출을 떨어뜨리지 않는다. 연출의 밑줄, 형광, 취소선이 그 섹션의 장면에 없으면 `경고: <단계>: 연출에 ...` 가 나온다(움직임을 넣기 전인 5단계에서는 넘어간다).
 
 ### 8. 한국어 다듬기 합의 루프
 - 화면 글(장면 파일)과 말(대본)을 4단계에서 고른 모델로 다듬는다. 순서와 기록 형식은 `<S>/references/polish-loop.md`.
@@ -116,6 +118,7 @@ argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scen
 - 다듬기: 모델 id, 회차 수, 회차별 제안, 채택, 기각 수, 마지막 0건 회차의 기록 파일
 - 편집 PPTX 의 그림 대체 목록, 움직임 판정(`motion: <N> exact, <N> approx, <N> not possible`)과 `approx`, `not possible` 줄
 - 편집 덱의 `anim-powerpoint` 는 늘 SKIP 이다. PowerPoint 로 재생해 보지 않았다고 적는다
+- 장면에 넣지 못한 연출과 까닭
 - `[확인 필요]` 자리와 확인하지 못한 것(PowerPoint 로 열어 보지 않음, H.264 를 풀지 못해 SKIP 등)
 - 다음 행동이 있으면 마지막 줄에. 예: "고칠 곳은 `scenes/NN.js` 이니 고친 뒤 다시 부르십시오."
 

@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { after, test } from 'node:test';
-import { SAMPLE, SKILL, deckData, lintScene, parseArgs, parseScript, readText, repeatWarnings, syllables, timeBudget } from './build.mjs';
+import { SAMPLE, SKILL, deckData, directionWarnings, lintScene, loadScenes, parseArgs, parseScript, readText, repeatWarnings, syllables, timeBudget } from './build.mjs';
 import { check } from './check.mjs';
 import { codepointsOf, embedFonts } from './fonts.mjs';
 import { doneReport } from './make.mjs';
@@ -150,6 +150,19 @@ test('repeat warning fires when the screen repeats the spoken note, and not othe
   const ok = parseScript('# t\n## 1. a\n### 1-1\n화면: 비율 1 : 15 기억하기\n말: 콩 무게의 열다섯 배가 물의 양입니다.\n');
   assert.deepEqual(repeatWarnings(ok), []);
   assert.deepEqual(repeatWarnings(parseScript(readFileSync(SAMPLE, 'utf8'))), [], 'the sample deck has no repeat warning');
+});
+
+test('direction warning: an underline, highlight or strike the script asks for and the scene never draws', () => {
+  const parsed = parseScript('# t\n## 1. a\n### 1-1\n화면: 두 시간\n[제목이 떠오르고 밑줄이 그려진 뒤 형광 표시]\n말: 가.\n### 1-2\n화면: 끝\n[밑줄이 사라짐]\n말: 나.\n');
+  const scene = (body) => [{ n: 1, src: `Deck.scene({ section: 1, steps: { 's1-1'(s) { ${body} } } });` }];
+  assert.deepEqual(directionWarnings(parsed, scene("s.fadeUp('t'); // s.underline('ul', 't')")).map((w) => w.key), ['1-1', '1-1', '1-2'], 'a call in a comment draws nothing');
+  assert.match(directionWarnings(parsed, scene("s.underline('ul', 't');"))[0].text, /^1-1: 연출에 형광이 있는데 scenes\/01\.js 에 s\.mark 가 없습니다$/);
+  assert.deepEqual(directionWarnings(parsed, scene("s.underline('ul', 't'); s.mark('t');")), []);
+  assert.deepEqual(directionWarnings(parsed, []), [], 'a section without a scene file is a placeholder');
+  const sample = parseScript(readFileSync(SAMPLE, 'utf8'));
+  const { scenes } = loadScenes(join(SKILL, 'assets', 'sample', 'scenes'), deckData(sample));
+  assert.equal(scenes.length, 6);
+  assert.deepEqual(directionWarnings(sample, scenes), [], 'the sample deck draws what its directions ask for');
 });
 
 test('scene lint rejects clocks, random numbers, own animation loops and callbacks (trap 3 and 4)', () => {

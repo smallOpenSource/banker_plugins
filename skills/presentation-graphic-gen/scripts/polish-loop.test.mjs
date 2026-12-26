@@ -52,6 +52,15 @@ test('without modelCheck none the same Codex answers stop merge with exit 1 (wha
   assert.match(r.stderr, /0 counted proposers, three needed/);
 });
 
+test('seats a setting moved to another model count once seats.json names the model they report', () => {
+  const moved = merge('claude-moved', examples[0], { placeholder: '<모델>', id: 'sonnet' }, 'claude-haiku-5-5');
+  assert.equal(moved.status, 1, moved.stdout);
+  assert.match(moved.stderr + moved.stdout, /reply names claude-haiku-5-5, not sonnet/);
+  assert.match(DOC, /`reply names <다른 모델>`[^\n]*`seats\.json` 에서[^\n]*좌석이 밝힌 모델로 고치고/);
+  const fixed = merge('claude-moved', examples[0], { placeholder: '<모델>', id: 'claude-haiku-5-5' }, 'claude-haiku-5-5');
+  assert.equal(fixed.status, 0, fixed.stderr);
+});
+
 test('Claude Code: seats that name their own model count with the reference seats.json', () => {
   const r = merge('claude', examples[0], { placeholder: '<모델>', id: 'sonnet' }, 'claude-sonnet-5-5');
   assert.equal(r.status, 0, r.stderr);

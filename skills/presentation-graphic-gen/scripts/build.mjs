@@ -11,7 +11,8 @@
 //   <name>-present-<yymmdd+HHMM>.html  the stage only (its data carries no spoken notes)
 // An existing output file is never overwritten: the build fails unless --force.
 // It also prints a per-section time budget (about 290 Korean syllables per minute) and warns when a step's
-// on-screen text largely repeats its spoken note.
+// on-screen text largely repeats its spoken note, and when a stage direction asks for an underline, a highlight or a
+// strike that the section's scene file never draws.
 //
 // Script format (UTF-8 markdown):
 //   # <title>
@@ -170,6 +171,24 @@ export function repeatWarnings(parsed, { min = 10, share = 0.7 } = {}) {
       const g = grams(scr);
       const hit = g.filter((x) => said.has(x)).length / g.length;
       if (hit >= share) out.push({ id: st.id, key: st.key, share: hit, text: `${st.key}: 화면 글자의 ${Math.round(hit * 100)}% 가 말과 겹칩니다. 화면은 요점만 남기십시오` });
+    }
+  }
+  return out;
+}
+
+// A stage direction that asks for an underline, a highlight or a strike while the section's scene file never calls
+// that helper. The whole file is searched, not the step: a direction may also name one an earlier step drew.
+const DIRECTED = [[/밑줄/, 'underline', '밑줄이'], [/형광/, 'mark', '형광이'], [/취소선/, 'strike', '취소선이']];
+export function directionWarnings(parsed, scenes) {
+  const out = [];
+  for (const { n, src } of scenes) {
+    const code = stripComments(src);
+    for (const st of parsed.sections.find((s) => s.n === n)?.steps ?? []) {
+      const asked = st.directions.join(' ');
+      for (const [word, helper, name] of DIRECTED) {
+        if (!word.test(asked) || new RegExp(`\\.${helper}\\s*\\(`).test(code)) continue;
+        out.push({ key: st.key, text: `${st.key}: 연출에 ${name} 있는데 scenes/${String(n).padStart(2, '0')}.js 에 s.${helper} 가 없습니다` });
+      }
     }
   }
   return out;
@@ -372,7 +391,7 @@ export async function build(a) {
   }
   const missing = review.sections.filter((s) => !scenes.some((x) => x.n === s.n)).map((s) => s.n);
   if (missing.length) warnings.push(`no scene file for section ${missing.join(', ')}: placeholder scenes`);
-  return { ...out, steps: review.steps.length, budget: timeBudget(parsed), repeats: repeatWarnings(parsed), warnings, fonts: fonts.map((f) => ({ rel: f.rel, subset: f.subset, bytes: f.bytes.length })) };
+  return { ...out, steps: review.steps.length, budget: timeBudget(parsed), repeats: repeatWarnings(parsed), directions: directionWarnings(parsed, scenes), warnings, fonts: fonts.map((f) => ({ rel: f.rel, subset: f.subset, bytes: f.bytes.length })) };
 }
 
 export function report(r) {
@@ -384,7 +403,7 @@ export function report(r) {
   }
   const t = r.budget.total;
   lines.push(`  합계  ${t.syllables}음절  ${mmss(t.sec)}${t.target ? ` / 목표 ${mmss(t.target)}` : ''}`);
-  for (const w of r.repeats) lines.push(`경고: ${w.text}`);
+  for (const w of [...r.repeats, ...r.directions]) lines.push(`경고: ${w.text}`);
   for (const w of r.warnings) lines.push(`warning: ${w}`);
   return lines.join('\n');
 }
