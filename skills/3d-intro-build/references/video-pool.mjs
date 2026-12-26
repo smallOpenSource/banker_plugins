@@ -400,7 +400,7 @@ async function stripAlpha(buf) {
     const src = path.join(dir, 'in.png');
     const out = path.join(dir, 'out.png');
     fs.writeFileSync(src, buf);
-    const r = cp.spawnSync(bin, ['-y', '-i', src, '-vf', 'format=rgb24', '-frames:v', '1', out], { encoding: 'utf8', timeout: FF_TIMEOUT_MS, killSignal: 'SIGKILL' });
+    const r = cp.spawnSync(bin, ['-y', '-i', src, '-vf', 'format=rgb24', '-frames:v', '1', out], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: FF_TIMEOUT_MS, killSignal: 'SIGKILL' });
     // only a run that ended by itself with 0: a killed ffmpeg's partial PNG would go to WAN as the frame
     const png = r.status === 0 && fs.existsSync(out) ? fs.readFileSync(out) : null;
     if (!png || !isImage(png)) throw new Error(`stripAlpha failed: ${r.error ? r.error.code : r.signal ? `killed by ${r.signal}` : String(r.stderr || '').slice(-400)}`);

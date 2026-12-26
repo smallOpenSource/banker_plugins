@@ -979,7 +979,7 @@ function deliver(targets, message, entry) {
   const sent = [];
   const failed = [];
   for (const t of targets) {
-    const r = spawnSync(bin, ['queue', '--thread', t.id, '--message', message], { encoding: 'utf8', env: safeEnv(node), timeout: CODEX_TIMEOUT });
+    const r = spawnSync(bin, ['queue', '--thread', t.id, '--message', message], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: safeEnv(node), timeout: CODEX_TIMEOUT });
     const ok = r.status === 0;
     appendLog({ at: new Date().toISOString(), to: t.id, ok, ...entry });
     if (ok) { sent.push(t); out(`${entry.rid} ${label(t)} 보냄`); continue; }

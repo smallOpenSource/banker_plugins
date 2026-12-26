@@ -250,7 +250,7 @@ function opt(argv, name, fallback) {
 }
 
 // tmux runs from the home folder: Windows (psmux) looks for a bare program name in the working folder first.
-const tmux = (args, opts = {}) => spawnSync('tmux', args, { cwd: existsSync(homedir()) ? homedir() : tmpdir(), ...opts });
+const tmux = (args, opts = {}) => spawnSync('tmux', args, { cwd: existsSync(homedir()) ? homedir() : tmpdir(), stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 
 function pane(mode, file, depth) {
   if (!process.env.TMUX) return 'tmux 안이 아니라 칸을 열 수 없음. 진행 상황은 이 출력으로 봄';
