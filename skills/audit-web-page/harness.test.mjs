@@ -61,6 +61,13 @@ const PAGES = {
   "/tabs": `<button onclick="tab('첫')">첫 탭</button><button onclick="tab('둘째')">둘째 탭</button><div id="panel"></div><p id="note"></p>
 <script>const tab = (n) => { document.getElementById("panel").innerHTML = "<button>저장</button>"; if (n === "첫") document.querySelector("#panel button").onclick = () => { document.getElementById("note").textContent = "저장됨"; }; }; tab("첫");</script>`,
   "/swap": `<button onclick="document.getElementById('do').textContent = '전체 삭제'; document.getElementById('pic').src = '/blank.svg'">다음 탭</button><button id="do">저장</button><img id="pic" src="/pic.svg" alt="사진">`,
+  // 0.2초와 1초마다 글이 바뀌는 것. 마지막 단추는 누르면 하는 일이 바뀐다.
+  "/ticker": `<div id="a" style="cursor:pointer" onclick="document.getElementById('n').textContent = '카드 열림'">현재가 1</div><button id="b" onclick="document.getElementById('n').textContent = '다시 보냄'">다시 보내기 1</button><button id="c" onclick="word = '전체 삭제'">저장 1</button><p id="n"></p>
+<script>let i = 1, word = "저장"; const put = (id, x) => { document.getElementById(id).textContent = x; };
+setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("en")); put("c", word + " " + i); }, 200); setInterval(() => put("b", "다시 보내기 " + i), 1000);</script>`,
+  // 1초마다 스스로 통째로 다시 그리는 화면
+  "/redraw": `<div id="root"></div><script>let n = 0; const draw = () => { document.getElementById("root").innerHTML = "<button onclick='n++;draw()'>올리기</button><button>옆 단추</button><p>누른 수 " + n + "</p><p>" + Date.now() + "</p>"; }; draw(); setInterval(draw, 1000);</script>`,
+  "/login-page": `<input type="password" id="pw" aria-label="비밀번호"><button onclick="fetch('/login', { method: 'POST', body: document.getElementById('pw').value }).then((r) => { document.getElementById('n').textContent = r.ok ? '들어옴' : '틀림'; })">로그인</button><p id="n"></p><script>fetch("/session")</script>`,
   "/dead": `<button>먹통</button><a href="#">빈 링크</a><p id="t"></p><script>setInterval(() => { document.getElementById("t").textContent = Date.now(); }, 100)</script>`,
   "/go": () => `<a href="http://127.0.0.1:${closed}/">끊긴 곳</a><a href="/none" target="_blank">없는 새 창</a><a href="/broken" target="_blank" rel="noopener">고장 난 새 창</a><a href="/hang" target="_blank">답 없는 새 창</a><button onclick="fetch('/hang')">답 없는 요청</button><button onclick="fetch('/none')">없는 요청</button>`,
   "/stuck": `<a href="/hang">답 없는 곳</a><button onclick="location.href='/hang'">답 없는 곳으로</button><button onclick="this.after('눌림')">다음</button>`,
@@ -78,6 +85,8 @@ const PAGES = {
 
 const PIC = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="40" height="80" fill="red"/></svg>`;
 function serve(req, res) {
+  if (req.url === "/session") return void res.writeHead(401).end();
+  if (req.url === "/login") return void req.on("data", (pw) => res.writeHead(String(pw) === "맞음" ? 200 : 401).end());
   if (req.url === "/hang") return; // 끝내 답하지 않는다
   if (req.url === "/blank.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC.replace("<rect", "<g"));
   if (req.url === "/pic.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC);
@@ -118,8 +127,8 @@ after(() => {
 });
 
 /** 하니스를 한 번 돌린 결과 { code, out, shots }. 출력 인코딩은 한국어 Windows 의 파이프(cp949)로 고정한다. checks 는 checks() 에 채울 파이썬 줄. */
-function run(path, checks = "", { scheme = "http", limit = "" } = {}) {
-  const shots = join(dir, path.slice(1) + (checks && "-checks"));
+function run(path, checks = "", { scheme = "http", limit = "", tag = "" } = {}) {
+  const shots = join(dir, path.slice(1) + (checks && "-checks") + tag);
   const env = { ...process.env, AUDIT_URL: `${scheme}://127.0.0.1:${(scheme === "https" ? secure : server).address().port}${path}`, AUDIT_OUT: shots, AUDIT_LIMIT: limit, PYTHONIOENCODING: "cp949" };
   return new Promise((done, fail) => {
     const child = spawn(python.bin, ["-B", ...(checks ? ["-c", filled(checks)] : [HARNESS])], { env, cwd: dir, timeout: 120000, windowsHide: true });
@@ -262,6 +271,46 @@ test("harness.py: 같은 요소라도 이름이나 그림이 바뀌면 새 항�
   assert.equal(code, 2, out);
 });
 
+test("harness.py: 글이 저절로 바뀌는 단추도 누르고 통과할 수 있고, 누른 뒤 하는 일이 바뀌면 새 항목이다", async (t) => {
+  if (!needPython(t, python)) return;
+  const press = acts(["버튼", "현재가"], ["버튼", "다시 보내기"]);
+  const [all, swap] = await Promise.all([run("/ticker", `${press}\nfor i in items: mark(i, DONE, "봄")\npage.wait_for_timeout(2500)`), run("/ticker", `${acts(["버튼", "저장"])}\nfor i in items[:3]: mark(i, DONE, "봄")`, { tag: "swap" })]);
+  assert.match(all.out, /버튼 1 현재가 [\d,]+ — 바뀐 것: .*카드 열림/);
+  assert.match(all.out, /버튼 2 다시 보내기 \d+ — 바뀐 것: .*다시 보냄/);
+  assert.match(all.out, /판정: 통과 \(항목 3:/);
+  assert.equal(all.code, 0, all.out);
+  assert.match(swap.out, /\[판정 안 함\] 버튼 4 전체 삭제 \d+ — 아직 해 보지 않음/);
+  assert.equal(swap.code, 2, swap.out);
+});
+
+test("harness.py: 스스로 통째로 다시 그리는 화면의 단추도 누르고, 판정한 뒤 다시 그려져도 새 항목이 되지 않는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/redraw", `${acts(["버튼", "올리기"])}\nact(page, items, pick(items, "버튼", "옆 단추", nth=-1))\nfor i in items: mark(i, DONE, "봄")\npage.wait_for_timeout(2500)`);
+  assert.match(out, /버튼 1 올리기 — 바뀐 것: .*누른 수 1/);
+  assert.match(out, /버튼 \d+ 옆 단추 — 바뀐 것: /);
+  assert.doesNotMatch(out, /지금 화면에 없음/);
+  assert.equal(code, 0, out);
+});
+
+test("harness.py: 미리 적은 401 만 실패에서 빼고, 적지 않았거나 나오지 않은 상태는 실패다", async (t) => {
+  if (!needPython(t, python)) return;
+  const login = (pw, rest = "") => `act(page, items, pick(items, "입력", "비밀번호"), lambda el: el.fill("${pw}"))\nact(page, items, pick(items, "버튼", "로그인")${rest})\n`;
+  const first = 'harness.FIRST = [("/session", 401)]\n', done = 'for i in items: mark(i, DONE, "봄")';
+  const both = first + login("틀림", ", expect=[401]") + login("맞음") + done;
+  const [ok, unlisted, noFirst, absent, other] = await Promise.all([both, first + login("틀림") + done, login("틀림", ", expect=[401]") + done,
+    first + login("맞음", ", expect=[401]") + done, 'harness.FIRST = [("/session", 401), ("/me", 401)]\n' + login("틀림", ", expect=[422]") + done].map((x, n) => run("/login-page", x, { tag: n })));
+  assert.match(ok.out, /버튼 1 로그인 — 바뀐 것: .*틀림.*POST \S+\/login 예상한 401\n/);
+  assert.match(ok.out, /버튼 1 로그인 — 바뀐 것: .*들어옴.*\/login 200/);
+  assert.match(ok.out, /\[PASS\] 첫 화면에서 예상한 \/session 401/);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(unlisted.out, /\[실패\] 버튼 1 로그인 — .*실패: 콘솔 오류 .*\/login 401/);
+  assert.match(noFirst.out, /\[FAIL\] 콘솔 에러 0.*\/session/);
+  assert.match(absent.out, /\[실패\] 버튼 1 로그인 — .*들어옴.*실패: 예상한 401 이 나오지 않음/);
+  assert.match(other.out, /\[실패\] 버튼 1 로그인 — .*\/login 401, 예상한 422 이 나오지 않음/);
+  assert.match(other.out, /\[FAIL\] 첫 화면에서 예상한 \/me 401 — 나오지 않음/);
+  assert.deepEqual([unlisted.code, noFirst.code, absent.code, other.code], [1, 1, 1, 1]);
+});
+
 test("harness.py: 먹통 단추와 빈 링크는 판정 안 함으로 남고, 누르지 않아도 바뀐 것을 따로 적는다", async (t) => {
   if (!needPython(t, python)) return;
   const { code, out } = await run("/dead", acts(["버튼", "먹통"], ["링크", "빈 링크"]));
@@ -391,6 +440,19 @@ test("harness.py: 항목은 이름이 아니라 요소로 가르고, 동작 뒤�
   assert.deepEqual(merged(two, 0, ["", next]), [[], ["c", "d"]], "동작 밖에서 저절로 다시 그려진 것은 같은 항목");
   assert.deepEqual(merged(two, 2, ["back", `${next}, ${el("e", "지우기")}`]), [["버튼 3 지우기"], ["c", "d", "e"]], "원래 주소로 돌아옴");
   for (const after of ["", "act", "back"]) assert.deepEqual(merged(el("a", "저장", "do"), 1, [after, el("a", "전체 삭제", "do")]), [["버튼 2 전체 삭제"], ["a", "a"]], "같은 요소의 이름이 바뀜");
+});
+
+test("harness.py: 저절로 바뀐 것만 이름에서 빼고 견준다", (t) => {
+  if (!needPython(t, plain)) return;
+  // 앞의 목록들을 저절로 바뀐 것으로 본 뒤, first 가 second 와 같은 항목인지
+  const kept = (seen, first, second) => call(`[[(observe([x]), remember([x])) for x in [${seen}]], same(${first}) == same(${second})][1]`);
+  assert.equal(kept(`${el("a", "값 1")}, ${el("a", "값 1,234.5")}`, el("a", "값 1"), el("a", "값 77")), true);
+  assert.equal(kept(`${el("a", "값 1")}, ${el("a", "값 2")}`, el("a", "저장 1"), el("a", "전체 삭제 2")), false, "숫자 말고 글이 바뀜");
+  assert.equal(kept(`${el("a", "불러오는 중")}, ${el("a", "저장")}`, el("a", "저장"), el("a", "전체 삭제")), false, "처음 그리면서 한 번 바뀐 것");
+  assert.equal(kept(`${el("a", "맑음")}, ${el("a", "흐림")}, ${el("a", "비")}`, el("a", "비"), el("a", "눈")), true, "글이 저절로 자꾸 바뀜");
+  const cycle = ["d:1", "d:2", "d:3"].map((uid) => `[${el(uid, "저장")}]`);
+  const again = (n) => call(`(lambda items: [[(observe(raw), remember(raw), merge(raw, items), [i.update(touched=True) for i in items]) for raw in [${cycle.slice(0, n)}]], len(items)][1])([])`);
+  assert.deepEqual([again(1), again(2), again(3)], [1, 2, 2], "한 번 다시 그려진 것은 잇지 않고, 되풀이되면 잇는다");
 });
 
 test("harness.py: pick 은 똑같은 이름, 하나뿐인 부분 일치 순서로 고르고 겹치면 nth 를 요구한다", (t) => {

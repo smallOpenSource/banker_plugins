@@ -21,15 +21,19 @@
 import base64
 import math
 import os
+import re
 import sys
 import tempfile
 import threading
 import time
 import traceback
 import zlib
+from urllib.parse import urlsplit
 
 URL = os.environ.get("AUDIT_URL", "https://127.0.0.1:33006/")
 OUT = os.environ.get("AUDIT_OUT") or os.path.join(tempfile.gettempdir(), "audit_shots")
+# ★첫 화면이 스스로 부르는 요청 가운데 실패가 맞는 것. 예: [("/session", 401)]
+FIRST = []
 LIMIT = float(os.environ.get("AUDIT_LIMIT") or 300)  # 전체 한도(초)
 
 LAUNCH_ARGS = [
@@ -41,7 +45,6 @@ LAUNCH_ARGS = [
 
 TODO, DONE, FAILED = "판정 안 함", "확인함", "실패"
 UNKNOWN, SKIPPED = "확인하지 못함", "누르지 않음"
-LOOKS = ("frame", "kind", "id", "face", "to")  # 다시 그려진 것을 이을 때 견주는 것
 STEP_MS = 3000  # 동작 하나의 한도
 WATCH_MS = 1000  # 동작 앞과 뒤에 똑같이 지켜보는 시간
 ANSWER_SEC = 5  # 동작 뒤에 요청의 답을 기다리는 한도
@@ -115,6 +118,10 @@ console = []
 events = []  # 새 창, 내려받기, 대화창
 sent = []  # 요청과 답
 dialogs = {"accept": False}
+phase = {"acting": False}
+last = {}  # 바로 앞에 뽑은 목록. 저절로 바뀌는 것을 가리는 데 쓴다
+ticks = {}  # 요소마다 이름이 저절로 바뀐 횟수: [숫자만 바뀜, 글까지 바뀜]
+redraws = {}  # 이름이 같은 새 요소로 저절로 다시 그려진 횟수
 ending = threading.Lock()  # 마지막 보고는 한 번만
 
 
@@ -168,40 +175,84 @@ def solid(png):
     return True
 
 
+def shape(text):
+    return re.sub(r"[-+]?\d[\d.,:]*", "0", text)
+
+
+def looks(item, rough=True):
+    face = shape(item["face"]) if rough else item["face"]
+    return item["frame"], item["kind"], item["id"], face, item["to"]
+
+
 def same(item):
-    """항목의 정체. 같은 요소라도 이름이나 주소가 바뀌면 다른 항목이다."""
-    return item["uid"], item["face"], item["to"]
+    """항목의 정체. 같은 요소라도 이름이나 주소가 바뀌면 다른 항목이다.
+
+    저절로 바뀌는 이름만 뺀다: 숫자가 바뀌면 숫자를, 글이 두 번 넘게 바뀌면 이름을 모두.
+    """
+    digits, words = ticks.get(item["uid"], (0, 0))
+    face = "" if words > 1 else shape(item["face"]) if digits else item["face"]
+    return item["uid"], face, item["to"]
+
+
+def observe(raw):
+    """동작 없이 바뀐 것을 센다. 처음 그리면서 글이 한 번 바뀐 것은 저절로 바뀌는 것으로 보지 않는다."""
+    now, docs = {r["uid"]: r for r in raw}, {uid.split(":")[0] for uid in last}
+    for uid, r in now.items():
+        if uid in last and last[uid]["face"] != r["face"]:
+            count = ticks.setdefault(uid, [0, 0])
+            count[shape(last[uid]["face"]) != shape(r["face"])] += 1
+    born = {
+        looks(r) for u, r in now.items() if u not in last and u.split(":")[0] in docs
+    }
+    for look in born & {looks(r) for uid, r in last.items() if uid not in now}:
+        redraws[look] = redraws.get(look, 0) + 1
+
+
+def remember(raw):
+    last.clear()
+    last.update({r["uid"]: r for r in raw})
+
+
+def redrawn(item):
+    """저절로 자꾸 다시 그려지는 것인지."""
+    return redraws.get(looks(item), 0) > 1
+
+
+def heir(r, items, live, after):
+    """새 요소 r 이 이어받을, 화면에서 사라진 항목. 없으면 None."""
+    for i in items if after != "act" else ():
+        moving = i["uid"] in ticks or redrawn(i)
+        alike = looks(i, moving) == looks(r, moving)
+        free = after == "back" or (i["here"] and (not i["touched"] or redrawn(i)))
+        if i["uid"] not in live and alike and free:
+            return i
 
 
 def merge(raw, items, after=""):
     """뽑은 것 가운데 새 항목을 items 에 더하고 돌려준다. 이름이 같아도 다른 요소면 새 항목이다.
 
-    다른 요소로 이어지는 것은 둘뿐이다: 손대지 않은 항목이 저절로 다시 그려졌을 때,
-    하니스가 원래 주소로 돌아왔을 때(after="back"). 동작 뒤(after="act")에는 잇지 않는다.
+    다른 요소로 이어지는 것은 셋뿐이다: 바로 앞까지 있던 항목이 손대기 전에 저절로 다시 그려졌을 때,
+    자꾸 다시 그려지는 화면일 때, 하니스가 원래 주소로 돌아왔을 때(after="back").
+    동작 뒤(after="act")에는 잇지 않는다.
     """
-
-    def kin(r):
-        looks = [r[k] for k in LOOKS]
-        for i in items:
-            free = after == "back" or not (after or i["touched"])
-            if free and i["uid"] not in live and [i[k] for k in LOOKS] == looks:
-                return i
-
     known, live = {same(i): i for i in items}, {r["uid"] for r in raw}
-    now, fresh = {same(r) for r in raw}, []
-    if after == "act":  # 동작으로 사라진 것은 나중에 늦게 그려진 것과도 잇지 않는다
-        for i in items:
-            i["touched"] = i["touched"] or same(i) not in now
+    found, fresh, turns = [], [], {}
     for r in raw:
-        old = known.get(same(r)) or kin(r)
+        old = known.get(same(r)) or heir(r, items, live, after)
         if old:
-            old.update(uid=r["uid"], visible=r["visible"], disabled=r["disabled"])
-            continue
-        no = 1 + sum(i["kind"] == r["kind"] for i in items)
-        why = r.get("why") or "아직 해 보지 않음"
-        item = dict(r, no=no, status=TODO, why=why, touched=False, selector="")
-        items.append(item)
-        fresh.append(item)
+            keep = ("uid", "face", "visible", "disabled")
+            old.update({k: r[k] for k in keep})
+        else:
+            no = 1 + sum(i["kind"] == r["kind"] for i in items)
+            why = r.get("why") or "아직 해 보지 않음"
+            old = dict(r, no=no, status=TODO, why=why, touched=False, selector="")
+            old["here"] = True
+            items.append(old)
+            fresh.append(old)
+        turns[looks(r)] = old["turn"] = turns.get(looks(r), -1) + 1
+        found.append(id(old))
+    for i in items:
+        i["here"] = id(i) in found
     return fresh
 
 
@@ -228,7 +279,24 @@ def text_change(before, after):
 def broken(call):
     """분명히 실패한 요청인지."""
     status = str(call["status"])
-    return status.startswith(("실패", "4", "5")) and not benign(call["line"])
+    failed = status.startswith(("실패", "4", "5")) and not call.get("expected")
+    return failed and not benign(call["line"])
+
+
+def excuse():
+    """예상한 실패와, 그 요청 때문에 나온 콘솔 줄 하나씩을 실패에서 뺀다."""
+    for s in sent:
+        where = urlsplit(s["url"])
+        names = (s["url"], where.path, f"{where.path}?{where.query}")
+        if not s["acting"] and any(a in names and c == s["status"] for a, c in FIRST):
+            s["expected"] = True
+        if not s["expected"] or s["excused"]:
+            continue
+        for n, (kind, text) in enumerate(console):
+            hit = f"status of {s['status']} " in text and text.endswith(f"({s['url']})")
+            if kind == "error" and hit:
+                console[n], s["excused"] = ("expected", text), True
+                break
 
 
 def verdict(results, items, late=False):
@@ -282,7 +350,7 @@ def add(items, kind, name, selector=""):
         uid=f"add:{len(items)}", kind=kind, name=name, id="", to="", frame=0, index=0
     )
     item.update(no=no, status=TODO, why="아직 해 보지 않음", touched=False)
-    item.update(selector=selector, face="", visible=True, disabled=False)
+    item.update(selector=selector, face="", here=True, visible=True, disabled=False)
     items.append(item)
     print(f"[목록] {title(item)} (손으로 더함)", flush=True)
     return item
@@ -313,14 +381,16 @@ def collect(page):
 
 
 def ready(page):
-    """처음 그리기가 끝날 때까지 기다린다: 항목 수가 1.5초 그대로이고 답을 기다리는 요청이 없을 때."""
-    same, last, end = 0, 0, time.monotonic() + READY_SEC
-    while same < 3 and time.monotonic() < end:
+    """처음 그리기가 끝날 때까지 기다린다: 항목 수가 2.5초 그대로이고 답을 기다리는 요청이 없을 때."""
+    still, before, end = 0, 0, time.monotonic() + READY_SEC
+    while still < 5 and time.monotonic() < end:
         page.wait_for_timeout(500)
-        count = len(collect(page))
+        raw = collect(page)
+        observe(raw)
+        remember(raw)
         waiting = any(not s["status"] for s in sent)
-        same = same + 1 if count and count == last and not waiting else 0
-        last = count
+        still = still + 1 if raw and len(raw) == before and not waiting else 0
+        before = len(raw)
 
 
 def grab(page, path, clip=None):
@@ -342,7 +412,12 @@ def locate(page, item):
     """지금 화면에서 바로 그 요소를 찾는다."""
     if item["selector"]:
         return page.locator(item["selector"]).first
-    hit = next((r for r in collect(page) if same(r) == same(item)), None)
+    raw = collect(page)
+    hit = next((r for r in raw if same(r) == same(item)), None)
+    if hit is None and item["here"] and redrawn(item):  # 그 사이 저절로 다시 그려짐
+        hit = dict(enumerate(r for r in raw if looks(r) == looks(item))).get(
+            item["turn"]
+        )
     if hit is None or item["kind"] == "화면":
         raise LookupError("지금 화면에 없음")
     return page.frames[hit["frame"]].locator("*").nth(hit["index"])
@@ -383,7 +458,11 @@ def shoot(page, item):
 def extend(page, items, after=""):
     """화면에 새로 생긴 항목을 목록에 더하고 그림은 찍는다. 처음에는 전부가 새 항목이다."""
     end = time.monotonic() + SHOTS_SEC
-    for item in merge(collect(page), items, after):
+    raw = collect(page)
+    if not after:
+        observe(raw)
+    remember(raw)
+    for item in merge(raw, items, after):
         state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
         print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
         if item["kind"] in ("그림", "영상"):
@@ -405,16 +484,27 @@ def snapshot(page):
     return shot
 
 
-def evidence(page, url, before, at):
+def evidence(page, url, before, at, expect=()):
     """at 뒤로 바뀐 것의 글과, 분명한 실패의 글."""
     calls = sent[at[2] :]
-    lines = [(f"{s['line']} {s['status'] or '답 없음'}", broken(s)) for s in calls]
+    for s in calls:
+        s["expected"] = s["expected"] or s["status"] in expect
+    excuse()
+    lines = [
+        (
+            f"{s['line']} {'예상한 ' * s['expected']}{s['status'] or '답 없음'}",
+            broken(s),
+        )
+        for s in calls
+    ]
     bad = [
         f"콘솔 오류 {t}"
         for ty, t in console[at[0] :]
         if ty in ("error", "pageerror") and not benign(t)
     ]
     bad += [line for line, failed in lines if failed]
+    got = [s["status"] for s in calls]
+    bad += [f"예상한 {code} 이 나오지 않음" for code in expect if code not in got]
     if page.url.startswith("chrome-error:"):
         bad.append("간 화면을 불러오지 못함")
     if busy(page.main_frame):
@@ -444,23 +534,27 @@ def perform(page, item, do):
     return ""
 
 
-def act(page, items, item, do=None, accept=False):
+def act(page, items, item, do=None, accept=False, expect=()):
     """항목에 동작(기본은 누르기)을 하고 증거를 모은다. 판정은 부르는 쪽이 mark 로 적는다.
 
-    accept=True 면 확인 창을 받아들인다. 다른 주소로 갔거나 걸렸으면 원래 주소로 돌아온다.
+    accept=True 면 확인 창을 받아들인다. expect=[401] 은 이 동작에서 나와야 하는 실패 상태다. 다른 주소로 갔거나 걸렸으면 원래 주소로 돌아온다.
     """
     extend(page, items)
     failed = item["status"] == FAILED
-    item.update(status=UNKNOWN, why="하던 중에 화면이 멈춤", touched=True)
+    item.update(status=UNKNOWN, why="하던 중에 화면이 멈춤")
     url, before, at = page.url, snapshot(page), marks()
     page.wait_for_timeout(WATCH_MS)
     idle, idle_bad = evidence(page, url, before, at)
+    extend(page, items)
+    item["touched"] = True
     before, at, dialogs["accept"] = snapshot(page), marks(), accept
+    phase["acting"] = True
     error, end = perform(page, item, do), time.monotonic() + ANSWER_SEC
     page.wait_for_timeout(WATCH_MS)
     while any(not s["status"] for s in sent[at[2] :]) and time.monotonic() < end:
         page.wait_for_timeout(250)
-    seen, bad = evidence(page, url, before, at)
+    seen, bad = evidence(page, url, before, at, expect)
+    phase["acting"] = False
     bad = [b for b in bad if b not in idle_bad]
     dialogs["accept"] = False
     parts = [
@@ -494,6 +588,7 @@ def checks(page, items):
 
     act(page, items, pick(items, "버튼", "새로 고침"))
     act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+    act(page, items, pick(items, "버튼", "로그인"), expect=[401])  # 틀린 비밀번호를 넣은 뒤
     act(page, items, add(items, "버튼", "지도의 핀", "#map .pin"))
     mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
     mark(pick(items, "버튼", "저장"), SKIPPED, "누르면 데이터가 바뀜")
@@ -517,9 +612,9 @@ def on_request(r):
         frame = r.frame if r.is_navigation_request() else None
     except Exception:  # 새 창의 첫 요청에는 아직 화면이 없다
         frame = None
-    sent.append(
-        dict(request=r, line=f"{r.method} {r.url[:100]}", status="", frame=frame)
-    )
+    call = dict(request=r, url=r.url, line=f"{r.method} {r.url[:100]}", status="")
+    call.update(frame=frame, acting=phase["acting"], expected=False, excused=False)
+    sent.append(call)
 
 
 def on_answer(r, status):
@@ -558,6 +653,13 @@ def open_page(page):
 
 
 def report(items, late=False):
+    excuse()
+    for address, code in FIRST:
+        hits = [s for s in sent if s["expected"] and not s["acting"]]
+        came = any(address in s["url"] and s["status"] == code for s in hits)
+        check(
+            f"첫 화면에서 예상한 {address} {code}", came, "" if came else "나오지 않음"
+        )
     errs = [t for (ty, t) in console if ty in ("error", "pageerror") and not benign(t)]
     check("콘솔 에러 0(무해 제외)", len(errs) == 0, f"errors={errs[:3]}")
     print("\n== 확인함이 아닌 항목 ==")
