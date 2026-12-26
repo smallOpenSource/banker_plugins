@@ -779,6 +779,8 @@ try {
         env: { ...process.env, HOME: home, USERPROFILE: home, PYTHONDONTWRITEBYTECODE: '1' } });
     const tail = ((pyRes.stderr || pyRes.stdout || '').trim().split('\n').pop() || '').slice(0, 80);
     const failed = failedTestNames(`${pyRes.stdout || ''}${pyRes.stderr || ''}`).slice(0, 5);
+    // what each failed test said: a machine reached only through CI leaves no other record
+    if (pyRes.status !== 0) console.log((pyRes.stderr || pyRes.stdout || String(pyRes.error || '')).trim().split('\n').slice(-40).join('\n'));
     ok(pyRes.status === 0, `lineage.py regression suite passes under ${py} (${failed.length ? failed.join(', ') : tail})`);
   } else {
     console.log('SKIP: no python>=3.7 found — lineage.py suite not run (EL8 default python3=3.6 exits at import)');
