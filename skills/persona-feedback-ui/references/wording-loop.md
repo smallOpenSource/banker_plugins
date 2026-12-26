@@ -48,6 +48,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 ```
 
 - `merge` 나 `tally` 의 종료 1은 센 좌석이 모자란 것이다. 알려 준 좌석만 같은 모델과 노력으로 다시 띄운다.
+- 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 실행한다. 좌석이 모두 같은 모델이어도 된다. 바꾼 것은 보고에 적는다.
 - 틀린 사실에 바탕을 둔 합의만 `--exclude <id>` 로 빼고 까닭을 보고한다. 그 밖의 합의를 뒤집지 않는다.
 - `text.md` 를 손으로 고치지 않는다. 번호 줄(예: `` `3 S01-1 제목` ``)은 바꾸지 않는다. 어긋나면 `wording apply` 가 거부한다.
 - 합의하는 동안 `items.json`, `decisions-2.json`, `copy.json` 을 고치지 않는다. 고쳐야 하면 `W` 폴더를 지우고 처음부터 한다.

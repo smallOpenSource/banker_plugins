@@ -93,9 +93,9 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 | 2 현재 캡처 (`current`) | 상태마다 그림과 요소 | `shoot cur` | `scout.md` |
 | 3 패널 후보 (`candidates`) | 권고안과 대안 1~2개 | `panel candidates` | `checkpoints.md` |
 | **확인 1** | 패널 구성 승인 | `checkpoint open 1`, `checkpoint answer 1` | `checkpoints.md` |
-| 4 패널 확정 (`panel`) | 본문 조회, 이름 치환, 요약 | `panel fetch` | `opinions.md` |
-| 5 의견 생성 (`opinions`) | 사람마다 의견 하나 | `opinions check` | `opinions.md` |
-| 6 의견 대조 (`verdicts`) | 화면과 대조하고 동결 | `opinions check --freeze` | `opinions.md` |
+| 4 패널 확정 (`panel`) | 본문 조회, 이름 치환, 요약. 이름과 요약은 하위 에이전트가 씀 | `panel fetch` | `opinions.md` |
+| 5 의견 생성 (`opinions`) | 사람마다 의견 하나. 의견 에이전트가 쓰고 세션은 배정하고 합침 | `opinions check` | `opinions.md` |
+| 6 의견 대조 (`verdicts`) | 의견을 쓰지 않은 에이전트가 화면과 대조. 세션이 옮기고 동결 | `opinions check --freeze` | `opinions.md` |
 | 7 항목과 결정 (`items`) | 항목, 선택지, 권고, 확신 | `items check` | `items.md` |
 | 8 문안 합의 (`wording`) | 항목 문안과 새 문구 | `wording extract`, `wording apply` | `wording-loop.md` |
 | 9 시안 제작 (`previews`) | 변경 묶음과 개별 시안 | `preview check`, `preview build` | `previews.md` |
