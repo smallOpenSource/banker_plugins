@@ -4,7 +4,7 @@ description: "입체 물건과 움직이는 화면을 겹친 웹용 투명 모�
 argument-hint: "[<프로젝트 폴더>]"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # editable-motion-graphic: 고칠 수 있는 입체 모션 그래픽
 
@@ -159,14 +159,14 @@ Blender 의 판
    - 고칠 것이 없을 때까지 되풀이한다.
    - 시안, 견줌 그림, 예상 시간을 사용자에게 보이고 정식 렌더를 승인받는다(관문 2). 예상 시간은 `draft` 가 찍은 줄을 그대로 옮긴다. "정식 렌더 예상" 의 초는 시안에 걸린 시간이 아니다. "모름" 인 줄은 그 이름을 적는다.
 5. **렌더**. `build` 를 백그라운드로 돌린다. 예제(4.5초, 기본 크기)는 16코어의 Rocky Linux 8 에서 시안 12초, 정식 렌더 2분 40초에서 3분 52초가 걸렸다. 가상 CPU 4개인 Windows 10 에서는 시안 약 20초, 정식 렌더 4분 41초에서 5분 5초가 걸렸다.
-6. **확인**. 작성자와 다른 에이전트가 판정한다(관문 3). `APPROVE` 뒤에만 완료로 보고한다.
+6. **확인**. `build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다(관문 3. Claude Code 는 `Agent`, Codex 는 `spawn_agent`). 사용자의 승인을 받는 관문이 아니다. 작성자가 본 것으로 대신하지 않고, `APPROVE` 뒤에만 완료로 보고한다.
    - 첫 그림, 끝 그림과 영상 가운데 장의 모습, 계획과의 일치. 가운데 장은 `build` 가 영상에서 풀어 `cache/middle.png` 로 낸다. 얹은 물건이 받침에 파고들거나 뜨지 않았는지도 판정한다.
    - `out/index.html` 의 재생. 배경에 네모난 자국이 없는지
      - 확인용 서버를 백그라운드로 띄우고 PID 를 적어 둔다: `<파이썬> -m http.server 8123 --bind 127.0.0.1 --directory "<폴더>/out"`. 포트가 쓰이고 있으면 다른 수를 준다.
      - `http://127.0.0.1:8123/` 을 Chromium 계열이나 Firefox 로 연다. 이 서버는 `Range` 요청에 답하지 않으므로 Safari 의 재생을 이것으로 판정하지 않는다.
      - 다 보면 적어 둔 PID 만 끝낸다.
    - 영상을 막았을 때 첫 그림에서 끝 그림으로 바뀌는지. `out/` 을 다른 폴더로 복사해 `film.webm` 을 지우고 같은 방법으로 연다.
-   - 못 본 항목은 이름을 적어 따로 보고하고, 완료라 하지 않는다. 다른 에이전트를 띄울 수 없을 때도 같다.
+   - 못 본 항목이 있어도 나머지는 에이전트의 판정을 받는다. 못 본 항목은 이름을 적어 따로 보고하고, 완료라 하지 않는다. 에이전트 도구가 없어 띄울 수 없을 때도 같다.
 7. **넣기**. 요청이 있을 때만 `out/` 의 결과를 사이트로 옮긴다. 배포는 하지 않는다.
 
 이미 있는 프로젝트의 수정이면 3단계부터 한다. 관문 2 는 `build --plan` 의 예상 시간으로 대신한다.

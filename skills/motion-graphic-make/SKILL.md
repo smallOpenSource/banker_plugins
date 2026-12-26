@@ -3,7 +3,7 @@ name: motion-graphic-make
 description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 워크플로로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 렌더링은 hyperframes 가 하고 이 스킬은 얇은 래퍼. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # motion-graphic-make - 무료 모션 그래픽 제작 (hyperframes 위임)
 
@@ -79,7 +79,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    계획(전할 메시지, 길이, 장면 구성, 색과 글꼴)을 사용자에게 보여 주고 승인받는다. 승인 전에는 build 로 가지 않는다.
 2. **build** - `/hyperframes` 의 규약대로 컴포지션 HTML 을 만든다. 손으로 쓰기 전에 맞는 카탈로그 블록을 찾아 재사용한다(`hyperframes catalog --query "<영어 낱말>" --json`, `hyperframes add <이름>`. 자세한 것은 `/hyperframes-registry`).
 3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤 snapshot 으로 간다.
-   snapshot 이 만든 주요 시점의 정지 화면을 검토 페이지에 올린다. 프로젝트 dir 의 `curate-input.json` 에 장면마다 그 정지 화면과 구성 지시문(장면별 문구, 타이밍, 강조 요소)을 적는다.
+   snapshot 이 끝나면 같은 턴에서 주요 시점의 정지 화면을 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로만 보이고 턴을 끝내지 않는다. 프로젝트 dir 의 `curate-input.json` 에 장면마다 그 정지 화면과 구성 지시문(장면별 문구, 타이밍, 강조 요소)을 적는다.
 
    ```json
    { "title": "Q3 성장", "stage": "snapshots",
@@ -93,11 +93,12 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict regenerate --note "링을 더 굵게"
    ```
 
-   `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. 페이지를 띄운 뒤 주소를 알리고 판정을 청한다. 페이지는 프롬프트 칸을 "구성 지시문" 으로 보인다.
+   `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. 페이지는 프롬프트 칸을 "구성 지시문" 으로 보인다.
    판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 사용자가 대화로 답했으면("모두 승인" 도) 장면마다 `--record` 로 남긴다.
    재생성 요청이 있는 장면만 hyperframes 로 고치고 다시 올린다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
-4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다.
-   렌더 파일을 `"stage": "render"` 로 검토 페이지에 올려(무음 반복 재생, `seconds` 에 실제 길이) 판정받는다. 투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못하므로 검토용 webm 이나 mp4 미리보기를 함께 만들어 그 파일을 올린다.
+4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더 명령 바로 앞에 `decisions.json` 을 읽어 그 승인을 확인한다. 대화로만 승인받았으면 `--record` 부터 한다. 승인이 빠져 있으면 렌더하지 않는다.
+   불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다.
+   렌더가 끝나면 같은 턴에서 그 파일을 `"stage": "render"` 로 검토 페이지에 올려(무음 반복 재생, `seconds` 에 실제 길이) 판정받는다. 투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못하므로 검토용 webm 이나 mp4 미리보기를 함께 만들어 그 파일을 올린다.
    대화로 받은 렌더 판정도 `--record` 로 남긴다. `decisions.json` 의 `render` 에 승인이 있어야 다음으로 간다.
 5. **배치 (선택)** - 사이트에 넣을 때만 한다. 영상을 사이트의 자리에 넣고 조립 미리보기를 띄워 검토받는다.
 
@@ -122,4 +123,4 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 
 ## 완료 보고
 렌더가 끝나면 산출물 경로, 실제 길이(duration), 사용된 컴포지션/프레임 id, 확인에 쓴 스냅숏 시점, 검토 판정과 독립 검증 결과를 함께 보고한다.
-렌더 없이 멈췄다면, 어디까지 진행됐고 다음에 무엇을 승인하면 렌더로 이어지는지만 짧게 보고한다.
+렌더 없이 멈췄다면, 어디까지 진행됐고 다음에 무엇을 승인하면 렌더로 이어지는지만 짧게 보고한다. 스냅숏까지 갔으면 검토 페이지의 주소를 넣는다.

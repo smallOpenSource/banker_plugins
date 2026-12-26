@@ -5,7 +5,7 @@ argument-hint: "<mock.html> [--country <국가판>] [--audience <대상>] [--pan
 license: MIT
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # persona-feedback-ui: 합성 페르소나로 하는 화면 검토
 
@@ -156,7 +156,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 
 ## 결과 보고
 
-`finish` 의 출력을 바탕으로 적는다. 경로, 항목마다의 상태, 한계, 데이터셋 정보가 거기 나온다. 아래를 빠뜨리지 않는다.
+`finish` 의 출력을 자르지 않고(`head`, `tail` 없이) 끝까지 읽고, 그것을 바탕으로 적는다. 경로, 항목마다의 상태, 한계가 나오고, 맨 끝의 `결과 보고에 그대로 옮길 줄` 은 보고에 그대로 옮긴다. 아래를 빠뜨리지 않는다.
 
 - 결과 파일의 경로: `out/mock.html`, `out/modify.html`, `out/01-uiux-improvement.html`, `out/02-persona-feedback.html`, `out/mirror.html`, `out/reviews.html`
 - 구현한 항목과 그 가운데 일부만 해소한 항목, 거절과 보류한 항목, 시안 없이 승인한 항목, 보지 못한 조합
@@ -167,8 +167,8 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 - 주소의 경로로 화면을 옮기는 mock 이면, `mock.html` 과 `modify.html` 을 웹 서버에 올려 열어야 눌러 볼 수 있다는 사실
 - `single-mockup` 으로 묶은 여러 쪽 파일이면, `mirror.html` 과 `reviews.html` 을 Chrome, Edge, Safari 로 열어야 쪽을 옮길 수 있다는 사실. Firefox 에서는 첫 화면만 보임
 - `평소와 다른 값` 에 나온 것
-- 합성 의견은 가설이고 실제 사용자 조사가 아니라는 사실
-- 데이터셋의 이름, 커밋, 출처 표시, 라이선스와 그 주소, 바꾼 것, 원천, `고지`, `주의`. 답이 시험용(`test`)이었으면 그 사실
+- `결과 보고에 그대로 옮길 줄` 의 모든 줄: 합성 의견은 가설이라는 사실, 데이터셋의 이름과 커밋, 출처 표시, 라이선스와 그 주소, 바꾼 것, 원천, `고지`, `주의`
+- 답이 시험용(`test`)이었으면 그 사실
 
 ## 함정
 
