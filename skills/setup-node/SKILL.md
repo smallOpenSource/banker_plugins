@@ -103,7 +103,7 @@ source "$RC_FILE"
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
 nvm alias default 'lts/*'
-node -v && npm -v || echo "node 가 뜨지 않음. 설치된 것으로 보지 않는다(오류에 libatomic.so.1 이 있으면 1~3절의 libatomic 줄부터)"
+node -v && npm -v || { echo "node 나 npm 이 뜨지 않음. 설치된 것으로 보지 않는다(오류에 libatomic.so.1 이 있으면 1~3절의 libatomic 줄부터)"; false; }
 ```
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 

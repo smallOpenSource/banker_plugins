@@ -60,7 +60,7 @@ test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 �
   for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
     assert.ok(section(file, heading).includes(`/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1' || sudo ${install} || echo `), heading);
   }
-  assert.match(unitsOf(read(file)).find((unit) => unit.includes("nvm install --lts")).trim().split("\n").at(-1), /^node -v && npm -v \|\| echo /);
+  assert.match(unitsOf(read(file)).find((unit) => unit.includes("nvm install --lts")).trim().split("\n").at(-1), /^node -v && npm -v \|\| \{ echo "[^"]+"; false; \}$/);
   // 다른 스킬이 nvm 줄을 바로 적으면 같은 줄에서 그 확인으로 잇는다. commands 와 Codex 는 setup-node 를 부른다
   const others = linesWith(/\bnvm install --lts\b/).filter((line) => line.file.startsWith("skills/") && line.file !== file);
   assert.ok(others.length >= 2, `다른 스킬의 nvm 줄 ${others.length}개`);
