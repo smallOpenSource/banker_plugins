@@ -2,32 +2,35 @@
 """audit-web-page 재사용 하니스 (playwright sync·번들 chromium·swiftshader).
 
 실행(예시 — 대상 환경에 맞게):
-  timeout 200 \
-    env DISPLAY=$DISPLAY PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH \
-        AUDIT_URL=https://127.0.0.1:<port>/ AUDIT_OUT=/tmp/audit_shots \
+  DISPLAY=$DISPLAY PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH \
+  AUDIT_URL=https://127.0.0.1:<port>/ AUDIT_OUT=<스크린샷 폴더> AUDIT_LIMIT=300 \
     python harness.py   # playwright sync_api 설치된 python
 
 설계:
   - headless + ANGLE/SwiftShader → WebGL(Phaser 등) 캔버스가 검정 안 되고 렌더된다
     (Xvfb mesa만으론 'Framebuffer Incomplete Attachment' → 검정).
   - ignore_https_errors=True → 자체서명/호스트불일치 cert·wss 허용.
-  - 모든 wait timeout·모든 루프 deadline 바운드(hang 가드).
-  - 화면의 버튼, 링크, 입력, 그림을 목록으로 먼저 뽑는다. 결과를 적지 않은 항목이 남으면 통과가 아니다.
+  - 모든 wait timeout·모든 루프 deadline 바운드. 전체 한도(AUDIT_LIMIT 초)는 하니스가 스스로 지킨다.
+  - 하니스는 목록과 증거만 모은다. 확인함은 부르는 쪽이 증거를 읽고 mark 로 적는다.
   - 이 파일은 ★템플릿: 그대로 돌리면 목록만 나온다. checks() 를 대상 앱에 맞게 채워 다시 돌린다.
-  - 종료 코드: 0 통과, 1 실패 있음, 2 실패는 없지만 확인하지 못한 항목이 남음.
+  - 종료 코드: 0 통과, 1 실패 있음, 2 실패는 없지만 판정하지 않은 항목이 남았거나 목록이 비었음.
   - 캔버스 비주얼 정량분석은 PIL 필요 → PIL 설치된 별도 python으로 실행
     (ImageChops.difference로 변화 격리).
 """
 
+import base64
 import math
 import os
 import sys
 import tempfile
+import threading
 import time
+import traceback
 import zlib
 
 URL = os.environ.get("AUDIT_URL", "https://127.0.0.1:33006/")
 OUT = os.environ.get("AUDIT_OUT") or os.path.join(tempfile.gettempdir(), "audit_shots")
+LIMIT = float(os.environ.get("AUDIT_LIMIT") or 300)  # 전체 한도(초)
 
 LAUNCH_ARGS = [
     "--use-gl=angle",
@@ -36,39 +39,59 @@ LAUNCH_ARGS = [
     "--no-sandbox",
 ]
 
-DONE, FAILED, UNKNOWN, SKIPPED = "확인함", "실패", "확인하지 못함", "누르지 않음"
+TODO, DONE, FAILED = "판정 안 함", "확인함", "실패"
+UNKNOWN, SKIPPED = "확인하지 못함", "누르지 않음"
 STEP_MS = 3000  # 동작 하나의 한도
-SHOTS_SEC = 60  # 그림을 모두 찍는 데 쓰는 한도
+WATCH_MS = 1000  # 동작 앞과 뒤에 똑같이 지켜보는 시간
+ANSWER_SEC = 5  # 동작 뒤에 요청의 답을 기다리는 한도
+READY_SEC = 10  # 처음에 항목 수가 멈추기를 기다리는 한도
+SHOTS_SEC = 60  # 한 번에 그림을 찍는 데 쓰는 한도
 
-# 목록에 넣을 것. playwright 의 CSS 는 열린 shadow DOM 안까지 찾는다.
-SELECTOR = (
-    "button, summary, input:not([type=hidden]), select, textarea, a[href], area[href], "
-    "[role=button], [role=link], [role=tab], [role=menuitem], [role=switch], [role=checkbox], "
-    "[onclick], [contenteditable=''], [contenteditable=true], img, canvas, svg"
-)
-COLLECT_JS = """els => els.map((e, index) => {
-  const tag = e.tagName.toLowerCase(), role = e.getAttribute("role");
-  const push = tag === "input" && ["button", "submit", "reset", "image"].includes(e.type);
-  const box = e.getBoundingClientRect();
-  const visible = box.width > 0 && box.height > 0 && getComputedStyle(e).visibility !== "hidden";
-  const image = ["img", "canvas", "svg"].includes(tag);
-  // 아이콘으로 쓴 svg 와 점 하나짜리 그림은 뺀다.
-  if (tag === "svg" && (box.width < 64 || box.height < 64 || e.closest("a, button"))) return null;
-  if (image && visible && box.width <= 2 && box.height <= 2) return null;
-  let kind = "버튼";
-  if (image) kind = "그림";
-  else if (["a", "area"].includes(tag) || role === "link") kind = "링크";
-  else if (["select", "textarea"].includes(tag) || (tag === "input" && !push) || e.isContentEditable) kind = "입력";
-  const label = e.labels && e.labels[0] && e.labels[0].cloneNode(true);
-  if (label) label.querySelectorAll("input, select, textarea, button").forEach((x) => x.remove());
-  const inner = e.querySelector("img[alt]");
-  const name = [e.getAttribute("aria-label"), label && label.textContent, push && e.value,
-    kind !== "입력" && !image && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
-    e.getAttribute("placeholder"), e.getAttribute("name"), e.id].find((x) => x && x.trim()) || "";
-  const to = kind === "링크" ? e.href : tag === "img" ? e.currentSrc || e.src : "";
-  return { index, kind, tag, id: e.id, visible, disabled: !!e.disabled, to: String(to || ""),
-    name: name.trim().replace(/\\s+/g, " ").slice(0, 60) };
-}).filter(Boolean)"""
+# 모든 요소를 받아 누를 것과 볼 것을 고른다. 요소마다 WeakMap 에 번호를 매겨 이름이 같아도 가른다.
+COLLECT_JS = r"""els => {
+  const slot = Symbol.for("audit-web-page");
+  const memo = window[slot] || (window[slot] = { doc: Math.random().toString(36).slice(2), ids: new WeakMap(), next: 1 });
+  const idOf = (e) => memo.ids.get(e) || (memo.ids.set(e, memo.next), memo.next++);
+  const NATIVE = "button, summary, input:not([type=hidden]), select, textarea, a[href], area[href]";
+  const FIELD = /^(textbox|searchbox|spinbutton|slider|combobox)$/;
+  const PRESS = /^(button|link|option|radio|switch|tab|checkbox|treeitem|menuitem|menuitemcheckbox|menuitemradio)$/;
+  const up = (e) => e.parentElement || e.getRootNode().host;
+  const whole = new Set(), found = []; // whole: 안쪽까지 한 항목인 요소
+  els.forEach((e, index) => {
+    const tag = e.localName, parent = up(e), css = getComputedStyle(e), box = e.getBoundingClientRect();
+    const role = (e.getAttribute("role") || "").trim().split(/\s+/)[0].toLowerCase();
+    const push = tag === "input" && ["button", "submit", "reset", "image"].includes(e.type);
+    const single = e.matches(NATIVE) || PRESS.test(role) || FIELD.test(role);
+    const outer = parent && !["html", "body"].includes(parent.localName) && getComputedStyle(parent).cursor === "pointer";
+    const pointer = css.cursor === "pointer" && !outer && !["html", "body"].includes(tag) && !(tag === "label" && e.control);
+    const editable = e.isContentEditable && !(parent && parent.isContentEditable);
+    const inside = whole.has(parent);
+    if (single || inside) whole.add(e);
+    const kinds = [];
+    if (single || editable || e.hasAttribute("onclick") || (e.hasAttribute("tabindex") && e.tabIndex >= 0) || (pointer && !inside)) {
+      const field = ["select", "textarea"].includes(tag) || (tag === "input" && !push) || editable || FIELD.test(role);
+      kinds.push(field ? "입력" : ["a", "area"].includes(tag) || role === "link" ? "링크" : "버튼");
+    }
+    const back = (/url\("?([^")]+)/.exec(css.backgroundImage) || [])[1];
+    const big = box.width >= 32 && box.height >= 32; // 아이콘과 점은 뺀다
+    if (["video", "audio"].includes(tag)) kinds.push("영상");
+    else if (["img", "canvas", "object", "embed"].includes(tag) && (big || box.width > 2 || !box.width)) kinds.push("그림");
+    else if (big && ((tag === "svg" && !(parent && parent.closest("svg"))) || back)) kinds.push("그림");
+    if (!kinds.length) return;
+    const label = e.labels && e.labels[0] && e.labels[0].cloneNode(true);
+    if (label) label.querySelectorAll("input, select, textarea, button").forEach((x) => x.remove());
+    const inner = e.querySelector("img[alt]"), href = e.href && (e.href.baseVal || e.href);
+    for (const kind of kinds) {
+      const to = String((kind === "링크" ? href : ["그림", "영상"].includes(kind) ? e.currentSrc || e.src || back : "") || "");
+      const name = [e.getAttribute("aria-label"), label && label.textContent, push && e.value,
+        !["select", "textarea"].includes(tag) && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
+        e.getAttribute("placeholder"), e.getAttribute("name"), e.id, e.getAttribute("class")].find((x) => x && x.trim()) || tag;
+      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, name: name.trim().replace(/\s+/g, " ").slice(0, 60),
+        visible: box.width > 0 && box.height > 0 && css.visibility !== "hidden", disabled: e.matches(":disabled") });
+    }
+  });
+  return found;
+}"""
 SNAPSHOT_JS = """() => {
   const value = (e) => e.type === "password" ? "*".repeat(e.value.length)
     : ["checkbox", "radio"].includes(e.type) ? (e.checked ? "켜짐" : "꺼짐") : e.value;
@@ -89,6 +112,8 @@ results = []
 console = []
 events = []  # 새 창, 내려받기, 대화창
 sent = []  # 요청과 답
+dialogs = {"accept": False}
+ending = threading.Lock()  # 마지막 보고는 한 번만
 
 
 def check(name, cond, detail=""):
@@ -141,21 +166,38 @@ def solid(png):
     return True
 
 
-def new_items(raw, items):
-    """뽑은 것 가운데 목록에 아직 없는 것을 번호와 함께 돌려준다. 같은 이름은 나온 순서로 나눈다."""
-    known, seen = {i["key"] for i in items}, {}
-    counts, fresh = {}, []
-    for i in items:
-        counts[i["kind"]] = counts.get(i["kind"], 0) + 1
+def key(item):
+    return item["frame"], item["kind"], item["id"] or item["name"], item["to"]
+
+
+def merge(raw, items, back=False):
+    """뽑은 것 가운데 새 항목을 items 에 더하고 돌려준다. 이름이 같아도 다른 요소면 새 항목이다.
+
+    요소가 바뀌어도 이어지는 것은 둘뿐이다: 아직 손대지 않은 항목이 다시 그려졌을 때,
+    하니스가 원래 주소로 돌아왔을 때(back).
+    """
+    known, live = {i["uid"]: i for i in items}, {r["uid"] for r in raw}
+    fresh = []
     for r in raw:
-        base = (r["frame"], r["kind"], r["id"] or r["name"], r["to"])
-        seen[base] = seen.get(base, 0) + 1
-        r["key"] = base + (seen[base],)
-        if r["key"] in known:
+        old = known.get(r["uid"]) or next(
+            (
+                i
+                for i in items
+                if i["uid"] not in live
+                and not i["selector"]
+                and (back or not i["touched"])
+                and key(i) == key(r)
+            ),
+            None,
+        )
+        if old:
+            old.update(uid=r["uid"], visible=r["visible"], disabled=r["disabled"])
             continue
-        counts[r["kind"]] = counts.get(r["kind"], 0) + 1
+        no = 1 + sum(i["kind"] == r["kind"] for i in items)
         why = r.get("why") or "아직 해 보지 않음"
-        fresh.append(dict(r, no=counts[r["kind"]], status=UNKNOWN, why=why))
+        item = dict(r, no=no, status=TODO, why=why, touched=False, selector="")
+        items.append(item)
+        fresh.append(item)
     return fresh
 
 
@@ -179,138 +221,209 @@ def text_change(before, after):
     return ", ".join(parts) or "글은 그대로이고 DOM 만 바뀜"
 
 
-def verdict(results, items):
-    """(종료 코드, 판정 글). 확인함이 아닌 항목이 하나라도 있으면 통과가 아니다."""
-    count = {
-        s: sum(i["status"] == s for i in items)
-        for s in (DONE, FAILED, UNKNOWN, SKIPPED)
-    }
-    tally = ", ".join(f"{s} {n}" for s, n in count.items())
-    if count[FAILED] or not all(r["pass"] for r in results):
-        return 1, f"판정: 실패 (항목 {len(items)}: {tally})"
-    if count[DONE] < len(items):
-        return (
-            2,
-            f"판정: 통과 아님 - 확인하지 못한 항목이 남음 (항목 {len(items)}: {tally})",
-        )
-    return 0, f"판정: 통과 (항목 {len(items)}: {tally})"
+def broken(call):
+    """분명히 실패한 요청인지."""
+    status = str(call["status"])
+    return status.startswith(("실패", "4", "5")) and not benign(call["line"])
+
+
+def verdict(results, items, late=False):
+    """(종료 코드, 판정 글). 확인함이 아닌 항목이 있거나 목록이 비었으면 통과가 아니다."""
+    states = [i["status"] for i in items]
+    tally = ", ".join(
+        f"{s} {states.count(s)}" for s in (DONE, FAILED, SKIPPED, UNKNOWN, TODO)
+    )
+    tally = f"(항목 {len(items)}: {tally})"
+    if FAILED in states or not all(r["pass"] for r in results):
+        return 1, f"판정: 실패 {tally}"
+    if late:
+        return 2, f"판정: 통과 아님 - 전체 한도 {LIMIT:g}초를 넘김 {tally}"
+    if not items:
+        return 2, "판정: 통과 아님 - 목록이 비어 있음"
+    if states.count(DONE) < len(items):
+        return 2, f"판정: 통과 아님 - 확인하지 못한 항목이 남음 {tally}"
+    return 0, f"판정: 통과 {tally}"
+
+
+def pick(items, kind, name, nth=None):
+    """이름이 똑같은 항목, 없으면 이름에 name 이 든 항목. 둘 이상이면 nth 를 줘야 한다."""
+    name = " ".join(name.split())[:60]
+    same = [i for i in items if i["kind"] == kind]
+    hits = [i for i in same if i["name"] == name] or [
+        i for i in same if name in i["name"]
+    ]
+    if not hits or (nth is None and len(hits) > 1):
+        found = ", ".join(title(i) for i in hits[:5]) or "없음"
+        raise LookupError(f"하나로 정해지지 않음: {kind} {name!r} - {found}")
+    return hits[nth or 0]
+
+
+def mark(item, status, why):
+    """항목의 판정을 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED. 까닭은 꼭 적는다."""
+    if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or not why.strip():
+        raise ValueError(f"판정이나 까닭이 없음: {title(item)}")
+    item.update(status=status, why=why, touched=True)
+    print(f"[{status}] {title(item)} — {why}", flush=True)
+
+
+def add(items, kind, name, selector=""):
+    """목록에 나오지 않은 것을 손으로 더한다. selector 를 주면 act 할 수 있다."""
+    no = 1 + sum(i["kind"] == kind for i in items)
+    item = dict(
+        uid=f"add:{len(items)}", kind=kind, name=name, id="", to="", frame=0, index=0
+    )
+    item.update(no=no, status=TODO, why="아직 해 보지 않음", touched=False)
+    item.update(selector=selector, visible=True, disabled=False)
+    items.append(item)
+    print(f"[목록] {title(item)} (손으로 더함)", flush=True)
+    return item
+
+
+def busy(frame):
+    """그 화면이 답 없는 주소로 가는 중인지. 그때의 evaluate 는 끝나지 않는다."""
+    return any(s["frame"] == frame and not s["status"] for s in sent)
 
 
 def collect(page):
     raw = []
     for n, frame in enumerate(page.frames):
         try:
-            if frame.url.startswith("chrome-error:"):
-                raise ValueError("불러오지 못한 화면")
-            found = frame.locator(SELECTOR).evaluate_all(COLLECT_JS)
+            if busy(frame) or frame.url.startswith("chrome-error:"):
+                raise ValueError("답하지 않거나 불러오지 못한 화면")
+            found = frame.locator("*").evaluate_all(COLLECT_JS)
         except Exception as e:
             why = f"목록을 뽑지 못함: {str(e).splitlines()[0]}"
             found = [
-                dict(
-                    index=0,
-                    kind="iframe",
-                    id="",
-                    name=frame.url,
-                    to="",
-                    visible=True,
-                    disabled=False,
-                    why=why,
-                )
+                dict(uid=f"frame:{n}", index=0, kind="화면", id="", to="", why=why)
             ]
+            went = [s["line"] for s in sent if s["frame"] == frame]
+            name = went[-1] if went else frame.url or "iframe"
+            found[0].update(name=name, visible=True, disabled=False)
         raw += [dict(r, frame=n) for r in found]
     return raw
 
 
-def shoot(page, item, path):
-    """그림 하나를 찍고 (상태, 까닭) 을 돌려준다. 찍은 그림은 사람이나 모델이 열어 봐야 확인함이 된다."""
-    try:
-        target = locate(page, item)
-        if not target.is_visible():
-            return UNKNOWN, "안 보임"
-        target.scroll_into_view_if_needed(timeout=STEP_MS)
-        info, box = target.evaluate(IMAGE_JS), target.bounding_box(timeout=STEP_MS)
-        if info["why"]:
-            return FAILED, info["why"]
-        x, y = math.ceil(box["x"] + info["left"]), math.ceil(box["y"] + info["top"])
-        right, bottom = (
-            box["x"] + box["width"] - info["right"],
-            box["y"] + box["height"] - info["bottom"],
-        )
-        clip = dict(
-            x=x, y=y, width=max(1, int(right - x)), height=max(1, int(bottom - y))
-        )
-        png = page.screenshot(path=path, clip=clip, timeout=10000)
-    except Exception as e:
-        return UNKNOWN, f"찍지 못함: {str(e).splitlines()[0]}"
-    if solid(png):
-        return UNKNOWN, f"한 가지 색뿐이라 비어 보임. 열어 볼 것: {path}"
-    return UNKNOWN, f"아직 눈으로 보지 않음. 열어 볼 것: {path}"
+def ready(page):
+    """처음 그리기가 끝날 때까지 기다린다: 항목 수가 1.5초 그대로이고 답을 기다리는 요청이 없을 때."""
+    same, last, end = 0, 0, time.monotonic() + READY_SEC
+    while same < 3 and time.monotonic() < end:
+        page.wait_for_timeout(500)
+        count = len(collect(page))
+        waiting = any(not s["status"] for s in sent)
+        same = same + 1 if count and count == last and not waiting else 0
+        last = count
 
 
-def extend(page, items):
-    """화면에 새로 생긴 항목을 목록에 더하고 찍는다. 처음에는 전부가 새 항목이다."""
-    end = time.monotonic() + SHOTS_SEC
-    for item in new_items(collect(page), items):
-        items.append(item)
-        if item["kind"] == "그림":
-            item["why"] = "시간이 다 되어 찍지 못함"
-            if time.monotonic() < end:
-                item["status"], item["why"] = shoot(
-                    page, item, f"{OUT}/image-{item['no']}.png"
-                )
-        state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
-        print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
+def grab(page, path, clip=None):
+    """page.screenshot 은 답 없는 iframe 이 있으면 끝나지 않아 CDP 로 찍는다."""
+    cdp, args = page.context.new_cdp_session(page), {"format": "png"}
+    if clip:
+        view = cdp.send("Page.getLayoutMetrics")["cssVisualViewport"]
+        args["clip"] = dict(
+            clip, x=clip["x"] + view["pageX"], y=clip["y"] + view["pageY"], scale=1
+        )
+    png = base64.b64decode(cdp.send("Page.captureScreenshot", args)["data"])
+    cdp.detach()
+    with open(path, "wb") as f:
+        f.write(png)
+    return png
 
 
 def locate(page, item):
-    """지금 화면에서 그 항목을 다시 찾는다. 앞의 동작으로 순서가 바뀌었을 수 있다."""
-    raw = collect(page)
-    new_items(raw, [])
-    hit = next((r for r in raw if r["key"] == item["key"]), None)
-    if hit is None:
+    """지금 화면에서 바로 그 요소를 찾는다."""
+    if item["selector"]:
+        return page.locator(item["selector"]).first
+    hit = next((r for r in collect(page) if r["uid"] == item["uid"]), None)
+    if hit is None or item["kind"] == "화면":
         raise LookupError("지금 화면에 없음")
-    return page.frames[hit["frame"]].locator(SELECTOR).nth(hit["index"])
+    return page.frames[hit["frame"]].locator("*").nth(hit["index"])
 
 
-def pick(items, kind, name, nth=0):
-    """이름에 name 이 든 nth 번째 항목."""
-    hits = [i for i in items if i["kind"] == kind and name in i["name"]]
-    if len(hits) <= nth:
-        raise LookupError(f"목록에 없음: {kind} {name}")
-    return hits[nth]
+def shoot(page, item):
+    """그림 하나를 찍는다. 한도에 걸렸거나 안 보이던 그림은 checks() 에서 다시 부른다."""
+    kind = "video" if item["kind"] == "영상" else "image"
+    path = os.path.join(OUT, f"{kind}-{item['no']}.png")
+    try:
+        target = locate(page, item)
+        if not target.is_visible():
+            raise LookupError("안 보임. 보이게 한 뒤 shoot 로 다시 찍음")
+        target.scroll_into_view_if_needed(timeout=STEP_MS)
+        info, box = target.evaluate(IMAGE_JS), target.bounding_box(timeout=STEP_MS)
+        if info["why"]:
+            return mark(item, FAILED, info["why"])
+        view = page.viewport_size
+        x, y = (
+            max(0, math.ceil(box["x"] + info["left"])),
+            max(0, math.ceil(box["y"] + info["top"])),
+        )
+        right = min(view["width"], box["x"] + box["width"] - info["right"])
+        bottom = min(view["height"], box["y"] + box["height"] - info["bottom"])
+        clip = dict(
+            x=x, y=y, width=max(1, int(right - x)), height=max(1, int(bottom - y))
+        )
+        blank = solid(grab(page, path, clip))
+    except Exception as e:
+        item["why"] = f"찍지 못함: {str(e).splitlines()[0]}"
+        return
+    item["touched"] = True
+    item["why"] = (
+        "한 가지 색뿐이라 비어 보임" if blank else "아직 눈으로 보지 않음"
+    ) + f". 열어 볼 것: {path}"
 
 
-def mark(item, status, why):
-    """항목의 결과를 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED."""
-    item["status"], item["why"] = status, why
-    print(f"[{status}] {title(item)} — {why}", flush=True)
+def extend(page, items, back=False):
+    """화면에 새로 생긴 항목을 목록에 더하고 그림은 찍는다. 처음에는 전부가 새 항목이다."""
+    end = time.monotonic() + SHOTS_SEC
+    for item in merge(collect(page), items, back):
+        state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
+        print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
+        if item["kind"] in ("그림", "영상"):
+            item["why"] = "한도가 다 되어 찍지 못함. checks() 에서 shoot 로 다시 찍음"
+            if time.monotonic() < end:
+                shoot(page, item)
 
 
 def snapshot(page):
     shot = [[], [], []]
     for frame in page.frames:
         try:
-            text, fields, html = frame.evaluate(SNAPSHOT_JS)
+            text, fields, html = (
+                ([], [], "") if busy(frame) else frame.evaluate(SNAPSHOT_JS)
+            )
         except Exception:  # 화면이 바뀌는 중
             continue
         shot = [shot[0] + text, shot[1] + fields, shot[2] + [html]]
     return shot
 
 
-def settle(page, before, first):
-    """바뀐 것이 보이고 요청이 끝날 때까지 기다린다(3초까지). 바뀐 뒤의 snapshot 을 돌려준다."""
-    for _ in range(6):
-        page.wait_for_timeout(500)
-        after = snapshot(page)
-        if (after != before or sent[first:]) and all(s["status"] for s in sent[first:]):
-            break
-    return after
+def evidence(page, url, before, at):
+    """at 뒤로 바뀐 것의 글과, 분명한 실패의 글."""
+    calls = sent[at[2] :]
+    lines = [(f"{s['line']} {s['status'] or '답 없음'}", broken(s)) for s in calls]
+    bad = [
+        f"콘솔 오류 {t}"
+        for ty, t in console[at[0] :]
+        if ty in ("error", "pageerror") and not benign(t)
+    ]
+    bad += [line for line, failed in lines if failed]
+    if page.url.startswith("chrome-error:"):
+        bad.append("간 화면을 불러오지 못함")
+    if busy(page.main_frame):
+        seen = ["간 주소가 답하지 않음"]
+    elif page.url != url:
+        seen = [f"이동 {page.url}"]
+    else:
+        seen = [text_change(before, snapshot(page))]
+    seen += events[at[1] :] + [line for line, failed in lines if not failed][:5]
+    return [x for x in seen if x], bad
 
 
-def act(page, items, item, do=None):
-    """항목에 동작(기본은 누르기)을 하고 바뀐 것을 적는다. 다른 주소로 가면 적고 돌아온다."""
-    before, url = snapshot(page), page.url
-    n_console, n_events, n_sent = len(console), len(events), len(sent)
+def marks():
+    return len(console), len(events), len(sent)
+
+
+def perform(page, item, do):
+    """동작을 하고, 못 했으면 까닭을 돌려준다."""
     state = ""
     try:
         target = locate(page, item)
@@ -318,79 +431,104 @@ def act(page, items, item, do=None):
         state += "꺼져 있음. " * (not target.is_enabled(timeout=STEP_MS))
         do(target) if do else target.click(timeout=STEP_MS)
     except Exception as e:
-        return mark(item, UNKNOWN, f"{state}하지 못함: {str(e).splitlines()[0]}")
-    after = settle(page, before, n_sent)
-    proof = (
-        [text_change(before, after)]
-        if page.url == url
-        else [f"이동 {page.url} 제목 {page.title()!r}"]
+        return f"{state}하지 못함: {str(e).splitlines()[0]}"
+    return ""
+
+
+def act(page, items, item, do=None, accept=False):
+    """항목에 동작(기본은 누르기)을 하고 증거를 모은다. 판정은 부르는 쪽이 mark 로 적는다.
+
+    accept=True 면 확인 창을 받아들인다. 다른 주소로 갔거나 걸렸으면 원래 주소로 돌아온다.
+    """
+    extend(page, items)
+    failed = item["status"] == FAILED
+    item.update(status=UNKNOWN, why="하던 중에 화면이 멈춤", touched=True)
+    url, before, at = page.url, snapshot(page), marks()
+    page.wait_for_timeout(WATCH_MS)
+    idle, idle_bad = evidence(page, url, before, at)
+    before, at, dialogs["accept"] = snapshot(page), marks(), accept
+    error, end = perform(page, item, do), time.monotonic() + ANSWER_SEC
+    page.wait_for_timeout(WATCH_MS)
+    while any(not s["status"] for s in sent[at[2] :]) and time.monotonic() < end:
+        page.wait_for_timeout(250)
+    seen, bad = evidence(page, url, before, at)
+    bad = [b for b in bad if b not in idle_bad]
+    dialogs["accept"] = False
+    parts = [
+        error,
+        f"바뀐 것: {', '.join(seen) or '없음'}",
+        bad and f"실패: {', '.join(bad[:5])}",
+    ]
+    parts.append(
+        idle + idle_bad and f"누르지 않아도 바뀐 것: {', '.join((idle + idle_bad)[:5])}"
     )
-    proof += events[n_events:] + [
-        f"{s['line']} {s['status'] or '답 없음'}" for s in sent[n_sent:][:5]
-    ]
-    errors = [
-        t
-        for ty, t in console[n_console:]
-        if ty in ("error", "pageerror") and not benign(t)
-    ]
-    proof = ", ".join(x for x in proof if x)
-    if errors:
-        mark(item, FAILED, f"{proof or '바뀐 것 없음'}, 콘솔 오류 {errors[:3]}")
-    elif proof:
-        mark(item, DONE, f"{proof}, 콘솔 오류 0")
-    else:
-        mark(item, UNKNOWN, "했지만 글, DOM, 요청, 콘솔에 바뀐 것이 없음")
+    item["status"] = FAILED if failed or bad else UNKNOWN if error else TODO
+    item["why"] = " | ".join(x for x in parts if x)
+    print(f"[{item['status']}] {title(item)} — {item['why']}", flush=True)
+    restore(page, items, url)
+
+
+def restore(page, items, url):
+    """새 창을 닫고, 다른 주소로 갔거나 가다가 걸렸으면 원래 주소로 돌아온다."""
     for extra in page.context.pages:
         if extra != page:
             extra.close()
-    if page.url != url:
+    back = page.url != url or busy(page.main_frame)
+    if back:
         page.goto(url, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(1500)
-    extend(page, items)
+        ready(page)
+    extend(page, items, back)
 
 
 def checks(page, items):
-    """★대상 앱에 맞게 채우는 자리. 목록의 항목마다 act 나 mark 로 결과를 적는다.
+    """★대상 앱에 맞게 채우는 자리. act 로 증거를 모아 읽은 뒤, 항목마다 mark 로 판정을 적는다.
 
     act(page, items, pick(items, "버튼", "새로 고침"))
     act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+    act(page, items, add(items, "버튼", "지도의 핀", "#map .pin"))
+    mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
     mark(pick(items, "버튼", "저장"), SKIPPED, "누르면 데이터가 바뀜")
     mark(pick(items, "그림", "매출"), DONE, "image-1.png 를 열어 막대 7개를 봄")
-    check("…전환", page.locator("[data-testid=…]").count() >= 1)
+    mark(add(items, "화면", "글만 있는 화면"), DONE, "page.png 에서 글을 읽음")
     """
 
 
 def on_dialog(d):
-    events.append(f"대화창 {d.type} {d.message!r}")
-    if d.type == "beforeunload":
+    accept = dialogs["accept"] or d.type == "beforeunload"
+    events.append(f"대화창 {d.type} {d.message!r} {'받아들임' if accept else '취소함'}")
+    if accept:
         d.accept()
     else:
         d.dismiss()
 
 
-def on_response(r):
+def on_request(r):
+    try:
+        frame = r.frame if r.is_navigation_request() else None
+    except Exception:  # 새 창의 첫 요청에는 아직 화면이 없다
+        frame = None
+    sent.append(
+        dict(request=r, line=f"{r.method} {r.url[:100]}", status="", frame=frame)
+    )
+
+
+def on_answer(r, status):
     for s in sent:
-        if s["request"] == r.request:
-            s["status"] = r.status
+        if s["request"] == r:
+            s["status"] = status(s["status"])
 
 
-def watch(ctx, page):
+def on_failed(r):
+    why = r.failure or ""
+    on_answer(r, lambda old: (old or "끊김") if "ABORTED" in why else f"실패 {why}")
+
+
+def on_page(page):
     page.on("console", on_console)
     page.on("pageerror", lambda e: console.append(("pageerror", str(e))))
     page.on("dialog", on_dialog)
     page.on("download", lambda d: events.append(f"내려받기 {d.suggested_filename}"))
-    page.on("popup", lambda p: events.append(f"새 창 {p.url}"))
-    page.on(
-        "request",
-        lambda r: sent.append(
-            dict(request=r, line=f"{r.method} {r.url[:100]}", status="")
-        ),
-    )
-    page.on("response", on_response)
-    page.on(
-        "requestfailed",
-        lambda r: [s.update(status="실패") for s in sent if s["request"] == r],
-    )
+    page.on("popup", lambda p: events.append("새 창이 열림"))
 
 
 def open_page(page):
@@ -399,14 +537,61 @@ def open_page(page):
     res = page.goto(URL, wait_until="domcontentloaded", timeout=30000)
     # 높이 0 인 body(내용이 모두 fixed/absolute 인 화면)는 visible 이 되지 않는다.
     page.wait_for_selector("body", state="attached", timeout=15000)
-    page.wait_for_timeout(1500)
     # res 가 None 인 것은 about:blank 처럼 요청이 없는 주소다.
     check(
         "페이지 로드", res is None or res.ok, f"{URL} HTTP {res.status if res else '-'}"
     )
+    ready(page)
     if page.locator("canvas").count():
         page.wait_for_timeout(2500)  # WebGL boot.
-    page.screenshot(path=f"{OUT}/page.png", full_page=False)
+    grab(page, f"{OUT}/page.png")
+
+
+def report(items, late=False):
+    errs = [t for (ty, t) in console if ty in ("error", "pageerror") and not benign(t)]
+    check("콘솔 에러 0(무해 제외)", len(errs) == 0, f"errors={errs[:3]}")
+    print("\n== 확인함이 아닌 항목 ==")
+    for item in items:
+        if item["status"] != DONE:
+            print(f"[{item['status']}] {title(item)} — {item['why']}")
+    passed = sum(1 for r in results if r["pass"])
+    code, text = verdict(results, items, late)
+    print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}")
+    print(
+        "※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 글로우/애니메이션 정량은"
+    )
+    print(
+        "  crawl env python + PIL ImageChops.difference로 동일줌 프레임 변화영역 격리 후 크롭·확대.",
+        flush=True,
+    )
+    return code
+
+
+def on_limit(items):
+    """화면이 무한 루프면 playwright 호출이 돌아오지 않는다. 남은 항목을 적고 프로세스를 끝낸다."""
+    if ending.acquire(blocking=False):
+        os._exit(report(list(items), late=True))
+
+
+def audit(p, items):
+    browser = p.chromium.launch(headless=True, args=LAUNCH_ARGS)
+    ctx = browser.new_context(
+        ignore_https_errors=True, viewport={"width": 1680, "height": 950}
+    )
+    ctx.on("page", on_page)
+    ctx.on("request", on_request)
+    ctx.on("response", lambda r: on_answer(r.request, lambda old: r.status))
+    ctx.on("requestfailed", on_failed)
+    page = ctx.new_page()
+    try:
+        open_page(page)
+        extend(page, items)
+        checks(page, items)
+        extend(page, items)  # 그 사이 늦게 생긴 것
+    except Exception as e:
+        traceback.print_exc()
+        check("점검을 끝까지 돌림", False, str(e).splitlines()[0])
+    browser.close()
 
 
 def main():
@@ -414,37 +599,17 @@ def main():
 
     # 한국어 Windows 의 파이프(cp949)에 없는 글자(—, 이모지)를 찍다 죽지 않게 한다.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     os.makedirs(OUT, exist_ok=True)
     items = []
+    timer = threading.Timer(LIMIT, on_limit, [items])
+    timer.daemon = True
+    timer.start()
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=LAUNCH_ARGS)
-        ctx = browser.new_context(
-            ignore_https_errors=True, viewport={"width": 1680, "height": 950}
-        )
-        page = ctx.new_page()
-        watch(ctx, page)
-        open_page(page)
-        extend(page, items)
-        checks(page, items)
-        errs = [
-            t for (ty, t) in console if ty in ("error", "pageerror") and not benign(t)
-        ]
-        check("콘솔 에러 0(무해 제외)", len(errs) == 0, f"errors={errs[:3]}")
-        browser.close()
-
-    for item in items:
-        if item["status"] != DONE:
-            print(f"[{item['status']}] {title(item)} — {item['why']}")
-    passed = sum(1 for r in results if r["pass"])
-    code, text = verdict(results, items)
-    print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}", flush=True)
-    print(
-        "※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 글로우/애니메이션 정량은"
-    )
-    print(
-        "  crawl env python + PIL ImageChops.difference로 동일줌 프레임 변화영역 격리 후 크롭·확대."
-    )
-    return code
+        audit(p, items)
+    if not ending.acquire(blocking=False):
+        time.sleep(60)  # 한도에 걸려 on_limit 이 끝내는 중
+    return report(items)
 
 
 if __name__ == "__main__":

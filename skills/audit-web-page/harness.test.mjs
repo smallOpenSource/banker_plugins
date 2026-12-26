@@ -31,23 +31,40 @@ g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer());
 g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 0, -1, -1, 1, 0, 1]), g.STATIC_DRAW);
 g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
 </script>`;
-// 단추 다섯(먹통 하나, 대화 상자 안 둘), 누르면 생기는 단추, 링크, 입력 칸, 그린 그림과 빈 그림
-const STOCK = `<button id="load">다시 읽기</button><button id="dead">먹통</button><button id="open">등록</button>
-<button id="more">더 보기</button><button id="broken">고장</button><p id="note">처음</p><a href="/secure">다른 화면</a>
+const STOCK = `<button id="load">다시 읽기</button><button id="open">등록</button><button id="broken">고장</button><p id="note">처음</p>
 <dialog id="box"><label>수량 <input id="count" type="number" value="1"></label><button id="save">저장</button><button id="close">닫기</button></dialog>
-<canvas id="drawn" width="300" height="100" aria-label="그린 그림"></canvas>
-<canvas id="blank" width="300" height="100" aria-label="빈 그림" style="border:2px solid red;border-radius:12px;background:#fff"></canvas>
+<canvas width="300" height="100" aria-label="그린 그림"></canvas>
+<canvas width="300" height="100" aria-label="빈 그림" style="border:2px solid red;border-radius:12px;background:#fff"></canvas>
 <script>const $ = (id) => document.getElementById(id);
-const g = $("drawn").getContext("2d"); g.fillRect(150, 50, 20, 20);
-$("load").onclick = async () => { await fetch("/icon"); $("note").textContent = "다시 읽음"; };
+document.querySelector("canvas").getContext("2d").fillRect(150, 50, 20, 20);
+$("load").onclick = async () => { await fetch("/ok"); $("note").textContent = "다시 읽음"; };
 $("open").onclick = () => $("box").showModal(); $("close").onclick = () => $("box").close();
-$("save").onclick = () => fetch("/saved", { method: "POST" });
-$("more").onclick = () => $("note").insertAdjacentHTML("afterend", "<button>나중에 생긴 단추</button>");
 $("broken").onclick = () => { throw new Error("고장남"); };</script>`;
+// 목록에 넣어야 하는 여러 꼴. 이름이 곧 기대하는 항목이다.
+const KINDS = `<style>.p{cursor:pointer}</style>
+${["option", "radio", "slider", "switch", "tab", "menuitem", "checkbox", "treeitem"].map((x) => `<div role="${x}">역할 ${x}</div>`).join("")}
+<div tabindex="0">탭 자리</div><div tabindex="-1">글자리</div><div class="p"><b>손 모양</b></div><div onclick="1">클릭 속성</div>
+<div contenteditable="true">고치는 글 <b>굵게</b></div><label class="p">동의 <input type="checkbox"></label>
+<video width="100" height="60" aria-label="움직이는 것"></video><div style="background:url(/pic.svg);width:80px;height:80px" title="배경"></div>
+<a href="/ok"><img src="/pic.svg" alt="그림 링크" width="40" height="40"></a><x-a></x-a><i id="pin" style="display:block;width:9px;height:9px"></i>
+<script>customElements.define("x-a", class extends HTMLElement { constructor() { super().attachShadow({ mode: "open" }).innerHTML = "<button>그늘</button>"; } });
+document.getElementById("pin").addEventListener("click", () => { document.title = "x"; document.getElementById("pin").className = "on"; });</script>`;
 const PAGES = {
   "/stock": STOCK,
-  "/odd": `<button disabled>꺼짐</button><button onclick="confirm('정말?')">물음</button><a href="/secure" target="_blank">새 창</a><a href="/logo" download="표.csv">파일</a><img src="/none.png" alt="깨진 그림" width="50" height="50"><iframe src="http://127.0.0.1:1/"></iframe>`,
-  "/plain": "글만 있는 화면",
+  "/odd": `<button disabled>꺼짐</button><button onclick="this.after(confirm('정말?') ? '지움' : '그만둠')">물음</button><a href="/ok" target="_blank">새 창</a><a href="/ok" download="표.csv">파일</a><img src="/none.png" alt="깨진 그림" width="50" height="50"><iframe src="http://127.0.0.1:1/"></iframe>`,
+  "/kinds": KINDS,
+  "/ok": "<p>됨</p>",
+  "/empty": "",
+  "/late": `<script>setTimeout(() => { document.body.innerHTML = "<button>늦은 단추</button>"; }, 2500)</script>`,
+  "/later": `<button>먼저</button><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<button>더 늦은 단추</button>"), 5000)</script>`,
+  "/same": `<div id="a"><button onclick="this.parentNode.innerHTML = '<button>지우기</button>'">지우기</button></div><button>그대로</button>`,
+  "/dead": `<button>먹통</button><a href="#">빈 링크</a><p id="t"></p><script>setInterval(() => { document.getElementById("t").textContent = Date.now(); }, 100)</script>`,
+  "/go": () => `<a href="http://127.0.0.1:${closed}/">끊긴 곳</a><a href="/none" target="_blank">없는 새 창</a><a href="/broken" target="_blank" rel="noopener">고장 난 새 창</a><a href="/hang" target="_blank">답 없는 새 창</a><button onclick="fetch('/hang')">답 없는 요청</button><button onclick="fetch('/none')">없는 요청</button>`,
+  "/stuck": `<a href="/hang">답 없는 곳</a><button onclick="location.href='/hang'">답 없는 곳으로</button><button onclick="this.after('눌림')">다음</button>`,
+  "/more": `<button onclick="this.insertAdjacentHTML('afterend', '<img src=/pic.svg alt=늦은그림>')">더 보기</button>`,
+  "/loop": `<button onclick="for (;;);">돌기</button><button>남은 것</button>`,
+  "/hangframe": `<button>바깥</button><canvas width="60" height="60"></canvas><iframe src="/hang"></iframe>`,
+  "/orders": `<button onclick="document.title='취소됨'">주문 취소</button><button>주문</button><button>주문 내역</button>`,
   "/webgl": `${WEBGL}<script>new EventSource("/events"); console.log("준비됨")</script>`, // 끝나지 않는 연결
   "/errors": `<script>console.error("콘솔 오류 \u{1F525}"); setTimeout(() => { throw new Error("잡히지 않은 예외"); }, 0)</script>`,
   "/icon": `<script>fetch("/favicon.ico")</script>`,
@@ -56,11 +73,14 @@ const PAGES = {
   "/secure": "자체서명 화면",
 };
 
+const PIC = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="40" height="80" fill="red"/></svg>`;
 function serve(req, res) {
+  if (req.url === "/hang") return; // 끝내 답하지 않는다
+  if (req.url === "/pic.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC);
   if (req.url === "/events") return void res.writeHead(200, { "content-type": "text/event-stream" }).write(": 열림\n\n");
-  const page = PAGES[req.url];
-  res.writeHead(!page ? 404 : req.url === "/broken" ? 500 : 200, { "content-type": "text/html; charset=utf-8" });
-  res.end(page ? `<!doctype html><title>표본</title><body style="margin:0;background:#00ff00">${page}` : "");
+  const found = PAGES[req.url], page = typeof found === "function" ? found() : found;
+  res.writeHead(page === undefined ? 404 : req.url === "/broken" ? 500 : 200, { "content-type": "text/html; charset=utf-8" });
+  res.end(page !== undefined ? `<!doctype html><title>표본</title><body style="margin:0;background:#00ff00">${page}` : "");
 }
 
 const der = (tag, ...parts) => { const b = Buffer.concat(parts), n = b.length; return Buffer.concat([Buffer.from(n < 128 ? [tag, n] : n < 256 ? [tag, 0x81, n] : [tag, 0x82, n >> 8, n & 255]), b]); };
@@ -75,12 +95,15 @@ function selfSigned() {
   return { key: privateKey.export({ type: "pkcs8", format: "pem" }), cert: `-----BEGIN CERTIFICATE-----\n${cert.toString("base64").replace(/.{64}/g, "$&\n")}\n-----END CERTIFICATE-----\n` };
 }
 
-let dir, server, secure;
+let dir, server, secure, closed; // closed: 아무도 듣지 않는 포트
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), "audit-web-page-"));
   server = createServer(serve);
   secure = createSecureServer(selfSigned(), serve);
-  for (const s of [server, secure]) await new Promise((done) => s.listen(0, "127.0.0.1", done));
+  const gone = createServer();
+  for (const s of [server, secure, gone]) await new Promise((done) => s.listen(0, "127.0.0.1", done));
+  closed = gone.address().port;
+  await new Promise((done) => gone.close(done));
 });
 after(() => {
   for (const s of [server, secure]) {
@@ -91,9 +114,9 @@ after(() => {
 });
 
 /** 하니스를 한 번 돌린 결과 { code, out, shots }. 출력 인코딩은 한국어 Windows 의 파이프(cp949)로 고정한다. checks 는 checks() 에 채울 파이썬 줄. */
-function run(path, scheme = "http", checks = "") {
+function run(path, checks = "", { scheme = "http", limit = "" } = {}) {
   const shots = join(dir, path.slice(1) + (checks && "-checks"));
-  const env = { ...process.env, AUDIT_URL: `${scheme}://127.0.0.1:${(scheme === "https" ? secure : server).address().port}${path}`, AUDIT_OUT: shots, PYTHONIOENCODING: "cp949" };
+  const env = { ...process.env, AUDIT_URL: `${scheme}://127.0.0.1:${(scheme === "https" ? secure : server).address().port}${path}`, AUDIT_OUT: shots, AUDIT_LIMIT: limit, PYTHONIOENCODING: "cp949" };
   return new Promise((done, fail) => {
     const child = spawn(python.bin, ["-B", ...(checks ? ["-c", filled(checks)] : [HARNESS])], { env, cwd: dir, timeout: 120000, windowsHide: true });
     let out = "";
@@ -107,13 +130,17 @@ const filled = (lines) => `import sys\nsys.path.insert(0, ${JSON.stringify(dirna
 
 const colorAt = (png, x, y) => Array.from(png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3));
 
+/** 동작 여러 개를 하는 checks 줄. [종류, 이름, 뒤에 붙일 인자] */
+const acts = (...list) => list.map(([kind, name, rest = ""]) => `act(page, items, pick(items, "${kind}", "${name}")${rest})`).join("\n");
+const READ = 'mark(add(items, "화면", "글만 있는 화면"), DONE, "글을 읽음")';
+
 test("harness.py: WebGL 캔버스와 화면을 캡처하고, 끝나지 않는 연결이 있어도 끝난다. 그림을 열어 봤다고 적기 전에는 통과가 아니다", async (t) => {
   if (!needPython(t, python)) return;
   const { code, out, shots } = await run("/webgl");
   assert.equal(code, 2, out);
-  assert.match(out, /=== 2\/2 PASS[^]*판정: 통과 아님.*항목 1: 확인함 0, 실패 0, 확인하지 못함 1/);
-  assert.match(out, /\[확인하지 못함\] 그림 1 c — 아직 눈으로 보지 않음/);
-  const seen = await run("/webgl", "http", 'mark(pick(items, "그림", "c"), DONE, "반은 파랑, 반은 빨강")');
+  assert.match(out, /=== 2\/2 PASS[^]*판정: 통과 아님.*항목 1: 확인함 0, 실패 0, 누르지 않음 0, 확인하지 못함 0, 판정 안 함 1/);
+  assert.match(out, /\[판정 안 함\] 그림 1 c — 아직 눈으로 보지 않음/);
+  const seen = await run("/webgl", 'mark(pick(items, "그림", "c"), DONE, "반은 파랑, 반은 빨강")');
   assert.equal(seen.code, 0, seen.out);
   assert.match(seen.out, /판정: 통과 \(/);
   const canvas = decodePng(readFileSync(join(shots, "image-1.png"))), page = decodePng(readFileSync(join(shots, "page.png")));
@@ -124,7 +151,7 @@ test("harness.py: WebGL 캔버스와 화면을 캡처하고, 끝나지 않는 �
 
 test("harness.py: 콘솔 오류와 잡히지 않은 예외를 글까지 알리고 종료 1", async (t) => {
   if (!needPython(t, python)) return;
-  const { code, out, shots } = await run("/errors");
+  const { code, out, shots } = await run("/errors", READ);
   assert.match(out, /\[FAIL\] 콘솔 에러 0.*콘솔 오류 \u{1F525}.*잡히지 않은 예외/u);
   assert.match(out, /=== 1\/2 PASS/);
   assert.equal(code, 1, out);
@@ -133,7 +160,7 @@ test("harness.py: 콘솔 오류와 잡히지 않은 예외를 글까지 알리�
 
 test("harness.py: favicon.ico 404 만 무해로 보고, 다른 404 는 주소와 함께 실패로 알린다", async (t) => {
   if (!needPython(t, python)) return;
-  const icon = await run("/icon"), logo = await run("/logo");
+  const [icon, logo] = await Promise.all([run("/icon", READ), run("/logo")]);
   assert.match(icon.out, /=== 2\/2 PASS/);
   assert.equal(icon.code, 0, icon.out);
   assert.match(logo.out, /\[FAIL\] 콘솔 에러 0.*404.*\/logo\.png/);
@@ -142,7 +169,7 @@ test("harness.py: favicon.ico 404 만 무해로 보고, 다른 404 는 주소와
 
 test("harness.py: 자체서명이고 이름도 다른 인증서의 HTTPS 화면을 연다", async (t) => {
   if (!needPython(t, python)) return;
-  const { code, out, shots } = await run("/secure", "https");
+  const { code, out, shots } = await run("/secure", READ, { scheme: "https" });
   assert.equal(code, 0, out);
   assert.match(out, /\[PASS\] 페이지 로드.*https:.*HTTP 200/);
   assert.deepEqual(colorAt(decodePng(readFileSync(join(shots, "page.png"))), 1000, 600), [0, 255, 0]);
@@ -155,58 +182,140 @@ test("harness.py: 서버가 500 으로 답한 화면은 로드 실패다", async
   assert.equal(code, 1, out);
 });
 
-test("harness.py: 그대로 돌리면 단추, 링크, 입력, 그림을 모두 목록에 내고, 하나도 안 해 봤으니 종료 2", async (t) => {
+test("harness.py: 목록이 비면 통과가 아니고, 늦게 그리는 화면은 기다렸다가 목록에 넣는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const [empty, late, later] = await Promise.all([run("/empty"), run("/late"), run("/later", 'mark(pick(items, "버튼", "먼저"), DONE, "봄")\npage.wait_for_timeout(3000)')]);
+  assert.match(empty.out, /판정: 통과 아님 - 목록이 비어 있음/);
+  assert.equal(empty.code, 2, empty.out);
+  assert.match(late.out, /\[목록\] 버튼 1 늦은 단추/);
+  assert.equal(late.code, 2, late.out);
+  assert.match(later.out, /\[판정 안 함\] 버튼 2 더 늦은 단추/, "checks() 뒤에 한 번 더 뽑는다");
+  assert.equal(later.code, 2, later.out);
+});
+
+test("harness.py: 역할, tabindex, 손 모양, 영상, 배경 그림, shadow DOM 도 목록에 넣고, 나머지는 손으로 더한다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/kinds", 'act(page, items, add(items, "버튼", "지도의 핀", "#pin"))');
+  const listed = [...out.matchAll(/^\[목록\] (\S+) \d+ (.*?)(?: \((?:안 보임|손으로 더함)\))?(?: (?:http|data)\S*)?$/gm)].map((m) => `${m[1]}|${m[2]}`).sort();
+  assert.deepEqual(listed, ["option", "radio", "switch", "tab", "menuitem", "checkbox", "treeitem"].map((x) => `버튼|역할 ${x}`).concat("입력|역할 slider", "버튼|탭 자리", "버튼|손 모양", "버튼|클릭 속성",
+    "입력|고치는 글 굵게", "입력|동의", "영상|움직이는 것", "그림|배경", "링크|그림 링크", "그림|그림 링크", "버튼|그늘", "버튼|지도의 핀").sort(), out);
+  assert.match(out, /\[판정 안 함\] 버튼 \d+ 지도의 핀 — 바뀐 것: 글은 그대로이고 DOM 만 바뀜/);
+  assert.equal(code, 2, out);
+});
+
+test("harness.py: 그대로 돌리면 목록만 나오고, 빈 그림을 알리며, 닫힌 대화 상자 안의 것도 넣는다", async (t) => {
   if (!needPython(t, python)) return;
   const { code, out, shots } = await run("/stock");
   assert.equal(code, 2, out);
-  assert.match(out, /항목 11: 확인함 0, 실패 0, 확인하지 못함 11, 누르지 않음 0/);
-  for (const line of ["버튼 1 다시 읽기", "버튼 6 저장 (안 보임)", "버튼 7 닫기 (안 보임)", "입력 1 수량 (안 보임)", "링크 1 다른 화면 http://127.0.0.1:"]) assert.ok(out.includes(`[목록] ${line}`), `${line}\n${out}`);
+  assert.match(out, /항목 8: 확인함 0, 실패 0, 누르지 않음 0, 확인하지 못함 0, 판정 안 함 8/);
+  for (const line of ["버튼 1 다시 읽기", "버튼 4 저장 (안 보임)", "버튼 5 닫기 (안 보임)", "입력 1 수량 (안 보임)"]) assert.ok(out.includes(`[목록] ${line}`), `${line}\n${out}`);
   assert.match(out, /그림 1 그린 그림 — 아직 눈으로 보지 않음/);
   assert.match(out, /그림 2 빈 그림 — 한 가지 색뿐이라 비어 보임/, "테두리와 둥근 모서리는 빼고 본다");
   assert.ok(existsSync(join(shots, "image-1.png")) && existsSync(join(shots, "image-2.png")));
 });
 
-test("harness.py: 누른 것마다 바뀐 글, 요청, 콘솔을 적고, 바뀐 것이 없거나 새로 생긴 단추는 확인하지 못함으로 남긴다", async (t) => {
+test("harness.py: act 는 증거만 적고, 판정은 mark 가 적는다. 모두 확인함일 때만 통과다", async (t) => {
   if (!needPython(t, python)) return;
-  const press = ["다시 읽기", "먹통", "더 보기", "저장", "등록"].map((n) => `act(page, items, pick(items, "버튼", "${n}"))`);
-  const { code, out } = await run("/stock", "http", [...press, 'act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))',
-    'mark(pick(items, "버튼", "저장"), SKIPPED, "누르면 자료가 바뀜")', 'act(page, items, pick(items, "버튼", "닫기"))',
-    'act(page, items, pick(items, "링크", "다른"))', 'act(page, items, pick(items, "버튼", "다시 읽기"))'].join("\n"));
-  assert.match(out, /\[확인함\] 버튼 1 다시 읽기 — 사라진 글 \['처음'\], 생긴 글 \['다시 읽음'\], GET \S+\/icon 200, 콘솔 오류 0/);
-  assert.match(out, /\[확인하지 못함\] 버튼 2 먹통 — 했지만 .*바뀐 것이 없음/);
-  assert.match(out, /\[확인하지 못함\] 버튼 6 저장 — 안 보임\. 하지 못함/, "닫힌 대화 상자의 단추는 누르지 못한다");
-  assert.match(out, /\[확인함\] 입력 1 수량 — .*입력 1 값: 2/);
-  assert.match(out, /\[확인함\] 버튼 7 닫기/);
-  assert.match(out, /\[확인함\] 링크 1 다른 화면 — 이동 \S+\/secure 제목 '표본'/);
-  assert.match(out, /\[확인하지 못함\] 버튼 8 나중에 생긴 단추 — 아직 해 보지 않음/);
-  assert.equal(out.match(/\[확인함\] 버튼 1 /g).length, 2, "링크로 옮긴 뒤 돌아와서 이어 간다");
-  assert.match(out, /항목 12: 확인함 6, 실패 0, 확인하지 못함 5, 누르지 않음 1/);
+  const lines = acts(["버튼", "저장"], ["버튼", "다시 읽기"], ["버튼", "등록"], ["입력", "수량", ', lambda el: el.fill("2")'], ["버튼", "닫기"]);
+  const { code, out } = await run("/stock", lines);
+  assert.match(out, /\[판정 안 함\] 버튼 1 다시 읽기 — 바뀐 것: 사라진 글 \['처음'\], 생긴 글 \['다시 읽음'\], GET \S+\/ok 200\n/);
+  assert.match(out, /\[확인하지 못함\] 버튼 4 저장 — 안 보임\. 하지 못함/, "닫힌 대화 상자의 단추는 누르지 못한다");
+  assert.match(out, /\[판정 안 함\] 입력 1 수량 — .*입력 1 값: 2/);
+  assert.doesNotMatch(out, /\[확인함\]/);
+  assert.equal(code, 2, out);
+  const all = 'for i in items: mark(i, DONE, "봄")', skip = '\nmark(pick(items, "버튼", "저장"), SKIPPED, "자료가 바뀜")';
+  const [done, skipped, broken] = await Promise.all([all, all + skip, acts(["버튼", "고장"])].map((x) => run("/stock", x)));
+  assert.equal(done.code, 0, done.out);
+  assert.match(skipped.out, /판정: 통과 아님.*누르지 않음 1/);
+  assert.equal(skipped.code, 2, skipped.out);
+  assert.match(broken.out, /\[실패\] 버튼 3 고장 — 바뀐 것: 없음 \| 실패: 콘솔 오류 고장남/);
+  assert.equal(broken.code, 1, broken.out);
+});
+
+test("harness.py: 누른 자리에 이름이 같은 단추가 새로 생기면 새 항목이다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/same", `${acts(["버튼", "지우기"])}\nfor i in items[:2]: mark(i, DONE, "봄")`);
+  assert.match(out, /\[판정 안 함\] 버튼 3 지우기 — 아직 해 보지 않음/);
+  assert.match(out, /항목 3: 확인함 2/);
   assert.equal(code, 2, out);
 });
 
-test("harness.py: 눌렀을 때 콘솔 오류가 나면 그 항목은 실패, 누르지 않음만 남아도 통과가 아니다", async (t) => {
+test("harness.py: 먹통 단추와 빈 링크는 판정 안 함으로 남고, 누르지 않아도 바뀐 것을 따로 적는다", async (t) => {
   if (!needPython(t, python)) return;
-  const broken = await run("/stock", "http", 'act(page, items, pick(items, "버튼", "고장"))');
-  assert.match(broken.out, /\[실패\] 버튼 5 고장 — 바뀐 것 없음, 콘솔 오류 \['고장남'\]/);
-  assert.match(broken.out, /판정: 실패/);
-  assert.equal(broken.code, 1, broken.out);
-  const skipped = await run("/stock", "http", 'for i in items: mark(i, DONE, "봄")\nmark(pick(items, "버튼", "저장"), SKIPPED, "자료가 바뀜")');
-  assert.match(skipped.out, /판정: 통과 아님.*누르지 않음 1/);
-  assert.equal(skipped.code, 2, skipped.out);
-  const empty = await run("/plain");
-  assert.match(empty.out, /판정: 통과 \(항목 0/);
-  assert.equal(empty.code, 0, empty.out);
+  const { code, out } = await run("/dead", acts(["버튼", "먹통"], ["링크", "빈 링크"]));
+  assert.match(out, /\[판정 안 함\] 버튼 1 먹통 — .*누르지 않아도 바뀐 것: 사라진 글/);
+  assert.match(out, /\[판정 안 함\] 링크 1 빈 링크 — 바뀐 것: 이동 \S+\/dead#/);
+  assert.match(out, /항목 2: 확인함 0/);
+  assert.equal(code, 2, out);
 });
 
-test("harness.py: 대화창, 새 창, 내려받기를 적고, 꺼진 단추, 깨진 그림, 불러오지 못한 iframe 을 까닭과 함께 남긴다", async (t) => {
+test("harness.py: 실패한 이동, 새 창의 404 와 500, 없는 요청은 실패이고, 답 없는 요청은 증거에 남는다", async (t) => {
   if (!needPython(t, python)) return;
-  const { code, out } = await run("/odd", "http", 'for i in [i for i in items if i["kind"] in ("버튼", "링크")]: act(page, items, i)');
+  const { code, out } = await run("/go", acts(["링크", "끊긴 곳"], ["링크", "없는 새 창"], ["링크", "고장 난 새 창"], ["링크", "답 없는 새 창"], ["버튼", "답 없는 요청"], ["버튼", "없는 요청"]));
+  assert.match(out, /\[실패\] 링크 1 끊긴 곳 — .*실패 net::ERR_CONNECTION_REFUSED/);
+  assert.match(out, /\[실패\] 링크 2 없는 새 창 — .*실패: .*\/none 404/);
+  assert.match(out, /\[실패\] 링크 3 고장 난 새 창 — .*실패: .*\/broken 500/);
+  assert.match(out, /링크 4 답 없는 새 창 — .*\/hang 답 없음/);
+  assert.match(out, /\[판정 안 함\] 버튼 1 답 없는 요청 — .*\/hang 답 없음/);
+  assert.match(out, /\[실패\] 버튼 2 없는 요청 — .*\/none 404/);
+  assert.equal(code, 1, out);
+});
+
+test("harness.py: 답하지 않는 주소로 가도 원래 화면으로 돌아와 이어 간다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/stuck", acts(["링크", "답 없는 곳"], ["버튼", "답 없는 곳으로"], ["버튼", "다음"]), { limit: "90" });
+  assert.match(out, /링크 1 답 없는 곳 — .*간 주소가 답하지 않음/);
+  assert.match(out, /버튼 1 답 없는 곳으로 — .*간 주소가 답하지 않음/);
+  assert.match(out, /버튼 2 다음 — 바뀐 것: .*눌림/);
+  assert.match(out, /판정: 통과 아님.*항목 3: 확인함 0/);
+  assert.equal(code, 2, out);
+});
+
+test("harness.py: 화면이 무한 루프에 빠지면 전체 한도에서 남은 항목을 적고 종료 2 로 끝난다", async (t) => {
+  if (!needPython(t, python)) return;
+  const start = Date.now(), { code, out } = await run("/loop", acts(["버튼", "돌기"], ["버튼", "남은 것"]), { limit: "20" });
+  assert.match(out, /\[확인하지 못함\] 버튼 1 돌기 — 하던 중에 화면이 멈춤/);
+  assert.match(out, /\[판정 안 함\] 버튼 2 남은 것 — 아직 해 보지 않음/);
+  assert.match(out, /판정: 통과 아님 - 전체 한도 20초를 넘김/);
+  assert.equal(code, 2, out);
+  assert.ok(Date.now() - start < 60000, `${Date.now() - start}ms`);
+});
+
+test("harness.py: 답 없는 iframe 이 있어도 찍고, 그 iframe 은 목록을 뽑지 못했다고 남긴다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out, shots } = await run("/hangframe", acts(["버튼", "바깥"]), { limit: "90" });
+  assert.ok(existsSync(join(shots, "page.png")) && existsSync(join(shots, "image-1.png")), out);
+  assert.match(out, /\[판정 안 함\] 화면 1 GET \S+\/hang — 목록을 뽑지 못함/);
+  assert.match(out, /버튼 1 바깥 — 바뀐 것: 없음/);
+  assert.equal(code, 2, out);
+});
+
+test("harness.py: 한도에 걸려 못 찍은 그림은 그렇게 남고, shoot 로 다시 찍는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { out, shots } = await run("/more", `harness.SHOTS_SEC = 0\n${acts(["버튼", "더 보기"])}\nprint(items[1]["why"])\nshoot(page, items[1])`);
+  assert.match(out, /^한도가 다 되어 찍지 못함/m);
+  assert.match(out, /\[판정 안 함\] 그림 1 늦은그림 — 아직 눈으로 보지 않음/);
+  assert.ok(existsSync(join(shots, "image-1.png")));
+});
+
+test("harness.py: pick 은 똑같은 이름을 먼저 고르고, 부분 일치가 둘 이상이면 누르지 않고 멈춘다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/orders", `mark(pick(items, "버튼", "주문"), DONE, "봄")\n${acts(["버튼", "주 문"])}`);
+  assert.match(out, /\[확인함\] 버튼 2 주문 — 봄/);
+  assert.match(out, /\[FAIL\] 점검을 끝까지 돌림 — 하나로 정해지지 않음/);
+  assert.equal(code, 1, out);
+});
+
+test("harness.py: 확인 창, 새 창, 내려받기를 적고, 꺼진 단추, 깨진 그림, 불러오지 못한 iframe 을 까닭과 함께 남긴다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/odd", acts(["버튼", "꺼짐"], ["버튼", "물음"], ["버튼", "물음", ", accept=True"], ["링크", "새 창"], ["링크", "파일"]));
   assert.match(out, /\[확인하지 못함\] 버튼 1 꺼짐 — 꺼져 있음\. 하지 못함/);
-  assert.match(out, /\[확인함\] 버튼 2 물음 — 대화창 confirm '정말\?'/);
-  assert.match(out, /\[확인함\] 링크 1 새 창 — .*새 창 \S+\/secure/);
-  assert.match(out, /\[확인함\] 링크 2 파일 — .*내려받기 표\.csv/);
+  assert.match(out, /버튼 2 물음 — .*그만둠.*대화창 confirm '정말\?' 취소함/);
+  assert.match(out, /버튼 2 물음 — .*지움.*대화창 confirm '정말\?' 받아들임/);
+  assert.match(out, /\[판정 안 함\] 링크 1 새 창 — .*새 창이 열림, GET \S+\/ok 200/);
+  assert.match(out, /\[판정 안 함\] 링크 2 파일 — .*내려받기 표\.csv/);
   assert.match(out, /\[실패\] 그림 1 깨진 그림 — 그림을 불러오지 못함/);
-  assert.match(out, /\[확인하지 못함\] iframe 1 .* — 목록을 뽑지 못함: 불러오지 못한 화면/);
+  assert.match(out, /\[판정 안 함\] 화면 1 .* — 목록을 뽑지 못함/);
   assert.equal(code, 1, out);
 });
 
@@ -245,17 +354,32 @@ test("harness.py: solid 는 PNG 의 필터가 무엇이든 한 가지 색만 비
   assert.deepEqual(call(`[solid(__import__("base64").b64decode(b)) for b in ${JSON.stringify(got)}]`), want);
 });
 
-test("harness.py: 이름이 같은 항목은 순서로 나누고, 이미 아는 항목은 다시 더하지 않는다", (t) => {
+/** 요소 하나를 뽑은 꼴. uid 가 요소의 정체다. */
+const el = (uid, name) => `dict(uid="${uid}", frame=0, kind="버튼", id="", name="${name}", to="", visible=True, disabled=False)`;
+const merged = (first, touch, second, back = "False") => call(`(lambda items: [merge([${first}], items), [i.update(touched=True) for i in items[:${touch}]], [title(i) for i in merge([${second}], items, ${back})], [i["uid"] for i in items]][2:])([])`);
+
+test("harness.py: 항목은 이름이 아니라 요소로 가른다", (t) => {
   if (!needPython(t, plain)) return;
-  const raw = ["지우기", "지우기", "닫기"].map((name) => `dict(frame=0, kind="버튼", id="", name="${name}", to="")`);
-  assert.deepEqual(call(`(lambda old: [[title(i) for i in old], [title(i) for i in new_items([${raw}, ${raw[0]}], old)]])(new_items([${raw}], []))`),
-    [["버튼 1 지우기", "버튼 2 지우기", "버튼 3 닫기"], ["버튼 4 지우기"]]);
+  const two = `${el("a", "지우기")}, ${el("b", "지우기")}`;
+  assert.deepEqual(merged(two, 1, two), [[], ["a", "b"]]);
+  assert.deepEqual(merged(two, 1, `${el("b", "지우기")}, ${el("c", "지우기")}`), [["버튼 3 지우기"], ["a", "b", "c"]], "누른 것이 사라지고 같은 이름이 생김");
+  assert.deepEqual(merged(two, 0, `${el("c", "지우기")}, ${el("d", "지우기")}`), [[], ["c", "d"]], "손대지 않은 것은 다시 그려져도 같은 항목");
+  assert.deepEqual(merged(two, 2, `${el("c", "지우기")}, ${el("d", "지우기")}, ${el("e", "지우기")}`, "True"), [["버튼 3 지우기"], ["c", "d", "e"]], "원래 주소로 돌아옴");
 });
 
-test("harness.py: 확인함이 아닌 항목이 하나라도 있으면 verdict 는 통과가 아니다", (t) => {
+test("harness.py: pick 은 똑같은 이름, 하나뿐인 부분 일치 순서로 고르고 겹치면 nth 를 요구한다", (t) => {
   if (!needPython(t, plain)) return;
-  const codes = (pass, ...states) => call(`verdict([{"pass": ${pass}}], [dict(status=s) for s in [${states}]])[0]`);
-  assert.deepEqual([codes("True", "DONE", "DONE"), codes("True", "DONE", "UNKNOWN"), codes("True", "DONE", "SKIPPED"), codes("True", "FAILED", "UNKNOWN"), codes("False", "DONE")], [0, 2, 2, 1, 1]);
+  const items = '[dict(kind="버튼", no=n + 1, name=x) for n, x in enumerate(["주문 취소", "주문", "주문 내역", "닫기", "닫기"])]';
+  const got = (args) => call(`(lambda items: [pick(items, "버튼", ${args})["no"]])(${items})`)[0];
+  assert.deepEqual([got('"주문"'), got('"내역"'), got('"닫기", 1')], [2, 3, 5]);
+  for (const args of ['"주"', '"닫기"', '"없음"']) assert.throws(() => got(args), /하나로 정해지지 않음/);
+});
+
+test("harness.py: 확인함이 아닌 항목이 있거나 목록이 비거나 한도를 넘으면 verdict 는 통과가 아니다", (t) => {
+  if (!needPython(t, plain)) return;
+  const codes = (pass, states, late = "False") => call(`verdict([{"pass": ${pass}}], [dict(status=s) for s in [${states}]], ${late})[0]`);
+  assert.deepEqual([codes("True", "DONE, DONE"), codes("True", ""), codes("True", "DONE, TODO"), codes("True", "DONE, UNKNOWN"), codes("True", "DONE, SKIPPED"), codes("True", "DONE", "True"), codes("True", "FAILED, TODO"), codes("False", "DONE")], [0, 2, 2, 2, 2, 2, 1, 1]);
   assert.deepEqual(call('[text_change([["가"], [], ["x"]], a) for a in ([["가"], [], ["x"]], [["가"], [], ["y"]], [["나"], [], ["y"]])]'),
     ["", "글은 그대로이고 DOM 만 바뀜", "사라진 글 ['가'], 생긴 글 ['나']"]);
+  assert.deepEqual(call('[broken(dict(line=x, status=s)) for x, s in (("GET /a", 404), ("GET /a", 200), ("GET /a", "끊김"), ("GET /a", "실패 net"), ("GET /favicon.ico", 404), ("GET /a", ""))]'), [true, false, false, true, false, false]);
 });
