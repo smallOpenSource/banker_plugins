@@ -4,7 +4,7 @@ description: "망분리 DRM 이 암호화하는 확장자(.txt, .csv 등) 대신
 argument-hint: "on | off | status | config"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # anti-drm: DRM 이 암호화하는 확장자 피하기
 
@@ -49,13 +49,14 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
    | 파일 경로 | `on --runtime <런타임>` |
    | `올바르지 않음` | 이유를 전하고 설정을 다시 정할지 물음. 정하면 "질문" 뒤 `없음` 행과 같은 명령 실행. 그 파일은 새 파일로 바뀌고(그 자리가 폴더나 특수 파일이거나, 64KiB 보다 크거나, 읽을 수 없는 파일이면 바꾸지 않고 거부함. 링크와 하드 링크(이름이 둘 이상인 일반 파일)는 거부하지 않고 그 이름만 일반 파일로 바꾸며, 가리키던 파일은 그대로 두고 `.bak` 에 남기지 않음), anti-drm 형식이 아니면 `anti-drm.json.bak` 에 한 번 남음. 에이전트가 그 파일을 직접 지우거나 옮기지 않음. 그 자리가 링크가 아니고 이유가 `일반 파일이 아닙니다`, `64KiB 보다 큽니다`, `읽을 권한이 없습니다` 면 설정을 다시 묻지 않음. 그 자리가 무엇인지 보이고 옮길지 권한을 고칠지 물은 뒤 다시 실행 |
 
-3. 성공하면 출력의 `적용할 규칙:` 아래 규칙을 이 세션에 바로 적용. 다음 세션부터는 자동 적용
+3. 성공하면 출력의 `적용할 규칙:` 아래 규칙을 이 세션에 바로 적용
+4. 마지막 답에 적음: 켰다는 것, 다음 세션부터 자동 적용된다는 것
 
 ### `off`
 
 1. `off --runtime <런타임>` 실행
 2. 성공하면 이 세션에서 규칙 적용을 멈춤
-3. 설정 파일은 남음. 다시 켤 때 묻지 않음
+3. 마지막 답에 적음: 껐다는 것, 설정 파일은 남아 있고(경로) 다시 켤 때 묻지 않는다는 것
 
 ### `status`
 

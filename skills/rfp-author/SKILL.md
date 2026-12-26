@@ -3,7 +3,7 @@ name: rfp-author
 description: "소프트웨어 외주 제안요청서(RFP)를 작성. 한국 공공과 금융, 국제 관행, AI 와 LLM 항목을 갖춘 골격을 씀. 'rfp'/'제안요청서'/'RFP 작성'/'외주 RFP' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # rfp-author — 외주 제안요청서(RFP) 저작 (요건 발의형 기본)
 
@@ -69,7 +69,8 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
 
 ## 산출물 변환 (md → docx)
 **pandoc/soffice 부재 환경 + Anthropic docx/pptx Agent Skill 미동작**(claude.ai/API/AWS/Foundry 런타임 전용)일 때 → 번들 **`scripts/md2docx.py`**(python-docx) 사용:
-- 실행: `python scripts/md2docx.py <in.md> <out.docx> [폰트]`(python-docx 필요: `(cd ~ && python -m pip install python-docx)`). 처리: 한국어 폰트(`w:rFonts` ascii/hAnsi/**eastAsia**/cs — eastAsia 누락 시 한글 깨짐)·헤딩(`#`~`######`)·타이틀 20pt·blockquote 8pt italic·불릿(2단계까지)·**굵게**·**고정폭 표**·footer **페이지번호**(PAGE 필드). 번호 목록은 번호를 글로 남기고, 가로줄(`---`)은 옮기지 않음. 코드펜스와 링크는 처리하지 않으니 원고에서 뺌.
+- 먼저 확인: `(cd ~ && python -c "import docx")`. 실행에 쓸 `python` 과 같은 것으로. 종료 0 이면 설치하지 않음. 실패할 때만 설치 명령 `(cd ~ && python -m pip install python-docx)` 을 보이고, 사용자가 승인한 뒤 설치.
+- 실행: `python scripts/md2docx.py <in.md> <out.docx> [폰트]`. 처리: 한국어 폰트(`w:rFonts` ascii/hAnsi/**eastAsia**/cs — eastAsia 누락 시 한글 깨짐)·헤딩(`#`~`######`)·타이틀 20pt·blockquote 8pt italic·불릿(2단계까지)·**굵게**·**고정폭 표**·footer **페이지번호**(PAGE 필드). 번호 목록은 번호를 글로 남기고, 가로줄(`---`)은 옮기지 않음. 코드펜스와 링크는 처리하지 않으니 원고에서 뺌.
 - ★**표 컬럼폭 함정**: 고정 레이아웃(`w:tblLayout type=fixed`)에서 Word는 `cell.width`가 아니라 **`w:tblGrid/w:gridCol@w:w`(twips=inch×1440)**로 렌더 → gridCol에 직접 set해야 비균등폭(미설정 시 균등폭으로 보임). 맨왼쪽 컬럼은 셀 텍스트 길이로 fit-content(CJK ~0.14"/ascii ~0.08"), 나머지 균등(합은 본문 폭, 기본 쪽 설정에서 6.0").
 - xlsx 평가배점표·pptx 요약은 python-openpyxl/python-pptx 직접. Anthropic docx/xlsx/pptx/pdf Agent Skill은 API/claude.ai 런타임에서만 동작.
 

@@ -3,7 +3,7 @@ name: motion-graphic-setup
 description: "모션 그래픽을 만드는 hyperframes 의 전제 조건을 갖춤. Node 22 이상, ffmpeg(OS 패키지 먼저, 안 되면 프로젝트 안 ffmpeg-static), git 을 설치. 이어서 `npx hyperframes` 의 `skills update`, `doctor` 를 차례로 실행. 'motion-graphic-setup'/'모션 그래픽 설치'/'hyperframes 설치' 또는 `/banker:setup` 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # motion-graphic-setup — hyperframes(모션 그래픽 CLI) 설치
 
@@ -237,10 +237,12 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 node -v                                                    # v22.x.x 이상 기대
 command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
+command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "hyperframes=전역 명령 없음(npx 로만 씀)"
 if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi   # 진단(node, ffmpeg)과 스킬셋 확인
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
 - `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
+- 전역 명령이 없으면(PowerShell 은 `Get-Command hyperframes -ErrorAction SilentlyContinue` 로 봄) hyperframes 를 "설치했다" 고 적지 않는다. 보고와 뒤의 답에 "전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes@<판>`" 을 적는다.
 - 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄).
 
 4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).

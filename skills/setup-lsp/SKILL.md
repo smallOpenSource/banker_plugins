@@ -3,7 +3,7 @@ name: setup-lsp
 description: "언어별 LSP 서버(vtsls, basedpyright, bash, jdtls, spring)와 lsp-mcp 브리지를 설치하고 연동. 'setup-lsp'/'LSP 설치'/'언어 서버' 또는 `/banker:setup` 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # setup-lsp: 언어별 LSP 서버 + lsp-mcp 브리지
 
@@ -298,6 +298,7 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 ### 7-Claude - 네이티브 lsp_* / 플러그인
 브리지·config.toml patch **불필요**. PATH 의 서버 바이너리가 OMC `lsp_*` 도구를 뒷받침한다:
 - 설치 후 `/reload-plugins`(또는 Claude 재시작) → `lsp_servers` 로 인식된 서버 확인.
+- 서버를 깔았으면 마지막 보고에 두 가지를 반드시 적는다: 사용자가 할 일 `/reload-plugins`(또는 Claude 재시작), 그 뒤 `lsp_servers` 로 보기 전이면 "서버 인식 미확인". 그 전에는 "추가 작업 없음" 이나 "바로 쓸 수 있음" 으로 적지 않는다.
 - TypeScript 전용은 `typescript-lsp@claude-plugins-official` 플러그인도 가능(`/plugin install typescript-lsp@claude-plugins-official`).
 - 서버가 `lsp_servers` 에 안 뜨면 PATH(§0)·재시작 확인.
 
@@ -340,7 +341,7 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 ```
 - `document_symbols: ok list(len=1)` 처럼 나오면 된 것이다. 그 줄이 없거나 `error` 면 안 되는 것이고 남은 줄이 까닭이다. `type_definition` 과 `signature_help` 의 `error` 는 그 서버가 지원하지 않는 요청이다.
 - Spring 은 `application.yml` 의 심볼이 늘 `list(len=0)` 이다(실측). 문법이 틀린 yml 을 브리지의 `wait_for_diagnostics` 로 물어 `YAML_SYNTAX_ERROR` 가 나오면 서버가 실제로 읽은 것이다. 브리지는 Java 클래스패스를 넘기지 않으므로 속성 이름의 완성과 설명은 나오지 않는다.
-4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵 등).
+4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵, Claude Code 의 서버 인식 미확인 등).
 
 ## 함정
 

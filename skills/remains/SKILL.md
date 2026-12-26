@@ -4,7 +4,7 @@ description: "남은 버그, 하자, 미검증 항목을 찾아 표로 보여 �
 argument-hint: "[기준 커밋] [--no-boxes]"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # remains - 남은 버그, 하자, 미검증 항목 표
 
@@ -145,9 +145,10 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 | # | 항목 | 종류 | 심각도 | 근거 | 확인한 곳 | 다음 조치 |
 |---|---|---|---|---|---|---|
-| 1 | 무엇이 남았나 | 버그 | 높음 | `파일:줄`, 실패한 시험 이름, 명령 | Windows 박스 | 무엇을 하면 닫히나 |
+| 1 | 무엇이 남았나 | 버그 | 높음 | 시험 "<시험 이름 그대로>" 실패: `<첫 오류 줄>`. `파일:줄`, 명령 | Windows 박스 | 무엇을 하면 닫히나 |
 
-- 근거는 다시 확인할 수 있게 쓴다(파일과 줄, 명령, 시험 이름, 로그 경로).
+- 근거는 다시 확인할 수 있게 쓴다(파일과 줄, 명령, 로그 경로).
+- 실패한 시험이 드러낸 행의 근거에는 시험 이름(`test()` 등에 적힌 글 그대로)과 첫 오류 줄을 둘 다 적는다. 시험 파일의 `파일:줄` 로 대신하지 않는다.
 - 심각도가 높은 것부터 놓는다.
 - 2-1 의 결함 종류는 종류마다 한 행으로 쓴다. 항목 칸에 종류를, 근거 칸에 고칠 자리 수와 해당 없음 수를 적는다.
   - 고칠 자리가 20곳 이하면 표 아래에 `파일:줄 | 판정 | 까닭` 목록을 붙인다.

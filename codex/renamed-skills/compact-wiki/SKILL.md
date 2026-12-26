@@ -3,7 +3,7 @@ name: compact-wiki
 description: "`omx_wiki/` 페이지를 OMX 의 `omx wiki` CLI(없으면 banker 의 wiki.mjs)로 무손실 정리. 중복은 지우고, 낡은 내용은 새 내용으로 대체하고, 겹치는 페이지는 병합. 'compact-wiki'/'위키 정리'/'위키 압축'/'wiki 중복 제거'/'위키 병합' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # compact-wiki — wiki 정리·압축 (무손실)
 
@@ -27,6 +27,7 @@ Codex 는 OMX 의 `omx wiki` CLI 로 `omx_wiki/` 를 다룬다. 답변·설명�
 | 흡수한 페이지를 지우기 전 | `node "<S>/compact.mjs" check "--snapshot=<경로>" "--without=<지울 슬러그,...>"` | 종료 코드 0 이 아니면 `wiki_delete` 하지 않음 |
 | 맨 끝 | `node "<S>/compact.mjs" check "--snapshot=<경로>"` | 종료 코드 0 이 아니면 "끝났다", "모두 보존했다" 고 하지 않음 |
 
+- **`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다.** 묶으면 결과를 보기 전에 지워진다. 읽은 내용과 종료 코드 0 을 본 뒤, 따로 부르는 다음 명령에서만 지운다. 함께 불러도 되는 것은 "본문 바꿔 쓰기" 3 의 `wiki_delete` 와 `wiki_ingest` 뿐이다.
 - `check` 는 스냅샷의 문장, 태그, 출처를 하나씩 새 위키에서 찾는다. 종료 코드 1 은 남은 것이 있다는 뜻이다.
   - 빠진 것: 원래 문장을 정본에 **그대로** 넣는다. 옛 값이면 "과거 경위" 절에 넣는다.
   - 없어질 쪽을 가리키는 링크: 정본 슬러그로 바꾼다.
@@ -149,7 +150,7 @@ Codex 의 스냅샷은 `.omx/` 아래에 둔다. OMX 가 `omx_wiki/` 를 커밋 
 3. **정본 ingest**: `wiki_ingest({title: <정본 영문 title>, …, sources: <원본들의 sources 합집합>, tags: <합집합>})`. 정본 title 의 페이지가 이미 있으면 위의 "본문 바꿔 쓰기" 로 넣는다.
 4. **검증(삭제 전 필수)**: 병합본을 `wiki_read` 로 다시 읽고, 관문의 `check` 를 `--without` 과 함께 돌린다. 0 이 나올 때까지 고치고 다시 돌린다. 그 전에는 **삭제 안 함**.
 5. **cross-link 리포인트**(4 의 `check` 가 보인 링크): 삭제될 슬러그를 가리키는 `[[old-slug]]` 를 다른 페이지에서 찾아 정본 슬러그로 바꿔 쓴다(`wiki_query`/grep `.omc/wiki`). 정본 슬러그는 title 로 짐작하지 말고 저장 응답의 `Created:`, `Updated:` 뒤 파일 이름에서 읽는다(OMC 5.27 이상은 긴 제목과 ASCII 아닌 제목에 해시를 붙임).
-6. **그 다음에만 삭제**: 흡수된 잉여 페이지를 `wiki_delete`. (정본은 유지.)
+6. **그 다음에만 삭제**: 4 의 종료 코드 0 을 읽은 다음 명령에서, 흡수된 잉여 페이지를 `wiki_delete`. (정본은 유지.)
 
 ### 6) supersede 처리
 같은 페이지 내 과거/최신 공존이면: 최신을 본문 상단, 과거는 **"### 과거 경위(superseded)"** 절로 원래 문장 그대로 옮긴다. 줄이거나 버리는 것은 사용자가 허락한 항목만 하고, 그 id 를 `--approved` 로 넘긴다.

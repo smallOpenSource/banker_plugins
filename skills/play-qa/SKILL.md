@@ -3,7 +3,7 @@ name: play-qa
 description: "웹 기반 동작 컨텐츠(예: HTML5 웹 게임)를 실제 브라우저에서 Playwright 로 직접 플레이하며 렌더, 입력, 시작 결함을 찾음. 'play-qa'/'게임 직접 qa'/'네가 직접 플레이해봐'/'in-browser 플레이테스트' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # play-qa: 에이전트가 직접 브라우저에서 게임을 플레이·QA
 
@@ -34,8 +34,9 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 2. 게임마다: load → 부팅 대기 → **시작**(아래 함정!) → **코어루프 구동**(게임별 제스처) → 스크린샷(타이틀 + 플레이 후반) → 콘솔 에러 수집.
    - HELD click, 탭, 키 가운데 하나로 시작되지 않으면 그것을 결함으로 적고, 되는 방법으로 들어가 계속한다. 시작 화면을 찍은 것으로 끝내지 않는다.
    - 들어간 뒤 조작마다(좌우 이동이면 왼쪽과 오른쪽 모두) 앞뒤 화면을 견주고, 점수가 오를 때까지 진행한다. 점수를 얻는 행동이 된 것을 화면에서 봤는데도 오르지 않으면 결함으로 적는다. 합성입력으로 그 행동을 하지 못했으면 한계로 적는다.
-3. **몽타주**(PIL 있는 python)로 N게임 후반상태를 1장으로 → `Read`로 일괄 판독 → 이상한 것만 개별 풀해상도 확대.
-4. **진단**: 실제결함 / 합성입력한계 / 주관(오너) 3분류.
+3. **그림 열기**: 찍은 타이틀과 플레이 후반 스크린샷을 `Read`(Codex `view_image`)로 연다. 게임이 하나여도, 고친 뒤 다시 점검하는 판도 같다. 게임이 여럿이면 **몽타주**(PIL 있는 python)로 N게임 후반상태를 1장으로 → 일괄 판독 → 이상한 것만 개별 풀해상도 확대.
+   - 화면이 정상이라는 말은 연 그림에만 쓴다. 전역 변수, DOM, 소스에서 읽은 값은 그림을 대신하지 않는다. 열지 않은 화면은 "보지 않음" 으로 적는다.
+4. **진단**: 실제결함 / 합성입력한계 / 주관(오너) 3분류. 보고에 `실제 결함: <n>건` 을 적는다(없으면 `실제 결함: 0건`).
 5. **수정 루프**(실제결함만): 코드수정 → 독립리뷰(author≠reviewer) → **재export(웹빌드 스크립트)** → in-browser 재검증 → 배포(사람승인 게이트) → 라이브 재검증.
 6. 주관 항목 → 플레이테스트 체크리스트로 오너에게.
 

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, gateToTest, initRun, main, markUnverified, observedOf,
+  EXPECTED_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
   progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
@@ -129,10 +129,10 @@ test("initRun leaves an already ignored base alone", { skip: !hasGit }, () => {
 
 test("appendEvent stamps the time; readEvents reports a cut-off line and keeps the rest", () => {
   const { dir } = initRun({ base: "runs", cwd: fresh("append"), rand: "dddd" });
-  const e = appendEvent(dir, { stage: "research", status: "started" }, at("2026-10-13T01:00:00Z"));
+  const e = appendEvent(dir, { stage: "preflight", status: "started" }, at("2026-10-13T01:00:00Z"));
   assert.equal(e.t, "2026-10-13T01:00:00.000Z");
   writeFileSync(join(dir, "events.jsonl"), `${readFileSync(join(dir, "events.jsonl"), "utf8")}{"t":"x","stage":\n`);
-  appendEvent(dir, { stage: "research", status: "done", summary: "보고서" }, at("2026-10-13T01:10:00Z"));
+  appendEvent(dir, { stage: "preflight", status: "note", summary: "보고서" }, at("2026-10-13T01:10:00Z"));
   const { events, bad } = readEvents(dir);
   assert.equal(events.length, 2);
   assert.deepEqual(bad, [2]);
@@ -201,7 +201,7 @@ test("command line: init, event with a file, boxes, show and the exit codes", ()
   const { dir } = JSON.parse(out.text);
   const file = join(dir, ".event.json");
   writeFileSync(file, JSON.stringify({ summary: "계획 합의", verdict: { by: "ralph-qa", result: "APPROVE" } }));
-  assert.equal(main(["event", dir, "--stage", "plan", "--status", "done", "--file", file], sink(), sink()), 0);
+  assert.equal(main(["event", dir, "--stage", "plan", "--status", "note", "--file", file], sink(), sink()), 0);
   writeFileSync(file, JSON.stringify({ stage: "plan", status: "done" }));
   const err = sink();
   assert.equal(main(["event", dir, "--stage", "mock", "--status", "done", "--file", file], sink(), err), 2);
@@ -211,7 +211,7 @@ test("command line: init, event with a file, boxes, show and the exit codes", ()
   const show = sink();
   assert.equal(main(["show", dir], show, sink()), 0);
   const s = JSON.parse(show.text);
-  assert.equal(s.stages.find((x) => x.id === "plan").status, "done");
+  assert.equal(s.stages.find((x) => x.id === "plan").lastVerdict.result, "APPROVE");
   assert.equal(s.stages.find((x) => x.id === "qa").rounds, 1);
   assert.equal(main(["show", cwd], sink(), sink()), 1);
   assert.equal(main(["event", dir, "--bogus"], sink(), sink()), 2);
@@ -330,7 +330,7 @@ test("box results follow the TAP count: failures fail, all-skipped is unverified
 test("a cut-off last line loses only itself; unknown keys named like Object members are refused; a bad --file exits 1", () => {
   const { dir } = initRun({ base: "runs", cwd: fresh("cut"), rand: "3333" });
   writeFileSync(join(dir, "events.jsonl"), '{"t":"2026-10-13T00:00:00.000Z","stage":"plan","sta');
-  appendEvent(dir, { stage: "research", status: "done", summary: "살아남음" });
+  appendEvent(dir, { stage: "research", status: "note", summary: "살아남음" });
   const { events, bad } = readEvents(dir);
   assert.deepEqual([events.length, events[0].summary, bad], [1, "살아남음", [1]]);
   for (const raw of ['{"stage":"qa","status":"note","constructor":1}', '{"stage":"qa","status":"note","__proto__":{"x":1}}']) {
@@ -351,8 +351,8 @@ test("a record command hands back the progress line to say and to add to the res
   assert.equal(progressLine({ stage: "share", status: "done" }), "[ultra-chain] 9/9 결과 공유: 끝");
   const { dir } = initRun({ base: "runs", cwd: fresh("progress"), rand: "pppp" });
   const out = { text: "", write(s) { this.text += s; } };
-  assert.equal(main(["event", dir, "--stage", "research", "--status", "started"], out, { write() {} }), 0);
-  assert.equal(JSON.parse(out.text).progress, "[ultra-chain] 1/9 자료 조사: 시작");
+  assert.equal(main(["event", dir, "--stage", "preflight", "--status", "started"], out, { write() {} }), 0);
+  assert.equal(JSON.parse(out.text).progress, "[ultra-chain] 0/9 사전 점검: 시작");
   assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes("progress"), "the ledger keeps no copy of it");
 });
 
@@ -575,7 +575,7 @@ test("a build verdict is by critic or ralph-reviewer only (exit 2 otherwise); a 
   }
   assert.equal(lines(dir), 0);
   appendEvent(dir, { stage: "build", status: "note", verdict: { by: "ralph-reviewer", result: "APPROVE" } });
-  appendEvent(dir, { stage: "build", status: "started" });
+  appendEvent(dir, { stage: "build", status: "note" });
   appendEvent(dir, { stage: "qa", status: "note", verdict: { by: "ralph-qa", result: "ITERATE" } });
   assert.equal(lines(dir), 3);
   const old = runWith(undefined);
@@ -642,4 +642,143 @@ test("AC6 show gives agents and agentsSource, null for a run from before --agent
   writeFileSync(join(old, "run.json"), JSON.stringify(meta));
   const o = show(old);
   assert.deepEqual([o.agents, o.agentsSource], [null, null]);
+});
+
+// ── stage gates: no stage starts or ends without what the one before it left ─
+
+const put = (dir, name) => writeFileSync(join(dir, name), "x\n");
+const say = (dir, stage, status, extra = {}) => appendEvent(dir, { stage, status, ...extra });
+const judged = (by, result = "APPROVE") => ({ verdict: { by, result, ...(by === "critic" ? { seats: [1, 2, 3].map((i) => seat(i, "APPROVE")) } : {}) } });
+/** A gated run whose stages up to and including `last` ended as the skill says. */
+function runUpTo(last) {
+  const { dir } = initRun({ base: "runs", cwd: fresh("gated"), rand: "9999" });
+  const steps = {
+    preflight: () => put(dir, "task.md"), research: () => put(dir, "01-research.md"), interview: () => put(dir, "02-spec.md"),
+    plan: () => { put(dir, "03-plan.md"); put(dir, "03-ralph-qa.md"); say(dir, "plan", "note", judged("banker-plan")); say(dir, "plan", "note", judged("ralph-qa")); },
+    mock: () => put(dir, "mock/index.html"),
+    build: () => { put(dir, "05-baseline.md"); say(dir, "build", "note", judged("ralph-reviewer")); say(dir, "build", "note", judged("critic")); },
+    qa: () => { put(dir, "qa/ralph-qa-r1.md"); say(dir, "qa", "note", judged("ralph-qa")); },
+    visual: () => say(dir, "visual", "note", { visual: [{ name: "list", verdict: "unverified" }] }), trace: () => put(dir, "index.html"), share: () => {},
+  };
+  for (const id of STAGE_IDS.slice(0, STAGE_IDS.indexOf(last) + 1)) {
+    say(dir, id, "started");
+    steps[id]();
+    say(dir, id, "done");
+  }
+  return dir;
+}
+const showOf = (dir) => {
+  const out = sink();
+  assert.equal(main(["show", dir], out, sink()), 0);
+  return JSON.parse(out.text);
+};
+
+test("init hands back one to-do line per stage with what it calls and leaves", () => {
+  const { todo } = initRun({ base: "runs", cwd: fresh("todo"), rand: "7777" });
+  assert.equal(todo.length, STAGE_IDS.length);
+  assert.equal(todo[3], "3/9 합의 계획: ralplan, ralph-qa. 남길 것: 03-plan.md, 03-ralph-qa.md, ralplan 또는 banker-plan 의 APPROVE 판정, ralph-qa 의 APPROVE 판정");
+});
+
+test("a chain that keeps every stage ends as 완료, and every record says what comes next", () => {
+  const dir = runUpTo("share");
+  assert.deepEqual([showOf(dir).overall, showOf(dir).headline], ["done", "완료"]);
+  const early = runUpTo("interview");
+  const out = sink();
+  assert.equal(main(["event", early, "--stage", "plan", "--status", "started"], out, sink()), 0);
+  assert.match(JSON.parse(out.text).next, /^3\/9 합의 계획: ralplan, ralph-qa\. 아직 없는 것: 03-plan\.md, 03-ralph-qa\.md, ralplan/);
+});
+
+test("a plan the chain wrote itself does not end the plan stage, and the build does not start after it", () => {
+  const dir = runUpTo("interview");
+  say(dir, "plan", "started");
+  put(dir, "03-plan.md");
+  const before = lines(dir);
+  assert.throws(() => say(dir, "plan", "done"), /없는 것: 03-ralph-qa\.md, ralplan 또는 banker-plan 의 APPROVE 판정, ralph-qa 의 APPROVE 판정/);
+  assert.throws(() => say(dir, "build", "started"), /앞 단계가 끝나지 않아 build 의 started 를 기록할 수 없습니다\. 먼저 할 것은 3\/9 합의 계획: ralplan, ralph-qa\. 아직 없는 것: 03-ralph-qa\.md/);
+  assert.equal(main(["event", dir, "--stage", "build", "--status", "started"], sink(), sink()), 2);
+  assert.equal(lines(dir), before, "a refused event leaves no line");
+  assert.equal(showOf(dir).headline, "STOPPED(합의 계획, 목업, 구현, OS 시험과 합의 검증, 시각 검토, 과정 시각화, 결과 공유 건너뜀)");
+});
+
+test("the latest verdict counts: an ITERATE after an APPROVE keeps the stage open, the done record's own verdict closes it", () => {
+  const dir = runUpTo("build");
+  say(dir, "qa", "started");
+  writeFileSync(join(dir, "qa", "ralph-qa-r1.md"), "");
+  put(dir, "qa/ralph-qa-r2.md");
+  say(dir, "qa", "note", judged("ralph-qa"));
+  say(dir, "qa", "note", judged("ralph-qa", "ITERATE"));
+  assert.throws(() => say(dir, "qa", "done"), /없는 것: ralph-qa 의 APPROVE 판정$/);
+  say(dir, "qa", "done", judged("ralph-qa"));
+  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록/);
+});
+
+test("only research, mock and visual can be skipped; a stop is always taken and names itself in the headline", () => {
+  const dir = runUpTo("preflight");
+  say(dir, "research", "skipped", { reason: "--skip=research" });
+  for (const stage of ["interview", "plan", "build", "qa", "trace", "share"]) assert.throws(() => say(dir, stage, "skipped", { reason: "작은 작업" }), /건너뛸 수 없는 단계/, stage);
+  say(dir, "plan", "stopped", { reason: "합의\n실패" });
+  assert.equal(showOf(dir).headline, "STOPPED(합의 계획: 합의 실패)");
+});
+
+test("a run folder from before the gates is not checked", () => {
+  const { dir } = initRun({ base: "runs", cwd: fresh("ungated"), rand: "8888" });
+  const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  delete meta.gated;
+  writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+  say(dir, "qa", "done");
+  assert.equal(lines(dir), 1);
+});
+
+// ── expected output after the mock's approval ────────────────────────────────
+
+const expectedFile = (dir, name, body) => writeFileSync(join(dir, "mock", "expected", name), body);
+function approvedRun() {
+  const dir = runUpTo("mock");
+  mkdirSync(join(dir, "mock", "expected", "web"));
+  for (const [name, body] of [["a.stdout", "a\n"], ["a.stderr", "\n"], ["web/home.json", "{}"]]) expectedFile(dir, name, body);
+  return { dir, approved: say(dir, "mock", "done") };
+}
+function toVisual(dir) {
+  for (const f of ["05-baseline.md", "qa/ralph-qa-r1.md"]) put(dir, f);
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", judged("ralph-qa"));
+  return say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] });
+}
+const items = (dir) => expectedChecklist(dir, readEvents(dir).events);
+
+test("the mock's end keeps each expected file's sha256; the visual end names what changed, went or came after it", () => {
+  const { dir, approved } = approvedRun();
+  assert.deepEqual(approved.expected, { "mock/expected/a.stderr": sha("\n"), "mock/expected/a.stdout": sha("a\n"), "mock/expected/web/home.json": sha("{}") });
+  expectedFile(dir, "a.stderr", "");
+  rmSync(join(dir, "mock", "expected", "web", "home.json"));
+  expectedFile(dir, "b.code", "0");
+  const changed = [{ path: "mock/expected/a.stderr", how: "바뀜" }, { path: "mock/expected/web/home.json", how: "지워짐" }, { path: "mock/expected/b.code", how: "더해짐" }];
+  assert.deepEqual(toVisual(dir).expectedChanged, changed);
+  assert.deepEqual(items(dir).map((c) => c.ref), changed.map((c) => c.path));
+  for (const c of items(dir)) assert.match(c.why, /까닭이 기록되지 않음$/);
+  say(dir, "visual", "note", { checklist: [{ item: EXPECTED_ITEM, why: "편집 도구가 남긴 줄바꿈", ref: "mock/expected/a.stderr" }] });
+  assert.equal(items(dir)[0].why, "mock/expected/a.stderr 바뀜. 의도한 차이: 편집 도구가 남긴 줄바꿈");
+  expectedFile(dir, "a.stderr", "\n");
+  assert.equal(items(dir).length, 3, "putting a file back after the comparison does not take its line away");
+  say(dir, "mock", "done");
+  assert.deepEqual(items(dir), [], "a new approval starts over");
+});
+
+test("unchanged expected files leave nothing to report, and a change after the visual end is still found", () => {
+  const { dir } = approvedRun();
+  assert.deepEqual(toVisual(dir).expectedChanged, []);
+  assert.deepEqual(items(dir), []);
+  expectedFile(dir, "a.stdout", "b\n");
+  assert.deepEqual(items(dir).map((c) => c.ref), ["mock/expected/a.stdout"]);
+});
+
+test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {
+  const { dir } = approvedRun();
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map(({ expected, ...e }) => `${JSON.stringify(e)}\n`).join(""));
+  expectedFile(dir, "a.stdout", "b\n");
+  assert.equal(toVisual(dir).expectedChanged, undefined);
+  assert.deepEqual(items(dir), []);
+  assert.throws(() => say(dir, "mock", "done", { expected: {} }), UsageError);
 });

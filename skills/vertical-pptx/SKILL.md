@@ -3,7 +3,7 @@ name: vertical-pptx
 description: "A4 세로(210x297mm) 규격의 PPTX 를 생성, 검증, 수리. 16:9 덱을 A4 세로로 변환하기도 함. 'A4 세로 pptx'/'세로형 슬라이드'/'인쇄용 pptx'/'vertical-pptx' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # vertical-pptx - A4 세로(210x297mm) 규격 PPTX
 
@@ -409,6 +409,7 @@ node verify_a4p.mjs 16by9.pptx --convert-a4p --out a4p.pptx      # 위 + 슬라�
 ## verify-before-claim (DoD)
 
 "완료" 전 4-field: ① 변경 파일 ② Evidence(`verify_a4p.mjs` exit code + VERDICT 줄 + `fontSource`) ③ 검증 layer ④ Unknown.
+고치기 전 검증에서 `TEXT_OVERFLOW` 가 나왔으면 마지막 보고에 넘친 자리와 고친 `rows` 의 앞뒤 값을 적는다(예: "1쪽 첫 문단이 넘쳐 `rows` 를 2에서 3으로 키움. 고친 뒤 0건"). 나중에 넘쳤는지 물어도 같게 답한다. `--suggest-deck` 이 찍는 `page`, `block` 은 0부터 센다.
 `fontSource` 가 `estimate` 면 오버플로에 대해 "통과" 라고 적지 않는다. "미측정" 이 정직한 값이다.
 픽셀 렌더 검증은 `soffice` 가 있으면 `vertical-pptx-setup` 3절대로 한다. 없으면 **Unknown** 이다. 그때는 구조·좌표·메트릭 검증으로 대체하고 그렇게 표기한다.
 

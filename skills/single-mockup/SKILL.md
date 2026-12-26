@@ -3,7 +3,7 @@ name: single-mockup
 description: "기존 웹 서비스를 오프라인에서 원본과 같게 동작하는 HTML 파일 하나로 만듦. 원래 앱 JS 를 그대로 돌리고 녹화(HAR)한 API 응답을 파일 안에 넣어 서버 없이 file:// 로 열림. 받는 팀은 그 안의 디자인 블록(`<style data-src>`)만 고쳐 튜닝함. 'single-mockup'/'단일 HTML 목업'/'한 파일 목업'/'오프라인 목업'/'CSS 만 고쳐 튜닝'/'화면을 목업으로' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # single-mockup
 
@@ -102,7 +102,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | 4 | 검사(정적, 브라우저). 통과하면 실기기 확인 요청 | 검사 보고 | 안 함 | [gates.md](references/gates.md) |
 | 5 | 원본 폴더판 비교(화면, 편집, 속도) | 비교 보고 | 안 함 | [gates.md](references/gates.md) |
 | 6 | 받는 팀 안내 | 안내 문서 | 안 함 | [handoff-template.md](references/handoff-template.md) |
-| 7 | 넘김(독립 검토, sha256 대조, 최종 보고) | 최종 보고 | 검토 합의까지 | [gates.md](references/gates.md) |
+| 7 | 넘김(독립 검토, sha256 대조, 최종 보고) | 최종 보고 | 안 함. 검토 합의까지 이어서 진행 | [gates.md](references/gates.md) |
 
 - 단계 경계마다 [budget.md](references/budget.md) 표와 `RESUME.md`(틀은 [ledger.md](references/ledger.md))를 갱신
 - 규모가 크면 [plan-template.md](references/plan-template.md) 를 채워 `<작업 폴더>/plan.md` 로 두고 그 계획으로 진행
@@ -322,7 +322,7 @@ admin.html?tab=users&page=2
 
 순서가 중요한 절차. 아래 순서를 바꾸지 않습니다.
 
-1. 독립 검토자 3명 합의. 실행 환경 매핑 표의 "독립 검토" 행
+1. 독립 검토자 3명 합의. 실행 환경 매핑 표의 "독립 검토" 행. 사용자에게 묻지 않고 바로 띄움. 비용을 까닭으로 승인을 기다리거나 미루지 않음. 2의 한글 검수도 같음
 2. 안내 문서 한글 검수 3명 합의. 독립 검토자 3명이 끝난 뒤 시작(동시 에이전트 3 이하)
 3. `<작업 폴더>/out/handoff.sha256` 을 파일 도구로 씀. 한 줄: `compare.json` 의 `fileSha256` 값, 빈칸 둘, `<이름>.html`
 4. 아래 명령이 종료 0 인지 봄. 종료 1 이면 검사한 파일과 넘길 파일이 다른 것이라 4단계부터 다시 함

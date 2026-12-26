@@ -4,17 +4,20 @@ description: "조사부터 결과 공유까지 한 명령으로 잇는 개발 �
 argument-hint: "[--agents=N] [--codex[=<model>]] [--gemini[=<model>]] [--opencode[=<provider/model>]] [--boxes=all|none|<이름,...>] [--skip=<단계,...>] [--run=<실행 폴더> --from=<단계>] [--auto] [--max=N] <작업 설명>"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # ultra-chain: 조사부터 결과 공유까지 9단계 연쇄
 
 ## 시작
 
 이 스킬이 불렸으면 작업이 작아 보여도 0단계부터 차례로 밟는다. 다른 스킬로 바꾸거나 코드를 바로 고치지 않는다. 작아 보이는 작업을 계속할지는 0단계 8에서 정한다.
+비용은 사용자가 이 명령을 고르며 이미 받아들였다. "작은 작업이라 합의와 검토가 더 비싸다" 는 건너뛸 까닭이 아니다. 계획을 직접 쓰거나, `ralph` 없이 구현하거나, 검토자 한 명으로 대신해도 그 단계를 건너뛴 것이다.
 
 1. 첫 동작은 0단계 1이다. `git rev-parse --is-inside-work-tree` 와 `git rev-parse --show-prefix` 를 돌린다. 인자에 `--run` 이 있으면 "이어 하기" 절부터 한다.
-2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만들고, 그 뒤로 단계마다 시작과 끝을 기록한다.
-3. 제품 코드는 5단계 전에 고치지 않는다.
+2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다. 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다.
+3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다.
+4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다.
+5. 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
 
 ## 하는 일
 
@@ -194,6 +197,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
   - OMX critic 의 `OKAY` 는 `APPROVE`, `REJECT` 는 `ITERATE` 로 적는다.
   - 앉지 못한 외부 좌석은 `seats` 에서 빼고 사유를 `note` 에 쓴다.
   - 판정 에이전트의 `differences` 는 500자 안으로 줄여 `note` 에 쓴다.
+- 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. `skipped` 는 `research`, `mock`, `visual` 만 받는다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
 - 모르는 칸이나 틀린 값은 거부되고 종료 코드가 2 다. 메시지대로 고쳐 다시 기록한다. 좌석 수와 판정자 수의 검사는 `run.json` 에 `agents` 가 있는 실행에서만 한다. 그 칸이 없는 옛 실행 폴더는 검사 없이 받는다.
 - 스크립트는 좌석의 꼴(수, id, 전원 승인)만 검사한다. 좌석이 실제로 떴는지는 검사하지 못한다. 띄우지 않은 좌석을 적지 않는다.
 - 기록과 별도로, ralph-qa 의 보고 전문은 파일로 남긴다(3단계 `03-ralph-qa.md`, 6단계 `qa/ralph-qa-r<k>.md`). 압축 뒤에도 선언 블록을 옮길 수 있게 하기 위해서다.
@@ -268,7 +272,8 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 7단계: 실제 출력은 `<run>/actual/` 에 기대 출력과 같은 이름으로 만들어 바이트로 대조한다. CLI 와 라이브러리는 실제 출력을 목업과 같은 HTML 틀에 담아 찍는다
      - 6단계 박스 실행기(`<boxes>`): git 이 추적하는 파일만 보낸다(새 파일은 6단계에서 스테이징). `--node-test` 는 그 커밋의 `*.test.mjs` 전부를 `node --test --test-reporter=tap` 으로 돌리고, 그 밖은 `--cmd "<명령>"` 이다. 박스는 의존성을 설치하지 않는다. Windows 박스의 명령은 `.cmd` 안에서 돈다. 결과는 박스마다 접속 여부, 종료 코드, TAP 수, 로그 경로다
      - 더 볼 것이 있으면 이 `SKILL.md` 의 해당 절과 `<boxes>` 파일만 읽게 경로를 준다
-2. ralplan 은 계획을 승인 대기로 두고 멈춘다. 이것은 계획 단계의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다.
+2. ralplan 은 계획을 승인 대기(`pending approval`)로 두고 멈춘다. 이것은 ralplan 의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다. 같은 턴에서 합의를 기록하고 3으로 이어 간다.
+   - 합의는 따로 띄운 Architect 와 Critic 하위 에이전트가 낸 판정이다. 띄우지 않았으면 합의가 없는 것이니 `APPROVE` 로 기록하지 않는다.
    - Codex 의 OMX `ralplan` 은 합의 기록(`ralplan_consensus_gate`)이 완료인지 확인한다. OMX 가 권하는 후속 스킬 대신 이 연쇄를 잇는다.
    - Codex 에서 대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다. 대신 마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE` 이고 막는 지적이 없는지 확인한다.
    - 합의 결과는 `round` 없이 `note` 하나로 기록한다. `verdict.by` 는 `ralplan`(대체 절차면 `banker-plan`), `verdict.result` 는 합의했으면 `APPROVE`, `verdict.note` 에 합의까지 걸린 회차와 Architect, Critic 의 판정을 적는다. 대체 절차면 `codex-plan.md` 가 정한 보고 한 줄도 적는다. `round` 는 4의 ralph-qa 회차가 쓴다.
@@ -306,6 +311,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
   - `<run>/mock/index.html`: 보기 목록, 각 보기가 다루는 계획 단계와 수용 기준 번호
   - 웹 화면의 상태(펼침, 오류, 토글 켬)는 실제 앱에서 URL(쿼리, 해시)이나 시험용 경로로 바로 열 수 있게 계획한다. 캡처 도구는 클릭하지 못한다. 열 수 없는 상태는 7단계에서 `checklist` 에 넣는다
   - 기대 출력에서 실행마다 바뀌는 값(id, 시각, 임시 경로)은 빼거나 `<이름>.ignore.json` 에 칸 이름을 적어 대조에서 제외한다
+  - 빈 기대 파일(출력이 없는 `.stderr` 등)은 0바이트여야 한다. 편집 도구로 만들면 줄바꿈 1바이트가 남으니 셸로 만든다: `: > "<파일>"`, PowerShell 은 `New-Item -ItemType File "<파일>"`. 승인을 묻기 전에 크기를 확인한다
 - 미리보기 서버: 실행 폴더 전체를 서빙한다. 오래 도는 명령으로 띄운다(런타임 대응 표). `--auto` 면 9단계에서 처음 띄운다.
 
   ```bash
@@ -325,6 +331,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
   - `고쳐 줘` 면 목업이나 수용 기준을 고치고 다시 묻는다. 계획이 바뀌는 수정이면 `03-plan.md` 를 고치고, 새 ralph-qa 실행(`--lens=plan`)으로 바뀐 부분을 판정받는다. 3단계 판정 기록을 입력에 넣고, 새 실행이라는 사실을 기록한다.
   - 세 번 고쳐도 승인되지 않으면 계속할지 묻는다.
 - 게이트: 사용자의 승인. `summary` 에 승인 근거를 적는다. `--auto` 면 `summary` 에 "자동 승인(--auto)" 을, `checklist` 에 "목업과 수용 기준을 사람이 승인하지 않음" 을 남긴다.
+- `mock` 의 `done` 은 `mock/expected/` 의 파일별 sha256 을 함께 기록한다. 그 뒤에는 `mock/expected/` 를 고치지 않는다. 기대 파일 자체가 틀려 고쳤으면 파일마다 `checklist` 에 `{"item": "승인 뒤 기대 파일 고침", "why": "<무엇을 왜 고쳤는지>", "ref": "mock/expected/<파일>"}` 로 적는다. `item` 은 이 글자 그대로 쓴다. `mock` 의 `done` 을 다시 기록하면 기준이 새로 잡히니, 사용자가 다시 승인했을 때만 한다.
 
 ## 5. 구현
 
@@ -419,7 +426,7 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
 1. 기계 대조: 계획이 정한 방법으로 실제 출력을 `<run>/actual/<이름>.<확장자>` 에 만든다.
    - 임시 데이터 폴더나 임시 HOME 에서 만든다. 사용자의 실제 데이터에 쓰지 않는다.
    - 색을 끈다(`NO_COLOR=1`). 종료 코드도 대조 대상이다.
-   - `mock/expected/` 와 대조한다. JSON 은 파싱해 깊게 비교하고, 텍스트는 바이트로 비교한다(줄 끝 포함). `.ignore.json` 에 적힌 칸은 뺀다.
+   - `mock/expected/` 와 대조한다. JSON 은 파싱해 깊게 비교하고, 텍스트는 바이트로 비교한다(줄 끝 포함). `.ignore.json` 에 적힌 칸은 뺀다. 다르면 다르다고 기록한다. 맞추려고 기대 파일을 바꾸지 않는다(4단계 끝의 규칙).
    - 결과를 보기마다 `tests` 하나로 `where: "compare:<보기>"` 에 기록한다. `tests` 는 그 보기에서 대조한 파일 수, `pass` 는 같은 파일 수, `fail` 은 다른 파일 수다. `log` 는 파일마다 `same <이름>` 이나 `DIFF <이름>` 한 줄을 남긴 대조 출력(`visual/compare-r<k>.md`, `<k>` 는 마지막 `qa` 회차)이다. 로그만 보고도 수를 다시 셀 수 있어야 한다.
 2. 캡처: 목업 보기와 실제 결과를 같은 크기로 찍는다. CLI 와 라이브러리는 실제 출력을 escape 해 목업과 같은 HTML 틀에 담아 `<run>/actual/<view>.html` 로 만든 뒤 찍는다. 앱 서버가 필요하면 시험 데이터와 임시 HOME 으로(실제 `.env`, 실제 DB 없이) 오래 도는 명령으로 띄우고, 캡처가 끝나면 그 작업을 멈춘다.
 
@@ -448,7 +455,8 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
    - 의도한 차이(목업 뒤에 합의한 변경): `intended: true` 로 적고 `checklist` 에 "의도한 차이 확인" 을 넣는다. `intended` 는 연쇄가 정한다.
    - 3회 뒤에도 남으면 `checklist` 에 넣고 다음 단계로 간다. 통과로 적지 않는다.
 5. 찍지 못한 화면 상태는 `checklist` 에 넣는다.
-6. 게이트: 기계 대조와 시각 판정이 모두 끝났다. 사람이 볼 것은 취향, 의도한 차이, 미검증뿐이다.
+6. `visual` 의 `done` 출력에 있는 `expectedChanged` 는 승인 뒤 바뀐 기대 파일이다. 비어 있지 않으면 최종 보고의 기계 대조 결과와 "사람이 볼 것" 에 파일과 까닭을 함께 적는다. 보고서에는 스크립트가 올린다.
+7. 게이트: 기계 대조와 시각 판정이 모두 끝났다. 사람이 볼 것은 취향, 의도한 차이, 미검증뿐이다.
 
 ## 8. 과정 시각화
 
@@ -473,7 +481,7 @@ node "<S>/references/chain-report.mjs" "<run>"
 
 ## 최종 보고
 
-1. 첫 줄: 결론(완료 또는 어느 단계에서 멈춤)과 사람이 볼 것의 수.
+1. 첫 줄: `chain-ledger.mjs show "<run>"` 의 `headline` 을 그대로 옮기고(`완료` 또는 `STOPPED(...)`), 사람이 볼 것의 수를 붙인다.
 2. 단계 표: 단계, 결과, 핵심 근거(판정, 시험 수, 점수) 한 줄씩.
 3. 검증 선언
    - 3단계와 6단계의 ralph-qa 선언 블록(좌석, 모델, 물려받은 강도), 게이트 블록(`게이트(관측)` 부터 `정리(관측)` 까지, 3단계는 `게이트: 선언 없음` 한 줄), 판정 줄, 반복 수(`반복: <돈 횟수>/<max>`)를 `03-ralph-qa.md`, `qa/ralph-qa-r<k>.md` 에서 글자 그대로 옮긴다. "검증 통과" 같은 문장으로 대신하지 않는다

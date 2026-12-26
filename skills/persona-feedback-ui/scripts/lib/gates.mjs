@@ -615,6 +615,13 @@ function tell(results, { stdout, stderr }) {
   stdout.write(`검사 ${results.length}개: 통과 ${count('passed')}, 실패 ${count('failed')}, 실행 못 함 ${count('not-run')}${count('unchecked') ? `, 확인 못 함 ${count('unchecked')}` : ''}\n`);
 }
 
+/** The end of the last message: what the license asks for, the license last. A session that read only the end or the start of the long message left it out. */
+function tellSource(runDir, stdout) {
+  const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
+  const lines = ['합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
+}
+
 const SHOWN = 8;
 /** The last message, for a reader: what 01 says in plain words, and names of states in place of their keys. */
 function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
@@ -636,10 +643,10 @@ function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
   list('대조 화면에서 좌우가 함께 움직이는지 확인 못 함. 화면', unfollowed.map(screenOf));
   list('다시 그린 뒤를 확인하지 못한 상태', unseen.map((l) => named(l).replace(/(같은 동작을 다시 할 수 없음)\..*$/s, '$1'))); // report.json has the step too
   list('한계', c.limits.filter((l) => !served || !l.includes(SERVE))); // told beside the files
-  if (existsSync(join(runDir, 'panel.json'))) stdout.write(`${sourceLines(read(runDir, 'panel.json').source).join('\n')}\n`);
   const timed = c.steps.filter((s) => s.totalElapsedMs);
   if (timed.length) stdout.write(`단계별 시간: ${timed.map((s) => `${s.name} ${Math.round(s.totalElapsedMs / 6000) / 10}분`).join(', ')}\n`);
   list('평소와 다른 값', signals);
+  tellSource(runDir, stdout);
 }
 
 async function finish(runDir, io) {

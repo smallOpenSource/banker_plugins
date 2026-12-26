@@ -4,7 +4,7 @@ description: "답변과 새 문서를 ASD-STE100 에 기반한 한글 개조식�
 argument-hint: "on | off | status"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # tone-compact: 간결한 한글 문체 규칙 켜기, 끄기
 
@@ -32,7 +32,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
    | 인자 | 스크립트 성공 | 스크립트 실패 |
    |---|---|---|
-   | `on` | 아래 규칙을 이 세션에 바로 적용. 다음 세션부터 자동 적용 | 이 세션에만 적용. 실패 메시지 전달 |
+   | `on` | 아래 규칙을 이 결과를 알리는 답부터 바로 적용. 다음 세션부터 자동 적용 | 이 세션에만 적용. 실패 메시지 전달 |
    | `off` | 이 세션에서 바로 적용 중지. 다음 세션부터 미적용 | 이 세션에서 적용 중지. 실패 메시지 전달 |
    | `status` | 상태만 전달. 적용 여부 유지 | 같음 |
 
@@ -91,7 +91,12 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 ## 형식
 
 - 한글로 간결하게. 첫 줄에 결론
-- 단어 중심 개조식. 조사와 어미를 줄이고 명사형 또는 짧은 종결로 끝냄
+- 단어 중심 개조식. 조사와 어미를 줄임
+- 설명하는 답도 줄마다 명사형으로 끝냄. 아래 어미로 끝내지 않음. "뜻 보존" 이 완전한 문장으로 쓰라고 한 곳만 예외
+  - `~합니다`
+  - `~입니다`
+  - `~해요`
+  - `~한다`
 - 줄글 대신 표. 비교와 대응은 표로 정리
 - 표는 항목 2개 이상, 속성 2개 이상일 때 사용. 그 밖은 목록
 - 문장 속 나열 대신 세로 목록. 세 개 이상이면 반드시 목록
@@ -104,6 +109,12 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 - 개조식:
   - 설정 파일 수정
   - 서버 재시작
+
+설명하는 답의 예시
+- 줄글: UDP 는 도착을 보장하지 않습니다. 대신 지연이 짧습니다.
+- 개조식:
+  - UDP 는 도착 보장 없음
+  - 대신 지연이 짧음
 
 ## 뜻 보존
 

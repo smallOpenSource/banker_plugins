@@ -3,7 +3,7 @@ name: append_wiki
 description: "새로 알게 된 비자명한 지식을 `.omc/wiki`(Codex 는 `omx_wiki/`) 에 구조화해 넣고 기존 페이지와 병합. 'append_wiki'/'위키 기록'/'wiki에 정리'/'알게 된 내용 기록' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # append_wiki — 작업 지식을 wiki에 적재
 
@@ -129,6 +129,7 @@ title이면 교체가 아니라 추가).
   → slug `threadpool-deadlock-acquire-before-pool`). 콜론/특수문자는 제거됨.
   - title 은 ASCII 만으로 짧게 짓는다. slug 가 64자를 넘거나 title 에 ASCII 아닌 글자가 있으면 OMC 5.27 이상은 이름 끝에 16자 해시를 붙이고, 그 전 판은 잘라 낸다. 어느 쪽인지 짐작하지 말고 저장 응답의 `Created:`, `Updated:` 뒤 파일 이름을 slug 로 쓴다.
 - 표·코드블록·파일경로(`path:line`)로 증거 밀도 높게. 추측 금지, 검증된 사실만.
+- 증상과 재현에 드는 예(시각, 날짜, 입력, 결과)는 실제 실패 출력에서 옮긴다. 머리로 만들지 않는다. 적재하기 전에 예마다 그 출력과 대조한다.
 
 ### 4) 적재
 ```

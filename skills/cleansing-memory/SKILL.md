@@ -3,7 +3,7 @@ name: cleansing-memory
 description: "에이전트 메모리 파일(`MEMORY.md`, `CLAUDE.md`, `AGENTS.md`)을 문서화된 기준치 안으로 정리. 중복은 최신본만 남기고, 무손실로 압축하고, 덧붙이지 말고 바꿔 써야 할 정보를 가려냄. 'cleansing-memory'/'메모리 정리'/'MEMORY.md 정리'/'CLAUDE.md 압축'/'AGENTS.md 용량' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # cleansing-memory: 메모리 파일 정리 (중복 최신본화·무손실 압축·replace 판별)
 
@@ -78,6 +78,10 @@ Codex = `AGENTS.md` 32768 B 프로젝트 예산 + 전역 파일 캡 없음.
 ```bash
 wc -lc <파일>   # 줄 수와 바이트를 같이 본다. 문자 수(-m)가 아니라 바이트다
 ```
+```powershell
+[System.IO.File]::ReadAllLines("<절대 경로>").Count; (Get-Item -LiteralPath "<절대 경로>").Length   # 줄 수, 바이트
+```
+- PowerShell 에서 `-split` 한 결과의 `Count` 로 줄을 세지 않는다. 끝 줄바꿈 뒤의 빈 조각까지 세어 하나 많다.
 - `@path` import 를 **4홉까지** 따라가 실제 로드 총량을 본다. 코드 스팬·펜스 안의 `@...` 는 세지 마라.
 - **한도에 여유가 크면 여기서 멈춘다.** 보고만 하고 끝낸다.
 

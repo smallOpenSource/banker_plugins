@@ -3,7 +3,7 @@ name: ultra-interview
 description: "리서치를 선행해 사람에게 묻는 질문을 최소화하면서, 이산 체크리스트로 센 모호성이 3% 이하가 될 때까지 인터뷰를 반복. 공개 정보나 맥락이 답하는 항목은 질문이 아니라 가정으로 제시. 'ultra-interview'/'울트라 인터뷰'/'리서치 선행 인터뷰'/'요구사항 확정' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # ultra-interview: 리서치 선행 인터뷰 (모호성 3% 이하까지)
 
@@ -175,8 +175,8 @@ E 후보에 리서치를 돌린다. **질문 전이다.**
 | # | 가정 | 분류 | URL | 읽은 대목이나 추론 근거 |
 |---|---|---|---|---|
 | 1 | 인증 = OAuth 2.0 authorization code + PKCE | E | https://<공식 문서> | <절 이름과 그 대목> |
-| 2 | 로그 보존 기간 = 소관 규정의 최소치 | E | https://<1차 출처> | <조항, 시행일> |
-| 3 | 로그 삭제 방법 = 같은 규정의 파기 조항 | E | https://<1차 출처> | <다른 조항, 시행일> |
+| 2 | 로그 보존 기간 = 소관 규정의 최소치 | E | https://<규정 A 의 주소> | <조항, 시행일> |
+| 3 | 로그 삭제 방법 = 같은 규정의 파기 조항 | E | https://<규정 A 의 주소> | <다른 조항, 시행일> |
 | 5 | 빌드 타깃 = 이 저장소의 기존 타깃과 동일 | I | - | <파일 경로> |
 ... (E 9건 / I 4건 전문)
 
@@ -187,7 +187,7 @@ E 후보에 리서치를 돌린다. **질문 전이다.**
 모호도 2/15 = 13.3%   (임계값 3%. 항목 15개라 3% 는 미해결 0개를 뜻함)
 ```
 
-- **URL 칸이 분류를 정한다.** `http` 로 시작하는 주소가 없는 줄은 E 가 아니다. 그 쪽을 열어 칸을 채우고, 채우지 못하면 P 로 바꿔 질문으로 옮긴다. 앞줄과 같은 주소여도 주소를 다시 적는다. 보내기 전에 E 줄마다 이 칸을 본다.
+- **URL 칸이 분류를 정한다.** `http` 로 시작하는 주소가 없는 줄은 E 가 아니다. 그 쪽을 열어 칸을 채우고, 채우지 못하면 P 로 바꿔 질문으로 옮긴다. 앞줄과 같은 주소여도 위 2, 3번 줄처럼 주소를 다시 적는다. "위 링크", "같은 조문" 은 주소가 아니다. 보내기 전에 E 줄마다 이 칸이 `http` 로 시작하는지 본다.
 - 질문은 **P 만**. 가정에 질문을 숨기지 마라.
 - 가정은 사용자가 훑고 지나가도 되게 쓴다. 한 줄이 한 사실이어야 훑을 수 있다.
 - 가정을 발췌하지 마라. 훑을 기회를 주는 것이 가정의 목적이므로 전문을 낸다.
@@ -219,7 +219,7 @@ E 후보에 리서치를 돌린다. **질문 전이다.**
 - **전체 항목 수와 미해결 수를 반드시 함께 낸다.** 비율만 내면 사용자가 검산할 수 없고, 검산 불가능한 셈은 스칼라와 다를 게 없다.
 - 항목이 33개 이하였으면 **3% 가 "미해결 0개" 를 뜻한다**는 사실을 함께 적는다.
 - 처음 항목 수와 루프 중 **추가·삭제된 항목의 번호**를 적는다. 분모가 움직였으면 움직인 사실이 보고에 있어야 한다.
-- E 와 I 로 닫은 항목은 최종 보고에도 3단계와 같은 표(URL 칸 포함)로 남긴다. 사용자가 가정을 나중에 뒤집을 수 있어야 한다.
+- E 와 I 로 닫은 항목은 최종 보고에도 3단계와 같은 다섯 칸 표로 남긴다. URL 칸을 근거 칸에 합치지 않고, 줄마다 주소를 적는다. 사용자가 가정을 나중에 뒤집을 수 있어야 한다.
 - 미달로 멈췄으면 **미달로 적는다.** 남은 항목 번호를 그대로 낸다. 가짜 통과 금지.
 - 다른 인터뷰의 점수와 나란히 적을 때는 **런타임 라벨**(OMC / OMX)을 단다.
 

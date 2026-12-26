@@ -609,24 +609,28 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 const LOCK_GONE = 'gone';
 
-// 10초 넘은 잠금은 죽은 쓰기로 보고 치운다. LOCK_GONE: 치웠거나 그사이 풀림, '': 아직 살아 있음, 그 밖: 지우지 못한 오류 코드
-function clearStale(lock) {
+// since(기다리기 시작한 때)에 이미 10초 넘은 잠금은 죽은 쓰기로 보고 치운다. LOCK_GONE: 치웠거나 그사이 풀림, '': 아직 살아 있음,
+// 그 밖: 지우지 못한 오류 코드
+function clearStale(lock, since) {
   let st;
   try { st = fs.lstatSync(lock); } catch { return LOCK_GONE; }
-  if (Date.now() - st.mtimeMs <= 10000) return '';
+  if (since - st.mtimeMs <= 10000) return '';
   try { fs.rmdirSync(lock); return LOCK_GONE; } catch (e) { return e.code === 'ENOENT' ? LOCK_GONE : String(e.code || e); }
 }
 
-// hooks.json 옆의 잠금 폴더. 치우지 못한 낡은 잠금(파일, 비지 않은 폴더, 권한)도 기다림과 횟수 상한을 거친다.
-// 5초 안에 못 얻으면 바꾸지 않고 까닭과 6 으로 끝난다. 끝 메시지는 banker 의 bin/lib/codex-hooks.mjs 와 같다
+// hooks.json 옆의 잠금 폴더. 치우지 못한 낡은 잠금(파일, 비지 않은 폴더, 권한)도 기다림과 5초 상한을 거친다.
+// 5초 안에 못 얻으면 바꾸지 않고 까닭과 6 으로 끝난다. 쉬기가 길어지는 느린 PC 에서도 5초이게 횟수가 아니라 시계로 잰다.
+// 끝 메시지는 banker 의 bin/lib/codex-hooks.mjs 와 같다
 export function withHooksLock(file, fn) {
   const lock = `${file}.lock`;
+  const since = Date.now();
+  const until = performance.now() + 5000;
   let stuck = '';
-  for (let i = 0; ; i++) {
+  for (;;) {
     try { fs.mkdirSync(lock); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      if (i > 200) fail(stuck ? `${file} 의 낡은 잠금 ${lock} 을 지우지 못해 고치지 않았습니다(${stuck}). 다른 banker 나 teamwork 가 돌고 있지 않으면 직접 지우십시오.` : `${file} 의 잠금(${lock})을 얻지 못해 고치지 않았습니다.`);
-      const s = clearStale(lock);
+      if (performance.now() >= until) fail(stuck ? `${file} 의 낡은 잠금 ${lock} 을 지우지 못해 고치지 않았습니다(${stuck}). 다른 banker 나 teamwork 가 돌고 있지 않으면 직접 지우십시오.` : `${file} 의 잠금(${lock})을 얻지 못해 고치지 않았습니다.`);
+      const s = clearStale(lock, since);
       if (s === LOCK_GONE) continue;
       if (s) stuck = s;
       sleep(25);

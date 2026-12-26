@@ -45,9 +45,16 @@ for (const where of ['~/.codex', 'CODEX_HOME']) {
     mkdirSync(own, { recursive: true });
     const made = spawnSync(process.execPath, [join(REPO, 'bin', 'banker.js'), 'setup', '--codex'], { env: { ...env, ...more }, cwd: join(tmp, 'bin'), encoding: 'utf8' }); // Codex 홈이 작업 폴더 안이면 훅 설치를 거절하고 1 로 끝남
     assert.equal(made.status, 0, made.stdout + made.stderr);
-    const out = probe('manifest skills:', more), [skills, prompts, wantSkills, wantPrompts] = (out.match(/\d+/g) || []).map(Number);
+    const out = probe('매니페스트에 없는 설치 이름', more), [skills, wantSkills, prompts, wantPrompts] = (out.match(/\d+/g) || []).map(Number);
     assert.ok(skills > 0 && prompts > 0, out);
     assert.deepEqual([wantSkills, wantPrompts], [skills, prompts], out);
+    assert.equal(out.match(/: 없음$/gm).length, 4, out);
+    // 사용자가 만든 스킬 하나를 더하고 배포본의 것 하나를 지우면 수는 같고 이름만 다름
+    const codex = more.CODEX_HOME ?? join(home, '.codex');
+    mkdirSync(join(codex, 'skills', 'banker-mine'));
+    rmSync(join(codex, 'skills', 'banker-append_wiki'), { recursive: true });
+    const odd = probe('매니페스트에 없는 설치 이름', more);
+    assert.ok(odd.includes(`skills: 설치 ${skills}, 매니페스트 ${skills}\n  매니페스트에 없는 설치 이름: banker-mine\n  빠진 이름: banker-append_wiki\n`), odd);
   });
 }
 

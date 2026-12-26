@@ -3,7 +3,7 @@ name: update-banker
 description: "설치된 banker 를 최신 배포본으로 갱신. 세 채널(Claude Code 플러그인, npm 전역 CLI, Codex)은 따로 드리프트함. npm 전역 CLI 를 먼저 올려 최신 버전과 같을 때만 나머지 채널을 갱신하고, 채널마다 검증. 'update-banker'/'banker 업데이트'/'banker 최신화'/'banker 드리프트' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # update-banker: 설치된 banker 3채널 갱신 (Claude 플러그인·npm 전역 CLI·Codex)
 
@@ -209,11 +209,19 @@ banker gptaku-patch
 ### 3. Codex 채널
 `codex` 가 없으면 스킵이다. 에러가 아니다. **1단계 게이트를 통과하지 않았다면 이 단계에 진입하지 마라.**
 
-`banker setup --codex` 는 sweep-then-copy 라 파괴적이다. 반드시 2단으로 간다.
+`banker setup --codex` 는 sweep-then-copy 라 파괴적이다. 반드시 아래 순서로 간다.
+
+1. 계획만 낸다. 아무것도 바꾸지 않는다.
 
 ```bash
-banker setup --codex --dry-run   # 계획만 출력. 사용자에게 보여주고 확인받는다.
-banker setup --codex             # 확인 후에만
+banker setup --codex --dry-run
+```
+
+2. 지울 것과 복사할 것의 수, 사라질 이름, 그대로 남을 이름을 사용자에게 보이고 실행할지 묻는다. **답을 받기 전에는 3을 하지 않는다. 물을 도구가 없으면 여기서 턴을 끝낸다.** dry-run 에 손실이 없어도 묻는다. 갱신해 달라는 요청만으로는 확인이 아니다. 사용자가 이 실행을 이미 확인했거나 확인 없이 하라고 했으면, 묻지 않고 계획을 보인 뒤 3으로 간다.
+3. 실행한다.
+
+```bash
+banker setup --codex
 ```
 
 - **dry-run 은 `swept N ...` 요약줄을 출력하지 않는다.** 그 줄은 실제 삭제를 세는 카운터에 걸려 있어 dry-run 경로에서는 발화하지 않는다. 개별 `[dry-run] sweep <경로>` 줄만 나온다. `grep -c 'swept'` 로 세려 하지 마라. 0 이 나온다.
@@ -267,15 +275,22 @@ banker --version
 (cd ~ && npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000)
 ```
 
-프로브 3, Codex. **축이 둘이다**(skills, prompts). 각각 설치분과 매니페스트를 대조한다. 스킬만 세면 프롬프트 소실을 못 본다. skills 에는 Codex 전용 스킬과, 스킬로도 깔리는 커맨드가 함께 들어간다. 사용자가 손수 만든 `banker-*` 가 있으면 설치분이 그만큼 많다:
+프로브 3, Codex. **축이 둘이다**(skills, prompts). 각각 설치분과 매니페스트를 대조한다. 스킬만 세면 프롬프트 소실을 못 본다. skills 에는 Codex 전용 스킬과, 스킬로도 깔리는 커맨드가 함께 들어간다. 수만 보지 말고 이름을 대조한다:
 ```bash
 C="${CODEX_HOME:-$HOME/.codex}"
-ls "$C/skills"  2>/dev/null | grep -c '^banker-'    # 설치된 skills
-ls "$C/prompts" 2>/dev/null | grep -c '^banker-'    # 설치된 prompts
 M="$(npm root -g)/@kaydash9999/banker-plugins/codex/manifest.json"
-node -e "const s=require(process.argv[1]).surfaces.filter(x=>x.target!=='claude-only');
-console.log('manifest skills:',s.length);console.log('manifest commands:',s.filter(x=>x.type==='command'&&x.target==='both').length)" "$M"
+node -e "const [,m,c]=process.argv,s=require(m).surfaces.filter(x=>x.target!=='claude-only');
+const names=a=>a.length?a.join(', '):'없음';
+const show=(d,want)=>{let have=[];try{have=require('fs').readdirSync(c+'/'+d).filter(n=>n.startsWith('banker-'))}catch{}
+console.log(d+': 설치 '+have.length+', 매니페스트 '+want.length);
+console.log('  매니페스트에 없는 설치 이름: '+names(have.filter(n=>want.includes(n)===false)));
+console.log('  빠진 이름: '+names(want.filter(n=>have.includes(n)===false)))};
+show('skills',s.map(x=>'banker-'+(x.codexName||x.name)));
+show('prompts',s.filter(x=>x.type==='command'&&x.target==='both').map(x=>'banker-'+x.name+'.md'))" "$M" "$C"
 ```
+
+- `매니페스트에 없는 설치 이름`: 갱신 뒤에도 남으면 사용자가 손수 만든 `banker-*` 다. 지우지 않고 이름을 보고한다.
+- `빠진 이름`: 갱신 뒤에도 있으면 그 축은 전진이 아니다. 이름을 그대로 보고한다.
 
 보조로 `banker doctor` 가 디스크 카운트와 매니페스트 카운트를 나란히 찍어준다. **다만 프롬프트 카운트가 없어 프로브 3 을 대체하지 못한다.** 스킬 축의 교차 확인용으로만 쓴다.
 
@@ -300,7 +315,7 @@ Codex 플러그인  : 0.6.0 -> 0.7.0             전진
 humanize-korean : user, local -> 없음        지움 (project 1곳은 명령만 안내)
 ```
 
-- **Codex 는 skills 와 prompts 를 반드시 두 줄로 적는다.** 한 줄로 뭉개면 프롬프트 소실이 보고에서 사라진다.
+- **Codex 는 skills 와 prompts 를 반드시 두 줄로 적는다.** 한 줄로 뭉개면 프롬프트 소실이 보고에서 사라진다. 수는 갱신 전후에 프로브 3 이 찍은 값을 그대로 옮기고, 빼거나 더해 다시 계산하지 않는다. 매니페스트에 없는 설치 이름은 괄호에 적는다(예: `90 -> 91 (매니페스트 90, 그 밖 banker-mine)`).
 - 스킵한 채널은 "스킵(런타임 없음)" 또는 "스킵(플러그인 미설치)" 으로 적는다. 성공으로도 실패로도 적지 마라.
 - 전진하지 않은 채널이 있으면 그대로 적는다. 가짜 성공 금지.
 - Claude 채널이 재시작 전이면 "재시작 대기" 로 적는다.

@@ -3,7 +3,7 @@ name: summary-wiki
 description: "지금까지 쌓인 위키 페이지 전부를 `docs/` 아래 단일 파일로 개조식 요약. 사용자가 아는 지식과 위키 내용의 차이를 찾는 동기화 검토용. 읽기 전용이며, 낡은 목록을 줄 수 있는 `wiki_list` 대신 파일을 직접 열거함. 'summary-wiki'/'위키 요약'/'위키 지식 동기화'/'위키 digest' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # summary-wiki: 위키 전량을 docs/ 단일 파일로 개조식 요약 (sync 검토용)
 
@@ -222,6 +222,7 @@ docs/wiki-digest.md
 - **절 헤더의 제목은 프론트매터 `title:` 값 그대로.** 번역하거나 다듬지 마라. 원본과 문자열이 같아야 사용자가 대조할 수 있다.
 - 헤더 바로 아래 한 줄에 **슬러그와 파일 경로.** 그 절의 출처는 이걸로 끝이다.
 - 항목은 **그 페이지에서 실제로 알 수 있는 것**만. 다른 페이지에서 안 사실은 섞지 않고, 관련 페이지는 풀이 없이 슬러그만 적는다. 목차를 옮기는 게 아니다. "설정 방법을 설명함" 은 항목이 아니다. 그런 항목만 늘어놓은 digest 는 훑어도 아는 것과 모르는 것이 갈리지 않아 목적을 달성하지 못한다.
+- 나쁜 예: 옛 판 페이지의 절에 `운영 DB PostgreSQL 12.4 (구 기록, db-version 으로 대체)`. 그 페이지에 없는 "대체됨", "낡음", "최신" 같은 판단은 붙이지 않는다. 낡아 보이는 페이지는 digest 가 아니라 답에 적는다.
 - 페이지 순서는 열거 순서(사전순) 그대로. **중요도로 재정렬하지 마라.** 재정렬은 판단이고, 판단은 사용자 몫이다.
 - 헤더의 메타(대상·페이지 수·열거 방식·생성일)를 **지우지 마라.** 이 digest 가 무엇을 근거로 완전하다고 주장하는지가 거기 있다.
 - 생성일은 `date +%F` 로 찍는다. 추측 금지.
@@ -241,6 +242,10 @@ grep -c '^## ' docs/wiki-digest.md       # digest 절 수
 ```
 다르면 digest 는 미완성이다. 차액을 찾아 채우기 전까지 보고하지 마라.
 
+이어서 `wiki_lint` 를 돌려(경로는 위 "최대 함정" 절) 그 페이지 수를 열거 수와 견준다. `--pages` 나 `--dir` 를 줬으면 하지 않는다.
+- 열거보다 많으면 열거에서 빠진 페이지가 있다. 0단계부터 다시 한다.
+- 열거보다 적으면 `wiki_lint` 가 프론트매터를 읽지 못해 세지 않은 페이지가 있다. digest 에는 그대로 두고 그 수를 보고한다.
+
 **사실 대조.** 절마다 항목의 숫자(판, 날짜, 값)를 그 절의 출처 파일에서 찾아, 없는 것을 찍는다. 그대로 복사해 저장소 맨 위에서 돌린다(bash, zsh, PowerShell 같음. `--out` 을 줬으면 끝의 경로만 바꿈).
 ```bash
 node -e 'const fs=require(`fs`);const nums=s=>(s.replace(/(\d),(?=\d{3})/g,`$1`).replace(/:00\b/g,``).match(/\d+(?:\.\d+)*/g)||[]).map(x=>x.replace(/^0+(?=\d)/,``));let n=0,bad=0;for(const s of fs.readFileSync(process.argv[1],`utf8`).split(/^## /m).slice(1)){n++;const p=(s.match(/\x60([^\x60]+\.md)\x60/)||[])[1];const have=new Set(p?nums(fs.readFileSync(p,`utf8`)):[]);const miss=[...new Set(nums(s.split(/\r?\n/).filter(l=>/^\s*[-*] /.test(l)).join(`\n`)))].filter(x=>!have.has(x));if(!p||miss.length){bad++;console.log(p||`no source path: section ${n}`,miss.join(` `))}}console.log(`sections=${n} to-check=${bad}`)' docs/wiki-digest.md
@@ -258,7 +263,7 @@ echo "$PAGES" | xargs cksum | cksum      # 0단계 값과 동일해야 한다
 - 예약파일 3종이 절로 섞여 들어가지 않았는가.
 - 절 헤더 제목이 **원본 `title:` 과 문자열이 같은가.** 파일명에서 복원한 제목이 하나라도 있으면 틀렸다.
 - 모든 절에 슬러그와 파일 경로가 붙었는가.
-- 사실 대조가 찍은 숫자를 모두 처리했는가. 이름과 말도 **그 절의 원본 파일에 있는가.** 없으면 지운다.
+- 사실 대조가 찍은 숫자를 모두 처리했는가. 이름과 말, "대체됨", "낡음" 같은 판단도 **그 절의 원본 파일에 있는가.** 없으면 지운다.
 - `[[...|...]]` piped 링크가 0인가.
 - 서술형 종결(`-다`·`-습니다`)이 항목에 남지 않았는가. 마침표 방식이 문서 전체에서 일관된가.
 - 3단 이상 중첩이 없는가.

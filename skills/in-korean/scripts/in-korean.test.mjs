@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
 import { pwshEnv } from '../../../scripts/test-fixtures/pwsh-env.mjs';
+import { LIVE_LOCKS, withSlowPauses } from '../../../scripts/test-fixtures/slow-pause.mjs';
 import { CHECK_FILE, CHECKS, checkOf, checkSource, defaults, liveNode, EVENTS, hookEntry, hookJson, hookState, main, MARK, parseArgs, pathWhy, revOf, shellCommand, TEXT, TEXT_EVENTS, withHooks } from './in-korean.mjs';
 import { serialize } from './settings-json.mjs';
 
@@ -188,6 +189,23 @@ test('Codex: a stale lock is cleared, a live one makes on give up without change
   assert.match(busy.message, /잠금/);
   assert.equal(read(hooks), before);
   rmSync(`${hooks}.lock`, { recursive: true });
+});
+
+// A PC whose 25 ms rests take far longer: the wait still ends at 5 seconds and the lock another run holds stays.
+test('Codex: a live lock stays and on gives up at 5 seconds even when every rest is slow', () => {
+  for (const { name, age, wallMs } of LIVE_LOCKS) {
+    const { o, hooks } = place({ claude: false });
+    const lock = `${hooks}.lock`;
+    mkdirSync(lock);
+    const at = new Date(Date.now() - age);
+    utimesSync(lock, at, at);
+    const r = withSlowPauses(500, () => main(['on', '--runtime', 'codex'], o), wallMs);
+    assert.equal(r.error, undefined, name);
+    assert.equal(r.value.code, 1, name);
+    assert.match(r.value.message, /의 잠금\(.*hooks\.json\.lock\)을 얻지 못함/, name);
+    assert.equal(r.waited, 5000, name);
+    assert.ok(existsSync(lock) && !existsSync(hooks), `${name}: the lock stays and nothing is written`);
+  }
 });
 
 test('withHooks removes the hooks object it made but keeps one that was there', () => {

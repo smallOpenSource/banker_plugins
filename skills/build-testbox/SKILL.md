@@ -3,7 +3,7 @@ name: build-testbox
 description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 시험용 브라우저 행렬(Playwright Chromium 과 WebKit, 데스크톱과 모바일 기기 에뮬레이션)과 배포 시험용 컨테이너 OS(Rocky Linux 8, 9)를 병렬로 실행. run 은 내려받지 않고 못 돈 칸은 unverified 와 사유로 끝남. 받기는 확인 뒤 setup --yes 로만. 'build-testbox'/'테스트박스 구성'/'멀티 OS 브라우저 시험'/'컨테이너 OS 시험'/'사파리 크롬 모바일 시험' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # build-testbox: 브라우저 행렬과 컨테이너 OS 를 병렬로 돌리는 시험 환경
 
@@ -80,6 +80,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 3. 결과를 보고한다. 보고의 첫 줄은 `run` 요약의 첫 줄(`pass <n>, fail <n>, unverified <n>`)을 그대로 옮긴 것이다. 그 아래에 못 돈 칸을 하나씩 사유와 함께 적는다
 4. 받으면 돌 수 있는 칸이 있으면(`needs-image`, `needs-browser`) 같은 보고에 `setup` 계획을 보이고 확인을 받는다(아래 "setup 확인 절차")
    - Rocky 8, RHEL 8 계열(EL8) 호스트의 webkit 칸은 `needs-browser` 여도 webkit 을 받으면 돈다고 말하지 않는다. Playwright 공식 이미지(약 2GB, `setup --playwright-image`)와 `run --browser-in-container` 가 필요하다고 알리고, 그 크기를 합계에 넣는다. 호스트 판은 `detect` 첫 줄에 나온다
+   - `timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다. 받으면 돈다는 근거가 없다. 아래 "칸 상태와 사유" 의 안내를 적는다
    - 받았으면 2와 같은 인자로(EL8 의 webkit 칸은 `--browser-in-container` 를 더해) `run` 을 다시 돌리고 3부터 다시 한다
    - 사용자가 받지 않기로 하면 그 칸은 `unverified` 로 끝난다. 마지막 보고의 첫 줄도 3과 같다
 
@@ -137,7 +138,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | `unverified` | `host-deps` | 브라우저 실행에 필요한 OS 라이브러리 없음(Rocky 8 의 WebKit 등). `--browser-in-container` |
 | `unverified` | `launch-failed` | 그 밖의 실행 실패. 로그 확인 |
 | `unverified` | `unknown-device` | 이 Playwright 판에 없는 기기 이름 |
-| `unverified` | `timeout` | 시간 초과 |
+| `unverified` | `timeout` | 시간 초과. 빌드나 이미지가 없는 것이 아니므로 받아도 풀리지 않음. `--timeout` 을 늘려 다시 돌리고 로그 확인 |
 | `unverified` | `sandbox` | 엔진이나 브라우저의 권한 오류(Codex 샌드박스, 소켓 권한). 승인 뒤 다시 |
 
 - `--url` 이 없으면 브라우저 칸은 만들지 않고 요약에 "브라우저 묶음 요청 안 됨" 한 줄을 쓴다(판정에 넣지 않음). `--os none` 도 같은 꼴

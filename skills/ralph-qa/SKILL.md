@@ -3,7 +3,7 @@ name: ralph-qa
 description: "작업 결과를 자기 채점하지 않도록 독립 검증과 개선을 반복. 세션 모델로 독립 검토 에이전트를 3개 이상 띄워 정족수 판정이 `APPROVE` 가 될 때까지 검토. 외부 좌석은 `--codex`, `--gemini`, `--opencode` 를 줄 때만 앉고, 그 CLI 에서 가장 뛰어난 모델이 분명하지 않으면 선택지로 물음. 'ralph-qa'/'교차검증'/'다른 LLM으로 검증'/'독립 QA' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # ralph-qa — 독립 검증 루프 (백본 + 좌석)
 
@@ -37,8 +37,21 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
    | `backbone#2` | 적대적 반증 | 같은 것과 9분류 관점 |
    | `backbone-si#3`(출처-독립) | 수용 기준 | 요청 문장 그대로, `<d>/raw.md`, `<d>/unsent.md`, 기준 파일의 경로. 저자가 쓴 글은 주지 않고, `<d>` 의 다른 파일(`short.md` 등)은 읽지 말라고 적음(워크플로 1단계) |
 
-4. `APPROVE` 가 아니면 고치고 `<d>` 를 `cleanup` 으로 지운 뒤 1번부터 다시 한다. 좌석 구성은 그대로 둔다. 앞 반복의 지적은 그 좌석이 낸 답의 원문만 그 좌석에 준다.
-5. `cleanup` 을 부르고 보고 계약의 "외부 0" 꼴로 보고한다.
+4. `APPROVE` 가 아니면 고치고 `<d>` 를 `cleanup` 으로 지운 뒤 1번부터 다시 한다. 앞에서 `APPROVE` 를 낸 좌석까지 같은 좌석 모두에게 다시 판정받는다. 앞 반복의 지적은 그 좌석이 낸 답의 원문만 그 좌석에 준다.
+5. `cleanup` 을 부르고 아래 틀로 보고를 시작한다. 값만 이번 실행의 것으로 바꾸고 줄은 모두 남긴다. 설명은 틀 뒤에 쓰고, 산문이 틀을 대신하지 않는다. `--gates` 를 줬으면 `게이트:` 줄 자리에 보고 계약의 "게이트 블록" 을 넣는다. `판정:` 줄은 `ITERATE` 와 `INCONCLUSIVE` 로 끝나도 적는다.
+
+   ```
+   프로브(관측): 미실행 (외부 플래그 없음)
+   선택(관측): 없음
+   좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag) — authorFamily=claude(runtime)
+               반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}
+               반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}
+   외부 전송(선언): 없음
+   백본(선언): type=Plan · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상")
+   독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜
+   게이트: 선언 없음(<까닭>)
+   판정: APPROVE(모델축 미커버 — 저자 요청) — 내부 3/3, 외부 0, 미해소 blocker 0, ERROR 0, 좌석 상실 0
+   ```
 
 ## 독립성 3축
 
@@ -480,22 +493,7 @@ Codex 에서 역할을 지정했다면 백본 줄에 `type=<역할> · model=<�
                 외부 플래그를 빼고 우회하면 그 사실을 보고에 남긴다
 ```
 
-**외부 0** (플래그 없는 기본 실행의 꼴):
-
-```
-프로브(관측): 미실행 (외부 플래그 없음)
-선택(관측): 없음
-좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag) — authorFamily=claude(runtime)
-            반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}
-            반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}
-외부 전송(선언): 없음
-백본(선언): type=Plan · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상")
-독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜
-게이트: 선언 없음(<까닭>)
-판정: APPROVE(모델축 미커버 — 저자 요청) — 내부 3/3, 외부 0, 미해소 blocker 0, ERROR 0, 좌석 상실 0
-```
-
-외부 0 의 사유에 따라 좌석 줄과 판정 줄이 다르다:
+**외부 0** 의 틀은 "기본 실행 순서" 5번에 있다. 사유에 따라 좌석 줄과 판정 줄이 다르다:
 
 | 외부 0 사유 | 좌석 줄 | 판정 줄 |
 |---|---|---|

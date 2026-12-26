@@ -4,7 +4,7 @@ description: "Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자�
 argument-hint: "[<주제>] [--dir <영상 폴더>]"
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # video-build-guide: 바깥 AI 서비스로 만드는 영상
 
@@ -74,7 +74,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ### 2. 시나리오
 
-[scenario.md](references/scenario.md) 를 읽고 조각 표를 쓴다. 조각마다 역할, 초, 구도, 카메라 움직임 하나, 동작 하나, 소리, 화면 글자를 적는다. 표는 영상 폴더의 `scenario.md` 에 남긴다. 사용자에게 보이고 확인을 받은 뒤에 글을 쓴다.
+[scenario.md](references/scenario.md) 를 읽고 조각 표를 쓴다. 조각마다 역할, 초, 구도, 카메라 움직임 하나, 동작 하나, 소리, 화면 글자를 적는다. 표를 먼저 영상 폴더의 `scenario.md` 에 저장하고, 저장한 표를 사용자에게 보인다(폴더가 없으면 `init` 부터). 고칠 점이 나오면 파일을 고쳐 다시 보인다. 확인을 받은 뒤에 글을 쓴다.
 
 ### 3. 보낼 내용
 

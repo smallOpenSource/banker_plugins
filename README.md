@@ -341,7 +341,7 @@ banker uninstall        # 제거
 | `setup-stitch` | `claude mcp add stitch` | `codex mcp add stitch` |
 | `setup-hud` | `statusLine`(바뀔 때 `settings.json` 백업) + `hud/omc-hud-custom.mjs`, `hud/omc-hud.mjs`, `.omc/hud-config.json`(바뀐 파일은 `.backup.<시각>` 백업) + payload-mon 켜기. 옛 판이 넣은 갱신 안내 블록은 `off` 로 원복 | 대상이 Codex 면 `~/.codex/config.toml` 의 `[tui] status_line` 이 없을 때만 OMX 프리셋으로 넣고 `# banker:status-line` 표시(`config.toml.banker-hud.bak` 백업). OMX 나 사용자가 둔 줄은 그대로, `off` 는 banker 줄만 뺌. Claude Code 쪽을 고르면 왼쪽과 같음 |
 | `setup-pwsh` | `env.CLAUDE_CODE_GIT_BASH_PATH` (병합) | — (네이티브 셸, 배선 불필요) |
-| `setup-harness-factory` | `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (env 영속) | — |
+| `setup-harness-factory` | 기본은 미변경. 사용자가 Agent Teams 를 원할 때만 `env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` = `"1"` (병합) | — |
 | `smart-compact` | `statusLine.command` 래핑 + `UserPromptSubmit` 맨 뒤에 훅 묶음 1개 + `banker-smart-compact/`(래퍼와 훅의 사본, 임계값, 세션 상태). 처음 `on` 직전의 `settings.json` 은 `.smart-compact-prev.json` 에 백업, 멱등. `off` 는 이 훅과 래핑만 되돌리고 둘 다 지움(그 뒤 사용자가 바꾼 설정은 그대로) | `hooks.json` 의 `UserPromptSubmit` 맨 뒤에 훅 묶음 1개 + `smart-compact.json`(임계값), `smart-compact-state.json`(세션 상태). 훅 사본 `hooks-custom/banker-smart-compact-gate.mjs`. `hooks.json` 을 바꿀 때마다 직전 내용을 `hooks.json.smart-compact.bak` 에 백업, 멱등. `off` 는 이 훅과 사본, 설정만 지움. 새 훅은 `/hooks` 에서 신뢰해야 돎 |
 | `payload-mon` | `hud/omc-hud-custom.mjs` 에 표시 블록 1개 삽입(`.payload-mon.bak` 백업·멱등·`node --check` 검증) + 래퍼 옆 `hud/payload-mon/` 에 모듈 사본 (`off` 로 원복) | — (Codex에서 실행해도 Claude Code HUD 만 다룸) |
 | `tone-compact` | `rules/banker-tone-compact.md` 생성 (`off` 로 삭제) | `AGENTS.md`(내용이 있는 `AGENTS.override.md` 우선) 끝에 `USER:OMX:POLICY` 로 감싼 블록 1개(`.tone-compact.bak` 백업·멱등, `off` 로 원복) |
@@ -613,7 +613,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 |---|---|---|---|
 | 프레임워크 | oh-my-claudecode(OMC)·oh-my-codex(OMX), by [Yeachan-Heo](https://github.com/Yeachan-Heo) | MIT | `all-in-one`·`ultra-chain`·`ultra-init`·`visual-ralph`·`/banker:front-qa`·`setup-omc`·`ultraqa`(OMX ultraqa 를 본뜸, `skills/ultraqa/NOTICE.md`) |
 | 플러그인 | insane-search (© fivetaku, [fivetaku/gptaku_plugins](https://github.com/fivetaku/gptaku_plugins)) | MIT | `setup-insane-search` |
-| 팀 아키텍처 팩토리 | revfactory/harness (© Minho Hwang, [revfactory/harness](https://github.com/revfactory/harness)) · Codex 포트 SaehwanPark/meta-harness | Apache-2.0 | `setup-harness-factory`(설치·구성만 안내) |
+| 팀 아키텍처 팩토리 | revfactory/harness (© robin, [revfactory/harness](https://github.com/revfactory/harness)) · Codex 포트 SaehwanPark/meta-harness | Apache-2.0 | `setup-harness-factory`(설치·구성만 안내) |
 | 데이터셋(실행할 때 받음. 한국판 3,000명은 포함) | [NVIDIA Nemotron-Personas](https://huggingface.co/nvidia) 국가판 13개 | CC BY 4.0 | `setup-persona-feedback`·`persona-feedback-ui` |
 | 데이터셋(선택, 실행할 때 받음) | [Barcenas-Personas-Mexico](https://huggingface.co/datasets/Danielbrdz/Barcenas-Personas-Mexico) | CC BY-SA 4.0 | `setup-persona-feedback`·`persona-feedback-ui` |
 | 데이터셋(선택, 실행할 때 받음) | [spain-reference-personas-frontier](https://huggingface.co/datasets/apol/spain-reference-personas-frontier) | CC BY 4.0 | `setup-persona-feedback`·`persona-feedback-ui` |
