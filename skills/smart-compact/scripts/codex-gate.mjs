@@ -144,10 +144,12 @@ function usageIn(info) {
 export const percent = (u) => Math.round((u.used * 100) / u.window);
 
 export function nudge(pct, threshold) {
-  return `smart-compact: 컨텍스트 사용률 ${pct}% (임계 ${threshold}%). 이번 응답에서 위생 체인을 실행한다: `
-    + "$banker-append_wiki, 그다음 한 줄 안내(다음 메시지가 resume 프롬프트이고 그 뒤 /copy, /compact, 붙여 넣기 순서), "
-    + "마지막으로 $banker-ready-compact. banker 를 Codex 플러그인으로 설치했으면 $banker:append_wiki, $banker:ready-compact 다. "
-    + "/copy, /compact, 붙여 넣기는 사용자가 한다.";
+  return `smart-compact: 컨텍스트 사용률 ${pct}% (임계 ${threshold}%). 이번 응답에서 위생 체인을 차례로 실행한다. `
+    + "(1) $banker-append_wiki 로 이번 작업의 비자명한 지식을 위키에 적재한다. "
+    + "사용자가 이번 대화에서 정한 규칙과 결정은 메모리에 적었어도 위키에 적재한다. "
+    + "(2) 다음 안내 한 줄을 그대로 쓴다: \"다음 메시지가 이어갈 프롬프트입니다. /copy, /compact, 붙여 넣기를 차례로 직접 해 주세요.\" "
+    + "(3) $banker-ready-compact 를 실행한다. 마지막 메시지는 그 프롬프트뿐이고, 뒤에 아무것도 붙이지 않는다. "
+    + "banker 를 Codex 플러그인으로 설치했으면 $banker:append_wiki, $banker:ready-compact 다.";
 }
 
 const text = (o, key) => (o && typeof o[key] === "string" ? o[key] : "");

@@ -19,7 +19,7 @@
  *   wbs-gen/scripts: wg-dates.mjs, wg-plan.mjs, wg-html.mjs           -> progress-mon/scripts (WBS plan layout and Gantt grid for the WBS tab)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> presentation-graphic-gen/scripts (seat consensus loop; tests at the source)
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> never-public/scripts (Codex config.toml line edits)
- *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts   (JSON settings read, atomic write, backup)
+ *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts, smart-compact/scripts (JSON settings read, atomic write, backup)
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
@@ -37,7 +37,8 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const REMOVERS = [
   'build-testbox', 'git-init', 'in-korean', 'init-dir', 'make-evidence', 'never-public', 'omc-patch', 'payload-mon',
-  'persona-feedback-ui', 'presentation-graphic-gen', 'remains', 'setup-hud', 'theme-selection', 'tune-tmux',
+  'persona-feedback-ui', 'presentation-graphic-gen', 'remains', 'setup-hud', 'smart-compact', 'theme-selection',
+  'tune-tmux',
 ];
 const MIRRORS = [
   { from: '3d-intro-build/references', to: '3d-intro-setup/references', files: ['azure-adapter.mjs', 'video-pool.mjs'] },
@@ -58,6 +59,7 @@ const MIRRORS = [
   { from: 'humanizer/scripts', to: 'presentation-graphic-gen/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'setup-bypass-permissions/scripts', to: 'never-public/scripts', files: ['codex-config.mjs'] },
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
+  { from: 'never-public/scripts', to: 'smart-compact/scripts', files: ['settings-json.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },

@@ -81,6 +81,8 @@ test("the hook speaks once per session at the threshold and again after the use 
   assert.match(r.text, /컨텍스트 사용률 50% \(임계 50%\)/);
   assert.match(r.text, /\$banker-append_wiki/);
   assert.match(r.text, /\$banker-ready-compact/);
+  assert.match(r.text, /메모리에 적었어도 위키에/);
+  assert.match(r.text, /"다음 메시지가 이어갈 프롬프트입니다\. \/copy, \/compact, 붙여 넣기를/);
   state = r.state;
   assert.equal(decide(high, cfg, state).text, "", "said once while the use stays high");
   assert.equal(decide(low, cfg, state).text, "", "below the threshold: silent");
