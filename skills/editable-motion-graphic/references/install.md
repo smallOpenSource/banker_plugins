@@ -13,6 +13,18 @@
 화면이 모두 PNG 면 Blender, Python, ffmpeg 만 있으면 된다.
 공식 내려받기 주소: Blender 는 `blender.org/download` 와 `download.blender.org/release`(지난 판), ffmpeg 는 `ffmpeg.org/download.html`.
 
+## 돌려 본 PC
+
+| PC | Blender | Python | ffmpeg | Node |
+|---|---|---|---|---|
+| Linux x64(Rocky Linux 8) | 4.5.18, 5.2.6, 5.3.1 | 3.11, 3.12, 3.13, 3.14, 3.15 | 4.4.9, 8.1.3 | 22.21.0, 24.5.0, 26.13.0 |
+| Windows x64(Windows 10) | 4.5.18, 5.2.6, 5.3.1 | 3.11, 3.15 | 6.1.1, 9.1 | 24.19.0, 26.13.0 |
+| macOS x64(그래픽 장치가 없는 가상 Intel Mac) | 4.5.18 | 3.11, 3.15 | 6.1.1, 9.1 | 22.23.3, 26.13.0 |
+
+- Windows 와 macOS 의 ffmpeg 6.1.1 과 Node 26.13.0 은 Blender 와 브라우저를 뺀 시험으로 봤다. 합성과 투명 영상 만들기는 들어 있다.
+- 결과의 재생은 세 PC 모두 Playwright 의 Chromium 과 Firefox 로 봤다. Windows 의 Edge 와 macOS 의 Safari 에서는 아직 시험하지 않았다.
+- 가상 Mac 에서는 Blender 가 그래픽 장치를 찾지 않게 한 시험용 설정으로 돌렸다. 그래픽 장치(Metal)가 있는 실제 Mac 에서는 아직 시험하지 않았고 렌더 시간도 재지 않았다. 실제 Mac 에서는 `doctor --smoke` 가 종료 0 인지 먼저 본다.
+
 ## Windows
 
 관리자 권한 없이 된다.
@@ -33,6 +45,7 @@ Intel Mac 의 절이다. Blender 5.0 부터는 Intel Mac 용이 나오지 않으
 3. Python 은 `setup-python` 스킬, Node 는 `motion-graphic-setup` 스킬의 1절로 설치한다.
 4. "HyperFrames" 절로 간다.
 
+- 실제 Mac 에서는 아직 시험하지 않았다. 시험한 Mac 은 아래 "돌려 본 PC" 에 있다.
 - Apple Silicon 은 SKILL.md 의 "지원 범위" 를 본다.
 
 ## Linux

@@ -1418,6 +1418,10 @@ class Cli(unittest.TestCase):
             self.assertIn(", ".join(emg_tools.BLENDERS), text)
             self.assertIn("Python 3.11 부터 3.15", text)
         self.assertRegex(section(install, "macOS"), r"blender-4\.5\.\d+-macos-x64\.dmg")
+        ran = re.findall(r"(?m)^\| (\w+) x64.*?\| ([\d., ]+) \|", section(install, "돌려 본 PC"))
+        self.assertEqual([pc for pc, _ in ran], ["Linux", "Windows", "macOS"])
+        series = {v.rpartition(".")[0] for _, line in ran for v in line.split(", ")}
+        self.assertEqual(series, set(emg_tools.BLENDERS))
         self.assertNotRegex(install, "winget|brew")
 
     def test_skill_stops_and_reports(self):

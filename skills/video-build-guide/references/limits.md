@@ -44,3 +44,8 @@
 | OS | Node | ffmpeg | 작업 페이지의 브라우저 |
 |---|---|---|---|
 | Linux | 16.7.0, 18.20.8, 20.20.2, 22.21.0, 22.23.2, 24.5.0, 24.13.1 | 4.4.9, 7.0.2, 7.1.6, 8.1.3 | Chromium, Firefox |
+| Windows | 16.7.0, 22.9.0, 24.13.0, 24.13.1, 24.19.0, 26.13.0 | 6.1.1, 9.1 | Chromium, Firefox |
+| macOS | 22.23.3 | 6.1.1, 9.1 | Chromium, Firefox |
+
+- Windows 는 Windows 10 에서, macOS 는 가상 Intel Mac 에서 돌렸다.
+- 실제 Mac, Apple Silicon Mac, macOS 의 Safari, Windows 의 Edge 에서는 아직 시험하지 않았다.

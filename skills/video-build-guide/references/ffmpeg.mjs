@@ -27,7 +27,7 @@ const install = (platform, apple) => `ffmpeg 를 설치하고 다시 돌림. ${h
 const installText = (platform, apple) => `글자 기능이 든 ffmpeg 를 설치하고 다시 돌림. ${howOf(platform, apple).text}. FFMPEG_PATH 를 주었으면 그 파일로 바꾸거나 비움. 글자가 없어도 되면 edits.json 의 text 를 뺌`;
 
 const APPLE = /Apple/;
-/** 돌려 본 기기. macOS arm64 는 GitHub Actions 의 macos-latest 에서 돌림. 거기서 통과하지 못하면 뺌. */
+/** 영상 명령을 막지 않는 기기. 앞의 셋은 돌려 봄. macOS arm64 는 아직 시험하지 않음. GitHub Actions 에서 돌려 통과하지 못하면 뺌. */
 const DEVICES = ['win32 x64', 'linux x64', 'darwin x64', 'darwin arm64'];
 /** 목록에 없는 기기의 영상 명령을 막을지('stop'), 알리고 이어 갈지('note'). */
 const OTHERS = 'stop';

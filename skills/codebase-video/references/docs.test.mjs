@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { COMMANDS } from './cbv.mjs';
 import { ENV_NAME } from './common.mjs';
+import { verdict } from './find-blender.mjs';
 import { HERE } from './test-kit.test.mjs';
 
 const NAMES = fs.readdirSync(HERE).filter((n) => n.endsWith('.md'));
@@ -92,6 +93,14 @@ test('지원 범위: 돌려 보지 않았다는 말과 돌려 보지 않은 설�
   assert.match(section(SKILL, '전제'), /Windows x64, Intel Mac, Linux x64/);
   assert.match(section(SKILL, '실행 환경 매핑'), /`<V>`.*작업 폴더 안/);
   assert.match(section(SKILL, '1단계'), /끝 코드 2 .*파일이나 권한/);
+});
+
+test('돌려 본 PC: 지원하는 세 OS 가 모두 있고, 블렌더의 판은 돌려 본 계열이고 빠진 계열이 없음', () => {
+  const rows = section(DOCS['limits.md'], '돌려 본 PC').split('\n').filter((l) => /^\| \w+ x64/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+  assert.deepEqual(rows.map((r) => r[1].split(' ')[0]), ['Linux', 'Windows', 'macOS']);
+  const series = rows.flatMap((r) => r[2].split(', '));
+  for (const v of series) assert.equal(verdict(v), 'tested', v);
+  assert.deepEqual([...new Set(series.map((v) => v.split('.').slice(0, 2).join('.')))].sort(), ['4.5', '5.2', '5.3']);
 });
 
 // 2026-12-25 사용자 결정: 블렌더의 파이썬 기능을 부르는 파일만 GPL-3.0-or-later, 나머지는 저장소와 같은 MIT
