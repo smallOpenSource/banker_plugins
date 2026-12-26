@@ -1,0 +1,16 @@
+{
+  "size": [240, 150],
+  "fps": 4,
+  "length": 0.5,
+  "samples": { "motion": 8, "still": 8 },
+  "stillScale": 1,
+  "params": {
+    "ball": "#f2b33d",
+    "blue": "#2f6fde",
+    "red": "#e2574c"
+  },
+  "screens": {
+    "main": { "src": "screens/main/index.html", "size": [160, 100], "start": 0 }
+  },
+  "alt": "자가 점검"
+}

@@ -1,0 +1,17 @@
+{
+  "size": [1440, 900],
+  "fps": 30,
+  "length": 4.5,
+  "params": {
+    "ball": "#f2b33d",
+    "box": "#2f6fde",
+    "ring": "#e2574c",
+    "frame": "#e9edf3",
+    "enter": 0.8,
+    "hop": 3.4
+  },
+  "screens": {
+    "main": { "src": "screens/main/index.html", "size": [1280, 800], "start": 0.6 }
+  },
+  "alt": "공, 상자, 고리 옆에 요일별 막대 차트를 보여 주는 화면이 서 있는 그림"
+}

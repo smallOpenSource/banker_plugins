@@ -68,6 +68,7 @@
 | skills/deep-init |  |  |  |  |  |
 | skills/deep-research |  |  |  |  |  |
 | skills/docs-setup |  |  |  |  |  |
+| skills/editable-motion-graphic |  |  |  |  |  |
 | skills/git-init |  |  |  |  |  |
 | skills/humanizer |  |  |  |  |  |
 | skills/in-korean |  |  |  |  |  |

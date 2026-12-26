@@ -62,8 +62,12 @@ test("dnf 로 ffmpeg 를 까는 줄 앞에서 powertools 나 crb 를 켬", () =>
 
 test("브라우저 라이브러리를 까는 줄에 fontconfig 와 한글 글꼴이 있음", () => {
   const lines = UNITS.flatMap(({ file, text }) => installs(text).filter(({ line }) => names(line).some((n) => /^(?:nss|libnss3|mesa-libgbm|libgbm1)$/.test(n))).map(({ line }) => ({ file, text: line })));
-  assert.deepEqual([...new Set(lines.map(({ file }) => file))].sort(), ["skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]);
-  assert.deepEqual(lines.filter(({ text }) => !names(text).includes("fontconfig") || !/\b(?:google-noto-sans-cjk-ttc-fonts|fonts-noto-cjk)\b/.test(text)).map(where), []);
+  // 예외 하나: 이 스킬은 글꼴 파일을 싣지 않은 화면을 막고, 글꼴이 0개인 PC 에서는 빈 글자 대신 종료 2 로 멈춘다.
+  // 빈 Rocky 8 에서 DejaVu 글꼴 하나만 깔고 한글까지 나오는 것을 그림으로 보았다(2026-12-26).
+  const carriesFonts = "skills/editable-motion-graphic/references/install.md";
+  assert.deepEqual([...new Set(lines.map(({ file }) => file))].sort(), [carriesFonts, "skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]);
+  assert.deepEqual(lines.filter(({ file, text }) => file === carriesFonts && !/\b(?:dejavu-sans-fonts|fonts-dejavu-core)\b/.test(text)).map(where), []);
+  assert.deepEqual(lines.filter(({ file }) => file !== carriesFonts).filter(({ text }) => !names(text).includes("fontconfig") || !/\b(?:google-noto-sans-cjk-ttc-fonts|fonts-noto-cjk)\b/.test(text)).map(where), []);
 });
 
 test("headless shell 을 마련하는 두 스킬의 검증 절이 Linux 의 한글 글꼴을 봄", () => {

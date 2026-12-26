@@ -1,0 +1,119 @@
+.emg {
+  position: relative;
+  margin: 0;
+  padding: 0; /* 여백이 있으면 겹친 그림들의 자리가 첫 그림과 어긋난다 */
+  isolation: isolate; /* 섞기가 페이지 배경까지 번지지 않게 한다 */
+}
+
+.emg > .emg-first {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.emg > video,
+.emg > .emg-last {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 더하는 섞기라서 두 그림의 투명도 합이 늘 1이다. 보통 섞기는 반투명 그림자가 중간에 옅어진다 */
+.emg > .emg-last {
+  mix-blend-mode: plus-lighter;
+}
+
+/* player.js 를 못 읽었을 때: 5초 뒤 끝 그림. 스크립트가 붙으면 .emg-on 이 이를 끈다 */
+.emg:not(.emg-on) > .emg-first {
+  animation: emg-hide .4s linear 5s both;
+}
+
+.emg:not(.emg-on) > .emg-last {
+  animation: emg-show .4s linear 5s both;
+}
+
+@keyframes emg-hide {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes emg-show {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* 스크립트가 꺼진 브라우저: 처음부터 끝 그림 */
+@media (scripting: none) {
+  .emg:not(.emg-on) > .emg-first {
+    animation: none;
+    opacity: 0;
+  }
+
+  .emg:not(.emg-on) > .emg-last {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* 움직임 줄이기: 스크립트를 기다리는 동안에도 첫 그림이 비치지 않게 한다 */
+@media (prefers-reduced-motion: reduce) {
+  .emg:not([data-reduced="play"]):not(.emg-on) > .emg-first {
+    animation: none;
+    opacity: 0;
+  }
+
+  .emg:not([data-reduced="play"]):not(.emg-on) > .emg-last {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* player.js 가 붙인 뒤 */
+.emg-on > .emg-first {
+  opacity: 0;
+}
+
+.emg-see-first > .emg-first,
+.emg-see-warm > .emg-first,
+.emg-see-film > video,
+.emg-see-last > .emg-last {
+  opacity: 1;
+}
+
+/* 합성기에 먼저 올려 두어야 첫 그림을 끄는 순간 영상이 비지 않는다. 0 이면 올리지 않는다 */
+.emg-see-warm > video {
+  opacity: .001;
+}
+
+.emg-see-last > .emg-first,
+.emg-see-last > .emg-last,
+.emg-see-last > video {
+  transition: opacity .4s linear;
+}
+
+.emg > .emg-replay {
+  position: absolute;
+  right: 1rem;
+  bottom: 1rem;
+  min-height: 2.75rem;
+  padding: .5rem 1rem;
+  border: 1px solid;
+  border-radius: 999px;
+  background: Canvas;
+  color: CanvasText;
+  font: inherit;
+  cursor: pointer;
+}
+
+.emg > .emg-replay[hidden] {
+  display: none;
+}
+
+/* 다시 재생하는 동안. hidden 으로 숨기면 키보드 초점을 잃는다. 긴 영상에서는 멈추는 단추라 숨기지 않는다 */
+.emg:not(.emg-see-last):not(.emg-long) > .emg-replay:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}

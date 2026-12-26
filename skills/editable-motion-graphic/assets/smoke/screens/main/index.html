@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>자가 점검</title>
+<style>
+  * { margin: 0; }
+  #root { position: relative; width: 160px; height: 100px; overflow: hidden; background: #ddeeff; }
+  #bar { position: absolute; left: 20px; bottom: 20px; width: 120px; height: 40px;
+    background: #2f6fde; transform-origin: left; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.5" data-width="160"
+  data-height="100"><div id="bar"></div></div>
+<script>
+  function draw(t) {
+    document.getElementById("bar").style.transform = `scaleX(${0.2 + t})`;
+  }
+  window.addEventListener("hf-seek", (e) => draw(e.detail.time));
+  draw(0);
+</script>
+</body>
+</html>
