@@ -318,3 +318,27 @@ test("persona-feedback-ui, build-testbox and init-dir say that output may be mis
   sandboxed(dir, [join(dir, "scripts", "lib", "service.mjs"), "__supervise"]);
   assert.match(readFileSync(join(dir, "logs", "app.err.log"), "utf8"), MISSING);
 });
+
+test("a long output's end that may be cut is noted by each that reads it, and the run still counts", { skip: linuxOnly }, () => {
+  const dir = place("cut", { perl: "exit 1" });
+  const CUT = /끝이 잘렸을 수 있음/;
+  const talker = put(join(dir, "long.cjs"), "process.stdout.write('x'.repeat(104000)); process.exit()");
+  const script = JSON.stringify(talker);
+  const log = join(dir, "run.log");
+  const { value } = evaluated(dir, "skills/make-evidence/scripts/me-run.mjs", `m.runLogged(${JSON.stringify({ log, argv: [process.execPath, talker], cwd: dir })})`);
+  assert.deepEqual([value.code, value.exit], [0, "0"]);
+  assert.match(readFileSync(log, "utf8"), /^# output-tail-may-be-cut=yes .*64KiB/m);
+  assert.match(evaluated(dir, "skills/persona-feedback-ui/scripts/lib/find-setup.mjs", `(async () => {
+    let err = "";
+    await m.runSetup([], { stdout: { write() {} }, stderr: { write(s) { err += s; } }, script: ${script} });
+    return err;
+  })()`).value, CUT);
+  assert.match(evaluated(dir, "skills/build-testbox/scripts/proc.mjs", `m.runProc(process.execPath, [${script}])`).value.out, CUT);
+  for (const folder of ["tests", "scripts"]) cpSync(join(ROOT, "skills", "init-dir", "templates", folder), join(dir, folder), { recursive: true, filter: () => true });
+  put(join(dir, "tests", "tests.conf"), `unit=${process.execPath} ${talker} && exit 1\n`);
+  put(join(dir, "scripts", "service.conf"), `name=app\ncommand=${process.execPath} ${talker}\n`);
+  mkdirSync(join(dir, "logs"));
+  assert.match(sandboxed(dir, [join(dir, "tests", "run.mjs")]).r.stdout, CUT);
+  sandboxed(dir, [join(dir, "scripts", "lib", "service.mjs"), "__supervise"]);
+  assert.match(readFileSync(join(dir, "logs", "app.err.log"), "utf8"), CUT);
+});
