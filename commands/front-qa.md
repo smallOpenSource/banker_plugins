@@ -23,9 +23,11 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 ## 절차 (CLAUDE.md: 계획 없는 즉시실행 금지)
 
+스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 로컬 브랜치와 커밋은 이 커맨드를 부른 것이 승인이라 다시 묻지 않는다(push 와 머지는 아님).
+
 1. **스펙 정독**: 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
-2. **`/ralplan --deliberate`**: Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
+2. **`/ralplan --deliberate`**(Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없으면 0절의 `codex-plan.md` 로 한다): Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
 3. **`/ralph --critic=critic`**: 새 feature 브랜치(현 HEAD off). 스테이지별:
@@ -51,6 +53,6 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 - 답변·문서 한글(기술 토큰 영문).
 
 ## 완료 보고
-- 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히.
+- 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다.
 - 테스트 수 변화(기준 floor→최종)·각 스테이지 critic 판정·게이트 결과.
 - 미충족/수용-범위한정/후속분리 항목 정직 명시.
