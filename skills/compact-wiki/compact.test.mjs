@@ -98,6 +98,34 @@ test("tags and sources count, headings and link lines do not, code does", () => 
   for (const what of ["npm run seed -- --all", "tags: door", "sources: src/a.ts, 3행"]) assert.ok(r.out.includes(`a.md: ${what}`), r.out);
 });
 
+test("a wiki nobody changed has nothing left: numbered, quoted and checkbox lists read back as they were written", () => {
+  const list = "1. 태그를 만든다.\n2. 저장소에 올린다. 그다음 알린다.\n> 1. 창구에 전화한다.\n- [ ] 3) 열쇠를 돌려준다.\n- 등불을 끈다.";
+  const p = project({ "a.md": page("A", list), "b.md": page("B", KEY) }), same = p.check();
+  assert.equal(same.code, 0, same.out);
+  assert.doesNotMatch(same.out, /빠진 것|말이 바뀐|없어진 제목/);
+  p.put("a.md", page("A", list.replace("태그를 만든다", "문을 닫는다")));
+  assert.match(p.check().out, /빠진 것 1개[^\n]*\n {2}\[\w{8}\] a\.md: 태그를 만든다\./);
+});
+
+test("a related line with several links, as obsidizer writes it, is no sentence of a merged page", () => {
+  const others = (me) => `관련: ${["a", "b", "c", "d"].filter((x) => x !== me).map((x) => `[[${x}]]`).join(" · ")}`;
+  const p = project({ "a.md": page("A", `${LUNCH}\n\n${others("a")}`), "b.md": page("B", `${KEY}\n\n${others("b")}`), "c.md": page("C", `등불은 여덟 시에 끈다.\n\n${others("c")}`), "d.md": page("D", `창문은 남쪽에 있다.\n\n${others("d")}`) });
+  p.put("a.md", page("A", `${LUNCH}\n${KEY}\n등불은 여덟 시에 끈다.\n창문은 남쪽에 있다.\n\n관련된 규칙은 게시판에 있다.`));
+  const r = p.check("--without=b,c,d");
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /말이 바뀐 문장/);
+});
+
+test("a heading that is gone is listed for reading, and does not change the exit code", () => {
+  const p = project({ "a.md": page("A", `## 2판 결정, 3월 4일\n\n${LUNCH}\n\n## 경위\n\n${KEY}`) });
+  p.put("a.md", page("A", `## 경위\n\n${LUNCH}\n${KEY}`));
+  const r = p.check();
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /없어진 제목 1개[^\n]*\n {2}a\.md: 2판 결정, 3월 4일\n/);
+  p.put("a.md", page("A", `2판 결정, 3월 4일\n\n## 경위\n\n${LUNCH}\n${KEY}`));
+  assert.doesNotMatch(p.check().out, /없어진 제목/);
+});
+
 test("--approved lets an item through by its id and prints it for the report", () => {
   const p = two();
   p.put("menu.md", page("Menu", `${LUNCH}\n금요일에는 국수가 나온다.`));

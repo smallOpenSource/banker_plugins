@@ -10,7 +10,8 @@
  * pages as already deleted, so the check can run before wiki_delete; sentences still on two pages are then only shown,
  * for a merge goes one group of pages at a time. A sentence counts as kept when it stands word for
  * word on some page, or when one line holds all of its words and numbers (then it is listed for a person to compare).
- * Headings and links are not sentences: a merge changes both. A page that is not UTF-8 is copied but not read.
+ * Headings and links are not sentences: a merge changes both. A heading that is gone is listed for a person to read, and
+ * does not change the exit code. A page that is not UTF-8 is copied but not read.
  *
  * Exit: 0 nothing left to settle, 1 something is lost, repeated or linked to a removed page, 2 usage error or no wiki.
  * Reads the wiki and writes only the snapshot folder. Node built-ins only.
@@ -27,6 +28,8 @@ const EMPTY = new Set(["이다", "이며", "이고", "한다", "하며", "하고
 const PARTICLE = /^(.)[은는이가을를의에로와과도]$/u;
 // A number and the unit written onto it are one word: "4개" is not "4시간".
 const WORD = /\d+(?:\.\d+)*(?:(?![은는이가을를의에로와과도])[\uac00-\ud7a3])?|[a-z0-9_]+|[\uac00-\ud7a3]+|\p{L}+/gu;
+// What stands before the words of a line: a quote mark, a list mark or number, a checkbox.
+const LEAD = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/;
 const LINK_LABEL = /^(?:관련|참고|같이 보기|see also|related|links?)?$/;
 
 const fail = (why) => { throw new Error(why); };
@@ -38,25 +41,26 @@ const shown = (path) => relative(process.cwd(), path).split("\\").join("/") || "
 /** One line or sentence without markdown marks, links and closing punctuation, so that only its words are compared. */
 function plain(text) {
   return text.normalize("NFC").replace(WIKILINK, (_, inner) => ` ${inner.includes("|") ? inner.split("|").pop() : ""} `)
-    .replace(/^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?/, "").replace(/\*\*|__|`|~~/g, "")
+    .replace(LEAD, "").replace(/\*\*|__|`|~~/g, "")
     .replace(/\s+/g, " ").trim().replace(/[\s.。!?;:,]+$/u, "").toLowerCase();
 }
 
 const wordsOf = (text) => (text.match(WORD) || []).filter((w) => !EMPTY.has(w));
 
-/** The frontmatter lists and the body lines ({ text, prose }) of one page. */
+/** The frontmatter lists, the headings and the other body lines ({ text, prose }) of one page. */
 function parse(name, raw) {
   const text = raw.replace(/^\ufeff/, "").replace(/\r\n/g, "\n"), front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] || "";
   const list = (key) => [...(new RegExp(`^${key}:\\s*\\[(.*)\\]\\s*$`, "m").exec(front)?.[1] || "").matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|([^,\s][^,]*)/g)].map((m) => (m[1] ?? m[2] ?? m[3]).trim());
-  const lines = [], links = new Set(list("links").map(slugOf));
+  const lines = [], headings = [], links = new Set(list("links").map(slugOf));
   let fence = "";
   for (const line of text.slice(front ? front.length + 9 : 0).split("\n")) {
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1][0];
     if (mark && (!fence || fence === mark)) { fence = fence ? "" : mark; continue; }
     if (!fence) for (const [, inner] of line.matchAll(WIKILINK)) links.add(slugOf(inner));
-    if (fence || !/^#{1,6}\s/.test(line)) lines.push({ text: line, prose: !fence && !/^\s*\|/.test(line) });
+    if (!fence && /^#{1,6}\s/.test(line)) headings.push(line.replace(/^#+\s+/, "").trim());
+    else lines.push({ text: line, prose: !fence && !/^\s*\|/.test(line) });
   }
-  return { name, lines, links, tags: list("tags"), sources: list("sources"), bytes: Buffer.byteLength(raw), log: /^session-log/.test(name) };
+  return { name, lines, headings, links, tags: list("tags"), sources: list("sources"), bytes: Buffer.byteLength(raw), log: /^session-log/.test(name) };
 }
 
 /** Every page of a wiki folder but the reserved ones. A page that is not UTF-8 has no lines, and `unread` set. */
@@ -71,8 +75,9 @@ function pagesOf(dir, without = new Set()) {
 /** The sentences of a page: { page, text (as written), key (plain), prose }. A line that only holds links has none. */
 function sentences(page) {
   return page.lines.flatMap(({ text, prose }) => {
-    if ((/\[\[/.test(text) && LINK_LABEL.test(plain(text).replace(/[\s·,|]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
-    return (prose ? text.split(/(?<=[.!?。])\s+/u) : [text]).map((s) => ({ page: page.name, text: s.trim(), key: plain(s), prose })).filter((s) => wordsOf(s.key).length);
+    if ((/\[\[/.test(text) && LINK_LABEL.test(plain(text).replace(/[\s·,|:]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
+    // The list number goes first: split with it, "1. 문을 연다." would be the two sentences "1." and "문을 연다."
+    return (prose ? text.replace(LEAD, "").split(/(?<=[.!?。])\s+/u) : [text]).map((s) => ({ page: page.name, text: s.trim(), key: plain(s), prose })).filter((s) => wordsOf(s.key).length);
   });
 }
 
@@ -125,6 +130,13 @@ function compare(before, now) {
   return { lost, reworded };
 }
 
+/** Headings of the snapshot that stand nowhere now, as a heading or in a line. */
+function lostHeadings(before, now) {
+  const all = now.flatMap((p) => [...p.headings, ...p.lines.map((l) => l.text)]).map(plain).join("\n"), gone = new Map();
+  for (const p of before) for (const text of p.headings) if (wordsOf(plain(text)).length && !holds(all, plain(text)) && !gone.has(plain(text))) gone.set(plain(text), { page: p.name, text });
+  return [...gone.values()];
+}
+
 /** Tags and sources of the snapshot that no page has now, and pages gone that could not be read. */
 function lostFields(before, now) {
   const names = new Set(now.map((p) => p.name)), unread = before.filter((p) => p.unread && !names.has(p.name));
@@ -172,7 +184,7 @@ function snapshot(wiki, profile) {
   return 0;
 }
 
-function report({ lost, reworded, shared, dangling, passed, later }) {
+function report({ lost, reworded, headings, shared, dangling, passed, later }) {
   if (lost.length) console.log(`빠진 것 ${lost.length}개. 원래 문장을 새 쪽에 그대로 넣음:`);
   for (const s of lost) console.log(`  [${s.id}] ${s.page}: ${s.text}${s.missing?.length ? `\n      새 위키에 없는 말: ${s.missing.join(", ")}` : ""}`);
   if (dangling.length) console.log(`없어질 쪽을 가리키는 링크 ${dangling.length}개. 새 쪽으로 바꾸거나 뺌:`);
@@ -181,6 +193,8 @@ function report({ lost, reworded, shared, dangling, passed, later }) {
   printRepeats(shared);
   if (reworded.length) console.log(`말이 바뀐 문장 ${reworded.length}개. 뜻이 같은지 읽어 봄:`);
   for (const s of reworded) console.log(`  ${s.page}: ${s.text}\n      지금 ${s.line.page}: ${s.line.text}`);
+  if (headings.length) console.log(`없어진 제목 ${headings.length}개. 제목에만 있던 날짜, 판 번호, 결정이 있으면 새 쪽에 넣음:`);
+  for (const h of headings) console.log(`  ${h.page}: ${h.text}`);
   if (passed.length) console.log(`--approved 로 넘긴 것 ${passed.length}개. 보고에 적음:`);
   for (const s of passed) console.log(`  [${s.id}] ${s.text}`);
 }
@@ -196,7 +210,7 @@ function check(wiki, opts) {
   const removed = new Set(before.map((p) => p.name).filter((n) => !names.has(n)));
   const dangling = now.flatMap((p) => [...p.links].filter((to) => removed.has(to)).map((to) => ({ from: p.name, to })));
   const open = (list) => list.filter((x) => !approved.has(x.id)), left = { lost: open(items), shared: open(shared), dangling };
-  report({ ...left, reworded, later: without.size > 0, passed: [...items, ...shared].filter((x) => approved.has(x.id)) });
+  report({ ...left, reworded, headings: lostHeadings(before, now), later: without.size > 0, passed: [...items, ...shared].filter((x) => approved.has(x.id)) });
   const size = (list) => `${list.length}쪽 ${list.reduce((n, p) => n + p.bytes, 0)}바이트`, count = left.lost.length + dangling.length + (without.size ? 0 : left.shared.length);
   console.log(`스냅샷 ${size(before)}, 지금 ${size(now)}${without.size ? " (--without 의 쪽을 뺀 값)" : ""}`);
   console.log(count ? `남은 것 ${count}개: 아직 지우지 않고, 끝났다고 하지 않음` : without.size ? "남은 것 0개: --without 의 쪽을 지워도 됨" : "남은 것 0개");
