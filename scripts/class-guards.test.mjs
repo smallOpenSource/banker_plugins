@@ -211,3 +211,148 @@ test("the crashing-call guard's patterns catch the shapes they are for", () => {
     assert.deepEqual(crashingCalls(line), [], line);
   }
 });
+
+// Node gives a child's pipes as socket pairs, and the Codex Linux sandbox refuses some calls on them (measured with codex
+// 0.179.0, Node 20 and 24). With a stdin pipe (the default, `input` too) spawnSync reports EPERM and execFileSync throws
+// it though the program ran, and the input never arrives. What a node program (npm too) writes with process.stdout or
+// console to such a pipe is lost without an error; git, python and the like come through. So a call takes no stdin
+// ("ignore", "inherit") or a file, and a node program's output goes to a file or through the shell's own pipe.
+const STARTERS = ["spawnSync", "execFileSync", "execSync"];
+const STARTER_VALUE = /\b(?:spawnSync|execFileSync|execSync)\b(?!\s*\()/g;
+const withoutTakenStarters = (code) => code.replace(TAKEN, (s) => s.replace(/\b(?:spawnSync|execFileSync|execSync)\b(?=\s*[,}])/g, ""));
+// The arguments of a call as they are written: the quoted text is masked only to find the commas and the end.
+function rawArgs(rest) {
+  const masked = rest.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1/g, (s) => s[0] + "_".repeat(s.length - 2) + s[0]);
+  const args = [];
+  let depth = 1;
+  let from = 0;
+  for (let i = 0; i < masked.length; i += 1) {
+    depth += DEPTH[masked[i]] ?? 0;
+    if (depth === 0 || (masked[i] === "," && depth === 1)) {
+      args.push(rest.slice(from, i).trim());
+      from = i + 1;
+    }
+    if (depth === 0) break;
+  }
+  return args.filter(Boolean);
+}
+// The stdio written in the call, else in an options object it names (the nearest one above it), else null.
+function stdioOf(args, before) {
+  const own = args.slice(1).join(", ");
+  const at = (s) => s.match(/\bstdio\b\s*(?::\s*([^]*))?/);
+  if (at(own)) return at(own)[1] ?? "stdio";
+  for (const [, name] of own.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1/g, "").matchAll(/(?<!\w|(?<!\.\.)\.)([A-Za-z_]\w*)\b(?!\s*[(:.])/g)) {
+    const made = [...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=\\s*\\{`, "g"))].pop();
+    const found = made && at(rawArgs(before.slice(made.index + made[0].length)).join(", "));
+    if (found) return found[1] ?? "stdio";
+  }
+  return null;
+}
+const NODE_PROGRAM = /^(?:process\.execPath|node|realOr\(process\.execPath\)|["'`]npm\b.*)$/;
+// Each sync start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped).
+function pipedStarts(text) {
+  if (!STARTERS.some((s) => text.includes(s))) return [];
+  const code = codeLines(text).join("\n");
+  const hits = (withoutTakenStarters(code).match(STARTER_VALUE) ?? []).map((name) => `${name} as a value: stdin`);
+  for (const m of code.matchAll(/\b(?:spawnSync|execFileSync|execSync)\s*\(/g)) {
+    const args = rawArgs(code.slice(m.index + m[0].length));
+    const stdio = stdioOf(args, code.slice(0, m.index));
+    const program = args[0].split("\n")[0].slice(0, 60);
+    if (stdio === null || /^(?:\[\s*)?["'`]pipe/.test(stdio)) hits.push(`${program}: stdin`);
+    if (NODE_PROGRAM.test(program) && (stdio === null || /^(?:["'`]pipe|\[[^,]*,\s*["'`]pipe)/.test(stdio))) hits.push(`${program}: output`);
+  }
+  return hits;
+}
+// Calls that keep a pipe, by the reason. An entry no longer needed fails the test: take it out.
+const both = (call) => [`${call}: stdin`, `${call}: output`];
+const PIPED_FOR = [
+  ["only on Windows: the sandbox that breaks them is Linux's", [
+    ...both("skills/3d-intro-build/references/verify-intro.mjs: 'npm.cmd'"),
+    ...both('skills/build-testbox/scripts/detect.mjs: "npm.cmd root -g"'),
+    ...both("skills/single-mockup/references/check-single.mjs: 'npm.cmd root -g'"),
+    ...both('skills/ultra-chain/references/capture.mjs: "npm.cmd root -g"'),
+    ...both("skills/git-init/scripts/git-init.mjs: process.execPath"),
+    "skills/init-dir/templates/scripts/lib/service.mjs: POWERSHELL: stdin",
+    "skills/presentation-graphic-gen/scripts/pptx-anim-com.mjs: ps: stdin",
+    "skills/presentation-graphic-gen/scripts/pptx.mjs: ps: stdin",
+    "skills/transfer-string/scripts/transfer-string.mjs: spawnSync as a value: stdin", // PyManager's list
+  ]],
+  ["only where /proc has no answer (macOS)", [
+    "codex/skills/teamwork/scripts/teamwork.mjs: ps: stdin",
+    'skills/init-dir/templates/scripts/lib/service.mjs: "ps": stdin',
+  ]],
+  ["a hook: Codex runs hooks outside the sandbox", [
+    ...both("hooks/obsidize-hook.mjs: process.execPath"),
+    "hooks/update-notify.mjs: spawnSync as a value: stdin",
+  ]],
+  ["Claude Code's status line runs it", [
+    ...both("skills/setup-hud/assets/omc-hud-custom.mjs: process.execPath"),
+    ...both("codex/renamed-skills/setup-hud/assets/omc-hud-custom.mjs: process.execPath"),
+  ]],
+  ["runs beside a write to the Claude or Codex settings folder, which the sandbox refuses: only outside it", [
+    ...both("bin/banker.js: process.execPath"),
+    "bin/lib/gptaku-pypatch.mjs: 'sh': stdin",
+    "codex/skills/teamwork/scripts/teamwork.mjs: tools.codex: stdin",
+    ...["skills", "codex/renamed-skills"].flatMap((d) => [
+      `${d}/setup-hud/assets/apply-hud.mjs: "git": stdin`,
+      ...both(`${d}/setup-hud/assets/apply-hud.mjs: node`),
+      ...both(`${d}/setup-hud/scripts/claude-update-last.mjs: process.execPath`),
+    ]),
+    ...both("skills/payload-mon/scripts/payload-mon.mjs: process.execPath"),
+    "skills/omc-patch/scripts/omc-patch.mjs: process.execPath: output", // node --check writes past process.stderr, and git writes itself
+  ]],
+  ["no node program, takes no input, and only its exit status and what it printed count, never r.error", [
+    "bin/banker.js: spawnSync as a value: stdin", // gh takes no stdin; codex --version
+    "codex/skills/progress/scripts/progress.mjs: 'tmux': stdin",
+    "codex/skills/teamwork/scripts/teamwork.mjs: bin: stdin",
+    ...["build", "setup"].flatMap((s) => ["azure-adapter", "video-pool"].map((f) => `skills/3d-intro-${s}/references/${f}.mjs: bin: stdin`)),
+    "skills/3d-intro-build/references/clip-post.mjs: bin: stdin",
+    'skills/build-testbox/scripts/containers.mjs: "git": stdin',
+    'skills/remains/scripts/boxes.mjs: "git": stdin',
+    "skills/setup-persona-feedback/scripts/lib/browser.mjs: 'fc-list': stdin",
+    'skills/ultra-chain/references/chain-ledger.mjs: "git": stdin',
+  ]],
+  ["only codex, and only when the author runs in Claude Code", [
+    'skills/ralph-qa/references/verifier-probe.mjs: viaCmd ? `"${exe}"` : exe: stdin',
+  ]],
+  ["spawnFiles, which gives files: a pipe only when there is no temporary folder", [
+    "skills/ralph-qa/references/run-folder.mjs: exe: stdin",
+    "skills/ultraqa/references/run-folder.mjs: exe: stdin",
+    "codex/skills/ralph/scripts/run-folder.mjs: exe: stdin",
+  ]],
+  ["the lost output is only shown beside a verdict taken from the exit status or from files", [
+    "skills/append_wiki/wiki.mjs: process.execPath: output",
+    "codex/renamed-skills/append_wiki/wiki.mjs: process.execPath: output",
+    "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
+  ]],
+];
+const PIPED = new Set(PIPED_FOR.flatMap(([, calls]) => calls));
+
+test("no shipped file starts a program in a way the Codex Linux sandbox breaks", () => {
+  const hits = [...new Set(shipped.filter((f) => /\.(mjs|js|cjs)$/.test(f))
+    .flatMap((f) => pipedStarts(readFileSync(join(ROOT, f), "utf8")).map((h) => `${f}: ${h}`)))];
+  assert.deepEqual(hits.filter((h) => !PIPED.has(h)), []);
+  assert.deepEqual([...PIPED].filter((k) => !hits.includes(k)), [], "allowed for nothing");
+});
+
+test("the sandbox guard's patterns catch the shapes they are for", () => {
+  for (const [line, ...want] of [
+    ['spawnSync("git", ["status"], { encoding: "utf8" });', '"git": stdin'],
+    ["execFileSync('git', args);", "'git': stdin"],
+    ['execSync("git status");', '"git status": stdin'],
+    ['spawnSync(exe, args, { stdio: "pipe" });', "exe: stdin"],
+    ["spawnSync(exe, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });", "exe: stdin"],
+    ["spawnSync(exe, args, { input: text });", "exe: stdin"],
+    ['const o = { encoding: "utf8" };\nspawnSync(exe, args, { ...o, timeout });', "exe: stdin"],
+    ["const probe = (spawn = cp.spawnSync) => spawn('x');", "spawnSync as a value: stdin"],
+    ['const { spawnSync: go } = require("child_process");', "spawnSync as a value: stdin"],
+    ['spawnSync(process.execPath, [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.execPath: output"],
+    ['spawnSync("npm", ["root", "-g"], { encoding: "utf8" });', '"npm": stdin', '"npm": output'],
+  ]) assert.deepEqual(pipedStarts(line), want, line);
+  for (const line of ['import { spawn, spawnSync } from "node:child_process";', "// spawnSync(exe, args) keeps a pipe", 'spawnSync("git", args, { stdio: ["ignore", "pipe", "pipe"] });',
+    'spawnSync(exe, args, { cwd, stdio: "inherit" });', 'spawnSync(process.execPath, [f], { stdio: "ignore" });', "spawnSync(process.execPath, [f], { stdio: [fd, out, err] });",
+    'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });',
+    "spawnSync('r=$(npm root -g) && printf \"%s\\\\n\" \"$r\"', { shell: true, stdio: ['ignore', 'pipe', 'ignore'] });"]) {
+    assert.deepEqual(pipedStarts(line), [], line);
+  }
+});

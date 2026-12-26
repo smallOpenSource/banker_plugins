@@ -1,0 +1,180 @@
+// The shipped tools that start programs synchronously, run where such a child's pipes work as in the Codex Linux
+// sandbox (test-fixtures/codex-sandbox-pipes.cjs): each still gets its answer, and starts nothing with a stdin pipe.
+// class-guards.test.mjs reads every shipped file for the same shapes; this runs the ones that were broken.
+// Run: node --test scripts/codex-sandbox-pipes.test.mjs
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PRELOAD = join(ROOT, "scripts", "test-fixtures", "codex-sandbox-pipes.cjs");
+const skip = process.platform === "win32" && "the sandbox measured is the Linux one, and the programs here are sh scripts";
+const base = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-pipes-")));
+after(() => rmSync(base, { recursive: true, force: true }));
+
+const put = (file, text, mode = 0o644) => {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text, { mode });
+  return file;
+};
+// A folder of its own for one test: home, and bin (first on PATH) with the given sh scripts.
+function place(name, programs = {}) {
+  const dir = join(base, name);
+  mkdirSync(join(dir, "home"), { recursive: true });
+  mkdirSync(join(dir, "bin"));
+  for (const [n, body] of Object.entries(programs)) put(join(dir, "bin", n), `#!/bin/sh\n${body}\n`, 0o755);
+  return dir;
+}
+// Runs node as in the sandbox: { r, out (its last stdout line as JSON, if it is), starts }. No start may have a stdin pipe.
+function sandboxed(dir, args, env = {}, cwd = dir) {
+  const log = join(dir, "starts.log");
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|OMC_|NODE_OPTIONS$)/i.test(k)));
+  const r = spawnSync(process.execPath, ["--require", PRELOAD, ...args], {
+    cwd, encoding: "utf8",
+    env: { ...clean, HOME: join(dir, "home"), PATH: [join(dir, "bin"), process.env.PATH].join(delimiter), SANDBOX_PIPES_LOG: log, ...env },
+  });
+  const starts = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  assert.ok(starts.length > 0, `nothing was started: ${r.stdout}${r.stderr}`);
+  assert.deepEqual(starts.filter((s) => s.stdin === "pipe"), []);
+  return { r, starts };
+}
+// The value of an expression over a shipped module (m), read from a file: stdout stays the tool's.
+function evaluated(dir, file, expression, env, cwd) {
+  const result = join(dir, "result.json");
+  const code = `const m = await import(${JSON.stringify(pathToFileURL(join(ROOT, file)).href)});
+    const value = await (${expression});
+    (await import("node:fs")).writeFileSync(${JSON.stringify(result)}, JSON.stringify(value ?? null));`;
+  const { r } = sandboxed(dir, ["--input-type=module", "-e", code], env, cwd);
+  assert.equal(r.status, 0, r.stderr);
+  return { value: JSON.parse(readFileSync(result, "utf8")), stderr: r.stderr };
+}
+function repo(dir) {
+  const top = join(dir, "repo");
+  mkdirSync(join(top, "sub"), { recursive: true });
+  const r = spawnSync("git", ["init", "-q", top], { env: { ...process.env, HOME: join(dir, "home") }, stdio: "ignore" });
+  assert.equal(r.status, 0);
+  return top;
+}
+
+test("transfer-string finds a Python that runs", { skip }, () => {
+  const dir = place("transfer", { python3: 'echo "$0"' });
+  const python = join(dir, "bin", "python3");
+  assert.deepEqual(evaluated(dir, "skills/transfer-string/scripts/transfer-string.mjs", "m.findPython()", { TRANSFER_STRING_PYTHON: python }).value, { exe: python });
+});
+
+test("theme-selection reads what transfer-string unpacked", { skip }, () => {
+  const dir = place("gallery", { python: 'cp "$4" "$(dirname "$4")/out"; echo "TSTR_RESULT op=decompress file=$(dirname "$4")/out"' });
+  const got = evaluated(dir, "skills/theme-selection/scripts/gallery-pack.mjs", `String(m.unpackWithTransferString("packed", "a", { exe: ${JSON.stringify(join(dir, "bin", "python"))}, script: "x.py" }))`);
+  assert.equal(got.value, "packed");
+});
+
+test("append_wiki writes to the repository's top from a folder below it, and obsidizer runs on the page", { skip }, () => {
+  const dir = place("wiki");
+  const top = repo(dir);
+  put(join(top, ".omc", "wiki", ".obsidizer"), "");
+  const got = evaluated(dir, "skills/append_wiki/wiki.mjs", 'm.runTool("wiki_ingest", { title: "Pipes", content: "text", tags: ["a"], category: "reference" })', {}, join(top, "sub"));
+  assert.ok(!got.value.isError, got.value.text);
+  assert.equal(got.stderr, "");
+  assert.deepEqual([existsSync(join(top, ".omc", "wiki")), existsSync(join(top, "sub", ".omc"))], [true, false]);
+});
+
+test("git-init makes the first commit", { skip }, () => {
+  const dir = place("git-init");
+  put(join(dir, "home", ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.invalid\n");
+  const project = join(dir, "project");
+  put(join(project, "a.txt"), "a\n");
+  const { r } = sandboxed(dir, [join(ROOT, "skills", "git-init", "scripts", "git-init.mjs"), "run"], {}, project);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.ok(existsSync(join(project, ".git", "refs", "heads")));
+});
+
+test("make-evidence reads git", { skip }, () => {
+  const dir = place("evidence");
+  const top = repo(dir);
+  assert.equal(evaluated(dir, "skills/make-evidence/scripts/me-git.mjs", `m.topOf(${JSON.stringify(join(top, "sub"))})`).value, top);
+});
+
+test("motion-sites reads what a program answers", { skip }, () => {
+  const dir = place("motion", { tool: "echo ready" });
+  const { value } = evaluated(dir, "skills/motion-sites/scripts/motion-sites.mjs", 'm.run("tool", [])');
+  assert.deepEqual([value.ok, value.stdout, value.why], [true, "ready\n", null]);
+});
+
+test("tune-tmux sees the tmux that is installed", { skip }, () => {
+  const dir = place("tmux", { tmux: '[ "$1" = -V ] && echo "tmux 3.4" && exit 0; exit 1' });
+  const { r } = sandboxed(dir, [join(ROOT, "skills", "tune-tmux", "scripts", "tune-tmux.mjs"), "status"]);
+  assert.match(r.stdout, /3\.4/, `${r.stdout}${r.stderr}`);
+});
+
+// A global Playwright and the npm that names its folder (npm counts as a node program: its output on a Node pipe is lost).
+function withPlaywright(name) {
+  const dir = place(name, { npm: `[ "$1 $2" = "root -g" ] && echo "${join(base, name, "node_modules")}"` });
+  const pw = join(dir, "node_modules", "playwright");
+  put(join(pw, "package.json"), '{"name":"playwright","version":"1.0.0","main":"index.js"}');
+  put(join(pw, "index.js"), "module.exports = { chromium: { launch() {}, from: 'global' } };");
+  return dir;
+}
+
+test("the global Playwright is found through npm: 3d-intro-build, build-testbox, single-mockup, ultra-chain", { skip }, () => {
+  const beside = "{ importBeside: () => Promise.reject(new Error('not beside')) }";
+  assert.equal(evaluated(withPlaywright("npm-intro"), "skills/3d-intro-build/references/verify-intro.mjs", `m.loadPlaywright(${beside}).then((p) => p.chromium.from)`).value, "global");
+  assert.equal(evaluated(withPlaywright("npm-testbox"), "skills/build-testbox/scripts/detect.mjs", "m.locatePlaywright(false, process.cwd(), null, {}).info?.from").value, "global");
+  const mockup = withPlaywright("npm-mockup");
+  assert.equal(evaluated(mockup, "skills/single-mockup/references/check-single.mjs", "m.npmGlobalRoot()").value, join(mockup, "node_modules"));
+  assert.equal(evaluated(withPlaywright("npm-chain"), "skills/ultra-chain/references/capture.mjs", "m.loadPlaywright().then((p) => p.chromium.from)").value, "global");
+});
+
+test("vertical-pptx asks fc-match for a font, building and verifying", { skip }, () => {
+  const dir = place("fonts", { "fc-match": `printf '%s|%s' "${join(base, "fonts", "f.ttf")}" "Pipe Sans"` });
+  const font = put(join(dir, "f.ttf"), "no font");
+  assert.equal(evaluated(dir, "skills/vertical-pptx/build_a4p.js", 'm.default.findFontFile("Pipe Sans")').value, font);
+  evaluated(dir, "skills/vertical-pptx/verify_a4p.mjs", 'm.resolveFont("Pipe Sans") && null'); // the file is no font: only how it is asked
+});
+
+// An OMC folder with a HUD that reads its input and a hook that reads its payload.
+function omc(dir) {
+  const root = join(dir, "omc");
+  put(join(root, ".claude-plugin", "plugin.json"), '{"name":"oh-my-claudecode","version":"5.8.9"}');
+  put(join(root, "package.json"), '{"name":"oh-my-claude-sisyphus","type":"module"}');
+  put(join(root, "dist", "hud", "index.js"), `import { readFileSync } from "node:fs";
+const estimatePayloadFromTranscriptPath = () => null;
+const resolvedTranscriptPath = JSON.parse(readFileSync(0, "utf8")).transcript_path;
+const payloadEstimate = estimatePayloadFromTranscriptPath(resolvedTranscriptPath);
+console.log("[OMC#test] | ctx:46%", payloadEstimate ?? "");
+`);
+  put(join(root, "dist", "hud", "elements", "context-warning.js"), "export function warn(payloadEstimate) {\n    if (!payloadEstimate || payloadEstimate.pressure === 'normal') {\n        return null;\n    }\n}\n");
+  put(join(root, "scripts", "project-memory-session.mjs"), `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+const { cwd } = JSON.parse(readFileSync(0, "utf8"));
+mkdirSync(cwd + "/.omc", { recursive: true });
+writeFileSync(cwd + "/.omc/project-memory.json", JSON.stringify({ projectRoot: cwd, techStack: { languages: ["js"] }, build: { scripts: { build: "node build.js" } }, lastScanned: 1 }));
+`);
+  put(join(dir, "home", ".claude", "plugins", "installed_plugins.json"), JSON.stringify({ plugins: { "oh-my-claudecode@omc": [{ scope: "user", installPath: root, version: "5.8.9" }] } }));
+  return root;
+}
+const omcTool = (name) => join(ROOT, "skills", "omc-patch", "scripts", name);
+
+test("omc-patch: the hook probe is green, and the HUD draws", { skip }, () => {
+  const dir = place("omc-look");
+  const root = omc(dir);
+  const probe = sandboxed(dir, [omcTool("probe-pm.mjs"), "--plugin", root]).r;
+  assert.match(probe.stdout, /PROBE GREEN/, `${probe.stdout}${probe.stderr}`);
+  const session = put(join(dir, "session.jsonl"), "{}\n");
+  const render = sandboxed(dir, [omcTool("hud-payload.mjs"), "--render", session], { OMC_PLUGIN_ROOT: root }).r;
+  assert.equal(render.status, 0, `${render.stdout}${render.stderr}`);
+});
+
+test("omc-patch: a patched file that parses is kept, by both patches that check it", { skip }, () => {
+  const dir = place("omc-apply");
+  const root = omc(dir);
+  const hud = sandboxed(dir, [omcTool("hud-payload.mjs"), "--root", root]).r;
+  assert.match(readFileSync(join(root, "dist", "hud", "index.js"), "utf8"), /hud-payload off/, `${hud.stdout}${hud.stderr}`);
+  put(join(root, "dist", "hooks", "ralph", "progress.js"), "export const PROGRESS_FILENAME = 'progress.txt';\n");
+  put(join(root, "bridge", "cli.cjs"), '"use strict";\nvar PROGRESS_FILENAME;\nPROGRESS_FILENAME = "progress.txt";\n');
+  put(join(root, "skills", "ralph", "SKILL.md"), "Track progress in `progress.txt`.\n");
+  const drm = sandboxed(dir, [omcTool("drm-progress.mjs"), "--root", root]).r;
+  assert.match(readFileSync(join(root, "dist", "hooks", "ralph", "progress.js"), "utf8"), /progress\.md/, `${drm.stdout}${drm.stderr}`);
+});
