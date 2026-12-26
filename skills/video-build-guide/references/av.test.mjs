@@ -95,7 +95,7 @@ test('ffmpeg: 가짜 실행 파일을 정말로 부름', (t) => {
 test('기기: 영상 명령을 막지 않는 것과 막는 것', () => {
   const ok = (...a) => deviceOf(...a).ok;
   assert.deepEqual([ok('win32', 'x64', 'Intel'), ok('linux', 'x64', 'AMD EPYC'), ok('darwin', 'x64', 'Intel(R) Core(TM) i7')], [true, true, true]);
-  // Apple Silicon 은 아직 시험하지 않음(GitHub Actions 에서 돌릴 예정). x64 Node 가 Rosetta 로 돌아도 같은 기기로 봄
+  // x64 Node 가 Rosetta 로 돌아도 같은 기기로 봄
   assert.deepEqual([deviceOf('darwin', 'arm64', 'Apple M2'), deviceOf('darwin', 'x64', 'Apple M2 (Virtual)')], [{ name: 'darwin arm64', ok: true }, { name: 'darwin arm64', ok: true }]);
   assert.equal(deviceOf('darwin', 'x64', 'Intel').name, 'darwin x64');
   assert.deepEqual([ok('linux', 'arm64', ''), ok('win32', 'arm64', 'Snapdragon'), ok('linux', 'ia32', 'Intel'), ok('freebsd', 'x64', 'Intel')], [false, false, false, false]);

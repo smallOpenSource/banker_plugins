@@ -32,10 +32,10 @@
 |---|---|---|---|
 | Linux | x64 | 16.7 이상 | 4.4 이상 |
 | Windows | x64 | 16.7 이상 | 6.1 이상 |
-| macOS | x64(Intel Mac) | 22.23 이상 | 6.1 이상 |
+| macOS | x64(Intel Mac), arm64(Apple Silicon Mac) | 22.23 이상 | 6.1 이상 |
 
 - 이보다 낮은 판이면 도구가 까닭을 말하고 멈춘다.
-- Apple Silicon Mac 은 지원 목록에 없다. 도구는 막지 않는다. 그 밖의 칩에서는 재기, 편집, 합치기가 종료 코드 3 으로 끝난다. 글과 작업 페이지까지만 쓴다.
+- 표에 없는 칩에서는 재기, 편집, 합치기가 종료 코드 3 으로 끝난다. 글과 작업 페이지까지만 쓴다.
 - 화면 글자(`text`)는 `drawtext` 가 든 ffmpeg 에서만 된다. 없으면 도구가 종료 코드 3 과 설치 방법을 낸다.
 - Muse 와 Google Flow 의 규격 값은 공식 문서의 것이다. 앱의 상한은 쓰는 사람이 서비스 화면에서 본다. 문서를 본 날은 영상 폴더 `spec/` 의 `checked` 에 있고, 그 뒤에 바뀌었을 수 있다.
 
@@ -45,8 +45,8 @@
 |---|---|---|---|
 | Linux | 16.7.0, 18.20.8, 20.20.2, 22.21.0, 22.23.2, 24.5.0, 24.13.1 | 4.4.9, 7.0.2, 7.1.6, 8.1.3 | Chromium, Firefox |
 | Windows | 16.7.0, 22.9.0, 24.13.0, 24.13.1, 24.19.0, 26.13.0 | 6.1.1, 9.1 | Chromium, Firefox |
-| macOS | 22.23.3 | 6.1.1, 9.1 | Chromium, Firefox |
+| macOS | 22.23.3 | 6.1.1, 9.1 | Chromium, Firefox, Safari 27.2 |
 
-- Windows 는 Windows 10 에서, macOS 는 가상 Intel Mac 에서 돌렸다.
-- macOS 의 Safari 에서는 작업 페이지를 두 판으로 나누어 봤다. 27.0(macOS 26.7.1, 가상 Intel Mac)에서는 올리기, 영상 재생, 완성본 내려받기를 확인했다. 27.2(macOS 15.8.3, 가상 Apple Silicon Mac)에서는 글 복사, 완성본이 저절로 보이는 것, 꺼진 서버 알림을 확인했다.
-- 실제 Mac 과 Windows 의 Edge 에서는 아직 시험하지 않았다. Apple Silicon Mac 에서는 위의 Safari 27.2 로 작업 페이지만 봤다.
+- Windows 는 Windows 10 에서, macOS 는 가상 Intel Mac 과 가상 Apple Silicon Mac(M1, macOS 15.8.3 과 26.7.3)에서 돌렸다. Apple Silicon Mac 에서 돌린 ffmpeg 는 9.1 이다.
+- Safari 27.2 에서는 가상 Apple Silicon Mac 의 두 macOS 모두에서 글 복사, 올리기, 영상 재생, 완성본이 저절로 보이는 것, 꺼진 서버 알림, 완성본 내려받기를 확인했다.
+- 사람이 쓰는 실제 Mac 과 Windows 의 Edge 에서는 아직 시험하지 않았다.

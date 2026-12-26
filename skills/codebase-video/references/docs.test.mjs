@@ -80,17 +80,19 @@ test('실행 환경 매핑 다섯 항목, 하지 않는 일 네 낱말, 설치 �
   assert.match(DOCS['limits.md'], /화면의 일부만 다시 그려 덮을 수 없음/);
 });
 
-// install.md 에는 돌려 본 줄만 둠. 시스템에 설치하는 winget 과 brew 줄은 돌려 보면 되살림
+// install.md 에는 돌려 본 줄만 둠. brew 는 Apple Silicon Mac 의 ffmpeg 만 돌려 봄. winget 줄은 돌려 보면 되살림
 test('지원 범위: 돌려 보지 않았다는 말과 돌려 보지 않은 설치 줄이 없고, 판과 기기를 한 가지로 말함', () => {
   for (const [doc, text] of Object.entries(DOCS)) assert.doesNotMatch(text, /4\.2 이상|시험하지 않은|확인하지 않|미확인|로만 시험|not run for real/, doc);
   const install = DOCS['install.md'];
-  assert.doesNotMatch(install, /winget|brew/);
-  assert.match(section(install, 'macOS'), /blender-4\.5\.\d+-macos-x64\.dmg/);
+  assert.doesNotMatch(install, /winget/);
+  const mac = section(install, 'macOS');
+  assert.equal(install.split('brew').length, mac.split('Apple Silicon Mac 의 ffmpeg 는 `brew install ffmpeg`').length);
+  assert.match(mac, /blender-4\.5\.\d+-macos-x64\.dmg/);
+  assert.match(mac, /blender-5\.3\.\d+-macos-arm64\.dmg/);
   const linux = section(install, 'Linux');
   for (const word of ['Rocky Linux 8', 'Debian 13', 'dnf install', 'apt-get install', 'libgl1', 'mesa-libGL', 'tar -xf']) assert.ok(linux.includes(word), word);
   for (const text of [install, SKILL]) assert.match(text, /4\.5 이상 6\.0 미만/);
-  assert.match(DOCS['limits.md'], /Apple Silicon Mac 은 지원 목록에 없음/);
-  assert.match(section(SKILL, '전제'), /Windows x64, Intel Mac, Linux x64/);
+  assert.match(section(SKILL, '전제'), /Windows x64, Intel Mac, Apple Silicon Mac, Linux x64/);
   assert.match(section(SKILL, '실행 환경 매핑'), /`<V>`.*작업 폴더 안/);
   assert.match(section(SKILL, '1단계'), /끝 코드 2 .*파일이나 권한/);
 });
@@ -102,9 +104,9 @@ test('저장소를 소개하는 영상이면 멈추고 video-gen 으로 가라�
   assert.match(section(SKILL, '쓰지 않음'), /저장소.*\| `video-gen` \|/);
 });
 
-test('돌려 본 PC: 지원하는 세 OS 가 모두 있고, 블렌더의 판은 돌려 본 계열이고 빠진 계열이 없음', () => {
-  const rows = section(DOCS['limits.md'], '돌려 본 PC').split('\n').filter((l) => /^\| \w+ x64/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
-  assert.deepEqual(rows.map((r) => r[1].split(' ')[0]), ['Linux', 'Windows', 'macOS']);
+test('돌려 본 PC: 지원하는 OS 와 칩이 모두 있고, 블렌더의 판은 돌려 본 계열이고 빠진 계열이 없음', () => {
+  const rows = section(DOCS['limits.md'], '돌려 본 PC').split('\n').filter((l) => /^\| \w+ (x64|arm64)/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+  assert.deepEqual(rows.map((r) => r[1].split('(')[0]), ['Linux x64', 'Windows x64', 'macOS x64', 'macOS arm64']);
   const series = rows.flatMap((r) => r[2].split(', '));
   for (const v of series) assert.equal(verdict(v), 'tested', v);
   assert.deepEqual([...new Set(series.map((v) => v.split('.').slice(0, 2).join('.')))].sort(), ['4.5', '5.2', '5.3']);

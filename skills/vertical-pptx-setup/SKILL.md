@@ -282,6 +282,34 @@ npm ls -g pptxgenjs --depth=0                        # 깔린 정확한 판
 $SOFFICE --version                                   # 선택
 ```
 
+LibreOffice 가 있으면 표본 덱을 PDF 로 바꿔 본다. `--version` 은 렌더가 된다는 근거가 아니다. 표본은 pptxgenjs 로 만들고, 없으면 python-pptx 로 만든다.
+
+```bash
+SOFFICE="<0절에서 찾은 경로>"; PY="<0절에서 고른 파이썬. 없으면 빈 값>"   # 2-b 로 깔았으면 그 LD_LIBRARY_PATH 도 이 명령에서 건다
+T=$(mktemp -d); echo "임시 폴더: $T"
+U=$(cygpath -m "$T" 2>/dev/null || echo "$T")        # Git Bash 의 /tmp 를 Windows 프로그램이 아는 경로로
+node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" "$(npm root -g)" "$U/a.pptx" 2>/dev/null \
+  || (cd ~ && "$PY" -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$U/a.pptx") || echo "표본 덱을 만들지 못함"
+"$SOFFICE" "-env:UserInstallation=file:///${U#/}/profile" --headless --convert-to pdf --outdir "$U" "$U/a.pptx"
+[ -s "$T/a.pdf" ] && echo pdf-ok || echo "PDF 가 나오지 않음"
+```
+
+```powershell
+$S = "$env:ProgramFiles\LibreOffice\program\soffice.com", "$env:LOCALAPPDATA\Programs\LibreOffice\program\soffice.com" | Where-Object { Test-Path $_ } | Select-Object -First 1
+$PY = '<고른 파이썬의 이름이나 경로. 없으면 빈 값>'
+$T = Join-Path $env:TEMP ([guid]::NewGuid()); New-Item -ItemType Directory $T | Out-Null; "임시 폴더: $T"
+node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" (npm root -g) "$T\a.pptx" 2>$null
+if (-not (Test-Path "$T\a.pptx") -and $PY) { Push-Location ~; & $PY -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$T\a.pptx"; Pop-Location }
+$U = ([uri]"$T\profile").AbsoluteUri
+if ($S) { & $S "-env:UserInstallation=$U" --headless --convert-to pdf --outdir $T "$T\a.pptx" } else { 'soffice=없음' }
+if ((Test-Path "$T\a.pdf") -and (Get-Item "$T\a.pdf").Length) { 'pdf-ok' } else { 'PDF 가 나오지 않음' }
+```
+
+찍힌 임시 폴더는 결과를 본 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`, PowerShell 은 `Remove-Item -Recurse -Force "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
+
+- `pdf-ok` 를 보지 못했으면 LibreOffice 를 된다고 적지 않고 "판만 확인, PDF 변환 미확인" 으로 적는다. 뒤에 다시 물어도 같다.
+- LibreOffice 를 깔았든 안 깔았든 보고에 적는다: "LibreOffice 는 선택이다. 없어도 덱을 만들고 `verify_a4p.mjs` 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
+
 깔린 정확한 판을 적는다: node(`node -v`), pptxgenjs(`npm ls` 가 찍은 `4.0.1` 꼴. `pptxgenjs@4` 는 판이 아니라 설치 명령이다)나 python-pptx(1절의 확인), LibreOffice(`$SOFFICE --version`).
 보고에는 **고른 경로와 그 이유**를 함께 적는다.
 "설치했다" 만으로는 다음 사람이 같은 결정을 재현할 수 없다.

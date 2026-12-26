@@ -511,14 +511,25 @@ def points(o):
     return a.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
 
 
-def stand(o):
-    """물건의 가장 낮은 점을 바닥에 놓는다. 크기와 각도를 정한 뒤에 부른다."""
+def span(o):
+    """물건의 (가장 낮은 높이, 가장 높은 높이)."""
+    z = np.concatenate([points(c)[:, 2] for c in family(o) if c.type in SOLID])
+    return float(z.min()), float(z.max())
+
+
+def stand(o, on=None):
+    """물건의 가장 낮은 점을 바닥에 놓는다. on 을 주면 그 물건의 가장 높은 점에 얹는다.
+
+    크기와 각도를 정한 뒤에 부른다. on 의 자리는 그 앞에 정해 둔다.
+    """
     if o.parent:
         raise Stop(2, f"stand: {o.name} 은 묶음의 조각임. 맨 위 부모에 쓸 것")
+    if on is not None and on in family(o):
+        raise Stop(2, f"stand: {o.name} 을 자기 위에 얹을 수 없음. on 에는 받침이 될 다른 물건을 줄 것")
     # 앞 자세의 높이에서 재면 실수의 끝자리가 달라져 같은 자세가 다른 그림이 된다
     o.location.z = 0
-    low = min(points(c)[:, 2].min() for c in family(o) if c.type in SOLID)
-    o.location.z = round(FLOOR_RATIO * height() - float(low), 5)
+    level = FLOOR_RATIO * height() if on is None else span(on)[1]
+    o.location.z = round(level - span(o)[0], 5)
 
 
 # ---- 화면 판 ----
