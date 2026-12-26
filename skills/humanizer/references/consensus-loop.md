@@ -71,6 +71,7 @@ Claude Code 의 예. Codex 는 모델에 luna id, 노력은 표대로, 맨 앞�
    - 한 회차는 한 번만 집계한다. `round.json` 이 있으면 `tally` 가 종료 2 로 거부한다.
    - 새 합의 수(`newConsensus`)는 `--apply` 로 실제 적용한 수다. 채택했지만 SKIP 된 수정은 세지 않는다.
 5. 좌석을 세지 않는 경우: 답에 JSON 배열이 없음, `MODEL:` 줄이 `seats.json` 과 다른 모델 계열(예: `haiku` 좌석이 `sonnet` 이라 답함. `"modelCheck": "none"` 이면 보지 않음). 센 좌석이 3개보다 적으면 `merge`, `tally` 가 종료 1 과 다시 띄울 좌석 이름을 낸다. 그 좌석만 같은 모델과 노력으로 다시 띄워 답을 덮어쓴 뒤 같은 명령을 다시 돌린다. 모델이나 노력을 바꾸지 않는다.
+   - 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 돌린다. 좌석이 모두 같은 모델이어도 된다. 바꾼 것은 보고에 적는다.
 
 ## 끝
 
