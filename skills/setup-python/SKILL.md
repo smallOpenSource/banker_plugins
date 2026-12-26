@@ -58,6 +58,22 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - 확인이 실패하면 보고에 그 명령, 종료 코드, stderr 첫 줄을 붙인다(예: `npm error code ETIMEDOUT`, `curl: (28) ...`). 원인을 '오프라인' 하나로 짐작하지 않는다.
 - curl 의 종료 60(인증서 검증 실패)도 오프라인이 아니다. 망은 열려 있고, TLS 를 가로채는 사내 프록시의 인증서를 OS 가 믿지 않는 것이다. '인증서 문제로 설치하지 않음' 으로 보고한다.
 
+## sudo 를 쓸 수 없을 때 (Linux)
+
+`sudo -n true` 가 실패하면 에이전트는 암호를 넣을 수 없다. 아래 1~3절의 `sudo` 줄과 공통 설치의 pipx 줄 대신 uv 로 사용자 폴더에 설치한다.
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+command -v uv >/dev/null || {
+  T=$(mktemp -d)
+  curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
+  rm -rf "$T"
+}
+(cd ~ && uv python install 3.11 && uv tool install pipx --python 3.11)
+uv python find 3.11      # 설치한 python 의 경로
+```
+- PATH 는 공통 설치의 rc 블록으로 남긴다.
+- 시스템에 설치하려면 사용자가 해당 절의 `sudo` 명령을 직접 실행해야 한다고 보고에 적는다.
+
 ## 1. Rocky Linux 8
 ```bash
 sudo dnf install -y python3.11 python3.11-pip
