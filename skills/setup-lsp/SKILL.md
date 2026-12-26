@@ -141,11 +141,13 @@ mkdir -p ~/.local && T=$(mktemp -d ~/.local/jdtls.XXXXXX) && echo "임시 폴더
        "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz" \
   && { sha256sum "$T/jdtls.tar.gz" 2>/dev/null || shasum -a 256 "$T/jdtls.tar.gz"; } | grep -q 338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64 \
   && mkdir "$T/new" && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" \
-  && { [ ! -e ~/.local/jdtls ] || mv ~/.local/jdtls "$T/old"; } && mv "$T/new" ~/.local/jdtls \
-  || echo "✗ jdtls 를 깔지 못함(내려받기나 sha256 확인 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈. 옛 판은 $T/old 로 비켜 둠
+  && { [ ! -e ~/.local/jdtls ] && [ ! -L ~/.local/jdtls ] || mv ~/.local/jdtls "$T/old"; } \
+  && { mv "$T/new" ~/.local/jdtls || { [ ! -e "$T/old" ] || mv "$T/old" ~/.local/jdtls; false; }; } \
+  || echo "✗ jdtls 를 깔지 못함(내려받기, sha256 확인, 폴더 바꾸기 가운데 하나가 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈. 옛 판은 $T/old 로 비켜 두고, 못 바꾸면 되돌림
 chmod +x ~/.local/jdtls/bin/jdtls
 which jdtls        # PATH 에 ~/.local/jdtls/bin 필요
 ```
+`~/.local/jdtls` 가 없는데 찍힌 임시 폴더에 `old` 가 있으면, 지우기 전에 그 자리로 되돌린다(`mv "<찍힌 경로>/old" ~/.local/jdtls`).
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 > jdtls 는 **Java 21 미만이면 무증상으로 죽는다** → §1 preflight 필수. Windows 는 `~/.local/jdtls\bin` 을 PATH 에 넣고 `jdtls.bat` 로 호출. 이 파일은 `python` 을 부르므로, `python -V` 가 스토어 안내(WindowsApps)만 내면 서버가 뜨지 않는다(실측). 먼저 `setup-python`.
