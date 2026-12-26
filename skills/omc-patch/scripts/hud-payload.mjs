@@ -221,10 +221,10 @@ function hudInput(transcript, cwd) {
 
 /**
  * 입력과 출력을 cwd(임시 폴더)의 파일로 주고받는 spawnSync. Codex 의 Linux 샌드박스에서는 Node 의 pipe 로 준 입력이 자식에게
- * 가지 않고, node 자식이 pipe 에 쓴 출력도 사라진다.
+ * 가지 않고, node 자식이 pipe 에 쓴 출력도 사라진다. 출력 파일이 .md 인 까닭: 망분리 PC 의 DRM 이 평문 확장자를 암호화한다.
  */
 function spawnWithFiles(cmd, args, input, opts) {
-  const [inFile, outFile] = ["hud-in.json", "hud-out.txt"].map((n) => join(opts.cwd, n));
+  const [inFile, outFile] = ["hud-in.json", "hud-out.md"].map((n) => join(opts.cwd, n));
   writeFileSync(inFile, input);
   const fds = [openSync(inFile, "r"), openSync(outFile, "w")];
   let r;
