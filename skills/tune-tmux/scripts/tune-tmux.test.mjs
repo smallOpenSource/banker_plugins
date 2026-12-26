@@ -411,3 +411,9 @@ test("alt-screen-probe: usage error without a log file", () => {
   const r = spawnSync(process.execPath, [join(HERE, "..", "..", "..", "scripts", "test-fixtures", "alt-screen-probe.mjs")], { encoding: "utf8" });
   assert.equal(r.status, 2);
 });
+
+test("SKILL.md has the lines `on` would write shown, under the heading status prints", () => {
+  const doc = readFileSync(join(HERE, "..", "SKILL.md"), "utf8");
+  assert.match(doc, /`status` 는 `블록 줄:` 아래의 줄을 코드 블록에 그대로 옮겨/);
+  assert.match(readFileSync(join(HERE, "tune-tmux.mjs"), "utf8"), /\["블록 줄:", \.\.\.lines/);
+});
