@@ -15,6 +15,10 @@
  * the torn read outright; the CAS only narrows the lost-update window to that
  * one syscall — a residual race remains, and is accepted (see writeIfUnchanged).
  *
+ * A run over a whole OMC-managed folder also names what only a reader can settle: brokenLinks ([[x]] with no page x, and
+ * the pages x may have meant) and unlinkedMentions (a page that names another by its title and has no link to it). It
+ * fixes neither. Exit: 0 done, 1 error, 2 usage, 3 written but broken links are left (a dry run stays 0).
+ *
  * Usage: node obsidize.mjs <path> [--profile=auto|omc|generic] [--dry-run] [--json] [--page]
  *   --page: <path> must be one plain page (a regular file with one name, judged without following a link), and the
  *   vault model reads only plain pages. The Codex hook passes it, since Codex runs that hook outside its sandbox.
@@ -545,6 +549,62 @@ function writeIfUnchanged(file, baseline, text) {
   }
 }
 
+/** Levenshtein distance, given up (3) once two names cannot be within 2 of each other. */
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The body's prose without code, and the code alone: a `[[x]]` in code is an example, not a link. */
+function splitCode(body) {
+  const prose = [];
+  const code = [];
+  walkOutsideFences(body, (line, inFence) => {
+    if (inFence) { code.push(line); return; }
+    prose.push(line.replace(/(`+)(?!`).*?[^`]\1(?!`)/g, (span) => { code.push(span); return ' '; }));
+  });
+  return { prose: prose.join('\n'), code: code.join('\n') };
+}
+
+/** Pages a broken target may have meant: the same name written another way, one that starts with it, or a near spelling. */
+function nearPages(target, bases) {
+  const want = norm(target);
+  if (!want) return [];
+  return bases.filter((b) => b === want || distance(b, want) <= Math.min(2, Math.floor(want.length / 4))
+    || (Math.min(b.length, want.length) > 4 && (b.startsWith(want) || want.startsWith(b)))).slice(0, 5);
+}
+
+/** What the canonicalizer cannot settle, for the model to judge page by page (see the header). Reads only. */
+export function findLinkWork(model) {
+  const pages = [...model.pages.values()].filter((p) => p.fm && !RESERVED_FILES.has(p.file));
+  const bases = pages.map((p) => p.base);
+  const titles = pages.map((p) => ({ base: p.base, title: String(p.fm.map.title || '').trim() })).filter((t) => t.title.length > 3)
+    .map((t) => ({ ...t, seen: new RegExp(`(?<![\\p{L}\\p{N}])${t.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'iu') }));
+  const brokenLinks = [];
+  const unlinkedMentions = [];
+  for (const page of pages) {
+    if (page.raw.includes(IGNORE_MARKER)) continue;
+    const { prose, code } = splitCode(page.fm.body);
+    const targets = [...prose.matchAll(WIKILINK)].map(([, inner]) => linkTarget(inner)).filter(Boolean);
+    const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''));
+    const all = new Set([...targets, ...listed.filter((l) => !code.includes(`[[${l}`))]);
+    for (const target of all) {
+      if (!model.basenames.has(`${target}.md`)) brokenLinks.push({ file: page.file, target, near: nearPages(target, bases) });
+    }
+    const text = prose.replace(WIKILINK, ' ');
+    for (const t of titles) {
+      if (t.base !== page.base && !all.has(t.base) && t.seen.test(text)) unlinkedMentions.push({ file: page.file, page: t.base, title: t.title });
+    }
+  }
+  return { brokenLinks, unlinkedMentions };
+}
+
 export function run(target, { profile = 'auto', dryRun = false, now = null, page = false } = {}) {
   if (!fs.existsSync(target) && !page) throw new Error(`path not found: ${target}`);
   // --page judges with one lstat, so a page swapped for a link after the caller looked is refused, not followed.
@@ -595,6 +655,7 @@ export function run(target, { profile = 'auto', dryRun = false, now = null, page
     report.changed.push(file);
     if (alias) report.aliasesAdded += 1;
   }
+  if (resolved === 'omc' && !isFile) Object.assign(report, findLinkWork(dryRun ? model : buildVaultModel(dir)));
   return report;
 }
 
@@ -633,8 +694,10 @@ function main(argv) {
     console.log(`scanned: ${report.scanned} · changed: ${report.changed.length} · unchanged: ${report.unchanged} · aliases: ${report.aliasesAdded} · skipped: ${report.skipped.length}`);
     for (const f of report.changed) console.log(`  changed  ${f}`);
     for (const s of report.skipped) console.log(`  skipped  ${s.file} (${s.reason})`);
+    for (const b of report.brokenLinks || []) console.log(`  broken   ${b.file}: [[${b.target}]] (near: ${b.near.join(', ') || 'none'})`);
+    for (const m of report.unlinkedMentions || []) console.log(`  mention  ${m.file}: "${m.title}" is [[${m.page}]], not linked`);
   }
-  return 0;
+  return !report.dryRun && report.brokenLinks?.length ? 3 : 0;
 }
 
 // Node resolves links for import.meta.url but not for process.argv[1], so both go through realpath:

@@ -744,3 +744,33 @@ test('OMC profile: quoted scalars read as OMC 5.8.4 reads them, so the canonical
   assert.equal(again.title, "Quoted 'Items'");
   assert.deepEqual(again.tags, ["it's", 'p\\nq', 'a"b', 'plain']);
 });
+
+test('a folder run names broken body links with near pages, and titles written without a link; code is no link', () => {
+  const dir = makeVault({
+    'index.md': '# Index\n', 'log.md': '# Log\n',
+    'night-shift.md': omcPage({ title: 'Night Shift' }),
+    'rota.md': omcPage({ title: 'Rota', body: 'Hours follow the Night Shift page.\n\n관련: [[night-shifts]]' }),
+    'howto.md': omcPage({ title: 'How To', links: ['example.md', 'gone.md'], body: 'Write `[[example]]`, or:\n\n```\n[[other]]\n```\n\n[[night-shift]] covers the Night Shift.' }),
+    'marked.md': omcPage({ title: 'Marked', body: '%%obsidizer:ignore%%\n[[nowhere]]' }),
+  });
+  const report = run(dir, { profile: 'omc', dryRun: true, now: NOW });
+  assert.deepEqual(report.brokenLinks, [
+    { file: 'howto.md', target: 'gone', near: [] },
+    { file: 'rota.md', target: 'night-shifts', near: ['night-shift'] },
+  ]);
+  assert.deepEqual(report.unlinkedMentions, [{ file: 'rota.md', page: 'night-shift', title: 'Night Shift' }]);
+});
+
+test('exit 3 while a written folder run leaves a broken link; a dry run, one page and the generic profile stay 0', () => {
+  const script = fileURLToPath(new URL('./obsidize.mjs', import.meta.url));
+  const files = (link) => ({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), 'rota.md': omcPage({ title: 'Rota', body: `관련: [[${link}]]` }) });
+  const cli = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+  const dir = makeVault(files('night-shifts'));
+  assert.equal(cli(dir, '--dry-run').status, 0);
+  assert.equal(cli(path.join(dir, 'rota.md')).status, 0, 'the --enable hook runs page by page and reads any other code as a failure');
+  assert.equal(cli(dir, '--profile=generic').status, 0);
+  const left = cli(dir);
+  assert.equal(left.status, 3, left.stderr);
+  assert.match(left.stdout, /^ {2}broken {3}rota\.md: \[\[night-shifts\]\] \(near: night-shift\)$/m);
+  assert.equal(cli(makeVault(files('night-shift'))).status, 0);
+});
