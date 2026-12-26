@@ -140,7 +140,7 @@ function run(path, checks = "", { scheme = "http", limit = "", tag = "" } = {}) 
     const child = spawn(python.bin, ["-B", ...(checks ? ["-c", filled(checks)] : [HARNESS])], { env, cwd: dir, timeout: 120000, windowsHide: true });
     let out = "";
     for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8").on("data", (d) => { out += d; });
-    child.on("error", fail).on("close", (code) => done({ code, out, shots }));
+    child.on("error", fail).on("close", (code) => done({ code, out: out.replaceAll("\r\n", "\n"), shots })); // Windows 의 파이썬은 줄 끝을 CRLF 로 냄
   });
 }
 
