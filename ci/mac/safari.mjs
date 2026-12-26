@@ -5,7 +5,13 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 
 const [R, work, out] = process.argv.slice(2), PORT = 4455, ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
-const [picture, film, dir] = ['p.png', 'f.mp4', '내 영상'].map((n) => path.join(work, n));
+// Safari 는 앱 샌드박스 안에서 돌아 사람이 고른 파일만 읽음. WebDriver 로 넣은 파일은 고른 것으로 치지 않아 읽지 못하고 올리기가 error 로 끝남(커널 기록: Safari deny file-issue-extension).
+// 그래서 올릴 파일은 Safari 의 권한 목록(codesign -d --entitlements)에 있는 ~/Applications 아래에 둠
+const apps = path.join(os.homedir(), 'Applications'), hadApps = fs.existsSync(apps);
+fs.mkdirSync(apps, { recursive: true });
+const readable = fs.mkdtempSync(path.join(apps, 'vbg-safari-'));
+process.on('exit', () => { fs.rmSync(readable, { recursive: true, force: true }); if (!hadApps) try { fs.rmdirSync(apps); } catch { /* 다른 것이 들어 있으면 둠 */ } });
+const [picture, film, dir] = [path.join(readable, 'p.png'), path.join(readable, 'f.mp4'), path.join(work, '내 영상')];
 let bad = 0, session = '';
 const see = (what, ok, more = '') => { if (!ok) bad = 1; console.log(`${ok ? 'OK' : 'BAD'} ${what} ${String(more).replace(/\s+/g, ' ').slice(-600)}`); return ok; };
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -39,6 +45,7 @@ async function open() {
   }
   const got = await call('POST', '/session', { capabilities: { alwaysMatch: { browserName: 'safari' } } });
   session = got.sessionId;
+  console.log(`페이지가 숨음(화면 잠김): ${await js('return document.hidden')}`);
   see('세션', session, `Safari ${got.capabilities.browserVersion}, ${got.capabilities.platformName} ${got.capabilities['safari:platformVersion'] || ''}`);
 }
 
@@ -68,7 +75,7 @@ async function upload(id, file) {
   console.log(`${id}: change ${await until('return window.changed', 3)}번`);
   await js(`document.querySelector('#${id} input[type=file]').hidden = true;`);
   const state = await until(`const t = document.querySelector('#${id} .state').textContent; return t === '1판 올림' && t`);
-  return see(`올리기 ${path.basename(file)}`, state, await js(`return document.querySelector('#${id} .state').textContent + ' ' + document.querySelector('#${id} .told').textContent`));
+  return see(`올리기 ${path.basename(file)}`, state, await js(`return document.querySelector('#${id} .state').textContent + ' ' + document.querySelector('#${id} .drop .told').textContent`));
 }
 
 async function play() {
@@ -80,8 +87,13 @@ async function play() {
 
 async function download() {
   const at0 = path.join(os.homedir(), 'Downloads'), before = new Set(fs.existsSync(at0) ? fs.readdirSync(at0) : []), size = fs.statSync(film).size;
-  await js("document.querySelector('#final a').id = 'get'");
+  // 영상의 크기를 알기 전에 누르면, 자리를 잰 뒤 영상이 커지며 링크가 밀려나 헛누름
+  await until("return document.querySelector('#final video').readyState >= 1");
+  await js("const a = document.querySelector('#final a'); a.id = 'get'; window.hit = 0; a.addEventListener('click', () => { window.hit += 1; });");
   await at('POST', `/element/${await find('#get')}/click`, {});
+  const hit = await until('return window.hit', 3);
+  console.log(`내려받기 누름: ${hit}번`);
+  if (!hit && await js('return document.hidden')) { console.log('화면이 잠겨 WebDriver 의 누름이 닿지 않음. 스크립트로 누름'); await js("document.getElementById('get').click()"); }
   let news = [];
   for (let i = 0; i < 60; i += 1) { news = fs.existsSync(at0) ? fs.readdirSync(at0).filter((f) => !before.has(f)) : []; if (news.some((f) => fs.statSync(path.join(at0, f)).size === size)) return see('완성본 내려받기', true, news.join()); await wait(500); }
   spawnSync('screencapture', ['-x', `${out}-screen.png`], { timeout: 30000 });
