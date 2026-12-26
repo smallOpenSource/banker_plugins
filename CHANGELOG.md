@@ -166,6 +166,7 @@
 - `omc-patch`: 훅 패치의 승인을 물을 때 원본 백업과 되돌리는 방법을 빠뜨리던 것. 질문 문장에 넣었다.
 - `setup-omc`(Codex 는 `setup-omx`): Codex 에서 OMX 가 없으면 설치 명령을 몰라 멈추던 것. 설치와 갱신 명령, RHEL 8 계열에서 `better-sqlite3` 빌드가 실패할 때 할 일, 구성이 바꾸는 파일을 적었다.
 - `setup-stitch`: 키가 아직 없을 때 받는 곳, 넣는 곳, 커밋 금지, 확인 방법을 빠짐없이 알린다. Codex 에서 셸에 export 한 키가 프록시에 닿지 않던 안내를 고쳤다(`env_vars` 설정이 필요).
+- `setup-python`, `setup-lsp`: `sudo` 를 쓸 수 없는 Linux 에서 `sudo dnf` 만 안내하던 것. 이제 uv 로 사용자 폴더에 설치한다. `setup-lsp` 는 깐 서버가 `initialize` 에 답하는지 확인하는 명령도 갖는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

@@ -128,6 +128,7 @@ pipx install ruff             # → ruff (formatter/linter + `ruff server` LSP)
 for c in basedpyright-langserver ruff; do command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"; done
 ```
 - pipx 격리 설치 → shebang 고정이라 시스템 Python 변경에 영향 없음.
+- pipx 가 없거나 설치를 거부하는데(예: 홈이나 그 위 폴더가 그룹 쓰기 가능) `uv` 가 있으면 `uv tool install basedpyright`, `uv tool install ruff` 로 설치한다. 같은 격리 설치이고 자리도 `~/.local/bin` 이다. pipx 를 맞추려고 폴더 권한을 바꾸지 않는다.
 
 ## 5. jdtls + Spring Boot LS (java·spring - JDK 21 필요)
 
@@ -313,6 +314,9 @@ vtsls --version
 bash-language-server --version
 ruff --version
 which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
+# 깐 서버가 initialize 에 답하는지. 표준 입력이 먼저 닫히면 답하기 전에 끝나므로 8초 열어 둠
+lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep 8; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ $1 initialize" || echo "✗ $1 initialize 에 답하지 않음"; }
+lsp_ok vtsls --stdio; lsp_ok bash-language-server start; lsp_ok basedpyright-langserver --stdio; lsp_ok ruff server     # 깐 것만
 # Codex 만:
 codex-lsp-bridge --help | head -3
 grep -q 'lsp_bridge' ~/.codex/config.toml && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
