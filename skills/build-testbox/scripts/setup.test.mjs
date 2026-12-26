@@ -7,7 +7,7 @@ import { createServer as createTcpServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { calls, fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
+import { calls, fakeBin, fakeEnv, fakePlaywrightDir, pickyPlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 import { downloadHosts, registryUrl, setupExitCode } from "./setup.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
@@ -117,6 +117,24 @@ test("--yes with reachable sources: pull and verify each image in order, then in
     assert.equal(realpathSync(log.at(-1).cwd), realpathSync(pwDir), "npx runs in the folder that holds that Playwright");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /ok 3, failed 0/);
+  } finally {
+    server.close();
+  }
+});
+
+test("a Playwright that needs a newer Node: the plan still shows, and --yes fails the browser by the Node it needs, npx never runs", async () => {
+  const server = createServer((_, s) => s.end());
+  const port = await listen(server);
+  const fake = fakeBin(["podman", "npx"]);
+  const env = fakeEnv(fake, { PLAYWRIGHT_DOWNLOAD_HOST: `http://127.0.0.1:${port}`, BUILD_TESTBOX_PLAYWRIGHT_DIR: pickyPlaywrightDir() });
+  try {
+    const plan = await run(["setup", "--browsers", "chromium"], env);
+    assert.equal(plan.status, 0, plan.stdout + plan.stderr);
+    assert.match(plan.stdout, /브라우저 chromium/);
+    const r = await run(["setup", "--yes", "--browsers", "chromium", "--engine", "podman"], env);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /- 브라우저 chromium: failed \(playwright 9\.9\.9 에는 Node 99 이상이 필요합니다\(지금 \d+\./);
+    assert.ok(!calls(fake).some((c) => c.tool === "npx"), "npx would run that same Playwright");
   } finally {
     server.close();
   }

@@ -103,6 +103,7 @@ async function getImage(it, engine) {
 
 async function getBrowser(it, loaded) {
   if (!loaded.info) return { status: "failed", detail: `${loaded.error}. setup-playwright 스킬로 설치하거나 --playwright-dir 로 위치를 줌` };
+  if (loaded.oldNode) return { status: "failed", detail: loaded.error };
   // npx runs where that Playwright is: the given folder, the project, or (global) the home folder.
   const cwd = loaded.info.base || homedir();
   const r = await runProc("npx", ["--no-install", "playwright", "install", it.key], { cwd, timeoutMs: 60 * 60 * 1000 });

@@ -95,3 +95,13 @@ export function fakePlaywrightDir(version = "9.9.9-fake") {
   writeFileSync(join(pkg, "index.mjs"), `${body}export const chromium = type;\nexport const webkit = type;\nexport default { chromium, webkit };\n`);
   return dir;
 }
+
+// The same folder with a package that needs Node 99 and does what Playwright does when an older Node loads it:
+// process.exit(1).
+export function pickyPlaywrightDir(version = "9.9.9") {
+  const dir = fakePlaywrightDir(version);
+  const pkg = join(dir, "node_modules", "playwright");
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "playwright", version, main: "index.js", engines: { node: ">=99" } }));
+  for (const f of ["index.js", "index.mjs"]) writeFileSync(join(pkg, f), "console.error('Please update your version of Node.js.'); process.exit(1);\n");
+  return dir;
+}

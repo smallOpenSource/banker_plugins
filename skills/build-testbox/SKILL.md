@@ -6,7 +6,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 # build-testbox: 브라우저 행렬과 컨테이너 OS 를 병렬로 돌리는 시험 환경
 
 이 스킬을 쓰는 PC, 서버, 세션이 자기 자원으로 시험 환경을 꾸린다. 특정 테스트박스를 전제하지 않는다.
-스크립트는 순수 Node 18+ 이고 의존성이 없다. Playwright 는 이 저장소의 의존성이 아니라 설치된 것을 찾아 불러온다. 찾는 순서는 아래와 같고, 앞의 것이 있으면 뒤는 보지 않는다.
+스크립트는 순수 Node 18+ 이고 의존성이 없다. 브라우저 칸은 Playwright 가 요구하는 Node 에서만 돈다(1.64 는 Node 20 이상). 모자라면 Playwright 를 불러오지 않고 `needs-playwright` 와 필요한 판을 남긴다. Playwright 는 이 저장소의 의존성이 아니라 설치된 것을 찾아 불러온다. 찾는 순서는 아래와 같고, 앞의 것이 있으면 뒤는 보지 않는다.
 
 1. `--playwright-dir <폴더>`: `node_modules/playwright` 를 담은 폴더
 2. 환경 변수 `BUILD_TESTBOX_PLAYWRIGHT_DIR`: 1 과 같은 뜻
@@ -46,7 +46,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | 컨테이너 이미지 받기(Rocky, Playwright 공식 이미지) | build-testbox `setup` |
 | 브라우저 행렬과 컨테이너 OS 실행, 판정, 결과 기록 | build-testbox `run` |
 
-- Playwright 패키지가 없으면 브라우저 칸은 `unverified(needs-playwright)` 이고 안내는 setup-playwright 다
+- Playwright 패키지가 없거나 지금 Node 가 그 Playwright 가 요구하는 판보다 낮으면 브라우저 칸은 `unverified(needs-playwright)` 이다. 없으면 setup-playwright 를, Node 가 낮으면 사유에 적힌 판의 Node 를 안내한다
 
 ## 자리 표시
 
@@ -113,7 +113,7 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | `fail` | `exit-<n>` | 컨테이너 안 명령이 0 이 아닌 값으로 끝남 |
 | `fail` | `http-<n>` | 응답이 2xx, 3xx 가 아님 |
 | `fail` | `page-error` | 페이지가 예외를 던짐, 또는 페이지를 열지 못함 |
-| `unverified` | `needs-playwright` | Playwright 패키지 없음. setup-playwright |
+| `unverified` | `needs-playwright` | Playwright 패키지 없음(setup-playwright). 또는 그 Playwright 가 요구하는 것보다 낮은 Node(사유에 필요한 판) |
 | `unverified` | `needs-browser` | 브라우저 빌드 없음. `setup --browsers <이름>` |
 | `unverified` | `needs-image` | 로컬 이미지 없음. `setup --images <os>` 또는 `setup --playwright-image` |
 | `unverified` | `needs-engine` | docker, podman 없음이나 엔진에 연결 못 함 |

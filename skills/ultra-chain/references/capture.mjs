@@ -13,13 +13,14 @@
 //   node capture.mjs --help
 //
 // Prints one JSON line: [{ name, target, png, ok, error? }] (with --check: { playwright: true, browser: true }).
-// Exit 0 all written, 1 a target failed, 2 usage, 3 Playwright or its browser is missing.
+// Exit 0 all written, 1 a target failed, 2 usage, 3 Playwright or its browser is missing, or Playwright needs a newer Node.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { nodeNeeded } from "./playwright-node.mjs";
 
 export class UsageError extends Error {}
 export class NoBrowserError extends Error {}
@@ -134,8 +135,11 @@ function globalRoot() {
   return String(r.stdout || "").trim();
 }
 
-// A broken install reads as missing Playwright (exit 3), not as a failed capture.
+// A broken install, and one that asks for a newer Node (loading it would end this process), read as missing Playwright
+// (exit 3), not as a failed capture.
 async function importPlaywright(entry) {
+  const old = nodeNeeded(entry);
+  if (old) throw new NoBrowserError(`playwright ${old.version} 에는 Node ${old.need} 이상이 필요합니다(지금 ${process.versions.node}): ${entry}`);
   try {
     const mod = await import(pathToFileURL(entry).href);
     return mod.chromium ? mod : mod.default;
@@ -149,7 +153,7 @@ export async function loadPlaywright({ fromProject = false } = {}) {
   const root = fromHere ? null : globalRoot();
   const entry = fromHere || (root && resolveFrom(root));
   if (entry) return importPlaywright(entry);
-  throw new NoBrowserError("playwright 패키지가 없습니다. setup-playwright 스킬로 설치하거나 `npm i -g playwright && npx playwright install chromium` 을 실행하십시오.");
+  throw new NoBrowserError("playwright 패키지가 없습니다. setup-playwright 스킬로 설치하거나 `npm i -g playwright && npx playwright install chromium` 을 실행하십시오(1.64 는 Node 20 이상).");
 }
 
 async function launch(load, fromProject) {

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // build-testbox: a test bed each PC builds for itself. Browser matrix (Playwright Chromium and WebKit, desktop and
 // mobile emulation) and container OS (Rocky Linux) run in parallel.
-// run downloads nothing; setup downloads only after --yes. Pure Node 18+, no dependency.
+// run downloads nothing; setup downloads only after --yes. Pure Node 18+, no dependency. The browser cells need the Node
+// their Playwright asks for (1.64: Node 20).
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,7 +90,7 @@ function notesOf(o, engines, engine) {
 
 async function browserGroup(ctx) {
   const loaded = await loadPlaywright(ctx.o.fromProject, ctx.o.playwrightDir);
-  return runBrowserGroup({ ...ctx, pw: loaded.pw, pwInfo: loaded.info, pwError: loaded.error });
+  return runBrowserGroup({ ...ctx, pw: loaded.pw, pwInfo: loaded.info, pwError: loaded.error, oldNode: loaded.oldNode });
 }
 
 async function runCommand(o) {

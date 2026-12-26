@@ -361,7 +361,7 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 | `build-single.mjs` | 사이트 폴더를 단일 파일로 |
 | `check-single.mjs` | 정적 검사 8종, 브라우저 검사, 원본 폴더판 비교 |
 | `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기, sha256 대조 |
-| `common.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
+| `common.mjs`, `playwright-node.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
 | `mock-runtime.js` | 단일 파일 안에서 도는 런타임. 빌드가 넣음. 블록 형식은 파일 머리 주석 |
 
 - 종료 코드 공통

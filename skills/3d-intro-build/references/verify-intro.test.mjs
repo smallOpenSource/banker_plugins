@@ -282,6 +282,43 @@ test('the global npm root comes from the npm on PATH, not from one in the home f
   }
 });
 
+// Playwright calls process.exit(1) when a Node older than its engines loads it. A package that does the same, in a
+// folder of its own under `dir`; returns its entry.
+function pickyPlaywright(dir) {
+  const at = path.join(dir, 'node_modules', 'playwright');
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name: 'playwright', version: '9.9.9', main: 'index.js', engines: { node: '>=99' } }));
+  fs.writeFileSync(path.join(at, 'index.js'), "console.error('Please update your version of Node.js.'); process.exit(1);");
+  return path.join(fs.realpathSync(at), 'index.js');
+}
+const VI = path.join(import.meta.dirname, 'verify-intro.mjs');
+
+test('a playwright that needs a newer Node is not loaded: beside the script, the global one is tried, else the command says which Node it needs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vi-node-'));
+  const npm = plantedNpm();
+  try {
+    const entry = pickyPlaywright(dir);
+    const needs = `playwright 9.9.9 needs Node 99 or newer, this is ${process.versions.node}: ${entry}`;
+    const report = path.join(dir, 'report.json');
+    const run = (file, args, cwd, env) => spawnSync(process.execPath, [file, 'http://127.0.0.1:9/', '--out', report, ...args], { cwd, encoding: 'utf8', env });
+    const noGlobal = { ...process.env, npm_config_prefix: path.join(dir, 'pre'), npm_config_cache: path.join(dir, 'cache'), npm_config_update_notifier: 'false' };
+    const asked = run(VI, ['--playwright-from-project'], dir, noGlobal);
+    assert.deepEqual([asked.status, asked.stderr.trim()], [1, `verify-intro: ${needs}`]);
+    const copy = path.join(dir, 'skill');
+    fs.mkdirSync(copy);
+    for (const f of fs.readdirSync(import.meta.dirname).filter((n) => /^(verify-intro|playwright-node)\.mjs$/.test(n))) fs.copyFileSync(path.join(import.meta.dirname, f), path.join(copy, f));
+    const beside = run(path.join(copy, 'verify-intro.mjs'), [], os.homedir(), noGlobal);
+    assert.deepEqual([beside.status, beside.stderr.trim()], [1, `verify-intro: ${needs}`]);
+    const next = run(path.join(copy, 'verify-intro.mjs'), [], os.homedir(), npm.env); // its global one has no launch()
+    assert.equal(npm.result().seen, '1');
+    assert.match(next.stderr, /launch is not a function/);
+    assert.equal(fs.existsSync(report), false);
+  } finally {
+    npm.remove();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('--browser picks the engine: Chromium by default, Firefox and WebKit without the touch screens', () => {
   assert.equal(parseArgs(['http://x/']).browser, 'chromium');
   for (const browser of ['firefox', 'webkit']) {

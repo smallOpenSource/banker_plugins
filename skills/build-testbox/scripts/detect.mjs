@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { BROWSERS, DEFAULT_IMAGES, imageFor } from "./args.mjs";
 import { importPlaywright, probeBrowser } from "./browser-cell.mjs";
 import { detectEngines, imageState, selectEngine } from "./containers.mjs";
+import { nodeNeeded } from "./playwright-node.mjs";
 import { firstLine } from "./proc.mjs";
 
 export const hostInfo = () => ({ platform: process.platform, arch: process.arch, release: release(), node: process.version });
@@ -72,9 +73,16 @@ export function locatePlaywright(fromProject = false, cwd = process.cwd(), dir =
   return { info: { entry, dir: pkg, coreDir: coreDirOf(pkg), version, ...at } };
 }
 
+// { info, pw }, or { info?, error }. oldNode is the hint for a Playwright that asks for a newer Node: it is not loaded
+// (loading it would end this process).
 export async function loadPlaywright(fromProject = false, dir = null) {
   const loc = locatePlaywright(fromProject, process.cwd(), dir);
   if (loc.error) return loc;
+  const old = nodeNeeded(loc.info.entry);
+  if (old) {
+    return { info: loc.info, oldNode: `Playwright 가 요구하는 Node ${old.need} 이상으로 다시 실행`,
+      error: `playwright ${old.version} 에는 Node ${old.need} 이상이 필요합니다(지금 ${process.versions.node}): ${loc.info.entry}` };
+  }
   try {
     return { ...loc, pw: await importPlaywright(loc.info.entry) };
   } catch (e) {

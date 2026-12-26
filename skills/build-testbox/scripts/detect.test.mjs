@@ -2,14 +2,14 @@
 // engine rule, `<engine> image inspect`. The local image list is the same before and after (nothing downloaded).
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { launchSeeded } from "./browser-cell.mjs";
 import { which } from "./proc.mjs";
-import { fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
+import { fakeBin, fakeEnv, fakePlaywrightDir, pickyPlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 import { plantedNpm } from "../../../scripts/test-fixtures/planted-npm.mjs";
 
 const TESTBOX = fileURLToPath(new URL("./testbox.mjs", import.meta.url));
@@ -118,6 +118,29 @@ test("Playwright location: --playwright-dir before BUILD_TESTBOX_PLAYWRIGHT_DIR;
   const blank = spawnSync(process.execPath, [TESTBOX, "detect", "--playwright-dir", " "], { encoding: "utf8" });
   assert.equal(blank.status, 2);
   assert.match(blank.stderr, /--playwright-dir/);
+});
+
+test("a Playwright that needs a newer Node is not loaded: detect and run go on and say which Node it needs", () => {
+  const fake = fakeBin(["podman"]);
+  const dir = pickyPlaywrightDir("9.9.9");
+  const pkg = join(dir, "node_modules", "playwright");
+  const page = join(dir, "page.html");
+  writeFileSync(page, "<!doctype html><title>t</title>");
+  const out = join(dir, "out");
+  const testbox = (...args) => spawnSync(process.execPath, [TESTBOX, ...args, "--playwright-dir", dir], { encoding: "utf8", cwd: homedir(), env: fakeEnv(fake) });
+  const needs = `playwright 9.9.9 에는 Node 99 이상이 필요합니다(지금 ${process.versions.node}): `;
+  const d = testbox("detect", "--json", "--os", "none");
+  assert.equal(d.status, 0, d.stderr);
+  const { playwright, browsers } = JSON.parse(d.stdout);
+  assert.deepEqual([playwright.found, playwright.version, realpathSync(playwright.dir)], [false, "9.9.9", realpathSync(pkg)]);
+  assert.ok(playwright.error.startsWith(needs) && playwright.error.includes(playwright.entry), playwright.error);
+  assert.equal(browsers.chromium.reason, "needs-playwright");
+  const r = testbox("run", "--url", page, "--os", "none", "--devices", "Desktop Chrome", "--out", out);
+  assert.equal(r.status, 4, r.stderr);
+  const [cell] = JSON.parse(readFileSync(join(out, "results.json"), "utf8")).cells;
+  assert.deepEqual([cell.status, cell.reason], ["unverified", "needs-playwright"]);
+  assert.ok(cell.detail.startsWith(needs), cell.detail);
+  assert.match(r.stdout, /\| needs-playwright \| [\d.]+ \| Playwright 가 요구하는 Node 99 이상으로 다시 실행 \|/, "the table does not send the user to install Playwright");
 });
 
 // npm runs from the home folder; on Windows cmd.exe would take an npm.cmd lying there before the one on PATH.

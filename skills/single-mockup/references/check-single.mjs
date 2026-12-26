@@ -39,6 +39,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cssImports, decodeText, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, writeJson } from './common.mjs';
+import { nodeNeeded } from './playwright-node.mjs';
 
 const rt = loadRuntime();
 const USAGE = [
@@ -500,16 +501,8 @@ function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { ret
 // playwright 는 자기 engines 보다 낮은 Node 에서 불러오면 process.exit 로 이 검사까지 끝냄. 그래서 불러오기 전에 그 모듈의 package.json 으로 봄.
 // 모자라면 사유, 쓸 수 있거나 요구하는 판을 모르면 null
 function nodeTooOld(file) {
-  let dir = path.dirname(file);
-  while (!isFile(path.join(dir, 'package.json')) && dir !== path.dirname(dir)) dir = path.dirname(dir);
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    const need = /^\s*>=\s*(\d+(?:\.\d+)*)/.exec(pkg.engines.node)[1];
-    const [want, have] = [need, process.versions.node].map((v) => v.split('.').map((n) => parseInt(n, 10)));
-    const i = want.findIndex((n, k) => n !== have[k]);
-    return i >= 0 && want[i] > have[i]
-      ? 'playwright ' + pkg.version + ' 에는 Node ' + need + ' 이상이 필요함(지금 ' + process.versions.node + '): ' + file : null;
-  } catch (e) { return null; }
+  const old = nodeNeeded(file);
+  return old && 'playwright ' + old.version + ' 에는 Node ' + old.need + ' 이상이 필요함(지금 ' + process.versions.node + '): ' + file;
 }
 // seen: 찾아본 이름과 경로(searched), 찾았으나 Node 가 모자라 불러오지 않은 것(refused)
 function loadPw(req, id, reason, seen) {

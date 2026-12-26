@@ -163,10 +163,10 @@ async function runInContainer(ctx, cells) {
   }
 }
 
-// ctx: { o, out, engine, tracker, pw, pwInfo, pwError }
+// ctx: { o, out, engine, tracker, pw, pwInfo, pwError, oldNode }
 export async function runBrowserGroup(ctx) {
   const cells = planBrowserCells(ctx.o, ctx.pw ? ctx.pw.devices : null);
-  const preset = cells.filter((c) => c.preset).map((c) => presetCell(c, c.preset === "needs-playwright" ? ctx.pwError : null));
+  const preset = cells.filter((c) => c.preset).map((c) => (c.preset === "needs-playwright" ? presetCell({ ...c, hint: ctx.oldNode }, ctx.pwError) : presetCell(c)));
   const live = cells.filter((c) => !c.preset);
   if (!live.length) return preset;
   const ran = ctx.o.browserInContainer ? await runInContainer(ctx, live) : await runOnHost(ctx, live);

@@ -3,10 +3,10 @@
 import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { UsageError, main, parseArgs, toUrl } from "./capture.mjs";
 import { plantedNpm } from "../../../scripts/test-fixtures/planted-npm.mjs";
 
@@ -124,6 +124,21 @@ test("--help prints the usage, --full among it, and exits 0 without loading a br
   assert.match(out.text, /--full .*CLI 출력/);
   assert.equal(loaded, false);
   assert.equal(await main(["-h"], sink(), sink()), 0);
+});
+
+// Playwright calls process.exit(1) when a Node older than its engines loads it; this package does the same.
+test("a playwright that needs a newer Node is not loaded: exit 3 with the Node it needs, not the exit 1 of a failed capture", () => {
+  const proj = join(tmp, "old-node");
+  const at = join(proj, "node_modules", "playwright");
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "package.json"), JSON.stringify({ name: "playwright", version: "9.9.9", main: "index.js", engines: { node: ">=99" } }));
+  writeFileSync(join(at, "index.js"), "console.error('Please update your version of Node.js.'); process.exit(1);");
+  const script = fileURLToPath(new URL("./capture.mjs", import.meta.url));
+  for (const args of [["--check"], ["--out", join(proj, "o"), `m=${page}`]]) {
+    const r = spawnSync(process.execPath, [script, "--playwright-from-project", ...args], { cwd: proj, encoding: "utf8" });
+    assert.deepEqual([r.status, r.stdout], [3, ""], r.stderr);
+    assert.equal(r.stderr.trim(), `capture: playwright 9.9.9 에는 Node 99 이상이 필요합니다(지금 ${process.versions.node}): ${join(realpathSync(at), "index.js")}`);
+  }
 });
 
 // npm runs from the home folder; on Windows cmd.exe would take an npm.cmd lying there before the one on PATH.

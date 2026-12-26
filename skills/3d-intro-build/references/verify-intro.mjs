@@ -30,7 +30,8 @@
  *   goes to --out or stdout.
  *
  * Needs Playwright with that browser (setup-playwright skill: npx playwright install chromium), found
- * beside this script or in the global npm root, and in the project only when asked.
+ * beside this script or in the global npm root, and in the project only when asked. Playwright 1.64 asks for
+ * Node 20; on an older one the run ends (exit 1) with the Node it needs.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -39,6 +40,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { nodeNeeded } from './playwright-node.mjs';
 
 export const VIEWPORTS = [
   { width: 1280, height: 800 }, { width: 1920, height: 1080 }, { width: 860, height: 900 },
@@ -183,6 +185,19 @@ function outsideEntry(fromProject) {
   return root ? resolveFrom(root) : null;
 }
 
+class OldNodeError extends Error {}
+
+// Loading a playwright that asks for a newer Node would end this process, so it is refused before that.
+function refuseOldNode(entry) {
+  const old = entry && nodeNeeded(entry);
+  if (old) throw new OldNodeError(`verify-intro: playwright ${old.version} needs Node ${old.need} or newer, this is ${process.versions.node}: ${entry}`);
+}
+
+function importBesideThis() {
+  refuseOldNode(resolveFrom(path.dirname(fileURLToPath(import.meta.url))));
+  return import('playwright');
+}
+
 /**
  * The playwright package: beside this script (or in a folder above it), else in the global npm root.
  * The project's own node_modules (the current folder) is read only with `fromProject`
@@ -190,14 +205,16 @@ function outsideEntry(fromProject) {
  * of its own, and loading it runs its code. `importBeside` replaces the first import (tests).
  * `npx playwright install chromium` alone fetches the browser, not this package.
  */
-export async function loadPlaywright({ fromProject = false, importBeside = () => import('playwright') } = {}) {
-  try { return await importBeside(); } catch { /* not beside this script */ }
+export async function loadPlaywright({ fromProject = false, importBeside = importBesideThis } = {}) {
+  let refused = null;
+  try { return await importBeside(); } catch (e) { refused = e instanceof OldNodeError ? e : null; /* else not beside this script */ }
   const entry = outsideEntry(fromProject);
   if (entry) {
+    refuseOldNode(entry);
     const mod = await import(pathToFileURL(entry).href);
     return mod.chromium ? mod : mod.default;
   }
-  throw new Error('verify-intro: the playwright package was not found. Install it and its browser: '
+  throw refused || new Error('verify-intro: the playwright package was not found. Install it (1.64 needs Node 20 or newer) and its browser: '
     + '`npm i -g playwright && npx playwright install chromium`, or for your own project `npm i -D playwright` and --playwright-from-project.');
 }
 
