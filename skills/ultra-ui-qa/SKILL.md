@@ -20,7 +20,7 @@ description: "웹 UI 를 Playwright 로 렌더해 디자인 원본(PDF 나 스�
 
 ## 핵심 원칙 (불변)
 1. **렌더만 보지 말고 데이터·소스까지**: HTTP 200·페이지 로드 ≠ 정상. empty/all-zero/fake/stub·백엔드 stub 소스·element-click까지 확인.
-2. **넘겨짚기 금지**: 모든 PASS/FAIL은 `file:LINE` 또는 라이브 DOM/스크린샷 증거 동반. 에이전트·이전 세션·commit message 주장도 **직접 재검증**.
+2. **넘겨짚기 금지**: 모든 PASS/FAIL은 `file:LINE` 또는 라이브 DOM/스크린샷 증거 동반. 에이전트·이전 세션·commit message 주장도 **직접 재검증**. 화면의 모양은 DOM 측정만으로 PASS 하지 않고 찍은 그림도 본다.
 3. **verify-before-claim**: "완료" 단어 전 4-field — ① 변경(git diff --stat) ② Evidence(test/exit/output/screenshot) ③ 검증 layer ④ Unknown 명시. ⏳ 검증 task 0개일 때만 "완료".
 4. **커밋/푸시는 사용자 "push" 명시 시만.**
 
@@ -58,6 +58,7 @@ description: "웹 UI 를 Playwright 로 렌더해 디자인 원본(PDF 나 스�
 
 ### 3. SoT ↔ 라이브 대조 (표 title + 차트 크기)
 playwright로 화면별 측정 후, 대응 SoT 페이지(식별자 직접판독)를 Read해 비교:
+- **화면마다 스크린샷**: 임시 폴더에 `page.screenshot(path=..., full_page=True)` 로 찍고, 그 PNG 를 열어 본 뒤(Claude Code 는 Read, Codex 는 `view_image`) 판정한다. DOM 측정이 놓치는 겹침, 잘림, 빈 자리를 여기서 본다. URL 이나 상태가 바뀌면 새로 찍어 새로 연다.
 - **표마다 title**: 패널 heading / 표별 title을 SoT 표 제목과 1:1. registry/spec의 권위값과 대조.
 - **꺾은선(line chart)**: viewBox + 렌더 height. **렌더 px height 불변식**이 코드에 리터럴로 강제돼 있으면 그 값을 anomaly로 오판 말 것. 폭 확장에도 렌더 px height 고정이 정상이면 letterbox 없음 확인.
 - **세로막대(bar chart)**: **rendered px는 반드시 `getBoundingClientRect`로 측정** — `rect.getAttribute('height')`는 viewBox 좌표라 CSS 스케일과 무관(함정). 막대가 플롯을 채우는지 vs letterbox 축소.
@@ -76,7 +77,7 @@ playwright로 화면별 측정 후, 대응 SoT 페이지(식별자 직접판독)
 - ★**needle 기반 toggle 검증 stale 주의**: aria-label/문구가 바뀌면 고정 needle이 항상 부재→False라 회귀로 오인. **구조 검증 권장**(`.debug-label` 가시성 카운트: OFF=0 / ON=total).
 
 ### 6. 골든 + 완료 보고
-프로젝트 빌드·테스트 통과 → 변경 시 FE 리빌드. 4-field self-evidence 첨부 + ⏳=0일 때만 "완료". 사용자 하드 리프레시 확인 요청.
+대조 결과는 항목별 판정 표로 내고, 첫 줄에 다 쓴 표에서 센 `PASS N, FAIL N, 확인불가 N` 을 적는다. 프로젝트 빌드·테스트 통과 → 변경 시 FE 리빌드. 4-field self-evidence 첨부 + ⏳=0일 때만 "완료". 사용자 하드 리프레시 확인 요청.
 
 ## false-positive 경계 (직접 재검증으로 반증하는 패턴 — 예)
 - "라우트 깨짐" 주장 → 실제로는 **미존재 코드**(정상 랜딩으로 리다이렉트)일 수 있음. 라우터 정의 확인.
