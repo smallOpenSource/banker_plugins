@@ -932,7 +932,7 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs'];
+    'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
@@ -946,7 +946,7 @@ try {
   // SKILL.md runs both scripts from its own references/ folder, so every shipped copy must carry them.
   ok(rqRefs.every((f) => fs.existsSync(path.join(pkgRoot, 'skills', 'ralph-qa', 'references', f))
        && fs.existsSync(path.join(instDir, 'banker-ralph-qa', 'references', f))),
-     'S2-c: the npm package and the Codex install both carry the probe, the scanner, the gemini policy, its seat helper and the seat runner');
+     'S2-c: the npm package and the Codex install both carry the probe, the scanner, the gemini policy, its seat helper, the seat runner and the Codex plan procedure');
   // The wiki fallback: append_wiki ships wiki.mjs (OMC's wiki tools without OMC, and OMX 0.20.2's with
   // --profile=omx), and compact-wiki, summary-wiki and obsidizer run the same file from the sibling append_wiki folder, as all-in-one reaches ralph-qa: <S>/../append_wiki
   // on the Claude Code plugin and the Codex plugin, <S>/../banker-append_wiki on the Codex npm copy. Each route below
@@ -1263,6 +1263,32 @@ try {
   ok(ralphBad.length === 0, `codex-ralph: all-in-one, ultra-init, ultra-chain, visual-ralph and front-qa call banker's Codex ralph and never OMX's $ralph${ralphBad.length ? ` (${ralphBad.join(', ')})` : ''}`);
   const planOnlyBad = ralphCallers.filter(([n]) => n !== 'visual-ralph').filter(([, t]) => !/`\$ultragoal`[^\n]*(넘어가지 않|stop there|멈추)/.test(t) && !/계획만 쓰고 멈추/.test(t)).map(([n]) => n);
   ok(planOnlyBad.length === 0, `ralplan-plan-only: the Codex $ralplan is told to stop at the plan, not move on to $ultragoal${planOnlyBad.length ? ` (${planOnlyBad.join(', ')})` : ''}`);
+  // Codex 0.179.0's spawn_agent has no agent_type, and OMX's ralplan stops without role routing: each caller then plans by
+  // ralph-qa's references/codex-plan.md. Every path a caller gives must lead to that file on both Codex routes: the plugin
+  // (this tree) and the npm copy (banker-<name>/ folders side by side).
+  const planDoc = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'codex-plan.md'), 'utf8');
+  const planBad = [...ralphCallers.filter(([n]) => n !== 'visual-ralph'), ['rfp-author', fs.readFileSync(path.join(root, 'skills', 'rfp-author', 'SKILL.md'), 'utf8')]].flatMap(([n, t]) => {
+    const viaRefs = /`<(?:RQ|rq)>\/codex-plan\.md`/.test(t);
+    const npm = (viaRefs ? /Codex npm (?:길|설치) `<S>\/([^`]*references)`/ : /npm 길 `<S>\/([^`]*references\/codex-plan\.md)`/).exec(t);
+    const plugin = (viaRefs ? /Codex 플러그인 (?:길|설치) `<S>\/([^`]*references)`/ : /플러그인 길 `<S>\/([^`]*references\/codex-plan\.md)`/).exec(t);
+    const same = (dir, m) => {
+      const at = m && path.join(dir, m[1], viaRefs ? 'codex-plan.md' : '');
+      return Boolean(at) && fs.existsSync(at) && fs.readFileSync(at, 'utf8') === planDoc;
+    };
+    return [
+      ...(/`agent_type` 이 (?:있으면|없으면)/.test(t) && /OMX `\$?ralplan` 을 부르(?:지도|지 않)/.test(t) ? [] : [`${n}: no agent_type choice`]),
+      ...(same(path.join(instDir, `banker-${n}`), npm) ? [] : [`${n}: npm path`]),
+      ...(same(path.join(root, pluginSeat[n] || `skills/${n}`), plugin) ? [] : [`${n}: plugin path`]),
+    ];
+  });
+  ok(planBad.length === 0, `codex-plan-path: all-in-one, ultra-init, ultra-chain, front-qa and rfp-author plan by codex-plan.md when spawn_agent has no agent_type, and their paths reach it on the npm and the plugin route${planBad.length ? ` (${planBad.join(', ')})` : ''}`);
+  ok(/`fork_turns: "none"`/.test(planDoc) && /최대 5회/.test(planDoc) && /모두 새 에이전트로 띄운다/.test(planDoc) && /읽기 전용이다/.test(planDoc)
+     && /VERDICT: APPROVE 또는 VERDICT: ITERATE/.test(planDoc) && /사전 부검\(pre-mortem\) 3개/.test(planDoc) && /`\.omx\/plans\/`/.test(planDoc)
+     && /권한 증거를 만들거나 흉내 내지 않는다/.test(planDoc) && /하위 에이전트를 띄울 수 없을 때만 멈춘다/.test(planDoc)
+     && /대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다/.test(ucStage(3)),
+     'codex-plan-doc: the plan procedure judges with fresh sub-agents without the author\'s context, five rounds at most, forges no OMX record, and stops only when no sub-agent can be spawned');
+  const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
+  ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');
   ok(/^name: ralph$/m.test(crSkill) && /ralph-state\.mjs' done/.test(crSkill) && /RALPH COMPLETE/.test(crSkill) && /OMX \| 쓰지 않음/.test(crSkill)
      && /sandbox_permissions: "require_escalated"/.test(crSkill) && /저자 대화를 넘기지 않음/.test(crSkill)
