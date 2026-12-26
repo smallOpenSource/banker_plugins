@@ -5,12 +5,15 @@
 // codex/hooks.json, codex/manifest.json, .claude-plugin, .codex-plugin, bin. 글만 담은 문서(codex/transform-matrix.md)는 돌려 볼 것이 없어 넣지 않는다.
 // 근거의 커밋 뒤에 그 경로의 배포되는 파일이 바뀌었으면(커밋 전 변경도) 근거가 없는 것으로 본다. 시험 파일의 변경은 보지 않는다.
 // 훅은 import 로 불러 쓰는 파일(bin/lib 등)이 바뀌어도 그렇게 본다.
+// SKILL.md 에 PS_UTF8_NOTE 줄만 들어간 것은 바뀌지 않은 것으로 본다. Windows PowerShell 에서 파일을 읽는 법만 말해 다른 곳의 행동은 같다.
+// 근거 줄에 Windows 와 Codex 가 함께 있으면 이 줄이 행동을 바꾸므로 그대로 바뀐 것으로 본다.
 // 지원하는 OS 마다 근거가 있어야 하고, 시험 파일이 없는 스킬, 명령, 매니페스트는 지원하는 런타임마다 세션으로 돌린 근거가 있어야 한다.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import commandSkill from "../bin/lib/command-skill.cjs";
 
 const TABLE = "scripts/verification.md";
 const COLUMNS = ["구성요소", "무엇을", "커밋", "OS", "런타임", "기록"];
@@ -66,12 +69,22 @@ function loadedBy(repo, id, seen = new Set()) {
   return seen;
 }
 
-function changedSince(repo, commit, id) {
+/** 커밋의 SKILL.md 앞머리 바로 뒤에 PS_UTF8_NOTE 줄과 빈 줄을 넣으면 지금 글과 바이트까지 같은가. latin1 은 바이트를 그대로 견준다. */
+function onlyNoteAdded(repo, commit, file) {
+  if (posix.basename(file) !== "SKILL.md" || !existsSync(join(repo, file))) return false;
+  const old = spawnSync("git", ["cat-file", "blob", `${commit}:${file}`], { cwd: repo, encoding: "latin1", maxBuffer: 64 * 1024 * 1024 });
+  const head = old.status === 0 && /^---(\r?\n)[\s\S]*?\r?\n---\r?\n/.exec(old.stdout);
+  if (!head) return false;
+  const [top, eol] = head;
+  return readFileSync(join(repo, file), "latin1") === `${top}${eol}${commandSkill.PS_UTF8_NOTE}${eol}${old.stdout.slice(top.length)}`;
+}
+
+function changedSince(repo, commit, id, noteMatters) {
   const paths = id.startsWith("hooks/") ? [...loadedBy(repo, id)] : [id];
   const diff = git(repo, ["diff", "--name-only", "-z", commit, "--", ...paths]);
   const fresh = git(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths]);
   if (!diff.ok || !fresh.ok) throw new Error(`git 이 ${id} 의 변경을 답하지 못함`);
-  return `${diff.out}${fresh.out}`.split("\0").filter((f) => f && !TEST_FILE.test(f));
+  return `${diff.out}${fresh.out}`.split("\0").filter((f) => f && !TEST_FILE.test(f) && (noteMatters || !onlyNoteAdded(repo, commit, f)));
 }
 
 /** 빈 칸, 모른다고 적은 칸, 정한 이름이 아닌 OS 와 런타임. */
@@ -85,10 +98,11 @@ function cellProblem({ line, cells }, columns, names) {
 }
 const isOs = (v) => OSES.includes(v);
 
-function commitProblem(repo, id, commit) {
+function commitProblem(repo, { id, cells }, commit) {
   if (!commit) return "커밋 칸에 커밋 번호가 없음";
   if (!git(repo, ["rev-parse", "--verify", "--quiet", `${commit}^{commit}`]).ok) return `커밋 ${commit} 이 저장소에 없음`;
-  const changed = changedSince(repo, commit, id);
+  const noteMatters = items(cells[3]).includes("Windows") && items(cells[4]).some((v) => v.startsWith("Codex "));
+  const changed = changedSince(repo, commit, id, noteMatters);
   return changed.length ? `${commit} 뒤에 바뀜(${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` 외 ${changed.length - 3}개` : ""})` : "";
 }
 
@@ -104,7 +118,7 @@ function recordProblem(repo, cell, commit) {
 
 function rowProblem(repo, row) {
   const commit = (/\b[0-9a-f]{7,40}\b/.exec(row.cells[2]) || [])[0];
-  return cellProblem(row, COLUMNS, [[3, isOs], [4, (v) => RUNTIME.test(v)]]) || commitProblem(repo, row.id, commit) || recordProblem(repo, row.cells[5], commit);
+  return cellProblem(row, COLUMNS, [[3, isOs], [4, (v) => RUNTIME.test(v)]]) || commitProblem(repo, row, commit) || recordProblem(repo, row.cells[5], commit);
 }
 
 /** 스킬, 명령, 플러그인 매니페스트를 부르는 런타임. 훅과 bin, bin 이 읽는 codex/manifest.json 은 스크립트로 돌린 것으로 충분해 빈 목록이다. */
