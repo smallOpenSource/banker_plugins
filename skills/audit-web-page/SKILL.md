@@ -16,7 +16,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 이 스킬은 playwright 브라우저가 있어야 동작한다. **진행 전 설치 여부를 먼저 확인**하고, 없으면 **설치부터 안내**한다(추정·임의 재설치 금지):
 - 확인: `(cd ~ && <python> -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('ok')")`
-  - `<python>` 은 하니스를 돌릴 파이썬(`setup-playwright` 가 만드는 것은 `~/.venvs/playwright/bin/python`). 폴더에 chromium 이 있어도 파이썬 playwright 의 판과 다르면 뜨지 않으므로 실제로 띄워 봄.
+  - PowerShell: `Push-Location ~; & "<python>" -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('ok')"; Pop-Location`
+  - `<python>` 은 하니스를 돌릴 파이썬(`setup-playwright` 가 만드는 것은 `~/.venvs/playwright/bin/python`, Windows 는 `$HOME\.venvs\playwright\Scripts\python.exe`). 폴더에 chromium 이 있어도 파이썬 playwright 의 판과 다르면 뜨지 않으므로 실제로 띄워 봄.
 - 미설치면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
 
 ## 언제
@@ -36,7 +37,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 브라우저:   $PLAYWRIGHT_BROWSERS_PATH     (번들 chromium·재설치 금지)
 가상디스플레이: DISPLAY=$DISPLAY           (Xvfb 등 가상 디스플레이, 예: 1920x1080x24 +GLX)
 python:     playwright sync_api 설치된 python
-실행 가드:  timeout/메모리 가드로 감싸 실행 (예: timeout <sec> env … python harness.py)  (hang 가드)
+실행 가드:  하니스가 전체 한도(AUDIT_LIMIT 초)를 스스로 지킴. 직접 쓴 스크립트는 실행 도구의 시간 제한으로 감쌈(macOS, Windows 에는 timeout 명령이 없음)
+PowerShell: $env:AUDIT_URL = "http://127.0.0.1:<port>/"; & "$HOME\.venvs\playwright\Scripts\python.exe" harness.py
 ```
 
 launch 옵션(★중요·시행착오로 확정):
@@ -55,21 +57,46 @@ launch 옵션(★중요·시행착오로 확정):
 0. **발견**: 대상 URL·가동 포트(`ss -ltnp`)·서빙 번들이 최신인지(curl로 index 해시 == 로컬 빌드)
    ·HTTPS/cert·이벤트 구동에 백엔드(worker 등)가 필요한지. "서버 진실" 프로브:
    `curl -ks <url>/assets/index-*.js | grep -F "<신규 기능 마커>"`로 배포가 변경을 담았는지 확인(브라우저 불요).
-1. **하니스 작성**: `harness.py`(이 스킬 디렉터리)를 복사/수정. ★모든 `wait_*`에 timeout, 모든 루프에
-   deadline 바운드(hang 가드). 구조화 PASS/FAIL 출력, FAIL 이 하나라도 있으면 종료 1. 스크린샷은 `OUT` 디렉터리에 저장.
-2. **콘솔/네트워크 수집**: `page.on("console")`·`page.on("pageerror")`. 단, **favicon.ico 404는 무해**
+1. **★목록부터**: `harness.py`(이 스킬 디렉터리)를 고치지 않고 `AUDIT_URL` 만 주어 한 번 돌린다. 누를 것, 링크, 입력, 그림(canvas, 영상, 배경 그림 포함)의
+   목록이 나오고, 그림은 하나씩 `AUDIT_OUT`(기본은 임시 폴더의 `audit_shots`)에 찍힌다. 한 가지 색뿐인 그림은 "비어 보임" 으로 알린다.
+   - 직접 쓴 스크립트로 점검해도 같은 목록을 먼저 뽑는다. 닫힌 대화 상자 안의 것도 넣는다. `page.png` 에 보이는데 목록에 없는 것은 `add` 로 더한다.
+   - 다른 화면이나 다른 주소를 이어서 점검할 때도 목록부터 다시 뽑는다. 앞 화면과 같아 보여도 앞의 결과를 옮겨 적지 않는다.
+2. **★항목마다 증거, 그다음 판정**: 하니스를 임시 폴더에 복사해 `checks()` 에 `act` 를 채워 돌리고, 나온 증거를 읽은 뒤 끝에 `mark` 를 더해 다시 돌린다.
+   ```python
+   act(page, items, pick(items, "버튼", "새로 고침"))
+   act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+   act(page, items, pick(items, "버튼", "저장", nth=-1))  # 이름이 겹치면 nth. -1 은 가장 나중에 목록에 든 것
+   act(page, items, pick(items, "버튼", "로그인"), expect=[401])  # 틀린 비밀번호. 401 이 나와야 맞음
+   shoot(page, pick(items, "그림", "매출"))
+   mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
+   ```
+   - `act` 는 증거(바뀐 글, 요청, 콘솔, 이동)만 모은다. 분명한 실패만 스스로 적고, 나머지는 "판정 안 함" 으로 남는다. 실패로 적힌 항목은 `mark` 로 덮이지 않는다.
+   - 나와야 맞는 실패 상태는 미리 적는다: 동작은 `expect=[401]`, 첫 화면이 스스로 부르는 요청은 하니스 위쪽의 `FIRST = [("/session", 401)]`. 적지 않은 것과, 적었는데 나오지 않은 것은 실패다.
+     앱이 그 실패를 스스로 `console.error` 로 찍은 줄은 빠지지 않는다. 글을 읽고 맞으면 복사본의 `benign()` 에 그 글을 좁게 더하고 보고에 적는다.
+   - 누른 뒤 다시 그려졌거나 이름, 주소가 바뀐 것은 새 항목으로 나온다. 다시 그려진 같은 단추는 앞의 증거를 까닭에 적고 `DONE` 으로 적어도 된다. 하는 일이 달라졌으면 다시 누른다.
+   - 행마다 있는 같은 이름의 단추는 순서로 찾으면 다른 행을 누를 수 있다. `add(items, "버튼", "둘째 행 지우기", "#row-2 button")` 처럼 selector 를 준다.
+   - canvas 는 누른 뒤 다시 그려져도 새 항목으로 나오지 않는다. 누른 뒤 `shoot` 로 다시 찍어 본다.
+   - 바뀐 것이 그 동작에 맞는 결과일 때만 `DONE` 으로 적는다. "누르지 않아도 바뀐 것" 과 같으면 증거가 아니다. 바뀐 것이 없으면 코드나 그림으로 결함인지 가린다.
+   - 그림은 찍은 파일을 열어 본 뒤에만 `DONE` 으로 적는다. 못 찍었거나 나중에 보인 그림은 `shoot` 로 다시 찍는다.
+   - 지우기, 결제, 보내기, 저장처럼 되돌릴 수 없거나 자료를 바꾸는 것은 누르지 않고 `SKIPPED` 와 까닭을 적는다. 사용자가 시켰거나 시험용 자료이면 누른다.
+     ★하니스를 다시 돌릴 때마다 `act` 도 다시 실행된다. 저장이나 보내기가 두 번 되면 안 되면, 나머지를 다 확인한 뒤 마지막 실행에만 그 `act` 를 넣고 그 증거로 판정한다.
+     그 앞 단계(대화 상자 열기, 값 넣기, 닫기)는 해 본다. 확인 창은 취소되며, 눌러도 되는 것만 `act(..., accept=True)` 로 받아들인다.
+   - 종료 코드: 0 통과, 1 실패 있음, 2 실패는 없지만 확인함이 아닌 항목이 남았거나 목록이 비었음.
+   - 전체 한도는 `AUDIT_LIMIT`(기본 300초)이다. 넘으면 남은 항목을 적고 끝난다. `act` 하나에 6~11초가 걸리니 항목 수에 맞춰 늘린다(50개면 600). 실행 도구의 시간 제한은 이보다 길게 준다.
+   - ★더하는 `wait_*` 에는 timeout, 루프에는 deadline 을 둔다(hang 가드).
+3. **콘솔/네트워크 수집**: `page.on("console")`·`page.on("pageerror")`. 단, **favicon.ico 404는 무해**
    (앱 미동봉 자동요청). `Framebuffer Incomplete`는 위 swiftshader로 해소.
-3. **DOM 점검**: testid/role/text로 버튼 클릭→상태 전환·바인딩 단언(playwright 동기 API).
-4. **★캔버스 비주얼 점검**(WebGL): `canvas` 요소 스크린샷(`locator("canvas").screenshot`)으로 고해상 캡처.
+4. **DOM 점검**: testid/role/text로 버튼 클릭→상태 전환·바인딩 단언(playwright 동기 API).
+5. **★캔버스 비주얼 점검**(WebGL): `canvas` 요소 스크린샷(`locator("canvas").screenshot`)으로 고해상 캡처.
    - 색/글로우/애니메이션은 **PIL로 정량 분석**(PIL 설치된 별도 python 환경 —
      playwright env엔 PIL 없을 수 있음). `Image.get_flattened_data()`(이 메서드가 없는 옛 Pillow 는 `getdata()`)로 픽셀 스캔.
    - **틴트 글로우 검출**: Phaser `setTint(0xRRGGBB)`는 곱연산(텍스처색×틴트)이라 순수색이 아니라
      "해당 채널 우세"(예 green 틴트=g가 r·b보다 우세). idle vs 활성 프레임의 해당-색-우세 픽셀 수 비교.
    - **줌/배경 혼입 주의**: 줌 레벨이 다르면 비교 무효(배경 화분 등 자연색 혼입). **동일 줌 프레임 간
      `ImageChops.difference`로 변화영역(bbox)을 격리** → 그 영역만 크롭(NEAREST ×4~5 확대)해서 Read로 육안 확인.
-5. **★육안 판정**: 핵심 스크린샷(전체·크롭)을 **Read 도구로 직접 본다**. headless PASS는 픽셀 완성을 보장
+6. **★육안 판정**: 핵심 스크린샷(전체·크롭)을 **Read 도구로 직접 본다**. headless PASS는 픽셀 완성을 보장
    안 함 — 레이아웃/색/감성은 사람(또는 이 단계의 모델 Read) 판정. 변화 격리 크롭이 가장 확실.
-6. **라이브 이벤트 비주얼**(글로우/실시간): 이벤트 구동 UI는 백엔드가 실제로 일을 해야 보인다.
+7. **라이브 이벤트 비주얼**(글로우/실시간): 이벤트 구동 UI는 백엔드가 실제로 일을 해야 보인다.
    - 워커/잡이 멈춰 있으면(승인 인터럽트 등) **풀어준다**: 외부발작용 없는 방향으로(예 이메일 승인은
      **reject**=발송0). `ctx.request.post(.../reject)`로 큐를 돌려 연속 캡처.
    - ★swiftshader는 `display:none`→재표시 시 프레임버퍼가 다시 incomplete해진다 → **캡처 중 캔버스를
@@ -80,12 +107,15 @@ launch 옵션(★중요·시행착오로 확정):
 - 무거운/장시간 실행은 timeout/메모리 가드 경유. 모든 wait timeout·모든 루프 deadline 바운드.
 - **`pkill -f` 금지**(자기매칭 자해)·타 프로세스 불침해. 브라우저는 스크립트 끝에서 `browser.close()`.
 - 브라우저/패키지 **재설치 금지**(이미 설치된 playwright env·브라우저 사용). `playwright install` 호출 금지.
-- 비밀값(.env·cert 키) READ만·출력 금지. 검증용 throwaway 스크립트/스크린샷은 커밋 대상 아님(`/tmp`).
+- 비밀값(.env·cert 키) READ만·출력 금지. 검증용 throwaway 스크립트/스크린샷은 커밋 대상 아님(임시 폴더에 둠).
 - 라이브 상태를 바꾸는 액션(잡 트리거·인터럽트 resolve)은 **되돌릴 수 있고 외부발작용 없는 방향**으로만.
 
 ## 산출/보고
 
+- **★목록의 항목을 모두 적는다**: 항목마다 한 일, 바뀐 것(DOM, 요청, 콘솔), 결과(확인함, 실패, 확인하지 못함, 누르지 않음)와 까닭. "판정 안 함" 으로 남은 것은 "확인하지 못함" 으로 적는다.
+- **★전체 판정**: 확인하지 못했거나 누르지 않은 항목이 하나라도 있으면 제목과 첫 줄에 "통과", "실패 없음" 이라 적지 않는다.
+  실패가 없으면 "통과 아님 - 확인하지 못한 항목 n개" 로 적고 그 항목을 바로 아래에 적는다.
 - AC별 PASS/FAIL + 증거(셀렉터 단언·콘솔·스크린샷 경로). 캔버스 비주얼은 정량(픽셀) + 육안(Read) 둘 다.
 - 시각/감성은 사용자 실기기 확인 몫임을 명시(단 fresh-context·diff 격리는 "서버/렌더 진실"엔 신뢰 가능).
 
-참고 하니스: 이 디렉터리의 `harness.py`(파라미터: 환경변수 `AUDIT_URL`·`AUDIT_OUT`).
+참고 하니스: 이 디렉터리의 `harness.py`(파라미터: 환경변수 `AUDIT_URL`·`AUDIT_OUT`·`AUDIT_LIMIT`).
