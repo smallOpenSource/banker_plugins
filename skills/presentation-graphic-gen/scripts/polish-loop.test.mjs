@@ -46,6 +46,11 @@ test('Codex: luna seats that name the parent model still count with the referenc
   assert.match(r.stdout, /round 1: 1 candidates, 0 dropped/);
 });
 
+test('Codex: a seats.json whose model could not be read (모름) still counts the seats', () => {
+  const r = merge('codex-unknown', examples[1], { placeholder: '<luna id>', id: '모름' }, 'gpt-6.1-sol');
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test('without modelCheck none the same Codex answers stop merge with exit 1 (what the Codex example prevents)', () => {
   const r = merge('codex-no-check', examples[0], { placeholder: '<모델>', id: 'gpt-6-luna' }, 'gpt-6.1-sol');
   assert.equal(r.status, 1, r.stdout);
