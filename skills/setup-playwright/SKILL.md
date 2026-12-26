@@ -19,7 +19,11 @@ command -v sudo >/dev/null && sudo -n true 2>/dev/null && echo "sudo=yes" || ech
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 for t in conda node npx python3 Xvfb xvfb-run; do command -v $t >/dev/null && echo "$t=yes" || echo "$t=no"; done
 ```
-**이미 설치 확인**: `ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | grep -i chromium` 가 있으면 브라우저 설치는 skip(검증만).
+**이미 설치 확인** (bash, zsh, PowerShell 에서 같은 줄. `PLAYWRIGHT_BROWSERS_PATH`, 없으면 OS 마다 다른 기본 폴더를 봄). 다른 명령으로 옮겨 쓰지 않는다:
+```bash
+node -e "const o=require('os'),p=require('path'),e=process.env,h=o.homedir(),c={win32:e.LOCALAPPDATA||p.join(h,'AppData','Local'),darwin:p.join(h,'Library','Caches')}[process.platform]||e.XDG_CACHE_HOME||p.join(h,'.cache'),d=e.PLAYWRIGHT_BROWSERS_PATH||p.join(c,'ms-playwright');let f=[];try{f=require('fs').readdirSync(d).filter(n=>n.startsWith('chromium'))}catch(x){}console.log(d+': '+(f.join(' ')||'NONE'))"
+```
+`chromium` 폴더가 나오면 받기 전에 §4 로 실제로 띄워 본다. 뜨면 아무것도 설치하지 않고 검증 결과만 보고한다. `NONE` 이거나 뜨지 않을 때만 아래로 간다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -67,9 +71,10 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 ## 1. 공유 브라우저 경로 + 환경 (모든 OS 공통)
 브라우저를 한 곳에 두고 MCP·스크립트가 `PLAYWRIGHT_BROWSERS_PATH` 로 공유한다.
 - **root/sudo 가능**: 공용 경로(예 `/app/playwright-browsers`) + `/etc/profile.d/playwright.sh`.
-- **non-root**: 사용자 경로 `~/.cache/ms-playwright`(기본) 또는 `~/playwright-browsers`, env 는 `~/.bashrc`/`~/.zshrc` 에 export.
+- **macOS, Windows**: 기본 폴더(`~/Library/Caches/ms-playwright`, `%LOCALAPPDATA%\ms-playwright`)를 그대로 쓴다. 변수가 필요 없다.
+- **Linux non-root**: 사용자 경로 `~/.cache/ms-playwright`(기본) 또는 `~/playwright-browsers`, env 는 `~/.bashrc`/`~/.zshrc` 에 export.
 ```bash
-# non-root 예
+# Linux non-root 예
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
 grep -q PLAYWRIGHT_BROWSERS_PATH ~/.bashrc 2>/dev/null || echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> ~/.bashrc
 ```
@@ -156,7 +161,6 @@ XVFB
 
 ## 4. 검증 (보고 의무)
 ```bash
-ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" | grep -i chromium     # 브라우저 존재
 [ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
 # launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
@@ -165,6 +169,7 @@ npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"            
 (cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
 conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
 ```
+Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다.
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 4-field 보고: 변경(설치 항목·env 파일) / Evidence(위 출력) / 검증(launch OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 

@@ -11,8 +11,12 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ## 0. 전제조건: playwright (없으면 설치부터)
 이 스킬은 playwright 브라우저가 있어야 동작한다. **진행 전 설치 여부를 먼저 확인**하고, 없으면 **설치부터 안내**한다(추정·임의 재설치 금지):
-- 확인: `ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" 2>/dev/null | grep -qi chromium && echo ok`
-- 미설치면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
+- 확인(bash, zsh, PowerShell 에서 같은 줄. `PLAYWRIGHT_BROWSERS_PATH`, 없으면 OS 마다 다른 기본 폴더를 봄). 다른 명령으로 옮겨 쓰지 않는다:
+  ```bash
+  node -e "const o=require('os'),p=require('path'),e=process.env,h=o.homedir(),c={win32:e.LOCALAPPDATA||p.join(h,'AppData','Local'),darwin:p.join(h,'Library','Caches')}[process.platform]||e.XDG_CACHE_HOME||p.join(h,'.cache'),d=e.PLAYWRIGHT_BROWSERS_PATH||p.join(c,'ms-playwright');let f=[];try{f=require('fs').readdirSync(d).filter(n=>n.startsWith('chromium'))}catch(x){}console.log(d+': '+(f.join(' ')||'NONE'))"
+  ```
+- `chromium` 폴더가 나오면 설치된 것이다. 실제로 띄워 보고, 뜨면 아무것도 설치하지 않는다.
+- `NONE` 이거나 뜨지 않으면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
 
 ## 언제
 - 오너가 "네가 직접 플레이/qa해봐", "게임 테스트해봐" 류로 위임.
@@ -33,7 +37,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 1. **서빙** (로컬 staged 또는 라이브 URL).
 2. 게임마다: load → 부팅 대기 → **시작**(아래 함정!) → **코어루프 구동**(게임별 제스처) → 스크린샷(타이틀 + 플레이 후반) → 콘솔 에러 수집.
    - HELD click, 탭, 키 가운데 하나로 시작되지 않으면 그것을 결함으로 적고, 되는 방법으로 들어가 계속한다. 시작 화면을 찍은 것으로 끝내지 않는다.
-   - 들어간 뒤 조작마다(좌우 이동이면 왼쪽과 오른쪽 모두) 앞뒤 화면을 견주고, 점수가 오를 때까지 진행한다. 점수를 얻는 행동이 된 것을 화면에서 봤는데도 오르지 않으면 결함으로 적는다. 합성입력으로 그 행동을 하지 못했으면 한계로 적는다.
+   - 들어간 뒤 화면이 안내한 조작(키, 끌기, 탭)을 하나씩 따로 해 앞뒤 화면을 견주고(왼쪽 키와 오른쪽 키도 따로, 키를 마우스로 대신하지 않음) 조작별 결과를 보고에 적는다. 점수가 오를 때까지 진행한다. 점수를 얻는 행동이 된 것을 화면에서 봤는데도 오르지 않으면 결함으로 적는다. 합성입력으로 그 행동을 하지 못했으면 한계로 적는다.
 3. **그림 열기**: 찍은 타이틀과 플레이 후반 스크린샷을 `Read`(Codex `view_image`)로 연다. 게임이 하나여도, 고친 뒤 다시 점검하는 판도 같다. 게임이 여럿이면 **몽타주**(PIL 있는 python)로 N게임 후반상태를 1장으로 → 일괄 판독 → 이상한 것만 개별 풀해상도 확대.
    - 화면이 정상이라는 말은 연 그림에만 쓴다. 전역 변수, DOM, 소스에서 읽은 값은 그림을 대신하지 않는다. 열지 않은 화면은 "보지 않음" 으로 적는다.
 4. **진단**: 실제결함 / 합성입력한계 / 주관(오너) 3분류. 보고에 `실제 결함: <n>건` 을 적는다(없으면 `실제 결함: 0건`).
