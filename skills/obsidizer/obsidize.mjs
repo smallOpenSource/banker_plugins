@@ -580,20 +580,42 @@ function nearPages(target, bases) {
     || (Math.min(b.length, want.length) > 4 && (b.startsWith(want) || want.startsWith(b)))).slice(0, 5);
 }
 
+/** Every file under the folder that is not a page, as Obsidian finds it: by its path from the folder or its bare name. */
+function attachmentNames(dir, prefix = '', found = new Set()) {
+  let entries;
+  // The pages are already written by now: a subfolder that cannot be read must not turn the run into a failure.
+  try { entries = fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }); } catch { return found; }
+  for (const entry of entries) {
+    const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) { if (!entry.name.startsWith('.')) attachmentNames(dir, name, found); continue; }
+    if (entry.name.endsWith('.md') && !entry.name.endsWith('.excalidraw.md')) continue;
+    for (const n of [name, entry.name]) found.add(fileKey(n.replace(/\.md$/, '')));
+  }
+  return found;
+}
+// macOS may store a Hangul name decomposed, and Obsidian matches names in any case.
+const fileKey = (name) => name.normalize('NFC').toLowerCase();
+
 /** What the canonicalizer cannot settle, for the model to judge page by page (see the header). Reads only. */
 export function findLinkWork(model) {
   const pages = [...model.pages.values()].filter((p) => p.fm && !RESERVED_FILES.has(p.file));
   const bases = pages.map((p) => p.base);
   const titles = pages.map((p) => ({ base: p.base, title: String(p.fm.map.title || '').trim() })).filter((t) => t.title.length > 3)
     .map((t) => ({ ...t, seen: new RegExp(`(?<![\\p{L}\\p{N}])${t.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'iu') }));
+  const attachments = attachmentNames(model.dir);
+  const attached = (target) => path.extname(target) !== '' && attachments.has(fileKey(target));
   const brokenLinks = [];
   const unlinkedMentions = [];
   for (const page of pages) {
     if (page.raw.includes(IGNORE_MARKER)) continue;
     const { prose, code } = splitCode(page.fm.body);
-    const targets = [...prose.matchAll(WIKILINK)].map(([, inner]) => linkTarget(inner)).filter(Boolean);
-    const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''));
-    const all = new Set([...targets, ...listed.filter((l) => !code.includes(`[[${l}`))]);
+    const inners = [...prose.matchAll(WIKILINK)].map(([, inner]) => inner);
+    const targets = inners.map(linkTarget).filter(Boolean);
+    // wiki_ingest stores [[seat-map.png]] in links[] as "seat-map-png.md": the same attachment, not a second link.
+    const stored = new Set(inners.filter((i) => attached(linkTarget(i))).map((i) => norm(i).slice(0, 64)));
+    const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''))
+      .filter((l) => !attached(l) && !stored.has(l.replace(/-[0-9a-f]{16}$/, '')) && !code.includes(`[[${l}`));
+    const all = new Set([...targets.filter((t) => !attached(t)), ...listed]);
     for (const target of all) {
       if (!model.basenames.has(`${target}.md`)) brokenLinks.push({ file: page.file, target, near: nearPages(target, bases) });
     }

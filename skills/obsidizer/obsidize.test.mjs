@@ -761,6 +761,19 @@ test('a folder run names broken body links with near pages, and titles written w
   assert.deepEqual(report.unlinkedMentions, [{ file: 'rota.md', page: 'night-shift', title: 'Night Shift' }]);
 });
 
+test('a link to an attachment that is in the wiki folder is not broken; one that is not there, and a dotted name, are', () => {
+  const dir = makeVault({
+    'index.md': '# Index\n', 'log.md': '# Log\n', 'Seat-Map.PNG': 'x', 'plan.excalidraw.md': '# Plan\n',
+    // links[] as wiki_ingest writes it for this body: a slug of each inner text.
+    'desk.md': omcPage({ title: 'Desk', links: ['png.md', 'seat-map-png-300.md', 'lost-png.md'], body: '![[그림.png]] ![[seat-map.png|300]] [[files/표.pdf]] [[표.pdf#page=2]] [[plan.excalidraw]]\n\n[[lost.png]] [[release 1.2]]' }),
+  });
+  fs.mkdirSync(path.join(dir, 'files'));
+  fs.writeFileSync(path.join(dir, 'files', '표.pdf'), 'x');
+  fs.writeFileSync(path.join(dir, '그림.png'.normalize('NFD')), 'x');
+  const { brokenLinks } = run(dir, { profile: 'omc', dryRun: true, now: NOW });
+  assert.deepEqual(brokenLinks.map((b) => b.target), ['lost.png', 'release 1.2', 'lost-png']);
+});
+
 test('exit 3 while a written folder run leaves a broken link; a dry run, one page and the generic profile stay 0', () => {
   const script = fileURLToPath(new URL('./obsidize.mjs', import.meta.url));
   const files = (link) => ({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), 'rota.md': omcPage({ title: 'Rota', body: `관련: [[${link}]]` }) });
