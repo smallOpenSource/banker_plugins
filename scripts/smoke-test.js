@@ -605,6 +605,12 @@ try {
   const tboxRun = cp.spawnSync(process.execPath, [path.join(tboxDir, 'scripts', 'testbox.mjs'), '--help'], { encoding: 'utf8' });
   ok(tboxRun.status === 0 && tboxRun.stdout.split(/\r?\n/)[0].startsWith('build-testbox: '),
      `the Codex copy of build-testbox runs (status ${tboxRun.status}, stderr ${JSON.stringify(tboxRun.stderr)})`);
+  // A live session saw no Rocky image in detect and ran the browsers alone with --os none, so the Rocky cells left no row.
+  const tboxOrder = (fs.readFileSync(path.join(tboxDir, 'SKILL.md'), 'utf8').split('\n## 순서\n')[1] || '').split(/\n## /)[0];
+  ok(/요청한 칸을 모두 `run` 한 번에 넣는다/.test(tboxOrder) && /이미지, 브라우저, 엔진이 없는 칸도 넣는다/.test(tboxOrder)
+     && /`--os none` 은 사용자가 컨테이너를 청하지 않았을 때만/.test(tboxOrder) && /첫 줄\(`pass <n>, fail <n>, unverified <n>`\)을 그대로/.test(tboxOrder)
+     && ['`detect`', '`run` 한 번', '못 돈 칸', '`setup` 계획'].every((w, i, all) => tboxOrder.indexOf(w) > (i ? tboxOrder.indexOf(all[i - 1]) : -1)),
+     'build-testbox-order: detect, one run with every requested cell (a missing image or browser too), the summary line first in the report with the cells that did not run, then the setup plan');
   // tune-tmux runs scripts/tune-tmux.mjs with copies of init-dir's marker-block.mjs and ralph-qa's remove-tree.mjs beside it
   // (scripts/sync-adapter.js keeps them byte-identical); the Codex copy keeps its six files and neither the tests nor the test-only full-screen app, which
   // lives in scripts/test-fixtures/alt-screen-probe.mjs (outside package.json's files).

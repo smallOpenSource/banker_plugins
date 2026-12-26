@@ -112,6 +112,7 @@
 - `3d-intro-build`: 클립을 만드는 동안 고친 `intro.json` 을 덮어쓰던 것. 이제 클립 항목만 채우고, 장면 구성이 바뀌었으면 옆에 `intro.clips-<시각>.json` 으로 저장하고 알린다.
 - `3d-intro-setup`: Windows 에서 어댑터를 불러오지 못하던 것과 프리플라이트가 비정상 종료하던 것. 이미지 배포 확인의 설명도 바로잡았다.
 - `build-testbox`
+  - 이미지가 없으면 요청한 Rocky 칸을 빼고 브라우저만 돌려, 그 칸이 결과에 남지 않을 수 있던 것. 스킬에 순서를 적었다. 요청한 칸은 준비물이 없어도 모두 한 번에 돌리고, 못 돈 칸은 미검증과 사유로 남는다. 보고는 `pass`, `fail`, `unverified` 의 수로 시작한다.
   - 컨테이너를 쓰지 않는 실행(`--os none`)과 브라우저만 받는 `setup` 이 docker, podman 을 기다리던 것.
   - 시간 초과나 중단으로 끝나면 브라우저 프로필 폴더가 남던 것.
 - `3d-intro-build`, `build-testbox`, `ultra-chain`: Windows 에서 전역 Playwright 를 찾을 때 홈 폴더에 있는 `npm.cmd` 를 먼저 실행하던 것.

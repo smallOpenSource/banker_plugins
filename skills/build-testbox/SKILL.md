@@ -68,6 +68,18 @@ description: "이 PC 가 스스로 구성하는 범용 시험 환경. 서비스 
 | `setup` 확인 | `AskUserQuestion` | `request_user_input` |
 | `setup --yes` | 확인 뒤 실행 | 확인 뒤 네트워크 승인 요청 |
 
+## 순서
+
+1. `detect` 로 준비된 것을 본다. 없는 것이 있어도 2에서 칸을 빼지 않는다
+2. 사용자가 요청한 칸을 모두 `run` 한 번에 넣는다
+   - 이미지, 브라우저, 엔진이 없는 칸도 넣는다. 그 칸은 `unverified` 와 사유로 `results.json` 에 남는다. 빼면 요청한 칸이 결과에서 사라진다
+   - `--os none` 은 사용자가 컨테이너를 청하지 않았을 때만 준다
+   - 예(브라우저와 Rocky 8, 9 를 함께 청함): `run --url http://127.0.0.1:3000 --os rocky8,rocky9 --cmd "sh install.sh"`
+3. 결과를 보고한다. 보고의 첫 줄은 `run` 요약의 첫 줄(`pass <n>, fail <n>, unverified <n>`)을 그대로 옮긴 것이다. 그 아래에 못 돈 칸을 하나씩 사유와 함께 적는다
+4. 받으면 돌 수 있는 칸이 있으면(`needs-image`, `needs-browser`) 같은 보고에 `setup` 계획을 보이고 확인을 받는다(아래 "setup 확인 절차")
+   - 받았으면 2와 같은 인자로 `run` 을 다시 돌리고 3부터 다시 한다
+   - 사용자가 받지 않기로 하면 그 칸은 `unverified` 로 끝난다. 마지막 보고의 첫 줄도 3과 같다
+
 ## 하위 명령
 
 | 명령 | 내용 |
