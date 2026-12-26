@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { byVersion, cacheHome, claudePlugin, run, claudeSkill, codexPlugin, codexSkill, main, NO_PYTHON, noPython, pythons, reachable, setup, sources, status } from "./motion-sites.mjs";
+import { byVersion, cacheHome, claudePlugin, run, claudeSkill, codexPlugin, codexSkill, lookPython, main, NO_PYTHON, noPython, pythons, reachable, setup, sources, status } from "./motion-sites.mjs";
 
 const CLI = fileURLToPath(new URL("./motion-sites.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "motion-sites-"));
@@ -296,3 +296,36 @@ test("run starts programs in the home folder, not the working folder (python -c 
   assert.equal(realpathSync(r.stdout), realpathSync(homedir()));
 });
 
+
+// Python on a Korean Windows writes to a pipe in cp949 unless PYTHONIOENCODING names another encoding. This stand-in (a
+// Node script, so it runs on every OS) answers what lookPython asks the same way: both paths sit in a folder named in
+// Korean, and are written as cp949 bytes unless it is told utf-8.
+const KO = "\uD64D\uAE38\uB3D9";
+const KO_CP949 = [0xc8, 0xab, 0xb1, 0xe6, 0xb5, 0xbf];
+function cp949Python() {
+  const dir = join(fresh(), KO);
+  mkdirSync(dir);
+  const [bin, chrome] = ["python.exe", "chrome.exe"].map((f) => join(dir, f));
+  for (const f of [bin, chrome]) writeFileSync(f, "");
+  const script = join(fresh(), "python.mjs");
+  writeFileSync(script, `const code = process.argv[3];
+if (code === "import playwright") process.exit(0);
+const path = code.includes("sync_playwright") ? ${JSON.stringify(chrome)} : ${JSON.stringify(bin)};
+const [head, tail] = path.split(${JSON.stringify(KO)});
+const ko = /^utf-?8/i.test(process.env.PYTHONIOENCODING ?? "") ? Buffer.from(${JSON.stringify(KO)}) : Buffer.from(${JSON.stringify(KO_CP949)});
+process.stdout.write(Buffer.concat([Buffer.from(head), ko, Buffer.from(tail + "\\n")]));
+`);
+  return { bin, py: [process.execPath, script] };
+}
+
+test("lookPython: the paths of a Python and a Chromium under a user folder named in Korean are read whole", () => {
+  const { bin, py } = cp949Python();
+  assert.deepEqual(lookPython(py), { bin, cmd: py, playwright: true, chromium: true });
+});
+
+test("status and run: PYTHONIOENCODING set to cp949 on the PC does not win over the encoding run reads", () => {
+  const { bin, py } = cp949Python();
+  const env = { ...process.env, PYTHONIOENCODING: "cp949", CODEX_HOME: codexHome(), MOTION_SITES_HOME: fresh(), MOTION_SITES_PYTHON: bin };
+  const s = status("codex", { env, runner: (cmd, args) => run(py[0], [py[1], ...args], { env }) });
+  assert.deepEqual([s.python, s.ready], [{ bin, playwright: true, chromium: true }, true]);
+});

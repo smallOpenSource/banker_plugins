@@ -44,12 +44,15 @@ const USAGE = `motion-sites: MotionSites 의 motionsites-web-builder 스킬 설�
  * Runs a program with fixed arguments: { ok, stdout, out (stdout and stderr), why }. Data (JSON, paths) is read from
  * stdout only, so a warning on stderr never spoils it. On Windows claude and codex are .cmd shims, which Node runs only
  * through a shell: they go as one command line (their arguments here are fixed words). Python gets no shell.
+ * PYTHONIOENCODING: a Python on Windows writes to a pipe in the ANSI code page (cp949 on a Korean one), so a path under
+ * a user folder named in Korean would not read back as UTF-8. With surrogateescape, as under LC_ALL=C Python 3.6 holds
+ * such a path as escaped bytes, and a strict utf-8 print of it fails.
  */
 export function run(cmd, args, { timeout = LOOK_MS, env = process.env } = {}) {
   const shim = WIN && (cmd === "claude" || cmd === "codex");
   // From the home folder: python -c and -m put the working folder first on the import path (a pip/ or playwright/ in
   // the project would run), and Windows looks for a program there first.
-  const opts = { cwd: runDir(), encoding: "utf8", timeout, env, windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
+  const opts = { cwd: runDir(), encoding: "utf8", timeout, env: { ...env, PYTHONIOENCODING: "utf-8:surrogateescape" }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   const r = shim ? spawnSync([cmd, ...args].join(" "), { ...opts, shell: true }) : spawnSync(cmd, args, opts);
   const stdout = r.stdout ?? "";
   const out = `${stdout}${r.stderr ?? ""}`;
