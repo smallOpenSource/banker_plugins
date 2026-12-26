@@ -159,12 +159,21 @@ Lead section → heaviest treatment. Secondary → different form. Tertiary → 
 ## 4. WORKFLOW
 
 1. **Declare fonts** — tell the user which Google Fonts to load (see `references/tokens.md`)
-2. **Ask mode** — dark or light? Neither is default.
+2. **Ask mode, then stop** — dark or light? Neither is default. Unless the user has already named a mode, ask in the same message that declares the fonts and end the turn there. A request to apply the style does not answer the question; do not infer the mode from the existing page. Edit no file until the answer arrives.
 3. **Sketch hierarchy** — identify the 3 layers before writing any code
 4. **Compose** — apply craft rules (Sections 2.1–2.9)
 5. **Check tokens** — consult `references/tokens.md` for exact values
 6. **Build components** — consult `references/components.md` for patterns
 7. **Adapt to platform** — consult `references/platform-mapping.md` for output conventions
+
+### Restyling an existing screen
+
+The job is style and layout. What the screen says and does stays as it is:
+
+- **Copy stays word for word** — visible text, document title, labels, placeholders, error messages, number and date formats. Do not add new text, labels, counts, or metadata to fill a layer; build the three layers from what is already there.
+- **Behavior stays** — `id`, `name`, and `data-*` attributes, script logic, validation rules, event handlers. A class may change only if no script reads it.
+- Get ALL CAPS from `text-transform`, not by retyping the text. The `[SAVED]` / `[ERROR: ...]` forms are for text you write yourself; leave existing messages as they are.
+- Before finishing, read the diff (`git diff`, or compare with the original) for changed text and script lines. Revert any the user did not ask for. If one had to change, name it in the report instead of saying everything was kept.
 
 ---
 
