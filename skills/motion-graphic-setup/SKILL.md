@@ -9,7 +9,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 무료(free) 모션 그래픽 제작 도구 hyperframes 의 실행 전제조건을 설치한다.
 hyperframes 는 Node.js CLI 로, HTML/CSS/GSAP 로 만든 애니메이션을 headless Chrome + ffmpeg 로 MP4/투명 오버레이 비디오로 렌더링한다.
-실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(hyperframes `/motion-graphics` 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
+실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(`/hyperframes` 스킬에 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
 **OS·arch·기존 설치 여부를 먼저 감지**해 알맞은 경로를 고른다.
 설치는 **멱등**(이미 있으면 skip·검증만). 답변은 한글(기술 토큰 영문).
 
@@ -185,7 +185,7 @@ hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyp
 hf skills update
 hf doctor
 ```
-- `skills update`: 전역 스킬셋(라우터 `/hyperframes` + `hyperframes-*` 도메인 스킬 + `media-use`)을 GitHub 에서 설치하고, 이미 깔린 것은 최신화한다 — 이미 최신이면 no-op.
+- `skills update`: 전역 스킬셋(진입점 `/hyperframes` 와 `hyperframes-cli`, `hyperframes-registry`, `media-use`. 판에 따라 더 있음)을 GitHub 에서 설치하고, 이미 깔린 것은 최신화한다 — 이미 최신이면 no-op.
   - 자리는 `~/.claude/skills`(`CLAUDE_CONFIG_DIR` 이 있으면 그 아래 `skills`)와 `~/.agents/skills`(Codex 가 읽는 곳)다. 현재 폴더에는 아무것도 만들지 않는다. 새로 깔린 스킬은 새 세션부터 잡힌다.
   - 실패하면 종료 1 이다. 뒤의 `doctor` 가 통과해도 스킬셋은 설치되지 않은 것으로 보고한다.
 - `init` 은 부르지 않는다. 현재 폴더에 영상 프로젝트(`my-video/`)를 만드는 명령이고, 스킬셋은 `skills update` 만으로 깔린다(빈 Rocky 8 컨테이너 실측).
@@ -249,7 +249,7 @@ if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skill
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.
 - **RHEL8/Rocky8 ffmpeg 미제공**: BaseOS/AppStream 에 없음(라이선스) → RPM Fusion 과 `powertools` 필요, 저장소에만 닿지 못하면 `ffmpeg-static` 폴백(오프라인이면 미리 받은 실행 파일을 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로).
 - **ffmpeg 바이너리 미번들 원칙**: `ffmpeg-static` 폴백은 사용자 프로젝트 `node_modules` 한정 — banker 플러그인 배포물에는 절대 포함하지 않는다(라이선스·배포 크기·플랫폼별 바이너리 불일치 회피).
-- **GEMINI_API_KEY 는 선택**: AI 이미지 생성이 필요한 카테고리에서만 쓰이고, 무료 폼 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다 — 이 스킬은 어떤 API 키도 요구하지 않는다.
+- **API 키 불필요**: 이 스킬은 어떤 API 키도 요구하지 않는다. `motion-graphic-make` 의 카테고리(kinetic-type·stat·charts·logo-reveal·lower-thirds·maps)는 키 없이 전부 동작한다.
 - **Windows PATH 충돌**: winget Node 와 nvm-windows 동시 설치 금지(상세는 `setup-node` 함정 참조).
 - **새 셸에만 반영**: NodeSource/dnf 모듈 설치 직후 PATH 갱신은 새 터미널이 필요할 수 있다.
 - **hyperframes 스킬 갱신은 네트워크와 git 필요**: `hyperframes skills update` 는 GitHub 에서 최신 스킬을 당겨온다 — 오프라인/에어갭 환경이면 실패를 정직히 보고(가짜 성공 금지).

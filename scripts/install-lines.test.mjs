@@ -175,3 +175,18 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   assert.match(check, /then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi/);
   assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
 });
+
+test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
+  // hyperframes 0.8.216 의 RETIRED_SKILLS. 내용은 /hyperframes 와 그 references 로 옮겨졌다
+  const retired = /(?:^|[^\w./-])\/?(?:hyperframes-(?:animation|audio|core|creative|keyframes|studio)|embedded-captions|faceless-explainer|general-video|motion-graphics|music-to-video|pr-to-video|product-launch-video|talking-head-recut)(?![\w/-])/;
+  assert.ok(retired.test("`/motion-graphics` 워크플로") && retired.test("hyperframes /general-video") && !retired.test("`hyperframes-registry`"));
+  const make = "skills/motion-graphic-make/SKILL.md";
+  // 옛 판에 있으면 써도 된다는 한 줄만 이름을 댄다
+  const found = linesWith(retired);
+  assert.deepEqual(found.filter(({ file, text }) => file !== make || !/`\/motion-graphics` 가 없다/.test(text)).map(where), []);
+  assert.ok(found.length <= 1);
+  assert.doesNotMatch(read(make), /director|asset_needs/);
+  assert.match(section(make, "## 흐름"), /^1\. \*\*계획\*\* - `\/hyperframes` 스킬/m);
+  assert.match(section(make, "## 흐름"), /승인 전에는 build 로 가지 않는다[\s\S]*모든 장면의 승인이 있어야 렌더로 간다[\s\S]*명시적 렌더 승인 이후에만/);
+  assert.match(read(make), /계정이나 키를 쓰는 기능은 부르지 않는다/);
+});

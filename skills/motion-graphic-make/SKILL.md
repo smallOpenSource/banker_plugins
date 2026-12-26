@@ -8,7 +8,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 # motion-graphic-make - 무료 모션 그래픽 제작 (hyperframes 위임)
 
 짧고(약 10초 내외, 최대 ~30초) 내레이션 없는 디자인 주도 모션 그래픽을 만든다.
-이 스킬은 **얇은 래퍼(thin wrapper)** 다. 실제 창작, 렌더링 로직을 소유하지 않고, hyperframes(Apache-2.0, HeyGen 오픈소스)의 `/motion-graphics` 워크플로에 그대로 위임한다.
+이 스킬은 **얇은 래퍼(thin wrapper)** 다. 창작 규칙과 렌더링 로직을 소유하지 않고, hyperframes(Apache-2.0, HeyGen 오픈소스)의 `/hyperframes` 스킬과 CLI 에 맡긴다.
 전제조건(Node>=22, ffmpeg) 설치는 `motion-graphic-setup` 스킬이 담당한다.
 답변은 한글(기술 토큰 영문).
 
@@ -25,34 +25,36 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 **진행 전 가용성을 먼저 확인**하고, 문제가 있으면 **설치부터 안내**한다(추정, 임의 재설치 금지):
 - 확인: `npx hyperframes doctor`(오프라인에서는 전역 설치한 `hyperframes doctor`. 깔린 것이 없으면 `npx` 가 패키지를 받으려 해 네트워크가 없으면 약 70초 뒤 실패한다)
 - 실패/미설치면 먼저 `motion-graphic-setup` 스킬로 설치(Claude Code: `/banker:setup` 에서 motion-graphic-setup / Codex: `banker-motion-graphic-setup`, 플러그인 설치면 `banker:motion-graphic-setup`). 설치, 검증 후 이 스킬을 이어서 진행한다.
+- `/hyperframes` 스킬(Codex 는 `hyperframes`)이 이 세션에 있는지 본다. `doctor` 는 스킬을 보지 않는다. 없으면 `motion-graphic-setup` 3절로 설치한다. 오프라인이면 CLI 패키지 안의 `dist/skills/hyperframes/SKILL.md` 를 읽는다(0.8.216 에 들어 있음).
 - Windows 는 스냅숏 전에 `hyperframes browser path` 의 끝이 `chrome-headless-shell.exe` 인지 본다. 아니면 `hyperframes browser ensure` 로 마련한다(`motion-graphic-setup` 3절). 없으면 `snapshot`, `check` 가 설치된 전체판 Chrome 을 띄우고, 전체판은 새 프로필마다 Windows 로그온 실패를 1건 남겨 쌓이면 계정이 잠길 수 있다(hyperframes 0.8.216 실측: 스냅숏 1회에 3건). `HYPERFRAMES_BROWSER_PATH` 로 전체판 Chrome 을 주지 않는다.
 - 독립 검증에서 배치한 페이지를 잴 때는 Node 용 playwright 패키지와 Chromium 이 필요하다(`npm i -g playwright && npx playwright install chromium`). Linux 는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치한다.
 
 ## hyperframes 란 (요약)
 hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lottie, Three.js 등)을 결정론적 MP4/투명 오버레이 비디오로 렌더링하는 오픈소스 프레임워크다.
-진입점은 `/hyperframes` 라우터다. 모든 "영상/애니메이션 만들어줘" 요청을 적절한 창작 워크플로로 분기하는 역량 지도다.
-이 스킬이 다루는 대상은 그 창작 워크플로 중 하나인 `/motion-graphics` 로 한정된다. 짧고 내레이션 없는 디자인 주도 모션 그래픽 하나다.
-더 길거나, 내레이션이 있거나, 멀티씬이면 hyperframes 자신이 `/general-video` 등 다른 워크플로로 재라우팅한다(이 스킬이 판단하지 않는다).
+진입점은 `/hyperframes` 스킬이다. 컴포지션 규약과 작업 순서가 있고, 요청의 종류마다 읽을 문서(`references/`)를 가리킨다.
+이 스킬이 다루는 대상은 짧고 내레이션 없는 디자인 주도 모션 그래픽 하나로 한정된다.
+더 길거나 내레이션이 있는 영상은 이 스킬의 범위가 아니다. 사용자에게 알리고 `/hyperframes` 를 바로 쓴다.
+0.8.216 에는 전용 워크플로 `/motion-graphics` 가 없다(내용이 `/hyperframes` 로 옮겨짐). 그것이 아직 있는 옛 판에서는 써도 된다. 판을 올린 뒤에 남은 사본은 쓰지 않는다(`skills update` 는 옛 스킬을 지우지 않음).
 
 ## 무료 폼 카테고리 (검색 불필요, 유료 API 없음)
-`asset_needs` 가 비어 있어 사용자가 콘텐츠를 직접 제공하는 6개 카테고리다. 전부 무료로 동작한다.
+사용자가 콘텐츠를 직접 제공하는 6개 카테고리다. 전부 무료로 동작한다. 카테고리 이름은 이 스킬의 분류이고 hyperframes 의 명령이 아니다.
 
-| 카테고리 | 내용 |
-|---|---|
-| `kinetic-type` | 문구/제목의 모션 타이포그래피 |
-| `stat` | 히어로 숫자 카운트업 + 링 |
-| `charts` | 막대/선/원형/레이스 차트 |
-| `logo-reveal` | 로고 스팅 / 브랜드 락업 |
-| `lower-thirds` | 이름/직함 바, 콜아웃, 소셜 오버레이 |
-| `maps` | 지역 하이라이트, 지점 연결, 위치 줌 |
+| 카테고리 | 내용 | 읽을 문서(`/hyperframes` 스킬 폴더 기준, 0.8.216) |
+|---|---|---|
+| `kinetic-type` | 문구/제목의 모션 타이포그래피 | `references/film.md` 의 Short motion pieces |
+| `stat` | 히어로 숫자 카운트업 + 링 | `references/types/data.md` |
+| `charts` | 막대/선/원형/레이스 차트 | `references/types/data.md` |
+| `logo-reveal` | 로고 스팅 / 브랜드 락업 | `references/motion.md`. 로고는 사용자가 준 파일을 씀 |
+| `lower-thirds` | 이름/직함 바, 콜아웃, 소셜 오버레이 | `references/overlays.md` |
+| `maps` | 지역 하이라이트, 지점 연결, 위치 줌 | `references/film.md` 의 Maps and real places(실제 지도 타일은 네트워크 필요) |
 
-검색이 필요한 카테고리(웹페이지/뉴스/트윗/이미지 합성)도 hyperframes 안에 존재하지만, 검색 프로바이더가 없으면 자동으로 asset-free 로 성능이 저하(degrade)한다. 이 스킬의 초점은 위 6개 무료 폼 카테고리다.
-이미지 생성이 필요한 경우에 한해 `GEMINI_API_KEY`/`GOOGLE_API_KEY` 를 선택적으로 쓰며, 없으면 생성 단계를 건너뛸 뿐 실패하지 않는다.
+움직임은 `references/motion.md`, 규약은 `references/format.md` 를 함께 본다.
+계정이나 키를 쓰는 기능은 부르지 않는다: `/media-use` 의 HeyGen, `snapshot --describe`(Gemini), `cloud`, `lambda`, `cloudrun` 렌더. 소재가 필요하면 사용자에게 받거나 계정이 필요 없는 도구를 쓴다.
 
 ## 이 스킬이 소유하는 것과 소유하지 않는 것
-**GSAP 애니메이션 작성, HTML 컴포지션 코딩, ffmpeg 인코딩, headless Chrome 캡처는 이 스킬이 직접 구현하지 않는다.**
-전부 hyperframes 자체 서브에이전트(director/builder)와 CLI(`lint`/`check`/`snapshot`/`render`)가 수행한다.
-그 규칙을 여기서 재서술하면 hyperframes 본체와 어긋나는 사본이 생긴다. 정본은 항상 hyperframes 쪽이다.
+**GSAP 애니메이션과 HTML 컴포지션의 작성 규칙, ffmpeg 인코딩, headless Chrome 캡처는 이 스킬이 정하지 않는다.**
+컴포지션은 이 세션이 `/hyperframes` 의 규약대로 쓰고, 검사와 캡처와 인코딩은 CLI(`lint`/`check`/`snapshot`/`render`)가 한다.
+그 규칙을 여기서 재서술하면 hyperframes 본체와 어긋나는 사본이 생긴다. 정본은 항상 hyperframes 쪽이다. 단 멈추고 승인받는 시점은 아래 흐름의 관문을 따른다.
 
 이 스킬이 소유하는 것은 다음뿐이다.
 
@@ -73,10 +75,10 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 - 커밋, push, 배포는 사용자가 요청할 때만 한다.
 
 ## 흐름
-1. **계획** - 사용자 브리프를 hyperframes `/motion-graphics`(필요시 `/hyperframes` 라우터 경유)에 전달한다. 카테고리 분류와 초안 계획은 hyperframes 가 만든다.
+1. **계획** - `/hyperframes` 스킬과 위 표에서 고른 카테고리의 문서를 읽고, 그 기준으로 사용자 브리프의 초안 계획을 만든다.
    계획(전할 메시지, 길이, 장면 구성, 색과 글꼴)을 사용자에게 보여 주고 승인받는다. 승인 전에는 build 로 가지 않는다.
-2. **build** - hyperframes 가 카탈로그 블록을 재사용해 컴포지션 HTML 을 만든다(이 스킬의 직접 코드 작성 없음).
-3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출하고, 필요하면 자체 리페어 패스를 한 번 더 돈다.
+2. **build** - `/hyperframes` 의 규약대로 컴포지션 HTML 을 만든다. 손으로 쓰기 전에 맞는 카탈로그 블록을 찾아 재사용한다(`hyperframes catalog --query "<영어 낱말>" --json`, `hyperframes add <이름>`. 자세한 것은 `/hyperframes-registry`).
+3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤 snapshot 으로 간다.
    snapshot 이 만든 주요 시점의 정지 화면을 검토 페이지에 올린다. 프로젝트 dir 의 `curate-input.json` 에 장면마다 그 정지 화면과 구성 지시문(장면별 문구, 타이밍, 강조 요소)을 적는다.
 
    ```json
