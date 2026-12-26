@@ -44,11 +44,11 @@ async function asked(answer) {
 const EPERM = { code: "EPERM" };
 const inSandbox = () => asked({ status: 0, error: EPERM });
 
-// Runs it to the end: { code, signal, out, err, error, kind, mode and from (its stdout, and where that was made), warning }.
+// Runs it to the end: { code, signal, out, err, error, kind, mode and from (its stdout, and where that was made), warning, note }.
 function run(cmd, args, opts = {}, start = spawnPiped, folders = undefined) {
   return new Promise((done) => {
     const got = { out: "", err: "", error: null };
-    const child = start(cmd, args, opts, (code, signal) => done({ ...got, code, signal }), folders);
+    const child = start(cmd, args, opts, (code, signal) => done({ ...got, code, signal, note: child.outputNote }), folders);
     const fd = LINUX ? child.stdout._handle?.fd : 0;
     if (fd > 0) Object.assign(got, { from: readlinkSync(`/proc/self/fd/${fd}`), mode: fstatSync(fd).mode & 0o777 });
     if (got.from) got.kind = got.from.startsWith("socket:") ? "socket" : "pipe";
@@ -100,16 +100,53 @@ test("only a program that ran and still reports EPERM tells the sandbox apart", 
 });
 
 // Written at once, and the program ends itself before all of it is read.
-const LONG = "process.stdout.write('x'.repeat(104000) + 'end\\n'); process.exit()";
+const long = (n) => `process.stdout.write('x'.repeat(${n}) + 'end\\n'); process.exit()`;
 
 test("the last line of a long output stands though the program calls process.exit", { skip: linuxOnly }, async () => {
   const perl = cp.spawnSync("perl", ["-e", "1"], { stdio: "ignore" }).status === 0; // it makes the kernel pipe larger
   for (const [start, whole] of [[spawnPiped, true], [await inSandbox(), perl]]) {
     for (let i = 0; i < 5; i += 1) {
-      const { out } = await run(process.execPath, ["-e", LONG], {}, start);
+      const { out } = await run(process.execPath, ["-e", long(104000)], {}, start);
       assert.ok(whole ? out.endsWith("end\n") : out.length >= 65536, `${out.length}`);
     }
   }
+});
+
+test("in the sandbox an output that may have been cut is noted, by the size the pipe has", { skip: linuxOnly }, async () => {
+  assert.equal((await run(process.execPath, ["-e", long(5000000)])).note, undefined, "outside it");
+  const start = await inSandbox();
+  const bin = join(base, "no-perl");
+  program(bin, "perl", "exit 1");
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  assert.equal((await run(process.execPath, ["-e", long(1000)], {}, start)).note, undefined);
+  const cut = await run(process.execPath, ["-e", long(104000)], {}, start);
+  assert.match(cut.note, /끝이 잘렸을 수 있음.*64KiB/);
+  // Small writes fill it sooner: a page holds one of these.
+  const pages = await run(process.execPath, ["-e", "for (let i = 0; i < 40; i++) process.stdout.write('x'.repeat(2049)); process.exit()"], {}, start);
+  assert.ok(pages.out.length === 40 * 2049 || pages.note, `${pages.out.length}`);
+  process.env.PATH = saved.PATH;
+  if (cp.spawnSync("perl", ["-e", "1"], { stdio: "ignore" }).status !== 0) return;
+  assert.equal((await run(process.execPath, ["-e", long(104000)], {}, start)).note, undefined);
+  assert.match((await run(process.execPath, ["-e", long(5000000)], {}, start)).note, /1024KiB/);
+});
+
+test("in the sandbox a perl or mkfifo that does not end is stopped, and what it left holds nothing back", { skip: linuxOnly }, async () => {
+  const start = await inSandbox();
+  const bin = join(base, "stuck");
+  program(bin, "perl", "sleep 20");
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  let from = Date.now();
+  const small = await run("/bin/echo", ["a"], {}, start);
+  assert.deepEqual([small.kind, small.out], ["pipe", "a\n"]);
+  assert.ok(Date.now() - from < 12000, `${Date.now() - from}`);
+  program(bin, "mkfifo", "sleep 20");
+  process.env.TMPDIR = join(base, "none"); // one folder is left to try
+  from = Date.now();
+  const plain = await run("/bin/echo", ["a"], { cwd: work }, start);
+  assert.deepEqual([plain.kind, plain.out], ["socket", "a\n"]);
+  assert.match(plain.warning, /출력이 빠질 수 있음/);
+  assert.ok(Date.now() - from < 12000, `${Date.now() - from}`);
+  assert.deepEqual(leftovers(), []);
 });
 
 test("the end waits for a program below that still holds the output", { skip: linuxOnly }, async () => {

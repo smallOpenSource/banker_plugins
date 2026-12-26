@@ -123,6 +123,7 @@ function closer(state, fd, sinks, child, done) {
     if (how === "orphan") { killTree(child.pid); child.stdout.destroy(); child.stderr.destroy(); }
     const exit = how === "interrupted" ? `interrupted(${signal})` : exitText(state, code, signal);
     if (state.lossy) writeSync(fd, `${LOSSY} ${state.lossy}. 명령의 종료 코드 ${code ?? signal}\n`);
+    if (child.outputNote) writeSync(fd, `# output-tail-may-be-cut=yes ${child.outputNote}\n`);
     writeSync(fd, `${how === "orphan" ? "# orphan-output=yes\n" : ""}# redacted=${state.count.n}\nexit=${exit}\n`);
     closeSync(fd);
     appendFileSync(state.file, runMetrics(readFileSync(state.file, "utf8"), exit).map((m) => `METRIC ${m}\n`).join(""));

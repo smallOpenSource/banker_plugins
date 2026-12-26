@@ -20,25 +20,27 @@ function losesOutput() {
   return pipesLose;
 }
 
-// Two kernel pipes (stdout, stderr) as { read, write } file descriptors, or null when mkfifo cannot make them in the
-// folder. Their names are gone when this returns. The programs run in the new folder, so one of the same name in the
-// project never runs.
+// Two kernel pipes (stdout, stderr) as { read, write } file descriptors and their size in KiB, or null when mkfifo cannot
+// make them in the folder. Their names are gone when this returns. The programs run in the new folder, so one of the same
+// name in the project never runs, and one that does not end is stopped.
 function fifoPair(folder) {
   const names = [];
   const fds = [];
   let dir = null;
+  const limit = { timeout: 5000, killSignal: "SIGKILL" };
   const open = (name, flags) => fds[fds.push(openSync(name, flags)) - 1];
   try {
     dir = mkdtempSync(join(resolve(folder), ".spawn-piped-"));
     names.push(join(dir, "out"), join(dir, "err"));
-    if (spawnSync("mkfifo", ["-m", "600", ...names], { cwd: dir, stdio: "ignore" }).status !== 0) return null;
+    if (spawnSync("mkfifo", ["-m", "600", ...names], { ...limit, cwd: dir, stdio: "ignore" }).status !== 0) return null;
     // The reading ends first and without waiting: opening a writing end waits for a reader.
     const read = names.map((name) => open(name, constants.O_RDONLY | constants.O_NONBLOCK));
     const write = names.map((name) => open(name, constants.O_WRONLY));
     // From 64 KiB to 1 MiB (F_SETPIPE_SZ), where there is a perl: what a node program has written past that when it calls
-    // process.exit is lost, as on any pipe.
-    spawnSync("perl", ["-e", "fcntl(STDIN, 1031, 1048576); fcntl(STDOUT, 1031, 1048576)"], { cwd: dir, stdio: [...write, "ignore"] });
-    return { read, write };
+    // process.exit is lost, as on any pipe. It gets the reading ends: a writing end it kept would hold back the close.
+    const grow = "exit !(fcntl(STDIN, 1031, 1048576) && fcntl(STDOUT, 1031, 1048576))";
+    const grown = spawnSync("perl", ["-e", grow], { ...limit, cwd: dir, stdio: [...read, "ignore"] }).status === 0;
+    return { read, write, size: grown ? 1024 : 64 };
   } catch {
     for (const fd of fds) closeSync(fd);
     return null;
@@ -50,7 +52,9 @@ function fifoPair(folder) {
 
 // spawn with no stdin and with child.stdout and child.stderr to read; onClose(code, signal) once the program has ended
 // and both are closed. Where Node's own pipes lose output they are kernel pipes, made in the temporary folder, else in one
-// of `folders`, else in the working folder; where none takes them child.outputWarning says what may be missing.
+// of `folders`, else in the working folder; where none takes them child.outputWarning says what may be missing. Read at the
+// end, child.outputNote says so of an output large enough to have been cut. A pipe may be full when half its size is
+// written, as a page is not always filled.
 function spawnPiped(cmd, args, opts, onClose, folders = []) {
   const lossy = losesOutput();
   let pipes = null;
@@ -70,6 +74,9 @@ function spawnPiped(cmd, args, opts, onClose, folders = []) {
     for (const fd of pipes.write) closeSync(fd);
   }
   [child.stdout, child.stderr] = pipes.read.map((fd) => new Socket({ fd, readable: true, writable: false }));
+  const full = () => [child.stdout, child.stderr].some((stream) => stream.bytesRead >= pipes.size * 512);
+  const note = `출력이 ${pipes.size / 2}KiB 이상이라, 한 번에 쓰고 process.exit() 하는 node 프로그램이면 끝이 잘렸을 수 있음(이 샌드박스의 pipe 는 ${pipes.size}KiB)`;
+  Object.defineProperty(child, "outputNote", { get: () => (full() ? note : undefined) });
   let left = 3;
   let ended = [];
   const closed = () => { if (--left === 0) onClose(...ended); };

@@ -86,6 +86,7 @@ export function runProc(cmd, args = [], opts = {}) {
     const closed = (code, signal) => {
       clearTimeout(timer);
       LIVE.delete(child);
+      if (child.outputNote) parts.out += `\n${child.outputNote}\n`;
       resolveRun({ code, signal, ...parts, timedOut, error });
     };
     try {
