@@ -1447,7 +1447,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const ubStep0 = ubSkill.slice(ubSkill.indexOf('### 0. 관측'), ubSkill.indexOf('### 1. npm 먼저'));
   ok(/^in15 sh -c 'cd ~ && exec npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier'; P=\$\?/m.test(ubStep0) && ubStep0.indexOf('npm ping') < ubStep0.indexOf('npm view')
      && /^\[ "\$P" = 0 \] && \(cd ~ && npm view @kaydash9999\/banker-plugins version --fetch-retries=0 --fetch-timeout=10000\)$/m.test(ubStep0)
-     && /--cache "\$T" --no-update-notifier; r=\$\?/.test(ubStep0) && /ping 이 15초 감시에 걸려 멈췄으면\(종료 143\) 이 확인은 하지 않는다/.test(ubStep0)
+     && /echo "임시 폴더: \$T" && npm view [^\n]* --cache "\$T" --no-update-notifier\)$/m.test(ubStep0) && /ping 이 15초 감시에 걸려 멈췄으면\(종료 143\) 이 확인은 하지 않는다/.test(ubStep0)
      && /레지스트리에 닿지 못하면\(`npm ping` 의 종료 코드가 0 이 아님\) .* 어느 채널도 바꾸지 않고 멈춘다/.test(ubStep0)
      && /`npm` 이 없으면\(명령 없음, 종료 코드 127\) 레지스트리 문제가 아니다/.test(ubStep0)
      && ubSkill.split(/\r?\n/).filter((l) => /npm view @kaydash9999\/banker-plugins version/.test(l)).every((l) => /--fetch-retries=0/.test(l)),
@@ -1491,7 +1491,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // The npm check runs in the home folder (a project's .npmrc must not pick the registry or a token), and a web check
   // asks for the head only (a body of tens of MB must not decide "offline" on a slow line).
   const leaky = [...DL_DOCS, path.join('skills', 'update-banker', 'SKILL.md')].flatMap((f) => codeBlocks(fs.readFileSync(path.join(root, f), 'utf8'))
-    .flatMap((b) => b.lines).filter((l) => (/\bnpm (?:ping|view)\b/.test(l) && !/\(cd ~ && (?:T=\$\(mktemp -d\) && \{ )?npm (?:ping|view)\b|\bin15 sh -c 'cd ~ && exec npm ping\b/.test(l))
+    .flatMap((b) => b.lines).filter((l) => (/\bnpm (?:ping|view)\b/.test(l) && !/\(cd ~ && (?:T=\$\(mktemp -d\) && echo "[^"]*" && )?npm (?:ping|view)\b|\bin15 sh -c 'cd ~ && exec npm ping\b/.test(l))
       || /curl(?:\.exe)? -sS -o (?:\/dev\/null|NUL) --connect-timeout/.test(l) || /pypi\.org\/simple\/(?:\s|$)/.test(l))
     .map((l) => `${f}: ${l.trim().slice(0, 60)}`));
   ok(leaky.length === 0, `airgap-4c: the npm checks run in the home folder and the web checks ask for the head of a small page (found ${JSON.stringify(leaky)})`);
@@ -1506,7 +1506,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     .some((l) => /\bnpm (?:i|install)\b|\bnpx\b/.test(l) && !/\bnpm view\b/.test(l) && new RegExp(`(?:^|\\s)${reEsc(pkg)}(?:@|\\s|\\)|$)`).test(l));
   const noFallback = npmDocs.filter((f) => {
     const t = fs.readFileSync(path.join(root, f), 'utf8');
-    const m = /`\(cd ~ && T=\$\(mktemp -d\) && \{ npm view (\S+) version --fetch-retries=0 --fetch-timeout=10000 --cache "\$T" --no-update-notifier; r=\$\?; rm -rf "\$T"; exit \$r; \}\)` 도 실패해야 오프라인으로 본다\. 이 스킬이 설치할 패키지\(`\1`\)를 빈 캐시로 물으므로 옛 값이 나올 수 없다\. ping 이 15초 감시에 걸려 멈췄으면\(종료 143\) 이 확인은 하지 않는다\./.exec(t);
+    const m = /`\(cd ~ && T=\$\(mktemp -d\) && echo "임시 폴더: \$T" && npm view (\S+) version --fetch-retries=0 --fetch-timeout=10000 --cache "\$T" --no-update-notifier\)` 도 실패해야 오프라인으로 본다\. 이 스킬이 설치할 패키지\(`\1`\)를 빈 캐시로 물으므로 옛 값이 나올 수 없다\. ping 이 15초 감시에 걸려 멈췄으면\(종료 143\) 이 확인은 하지 않는다\./.exec(t);
     return !m || !installsPkg(t, m[1]) || !/`npm` 이 없으면\(명령 없음\) 오프라인이 아니라 확인하지 못한 것이다/.test(t);
   });
   const setupCmd = fs.readFileSync(path.join(root, 'commands', 'setup.md'), 'utf8');
@@ -1673,28 +1673,30 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     .filter((l) => /\bcurl -/.test(l) && BIG.test(l)).map((l) => [f, l]));
   const noStall = bigLines.filter(([, l]) => !/--speed-limit 1000 --speed-time 30/.test(l) || /--max-time/.test(l)).map(([f, l]) => `${f}: ${l.trim().slice(0, 60)}`);
   const docsSetup = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'SKILL.md'), 'utf8');
-  // The upstream tarball of LibreOffice is unpacked, its RPMs taken out and its folder removed in the block that got
-  // it: a sentence after a block is no step a shell keeps $T for (the next block is a new shell).
+  // The upstream tarball of LibreOffice is unpacked and its RPMs taken out in the block that got it: a sentence after a
+  // block is no step a shell keeps $T for (the next block is a new shell). The block prints the folder, and the sentence
+  // after it removes that path on its own: codex exec rejects a whole command that has rm -rf in it.
   const loBlockDone = (t) => {
     const b = codeBlocks(t).find((x) => x.lines.some((l) => /LibreOffice_\$\{V\}_Linux/.test(l)));
     const ls = b ? b.lines.filter((l) => l.trim()) : [];
-    return ls.some((l) => /tar -xzf "\$T\/lo\.tar\.gz" -C "\$T"/.test(l)) && ls.length > 0 && ls[ls.length - 1].trim().startsWith('rm -rf "$T"')
+    return ls.some((l) => /tar -xzf "\$T\/lo\.tar\.gz" -C "\$T"/.test(l)) && ls.some((l) => /echo "임시 폴더: \$T"/.test(l)) && !ls.some((l) => /\brm\b/.test(l))
       && !/받은 tarball 은 `\$T` 안에서 풀고/.test(t) && !/^for r in \$SP\/\*\.rpm/m.test(t);
   };
   ok(fixedTmp.length === 0 && bigLines.length >= 5 && noStall.length === 0
      && /-o ~\/bin\/plantuml\.jar\.part .*&& mv ~\/bin\/plantuml\.jar\.part ~\/bin\/plantuml\.jar;/s.test(docsSetup)
-     && /^rm -f ~\/bin\/plantuml\.jar\.part\s/m.test(docsSetup)
+     && /따로 지운다: `rm -f ~\/bin\/plantuml\.jar\.part`/.test(docsSetup)
      && loBlockDone(fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8')),
-     `airgap-4e: downloads go to a private folder, the large ones use stall detection, plantuml.jar gets its name only when complete, and the LibreOffice tarball is unpacked and removed in its own block (fixed /tmp: ${JSON.stringify(fixedTmp)}, large ${bigLines.length}, no stall detection: ${JSON.stringify(noStall)})`);
+     `airgap-4e: downloads go to a private folder, the large ones use stall detection, plantuml.jar gets its name only when complete, and the LibreOffice tarball is unpacked in the block that got it (fixed /tmp: ${JSON.stringify(fixedTmp)}, large ${bigLines.length}, no stall detection: ${JSON.stringify(noStall)})`);
   // PowerShell: a script saved under a name another user can guess ($PID) in a shared TEMP can be swapped before it runs;
-  // it goes into a new folder with a GUID name, removed afterwards.
+  // it goes into a new folder with a GUID name. The block prints it, and a separate command removes it (codex exec rejects
+  // a whole command that has Remove-Item -Force in it).
   const psGuess = DL_DOCS.flatMap((f) => joinedLines(fs.readFileSync(path.join(root, f), 'utf8'))
     .filter((l) => /\$env:TEMP\b/.test(l) && !/\[guid\]::NewGuid\(\)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 60)}`));
   const pySkill = fs.readFileSync(path.join(root, 'skills', 'setup-python', 'SKILL.md'), 'utf8');
   ok(psGuess.length === 0 && /\$D = Join-Path \$env:TEMP \(\[guid\]::NewGuid\(\)\)/.test(pySkill)
-     && /New-Item -ItemType Directory -ErrorAction Stop \$D/.test(pySkill) && /finally \{ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue \$D \}/.test(pySkill)
+     && /New-Item -ItemType Directory -ErrorAction Stop \$D/.test(pySkill) && /^"임시 폴더: \$D"$/m.test(pySkill) && /따로 지운다\(`Remove-Item -Recurse -Force "<찍힌 경로>"`\)/.test(pySkill)
      && /-File \$T\n\s*if \(\$LASTEXITCODE -ne 0\) \{ "uv 설치 스크립트가 실패했습니다\(종료 \$LASTEXITCODE\)" \}/.test(pySkill),
-     `airgap-4f: a PowerShell download goes into a new folder with a GUID name that is removed afterwards (guessable: ${JSON.stringify(psGuess)})`);
+     `airgap-4f: a PowerShell download goes into a new folder with a GUID name that a separate command removes (guessable: ${JSON.stringify(psGuess)})`);
   // The pip index check: pip's own settings (`pip config get` does not read PIP_CONFIG_FILE, `pip config list` does;
   // install before global, the env first), and the user info of the index URL is cut before curl: a secret in a
   // command's arguments shows in `ps` to the other users of the machine. Reachability needs no login (401 answers too).
@@ -1716,7 +1718,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // (macro settings included): the profile goes into a private folder.
   const vpSetup = fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8');
   ok(!/\/tmp\/lo-profile/.test(vpSetup.replace(/`\/tmp\/lo-profile-\$\$` 처럼 짐작할 수 있는 이름은 쓰지 않는다/, ''))
-     && /`P=\$\(mktemp -d\)` 로 만든 개인 폴더를 `-env:UserInstallation=file:\/\/\$P` 로 주고, 끝나면 `rm -rf "\$P"` 로 지운다/.test(vpSetup),
+     && /`P=\$\(mktemp -d\)` 로 만든 개인 폴더를 `-env:UserInstallation=file:\/\/\$P` 로 주고, 끝나면 그 경로를 따로 지운다/.test(vpSetup),
      'airgap-4h: the LibreOffice profile for automation goes into a private folder, not a guessable /tmp name');
   // `python -c`, `python -m` and a script on standard input put the current folder first on the import path: run
   // in someone else's repository, its `pip/`, `json.py` or `pptx.py` runs as the user. The docs run them from the home

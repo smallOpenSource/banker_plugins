@@ -3,7 +3,7 @@
 // 브리지 자리는 lsp-mcp(커밋 aaa98e7)의 해당 줄만 옮긴 것이다. 실제 언어 서버로 심볼과 진단까지 보는 확인은 여기서 하지 않는다.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -210,4 +210,42 @@ test("프로젝트 언어 감지(PowerShell): 표시 파일이 하나만 있어�
   t.after(() => rmSync(ps.home, { recursive: true, force: true }));
   const script = langBlock("powershell").replace(/^#.*\n/, "");
   checkLangs("ps", (cwd) => spawnSync(PWSH, ["-NoProfile", "-NonInteractive", "-Command", script], { cwd, env: ps.env, encoding: "utf8" }));
+});
+
+// 5절의 jdtls 블록을 임시 홈에서 가짜 curl, sha256sum, mv 로 돌린다. 내려받지 않는다
+function jdtls(name, { before = () => {}, download = true, failNew = false } = {}) {
+  const dir = join(root, name), home = join(dir, "home"), bin = join(dir, "bin"), src = join(dir, "src"), at = join(home, ".local", "jdtls");
+  for (const d of [join(home, ".local"), bin, join(src, "bin")]) mkdirSync(d, { recursive: true });
+  const tool = (file, body) => writeFileSync(join(bin, file), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  writeFileSync(join(src, "bin", "jdtls"), "새 판");
+  assert.equal(spawnSync("tar", ["-czf", join(dir, "j.tgz"), "-C", src, "bin"]).status, 0);
+  const block = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("jdtls.tar.gz"));
+  tool("curl", download ? `while [ "$1" != -o ]; do shift; done; cp '${join(dir, "j.tgz")}' "$2"` : "exit 22");
+  tool("sha256sum", `echo ${/grep -q ([0-9a-f]{64})/.exec(block)[1]}`);
+  if (failNew) tool("mv", 'case "$1" in */new) echo "mv: 못 옮김" >&2; exit 1;; esac; exec /bin/mv "$@"');
+  before(at);
+  const r = spawnSync("bash", ["-c", block], { encoding: "utf8", env: { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` } });
+  const made = /임시 폴더: (.+)/.exec(r.stdout)[1], file = join(at, "bin", "jdtls");
+  return { failed: r.stdout.includes("✗ jdtls 를 깔지 못함"), now: existsSync(file) ? readFileSync(file, "utf8") : null, left: readdirSync(made).sort(), made };
+}
+const old = (at) => { mkdirSync(join(at, "bin"), { recursive: true }); writeFileSync(join(at, "bin", "jdtls"), "옛 판"); };
+const POSIX = { skip: WIN && "POSIX 셸의 블록(Linux, macOS 에서 돎)" };
+
+test("jdtls: 처음 깔 때와 옛 판을 바꿀 때 새 판이 자리에 있고, 옛 판은 임시 폴더에 남음", POSIX, () => {
+  const first = jdtls("jd-first");
+  assert.deepEqual([first.failed, first.now, first.left], [false, "새 판", ["jdtls.tar.gz"]]);
+  const swap = jdtls("jd-swap", { before: old });
+  assert.deepEqual([swap.failed, swap.now, swap.left], [false, "새 판", ["jdtls.tar.gz", "old"]]);
+});
+
+test("jdtls: 받기나 새 판을 옮기기가 실패하면 옛 판이 그 자리에 있고, 지울 임시 폴더에는 없음", POSIX, () => {
+  const offline = jdtls("jd-offline", { before: old, download: false });
+  assert.deepEqual([offline.failed, offline.now, offline.left], [true, "옛 판", []]);
+  const stuck = jdtls("jd-stuck", { before: old, failNew: true });
+  assert.deepEqual([stuck.failed, stuck.now, stuck.left], [true, "옛 판", ["jdtls.tar.gz", "new"]]);
+});
+
+test("jdtls: 그 자리가 끊긴 링크여도 깔림", POSIX, () => {
+  const r = jdtls("jd-link", { before: (at) => symlinkSync(join(root, "없는 곳"), at) });
+  assert.deepEqual([r.failed, r.now, r.left], [false, "새 판", ["jdtls.tar.gz", "old"]]);
 });

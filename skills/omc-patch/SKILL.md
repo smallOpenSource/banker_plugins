@@ -327,9 +327,10 @@ node "<이 스킬 디렉터리 절대경로>/scripts/omc-patch.mjs" --check --no
    - `[!]` 줄에 `패치는 있는데 백업이 없어 되돌리지 못했습니다 — <이름>` 이 있으면 그 파일에 `.omcbak` 백업이 없는 것이다. 이 도구로는 되돌릴 원본이 없으니 멈추고 보고한다.
      - 원본은 같은 버전의 OMC 저장소에서 다시 받아야 한다. 이 명령은 사용자 승인 뒤에만 실행한다.
      - 파이프 대신 새 임시 폴더의 파일을 거친다. Windows PowerShell 5.1 의 파이프는 바이너리를 텍스트로 바꿔 파일을 깨뜨린다.
-     - bash: `T=$(mktemp -d) && git -C '<마켓플레이스 폴더>' archive -o "$T/src.tar" 'v<버전>' 'scripts/<이름>.mjs' && tar -xf "$T/src.tar" -C '<활성 폴더>'; [ -n "$T" ] && rm -rf "$T"` 를 한 줄로 실행한다.
-     - PowerShell: `$T = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName()); if (New-Item -ItemType Directory $T -ErrorAction SilentlyContinue) { git -C '<마켓플레이스 폴더>' archive -o "$T\src.tar" 'v<버전>' 'scripts/<이름>.mjs'; if ($LASTEXITCODE -eq 0) { tar -xf "$T\src.tar" -C '<활성 폴더>' }; Remove-Item -Recurse -Force $T }` 를 한 줄로 실행한다.
-     - 둘 다 임시 폴더를 만들지 못하면 git 도 tar 도 돌리지 않는다. 다 쓴 임시 폴더는 지운다.
+     - bash: `T=$(mktemp -d) && echo "임시 폴더: $T" && git -C '<마켓플레이스 폴더>' archive -o "$T/src.tar" 'v<버전>' 'scripts/<이름>.mjs' && tar -xf "$T/src.tar" -C '<활성 폴더>'` 를 한 줄로 실행한다.
+     - PowerShell: `$T = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName()); if (New-Item -ItemType Directory $T -ErrorAction SilentlyContinue) { "임시 폴더: $T"; git -C '<마켓플레이스 폴더>' archive -o "$T\src.tar" 'v<버전>' 'scripts/<이름>.mjs'; if ($LASTEXITCODE -eq 0) { tar -xf "$T\src.tar" -C '<활성 폴더>' } }` 를 한 줄로 실행한다.
+     - 둘 다 임시 폴더를 만들지 못하면 git 도 tar 도 돌리지 않는다.
+     - 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다(bash: `rm -rf "<찍힌 경로>"`, PowerShell: `Remove-Item -Recurse -Force "<찍힌 경로>"`). 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 
 2. 적용한다.
 

@@ -44,7 +44,7 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 
 - `npm ping` 은 홈 폴더에서 부른다. 지금 폴더에 있는 프로젝트의 `.npmrc` 가 정한 레지스트리와 토큰을 따르지 않게 하려는 것이다.
 - `npm ping` 은 15초 감시(`in15`) 안에서 부른다. 패킷을 버리는 망에서 npm 은 연결에 시간 제한을 두지 않아(`--fetch-timeout` 은 받는 중의 쉼만 잰다) OS 의 연결 재시도가 끝날 때까지 기다린다(Rocky 8.10 실측 130초). 15초 안에 끝나지 않으면 `15초 안에 끝나지 않아 멈춤(패킷을 버리는 망일 수 있음)` 과 종료 143 이다. `--no-update-notifier` 는 npm 이 제 판을 묻는 요청을 하나 더 내지 않게 한다.
-- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && { npm view playwright version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier; r=$?; rm -rf "$T"; exit $r; })` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`playwright`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다.
+- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view playwright version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`playwright`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
 - `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
@@ -75,7 +75,7 @@ grep -q PLAYWRIGHT_BROWSERS_PATH ~/.bashrc 2>/dev/null || echo 'export PLAYWRIGH
 ```
 
 ## 2. 브라우저 설치 (Node vs Python · conda 없으면 venv)
-- **Node 경로(권장·간단)**: `npx playwright install chromium` (Ubuntu, Debian 에서 root면 `--with-deps` 로 OS 라이브러리까지. Rocky, RHEL 에서는 `--with-deps` 가 `apt-get` 만 불러 실패하므로 §3 의 dnf 줄을 먼저). playwright 1.64 는 Node 20 이상에서만 돌므로 `node -v` 가 그보다 낮으면 Node 를 먼저 올린다(`setup-node`). Node 없으면 distro 패키지/nvm 로 Node 먼저.
+- **Node 경로(권장·간단)**: `npx playwright install chromium` (Ubuntu, Debian 에서 root면 `--with-deps` 로 OS 라이브러리까지. Rocky, RHEL 에서는 `--with-deps` 가 `apt-get` 만 불러 실패하므로 §3 의 dnf 줄을 먼저). playwright 1.64 는 Node 20 이상에서만 돌므로 `node -v` 가 그보다 낮으면 Node 를 먼저 올린다(`setup-node`). Node 없으면 `setup-node` 먼저(Linux 의 libatomic 확인 포함).
 - **Python venv(conda 없을 때)**:
   ```bash
   (cd ~ && python3 -m venv ~/.venvs/playwright)   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
@@ -160,12 +160,12 @@ ls "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" | grep -i chromium 
 [ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
 # launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
-S=$(mktemp -d)
+S=$(mktemp -d); echo "임시 폴더: $S"
 npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
 (cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
 conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
-rm -rf "$S"
 ```
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 4-field 보고: 변경(설치 항목·env 파일) / Evidence(위 출력) / 검증(launch OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 
 ## 함정

@@ -4233,7 +4233,7 @@ const fillTarLine = (line, dir, name) => line.replaceAll("<마켓플레이스 �
 function stubTools(dir, log) {
   for (const n of ["git", "tar"]) writeFileSync(join(dir, n), `#!/bin/sh\necho "${n} $*" >> '${log}'\n`, { mode: 0o755 });
 }
-test("the SKILL's bash temp tar line keeps a hook name inside quotes and removes its temp folder", { skip: process.platform === "win32" && "a POSIX shell command" }, () => {
+test("the SKILL's bash temp tar line keeps a hook name inside quotes and names its temp folder, which a separate command removes", { skip: process.platform === "win32" && "a POSIX shell command" }, () => {
   const line = tarLine("bash");
   assert.ok(line, "the SKILL makes the temp folder and uses it in one bash line");
   const dir = join(root, `tarline${seq++}`), tmp = join(dir, "tmp");
@@ -4243,7 +4243,11 @@ test("the SKILL's bash temp tar line keeps a hook name inside quotes and removes
   const r = spawnSync("sh", ["-c", fillTarLine(line, dir, "x$(touch PWNED)")], { cwd: dir, encoding: "utf8", env: { ...process.env, TMPDIR: tmp, PATH: `${dir}${delimiter}${process.env.PATH}` } });
   assert.ok(!existsSync(join(dir, "PWNED")), `the hook name ran as a command:\n${line}\n${r.stderr}`);
   assert.match(existsSync(log) ? read(log) : "", /^git -C .* archive -o .*\/src\.tar v5\.6\.1 scripts\/x\$\(touch PWNED\)\.mjs\ntar -xf /, "git got the name as it was");
-  assert.deepEqual(readdirSync(tmp), [], "the temp folder is gone");
+  // codex exec rejects a whole command that has rm -rf in it, so the line only prints the folder
+  assert.doesNotMatch(line, /\brm\b/);
+  const left = readdirSync(tmp);
+  assert.equal(left.length, 1);
+  assert.equal(r.stdout, `임시 폴더: ${join(tmp, left[0])}\n`);
 });
 test("the SKILL's bash temp tar line runs neither git nor tar when it cannot make the temp folder", { skip: process.platform === "win32" && "a POSIX shell command" }, () => {
   const line = tarLine("bash");
@@ -4283,7 +4287,11 @@ test("the SKILL's PowerShell temp tar line keeps a hook name inside quotes and r
     const calls = existsSync(log) ? read(log) : "";
     if (tmpOk) {
       assert.match(calls, /^git -C .* archive -o .*\\src\.tar v5\.6\.1 scripts\/x\$\(New-Item -ItemType File -Path PWNED\)\.mjs\r?\ntar -xf /, `${r.stdout}${r.stderr}`);
-      assert.deepEqual(readdirSync(tmp), [], "the temp folder is gone");
+      // the line only names the folder: codex exec rejects a whole command that has Remove-Item -Force in it
+      assert.doesNotMatch(line, /Remove-Item/);
+      const left = readdirSync(tmp);
+      assert.equal(left.length, 1);
+      assert.ok(r.stdout.includes(left[0]), r.stdout);
     } else assert.equal(calls, "", "git or tar ran without a temp folder");
   }
 });

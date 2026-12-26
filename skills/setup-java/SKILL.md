@@ -50,7 +50,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## 1. Rocky Linux 8
 ```bash
 sudo dnf install -y java-21-openjdk-devel
-JAVA21_HOME=$(dirname "$(dirname "$(readlink -f /usr/lib/jvm/java-21-openjdk*/bin/java)")")
+JAVA21_HOME=$(readlink -f /usr/lib/jvm/java-21-openjdk)   # 링크 하나만. `*` 를 붙이면 판 폴더에도 맞아 두 줄이 됨
 sudo alternatives --install /usr/bin/java  java  "$JAVA21_HOME/bin/java"  21 \
   --slave /usr/bin/javac javac "$JAVA21_HOME/bin/javac" \
   --slave /usr/bin/jar   jar   "$JAVA21_HOME/bin/jar"
