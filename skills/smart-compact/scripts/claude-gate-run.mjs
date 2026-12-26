@@ -26,12 +26,15 @@ const SESSION_ID = /^[\w-]{1,128}$/;
 const KEEP_MS = 30 * 24 * 3600 * 1000;
 const PREVIOUS_LIMIT_MS = 10000;
 
+// What the person has to do, shown on screen by the hook itself (systemMessage): asked to write it, small models left it out.
+// Claude Code 2.1.358 shows it as "UserPromptSubmit says: ...".
+export const GUIDE = "smart-compact: 이번 응답의 마지막 메시지가 이어갈 프롬프트입니다. 나온 뒤 /copy, /compact, 붙여 넣기를 차례로 직접 해 주세요.";
+
 export function nudge(pct, threshold) {
   return `smart-compact: 컨텍스트 사용률 ${pct}% (임계 ${threshold}%). 이번 응답에서 위생 체인을 차례로 실행한다. `
     + "(1) /banker:append_wiki 로 이번 작업의 비자명한 지식을 위키에 적재한다. "
     + "이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 위키에 적재한다. CLAUDE.md 에 이미 같은 내용이 있으면 뺀다. "
-    + "(2) 다음 안내 한 줄을 그대로 쓴다: \"다음 메시지가 이어갈 프롬프트입니다. /copy, /compact, 붙여 넣기를 차례로 직접 해 주세요.\" "
-    + "(3) /banker:ready-compact 를 실행한다. 마지막 메시지는 그 프롬프트뿐이고, 뒤에 아무것도 붙이지 않는다.";
+    + "(2) /banker:ready-compact 를 실행한다. 마지막 메시지는 그 프롬프트뿐이고, 뒤에 아무것도 붙이지 않는다.";
 }
 
 function parse(text) {
@@ -147,7 +150,7 @@ function statusline(dir, raw) {
 function hook(dir, raw) {
   const additionalContext = decide(dir, parse(raw.toString("utf8")));
   if (!additionalContext) return;
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } }));
+  process.stdout.write(JSON.stringify({ systemMessage: GUIDE, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } }));
 }
 
 function main(mode) {

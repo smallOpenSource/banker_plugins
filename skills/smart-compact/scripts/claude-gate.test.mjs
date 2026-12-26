@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { command, main, ownerOf, places, status, turnOff, turnOn } from "./claude-gate.mjs";
-import { decide, note, nudge, shellFor } from "./claude-gate-run.mjs";
+import { GUIDE, decide, note, nudge, shellFor } from "./claude-gate-run.mjs";
 import { removeTree } from "./remove-tree.mjs";
 
 const CLI = fileURLToPath(new URL("./claude-gate.mjs", import.meta.url));
@@ -384,11 +384,13 @@ test("notes of sessions untouched for 30 days go; after off none comes back", ()
   assert.ok(!existsSync(p.dir));
 });
 
-test("the injected text names the chain, the wiki rule and the one-line guide", () => {
+test("the injected text names the chain and the wiki rule, and leaves the guide to the hook", () => {
   const text = nudge(60, 50);
   assert.match(text, /사용률 60% \(임계 50%\)/);
-  assert.ok(text.indexOf("/banker:append_wiki") < text.indexOf("/compact, 붙여 넣기"));
-  assert.ok(text.indexOf("/compact, 붙여 넣기") < text.indexOf("/banker:ready-compact"));
+  const [wiki, ready] = [text.indexOf("(1) /banker:append_wiki"), text.indexOf("(2) /banker:ready-compact")];
+  assert.ok(wiki > 0 && wiki < ready);
+  assert.doesNotMatch(text, /\/copy|붙여 넣기/, "the model is not asked to write the guide");
+  assert.match(GUIDE, /마지막 메시지가 이어갈 프롬프트.*\/copy, \/compact, 붙여 넣기/);
   assert.match(text, /메모리에 적었어도 위키에/);
 });
 
@@ -415,7 +417,7 @@ test("the commands in settings.json run in the shell Claude Code uses: the earli
     assert.equal(runAs(shell, hook, JSON.stringify(usage(0))), "");
     assert.equal(runAs(shell, show, JSON.stringify(usage(61.7))), "한글 s-1\nsecond\n⚠ smart-compact ARMED (61%)\n");
     const said = JSON.parse(runAs(shell, hook, JSON.stringify(usage(0))));
-    assert.deepEqual(said, { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: nudge(61, 50) } });
+    assert.deepEqual(said, { systemMessage: GUIDE, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: nudge(61, 50) } });
     assert.equal(runAs(shell, hook, JSON.stringify(usage(0))), "");
     assert.equal(runAs(shell, hook, "not json"), "");
   }

@@ -50,7 +50,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 - 래퍼는 원래 상태표시줄 명령을 같은 입력으로 돌려 출력을 그대로 보인다. 임계 이상이면 사용률을 세션별로 적고,
   아래에 `⚠ smart-compact ARMED (NN%)` 한 줄을 더한다.
-- 훅은 그 값을 읽어 세션마다 한 번 `additionalContext` 로 체인 실행을 지시한다. `/compact` 로 내려갔다가 다시 넘으면 또 알린다.
+- 훅은 그 값을 읽어 세션마다 한 번 `additionalContext` 로 체인 실행을 지시하고, `systemMessage` 로 사용자가 할 일을 화면에 한 줄로 보인다
+  (`UserPromptSubmit says: ...`, Claude Code 2.1.358 실측). `/compact` 로 내려갔다가 다시 넘으면 또 알린다.
 - 다시 `on` 하면 임계값만 바꾼다. `--threshold` 없이 부르면 쓰던 임계값을 지킨다. banker 를 갱신했거나 setup-hud 같은 도구가 `statusLine` 을 바꿨으면 그때의 것으로 맞춘다.
   `status` 가 "온전하지 않음" 이면 `on` 을 다시 실행한다.
 - `off` 는 지금 `settings.json` 에서 이 스킬의 것만 뺀다. 무장한 뒤에 사용자가 바꾼 설정은 남는다.
@@ -96,8 +97,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
     사본을 고친다. 그때는 이 훅만 다시 신뢰하면 된다. `status` 가 "이 판과 다름" 이면 `on` 을 다시 실행한다.
   - `off` 는 이 훅 항목과 사본, 설정, 세션 상태만 지운다. 같은 묶음의 다른 훅은 남긴다. 이 묶음 뒤에 다른 묶음이 있었으면
     그 훅들의 번호가 당겨져 다시 신뢰해야 할 수 있다고 알린다.
-  - 훅은 사용률이 임계 이상이면 세션마다 한 번 `additionalContext` 로 체인 실행을 지시한다. `/compact` 로 내려갔다가
-    다시 넘으면 또 알린다. 오류가 나도 프롬프트를 막지 않는다. 세션 상태 기록에는 잠금이 없어, 두 세션이 같은 순간에
+  - 훅은 사용률이 임계 이상이면 세션마다 한 번 `additionalContext` 로 체인 실행을 지시하고, `systemMessage` 로 사용자가 할 일을
+    화면에 한 줄로 보인다(`Hook · ...`, Codex 0.179.0 실측). `/compact` 로 내려갔다가 다시 넘으면 또 알린다. 오류가 나도 프롬프트를 막지 않는다. 세션 상태 기록에는 잠금이 없어, 두 세션이 같은 순간에
     프롬프트를 보내면 한 세션이 한 번 더 알림을 받을 수 있다.
   - `on`, `off` 는 `~/.codex` 에 쓴다. Codex 의 `workspace-write` 샌드박스가 막으므로 그 명령을 샌드박스 밖 실행으로
     승인을 요청해 돌린다. 승인을 요청할 수 없거나(승인 정책 `never`) 거부되면, 같은 명령을 Codex 입력창에서 `!` 를 붙여 사용자가 직접 실행하게 안내한다(예: `!node "<경로>" on --threshold <N>`). 사용자가 친 `!` 명령은 샌드박스 밖에서 돈다(Codex 0.144.5, `-a never` 에서 실측). `codex exec` 처럼 사람이 없는 실행이면 그 명령을 보고하고 멈춘다.
@@ -107,17 +108,17 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
   - banker 나 OMX 를 지우기 전에 `off` 를 실행한다. banker 를 지워도 사본과 훅은 남아 계속 돈다. OMX 의 훅 제거는
     뒤에 다른 묶음이 있으면 번호가 밀린다며 멈출 수 있다.
 - 훅을 쓸 수 없으면(훅 기능 꺼짐, 신뢰 거부) **휴리스틱 폴백**: 어시스턴트가 스스로 컨텍스트 압박을 감지해 체인을
-  제안하고, 유저가 트리거. 이때는 50% 정밀 트리거를 보장하지 않는다고 알린다. 준비 스킬은 banker 것이 양 런타임 동일(아래).
+  제안하고, 유저가 트리거. 이때는 50% 정밀 트리거를 보장하지 않는다고 알리고, 아래 체인의 한 줄 안내를 어시스턴트가 응답의 첫 글로 쓴다. 준비 스킬은 banker 것이 양 런타임 동일(아래).
 
 ## 게이트 체인
 무장 후 임계 초과가 감지되면 순서대로:
 
-1. **`append-wiki`** — 이번 작업의 비자명 지식을 wiki에 적재(휘발 방지). 이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 적재한다(CLAUDE.md 나 AGENTS.md 에 이미 같은 내용이 있으면 뺀다). *(banker `append_wiki`, both)*
-2. *(한 줄 안내)* 다음 메시지가 resume 프롬프트이며, 그 뒤 `/copy` → `/compact` → 붙여넣기 순서임을 알린다.
+1. *(훅 · 한 줄 안내)* 이번 응답의 마지막 메시지가 resume 프롬프트이며, 그 뒤 `/copy` → `/compact` → 붙여넣기 순서임을 훅이 화면에 보인다. 어시스턴트는 쓰지 않는다.
+2. **`append-wiki`** — 이번 작업의 비자명 지식을 wiki에 적재(휘발 방지). 이 프로젝트에 적용되는 규칙과 결정을 사용자가 이번 대화에서 정했으면, 메모리에 적었어도 적재한다(CLAUDE.md 나 AGENTS.md 에 이미 같은 내용이 있으면 뺀다). *(banker `append_wiki`, both)*
 3. **`ready-compact`** — 내구 메모리 기록 + resume 프롬프트. 마지막 메시지가 프롬프트뿐이다. *(banker `ready-compact`, both)*
 4. *(유저 · TUI)* **`/copy`** → **`/compact`** → **paste**(복사된 resume 프롬프트 입력).
 
-1~3은 어시스턴트가 자동 수행. 4는 유저가 실행한다. 안내는 2에서 끝내고 3 뒤에는 아무것도 붙이지 않는다.
+2, 3은 어시스턴트가 자동 수행. 4는 유저가 실행한다. 3 뒤에는 아무것도 붙이지 않는다.
 (Claude=`/banker:append_wiki`·`/banker:ready-compact`,
 Codex=`$banker-append_wiki`·`$banker-ready-compact`, 플러그인 설치면 `$banker:append_wiki`·`$banker:ready-compact`; `/copy`·compaction은 양쪽 TUI 내장.)
 
