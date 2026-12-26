@@ -73,7 +73,7 @@ grep -q PLAYWRIGHT_BROWSERS_PATH ~/.bashrc 2>/dev/null || echo 'export PLAYWRIGH
 ```
 
 ## 2. 브라우저 설치 (Node vs Python · conda 없으면 venv)
-- **Node 경로(권장·간단)**: `npx playwright install chromium` (Ubuntu, Debian 에서 root면 `--with-deps` 로 OS 라이브러리까지. Rocky, RHEL 에서는 `--with-deps` 가 `apt-get` 만 불러 실패하므로 §3 의 dnf 줄을 먼저). Node 없으면 distro 패키지/nvm 로 Node 먼저.
+- **Node 경로(권장·간단)**: `npx playwright install chromium` (Ubuntu, Debian 에서 root면 `--with-deps` 로 OS 라이브러리까지. Rocky, RHEL 에서는 `--with-deps` 가 `apt-get` 만 불러 실패하므로 §3 의 dnf 줄을 먼저). playwright 1.64 는 Node 20 이상에서만 돌므로 `node -v` 가 그보다 낮으면 Node 를 먼저 올린다(`setup-node`). Node 없으면 distro 패키지/nvm 로 Node 먼저.
 - **Python venv(conda 없을 때)**:
   ```bash
   (cd ~ && python3 -m venv ~/.venvs/playwright)   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다

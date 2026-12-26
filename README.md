@@ -349,6 +349,7 @@ banker uninstall        # 제거
 
 - Claude Code (마켓플레이스 경로): 스킬이 `/banker:*` 로 동작.
 - 또는 Node.js ≥ 16.7 (npm 전역 설치 경로): `banker` CLI 제공.
+  - 계정 폴더 이름에 한글이 있는 Windows 에서는 Node 22 를 22.14 이상으로, Node 23 을 23.7 이상으로 올려 씁니다. 그보다 낮은 22.3~22.13 과 23.6.1 에서는 Node 의 결함으로 `banker` 명령이 아무 글도 없이 끝납니다.
 - 일부 스킬은 별도 의존성이 필요하며 `/banker:setup` 으로 설치합니다. 의존성이 없으면 각 스킬이 실행 전에 설치부터 안내합니다.
   - `all-in-one`, `ultra-chain`, `ultra-init`, `visual-ralph`, `/banker:front-qa`: oh-my-claudecode(OMC) 5 와 같은 버전대의 `omc` CLI(`ralph` 가 `omc ralph verify` 를 부르므로 4.x CLI 로는 멈춤). Codex에서는 계획 단계에 OMX(`$ralplan`)가 필요하고(`visual-ralph` 는 계획 단계가 없음), 구현 단계는 banker 의 Codex 전용 `ralph` 라 OMX 가 필요 없습니다. 마지막 QA 의 `ralph-qa` 는 banker 에 들어 있습니다.
   - `ralph`(Codex 전용): git 저장소. 기록은 저장소 밖 게이트 폴더에 두므로 `workspace-write` 샌드박스에서는 실행기 호출에 승인이 필요할 수 있습니다.
