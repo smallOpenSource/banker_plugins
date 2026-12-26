@@ -664,8 +664,24 @@ function moduleSearchPaths() {
   return dirs.filter((d) => { const r = path.resolve(d); if (seen.has(r)) return false; seen.add(r); return fs.existsSync(r); });
 }
 
+/**
+ * `npm i -g` 가 넣는 폴더. ~/.npmrc 의 prefix 처럼 npm 만 아는 자리라 npm 에 묻는다. 못 찾으면 null.
+ * 지금 폴더의 .npmrc 를 따르지 않게 홈에서 부르고, npm 이 새 판을 물으러 네트워크에 나가지 않게 한다.
+ * NoDefaultCurrentDirectoryInExePath 는 Windows 의 cmd.exe 가 홈에 놓인 npm.cmd 를 먼저 잡지 않게 한다.
+ * Codex 의 Linux 샌드박스에서는 node 프로그램(npm)이 Node 의 pipe 에 쓴 출력이 사라져, 셸의 printf 가 넘겨준다.
+ */
+function npmGlobalRoot() {
+  const win = process.platform === 'win32';
+  const res = cp.spawnSync(win ? 'npm.cmd root -g' : 'r=$(npm root -g) && printf "%s\\n" "$r"', {
+    shell: true, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 20000, windowsHide: true, cwd: os.homedir(),
+    env: { ...process.env, npm_config_update_notifier: 'false', NoDefaultCurrentDirectoryInExePath: '1' },
+  });
+  const dir = String(res.stdout || '').trim();
+  return res.status === 0 && path.isAbsolute(dir) ? dir : null;
+}
+
 /** 자동 설치는 하지 않는다. 사람이 읽고 스스로 고칠 수 있는 안내만 낸다. */
-function pptxgenMissingMessage() {
+function pptxgenMissingMessage(searched) {
   return [
     'pptxgenjs 를 찾지 못했다. 이 스킬은 의존성을 자동 설치하지 않는다.',
     '',
@@ -673,7 +689,7 @@ function pptxgenMissingMessage() {
     '  안내:  vertical-pptx-setup 스킬이 이 스킬의 런타임 준비 절차를 담고 있다 (/banker:vertical-pptx-setup).',
     '  대안:  pptxgenjs 를 설치할 수 없는 환경이면 build_a4p.py (python-pptx) 를 쓴다.',
     '',
-    `  찾아본 곳: ${moduleSearchPaths().join(', ') || '(없음)'}`,
+    `  찾아본 곳: ${[...new Set(searched)].join(', ') || '(없음)'}`,
   ].join('\n');
 }
 
@@ -681,10 +697,16 @@ function loadPptxgen() {
   try {
     return require(require.resolve('pptxgenjs'));
   } catch (e) { /* 기본 경로 실패 — 아래에서 사용자 환경을 뒤진다 */ }
+  const dirs = moduleSearchPaths();
   try {
-    return require(require.resolve('pptxgenjs', { paths: moduleSearchPaths() }));
+    return require(require.resolve('pptxgenjs', { paths: dirs }));
+  } catch (e) { /* 짐작한 자리에 없음 — 끝으로 npm 에 묻는다 */ }
+  const root = npmGlobalRoot();
+  if (root) dirs.push(root);
+  try {
+    return require(require.resolve('pptxgenjs', { paths: root ? [root] : [] }));
   } catch (e) {
-    throw new EnvError(pptxgenMissingMessage());
+    throw new EnvError(pptxgenMissingMessage(dirs));
   }
 }
 
@@ -890,7 +912,7 @@ function runMain(argv) {
   assertInsideSlide(laid);
 
   // ★ pptxgenjs 해석을 폰트 해석보다 먼저 한다.
-  //   환경이 미비하면 자식 프로세스(fc-match)를 하나도 띄우지 않고 exit 2 로 나간다.
+  //   환경이 미비하면 fc-match 를 띄우지 않고 exit 2 로 나간다.
   const mod = loadPptxgen();
   const font = resolveFont({ fontArg: opts.fontArg, metaFont: deck.meta && deck.meta.font });
   warnings = warnings.concat(font.warnings);
