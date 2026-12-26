@@ -194,14 +194,16 @@ function shCommand(script, args, viaRun, notice = false, rev = '', nodeDirs = NO
 // - A .cmd or .bat shim (mise) is asked, from the plugin folder, for the node.exe it runs, and that runs, as the sh
 //   command asks a multicall shim.
 // (The sh command reads the mount table instead and leaves out entries under a network mount outside the home folder.)
+// - PowerShell reads and writes a pipe in the console's code page (949 on a Korean Windows), node and Codex in UTF-8: the
+//   shim's answer is read, and a refusal written, as UTF-8, or a path under C:\Users\<Korean letters> would break.
 // A refusal says why, as for sh (English: Windows PowerShell 5.1 garbles other letters in a command line).
 function psCommand(script, args, viaRun, notice = false, rev = '') {
   const say = notice
-    ? '[Console]::Out.WriteLine((ConvertTo-Json -Compress @{systemMessage="banker hooks skipped: $m"}))'
-    : '[Console]::Error.WriteLine("banker hooks skipped: $m")';
+    ? '$o=[Console]::OpenStandardOutput();$m=ConvertTo-Json -Compress @{systemMessage="banker hooks skipped: $m"}'
+    : '$o=[Console]::OpenStandardError();$m="banker hooks skipped: $m"';
   return [
     rev ? `$null='banker-hooks-rev ${rev}'` : '',
-    `function x($m){${say};exit 0}`,
+    `function x($m){${say};$m=[Text.Encoding]::UTF8.GetBytes($m+[char]10);$o.Write($m,0,$m.Length);exit 0}`,
     "if(!$env:PLUGIN_ROOT){x 'PLUGIN_ROOT is not set'}",
     String.raw`$IO=[IO.Path];$sb=@{};$sd="$env:SystemDrive";$q=' is in a temp folder or the session folder'`,
     // L: the long form, with subst drives, links and junctions followed. $sb: subst.exe's drives, read once.
@@ -219,7 +221,8 @@ function psCommand(script, args, viaRun, notice = false, rev = '') {
     "if(!$n){x 'node is not on PATH'}",
     String.raw`$r=k $n;$env:PATH=@($nd|?{!(u $_)})-join';'`,
     String.raw`if($r-notmatch'\.exe$'){if(!(cd -L $pr -PassThru -EA 0)){x 'cannot enter the plugin folder'}`
-      + String.raw`;$e=&$r -p process.execPath 2>$null|select -l 1;if($e-notmatch'\.exe$'-or![IO.File]::Exists($e)){x "the node shim $r did not name its node"};$r=k $e}`,
+      + String.raw`;$e='';$s=New-Object Diagnostics.ProcessStartInfo $r,'-p process.execPath';$s.WorkingDirectory=$pr;$s.UseShellExecute=0;$s.CreateNoWindow=1;$s.RedirectStandardError=1;$s.RedirectStandardOutput=1;$s.StandardOutputEncoding=[Text.Encoding]::UTF8;try{$h=[Diagnostics.Process]::Start($s);$h.BeginErrorReadLine();$e=($h.StandardOutput.ReadToEnd().Trim()-split'\n')[-1];$h.WaitForExit()}catch{}`
+      + String.raw`;if($e-notmatch'\.exe$'-or![IO.File]::Exists($e)){x "the node shim $r did not name its node"};$r=k $e}`,
     // started through .NET, not &: Windows PowerShell 5.1's & started a process about 0.25 s later once the command passed
     // about 2,040 characters (Windows box). node starts in the plugin folder (so Volta's or mise's .exe shim reads no
     // version file or hook of the session folder) and is told the session folder; it inherits this PowerShell's stdin,

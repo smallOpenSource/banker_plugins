@@ -414,6 +414,34 @@ test('PowerShell: a node.cmd shim runs the node.exe it names; one that names non
   assert.ok(!existsSync(c.marker), 'the shim in the session folder never ran');
 });
 
+// A Windows account named in Korean: node answers in UTF-8, while PowerShell reads and writes a pipe in the console's code
+// page (949), so the path the shim named was not found and no hook ran, and a refusal named a broken path.
+test('PowerShell: a node.cmd shim that names a node.exe under a folder with Korean letters runs it', windows, () => {
+  const c = setup();
+  const [shim, home] = [join(c.d, 'shim'), join(c.d, '홍길동 폴더')];
+  for (const dir of [shim, home]) mkdirSync(dir);
+  copyFileSync(process.execPath, join(home, 'node.exe'));
+  writeFileSync(join(shim, 'node.cmd'), '@"%BANKER_TEST_NODE%" %*\r\n');
+  const r = psRun(c, psCommand('probe.mjs', ['--codex'], true), asideEnv(c, { BANKER_TEST_NODE: join(home, 'node.exe'), PATH: `${shim}${delimiter}${sysPath()}` }));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.equal(readFileSync(c.marker, 'utf8'), 'ran --codex');
+});
+
+test('PowerShell: a refusal names a folder with Korean letters as it is, on stderr and as a systemMessage', windows, () => {
+  const c = setup();
+  const plugin = pluginAt(c, join(c.d, '홍길동', 'plugin'));
+  const why = `banker hooks skipped: the plugin folder is in a temp folder or the session folder (${realpathSync.native(plugin)})`;
+  const run = (notice) => ps({ ...c, plugin }, psCommand('probe.mjs', [], true, notice), `${nodeDir}${delimiter}${sysPath()}`);
+  const told = run(true);
+  assert.equal(told.status, 0, told.stderr);
+  assert.deepEqual(JSON.parse(told.stdout), { systemMessage: why });
+  const quiet = run(false);
+  assert.equal(quiet.stdout, '');
+  assert.equal(quiet.stderr.trim(), why);
+  assert.ok(!existsSync(c.marker));
+});
+
 // cmd.exe looks up what a .cmd shim names (mise) on PATH: a helper planted on a PATH entry in the session folder is
 // passed over for the one outside it.
 test('PowerShell: what a node.cmd shim starts by name is not taken from a PATH entry in the session folder', windows, () => {
