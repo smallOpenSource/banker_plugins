@@ -80,7 +80,7 @@ WBS 와 일정을 받아 간트 차트 한 장을 XLSX 와 HTML 로 만든다. �
 | kind | 쓰는 칸 | 그림 |
 |---|---|---|
 | `group` | `wbs`, `task`, `owner`, `part` | 행 전체를 파트의 연한 색으로 칠함 |
-| `task` | `wbs`, `task`, `owner`, `priority`, `pending`, `start`, `end`, `part`, `bar` | 시작부터 종료까지 막대. 일수 칸은 그 사이 영업일 수. `priority`, `pending` 은 없어도 됨 |
+| `task` | `wbs`, `task`, `owner`, `priority`, `pending`, `start`, `end`, `part`, `bar` | 시작부터 종료까지 막대. 일수 칸은 그 사이 영업일 수. `priority`, `pending` 은 없어도 됨(예시의 `3.1`) |
 | `constraint` | `task` 칸들과 `date`(또는 `start`, `end`) | 종료 날짜에 ◆ 와 점선 테두리. 개발이 아닌 외부 선행 |
 | `milestone` | `wbs`, `task`, `date` | 그 날짜에 ◆ |
 

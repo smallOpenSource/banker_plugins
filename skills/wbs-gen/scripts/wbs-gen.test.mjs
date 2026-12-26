@@ -84,6 +84,8 @@ test("the example plan lays out like the reference sheet", () => {
   assert.equal(t.cells[7], 6);
   assert.equal(t.bar, "5DADE2");
   assert.equal(model.rows.find((r) => r.cells[0] === "2.2").bar, "FAD7A0", "선택 takes the bars colour");
+  const bare = model.rows.find((r) => r.cells[0] === "3.1");
+  assert.deepEqual([bare.cells.slice(3, 5), bare.bar], [["", ""], "2E86C1"], "a task without priority and pending: empty cells, the part's colour");
   assert.ok(model.rows.find((r) => r.cells[0] === "C-1").dotted);
   assert.ok(!model.legend.some((l) => l.label === "공통"), "a part with legend false is left out");
   assert.match(model.title, /27 영업일/);
