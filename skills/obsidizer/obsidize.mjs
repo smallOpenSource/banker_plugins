@@ -16,8 +16,9 @@
  * one syscall — a residual race remains, and is accepted (see writeIfUnchanged).
  *
  * A run over a whole OMC-managed folder also names what only a reader can settle: brokenLinks ([[x]] with no page x, and
- * the pages x may have meant) and unlinkedMentions (a page that names another by its title and has no link to it). It
- * fixes neither. Exit: 0 done, 1 error, 2 usage, 3 written but broken links are left (a dry run stays 0).
+ * the pages x may have meant), linksOnly (an entry of links[] with no page and no link in the body, so nothing says what
+ * it stood for) and unlinkedMentions (a page that names another by its title and has no link to it). It fixes none of
+ * them. Exit: 0 done, 1 error, 2 usage, 3 written, but a body had broken links (a dry run stays 0, linksOnly too).
  *
  * Usage: node obsidize.mjs <path> [--profile=auto|omc|generic] [--dry-run] [--json] [--page]
  *   --page: <path> must be one plain page (a regular file with one name, judged without following a link), and the
@@ -235,24 +236,43 @@ const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const linkTarget = (inner) => inner.split(/[#|]/)[0].trim().replace(/\.md$/, '');
 
 /**
- * Body wikilinks that resolve to a page on disk, as `<basename>.md`.
+ * The file names wiki_ingest may have stored in links[] for one `[[inner]]`. It slugs the whole inner text, so
+ * `[[a|Hours]]` becomes "a-hours.md": as OMC did before 5.27, as it does since (with a hash of the words), and as OMX does.
+ */
+function ingestNames(inner) {
+  const ascii = norm(inner);
+  const words = inner.replace(/(?:[^\p{L}\p{M}\p{N}]\p{M}*)+/gu, '-').replace(/^-|-$/g, '').toLowerCase().normalize('NFC');
+  const key = /(?![a-z0-9])[\p{L}\p{N}]/u.test(words) ? words : ascii;
+  const hash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+  const omx = inner.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  return [ascii.slice(0, 64), `${norm(key).slice(0, 47).replace(/-$/, '') || 'page'}-${hash}`, omx.slice(0, 64)].map((n) => `${n}.md`);
+}
+
+/**
+ * links[] with the page of every body wikilink that resolves on disk, in place of what wiki_ingest stored for that link.
  *
  * Read liberally, write strictly: every form Obsidian resolves is recognized here, so no
  * edge is missed; renderFooter still emits bare form only. Fenced code is skipped —
  * Obsidian renders `[[x]]` inside a fence literally and puts no edge in the graph, so
  * absorbing it would mint an edge the vault does not have. Inner text that resolves to
  * nothing on disk is dropped rather than slugified into a phantom (PM-4).
+ *
+ * The stored name goes now, while the link that explains it is still in the body: the footer is rewritten
+ * to `[[a]]`, and "a-hours.md" would then stay behind as a broken ref nobody can trace.
  */
-function extractBodyLinks(body, basenames) {
+function settleLinks(links, body, basenames) {
   const found = new Set();
+  const stored = new Set();
   walkOutsideFences(body, (line, inFence) => {
     if (inFence) return;
     for (const [, inner] of line.matchAll(WIKILINK)) {
       const file = `${linkTarget(inner)}.md`;
-      if (basenames.has(file)) found.add(file);
+      if (!basenames.has(file)) continue;
+      found.add(file);
+      for (const name of ingestNames(inner)) stored.add(name);
     }
   });
-  return found;
+  return [...new Set([...links.filter((l) => basenames.has(l) || !stored.has(l)), ...found])].sort(byCodeUnit);
 }
 
 /** The link targets the head's current footer already carries; empty when it has no footer. */
@@ -437,10 +457,11 @@ export function canonicalizeText(raw, { profile, model, alias = null, now = null
     // entered links[] — a hand-added one; OMC-written footers always satisfy
     // links[] ⊇ footer because OMC derives links[] via extractWikiLinks(content) — would
     // be silently dropped and the graph edge lost. Same monotonic shape as OMC's own
-    // mergePage (`[...existing, ...extractWikiLinks(new)]`): links[] only ever grows, so
-    // this stays idempotent (run 2 finds them present ⇒ no-op) and invents nothing — the
-    // edge is already in the body, and only resolvable targets are absorbed.
-    omc.links = [...new Set([...omc.links, ...extractBodyLinks(fm.body, basenames)])].sort(byCodeUnit);
+    // mergePage (`[...existing, ...extractWikiLinks(new)]`): links[] loses only a name with no
+    // page that such a body link put there, so this stays idempotent (run 2 finds them
+    // present ⇒ no-op) and invents nothing — the edge is already in the body, and only
+    // resolvable targets are absorbed.
+    omc.links = settleLinks(omc.links, fm.body, basenames);
     const footer = renderFooter(omc.links, basenames, existingFooterSlugs(splitUpdate(fm.body).head));
     const body = canonicalizeBody(fm.body, footer);
     out = `---\n${serializeFrontmatter(omc)}\n---\n${body}`;
@@ -605,29 +626,26 @@ export function findLinkWork(model) {
   const attachments = attachmentNames(model.dir);
   const attached = (target) => path.extname(target) !== '' && attachments.has(fileKey(target));
   const brokenLinks = [];
+  const linksOnly = [];
   const unlinkedMentions = [];
   for (const page of pages) {
     if (page.raw.includes(IGNORE_MARKER)) continue;
     const { prose, code } = splitCode(page.fm.body);
     const inners = [...prose.matchAll(WIKILINK)].map(([, inner]) => inner);
-    const targets = inners.map(linkTarget).filter(Boolean);
-    // wiki_ingest stores [[seat-map.png]] in links[] as "seat-map-png.md", and [[rota.md]] as "rota-md.md": the same target, not a second link.
-    const spelledOut = (i) => /^[^#|]*\.md\s*(?:[#|]|$)/.test(i) && model.basenames.has(`${linkTarget(i)}.md`);
-    const stored = new Set(inners.filter((i) => attached(linkTarget(i)) || spelledOut(i)).map((i) => norm(i).slice(0, 64)));
-    const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''))
-      // The write turns a footer's [[rota.md]] into [[rota]] and leaves "rota-md.md" in links[]: still the page rota.
-      .filter((l) => !attached(l) && (model.basenames.has(`${l}.md`) || !bases.some((b) => norm(`${b}.md`).slice(0, 64) === l.replace(/-[0-9a-f]{16}$/, '')))
-        && !stored.has(l.replace(/-[0-9a-f]{16}$/, '')) && !code.includes(`[[${l}`));
-    const all = new Set([...targets.filter((t) => !attached(t)), ...listed]);
-    for (const target of all) {
-      if (!model.basenames.has(`${target}.md`)) brokenLinks.push({ file: page.file, target, near: nearPages(target, bases) });
-    }
+    const targets = new Set(inners.map(linkTarget).filter((t) => t && !attached(t)));
+    const missing = (target) => !model.basenames.has(`${target}.md`);
+    const work = (target) => ({ file: page.file, target, near: nearPages(target, bases) });
+    brokenLinks.push(...[...targets].filter(missing).map(work));
+    // An entry wiki_ingest made from a link the body has is that link, settled or named above.
+    const stored = new Set(inners.flatMap(ingestNames));
+    const listed = new Set(parseYamlArray(page.fm.map.links).filter((l) => !stored.has(l)).map((l) => l.replace(/\.md$/, '')));
+    linksOnly.push(...[...listed].filter((l) => missing(l) && !attached(l) && !code.includes(`[[${l}`)).map(work));
     const text = prose.replace(WIKILINK, ' ');
     for (const t of titles) {
-      if (t.base !== page.base && !all.has(t.base) && t.seen.test(text)) unlinkedMentions.push({ file: page.file, page: t.base, title: t.title });
+      if (t.base !== page.base && !targets.has(t.base) && !listed.has(t.base) && t.seen.test(text)) unlinkedMentions.push({ file: page.file, page: t.base, title: t.title });
     }
   }
-  return { brokenLinks, unlinkedMentions };
+  return { brokenLinks, linksOnly, unlinkedMentions };
 }
 
 export function run(target, { profile = 'auto', dryRun = false, now = null, page = false } = {}) {
@@ -680,7 +698,8 @@ export function run(target, { profile = 'auto', dryRun = false, now = null, page
     report.changed.push(file);
     if (alias) report.aliasesAdded += 1;
   }
-  if (resolved === 'omc' && !isFile) Object.assign(report, findLinkWork(dryRun ? model : buildVaultModel(dir)));
+  // The pages as they were read: the write drops a broken link from a Related line, and this is the run that must name it.
+  if (resolved === 'omc' && !isFile) Object.assign(report, findLinkWork(model));
   return report;
 }
 
@@ -720,6 +739,7 @@ function main(argv) {
     for (const f of report.changed) console.log(`  changed  ${f}`);
     for (const s of report.skipped) console.log(`  skipped  ${s.file} (${s.reason})`);
     for (const b of report.brokenLinks || []) console.log(`  broken   ${b.file}: [[${b.target}]] (near: ${b.near.join(', ') || 'none'})`);
+    for (const b of report.linksOnly || []) console.log(`  linksonly ${b.file}: links[] has ${b.target}.md, the body does not (near: ${b.near.join(', ') || 'none'})`);
     for (const m of report.unlinkedMentions || []) console.log(`  mention  ${m.file}: "${m.title}" is [[${m.page}]], not linked`);
   }
   return !report.dryRun && report.brokenLinks?.length ? 3 : 0;

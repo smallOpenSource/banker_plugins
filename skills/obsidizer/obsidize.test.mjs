@@ -6,6 +6,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -755,9 +756,9 @@ test('a folder run names broken body links with near pages, and titles written w
   });
   const report = run(dir, { profile: 'omc', dryRun: true, now: NOW });
   assert.deepEqual(report.brokenLinks, [
-    { file: 'howto.md', target: 'gone', near: [] },
     { file: 'rota.md', target: 'night-shifts', near: ['night-shift'] },
   ]);
+  assert.deepEqual(report.linksOnly, [{ file: 'howto.md', target: 'gone', near: [] }]);
   assert.deepEqual(report.unlinkedMentions, [{ file: 'rota.md', page: 'night-shift', title: 'Night Shift' }]);
 });
 
@@ -770,40 +771,60 @@ test('a link to an attachment that is in the wiki folder is not broken; one that
   fs.mkdirSync(path.join(dir, 'files'));
   fs.writeFileSync(path.join(dir, 'files', '표.pdf'), 'x');
   fs.writeFileSync(path.join(dir, '그림.png'.normalize('NFD')), 'x');
-  const { brokenLinks } = run(dir, { profile: 'omc', dryRun: true, now: NOW });
-  assert.deepEqual(brokenLinks.map((b) => b.target), ['lost.png', 'release 1.2', 'lost-png']);
+  const { brokenLinks, linksOnly } = run(dir, { profile: 'omc', dryRun: true, now: NOW });
+  assert.deepEqual(brokenLinks.map((b) => b.target), ['lost.png', 'release 1.2']);
+  assert.deepEqual(linksOnly, [], 'every entry comes from a link the body has');
 });
 
-test('a link that spells out .md is the page itself: not broken, no missing mention, and kept when the footer is rewritten', () => {
-  const dir = makeVault({
-    'index.md': '# Index\n', 'log.md': '# Log\n',
-    'night-shift.md': omcPage({ title: 'Night Shift' }),
-    // links[] as wiki_ingest writes it for this body: a slug of each inner text.
-    'rota.md': omcPage({ title: 'Rota', links: ['night-shift-md.md', 'night-shift-md-hours.md', 'gone-md.md'], body: 'Night Shift: [[night-shift.md#Hours]] [[gone.md]]\n\n관련: [[night-shift.md]]' }),
-  });
-  const report = run(dir, { profile: 'omc', dryRun: true, now: NOW });
-  assert.deepEqual(report.brokenLinks.map((b) => b.target), ['gone', 'gone-md']);
-  assert.deepEqual(report.unlinkedMentions, []);
-  run(dir, { profile: 'omc', now: NOW });
-  assert.match(fs.readFileSync(path.join(dir, 'rota.md'), 'utf8'), /^관련: \[\[night-shift\]\]$/m);
-});
-
-test('a footer link that spelled out .md stays settled after the write and on the next run; a link to no page stays broken', () => {
+/** Two real runs over a folder with the pages night-shift, 야간 and this rota: [exit code, broken targets, links[]-only targets] of each, and rota as left. */
+function runTwice(links, body) {
   const script = fileURLToPath(new URL('./obsidize.mjs', import.meta.url));
-  const vault = (links, body) => makeVault({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), 'rota.md': omcPage({ title: 'Rota', links, body }) });
-  const twice = (dir) => [1, 2].map(() => {
+  const dir = makeVault({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), '야간.md': omcPage({ title: '야간' }), 'rota.md': omcPage({ title: 'Rota', links, body }) });
+  const runs = [1, 2].map(() => {
     const r = spawnSync(process.execPath, [script, dir, '--json'], { encoding: 'utf8' });
-    return [r.status, JSON.parse(r.stdout).brokenLinks.map((b) => b.target)];
+    const report = JSON.parse(r.stdout);
+    return [r.status, report.brokenLinks.map((b) => b.target), report.linksOnly.map((b) => b.target)];
   });
-  const kept = vault(['night-shift-md.md'], '관련: [[night-shift.md]]');
-  assert.deepEqual(twice(kept), [[0, []], [0, []]]);
-  const text = fs.readFileSync(path.join(kept, 'rota.md'), 'utf8');
-  assert.match(text, /^관련: \[\[night-shift\]\]$/m);
-  assert.match(text, /^links: .*"night-shift-md\.md"/m);
-  // No page foo: broken from links[] alone too. A body that itself says [[night-shift-md]] is a link to no page.
-  assert.deepEqual(twice(vault(['foo-md.md'], 'See [[foo-md]].')), [[3, ['foo-md']], [3, ['foo-md']]]);
-  assert.deepEqual(twice(vault(['foo-md.md'], 'Text.')), [[3, ['foo-md']], [3, ['foo-md']]]);
-  assert.deepEqual(twice(vault(['night-shift-md.md'], 'See [[night-shift-md]].')), [[3, ['night-shift-md']], [3, ['night-shift-md']]]);
+  const text = fs.readFileSync(path.join(dir, 'rota.md'), 'utf8');
+  return { runs, text, links: parseOmcFrontmatter(parseFrontmatter(text).map).links };
+}
+
+test('a link with display text, a heading or .md leaves only its page in links[], whichever tool stored it', () => {
+  const clean = [[0, [], []], [0, [], []]];
+  // links[] as OMC 5.8.4, OMC 5.29.1 and OMX store each inner text.
+  for (const [inner, stored] of [
+    ['night-shift|Hours', ['night-shift-hours.md']],
+    ['night-shift.md', ['night-shift-md.md']],
+    ['night-shift.md|Hours', ['night-shift-md-hours.md']],
+    ['night-shift#Hours', ['night-shift-hours.md']],
+    ['night-shift|야간 근무', ['night-shift.md', 'night-shift-HASH.md', 'night-shift-야간-근무.md']],
+  ]) {
+    const hash = crypto.createHash('sha256').update('night-shift-야간-근무').digest('hex').slice(0, 16);
+    for (const body of [`관련: [[${inner}]]`, `See [[${inner}]].`]) {
+      const { runs, text, links } = runTwice(stored.map((l) => l.replace('HASH', hash)), body);
+      assert.deepEqual(runs, clean, body);
+      assert.deepEqual(links, ['night-shift.md'], body);
+      assert.match(text, /^관련: \[\[night-shift\]\]$/m);
+    }
+  }
+  assert.deepEqual(runTwice(['야간-hours.md'], 'See [[야간|Hours]].').links, ['야간.md']);
+});
+
+test('a body link to no page is broken on both runs and keeps its links[] entry, though its name is made of a page name', () => {
+  for (const [target, stored, inner = target] of [['foo-md', 'foo-md.md'], ['foo', 'foo-bar.md', 'foo|Bar'], ['night-shift-md', 'night-shift-md.md'], ['night-shift-hours', 'night-shift-hours.md']]) {
+    const { runs, links } = runTwice([stored], `See [[${inner}]].`);
+    assert.deepEqual(runs, [[3, [target], []], [3, [target], []]], inner);
+    assert.deepEqual(links, [stored]);
+  }
+  // The write drops the broken link of a Related line that has a good one: the run that does it says so.
+  const mixed = runTwice(['foo.md', 'night-shift.md'], '관련: [[foo]] · [[night-shift]]');
+  assert.deepEqual(mixed.runs, [[3, ['foo'], []], [0, [], ['foo']]]);
+});
+
+test('an entry only links[] has, as an older version left it, is named apart and kept, and does not hold the run at 3', () => {
+  const { runs, links } = runTwice(['night-shift-hours.md', 'night-shift.md'], '관련: [[night-shift]]');
+  assert.deepEqual(runs, [[0, [], ['night-shift-hours']], [0, [], ['night-shift-hours']]]);
+  assert.deepEqual(links, ['night-shift-hours.md', 'night-shift.md']);
 });
 
 test('exit 3 while a written folder run leaves a broken link; a dry run, one page and the generic profile stay 0', () => {
