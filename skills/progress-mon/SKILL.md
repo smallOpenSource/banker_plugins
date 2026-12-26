@@ -3,7 +3,7 @@ name: progress-mon
 description: "프로젝트 진척도를 6탭 웹 화면(진척도, 구현요건, workflow, 구성도, ADR, WBS)으로 로컬 서버(기본 127.0.0.1:30000)에 띄움. ADR 탭은 결정마다 최적화 로직, 확장 대응, 포기와 얻은 것과 프로젝트의 검증, 흐름, 증거를 확인 가능한 참조와 함께 보임. WBS 탭은 wbs-gen 과 같은 간트 차트(기간 2일 이내면 시간 열). 인자 없이 부르면 자료 폴더가 없을 때 init(코드를 읽어 6탭 자료를 쓰고 갱신 규칙 등록), 서버가 꺼져 있으면 start, 켜져 있으면 URL 보고. ADR, WBS 자료가 없는 옛 자료 폴더는 확인 뒤 그 단계를 먼저 함. `--static [<파일>]` 은 서버 대신 요청 시각 기준 스냅샷을 오프라인 단일 HTML(기본 자료 폴더의 `snapshots/`)로 만듦. 하위 명령 init, start, stop, status, export, static, item, note, stage, story, check. 'progress-mon'/'진척도 화면'/'진척도 서버'/'진행 현황 웹 화면' 시 사용. 세션 작업 목록 패널은 이 스킬 대신 progress(Claude Code `/banker:progress`, Codex `$banker-progress`)."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # progress-mon: 프로젝트 진척도 웹 화면
 
@@ -86,7 +86,7 @@ progress-mon skill body marker v1
 ## 인자 없는 호출
 
 1. `status` 를 실행한다
-2. 종료 코드와 첫 줄로 나눈다
+2. 첫 줄로 나눈다. 첫 줄이 표의 글과 맞으면 종료 코드가 달라 보여도 그 행을 따른다
 
    | 결과 | 할 일 |
    |---|---|
@@ -96,7 +96,7 @@ progress-mon skill body marker v1
    | 자료 폴더가 있고 `탭 자료:` 줄이 `ADR 없음` | 위 행의 일을 하기 전에 아래 "기존 프로젝트의 ADR 단계" 를 한다. `ADR 깨짐` 이면 하지 않고 깨짐을 보고(`check` 로 위치 확인) |
    | 자료 폴더가 있고 `탭 자료:` 줄이 `WBS 없음` 으로 끝남 | 위 행의 일을 하기 전에 아래 "기존 프로젝트의 WBS 단계" 를 한다. `WBS 없음(묻지 않음)` 이면 하지 않는다(`config.json` 의 `wbsAsk` 가 `false`). `WBS 없음(wbsAsk 값 오류)` 이면 WBS 단계를 묻지 않고, `config.json` 의 `wbsAsk` 를 `true` 나 `false`(따옴표 없는 JSON 참거짓)로 고치거나 지우라고 보고. `WBS 깨짐` 이면 하지 않고 깨짐을 보고(`check` 로 위치 확인) |
    | 자료 폴더가 있고 `갱신 규칙: 미등록(묻기)` 줄이 있음 | 위 행의 일을 하기 전에 아래 "스냅샷으로 만든 자료 폴더의 규칙 등록" 을 한다. `미등록(묻지 않음)` 이면 하지 않는다(`config.json` 의 `ruleAsk` 가 `false`). `미등록(ruleAsk 값 오류)` 이면 묻지 않고, `ruleAsk` 를 `true` 나 `false` 로 고치거나 지우라고 보고 |
-   | 종료 1 또는 2 | 오류 줄을 그대로 보고하고 멈춤 |
+   | 종료 1 또는 2 이고 첫 줄이 `꺼짐` 도 `실행 중` 도 아님 | 오류 줄을 그대로 보고하고 멈춤 |
 
 3. `status` 의 표준 오류에 경고 줄(규칙 로드 한도, override 가려짐, `workflowDirs`)이 있으면 그대로 전한다
    - `WARN workflowDirs auto: 찾은 폴더 0` 은 이 프로젝트에서 Claude Code 워크플로를 돌린 적이 없으면 정상이다. 끄려면 `config.json` 의 `sources.workflowDirs` 를 `[]`(`references/config.md`)
@@ -154,7 +154,7 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
 
 `/progress-mon --static [<파일>]` 은 서버를 띄워 계속 갱신하는 대신 요청 시각 기준 스냅샷을 오프라인 단일 HTML 로 만든다. 사용자가 `--static` 을 준 것이 `static` 하위 명령을 만들라는 지시다.
 
-1. `status` 를 실행한다. 서버 상태는 보기만 한다. 종료 1 또는 2 면 오류 줄을 그대로 보고하고 멈춤
+1. `status` 를 실행한다. 서버 상태는 보기만 한다. 종료 1 또는 2 면 오류 줄을 그대로 보고하고 멈춤. 단 첫 줄이 `꺼짐` 이나 `실행 중` 이면 종료 코드가 달라 보여도 그 글을 따른다
 2. 종료 3 과 `꺼짐(자료 폴더 없음: ...)`(자료 폴더 없음)
    1. `init --runtime <rt> --memory later [--title "<제목>"]` 를 실행하고 쓴 파일을 알린다(Codex 는 처음부터 승인 요청. 런타임 표의 `init` 행). 계속 갱신하지 않으므로 메모리 규칙을 등록하지 않는다. 나중에 인자 없이 부르면 그때 묻는다(위 "스냅샷으로 만든 자료 폴더의 규칙 등록")
    2. 아래 "init 절차" 의 4~14 를 한다(6탭 자료, check 반복과 정리, 진척도 기록). 15(`start`)는 하지 않는다

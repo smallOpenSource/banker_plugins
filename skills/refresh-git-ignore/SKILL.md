@@ -3,7 +3,7 @@ name: refresh-git-ignore
 description: "저장소의 `.gitignore` 를 갱신. 기존 항목은 지우지 않고, 여러 번 실행해도 결과가 같음. 런타임과 빌드 아티팩트만 추가하고 추적 중인 파일은 보호. 'refresh-git-ignore'/'.gitignore 갱신'/'.gitignore 정리'/'git status 잡음 줄여' 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # refresh-git-ignore — .gitignore 안전 갱신
 
