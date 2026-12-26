@@ -78,6 +78,10 @@ Codex = `AGENTS.md` 32768 B 프로젝트 예산 + 전역 파일 캡 없음.
 ```bash
 wc -lc <파일>   # 줄 수와 바이트를 같이 본다. 문자 수(-m)가 아니라 바이트다
 ```
+```powershell
+[System.IO.File]::ReadAllLines("<절대 경로>").Count; (Get-Item -LiteralPath "<절대 경로>").Length   # 줄 수, 바이트
+```
+- PowerShell 에서 `-split` 한 결과의 `Count` 로 줄을 세지 않는다. 끝 줄바꿈 뒤의 빈 조각까지 세어 하나 많다.
 - `@path` import 를 **4홉까지** 따라가 실제 로드 총량을 본다. 코드 스팬·펜스 안의 `@...` 는 세지 마라.
 - **한도에 여유가 크면 여기서 멈춘다.** 보고만 하고 끝낸다.
 

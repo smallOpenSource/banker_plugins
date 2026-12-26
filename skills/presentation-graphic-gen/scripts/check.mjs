@@ -17,6 +17,8 @@
 //   decorations-played  the same while playing each step by the Next key (middle: shape rules; end: all rules) at a
 //                   second viewport, 1227x785 with device pixel ratio 1.5; frames in played/
 //   text-size       text below 28px (stage px) fails; text below 40px is listed (report)
+//   word-gaps       at every step's end state: a space in the script's screen lines is a gap on the screen too (see
+//                   wordGaps); a line the scene does not draw as written is listed (report)
 //   continuity      for every step: the state after a direct jump equals the state after playing it from the
 //                   previous step with the Next key (pixel compare, small tolerance). Pictures that differ are taken
 //                   again first (lookAgain): a busy PC may hand one over before it is all painted. A page that
@@ -216,6 +218,39 @@ export const decorExpr = (motion = false) => String.raw`(() => {
 })()`;
 export const DECOR = decorExpr(false);
 
+// runs in the page: the screen lines of a step whose words run together at the current state. The space at the edge of an
+// inline-block piece is not drawn although the DOM has it, so the gap is measured between the characters around it.
+// joined: a line drawn without a space it has. unread: a line that is not on the screen in one run as written. A line is
+// read cell by cell (the script splits cells with |), and one good copy on the screen is enough.
+export function wordGaps(lines) {
+  const stage = document.getElementById('stage'), rg = document.createRange(), chars = [];
+  const eff = (e) => { let o = 1; for (let n = e; n && n !== stage; n = n.parentElement) { const cs = getComputedStyle(n);
+    if (cs.visibility === 'hidden' || cs.display === 'none') return 0; o *= parseFloat(cs.opacity); } return o; };
+  for (const sc of [...stage.querySelectorAll(':scope > .scene')].filter((e) => eff(e) >= 0.5)) {
+    const walker = document.createTreeWalker(sc, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      if (eff(n.parentElement) < 0.05 || n.parentElement.closest('.acc-ink')) continue;
+      for (const m of n.textContent.matchAll(/\S/g)) chars.push({ c: m[0], n, i: m.index });
+    }
+  }
+  const box = ({ n, i }) => { rg.setStart(n, i); rg.setEnd(n, i + 1); return [...rg.getClientRects()].sort((a, b) => b.width - a.width)[0]; };
+  // on one line and closer than 7% of the character box (about 0.1em; a space is 0.22em or more)
+  const touch = (a, b) => { const A = box(a), B = box(b); if (!A || !B) return false;
+    const h = Math.min(A.height, B.height), gap = B.left - A.right;
+    return Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > h / 2 && gap > -h / 2 && gap < 0.07 * h; };
+  const all = chars.map((x) => x.c).join(''), out = { joined: [], unread: [], read: 0 };
+  for (const words of lines.flatMap((l) => l.split('|')).map((l) => l.trim().split(/\s+/)).filter((w) => w.length > 1)) {
+    const flat = words.join(''), copies = [];
+    for (let at = all.indexOf(flat); at >= 0; at = all.indexOf(flat, at + 1)) {
+      let end = at;
+      copies.push(words.slice(1).flatMap((w, k) => { end += words[k].length; return touch(chars[end - 1], chars[end]) ? [`"${words[k]} ${w}"`] : []; }));
+    }
+    if (!copies.length) out.unread.push(words.join(' '));
+    else { out.read++; if (copies.every((c) => c.length)) out.joined.push(`no space on the screen in ${copies[0].join(', ')}`); }
+  }
+  return out;
+}
+
 const pad2 = (n) => String(n).padStart(2, '0');
 const uniq = (a) => [...new Set(a)];
 
@@ -329,8 +364,9 @@ export async function check(file, { script = null, out = null, force = false, br
     gate('step-count', steps.length === want && steps.length > 0, `${steps.length} steps in the page, ${want} in ${from}`);
 
     // end states: layout, safe area, text size, stills and snapshots
-    const lay = [], safe = [], small = [], report = [], decor = [];
+    const lay = [], safe = [], small = [], report = [], decor = [], joined = [], unread = [];
     const stills = [], snaps = [];
+    let read = 0;
     mkdirSync(join(out, 'stills'), { recursive: true });
     mkdirSync(join(out, 'snaps'), { recursive: true });
     const jumpShots = [];
@@ -343,6 +379,10 @@ export async function check(file, { script = null, out = null, force = false, br
       small.push(...L.small.map((x) => `${s.id}: ${x}`));
       report.push(...L.report.map((x) => `${s.id}: ${x}`));
       decor.push(...(await page.eval(DECOR)).map((x) => `${s.id}: ${x}`));
+      const gaps = await page.eval(`(${wordGaps})(${JSON.stringify(info.data.steps[i] ? info.data.steps[i].lines : [])})`);
+      joined.push(...gaps.joined.map((x) => `${s.id}: ${x}`));
+      unread.push(...gaps.unread.map((x) => `report: ${s.id}: not drawn in one run as written: ${x}`));
+      read += gaps.read;
       const still = join(out, 'stills', `${tag}.png`);
       jumpShots.push(await page.shot(still, clip));
       stills.push(still);
@@ -359,6 +399,7 @@ export async function check(file, { script = null, out = null, force = false, br
     gate('safe-area', safe.length === 0, safe.length ? `${uniq(safe).length} element(s) outside x ${SAFE.l}-${SAFE.r}, y ${SAFE.t}-${SAFE.b}` : `everything inside x ${SAFE.l}-${SAFE.r}, y ${SAFE.t}-${SAFE.b}`, uniq(safe));
     gate('decorations', decor.length === 0, decor.length ? `${uniq(decor).length} decoration(s) off their text or shape` : `underlines, highlights, strikes, focus outlines and bars under text fit their targets at ${steps.length} end states`, uniq(decor));
     gate('text-size', small.length === 0, `${uniq(small).length} text run(s) below ${MIN_PX}px, ${uniq(report).length} below ${REPORT_PX}px (report)`, uniq(small).concat(uniq(report).map((x) => `report: ${x}`)));
+    gate('word-gaps', joined.length === 0, `${joined.length} of ${read} script line(s) drawn with words run together, ${unread.length} not drawn as written (report)`, joined.concat(unread));
 
     // continuity: jump(i) == play(i) from step i-1 by the Next key
     const diffs = await playAll(page, { url, steps, stills, jumpShots, clip });

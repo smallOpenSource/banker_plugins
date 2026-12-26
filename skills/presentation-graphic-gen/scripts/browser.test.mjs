@@ -70,7 +70,7 @@ describe('engine in a browser', { skip: SKIP }, () => {
       const lines = r.stdout.split('\n').filter((l) => /^(PASS|FAIL) /.test(l));
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.deepEqual(lines.map((l) => l.split(':')[0]).sort(), ['PASS console-errors', 'PASS continuity', 'PASS decorations', 'PASS decorations-played', 'PASS layout', 'PASS network', 'PASS safe-area',
-        'PASS snapshots', 'PASS step-count', 'PASS text-size'].sort());
+        'PASS snapshots', 'PASS step-count', 'PASS text-size', 'PASS word-gaps'].sort());
       assert.match(r.stdout, /PASS continuity: jump == play for 16\/16 steps/);
     }
   });
@@ -147,6 +147,29 @@ describe('engine in a browser', { skip: SKIP }, () => {
       assert.ok(x.border.every((w) => w > 0), 'a border on all four sides');
     }
     assert.equal(await page.eval("document.querySelectorAll('.s01 .ring-e').length"), 0, 'no stretched edge pieces');
+  });
+
+  test('word-gaps gate: a space lost at the edge of an inline-block piece fails; inline pieces, line breaks and cells pass', { timeout: 180000 }, async () => {
+    const dir = join(TMP, 'gaps');
+    mkdirSync(join(dir, 'scenes'), { recursive: true });
+    writeFileSync(join(dir, 'gaps.md'), '# 띄어쓰기\n\n## 1. 하나\n\n### 1-1\n화면: 오류율 4.2%에서 0.6%\n- 물 온도 | 92 도\n말: 하나.\n\n### 1-2\n화면: 두 줄로 나눈 글\n- 나눠 그린 글\n말: 둘.\n');
+    const scene = (css) => `Deck.scene({ section: 1, css: '.s01 p { position: absolute; left: 200px; font-size: 60px; } ${css}',
+      html: (d) => { const [a, row] = d.lines('s1-1'), [two, apart] = d.lines('s1-2'), at = a.indexOf('0.6'), cells = row.split('|');
+        return '<p style="top:200px"><span class="pc">' + d.esc(a.slice(0, at)) + '</span><span class="pc">' + d.esc(a.slice(at)) + '</span></p>'
+          + '<p style="top:320px">' + d.esc(cells[0].trim()) + '</p><p style="top:320px;left:900px">' + d.esc(cells[1].trim()) + '</p>'
+          + '<p style="top:440px;width:200px">' + d.esc(two) + '</p>' + apart.split(' ').reverse().map((w, k) => '<p style="top:800px;left:' + (900 - 300 * k) + 'px">' + d.esc(w) + '</p>').join(''); },
+      steps: { 's1-1'(s) { s.fadeIn('.s01 p'); }, 's1-2'(s) { s.hold(0.4); } } });`;
+    const run = async (css, name) => {
+      writeFileSync(join(dir, 'scenes', '01.js'), scene(css));
+      const r = await check(buildDeck(join(dir, 'gaps.md'), join(dir, name)).present, { out: join(dir, `${name}-check`), log: () => {} });
+      return r.results.find((x) => x.gate === 'word-gaps');
+    };
+    const bad = await run('.s01 .pc { display: inline-block; }', 'bad'), good = await run('', 'good');
+    assert.equal(bad.ok, false);
+    assert.equal(bad.lines[0], 's1-1: no space on the screen in "4.2%에서 0.6%"');
+    assert.equal(good.ok, true, good.lines.join(' | '));
+    assert.deepEqual(good.lines, ['report: s1-2: not drawn in one run as written: 나눠 그린 글']);
+    assert.match(good.detail, /^0 of 4 script line/);
   });
 
   test('decorations gate: a stretched sliver and an outline that is open or not in its target shape fail; the outline passes', { timeout: 180000 }, async () => {
