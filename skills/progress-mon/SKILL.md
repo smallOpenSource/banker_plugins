@@ -3,6 +3,8 @@ name: progress-mon
 description: "프로젝트 진척도를 6탭 웹 화면(진척도, 구현요건, workflow, 구성도, ADR, WBS)으로 로컬 서버(기본 127.0.0.1:30000)에 띄움. ADR 탭은 결정마다 최적화 로직, 확장 대응, 포기와 얻은 것과 프로젝트의 검증, 흐름, 증거를 확인 가능한 참조와 함께 보임. WBS 탭은 wbs-gen 과 같은 간트 차트(기간 2일 이내면 시간 열). 인자 없이 부르면 자료 폴더가 없을 때 init(코드를 읽어 6탭 자료를 쓰고 갱신 규칙 등록), 서버가 꺼져 있으면 start, 켜져 있으면 URL 보고. ADR, WBS 자료가 없는 옛 자료 폴더는 확인 뒤 그 단계를 먼저 함. `--static [<파일>]` 은 서버 대신 요청 시각 기준 스냅샷을 오프라인 단일 HTML(기본 자료 폴더의 `snapshots/`)로 만듦. 하위 명령 init, start, stop, status, export, static, item, note, stage, story, check. 'progress-mon'/'진척도 화면'/'진척도 서버'/'진행 현황 웹 화면' 시 사용. 세션 작업 목록 패널은 이 스킬 대신 progress(Claude Code `/banker:progress`, Codex `$banker-progress`)."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # progress-mon: 프로젝트 진척도 웹 화면
 
 프로젝트의 진척도를 6탭 웹 화면으로 보인다. 서버는 Node 내장 모듈만 쓰고 기본으로 127.0.0.1 에만 바인드한다.

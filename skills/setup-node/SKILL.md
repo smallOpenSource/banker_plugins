@@ -3,6 +3,8 @@ name: setup-node
 description: "nvm 과 현재 Node LTS(22 이상)를 설치(Windows 는 winget 이나 nvm-windows). Claude Code 의 npm 설치, Codex 와 OMX, npx 로 도는 MCP 서버의 전제. 'setup-node'/'Node 설치'/'nvm 설치' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-node: nvm + 현재 Node LTS(22 이상) 런타임 설치
 
 Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js 런타임을 설치한다.
@@ -53,19 +55,24 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## 1. Rocky Linux 8
 ```bash
 command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y curl git
+/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
 ```
+- nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
+
 이후 아래 "nvm 공통 설치"를 그대로 실행.
 > ⚠️ Rocky8/RHEL8 glibc는 정확히 2.28. Node 최신 메이저의 prebuilt 바이너리 glibc 최저요구치가 이보다 올라가면(예: 2.31+) 설치 실패 가능 → `ldd --version`으로 사전 확인, 실패 시 nvm이 소스빌드로 폴백하거나 에러를 낸다(정직 보고).
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
 command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
 command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로.
 
@@ -77,10 +84,9 @@ NVM_LATEST=$(curl -fsSL --connect-timeout 10 --max-time 30 https://api.github.co
 if [ -z "$NVM_LATEST" ]; then
   echo "nvm 최신 태그를 받지 못했습니다. 설치하지 않습니다(https://github.com/nvm-sh/nvm/releases 에서 태그를 확인해 다시 실행)."
 else
-  T=$(mktemp -d)
+  T=$(mktemp -d); echo "임시 폴더: $T"
   curl -fsSL --connect-timeout 10 --max-time 120 -o "$T/install.sh" \
     "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_LATEST}/install.sh" && bash "$T/install.sh"
-  rm -rf "$T"
 fi
 
 # 설치 스크립트가 rc 파일을 자동 갱신하나, 컨테이너 등 미반영 환경 대비 idempotent 마커도 병행(nvm 이 깔렸을 때만)
@@ -97,8 +103,9 @@ source "$RC_FILE"
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
 nvm alias default 'lts/*'
-node -v && npm -v
+node -v && npm -v || { echo "node 나 npm 이 뜨지 않음. 설치된 것으로 보지 않는다(오류에 libatomic.so.1 이 있으면 1~3절의 libatomic 줄부터)"; false; }
 ```
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 4. macOS (Apple Silicon / Intel)
 curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 위 "nvm 공통 설치"를 zsh(`~/.zshrc`)에 그대로 적용.
@@ -125,6 +132,7 @@ node -v      # v22.x.x 이상 기대(현재 LTS)
 npm -v
 corepack enable 2>/dev/null && corepack --version   # pnpm/yarn 필요 시만(선택, Node 버전에 따라 기본 포함 여부 상이)
 ```
+`node -v` 가 판을 찍어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
 4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위 출력) / 검증(`node -v` ≥22 확인) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정

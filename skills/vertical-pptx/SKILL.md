@@ -3,6 +3,8 @@ name: vertical-pptx
 description: "A4 세로(210x297mm) 규격의 PPTX 를 생성, 검증, 수리. 16:9 덱을 A4 세로로 변환하기도 함. 'A4 세로 pptx'/'세로형 슬라이드'/'인쇄용 pptx'/'vertical-pptx' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # vertical-pptx - A4 세로(210x297mm) 규격 PPTX
 
 인쇄해서 돌리는 문서형 덱을 A4 세로 규격으로 만들고, 그 결과가 정말 A4 세로인지 파일 바이트로 판정한다.
@@ -367,12 +369,12 @@ pptxgenjs 는 `fontFace` 하나면 되고, python-pptx 는 `a:ea`·`a:cs` 를 �
 네트워크가 필요한 설치다. 먼저 `vertical-pptx-setup` 의 네트워크 확인을 돌리고, 닿지 않으면 설치하지 않고 "오프라인이라 설치하지 않음(필요한 것: pptxgenjs 또는 python-pptx)" 으로 알린다.
 
 ```bash
-S=$(mktemp -d)   # 스크래치 폴더: 프로젝트 트리와 그 .npmrc 밖
+S=$(mktemp -d); echo "임시 폴더: $S"   # 스크래치 폴더: 프로젝트 트리와 그 .npmrc 밖
 (cd "$S" && npm i --no-save --no-audit --no-fund pptxgenjs@4) && echo "NODE_PATH=$S/node_modules"
 (cd ~ && python -m pip install --target <절대 경로> python-pptx fonttools)   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
 ```
 
-`--target` 으로 받았으면 그 경로를 `PYTHONPATH` 에, npm 쪽은 찍힌 `NODE_PATH` 에 넣어 부른다. 다 쓴 스크래치 폴더는 `rm -rf "$S"` 로 지운다.
+`--target` 으로 받았으면 그 경로를 `PYTHONPATH` 에, npm 쪽은 찍힌 `NODE_PATH` 에 넣어 부른다. 다 쓴 스크래치 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 npm 을 지금 폴더에서 돌리면 그 폴더에 `node_modules` 를 만들고, 그 폴더의 `.npmrc` 가 정한 레지스트리와 토큰을 따른다. 그래서 스크래치 폴더에서 돌린다.
 
 ## 수리와 변환

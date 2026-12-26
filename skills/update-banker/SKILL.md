@@ -3,6 +3,8 @@ name: update-banker
 description: "설치된 banker 를 최신 배포본으로 갱신. 세 채널(Claude Code 플러그인, npm 전역 CLI, Codex)은 따로 드리프트함. npm 전역 CLI 를 먼저 올려 최신 버전과 같을 때만 나머지 채널을 갱신하고, 채널마다 검증. 'update-banker'/'banker 업데이트'/'banker 최신화'/'banker 드리프트' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # update-banker: 설치된 banker 3채널 갱신 (Claude 플러그인·npm 전역 CLI·Codex)
 
 banker 는 서로 다른 메커니즘의 채널 3개로 설치되고, 그 채널들은 **독립적으로 드리프트한다.**
@@ -94,8 +96,10 @@ command -v codex  >/dev/null && in15 codex plugin list 2>/dev/null | grep -E '^b
 - 사내 미러가 `npm ping` 에 답하지 않으면, 빈 임시 캐시로 한 번 더 묻고 그 값으로 판정한다. 캐시가 비어 있어 옛 값이 나올 수 없다. 이것도 실패하면 위처럼 멈춘다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다.
 
 ```bash
-(cd ~ && T=$(mktemp -d) && { npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier; r=$?; rm -rf "$T"; exit $r; })
+(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view @kaydash9999/banker-plugins version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)
 ```
+
+찍힌 임시 폴더는 판정한 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`). 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고하고 이어 간다.
 
 부재한 채널은 그 자리에서 "스킵" 으로 확정한다. 없는 채널을 되살리려 들지 마라(그건 설치지 갱신이 아니다).
 

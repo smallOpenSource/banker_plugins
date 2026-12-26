@@ -3,6 +3,8 @@ name: setup-lsp
 description: "언어별 LSP 서버(vtsls, basedpyright, bash, jdtls, spring)와 lsp-mcp 브리지를 설치하고 연동. 'setup-lsp'/'LSP 설치'/'언어 서버' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-lsp: 언어별 LSP 서버 + lsp-mcp 브리지
 
 symbol/type/reference 기반 코드 탐색(grep 대체)을 위해 언어별 language server(TypeScript·Python·Bash·Java·Spring)와
@@ -72,7 +74,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 - `npm ping` 은 홈 폴더에서 부른다. 지금 폴더에 있는 프로젝트의 `.npmrc` 가 정한 레지스트리와 토큰을 따르지 않게 하려는 것이다.
 - `npm ping` 은 15초 감시(`in15`) 안에서 부른다. 패킷을 버리는 망에서 npm 은 연결에 시간 제한을 두지 않아(`--fetch-timeout` 은 받는 중의 쉼만 잰다) OS 의 연결 재시도가 끝날 때까지 기다린다(Rocky 8.10 실측 130초). 15초 안에 끝나지 않으면 `15초 안에 끝나지 않아 멈춤(패킷을 버리는 망일 수 있음)` 과 종료 143 이다. `--no-update-notifier` 는 npm 이 제 판을 묻는 요청을 하나 더 내지 않게 한다.
-- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && { npm view bash-language-server version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier; r=$?; rm -rf "$T"; exit $r; })` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`bash-language-server`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다.
+- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view bash-language-server version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`bash-language-server`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
 - `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
@@ -134,24 +136,27 @@ for c in basedpyright-langserver ruff; do command -v $c >/dev/null && echo "✓ 
 
 **jdtls (Java LSP)** - Java 21 로 뜨는 가장 새 판 1.61.0. 1.62.0 부터와 최신 스냅샷은 Java 25 가 있어야 뜬다(2026-12-25 Java 21 로 실측: 1.60.0, 1.61.0 은 심볼을 답하고 1.62.0, 1.63.0, 1.64.0, 스냅샷 1.65.0 은 시작하다 끝남). `bin/jdtls` 의 Java 판 확인은 21 까지만 봐서 까닭을 말해 주지 않는다:
 ```bash
-T=$(mktemp -d) \
+mkdir -p ~/.local && T=$(mktemp -d ~/.local/jdtls.XXXXXX) && echo "임시 폴더: $T" \
   && curl -fL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/jdtls.tar.gz" \
        "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz" \
   && { sha256sum "$T/jdtls.tar.gz" 2>/dev/null || shasum -a 256 "$T/jdtls.tar.gz"; } | grep -q 338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64 \
-  && mkdir -p "$T/new" ~/.local && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" \
-  && rm -rf ~/.local/jdtls && mv "$T/new" ~/.local/jdtls \
-  || echo "✗ jdtls 를 깔지 못함(내려받기나 sha256 확인 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈
-rm -rf "$T"
+  && mkdir "$T/new" && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" \
+  && { [ ! -e ~/.local/jdtls ] && [ ! -L ~/.local/jdtls ] || mv ~/.local/jdtls "$T/old"; } \
+  && { mv "$T/new" ~/.local/jdtls || { [ ! -e "$T/old" ] || mv "$T/old" ~/.local/jdtls; false; }; } \
+  || echo "✗ jdtls 를 깔지 못함(내려받기, sha256 확인, 폴더 바꾸기 가운데 하나가 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈. 옛 판은 $T/old 로 비켜 두고, 못 바꾸면 되돌림
 chmod +x ~/.local/jdtls/bin/jdtls
 which jdtls        # PATH 에 ~/.local/jdtls/bin 필요
 ```
+`~/.local/jdtls` 가 없는데 찍힌 임시 폴더에 `old` 가 있으면, 지우기 전에 그 자리로 되돌린다(`mv "<찍힌 경로>/old" ~/.local/jdtls`).
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
+
 > jdtls 는 **Java 21 미만이면 무증상으로 죽는다** → §1 preflight 필수. Windows 는 `~/.local/jdtls\bin` 을 PATH 에 넣고 `jdtls.bat` 로 호출. 이 파일은 `python` 을 부르므로, `python -V` 가 스토어 안내(WindowsApps)만 내면 서버가 뜨지 않는다(실측). 먼저 `setup-python`.
 
 **Spring Boot Language Server** - VSIX(=ZIP) 2.5.0 다운로드(2026-12-25 의 가장 새 정식판, Java 21). `latest` 는 미리 보기판 2.6 을 주고, 그 판은 Java 25 가 없으면 `UnsupportedClassVersionError` 로 끝난다(실측). vsassets.io/marketplace 가 **HTML 에러페이지**를 반환할 수 있어 **ZIP 매직바이트(`504b0304`) 검증** 후 `find` 로 `*-exec.jar` 탐색 + 심볼릭 링크:
 ```bash
 (
 set -euo pipefail
-TARGET="$HOME/.local/spring-boot-ls"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; VSIX="$T/sbls.vsix"; LINK=spring-boot-language-server.jar
+TARGET="$HOME/.local/spring-boot-ls"; T=$(mktemp -d); echo "임시 폴더: $T"; VSIX="$T/sbls.vsix"; LINK=spring-boot-language-server.jar
 mkdir -p "$TARGET"
 VSIX_URL="https://vmware.gallery.vsassets.io/_apis/public/gallery/publisher/vmware/extension/vscode-spring-boot/2.5.0/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage"
 FALLBACK="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/vmware/vsextensions/vscode-spring-boot/2.5.0/vspackage"
@@ -159,15 +164,17 @@ curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "U
   || curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "User-Agent: Mozilla/5.0" -o "$VSIX" "$FALLBACK"
 # ZIP 매직 검증 (HTML 에러페이지면 즉시 중단)
 [ "$(xxd -l 4 "$VSIX" | awk 'NR==1{print $2$3}')" = "504b0304" ] \
-  || { echo "✗ ZIP 아님(HTML 에러페이지?)"; rm -f "$VSIX"; exit 1; }
+  || { echo "✗ ZIP 아님(HTML 에러페이지?)"; exit 1; }
 find "${TARGET:?}" -mindepth 1 -delete; unzip -o -q "$VSIX" -d "$TARGET"   # 글롭 없이 비움(zsh 는 빈 폴더의 * 에서 멈춤)
 JAR=$(find "$TARGET" -name "spring-boot-language-server-*-exec.jar" | sort -V | tail -1)
-[ -n "$JAR" ] || { echo "✗ exec.jar 미발견"; rm -f "$VSIX"; exit 1; }
+[ -n "$JAR" ] || { echo "✗ exec.jar 미발견"; exit 1; }
 ln -sf "$(basename "$JAR")" "$(dirname "$JAR")/$LINK"     # 디렉토리 이동에도 유효한 상대 링크
-rm -f "$VSIX"; find ~/.local/spring-boot-ls -name "$LINK" -ls
+find ~/.local/spring-boot-ls -name "$LINK" -ls
 )
 ```
-블록 전체가 괄호 안의 서브셸에서 돈다. `set -e`, EXIT trap, `exit 1` 이 이 블록 안에만 머물러, 같은 셸의 다음 명령을 끝내거나 그 셸이 끝날 때 다른 `T` 를 지우지 않는다.
+블록 전체가 괄호 안의 서브셸에서 돈다. `set -e` 와 `exit 1` 이 이 블록 안에만 머물러, 같은 셸의 다음 명령을 끝내지 않는다.
+찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
+
 > Windows: 심볼릭 링크는 **개발자 모드/관리자 권한** 필요 → 없으면 `Copy-Item` 복사 fallback(둘 다 동작). 매직검증·find 는 PowerShell 로 동일 수행, JAR 경로는 `.Replace('\','/')`. RHEL8 에 `xxd` 없으면 `dnf install -y vim-common` 또는 `od -An -tx1 -N4`.
 
 ## 6. lsp-mcp 브리지 설치 (Codex 경로 - Claude Code 는 건너뜀)
@@ -204,7 +211,7 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 cd - >/dev/null
 ```
 > Spring JAR 자리는 판마다 다르다(2.5.0 은 `extension/language-server/`). 아래 '브리지 고침' 이 깔린 자리로 맞춘다. 깨졌으면 `cp config/default.toml.bak config/default.toml` 복구.
-> Windows: `Get-Content -Raw` 로 읽어 `-match '\[servers\.java\]'` guard 후 `[System.IO.File]::WriteAllText(path, text, [System.Text.UTF8Encoding]::new($false))` 로만 append(CP949/BOM 회피).
+> Windows: `Get-Content -Raw -Encoding UTF8` 로 읽어 `-match '\[servers\.java\]'` guard 후 `[System.IO.File]::WriteAllText(path, text, [System.Text.UTF8Encoding]::new($false))` 로만 append(CP949/BOM 회피).
 
 **브리지 고침** - 원본 브리지(커밋 `aaa98e7`, 2026-12-24 실측)는 이 스킬이 깐 서버와 맞지 않는다. 아래 블록이 표의 자리를 고친다. 두 번 돌려도 같다:
 

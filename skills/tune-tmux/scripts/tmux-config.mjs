@@ -150,13 +150,18 @@ function copyLines(v, clipboard) {
   return { lines: [], omitted: [{ what: "copy-pipe", reason: `tmux ${v.major}.${v.minor} 는 send -X 가 없음(2.4 이상 필요)` }] };
 }
 
-/** The tmux block: { lines, omitted }. conditional is whether #{||:} works (probeConditional). */
-export function tmuxBody({ version, clipboard, conditional, forceDrag }) {
+// Why the PageUp line is left out: the probe could not ask (reason), or tmux answered that it cannot read #{||:}.
+const noPageUp = (reason) => (reason
+  ? `#{||:} 조건식을 확인하지 못해 넣지 않음: ${reason}`
+  : "이 tmux 는 #{||:} 조건식을 읽지 못함. PageUp 줄을 넣으면 전체 화면 앱의 PageUp 을 빼앗으므로 넣지 않음");
+
+/** The tmux block: { lines, omitted }. conditional and probeReason are ok and reason of probeConditional. */
+export function tmuxBody({ version, clipboard, conditional, probeReason, forceDrag }) {
   const copy = copyLines(version, clipboard);
   const lines = [HEADER, "set -g mouse on", "set -s set-clipboard on", ...copy.lines];
   const omitted = [...copy.omitted];
   if (conditional) lines.push(PAGE_UP);
-  else omitted.push({ what: "PageUp", reason: "이 tmux 는 #{||:} 조건식을 읽지 못함. PageUp 줄을 넣으면 전체 화면 앱의 PageUp 을 빼앗으므로 넣지 않음" });
+  else omitted.push({ what: "PageUp", reason: noPageUp(probeReason) });
   if (forceDrag) lines.push(FORCE_DRAG);
   return { lines, omitted };
 }
@@ -198,11 +203,12 @@ function withPrivateServer(exec, bin, fn) {
   }
 }
 
-/** Whether #{||:} works, asked of a private server: { ok, reason? }. */
+/** Whether #{||:} works, asked of a private server: { ok, reason? }. reason: it could not be asked. */
 export function probeConditional(exec, bin) {
   const r = withPrivateServer(exec, bin, (sock) => exec(bin, ["-L", sock, "display-message", "-p", "-t", "probe", "#{||:0,1}#{||:0,0}"]));
   if (r.error) return { ok: false, reason: r.error };
-  return { ok: r.value.status === 0 && String(r.value.stdout).trim() === "10" };
+  if (r.value.error || r.value.status !== 0) return { ok: false, reason: `사설 서버가 답하지 않음: ${firstLine(r.value)}` };
+  return { ok: String(r.value.stdout).trim() === "10" };
 }
 
 export const firstLine = (r) => String(r.error?.message || r.stderr || r.stdout || "").trim().split(/\r?\n/)[0];

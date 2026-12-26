@@ -4,6 +4,8 @@ description: "tmux, psmux 설정 파일에 표지 블록을 넣고 빼서, tmux 
 argument-hint: "[status|on|off] [--target auto|tmux|psmux] [--conf <경로>] [--follow-symlink] [--force-drag] [--reload] [--dry-run] [--json]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # tune-tmux: tmux, psmux 의 드래그 복사와 PageUp/PageDown 스크롤
 
 tmux 설정 파일에 `# banker:tune-tmux:start` .. `# banker:tune-tmux:end` 블록 하나를 넣거나 뺀다.
@@ -214,6 +216,7 @@ psmux 기본값으로 모든 요구가 채워지는 것은 아니다. 되는 것
 | 표지 손상이라 그대로 둠 | 표지 줄이 한쪽만 있거나 문장 안에 있거나 블록이 둘 이상. 남은 표지 줄을 보이고 지울지 물은 뒤 다시 실행 |
 | UTF-8 이 아니라 그대로 둠 | 인코딩을 보이고 UTF-8 로 바꿀지 물음 |
 | 이 tmux 는 #{\|\|:} 조건식을 읽지 못함 | PageUp 줄을 넣지 않은 이유. 새 tmux 는 banker `setup-tmux` |
+| #{\|\|:} 조건식을 확인하지 못해 넣지 않음 | PageUp 줄을 넣지 않은 이유. tmux 판이 낮다는 뜻이 아님. 뒤에 붙은 까닭(소켓 폴더에 쓸 수 없음 등)을 보이고, 그것을 푼 뒤 `on` 다시 실행. 새 tmux 를 권하지 않음 |
 | 외부 클립보드 도구 없음 | 터미널 설정에서 OSC 52 클립보드 쓰기를 허용하거나 `xclip`, `wl-copy` 등을 설치한 뒤 `on` 다시 실행 |
 | 떠 있는 서버 반영 실패 | 파일은 바뀌었음. 메시지의 `source-file` 오류 줄을 보이고 사용자 설정의 해당 줄을 확인 |
 

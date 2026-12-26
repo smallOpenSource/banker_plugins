@@ -292,6 +292,18 @@ test("acceptance 10: a tmux that cannot read #{||:} gets no PageUp line and the 
   assert.match(r.stdout, /PageUp: 이 tmux 는 #\{\|\|:\} 조건식을 읽지 못함/);
 });
 
+test("a probe that could not ask #{||:} gives that one reason, not that tmux cannot read it", () => {
+  const failed = (stderr) => ({ status: 1, stdout: "", stderr });
+  const cases = [["new-session", "error creating /private/tmp/tmux-501/x (Operation not permitted)", "사설 서버를 띄우지 못함"], ["#{||:0,1}#{||:0,0}", "lost server", "사설 서버가 답하지 않음"]];
+  for (const [arg, stderr, why] of cases) {
+    const home = fresh();
+    const exec = (cmd, args) => (args.includes(arg) ? failed(stderr) : fakeExec()(cmd, args));
+    const omitted = json(tune(home, ["on", "--target", "tmux", "--json"], { exec })).omitted.filter((o) => o.what === "PageUp");
+    assert.deepEqual(omitted.map((o) => o.reason), [`#{||:} 조건식을 확인하지 못해 넣지 않음: ${why}: ${stderr}`]);
+    assert.doesNotMatch(readFileSync(join(home, ".tmux.conf"), "utf8"), /PPage/);
+  }
+});
+
 test("acceptance 10 (fake executable): the command line drops PageUp when tmux prints the format back", (t) => {
   if (WIN) return t.skip("Windows: 셸 스크립트 가짜 실행 파일을 셸 없이 띄울 수 없음(OS 고유). 같은 경로는 위 시험이 덮음");
   const home = fresh();

@@ -4,6 +4,8 @@ description: "Claude Code 의 OMC 를 다룸(Codex 에서 실행해도 같음). 
 argument-hint: "on | off | status"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # payload-mon — 상태표시줄 payload 모니터 켜기·끄기
 
 인자: `$ARGUMENTS` (`on`·`off`·`status` 중 하나, 비어 있으면 `status`. Codex 는 사용자 메시지에서 읽는다). 답변은 한글로 짧게.

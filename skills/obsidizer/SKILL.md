@@ -3,6 +3,8 @@ name: obsidizer
 description: "AI 가 만든 마크다운 위키를, 의미를 보존한 채 Obsidian 지식 그래프로 정규화하며, 링크와 백링크를 연결. `--enable`, `--disable` 로 위키를 만들 때마다 자동 정규화할지 켜고 끔(Codex 는 훅 설치에 승인 필요). 'obsidizer'/'옵시디언화'/'obsidian 최적화'/'위키 그래프 정리' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # obsidizer — AI 위키를 Obsidian 지식그래프로 정규화
 
 AI가 생성한 마크다운 위키를 **의미 보존**한 채 그래프 관점(`tags`·`[[slug]]` 링크·`links[]`
@@ -10,6 +12,24 @@ AI가 생성한 마크다운 위키를 **의미 보존**한 채 그래프 관점
 최적화한다. 의미 판단(어떤 언급이 진짜 링크인지, 어떤 섹션이 진짜 중복인지)은 LLM이 파일을 직접
 편집해 내리고, **결정적 캐노니컬라이저**(`obsidize.mjs`)가 마지막 기계적 패스로 바이트 단위 결과를
 고정한다. `wiki_*` 쓰기 의존 없음(검증에만 `wiki_lint` 읽기 전용 사용).
+
+## 먼저 지킬 관문 (bare 실행)
+
+일은 둘이다. **의미 편집**(링크를 고치고 잇는 것)은 이 스킬을 읽는 모델이 하고, **기계 정규화**는 `obsidize.mjs` 가 한다. 스크립트만 돌리면 일의 반이다.
+
+1. 미리보기 전에 `node "<S>/obsidize.mjs" <위키 폴더> --dry-run --json` 을 돌린다(`<S>` 는 이 스킬 폴더). OMC-managed 위키면 스크립트가 못 고치는 것을 함께 알려 준다.
+   - `brokenLinks`: 본문의 `[[...]]` 가 가리키는 쪽이 없음. `near` 는 이름이 비슷한 쪽. `[[그림.png]]` 같은 첨부는 위키 폴더(하위 폴더 포함)에 그 파일이 없을 때만 나온다
+   - `linksOnly`: `links[]` 에만 있고 본문에는 없는데, 그 쪽도 없음. 옛 판이 `[[쪽|표시 글]]` 을 `[[쪽]]` 으로 고쳐 쓰고 남긴 이름이거나 지운 쪽의 이름. 종료 코드에는 들지 않음
+   - `unlinkedMentions`: 다른 쪽의 제목을 글로만 적고 링크하지 않음
+2. 세 목록의 항목마다 그 쪽의 본문을 읽고 판정한다. "검토가 필요함" 으로 남기지 않는다. 미리보기에 이 표를 넣는다.
+
+   | 쪽 | 지금 | 고침 | 까닭 |
+   |---|---|---|---|
+   | `<쪽>` | `[[<없는 이름>]]` | `[[<있는 쪽>]]` / 대괄호를 벗겨 글로 둠 | 본문의 어느 문장이 그 관계를 보이는지 |
+   | `<쪽>` | `links[]` 에만 `<없는 이름>.md` | `links[]` 에서 뺌 / 있는 쪽의 이름으로 바꿈 / 까닭을 못 찾으면 그대로 두고 보고 | `near` 의 쪽이 Related 줄에 있는지, 쪽이 지워졌는지 |
+   | `<쪽>` | 제목만 적음 | Related 줄에 `[[<쪽>]]` 더함 / 그대로 둠 | 위와 같음 |
+3. 사용자가 적용하라고 하면 표의 고침까지 모두 허락한 것이다. 사본을 뜨고, 표의 고침을 파일에 먼저 쓰고, 그다음 `obsidize.mjs` 를 돌린다.
+4. 적용한 `obsidize.mjs` 의 종료 코드 3 은 본문에 끊긴 링크가 있었다는 뜻이다. Related 줄의 끊긴 링크는 그 실행이 줄에서 빼므로 다음 실행에는 안 나온다. 나온 그때 판정한다. 0 이 될 때까지 "적용했다" 고 하지 않는다. `wiki_lint` 의 broken 0 으로 대신하지 않는다. 그 lint 는 `links[]` 만 보고 본문의 `[[...]]` 는 보지 않는다.
 
 ## ⚠️ 정직한 실현 한계
 
@@ -68,14 +88,14 @@ AI가 생성한 마크다운 위키를 **의미 보존**한 채 그래프 관점
 2. **Phase 1 — 전체 vault 스캔(읽기 전용)**: 모든 `.md` glob(reserved 파일은 개념맵용으로만 읽고
    변경 대상에서 제외). 프론트매터/제목/H1/헤딩/본문 링크/`tags`/`links[]`/Related 푸터 파싱 →
    슬러그 인덱스·H1 인덱스·링크 그래프·태그 어휘·orphan 집합으로 vault 모델 구축.
-3. **Phase 2 — 의미 분석(LLM, dry-run에선 쓰기 없음)**: 페이지별로 어떤 언급을 기존 슬러그에
+3. **Phase 2 — 의미 분석(LLM, dry-run에선 쓰기 없음)**: 관문 1, 2 의 세 목록을 판정하고, 더해서 페이지별로 어떤 언급을 기존 슬러그에
    링크할지, 어떤 역방향 백링크가 진짜인지, 어떤 섹션이 진짜 중복인지 판단. Canvas-MOC·inline-`::`·
    MOC-hub **생성**은 0.7.0 보류 — 이번 판에서 적용하지 않음.
-4. **Phase 3 — 미리보기(기본)**: 페이지별 변경 요약 + vault 카운트 제시. `--apply` 없이는 그대로
-   종료.
-5. **Phase 4 — 안전 뮤테이션(`--apply` 시)**: 스냅샷(`cp -r`) → LLM이 의미 편집 적용 → **그 다음
+4. **Phase 3 — 미리보기(기본)**: 관문 2 의 표 + 기계 정규화로 바뀔 페이지 + vault 카운트 제시. `--apply`
+   나 사용자의 허락 없이는 그대로 종료.
+5. **Phase 4 — 안전 뮤테이션(`--apply` 나 허락 뒤)**: 스냅샷(`cp -r`) → LLM이 표의 의미 편집 적용 → **그 다음
    `obsidize.mjs`가 최종 캐노니컬라이즈 1회** 실행. reserved 파일은 손대지 않음. rename 없음.
-6. **Phase 5 — 검증**: `wiki_lint` 재실행(신규 broken-ref 0, orphan ≤ 베이스라인), 슬러그 집합
+6. **Phase 5 — 검증**: `obsidize.mjs` 종료 코드 0(3 이면 관문 4), `wiki_lint` 재실행(신규 broken-ref 0, orphan ≤ 베이스라인), 슬러그 집합
    불변 확인, OMC 프로파일이면 bare-form 전용 grep + PM-1 프론트매터 grep, 캐노니컬라이저 멱등
    자가검사.
 
@@ -124,7 +144,7 @@ hook 이 셸 호출마다 node 를 띄우므로 쓰지 않는 사람에게는 �
 | T1 | H1==title 단일화, 헤딩레벨 스킵 금지, 빈줄 정규화 | 적용 | 대체로(멱등) | canonicalizer |
 | T2 | `tags` 정규화(선행 `#` 제거·dedup·결정적 순서, Unicode 과잉 제거 금지) | 적용 | YES | canonicalizer |
 | T3 | 본문 `[[slug]]` 보강 — 기존 슬러그만, ghost node 금지. **OMC 프로파일: bare form만** | 적용 | YES | LLM(의미) |
-| T4 | `links[]` 상호성 — 누락된 진짜 역방향 백링크 추가 → de-orphan. 본문의 해소 가능한 링크는 canonicalizer가 기계적으로 흡수(monotonic — 늘기만 하고 삭제 없음) | 적용 | YES | LLM 결정·canonicalizer 기록 |
+| T4 | `links[]` 상호성 — 누락된 진짜 역방향 백링크 추가 → de-orphan. 본문의 해소 가능한 링크는 canonicalizer가 기계적으로 흡수(그 링크를 `wiki_ingest` 가 표시 글까지 넣어 적은 없는 쪽 이름만 뺌) | 적용 | YES | LLM 결정·canonicalizer 기록 |
 | T5 | 페이지 내 섹션 dedup — 바이트 동일 중복 블록만 축약, 고유 사실 전량 보존 | 적용 | YES(재-ingest 전까지) | LLM(의미) |
 | T6 | Related 푸터(OMC 프로파일 한정) — 본문의 해소 가능한 링크를 `links[]`에 흡수(T4)한 **뒤**, 그 해소 가능한 부분집합을 정렬·dedup·bare form으로 렌더. cap은 **추가분만** 제한(기존 푸터 링크는 캡 초과여도 유지 — 아래 안전 울타리) | 적용 | YES | canonicalizer |
 | T7 | rename | **안 함** | n/a | — |
@@ -208,7 +228,8 @@ vault에서도 문서 안에 출처가 없는 값이라 쓰면 **날조**가 된
   안은 제외 — Obsidian이 엣지로 치지 않으므로 흡수하면 없는 엣지를 만드는 셈이다). 푸터는 `links[]`
   만 보고 렌더링되므로, 이 흡수가 없으면 `links[]`에 없던 **수기 푸터 링크**가 조용히 사라진다
   (OMC가 쓴 푸터는 `links[]` ⊇ 푸터가 항상 성립해 안 걸리고, 사람이 더한 링크만 걸린다).
-  `links[]` 항목은 어느 경로에서도 지우지 않으며(정렬·dedup만), 본문 중간 링크도 손대지 않는다.
+  `links[]` 항목은 하나만 빼고 지우지 않는다(정렬·dedup만): 본문의 `[[a|A]]`, `[[a.md]]` 를 `wiki_ingest` 가
+  `a-a.md`, `a-md.md` 로 적은 것은, 그 이름의 쪽이 없고 `a` 가 있으면 `a.md` 로 바꾼다. 본문 중간 링크도 손대지 않는다.
   다시 그리는 건 푸터 줄 하나뿐이고(OMC 프로파일 한정 — 일반 vault에선 푸터를 렌더링조차 하지
   않으므로 있는 그대로 둔다), 거기서 링크가 빠지는 경우는 둘 — (1) 대상 파일이 없는 **broken-ref**,
   (2) OMC 프로파일에서 **bare slug가 아닌 형태**(D8: `[[Weird Name]]`은 OMC `extractWikiLinks`가
@@ -216,7 +237,8 @@ vault에서도 문서 안에 출처가 없는 값이라 쓰면 **날조**가 된
   (1)은 "해소 가능한 링크 삭제"에 해당하지 않는다 — 가리키는 파일이 없으니 없앨 엣지 자체가 없고,
   broken-ref 0은 검증 목표다. `links[]`에 같은 대상의 올바른 슬러그가 있으면 그게 대신 렌더돼
   결과적으로 **수리**가 된다(측정 확인: 깨진 `[[…-automation-ceiling]]` → 실재하는
-  `[[…-automation-ceil]]`). 없으면 그냥 빠진다. 캐노니컬라이저가 하는 일이라 **OMC 트리에서도**
+  `[[…-automation-ceil]]`). 없으면 그냥 빠진다(푸터에 해소되는 링크가 하나도 없을 때만 그 줄이 그대로 남는다).
+  그래서 끊긴 링크는 캐노니컬라이저를 돌리기 전에 `brokenLinks` 를 보고 고친다. 캐노니컬라이저가 하는 일이라 **OMC 트리에서도**
   일어나며, bare 실행은 `--apply` 게이트 뒤에 있지만 **무장된 hook 경로엔 미리보기가 없다**.
   (2)에서 살아남는 건 **OMC 그래프 하나뿐이다** — `links: ["Weird Name.md"]`는 따옴표 친 YAML
   문자열일 뿐 Obsidian이 엣지로 읽는 `[[…]]`가 아니다. 즉 **OMC 엣지(`links[]`)는 남고 Obsidian
@@ -252,7 +274,7 @@ vault에서도 문서 안에 출처가 없는 값이라 쓰면 **날조**가 된
 - **변경**: 적용된 변환 요약(어떤 페이지에 어떤 T#).
 - **Evidence**: 카운트(스캔한 페이지 수·추가된 링크 수·해소된 orphan 수·병합된 중복 수·추가된
   alias 수·불변 파일 수) + `wiki_lint` before→after.
-- **검증**: 신규 broken-ref 0, rename 0, OMC 프로파일이면 bare-form grep 0 + PM-1 프론트매터
+- **검증**: `obsidize.mjs` 의 종료 코드와 남은 `brokenLinks` 수, 신규 broken-ref 0, rename 0, OMC 프로파일이면 bare-form grep 0 + PM-1 프론트매터
   grep 0, 캐노니컬라이저 멱등 자가검사(2회 실행 diff 0).
 - **Unknown**: 0.7.0 보류 기능·진짜 관계가 없어 남겨둔 orphan·OPEN 한계에 걸린 항목·바이트로
   단언하지 않는 의미 판단 편차.

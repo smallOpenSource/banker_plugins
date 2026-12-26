@@ -3,6 +3,8 @@ name: arch-diagram
 description: "시스템 아키텍처 구성도를 PlantUML과 편집 가능 PPTX로 산출. '아키텍처 다이어그램'/'plantuml'/'pptx 다이어그램'/'구성도' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # arch-diagram — PlantUML + PPTX 아키텍처 다이어그램 산출
 
 시스템 아키텍처/계층 구성도를 **코드 산출물**(PlantUML 소스 + PNG 렌더 + 편집가능 PowerPoint)로 만든다.

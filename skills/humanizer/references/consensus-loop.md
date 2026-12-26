@@ -24,7 +24,7 @@
 |---|---|
 | Claude Code | `Agent` 도구. `subagent_type: "Plan"`(읽기 전용 도구), `model` 에 `sonnet` 이나 `haiku`, `effort` 에 `medium` 이나 `low`, `prompt` 에 아래 좌석 지시. 한 회차의 좌석 3개는 한 메시지에서 함께 띄운다 |
 | Codex | `spawn_agent` 를 `agent_type` 없이, `model` 에 luna id, `reasoning_effort` 에 노력, `message` 에 좌석 지시. 이 대화는 넘기지 않는다: multi-agent v2 는 `fork_turns: "none"`(이 값이 있어야 `model` 과 `reasoning_effort` 를 받음), v1 은 `fork_context` 를 주지 않는다. `wait_agent` 로 답을 받고 `close_agent` 로 닫는다 |
-| Codex, `spawn_agent` 가 없을 때 | 좌석마다 `codex exec -m <luna id> -c model_reasoning_effort=<노력> -s read-only --skip-git-repo-check - < <지시 파일>`. 표준 입력으로 지시를 넘긴다(PowerShell: `Get-Content -Raw <지시 파일> \| codex exec ... -`). 샌드박스 안이면 `sandbox_permissions: "require_escalated"` 로 승인을 청한다 |
+| Codex, `spawn_agent` 가 없을 때 | 좌석마다 `codex exec -m <luna id> -c model_reasoning_effort=<노력> -s read-only --skip-git-repo-check - < <지시 파일>`. 표준 입력으로 지시를 넘긴다(PowerShell: `$OutputEncoding = New-Object Text.UTF8Encoding $false; Get-Content -Raw -Encoding UTF8 <지시 파일> \| codex exec ... -`. 5.1 은 둘 중 하나라도 빠지면 한글이 깨진 채 좌석에 간다). 샌드박스 안이면 `sandbox_permissions: "require_escalated"` 로 승인을 청한다 |
 
 - Codex 는 `seats.json` 에 `"modelCheck": "none"` 을 쓴다. Codex 의 하위 에이전트는 자기 모델이 아니라 부모 세션의 모델 이름을 밝힌다(0.165.0 실측: `gpt-6-luna` 로 띄운 좌석이 `MODEL: gpt-6.1-sol` 이라 답했고, 그 좌석의 기록 `turn_context` 는 `gpt-6-luna`). 그래서 `MODEL:` 줄은 기록만 하고, 좌석의 모델은 `spawn_agent` 에 준 값이다. 좌석이 다른 모델을 밝혔다고 세션 모델로 바꿔 띄우지 않는다.
 - 좌석의 답은 그대로 `<회차 폴더>/<좌석>.md` 에 쓴다(Claude Code 는 `Write`, Codex 는 `apply_patch`). 고치거나 줄이지 않는다.

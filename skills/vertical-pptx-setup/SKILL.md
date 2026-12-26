@@ -3,6 +3,8 @@ name: vertical-pptx-setup
 description: "`vertical-pptx` 의 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice 를 OS 와 권한에 맞춰 설치. root 권한이 없으면 홈 프리픽스에 풀어 설치. 'vertical-pptx-setup'/'LibreOffice 설치'/'pptx 렌더 검증 준비' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # vertical-pptx-setup — vertical-pptx 실행·검증 환경 설치
 
 `vertical-pptx` 가 쓰는 것들을 OS 와 권한을 **먼저 재고** 설치한다.
@@ -61,7 +63,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 - `npm ping` 은 홈 폴더에서 부른다. 지금 폴더에 있는 프로젝트의 `.npmrc` 가 정한 레지스트리와 토큰을 따르지 않게 하려는 것이다.
 - `npm ping` 은 15초 감시(`in15`) 안에서 부른다. 패킷을 버리는 망에서 npm 은 연결에 시간 제한을 두지 않아(`--fetch-timeout` 은 받는 중의 쉼만 잰다) OS 의 연결 재시도가 끝날 때까지 기다린다(Rocky 8.10 실측 130초). 15초 안에 끝나지 않으면 `15초 안에 끝나지 않아 멈춤(패킷을 버리는 망일 수 있음)` 과 종료 143 이다. `--no-update-notifier` 는 npm 이 제 판을 묻는 요청을 하나 더 내지 않게 한다.
-- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && { npm view pptxgenjs version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier; r=$?; rm -rf "$T"; exit $r; })` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`pptxgenjs`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다.
+- `npm ping` 이 실패하면 ping 에 답하지 않는 사내 미러일 수 있다. `(cd ~ && T=$(mktemp -d) && echo "임시 폴더: $T" && npm view pptxgenjs version --fetch-retries=0 --fetch-timeout=10000 --cache "$T" --no-update-notifier)` 도 실패해야 오프라인으로 본다. 이 스킬이 설치할 패키지(`pptxgenjs`)를 빈 캐시로 물으므로 옛 값이 나올 수 없다. ping 이 15초 감시에 걸려 멈췄으면(종료 143) 이 확인은 하지 않는다. 같은 레지스트리라 같은 시간을 또 기다린다. 찍힌 임시 폴더는 따로 지운다(`rm -rf "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
 - `npm` 이 없으면(명령 없음) 오프라인이 아니라 확인하지 못한 것이다. Node 를 먼저 갖춘다(`setup-node`).
 - `npm ping` 은 npm 의 프록시 설정(`proxy`, `https-proxy`)을 따른다. 사내 미러만 열린 망이면 그 미러가 쓰이는지 npm 설정을 본다.
 - `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
@@ -135,7 +137,7 @@ oosplash: /lib64/libc.so.6: version `GLIBC_2.33' not found
 배포판 빌드는 그 배포판의 glibc 에 맞춰져 있으므로 이게 정답이다. `dnf download` 는 root 가 필요 없다.
 
 ```bash
-SP=$(mktemp -d); PREFIX=$HOME/.local/lo-distro     # SP: 받은 RPM 을 둘 개인 임시 폴더(끝나면 지운다)
+SP=$(mktemp -d); echo "임시 폴더: $SP"; PREFIX=$HOME/.local/lo-distro     # SP: 받은 RPM 을 둘 개인 임시 폴더
 mkdir -p $PREFIX
 dnf -q -y --disablerepo='*' --enablerepo='appstream,baseos,powertools' \
   download --resolve --alldeps --destdir=$SP libreoffice-impress libreoffice-writer
@@ -147,8 +149,10 @@ done
 export LD_LIBRARY_PATH=$PREFIX/usr/lib64:$PREFIX/usr/lib64/libreoffice/program:$LD_LIBRARY_PATH
 SOFFICE=$PREFIX/usr/lib64/libreoffice/program/soffice
 $SOFFICE --version          # 6.4.7.2 처럼 배포판 버전이 찍히면 성공이다
-cd ~; rm -rf "$SP"
+cd ~
 ```
+
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ★ **`LD_LIBRARY_PATH` 를 반드시 걸어라.** 추출본은 시스템 경로에 없으므로 링커가 자기 라이브러리를 못 찾는다.
 증상이 `libgpgmepp.so.6: cannot open shared object file` 처럼 **특정 라이브러리 이름**으로 나와서
@@ -166,7 +170,7 @@ cd ~; rm -rf "$SP"
 V=$(curl -fsS --connect-timeout 10 --max-time 30 https://download.documentfoundation.org/libreoffice/stable/ \
     | grep -oE '[0-9]+\.[0-9]+\.[0-9]+/' | sort -V | tail -1 | tr -d '/')
 A=$(uname -m)          # x86_64 또는 aarch64. 업스트림이 둘 다 제공한다
-PREFIX=$HOME/.local/lo-upstream; T=$(mktemp -d)   # T: 받은 tarball 과 푼 RPM. 끝나면 지운다
+PREFIX=$HOME/.local/lo-upstream; T=$(mktemp -d); echo "임시 폴더: $T"   # T: 받은 tarball 과 푼 RPM
 if [ -n "$V" ] && curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/lo.tar.gz" \
      "https://download.documentfoundation.org/libreoffice/stable/$V/rpm/$A/LibreOffice_${V}_Linux_${A/x86_64/x86-64}_rpm.tar.gz" \
    && tar -xzf "$T/lo.tar.gz" -C "$T" && mkdir -p "$PREFIX" && cd "$PREFIX"; then
@@ -179,10 +183,11 @@ if [ -n "$V" ] && curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-tim
 else
   cd ~; echo "받지 못했거나 풀지 못함(판: ${V:-알 수 없음})"
 fi
-rm -rf "$T"                                  # 성공과 실패 모두 지운다
 ```
 
-블록 하나로 받기, 풀기, 추출, 정리까지 끝낸다. 업스트림 RPM 은 `opt/libreoffice<판>/` 아래에 깔린다. 찾지 못하면 그렇다고 알린다(미실측: 내려받기 없이 꼴을 확인하지 못했다).
+찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
+
+블록 하나로 받기, 풀기, 추출까지 끝낸다. 업스트림 RPM 은 `opt/libreoffice<판>/` 아래에 깔린다. 찾지 못하면 그렇다고 알린다(미실측: 내려받기 없이 꼴을 확인하지 못했다).
 판을 알 수 없으면(목록 페이지에 닿지 못함, 페이지 모양이 바뀜) 받지 않고 그렇게 보고한다.
 deb 계열은 `rpm/` 대신 `deb/` 를 받아 `dpkg-deb -x` 로 편다.
 `rpm2cpio` 와 `cpio` 가 없으면 이 경로는 못 쓴다. 그때는 root 를 얻거나 시각 검증을 건너뛴다.
@@ -199,15 +204,16 @@ brew 가 없으면 업스트림 dmg 를 받는다. 아키텍처 이름이 `aarch
 
 ```bash
 V=<위와 동일하게 조회>
-T=$(mktemp -d)
+T=$(mktemp -d); echo "임시 폴더: $T"
 if [ -n "$V" ] && curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/lo.dmg" "https://download.documentfoundation.org/libreoffice/stable/$V/mac/aarch64/LibreOffice_${V}_MacOS_aarch64.dmg"; then
   hdiutil attach "$T/lo.dmg" -nobrowse -quiet
   cp -R "/Volumes/LibreOffice/LibreOffice.app" /Applications/     # root 또는 쓰기 권한 필요
   hdiutil detach "/Volumes/LibreOffice" -quiet
 fi
-rm -rf "$T"
 /Applications/LibreOffice.app/Contents/MacOS/soffice --version
 ```
+
+찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
 
 macOS 의 `soffice` 는 `PATH` 에 없다. 위 전체 경로를 그대로 쓴다.
 
@@ -247,7 +253,7 @@ A4 세로는 **210 x 297 mm = 595 x 842 pt** 다.
 1mm 안쪽이면 통과로 본다(PDF 포인트 반올림 때문이다).
 
 `soffice` 가 이미 떠 있으면 두 번째 호출이 조용히 아무것도 안 하고 끝날 수 있다.
-자동화에서는 프로파일을 분리한다: `P=$(mktemp -d)` 로 만든 개인 폴더를 `-env:UserInstallation=file://$P` 로 주고, 끝나면 `rm -rf "$P"` 로 지운다.
+자동화에서는 프로파일을 분리한다: `P=$(mktemp -d)` 로 만든 개인 폴더를 `-env:UserInstallation=file://$P` 로 주고, 끝나면 그 경로를 따로 지운다(`rm -rf "<그 경로>"`).
 `/tmp/lo-profile-$$` 처럼 짐작할 수 있는 이름은 쓰지 않는다. 다른 사용자가 먼저 만들어 둔 프로파일(매크로 설정 포함)로 `soffice` 가 돌 수 있다.
 
 ## 4. 검증 (보고 의무)

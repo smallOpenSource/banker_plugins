@@ -3,6 +3,8 @@ name: setup-harness-factory
 description: "도메인 한 줄로 전문 에이전트 팀을 만들어 주는 `revfactory/harness` 플러그인을 설치하고 구성한 뒤 사용법을 안내. Claude Code 는 `harness@harness-marketplace`, Codex 는 `meta-harness`. 'setup-harness-factory'/'harness-factory'/'하네스 팩토리'/'에이전트팀 생성' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-harness-factory: revfactory/harness 팀 아키텍처 팩토리 설치·구성
 
 `harness`는 도메인을 한 줄로 받아 `.claude/agents/`+`.claude/skills/`(전문 에이전트팀 + 그 에이전트가 쓸
@@ -57,13 +59,17 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - 대안(마켓플레이스 없이 글로벌 스킬 직접 설치): `cp -r skills/harness ~/.claude/skills/harness`.
 
 ### Codex CLI
-마켓플레이스 개념이 없고 Python 인스톨러를 쓴다:
+Codex 용인 meta-harness 를 그 저장소의 Python 인스톨러로 깐다:
 ```bash
 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone https://github.com/SaehwanPark/meta-harness
 cd meta-harness
 python3 scripts/install_harness.py --scope user --layout codex
 # 프로젝트 범위: python3 scripts/install_harness.py --scope project --target <repo> --layout codex
 ```
+- Codex 에도 마켓플레이스가 있고 `revfactory/harness` 를 받는다. Codex 0.179.0 에서 `codex plugin marketplace add
+  revfactory/harness` 와 `codex plugin add harness@harness-marketplace` 뒤 스킬 `harness:harness`, `harness:evolve` 가
+  목록에 보이는 것까지 실측했다. 하지만 그 스킬은 Claude Code 의 `Workflow`, `Agent`, `SendMessage` 도구에 맞춰 쓴 것이고
+  Codex 에서 팀을 만드는 것은 돌려 보지 않았다. 그래서 Codex 에는 meta-harness 를 안내한다.
 
 ## 2. 구성 (핵심)
 팀 프리미티브는 **experimental flag로 게이트**된다. 셸 세션이 아니라 `settings.json`에 영속화한다:

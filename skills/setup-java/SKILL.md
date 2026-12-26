@@ -3,6 +3,8 @@ name: setup-java
 description: "JDK 21 을 설치하고 `JAVA_HOME` 을 설정. `alternatives` 로 `java` 와 `javac` 의 버전 비대칭을 막고, Debian 은 Adoptium 만 씀. jdtls 같은 Java LSP 의 전제. 'setup-java'/'JDK 설치'/'Java 21 설치' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-java: JDK 21 + JAVA_HOME 설치
 
 Java LSP(`jdtls`) 등 Java 도구가 요구하는 JDK 21과 `JAVA_HOME`을 설치·구성한다.
@@ -48,7 +50,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## 1. Rocky Linux 8
 ```bash
 sudo dnf install -y java-21-openjdk-devel
-JAVA21_HOME=$(dirname "$(dirname "$(readlink -f /usr/lib/jvm/java-21-openjdk*/bin/java)")")
+JAVA21_HOME=$(readlink -f /usr/lib/jvm/java-21-openjdk)   # 링크 하나만. `*` 를 붙이면 판 폴더에도 맞아 두 줄이 됨
 sudo alternatives --install /usr/bin/java  java  "$JAVA21_HOME/bin/java"  21 \
   --slave /usr/bin/javac javac "$JAVA21_HOME/bin/javac" \
   --slave /usr/bin/jar   jar   "$JAVA21_HOME/bin/jar"

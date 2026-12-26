@@ -98,8 +98,7 @@ function resolveTarget(want, platform, exec) {
 function tmuxWanted(tool, o, d) {
   const clipboard = tc.pickClipboard({ platform: d.platform, env: d.env, has: (n) => tc.which(n, d.env, d.platform) });
   const probe = tc.probeConditional(d.exec, tool.bin);
-  const body = tc.tmuxBody({ version: tool, clipboard, conditional: probe.ok, forceDrag: o.forceDrag });
-  if (probe.reason) body.omitted.push({ what: "PageUp", reason: probe.reason });
+  const body = tc.tmuxBody({ version: tool, clipboard, conditional: probe.ok, probeReason: probe.reason, forceDrag: o.forceDrag });
   return { ...body, clipboard };
 }
 

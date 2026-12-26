@@ -4,6 +4,8 @@ description: "저장소가 아닌 현재 폴더에 첫 커밋을 만들어 workt
 argument-hint: "[check|run] [--branch <이름>] [--local-identity \"<이름> <<메일>>\"] [--nested] [--accept <파일:줄:종류>]... [--follow-symlink]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # git-init: 첫 커밋 준비
 
 저장소가 아닌 폴더를 git 저장소로 만들고 커밋 `init` 하나를 남긴다.

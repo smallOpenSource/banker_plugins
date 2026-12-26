@@ -3,6 +3,8 @@ name: ultra-interview
 description: "리서치를 선행해 사람에게 묻는 질문을 최소화하면서, 이산 체크리스트로 센 모호성이 3% 이하가 될 때까지 인터뷰를 반복. 공개 정보나 맥락이 답하는 항목은 질문이 아니라 가정으로 제시. 'ultra-interview'/'울트라 인터뷰'/'리서치 선행 인터뷰'/'요구사항 확정' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # ultra-interview: 리서치 선행 인터뷰 (모호성 3% 이하까지)
 
 요구사항을 확정하는 인터뷰다. 다른 인터뷰 스킬과 형태가 닮은 것은 당연하고, **다른 것은 둘뿐이다.**
@@ -114,6 +116,8 @@ description: "리서치를 선행해 사람에게 묻는 질문을 최소화하�
 - **엔드포인트·조회 파라미터·API 키를 하드코딩하지 마라.** 관할·기관·시점마다 다르고 이 스킬은 그것을 검증한 적이 없다. 하드코딩된 경로는 조용히 죽거나, 더 나쁘게는 엉뚱한 문서를 준다.
 - 지시는 일반형으로 간다: **"해당 관할의 공식 1차 출처를 찾아라."**
 - 힌트 수준으로만 붙인다. 1차 출처는 대개 그 규제를 **소관하는 기관의 공식 사이트**다. 블로그·요약글·2차 인용은 1차 출처가 아니다. **개정일·시행일을 함께 확인**한다(요약글이 개정 전 내용인 경우가 흔하다).
+- **판본이 여럿이면 오늘 시행 중인 판을 열어 쓴다.** 시행일이 오늘 이전인 것 가운데 가장 늦은 판이다. 아직 시행되지 않은 개정이 있으면 그 시행일을 함께 적는다.
+- **판본이 여럿이거나 아직 열지 않았다는 까닭으로 P 로 내리지 마라.** 어느 판이 시행 중인지는 출처가 답하는 사실이지 사용자가 고를 것이 아니다.
 - 1차 출처를 못 찾았으면 **찾았다고 하지 마라.** 그 항목은 P 로 내린다.
 - **규제 해석은 이 스킬의 산출물이 아니다.** 조문을 근거로 항목을 잠글 수는 있어도, 법적 판단이 필요한 자리는 P 로 두고 사람에게 넘긴다. 법이 걸린 기능을 이번 범위에 넣을지는 법적 판단이 아니라 범위 선택이라, 사용자가 답하거나 맡기면 해결이다.
 

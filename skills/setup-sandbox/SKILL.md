@@ -3,6 +3,8 @@ name: setup-sandbox
 description: "OS 를 감지해 에이전트 샌드박스의 공통 기반을 설치. Linux 는 bubblewrap, socat, userns 설정, macOS 는 Seatbelt, Windows 는 AppContainer. rust 와 cargo 도 설치하고 git 의 `safe.directory` 를 설정. 'setup-sandbox'/'샌드박스 설치'/'bubblewrap 설치' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-sandbox: 에이전트 샌드박스 설치
 
 Claude Code 의 sandboxed Bash 도구(`~/.claude/settings.json` 의 `sandbox` 설정)와 Codex/OMX 의 bwrap 기반 샌드박스는 **리눅스에서
@@ -107,14 +109,14 @@ command -v sandbox-exec >/dev/null && echo "Seatbelt 내장 OK"
 ## 4. 폴드인 - rust/cargo
 ```bash
 command -v cargo >/dev/null || {
-  T=$(mktemp -d)
+  T=$(mktemp -d); echo "임시 폴더: $T"
   curl --proto '=https' --tlsv1.2 -sSf --connect-timeout 10 --max-time 120 -o "$T/rustup-init.sh" https://sh.rustup.rs \
     && sh "$T/rustup-init.sh" -y                    # 받았을 때만 실행
-  rm -rf "$T"
 }
 source "$HOME/.cargo/env" 2>/dev/null
 cargo --version
 ```
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를

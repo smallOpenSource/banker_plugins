@@ -3,6 +3,8 @@ name: rfp-author
 description: "소프트웨어 외주 제안요청서(RFP)를 작성. 한국 공공과 금융, 국제 관행, AI 와 LLM 항목을 갖춘 골격을 씀. 'rfp'/'제안요청서'/'RFP 작성'/'외주 RFP' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # rfp-author — 외주 제안요청서(RFP) 저작 (요건 발의형 기본)
 
 **시작**: 새 RFP 는 아래 "워크플로우" 0단계(`lfm` 조사)부터 차례로 밟는다. 작은 사업이어도 원고를 바로 쓰지 않는다. 사용자가 웹 조사를 빼 달라고 했으면 0단계에는 그 사실만 적고 1단계로 간다. 기존 초안의 검증만 맡았으면 5단계부터 한다.

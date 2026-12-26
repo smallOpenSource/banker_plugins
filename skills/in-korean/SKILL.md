@@ -4,6 +4,8 @@ description: "답변 언어를 한국어로 고정하는 훅을 켜고 끔. 매 
 argument-hint: "on | off | status"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # in-korean: 답변을 한국어로 고정
 
 인자: `$ARGUMENTS`

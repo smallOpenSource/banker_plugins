@@ -3,6 +3,8 @@ name: make-notion-guide
 description: "실제 API/인터페이스를 노션 토글 양식의 개발자 호출 가이드로 작성. 'make-notion-guide'/'노션 가이드'/'API 호출 문서를 노션 양식' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # Make-Notion-Guide: 노션 양식 개발자 가이드 작성
 
 프로젝트의 **실제** API/인터페이스를 노션(체크박스 토글) 양식의 개발자 호출 가이드 문서로 만든다.

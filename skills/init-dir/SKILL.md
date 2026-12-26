@@ -4,6 +4,8 @@ description: "프로젝트에 관리 폴더 7개(logs, scripts, work, mockup, te
 argument-hint: "[apply|status] [--only=<폴더,...>] [--follow-symlink] [--dry-run]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # init-dir: 프로젝트 관리 폴더 초기화
 
 프로젝트 루트에 관리 폴더를 만들고 폴더마다 목적을 정한다.

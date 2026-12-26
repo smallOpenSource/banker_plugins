@@ -4,6 +4,8 @@ description: "만들 수 있는 영상 목록을 보여 주고 고르게 한 뒤
 argument-hint: "[<종류>] [--dir <폴더>] [--scene <scene.json>] [--deck <deck.json>] [--size 1280x720|1920x1080|1080x1920|1080x1080]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # video-gen: 영상 목록, 인터뷰, MP4 생성
 
 만들 수 있는 영상을 보여 주고, 고른 종류에 맞는 내용을 받아 MP4 를 만든다. 답변은 한글.

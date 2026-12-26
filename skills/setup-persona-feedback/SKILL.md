@@ -4,6 +4,8 @@ description: "`persona-feedback-ui` 가 쓸 합성 페르소나 데이터와 브
 argument-hint: "[국가]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # setup-persona-feedback: 페르소나 데이터 준비
 
 `persona-feedback-ui` 가 화면 의견을 받을 때 쓰는 합성 인물의 출처를 이 PC 에서 확인하고 기본 국가판을 정한다. 답변은 한글.
@@ -120,10 +122,17 @@ Node, 동봉 코드의 해시, 있으면 설정 파일, 브라우저(띄우지 �
 1. 인자로 받은 국가
 2. `list` 에 `기본` 으로 나온 국가
 3. 둘 다 없으면 사용자에게 묻는다. `Korea` 를 권장으로 두고 나머지는 `list` 의 국가에서 고르게 한다
+   - 물을 수 없는 실행(`claude -p`, `codex exec`)이면 질문 도구가 보여도 묻지 않는다. 답할 사람이 없다. `Korea` 로 저장하고, 그렇게 정했다는 것과 바꾸는 명령(3단계의 `use <국가> --default`)을 보고한다
+   - 물을 수 없는 실행인지는 묻기 전에 아래 표로 본다. 값이 다르면(`cli` 등) 사용자가 있는 대화 세션이다. 질문 도구가 있고 없고로 정하지 않는다
    - Claude Code 는 `AskUserQuestion`(선택지 4개까지), Codex 는 `request_user_input`(선택지 3개까지)을 쓴다. 도구가 없으면 번호 목록으로 모든 국가를 보이고 답을 기다린다
    - 국가가 선택지의 한도보다 많다. `Korea` 와 사용자의 글이나 화면의 언어에 가까운 국가를 한도까지 선택지로 싣고, 나머지는 질문 글에 이름을 모두 적어 기타로 받는다. 빠뜨린 국가를 두지 않는다
-   - 질문 도구가 답 없이 끝나면 답으로 보지 않고 번호 목록으로 다시 묻는다
-   - 물을 수 없는 실행(`codex exec` 등)이면 `Korea` 로 하고 그렇게 정했다고 보고한다
+   - 사용자가 있는 대화 세션이면, 질문 도구가 답 없이 끝나도 답으로 보지 않고 번호 목록으로 다시 묻는다
+   - 값을 읽지 못해 모르면 한 번만 묻는다. 답 없이 턴을 끝내게 되면 물을 수 없는 실행과 똑같이 한다
+
+| 런타임 | 물을 수 없는 실행의 표시 |
+|---|---|
+| Claude Code | 셸의 환경 변수 `CLAUDE_CODE_ENTRYPOINT` 가 `sdk-cli` |
+| Codex | 세션 기록(`<CODEX_HOME>/sessions/` 아래, 이름이 셸의 `CODEX_THREAD_ID` 값으로 끝나는 `rollout-*.jsonl`)의 첫 줄에 `"source":"exec"`. 첫 줄이 길므로 그 글자만 찾는다 |
 
 - 여기서 고른 국가는 기본값이다. `persona-feedback-ui` 는 다른 국가도 쓸 수 있고, 처음 쓰는 국가는 그때 스스로 확인한다.
 - `선택 데이터`(`Mexico`, `Spain`)는 사용자가 그 나라를 지정했을 때만 쓴다. 저장하기 전에 `list` 에 나온 주의점을 알린다.

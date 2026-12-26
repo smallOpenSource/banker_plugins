@@ -1,7 +1,9 @@
 ---
 name: setup-insane-search
-description: "차단이나 봇 방어가 있는 사이트도 우회해 검색하고 가져오는 플러그인을 설치. Claude Code 는 `gptaku-plugins` 의 `insane-search`, Codex 는 `gptaku-codex` 의 `insane-research-codex`. 'setup-insane-search'/'insane-search 설치' 또는 `/banker:setup` 시 사용."
+description: "차단이나 봇 방어가 있는 사이트도 우회해 검색하고 가져오는 플러그인을 설치. Claude Code 와 Codex 모두 `gptaku-plugins` 마켓플레이스의 `insane-search`. 'setup-insane-search'/'insane-search 설치' 또는 `/banker:setup` 시 사용."
 ---
+
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # setup-insane-search: insane-search 플러그인 설치
 
@@ -38,22 +40,22 @@ claude plugin install insane-search@gptaku-plugins
 ```
 
 ## Codex CLI
-Codex는 마켓플레이스명(`gptaku-codex`)과 플러그인명(`insane-research-codex`)이 Claude와 다르다.
+마켓플레이스 주소와 플러그인 이름이 Claude Code 와 같다.
 ```bash
-codex plugin marketplace list            # gptaku-codex 가 이미 있으면 다음 add 는 skip
-codex plugin marketplace add https://github.com/fivetaku/insane-search.git
-codex plugin add insane-research-codex@gptaku-codex
-codex plugin list                        # STATUS=installed 확인
+codex plugin marketplace list            # gptaku-plugins 가 이미 있으면 다음 add 는 skip
+codex plugin marketplace add https://github.com/fivetaku/gptaku_plugins.git
+codex plugin add insane-search@gptaku-plugins
+codex plugin list                        # insane-search@gptaku-plugins 의 STATUS 가 installed, enabled 인지 확인
 ```
-- `gptaku-codex` 마켓플레이스가 `marketplace list` 에 없을 때만 add 한다.
-- add 후 등록된 마켓플레이스명을 `marketplace list` 로 확인한다. 이름이 `gptaku-codex` 가 아니면 `codex plugin add insane-research-codex@<실제이름>` 으로 맞춘다.
+- `gptaku-plugins` 마켓플레이스가 `marketplace list` 에 없을 때만 add 한다.
+- add 후 등록된 마켓플레이스명을 `marketplace list` 로 확인한다. 이름이 `gptaku-plugins` 가 아니면 `codex plugin add insane-search@<실제이름>` 으로 맞춘다.
 
 ## 검증·보고
 - Claude: `claude plugin list` 에 `insane-search` 표시(반영엔 `/reload-plugins`·재시작).
-- Codex: `codex plugin list` 에서 `insane-research-codex` 가 `STATUS=installed`.
+- Codex: `codex plugin list` 에서 `insane-search@gptaku-plugins` 의 STATUS 가 `installed, enabled`.
 - 이미 설치면 skip. 실패는 정직 보고(가짜 성공 금지).
 
 ## 함정
-- 도구별 이름이 다르다: Claude=`insane-search@gptaku-plugins`, Codex=`insane-research-codex@gptaku-codex`.
+- 플러그인 저장소(`fivetaku/insane-search`)는 마켓플레이스가 아니다. 그 주소를 Codex 에 add 하면 `marketplace root does not contain a supported manifest` 로 실패한다(Codex 0.179.0 실측). `fivetaku/gptaku_plugins` 를 add 한다.
 - 설치는 `<plugin>@<marketplace>` 형식. 마켓플레이스명은 add 후 `marketplace list` 로 확인.
 - 깃·네트워크 접근 필요(사설망이면 프록시 확인).

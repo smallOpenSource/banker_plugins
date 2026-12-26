@@ -1,7 +1,10 @@
-// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 다섯 가지가 다시 들어오면 실패한다(2026-12-26 빈 컨테이너 실측).
+// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 것들과, Codex 가 받지 않는 마켓플레이스 주소가 다시 들어오면 실패한다(2026-12-26, 27 실측).
 //   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
 //   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
+//   nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않는다.
+//   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
+//   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -37,9 +40,31 @@ test("찾는 방법이 안내의 줄을 실제로 봄", () => {
   assert.ok(found.some(({ line }) => names(line).includes("ffmpeg")) && found.some(({ line }) => names(line).includes("nss")));
 });
 
+test("Codex 에 마켓플레이스가 아닌 insane-search 저장소나 없어진 이름을 안내하지 않음", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /marketplace add \S*fivetaku\/insane-search|\bgptaku-codex\b|\binsane-research-codex\b/.test(text)).map(where), []);
+  assert.match(section("skills/setup-insane-search/SKILL.md", "## Codex CLI"), /^codex plugin marketplace add https:\/\/github\.com\/fivetaku\/gptaku_plugins\.git\ncodex plugin add insane-search@gptaku-plugins$/m);
+});
+
 test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
   assert.deepEqual(UNITS.filter(({ text }) => /\bdnf\b[^\n]*\bmodule\b[^\n]*\b(?:python31\d|\S+\/common)\b/.test(text)).map(where), []);
   assert.match(section("skills/setup-python/SKILL.md", "## 1. Rocky Linux 8"), /^sudo dnf install -y python3\.11 python3\.11-pip$/m);
+});
+
+test("readlink 에 글롭을 주지 않음(두 자리에 맞으면 경로가 두 줄이 됨)", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /\breadlink -f [^\s)]*\*/.test(text)).map(where), []);
+  assert.match(section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8"), /^JAVA21_HOME=\$\(readlink -f \/usr\/lib\/jvm\/java-21-openjdk\)/m);
+});
+
+test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
+  const file = "skills/setup-node/SKILL.md";
+  for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
+    assert.ok(section(file, heading).includes(`/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1' || sudo ${install} || echo `), heading);
+  }
+  assert.match(unitsOf(read(file)).find((unit) => unit.includes("nvm install --lts")).trim().split("\n").at(-1), /^node -v && npm -v \|\| \{ echo "[^"]+"; false; \}$/);
+  // 다른 스킬이 nvm 줄을 바로 적으면 같은 줄에서 그 확인으로 잇는다. commands 와 Codex 는 setup-node 를 부른다
+  const others = linesWith(/\bnvm install --lts\b/).filter((line) => line.file.startsWith("skills/") && line.file !== file);
+  assert.ok(others.length >= 2, `다른 스킬의 nvm 줄 ${others.length}개`);
+  assert.deepEqual(others.filter(({ text }) => !/setup-node[^\n]*libatomic/.test(text)).map(where), []);
 });
 
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
@@ -96,4 +121,32 @@ test("Chromium 을 받으라는 안내에 Linux 의 라이브러리와 글꼴이
   const lines = linesWith(/npx playwright install chromium/).filter(({ file, text }) => file !== "skills/setup-playwright/SKILL.md" && !/^\s*(?:\*|\/\/)/.test(text));
   assert.ok(lines.length >= 8, `안내 ${lines.length}개`);
   assert.deepEqual(lines.filter(({ text }) => !/Linux[^\n]*setup-playwright[^\n]*(?:라이브러리와 글꼴|libraries and fonts)/.test(text)).map(where), []);
+});
+
+// 한 명령으로 도는 것: 코드 블록 하나, 블록 밖에서는 백틱 하나. 주석은 뺀다
+const FENCE = /```[^\n]*\n([\s\S]*?)```/g;
+const commandsOf = (text) => [...[...text.matchAll(FENCE)].map((m) => m[1]), ...[...text.replace(FENCE, "").matchAll(/`([^`\n]+)`/g)].map((m) => m[1])]
+  .map((c) => c.split("\n").map((l) => l.replace(/(?:^|\s)#\s.*$/, "")).join("\n").trim());
+const FORCED = /(?:^|[^\w-])rm\s+(?:-\S+\s+)*(?:-[a-zA-Z]*f|--force\b)|\bRemove-Item\b[^\n;|]*\s-Force\b/i;
+const alone = (c) => /^(?:(?:sudo )?rm (?:-\S+ ?)+|Remove-Item )[^\n;&|{}]*$/i.test(c);
+const COMMANDS = FILES.filter((file) => file.endsWith(".md")).flatMap((file) => commandsOf(read(file)).map((text) => ({ file, text })));
+
+test("강제 지우기(rm -f, rm -rf, Remove-Item -Force)는 다른 명령과 묶지 않음(codex exec 가 명령 전체를 거절함)", () => {
+  assert.ok(["T=1; rm -rf \"$T\"", "trap 'rm -rf \"$T\"' EXIT", "a && rm -f b", "x\n  rm -fr y", "try { x } finally { Remove-Item -Recurse -Force $D }", "x; Remove-Item $T -Force"].every((c) => FORCED.test(c) && !alone(c)));
+  assert.ok(["rm -rf \"<찍힌 경로>\"", "rm -f ~/a.part", "Remove-Item -Recurse -Force \"<찍힌 경로>\""].every((c) => FORCED.test(c) && alone(c)));
+  const forced = COMMANDS.filter(({ text }) => FORCED.test(text));
+  assert.ok(forced.length >= 20, `강제 지우기 ${forced.length}개`);
+  assert.deepEqual(forced.filter(({ text }) => !alone(text)).map(where), []);
+});
+
+test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이 있음", () => {
+  const made = COMMANDS.filter(({ text }) => /\n|&&/.test(text))
+    .flatMap(({ file, text }) => [...text.matchAll(/\b([A-Z]+)=\$\(mktemp -d[^)]*\)([^\n]*)/g)].map(([, name, rest]) => ({ file, text, name, rest })));
+  assert.ok(made.length >= 20, `임시 폴더 ${made.length}개`);
+  assert.deepEqual(made.filter(({ name, rest }) => !/^(?:;| &&) echo "임시 폴더: \$([A-Z]+)"/.exec(rest)?.[1].startsWith(name)).map(where), []);
+  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`')), []);
+  const windows = COMMANDS.filter(({ text }) => /\n|;/.test(text) && /NewGuid\(\)|GetRandomFileName\(\)/.test(text));
+  assert.ok(windows.length >= 2, `PowerShell 의 임시 폴더 ${windows.length}개`);
+  assert.deepEqual(windows.filter(({ text }) => !/"임시 폴더: \$[A-Z]"/.test(text)).map(where), []);
+  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`')).map(where), []);
 });

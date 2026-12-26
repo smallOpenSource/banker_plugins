@@ -4,6 +4,8 @@ description: "남은 버그, 하자, 미검증 항목을 찾아 표로 보여 �
 argument-hint: "[기준 커밋] [--no-boxes]"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # remains - 남은 버그, 하자, 미검증 항목 표
 
 지금 작업에 남은 버그, 하자, 미검증 항목을 찾아 표 하나로 보여 준다. 테스트박스가 등록돼 있으면 같은 시험을 각 OS 에서 돌려 미검증을 줄인다.

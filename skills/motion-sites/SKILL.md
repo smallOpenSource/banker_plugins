@@ -4,6 +4,8 @@ description: "MotionSites 의 motionsites-web-builder 스킬을 짧은 이름으
 argument-hint: "<만들 사이트나 프롬프트>"
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # motion-sites - motionsites-web-builder 를 짧은 이름으로
 
 MotionSites 의 `motionsites-web-builder` 스킬(https://github.com/Motionsites-AI/claude-skill)을 `/motion-sites` 로 부른다. 원본 이름이 길어서 둔 이름이다.

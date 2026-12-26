@@ -5,6 +5,8 @@ argument-hint: "[--short|--deliberate] [--gated] [--qa tests,build,lint,typechec
 level: 4
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # ultra-init — 자율 풀사이클 오케스트레이터 (Autonomous Full-Cycle Orchestrator)
 
 ## 시작 (Start here)

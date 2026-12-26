@@ -5,6 +5,8 @@ argument-hint: "[<파일> | 붙여 넣은 글] [--seats <N>] [--max-rounds <N>]"
 license: MIT
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # humanizer: 독립 좌석 합의로 하는 윤문
 
 어색한 문장은 AI 티를 만든다. 이 스킬은 그런 문장만 고친다. 답변은 한글(글 자체는 원래 언어 그대로).

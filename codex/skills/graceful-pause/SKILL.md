@@ -3,6 +3,8 @@ name: graceful-pause
 description: "Codex 에서 작업 중에 보내면 지금 하던 단계만 끝내고 멈춘 뒤 보고하고 지시를 기다림. 작업이 도는 동안 입력창에 `$banker-graceful-pause`(플러그인 설치면 `$banker:graceful-pause`)를 쓰고 Enter 하면, 실행 중인 도구 호출이 끝난 뒤 그 턴에 전달됨. 'graceful-pause'/'멈춰'/'지금 단계만 끝내고 멈춤' 시 사용."
 ---
 
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
+
 # graceful-pause (Codex)
 
 Claude Code 의 `/graceful-pause` 에 해당하는 Codex 스킬이다. 답변은 한글.
@@ -17,7 +19,7 @@ Codex 는 작업 중에 Enter 로 보낸 글을 "Messages to be submitted after 
 3. 아래를 짧게 보고하고 사용자 지시를 기다린다.
    - 지금까지 한 일
    - 멈춘 지점(마지막으로 끝난 단계)
-   - 남은 단계
+   - 남은 단계. 바로 다음 것만이 아니라 하나도 빼지 않고 모두 적는다
 4. 멈춘 자리가 일관되지 않으면(파일을 반쯤 고친 상태, 시작만 한 백그라운드 작업) 그 사실을 보고에 적는다. 되돌리거나 마저 하지 않는다.
 5. 스킬 뒤에 새 지시가 붙어 있으면 멈춘 다음 그 지시를 따른다.
 
