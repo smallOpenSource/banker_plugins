@@ -1912,8 +1912,17 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
-    ['skills/all-in-one/SKILL.md', /^ {2}계획: <plan or prd file path>, <test-spec file path>$/m],
+    ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
+    ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 아래 틀로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
+    ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
+    ['skills/motion-graphic-make/SKILL.md', /snapshot 이 끝나면 같은 턴에서[^\n]*검토 페이지에 올리고, 그 주소를 알리며/],
+    ['skills/motion-graphic-make/SKILL.md', /렌더 명령 바로 앞에 `decisions\.json` 을 읽어[^\n]*`--record` 부터 한다/],
+    ['skills/editable-motion-graphic/SKILL.md', /`build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다/],
+    ['skills/persona-feedback-ui/SKILL.md', /`finish` 의 출력을 자르지 않고[^\n]*`결과 보고에 그대로 옮길 줄`/],
+    ['skills/audit-mock/SKILL.md', /\*\*열거형 대조\*\*[^\n]*`enum-mismatch`/],
+    ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
   ];
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);

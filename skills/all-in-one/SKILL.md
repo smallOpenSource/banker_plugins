@@ -5,7 +5,7 @@ argument-hint: "[--short] [--checkpoint] [--critic=critic|architect|codex] [--qa
 level: 4
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # /all-in-one — Plan → Implement → QA, one command
 
@@ -317,17 +317,47 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
-cycle of its own. When it has its end word, write its report by its own
-contract (`보고 계약`) while `<g>` still exists. Its `정리(관측)` line says
+cycle of its own. When it has its end word, write its report in its own form
+(step 5 of its `기본 실행 순서`) while `<g>` still exists. Its `정리(관측)` line says
 `게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Then run
 `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`,
 made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
 
-Report the real outcome by ralph-qa's end word (the word before any parenthesis):
-- **`APPROVE`** → "ALL-IN-ONE COMPLETE" with the QA block of the final report.
-- **`ITERATE`** (its `--max` spent; `원인 gate` when only the gates held it) or
-  **`INCONCLUSIVE`** → "STOPPED" with the same QA block and the
-  blockers left. Do **not** claim success if the gate did not approve.
+### Final report — the last message, complete or stopped
+
+Send it right after the `<g>` cleanup. It starts with this block, filled in:
+
+```
+<ALL-IN-ONE COMPLETE, or STOPPED(<reason>)>
+계획: <plan or prd file path>, <test-spec file path>
+<ralph-qa's gate block, every line from 게이트(관측): on, or its one 게이트: 선언 없음 line>
+<ralph-qa's verdict line, 판정: ...>
+반복: <iterations run>/<--max>
+```
+
+- **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
+  before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
+  flag turns off does not count), and every seat judged the final tree. Otherwise `STOPPED`: `ITERATE` (its `--max` spent;
+  `원인 gate` when only the gates held it), `INCONCLUSIVE`, or the stage that
+  stopped. Do **not** claim success if the gate did not approve.
+- **`계획:`** holds the paths of the files Stage 1 wrote (one path when it wrote
+  one file). On Codex, when `codex-plan.md` stood in for OMX's ralplan, its own
+  `계획:` line goes here instead; it holds the same two paths.
+- **The gate block and `판정:`** are copied character for character from
+  ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
+  replace them. When the run stopped before Stage 3, write
+  `판정: 없음(Stage 3 미실행)` in place of both and leave out `반복:`.
+
+Below the block, briefly and honestly:
+
+- **Plan**: consensus reached? Any alternatives rejected and why (1 line).
+- **Implementation**: stories/stages completed, files changed, the ralph critic
+  verdict.
+- **QA**: the `--qa` goals, the result of the `<g>` cleanup (removed, or the path
+  left and why), the blockers left (STOPPED), and the baseline failures that
+  predate the change (the `baseline` gates and ralph's Step-8 list), listed apart.
+- **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
+  that did not pass.
 
 ## Orchestrator rules
 
@@ -339,34 +369,6 @@ Report the real outcome by ralph-qa's end word (the word before any parenthesis)
   own their loops and state; all-in-one adds none.
 - Treat a sub-skill's internal "stop"/"cancel" as the end of *that stage*, never
   as the end of the pipeline (see the Stage 1 and Stage 2 notes above).
-
-## Final report
-
-When the pipeline ends (complete or stopped), give a concise honest summary:
-
-- **Plan**: consensus reached? Then this line, with the paths of the files Stage 1
-  wrote (one path when it wrote one file):
-  ```
-  계획: <plan or prd file path>, <test-spec file path>
-  ```
-  On Codex, when `codex-plan.md` stood in for OMX's ralplan, its own `계획:` line
-  goes here instead; it holds the same two paths. Any alternatives rejected and why
-  (1 line).
-- **Implementation**: stories/stages completed, files changed, the ralph critic
-  verdict.
-- **QA**: the `--qa` goals and the QA block, copied character for character from
-  ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
-  replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
-  ```
-  <ralph-qa's gate block, every line from 게이트(관측): on>
-  <ralph-qa's verdict line, 판정: ...>
-  반복: <iterations run>/<--max>
-  ```
-  Then the result of the `<g>` cleanup (removed, or the path left and why), the
-  blockers left (STOPPED), and the baseline failures that predate the
-  change (the `baseline` gates and ralph's Step-8 list), listed apart.
-- **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
-  that did not pass.
 
 ## Examples
 
@@ -414,6 +416,5 @@ first to expand it into a spec.
 - [ ] Stage 3: ralph-qa (`--gates=<the --qa goals>`) ended `APPROVE` on
       `observed` gate records (or STOPPED with its verdict line); baseline
       failures reported apart, not fixed
-- [ ] Final report states plan/implementation/QA outcomes and any unmet items
-      plainly, and holds ralph-qa's gate block, verdict line and iteration count
-      as written
+- [ ] The last message starts with the final report's block: end word, `계획:`,
+      ralph-qa's gate block and `판정:` line as written, `반복:`; unmet items plainly

@@ -9,6 +9,7 @@ import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { change, pf } from './checkpoint-fixtures.mjs';
 import { CHECKS, closingOf, exitCodeOf, observationsOf, runChecks, signalsOf } from './lib/gates.mjs';
 import { jsonText } from './lib/html-inject.mjs';
+import { sourceLines } from './lib/report-kit.mjs';
 import { hashPath, readJson, readRun, updateRun } from './lib/run-state.mjs';
 import { TIP, TITLE, edit, record } from './modify-fixtures.mjs';
 import { goOn, openComplete, refuseAll } from './run-fixture.mjs';
@@ -223,6 +224,10 @@ describe('on a complete run', { skip: SKIP }, () => {
         assert.ok(last.includes(v), v);
         assert.ok(page.includes(v), `02 ${v}`);
       }
+      // the lines to copy are the very end of the output, the license last
+      const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
+      assert.deepEqual([copied[1], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
+      assert.equal(copied.length, sourceLines(source).length + 2);
       // what the comparison calls by selector and property is told as 01 tells it
       const raw = read(done, 'report.json').closing.differences.find((l) => l.startsWith('S01-1 의도한 차이'));
       assert.match(raw, /span:nth-of-type.* 의 color: rgb/);

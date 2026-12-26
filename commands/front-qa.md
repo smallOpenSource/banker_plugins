@@ -17,20 +17,22 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
   ```
 - 실패하면 `/banker:setup` → oh-my-claudecode(또는 `setup-omc` 스킬 / `npm install -g oh-my-claude-sisyphus@latest`)로 먼저 구성한 뒤 이어서 진행. 점검을 통과하기 전에는 절차 1을 시작하지 않는다.
 - **런타임 매핑:** 아래 절차의 `/ralplan` 은 Claude Code에선 OMC 스킬, **Codex에선 oh-my-codex(OMX)의 동명 스킬**이다(Codex는 OMC 대신 OMX 전제). `/ralph` 는 Claude Code에선 OMC 스킬, **Codex에선 banker 의 Codex 전용 `ralph`** 다(npm 길 `$banker-ralph`, 플러그인 길 `$banker:ralph`. OMX 0.21 이 `$ralph` 를 없애 OMX 것은 부르지 않음). 각 런타임에서 사용 가능한 형태로 호출한다.
-- **Codex 의 2단계:** OMX 0.21 의 `$ralplan` 은 끝에 스스로 `$ultragoal` 로 넘어간다. 계획만 쓰고 멈추라고 넘긴다(`$ultragoal`, `$ralph`, `$team`, 구현으로 넘어가지 않음). 계획은 `.omx/plans/` 에 둔다.
+- **Codex 의 2단계(Claude Code 에는 해당 없음):** OMX 0.21 의 `$ralplan` 은 끝에 스스로 `$ultragoal` 로 넘어간다. 그래서 `$ralplan` 에는 계획만 쓰고 멈추라고 넘기고(`$ultragoal`, `$ralph`, `$team`, 구현으로 넘어가지 않음), 3단계는 이 세션이 이어 간다. 계획은 `.omx/plans/` 에 둔다.
   - 이 세션의 `spawn_agent` 인자에 `agent_type` 이 없으면(Codex 0.179.0 등) OMX `$ralplan` 을 부르지 않는다. 역할을 지정할 수 없으면 멈추기 때문이다. 대신 대체 절차 `codex-plan.md`(스킬로 설치된 때: npm 길 `<S>/../banker-ralph-qa/references/codex-plan.md`, 플러그인 길 `<S>/../../../skills/ralph-qa/references/codex-plan.md`)를 읽어 `--deliberate` 로 따른 뒤 3단계로 이어 간다. 이때는 OMX 가 필요 없으므로 위 `omx --version` 점검이 실패해도 시작한다.
   - `agent_type` 이 있어 부른 OMX `$ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 멈추지 않는다. `omx setup` 으로 고치려 하지 않고 같은 `codex-plan.md` 로 계획한 뒤 3단계로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다.
 - **Codex 의 3~6단계:** banker `ralph` 의 `SKILL.md`(스킬로 설치된 때: npm 길 `<S>/../banker-ralph/SKILL.md`, 플러그인 길 `<S>/../../skills/ralph/SKILL.md`, `<S>` 는 이 커맨드 스킬 폴더)를 따른다. 스테이지와 스펙 항목을 수용 기준으로, typecheck 와 vitest 와 parity-gate 를 게이트(게이트마다 명령 하나)로 넘긴다. 그 ralph 가 새 맥락 검토, 슬롭 점검, 회귀 확인을 함께 하고 `RALPH COMPLETE` 줄을 낸다. critic 은 ralph 의 검토자가 맡는다.
 
 ## 절차 (CLAUDE.md: 계획 없는 즉시실행 금지)
 
-스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 로컬 브랜치와 커밋은 이 커맨드를 부른 것이 승인이라 다시 묻지 않는다(push 와 머지는 아님).
+스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다(push, 머지, 배포는 아님). 계획을 쓴 뒤 승인을 기다리며 멈추거나 다시 묻지 않는다.
 
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
-2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
+2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. 인자에 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
+   - **합의하면 같은 턴에서 3단계로 간다.** 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.
+   - **5회 안에 합의하지 못하면** 남은 지적으로 정한다. `ITERATE` 뿐이고 사용자의 결정 없이 반영할 수 있으면 계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목과 완료 보고에 넣고 3단계로 간다. `REJECT` 나 `BLOCK`, 사용자의 결정이 필요한 지적이 남았거나 `codex-plan.md` 로 계획했으면 가장 나은 계획과 남은 지적을 보이고 묻는다. 물을 수 없으면 미완료로 보고한다.
 3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.

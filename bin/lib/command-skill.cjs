@@ -15,10 +15,12 @@
 // UTF-8 file without a BOM in the system code page, so on Korean Windows a skill the model reads itself comes out garbled.
 // ASCII, so the line stays readable then. A BOM instead would hide the frontmatter from parsers that want `---` first.
 const PS_UTF8_NOTE = "Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.";
-// The line as it is now. Codex on Windows runs `powershell.exe -Command '<command>'`, which turns every failing exit code of a
+// The line with the exit code part. Codex on Windows runs `powershell.exe -Command '<command>'`, which turns every failing exit code of a
 // native command into 1 (measured, PowerShell 7 too), so a step that tells 2 from 3 takes the wrong branch.
-// PS_UTF8_NOTE alone is the line as it was before: scripts/verification.mjs still knows it.
-const PS_NOTE = `${PS_UTF8_NOTE} PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with \`; exit $LASTEXITCODE\`. That is the code of the last native command only, so run such a command on its own.`;
+const PS_EXIT_NOTE = `${PS_UTF8_NOTE} PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with \`; exit $LASTEXITCODE\`. That is the code of the last native command only, so run such a command on its own.`;
+// The line as it is now. A model that read the file garbled went on with what it could read (a session on Windows), so the line
+// starts with reading it again. scripts/verification.mjs still knows the two lines before it.
+const PS_NOTE = `If the Korean in this file looks garbled, read this file again with \`Get-Content -Encoding UTF8\` before you go on. ${PS_EXIT_NOTE}`;
 
 // [command text, its Codex text]. scripts/sync-codex-plugin.test.mjs checks that each still occurs in commands/.
 const CODEX_PHRASES = [
@@ -62,4 +64,4 @@ function codexFrontmatter(src, name, description) {
   return `${src.slice(0, fm.index)}---${fm[1]}${block}${fm[3]}---${src.slice(fm.index + fm[0].length)}`;
 }
 
-module.exports = { PS_UTF8_NOTE, PS_NOTE, commandSkillText, codexNames, codexFrontmatter, goneCodexNames, CODEX_PHRASES };
+module.exports = { PS_UTF8_NOTE, PS_EXIT_NOTE, PS_NOTE, commandSkillText, codexNames, codexFrontmatter, goneCodexNames, CODEX_PHRASES };

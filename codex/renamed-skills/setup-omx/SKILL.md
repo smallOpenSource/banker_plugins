@@ -3,7 +3,7 @@ name: setup-omx
 description: "oh-my-codex(OMX)를 설치하거나 갱신. OMX 의 `$omx-setup` 은 설치된 OMX 로 `omx setup` 만 다시 돌리고, 이 스킬은 OMX 가 없으면 설치부터 안내함. banker 의 `all-in-one`, `ultra-init`, `front-qa` 가 의존. 'setup-omx'/'OMX 설치'/'oh-my-codex 설치' 또는 banker `setup` 명령 시 사용."
 ---
 
-Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
+If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
 
 # OMC(Claude Code), OMX(Codex) 설치/갱신
 
