@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CODE, filmKit, removeFile, wrong } from './common.mjs';
+import { CODE, filmKit, makeDir, removeFile, wrong } from './common.mjs';
 import { THREADS, alone, ff, inWork, input, needText } from './ffmpeg.mjs';
 import { findFont, missingGlyphs, widthsOf } from './fonts.mjs';
 import { otherShape, unfit } from './inspect.mjs';
@@ -169,7 +169,7 @@ export async function part(dir, kit, s) {
   const [src, fps, size] = [s.source, rate(kit.fps), kit.size];
   for (const f of new Set((s.text ?? []).filter((t) => !t.font).map((t) => findFont(dir, null, t.words)))) console.log(`글꼴: ${f}`);
   const parts = path.join(outDir(dir), 'parts');
-  fs.mkdirSync(parts, { recursive: true });
+  makeDir(parts);
   const file = path.join(parts, `${s.id}-${await printOf(s, { dir, src, size, fps })}.mov`);
   if (fs.existsSync(file)) return { file, made: false };
   await inWork(outDir(dir), async (cwd) => {

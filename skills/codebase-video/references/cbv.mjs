@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bakeAll, verify } from './bake.mjs';
-import { EXIT, GUIDE, ToolError, halt, needProgram, numbers, parseArgs, realPath, run, say, threadCount, writeJson } from './common.mjs';
+import { EXIT, GUIDE, ToolError, ending, halt, makeDir, needProgram, numbers, parseArgs, realPath, run, say, threadCount, writeJson } from './common.mjs';
 import { pickBlender } from './find-blender.mjs';
 import { bake, cropText, evenly, grab, inspect, sheet } from './media.mjs';
 import { CHANGED, DEFAULTS, HERE, blender, blenderOf, claim, dropFrames, fingerprint, frameDir, frameName, missingFrames, openProject, readState, standing, wholeFrames, writeState } from './project.mjs';
@@ -27,8 +27,13 @@ const clock = (sec) => (sec < 90 ? `${Math.ceil(sec)}초` : `${Math.round(sec / 
 
 // ---------- doctor, init ----------
 
+// macOS 는 브라우저로 받은 서명 없는 프로그램을 오류 글 없이 SIGKILL 로 끝냄
+const blocked = (r, program, platform = process.platform) => (platform === 'darwin' && r.signal === 'SIGKILL' ? `. 브라우저로 받은 파일이면 macOS 가 막은 것. 받은 곳이 맞으면 xattr -d com.apple.quarantine "${program}"` : '');
+
 async function ffmpegFacts(program) {
-  const [v, enc] = [await run(program, ['-hide_banner', '-version']), await run(program, ['-hide_banner', '-encoders'])];
+  const v = await run(program, ['-hide_banner', '-version']);
+  if (v.code !== 0) throw new ToolError(EXIT.missing, `ffmpeg 가 답하지 않음(${ending(v)}): ${program}${blocked(v, program)}. 설치 안내: ${GUIDE}`);
+  const enc = await run(program, ['-hide_banner', '-encoders']);
   return { version: (v.out.match(/ffmpeg version (\S+)/) || [])[1], x264: /\blibx264\b/.test(enc.out) };
 }
 
@@ -90,7 +95,7 @@ async function doctor(o) {
 
 // 폴더를 통째로 복사함. Node 의 폴더 복사 함수는 Windows 의 일부 판에서 한글 경로를 잘못 읽어 쓰지 않음
 function copyTree(from, to) {
-  fs.mkdirSync(to, { recursive: true });
+  makeDir(to);
   for (const name of fs.readdirSync(from).filter((n) => n !== '__pycache__')) {
     const [a, b] = [path.join(from, name), path.join(to, name)];
     if (fs.statSync(a).isDirectory()) copyTree(a, b); else fs.copyFileSync(a, b);
@@ -106,7 +111,7 @@ function init(o) {
   const dir = path.resolve(o.dir);
   const there = ['plan.md', 'video.json', 'shots', 'kit'].filter((n) => fs.existsSync(path.join(dir, n)));
   if (there.length) throw new ToolError(EXIT.input, '이미 있어 덮지 않음: ' + there.join(', '));
-  fs.mkdirSync(dir, { recursive: true });
+  makeDir(dir);
   copyStarter(dir);
   writeJson(path.join(dir, 'video.json'), DEFAULTS);
   say('만듦: ' + dir);

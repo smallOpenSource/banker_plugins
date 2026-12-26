@@ -43,7 +43,8 @@ export function make(file, how = {}) {
   const { picture, size, fps, seconds, sound, filter, tag, delay } = { ...USUAL, ...how };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const source = `${picture}${picture.includes('=') ? ':' : '='}s=${size.join('x')}:r=${fps}`;
-  const [heard, coded] = [sound ? ['-f', 'lavfi', '-t', String(seconds), '-i', sound] : [], sound ? ['-c:a', 'aac', '-b:a', '192k'] : []];
+  // ffmpeg 9.1 의 AAC 는 한 갈래 184k~208k 에서 고요 뒤에 소리가 나오면 끝나지 않음. 제품이 쓰는 두 갈래 256k 는 됨
+  const [heard, coded] = [sound ? ['-f', 'lavfi', '-t', String(seconds), '-i', sound] : [], sound ? ['-c:a', 'aac', '-b:a', '160k'] : []];
   const chain = [filter, 'format=yuv420p', tag].filter(Boolean).join(',');
   const drawn = ['-f', 'lavfi', '-t', String(seconds - delay), '-i', source];
   const shown = ['-vf', chain, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10'];

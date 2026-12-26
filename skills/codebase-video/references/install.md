@@ -24,6 +24,7 @@ Intel Mac 의 절. 블렌더 5.0 부터는 Intel Mac 용이 나오지 않으므�
 
 1. `blender-4.5.18-macos-x64.dmg` 를 열어 `Blender.app` 을 응용 프로그램 폴더로 옮김. `/Applications/Blender.app` 에서 저절로 찾음
 2. ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받아 풀고, 아래 표의 환경 변수로 가리킴
+3. 브라우저로 받았으면 `xattr -d com.apple.quarantine <푼 ffmpeg 의 경로>` 를 한 번 돌림. 이 빌드에는 서명이 없어, 그대로 두면 macOS 가 실행을 막음
 
 - Apple Silicon 은 [limits.md](limits.md) "알려진 한계"
 

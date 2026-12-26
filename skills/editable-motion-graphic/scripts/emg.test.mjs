@@ -111,8 +111,8 @@ test("emg.test: 도구를 가리면 묶음 이름이 건너뜀으로 보임", (t
   const got = again("Comp\\.test_i5", { EMG_FFMPEG: NOWHERE });
   assert.equal(got.code, 0, got.text);
   const hidden = got.rows.filter((r) => r.skip?.startsWith(`${NO_TOOL}ffmpeg`)).map((r) => r.name);
-  assert.deepEqual(hidden, ["bad_input", "film", "lost_frames", "one_key_frame", "size_limit"].map((n) => `emg: Comp.test_i5_${n}`));
-  assert.match(got.text, /^# skipped 5$/m);
+  assert.deepEqual(hidden, ["bad_input", "film", "lost_frames", "one_key_frame", "record_written_twice", "size_limit"].map((n) => `emg: Comp.test_i5_${n}`));
+  assert.match(got.text, /^# skipped 6$/m);
 });
 
 test("emg.test: 고르지 않은 묶음도 이름이 보임", (t) => {

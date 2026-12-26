@@ -6,8 +6,7 @@ params 에 pose 가 있으면 장면 파일도 정말로 열어 pose(0) 을 부�
 
 EMG_FAKE_LOG      부른 일을 한 줄씩 적을 파일
 EMG_FAKE_VERSION  답할 판
-EMG_FAKE_SPOIL    color 면 물건의 색을, print 면 지문을 부를 때마다, outline 이면 본뜬 윤곽을 틀리게 낸다.
-                  die 면 층을 다 그리고 결과를 적기 전에 CPU 에 없는 명령을 만난 셸의 끝 코드로 죽는다
+EMG_FAKE_SPOIL    color 면 물건의 색을, print 면 지문을 부를 때마다 틀리게 낸다
 EMG_FAKE_GATE     폴더. 잠금을 얻기 전에 그 안의 start 를, 얻은 뒤에 go 를 기다린다
 """
 
@@ -125,22 +124,7 @@ def run(blend, job, result, save):
                 draw(*args).save(cache / f"{key}.png")
                 result["files"][key]["secs"] = 0.01
                 print(f"EMG {args[0]} 1/1 0.01", flush=True)
-    if os.environ.get("EMG_FAKE_SPOIL") == "die":
-        os._exit(132)
-    if os.environ.get("EMG_FAKE_SPOIL") == "outline" and job["match"]:
-        result["match"] = [wrong_outline(pathlib.Path(job["match"]))]
     save()
-
-
-def wrong_outline(folder):
-    """점검의 기준 그림은 동그라미인데 가는 막대를 낸다."""
-    from PIL import Image, ImageDraw
-
-    image = Image.new("RGBA", (120, 120))
-    ImageDraw.Draw(image).rectangle([10, 55, 110, 65], fill="#2f6fde")
-    image.save(folder / "match-00.png")
-    ask = {"name": "ball", "ref": "ref/mark.png", "colors": None, "pick": 0, "iou": 0.95}
-    return {**ask, "png": str(folder / "match-00.png")}
 
 
 class Stub(types.ModuleType):

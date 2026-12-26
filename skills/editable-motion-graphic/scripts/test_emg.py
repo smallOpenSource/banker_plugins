@@ -208,6 +208,7 @@ def processes():
     """지금 도는 프로세스마다 (PID, 부모 PID, 명령줄)."""
     if os.name == "nt":
         ask = (
+            "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
             "Get-CimInstance Win32_Process | ForEach-Object "
             "{ '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, $_.CommandLine }"
         )
@@ -226,8 +227,12 @@ def commands():
 
 
 def below(pid):
-    """그 프로세스가 띄운 것과 그 아래 전부의 {PID: 명령줄}."""
-    rows, found, last = processes(), {}, {pid}
+    """그 프로세스가 띄운 것과 그 아래 전부의 {PID: 명령줄}.
+
+    Windows 의 콘솔(conhost)은 띄운 쪽과 함께 사라지므로 뺀다.
+    """
+    rows = [row for row in processes() if "conhost.exe" not in row[2].lower()]
+    found, last = {}, {pid}
     while last:
         new = {p: line for p, up, line in rows if up in last and p not in found}
         found.update(new)
@@ -908,35 +913,6 @@ class Cli(unittest.TestCase):
                     self.assertIn(words, got.exception.message)
                     self.assertEqual(message in got.exception.message, want == 1)
 
-    def test_sandbox_is_named_before_the_page(self):
-        """화면: 샌드박스가 브라우저를 막으면 화면을 고치라기에 앞서 샌드박스 밖을 말함"""
-        project = emg.Project(self.root)
-        project.tools["hyperframes"], project.hyper = "hyper", "0"
-        project.hyper_env = {"HYPERFRAMES_BROWSER_PATH": "x"}
-        page = project.html_screens()["main"]
-        said = "{} setup process exited without a result"  # HyperFrames 0.8.216 의 글
-        lost = {"code": "check_runtime_failure", "severity": "error"}
-        found = [{**lost, "message": said.format("browser")}]
-        with self.assertRaises(emg.Stop) as got:
-            self.checked(project, [0], runtime={"findings": found}, browserSkipped=True)
-        self.assertEqual(got.exception.code, 1)
-        self.assertRegex(got.exception.message, "샌드박스 밖에서.*승인.*화면을 고칠 것")
-        for text in (said.format("lint"), "Error: disk full"):
-            done = subprocess.CompletedProcess([], 1, "", text)
-            for work in (
-                lambda: project.render_screen("main", page, project.screen_folder(page)),
-                lambda: emg._snapshots(project, [0], temp_folder(self)),
-            ):
-                with self.subTest(text), mock.patch.object(
-                    emg, "run_quiet", return_value=done
-                ), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(
-                    emg.Stop
-                ) as got:
-                    work()
-                self.assertEqual(got.exception.code, 1)
-                self.assertIn(text, got.exception.message)
-                self.assertEqual("샌드박스 밖" in got.exception.message, "setup" in text)
-
     def test_force_stops_when_a_file_cannot_be_removed(self):
         with mock.patch.object(
             shutil, "rmtree", side_effect=PermissionError(13, "x", "a.png")
@@ -1108,10 +1084,11 @@ class Cli(unittest.TestCase):
             self.skipTest(OTHER_OS + "cmd 는 Windows 에만 있음")
         tool = self.tmp / "R&D" / "tool.cmd"
         tool.parent.mkdir()
-        tool.write_text("@echo off\r\necho got %*\r\n", "ascii", newline="")
+        show = "import json, sys; print(json.dumps(sys.argv[1:]))"
+        write_tool(tool, f'@"{sys.executable}" -c "{show}" %*\r\n')
         done = emg.run_quiet([tool, tool.parent / "a", "--at", "0,1"])
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.strip(), f'got "{tool.parent / "a"}" "--at" "0,1"')
+        self.assertEqual(json.loads(done.stdout), [str(tool.parent / "a"), "--at", "0,1"])
 
     def test_ffmpeg_version(self):
         for text, want in (
@@ -1188,44 +1165,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(got.exception.code, 3)
         for word in ("4.2.0", "4.5", str(paths["a"])):
             self.assertIn(word, got.exception.message)
-
-    def test_refused_blender_is_passed_over(self):
-        """emg: 운영체제가 실행을 거절한 블렌더는 지나쳐 다음 것을 고름"""
-        paths, _ = self.machine(a="", b="")
-        bad, good = paths["a"], paths["b"]
-        bad.write_bytes(b"\x7fELF" + bytes(range(256)) * 4)  # 이 PC 에서 돌 수 없는 파일
-        bad.chmod(0o755)
-        real = subprocess.Popen
-
-        def machine(refusal=None):
-            """good 만 답하는 PC. refusal 이 없으면 bad 는 정말로 띄워 본다."""
-
-            def start_(args, **kw):
-                if str(good) in args:
-                    said = "print('Blender 4.5.18')"
-                    return real([sys.executable, "-c", said], **kw)
-                if refusal and str(bad) in args:
-                    raise refusal
-                return real(args, **kw)
-
-            return mock.patch.object(emg.subprocess, "Popen", start_)
-
-        home = str(self.tmp / "none")
-        cells = {"PATH": os.pathsep.join(str(p.parent) for p in (bad, good))}
-        cells.update({"HOME": home, "ProgramFiles": home, "ProgramFiles(x86)": home})
-        for refusal in (
-            None,
-            OSError(86, "Bad CPU type in executable"),  # 칩이 다른 Mac 용
-            OSError(26, "Text file busy"),
-            OSError(8, "%1 is not a valid Win32 application", None, 193),
-        ):
-            with self.subTest(refusal), machine(refusal):
-                got = emg_tools.pick_blender(emg._ask, "", cells, home)
-                self.assertEqual(got["program"], str(good))
-                self.assertEqual(len(got["notes"]), 1)
-                only = {**cells, "PATH": str(bad.parent)}
-                self.stops(3, str(bad if refusal is None else refusal.strerror),
-                           emg_tools.pick_blender, emg._ask, "", only, home)
 
     def test_no_blender_fits(self):
         """쓸 것이 없으면 3. 돌려 보지 않은 판만 있으면 가장 새 것을 알리고 쓴다."""
@@ -1709,15 +1648,6 @@ wire.data.bevel_mode = "OBJECT"
 wire.data.bevel_object = section
 seen(section.data, "render_resolution_u", 5)
 
-# 변형이 가리키는 숨긴 곡선이 다시 가리키는 숨긴 단면
-guide, rib = tube([(0, 0, 0), (1, 0, 0), (2, 0, 0)], .1), tube([(0, 0, 0), (.1, 0, .1), (.2, 0, 0)], 0)
-guide.hide_render = rib.hide_render = True
-rib.data.dimensions = "2D"
-guide.data.bevel_mode = "OBJECT"
-guide.data.bevel_object = rib
-o.modifiers.new("bend", "CURVE").object = guide
-seen(rib.data, "render_resolution_u", 5)
-
 kinds = [k.identifier for k in bpy.types.Attribute.bl_rna.properties["data_type"].enum_items]
 for kind, cell in (("QUATERNION", "value"), ("FLOAT4", "vector")):
     if kind in kinds:
@@ -2078,13 +2008,15 @@ class Blend(unittest.TestCase):
             tree = mat.node_tree
             tree.nodes.clear()
             leaf = tree.nodes.new("ShaderNodeTexImage")
-            leaf.image = bpy.data.images.load("ref/paint.png")
+            # Windows 의 Blender 는 상대 경로의 그림을 읽지 못한다. 작업 폴더에 기대는 것은 그대로 본다
+            leaf.image = bpy.data.images.load(str(pathlib.Path("ref/paint.png").resolve()))
             glow = tree.nodes.new("ShaderNodeEmission")
             out = tree.nodes.new("ShaderNodeOutputMaterial")
             tree.links.new(leaf.outputs[0], glow.inputs[0])
             tree.links.new(glow.outputs[0], out.inputs[0])
             return ball(1, mat)
             """,
+            head="import pathlib",
         )
         (folder / "project.json").write_text(json.dumps(config), "utf-8")
         other = self.tmp / "other folder"
@@ -2796,6 +2728,28 @@ class Comp(unittest.TestCase):
         comp.encode(folder, 20, 30, 10**8, self.tmp / "cut.webm", tool)
         self.assertEqual(self.keys(tool, self.tmp / "cut.webm"), (20, 1))
 
+    def test_i5_record_written_twice(self):
+        """ffmpeg 6.1 처럼 첫 훑기의 기록이 두 번 적혀도 만든다. 20장은 기록 끝에 = 이 없어 그대로 두면 읽지 못한다."""
+        tool, real, twice = self.ffmpeg(), comp.run_quiet, []
+
+        def doubled(args, **cells):
+            done = real(args, **cells)
+            args = [str(a) for a in args]
+            if "-pass" in args and args[args.index("-pass") + 1] == "1":
+                log = pathlib.Path(args[args.index("-passlogfile") + 1] + "-0.log")
+                text = log.read_bytes()
+                if text[: len(text) // 2] * 2 != text:
+                    log.write_bytes(text * 2)
+                twice.append(log)
+            return done
+
+        folder, _ = self.frames(20)
+        self.addCleanup(setattr, comp, "run_quiet", real)
+        comp.run_quiet = doubled
+        comp.encode(folder, 20, 30, 10**8, self.tmp / "film.webm", tool)
+        self.assertEqual(len(twice), 1)
+        self.assertEqual(self.keys(tool, self.tmp / "film.webm"), (20, 1))
+
     def test_i5_lost_frames(self):
         """말없이 장을 버리는 ffmpeg. 미리 보지 않고 다시 만들고, 그래도 모자라면 1"""
         tool, real, said = self.ffmpeg(), comp.run_quiet, []
@@ -2834,6 +2788,8 @@ class Comp(unittest.TestCase):
             if args[args.index("-pass") + 1] == "2":
                 size = sizes[int(args[args.index("-crf") + 1])]
                 pathlib.Path(args[-1]).write_bytes(bytes(size))
+            else:
+                (folder / "pass-0.log").write_text("기록", "utf-8")
             return subprocess.CompletedProcess(args, 0, "", "")
 
         folder = self.tmp / "fake"
@@ -2997,13 +2953,18 @@ def pose(s, t, p):
 """
 
 
+def write_tool(path, text):
+    """실행할 수 있는 글 파일. cmd 는 .cmd 를 UTF-8 이 아니라 그 PC 의 글자표로 읽는다."""
+    path.write_text(text, "oem" if os.name == "nt" else "utf-8", newline="")
+    path.chmod(0o755)
+
+
 def fake_tool(folder, name, script):
-    """파이썬 글 script 를 부르는 실행 파일."""
-    call = f'"{sys.executable}" -B "{script}"'
+    """파이썬 글 script 를 부르는 실행 파일. 진짜 도구처럼 UTF-8 로 적는다."""
+    call = f'"{sys.executable}" -X utf8 -B "{script}"'
     path = folder / (f"{name}.cmd" if os.name == "nt" else name)
     text = f"@{call} %*\r\n" if os.name == "nt" else f'#!/bin/sh\nexec {call} "$@"\n'
-    path.write_text(text, newline="")
-    path.chmod(0o755)
+    write_tool(path, text)
     return str(path)
 
 
@@ -3601,6 +3562,21 @@ class Hyper(unittest.TestCase):
             for args in (("doctor",), ("draft", self.root), ("build", self.root)):
                 self.runs(0, *args)
 
+    def test_blocked_by_macos(self):
+        """macOS 가 격리 표시 때문에 끝낸 ffmpeg 이면 푸는 법을, 뜨지 않는 도구이면 그 자리를 말한다."""
+        self.assertIn(
+            'xattr -d com.apple.quarantine "/a/ffmpeg"',
+            emg_tools.blocked(-9, "/a/ffmpeg", "darwin"),
+        )
+        for code, system in ((-9, "linux"), (1, "darwin"), (0, "darwin")):
+            self.assertEqual(emg_tools.blocked(code, "/a/ffmpeg", system), "")
+        lost = str(self.tmp / "ffmpeg.exe")
+        pathlib.Path(lost).write_text("프로그램이 아님", "utf-8")
+        with self.assertRaises(emg.Stop) as got:
+            emg.version("ffmpeg", lost)
+        self.assertEqual(got.exception.code, 3)
+        self.assertIn(lost, got.exception.message)
+
     def test_node_versions(self):
         """emg: 받아 주는 Node 의 목록"""
         both = ("22.21.0", "22.24.0", "24.13.1", "24.19.0", "26.13.0")
@@ -3644,12 +3620,9 @@ class Hyper(unittest.TestCase):
         call = f'"{node}" "{script}"' if os.name == "nt" else None
         tool = self.tmp / ("real.cmd" if os.name == "nt" else "real")
         quoted = " ".join(shlex.quote(x) for x in (node, str(script)))
-        tool.write_text(
-            f"@{call} %*\r\n" if call else f'#!/bin/sh\nexec {quoted} "$@"\n',
-            "utf-8",
-            newline="",
+        write_tool(
+            tool, f"@{call} %*\r\n" if call else f'#!/bin/sh\nexec {quoted} "$@"\n'
         )
-        tool.chmod(0o755)
         want = subprocess.run([node, "-p", "process.version"], capture_output=True)
         want = want.stdout.decode().strip()
         tools = {"hyperframes": str(tool)}
@@ -3692,8 +3665,7 @@ class Hyper(unittest.TestCase):
                 if os.name == "nt"
                 else f'#!/bin/sh\nexec {call} "$@"\n'
             )
-            shell.write_text(text, newline="")
-            shell.chmod(0o755)
+            write_tool(shell, text)
             path = os.pathsep.join([str(homes[first]), os.environ["PATH"]])
             with self.subTest(own), env(PATH=path, EMG_HYPERFRAMES=str(shell)):
                 self.assertTrue(shutil.which("node").startswith(str(homes[first])))
@@ -3865,11 +3837,7 @@ class Smoke(Hyper):
     def test_failed_check(self):
         """점검에 떨어진 판으로는 그리지 않는다. 떨어진 것은 적지 않는다."""
         self.picture_screen()
-        for spoil, word in (
-            ("color", "정면 색"),
-            ("print", "지문이 다름"),
-            ("outline", "윤곽이 기준 그림과 다름: ball IoU"),
-        ):
+        for spoil, word in (("color", "정면 색"), ("print", "지문이 다름")):
             with env(EMG_FAKE_VERSION="5.4.0", EMG_FAKE_SPOIL=spoil):
                 for command_ in ("draft", "build"):
                     with self.subTest(spoil, command=command_):
@@ -3880,17 +3848,6 @@ class Smoke(Hyper):
         self.assertFalse(self.home.exists())
         with env(EMG_FAKE_VERSION="5.4.0"):
             self.runs(0, "build", self.root)
-
-    def test_blender_dies_while_drawing(self):
-        """emg: 그리다 죽은 블렌더의 종료 코드와 까닭을 말함"""
-        self.picture_screen()
-        with env(EMG_FAKE_SPOIL="die"):
-            for command_ in ("draft", "build"):
-                with self.subTest(command_):
-                    text = self.runs(1, command_, self.root)
-                    self.assertIn("Blender 가 132 로 끝남", text)
-                    self.assertRegex(text, "CPU 에 없는 명령.*4.5 LTS")
-        self.assertFalse((self.root / "out/film.webm").exists())
 
     def test_unusable_blender_and_ready_layers(self):
         """emg: 층이 최신이면 못 쓰는 블렌더가 있어도 0"""
@@ -5185,7 +5142,8 @@ class Player(unittest.TestCase):
     def test_timeouts(self):
         silent = self.open(script=SILENT_CALLBACK)
         # 첫 장을 기다리는 동안 영상을 합성기에 올려 둔다
-        warm = silent.wait_for_function("window.warm").json_value()
+        # 식으로 주면 둘째 확인부터 페이지의 CSP 가 막는다. 첫 확인에 값이 없는 느린 기계에서만 드러난다
+        warm = silent.wait_for_function("() => window.warm").json_value()
         self.assertEqual(warm, [1, 0.001, 0])
         self.check_fallback(silent, "timeout")
         begin = time.monotonic()

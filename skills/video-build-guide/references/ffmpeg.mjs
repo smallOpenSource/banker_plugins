@@ -6,14 +6,14 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CODE, Stop, below, isMine, removeFile, removeFolder, writeWhole } from './common.mjs';
+import { CODE, Stop, below, isMine, makeDir, removeFile, removeFolder, writeWhole } from './common.mjs';
 
 /** 박스에서 돌려 본 가장 낮은 판. 운영체제마다 다름. */
 export const OLDEST = { linux: [4, 4], win32: [6, 1], darwin: [6, 1] };
 const NEEDS = { filters: ['ebur128', 'fps', 'overlay', 'tile', 'tpad', 'xfade', 'alimiter'], encoders: ['libx264', 'aac', 'ffv1'] };
 
 const PACKAGES = 'Debian 13 은 sudo apt-get install ffmpeg. Rocky 8 과 AlmaLinux 8 은 sudo dnf install epel-release dnf-plugins-core https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-8.noarch.rpm 다음 sudo dnf config-manager --set-enabled powertools 다음 sudo dnf install ffmpeg';
-const EVERMEET = 'https://evermeet.cx/ffmpeg/ 에서 ffmpeg 의 zip 을 받아 풀고, 푼 파일의 절대 경로를 FFMPEG_PATH 에 줌';
+const EVERMEET = 'https://evermeet.cx/ffmpeg/ 에서 ffmpeg 의 zip 을 받아 풀고, 푼 파일의 절대 경로를 FFMPEG_PATH 에 줌. 브라우저로 받았으면 macOS 가 막으므로 xattr -d com.apple.quarantine <푼 파일> 을 한 번 돌림';
 /** 설치 방법. need 는 ffmpeg 자체가 필요할 때, text 는 글자 기능만 없을 때. */
 const HOW = {
   win32: { need: 'winget install Gyan.FFmpeg', text: 'winget install Gyan.FFmpeg 로 까는 것에는 들어 있음' },
@@ -74,7 +74,7 @@ export function findFfmpeg(env = process.env, platform = process.platform, exist
 // 표준 입력은 열지 않음. Codex 의 Linux 샌드박스는 그것이 파이프인 spawnSync 를 EPERM 으로 끝냄
 const ask = (bin, what) => {
   const r = spawnSync(bin, ['-hide_banner', what], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30e3, maxBuffer: 1e7, windowsHide: true });
-  if (r.error || r.status !== 0) throw lack(`ffmpeg 가 돌지 않음(${bin}): ${r.error?.message ?? (r.stderr.trim().split('\n').at(-1) || `종료 코드 ${r.status}`)}`);
+  if (r.error || r.status !== 0) throw lack(`ffmpeg 가 돌지 않음(${bin}): ${r.error?.message ?? (r.stderr.trim().split('\n').at(-1) || (r.signal ? `신호 ${r.signal}` : `종료 코드 ${r.status}`))}`);
   return r.stdout;
 };
 const asked = new Map();
@@ -265,7 +265,7 @@ export async function alone(work, { file = lockFile(), wait = 60e3, own = isMine
 
 /** 임시 작업 폴더. 끝나거나 실패하면 지움. */
 export async function inWork(root, work) {
-  fs.mkdirSync(root, { recursive: true });
+  makeDir(root);
   const dir = fs.mkdtempSync(path.join(root, '.work-'));
   try { return await work(dir); } finally { await removeFolder(dir); }
 }

@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CODE, Stop, writeWhole } from './common.mjs';
+import { CODE, Stop, makeDir, writeWhole } from './common.mjs';
 import { ff, input } from './ffmpeg.mjs';
 
 const MEASURE = 6; // 재는 방법이 바뀌면 올림. 적어 둔 값을 다시 쓰지 않게 됨
@@ -273,7 +273,7 @@ export async function sheet(file, { frames, fps, w, h }, marks, out) {
   const [cell, cols] = w > h ? [400, 4] : [240, 6];
   const pick = list.map((f) => `eq(n,${f})`).join('+');
   const filter = `fps=${rate(fps).text}:start_time=0,select='${pick}',scale=${cell}:-2,tile=${cols}x${Math.ceil(list.length / cols)}:padding=6:color=white`;
-  fs.mkdirSync(path.dirname(out), { recursive: true });
+  makeDir(path.dirname(out));
   await ff([...input(file), '-map', '0:v:0', '-vf', filter, '-frames:v', '1', '-update', '1', '-q:v', '3', out], { seconds: 1800, what: '모음 그림' });
   return { file: out, columns: cols, cells: list.map((f, i) => ({ n: i + 1, seconds: Number((f / fps).toFixed(2)) })) };
 }

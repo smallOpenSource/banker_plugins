@@ -10,8 +10,7 @@
 | Node | SKILL.md 의 표 | HTML 화면에만 |
 | HyperFrames 0.8.216, chrome-headless-shell | HyperFrames 가 받는 chrome-headless-shell | HTML 화면에만 |
 
-화면이 모두 PNG 면 Blender, Python, ffmpeg 만 있으면 된다. `doctor` 의 `node`, `hyperframes`, `browser`, `ffprobe` 줄과 `doctor --smoke` 의 "HyperFrames 점검" 이 "쓸 수 없음" 이라 종료 3 이어도, 나머지 줄이 모두 되면 이어 간다.
-ffmpeg 4.4 의 영상은 같은 화질에서 새 판의 두 배 가까이 크다. 용량 상한을 넘으면 새 판을 쓰거나 `project.json` 의 `maxBytes` 를 올린다.
+화면이 모두 PNG 면 Blender, Python, ffmpeg 만 있으면 된다.
 공식 내려받기 주소: Blender 는 `blender.org/download` 와 `download.blender.org/release`(지난 판), ffmpeg 는 `ffmpeg.org/download.html`.
 
 ## Windows
@@ -30,7 +29,7 @@ ffmpeg 4.4 의 영상은 같은 화질에서 새 판의 두 배 가까이 크다
 Intel Mac 의 절이다. Blender 5.0 부터는 Intel Mac 용이 나오지 않으므로 4.5 LTS 를 받는다.
 
 1. `blender-4.5.18-macos-x64.dmg` 를 열어 `Blender.app` 을 응용 프로그램 폴더로 옮긴다. `/Applications/Blender.app` 에서 저절로 찾는다.
-2. ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받는다. ffprobe 는 거기서 따로 받는다. 같은 폴더에 풀고 `EMG_FFMPEG` 로 ffmpeg 를 가리킨다.
+2. ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받는다. ffprobe 는 거기서 따로 받는다. 같은 폴더에 풀고 `EMG_FFMPEG` 로 ffmpeg 를 가리킨다. 브라우저로 받았으면 `xattr -d com.apple.quarantine <ffmpeg 의 경로> <ffprobe 의 경로>` 를 한 번 돌린다. 이 빌드에는 서명이 없어, 그대로 두면 macOS 가 실행을 막는다.
 3. Python 은 `setup-python` 스킬, Node 는 `motion-graphic-setup` 스킬의 1절로 설치한다.
 4. "HyperFrames" 절로 간다.
 
@@ -83,7 +82,7 @@ HTML 화면을 쓸 때만 필요하다.
 2. `hyperframes browser ensure`. chrome-headless-shell 을 받는다.
 
 - 전역 설치는 PC 에 하나다. 다른 판이 이미 있으면 바꾼 뒤에는 `motion-graphic-make` 도 이 판을 쓴다고 알리고, 물은 뒤에만 바꾼다.
-- 전역 설치를 건드리지 않으려면 `npm i --prefix <폴더> --ignore-scripts hyperframes@0.8.216` 으로 따로 깔고, `EMG_HYPERFRAMES` 로 `<폴더>/node_modules/.bin/hyperframes`(Windows 는 `hyperframes.cmd`)를 가리킨다. 2번의 `browser ensure` 도 이 경로의 hyperframes 로 부른다.
+- 전역 설치를 건드리지 않으려면 `npm i --prefix <폴더> --ignore-scripts hyperframes@0.8.216` 으로 따로 깔고, `EMG_HYPERFRAMES` 로 `<폴더>/node_modules/.bin/hyperframes`(Windows 는 `hyperframes.cmd`)를 가리킨다.
 
 ## 파일을 옮겨 설치(인터넷 없는 PC)
 

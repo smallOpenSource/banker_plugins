@@ -2,7 +2,7 @@
   "name": "Muse",
   "rows": [
     {
-      "kind": "image", "model": "Muse Image 2", "input": ["text", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": ["1:4~4:1"], "pictures": 10, "sound": null, "plan": "Meta 가 한동안 무료로 주거나 요금을 받을 수 있음", "how": "붙일 그림을 번호 차례대로 붙이고 글을 보냄",
+      "kind": "image", "model": "Muse Image 2", "input": ["text", "reference"], "roles": null, "seconds": null, "only": null, "best": null, "ratios": ["1:4~4:1"], "pictures": 10, "sound": null, "plan": "무료로 쓸 수 있는 양과 요금은 Meta 가 정함", "how": "붙일 그림을 번호 차례대로 붙이고 글을 보냄",
       "proof": {
         "model": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-image", "quote": "generates and edits images from text and up to 10 input images", "checked": "2026-12-26"},
         "ratios": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-image", "quote": "any aspect ratio from 1:4 to 4:1", "checked": "2026-12-26"},
@@ -13,34 +13,34 @@
       "note": null
     },
     {
-      "kind": "video", "model": "Muse Video 2", "input": ["text", "reference"], "roles": ["start", "end", "person", "place", "prop"], "seconds": [4, 30], "only": null, "best": [10, 12], "ratios": ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], "pictures": 20, "sound": "소리가 함께 나옴", "plan": "Meta 가 한동안 무료로 주거나 요금을 받을 수 있음", "how": "붙일 그림을 번호 차례대로 붙임. 시작과 끝 그림도 함께 붙이고 역할은 글로 정함",
+      "kind": "video", "model": "Muse Video 2", "input": ["text", "reference"], "roles": ["start", "end", "person", "place", "prop"], "seconds": [4, 30], "only": null, "best": [4, 12], "ratios": ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], "pictures": 20, "sound": "소리가 함께 나옴", "plan": "무료로 쓸 수 있는 양과 요금은 Meta 가 정함", "how": "붙일 그림을 번호 차례대로 붙임. 시작과 끝 그림도 함께 붙이고 역할은 글로 정함",
       "proof": {
         "model": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Muse Video 2 generates video with audio from a text prompt and reference images, video and audio.", "checked": "2026-12-26"},
         "roles": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "a single product, character or scene photo can supply the first frame. / identify the last frame of the clip and how the action reaches it. / Assign a place image as the setting for its intended shots", "checked": "2026-12-26"},
         "seconds": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Each request makes one clip, from 4 to 30 seconds long, with sound", "checked": "2026-12-26"},
-        "best": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "About 10 seconds is the sweet spot for quality and prompt-following. / Up to ~12 s | Generate in one take. / ~13–20 s, no dialogue | Generate in one take.", "checked": "2026-12-26"},
+        "best": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "About 10 seconds is the sweet spot for quality and prompt-following. / Up to ~12 s | Generate in one take.", "checked": "2026-12-26"},
         "ratios": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "16:9 (the default), 9:16, 4:3, 3:4, 1:1 or 21:9", "checked": "2026-12-26"},
         "pictures": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Pass up to 20 images in `reference_images`.", "checked": "2026-12-26"},
         "sound": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Each request makes one clip, from 4 to 30 seconds long, with sound", "checked": "2026-12-26"},
         "plan": {"basis": "app", "source": "https://muse.ai/terms", "quote": "Meta는 제한된 기간 동안 Muse를 무료로 제공하거나, 때때로 무료 체험을 허용하거나, Muse 사용에 대해 요금을 청구할 수 있습니다.", "checked": "2026-12-26"},
         "how": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "Tags count from 1, in the order you attach each type of media, and are case-sensitive. / Say that the clip opens directly on it", "checked": "2026-12-26"}
       },
-      "note": "초당 24장으로 나옴. 약 10초가 가장 좋고, 약 12초까지와 대사 없는 약 20초까지는 한 번에 만들라고 안내함"
+      "note": "초당 24장으로 나옴"
     },
     {
-      "kind": "video", "model": "Muse Video 2", "input": ["start", "start-end"], "roles": ["start", "end"], "seconds": [4, 30], "only": null, "best": [10, 12], "ratios": ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], "pictures": 20, "sound": "소리가 함께 나옴", "plan": "Meta 가 한동안 무료로 주거나 요금을 받을 수 있음", "how": "붙일 그림을 번호 차례대로 붙임. 시작과 끝 그림도 함께 붙이고 역할은 글로 정함",
+      "kind": "video", "model": "Muse Video 2", "input": ["start", "start-end"], "roles": ["start", "end"], "seconds": [4, 30], "only": null, "best": [4, 12], "ratios": ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], "pictures": 20, "sound": "소리가 함께 나옴", "plan": "무료로 쓸 수 있는 양과 요금은 Meta 가 정함", "how": "붙일 그림을 번호 차례대로 붙임. 시작과 끝 그림도 함께 붙이고 역할은 글로 정함",
       "proof": {
         "model": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "a single product, character or scene photo can supply the first frame. / identify the last frame of the clip and how the action reaches it.", "checked": "2026-12-26"},
         "roles": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "a single product, character or scene photo can supply the first frame. / identify the last frame of the clip and how the action reaches it.", "checked": "2026-12-26"},
         "seconds": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Each request makes one clip, from 4 to 30 seconds long, with sound", "checked": "2026-12-26"},
-        "best": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "About 10 seconds is the sweet spot for quality and prompt-following. / Up to ~12 s | Generate in one take. / ~13–20 s, no dialogue | Generate in one take.", "checked": "2026-12-26"},
+        "best": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "About 10 seconds is the sweet spot for quality and prompt-following. / Up to ~12 s | Generate in one take.", "checked": "2026-12-26"},
         "ratios": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "16:9 (the default), 9:16, 4:3, 3:4, 1:1 or 21:9", "checked": "2026-12-26"},
         "pictures": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Pass up to 20 images in `reference_images`.", "checked": "2026-12-26"},
         "sound": {"basis": "api", "source": "https://dev.meta.ai/docs/muse-video", "quote": "Each request makes one clip, from 4 to 30 seconds long, with sound", "checked": "2026-12-26"},
         "plan": {"basis": "app", "source": "https://muse.ai/terms", "quote": "Meta는 제한된 기간 동안 Muse를 무료로 제공하거나, 때때로 무료 체험을 허용하거나, Muse 사용에 대해 요금을 청구할 수 있습니다.", "checked": "2026-12-26"},
         "how": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "Tags count from 1, in the order you attach each type of media, and are case-sensitive. / Say that the clip opens directly on it", "checked": "2026-12-26"}
       },
-      "note": "초당 24장으로 나옴. 약 10초가 가장 좋고, 약 12초까지와 대사 없는 약 20초까지는 한 번에 만들라고 안내함"
+      "note": "초당 24장으로 나옴"
     }
   ],
   "tag": {"value": "@Image{n}", "proof": {"basis": "api", "source": "https://dev.meta.ai/docs/skills/muse-video-2-guide.md", "quote": "Refer to each reference input by its tag / Tags count from 1, in the order you attach each type of media, and are case-sensitive.", "checked": "2026-12-26"}, "note": "붙인 차례대로 1부터 셈. 대소문자를 가림"},

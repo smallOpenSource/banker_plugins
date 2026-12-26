@@ -115,6 +115,12 @@ test('실행 코드에 fs.rmSync 와 fs.cpSync 가 없음', () => {
   for (const n of code) assert.doesNotMatch(fs.readFileSync(path.join(HERE, n), 'utf8'), /\b(rmSync|cpSync)\b/, n);
 });
 
+// Windows 의 Node 22.9.0 은 한글이 든 자리에서 여러 단계를 한 번에 만들면 말없이 죽음. common.mjs 의 makeDir 를 씀
+test('실행 코드가 폴더 여러 단계를 fs.mkdirSync 한 번으로 만들지 않음', () => {
+  const code = fs.readdirSync(HERE).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs'));
+  for (const n of code) assert.doesNotMatch(fs.readFileSync(path.join(HERE, n), 'utf8'), /mkdir(Sync)?\(.*recursive/, n);
+});
+
 test('문서가 말하는 부품 함수가 부품 파일에 있음', () => {
   const code = ['parts', 'people', 'pour'].map((n) => fs.readFileSync(path.join(HERE, 'kit', n + '.py'), 'utf8')).join('\n');
   const used = new Set();

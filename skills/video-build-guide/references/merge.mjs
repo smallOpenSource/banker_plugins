@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { filmKit, inside, real, removeFile, wrong } from './common.mjs';
+import { filmKit, inside, makeDir, real, removeFile, wrong } from './common.mjs';
 import { RATE, TAGS, part, prepared, soundEnd } from './edit.mjs';
 import { THREADS, alone, ff, inWork, input } from './ffmpeg.mjs';
 import { BRIEF, cutShort, faultNotes, inspectFinal, spans } from './inspect.mjs';
@@ -236,7 +236,7 @@ function placePair(film, info, to) {
 export function settle(film, info, out, next) {
   for (let to = out; ; to = next()) {
     const dir = path.dirname(to);
-    fs.mkdirSync(dir, { recursive: true });
+    makeDir(dir);
     // 정보 파일도 .mp4 로 둠. 남았을 때 치우기가 아는 꼴이고, 옆에 .json 이 없어 페이지가 완성본으로 보지 않음
     const beside = [film, info].map((from) => ({ from, at: path.join(dir, `.${randomUUID()}.mp4`) }));
     try {

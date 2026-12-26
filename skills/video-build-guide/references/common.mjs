@@ -173,9 +173,20 @@ export async function removeFolder(dir) {
 /** 이 사용자의 파일인가. Windows 에는 번호로 된 주인이 없고, 임시 폴더가 사용자마다 따로임. */
 export const isMine = (file) => !process.getuid || fs.lstatSync(file).uid === process.getuid();
 
+/** 폴더를 위에서부터 한 단계씩 만듦. 이미 있으면 그만. Windows 의 Node 22.9.0 은 한글이 든 자리(예: 영상)에서 recursive 로 여러 단계를 만들면 말없이 죽음. */
+export function makeDir(dir) {
+  try { fs.mkdirSync(dir); } catch (e) {
+    const up = path.dirname(dir);
+    if (e.code === 'ENOENT' && !fs.existsSync(up) && up !== dir) { makeDir(up); makeDir(dir); return; }
+    if (isFolder(dir)) return;
+    if (e.code === 'ENOENT' && fs.existsSync(up) && !isFolder(up)) e.code = 'ENOTDIR'; // Windows 는 파일 아래에 만들려 해도 ENOENT 를 냄
+    throw e;
+  }
+}
+
 /** 다 쓴 뒤에 이름을 바꿈. 쓰는 도중의 반쪽 파일을 다른 명령이나 서버가 읽지 않음. */
 export function writeWhole(file, data, mode = 0o666) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  makeDir(path.dirname(file));
   const part = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}-${Math.random().toString(36).slice(2)}`);
   try { fs.writeFileSync(part, data, { flag: 'wx', mode }); fs.renameSync(part, file); } catch (e) { removeFile(part); throw e; }
 }
