@@ -3,6 +3,8 @@ name: setup-lsp
 description: "언어별 LSP 서버(vtsls, basedpyright, bash, jdtls, spring)와 lsp-mcp 브리지를 설치하고 연동. 'setup-lsp'/'LSP 설치'/'언어 서버' 또는 `/banker:setup` 시 사용."
 ---
 
+Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+
 # setup-lsp: 언어별 LSP 서버 + lsp-mcp 브리지
 
 symbol/type/reference 기반 코드 탐색(grep 대체)을 위해 언어별 language server(TypeScript·Python·Bash·Java·Spring)와
@@ -204,7 +206,7 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 cd - >/dev/null
 ```
 > Spring JAR 자리는 판마다 다르다(2.5.0 은 `extension/language-server/`). 아래 '브리지 고침' 이 깔린 자리로 맞춘다. 깨졌으면 `cp config/default.toml.bak config/default.toml` 복구.
-> Windows: `Get-Content -Raw` 로 읽어 `-match '\[servers\.java\]'` guard 후 `[System.IO.File]::WriteAllText(path, text, [System.Text.UTF8Encoding]::new($false))` 로만 append(CP949/BOM 회피).
+> Windows: `Get-Content -Raw -Encoding UTF8` 로 읽어 `-match '\[servers\.java\]'` guard 후 `[System.IO.File]::WriteAllText(path, text, [System.Text.UTF8Encoding]::new($false))` 로만 append(CP949/BOM 회피).
 
 **브리지 고침** - 원본 브리지(커밋 `aaa98e7`, 2026-12-24 실측)는 이 스킬이 깐 서버와 맞지 않는다. 아래 블록이 표의 자리를 고친다. 두 번 돌려도 같다:
 
