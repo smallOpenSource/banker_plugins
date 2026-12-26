@@ -6,13 +6,19 @@
 - 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
   - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.
   - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
-  - `single-mockup` 으로 묶은 여러 쪽 파일도 다룬다. 0.35.0 까지의 `single-mockup` 으로 묶은 파일은 새 판으로 다시 묶어야 한다. Firefox 로 연 대조 화면과 `reviews.html` 은 첫 화면만 보이고, 쓸 브라우저(Chrome, Edge, Safari)를 알린다.
+  - `single-mockup` 으로 묶은 여러 쪽 파일도 다룬다. 0.35.0 까지의 `single-mockup` 으로 묶은 파일은 새 판으로 다시 묶어야 한다.
   - 압축한 프레임워크 묶음처럼 소스에서 문구를 고칠 수 없는 mock 은 첫 확인 전에 까닭을 알리고 멈춘다.
   - Node 22 이상과 Chromium 계열 브라우저가 필요하다. 한글 글꼴이 없으면 설치 명령을 알리고 멈춘다.
 - 새 스킬 `setup-persona-feedback`: `persona-feedback-ui` 가 쓸 합성 페르소나 데이터(NVIDIA Nemotron-Personas 의 국가판 등 공개 데이터셋)와 브라우저를 확인하고 기본 국가판을 저장한다. 설치하는 패키지와 토큰이 없다.
   - 네트워크 없이도 쓴다. 한국판에서 고른 3,000명(CC BY 4.0)이 스킬에 들어 있다. 다른 국가나 대상은 네트워크 되는 PC 에서 `export` 로 묶음을 만들어 `import` 한다.
   - 사내 미러는 `HF_ENDPOINT` 와 `PERSONA_SOURCE_ROWS_ENDPOINT` 로 지정한다. 한 번에 100 MB 까지 받고, 넘으면 같은 명령을 다시 실행해 이어받는다.
   - parquet 를 읽는 코드로 hyparquet 1.35.3(MIT)을 함께 넣었다.
+- `single-mockup`
+  - 만든 파일을 다른 페이지의 iframe `srcdoc` 에 넣어도 열린다. 0.35.0 으로 만든 여러 쪽 파일은 열리지 않을 수 있어 다시 빌드해야 한다. Firefox 는 첫 화면만 된다(아래 알려진 제한).
+  - `build-single.mjs --external keep-links`: 바깥 사이트로 가는 링크(`a`, `area` 의 `http`, `https`)를 지우지 않고 남긴다. 그림이나 CSS 의 바깥 주소는 그대로 종료 1 이다.
+  - `har-to-mock.mjs` 가 HAR 을 여러 개 받아 시간순으로 합친다. 개발자 도구는 페이지를 옮기면 앞 응답의 본문을 잃으므로, 옮기기 전마다 저장한 파일을 함께 준다.
+  - 녹화에서 빠진 것(잃은 본문, 지워진 기록, 열지 않은 페이지, 실시간 연결)을 알린다.
+  - 번들러마다 단일 청크로 다시 빌드하는 방법을 실제 빌드로 확인해 적었다: Vite 6, 8, webpack 4, 5, Create React App 3~5, Vue CLI 4, 5, Angular 15~22. 확인한 판은 `references/bundlers.md` 2절에 있다. webpack 의 script 청크는 여럿이어도 묶는다.
 - `/banker:setup`: 고르는 목록에 `setup-persona-feedback` 과 빠져 있던 `vertical-pptx-setup` 을 더하고, 의존성 라이브러리 묶음을 둘(브라우저와 문서와 페르소나, 영상)로 나눴다. `setup-persona-feedback` 을 고르면 `setup-playwright` 는 Chrome, Edge, Chromium 이 모두 없을 때만 먼저 실행한다.
 - `setup-hud`: ultracode 가 켜져 있으면 상태표시줄의 강도 뒤에 `/U` 를 붙인다(`Op5.6/high/U`). `U` 의 색은 Claude Code 의 ultracode 색이다. 켜짐은 대화 기록에 남은 표지로 정하므로, 한계는 스킬 문서의 "표시 형식" 에 적었다.
 - `3d-intro-build`: `verify-intro.mjs` 가 `--browser chromium|firefox|webkit` 을 받는다. Firefox 157.0(macOS, Windows)과 WebKit 27.2(macOS)에서 스크롤 영상, 이음매, 입력을 실제로 쟀다. 터치 화면 크기는 chromium 으로만 잰다.
@@ -29,13 +35,21 @@
   - 이미 설치한 상태표시줄은 그대로 동작한다.
   - `banker setup --codex` 는 옛 이름의 폴더를 지우고 `이름 바뀜:` 으로 알린다. Codex 의 `[[skills.config]]` 로 옛 이름을 꺼 두었으면 새 이름으로 다시 적어야 한다.
   - 바뀐 스킬 알림은 옛 이름을 쓰던 사용자에게도 나온다.
-- Codex: 훅이 실행하는 파일이 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `8be7adcb8980` 에서 `79b5c4d7f868` 로 바뀌었다.
+- Codex: 훅이 실행하는 파일이 바뀌어 banker 훅의 신뢰를 한 번 다시 묻는다(`/hooks`). 신뢰하기 전에는 훅이 돌지 않는다. `banker-hooks-rev` 는 `8be7adcb8980` 에서 `6958d8084169` 로 바뀌었다.
 - `setup-hud`: Claude Code 새 판 안내(`claude2.1.354→2.1.358`)와 OMC 갱신 안내를 상태표시줄에 보이지 않는다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
+- `single-mockup`
+  - `har-to-mock.mjs` 는 페이지를 옮기며 잃은 본문을 다른 녹화로 메울 수 없으면 응답 표를 쓰지 않고 종료 1 로 끝난다. **전에는 종료 0 이었다.** 그 요청이 없어도 되면 `--allow-lost` 를 준다.
+  - `--api api` 는 `/api` 와 그 아래 경로에만 맞는다. 전에는 `/apiary.js` 에도 맞았다.
+  - 브라우저 검사가 대상마다 빈 저장소의 첫 방문을 본 뒤, 저장된 값을 이어 쓰며 두 바퀴 더 연다. 앞 페이지가 남긴 값이 있어야 그려지는 화면도 원본과 견준다. 그만큼 오래 걸린다(8쪽 사이트의 원본 비교가 72초에서 112초).
+  - 확인한 브라우저를 넓혔다. 모든 검사는 Chromium 156 으로 돌렸다. Chromium 102 와 109, Firefox 157, WebKit 27.2, Safari 27.0 에서는 `file://` 로 연 첫 화면, 링크, form 제출, 뒤로 가기, 새로 고침을 봤다. 이보다 옛 판과 휴대 기기는 지원 목록에 없다.
+  - 실제 서비스 5개의 HAR 로 확인했다. 4개는 원본과 같은 글이 나왔고, 그 가운데 1개는 실시간 연결(SSE)로 진행하는 단계가 멈춘다. 1개는 여러 청크 빌드라 묶지 못했다.
 - `motion-graphic-setup`: 시스템에 ffmpeg 를 설치할 수 없을 때의 npm 폴백이 `@ffprobe-installer/ffprobe` 도 받는다. **새로 받는 꾸러미다.** 지금까지는 `ffmpeg-static` 만 받았는데 거기에는 ffprobe 가 없어 hyperframes 의 `render` 가 `FFprobe not found` 로 끝났다. 둘 다 현재 프로젝트의 `node_modules` 에만 받고, `--no-save` 라 `package.json` 은 바뀌지 않는다.
   - 실행 파일은 hyperframes 가 실제로 읽는 `HYPERFRAMES_FFMPEG_PATH`, `HYPERFRAMES_FFPROBE_PATH` 로 준다. 전에 안내한 `FFMPEG_PATH` 는 hyperframes 가 읽지 않는다.
 - `motion-graphic-setup`, `motion-graphic-make`: Windows 에서는 `chrome-headless-shell` 을 먼저 마련하고 전체판 Chrome 을 주지 않게 안내한다. 전체판 Chrome 은 새 프로필로 뜰 때마다 Windows 로그온 실패를 남겨 계정이 잠길 수 있다.
 - `setup-lsp`: 받는 판을 Java 21 에서 뜨는 것으로 고정했다(jdtls 1.61.0 은 sha256 확인, Spring Boot Language Server 2.5.0). 최신판은 Java 25 가 있어야 뜬다. 확인 단계는 서버에서 실제로 답을 받는다.
-- `setup-playwright`: 확인 명령이 브라우저를 실제로 띄워 화면을 찍는다. RHEL 8 계열의 설치 명령에 한글 글꼴(`google-noto-sans-cjk-ttc-fonts`)을 더했다.
+- `setup-playwright`: 확인 명령이 브라우저를 실제로 띄워 화면을 찍고, 한글 글꼴이 있는지 본다. RHEL 8 계열의 설치 명령에 한글 글꼴(`google-noto-sans-cjk-ttc-fonts`)을 더했다.
+- `motion-graphic-setup`: Linux 의 브라우저 라이브러리, `fontconfig`, 한글 글꼴을 설치하는 줄과 글꼴 확인을 더했다. 글꼴이 없으면 오류 없이 글자가 빠진 그림이 나온다. `3d-intro-build`, `ultra-chain`, `motion-graphic-make`, `presentation-graphic-gen`, README 의 Chromium 안내에도 이것을 먼저 설치하라고 적었다.
+- `presentation-graphic-gen` 문서: 막대그래프의 막대는 높이를 21px 이상으로 하라고 적었다. 글 바로 아래의 더 얇은 막대는 `decorations` 게이트가 밑줄로 읽는다.
 - `pdf-vision-extract`: 그림 크기를 긴 변 2400px 하나로 고정하지 않고 쪽 모양과 모델의 한도(긴 변 2576px, 4784 토큰)에 맞춰 정한다. A4 와 4:3 쪽의 그림이 한도를 넘어 다시 줄여지던 것이 없어진다.
 - `rfp-author`: 배점표를 발주 방식으로 하나만 고르게 했다. 직발주(기본 모드)는 기술 40, 보안 30, 일정과 관리와 인력 20, 가격 10 이고, 공공 입찰은 기술 80, 가격 20 이다. 전에는 문서마다 다른 배점을 기본으로 적었다.
 - `tune-tmux`: Windows psmux 의 안내를 실측에 맞췄다. 드래그 복사, 휠 스크롤, 전체 화면 앱의 PageUp/PageDown 은 psmux 기본값으로 된다(psmux 3.3.8, 콘솔 입력으로 보낸 마우스로 확인). 물리 마우스와 Windows Terminal 에서의 드래그 복사는 확인하지 못했다.
@@ -51,8 +65,18 @@
 
 ### Fixed
 - `setup-hud`: 상태표시줄의 계정이 지금 로그인한 계정이 아니라 `.claude.json` 에 먼저 적힌 예전 계정으로 나오던 것. 이제 `oauthAccount` 의 이메일만 쓰고, 모르면 비운다. 이미 설치한 래퍼에는 `setup-hud` 를 다시 실행하면 적용된다.
-- Windows 에서 계정 이름이나 폴더 이름에 한글처럼 영문이 아닌 글자가 있으면 `banker setup --codex`, `banker uninstall` 과 여러 스킬이 오류 글 없이 도중에 끝나던 것. `banker setup --codex` 는 스킬을 하나도 설치하지 못했다. Node 23, 24.0~24.13.0, 25.0~25.3 의 결함이고, 이제 그 판에서도 끝까지 돈다.
+- Windows 에서 계정 이름이나 폴더 이름에 한글처럼 영문이 아닌 글자가 있으면 `banker setup --codex`, `banker uninstall` 과 여러 스킬이 오류 글 없이 도중에 끝나던 것. `banker setup --codex` 는 스킬을 하나도 설치하지 못했다. Node 23, 24.0~24.13.0, 25.0~25.3 이 파일을 지울 때 죽는 결함이고, 이제 그 호출을 쓰지 않는다. Node 23.11.1 과 25.2.1 로 한글 홈에서 `banker` 명령과 스킬 명령 일부가 끝까지 도는 것을 확인했다. 22 와 23 의 일부 판은 다른 결함으로 여전히 죽는다(아래 알려진 제한).
+  - `single-mockup` 의 `bundlers.md` 에 있는 `build-pages.mjs` 예시도 고쳤다. 이미 복사해 쓴 것은 새 예시로 바꿔야 한다.
   - 이미 설치한 상태표시줄에는 `payload-mon on` 을 다시 실행하면 적용된다. `init-dir` 로 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
+- 계정 이름이 한글인 Windows 의 그 밖의 결함
+  - Codex 플러그인 훅: PATH 의 node 가 `.cmd` shim(mise 의 파일 방식 등)이면 세션 시작 알림과 ralph 이어가기 훅이 돌지 않던 것. 훅을 건너뛴 까닭에 적힌 한글 경로가 깨지던 것도 고쳤다.
+  - `motion-sites`: 설치된 Chromium 을 없다고 보아 첫 실행 구성이 끝나지 않던 것.
+  - `init-dir`: 서비스 명령에 한글이 있으면, 감독 프로세스가 죽은 뒤 `status` 가 자식을 없다고 알리고 `stop` 이 자식을 남기던 것. 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
+- `single-mockup`
+  - 다시 빌드할 사본을 만들 때 원본 프로젝트의 `node_modules` 안에 빌드 캐시가 써지고, 소스 안의 링크를 거쳐 원본에 파일이 써질 수 있던 것. 이제 사본에만 쓴다. 패키지 폴더 안에 쓰는 빌드(Angular 15 이하 등)는 사본을 `copy` 로 만든다.
+  - `file://` 에서 페이지를 옮기거나 새로 고치면 Chromium 이 저장된 값을 가끔 빈 채로 주어 로그인 등이 풀리던 것.
+  - 앱이 `fetch` 로 읽는 HTML 조각, XHR 의 문서 응답(`responseXML`), CSS `image-set()` 의 따옴표 주소, 녹화한 상태 글이 원본과 다르던 것.
+  - 검사를 Ctrl-C 나 중지 신호로 끊으면 브라우저와 임시 폴더가 남던 것.
 - `setup-hud`: 설치하는 동안 다른 프로그램이 `settings.json` 에 쓴 변경을 잃던 것. 이제 `statusLine` 만 바꾼다. 그사이 파일이 깨졌거나 없어졌거나 비었으면 쓰지 않고 까닭을 알린 뒤 종료 2 로 끝난다.
 - `banker setup`: GitHub 별을 누르는 동안 Ctrl-C 를 누르면 텔레메트리 고지와 `done.` 없이 끝나던 것. 이제 `Ctrl-C 로 멈춤` 을 알리고 나머지를 마친다. Windows 에서도 바로 멈춘다.
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
@@ -63,6 +87,8 @@
   - Linux 에서 임시 폴더 경로가 길거나 `~/.config` 에 쓸 수 없으면 Chrome 이 죽던 것.
   - macOS 에서 Chrome 을 닫을 때마다 약 10초 기다리던 것.
   - 색표를 쓰는 PNG(graphviz 등이 만드는 것)를 읽지 못하던 것.
+  - 바쁜 PC 에서 브라우저가 30초 안에 답하지 않으면 게이트 전체가 종료 2 로 끝나던 것. 이제 240초까지 기다리고, 더 기다리는 동안 30초마다 어느 명령이 늦는지 stderr 에 `cdp: no reply` 줄로 알린다.
+  - 바쁜 PC 에서 덜 그려진 화면이 찍혀 `continuity` 게이트가 멀쩡한 단계를 FAIL 로 내던 것. 이제 두 화면이 다르면 같은 화면이 다섯 장 이어질 때까지 다시 찍어 비교하고, 같아진 단계는 `taken again, painted late: <id>` 로 적는다. CSS `animation`, `transition`, SVG `<animate>` 처럼 제 시계로 움직이는 것이 보이는 장면에 있으면 다시 찍지 않고 FAIL 로 내며 그 이름을 적는다.
   - Node 16 같은 옛 판에서 알 수 없는 오류로 끝나던 것. 이제 문서에 적힌 최저 판인 Node 22 보다 낮으면 필요한 판을 알리고 종료 2 로 끝난다. **지금까지 돌던 Node 20 도 막힌다.**
 - `3d-intro-build`: 클립을 만드는 동안 고친 `intro.json` 을 덮어쓰던 것. 이제 클립 항목만 채우고, 장면 구성이 바뀌었으면 옆에 `intro.clips-<시각>.json` 으로 저장하고 알린다.
 - `3d-intro-setup`: Windows 에서 어댑터를 불러오지 못하던 것과 프리플라이트가 비정상 종료하던 것. 이미지 배포 확인의 설명도 바로잡았다.
@@ -70,9 +96,16 @@
   - 컨테이너를 쓰지 않는 실행(`--os none`)과 브라우저만 받는 `setup` 이 docker, podman 을 기다리던 것.
   - 시간 초과나 중단으로 끝나면 브라우저 프로필 폴더가 남던 것.
 - `3d-intro-build`, `build-testbox`, `ultra-chain`: Windows 에서 전역 Playwright 를 찾을 때 홈 폴더에 있는 `npm.cmd` 를 먼저 실행하던 것.
+- `single-mockup`, `3d-intro-build`, `ultra-chain`, `build-testbox`: playwright 가 요구하는 판보다 낮은 Node 로 돌리면 보고 없이 종료 1 로 끝나던 것(playwright 1.64 는 Node 20 이상). 이제 필요한 판과 playwright 의 자리를 알린다. `single-mockup` 은 정적 검사를, `build-testbox` 는 브라우저를 뺀 나머지 칸을 마치고 보고서를 낸다.
+- `ultra-chain`: Chromium 이 시스템 라이브러리가 없어 뜨지 않을 때 없는 라이브러리의 이름을 보이지 않던 것.
 - `3d-intro-build`, `3d-intro-setup`, `build-testbox`: Node 18 미만에서 `fetch` 가 없는 것을 네트워크 문제로 알리던 것. 이제 필요한 판을 알린다.
 - `init-dir`: 느린 PC 에서 늦게 뜨는 서비스를 `start` 가 "멈춤" 으로 잘못 알리던 것. 이미 만든 프로젝트는 `scripts/lib/service.mjs` 를 새 틀로 바꿔야 적용된다.
 - `setup-lsp`: 표시 파일이 하나만 있는 프로젝트의 언어를 놓치던 것과 `jdtls --version` 확인이 끝나지 않던 것.
+- Rocky 8 의 설치 명령
+  - `setup-python`: 없는 dnf 모듈(`python311`)을 불러 실패하던 것. 이제 `python3.11` 과 `python3.11-pip` 을 설치한다.
+  - `motion-graphic-setup`: Node 22 를 설치해도 npm 이 없던 것.
+  - `motion-graphic-setup`, `3d-intro-setup`: ffmpeg 설치가 `libSDL2` 를 찾지 못해 실패하던 것. `powertools` 저장소(Rocky 9 는 `crb`)를 먼저 켠다.
+  - `motion-sites`, `setup-playwright`: `apt-get` 만 부르는 `playwright install-deps` 와 `--with-deps` 를 Rocky, RHEL 에도 안내하던 것. 이제 dnf 줄을 안내한다.
 - `setup-pwsh`: Windows PowerShell 5.1 에서 돌리면 pwsh 7 이 읽지 않는 프로필에 쓰고, 읽히지 않아도 `profile-load-ok` 라고 하던 것.
 - `rfp-author` 의 `md2docx.py`
   - `-` 만 있는 표 행과 빈 첫 칸을 버리고, 칸 안의 `\|` 를 칸 구분으로 자르던 것.
@@ -90,6 +123,14 @@
 - `lineage`: 펼침 화살표가 글자와 겹치던 것과 말풍선의 여백이 들쭉날쭉하던 것.
 - `progress-mon`, Codex `teamwork`: Node 16.7 에 없는 함수(`Object.hasOwn`, `findLastIndex`)를 불러 오류로 끝나던 것.
 - 문서: `make-notion-guide` 의 없는 파일 참조, `refresh-readme` 예시의 틀린 수, `audit-security` 와 `/banker:front-qa` 의 한자 약자, README 와 `/banker:setup` 의 `setup-node`, `setup-stitch`, `setup-sandbox`, `ultra-init` 설명과 `visual-ralph` 의 OMC 요구사항.
+
+### 알려진 제한
+- Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
+  - 22.3.0, 22.4.1, 22.5.1, 22.6.0, 22.9.0, 22.10.0, 22.12.0, 22.13.1, 23.6.1: 한글 경로의 `.js` 를 시작하거나 불러올 때 죽는다. `banker` 명령은 아무 글도 없이 끝난다. 훅은 시작된다(22.3.0, 22.9.0, 22.12.0, 22.13.1, 23.6.1 에서 확인).
+  - 22.5.1, 22.6.0, 22.9.0: 폴더를 두 단계 이상 한 번에 만들 때도 죽어, 스킬 명령도 도중에 끝날 수 있다. 22.6.0 과 22.9.0 은 폴더를 복사할 때도 죽는다.
+  - 20.20.2, 22.2.0, 22.14.0, 24.19.0, 25.9.0 에서는 이 결함이 나오지 않았다. 22 를 쓰면 22.14 이상으로 올린다.
+- `persona-feedback-ui`: `single-mockup` 으로 묶은 여러 쪽 파일은 Firefox 로 연 `mirror.html` 과 `reviews.html` 에서 쪽을 옮길 수 없다. 첫 화면만 보이고, 쓸 브라우저(Chrome, Edge, Safari)를 알린다. `mock.html` 과 `modify.html` 을 직접 열면 Firefox 에서도 옮길 수 있다.
+- `single-mockup`: 만든 파일을 다른 페이지의 `srcdoc` 에 넣으면 Firefox 에서는 쪽을 옮길 수 없다. 파일을 직접 열거나 iframe 의 `src` 로 부른다. 실시간 연결(SSE, WebSocket)로 진행하는 화면은 처음 상태에 멈춘다.
 
 ## [0.35.0] - 2026-12-24
 
