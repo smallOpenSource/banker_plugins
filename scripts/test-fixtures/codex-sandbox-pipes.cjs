@@ -1,7 +1,7 @@
 // What the Codex Linux sandbox does to the pipes Node makes for a child, as a --require of the program under test
 // (measured with codex 0.179.0 on Node 20 and 24): with a stdin pipe a child started synchronously runs without its input
 // and the call reports EPERM, and what a node program (npm too) writes to a pipe is lost, started either way. Each start
-// is noted in SANDBOX_PIPES_LOG as one JSON line { file, stdin }.
+// is noted in SANDBOX_PIPES_LOG as one JSON line { file, stdin }. SANDBOX_PIPES_TIMEOUT shortens a time limit.
 const cp = require("node:child_process");
 const { appendFileSync } = require("node:fs");
 const { basename } = require("node:path");
@@ -22,6 +22,7 @@ function spawnSync(file, args, options) {
   const { input, ...rest } = opts;
   const [stdin, stdout, stderr] = kinds(opts.stdio);
   note(file, stdin);
+  if (rest.timeout && process.env.SANDBOX_PIPES_TIMEOUT) rest.timeout = Number(process.env.SANDBOX_PIPES_TIMEOUT);
   const r = start(file, argv, rest);
   const none = opts.encoding && opts.encoding !== "buffer" ? "" : Buffer.alloc(0);
   if (nodeProgram(file) && stdout === "pipe") r.stdout = none;

@@ -4,7 +4,7 @@
 // Run: node --test scripts/codex-sandbox-pipes.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -29,7 +29,8 @@ function place(name, programs = {}) {
   for (const [n, body] of Object.entries(programs)) put(join(dir, "bin", n), `#!/bin/sh\n${body}\n`, 0o755);
   return dir;
 }
-// Runs node as in the sandbox: { r, out (its last stdout line as JSON, if it is), starts }. No start may have a stdin pipe.
+// Runs node as in the sandbox: { r, out (its last stdout line as JSON, if it is), starts }. No start may have a stdin pipe,
+// but for the question spawn-piped.mjs asks with /bin/sh.
 function sandboxed(dir, args, env = {}, cwd = dir) {
   const log = join(dir, "starts.log");
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|OMC_|NODE_OPTIONS$)/i.test(k)));
@@ -39,7 +40,7 @@ function sandboxed(dir, args, env = {}, cwd = dir) {
   });
   const starts = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
   assert.ok(starts.length > 0, `nothing was started: ${r.stdout}${r.stderr}`);
-  assert.deepEqual(starts.filter((s) => s.stdin === "pipe"), []);
+  assert.deepEqual(starts.filter((s) => s.stdin === "pipe" && s.file !== "/bin/sh"), []);
   return { r, starts };
 }
 // The value of an expression over a shipped module (m), read from a file: stdout stays the tool's.
@@ -179,6 +180,30 @@ test("omc-patch: a patched file that parses is kept, by both patches that check 
   assert.match(readFileSync(join(root, "dist", "hooks", "ralph", "progress.js"), "utf8"), /progress\.md/, `${drm.stdout}${drm.stderr}`);
 });
 
+test("a failed ffmpeg is told by its exit code and its own words: 3d-intro-build", { skip }, () => {
+  const dir = place("ffmpeg", { ffmpeg: 'echo "Unknown encoder" >&2; exit 1' });
+  const ffmpeg = join(dir, "bin", "ffmpeg");
+  const why = (file, call) => evaluated(dir, `skills/3d-intro-build/references/${file}.mjs`, `${call}.then(() => "made", (e) => e.message)`, { FFMPEG_PATH: ffmpeg }).value;
+  assert.match(why("azure-adapter", `m.extractLastFrame("in.mp4", ${JSON.stringify(join(dir, "out.png"))})`), /exit 1: Unknown encoder/);
+  assert.match(why("video-pool", "m.frameDataUri(Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex'))"), /stripAlpha failed: Unknown encoder/);
+});
+
+test("an npm that does not answer is ended at the time limit: build-testbox, single-mockup", { skip }, () => {
+  const ended = (name, file, expression) => {
+    const dir = place(name, { npm: `echo $$ > "${join(base, name, "pid")}"; exec sleep 60` });
+    assert.ok(!evaluated(dir, file, expression, { SANDBOX_PIPES_TIMEOUT: "1000" }).value);
+    const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
+    for (let i = 0; i < 50; i += 1) {
+      try { process.kill(pid, 0); } catch { return true; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+    process.kill(pid, "SIGKILL");
+    return false;
+  };
+  assert.ok(ended("npm-stuck-testbox", "skills/build-testbox/scripts/detect.mjs", "m.locatePlaywright(false, process.cwd(), null, {}).info?.from"));
+  assert.ok(ended("npm-stuck-mockup", "skills/single-mockup/references/check-single.mjs", "m.npmGlobalRoot()"));
+});
+
 // The ones below read the output while the program runs, over kernel pipes (spawn-piped.mjs) that only Linux needs.
 const linuxOnly = process.platform !== "linux" && "kernel pipes are made for the Linux sandbox only";
 // A node program that writes to both, and has another node program write to them too.
@@ -239,4 +264,57 @@ test("init-dir's service supervisor logs what the service prints", { skip: linux
   assert.equal(r.status, 3, `${r.stdout}${r.stderr}`);
   assert.equal(readFileSync(join(dir, "logs", "app.out.log"), "utf8"), "said\nbelow said\n");
   assert.equal(readFileSync(join(dir, "logs", "app.err.log"), "utf8"), "warned\nbelow warned\n");
+});
+
+// Where no folder takes a kernel pipe, or there is no mkfifo, the output of a node program is lost: it is said, and is no evidence.
+const NO_MKFIFO = { mkfifo: "exit 1" };
+const MISSING = /출력이 빠질 수 있음/;
+
+test("make-evidence: with no temporary folder the log's own folder serves", { skip: linuxOnly }, () => {
+  const dir = place("evidence-no-tmp");
+  const log = join(dir, "logs", "run.log");
+  const argv = [process.execPath, put(join(dir, "talker.cjs"), TALKER), "deep"];
+  const { value } = evaluated(dir, "skills/make-evidence/scripts/me-run.mjs", `m.runLogged(${JSON.stringify({ log, argv, cwd: "/" })})`, { TMPDIR: join(dir, "none") });
+  assert.deepEqual([value.code, value.exit, readdirSync(join(dir, "logs"))], [3, "3", ["run.log"]]);
+  assert.match(readFileSync(log, "utf8"), /^said$[^]*^below said$/m);
+});
+
+test("make-evidence: a log that may miss output fails, is refused as evidence, and judges no bug", { skip: linuxOnly }, () => {
+  const dir = place("evidence-lost", NO_MKFIFO);
+  const top = repo(dir);
+  const logs = join(top, "docs", "evidence", "logs");
+  const tool = join(ROOT, "skills", "make-evidence", "scripts", "evidence.mjs");
+  const { r } = sandboxed(dir, [tool, "run", "--log", join(logs, "a.log"), "--", process.execPath, "-e", "console.log('x')"], {}, top);
+  assert.equal(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, MISSING);
+  assert.match(readFileSync(join(logs, "a.log"), "utf8"), /^# output-may-be-lost=yes .*종료 코드 0$[^]*^exit=unverified\(output\)$[^]*^METRIC run\.exit=unverified\(output\)$/m);
+  put(join(top, "docs", "evidence", "report.md"), "- `run.exit=unverified(output)` logs/a.log\n");
+  const check = sandboxed(dir, [tool, "check"], {}, top).r;
+  assert.equal(check.status, 1, `${check.stdout}${check.stderr}`);
+  assert.match(`${check.stdout}${check.stderr}`, /출력이 빠졌을 수 있는 로그/);
+  const commit = spawnSync("git", ["-C", top, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "a", "--allow-empty"], { stdio: "ignore" });
+  assert.equal(commit.status, 0);
+  const bug = `m.runBug({ wt: m.addWorktree(${JSON.stringify(top)}, []), name: "baseline", argv: [process.execPath, "-e", "1"] }).then(() => "judged", (e) => e.message)`;
+  assert.match(evaluated(dir, "skills/make-evidence/scripts/me-oracle.mjs", bug, {}, top).value, /판정하지 않음/);
+});
+
+test("persona-feedback-ui, build-testbox and init-dir say that output may be missing", { skip: linuxOnly }, () => {
+  const dir = place("lost", NO_MKFIFO);
+  const script = JSON.stringify(put(join(dir, "talker.cjs"), TALKER));
+  assert.match(evaluated(dir, "skills/persona-feedback-ui/scripts/lib/find-setup.mjs", `(async () => {
+    let err = "";
+    await m.runSetup([], { stdout: { write() {} }, stderr: { write(s) { err += s; } }, script: ${script} });
+    return err;
+  })()`).value, MISSING);
+  const box = evaluated(dir, "skills/build-testbox/scripts/proc.mjs", `m.runProc(process.execPath, [${script}])`);
+  assert.match(box.value.out, MISSING);
+  assert.match(box.stderr, MISSING);
+  for (const folder of ["tests", "scripts"]) cpSync(join(ROOT, "skills", "init-dir", "templates", folder), join(dir, folder), { recursive: true, filter: () => true });
+  const command = `${process.execPath} ${join(dir, "talker.cjs")}`;
+  put(join(dir, "tests", "tests.conf"), `unit=${command}\n`);
+  put(join(dir, "scripts", "service.conf"), `name=app\ncommand=${command}\n`);
+  mkdirSync(join(dir, "logs"));
+  assert.match(sandboxed(dir, [join(dir, "tests", "run.mjs")]).r.stdout, MISSING);
+  sandboxed(dir, [join(dir, "scripts", "lib", "service.mjs"), "__supervise"]);
+  assert.match(readFileSync(join(dir, "logs", "app.err.log"), "utf8"), MISSING);
 });

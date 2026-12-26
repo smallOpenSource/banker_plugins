@@ -254,27 +254,47 @@ function stdioOf(args, before) {
 // The asynchronous starts a file takes from child_process under their own names, or calls as cp.spawn and the like.
 const ASYNC = ["spawn", "fork", "execFile", "exec"];
 const TAKES_ASYNC = /(?:import\s*\{([^}]*)\}\s*from|const\s*\{([^}]*)\}\s*=\s*(?:await\s+import|require)\()\s*["'](?:node:)?child_process["']/g;
+const TAKES_WHOLE = /(?:import\s+(?:\*\s*as\s+)?(\w+)\s+from\s*|const\s+(\w+)\s*=\s*require\()["'](?:node:)?child_process["']/g;
 function asyncStarts(code) {
   const taken = [...code.matchAll(TAKES_ASYNC)].flatMap((m) => (m[1] ?? m[2]).split(",").map((s) => s.trim()));
   const names = ASYNC.filter((n) => taken.includes(n));
   const hits = taken.filter((n) => /^(?:spawn|fork|execFile|exec)(?:\s+as\b|\s*:)/.test(n)).map((n) => `${n}: async`);
   const rest = code.replace(TAKES_ASYNC, "");
   if (names.length) hits.push(...(rest.match(new RegExp(`(?<![\\w."'\`/-])(?:${names.join("|")})\\b(?!\\s*[(:\\-])`, "g")) ?? []).map((n) => `${n} as a value: async`));
-  const call = new RegExp(`(?:\\.(spawn|fork|execFile)${names.length ? `|(?<![\\w.])(${names.join("|")})` : ""})\\s*\\(`, "g");
+  const whole = [...code.matchAll(TAKES_WHOLE)].map((m) => m[1] ?? m[2]); // cp of cp.exec, which must not be a RegExp's
+  const call = new RegExp(`(?:\\.(spawn|fork|execFile)${whole.length ? `|\\b(?:${whole.join("|")})\\.(exec)` : ""}${names.length ? `|(?<![\\w.])(${names.join("|")})` : ""})\\s*\\(`, "g");
   for (const m of rest.matchAll(call)) {
     const args = rawArgs(rest.slice(m.index + m[0].length));
-    if (nodePipes(m[1] ?? m[2], stdioOf(args, rest.slice(0, m.index)), args)) hits.push(`${args[0].split("\n")[0].slice(0, 60)}: async`);
+    const before = rest.slice(0, m.index);
+    if (nodePipes(m.slice(1).find(Boolean), stdioOf(args, before), args, before)) hits.push(`${args[0].split("\n")[0].slice(0, 60)}: async`);
   }
   return hits;
 }
-// Whether stdin, stdout or stderr is a pipe Node makes. execFile and exec have no other way; fork takes this one's unless told.
-function nodePipes(name, stdio, args) {
+// What a name was last given above the call, else null (a parameter, say).
+function valueOf(name, before) {
+  const made = [...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=\\s*`, "g"))].pop();
+  return made ? rawArgs(`${before.slice(made.index + made[0].length).split(";")[0]},`)[0] ?? null : null;
+}
+const NAME = /^[A-Za-z_]\w*$/;
+// Which of stdin, stdout and stderr are pipes Node makes: all with no stdio written, or one that comes from elsewhere.
+function pipesOf(stdio, before) {
+  const text = stdio === null ? null : rawArgs(`${stdio},`)[0];
+  const value = text && NAME.test(text) ? valueOf(text, before) : text;
+  if (value === null || value === undefined) return [true, true, true];
+  if (NAME.test(value) && value !== text) return pipesOf(value, before);
+  if (!value.startsWith("[")) return Array(3).fill(/["'`]pipe/.test(value));
+  const given = rawArgs(value.slice(1));
+  const spread = given.some((v) => v.startsWith("..."));
+  return [0, 1, 2].map((i) => (given[i] === undefined ? !spread : /["'`]pipe/.test(given[i])));
+}
+// execFile and exec have no other way than pipes; fork's child takes this program's output unless told.
+function nodePipes(name, stdio, args, before) {
   if (name === "execFile" || name === "exec") return true;
   if (name === "fork" && stdio === null) return /\bsilent\s*:\s*true/.test(args.join(", "));
-  if (stdio === null) return true;
-  return (stdio.startsWith("[") ? rawArgs(stdio.slice(1)).slice(0, 3) : [stdio]).some((s) => /^["'`]pipe/.test(s));
+  return pipesOf(stdio, before).includes(true);
 }
-const NODE_PROGRAM = /^(?:process\.execPath|node|realOr\(process\.execPath\)|["'`]npm\b.*)$/;
+const NODE_PROGRAM = /^(?:process\.execPath|process\.argv\[0\]|process\.argv0|node|realOr\(process\.execPath\)|["'`](?:node|npm|npx)(?![\w-]).*)$/;
+const runsNode = (program, before) => NODE_PROGRAM.test(program) || (NAME.test(program) && NODE_PROGRAM.test(valueOf(program, before) ?? ""));
 // Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped) for a sync
 // one, "<program>: async".
 function pipedStarts(text) {
@@ -284,10 +304,11 @@ function pipedStarts(text) {
   hits.push(...asyncStarts(code));
   for (const m of code.matchAll(/\b(?:spawnSync|execFileSync|execSync)\s*\(/g)) {
     const args = rawArgs(code.slice(m.index + m[0].length));
-    const stdio = stdioOf(args, code.slice(0, m.index));
+    const before = code.slice(0, m.index);
+    const [stdin, stdout, stderr] = pipesOf(stdioOf(args, before), before);
     const program = args[0].split("\n")[0].slice(0, 60);
-    if (stdio === null || /^(?:\[\s*)?["'`]pipe/.test(stdio)) hits.push(`${program}: stdin`);
-    if (NODE_PROGRAM.test(program) && (stdio === null || /^(?:["'`]pipe|\[[^,]*,\s*["'`]pipe)/.test(stdio))) hits.push(`${program}: output`);
+    if (stdin) hits.push(`${program}: stdin`);
+    if ((stdout || stderr) && runsNode(program, before)) hits.push(`${program}: output`);
   }
   return hits;
 }
@@ -331,12 +352,8 @@ const PIPED_FOR = [
   ]],
   ["no node program, takes no input, and only its exit status and what it printed count, never r.error", [
     "bin/banker.js: spawnSync as a value: stdin", // gh takes no stdin; codex --version
-    "codex/skills/progress/scripts/progress.mjs: 'tmux': stdin",
-    "codex/skills/teamwork/scripts/teamwork.mjs: bin: stdin",
-    ...["build", "setup"].flatMap((s) => ["azure-adapter", "video-pool"].map((f) => `skills/3d-intro-${s}/references/${f}.mjs: bin: stdin`)),
     "skills/3d-intro-build/references/clip-post.mjs: bin: stdin",
     'skills/build-testbox/scripts/containers.mjs: "git": stdin',
-    'skills/remains/scripts/boxes.mjs: "git": stdin',
     "skills/setup-persona-feedback/scripts/lib/browser.mjs: 'fc-list': stdin",
     'skills/ultra-chain/references/chain-ledger.mjs: "git": stdin',
   ]],
@@ -353,13 +370,22 @@ const PIPED_FOR = [
     "codex/renamed-skills/append_wiki/wiki.mjs: process.execPath: output",
     "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
   ]],
-  ["spawnPiped, which gives kernel pipes: Node's own only on Windows and macOS, or where mkfifo makes none", [
+  ["spawnPiped's question whether this is that sandbox", [
+    ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: "/bin/sh": stdin`),
+    'skills/init-dir/templates/scripts/lib/service.mjs: "/bin/sh": stdin',
+    'skills/init-dir/templates/tests/run.mjs: "/bin/sh": stdin',
+  ]],
+  ["spawnPiped, which gives kernel pipes: there: Node's own elsewhere, or where mkfifo makes none, which it says", [
     ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: cmd: async`),
     "skills/init-dir/templates/scripts/lib/service.mjs: cmd: async",
     "skills/init-dir/templates/tests/run.mjs: cmd: async",
   ]],
   ["starts ssh and scp only, no node program, and gives them no stdin", [
     "skills/remains/scripts/boxes.mjs: file: async",
+  ]],
+  ["openStdio gives files or \"ignore\"", [
+    "skills/ralph-qa/references/seat-spawn.mjs: exe: async",
+    'skills/ralph-qa/references/seat-spawn.mjs: system32("cmd.exe"): async',
   ]],
   ["opens the browser with stdio ignored", [
     "skills/theme-selection/scripts/gallery.mjs: spawn as a value: async",
@@ -387,6 +413,17 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     ['const { spawnSync: go } = require("child_process");', "spawnSync as a value: stdin"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.execPath: output"],
     ['spawnSync("npm", ["root", "-g"], { encoding: "utf8" });', '"npm": stdin', '"npm": output'],
+    ['spawnSync("node", [f], { stdio: ["ignore", "pipe", "pipe"] });', '"node": output'],
+    ["spawnSync('npx', args, { stdio: ['ignore', 'pipe', 'ignore'] });", "'npx': output"],
+    ['spawnSync(process.argv[0], [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.argv[0]: output"],
+    ['const exe = process.execPath;\nspawnSync(exe, [f], { stdio: ["ignore", "pipe", "pipe"] });', "exe: output"],
+    ['spawnSync(process.execPath, [f], { stdio: ["ignore", "ignore", "pipe"] });', "process.execPath: output"],
+    ['spawnSync(process.execPath, [f], { stdio: ["ignore"] });', "process.execPath: output"],
+    ['const io = ["pipe", "pipe", "pipe"];\nspawnSync(exe, args, { stdio: io, timeout: 5 });', "exe: stdin"],
+    ['const stdio = "pipe";\nspawnSync(exe, args, { stdio });', "exe: stdin"],
+    ["function go(exe, stdio) { return spawnSync(exe, [], { stdio }); }", "exe: stdin"],
+    ['import * as cp from "node:child_process";\ncp.exec("npm root -g", done);', '"npm root -g": async'],
+    ['const cp = require("child_process");\ncp.exec(line, done);', "line: async"],
     ['import { spawn } from "node:child_process";\nspawn(cmd, args);', "cmd: async"],
     ['import { spawn } from "node:child_process";\nspawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });', "cmd: async"],
     ['import { spawn } from "node:child_process";\nspawn(line, { shell: true, stdio: ["ignore", "ignore", "pipe"] });', "line: async"],
@@ -403,6 +440,8 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: ["ignore", fd, fd] });', 'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: "ignore", detached: true });',
     'import { spawn } from "node:child_process";\nspawn(browser, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });', 'import { fork } from "node:child_process";\nfork(file, args, { stdio: ["ignore", "ignore", "ignore", "ipc"] });',
     'import { spawnSync } from "node:child_process";\nconst m = /a/.exec(text); exec(bin, ["-V"]);', 'import { spawnPiped } from "./spawn-piped.mjs";\nspawnPiped(cmd, args, { cwd }, done);',
+    'const io = ["ignore", "pipe", "pipe"];\nspawnSync(exe, args, { stdio: io });', 'import cp from "node:child_process";\nconst m = /a/.exec(text);',
+    'const exe = which("git");\nspawnSync(exe, args, { stdio: ["ignore", "pipe", "pipe"] });', 'spawnSync("node-gyp", args, { stdio: ["ignore", "pipe", "pipe"] });',
     "spawnSync('r=$(npm root -g) && printf \"%s\\\\n\" \"$r\"', { shell: true, stdio: ['ignore', 'pipe', 'ignore'] });"]) {
     assert.deepEqual(pipedStarts(line), [], line);
   }
