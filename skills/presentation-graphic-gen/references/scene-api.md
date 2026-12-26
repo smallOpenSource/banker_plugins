@@ -97,6 +97,7 @@ Deck.scene({
 | `.blank` + `.blank-hatch` + `.blank-word` | 빈칸 채우기 |
 | `.layer` | 함께 움직일 요소를 묶는 1920 x 1080 층 |
 
+- 막대그래프의 막대는 높이를 21px 이상으로 한다. 글 줄 바로 아래의 더 얇은 막대는 `decorations` 게이트가 그 글의 밑줄로 읽는다.
 - 색은 테마 변수만 쓴다: `--bg`, `--fg`, `--muted`, `--line`, `--soft`, `--accent`(강조 글), `--accent-solid`(막대, 테두리), `--mark`(형광). 기본은 다크, `?theme=light` 로 라이트.
 
 ## 장면에서 쓰지 않는 것

@@ -18,14 +18,15 @@
 //                   second viewport, 1227x785 with device pixel ratio 1.5; frames in played/
 //   text-size       text below 28px (stage px) fails; text below 40px is listed (report)
 //   continuity      for every step: the state after a direct jump equals the state after playing it from the
-//                   previous step with the Next key (pixel compare, small tolerance)
+//                   previous step with the Next key (pixel compare, small tolerance). Pictures that differ are taken
+//                   again first (lookAgain): a busy PC may hand one over before it is all painted
 //   snapshots       first / mid / end PNG per step, an end-state still per step (count = steps) and a contact sheet
 // Output (default <html dir>/check-<html name>/): snaps/, stills/, contact-sheet.png, report.json
 import { existsSync, mkdirSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseScript, readText } from './build.mjs';
-import { findBrowser, launch } from './cdp.mjs';
+import { findBrowser, launch, notYet, sleep } from './cdp.mjs';
 import { needNode } from './node-version.mjs';
 import { diffPng } from './png.mjs';
 import { exitOf } from './vendor.mjs';
@@ -217,6 +218,51 @@ export const DECOR = decorExpr(false);
 const pad2 = (n) => String(n).padStart(2, '0');
 const uniq = (a) => [...new Set(a)];
 
+const compare = (a, b) => { const d = diffPng(a, b, PIXEL_TOL); return { ...d, same: d.share <= SHARE_TOL }; };
+/** Pictures 1 s apart, up to 3, until one equals `want` and the one before it, so that nothing is still being painted. */
+async function takeAgain(page, clip, want) {
+  let d = null;
+  for (let k = 0, last = null; k < 3 && !(d && d.same); k++) {
+    await sleep(1000);
+    const shot = await page.shot(null, clip);
+    d = compare(want, shot);
+    d.same = d.same && last !== null && compare(last, shot).same;
+    d.shot = last = shot;
+  }
+  return d;
+}
+/** Step i again after its two pictures differed: on a busy PC a picture may come before its last tiles are painted. Only
+ * the picture is taken again, not another state that might agree by luck: the played state is still on the page, and the
+ * jump is made on a page loaded anew, where no key has left anything behind. */
+async function lookAgain(page, url, i, still, jumpShot, clip) {
+  const played = await takeAgain(page, clip, jumpShot);
+  if (played.same) return played;
+  await page.goto(url);
+  await page.settle();
+  await page.eval(`__deck.jump(${i})`);
+  const jumped = await takeAgain(page, clip, played.shot);
+  if (jumped.same) writeFileSync(still, jumped.shot);
+  return jumped;
+}
+/** Plays every step by the Next key from the end of the one before it and compares its end with the still of the jump. */
+async function playAll(page, { url, steps, stills, jumpShots, clip }) {
+  const out = [];
+  for (let i = 0; i < steps.length; i++) {
+    if (i === 0) await page.eval('__deck.play(0)');
+    else { await page.eval(`__deck.jump(${i - 1})`); await page.press('ArrowRight'); }
+    const settled = await page.settle();
+    const st = await page.eval('({ i: __deck.index, t: __deck.time })');
+    const first = compare(jumpShots[i], await page.shot(null, clip));
+    const d = first.same ? first : await lookAgain(page, url, i, stills[i], jumpShots[i], clip);
+    const onTime = Math.abs(st.t - steps[i].end) <= 1e-6;
+    out.push({ id: steps[i].id, ok: settled && st.i === i && onTime && d.same, settled, index: st.i, time: st.t, end: steps[i].end, onTime,
+      max: d.max, count: d.count, share: d.share, retaken: !first.same });
+  }
+  return out;
+}
+const playLine = (d) => `${d.id}: max ${d.max}, pixels over ${PIXEL_TOL} ${d.count}${d.settled ? '' : ', did not settle'}${d.onTime ? '' : `, time ${d.time} != end ${d.end}`}`
+  + (d.retaken ? `, ${d.ok ? '' : 'still different when '}taken again` : '');
+
 export async function check(file, { script = null, out = null, force = false, browser = findBrowser(), log = (l) => process.stdout.write(l + '\n') } = {}) {
   file = resolve(file);
   out = resolve(out || join(dirname(file), `check-${basename(file, extname(file))}`));
@@ -292,20 +338,11 @@ export async function check(file, { script = null, out = null, force = false, br
     gate('text-size', small.length === 0, `${uniq(small).length} text run(s) below ${MIN_PX}px, ${uniq(report).length} below ${REPORT_PX}px (report)`, uniq(small).concat(uniq(report).map((x) => `report: ${x}`)));
 
     // continuity: jump(i) == play(i) from step i-1 by the Next key
-    const diffs = [];
-    for (let i = 0; i < steps.length; i++) {
-      if (i === 0) await page.eval('__deck.play(0)');
-      else { await page.eval(`__deck.jump(${i - 1})`); await page.press('ArrowRight'); }
-      const settled = await page.settle();
-      const st = await page.eval('({ i: __deck.index, t: __deck.time })');
-      const shot = await page.shot(null, clip);
-      const d = diffPng(jumpShots[i], shot, PIXEL_TOL);
-      diffs.push({ id: steps[i].id, settled, index: st.i, time: st.t, end: steps[i].end, max: d.max, count: d.count, share: d.share });
-    }
-    const badC = diffs.filter((d) => !d.settled || d.index !== diffs.indexOf(d) || Math.abs(d.time - d.end) > 1e-6 || d.share > SHARE_TOL);
+    const diffs = await playAll(page, { url, steps, stills, jumpShots, clip });
+    const badC = diffs.filter((d) => !d.ok), goodC = diffs.filter((d) => d.ok), late = goodC.filter((d) => d.retaken).map((d) => d.id);
     const maxDiff = Math.max(0, ...diffs.map((d) => d.max)), maxCount = Math.max(0, ...diffs.map((d) => d.count));
-    gate('continuity', badC.length === 0, `jump == play for ${diffs.length - badC.length}/${diffs.length} steps (max channel diff ${maxDiff}, max pixels over ${PIXEL_TOL}: ${maxCount})`,
-      diffs.map((d) => `${d.id}: max ${d.max}, pixels over ${PIXEL_TOL} ${d.count}${d.settled ? '' : ', did not settle'}${Math.abs(d.time - d.end) > 1e-6 ? `, time ${d.time} != end ${d.end}` : ''}`));
+    gate('continuity', badC.length === 0, `jump == play for ${goodC.length}/${diffs.length} steps (max channel diff ${maxDiff}, max pixels over ${PIXEL_TOL}: ${maxCount})${late.length ? `; taken again, painted late: ${late.join(', ')}` : ''}`,
+      [...badC, ...goodC].map(playLine));
 
     // decorations in the played state: a second, non-16:9 viewport at a device pixel ratio other than 1; each step
     // is played by the Next key from the previous step's end, checked in the middle (shape rules) and at its end
@@ -342,7 +379,7 @@ img{width:384px;height:216px;display:block;outline:1px solid #444}.lab{overflow:
     const sp = await b.open(null, { width: 180 + 3 * 384 + 3 * 12 + 32, height: H });
     await b.send('Page.navigate', { url: pathToFileURL(sheet).href }, sp.sessionId);
     for (let k = 0; k < 100; k++) {
-      if (await sp.eval(`document.readyState === 'complete' && [...document.images].every((i) => i.complete && i.naturalWidth > 0)`).catch(() => false)) break;
+      if (await sp.eval(`document.readyState === 'complete' && [...document.images].every((i) => i.complete && i.naturalWidth > 0)`).catch(notYet)) break;
       await new Promise((r) => setTimeout(r, 100));
     }
     const sheetPng = join(out, 'contact-sheet.png');

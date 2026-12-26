@@ -370,6 +370,31 @@ describe('launch over the pipe', { skip: SKIP }, () => {
     assert.throws(() => process.kill(Number(readFileSync(first, 'utf8')), 0), { code: 'ESRCH' });
   });
 
+  // a busy PC answers late, a screen capture above all: the wait goes on and says for what; only a page that hangs ends it
+  test('a command that answers late is waited for and named, one that never answers ends with an error', { timeout: 120000 }, async (t) => {
+    const loops = join(TMP, 'loops.html');
+    writeFileSync(loops, '<!doctype html><script>for (;;);</script>');
+    const b = await launch({ browser: BROWSER });
+    try {
+      const page = await b.open(null), hung = await b.open(null), said = [];
+      await hung.goto(pathToFileURL(loops).href, { wait: false });
+      // from here on the clock of the driver runs 50 times as fast: its 30 s are 0.6 s
+      for (const name of ['setTimeout', 'setInterval']) { const real = globalThis[name]; t.mock.method(globalThis, name, (f, ms, ...a) => real(f, ms / 50, ...a)); }
+      t.mock.method(process.stderr, 'write', (line) => said.push(line));
+      const later = (ms) => `new Promise((r) => setTimeout(() => r(${ms}), ${ms}))`;
+      assert.equal(await page.eval(later(1500)), 1500);
+      assert.equal(said[0], `cdp: no reply for 30 s to Runtime.evaluate (${later(1500)}), waiting up to 240 s\n`);
+      assert.match(said[1], /^cdp: no reply for 60 s to /);
+      said.length = 0;
+      await assert.rejects(page.eval(later(1500), 10000), /Runtime\.evaluate: no reply in 10000 ms$/, 'a caller with a reply time of its own gets that time');
+      assert.deepEqual(said, []);
+      await assert.rejects(hung.ready(), /Runtime\.evaluate: no reply in 240000 ms$/, 'not once more for each time it looks');
+      assert.equal(said.length, 7, said.join(''));
+    } finally {
+      b.close();
+    }
+  });
+
   test('a program that is not a browser fails to start with the reason (no 60 s wait when it exits)', async () => {
     const t0 = Date.now();
     await assert.rejects(launch({ browser: process.execPath }), /browser did not start: \S.* \(Browser\.getVersion: the browser (exited|pipe broke)/i);

@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, realpa
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deckData, parseScript, readText } from './build.mjs';
-import { findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
+import { CMD_MS, findBrowser, launch, notYet, removeScratch, scratchDir } from './cdp.mjs';
 import { needNode } from './node-version.mjs';
 import { animGates } from './pptx-anim-gates.mjs';
 import { KR, LATIN, mp4Info, notesText, paragraphs, sectionNotes, sectionTitle, slideTitle, xmlText } from './pptx-common.mjs';
@@ -30,12 +30,12 @@ import { exitOf, pptxgen } from './vendor.mjs';
 // decoded-video continuity: mean channel difference and share of pixels off by more than 32 levels
 export const VIDEO_MEAN_TOL = 0.5, VIDEO_SHARE_TOL = 0.001;
 
-// the reply time of one compare() of FRAME_PAGE, longer than the 30 s of a protocol command: slide n's video played up
-// to 5 times (each a seek of up to 5 s, then up to its length + 6 s), plus slide n+1's length and 30 s for loading both
+// the reply time of one compare() of FRAME_PAGE, longer than that of any protocol command: slide n's video played up
+// to 5 times (each a seek of up to 5 s, then up to its length + 6 s), plus slide n+1's length and CMD_MS for loading both
 // videos, the first frame and the comparison. Always finite, so a browser that stops answering still ends the gate.
 export function compareMs(secA, secB) {
   const s = (x) => (Number.isFinite(x) && x > 0 ? x : 0);
-  return Math.min(2 ** 31 - 1, Math.ceil((5 * (5 + s(secA) + 6) + s(secB) + 30) * 1000));
+  return Math.min(2 ** 31 - 1, Math.ceil((5 * (5 + s(secA) + 6) + s(secB)) * 1000) + CMD_MS);
 }
 
 // evaluated in a page next to the extracted MP4 files: RGBA of a video's first or last frame. First: the frame the
@@ -202,7 +202,7 @@ export async function verify(file, { script, media = null, frames = null, html =
         writeFileSync(join(dir, 'frames.html'), FRAME_PAGE);
         const page = await b.open(null);
         await b.send('Page.navigate', { url: pathToFileURL(join(dir, 'frames.html')).href }, page.sessionId);
-        for (let k = 0; k < 50 && !(await page.eval('typeof window.compare === "function"').catch(() => false)); k++) await new Promise((r) => setTimeout(r, 100));
+        for (let k = 0; k < 50 && !(await page.eval('typeof window.compare === "function"').catch(notYet)); k++) await new Promise((r) => setTimeout(r, 100));
         const can = await page.eval(`document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"')`);
         if (!can) gate('continuity', null, `this browser cannot decode H.264 (${browser}); decoded-video continuity not checked`);
         else {

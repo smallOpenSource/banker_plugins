@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { after, before, describe, test } from 'node:test';
 import { SKILL, parseScript } from './build.mjs';
-import { findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
+import { CMD_MS, findBrowser, launch, removeScratch, scratchDir } from './cdp.mjs';
 import { mp4Info, notesText, patchNotes, patchSlide, writeNew } from './pptx-common.mjs';
 import { FRAME_PAGE, VIDEO_MEAN_TOL, VIDEO_SHARE_TOL, compareMs, verify } from './pptx.mjs';
 import { buildVideoPptx } from './pptx-video.mjs';
@@ -92,9 +92,9 @@ test('make.mjs rejects an unknown --format (exit 2)', () => {
 test('compareMs: the reply time of one compare covers 5 plays of slide n\'s video, its seeks and slide n+1, and is always finite', () => {
   // FRAME_PAGE: each play waits up to 5 s for the seek and up to the length + 6 s for the end
   assert.ok(compareMs(6.5, 2) >= (5 * (5 + 6.5 + 6) + 2) * 1000, String(compareMs(6.5, 2)));
-  assert.ok(compareMs(0.4, 0.4) > 30000, 'longer than one protocol command even for a short step');
+  assert.ok(compareMs(0.4, 0.4) > CMD_MS, 'longer than one protocol command even for a short step');
   assert.ok(compareMs(30, 1) > compareMs(3, 1) && compareMs(3, 30) > compareMs(3, 1));
-  for (const x of [NaN, undefined, -1, Infinity]) assert.ok(Number.isFinite(compareMs(x, x)) && compareMs(x, x) > 30000, String(x));
+  for (const x of [NaN, undefined, -1, Infinity]) assert.ok(Number.isFinite(compareMs(x, x)) && compareMs(x, x) > CMD_MS, String(x));
   assert.equal(compareMs(1e9, 0), 2 ** 31 - 1, 'within what setTimeout accepts');
 });
 
@@ -302,7 +302,7 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
     }
   });
 
-  test('a step video longer than one protocol command (6.5 s) with no reported end frame ends with "no end frame ... in 5 plays", not a reply timeout', async () => {
+  test('a step video of 6.5 s with no reported end frame ends with "no end frame ... in 5 plays", not a reply timeout', async () => {
     const fps = 30, w = await mp4Writer({ width: 64, height: 48, fps }), px = new Uint8Array(64 * 48 * 4);
     for (let f = 0; f < 6.5 * fps; f++) { px.fill(60 + (f % 100)); w.add(px); }
     const { bytes } = w.finish(), sec = mp4Info(bytes).sec;
@@ -317,8 +317,7 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
       assert.ok(e, 'compare must fail when no play reports the end frame');
       assert.match(e.message, /no end frame of long\.mp4 in 5 plays/);
       assert.doesNotMatch(e.message, /no reply/);
-      // the 5 plays took longer than the 30 s a protocol command waits by default
-      assert.ok(Date.now() - t0 > 30000, String(Date.now() - t0));
+      assert.ok(Date.now() - t0 > 5 * sec * 1000, `5 plays, not ${Date.now() - t0} ms`);
     } finally {
       b.close();
       removeScratch(page);

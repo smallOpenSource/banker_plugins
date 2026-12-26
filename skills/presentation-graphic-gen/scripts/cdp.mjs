@@ -16,7 +16,13 @@ import { fileURLToPath } from 'node:url';
 import { removeTree } from './remove-tree.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const CMD_MS = 30000; // the reply time of one protocol command, unless the caller gives its own
+// The reply time of one protocol command, unless the caller gives its own. A busy PC takes long, for a screen capture above
+// all, so the wait goes on, and stderr says every LATE_MS which command is late.
+const LATE_MS = 30000;
+export const CMD_MS = 240000;
+const noReply = (e) => /: no reply in \d+ ms$/.test(e.message);
+/** For .catch() of a question to a page that may still load: false, to ask again. A page that gave no reply hangs. */
+export const notYet = (e) => { if (noReply(e)) throw e; return false; };
 
 function playwrightRoots() {
   const roots = [];
@@ -222,6 +228,16 @@ export function nulSplitter(onMessage) {
   };
 }
 
+/** Says on stderr, every LATE_MS until it is cleared, which command still has no reply. */
+function sayLate(method, params, ms) {
+  const what = params.expression ? `${method} (${params.expression.replace(/\s+/g, ' ').slice(0, 60)})` : method;
+  let sec = 0;
+  return setInterval(() => {
+    sec += LATE_MS / 1000;
+    process.stderr.write(`cdp: no reply for ${sec} s to ${what}, waiting up to ${Math.ceil(ms / 1000)} s\n`);
+  }, LATE_MS);
+}
+
 /** The protocol over the browser's fd 3 (we write) and fd 4 (we read). */
 function pipeTransport(proc, onEvent) {
   const toB = proc.stdio[3], fromB = proc.stdio[4];
@@ -242,9 +258,11 @@ function pipeTransport(proc, onEvent) {
   proc.on('error', (e) => failAll(`the browser did not run (${e.code || e.message})`));
   const send = (method, params = {}, sessionId, ms = CMD_MS) => new Promise((res, rej) => {
     if (gone) { rej(new Error(`${method}: ${gone}`)); return; }
-    const i = ++id;
-    const t = setTimeout(() => { pending.delete(i); rej(new Error(`${method}: no reply in ${ms} ms`)); }, ms);
-    pending.set(i, { method, res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
+    const i = ++id, late = sayLate(method, params, ms);
+    const end = (done) => (v) => { clearTimeout(t); clearInterval(late); done(v); };
+    const p = { method, res: end(res), rej: end(rej) };
+    const t = setTimeout(() => { pending.delete(i); p.rej(new Error(`${method}: no reply in ${ms} ms`)); }, ms);
+    pending.set(i, p);
     toB.write(JSON.stringify(sessionId ? { id: i, method, params, sessionId } : { id: i, method, params }) + '\0');
   });
   const end = () => { failAll('the browser was closed'); for (const s of [toB, fromB]) { try { s.destroy(); } catch { /* closed */ } } };
@@ -299,9 +317,7 @@ function pageOf(send, { targetId, sessionId }) {
     },
     async ready(ms = 20000) {
       for (let k = 0; k < ms / 100; k++) {
-        let ok = false;
-        try { ok = await page.eval("document.documentElement.dataset.ready === '1' && !!window.__deck"); } catch { /* navigating */ }
-        if (ok) return;
+        if (await page.eval("document.documentElement.dataset.ready === '1' && !!window.__deck").catch(notYet)) return;
         await sleep(100);
       }
       throw new Error('page not ready');
@@ -364,10 +380,10 @@ export async function launch({ onEvent, browser = findBrowser(), extraArgs = [],
     return pipe.send(method, params, sessionId, ms);
   };
   try {
-    await pipe.send('Browser.getVersion');
+    await pipe.send('Browser.getVersion', {}, undefined, LATE_MS); // no longer: one that hangs while it starts is started again
   } catch (e) {
     close();
-    if (again && /: no reply in/.test(e.message)) return launch({ onEvent, browser, extraArgs, again: again - 1 });
+    if (again && noReply(e)) return launch({ onEvent, browser, extraArgs, again: again - 1 });
     const long = isLong(env.TMPDIR ?? tmpdir()) ? `; the path of the temp folder has more than ${SOCKET_ROOM} bytes, set TMPDIR to a shorter one` : '';
     throw new Error(`browser did not start: ${browser} (${e.message}${long})`);
   }

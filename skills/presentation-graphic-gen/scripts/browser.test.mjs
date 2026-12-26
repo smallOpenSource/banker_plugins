@@ -3,13 +3,13 @@
 // Run: node --test scripts/browser.test.mjs
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SAMPLE, SKILL } from './build.mjs';
-import { check } from './check.mjs';
+import { check, DECOR } from './check.mjs';
 import { findBrowser, launch, sleep } from './cdp.mjs';
 import { decodePng, diffPng } from './png.mjs';
 import { mp4Writer } from './record.mjs';
@@ -117,6 +117,10 @@ describe('engine in a browser', { skip: SKIP }, () => {
     const gb = rb.results.find((x) => x.gate === 'decorations'), gg = rg.results.find((x) => x.gate === 'decorations');
     assert.equal(gb.ok, false, 'the hand-sized bar must fail');
     assert.match(gb.lines.join(' '), /s1-2: bar under "첫째 문장 하나" does not match its text: bar x 300-940/);
+    // scene-api.md and gates.md tell a bar chart to use 21px or more
+    await page.goto(url(bad.present, '#1'));
+    const found = (h) => page.eval(`(document.querySelector('.s01 .bar').style.height = '${h}px', ${DECOR}.length)`);
+    assert.deepEqual([await found(20), await found(21)], [1, 0], 'a bar of 21px is not read as an underline');
     assert.equal(gg.ok, true, gg.lines.join(' | '));
     assert.equal(rg.ok, true, rg.results.filter((x) => !x.ok).map((x) => x.gate + ' ' + x.lines.join(' ')).join(' | '));
   });
@@ -169,6 +173,41 @@ describe('engine in a browser', { skip: SKIP }, () => {
     const d = diffPng(a, c);
     assert.ok(d.count > 100 && d.max > 100, JSON.stringify(d));
     assert.equal(diffPng(a, a).max, 0);
+  });
+
+  test('continuity gate: a picture taken before the bottom strip is painted is taken again, a real difference still fails', { timeout: 600000 }, async () => {
+    // `code` stands for what a scene cannot do itself: it shows the strip, the way tiles that are not painted yet look
+    const withStrip = (name, code, css = '') => {
+      const d = miniDeck(name, `Deck.scene({ section: 1, css: '.s01 p { position: absolute; left: 300px; top: 300px; font-size: 56px; } .s01 .b { top: 500px; }',
+        html: (d) => '<p data-r="a">' + d.esc(d.lines('s1-1')[0]) + '</p><p class="b" data-r="b">' + d.esc(d.lines('s1-2')[0]) + '</p>',
+        steps: { 's1-1'(s) { s.fadeIn('a'); }, 's1-2'(s) { s.fadeIn('b'); } } });`);
+      writeFileSync(d.present, readFileSync(d.present, 'utf8').replace('</body>', () => `<style>#strip { position: fixed; inset: 60% 0 0 0; background: #c00; display: none; } .strip #strip { display: block; } ${css}</style>
+        <div id="strip"></div><script>const strip = (on) => document.documentElement.classList.toggle('strip', on);
+          const lateAfter = (step, how) => { const real = __deck[how]; __deck[how] = (i) => { real(i); if (i !== step) return; strip(true);
+            const ended = setInterval(() => { if (!__deck.animating) { clearInterval(ended); setTimeout(strip, 1500, false); } }, 20); }; };
+          ${code}</script></body>`));
+      return d.present;
+    };
+    const run = async (file) => { const r = await check(file, { out: `${file}-check`, log: () => {} }); return { ...r.results.find((x) => x.gate === 'continuity'), stills: r.stills, steps: r.continuity }; };
+    const red = (file) => { const { width, height, data } = decodePng(readFileSync(file)), at = (Math.round(height * 0.9) * width + 10) * 4; return data[at] > 150 && data[at + 1] < 50; };
+
+    const jumped = await run(withStrip('late-jump', "lateAfter(1, 'jump');"));
+    assert.equal(jumped.ok, true, jumped.detail);
+    assert.match(jumped.detail, /^jump == play for 2\/2 steps .*; taken again, painted late: s1-2$/);
+    assert.deepEqual(jumped.stills.map(red), [false, false], 'the still of the step is the new picture');
+    assert.deepEqual(jumped.steps.map((d) => d.retaken), [false, true]);
+    const played = await run(withStrip('late-play', "lateAfter(0, 'play');"));
+    assert.equal(played.ok, true, played.detail);
+    assert.match(played.detail, /; taken again, painted late: s1-1$/);
+
+    // the key leaves a mark on the page, also on the jumps after it; a jump alone does not have it
+    const marked = await run(withStrip('mark-of-the-key', "addEventListener('keydown', () => strip(true));"));
+    assert.equal(marked.ok, false, 'a state that only playing makes');
+    assert.match(marked.detail, /^jump == play for 1\/2 steps/);
+    assert.match(marked.lines[0], /^s1-2: max \d{2,}, pixels over 16 \d{4,}, still different when taken again$/, 'the step that fails is the first line');
+    const clock = await run(withStrip('own-clock', 'strip(true);', '@keyframes on { to { translate: 90% 0; } } #strip { animation: on 7s linear infinite; }'));
+    assert.equal(clock.ok, false, 'a state with a clock of its own');
+    assert.match(clock.detail, /^jump == play for 0\/2 steps/);
   });
 
   test('trap 2: one element animated on the same channels in three steps has the right value at every boundary', async () => {
