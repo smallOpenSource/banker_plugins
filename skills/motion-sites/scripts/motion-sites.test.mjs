@@ -311,9 +311,9 @@ function cp949Python() {
   writeFileSync(script, `const code = process.argv[3];
 if (code === "import playwright") process.exit(0);
 const path = code.includes("sync_playwright") ? ${JSON.stringify(chrome)} : ${JSON.stringify(bin)};
-const [head, tail] = path.split(${JSON.stringify(KO)});
 const ko = /^utf-?8/i.test(process.env.PYTHONIOENCODING ?? "") ? Buffer.from(${JSON.stringify(KO)}) : Buffer.from(${JSON.stringify(KO_CP949)});
-process.stdout.write(Buffer.concat([Buffer.from(head), ko, Buffer.from(tail + "\\n")]));
+// every one of them: the home folder may be named in Korean too
+process.stdout.write(Buffer.concat(path.split(${JSON.stringify(KO)}).flatMap((part, i) => [...(i ? [ko] : []), Buffer.from(part)])));
 `);
   return { bin, py: [process.execPath, script] };
 }
