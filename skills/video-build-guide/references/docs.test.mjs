@@ -107,6 +107,7 @@ test('지원 범위: limits.md 의 가장 낮은 판이 도구의 상수와 같�
     assert.equal(ffmpeg, `${OLDEST[os].join('.')} 이상`, name);
     assert.match(chip, /^x64/, name);
     assert.ok(deviceOf(os, 'x64', '').ok, name);
+    assert.equal(/arm64/.test(chip), deviceOf(os, 'arm64', '').ok, `${name}: 표의 arm64 가 도구와 같음`);
   }
   const need = docs['SKILL.md'].split('\n').find((l) => l.startsWith('- 필요한 것:'));
   for (const v of [`Node ${OLDEST_NODE.linux.join('.')} 이상`, `ffmpeg 는 Linux ${OLDEST.linux.join('.')} 이상`, `Windows 와 macOS ${OLDEST.win32.join('.')} 이상`, `macOS 는 ${OLDEST_NODE.darwin.join('.')} 이상`]) assert.ok(need.includes(v), v);

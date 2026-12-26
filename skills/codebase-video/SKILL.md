@@ -74,7 +74,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ## 전제
 
-- Windows x64, Intel Mac, Linux x64. 시험한 PC 와 판은 [limits.md](references/limits.md) "돌려 본 PC"
+- Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. 시험한 PC 와 판은 [limits.md](references/limits.md) "돌려 본 PC"
 - Node 16.7 이상, 블렌더 4.5 이상 6.0 미만(돌려 본 판은 4.5, 5.2, 5.3), libx264 가 든 ffmpeg. GPU 는 필요 없음
 - `<R>` 은 이 스킬 폴더의 `references` 절대 경로. `<V>` 는 영상 폴더 절대 경로. 명령은 늘 한 줄이고 셸을 가리지 않음
 

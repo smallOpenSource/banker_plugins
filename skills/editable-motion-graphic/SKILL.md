@@ -35,12 +35,11 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 | 항목 | 지원 |
 |---|---|
-| PC | Windows x64, Intel Mac, Linux x64. Intel Mac 은 Blender 4.5 LTS 만 |
+| PC | Windows x64, Intel Mac, Apple Silicon Mac, Linux x64. Intel Mac 은 Blender 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함 |
 | 프로그램의 판 | 아래 "도구" 의 표 |
 | 결과를 보는 브라우저 | 데스크톱의 Chromium 계열과 Firefox. 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀜 |
 
 - 시험한 PC 와 판은 `references/install.md` 의 "돌려 본 PC" 에 있다.
-- Apple Silicon Mac 은 지원 목록에 없다. 아직 시험하지 않았다. `doctor` 는 막지 않는다. 쓰겠다면 Blender 5.3 이상을 권하고, `doctor --smoke` 가 0 일 때만 진행한다.
 - 지원 목록에 없는 PC 나 브라우저에서 쓰려 하면 먼저 그렇다고 알리고, 보고에도 적는다.
 
 ## 원칙

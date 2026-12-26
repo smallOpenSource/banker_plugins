@@ -1524,25 +1524,35 @@ class Cli(unittest.TestCase):
                 self.assertNotIn(word, text, name)
         skill, install = docs["SKILL.md"], docs["install.md"]
         support = section(skill, "지원 범위")
-        for word in ("Windows x64", "Intel Mac", "Linux x64"):
+        for word in ("Windows x64", "Intel Mac", "Apple Silicon Mac", "Linux x64"):
             self.assertIn(word, support)
-        self.assertRegex(support, "Apple Silicon.*지원 목록에 없다")
         for name in ("iPhone", "Android", "Safari"):
             self.assertNotIn(name, support)
         lines = (SKILL.parents[1] / "README.md").read_text("utf-8").splitlines()
         [readme] = [n for n in lines if n.startswith("  - `editable-motion-graphic`: Windows x64")]
-        self.assertIn("Intel Mac, Linux x64", readme)
+        self.assertIn("Intel Mac, Apple Silicon Mac, Linux x64", readme)
         self.assertIn(f"HyperFrames {emg_tools.HYPERFRAMES}", readme)
         for text in (skill, install, readme):
             self.assertIn(emg_tools.BLENDER_RANGE, text)
             self.assertIn(", ".join(emg_tools.BLENDERS), text)
             self.assertIn("Python 3.11 부터 3.15", text)
-        self.assertRegex(section(install, "macOS"), r"blender-4\.5\.\d+-macos-x64\.dmg")
-        ran = re.findall(r"(?m)^\| (\w+) x64.*?\| ([\d., ]+) \|", section(install, "돌려 본 PC"))
-        self.assertEqual([pc for pc, _ in ran], ["Linux", "Windows", "macOS"])
+        mac = section(install, "macOS")
+        self.assertRegex(mac, r"blender-4\.5\.\d+-macos-x64\.dmg")
+        self.assertRegex(mac, r"blender-5\.3\.\d+-macos-arm64\.dmg")
+        ran = re.findall(
+            r"(?m)^\| (\w+ (?:x64|arm64)).*?\| ([\d., ]+) \|",
+            section(install, "돌려 본 PC"),
+        )
+        self.assertEqual(
+            [pc for pc, _ in ran],
+            ["Linux x64", "Windows x64", "macOS x64", "macOS arm64"],
+        )
         series = {v.rpartition(".")[0] for _, line in ran for v in line.split(", ")}
         self.assertEqual(series, set(emg_tools.BLENDERS))
-        self.assertNotRegex(install, "winget|brew")
+        # 돌려 본 설치 줄만 둔다. brew 는 Apple Silicon Mac 의 ffmpeg 만 돌려 봤다
+        self.assertNotIn("winget", install)
+        brew = "Apple Silicon Mac 의 ffmpeg 와 ffprobe 는 `brew install ffmpeg`"
+        self.assertEqual(install.count("brew"), mac.count(brew))
 
     def test_skill_stops_and_reports(self):
         """emg: 못 본 것을 완료라 하지 않고, 물을 수 없으면 멈출 자리가 있음"""
