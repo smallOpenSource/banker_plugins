@@ -91,3 +91,4 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## 함정
 - OMC/OMX는 banker와 별개 프로젝트다. banker가 대신 버전을 고정하지 않고 공식 경로만 쓴다.
 - 설치 직후 미반영은 정상(재시작·reload 후 반영).
+- `omx setup` 이 `A command mentions OMX but does not match the managed command grammar.` 와 종료 1 로 끝나면 `node -p process.execPath` 를 본다. 파일 이름이 `node`(Windows 는 `node.exe`)가 아니면 그것이 까닭이다. Rocky 8 의 dnf `nodejs:22` 는 `/usr/bin/node-22` 다(8.10, oh-my-codex 0.31.1 실측). `setup-node` 로 nvm 의 Node 를 깔고, 새 셸에서 `npm install -g oh-my-codex` 부터 다시 한다. 시스템 파일의 이름은 바꾸지 않는다.

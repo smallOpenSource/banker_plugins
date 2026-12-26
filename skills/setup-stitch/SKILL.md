@@ -49,7 +49,7 @@ chmod +x ~/bin/stitch-proxy.sh
 
 claude mcp remove stitch 2>/dev/null            # 기존 있으면 제거
 claude mcp add stitch -- ~/bin/stitch-proxy.sh
-claude mcp list                                  # stitch: … - ✔ Connected 기대
+claude mcp list                                  # stitch 등록 확인. ✔ Connected 는 프록시가 떴다는 뜻이지 키가 맞다는 뜻이 아님
 ```
 키를 스크립트에 두기 싫으면 `STITCH_API_KEY` 를 셸에서 export 하고(예: 비커밋 `~/.bashrc`) 스크립트의 export 줄은 뺀다. Codex 는 아래 설정이 더 있어야 한다.
 
@@ -59,7 +59,7 @@ codex mcp remove stitch 2>/dev/null
 codex mcp add stitch -- ~/bin/stitch-proxy.sh
 codex mcp list                                   # stitch 등록 확인. enabled 는 등록됐다는 뜻이지 연결됐다는 뜻이 아님
 ```
-- 연결은 Codex 를 다시 시작한 뒤 `/mcp` 에서 본다.
+- 도구 목록은 Codex 를 다시 시작한 뒤 `/mcp` 에서 본다.
 - 키를 셸에서 export 하는 방식이면 `~/.codex/config.toml` 의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
 
 ## 2. windows
@@ -67,16 +67,16 @@ codex mcp list                                   # stitch 등록 확인. enabled
 `npx -y @_davideast/stitch-mcp proxy` 실행, `claude mcp add stitch -- cmd /c <래퍼>.cmd`.
 
 ## 3. 검증·보고
-- Claude Code: `claude mcp list` 에서 `stitch` 가 **✔ Connected**. Codex: `/mcp` 에 `stitch` 의 도구가 보임.
-- 키가 아직 없으면 등록까지만 하고 아래를 모두 알린다. 키를 채팅에 붙여 달라고 하지 않는다.
+- 등록: Claude Code 는 `claude mcp list`, Codex 는 `codex mcp list` 에 `stitch` 가 있음.
+- 연결: 키를 넣고 다시 시작한 세션에서 Stitch 도구 하나(예: 프로젝트 목록)가 오류 없이 답함. `✔ Connected` 와 `enabled` 는 키가 `YOUR_STITCH_API_KEY` 그대로여도 나올 수 있어(실측: Claude Code) 연결의 근거가 아니다.
+- 키가 아직 없으면 "등록만 함, 연결은 확인하지 못함" 으로 보고하고 아래를 모두 알린다. 키를 채팅에 붙여 달라고 하지 않는다.
   1. 받는 곳: https://stitch.withgoogle.com/settings
   2. 넣는 곳: 사용자가 자기 터미널에서 `~/bin/stitch-proxy.sh` 의 `YOUR_STITCH_API_KEY` 를 바꿈(환경변수 방식을 골랐으면 그 자리)
   3. 키가 든 파일은 커밋하지 않음
-  4. 넣은 뒤: 에이전트를 다시 시작하고 Claude Code 는 `claude mcp list`, Codex 는 `/mcp` 로 확인
-  5. 그 전의 연결 실패는 정상
+  4. 넣은 뒤: 에이전트를 다시 시작하고 Stitch 도구 하나를 불러 확인
 - 미연결: key 오타 / npx 네트워크 / Node 부재 점검. MCP 반영엔 세션 갱신 필요할 수 있음.
 
 ## 함정
 - **시크릿**: API key 를 리포트·로그·커밋에 노출 금지. 스크립트는 `~/bin`(repo 밖).
 - npx 첫 실행은 패키지 다운로드로 지연 가능.
-- `YOUR_STITCH_API_KEY` 미교체면 연결 실패 → 교체 확인.
+- `YOUR_STITCH_API_KEY` 를 바꾸지 않으면 `✔ Connected` 로 보여도 Stitch 호출은 인증되지 않는다.

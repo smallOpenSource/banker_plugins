@@ -188,6 +188,12 @@ test('안내 틀: 받은 것에 handoff.sha256 과 OS 마다 대조 명령, 결�
   assert.ok(n >= 8, String(n));
 });
 
+test('고정 문구 9번은 안내 틀의 절과 고치는 법을 지우게 하지 않음', () => {
+  const rule = DOCS['preamble.md'].split('\n').find((l) => l.startsWith('9. '));
+  assert.match(rule, /handoff-template\.md 가로줄 아래의 절과 문구를 그대로 씀\(디자인 블록 찾는 법, 고치는 법, __mp, 해시 명령 포함\)/);
+  assert.doesNotMatch(rule, /화면과 조회 조건 말만/);
+});
+
 test('실기기 확인은 4단계에서 요청하고 7단계는 결과 또는 미확인만 적음', () => {
   assert.match(step(4), /실기기 확인을 요청/);
   assert.match(step(7), /실기기 확인 항목을 결과 또는 미확인으로/);

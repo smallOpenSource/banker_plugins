@@ -83,7 +83,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 ### 4. 다듬기 모델 묻기
 - 낮은 등급 모델을 고르게 한다. 노력은 medium.
   - Claude Code: `sonnet`(권장) 또는 `haiku`.
-  - Codex: luna(권장). id 는 `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)의 luna. `gpt-5.6-luna` 가 그 목록에 있으면 그것, 없으면 그 목록의 luna 가운데 판이 가장 높은 것(0.165.0 실측: `gpt-6-luna`. `gpt-5.6-luna` 는 `codex debug models` 에만 있어 띄울 수 없음). luna 가 하나도 없으면 그 목록에서 가장 가벼운 모델을 고르게 한다. 좌석은 `reasoning_effort: "medium"`, `fork_turns: "none"` 으로 띄우고, `seats.json` 에 `"modelCheck": "none"` 을 쓴다(Codex 좌석은 부모 세션의 모델 이름을 밝힌다. `<S>/references/polish-loop.md`).
+  - Codex: luna(권장). id 는 `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)의 luna. `gpt-5.6-luna` 가 그 목록에 있으면 그것, 없으면 그 목록의 luna 가운데 판이 가장 높은 것(0.165.0 실측: `gpt-6-luna`. `gpt-5.6-luna` 는 `codex debug models` 에만 있어 띄울 수 없음). luna 가 하나도 없으면 그 목록에서 가장 가벼운 모델을 고르게 한다. 지금 세션과 같은 모델을 골랐으면 `model` 을 주지 않고 띄우고, 이름은 짐작하지 않고 `polish-loop.md` 의 "모델과 좌석" 대로 읽어 적는다. 좌석은 `reasoning_effort: "medium"`, `fork_turns: "none"` 으로 띄우고, `seats.json` 에 `"modelCheck": "none"` 을 쓴다(Codex 좌석은 부모 세션의 모델 이름을 밝힌다. `<S>/references/polish-loop.md`).
 
 ### 5. 스토리보드
 - 단계마다 끝 상태 한 장을 먼저 정한다. 한 단계에 생각 하나, 3초 안에 읽히는 화면.

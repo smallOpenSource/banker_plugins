@@ -39,7 +39,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 |---|---|---|
 | 먼저 쓸 것 | `Workflow` 도구와 번들 `deep-research` 워크플로가 있으면 `Workflow({name:"deep-research", args:"<질문>"})` | OMX `autoresearch`/`best-practice-research` 가 있으면 그것 |
 | 검색과 열기 | `WebSearch`, `WebFetch` | 웹 검색 도구. 없으면 셸의 `curl -sL`(Windows 는 `curl.exe -sL`). 샌드박스가 네트워크를 막으면 승인을 한 번 청함 |
-| 하위 에이전트 | `Agent`(이름이 `Task` 인 판도 있음), `general-purpose`, `model` 없이 | `spawn_agent` 를 `agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음 |
+| 하위 에이전트 | `Agent`(이름이 `Task` 인 판도 있음), `general-purpose`, `model` 없이 | `spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이(세션 것을 물려받음). v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음 |
 
 - "먼저 쓸 것" 은 끝날 때까지 기다려 결과를 받고, 관문 3개를 적용해 아래 출력 틀로 옮긴다. 없거나 실패하면 아래 절차를 직접 한다.
 - 이 스킬은 하위 에이전트를 쓰라고 명시한다. 4단계의 검증자 3명은 사용자가 따로 말하지 않아도 띄운다.

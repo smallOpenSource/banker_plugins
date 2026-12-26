@@ -26,7 +26,7 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 로컬 브랜치와 커밋은 이 커맨드를 부른 것이 승인이라 다시 묻지 않는다(push 와 머지는 아님).
 
-1. **스펙 정독**: 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
+1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
@@ -49,6 +49,7 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 - 보안모델: 비밀 서버사이드 주입·VITE_ 비밀 금지·`client.ts` onResponse 인터셉터 금지(openapi-fetch body 1회 소비)·
   `.env`는 gitignore 유지(dist 실토큰 0).
 - FSD 단방향(app→pages→widgets→features→entities→shared)·feature↔feature import 0.
+- 새 패키지는 사용자 승인 없이 설치하지 않는다(시험용 `devDependencies` 도). 이미 있는 패키지로 하고, 꼭 필요하면 까닭을 적어 먼저 묻는다. 물을 수 없으면 설치하지 않고 못 한 것을 보고한다.
 - No-mock/하드코딩 금지·env 기반. **백엔드 무수정**(프론트 전용; server/auth BFF는 프론트 코드라 가능).
 - 비배포 로컬도구(배포·엔드포인트 RBAC 서버강제 = 비목표). push/머지 = **사용자 통제**(원격 origin은 사용자 설정).
 - 답변·문서 한글(기술 토큰 영문).
@@ -69,5 +70,6 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 ## 완료 보고
 - 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다.
 - 스펙에 없지만 레퍼런스와 달랐던 것과 맞춘 방법을 한 줄씩. 맞추지 않은 차이는 그 까닭을 적고, 차이가 없었으면 "없음" 으로 적는다.
+- 더한 의존성의 이름, 판, 까닭. 없으면 "없음" 으로 적는다.
 - 테스트 수 변화(기준 floor→최종)·각 스테이지 critic 판정·게이트 결과.
 - 미충족/수용-범위한정/후속분리 항목 정직 명시.
