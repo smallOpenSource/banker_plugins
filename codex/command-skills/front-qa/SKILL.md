@@ -33,7 +33,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
-2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. 인자에 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
+2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
    - **합의하면 같은 턴에서 3단계로 간다.** 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.

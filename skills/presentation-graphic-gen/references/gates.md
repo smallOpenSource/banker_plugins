@@ -53,7 +53,7 @@ FAIL decorations: 1 decoration(s) off their text
 - 출력은 단계 id, 장식, 대상 글, 막대와 글의 x 범위를 차례로 보인다. 이 예는 고정 폭 막대다. `s.underline` 으로 바꾼다.
 - `... is a 1x4px box stretched to 158x4` 는 1px 조각을 늘려 만든 장식이다. GPU 로 그리는 브라우저에서 픽셀 비율이 1 이 아니면 길이가 틀어진다. 요소 하나의 CSS 테두리로 바꾼다(`s.focus`).
 - `layout` 의 `text "..." outside its box` 는 글이 상자보다 넓다는 뜻이다. 상자를 넓히거나 줄을 나눈다.
-- `word-gaps` 의 `no space on the screen in "4.2%에서 0.6%"` 는 두 낱말이 붙어 보인다는 뜻이다. 대개 `display: inline-block` 조각의 끝 공백이 접힌 것이다. 조각을 인라인으로 두고 공백을 조각 밖에 둔다.
+- `word-gaps` 의 `no space on the screen in "4.2%에서 0.6%"` 는 두 낱말이 붙어 보인다는 뜻이다. 대개 `display: inline-block` 조각의 끝 공백이 접힌 것이다. 조각을 인라인으로 두고 공백을 조각 밖에 둔다. 숫자와 단위처럼 일부러 붙였으면 대본을 붙여 쓴다(`90 %` 대신 `90%`).
 - `continuity` 가 FAIL 이면 그 단계에 시간 밖 상태(콜백, 시계)가 있거나 같은 채널이 겹친다. 장면을 고친다. `moves by a clock of its own: <이름>` 은 그 CSS 애니메이션을 지우고 helper 로 바꾸라는 뜻이고, `the picture keeps changing` 은 움직이는 그림처럼 화면이 멈추지 않는다는 뜻이다.
 
 ## 직접 볼 것
