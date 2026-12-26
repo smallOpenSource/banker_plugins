@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
-import { BANKER_WANT, CLAUDE_WANT, CODEX_WANT, defaults, main, parseArgs, REMAINING, RESYNC, syncedNames } from './never-public.mjs';
+import { ALL_BACK, BANKER_WANT, CLAUDE_WANT, CODEX_WANT, defaults, main, parseArgs, REMAINING, RESYNC, syncedNames } from './never-public.mjs';
 import { readToml, Refused } from './codex-config.mjs';
 import { deletePath, readJson, serialize } from './settings-json.mjs';
 
@@ -55,6 +55,8 @@ test('on puts every value in place, off restores the files byte for byte and rem
   assert.match(on.message, /재시작|다시 시작/);
   const off = main(['off'], o);
   assert.equal(off.code, 0, off.message);
+  assert.ok(off.message.endsWith(ALL_BACK), off.message);
+  assert.ok(!main(['off'], o).message.includes(ALL_BACK), 'an off with nothing to put back does not say it');
   assert.equal(read(settings), SETTINGS);
   assert.equal(read(o.codexFile), TOML);
   assert.ok(!existsSync(join(o.bankerDir, 'config.json')), 'a config.json that on created is gone again');
@@ -82,6 +84,7 @@ test('a key the user changed after on stays as it is, and off says so', () => {
   assert.equal(off.code, 0);
   assert.match(off.message, /feedbackSurveyRate: on 뒤에 0\.2 로 바뀌어 그대로 둠/);
   assert.match(off.message, /enableArtifact: on 뒤에 true 로 바뀌어 그대로 둠/);
+  assert.ok(!off.message.includes(ALL_BACK), off.message);
   const s = json(settings);
   assert.equal(s.feedbackSurveyRate, 0.2);
   assert.equal(s.enableArtifact, true);

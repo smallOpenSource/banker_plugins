@@ -359,16 +359,17 @@ function onlyHint(list, failed) {
 export const REMAINING = '- 남는 통신(이 스킬이 끄지 않음): 모델 API 호출, Claude Code 와 Codex 의 자동 업데이트(CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 은 자동 업데이트와 banker 업데이트 경로까지 막아 넣지 않음), '
   + 'Codex 의 플러그인 마켓플레이스 동기화, 웹 검색, MCP 서버, 사용자가 부르는 banker 스킬의 통신(update-banker, setup-*, deep-research, wbs-gen 공휴일, 3d-intro 의 Azure 등)';
 
-// 대상 하나의 결과 줄. 바뀐 것이 없으면 한 줄.
+// 대상 하나의 결과 줄. 바뀐 것이 없으면 한 줄. 그대로 둔 키의 수를 돌려준다.
 function reportChange(lines, t, r, action) {
   const kept = r.kept ?? [];
   if (!r.changed.length && !kept.length) {
     lines.push(`- ${LABEL[t.name]}: ${r.noRecord ? 'on 기록이 없어 바꾸지 않음' : `이미 ${action === 'on' ? '켜짐' : '꺼짐'}`} (${t.file})`);
-    return;
+    return 0;
   }
   lines.push(`- ${LABEL[t.name]} (${t.file})`, ...[...r.changed, ...kept].map((x) => `  - ${x}`));
   if (r.changed.length) lines.push(`  - ${RESTART[t.name]}`);
   if (action === 'off' && r.changed.some((c) => c.startsWith('syncClaudeAi'))) lines.push(`  ${RESYNC}`);
+  return kept.length;
 }
 
 /* ---------- claude.ai 동기화 두 키의 확인 ---------- */
@@ -427,6 +428,10 @@ function syncGate(list, o, yes) {
 
 export const RESYNC = '- claude.ai 스킬과 플러그인은 되살리지 않음. 다음 시작 때 Claude 계정으로 새로 받음(네트워크 필요). .trash 의 사본은 cleanupPeriodDays 뒤 지워짐';
 
+// off 가 기록된 키를 하나도 남기지 않고 되돌렸을 때의 끝 줄.
+export const ALL_BACK = '- 되돌리지 못한 키 없음';
+const closing = (action, changed, kept) => (action === 'on' ? [REMAINING] : changed && !kept ? [ALL_BACK] : []);
+
 // on 이나 off. { code, message }. 쓰기 도중 오류는 앞서 바꾼 파일을 함께 알린다.
 export function apply(action, o, only = null, yes = false) {
   const gate = action === 'on' ? syncGate(targets(o, only), o, yes) : { list: targets(o, only), lines: [] };
@@ -436,18 +441,18 @@ export function apply(action, o, only = null, yes = false) {
   if (why) return { code: 1, message: `거부: ${why}. 아무것도 바꾸지 않음${onlyHint(list, failed)}` };
   const lines = [`never-public ${action}`, ...gate.lines];
   const done = [];
+  let kept = 0;
   for (const [t, r] of loaded) {
     try {
       const res = OPS[t.kind][action](t, r);
       if (res.changed.length) done.push(t.file);
-      reportChange(lines, t, res, action);
+      kept += reportChange(lines, t, res, action);
     } catch (e) {
       e.done = done;
       throw e;
     }
   }
-  if (action === 'on') lines.push(REMAINING);
-  return { code: 0, message: lines.join('\n') };
+  return { code: 0, message: [...lines, ...closing(action, done.length, kept)].join('\n') };
 }
 
 export function status(o, only = null) {
