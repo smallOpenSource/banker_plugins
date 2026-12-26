@@ -16,7 +16,7 @@
 `node "<S>/scripts/check.mjs" <present.html> --script <대본>`. 브라우저는 헤드리스로 1920 x 1080.
 출력 폴더(기본 `<html 폴더>/check-<html 이름>/`, 다른 곳은 `--out <폴더>`): `snaps/`, `stills/`, `played/`, `contact-sheet.png`, `contact-sheet.html`, `report.json`.
 출력 폴더가 비어 있지 않으면(지난 회차, 또는 `--out` 이 가리킨 다른 폴더) 브라우저를 띄우기 전에 `not overwriting` 과 종료 코드 2 로 끝난다. 다시 쓰려면 허락을 받고 `--force` 를 준다. `make.mjs --force` 는 이 `--force` 를 넘긴다.
-브라우저가 30초 동안 답하지 않으면 stderr 에 `cdp: no reply for 30 s to <명령>, waiting up to 240 s` 를 내고 더 기다린다. 바쁜 PC 에서 나오는 줄이고 실패가 아니다. 240초까지 답이 없으면 종료 코드 2 로 끝난다.
+브라우저가 30초 동안 답하지 않으면 stderr 에 `cdp: no reply for 30 s to <명령>, waiting up to 240 s` 를 내고 더 기다린다. 바쁜 PC 에서 나오는 줄이고 실패가 아니다. 240초까지 답이 없으면 종료 코드 2 로 끝난다. 브라우저가 뜨면서 30초 동안 답하지 않으면 이 줄 없이 한 번 더 띄운다.
 
 | 게이트 | 증명하는 것 | 기준 |
 |---|---|---|
@@ -26,7 +26,7 @@
 | `decorations` | 밑줄, 형광, 취소선, 강조 테두리, 글 바로 아래의 얇은 막대가 대상에 맞고, 늘린 조각이 없음 | 아래 표 |
 | `decorations-played` | 둘째 화면(1227x785, 기기 픽셀 비율 1.5)에서 단계마다 앞 단계 끝에서 다음 키로 재생함. 가운데에서는 모양 규칙(강조 테두리가 닫힌 도형 하나, 늘린 조각 없음)을, 끝에서 `decorations` 의 모든 규칙을 봄. 그 가운데와 끝 화면을 `played/NN-<id>-mid.png`, `-end.png` 로 남김 | 0건 |
 | `text-size` | 작은 글 | 28px 미만이면 FAIL, 40px 미만은 `report:` 줄로만(0.5px 허용) |
-| `continuity` | 단계 i 로 바로 건너뛴 상태와, i-1 에서 다음 키로 재생해 끝난 상태가 같음. 바쁜 PC 에서는 덜 그려진 화면이 찍히기도 해서, 두 화면이 다르면 화면을 다시 찍어 한 번 더 비교함. 다시 찍어 같아진 단계는 줄 끝에 `taken again, painted late: <id>` 로 적음 | 채널 차이 16 초과 픽셀이 전체의 0.02% 이하, 재생 끝 시각이 단계 끝과 같음 |
+| `continuity` | 단계 i 로 바로 건너뛴 상태와, i-1 에서 다음 키로 재생해 끝난 상태가 같음. 바쁜 PC 에서는 덜 그려진 화면이 찍히기도 해서, 두 화면이 다르면 같은 화면이 다섯 장 이어질 때까지 다시 찍어 비교함. 다시 찍어 같아진 단계는 줄 끝에 `taken again, painted late: <id>` 로 적음. CSS `animation` 이나 `transition` 처럼 제 시계로 움직이는 것이 보이는 장면에 있으면 다시 찍지 않고 FAIL | 채널 차이 16 초과 픽셀이 전체의 0.02% 이하, 재생 끝 시각이 단계 끝과 같음 |
 | `snapshots` | 단계마다 15%, 50%, 끝 스냅숏 3장, 끝 상태 정지 화면 1장, 컨택트 시트 | 정지 화면 수 = 단계 수, 스냅숏 = 3 x 단계 수 |
 | `network` | 그 파일 외의 요청이 없음(data URL 제외) | 0 |
 | `console-errors` | 콘솔 오류, 잡히지 않은 예외, 장면 빌드 오류가 없음 | 0 |
@@ -52,7 +52,7 @@ FAIL decorations: 1 decoration(s) off their text
 - 출력은 단계 id, 장식, 대상 글, 막대와 글의 x 범위를 차례로 보인다. 이 예는 고정 폭 막대다. `s.underline` 으로 바꾼다.
 - `... is a 1x4px box stretched to 158x4` 는 1px 조각을 늘려 만든 장식이다. GPU 로 그리는 브라우저에서 픽셀 비율이 1 이 아니면 길이가 틀어진다. 요소 하나의 CSS 테두리로 바꾼다(`s.focus`).
 - `layout` 의 `text "..." outside its box` 는 글이 상자보다 넓다는 뜻이다. 상자를 넓히거나 줄을 나눈다.
-- `continuity` 가 FAIL 이면 그 단계에 시간 밖 상태(콜백, 시계)가 있거나 같은 채널이 겹친다. 장면을 고친다.
+- `continuity` 가 FAIL 이면 그 단계에 시간 밖 상태(콜백, 시계)가 있거나 같은 채널이 겹친다. 장면을 고친다. `moves by a clock of its own: <이름>` 은 그 CSS 애니메이션을 지우고 helper 로 바꾸라는 뜻이고, `the picture keeps changing` 은 움직이는 그림처럼 화면이 멈추지 않는다는 뜻이다.
 
 ## 직접 볼 것
 

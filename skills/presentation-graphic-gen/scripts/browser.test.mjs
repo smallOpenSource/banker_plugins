@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SAMPLE, SKILL } from './build.mjs';
-import { check, DECOR } from './check.mjs';
+import { check, continuityOf, DECOR, OWN_CLOCKS, PLAY_MOTION, playAll, takeAgain } from './check.mjs';
 import { findBrowser, launch, sleep } from './cdp.mjs';
 import { decodePng, diffPng } from './png.mjs';
 import { mp4Writer } from './record.mjs';
@@ -35,6 +35,14 @@ function miniDeck(dirName, scene) {
   writeFileSync(join(dir, 'mini.md'), '# 작은 덱\n\n## 1. 하나\n\n### 1-1\n화면: 첫째\n말: 하나.\n\n### 1-2\n화면: 둘째\n말: 둘.\n');
   writeFileSync(join(dir, 'scenes', '01.js'), scene);
   return buildDeck(join(dir, 'mini.md'), join(dir, 'out'));
+}
+// what check.mjs does for the continuity gate, in the test's own page `p` with the deck at `u` open
+async function playJumped(p, u, prefix) {
+  const steps = await p.eval('__deck.steps'), clip = { x: 0, y: 0, width: 1920, height: 1080 };
+  const stills = steps.map((s) => `${prefix}${s.id}.png`), jumpShots = [];
+  for (let i = 0; i < steps.length; i++) { await p.eval(`__deck.jump(${i})`); jumpShots.push(await p.shot(stills[i], clip)); }
+  const diffs = await playAll(p, { url: u, steps, stills, jumpShots, clip });
+  return { ...continuityOf(diffs), stills, steps: diffs };
 }
 const nums = (s) => (String(s).match(/-?\d+(\.\d+)?(e-?\d+)?/g) || []).map(Number);
 const STATE = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}), cs = getComputedStyle(e);
@@ -183,23 +191,31 @@ describe('engine in a browser', { skip: SKIP }, () => {
         steps: { 's1-1'(s) { s.fadeIn('a'); }, 's1-2'(s) { s.fadeIn('b'); } } });`);
       writeFileSync(d.present, readFileSync(d.present, 'utf8').replace('</body>', () => `<style>#strip { position: fixed; inset: 60% 0 0 0; background: #c00; display: none; } .strip #strip { display: block; } ${css}</style>
         <div id="strip"></div><script>const strip = (on) => document.documentElement.classList.toggle('strip', on);
-          // the strip stays 1.5 s after step \`step\` has ended, or until the next step is shown
-          let painted = 0;
+          // the strip stays after step \`step\` until the page has been told of two pictures, or until the next step is shown
+          let left = 0;
+          const pictureTaken = () => { if (left > 0 && --left === 0) strip(false); };
           const lateAfter = (step, late) => { for (const how of ['jump', 'play']) { const real = __deck[how]; __deck[how] = (i) => {
-            clearInterval(painted); real(i); strip(how === late && i === step);
-            let left = 75; painted = setInterval(() => { if (!__deck.animating && --left < 0) strip(false); }, 20); }; } };
+            real(i); left = how === late && i === step ? 2 : 0; strip(left > 0); }; } };
           ${code}</script></body>`));
       return d.present;
     };
     const run = async (file) => { const r = await check(file, { out: `${file}-check`, log: () => {} }); return { ...r.results.find((x) => x.gate === 'continuity'), stills: r.stills, steps: r.continuity }; };
     const red = (file) => { const { width, height, data } = decodePng(readFileSync(file)), at = (Math.round(height * 0.9) * width + 10) * 4; return data[at] > 150 && data[at + 1] < 50; };
 
-    const jumped = await run(withStrip('late-jump', "lateAfter(1, 'jump');"));
+    // the steps of check.mjs in a page that is told of each picture: how fast this PC takes one plays no part
+    const late = async (file) => {
+      const p = await b.open(url(file), { media: PLAY_MOTION }), shot = p.shot;
+      p.shot = async (...a) => { const png = await shot(...a); await p.eval('pictureTaken()'); return png; };
+      const r = await playJumped(p, url(file), `${file}-`);
+      await p.close();
+      return r;
+    };
+    const jumped = await late(withStrip('late-jump', "lateAfter(1, 'jump');"));
     assert.equal(jumped.ok, true, jumped.detail);
     assert.match(jumped.detail, /^jump == play for 2\/2 steps .*; taken again, painted late: s1-2$/);
     assert.deepEqual(jumped.stills.map(red), [false, false], 'the still of the step is the new picture');
     assert.deepEqual(jumped.steps.map((d) => d.retaken), [false, true]);
-    const played = await run(withStrip('late-play', "lateAfter(0, 'play');"));
+    const played = await late(withStrip('late-play', "lateAfter(0, 'play');"));
     assert.equal(played.ok, true, played.detail);
     assert.match(played.detail, /; taken again, painted late: s1-1$/);
 
@@ -211,6 +227,42 @@ describe('engine in a browser', { skip: SKIP }, () => {
     const clock = await run(withStrip('own-clock', 'strip(true);', '@keyframes on { to { translate: 90% 0; } } #strip { animation: on 7s linear infinite; }'));
     assert.equal(clock.ok, false, 'a state with a clock of its own');
     assert.match(clock.detail, /^jump == play for 0\/2 steps/);
+    assert.match(clock.lines[0], /^s1-1: max \d+, pixels over 16 \d+, moves by a clock of its own: on$/);
+  });
+
+  // pictures taken again may all meet a blinking thing in the same phase, and then they agree by luck
+  test('continuity gate: a scene that blinks by its own clock fails also when the pictures taken again agree', { timeout: 300000 }, async () => {
+    const d = miniDeck('blink', `Deck.scene({ section: 1, css: '.s01 p { position: absolute; left: 300px; top: 300px; font-size: 56px; } .s01 .cursor { left: 900px; width: 28px; height: 56px; background: #c00; animation: blink 1s steps(1) infinite; } @keyframes blink { 50% { opacity: 0; } }',
+      html: (d) => '<p data-r="a">' + d.esc(d.lines('s1-1')[0]) + '</p><p style="top: 500px" data-r="b">' + d.esc(d.lines('s1-2')[0]) + '</p><p class="cursor"></p>',
+      steps: { 's1-1'(s) { s.fadeIn('a'); }, 's1-2'(s) { s.fadeIn('b'); } } });`);
+    const p = await b.open(url(d.present), { media: PLAY_MOTION }), shot = p.shot;
+    // each picture meets the phase of our choice: the cursor is gone in the first two (the jumps), there in all others
+    let n = 0;
+    const shows = (png) => { const { width, data } = decodePng(png), at = (320 * width + 910) * 4; return data[at] > 150 && data[at + 1] < 60; };
+    p.shot = async (...a) => { for (const want = n++ >= 2; ;) { const png = await shot(...a); if (shows(png) === want) return png; await sleep(170); } };
+    const r = await playJumped(p, url(d.present), join(TMP, 'blink-'));
+    await p.close();
+    assert.equal(r.ok, false, r.detail);
+    assert.match(r.lines[0], /^s1-1: max \d{2,}, pixels over 16 \d{3,}, moves by a clock of its own: blink$/);
+  });
+
+  test('continuity gate: pictures are taken again until the new state has stayed, and a page that keeps changing is named', { timeout: 120000 }, async () => {
+    await page.goto(url(PRESENT, '#0'));
+    const full = await page.shot(null);
+    await page.eval('__deck.jump(1)');
+    const part = await page.shot(null);
+    // a page that hands over these pictures in turn, the last one from then on
+    const take = async (...shots) => { let k = 0; const d = await takeAgain({ shot: async () => shots[Math.min(k++, shots.length - 1)] }, null, full); return [d.same, d.moving, d.max > 100, k]; };
+    assert.deepEqual(await take(part, part, full), [true, false, false, 7], 'painted at the third picture');
+    assert.deepEqual(await take(part, part, part, part, part, full), [true, false, false, 10], 'painted at the last one it waits for');
+    assert.deepEqual(await take(part), [false, false, true, 6]);
+    assert.deepEqual(await take(full, full, full, part, full, full, part), [false, true, true, 7], 'the one that ends it is one that differs');
+    // what moves by itself: only in the scene on the screen, and never the tracks of the engine
+    const clocks = (sel) => page.eval(`(() => { const x = document.createElement('div'); x.innerHTML = '<style>@keyframes own { 50% { opacity: 0; } }</style><b style="animation: own 1s infinite">x</b><svg><rect><animate attributeName="x" to="9" dur="1s" repeatCount="indefinite"/></rect></svg>';
+      document.querySelector(${JSON.stringify(sel)}).append(x); const found = ${OWN_CLOCKS}; x.remove(); return found; })()`);
+    assert.deepEqual([await page.eval(OWN_CLOCKS), await clocks('.s01'), await clocks('.s04')], [[], ['own', 'svg animate'], []]);
+    const line = continuityOf([{ id: 's1-1', ok: false, settled: true, onTime: true, max: 200, count: 900, retaken: true, moving: true, clocks: [] }]).lines[0];
+    assert.equal(line, 's1-1: max 200, pixels over 16 900, still different when taken again, the picture keeps changing');
   });
 
   test('trap 2: one element animated on the same channels in three steps has the right value at every boundary', async () => {

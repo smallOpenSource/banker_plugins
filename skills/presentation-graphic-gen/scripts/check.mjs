@@ -19,7 +19,8 @@
 //   text-size       text below 28px (stage px) fails; text below 40px is listed (report)
 //   continuity      for every step: the state after a direct jump equals the state after playing it from the
 //                   previous step with the Next key (pixel compare, small tolerance). Pictures that differ are taken
-//                   again first (lookAgain): a busy PC may hand one over before it is all painted
+//                   again first (lookAgain): a busy PC may hand one over before it is all painted. A page that
+//                   moves by a clock of its own is not looked at again and fails
 //   snapshots       first / mid / end PNG per step, an end-state still per step (count = steps) and a contact sheet
 // Output (default <html dir>/check-<html name>/): snaps/, stills/, contact-sheet.png, report.json
 import { existsSync, mkdirSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
@@ -219,33 +220,47 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const uniq = (a) => [...new Set(a)];
 
 const compare = (a, b) => { const d = diffPng(a, b, PIXEL_TOL); return { ...d, same: d.share <= SHARE_TOL }; };
-/** Pictures 1 s apart, up to 3, until one equals `want` and the one before it, so that nothing is still being painted. */
-async function takeAgain(page, clip, want) {
-  let d = null;
-  for (let k = 0, last = null; k < 3 && !(d && d.same); k++) {
-    await sleep(1000);
+// Late pictures: up to LOOKS of them are waited for, and STAY in a row have to agree. The time between them is uneven, so
+// that something that moves by itself does not show the same phase each time.
+const GAPS_MS = [230, 390, 570, 410], LOOKS = 6, STAY = 5;
+/** Takes pictures until STAY in a row equal `want`; moving: one agreed and a later one did not. */
+export async function takeAgain(page, clip, want) {
+  let d, agree = 0, moving = false;
+  for (let k = 0; agree < STAY && (k < LOOKS || agree > 0); k++) {
+    await sleep(GAPS_MS[k % GAPS_MS.length]);
     const shot = await page.shot(null, clip);
-    d = compare(want, shot);
-    d.same = d.same && last !== null && compare(last, shot).same;
-    d.shot = last = shot;
+    d = { ...compare(want, shot), shot };
+    moving ||= agree > 0 && !d.same;
+    agree = d.same ? agree + 1 : 0;
   }
-  return d;
+  return { ...d, moving };
 }
+// evaluated in the page: what moves by itself in the scenes on the screen, CSS animations and transitions and the animation
+// elements of an SVG. Those of the engine are paused, it sets their time.
+export const OWN_CLOCKS = `(() => {
+  const on = (e) => { const cs = e && getComputedStyle(e.closest('.scene') ?? e); return !!cs && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0; };
+  const css = document.getAnimations().filter((a) => a.playState === 'running' && on(a.effect && a.effect.target)).map((a) => a.animationName || a.transitionProperty || 'an animation');
+  const svg = [...document.querySelectorAll('animate, animateTransform, animateMotion, set')].filter(on).map((e) => 'svg ' + e.tagName);
+  return [...new Set([...css, ...svg])];
+})()`;
 /** Step i again after its two pictures differed: on a busy PC a picture may come before its last tiles are painted. Only
  * the picture is taken again, not another state that might agree by luck: the played state is still on the page, and the
- * jump is made on a page loaded anew, where no key has left anything behind. */
-async function lookAgain(page, url, i, still, jumpShot, clip) {
+ * jump is made on a page loaded anew, where no key has left anything behind. A page with a clock of its own is not looked
+ * at again: its pictures differ because it moves, and would agree by luck. */
+async function lookAgain(page, url, i, still, first, jumpShot, clip) {
+  const clocks = await page.eval(OWN_CLOCKS);
+  if (clocks.length) return { ...first, clocks };
   const played = await takeAgain(page, clip, jumpShot);
-  if (played.same) return played;
+  if (played.same) return { ...played, retaken: true };
   await page.goto(url);
   await page.settle();
   await page.eval(`__deck.jump(${i})`);
   const jumped = await takeAgain(page, clip, played.shot);
   if (jumped.same) writeFileSync(still, jumped.shot);
-  return jumped;
+  return { ...jumped, moving: jumped.moving || played.moving, retaken: true };
 }
 /** Plays every step by the Next key from the end of the one before it and compares its end with the still of the jump. */
-async function playAll(page, { url, steps, stills, jumpShots, clip }) {
+export async function playAll(page, { url, steps, stills, jumpShots, clip }) {
   const out = [];
   for (let i = 0; i < steps.length; i++) {
     if (i === 0) await page.eval('__deck.play(0)');
@@ -253,15 +268,23 @@ async function playAll(page, { url, steps, stills, jumpShots, clip }) {
     const settled = await page.settle();
     const st = await page.eval('({ i: __deck.index, t: __deck.time })');
     const first = compare(jumpShots[i], await page.shot(null, clip));
-    const d = first.same ? first : await lookAgain(page, url, i, stills[i], jumpShots[i], clip);
+    const d = first.same ? first : await lookAgain(page, url, i, stills[i], first, jumpShots[i], clip);
     const onTime = Math.abs(st.t - steps[i].end) <= 1e-6;
     out.push({ id: steps[i].id, ok: settled && st.i === i && onTime && d.same, settled, index: st.i, time: st.t, end: steps[i].end, onTime,
-      max: d.max, count: d.count, share: d.share, retaken: !first.same });
+      max: d.max, count: d.count, share: d.share, retaken: !!d.retaken, moving: !!d.moving, clocks: d.clocks ?? [] });
   }
   return out;
 }
 const playLine = (d) => `${d.id}: max ${d.max}, pixels over ${PIXEL_TOL} ${d.count}${d.settled ? '' : ', did not settle'}${d.onTime ? '' : `, time ${d.time} != end ${d.end}`}`
-  + (d.retaken ? `, ${d.ok ? '' : 'still different when '}taken again` : '');
+  + (d.retaken ? `, ${d.ok ? '' : 'still different when '}taken again` : '') + (!d.ok && d.moving ? ', the picture keeps changing' : '')
+  + (d.clocks.length ? `, moves by a clock of its own: ${d.clocks.join(', ')}` : '');
+/** The verdict of the continuity gate over the steps of playAll. */
+export function continuityOf(diffs) {
+  const bad = diffs.filter((d) => !d.ok), good = diffs.filter((d) => d.ok), late = good.filter((d) => d.retaken).map((d) => d.id);
+  const max = Math.max(0, ...diffs.map((d) => d.max)), count = Math.max(0, ...diffs.map((d) => d.count));
+  return { ok: bad.length === 0, lines: [...bad, ...good].map(playLine),
+    detail: `jump == play for ${good.length}/${diffs.length} steps (max channel diff ${max}, max pixels over ${PIXEL_TOL}: ${count})${late.length ? `; taken again, painted late: ${late.join(', ')}` : ''}` };
+}
 
 export async function check(file, { script = null, out = null, force = false, browser = findBrowser(), log = (l) => process.stdout.write(l + '\n') } = {}) {
   file = resolve(file);
@@ -339,10 +362,8 @@ export async function check(file, { script = null, out = null, force = false, br
 
     // continuity: jump(i) == play(i) from step i-1 by the Next key
     const diffs = await playAll(page, { url, steps, stills, jumpShots, clip });
-    const badC = diffs.filter((d) => !d.ok), goodC = diffs.filter((d) => d.ok), late = goodC.filter((d) => d.retaken).map((d) => d.id);
-    const maxDiff = Math.max(0, ...diffs.map((d) => d.max)), maxCount = Math.max(0, ...diffs.map((d) => d.count));
-    gate('continuity', badC.length === 0, `jump == play for ${goodC.length}/${diffs.length} steps (max channel diff ${maxDiff}, max pixels over ${PIXEL_TOL}: ${maxCount})${late.length ? `; taken again, painted late: ${late.join(', ')}` : ''}`,
-      [...badC, ...goodC].map(playLine));
+    const { ok: same, detail, lines } = continuityOf(diffs);
+    gate('continuity', same, detail, lines);
 
     // decorations in the played state: a second, non-16:9 viewport at a device pixel ratio other than 1; each step
     // is played by the Next key from the previous step's end, checked in the middle (shape rules) and at its end

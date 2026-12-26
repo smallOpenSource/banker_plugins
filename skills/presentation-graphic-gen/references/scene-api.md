@@ -113,6 +113,8 @@ Deck.scene({
 | `onfinish`, `.finished`, `.ready.then`, `addEventListener` | 콜백으로 바꾼 상태는 바로 건너뛸 때 생기지 않음 | 키프레임만 |
 | `gsap` | 쓰지 않는 엔진 | helper |
 
+CSS `animation`, `transition` 과 SVG `<animate>` 도 쓰지 않는다. 빌드는 거절하지 않지만 제 시계로 움직여 `continuity` 가 FAIL 이 된다. 깜빡이는 커서도 helper 로 만든다.
+
 ## 발표 조작
 
 | 키 | 동작 |
