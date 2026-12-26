@@ -129,8 +129,8 @@ export function preload(t, code) {
   fs.writeFileSync(file, code);
   return { NODE_OPTIONS: `--require "${file.replace(/\\/g, '/')}"` };
 }
-/** 기기의 칩을 바꿔 보이는 환경. */
-export const chip = (t, arch) => preload(t, `Object.defineProperty(process, 'arch', { value: ${JSON.stringify(arch)} });`);
+/** 기기의 칩을 바꿔 보이는 환경. 제품은 칩의 이름으로도 가르므로 이름도 바꿈. 안 바꾸면 Apple 칩의 Mac 에서는 arch 와 상관없이 arm64 로 보임. */
+export const chip = (t, arch, cpu = 'Intel') => preload(t, `Object.defineProperty(process, 'arch', { value: ${JSON.stringify(arch)} }); const os = require('os'); const { cpus } = os; os.cpus = () => cpus().map((c) => ({ ...c, model: ${JSON.stringify(cpu)} })); require('module').syncBuiltinESMExports();`);
 
 const WIN_FAKE = (line) => `$ErrorActionPreference = 'Stop'; Add-Type -OutputType ConsoleApplication -OutputAssembly $env:VBG_FAKE -TypeDefinition 'public class Fake { public static int Main(string[] a) { System.Console.WriteLine("${line}"); return 0; } }'`;
 /** 무엇을 물어도 line 한 줄만 답하는 ffmpeg 를 dir 에 만듦. 도구가 셸 없이 부르므로 Windows 에서는 진짜 .exe 를 만듦. */
