@@ -44,9 +44,11 @@ ls -lh <pdf-path>
 
 ### 2. Choose output directory
 
-Convention: place PNGs **next to** existing design assets, in a subfolder named after the PDF or `UI/`:
-- `docs/design/UI/page-001.png` (for a single source-of-truth PDF)
-- `docs/design/<pdf-stem>/page-001.png` (for multiple PDFs)
+Save the PNGs inside the project, not in a temp folder: later turns and sessions read them again. Use another place only if the user names one or the project is not writable. Take the first that applies:
+1. The project already has a folder of design assets: a subfolder there, named after the PDF (or `UI/` for a single source-of-truth PDF).
+2. Otherwise: `docs/design/<pdf-stem>/`. Create it.
+
+Tell the user the folder in the answer.
 
 ### 3. Convert (PyMuPDF — preferred)
 
@@ -56,7 +58,7 @@ PyMuPDF is the most reliable single-dependency path (no Poppler, no ImageMagick)
 (cd ~ && python3 - <<'PY'
 import fitz, math, os
 SRC = "<absolute-pdf-path>"
-OUT = "<absolute-output-dir>"
+OUT = "<absolute-output-dir>"  # the folder of step 2
 MAX_EDGE, MAX_TOKENS = 2576, 4784  # Claude 4.7 and later; older models: 1568, 1568
 
 def zoom(w, h):
