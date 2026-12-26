@@ -1308,6 +1308,13 @@ try {
      && /판정이 하나도 나오기 전에 OMX 쪽 실행 오류로 끝났으면/.test(planDoc) && /판정이 하나라도 나온 뒤에 끝남/.test(planDoc)
      && /사용자의 결정이나 승인, 빠진 정보가 필요해 멈춤/.test(planDoc),
      'codex-plan-doc: the plan procedure judges with fresh sub-agents without the author\'s context, five rounds at most, forges no OMX record, takes over a runtime error only before any verdict, and stops only when no sub-agent can be spawned');
+  // A real run spent its five rounds on contradictions inside its own plan: no whole re-read after a fix, two rounds
+  // without a Critic, and a boundary the task never asked for.
+  ok(/초안을 쓴 뒤와 계획을 고친 뒤마다, 검토자를 띄우기 전에 한다/.test(planDoc) && /두 파일을 처음부터 끝까지 다시 읽는다/.test(planDoc)
+     && /Critic 의 답이 없으면 그 회차는 끝난 것이 아니다/.test(planDoc) && /작업 요구에 없는 동작이나 경계를 계획에 새로 넣지 않는다/.test(planDoc)
+     && /앞 지적이 풀리지 않았으면 계속 막는다/.test(planDoc) && /인용할 것도 빠진 항목도 없으면 막지 않는 지적이다/.test(planDoc)
+     && /합의하지 못한 계획으로 구현하지 않는다/.test(planDoc),
+     'codex-plan-converge: the plan is re-read whole before each round, a round needs both verdicts, notes add no scope, an open blocker stays, and an unagreed plan is never built');
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');
