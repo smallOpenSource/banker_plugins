@@ -41,6 +41,7 @@ LAUNCH_ARGS = [
 
 TODO, DONE, FAILED = "판정 안 함", "확인함", "실패"
 UNKNOWN, SKIPPED = "확인하지 못함", "누르지 않음"
+LOOKS = ("frame", "kind", "id", "face", "to")  # 다시 그려진 것을 이을 때 견주는 것
 STEP_MS = 3000  # 동작 하나의 한도
 WATCH_MS = 1000  # 동작 앞과 뒤에 똑같이 지켜보는 시간
 ANSWER_SEC = 5  # 동작 뒤에 요청의 답을 기다리는 한도
@@ -82,11 +83,12 @@ COLLECT_JS = r"""els => {
     if (label) label.querySelectorAll("input, select, textarea, button").forEach((x) => x.remove());
     const inner = e.querySelector("img[alt]"), href = e.href && (e.href.baseVal || e.href);
     for (const kind of kinds) {
-      const to = String((kind === "링크" ? href : ["그림", "영상"].includes(kind) ? e.currentSrc || e.src || back : "") || "");
-      const name = [e.getAttribute("aria-label"), label && label.textContent, push && e.value,
-        !["select", "textarea"].includes(tag) && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
-        e.getAttribute("placeholder"), e.getAttribute("name"), e.id, e.getAttribute("class")].find((x) => x && x.trim()) || tag;
-      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, name: name.trim().replace(/\s+/g, " ").slice(0, 60),
+      const to = String((kind === "링크" ? href : ["그림", "영상"].includes(kind) ? e.src || e.currentSrc || back : "") || "");
+      const named = (text) => ([e.getAttribute("aria-label"), label && label.textContent, push && e.value, text && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
+        e.getAttribute("placeholder"), e.getAttribute("name"), e.id, e.getAttribute("class")].find((x) => x && x.trim()) || tag).trim().replace(/\s+/g, " ");
+      // face 는 같은 요소가 다른 것으로 바뀌었는지 견주는 이름. 입력에서는 넣은 글을 뺀다.
+      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, face: named(kind !== "입력"),
+        name: named(!["select", "textarea"].includes(tag)).slice(0, 60),
         visible: box.width > 0 && box.height > 0 && css.visibility !== "hidden", disabled: e.matches(":disabled") });
     }
   });
@@ -166,30 +168,32 @@ def solid(png):
     return True
 
 
-def key(item):
-    return item["frame"], item["kind"], item["id"] or item["name"], item["to"]
+def same(item):
+    """항목의 정체. 같은 요소라도 이름이나 주소가 바뀌면 다른 항목이다."""
+    return item["uid"], item["face"], item["to"]
 
 
-def merge(raw, items, back=False):
+def merge(raw, items, after=""):
     """뽑은 것 가운데 새 항목을 items 에 더하고 돌려준다. 이름이 같아도 다른 요소면 새 항목이다.
 
-    요소가 바뀌어도 이어지는 것은 둘뿐이다: 아직 손대지 않은 항목이 다시 그려졌을 때,
-    하니스가 원래 주소로 돌아왔을 때(back).
+    다른 요소로 이어지는 것은 둘뿐이다: 손대지 않은 항목이 저절로 다시 그려졌을 때,
+    하니스가 원래 주소로 돌아왔을 때(after="back"). 동작 뒤(after="act")에는 잇지 않는다.
     """
-    known, live = {i["uid"]: i for i in items}, {r["uid"] for r in raw}
-    fresh = []
+
+    def kin(r):
+        looks = [r[k] for k in LOOKS]
+        for i in items:
+            free = after == "back" or not (after or i["touched"])
+            if free and i["uid"] not in live and [i[k] for k in LOOKS] == looks:
+                return i
+
+    known, live = {same(i): i for i in items}, {r["uid"] for r in raw}
+    now, fresh = {same(r) for r in raw}, []
+    if after == "act":  # 동작으로 사라진 것은 나중에 늦게 그려진 것과도 잇지 않는다
+        for i in items:
+            i["touched"] = i["touched"] or same(i) not in now
     for r in raw:
-        old = known.get(r["uid"]) or next(
-            (
-                i
-                for i in items
-                if i["uid"] not in live
-                and not i["selector"]
-                and (back or not i["touched"])
-                and key(i) == key(r)
-            ),
-            None,
-        )
+        old = known.get(same(r)) or kin(r)
         if old:
             old.update(uid=r["uid"], visible=r["visible"], disabled=r["disabled"])
             continue
@@ -246,7 +250,7 @@ def verdict(results, items, late=False):
 
 
 def pick(items, kind, name, nth=None):
-    """이름이 똑같은 항목, 없으면 이름에 name 이 든 항목. 둘 이상이면 nth 를 줘야 한다."""
+    """이름이 똑같은 항목, 없으면 이름에 name 이 든 항목. 둘 이상이면 nth(-1 은 마지막)를 줘야 한다."""
     name = " ".join(name.split())[:60]
     same = [i for i in items if i["kind"] == kind]
     hits = [i for i in same if i["name"] == name] or [
@@ -259,9 +263,14 @@ def pick(items, kind, name, nth=None):
 
 
 def mark(item, status, why):
-    """항목의 판정을 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED. 까닭은 꼭 적는다."""
+    """항목의 판정을 적는다. status 는 DONE, FAILED, UNKNOWN, SKIPPED. 까닭은 꼭 적는다.
+
+    같은 실행에서 실패로 적힌 항목은 다른 판정으로 덮이지 않고 까닭만 붙는다.
+    """
     if status not in (DONE, FAILED, UNKNOWN, SKIPPED) or not why.strip():
         raise ValueError(f"판정이나 까닭이 없음: {title(item)}")
+    if item["status"] == FAILED and status != FAILED:
+        status, why = FAILED, f"{item['why']} | {status} 으로 바꾸지 않음: {why}"
     item.update(status=status, why=why, touched=True)
     print(f"[{status}] {title(item)} — {why}", flush=True)
 
@@ -273,7 +282,7 @@ def add(items, kind, name, selector=""):
         uid=f"add:{len(items)}", kind=kind, name=name, id="", to="", frame=0, index=0
     )
     item.update(no=no, status=TODO, why="아직 해 보지 않음", touched=False)
-    item.update(selector=selector, visible=True, disabled=False)
+    item.update(selector=selector, face="", visible=True, disabled=False)
     items.append(item)
     print(f"[목록] {title(item)} (손으로 더함)", flush=True)
     return item
@@ -298,7 +307,7 @@ def collect(page):
             ]
             went = [s["line"] for s in sent if s["frame"] == frame]
             name = went[-1] if went else frame.url or "iframe"
-            found[0].update(name=name, visible=True, disabled=False)
+            found[0].update(name=name, face=name, visible=True, disabled=False)
         raw += [dict(r, frame=n) for r in found]
     return raw
 
@@ -333,7 +342,7 @@ def locate(page, item):
     """지금 화면에서 바로 그 요소를 찾는다."""
     if item["selector"]:
         return page.locator(item["selector"]).first
-    hit = next((r for r in collect(page) if r["uid"] == item["uid"]), None)
+    hit = next((r for r in collect(page) if same(r) == same(item)), None)
     if hit is None or item["kind"] == "화면":
         raise LookupError("지금 화면에 없음")
     return page.frames[hit["frame"]].locator("*").nth(hit["index"])
@@ -371,10 +380,10 @@ def shoot(page, item):
     ) + f". 열어 볼 것: {path}"
 
 
-def extend(page, items, back=False):
+def extend(page, items, after=""):
     """화면에 새로 생긴 항목을 목록에 더하고 그림은 찍는다. 처음에는 전부가 새 항목이다."""
     end = time.monotonic() + SHOTS_SEC
-    for item in merge(collect(page), items, back):
+    for item in merge(collect(page), items, after):
         state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
         print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
         if item["kind"] in ("그림", "영상"):
@@ -477,7 +486,7 @@ def restore(page, items, url):
     if back:
         page.goto(url, wait_until="domcontentloaded", timeout=30000)
         ready(page)
-    extend(page, items, back)
+    extend(page, items, "back" if back else "act")
 
 
 def checks(page, items):
@@ -488,6 +497,7 @@ def checks(page, items):
     act(page, items, add(items, "버튼", "지도의 핀", "#map .pin"))
     mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
     mark(pick(items, "버튼", "저장"), SKIPPED, "누르면 데이터가 바뀜")
+    shoot(page, pick(items, "그림", "매출", nth=-1))
     mark(pick(items, "그림", "매출"), DONE, "image-1.png 를 열어 막대 7개를 봄")
     mark(add(items, "화면", "글만 있는 화면"), DONE, "page.png 에서 글을 읽음")
     """

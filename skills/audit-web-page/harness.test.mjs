@@ -58,6 +58,9 @@ const PAGES = {
   "/late": `<script>setTimeout(() => { document.body.innerHTML = "<button>늦은 단추</button>"; }, 2500)</script>`,
   "/later": `<button>먼저</button><script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", "<button>더 늦은 단추</button>"), 5000)</script>`,
   "/same": `<div id="a"><button onclick="this.parentNode.innerHTML = '<button>지우기</button>'">지우기</button></div><button>그대로</button>`,
+  "/tabs": `<button onclick="tab('첫')">첫 탭</button><button onclick="tab('둘째')">둘째 탭</button><div id="panel"></div><p id="note"></p>
+<script>const tab = (n) => { document.getElementById("panel").innerHTML = "<button>저장</button>"; if (n === "첫") document.querySelector("#panel button").onclick = () => { document.getElementById("note").textContent = "저장됨"; }; }; tab("첫");</script>`,
+  "/swap": `<button onclick="document.getElementById('do').textContent = '전체 삭제'; document.getElementById('pic').src = '/blank.svg'">다음 탭</button><button id="do">저장</button><img id="pic" src="/pic.svg" alt="사진">`,
   "/dead": `<button>먹통</button><a href="#">빈 링크</a><p id="t"></p><script>setInterval(() => { document.getElementById("t").textContent = Date.now(); }, 100)</script>`,
   "/go": () => `<a href="http://127.0.0.1:${closed}/">끊긴 곳</a><a href="/none" target="_blank">없는 새 창</a><a href="/broken" target="_blank" rel="noopener">고장 난 새 창</a><a href="/hang" target="_blank">답 없는 새 창</a><button onclick="fetch('/hang')">답 없는 요청</button><button onclick="fetch('/none')">없는 요청</button>`,
   "/stuck": `<a href="/hang">답 없는 곳</a><button onclick="location.href='/hang'">답 없는 곳으로</button><button onclick="this.after('눌림')">다음</button>`,
@@ -76,6 +79,7 @@ const PAGES = {
 const PIC = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="40" height="80" fill="red"/></svg>`;
 function serve(req, res) {
   if (req.url === "/hang") return; // 끝내 답하지 않는다
+  if (req.url === "/blank.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC.replace("<rect", "<g"));
   if (req.url === "/pic.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC);
   if (req.url === "/events") return void res.writeHead(200, { "content-type": "text/event-stream" }).write(": 열림\n\n");
   const found = PAGES[req.url], page = typeof found === "function" ? found() : found;
@@ -224,11 +228,12 @@ test("harness.py: act 는 증거만 적고, 판정은 mark 가 적는다. 모두
   assert.doesNotMatch(out, /\[확인함\]/);
   assert.equal(code, 2, out);
   const all = 'for i in items: mark(i, DONE, "봄")', skip = '\nmark(pick(items, "버튼", "저장"), SKIPPED, "자료가 바뀜")';
-  const [done, skipped, broken] = await Promise.all([all, all + skip, acts(["버튼", "고장"])].map((x) => run("/stock", x)));
+  const [done, skipped, broken] = await Promise.all([all, all + skip, acts(["버튼", "고장"]) + '\nmark(pick(items, "버튼", "고장"), DONE, "봄")'].map((x) => run("/stock", x)));
   assert.equal(done.code, 0, done.out);
   assert.match(skipped.out, /판정: 통과 아님.*누르지 않음 1/);
   assert.equal(skipped.code, 2, skipped.out);
   assert.match(broken.out, /\[실패\] 버튼 3 고장 — 바뀐 것: 없음 \| 실패: 콘솔 오류 고장남/);
+  assert.match(broken.out, /\[실패\] 버튼 3 고장 — .* \| 확인함 으로 바꾸지 않음: 봄/);
   assert.equal(broken.code, 1, broken.out);
 });
 
@@ -237,6 +242,23 @@ test("harness.py: 누른 자리에 이름이 같은 단추가 새로 생기면 �
   const { code, out } = await run("/same", `${acts(["버튼", "지우기"])}\nfor i in items[:2]: mark(i, DONE, "봄")`);
   assert.match(out, /\[판정 안 함\] 버튼 3 지우기 — 아직 해 보지 않음/);
   assert.match(out, /항목 3: 확인함 2/);
+  assert.equal(code, 2, out);
+});
+
+test("harness.py: 탭을 눌러 새로 그린 이름이 같은 단추는 손대지 않은 항목과도 잇지 않는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/tabs", `${acts(["버튼", "둘째 탭"], ["버튼", "첫 탭"], ["버튼", "저장", ""]).replace('"저장")', '"저장", nth=-1)')}\nfor i in items: (i["name"] != "저장" or "저장됨" in i["why"]) and mark(i, DONE, "봄")`);
+  assert.equal(out.match(/^\[목록\] 버튼 \d+ 저장$/gm).length, 3, out);
+  assert.match(out, /항목 5: 확인함 3, .*판정 안 함 2/, "첫 화면의 저장과 둘째 탭의 먹통 저장이 남는다");
+  assert.equal(code, 2, out);
+});
+
+test("harness.py: 같은 요소라도 이름이나 그림이 바뀌면 새 항목이고, 옛 이름으로는 누르지 않는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/swap", `${acts(["버튼", "다음 탭"], ["버튼", "저장"])}\nfor i in items[:3]: mark(i, DONE, "봄")`);
+  assert.match(out, /\[판정 안 함\] 버튼 3 전체 삭제 — 아직 해 보지 않음/);
+  assert.match(out, /\[판정 안 함\] 그림 2 사진 — 한 가지 색뿐이라 비어 보임/);
+  assert.match(out, /\[확인하지 못함\] 버튼 2 저장 — 하지 못함: 지금 화면에 없음/);
   assert.equal(code, 2, out);
 });
 
@@ -355,16 +377,20 @@ test("harness.py: solid 는 PNG 의 필터가 무엇이든 한 가지 색만 비
 });
 
 /** 요소 하나를 뽑은 꼴. uid 가 요소의 정체다. */
-const el = (uid, name) => `dict(uid="${uid}", frame=0, kind="버튼", id="", name="${name}", to="", visible=True, disabled=False)`;
-const merged = (first, touch, second, back = "False") => call(`(lambda items: [merge([${first}], items), [i.update(touched=True) for i in items[:${touch}]], [title(i) for i in merge([${second}], items, ${back})], [i["uid"] for i in items]][2:])([])`);
+const el = (uid, name, id = "") => `dict(uid="${uid}", frame=0, kind="버튼", id="${id}", name="${name}", face="${name}", to="", visible=True, disabled=False)`;
+/** first 를 뽑고 앞의 touch 개를 손댄 뒤, 뒤의 [after, 뽑은 것] 을 차례로 넣는다. [마지막에 새로 나온 것, 모든 uid] */
+const merged = (first, touch, ...then) => call(`(lambda items: [merge([${first}], items), [i.update(touched=True) for i in items[:${touch}]], [[title(i) for i in merge(raw, items, after)] for after, raw in [${then.map(([after, raw]) => `("${after}", [${raw}])`)}]][-1], [i["uid"] for i in items]][2:])([])`);
 
-test("harness.py: 항목은 이름이 아니라 요소로 가른다", (t) => {
+test("harness.py: 항목은 이름이 아니라 요소로 가르고, 동작 뒤에는 잇지 않는다", (t) => {
   if (!needPython(t, plain)) return;
-  const two = `${el("a", "지우기")}, ${el("b", "지우기")}`;
-  assert.deepEqual(merged(two, 1, two), [[], ["a", "b"]]);
-  assert.deepEqual(merged(two, 1, `${el("b", "지우기")}, ${el("c", "지우기")}`), [["버튼 3 지우기"], ["a", "b", "c"]], "누른 것이 사라지고 같은 이름이 생김");
-  assert.deepEqual(merged(two, 0, `${el("c", "지우기")}, ${el("d", "지우기")}`), [[], ["c", "d"]], "손대지 않은 것은 다시 그려져도 같은 항목");
-  assert.deepEqual(merged(two, 2, `${el("c", "지우기")}, ${el("d", "지우기")}, ${el("e", "지우기")}`, "True"), [["버튼 3 지우기"], ["c", "d", "e"]], "원래 주소로 돌아옴");
+  const two = `${el("a", "지우기")}, ${el("b", "지우기")}`, next = `${el("c", "지우기")}, ${el("d", "지우기")}`;
+  assert.deepEqual(merged(two, 1, ["act", two]), [[], ["a", "b"]]);
+  assert.deepEqual(merged(two, 1, ["act", `${el("b", "지우기")}, ${el("c", "지우기")}`]), [["버튼 3 지우기"], ["a", "b", "c"]], "누른 것이 사라지고 같은 이름이 생김");
+  assert.deepEqual(merged(two, 0, ["act", next]), [["버튼 3 지우기", "버튼 4 지우기"], ["a", "b", "c", "d"]], "동작 뒤에 나타난 것은 손대지 않은 것과도 잇지 않음");
+  assert.deepEqual(merged(two, 0, ["act", ""], ["", next]), [["버튼 3 지우기", "버튼 4 지우기"], ["a", "b", "c", "d"]], "동작으로 사라진 뒤 늦게 나타난 것");
+  assert.deepEqual(merged(two, 0, ["", next]), [[], ["c", "d"]], "동작 밖에서 저절로 다시 그려진 것은 같은 항목");
+  assert.deepEqual(merged(two, 2, ["back", `${next}, ${el("e", "지우기")}`]), [["버튼 3 지우기"], ["c", "d", "e"]], "원래 주소로 돌아옴");
+  for (const after of ["", "act", "back"]) assert.deepEqual(merged(el("a", "저장", "do"), 1, [after, el("a", "전체 삭제", "do")]), [["버튼 2 전체 삭제"], ["a", "a"]], "같은 요소의 이름이 바뀜");
 });
 
 test("harness.py: pick 은 똑같은 이름, 하나뿐인 부분 일치 순서로 고르고 겹치면 nth 를 요구한다", (t) => {

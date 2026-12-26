@@ -16,7 +16,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 이 스킬은 playwright 브라우저가 있어야 동작한다. **진행 전 설치 여부를 먼저 확인**하고, 없으면 **설치부터 안내**한다(추정·임의 재설치 금지):
 - 확인: `(cd ~ && <python> -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('ok')")`
-  - `<python>` 은 하니스를 돌릴 파이썬(`setup-playwright` 가 만드는 것은 `~/.venvs/playwright/bin/python`, Windows 는 `~\.venvs\playwright\Scripts\python.exe`). 폴더에 chromium 이 있어도 파이썬 playwright 의 판과 다르면 뜨지 않으므로 실제로 띄워 봄.
+  - PowerShell: `Push-Location ~; & "<python>" -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop(); print('ok')"; Pop-Location`
+  - `<python>` 은 하니스를 돌릴 파이썬(`setup-playwright` 가 만드는 것은 `~/.venvs/playwright/bin/python`, Windows 는 `$HOME\.venvs\playwright\Scripts\python.exe`). 폴더에 chromium 이 있어도 파이썬 playwright 의 판과 다르면 뜨지 않으므로 실제로 띄워 봄.
 - 미설치면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
 
 ## 언제
@@ -61,13 +62,22 @@ launch 옵션(★중요·시행착오로 확정):
    - 직접 쓴 스크립트로 점검해도 같은 목록을 먼저 뽑는다. 닫힌 대화 상자 안의 것도 넣는다. `page.png` 에 보이는데 목록에 없는 것은 `add` 로 더한다.
    - 다른 화면이나 다른 주소를 이어서 점검할 때도 목록부터 다시 뽑는다. 앞 화면과 같아 보여도 앞의 결과를 옮겨 적지 않는다.
 2. **★항목마다 증거, 그다음 판정**: 하니스를 임시 폴더에 복사해 `checks()` 에 `act` 를 채워 돌리고, 나온 증거를 읽은 뒤 끝에 `mark` 를 더해 다시 돌린다.
-   - `act` 는 증거(바뀐 글, 요청, 콘솔, 이동)만 모은다. 분명한 실패만 스스로 적고, 나머지는 "판정 안 함" 으로 남는다.
+   ```python
+   act(page, items, pick(items, "버튼", "새로 고침"))
+   act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+   act(page, items, pick(items, "버튼", "저장", nth=-1))  # 이름이 겹치면 nth. -1 은 가장 나중에 목록에 든 것
+   shoot(page, pick(items, "그림", "매출"))
+   mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
+   ```
+   - `act` 는 증거(바뀐 글, 요청, 콘솔, 이동)만 모은다. 분명한 실패만 스스로 적고, 나머지는 "판정 안 함" 으로 남는다. 실패로 적힌 항목은 `mark` 로 덮이지 않는다.
+   - 누른 뒤 다시 그려졌거나 이름, 주소가 바뀐 것은 새 항목으로 나온다. 옛 항목과 따로 판정한다.
    - 바뀐 것이 그 동작에 맞는 결과일 때만 `DONE` 으로 적는다. "누르지 않아도 바뀐 것" 과 같으면 증거가 아니다. 바뀐 것이 없으면 코드나 그림으로 결함인지 가린다.
    - 그림은 찍은 파일을 열어 본 뒤에만 `DONE` 으로 적는다. 못 찍었거나 나중에 보인 그림은 `shoot` 로 다시 찍는다.
    - 지우기, 결제, 보내기, 저장처럼 되돌릴 수 없거나 자료를 바꾸는 것은 누르지 않고 `SKIPPED` 와 까닭을 적는다. 사용자가 시켰거나 시험용 자료이면 누른다.
+     ★하니스를 다시 돌릴 때마다 `act` 도 다시 실행된다. 저장이나 보내기가 두 번 되면 안 되면, 나머지를 다 확인한 뒤 마지막 실행에만 그 `act` 를 넣고 그 증거로 판정한다.
      그 앞 단계(대화 상자 열기, 값 넣기, 닫기)는 해 본다. 확인 창은 취소되며, 눌러도 되는 것만 `act(..., accept=True)` 로 받아들인다.
    - 종료 코드: 0 통과, 1 실패 있음, 2 실패는 없지만 확인함이 아닌 항목이 남았거나 목록이 비었음.
-   - 전체 한도는 `AUDIT_LIMIT`(기본 300초)이다. 넘으면 남은 항목을 적고 끝난다. 실행 도구의 시간 제한은 이보다 길게 준다.
+   - 전체 한도는 `AUDIT_LIMIT`(기본 300초)이다. 넘으면 남은 항목을 적고 끝난다. `act` 하나에 6~11초가 걸리니 항목 수에 맞춰 늘린다(50개면 600). 실행 도구의 시간 제한은 이보다 길게 준다.
    - ★더하는 `wait_*` 에는 timeout, 루프에는 deadline 을 둔다(hang 가드).
 3. **콘솔/네트워크 수집**: `page.on("console")`·`page.on("pageerror")`. 단, **favicon.ico 404는 무해**
    (앱 미동봉 자동요청). `Framebuffer Incomplete`는 위 swiftshader로 해소.
