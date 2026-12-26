@@ -1,0 +1,105 @@
+# judge.mjs 가 읽는, 건너뛰어도 되는 시험. 단계 <탭> 갈래 <탭> 시험의 정확한 이름 <탭> 까닭
+#   os: 다른 운영체제의 기능이라 Mac 에서 볼 것이 없음
+#   cannot: Mac 의 기능인데 이 러너로는 못 봄(컨테이너 엔진 없음). 통과로 치지 않고 "시험하지 않음" 으로 따로 셈
+#   again:<단계>: 여기서는 못 돌고 그 단계에서 돎. 거기서 통과하지 않았으면 실패
+# 여기에 있는데 건너뛰지 않은 이름도 실패. 도구가 없다는 것은 까닭이 못 됨. video-build-guide 와 codebase-video 는 하나도 건너뛰지 않음
+emg-unit	os	emg: Cli.test_cmd_gets_the_whole_path	cmd 는 Windows 에만 있음
+emg-unit	os	emg: 옛 파이썬에서 안내와 3 (Cli.test_real_old_python)	/usr/bin/python3 이 3.6 인 PC 는 EL8 뿐임
+emg-unit	os	emg: Hyper.test_browser_without_its_libraries	브라우저의 배포판 꾸러미가 빠지는 것은 Linux 에서만 생김
+emg-unit	os	emg: 화면: 한글 글꼴이 없는 환경 (Page.test_without_korean_fonts)	글꼴을 가리는 fontconfig 는 Linux 에만 있음
+emg-unit-hangul	os	emg: Cli.test_cmd_gets_the_whole_path	cmd 는 Windows 에만 있음
+emg-unit-hangul	os	emg: 옛 파이썬에서 안내와 3 (Cli.test_real_old_python)	/usr/bin/python3 이 3.6 인 PC 는 EL8 뿐임
+emg-unit-hangul	os	emg: Hyper.test_browser_without_its_libraries	브라우저의 배포판 꾸러미가 빠지는 것은 Linux 에서만 생김
+emg-unit-hangul	os	emg: 화면: 한글 글꼴이 없는 환경 (Page.test_without_korean_fonts)	글꼴을 가리는 fontconfig 는 Linux 에만 있음
+emg-light	os	emg: Cli.test_cmd_gets_the_whole_path	cmd 는 Windows 에만 있음
+emg-light	os	emg: 옛 파이썬에서 안내와 3 (Cli.test_real_old_python)	/usr/bin/python3 이 3.6 인 PC 는 EL8 뿐임
+emg-light	os	emg: Hyper.test_browser_without_its_libraries	브라우저의 배포판 꾸러미가 빠지는 것은 Linux 에서만 생김
+fast	os	the npm hook command refuses a script under a TEMP written as an 8.3 short name	8.3 short names are Windows only (codex-hooks.test.mjs)
+fast	os	a codex.cmd in the current folder or the home folder is not what codex --version runs	cmd.exe and .cmd files (codex-routes.test.mjs)
+fast	os	codex.exe alone on PATH answers codex --version	cmd.exe and PATHEXT (codex-routes.test.mjs)
+fast	os	Windows 는 승인 규칙이 PowerShell 호출에 맞지 않아 on 이 까닭을 밝히고 6 으로 끝난다	Windows 에서만 하는 일 (teamwork.test.mjs)
+fast	os	a long output's end that may be cut is noted by each that reads it, and the run still counts	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	build-testbox reads what a node program prints	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	init-dir's service supervisor logs what the service prints	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	init-dir's test runner shows the end of a failed suite's output	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	make-evidence logs what a node command and the node below it print	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	make-evidence: a log that may miss output fails, is refused as evidence, and judges no bug	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	make-evidence: with no temporary folder the log's own folder serves	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	persona-feedback-ui passes on what the setup program prints	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	persona-feedback-ui, build-testbox and init-dir say that output may be missing	kernel pipes are made for the Linux sandbox only (codex-sandbox-pipes.test.mjs)
+fast	os	every PowerShell block parses in Windows PowerShell 5.1	Windows PowerShell 5.1 is only on Windows (only it can judge 5.1 syntax) (powershell-syntax.test.mjs)
+fast	os	PowerShell: a PATH entry that is a junction to an 8.3 name in the session folder or TEMP still refuses the node.exe there	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a TEMP written as an 8.3 short name still refuses a node.exe under it	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a node.cmd shim runs the node.exe it names; one that names none, or one in the session folder, runs nothing	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a plugin folder in the session folder or under TEMP runs nothing	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a session folder opened on a subst drive still refuses a node.exe inside it	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a session folder opened through a junction still refuses a node.exe inside it	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: a session in USERPROFILE runs a node.exe kept under it; a project session under it refuses a node.exe inside it	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: at session start a node under TEMP is refused with a systemMessage	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: the node PATH names runs the hook; one under TEMP or the session folder runs nothing	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	PowerShell: what a node.cmd shim starts by name is not taken from a PATH entry in the session folder	PowerShell commands (sync-codex-plugin.test.mjs)
+fast	os	a take is read only up to the size it had when its hash began, so an endless file still ends	needs /proc/self/pagemap (curate.test.mjs)
+fast	os	git runs from the home folder: a git.exe in the project folder is never started (Windows looks there first)	only Windows looks up a bare program name in the current folder (wiki.test.mjs)
+fast	os	Windows: a git.exe inside the folder being initialized is not run (git starts from the home folder with -C)	Windows 만 일하는 폴더에서 프로그램을 먼저 찾음 (git-init.test.mjs)
+fast	os	the Claude Code check commands run the copy in Git Bash	Git Bash is the Windows shell of Claude Code (in-korean.test.mjs)
+fast	os	the PowerShell command prints the JSON (Codex on Windows, Claude Code on Windows without Git Bash)	Windows PowerShell is a Windows program (in-korean.test.mjs)
+fast	os	the Windows Claude Code command prints the JSON in Git Bash	Git Bash is the Windows shell of Claude Code (in-korean.test.mjs)
+fast	os	the check commands run the copy in PowerShell (Codex on Windows, Claude Code on Windows without Git Bash)	Windows PowerShell is a Windows program (in-korean.test.mjs)
+fast	os	AC7: case-sensitive file system, only Agents.md: exit 3, a warning, nothing made	대소문자 구분 파일 시스템 전용 (init-dir.test.mjs)
+fast	os	AC10: Windows .cmd wrappers are CRLF and stop uses taskkill	Windows 전용(.cmd, taskkill) (service-template.test.mjs)
+fast	os	Windows branch (preload): a command with Korean letters is read from PowerShell as it is	Linux 에서 Windows 분기를 흉내(/proc) (service-template.test.mjs)
+fast	os	Windows branch (preload): a suite past its time limit is ended through System32's taskkill.exe by full path	Linux 에서 Windows 분기를 흉내 (service-template.test.mjs)
+fast	os	Windows branch (preload): stop and status run System32's powershell.exe and taskkill.exe by full path	Linux 에서 Windows 분기를 흉내(/proc) (service-template.test.mjs)
+fast	os	no ps on PATH (Linux): stop reads /proc and really stops a live service	Linux 전용(/proc) (service-template.test.mjs)
+fast	os	in the sandbox a mkfifo or perl in the project never runs, though PATH has an empty entry, nor does a relative TMPDIR matter	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	in the sandbox a perl or mkfifo that does not end is stopped, and what it left holds nothing back	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	in the sandbox an output that may have been cut is noted, by the size the pipe has	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	in the sandbox no file descriptor stays open: ended, thrown, or with one pipe that cannot be opened	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	in the sandbox they are told the same, over kernel pipes only this account opens	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	in the sandbox: with no temporary folder a folder given, then the working folder; with none, a warning	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	only a program that ran and still reports EPERM tells the sandbox apart	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	the end waits for a program below that still holds the output	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	the last line of a long output stands though the program calls process.exit	the kernel pipes are Linux's (spawn-piped.test.mjs)
+fast	os	a git.exe in the marketplace folder never runs on Windows	Windows looks in the working folder first (omc-patch.test.mjs)
+fast	os	on Windows a --root given in other letter case is the same folder	Windows only (omc-patch.test.mjs)
+fast	os	on Windows a junction whose target differs in letter case still counts a file once	Windows only (omc-patch.test.mjs)
+fast	os	on Windows a scripts junction whose target is written in other letter case is still inside the plugin folder	Windows only (omc-patch.test.mjs)
+fast	os	on Windows the tool's git also ignores repository variables written in other letter case	Windows only (omc-patch.test.mjs)
+fast	os	the SKILL's PowerShell temp tar line keeps a hook name inside quotes and runs nothing without a temp folder	Windows PowerShell (omc-patch.test.mjs)
+fast	os	Linux: the browser starts where the folder of the settings cannot be written	Linux only (cdp.test.mjs)
+fast	os	Linux: when /tmp cannot be used either, the reason names the long path	Linux only (cdp.test.mjs)
+fast	os	Linux: with a temp folder of a long path too the browser starts, and nothing stays in it	Linux only (cdp.test.mjs)
+fast	os	Windows 네트워크 경로 길: 보통은 씀, 열기 전 바꿔치기는 거부, 쓴 직후 다른 이름이 생기면 0 바이트로 자르고 거부	Windows-only write path (network shares) (pm-static.test.mjs)
+fast	os	on Windows a failed cmdlet is exit 1 and a native exit code above 1 is kept (PowerShell 5.1 and 7)	Windows only (gate-evidence.test.mjs)
+fast	os	a git.exe in the repo never runs on Windows, even with the repo as the working folder	Windows looks in the working folder first (seat-payload.test.mjs)
+fast	os	init leaves an XDG_RUNTIME_DIR others can write for ~/.cache, and refuses a ~/.cache others can write	Linux bases (seat-run.test.mjs)
+fast	os	on Windows untracked and prepare take the repo and the folder as Git Bash writes them	Windows only (seat-run.test.mjs)
+fast	os	on Windows a .cmd seat gets its words as planned and the limit ends its tree	Windows only (seat-spawn.test.mjs)
+fast	os	on Windows a .cmd CLI runs through System32's cmd.exe, and a bare node in it never comes from the current folder	Windows only (verifier-probe.test.mjs)
+fast	os	python: a bind-mounted single settings file is written in place	needs unshare -rm (user and mount namespaces) and python3 (fallbacks.test.mjs)
+fast	os	python: on refuses under root unless IS_SANDBOX=1 says this is a sandbox	needs unshare -r (user namespaces) and python3 (fallbacks.test.mjs)
+fast	os	네트워크가 없어도 설치가 끝남	needs Linux unshare -rn (no network namespace here) (apply-hud.test.mjs)
+fast	os	렌더 확인: node.cmd 만 있으면 [..] 로 Git Bash 가 못 돌린다고 알림	Windows only (apply-hud.test.mjs)
+fast	os	Windows PowerShell 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 쓴다	Windows 에서만 돎 (setup-pwsh.test.mjs)
+fast	os	Linux clipboard: xclip from PATH by its absolute path; a copier that stays behind holding pipes does not hang	Linux only (macOS uses /usr/bin/pbcopy, Windows PowerShell) (transfer-string.test.mjs)
+fast	os	Wayland: wl-paste is asked for text (an image is an error, not a damaged text); a dead wl-copy falls through to xclip	Linux only (transfer-string.test.mjs)
+fast	os	Windows Python install manager with a runtime (TRANSFER_STRING_STORE_PYTHON=pymanager-runtime): the runtime's python.exe takes the launchers' place and runs a round trip	set TRANSFER_STRING_STORE_PYTHON=pymanager-runtime on Windows with PyManager and a runtime it installed (transfer-string.test.mjs)
+fast	os	Windows Python install manager with no runtime (TRANSFER_STRING_STORE_PYTHON=pymanager): its launchers are never run, nothing is downloaded, exit 9, also with its policy key or user file turning automatic install on	set TRANSFER_STRING_STORE_PYTHON=pymanager on Windows with PyManager installed and no runtime (transfer-string.test.mjs)
+fast	os	Windows Store Python (TRANSFER_STRING_STORE_PYTHON=1): its WindowsApps alias is found, probed and runs a round trip	set TRANSFER_STRING_STORE_PYTHON=1 on Windows with the Microsoft Store Python installed (transfer-string.test.mjs)
+fast	os	Windows without the Store Python (TRANSFER_STRING_STORE_PYTHON=stub): the App Installer stubs fail the probe at once, exit 9	set TRANSFER_STRING_STORE_PYTHON=stub on Windows with the Microsoft Store Python removed (transfer-string.test.mjs)
+fast	os	Windows: a deep folder through a UNC path (\\localhost\C$) writes past 260 too (the \\?\UNC\ form)	Windows with the C$ administrative share (transfer-string.test.mjs)
+fast	cannot	--browser-in-container on the real engine: without the official image it is needs-image	컨테이너 엔진 없음(docker, podman). needs-engine 사유만 확인 (e2e.test.mjs)
+fast	cannot	SIGHUP during a run removes the containers it made	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	cannot	SIGINT during a run removes the containers it made	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	cannot	containers: --network none makes name lookup fail and is recorded	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	cannot	containers: --timeout 5 with sleep 60 is unverified(timeout) and leaves no container	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	cannot	containers: a local Rocky image passes, the screen table equals summary.md, no --url says so	컨테이너 엔진 없음(docker, podman). needs-engine 사유만 확인 (e2e.test.mjs)
+fast	cannot	containers: exit 3 is fail(exit-3), an image not here is needs-image (not pulled), a missing command is needs-tool	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	cannot	parallel: two browser cells and two container cells in one run overlap in time	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
+fast	again:omc-short	a PINNED that is a socket is passed over as a FIFO is: no read error	no socket at this path here: EADDRINUSE (omc-patch.test.mjs)
+omc-short	os	a git.exe in the marketplace folder never runs on Windows	Windows looks in the working folder first
+omc-short	os	on Windows a --root given in other letter case is the same folder	Windows only
+omc-short	os	on Windows a junction whose target differs in letter case still counts a file once	Windows only
+omc-short	os	on Windows a scripts junction whose target is written in other letter case is still inside the plugin folder	Windows only
+omc-short	os	on Windows the tool's git also ignores repository variables written in other letter case	Windows only
+omc-short	os	the SKILL's PowerShell temp tar line keeps a hook name inside quotes and runs nothing without a temp folder	Windows PowerShell

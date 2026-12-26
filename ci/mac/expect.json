@@ -1,0 +1,33 @@
+{
+  "": "judge.mjs 의 기대표. run.mjs 와 따로 적음. 수는 2026-12-26 의 가상 Intel Mac 기록과, 이 가지의 커밋에서 센 것",
+  "jobs": {
+    "blender": ["device", "find-blender", "cbv-film", "cbv-unit", "cbv-table", "emg-unit", "emg-unit-hangul", "emg-light", "policy", "emg-flow"],
+    "vbg-arm64": ["find-vbg", "vbg-unit-text", "vbg-unit-plain", "vbg-unit-hangul", "vbg-flow", "vbg-page-chromium", "vbg-page-firefox"],
+    "vbg-x64": ["find-vbg", "vbg-unit-text", "vbg-unit-hangul", "vbg-flow", "vbg-page-chromium", "vbg-page-firefox"],
+    "safari": ["safari"],
+    "fast": ["fast", "omc-short", "smoke"]
+  },
+  "steps": {
+    "device": { "ok": 0, "end": "DEVICE-PASS" },
+    "find-blender": { "ok": 8, "end": "FIND-PASS" },
+    "find-vbg": { "ok": 2, "end": "FIND-PASS" },
+    "cbv-film": { "ok": 11, "end": "FLOW-PASS" },
+    "cbv-unit": { "tests": 150, "skipped": 0 },
+    "cbv-table": { "tests": 50, "skipped": 0 },
+    "emg-unit": { "tests": 201, "skipped": 4 },
+    "emg-unit-hangul": { "tests": 201, "skipped": 4 },
+    "emg-light": { "tests": 132, "skipped": 3 },
+    "policy": { "tests": 3, "skipped": 0 },
+    "emg-flow": { "ok": 20, "end": "FLOW-PASS" },
+    "vbg-unit-text": { "tests": 228, "skipped": 0 },
+    "vbg-unit-plain": { "tests": 228, "skipped": 0 },
+    "vbg-unit-hangul": { "tests": 228, "skipped": 0 },
+    "vbg-flow": { "ok": 16, "end": "FLOW-PASS" },
+    "vbg-page-chromium": { "ok": 25, "end": "PAGE-PASS chromium" },
+    "vbg-page-firefox": { "ok": 25, "end": "PAGE-PASS firefox" },
+    "safari": { "ok": 13, "end": "SAFARI-PASS" },
+    "fast": { "files": true },
+    "omc-short": {},
+    "smoke": { "ok": null, "end": "ALL PASS" }
+  }
+}

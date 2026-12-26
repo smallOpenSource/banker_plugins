@@ -1,0 +1,118 @@
+# 영상 스킬 셋(codebase-video, editable-motion-graphic, video-build-guide)이 GitHub 의 진짜 Mac 에서 처음부터 끝까지 되는지 봄
+# 시험만 하고 버리는 가지에서만 돎. main 에 합치지 않음. 비밀값을 쓰지 않음
+#   도구는 스킬의 문서가 안내하는 길로 깖(ci/mac/provision.sh). 시험은 ci/mac/run.mjs, 판정은 ci/mac/judge.mjs 가 따로
+#   작업의 초록은 judge.mjs 의 JUDGE PASS 하나로만 정함. 빠진 단계, 기대와 다른 수, 허용 목록에 없는 건너뜀은 실패
+name: mac-video
+
+on:
+  push:
+    branches: ['ci/mac-0.36.0']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-video-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+
+jobs:
+  # 짧은 작업을 먼저 적음. Mac 러너는 한꺼번에 도는 수가 정해져 있어 앞의 것부터 받음
+  mac:
+    name: ${{ matrix.job }} ${{ matrix.os }}${{ matrix.blender && format(' blender {0}', matrix.blender) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: vbg, os: macos-26, arch: arm64 }
+          - { job: vbg, os: macos-15, arch: arm64 }
+          - { job: vbg, os: macos-15-intel, arch: x64 }
+          - { job: safari, os: macos-26, arch: arm64 }
+          - { job: safari, os: macos-15, arch: arm64 }
+          - { job: fast, os: macos-26, arch: arm64 }
+          - { job: blender, os: macos-15-intel, arch: x64, blender: 4.5.18 }
+          - { job: blender, os: macos-26, arch: arm64, blender: 5.3.1 }
+          - { job: blender, os: macos-15, arch: arm64, blender: 5.3.1 }
+          - { job: blender, os: macos-26, arch: arm64, blender: 4.5.18 }
+          - { job: blender, os: macos-15, arch: arm64, blender: 4.5.18 }
+          - { job: blender, os: macos-26, arch: arm64, blender: 5.2.6 }
+    env:
+      MAC_BLENDER: ${{ matrix.blender }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ matrix.job == 'fast' && '0' || '1' }} # 빠른 묶음에는 git 기록을 보는 시험이 있음
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.job == 'blender'
+        with:
+          node-version: 26.13.0
+          package-manager-cache: false
+      - name: 결과와 도구의 폴더, 보조 Node 의 자리
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/tools"
+          { echo "MAC_OUT=$RUNNER_TEMP/out"; echo "MAC_TOOLS=$RUNNER_TEMP/tools"; } >> "$GITHUB_ENV"
+          if [ '${{ matrix.job }}' = blender ]; then echo "NODE26=$(command -v node)" >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.23.3
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py311
+        if: matrix.job == 'blender' || matrix.job == 'fast'
+        with:
+          python-version: '3.11'
+          update-environment: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py315
+        if: matrix.job == 'blender'
+        with:
+          python-version: 3.15.3
+          update-environment: false
+      - name: 파이썬의 자리
+        run: |
+          { echo "PY311=${{ steps.py311.outputs.python-path }}"; echo "PY315=${{ steps.py315.outputs.python-path }}"; } >> "$GITHUB_ENV"
+
+      - name: 판정 도구의 시험
+        run: node ci/mac/judge-selftest.mjs
+      - name: 러너의 화면 세션과 Metal 을 적음
+        run: bash ci/mac/provision.sh machine
+        timeout-minutes: 15
+      - name: 도구를 문서대로 깖
+        timeout-minutes: 45
+        run: |
+          case '${{ matrix.job }}' in
+            blender) list="ffmpeg hyperframes emg-python";;
+            vbg) list="ffmpeg pages";;
+            safari) list=ffmpeg;;
+            fast) list=fast;;
+          esac
+          if [ -n "$MAC_BLENDER" ]; then bash ci/mac/provision.sh blender "$MAC_BLENDER"; fi
+          for what in $list; do echo "::group::$what"; bash ci/mac/provision.sh "$what"; echo "::endgroup::"; done
+
+      - name: 시험
+        run: node ci/mac/run.mjs '${{ matrix.job }}'
+        timeout-minutes: 165
+      - name: 판정
+        if: always()
+        run: |
+          job='${{ matrix.job }}'
+          if [ "$job" = vbg ]; then job='vbg-${{ matrix.arch }}'; fi
+          node ci/mac/judge.mjs "${MAC_OUT:-$RUNNER_TEMP/out}" "$job" '${{ matrix.arch }}' $MAC_BLENDER
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.job }}-${{ matrix.os }}${{ matrix.blender && format('-blender{0}', matrix.blender) }}
+          path: ${{ runner.temp }}/out
+          if-no-files-found: error
+          retention-days: 30
