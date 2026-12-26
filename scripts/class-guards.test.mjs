@@ -148,6 +148,17 @@ test("a skill the README or its own description puts under /banker:setup is in t
   assert.deepEqual([...new Set([...named, ...described])].filter((s) => !list.includes(s)), []);
 });
 
+// A Codex session listed the names of each group alone: AskUserQuestion shows a description per option, a list in text does not.
+test("/banker:setup has Codex show a line of what it is with every item, and the permission item apart at the end", () => {
+  for (const f of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
+    const t = readFileSync(join(ROOT, f), "utf8");
+    assert.match(t, /Codex 런타임엔 AskUserQuestion 이 없으므로 아래 "Codex 의 목록" 대로/, f);
+    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*`넣지 않음 \(권장\)`, `넣기 \(위험\)`/, f);
+    // every item has the description the line is made from
+    assert.deepEqual(t.split(/\r?\n/).filter((l) => /^ {3}- \*\*(?:setup-|[\w-]+-setup)/.test(l) && !/^ {3}- \*\*[\w-]+\*\* — \S.{9,}/.test(l)), [], f);
+  }
+});
+
 // On Windows, Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 end the whole process, with nothing to catch, inside fs.rmSync,
 // and inside fs.cpSync of a folder without a filter, when the path holds a character outside ASCII: with a Korean account
 // name `banker setup --codex` left no skill at all. The shipped code uses remove-tree.mjs, unlinkSync, an awaited rm, and

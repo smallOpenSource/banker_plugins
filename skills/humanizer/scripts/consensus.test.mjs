@@ -312,6 +312,27 @@ test('merge drops an edit of a file that is a link (apply-fix would skip it)', (
   assert.equal(c.dropped[0].reason, 'file is a link; give the file it leads to');
 });
 
+test('report: one row per seat and per round as round.json has them, and rounds not tallied are named', () => {
+  const { dir, round } = work('report');
+  assert.throws(() => run(['report', dir]), /no tallied round/);
+  put(round, 'p1', reply([EDIT, { ...EDIT, from: '2.8.0', to: '2.9.0' }], 'claude-sonnet-5-5'));
+  put(round, 'p2', reply([EDIT2], 'claude-haiku-5-5'));
+  put(round, 'p3', reply([], 'claude-sonnet-5-5'));
+  run(['merge', round, '--root', dir]);
+  for (const [s, m] of [['v1', 'claude-sonnet-5-5'], ['v2', 'claude-haiku-5-5']]) put(round, s, reply([{ id: 1, vote: 'accept', preferredTo: EDIT.to }], m));
+  put(round, 'v3', '[{"id":1,"vote":"reject"}]');
+  run(['tally', round, '--root', dir, '--apply']);
+  mkdirSync(join(dir, 'round-02'));
+  assert.deepEqual(run(['report', dir]), [
+    '| 회차 | 좌석 | 역할 | 모델 | 노력 | 밝힌 모델 | 셈 |', '| --- | --- | --- | --- | --- | --- | --- |',
+    '| 1 | p1 | 제안 | sonnet | medium | claude-sonnet-5-5 | 셈 |', '| 1 | p2 | 제안 | haiku | medium | claude-haiku-5-5 | 셈 |',
+    '| 1 | p3 | 제안 | sonnet | low | claude-sonnet-5-5 | 셈 |', '| 1 | v1 | 투표 | sonnet | medium | claude-sonnet-5-5 | 셈 |',
+    '| 1 | v2 | 투표 | haiku | low | claude-haiku-5-5 | 셈 |', '| 1 | v3 | 투표 | sonnet | low | 밝히지 않음 | 셈 |', '',
+    '| 회차 | 제안 | 버림 | 버림 가운데 보호 글 | 후보 | 채택 | 기각 | 보류 | 사실 오류로 뺌 | SKIP | 새 합의 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |', '| 1 | 3 | 1 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |',
+    '', '집계하지 않은 회차: round-02']);
+});
+
 test('init refuses common code and config files (.py, .sh, .ps1, .yaml, ...), and takes prose (.md, .html, plain text)', () => {
   for (const ext of ['.py', '.sh', '.ps1', '.bat', '.go', '.rs', '.yaml', '.toml', '.ts']) {
     const src = join(TMP, `code${ext}`);

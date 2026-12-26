@@ -56,11 +56,12 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | `node "$M" <대본> --format html` | 만들기와 게이트(`build.mjs`, `check.mjs`) | 0, 게이트 1, 사용법과 파일 2, vendor 3 |
 | `node "$M" <대본> --format both` | 위에 더해 녹화, 영상 PPTX, 편집 PPTX, 검증 | 같음 |
 | `node "<S>/scripts/build.mjs" <대본> [인자]` | HTML 두 벌만. 시간 예산과 반복 경고를 냄 | 0, 1, 2, 3 |
-| `node "<S>/scripts/check.mjs" <present.html> --script <대본> [--out <폴더>] [--force]` | 게이트 10개, 스냅숏, 정지 화면, 키로 재생한 화면, 컨택트 시트. 출력 폴더가 비어 있지 않으면 2 | 0, 1, 2 |
+| `node "<S>/scripts/check.mjs" <present.html> --script <대본> [--out <폴더>] [--force]` | 게이트 11개, 스냅숏, 정지 화면, 키로 재생한 화면, 컨택트 시트. 출력 폴더가 비어 있지 않으면 2 | 0, 1, 2 |
 | `node "<S>/scripts/pptx.mjs" verify <파일.pptx> --script <대본> [--media <녹화 폴더>] [--frames <폴더>] [--html <present.html>] [--force]` | PPTX 게이트. 편집 덱의 `anim-match`, `anim-render`, `text-fit` 은 `--html` 이 있어야 돎. `--frames` 폴더가 비어 있지 않으면 2 | 0, 1, 2, 3 |
 | `node "<S>/scripts/pptx.mjs" com <파일.pptx> <PNG 폴더> [--force]` | 선택. Windows 의 PowerPoint 로 열고 슬라이드 PNG 를 냄. 그 밖에서는 SKIP. PNG 폴더가 비어 있지 않으면 2 | 0, 1, 2 |
 | `node "<S>/scripts/pptx.mjs" com --anim <편집.pptx> <폴더> --script <대본> [--video] [--force]` | 선택. PowerPoint 가 편집 덱의 효과, 클릭 수, 자동 첫 묶음을 파일대로 읽는지 보고 클릭마다 캡처. 그 밖에서는 SKIP | 0, 1, 2 |
 | `node "<S>/scripts/consensus.mjs" merge\|tally <회차 폴더> --root <대본 폴더> [--apply] [--dry-run]` | 다듬기 회차의 제안 모으기, 투표 집계와 적용, 기록 | 0, 센 좌석 부족 1, 2 |
+| `node "<S>/scripts/consensus.mjs" report <대본 폴더>/polish` | 보고에 옮길 좌석 표와 회차 표 | 0, 2 |
 | `node "<S>/scripts/apply-fix.mjs" <accepted.json> [--root <폴더>] [--dry-run]` | 다듬기 회차의 채택 항목을 적용 | 0, 2 |
 
 출력 이름: `<이름>-review-<stamp>.html`, `<이름>-present-<stamp>.html`, `check-<이름>-present-<stamp>/`, `<이름>-recording-<stamp>/`, `<이름>-video-<stamp>.pptx`, `<이름>-edit-<stamp>.pptx`.
@@ -117,7 +118,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 - 만든 파일의 절대경로와 크기
 - 게이트 줄(`PASS`, `FAIL`, `SKIP`) 그대로. SKIP 이 하나라도 있으면 `ALL PASS` 라고 쓰지 않는다. `PASS with SKIP (continuity)` 처럼 건너뛴 게이트 이름을 함께 쓴다. `pptx.mjs verify` 의 요약 줄과 `make.mjs` 의 `== done: PASS with SKIP`, `skipped` 줄이 같은 형식이다
 - 시간 예산(섹션별, 합계, 초과 섹션)
-- 다듬기: 모델 id, 회차 수, 회차별 제안, 채택, 기각 수, 마지막 0건 회차의 기록 파일
+- 다듬기: `consensus.mjs report` 가 낸 좌석 표와 회차 표 그대로, 마지막 0건 회차의 기록 파일
 - 편집 PPTX 의 그림 대체 목록, 움직임 판정(`motion: <N> exact, <N> approx, <N> not possible`)과 `approx`, `not possible` 줄
 - 편집 덱의 `anim-powerpoint` 는 늘 SKIP 이다. PowerPoint 로 재생해 보지 않았다고 적는다
 - 장면에 넣지 못한 연출과 까닭

@@ -45,6 +45,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | `node "<S>/scripts/consensus.mjs" init [--from <파일>] [--dir <폴더>]` | 작업 폴더를 만들고 원본을 `text.<확장자>` 로 복사 | 0, 2 |
 | `node "<S>/scripts/consensus.mjs" merge <회차 폴더> --root <작업 폴더>` | 제안 좌석 답을 후보로 모음(`candidates.json`) | 0, 센 좌석 부족 1, 2 |
 | `node "<S>/scripts/consensus.mjs" tally <회차 폴더> --root <작업 폴더> --apply [--dry-run] [--exclude <id,...>]` | 투표 집계, 채택 적용, 기록(`round.json`, `decided.json`). `--exclude` 는 사실 오류로 뺄 합의 | 0, 1, 2 |
+| `node "<S>/scripts/consensus.mjs" report <작업 폴더>` | 보고에 옮길 좌석 표와 회차 표(집계한 모든 회차) | 0, 2 |
 | `node "<S>/scripts/apply-fix.mjs" <accepted.json> --root <작업 폴더> [--dry-run]` | 채택 목록 적용(`tally --apply` 가 부름) | 0, 2 |
 
 ## 절차
@@ -81,9 +82,8 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ## 보고
 
-- 언어와 기준 파일, 좌석 표(좌석, 모델, 노력, 좌석이 밝힌 모델)
-- 회차 수, 회차별 제안, 후보, 채택, 기각, 보류, SKIP 수
-- 버린 제안의 까닭 가운데 보호 글 때문인 것의 수
+- 언어와 기준 파일
+- `consensus.mjs report <작업 폴더>` 가 낸 좌석 표와 회차 표 그대로. 수를 다시 세거나 줄글로 줄이지 않는다
 - 사실 오류로 뺀 합의와 그 까닭
 - 작업 폴더와 마지막 0건 회차의 `round.json` 경로, 상한에 걸렸으면 그 사실
 - 다듬은 글(또는 원본에 썼다는 사실)

@@ -73,7 +73,7 @@ codex mcp list                                   # stitch 등록 확인. enabled
   1. 받는 곳: https://stitch.withgoogle.com/settings
   2. 넣는 곳: 사용자가 자기 터미널에서 `~/bin/stitch-proxy.sh` 의 `YOUR_STITCH_API_KEY` 를 바꿈(환경변수 방식을 골랐으면 그 자리)
   3. 키가 든 파일은 커밋하지 않음
-  4. 넣은 뒤: 에이전트를 다시 시작하고 Stitch 도구 하나를 불러 확인
+  4. 넣은 뒤: 에이전트를 다시 시작하고, `claude mcp list`(Codex 는 `codex mcp list`)로 등록을 본 다음, Stitch 도구 하나를 불러 연결을 확인
 - 미연결: key 오타 / npx 네트워크 / Node 부재 점검. MCP 반영엔 세션 갱신 필요할 수 있음.
 
 ## 함정

@@ -15,8 +15,8 @@ remove 후 재-add). 답변은 한글(기술 토큰 영문).
 
 ## 런타임 배선
 - **Claude Code**: `claude mcp add <name> -s user -- <command> ...` - CLI 가 설정을 직접 관리.
-- **Codex**: 현재 공식 CLI `codex mcp add <name> -- <command> ...` 로 등록(내부적으로 `~/.codex/config.toml`
-  `[mcp_servers.<name>]` 에 기록) - 단 `startup_timeout_sec`(기본 10초, 첫 npx/uvx 다운로드 대비 300초로
+- **Codex**: 현재 공식 CLI `codex mcp add <name> -- <command> ...` 로 등록(내부적으로 `$CODEX_HOME/config.toml`,
+  `CODEX_HOME` 이 없으면 `~/.codex/config.toml` 의 `[mcp_servers.<name>]` 에 기록) - 단 `startup_timeout_sec`(기본 10초, 첫 npx/uvx 다운로드 대비 300초로
   올려야 함)은 CLI 플래그로 노출되지 않는다 → **Python replace-or-append** 로 그 필드만 추가 패치한다.
 
 ## 0. 감지 (먼저, 추정 금지)
@@ -25,7 +25,7 @@ command -v npx >/dev/null && echo "npx=yes" || echo "npx=no (setup-node 먼저)"
 command -v uvx >/dev/null && echo "uvx=yes" || echo "uvx=no (setup-python 먼저)"
 command -v claude >/dev/null && claude mcp list 2>/dev/null
 command -v codex >/dev/null && codex mcp list 2>/dev/null
-[ -f ~/.codex/config.toml ] && grep -c 'startup_timeout_sec = 300' ~/.codex/config.toml
+C="${CODEX_HOME:-$HOME/.codex}/config.toml"; [ -f "$C" ] && grep -c 'startup_timeout_sec = 300' "$C"
 ```
 
 ### 네트워크 확인 (내려받기 전)
@@ -169,19 +169,18 @@ codex mcp add tavily --env TAVILY_API_KEY=YOUR_TAVILY_API_KEY -- npx -y tavily-m
 
 `startup_timeout_sec` 패치(기본 10초는 첫 npx/uvx 다운로드엔 부족) - **Python replace-or-append** 로 방금
 등록한 테이블에만 삽입하고 그 외(OMX 가 배포한 엔트리 등)는 건드리지 않는다(멱등: 이미 있으면 스킵).
-`tomllib` 는 Python **3.11+** 전용이라(RHEL8/Rocky8 기본 `python3` 는 3.6 인 경우가 흔함) 먼저 인터프리터를
-고른다:
+`tomllib` 는 Python **3.11+** 전용이라(RHEL8/Rocky8 기본 `python3` 는 3.6 인 경우가 흔함) 블록의 첫 두 줄이
+인터프리터를 고른다. 3.11 이상이 없으면 `uv` 로 돌린다(uv 가 그 Python 을 받아 둔다. 시스템 Python 은 그대로).
+Python 이 없다는 까닭으로 이 패치를 빼고 끝내지 않는다. `uv` 도 없으면 `setup-python` 으로 먼저 설치한다.
 ```bash
-PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd ~ && "$PY" -c "import tomllib") 2>/dev/null || echo "⚠ tomllib 없음 - Python 3.11+ 설치 후 재시도(setup-python 참고)"   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-```
-```bash
-(cd ~ && "$PY" <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import re
+set --; for p in python3.13 python3.12 python3.11 python3; do (cd ~ && "$p" -c "import tomllib") 2>/dev/null && { set -- "$p"; break; }; done
+[ $# -gt 0 ] || set -- uv run --no-project --python 3.11 python
+(cd ~ && "$@" - <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
+import os, re
 from pathlib import Path
 import tomllib
 
-CFG = Path.home() / ".codex" / "config.toml"
+CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 NAMES = ["context7", "sequential-thinking", "filesystem", "git", "fetch"]  # tavily 추가했으면 여기도 추가
 
 text = CFG.read_text(encoding="utf-8")
@@ -199,7 +198,9 @@ for part in parts:
 new_text = "".join(out)
 tomllib.loads(new_text)  # 패치 후 재검증
 CFG.write_text(new_text, encoding="utf-8")
-print("patched:", [n for n in NAMES if f"[mcp_servers.{n}]" in new_text])
+servers = tomllib.loads(new_text).get("mcp_servers", {})
+print("TOML ok:", CFG)
+print("startup_timeout_sec:", {n: servers[n].get("startup_timeout_sec") for n in NAMES if n in servers})   # 모두 300 이어야 함
 EOF
 )
 ```
@@ -208,10 +209,10 @@ EOF
 ```bash
 claude mcp list                                # 각 서버가 ✔ Connected 인지 확인
 codex mcp list --json | (cd ~ && python3 -m json.tool)   # 각 서버 등록 확인(json.tool 은 아무 python3 로 충분)
-PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
-(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.codex/config.toml', encoding='utf-8').read()); print('✓ TOML 유효')")
-grep -c 'startup_timeout_sec = 300' ~/.codex/config.toml   # 5(+tavily)건 이상 기대
+grep -c 'startup_timeout_sec = 300' "${CODEX_HOME:-$HOME/.codex}/config.toml"   # 5(+tavily)건 이상 기대. TOML 이 유효한지는 4절 패치의 `TOML ok` 줄로 확인
 ```
+- 연결 확인은 `claude mcp list` 의 `✔ Connected` 뿐이다. `Not checked` 는 띄워 보지 않았다는 뜻이고, `codex mcp list` 의 `enabled` 는 등록됐다는 뜻이다. 둘은 "등록함, 연결은 확인하지 못함" 으로 보고하고, 두 런타임의 결과를 섞지 않는다.
+
 4-field 보고: 변경(등록한 서버 목록·config.toml 패치분) / Evidence(위 출력) / 검증(Connected·TOML 유효) /
 Unknown(네트워크 차단으로 첫 다운로드 실패 등).
 

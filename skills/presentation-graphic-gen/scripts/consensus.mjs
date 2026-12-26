@@ -7,6 +7,7 @@
 //   node consensus.mjs init [--from <file>] [--dir <folder>]
 //   node consensus.mjs merge <round folder> --root <dir> [--decided <file>]
 //   node consensus.mjs tally <round folder> --root <dir> [--decided <file>] [--apply] [--dry-run] [--exclude <id,...>]
+//   node consensus.mjs report <work folder>
 //
 // A round folder is named round-NN. It holds seats.json (or the work folder does), one reply file per seat
 // (<seat>.md, the seat's answer as given: a JSON array and a last line MODEL: <model id>), and what this writes:
@@ -417,11 +418,33 @@ export function runInit({ from, dir }) {
   return lines;
 }
 
+const row = (cells) => `| ${cells.map((c) => String(c).replaceAll('|', '/')).join(' | ')} |`;
+const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)];
+
+/** report: the seat table and the round table of every tallied round, in Korean, for the report to the user as they are. */
+export function runReport(workDir) {
+  const names = readdirSync(workDir).filter((n) => /^round-\d{1,3}$/.test(n)).sort((a, b) => roundOf(a) - roundOf(b));
+  const rounds = names.filter((n) => existsSync(join(workDir, n, 'round.json'))).map((n) => readJson(join(workDir, n, 'round.json')));
+  if (!rounds.length) throw fail(`no tallied round (round-NN/round.json) in ${workDir}`, 2);
+  const seats = rounds.flatMap((r) => [...r.proposers.map((s) => [s, '제안']), ...r.voters.map((s) => [s, '투표'])]
+    .map(([s, role]) => [r.round, s.seat, role, s.model, s.effort, s.reported || '밝히지 않음', s.counted ? '셈' : `세지 않음(${s.note})`]));
+  const counts = rounds.map((r) => {
+    const n = (d) => r.candidates.filter((c) => c.decision === d).length;
+    return [r.round, r.proposers.reduce((a, p) => a + p.items, 0), r.dropped.length, r.dropped.filter((d) => /protected text|code fence|quote block/.test(d.reason)).length,
+      r.candidates.length, n('accepted'), n('rejected'), n('deferred'), n('excluded'), r.skipped.length, r.newConsensus];
+  });
+  const open = names.filter((n) => !existsSync(join(workDir, n, 'round.json')));
+  return [...table(['회차', '좌석', '역할', '모델', '노력', '밝힌 모델', '셈'], seats), '',
+    ...table(['회차', '제안', '버림', '버림 가운데 보호 글', '후보', '채택', '기각', '보류', '사실 오류로 뺌', 'SKIP', '새 합의'], counts),
+    ...(open.length ? ['', `집계하지 않은 회차: ${open.join(', ')}`] : [])];
+}
+
 // ---------- CLI ----------
 
 const USAGE = 'usage: node consensus.mjs init [--from <file>] [--dir <folder>]\n'
   + '       node consensus.mjs merge <round folder> --root <dir> [--decided <file>]\n'
-  + '       node consensus.mjs tally <round folder> --root <dir> [--decided <file>] [--apply] [--dry-run] [--exclude <id,...>]';
+  + '       node consensus.mjs tally <round folder> --root <dir> [--decided <file>] [--apply] [--dry-run] [--exclude <id,...>]\n'
+  + '       node consensus.mjs report <work folder>';
 const VALUE_FLAGS = new Set(['--root', '--decided', '--from', '--dir', '--exclude']);
 
 export function parseArgs(argv) {
@@ -450,6 +473,11 @@ export function run(argv) {
     const roundDir = resolve(a.pos[0]);
     if (!existsSync(roundDir)) throw fail(`${roundDir} not found`, 2);
     return a.cmd === 'merge' ? runMerge(roundDir, opts) : runTally(roundDir, opts);
+  }
+  if (a.cmd === 'report' && a.pos.length === 1) {
+    const workDir = resolve(a.pos[0]);
+    if (!existsSync(workDir)) throw fail(`${workDir} not found`, 2);
+    return runReport(workDir);
   }
   throw fail(USAGE, 2);
 }
