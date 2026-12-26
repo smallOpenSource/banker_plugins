@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, gateToTest, initRun, main, markUnverified, observedOf,
+  EXPECTED_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
   progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
@@ -727,4 +727,58 @@ test("a run folder from before the gates is not checked", () => {
   writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
   say(dir, "qa", "done");
   assert.equal(lines(dir), 1);
+});
+
+// ── expected output after the mock's approval ────────────────────────────────
+
+const expectedFile = (dir, name, body) => writeFileSync(join(dir, "mock", "expected", name), body);
+function approvedRun() {
+  const dir = runUpTo("mock");
+  mkdirSync(join(dir, "mock", "expected", "web"));
+  for (const [name, body] of [["a.stdout", "a\n"], ["a.stderr", "\n"], ["web/home.json", "{}"]]) expectedFile(dir, name, body);
+  return { dir, approved: say(dir, "mock", "done") };
+}
+function toVisual(dir) {
+  for (const f of ["05-baseline.md", "qa/ralph-qa-r1.md"]) put(dir, f);
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", judged("ralph-qa"));
+  return say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] });
+}
+const items = (dir) => expectedChecklist(dir, readEvents(dir).events);
+
+test("the mock's end keeps each expected file's sha256; the visual end names what changed, went or came after it", () => {
+  const { dir, approved } = approvedRun();
+  assert.deepEqual(approved.expected, { "mock/expected/a.stderr": sha("\n"), "mock/expected/a.stdout": sha("a\n"), "mock/expected/web/home.json": sha("{}") });
+  expectedFile(dir, "a.stderr", "");
+  rmSync(join(dir, "mock", "expected", "web", "home.json"));
+  expectedFile(dir, "b.code", "0");
+  const changed = [{ path: "mock/expected/a.stderr", how: "바뀜" }, { path: "mock/expected/web/home.json", how: "지워짐" }, { path: "mock/expected/b.code", how: "더해짐" }];
+  assert.deepEqual(toVisual(dir).expectedChanged, changed);
+  assert.deepEqual(items(dir).map((c) => c.ref), changed.map((c) => c.path));
+  for (const c of items(dir)) assert.match(c.why, /까닭이 기록되지 않음$/);
+  say(dir, "visual", "note", { checklist: [{ item: EXPECTED_ITEM, why: "편집 도구가 남긴 줄바꿈", ref: "mock/expected/a.stderr" }] });
+  assert.equal(items(dir)[0].why, "mock/expected/a.stderr 바뀜. 의도한 차이: 편집 도구가 남긴 줄바꿈");
+  expectedFile(dir, "a.stderr", "\n");
+  assert.equal(items(dir).length, 3, "putting a file back after the comparison does not take its line away");
+  say(dir, "mock", "done");
+  assert.deepEqual(items(dir), [], "a new approval starts over");
+});
+
+test("unchanged expected files leave nothing to report, and a change after the visual end is still found", () => {
+  const { dir } = approvedRun();
+  assert.deepEqual(toVisual(dir).expectedChanged, []);
+  assert.deepEqual(items(dir), []);
+  expectedFile(dir, "a.stdout", "b\n");
+  assert.deepEqual(items(dir).map((c) => c.ref), ["mock/expected/a.stdout"]);
+});
+
+test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {
+  const { dir } = approvedRun();
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map(({ expected, ...e }) => `${JSON.stringify(e)}\n`).join(""));
+  expectedFile(dir, "a.stdout", "b\n");
+  assert.equal(toVisual(dir).expectedChanged, undefined);
+  assert.deepEqual(items(dir), []);
+  assert.throws(() => say(dir, "mock", "done", { expected: {} }), UsageError);
 });

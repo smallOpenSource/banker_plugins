@@ -81,6 +81,7 @@ uv python find 3.11      # 설치한 python 의 경로
 sudo dnf install -y python3.11 python3.11-pip
 python3.11 --version
 (cd ~ && python3.11 -m pip --version)
+command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"   # 꾸러미가 python3 를 새로 등록했을 수 있음
 ```
 - `python311` 이라는 dnf 모듈은 없다(모듈은 3.9 까지). `python3.11` 만 깔면 pip 이 없어 아래 pipx 줄이 `No module named pip` 로 멈춘다(빈 Rocky 8 컨테이너 실측).
 - ⚠️ **`python36` 이 깔린 RHEL8 의 `python3` 는 3.6.** `pymupdf`/`playwright` 등은 3.8+ 휠만 배포하므로 3.6/3.7에선 설치 자체가 실패한다(sdist 빌드 시도 → 헤더 부재로 재실패).
@@ -147,6 +148,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ### BANKER_PYTHON_END ###
 EOF
 source "$RC_FILE"
+command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
 ```
 찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
 ```powershell

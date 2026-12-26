@@ -179,3 +179,21 @@ test("a task.md that is not UTF-8 stops with its name and exit 1, and no page is
   assert.ok(!html.includes("\uFEFF"), "the BOM is not on the page");
   assert.match(html, /--auto 요청/);
 });
+
+test("an expected file changed after the mock's approval is on the checklist by itself, once, with its reason when one was given", () => {
+  const { dir } = initRun({ base: "runs", cwd: fresh(), rand: "dddd" });
+  const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ ...meta, gated: false })); // the stages before the mock are not at issue
+  const file = join(dir, "mock", "expected", "a.stderr");
+  writeFileSync(file, "\n");
+  appendEvent(dir, { stage: "mock", status: "done" });
+  assert.match(readFileSync(writeReport(dir), "utf8"), /사람이 볼 것 \(0\)/);
+  writeFileSync(file, "");
+  const silent = readFileSync(writeReport(dir), "utf8");
+  assert.match(silent, /사람이 볼 것 \(1\)/);
+  assert.match(silent, /mock\/expected\/a\.stderr 바뀜\. 까닭이 기록되지 않음/);
+  appendEvent(dir, { stage: "visual", status: "note", checklist: [{ item: "승인 뒤 기대 파일 고침", why: XSS, ref: "mock/expected/a.stderr" }] });
+  const told = readFileSync(writeReport(dir), "utf8");
+  assert.match(told, /사람이 볼 것 \(1\)/);
+  assert.match(told, /바뀜\. 의도한 차이: &lt;script&gt;/);
+});

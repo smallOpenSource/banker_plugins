@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, readEvents, readRun, runPath, summarize } from "./chain-ledger.mjs";
+import { STAGES, expectedChecklist, readEvents, readRun, runPath, summarize } from "./chain-ledger.mjs";
 
 const STATUS_LABEL = {
   pending: "대기", started: "진행 중", done: "완료", failed: "실패", skipped: "건너뜀", stopped: "멈춤", note: "기록",
@@ -207,11 +207,12 @@ figcaption{color:var(--mute);font-size:12px}.none{color:var(--mute)}.why{color:v
 const CSP = "script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 // The whole page. generatedAt is the time printed as "보고서 생성". exists(rel) says whether the run folder
-// holds that file; without it every path in the folder counts as one.
-export function renderReport({ run, task, events, bad = [], generatedAt = new Date().toISOString(), exists = () => true }) {
+// holds that file; without it every path in the folder counts as one. expected: the entries of expectedChecklist, put
+// first so that each stands in for the chain's own entry about the same file.
+export function renderReport({ run, task, events, bad = [], generatedAt = new Date().toISOString(), exists = () => true, expected = [] }) {
   const sum = summarize(events);
   const ctx = { exists };
-  const body = [renderHeader(run, task, sum, generatedAt), renderChecklist(events, ctx), renderTimeline(sum.stages), renderVerdicts(events),
+  const body = [renderHeader(run, task, sum, generatedAt), renderChecklist([{ checklist: expected }, ...events], ctx), renderTimeline(sum.stages), renderVerdicts(events),
     renderTests(events, ctx), renderVisual(events, ctx), renderArtifacts(events, ctx), renderLog(events, bad)].join("\n");
   return `<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
     + `<meta http-equiv="Content-Security-Policy" content="${CSP}">`
@@ -245,7 +246,7 @@ export function writeReport(dir, out = "index.html") {
       return false;
     }
   };
-  writeFileSync(file, renderReport({ run, task, events, bad, exists }));
+  writeFileSync(file, renderReport({ run, task, events, bad, exists, expected: expectedChecklist(dir, events) }));
   return file;
 }
 
