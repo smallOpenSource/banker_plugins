@@ -2,6 +2,7 @@
 //   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
 //   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
 //   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
+//   nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않는다.
 //   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
@@ -51,6 +52,18 @@ test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
 test("readlink 에 글롭을 주지 않음(두 자리에 맞으면 경로가 두 줄이 됨)", () => {
   assert.deepEqual(UNITS.filter(({ text }) => /\breadlink -f [^\s)]*\*/.test(text)).map(where), []);
   assert.match(section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8"), /^JAVA21_HOME=\$\(readlink -f \/usr\/lib\/jvm\/java-21-openjdk\)/m);
+});
+
+test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
+  const file = "skills/setup-node/SKILL.md";
+  for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
+    assert.ok(section(file, heading).includes(`/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1' || sudo ${install} || echo `), heading);
+  }
+  assert.match(unitsOf(read(file)).find((unit) => unit.includes("nvm install --lts")).trim().split("\n").at(-1), /^node -v && npm -v \|\| echo /);
+  // 다른 스킬이 nvm 줄을 바로 적으면 같은 줄에서 그 확인으로 잇는다. commands 와 Codex 는 setup-node 를 부른다
+  const others = linesWith(/\bnvm install --lts\b/).filter((line) => line.file.startsWith("skills/") && line.file !== file);
+  assert.ok(others.length >= 2, `다른 스킬의 nvm 줄 ${others.length}개`);
+  assert.deepEqual(others.filter(({ text }) => !/setup-node[^\n]*libatomic/.test(text)).map(where), []);
 });
 
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
