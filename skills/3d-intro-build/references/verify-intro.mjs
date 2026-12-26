@@ -215,7 +215,7 @@ export async function loadPlaywright({ fromProject = false, importBeside = impor
     return mod.chromium ? mod : mod.default;
   }
   throw refused || new Error('verify-intro: the playwright package was not found. Install it (1.64 needs Node 20 or newer) and its browser: '
-    + '`npm i -g playwright && npx playwright install chromium`, or for your own project `npm i -D playwright` and --playwright-from-project.');
+    + '`npm i -g playwright && npx playwright install chromium` (Linux: section 3 of setup-playwright lists the libraries and fonts to install first), or for your own project `npm i -D playwright` and --playwright-from-project.');
 }
 
 const navInfo = (page) => page.evaluate(() => {

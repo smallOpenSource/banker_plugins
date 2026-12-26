@@ -1,6 +1,7 @@
-// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 네 가지가 다시 들어오면 실패한다(2026-12-26 빈 컨테이너 실측).
+// 설치 안내의 줄이 빈 Rocky 8 에서 안 되던 다섯 가지가 다시 들어오면 실패한다(2026-12-26 빈 컨테이너 실측).
 //   python311 이라는 dnf 모듈은 없다. nodejs:22 스트림의 nodejs 에는 npm 이 없다. ffmpeg 는 powertools(el9 는 crb)의 꾸러미를 쓴다.
 //   headless shell 은 fontconfig 와 글꼴이 없으면 글자를 그리지 않으면서 종료 0 으로 끝난다.
+//   playwright 의 install-deps 와 --with-deps 는 apt-get 만 부른다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -67,6 +68,28 @@ test("브라우저 라이브러리를 까는 줄에 fontconfig 와 한글 글꼴
 
 test("headless shell 을 마련하는 두 스킬의 검증 절이 Linux 의 한글 글꼴을 봄", () => {
   for (const file of ["skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]) {
-    assert.match(section(file, "## 4. 검증"), /^\[ "\$\(uname -s\)" = Linux \] && \{ fc-list ':charset=ac00' file 2>\/dev\/null \| grep -q \. && echo "[^"]+" \|\| echo "[^"]+"; \}/m, file);
+    const check = section(file, "## 4. 검증");
+    assert.match(check, /^\[ "\$\(uname -s\)" = Linux \] && \{ fc-list ':charset=ac00' file 2>\/dev\/null \| grep -q \. && echo "[^"]+" \|\| echo "[^"]+"; \}/m, file);
+    // 마지막 줄이면 macOS 와 Windows 에서 블록이 늘 종료 1 이고, Linux 에서는 앞 명령의 실패를 가린다
+    const last = unitsOf(check).find((unit) => unit.includes("fc-list")).trim().split("\n").at(-1);
+    assert.doesNotMatch(last, /fc-list/, file);
   }
+});
+
+// 줄마다 앞뒤 한 줄과 그 줄이 든 절의 제목을 붙여 줌
+const linesWith = (pattern) => FILES.flatMap((file) => read(file).split("\n").flatMap((text, i, all) => (pattern.test(text)
+  ? [{ file, text, near: all.slice(Math.max(0, i - 1), i + 2).join("\n"), heading: all.slice(0, i).filter((l) => /^#{2,4} /.test(l)).at(-1) || "" }] : [])));
+
+test("apt-get 만 부르는 playwright 의 install-deps, --with-deps 옆에 Rocky, RHEL 의 dnf 길이 있음", () => {
+  const lines = linesWith(/\bplaywright (?:install-deps|install\b[^\n]*--with-deps)/);
+  assert.deepEqual([...new Set(lines.map(({ file }) => file))].sort(), ["skills/motion-sites/SKILL.md", "skills/setup-playwright/SKILL.md"]);
+  const onlyDebian = (heading) => /Debian|Ubuntu/.test(heading) && !/Rocky|RHEL/.test(heading);
+  assert.deepEqual(lines.filter(({ near, heading }) => !onlyDebian(heading) && !/\bdnf\b/.test(near)).map(where), []);
+});
+
+test("Chromium 을 받으라는 안내에 Linux 의 라이브러리와 글꼴이 함께 적힘", () => {
+  // 설치 절차를 다 적은 setup-playwright 와, 명령이 아니라 설명인 주석은 뺀다
+  const lines = linesWith(/npx playwright install chromium/).filter(({ file, text }) => file !== "skills/setup-playwright/SKILL.md" && !/^\s*(?:\*|\/\/)/.test(text));
+  assert.ok(lines.length >= 8, `안내 ${lines.length}개`);
+  assert.deepEqual(lines.filter(({ text }) => !/Linux[^\n]*setup-playwright[^\n]*(?:라이브러리와 글꼴|libraries and fonts)/.test(text)).map(where), []);
 });

@@ -16,7 +16,7 @@ description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타
 - 확인: `npx hyperframes doctor`(오프라인에서는 전역 설치한 `hyperframes doctor`. 깔린 것이 없으면 `npx` 가 패키지를 받으려 해 네트워크가 없으면 약 70초 뒤 실패한다)
 - 실패/미설치면 먼저 `motion-graphic-setup` 스킬로 설치(Claude Code: `/banker:setup` 에서 motion-graphic-setup / Codex: `banker-motion-graphic-setup`, 플러그인 설치면 `banker:motion-graphic-setup`). 설치, 검증 후 이 스킬을 이어서 진행한다.
 - Windows 는 스냅숏 전에 `hyperframes browser path` 의 끝이 `chrome-headless-shell.exe` 인지 본다. 아니면 `hyperframes browser ensure` 로 마련한다(`motion-graphic-setup` 3절). 없으면 `snapshot`, `check` 가 설치된 전체판 Chrome 을 띄우고, 전체판은 새 프로필마다 Windows 로그온 실패를 1건 남겨 쌓이면 계정이 잠길 수 있다(hyperframes 0.8.216 실측: 스냅숏 1회에 3건). `HYPERFRAMES_BROWSER_PATH` 로 전체판 Chrome 을 주지 않는다.
-- 독립 검증에서 배치한 페이지를 잴 때는 Node 용 playwright 패키지와 Chromium 이 필요하다(`npm i -g playwright && npx playwright install chromium`).
+- 독립 검증에서 배치한 페이지를 잴 때는 Node 용 playwright 패키지와 Chromium 이 필요하다(`npm i -g playwright && npx playwright install chromium`). Linux 는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치한다.
 
 ## hyperframes 란 (요약)
 hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lottie, Three.js 등)을 결정론적 MP4/투명 오버레이 비디오로 렌더링하는 오픈소스 프레임워크다.

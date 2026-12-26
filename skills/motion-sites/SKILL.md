@@ -57,7 +57,9 @@ banker 는 원본을 복사하지 않는다. 원본의 예시(`examples/`)와 �
    - Playwright 는 지정한 Python 에 설치된다. 그 Python 을 바꾸고 싶지 않으면 `<그 python> -m venv <폴더>` 로 가상 환경을 만들고 그 안의 python 을 지정한다(Windows `<폴더>\Scripts\python.exe`, macOS 와 Linux `<폴더>/bin/python`). pip 이 시스템 Python 을 거부하는(externally managed) 경우는 엔진이 캐시 폴더에 가상 환경을 스스로 만든다.
    - 실패 이유가 "MOTION_SITES_PYTHON 에 지정한 ... 가 실행되지 않음" 이면 지정한 경로가 틀린 것이다. 경로를 고치게 한다.
    - Python 이 없으면 Python 3 설치를 안내한다. 직접 설치하지 않는다.
-   - Linux 에서 Chromium 이 시스템 라이브러리 부족으로 뜨지 않으면 `<python.bin> -m playwright install-deps chromium` 을 안내한다. 관리자 권한이 필요하므로 직접 실행하지 않는다.
+   - Linux 에서 Chromium 이 시스템 라이브러리 부족으로 뜨지 않거나 찍은 화면에 글자가 없으면 배포판에 맞는 줄을 안내한다. 관리자 권한이 필요하므로 직접 실행하지 않는다.
+     - Ubuntu, Debian: `<python.bin> -m playwright install-deps chromium`. Rocky, RHEL 에서는 이 명령이 `apt-get` 만 불러 실패하므로 아래 dnf 줄을 쓴다.
+     - Rocky, RHEL: `setup-playwright` 스킬 3절의 `sudo dnf install` 줄. 라이브러리와 `fontconfig`, 한글 글꼴 `google-noto-sans-cjk-ttc-fonts` 가 들어 있다. `fontconfig` 나 글꼴이 없으면 오류 없이 글자만 빠진 그림이 나온다.
 5. 끝나면 `ready` 가 `true` 인지 확인하고 3단계로 간다.
 
 ## 3. 프롬프트 넘기기

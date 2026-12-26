@@ -153,7 +153,13 @@ export async function loadPlaywright({ fromProject = false } = {}) {
   const root = fromHere ? null : globalRoot();
   const entry = fromHere || (root && resolveFrom(root));
   if (entry) return importPlaywright(entry);
-  throw new NoBrowserError("playwright 패키지가 없습니다. setup-playwright 스킬로 설치하거나 `npm i -g playwright && npx playwright install chromium` 을 실행하십시오(1.64 는 Node 20 이상).");
+  throw new NoBrowserError("playwright 패키지가 없습니다. setup-playwright 스킬로 설치하거나 `npm i -g playwright && npx playwright install chromium` 을 실행하십시오(1.64 는 Node 20 이상). Linux 는 먼저 setup-playwright 3절의 라이브러리와 글꼴을 설치하십시오.");
+}
+
+// A missing system library is not in the first line of what Playwright says, but further down.
+function launchReason(e) {
+  const lines = String(e.message || e).split("\n");
+  return (lines.find((l) => /shared librar|missing dependencies/i.test(l)) || lines[0]).trim();
 }
 
 async function launch(load, fromProject) {
@@ -161,7 +167,7 @@ async function launch(load, fromProject) {
   try {
     return await pw.chromium.launch();
   } catch (e) {
-    throw new NoBrowserError(`Chromium 을 띄우지 못했습니다(브라우저 미설치일 수 있음: npx playwright install chromium): ${String(e.message || e).split("\n")[0]}`);
+    throw new NoBrowserError(`Chromium 을 띄우지 못했습니다(브라우저가 없으면 npx playwright install chromium, Linux 에서 라이브러리가 없으면 setup-playwright 3절의 라이브러리와 글꼴 설치): ${launchReason(e)}`);
   }
 }
 

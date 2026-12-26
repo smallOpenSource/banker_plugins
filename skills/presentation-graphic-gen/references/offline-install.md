@@ -14,6 +14,7 @@
 | Playwright 의 chromium | 인터넷 PC 에서 Playwright 로 받은 브라우저 폴더(`ms-playwright/chromium-<번호>/`) | 폴더째 |
 
 - 배포판의 일반 Chromium 은 H.264 를 풀지 못할 수 있다. 그때 PPTX 영상 연속성 게이트는 SKIP 이 된다. Playwright 가 받는 Chrome for Testing 145, 149(linux64)는 H.264 를 푼다(2026-12-22 실측). 그 밖에는 설치형 Chrome 이나 Edge 를 권한다.
+- Linux 의 Chrome for Testing 과 Playwright 의 chromium 은 OS 의 라이브러리로 뜬다. 화면 없이 설치한 서버에는 없을 수 있으므로, `setup-playwright` 3절의 목록(라이브러리, `fontconfig`, 글꼴)도 사내 패키지 저장소에서 설치한다.
 - 주소는 사람이 브라우저로 연다. 받은 파일을 셸에 바로 넘겨 실행하지 않는다.
 
 ## 2. 받은 파일 확인

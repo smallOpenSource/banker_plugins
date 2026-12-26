@@ -16,7 +16,7 @@ const page = join(tmp, "mock.html");
 writeFileSync(page, "<!doctype html><title>mock</title>");
 const sink = () => ({ text: "", write(s) { this.text += s; } });
 
-// A fake playwright module. failOn: a URL substring whose goto throws. launchFails: chromium.launch throws.
+// A fake playwright module. failOn: a URL substring whose goto throws. launchFails: chromium.launch throws (a string: with that message).
 function fakePlaywright({ failOn = null, launchFails = false } = {}) {
   const seen = { viewports: [], gotos: [], closed: 0 };
   const newPage = async ({ viewport }) => {
@@ -29,7 +29,7 @@ function fakePlaywright({ failOn = null, launchFails = false } = {}) {
     };
   };
   const chromium = { launch: async () => {
-    if (launchFails) throw new Error("Executable doesn't exist at /x/chrome\nhint");
+    if (launchFails) throw new Error(launchFails === true ? "Executable doesn't exist at /x/chrome\nhint" : launchFails);
     return { newPage, close: async () => { seen.closed++; } };
   } };
   return { seen, load: async () => ({ chromium }) };
@@ -89,6 +89,16 @@ test("missing Playwright or browser exits 3 with an install hint; usage errors e
   assert.match(err2.text, /npx playwright install chromium/);
   assert.equal(await main(["--out", join(tmp, "z")], sink(), sink(), fakePlaywright().load), 2);
   assert.equal(await main(["--out", join(tmp, "z"), "m=javascript:alert(1)"], sink(), sink(), fakePlaywright().load), 2);
+});
+
+test("a browser that cannot start says what to install: the browser, or the libraries and fonts Linux needs, and names the missing library", async () => {
+  const failure = async (launchFails) => { const err = sink(); assert.equal(await main(["--check"], sink(), err, fakePlaywright({ launchFails }).load), 3); return err.text; };
+  // Playwright 1.64.1 on a bare Rocky 8: the first line does not name the cause
+  const noLibrary = await failure("browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n\n[pid=7][err] /pw/chrome-headless-shell: error while loading shared libraries: libnspr4.so: cannot open shared object file\nCall log:");
+  assert.match(noLibrary, /libnspr4\.so: cannot open shared object file/);
+  const noBrowser = await failure(true);
+  assert.match(noBrowser, /Executable doesn't exist at \/x\/chrome/);
+  for (const text of [noLibrary, noBrowser]) assert.match(text, /npx playwright install chromium.*Linux.*setup-playwright.*라이브러리와 글꼴/);
 });
 
 test("--check starts and closes the browser without capturing; exit 3 when it cannot", async () => {
