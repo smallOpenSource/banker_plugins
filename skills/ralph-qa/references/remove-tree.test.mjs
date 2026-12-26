@@ -111,6 +111,35 @@ test("removeTree takes one file, and removeFile refuses a folder and leaves it",
   assert.ok(there(kept));
 });
 
+test("a slash after a file's name is no name of the file: it stays, as with rmSync (Windows reads the name without the slash)", () => {
+  const dir = space();
+  const file = put(join(dir, "파일.txt"));
+  if (WIN) {
+    removeTree(`${file}\\`);
+    return assert.deepEqual(fs.readdirSync(dir), []);
+  }
+  fs.symlinkSync(file, join(dir, "링크"));
+  for (const p of [`${file}/`, `${file}//`, join(dir, "링크/")]) assert.throws(() => removeTree(p), { code: "ENOTDIR" }, p);
+  return assert.deepEqual(fs.readdirSync(dir).sort(), ["링크", "파일.txt"]);
+});
+
+test("a folder that may not be read goes when it is empty; one that is not stays, and the refusal to read comes through", () => {
+  const dir = space();
+  fs.mkdirSync(join(dir, "나무", "잠긴 빈 폴더"), { recursive: true });
+  const kept = put(join(dir, "잠긴 폴더", "a.txt"));
+  let calls = 0;
+  const locked = (real) => (p, ...rest) => {
+    if (!String(p).includes("잠긴")) return real(p, ...rest);
+    calls += 1;
+    throw Object.assign(new Error("EACCES"), { code: "EACCES", syscall: "scandir" });
+  };
+  withFs("readdirSync", locked, () => removeTree(join(dir, "나무")));
+  assert.throws(() => withFs("readdirSync", locked, () => removeTree(dirname(kept), { maxRetries: 3, retryDelay: 1 })), { code: "EACCES", syscall: "scandir" });
+  assert.equal(calls, 2);
+  assert.deepEqual(fs.readdirSync(dir), ["잠긴 폴더"]);
+  assert.ok(there(kept));
+});
+
 test("a file name that is no UTF-8 goes too (only Linux takes such a name)", () => {
   const dir = space();
   const tree = join(dir, "나무");

@@ -31,7 +31,7 @@ argument-hint: "--tests | --build | --lint | --typecheck | --custom \"<명령이
 | `<d>` | `uqa-run.mjs init` 이 만든 실행 폴더(`ultraqa.<영숫자>`, 비공개 기준 폴더 아래. `/tmp` 아님) |
 | `<저장소>` | 검사할 저장소 루트의 절대 경로 |
 
-- `gate-evidence.mjs`, `run-folder.mjs` 는 ralph-qa 정본의 바이트 동일 사본이다(`scripts/sync-adapter.js`).
+- `gate-evidence.mjs`, `run-folder.mjs`, `remove-tree.mjs` 는 ralph-qa 정본의 바이트 동일 사본이다(`scripts/sync-adapter.js`).
 
 ## 목표
 

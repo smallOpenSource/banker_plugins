@@ -22,7 +22,7 @@
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
- *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, and scripts/ of the
+ *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
@@ -61,6 +61,7 @@ const MIRRORS = [
   { from: 'skills/ralph-qa/references', to: 'bin/lib', files: ['remove-tree.mjs'], root: true },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
+  { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
 const check = process.argv.includes('--check');

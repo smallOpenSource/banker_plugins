@@ -19,7 +19,8 @@
  * OMC_PATCH_INSTALLED=<json 경로> 로 읽을 파일을 바꿀 수 있다(시험용, --check 에서만 받음).
  *
  * OS: Windows / macOS / Linux 공통. 런처(apply.cmd, apply.sh)와 배경 문서(README.md)는
- * 킷 배포 폴더에만 있다. 이 파일만 옮겨 쓰는 곳(예: 스킬 폴더)에는 없다.
+ * 킷 배포 폴더에만 있다. 스킬 폴더처럼 옮겨 쓰는 곳에는 없다.
+ * 옮길 때는 같은 폴더의 remove-tree.mjs 도 함께 옮긴다. 옆에 없으면 시작하자마자 ERR_MODULE_NOT_FOUND 로 끝난다.
  */
 import { randomBytes } from "node:crypto";
 import {

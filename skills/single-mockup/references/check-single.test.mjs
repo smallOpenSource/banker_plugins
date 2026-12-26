@@ -675,13 +675,14 @@ function runFake(t, code) {
     });
   });
 }
-// 검사 도구의 임시 폴더를 지우려 하면 던지게 함(Windows 의 잠긴 파일)
+// 검사 도구의 임시 폴더를 지우려 하면 던지게 함(Windows 의 잠긴 파일). import 로 받은 이름에도 닿게 맞춤
 const LOCKED = (where, name) => `const real_${name} = ${where}.${name};
 ${where}.${name} = function (p) {
   if (!/check-single-/.test(String(p))) return real_${name}.apply(${where}, arguments);
   const e = Object.assign(new Error("EPERM, Permission denied"), { code: "EPERM" });
-  ${name === 'rmSync' ? 'throw e' : 'return Promise.reject(e)'};
+  ${name === 'rm' ? 'return Promise.reject(e)' : 'throw e'};
 };
+require("module").syncBuiltinESMExports();
 `;
 
 test('임시 폴더를 못 지워도 끝난 정적 결과와 종료 코드가 그대로이고, 남은 폴더를 표준 오류에 알림', async (t) => {
@@ -692,9 +693,9 @@ test('임시 폴더를 못 지워도 끝난 정적 결과와 종료 코드가 �
   assert.ok(r.stderr.includes('경고: 임시 폴더를 지우지 못함') && r.stderr.includes(r.left[0]), r.stderr);
 });
 
-// Windows 의 rmSync 는 maxRetries 를 줘도 잠긴 파일에 바로 던지고, fs.promises.rm 만 다시 시도함
+// Windows 의 rmSync 는 maxRetries 를 줘도 잠긴 파일에 바로 던지고, removeTree 는 기다리는 동안 다른 일을 막음
 test('임시 폴더 지우기는 잠긴 파일을 다시 시도하는 fs.promises.rm 으로 함', async (t) => {
-  const r = await runFake(t, LOCKED('fs', 'rmSync') + 'throw new Error("못 띄움");');
+  const r = await runFake(t, LOCKED('fs', 'rmSync') + LOCKED('fs', 'rmdirSync') + 'throw new Error("못 띄움");');
   assert.deepStrictEqual([r.status, r.left, r.report.static && r.report.static.pass], [2, [], 8], r.stderr);
   assert.ok(!r.stderr.includes('경고: 임시 폴더'), r.stderr);
 });
@@ -720,6 +721,9 @@ test('띄우는 도중에 신호를 받으면 뜬 브라우저를 닫은 뒤 끝
   const twice = await runFake(t, RAISE('SIGINT') + 'setTimeout(() => {' + RAISE('SIGINT') + '}, 300);\n' + HANG);
   assert.deepStrictEqual([twice.status, twice.left], [130, []], twice.stderr);
   assert.ok(Date.now() - t0 < 4000, (Date.now() - t0) + 'ms');
+  const locked = await runFake(t, LOCKED('fs', 'rmdirSync') + RAISE('SIGINT') + 'setTimeout(() => {' + RAISE('SIGINT') + '}, 300);\n' + HANG);
+  assert.deepStrictEqual([locked.status, locked.left.length], [130, 1], locked.stderr);
+  assert.ok(locked.stderr.includes('경고: 임시 폴더를 지우지 못함') && locked.stderr.includes(locked.left[0]), locked.stderr);
 });
 
 test('브라우저 찾기: 아무것도 없으면 경로 없음과 이유', (t) => {

@@ -47,16 +47,34 @@ function removeFolder(at) {
   }
 }
 
+// The names in a folder. One that may not be read goes here when it is empty, else that refusal is what the caller gets.
+function namesIn(at, options) {
+  try {
+    return attempt((p) => readdirSync(p, "buffer"), at, options) ?? [];
+  } catch (e) {
+    if (e.code !== "EACCES") throw e;
+    try {
+      rmdirSync(at);
+    } catch {
+      throw e;
+    }
+    return [];
+  }
+}
+
 function removeEntry(at, options) {
   const st = attempt(lstatSync, at, options);
   if (!st) return;
   if (!st.isDirectory()) return void attempt(unlinkSync, at, options);
-  const names = attempt((p) => readdirSync(p, "buffer"), at, options) ?? [];
-  for (const name of names) removeEntry(Buffer.concat([at, SEP, name]), options);
+  for (const name of namesIn(at, options)) removeEntry(Buffer.concat([at, SEP, name]), options);
   attempt(removeFolder, at, options);
 }
 
-// Names stay bytes, so one that is no UTF-8 (Linux) goes too. A slash at the end would lead through a link.
+// Names stay bytes, so one that is no UTF-8 (Linux) goes too. A slash at the end would lead through a link, so it is
+// taken off, once the system has said that the name with it is no file (ENOTDIR).
 export function removeTree(path, options = {}) {
-  removeEntry(Buffer.from(toNamespacedPath(path).replace(/(?<=[^/])\/+$/, "")), options);
+  const at = toNamespacedPath(path);
+  const bare = at.replace(/(?<=[^/])\/+$/, "");
+  if (bare !== at) attempt(lstatSync, at, options);
+  removeEntry(Buffer.from(bare), options);
 }

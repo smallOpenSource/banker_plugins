@@ -40,6 +40,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cssImports, decodeText, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, writeJson } from './common.mjs';
 import { nodeNeeded } from './playwright-node.mjs';
+import { removeTree } from './remove-tree.mjs';
 
 const rt = loadRuntime();
 const USAGE = [
@@ -1918,7 +1919,7 @@ async function startEnv(env, o, input, found) {
   env.missStatus = (built && built.missStatus) || 404;
   env.origSeed = storageInitScript(env.cfg && env.cfg.storage);
 }
-// Windows 의 rmSync 는 잠긴 파일을 다시 시도하지 않으므로 fs.promises.rm 을 씀. 못 지워도 끝난 검사의 결과를 바꾸지 않음
+// 잠긴 파일은 fs.promises.rm 이 기다렸다 다시 시도함. 못 지워도 끝난 검사의 결과를 바꾸지 않음
 async function closeEnv(env, ms) {
   if (env.browser) await limited(env.browser.close(), ms, '브라우저 닫기').catch(() => {});
   if (env.server) await limited(env.server.close(), ms, '검사 서버 닫기').catch(() => {});
@@ -1934,7 +1935,7 @@ async function stopRun(env, signal) {
 }
 // 아직 떠 있는 브라우저는 playwright 가 exit 때 죽이므로, 그 뒤에 걸어 남은 것을 한 번 더 지움
 function quitNow(env, signal) {
-  process.once('exit', () => { try { fs.rmSync(env.tmp, { recursive: true, force: true }); } catch (e) { warnLeft(env, e); } });
+  process.once('exit', () => { try { removeTree(env.tmp); } catch (e) { warnLeft(env, e); } });
   process.exit(128 + os.constants.signals[signal]);
 }
 // 한 번 더 받으면 기다리지 않고 끝냄. 돌려주는 함수는 신호 처리를 거둠

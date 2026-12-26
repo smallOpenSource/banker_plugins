@@ -20,7 +20,7 @@ argument-hint: "<작업 또는 계획 파일 경로> [--gates=<id,...>] [--max=<
 | Codex 플러그인 | `$banker:ralph` | `<CODEX_HOME>/plugins/cache/<마켓플레이스>/banker/<판>/codex/skills/ralph/` |
 
 - `<T>` 는 `<S>/scripts` 다
-- `gate-evidence.mjs`, `run-folder.mjs` 는 ralph-qa 의 바이트 동일 사본. `ralph-state.mjs` 는 이 스킬의 실행 기록과 완료 검사
+- `gate-evidence.mjs`, `run-folder.mjs`, `remove-tree.mjs` 는 ralph-qa 의 바이트 동일 사본. `ralph-state.mjs` 는 이 스킬의 실행 기록과 완료 검사
 
 ## 끝까지 이어 가기 (Stop 훅)
 

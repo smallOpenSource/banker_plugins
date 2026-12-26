@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { charsetOf, cssImports, cssMask, decodeText, isObject, isSingleHtml, isToolReport, isUtf8Text, mapCssTokens, outputConflict, printResult,
   readMockTable, relInside, reportFailure, writeJson } from './common.mjs';
+import { removeFile } from './remove-tree.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_PARAM = '__mp';
@@ -1126,7 +1127,7 @@ function writeOut(file, html) {
     fs.writeFileSync(tmp, html, { flag: 'wx' });
     fs.renameSync(tmp, out);
   } catch (e) {
-    fs.rmSync(tmp, { force: true });
+    removeFile(tmp);
     throw e;
   }
   return { out, bytes: Buffer.byteLength(html), sha256: crypto.createHash('sha256').update(html).digest('hex') };

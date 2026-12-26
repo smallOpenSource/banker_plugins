@@ -34,7 +34,7 @@ function repoFiles() {
 const shipped = repoFiles()
   .filter((f) => /\.(mjs|js|cjs|py)$/.test(f) && !/\.test\.|(^|\/)test_|^scripts\/|\/test-fixtures\//.test(f));
 
-// Names guarded another way, with the reason.
+// Names guarded another way, with the reason. An entry no longer needed fails the test: take it out.
 const ALLOWED = new Map([
   ["skills/tone-compact/scripts/instruction-toggle.mjs", "writeFresh removes the name first and openNew compares the opened file with the name"],
   ["skills/anti-drm/scripts/instruction-toggle.mjs", "byte-identical copy of tone-compact's"],
@@ -53,16 +53,19 @@ const FIXED_TEMP_WRITE = /writeFileSync\([^,]*[`'"][^`'"]*\.(tmp|part|new)[`'"]/
 test("no shipped file names a temporary or lock file from the pid or the clock alone", () => {
   assert.ok(shipped.length > 100, `found ${shipped.length} shipped files`);
   const hits = [];
+  const needed = new Set();
   for (const f of shipped) {
-    if (ALLOWED.has(f)) continue;
     readFileSync(join(ROOT, f), "utf8").split("\n").forEach((line, i) => {
       if (/^\s*(\/\/|\*|#)/.test(line)) return;
       const guessed = GUESSABLE.test(line) && NAMING.test(line) && NAME_BUILT.test(line) && !RANDOM.test(line);
       const fixed = FIXED_TEMP_WRITE.test(line) && !/flag:\s*['"]wx/.test(line);
-      if (guessed || fixed) hits.push(`${f}:${i + 1}: ${line.trim()}`);
+      if (!guessed && !fixed) return;
+      if (ALLOWED.has(f)) needed.add(f);
+      else hits.push(`${f}:${i + 1}: ${line.trim()}`);
     });
   }
   assert.deepEqual(hits, []);
+  assert.deepEqual([...ALLOWED.keys()].filter((f) => !needed.has(f)), [], "allowed for nothing");
 });
 
 test("the guard's patterns catch the shapes they are for (template, joined, Python, fixed suffix)", () => {
@@ -149,38 +152,56 @@ test("a skill the README or its own description puts under /banker:setup is in t
 // and inside fs.cpSync of a folder without a filter, when the path holds a character outside ASCII: with a Korean account
 // name `banker setup --codex` left no skill at all. The shipped code uses remove-tree.mjs, unlinkSync, an awaited rm, and
 // cpSync with a filter to a place where nothing is yet (over a file that is there it ends the process all the same).
-const CRASH_EXEMPT = [["skills/single-mockup/", "under review by another worker; to be fixed right after"]];
-const NAMED_REMOVE = /\brmSync\b|\brmdirSync\s*\([^;]*\brecursive\b/;
-// Without comments: a line of one, and what follows // after a space.
-const codeLines = (text) => text.split("\n").map((l) => (/^\s*(\/\/|\*|\/\*)/.test(l) ? "" : l.replace(/\s\/\/.*$/, "")));
-// The text of each call of `name`, up to its closing parenthesis.
-function callsOf(name, text) {
-  return [...text.matchAll(new RegExp(`\\b${name}\\(`, "g"))].map((m) => {
-    let depth = 0;
-    let end = m.index + name.length;
-    do depth += { "(": 1, ")": -1 }[text[end]] ?? 0; while (++end < text.length && depth > 0);
-    return text.slice(m.index, end);
-  });
+// Any use of rmSync counts. Of the other two a call counts by its own options, so they keep their own names: under
+// another name, or handed on as a value, their calls cannot be found.
+const NAMED_REMOVE = /\brmSync\b/;
+const RENAMED = /[.(]\s*(?:cpSync|rmdirSync)\b(?!\s*\().*|\b(?:cpSync|rmdirSync)\b(?!\s*[(,}]).*/g;
+// Without comments: the lines of a block comment up to its end, and what follows // after a space.
+const codeLines = (text) => text.split("\n").map((l) => l.replace(/^(?:\s*(?:(?:\/\*|\*(?!\/)).*?(?:\*\/|$)|\*\/))+/, "").replace(/(^|\s)\/\/.*$/, ""));
+// The arguments of each call of `name`, without what stands inside their quotes.
+const DEPTH = { "(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1 };
+function argsAt(rest) {
+  const args = [""];
+  let depth = 1;
+  for (const c of rest.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1/g, "$1$1")) {
+    depth += DEPTH[c] ?? 0;
+    if (depth === 0) break;
+    if (c === "," && depth === 1) args.push("");
+    else args[args.length - 1] += c;
+  }
+  return args;
 }
+const callsOf = (name, text) => [...text.matchAll(new RegExp(`\\b${name}\\s*\\(`, "g"))].map((m) => ({ name, args: argsAt(text.slice(m.index + m[0].length)) }));
+// Whether an argument is an options object written there with the option `key`.
+const gives = (arg, key) => new RegExp(`^\\s*\\{(?:[^]*,)?\\s*${key}\\s*[:,}(]`).test(arg ?? "");
 function crashingCalls(text) {
+  if (!/rmSync|cpSync|rmdirSync/.test(text)) return [];
   const lines = codeLines(text);
-  return [...lines.filter((l) => NAMED_REMOVE.test(l)), ...callsOf("cpSync", lines.join("\n")).filter((c) => !/\bfilter\b/.test(c))].map((l) => l.trim());
+  const code = lines.join("\n");
+  const calls = [...callsOf("cpSync", code).filter((c) => !gives(c.args[2], "filter")), ...callsOf("rmdirSync", code).filter((c) => gives(c.args[1], "recursive"))];
+  return [...lines.filter((l) => NAMED_REMOVE.test(l)).map((l) => l.trim()), ...(code.match(RENAMED) ?? []), ...calls.map((c) => `${c.name}(${c.args.join(",")})`)];
 }
 
 test("no shipped file calls fs.rmSync, or fs.cpSync without a filter", () => {
   const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
-  const files = [...shipped, ...docs].filter((f) => !CRASH_EXEMPT.some(([start]) => f.startsWith(start)));
+  const files = [...shipped, ...docs];
   assert.ok(files.length > 250, `found ${files.length} files`);
   assert.deepEqual(files.flatMap((f) => crashingCalls(readFileSync(join(ROOT, f), "utf8")).map((l) => `${f}: ${l}`)), []);
 });
 
 test("the crashing-call guard's patterns catch the shapes they are for", () => {
   for (const line of ["fs.rmSync(dir, { recursive: true, force: true });", 'import { mkdirSync, rmSync } from "node:fs";', "  rmSync,", "const { rmSync: gone } = fs;",
-    "fs.rmdirSync(dir, { recursive: true });", "cpSync(join(a, b), join(c, d), { recursive: true });", "fs.cpSync(\n  a,\n  b,\n);", "x(); fs.rmSync(p); // tidy"]) {
+    "fs.rmdirSync(dir, { recursive: true });", "cpSync(join(a, b), join(c, d), { recursive: true });", "fs.cpSync(\n  a,\n  b,\n);", "x(); fs.rmSync(p); // tidy",
+    "/* tidy */ fs.rmSync(p);", "/** a */ /* b */ fs.cpSync(a, b);", " * the end */ fs.rmSync(p);", "fs.rmdirSync(\n  dir,\n  { recursive: true },\n);",
+    "const { cpSync: copy } = fs;", 'import { cpSync as copy } from "node:fs";', "const copy = fs.cpSync;", "copyWith(fs.cpSync, a, b);", 'fs["cpSync"](a, b);', "const { rmdirSync: gone } = fs;",
+    'fs.cpSync(join(a, "filter"), b, { recursive: true });', "cpSync(filter, b, { recursive: true });", "cpSync(list.filter((x) => x)[0], b);", 'cpSync(a, "), { filter: ", { recursive: true });',
+    "cpSync(a, b, { recursive: true, dereference: filter });"]) {
     assert.equal(crashingCalls(line).length, 1, line);
   }
   for (const line of ["// fs.rmSync ends the process", " * rmSync(path, { force: true })", "unlinkSync(p); // not rmSync", "rmdirSync(dir);", "removeTree(dir);",
-    "fs.cpSync(a, b, { recursive: true, filter: () => true });", "await fs.promises.rm(dir, { recursive: true });"]) {
+    "fs.cpSync(a, b, { recursive: true, filter: () => true });", "await fs.promises.rm(dir, { recursive: true });",
+    "/* fs.rmSync ends the process */", "/* rmSync */ /* cpSync(a, b) */", " * cpSync(a, b) */ go();", 'import { cpSync, rmdirSync } from "node:fs";', "import {\n  mkdirSync,\n  cpSync\n} from 'node:fs';",
+    'fs.cpSync(join(a, ")"), b, { filter(from) { return keep(from); }, recursive: true });', "cpSync(a, b, { recursive: true, filter });", "fs.cpSync(\n  a,\n  b,\n  { recursive: true, // whole\n    filter: keep },\n);"]) {
     assert.deepEqual(crashingCalls(line), [], line);
   }
 });

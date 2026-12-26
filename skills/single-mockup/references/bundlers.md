@@ -118,7 +118,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 
 process.chdir(path.dirname(fileURLToPath(import.meta.url)));
-fs.rmSync('dist-single', { recursive: true, force: true });
+await fs.promises.rm('dist-single', { recursive: true, force: true });
 for (const page of process.argv.slice(2)) {
   process.env.SINGLE_PAGE = page;
   await build({ configFile: 'vite.single.config.js' });
