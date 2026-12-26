@@ -64,7 +64,7 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    - **setup-persona-feedback** — 합성 페르소나 데이터와 브라우저를 확인하고 기본 국가판을 저장(패키지와 토큰 없음). (`persona-feedback-ui` 의존성. 의존: node. playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만)
 
    **의존성 라이브러리 (영상)**
-   - **motion-graphic-setup** — hyperframes(무료 모션 그래픽 CLI) 전제조건(Node≥22 + ffmpeg → `npx hyperframes`). (`motion-graphic-make` 의존성)
+   - **motion-graphic-setup** — hyperframes(무료 모션 그래픽 CLI) 전제조건(Node≥22 + ffmpeg + git → `npx hyperframes`). (`motion-graphic-make` 의존성)
    - **3d-intro-setup** — 3D 인트로용 크레덴셜(Azure gpt-image·Sora-2, 선택 WAN 영상 키 풀)·의존성(Node/ffmpeg) + 무과금 프리플라이트. (`3d-intro-build` 의존성)
 
    **권한 (주의, 기본 미선택)**

@@ -5,6 +5,7 @@
 //   nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않는다.
 //   readlink -f 에 준 java-21-openjdk* 는 링크와 판 폴더 두 자리에 맞아, JAVA_HOME 이 두 줄이 되고 alternatives 가 java 를 없앤다.
 //   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
+//   hyperframes init 은 현재 폴더에 my-video/ 를 만든다. 스킬셋은 skills update 만으로 깔리고, git 이 없으면 깔리지 않는다. doctor 는 스킬셋이 없어도 통과한다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
@@ -149,4 +150,28 @@ test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍�
   assert.ok(windows.length >= 2, `PowerShell 의 임시 폴더 ${windows.length}개`);
   assert.deepEqual(windows.filter(({ text }) => !/"임시 폴더: \$[A-Z]"/.test(text)).map(where), []);
   assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`')).map(where), []);
+});
+
+test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않고, git 을 먼저 갖추고, 스킬셋과 판을 확인함", () => {
+  const file = "skills/motion-graphic-setup/SKILL.md";
+  const init = /\b(?:hf|hyperframes(?:@\S+)?) init\b/;
+  assert.ok(init.test("hf init") && init.test("npx --yes hyperframes@0.8.216 init my-video"));
+  assert.deepEqual(COMMANDS.filter((c) => c.file === file && init.test(c.text)).map(where), []);
+  assert.doesNotMatch(read(file).match(/^description: .*$/m)[0], /`init`/);
+  assert.doesNotMatch(read("codex/manifest.json"), init);
+
+  const detect = section(file, "## 0. 감지");
+  assert.match(detect, /^git --version 2>\/dev\/null \|\| echo /m);
+  assert.match(detect, /^if \(Get-Command git -ErrorAction SilentlyContinue\)/m);
+  const setup = section(file, "## 3. hyperframes 설치");
+  const update = setup.search(/^hf skills update$/m);
+  assert.ok(update > 0);
+  for (const line of ["brew install git", "sudo apt-get install -y git", "sudo dnf install -y git", "winget install --id Git.Git -e"]) {
+    const at = setup.indexOf(`\`${line}\``);
+    assert.ok(at > 0 && at < update, line);
+  }
+
+  const check = section(file, "## 4. 검증");
+  assert.match(check, /then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi/);
+  assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
 });
