@@ -344,8 +344,13 @@ Report the real outcome by ralph-qa's end word (the word before any parenthesis)
 
 When the pipeline ends (complete or stopped), give a concise honest summary:
 
-- **Plan**: consensus reached? plan path. On Codex, the one line `codex-plan.md`
-  asks for when it stood in for OMX's ralplan. Any alternatives rejected and why
+- **Plan**: consensus reached? Then this line, with the paths of the files Stage 1
+  wrote (one path when it wrote one file):
+  ```
+  계획: <plan or prd file path>, <test-spec file path>
+  ```
+  On Codex, when `codex-plan.md` stood in for OMX's ralplan, its own `계획:` line
+  goes here instead; it holds the same two paths. Any alternatives rejected and why
   (1 line).
 - **Implementation**: stories/stages completed, files changed, the ralph critic
   verdict.

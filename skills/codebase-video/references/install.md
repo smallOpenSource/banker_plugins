@@ -4,7 +4,7 @@
 
 | 프로그램 | 필요한 판 | 크기 |
 |---|---|---|
-| 블렌더 | 4.5 이상 6.0 미만. 돌려 본 판은 4.5, 5.2, 5.3. Intel Mac 은 4.5 LTS 만 | 풀면 약 1.3GB |
+| 블렌더 | 4.5 이상 6.0 미만. 돌려 본 판은 4.5, 5.2, 5.3. Intel Mac 은 4.5 LTS 만, Apple Silicon Mac 은 5.3 이상을 권함 | 풀면 약 1.3GB |
 | ffmpeg | 4.4 이상이고 libx264 가 든 것. 배포마다 판 글이 달라, 되는지는 `doctor --smoke` 의 굽기로 정함 | 약 100~200MB |
 
 공식 내려받기 주소: 블렌더는 `blender.org/download` 와 `download.blender.org/release`(지난 판), ffmpeg 는 `ffmpeg.org/download.html`
@@ -20,14 +20,14 @@
 
 ## macOS
 
-Intel Mac 의 절. 블렌더 5.0 부터는 Intel Mac 용이 나오지 않으므로 4.5 LTS 를 받음.
+칩마다 받는 것이 다름. 블렌더 5.0 부터는 Intel Mac 용이 나오지 않으므로 Intel Mac 은 4.5 LTS 를 받음.
 
-1. `blender-4.5.18-macos-x64.dmg` 를 열어 `Blender.app` 을 응용 프로그램 폴더로 옮김. `/Applications/Blender.app` 에서 저절로 찾음
-2. ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받아 풀고, 아래 표의 환경 변수로 가리킴
-3. 브라우저로 받았으면 `xattr -d com.apple.quarantine <푼 ffmpeg 의 경로>` 를 한 번 돌림. 이 빌드에는 서명이 없어, 그대로 두면 macOS 가 실행을 막음
+1. Intel Mac 은 `blender-4.5.18-macos-x64.dmg`, Apple Silicon Mac 은 `blender-5.3.1-macos-arm64.dmg` 를 열어 `Blender.app` 을 응용 프로그램 폴더로 옮김. `/Applications/Blender.app` 에서 저절로 찾음
+2. Apple Silicon Mac 의 ffmpeg 는 `brew install ffmpeg`. 저절로 찾으므로 아래 3번과 4번은 하지 않음
+3. Intel Mac 의 ffmpeg 는 내려받기 화면의 macOS 절이 잇는 정적 빌드(evermeet.cx)를 받아 풀고, 아래 표의 환경 변수로 가리킴
+4. 브라우저로 받았으면 `xattr -d com.apple.quarantine <푼 ffmpeg 의 경로>` 를 한 번 돌림. 이 빌드에는 서명이 없어, 그대로 두면 macOS 가 실행을 막음
 
 - 실제 Mac 에서는 아직 시험하지 않음. 시험한 Mac 은 [limits.md](limits.md) "돌려 본 PC"
-- Apple Silicon 은 [limits.md](limits.md) "알려진 한계"
 
 ## Linux
 
@@ -62,7 +62,7 @@ tar -xf blender-5.3.1-linux-x64.tar.xz -C ~/blender
 
 ## 파일을 옮겨 설치(인터넷 없는 PC)
 
-1. 인터넷이 되는 PC 에서 같은 운영체제용 압축 파일을 받음. 블렌더는 Windows `.zip`, Linux `.tar.xz`, macOS `.dmg`
+1. 인터넷이 되는 PC 에서 같은 운영체제용 압축 파일을 받음. 블렌더는 Windows `.zip`, Linux `.tar.xz`, macOS `.dmg`(칩에 맞는 것)
 2. ffmpeg 는 정적 빌드(파일 하나로 도는 것)를 받음
 3. 두 파일을 옮겨 풂. 관리자 권한은 필요 없음
 4. 환경 변수로 실행 파일을 가리킴

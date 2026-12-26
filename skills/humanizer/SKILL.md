@@ -33,7 +33,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 | 샌드박스 | 없음 | 작업 폴더는 시스템 임시 폴더나 세션 폴더 안. 다른 곳은 `--dir` 로 세션 폴더 안을 준다 |
 
 - 좌석 표, 띄우는 방법, 좌석 지시, 기록 형식은 `<S>/references/consensus-loop.md`.
-- Codex 의 luna id: `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)의 luna. `gpt-5.6-luna` 가 그 목록에 있으면 그것, 없으면 그 목록의 luna 가운데 판이 가장 높은 것(0.165.0 실측: `gpt-6-luna`. `gpt-5.6-luna` 는 `codex debug models` 에만 있어 띄울 수 없음). luna 가 하나도 없을 때만 가장 작은 모델을 고르게 묻는다. 물을 수 없으면 세션 모델에 노력 `low` 로 하고 보고에 적는다.
+- Codex 의 luna id: `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)의 luna. `gpt-5.6-luna` 가 그 목록에 있으면 그것, 없으면 그 목록의 luna 가운데 판이 가장 높은 것(0.165.0 실측: `gpt-6-luna`. `gpt-5.6-luna` 는 `codex debug models` 에만 있어 띄울 수 없음). luna 가 하나도 없을 때만 가장 작은 모델을 고르게 묻는다. 물을 수 없으면 세션 모델에 노력 `low` 로 하고 보고에 적는다. 세션과 같은 모델이면 `model` 인자를 주지 않고 이름을 짐작하지 않는다(`consensus-loop.md` 의 "띄우는 방법").
 - Codex 의 하위 에이전트는 부모 세션의 모델 이름을 밝힌다. 그래서 Codex 는 `seats.json` 에 `"modelCheck": "none"` 을 쓴다(`consensus-loop.md`). 좌석이 다른 모델을 밝혀도 모델을 바꾸지 않는다.
 - 물을 수 없는 실행(`claude -p`, `codex exec`, 다른 스킬의 연쇄)에서는 묻지 않는다. 원본 파일은 바꾸지 않고 사본 경로를 보고한다.
 
@@ -72,7 +72,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 ### 4. 회차 돌리기
 - 회차마다 `<작업 폴더>/round-NN/` 을 만들고 `consensus-loop.md` 의 "한 회차" 를 따른다: 제안 좌석, `merge`, 투표 좌석(후보가 있을 때만), `tally --apply --dry-run`, `tally --apply`.
-- 좌석마다 `seats.json` 의 모델과 노력을 둘 다 도구 인자로 준다(위 런타임 표의 "좌석"). 한 회차 안에서 함께 띄우고, 이 대화의 맥락을 넘기지 않는다. 좌석의 답은 그대로 파일에 쓴다.
+- 좌석마다 `seats.json` 의 모델과 노력을 둘 다 도구 인자로 준다(위 런타임 표의 "좌석". Codex 에서 세션과 같은 모델이면 노력만). 한 회차 안에서 함께 띄우고, 이 대화의 맥락을 넘기지 않는다. 좌석의 답은 그대로 파일에 쓴다.
 - `merge` 나 `tally` 가 종료 1 이면 그 줄이 이름을 댄 좌석만 다시 띄운다.
 
 ### 5. 끝

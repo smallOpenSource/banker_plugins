@@ -65,6 +65,7 @@ printf 'url = "%s"\n' "$I/pip/" | curl --ssl-no-revoke -K - -sSI -o /dev/null --
 ## 1. Preflight
 - **npx 없음** → Node 미설치 → `setup-node` 스킬로 먼저 설치.
 - **uvx 없음** → uv 미설치 → `setup-python` 스킬로 먼저 설치(uv 설치는 그 스킬 소관).
+- **uv 를 이번에 설치했으면** 떠 있는 Claude Code, Codex 의 PATH 에 `uvx` 가 없어 git, fetch 가 뜨지 않는다(`Executable not found in $PATH: uvx`). 3절, 4절의 `uvx` 를 절대 경로(`command -v uvx` 의 값, 없으면 `$HOME/.local/bin/uvx`. Windows 는 `(Get-Command uvx).Source`, 없으면 `$HOME\.local\bin\uvx.exe`)로 바꿔 등록한다. 이름으로 등록했으면 새 터미널에서 런타임을 다시 시작해야 뜬다고 알린다.
 - 둘 다 있으면 2로 진행.
 
 ## 2. 서버 목록

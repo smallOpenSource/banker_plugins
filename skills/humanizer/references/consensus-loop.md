@@ -27,6 +27,7 @@
 | Codex, `spawn_agent` 가 없을 때 | 좌석마다 `codex exec -m <luna id> -c model_reasoning_effort=<노력> -s read-only --skip-git-repo-check - < <지시 파일>`. 표준 입력으로 지시를 넘긴다(PowerShell: `$OutputEncoding = New-Object Text.UTF8Encoding $false; Get-Content -Raw -Encoding UTF8 <지시 파일> \| codex exec ... -`. 5.1 은 둘 중 하나라도 빠지면 한글이 깨진 채 좌석에 간다). 샌드박스 안이면 `sandbox_permissions: "require_escalated"` 로 승인을 청한다 |
 
 - Codex 는 `seats.json` 에 `"modelCheck": "none"` 을 쓴다. Codex 의 하위 에이전트는 자기 모델이 아니라 부모 세션의 모델 이름을 밝힌다(0.165.0 실측: `gpt-6-luna` 로 띄운 좌석이 `MODEL: gpt-6.1-sol` 이라 답했고, 그 좌석의 기록 `turn_context` 는 `gpt-6-luna`). 그래서 `MODEL:` 줄은 기록만 하고, 좌석의 모델은 `spawn_agent` 에 준 값이다. 좌석이 다른 모델을 밝혔다고 세션 모델로 바꿔 띄우지 않는다.
+- Codex 에서 좌석을 지금 세션과 같은 모델로 할 때(사용자가 골랐거나 luna 를 쓸 수 없음)는 `spawn_agent` 에 `model` 을 주지 않고 노력만 준다. 좌석이 세션의 모델을 물려받는다. 이름을 짐작해 띄우거나 적지 않는다. `seats.json` 의 `model` 과 보고에는 세션 기록(`<CODEX_HOME>/sessions/` 아래, 이름이 셸의 `CODEX_THREAD_ID` 값으로 끝나는 `rollout-*.jsonl`)의 마지막 `turn_context` 줄에 있는 `model` 을 적는다. 기록이 없으면 실행 인자 `-m`, 그것도 없으면 `config.toml` 의 `model` 이다. 읽지 못하면 `모름` 으로 적는다.
 - 좌석의 답은 그대로 `<회차 폴더>/<좌석>.md` 에 쓴다(Claude Code 는 `Write`, Codex 는 `apply_patch`). 고치거나 줄이지 않는다.
 - 좌석이 파일을 고쳤으면(원문이 바뀜) 그 회차를 버리고 다시 한다.
 

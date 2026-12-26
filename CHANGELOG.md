@@ -15,16 +15,17 @@
   - parquet 를 읽는 코드로 hyparquet 1.35.3(MIT)을 함께 넣었다.
 - 새 스킬 `codebase-video`: 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 영상 파일만 만든다. 저장소를 설명하는 스킬이 아니다. 유료 API, 웹 페이지, 소리, 화면 글자는 없다.
   - 명령 하나(`references/cbv.mjs`)로 준비 확인, 시안, 검사, 시간 어림, 렌더, 굽기를 한다. Node 내장 모듈만 쓰고 새 의존성과 내려받기가 없다.
-  - Blender 4.5 이상 6.0 미만과 libx264 가 든 ffmpeg 4.4 이상이 필요하다. 없으면 종료 코드 3 과 설치 안내를 낸다. GPU 는 쓰지 않는다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Linux x64 다. 시험한 Mac 은 그래픽 장치가 없는 가상 Intel Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
+  - Blender 4.5 이상 6.0 미만과 libx264 가 든 ffmpeg 4.4 이상이 필요하다. 없으면 종료 코드 3 과 설치 안내를 낸다. GPU 는 쓰지 않는다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Apple Silicon Mac, Linux x64 다. 시험한 Mac 은 모두 가상 Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
   - 장면표, 시안, 어림한 렌더 시간을 보여 주고 확인받은 뒤에만 본 렌더를 한다. 본 렌더는 540초마다 멈추고, 다시 부르면 빠진 장만 그린다.
 - 새 스킬 `editable-motion-graphic`: 웹 페이지에 얹는 투명한 입체 모션 그래픽을 Blender, HTML, 파이썬 소스로 만든다. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더한다. 유료 API 와 생성 모델은 쓰지 않는다.
   - 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드다. 투명 영상을 풀지 못하는 브라우저에서는 그림 둘로 바뀐다.
-  - Blender 4.5 이상 6.0 미만, ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy 가 필요하다. HTML 화면에는 HyperFrames 0.8.216 도 필요하다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Linux x64 다. 시험한 Mac 은 그래픽 장치가 없는 가상 Intel Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
+  - Blender 4.5 이상 6.0 미만, ffmpeg 4.4 이상, Python 3.11 부터 3.15 와 Pillow, numpy 가 필요하다. HTML 화면에는 HyperFrames 0.8.216 도 필요하다. 지원하는 PC 는 Windows x64, Intel Mac(Blender 4.5 LTS 만), Apple Silicon Mac, Linux x64 다. 시험한 Mac 은 모두 가상 Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
   - 예제 화면의 글꼴로 Noto Sans KR 의 부분 파일 두 개(SIL OFL 1.1)를 함께 넣었다.
   - `BANKER_BLENDER` 로 `codebase-video` 와 함께 쓸 Blender 하나를 정할 수 있다.
+  - 물건을 다른 물건 위에 얹을 때는 `stand(o, on=받침)` 을 쓴다. `draft` 가 잰 초로 `build --plan` 도 정식 렌더의 예상 시간을 낸다.
 - 새 스킬 `video-build-guide`: Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합친다. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않는다.
   - 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄운다. 도구는 Node 내장 모듈만 쓰고 네트워크를 쓰지 않는다.
-  - Node 16.7 이상(macOS 는 22.23 이상)이 필요하다. 재기, 편집, 합치기에는 ffmpeg 도 필요하다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 지원하는 PC 는 Windows x64, Intel Mac, Linux x64 다. 시험한 Mac 은 그래픽 장치가 없는 가상 Intel Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
+  - Node 16.7 이상(macOS 는 22.23 이상)이 필요하다. 재기, 편집, 합치기에는 ffmpeg 도 필요하다(Linux 4.4 이상, Windows 와 macOS 6.1 이상). 지원하는 PC 는 Windows x64, Intel Mac, Apple Silicon Mac, Linux x64 다. 시험한 Mac 은 모두 가상 Mac 이고, 실제 Mac 에서는 아직 시험하지 않았다.
   - 서비스 규격은 공식 문서의 값이다. 앱의 상한은 쓰는 사람이 서비스 화면에서 본다.
 - `video-gen`: 영상 목록에 `3d-scene`(3차원 장면 영상), `transparent-3d`(투명한 입체 그래픽), `ai-service`(바깥 AI 서비스 영상)를 더하고 각각 `codebase-video`, `editable-motion-graphic`, `video-build-guide` 로 넘긴다.
 - `motion-graphic-make`: 맡지 않는 요청을 넘길 스킬을 설명과 본문에 적었다. 영상 스킬 다섯이 나눠 맡는 표는 README 의 미디어 절에 있다.
@@ -219,6 +220,21 @@
 - `tune-tmux`: 상태를 물었을 때 켜면 들어갈 줄을 보이지 않던 것. 이제 그 줄을 그대로 보이고, 지금 쓰는 앱의 동작을 따로 짚는다.
 - `interval-report`: 보고서를 셸로 쓰다가 보고서에 적은 명령이 한 번 더 실행되던 것. 이제 파일 도구로만 쓴다. 끝난 시각과 갱신 시각은 그때 잰 값으로 적고, 종료 출력을 받지 못한 명령을 실패로 적지 않는다.
 - `rfp-author`: 자료에 없는 규모를 확정 수치로 적던 것, 지식재산권을 "계약서에서 정한다" 로만 남기던 것, 별도 검수를 하지 않고도 알리지 않던 것. 이제 모르는 규모는 〈OPEN〉 으로 두고, 산출물의 권리를 발주자에게 양도한다고 적고, 검수를 하지 못했으면 그렇게 알린다. Codex 에서 검수를 맡기는 방법도 적었다.
+- `ralph-qa`: 판정 줄 없이 답한 내부 좌석까지 승인으로 세어 "셋 모두 승인" 이라고 보고하던 것. 이제 모든 좌석에 단독 `VERDICT:` 줄을 시키고, 그 줄이 없으면 한 번 다시 묻고 그래도 없으면 `ERROR` 로 센다. `--gates` 없이 게이트를 돌리라는 줄과 돌리지 말라는 줄이 어긋나던 것은 돌리지 않는 쪽으로 맞췄다.
+- `/banker:front-qa`: 저장소의 README 를 읽지 않고, 새로 받지 말라는 패키지를 설치하고도 보고하지 않던 것. 이제 README, `AGENTS.md`, `CLAUDE.md` 를 먼저 읽고, 새 패키지는 승인을 받아 설치하고, 더한 의존성을 보고한다.
+- `single-mockup`: 검토자가 받는 팀 안내에서 디자인 블록을 찾는 법과 고치는 법을 지우게 하던 것. 서브에이전트 고정 문구가 안내 틀과 어긋나게 읽혔다. 이제 틀의 절과 문구를 그대로 쓰게 한다.
+- `setup-stitch`: 키를 넣지 않아도 `claude mcp list` 가 `✔ Connected` 를 보이는데, 이것을 연결의 근거로 적던 것. 이제 키가 없으면 등록만 했다고 보고하고, 연결은 Stitch 도구를 불러 확인한다.
+- `deep-research`: Codex 에서 검증자의 노력을 모델이 마음대로 정하던 것. 이제 세션의 노력을 물려받는다.
+- `setup-mcp`: uv 를 막 설치한 뒤 등록한 git, fetch 서버가 `uvx` 를 찾지 못해 뜨지 않던 것. 이제 `uvx` 의 절대 경로로 등록한다.
+- `play-qa`: 클릭으로 시작되지 않는 것을 찾으면 거기서 멈춰 이동과 점수의 결함을 놓치던 것. 이제 되는 방법으로 들어가 조작마다 보고 점수가 오를 때까지 진행한다.
+- `ultra-interview`: 근거를 "같은 조문" 으로 줄여 적거나, 본문을 읽지 못한 쪽을 근거로 적던 것. 이제 가정 표에 URL 칸이 따로 있고, 그 칸에 주소가 없는 항목은 질문으로 옮긴다.
+- `humanizer`, `presentation-graphic-gen`: Codex 에서 좌석을 세션과 같은 모델로 하라고 하면 이름을 짐작해 다른 모델을 띄우거나 `seats.json` 에 틀린 이름을 적던 것. 이제 모델을 물려받게 띄우고, 이름은 세션 기록에서 읽는다. 읽지 못하면 `모름` 으로 적는다.
+- `setup-omc`(Codex 는 `setup-omx`): Rocky 8 의 dnf `nodejs:22` 에서 `omx setup` 이 `does not match the managed command grammar` 로 실패할 때 할 일을 적었다. nvm 의 Node 로 바꿔 다시 설치한다.
+- `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author`, `/banker:front-qa`: Codex 의 대체 계획 절차가 작은 작업에서도 5회 안에 합의하지 못하고 멈추던 것. 지적받은 한 곳만 고쳐 계획 안의 모순이 남았고, Critic 을 건너뛴 회차도 있었다. 이제 고칠 때마다 계획과 시험 명세를 처음부터 다시 읽어 맞추고, 회차마다 두 검토자의 판정을 모두 받는다. 상한 5회와, 합의하지 못한 계획으로 구현하지 않는 것은 그대로다.
+- `setup-node`: nvm 이 Node 압축 파일을 검증한 출력(`Checksums matched!`)을 보고, 검증한 적 없는 nvm 설치 스크립트까지 검증했다고 보고하던 것. 이제 둘을 나눠 적는다.
+- `vertical-pptx-setup`: `soffice --version` 만 보고 렌더가 된다고 보고하던 것. 이제 표본 덱을 PDF 로 바꿔 보고, 못 봤으면 "판만 확인, PDF 변환 미확인" 으로 적는다. LibreOffice 가 선택이라는 것도 알린다.
+- `lfm`: 목차나 제목만 본 쪽을 읽은 출처로 달고, 원문에 없는 관행을 그 그룹의 것으로 적던 것. 이제 관행마다 그 쪽의 원문 구절을 옮겨 적고, 구절이 없는 줄은 표에 두지 않는다. 공통 관행은 그룹마다 구절이 있어야 한다.
+- `all-in-one`: 마지막 보고에 계획 파일의 경로가 빠지던 것. 고정된 `계획:` 줄에 계획과 시험 명세의 경로를 적는다. Codex 의 대체 계획 절차를 쓰는 다른 스킬의 보고도 같다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync,
+  chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync,
   statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { createServer as httpServer } from "node:http";
@@ -4245,9 +4245,10 @@ test("the SKILL's bash temp tar line keeps a hook name inside quotes and names i
   assert.match(existsSync(log) ? read(log) : "", /^git -C .* archive -o .*\/src\.tar v5\.6\.1 scripts\/x\$\(touch PWNED\)\.mjs\ntar -xf /, "git got the name as it was");
   // codex exec rejects a whole command that has rm -rf in it, so the line only prints the folder
   assert.doesNotMatch(line, /\brm\b/);
-  const left = readdirSync(tmp);
-  assert.equal(left.length, 1);
-  assert.equal(r.stdout, `임시 폴더: ${join(tmp, left[0])}\n`);
+  // the printed folder itself, not a look into tmp: macOS's mktemp makes it in the account's own temp folder whatever TMPDIR says
+  const [, made] = r.stdout.match(/^임시 폴더: (\/.+)\n$/) || [];
+  assert.ok(made && lstatSync(made).isDirectory(), `the line names the folder it made: ${r.stdout}`);
+  rmdirSync(made);
 });
 test("the SKILL's bash temp tar line runs neither git nor tar when it cannot make the temp folder", { skip: process.platform === "win32" && "a POSIX shell command" }, () => {
   const line = tarLine("bash");

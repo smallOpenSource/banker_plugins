@@ -1399,6 +1399,59 @@ class Cli(unittest.TestCase):
         self.assertEqual(got["still"], 2 * 1.5**2 * 64 / 16)
         self.assertIsNone(emg.estimate(project, missing, {}))
 
+    def test_plan_uses_the_seconds_the_draft_took(self):
+        """emg: draft 뒤의 build --plan 이 예상 시간을 모른다고 하지 않음"""
+        self.edit(screens={})
+        layers = self.root / "cache/layers"
+        layers.mkdir(parents=True)
+        (layers / "a.png").write_bytes(b"x")  # draft 가 한 장만 그려 재어 둔 상태
+        keys = {"f0000": "a", "f0001": "b", "first": "c", "last": "c"}
+        plan = {
+            "shots": {shot: {"layers": {"hero": key}} for shot, key in keys.items()},
+            "files": {
+                k: {"layer": "hero", "secs": s} for k, s in zip("abc", (2, None, None))
+            },
+        }
+        (self.root / "cache/plan.json").write_text(json.dumps(plan), "utf-8")
+        with mock.patch.object(emg.Project, "current", lambda project: True):
+            code, text = inside("build", self.root, "--plan")
+        self.assertEqual(code, 0, text)
+        self.assertIn(
+            "입체 층: 새 그림 2장, 정식 렌더 예상 20초(움직임 2초, 정지 그림 18초)",
+            text,
+        )
+
+    def test_stand(self):
+        """블렌더: stand 는 바닥에, on 을 주면 받침 위에 놓음"""
+        with mock.patch.dict(sys.modules):
+            blend = test_fake_blender.load()
+
+        def thing(name, *levels, parts=()):
+            place = types.SimpleNamespace(z=7.0)  # 앞 자세가 남긴 높이
+            return types.SimpleNamespace(
+                name=name,
+                levels=levels,
+                location=place,
+                parent=None,
+                type="MESH",
+                children_recursive=list(parts),
+            )
+
+        blend.points = lambda o: np.array([[0, 0, o.location.z + z] for z in o.levels])
+        blend.state["cfg"] = {"size": [1440, 900]}
+        floor = blend.FLOOR_RATIO * 9
+        base, box = thing("base", -0.24, 0.24), thing("box", -0.95, 0.95)
+        blend.stand(base)
+        self.assertAlmostEqual(base.location.z, floor + 0.24, places=5)
+        for _ in range(2):  # 다시 불러도 같은 자리
+            blend.stand(box, on=base)
+            self.assertAlmostEqual(box.location.z, floor + 0.48 + 0.95, places=5)
+        blend.stand(box)
+        self.assertAlmostEqual(box.location.z, floor + 0.95, places=5)
+        whole = thing("whole", -1, 1, parts=[base])
+        for on in (whole, base):
+            self.stops(2, "자기 위에", blend.stand, whole, on)
+
     def test_one_build_at_a_time(self):
         with emg.lock(self.root / "cache"):
             code, text = cli("build", self.root, "--plan")
@@ -1471,25 +1524,35 @@ class Cli(unittest.TestCase):
                 self.assertNotIn(word, text, name)
         skill, install = docs["SKILL.md"], docs["install.md"]
         support = section(skill, "지원 범위")
-        for word in ("Windows x64", "Intel Mac", "Linux x64"):
+        for word in ("Windows x64", "Intel Mac", "Apple Silicon Mac", "Linux x64"):
             self.assertIn(word, support)
-        self.assertRegex(support, "Apple Silicon.*지원 목록에 없다")
         for name in ("iPhone", "Android", "Safari"):
             self.assertNotIn(name, support)
         lines = (SKILL.parents[1] / "README.md").read_text("utf-8").splitlines()
         [readme] = [n for n in lines if n.startswith("  - `editable-motion-graphic`: Windows x64")]
-        self.assertIn("Intel Mac, Linux x64", readme)
+        self.assertIn("Intel Mac, Apple Silicon Mac, Linux x64", readme)
         self.assertIn(f"HyperFrames {emg_tools.HYPERFRAMES}", readme)
         for text in (skill, install, readme):
             self.assertIn(emg_tools.BLENDER_RANGE, text)
             self.assertIn(", ".join(emg_tools.BLENDERS), text)
             self.assertIn("Python 3.11 부터 3.15", text)
-        self.assertRegex(section(install, "macOS"), r"blender-4\.5\.\d+-macos-x64\.dmg")
-        ran = re.findall(r"(?m)^\| (\w+) x64.*?\| ([\d., ]+) \|", section(install, "돌려 본 PC"))
-        self.assertEqual([pc for pc, _ in ran], ["Linux", "Windows", "macOS"])
+        mac = section(install, "macOS")
+        self.assertRegex(mac, r"blender-4\.5\.\d+-macos-x64\.dmg")
+        self.assertRegex(mac, r"blender-5\.3\.\d+-macos-arm64\.dmg")
+        ran = re.findall(
+            r"(?m)^\| (\w+ (?:x64|arm64)).*?\| ([\d., ]+) \|",
+            section(install, "돌려 본 PC"),
+        )
+        self.assertEqual(
+            [pc for pc, _ in ran],
+            ["Linux x64", "Windows x64", "macOS x64", "macOS arm64"],
+        )
         series = {v.rpartition(".")[0] for _, line in ran for v in line.split(", ")}
         self.assertEqual(series, set(emg_tools.BLENDERS))
-        self.assertNotRegex(install, "winget|brew")
+        # 돌려 본 설치 줄만 둔다. brew 는 Apple Silicon Mac 의 ffmpeg 만 돌려 봤다
+        self.assertNotIn("winget", install)
+        brew = "Apple Silicon Mac 의 ffmpeg 와 ffprobe 는 `brew install ffmpeg`"
+        self.assertEqual(install.count("brew"), mac.count(brew))
 
     def test_skill_stops_and_reports(self):
         """emg: 못 본 것을 완료라 하지 않고, 물을 수 없으면 멈출 자리가 있음"""
@@ -2078,6 +2141,28 @@ class Blend(unittest.TestCase):
         again = self.run_job(folder, config, [0.0, 0.25], "all")
         self.assertEqual(self.layers(again), self.layers(first))
         self.assertEqual(self.drawn(again), set())
+
+    def test_stand_on_a_base(self):
+        """블렌더: 얹은 물건이 받침에 묻히거나 뜨지 않음"""
+        build = """
+            return group("base", [box((3, 2, .5))]), box((1.5, 1.5, 1.5))
+            """
+        pose = """
+            base, top = s
+            base.location.x = top.location.x = t
+            top.rotation_euler.y = t
+            stand(base)
+            stand(top, on=base)
+            gap = points(top)[:, 2].min() - points(base.children[0])[:, 2].max()
+            if abs(gap) > 1e-4:
+                raise ValueError(f"틈 {gap:.2f}")
+            """
+        times = [0.0, 0.3, 1.0]
+        self.run_job(*self.scene("rest", build, pose), times)
+        # on 을 빼면 받침의 높이만큼 묻힌다. 위의 통과가 뜻을 갖게 한다
+        sunk = self.scene("sunk", build, pose.replace(", on=base", ""))
+        result = self.run_job(*sunk, times, code=2)
+        self.assertIn("틈 -0.50", result["error"]["message"])
 
     def test_called_from_another_folder(self):
         """블렌더: 다른 폴더에서 불러도 같은 그림을 읽음"""
