@@ -291,25 +291,25 @@ function pickyPlaywright(dir) {
   fs.writeFileSync(path.join(at, 'index.js'), "console.error('Please update your version of Node.js.'); process.exit(1);");
   return path.join(fs.realpathSync(at), 'index.js');
 }
-const VI = path.join(import.meta.dirname, 'verify-intro.mjs');
-
 test('a playwright that needs a newer Node is not loaded: beside the script, the global one is tried, else the command says which Node it needs', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vi-node-'));
   const npm = plantedNpm();
   try {
-    const entry = pickyPlaywright(dir);
-    const needs = `playwright 9.9.9 needs Node 99 or newer, this is ${process.versions.node}: ${entry}`;
+    // the script runs as a copy: a folder above the repository may hold a playwright that works
+    const tool = path.join(dir, 'tool'), project = path.join(dir, 'project');
+    fs.mkdirSync(tool);
+    for (const f of ['verify-intro.mjs', 'playwright-node.mjs']) fs.copyFileSync(path.join(import.meta.dirname, f), path.join(tool, f));
+    const needs = (entry) => `verify-intro: playwright 9.9.9 needs Node 99 or newer, this is ${process.versions.node}: ${entry}`;
     const report = path.join(dir, 'report.json');
-    const run = (file, args, cwd, env) => spawnSync(process.execPath, [file, 'http://127.0.0.1:9/', '--out', report, ...args], { cwd, encoding: 'utf8', env });
+    const run = (args, cwd, env) => spawnSync(process.execPath, [path.join(tool, 'verify-intro.mjs'), 'http://127.0.0.1:9/', '--out', report, ...args], { cwd, encoding: 'utf8', env });
     const noGlobal = { ...process.env, npm_config_prefix: path.join(dir, 'pre'), npm_config_cache: path.join(dir, 'cache'), npm_config_update_notifier: 'false' };
-    const asked = run(VI, ['--playwright-from-project'], dir, noGlobal);
-    assert.deepEqual([asked.status, asked.stderr.trim()], [1, `verify-intro: ${needs}`]);
-    const copy = path.join(dir, 'skill');
-    fs.mkdirSync(copy);
-    for (const f of fs.readdirSync(import.meta.dirname).filter((n) => /^(verify-intro|playwright-node)\.mjs$/.test(n))) fs.copyFileSync(path.join(import.meta.dirname, f), path.join(copy, f));
-    const beside = run(path.join(copy, 'verify-intro.mjs'), [], os.homedir(), noGlobal);
-    assert.deepEqual([beside.status, beside.stderr.trim()], [1, `verify-intro: ${needs}`]);
-    const next = run(path.join(copy, 'verify-intro.mjs'), [], os.homedir(), npm.env); // its global one has no launch()
+    const inProject = pickyPlaywright(project);
+    const asked = run(['--playwright-from-project'], project, noGlobal);
+    assert.deepEqual([asked.status, asked.stderr.trim()], [1, needs(inProject)]);
+    const besideIt = pickyPlaywright(tool);
+    const beside = run([], os.homedir(), noGlobal);
+    assert.deepEqual([beside.status, beside.stderr.trim()], [1, needs(besideIt)]);
+    const next = run([], os.homedir(), npm.env); // its global one has no launch()
     assert.equal(npm.result().seen, '1');
     assert.match(next.stderr, /launch is not a function/);
     assert.equal(fs.existsSync(report), false);

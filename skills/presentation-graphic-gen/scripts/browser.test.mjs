@@ -183,8 +183,11 @@ describe('engine in a browser', { skip: SKIP }, () => {
         steps: { 's1-1'(s) { s.fadeIn('a'); }, 's1-2'(s) { s.fadeIn('b'); } } });`);
       writeFileSync(d.present, readFileSync(d.present, 'utf8').replace('</body>', () => `<style>#strip { position: fixed; inset: 60% 0 0 0; background: #c00; display: none; } .strip #strip { display: block; } ${css}</style>
         <div id="strip"></div><script>const strip = (on) => document.documentElement.classList.toggle('strip', on);
-          const lateAfter = (step, how) => { const real = __deck[how]; __deck[how] = (i) => { real(i); if (i !== step) return; strip(true);
-            const ended = setInterval(() => { if (!__deck.animating) { clearInterval(ended); setTimeout(strip, 1500, false); } }, 20); }; };
+          // the strip stays 1.5 s after step \`step\` has ended, or until the next step is shown
+          let painted = 0;
+          const lateAfter = (step, late) => { for (const how of ['jump', 'play']) { const real = __deck[how]; __deck[how] = (i) => {
+            clearInterval(painted); real(i); strip(how === late && i === step);
+            let left = 75; painted = setInterval(() => { if (!__deck.animating && --left < 0) strip(false); }, 20); }; } };
           ${code}</script></body>`));
       return d.present;
     };
