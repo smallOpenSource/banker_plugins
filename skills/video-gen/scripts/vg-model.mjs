@@ -198,11 +198,24 @@ function isEmpty(v) {
   return false;
 }
 
-/** Start times: each scene starts where the one before ends. */
-function timeline(scenes) {
+// Everything a scene brings in is at rest this long before the scene ends.
+const REST = 0.3;
+// The video's last moment fades to the background.
+const FADE_OUT = 0.5;
+
+/** Seconds the end fade takes: at most half of the last scene. */
+const fadeOf = (scenes) => Math.min(FADE_OUT, (scenes.length ? scenes[scenes.length - 1].duration : 0) / 2);
+
+/**
+ * Start times (each scene starts where the one before ends) and `settle`, the scene's own time by which its entrances
+ * finish. In the last scene they finish before the end fade starts, so nothing is still coming in under it.
+ */
+function timeline(scenes, fade) {
   let at = 0;
-  return scenes.map((s) => {
-    const out = { ...s, start: at };
+  return scenes.map((s, i) => {
+    const shown = s.duration - fade;
+    const settle = i < scenes.length - 1 ? s.duration - REST : shown - Math.min(REST, shown * 0.6);
+    const out = { ...s, start: at, settle };
     at += s.duration;
     return out;
   });
@@ -226,10 +239,12 @@ export function readScenes(doc, base) {
   const ctx = { errors, warnings, base: base || process.cwd() };
   const { width, height, fps } = frameOf(doc, ctx);
   if (!Array.isArray(doc.scenes) || !doc.scenes.length) errors.push("scenes 가 비어 있음");
-  const scenes = timeline((Array.isArray(doc.scenes) ? doc.scenes : []).map((s, i) => sceneOf(s, i, ctx)).filter(Boolean));
+  const read = (Array.isArray(doc.scenes) ? doc.scenes : []).map((s, i) => sceneOf(s, i, ctx)).filter(Boolean);
+  const fade = fadeOf(read);
+  const scenes = timeline(read, fade);
   const duration = scenes.reduce((n, s) => n + s.duration, 0);
   if (duration > LIMITS.duration) errors.push(`전체 길이가 ${LIMITS.duration}초를 넘음`);
-  const model = { title: text(doc.title, "title", ctx), width, height, fps, theme: themeOf(doc, ctx), scenes, duration, frames: Math.round(duration * fps) };
+  const model = { title: text(doc.title, "title", ctx), width, height, fps, theme: themeOf(doc, ctx), scenes, duration, fade, frames: Math.round(duration * fps) };
   return { errors, warnings, model: errors.length ? null : model };
 }
 
