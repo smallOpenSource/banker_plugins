@@ -12,6 +12,17 @@ description: "프론트엔드 UI 를 레퍼런스(생성 이미지, 정적 이�
 이건 **오케스트레이션 스킬**이다. 기존 스킬을 조합할 뿐, 자체 런타임 명령·의존·앱 가정을 더하지 않는다.
 첫 동작은 워크플로 1(repo 증거 읽기)이다. 작은 수정이어도 차례로 밟고, 3단계 승인 전에는 제품 코드를 고치지 않는다.
 
+## 마침 관문
+
+승인을 받은 뒤에는 아래 셋의 실제 출력이 이 대화에 다 있을 때만 끝내고 보고한다. 하나라도 없으면 보고를 쓰지 말고 그 자리에서 부른다.
+
+1. **구현**: `ralph` 를 부름(4단계)
+2. **판정**: 마지막 스샷에 Visual Verdict 를 불러 받은 JSON 이 `verdict-<n>.json` 에 있고 `score` 가 90 이상(5단계). 그림을 보고 JSON 없이 어림한 점수나 픽셀 diff 는 판정이 아니다
+3. **ralph 의 마무리**: ralph 가 시키는 검토자의 승인과 슬롭 정리. 작은 수정이라고 빼지 않는다
+
+부를 수 있는데 부르지 않은 것을 "빠진 것" 이나 "다음 단계" 로 적고 끝내지 않는다.
+미완료로 끝낼 수 있는 때는 부른 것이 오류로 끝났거나, ralph 가 멈춤 조건에 걸렸거나, 사용자가 멈추라고 했을 때뿐이다. 그때는 완료라고 하지 않고 부른 것과 오류 원문을 적는다.
+
 **런타임 매핑 (Claude Code ↔ Codex).** 흐름은 동일하나 호출 대상이 런타임별로 다르다:
 
 | 단계 | Claude Code (OMC) | Codex (OMX) |
@@ -85,14 +96,19 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 ### 4. `ralph` 에 구현 위임
 파일 하나만 고치는 일도 이 세션이 직접 고치지 않고 `ralph` 에 넘긴다.
 승인 레퍼런스 경로/URL 베이스라인, (URL 태스크면)소스 URL·viewport·상태·인터랙션 패리티, 사용자 서술,
-탐지한 repo/프론트 컨텍스트, 정확한 스샷 명령/viewport, 아래 완료 체크리스트를 넘긴다. ralph 는 승인 후
-자율 반복(코드 편집→앱 실행→스샷→개선)한다.
+탐지한 repo/프론트 컨텍스트, 정확한 스샷 명령/viewport, 아래 완료 체크리스트를 핸드오프 템플릿에 채워 넘긴다.
+ralph 는 5단계의 순서로 자율 반복한다. PRD 나 게이트에는 마침 관문 2를 수용 기준으로 넣는다.
 
-### 5. 매 편집 전 Visual Verdict
-이터레이션마다: (1) 현재 스샷을 기록된 viewport/state로 캡처 → (2) 승인 레퍼런스 vs 생성 스샷을
-**Visual Verdict**(Claude=`visual-verdict` 스킬, Codex=아래 판정 에이전트)로
-비교 → (3) JSON 판정을 권위로 취급 → (4) `score < 90` 이면 `differences[]`·`suggestions[]` 를 다음
-편집 계획으로 → (5) 다음 편집 전 재실행. 판정 형태: `score·verdict·category_match·differences[]·suggestions[]·reasoning`.
+### 5. 스샷마다 Visual Verdict
+화면 코드를 고칠 때마다 이 순서로 한 바퀴를 돈다. 스샷을 보고 바로 다음 편집으로 넘어가지 않는다.
+
+1. 기록된 viewport/state 로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올린다
+2. 판정을 부른다
+   - Claude Code: `Skill("oh-my-claudecode:visual-verdict")`. 인자에 레퍼런스와 `shot-<n>.png` 의 절대 경로를 준다. 스킬 글이 뜨면 두 그림을 Read 로 열고, 그 스킬의 틀대로 JSON 을 낸다. 판정 에이전트를 따로 띄우지 않아도 된다
+   - Codex: 아래 판정 에이전트
+3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장한다. 형태: `score·verdict·category_match·differences[]·suggestions[]·reasoning`
+4. `score` 가 90 미만이면 `differences[]` 와 `suggestions[]` 를 다음 편집 계획으로 삼고 1로 돌아간다. 90 이상이면 ralph 의 검토와 정리로 넘어간다
+5. 검토나 정리가 화면 코드를 바꿨으면 1~4 를 한 번 더 한다
 
 Codex 의 판정 에이전트
 - `spawn_agent` 를 역할과 `model` 없이 띄운다. 저자 대화는 넘기지 않는다(multi-agent v2 는 `fork_turns="none"`)
@@ -111,16 +127,24 @@ Storybook·DESIGN.md 정렬 등)로 인코딩해야 완료다. 최소 캡처: �
 radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포넌트 패턴 우선(새 디자인 레이어 신설 금지).
 
 ## 완료 체크리스트
-`ralph` 나 Visual Verdict 를 돌리지 않았으면 완료라고 하지 않고, 돌리지 않은 것과 까닭을 보고한다.
-
 - [ ] 승인 레퍼런스(이미지/URL 파생 아티팩트)와 `approval.md` 가 워크스페이스에 저장됨.
 - [ ] 스샷 재현 명령·viewport·route·seed/state·출력 경로 문서화.
-- [ ] Visual Verdict 최종 score `≥ 90`(승인 레퍼런스 대비).
-- [ ] 픽셀 diff/오버레이 2차 증거 기록.
+- [ ] 마침 관문 1~3 이 다 맞음.
+- [ ] 픽셀 diff/오버레이를 썼으면 2차 증거로 기록.
 - [ ] 디자인 시스템 토큰/컴포넌트가 repo 네이티브·재사용 가능.
 - [ ] build/lint/test(또는 repo 등가 검증) 통과.
 - [ ] 레퍼런스 승인 후 미승인 방향전환 없음.
 - [ ] 남은 비주얼 차이는 근거와 함께 명시.
+
+보고는 이 틀을 채운다. 승인, 판정, ralph, 빌드와 시험 줄 가운데 실제 출력으로 채우지 못한 것이 있으면 첫 줄은 `미완료` 다.
+```text
+visual-ralph: <완료 | 미완료>
+승인: <reference 경로>, <approval.md 경로>
+판정: <verdict-<n>.json 경로>, score <점수>, 스샷 <shot-<n>.png>
+ralph: 검토 <검토자와 판정>, 슬롭 정리 <한 것>
+빌드와 시험: <명령과 결과>
+남은 차이: <differences 에서, 없으면 없음>
+```
 
 ## 핸드오프 템플릿
 ```text
@@ -131,8 +155,10 @@ Viewport/콘텐츠 상태: <viewport·route/state·seed/login 가정>
 인터랙션 패리티: <가시 컨트롤·제외 항목>
 Route/표면: <route 또는 컴포넌트>
 스샷 명령: <명령·viewport>
-매 편집 전 Visual Verdict 사용; pass 임계 score ≥ 90.
-픽셀 diff는 2차 디버그 증거로만.
+스샷마다 다음 편집 전에 Visual Verdict 를 부른다: <Claude=Skill('oh-my-claudecode:visual-verdict'), Codex=5단계의 판정 에이전트>.
+스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 같은 폴더의 verdict-<n>.json 에 남긴다.
+수용 기준: 마지막 shot 의 verdict 가 score ≥ 90. JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
+검토자 승인과 슬롭 정리까지 마친 뒤에 보고한다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.
 완료 전 build/lint/test 실행.
 명시 요청 없인 방향전환 금지."
@@ -141,7 +167,6 @@ Route/표면: <route 또는 컴포넌트>
 
 ## 함정
 - **승인 게이트 스킵 금지** — 러프 이미지를 진실원본으로 굳히면 방향이 틀어진다.
-- Visual Verdict를 픽셀 diff로 대체하지 말 것(diff는 국소화 보조).
 - imagegen 경로 부재를 무시하고 진행 금지 — 정적 레퍼런스/라이브 URL로 폴백하라.
 
 ARGUMENTS: [UI 서술 / 라이브 URL / 레퍼런스 경로]
