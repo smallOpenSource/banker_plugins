@@ -42,7 +42,7 @@ node $S/build_a4p.js --in deck.json --out out.pptx
 # 2) verify  규격·여백·이탈·오버플로 판정
 node $S/verify_a4p.mjs out.pptx --font-file $F
 
-# 3) suggest 오버플로가 있을 때만. rows 만 고친 새 deck JSON 을 낸다
+# 3) suggest TEXT_OVERFLOW 가 있거나 fontSource 가 estimate 일 때. rows 만 고친 새 deck JSON 을 낸다
 node $S/verify_a4p.mjs out.pptx --deck deck.json --font-file $F --suggest-deck fixed.json
 
 # 4) rebuild 고친 deck 으로 다시 빌드하고 2) 로 돌아가 확인
@@ -64,17 +64,17 @@ python build_a4p.py --in deck.json --out out.pptx
 `body` 기본값은 2행이다. 그 상자에 얼마나 들어가는지 모르면 `rows` 를 언제 올려야 하는지 알 수 없으므로 수치로 적는다.
 
 - 2행 상자 높이 = `361800 * 2 + 144000` = 867600 EMU = **24.1mm**
-- 10.5pt · 줄간 1.2 → 줄 높이 12.6pt = 4.445mm → **약 5줄**
+- Noto Sans CJK KR 의 줄 높이는 1.448em → 10.5pt · 줄간 1.2 에서 줄당 6.44mm → **3줄**
 - 10.5pt 에서 1em = 3.7042mm → 본문 폭 190mm = **51.3em**
 - Noto Sans CJK KR 의 한글 advance 는 0.92em → **한 줄에 한글 약 55자**
-- 즉 기본 2행 상자는 **한글 약 275자**(5줄 x 55자)
+- 즉 기본 2행 상자는 **한글 약 165자**(3줄 x 55자)
 
 가정을 함께 적는다.
 `bodyPt` 10.5 · 줄간 1.2 · `marginMm` 10 · 8열 전폭 · 텍스트 상자 inset 0 · Noto Sans CJK KR 메트릭 기준이다.
 커널링과 줄바꿈 규칙은 반영하지 않았으므로 이 값은 **넉넉한 쪽 추정**이고, 마지막 줄이 꽉 차는 경우는 드물다.
 `bodyPt` 를 11 로 올리면 줄당 글자 수가 약 5% 줄어든다.
 
-일반적인 마크다운 문단(100~300자)은 상당수가 들어가고 긴 문단은 넘친다.
+일반적인 마크다운 문단(100~300자)은 짧은 것만 들어가고 나머지는 넘친다.
 "못 쓴다" 도 "대개 괜찮다" 도 아니라 **왕복이 상시로 필요한 수준**이라 4단계 레시피가 기본이다.
 
 ## 규격 상수 (EMU)
@@ -227,7 +227,8 @@ Noto Sans CJK KR  →  Noto Sans KR  →  Malgun Gothic  →  Apple SD Gothic Ne
 
 그 `fontFile` 을 검증기에 `--font-file` 로 넘기면 폭을 실제 메트릭으로 잰다.
 검증기는 그 경로를 **믿지 않고 대조한다**. 폰트의 `name` 테이블 패밀리가 pptx 의 `a:latin` 과 다르면 경로를 버리고 이름 재해석으로 내려간다.
-경로는 존재하는데 다른 폰트인 경우가 이 설계에서 유일하게 남은 조용한 오답 경로라서 그렇다.
+경로는 존재하는데 다른 폰트면 조용한 오답이 되기 때문이다.
+한 패밀리가 문자별 파일로 나뉜 폰트(예: Droid Sans)는 fontconfig 가 그 패밀리로 답한 파일도 받고, 덱의 글자가 가장 많이 있는 파일로 잰다.
 
 ## 본문은 10~11pt
 
@@ -255,9 +256,11 @@ law.go.kr 이 이 호스트에서 ECONNREFUSED 라 조문 원문을 열어 보�
 예측 폭은 **하한(lower bound)** 이다.
 커널링 쌍과 줄바꿈 규칙(한국어는 거의 아무 데서나 끊기고 라틴 문자는 아니다)을 재현하지 않기 때문에, 실제 폭은 계산값보다 넓을 수는 있어도 좁을 수는 없다.
 그래서 "넘친다" 는 판정은 건전하고, "안 넘친다" 는 그저 침묵이다.
+높이에는 문단의 줄간(`a:lnSpc` 비율)을 넣는다. 첫 줄은 늘리지 않으므로 높이도 하한이다.
 
 `fontSource` 는 검증기 출력 필드이고 **기본값은 `estimate`** 다.
-`measured` 는 실제 폰트 파일을 열고 그 `name` 테이블 패밀리가 run 의 `a:latin` 과 일치함을 확인한 뒤에야 붙는다.
+`measured` 는 실제 폰트 파일을 열어 run 의 `a:latin` 패밀리가 맞고 덱의 글자가 그 폰트에 모두 있음을 확인한 뒤에야 붙는다.
+없는 글자가 있으면 `GLYPH_MISSING` 경고가 나오고, 뷰어가 그 글자를 다른 폰트로 그리므로 폭은 `estimate` 로 남는다. 그 글자가 있는 폰트를 `--font` 로 주어 다시 빌드한다.
 `estimate` 모드에서는 검증기가 **"넘친다" 를 단정하지 않는다.** finding 은 `unconfirmed` 상태로 "확인 불가(estimate)" 라고만 적고 그 이유를 함께 낸다.
 
 라벨은 fail-safe 로 설계됐다.

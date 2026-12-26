@@ -26,8 +26,8 @@
  * Honesty rules that shape the code more than anything else:
  *
  *  - The default width label is "estimate". "measured" is earned, never assumed: a real font file
- *    must be opened, its name table family compared against the run's a:latin typeface, and its
- *    tables parsed. A path that exists but holds a different font is the one silent-wrong-answer
+ *    must be opened, its name table family compared against the run's a:latin typeface, its tables
+ *    parsed, and every character of the text found in it. A path that exists but holds a different font is the one silent-wrong-answer
  *    path in the design, so --font-file is verified rather than trusted, and so is whatever
  *    fc-match hands back (fc-match ALWAYS returns something, including for names it never found).
  *  - Predicted width is a LOWER BOUND. Kerning and line-breaking rules are not reproduced, so a
@@ -844,6 +844,18 @@ function parseBodyPr(txBodyInner) {
   };
 }
 
+/**
+ * a:lnSpc of one paragraph, as a factor of the font's own line height. 1 when it is absent or given in points.
+ * build_a4p.js emits 120%, so a height without it lets a full box run into the next one unreported.
+ */
+function lineSpacingOf(pInner) {
+  const pPr = readElement(pInner, 'pPr');
+  const ln = pPr ? readElement(pPr.inner, 'lnSpc') : null;
+  const pct = ln ? readElement(ln.inner, 'spcPct') : null;
+  const val = pct ? Number(attr(pct.attrs, 'val')) : NaN;
+  return Number.isFinite(val) && val > 0 ? val / 100000 : 1;
+}
+
 /** Runs of one paragraph, split into forced lines at a:br. */
 function parseParagraph(pInner) {
   const brSplit = new RegExp(`<${NS}br\\b(?:\\s*/>|[^>]*>[\\s\\S]*?</${NS}br>)`, 'g');
@@ -890,19 +902,7 @@ function parseShape(child) {
   };
 
   const txBody = readElement(child.inner, 'txBody');
-  const paragraphs = [];
-  if (txBody) for (const p of readElements(txBody.inner, 'p')) paragraphs.push(parseParagraph(p.inner));
-
-  // a:lnSpc scales the font's own line height. Findings ignore it on purpose (the font metric
-  // alone is the sound floor); only --suggest-deck applies it, where under-provisioning is the
-  // costly direction. build_a4p.js emits 120%, so ignoring it would propose too few rows.
-  let lineSpacing = 1;
-  if (txBody) {
-    const ln = readElement(txBody.inner, 'lnSpc');
-    const pct = ln ? readElement(ln.inner, 'spcPct') : null;
-    const val = pct ? Number(attr(pct.attrs, 'val')) : NaN;
-    if (Number.isFinite(val) && val > 0) lineSpacing = val / 100000;
-  }
+  const inner = txBody ? readElements(txBody.inner, 'p').map((p) => p.inner) : [];
 
   return {
     tag: child.tag,
@@ -913,8 +913,8 @@ function parseShape(child) {
     cy: num(ext, 'cy'),
     hasXfrm: Boolean(xfrm && off && ext),
     body: txBody ? parseBodyPr(txBody.inner) : null,
-    lineSpacing,
-    paragraphs,
+    lineSpacings: inner.map(lineSpacingOf),
+    paragraphs: inner.map(parseParagraph),
   };
 }
 
@@ -1212,8 +1212,9 @@ export function loadFace(buf, faceOffset) {
  * Open a font file and return the face whose name table says it is `family`.
  * Returns null when the file cannot be read, cannot be parsed, or holds no matching face. That
  * "no matching face" case is the whole point: it is what makes --font-file verified, not trusted.
+ * `faceIndex` asks for one face by its place in the file instead; only fontconfig's own answer uses it.
  */
-export function openFontFile(filePath, family) {
+export function openFontFile(filePath, family, faceIndex = null) {
   let buf;
   try {
     const st = fs.statSync(filePath);
@@ -1238,7 +1239,8 @@ export function openFontFile(filePath, family) {
     }
   }
   if (!faces.length) return null;
-  const matching = family ? faces.filter(({ face }) => faceMatches(face.names, family)) : [];
+  const asked = ({ index, face }) => (faceIndex === null ? Boolean(family) && faceMatches(face.names, family) : index === faceIndex);
+  const matching = faces.filter(asked);
   if (!matching.length) return null;
   // Several faces of one collection can answer to the same family name, so pick the upright
   // regular cut rather than whichever happened to be stored first.
@@ -1265,20 +1267,36 @@ export function faceDistance(face) {
 /** fontconfig pattern escaping. An unescaped ':' or ',' turns a family name into a property list. */
 const fcEscape = (name) => String(name).replace(/([\\:,\-])/g, '\\$1');
 
-function fcMatch(name) {
+/** fontconfig's answer for a family (with more pattern properties in `props`): { file, families, index }, or null. */
+function fcMatch(name, props = '') {
   // Windows rarely has fc-match, and a bare name would be looked for in the working folder (the user's project) first:
   // there the font folders are walked instead.
   if (process.platform === 'win32') return null;
   // stdin is ignored, not a pipe: in the Codex Linux sandbox spawnSync reports EPERM for a stdin pipe though the program ran.
   let r;
   try {
-    r = spawnSync('fc-match', [`--format=%{file}`, fcEscape(name)], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 4000 });
+    r = spawnSync('fc-match', ['--format=%{file}|%{family}|%{index}', `${fcEscape(name)}${props}`], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 4000 });
   } catch {
     return null;
   }
   if (!r || r.error || r.status !== 0) return null;
-  const file = (r.stdout || '').trim();
-  return file && fs.existsSync(file) ? file : null;
+  const [file, families = '', index = ''] = (r.stdout || '').trim().split('|');
+  if (!file || !fs.existsSync(file)) return null;
+  // The high bits of a fontconfig index name an instance of a variable font; the low 16 are the face.
+  return { file, families: families.split(','), index: Number(index) & 0xffff };
+}
+
+/**
+ * The font fontconfig answered with, when it really is `family`: by the file's own name table, or because fontconfig
+ * itself files that face under the family. Droid Sans is kept that way: its Hangul is in DroidSansFallback.ttf, whose
+ * name table says "Droid Sans Fallback", and every viewer that asks fontconfig draws with it.
+ */
+function openFcAnswer(answer, family) {
+  if (!answer) return null;
+  const named = openFontFile(answer.file, family);
+  if (named) return named;
+  const filed = answer.families.some((f) => normFontName(f) === normFontName(family));
+  return filed ? openFontFile(answer.file, family, answer.index) : null;
 }
 
 export function fontDirs() {
@@ -1321,28 +1339,8 @@ function walkFonts(dirs) {
   return out;
 }
 
-/**
- * Name -> verified path. fc-match first, then an OS-specific glob ranked by filename similarity.
- * Every candidate, fc-match's included, is opened and checked against the name table before it is
- * accepted: fc-match always answers, so an unverified answer to "Malgun Gothic" on Linux would be
- * DejaVu Sans wearing the wrong label.
- */
-export function resolveFont(family, extraPaths = []) {
-  const tried = [];
-  for (const p of extraPaths) {
-    if (!p) continue;
-    tried.push(p);
-    const font = openFontFile(p, family);
-    if (font) return { font, via: 'explicit' };
-  }
-
-  const fc = fcMatch(family);
-  if (fc && !tried.includes(fc)) {
-    tried.push(fc);
-    const font = openFontFile(fc, family);
-    if (font) return { font, via: 'fc-match' };
-  }
-
+/** The font of `family` in the OS font folders that lacks the fewest of `chars`, the upright regular cut among equals. */
+function globFont(family, chars, tried) {
   const want = normFontName(family);
   const files = walkFonts(fontDirs())
     .filter((f) => !tried.includes(f))
@@ -1357,10 +1355,39 @@ export function resolveFont(family, extraPaths = []) {
   for (const { f } of files) {
     const font = openFontFile(f, family);
     if (!font) continue;
-    if (!best || faceDistance(font) < faceDistance(best)) best = font;
-    if (faceDistance(font) === 0) break;
+    const missing = missingChars(font, chars);
+    const behind = best ? missing.length - best.missing.length || faceDistance(font) - faceDistance(best.font) : -1;
+    if (behind < 0) best = { font, via: 'glob', missing };
+    if (!best.missing.length && faceDistance(best.font) === 0) break;
   }
-  return best ? { font: best, via: 'glob' } : { font: null, via: 'none' };
+  return best;
+}
+
+/**
+ * Name -> verified font for `text`. The given paths first, then fc-match, then the OS font folders ranked by filename
+ * similarity. Every candidate, fc-match's included, is checked against the family before it is accepted: fc-match
+ * always answers, so an unverified answer to "Malgun Gothic" on Linux would be DejaVu Sans wearing the wrong label.
+ *
+ * One family can be split over files by script, so the search goes on while the font at hand lacks characters of the
+ * text, and the one that lacks the fewest wins (the earlier one among equals). `missing` lists what it still lacks.
+ */
+export function resolveFont(family, extraPaths = [], text = '') {
+  const chars = [...new Set(text)];
+  const given = extraPaths.filter(Boolean);
+  let best = null;
+  const complete = (font, via) => {
+    const missing = font ? missingChars(font, chars) : [];
+    if (font && (!best || missing.length < best.missing.length)) best = { font, via, missing };
+    return Boolean(best) && !best.missing.length;
+  };
+  for (const p of given) if (complete(openFontFile(p, family), 'explicit')) return best;
+  if (complete(openFcAnswer(fcMatch(family), family), 'fc-match')) return best;
+  if (/\p{Script=Hangul}/u.test(text) && complete(openFcAnswer(fcMatch(family, ':lang=ko'), family), 'fc-match')) return best;
+  if (best && best.via === 'fc-match') return best;
+
+  const found = globFont(family, chars, given);
+  if (found) complete(found.font, found.via);
+  return best || { font: null, via: 'none', missing: [] };
 }
 
 const commonPrefixLen = (a, b) => {
@@ -1415,19 +1442,30 @@ const isWide = (cp) => WIDE_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
  */
 const estimateEm = (cp) => (cp === 0x20 ? 0.25 : isWide(cp) ? 1.0 : 0.5);
 
-/** Width of one run in EMU, plus whether the font could actually render every character. */
+/** Characters that draw nothing (joiners, a zero width space, variation selectors): a font without them lacks no glyph. */
+const DRAWS_NOTHING = /[\p{Cf}\ufe00-\ufe0f]/u;
+
+/** The characters of `chars` that `font` has no glyph for. */
+const missingChars = (font, chars) => chars.filter((ch) => runWidthEmu(ch, 1, font).missing > 0);
+
+/**
+ * Width of one run in EMU, plus how many characters the font could not render. Those are estimated: the viewer draws
+ * them with another font, so the width of this font's .notdef box says nothing about them.
+ */
 export function runWidthEmu(text, szPt, font) {
   let em = 0;
   let missing = 0;
   for (const ch of String(text)) {
     const cp = ch.codePointAt(0);
     if (cp === 0x0a || cp === 0x0d) continue;
-    if (font) {
-      const a = font.advanceEm(cp);
-      em += a.em;
-      if (a.missing) missing++;
-    } else {
+    const glyph = font ? font.advanceEm(cp) : null;
+    if (glyph && !glyph.missing) {
+      em += glyph.em;
+    } else if (!font) {
       em += estimateEm(cp);
+    } else if (!DRAWS_NOTHING.test(ch)) {
+      em += estimateEm(cp);
+      missing++;
     }
   }
   return { emu: em * szPt * EMU_PER_PT, em, missing };
@@ -1456,7 +1494,8 @@ function checkTextFit(shape, ctx) {
   let anyInheritedSz = false;
   let widest = 0;
 
-  for (const paragraph of shape.paragraphs) {
+  for (const [i, paragraph] of shape.paragraphs.entries()) {
+    const spacing = shape.lineSpacings[i];
     for (const line of paragraph) {
       let lineW = 0;
       let lineH = 0;
@@ -1483,15 +1522,17 @@ function checkTextFit(shape, ctx) {
       anyInheritedSz = anyInheritedSz || lineInheritedSz;
       if (!lineH) continue;
       widest = Math.max(widest, lineW);
+      // Spacing above 100% goes between lines, so the first line of the box is not stretched: still a floor.
+      if (!totalH) totalH = lineH * Math.min(0, 1 - spacing);
       if (shape.body.wrap === 'none') {
-        totalH += lineH;
+        totalH += lineH * spacing;
         if (lineW > usableW) {
           out.push(fitFinding('TEXT_OVERFLOW_NOWRAP', where, lineMeasured, lineMissingGlyph, lineInheritedSz, shape.body.autofit,
             `wrap="none" 인데 한 줄 폭 ${Math.round(lineW)} EMU (${round2(mmOf(lineW))}mm) 가 상자 안쪽 폭 `
             + `${usableW} EMU (${round2(mmOf(usableW))}mm) 보다 크다`));
         }
       } else {
-        totalH += Math.max(1, Math.ceil(lineW / usableW)) * lineH;
+        totalH += Math.max(1, Math.ceil(lineW / usableW)) * lineH * spacing;
       }
     }
   }
@@ -1535,6 +1576,79 @@ export function deckMarginMm(deck) {
     );
   }
   return m;
+}
+
+/** Every run of these shapes that has text. */
+function textRuns(shapes) {
+  return shapes.flatMap((shape) => shape.paragraphs).flat(2).filter((run) => run.text);
+}
+
+/**
+ * One resolution attempt per distinct typeface, cached, for all the text the deck sets in it. --font-file is offered
+ * to every family but accepted only by the one whose name table agrees, so a mixed-typeface deck (which is what an
+ * externally produced deck is) never gets one path smeared across all of its runs.
+ */
+function fontLookup(slides, fontFilePath) {
+  const fontCache = new Map();
+  const runs = textRuns(slides.flat());
+  const fontFor = (typeface) => {
+    // "+mn-lt"/"+mj-lt" are theme references, resolvable only through the theme part's font scheme.
+    const name = typeface && !typeface.startsWith('+') ? typeface : null;
+    if (!name) return { font: null, via: 'none', missing: [] };
+    if (fontCache.has(name)) return fontCache.get(name);
+    const text = runs.filter((run) => run.latin === name).map((run) => run.text).join('');
+    const resolved = resolveFont(name, fontFilePath ? [fontFilePath] : [], text);
+    fontCache.set(name, resolved);
+    return resolved;
+  };
+  return { fontFor, fontCache };
+}
+
+const isMeasured = (r) => Boolean(r.font) && !r.missing.length;
+
+function fontEntry([name, r]) {
+  const { font } = r;
+  const entry = { typeface: name, source: isMeasured(r) ? 'measured' : 'estimate', via: r.via, missingGlyphs: r.missing.length };
+  if (!font) return { ...entry, path: null, face: null, family: null, unitsPerEm: null, variable: null, label: null };
+  return {
+    ...entry,
+    path: font.path,
+    face: `#${font.faceIndex} of ${font.faceCount}`,
+    family: font.family,
+    unitsPerEm: font.unitsPerEm,
+    variable: font.variable,
+    label: font.variable ? '가변 폰트 기본 인스턴스 폭' : '정적 폭',
+  };
+}
+
+/**
+ * The font part of the report. A typeface that never resolved, or whose font lacks a character of the text, keeps the
+ * whole report at "estimate": the label is fail-safe by construction, so a partially measured deck does not get to
+ * advertise itself as measured.
+ */
+function reportFonts(report, used, fontFile, fontFilePath) {
+  report.fonts = used.map(fontEntry);
+  report.fontSource = used.length && used.every(([, r]) => isMeasured(r)) ? 'measured' : 'estimate';
+  for (const [name, { font, missing }] of used) {
+    if (!missing.length) continue;
+    report.findings.push(finding(
+      'GLYPH_MISSING',
+      `"${name}" 로 찾은 ${font.path} 에 이 덱의 글자 ${missing.length}종이 없다(예: ${missing.slice(0, 5).join(' ')}). `
+      + '뷰어는 그 글자를 다른 폰트로 그리므로 폭은 어림이고 measured 가 아니다. 그 글자가 있는 폰트로 다시 빌드한다.',
+      { severity: 'warn' },
+    ));
+  }
+  if (!fontFilePath) return;
+  const accepted = report.fonts.some((f) => f.path === fontFilePath);
+  report.fontFile = { path: fontFilePath, accepted };
+  // Nothing to reject when the deck names no typeface at all, so stay quiet in that case.
+  if (accepted || !used.length) return;
+  report.findings.push(finding(
+    'FONT_FILE_MISMATCH',
+    `--font-file 로 받은 "${fontFile}" 는 쓰지 않았다. name 테이블 패밀리가 이 덱의 a:latin typeface 와 일치하지 않거나, `
+    + '같은 패밀리의 다른 파일에 이 덱의 글자가 더 많다. 이름 재해석으로 내려갔고, 그것도 실패하면 estimate 다.',
+    { severity: 'warn' },
+  ));
 }
 
 /**
@@ -1584,77 +1698,27 @@ export function verifyBuffer(buf, opts = {}) {
   const slideCy = size?.cy ?? A4P.cy;
   const marginEmu = report.marginMm * EMU_PER_MM;
 
-  // One resolution attempt per distinct typeface, cached. --font-file is offered to every family
-  // but accepted only by the one whose name table agrees, so a mixed-typeface deck (which is what
-  // an externally produced deck is) never gets one path smeared across all of its runs.
+  const slides = slideParts(zip).map((part) => zip.readText(part)).map((xml) => (xml === null ? [] : parseSlide(xml)));
   const fontFilePath = opts.fontFile ? path.resolve(opts.fontFile) : null;
-  const fontCache = new Map();
-  const fontFor = (typeface) => {
-    // "+mn-lt"/"+mj-lt" are theme references, resolvable only through the theme part's font scheme.
-    const name = typeface && !typeface.startsWith('+') ? typeface : null;
-    if (!name) return { font: null, via: 'none' };
-    if (fontCache.has(name)) return fontCache.get(name);
-    const resolved = resolveFont(name, fontFilePath ? [fontFilePath] : []);
-    fontCache.set(name, resolved);
-    return resolved;
-  };
-
-  const parts = slideParts(zip);
-  report.counts.slides = parts.length;
-  for (let i = 0; i < parts.length; i++) {
+  const { fontFor, fontCache } = fontLookup(slides, fontFilePath);
+  report.counts.slides = slides.length;
+  for (const [i, shapes] of slides.entries()) {
     const slideNo = i + 1;
-    const xml = zip.readText(parts[i]);
-    if (xml === null) continue;
-    const shapes = parseSlide(xml);
     report.counts.shapes += shapes.length;
     for (const shape of shapes) {
       if (shape.hasXfrm) {
         report.findings.push(...checkShapeBounds(shape, { slideCx, slideCy, marginEmu, slide: slideNo }));
       }
-      for (const paragraph of shape.paragraphs) {
-        for (const line of paragraph) {
-          for (const run of line) {
-            if (!run.text) continue;
-            report.counts.runs++;
-            fontFor(run.latin);
-            report.findings.push(...checkFontSlots(run, { slide: slideNo, shape: shape.label }));
-          }
-        }
+      for (const run of textRuns([shape])) {
+        report.counts.runs++;
+        fontFor(run.latin);
+        report.findings.push(...checkFontSlots(run, { slide: slideNo, shape: shape.label }));
       }
       report.findings.push(...checkTextFit(shape, { slide: slideNo, fontFor }));
     }
   }
 
-  // A typeface that never resolved keeps the whole report at "estimate": the label is fail-safe by
-  // construction, so a partially measured deck does not get to advertise itself as measured.
-  const used = [...fontCache.entries()].filter(([name]) => Boolean(name));
-  report.fonts = used.map(([name, r]) => ({
-    typeface: name,
-    source: r.font ? 'measured' : 'estimate',
-    via: r.via,
-    path: r.font ? r.font.path : null,
-    face: r.font ? `#${r.font.faceIndex} of ${r.font.faceCount}` : null,
-    family: r.font ? r.font.family : null,
-    unitsPerEm: r.font ? r.font.unitsPerEm : null,
-    variable: r.font ? r.font.variable : null,
-    label: r.font ? (r.font.variable ? '가변 폰트 기본 인스턴스 폭' : '정적 폭') : null,
-  }));
-  report.fontSource = used.length && used.every(([, r]) => r.font) ? 'measured' : 'estimate';
-
-  if (fontFilePath) {
-    const accepted = report.fonts.some((f) => f.path === fontFilePath);
-    report.fontFile = { path: fontFilePath, accepted };
-    // Nothing to reject when the deck names no typeface at all, so stay quiet in that case.
-    if (!accepted && used.length) {
-      report.findings.push(finding(
-        'FONT_FILE_MISMATCH',
-        `--font-file 로 받은 "${opts.fontFile}" 의 name 테이블 패밀리가 이 덱의 a:latin typeface 와 일치하지 않아 버렸다. `
-        + `이름 재해석으로 내려갔고, 그것도 실패하면 estimate 다.`,
-        { severity: 'warn' },
-      ));
-    }
-  }
-
+  reportFonts(report, [...fontCache.entries()], opts.fontFile, fontFilePath);
   return attachFontResolver(finish(report), fontFor);
 }
 
@@ -1808,7 +1872,7 @@ function requiredHeight(shape, ctx) {
   const usableW = shape.cx - shape.body.lIns - shape.body.rIns;
   if (!(usableW > 0)) return 0;
   let total = 0;
-  for (const paragraph of shape.paragraphs) {
+  for (const [i, paragraph] of shape.paragraphs.entries()) {
     for (const line of paragraph) {
       let w = 0;
       let h = 0;
@@ -1817,7 +1881,7 @@ function requiredHeight(shape, ctx) {
         const szPt = run.szPt ?? FALLBACK_SZ_PT;
         const font = ctx.fontFor(run.latin).font;
         w += runWidthEmu(run.text, szPt, font).emu;
-        const em = (font ? font.lineHeightEm : FALLBACK_LINE_EM) * Math.max(1, shape.lineSpacing || 1);
+        const em = (font ? font.lineHeightEm : FALLBACK_LINE_EM) * Math.max(1, shape.lineSpacings[i]);
         h = Math.max(h, em * szPt * EMU_PER_PT);
       }
       if (h) total += Math.max(1, Math.ceil(w / usableW)) * h;

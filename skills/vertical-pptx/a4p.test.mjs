@@ -274,7 +274,7 @@ function slideXml(shapes) {
     return `<p:sp><p:nvSpPr><p:cNvPr id="${i + 2}" name="${escXml(s.name || `Text ${i}`)}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>`
       + `<p:spPr><a:xfrm><a:off x="${s.x}" y="${s.y}"/><a:ext cx="${s.cx}" cy="${s.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`
       + `<p:txBody><a:bodyPr wrap="${s.wrap || 'square'}" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"/><a:lstStyle/>`
-      + `<a:p><a:pPr algn="l" marL="0" indent="0"/>${run}</a:p></p:txBody></p:sp>`;
+      + `<a:p><a:pPr algn="l" marL="0" indent="0">${s.lnSpc ? `<a:lnSpc><a:spcPct val="${s.lnSpc * 1000}"/></a:lnSpc>` : ''}</a:pPr>${run}</a:p></p:txBody></p:sp>`;
   }).join('');
 
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -570,6 +570,15 @@ const FACE_BOTH_CMAPS = {
   ],
 };
 
+/* The Hangul half of "ZzQuux Test Face", the way Droid Sans ships: its own name table says another family. */
+const FACE_FALLBACK = {
+  ...FACE_1000,
+  family: 'ZzQuux Test Face Fallback',
+  numGlyphs: 6,
+  advances: [250, 500, 1000, 1000, 1000, 920],
+  subs: [{ platformID: 3, encodingID: 1, data: cmapFormat4([{ start: 0x41, end: 0x44, delta: 1 - 0x41 }, { start: 0xac00, end: 0xac00, delta: 5 - 0xac00 }]) }],
+};
+
 const TTF_PATH = tmp('ZzQuuxTestFace-Regular.ttf');
 const TTF_1000_PATH = tmp('ZzQuuxHangulFace-Regular.ttf');
 const TTF_DUAL_PATH = tmp('ZzQuuxDualCmap-Regular.ttf');
@@ -844,6 +853,90 @@ test('U6 the default width label is estimate, and only a resolved font can lift 
     assert.match(f.detail, /확인 불가\(estimate\)/);
   }
   assert.deepEqual(errorCodes(over), [], 'an unmeasured overflow must not fail the deck');
+});
+
+/** Runs fn with these environment variables, then puts the old ones back. undefined removes one. */
+function withEnv(vars, fn) {
+  const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const put = (values) => Object.entries(values).forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  put(vars);
+  try {
+    return fn();
+  } finally {
+    put(saved);
+  }
+}
+
+const HANGUL_SHAPE = { ...FIT_SHAPE, text: `AB${'가'.repeat(20)}`, font: 'ZzQuux Test Face' };
+const verifyHangul = (shape = {}, opts = {}) => V.verifyBuffer(makePptx({ slides: [[{ ...HANGUL_SHAPE, ...shape }]] }), opts);
+
+test('U6 a font without the glyphs of the text never makes the width measured', () => {
+  const face = V.loadFace(fs.readFileSync(TTF_PATH), 0);
+  assert.deepEqual(V.runWidthEmu('A가', 10, face), { emu: 1.5 * 10 * V.EMU_PER_PT, em: 1.5, missing: 1 }, 'the missing one is estimated, not taken from .notdef');
+  assert.deepEqual(V.runWidthEmu('A\u200b\ufeffB', 10, face), { emu: 1.5 * 10 * V.EMU_PER_PT, em: 1.5, missing: 0 }, 'a character that draws nothing is not a missing glyph');
+
+  withEnv({ PATH: TMP }, () => { // no fc-match: only the file that is given
+    const r = verifyHangul({}, { fontFile: TTF_PATH });
+    assert.equal(r.fontSource, 'estimate');
+    assert.deepEqual(r.fonts.map((f) => [f.source, f.path, f.missingGlyphs]), [['estimate', TTF_PATH, 1]]);
+    const [lack, ...rest] = r.findings;
+    assert.deepEqual([lack.code, lack.severity, rest.length], ['GLYPH_MISSING', 'warn', 0]);
+    assert.match(lack.detail, /가/);
+
+    // 20 Hangul at 1.0 em and A 0.5, B 1.0: three lines of 8 em. By .notdef (0.25 em) it would have been one.
+    const over = verifyHangul({ pt: 10, cx: 8 * 127000, cy: 2.5 * 127000 }, { fontFile: TTF_PATH });
+    assert.deepEqual(over.findings.map((f) => [f.code, f.status]).sort(), [['GLYPH_MISSING', 'confirmed'], ['TEXT_OVERFLOW', 'unconfirmed']]);
+
+    const whole = verifyHangul({ text: 'ABCD' }, { fontFile: TTF_PATH });
+    assert.equal(whole.fontSource, 'measured', 'a font that has every character still measures');
+    assert.deepEqual(whole.findings, []);
+  });
+});
+
+test('U6 a family split over files is measured with the file that has the Hangul, as fontconfig says', { skip: process.platform === 'win32' && 'the stand-in fc-match is a sh script' }, () => {
+  const bin = fs.mkdtempSync(path.join(TMP, 'u6-fc-'));
+  const fallback = path.join(bin, 'ZzQuuxTestFaceFallback.ttf');
+  fs.writeFileSync(fallback, buildSfnt(FACE_FALLBACK));
+  const q = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const standIn = (family) => fs.writeFileSync(path.join(bin, 'fc-match'), '#!/bin/sh\nfor pattern; do :; done\n'
+    + `case "$pattern" in *:lang=ko) printf '%s|%s|0' ${q(fallback)} ${q(family)};; *) printf '%s|%s|0' ${q(TTF_PATH)} 'ZzQuux Test Face';; esac\n`, { mode: 0o755 });
+  withEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => {
+    standIn('ZzQuux Test Face');
+    for (const fontFile of [undefined, fallback, TTF_PATH]) {
+      const r = verifyHangul({}, { fontFile });
+      assert.deepEqual(r.fonts.map((f) => [f.source, f.path]), [['measured', fallback]], `--font-file ${fontFile}`);
+      assert.deepEqual(codesOf(r.findings), fontFile === TTF_PATH ? ['FONT_FILE_MISMATCH'] : [], `--font-file ${fontFile}`);
+    }
+    assert.equal(verifyHangul({ text: 'ABCD' }).fonts[0].path, TTF_PATH, 'text without Hangul keeps the plain answer');
+
+    standIn('Another Family'); // fc-match always answers: another family is a substitute, not this font
+    assert.deepEqual(verifyHangul().fonts.map((f) => [f.source, f.path]), [['estimate', TTF_PATH]]);
+  });
+});
+
+test('U6 without fontconfig the font folders give the file of the family that has the Hangul', () => {
+  const home = tmp('u6-home');
+  const dir = userFontDir(home);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(TTF_PATH, path.join(dir, 'ZzQuuxTestFace.ttf'));
+  const hangul = path.join(dir, 'ZzQuuxTestFace-Hangul.ttf');
+  fs.writeFileSync(hangul, buildSfnt({ ...FACE_FALLBACK, family: 'ZzQuux Test Face' }));
+  withEnv({ PATH: TMP, HOME: home, USERPROFILE: home, LOCALAPPDATA: home }, () => {
+    for (const fontFile of [undefined, TTF_PATH]) {
+      const [font] = verifyHangul({}, { fontFile }).fonts;
+      assert.deepEqual([font.source, fs.realpathSync(font.path)], ['measured', fs.realpathSync(hangul)], `--font-file ${fontFile}`);
+    }
+  });
+});
+
+test('U6 line spacing counts in the height, and the first line is not stretched', () => {
+  // Five lines of ten 1 em characters at 10pt, 1 em high: 635000 EMU at 100%.
+  const codes = (lnSpc, cy) => codesOf(verifyHangul({ text: 'B'.repeat(50), pt: 10, cx: 10 * 127000, cy, lnSpc }, { fontFile: TTF_PATH }).findings);
+  assert.deepEqual(codes(undefined, 635000), []);
+  assert.deepEqual(codes(120, 635000 * 1.2 - 25400), [], 'four of the five lines carry the extra 20%');
+  assert.deepEqual(codes(120, 635000 * 1.2 - 25401), ['TEXT_OVERFLOW']);
+  assert.deepEqual(codes(90, 635000 * 0.9), [], 'tight spacing is not reported as an overflow');
+  assert.deepEqual(codes(90, 635000 * 0.9 - 1), ['TEXT_OVERFLOW']);
 });
 
 // ===========================================================================
