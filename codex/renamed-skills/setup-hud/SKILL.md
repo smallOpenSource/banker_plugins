@@ -167,16 +167,23 @@ node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.
 ```
 
 - PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다.
-- `주의: statusLine 명령에 ... 보이지 않습니다` 가 있으면 상태표시줄이 이 래퍼가 아닌 다른 명령을 쓴다. 그 줄이 없고 래퍼가 있으면 이 래퍼를 쓴다.
+- `주의: statusLine 명령에 ... 보이지 않습니다` 가 없고 래퍼가 있으면 이 래퍼를 쓴다. 그 줄이 있으면 `settings.json` 의 `statusLine.command` 를 본다.
+  - `banker-smart-compact/gate.mjs` 를 부르면 smart-compact 가 원래 명령을 감싼 것이다. 설정 폴더의 `banker-smart-compact/config.json` 에서 `previous.command` 가 `omc-hud-custom.mjs` 를 부르면 이 래퍼가 그 안에서 돌아 화면에 나온다. 켜짐으로 답하고, 다시 설치하지 않는다(설치하면 smart-compact 의 래퍼가 빠진다).
+  - 그 밖의 명령이면 이 래퍼는 화면에 나오지 않는다.
 - 아래 `claude-update-last.mjs status` 는 옛 갱신 안내 블록만 본다. 상태표시줄이 켜졌는지는 말하지 않는다.
 
 ## 쓰던 상태표시줄로 되돌릴 때
 
-1. 설정 폴더의 `settings.json.backup.<시각>` 중 `statusLine` 이 이 래퍼(`omc-hud-custom.mjs`)가 아닌 가장 새 백업을 고른다. 고를 백업이 없으면 멈추고 알린다.
-2. 지금 `settings.json` 을 새 이름으로 복사해 둔다.
-3. 백업의 `statusLine` 값만 지금 `settings.json` 에 옮긴다. 백업에 `statusLine` 이 없으면 지금 파일에서 그 키를 뺀다. 백업 파일로 통째로 덮지 않는다. 설치 뒤에 바뀐 다른 설정을 잃는다.
-4. `settings.json` 을 다시 읽어 JSON 이 맞는지 본다.
-5. 돌아간 명령의 첫 낱말(원문에는 토큰이 들 수 있음), 2의 사본 경로, 남은 파일(`hud/`, `.omc/hud-config.json`, payload-mon 모듈)을 보고한다. 남은 파일은 설정이 가리키지 않으면 하는 일이 없다. 지우는 것은 사용자가 고를 때만 한다.
+1. 지금 `settings.json` 을 새 이름으로 복사해 둔다.
+2. smart-compact 가 켜져 있으면 먼저 끈다. 켜진 채로 `statusLine` 만 바꾸면 사용률을 재는 래퍼가 빠지고 훅만 남는다.
+   - `node "<이 스킬 디렉터리 절대경로>/../smart-compact/scripts/claude-gate.mjs" status` 로 확인한다(Codex npm 사본은 `../banker-smart-compact/scripts/`, Codex 플러그인 사본은 `../../../skills/smart-compact/scripts/`). `꺼짐` 이면 3으로 간다.
+   - 설정 폴더의 `banker-smart-compact/config.json` 과 `.smart-compact-prev.json` 중 있는 것을 새 이름으로 복사해 둔다. 끄면 둘 다 지워질 수 있는데, 감싸기 전의 `statusLine` 이 여기에만 있을 수 있다.
+   - 같은 스크립트를 `off` 로 실행한다. 종료 코드가 0 이 아니면 출력을 보고하고 멈춘다.
+   - 끈 뒤 `statusLine` 이 이 래퍼가 아닌 다른 명령이면 이미 돌아간 것이다. 5로 간다. 이 래퍼이거나 비었으면 3으로 간다.
+3. 설정 폴더의 `settings.json.backup.<시각>` 중 `statusLine` 이 이 래퍼(`omc-hud-custom.mjs`)도 `banker-smart-compact/gate.mjs` 도 아닌 가장 새 백업을 고른다. 없으면 2에서 복사한 `config.json` 의 `previous`, `.smart-compact-prev.json` 의 `statusLine` 을 같은 기준으로 본다. 그래도 없으면 멈추고 알린다.
+4. 고른 백업의 `statusLine` 값만 지금 `settings.json` 에 옮긴다. 백업에 `statusLine` 이 없으면 지금 파일에서 그 키를 뺀다. 백업 파일로 통째로 덮지 않는다. 설치 뒤에 바뀐 다른 설정을 잃는다.
+5. `settings.json` 을 다시 읽어 JSON 이 맞는지 본다.
+6. 돌아간 명령의 첫 낱말(원문에는 토큰이 들 수 있음), 1과 2의 사본 경로, smart-compact 를 껐으면 그 사실과 다시 켜는 법(smart-compact 스킬의 `on`), 남은 파일(`hud/`, `.omc/hud-config.json`, payload-mon 모듈)을 보고한다. 남은 파일은 설정이 가리키지 않으면 하는 일이 없다. 지우는 것은 사용자가 고를 때만 한다.
 
 ## 인자 off, status
 

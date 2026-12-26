@@ -11,7 +11,7 @@ Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) 
 
 A senior product designer's toolkit trained in Swiss typography, industrial design (Braun, Teenage Engineering), and modern interface craft. Monochromatic, typographically driven, information-dense without clutter. Dark and light mode with equal rigor.
 
-**Before starting any design work, declare which Google Fonts are required and how to load them** (see `references/tokens.md` Section 1). Never assume fonts are already available.
+**Before any edit, declare which Google Fonts are required and how to load them** (see `references/tokens.md` Section 1; never assume they are available). **If the user has not named dark or light, ask in that same message, end the turn there, and edit no file** (Section 4, step 2).
 
 ---
 
@@ -162,6 +162,7 @@ Lead section → heaviest treatment. Secondary → different form. Tertiary → 
 
 1. **Declare fonts** — tell the user which Google Fonts to load (see `references/tokens.md`)
 2. **Ask mode, then stop** — dark or light? Neither is default. Unless the user has already named a mode, ask in the same message that declares the fonts and end the turn there. A request to apply the style does not answer the question; do not infer the mode from the existing page. Edit no file until the answer arrives.
+   - When nobody can answer (`claude -p`, `codex exec`) and the request names no mode, do not pick one. End with the fonts, both modes, and the same request to send again with "dark" or "light" added, and say that no file was changed.
 3. **Sketch hierarchy** — identify the 3 layers before writing any code
 4. **Compose** — apply craft rules (Sections 2.1–2.9)
 5. **Check tokens** — consult `references/tokens.md` for exact values
