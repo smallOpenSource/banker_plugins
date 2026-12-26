@@ -22,7 +22,7 @@ Prefix: `oh-my-claudecode:`. See `agents/*.md` for full prompts.
 - `executor` (sonnet) — implementation and refactoring
 - `verifier` (sonnet) — completion evidence and validation
 - `tracer` (sonnet) — trace gathering and evidence capture
-- `security-reviewer` (sonnet; opus up to 5.8.10) — trust boundaries and vulnerabilities
+- `security-reviewer` (sonnet in 5.29.1; opus in 5.8.10 and earlier) — trust boundaries and vulnerabilities
 - `code-reviewer` (opus) — comprehensive code review
 - `test-engineer` (sonnet) — testing strategy and regression coverage
 - `designer` (sonnet) — UX and interaction design
