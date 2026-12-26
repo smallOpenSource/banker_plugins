@@ -59,13 +59,17 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - 대안(마켓플레이스 없이 글로벌 스킬 직접 설치): `cp -r skills/harness ~/.claude/skills/harness`.
 
 ### Codex CLI
-마켓플레이스 개념이 없고 Python 인스톨러를 쓴다:
+Codex 용인 meta-harness 를 그 저장소의 Python 인스톨러로 깐다:
 ```bash
 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone https://github.com/SaehwanPark/meta-harness
 cd meta-harness
 python3 scripts/install_harness.py --scope user --layout codex
 # 프로젝트 범위: python3 scripts/install_harness.py --scope project --target <repo> --layout codex
 ```
+- Codex 에도 마켓플레이스가 있고 `revfactory/harness` 를 받는다. Codex 0.179.0 에서 `codex plugin marketplace add
+  revfactory/harness` 와 `codex plugin add harness@harness-marketplace` 뒤 스킬 `harness:harness`, `harness:evolve` 가
+  목록에 보이는 것까지 실측했다. 하지만 그 스킬은 Claude Code 의 `Workflow`, `Agent`, `SendMessage` 도구에 맞춰 쓴 것이고
+  Codex 에서 팀을 만드는 것은 돌려 보지 않았다. 그래서 Codex 에는 meta-harness 를 안내한다.
 
 ## 2. 구성 (핵심)
 팀 프리미티브는 **experimental flag로 게이트**된다. 셸 세션이 아니라 `settings.json`에 영속화한다:
