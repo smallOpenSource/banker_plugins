@@ -597,7 +597,7 @@ try {
   const tboxDir = path.join(instDir, 'banker-build-testbox');
   const tboxFiles = mfAllSkills.find((s) => s.name === 'build-testbox').supportingFiles;
   const tboxScripts = fs.readdirSync(path.join(tboxDir, 'scripts'));
-  ok(tboxFiles.length === 11 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
+  ok(tboxFiles.length === 12 && tboxFiles.every((f) => fs.existsSync(path.join(tboxDir, ...f.split('/'))))
      && !tboxScripts.some((f) => f.endsWith('.test.mjs') || /fakes/.test(f)),
      `banker-build-testbox carries its ${tboxFiles.length} supporting files and no tests or fakes into the Codex install (got ${tboxScripts.join(', ')})`);
   const tboxRun = cp.spawnSync(process.execPath, [path.join(tboxDir, 'scripts', 'testbox.mjs'), '--help'], { encoding: 'utf8' });
@@ -623,7 +623,7 @@ try {
   ok(installed.includes('banker-make-evidence'), 'new make-evidence installed as banker-make-evidence');
   const mevDir = path.join(instDir, 'banker-make-evidence');
   const mevFiles = mfAllSkills.find((s) => s.name === 'make-evidence').supportingFiles;
-  ok(mevFiles.length === 8 && mevFiles.every((f) => fs.existsSync(path.join(mevDir, ...f.split('/'))))
+  ok(mevFiles.length === 9 && mevFiles.every((f) => fs.existsSync(path.join(mevDir, ...f.split('/'))))
      && !fs.readdirSync(path.join(mevDir, 'scripts')).some((f) => f.endsWith('.test.mjs')),
      `banker-make-evidence carries its ${mevFiles.length} supporting files and no tests into the Codex install`);
   const mevRun = cp.spawnSync(process.execPath, [path.join(mevDir, 'scripts', 'evidence.mjs'), '--help'], { encoding: 'utf8' });

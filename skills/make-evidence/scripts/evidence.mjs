@@ -19,7 +19,8 @@
  * - A log name may hold {ts} or @TS@; it becomes a UTC time with milliseconds. An existing log is never overwritten.
  * - A log starts with the command line (shell-quoted, secrets masked) and `# head= dirty= at= node= os= cwd=`, holds
  *   stdout and stderr as they come (secrets masked), and ends with `# redacted=<n>`, `exit=<code>` (or
- *   `exit=timeout(<s>s)`, `exit=interrupted(<signal>)`) and `METRIC run.exit=` plus the test counts it recognised.
+ *   `exit=timeout(<s>s)`, `exit=interrupted(<signal>)`, `exit=unverified(output)` where the sandbox may lose output)
+ *   and `METRIC run.exit=` plus the test counts it recognised.
  * - Measured numbers go into a log as `METRIC <name.with.dots>=<value>`; a document cites them in backticks on a
  *   line that names the log, and check looks for that exact line there.
  * - Oracle output lines are `ORACLE <constraint|objective|permission> <PASS|FAIL|ERROR> <case> [note]`.
@@ -79,6 +80,7 @@ const say = (xs) => { for (const x of xs) console.log(x); };
 async function cmdRun(a) {
   const r = await runLogged({ log: need(a, "log"), argv: a.rest, cwd: resolve(a.cwd || "."), timeoutS: seconds(a.timeout, 300), shell: !!a.shell });
   console.log(`run: exit=${r.exit} log=${r.file}`);
+  if (r.lossy) console.error(`${r.lossy}. 이 로그는 증거로 쓰지 못함. 샌드박스 밖에서 다시 돌림`);
   return r.code;
 }
 

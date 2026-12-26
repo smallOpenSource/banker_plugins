@@ -227,6 +227,7 @@ async function bugBody({ wt, name, kind, baseText, timeoutS, argv, shell }) {
   const patch = name === "baseline" ? null : claimLog(join(logs, `verify-bug-${name}-{ts}.patch`));
   if (patch) writeFileSync(patch, diff);
   const run = await runLogged({ log: join(logs, `verify-bug-${name}-{ts}.log`), argv, cwd: wt, timeoutS, shell });
+  if (run.lossy) throw new Error(`판정하지 않음: ${run.lossy}. 샌드박스 밖에서 다시 돌림(로그: ${run.file})`);
   const metrics = verdictMetrics(name, kind, run, readFileSync(run.file, "utf8"), baseText, before.linked);
   metrics.push(`bug.${name}.oracle_sha=${oracleSha(wt)}`, `bug.${name}.links_to_repo=${before.linked.toRepo.length}`);
   return { top, links, run, patch, metrics, before };

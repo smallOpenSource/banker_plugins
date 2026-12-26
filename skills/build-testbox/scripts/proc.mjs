@@ -8,6 +8,7 @@ import { spawnPiped } from "./spawn-piped.mjs";
 
 const LIVE = new Set();
 const MAX_OUT = 8 * 1024 * 1024;
+let warned = false;
 
 function isExecutable(file) {
   try {
@@ -95,6 +96,11 @@ export function runProc(cmd, args = [], opts = {}) {
       return;
     }
     LIVE.add(child);
+    if (child.outputWarning) {
+      parts.out += `${child.outputWarning}\n`;
+      if (!warned) console.error(child.outputWarning);
+      warned = true;
+    }
     if (opts.timeoutMs) timer = setTimeout(() => { timedOut = true; killTree(child); }, opts.timeoutMs);
     // After a time-out, a process that left the tree may still hold the pipes: they are closed a second after the exit,
     // so the run ends instead of waiting for it.

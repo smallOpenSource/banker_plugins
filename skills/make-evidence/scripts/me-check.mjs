@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { EVIDENCE, gitOut, lines, topOf } from "./me-git.mjs";
+import { LOSSY } from "./me-run.mjs";
 
 // A cited value: `<name>=<value>` in backticks, the name with at least one dot (scale.x5.median_s), so plain
 // code such as `exit=0` is not taken for one.
@@ -26,6 +27,7 @@ function readLog(cache, file) {
       if (!all[0]?.startsWith("$ ") || !all[1]?.startsWith("# head=")) entry = { bad: "run 이 만든 로그가 아님(첫 두 줄)" };
       else if (WRITER.test(all[0])) entry = { bad: `글을 찍기만 하는 명령의 로그: ${all[0].slice(0, 60)}` };
       else if (all[0].includes("METRIC ")) entry = { bad: "명령 줄에 METRIC 글이 들어 있음(상수를 찍는 명령)" };
+      else if (all.some((l) => l.startsWith(LOSSY))) entry = { bad: "출력이 빠졌을 수 있는 로그(샌드박스 밖에서 다시 돌림)" };
       else entry = { metrics: new Set(all.filter((l) => l.startsWith("METRIC ")).map((l) => l.trim())) };
     }
     cache.set(file, entry);

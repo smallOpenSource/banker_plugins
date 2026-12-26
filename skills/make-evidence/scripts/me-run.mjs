@@ -99,12 +99,15 @@ function lineSink(fd, count) {
   };
 }
 
+// The line in a log whose program may have printed more than it holds: no evidence (me-check refuses the log).
+export const LOSSY = "# output-may-be-lost=yes";
 const GRACE_MS = 3000;
 const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
 
 function exitText(state, code, signal) {
   if (state.timedOut) return `timeout(${state.timeoutS}s)`;
   if (state.error) return `error(${state.error})`;
+  if (state.lossy) return "unverified(output)";
   return code === null || code === undefined ? `signal(${signal})` : String(code);
 }
 
@@ -119,10 +122,11 @@ function closer(state, fd, sinks, child, done) {
     sinks.forEach((s) => s.end());
     if (how === "orphan") { killTree(child.pid); child.stdout.destroy(); child.stderr.destroy(); }
     const exit = how === "interrupted" ? `interrupted(${signal})` : exitText(state, code, signal);
+    if (state.lossy) writeSync(fd, `${LOSSY} ${state.lossy}. 명령의 종료 코드 ${code ?? signal}\n`);
     writeSync(fd, `${how === "orphan" ? "# orphan-output=yes\n" : ""}# redacted=${state.count.n}\nexit=${exit}\n`);
     closeSync(fd);
     appendFileSync(state.file, runMetrics(readFileSync(state.file, "utf8"), exit).map((m) => `METRIC ${m}\n`).join(""));
-    done({ file: state.file, code: state.timedOut ? 124 : typeof code === "number" ? code : 1, exit });
+    done({ file: state.file, code: state.timedOut ? 124 : code || (code === 0 && !state.lossy ? 0 : 1), exit, lossy: state.lossy });
   };
 }
 
@@ -135,7 +139,8 @@ export async function runLogged({ log, argv, cwd = process.cwd(), timeoutS = 300
   return new Promise((done) => {
     const state = { file, timeoutS, count: { n: 0 }, ended: false, timedOut: false, error: null, timer: null, grace: null, onSignal: null };
     const sinks = [lineSink(fd, state.count), lineSink(fd, state.count)];
-    const child = spawnPiped(cmd, args, { cwd, detached: process.platform !== "win32", windowsHide: true }, (code, signal) => finish(code, signal));
+    const child = spawnPiped(cmd, args, { cwd, detached: process.platform !== "win32", windowsHide: true }, (code, signal) => finish(code, signal), [dirname(file)]);
+    state.lossy = child.outputWarning;
     const finish = closer(state, fd, sinks, child, done);
     state.onSignal = (sig) => { killTree(child.pid); finish(null, sig, "interrupted"); process.exit(130); };
     for (const s of SIGNALS) process.once(s, state.onSignal);

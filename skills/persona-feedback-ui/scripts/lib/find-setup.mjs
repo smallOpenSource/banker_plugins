@@ -21,6 +21,7 @@ export function runSetup(args, { cwd, stdout, stderr, script = findSetup() }) {
   return new Promise((done, fail) => {
     // A null code: ended by a signal.
     const child = spawnPiped(process.execPath, [script, ...args], { cwd, windowsHide: true }, (code) => done(code ?? 2));
+    if (child.outputWarning) stderr.write(`${child.outputWarning}\n`);
     for (const [from, to] of [[child.stdout, stdout], [child.stderr, stderr]]) from.setEncoding('utf8').on('data', (s) => to.write(s));
     child.on('error', (e) => fail(new PfError(`persona-source.mjs 를 실행하지 못함(${e.code})`, 2)));
   });

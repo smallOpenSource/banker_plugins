@@ -62,8 +62,8 @@ test(".cmd files are CRLF, .sh files are LF with a POSIX sh shebang and mode 075
 
 test("the two programs that must stand alone hold make-evidence's spawnPiped as it is", () => {
   const module = readFileSync(new URL("../../make-evidence/scripts/spawn-piped.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const functions = module.slice(module.indexOf("// Two kernel pipes"), module.indexOf("\nexport {"));
-  assert.match(functions, /^function fifoPair\(\)[^]*^function spawnPiped\(/m);
+  const functions = module.slice(module.indexOf("// ---- spawnPiped"), module.indexOf("\nexport {"));
+  assert.match(functions, /^function losesOutput\([^]*^function fifoPair\([^]*^function spawnPiped\(/m);
   for (const rel of ["tests/run.mjs", "scripts/lib/service.mjs"]) {
     const { data } = templateFiles(rel.split("/")[0]).find((t) => t.rel === rel);
     assert.ok(data.toString("utf8").replace(/\r\n/g, "\n").includes(functions), rel);
