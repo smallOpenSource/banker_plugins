@@ -337,7 +337,7 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
-  flag turns off does not count), and every seat judged the final tree. Otherwise `STOPPED`: `ITERATE` (its `--max` spent;
+  flag or this skill tells you to leave out does not count), and every seat judged the final tree. Otherwise `STOPPED`: `ITERATE` (its `--max` spent;
   `원인 gate` when only the gates held it), `INCONCLUSIVE`, or the stage that
   stopped. Do **not** claim success if the gate did not approve.
 - **`계획:`** holds the paths of the files Stage 1 wrote (one path when it wrote
