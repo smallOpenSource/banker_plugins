@@ -297,6 +297,65 @@ export function headline({ overall, current, stages }) {
   return `STOPPED(${labels(stages.filter((s) => !FINISHED.has(s.status)))} 건너뜀)`;
 }
 
+// ── approved expected output ─────────────────────────────────────────────────
+
+// The files of mock/expected are what stage 7 compares with, so the record of the mock's end keeps the sha256 of each
+// (`expected`), and a file changed, removed or added after that reaches the visual stage's end (`expectedChanged`) and
+// the report's checklist. A run whose mock ended without `expected` (an older script) is not compared.
+const EXPECTED_DIR = "mock/expected";
+// The checklist entry that gives the reason for one such file: this item, the file as `ref`, the reason as `why`.
+export const EXPECTED_ITEM = "승인 뒤 기대 파일 고침";
+
+function hashOf(file) {
+  try {
+    return statSync(file).isFile() ? sha256(readFileSync(file)) : null;
+  } catch {
+    return "읽지 못함";
+  }
+}
+
+function expectedHashes(dir, rel = EXPECTED_DIR) {
+  if (!existsSync(join(dir, rel))) return [];
+  return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((d) => {
+    const path = `${rel}/${d.name}`;
+    if (d.isDirectory()) return expectedHashes(dir, path);
+    const hash = hashOf(join(dir, path));
+    return hash ? [[path, hash]] : [];
+  });
+}
+
+// The latest end of the mock stage and what was recorded after it; null when that end kept no hashes.
+function sinceApproval(events) {
+  const at = events.map((e) => e.stage === "mock" && e.status === "done").lastIndexOf(true);
+  return at >= 0 && isObject(events[at].expected) ? { approved: new Map(Object.entries(events[at].expected)), later: events.slice(at + 1) } : null;
+}
+
+function changedSince(approved, dir) {
+  const now = new Map(expectedHashes(dir));
+  const how = (path) => (!now.has(path) ? "지워짐" : approved.has(path) ? "바뀜" : "더해짐");
+  return [...new Set([...approved.keys(), ...now.keys()])].filter((path) => approved.get(path) !== now.get(path)).map((path) => ({ path, how: how(path) }));
+}
+
+// What the ledger itself adds to a stage's end: nothing the model says can leave it out.
+function expectedFacts(dir, event) {
+  if (event.status !== "done") return {};
+  if (event.stage === "mock") return { expected: Object.fromEntries(expectedHashes(dir)) };
+  const since = event.stage === "visual" ? sinceApproval(readEvents(dir).events) : null;
+  return since ? { expectedChanged: changedSince(since.approved, dir) } : {};
+}
+
+// Checklist entries for the report: the files that differed when the visual stage last ended and those that differ now,
+// each with its reason or the word that none was given.
+export function expectedChecklist(dir, events) {
+  const since = sinceApproval(events);
+  if (!since) return [];
+  const compared = since.later.filter((e) => Array.isArray(e.expectedChanged)).at(-1)?.expectedChanged ?? [];
+  const files = new Map([...compared, ...changedSince(since.approved, dir)].map((c) => [c.path, c.how]));
+  const reasons = new Map(since.later.flatMap((e) => e.checklist ?? []).filter((c) => c.item === EXPECTED_ITEM && c.ref && c.why).map((c) => [c.ref, c.why]));
+  return [...files].map(([path, how]) => ({ item: EXPECTED_ITEM, ref: path,
+    why: `${path} ${how}. ${reasons.has(path) ? `의도한 차이: ${reasons.get(path)}` : "까닭이 기록되지 않음"}` }));
+}
+
 // ── run folder ───────────────────────────────────────────────────────────────
 
 // Started from the home folder with git -C: Windows looks for a program in the working folder first, so a git.exe
@@ -391,6 +450,7 @@ export function appendEvent(dir, raw, now = new Date()) {
   const event = { t: now.toISOString(), ...checkEvent(raw) };
   checkQuorum(event, meta);
   checkGate(dir, event, meta);
+  Object.assign(event, expectedFacts(dir, event));
   const file = join(dir, "events.jsonl");
   appendFileSync(file, `${needsNewline(file) ? "\n" : ""}${JSON.stringify(event)}\n`);
   return event;

@@ -179,6 +179,9 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   const check = section(file, "## 4. 검증");
   assert.match(check, /then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi/);
   assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
+  // npx 로만 쓴 것을 설치했다고 보고하지 않게 함
+  assert.match(check, /^command -v hyperframes >\/dev\/null && echo "[^"\n]*" \|\| echo "hyperframes=전역 명령 없음/m);
+  assert.match(check, /"설치했다" 고 적지 않는다[^\n]*오프라인이면[^\n]*`npm i -g hyperframes@<판>`/);
 });
 
 test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
@@ -219,7 +222,10 @@ test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은
   const file = "skills/setup-python/SKILL.md";
   assert.doesNotMatch(read(file), /RHEL8 기본 `python3`/);
   assert.match(section(file, "## 1. Rocky Linux 8"), /`python3=미설치` 였으면 3\.6 은 없다/);
-  assert.match(section(file, "## 검증"), /^command -v python3 .*\|\| echo "python3=미설치"$/m);
+  // 설치만 돌려도 기본 python3 의 판이 찍힘
+  const seen = /^command -v python3 [^\n]*\|\| echo "python3=미설치"(?: +#[^\n]*)?$/m;
+  for (const part of ["## 1. Rocky Linux 8", "## 검증"]) assert.match(section(file, part), seen, part);
+  assert.match(UNITS.find((u) => u.file === file && u.text.includes('source "$RC_FILE"')).text.split('source "$RC_FILE"')[1], seen);
   for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
 });
 
@@ -287,4 +293,18 @@ test("summary-wiki 의 사실 대조 명령이 다른 페이지에서 온 숫자
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("update-banker 는 묻는 단계를 dry-run 과 실행 사이의 문장으로 두고, 두 명령을 한 블록에 두지 않음", () => {
+  const step = section("skills/update-banker/SKILL.md", "### 3. Codex 채널");
+  const plan = step.search(/^banker setup --codex --dry-run$/m), ask = step.indexOf("답을 받기 전에는 3을 하지 않는다"), run = step.search(/^banker setup --codex$/m);
+  assert.ok(plan > 0 && plan < ask && ask < run, `${plan} ${ask} ${run}`);
+  assert.match(step, /확인 없이 하라고 했으면, 묻지 않고/);
+});
+
+test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판단을 숨기지 않게 함", () => {
+  assert.match(section("skills/vertical-pptx/SKILL.md", "## verify-before-claim"), /`TEXT_OVERFLOW` 가 나왔으면 마지막 보고에 넘친 자리와 고친 `rows` 의 앞뒤 값/);
+  assert.match(section("skills/setup-lsp/SKILL.md", "### 7-Claude"), /반드시 적는다: [^\n]*`\/reload-plugins`[^\n]*"서버 인식 미확인"/);
+  assert.match(read("skills/summary-wiki/SKILL.md"), /^- 나쁜 예: [^\n]*으로 대체/m);
+  assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /`wiki_lint` 를 돌려/);
 });
