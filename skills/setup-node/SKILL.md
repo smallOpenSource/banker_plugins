@@ -133,6 +133,7 @@ npm -v
 corepack enable 2>/dev/null && corepack --version   # pnpm/yarn 필요 시만(선택, Node 버전에 따라 기본 포함 여부 상이)
 ```
 `node -v` 가 판을 찍어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
+`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
 4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위 출력) / 검증(`node -v` ≥22 확인) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정

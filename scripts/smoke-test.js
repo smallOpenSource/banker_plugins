@@ -1897,6 +1897,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],
+    ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],

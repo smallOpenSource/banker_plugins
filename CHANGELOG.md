@@ -230,6 +230,7 @@
 - `humanizer`, `presentation-graphic-gen`: Codex 에서 좌석을 세션과 같은 모델로 하라고 하면 이름을 짐작해 다른 모델을 띄우거나 `seats.json` 에 틀린 이름을 적던 것. 이제 모델을 물려받게 띄우고, 이름은 세션 기록에서 읽는다. 읽지 못하면 `모름` 으로 적는다.
 - `setup-omc`(Codex 는 `setup-omx`): Rocky 8 의 dnf `nodejs:22` 에서 `omx setup` 이 `does not match the managed command grammar` 로 실패할 때 할 일을 적었다. nvm 의 Node 로 바꿔 다시 설치한다.
 - `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author`, `/banker:front-qa`: Codex 의 대체 계획 절차가 작은 작업에서도 5회 안에 합의하지 못하고 멈추던 것. 지적받은 한 곳만 고쳐 계획 안의 모순이 남았고, Critic 을 건너뛴 회차도 있었다. 이제 고칠 때마다 계획과 시험 명세를 처음부터 다시 읽어 맞추고, 회차마다 두 검토자의 판정을 모두 받는다. 상한 5회와, 합의하지 못한 계획으로 구현하지 않는 것은 그대로다.
+- `setup-node`: nvm 이 Node 압축 파일을 검증한 출력(`Checksums matched!`)을 보고, 검증한 적 없는 nvm 설치 스크립트까지 검증했다고 보고하던 것. 이제 둘을 나눠 적는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
