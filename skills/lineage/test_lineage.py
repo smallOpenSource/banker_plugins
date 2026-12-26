@@ -2985,12 +2985,10 @@ class TestLlmReviewHardening(_ReviewCase):
         self.assertLess(
             _cpu_now() - start, 5, "a run of brackets is tried once, not at each one"
         )
-        # deep enough that no Python's json parses it whole (3.12 reads 1,200 levels, 3.11 does not)
-        self.assertEqual(
-            L._decisions_text("[" * 100000 + "]" * 100000),
-            [],
-            "nested empty lists hold an empty one",
-        )
+        # Up to 3.13 json stops at a fixed depth, and the innermost empty list is found. From 3.14 on it stops where
+        # the stack ends (100,000 levels fit on an Apple silicon Mac): the whole is read, and its item is no decision.
+        got = L._decisions_text("[" * 100000 + "]" * 100000)
+        self.assertTrue(got == [] or L._decision_problem(got[0]), "no decision in it")
 
     def test_the_page_name_is_fixed_when_the_pack_is_written(self):
         self._write(self._records())
