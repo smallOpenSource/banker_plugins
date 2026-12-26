@@ -77,7 +77,9 @@ function pagesOf(dir, without = new Set()) {
 /** The sentences of a page: { page, text (as written), key (plain), prose }. A line that only holds links has none. */
 function sentences(page) {
   return page.lines.flatMap(({ text, prose }) => {
-    if ((/\[\[/.test(text) && LINK_LABEL.test(plain(text.replace(WIKILINK, " ")).replace(/[\s·,|:]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
+    // With no label beside the links, their display text is all the line says: "- [[b|예산은 4억 원으로 확정]]" is a sentence.
+    const label = plain(text.replace(WIKILINK, " ")).replace(/[\s·,|:]+$/u, "");
+    if ((/\[\[/.test(text) && LINK_LABEL.test(label || plain(text).replace(/[\s·,|:]+$/u, ""))) || /^\s*\|?[\s:|-]*$/.test(text)) return [];
     // The list number goes first: split with it, "1. 문을 연다." would be the two sentences "1." and "문을 연다."
     return (prose ? text.replace(LEAD, "").split(SENTENCE_END) : [text]).map((s) => ({ page: page.name, text: s.trim(), key: plain(s), prose })).filter((s) => wordsOf(s.key).length);
   });

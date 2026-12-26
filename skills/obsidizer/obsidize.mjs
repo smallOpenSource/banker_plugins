@@ -615,7 +615,9 @@ export function findLinkWork(model) {
     const spelledOut = (i) => /^[^#|]*\.md\s*(?:[#|]|$)/.test(i) && model.basenames.has(`${linkTarget(i)}.md`);
     const stored = new Set(inners.filter((i) => attached(linkTarget(i)) || spelledOut(i)).map((i) => norm(i).slice(0, 64)));
     const listed = parseYamlArray(page.fm.map.links).map((l) => l.replace(/\.md$/, ''))
-      .filter((l) => !attached(l) && !stored.has(l.replace(/-[0-9a-f]{16}$/, '')) && !code.includes(`[[${l}`));
+      // The write turns a footer's [[rota.md]] into [[rota]] and leaves "rota-md.md" in links[]: still the page rota.
+      .filter((l) => !attached(l) && (model.basenames.has(`${l}.md`) || !bases.some((b) => norm(`${b}.md`).slice(0, 64) === l.replace(/-[0-9a-f]{16}$/, '')))
+        && !stored.has(l.replace(/-[0-9a-f]{16}$/, '')) && !code.includes(`[[${l}`));
     const all = new Set([...targets.filter((t) => !attached(t)), ...listed]);
     for (const target of all) {
       if (!model.basenames.has(`${target}.md`)) brokenLinks.push({ file: page.file, target, near: nearPages(target, bases) });

@@ -126,6 +126,15 @@ test("a related line whose links carry display text is no sentence, while words 
   assert.match(p.check().out, /빠진 것 1개[^\n]*\n {2}\[\w{8}\] c\.md: \[\[a\|식당\]\] 옆에 등불이 있다\./);
 });
 
+test("a line that is only a link with display text and no label is a sentence: dropping it is lost", () => {
+  const fact = "- [[b|예산은 4억 원으로 확정]]", p = project({ "a.md": page("A", `${LUNCH}\n${fact}\n- [[b]]`), "b.md": page("B", KEY) });
+  assert.equal(p.check().code, 0);
+  p.put("a.md", page("A", LUNCH));
+  const r = p.check();
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /빠진 것 1개[^\n]*\n {2}\[\w{8}\] a\.md: \[\[b\|예산은 4억 원으로 확정\]\]/);
+});
+
 test("a date that opens a line is no list number: a changed year or a dropped line is lost, though the year stands elsewhere", () => {
   // The other lines hold every single number of the dates, so only the whole date can tell.
   const rest = "2023. 1. 3. 창을 닦았다.\n11. 27. 등불을 껐다.\n2024. 2. 5. 문을 닫았다.";

@@ -788,6 +788,24 @@ test('a link that spells out .md is the page itself: not broken, no missing ment
   assert.match(fs.readFileSync(path.join(dir, 'rota.md'), 'utf8'), /^관련: \[\[night-shift\]\]$/m);
 });
 
+test('a footer link that spelled out .md stays settled after the write and on the next run; a link to no page stays broken', () => {
+  const script = fileURLToPath(new URL('./obsidize.mjs', import.meta.url));
+  const vault = (links, body) => makeVault({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), 'rota.md': omcPage({ title: 'Rota', links, body }) });
+  const twice = (dir) => [1, 2].map(() => {
+    const r = spawnSync(process.execPath, [script, dir, '--json'], { encoding: 'utf8' });
+    return [r.status, JSON.parse(r.stdout).brokenLinks.map((b) => b.target)];
+  });
+  const kept = vault(['night-shift-md.md'], '관련: [[night-shift.md]]');
+  assert.deepEqual(twice(kept), [[0, []], [0, []]]);
+  const text = fs.readFileSync(path.join(kept, 'rota.md'), 'utf8');
+  assert.match(text, /^관련: \[\[night-shift\]\]$/m);
+  assert.match(text, /^links: .*"night-shift-md\.md"/m);
+  // No page foo: broken from links[] alone too. A body that itself says [[night-shift-md]] is a link to no page.
+  assert.deepEqual(twice(vault(['foo-md.md'], 'See [[foo-md]].')), [[3, ['foo-md']], [3, ['foo-md']]]);
+  assert.deepEqual(twice(vault(['foo-md.md'], 'Text.')), [[3, ['foo-md']], [3, ['foo-md']]]);
+  assert.deepEqual(twice(vault(['night-shift-md.md'], 'See [[night-shift-md]].')), [[3, ['night-shift-md']], [3, ['night-shift-md']]]);
+});
+
 test('exit 3 while a written folder run leaves a broken link; a dry run, one page and the generic profile stay 0', () => {
   const script = fileURLToPath(new URL('./obsidize.mjs', import.meta.url));
   const files = (link) => ({ 'index.md': '# Index\n', 'log.md': '# Log\n', 'night-shift.md': omcPage({ title: 'Night Shift' }), 'rota.md': omcPage({ title: 'Rota', body: `관련: [[${link}]]` }) });
