@@ -160,7 +160,7 @@ mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (um
 if [ -L .gitignore ]; then echo ".gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; else grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null || { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; fi
 ```
 
-**Windows PowerShell 에서는** 위 세 블록 대신 아래 둘을 쓴다. PowerShell 5.1 의 `>>` 는 UTF-16 으로 써서 `.gitignore` 와 키 파일을 깨뜨린다. 이 절의 `node -e` 블록은 PowerShell 에서도 그대로 돈다(모드 (b) 뒤의 `rm -f` 만 `Remove-Item -Force` 로 바꾼다).
+**Windows PowerShell 에서는** 위 세 블록 대신 아래 둘을 쓴다. PowerShell 5.1 의 `>>` 는 UTF-16 으로 써서 `.gitignore` 와 키 파일을 깨뜨린다. 이 절의 `node -e` 블록은 PowerShell 에서도 그대로 돈다(모드 (b) 끝의 대비용 `rm -f` 만 `Remove-Item -Force` 로 바꾼다).
 ```powershell
 $K = "$env:USERPROFILE\.config\banker\3d-intro\env"
 node -e "const fs = require('fs'); fs.mkdirSync(require('path').dirname(process.argv[1]), { recursive: true }); fs.closeSync(fs.openSync(process.argv[1], 'a'))" $K
@@ -209,14 +209,17 @@ Azure AI Foundry/AI Hub 콘솔의 "Sample code"/"View code" 패널이 주는 cur
 ```bash
 mkdir -p ~/.config/banker/3d-intro && (umask 077 && touch ~/.config/banker/3d-intro/sample.md)   # 사람이 이 파일에 샘플을 붙여 저장
 ```
-에이전트는 그 파일을 읽어 키를 화면에 내지 않고 키 파일에 바로 합친 뒤, 결과를 보고 샘플 파일을 따로 지운다. 리소스마다 마지막 인자를 `sora`, `image`, `wan:<n>` 중 하나로 준다:
+에이전트는 아래 블록으로 그 파일을 읽어 키를 화면에 내지 않고 키 파일에 바로 합친다. 블록은 샘플 파일을 읽자마자 지운다. 리소스마다 마지막 인자를 `sora`, `image`, `wan:<n>` 중 하나로 준다:
 ```bash
 node -e "
 (async () => {
   const fs = require('fs'), path = require('path');
   const { parseConsoleSample, persistCreds, resolveCreds, redact } = await import('$ADAPTER');
   const [file, kind] = process.argv.slice(1);
-  const p = parseConsoleSample(fs.readFileSync(file, 'utf8'));
+  const text = fs.readFileSync(file, 'utf8');
+  try { fs.unlinkSync(file); console.log('샘플 파일을 지웠다. 아래가 실패하거나 값이 비면 샘플을 다시 붙여야 한다'); }
+  catch (e) { console.log('샘플 파일을 지우지 못했다(' + e.code + '). 키가 들어 있으니 사람이 지운다: ' + file); }
+  const p = parseConsoleSample(text);
   const names = kind === 'sora' ? { endpoint: 'AZURE_SORA_ENDPOINT', apiKey: 'AZURE_SORA_API_KEY', deployment: 'AZURE_SORA_DEPLOYMENT', apiVersion: 'AZURE_SORA_API_VERSION' }
     : kind === 'image' ? { endpoint: 'AZURE_IMAGE_OPENAI_ENDPOINT', apiKey: 'AZURE_IMAGE_API_KEY', deployment: 'AZURE_GPT_IMAGE_DEPLOYMENT', apiVersion: 'AZURE_GPT_IMAGE_API_VERSION' }
     : { endpoint: 'WAN_' + kind.slice(4) + '_ENDPOINT', apiKey: 'WAN_' + kind.slice(4) + '_API_KEY' };
@@ -235,10 +238,8 @@ node -e "
 })();
 " "$HOME/.config/banker/3d-intro/sample.md" sora
 ```
-샘플 파일에는 원문 키가 있다. 위 블록이 됐든 안 됐든 다음 명령으로 지운다. 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 키가 든 파일이 남았다고 경로와 함께 알리고 사람에게 지워 달라고 한다.
-```bash
-rm -f "$HOME/.config/banker/3d-intro/sample.md"
-```
+블록이 실패했거나 값이 비면, 샘플은 이미 지워졌으므로 다시 붙여야 한다고 사람에게 알리고 위의 파일 만들기 명령부터 다시 한다(파일을 본인만 읽는 권한으로 만든다).
+`샘플 파일을 지웠다` 가 찍히지 않았으면(node 가 뜨지 않음 등) 키가 든 파일이 남은 것이다. 다시 돌리지 않을 것이면 따로 지운다(`rm -f "$HOME/.config/banker/3d-intro/sample.md"`). 거절되면 그 경로를 알리고 사람에게 지워 달라고 한다.
 파싱 결과(저장한 파일, 엔드포인트, 배포명, apiVersion, 길이만 보이는 key)를 사람에게 보여 주고 확인받는다.
 `replaced` 에 길이가 보이면 파일에 있던 다른 키를 이 샘플의 키로 바꾼 것이다. 교체(로테이션)가 아니었다면 사람이 키 파일의 키 줄을 다시 적는다.
 출력에 `endpointChanged` 가 있으면(종료 3) 샘플의 endpoint 가 키 파일의 것과 다른데 샘플에 키가 없다는 뜻이다. 기존 키가 새 host 로 가지 않도록 아무것도 저장하지 않았다. 다른 리소스로 바꾸는 것이면 사람이 키 파일의 endpoint 와 키 줄을 함께 고친다.
