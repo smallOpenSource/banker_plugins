@@ -84,24 +84,27 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    ```
 
    ```bash
-   node references/curate.mjs <projectDir>          # CURATE http://localhost:<port>/ (백그라운드)
-   node references/curate.mjs --record <projectDir> --scene 1 --verdict regenerate --note "링을 더 굵게"
+   node "<S>/references/curate.mjs" <projectDir>          # CURATE http://localhost:<port>/ (백그라운드)
+   node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict approve --take 1
+   node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict regenerate --note "링을 더 굵게"
    ```
 
-   페이지는 프롬프트 칸을 "구성 지시문" 으로 보인다. 판정은 페이지의 "판정 저장" 이나 대화(`--record`)로 받아 `decisions.json` 에 남긴다.
-   재생성 요청이 있는 장면만 hyperframes 로 고치고 다시 올린다. 전부 승인돼야 렌더로 간다.
+   `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. 페이지를 띄운 뒤 주소를 알리고 판정을 청한다. 페이지는 프롬프트 칸을 "구성 지시문" 으로 보인다.
+   판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 사용자가 대화로 답했으면("모두 승인" 도) 장면마다 `--record` 로 남긴다.
+   재생성 요청이 있는 장면만 hyperframes 로 고치고 다시 올린다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
 4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다.
    렌더 파일을 `"stage": "render"` 로 검토 페이지에 올려(무음 반복 재생, `seconds` 에 실제 길이) 판정받는다. 투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못하므로 검토용 webm 이나 mp4 미리보기를 함께 만들어 그 파일을 올린다.
+   대화로 받은 렌더 판정도 `--record` 로 남긴다. `decisions.json` 의 `render` 에 승인이 있어야 다음으로 간다.
 5. **배치 (선택)** - 사이트에 넣을 때만 한다. 영상을 사이트의 자리에 넣고 조립 미리보기를 띄워 검토받는다.
 
    ```bash
-   node references/serve.mjs <siteDir> [--csp strict|"<운영 정책>"]   # 사이트에 CSP 가 있으면 같은 헤더로
-   node references/serve.mjs --stop <siteDir>
+   node "<S>/references/serve.mjs" <siteDir> [--csp strict|"<운영 정책>"]   # 사이트에 CSP 가 있으면 같은 헤더로
+   node "<S>/references/serve.mjs" --stop <siteDir>
    ```
 
 6. **독립 검증** - 작성자와 다른 검증 주체가 판정한다(Claude Code: 쓰기 도구 없는 별도 에이전트, Codex: `spawn_agent`).
    실제 길이, 주요 시점 정지 화면의 글자 깨짐과 가독성, 계획과의 일치를 본다. 배치했다면 화면 크기별 자리, 겹침, 가로 넘침, 콘솔 오류도 본다. APPROVE 해야 완료로 간다.
-7. **정리** - 서버를 모두 `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 검토 입력과 임시 캡처는 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
+7. **정리** - 서버를 모두(`curate.mjs --stop <projectDir>` 도) `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 검토 입력과 임시 캡처는 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
    배포는 요청받았을 때만 하고, 백업은 프로젝트의 `backup/` 아래에 둔다(`/tmp` 금지).
 
 **렌더는 사용자의 명시적 승인 없이는 절대 실행하지 않는다.** 승인 전에는 스냅숏 검토에서 멈추는 것이 기본값이다.
