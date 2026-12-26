@@ -3,7 +3,7 @@ name: progress
 description: "Codex 에서 지금 세션의 진행 상황을 텍스트 트리로 보임. 맨 위는 이 세션이 쓰거나 읽은 마지막 계획 파일의 트리, 그 아래는 update_plan 단계(없으면 요청)와 진행 중인 단계의 최근 도구 호출. tmux 안이면 `--pane` 으로 오른쪽 칸에 2초마다 갱신. 'progress'/'진행 상황'/'어디까지 했어' 시 사용."
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # progress (Codex)
 

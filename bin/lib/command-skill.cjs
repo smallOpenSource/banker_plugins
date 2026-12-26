@@ -14,7 +14,7 @@
 // The line every SKILL.md has right after its frontmatter (scripts/smoke-test.js checks it). Windows PowerShell 5.1 reads a
 // UTF-8 file without a BOM in the system code page, so on Korean Windows a skill the model reads itself comes out garbled.
 // ASCII, so the line stays readable then. A BOM instead would hide the frontmatter from parsers that want `---` first.
-const PS_UTF8_NOTE = "Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.";
+const PS_UTF8_NOTE = "Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.";
 
 // [command text, its Codex text]. scripts/sync-codex-plugin.test.mjs checks that each still occurs in commands/.
 const CODEX_PHRASES = [

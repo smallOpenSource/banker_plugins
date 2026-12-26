@@ -4,7 +4,7 @@ description: "망분리 DRM 이 암호화하는 확장자(.txt, .csv 등) 대신
 argument-hint: "on | off | status | config"
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # anti-drm: DRM 이 암호화하는 확장자 피하기
 

@@ -3,7 +3,7 @@ name: codebase-video
 description: "사용자에게 주제를 받아 3차원 장면을 코드(블렌더 파이썬)로 짓고 렌더해 영상 파일만 만듦. 이름은 코드로 만드는 영상이라는 뜻이고, 저장소나 소스 코드를 분석해 설명하는 스킬이 아님. 유료 생성 API 를 쓰지 않고 웹 페이지도 만들지 않음. 스크롤 인트로 페이지는 `3d-intro-build`, 글자와 차트 영상은 `video-gen`, 평면 모션 그래픽은 `motion-graphic-make` 로 넘김. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'codebase-video'/'코드로 3D 영상'/'블렌더 영상'/'3D 영상 만들어'/'모형 영상' 시 사용."
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # codebase-video
 

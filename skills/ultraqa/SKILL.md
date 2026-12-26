@@ -4,7 +4,7 @@ description: "Claude Code 전용. OMX ultraqa 를 본뜬 적대적 동적 e2e QA
 argument-hint: "--tests | --build | --lint | --typecheck | --custom \"<명령이나 패턴>\" | --interactive [목표] [--resume]"
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # ultraqa - 적대적 동적 e2e QA 순환 (Claude Code 전용)
 

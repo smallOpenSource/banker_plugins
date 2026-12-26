@@ -4,7 +4,7 @@ description: "프로젝트에 테마 74종을 라이트와 다크 한 쌍씩(148
 argument-hint: "[list | css | json | widget [--snippet] | check] [--design-md PATH] [--only SLUGS] [--default SLUG] [--prefix STR] [--dark-via attr|media|class] [--out FILE] [--json] [--minutes N] [--no-open]"
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # theme-selection - 테마 74종, 라이트와 다크, 대비 보정
 

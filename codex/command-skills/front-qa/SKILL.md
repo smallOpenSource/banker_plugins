@@ -3,7 +3,7 @@ name: front-qa
 description: "스펙 파일(기본 `docs/note.md`)을 바탕으로 프론트엔드를 구현하고, 레퍼런스 구현과 같은지 엄격하게 QA 하는 워크플로(`ralplan`, `ralph`, `/loop`)."
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 > Codex: 이 명령은 스킬로 설치됐다. 본문의 `$ARGUMENTS`, `$1` 은 사용자가 `$banker:front-qa` 뒤에 쓴 글이다.
 
@@ -73,6 +73,6 @@ Windows PowerShell: read text files (this skill's and the user's) with `Get-Cont
 
 ## 완료 보고
 - 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다.
-- 스펙에 없지만 레퍼런스와 달랐던 것(정렬, 기본값, 빈 상태, 문구 등)과 맞춘 방법을 한 줄씩. 맞추지 않은 차이는 그 까닭을 적고, 차이가 없었으면 "없음" 으로 적는다.
+- 스펙에 없지만 레퍼런스와 달랐던 것과 맞춘 방법을 한 줄씩. 맞추지 않은 차이는 그 까닭을 적고, 차이가 없었으면 "없음" 으로 적는다.
 - 테스트 수 변화(기준 floor→최종)·각 스테이지 critic 판정·게이트 결과.
 - 미충족/수용-범위한정/후속분리 항목 정직 명시.

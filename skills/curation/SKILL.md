@@ -3,7 +3,7 @@ name: curation
 description: "의사결정을 선택지, 권고안, 근거, 확신 수준(0.00~1.00), 확신 근거로 정리해 제시. `--perf` 는 효율보다 결과물의 품질과 완성도를 우선. `--deep` 은 `--perf` 에 더해 확신 0.80 이하인 결정을 더 조사하고 검토해 0.80 을 넘긴 뒤 제시. 끝내 못 넘으면 확신 미달로 표시하고 사용자에게 물음. 'curation'/'큐레이션'/'결정 정리'/'선택지 정리' 시 사용."
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # curation — 결정 큐레이션 (선택지·권고·확신)
 

@@ -4,7 +4,7 @@ description: "텍스트 통신을 비용효율적으로 하도록 긴 글을 짧
 argument-hint: "{compress|decompress} {파일 경로 | --clipboard} [--hangul] [--no-clipboard] [--keep-name]"
 ---
 
-Windows PowerShell: read text files (this skill's and the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text.
+Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`.
 
 # transfer-string: 긴 글을 한 줄 문자열로, 문자열을 원래 글로
 
