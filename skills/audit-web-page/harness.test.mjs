@@ -65,6 +65,12 @@ const PAGES = {
   "/ticker": `<div id="a" style="cursor:pointer" onclick="document.getElementById('n').textContent = '카드 열림'">현재가 1</div><button id="b" onclick="document.getElementById('n').textContent = '다시 보냄'">다시 보내기 1</button><button id="c" onclick="word = '전체 삭제'">저장 1</button><p id="n"></p>
 <script>let i = 1, word = "저장"; const put = (id, x) => { document.getElementById(id).textContent = x; };
 setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("en")); put("c", word + " " + i); }, 200); setInterval(() => put("b", "다시 보내기 " + i), 1000);</script>`,
+  // 불러오는 동안 글이 세 번 바뀌고 멈춘 단추. 다른 단추를 누르면 곧바로, 또는 2초 뒤에 먹통인 "전체 삭제" 로 바뀐다.
+  "/loading": `<button id="s" onclick="document.title = 'x'">불러오는 중.</button><button onclick="swap()">다음</button><button onclick="setTimeout(swap, 2000)">늦은 다음</button>
+<script>const s = document.getElementById("s"), swap = () => { s.textContent = "전체 삭제"; s.onclick = null; }; ["불러오는 중..", "불러오는 중...", "저장"].forEach((x, i) => setTimeout(() => { s.textContent = x; }, 900 + i * 300));</script>`,
+  // 1초마다 처음 보는 글로 바뀌는 카드
+  "/headline": `<div id="h" style="cursor:pointer" onclick="document.getElementById('n').textContent = '기사 열림'">가</div><button onclick="document.getElementById('n').textContent = '눌림'">옆 단추</button><p id="n"></p><script>let i = 0; setInterval(() => { document.getElementById("h").textContent = String.fromCharCode(44032 + 28 * ++i) + " 소식"; }, 1000);</script>`,
+  "/poll": `<button onclick="document.getElementById('n').textContent = '눌림'">단추</button><button onclick="fetch('/none')">없는 요청</button><p id="n"></p><script>fetch("/session"); setInterval(() => fetch("/session"), 900);</script>`,
   // 1초마다 스스로 통째로 다시 그리는 화면
   "/redraw": `<div id="root"></div><script>let n = 0; const draw = () => { document.getElementById("root").innerHTML = "<button onclick='n++;draw()'>올리기</button><button>옆 단추</button><p>누른 수 " + n + "</p><p>" + Date.now() + "</p>"; }; draw(); setInterval(draw, 1000);</script>`,
   "/login-page": `<input type="password" id="pw" aria-label="비밀번호"><button onclick="fetch('/login', { method: 'POST', body: document.getElementById('pw').value }).then((r) => { document.getElementById('n').textContent = r.ok ? '들어옴' : '틀림'; })">로그인</button><p id="n"></p><script>fetch("/session")</script>`,
@@ -283,6 +289,35 @@ test("harness.py: 글이 저절로 바뀌는 단추도 누르고 통과할 수 �
   assert.equal(swap.code, 2, swap.out);
 });
 
+test("harness.py: 불러오는 동안 글이 바뀌고 멈춘 단추가 누른 뒤 다른 이름이 되면, 늦게 바뀌어도 새 항목이다", async (t) => {
+  if (!needPython(t, python)) return;
+  const done = '\nfor i in items[:3]: mark(i, DONE, "봄")';
+  const runs = await Promise.all([acts(["버튼", "다음"]) + done, `${acts(["버튼", "늦은 다음"])}\npage.wait_for_timeout(2500)${done}`, acts(["버튼", "늦은 다음"], ["버튼", "다음"]) + done].map((x, n) => run("/loading", x, { tag: n })));
+  for (const { code, out } of runs) {
+    assert.match(out, /\[목록\] 버튼 1 저장\n/);
+    assert.match(out, /\[판정 안 함\] 버튼 4 전체 삭제 — 아직 해 보지 않음/);
+    assert.equal(code, 2, out);
+  }
+});
+
+test("harness.py: 늘 처음 보는 글로 바뀌는 카드도 누르고 통과할 수 있다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { code, out } = await run("/headline", 'card = items[0]\nact(page, items, card)\nact(page, items, pick(items, "버튼", "옆 단추"))\nfor i in items: mark(i, DONE, "봄")\npage.wait_for_timeout(2500)');
+  assert.match(out, /버튼 1 .* 소식 — 바뀐 것: .*기사 열림/);
+  assert.equal(code, 0, out);
+});
+
+test("harness.py: FIRST 에 적은 요청이 되풀이되면 동작 중에 나온 것도 예상한 것이고, 다른 실패는 그대로다", async (t) => {
+  if (!needPython(t, python)) return;
+  const first = 'harness.FIRST = [("/session", 401)]\n', press = (name, rest = "") => `act(page, items, pick(items, "버튼", "${name}")${rest})\n`, done = 'for i in items: mark(i, DONE, "봄")';
+  const [ok, other, absent, unlisted] = await Promise.all([first + press("단추") + done, first + press("없는 요청") + done, first + press("단추", ", expect=[401]") + done, press("단추") + done].map((x, n) => run("/poll", x, { tag: n })));
+  assert.match(ok.out, /버튼 1 단추 — 바뀐 것: .*눌림.*\/session 예상한 401/);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(other.out, /\[실패\] 버튼 2 없는 요청 — .*실패: .*\/none 404/);
+  assert.match(absent.out, /\[실패\] 버튼 1 단추 — .*예상한 401 이 나오지 않음/, "되풀이된 것은 그 동작의 401 이 아니다");
+  assert.deepEqual([other.code, absent.code, unlisted.code], [1, 1, 1]);
+});
+
 test("harness.py: 스스로 통째로 다시 그리는 화면의 단추도 누르고, 판정한 뒤 다시 그려져도 새 항목이 되지 않는다", async (t) => {
   if (!needPython(t, python)) return;
   const { code, out } = await run("/redraw", `${acts(["버튼", "올리기"])}\nact(page, items, pick(items, "버튼", "옆 단추", nth=-1))\nfor i in items: mark(i, DONE, "봄")\npage.wait_for_timeout(2500)`);
@@ -449,7 +484,12 @@ test("harness.py: 저절로 바뀐 것만 이름에서 빼고 견준다", (t) =>
   assert.equal(kept(`${el("a", "값 1")}, ${el("a", "값 1,234.5")}`, el("a", "값 1"), el("a", "값 77")), true);
   assert.equal(kept(`${el("a", "값 1")}, ${el("a", "값 2")}`, el("a", "저장 1"), el("a", "전체 삭제 2")), false, "숫자 말고 글이 바뀜");
   assert.equal(kept(`${el("a", "불러오는 중")}, ${el("a", "저장")}`, el("a", "저장"), el("a", "전체 삭제")), false, "처음 그리면서 한 번 바뀐 것");
-  assert.equal(kept(`${el("a", "맑음")}, ${el("a", "흐림")}, ${el("a", "비")}`, el("a", "비"), el("a", "눈")), true, "글이 저절로 자꾸 바뀜");
+  const weather = `${el("a", "맑음")}, ${el("a", "흐림")}, ${el("a", "비")}`;
+  assert.equal(kept(weather, el("a", "비"), el("a", "맑음")), true, "저절로 나왔던 이름");
+  assert.equal(kept(weather, el("a", "비"), el("a", "눈")), false, "글이 자꾸 바뀌었어도 처음 보는 이름");
+  // 동작을 한 뒤 저절로 "눈" 이 됐을 때: 누르기 바로 앞에 움직이던 것만 같은 항목
+  const later = (still) => call(`[[(observe([x], True), remember([x])) for x in [${weather}${still ? `, ${el("a", "비")}` : ""}]], pressed.add("a"), observe([${el("a", "눈")}]), same(${el("a", "비")}) == same(${el("a", "눈")})][3]`);
+  assert.deepEqual([later(false), later(true)], [true, false]);
   const cycle = ["d:1", "d:2", "d:3"].map((uid) => `[${el(uid, "저장")}]`);
   const again = (n) => call(`(lambda items: [[(observe(raw), remember(raw), merge(raw, items), [i.update(touched=True) for i in items]) for raw in [${cycle.slice(0, n)}]], len(items)][1])([])`);
   assert.deepEqual([again(1), again(2), again(3)], [1, 2, 2], "한 번 다시 그려진 것은 잇지 않고, 되풀이되면 잇는다");

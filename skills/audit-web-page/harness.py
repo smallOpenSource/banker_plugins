@@ -120,7 +120,9 @@ sent = []  # 요청과 답
 dialogs = {"accept": False}
 phase = {"acting": False}
 last = {}  # 바로 앞에 뽑은 목록. 저절로 바뀌는 것을 가리는 데 쓴다
-ticks = {}  # 요소마다 이름이 저절로 바뀐 횟수: [숫자만 바뀜, 글까지 바뀜]
+names = {}  # 요소마다 저절로 나왔던 이름(숫자는 뺀 꼴)
+moving = set()  # 누르기 바로 앞 1초에 저절로 바뀐 요소와, 다시 그려진 모양
+pressed = set()  # 동작을 한 적이 있는 문서
 redraws = {}  # 이름이 같은 새 요소로 저절로 다시 그려진 횟수
 ending = threading.Lock()  # 마지막 보고는 한 번만
 
@@ -187,25 +189,36 @@ def looks(item, rough=True):
 def same(item):
     """항목의 정체. 같은 요소라도 이름이나 주소가 바뀌면 다른 항목이다.
 
-    저절로 바뀌는 이름만 뺀다: 숫자가 바뀌면 숫자를, 글이 두 번 넘게 바뀌면 이름을 모두.
+    저절로 나왔던 이름끼리만 같은 것으로 본다. 숫자만 바뀌던 것은 숫자를 빼고 견준다.
     """
-    digits, words = ticks.get(item["uid"], (0, 0))
-    face = "" if words > 1 else shape(item["face"]) if digits else item["face"]
+    face, seen = item["face"], names.get(item["uid"])
+    if seen:
+        face = "" if shape(face) in seen else shape(face)
     return item["uid"], face, item["to"]
 
 
-def observe(raw):
-    """동작 없이 바뀐 것을 센다. 처음 그리면서 글이 한 번 바뀐 것은 저절로 바뀌는 것으로 보지 않는다."""
+def settled(uid):
+    """동작을 한 뒤이고 누르기 바로 앞에 가만히 있던 것인지. 그 뒤의 변화는 동작의 늦은 결과일 수 있다."""
+    return uid.split(":")[0] in pressed and uid not in moving
+
+
+def observe(raw, idle=False):
+    """동작 없이 바뀐 이름과 다시 그려진 것을 모은다. idle 은 누르기 바로 앞 1초 뒤에 부른 것."""
     now, docs = {r["uid"]: r for r in raw}, {uid.split(":")[0] for uid in last}
-    for uid, r in now.items():
-        if uid in last and last[uid]["face"] != r["face"]:
-            count = ticks.setdefault(uid, [0, 0])
-            count[shape(last[uid]["face"]) != shape(r["face"])] += 1
+    moved = {u for u, r in now.items() if u in last and last[u]["face"] != r["face"]}
+    for uid in moved:
+        forms = {shape(last[uid]["face"]), shape(now[uid]["face"])}
+        if len(forms) == 1 or not settled(uid):
+            names.setdefault(uid, set()).update(forms)
     born = {
         looks(r) for u, r in now.items() if u not in last and u.split(":")[0] in docs
     }
-    for look in born & {looks(r) for uid, r in last.items() if uid not in now}:
+    again = born & {looks(r) for uid, r in last.items() if uid not in now}
+    for look in again:
         redraws[look] = redraws.get(look, 0) + 1
+    if idle:
+        moving.clear()
+        moving.update(moved | again)
 
 
 def remember(raw):
@@ -215,14 +228,15 @@ def remember(raw):
 
 def redrawn(item):
     """저절로 자꾸 다시 그려지는 것인지."""
-    return redraws.get(looks(item), 0) > 1
+    calm = item["uid"].split(":")[0] in pressed and looks(item) not in moving
+    return redraws.get(looks(item), 0) > 1 and not calm
 
 
 def heir(r, items, live, after):
     """새 요소 r 이 이어받을, 화면에서 사라진 항목. 없으면 None."""
     for i in items if after != "act" else ():
-        moving = i["uid"] in ticks or redrawn(i)
-        alike = looks(i, moving) == looks(r, moving)
+        rough = i["uid"] in names or redrawn(i)
+        alike = looks(i, rough) == looks(r, rough)
         free = after == "back" or (i["here"] and (not i["touched"] or redrawn(i)))
         if i["uid"] not in live and alike and free:
             return i
@@ -412,8 +426,10 @@ def locate(page, item):
     """지금 화면에서 바로 그 요소를 찾는다."""
     if item["selector"]:
         return page.locator(item["selector"]).first
-    raw = collect(page)
+    raw, flows = collect(page), item["here"] and item["uid"] in moving
     hit = next((r for r in raw if same(r) == same(item)), None)
+    if hit is None and flows:  # 그 사이 이름이 저절로 바뀜
+        hit = next((r for r in raw if r["uid"] == item["uid"]), None)
     if hit is None and item["here"] and redrawn(item):  # 그 사이 저절로 다시 그려짐
         hit = dict(enumerate(r for r in raw if looks(r) == looks(item))).get(
             item["turn"]
@@ -459,8 +475,8 @@ def extend(page, items, after=""):
     """화면에 새로 생긴 항목을 목록에 더하고 그림은 찍는다. 처음에는 전부가 새 항목이다."""
     end = time.monotonic() + SHOTS_SEC
     raw = collect(page)
-    if not after:
-        observe(raw)
+    if after in ("", "idle"):
+        observe(raw, after == "idle")
     remember(raw)
     for item in merge(raw, items, after):
         state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
@@ -503,7 +519,7 @@ def evidence(page, url, before, at, expect=()):
         if ty in ("error", "pageerror") and not benign(t)
     ]
     bad += [line for line, failed in lines if failed]
-    got = [s["status"] for s in calls]
+    got = [s["status"] for s in calls if not s["polled"]]
     bad += [f"예상한 {code} 이 나오지 않음" for code in expect if code not in got]
     if page.url.startswith("chrome-error:"):
         bad.append("간 화면을 불러오지 못함")
@@ -515,6 +531,15 @@ def evidence(page, url, before, at, expect=()):
         seen = [text_change(before, snapshot(page))]
     seen += events[at[1] :] + [line for line, failed in lines if not failed][:5]
     return [x for x in seen if x], bad
+
+
+def poll(idle, calls):
+    """누르기 앞 1초에도 나온, FIRST 에 적은 실패는 동작 중에 나와도 예상한 것이다."""
+    excuse()
+    known = {(s["url"], s["status"]) for s in idle if s["expected"]}
+    for s in calls:
+        if (s["url"], s["status"]) in known:
+            s["expected"] = s["polled"] = True
 
 
 def marks():
@@ -545,14 +570,16 @@ def act(page, items, item, do=None, accept=False, expect=()):
     url, before, at = page.url, snapshot(page), marks()
     page.wait_for_timeout(WATCH_MS)
     idle, idle_bad = evidence(page, url, before, at)
-    extend(page, items)
-    item["touched"] = True
+    extend(page, items, "idle")
+    item["touched"], quiet = True, at[2]
+    pressed.update(uid.split(":")[0] for uid in last)
     before, at, dialogs["accept"] = snapshot(page), marks(), accept
     phase["acting"] = True
     error, end = perform(page, item, do), time.monotonic() + ANSWER_SEC
     page.wait_for_timeout(WATCH_MS)
     while any(not s["status"] for s in sent[at[2] :]) and time.monotonic() < end:
         page.wait_for_timeout(250)
+    poll(sent[quiet : at[2]], sent[at[2] :])
     seen, bad = evidence(page, url, before, at, expect)
     phase["acting"] = False
     bad = [b for b in bad if b not in idle_bad]
@@ -613,7 +640,9 @@ def on_request(r):
     except Exception:  # 새 창의 첫 요청에는 아직 화면이 없다
         frame = None
     call = dict(request=r, url=r.url, line=f"{r.method} {r.url[:100]}", status="")
-    call.update(frame=frame, acting=phase["acting"], expected=False, excused=False)
+    call.update(
+        frame=frame, acting=phase["acting"], expected=False, excused=False, polled=False
+    )
     sent.append(call)
 
 
