@@ -1308,6 +1308,13 @@ try {
      && /판정이 하나도 나오기 전에 OMX 쪽 실행 오류로 끝났으면/.test(planDoc) && /판정이 하나라도 나온 뒤에 끝남/.test(planDoc)
      && /사용자의 결정이나 승인, 빠진 정보가 필요해 멈춤/.test(planDoc),
      'codex-plan-doc: the plan procedure judges with fresh sub-agents without the author\'s context, five rounds at most, forges no OMX record, takes over a runtime error only before any verdict, and stops only when no sub-agent can be spawned');
+  // A real run spent its five rounds on contradictions inside its own plan: no whole re-read after a fix, two rounds
+  // without a Critic, and a boundary the task never asked for.
+  ok(/초안을 쓴 뒤와 계획을 고친 뒤마다, 검토자를 띄우기 전에 한다/.test(planDoc) && /두 파일을 처음부터 끝까지 다시 읽는다/.test(planDoc)
+     && /Critic 의 답이 없으면 그 회차는 끝난 것이 아니다/.test(planDoc) && /작업 요구에 없는 동작이나 경계를 계획에 새로 넣지 않는다/.test(planDoc)
+     && /앞 지적이 풀리지 않았으면 계속 막는다/.test(planDoc) && /인용할 것도 빠진 항목도 없으면 막지 않는 지적이다/.test(planDoc)
+     && /합의하지 못한 계획으로 구현하지 않는다/.test(planDoc),
+     'codex-plan-converge: the plan is re-read whole before each round, a round needs both verdicts, notes add no scope, an open blocker stays, and an unagreed plan is never built');
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');
@@ -1890,6 +1897,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],
+    ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],
