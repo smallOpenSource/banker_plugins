@@ -113,7 +113,11 @@ ST=$(command -v mcp-server-sequential-thinking); FB=$(command -v mcp-server-file
 ```
 - macOS, Linux 는 설치한 실행 파일을 절대 경로로 등록한다. PATH 앞쪽의 같은 이름이 등록에 끼어들지 못한다. 그 Node 판을 nvm 으로 지우면 경로가 끊기므로 다시 등록한다.
 - npm 전역 실행 파일은 `#!/usr/bin/env node` 로 node 를 PATH 에서 찾는다. 서버를 띄우는 런타임의 PATH 에 node 가 없으면(GUI 나 IDE 에서 띄우면 nvm 의 PATH 가 없을 수 있다) 절대 경로로 등록해도 `env: 'node': No such file or directory` 로 뜨지 않는다. 그때는 그 런타임의 PATH 에 node 를 두거나, node 도 절대 경로로 등록한다(예: `codex mcp add sequential-thinking -- "$(command -v node)" "$ST"`).
-- Windows 는 이름으로 등록하고 `cmd /c` 를 앞에 둔다(npm 전역 설치는 `.cmd` 를 만든다). 예: `claude mcp add sequential-thinking -s user -- cmd /c mcp-server-sequential-thinking`. Git Bash 의 `command -v` 는 Windows 런타임이 실행하지 못하는 `/c/Users/...` 꼴의 셸 스크립트 경로를 낸다.
+- Windows 는 이름으로 등록하고 `cmd /c` 를 앞에 둔다(npm 전역 설치는 `.cmd` 를 만든다). Git Bash 는 인자 `/c` 를 `C:/` 로 바꾸므로(Windows 박스 실측) `cmd //c` 로 쓴다.
+  - Git Bash: `claude mcp add sequential-thinking -s user -- cmd //c mcp-server-sequential-thinking`
+  - PowerShell, cmd: `claude mcp add sequential-thinking -s user -- cmd /c mcp-server-sequential-thinking`
+  - 등록한 뒤 출력(`Added stdio MCP server ... with command: cmd /c ...`)이나 `claude mcp get <이름>`(Codex 는 `codex mcp get <이름>`)의 인자가 `/c` 인지 본다. `C:/` 면 지우고 다시 등록한다. 말한 명령과 다르게 등록된 것을 등록했다고 보고하지 않는다.
+- Git Bash 의 `command -v` 는 Windows 런타임이 실행하지 못하는 `/c/Users/...` 꼴의 셸 스크립트 경로를 낸다.
 
 ## 3. Claude Code 배선
 ```bash

@@ -1920,7 +1920,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
-    ['skills/setup-stitch/SKILL.md', /넣은 뒤:[^\n]*`claude mcp list`\(Codex 는 `codex mcp list`\)/],
+    // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
+    ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
+    ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
+    ...['setup-stitch', 'setup-mcp'].map((s) => [`skills/${s}/SKILL.md`, /인자가 `\/c` 인지 본다\. `C:\/` 면 지우고 다시 등록한다\.[^\n]*등록했다고 보고하지 않는다/]),
+    ['skills/setup-stitch/SKILL.md', /zsh 는 `~\/\.zshrc`, bash 는 `~\/\.bashrc`/],
+    ['skills/setup-stitch/SKILL.md', /넣은 뒤:[^\n]*`claude mcp list`\(Codex 는 `codex mcp list`\)[^\n]*Stitch 도구 하나를 불러[^\n]*인증 확인이 아님/],
     ['skills/deep-research/SKILL.md', /^- 웹 검색: <됨[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처 URL 이 둘 이상/m],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표/]),
