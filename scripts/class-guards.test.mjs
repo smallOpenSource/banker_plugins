@@ -216,7 +216,10 @@ test("the crashing-call guard's patterns catch the shapes they are for", () => {
 // 0.179.0, Node 20 and 24). With a stdin pipe (the default, `input` too) spawnSync reports EPERM and execFileSync throws
 // it though the program ran, and the input never arrives. What a node program (npm too) writes with process.stdout or
 // console to such a pipe is lost without an error; git, python and the like come through. So a call takes no stdin
-// ("ignore", "inherit") or a file, and a node program's output goes to a file or through the shell's own pipe.
+// ("ignore", "inherit") or a file, and a node program's output goes to a file or through the shell's own pipe. Started
+// asynchronously a node program loses the same output and its stdin too, but which program runs is seldom written in the
+// call: every Node pipe there is a hit, and one that starts no node program is allowed by name. spawn-piped.mjs gives
+// kernel pipes instead. fork's own channel and a pipe past stderr work.
 const STARTERS = ["spawnSync", "execFileSync", "execSync"];
 const STARTER_VALUE = /\b(?:spawnSync|execFileSync|execSync)\b(?!\s*\()/g;
 const withoutTakenStarters = (code) => code.replace(TAKEN, (s) => s.replace(/\b(?:spawnSync|execFileSync|execSync)\b(?=\s*[,}])/g, ""));
@@ -248,12 +251,37 @@ function stdioOf(args, before) {
   }
   return null;
 }
+// The asynchronous starts a file takes from child_process under their own names, or calls as cp.spawn and the like.
+const ASYNC = ["spawn", "fork", "execFile", "exec"];
+const TAKES_ASYNC = /(?:import\s*\{([^}]*)\}\s*from|const\s*\{([^}]*)\}\s*=\s*(?:await\s+import|require)\()\s*["'](?:node:)?child_process["']/g;
+function asyncStarts(code) {
+  const taken = [...code.matchAll(TAKES_ASYNC)].flatMap((m) => (m[1] ?? m[2]).split(",").map((s) => s.trim()));
+  const names = ASYNC.filter((n) => taken.includes(n));
+  const hits = taken.filter((n) => /^(?:spawn|fork|execFile|exec)(?:\s+as\b|\s*:)/.test(n)).map((n) => `${n}: async`);
+  const rest = code.replace(TAKES_ASYNC, "");
+  if (names.length) hits.push(...(rest.match(new RegExp(`(?<![\\w."'\`/-])(?:${names.join("|")})\\b(?!\\s*[(:\\-])`, "g")) ?? []).map((n) => `${n} as a value: async`));
+  const call = new RegExp(`(?:\\.(spawn|fork|execFile)${names.length ? `|(?<![\\w.])(${names.join("|")})` : ""})\\s*\\(`, "g");
+  for (const m of rest.matchAll(call)) {
+    const args = rawArgs(rest.slice(m.index + m[0].length));
+    if (nodePipes(m[1] ?? m[2], stdioOf(args, rest.slice(0, m.index)), args)) hits.push(`${args[0].split("\n")[0].slice(0, 60)}: async`);
+  }
+  return hits;
+}
+// Whether stdin, stdout or stderr is a pipe Node makes. execFile and exec have no other way; fork takes this one's unless told.
+function nodePipes(name, stdio, args) {
+  if (name === "execFile" || name === "exec") return true;
+  if (name === "fork" && stdio === null) return /\bsilent\s*:\s*true/.test(args.join(", "));
+  if (stdio === null) return true;
+  return (stdio.startsWith("[") ? rawArgs(stdio.slice(1)).slice(0, 3) : [stdio]).some((s) => /^["'`]pipe/.test(s));
+}
 const NODE_PROGRAM = /^(?:process\.execPath|node|realOr\(process\.execPath\)|["'`]npm\b.*)$/;
-// Each sync start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped).
+// Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped) for a sync
+// one, "<program>: async".
 function pipedStarts(text) {
-  if (!STARTERS.some((s) => text.includes(s))) return [];
+  if (!/child_process/.test(text) && !STARTERS.some((s) => text.includes(s))) return [];
   const code = codeLines(text).join("\n");
   const hits = (withoutTakenStarters(code).match(STARTER_VALUE) ?? []).map((name) => `${name} as a value: stdin`);
+  hits.push(...asyncStarts(code));
   for (const m of code.matchAll(/\b(?:spawnSync|execFileSync|execSync)\s*\(/g)) {
     const args = rawArgs(code.slice(m.index + m[0].length));
     const stdio = stdioOf(args, code.slice(0, m.index));
@@ -325,6 +353,17 @@ const PIPED_FOR = [
     "codex/renamed-skills/append_wiki/wiki.mjs: process.execPath: output",
     "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
   ]],
+  ["spawnPiped, which gives kernel pipes: Node's own only on Windows and macOS, or where mkfifo makes none", [
+    ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: cmd: async`),
+    "skills/init-dir/templates/scripts/lib/service.mjs: cmd: async",
+    "skills/init-dir/templates/tests/run.mjs: cmd: async",
+  ]],
+  ["starts ssh and scp only, no node program, and gives them no stdin", [
+    "skills/remains/scripts/boxes.mjs: file: async",
+  ]],
+  ["opens the browser with stdio ignored", [
+    "skills/theme-selection/scripts/gallery.mjs: spawn as a value: async",
+  ]],
 ];
 const PIPED = new Set(PIPED_FOR.flatMap(([, calls]) => calls));
 
@@ -348,10 +387,22 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     ['const { spawnSync: go } = require("child_process");', "spawnSync as a value: stdin"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.execPath: output"],
     ['spawnSync("npm", ["root", "-g"], { encoding: "utf8" });', '"npm": stdin', '"npm": output'],
+    ['import { spawn } from "node:child_process";\nspawn(cmd, args);', "cmd: async"],
+    ['import { spawn } from "node:child_process";\nspawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });', "cmd: async"],
+    ['import { spawn } from "node:child_process";\nspawn(line, { shell: true, stdio: ["ignore", "ignore", "pipe"] });', "line: async"],
+    ['import { spawn } from "node:child_process";\nconst o = { stdio: "pipe" };\nspawn(cmd, args, o);', "cmd: async"],
+    ['import cp from "node:child_process";\ncp.spawn(cmd, args);', "cmd: async"],
+    ['import { spawn as go } from "child_process";\ngo(cmd);', "spawn as go: async"],
+    ['import { execFile } from "node:child_process";\nconst run = promisify(execFile);', "execFile as a value: async"],
+    ['const { exec } = require("child_process");\nexec("npm root -g", done);', '"npm root -g": async'],
+    ['import { fork } from "node:child_process";\nfork(file, [], { silent: true });', "file: async"],
   ]) assert.deepEqual(pipedStarts(line), want, line);
   for (const line of ['import { spawn, spawnSync } from "node:child_process";', "// spawnSync(exe, args) keeps a pipe", 'spawnSync("git", args, { stdio: ["ignore", "pipe", "pipe"] });',
     'spawnSync(exe, args, { cwd, stdio: "inherit" });', 'spawnSync(process.execPath, [f], { stdio: "ignore" });', "spawnSync(process.execPath, [f], { stdio: [fd, out, err] });",
     'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });',
+    'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: ["ignore", fd, fd] });', 'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: "ignore", detached: true });',
+    'import { spawn } from "node:child_process";\nspawn(browser, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });', 'import { fork } from "node:child_process";\nfork(file, args, { stdio: ["ignore", "ignore", "ignore", "ipc"] });',
+    'import { spawnSync } from "node:child_process";\nconst m = /a/.exec(text); exec(bin, ["-V"]);', 'import { spawnPiped } from "./spawn-piped.mjs";\nspawnPiped(cmd, args, { cwd }, done);',
     "spawnSync('r=$(npm root -g) && printf \"%s\\\\n\" \"$r\"', { shell: true, stdio: ['ignore', 'pipe', 'ignore'] });"]) {
     assert.deepEqual(pipedStarts(line), [], line);
   }

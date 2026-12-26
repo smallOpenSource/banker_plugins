@@ -1,10 +1,10 @@
-// The shipped tools that start programs synchronously, run where such a child's pipes work as in the Codex Linux
+// The shipped tools that start programs and read their output, run where a child's pipes work as in the Codex Linux
 // sandbox (test-fixtures/codex-sandbox-pipes.cjs): each still gets its answer, and starts nothing with a stdin pipe.
 // class-guards.test.mjs reads every shipped file for the same shapes; this runs the ones that were broken.
 // Run: node --test scripts/codex-sandbox-pipes.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -177,4 +177,66 @@ test("omc-patch: a patched file that parses is kept, by both patches that check 
   put(join(root, "skills", "ralph", "SKILL.md"), "Track progress in `progress.txt`.\n");
   const drm = sandboxed(dir, [omcTool("drm-progress.mjs"), "--root", root]).r;
   assert.match(readFileSync(join(root, "dist", "hooks", "ralph", "progress.js"), "utf8"), /progress\.md/, `${drm.stdout}${drm.stderr}`);
+});
+
+// The ones below read the output while the program runs, over kernel pipes (spawn-piped.mjs) that only Linux needs.
+const linuxOnly = process.platform !== "linux" && "kernel pipes are made for the Linux sandbox only";
+// A node program that writes to both, and has another node program write to them too.
+const TALKER = `const { spawnSync } = require("node:child_process");
+console.log("said"); console.error("warned");
+if (process.argv[2]) spawnSync(process.execPath, ["-e", "console.log('below said'); console.error('below warned')"], { stdio: "inherit" });
+process.exitCode = 3;
+`;
+
+test("make-evidence logs what a node command and the node below it print", { skip: linuxOnly }, () => {
+  const dir = place("evidence-run");
+  const talker = put(join(dir, "talker.cjs"), TALKER);
+  const log = join(dir, "run.log");
+  const { value } = evaluated(dir, "skills/make-evidence/scripts/me-run.mjs", `m.runLogged(${JSON.stringify({ log, argv: [process.execPath, talker, "deep"], cwd: dir })})`);
+  assert.equal(value.code, 3);
+  const text = readFileSync(log, "utf8");
+  for (const line of ["said", "warned", "below said", "below warned"]) assert.match(text, new RegExp(`^${line}$`, "m"), text);
+});
+
+test("persona-feedback-ui passes on what the setup program prints", { skip: linuxOnly }, () => {
+  const dir = place("persona");
+  const script = put(join(dir, "talker.cjs"), TALKER);
+  const { value } = evaluated(dir, "skills/persona-feedback-ui/scripts/lib/find-setup.mjs", `(async () => {
+    const got = { out: "", err: "" };
+    const code = await m.runSetup([], { stdout: { write(s) { got.out += s; } }, stderr: { write(s) { got.err += s; } }, script: ${JSON.stringify(script)} });
+    return { code, ...got };
+  })()`);
+  assert.deepEqual(value, { code: 3, out: "said\n", err: "warned\n" });
+});
+
+test("build-testbox reads what a node program prints", { skip: linuxOnly }, () => {
+  const dir = place("testbox");
+  const talker = put(join(dir, "talker.cjs"), TALKER);
+  const { value } = evaluated(dir, "skills/build-testbox/scripts/proc.mjs", `m.runProc(process.execPath, [${JSON.stringify(talker)}])`);
+  assert.deepEqual([value.code, value.stdout, value.stderr], [3, "said\n", "warned\n"]);
+});
+
+// A project with one init-dir folder in it.
+function project(name, folder) {
+  const dir = place(name);
+  cpSync(join(ROOT, "skills", "init-dir", "templates", folder), join(dir, folder), { recursive: true, filter: () => true });
+  return { dir, command: `"${process.execPath}" "${put(join(dir, "talker.cjs"), TALKER)}" deep` };
+}
+
+test("init-dir's test runner shows the end of a failed suite's output", { skip: linuxOnly }, () => {
+  const { dir, command } = project("suite", "tests");
+  put(join(dir, "tests", "tests.conf"), `unit=${command.replaceAll('"', "")}\n`);
+  const { r } = sandboxed(dir, [join(dir, "tests", "run.mjs")]);
+  assert.equal(r.status, 1, r.stderr);
+  for (const line of ["said", "warned", "below said", "below warned"]) assert.match(r.stdout, new RegExp(`^  ${line}$`, "m"), r.stdout);
+});
+
+test("init-dir's service supervisor logs what the service prints", { skip: linuxOnly }, () => {
+  const { dir, command } = project("service", "scripts");
+  put(join(dir, "scripts", "service.conf"), `name=app\ncommand=${command.replaceAll('"', "")}\n`);
+  mkdirSync(join(dir, "logs"));
+  const { r } = sandboxed(dir, [join(dir, "scripts", "lib", "service.mjs"), "__supervise"]);
+  assert.equal(r.status, 3, `${r.stdout}${r.stderr}`);
+  assert.equal(readFileSync(join(dir, "logs", "app.out.log"), "utf8"), "said\nbelow said\n");
+  assert.equal(readFileSync(join(dir, "logs", "app.err.log"), "utf8"), "warned\nbelow warned\n");
 });
