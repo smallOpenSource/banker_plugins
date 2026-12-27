@@ -36,12 +36,16 @@ export function cbv(args, { env, tool = path.join(HERE, 'cbv.mjs') } = {}) {
   return { code: r.status, out: r.stdout, err: r.stderr, last: JSON.parse(lines[lines.length - 1]) };
 }
 
+// 시안에서 특징을 다 찾은 장면표
+export const PLAN = '| 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|\n| 갈색 책상 | 있음: 아래쪽 |\n| 주황 공 | 있음: 가운데 |\n| 파란 상자 | 있음: 오른쪽 |\n';
+
 // 영상 폴더. shots: { '01-a': '파이썬' }
 export function makeProject(dir, shots, video = {}) {
   fs.mkdirSync(path.join(dir, 'shots'), { recursive: true });
   fs.cpSync(path.join(HERE, 'kit'), path.join(dir, 'kit'), { recursive: true, filter: (f) => !/__pycache__/.test(f) });
   for (const [name, text] of Object.entries(shots)) fs.writeFileSync(path.join(dir, 'shots', name + '.py'), text);
   fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ size: [192, 108], fps: 8, samples: 2, color: 'Standard', ...video }));
+  fs.writeFileSync(path.join(dir, 'plan.md'), PLAN);
   return dir;
 }
 

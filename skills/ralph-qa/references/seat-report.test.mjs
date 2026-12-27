@@ -83,10 +83,10 @@ test("a seat told something other than prepare's line is named, and the source-i
 const GATE = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
 // A real gate folder: `gate(k)` runs the one gate for iteration k and writes gate-block.md.
 function gates(w) {
-  const call = (args) => JSON.parse(spawnSync(process.execPath, [GATE, ...args, "--cwd", w.repo], { encoding: "utf8", env: { ...process.env, HOME: w.home, USERPROFILE: w.home, TEMP: w.base, TMP: w.base, TMPDIR: w.base, XDG_RUNTIME_DIR: w.base, GIT_CONFIG_NOSYSTEM: "1" }, timeout: 60000 }).stdout);
+  const call = (args, cwd = w.repo) => JSON.parse(spawnSync(process.execPath, [GATE, ...args, "--cwd", cwd], { encoding: "utf8", env: { ...process.env, HOME: w.home, USERPROFILE: w.home, TEMP: w.base, TMP: w.base, TMPDIR: w.base, XDG_RUNTIME_DIR: w.base, GIT_CONFIG_NOSYSTEM: "1" }, timeout: 60000 }).stdout);
   const dir = call(["init"]).dir;
   const judge = (k) => call(["gate", "--dir", dir, "--gates", "tests", "--iter", String(k)]);
-  return { dir, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
+  return { dir, call, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
 }
 
 test("external seats and gates: the contract's lines from the flags and the gate block as it was written", (t) => {
@@ -124,6 +124,72 @@ test("a gate text of a tree that has changed since stops the report until the ga
   assert.match(w.run(args).json.end, /^APPROVE/);
   writeFileSync(join(g.dir, "evidence.md"), "");
   assert.match(w.run(args).json.message, /돌린 기록이 evidence\.md 에 없다/);
+});
+
+test("every gate record the judgement used is held to its own folder, not the last one alone", (t) => {
+  const w = world(t);
+  const v = judged(w, [[A, A, A]]);
+  const g = gates(w);
+  const copy = join(w.dir, "copy");
+  assert.equal(spawnSync("git", ["worktree", "add", "-q", "--detach", copy], { cwd: w.repo }).status, 0);
+  writeFileSync(join(copy, "a.txt"), "two\n");
+  const run = (id, cwd, iter) => g.call(["run", "--dir", g.dir, "--id", id, "--cmd", "git --version", "--timeout", "30", "--iter", iter], cwd);
+  const report = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json;
+  assert.equal(run("tests", w.repo, "1").fingerprint, run("lint", copy, "1").fingerprint, "the copy starts as the same tree");
+  assert.equal(g.call(["gate", "--dir", g.dir, "--gates", "tests,lint", "--iter", "1"]).ok, true);
+  assert.match(report().end, /^APPROVE/);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  assert.match(String(report().message), /마지막 gate 뒤에 작업 트리가 바뀌었다/, "the folder of the first record has changed");
+  // a gate that was not declared, and a record of another iteration, are no part of the judgement
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  run("tests", w.repo, "2");
+  run("lint", copy, "2");
+  assert.equal(g.call(["gate", "--dir", g.dir, "--gates", "tests", "--iter", "2"]).ok, true);
+  writeFileSync(join(copy, "a.txt"), "three\n");
+  assert.match(String(report().end), /^APPROVE/);
+});
+
+test("a quorum that waits only for reruns of a gate that failed once: the same iteration, never the limit or a new one", () => {
+  const rerun = { iter: "2", gates: ["tests 2회"] };
+  for (const max of [5, 2]) {
+    const r = endOf(tally(values([A, I, A], [A, A, A])), { max, gateOk: false, rerun });
+    assert.equal(r.end, "ITERATE", `max ${max}`);
+    assert.match(r.next.join(), /^반복 2 안에서 .*tests 2회/);
+    assert.doesNotMatch(r.next.join(), /반복 3/);
+  }
+  assert.equal(end([[A, I, A]], { max: 1, gateOk: false, rerun }), "INCONCLUSIVE", "a blocker is no rerun's to lift");
+  assert.equal(end([[A, A, E]], { max: 1, gateOk: false, rerun }), "ITERATE(한도 소진)");
+});
+
+test("the report reads from the gate text whether only reruns are left, and the reruns end in the same iteration", (t) => {
+  const w = world(t);
+  const v = w.run(["verdicts", "--max", "1", "--iter", "1", ...INNER.flatMap((s, i) => ["--answer", `${s}=${w.claude(`rerun${i}`, "p", ["답\nVERDICT: APPROVE"])}`])]).json.dir;
+  const g = gates(w);
+  const report = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json;
+  const both = () => g.call(["gate", "--dir", g.dir, "--gates", "tests,lint", "--iter", "1"]);
+  const lint = (cmd) => g.call(["run", "--dir", g.dir, "--id", "lint", "--cmd", cmd, "--timeout", "30", "--iter", "1"]);
+  const SPENT = "ITERATE(한도 소진, 원인 gate)";
+  g.gate(1, "git no-such-command");
+  assert.equal(report().end, SPENT, "a gate that fails has something to fix");
+  g.gate(1);
+  const left = report();
+  assert.equal(left.end, "ITERATE");
+  assert.match(left.text.join("\n"), /\n판정: ITERATE — [^\n]*\n {6}다음 행동: 반복 1 안에서 [^\n]*tests 2회/);
+  both();
+  assert.equal(report().end, SPENT, "a declared gate that never ran is no rerun");
+  lint("git no-such-command");
+  both();
+  assert.equal(report().end, SPENT, "one gate waits for reruns, another fails");
+  for (let i = 0; i < 3; i += 1) lint("git --version");
+  both();
+  assert.match(report().text.join("\n"), /tests 2회/);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  assert.match(String(report().message), /마지막 gate 뒤에 작업 트리가 바뀌었다/, "reruns are for the tree the seats judged");
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  g.gate(1);
+  assert.match(report().text.join("\n"), /tests 1회/);
+  g.gate(1);
+  assert.match(report().end, /^APPROVE/);
 });
 
 test("an APPROVE past the limit does not end the run as one", (t) => {

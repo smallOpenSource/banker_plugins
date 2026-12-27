@@ -9,14 +9,15 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 헤드리스 CI(GREEN)와 "CLICK to start" 라벨이 **구조적으로 못 잡는** 결함 — 입력 손맛이 아니라 *렌더·HUD·입력 반영·시작·소프트락* — 을 **에이전트가 실제 브라우저에서 게임을 직접 플레이**하며 객관적으로 잡는다. (실증: 이 스킬이 '탭/클릭으로 8게임 중 7개가 시작조차 안 되는' 터치기기 쇼스토퍼를 잡았다. 헤드리스는 못 봤다.)
 
-## 0. 전제조건: playwright (없으면 설치부터)
-이 스킬은 playwright 브라우저가 있어야 동작한다. **진행 전 설치 여부를 먼저 확인**하고, 없으면 **설치부터 안내**한다(추정·임의 재설치 금지):
-- 확인(bash, zsh, PowerShell 에서 같은 줄. `PLAYWRIGHT_BROWSERS_PATH`, 없으면 OS 마다 다른 기본 폴더를 봄). 다른 명령으로 옮겨 쓰지 않는다:
+**시작:** 이 파일을 끝까지 읽는다. 게임을 여는 일, 조작, 화면 찍기, 앞뒤 견주기, 보고 글은 `scripts/play-qa.mjs` 가 한다. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다. 할 일은 화면의 안내를 옮겨 적고, 스크립트가 낸 그림을 열어 판정을 적는 것이다. 고친 뒤 다시 점검할 때와 다음 게임을 볼 때도 `open` 부터 같은 순서다.
+
+## 0. 전제조건: 브라우저
+- Node 18 이상과 Chrome, Edge, Chromium 가운데 하나. playwright 가 받아 둔 Chromium 도 스스로 찾는다. 꾸러미는 필요 없고 아무것도 내려받지 않는다. 다른 실행 파일을 쓰려면 환경 변수 `CHROME` 에 적는다.
+- 종료 3 이면 브라우저를 찾거나 띄우지 못한 것이다. Codex 샌드박스에서는 게임 서버 접속과 브라우저 실행이 막힐 수 있으니 같은 명령을 `sandbox_permissions: "require_escalated"` 로 다시 청한다. 그래도 안 되면 깔린 것을 확인한다(bash, zsh, PowerShell 에서 같은 줄):
   ```bash
   node -e "const o=require('os'),p=require('path'),e=process.env,h=o.homedir(),c={win32:e.LOCALAPPDATA||p.join(h,'AppData','Local'),darwin:p.join(h,'Library','Caches')}[process.platform]||e.XDG_CACHE_HOME||p.join(h,'.cache'),d=e.PLAYWRIGHT_BROWSERS_PATH||p.join(c,'ms-playwright');let f=[];try{f=require('fs').readdirSync(d).filter(n=>n.startsWith('chromium'))}catch(x){}console.log(d+': '+(f.join(' ')||'NONE'))"
   ```
-- `chromium` 폴더가 나오면 설치된 것이다. 실제로 띄워 보고, 뜨면 아무것도 설치하지 않는다.
-- `NONE` 이거나 뜨지 않으면 먼저 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`). 설치·검증 후 이 스킬을 이어서 진행한다.
+- `NONE` 이면 `setup-playwright` 스킬로 설치(Claude Code: `/banker:setup` → setup-playwright / Codex: `banker-setup-playwright`, 플러그인 설치면 `banker:setup-playwright`)한 뒤 이 스킬을 이어서 진행한다.
 
 ## 언제
 - 오너가 "네가 직접 플레이/qa해봐", "게임 테스트해봐" 류로 위임.
@@ -25,35 +26,52 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ## 객관(잡는다) vs 주관(오너 몫) — 정직하게 구분
 - **잡는다:** 부팅·렌더·HUD 겹침/글리프 tofu·깨진 에셋/이미지·콘솔 `SCRIPT ERROR`/`pageerror`·입력 반영·코어루프 진행(점수/조각 등 프록시)·소프트락·**타이틀 시작 실패**·글리치.
-- **못 잡는다(=오너 실기기):** 손맛/타이밍 체감·오디오 음색(디바이스 없음)·정밀 조준/타이밍/픽업이 필요한 진행. **합성입력이 못 한 진행 = 자동화 한계지 결함 아님** — '결함'으로 단정 금지, 한계 표기는 절차 3 대로.
-
-## 환경 (대상 환경에 맞게 설정)
-- Playwright (가상 디스플레이 환경 예): `PLAYWRIGHT_BROWSERS_PATH=$BROWSERS_PATH DISPLAY=$DISPLAY python`. chromium은 `launch(args=["--enable-unsafe-swiftshader","--no-sandbox"])`.
-- 스크린샷 폴더는 `tempfile.mkdtemp()`(node 는 `fs.mkdtempSync(path.join(os.tmpdir(),'play-qa-'))`)로 만든다. `/tmp` 를 직접 적지 않는다. 쓸 수 없으면 작업 폴더 아래에 두고, 그 자리를 보고에 적는다.
-  - 페이지가 열린 뒤의 `EPERM`, `PermissionError` 는 그림 저장이 막힌 것이지 브라우저 실행이 막힌 것이 아니다. 오류를 전문으로 찍어 막힌 경로를 본다. Codex 에서 브라우저 실행이 막히면 `sandbox_permissions: "require_escalated"` 로 승인을 청한다.
-- **몽타주**: 그림들을 `data:` 주소(base64)로 넣고 그림마다 번호를 적은 HTML 을 같은 브라우저의 `set_content` 로 열어 한 장으로 찍는다(PIL 불필요).
-- 서빙: 로컬 스테이징 빌드 경로 또는 라이브 URL(`$GAME_URL`). 로컬은 in-process `socketserver`로 **COOP/COEP 헤더 + `.wasm`→`application/wasm`** 필수.
-- 휴대폰은 뷰포트 **720×1280**(세로) · context `has_touch=True` · `touchscreen.tap`, PC 는 1280×800 · 마우스와 키보드 · wasm 부팅 로컬 ~12s / 라이브 ~15s(환경별 조정).
+- **못 잡는다(=오너 실기기):** 손맛/타이밍 체감·오디오 음색(디바이스 없음)·정밀 조준/타이밍/픽업이 필요한 진행. **합성입력이 못 한 진행 = 자동화 한계지 결함 아님** — '결함'으로 단정 금지, 한계 표기는 절차 4 대로.
 
 ## 절차 (cycle)
-1. **서빙** (로컬 staged 또는 라이브 URL).
-2. **조작표 쓰기**: 게임마다 load → 부팅 대기 → 타이틀을 찍어 연다. 해 보기 전에 화면과 안내의 조작을 모두 적는다. 시작 방법과 끌기는 기기마다, 방향은 키마다, 점수나 목숨을 바꾸는 행동은 종류마다 한 줄이다. 기대는 화면이나 안내가 말한 것만 적는다.
 
-   | 줄 | 기기 | 한 것 | 기대 | 앞 그림 | 뒤 그림 | 판정 |
-   |---|---|---|---|---|---|---|
-   | 1 | <기기> | <조작 하나, 누른 시간> | <안내가 말한 변화> | <본 자리나 값> | <본 자리나 값> | 됨, 결함, 확인하지 못함(해 본 방법 셋) |
-3. **한 줄씩 해 보기**: 줄마다 새로 연 페이지에서 그 조작 하나만 하고(키를 마우스로 대신하지 않음) 바로 앞뒤를 찍는다. 줄 번호를 적어 나란히 붙인 몽타주를 `Read`(Codex `view_image`)로 열어 표를 채운다. 고친 뒤 다시 점검하는 판도 같다.
-   - 앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다. 전역 변수, DOM, 소스에서 읽은 값은 그림을 대신하지 않는다. 열지 않은 화면은 "보지 않음" 으로 적는다.
-   - 새 페이지에서 한 번 더 해 똑같이 나온 것만 `결함` 이다. 시작 방법 하나가 안 되면 그것을 결함으로 적고, 되는 방법으로 들어가 계속한다.
-   - 점수나 목숨을 바꾸는 행동은 0.2초쯤마다 10초 넘게 이어 찍고, 장을 건너뛰지 않고 차례로 붙인 몽타주로 연다. 대상이 닿는 것, 색이나 크기가 바뀌거나 번쩍이는 것, 화면 끝에 닿기 전에 사라지는 것이 그 행동이 된 표시다. 그런 장의 앞뒤를 크게 다시 붙여 숫자를 견준다. 표시가 있는데 숫자가 그대로면 결함이다.
-   - 표시가 없으면 대상의 자리를 읽고 방법을 바꿔(다른 조작, 다른 자리, 더 오래) 세 번 더 한다. `확인하지 못함` 은 해 본 방법 세 가지를 적은 줄에만 쓴다.
-4. **진단**: 실제결함 / 합성입력한계 / 주관(오너) 3분류. 콘솔 에러도 모은다. 보고에 조작표를 그대로 싣고 `실제 결함: <n>건` 을 적는다(없으면 `실제 결함: 0건`). 빈 칸이 있거나 `확인하지 못함` 에 방법 세 가지가 없으면 보고하지 않고 3 으로 돌아간다.
-5. **수정 루프**(실제결함만): 코드수정 → 독립리뷰(author≠reviewer) → **재export(웹빌드 스크립트)** → in-browser 재검증 → 배포(사람승인 게이트) → 라이브 재검증.
-6. 주관 항목(손맛/음색/난이도) → 플레이테스트 체크리스트로 오너에게. 오너 실기기 몫임을 명시.
+`<S>` 는 이 스킬 폴더의 절대 경로다(Claude Code: 스킬 맨 위 "Base directory for this skill:", Codex: 이 SKILL.md 가 있는 폴더. npm 설치는 `~/.codex/skills/banker-play-qa`).
+
+```
+node "<S>/scripts/play-qa.mjs" open <주소>       # 처음 화면을 찍고 작업 폴더와 plan.json 을 만듦
+node "<S>/scripts/play-qa.mjs" run "<폴더>"      # 조작표의 남은 줄을 해 봄. 여러 번 이어서 실행함
+node "<S>/scripts/play-qa.mjs" report "<폴더>"   # 판정을 확인하고 보고 글을 냄
+```
+
+명령마다 끝에 `[다음 차례]` 가 나온다. 그대로 따른다. 종료 1 은 실패가 아니라 더 할 일이 있다는 뜻이다.
+
+1. **`open`.** 주소 대신 게임 폴더나 HTML 파일을 주면 스스로 서빙한다(COOP, COEP, wasm 형식 포함). 기기 하나만 하는 게임이면 `--device phone` 이나 `--device pc`. 불러오는 화면이 찍혔으면 `--boot 15000`.
+2. **안내 옮기기.** 처음 화면 그림을 열고, 적힌 안내를 `plan.json` 의 `guide` 에 한 줄씩 그대로 옮긴다. 사용자나 문서가 말한 조작도 더한다. 그 뒤 `run` 을 실행하면 빠진 줄을 JSON 으로 알려 준다. `rows` 에 더하고 다시 실행한다. 시작 줄을 먼저 하고, 게임 화면 그림이 나오면 나머지 줄을 채운다.
+3. **`run` 되풀이.** 한 번에 90초쯤 하고 멈춘다. "아직 남은 일이 있음" 이면 같은 명령을 다시 실행한다. 줄마다 새 페이지에서 그 조작 하나만 두 번 하고, 그대로 둔 판과 견준다.
+4. **판정.** 줄마다 나온 그림을 모두 `Read`(Codex `view_image`)로 열고 `code`, `before`, `after`, `verdict` 를 적는다. 열지 않은 그림의 값을 짐작해 적지 않는다.
+   - `됨`: 안내가 말한 대로 바뀜. `결함`: 두 번 다 안내대로 되지 않음. 시작 방법 하나가 안 되면 그것도 결함이다. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다.
+   - `확인하지 못함`: 방법 셋을 해 봤는데 그 행동 자체가 일어나지 않음. `more` 에 다른 조작이나 자리를 더해 셋을 채운다. 정밀 조준처럼 합성 입력으로 안 되는 것은 결함이 아니라 여기다. 잰 것에 "가르지 못함" 이 있으면(같은 조작을 다시 했더니 판마다 갈림) 방법이 셋이 안 돼도 여기에 두고 `because` 에 갈린 것을 적는다.
+   - 점수나 목숨(`score`)은 이어 찍은 장에서 대상이 닿거나, 번쩍이거나, 화면 끝에 닿기 전에 사라진 장을 찾아 그 앞뒤의 숫자를 견준다. 그런 장이 있는데 숫자가 그대로면 결함이고 그 장 번호를 `frame` 에 적는다.
+   - 조작과 상관없는 화면 결함(글자 깨짐, 겹침, 빈 그림)은 `"looks": [{"device": "phone", "saw": "<본 것>"}]` 에 적는다.
+5. **`report`.** 근거와 맞지 않는 판정과 빠진 줄은 돌려보낸다. 고쳐서 다시 실행한다. 통과하면 `[보낼 글]` 아래의 글을 그대로 답으로 보낸다. 줄이거나 다시 쓰지 않는다.
+6. **수정 루프**(실제결함만. 고치지 말라는 요청이면 5 에서 끝낸다): 코드수정 → 독립리뷰(author≠reviewer) → **재export(웹빌드 스크립트)** → in-browser 재검증 → 배포(사람승인 게이트) → 라이브 재검증.
+7. 주관 항목(손맛/음색/난이도) → 플레이테스트 체크리스트로 오너에게. 오너 실기기 몫임을 명시.
+
+### 조작표의 줄
+
+```json
+{"n": 4, "device": "pc", "kind": "move", "guide": 2, "do": {"key": "ArrowLeft", "ms": 800}, "expect": "<안내가 말한 변화>"}
+```
+
+| 칸 | 적는 것 |
+|---|---|
+| `device` | `phone`(720x1280, 터치)이나 `pc`(1280x800, 마우스와 키보드) |
+| `kind` | `start`(시작), `move`(그 밖의 조작), `score`(점수나 목숨이 바뀌는 행동. `at` 에 숫자 자리 `[x, y, 너비, 높이]`, `secs` 에 찍을 초) |
+| `do` | 조작 하나: `{"tap": [x, y]}`, `{"key": "Space"}`(KeyboardEvent.code), `{"drag": [[x, y], [x, y]]}`, 기다리기만 `{"wait": true}`. `ms` 는 누른 시간. `score` 는 조작의 목록도 됨 |
+| `more` | 해 볼 다른 방법의 목록. `do` 와 같은 꼴 |
+| `prep` | 그 조작을 하려면 먼저 있어야 할 일의 목록(예: 이어 하기 전에 게임이 끝나기를 기다림) |
+
+- 자리는 그림의 눈금(`x`, `y`)으로 읽는다.
+- 들어가는 방법을 스크립트가 못 찾으면 맨 위에 `"enter": {"pc": [<조작>, ...]}`. 들어간 뒤 장면이 늦게 바뀌면 `"settle": <ms>`.
 
 ## ★입력 함정 (하드-원 교훈 — 모르면 멀쩡한 게임을 '고장'으로 오판)
-- **시작은 HELD click**: `mouse.move(x,y); mouse.down(); wait(~250ms); mouse.up()`. **instant `click()` 금지** — ①폴링형 입력(예: onebutton의 `Input.is_mouse_button_pressed`)은 instant down+up을 프레임 사이에서 놓침 ②캔버스 포커스(예: Godot 웹 빌드).
-- **드롭/드로우/조준은 DRAG**(down+move+up), bare click 아님(머지 '드롭'=상단 드래그). 드래그는 인게임에서 잘 먹지만 bare click은 안 먹을 수 있다.
+- **시작은 HELD click**: 스크립트의 누르기는 250ms 다. instant click 은 ①폴링형 입력(예: onebutton의 `Input.is_mouse_button_pressed`)이 프레임 사이에서 놓침 ②캔버스 포커스(예: Godot 웹 빌드). `ms` 를 줄이지 않는다.
+- **드롭/드로우/조준은 DRAG**, bare click 아님(머지 '드롭'=상단 드래그). 드래그는 인게임에서 잘 먹지만 bare click은 안 먹을 수 있다.
 - **시작 후 맹목 Space 금지**: Space가 일부 게임을 **PAUSE**시킨다(타이틀=시작, 인게임=일시정지일 수 있음 — 화면 우상단 `❚❚` 확인).
 - **헤드리스 맹점**: env-게이트 오토데모는 `_start_game()`를 *직접 호출* → 입력-시작 경로 우회 → 헤드리스는 시작/입력 버그를 **구조적으로 못 봄**. in-browser만이 잡는다.
 

@@ -9,6 +9,7 @@
  *
  * - Image paths in the deck are local files, relative to the deck file's folder; both outputs embed them.
  * - check and build print warnings for text that may overflow its fixed box (the deck is still built).
+ * - check and build also print the places whose words say a value is not set yet ("채울 자리 후보:" lines).
  * - build checks every --out first (kind, duplicates, folder, existing files) and makes every output before it
  *   writes any, each through a random temporary
  *   name: a hard link (or an exclusive copy) puts it in place, so a file that appears meanwhile is never replaced;
@@ -21,7 +22,7 @@ import { constants, copyFileSync, existsSync, linkSync, readFileSync, renameSync
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { toHtml } from "./wp-html.mjs";
-import { deckBase, readDeck } from "./wp-model.mjs";
+import { deckBase, openSpots, readDeck } from "./wp-model.mjs";
 import { toPptx } from "./wp-pptx.mjs";
 
 // Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
@@ -100,11 +101,19 @@ function summary(m) {
   return `슬라이드 ${m.slides.length}, 표 ${count("table")}, 차트 ${count("chart")}, 이미지 ${count("image")}, 노트 ${notes}`;
 }
 
+/** One finished line per place to fill, so a report can copy it as it is. */
+function openLines(model, deckFile) {
+  const file = resolve(deckFile);
+  const spots = openSpots(model);
+  if (!spots.length) return `채울 자리 후보: 낱말로 찾은 것은 없음([확인 필요], 미정, 정하지 않음, 추후, TBD 같은 낱말만 찾으므로 빈 자리가 없다는 증명은 아님)\n`;
+  return spots.map((x) => `채울 자리 후보: ${x} (고칠 파일: ${file})\n`).join("");
+}
+
 function cmdCheck(args) {
   const res = readDeckFile(args);
   report(res);
   if (!res.model) return 1;
-  process.stdout.write(`OK ${summary(res.model)}\n`);
+  process.stdout.write(`OK ${summary(res.model)}\n${openLines(res.model, args.deck)}`);
   return 0;
 }
 
@@ -166,7 +175,7 @@ async function cmdBuild(args) {
   const made = [];
   for (const x of targets) made.push({ ...x, data: x.kind === ".pptx" ? await toPptx(res.model) : toHtml(res.model) });
   for (const x of made) process.stdout.write(`WROTE ${writeOut(x.path, x.data, args.force)}\n`);
-  process.stdout.write(`OK ${summary(res.model)}\n`);
+  process.stdout.write(`OK ${summary(res.model)}\n${openLines(res.model, args.deck)}`);
   return 0;
 }
 

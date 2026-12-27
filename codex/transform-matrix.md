@@ -36,7 +36,7 @@ The generator (`banker setup --codex`) applies the rules below for `target: both
 
 ## Caveats (documented; not blockers)
 - `append_wiki`, `compact-wiki` — Claude Code uses the OMC `wiki_*` MCP over `.omc/wiki`; Codex has no wiki MCP, so both skills tell it to use the `omx wiki <tool> --input <json> --json` CLI over `omx_wiki/` (same tool names and inputs, workspace-only writes).
-- `audit-web-page`, `play-qa`, `ultra-ui-qa` — need playwright (install via `setup-playwright`).
+- `audit-web-page`, `ultra-ui-qa` — need playwright (install via `setup-playwright`). `play-qa` needs Node 18+ and Chrome, Edge or Chromium only.
 - `setup-playwright` — genericize the `/banker:setup` trigger phrasing for the Codex copy.
 - `visual-ralph` — needs an imagegen path (Stitch via `setup-stitch`, or Gemini) + a frontend repo; static/live-URL reference works without imagegen.
 - `ralph-qa` — runs with no external dependency: the backbone of 3+ session-model reviewer agents always runs, and an external CLI seat joins only on its flag (`--codex`, `--gemini`, `--opencode`), on that CLI's best model as the probe reads it from local config and the CLI's bundled list (the probe sends no HTTP request and no prompt; opencode is started with its model-list refresh off). Its absence is a coverage fact (model axis uncovered), not a degraded mode. A same-runtime `critic` is never substituted for an external seat — on Codex that would be GPT approving GPT, i.e. self-approval.
