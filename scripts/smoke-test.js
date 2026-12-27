@@ -2069,6 +2069,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
+    // The answer named no page for a value left out of the digest. The marker lets digest-check print path and kind.
+    ['skills/summary-wiki/SKILL.md', /^- 나오면[^\n]*`- 비밀값 뺌: 관리자 비밀번호`[^]*`비밀값 뺌:` 줄이 나오면 하나도 빼지 않고 함께 옮긴다[^]*시크릿 스캔 통과\.\n비밀값 뺌: \.omc\/wiki\/staging-console\.md \(관리자 비밀번호\)\n```/m],
     // Called by the bare command, the user has said nothing in Korean, and two of three sessions of each ended in English.
     ...[['summary-wiki', '### 4\\. 검증', 'digest 와 위키 본문'], ['cleansing-memory', '### 6\\. 검증', '메모리 파일 본문']].map(([s, step, kept]) => [`skills/${s}/SKILL.md`,
       new RegExp(`^# ${s}[^\\n]*\\n\\n\\*\\*답의 언어:\\*\\* 사용자에게 하는 답은 한글로 쓴다[^\\n]*명령만 받았을 때도 한글[^\\n]*${kept}의 언어를 바꾸라는 뜻이 아니다[^]*^${step}[^]*^\\*\\*마지막 답은 한글로 쓴다\\(사용자가 다른 언어로 말했으면 그 언어\\)`, 'm')]),
