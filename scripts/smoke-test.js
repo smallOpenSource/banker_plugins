@@ -1900,6 +1900,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const triageRules = [
     ['skills/ralph-qa/SKILL.md', /내부와 외부 모두 \*\*단독 줄 `VERDICT: <값>`\*\* 하나가 필수다/, /게이트\(시험, smoke\)를 돌려/],
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
+    // three seats and the author approved a change without opening the README that held the repo's rules
+    ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
     // a run given no --max reported `반복: 3/3`: the template itself says the limit is then 5
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /\n *반복: <iterations run>\/<the --max given to ralph-qa, 5 when none was given>\n/, /<iterations run>\/<--max>/]),
     ['skills/ultra-chain/SKILL.md', /`반복: <돈 횟수>\/<--max, 주지 않았으면 5>`/, /<돈 횟수>\/<max>/],

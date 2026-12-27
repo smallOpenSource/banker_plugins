@@ -27,7 +27,9 @@
  * repo's own (another repo's through a .git file or link, commondir, core.worktree, alternates or
  * links in refs and objects) stops. git runs by its absolute path from <d>, never from the repo. A
  * stop is a Stop with the 0.20.4 wording. The secret scan and the size are reported, not stopped
- * on: the author masks prompt.md and runs check.
+ * on: the author masks prompt.md and runs check. The repo root's README, manifests, CLAUDE.md and
+ * AGENTS.md that neither the diff nor spec.md holds are named (missingRuleFiles, todo), never added:
+ * what is added goes to the external seats' providers too.
  */
 import { closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -557,6 +559,50 @@ function assemble(ctx, spec, tree) {
   return { raw, unsent };
 }
 
+// ---- the rule files the author left out: a run whose spec.md held package.json alone was approved by three seats, and
+// nobody had opened the README with the repo's four rules.
+const RULE_NAMES = new Set(["claude.md", "agents.md", "skill.md", "package.json", "pyproject.toml", "setup.py", "cargo.toml", "go.mod", "pom.xml",
+  "build.gradle", "build.gradle.kts", "gemfile", "composer.json"]);
+const README = /^readme(?:[._-][a-z0-9_-]+)?\.(?:md|mdx|markdown|txt|rst|adoc|asciidoc|org)$|^readme$/;
+const LARGE_FILE = 64 * 1024;
+
+// Of several READMEs (translations) the one to read first: README.md, README, another plain one, then by name.
+function mainReadme(names) {
+  const rank = (n) => ["readme.md", "readme"].indexOf(n) + 1 || (/^readme\.[a-z]+$/.test(n) ? 3 : 4);
+  const low = (n) => n.toLowerCase();
+  return names.filter((n) => README.test(low(n))).sort((x, y) => rank(low(x)) - rank(low(y)) || (x < y ? -1 : 1)).slice(0, 1);
+}
+
+// A root name as { file, bytes }: a link by the file in the repo it leads to (a `file` line stops at a link), null for
+// a folder, a dead link or one that leads out of the repo. Nothing is read, only its size.
+function ruleFile(top, name) {
+  try {
+    const linked = lstatSync(join(top, name)).isSymbolicLink();
+    const file = linked ? repoRel(top, realpathSync.native(join(top, name))) : name;
+    const st = file === null || file.startsWith(".git/") ? null : statSync(join(top, file));
+    return st?.isFile() ? { file, bytes: st.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+function missingRuleFiles(ctx, spec, tree) {
+  const names = readdirSync(ctx.top);
+  const found = [...mainReadme(names), ...names.filter((n) => RULE_NAMES.has(n.toLowerCase())).sort()].map((n) => ruleFile(ctx.top, n)).filter(Boolean);
+  if (!found.length) return [];
+  const inDiff = zList(ctx.git(["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", tree, "--"], { index: ctx.idx }).stdout);
+  const listed = spec.map((u) => repoRel(ctx.top, resolve(ctx.top, u.path))).filter(Boolean);
+  // 128: a linked name that leads into a submodule. Naming files never stops prepare.
+  const ignored = zList(ctx.git(["check-ignore", "-z", "--stdin"], { index: ctx.idx, input: `${found.map((f) => f.file).join("\0")}\0`, ok: [0, 1, 128] }).stdout);
+  const there = new Set([...inDiff, ...listed, ...ignored].map((p) => p.toLowerCase()));
+  return found.filter((f, i) => !there.has(f.file.toLowerCase()) && found.findIndex((x) => x.file === f.file) === i);
+}
+
+function ruleFilesTodo(files) {
+  const shown = files.map((f) => (f.bytes > LARGE_FILE ? `${f.file}(${f.bytes} 바이트, 큰 파일)` : f.file)).join(", ");
+  return `저장소의 기준 파일이 검토 입력에 없다: ${shown}. 먼저 직접 읽고, 내부 좌석 모두의 지시에 그 경로를 적는다. raw.md 에도 실으려면 spec.md 에 \`file <이름>\` 줄을 더하고(큰 파일은 필요한 줄만 \`range <시작> <끝> <이름>\`) prepare 를 다시 한다. 외부 좌석이 있으면 실은 내용이 그 프로바이더로도 나간다`;
+}
+
 export function buildPayload({ dir, repo, base, id, env = process.env }) {
   checkId(id);
   for (const f of OUTPUTS) removeFile(join(dir, f));
@@ -568,11 +614,13 @@ export function buildPayload({ dir, repo, base, id, env = process.env }) {
   try {
     copyIndex(git, top, ctx.idx);
     const { raw, unsent } = assemble(ctx, spec, tree);
+    const rules = missingRuleFiles(ctx, spec, tree);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
     writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n` });
-    return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length };
+    return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
+      missingRuleFiles: rules.map((f) => f.file), ...(rules.length ? { todo: ruleFilesTodo(rules) } : {}) };
   } finally {
     removeFile(ctx.idx);
     removeFile(`${ctx.idx}.lock`);
