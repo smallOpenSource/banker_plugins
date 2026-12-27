@@ -1961,6 +1961,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // An unattended chain ended at 2/9: the interview sent its result as the answer and no tool call followed.
     ['skills/ultra-chain/SKILL.md', /^- \*\*안쪽 스킬의 끝은 연쇄의 끝이 아니다\.\*\*[^\n]*그 글로 턴을 끝내지 않는다[^]*^## 2\. [^]*`--nested`[^\n]*ultra-interview 의 끝이지 연쇄의 끝이 아니다[^\n]*`02-spec\.md` 를 쓰고[^\n]*3단계를 시작한다/m],
     // Assumptions nobody had answered became "사용자 답변" to get past the checker.
+    // A session opened two pages, found no text of the law, and ended the turn asking whether to go on instead of sending the questions.
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\* 첫 답을 보내기 전에 웹을 여는 명령이나 도구를 실제로 실행한다[^\n]*\*\*조사가 모자라도 인터뷰를 멈추지 않는다\.\*\*[^\n]*같은 턴에서 더 열고[^\n]*`ask` 의 글을 보낸다/m, /그 표를 채우지 못했으면 질문을 보내지 않는다/],
+    ...['ultra-interview', 'ultra-chain', 'rfp-author'].map((k) => [`skills/${k}/SKILL.md`, /"웹 조사 불가" 로 끝나거나 정한 만큼\(분야마다 그룹 6곳\) 열고도 결과를 내지 못하면[^\n]*"전문가 작업 방식 조사 못 함: <까닭>"[^\n]*(?:이어 간다|진행한다)/]),
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],

@@ -333,6 +333,36 @@ test('표의 칸에 든 | 와 줄바꿈이 표를 깨지 않음', () => {
   assert.match(passes(draft(E(1), I(2, { text: '값 = a|b', basis: '첫 줄\n둘째 줄' }))), /^\| 2 \| 값 = a\\\|b \| I \| - \| 첫 줄 둘째 줄 \|$/m);
 });
 
+// ---------- 조사가 모자랄 때: 멈추지 않고 이어 감 ----------
+
+test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추지 않는 순서를 표준 오류로 알림', () => {
+  const r = run('new');
+  assert.equal(r.code, 0);
+  assert.match(r.out, /^[^\n]*items\.json\n$/);
+  fs.rmSync(path.dirname(r.out.trim()), { recursive: true, force: true });
+  assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
+  assert.match(r.err, /하나도 열지 않았으면 먼저 엶[^]*두 곳 더[^]*법이 정하면 I[^]*아니면 P/);
+  assert.match(r.err, /masters 에 "전문가 작업 방식 조사 못 함: <까닭>"/);
+});
+
+test('ask 가 글을 내지 않을 때도 멈추지 않고 할 일을 알림. final 은 알리지 않음', () => {
+  refused({ items: [E(1)], research: [] }, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
+  assert.doesNotMatch(finish(asked(E(1), P(2)), [E(1), P(2)]).out, /더 조사할지/);
+});
+
+test('법 본문을 못 읽고 lfm 도 못 마친 조사로 질문을 보냄. 못 한 까닭이 글에 나옴', () => {
+  const why = '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403';
+  const law = { n: 1, text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', kind: 'I', was: 'E', basis: '본문 확인 못 함. https://law.example/act 에서 시행 중인 조항을 확인' };
+  const text = passes({ items: [law, P(2)], research: [{ items: [1], opened: ['https://law.example/act', 'https://copy.example/act'], result: '조문 없음. 사본은 옛 판' }], masters: why });
+  assert.match(text, /^조사 [^]*\n\n전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403\n\n가정 [^]*질문 [^]*#2/);
+  assert.doesNotMatch(passes(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', verdict: '적용', items: [1] }] })), /전문가 작업 방식/);
+});
+
+test('조사가 모자라다는 까닭만으로는 지나가지 못함: 연 웹 주소도, 조사 줄도 있어야 함', () => {
+  const why = { masters: '전문가 작업 방식 조사 못 함: 시간이 걸림' };
+  refused(Object.assign({ items: [P(1, { was: 'E' })], research: [] }, why), /연 웹 주소가 하나도 없음[^]*#1 E 후보인데 조사 줄이 없음/);
+});
+
 test('고칠 것이 생기면 앞서 낸 글의 파일을 지움', () => {
   const file = asked(E(1), P(2)), out = file.replace(/\.json$/, '.ask.md');
   assert.ok(fs.existsSync(out));
