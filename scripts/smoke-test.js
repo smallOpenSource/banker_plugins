@@ -2013,6 +2013,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
     ['skills/setup-stitch/SKILL.md', /`\$CODEX_HOME\/config\.toml`\(기본 `~\/\.codex\/config\.toml`\)의 `\[mcp_servers\.stitch\]`/],
     ['skills/lineage/SKILL.md', /모두 `null` 이면 WARN[^\n]*요약을 새로 쓰지 않았다고 사용자에게 알린다\.[^\n]*캐시 WARN 탓으로 적지 않는다/],
+    // Codex took the first and largest model listed for the wording seats
+    ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
+    ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder

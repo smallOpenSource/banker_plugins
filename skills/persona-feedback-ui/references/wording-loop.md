@@ -65,7 +65,11 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 | p3, v3 | `sonnet`, `low` | luna, `low` |
 
 - Claude Code: `Agent`, `subagent_type: "Plan"`, `model` 과 `effort` 는 표대로. 셋을 한 메시지에서 띄운다.
-- Codex: `spawn_agent` 를 `agent_type` 없이, `model` 에 luna id, `reasoning_effort` 에 노력을 준다. v2 는 `fork_turns: "none"`, v1 은 `fork_context` 를 주지 않는다. `wait_agent` 로 받고 `close_agent` 로 닫는다. luna id 는 도구가 받는 모델 목록에서 고른다.
+- Codex: `spawn_agent` 를 `agent_type` 없이, `model` 에 luna id, `reasoning_effort` 에 노력을 준다. v2 는 `fork_turns: "none"`, v1 은 `fork_context` 를 주지 않는다. `wait_agent` 로 받고 `close_agent` 로 닫는다.
+- Codex 의 luna id: `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)에서 이름에 `luna` 가 든 것 가운데 판이 가장 높은 것(예: `gpt-6-luna`). 목록 맨 앞의 큰 모델(astra, sol 등)을 고르지 않는다. 가장 비싼 모델이 쓰인다.
+  - luna 가 하나도 없을 때만 세션 모델에 노력 `low` 로 하고 보고에 적는다.
+  - 세션과 같은 모델이면 `model` 인자를 주지 않고, 이름을 짐작하지 않는다.
+  - `seats.json` 의 `model` 에는 띄운 모델의 실제 이름을 적는다. 세션 모델이면 세션 기록(`<CODEX_HOME>/sessions/` 아래, 이름이 `CODEX_THREAD_ID` 값으로 끝나는 `rollout-*.jsonl`)의 마지막 `turn_context` 줄에 있는 `model` 이다. 읽지 못하면 `모름` 으로 적는다.
 - Codex 의 하위 에이전트는 부모 세션의 모델 이름을 밝힌다. 그래서 `seats.json` 맨 앞에 `"modelCheck": "none"` 을 넣는다.
 - 좌석은 서로의 답과 이 대화를 보지 않는다. 경로와 지시만 받는다.
 
@@ -75,6 +79,14 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 { "scope": "full",
   "proposers": [{ "seat": "p1", "model": "sonnet", "effort": "medium" }, { "seat": "p2", "model": "haiku", "effort": "medium" }, { "seat": "p3", "model": "sonnet", "effort": "low" }],
   "voters": [{ "seat": "v1", "model": "sonnet", "effort": "medium" }, { "seat": "v2", "model": "haiku", "effort": "medium" }, { "seat": "v3", "model": "sonnet", "effort": "low" }] }
+```
+
+`W/seats.json`(Codex):
+
+```json
+{ "modelCheck": "none", "scope": "full",
+  "proposers": [{ "seat": "p1", "model": "<luna id>", "effort": "medium" }, { "seat": "p2", "model": "<luna id>", "effort": "low" }, { "seat": "p3", "model": "<luna id>", "effort": "low" }],
+  "voters": [{ "seat": "v1", "model": "<luna id>", "effort": "medium" }, { "seat": "v2", "model": "<luna id>", "effort": "low" }, { "seat": "v3", "model": "<luna id>", "effort": "low" }] }
 ```
 
 ## 기준
