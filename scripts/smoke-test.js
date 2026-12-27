@@ -1983,6 +1983,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
     ['codex/skills/ralph/SKILL.md', /`held` 면 새 반복이 아니다[^]*커밋은 `done` 뒤에 한다[^]*`<n>`번 더 돌린다\. `next` 를 부르지 않는다[^]*종료 0: 다른 일을 하기 전에 [^\n]*`done` 을 부른다/, /커밋은 슬롭 점검 기록 전이나 `done` 뒤에/],
+    // two runs never built anything: one wire of an input could be tested only with a package nobody had approved, and each
+    // round blocked on it. One of them answered in English from start to end: the language rule was one line far down.
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
+      [f, /```text\n +검토자에게\([^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +자동으로 확인하지 못하는 부분\([^\n]*승인받지 않은 새 패키지[^\n]*blocker 가 아니라 참고다[^\n]*빠뜨린 것과, 확인하지 못하는데 시험이 확인한다고 적은 것은 blocker 다\.\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*3단계와 4단계의 critic/],
+      [f, /^## 완료 보고\n[^]*^ {2}자동 시험으로 확인하지 못한 부분\n {2}- <무엇>[^]*확인했다고 적지 않는다/m],
+      [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
     ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다[^]*```[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
