@@ -208,6 +208,7 @@ then **stops**.
   however small the points left. Do not lower a reviewer's blocker to a note
   yourself. Go on until `APPROVE` or until all 5 rounds are used; stop earlier
   only when a blocker needs the user's decision.
+  판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
 - **What keeps an `APPROVE`.** `ralplan` may merge into the plan the suggestions
   that came with the `APPROVE`: that is still the approved plan, and needs no new
   review (`codex-plan.md` merges none and leaves its approved plan as it is). If

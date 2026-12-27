@@ -421,6 +421,7 @@
 - `all-in-one`, `ultra-init`, `ultra-chain`: 검토자에게 줄 말을 손으로 더하라고 해 `ralph-qa` 의 새 순서와 어긋나던 것. 저자의 글, 적대적 검토, 게이트 폴더, 깨진 프레이밍의 까닭을 이제 `ralph-qa` 의 `prepare` 와 `report` 에 플래그로 넘긴다.
 - `front-qa`, `rfp-author`: 계획 검토가 요청에 없는 규칙으로 막아 5회를 다 쓰고 멈추던 것. `all-in-one` 과 같은 막음 기준을 검토자에게 넘긴다. `front-qa` 는 요구에 없으면 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 값만 올리고 게이트 스크립트를 다시 쓰지 않는다.
 - Codex `ralph`: 고친 것 없이 게이트를 다시 돌리거나 검토를 받을 때마다 반복을 하나씩 써서, 끝난 일이 반복 한도로 멈추던 것. 이제 고칠 것이 없으면 `next` 가 반복을 늘리지 않고, `next`, `check`, `verdict`, `done` 이 지금 할 일을 명령까지 알려 준다. 승인을 받으면 `done` 을 먼저, 커밋은 그 뒤에 하라고 알린다. `front-qa` 도 `TEST_FLOOR` 를 검토 전에 올리고 커밋은 승인 뒤에 한다. 게이트와 승인 기준은 그대로다.
+- `front-qa`: 계획 검토자가 `ITERATE` 로 답했는데 "고치면 재검토 없이 승인" 이라는 덧붙임을 승인으로 읽고, 보고에 합의했다고 적던 것. 이제 판정은 판정 줄로만 읽고, 고친 곳을 다시 보여 `APPROVE` 줄을 받는다. 완료 보고에는 Architect 와 Critic 의 마지막 판정 줄을 글자 그대로 옮기고, 레퍼런스와 달랐던 점을 고정 항목으로 적는다. 판정 줄 규칙은 `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author` 에도 넣었다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
