@@ -118,7 +118,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
   ```
   <ralph-qa's gate block, every line from 게이트(관측): on>
   <ralph-qa's verdict line, 판정: ...>
-  반복: <iterations run>/<--max>
+  반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
   ```
 - **Resuming an interrupted run:** the plan file in `.omc/plans/` and ralph's PRD (`.omc/state/sessions/<id>/prd.json`, with its stories' `passes` flags) are the durable record. Hand both to a new `ralph` run; for a new session, prepare it with `ready-compact --hand-off`, which must also carry the `<g>` path (the pre-change record) and the first ralph session id. On resume, Phase 3 judges against the iteration-0 records in `<g>`; never run iteration 0 again on the half-changed tree, and do not judge by the baseline a new ralph records there: either would excuse regressions made before the interruption. The same goes for a resume in the same session.
 

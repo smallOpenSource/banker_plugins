@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { checkRun, continueFor, parseArgs } from "./ralph-state.mjs";
+import { checkRun, continueFor, parseArgs, reviewerLines } from "./ralph-state.mjs";
 
 const TOOL = fileURLToPath(new URL("./ralph-state.mjs", import.meta.url));
 const GATE = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
@@ -245,6 +245,25 @@ test("an output file changed after its record keeps the run from ending; evidenc
   assert.deepEqual(ev.records.map((r) => [r.id, r.iter, r.verdict]), [["tests", 1, "pass"]]);
   writeFileSync(out, "edited\n");
   assert.match(check(w).json.missing.join("\n"), /출력 파일이 기록과 다름/);
+});
+
+// A reviewer approved with `git diff` and `nl` alone: the paths were in its instructions, the order to open them was not.
+test("evidence hands back the reviewer's orders: every output file of iteration 0 and this one, what to write, how to read a large one, no APPROVE without it", (t) => {
+  const w = world(t);
+  start(w);
+  runGate(w, "tests", PASS, 0);
+  next(w);
+  runGate(w, "tests", nodeCmd("-e", "console.log('x'.repeat(40000))"), 1);
+  const { records, reviewerLines: lines } = rs(w, ["evidence", "--dir", w.g]).json;
+  assert.equal(records.length, 2);
+  assert.deepEqual(lines.slice(1, 3), [`- 반복 0 tests: ${records[0].output} (0 바이트)`, `- 반복 1 tests: ${records[1].output} (${records[1].bytes} 바이트, 큰 파일)`]);
+  assert.match(lines[0], /^판정하기 전에 .*직접 연다/);
+  assert.match(lines[3], /`게이트 출력: <파일 경로> 통과 <수>, 실패 <수>, 건너뜀 <수>`/);
+  assert.match(lines[4], /끝 200줄.*검색/);
+  assert.match(lines[5], /열지 못한 파일.*`VERDICT: APPROVE` 를 쓰지 않는다/);
+  next(w);
+  assert.deepEqual(rs(w, ["evidence", "--dir", w.g]).json.reviewerLines.filter((l) => l.startsWith("- ")), [lines[1]], "an earlier iteration's file is not asked for");
+  assert.deepEqual(reviewerLines([]), [], "a run with no gate record has no such order");
 });
 
 test("next stops at --max; stop ends the run with its reason, and done then refuses", (t) => {

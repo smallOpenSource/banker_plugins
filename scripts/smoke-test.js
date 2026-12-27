@@ -1900,6 +1900,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const triageRules = [
     ['skills/ralph-qa/SKILL.md', /내부와 외부 모두 \*\*단독 줄 `VERDICT: <값>`\*\* 하나가 필수다/, /게이트\(시험, smoke\)를 돌려/],
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
+    // three seats and the author approved a change without opening the README that held the repo's rules
+    ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
+    // a run given no --max reported `반복: 3/3`: the template itself says the limit is then 5
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /\n *반복: <iterations run>\/<the --max given to ralph-qa, 5 when none was given>\n/, /<iterations run>\/<--max>/]),
+    ['skills/ultra-chain/SKILL.md', /`반복: <돈 횟수>\/<--max, 주지 않았으면 5>`/, /<돈 횟수>\/<max>/],
+    ['skills/ralph-qa/SKILL.md', /\n {3}판정: [^\n]*\n {3}반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n {3}```[^]*\n판정: APPROVE\(3축\)[^\n]*\n반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n```/],
+    // a reviewer approved without opening one gate output file
+    ['codex/skills/ralph/SKILL.md', /`evidence` 출력의 `reviewerLines` 는 검토자 지시에 글자 그대로 붙인다[^]*`APPROVE` 를 기록하기 전에 답에 `게이트 출력:` 줄이[^\n]*빠졌거나 다르면 기록하지 않는다/],
     // a final report cut the gate block down to `4/4 통과, verify 일치`: gate now hands back the finished text
     ['skills/ralph-qa/SKILL.md', /좌석 판정을 모두 받은 뒤, 보고를 쓰고 `<g>` 를 지우기 전에 같은 `gate` 를 한 번 더 돌린다[^]*마지막 `gate` 가 낸 글을 그대로 붙인다\. 줄이거나 다시 쓰지 않는다\.[^\n]*`<g>\/gate-block\.md`/, /지문 3f9a…|sha256 9c1e…/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /text the last\s+`gate` wrote \(`<g>\/gate-block\.md`\): paste them as they are, never shortened or\s+reworded/]),

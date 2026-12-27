@@ -515,6 +515,43 @@ const canLink = (() => {
   }
 })();
 
+// Three seats approved a change without anyone opening the README that held the repo's rules.
+test("prepare names the root rule files neither the diff nor spec.md holds, and adds none of them", { skip: SKIP }, (t) => {
+  const ctx = repo(t);
+  const files = { "Readme.md": "rule one\n", "README.ko.md": "k\n", "README.png": "x\n", "package.json": "{}\n", "AGENTS.md": "a\n", "docs/README.md": "d\n", "CLAUDE.md": "mine\n" };
+  for (const [f, text] of Object.entries(files)) put(ctx, f, text);
+  put(ctx, ".gitignore", "*.log\nCLAUDE.md\n");
+  git(ctx, "add", ".");
+  git(ctx, "commit", "-qm", "files");
+  put(ctx, "a.txt", "two\n");
+  let r = prep(ctx, { spec: "file package.json\n" });
+  assert.deepEqual(r.missingRuleFiles, ["Readme.md", "AGENTS.md"], "one README of several, no ignored file, nothing below the root");
+  assert.match(r.todo, /Readme\.md, AGENTS\.md\. 먼저 직접 읽고.*프로바이더로도 나간다$/);
+  assert.ok(!r.prompt.includes("rule one"), "named, not sent");
+  put(ctx, "AGENTS.md", "changed\n");
+  r = prep(ctx, { spec: `file ./package.json\nfile ${join(ctx.repo, "Readme.md")}\n` });
+  assert.deepEqual([r.missingRuleFiles, r.todo], [[], undefined], "a file line in any spelling and a file in the diff are there");
+  put(ctx, "Readme.md", "x".repeat(70000));
+  git(ctx, "commit", "-qm", "large", "Readme.md");
+  assert.match(prep(ctx, { spec: "file package.json\n" }).todo, /Readme\.md\(70000 바이트, 큰 파일\)/);
+  assert.deepEqual(prep(ctx, { spec: "file package.json\nrange 1 1 Readme.md\n" }).missingRuleFiles, [], "a range of it is enough");
+});
+
+test("a repo with only a translated README names it, and a linked rule file goes by the file it leads to", { skip: SKIP || (!canLink && "no symlinks here") }, (t) => {
+  const ctx = repo(t);
+  put(ctx, "README.ko.md", "k\n");
+  put(ctx, "AGENTS.md", "a\n");
+  writeFileSync(join(ctx.dir, "out.toml"), "x\n");
+  symlinkSync("AGENTS.md", join(ctx.repo, "CLAUDE.md"));
+  symlinkSync(join(ctx.dir, "out.toml"), join(ctx.repo, "pyproject.toml"));
+  symlinkSync("nowhere", join(ctx.repo, "go.mod"));
+  mkdirSync(join(ctx.repo, "Gemfile"));
+  git(ctx, "add", ".");
+  git(ctx, "commit", "-qm", "links");
+  put(ctx, "a.txt", "two\n");
+  assert.deepEqual(prep(ctx).missingRuleFiles, ["README.ko.md", "AGENTS.md"]);
+});
+
 test("a related range is not read through a link: a tracked or listed link, or a file in a linked folder, stops", { skip: SKIP || (!canLink && "no symlinks here") }, (t) => {
   const ctx = repo(t);
   const outside = join(ctx.dir, "outside");
