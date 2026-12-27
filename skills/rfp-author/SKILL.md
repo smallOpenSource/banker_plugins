@@ -21,10 +21,12 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ## 핵심 원칙 (불변)
 1. **반증된 주장 금지** ([research-provenance.md](references/research-provenance.md) §2): ① 조달청 "±10점 분야별 가감" rule(0-3, 그런 rule 없음) ② 요구상세화가 구 「소프트웨어산업 진흥법」 제20조③ 법적의무(0-3, 구법 폐지) ③ 인터페이스 prefix `SIR`(실제 `INR`).
-2. **currency**: 법적근거는 **2020 「소프트웨어 진흥법」**(제44조/제50조) 인용. 구법 인용 금지.
+2. **currency**: 법적근거는 **2020 「소프트웨어 진흥법」** 인용. 구법 인용 금지.
+   - 조문은 그 조문이 정하는 내용의 문장에만 붙인다. **제44조**는 요구사항 명확화와 공개, **제50조**는 과업심의위원회다. 요구사항을 기능, 성능 등으로 나누는 것은 법이 아니라 NIPA/SWIT 방법론이라 조문을 붙이지 않는다(korean-rfp-framework §4).
+   - 발주자가 국가기관 등인지 자료로 알 수 없으면 이 조문을 인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉 을 함께 쓴다.
 3. **기밀 누출 금지**: SoT 전달·과업내용에 **시크릿·실데이터·외부 토큰 값** 절대 미기입(구조/요건만). `.env.*`·키·실패스워드·실제 호스트/포트 비노출.
 4. **IP default 주의**: 저작권 default는 **개발사 보유** → 발주자 귀속은 **계약 명시 필수**("hereby assigns" 현재형 양도). 발송본의 계약 조건에 "산출물의 저작재산권 전부를 발주자에게 양도한다" 처럼 단정해서 쓴다. 빈말("IP는 우리 것", "계약서에서 정한다") 금지.
-5. **OPEN 정직 표기**: 미검증 항목(예: 망분리/PIPA 조문 현행 호수·LLM 계약문구·LLM eval binary 임계·SoT 전달방식)은 RFP에 **〈OPEN〉**으로 명시하고 추가 리서치/법무 검토 표시. "정합 OK"/"아마도" 금지. 입력 자료(메모, SoT)에 없는 규모 수치와 회사 사정도 지어내지 않는다. 발송본의 그 자리에 〈OPEN: 발주자 확인〉 을 쓴다. 대화나 내부 메모에만 가정이라고 적는 것으로는 부족하다.
+5. **OPEN 정직 표기**: 미검증 항목(예: 망분리/PIPA 조문 현행 호수·LLM 계약문구·LLM eval binary 임계·SoT 전달방식)은 RFP에 **〈OPEN〉**으로 명시하고 추가 리서치/법무 검토 표시. "정합 OK"/"아마도" 금지. 입력 자료(메모, SoT)에 없는 규모 수치와 회사 사정도 지어내지 않는다. 발송본의 그 자리에 〈OPEN: 발주자 확인〉 을 쓴다. 대화나 내부 메모에만 가정이라고 적는 것으로는 부족하다. 누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다. 마지막 글과 이어진 질문의 답에서도 같다.
 6. **verify-before-claim**: 모든 수치·조문·배점은 `references/`로 추적(인용 동반). 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료". 커밋/푸시는 사용자 명시 시만.
 7. **쪽번호·인용 의무**: 디자인/문서 SoT(예: 디자인 데크 PDF의 N쪽, 인용키 `<DesignRef(page-section)>`) 인용 시 **page-NNN/쪽번호 직접 기록**. file:LINE/page 없는 "정합 OK" 금지.
 8. **벤더 노출 게이트**: 발송본엔 현황(As-Is)·내부 SoT file:LINE·실제 호스트/포트·내부식별자(보안필터 제품명/내부 테이블 prefix/모델ID)·"deep-research"·"lfm"/추적박스·em-dash(`—`→`-`) 비포함. 내부 추적은 `references/`에만.
@@ -49,8 +51,8 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
    - Codex: 이 세션의 `spawn_agent` 인자에 `agent_type` 이 있으면 OMX `$ralplan --deliberate` 를 부르고 계획만 쓰고 멈추라고 넘긴다(`$ultragoal` 로 넘어가지 않음). 없으면 OMX `$ralplan` 을 부르지 않고 대체 절차 `codex-plan.md`(Codex npm 길 `<S>/../banker-ralph-qa/references/codex-plan.md`, 플러그인 길 `<S>/../ralph-qa/references/codex-plan.md`, `<S>` 는 이 스킬 폴더)를 읽어 `--deliberate` 로 따른 뒤 3단계로 이어 간다. OMX `$ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 부른 OMX `$ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 같은 대체 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다.
 3. **섹션 병렬 작성** — 5+ 섹션이면 `team`(워커별 절 담당), 소규모는 agent `oh-my-claudecode:writer`. 각 절은 `templates/rfp-skeleton.md`를 채우고 `references/`를 인용.
 4. **미검증 보강** — OPEN 항목(특히 망분리/PIPA/보안성심의/secure-coding)은 `autoresearch`/`deep-research`(0단계의 `lfm` 처럼 `banker` 이름으로 부른다) 또는 agent `document-specialist`로 **추가 리서치 후** SER에 반영. 미보강 시 〈OPEN〉 유지.
-5. **검수(별도 lane)** — 변환 전에 반드시 한다. 이 스킬이 하위 에이전트를 명시해 요청하는 단계다. 저자가 아닌 에이전트에 원고와 입력 자료의 경로, 아래 목록만 넘긴다. Claude Code 는 agent `oh-my-claudecode:critic` 또는 `verify`, Codex 는 `spawn_agent`(`agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음).
-   - ① 반증 항목 미혼입 ② currency(2020 진흥법) ③ 인용 추적성 ④ 기밀 누출 0
+5. **검수(별도 lane)** — 변환 전에 반드시 한다. 이 스킬이 하위 에이전트를 명시해 요청하는 단계다. 저자가 아닌 에이전트에 원고와 입력 자료와 `references/` 의 경로, 아래 목록만 넘긴다. Claude Code 는 agent `oh-my-claudecode:critic` 또는 `verify`, Codex 는 `spawn_agent`(`agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음).
+   - ① 반증 항목 미혼입 ② currency(2020 진흥법) ③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지, 적용 대상을 모르면 〈OPEN〉 이 있는지 ④ 기밀 누출 0
    - ⑤ 배점표가 발주 방식과 맞고(직발주는 간이배점, 공공 입찰은 80+20) 합이 100
    - ⑥ 발송본의 규모 수치와 배경 문장이 하나씩 입력 자료에 있음. 없는 것은 〈OPEN〉
    - ⑦ 계약 조건에 산출물의 권리를 발주자에게 양도한다는 단정 문장이 있음. "계약서에서 정한다" 만 있으면 불합격
