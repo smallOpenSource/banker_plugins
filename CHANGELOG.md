@@ -273,6 +273,7 @@
 - `cleansing-memory`: PowerShell 에서 줄 수를 하나 더 세던 것.
 - `setup-stitch`: 키를 넣은 뒤 등록을 보는 명령(`claude mcp list`, `codex mcp list`)을 알리지 않던 것. macOS 의 zsh 가 읽지 않는 `~/.bashrc` 에 키를 두라고 하던 것도 고쳤다.
 - `setup-stitch`, `setup-mcp`: Windows 의 Git Bash 에서 `cmd /c` 가 `cmd C:/` 로 등록되어 서버가 뜨지 않던 것. 이제 Git Bash 에서는 `cmd //c` 로 등록하고, 등록된 인자를 본다. 전에 이렇게 등록한 서버는 지우고 다시 등록해야 한다.
+- `setup-mcp`: Codex 가 있는 PC 에서 Codex 가 없다고 적고 Codex 에 등록하지 않던 것. 이제 먼저 `claude` 와 `codex` 가 있는지를 각각 한 줄로 찍고, 있는 런타임에는 모두 등록한다.
 - `append_wiki`: 위키에 적은 예의 시각과 결과가 실제 실패 출력과 다를 수 있던 것. 이제 예를 실제 출력에서 옮기고, 적재하기 전에 대조한다.
 - `motion-sites`: 슬라이드의 첫 화면만 보고 통과라 하던 것. 이제 상태마다 찍어 글이 배경에 묻히는지 본다.
 - `build-testbox`: 시간 초과로 못 돈 칸에 브라우저 내려받기를 권하던 것. 이제 `--timeout` 늘리기와 로그 확인을 안내한다.
