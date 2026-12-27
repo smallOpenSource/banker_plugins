@@ -362,7 +362,9 @@ const crossProbes = doc({ candidates: arr(obj({ token: text, writer: itemOrDoc, 
 });
 
 const picture = nullable(obj({ file: under('shots/cur', 'previews'), sha256: sha }));
-const MISSING = ['anchor', 'script-error', 'state', 'no-change', 'copy', 'unstable', 'limit'];
+/** Why an item has no preview, in the words of the user. `unwritten`: nobody wrote its change set, although there was time. */
+export const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', unwritten: '변경 묶음을 쓰지 않음', limit: '시간이나 장수 상한' };
+const MISSING = Object.keys(NO_PREVIEW);
 const previews = doc({ baseSha256: sha, settings: obj({ format: oneOf('png'), dpr: size, clockStartAt: time, randomSeed: text }),
   entries: arr(obj({ id: previewId, kind: oneOf('single', 'combined', 'alternative'), label: oneOf('시안'), items: arr(itemId, 1), withDependencies: arr(itemId),
     option: nullable(text), ...place, viewport: text, heldItems: arr(itemId), changesSha256: arr(sha), stepsSha256: orEmpty(sha), current: picture, preview: picture,

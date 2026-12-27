@@ -22,7 +22,7 @@ import { findSetup, runSetup } from './find-setup.mjs';
 import { exposures } from './names.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
-import { DOC_ITEM, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
+import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
 import { agreedTexts, openWording, unagreedScreenTexts } from './wording.mjs';
 
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
@@ -513,7 +513,6 @@ const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 
 
 const WORDINGS = 8;
 const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
-const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', limit: '시간이나 장수 상한' };
 function summaryTwo(runDir) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');
   const targets = targetsOf(decisions), c = previews.combination, out = [], count = (type) => items.filter((x) => x.display.final === type).length;

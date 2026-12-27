@@ -1906,6 +1906,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // three seats and the author approved a change without opening the README that held the repo's rules
     ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
+    // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
+    ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
     // a seat sent its findings as a message and ended without a verdict line; the author wrote APPROVE for it
     ['skills/ralph-qa/SKILL.md', /내부 좌석의 지시는 마지막 답 문장으로 끝낸다[^]*내부 좌석의 답은 그 하위 에이전트의 마지막 답이다\. 중간에 보낸 메시지는 답이 아니다\.[^\n]*한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // every phase done and approved, yet STOPPED: the session had no list tool, and the skills named the tools alone; the same gap for a question that waits
@@ -1974,7 +1976,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
     // Two groups answered 403 and the session wrote its result from the other two.
     ['skills/lfm/SKILL.md', /^## 관문 4개\n[^]*^2\. \*\*그룹 관문\.\*\*[^\n]*분야마다 3곳이 되기 전에는 결과를 쓰지 않는다[^]*6곳까지 열어도 3곳이 안 될 때만[^]*^3\. \*\*출처 관문\.\*\*[^]*^4\. \*\*답 관문\.\*\*/m, /관문 3개/],
-    ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: [^]*^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
+    ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
     ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
@@ -2049,6 +2051,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /for c in claude codex; do if command -v "\$c"[^\n]*echo "\$c=yes"[^\n]*else echo "\$c=no"[^]*foreach \(\$c in 'claude', 'codex'\)[^\n]*"\$c=yes"[^\n]*"\$c=no"[^]*`yes` 로 찍힌 런타임에는 모두 등록한다[^\n]*`no` 로 찍힌 때만[^]*4-field 보고: 변경\(`yes` 인 런타임마다/, /command -v codex >\/dev\/null && codex mcp list/],
     // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
     ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`보고에 옮길 줄` 을 보고에 그대로 옮긴다/, /64자\. 파일명에서|^node -e /m],
+    // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
+    ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
