@@ -23,10 +23,13 @@ remove 후 재-add). 답변은 한글(기술 토큰 영문).
 ```bash
 command -v npx >/dev/null && echo "npx=yes" || echo "npx=no (setup-node 먼저)"
 command -v uvx >/dev/null && echo "uvx=yes" || echo "uvx=no (setup-python 먼저)"
-command -v claude >/dev/null && claude mcp list 2>/dev/null
-command -v codex >/dev/null && codex mcp list 2>/dev/null
+for c in claude codex; do if command -v "$c" >/dev/null; then echo "$c=yes"; "$c" mcp list 2>/dev/null; else echo "$c=no"; fi; done
 C="${CODEX_HOME:-$HOME/.codex}/config.toml"; [ -f "$C" ] && grep -c 'startup_timeout_sec = 300' "$C"
 ```
+```powershell
+foreach ($c in 'claude', 'codex') { if (Get-Command $c -ErrorAction SilentlyContinue) { "$c=yes"; & $c mcp list } else { "$c=no" } }
+```
+- `yes` 로 찍힌 런타임에는 모두 등록한다(Claude Code 는 3절, Codex 는 4절. 지금 쓰는 런타임만이 아니다). `no` 로 찍힌 때만 그 런타임이 없어 등록하지 않았다고 적는다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -217,7 +220,7 @@ grep -c 'startup_timeout_sec = 300' "${CODEX_HOME:-$HOME/.codex}/config.toml"   
 ```
 - 연결 확인은 `claude mcp list` 의 `✔ Connected` 뿐이다. `Not checked` 는 띄워 보지 않았다는 뜻이고, `codex mcp list` 의 `enabled` 는 등록됐다는 뜻이다. 둘은 "등록함, 연결은 확인하지 못함" 으로 보고하고, 두 런타임의 결과를 섞지 않는다.
 
-4-field 보고: 변경(등록한 서버 목록·config.toml 패치분) / Evidence(위 출력) / 검증(Connected·TOML 유효) /
+4-field 보고: 변경(`yes` 인 런타임마다 등록한 서버 목록·config.toml 패치분) / Evidence(위 출력) / 검증(Connected·TOML 유효) /
 Unknown(네트워크 차단으로 첫 다운로드 실패 등).
 
 ## 함정
