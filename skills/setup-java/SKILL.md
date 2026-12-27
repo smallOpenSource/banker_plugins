@@ -51,13 +51,13 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ```bash
 sudo dnf install -y java-21-openjdk-devel
 JAVA21_HOME=$(readlink -f /usr/lib/jvm/java-21-openjdk)   # 링크 하나만. `*` 를 붙이면 판 폴더에도 맞아 두 줄이 됨
-sudo alternatives --install /usr/bin/java  java  "$JAVA21_HOME/bin/java"  21 \
-  --slave /usr/bin/javac javac "$JAVA21_HOME/bin/javac" \
-  --slave /usr/bin/jar   jar   "$JAVA21_HOME/bin/jar"
 sudo alternatives --set java "$JAVA21_HOME/bin/java"
+sudo alternatives --set javac "$JAVA21_HOME/bin/javac"
+for c in java javac keytool; do [ "$(readlink -f /usr/bin/$c)" = "$JAVA21_HOME/bin/$c" ] && echo "$c=21" || echo "$c: 21 이 아니거나 없음($(readlink -f /usr/bin/$c))"; done
 export JAVA_HOME="$JAVA21_HOME"   # 아래 "rc 마커 공통"이 참조
 ```
-- `--slave`로 `java`·`javac`·`jar`를 한 그룹으로 묶는 이유: 나중에 `alternatives --config java`로 버전을 바꿀 때 `javac`가 따로 놀면(비대칭) 컴파일이 엉뚱한 버전으로 실행된다.
+- 꾸러미는 `java`(`keytool`, `jcmd` 등이 딸림)와 `javac`(`jar`, `javadoc` 등이 딸림) 두 그룹을 스스로 등록한다. 버전을 바꿀 때는 늘 둘을 함께 `--set` 한다. `java` 만 바꾸면 컴파일은 옛 버전으로 돈다(비대칭).
+- `alternatives --install` 로 `java` 를 다시 등록하지 않는다. 꾸러미의 등록을 덮어써 딸린 `/usr/bin/keytool` 과 `jcmd` 가 사라진다(Rocky 8 실측).
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
@@ -163,12 +163,13 @@ source "$RC_FILE"
 ```bash
 java -version    # openjdk 21.x 기대
 javac -version   # java와 동일 21.x(다르면 alternatives 비대칭)
+keytool -version # 21.x. 인증서를 다루는 도구
 echo "$JAVA_HOME"
 ```
-4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위 출력) / 검증(java·javac 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
+4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위 출력) / 검증(java·javac·keytool 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
 
 ## 함정
-- **java/javac 비대칭**: `alternatives`(RHEL 계열)·`update-alternatives`(Debian 계열)에서 `java`만 바꾸고 `javac`를 안 바꾸면 "실행은 21, 컴파일은 8" 같은 사고 발생 → `--slave`로 묶거나 전환 직후 `javac -version` 대조.
+- **java/javac 비대칭**: `alternatives`(RHEL 계열)·`update-alternatives`(Debian 계열)에서 `java`만 바꾸고 `javac`를 안 바꾸면 "실행은 21, 컴파일은 8" 같은 사고 발생 → 두 그룹을 함께 바꾸고 전환 직후 `javac -version` 대조.
 - **Debian 12 저장소 공백**: default·backports 모두 21 없음 → Adoptium 필수(버전 상황은 실행 전 재확인).
 - **Adoptium GPG/네트워크 차단**: 사내 프록시 환경이면 `packages.adoptium.net` 접근이 막힐 수 있음 → 정직 보고, 프록시 예외 요청.
 - **macOS symlink**: 1회성 sudo. `brew upgrade`로 21 내 패치 버전이 올라가도 재실행 불요하나, 메이저가 바뀌면(예: 21→25) 재실행 필요.

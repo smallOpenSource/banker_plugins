@@ -62,6 +62,13 @@ test("readlink 에 글롭을 주지 않음(두 자리에 맞으면 경로가 두
   assert.match(section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8"), /^JAVA21_HOME=\$\(readlink -f \/usr\/lib\/jvm\/java-21-openjdk\)/m);
 });
 
+test("Rocky 8 의 java 는 꾸러미가 등록한 두 그룹을 고르기만 함(다시 등록하면 keytool 이 사라짐)", () => {
+  assert.deepEqual(UNITS.filter(({ text }) => /\balternatives\s+--install\s+\S*\/java\s/.test(text)).map(where), []);
+  const block = section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8");
+  for (const c of ["java", "javac"]) assert.ok(block.includes(`\nsudo alternatives --set ${c} "$JAVA21_HOME/bin/${c}"`), c);
+  assert.match(block, /^for c in java javac keytool; do \[ "\$\(readlink -f \/usr\/bin\/\$c\)" = "\$JAVA21_HOME\/bin\/\$c" \]/m);
+});
+
 test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
   const file = "skills/setup-node/SKILL.md";
   for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
