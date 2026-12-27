@@ -25,8 +25,8 @@ NOT to use" is for choosing before the invocation.
 1. First action: the §0 check for this runtime (`omc ralph verify --help` on
    Claude Code, `omx --version` on Codex).
 2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
-   `ralph`). The plan is approved only by a Critic `APPROVE` on the plan as it
-   now stands. After `ITERATE` or `REJECT`, revise the plan and send it to the
+   `ralph`). The plan is approved only when the Critic's last verdict is
+   `APPROVE`. After `ITERATE` or `REJECT`, revise the plan and send it to the
    Architect and then the Critic again.
 3. After approval, record the baseline with `gate-evidence.mjs` ("Before Stage
    2"). A test command you ran by hand is not the baseline.
@@ -39,6 +39,12 @@ NOT to use" is for choosing before the invocation.
 or ralph-qa tells you to report or to stop, do not end the turn with that text:
 go on to the next step above. End the turn only to wait for the user's answer
 or for an agent still running, or with the final report.
+
+**Set no timer to wait for an agent**, in any stage (ralplan's and ralph's
+reviewers and ralph-qa's seats included). Claude Code calls you back when an
+agent ends; on Codex use `wait_agent`. A wakeup (`ScheduleWakeup`) or a
+recurring job (`CronCreate`) rings after the final report, and the answer to it
+covers the report.
 
 **This session's own edit is not Stage 2.** Product files (tests included) change
 only inside `ralph` and inside ralph-qa's fix loop. If you changed one before
@@ -191,7 +197,14 @@ then **stops**.
 
 - **`ITERATE` or `REJECT` is not the end of planning.** Revise the plan, then get
   a new Architect review and a new Critic verdict on the revised text. A plan
-  you corrected after the last verdict, with no verdict since, is unapproved.
+  only revised after `ITERATE` or `REJECT` with no new verdict is unapproved,
+  however small the points left.
+- **What keeps an `APPROVE`.** `ralplan` may merge into the plan the suggestions
+  that came with the `APPROVE`: that is still the approved plan, and needs no new
+  review (`codex-plan.md` merges none and leaves its approved plan as it is). If
+  the scope or approach changes after the `APPROVE` in any other way (your own
+  change, or one asked for at `--checkpoint`), the plan is unapproved until a new
+  Critic `APPROVE`.
 - **If `--checkpoint`:** before proceeding, use `AskUserQuestion` (Codex
   `request_user_input`; with no such tool, numbered choices in plain text, then
   wait for the answer) to present the plan and offer *Approve & implement /
@@ -257,8 +270,9 @@ Code, and Codex on the npm and the plugin route).
 
 ### Stage 2 — Implement: `/ralph`
 
-Precondition: the Critic's last verdict is `APPROVE` on the current plan (with
-`--checkpoint`, the user approved it too), and `<g>/evidence.md` holds the
+Precondition: the plan is approved (Stage 1): the Critic's last verdict is
+`APPROVE`, and nothing but its merged suggestions changed the scope or approach
+since. With `--checkpoint`, the user approved it too. `<g>/evidence.md` holds the
 iteration-0 records and the `stage-1` note (no `<g>` when the target is not a git
 repo). Do whichever is missing first.
 
@@ -401,6 +415,11 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 <ralph-qa's verdict line, 판정: ...>
 반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
 ```
+
+If this run set a timer all the same, cancel it before the report
+(`ScheduleWakeup` with `stop: true`, `CronDelete`). If one still calls you after
+the report, do not check or sum up anything: send the whole text of the final
+report again, word for word.
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a

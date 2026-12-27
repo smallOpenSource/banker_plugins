@@ -1,6 +1,6 @@
 ---
 name: motion-graphic-make
-description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 워크플로로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 렌더링은 hyperframes 가 하고 이 스킬은 얇은 래퍼. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
+description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀. 그 말 없이 영상을 만들어 달라고 하면 짧은 영상이어도 `video-gen` 을 씀. 내레이션 없는 10초 안팎의 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -12,10 +12,12 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 전제조건(Node>=22, ffmpeg) 설치는 `motion-graphic-setup` 스킬이 담당한다.
 답변은 한글(기술 토큰 영문).
 
+**먼저 부탁을 본다.** 사용자가 모션 그래픽이나 hyperframes 를 말하지 않고 영상을 부탁했으면, 확인이나 설치를 시작하기 전에 `video-gen` 을 열고 이 스킬은 끝낸다(Claude Code `Skill("banker:video-gen")`, Codex `$banker-video-gen`, 플러그인 설치면 `$banker:video-gen`). 사용자가 이 스킬을 이름으로 불렀거나 `video-gen` 의 목록에서 모션 그래픽을 골랐으면 여기서 계속한다.
+
 ## 쓰지 않을 때
 | 원하는 것 | 쓸 스킬 |
 |---|---|
-| 설치 없이 바로 만드는 글, 차트, 숫자, 사진, 슬라이드의 MP4 | `video-gen` |
+| 모션 그래픽이라는 말 없이 부탁한 영상(소개, 짧은 영상 등). 설치 없이 바로 만드는 글, 차트, 숫자, 사진, 슬라이드의 MP4 | `video-gen` |
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` |
@@ -114,6 +116,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 "<임시 폴더>/<초>.png"
    ```
 
+   맡긴 에이전트가 끝나면 알림이 온다(Codex 는 `wait_agent` 로 받는다). 기다리려고 깨우기(`ScheduleWakeup`)나 되풀이 예약(`CronCreate`)을 걸지 않는다. 보고 뒤에 울려 그 답이 보고를 덮는다.
    검증 주체는 그 그림을 열어 글자 깨짐과 가독성을 보고, `ffprobe` 로 잰 실제 길이와 계획과의 일치도 본다. 배치했다면 화면 크기별 자리, 겹침, 가로 넘침, 콘솔 오류도 본다.
    판정의 첫 줄은 이 꼴로 쓰라고 맡긴다: `<APPROVE|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초(계획 <초>초), 계획과 <일치|다른 점>`
    APPROVE 이고, 정지 화면을 직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다. 하나라도 빠졌거나 보지 못했다고 하면 다시 검증한다. 작성자가 본 것으로 대신하지 않는다.
@@ -123,5 +126,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 **렌더는 사용자의 명시적 승인 없이는 절대 실행하지 않는다.** 승인 전에는 스냅숏 검토에서 멈추는 것이 기본값이다.
 
 ## 완료 보고
+이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 그 예약이 다시 부르면 새로 확인하거나 요약하지 않고, 마지막 보고의 글 전체를 그대로 다시 낸다.
+
 렌더가 끝나면 산출물 경로, 실제 길이(duration), 사용된 컴포지션/프레임 id, 확인에 쓴 스냅숏 시점, 검토 판정과 독립 검증 결과를 함께 보고한다.
 렌더 없이 멈췄다면, 어디까지 진행됐고 다음에 무엇을 승인하면 렌더로 이어지는지만 짧게 보고한다. 스냅숏까지 갔으면 검토 페이지의 주소를 넣는다.

@@ -72,10 +72,11 @@ export function mergeResults(cells, r, extra) {
   });
 }
 
-const groupLimit = (o, n) => (o.timeout * Math.ceil(n / o.jobs) + 90) * 1000;
+// chromium has two builds to try, so two launches can run out of time before the cells start.
+export const groupLimit = (o, n) => (o.launchTimeout * 2 + o.timeout * Math.ceil(n / o.jobs) + 30) * 1000;
 
 function specOf(o, cells, outDir, url) {
-  return { url, jobs: o.jobs, timeoutMs: o.timeout * 1000, settleMs: 300, outDir, cells: cells.map(({ id, device, browser, png }) => ({ id, device, browser, png })) };
+  return { url, jobs: o.jobs, timeoutMs: o.timeout * 1000, launchMs: o.launchTimeout * 1000, settleMs: 300, outDir, cells: cells.map(({ id, device, browser, png }) => ({ id, device, browser, png })) };
 }
 
 async function runOnHost(ctx, cells) {

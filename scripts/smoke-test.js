@@ -1890,6 +1890,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
   }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
   ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
+  // A plain request for a short video started motion-graphic-make, which needs HyperFrames installed and rendered nothing.
+  // The first sentences of the two descriptions now part them, and motion-graphic-make checks the request before any install.
+  const [vgText, mgText] = ['video-gen', 'motion-graphic-make'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));
+  ok(/^description: "영상을 만들어 달라는 부탁을 맡아 [^"]*짧은 영상도 이 스킬이 맡음\.[^"]*모션 그래픽이나 hyperframes 라고 말한 부탁[^"]*넘김\./m.test(vgText)
+     && /^description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀\. 그 말 없이 영상을[^".]*`video-gen` 을 씀\./m.test(mgText)
+     && /^\*\*먼저 부탁을 본다\.\*\*[^\n]*설치를 시작하기 전에 `video-gen` 을 열고[^\n]*목록에서 모션 그래픽을 골랐으면 여기서 계속한다[^]*^## 0\. 전제조건/m.test(mgText),
+     'video-default: a request for a video goes to video-gen, and motion-graphic-make takes only what says motion graphic or hyperframes');
   const adapterSrc = fs.readFileSync(path.join(root, 'scripts', 'sync-adapter.js'), 'utf8');
   const hzDocs = ['skills/humanizer/references/consensus-loop.md', 'skills/humanizer/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md', 'skills/presentation-graphic-gen/SKILL.md']
     .map((f) => fs.readFileSync(path.join(root, f), 'utf8'));
@@ -1943,6 +1950,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a fix grew past the README, each round found faults in what it had added (5 rounds, INCONCLUSIVE), and a wakeup set to wait for the seats rang after the report and covered it
     ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면 blocker 만, 어긴 문장이 요구하는 데까지만 고치고[^]*^### 4\. 반영과 종료$[^]*문서에 없는 동작을 고침에 더하지 않는다[^\n]*`저자가 정할 사항` 에 적는다[^]*blocker 로 낸 것을 저자가 참고로 낮추지 않는다[^]*^## 보고 계약/m, /이 좌석이 보고한 차이는 blocker 로 취급한다/],
     ['skills/ralph-qa/SKILL.md', /깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^5\. [^\n]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 보고$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    // on Claude Code the verdict came from Skill("...visual-verdict"): its JSON became the turn's last answer and the run stopped there
+    ['skills/visual-ralph/SKILL.md', /^안쪽 스킬[^\n]*그 글로 턴을 끝내지 않고, 같은 턴에서[^]*^2\. 아래 판정 에이전트를 띄워[^\n]*판정 JSON 을 답으로 쓰지 않는다[^]*^- Claude Code: `Agent` 의 `Plan` 유형을 `model` 없이, `run_in_background: false` 로[^]*^- Codex: `spawn_agent` 를 역할과 `model` 없이[^]*^- 하위 에이전트를 띄울 수 없으면[^\n]*답이 아니라 `verdict-<n>\.json` 에 바로 쓴다[^\n]*`독립 판정 아님`/m, /Skill\(["']oh-my-claudecode:visual-verdict["']\)/],
+    ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
@@ -1965,6 +1977,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // An unattended chain ended at 2/9: the interview sent its result as the answer and no tool call followed.
     ['skills/ultra-chain/SKILL.md', /^- \*\*안쪽 스킬의 끝은 연쇄의 끝이 아니다\.\*\*[^\n]*그 글로 턴을 끝내지 않는다[^]*^## 2\. [^]*`--nested`[^\n]*ultra-interview 의 끝이지 연쇄의 끝이 아니다[^\n]*`02-spec\.md` 를 쓰고[^\n]*3단계를 시작한다/m],
     // Assumptions nobody had answered became "사용자 답변" to get past the checker.
+    // A session opened two pages, found no text of the law, and ended the turn asking whether to go on instead of sending the questions.
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\* 첫 답을 보내기 전에 웹을 여는 명령이나 도구를 실제로 실행한다[^\n]*\*\*조사가 모자라도 인터뷰를 멈추지 않는다\.\*\*[^\n]*같은 턴에서 더 열고[^\n]*`ask` 의 글을 보낸다/m, /그 표를 채우지 못했으면 질문을 보내지 않는다/],
+    ...['ultra-interview', 'ultra-chain', 'rfp-author'].map((k) => [`skills/${k}/SKILL.md`, /"웹 조사 불가" 로 끝나거나 정한 만큼\(분야마다 그룹 6곳\) 열고도 결과를 내지 못하면[^\n]*"전문가 작업 방식 조사 못 함: <까닭>"[^\n]*(?:이어 간다|진행한다)/]),
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
@@ -1993,10 +2008,21 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
+    // The closing text of an inner skill became the turn's last answer, and the outer work stopped there (seen in visual-ralph, ultra-chain and all-in-one).
+    ...[['commands/front-qa.md', '`ralplan`, `ralph`, `ai-slop-cleaner`, `cancel`'], ['codex/command-skills/front-qa/SKILL.md', '`ralplan`, `ralph`, `ai-slop-cleaner`, `cancel`'], ['skills/rfp-author/SKILL.md', '`lfm`, `ralplan`, `deep-research`']]
+      .map(([f, names]) => [f, new RegExp(`\\*\\*안쪽 스킬이 끝나도 턴을 끝내지 않는다\\.\\*\\* ${names}[^\\n]*답으로 보내지 않고 같은 턴에서 다음 단계로 간다`)]),
+    // A session went on to the build with a plan it had revised after the Critic's third ITERATE, and its table named the file once above ":42-64" cells.
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
+      [f, /\*\*합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다\.\*\* `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
+      [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
+      [f, /^## 완료 보고\n[^]*^ {2}\| 항목 \| 상태 \| 근거 \|\n {2}\|---\|---\|---\|\n {2}\|[^\n]*`src\/[^`\n]*\.tsx:\d+-\d+`, `src\/[^`\n]*\.ts:\d+` \|$/m],
+    ]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 `report` 가 낸 글로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
     ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],
+    // OMC's plan skill merges the suggestions that came with an APPROVE into the plan: that is still the approved plan, a plan only revised after ITERATE is not.
+    ['skills/all-in-one/SKILL.md', /^2\. Stage 1[^]*approved only when the Critic's last\s+verdict\s+is\s+`APPROVE`[^]*^- \*\*`ITERATE` or `REJECT` is not the end of planning\.\*\*[^]*revised after `ITERATE` or `REJECT` with no new\s+verdict is unapproved[^]*^- \*\*What keeps an `APPROVE`\.\*\*[^]*suggestions\s+that came with the `APPROVE`[^]*still the approved plan[^]*scope or\s+approach[^]*unapproved[^]*^Precondition: the plan is approved \(Stage 1\)/m, /corrected after the last verdict|plan as it\s+now stands|`APPROVE` on the current plan/],
     ['skills/all-in-one/SKILL.md', /\*\*The end of an inner skill is not the end of all-in-one\.\*\*[^]*\*\*This session's own edit is not Stage 2\.\*\*[^]*`STOPPED\(Stage 2 skipped\)`[^]*^## 0\. /m],
     ['skills/all-in-one/SKILL.md', /note --dir '<g>' --id stage-1 [^]*### Stage 2 [^]*note --dir '<g>' --id stage-2 [^]*### Stage 3 [^]*`stage-1`[^]*`stage-2`[^]*cleanup --dir '<g>'[^]*### Final report/],
     ['skills/all-in-one/SKILL.md', /^## When NOT to use\n\nChoose before you invoke\.[^]*^\*\*Bad\*\* — `"all-in-one fix the typo in the README header"`\n[^]*Before invoking/m, /Edit it directly or use\s+ralph/],
@@ -2014,6 +2040,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
+    // the deck was built in the first turn, so the user's "make it that way" built a second set of files
+    ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
+    // an empty `npm root -g` was read as "no pptxgenjs" while NODE_PATH had it, and it was downloaded unasked
+    ['skills/vertical-pptx/SKILL.md', /^## 표준 레시피[^]*\*\*pptxgenjs 가 있는지 먼저 찾지 않는다\.\*\*[^]*종료 코드 2 일 때만 없다고 본다[^]*^```bash\nS=<이 스킬[^]*^## 의존성[^]*\*\*종료 코드 2 를 받았을 때만, 그리고 사용자가 확인한 뒤에만 내려받는다\.\*\*[^]*^- 물을 수 없는 실행[^\n]*받지 않는다[^\n]*`vertical-pptx-setup`[^]*npm i --no-save/m, /일회성으로 붙여 볼 때는/],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
     ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
@@ -2071,6 +2101,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
+    // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
+    // and the table that check filled in was reported as the user's edit
+    ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
+    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 줄 아래부터 글자 그대로 답으로 보낸다/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
@@ -2103,6 +2137,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       new RegExp(`^# ${s}[^\\n]*\\n\\n\\*\\*답의 언어:\\*\\* 사용자에게 하는 답은 한글로 쓴다[^\\n]*명령만 받았을 때도 한글[^\\n]*${kept}의 언어를 바꾸라는 뜻이 아니다[^]*^${step}[^]*^\\*\\*마지막 답은 한글로 쓴다\\(사용자가 다른 언어로 말했으면 그 언어\\)`, 'm')]),
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
+    // the rule alone still gave an English report, and the backup went into the project as .cleansing-backup/
+    ['skills/cleansing-memory/SKILL.md', /^- \*\*백업 자리\*\*: `~\/\.claude\/cleansing-memory-backup\/[^\n]*`~\/\.codex\/cleansing-memory-backup\/[^\n]*메모리 폴더와 프로젝트 안에는 두지 않는다[^]*^### 6\. [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n메모리 정리: <완료 [^]*^- 백업: <실제 절대 경로/m],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen

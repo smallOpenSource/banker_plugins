@@ -26,13 +26,16 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다(push, 머지, 배포는 아님). 계획을 쓴 뒤 승인을 기다리며 멈추거나 다시 묻지 않는다.
 
+**안쪽 스킬이 끝나도 턴을 끝내지 않는다.** `ralplan`, `ralph`, `ai-slop-cleaner`, `cancel` 의 결과나 끝 글을 답으로 보내지 않고 같은 턴에서 다음 단계로 간다.
+
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
    - **합의하면 같은 턴에서 3단계로 간다.** 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.
-   - **5회 안에 합의하지 못하면** 남은 지적으로 정한다. `ITERATE` 뿐이고 사용자의 결정 없이 반영할 수 있으면 계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목과 완료 보고에 넣고 3단계로 간다. `REJECT` 나 `BLOCK`, 사용자의 결정이 필요한 지적이 남았거나 `codex-plan.md` 로 계획했으면 가장 나은 계획과 남은 지적을 보이고 묻는다. 물을 수 없으면 미완료로 보고한다.
+   - **합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다.** `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다.
+   - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적을 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
 3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
@@ -62,15 +65,20 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 | 있어야 하는 것 | Claude Code | Codex | 없으면 |
 |---|---|---|---|
-| 계획 파일 | `.omc/plans/` 의 이번 계획 | `.omx/plans/` 의 이번 계획 | 2단계 |
+| 계획 파일과 합의 | `.omc/plans/` 의 이번 계획, Critic 하위 에이전트의 마지막 판정 `APPROVE` | `.omx/plans/` 의 이번 계획, Critic 의 마지막 판정 `APPROVE`(OMX 는 `OKAY`) | 2단계 |
 | 스테이지마다 critic 판정 | critic 하위 에이전트의 APPROVE | banker `ralph` 의 `RALPH COMPLETE` 줄 | 3단계 |
 | 홀리스틱 리뷰 판정과 충족표 | critic 하위 에이전트의 APPROVE | 같은 `ralph` 의 검토자 판정 | 4단계 |
 
-- 계획 파일은 폴더를 열어 실제로 있는지 확인한다.
+- 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 `APPROVE` 를 대신하고, 보고에 그렇게 적는다.
 - 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 멈춘 단계와 오류를 적어 미완료로 보고한다.
 
 ## 완료 보고
-- 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다.
+- 스펙 항목별 결과를 **표**(항목/상태/근거 file:line)로 간결히. 근거는 항목마다 `파일:줄` 로 적고, "같은 파일" 이나 코드 조각만으로 줄이지 않는다. 파일 이름을 표 위에 한 번만 쓰고 칸에 `:42-64` 만 적지도 않는다. 본보기:
+
+  | 항목 | 상태 | 근거 |
+  |---|---|---|
+  | 1. 로그인 폼 | 충족 | `src/pages/login/LoginPage.tsx:42-64`, `src/entities/user/model.ts:9` |
+
 - 스펙에 없지만 레퍼런스와 달랐던 것과 맞춘 방법을 한 줄씩. 맞추지 않은 차이는 그 까닭을 적고, 차이가 없었으면 "없음" 으로 적는다.
 - 더한 의존성의 이름, 판, 까닭. 없으면 "없음" 으로 적는다.
 - 테스트 수 변화(기준 floor→최종)·각 스테이지 critic 판정·게이트 결과.
