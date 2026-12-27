@@ -2113,6 +2113,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록/]),
     // Seven edits went in, the report said six, and the user agreed to change the original on that number.
     ['skills/humanizer/SKILL.md', /`consensus\.mjs report` 의 `적용한 수정: N곳` 줄과 그 아래 목록을 그대로 보여 주고 원본에 쓸지 묻는다/],
+    // A session said the last character of a kinetic scene was still coming in: it only has the accent color.
+    ['skills/video-gen/SKILL.md', /^\| `kinetic` \|[^\n]*마지막 글자 하나는 늘 강조색[^]*^### 4\. 미리 보기\n[^]*움직이는 중인지는 시각이 다른 `still` 둘을 견줘서만 말한다[^]*^### 5\. 렌더/m],
     // The script aimed at 1:05 and the report only said "about 39 seconds".
     ['skills/presentation-graphic-gen/SKILL.md', /^### 10\. 보고\n- 마지막 `make\.mjs` 출력 끝의 `== 보고에 그대로 옮길 글` 아래를 줄이지 않고 그대로 옮긴다/m],
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /실제 실패 출력에서 옮긴다/]),

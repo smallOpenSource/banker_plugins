@@ -92,7 +92,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | type | 칸 |
 |---|---|
 | `title` | `title`, `subtitle` |
-| `kinetic` | `lines`(1~6줄) |
+| `kinetic` | `lines`(1~6줄). 마지막 글자 하나는 늘 강조색(`accent`) |
 | `bullets` | `title`, `bullets`(7개까지 권장) |
 | `chart` | `title`, `chart`(`kind`: bar, line / `labels` / `series`: `[{ "name", "values" }]` / `unit`). 값은 숫자만 |
 | `counter` | `label`, `from`(기본 0), `to`, `unit` |
@@ -122,6 +122,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 4. 미리 보기
 - 장면마다 가운데 시각과 끝나기 0.1초 전 시각(마지막 장면은 끝이 사라지므로 0.6초 전)을 골라 `still` 로 PNG 를 만들고 본다(그림을 볼 수 있으면). 글이 넘치거나 겹치면 장면 파일을 고친다.
+- `kinetic` 의 마지막 글자는 색만 다르다. 아직 들어오는 중이라는 뜻이 아니다. 글자나 그림이 움직이는 중인지는 시각이 다른 `still` 둘을 견줘서만 말한다(뒤이은 물음에 답할 때도 같음).
 - 미리 보기 PNG 는 출력 폴더 안 `<이름>-preview/` 에 두고, 보고에 경로를 적는다.
 
 ### 5. 렌더
