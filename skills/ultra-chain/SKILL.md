@@ -333,7 +333,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
   - CLI 목업의 출력 자리에는 `mock/expected/` 의 표준 출력과 표준 오류만 넣는다. 출력이 없으면 비워 둔다. "(저장됨)" 같은 설명은 출력 자리 밖에 쓴다
   - 기대 출력에서 실행마다 바뀌는 값(id, 시각, 임시 경로)은 빼거나 `<이름>.ignore.json` 에 칸 이름을 적어 대조에서 제외한다
   - 빈 기대 파일(출력이 없는 `.stderr` 등)은 0바이트여야 한다. 편집 도구로 만들면 줄바꿈 1바이트가 남으니 셸로 만든다: `: > "<파일>"`, PowerShell 은 `New-Item -ItemType File "<파일>"`. 승인을 묻기 전에 크기를 확인한다
-- 미리보기 서버: 실행 폴더 전체를 서빙한다. 오래 도는 명령으로 띄운다(런타임 대응 표). `--auto` 면 9단계에서 처음 띄운다.
+- 미리보기 서버: 실행 폴더 전체를 서빙한다. 명령은 주소를 내고 바로 끝나고 서버는 따로 돈다(마지막 요청 뒤 12시간에 스스로 꺼짐, `--minutes <분>` 으로 바꿈). 기다리는 명령은 돌리지 않는다. Codex 는 처음부터 승인 요청으로 띄운다. 샌드박스 안에서는 포트가 막히거나 서버가 명령과 함께 꺼진다. `--auto` 면 9단계에서 처음 띄운다.
 
   ```bash
   node "<S>/references/serve.mjs" "<run>"
@@ -345,7 +345,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
     - `mock/` 아래 텍스트 파일을 하나씩 `<scan>` 으로 검사한다. 모두 종료 코드 0, `count` 0 일 때만 연다. 아니면 열지 않고 걸린 파일과 줄을 보인다.
     - `0.0.0.0` 대신 사설 주소 하나에 바인드한다: `PREVIEW_HOST=<사설 IP> node "<S>/references/serve.mjs" "<run>/mock"`. 서버의 경고를 사용자에게 옮긴다. 주소는 출력된 `http://<사설 IP>:<port>/` 다(서버는 도메인 이름으로 온 요청을 거절한다).
     - 답을 받으면 바로 `node "<S>/references/serve.mjs" --stop "<run>/mock"` 으로 닫는다.
-  - 실행 폴더 서버는 늘 `PREVIEW_HOST` 없이(loopback) 부른다. 다시 부를 때도 오래 도는 명령으로 부른다. 설정이 다르면 서버가 종료 코드 1 로 거절한다.
+  - 실행 폴더 서버는 늘 `PREVIEW_HOST` 없이(loopback) 부른다. 꺼졌으면 같은 명령으로 다시 띄운다. 설정이 다르면 서버가 종료 코드 1 로 거절한다.
   - 서버가 `PREVIEW` 줄을 내지 않고 끝나면 `<S>` 를 실제 경로(`realpath`)로 바꿔 다시 부른다. 링크를 거친 경로로 부르면 아무것도 하지 않고 끝난다.
   - 명령 출력을 목업이나 실제 HTML 에 넣을 때는 `&`, `<`, `>` 를 escape 한다.
 - 질문: 목업 URL, 계획 요약(단계), 수용 기준 목록, 목업이 다루지 못한 것을 보이고 `승인`, `고쳐 줘`, `멈춤` 중 하나를 받는다.
@@ -496,7 +496,7 @@ node "<S>/references/chain-report.mjs" "<run>"
 ## 9. 결과 공유
 
 1. 미리보기 서버를 4단계와 같은 방법으로 loopback 으로 띄운다(이미 떠 있으면 주소만 나온다). 안내할 주소는 `PREVIEW` 주소 그대로다. 루트가 보고서(`index.html`)다. 같은 망 공개를 다시 원하면 5의 검사(텍스트 0건, PNG 사용자 확인)를 거친 뒤 4단계 규칙대로 연다(사설 IP 하나, 다 보면 `--stop`).
-2. 서버는 사용자가 볼 수 있게 남겨 두고 최종 보고에서 끄는 명령을 알린다: `node "<S>/references/serve.mjs" --stop "<run>"`. Codex 는 세션을 닫으면 서버가 끝날 수 있으니, 사용자 터미널에서 다시 띄우는 명령(`node "<S>/references/serve.mjs" "<run>"`)도 알린다. 앱 서버처럼 연쇄가 띄운 다른 작업은 모두 멈춘다. 게이트 기록 폴더는 `node "<rq>/gate-evidence.mjs" cleanup --dir "<g>"` 로 지운다(이 판보다 먼저 만든 `ralph-qa.*` 이름의 `<g>` 는 `node "<rq>/seat-run.mjs" cleanup --dir "<g>"`). 기록의 보기는 `qa/local-r<k>.md` 에 남아 있다.
+2. 서버는 사용자가 볼 수 있게 남겨 두고 최종 보고에서 끄는 명령을 알린다: `node "<S>/references/serve.mjs" --stop "<run>"`. 서버는 마지막 요청 뒤 12시간에 스스로 꺼지고 Codex 는 세션을 닫으면 끝날 수 있으니, 사용자 터미널에서 다시 띄우는 명령(`node "<S>/references/serve.mjs" "<run>"`)도 알린다. 앱 서버처럼 연쇄가 띄운 다른 작업은 모두 멈춘다. 게이트 기록 폴더는 `node "<rq>/gate-evidence.mjs" cleanup --dir "<g>"` 로 지운다(이 판보다 먼저 만든 `ralph-qa.*` 이름의 `<g>` 는 `node "<rq>/seat-run.mjs" cleanup --dir "<g>"`). 기록의 보기는 `qa/local-r<k>.md` 에 남아 있다.
 3. `share` 의 끝을 기록하고 보고서를 마지막으로 다시 만든다.
 4. 아래 최종 보고를 마지막 답으로 낸다. 마지막 줄에 공유 선택지를 둔다. 기본은 로컬만이고, 사용자가 고를 때만 실행한다.
    - 대화 기록 HTML: Claude Code 에서만 `banker:lineage`(Codex 기록은 읽지 못함). 비용이 크다

@@ -42,23 +42,20 @@
  *
  * Runtime: Node >=18 builtins only. No shell, cross-platform.
  */
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  LOOPBACK, READ_FLAGS, answersPid, decodePath, forgetSelf, hostAllowed, hostWarning, isRunning, listen, portMatches,
-  readState, removeState, resolveInside, send, sendFile, stopServer, urlFor, writeState,
+  IDLE_MINUTES, LOOPBACK, READ_FLAGS, answersPid, decodePath, endWhenIdle, forgetSelf, hostAllowed, hostWarning, idleMinutes,
+  isRunning, launch, listen, portMatches, readState, removeState, resolveInside, send, sendFile, stopServer, urlFor, writeState,
 } from './preview-lib.mjs';
 
 const INPUT = 'curate-input.json';
 const DECISIONS = 'decisions.json';
 const STATE = 'curate.server.json';
 const SELF = fileURLToPath(import.meta.url);
-const IDLE_MINUTES = 720;
 const STAGE_LABELS = { stills: '스틸 검토', clips: '클립 검토', snapshots: '스냅숏 검토', render: '렌더 검토' };
 const INSTRUCTION_STAGES = new Set(['snapshots', 'render']);
 const VERDICTS = new Set(['approve', 'regenerate', 'reject', 'pending']);
@@ -744,64 +741,32 @@ async function serveMain(dir, o) {
     return process.exit(1);
   }
   if (o.mode === 'foreground') return serveHere(dir, o);
-  const st = await launch(dir, { port: Number(o.port) || undefined, minutes: minutesOf(o) });
+  const minutes = idleMinutes(o.minutes);
+  const st = await launchPage(dir, { port: Number(o.port) || undefined, minutes });
   const warn = hostWarning(st.host);
   if (warn) console.warn(warn);
   console.log(`CURATE ${st.url}`);
   console.log(`reviewing ${dir}  (in: ${INPUT}  out: ${DECISIONS}  state: ${recorded})`);
-  console.log(`서버는 따로 돌고, 마지막 요청 뒤 ${minutesOf(o)}분에 스스로 꺼집니다(--stop 으로 끔). ${NEXT}`);
+  console.log(`서버는 따로 돌고, 마지막 요청 뒤 ${minutes}분에 스스로 꺼집니다(--stop 으로 끔). ${NEXT}`);
 }
 
 /** What an agent does once the page is up, for the commands that put it up. */
 export const NEXT = '이 주소를 사용자에게 알리고 판정을 청한 뒤 턴을 끝내세요. 기다리는 명령은 없습니다. 답을 받은 턴에 --status 로 봅니다.';
 
-function minutesOf(o) {
-  const n = Number(o.minutes ?? IDLE_MINUTES);
-  if (!(n > 0 && n <= 10_080)) throw new Error('curate: --minutes 는 0보다 크고 10080(7일) 이하인 수입니다');
-  return n;
-}
-
 async function serveHere(dir, o) {
+  const minutes = idleMinutes(o.minutes);
   const s = await startCurate(dir, { port: Number(o.port) || undefined });
   const quit = () => { forgetSelf(s.stateFile); s.server.close(); process.exit(0); };
-  const idle = setTimeout(quit, minutesOf(o) * 60_000);
-  s.server.on('request', () => idle.refresh());
+  endWhenIdle(s.server, minutes, quit);
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
   console.log(`CURATE ${s.url}`);
 }
 
-// Codex's Linux sandbox ends every process a command started when the command ends: the page would be gone with it.
-function insideSandbox() {
-  let init = '';
-  try { init = fs.readFileSync('/proc/1/cmdline', 'latin1'); } catch { return false; }
-  return /^(codex-linux-sandbox|bwrap)$/.test(path.basename(init.split('\0')[0]));
-}
-
-const ESCALATE = 'Codex 면 승인 요청(sandbox_permissions: "require_escalated")으로 띄우세요';
-
-/**
- * Starts the page's server as a process of its own, which outlives this one, and resolves to its state once it answers.
- * detached is setsid() on Linux and macOS and a process without this console on Windows. It works in the temporary
- * folder: a server started in the project would keep Windows from moving or deleting it.
- */
-export async function launch(dir, { port, minutes = IDLE_MINUTES } = {}) {
+/** Starts the page's server as a process of its own and resolves to its state. */
+export function launchPage(dir, { port, minutes = IDLE_MINUTES } = {}) {
   const root = folder(dir);
-  const state = path.join(root, STATE);
-  const by = `node "${SELF}" "${root}"`;
-  if (insideSandbox()) throw new Error(`curate: 검토 페이지를 띄우지 않았습니다. 이 샌드박스는 명령이 끝나면 서버도 끕니다. ${ESCALATE}: ${by}`);
-  const args = [SELF, root, '--foreground', '--minutes', String(minutes), ...(port ? ['--port', String(port)] : [])];
-  const child = spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
-  let ended = false;
-  child.once('error', () => { ended = true; });
-  child.once('exit', () => { ended = true; });
-  child.unref();
-  for (const until = Date.now() + 20_000; Date.now() < until && !ended;) {
-    if (await isRunning(state)) return readState(state);
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  if (!ended) child.kill();
-  throw new Error(`curate: 검토 페이지가 뜨지 않았습니다. 까닭은 ${by} --foreground 로 봅니다(뜨면 멈춰 있으니 끕니다). ${ESCALATE}`);
+  return launch(SELF, [root, '--minutes', String(minutes), ...(port ? ['--port', String(port)] : [])], path.join(root, STATE));
 }
 
 const VERDICT_TEXT = { approve: '승인', regenerate: '재생성 요청', pending: '대기', changed: '승인 뒤 파일이 바뀜, 다시 판정받음' };
