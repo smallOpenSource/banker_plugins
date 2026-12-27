@@ -1947,7 +1947,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/build-testbox/SKILL.md', /`timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다/],
     ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
-    ['skills/play-qa/SKILL.md', /화면이 안내한 조작\(키, 끌기, 탭\)을 하나씩 따로 해[^\n]*조작별 결과를 보고에 적는다/],
+    // each control is a row with the picture before and after it; a score is judged from pictures taken in a row; a write that
+    // was refused under /tmp was reported as a browser that does not start
+    ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*방법을 바꿔[^\n]*세 번 더 한 뒤에만 `확인하지 못함`[^]*조작표를 그대로 싣고/],
+    ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
