@@ -71,13 +71,17 @@ omx wiki wiki_ingest --input "$(cat <JSON 파일>)" --json
   공백에서 인자를 나누고, 한글을 깨뜨린다(Windows 박스 실측). 그래서 JSON 을 아래 `Arg` 로 바꿔 넘긴다.
   본문 속 큰따옴표와 공백, ASCII 밖 글자, cmd 가 읽는 `% & | < > ^ !` 는 `\uXXXX` 로, JSON 구조의 큰따옴표는 `\"` 로 바꾼다.
   따옴표(홀수 개 포함), 역슬래시, `%TEMP%`, `&`, 한글, 줄바꿈이 든 본문도 그대로 왕복하고 명령으로 읽히지 않는다(박스 실측).
+  본문은 작은따옴표 here-string 에 넣는다. 여는 `@'` 는 줄 끝에, 닫는 `'@` 는 줄 맨 앞에 둔다. 큰따옴표 문자열은 PowerShell 이 백틱과 `$` 를 풀어 본문이 깨진 채 저장된다.
   ```powershell
   function Arg([string]$s) {
     $a = [regex]::Replace($s, '(?<!\\)((?:\\\\)*)\\"', '$1\u0022')
     $a = [regex]::Replace($a, '[^\x21-\x7E]|[%&|<>^!]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
     $a -replace '(\\*)"', '$1$1\"'
   }
-  $j = @{ title = "<영문 제목>"; content = "<본문>"; tags = @("<태그>"); category = "pattern" } | ConvertTo-Json -Compress
+  $body = @'
+  <본문>
+  '@
+  $j = @{ title = '<영문 제목>'; content = $body; tags = @('<태그>'); category = 'pattern' } | ConvertTo-Json -Compress
   omx wiki wiki_ingest --input (Arg $j) --json
   omx wiki wiki_query --input (Arg '{"query":"<키워드>"}') --json
   ```
@@ -147,6 +151,9 @@ wiki_ingest({
 저장 응답의 파일 이름이 미리 쓴 slug 와 다르면, 그 slug 를 쓴 페이지의 링크를 응답의 이름으로 고친다.
 
 ### 5) 검증
+쓴 페이지마다 저장된 파일을 읽어(Windows PowerShell 은 `Get-Content -Encoding UTF8`) 백틱, `$`, 한글이 든 줄이 보낸 본문과 같은지 본다. `wiki_lint` 는 깨진 본문을 잡지 못한다.
+깨졌으면 응답의 `Created`(Codex 는 `created`)에 든 새 페이지만 `wiki_delete` 로 지우고 다시 적재한다. 기존 페이지에 더한 것이면 지우지 않고, 바른 본문을 다시 적재한 뒤 깨진 절이 남은 페이지를 보고에 적는다.
+
 `wiki_lint()` 로 broken cross-reference / orphan / stale / oversized 를 점검하고,
 깨진 링크가 있으면 슬러그를 맞춰 다시 ingest 한다.
 

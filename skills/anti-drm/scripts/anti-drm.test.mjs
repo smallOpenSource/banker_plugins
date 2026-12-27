@@ -535,6 +535,21 @@ test("command line: config needs no runtime and prints the rules only when a run
   assert.equal(loud.code, 0, loud.out);
   assert.match(loud.out, /Codex: 규칙을 지금 설정으로 바꿨습니다/);
   assert.match(loud.out, /적용할 규칙:\n# 파일 확장자 규칙/);
+  assert.match(loud.out, /\n\n마지막 답에 적을 것: "규칙을 지금 설정으로 바꿨습니다\." [^\n]+\n$/);
+});
+
+// Codex reads AGENTS.md again in the middle of the turn and shows it as a user message, so the output has to end with
+// what the last answer says, after the rules and the settings line.
+test("command line: on and off for Codex end with what the last answer says; without a change and for Claude Code they do not", () => {
+  const s = setup();
+  const last = (args) => cli(args, cliEnv(s)).out.trimEnd().split("\n").at(-1);
+  const notes = "이 뒤에 새로 보이는 AGENTS.md 지침은 방금 바꾼 파일을 Codex 가 다시 읽은 것이고 사용자의 새 말이 아닙니다. 거기에 답하지 않습니다.";
+  assert.equal(last(["on", "--runtime", "codex", "--deny", ".txt", "--alt", ".md"]), `마지막 답에 적을 것: "켰습니다. 다음 세션부터 자동 적용됩니다." ${notes}`);
+  assert.doesNotMatch(cli(["on", "--runtime", "codex"], cliEnv(s)).out, /마지막 답에/);
+  const off = cli(["off", "--runtime", "codex"], cliEnv(s)).out;
+  assert.match(off, /설정은 남겨 두었습니다/);
+  assert.equal(off.trimEnd().split("\n").at(-1), `마지막 답에 적을 것: "껐습니다. 다음 세션부터 적용되지 않습니다." ${notes}`);
+  for (const command of ["on", "off"]) assert.doesNotMatch(cli([command, "--runtime", "claude"], cliEnv(s)).out, /마지막 답에/);
 });
 
 test("files and folders on creates are not group or world writable, even under umask 002", posixOnly, () => {

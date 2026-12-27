@@ -45,6 +45,9 @@ const withoutPlaceholders = (code) => code.replace(/<(?=\S)[^<>\n]*\S>/g, "PLACE
 // named and not parsed, so the test never runs code from a document.
 const loadsCodeAtParse = (code) => /^\s*using\s+(module|assembly)\b/im.test(code);
 
+// A double-quoted string that holds a placeholder for free text: PowerShell would read the backticks and $ of the text.
+const FREE_TEXT = /"[^"\n]*<[^<>"\n]*(?:본문|내용|글|제목|근거|문제점)[^<>"\n]*>[^"\n]*"/;
+
 // The markdown files under skills/ and commands/.
 function docs() {
   const out = [];
@@ -64,6 +67,8 @@ const POWERSHELL = join(process.env.SystemRoot || "C:\\Windows", "System32", "Wi
 const TIMEOUT_MS = 120_000;
 // PowerShell runs with a temp home and the opt-outs (test-fixtures/pwsh-env.mjs), as every pwsh a test starts does.
 const PSE = pwshEnv();
+// The PowerShell that runs a block: 5.1 on Windows, or another (pwsh 7) named by BANKER_TEST_PS, as in sync-codex-plugin.test.mjs.
+const RUNS = process.env.BANKER_TEST_PS || (process.platform === "win32" ? POWERSHELL : "");
 after(() => rmSync(PSE.home, { recursive: true, force: true }));
 
 // ASCII only: Windows PowerShell 5.1 reads a script without a BOM in the ANSI code page. The results go to a UTF-8
@@ -138,4 +143,36 @@ test("every PowerShell block parses in Windows PowerShell 5.1", { skip: process.
   }
   const found = errors.filter((e) => e.index < blocks.length).map((e) => `${blocks[e.index].file}:${blocks[e.index].line + e.line}: ${e.message}`);
   assert.deepEqual(found, []);
+});
+
+test("no PowerShell block puts free text in a double-quoted string", () => {
+  assert.match('$j = @{ title = "<영문 제목>" }', FREE_TEXT);
+  const found = docs().flatMap((f) => psBlocks(readFileSync(f, "utf8")).filter((b) => FREE_TEXT.test(b.code)).map((b) => `${relative(ROOT, f)}:${b.line}`));
+  assert.deepEqual(found, []);
+});
+
+// What a Windows program gets for an argument written as \" and doubled backslashes (CommandLineToArgvW).
+const received = (arg) => arg.replace(/(\\*)"/g, (_, b) => `${"\\".repeat((b.length - 1) / 2)}"`);
+
+// The block of append_wiki and compact-wiki, run with `omx` as a function that keeps the argument it was given.
+test("the wiki block hands over a body with backticks, $ and Korean as it was written", { skip: !RUNS && "no PowerShell here (BANKER_TEST_PS names one)" }, () => {
+  const body = ["### 원인 `toISOString()`", "```sh", "npm test", "```", "`formatToParts` 와 $env:PATH, $(1+1), ${x}, \"따옴표\", 'one', C:\\dir\\ & 100%"].join("\n");
+  const dir = mkdtempSync(join(tmpdir(), "ps-wiki-"));
+  try {
+    for (const skill of ["append_wiki", "compact-wiki"]) {
+      const { code } = psBlocks(readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8")).find((b) => b.code.includes("wiki_ingest"));
+      const out = join(dir, `${skill}.out`), script = join(dir, `${skill}.ps1`);
+      const omx = `function omx { if ($args[1] -eq 'wiki_ingest') { [System.IO.File]::WriteAllText('${out.replaceAll("'", "''")}', $args[3]) } }`;
+      writeFileSync(script, `${BOM}${omx}\n${code.replace("<본문>", () => body).replace("<영문 제목>", "A `t` $b")}\n`);
+      const r = spawnSync(RUNS, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], { encoding: "utf8", timeout: TIMEOUT_MS, env: PSE.env });
+      assert.equal(r.status, 0, `${r.stdout}${r.stderr}${r.error ?? ""}`);
+      const sent = readFileSync(out, "utf8");
+      assert.match(sent, /^[\x21-\x7e]+$/, "one ASCII word, so 5.1 neither splits it nor breaks the Korean");
+      const { title, content } = JSON.parse(received(sent));
+      assert.equal(title, "A `t` $b", skill);
+      assert.equal(content.replace(/\r\n/g, "\n"), body, skill);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

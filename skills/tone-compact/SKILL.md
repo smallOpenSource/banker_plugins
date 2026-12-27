@@ -36,6 +36,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    | `off` | 이 세션에서 바로 적용 중지. 다음 세션부터 미적용 | 이 세션에서 적용 중지. 실패 메시지 전달 |
    | `status` | 상태만 전달. 적용 여부 유지 | 같음 |
 
+   - `on`, `off` 의 마지막 답에 적음: 켰거나 껐다는 것, 다음 세션부터 적용되는지. Codex 는 출력 끝의 `마지막 답에 적을 것:` 줄을 따름
+
 4. 종료 코드
 
    | 코드 | 뜻 | 처리 |
@@ -97,7 +99,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
   - `~입니다`
   - `~해요`
   - `~한다`
-- 줄글 대신 표. 비교와 대응은 표로 정리
+- 줄글 대신 표. 비교와 대응은 목록이 아니라 표로 정리
 - 표는 항목 2개 이상, 속성 2개 이상일 때 사용. 그 밖은 목록
 - 문장 속 나열 대신 세로 목록. 세 개 이상이면 반드시 목록
 - 표 칸 하나에는 두 개까지만 나열. 세 개 이상이면 행을 나눔
@@ -111,10 +113,15 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
   - 서버 재시작
 
 설명하는 답의 예시
-- 줄글: UDP 는 도착을 보장하지 않습니다. 대신 지연이 짧습니다.
-- 개조식:
-  - UDP 는 도착 보장 없음
-  - 대신 지연이 짧음
+- 줄글: 인덱스가 많으면 쓰기가 느려집니다.
+- 개조식: 인덱스가 많으면 쓰기가 느려짐
+
+견주는 답의 예시
+
+| 기준 | 메모리 캐시 | 디스크 캐시 |
+|---|---|---|
+| 읽기 | 빠름 | 느림 |
+| 재시작 뒤 | 사라짐 | 남음 |
 
 ## 뜻 보존
 
