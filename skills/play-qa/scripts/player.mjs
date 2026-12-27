@@ -8,6 +8,7 @@ import * as lens from './lens.mjs';
 import * as measure from './measure.mjs';
 
 const REPLY_MS = 45000; // 명령 하나의 답을 기다리는 상한. 붐비는 PC 에서는 화면 한 장에도 몇 초가 걸림
+const HANG_MS = 25000;  // 조작 뒤 화면이 이만큼 답하지 않으면 게임이 멈췄는지 물어봄
 const LIKE = 0.03;      // 처음 화면과 이만큼까지 달라도 같은 화면으로 봄
 const FLAGS = ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
@@ -112,9 +113,9 @@ export async function openBrowser() {
   return { errors, ask, openPage: (device, url) => openPage(b, pages, device, url), close: b.close, browser: b.browser };
 }
 // 주소를 옮기는 동안에는 페이지가 바뀌는 중이라 잠깐 찍히지 않음
-async function shoot(send) {
+async function shoot(send, ms) {
   for (const until = now() + 10000; ;) {
-    try { return (await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data; } catch (e) {
+    try { return (await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, ms)).data; } catch (e) {
       if (!/active page/.test(e.message) || now() > until) throw e;
       await sleep(100);
     }
@@ -125,7 +126,7 @@ async function openPage(b, pages, deviceName, url) {
   const { browserContextId } = await root('Target.createBrowserContext', {});
   const { targetId } = await root('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true });
   const { sessionId } = await root('Target.attachToTarget', { targetId, flatten: true });
-  const send = (m, p = {}) => b.send(m, p, sessionId, REPLY_MS);
+  const send = (m, p = {}, ms = REPLY_MS) => b.send(m, p, sessionId, ms);
   pages.add(sessionId);
   for (const domain of ['Runtime', 'Page', 'Log']) await send(domain + '.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: device.width, height: device.height, deviceScaleFactor: 1, mobile: false });
@@ -133,7 +134,9 @@ async function openPage(b, pages, deviceName, url) {
   if (device.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   const page = {
     device, send,
-    shot: () => shoot(send),
+    shot: (ms) => shoot(send, ms),
+    // 브라우저는 답하는데 페이지만 답하지 않음
+    hung: async () => (await b.send('Browser.getVersion', {}, undefined, 5000).then(() => true, () => false)) && send('Runtime.evaluate', { expression: '1' }, 5000).then(() => false, (e) => /no reply/.test(e.message)),
     close: async () => { pages.delete(sessionId); await root('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
   };
   const went = await send('Page.navigate', { url });
@@ -171,12 +174,13 @@ async function freshPage(bw, game, name) {
   await sleep(300);
   return page;
 }
-/** 시작 조작을 넣고 화면이 바뀌기를 기다림. 바뀌지 않으면 던짐 */
+/** 시작 조작을 넣고 화면이 바뀌기를 기다림. 바뀌지 않으면 던짐. 사용자가 적었거나 바뀐다고 잰 조작(sure)이면 조금만 바뀌는 게임으로 보고 그대로 감 */
 async function getIn(bw, game, page, name, enter) {
   for (const act of enter) { await perform(page, act); await sleep(200); }
   if (!enter.length) return;
   const start = now();
   while ((await unlikeTitle(bw, game, page, name)) <= LIKE) {
+    if (game.sure[name] && now() - start > 2500) break;
     if (now() - start > 6000) throw new Error('시작 조작을 넣었는데 처음 화면 그대로임');
     await sleep(200);
   }
@@ -194,16 +198,22 @@ export async function withGame(bw, game, name, { enter, prep }, work) {
 
 // ---------- 찍기 ----------
 
-/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt } */
+/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt }. 조작 뒤 게임이 멈추면 { hung, shots } 를 단 오류를 던짐 */
 export async function film(page, acts, { tail, every, atLeast = 0 }) {
   const shots = [await page.shot()], start = now(), times = [0];
   let ended = 0, endAt = 0, failed = null;
+  const snap = async () => {
+    try { return await page.shot(HANG_MS); } catch (e) {
+      if (!/no reply/.test(e.message) || !(await page.hung())) throw e;
+      throw Object.assign(new Error('조작 뒤 게임이 멈춰 화면이 답하지 않음'), { hung: true, shots });
+    }
+  };
   const doing = (async () => { for (const act of acts) await perform(page, act); })().catch((e) => { failed = e; }).then(() => { ended = now(); });
   for (let due = start + every; !ended || now() < Math.max(ended + tail, start + atLeast); due = Math.max(due + every, now())) {
     await sleep(Math.max(0, due - now()));
     const at = now();
     if (ended && !endAt) endAt = shots.length;
-    shots.push(await page.shot());
+    shots.push(await snap());
     times.push(at - start);
   }
   await doing;
