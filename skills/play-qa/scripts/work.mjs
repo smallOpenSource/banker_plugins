@@ -1,5 +1,5 @@
 // work.mjs - 조작표에서 남은 일 하나(새 페이지 한 번)를 골라 하고 state.json 에 적음. 끊겨도 다음에 이어서 함
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { biggest, both, countOn, restless, spread, without } from './measure.mjs';
@@ -10,14 +10,15 @@ import { DEVICES, film, kindOf, lengthOf, load, perform, withGame } from './play
 const EVERY = 120, WATCH_EVERY = 200, CONTROL_MORE = 500; // 대조는 조작보다 길게 찍어 저절로 가는 데까지 덮음
 const TAIL = { start: 1500, move: 500 };
 export const START_SHARE = 0.03; // 시작으로 볼 만큼 바뀐 칸의 몫(그려진 칸에 견줌)
+const DEATHS = 3;         // 같은 일을 하다 브라우저가 이만큼 죽으면 그 일의 실패로 셈
 const TRIES = 2;          // 한 일이 오류로 끝났을 때 다시 해 보는 수
 
 const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 10);
 export function readState(dir) { return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')); }
 export function writeState(dir, state) {
-  const file = path.join(dir, 'state.json');
-  fs.writeFileSync(file + '.tmp', JSON.stringify(state));
-  fs.renameSync(file + '.tmp', file);
+  const file = path.join(dir, 'state.json'), part = file + '.' + randomUUID() + '.tmp';
+  fs.writeFileSync(part, JSON.stringify(state));
+  fs.renameSync(part, file);
 }
 
 // ---------- 방법 하나 ----------
@@ -39,6 +40,8 @@ export const controlId = (way) => hash([way.device, way.enter, way.prep, way.set
 const again = (was, now) => (now.ok ? now : { ...now, failed: ((was && was.failed) || 0) + 1 });
 const settled = (e) => e && (e.ok || e.failed >= TRIES);
 const good = (runs) => list(runs).filter((r) => r.ok);
+/** 그 방법을 하고 게임이 멈춘 판의 수 */
+export const hungIn = (way, state) => list(state.runs[way.id]).filter((r) => r.hung).length;
 
 // ---------- 잰 값 읽기 ----------
 
@@ -58,7 +61,7 @@ export function judge(way, state) {
   const where = shared && biggest(shared, cols, rows);
   const box = where && { x: Math.round(where.x / scale), y: Math.round(where.y / scale), w: Math.round(where.w / scale), h: Math.round(where.h / scale) };
   const all = state.devices[way.device].drawn, share = Math.min(1, countOn(shared) / all), last = runs.filter((r) => countOn(without(r.last, quiet)) / all >= START_SHARE).length;
-  const out = { runs: runs.length, hits: hits.length, share, stays: last * 2 > runs.length, where: box, random, moved: runs.map((r) => r.moved) };
+  const out = { runs: runs.length, hits: hits.length, share, stays: last * 2 > runs.length, rests: runs.filter((r) => countOn(without(r.last, quiet)) > 0).length * 2 > runs.length, where: box, random, moved: runs.map((r) => r.moved) };
   if (countOn(quiet) > quiet.length * 0.4 && !box) return { ...out, changed: null };
   if (box && hits.length < runs.length) return { ...out, changed: null, split: true }; // 같은 조작인데 판마다 갈림
   return { ...out, changed: Boolean(box) };
@@ -83,12 +86,20 @@ export function probesOf(way, play) {
 
 // ---------- 일 하나 ----------
 
-const gameOf = (state, plan, url) => ({ url, settle: plan.settle === undefined ? 400 : plan.settle,
+const gameOf = (state, plan, url) => ({ url, sure: Object.fromEntries(Object.entries(state.enter).map(([d, e]) => [d, Boolean(e.sure)])), settle: plan.settle === undefined ? 400 : plan.settle,
   boot: Object.fromEntries(Object.entries(state.devices).map(([d, v]) => [d, v.boot])), drawn: Object.fromEntries(Object.entries(state.devices).map(([d, v]) => [d, v.drawn])) });
 function save(ctx, name, base64) {
   const file = path.join(ctx.dir, 'shots', name + '.png');
   fs.writeFileSync(file, Buffer.from(base64, 'base64'));
   return name;
+}
+/** 게임이 멈춘 판은 오류로 버리지 않고 앞 그림과 마지막 그림을 남김 */
+async function orHung(ctx, way, work) {
+  try { return await work(); } catch (e) {
+    if (!e.hung) throw e;
+    const name = 'h-' + way.id + '-' + hungIn(way, ctx.state);
+    return { ok: false, hung: true, error: e.message, files: { before: save(ctx, name + '-before', e.shots[0]), end: save(ctx, name + '-end', e.shots[e.shots.length - 1]) } };
+  }
 }
 async function runOnce(ctx, way, control) {
   const id = control ? 'c-' + controlId(way) : 'r-' + way.id, n = list((control ? ctx.state.controls[controlId(way)] : ctx.state.runs[way.id])).length;
@@ -139,8 +150,8 @@ async function watchOnce(ctx, way) {
   const got = await withGame(ctx.bw, ctx.game, way.device, way, (page) => film(page, way.acts, { tail: 0, every: WATCH_EVERY, atLeast: way.secs * 1000 }));
   const keys = await load(ctx.bw, 'watch', got.shots), seen = await ctx.bw.ask('lookAtWatch', keys, way.at);
   const out = { ok: true, ...seen, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) };
-  // 볼 그림은 첫 판과, 첫 판에 아무 일도 없고 이번에 있었던 판
-  const before = good(ctx.state.runs[way.id]), needed = !before.length || (!before.some((r) => r.events.length || r.score.changes.length) && (seen.events.length || seen.score.changes.length));
+  // 볼 그림은 첫 판과, 앞 판보다 볼 것이 더 있는 판(점수가 바뀜 > 살펴볼 장이 있음 > 아무 일도 없음)
+  const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
   if (needed) out.sheets = await watchSheets(ctx, way, keys, seen, before.length);
   await ctx.bw.ask('drop', 'watch');
   return out;
@@ -159,6 +170,7 @@ const pad = (b, by, device) => {
   return { x, y, w: Math.min(width, b.x + b.w + by) - x, h: Math.min(height, b.y + b.h + by) - y };
 };
 const cover = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+/** 꼭 볼 그림 한 장(must)과, 필요할 때만 보는 이어 찍은 장 모두 */
 async function watchSheets(ctx, way, keys, seen, round) {
   const crop = pad((await ctx.bw.ask('firstLook', keys[0])).play, 4, way.device), [x, y, w, h] = way.at, part = pad({ x, y, w, h }, 6, way.device), wide = crop.w > crop.h;
   const hot = new Map(seen.events.map((e) => [e.frame, e])), out = [], name = 'score-' + way.id + '-' + round, many = wide ? 20 : 24;
@@ -166,12 +178,14 @@ async function watchSheets(ctx, way, keys, seen, round) {
   for (let i = 0; i < cells.length; i += many) {
     out.push(await sheet(ctx, name + '-' + (out.length + 1), { title: 'frames ' + i + '-' + (Math.min(cells.length, i + many) - 1), across: wide ? 4 : 8, w: wide ? 330 : 165, h: wide ? 200 : 280, strip: 44, cells: cells.slice(i, i + many) }));
   }
-  const near = [...new Set(seen.events.concat(seen.score.changes.map((frame) => ({ frame }))).map((e) => e.frame))].slice(0, 4);
+  const near = [...new Set(seen.score.changes.slice(0, 2).concat(seen.events.map((e) => e.frame)))].slice(0, 4).sort((a, b) => a - b);
   if (near.length) {
     const close = near.flatMap((f) => [f - 1, f, f + 1, f + 3].map((i) => Math.min(keys.length - 1, i))).map((i) => ({ ...cells[i], hot: near.indexOf(i) >= 0, marks: hot.has(i) && hot.get(i).x ? [{ cross: [hot.get(i).x, hot.get(i).y] }] : [] }));
-    out.push(await sheet(ctx, name + '-close', { title: 'close look', across: 4, w: wide ? 400 : 260, h: wide ? 250 : 400, strip: 70, cells: close }));
+    return [{ ...await sheet(ctx, name + '-look', { title: 'close look', across: 4, w: wide ? 400 : 260, h: wide ? 250 : 400, strip: 70, cells: close }), must: true }, ...out];
   }
-  return out;
+  if (out.length === 1) return [{ ...out[0], must: true }];
+  const step = (cells.length - 1) / (many - 1), some = [...new Set(Array.from({ length: many }, (x, i) => Math.round(i * step)))].map((i) => cells[i]);
+  return [{ ...await sheet(ctx, name + '-look', { title: 'some of ' + cells.length + ' frames', across: wide ? 4 : 8, w: wide ? 330 : 165, h: wide ? 200 : 280, strip: 44, cells: some }), must: true }, ...out];
 }
 /** 조작 한 줄의 그림: 두 판의 앞, 조작 끝, 나중과 그대로 둔 판, 바뀐 자리를 크게 */
 async function runSheet(ctx, way) {
@@ -192,27 +206,39 @@ async function runSheet(ctx, way) {
   return { ok: true, sheets: [made] };
 }
 
+async function hungSheet(ctx, way) {
+  const { files } = list(ctx.state.runs[way.id]).filter((r) => r.hung).pop(), cells = [];
+  for (const [k, label] of [['before', 'BEFORE'], ['end', 'LAST PICTURE, then no reply']]) {
+    await ctx.bw.ask('put', 'sheet:' + k, fs.readFileSync(path.join(ctx.dir, 'shots', files[k] + '.png')).toString('base64'));
+    cells.push({ key: 'sheet:' + k, label });
+  }
+  const made = await sheet(ctx, way.kind + '-' + way.id + '-hung', { title: way.device + ' frozen', across: 2, w: 420, h: 420, cells });
+  await ctx.bw.ask('drop', 'sheet:');
+  return { ok: true, sheets: [made] };
+}
+
 // ---------- 게임에 들어가기 ----------
 
-/** 들어가 볼 방법: 그 기기에서 된 시작 줄, 다른 기기에서 된 시작 키, 흔한 키와 누르기 */
+/** 들어가 볼 방법: 그 기기에서 된 시작 줄, 다른 기기에서 된 시작 키, 흔한 키와 누르기. 하면 게임이 멈추는 것은 뺌. sure 는 화면이 바뀐다고 이미 잰 것 */
 export function enterCandidates(device, plan, state) {
-  const worked = (r) => { const w = waysOf(r, plan, state)[0], ok = good(state.runs[w.id]).length > 1 && judge(w, state); return ok && ok.changed !== false && ok.share >= START_SHARE && ok.stays ? ok.share : 0; };
+  const worked = (r) => { const w = waysOf(r, plan, state)[0], ok = good(state.runs[w.id]).length > 1 && judge(w, state); return ok && ok.changed !== false && ok.rests ? ok.share : 0; };
   const starts = plan.rows.filter((r) => r.kind === 'start').map((r) => ({ r, share: worked(r) })).filter((s) => s.share).sort((a, b) => b.share - a.share);
   const own = starts.filter((s) => s.r.device === device), other = starts.filter((s) => s.r.device !== device && s.r.do.key), { width, height } = DEVICES[device];
   const common = [{ key: 'Space', ms: 250 }, { key: 'Enter', ms: 250 }, { tap: [width / 2, height / 2], ms: 250 }, { tap: [width / 2, Math.round(height * 0.7)], ms: 250 }];
-  const all = own.concat(other).map((s) => ({ act: s.r.do })).concat(common.map((act) => ({ act })));
-  return all.filter((c, i) => all.findIndex((o) => JSON.stringify({ ...o.act, ms: 0 }) === JSON.stringify({ ...c.act, ms: 0 })) === i);
+  const hung = plan.rows.filter((r) => r.kind === 'start' && hungIn(waysOf(r, plan, state)[0], state)).map((r) => r.do), same = (a, b) => JSON.stringify({ ...a, ms: 0 }) === JSON.stringify({ ...b, ms: 0 });
+  const all = own.concat(other).map((s) => ({ act: s.r.do, sure: true })).concat(common.map((act) => ({ act }))).filter((c) => !hung.some((h) => same(h, c.act)));
+  return all.filter((c, i) => all.findIndex((o) => same(o.act, c.act)) === i);
 }
 async function enterOnce(ctx, device, plan) {
-  const tried = [], given = plan.enter[device] ? [{ acts: list(plan.enter[device]) }] : [];
-  const set = plan.noStart && !given.length ? [{ acts: [] }] : given.concat(enterCandidates(device, plan, ctx.state).map((c) => ({ acts: [c.act] })));
+  const tried = [], given = plan.enter[device] ? [{ acts: list(plan.enter[device]), sure: true }] : [];
+  const set = plan.noStart && !given.length ? [{ acts: [] }] : given.concat(enterCandidates(device, plan, ctx.state).map((c) => ({ acts: [c.act], sure: c.sure })));
   for (const c of set) {
     try {
-      return await withGame(ctx.bw, ctx.game, device, { enter: c.acts }, async (page) => {
+      return await withGame(ctx.bw, { ...ctx.game, sure: { [device]: c.sure } }, device, { enter: c.acts }, async (page) => {
         const shot = await page.shot(), file = path.join(ctx.dir, 'play-' + device + '.jpg');
         await ctx.bw.ask('put', 'play', shot);
         fs.writeFileSync(file, Buffer.from(await ctx.bw.ask('drawRuler', 'play'), 'base64'));
-        return { ok: true, acts: c.acts, tried, file, play: (await ctx.bw.ask('firstLook', 'play')).play };
+        return { ok: true, acts: c.acts, sure: c.sure, tried, file, play: (await ctx.bw.ask('firstLook', 'play')).play };
       });
     } catch (e) { tried.push(wayName(c.acts, device) + ': ' + e.message); }
   }
@@ -228,21 +254,25 @@ const adding = (state, book, id, secs, name, work) => ({ secs, name, do: work, p
 const filling = (state, book, id, secs, name, work) => ({ secs, name, do: work, put: (v) => { state[book][id] = again(state[book][id], v); } });
 function nextWatch(way, name, state) {
   const runs = good(state.runs[way.id]), sure = runs.length > 1 || (runs.length && (runs[0].score.changes.length || runs[0].score.blank));
-  return sure ? null : adding(state, 'runs', way.id, way.secs, name, (ctx) => watchOnce(ctx, way));
+  return sure ? null : adding(state, 'runs', way.id, way.secs, name, (ctx) => orHung(ctx, way, () => watchOnce(ctx, way)));
 }
 function nextPress(way, name, state) {
   const id = controlId(way), runs = good(state.runs[way.id]).length, controls = good(state.controls[id]);
   if (failsIn(state.controls[id]) >= TRIES) return null;
   if (controls.length < 2 || (controls.length < 4 && isRandom(controls))) return adding(state, 'controls', id, 3, name, (ctx) => runOnce(ctx, way, true));
-  if (runs < 2 || (runs < 3 && !agree(way, state))) return adding(state, 'runs', way.id, 3, name, (ctx) => runOnce(ctx, way, false));
+  if (runs < 2 || (runs < 3 && !agree(way, state))) return adding(state, 'runs', way.id, 3, name, (ctx) => orHung(ctx, way, () => runOnce(ctx, way, false)));
   if (judge(way, state).changed === false && !settled(state.probes[way.id])) return filling(state, 'probes', way.id, 28, name + '의 다른 자리', (ctx) => probeOnce(ctx, way));
   return settled(state.sheets[way.id]) ? null : filling(state, 'sheets', way.id, 2, name + '의 그림', (ctx) => runSheet(ctx, way));
 }
 function nextOfRow(row, plan, state) {
   for (const way of waysOf(row, plan, state) || []) {
-    if (failsIn(state.runs[way.id]) >= TRIES) continue;
+    if (failsIn(state.runs[way.id]) >= TRIES) {
+      if (hungIn(way, state) && !settled(state.sheets[way.id])) return filling(state, 'sheets', way.id, 2, row.n + '번 줄의 그림', (ctx) => hungSheet(ctx, way));
+      continue;
+    }
     const next = (row.kind === 'score' ? nextWatch : nextPress)(way, row.n + '번 줄', state);
     if (next) return next;
+    if (row.kind === 'score' && good(state.runs[way.id]).some((r) => r.score.changes.length)) return null; // 숫자가 바뀌는 것을 봤으면 다른 방법은 하지 않음
   }
   return null;
 }
@@ -259,6 +289,16 @@ export function nextWork(plan, state) {
   return first(starts, nextOfRow) || (plan.noStart || starts.length ? first(Object.keys(state.devices), nextEnter) || first(others, nextOfRow) : null);
 }
 
+/** 오류로 끝난 일을 한 번 더 해 볼 수 있게 비움. outs 는 줄마다의 결과. 비운 것이 있으면 true */
+export function retryFailed(outs, plan, state) {
+  const seen = (state.retried ||= {}), first = (id) => (seen[id] ? false : (seen[id] = true));
+  for (const o of outs.filter((x) => x.blocked && state.enter[x.row.device]?.error)) if (first('enter-' + o.row.device)) delete state.enter[o.row.device];
+  for (const way of outs.filter((o) => o.error).flatMap((o) => waysOf(o.row, plan, state)).filter((w) => first(w.id))) {
+    state.runs[way.id] = good(state.runs[way.id]);
+    state.controls[controlId(way)] = good(state.controls[controlId(way)]);
+  }
+  return Boolean(nextWork(plan, state));
+}
 /** 일 하나를 ms 안에. 오류로 끝나면 { ok: false, error }, 시간이 다 되면 late 도 */
 async function within(ms, work, ctx) {
   let timer;
@@ -269,13 +309,19 @@ async function within(ms, work, ctx) {
 export async function workOn(ctx, plan, limit, say) {
   const { state, bw, dir } = ctx, boot = Math.max(...Object.values(state.devices).map((d) => d.boot));
   let slow = 6000; // 일 하나가 어림보다 더 걸린 시간의 가장 큰 값
-  ctx.game = gameOf(state, plan, ctx.url);
   for (const d of Object.keys(state.devices)) await bw.ask('put', 'title:' + d, fs.readFileSync(path.join(dir, 'shots', 'title-' + d + '.png')).toString('base64'));
   for (let work, first = true; (work = nextWork(plan, state)); first = false) {
     const left = limit - (Date.now() - ctx.began), at = Date.now(), guess = boot + work.secs * 1000;
     if (!first && guess + slow > left) return false;
+    ctx.game = gameOf(state, plan, ctx.url);
     const result = await within(Math.max(15000, left), work, ctx);
     if (!result.ok && result.error) say(work.name + ': ' + result.error);
+    if (result.late && !first) return false; // 남은 시간이 모자랐을 뿐이라 실패로 세지 않음. 다음 run 이 처음부터 함
+    if (/the browser (exited|was closed)/.test(result.error)) {
+      const died = (state.died ||= {});
+      died[work.name] = (died[work.name] || 0) + 1;
+      if (died[work.name] < DEATHS) { writeState(dir, state); return false; } // 그 일의 탓이 아닐 수 있어 새 브라우저로 다시 함
+    }
     work.put(result);
     slow = Math.max(slow, Date.now() - at - guess);
     for (const e of bw.errors) if (state.errors.indexOf(e) < 0 && state.errors.length < 20) state.errors.push(e);

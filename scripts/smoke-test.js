@@ -2119,7 +2119,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
     // a small model wrote its own browser script, mixed keys in one page and misread a montage twice: the script now does each row alone,
     // measures it and refuses a verdict that does not match, so the skill text only has to keep the model on it
-    ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 아래의 글을 그대로 답으로 보낸다/m],
+    ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 그대로 답으로 보낸다/m],
+    ['skills/play-qa/SKILL.md', /`report` 가 `\[보낼 글\]` 을 냈을 때만 답한다[^]*--because "<사용자의 말 원문>"[^]*다른 키와 다른 입력은 저마다 줄이다/],
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
