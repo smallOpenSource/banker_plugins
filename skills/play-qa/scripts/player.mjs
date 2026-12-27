@@ -135,6 +135,9 @@ async function openPage(b, pages, deviceName, url) {
   const page = {
     device, send,
     shot: (ms) => shoot(send, ms),
+    // 페이지가 밀린 자리와, 그 자리로 되돌리기
+    scroll: async () => { const v = (await send('Page.getLayoutMetrics')).cssVisualViewport; return [Math.round(v.pageX), Math.round(v.pageY)]; },
+    scrollTo: async ([x, y]) => { await send('Runtime.evaluate', { expression: 'window.scrollTo({ left: ' + x + ', top: ' + y + ", behavior: 'instant' })" }); await sleep(150); },
     // 브라우저는 답하는데 페이지만 답하지 않음
     hung: async () => (await b.send('Browser.getVersion', {}, undefined, 5000).then(() => true, () => false)) && send('Runtime.evaluate', { expression: '1' }, 5000).then(() => false, (e) => /no reply/.test(e.message)),
     close: async () => { pages.delete(sessionId); await root('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
@@ -174,10 +177,18 @@ async function freshPage(bw, game, name) {
   await sleep(300);
   return page;
 }
+/** 조작이 페이지를 밀었으면(스크롤) 되돌림. 밀린 화소, 안 밀렸으면 0 */
+async function unscroll(page, home) {
+  const at = await page.scroll(), by = Math.max(Math.abs(at[0] - home[0]), Math.abs(at[1] - home[1]));
+  if (by) await page.scrollTo(home);
+  return by;
+}
 /** 시작 조작을 넣고 화면이 바뀌기를 기다림. 바뀌지 않으면 던짐. 사용자가 적었거나 바뀐다고 잰 조작(sure)이면 조금만 바뀌는 게임으로 보고 그대로 감 */
 async function getIn(bw, game, page, name, enter) {
+  const home = await page.scroll();
   for (const act of enter) { await perform(page, act); await sleep(200); }
   if (!enter.length) return;
+  await unscroll(page, home); // 페이지만 밀린 것을 들어간 것으로 보지 않음
   const start = now();
   while ((await unlikeTitle(bw, game, page, name)) <= LIKE) {
     if (game.sure[name] && now() - start > 2500) break;
@@ -198,9 +209,10 @@ export async function withGame(bw, game, name, { enter, prep }, work) {
 
 // ---------- 찍기 ----------
 
-/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt }. 조작 뒤 게임이 멈추면 { hung, shots } 를 단 오류를 던짐 */
+/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt }. 조작 뒤 게임이 멈추면 { hung, shots } 를 단 오류를 던짐.
+ * 조작이 페이지를 밀었으면 scrolled(화소)를 달고, 되돌린 뒤의 화면 하나만 조작 앞과 견주게 함 */
 export async function film(page, acts, { tail, every, atLeast = 0 }) {
-  const shots = [await page.shot()], start = now(), times = [0];
+  const home = await page.scroll(), shots = [await page.shot()], start = now(), times = [0];
   let ended = 0, endAt = 0, failed = null;
   const snap = async () => {
     try { return await page.shot(HANG_MS); } catch (e) {
@@ -218,7 +230,9 @@ export async function film(page, acts, { tail, every, atLeast = 0 }) {
   }
   await doing;
   if (failed) throw failed;
-  return { shots, times, endAt: endAt || shots.length - 1 };
+  const scrolled = await unscroll(page, home);
+  if (scrolled && !atLeast) return { shots: [shots[0], await page.shot()], times: [0, now() - start], endAt: 1, scrolled };
+  return { shots, times, endAt: endAt || shots.length - 1, scrolled };
 }
 /** 찍은 그림을 재는 탭에 올리고 이름을 돌려줌 */
 export async function load(bw, prefix, shots) {

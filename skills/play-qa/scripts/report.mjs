@@ -12,7 +12,7 @@ const WANT = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 
 
 function watched(way, state) {
   const runs = good(state.runs[way.id]), shown = runs.filter((r) => r.sheets).pop() || runs[0];
-  return { way, runs, shown, ready: runs.length > 0, blank: runs.some((r) => r.score.blank), noisy: runs.every((r) => r.score.noisy),
+  return { way, runs, shown, ready: runs.length > 0, blank: runs.some((r) => r.score.blank), scrolled: runs.some((r) => r.scrolled), noisy: runs.every((r) => r.score.noisy),
     changes: runs.some((r) => r.score.changes.length) ? shown.score.changes : [], events: shown ? shown.events : [], frames: Math.max(0, ...runs.map((r) => r.frames)), sheets: shown ? list(shown.sheets) : [] };
 }
 function pressed(way, state) {
@@ -21,7 +21,7 @@ function pressed(way, state) {
 }
 const anyOf = (seen) => (seen.includes(true) ? true : seen.includes(null) ? null : false);
 const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], events: [], frames: 0, sheets: [] });
-const scoreSeen = (d) => (d.noisy ? null : d.changes.length > 0);
+const scoreSeen = (d) => (d.noisy || d.scrolled ? null : d.changes.length > 0);
 // 시작인데 조금만 바뀌었거나 도로 돌아온 것은 기계가 가르지 않음
 const pressSeen = (d) => (d.way.kind === 'start' && d.j.changed && !(d.j.stays && d.j.share >= START_SHARE) ? null : d.j.changed);
 /** 점수 줄에서 볼 방법 하나: 숫자가 바뀐 것, 살펴볼 장이 있는 것, 첫 방법의 차례 */
@@ -58,18 +58,19 @@ function toward({ dx, dy }) {
 }
 function pressedWords(d) {
   const j = d.j, moved = d.way.kind === 'move' ? j.moved.filter(Boolean).map(toward) : [];
+  if (j.scrolled) return '페이지가 ' + j.scrolled + ' 화소 밀렸을 뿐(스크롤), 되돌려 보면 조작 앞뒤가 그대로. 게임이 답한 것이 아님';
   if (j.split) return '같은 조작인데 ' + j.runs + '번 가운데 ' + j.hits + '번만 바뀌어 기계가 가르지 못함';
   if (j.changed === null) return '화면 거의 모두가 저절로 바뀌어 조작의 결과를 기계가 가를 수 없음';
   if (!j.changed) {
     const other = d.tried.filter((t) => t.changed), torn = d.tried.filter((t) => t.changed === null), same = d.tried.length - other.length - torn.length;
-    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 서로 다른 자리)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + (other.length ? '. 그러나 ' + other[0].name + ' 때는 바뀜' : '') + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '');
+    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + (other.length ? '. 그러나 ' + other[0].name + ' 때는 바뀜' : '') + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '');
   }
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
 }
 function watchedWords(d) {
   if (d.blank) return '점수 자리(at)에 글자가 없음. 눈금을 다시 읽어 at 을 고침';
-  const score = d.noisy ? '점수 자리가 쉬지 않고 바뀌어 잴 수 없음' : d.changes.length ? '점수 자리가 바뀐 장 ' + d.changes.slice(0, 6).join(', ') : '점수 자리는 ' + d.frames + '장 내내 그대로(' + d.runs.length + '번)';
+  const score = d.scrolled ? '조작이 페이지를 밀어(스크롤) 점수 자리를 잴 수 없음' : d.noisy ? '점수 자리가 쉬지 않고 바뀌어 잴 수 없음' : d.changes.length ? '점수 자리가 바뀐 장 ' + d.changes.slice(0, 6).join(', ') : '점수 자리는 ' + d.frames + '장 내내 그대로(' + d.runs.length + '번)';
   return score + '. ' + (d.events.length ? '살펴볼 장 ' + d.events.slice(0, 5).map((e) => e.frame + '(' + e.how + ', ' + e.x + ', ' + e.y + ')').join(', ') : '따로 살펴볼 장을 찾지 못함');
 }
 export function measuredWords(o) {
@@ -103,6 +104,8 @@ function pressedProblem(r, o) {
     [good && o.changed === false && more, 'do 는 그대로이고 more 만 바뀌어 됨 이 아님. do 가 안내대로면 결함. do 의 자리를 잘못 짚었으면 do 를 고치고 run 을 다시 실행함'],
     [good && o.changed === false, '조작 앞뒤가 그대로라 됨 이 아님. 결함 이거나, 방법을 more 에 더해 다시 해 봄'],
     [good && !why && wrongWay(o), '키와 반대쪽으로 움직인 것으로 잼. 그림을 다시 보고, 그래도 됨 이면 because 에 까닭을 적음'],
+    [good && o.ways[0].j.scrolled && !why, '페이지가 밀렸을 뿐 게임은 그대로임. 안내대로 되지 않았으면 결함. 게임이 페이지를 밀어 움직이는 것이면 because 에 적음'],
+    [bad && o.ways[0].j.scrolled, ''],
     [o.changed === null && !why, '기계가 가르지 못한 줄임. 그림에서 본 근거를 because 에 적음'],
     [bad && o.changed && !why, '조작한 때만 바뀐 자리가 있음. 그런데도 결함이면 무엇이 안내와 다른지 because 에 적음'],
     [bad && !o.changed && other && !why, '다른 방법으로는 바뀌었음. do 의 자리를 고쳐 다시 하거나, 그래도 결함인 까닭을 because 에 적음'],

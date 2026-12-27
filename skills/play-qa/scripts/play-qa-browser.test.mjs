@@ -62,6 +62,11 @@ onkeydown = (e) => { if (e.code === "Enter") on = true; if (on && e.code === "Ar
 draw();
 </script>`;
 
+// 화면보다 4 화소 긴 페이지. Space 는 페이지를 밀기만 하고 Enter 가 시작함. 아래쪽 키는 상자를 옮기며 페이지도 밂
+const tall = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:804px;background:repeating-linear-gradient(#354 0 8px,#cdb 8px 16px)}#a,#b{position:absolute;left:400px;top:200px;width:300px;height:200px;background:#fff}#b{display:none;top:300px;width:80px;height:80px;background:#d22}</style><div id="a">Press Space or Enter to start</div><div id="b"></div><script>
+let y = 300; onkeydown = (e) => { if (e.code === "Enter") { a.style.display = "none"; b.style.display = "block"; } if (e.code === "ArrowDown" && !e.repeat) b.style.top = (y += 100) + "px"; };
+</script>`;
+
 const run = (...args) => new Promise((done) => {
   const p = spawn(process.execPath, [script, ...args]), out = [];
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
@@ -94,7 +99,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -135,6 +140,18 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const ok = await reported(got, { 1: { verdict: "됨", because: "Press Enter 글이 사라짐" }, 2: { verdict: "됨" }, 3: { verdict: "결함" } });
     assert.equal(ok.code, 0, ok.text);
     assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]*하고 나면 게임이 멈춤/);
+  });
+
+  test("페이지만 밀린 Space 는 됨 이 되지 않고 들어가는 방법도 아님. 밀리면서 게임도 답한 키는 바뀜으로 잼", { timeout: 1_500_000 }, async () => {
+    const key = (n, kind, code) => ({ n, device: "pc", kind, guide: 1, do: { key: code, ms: 250 }, expect: "바뀜" });
+    const got = await play("tall", `${base}/tall`, "pc", { guide: ["Press Space or Enter to start"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [key(1, "start", "Space"), key(2, "start", "Enter"), key(3, "move", "ArrowDown")] });
+    assert.deepEqual([1, 2, 3].map((n) => got.outs[n].changed), [null, true, true], got.log);
+    assert.match(got.log, /1번 줄[^\n]*\n[^\n]*페이지가 4 화소 밀렸을 뿐/);
+    assert.match(got.log, /들어간 방법: Enter 키/);
+    const bad = await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "됨" }, 3: { verdict: "됨" } });
+    assert.match(bad.text, /고칠 것 1건[^]*1번 줄: 페이지가 밀렸을 뿐/);
+    const ok = await reported(got, { 1: { verdict: "결함" }, 2: { verdict: "됨" }, 3: { verdict: "됨" } });
+    assert.match(ok.text, /실제 결함: 1건/);
   });
 
   test("폴더로 준 DOM 게임: 휴대폰에서 단추를 탭해 시작하고, 빗나간 탭은 그대로임을 잼", { timeout: 1_500_000 }, async () => {

@@ -77,6 +77,7 @@ const CASES = {
   "skills/persona-feedback-ui/scripts/consensus.mjs": {},
   "skills/persona-feedback-ui/scripts/lib/leak-scan.mjs": {},
   "skills/persona-feedback-ui/scripts/pf.mjs": {},
+  "skills/play-qa/scripts/cdp.mjs": {},
   "skills/presentation-graphic-gen/scripts/apply-fix.mjs": {},
   "skills/presentation-graphic-gen/scripts/build.mjs": {},
   "skills/presentation-graphic-gen/scripts/cdp.mjs": {},
