@@ -211,16 +211,56 @@ export function vanished(prev, now, next, size) {
     return x > b.r && y > b.r && x < size.width - b.r && y < size.height - b.r;
   });
 }
-/** 살펴볼 장. [{ frame, x, y, how }] 자리는 재는 그림의 화소 */
+/** o 가 앞 장의 b 가 step 만큼 더 간 것인지. 장 사이가 고르지 않아 넉넉히 봄 */
+export function follows(b, step, o, now) {
+  const dx = o.x - b.x, dy = o.y - b.y, len = Math.hypot(step.x, step.y), far = Math.hypot(dx, dy);
+  if (o.still || !alike(b, o) || now.some((a) => a !== b && !a.still && alike(a, o) && Math.hypot(o.x - a.x, o.y - a.y) < far)) return false;
+  return far <= Math.max(len * 1.5 + b.r, b.r * 2.5) || (dx * step.x + dy * step.y > 0 && far <= len * 3 + b.r && Math.abs(dx * step.y - dy * step.x) / len <= b.r);
+}
+/** b 가 step 의 한 걸음 반을 가는 동안 o 에 닿을 만큼 가까운지 */
+export function reaches(b, step, o) {
+  const x = step.x * 1.5, y = step.y * 1.5, t = Math.max(0, Math.min(1, ((o.x - b.x) * x + (o.y - b.y) * y) / (x * x + y * y)));
+  return Math.hypot(b.x + x * t - o.x, b.y + y * t - o.y) <= b.r + o.r + 2;
+}
+export function overlap(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r; }
+export function alike(a, b) { return a.n / b.n > 0.4 && a.n / b.n < 2.5; }
+/** 늘 있던 것이 자리를 비우거나 번쩍인 자리. 놀이판(box)의 끝에 걸쳐 잘린, 방금까지 움직이던 것은 뺌 */
+export function homesOf(seen, box) {
+  const homes = [], edge = (s) => s.x - s.r < box.x + 3 || s.y - s.r < box.y + 3 || s.x + s.r > box.x + box.w - 3 || s.y + s.r > box.y + box.h - 3;
+  seen.forEach((list, i) => {
+    for (const s of list.filter((b) => b.still && !homes.some((h) => overlap(h, b)))) {
+      if (!(edge(s) && i && seen[i - 1].some((p) => !p.still && s.n < p.n * 2.5 && Math.hypot(p.x - s.x, p.y - s.y) < s.r * 8))) homes.push(s);
+    }
+  });
+  return homes;
+}
+/** 움직이던 것이, 다른 움직이는 것이나 도중에 자리를 뜨는 것(조작하는 것)에 닿는 자리에서 사라진 장. seen 은 장마다의 strangers */
+export function touches(seen, box) {
+  const homes = homesOf(seen, box), out = [];
+  for (let i = 1; i + 1 < seen.length; i++) {
+    const now = seen[i], next = seen[i + 1], movers = now.filter((s) => !s.still);
+    const empty = now.filter((s) => s.still).concat(seen[i - 1].filter((s) => s.still && movers.some((b) => overlap(b, s)))); // 임자가 자리를 비운 곳
+    for (const b of movers) {
+      const was = nearest(b, seen[i - 1].filter((p) => !p.still), b.r * 12), step = was && { x: b.x - was.x, y: b.y - was.y };
+      if (!step || Math.hypot(step.x, step.y) < 2 || next.some((o) => follows(b, step, o, now))) continue;
+      if (empty.some((s) => alike(b, s) && reaches(b, step, s))) continue; // 제자리로 돌아온 것
+      const met = now.concat(next).filter((o) => o !== b && !o.still).concat(homes.filter((h) => !empty.some((s) => overlap(s, h)))).find((o) => reaches(b, step, o));
+      if (met) out.push({ frame: i + 1, x: b.x, y: b.y, to: [b.x + step.x, b.y + step.y], touch: true, lit: next.some((o) => o.still && overlap(o, met)), how: '움직이던 것이 다른 것에 닿는 자리에서 사라짐' });
+    }
+  }
+  return out;
+}
+/** 살펴볼 장. [{ frame, x, y, how }] 자리는 재는 그림의 화소. 닿은 듯한 장에는 touch 와 이어 갔을 자리 to, 닿은 것도 함께 바뀌었으면 lit */
 export function happenings(frames, skip) {
-  const base = usual(frames), size = frames[0], out = [];
+  const base = usual(frames), size = frames[0];
   const seen = frames.map((f) => strangers(f, base).filter((b) => !(b.x > skip.x && b.x < skip.x + skip.w && b.y > skip.y && b.y < skip.y + skip.h)));
+  const out = touches(seen, playBox(base)), known = (f, b) => out.some((e) => e.touch && e.frame === f && e.x === b.x && e.y === b.y);
   for (let i = 1; i < frames.length; i++) {
     for (const b of seen[i].filter((s) => s.still)) {
       if (!seen[i - 1].some((o) => o.still && Math.hypot(o.x - b.x, o.y - b.y) < b.r + o.r + 4)) out.push({ frame: i, x: b.x, y: b.y, how: '제자리에서 색이나 꼴이 바뀜' });
     }
     if (i < 2 || i + 1 >= frames.length) continue;
-    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], size)) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
+    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], size).filter((v) => !known(i + 1, v))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
   }
-  return out;
+  return out.sort((a, b) => a.frame - b.frame);
 }

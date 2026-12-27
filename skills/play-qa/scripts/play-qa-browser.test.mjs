@@ -67,6 +67,21 @@ const tall = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:8
 let y = 300; onkeydown = (e) => { if (e.code === "Enter") { a.style.display = "none"; b.style.display = "block"; } if (e.code === "ArrowDown" && !e.repeat) b.style.top = (y += 100) + "px"; };
 </script>`;
 
+// 별을 받침으로 받는 게임. 받아도 점수는 0 그대로(결함). 캔버스 밖에서 시작한 끌기는 듣지 않고(실제 휴대폰도 같음), 캔버스 위에 다른 곳으로 가는 링크가 있음
+const star = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0d1322;display:grid;place-items:center}canvas{touch-action:none}a{position:fixed;left:200px;top:20px;font:40px sans-serif;color:#fff}</style><a href="/away">More</a><canvas id="c" width="360" height="640"></canvas><script>
+const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, x = 180, y = -10, lit = 0, down = false;
+c.onpointerdown = (e) => { if (!on) on = true; else { down = true; go(e); } };
+c.onpointermove = (e) => { if (down) go(e); }; onpointerup = onpointercancel = () => { down = false; };
+function go(e) { x = Math.max(36, Math.min(324, e.clientX - c.getBoundingClientRect().left)); }
+setInterval(() => { if (!on) return; y += 4; if (lit) lit--; if (y > 556 && y < 580 && Math.abs(270 - x) < 46) { lit = 14; y = -10; } if (y > 660) y = -10; }, 16);
+(function draw() {
+  g.fillStyle = "#16203a"; g.fillRect(0, 0, 360, 640); g.fillStyle = "#e8ecf6"; g.font = "bold 24px sans-serif";
+  if (!on) g.fillText("Tap to start", 110, 300);
+  else { g.fillText("SCORE 0", 16, 36); g.fillStyle = "#ffd75e"; g.fillRect(260, y - 10, 20, 20); g.fillStyle = lit ? "#9ff0c0" : "#5aa9ff"; g.fillRect(x - 36, 570, 72, 18); }
+  requestAnimationFrame(draw);
+})();
+</script>`;
+
 const run = (...args) => new Promise((done) => {
   const p = spawn(process.execPath, [script, ...args]), out = [];
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
@@ -99,7 +114,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall, "/star": star, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -152,6 +167,24 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.match(bad.text, /고칠 것 1건[^]*1번 줄: 페이지가 밀렸을 뿐/);
     const ok = await reported(got, { 1: { verdict: "결함" }, 2: { verdict: "됨" }, 3: { verdict: "됨" } });
     assert.match(ok.text, /실제 결함: 1건/);
+  });
+
+  test("휴대폰에서 오른쪽으로 끌어도 게임을 떠나지 않음. 링크로 떠난 줄은 결함이 아니고, 별이 받침에 닿은 장을 짚어 점수 결함을 놓치지 않음", { timeout: 1_500_000 }, async () => {
+    const line = (n, kind, act, more) => ({ n, device: "phone", kind, guide: n, do: act, expect: "바뀜", ...more });
+    const got = await play("star", `${base}/star`, "phone", { guide: ["Tap to start", "Drag to move", "More", "별을 받으면 1점"], rows: [line(1, "start", { tap: [360, 640] }),
+      line(2, "move", { drag: [[150, 900], [450, 900]] }), line(5, "move", { drag: [[360, 900], [500, 900]] }, { guide: 2 }), line(3, "move", { tap: [240, 45] }), line(4, "score", [{ drag: [[360, 900], [200, 900]] }, { drag: [[200, 900], [450, 900]] }], { at: [190, 325, 130, 45], secs: 12 })] });
+    assert.deepEqual([got.outs[2].changed, got.outs[2].left], [false, ""], got.log);
+    assert.match(got.log, /2번 줄[^\n]*\n[^\n]*그러나 끌기 [^\n]* 때는 바뀜/, "캔버스 안에서 끌면 된다고 알려 줌");
+    assert.match(got.outs[3].left, /\/away$/);
+    const [touch] = got.outs[4].main.events.filter((e) => e.touch && e.lit);
+    assert.ok(got.outs[4].changed === false && touch, got.log);
+    const rows = { 1: { verdict: "됨" }, 2: { verdict: "확인하지 못함", because: "캔버스 밖에서 끌어 게임에 닿지 않음" }, 3: { verdict: "결함" }, 4: { verdict: "확인하지 못함", because: `${touch.frame}번 장에 닿는 장면이 찍히지 않음` } }, wrong = await reported(got, rows);
+    assert.match(wrong.text, /2번 줄: do 의 시작 자리가 게임 화면 밖[^]*3번 줄: 조작 뒤 게임의 주소를 떠나[^]*4번 줄: 잰 것은 결함을 가리킴[^]*"saw"/);
+    assert.match(got.log, /5번 줄[^\n]*\n[^\n]*옮겨 간 쪽: 오른쪽/);
+    got.plan.rows = got.plan.rows.filter((r) => r.n !== 2); // 게임 화면 안에서 끈 5번 줄이 대신함
+    const ok = await reported(got, { ...rows, 5: { verdict: "됨" }, 3: { verdict: "확인하지 못함", because: "게임 밖의 다른 페이지로 가는 링크임" }, 4: { verdict: "결함", frame: touch.frame } });
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
   });
 
   test("폴더로 준 DOM 게임: 휴대폰에서 단추를 탭해 시작하고, 빗나간 탭은 그대로임을 잼", { timeout: 1_500_000 }, async () => {

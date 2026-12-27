@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { readGuide } from './guide.mjs';
 import { DEVICES, keyOf, kindOf, lengthOf } from './player.mjs';
 
-const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame'];
+const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame', 'saw'];
 const TOP = ['guide', 'rows', 'skip', 'noStart', 'enter', 'settle', 'looks'];
 const KINDS = ['start', 'move', 'score'];
 export const VERDICTS = ['됨', '결함', '확인하지 못함'];

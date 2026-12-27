@@ -123,7 +123,7 @@ test('the server sends the CSP header, ranges for video, and refuses escapes', a
 test('a second start finds the recorded server running and only reports its address', async (t) => {
   const dir = site();
   const script = path.join(HERE, 'serve.mjs');
-  const child = spawn(process.execPath, [script, dir], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [script, '--foreground', dir], { stdio: 'ignore' });
   reap(t, child);
   const stateFile = path.join(path.dirname(dir), 'site.server.json');
   for (let i = 0; i < 100 && !fs.existsSync(stateFile); i++) await new Promise((r) => setTimeout(r, 50));
@@ -164,7 +164,7 @@ test('a start asking another port than the running server is refused; the port i
   await new Promise((resolve) => busy.once('listening', resolve));
   t.after(() => busy.close());
   const asked = busy.address().port;
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), dir, '--port', String(asked)], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', dir, '--port', String(asked)], { stdio: 'ignore' });
   reap(t, child);
   const stateFile = path.join(path.dirname(dir), 'site.server.json');
   for (let i = 0; i < 100 && !fs.existsSync(stateFile); i++) await new Promise((r) => setTimeout(r, 50));
@@ -267,7 +267,7 @@ test('a path that is a FIFO is refused at once instead of stopping the server', 
   const dir = site();
   assert.equal(spawnSync('mkfifo', [path.join(dir, 'assets', 'pipe.mp4')]).status, 0);
   const state = path.join(tmp(), 'fifo.server.json');
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), dir, '--state', state], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', dir, '--state', state], { stdio: 'ignore' });
   // SIGKILL: a server stuck opening the FIFO cannot run its SIGTERM handler.
   t.after(() => { try { process.kill(child.pid, 'SIGKILL'); } catch { /* gone */ } });
   for (let i = 0; i < 100 && !fs.existsSync(state); i++) await new Promise((r) => setTimeout(r, 50));
@@ -284,7 +284,7 @@ test('stop reports a stopped server even when its state file cannot be removed',
   const dir = site();
   const parent = tmp();
   const state = path.join(parent, 'ro.server.json');
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), dir, '--state', state], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', dir, '--state', state], { stdio: 'ignore' });
   reap(t, child);
   for (let i = 0; i < 100 && !fs.existsSync(state); i++) await new Promise((r) => setTimeout(r, 50));
   const exited = new Promise((resolve) => child.on('exit', resolve));
@@ -339,7 +339,7 @@ test('the refusal for a state file of another server names its folder quoted on 
   fs.mkdirSync(a);
   fs.writeFileSync(path.join(a, 'index.html'), '<!doctype html><title>t</title>');
   const state = path.join(tmp(), 'shared.server.json');
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), a, '--state', state], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', a, '--state', state], { stdio: 'ignore' });
   reap(t, child);
   for (let i = 0; i < 100 && !fs.existsSync(state); i++) await new Promise((r) => setTimeout(r, 50));
   const r = await runServe([site(), '--state', state]);
@@ -355,7 +355,7 @@ test('the refusal for a state file of another server names its folder quoted on 
 test('a start for another folder that shares the state file is refused, not taken for its server', async (t) => {
   const [a, b] = [site(), site()];
   const state = path.join(tmp(), 'shared.server.json');
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), a, '--state', state], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', a, '--state', state], { stdio: 'ignore' });
   reap(t, child);
   for (let i = 0; i < 100 && !fs.existsSync(state); i++) await new Promise((r) => setTimeout(r, 50));
   const r = await runServe([b, '--state', state]);
@@ -368,7 +368,7 @@ test('a start for another folder that shares the state file is refused, not take
 
 test('stop ends only the recorded server, waits for its port to close and removes the state file', async (t) => {
   const dir = site();
-  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), dir], { stdio: 'ignore' });
+  const child = spawn(process.execPath, [path.join(HERE, 'serve.mjs'), '--foreground', dir], { stdio: 'ignore' });
   reap(t, child);
   const stateFile = path.join(path.dirname(dir), 'site.server.json');
   for (let i = 0; i < 100 && !fs.existsSync(stateFile); i++) await new Promise((r) => setTimeout(r, 50));
@@ -433,4 +433,34 @@ test('a file shorter than the length it was declared at ends the connection, so 
   const split = got.wire.indexOf('\r\n\r\n');
   assert.match(got.wire.subarray(0, split).toString(), /content-length: 1500/i);
   assert.equal(got.wire.length - split - 4, 1000, 'the bytes the file has');
+});
+
+test('a start ends at once and leaves the server running, until --stop or its idle limit', async (t) => {
+  // a space, Hangul and an equals sign, as a person's folder and a policy may have
+  const dir = path.join(tmp(), '사이트 a=b');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>t</title>');
+  const stateFile = path.join(path.dirname(dir), '사이트 a=b.server.json');
+  t.after(() => stopServer(stateFile));
+  const policy = "default-src 'self'; img-src 'self' data:";
+  // runServe resolves when the command has exited, so what answers below has outlived it
+  const up = await runServe([dir, '--csp', policy]);
+  assert.equal(up.code, 0, up.out);
+  const { url, pid } = readState(stateFile);
+  assert.ok(up.out.includes(`PREVIEW ${url}`), up.out);
+  assert.match(up.out, /720분에 스스로 꺼집니다[^]*턴을 끝내세요/);
+  const page = await fetch(url);
+  assert.deepEqual([page.status, page.headers.get('content-security-policy')], [200, policy]);
+  const again = await runServe([dir, '--csp', policy]);
+  assert.match(again.out, new RegExp(`already running, pid ${pid}`));
+  assert.match((await runServe(['--stop', dir])).out, /^STOP stopped$/m);
+  await assert.rejects(fetch(url));
+  assert.ok(!fs.existsSync(stateFile));
+
+  assert.equal((await runServe([dir, '--minutes', '0.05'])).code, 0);
+  for (let i = 0; i < 200 && fs.existsSync(stateFile); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!fs.existsSync(stateFile), 'three idle seconds later it is gone, with its record');
+  assert.match((await runServe([dir, '--minutes', '0'])).out, /--minutes 는/);
+  const none = await runServe([path.join(dir, 'none')]);
+  assert.deepEqual([none.code, /not a directory/.test(none.out)], [1, true]);
 });

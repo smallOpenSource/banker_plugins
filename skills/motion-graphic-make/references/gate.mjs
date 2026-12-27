@@ -22,7 +22,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEXT, approvalOf, approveAll, hashFile, launch, readDecisions, readInput, recordDecision } from './curate.mjs';
+import { NEXT, approvalOf, approveAll, hashFile, launchPage, readDecisions, readInput, recordDecision } from './curate.mjs';
 import { hostWarning, isRunning, readState } from './preview-lib.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -123,7 +123,7 @@ const unwritten = (input) => input.scenes.filter((s) => !String(lastTake(s)?.pro
 
 async function showPage(dir, what) {
   const state = path.join(dir, 'curate.server.json');
-  const { url, host } = await isRunning(state) ? readState(state) : await launch(dir);
+  const { url, host } = await isRunning(state) ? readState(state) : await launchPage(dir);
   const warn = hostWarning(host);
   if (warn) console.warn(warn);
   console.log(`CURATE ${url}`);

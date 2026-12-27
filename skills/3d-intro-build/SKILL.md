@@ -355,10 +355,11 @@ dive 모드의 `done.file` 이 `intro.clips-<시각>.json` 이면 클립은 그 
 
 ```bash
 node references/assemble.mjs <projectDir>                    # <projectDir>/site 에 페이지를 만들고 styleHash 를 알린다
-node references/serve.mjs <projectDir>/site                  # PREVIEW http://localhost:<port>/ (백그라운드)
+node references/serve.mjs <projectDir>/site                  # PREVIEW http://localhost:<port>/ 를 내고 바로 끝남. 서버는 따로 돎
 node references/serve.mjs --stop <projectDir>/site           # 끝나면 종료
 ```
 
+- 사용자가 볼 때는 주소를 알리고 턴을 끝낸다. 기다리는 명령은 돌리지 않는다. 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다(`--minutes <분>` 으로 바꿈). 꺼졌으면 같은 명령으로 다시 띄운다. Codex 는 처음부터 승인 요청으로 띄운다(Step 3 의 검토 페이지와 같음).
 - 사이트에 CSP 가 있으면 처음부터 `--csp "<운영 정책>"`(정책을 모르면 `--csp strict`)을 붙여 띄운다. 같은 폴더에 설정이 다른 서버가 떠 있으면 시작이 실패한다(exit 1). 그때는 `--stop` 뒤 다시 띄운다. 같은 설정이면 떠 있는 서버의 주소만 알려 준다.
 
 - 페이지에는 인라인 script, style 이 없다. 설정은 `intro.js`, 테마는 `theme.css`, 엔진 CSS 는 `scrub-engine.css` 다. 엔진은 포스터를 늦게 불러오므로(`loading=lazy`) 조립이 처음 세 구간의 포스터를 `<link rel="preload" as="image">` 로 미리 받는다. 엔진은 포스터를 비동기로 디코드해, 점프(앵커, 움직임 줄이기의 장면 점, 스크롤 막대)로 새로 보이게 된 장면이 0.1~0.35초 빈 배경으로 보였다. 그래서 `intro.js` 가 모든 포스터를 적재 때와 스크롤이 멈춘 뒤 미리 디코드하고, 장면 단위 이동(`step-nav.js`)은 이동 전에 포스터 디코드를 기다린다(최대 `decodeCapMs` 300ms).
