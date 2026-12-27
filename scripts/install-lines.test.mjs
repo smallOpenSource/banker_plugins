@@ -10,8 +10,8 @@
 // 실제 세션에서 결과를 틀리게 만든 스킬 글도 끝에서 함께 본다(2026-12-27): 돌릴 수 있는 명령은 돌리고, 나머지는 꼭 있어야 할 말만 찾는다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
-import { spawnSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -109,6 +109,19 @@ test("headless shell 을 마련하는 두 스킬의 검증 절이 Linux 의 한�
     const last = unitsOf(check).find((unit) => unit.includes("fc-list")).trim().split("\n").at(-1);
     assert.doesNotMatch(last, /fc-list/, file);
   }
+});
+
+// 없는 이름으로 바꿔 돌린다. 이 PC 에 Xvfb 가 떠 있어도 답이 같다.
+test("setup-playwright 의 Xvfb 확인이 자기 명령 줄을 Xvfb 로 보지 않음", { skip: process.platform !== "linux" && "Linux 에서만 도는 줄" }, (t) => {
+  const line = section("skills/setup-playwright/SKILL.md", "## 4. 검증").split("\n").find((l) => l.includes("Xvfb :99 up")).replaceAll("Xvfb", "Qqfb");
+  const check = () => spawnSync("bash", ["-c", `${line}\necho "Qqfb :99"`], { encoding: "utf8" }).stdout;
+  assert.match(check(), /^Qqfb down/);
+  const dir = mkdtempSync(join(tmpdir(), "banker-xvfb-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync("/bin/bash", join(dir, "Qqfb"));
+  const up = spawn(join(dir, "Qqfb"), ["-c", "echo ready; read x", ":99"], { stdio: ["pipe", "pipe", "ignore"] });
+  t.after(() => up.kill());
+  return new Promise((done) => up.stdout.once("data", done)).then(() => assert.match(check(), /^Qqfb :99 up/));
 });
 
 // 줄마다 앞뒤 한 줄과 그 줄이 든 절의 제목을 붙여 줌

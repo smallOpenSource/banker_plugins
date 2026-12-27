@@ -1,6 +1,6 @@
 ---
 name: motion-graphic-make
-description: "10초 안팎의 내레이션 없는 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 워크플로로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 렌더링은 hyperframes 가 하고 이 스킬은 얇은 래퍼. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 글과 차트의 MP4 는 `video-gen`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
+description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀. 그 말 없이 영상을 만들어 달라고 하면 짧은 영상이어도 `video-gen` 을 씀. 내레이션 없는 10초 안팎의 모션 그래픽(키네틱 타이포, 차트, 로고, 지도 등)을 hyperframes 로 유료 API 없이 만듦. 계획 승인, 스냅숏과 렌더의 검토 페이지 판정, 독립 검증을 거치며 사이트 배치는 선택. 웹에 얹는 투명한 입체 그래픽은 `editable-motion-graphic`, 3차원 장면의 MP4 는 `codebase-video`, 바깥 AI 영상 서비스는 `video-build-guide` 로 넘김. 'motion-graphic-make'/'모션 그래픽 만들어줘'/'모션 그래픽 제작'/'motion graphics' 시 사용."
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -12,10 +12,12 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 전제조건(Node>=22, ffmpeg) 설치는 `motion-graphic-setup` 스킬이 담당한다.
 답변은 한글(기술 토큰 영문).
 
+**먼저 부탁을 본다.** 사용자가 모션 그래픽이나 hyperframes 를 말하지 않고 영상을 부탁했으면, 확인이나 설치를 시작하기 전에 `video-gen` 을 열고 이 스킬은 끝낸다(Claude Code `Skill("banker:video-gen")`, Codex `$banker-video-gen`, 플러그인 설치면 `$banker:video-gen`). 사용자가 이 스킬을 이름으로 불렀거나 `video-gen` 의 목록에서 모션 그래픽을 골랐으면 여기서 계속한다.
+
 ## 쓰지 않을 때
 | 원하는 것 | 쓸 스킬 |
 |---|---|
-| 설치 없이 바로 만드는 글, 차트, 숫자, 사진, 슬라이드의 MP4 | `video-gen` |
+| 모션 그래픽이라는 말 없이 부탁한 영상(소개, 짧은 영상 등). 설치 없이 바로 만드는 글, 차트, 숫자, 사진, 슬라이드의 MP4 | `video-gen` |
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` |

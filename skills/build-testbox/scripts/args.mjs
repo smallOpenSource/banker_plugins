@@ -87,7 +87,7 @@ const VALUES = {
   "--engine": (o, v) => { o.engine = oneOf("--engine", v, ["auto", "docker", "podman"]); },
   "--network": (o, v) => { o.network = oneOf("--network", v, ["bridge", "none", "host"]); },
   "--jobs": (o, v) => { o.jobs = intIn("--jobs", v, 1, 64); },
-  "--timeout": (o, v) => { o.timeout = intIn("--timeout", v, 1, 86400); },
+  "--timeout": (o, v) => { o.timeout = o.launchTimeout = intIn("--timeout", v, 1, 86400); },
   "--out": (o, v) => { o.out = resolve(v); },
   "--images": (o, v) => { o.setupImages = osOf(v); },
   "--playwright-dir": (o, v) => { if (!String(v).trim()) throw new UsageError("--playwright-dir 가 비었습니다"); o.playwrightDir = resolve(v); },
@@ -110,7 +110,7 @@ function defaults(command) {
     command, json: false, yes: false, browserInContainer: false, playwrightImage: false, fromProject: false, playwrightDir: null, allowRemote: false,
     urlArg: null, url: null, browsers: [...BROWSERS], browsersGiven: false, devices: null, os: ["rocky8", "rocky9"], images: {},
     cmd: "cat /etc/os-release", src: process.cwd(), engine: "auto", network: null,
-    jobs: Math.max(1, Math.min(4, cpus().length || 1)), timeout: 300, out: null, setupImages: null,
+    jobs: Math.max(1, Math.min(4, cpus().length || 1)), timeout: 300, launchTimeout: 60, out: null, setupImages: null,
   };
 }
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // lfm 의 결과 파일을 검사하고, "관점별 자료" 표를 아래 표들에서 계산해 채운 뒤, 보낼 답을 낸다. 의존성 없음, Node 16.7 이상.
 //
-//   node lfm-report.mjs new                      임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠
-//   node lfm-report.mjs check <결과 파일>          표를 채우고 검사함. 통과하면 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
-//   node lfm-report.mjs check <결과 파일> --full   답으로 결과 전체를 냄(--out 이 없을 때)
+//   node lfm-report.mjs new <방법>...              임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
+//   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 줄 아래에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
+//                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄
+//   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림
 //
 // 결과 파일에서 고치는 자리는 "관점별 자료" 절뿐이다. 작업 폴더의 파일은 지우지 않는다.
@@ -22,10 +23,12 @@ const EVIDENCE = {
   '품질 기준 후보': { cells: ['기준', '그룹'], view: '품질 기준' },
   '흔한 실패와 대응': { cells: ['실패', '대응', '그룹'], view: '실패와 대응' },
 };
-const SECTIONS = ['고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new | check <결과 파일> [--full] | clean <임시 폴더> [결과 파일]';
+const METHODS = '분야의 중심 방법';
+const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
+const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... | check <결과 파일> [임시 폴더] [--full] | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
-const START = '.start.json'; // new 가 적는 { cwd, names }. clean 은 이것이 있는 폴더만 지운다
+const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
+const START = '.start.json'; // new 가 적는 { cwd, names, methods }. clean 은 이것이 있는 폴더만 지운다
 
 const plain = (s) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
 const blank = (s) => !s || /^(?:[-–—]|없음|자료 없음|해당 없음|찾지 못함|미확인)$/.test(plain(s));
@@ -66,11 +69,28 @@ export function parse(text) {
 
 // ---------- 검사 ----------
 
+const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+// 칸에 적은 검색 주소들의 검색어
+function searched(cell) {
+  return (cell.match(/https?:\/\/[^\s|)>]+/g) ?? []).flatMap((u) => {
+    const asked = new URLSearchParams(u.split('?')[1] ?? '');
+    return ['q', 'query', 'search_query'].map((k) => asked.get(k)).filter(Boolean);
+  });
+}
+
+// "찾지 못함(검색어: <글>; 연 주소: <검색 주소>)" 에서 적은 글과 주소의 검색어가 다르면 그 까닭
+function searchProblem(said) {
+  const words = said.slice(Math.max(said.indexOf('검색어'), 0)).split(/https?:\/\//)[0];
+  const other = letters(words.replace(/검색어|연 주소/g, '')) && searched(said).find((q) => !letters(words).includes(letters(q)));
+  return other ? `적은 검색어가 연 검색 주소의 검색어("${short(other)}")와 다름. 실제로 찾은 검색어만 적고, 그 관행의 반대 근거를 찾지 않았으면 "찾지 않음(<까닭>)"` : '';
+}
+
 function counterProblem(cell) {
   const text = plain(cell ?? '');
   const said = /^(찾지 못함|찾지 않음)\s*(?:\((.*)\))?/.exec(text);
   if (said) {
-    if (said[2]?.trim()) return '';
+    if (said[2]?.trim()) return said[1] === '찾지 못함' ? searchProblem(said[2]) : '';
     return said[1] === '찾지 못함' ? '"찾지 못함" 에 찾은 검색어나 연 주소가 없음. 찾지 않았으면 "찾지 않음(<까닭>)"' : '"찾지 않음" 에 까닭이 없음';
   }
   if (blank(text)) return '반대 근거 칸이 비었음';
@@ -107,6 +127,41 @@ function commonProblems(rows) {
   return [...groupsOf].filter(([, g]) => g.size < 2).map(([p]) => `공통 관행: 그룹이 하나뿐임. 같은 관행이면 이름을 똑같이 쓰고, 아니면 "그룹 고유 관행" 으로 옮김: ${short(p)}`);
 }
 
+// 검색 한 번을 여러 관행의 반대 근거로 쓴 것. 같은 관행의 여러 줄은 괜찮다
+function reusedSearches(rows) {
+  const usedBy = new Map();
+  for (const r of rows) for (const q of searched(plain(r['반대 근거'] ?? ''))) usedBy.set(q, (usedBy.get(q) ?? new Set()).add(plain(r['관행'] ?? '')));
+  return [...usedBy].filter(([, p]) => p.size > 1).map(([q, p]) => `공통 관행: 검색 한 번("${short(q)}")을 관행 ${p.size}개의 반대 근거로 씀. 그 검색으로 찾은 관행에만 두고, 나머지는 따로 찾거나 "찾지 않음(<까닭>)"`);
+}
+
+// 방법마다 아래 표의 이름이나 "자료 못 찾음(<본 곳>)". asked 는 조사 전에 new 에 적은 방법
+function methodProblems(rows, tables, asked) {
+  const known = Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean);
+  const listed = rows.map((r) => plain(r['방법'] ?? ''));
+  return [
+    ...(rows.length ? [] : [`${METHODS}: 줄이 없음`]),
+    ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}`),
+    ...rows.flatMap((r, i) => {
+      const found = plain(r['찾은 관행'] ?? '');
+      const done = listed[i] && (NOT_FOUND.test(found) || known.some((k) => found.includes(k)));
+      return done ? [] : [`${METHODS} ${i + 1}번째 줄: "찾은 관행" 칸이 아래 표에 있는 이름도, "자료 못 찾음(<본 곳>)" 도 아님`];
+    }),
+  ];
+}
+
+// "(<그룹>, <그룹> 공통)" 이라고 적은 항목인데 그 그룹들이 함께 든 공통 관행이 없는 것
+function sharedProblems(plan, common, groups) {
+  const groupsOf = new Map();
+  for (const r of common) groupsOf.set(plain(r['관행'] ?? ''), [...(groupsOf.get(plain(r['관행'] ?? '')) ?? []), plain(r['그룹'] ?? '')]);
+  const has = (list, name) => list.some((g) => letters(g).includes(letters(name)));
+  return plan.flatMap((r, i) => {
+    const said = /\(([^()]*)공통[^()]*\)/.exec(plain(r['관행'] ?? ''));
+    const names = (said?.[1] ?? '').split(/[,/·&+]|\s(?:와|과|및)\s|(?<=[^\s])[와과]\s/).filter((n) => letters(n) && has(groups, n));
+    if (names.length < 2 || [...groupsOf.values()].some((list) => names.every((n) => has(list, n)))) return [];
+    return [`계획 적용 항목 ${i + 1}번째 줄: "${said[0]}" 인데 "공통 관행" 표에 이 그룹들이 함께 든 관행이 없음. 구절이 있는 그룹만 적음`];
+  });
+}
+
 export const countVerdicts = (rows) => VERDICTS.map((v) => [v, rows.filter((r) => plain(r['판정'] ?? '') === v).length]);
 
 function planProblems(rows, text) {
@@ -131,7 +186,7 @@ function limitProblems(body, groups) {
 }
 
 // { problems, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, tables, groups }
-export function review(text) {
+export function review(text, asked = []) {
   const doc = parse(text);
   const tables = Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc.sections.get(s) ?? '')]));
   const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? ''));
@@ -147,6 +202,9 @@ export function review(text) {
     ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`))).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...commonProblems(tables['공통 관행'].rows),
+    ...reusedSearches(tables['공통 관행'].rows),
+    ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, tables, asked) : []),
+    ...sharedProblems(tables['계획 적용 항목'].rows, tables['공통 관행'].rows, groups),
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...limitProblems(doc.sections.get('한계') ?? '', groups),
   ].filter(Boolean);
@@ -173,6 +231,7 @@ export function fill(text, table) {
 // ---------- 답 ----------
 
 function answer(file, { doc, tables, missing }) {
+  const unfound = tables[METHODS].rows.filter((r) => NOT_FOUND.test(plain(r['찾은 관행'])));
   const groups = tables['고른 그룹'].rows.map((r) => `${plain(r['그룹'])} ${/https?:\/\/[^\s|)>]+/.exec(r['출처 URL'])[0]}`);
   const plan = tables['계획 적용 항목'];
   const [head, ...rows] = plan.lines;
@@ -182,21 +241,36 @@ function answer(file, { doc, tables, missing }) {
     `- 고른 그룹: ${groups.join(', ')}`,
     `- 판정: ${countVerdicts(plan.rows).map(([v, n]) => `${v} ${n}`).join(', ')}`,
     ...(missing.length ? [`- 자료 없음: ${missing.map(([g, v]) => `${g}(${v.join(', ')})`).join(', ')}`] : []),
+    ...(unfound.length ? [`- 자료 못 찾은 방법: ${unfound.map((r) => `${plain(r['방법'])}${plain(r['찾은 관행']).replace(/^자료 못 찾음\s*/, '')}`).join(', ')}`] : []),
     '', '## 계획 적용 항목', head, `|${'---|'.repeat(cellsOf(head).length)}`, ...rows,
     '', '## 한계', doc.sections.get('한계').trim(),
   ].join('\n');
 }
 
-function check(file, full) {
+// 기계가 보지 못하는 것(구절이 그 관행을 말하는가)을 한 번 견주게, 관행과 구절을 나란히
+function pairs(tables) {
+  return Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => `- ${plain(r[EVIDENCE[n].cells[0]])} <- ${plain(r['그룹'])}: ${r['원문 구절']}`));
+}
+
+function askedMethods(dir) {
+  const mark = path.join(dir, START);
+  return fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark, 'utf8')).methods ?? [] : [];
+}
+
+function check(file, dir, full) {
   const text = fs.readFileSync(file, 'utf8');
-  const result = review(text);
-  const filled = fill(text, result.table);
-  if (result.tables['고른 그룹'].rows.length && filled !== text) fs.writeFileSync(file, filled);
+  const result = review(text, askedMethods(dir ?? path.dirname(file)));
   if (result.problems.length) {
     console.log(`고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}`);
     return 1;
   }
-  console.log(full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, result));
+  const filled = fill(text, result.table);
+  if (filled !== text) fs.writeFileSync(file, filled);
+  console.log([
+    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림', ...pairs(result.tables), '',
+    `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
+    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, result),
+  ].join('\n'));
   return 0;
 }
 
@@ -204,9 +278,9 @@ function check(file, full) {
 
 const shown = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.'));
 
-function start() {
+function start(methods) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
-  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()) }));
+  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods }));
   console.log(dir);
   return 0;
 }
@@ -241,11 +315,11 @@ function clean(dir, result) {
 
 function main(argv) {
   const [command, ...rest] = argv;
-  const files = rest.filter((a) => a !== '--full');
-  const flags = files.some((a) => a.startsWith('--'));
+  const args = rest.filter((a) => a !== '--full');
+  const flags = args.some((a) => a.startsWith('--'));
   try {
-    if (command === 'new' && !rest.length) return start();
-    if (command === 'check' && files.length === 1 && !flags) return check(files[0], rest.includes('--full'));
+    if (command === 'new' && args.some((a) => a.trim()) && !flags) return start(args.filter((a) => a.trim()));
+    if (command === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
     if (command === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
     console.error(USAGE);
   } catch (e) {

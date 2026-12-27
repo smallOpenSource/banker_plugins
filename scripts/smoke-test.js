@@ -1900,6 +1900,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
   }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
   ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
+  // A plain request for a short video started motion-graphic-make, which needs HyperFrames installed and rendered nothing.
+  // The first sentences of the two descriptions now part them, and motion-graphic-make checks the request before any install.
+  const [vgText, mgText] = ['video-gen', 'motion-graphic-make'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));
+  ok(/^description: "영상을 만들어 달라는 부탁을 맡아 [^"]*짧은 영상도 이 스킬이 맡음\.[^"]*모션 그래픽이나 hyperframes 라고 말한 부탁[^"]*넘김\./m.test(vgText)
+     && /^description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀\. 그 말 없이 영상을[^".]*`video-gen` 을 씀\./m.test(mgText)
+     && /^\*\*먼저 부탁을 본다\.\*\*[^\n]*설치를 시작하기 전에 `video-gen` 을 열고[^\n]*목록에서 모션 그래픽을 골랐으면 여기서 계속한다[^]*^## 0\. 전제조건/m.test(mgText),
+     'video-default: a request for a video goes to video-gen, and motion-graphic-make takes only what says motion graphic or hyperframes');
   const adapterSrc = fs.readFileSync(path.join(root, 'scripts', 'sync-adapter.js'), 'utf8');
   const hzDocs = ['skills/humanizer/references/consensus-loop.md', 'skills/humanizer/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md', 'skills/presentation-graphic-gen/SKILL.md']
     .map((f) => fs.readFileSync(path.join(root, f), 'utf8'));
@@ -2043,6 +2050,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
     // the deck was built in the first turn, so the user's "make it that way" built a second set of files
     ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
+    // an empty `npm root -g` was read as "no pptxgenjs" while NODE_PATH had it, and it was downloaded unasked
+    ['skills/vertical-pptx/SKILL.md', /^## 표준 레시피[^]*\*\*pptxgenjs 가 있는지 먼저 찾지 않는다\.\*\*[^]*종료 코드 2 일 때만 없다고 본다[^]*^```bash\nS=<이 스킬[^]*^## 의존성[^]*\*\*종료 코드 2 를 받았을 때만, 그리고 사용자가 확인한 뒤에만 내려받는다\.\*\*[^]*^- 물을 수 없는 실행[^\n]*받지 않는다[^\n]*`vertical-pptx-setup`[^]*npm i --no-save/m, /일회성으로 붙여 볼 때는/],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
     ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
@@ -2100,6 +2109,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
+    // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
+    // and the table that check filled in was reported as the user's edit
+    ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
+    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 줄 아래부터 글자 그대로 답으로 보낸다/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
