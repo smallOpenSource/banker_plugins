@@ -1259,6 +1259,9 @@ try {
      && /`--id interactive` 로 따로 돌리지 않는다/.test(tmuxDrive) && /그 시나리오의 이번 순환 마지막 기록이어야 한다/.test(uqaSkill)
      && /한 기록을 두 행 이상이 근거로 들 수 없다/.test(uqaSkill),
      'uqa-rows: an ultraqa pass row rests on a passing scenario record of this cycle, and the interactive goal is the drive scripts\' scenario records');
+  ok(/`normal`, `malformed-input`, `misleading-output`, `flaky-test` 를 빼지 못한다/.test(uqaSkill) && /목표 명령을 글자 그대로 `run --id scenario-<번호> --iter <N>` 으로 3번 돌린 기록/.test(uqaSkill)
+     && /목표가 `build`, `lint`, `typecheck` 뿐이면 까닭을 적고 뺄 수 있다/.test(uqaSkill),
+     'uqa-needed: a goal that measures behaviour never leaves out the normal path, bad input, misleading output or flaky tests, and the flaky row is three runs of the goal command');
   // S19: outside OMX's tmux runtime an OMX stage runs as a recorded fallback, never a stop by itself, in all three chains.
   const tmuxBad = ['all-in-one', 'ultra-init', 'ultra-chain'].filter((n) => {
     const t = fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8');

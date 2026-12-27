@@ -22,9 +22,12 @@ const nodeCmd = (...args) => `${WIN ? "& " : ""}${[NODE, ...args].map(q).join(" 
 
 const FP = "fp";
 const obs = (id, iter, verdict, seq, extra = {}) => ({ kind: "observed", id, iter, seq, cmd: id, fingerprint: FP, verdict, signature: verdict === "pass" ? null : `${id}:s`, ...extra });
-// Nine passing scenario records of one cycle (seq from, from + 1, ...) and the nine rows that rest on them.
-const scenarios = (iter, from = 10) => CLASSES.map((_, i) => obs(`scenario-${i + 1}`, iter, "pass", from + i));
-const fullMatrix = (from = 10) => CLASSES.map(([c], i) => ({ id: `ADV-${i + 1}`, class: c, status: "pass", evidenceRef: from + i }));
+// Ten passing scenario records of one cycle (seq from, from + 1, ...), the ten rows that rest on them (the nine classes
+// and the normal path), and two more runs of the flaky-test row's command, the goal's own.
+const KINDS = [...CLASSES.map(([c]) => c), "normal"];
+const FLAKY = KINDS.indexOf("flaky-test");
+const scenarios = (iter, from = 10, cmd = "tests") => [...KINDS.map((_, i) => i), FLAKY, FLAKY].map((k, n) => obs(`scenario-${k + 1}`, iter, "pass", from + n, k === FLAKY ? { cmd, timeout: 60 } : {}));
+const fullMatrix = (from = 10) => KINDS.map((c, i) => ({ id: `ADV-${i + 1}`, class: c, status: "pass", evidenceRef: from + i }));
 
 test("matrix-incomplete: a class with no row, an excluded row without a reason, a pass with no record, an open row", () => {
   const ev = scenarios(1);
@@ -33,8 +36,9 @@ test("matrix-incomplete: a class with no row, an excluded row without a reason, 
   const rows = fullMatrix();
   rows[0] = { id: "ADV-1", class: "malformed-input", status: "excluded", excludeReason: " " };
   assert.deepEqual(matrixCheck(rows, ev, 1).missing, ["malformed-input"]);
-  rows[0].excludeReason = "입력을 받는 곳이 없다";
-  assert.equal(matrixCheck(rows, ev, 1).ok, true, "excluded with a reason covers the class");
+  rows[0] = { id: "ADV-1", class: "prompt-injection", status: "excluded", excludeReason: "글을 지시로 읽는 곳이 없다" };
+  rows[2] = { ...rows[2], class: "malformed-input" };
+  assert.equal(matrixCheck(rows, ev, 1, ["tests"]).ok, true, "excluded with a reason covers the class");
   rows[1] = { ...rows[1], evidenceRef: undefined };
   assert.deepEqual(matrixCheck(rows, ev, 1).bad, ["ADV-2"]);
   rows[1] = { ...rows[1], status: "blocked" };
@@ -59,16 +63,16 @@ test("matrix: a pass row citing a failed scenario, a goal gate's record, a recor
 
 // S11 R1, R2: the ground of a row is its scenario's last record of the cycle, and one record grounds one row only.
 test("matrix: a pass a rerun of the same scenario has since failed, and one record cited by several rows, are bad", () => {
-  const ev = [obs("tests", 1, "pass", 1), ...scenarios(1), obs("scenario-1", 1, "fail", 20)];
+  const ev = [obs("tests", 1, "pass", 1), ...scenarios(1), obs("scenario-1", 1, "fail", 50)];
   let st = statusOf({ evidence: ev, rows: fullMatrix(), gates: ["tests"], fingerprint: FP });
   assert.deepEqual([st.complete, st.checks.matrix.bad], [false, ["ADV-1"]], "the earlier pass of scenario-1 is no ground after its rerun failed");
-  ev.push(obs("scenario-1", 1, "pass", 21));
+  ev.push(obs("scenario-1", 1, "pass", 51));
   const rows = fullMatrix();
-  rows[0].evidenceRef = 21;
+  rows[0].evidenceRef = 51;
   assert.equal(statusOf({ evidence: ev, rows, gates: ["tests"], fingerprint: FP }).complete, true, "the rerun's own pass is");
   const one = fullMatrix().map((r) => ({ ...r, evidenceRef: 11 }));
   st = statusOf({ evidence: [obs("tests", 1, "pass", 1), ...scenarios(1)], rows: one, gates: ["tests"], fingerprint: FP });
-  assert.deepEqual([st.complete, st.checks.matrix.bad.length], [false, 9], "one scenario run never covers nine classes");
+  assert.deepEqual([st.complete, st.checks.matrix.bad.length], [false, 10], "one scenario run never covers every class");
   const two = fullMatrix();
   two[1].evidenceRef = 10;
   assert.deepEqual(matrixCheck(two, scenarios(1), 1).bad, ["ADV-1", "ADV-2"]);
@@ -91,7 +95,7 @@ test("init on a folder with no git stops with not-a-git-tree and makes no run fo
 // S11 M2: --interactive is the drive scripts' scenario-* records, not a record with the id `interactive`.
 test("the interactive goal is the scenario records of the drives: all passing gives COMPLETE, none recorded is unrun", () => {
   const ev = scenarios(1);
-  assert.deepEqual(goalGates(["tests", "interactive"], ev), ["tests", ...CLASSES.map((_, i) => `scenario-${i + 1}`)]);
+  assert.deepEqual(goalGates(["tests", "interactive"], ev), ["tests", ...KINDS.map((_, i) => `scenario-${i + 1}`)]);
   let st = statusOf({ evidence: ev, rows: fullMatrix(), gates: ["interactive"], fingerprint: FP });
   assert.deepEqual([st.complete, st.checks.staleEvidence.ok, st.checks.gates.ok], [true, true, true]);
   ev[3] = obs("scenario-4", 1, "fail", 13);
@@ -130,7 +134,7 @@ test("status allows COMPLETE only when all hold, and names the end line otherwis
 
 // Work that was done ended as "Max cycles": in the fifth cycle a gate that had failed before still needed its two more passes.
 const failThenPass = (cycle, fails = 1) => [...Array.from({ length: cycle - 1 }, (_, i) => obs("tests", i + 1, i < fails ? "fail" : "pass", i + 1, { fingerprint: `old-${i}`, signature: i < fails ? `s${i}` : null })),
-  obs("tests", cycle, "pass", 9, { cmd: "npm test", timeout: 60 }), ...scenarios(cycle)];
+  obs("tests", cycle, "pass", 9, { cmd: "npm test", timeout: 60 }), ...scenarios(cycle, 10, "npm test")];
 const at = (evidence, rows = fullMatrix(), fingerprint = FP) => statusOf({ evidence, rows, gates: ["tests"], fingerprint });
 
 test("only a flaky gate's reruns left: the same cycle goes on, also the fifth, and max-cycles is refused until they ran", () => {
@@ -140,9 +144,9 @@ test("only a flaky gate's reruns left: the same cycle goes on, also the fifth, a
   assert.deepEqual(st.rerun.map(({ id, iter, need, cmd, timeout }) => [id, iter, need, cmd, timeout]), [["tests", MAX_CYCLES, 2, "npm test", 60]]);
   assert.match(st.todo, /`--iter 5`[^]*tests 2번/);
   assert.match(endAllowed("max-cycles", st), /재실행/);
-  ev.push(obs("tests", MAX_CYCLES, "pass", 30));
+  ev.push(obs("tests", MAX_CYCLES, "pass", 30, { cmd: "npm test", timeout: 60 }));
   assert.equal(at(ev).rerun[0].need, 1);
-  ev.push(obs("tests", MAX_CYCLES, "pass", 31));
+  ev.push(obs("tests", MAX_CYCLES, "pass", 31, { cmd: "npm test", timeout: 60 }));
   st = at(ev);
   assert.deepEqual([st.complete, st.next, st.rerun], [true, "ULTRAQA COMPLETE: Goal met after 5 cycles", []]);
   assert.equal(at(failThenPass(3)).rerun.length, 1, "before the fifth cycle too");
@@ -170,6 +174,49 @@ test("a rerun given a new cycle number spends no cycle of the limit; one with a 
   assert.equal(changed.checks.maxCycles.spent, 6);
   const steady = at([1, 2, 3].map((n) => obs("tests", n, "pass", n)));
   assert.equal(steady.checks.maxCycles.spent, 3, "no gate was flaky: counted as before");
+});
+
+// A session left the flaky-test class out ("a deterministic function") and still had its COMPLETE.
+test("a goal that measures behaviour: the normal path, bad input, misleading output and flaky tests are never left out", () => {
+  const NEEDED = ["malformed-input", "flaky-test", "misleading-output", "normal"];
+  const without = (c) => fullMatrix().map((r) => (r.class === c ? { id: r.id, class: c, status: "excluded", excludeReason: "결정적 함수" } : r));
+  const missing = (rows, gates) => matrixCheck(rows, scenarios(1), 1, gates).missing;
+  for (const c of NEEDED) {
+    for (const gates of [["tests"], ["custom"], ["interactive"], ["lint", "tests"]]) assert.deepEqual(missing(without(c), gates), [c], `${c} ${gates}`);
+    for (const gates of [["lint"], ["build"], ["typecheck"], ["build", "lint"]]) assert.equal(matrixCheck(without(c), scenarios(1), 1, gates).ok, true, `${c} ${gates}`);
+  }
+  assert.deepEqual(missing(fullMatrix().slice(0, -1), ["tests"]), ["normal"], "no normal row at all");
+  assert.deepEqual(missing(fullMatrix().slice(0, -1), ["lint"]), []);
+  for (const [c] of CLASSES.filter(([x]) => !NEEDED.includes(x))) assert.equal(matrixCheck(without(c), scenarios(1), 1, ["tests"]).ok, true, `${c} may be left out with a reason`);
+});
+
+test("the flaky-test row rests on three runs of the goal's command on one tree, all with the same result", () => {
+  const goal = obs("tests", 1, "pass", 1, { timeout: 60 });
+  const others = scenarios(1).filter((r) => r.id !== `scenario-${FLAKY + 1}`);
+  const runs = (...list) => list.map((x, i) => obs(`scenario-${FLAKY + 1}`, 1, "pass", 60 + i, { cmd: "tests", timeout: 60, ...x }));
+  const st = (list, ref = 60, g = goal, gates = ["tests"]) => statusOf({ evidence: [g, ...others, ...runs(...list)], rows: fullMatrix().map((r) => (r.class === "flaky-test" ? { ...r, evidenceRef: ref } : r)), gates, fingerprint: FP });
+  const needs = (s) => s.rerun.map((r) => [r.id, r.need, r.iter, r.cmd, r.timeout]);
+  assert.equal(st([{}, {}, {}]).complete, true);
+  assert.equal(st([{}, {}, {}], 62).complete, true, "any of the three may be cited");
+  const once = st([{}]);
+  assert.deepEqual([once.complete, needs(once)], [false, [["scenario-8", 2, 1, "tests", 60]]]);
+  assert.match(once.todo, /scenario-8 2번[^]*evidenceRef/);
+  assert.deepEqual(needs(st([{ cmd: "node -e 0" }, { cmd: "node -e 0" }, { cmd: "node -e 0" }])), [["scenario-8", 3, 1, "tests", 60]], "another command says nothing of the tests");
+  assert.deepEqual(needs(st([{ fingerprint: "old" }, {}, {}], 61)), [["scenario-8", 1, 1, "tests", 60]], "a run on another tree does not count");
+  assert.deepEqual(st([{}, {}, { verdict: "fail", signature: "x" }]).checks.matrix.bad, ["ADV-8"], "a run that failed");
+  assert.equal(st([{ verdict: "fail", signature: "x" }, {}, {}, {}], 63).complete, true, "three passes after a failure, as for a gate");
+  const skips = { verdict: "misleading", signature: "m" };
+  assert.equal(st([skips, skips, skips], 60, { ...goal, ...skips }).complete, true, "a suite with skipped tests: the gate's own result, three times");
+  assert.deepEqual(st([skips, skips, skips]).checks.matrix.bad, ["ADV-8"], "the gate passed and the reruns did not");
+  assert.equal(st([{ cmd: "drive" }, { cmd: "drive" }, { cmd: "drive" }], 60, goal, ["interactive"]).complete, true, "no gate command of its own to repeat");
+  assert.equal(st([{ cmd: "x" }], 60, goal, ["lint"]).checks.matrix.ok, true, "a goal that measures no behaviour asks for no repeats");
+});
+
+test("the fifth cycle: the flaky-test row's own runs are reruns too, unless a gate failed", () => {
+  const ev = (verdict) => [obs("tests", MAX_CYCLES, verdict, 1, { timeout: 60 }), ...scenarios(MAX_CYCLES).slice(0, KINDS.length)];
+  const left = at(ev("pass"));
+  assert.deepEqual([left.next, left.rerun.length, /재실행/.test(endAllowed("max-cycles", left))], [null, 1, true]);
+  assert.deepEqual([at(ev("fail")).next, at(ev("fail")).rerun], ["ULTRAQA STOPPED: Max cycles", []]);
 });
 
 test("finish: COMPLETE is refused while any check fails; the STOPPED lines need what status says; BLOCKED and ERROR a reason", () => {
@@ -224,16 +271,24 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   assert.equal(r.code, 1);
   assert.match(r.json.refused, /COMPLETE 를 거부한다: .*matrix/);
   // One scenario record per row, run through gate-evidence in the cycle, each row resting on its own.
-  const scen = (iter) => CLASSES.map((_, i) => call(w, GATE, ["run", "--dir", d, "--id", `scenario-${i + 1}`, "--cmd", nodeCmd("-e", "0"), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]).json.seq);
-  const rows = (seqs) => CLASSES.forEach(([c], i) => {
-    const row = { id: `ADV-${i + 1}`, class: c, intent: "x", model: "적대적 사용자", status: i === 0 ? "excluded" : "pass", evidenceRef: seqs[i], excludeReason: i === 0 ? "입력 없음" : undefined };
+  const scenario = (iter, i) => call(w, GATE, ["run", "--dir", d, "--id", `scenario-${i + 1}`, "--cmd", i === FLAKY ? nodeCmd("-e", "console.log('ℹ pass 1')") : nodeCmd("-e", "0"), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]).json.seq;
+  const scen = (iter) => KINDS.map((_, i) => scenario(iter, i));
+  const out = KINDS.indexOf("prompt-injection");
+  const rows = (seqs) => KINDS.forEach((c, i) => {
+    const row = { id: `ADV-${i + 1}`, class: c, intent: "x", model: "적대적 사용자", status: i === out ? "excluded" : "pass", evidenceRef: seqs[i], excludeReason: i === out ? "글을 지시로 읽지 않음" : undefined };
     assert.equal(call(w, RUN, ["row", "--dir", d], JSON.stringify(row)).code, 0);
   });
   assert.equal(rec.seq, 1);
-  rows(CLASSES.map(() => rec.seq));
-  assert.deepEqual(call(w, RUN, ["status", "--dir", d]).json.checks.matrix.bad.length, 8, "rows resting on the tests gate's record are bad");
+  rows(KINDS.map(() => rec.seq));
+  assert.deepEqual(call(w, RUN, ["status", "--dir", d]).json.checks.matrix.bad.length, 9, "rows resting on the tests gate's record are bad");
   rows(scen(1));
   assert.equal(call(w, RUN, ["row", "--dir", d], '{"id":"x","class":"nope","status":"pass"}').code, 2, "an unknown class");
+  const left = call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: `ADV-${FLAKY + 1}`, class: "flaky-test", status: "excluded", excludeReason: "결정적 함수" }));
+  assert.equal(left.code, 2);
+  assert.match(left.stderr, /flaky-test 는 이 목표\(tests\)에서 뺄 수 없다[^]*3번/);
+  assert.deepEqual(call(w, RUN, ["status", "--dir", d]).json.rerun.map((x) => [x.id, x.need]), [[`scenario-${FLAKY + 1}`, 2]], "one run is not a flaky-test row's ground");
+  scenario(1, FLAKY);
+  scenario(1, FLAKY);
   assert.equal(call(w, RUN, ["status", "--dir", d]).json.complete, true);
   writeFileSync(join(w.repo, "fix.mjs"), "export {};\n");
   r = call(w, RUN, ["status", "--dir", d]);
@@ -242,6 +297,8 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   r = call(w, RUN, ["status", "--dir", d]);
   assert.equal(r.json.checks.staleEvidence.ok, false, "the rows still cite the record of the old tree");
   rows(scen(2));
+  scenario(2, FLAKY);
+  scenario(2, FLAKY);
   r = call(w, RUN, ["finish", "--dir", d, "--end", "complete"]);
   assert.deepEqual([r.code, r.json.line], [0, "ULTRAQA COMPLETE: Goal met after 2 cycles"], r.stdout);
   const md = call(w, RUN, ["report", "--dir", d]).stdout;
@@ -273,8 +330,8 @@ test("resume only for the same repo, HEAD and work tree of an unfinished run; a 
 
 test("the program at the fifth cycle: status names the reruns, finish refuses max-cycles, resume keeps the number, and the reruns end in COMPLETE", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
-  const d = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]).json.dir;
-  const gate = (iter, code) => call(w, GATE, ["run", "--dir", d, "--id", "tests", "--cmd", nodeCmd("-e", `process.exit(${code})`), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]);
+  const d = call(w, RUN, ["init", "--repo", w.repo, "--gates", "lint"]).json.dir;
+  const gate = (iter, code) => call(w, GATE, ["run", "--dir", d, "--id", "lint", "--cmd", nodeCmd("-e", `process.exit(${code})`), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]);
   gate(4, 1);
   gate(5, 0);
   writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "해당 없음" })).join("\n") + "\n");
@@ -282,7 +339,7 @@ test("the program at the fifth cycle: status names the reruns, finish refuses ma
   assert.deepEqual([r.code, r.json.next, r.json.rerun[0].need, r.json.rerun[0].timeout], [1, null, 2, 30]);
   r = call(w, RUN, ["finish", "--dir", d, "--end", "max-cycles"]);
   assert.deepEqual([r.code, r.json.ok, /--iter 5/.test(r.json.todo)], [1, false, true]);
-  assert.equal(call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests", "--resume"]).json.nextCycle, 5);
+  assert.equal(call(w, RUN, ["init", "--repo", w.repo, "--gates", "lint", "--resume"]).json.nextCycle, 5);
   gate(5, 0);
   gate(5, 0);
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "complete"]).json.line, "ULTRAQA COMPLETE: Goal met after 5 cycles");

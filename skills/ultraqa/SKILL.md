@@ -59,6 +59,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 행마다 자기 시나리오를 돌린다. 한 기록을 두 행 이상이 근거로 들 수 없다(시나리오 하나로 여러 분류를 덮지 않음).
 - 목표 게이트의 기록, 실패한 기록, 지난 순환의 기록, 다른 행과 함께 든 기록은 근거가 아니다(`status` 의 `matrix` 가 `bad` 로 셈).
 - `class` 는 아래 9분류의 id, 또는 정상 경로 행의 `normal` 이다. 9분류마다 행이 하나 이상 있거나 까닭 있는 `excluded` 가 있어야 한다.
+- 코드의 행동을 재는 목표(`tests`, `custom`, `interactive`)에서는 `normal`, `malformed-input`, `misleading-output`, `flaky-test` 를 빼지 못한다. 어떤 코드에나 돌려 볼 수 있기 때문이다. "결정적 함수라 흔들리지 않음" 은 뺄 까닭이 아니라 돌려서 보일 것이다. `row` 가 `excluded` 를 거부하고, 행이 없으면 `matrix` 가 실패한다. 목표가 `build`, `lint`, `typecheck` 뿐이면 까닭을 적고 뺄 수 있다. `--custom` 의 명령이 빌드나 정적 검사면 그 게이트 이름을 쓴다.
+- `flaky-test` 행은 같은 작업 트리에서 목표 명령을 글자 그대로 `run --id scenario-<번호> --iter <N>` 으로 3번 돌린 기록을 근거로 든다. 셋의 결과가 같아야 한다. `evidenceRef` 는 그 마지막 번호다. 4번 절차의 게이트 재실행은 이 행을 대신하지 않는다. 고침이 끝나고 목표 게이트가 통과한 뒤에 돌리면 다시 돌리지 않아도 된다. `interactive` 뿐이면 몰기 스크립트 하나를 3번 돌린다.
 
 | id | 분류 | 예 |
 |---|---|---|
@@ -69,7 +71,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | `stale-state` | 낡은 상태 | 오래된 상태 파일, 어긋난 세션, 빠진 시각, 서로 모순인 단계 정보 |
 | `dirty-worktree` | 더러운 작업 트리 | 이미 있는 수정, 추적하지 않는 생성 파일, 남의 작업을 숨기거나 덮지 않음 |
 | `hung-command` | 멈춘 명령 | 시간 제한 처리, 끝낸 자식 프로세스, 회복 기록 |
-| `flaky-test` | 흔들리는 시험 | 재실행, 실패 묶기, 한 번의 운 좋은 통과로 초록불 내지 않기 |
+| `flaky-test` | 흔들리는 시험 | 목표 명령 3번 재실행, 실패 묶기, 한 번의 운 좋은 통과로 초록불 내지 않기 |
 | `misleading-output` | 오도하는 성공 출력 | 성공 문구와 0 아닌 종료, 숨은 실패, 건너뛴 시험, 잘린 출력 |
 
 ## 하네스와 안전 경계
@@ -100,7 +102,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    6. 고침: 세션이 직접 고친다. 관련 없는 변경을 지키고, 실패한 실험 수정은 되돌린다.
    7. 정리: 하네스, 자료, 로그, 띄운 프로세스를 `<d>` 안에서 지우고 작업 트리를 다시 찍는다.
    8. 다음 순환으로. 같은 실패의 서명이 서로 다른 순환에서 3번이면 `status` 의 `sameFailure` 가 실패한다.
-4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `todo` 가 재실행만 남았다고 하면 그 `--iter` 로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다.
+4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `todo` 가 재실행만 남았다고 하면 그 `--iter` 로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다. 흔들림 행의 모자란 재실행도 같다.
 5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 출력의 `line` 을 마지막 답의 첫 줄에 글자 그대로 쓴다. 거부되면 그 종료 줄을 쓰지 않는다.
 6. 보고: `node '<R>/uqa-run.mjs' report --dir '<d>'` 의 뼈대를 채워 마지막 답에 싣는다. 다음 단계가 실행 폴더를 지우므로 답에 없으면 사용자가 볼 수 없다. 줄이더라도 `실행한 명령(관측)` 과 `신고(판정에 쓰지 않음)` 는 머리글째 남긴다. 실행기 없이 손으로 돌린 명령(정리 뒤의 시험 등)은 신고 절에만 적는다.
 7. 정리: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 출력의 `outside`(실행 폴더 밖 경로)는 지우지 않고 보고에 적는다.
@@ -123,7 +125,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 |---|---|
 | `sameFailure` | 같은 실패 서명이 서로 다른 순환 3번 |
 | `maxCycles` | 5번째 순환을 넘음(`spent`). 앞 순환의 흔들림 재실행만 한 순환은 세지 않음 |
-| `matrix` | 9분류 가운데 행도 까닭 있는 제외도 없는 분류, 그 시나리오의 이번 순환 마지막 통과 기록을 근거로 들지 않은 `pass`, 다른 `pass` 행과 같은 기록을 든 `pass`, 남은 `fail`, `blocked` |
+| `matrix` | 9분류 가운데 행도 까닭 있는 제외도 없는 분류, 뺄 수 없는 네 분류의 행 없음(`missing`), 3번이 안 된 흔들림 행(`repeat`), 그 시나리오의 이번 순환 마지막 통과 기록을 근거로 들지 않은 `pass`, 다른 `pass` 행과 같은 기록을 든 `pass`, 남은 `fail`, `blocked` |
 | `staleEvidence` | 목표 게이트의 마지막 기록이나 행이 근거로 든 기록의 작업 트리 지문이 지금과 다름, 돌리지 않은 목표 게이트 |
 | `gates` | 이번 순환 목표 게이트의 연언항 거짓(실패, 시간 초과, 흔들림, 기록 없음, git 없는 폴더의 기록 `unverifiable`). `interactive` 는 몰기 시나리오 기록 모두 |
 
