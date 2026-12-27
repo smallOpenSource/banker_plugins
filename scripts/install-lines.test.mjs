@@ -192,13 +192,18 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   }
 
   const check = section(file, "## 4. 검증");
-  assert.match(check, /then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi/);
+  assert.match(check, /^hf\(\) \{ if command -v hyperframes >\/dev\/null; then hyperframes "\$@"; else npx hyperframes "\$@"; fi; \}$/m);
+  assert.match(check, /^D=\$\(hf doctor\); R=\$\?; echo "\$D"; echo "doctor 종료 \$R"/m);
+  assert.match(check, /^hf skills check; echo "skills check 종료 \$\?"/m);
   assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
   // npx 로만 쓴 것을 설치했다고 보고하지 않게 함
-  assert.match(check, /^command -v hyperframes >\/dev\/null && echo "[^"\n]*" \|\| echo "hyperframes=전역 명령 없음/m);
+  assert.match(check, /^command -v hyperframes >\/dev\/null && echo "[^"\n]*" \|\| echo "답에 그대로 옮길 줄: 전역 설치 없이[^"\n]*오프라인이면[^"\n]*npm i -g hyperframes\$V"$/m);
+  assert.match(check, /^if \(\$G\) \{ '[^'\n]*' \} else \{[^\n]*'답에 그대로 옮길 줄: 전역 설치 없이[^'\n]*오프라인이면[^'\n]*npm i -g hyperframes' \+ \$V \}$/m);
+  // Claude Code 가 macOS 의 bash 3.2 에서 백틱이 든 명령을 거절한다
+  assert.doesNotMatch(check.match(/^```bash\n([\s\S]*?)^```$/m)[1], /`/);
   assert.match(check, /"설치했다" 고 적지 않는다/);
   // 4-field 보고 틀 뒤의 고정 줄로 두어 보고에서 빠지지 않게 함
-  assert.match(check, /^4-field 보고:[^\n]*\n전역 명령이 없으면[^\n]*그대로 옮겨 적음[^\n]*오프라인이면[^\n]*`npm i -g hyperframes@<판>`/m);
+  assert.match(check, /^4-field 보고:[^\n]*\n블록이 `답에 그대로 옮길 줄:` 을 냈으면[^\n]*Unknown 첫 줄에 그대로 옮긴다/m);
 });
 
 test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
