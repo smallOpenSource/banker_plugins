@@ -12,6 +12,9 @@
  * word on some page, or when one line holds all of its words and numbers (then it is listed for a person to compare).
  * Headings and links are not sentences: a merge changes both. A heading that is gone is listed for a person to read, and
  * does not change the exit code. A page that is not UTF-8 is copied but not read.
+ * When --without finds nothing left, it prints the body of every page that differs from the snapshot, for a person to read
+ * before the deletion: a fact can be kept and still stand in the wrong place. A page past the output limit is never cut:
+ * it is named as not shown, and the last line asks for it to be read first.
  *
  * Exit: 0 nothing left to settle, 1 something is lost, repeated or linked to a removed page, 2 usage error or no wiki.
  * Reads the wiki and writes only the snapshot folder. Node built-ins only.
@@ -32,6 +35,8 @@ const WORD = /\d+(?:\.\d+)*(?:(?![은는이가을를의에로와과도])[\uac00-
 const LEAD = /^[\s>]*(?:[-*+]\s+|(?!\d{1,2}\.\s+\d{1,2}\.(?!\d))\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/;
 // Where a sentence ends. Not inside or right after a date: cut there, "2025. 12. 27. 회의" would pass once each number stands anywhere.
 const SENTENCE_END = /(?<=[.!?。])(?<!\d\.(?=\s+\d{1,2}\.))(?<!\d\.\s+\d{1,2}\.|\d{4}\.\d{1,2}\.\d{1,2}\.)\s+/u;
+// Bytes of page bodies one check prints. Claude Code cuts a command's output at 30,000 characters, Codex far earlier.
+const BODY_LIMIT = { omc: 24000, omx: 8000 };
 const LINK_LABEL = /^(?:관련|참고|같이 보기|see also|related|links?)?$/;
 
 const fail = (why) => { throw new Error(why); };
@@ -53,16 +58,16 @@ const wordsOf = (text) => (text.match(WORD) || []).filter((w) => !EMPTY.has(w));
 function parse(name, raw) {
   const text = raw.replace(/^\ufeff/, "").replace(/\r\n/g, "\n"), front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] || "";
   const list = (key) => [...(new RegExp(`^${key}:\\s*\\[(.*)\\]\\s*$`, "m").exec(front)?.[1] || "").matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|([^,\s][^,]*)/g)].map((m) => (m[1] ?? m[2] ?? m[3]).trim());
-  const lines = [], headings = [], links = new Set(list("links").map(slugOf));
+  const lines = [], headings = [], links = new Set(list("links").map(slugOf)), body = text.slice(front ? front.length + 9 : 0).trim();
   let fence = "";
-  for (const line of text.slice(front ? front.length + 9 : 0).split("\n")) {
+  for (const line of body.split("\n")) {
     const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1][0];
     if (mark && (!fence || fence === mark)) { fence = fence ? "" : mark; continue; }
     if (!fence) for (const [, inner] of line.matchAll(WIKILINK)) links.add(slugOf(inner));
     if (!fence && /^#{1,6}\s/.test(line)) headings.push(line.replace(/^#+\s+/, "").trim());
     else lines.push({ text: line, prose: !fence && !/^\s*\|/.test(line) });
   }
-  return { name, lines, headings, links, tags: list("tags"), sources: list("sources"), bytes: Buffer.byteLength(raw), log: /^session-log/.test(name) };
+  return { name, body, lines, headings, links, tags: list("tags"), sources: list("sources"), bytes: Buffer.byteLength(raw), log: /^session-log/.test(name) };
 }
 
 /** Every page of a wiki folder but the reserved ones. A page that is not UTF-8 has no lines, and `unread` set. */
@@ -203,6 +208,30 @@ function report({ lost, reworded, headings, shared, dangling, passed, later }) {
   for (const s of passed) console.log(`  [${s.id}] ${s.text}`);
 }
 
+/** Prints the pages whose body is not the snapshot's, the last written first. Returns how many did not fit and are only named. */
+function printBodies(wiki, before, now, profile) {
+  const was = new Map(before.map((p) => [p.name, p.body])), at = (p) => statSync(join(wiki, p.name)).mtimeMs;
+  const changed = now.filter((p) => was.get(p.name) !== p.body).sort((a, b) => at(b) - at(a)), hidden = [];
+  let left = BODY_LIMIT[profile === "omx" || basename(wiki) === "omx_wiki" ? "omx" : "omc"];
+  if (changed.length) console.log(`본문이 스냅샷과 다른 쪽 ${changed.length}개. 끝까지 읽고, 지울 쪽의 사실이 맞는 자리에 있는지 봄. "과거 경위" 절에는 새 값과 부딪치는 옛 값만 둠:`);
+  for (const p of changed) {
+    const size = Buffer.byteLength(p.body);
+    if (p.unread || size > left) { hidden.push(p); continue; }
+    left -= size;
+    console.log(`==== ${p.name} 시작 ====\n${p.body}\n==== ${p.name} 끝 ====`);
+  }
+  if (hidden.length) console.log(`본문을 보이지 않은 쪽 ${hidden.length}개(길거나 UTF-8 이 아님). wiki_read 로 끝까지 읽음:`);
+  for (const p of hidden) console.log(`  ${p.name} (${p.bytes}바이트)`);
+  return hidden.length;
+}
+
+/** The last line of a check: what is left, and what to do before the pages of --without go. */
+function verdict(count, before, hidden) {
+  if (count) return `남은 것 ${count}개: 아직 지우지 않고, 끝났다고 하지 않음`;
+  if (!before) return "남은 것 0개";
+  return `남은 것 0개: ${hidden ? `본문을 보이지 않은 쪽 ${hidden}개까지` : "위에 나온 본문을"} 읽고 맞으면 --without 의 쪽을 지워도 됨`;
+}
+
 function check(wiki, opts) {
   if (!opts.snapshot) fail("--snapshot=<스냅샷 폴더> 가 필요함");
   const from = resolve(opts.snapshot), without = new Set([...listed(opts.without)].map(slugOf)), approved = listed(opts.approved);
@@ -216,8 +245,9 @@ function check(wiki, opts) {
   const open = (list) => list.filter((x) => !approved.has(x.id)), left = { lost: open(items), shared: open(shared), dangling };
   report({ ...left, reworded, headings: lostHeadings(before, now), later: without.size > 0, passed: [...items, ...shared].filter((x) => approved.has(x.id)) });
   const size = (list) => `${list.length}쪽 ${list.reduce((n, p) => n + p.bytes, 0)}바이트`, count = left.lost.length + dangling.length + (without.size ? 0 : left.shared.length);
+  const hidden = without.size && !count ? printBodies(wiki, before, now, opts.profile) : 0;
   console.log(`스냅샷 ${size(before)}, 지금 ${size(now)}${without.size ? " (--without 의 쪽을 뺀 값)" : ""}`);
-  console.log(count ? `남은 것 ${count}개: 아직 지우지 않고, 끝났다고 하지 않음` : without.size ? "남은 것 0개: --without 의 쪽을 지워도 됨" : "남은 것 0개");
+  console.log(verdict(count, without.size > 0, hidden));
   return count ? 1 : 0;
 }
 

@@ -2006,7 +2006,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-mock/SKILL.md', /\*\*열거형 대조\*\*[^\n]*`enum-mismatch`/],
     ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
-    ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
+    ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/],
+      // the merged page was never read back, a fact still true went under the superseded heading, and the report came in English
+      [f, /`==== <파일> 끝 ====` 줄이 보여야 다 읽은 것이다[^]*0 이면 함께 나온 병합본의 본문을 끝까지 읽어/], [f, /^\*\*새 값과 부딪치지 않는 사실은 옛 페이지에만 있었어도 본문에 둔다\.\*\*/m, /옛 값이면 "과거 경위" 절에|옛것의 고유한 문장은 "과거 경위"/],
+      [f, /^### 8\) [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n위키 정리: <완료 [^]*^- 백업: </m]]),
     // the timeout patch wanted Python 3.11 and sat below the registrations: a session registered five servers and left it out
     ['skills/setup-mcp/SKILL.md', /\ncodex mcp add fetch [^\n]*\nnode "<S>\/scripts\/codex-timeout\.mjs"[^]*## 검증[^]*node "<S>\/scripts\/codex-timeout\.mjs"[^\n]*`보고에 옮길 줄`/, /tomllib|uv run --no-project/],
     ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
