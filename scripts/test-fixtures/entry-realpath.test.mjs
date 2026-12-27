@@ -113,6 +113,7 @@ const CASES = {
   "skills/ultra-chain/references/chain-ledger.mjs": {},
   "skills/ultra-chain/references/chain-report.mjs": {},
   "skills/ultra-chain/references/serve.mjs": STOP,
+  "skills/ultra-interview/references/interview.mjs": {},
   "skills/ultraqa/references/gate-evidence.mjs": {},
   "skills/ultraqa/references/uqa-run.mjs": {},
   "skills/vertical-pptx/verify_a4p.mjs": {},

@@ -1,0 +1,362 @@
+// interview.mjs - 인터뷰 항목 파일(JSON)을 검사하고, 사용자에게 보낼 글을 셈까지 채워 냄
+// Node 내장 모듈만 씀(ESM). 결과는 항목 파일 옆에 UTF-8 로도 씀. PowerShell 5.1 의 > 는 UTF-16 으로 씀
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const USAGE = [
+  '쓰기: node interview.mjs <명령>',
+  '  new',
+  '    새 임시 폴더를 만들고 항목 파일을 쓸 경로를 냄',
+  '  ask <items.json> [--threshold <퍼센트>]',
+  '    질문 턴의 글(조사, 가정, 질문, 모호도). 처음 통과한 때의 번호를 <이름>.first.json 에 적어 둠',
+  '  final <items.json> [--threshold <퍼센트>] [--auto]',
+  '    마지막 글(정한 것, 가정, 전문가 작업 방식, 셈). --auto 는 사람에게 묻지 말라는 지시를 받은 때만',
+  '종료: 0 보낼 글을 냄, 1 고칠 것이 있어 글을 내지 않음, 2 인자 오류, 파일을 읽거나 쓰지 못함'
+].join('\n');
+const TOP = ['items', 'research', 'noWeb', 'masters'];
+const FIELDS = ['n', 'text', 'kind', 'was', 'url', 'basis', 'decided', 'how', 'stuck', 'removed', 'notLaw', 'oneFact', 'hasAnswer'];
+const HOW = ['사용자 답변', '추천'];
+const AUTO_HOW = '보수적 가정';
+const VERDICTS = ['적용', '조정', '제외'];
+// 법이 기간이나 날을 정하는 일이 잦은 말. 넘어가려면 까닭과 연 자리가 모두 필요함
+const LAW = /(?:보관|보존|파기|삭제)[^?]{0,20}(?:기간|기한|얼마|며칠|몇|언제|시점|\d+\s*(?:년|개월|일))|(?:얼마나|얼마\s*동안|언제|며칠|몇\s*(?:년|개월|달|일))[^?]{0,20}(?:보관|보존|파기)|공휴일|휴일|법정|법령|시행령/;
+// 법이 정할 수도 있는 말. 까닭만 적으면 넘어감
+const MAYBE_LAW = /최소|최대|한도|상한|하한|의무|규정|법적|개인정보|세금|세율|환불|연차[^?]{0,12}(?:며칠|몇\s*일|발생|부여|가산)/;
+const UNREAD = /본문(?:을|은)?\s*확인(?:하지)?\s*못/;
+const FOLLOWS = /정하는\s*(?:값|바|절차|기준|날|기간)[^\n]{0,6}따/;
+const LAW_NAME = /(?<!방)법|시행령|시행규칙|조례|고시/;
+const OPEN_END = /\?(?:\s|$)|미정|TBD|정해야|(?:확인|결정|검토)\s*필요|까요|(?:는가|은가|인가|할지|될지|여부)\s*[.]?$/;
+
+class UsageError extends Error {}
+
+// ---------- 읽기 ----------
+
+function lineOf(text, message) {
+  const m = /position (\d+)/.exec(message);
+  return m ? ' (' + text.slice(0, Number(m[1])).split('\n').length + '번째 줄 근처)' : '';
+}
+function readJson(file, what) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch (e) {
+    throw new Error(what + ' 을(를) 읽을 수 없음: ' + file + ' (' + e.message + ')');
+  }
+  try { return JSON.parse(text); } catch (e) {
+    throw new Error(what + ' 이 올바른 JSON 이 아님' + lineOf(text, e.message) + ': ' + e.message);
+  }
+}
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const filled = (v) => typeof v === 'string' && v.trim() !== '';
+const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]);
+const refs = (ns) => ns.map((n) => '#' + n).join(', ');
+const sibling = (file, tail) => path.join(path.dirname(file), path.basename(file, path.extname(file)) + tail);
+
+const trimmed = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+
+function readDraft(file) {
+  const d = readJson(file, '항목 파일');
+  if (!isObject(d) || !Array.isArray(d.items) || !d.items.length || !d.items.every(isObject)) {
+    throw new Error('항목 파일은 {"items": [{...}], "research": [{...}]} 꼴이어야 함: ' + file);
+  }
+  const research = list(d.research);
+  if (!research.every(isObject)) throw new Error('research 는 {"items", "opened", "result"} 객체의 배열이어야 함');
+  const items = d.items.map(trimmed);
+  return {
+    raw: d,
+    items,
+    live: items.filter((i) => !filled(i.removed)),
+    research: research.map((r) => ({ items: list(r.items), opened: list(r.opened), result: r.result })),
+    noWeb: d.noWeb || '',
+    masters: d.masters
+  };
+}
+function readFirst(file) {
+  const at = sibling(file, '.first.json');
+  if (!fs.existsSync(at)) return null;
+  const v = readJson(at, '처음 번호 기록');
+  if (!Array.isArray(v)) throw new Error('처음 번호 기록이 배열이 아님: ' + at);
+  return v;
+}
+
+// ---------- 검사: 항목 하나 ----------
+
+const isP = (i) => i.kind === 'P';
+const isOpen = (i) => isP(i) && !filled(i.how);
+
+function checkShape(i) {
+  const out = [];
+  const odd = Object.keys(i).filter((k) => FIELDS.indexOf(k) < 0);
+  if (odd.length) out.push('모르는 칸 ' + odd.join(', ') + '. 쓸 수 있는 칸: ' + FIELDS.join(', '));
+  if (!Number.isInteger(i.n) || i.n < 1) out.push('n 은 1 이상의 정수여야 함');
+  if (['E', 'I', 'P'].indexOf(i.kind) < 0) out.push('kind 는 E, I, P 가운데 하나여야 함');
+  if (!filled(i.text)) out.push('text 가 비어 있음');
+  return out;
+}
+// 쉼표는 괄호와 따옴표 밖의 것만 봄. 이름을 늘어놓은 줄은 한 사실로 둠
+function manyFacts(text) {
+  const bare = text.replace(/\([^)]*\)|"[^"]*"|`[^`]*`/g, '');
+  const parts = bare.split(/[,，]\s+|,(?=\D)/).map((s) => s.trim()).filter(Boolean);
+  if (parts.filter((s) => /\d/.test(s)).length >= 2) return '쉼표로 이은 값';
+  if (parts.slice(0, -1).some((s) => /(?:다|함|됨|음|하고|하며|이고|이며)$/.test(s))) return '쉼표로 이은 문장';
+  if (bare.split(/\s\+\s/).length > 2) return '+ 로 이은 것';
+  if (/(?:다|함|됨|음)\.\s+\S|;\s*\S/.test(bare)) return '문장 둘';
+  return /(?:(?<!제외|포함)하고|되고|이고|하며|되며|이며)\s/.test(bare) ? '"-고", "-며" 로 이은 문장' : '';
+}
+function checkAssumption(i) {
+  const out = [], text = String(i.text);
+  if (i.decided || i.how) out.push('decided 와 how 는 P 에만 적음. 사용자가 정한 것이면 kind 를 P 로 바꿈');
+  if (!filled(i.basis)) out.push('basis(읽은 대목이나 추론 근거)가 비어 있음');
+  if (OPEN_END.test(text) && !filled(i.hasAnswer)) {
+    out.push('답이 없는 줄로 보임. 가정이 아니라 질문이면 kind 를 P 로 바꾸고, 답이 있으면 그 답을 text 에 적음. 이미 답이 있는 줄이면 hasAnswer 에 까닭을 적음');
+  }
+  const many = filled(i.oneFact) ? '' : manyFacts(text);
+  if (many) out.push('한 줄에 사실이 여럿으로 보임(' + many + '). 사실마다 새 번호로 나눔. 정말 한 사실이면 oneFact 에 까닭을 적음');
+  return out;
+}
+function checkLawFollower(i) {
+  const unread = UNREAD.test(i.basis), follows = FOLLOWS.test(i.text);
+  if (i.kind !== 'I' || unread === follows || (follows && !LAW_NAME.test(i.text))) return [];
+  return [unread
+    ? '본문을 확인하지 못한 법이면 text 를 "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름" 으로 적음. 값은 적지 않음. 법이 아니면 kind 를 P 로 바꿈'
+    : '법이 정하는 값을 따른다는 줄은 basis 에 "본문 확인 못 함" 과 무엇을 어디서 확인할지 적음. 본문을 읽었으면 kind 를 E 로 하고 url 을 적음'];
+}
+function checkDecision(i, auto) {
+  const out = [];
+  if (filled(i.how) !== filled(i.decided)) out.push('decided(정한 내용)와 how(정한 방법)는 함께 적음');
+  if (filled(i.how) && HOW.concat(auto ? AUTO_HOW : []).indexOf(i.how) < 0) {
+    out.push('how 는 "사용자 답변" 이나 "추천" 가운데 하나여야 함' + (auto ? '(--auto 는 "보수적 가정" 도 됨)' : '') + '. 답과 추천이 섞였으면 새 번호로 나눔');
+  }
+  if (isOpen(i) && !filled(i.oneFact) && (String(i.text).match(/\?/g) || []).length > 1) {
+    out.push('질문이 둘 이상임. 물음마다 새 번호로 나눔. 한 가지를 묻는 것이면 oneFact 에 까닭을 적음');
+  }
+  return out;
+}
+
+// ---------- 검사: 조사 표와 견줌 ----------
+
+const isAddress = (s) => /^https?:\/\/\S+$/.test(s);
+function addressKey(s) {
+  try {
+    const u = new URL(s);
+    return u.host + decodeURIComponent(u.pathname + u.search).replace(/\/+$/, '');
+  } catch (e) { return s; }
+}
+function checkResearch(d) {
+  const out = [], known = d.items.map((i) => i.n);
+  d.research.forEach((r, at) => {
+    const where = 'research 의 ' + (at + 1) + '번째 줄: ';
+    const lost = r.items.filter((n) => known.indexOf(n) < 0);
+    if (lost.length) out.push(where + '항목에 없는 번호 ' + lost.join(', '));
+    if (!r.opened.length || !r.opened.every(filled)) out.push(where + 'opened(연 주소나 파일)가 비어 있음');
+    if (!filled(r.result)) out.push(where + 'result(결과)가 비어 있음');
+    const joined = r.opened.filter((s) => /https?:\/\//.test(s) && !isAddress(s));
+    if (joined.length) out.push(where + 'opened 는 주소마다 한 칸(예: ["https://a", "https://b"]). 설명은 result 에 적음: ' + joined[0]);
+  });
+  return out;
+}
+function checkNoWeb(d) {
+  if (!d.noWeb) {
+    if (d.research.some((r) => r.opened.some((s) => isAddress(String(s))))) return [];
+    return ['조사에 연 웹 주소가 하나도 없음. 웹을 열고 research 에 적음. 열지 못했으면 noWeb 에 "웹 조사 불가: <오류 그대로>"'];
+  }
+  if (/검색\s*(?:도구|수단)\S*\s*없/.test(d.noWeb)) return ['noWeb: "검색 도구가 없음" 은 오류가 아님. 셸의 curl 로 열어 봄'];
+  if (/^(?:웹 조사 불가: \S|웹 도구가 꺼짐|조사 안 함\(`?--no-research`?\))/.test(d.noWeb)) return [];
+  return ['noWeb 은 "웹 조사 불가: <오류 그대로>", "웹 도구가 꺼짐", "조사 안 함(`--no-research`)" 가운데 하나여야 함'];
+}
+function checkEvidence(i, d) {
+  if (i.kind !== 'E') return [];
+  if (!isAddress(i.url || '')) return ['E 인데 url 이 http 로 시작하는 주소 하나가 아님. 본문을 읽은 쪽의 주소를 적음. 없으면 P 로, 법이 정하는 것이면 I 로 바꿈'];
+  const opened = d.research.filter((r) => r.items.indexOf(i.n) >= 0).flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  if (opened.indexOf(addressKey(i.url)) >= 0) return [];
+  return ['이 번호의 조사 줄에 ' + i.url + ' 가 없음. 열었으면 research 에 적고, 열지 않았으면 지금 엶'];
+}
+function checkCandidate(i, d) {
+  const seen = d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
+  if (seen || i.kind === 'E') return [];
+  if (i.was !== 'E' && !(i.kind === 'I' && UNREAD.test(i.basis))) return [];
+  return ['E 후보인데 조사 줄이 없음. 1차 출처를 열고 research 에 이 번호로 적음'];
+}
+// 사용자가 답한 것, 출처를 연 것(E), 법을 따른다고 적은 것은 묻지 않음. I 는 확실한 말만 봄
+function lawWord(i) {
+  if (i.kind === 'E' || i.how === HOW[0] || (i.kind === 'I' && UNREAD.test(i.basis))) return null;
+  const text = [i.text, i.decided].filter(filled).join(' ');
+  const strong = LAW.exec(text), weak = isP(i) ? MAYBE_LAW.exec(text) : null;
+  return strong || weak ? { word: (strong || weak)[0], strong: Boolean(strong) } : null;
+}
+function checkLaw(i, d) {
+  const found = lawWord(i);
+  if (!found) return [];
+  const seen = !found.strong || d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
+  if (filled(i.notLaw) && seen) return [];
+  return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. 법이 정하면 출처를 열어 E 로, 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>"). '
+    + '법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음')];
+}
+
+// ---------- 검사: 전체 ----------
+
+function checkNumbers(d, first) {
+  const out = [], ns = d.items.map((i) => i.n);
+  const twice = ns.filter((n, at) => ns.indexOf(n) !== at);
+  if (twice.length) out.push('번호가 겹침: ' + refs(twice) + '. 항목마다 번호와 kind 는 하나임');
+  const gone = (first || []).filter((n) => ns.indexOf(n) < 0);
+  if (gone.length) out.push('처음에 센 ' + refs(gone) + ' 이(가) 사라짐. 줄을 되살리고, 요청 범위 밖이면 removed 에 까닭을 적음');
+  const odd = Object.keys(d.raw).filter((k) => TOP.indexOf(k) < 0);
+  if (odd.length) out.push('모르는 이름 ' + odd.join(', ') + '. 쓸 수 있는 이름: ' + TOP.join(', '));
+  if (!d.live.length) out.push('남은 항목이 없음');
+  return out;
+}
+function checkMasters(d) {
+  if (filled(d.masters)) return [];
+  const rows = list(d.masters);
+  if (!rows.length) return ['masters 가 비어 있음. lfm 의 M-n 마다 {"m", "practice", "verdict", "items"} 를 적음. 조사하지 못했으면 그 까닭을 문장으로 적음'];
+  return rows.filter((r) => !isObject(r) || !filled(r.m) || VERDICTS.indexOf(r.verdict) < 0 || !(list(r.items).length || filled(r.note)))
+    .map((r) => 'masters 의 ' + ((r && r.m) || '이름 없는 줄') + ': verdict 는 적용, 조정, 제외 가운데 하나. 반영한 번호를 items 에, 반영한 항목이 없으면 까닭을 note 에 적음');
+}
+function checkFinal(d, first, auto) {
+  const out = checkMasters(d);
+  if (!first && !auto) out.push('ask 로 낸 글이 없음. 사용자가 가정을 훑기 전에는 마치지 않음. ask 의 글을 보내고 답을 받음');
+  d.live.filter((i) => isOpen(i) && !filled(i.stuck)).forEach((i) => out.push('#' + i.n + ' 아직 열린 질문임. 답이나 추천으로 닫고 decided 와 how 를 적음. 더 물을 차례면 ask 를 씀. 진전 없이 멈추는 것이면 stuck 에 닫히지 않는 까닭을 적음'));
+  return out;
+}
+function checkAll(d, first, o) {
+  const each = d.live.flatMap((i) => checkShape(i)
+    .concat(isP(i) ? checkDecision(i, o.auto) : checkAssumption(i), checkLawFollower(i), checkEvidence(i, d), checkCandidate(i, d), checkLaw(i, d))
+    .map((s) => '#' + i.n + ' ' + s));
+  return checkNumbers(d, first).concat(checkNoWeb(d), checkResearch(d), each, o.final ? checkFinal(d, first, o.auto) : []);
+}
+
+// ---------- 글 ----------
+
+const cell = (v) => String(v).replace(/\s*\r?\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+const table = (head, rows) => ['| ' + head.join(' | ') + ' |', '|' + head.map(() => '---|').join('')]
+  .concat(rows.map((r) => '| ' + r.map(cell).join(' | ') + ' |'));
+
+function measure(d, first, threshold) {
+  const total = d.live.length, open = d.live.filter(isOpen), start = first || d.items.map((i) => i.n);
+  return {
+    total, open, threshold,
+    allowed: Math.floor((total * threshold) / 100),
+    rate: open.length + '/' + total + ' = ' + ((open.length * 100) / total).toFixed(1) + '%',
+    limit: '임계값 ' + threshold + '%' + (threshold === 3 ? '' : ', 기본 3% 에서 바꿈'),
+    first: start.length,
+    added: d.items.map((i) => i.n).filter((n) => start.indexOf(n) < 0),
+    removed: d.items.filter((i) => filled(i.removed))
+  };
+}
+function moves(m) {
+  return '처음 ' + m.first + ', 루프 중 추가 ' + m.added.length + (m.added.length ? ': ' + refs(m.added) : '')
+    + ', 삭제 ' + m.removed.length + (m.removed.length ? ': ' + m.removed.map((i) => '#' + i.n + ' 범위 밖(' + cell(i.removed) + ')').join(', ') : '');
+}
+function researchPart(d) {
+  const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), r.result]);
+  return ['조사 (질문을 내기 전에 연 것)'].concat(d.noWeb ? [d.noWeb] : [], d.noWeb && rows.length ? [''] : [],
+    rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : [], ['']);
+}
+function assumptionPart(title, d) {
+  const rows = d.live.filter((i) => !isP(i)).map((i) => [i.n, i.text, i.kind, i.kind === 'E' ? i.url : '-', i.basis]);
+  return [title].concat(rows.length ? table(['#', '가정', '분류', 'URL', '읽은 대목이나 추론 근거'], rows) : ['없음'], ['']);
+}
+function decidedPart(d) {
+  const rows = d.live.filter((i) => isP(i) && !isOpen(i)).map((i) => [i.n, i.decided, i.how]);
+  return ['정한 것'].concat(rows.length ? table(['#', '정한 내용', '정한 방법'], rows) : ['없음'], ['']);
+}
+function askText(d, m) {
+  const asks = m.open.map((i) => '  #' + i.n + '  ' + cell(i.text) + '   ' + (d.research.some((r) => r.items.indexOf(i.n) >= 0) ? '[P, 조사에서 답 없음]' : '[P]'));
+  const left = m.allowed ? '미해결 ' + m.allowed + '개까지 통과' : '항목 ' + m.total + '개라 ' + m.threshold + '% 는 미해결 0개를 뜻함';
+  return researchPart(d).concat(
+    d.live.some((i) => isP(i) && !isOpen(i)) ? decidedPart(d) : [],
+    assumptionPart('가정 (틀린 것만 짚어주세요)', d),
+    ['질문 (답이 필요합니다)'], asks.length ? asks : ['  없음. 가정에 틀린 것이 없으면 그대로 확정합니다'], [''],
+    ['모호도 ' + m.rate + '   (' + m.limit + '. ' + left + ')'],
+    m.added.length || m.removed.length ? ['항목 ' + m.total + '개 (' + moves(m) + ')'] : []);
+}
+function mastersPart(d) {
+  const line = (r) => '- ' + r.m + ' ' + r.verdict + ': ' + [r.practice, r.note].filter(filled).map(cell).join('. ')
+    + (list(r.items).length ? ' (반영 ' + refs(list(r.items)) + ')' : '');
+  return ['전문가 작업 방식'].concat(filled(d.masters) ? [d.masters.trim()] : list(d.masters).map(line), ['']);
+}
+function breakdown(d, m) {
+  const ns = (f) => d.live.filter(f).map((i) => i.n);
+  const part = (name, found) => name + ' ' + found.length + (found.length ? ': ' + refs(found) : '');
+  const unread = ns((i) => i.kind === 'I' && UNREAD.test(i.basis));
+  const auto = ns((i) => isP(i) && i.how === AUTO_HOW);
+  const closed = HOW.map((how) => part(how, ns((i) => isP(i) && i.how === how)))
+    .concat(auto.length ? part(AUTO_HOW, auto) : [], m.open.length ? part('미해결', m.open.map((i) => i.n)) : []);
+  return 'E ' + ns((i) => i.kind === 'E').length + ' (URL 첨부) / I ' + ns((i) => i.kind === 'I').length
+    + ' (추론 표시' + (unread.length ? '. ' + part('본문 확인 못 한 법', unread) : '') + ') / P ' + ns(isP).length + ' (' + closed.join(', ') + ')';
+}
+function finalText(d, m, auto) {
+  const passed = m.open.length * 100 <= m.threshold * m.total;
+  const verdict = !passed ? '미달 (남은 항목 ' + refs(m.open.map((i) => i.n)) + ')' : auto ? '사람 확인 없음 (묻지 말라는 지시. 미해결은 임계값 이하)' : '통과';
+  return decidedPart(d).concat(assumptionPart('가정', d), mastersPart(d), ['셈',
+    '전체 항목 : ' + m.total + '   (' + moves(m) + ')',
+    '미해결    : ' + m.open.length],
+  m.open.map((i) => '  #' + i.n + '  ' + cell(i.text) + ' (닫히지 않은 까닭: ' + cell(i.stuck) + ')'),
+  ['모호도    : ' + m.rate + '   (' + m.limit + ')'],
+  m.allowed ? [] : ['주의      : 항목 ' + m.total + '개라 이 요청에서 ' + m.threshold + '% 는 "미해결 0개" 를 뜻함'],
+  ['판정      : ' + verdict, '내역      : ' + breakdown(d, m)]);
+}
+
+// ---------- 명령 ----------
+
+function readArgs(argv, flags) {
+  const o = { threshold: 3, files: [] };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--threshold') o.threshold = Number(argv[++i] === undefined ? NaN : argv[i].replace(/%$/, ''));
+    else if (flags.indexOf(argv[i]) >= 0) o[argv[i].slice(2)] = true;
+    else if (argv[i].slice(0, 2) === '--') throw new UsageError('알 수 없는 인자: ' + argv[i]);
+    else o.files.push(argv[i]);
+  }
+  if (!(o.threshold >= 0 && o.threshold < 100)) throw new UsageError('--threshold 는 0 이상 100 미만의 수');
+  if (o.files.length !== 1) throw new UsageError('항목 파일 하나가 필요함');
+  return o;
+}
+function say(lines) { process.stdout.write(lines.join('\n') + '\n'); }
+// 앞서 통과한 글이 남아 있으면 고치지 않은 옛 글을 보낼 수 있어 먼저 지움
+function forget(file) { try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+
+function write(name, argv) {
+  const final = name === 'final';
+  const o = Object.assign(readArgs(argv, final ? ['--auto'] : []), { final });
+  const file = o.files[0], out = sibling(file, '.' + name + '.md');
+  const d = readDraft(file), first = readFirst(file);
+  forget(out);
+  const wrong = checkAll(d, first, o);
+  if (wrong.length) {
+    say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음. ' + file + ' 를 고치고 같은 명령을 다시 실행함'].concat(wrong.map((s) => '- ' + s)));
+    return 1;
+  }
+  if (!first && !final) fs.writeFileSync(sibling(file, '.first.json'), JSON.stringify(d.items.map((i) => i.n)) + '\n');
+  const m = measure(d, first, o.threshold);
+  const text = final ? finalText(d, m, o.auto) : askText(d, m);
+  fs.writeFileSync(out, text.join('\n') + '\n');
+  const opened = Array.from(new Set(d.research.flatMap((r) => r.opened)));
+  say((final ? [] : ['[확인] 조사 표에는 이번에 실제로 연 자리만 적음: ' + (opened.join(', ') || '없음') + '. 이름만 봤거나 열지 않은 것이 있으면 지금 열거나 줄을 지우고 다시 실행함'])
+    .concat('[보낼 글] 빈 줄 아래부터 끝까지 그대로 보냄. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out, '', text));
+  return 0;
+}
+function newFolder(argv) {
+  if (argv.length) throw new UsageError('new 는 인자를 받지 않음');
+  say([path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json')]);
+  return 0;
+}
+
+function main(argv) {
+  if (argv.indexOf('--help') >= 0) { say([USAGE]); return 0; }
+  try {
+    if (argv[0] === 'new') return newFolder(argv.slice(1));
+    if (argv[0] === 'ask' || argv[0] === 'final') return write(argv[0], argv.slice(1));
+    throw new UsageError((argv[0] ? '알 수 없는 인자: ' + argv[0] + '. ' : '') + '명령은 new, ask, final 가운데 하나');
+  } catch (e) {
+    process.stderr.write('오류: ' + e.message + '\n' + (e instanceof UsageError ? USAGE + '\n' : ''));
+    return 2;
+  }
+}
+
+function invokedDirectly() {
+  const ranAs = (p) => { try { return fs.realpathSync(p); } catch (e) { return path.resolve(p); } };
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
+}
+
+if (invokedDirectly()) process.exitCode = main(process.argv.slice(2));
