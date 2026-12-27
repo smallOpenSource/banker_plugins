@@ -252,6 +252,13 @@ test("refresh-git-ignore 는 무시된 경로의 목록을 규칙의 목록으�
   assert.equal(text.match(/grep -nxF/g).length, 2);
 });
 
+test("refresh-git-ignore 는 추적 여부를 규칙이 가리킬 가장 좁은 경로로 보고, 덧붙일 때 기존 줄을 바꾸지 않게 함", () => {
+  const text = read("skills/refresh-git-ignore/SKILL.md");
+  assert.doesNotMatch(text, /git ls-files <dir>|tracked 서브트리 밖/);
+  assert.match(text, /`git ls-files -- 'tools\/__pycache__'` 가 0줄이면 상위 `tools\/` 가 추적 중이어도/);
+  assert.match(text, /기존 줄 끝\(LF, CRLF\)을 따르고[^\n]*`git diff -- \.gitignore` 에 이번에 생긴 `-` 줄이 없는지/);
+});
+
 test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 단정하고, 못 한 검수를 알림", () => {
   const text = read("skills/rfp-author/SKILL.md");
   const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));

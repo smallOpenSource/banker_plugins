@@ -163,6 +163,7 @@ XVFB
 ```bash
 [ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
+grep -qs 'platform:el8' /etc/os-release && echo "지원: RHEL 8 계열은 Playwright 의 공식 지원 밖(ubuntu24.04 용 빌드로 돎). Playwright 를 올리면 뜨지 않을 수 있음"
 # launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
 S=$(mktemp -d); echo "임시 폴더: $S"
 npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
@@ -171,7 +172,16 @@ conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "la
 ```
 Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다.
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
-4-field 보고: 변경(설치 항목·env 파일) / Evidence(위 출력) / 검증(launch OK) / Unknown(관리자 권한 라이브러리 미설치 등).
+
+마지막 보고는 이 틀로 쓴다. 이미 있어서 설치하지 않았을 때도 같다.
+```
+변경: <설치 항목, env 파일. 없으면 "없음">
+브라우저 자리: <폴더>, PLAYWRIGHT_BROWSERS_PATH=<값. 기본 폴더라 정하지 않았으면 "설정 안 함">
+지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
+Evidence: <위 출력>
+검증: <launch OK, 또는 오류와 종료 코드>
+Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
+```
 
 ## 함정
 - **RHEL8 `npx playwright install` 경고**: ubuntu24.04 폴백 빌드라 라이브러리 불일치 가능 → dnf 라이브러리(§3) + 별도 브라우저(§2)가 안전.

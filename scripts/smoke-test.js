@@ -1903,6 +1903,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
+    ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*그 스킬의 다음 단계로 돌아간다/],
+    ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
     ['skills/editable-motion-graphic/SKILL.md', /"정식 렌더 예상" 의 초는 시안에 걸린 시간이 아니다/],
