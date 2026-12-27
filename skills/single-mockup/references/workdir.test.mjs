@@ -123,6 +123,28 @@ test('sha256: 읽을 수 없는 목록, 빈 목록, 꼴이 틀린 줄은 통과�
   assert.strictEqual(run('sha256', at('short', 'abc  a.html\n')).status, 2);
 });
 
+test('ledger --amendments: 기준 개정 줄만 판정 말(status) 없이 --out 파일에 씀. 검토자가 저자의 결론을 읽지 않게 함', (t) => {
+  const at = folder(t);
+  const amend = { before: '5000', after: '8000', reason: '까닭', at: '2026-01-05 10:00' };
+  const file = at('ledger.jsonl', ['\uFEFF' + row(5, '기준 개정 관문 7', 'done', amend), row(7, '독립 검토', 'done', { evidence: '3인 합의 APPROVE' }),
+    row(5, '기준 개정 관문 7', 'redo', { ...amend, after: '9000' }), row(5, '관문 1', 'done', { after: '1' }), row(4, '기준 개정 관문 2', 'done'), '{"step":4'].join('\n'));
+  const out = at('amendments.json');
+  const r = run('ledger', file, '--amendments', '--out', out);
+  assert.deepStrictEqual([r.status, r.lines, r.json.amendments, r.json.broken], [0, [], 4, [6]], r.stderr);
+  const text = fs.readFileSync(out, 'utf8');
+  assert.doesNotMatch(text, /APPROVE|독립 검토|status|redo|done/);
+  const got = JSON.parse(text);
+  assert.deepStrictEqual(got.map((x) => [x.item, x.after]), [['기준 개정 관문 7', '8000'], ['기준 개정 관문 7', '9000'], ['관문 1', '1'], ['기준 개정 관문 2', null]]);
+  assert.deepStrictEqual(Object.keys(got[3]), ['step', 'item', 'before', 'after', 'reason', 'evidence', 'at']);
+  assert.strictEqual(got[3].reason, null); // 사유가 없는 개정은 무효라 빈 칸이 보여야 함
+  assert.strictEqual(run('ledger', at('empty.jsonl', row(3, '빌드', 'done')), '--amendments', '--out', out).json.amendments, 0);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(out, 'utf8')), []);
+  const before = fs.readFileSync(file, 'utf8');
+  [['--amendments'], ['--out', out], ['--amendments', '--todo', '--out', out], ['--amendments', '--out', file]]
+    .forEach((args) => assert.strictEqual(run('ledger', file, ...args).status, 2, args.join(' ')));
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+});
+
 test('모르는 명령, 모르는 옵션, 값 없는 옵션은 종료 2 와 사용법. --help 는 종료 0', () => {
   [[], ['none'], ['ledger'], ['ledger', 'a', 'b'], ['sha256', 'a', '--todo'], ['token', '--key']].forEach((args) => {
     const r = run(...args);
