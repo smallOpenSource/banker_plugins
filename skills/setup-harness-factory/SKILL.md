@@ -151,11 +151,10 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
   돌 때 표준 세션의 약 7배 토큰을 쓴다고 적는다.
 
 ## 4. 부작용 고지
-- **read-only 가 아니다**: 구축을 요청하면 사용자 프로젝트에 파일을 직접 만든다(`.claude/agents/`·
-  `.claude/skills/`·실행 기록 `_workspace/runs/<id>/`). `CLAUDE.md` 에는 호출 조건과 변경 이력을 적는다.
+- **read-only 가 아니다**: 구축을 요청하면 사용자 프로젝트에 파일을 직접 만든다. 자리는 아래 보고의 "알릴 것" 에 있다.
+  Claude Code 는 `CLAUDE.md` 에도 호출 조건과 변경 이력을 적는다.
 - `_workspace/` 가 Git 에서 빠지는지 확인한다. 중간 산출물이 커밋될 수 있다.
-- Codex 의 meta-harness 는 `.agents/skills/`·`docs/harness/<domain>/`·`_workspace/` 에 만든다. 인스톨러는 `AGENTS.md` 와
-  README 를 바꾸지 않는다.
+- Codex 의 meta-harness 인스톨러는 `AGENTS.md` 와 README 를 바꾸지 않는다.
 
 ## 검증 (보고 의무)
 1. **Claude Code**: `claude plugin list` 에 `harness@harness-marketplace` 가 켜져 있고, `claude plugin details harness` 에 스킬
@@ -166,9 +165,12 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
    시키지 않았으면 "설치만 확인, 하네스 생성 미확인" 으로 적는다.
 4. **Agent Teams**: 켰을 때만 `settings.json` 의 값을 확인한다. 팀원이 실제로 떴는지는 새 대화형 세션에서만 볼 수 있다.
 
-보고는 4필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
-검증(본 것과 못 본 것)**. 실패·불명확은 정직 보고(가짜 성공 금지).
+보고는 5필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
+검증(본 것과 못 본 것) · 알릴 것**. 실패·불명확은 정직 보고(가짜 성공 금지).
 설치했거나 갱신했으면 설치 필드에 쓰려면 필요한 것을 적는다: Claude Code 는 `/reload-plugins` 나 새 세션, Codex 는 목록에 안 보이면 Codex 다시 시작.
+그때 알릴 것 필드에는 아래 둘을 반드시 적는다(자리는 지금 런타임의 것만):
+- 하네스 구축을 시키면 프로젝트에 파일을 직접 만든다: Claude Code 는 `.claude/agents/`, `.claude/skills/`, `_workspace/`, Codex 는 `.agents/skills/`, `docs/harness/`, `_workspace/`, 역할 프로필을 만들면 `.codex/agents/`.
+- 에이전트마다 컨텍스트를 따로 써서 단일 세션보다 토큰을 많이 쓴다.
 
 ## 함정
 - **meta-harness 의 자동 정리**: 사용자 범위 설치가 `~/.claude/skills/harness` 같은 다른 런타임의 폴더도 지운다. `--dry-run` 없이 바로 깔지 않는다.
