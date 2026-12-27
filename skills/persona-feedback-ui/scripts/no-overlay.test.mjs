@@ -427,6 +427,16 @@ test('mark kinds: a number alone on an element without an id cannot be told', ()
   assert.deepEqual(kindsOf(SAVE, `${SAVE} `, before), ['', []]);
 });
 
+test('mark kinds: the words of an element are told as a reader sees them, and code is told as its tag', () => {
+  const told = (from, to) => markKinds(MARKED, swap(from, to, MARKED)).unsure.map((u) => u.what), inCode = (text) => told('innerHTML = row(1);', `innerHTML = row(1); view.innerHTML += ${text};`), MARK = 'data-mx-item="S01-1"';
+  // as in a mock that joins its rows: the words stand in one of two strings
+  assert.deepEqual(inCode(`'<button data-seat="' + s.id + '"' + (s.full ? ' ${MARK}' : '') + '>' + (s.full ? '예약 마감' : '선택') + '</button>'`), ['button']);
+  for (const joined of [`'<b ${MARK}>' + name + '</b>'`, `"<b ${MARK}>" + name + "</b>"`, `'<b ${MARK}>좌석 ' + name + '</b>'`, `\`<b ${MARK}>\` + name + \`</b>\``, `\`<b ${MARK}>\${name}</b>\``]) assert.deepEqual(inCode(joined), ['b'], joined);
+  for (const words of ['1+1 행사', '"오늘의 책"', '2 + 3 ? 4 : 5']) for (const code of [`'<b ${MARK}>${words}</b>'`, `\`<b ${MARK}>${words}</b>\``]) assert.deepEqual(inCode(code), [words], code);
+  assert.deepEqual(inCode(`'<b ${MARK}>\\'오늘의 책\\'\\n읽기</b>'`), ["'오늘의 책' 읽기"]);
+  for (const words of ['1+1 행사', "'오늘의 책'", "' + 더하기 + '"]) assert.deepEqual(told(NOTE, `${NOTE}<p ${MARK}>${words}</p>`), [words]);
+});
+
 test('outside the title: only the title of the document and what a script gives it may differ', () => {
   const page = "<html><head><title>메모</title></head><body><h1>메모</h1><svg><title>그림</title></svg><script>\nfunction go() {\n  document.title = `${now} - 메모`;\n  draw('가  나');\n}\n</script></body></html>";
   const same = (from, to) => outsideTitle(swap(from, to, page)) === outsideTitle(page);

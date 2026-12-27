@@ -833,7 +833,7 @@ try {
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
-    ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'classify', 'compare',
+    ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
       'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'schema', 'static-server', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
@@ -2027,6 +2027,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // Codex took the first and largest model listed for the wording seats
     ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
     ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
+    ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
+    ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
+    ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
