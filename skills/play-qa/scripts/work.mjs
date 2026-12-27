@@ -11,6 +11,7 @@ const EVERY = 120, WATCH_EVERY = 200, CONTROL_MORE = 500; // 대조는 조작보
 const TAIL = { start: 1500, move: 500 };
 export const START_SHARE = 0.03; // 시작으로 볼 만큼 바뀐 칸의 몫(그려진 칸에 견줌)
 const DEATHS = 3;         // 같은 일을 하다 브라우저가 이만큼 죽으면 그 일의 실패로 셈
+const DEAD = /the browser (exited|was closed)/;
 const TRIES = 2;          // 한 일이 오류로 끝났을 때 다시 해 보는 수
 
 const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 10);
@@ -241,7 +242,10 @@ async function enterOnce(ctx, device, plan) {
         fs.writeFileSync(file, Buffer.from(await ctx.bw.ask('drawRuler', 'play'), 'base64'));
         return { ok: true, acts: c.acts, sure: c.sure, tried, file, play: (await ctx.bw.ask('firstLook', 'play')).play };
       });
-    } catch (e) { tried.push(wayName(c.acts, device) + ': ' + e.message); }
+    } catch (e) {
+      if (DEAD.test(e.message)) throw e; // 들어가는 방법의 탓이 아님. workOn 이 새 브라우저로 이어 하게 함
+      tried.push(wayName(c.acts, device) + ': ' + e.message);
+    }
   }
   return { ok: false, tried };
 }
@@ -318,7 +322,8 @@ export async function workOn(ctx, plan, limit, say) {
     const result = await within(Math.max(15000, left), work, ctx);
     if (!result.ok && result.error) say(work.name + ': ' + result.error);
     if (result.late && !first) return false; // 남은 시간이 모자랐을 뿐이라 실패로 세지 않음. 다음 run 이 처음부터 함
-    if (/the browser (exited|was closed)/.test(result.error)) {
+    const dead = DEAD.test(result.error);
+    if (dead) {
       const died = (state.died ||= {});
       died[work.name] = (died[work.name] || 0) + 1;
       if (died[work.name] < DEATHS) { writeState(dir, state); return false; } // 그 일의 탓이 아닐 수 있어 새 브라우저로 다시 함
@@ -327,6 +332,7 @@ export async function workOn(ctx, plan, limit, say) {
     slow = Math.max(slow, Date.now() - at - guess);
     for (const e of bw.errors) if (state.errors.indexOf(e) < 0 && state.errors.length < 20) state.errors.push(e);
     writeState(dir, state);
+    if (dead) return false; // 이 브라우저로는 더 할 수 없음
     if (result.late) return false; // 멈추지 못한 일이 아직 페이지를 쓰고 있어 브라우저를 닫고 다시 시작함
   }
   return true;
