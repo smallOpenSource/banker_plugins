@@ -5,17 +5,19 @@
  *
  *   node visual-loop.mjs approve <dir> --reference <picture> [--viewport 800x600] --said <the user's words>... [--made]
  *   node visual-loop.mjs next <dir>
- *   node visual-loop.mjs report <dir> [--ralph <text>] [--checks <text>]
+ *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none]
  *   any of them: --out <file.md>  the same text in a UTF-8 file
  *
  * <dir> is the run's artifact folder: reference.png, approval.md, shot-<n>.png, diff-<n>.md, verdict-<n>.json (n from
  * 1). --said takes the words as they are, or an .md file that holds them. --made: the picture was generated or
- * captured in this run, so the user has not seen it and is always asked.
+ * captured in this run, so the user has not seen it and is always asked. What the words mean is for the session to read;
+ * approve only sees to what it cannot skip: the size is in the user's words, or the question went out and words came back.
+ * A verdict holds for the very shot and reference it was given for (judged.json).
  * Exit 0 done (approved, the last shot has its 90, the report is complete), 1 something is left, 2 a usage error or a
  * file it cannot read, 3 (next) nothing is approved: nobody builds, no subagent either.
  */
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
@@ -24,9 +26,7 @@ import { compare } from "./png-diff.mjs";
 export const PASS = 90;
 const USAGE = `usage: node visual-loop.mjs approve <dir> --reference <그림> [--viewport 800x600] --said <사용자 말 원문이나 그 글이 든 .md 파일>... [--made] [--out <파일>]
        node visual-loop.mjs next <dir> [--out <파일>]
-       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리>] [--checks <명령과 결과>] [--out <파일>]`;
-const YES = /(^|[\s"'(])(네|넵|예|응+|ㅇㅇ)(?=$|[\s,.!~])|그래(?!서|도|픽)|맞|좋|승인|진행|\b(ok|okay|yes|yep|sure|go ahead|approved?)\b/i;
-const NO = /아니|말고|말아|지 ?마|않|다른 |바꿔|바꾸|취소|안 ?돼|안 ?됩|\b(no|not|don't|wrong)\b/i;
+       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--out <파일>]`;
 const FILES = /\S+\.(png|jpe?g|webp|gif|svg|avif|bmp|html?)\b|https?:\/\/\S+/gi; // a size in a file name is not what the user said of the screen
 
 // "800×600 (목표.png의 픽셀 크기)": where a run got the size, written down as if the user had said it.
@@ -43,28 +43,25 @@ function numbersIn(text) {
   const plain = text.split(/\r?\n/).filter((l) => !MEASURED.test(l)).join("\n").replace(FILES, " ");
   return new Set([...(plain.match(/\d+/g) || []), ...(plain.match(/\d{1,3}(?:,\d{3})+/g) || []).map((n) => n.replace(/,/g, ""))].map(Number));
 }
-function otherSize(text, [w, h]) {
-  return [...text.replace(FILES, " ").replace(/(\d),(?=\d{3}(?!\d))/g, "$1").matchAll(/(\d{3,5})\s*[xX×*]\s*(\d{3,5})/g)].some((m) => Number(m[1]) !== w || Number(m[2]) !== h);
+
+// What was said after the question: the words that are there on top of the ones it had.
+function answerTo(asked, said) {
+  if (!asked || said.length <= asked.said.length) return [];
+  const old = [...asked.said];
+  return said.filter((s) => !old.includes(s) || !old.splice(old.indexOf(s), 1));
 }
 
 /**
- * Whether these words approve this picture at this viewport. `asked`: the question sent before, with the words it had
- * then; what came after it is the answer. A yes counts only for the picture and the viewport that were asked about.
+ * Whether this picture at this viewport may be written down as approved. `asked`: the question sent before, with the
+ * words it had then. Either the user's words hold both numbers of the viewport, or this very picture and viewport were
+ * asked about and words came back. A picture made in this run has to have been asked about in both cases.
  */
 export function granted({ viewport, said, asked, made, sha256 }) {
-  const size = viewport.split("x").map(Number);
-  const answer = asked ? said.filter((s) => !asked.said.includes(s)).join("\n") : "";
-  const words = answer || said.join("\n");
-  if ((made && !answer) || otherSize(words, size)) return false;
-  const all = numbersIn(words);
-  const told = size.every((n) => all.has(n));
-  return answer ? answered({ answer, told, made, samePicture: asked.sha256 === sha256, sameSize: asked.viewport === viewport }) : told;
-}
-
-function answered({ answer, told, made, samePicture, sameSize }) {
-  if (NO.test(answer)) return told && !made && !sameSize; // "no, 1280x720": the size was wrong, not the picture
-  if (told) return samePicture || !made;
-  return samePicture && sameSize && YES.test(answer);
+  const answer = answerTo(asked, said);
+  const shown = answer.length > 0 && asked.sha256 === sha256;
+  if (shown && asked.viewport === viewport) return true;
+  const all = numbersIn((answer.length ? answer : said).join("\n"));
+  return (shown || !made) && viewport.split("x").every((n) => all.has(Number(n)));
 }
 
 const pending = (dir) => join(dir, "approval-question.json");
@@ -111,27 +108,53 @@ function approve(dir, o) {
   mkdirSync(dir, { recursive: true });
   if (!granted(a)) return ask(dir, a);
   const kept = join(dir, a.reference);
+  dropOldShot(dir, a);
   if (resolve(o.reference) !== resolve(kept)) copyFileSync(o.reference, kept);
   writeFileSync(join(dir, "approval.md"), approvalText(a));
   if (a.asked) unlinkSync(pending(dir));
-  const lines = [`승인을 적음: ${join(dir, "approval.md")}, 목표 ${kept}, viewport ${a.viewport}`];
+  const lines = [`승인을 적음: ${join(dir, "approval.md")}, 목표 ${kept}, ${wordsText(a)}`];
   if (a.reference !== "reference.png") lines.push(`픽셀 비교는 PNG 만 읽음. 스샷에 쓰는 브라우저로 ${kept} 를 열어 ${a.viewport} 로 찍은 PNG 를 ${join(dir, "reference.png")} 로 둠`);
   return { code: 0, lines: [...lines, "다음 할 일: ralph 로 구현(4단계)"] };
 }
 
+// reference.png of a JPEG is a shot of it. One that is left from another picture or viewport is not this one's.
+function dropOldShot(dir, a) {
+  const file = join(dir, "reference.png");
+  if (a.reference === "reference.png" || !existsSync(file)) return;
+  const was = recorded(dir);
+  if (was?.sha256 !== a.sha256 || was.viewport !== a.viewport) renameSync(file, join(dir, "reference.old.png"));
+}
+
+function whyNot(a) {
+  if (a.asked?.sha256 === a.sha256 && a.asked.viewport === a.viewport) return "물은 뒤에 더해진 말이 없음. 답은 앞서 준 말을 그대로 둔 채 --said 를 하나 더 줌";
+  return a.made ? "이번에 만들거나 찍은 그림이라 사용자가 아직 보지 못함" : `사용자의 말에 화면 크기 ${a.viewport} 이 없음. 그림의 크기에서 읽은 값은 승인이 아님`;
+}
+
 function ask(dir, a) {
   const question = `목표 그림은 ${a.source}, 화면 크기(viewport)는 ${a.viewport} 으로 진행해도 될까요? 그림이나 크기가 다르면 알려 주세요.`;
-  writeFileSync(pending(dir), `${JSON.stringify({ question, viewport: a.viewport, sha256: a.sha256, said: a.said }, null, 2)}\n`);
-  const why = a.made ? "이번에 만들거나 찍은 그림이라 사용자가 아직 보지 못함" : `사용자의 말에 화면 크기 ${a.viewport} 이 없음. 그림의 크기에서 읽은 값은 승인이 아님`;
-  return { code: 1, lines: [`승인이 아님: ${why}`, "지금 할 일: 그림의 경로와 함께 아래 글을 답으로 보내고 턴을 끝냄. 답을 받기 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음. 답을 받으면 처음 말과 답을 각각 --said 로 주고 approve 를 다시 돌림", "", question] };
+  const same = a.asked?.sha256 === a.sha256 && a.asked.viewport === a.viewport;
+  if (!same) writeFileSync(pending(dir), `${JSON.stringify({ question, viewport: a.viewport, sha256: a.sha256, said: a.said }, null, 2)}\n`);
+  return {
+    code: 1,
+    lines: [
+      `승인이 아님: ${whyNot(a)}`,
+      "지금 할 일: 그림의 경로와 함께 아래 글을 답으로 보내고 턴을 끝냄. 답을 받기 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음",
+      "답을 받으면 뜻을 읽음. 그렇게 하자는 말이면 처음 말과 답을 각각 --said 로 주고 approve 를 다시 돌림. 다른 크기를 말했으면 그 크기를 --viewport 로 함께 줌. 거절, 미룸, 되물음은 승인이 아니니 approve 를 돌리지 않고 더 물음",
+      "", question,
+    ],
+  };
+}
+
+// What approve wrote down; null when there is no approval.md or another hand wrote it.
+function recorded(dir) {
+  const file = join(dir, "approval.md");
+  const m = existsSync(file) && /<!-- visual-loop (\{.*\}) -->/.exec(readFileSync(file, "utf8"));
+  return m ? JSON.parse(m[1]) : null;
 }
 
 function readApproval(dir) {
-  const file = join(dir, "approval.md");
-  if (!existsSync(file)) return { why: "approval.md 가 없음" };
-  const m = /<!-- visual-loop (\{.*\}) -->/.exec(readFileSync(file, "utf8"));
-  if (!m) return { why: "approval.md 를 approve 가 쓰지 않음" };
-  const a = JSON.parse(m[1]);
+  const a = recorded(dir);
+  if (!a) return { why: existsSync(join(dir, "approval.md")) ? "approval.md 를 approve 가 쓰지 않음" : "approval.md 가 없음" };
   if (!granted(a)) return { why: "approval.md 의 말이 승인이 아님" };
   const ref = join(dir, a.reference);
   if (!existsSync(ref) || sha(ref) !== a.sha256) return { why: `${a.reference} 가 승인한 그림이 아님` };
@@ -156,6 +179,40 @@ export function readVerdict(dir, n) {
 
 const shotsIn = (dir) => (existsSync(dir) ? readdirSync(dir) : []).flatMap((f) => /^shot-([1-9]\d*)\.png$/.exec(f)?.[1] ?? []).map(Number).sort((a, b) => a - b);
 
+// Which shot and which reference each verdict is about, noted when the judge is asked for or the verdict first seen.
+const bookOf = (dir) => join(dir, "judged.json");
+const pairOf = (dir, n) => ({ shot: sha(join(dir, `shot-${n}.png`)), reference: sha(join(dir, "reference.png")) });
+
+// Sets aside the verdicts about another picture, then notes the pictures that are there now.
+function settle(dir, shots) {
+  const book = existsSync(bookOf(dir)) ? JSON.parse(readFileSync(bookOf(dir), "utf8")) : {};
+  const lines = [];
+  for (const n of shots) {
+    const [was, now, file] = [book[n], pairOf(dir, n), join(dir, `verdict-${n}.json`)];
+    if (was && (was.shot !== now.shot || was.reference !== now.reference) && existsSync(file)) {
+      renameSync(file, join(dir, `verdict-${n}.old.json`));
+      lines.push(`verdict-${n}.json 은 지금의 ${was.shot === now.shot ? "reference.png" : `shot-${n}.png`} 를 본 판정이 아니라 verdict-${n}.old.json 으로 옮김`);
+    }
+    book[n] = now;
+  }
+  writeFileSync(bookOf(dir), `${JSON.stringify(book, null, 2)}\n`);
+  return lines;
+}
+
+const sizeIn = (file) => [16, 20].map((at) => readFileSync(file).readUInt32BE(at));
+
+/**
+ * What size a shot should have, null when it is right. A reference of the viewport's size (or a whole multiple of it,
+ * shot at that scale) is met exactly. Any other is a longer page, or the user chose another size than the picture's:
+ * there the width is the viewport's.
+ */
+export function rightSize([w, h], [rw, rh], viewport) {
+  const [vw, vh] = viewport.split("x").map(Number);
+  const scale = rw / vw;
+  if (scale >= 1 && Math.abs(rh - vh * scale) < 1) return w === rw && h === rh ? null : `${rw}x${rh}(viewport ${viewport}, 배율 ${Number(scale.toFixed(2))})`;
+  return [vw, vw * 2, vw * 3, scale >= 1 ? rw : vw].includes(w) ? null : `너비 ${vw}(viewport ${viewport}, 배율 1)`;
+}
+
 function samePixels(dir, n, m) {
   const [a, b] = [n, m].map((k) => readFileSync(join(dir, `shot-${k}.png`)));
   const d = a.equals(b) ? { size: true, max: 0 } : diffPng(a, b, 0);
@@ -174,10 +231,13 @@ function carry(dir, shots) {
   return lines;
 }
 
-function writeDiffs(dir, shots) {
+function writeDiffs(dir, shots, viewport) {
+  const ref = join(dir, "reference.png");
   for (const n of shots) {
-    const file = join(dir, `diff-${n}.md`);
-    if (n === shots.at(-1) || !existsSync(file)) writeFileSync(file, `${compare(join(dir, "reference.png"), join(dir, `shot-${n}.png`)).join("\n")}\n`);
+    const [file, shot] = [join(dir, `diff-${n}.md`), join(dir, `shot-${n}.png`)];
+    if (n !== shots.at(-1) && existsSync(file) && readVerdict(dir, n).ok) continue;
+    const said = rightSize(sizeIn(shot), sizeIn(ref), viewport) ? undefined : `스샷은 승인한 viewport ${viewport} 에 맞으므로 다시 찍지 않는다. 크기의 차이도 남은 차이다`;
+    writeFileSync(file, `${compare(ref, shot, said).join("\n")}\n`);
   }
 }
 
@@ -185,11 +245,14 @@ function state(dir) {
   const { a, why } = readApproval(dir);
   const shots = shotsIn(dir);
   if (why) return { a, why, shots, carried: [], bare: [] };
-  writeDiffs(dir, shots);
-  const carried = carry(dir, shots);
+  const moved = settle(dir, shots);
+  writeDiffs(dir, shots, a.viewport);
+  const carried = [...moved, ...carry(dir, shots)];
   const bare = shots.map((n) => ({ n, ...readVerdict(dir, n) })).filter((x) => !x.ok);
   const last = shots.at(-1);
-  return { a, shots, carried, bare, last, v: last ? readVerdict(dir, last).v : undefined };
+  if (!last) return { a, shots, carried, bare };
+  const [is, right] = [sizeIn(join(dir, `shot-${last}.png`)), rightSize(sizeIn(join(dir, `shot-${last}.png`)), sizeIn(join(dir, "reference.png")), a.viewport)];
+  return { a, shots, carried, bare, last, v: readVerdict(dir, last).v, size: right && `shot-${last}.png 의 크기가 ${is.join("x")} 임. 맞는 크기는 ${right}` };
 }
 
 // The judge's whole instruction. What this session saw or hopes for is not in it.
@@ -210,7 +273,7 @@ function editLines(dir, { last, v }) {
   return [
     `다음 할 일: 편집. shot-${last}.png 는 ${v.score}점(${PASS} 미만)`,
     "아래 측정값대로 고침. 순서는 면 색, 면과 테두리, 글자 크기, 글자 자리. 판정자의 말이 측정값과 어긋나면 측정값을 따름",
-    "'글자 크기로는 맞지 않음' 인 글은 크기와 자간을 바꾸지 않고 옮길 값만 씀. 크기를 고친 글의 자리는 다음 측정값으로 맞춤",
+    "글은 '옮길 값' 이나 '곱할 값' 이 있을 때만 그 값을 씀. '가르지 못함' 이나 '맞지 않음' 인 글은 코드의 font-size, letter-spacing, 글꼴을 보고 까닭을 정하고, 0px 인 쪽 끝은 옮기지 않음. 크기를 고친 글의 자리는 다음 측정값으로 맞춤",
     "", readFileSync(join(dir, `diff-${last}.md`), "utf8").trim(), "",
     "판정자가 적은 차이(측정값에 없는 것만 더 고침):", ...bullets(v.differences), "",
     `고친 뒤 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
@@ -228,6 +291,7 @@ function next(dir) {
   if (s.why) return { code: 3, lines: [`다음 할 일: 승인(3단계). ${s.why}`, "승인 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음"] };
   const done = (code, lines) => ({ code, lines: [`승인 확인: 목표 ${s.a.reference}, ${wordsText(s.a)}`, ...s.carried, ...lines] });
   if (!s.shots.length) return done(1, ["다음 할 일: ralph 로 구현하고 shot-1.png 를 찍음(4단계). 고치기 전에 찍는 화면은 번호 없이 before.png"]);
+  if (s.size) return done(1, [`다음 할 일: 다시 찍기. ${s.size}`, `같은 이름 shot-${s.last}.png 로 다시 찍고 next 를 다시 돌림. 판정은 그 뒤에 받음`]);
   if (s.bare.length) {
     const { n } = s.bare[0];
     return done(1, [`다음 할 일: 판정. 판정이 없는 스샷 ${s.bare.map((x) => `shot-${x.n}.png(verdict-${x.n}.json ${x.why})`).join(", ")}`, `판정 에이전트를 띄워 아래 지시를 그대로 주고, 받은 JSON 을 ${join(dir, `verdict-${n}.json`)} 에 저장한 뒤 next 를 다시 돌림`, "", ...judgeText(dir, n)]);
@@ -242,11 +306,21 @@ function left(s, o) {
   if (s.why) return [`승인: ${s.why}`];
   return [
     s.shots.length ? null : "스샷이 없음",
+    s.size || null,
     ...s.bare.map((x) => `verdict-${x.n}.json ${x.why}`),
     s.v && s.v.score < PASS ? `마지막 점수 ${s.v.score} 이 ${PASS} 미만` : null,
-    o.ralph ? null : "ralph 의 검토와 슬롭 정리(--ralph)가 없음",
-    o.checks ? null : "빌드와 시험(--checks)이 없음",
+    ...leftOf(o),
   ].filter(Boolean);
+}
+
+// Words like "3 failed" are not read: what came out is given as a word and a number of their own.
+function leftOf(o) {
+  return [
+    o.ralph ? null : "ralph 의 검토와 슬롭 정리(--ralph)가 없음",
+    o.ralph && o.reviewer !== "approved" ? `ralph 검토자의 승인이 없음(--reviewer ${o.reviewer || "없음"})` : null,
+    o.checks ? null : "빌드와 시험(--checks)이 없음",
+    o.checks && !["0", "none"].includes(o["checks-exit"]) ? `빌드와 시험이 통과하지 않음(--checks-exit ${o["checks-exit"] || "없음"})` : null,
+  ];
 }
 
 function verdictLine(dir, s) {
@@ -255,6 +329,11 @@ function verdictLine(dir, s) {
   const scores = s.shots.map((n) => readVerdict(dir, n).v?.score ?? "없음").join(", ");
   return `판정: ${join(dir, `verdict-${s.last}.json`)}, score ${s.v.score}, 스샷 shot-${s.last}.png${from}, ${s.v.independent === false ? "독립 판정 아님" : "독립 판정"}. 점수 흐름 ${scores}`;
 }
+
+const madeLines = (o) => [
+  `ralph: ${o.ralph ? `${o.ralph} (검토자 ${o.reviewer || "없음"})` : "하지 않음"}`,
+  `빌드와 시험: ${o.checks ? `${o.checks} (종료 코드 ${o["checks-exit"] || "없음"})` : "하지 않음"}`,
+];
 
 function report(dir, o) {
   const s = state(dir);
@@ -267,8 +346,7 @@ function report(dir, o) {
       ...(why.length ? [`미완료 까닭: ${why.join(". ")}`] : []),
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
-      `ralph: ${o.ralph || "하지 않음"}`,
-      `빌드와 시험: ${o.checks || "하지 않음"}`,
+      ...madeLines(o),
       "남은 차이:", ...rest,
     ],
   };
@@ -276,7 +354,12 @@ function report(dir, o) {
 
 // --- the command line
 
-const TAKES = { approve: ["reference", "viewport", "said"], next: [], report: ["ralph", "checks"] };
+const TAKES = { approve: ["reference", "viewport", "said"], next: [], report: ["ralph", "reviewer", "checks", "checks-exit"] };
+const FORMS = { reviewer: /^(approved|rejected|none)$/, "checks-exit": /^(\d+|none)$/ };
+function formed(k, v) {
+  if (FORMS[k] && !FORMS[k].test(v)) throw new Bad(`--${k} 의 값이 틀림: ${v}\n${USAGE}`);
+  return v;
+}
 const RUN = { approve, next, report };
 
 function options(cmd, rest) {
@@ -289,7 +372,7 @@ function options(cmd, rest) {
       continue;
     }
     if (rest[i] === k || ![...TAKES[cmd], "out"].includes(k) || v === undefined) throw new Bad(`모르는 인자이거나 값이 없음: ${rest[i]}\n${USAGE}`);
-    o[k] = k === "said" ? [...(o.said || []), v] : v;
+    o[k] = k === "said" ? [...(o.said || []), v] : formed(k, v);
   }
   return o;
 }
