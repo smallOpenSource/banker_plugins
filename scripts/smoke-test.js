@@ -2007,6 +2007,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/],
+      // a superseded page was deleted unasked, and a page was deleted before the file with its new body had been written
+      [f, /^## 먼저 지킬 관문[^]*^- \*\*옛 정보를 새 정보로 바꾸는 항목\(supersede\)이 하나라도 있으면, 첫 `wiki_ingest` 나 `wiki_delete` 전에 4단계 표를 보이고 답을 받는다\.\*\*[^\n]*`계획만\(승인 대기\)` 로 끝낸다[^]*묻지 않고 옮긴 항목을 보고의 `확인할 것` 에 적는다[^]*^## 언제 쓰나/m],
+      [f, /^3\. 그 페이지를 `wiki_delete` 하고[^\n]*쓰기가 성공한 결과를 본 다음 명령에서만 `wiki_delete` 한다\. 파일 쓰기와 `wiki_delete` 를 한꺼번에 부르지 않는다/m],
       // the merged page was never read back, a fact still true went under the superseded heading, and the report came in English
       [f, /`==== <파일> 끝 ====` 줄이 보여야 다 읽은 것이다[^]*0 이면 함께 나온 병합본의 본문을 끝까지 읽어/], [f, /^\*\*새 값과 부딪치지 않는 사실은 옛 페이지에만 있었어도 본문에 둔다\.\*\*/m, /옛 값이면 "과거 경위" 절에|옛것의 고유한 문장은 "과거 경위"/],
       [f, /^### 8\) [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n위키 정리: <완료 [^]*^- 백업: </m]]),
