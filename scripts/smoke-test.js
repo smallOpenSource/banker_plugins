@@ -2051,6 +2051,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /for c in claude codex; do if command -v "\$c"[^\n]*echo "\$c=yes"[^\n]*else echo "\$c=no"[^]*foreach \(\$c in 'claude', 'codex'\)[^\n]*"\$c=yes"[^\n]*"\$c=no"[^]*`yes` 로 찍힌 런타임에는 모두 등록한다[^\n]*`no` 로 찍힌 때만[^]*4-field 보고: 변경\(`yes` 인 런타임마다/, /command -v codex >\/dev\/null && codex mcp list/],
     // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
     ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`보고에 옮길 줄` 을 보고에 그대로 옮긴다/, /64자\. 파일명에서|^node -e /m],
+    // lfm: a session left 12 fetched pages in the user's folder and did not say so
+    ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
