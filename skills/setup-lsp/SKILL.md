@@ -207,7 +207,7 @@ language_id = "spring-boot-properties"
 EOF
 # TOML 유효성 (중복/문법오류 즉시 감지). tomllib 는 Python 3.11+ - RHEL8/Rocky8 기본 python3(3.6)면 setup-python 의 3.11 을 쓴다:
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.local/src/lsp-mcp/config/default.toml',encoding='utf-8').read()); print('OK lsp-mcp TOML')") 2>/dev/null \
+(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('.local/src/lsp-mcp/config/default.toml',encoding='utf-8').read()); print('OK lsp-mcp TOML')") 2>/dev/null \
   || echo "⚠ tomllib(3.11+) 미가용 - append 는 위 grep guard 로 이미 적용됨, setup-python 설치 후 재검증"
 cd - >/dev/null
 ```
@@ -225,7 +225,8 @@ cd - >/dev/null
 | Spring | 적힌 JAR 자리가 깔린 자리와 달라 `java` 가 찾지 못하고 진단이 오지 않음(VSIX 판마다 폴더가 다르고, Git Bash 의 `$HOME` 은 `/c/Users/...` 라 `java` 가 읽지 못함) | 깔린 JAR 를 찾아 그 자리로 바꿈 |
 
 ```bash
-(cd ~ && python3 - << 'PY'   # Windows 는 python
+PY=$(for p in python3 python; do (cd ~ && "$p" -c "") 2>/dev/null && echo "$p" && break; done)   # Windows 의 python3 는 스토어 스텁일 수 있어 실제로 도는 것을 고른다
+(cd ~ && "$PY" - << 'PY'
 import os, re, sys
 from pathlib import Path
 from shutil import which
@@ -268,26 +269,28 @@ PY
 ### 7-Codex - `[mcp_servers.lsp_bridge]` 등록
 OMX 가 배포한 기존 엔트리를 보존하려 **Python replace-or-append** 로 patch(전체 덮어쓰기 금지):
 ```bash
-(cd ~ && python3 - << 'PY'   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import os, re
+PY=$(for p in python3 python; do (cd ~ && "$p" -c "") 2>/dev/null && echo "$p" && break; done)   # Windows 의 python3 는 스토어 스텁일 수 있어 실제로 도는 것을 고른다
+(cd ~ && "$PY" - << 'PY'   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
+import json, os, re
 from pathlib import Path
-home = str(Path.home())                        # Windows: str(Path.home()).replace("\\","/")
+home = Path.home().as_posix()                  # TOML 의 "..." 안에서 \ 는 이스케이프라 / 로 쓴다
 p = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 txt = p.read_text(encoding="utf-8") if p.exists() else ""
 def rep(body, header, block):
     pat = rf'\[{re.escape(header)}\].*?(?=\n\[|\Z)'
     if re.search(pat, body, flags=re.DOTALL):
-        return re.sub(pat, block.strip() + '\n', body, flags=re.DOTALL, count=1)
+        return re.sub(pat, lambda _: block.strip() + '\n', body, flags=re.DOTALL, count=1)
     return body.rstrip() + '\n\n' + block.strip() + '\n'
-binname = "codex-lsp-bridge"                   # Windows: codex-lsp-bridge.exe
+binname = "codex-lsp-bridge" + (".exe" if os.name == "nt" else "")
+q = lambda s: json.dumps(s, ensure_ascii=False)   # TOML 문자열로(" 와 \ 를 이스케이프)
 block = "\n".join([
     "[mcp_servers.lsp_bridge]",
-    f'command = "{home}/.local/bin/{binname}"',
-    f'args = ["serve", "--transport", "stdio", "--config", "{home}/.local/src/lsp-mcp/config/default.toml"]',
+    "command = " + q(f"{home}/.local/bin/{binname}"),
+    'args = ["serve", "--transport", "stdio", "--config", ' + q(f"{home}/.local/src/lsp-mcp/config/default.toml") + "]",
     "startup_timeout_sec = 300",               # 첫 기동/다운로드 대비
 ])
 txt = rep(txt, "mcp_servers.lsp_bridge", block + "\n")
-p.write_text(txt, encoding="utf-8")            # Windows: encoding 필수(CP949 회피)
+p.write_text(txt, encoding="utf-8")            # encoding 을 빼면 Windows 에서 CP949 로 쓴다
 print("patched:", p)
 PY
 )
@@ -311,7 +314,6 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 |---|---|---|---|
 | bridge 바이너리 | `$HOME/.local/bin/codex-lsp-bridge` | `...\codex-lsp-bridge.exe` | Linux 동일 |
 | jdtls 실행 | `jdtls` | `jdtls.bat` | `jdtls` |
-| config patch home | `str(Path.home())` | `.replace("\\","/")` | `str(Path.home())` |
 | TOML read/write | 기본 | `encoding='utf-8'` 필수(CP949) | 기본 |
 | Spring JAR 링크 | `ln -sf` | SymbolicLink→권한없으면 `Copy-Item` | `ln -sf` |
 
