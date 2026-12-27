@@ -61,7 +61,8 @@ function showGate(gate, want, rep, exp) {
 }
 /**
  * Gate lines from a deck, PowerPoint's anim.json and the saved copy's effects; clicks[] is the expected click count per
- * slide (or null). Also the gates that were skipped, whether the slide show ran, and the video file that was made.
+ * slide (or null). Also what failed (the comparison, the video), the gates that were skipped, whether the slide
+ * show ran, and the video file that was made.
  */
 export function compareAnim(want, rep, resaved, clicks = null) {
   const lines = [], gate = (name, state, detail, rows = []) => { lines.push(`${state === null ? 'SKIP' : state ? 'PASS' : 'FAIL'} ${name}: ${detail}`); for (const r of rows.slice(0, 12)) lines.push(`  ${r}`); return state !== false; };
@@ -77,8 +78,9 @@ export function compareAnim(want, rep, resaved, clicks = null) {
     showGate(gate, want, rep, exp),
   ];
   if (rep.video) gate('com-video', true, `${rep.video.file} (clicks turned into "after previous" + ${rep.video.gapSec} s)`);
-  if (rep.videoError) oks.push(gate('com-video', false, `CreateVideo did not make the video: ${rep.videoError}`));
-  return { ok: oks.every(Boolean), lines, skipped: rep.show ? [] : ['com-show'], show: Boolean(rep.show), video: rep.video ? rep.video.file : null };
+  if (rep.videoError) gate('com-video', false, `CreateVideo did not make the video: ${rep.videoError}`);
+  const differs = !oks.every(Boolean), noVideo = Boolean(rep.videoError);
+  return { ok: !differs && !noVideo, differs, noVideo, lines, skipped: rep.show ? [] : ['com-show'], show: Boolean(rep.show), video: rep.video ? rep.video.file : null };
 }
 
 // PASS, FAIL or SKIP; a pass names the gates that were skipped, as the summary line of verify does
@@ -89,9 +91,14 @@ function didSay(r, dir) {
   const files = [r.show && 'captures', 'report', r.video].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
   return `PowerPoint reads the effects and timing as written${show}; ${files} in ${resolve(dir)}`;
 }
+/** What failed: the comparison, the video, or both; neither when there was no report to compare. */
+function failSay(r) {
+  const parts = [r.differs && 'PowerPoint and the file disagree', r.noVideo && 'PowerPoint did not make the video'].filter(Boolean);
+  return parts.join('; ') || 'PowerPoint did not open the file or report its animation';
+}
 /** The last line of `pptx.mjs com --anim`. */
 export function animSummary(r, dir) {
-  const say = { skip: 'PowerPoint check skipped', fail: 'PowerPoint and the file disagree' }[r.state] || didSay(r, dir);
+  const say = r.state === 'skip' ? 'PowerPoint check skipped' : r.state === 'fail' ? failSay(r) : didSay(r, dir);
   return `${headOf(r)} pptx-com --anim: ${say}`;
 }
 /** The line above the gates of one probe file. */
