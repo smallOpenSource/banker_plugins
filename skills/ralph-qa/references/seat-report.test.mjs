@@ -2,9 +2,10 @@
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { exhausted } from "./gate-evidence.mjs";
 import { endOf, tally } from "./seat-report.mjs";
@@ -23,7 +24,8 @@ test("the end word follows the quorum block", () => {
   assert.equal(end([[A, I, A]]), "ITERATE", "a majority with one blocker left");
   assert.equal(end([[A, A, E]]), "ITERATE");
   assert.equal(end([[A, A, A, I]]), "ITERATE");
-  assert.equal(end([[A, A, A, I]], {}, { weak: [CODEX] }), "APPROVE(3축)", "an unproven external dissent does not block");
+  assert.equal(end([[A, A, A, I]], {}, { weak: [`1=${CODEX}`] }), "APPROVE(3축)", "an unproven external dissent does not block");
+  assert.equal(end([[A, A, A, I], [A, A, A, I]], {}, { weak: [`2=${CODEX}`] }), "ITERATE", "the proven dissent of the iteration before still stands");
   assert.equal(end([[A, A, A]], {}, { blockers: 1 }), "ITERATE", "the author names a blocker still open");
   assert.equal(end([[A, A, A]], { gateOk: false }), "ITERATE");
 });
@@ -78,26 +80,81 @@ test("a seat told something other than prepare's line is named, and the source-i
   assert.match(text, /\n알림: prepare 가 낸 한 줄이 아닌 지시를 받은 좌석: 반복 1 backbone-si#3\(critic\)$/);
 });
 
+const GATE = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
+// A real gate folder: `gate(k)` runs the one gate for iteration k and writes gate-block.md.
+function gates(w) {
+  const call = (args) => JSON.parse(spawnSync(process.execPath, [GATE, ...args, "--cwd", w.repo], { encoding: "utf8", env: { ...process.env, HOME: w.home, USERPROFILE: w.home, TEMP: w.base, TMP: w.base, TMPDIR: w.base, XDG_RUNTIME_DIR: w.base, GIT_CONFIG_NOSYSTEM: "1" }, timeout: 60000 }).stdout);
+  const dir = call(["init"]).dir;
+  const judge = (k) => call(["gate", "--dir", dir, "--gates", "tests", "--iter", String(k)]);
+  return { dir, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
+}
+
 test("external seats and gates: the contract's lines from the flags and the gate block as it was written", (t) => {
   const w = world(t);
   const v = judged(w, [[A, A, A]]);
   w.run(["verdicts", "--dir", v, "--iter", "1", "--seat", `${CODEX}=APPROVE`]);
-  const g = join(dirname(v), "ralph-qa-gates.abc123");
-  mkdirSync(g, { mode: 0o700 });
-  writeFileSync(join(g, ".ralph-qa-gates"), "");
-  const args = ["report", "--dir", v, "--runtime", "codex", "--gates", g, "--external", "codex=gpt-5.6-sol", "--probe", "runtime=claude codex=ask(a|b)", "--choice", "codex → gpt-5.6-sol (사용자 선택)",
+  const g = gates(w);
+  const args = ["report", "--dir", v, "--runtime", "codex", "--gates", g.dir, "--external", "codex=gpt-5.6-sol", "--split", "codex=2", "--probe", "runtime=claude codex=ask(a|b)", "--choice", "codex → gpt-5.6-sol (사용자 선택)",
     "--sent", "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0", "--cleaned", "게이트 기록 폴더는 호출자가 지움(<g>)"];
   assert.equal(w.run(args).json.stop, "seat-verdict", "no gate text yet");
-  const block = ["게이트(관측): 반복 1, 지문 f(판정 시점과 같음)", "              tests = pass `npm test` 종료 0", "              연언항 = 참"];
-  writeFileSync(join(g, "gate-block.md"), `${block.join("\n")}\n`);
+  g.gate(1);
+  const block = readFileSync(join(g.dir, "gate-block.md"), "utf8").trimEnd().split("\n");
+  assert.match(block[block.length - 1], /연언항 = 참$/);
   const text = w.run(args).json.text;
-  assert.deepEqual(text.slice(0, 4), ["프로브(관측): runtime=claude codex=ask(a|b)", "선택(관측): codex → gpt-5.6-sol (사용자 선택)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol)", "            — authorFamily=gpt(runtime)"]);
+  assert.deepEqual(text.slice(0, 4), ["프로브(관측): runtime=claude codex=ask(a|b)", "선택(관측): codex → gpt-5.6-sol (사용자 선택)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol, 분할 2)", "            — authorFamily=gpt(runtime)"]);
   assert.equal(text[5], "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0");
   assert.deepEqual(text.slice(8), [...block, "게이트(신고): 없음", "시나리오 커버리지(선언): 미상", "정리(관측): 게이트 기록 폴더는 호출자가 지움(<g>)",
     "판정: APPROVE(3축) — 내부 3/3, 외부 1/1, 미해소 blocker 0, ERROR 0, 좌석 상실 0", "반복: 1/5"]);
-  writeFileSync(join(g, "gate-block.md"), block.join("\n").replace("참", "거짓"));
+  g.gate(2, "git no-such-command");
   assert.equal(w.run(args).json.end, "ITERATE");
-  assert.ok(basename(g).startsWith("ralph-qa-gates."));
+});
+
+test("a gate text of a tree that has changed since stops the report until the gate is run again", (t) => {
+  const w = world(t);
+  const v = judged(w, [[I, A, A], [A, A, A]]);
+  const g = gates(w);
+  const args = ["report", "--dir", v, "--runtime", "claude", "--gates", g.dir];
+  g.gate(1);
+  assert.match(w.run(args).json.end, /^APPROVE/, "the caller's round number need not be the iteration's");
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  const r = w.run(args);
+  assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"]);
+  assert.match(r.json.message, /마지막 gate 뒤에 작업 트리가 바뀌었다/);
+  g.gate(2);
+  assert.match(w.run(args).json.end, /^APPROVE/);
+  writeFileSync(join(g.dir, "evidence.md"), "");
+  assert.match(w.run(args).json.message, /돌린 기록이 evidence\.md 에 없다/);
+});
+
+test("an APPROVE past the limit does not end the run as one", (t) => {
+  const w = world(t);
+  const ids = (k, r) => r.flatMap((v, i) => ["--answer", `${INNER[i]}=${w.claude(`past${k}s${i}`, "p", [`답\nVERDICT: ${v}`])}`]);
+  const v = w.run(["verdicts", "--max", "2", "--iter", "1", ...ids(1, [A, I, A])]).json.dir;
+  w.run(["verdicts", "--dir", v, "--iter", "2", ...ids(2, [A, I, A])]);
+  w.run(["verdicts", "--dir", v, "--iter", "3", ...ids(3, [A, A, A])]);
+  const r = w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "x"]).json;
+  assert.equal(r.end, "INCONCLUSIVE");
+  assert.match(r.text.join("\n"), /반복 3 = \{[^\n]*\n[\s\S]*\n반복: 3\/2\n[\s\S]*한도\(2\)를 넘었다/, "the iteration past the limit still shows");
+});
+
+test("--unproven lifts one external dissent of one iteration, and nothing else", (t) => {
+  const w = world(t);
+  const v = judged(w, [[A, I, A]]);
+  w.run(["verdicts", "--dir", v, "--iter", "1", "--seat", `${CODEX}=ITERATE`]);
+  const report = (...flags) => w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "x", ...flags]).json;
+  for (const flags of [["--unproven", INNER[1]], ["--unproven", `1=${INNER[1]}`], ["--unproven", CODEX], ["--unproven", `2=${CODEX}`], ["--unproven", "1=external:gemini(critic)"], ["--not-session", CODEX], ["--not-session", "backbone#9(plan)"], ["--split", "gemini=2"], ["--split", "codex=x"]]) {
+    assert.equal(report(...flags).stop, "seat-verdict", flags.join(" "));
+  }
+  assert.match(report("--unproven", `1=${CODEX}`).text.join("\n"), /\n판정: ITERATE — 내부 2\/3, 외부 0\/1, 미해소 blocker 1 이상\(backbone#2\(critic\)\)/);
+});
+
+test("--blockers 0 is a count, and one below the record's own is not used", (t) => {
+  const w = world(t);
+  const run = (rounds) => w.run(["report", "--dir", judged(w, rounds), "--runtime", "claude", "--no-gates", "x", "--blockers", "0"]);
+  assert.match(run([[A, A, A]]).json.end, /^APPROVE/);
+  const low = run([[A, I, A]]).json;
+  assert.equal(low.end, "ITERATE");
+  assert.match(low.text.join("\n"), /알림: --blockers 0 가 풀지 않은 좌석의 수\(1\)보다 작아 쓰지 않았다/);
 });
 
 test("no seat could start: a report without a record; flags that do not fit stop", (t) => {

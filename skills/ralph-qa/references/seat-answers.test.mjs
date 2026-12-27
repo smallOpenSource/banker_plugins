@@ -36,7 +36,7 @@ test("a seat asked again for its verdict line keeps the answer before it; one wi
   w.claude("noline01", "p", ["No blocker found."]);
   refused("noline01", /판정 줄이 0개다\. 그 좌석에 판정 줄만 한 번 다시 묻고.*--seat 'backbone#1\(plan\)=ERROR'/);
   w.claude("working1", "p", ["VERDICT: APPROVE"], { working: true });
-  refused("working1", /아직 끝나지 않았다/);
+  refused("working1", /아직 끝나지 않았다.*중단돼.*--seat 'backbone#1\(plan\)=ERROR'/);
   refused("asked001", /이미 다른 반복이나 좌석의 답으로 적혀 있다/);
   refused("nobody01", /답을 찾지 못했다/);
   assert.deepEqual(readdirSync(v).filter((n) => !n.startsWith("result-")).sort(), before, "a refused call wrote nothing");
@@ -73,6 +73,55 @@ test("a run that keeps no record gives the answer as a file, and the first answe
   assert.equal(add(w, 1, file, { dir: v, seat: "external:codex(critic)" }).json.stop, "seat-verdict", "internal seats only");
   assert.equal(w.run(["cleanup", "--dir", v]).code, 0);
   assert.ok(!existsSync(v));
+});
+
+test("a seat the author argued with inside its round keeps its first dissent, in both runtimes, and the extra verdict is named", (t) => {
+  const w = world(t);
+  const texts = ["blocker: 빈 입력\nVERDICT: ITERATE", "저자의 설명을 받아들인다\nVERDICT: APPROVE"];
+  w.claude("argued01", "p", texts, { asks: [null, "그것은 요청 밖이다"] });
+  const [parent, mine] = ["01a2b773-2ad5-70c1-b03c-3e90d548c02c", "01a2b773-b1ef-7543-809a-075ba9361898"];
+  w.codex(mine, parent, "/root/plan", texts);
+  for (const ref of ["argued01", mine]) {
+    const r = add(w, 1, ref).json;
+    assert.match(r.seatLines[0], /backbone#1\(plan\) ITERATE\}$/, ref);
+    assert.match(r.problems.join("\n"), /한 반복에서 판정을 여러 번 낸 좌석[^\n]*: 반복 1 backbone#1\(plan\)/, ref);
+    assert.equal(kept(r.dir, "answer-1-backbone-1.md"), texts[0], ref);
+  }
+  // recorded first, argued with after: the APPROVE does not become the next iteration's verdict over a new dissent
+  w.claude("argued02", "p", texts.slice(0, 1));
+  const v = add(w, 1, "argued02").json.dir;
+  w.claude("argued02", "p", [...texts, "아직 죽는다\nVERDICT: ITERATE"]);
+  assert.match(add(w, 2, "argued02", { dir: v }).json.seatLines[1], /backbone#1\(plan\) ITERATE\}$/);
+  assert.equal(kept(v, "answer-2-backbone-1.md"), "아직 죽는다\nVERDICT: ITERATE");
+});
+
+test("ids given the wrong way round stop: the seat was told, or opened, another seat's file", (t) => {
+  const w = world(t);
+  const [, two, si] = w.prepare().json.seats;
+  w.claude("adversary", two.prompt, ["VERDICT: APPROVE"]);
+  w.claude("sourcefree", si.prompt, ["VERDICT: APPROVE"]);
+  const [parent, mine] = ["01a2b773-2ad5-70c1-b03c-3e90d548c02c", "01a2b773-b1ef-7543-809a-075ba9361898"];
+  w.codex(mine, parent, "/root/critic", ["VERDICT: APPROVE"], { opened: ["cat /run/ralph-qa.x/seat-2.md"] });
+  for (const [ref, seat, file] of [["sourcefree", two.seat, "si-seat.md"], ["adversary", si.seat, "seat-2.md"], [mine, si.seat, "seat-2.md"]]) {
+    const r = add(w, 1, ref, { seat });
+    assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"], `${ref} as ${seat}`);
+    assert.ok(r.json.message.includes(`다른 좌석의 지시를 받았다(${file})`), r.json.message);
+  }
+  assert.equal(add(w, 1, mine, { seat: two.seat }).code, 0);
+  assert.equal(w.run(["verdicts", "--iter", "1", "--answer", `${two.seat}=adversary`, "--answer", `${si.seat}=sourcefree`]).code, 0);
+});
+
+test("one saved answer file stands for one seat in one iteration; the same words under another path are named", (t) => {
+  const w = world(t);
+  const file = (name, text) => { writeFileSync(join(w.dir, name), text); return join(w.dir, name); };
+  const one = file("one.md", "좋다\nVERDICT: APPROVE\n");
+  const both = w.run(["verdicts", "--iter", "1", "--answer", `${DESIGN}=${one}`, "--answer", `backbone#2(critic)=${one}`]);
+  assert.deepEqual([both.code, both.json.stop], [3, "seat-verdict"]);
+  assert.match(both.json.message, /이미 반복 1 backbone#1\(plan\) 의 답으로 적혀 있다/);
+  const v = add(w, 1, one).json.dir;
+  assert.equal(add(w, 2, one, { dir: v }).json.stop, "seat-verdict", "nor in a later iteration");
+  const copy = add(w, 1, file("two.md", "좋다\nVERDICT: APPROVE"), { dir: v, seat: "backbone#2(critic)" }).json;
+  assert.match(copy.problems.join("\n"), /저장한 답의 글이 다른 좌석이나 반복의 답과 같다: 반복 1 backbone#1\(plan\), 반복 1 backbone#2\(critic\)/);
 });
 
 test("a verdict line inside a code fence is quoted text", () => {

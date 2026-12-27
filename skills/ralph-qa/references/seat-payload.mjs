@@ -643,7 +643,7 @@ function writeSeats(o, { dir, id, top, short, rules, gated }) {
 
 // The seats of the last iteration whose answer was not kept: their files would open the next round with no word of it.
 function answersTodo(prior) {
-  const none = (prior?.seats || []).filter((s) => !prior.answers.has(s));
+  const none = (prior?.seats || []).filter((s) => !prior.answers.has(s) && !prior.lost.has(s));
   return none.length ? `앞 반복의 답 원문이 없는 좌석: ${none.join(", ")}. verdicts --dir '<v>' --iter ${prior.iter} --answer '<좌석>=<에이전트 id>' 로 더하고 prepare 를 다시 한다` : null;
 }
 

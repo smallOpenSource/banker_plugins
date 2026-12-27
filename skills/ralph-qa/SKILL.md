@@ -456,13 +456,13 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 코드펜스(```, ~~~) 안의 `VERDICT:` 줄은 인용한 글이라 세지 않는다. 판정 줄을 코드펜스로 감싼 답은 판정 줄이 없는 답이라 `ERROR` 다. send 출력의 `answered`, `failed` 는 답한 좌석과 실패한 좌석의 수다. `ok: true` 는 send 가 돌았다는 뜻일 뿐이고, 실패한 좌석의 `facts` 에는 `verdict` 가 없다.
 
 **판정 기록.** 답을 받은 직후, 고치거나 `cleanup` 하기 전에 `seat-run.mjs verdicts --iter <k> --seat '<종류>(<렌즈>)=<판정>'` 으로 외부 좌석의 판정을, `--answer '<종류>(<렌즈>)=<id>'` 로 내부 좌석의 답을 모두 적는다(`<k>` 는 이 실행의 1부터 센 반복, 좌석 이름은 `prepare` 가 낸 `seats` 그대로). 여러 번 나눠 적어도 된다.
-- `<id>` 는 하위 에이전트를 띄운 도구의 출력에 있다(Claude Code 는 `agentId`, Codex 는 `task_name` 이나 thread id). 실행기가 런타임의 기록에서 마지막 답을 읽는다. 기록이 없어 찾지 못하면(`codex exec --ephemeral` 등) 답 전문을 파일 도구로 그대로 저장해 그 경로를 준다.
-- 답에 판정 줄이 하나가 아니면 멈춘다. 그 좌석에 판정 줄만 한 번 다시 묻고 같은 명령을 부른다. 그래도 아니거나 좌석이 답 없이 끝났으면 `--seat '<좌석>=ERROR'` 로 적는다.
+- `<id>` 는 하위 에이전트를 띄운 도구의 출력에 있다(Claude Code 는 `agentId`, Codex 는 `task_name` 이나 thread id). 실행기가 런타임의 기록에서 이 반복의 답을 읽는다. 판정 줄이 든 답이 여럿이면 처음 반대한 답이 그 반복의 판정이다. 기록이 없어 찾지 못하면(`codex exec --ephemeral` 등) 답 전문을 파일 도구로 그대로 저장해 그 경로를 준다. 좌석과 반복마다 다른 파일에 저장한다.
+- 답에 판정 줄이 하나가 아니면 멈춘다. 그 좌석에 판정 줄만 한 번 다시 묻고 같은 명령을 부른다. 그래도 아니거나 좌석이 중단돼 답 없이 끝났으면 `--seat '<좌석>=ERROR'` 로 적는다. 내부 좌석의 `--seat` 는 `ERROR` 만 받는다.
 - 첫 호출은 `--dir` 없이 부르고, 사용자가 준 `--max` 가 있으면 함께 준다(없으면 5). 출력의 `dir` 이 `<v>` 다. 다음 호출부터 `--dir '<v>'` 를 준다. `<v>` 는 반복마다 지우는 `<d>` 와 달리 실행 내내 하나이고, `--gates` 와 상관없이 쓴다.
 - 판정 줄을 다시 물은 좌석은 그 답까지 받은 뒤 적는다. 같은 반복의 좌석에 다른 값을 다시 적으면 처음 값이 남고 둘 다 보인다.
 - 출력의 `problems` 는 빠진 좌석, 앞 반복에 있던 좌석이 없음(좌석 상실), 다른 값, 기록이 없는 반복, 한도 초과를 알린다. 답이 있는데 안 적은 것이면 적고, 남은 것은 정족수대로 판정하고 보고에 적는다.
 
-**나눠 보낸 페이로드.** 한 좌석에 나눠 보낸 부분들은 그 좌석의 한 판정이다. 모든 부분이 `APPROVE` 일 때만 `APPROVE`, 하나라도 `ERROR` 면 `ERROR`, 그 밖은 가장 나쁜 값(`REJECT` 가 `ITERATE` 보다 나쁘다)이다. 부분끼리는 서로의 내용을 모르므로 좌석 줄에 `분할 N` 을 적는다.
+**나눠 보낸 페이로드.** 한 좌석에 나눠 보낸 부분들은 그 좌석의 한 판정이다. 모든 부분이 `APPROVE` 일 때만 `APPROVE`, 하나라도 `ERROR` 면 `ERROR`, 그 밖은 가장 나쁜 값(`REJECT` 가 `ITERATE` 보다 나쁘다)이다. 부분끼리는 서로의 내용을 모르므로 `report` 에 `--split '<cli>=<N>'` 을 주어 좌석 줄에 `분할 N` 을 적는다.
 
 **실증 필터(외부 좌석 전용).** 외부 비-APPROVE 가 거부권을 가지려면 구조화된 `blockers[]` 에 **실재하는 파일 경로 또는 제시된 수용 기준 ID** 를 인용한 항목이 최소 1개 있어야 한다. 확인은 기계적이며 사안의 옳고 그름이 아니라 **주장의 구체성**만 본다.
 실증되지 않은 외부 반대는 `dissent-unsubstantiated` 로 원문 그대로 기록하되 교착시키지 않는다.
@@ -487,12 +487,12 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 
 | 플래그 | 줄 것 |
 |---|---|
-| `--no-gates '<까닭>'` 이나 `--gates '<g>'` | 둘 가운데 하나. `--gates` 는 마지막 `gate` 가 쓴 `<g>/gate-block.md` 를 읽는다. `--reported`, `--scenarios`, `--cleaned` 는 `게이트(신고)`, `시나리오 커버리지(선언)`, `정리(관측)` 줄의 글 |
+| `--no-gates '<까닭>'` 이나 `--gates '<g>'` | 둘 가운데 하나. `--gates` 는 마지막 `gate` 가 쓴 `<g>/gate-block.md` 를 읽고, 그 뒤 작업 트리가 바뀌었으면 멈춘다. `--reported`, `--scenarios`, `--cleaned` 는 `게이트(신고)`, `시나리오 커버리지(선언)`, `정리(관측)` 줄의 글 |
 | `--probe`, `--choice`, `--sent` | 외부 플래그를 준 실행의 `프로브(관측)`, `선택(관측)` 줄의 글과 send 출력의 `declared` |
-| `--external '<cli>=<모델>'` | 앉은 외부 좌석마다 |
+| `--external '<cli>=<모델>'`, `--split '<cli>=<N>'` | 앉은 외부 좌석마다의 모델, 나눠 보낸 좌석의 부분 수 |
 | `--reason <토큰>` | 외부 0 의 사유(기본 `no-flag`) |
-| `--blockers <수>` | 남은 blocker 의 수. 없으면 `APPROVE` 로 풀지 않은 좌석의 수로 `<n> 이상` |
-| `--unproven '<좌석>'` | 실증 필터를 못 넘은 외부 반대 |
+| `--blockers <수>` | 남은 blocker 의 수. 없으면 `APPROVE` 로 풀지 않은 좌석의 수로 `<n> 이상`. 그 수보다 작게 준 값은 쓰지 않는다 |
+| `--unproven '<반복>=<좌석>'` | 실증 필터를 못 넘은 외부 반대. 그 반복의 반대만 뺀다 |
 | `--not-session '<좌석>'` | 세션 모델이 아닌 내부 좌석 |
 | `--same-issue '<제목>'` | 같은 이슈가 서로 다른 반복 3번 |
 | `--model`, `--strength` | 하위 에이전트 기록이 없어 읽지 못한 백본의 모델과 강도 |
@@ -500,8 +500,7 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 **정상 — 외부 착석:**
 
 ```
-프로브(관측): runtime=claude codex=ask(gpt-5.6-sol|gpt-5.5, fallback=gpt-5.5) gemini=unseated(cli-absent)
-              opencode=adopt(ollama-qwen/qwen3-coder:30b, single-candidate)
+프로브(관측): runtime=claude codex=ask(gpt-5.6-sol|gpt-5.5, fallback=gpt-5.5) gemini=unseated(cli-absent) opencode=adopt(ollama-qwen/qwen3-coder:30b, single-candidate)
 선택(관측): codex → gpt-5.6-sol (사용자 선택)
 좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 2 = codex(gpt-5.6-sol) · opencode(ollama-qwen/qwen3-coder:30b)
             — authorFamily=claude(runtime)

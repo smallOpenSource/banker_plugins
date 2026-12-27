@@ -59,6 +59,16 @@ export function asGiven(text, seat) {
   return said.startsWith("id 가 `") && said.slice(said.indexOf("`", 6)).startsWith(PREAMBLE.slice(PREAMBLE.indexOf("`", 6))) && said.endsWith(LAST_ANSWER);
 }
 
+// The file of another seat that `text` (what a seat was told, or what it opened) names while it does not name this
+// seat's own, or null. Two ids given the wrong way round would file one seat's answer under the other, and the next
+// si-seat.md would hold an answer made with the author's criteria.
+export function otherSeatIn(text, seat) {
+  const names = [...text.matchAll(/(?<![\w-])(?:si-seat(?:-\d+)?|seat-\d+)\.md/g)].map((m) => m[0]);
+  if (names.length) return names.includes(fileOf(seat)) ? null : names[0];
+  const pasted = text.trim().startsWith("id 가 `") && text.includes(LAST_ANSWER);
+  return pasted && text.includes(SI_TASK) !== seat.startsWith("backbone-si#") ? "다른 좌석의 지시 글" : null;
+}
+
 // What short.md opens with when the author wrote the request and the criteria alone.
 export const headOf = (id, adversarial) => `${[PREAMBLE.split("<id>").join(id), ...(adversarial ? [ADVERSARIAL] : [])].join("\n")}\n<review-data id="${id}">\n`;
 

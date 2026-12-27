@@ -38,24 +38,26 @@ export function world(t, name = "rq 좌석-") {
     writeFileSync(join(d, "spec.md"), spec);
     return { d, ...run(["prepare", "--dir", d, "--repo", repo, "--base", "HEAD", "--id", id, ...extra]) };
   };
-  // What Claude Code writes for a sub-agent: each block of a message on a line of its own.
-  const claude = (id, prompt, texts, { type = "Plan", working = false, named = false } = {}) => {
+  // What Claude Code writes for a sub-agent: each block of a message on a line of its own. `asks[i]`: what the author
+  // told it before its text i.
+  const claude = (id, prompt, texts, { type = "Plan", working = false, named = false, asks = [] } = {}) => {
     const folder = join(home, ".claude", "projects", "-p", "s1", "subagents");
     mkdirSync(folder, { recursive: true });
     const said = (n, content) => line({ type: "assistant", effort: "low", message: { id: `${id}-m${n}`, model: "claude-haiku-5-5", role: "assistant", content: [content] } });
     const rows = [line({ type: "user", message: { role: "user", content: prompt } }), said(0, { type: "text", text: "먼저 파일을 읽는다" }), said(0, { type: "tool_use", name: "Read" }),
-      ...texts.flatMap((x, i) => [said(i + 1, { type: "thinking", thinking: "t" }), said(i + 1, { type: "text", text: x })]), ...(working ? [said(99, { type: "tool_use", name: "Read" })] : [])];
+      ...texts.flatMap((x, i) => [...(asks[i] ? [line({ type: "user", message: { role: "user", content: asks[i] } })] : []), said(i + 1, { type: "thinking", thinking: "t" }), said(i + 1, { type: "text", text: x })]), ...(working ? [said(99, { type: "tool_use", name: "Read" })] : [])];
     writeFileSync(join(folder, `agent-${id}.jsonl`), rows.join(""));
     writeFileSync(join(folder, `agent-${id}.meta.json`), JSON.stringify({ agentType: type, modelNotNamed: !named }));
     return id;
   };
-  // What Codex writes for a spawned agent: one rollout, a task_complete for each task it was given.
-  const codex = (thread, parent, path, texts, { working = false } = {}) => {
+  // What Codex writes for a spawned agent: one rollout, a task_complete for each task it was given. `opened[i]`: the
+  // command of its tool call in task i.
+  const codex = (thread, parent, path, texts, { working = false, opened = [] } = {}) => {
     const folder = join(home, ".codex", "sessions", "2026", "12", "27");
     mkdirSync(folder, { recursive: true });
     const event = (type, rest) => line({ type: "event_msg", payload: { type, ...rest } });
     const rows = [line({ type: "session_meta", payload: { id: thread, parent_thread_id: parent, agent_path: path, agent_role: null } }), line({ type: "turn_context", payload: { model: "gpt-6.1-sol", effort: "low" } }),
-      ...texts.flatMap((x, i) => [event("task_started"), event("task_complete", { turn_id: `${thread}-${i}`, last_agent_message: x })]), ...(working ? [event("task_started")] : [])];
+      ...texts.flatMap((x, i) => [event("task_started"), ...(opened[i] ? [line({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: opened[i] } })] : []), event("task_complete", { turn_id: `${thread}-${i}`, last_agent_message: x })]), ...(working ? [event("task_started")] : [])];
     writeFileSync(join(folder, `rollout-2026-12-27T21-22-22-${thread}.jsonl`), rows.join(""));
   };
   return { dir, home, base, repo, run, prepare, claude, codex };

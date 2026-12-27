@@ -10,8 +10,9 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Stop, isFile, runFolder } from "./run-folder.mjs";
-import { VERDICTS_KIND, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
+import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
+import { rows } from "./seat-answers.mjs";
+import { VERDICTS_KIND, answerNotes, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
 
 const FILE = "report.md";
 const PAD = " ".repeat(12);
@@ -38,16 +39,16 @@ function roundsOf(values) {
   });
 }
 
-// What the 정족수 block asks about, counted from the record. `weak`: external seats whose dissent did not pass the
-// evidence filter; `foreign`: seats not on the session's model.
+// What the 정족수 block asks about, counted from the record. `weak`: `<iteration>=<external seat>` of each dissent that
+// did not pass the evidence filter; `foreign`: seats not on the session's model.
 export function tally(values, { weak = [], foreign = [], blockers = 0 } = {}) {
   const rounds = roundsOf(values);
   const last = rounds[rounds.length - 1] || new Map();
   const seats = [...new Set(values.map((v) => v.seat))];
   const lost = seats.filter((s) => rounds.some((r, k) => !r.has(s) && rounds.slice(0, k).some((b) => b.has(s))));
   const twice = seats.filter((s) => rounds.some((r, k) => k > 0 && r.get(s) === "ERROR" && rounds[k - 1].get(s) === "ERROR"));
-  const stands = (s) => rounds.map((r) => r.get(s)).filter((v) => v && v !== "ERROR").pop();
-  const open = seats.filter((s) => !["APPROVE", undefined].includes(stands(s)) && !weak.includes(s));
+  const stands = (s) => rounds.map((r, k) => (weak.includes(`${k + 1}=${s}`) ? null : r.get(s))).filter((v) => v && v !== "ERROR").pop();
+  const open = seats.filter((s) => !["APPROVE", undefined].includes(stands(s)));
   const session = [...last.keys()].filter((s) => inner(s) && !foreign.includes(s));
   const yes = (list) => list.filter((s) => last.get(s) === "APPROVE").length;
   const outer = seats.filter((s) => !inner(s));
@@ -91,13 +92,15 @@ function verdictText(t, { end, why, next }) {
   return [`판정: ${end} — ${why.length ? `${why.join(", ")} — ` : ""}${counts}`, ...next.map((n) => `      다음 행동: ${n}`)];
 }
 
+const pairs = (list = []) => new Map(list.map((e) => [e.slice(0, e.indexOf("=")), e.slice(e.indexOf("=") + 1)]));
+
 function seatText(t, o, reasons) {
-  const models = new Map((o.external || []).map((e) => [e.slice(0, e.indexOf("=")), e.slice(e.indexOf("=") + 1)]));
+  const [models, parts] = [pairs(o.external), pairs(o.split)];
   const si = t.seats.filter((s) => s.startsWith("backbone-si#")).length;
   const head = `좌석(선언): 내부 ${t.seats.filter(inner).length} (출처-독립 ${si} 포함) / 외부 ${t.outer.length}`;
   const family = `— authorFamily=${o.runtime === "codex" ? "gpt" : "claude"}(runtime)`;
   if (!t.outer.length) return [`${head} (사유: ${reasons.join(", ")}) ${family}`];
-  return [`${head} = ${t.outer.map(cliOf).map((c) => `${c}(${models.get(c) || "모델 미상"})`).join(" · ")}`, `${PAD}${family}`];
+  return [`${head} = ${t.outer.map(cliOf).map((c) => `${c}(${models.get(c) || "모델 미상"}${parts.has(c) ? `, 분할 ${parts.get(c)}` : ""})`).join(" · ")}`, `${PAD}${family}`];
 }
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].join(" / ");
@@ -116,14 +119,26 @@ function axes(t, o, kept) {
   return `독립성 축: 컨텍스트 ◐ / 프레이밍 ${why ? `⬜(${why})` : "✅"} / 모델 ${t.outer.length ? "✅" : "⬜"}`;
 }
 
+// The conjunct holds for the tree it was judged on: a file changed after the last `gate` would keep its old 참. The
+// folder comes from the gate's own records (evidence.md), so an old text is refused whatever its iteration number.
+async function sameTree(d, block, ctx) {
+  const was = (/지문 ([0-9a-f]{64})/.exec(block[0]) || [])[1];
+  const file = join(d, "evidence.md");
+  const runs = (isFile(file) ? rows(file) : []).filter((r) => r.kind === "observed" && r.fingerprint === was);
+  const now = runs.length ? (await snapshot(runs[runs.length - 1].cwd, ctx.env)).fingerprint : null;
+  if (!now) throw bad(`gate-block.md 의 지문으로 돌린 기록이 evidence.md 에 없다: ${d}. 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
+  if (now !== was) throw bad(`마지막 gate 뒤에 작업 트리가 바뀌었다(그때 지문 ${was.slice(0, 12)}, 지금 ${now.slice(0, 12)}). 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
+}
+
 // The gate lines: the text the last `gate` wrote, as it is, with the three lines under it, or the no-gate line.
-function gateLines(o, ctx) {
+async function gateLines(o, ctx) {
   if (!o.gates) return { lines: [`게이트: 선언 없음(${o["no-gates"]})`], ok: null };
   const { d } = runFolder(o.gates, ctx, ["ralph-qa-gates", "ralph-qa"]);
   const file = join(d, "gate-block.md");
   if (!isFile(file)) throw bad(`게이트 글이 없다: ${file}. gate-evidence.mjs gate 를 먼저 돌린다`);
   const block = readFileSync(file, "utf8").split("\n").filter(Boolean);
   const ok = block.some((l) => /^\s*연언항 = 참$/.test(l));
+  if (ok) await sameTree(d, block, ctx);
   return { ok, lines: [...block, `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
 }
 
@@ -137,23 +152,39 @@ function checked(o) {
   return reasons;
 }
 
-function noted(kept, t) {
+// A seat a flag names is one on record, of the kind the flag is for: --unproven on an internal seat would lift a blocker.
+function named(o, values) {
+  const at = (seat, iter = null) => values.some((v) => v.seat === seat && (iter === null || (v.iter === iter && ["ITERATE", "REJECT"].includes(v.verdict))));
+  for (const u of o.unproven || []) {
+    const [, k, seat] = /^([1-9]\d{0,2})=(external:.+)$/.exec(u) || [];
+    if (!seat || !at(seat, Number(k))) throw bad(`--unproven 은 '<반복>=<외부 좌석>' 이고, 그 반복에 ITERATE 나 REJECT 를 낸 좌석이다: ${u.slice(0, 80)}`);
+  }
+  for (const s of o["not-session"] || []) if (!inner(s) || !at(s)) throw bad(`--not-session 은 기록에 있는 내부 좌석이다: ${s.slice(0, 80)}`);
+  const seated = new Set(values.filter((v) => !inner(v.seat)).map((v) => cliOf(v.seat)));
+  for (const [c, n] of pairs(o.split)) if (!seated.has(c) || !/^[1-9]\d?$/.test(n)) throw bad(`--split 은 기록에 있는 외부 좌석의 '<cli>=<부분의 수>' 다: ${`${c}=${n}`.slice(0, 80)}`);
+}
+
+function noted(kept, t, o) {
   const own = kept.filter((a) => a.given === false).map((a) => `반복 ${a.iter} ${a.seat}`);
   const saved = kept.filter((a) => a.saved).map((a) => `반복 ${a.iter} ${a.seat}`);
   return [
+    ...answerNotes(kept),
+    o.blockers !== undefined && Number(o.blockers) < t.open.length ? `--blockers ${o.blockers} 가 풀지 않은 좌석의 수(${t.open.length})보다 작아 쓰지 않았다` : null,
     own.length ? `prepare 가 낸 한 줄이 아닌 지시를 받은 좌석: ${own.join(", ")}` : null,
     saved.length ? `답을 저자가 저장한 파일로 받은 좌석(하위 에이전트 기록 없음): ${saved.join(", ")}` : null,
-    t.outer.length === 0 || t.exact || !t.open.some((s) => !inner(s)) ? null : "외부 좌석의 반대가 실증 필터를 못 넘으면 --unproven 으로 준다",
+    t.outer.length === 0 || t.exact || !t.open.some((s) => !inner(s)) ? null : "외부 좌석의 반대가 실증 필터를 못 넘으면 --unproven '<반복>=<좌석>' 으로 준다",
   ].filter(Boolean);
 }
 
-export function report(o, ctx) {
+export async function report(o, ctx) {
   const reasons = checked(o);
   const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
   const rec = dir ? readRecord(dir) : { max: numberOf("max", o.max) ?? 5, values: [], unread: 0 };
   const kept = dir ? readAnswers(dir) : [];
-  const t = tally(rec.values, { weak: o.unproven, foreign: o["not-session"], blockers: numberOf("blockers", o.blockers) ?? 0 });
-  const gate = gateLines(o, ctx);
+  named(o, rec.values);
+  // the limit ends the loop: an iteration past it changes no end word
+  const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: o["not-session"], blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
+  const gate = await gateLines(o, ctx);
   const end = endOf(t, { max: rec.max, gateOk: gate.ok, reasons, again: o["same-issue"] });
   const { seatLines, countLine, problems } = reportLines(rec);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
@@ -162,7 +193,7 @@ export function report(o, ctx) {
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
     backbone(o, kept, ctx.env), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...noted(kept, t)].map((p) => `알림: ${p}`),
+    ...[...problems, ...noted(kept, t, o)].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null }, 0, dir];

@@ -18,8 +18,9 @@
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
  *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
  *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
- *                     --cleaned, --framing-broken, --same-issue '<text>'] [--blockers <n>] [--unproven <seat> ...]
- *                     [--not-session <seat> ...]     the head of the report as finished text, <v>/report.md (seat-report.mjs)
+ *                     --cleaned, --framing-broken, --same-issue '<text>'] [--blockers <n>]
+ *                     [--unproven '<k>=<seat>' ...] [--not-session <seat> ...] [--split <cli>=<n> ...]
+ *                     the head of the report as finished text, <v>/report.md (seat-report.mjs)
  *
  * Out: one JSON object on stdout, the same in <d>/result-<command>.md (a PowerShell 5.1 console may garble it), and
  * `ralph-qa: ` lines on stderr. Exit 0 done, 1 secret-like lines, 2 a usage or internal error, 3 a stop (`stop` in
@@ -74,7 +75,7 @@ const FLAGS = {
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
   verdicts: ["dir", "max", "iter", "seat*", "answer*"],
   report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned",
-    "framing-broken", "same-issue", "blockers", "unproven*", "not-session*"],
+    "framing-broken", "same-issue", "blockers", "unproven*", "not-session*", "split*"],
 };
 const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"], report: ["runtime"] };
 
