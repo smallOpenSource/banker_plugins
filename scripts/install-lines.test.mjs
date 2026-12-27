@@ -352,33 +352,6 @@ test("summary-wiki 는 비밀값이 든 부분만 빼고, 찾은 값을 답에�
   assert.match(check, /\*\*답과 보고에도 적지 않는다\.\*\*/);
 });
 
-test("summary-wiki 의 사실 대조 명령이 다른 페이지에서 온 숫자를 찍음(Windows 는 PowerShell 로)", () => {
-  const lines = read("skills/summary-wiki/SKILL.md").split("\n").filter((l) => l.startsWith("node -e "));
-  assert.equal(lines.length, 1);
-  // PowerShell 5.1 은 인자 속의 큰따옴표를 지우고, 두 셸 모두 작은따옴표에서 글을 끊는다
-  assert.doesNotMatch(lines[0].slice("node -e '".length, lines[0].lastIndexOf("'")), /["']/);
-  const dir = mkdtempSync(join(tmpdir(), "banker-digest-"));
-  const digest = (old) => `# wiki digest\n\n- 페이지: 2\n\n## DB Version\n\`db-version\` / \`.omc/wiki/db-version.md\`\n\n- PostgreSQL 16.2, 11월 8일 교체\n- 백업 14시, 1200건\n\n## DB Version Old\n\`db-version-old\` / \`.omc/wiki/db-version-old.md\`\n\n- PostgreSQL 12.4${old}\n`;
-  const run = (text) => {
-    writeFileSync(join(dir, "docs", "wiki-digest.md"), text);
-    const [cmd, args] = process.platform === "win32" ? ["powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(lines[0], "utf16le").toString("base64")]] : ["sh", ["-c", lines[0]]];
-    const r = spawnSync(cmd, args, { cwd: dir, encoding: "utf8" });
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout.trim().split(/\r?\n/);
-  };
-  try {
-    mkdirSync(join(dir, ".omc", "wiki"), { recursive: true });
-    mkdirSync(join(dir, "docs"));
-    writeFileSync(join(dir, ".omc", "wiki", "db-version.md"), "---\ntitle: DB Version\n---\nPostgreSQL 16.2. 2026-11-08 교체. 백업 14:00, 1,200건\n");
-    writeFileSync(join(dir, ".omc", "wiki", "db-version-old.md"), "---\ntitle: DB Version Old\n---\nPostgreSQL 12.4, [[db-version]]\n");
-    assert.deepEqual(run(digest("")), ["sections=2 to-check=0"]);
-    assert.deepEqual(run(digest(" (2026-11-08 에 16.2 로 교체)")), [".omc/wiki/db-version-old.md 2026 11 8 16.2", "sections=2 to-check=1"]);
-    assert.deepEqual(run("## 출처 없음\n\n- 값 3\n"), ["no source path: section 1 3", "sections=1 to-check=1"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("update-banker 는 묻는 단계를 dry-run 과 실행 사이의 문장으로 두고, 두 명령을 한 블록에 두지 않음", () => {
   const step = section("skills/update-banker/SKILL.md", "### 3. Codex 채널");
   const plan = step.search(/^banker setup --codex --dry-run$/m), ask = step.indexOf("답을 받기 전에는 3을 하지 않는다"), run = step.search(/^banker setup --codex$/m);
@@ -390,5 +363,5 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
   assert.match(section("skills/vertical-pptx/SKILL.md", "## verify-before-claim"), /`TEXT_OVERFLOW` 가 나왔으면 마지막 보고에 넘친 자리와 고친 `rows` 의 앞뒤 값/);
   assert.match(section("skills/setup-lsp/SKILL.md", "### 7-Claude"), /반드시 적는다: [^\n]*`\/reload-plugins`[^\n]*"서버 인식 미확인"/);
   assert.match(read("skills/summary-wiki/SKILL.md"), /^- 나쁜 예: [^\n]*으로 대체/m);
-  assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /`wiki_lint` 를 돌려/);
+  assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /node "<S>\/scripts\/digest-check\.mjs" docs\/wiki-digest\.md --before /);
 });

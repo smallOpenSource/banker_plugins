@@ -989,12 +989,11 @@ try {
   const wikiDocBad = [
     ['append_wiki', [/node "<스킬 폴더>\/wiki\.mjs" wiki_ingest --input-file/, /plugin:oh-my-claudecode:t/, /`log\.md`/, /Created new page "<title>"/, /쓴 경로: OMC MCP/]],
     ['compact-wiki', [/`<S>\/\.\.\/append_wiki\/wiki\.mjs`/, /`<S>\/\.\.\/banker-append_wiki\/wiki\.mjs`/, /plugin:oh-my-claudecode:t/, /`log\.md`/, /쓴 경로: OMC MCP/]],
-    ['summary-wiki', [/`<S>\/\.\.\/append_wiki\/wiki\.mjs`/, /`<S>\/\.\.\/banker-append_wiki\/wiki\.mjs`/, /node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_lint/]],
+    ['summary-wiki', [/append_wiki 의 `wiki\.mjs` 로 돌려/, /`wiki_lint: 세지 못함`[^\n]*wiki_lint`[^\n]*`omx wiki wiki_lint /, /보고에 어느 경로로 대조했는지/]],
     ['obsidizer', [/`<S>\/\.\.\/banker-append_wiki\/wiki\.mjs`/, /node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_lint/, /plugin:oh-my-claudecode:t/]],
     // Codex without omx: the same file with --profile=omx, chosen by a check for omx, reported as the path written.
     ['append_wiki', [/node "<스킬 폴더>\/wiki\.mjs" wiki_ingest --profile=omx --input-file/, /command -v omx/, /`omx_wiki\/log\.md`/, /banker 대체\(`wiki\.mjs --profile=omx`\)/]],
     ['compact-wiki', [/node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_xxx --profile=omx --input-file/, /command -v omx/, /`omx_wiki\/log\.md`/, /banker 대체\(`wiki\.mjs --profile=omx`\)/]],
-    ['summary-wiki', [/node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_lint --profile=omx --json/, /command -v omx/]],
     ['obsidizer', [/node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_lint --profile=omx --json/]],
   ].flatMap(([s, res]) => res.filter((re) => !re.test(wikiDoc(s))).map((re) => `${s}: ${re}`));
   ok(wikiDocBad.length === 0, `wiki fallback: the wiki skills give the path choice (Claude Code and Codex), the sibling paths, the log.md check before a retry and the path in the report (missing: [${wikiDocBad.join(', ')}])`);
@@ -2039,6 +2038,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /판정 칸에는 적용, 조정, 제외 가운데 한 낱말만 쓴다[^\n]*조건[^\n]*"조정"[^\n]*옆 칸에/],
     // the first look printed Codex's answer with no name on it, and two turns said Codex was not on the PC and left it unregistered
     ['skills/setup-mcp/SKILL.md', /for c in claude codex; do if command -v "\$c"[^\n]*echo "\$c=yes"[^\n]*else echo "\$c=no"[^]*foreach \(\$c in 'claude', 'codex'\)[^\n]*"\$c=yes"[^\n]*"\$c=no"[^]*`yes` 로 찍힌 런타임에는 모두 등록한다[^\n]*`no` 로 찍힌 때만[^]*4-field 보고: 변경\(`yes` 인 런타임마다/, /command -v codex >\/dev\/null && codex mcp list/],
+    // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
+    ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`보고에 옮길 줄` 을 보고에 그대로 옮긴다/, /64자\. 파일명에서|^node -e /m],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
