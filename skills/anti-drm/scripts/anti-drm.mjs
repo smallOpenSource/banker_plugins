@@ -63,6 +63,7 @@ import {
   lf,
   LINK_REPLACED,
   noBom,
+  outputOf,
   present,
   refuse,
   stateLines,
@@ -540,7 +541,10 @@ function applySettings(o, flags, skip) {
   const saved = save(o, got.config);
   if (!saved.ok) return { refusal: saved };
   const results = refresh(o, rules, skip);
-  return { rules, lines: [saved.message, ...results.map((r) => r.message)], ok: results.every((r) => r.ok), refreshed: results.length };
+  return {
+    rules, lines: [saved.message, ...results.map((r) => r.message)], ok: results.every((r) => r.ok),
+    refreshed: results.length, reply: results.find((r) => r.reply)?.reply,
+  };
 }
 
 // The rules from the saved settings: { rules, lines, ok } or { refusal }.
@@ -562,13 +566,13 @@ function cmdOn(o, runtime, flags) {
   const result = toggleOn(TOGGLE, runtime, o, () => s.rules);
   const lines = [...s.lines, result.message];
   if (result.ok) lines.push("", "적용할 규칙:", s.rules);
-  return { ok: s.ok && result.ok, message: lines.join("\n") };
+  return { ok: s.ok && result.ok, message: lines.join("\n"), reply: result.reply };
 }
 
 function cmdOff(o, runtime) {
   const result = toggleOff(TOGGLE, runtime, o);
   if (!result.ok || !existsSync(o.configFile)) return result;
-  return done(`${result.message}\n설정은 남겨 두었습니다. 다시 켜면 그대로 씁니다: ${where(o.configFile)}`);
+  return { ...result, message: `${result.message}\n설정은 남겨 두었습니다. 다시 켜면 그대로 씁니다: ${where(o.configFile)}` };
 }
 
 function cmdConfig(o, flags) {
@@ -577,7 +581,7 @@ function cmdConfig(o, flags) {
   const lines = [...s.lines];
   if (s.refreshed === 0) lines.push("켜진 런타임이 없어 규칙은 바꾸지 않았습니다. 켜려면 on 을 실행하세요.");
   else lines.push("", "적용할 규칙:", s.rules);
-  return { ok: s.ok, message: lines.join("\n") };
+  return { ok: s.ok, message: lines.join("\n"), reply: s.reply };
 }
 
 /** `on` for one runtime; flags are --deny, --alt and --tsv as the command line gives them. */
@@ -724,8 +728,8 @@ function main(argv, env = process.env, input = () => readCapped(0, MAX_BYTES)) {
   try {
     const got = settingsOf(args, input);
     if (got.error) return say(`${got.error}\n${USAGE}`, 1);
-    const { ok, message } = run(args.command, runtime, got.flags);
-    return say(message, ok ? 0 : 1);
+    const result = run(args.command, runtime, got.flags);
+    return say(outputOf(result), result.ok ? 0 : 1);
   } catch (e) {
     return say(`예기치 못한 오류로 중단했습니다: ${where(e.message)}\nstatus 로 상태를 확인하세요.`, 2);
   }

@@ -31,6 +31,7 @@ import {
   count,
   hasMarker,
   lf,
+  outputOf,
   stateLines,
   toggleSpec,
   turnOff as toggleOff,
@@ -129,9 +130,9 @@ function main(argv, env = process.env) {
     return 1;
   }
   try {
-    const { ok, message } = command === "status" ? status() : (command === "on" ? turnOn : turnOff)(runtime);
-    process.stdout.write(`${message}\n`);
-    return ok ? 0 : 1;
+    const result = command === "status" ? status() : (command === "on" ? turnOn : turnOff)(runtime);
+    process.stdout.write(`${outputOf(result)}\n`);
+    return result.ok ? 0 : 1;
   } catch (e) {
     process.stdout.write(`예기치 못한 오류로 중단했습니다: ${where(e.message)}\nstatus 로 상태를 확인하세요.\n`);
     return 2;

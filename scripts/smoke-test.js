@@ -1946,6 +1946,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /화면이 안내한 조작\(키, 끌기, 탭\)을 하나씩 따로 해[^\n]*조작별 결과를 보고에 적는다/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
+    ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
+    ['skills/setup-persona-feedback/SKILL.md', /^3\. [^\n]*`list` 의 마지막 줄을 본다\. `물을 수 없는 실행` 이면[^\n]*묻지 않는다[^\n]*\n4\. 그 줄이 없으면 사용자에게 묻는다/m],
+    ...['tone-compact', 'anti-drm'].map((k) => [`skills/${k}/SKILL.md`, /Codex 는 출력 끝의 `마지막 답에 적을 것:` 줄을 따름/]),
+    ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /### 5\) 검증\r?\n쓴 페이지마다 저장된 파일을 읽어/]),
+    ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
   ];
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);
   ok(triageBad.length === 0, `session-rules: the rules added for the skill faults real sessions showed are in the texts (missing: [${triageBad.join(', ')}])`);

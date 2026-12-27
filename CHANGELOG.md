@@ -289,6 +289,12 @@
 - `graceful-pause`(Codex): Windows 에서 스킬 파일의 한국어를 깨진 채 읽으면 다른 언어로 답하던 것. 한국어로 답하라는 줄을 영어로 첫머리에 두었다.
 - `setup-insane-search`: 플러그인이 쓸 수 없는 Python 인데도 설치가 끝났다고만 보고하던 것. 이제 `python3` 의 판과 필요한 모듈을 확인하고, 안 되면 까닭과 할 일을 알린다. `curl_cffi` 0.15 이상은 Python 3.10 이상에만 설치되어 macOS 기본 Python 3.9.6 으로는 페이지를 읽지 못한다.
 - `setup-playwright`, `ultra-ui-qa`, `play-qa`: macOS 와 Windows 에서 이미 깔린 Chromium 을 찾지 못해 다시 받던 것. 이제 `PLAYWRIGHT_BROWSERS_PATH` 와 OS 마다 다른 기본 폴더를 세 OS 에서 같은 명령으로 보고, 이미 뜨면 설치하지 않는다.
+- `ultra-chain`: 묻지 않고 정하는 보수적 가정이 사용자가 요청한 기능까지 좁혀, 받지 않는 입력이 오류 없이 다른 값으로 저장될 수 있던 것. 이제 요청한 기능과 입력의 꼴은 가정으로 좁히지 않고, 받지 않는 입력은 오류로 거부하게 한다.
+- `setup-persona-feedback`: 답할 사람이 없는 실행(`codex exec`, `claude -p`)에서 기본 국가를 묻고 저장하지 않은 채 끝나던 것. 이제 `list` 가 그런 실행인지 보고, 묻지 말고 `Korea` 로 저장하라고 마지막 줄에 알린다. 대화 세션에서는 그대로 묻는다.
+- `anti-drm`, `tone-compact`: Codex 가 바뀐 `AGENTS.md` 를 턴 중간에 다시 읽어, 켜거나 껐다는 결과 대신 그 지침에 답하던 것. 이제 스크립트 출력이 마지막 답에 적을 것으로 끝난다.
+- `append_wiki`, `compact-wiki`: Windows 의 Codex 에서 본문의 백틱과 `$` 를 PowerShell 이 풀어 위키 글이 깨진 채 저장되던 것. 예시를 작은따옴표 here-string 으로 바꿨다. `append_wiki` 는 저장한 페이지를 읽어 본문이 그대로인지 확인한다.
+- `progress-mon`: 기록 명령의 예시가 글을 큰따옴표에 넣어, 글 속의 백틱과 `$` 를 셸이 풀 수 있던 것. 작은따옴표로 바꿨다.
+- `tone-compact`: 둘 이상을 견주는 물음에 표가 아니라 목록으로 답하던 것. 규칙의 예시를 바꾸고 견주는 답의 표 예시를 더했다. 이미 켠 사용자는 `on` 을 한 번 더 실행해야 새 규칙으로 바뀐다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

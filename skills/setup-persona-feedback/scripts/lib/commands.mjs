@@ -15,6 +15,7 @@ import { getEdition, isCommit, isNonWorker, isObject, isOrigin, licenseUrlOf, lo
 import { canonicalJson, checkRule, isPartial, readRules, ruleSha256, shortageText, uuidListSha256, withDefaults } from './sampler.mjs';
 import { nameOf, openSource, usesNetwork } from './source.mjs';
 import { FILE_LIMIT, megabytes } from './source-network.mjs';
+import { isUnattended } from './unattended.mjs';
 import { vendorIntact } from './vendor-hash.mjs';
 
 const ENTRY = fileURLToPath(new URL('../persona-source.mjs', import.meta.url));
@@ -181,6 +182,13 @@ function bundleText({ kind, id, country, split, people, totalRows, sha, rules })
   return `${kind === 'attached' ? '동봉' : '등록한'} 묶음 ${id}: ${country} ${split}, ${people.length}명(전체 ${totalRows}행), 커밋 ${sha.slice(0, 7)}, ${rules.length ? `규칙 묶음(${rules.map(ruleText).join('; ')})` : '국가 묶음'}`;
 }
 
+// The last line of `list` while no default is saved, so that whoever is about to ask has read it. It says nothing when a
+// person may be there: the skill asks then.
+const NOBODY = new Map([
+  [true, '물을 수 없는 실행: 답할 사람이 없으니 묻지 않음. 정한 국가가 없으면 use Korea --default 를 실행'],
+  [null, '물을 수 있는 실행인지 모름: 정한 국가가 없으면 한 번만 묻고, 답 없이 턴을 끝내게 되면 use Korea --default 를 실행'],
+]);
+
 function list(ctx) {
   const source = readSource(ctx);
   for (const [country, e] of Object.entries(ctx.registry.editions)) {
@@ -190,6 +198,8 @@ function list(ctx) {
     for (const c of [...e.notices, ...e.caveats]) ctx.out(`  - ${c}`);
   }
   checkBundles(ctx, (_, line) => ctx.out(line));
+  const nobody = source.defaultCountry ? null : NOBODY.get(isUnattended(ctx.env));
+  if (nobody) ctx.out(nobody);
   return 0;
 }
 
