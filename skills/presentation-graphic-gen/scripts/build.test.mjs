@@ -11,7 +11,7 @@ import { after, test } from 'node:test';
 import { SAMPLE, SKILL, deckData, directionWarnings, lintScene, loadScenes, parseArgs, parseScript, readText, repeatWarnings, syllables, timeBudget } from './build.mjs';
 import { check } from './check.mjs';
 import { codepointsOf, embedFonts } from './fonts.mjs';
-import { doneReport } from './make.mjs';
+import { answerText, doneReport } from './make.mjs';
 import { comCheck, summaryLine, verify } from './pptx.mjs';
 import { ORIGINALS, PACKED, VendorError, VENDOR, vendorBytes, verifyVendor } from './vendor.mjs';
 import { pwshEnv } from '../../../scripts/test-fixtures/pwsh-env.mjs';
@@ -449,6 +449,23 @@ test('reports: a SKIP is never ALL PASS (verify summary and the make done block)
   assert.match(done, /^== done: PASS with SKIP\n/);
   assert.match(done, /^skipped {6}continuity \(video deck\)$/m);
   assert.equal(doneReport({ review: '/r.html', skipped: '' }), '== done\nreview       /r.html\n');
+});
+
+test('the text for the report: time against the target per section and in total, gate counts, skipped gates, files', () => {
+  const review = join(TMP, 'answer.html');
+  writeFileSync(review, 'x'.repeat(1572864));
+  const gate = (name, skipped = false) => ({ gate: name, ok: true, skipped });
+  const row = (n, name, sec, target) => ({ n, name, sec, target });
+  const r = { review, budget: { rows: [row(1, '문제', 12.4, 20), row(2, '바꾼|것', 26.4, 25), row(3, '끝', 59.7, 60)], total: { sec: 98.5, target: 105 } },
+    gates: [{ deck: 'HTML', results: [gate('keys'), gate('text-size')] }, { deck: '편집 PPTX', results: [gate('zip'), gate('anim-powerpoint', true)] }] };
+  assert.equal(answerText(r), ['== 보고에 그대로 옮길 글', '발표 시간(말의 음절 수로 어림): 1:39. 목표 1:45, 목표보다 0:06 짧음', '',
+    '| 섹션 | 어림 | 목표 | 차이 |', '| --- | --- | --- | --- |', '| 1. 문제 | 0:12 | 0:20 | 목표보다 0:08 짧음 |',
+    '| 2. 바꾼/것 | 0:26 | 0:25 | 목표보다 0:01 긺 |', '| 3. 끝 | 1:00 | 1:00 | 목표와 같음 |', '',
+    '게이트: PASS with SKIP. 통과 HTML 2개, 편집 PPTX 1개', '건너뛴 게이트(확인 못 함): anim-powerpoint(편집 PPTX)', '',
+    '만든 파일:', `- 검토용 HTML: ${review} (1.5MB)`, ''].join('\n'));
+  r.budget.rows[2].target = 0;
+  r.gates.pop();
+  assert.match(answerText(r), /^발표 시간\(말의 음절 수로 어림\): 1:39\. 목표 시간이 없는 섹션이 있어 합계는 목표와 견주지 않음$[^]*^\| 3\. 끝 \| 1:00 \| 없음 \| 견주지 않음 \|$[^]*^게이트: ALL PASS\. 통과 HTML 2개\n건너뛴 게이트\(확인 못 함\): 없음$/m);
 });
 
 // format 4 / 12 cmap lookup

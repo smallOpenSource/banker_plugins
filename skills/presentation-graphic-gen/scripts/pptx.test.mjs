@@ -155,6 +155,8 @@ describe('PowerPoint pipeline in a browser', { skip: SKIP }, () => {
     assert.match(v.stdout, /^PASS with SKIP \(anim-powerpoint\) \(11 pass, 1 skip, 0 fail\) .*mini-edit-/m);
     assert.doesNotMatch(v.stdout, /ALL PASS/);
     assert.match(made.stdout, /^== done: PASS with SKIP\n[\s\S]*^skipped {6}.*anim-powerpoint \(editable deck\)/m);
+    // the finished text for the report is the last thing printed
+    assert.match(made.stdout, /^== 보고에 그대로 옮길 글\n발표 시간[^\n]*\n\n\| 섹션 \|[^]*^게이트: PASS with SKIP\. 통과 HTML \d+개, 영상 PPTX \d+개, 편집 PPTX 11개\n건너뛴 게이트\(확인 못 함\): .*anim-powerpoint\(편집 PPTX\)\n\n만든 파일:\n(?:- [^\n]+ \(\d+\.\dMB\)\n){5}$/m);
   });
 
   // the editable deck with one change in slide 1's timing, verified against the page

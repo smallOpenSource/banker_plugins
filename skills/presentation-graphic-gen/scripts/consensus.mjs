@@ -347,7 +347,7 @@ function applyStep(decisions, root, dryRun) {
   const accepted = decisions.filter((d) => d.decision === 'accepted')
     .map((d) => ({ file: d.file, from: d.from, to: d.to_final, kind: d.kind.join('|'), reason: `round decision ${d.id}` }));
   const r = applyFixes(accepted, { root, dryRun });
-  return { accepted, applied: r.applied.length, skipped: r.skipped.map((s) => ({ from: s.item.from, reason: s.reason })), lines: r.lines };
+  return { accepted, applied: r.applied.length, skipped: r.skipped.map((s) => ({ file: s.item.file, from: s.item.from, reason: s.reason })), lines: r.lines };
 }
 
 // Accepted candidates the session takes out before applying (a consensus on a wrong fact): decision excluded.
@@ -360,9 +360,11 @@ function exclude(decisions, ids) {
   }
 }
 
+// An accepted edit that went into the text (a record of an older version names no file with a skipped edit).
+const wentIn = (d, skipped) => d.decision === 'accepted' && !skipped.some((s) => s.from === d.from && (!s.file || s.file === d.file));
+
 function nextDecided(decided, decisions, round, skipped) {
-  const skippedFrom = new Set(skipped.map((s) => s.from));
-  const fresh = decisions.filter((d) => (d.decision === 'accepted' && !skippedFrom.has(d.from)) || d.decision === 'rejected' || d.decision === 'excluded')
+  const fresh = decisions.filter((d) => wentIn(d, skipped) || d.decision === 'rejected' || d.decision === 'excluded')
     .map((d) => ({ round, file: d.file, from: d.from, to: d.decision === 'accepted' ? d.to_final : d.to[0], decision: d.decision }));
   return [...decided, ...fresh];
 }
@@ -422,7 +424,16 @@ export function runInit({ from, dir }) {
 const row = (cells) => `| ${cells.map((c) => String(c).replaceAll('|', '/')).join(' | ')} |`;
 const table = (head, rows) => [row(head), row(head.map(() => '---')), ...rows.map(row)];
 
-/** report: the seat table and the round table of every tallied round, in Korean, for the report to the user as they are. */
+/** The count of applied edits and each edit before and after, one numbered item each: a session wrote six for seven. */
+function appliedLines(rounds) {
+  const flat = (t) => String(t).replace(/\s*\r?\n\s*/g, ' ');
+  const edits = rounds.filter((r) => r.applied !== null).flatMap((r) => r.candidates.filter((c) => wentIn(c, r.skipped)).map((c) => ({ ...c, round: r.round })));
+  return [`적용한 수정: ${edits.length}곳`,
+    ...edits.flatMap((c, i) => [`${i + 1}. ${c.round}회차, ${c.file}`, `   - 앞: ${flat(c.from)}`, `   - 뒤: ${flat(c.to_final)}`])];
+}
+
+/** report: the seat table, the round table and the applied edits of every tallied round, in Korean, for the report to
+ * the user as they are. */
 export function runReport(workDir) {
   const names = readdirSync(workDir).filter((n) => /^round-\d{1,3}$/.test(n)).sort((a, b) => roundOf(a) - roundOf(b));
   const rounds = names.filter((n) => existsSync(join(workDir, n, 'round.json'))).map((n) => readJson(join(workDir, n, 'round.json')));
@@ -437,7 +448,7 @@ export function runReport(workDir) {
   const open = names.filter((n) => !existsSync(join(workDir, n, 'round.json')));
   return [...table(['회차', '좌석', '역할', '모델', '노력', '밝힌 모델', '셈'], seats), '',
     ...table(['회차', '제안', '버림', '버림 가운데 보호 글', '후보', '채택', '기각', '보류', '사실 오류로 뺌', 'SKIP', '새 합의'], counts),
-    ...(open.length ? ['', `집계하지 않은 회차: ${open.join(', ')}`] : [])];
+    ...(open.length ? ['', `집계하지 않은 회차: ${open.join(', ')}`] : []), '', ...appliedLines(rounds)];
 }
 
 // ---------- CLI ----------
