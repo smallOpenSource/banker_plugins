@@ -72,6 +72,17 @@ test('the page begins with what has no preview and shows every part of an item',
   assert.match(cardOf(html, 8), /권고: 현재 화면 유지/);
 });
 
+test('a preview that nobody made and one that a limit stopped have reasons of their own, in the proposal and at checkpoint 2', async (t) => {
+  for (const [reason, words, other] of [['unwritten', '변경 묶음을 쓰지 않음', '시간이나 장수 상한'], ['limit', '시간이나 장수 상한', '변경 묶음을 쓰지 않음']]) {
+    const dir = await built(t, (files) => { files['previews.json'].entries.find((e) => e.items[0] === item(5) && e.status === 'missing').missingReason = reason; }), html = draftOf(dir);
+    assert.ok(html.includes(`S01-5</a> 개선 5: ${words}</li>`), reason);
+    assert.ok(cardOf(html, 5).includes(`시안 없음: ${words}`), reason);
+    const { out } = await ok(pf(dir, 'checkpoint', 'open', '2'));
+    assert.ok(out.includes(`시안 없음 1건\n  S01-5 개선 5(${words})`), out);
+    assert.ok(!html.includes(other) && !out.includes(other), reason);
+  }
+});
+
 test('states that were not played together, open conflicts and omitted combined previews are listed first', async (t) => {
   const dir = await built(t, (files) => {
     const p = files['previews.json'];
