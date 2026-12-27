@@ -7,6 +7,7 @@
 //   codex exec 0.179.0 은 rm -f, rm -rf 가 든 명령을 권한이 full 이어도 통째로 거절한다. 정리를 본일과 한 블록에 묶으면 본일도 안 된다. Windows 의 Remove-Item -Force 도 같다.
 //   hyperframes init 은 현재 폴더에 my-video/ 를 만든다. 스킬셋은 skills update 만으로 깔리고, git 이 없으면 깔리지 않는다. doctor 는 스킬셋이 없어도 통과한다.
 //   npm i -g 로 깐 모듈은 이름만 준 require 가 찾지 못한다(Node 가 전역 폴더를 보지 않음).
+//   Homebrew 는 Intel Mac 의 묶음을 더 만들지 않는다. brew install graphviz 는 64개를 거의 다 소스부터 빌드해 40분을 넘겼다.
 // 실제 세션에서 결과를 틀리게 만든 스킬 글도 끝에서 함께 본다(2026-12-27): 돌릴 수 있는 명령은 돌리고, 나머지는 꼭 있어야 할 말만 찾는다.
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
@@ -214,6 +215,69 @@ test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
   assert.match(section(make, "## 흐름"), /^1\. \*\*계획\*\* - `\/hyperframes` 스킬/m);
   assert.match(section(make, "## 흐름"), /승인 전에는 build 로 가지 않는다[\s\S]*모든 장면의 승인이 있어야 렌더로 간다[\s\S]*명시적 렌더 승인 이후에만/);
   assert.match(read(make), /계정이나 키를 쓰는 기능은 부르지 않는다/);
+});
+
+// 스킬에서 mac 이 brew 로 까는 줄. 묶음이 없으면(Intel Mac) 소스부터 빌드하므로 먼저 --dry-run 의 예고를 본다
+const BREW = [["docs-setup", "graphviz"], ["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg"], ["3d-intro-setup", "ffmpeg"], ["setup-java", "openjdk@21"], ["setup-tmux", "tmux"], ["setup-python", "python@3.11"]];
+const brewLine = (skill, name) => read(`skills/${skill}/SKILL.md`).match(/brew install --dry-run [^\n`]*/g)?.find((l) => l.endsWith(`|| brew install ${name}`)) || "";
+
+test("brew 로 까는 줄은 묶음이 있으면 바로 깔고, 소스 빌드가 예고되면 목록만 찍고 깔지 않음", { skip: process.platform === "win32" && "macOS 의 bash 블록" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "banker-brew-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const log = join(dir, "log");
+  const run = (line, dryRun, path = `${dir}:/usr/bin:/bin`) => {
+    writeFileSync(log, "");
+    writeFileSync(join(dir, "brew"), `#!/bin/sh\nif [ "$2" = --dry-run ]; then ${dryRun}; fi\necho "$*" >> "${log}"\n`);
+    chmodSync(join(dir, "brew"), 0o755);
+    // --norc: Node 가 준 stdin 은 소켓이라, bash 가 원격 접속으로 보고 ~/.bashrc 를 읽음(느리고 PATH 가 바뀜)
+    const r = spawnSync("/bin/bash", ["--norc", "-c", line], { encoding: "utf8", env: { PATH: path } });
+    return { ...r, ran: readFileSync(log, "utf8") };
+  };
+  // Homebrew 7.0.22 의 출력(2026-12-28 Intel Mac 실측). Tier 3 안내의 "may build from source." 는 묶음이 있어도 나온다
+  const tier3 = "echo 'Existing bottles may still work, but updated formulae may build from source.' >&2";
+  for (const [skill, name] of BREW) {
+    const line = brewLine(skill, name);
+    assert.ok(line, `${skill}: ${name}`);
+    const poured = run(line, `${tier3}; echo '==> Would install 1 formula:'; exit 0`);
+    assert.equal(poured.ran, `install ${name}\n`, line);
+    const built = run(line, `${tier3}; echo '==> 2 homebrew/core formulae that would build from source'; echo ${name}; echo cmake; exit 0`);
+    assert.equal(built.ran, "", line);
+    assert.match(built.stdout, new RegExp(`would build from source\\n${name}\\ncmake\\n$`));
+    // 예고가 실패하면(오프라인, Xcode 없음) 설치를 불러 그 오류를 그대로 보임
+    assert.equal(run(line, "echo 'Error: An unsatisfied requirement failed this build.' >&2; exit 1").ran, `install ${name}\n`);
+    const none = run(line, "exit 0", "/usr/bin:/bin");
+    assert.deepEqual([none.status, none.ran], [127, ""]);
+    assert.match(none.stderr, /brew/);
+  }
+});
+
+test("예고를 보지 않는 brew install 이 없고, 묶음이 없을 때의 길이 적혀 있음", () => {
+  // CI 의 mac 러너는 Apple 칩이라 뺀다. git 은 Homebrew 가 요구하는 Command Line Tools 에 이미 있다. Apple 칩 줄과, Intel 의 길을 같은 줄에 적은 것은 뺀다
+  const bare = linesWith(/brew install (?!--)[a-z]/).filter(({ file, text }) => !file.startsWith(".github/") && !/apple|Intel (?:Mac )?은/i.test(text)
+    && [...text.matchAll(/brew install ([a-z][\w@.-]*)/g)].some(([, name]) => name !== "git" && !read(file).includes(`brew install --dry-run ${name} 2>&1 | grep`)));
+  assert.deepEqual(bare.map(({ file, text }) => `${file}: ${text.trim().slice(0, 80)}`), []);
+  for (const [skill, way] of [["docs-setup", /Smetana 로 쓴다/], ["motion-graphic-setup", /`setup-node` 로 위임한다[\s\S]*아래 폴백\(`ffmpeg-static`\)을 쓴다/], ["3d-intro-setup", /아래 `ffmpeg-static` 을 쓴다/], ["setup-java", /^brew install --cask temurin@21 && export JAVA_HOME=/m], ["setup-tmux", /물을 수 없으면 깔지 않고/], ["setup-python", /의 uv 블록으로 깐다/]]) {
+    assert.match(read(`skills/${skill}/SKILL.md`), way, skill);
+  }
+});
+
+test("docs-setup 의 plantuml 래퍼는 dot 이 없을 때만 Smetana 로 그리게 함", { skip: process.platform === "win32" && "bash 래퍼" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "banker-plantuml-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const body = readFileSync(join(ROOT, "skills/docs-setup/SKILL.md"), "utf8").match(/cat > ~\/bin\/plantuml <<'EOF'\n([\s\S]*?)\nEOF\n/)[1];
+  // 이 PC 에 깔린 dot 이 결과를 바꾸지 않게 정해 둔 자리는 임시 폴더로 돌림
+  const wrapper = body.replace(/ \/(?:opt|usr)\/\S*\/dot\b/g, (m) => ` ${dir}${m.trim()}`);
+  assert.equal(wrapper.split(dir).length, 5);
+  const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, `#!/bin/bash\n${text}\n`); chmodSync(path, 0o755); };
+  put(join(dir, "bin/java"), 'printf "%s|" "$@"');
+  const run = (env = {}) => spawnSync("/bin/bash", ["--norc", "-c", wrapper, "plantuml", "-tpng", "a b.puml"], { encoding: "utf8", env: { HOME: "/h", PATH: join(dir, "bin"), ...env } }).stdout;
+  const plain = "-jar|/h/bin/plantuml.jar|-tpng|a b.puml|";
+  assert.equal(run(), "-jar|/h/bin/plantuml.jar|-Playout=smetana|-tpng|a b.puml|");
+  put(join(dir, "own/dot"), "");
+  assert.equal(run({ GRAPHVIZ_DOT: join(dir, "own/dot") }), plain);
+  assert.equal(run({ PATH: `${join(dir, "bin")}:${join(dir, "own")}` }), plain);
+  put(join(dir, "opt/homebrew/bin/dot"), "");
+  assert.equal(run(), plain);
 });
 
 test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 설정에 NODE_PATH 를 넣게 하지 않음", () => {

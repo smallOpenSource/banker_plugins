@@ -407,6 +407,9 @@
 - `setup-playwright`: 떠 있지 않은 Xvfb 를 떠 있다고 보고하던 것. 확인 명령이 자기 명령 줄에 든 글을 Xvfb 로 보았다. 이제 프로세스 이름으로 찾는다.
 - `all-in-one`, `ultra-init`, `ultra-chain`: 작은 작업의 계획이 합의에 이르지 못하고 멈추던 것. 검토자가 요청에 없는 규칙으로 막고, 그때마다 계획에 그 규칙을 더해 다음 회차의 지적이 늘었다. 이제 `ralph-qa` 와 같은 막음 기준을 검토자에게 넘긴다: 요청이나 수용 기준을 어긴 것, 데이터 손실, 보안, 크래시, 확인할 수 없는 기준, 모순은 막고, 요청에 없는 기능과 취향은 참고로 적는다. 저자는 요청에 없는 동작을 더하지 않는다. 고친 계획은 5회까지 다시 검토받고, 멈출 때는 한도가 아니라 실제로 돌린 회차 수를 적는다. Codex 의 대체 계획 절차도 같다.
 - `ultra-interview`, `ultra-chain`, `rfp-author`: 전문가 작업 방식을 조사하는 `lfm` 을 부르지 않고도 "전문가 작업 방식 조사 못 함" 한 줄로 지나가던 것. 이제 웹이 열리면 `lfm` 의 결과나, `lfm` 이 실제로 연 주소와 저마다의 결과가 있어야 한다. `interview.mjs` 는 질문과 마지막 글을 내지 않고 `lfm` 을 부르는 방법을 알리고, `ultra-chain` 의 장부는 조사 단계의 끝을 받지 않는다. 웹이 막혔거나 `--no-research` 면 전처럼 지나간다.
+- `docs-setup`: Homebrew 가 묶음(bottle)을 더 만들지 않는 Intel Mac 에서 `brew install graphviz` 가 python, llvm, rust 까지 소스부터 빌드해, 40분이 지나도 끝나지 않고 보고도 남지 않던 것. 이제 먼저 `brew install --dry-run` 의 예고를 보고, 소스 빌드가 있으면 깔지 않는다. dot 이 없으면 `~/bin/plantuml` 이 PlantUML 에 든 Smetana 로 그린다. 묶음이 있는 Mac 에서는 전처럼 바로 깐다.
+- `arch-diagram`: dot 이 없을 때 `-Playout=smetana` 로 그리는 방법을 적었다.
+- `motion-graphic-setup`, `3d-intro-setup`, `setup-java`, `setup-python`, `setup-tmux`: 같은 까닭으로 Intel Mac 에서 긴 소스 빌드를 시작하던 것. 이제 예고를 먼저 보고, 빌드가 필요하면 다른 길로 간다. Node 는 `setup-node`, ffmpeg 는 `ffmpeg-static`, Java 21 은 Temurin pkg, Python 3.11 은 uv 다. tmux 는 다른 길이 없어, 약 15분 걸리는 빌드면 사용자에게 묻는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

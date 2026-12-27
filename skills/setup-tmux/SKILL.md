@@ -81,8 +81,10 @@ Ubuntu 22.04(3.2a)·24.04(3.4)·Debian 12(3.3a) 모두 OMX 요구 버전을 충�
 
 ### macOS
 ```bash
-brew install tmux
+brew install --dry-run tmux 2>&1 | grep -A 99 'would build from source' || brew install tmux
 ```
+- `would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 아직 깔지 않은 것이다. 목록에 `cmake` 와 `openssl` 이 없으면 1~2분이라 `brew install tmux` 로 깐다.
+- 있으면 약 15분(4코어 실측) 걸린다고 알리고 사용자가 고르게 한다. 고르면 백그라운드로 돌리고, 끝나기 전에 답을 마치게 되면 어디까지 됐는지 적는다. 물을 수 없으면 깔지 않고, 까닭과 `brew install tmux` 를 보고에 적는다.
 
 ### Windows - psmux
 Windows 에는 tmux 가 없어 호환 레이어인 psmux 를 쓴다.

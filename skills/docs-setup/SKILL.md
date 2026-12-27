@@ -82,13 +82,21 @@ mkdir -p ~/bin
   https://github.com/plantuml/plantuml/releases/latest/download/plantuml.jar && mv ~/bin/plantuml.jar.part ~/bin/plantuml.jar; }
 cat > ~/bin/plantuml <<'EOF'
 #!/bin/bash
-exec java -jar "$HOME/bin/plantuml.jar" "$@"
+for d in "$GRAPHVIZ_DOT" "$(command -v dot)" /opt/homebrew/bin/dot /opt/local/bin/dot /usr/local/bin/dot /usr/bin/dot; do
+  [ -x "$d" ] && exec java -jar "$HOME/bin/plantuml.jar" "$@"
+done
+exec java -jar "$HOME/bin/plantuml.jar" -Playout=smetana "$@"   # dot 이 없으면 jar 에 든 Smetana 로 배치
 EOF
 chmod +x ~/bin/plantuml
 grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
 ```
 - 완성본만 `plantuml.jar` 이름을 얻는다. 받다가 끊겨 조각이 남았으면 따로 지운다: `rm -f ~/bin/plantuml.jar.part`. 위 블록에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
-- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac) / Windows 는 아래 블록. 없으면 시퀀스와 activity(`start`, `stop` 문법)만 그려짐(1.2026.6 실측). 컴포넌트류는 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
+- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / mac 과 Windows 는 아래 블록. 없으면 위 래퍼가 `-Playout=smetana` 로 그림(받을 것 없음. component, class, state, usecase 1.2026.6 실측). jar 를 이 옵션 없이 직접 부르면 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
+```bash
+# mac: 소스부터 빌드해야 하면 그 목록만 찍고 깔지 않음
+brew install --dry-run graphviz 2>&1 | grep -A 99 'would build from source' || brew install graphviz
+```
+- 목록이 찍히면(Homebrew 가 묶음을 만들지 않는 Intel Mac) graphviz 를 깔지 않고 Smetana 로 쓴다. 빌드는 40분을 넘겨도 끝나지 않았다(실측). "dot 을 깔지 않음, 그림은 Smetana 로 나옴, dot 이 꼭 필요하면 직접 `brew install graphviz`(소스 빌드, 한 시간 넘을 수 있음)" 로 보고한다.
 - Windows 의 Graphviz 설치기는 PATH 를 바꾸지 않는다(16.1.0 실측). 설치한 뒤 사용자 PATH 에 더한다:
 ```powershell
 winget install --id Graphviz.Graphviz -e
@@ -107,7 +115,7 @@ winget install --id Graphviz.Graphviz -e
   [Environment]::SetEnvironmentVariable('BANKER_NONE', $null, 'User')   # 없는 변수를 지워, 떠 있는 탐색기가 PATH 를 다시 읽게 함
 }
 ```
-- java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk` / 관리자 요청.
+- java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk`(Intel Mac 은 `brew install --cask temurin`) / 관리자 요청.
 
 ## 4. 소비 스킬 연결
 - **arch-diagram**: `build_pptx_template.py` 를 위 `$PY`(python-pptx)로 실행. PlantUML 은 `~/bin/plantuml`.
@@ -118,7 +126,7 @@ winget install --id Graphviz.Graphviz -e
 ```bash
 (cd ~ && "$PY" -c "import pptx, fitz; print('pptx', pptx.__version__, '| pymupdf OK')")
 { ~/bin/plantuml -version || java -jar ~/bin/plantuml.jar -version; } 2>/dev/null | head -1   # 아무것도 안 나오면 둘 다 실패
-command -v dot >/dev/null && dot -V 2>&1 | head -1 || echo "graphviz(dot) 없음(시퀀스와 activity 만 됨, 컴포넌트류는 오류 글만 든 그림)"
+command -v dot >/dev/null && dot -V 2>&1 | head -1 || echo "graphviz(dot) 없음(~/bin/plantuml 은 Smetana 로 그림)"
 ```
 Windows 는 새 터미널에서도 되는지 따로 본다:
 ```powershell
@@ -137,7 +145,7 @@ Windows 는 새 터미널에서도 되는지 따로 본다:
 ## 함정
 - **system pip 빌드 벽**: RHEL8 등에서 Pillow sdist 빌드 실패 → 최신 pip + venv 로 **wheel** 설치가 안전. 안 되면 dnf dev 헤더 or conda(정직 보고).
 - **python 경로 혼선**: 설치 python 과 소비 스킬 python 이 다르면 `ModuleNotFoundError` → 선택한 `$PY` 명시·재사용.
-- **plantuml java/dot 의존**: java 없으면 렌더 불가, dot 없으면 컴포넌트류는 종료 0 인데 오류 글만 든 그림이 나옴(시퀀스와 activity 는 됨) → 정직 안내. 종료 코드로 판정하지 않음.
+- **plantuml java/dot 의존**: java 없으면 렌더 불가, dot 없이 jar 를 직접 부르면 컴포넌트류는 종료 0 인데 오류 글만 든 그림이 나옴(래퍼나 `-Playout=smetana` 로 부르면 됨) → 정직 안내. 종료 코드로 판정하지 않음.
 - **PATH 미적용**: `~/.bashrc` 는 새 셸에만 → 현재 셸엔 `source ~/.bashrc` 또는 절대경로.
 
 ARGUMENTS: [--python <path>] [--ask] (없으면 자동 감지 — 전용 venv 우선)
