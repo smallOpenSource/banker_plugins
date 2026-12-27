@@ -1909,6 +1909,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n\n가정\n[^]{0,80}\n\n전문가 작업 방식\n[^]{0,80}\n\n셈\n전체 항목 [^]*^- \*\*사용자가 "이대로 마무리해 줘" 라고 한 뒤의 마지막 글도 이 틀이다\.\*\*/m],
     ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sL`/, /검색 수단이 런타임에 없으면/],
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
+    ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
+    ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
     ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
