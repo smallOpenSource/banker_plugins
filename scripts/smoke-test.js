@@ -1995,6 +1995,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
+    // A session went on to the build with a plan it had revised after the Critic's third ITERATE, and its table named the file once above ":42-64" cells.
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
+      [f, /\*\*합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다\.\*\* `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
+      [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
+      [f, /^## 완료 보고\n[^]*^ {2}\| 항목 \| 상태 \| 근거 \|\n {2}\|---\|---\|---\|\n {2}\|[^\n]*`src\/[^`\n]*\.tsx:\d+-\d+`, `src\/[^`\n]*\.ts:\d+` \|$/m],
+    ]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 아래 틀로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
