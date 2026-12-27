@@ -100,7 +100,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    6. 고침: 세션이 직접 고친다. 관련 없는 변경을 지키고, 실패한 실험 수정은 되돌린다.
    7. 정리: 하네스, 자료, 로그, 띄운 프로세스를 `<d>` 안에서 지우고 작업 트리를 다시 찍는다.
    8. 다음 순환으로. 같은 실패의 서명이 서로 다른 순환에서 3번이면 `status` 의 `sameFailure` 가 실패한다.
-4. 흔들림: 직전에 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다).
+4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `todo` 가 재실행만 남았다고 하면 그 `--iter` 로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다.
 5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 출력의 `line` 을 마지막 답의 첫 줄에 글자 그대로 쓴다. 거부되면 그 종료 줄을 쓰지 않는다.
 6. 보고: `node '<R>/uqa-run.mjs' report --dir '<d>'` 의 뼈대를 채워 마지막 답에 싣는다. 다음 단계가 실행 폴더를 지우므로 답에 없으면 사용자가 볼 수 없다. 줄이더라도 `실행한 명령(관측)` 과 `신고(판정에 쓰지 않음)` 는 머리글째 남긴다. 실행기 없이 손으로 돌린 명령(정리 뒤의 시험 등)은 신고 절에만 적는다.
 7. 정리: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 출력의 `outside`(실행 폴더 밖 경로)는 지우지 않고 보고에 적는다.
@@ -122,7 +122,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 | 확인 | 실패 조건 |
 |---|---|
 | `sameFailure` | 같은 실패 서명이 서로 다른 순환 3번 |
-| `maxCycles` | 기록이 5번째 순환을 넘음 |
+| `maxCycles` | 5번째 순환을 넘음(`spent`). 앞 순환의 흔들림 재실행만 한 순환은 세지 않음 |
 | `matrix` | 9분류 가운데 행도 까닭 있는 제외도 없는 분류, 그 시나리오의 이번 순환 마지막 통과 기록을 근거로 들지 않은 `pass`, 다른 `pass` 행과 같은 기록을 든 `pass`, 남은 `fail`, `blocked` |
 | `staleEvidence` | 목표 게이트의 마지막 기록이나 행이 근거로 든 기록의 작업 트리 지문이 지금과 다름, 돌리지 않은 목표 게이트 |
 | `gates` | 이번 순환 목표 게이트의 연언항 거짓(실패, 시간 초과, 흔들림, 기록 없음, git 없는 폴더의 기록 `unverifiable`). `interactive` 는 몰기 시나리오 기록 모두 |
@@ -134,7 +134,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 | 조건 | 종료 줄 | `finish --end` |
 |---|---|---|
 | 목표 달성 | `ULTRAQA COMPLETE: Goal met after N cycles` | `complete` |
-| 5번째 순환까지 미달 | `ULTRAQA STOPPED: Max cycles` | `max-cycles` |
+| 5번째 순환까지 미달. 흔들림 재실행만 남았으면 해당하지 않음 | `ULTRAQA STOPPED: Max cycles` | `max-cycles` |
 | 같은 실패 3회 | `ULTRAQA STOPPED: Same failure detected 3 times` | `same-failure` |
 | 안전 경계, 소스로 고칠 수 없는 실패 | `ULTRAQA BLOCKED: <까닭>` | `blocked --why '<까닭>'` |
 | 환경 오류 | `ULTRAQA ERROR: <tmux, 포트, 의존성, 멈춘 명령>` | `error --why '<까닭>'` |

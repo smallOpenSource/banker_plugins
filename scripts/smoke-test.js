@@ -1981,6 +1981,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^안쪽 스킬[^\n]*그 글로 턴을 끝내지 않고, 같은 턴에서[^]*^2\. 아래 판정 에이전트를 띄워[^\n]*판정 JSON 을 답으로 쓰지 않는다[^]*^- Claude Code: `Agent` 의 `Plan` 유형을 `model` 없이, `run_in_background: false` 로[^]*^- Codex: `spawn_agent` 를 역할과 `model` 없이[^]*^- 하위 에이전트를 띄울 수 없으면[^\n]*답이 아니라 `verdict-<n>\.json` 에 바로 쓴다[^\n]*`독립 판정 아님`/m, /Skill\(["']oh-my-claudecode:visual-verdict["']\)/],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
+    ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
     ['codex/skills/ralph/SKILL.md', /`held` 면 새 반복이 아니다[^]*커밋은 `done` 뒤에 한다[^]*`<n>`번 더 돌린다\. `next` 를 부르지 않는다[^]*종료 0: 다른 일을 하기 전에 [^\n]*`done` 을 부른다/, /커밋은 슬롭 점검 기록 전이나 `done` 뒤에/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],

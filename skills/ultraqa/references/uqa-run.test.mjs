@@ -128,6 +128,50 @@ test("status allows COMPLETE only when all hold, and names the end line otherwis
   assert.equal(st.checks.maxCycles.ok, false, "a sixth cycle is past the limit");
 });
 
+// Work that was done ended as "Max cycles": in the fifth cycle a gate that had failed before still needed its two more passes.
+const failThenPass = (cycle, fails = 1) => [...Array.from({ length: cycle - 1 }, (_, i) => obs("tests", i + 1, i < fails ? "fail" : "pass", i + 1, { fingerprint: `old-${i}`, signature: i < fails ? `s${i}` : null })),
+  obs("tests", cycle, "pass", 9, { cmd: "npm test", timeout: 60 }), ...scenarios(cycle)];
+const at = (evidence, rows = fullMatrix(), fingerprint = FP) => statusOf({ evidence, rows, gates: ["tests"], fingerprint });
+
+test("only a flaky gate's reruns left: the same cycle goes on, also the fifth, and max-cycles is refused until they ran", () => {
+  const ev = failThenPass(MAX_CYCLES);
+  let st = at(ev);
+  assert.deepEqual([st.complete, st.next], [false, null]);
+  assert.deepEqual(st.rerun.map(({ id, iter, need, cmd, timeout }) => [id, iter, need, cmd, timeout]), [["tests", MAX_CYCLES, 2, "npm test", 60]]);
+  assert.match(st.todo, /`--iter 5`[^]*tests 2번/);
+  assert.match(endAllowed("max-cycles", st), /재실행/);
+  ev.push(obs("tests", MAX_CYCLES, "pass", 30));
+  assert.equal(at(ev).rerun[0].need, 1);
+  ev.push(obs("tests", MAX_CYCLES, "pass", 31));
+  st = at(ev);
+  assert.deepEqual([st.complete, st.next, st.rerun], [true, "ULTRAQA COMPLETE: Goal met after 5 cycles", []]);
+  assert.equal(at(failThenPass(3)).rerun.length, 1, "before the fifth cycle too");
+});
+
+test("the fifth cycle still ends the run on a new failure, a change, an open row or a gate not run", () => {
+  const ev = failThenPass(MAX_CYCLES);
+  const open = fullMatrix();
+  open[0] = { ...open[0], status: "fail" };
+  for (const st of [at([...ev, obs("tests", MAX_CYCLES, "fail", 30, { signature: "new" })]), at(ev, fullMatrix(), "changed"), at(ev, open),
+    statusOf({ evidence: ev, rows: fullMatrix(), gates: ["tests", "lint"], fingerprint: FP })]) {
+    assert.deepEqual([st.rerun, st.next], [[], "ULTRAQA STOPPED: Max cycles"]);
+    assert.equal(endAllowed("max-cycles", st), null);
+  }
+});
+
+test("a rerun given a new cycle number spends no cycle of the limit; one with a failure, a change or no flaky gate before it does", () => {
+  const more = (...extra) => at([...failThenPass(4), ...extra, ...scenarios(6, 40)], fullMatrix(40));
+  const reruns = more(obs("tests", 5, "pass", 30), obs("tests", 6, "pass", 31));
+  assert.deepEqual([reruns.cycle, reruns.checks.maxCycles.spent, reruns.checks.maxCycles.ok], [6, 4, true]);
+  assert.deepEqual([reruns.complete, reruns.next], [true, "ULTRAQA COMPLETE: Goal met after 4 cycles"]);
+  const failed = more(obs("tests", 5, "fail", 30, { signature: "new" }), obs("tests", 6, "pass", 31));
+  assert.deepEqual([failed.checks.maxCycles.spent, failed.checks.maxCycles.ok, failed.next], [6, false, "ULTRAQA STOPPED: Max cycles"]);
+  const changed = more(obs("tests", 5, "pass", 30, { fingerprint: "other" }), obs("tests", 6, "pass", 31));
+  assert.equal(changed.checks.maxCycles.spent, 6);
+  const steady = at([1, 2, 3].map((n) => obs("tests", n, "pass", n)));
+  assert.equal(steady.checks.maxCycles.spent, 3, "no gate was flaky: counted as before");
+});
+
 test("finish: COMPLETE is refused while any check fails; the STOPPED lines need what status says; BLOCKED and ERROR a reason", () => {
   const ok = statusOf({ evidence: [obs("tests", 1, "pass", 1), ...scenarios(1)], rows: fullMatrix(), gates: ["tests"], fingerprint: FP });
   assert.equal(endAllowed("complete", ok), null);
@@ -225,6 +269,23 @@ test("resume only for the same repo, HEAD and work tree of an unfinished run; a 
   assert.equal(call(w, RUN, ["init", "--repo", other, "--gates", "tests", "--resume"]).json.stop, "no-resume", "another repo");
   call(w, RUN, ["finish", "--dir", d, "--end", "error", "--why", "test"]);
   assert.equal(call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests", "--resume"]).json.stop, "no-resume", "a finished run");
+});
+
+test("the program at the fifth cycle: status names the reruns, finish refuses max-cycles, resume keeps the number, and the reruns end in COMPLETE", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const d = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]).json.dir;
+  const gate = (iter, code) => call(w, GATE, ["run", "--dir", d, "--id", "tests", "--cmd", nodeCmd("-e", `process.exit(${code})`), "--timeout", "30", "--iter", String(iter), "--cwd", w.repo]);
+  gate(4, 1);
+  gate(5, 0);
+  writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "해당 없음" })).join("\n") + "\n");
+  let r = call(w, RUN, ["status", "--dir", d]);
+  assert.deepEqual([r.code, r.json.next, r.json.rerun[0].need, r.json.rerun[0].timeout], [1, null, 2, 30]);
+  r = call(w, RUN, ["finish", "--dir", d, "--end", "max-cycles"]);
+  assert.deepEqual([r.code, r.json.ok, /--iter 5/.test(r.json.todo)], [1, false, true]);
+  assert.equal(call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests", "--resume"]).json.nextCycle, 5);
+  gate(5, 0);
+  gate(5, 0);
+  assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "complete"]).json.line, "ULTRAQA COMPLETE: Goal met after 5 cycles");
 });
 
 test("cleanup removes the run folder only and reports a cleanup path outside it", { skip: !HAS_GIT && "no git" }, (t) => {
