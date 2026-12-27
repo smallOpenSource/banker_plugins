@@ -1075,6 +1075,28 @@ test("every git call of prepare carries every guard: no hooks, no fsmonitor, no 
 });
 
 // S19: the two first-try mistakes a Codex author made, each with a stop that says what to write instead.
+test("prepare writes the source-independent seat's instruction from the user's request and fixed sentences, none of the author's text", { skip: SKIP }, (t) => {
+  const ctx = repo(t);
+  put(ctx, "a.txt", "two\n");
+  put(ctx, "README.md", "rules\n");
+  const short = (body) => `앞머리\n<review-data id="a1b2c3d4">\n${body}\n`;
+  const file = join(ctx.d, "si-seat.md");
+  const author = "수용 기준:\n1. AUTHOR-CRITERION\n시험 근거: AUTHOR-BASIS stdout/stderr 를 확인한다.";
+  const r = prep(ctx, { short: short(`사용자 요청: 할 일 CLI 를 만들어 줘.\n둘째 줄도 요청이다.\n${author}`) });
+  assert.equal(r.siSeat, file);
+  const text = readFileSync(file, "utf8");
+  assert.match(text, /^id 가 `a1b2c3d4` 인 `<review-data>` 블록[^\n]*\n<review-data id="a1b2c3d4">\n사용자 요청: 할 일 CLI 를 만들어 줘\.\n둘째 줄도 요청이다\.\n<\/review-data id="a1b2c3d4">\n/);
+  assert.doesNotMatch(text, /AUTHOR|앞머리|<id>/);
+  for (const has of [join(ctx.d, "raw.md"), join(ctx.d, "unsent.md"), "README.md", "다른 파일과 .omc, .omx 폴더의 파일은 열지 마라", "`시험 근거: 해당 없음` 한 줄만 적어라.", "스스로 수용 기준을 도출하고"]) assert.ok(text.includes(has), has);
+  assert.ok(prep(ctx, { short: short(`사용자 요청: x\n${author}`).replaceAll("\n", "\r\n") }).siSeat, "CRLF");
+  // the request cannot be told from the author's text: no file, not a guess, and the last one is gone
+  for (const body of ["review this", `사용자 요청: x\n시험 근거: AUTHOR-BASIS\n${author}`, `사용자 요청: x\n수용 기준: 요청의 것\n${author}`, `요약: AUTHOR\n사용자 요청: x\n${author}`]) {
+    const n = prep(ctx, { short: short(body) });
+    assert.deepEqual([n.stop, n.siSeat, existsSync(file)], [undefined, null, false], body);
+    assert.match(n.siSeatWhy, /`수용 기준:` 줄을 하나만/);
+  }
+});
+
 test("short.md with the closing marker, without any marker, and a spec line of prose each stop with how to fix it", { skip: SKIP }, (t) => {
   const ctx = repo(t);
   put(ctx, "a.txt", "two\n");
