@@ -16,7 +16,7 @@ import { markKinds } from './no-overlay.mjs';
 import { itemElements, readPages } from './preview-compare.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, readRun, resolveRun, sha256, titleOf, writeFileAtomic } from './run-state.mjs';
 import { DOC_ITEM, QUALITY_REASONS, checkRun, groupBy, loadRun } from './schema.mjs';
-import { openWording } from './wording.mjs';
+import { cappedLine, openWording } from './wording.mjs';
 
 export const FILES = { proposals: '01-uiux-improvement.html', feedback: '02-persona-feedback.html' };
 const { proposals: F01, feedback: F02 } = FILES;
@@ -152,6 +152,7 @@ export function readMaterial(runDir) {
   Object.assign(m, wordsOf({ items, opinions, screens, elements, probes, entries, docs: [...docs.values()] }), { probeWhy: (id) => m.plain(probes.get(id) ?? '확인 조작') });
   for (const x of items) if (x.other) x.name = m.plain(x.name, x.screen); // an option may be worded with a selector, a title is not
   m.unseen = unseenSet(approval, of('previews.json'));
+  m.capped = cappedLine(runDir);
   m.texts = changedTexts(m);
   m.test = [m.approval, m.approval1].some((a) => a.answeredBy === 'test');
   return m;
@@ -596,6 +597,7 @@ function limitsOf(m) {
   out.push(`시안과 비교한 결과: 항목마다 ${verdicts.filter(([name, n]) => n || name !== PAINT).map(([name, n]) => `${name} ${n}건`).join(', ')}. 항목의 대상 밖에서 달라진 곳 ${outside.length}건${outside.some(onlyPaint) ? `(${PAINT} ${outside.filter(onlyPaint).length}건)` : ''}`);
   if (m.unseen) out.push(UNSEEN);
   if (m.approval.opened === 'path-only') out.push(PATH_ONLY);
+  if (m.capped) out.push(m.capped);
   if (byPath(m)) out.push(`mock.html 과 modify.html 은 주소의 경로로 화면을 옮김. ${SERVE}. 원본도 같음`);
   say('문서 전체에 적용한 변경의 차이', c.entries.filter((e) => !itemOf(m, e.item) && e.reportText).map((e) => `${verdictOf(e)}: ${words(e.reportText)}`));
   say('항목의 대상 밖에서 달라진 곳', outsideLines(outside.filter((d) => !onlyPaint(d))));

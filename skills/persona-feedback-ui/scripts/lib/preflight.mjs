@@ -11,6 +11,7 @@ import { sleep } from '../cdp.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { imageFormat, leaveMouse, replay } from './capture.mjs';
 import { documentText } from './change-set.mjs';
+import { choiceLines, unchosen } from './choices.mjs';
 import { headTags, injectShim, jsonText } from './html-inject.mjs';
 import { attributesOf, fileBeside, inlineAssets } from './inline-assets.mjs';
 import { base64Runs, withoutBase64 } from './names.mjs';
@@ -486,7 +487,7 @@ function newExam({ run, plan, stdout }, server) {
   const icons = new Set(scanHtml(html).tags.filter((t) => t.name === 'link').map((t) => Object.fromEntries(attributesOf(html.slice(t.start, t.end)).map((a) => [a.name, a.value])))
     .filter((a) => /\bicon\b/i.test(a.rel ?? '') && URL.canParse(a.href, server.url)).map((a) => new URL(a.href, server.url).href));
   return {
-    run, stdout, server, root, html, origin, files, seen, stops, limits, start: basename(run.input.path), online: false, dead: [], moving: new Map(),
+    run, plan, stdout, server, root, html, origin, files, seen, stops, limits, start: basename(run.input.path), online: false, dead: [], moving: new Map(),
     states: plan ? plan.screens.flatMap((s) => s.states.map((v) => ({ name: `${s.id}:${v.key}`, viewport: s.viewport, steps: v.steps, ready: v.ready }))) : [],
     stop: (code, message) => stops.push({ code, message }), limit: (code, message) => limits.push({ code, message }),
     asked: (page, at = server.url) => wantedBy(page, at, { home: server.url, root, icons }), fetches: () => [...seen.values()].some((r) => r.kind === 'fetch'),
@@ -557,11 +558,19 @@ function stopUntraced({ trace, stop, fetches }) {
 
 // ---- one HTML without other files, replayed with the network cut off
 
-/** Opens a place of the document with its files put in: { place, error, screens, errors, asked }. */
+/** What can be pressed or filled in the page itself, without the menus around it, which stay on every screen. */
+const partsOfBody = (page) => page.run(() => [...document.querySelectorAll('a[href], button, input, select, textarea, summary, [role=button], [role=tab], [onclick]')]
+  .filter((el) => __pf.visible(el) && !el.closest('header, nav, footer, [role=banner], [role=navigation], [role=contentinfo]')).map((el) => `${__pf.selectorOf(el)} ${__pf.nameOf(el)}`));
+/** States of a plan with one screen that show nothing of what the first state offers. The last checks need another screen to go to. */
+function statesApart({ checks, plan: { screens } }) {
+  const [, first, ...others] = checks;
+  return screens.length > 1 || !first?.parts?.length ? [] : others.filter((c) => c.parts && !first.parts.some((p) => c.parts.includes(p))).map((c) => c.place.name);
+}
+/** Opens a place of the document with its files put in: { place, error, screens, errors, asked, parts }. */
 async function checkPlace(x, browser, url, place) {
   const page = await pageOf(browser, x.run, url, place.viewport), check = { place, error: '', screens: [] };
   try {
-    if (place.steps) { await replay(page, { url, steps: place.steps, ready: place.ready }); await needHangul(page); check.screens = [await page.run(readScreen, {})]; } else {
+    if (place.steps) { await replay(page, { url, steps: place.steps, ready: place.ready }); await needHangul(page); check.screens = [await page.run(readScreen, {})]; check.parts = await partsOfBody(page); } else {
       await page.goto(url);
       check.screens = [await page.run(readScreen, {})];
       check.screens = (await tour(page, x.trip.steps)).screens;
@@ -767,7 +776,7 @@ async function examineAlone(x, browser) {
   await judgeFrame(x, browser);
   limitFiles(x);
   limitFrames(x);
-  return { ...ended(x, x.built.html, x.built.transforms), format: x.run.imageFormat ?? await imageFormat(browser) };
+  return { ...ended(x, x.built.html, x.built.transforms), format: x.run.imageFormat ?? await imageFormat(browser), apart: x.plan ? statesApart(x) : [] };
 }
 
 /**
@@ -795,6 +804,13 @@ function sameFiles(runDir, run) {
     && !beside(readJson(join(runDir, 'preflight.json')).external).some((e) => e.result === 'missing' && existsSync(join(root, e.ref)));
 }
 
+/** Lines about the values that the search did not choose and that neither the plan nor coverage.json speaks of. */
+function unchosenLines(runDir, plan) {
+  const path = join(runDir, 'explore.json');
+  if (!existsSync(path)) return [];
+  return choiceLines(unchosen(readJson(path), { unpressed: readJson(join(runDir, 'coverage.json')).unpressed, steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) }));
+}
+
 const VERDICTS = { supported: '지원', limited: '제한 지원', unsupported: '지원하지 않음' };
 
 export const commands = {
@@ -816,6 +832,11 @@ export const commands = {
         plan = readJson(join(runDir, 'screen-plan.json'));
         const lost = plan.screens.find((s) => !run.viewports.some((v) => v.id === s.viewport));
         if (lost) throw new PfError(`${lost.id} 의 뷰포트가 run.json 에 없음: ${lost.viewport}`);
+        const left = unchosenLines(runDir, plan);
+        if (left.length) {
+          stderr.write(`${left.join('\n')}\n조사에서 고르지 않은 값이 있음. explore 로 하나씩 골라 보고 달라진 모습을 상태로 더함. 볼 필요가 없으면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행\n`);
+          return 1;
+        }
       }
       const inputs = hashInputs(runDir, [], { input: run.input.sha256, viewports: run.viewports, clock: run.clock, seed: run.randomSeed });
       if (canSkip(runDir, phase, inputs).skip && sameFiles(runDir, run)) { stdout.write('입력과 출력이 그대로라 사전 판정을 건너뜀\n'); return 0; }
@@ -823,7 +844,7 @@ export const commands = {
       beginPhase(runDir, phase, inputs, { rewrites: planned ? OUTPUTS : [] });
       let result;
       try { result = await examine({ run, plan, stdout }); } catch (e) { failPhase(runDir, phase, e.message); throw e; }
-      const { report, html, transforms, problems, format } = result;
+      const { report, html, transforms, problems, format, apart = [] } = result;
       if (problems) {
         // the plan is wrong, not the mock: what the first examination wrote stays
         failPhase(runDir, phase, `들어가지 못한 상태 ${problems.length}개`);
@@ -835,6 +856,7 @@ export const commands = {
       const states = plan ? plan.screens.flatMap((s) => s.states).length : 0;
       if (plan && html !== null) stdout.write(`화면 계획의 상태 ${states}개를 모두 재생함\n`);
       stdout.write(`판정: ${VERDICTS[report.verdict]}\n`);
+      if (apart.length) stdout.write(`첫 상태의 본문이 하나도 남지 않는 상태: ${apart.join(', ')}. 다른 화면이면 새 화면 번호로 나눈 뒤 다시 실행. 화면이 하나뿐이면 마감이 다시 그린 뒤의 표시를 확인하지 못함\n`);
       if (html === null) {
         for (const f of OUTPUTS.slice(1)) removeFile(join(runDir, f));
         updateRun(runDir, (r) => { r.base = null; });

@@ -19,7 +19,7 @@ import { mirrorProblems } from './build-mirror.mjs';
 import { FILES, SERVE, reportProblems } from './build-reports.mjs';
 import { DOCUMENTS, reviewsProblems } from './build-reviews.mjs';
 import { doSteps } from './capture.mjs';
-import { presentedHash, refuseStopped, requireApproval, unseenSet } from './checkpoint.mjs';
+import { PATH_ONLY, presentedHash, refuseStopped, requireApproval, unseenSet } from './checkpoint.mjs';
 import { coverageProblems, reportLines } from './compare.mjs';
 import { approvedMaterial, isApproval, modifyProblems, unjudged } from './modify.mjs';
 import { exposures } from './names.mjs';
@@ -28,6 +28,7 @@ import { partsOf, pieceOf, sourceLines } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { checkRun, groupBy, loadRun } from './schema.mjs';
 import { serve } from './static-server.mjs';
+import { cappedLine } from './wording.mjs';
 
 const REPORT = 'report.json', MODIFY = 'out/modify.html', TITLE_END = ' (개선안)';
 const read = (runDir, file) => readJson(join(runDir, file));
@@ -164,10 +165,10 @@ const absentIn = (page, wanted, frame = null) => page.run(({ list, n }) => {
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const secondsSince = (from) => `${((Date.now() - from) / 1000).toFixed(1)}초`;
 const TOP = [{ do: 'goto', value: '#' }], MENU = 10, TICK_MS = 1200, GUESS_MS = 1500, LOOK_MS = 60000;
-/** What a reader can press on the screen, by selector and name. What the screen `first` has too comes first: a menu stays when the screen changes. */
+/** What a reader can press on the screen, by selector and name. What the screen `first` has too comes first: a menu stays when the screen changes. Under an open modal dialog nothing can be pressed. */
 const pressable = (page, first = []) => page.run((known) => {
-  const points = (el) => getComputedStyle(el).cursor === 'pointer', stays = (el) => !el.matches(':disabled, [target], [download]') && (el.localName !== 'a' || new URL(el.href, location.href).origin === location.origin);
-  const list = [...document.querySelectorAll('body *')].filter((el) => (el.matches('a[href], button, [role=button], [role=tab], [role=menuitem], [onclick]') || (points(el) && !points(el.parentElement))) && __pf.visible(el) && stays(el));
+  const modal = [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body, points = (el) => getComputedStyle(el).cursor === 'pointer', stays = (el) => !el.matches(':disabled, [target], [download]') && (el.localName !== 'a' || new URL(el.href, location.href).origin === location.origin);
+  const list = [...modal.querySelectorAll('*')].filter((el) => (el.matches('a[href], button, [role=button], [role=tab], [role=menuitem], [onclick]') || (points(el) && !points(el.parentElement))) && __pf.visible(el) && stays(el));
   const found = list.map((el) => ({ do: 'click', selector: __pf.selectorOf(el), name: __pf.nameOf(el) })), shared = (x) => known.some((k) => k.selector === x.selector && k.name === x.name);
   return [...found.filter(shared), ...found.filter((x) => !shared(x))];
 }, first);
@@ -175,18 +176,21 @@ const pressable = (page, first = []) => page.run((known) => {
  * The page as it is now: `all`, its address, its elements, the values in its fields and the size of what is visible, and
  * `set`, each visible element with its attributes and value and without its content, for a class can be all that tells
  * that a button is on. A size that a script wrote into an element, as for a field that grows with its text, shows in the
- * sizes and not in the elements, and an empty class or style is none. The copy is in a document of its own, where nothing
- * runs or loads.
+ * sizes and not in the elements, and an empty class or style is none. So does `display`, as the browser has it: a script
+ * that hid a section with display = 'none' shows it with display = 'block', and it had no style before. The copy is in a
+ * document of its own, where nothing runs or loads.
  */
 const lookOf = (page) => page.run(() => {
-  const known = new Map(), fields = [...document.querySelectorAll('input, select, textarea')], own = (el) => el.cloneNode(false).outerHTML;
-  const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true), sizes = [...document.querySelectorAll('body *')].map((el) => { const { width, height } = el.getBoundingClientRect(); return __pf.visible(el) ? `${Math.round(width)} ${Math.round(height)}` : ''; });
-  for (const el of copy.querySelectorAll('[style]')) for (const name of ['width', 'height']) el.style?.removeProperty(name);
+  const known = new Map(), fields = [...document.querySelectorAll('input, select, textarea')], own = (el) => el.cloneNode(false).outerHTML, displayOf = (el) => getComputedStyle(el).display;
+  const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true), sizes = [...document.querySelectorAll('body *')].map((el) => { const { width, height } = el.getBoundingClientRect(); return `${displayOf(el)}${__pf.visible(el) ? ` ${Math.round(width)} ${Math.round(height)}` : ''}`; });
+  for (const el of copy.querySelectorAll('[style]')) for (const name of ['width', 'height', 'display']) el.style?.removeProperty(name);
   for (const name of ['class', 'style']) for (const el of copy.querySelectorAll(`[${name}=""]`)) el.removeAttribute(name);
-  const copies = [copy, ...copy.querySelectorAll('*')], set = [document.documentElement, ...document.documentElement.querySelectorAll('*')].flatMap((el, i) => (__pf.visible(el) ? [JSON.stringify([__pf.selectorOf(el, known), own(copies[i]), __pf.valueOf(el), el.checked ?? null])] : []));
+  const copies = [copy, ...copy.querySelectorAll('*')], set = [document.documentElement, ...document.documentElement.querySelectorAll('*')].flatMap((el, i) => (__pf.visible(el) ? [JSON.stringify([__pf.selectorOf(el, known), own(copies[i]), displayOf(el), __pf.valueOf(el), el.checked ?? null])] : []));
   return { all: JSON.stringify([location.href, own(copy), copy.querySelector('body').outerHTML, fields.map((el) => [el.value, el.checked ?? null]), sizes]), set };
 });
 
+/** The steps that put the fields a state fills back to the values they have before: a list that is filtered may not show what leads on. */
+const undoOf = (page, { steps }) => page.run((list) => list.flatMap((selector) => { const el = document.querySelector(selector), value = el && __pf.valueOf(el); return typeof value === 'string' ? [{ do: 'fill', selector, value }] : []; }), [...new Set(steps.filter((s) => s.do === 'fill').map((s) => s.selector))]);
 const isNamed = ({ steps }) => steps.find((s) => s.do !== 'wait')?.do === 'goto';
 /** Does steps after a way that is only a guess. When the first element does not come soon, the way was wrong, and the long wait of a step is spared. */
 async function doGuessed(page, place) {
@@ -205,7 +209,7 @@ async function doGuessed(page, place) {
  * page and its address are as they were at first, nothing more and nothing less. A scrolled or hovered part does not show
  * there.
  * `seen` is kept for all trips of one state: { texts } at first, then the texts that stand still, `page` and `set` as
- * lookOf gives them (no page when it changes by itself), the menu of the screen, and `failed`, the pages on which its
+ * lookOf gives them (no page when it changes by itself), the menu of the screen, `undo`, and `failed`, the pages on which its
  * steps led nowhere, with the reason. The same page gives the same answer, so there the steps are not done again; that
  * can leave a state unchecked, but it never makes a trip count as back.
  */
@@ -215,6 +219,7 @@ async function tripOnMock(browser, run, url, here, { out, away, home }, seen) {
   const lost = (stuck) => ({ left, back: false, errors: [], menu, stuck });
   try {
     await page.goto(url);
+    seen.undo ??= await undoOf(page, here);
     await doSteps(page, here);
     if (!seen.stands) {
       // what changes by itself cannot tell whether the screen is back
@@ -273,7 +278,7 @@ async function wayBack(browser, run, url, here, others, texts, known) {
       if (Date.now() > end) return { why: why ?? `원본에서 이 상태로 돌아오는 동작을 ${LOOK_MS / 1000}초 안에 찾지 못함` };
       const looked = Boolean(seen.first), trip = await tripOnMock(browser, run, url, here, { out, away, home }, seen);
       if (trip.back) return { out, away, home, redone: trip.redone, errors: trip.errors };
-      if (!looked && seen.first) exits.push(...entries(seen.first).flatMap((o) => from.map((p) => ({ away: p, out: o }))));
+      if (!looked && seen.first) exits.push(...[...(seen.undo.length ? [seen.undo] : []), ...entries(seen.first)].flatMap((o) => from.map((p) => ({ away: p, out: o }))));
       if (!trip.left) break;
       left.add(away);
       if (named && trip.stuck) why = `원본에서 다른 화면에 다녀온 뒤 같은 동작을 다시 할 수 없음. ${trip.stuck}`;
@@ -305,7 +310,8 @@ function wantedOf(runDir, places) {
 }
 /**
  * The way from a state to another screen and back in the improved page: { steps, leaving, last, errors }, or { why } when
- * there is none. The step after number `leaving` is one of the way back, and after number `last` the state is there.
+ * there is none. The steps after number `entered` leave the screen, those after number `leaving` are the way back, and
+ * after number `last` the state is there.
  */
 async function tripFrom(look, here) {
   const { browser, run, mock, places, current, known, left } = look;
@@ -316,17 +322,33 @@ async function tripFrom(look, here) {
   left.add(away); // the screen that was left to and the ways to the start screen that worked are tried first for the next state
   for (const w of [way, home]) if (w.length && !known.includes(w)) known.push(w);
   if (!isWhole && hashJson(own.slice(0, redone)) !== hashJson(here.steps.slice(0, redone))) return { why: '개선본에서 다녀오는 동작을 정하지 못함' };
-  return { steps, leaving: own.length + way.length, last: own.length + steps.length + (isWhole ? own.length : redone), errors: trip.errors };
+  return { steps, entered: own.length, leaving: own.length + way.length, last: own.length + steps.length + (isWhole ? own.length : redone), errors: trip.errors };
 }
-/** A browser for lostMarks, which closes its page. What else the page tells is read here: its errors, and its title just before the end. */
-function spyOn(browser, { leaving, last }) {
-  const seen = { page: null, title: '', moved: false };
+/** The words that an approved item changes: a menu entry with the new name is still the same one. */
+function renamedOf(runDir) {
+  const approved = new Set(read(runDir, 'approval-2.json').approvedItems.map((a) => a.item));
+  return read(runDir, 'items.json').items.filter((x) => approved.has(x.id)).flatMap((x) => x.wording);
+}
+/**
+ * A browser for lostMarks, which closes its page. What else the page tells is read here: its errors, and its title just
+ * before the end. `unsure` is why the way of the original may not be one here. An approved change may show a state in
+ * another way, as without the dialog that had to be closed first (`here.own`): what cannot be pressed there is left out.
+ */
+function spyOn({ browser, renamed }, here, { entered, leaving, last }) {
+  const seen = { page: null, title: '', unsure: null }, isSame = (name, now) => now === name || renamed.some((w) => w.before === name && w.after === now);
   let done = 0;
+  const follow = async (s) => {
+    // another element at the place of the menu entry would lead somewhere else
+    if (s.name !== undefined && !isSame(s.name, await seen.page.run(({ selector }) => { const el = document.querySelector(selector); return el && __pf.nameOf(el); }, s))) { seen.unsure = `${done <= leaving ? '나가는' : '돌아오는'} 메뉴가 바뀜: ${s.name}`; throw new PfError(seen.unsure); }
+    return seen.page.step(s);
+  };
   const step = async (s) => {
     if ((done += 1) > last) return true; // the state is there already, as on the original after the same steps
-    // another element at the place of the menu entry would lead somewhere else
-    if (s.name !== undefined && await seen.page.run(({ selector }) => { const el = document.querySelector(selector); return el && __pf.nameOf(el); }, s) !== s.name) { seen.moved = true; throw new PfError(`${done <= leaving ? '나가는' : '돌아오는'} 메뉴가 바뀜: ${s.name}`); }
-    return seen.page.step(s);
+    try { return await follow(s); } catch (e) {
+      if (!(e instanceof PfError) || !here.own || done <= entered || done > leaving) throw e;
+      seen.unsure ??= `개선본에서 나가는 동작을 할 수 없음: ${e.message}`;
+      return true;
+    }
   };
   const newPage = async (o) => {
     const page = seen.page = await browser.newPage(o);
@@ -336,15 +358,15 @@ function spyOn(browser, { leaving, last }) {
 }
 /** What is wrong with a state of the improved page after another screen was shown: { problems }, or { why } when that cannot be looked at. */
 async function leaveAndReturn(look, here) {
-  const { browser, run, modify, logged } = look, trip = await tripFrom(look, here);
+  const { run, modify, logged } = look, trip = await tripFrom(look, here);
   if (trip.why) return trip;
-  const { seen, newPage } = spyOn(browser, trip), at = `${placeOf(here)} 에서 다른 화면에`;
+  const { seen, newPage } = spyOn(look, here, trip), at = `${placeOf(here)} 에서 다른 화면에`;
   try {
     const lost = await lostMarks({ newPage }, run, { url: modify, here: on(here), away: { steps: trip.steps }, viewport: here.viewport }), fresh = seen.page.errors.filter((e) => !trip.errors.includes(e) && !logged.includes(e));
     return { problems: [...(lost.length ? [`${at} 다녀온 뒤 표시가 사라짐: ${lost.join(', ')}`] : []), ...titleProblem(here, seen.title), ...(fresh.length ? [`${at} 다녀오는 동안 새 콘솔 오류 ${fresh.length}건. ${fresh[0]}`] : [])] };
   } catch (e) {
     if (!(e instanceof PfError)) throw e;
-    return seen.moved ? { why: `${e.message}. 개선본에서 다녀오는 동작을 정하지 못함` } : { problems: [`${at} 다녀오지 못함. ${e.message}`] };
+    return seen.unsure ? { why: `${seen.unsure}. 개선본에서 다녀오는 동작을 정하지 못함` } : { problems: [`${at} 다녀오지 못함. ${e.message}`] };
   }
 }
 async function rerender(job) {
@@ -353,7 +375,7 @@ async function rerender(job) {
     const [mock, modify] = await serveFiles(runDir, ['out/mock.html', MODIFY], servers);
     let checked = 0;
     await withBrowser(async (browser) => {
-      const look = { browser, run, mock, modify, places, current: read(runDir, 'elements.json'), logged: read(runDir, 'shots/cur/index.json').states.flatMap((s) => s.errors ?? []), known: [], left: new Set() };
+      const look = { browser, run, mock, modify, places, current: read(runDir, 'elements.json'), logged: read(runDir, 'shots/cur/index.json').states.flatMap((s) => s.errors ?? []), known: [], left: new Set(), renamed: renamedOf(runDir) };
       /** The title is still read where the marks are not looked at again. */
       const skip = async (here, why) => { unchecked.push(`${placeOf(here)}: ${why}`); out.push(...await titleProblemsIn(browser, run, modify, on(here))); };
       for (const [i, here] of wanted.entries()) {
@@ -615,10 +637,14 @@ function tell(results, { stdout, stderr }) {
   stdout.write(`검사 ${results.length}개: 통과 ${count('passed')}, 실패 ${count('failed')}, 실행 못 함 ${count('not-run')}${count('unchecked') ? `, 확인 못 함 ${count('unchecked')}` : ''}\n`);
 }
 
-/** The end of the last message: what the license asks for, the license last. A session that read only the end or the start of the long message left it out. */
-function tellSource(runDir, stdout) {
+/**
+ * The end of the last message: what a session that read only the end or the start of the long message left out. First what
+ * was not as usual, then what the license asks for, the license last.
+ */
+function tellSource(runDir, { limits, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
-  const lines = ['합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  const unusual = [...[PATH_ONLY, cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
+  const lines = [...unusual, '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
 }
 
@@ -645,8 +671,7 @@ function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
   list('한계', c.limits.filter((l) => !served || !l.includes(SERVE))); // told beside the files
   const timed = c.steps.filter((s) => s.totalElapsedMs);
   if (timed.length) stdout.write(`단계별 시간: ${timed.map((s) => `${s.name} ${Math.round(s.totalElapsedMs / 6000) / 10}분`).join(', ')}\n`);
-  list('평소와 다른 값', signals);
-  tellSource(runDir, stdout);
+  tellSource(runDir, { limits: c.limits, signals }, stdout);
 }
 
 async function finish(runDir, io) {

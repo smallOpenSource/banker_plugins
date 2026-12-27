@@ -366,7 +366,7 @@ function reportOf(n, record, status, answer, previews) {
   say('의존이나 선택지 때문에 자동으로 보류', record.heldByDependency.map((h) => `${h.item}(${h.because})`));
   say('시안 없이 승인', record.approvedWithoutPreview);
   say('승인 내용 기록이 필요함', record.approvedItems.filter((a) => a.requiredReasons.length).map((a) => `${a.item}(${a.requiredReasons.join(', ')})`));
-  if (record.opened === 'path-only') out.push(`${PATH_ONLY}. 최종 보고에 적음`);
+  if (record.opened === 'path-only') out.push(`${PATH_ONLY}. 그림을 보여 준 뒤 승인받았다고 말하지 않음. 최종 보고에 적음`);
   if (unseenSet(record, previews)) out.push('보지 못한 조합: 승인한 조합이 모음 시안과 다름. 최종 보고에 적음');
   return out;
 }
@@ -512,7 +512,7 @@ const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 
   '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김'];
 
 const WORDINGS = 8;
-const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
+const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
 const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', limit: '시간이나 장수 상한' };
 function summaryTwo(runDir) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');

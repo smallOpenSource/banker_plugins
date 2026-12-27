@@ -326,9 +326,12 @@ test('draft open records whether the browser opened and does not touch what was 
   const open = async (reason) => { let out = ''; const code = await commands['draft open'].run({ ...io, stdout: { write: (s) => { out += s; } }, open: async (f) => { seen.push(f); return reason; } }); return { code, out }; };
   const before = manifestOf(dir);
   assert.deepEqual(before.opened, { method: 'not-tried', ok: false });
-  assert.match((await open('')).out, /기본 브라우저로 열었음/);
+  const told = /\n사용자에게 그대로 할 말: 제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다\. \S.*draft\.html 을 직접 열어 보신 뒤 답해 주십시오\..*\n그림을 읽는 도구로 연 그림은 모델만 봄\. 사용자에게 보였다고 말하지 않음\n$/, shown = (await open('')).out;
+  assert.match(shown, /기본 브라우저로 열었음\n$/);
   assert.deepEqual(manifestOf(dir), { ...before, opened: { method: 'browser', ok: true } });
-  assert.match((await open('화면이 없는 환경')).out, /열지 못함\(화면이 없는 환경\).*checkpoint-2 폴더를 그대로 옮겨/);
+  const unseen = (await open('화면이 없는 환경')).out;
+  assert.match(unseen, /열지 못함\(화면이 없는 환경\).*checkpoint-2 폴더를 그대로 옮겨/);
+  assert.match(unseen, told);
   assert.deepEqual(manifestOf(dir).opened, { method: 'path-only', ok: false });
   assert.deepEqual(new Set(seen), new Set([join(dir, 'checkpoint-2', 'draft.html')]));
   await ok(pf(dir, 'checkpoint', 'open', '2'));

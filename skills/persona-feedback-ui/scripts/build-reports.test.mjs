@@ -242,6 +242,21 @@ test('an approval of a proposal that no browser showed is told in the limits of 
   assert.doesNotMatch(pagesOf(await reported(t))[F01], line);
 });
 
+test('a consensus on the words that ended at its limit is told in the limits of 01', async (t) => {
+  const rounds = (n, left, dir) => {
+    writeJson(join(dir, 'wording/map.json'), { applied: true });
+    for (let i = 1; i <= n; i++) writeJson(join(dir, `wording/round-0${i}/round.json`), { newConsensus: left });
+  };
+  for (const [n, left, isTold] of [[5, 2, true], [5, 0, false], [2, 0, false]]) {
+    const dir = await reported(t), was = pagesOf(dir)[F01];
+    rounds(n, left, dir);
+    assert.equal(/멈춤/.test(limitsOf(was)), false);
+    await rm(join(dir, 'out', F01)); // written again, although no input is new
+    assert.equal((await pf(dir, 'report')).code, 0);
+    assert.equal(limitsOf(pagesOf(dir)[F01]).includes('문안 합의를 5회차 상한에서 멈춤. 마지막 회차의 새 합의 2건은 넣었고 더 검토하지 않음'), isTold, `${n} ${left}`);
+  }
+});
+
 test('what the run could not show and what lies outside the items is told', async (t) => {
   const probe = { id: 'S01-6-P1', from: { screen: 'S01', state: 'a' }, steps: [{ do: 'press', selector: '', value: 'Tab' }], ready: { selector: '#save' }, expect: [{ selector: '#save', check: 'exists', value: '' }], why: '다른 경로' };
   const dir = await finishedRun(t, { before: (files) => {

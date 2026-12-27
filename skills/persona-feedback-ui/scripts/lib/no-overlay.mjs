@@ -567,14 +567,14 @@ function valueIn(tag, name) {
   const m = new RegExp(`\\s${name}(?![\\w-])(?:\\s*=\\s*(?:\\\\?(["'])(.*?)\\\\?\\1|\\{\\s*(["'])(.*?)\\3\\s*\\}|([^\\s"'>]+)))?`, 's').exec(tag);
   return m ? m[2] ?? m[4] ?? m[5] ?? '' : undefined;
 }
-/** What stands directly in the element whose tag ends at a place: { own: its words, children: the tags }. Null when its end is not found. */
+/** What stands directly in the element whose tag ends at a place: { own: its words, spans: where they stand, children: the tags }. Null when its end is not found. */
 function contentOf(text, from) {
-  const tags = /<(\/?)([a-z][\w-]*)(?=[\s/>])/gi, children = [];
+  const tags = /<(\/?)([a-z][\w-]*)(?=[\s/>])/gi, children = [], spans = [];
   tags.lastIndex = from;
   for (let m, depth = 0, at = from, own = ''; (m = tags.exec(text));) {
     const end = tagEnd(text, tags.lastIndex);
-    if (!depth) own += text.slice(at, m.index);
-    if (m[1] && !depth) return { own: own.trim(), children };
+    if (!depth) { own += text.slice(at, m.index); spans.push([at, m.index]); }
+    if (m[1] && !depth) return { own: own.trim(), spans, children };
     if (!m[1] && !depth) children.push(text.slice(m.index, end));
     if (m[1]) depth--; else if (!EMPTY.test(m[2]) && text[end - 2] !== '/') depth++;
     tags.lastIndex = at = end;
@@ -595,16 +595,25 @@ function markedTags(text) {
   return [...found.values()];
 }
 const tagName = (tag) => /^<([\w-]+)/.exec(tag)[1];
-/** Words that stand in the element itself, when they are written out. */
-const wordsOf = (content) => (content && !/[$`{}<>]/.test(content.own) ? content.own.replace(/\s+/g, ' ').slice(0, 40) : '');
+/** The strings of the scripts of a page: whether a place stands in one, and whether a stretch does from end to end. */
+function stringsOf(html) {
+  const units = scanHtml(html).raw.filter(isCode).map((p) => ({ ...p, mask: null })), at = (i) => units.find((u) => u.start <= i && i < u.end), maskOf = (u) => u.mask ??= maskCode(html.slice(u.start, u.end));
+  return { has: (i) => { const u = at(i); return Boolean(u) && maskOf(u)[i - u.start] === TEXT; }, hold: ([from, to]) => { const u = at(from); return Boolean(u) && maskOf(u).slice(from - u.start, to - u.start) === TEXT.repeat(to - from); } };
+}
+/** Words that stand in the element itself, when they are written out. In a script, words that leave their string are put together by code. */
+function wordsOf(content, end, strings) {
+  if (!content || /[$`{}<>]/.test(content.own)) return '';
+  const inString = strings.has(end - 1), own = inString ? content.own.replace(/\\[nrt]/g, ' ').replace(/\\(["'`/])/g, '$1') : content.own;
+  return inString && (own.includes('\\') || !content.spans.every(strings.hold)) ? '' : own.replace(/\s+/g, ' ').trim().slice(0, 40);
+}
 /** Whether an element holds nothing but elements that were there. */
 const isAround = (content, was) => Boolean(content && !content.own && content.children.length && content.children.every((c) => was.has(valueIn(c, 'id'))));
 /** The number of the item, or '' when it is left out or put together at run time. */
 const itemIn = (number) => (number && !isMade(number) ? number : '');
 /** What the tag of a marked element says against the page: { failure }, { unsure } or {}. `mayBe` tells whether an id may be one that was made at run time. */
-function judgeKind(text, { tag, end }, { was, mayBe }) {
+function judgeKind(text, { tag, end }, { was, mayBe, strings }) {
   const [id, kind, number] = ['id', 'data-mx', 'data-mx-item'].map((name) => valueIn(tag, name)), content = contentOf(text, end), at = `${number || '항목 번호 없음'} ${id ? `#${id}` : tagName(tag)}`;
-  const unsure = { unsure: { item: itemIn(number), what: wordsOf(content) || tagName(tag) } }, isOpen = !id || isMade(id) || mayBe(id);
+  const unsure = { unsure: { item: itemIn(number), what: wordsOf(content, end, strings) || tagName(tag) } }, isOpen = !id || isMade(id) || mayBe(id);
   if (kind === undefined) return was.has(id) ? {} : isOpen ? unsure : { failure: `새 요소에 표시 종류가 없음: ${at}. data-mx="add" 나 "wrap" 을 함께 적어야 함` };
   return isMade(kind) ? unsure : judgeWritten({ id, kind, at, content }, was);
 }
@@ -645,8 +654,8 @@ const madeIds = (page) => [...page.matchAll(/\sid\s*=\s*\\?["']([^"'$\s]*)(?:\$\
 export function markKinds(base, out) {
   const before = uncommented(base), after = uncommented(out), was = idsOf(before), made = madeIds(before);
   const mayBe = (id) => made.some((lead) => id.startsWith(lead)) || new RegExp(`["'\`]${quote(id)}["'\`]`).test(before);
-  const old = scriptMarks(codeUnits(asRead(base))).map((x) => x.near), added = scriptMarks(codeUnits(asRead(out))).filter((x) => !old.includes(x.near));
-  const said = [...markedTags(after).filter((x) => !before.includes(x.tag)).map((x) => judgeKind(after, x, { was, mayBe })), ...added.map(judgeScript)];
+  const strings = stringsOf(after), old = scriptMarks(codeUnits(asRead(base))).map((x) => x.near), added = scriptMarks(codeUnits(asRead(out))).filter((x) => !old.includes(x.near));
+  const said = [...markedTags(after).filter((x) => !before.includes(x.tag)).map((x) => judgeKind(after, x, { was, mayBe, strings })), ...added.map(judgeScript)];
   const seen = new Set(), once = (u) => { const key = `${u.item} ${u.what}`; return !seen.has(key) && seen.add(key); };
   return { failures: [...new Set(said.flatMap((x) => x.failure ?? []))], unsure: said.flatMap((x) => x.unsure ?? []).filter(once) };
 }

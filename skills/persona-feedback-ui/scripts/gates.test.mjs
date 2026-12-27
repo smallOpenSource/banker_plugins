@@ -1,7 +1,8 @@
 // finish and verify-run on a complete run: every check passes, and every check fails for its own reason. Plan 6.2 and 10.5.
 import { strict as assert } from 'node:assert';
 import { execFile } from 'node:child_process';
-import { appendFileSync, copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -10,8 +11,9 @@ import { change, pf } from './checkpoint-fixtures.mjs';
 import { CHECKS, closingOf, exitCodeOf, observationsOf, runChecks, signalsOf } from './lib/gates.mjs';
 import { jsonText } from './lib/html-inject.mjs';
 import { sourceLines } from './lib/report-kit.mjs';
-import { hashPath, readJson, readRun, updateRun } from './lib/run-state.mjs';
+import { hashPath, readJson, readRun, updateRun, writeJson } from './lib/run-state.mjs';
 import { TIP, TITLE, edit, record } from './modify-fixtures.mjs';
+import { removeTree } from './remove-tree.mjs';
 import { goOn, openComplete, refuseAll } from './run-fixture.mjs';
 
 const SLOW = { timeout: 300000 };
@@ -151,6 +153,55 @@ test('unknown arguments and a missing folder stop both commands', async () => {
   }
 });
 
+/** A list of seats without addresses: a script hides and shows its two screens, a select filters it, and a dialog lies over it. */
+const SEATS = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>예약</title><style>#done { display: none; }</style></head><body>
+<section id="list"><select id="floor"><option value="">모든 층</option><option value="2">2층</option><option value="3">3층</option></select><div id="seats"></div></section>
+<section id="done"><h2>처리함</h2><button id="again">처음으로</button></section>
+<dialog id="book"><h2>예약 창</h2><button id="ok">확인</button><button id="close">확인 안 함</button></dialog>
+<script>
+const $ = (id) => document.getElementById(id), draw = () => { $('seats').innerHTML = [['A1', '2'], ['A2', '2'], ['B1', '3']].filter(([, f]) => !$('floor').value || f === $('floor').value).map(([id, f]) => '<p>' + f + '층 ' + id + ' <button data-seat="' + id + '">선택</button></p>').join(''); };
+const show = (list, done) => { $('list').style.display = list; $('done').style.display = done; };
+$('floor').onchange = draw; $('seats').onclick = (e) => { if (e.target.dataset.seat) $('book').showModal(); }; $('close').onclick = () => $('book').close();
+$('ok').onclick = () => { $('book').close(); show('none', 'block'); }; $('again').onclick = () => show('block', 'none');
+draw();
+</script></body></html>`;
+/** A run with only what rerender reads. `edits` change the improved page, `more` the run, and `own` is how it shows S01:full. */
+async function seatRun(edits, { own = {}, more = () => {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-seats-')), at = (screen, state, selector, text) => ({ screen, state, probe: null, visible: true, selector, text, item: null, rect: { x: 0, y: 0, w: 1, h: 1 } });
+  const press = (selector) => ({ do: 'click', selector }), state = (key, ...steps) => ({ key, caption: key, steps, ready: null }), screens = [{ id: 'S01', viewport: 'desktop', states: [state('floor3', { do: 'fill', selector: '#floor', value: '3' }), state('full', press('[data-seat="A2"]'))] }, { id: 'S02', viewport: 'desktop', states: [state('done', press('[data-seat="A1"]'), press('#ok'))] }];
+  const items = [at('S01', 'floor3', '#seats > p', '3층 B1'), at('S01', 'full', '#book > h2', '예약 창'), at('S02', 'done', '#done > h2', '처리함')], improved = [['<title>예약', '<title>예약 (개선안)'], ...edits].reduce((s, [from, to]) => { assert.equal(s.split(from).length, 2, from); return s.replace(from, () => to); }, SEATS);
+  for (const d of ['out', 'shots/cur', 'shots/aft']) mkdirSync(join(dir, d), { recursive: true });
+  writeFileSync(join(dir, 'out/mock.html'), SEATS);
+  writeFileSync(join(dir, 'out/modify.html'), improved);
+  const files = { 'run.json': { schemaVersion: 1, viewports: [{ id: 'desktop', w: 900, h: 700, dpr: 2, mobile: false, touch: false }], clock: { startAt: '2026-01-02T03:04:05.000Z', timezone: 'Asia/Seoul' }, randomSeed: 'aa' }, 'screen-plan.json': { screens }, 'elements.json': { items, unstable: [] }, 'shots/aft/elements.json': { items }, 'shots/cur/index.json': { states: [] },
+    'after-plan.json': { states: [{ screen: 'S01', key: 'full', aftSteps: [], aftReady: null, ...own }] }, 'approval-2.json': { approvedItems: [{ item: 'S01-1' }, { item: 'S01-2' }] },
+    'items.json': { items: [{ id: 'S01-1', screen: 'S01', state: 'floor3', wording: [] }, { id: 'S01-2', screen: 'S01', state: 'full', wording: [{ selector: '#close', before: '확인 안 함', after: '닫기' }] }] } };
+  for (const [name, value] of Object.entries(files)) writeJson(join(dir, name), value);
+  more(dir);
+  try { return await only('rerender', dir); } finally { removeTree(dir); }
+}
+
+describe('rerender on two screens that a script hides and shows', { skip: SKIP }, () => {
+  const MARK = ["'<p>' + f", "'<p data-mx-item=\"S01-1\">' + f"], CLOSE = ['확인 안 함', '닫기'], FULL = ["if (e.target.dataset.seat)", "if (e.target.dataset.seat && e.target.dataset.seat !== 'A2')"];
+  test('it comes back to a filtered list and to a dialog whose button got the approved name', SLOW, async () => {
+    const r = await seatRun([MARK, CLOSE]);
+    assert.deepEqual([r.problems, r.unchecked, r.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
+  });
+  test('it sees there that a mark is gone', SLOW, async () => {
+    const r = await seatRun([["'<p>' + f", "'<p' + ((window.drawn = (window.drawn ?? 0) + 1) > 6 ? '' : ' data-mx-item=\"S01-1\"') + '>' + f"], CLOSE]);
+    assert.match(r.problems, /S01:floor3 에서 다른 화면에 다녀온 뒤 표시가 사라짐: S01-1/);
+  });
+  test('a name that nobody approved is another button', SLOW, async () => {
+    const r = await seatRun([MARK, ['확인 안 함', '나가기']]);
+    assert.deepEqual([r.problems, r.unchecked], ['', ['S01:full: 나가는 메뉴가 바뀜: 확인 안 함. 개선본에서 다녀오는 동작을 정하지 못함']]);
+  });
+  test('an approved change that shows the state without its dialog leaves out what closed it, and no other state does', SLOW, async () => {
+    const good = await seatRun([MARK, FULL], { own: { aftReady: { selector: '#seats' } } });
+    assert.deepEqual([good.problems, good.unchecked, good.notes], ['', [], '다시 그린 뒤를 확인한 상태 2개']);
+    assert.match((await seatRun([MARK, FULL])).problems, /^S01:full 에서 다른 화면에 다녀오지 못함\. 보이지 않는 요소: #close/);
+  });
+});
+
 describe('on a complete run', { skip: SKIP }, () => {
   let space, done, finished;
   before(async () => {
@@ -226,8 +277,11 @@ describe('on a complete run', { skip: SKIP }, () => {
       }
       // the lines to copy are the very end of the output, the license last
       const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
-      assert.deepEqual([copied[1], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
-      assert.equal(copied.length, sourceLines(source).length + 2);
+      const unusual = copied.slice(1, copied.indexOf('  합성 의견은 가설이고 실제 사용자 조사가 아님'));
+      assert.deepEqual([unusual.length, unusual[0]], [2, '  확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음'], unusual.join('\n'));
+      assert.equal(unusual[1], `  평소와 다른 값: ${read(done, 'report.json').signals.join(', ')}`);
+      assert.deepEqual([copied[3], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
+      assert.equal(copied.length, sourceLines(source).length + 4);
       // what the comparison calls by selector and property is told as 01 tells it
       const raw = read(done, 'report.json').closing.differences.find((l) => l.startsWith('S01-1 의도한 차이'));
       assert.match(raw, /span:nth-of-type.* 의 color: rgb/);

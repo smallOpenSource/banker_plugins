@@ -292,6 +292,10 @@ function openFile(file) {
   });
 }
 
+/** A picture that the model opens for itself is on no screen of the user, and sessions said that they had shown it. */
+const unseenWords = (file) => `사용자에게 그대로 할 말: 제시본을 브라우저로 열지 못해 그림을 보여 드리지 못했습니다. ${file} 을 직접 열어 보신 뒤 답해 주십시오. 다른 PC 에서 보시려면 checkpoint-2 폴더를 통째로 옮기시면 됩니다.
+그림을 읽는 도구로 연 그림은 모델만 봄. 사용자에게 보였다고 말하지 않음`;
+
 async function show(runDir, { stdout, open }) {
   const file = join(runDir, FOLDER, 'draft.html'), manifestFile = join(runDir, FOLDER, 'manifest.json');
   if (!existsSync(file) || !existsSync(manifestFile)) throw new PfError('제시본이 없음. draft build 를 먼저 실행', 2);
@@ -299,7 +303,7 @@ async function show(runDir, { stdout, open }) {
   if (hashPath(file) !== manifest.draftSha256) throw new PfError('제시본이 만든 뒤 바뀜. draft build 를 다시 실행');
   const reason = await open(file);
   writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason } });
-  stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것` : '기본 브라우저로 열었음'}\n`);
+  stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것\n${unseenWords(file)}` : '기본 브라우저로 열었음'}\n`);
   return 0;
 }
 

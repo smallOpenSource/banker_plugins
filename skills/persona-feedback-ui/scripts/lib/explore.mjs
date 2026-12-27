@@ -1,6 +1,7 @@
 // explore.mjs: looks at the screens of a mock one action at a time.
 //   explore open       a new browser with an empty storage and no steps
-//   explore snapshot   what can be used on the screen now: role, name, selector, and whether it was pressed before
+//   explore snapshot   what can be used on the screen now: role, name, selector, whether it was pressed before, and the
+//                      values of a select, of radio buttons or tabs that were not chosen yet
 //   explore act        one step of a screen plan, then what changed on the screen
 //   explore back       takes the last step back
 // No browser stays open between two commands. The steps are kept in <run>/explore.json and every command replays
@@ -9,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stepText, withBrowser } from './browser-adapter.mjs';
 import { doSteps, measure } from './capture.mjs';
+import { choiceLines, choicesOn, noteChoices, unchosen } from './choices.mjs';
 import { PfError, assertInputUnchanged, readJson, readRun, resolveRun, sha256, writeJson } from './run-state.mjs';
 import { serve } from './static-server.mjs';
 
@@ -71,11 +73,13 @@ async function look(page, session, { route, title }) {
   return entries;
 }
 async function snapshot(page, session, stdout) {
-  const { route, title } = await place(page), list = await look(page, session, { route, title });
+  const { route, title } = await place(page), list = await look(page, session, { route, title }), choices = await choicesOn(page);
+  noteChoices(session, choices);
   const one = (id) => session.same[id]?.id ?? id, all = Object.entries(session.seen);
   const pressed = new Set(all.filter(([, e]) => e.pressed).map(([id]) => one(id)));
   const left = (of) => new Set(of.map(([id]) => one(id)).filter((id) => !pressed.has(id))).size;
   const lines = list.map((e) => `${pressed.has(one(idOf(route, e))) ? '누름' : '안 누름'}\t${e.role}\t${e.name || '(이름 없음)'}\t${e.selector}${e.disabled ? '\t사용 안 됨' : ''}`);
+  lines.push(...choiceLines(unchosen(session, {}, choices)));
   stdout.write(`${[`주소: ${route}`, `제목: ${title}`, `동작: ${session.steps.length}개`, ...lines, ...notices(page).map(page.hide)].join('\n')}\n`);
   stdout.write(`누르지 않은 요소: 이 화면 ${left(all.filter(([, e]) => e.route === route))}개, 지금까지 본 화면 전체 ${left(all)}개\n`);
 }
@@ -106,7 +110,7 @@ function readSession(runDir) {
   if (!existsSync(join(runDir, FILE))) throw new PfError('먼저 explore open 을 실행', 2);
   const session = readJson(join(runDir, FILE));
   if (!session.same) throw new PfError(`${FILE} 이 예전 형식이라 이어서 할 수 없음. explore open 을 다시 실행`, 2);
-  return session;
+  return { choices: {}, ...session };
 }
 const saveSession = (runDir, session) => writeJson(join(runDir, FILE), session);
 
@@ -126,8 +130,8 @@ export const commands = {
     const { viewports } = readRun(runDir), viewport = options.viewport ?? viewports[0].id;
     if (!viewports.some((v) => v.id === viewport)) throw new PfError(`없는 뷰포트: ${viewport}. 있는 것: ${viewports.map((v) => v.id).join(', ')}`, 2);
     // what was seen and pressed stays: the count covers the whole search, not one path
-    const old = existsSync(join(runDir, FILE)) ? readJson(join(runDir, FILE)) : {}, { looks, same, seen } = old.same ? old : { looks: {}, same: {}, seen: {} };
-    const session = { schemaVersion: 1, viewport, steps: [], looks, same, seen };
+    const old = existsSync(join(runDir, FILE)) ? readJson(join(runDir, FILE)) : {}, { looks, same, seen, choices = {} } = old.same ? old : { looks: {}, same: {}, seen: {} };
+    const session = { schemaVersion: 1, viewport, steps: [], looks, same, seen, choices };
     await onScreen(runDir, session, (page) => snapshot(page, session, stdout));
     saveSession(runDir, session);
   }),
@@ -145,10 +149,12 @@ export const commands = {
     await onScreen(runDir, session, async (page) => {
       const before = await measure(page), from = await place(page), old = notices(page);
       const list = await look(page, session, from);
+      noteChoices(session, await choicesOn(page));
       // the given selector may be written in another way than the one the snapshot shows
       const own = step.selector ? await page.run((s) => { try { const el = document.querySelector(s); __pf.used = el; return el && { selector: __pf.selectorOf(el), password: __pf.isPassword(el) }; } catch { return null; } }, step.selector) : null;
       const still = await page.step(step);
       const to = await place(page), changes = changesBetween(before, await measure(page));
+      noteChoices(session, await choicesOn(page), own?.selector);
       const used = list.find((e) => e.selector === own?.selector);
       if (used && ['click', 'tap', 'fill', 'press'].includes(step.do)) {
         used.entry.pressed = true;

@@ -40,8 +40,8 @@ node "<S>/scripts/consensus.mjs" tally "<R>" --root "<W>" --apply --dry-run
 node "<S>/scripts/consensus.mjs" tally "<R>" --root "<W>" --apply
 ```
 
-7. 새 합의(`newConsensus`)가 0건이면 끝난다. 아니면 다음 회차를 새 좌석으로 한다. 상한은 5회차다.
-8. 되돌려 넣는다.
+7. 새 합의(`newConsensus`)가 0건이면 끝난다. 아니면 다음 회차를 새 좌석으로 한다. 5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다. 실행 전체를 멈추지 않는다.
+8. 되돌려 넣고 다음 단계로 간다.
 
 ```bash
 node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
@@ -54,7 +54,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 - 합의하는 동안 `items.json`, `decisions-2.json`, `copy.json` 을 고치지 않는다. 고쳐야 하면 `W` 폴더를 지우고 처음부터 한다.
 - 9, 10단계에서 문구가 바뀌면 그 글을 쓰는 변경 묶음의 `text` 도 확정 문구로 고친다. 이어서 `preview build`, `preview combine --set recommended`, `draft build` 를 차례로 실행한다. 옛 문구가 남은 묶음이 있으면 확인 2가 열리지 않는다.
 - 11단계에서는 합의한 글을 보완 기록에 쓰고 `modify compose` 부터 이어 간다. `modify check` 를 통과한 뒤에 새 문구를 더했으면 `modify compose` 를 먼저 실행해야 `wording extract` 가 그 문구를 꺼낸다.
-- 5회차에도 새 합의가 있으면 멈추고 그 사실을 보고에 적는다. `wording apply` 는 할 수 있다.
+- 5회차 상한에서 그만둔 사실은 01 의 한계와 `finish` 의 `결과 보고에 그대로 옮길 줄` 에 나온다. 보고에 옮긴다.
 
 ## 좌석
 
