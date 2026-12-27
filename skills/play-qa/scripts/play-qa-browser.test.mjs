@@ -51,17 +51,28 @@ const board = `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:28
 go.onclick = () => { document.body.innerHTML = '<div id="pawn"></div><button id="step">Step</button>'; let at = 60; step.onclick = () => { at += 90; pawn.style.left = at + "px"; }; };
 </script>`;
 
+// 화면을 가득 채운 판에서 Enter 를 누르면 작은 글만 사라지고, 오른쪽 키는 칸을 옮기고, 왼쪽 키를 누르면 끝없이 도는 게임
+const stuck = `<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}</style><canvas id="c" width="1280" height="800"></canvas><script>
+const g = document.getElementById("c").getContext("2d"); let on = false, at = 600;
+function draw() {
+  for (let y = 0; y < 800; y += 40) for (let x = 0; x < 1280; x += 40) { g.fillStyle = (x + y) % 80 ? "#354" : "#687"; g.fillRect(x, y, 40, 40); }
+  g.fillStyle = "#fff"; g.font = "20px sans-serif"; if (!on) g.fillText("Press Enter", 580, 380); g.fillStyle = "#d22"; g.fillRect(at, 700, 60, 60);
+}
+onkeydown = (e) => { if (e.code === "Enter") on = true; if (on && e.code === "ArrowRight") at += 40; if (on && e.code === "ArrowLeft") for (;;); draw(); };
+draw();
+</script>`;
+
 const run = (...args) => new Promise((done) => {
   const p = spawn(process.execPath, [script, ...args]), out = [];
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
   p.on("close", (code) => done({ code, text: Buffer.concat(out).toString("utf8") }));
 });
 async function play(name, target, device, plan) {
-  const dir = join(tmp, name), opened = await run("open", target, "--device", device, "--out", dir);
+  const dir = join(tmp, name), opened = await run("open", target, "--device", device, "--because", device === "pc" ? "PC 게임이야" : "휴대폰 게임이야", "--out", dir);
   assert.equal(opened.code, 0, opened.text);
   writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
   let last;
-  for (let i = 0; i < 6; i++) { last = await run("run", dir, "--limit", "240"); if (last.code === 0 || !/이어 감/.test(last.text)) break; }
+  for (let i = 0; i < 6; i++) { last = await run("run", dir, "--limit", "240"); if (last.code === 0 || !/남은 일이 있음/.test(last.text)) break; }
   assert.equal(last.code, 0, last.text);
   const read = readPlan(join(dir, "plan.json")), state = readState(dir);
   return { dir, plan: read, log: last.text, outs: Object.fromEntries(read.rows.map((r) => [r.n, outcome(r, read, state)])) };
@@ -83,7 +94,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }) };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -99,7 +110,9 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.match(wrong.text, /1번 줄: [^\n]*because[^]*2번 줄: code 가/);
     const ok = await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "됨", code: got.outs[2].code }, 3: { verdict: "됨" }, 4: { verdict: "됨" } });
     assert.equal(ok.code, 0, ok.text);
-    assert.match(ok.text, /\[보낼 글\][^]*실제 결함: 0건/);
+    assert.match(ok.text, /\[보낼 글\][^]*보지 않은 기기: 휴대폰[^]*실제 결함: 0건[^]*\[보낼 글 끝\]\s*$/);
+    assert.equal(got.outs[4].sheets.length, 1, "점수 줄에서 꼭 열 그림은 한 장");
+    assert.match(wrong.text, /^\[다음 차례\] 아직 답을 내지 않음/);
   });
 
   test("결함 셋: 상자가 판마다 다른 자리에 떨어져도 세 줄이 그대로임을 재고, 됨 을 돌려보내고, 결함 3건으로 보고함", { timeout: 1_500_000 }, async () => {
@@ -112,6 +125,16 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.equal(ok.code, 0, ok.text);
     assert.match(ok.text, /실제 결함: 3건[^]*되는 시작 방법: Enter 키[^]*시작: Enter 키/);
     assert.match(readFileSync(join(got.dir, "report.md"), "utf8"), /실제 결함: 3건/);
+  });
+
+  test("시작할 때 조금만 바뀌는 게임에도 들어가고, 조작 뒤 게임이 멈추면 결함으로 보고함", { timeout: 1_500_000 }, async () => {
+    const key = (n, kind, code, ms) => ({ n, device: "pc", kind, guide: n, do: { key: code, ms }, expect: "바뀜" });
+    const got = await play("stuck", `${base}/stuck`, "pc", { guide: ["Press Enter to start", "Right arrow key", "Left arrow key"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [key(1, "start", "Enter", 250), key(2, "move", "ArrowRight", 300), key(3, "move", "ArrowLeft", 300)] });
+    assert.equal(got.outs[2].changed, true, got.log);
+    assert.ok(got.outs[3].hung >= 2 && got.outs[3].sheets.length === 1, got.log);
+    const ok = await reported(got, { 1: { verdict: "됨", because: "Press Enter 글이 사라짐" }, 2: { verdict: "됨" }, 3: { verdict: "결함" } });
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]*하고 나면 게임이 멈춤/);
   });
 
   test("폴더로 준 DOM 게임: 휴대폰에서 단추를 탭해 시작하고, 빗나간 탭은 그대로임을 잼", { timeout: 1_500_000 }, async () => {

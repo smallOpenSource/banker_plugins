@@ -19,7 +19,7 @@ export async function serveGame(target) {
   const root = fs.statSync(target).isDirectory() ? target : path.dirname(target), page = root === target ? '' : encodeURIComponent(path.basename(target));
   const server = http.createServer((req, res) => {
     const file = fileOf(root, req.url);
-    const head = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cache-Control': 'no-store' };
+    const head = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cache-Control': 'no-store' };
     if (!file) { res.writeHead(404, head).end(); return; }
     res.writeHead(200, { ...head, 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream' });
     fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);

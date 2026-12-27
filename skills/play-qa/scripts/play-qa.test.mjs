@@ -7,10 +7,10 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, happenings, movedBy, playBox, readings, restless, without } from "./measure.mjs";
-import { missingRows, planProblems, readPlan } from "./plan.mjs";
+import { missingRows, narrowProblem, planProblems, readPlan } from "./plan.mjs";
 import { keyOf } from "./player.mjs";
-import { measuredWords, verdictProblem } from "./report.mjs";
-import { controlId, judge, probeVerdicts } from "./work.mjs";
+import { measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
+import { controlId, judge, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -64,6 +64,14 @@ test("안내에서 빠진 줄을 찾음: 시작은 기기마다, 방향은 키�
   assert.deepEqual(missingRows(plan(["두 손가락으로 돌리기"], [], { noStart: true, skip: [{ guide: 1, why: "손가락 하나만 넣을 수 있음" }, { guide: "score", why: "점수가 없는 게임" }] }), ["phone"]), { starts: [], others: [] });
 });
 
+test("안내마다 줄이 있어야 함: 목숨, 다시 시작, 일시정지, 이름을 적은 키, 점수 안내가 여럿", () => {
+  const guide = ["Press Enter to start", "코인은 10점", "적에 닿으면 목숨이 1 줄어듦", "R 키로 다시 시작", "P 키로 일시정지, 다시 누르면 재개", "Z 키로 쏘아 적을 맞히면 점수 50점"];
+  const rows = [{ n: 1, device: "pc", kind: "start", do: { key: "Enter" } }, { n: 2, device: "pc", kind: "score", guide: 2, do: { wait: true } }];
+  assert.deepEqual(whats(missingRows(plan(guide, rows), ["pc"]).others), ["PC에서 KeyR 키", "PC에서 KeyP 키", "PC에서 KeyZ 키", "점수나 목숨을 바꾸는 행동(안내 3번)", "점수나 목숨을 바꾸는 행동(안내 6번)"]);
+  assert.deepEqual(whats(missingRows(plan(["R 키로 다시 시작"], [], { noStart: true, skip: [{ guide: "score", why: "점수가 없는 게임" }] }), ["phone"]).others), ['안내 1번 "R 키로 다시 시작"']);
+  assert.deepEqual(whats(missingRows(plan(["Press X to jump", "A, D 키로 이동", "Space 로 점프"], [], { noStart: true }), ["pc"]).others).slice(0, 4), ["PC에서 KeyX 키", "PC에서 KeyA 키", "PC에서 KeyD 키", "PC에서 Space 키"]);
+});
+
 test("조작표의 꼴: 한 줄에 조작 둘, 화면 밖 자리, 모르는 키, 겹친 번호를 거절하고 UTF-16 파일도 읽음", () => {
   const row = (more) => ({ n: 1, device: "pc", kind: "move", do: { key: "ArrowLeft" }, expect: "왼쪽으로 감", ...more }), wrong = (more) => planProblems(plan([], [row(more)]), ["pc"]).join("\n");
   assert.equal(wrong({}), "");
@@ -74,11 +82,29 @@ test("조작표의 꼴: 한 줄에 조작 둘, 화면 밖 자리, 모르는 키,
   assert.match(wrong({ do: { key: "constructor" } }), /모르는 키/);
   assert.match(wrong({ kind: "score" }), /숫자 자리/);
   assert.match(wrong({ verdit: "됨" }), /모르는 칸 verdit/);
+  assert.equal(wrong({ more: [{ key: "ArrowLeft", ms: 1600 }] }), "");
+  assert.match(wrong({ more: [{ key: "ArrowRight" }] }), /저마다 줄을 나눔/);
+  assert.match(wrong({ more: [{ drag: [[1, 1], [90, 1]] }] }), /저마다 줄을 나눔/);
+  assert.equal(wrong({ kind: "score", at: [10, 10, 80, 30], do: { wait: true }, more: [{ key: "ArrowLeft" }] }), "", "점수 줄의 more 는 다른 조작도 됨");
+  assert.match(planProblems(plan([], [row({ device: "phone", do: { tap: [9, 9] }, more: [{ key: "Space" }] })]), ["phone"]).join(), /휴대폰에는 키보드가 없음/);
   assert.match(planProblems(plan([], [row({}), row({})]), ["pc"]).join(), /번호가 겹침/);
   const file = join(tmp, "wide.json");
   writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('{"guide": ["점수"], "rows": []}', "utf16le")]));
   assert.deepEqual(readPlan(file).guide, ["점수"]);
   assert.equal(keyOf("KeyZ").key, "z");
+});
+
+test("기기를 줄이려면 그 기기 하나를 말한 사용자의 말이 있어야 함", () => {
+  assert.equal(narrowProblem(["phone", "pc"]), "");
+  assert.match(narrowProblem(["phone"]), /--because/);
+  assert.match(narrowProblem(["phone"], "휴대폰이랑 PC 둘 다에서 하는 게임이야"), /PC 도 말하고 있음/);
+  assert.match(narrowProblem(["phone"], "휴대폰이랑 PC 둘 다에서 하는 게임이야. 고치지는 말고 알려만 줘"), /PC 도 말하고 있음/);
+  assert.match(narrowProblem(["phone"], "폰하고 PC 에서 하는 건데 고치지 말고 결함만 말해 줘"), /PC 도 말하고 있음/);
+  assert.match(narrowProblem(["phone"], "works on phone and desktop, just tell me, do not fix"), /PC 도 말하고 있음/);
+  assert.match(narrowProblem(["phone"], "내가 폰이랑 컴퓨터용으로 만든 게임이야"), /PC 도 말하고 있음/);
+  assert.match(narrowProblem(["phone"], "게임 한번 해 봐"), /휴대폰 이야기가 없음/);
+  for (const said of ["휴대폰 게임이야", "PC 는 빼고 폰만 봐 줘", "just the phone, not the desktop", "PC 도 되지만 이번에는 휴대폰에서만 봐", "phone only, desktop later"]) assert.equal(narrowProblem(["phone"], said), "", said);
+  assert.equal(narrowProblem(["pc"], "PC 에서만 하는 게임"), "");
 });
 
 // ---------- 판정 ----------
@@ -93,6 +119,7 @@ test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
   assert.equal(no({ verdict: "결함", because: "키를 놓아도 계속 움직임" }, true), "");
   assert.match(no({ code: "124" }, true), /CODE 와 다름/);
   assert.doesNotMatch(no({ code: "124" }, true), /123/, "CODE 를 알려 주지 않음");
+  assert.equal(no({ code: "555, 123" }, true), "", "더 본 그림의 숫자가 섞여도 됨");
   assert.match(no({ code: undefined }, true), /그림 1장을 열고/);
   assert.match(no({ after: "" }, true), /before 와 after/);
   assert.match(no({}, null), /기계가 가르지 못한/);
@@ -121,8 +148,8 @@ test("다시 재어 갈리는 줄은 바뀜 도 그대로 도 아니고, 근거�
   assert.match(measuredWords(torn), /ㄴ 때는 잴 때마다 달라 가르지 못함/);
 });
 const watched = (row, { changes = [], events = [], tried = ["ㄱ"], blank = false }) => {
-  const d = { way: { name: "ㄱ" }, runs: [{ every: 200, events }], changes, events, frames: 60, blank, noisy: false, sheets: [] };
-  return { row: { n: 1, device: "pc", kind: "score", do: { wait: true }, code: "1", before: "0", after: "0", ...row }, code: "1", sheets: [], ways: [d], tried, changed: changes.length > 0 };
+  const d = { way: { name: "ㄱ" }, runs: [{ every: 200, events }], shown: { every: 200, events }, changes, events, frames: 60, blank, noisy: false, sheets: [] };
+  return { row: { n: 1, device: "pc", kind: "score", do: { wait: true }, code: "1", before: "0", after: "0", ...row }, code: "1", sheets: [], ways: [d], main: d, tried, changed: changes.length > 0 };
 };
 test("점수 줄: 그대로인 점수는 됨 이 아니고, 결함은 그 행동이 된 장이 있어야 하고, 살펴볼 장을 두고 확인하지 못함 이라 하지 못함", () => {
   const events = [{ frame: 11, x: 5, y: 5, how: "제자리에서 색이나 꼴이 바뀜" }], no = (...a) => verdictProblem(watched(...a));
@@ -133,8 +160,82 @@ test("점수 줄: 그대로인 점수는 됨 이 아니고, 결함은 그 행동
   assert.match(no({ verdict: "결함", frame: 11 }, {}), /because/);
   assert.match(no({ verdict: "됨" }, { blank: true, changes: [3] }), /글자가 없음/);
   const three = { events, tried: ["ㄱ", "ㄴ", "ㄷ"] };
-  assert.match(no({ verdict: "확인하지 못함", because: "잘 모르겠음 셋 다" }, three), /살펴볼 장 11/);
+  assert.match(no({ verdict: "확인하지 못함", because: "잘 모르겠음 셋 다" }, three), /결함을 가리킴[^]*11번 장/);
+  assert.match(no({ verdict: "확인하지 못함" }, { events }), /결함을 가리킴/, "방법을 더하라고 하기 전에 볼 장을 알려 줌");
+  assert.match(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것" }, { events }), /셋 이상/);
   assert.equal(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것" }, three), "");
+});
+
+test("점수 줄: 꼭 열 그림은 한 장이고, 숫자가 바뀐 것을 본 뒤에는 다른 방법을 하지 않음. 보지 않은 기기는 보고 첫머리에 적음", () => {
+  const row = { n: 1, device: "pc", kind: "score", guide: 1, do: { wait: true }, more: [{ key: "ArrowLeft" }], at: [10, 10, 80, 30], expect: "받으면 1점", verdict: "됨", before: "0", after: "1" };
+  const p = plan(["받으면 1점"], [row], { noStart: true }), run = (changes, events, sheets) => ({ ok: true, events, frames: 60, every: 200, score: { changes }, sheets });
+  const pictures = (name) => [{ file: `${name}-look.jpg`, code: "111", must: true }, { file: `${name}-1.jpg`, code: "222" }, { file: `${name}-2.jpg`, code: "333" }];
+  const device = { boot: 0, play: { x: 0, y: 0, w: 9, h: 9 }, drawn: 9 }, state = { target: "x", left: { devices: ["phone"], because: "PC 게임이야" }, devices: { pc: device }, enter: { pc: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
+  const [first, second] = waysOf(row, p, state), hit = [{ frame: 7, x: 1, y: 1, how: "사라짐" }];
+  state.runs = { [first.id]: [run([], [], pictures("a")), run([], [])], [second.id]: [run([], hit, pictures("b")), run([], hit)] };
+  const still = outcome(row, p, state);
+  assert.deepEqual([still.code, still.main.way.id, still.sheets.map((s) => s.file), still.extra.length], ["111", second.id, ["b-look.jpg"], 2]);
+  assert.match(verdictProblem({ ...still, row: { ...row, code: "111", verdict: "확인하지 못함" } }), /결함을 가리킴[^]*7번 장/);
+  state.runs = { [first.id]: [run([9], hit, pictures("a"))] };
+  const scored = outcome(row, p, state);
+  assert.deepEqual([scored.changed, scored.sheets.length, verdictProblem({ ...scored, row: { ...row, code: "111" } })], [true, 1, ""]);
+  state.enter = {};
+  nextWork(p, state).put({ ok: true, acts: [] });
+  assert.equal(nextWork(p, state), null, "남은 방법을 하지 않음");
+  assert.equal(reportText([scored], p, state, "dir")[2], '보지 않은 기기: 휴대폰. 사용자의 말로 적은 까닭: "PC 게임이야"');
+});
+
+// 브라우저 없이 만든 결과: 두 판이 모두 changed 이거나 모두 그대로
+const quiet = "0".repeat(100), lit = "0".repeat(44) + "1111" + "0".repeat(52);
+const shot = (on) => ({ ok: true, active: on, last: on, cols: 10, rows: 10, scale: 1 }), froze = { ok: false, hung: true, error: "멈춤", files: {} }, broke = { ok: false, error: "no reply" };
+function made(row, runs, more = {}) {
+  const p = plan(["안내 하나", "안내 둘"], [row], { noStart: true }), state = { target: "x", devices: { pc: { drawn: 100 }, phone: { drawn: 100 } }, enter: { pc: { ok: true, acts: [] }, phone: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [], ...more };
+  waysOf(row, p, state).forEach((w, i) => { state.runs[w.id] = runs[i]; state.controls[controlId(w)] = [shot(quiet), shot(quiet)]; state.sheets[w.id] = { ok: true, sheets: [{ file: i + ".jpg", code: "10" + i }] }; });
+  return { p, state, out: outcome(row, p, state) };
+}
+const base = { n: 1, device: "pc", kind: "move", guide: 1, do: { key: "KeyZ" }, expect: "쏨", before: "앞", after: "뒤", code: "100, 101" };
+const judged = (row, runs) => (verdict, because) => verdictProblem(made({ ...base, ...row, verdict, because }, runs).out);
+test("됨 은 do 의 결과로만 받음. 게임이 멈춘 줄은 결함으로, 끝내지 못한 줄은 한 번 더 해 본 뒤 확인하지 못함 으로 끝낼 수 있음", () => {
+  const more = judged({ more: [{ key: "KeyZ", ms: 2000 }] }, [[shot(quiet), shot(quiet)], [shot(lit), shot(lit)]]);
+  assert.match(more("됨"), /more 만 바뀌어 됨 이 아님/);
+  assert.equal(more("결함", "안내대로 짧게 누르면 안 됨"), "");
+  const stuck = judged({}, [[froze, froze]]);
+  assert.match(stuck("됨"), /게임이 멈췄음/);
+  assert.equal(stuck("결함"), "");
+  const { p, state, out } = made({ ...base, verdict: "결함" }, [[froze, froze]]);
+  assert.match(reportText([out], p, state, "dir").join("\n"), /실제 결함: 1건\n1\. \*\*PC: KeyZ 키 [^\n]*하고 나면 게임이 멈춤/);
+
+  const row = { ...base, verdict: "확인하지 못함", because: "게임이 답하지 않아 찍지 못함" }, bad = made(row, [[broke, broke]]);
+  assert.match(verdictProblem(bad.out), /run 을 다시 실행함/);
+  assert.equal(nextWork(bad.p, bad.state)?.name, "PC의 게임 화면");
+  nextWork(bad.p, bad.state).put({ ok: true, acts: [] });
+  nextWork(bad.p, bad.state).put({ ok: true, acts: [] });
+  assert.equal(nextWork(bad.p, bad.state), null, "실패 두 번이면 남은 일이 없음");
+  assert.equal(retryFailed([bad.out], bad.p, bad.state), true, "run 을 다시 부르면 한 번 더 해 봄");
+  bad.state.runs[waysOf(row, bad.p, bad.state)[0].id] = [broke, broke];
+  const last = outcome(row, bad.p, bad.state);
+  assert.equal(retryFailed([last], bad.p, bad.state), false, "끝없이 되풀이하지 않음");
+  assert.equal(verdictProblem(last), "");
+  assert.match(reportText([last], bad.p, bad.state, "dir").join("\n"), /1번 줄 확인하지 못함: 게임이 답하지 않아/);
+});
+
+test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기가 달라도 하나", () => {
+  const tap = (n, device, guide, at) => made({ ...base, n, device, guide, do: { tap: at }, expect: `안내 ${guide}`, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { p, state } = made(base, [[shot(quiet)]]);
+  const text = (...outs) => reportText(outs, p, state, "dir").join("\n");
+  assert.match(text(tap(1, "phone", 1, [100, 900]), tap(2, "phone", 2, [650, 1200])), /실제 결함: 2건/);
+  assert.match(text(tap(1, "phone", 1, [100, 900]), tap(2, "pc", 1, [100, 700])), /실제 결함: 1건/);
+});
+
+test("브라우저가 죽은 것은 그 일의 실패로 세지 않고 멈춤. 같은 일에서 세 번 죽으면 실패로 셈", async () => {
+  const dir = join(tmp, "died"), { p, state } = made(base, [[]]), bw = { errors: [], ask: async () => {}, openPage: async () => { throw new Error("Target.createTarget: the browser exited (SIGKILL)"); } };
+  mkdirSync(join(dir, "shots"), { recursive: true });
+  state.devices = { pc: { boot: 0, drawn: 100 } };
+  writeFileSync(join(dir, "shots", "title-pc.png"), "");
+  nextWork(p, state).put({ ok: true, acts: [] });
+  const go = () => workOn({ bw, dir, state, url: "x", began: Date.now() }, p, 60000, () => {}), id = waysOf(base, p, state)[0].id;
+  for (const i of [1, 2]) { assert.equal(await go(), false, `${i}번째`); assert.deepEqual(state.runs[id], []); }
+  await go();
+  assert.equal(state.runs[id].filter((r) => !r.ok).length > 0, true);
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {
@@ -145,6 +246,9 @@ test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3",
   assert.equal(run(["run", join(tmp, "none")]).status, 2);
   mkdirSync(join(tmp, "game"));
   writeFileSync(join(tmp, "game", "index.html"), "<!doctype html>");
+  const narrow = run(["open", join(tmp, "game"), "--device", "phone"]);
+  assert.equal(narrow.status, 2);
+  assert.match(narrow.stderr, /--because/);
   const lost = run(["open", join(tmp, "game"), "--out", join(tmp, "out")], { CHROME: join(tmp, "no-browser") });
   assert.equal(lost.status, 3, lost.stderr);
   assert.match(lost.stderr, /setup-playwright/);

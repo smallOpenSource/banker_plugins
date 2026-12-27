@@ -124,6 +124,8 @@ const CASES = {
   "skills/vertical-pptx/verify_a4p.mjs": {},
   "skills/video-build-guide/references/vbg.mjs": {},
   "skills/video-gen/scripts/video-gen.mjs": {},
+  "skills/visual-ralph/references/png-diff.mjs": {},
+  "skills/visual-ralph/references/visual-loop.mjs": {},
   "skills/wbs-gen/scripts/wbs-gen.mjs": {},
   "skills/wide-pptx/scripts/wide-pptx.mjs": {},
 };
@@ -132,7 +134,6 @@ const CASES = {
 const NOT_AN_ENTRY_CHECK = {
   "codex/renamed-skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
   "skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
-  "skills/visual-ralph/references/png-diff.mjs": {},
   "hooks/telemetry-count-codex.mjs": "matches argv[1] by its file name, no realpath",
 };
 

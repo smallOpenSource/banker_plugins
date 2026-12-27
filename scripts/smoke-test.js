@@ -276,6 +276,7 @@ try {
   const DRM_KEEP = [
     ['skills/audit-security/SKILL.md', 'requirements.txt', 'a name the Python tools fix; the skill only reads it'],
     ['skills/audit-security/SKILL.md', '<requirements>.txt', 'the same name in a command template'],
+    ['skills/ultra-interview/references/interview.mjs', '.txt', 'requirements.txt in a file-name pattern, a name the Python tools fix; the script only looks for it'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/rfp_pdf.txt', 'a record of past research, not a step'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/nist6001.txt', 'a record of past research, not a step'],
     ['skills/lineage/lineage.py', '.txt', 'reads the .txt name lineage 3.0.2 and earlier wrote (none matches since summarizer version 4); writes .md'],
@@ -1133,6 +1134,9 @@ try {
      && /어느 갈래도 통과가 아니다/.test(rqSkill) && /같은 이슈가 서로 다른 반복 3번/.test(rqSkill)
      && /게이트 항만 거짓\(그 밖은 APPROVE\) → ITERATE\(한도 소진, 원인 gate\)/.test(rqSkill),
      'S17: --max exhaustion always terminates, never as a pass (a run only the gates held back names gate as its cause), and the same issue is 3 different iterations');
+  ok(/흔들림 재실행\(`flaky`\)만 남은 반복은 아직 끝난 반복이 아니다/.test(rqSkill) && /`need` 만큼 같은 `--iter <k>` 로 더 돌린 뒤 보낸다/.test(rqSkill)
+     && /이 재실행은 새 반복이 아니고 한도에 세지 않는다/.test(rqSkill),
+     'S17b: an iteration with only flaky reruns left is finished in place, never ended by --max or passed to a new iteration');
   // Which model a CLI seat runs is the probe's call, and the doc's table of reasons must be the
   // probe's own; two external seats on one model must be disclosed, not counted as two axes.
   const decisionSet = sameSet(listIn('DECISION_REASONS'), docLine('모델 결정 사유'), '모델 결정 사유');
@@ -1256,6 +1260,9 @@ try {
      && /`--id interactive` 로 따로 돌리지 않는다/.test(tmuxDrive) && /그 시나리오의 이번 순환 마지막 기록이어야 한다/.test(uqaSkill)
      && /한 기록을 두 행 이상이 근거로 들 수 없다/.test(uqaSkill),
      'uqa-rows: an ultraqa pass row rests on a passing scenario record of this cycle, and the interactive goal is the drive scripts\' scenario records');
+  ok(/`normal`, `malformed-input`, `misleading-output`, `flaky-test` 를 빼지 못한다/.test(uqaSkill) && /목표 명령을 글자 그대로 `run --id scenario-<번호> --iter <N>` 으로 3번 돌린 기록/.test(uqaSkill)
+     && /목표가 `build`, `lint`, `typecheck` 뿐이면 까닭을 적고 뺄 수 있다/.test(uqaSkill),
+     'uqa-needed: a goal that measures behaviour never leaves out the normal path, bad input, misleading output or flaky tests, and the flaky row is three runs of the goal command');
   // S19: outside OMX's tmux runtime an OMX stage runs as a recorded fallback, never a stop by itself, in all three chains.
   const tmuxBad = ['all-in-one', 'ultra-init', 'ultra-chain'].filter((n) => {
     const t = fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8');
@@ -1980,6 +1987,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     // on Claude Code the verdict came from Skill("...visual-verdict"): its JSON became the turn's last answer and the run stopped there
     ['skills/visual-ralph/SKILL.md', /^안쪽 스킬[^\n]*그 글로 턴을 끝내지 않고, 같은 턴에서[^]*^2\. 아래 판정 에이전트를 띄워[^\n]*판정 JSON 을 답으로 쓰지 않는다[^]*^- Claude Code: `Agent` 의 `Plan` 유형을 `model` 없이, `run_in_background: false` 로[^]*^- Codex: `spawn_agent` 를 역할과 `model` 없이[^]*^- 하위 에이전트를 띄울 수 없으면[^\n]*답이 아니라 `verdict-<n>\.json` 에 바로 쓴다[^\n]*`독립 판정 아님`/m, /Skill\(["']oh-my-claudecode:visual-verdict["']\)/],
+    // a run read the viewport from the picture, wrote that down as the approval and built; shots went without a verdict; the
+    // score stopped at 84 on the judges' guesses at sizes. visual-loop.mjs decides all three.
+    ['skills/visual-ralph/SKILL.md', /^2\. \*\*판정\*\*: `visual-loop\.mjs next` 가 종료 0[^]*^### 3\. [^]*그림 크기에서 읽은 viewport 는 승인이 아니다[^]*visual-loop\.mjs' approve [^\n]*--said '<사용자 말 원문>'`$[^]*^- 종료 1 은 아직 승인이 아니다[^\n]*답으로 보내고 \*\*멈춘다\*\*[^]*^승인 전: 구현 시작 금지[^]*^1\. [^\n]*번호가 붙은 스샷은 모두 판정을 받는다[^\n]*`before\.png`[^\n]*visual-loop\.mjs' next [^]*^4\. [^\n]*판정자의 말보다 측정값이 먼저다[^]*^`node [^\n]*visual-loop\.mjs' report /m, /그 말을 승인으로 기록하고 진행한다/],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
@@ -2007,6 +2017,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /시작 방법 하나가 안 되면 그것도 결함이다\. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다/],
     ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    // A session asked how users sign in with the answer in the README it had not opened.
+    ['skills/ultra-interview/SKILL.md', /^- I 후보는 저장소의 README[^\n]*연 저장소 파일이 없으면 `ask` 가 글을 내지 않는다/m],
     // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
     // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
     ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
@@ -2029,7 +2041,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
-    ['skills/ultra-interview/references/forms.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n가정 \([^\n]*\)\n[^]*\n\n전문가 작업 방식\n[^]*\n\n셈\n전체 항목 /m],
+    ['skills/ultra-interview/references/forms.md', /^정한 것\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n가정 \([^\n]*\)\n[^]*\n\n전문가 작업 방식\n[^]*\n\n셈\n전체 항목 /m],
     ['skills/ultra-interview/SKILL.md', /^- 나온 글을 [^\n]*그대로 보낸다\.[^]*^- \*\*사용자가 확인하거나 "이대로 마무리해 줘" 라고 하면\*\*[^]*^ {2}2\. `final` 을 다시 실행한다\.\n {2}3\. 나온 글을 그대로 보낸다\. 요약을 새로 쓰지 않는다/m],
     ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
     ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^- \*\*조사 줄이 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
@@ -2049,6 +2061,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],
     ['skills/vertical-pptx-setup/SKILL.md', /`답에 그대로 옮길 줄:` 뒤의 글을 보고에 그대로 옮긴다/],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
+    // A session put two methods it had found no source for into the plan, and one named the site's owner as the author.
+    ['skills/lfm/SKILL.md', /^- 필자는 그 글에 적힌 이름이다\.[^\n]*게시 사이트 이름만[^]*^\| 조정 \|[^\n]*`까닭: <[^\n]*왜 바꿨는지[^]*^- "계획 적용 항목" 에는[^\n]*글자까지 같게 쓴다\.[^\n]*못 찾은 방법은[^\n]*"모델 지식\(미확인\)"/m],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
     // Two groups answered 403 and the session wrote its result from the other two.
     ['skills/lfm/SKILL.md', /^## 관문 4개\n[^]*^2\. \*\*그룹 관문\.\*\*[^\n]*분야마다 3곳이 되기 전에는 결과를 쓰지 않는다[^]*6곳까지 열어도 3곳이 안 될 때만[^]*^3\. \*\*출처 관문\.\*\*[^]*^4\. \*\*답 관문\.\*\*/m, /관문 3개/],
@@ -2115,7 +2129,15 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /^# deep-research[^]*\*\*첫 동작: 검색보다 먼저 아래 명령을 실행한다\.\*\*[^\n]*\n\n```\nnode "<S>\/scripts\/research-report\.mjs" new\n```[^]*이름이 같은 내장 `Workflow` 의 `deep-research` 를 부르지 않는다[^]*^## 관문 4개/m, /Workflow\(\{/],
     ['skills/deep-research/SKILL.md', /^### 4\. Verify[^]*\*\*그 한 줄만 넘긴다\.\*\*[^]*\*\*표를 옮겨 적거나 고쳐 적지 않는다\.\*\*[^\n]*"확인 못함" 은 반증으로 센다/m],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
-    ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표/]),
+    ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록/]),
+    // Seven edits went in, the report said six, and the user agreed to change the original on that number.
+    ['skills/humanizer/SKILL.md', /`consensus\.mjs report` 의 `적용한 수정: N곳` 줄과 그 아래 목록을 그대로 보여 주고 원본에 쓸지 묻는다/],
+    // CLAUDE_CONFIG_DIR was set, the settings went into ~/.claude, and the report called the sandbox configured; exit 71 was left out.
+    ['skills/setup-sandbox/SKILL.md', /^## 6\. Claude Code 배선\n[^]*^S="\$\{CLAUDE_CONFIG_DIR:-\$HOME\/\.claude\}\/settings\.json"; [^\n]*\n\(cd ~ && python3 - "\$S" <<'EOF'[^]*설정 파일은 거기 찍힌 절대 경로로만 적는다[^]*^## 검증 \(보고 의무\)\n[^]*echo "답에 그대로 옮길 줄: 확인에서 실패한 명령:/m, /^timeout /m],
+    // A session said the last character of a kinetic scene was still coming in: it only has the accent color.
+    ['skills/video-gen/SKILL.md', /^\| `kinetic` \|[^\n]*마지막 글자 하나는 늘 강조색[^]*^### 4\. 미리 보기\n[^]*움직이는 중인지는 시각이 다른 `still` 둘을 견줘서만 말한다[^]*^### 5\. 렌더/m],
+    // The script aimed at 1:05 and the report only said "about 39 seconds".
+    ['skills/presentation-graphic-gen/SKILL.md', /^### 10\. 보고\n- 마지막 `make\.mjs` 출력 끝의 `== 보고에 그대로 옮길 글` 아래를 줄이지 않고 그대로 옮긴다/m],
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /실제 실패 출력에서 옮긴다/]),
     // Five sessions in a row looked at the first state only, or at none, and called the page done.
     ['skills/motion-sites/SKILL.md', /^## 4\. 넘기기 전 검사[^]*`node <엔진> check [^`]*--said [^`]*`[^]*^\| 1 \|[^\n]*고치고 다시[^]*^\| 3 \|[^\n]*자동 검사 안 함[^]*"답에 그대로 옮길 줄"[^]*^## 원본을 따를 때 지킬 것/m, /보지 못한 상태는 답에 적는다/],
@@ -2124,7 +2146,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
     // a small model wrote its own browser script, mixed keys in one page and misread a montage twice: the script now does each row alone,
     // measures it and refuses a verdict that does not match, so the skill text only has to keep the model on it
-    ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 아래의 글을 그대로 답으로 보낸다/m],
+    ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 그대로 답으로 보낸다/m],
+    ['skills/play-qa/SKILL.md', /`report` 가 `\[보낼 글\]` 을 냈을 때만 답한다[^]*--because "<사용자의 말 원문>"[^]*다른 키와 다른 입력은 저마다 줄이다/],
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],

@@ -1,0 +1,168 @@
+// Tests for visual-loop.mjs: a run that read the viewport from the picture and called it an approval, shots left without a
+// verdict, and a score that stopped at 84 while the measured numbers were not used.
+// Run from the repo root: node --test skills/visual-ralph/references/visual-loop.test.mjs
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
+import { granted } from "./visual-loop.mjs";
+
+const SCRIPT = fileURLToPath(new URL("./visual-loop.mjs", import.meta.url));
+const FIRST = "목표.png 와 같게 index.html 을 고쳐 줘";
+const [W, H] = [160, 120];
+
+function chunk(kind, body) {
+  const data = Buffer.concat([Buffer.from(kind, "latin1"), body]);
+  let c = ~0;
+  for (const b of data) { c ^= b; for (let k = 0; k < 8; k += 1) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
+  const [len, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+  len.writeUInt32BE(body.length);
+  sum.writeUInt32BE(~c >>> 0);
+  return Buffer.concat([len, data, sum]);
+}
+// A page with one bar `long` wide. `level`: another file with the same pixels.
+function picture(long, level = 9) {
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) raw.writeUIntBE(y >= 40 && y < 60 && x >= 20 && x < 20 + long ? 0x2f6b4f : 0xf3ead8, y * (W * 3 + 1) + 1 + x * 3, 3);
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(W); head.writeUInt32BE(H, 4); head[8] = 8; head[9] = 2;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+function setup(t) {
+  const home = mkdtempSync(join(tmpdir(), "vr 고리-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const goal = join(home, "목표.png");
+  writeFileSync(goal, picture(80));
+  const dir = join(home, "artifacts", "today");
+  const run = (cmd, ...args) => spawnSync(process.execPath, [SCRIPT, cmd, dir, ...args], { encoding: "utf8" });
+  const approve = (...said) => run("approve", "--reference", goal, ...said.flatMap((s) => ["--said", s]));
+  const shot = (n, long, level) => writeFileSync(join(dir, `shot-${n}.png`), picture(long, level));
+  const verdict = (n, score, more = {}) => writeFileSync(join(dir, `verdict-${n}.json`), JSON.stringify({ score, verdict: score >= 90 ? "pass" : "revise", differences: ["막대가 짧음"], suggestions: ["늘림"], ...more }));
+  return { home, goal, dir, run, approve, shot, verdict };
+}
+
+test("the first words name no viewport: refused with the question to send, and the same words again are refused again", (t) => {
+  const { dir, approve, run } = setup(t);
+  for (let i = 0; i < 2; i += 1) {
+    const r = approve(FIRST);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stdout, /^승인이 아님: 사용자의 말에 화면 크기 160x120 이 없음/);
+    assert.match(r.stdout, /\n목표 그림은 목표\.png, 화면 크기\(viewport\)는 160x120 으로 진행해도 될까요\?[^\n]*\n$/);
+  }
+  assert.ok(!existsSync(join(dir, "approval.md")) && !existsSync(join(dir, "reference.png")));
+  assert.match(run("next").stdout, /다음 할 일: 승인\(3단계\)/);
+});
+
+test("the answer is recorded word for word with the question, and the picture is copied", (t) => {
+  const { dir, goal, approve, run } = setup(t);
+  approve(FIRST);
+  const r = approve(FIRST, "네, 그렇게 해 주세요 <b>-->");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const text = readFileSync(join(dir, "approval.md"), "utf8");
+  assert.match(text, /- viewport: 160x120\n- 물은 글: 목표 그림은 목표\.png/);
+  assert.ok(text.includes(`> ${FIRST}\n`) && text.includes("> 네, 그렇게 해 주세요 <b>-->\n"));
+  assert.deepEqual(readFileSync(join(dir, "reference.png")), readFileSync(goal));
+  assert.equal(approve(FIRST).status, 1, "the question is used up: the first words alone approve nothing");
+  assert.match(run("next").stdout, /ralph 로 구현하고 shot-1\.png[^\n]*번호 없이 before\.png/);
+});
+
+test("which words approve", () => {
+  const asked = { viewport: "800x600", sha256: "a", said: [FIRST] };
+  const ok = (said, more = {}) => granted({ viewport: "800x600", sha256: "a", asked: null, made: false, said, ...more });
+  for (const s of ["목표.png 와 같게, 800x600 으로", "목표.png 가 목표야. 가로 800 세로 600", "goal.png at 800 by 600"]) assert.ok(ok([s]), s);
+  assert.ok(ok(["첫 화면은 1,440x900"], { viewport: "1440x900" }));
+  for (const s of [FIRST, "목표-800x600.png 와 같게 고쳐 줘", "https://x.kr/800/600 처럼", "폭은 800", "1280x720 으로. 800 원, 600 개"]) assert.ok(!ok([s]), s);
+  for (const s of ["응, 맞아", "네", "좋아요 진행해 주세요", "yes please", "화면은 800x600 이야"]) assert.ok(ok([FIRST, s], { asked }), s);
+  for (const s of ["아니", "응 근데 1280x720 으로", "다른 그림으로 할래", "예약 화면도 있어?", "그래픽이 뭐야", "진행하지 마", "800x600 은 아니야"]) assert.ok(!ok([FIRST, s], { asked }), s);
+  assert.ok(ok([FIRST, "아니, 1280x720 으로 해"], { asked, viewport: "1280x720" }));
+  assert.ok(!ok([FIRST, "네"], { asked, sha256: "b" }), "a yes to another picture");
+  assert.ok(!ok(["800x600 으로 만들어 줘"], { made: true }), "a generated picture is always shown first");
+  assert.ok(ok(["800x600 으로 만들어 줘", "좋아"], { made: true, asked: { ...asked, said: ["800x600 으로 만들어 줘"] } }));
+});
+
+test("an approval.md nobody approved, or another reference.png, is no approval", (t) => {
+  const { dir, approve, run } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  writeFileSync(join(dir, "reference.png"), picture(70));
+  assert.match(run("next").stdout, /reference\.png 가 승인한 그림이 아님/);
+  writeFileSync(join(dir, "approval.md"), `승인 원문: ${FIRST}\nviewport: 160x120 (그림 크기에서 읽음)\n`);
+  assert.match(run("next").stdout, /approve 가 쓰지 않음/);
+  assert.equal(run("report", "--ralph", "APPROVE", "--checks", "ok").status, 1);
+});
+
+test("shot, verdict, edit: each next names the one thing to do, with the judge's words and the measured numbers", (t) => {
+  const { dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  shot(1, 70);
+  const judge = run("next");
+  assert.equal(judge.status, 1);
+  assert.match(judge.stdout, /판정이 없는 스샷 shot-1\.png\(verdict-1\.json 없음\)/);
+  for (const f of ["reference.png", "shot-1.png", "diff-1.md"]) assert.ok(judge.stdout.includes(join(dir, f)) && existsSync(join(dir, f)), f);
+  assert.match(judge.stdout, /\n\{"score": 0, "verdict": "revise"/);
+  verdict(1, 84);
+  const edit = run("next");
+  assert.equal(edit.status, 1);
+  assert.match(edit.stdout, /^다음 할 일: 편집\. shot-1\.png 는 84점/);
+  assert.match(edit.stdout, /#2f6b4f 면 전체 목표 20,40 80x20, 결과 20,40 70x20[^]*측정값에 없는 것만[^]*- 막대가 짧음\n[^]*shot-2\.png 를 찍고/);
+  shot(2, 80);
+  verdict(2, 92);
+  const done = run("next");
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(done.stdout, /shot-2\.png 가 92점/);
+});
+
+test("a shot with the pixels of a judged one takes its verdict over with the reason; one other pixel does not", (t) => {
+  const { dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  shot(9, 80);
+  verdict(9, 92);
+  shot(10, 80, 1);
+  assert.notDeepEqual(readFileSync(join(dir, "shot-9.png")), readFileSync(join(dir, "shot-10.png")));
+  const r = run("next");
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /^shot-10\.png 는 shot-9\.png 와 다른 화소가 0개라/);
+  const v = JSON.parse(readFileSync(join(dir, "verdict-10.json"), "utf8"));
+  assert.deepEqual([v.score, v.same_as], [92, { shot: "shot-9.png", verdict: "verdict-9.json", differing_pixels: 0 }]);
+  shot(11, 79);
+  assert.match(run("next").stdout, /shot-11\.png\(verdict-11\.json 없음\)/);
+});
+
+test("the report: every reason it is not done, then the finished lines", (t) => {
+  const { dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  shot(1, 70);
+  shot(2, 79);
+  writeFileSync(join(dir, "verdict-1.json"), "{ 깨짐");
+  verdict(2, 88, { independent: false });
+  const open = run("report");
+  assert.equal(open.status, 1);
+  assert.match(open.stdout, /^visual-ralph: 미완료\n미완료 까닭: verdict-1\.json JSON 이 아님\. 마지막 점수 88 이 90 미만\. ralph [^\n]*없음\. 빌드와 시험[^\n]*없음\n/);
+  verdict(1, 70);
+  verdict(2, 95, { independent: false });
+  const out = join(dir, "..", "report.md");
+  const r = run("report", "--ralph", "검토 architect APPROVE, 슬롭 정리 1건", "--checks", "npm test 1 통과", "--out", out);
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(readFileSync(out, "utf8"), r.stdout);
+  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]*\n빌드와 시험: npm test 1 통과\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
+});
+
+test("a picture that is no PNG asks for a PNG of it; words from a file; wrong arguments exit 2; --help exits 0", (t) => {
+  const { home, dir, goal, run } = setup(t);
+  const jpg = join(home, "goal.jpg");
+  writeFileSync(jpg, Buffer.from("ffd8ffe000104a464946", "hex"));
+  const said = join(home, "said.md");
+  writeFileSync(said, "\uFEFFgoal.jpg 와 같게\n\"160x120\" 으로");
+  assert.equal(run("approve", "--reference", jpg, "--said", said).status, 2, "the size of a JPEG is not read");
+  assert.match(run("approve", "--reference", jpg, "--said", said, "--viewport", "160x120").stdout, /160x120 로 찍은 PNG 를 [^\n]*reference\.png/);
+  assert.match(run("next").stdout, /reference\.png 가 없음/);
+  copyFileSync(goal, join(dir, "reference.png"));
+  assert.match(run("next").stdout, /shot-1\.png/);
+  for (const args of [["approve", "--made", "--said"], ["approve", "--reference", join(home, "none.png"), "--said", "a"], ["approve", "--reference", goal], ["next", "--heat"], ["score"], ["approve", "--reference", goal, "--said", "a", "--viewport", "넓게"]]) assert.equal(run(...args).status, 2, args.join(" "));
+  assert.match(run("approve", "--made", "--reference", goal, "--said", "160x120").stdout, /아직 보지 못함/);
+  assert.equal(spawnSync(process.execPath, [SCRIPT, "--help"]).status, 0);
+});

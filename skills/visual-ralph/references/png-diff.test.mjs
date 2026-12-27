@@ -1,4 +1,5 @@
-// Tests for png-diff.mjs: what the judges missed (a text color, a bar's end) comes out of the pixels.
+// Tests for png-diff.mjs and png-box.mjs: what the judges missed (a text color, a bar's end) and the numbers of the next
+// edit come out of the pixels.
 // Run from the repo root: node --test skills/visual-ralph/references/png-diff.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -8,6 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import { lineOf, lineText, linesOf } from "./png-box.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./png-diff.mjs", import.meta.url));
 const [W, H] = [240, 120];
@@ -53,8 +55,8 @@ function compared(t, a, b, extra = []) {
 test("a text color and a bar's end that differ are told with both colors and the place, apart from each other", (t) => {
   const r = compared(t, png(page()), png(page({ ink: 0x222222, round: true })));
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /면이나 테두리의 모양이 다른 자리[^\n]* 2곳:\n- 116,20 4x4: [^\n]*목표 #2f6b4f, 결과 #e0d2b5\n- 116,32 4x4: /);
-  assert.match(r.stdout, /글자로 보이는 다른 자리[^\n]* 1곳:\n- 30,70 56x18: 글자색이 다름: 목표 #3a2c1e, 결과 #222222\. 그려진 자리 목표 30,70 56x18, 결과 30,70 56x18\n/);
+  assert.match(r.stdout, /면이나 테두리의 모양이 다른 자리[^\n]* 1곳:\n- 116,20 4x4 \/ 116,32 4x4: [^\n]*#2f6b4f 면 전체 20,20 100x16 는 같음\. 오른쪽 위, 오른쪽 아래 모서리 반지름 목표 0px, 결과 약 [\d.]+px\n/);
+  assert.match(r.stdout, /글자로 보이는 다른 자리[^\n]* 1곳:\n- 30,70 56x18: 글자색이 다름: 목표 #3a2c1e, 결과 #222222\. 그려진 자리 목표 30,70 56x18, 결과 30,70 56x18\. 크기 맞음\. 옮길 값 가로 0px, 세로 0px\n/);
   assert.equal(readFileSync(join(r.dir, "diff-1.md"), "utf8"), r.stdout);
 });
 
@@ -67,7 +69,7 @@ test("a ground that is a shade off is told though no pixel passes the threshold"
 test("letters of the same color in another place: the color is called the same and the cause is left open", (t) => {
   const { stdout } = compared(t, png(page()), png(page({ dx: 3 })));
   assert.match(stdout, /면 색이 다른 곳[^\n]*: 없음\n/, "a stroke that moved is no change of color");
-  assert.match(stdout, /글자색 같음\(#3a2c1e\)\. 그려진 자리 목표 30,70 56x18, 결과 33,70 56x18/);
+  assert.match(stdout, /글자색 같음\(#3a2c1e\)\. 그려진 자리 목표 30,70 56x18, 결과 33,70 56x18\. 크기 맞음\. 옮길 값 가로 -3px, 세로 0px\n/);
   assert.match(stdout, /까닭\(글꼴, 굵기, 크기, 자간\)은 이 비교로 가르지 못한다/);
 });
 
@@ -89,4 +91,57 @@ test("the same picture has no difference; another size is said; a file that is n
   assert.equal(jpg.status, 2);
   assert.match(jpg.stderr, /브라우저로 그 그림을 열어 같은 viewport 로 찍은 PNG/);
   assert.equal(compared(t, png(page()), png(page()), ["--heat"]).status, 2);
+});
+
+// --- the numbers of the next edit
+
+const mix = (over, under, a) => [16, 8, 0].reduce((c, k) => c | (Math.round(((over >> k) & 255) * a + ((under >> k) & 255) * (1 - a)) << k), 0);
+const cover = (d) => Math.min(Math.max(0.5 - d, 0), 1);
+// A box with a radius for each side's corners, its line `line` wide (0: filled), edges as smooth as a browser draws them.
+const box = (x0, y0, w, h, [left, right], line, color, under) => (x, y) => {
+  const [px, py] = [x + 0.5 - x0 - w / 2, y + 0.5 - y0 - h / 2];
+  const far = (inset) => {
+    const r = Math.max((px < 0 ? left : right) - inset, 0);
+    const [qx, qy] = [Math.abs(px) - w / 2 + inset + r, Math.abs(py) - h / 2 + inset + r];
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
+  };
+  return mix(color, under(x, y), cover(far(0)) - (line ? cover(far(line)) : 0));
+};
+const [ROW, GREEN, SAND] = [() => 0xf3ead8, 0x2f6b4f, 0xe2d3b8];
+const shapes = (t, a, b) => compared(t, png(a), png(b)).stdout.split("\n").filter((l) => /^- \d/.test(l));
+
+test("a ring one pixel larger with a thinner line: both sizes and both lines are told, not the size of the place that differs", (t) => {
+  const ring = (size, line) => box(40, 40, size, size, [size / 2, size / 2], line, GREEN, ROW);
+  const [line] = shapes(t, ring(20, 3), ring(21, 2));
+  assert.match(line, /#2f6b4f 면 전체 목표 40,40 20x20, 결과 40,40 21x21\. 선 두께 목표 3px, 결과 2px$/);
+});
+
+test("a bar with a square end where the shot has a round one: the corners are named with both radii", (t) => {
+  const track = box(20, 50, 200, 16, [8, 8], 0, SAND, ROW);
+  const [line, more] = shapes(t, box(20, 50, 100, 16, [8, 0], 0, GREEN, track), box(20, 50, 100, 16, [8, 8], 0, GREEN, track));
+  assert.match(line, /#2f6b4f 면 전체 20,50 100x16 는 같음\. 오른쪽 위, 오른쪽 아래 모서리 반지름 목표 0px, 결과 약 [78](\.\d)?px$/);
+  assert.equal(more, undefined);
+});
+
+test("a card with a thinner border and rounder corners is told whole, though the place is as wide as the page", (t) => {
+  const card = (line, r) => box(10, 10, 220, 100, [r, r], line, 0xb0a080, box(10, 10, 220, 100, [r, r], 0, 0xfffaf0, ROW));
+  const [line] = shapes(t, card(3, 12), card(1, 20));
+  assert.match(line, /넓게 이어져[^\n]*#fffaf0 면 전체 목표 13,13 214x94, 결과 11,11 218x98/);
+});
+
+test("letters: one factor when both sides agree, the move alone when they do not, none for a dot, a label and a tag together", () => {
+  const at = (x0, y0, w, h) => ({ x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 });
+  assert.match(lineText(at(622, 97, 24, 13), at(627, 104, 20, 11)), /^글자 크기에 곱할 값 1\.19\([^)]*\)[^\n]*왼쪽 끝 -5px, 오른쪽 끝 -1px, 세로 가운데 -6px$/);
+  assert.equal(lineText(at(207, 266, 69, 17), at(208, 264, 73, 16)), "목표가 너비 0.95배, 높이 1.06배라 글자 크기로는 맞지 않음. 옮길 값 가로 -3px, 세로 +3px");
+  assert.match(lineText(at(155, 91, 125, 30), at(155, 96, 96, 20)), /^글자 크기에 곱할 값 1\.30\(/, "both sides say larger: the smaller change");
+  assert.equal(lineText(at(354, 467, 92, 18), at(355, 465, 91, 18)), "크기 맞음. 옮길 값 가로 0px, 세로 +2px");
+  const width = 200;
+  const img = (f) => { const px = Uint32Array.from({ length: width * 40 }, (_, i) => (f(i % width, Math.floor(i / width)) ? 0 : 0xffffff)); return { width, height: 40, px, at: (x, y) => px[y * width + x] }; };
+  const word = (x, y) => y >= 10 && y < 26 && x >= 60 && x < 120 && x % 6 < 2;
+  assert.deepEqual(lineOf(img(word), at(100, 10, 8, 16), 0xffffff, 255), at(60, 10, 56, 16), "the whole word, from the few letters that differ");
+  assert.equal(lineOf(img((x, y) => word(x, y) || (y >= 10 && y < 26 && x >= 20 && x < 36)), at(20, 10, 100, 16), 0xffffff, 255), null);
+  const two = (gap) => img((x, y) => y >= 10 && y < 26 && x % 6 < 2 && ((x >= 60 && x < 90) || (x >= 90 + gap && x < 120 + gap)));
+  const ink = { base: 0xffffff, reach: 255 };
+  assert.equal(linesOf([two(18), two(6)], at(60, 10, 26, 16), [ink, ink]), null, "one word against two is no measure");
+  assert.deepEqual(linesOf([two(0), two(6)], at(60, 10, 26, 16), [ink, ink]), [at(60, 10, 56, 16), at(60, 10, 62, 16)]);
 });

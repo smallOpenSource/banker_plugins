@@ -471,7 +471,11 @@ test("the CLI checks outputs before rendering and never replaces a file without 
     assert.equal(run(["render", "--scene", "s.json", "--out", "w.mp4", "--quality", "5"], dir).status, 2);
     assert.deepEqual(readdirSync(dir).sort(), ["s.json", "v.mp4"]);
     const st = run(["still", "--scene", "s.json", "--at", "0.2", "--out", "f.png"], dir);
-    assert.match(st.stdout, /^FRAME 2 /m);
+    assert.match(st.stdout, /^FRAME 2 [^\n]*\n$/m);
+    writeFileSync(join(dir, "k.json"), JSON.stringify({ fps: 12, scenes: [{ type: "kinetic", duration: 1, lines: ["재고를", "검사합니다"] }, { type: "title", duration: 1, title: "t" }] }));
+    const still = (at, out) => run(["still", "--scene", "k.json", "--at", at, "--out", out], dir).stdout;
+    assert.match(still("0.6", "k1.png"), /^FRAME 7 [^\n]*\n강조색: kinetic 은 마지막 글자 "다" 를 늘 강조색으로 그림\. 아직 들어오는 중이라는 뜻이 아님\. [^\n]*still 둘을 견줘서만 말함\n$/m);
+    assert.doesNotMatch(still("1.5", "k2.png"), /강조색/, "another kind of scene");
     assert.equal(run(["still", "--scene", "s.json", "--at", "9", "--out", "g.png"], dir).status, 2, "past the end");
     if (process.platform !== "win32") {
       symlinkSync(join(HERE, ".."), join(dir, "link"));

@@ -69,9 +69,13 @@ function scoreShape(r) {
   if (r.secs !== undefined && !(r.secs >= 10 && r.secs <= 30)) out.push('secs 는 10 에서 30');
   return out;
 }
+const sameAct = (a, b) => kindOf(a) === kindOf(b) && a.key === b.key;
 function actsShape(r) {
   const score = r.kind === 'score', acts = [r.do, ...list(r.more)].flatMap((w) => (Array.isArray(w) && score ? w : [w]));
   const out = acts.concat(list(r.prep)).map((a) => actProblem(a, r.device)).filter(Boolean);
+  if (out.length) return out;
+  if (r.device === 'phone' && acts.some((a) => kindOf(a) === 'key')) out.push('휴대폰에는 키보드가 없음. 키는 device 가 pc 인 줄에 적음');
+  if (!score && !acts.every((a) => sameAct(a, r.do))) out.push('more 는 do 와 같은 조작의 다른 자리나 시간만 적음. 다른 키와 다른 입력은 저마다 줄을 나눔');
   return !score && isObject(r.do) && Object.hasOwn(r.do, 'wait') ? out.concat('기다리기만 하는 줄은 kind 가 score 일 때만') : out;
 }
 function rowProblems(r, i, plan, devices) {
@@ -105,6 +109,7 @@ export function planProblems(plan, devices) {
 // ---------- 빠진 줄 ----------
 
 const START = /시작|재개|이어\s*하기|계속\s*하|\bstart|\bbegin|\bplay\b|\bcontinue/i;
+const AGAIN = /다시\s*시작|재시작|일시\s*정지|\brestart|\bresume|\bpause/i; // 처음 시작이 아니라 놀이 도중의 조작
 const POINT = /탭|클릭|터치|누르|눌러|마우스|\btap|click|touch|\bpress\b(?!\s*(?:the\s*)?(?:space|enter|any\s*key|key))/i;
 const DRAG = /끌|드래그|스와이프|밀어|\bdrag|swipe|slide/i;
 const KEYS = /키|방향|화살표|\bkeys?\b|arrow|wasd|[←→↑↓]/i;
@@ -112,11 +117,13 @@ const SCORE = /점수|\d\s*점|목숨|생명|체력|\bscore|\bpoints?\b|\blife\b
 const DIRECTIONS = [['왼쪽', 'ArrowLeft', 'KeyA', /왼|좌|\bleft\b|←/i], ['오른쪽', 'ArrowRight', 'KeyD', /오른|우측|좌우|\bright\b|→/i],
   ['위', 'ArrowUp', 'KeyW', /위쪽|위로|위,|위\s*(?:키|방향)|상하|\bup\b|↑/i], ['아래', 'ArrowDown', 'KeyS', /아래|상하|\bdown\b|↓/i]];
 const START_KEYS = [['Space', /space|스페이스/i], ['Enter', /enter|엔터/i], ['Space', /아무\s*키|any\s*key/i]];
+const LETTERS = /(?<![A-Za-z])([A-Z](?:\s*[,/]\s*[A-Z])*)\s*(?:키|keys?\b)|\b(?:[Pp]ress|PRESS|[Hh]it|[Hh]old)\s+([A-Z])(?![A-Za-z]|\s+(?:key|button)\b)/g;
+const isStart = (text) => START.test(text) && !AGAIN.test(text);
 const has = (row, kind) => isObject(row.do) && Object.hasOwn(row.do, kind);
 
 function startWants(plan, devices) {
   if (plan.noStart) return [];
-  const lines = plan.guide.map((t, i) => [t, i + 1]).filter(([t]) => START.test(t)), at = lines.length ? lines[0][1] : undefined;
+  const lines = plan.guide.map((t, i) => [t, i + 1]).filter(([t]) => isStart(t)), at = lines.length ? lines[0][1] : undefined;
   const said = lines.map(([t]) => t).join(' '), keys = [...new Set(START_KEYS.filter(([, re]) => re.test(said)).map(([k]) => k))];
   const wants = devices.filter((d) => d === 'phone' || !keys.length || POINT.test(said)).map((d) => ({
     what: DEVICES[d].name + '에서 ' + (d === 'phone' ? '탭' : '클릭') + '으로 시작', ok: (r) => r.kind === 'start' && r.device === d && has(r, 'tap'),
@@ -137,26 +144,56 @@ function keyWants(text, n, plan) {
     row: { device: 'pc', kind: 'move', guide: n, do: { key: wasd ? letter : arrow, ms: 800 }, expect: plan.guide[n - 1] + ' (' + name + ')' }
   }));
 }
+/** 방향 말고 이름을 적은 키: "Z 키로 쏨", "Press X to jump", "Space 로 점프" */
+function namedWants(text, n) {
+  const letters = [...text.matchAll(LETTERS)].flatMap((m) => (m[1] || m[2]).split(/[^A-Z]+/)).map((c) => 'Key' + c);
+  const keys = letters.concat(isStart(text) ? [] : START_KEYS.slice(0, 2).filter(([, re]) => re.test(text)).map(([k]) => k));
+  return [...new Set(keys)].map((k) => ({
+    what: 'PC에서 ' + k + ' 키', ok: (r) => r.kind !== 'start' && r.device === 'pc' && r.do && r.do.key === k,
+    row: { device: 'pc', kind: 'move', guide: n, do: { key: k, ms: 250 }, expect: text }
+  }));
+}
 function lineWants(plan, devices) {
   return plan.guide.flatMap((text, i) => {
-    const n = i + 1, out = devices.indexOf('pc') < 0 ? [] : keyWants(text, n, plan);
+    const n = i + 1, out = devices.indexOf('pc') < 0 ? [] : keyWants(text, n, plan).concat(namedWants(text, n));
     if (DRAG.test(text)) {
       out.push(...devices.map((d) => ({
         what: DEVICES[d].name + '에서 끌기', ok: (r) => r.device === d && has(r, 'drag'),
         row: { device: d, kind: 'move', guide: n, do: { drag: '<게임 화면 그림에서 읽은 [[x, y], [x, y]]>' }, expect: text }
       })));
     }
-    if (!out.length && !START.test(text) && !SCORE.test(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
+    if (!out.length && !isStart(text) && !SCORE.test(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
     return out.map((w) => ({ ...w, n }));
   });
 }
-function scoreWant(plan, devices) {
-  const n = plan.guide.findIndex((t) => SCORE.test(t)) + 1;
-  return { n: 'score', what: '점수나 목숨을 바꾸는 행동', ok: (r) => r.kind === 'score', row: { device: devices.indexOf('pc') < 0 ? devices[0] : 'pc', kind: 'score', guide: n || undefined, do: { wait: true }, at: '<점수 숫자 자리 [x, y, 너비, 높이]>', secs: 12, expect: n ? plan.guide[n - 1] : '<무엇을 하면 숫자가 어떻게 바뀌는지>' } };
+/** 점수나 목숨을 말한 안내마다 한 줄. 그런 안내가 하나뿐이거나 없으면 점수 줄 아무것이나 하나 */
+function scoreWants(plan, devices) {
+  const lines = plan.guide.map((t, i) => [t, i + 1]).filter(([t]) => SCORE.test(t)), device = devices.indexOf('pc') < 0 ? devices[0] : 'pc';
+  return (lines.length ? lines : [['<무엇을 하면 숫자가 어떻게 바뀌는지>', undefined]]).map(([expect, guide]) => ({
+    n: 'score', guide, what: '점수나 목숨을 바꾸는 행동' + (lines.length > 1 ? '(안내 ' + guide + '번)' : ''), ok: (r) => r.kind === 'score' && (lines.length < 2 || r.guide === guide),
+    row: { device, kind: 'score', guide, do: { wait: true }, at: '<점수 숫자 자리 [x, y, 너비, 높이]>', secs: 12, expect }
+  }));
+}
+// 사용자의 말이 기기를 부르는 이름과, 하나로 좁히는 말
+const CALLED = { phone: '(?:휴대폰|핸드폰|스마트폰|폰|모바일|태블릿|smartphone|phone|mobile|tablet)', pc: '(?:pc|피씨|컴퓨터|데스크톱|데스크탑|노트북|desktop|laptop|computer)' };
+const BOTH = /둘\s*다|두\s*(?:기기|군데|곳)|양쪽|모두|\bboth\b/i;
+const calls = (d, said) => new RegExp(CALLED[d], 'i').test(said);
+/** 기기 이름에 붙어 그것만 하자거나(only) 그것은 빼자는(drop) 말 */
+const only = (d, said) => new RegExp(CALLED[d] + '(?:에서|으로|로|용|버전|판|쪽|화면|게임|\\s)*만(?!들|든)|\\b(?:only|just)\\s+(?:\\w+\\s+){0,2}' + CALLED[d] + '|' + CALLED[d] + '[\\s-]*only', 'i').test(said);
+const drop = (d, said) => new RegExp(CALLED[d] + '(?:에서|쪽|판|버전|은|는|을|를|이|가|\\s)*(?:빼|말고|제외|필요\\s*없|안\\s|하지\\s*마)|\\b(?:not|without|except|skip|no)\\s+(?:\\w+\\s+){0,2}' + CALLED[d], 'i').test(said);
+/** 기기를 줄인 까닭으로 준 사용자의 말이 정말 그 기기 하나를 말하는지. 아니면 할 말 */
+export function narrowProblem(devices, because) {
+  const others = Object.keys(DEVICES).filter((d) => devices.indexOf(d) < 0);
+  if (!others.length) return '';
+  const again = '. 그런 말이 없으면 --device 없이 다시 실행해 두 기기를 모두 봄';
+  if (!filled(because)) return '기기를 줄이려면 사용자가 그 기기만 말한 원문을 --because "<사용자의 말>" 로 함께 줌' + again;
+  if (!devices.every((d) => calls(d, because))) return '--because 의 말에 ' + devices.map((d) => DEVICES[d].name).join(', ') + ' 이야기가 없음' + again;
+  const told = devices.some((d) => only(d, because)) || others.every((d) => drop(d, because));
+  return others.some((d) => calls(d, because)) && (BOTH.test(because) || !told) ? '--because 의 말은 ' + others.map((d) => DEVICES[d].name).join(', ') + ' 도 말하고 있음' + again : '';
 }
 /** 안내가 말했는데 조작표에 없는 줄. { starts, others } 저마다 [{ what, row }] */
 export function missingRows(plan, devices) {
   const skipped = (n) => plan.skip.some((s) => isObject(s) && s.guide === n && filled(s.why));
-  const lost = (wants) => wants.filter((w) => !skipped(w.n) && !plan.rows.some((r) => w.ok(r)));
-  return { starts: lost(startWants(plan, devices)), others: lost(lineWants(plan, devices).concat(scoreWant(plan, devices))) };
+  const lost = (wants) => wants.filter((w) => !skipped(w.n) && !(w.guide && skipped(w.guide)) && !plan.rows.some((r) => w.ok(r)));
+  return { starts: lost(startWants(plan, devices)), others: lost(lineWants(plan, devices).concat(scoreWants(plan, devices))) };
 }
