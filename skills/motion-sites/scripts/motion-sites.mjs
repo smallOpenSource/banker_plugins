@@ -8,6 +8,7 @@
  *   status --runtime claude|codex   JSON: the plugin, its SKILL.md, a Python with Playwright, Chromium; ready or not
  *   setup  --runtime claude|codex   installs what is missing, in order, then answers as status
  *   path   --runtime claude|codex   the installed SKILL.md (exit 1 when not installed)
+ *   check  <page> [--said ...]      opens a made page and measures it, with check-page.py under the Python above
  *
  * setup runs, for Claude Code: claude plugin marketplace add Motionsites-AI/claude-skill, then claude plugin install
  * motionsites-web-builder@motionsites; for Codex: codex plugin marketplace add Motionsites-AI/claude-skill, then
@@ -17,7 +18,8 @@
  * ~/.cache/banker/motion-sites, %LOCALAPPDATA%\banker\motion-sites on Windows), and status names that Python.
  *
  * Every step has a time limit, so with no network a step fails with its reason instead of waiting. Exit status:
- * 0 ready (status, setup) or found (path), 1 not ready or a step failed, 2 usage.
+ * 0 ready (status, setup) or found (path), 1 not ready or a step failed, 2 usage. check: 0 nothing to fix, 1 something
+ * to fix, 2 usage or no such page, 3 could not check (no Playwright, or Chromium does not start).
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -38,7 +40,8 @@ const STEP_MS = 10 * 60 * 1000; // a Chromium download can take minutes
 const LOOK_MS = 60 * 1000;
 
 const USAGE = `motion-sites: MotionSites 의 motionsites-web-builder 스킬 설치와 위치 확인
-사용법: node motion-sites.mjs status|setup|path --runtime claude|codex`;
+사용법: node motion-sites.mjs status|setup|path --runtime claude|codex
+        node motion-sites.mjs check <index.html 이나 http 주소> [--said <사용자가 한 말이나 그 글이 든 파일>]... [--out <그림 폴더>]`;
 
 /**
  * Runs a program with fixed arguments: { ok, stdout, out (stdout and stderr), why }. Data (JSON, paths) is read from
@@ -327,8 +330,24 @@ function parse(argv) {
   return { cmd, runtime };
 }
 
+const runCheck = (bin, args, env) => spawnSync(bin, args, { stdio: ["ignore", "inherit", "inherit"], timeout: STEP_MS, env, windowsHide: true });
+
+/**
+ * check: runs check-page.py with the Python that has Playwright, its output going straight to this program's (a page
+ * can take minutes, and in the Codex sandbox a pipe may lose output). The exit status is the script's.
+ */
+export function check(args, { env = process.env, runner = run, start = runCheck, err = console.error } = {}) {
+  if (!args.length) return err(USAGE), 2;
+  const py = pickPython(env, runner);
+  if (!py?.playwright) return err(`검사하지 못함: ${py ? `${py.bin} 에 Playwright 가 없음` : noPython(env)}`), 3;
+  const r = start(py.bin, [fileURLToPath(new URL("./check-page.py", import.meta.url)), ...args], { ...env, PYTHONIOENCODING: "utf-8" });
+  if (r.error || r.status === null) return err(`검사하지 못함: ${r.error?.code ?? r.signal}`), 3;
+  return r.status;
+}
+
 export function main(argv, out = console.log, err = console.error) {
   if (argv.includes("--help") || argv.includes("-h")) return out(USAGE), 0;
+  if (argv[0] === "check") return check(argv.slice(1), { err });
   const o = parse(argv);
   if (o.error) return err(o.error), 2;
   if (o.cmd === "path") {

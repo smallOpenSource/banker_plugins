@@ -2049,7 +2049,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표/]),
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /실제 실패 출력에서 옮긴다/]),
-    ['skills/motion-sites/SKILL.md', /상태마다 넘겨 찍고/],
+    // Five sessions in a row looked at the first state only, or at none, and called the page done.
+    ['skills/motion-sites/SKILL.md', /^## 4\. 넘기기 전 검사[^]*`node <엔진> check [^`]*--said [^`]*`[^]*^\| 1 \|[^\n]*고치고 다시[^]*^\| 3 \|[^\n]*자동 검사 안 함[^]*"답에 그대로 옮길 줄"[^]*^## 원본을 따를 때 지킬 것/m, /보지 못한 상태는 답에 적는다/],
     ['skills/build-testbox/SKILL.md', /`timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다/],
     ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
