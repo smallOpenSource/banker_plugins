@@ -93,6 +93,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ## 형식
 
 - 한글로 간결하게. 첫 줄에 결론
+  - 차이와 맞는 쪽을 함께 물으면 맞는 쪽이 첫 줄. 설명과 표는 그 뒤
 - 단어 중심 개조식. 조사와 어미를 줄임
 - 설명하는 답도 줄마다 명사형으로 끝냄. 아래 어미로 끝내지 않음. "뜻 보존" 이 완전한 문장으로 쓰라고 한 곳만 예외
   - `~합니다`
@@ -117,6 +118,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 개조식: 인덱스가 많으면 쓰기가 느려짐
 
 견주는 답의 예시
+- 물음: 메모리 캐시와 디스크 캐시의 차이, 재시작이 잦은 서버에 맞는 쪽
+
+결론: 재시작이 잦은 서버에는 디스크 캐시
 
 | 기준 | 메모리 캐시 | 디스크 캐시 |
 |---|---|---|

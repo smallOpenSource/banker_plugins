@@ -131,10 +131,12 @@ test("the rules list three or more items vertically, never inline: at most one c
   }
 });
 
-test("the example of an answer that compares is a table, right after the example that explains", () => {
+test("the example of an answer that compares is a conclusion line, then a table, right after the example that explains", () => {
   const [, explains, compares] = RULES.split(/^설명하는 답의 예시$|^견주는 답의 예시$/m);
   assert.doesNotMatch(explains, /\|/);
-  const table = compares.trim().split("\n\n")[0].split("\n");
+  const [first, grid] = compares.trim().split("\n\n").filter((p) => !p.startsWith("- 물음: "));
+  assert.match(first, /^결론: [^\n|]+$/, "표보다 먼저 결론 한 줄");
+  const table = grid.split("\n");
   assert.ok(table.length >= 4 && table.every((l) => l.split("|").length === 5), table.join("\n"));
   assert.match(RULES, /비교와 대응은 목록이 아니라 표로 정리/);
 });
