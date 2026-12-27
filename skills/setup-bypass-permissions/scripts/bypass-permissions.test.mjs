@@ -469,8 +469,7 @@ test("off puts the warning skip back to the value it had, not only to present or
   assert.deepEqual(read(c), { model: "opus", skipDangerousModePermissionPrompt: false });
 });
 
-test("every answer of the command line ends with the settings file it acted on", () => {
-  const lastLine = (res) => res.stdout.trimEnd().split("\n").pop();
+test("every answer of the command line ends with the settings file it acted on; on adds how to turn it off after it", () => {
   const cases = [
     ["done", setup(), ["on", "--yes"], 0],
     ["refused", setup("not json\n"), ["on", "--yes"], 1],
@@ -486,8 +485,13 @@ test("every answer of the command line ends with the settings file it acted on",
   for (const [what, c, args, code] of cases) {
     const res = cli(c, ...args);
     assert.equal(res.status, code, `${what}: ${res.stdout}`);
-    assert.equal(lastLine(res), `설정 파일: ${c.settingsFile}`, what);
+    const lines = res.stdout.trimEnd().split("\n");
+    if (what === "done") assert.match(lines.pop(), /^마지막 답에 적을 것: "켰습니다\. 다음 세션부터 적용됩니다\. 끄는 명령: \/banker:setup-bypass-permissions off/);
+    assert.equal(lines.pop(), `설정 파일: ${c.settingsFile}`, what);
   }
+  const again = cli(cases[0][1], "on", "--yes");
+  assert.match(again.stdout, /^이미 켜져 있습니다[^]*\n마지막 답에 적을 것: "이미 켜져 있습니다\. /, "already on still says how to turn it off");
+  assert.doesNotMatch(cli(cases[0][1], "off").stdout, /마지막 답에 적을 것/);
 });
 
 test("once the settings are written, a read-back that fails keeps the record off needs", () => {

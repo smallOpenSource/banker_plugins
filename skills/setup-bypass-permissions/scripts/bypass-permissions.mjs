@@ -43,6 +43,7 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, readdirSync, r
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { offCommand } from "./off-command.mjs";
 
 // Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
 // without a word when the path holds a character outside ASCII (the account's name, say).
@@ -376,9 +377,12 @@ function outcome(argv) {
   }
 }
 
+// The last line after `on`: an agent that shortens the output drops the way back, and nothing else tells the user.
+const lastAnswer = (message) => `마지막 답에 적을 것: "${message.startsWith("이미") ? "이미 켜져 있습니다" : "켰습니다"}. 다음 세션부터 적용됩니다. 끄는 명령: ${offCommand("claude")}"\n`;
+
 function main(argv) {
   const { code, message } = outcome(argv);
-  process.stdout.write(`${message}\n설정 파일: ${DEFAULTS.settingsFile}\n`);
+  process.stdout.write(`${message}\n설정 파일: ${DEFAULTS.settingsFile}\n${argv[0] === "on" && code === 0 ? lastAnswer(message) : ""}`);
   return code;
 }
 
