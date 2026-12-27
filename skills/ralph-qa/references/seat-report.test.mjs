@@ -149,6 +149,49 @@ test("every gate record the judgement used is held to its own folder, not the la
   assert.match(String(report().end), /^APPROVE/);
 });
 
+test("a quorum that waits only for reruns of a gate that failed once: the same iteration, never the limit or a new one", () => {
+  const rerun = { iter: "2", gates: ["tests 2회"] };
+  for (const max of [5, 2]) {
+    const r = endOf(tally(values([A, I, A], [A, A, A])), { max, gateOk: false, rerun });
+    assert.equal(r.end, "ITERATE", `max ${max}`);
+    assert.match(r.next.join(), /^반복 2 안에서 .*tests 2회/);
+    assert.doesNotMatch(r.next.join(), /반복 3/);
+  }
+  assert.equal(end([[A, I, A]], { max: 1, gateOk: false, rerun }), "INCONCLUSIVE", "a blocker is no rerun's to lift");
+  assert.equal(end([[A, A, E]], { max: 1, gateOk: false, rerun }), "ITERATE(한도 소진)");
+});
+
+test("the report reads from the gate text whether only reruns are left, and the reruns end in the same iteration", (t) => {
+  const w = world(t);
+  const v = w.run(["verdicts", "--max", "1", "--iter", "1", ...INNER.flatMap((s, i) => ["--answer", `${s}=${w.claude(`rerun${i}`, "p", ["답\nVERDICT: APPROVE"])}`])]).json.dir;
+  const g = gates(w);
+  const report = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json;
+  const both = () => g.call(["gate", "--dir", g.dir, "--gates", "tests,lint", "--iter", "1"]);
+  const lint = (cmd) => g.call(["run", "--dir", g.dir, "--id", "lint", "--cmd", cmd, "--timeout", "30", "--iter", "1"]);
+  const SPENT = "ITERATE(한도 소진, 원인 gate)";
+  g.gate(1, "git no-such-command");
+  assert.equal(report().end, SPENT, "a gate that fails has something to fix");
+  g.gate(1);
+  const left = report();
+  assert.equal(left.end, "ITERATE");
+  assert.match(left.text.join("\n"), /\n판정: ITERATE — [^\n]*\n {6}다음 행동: 반복 1 안에서 [^\n]*tests 2회/);
+  both();
+  assert.equal(report().end, SPENT, "a declared gate that never ran is no rerun");
+  lint("git no-such-command");
+  both();
+  assert.equal(report().end, SPENT, "one gate waits for reruns, another fails");
+  for (let i = 0; i < 3; i += 1) lint("git --version");
+  both();
+  assert.match(report().text.join("\n"), /tests 2회/);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  assert.match(String(report().message), /마지막 gate 뒤에 작업 트리가 바뀌었다/, "reruns are for the tree the seats judged");
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  g.gate(1);
+  assert.match(report().text.join("\n"), /tests 1회/);
+  g.gate(1);
+  assert.match(report().end, /^APPROVE/);
+});
+
 test("an APPROVE past the limit does not end the run as one", (t) => {
   const w = world(t);
   const ids = (k, r) => r.flatMap((v, i) => ["--answer", `${INNER[i]}=${w.claude(`past${k}s${i}`, "p", [`답\nVERDICT: ${v}`])}`]);

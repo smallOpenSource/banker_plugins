@@ -1133,6 +1133,9 @@ try {
      && /어느 갈래도 통과가 아니다/.test(rqSkill) && /같은 이슈가 서로 다른 반복 3번/.test(rqSkill)
      && /게이트 항만 거짓\(그 밖은 APPROVE\) → ITERATE\(한도 소진, 원인 gate\)/.test(rqSkill),
      'S17: --max exhaustion always terminates, never as a pass (a run only the gates held back names gate as its cause), and the same issue is 3 different iterations');
+  ok(/흔들림 재실행\(`flaky`\)만 남은 반복은 아직 끝난 반복이 아니다/.test(rqSkill) && /`need` 만큼 같은 `--iter <k>` 로 더 돌린 뒤 보낸다/.test(rqSkill)
+     && /이 재실행은 새 반복이 아니고 한도에 세지 않는다/.test(rqSkill),
+     'S17b: an iteration with only flaky reruns left is finished in place, never ended by --max or passed to a new iteration');
   // Which model a CLI seat runs is the probe's call, and the doc's table of reasons must be the
   // probe's own; two external seats on one model must be disclosed, not counted as two axes.
   const decisionSet = sameSet(listIn('DECISION_REASONS'), docLine('모델 결정 사유'), '모델 결정 사유');
