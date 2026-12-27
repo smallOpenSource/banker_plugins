@@ -1990,6 +1990,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
+    // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
+    ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*'cargo --version', 'rustc --version'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*뒤이은 물음에 답할 때도 같음[^]*실행해 확인한 것만 [^\n]*판[^\n]*실행하지 않은 것은 "미확인"[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
+    // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
+    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*'python --version', 'py -3\.11 --version'[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
+    // the report paired CVE and GHSA numbers crosswise: no command had read a pair, they were matched by order
+    ['skills/audit-security/SKILL.md', /CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다[^\n]*`aliases`[^\n]*나열 순서나 기억으로 짝짓지 않는다[^\n]*한쪽만 적는다/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],

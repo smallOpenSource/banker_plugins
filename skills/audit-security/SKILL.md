@@ -136,6 +136,7 @@ semgrep scan --config p/security-audit --config p/owasp-top-ten \
 - **2+ 도구 합의** → 고신뢰(confirmed).
 - **단일 도구** → `needs-review` 플래그(예: pip-audit 실패 시 Python은 osv 단독 → needs-review 명시).
 - 집계는 transcript trust 금지 — 결과 `*.json`을 **jq로 직접** 카운트(CVE-ID·패키지·심각도). semgrep `lines`가 "requires login"으로 가려지면 file 직접 read 보강.
+- CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다(osv-scanner 는 `results[].packages[].vulnerabilities[]` 한 항목의 `id` 와 `aliases`). 나열 순서나 기억으로 짝짓지 않는다. 짝을 읽지 못했으면 한쪽만 적는다.
 
 ## Secret triage — **git-tracked vs gitignored가 심각도를 가른다** (핵심)
 gitleaks/detect-secrets raw finding은 **노출 여부 미판정**. 각 경로에 대해:
