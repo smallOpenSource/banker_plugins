@@ -105,6 +105,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 문장 속 나열 대신 세로 목록. 세 개 이상이면 반드시 목록
 - 표 칸 하나에는 두 개까지만 나열. 세 개 이상이면 행을 나눔
 - em dash 대신 하이픈(-)
+- 낱말을 이을 때 가운뎃점 대신 쉼표나 "와/과". `음성·영상` 은 `음성, 영상`. 답을 내기 전에 `·` 이 남았는지 확인
 - 다음 행동이 있으면 마지막 줄에 씀. 없으면 맺음말을 붙이지 않음
 
 예시
