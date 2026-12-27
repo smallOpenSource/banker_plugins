@@ -29,6 +29,7 @@ import { removeTree } from '../remove-tree.mjs';
 
 const NOISE = 8; // a channel difference up to this is not a change
 const NO_PICTURE = '시안 없음(대안)';
+const UNWRITTEN = { reason: 'unwritten', detail: '변경 묶음을 쓰지 않음' };
 
 // ---------- the plan, without a browser ----------
 
@@ -698,7 +699,7 @@ async function build({ runDir, stdout, stderr }) {
       const x = ctx.items.find((v) => v.id === j.item), late = left() <= 0;
       if (!j.set) {
         if (!stuck && !late) { waiting.push(j); continue; }
-        work.results[slot(j)] = { status: 'missing', reason: 'limit', detail: '변경 묶음을 쓰지 못함', display: { ...x.display, final: 'visual', promoted: x.display.declared !== 'visual' }, needs: [], changes: [], notes: [], preview: null, current: null, elements: null, boxes: [], checks: null, attempts: 0, final: true, elapsedMs: 0, key: '' }; // 0: never written, so it still has a rewrite
+        work.results[slot(j)] = { status: 'missing', ...(late ? { reason: 'limit', detail: '시간 상한까지 변경 묶음을 쓰지 못함' } : UNWRITTEN), display: { ...x.display, final: 'visual', promoted: x.display.declared !== 'visual' }, needs: [], changes: [], notes: [], preview: null, current: null, elements: null, boxes: [], checks: null, attempts: 0, final: true, elapsedMs: 0, key: '' }; // 0: never written, so it still has a rewrite
       } else if (late && work.results[slot(j)]?.status === undefined) { // written but not tried: shown in the picture of the whole set
         Object.assign(x.display, { final: 'visual', promoted: x.display.declared !== 'visual', reason: '시간 상한으로 유형을 확인하지 못함' });
         pending.push({ ...j, reason: 'limit' });
@@ -1126,7 +1127,7 @@ async function present(ctx, { r, before, html, sets, options, conflicts, rounds,
     for (const j of alone) {
       const x = ctx.items.find((v) => v.id === j.item), full = entries.filter((e) => e.status === 'ready').length >= limits.total;
       if (!full && j.set) work.results[slot(j)] = { ...await makeItem(ctx, pages, j, { id: idOf(slot(j)), drawn: true }), key: `${keyOf(ctx, j)} ${j.set.probes.map(() => true).join()}`, attempts: 1, final: true };
-      else Object.assign(work.results[slot(j)] ??= { needs: [], changes: [], boxes: [], checks: null, elapsedMs: 0, attempts: 0, preview: null, current: null, elements: null }, { status: 'missing', reason: 'limit', detail: '장수 상한' });
+      else Object.assign(work.results[slot(j)] ??= { needs: [], changes: [], boxes: [], checks: null, elapsedMs: 0, attempts: 0, preview: null, current: null, elements: null }, { status: 'missing', ...(j.set ? { reason: 'limit', detail: '장수 상한' } : UNWRITTEN) });
       if (work.results[slot(j)].status === 'wording') { x.display = { ...work.results[slot(j)].display }; continue; } // build had no time to see that
       entries.push(entryOf(ctx, work, j, 'single'));
     }

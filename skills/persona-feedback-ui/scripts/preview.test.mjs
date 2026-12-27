@@ -447,6 +447,17 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
       assert.equal(r.code, 0, r.err);
       assert.deepEqual(entries(dir).map((e) => e.items[0]), ['S01-2']);
     });
+    test('a set that nobody wrote is said to be unwritten, and not to be stopped by a limit', SLOW, async () => {
+      const dir = runWith([good(2), item('S01-1', ['a', '.brand'], null), good(3), good(4)]);
+      assert.equal((await pf(dir, 'preview', 'build')).code, 1);
+      const r = await pf(dir, 'preview', 'build'); // nothing was written since
+      assert.equal(r.code, 0, r.err);
+      assert.equal(entries(dir).find((e) => e.items[0] === 'S01-1').missingReason, 'unwritten');
+      assert.match(r.out, /S01-1-A 시안 없음\(unwritten\): 변경 묶음을 쓰지 않음/);
+      const shown = (await pf(dir, 'preview', 'status')).out;
+      assert.match(shown, /시안 없음 1건: S01-1 unwritten/);
+      assert.doesNotMatch(r.out + shown, /limit|상한/);
+    });
     test('time is up: what was not written is missing, and the next execution has the whole time again', SLOW, async () => {
       const dir = runWith([good(2), item('S01-1', ['a', '.brand'], null)]);
       const one = await pf(dir, 'preview', 'build');
