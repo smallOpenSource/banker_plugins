@@ -331,17 +331,15 @@ function scriptClicks(script) {
   if (parsed.errors.length) throw Object.assign(new Error(`script errors: ${parsed.errors.join('; ')}`), { exit: 2 });
   return parsed.sections.map((s) => s.steps.length - 1);
 }
-const COM_ANIM_SAY = { skip: 'PowerPoint check skipped', fail: 'PowerPoint and the file disagree' };
 async function comAnimMain(args) {
   const o = comAnimArgs(args);
   try {
-    const { animCom } = await import('./pptx-anim-com.mjs');
+    const { animCom, animSummary } = await import('./pptx-anim-com.mjs');
     const clicks = scriptClicks(o.script);
     if (!o.force) notEmpty(o.pos[1]);
     const r = await animCom(o.pos[0], o.pos[1], { force: o.force, video: o.video, clicks });
     if (r.state === 'exists') { process.stderr.write(`pptx: ${r.out}\n`); process.exit(2); }
-    const say = COM_ANIM_SAY[r.state] || `PowerPoint plays the timing as written; captures and report in ${resolve(o.pos[1])}`;
-    process.stdout.write(`${r.out ? r.out + '\n' : ''}${r.lines.join('\n')}\n${r.state.toUpperCase()} pptx-com --anim: ${say}\n`);
+    process.stdout.write(`${r.out ? r.out + '\n' : ''}${r.lines.join('\n')}\n${animSummary(r, o.pos[1])}\n`);
     process.exit(r.state === 'fail' ? 1 : 0);
   } catch (e) {
     process.stderr.write(`pptx: ${e.message}\n`);

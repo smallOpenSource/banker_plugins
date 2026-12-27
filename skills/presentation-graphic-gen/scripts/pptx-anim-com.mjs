@@ -59,7 +59,10 @@ function showGate(gate, want, rep, exp) {
     .map((s) => `slide ${s.slide}: GetClickCount ${s.clicks} (expected ${exp[s.slide - 1]}), FirstAnimationIsAutomatic ${s.firstAuto} (expected ${want[s.slide - 1].auto})`);
   return gate('com-show', !sbad.length, `slide show: GetClickCount and FirstAnimationIsAutomatic on ${rep.show.length} slides; captures ${rep.show.reduce((a, s) => a + s.captures.length, 0)} PNG`, sbad);
 }
-/** Gate lines from a deck, PowerPoint's anim.json and the saved copy's effects; clicks[] is the expected click count per slide (or null). */
+/**
+ * Gate lines from a deck, PowerPoint's anim.json and the saved copy's effects; clicks[] is the expected click count per
+ * slide (or null). Also the gates that were skipped, whether the slide show ran, and the video file that was made.
+ */
 export function compareAnim(want, rep, resaved, clicks = null) {
   const lines = [], gate = (name, state, detail, rows = []) => { lines.push(`${state === null ? 'SKIP' : state ? 'PASS' : 'FAIL'} ${name}: ${detail}`); for (const r of rows.slice(0, 12)) lines.push(`  ${r}`); return state !== false; };
   const exp = clicks || want.map((w) => w.clicks), total = want.reduce((a, w) => a + w.effects.length, 0);
@@ -75,7 +78,25 @@ export function compareAnim(want, rep, resaved, clicks = null) {
   ];
   if (rep.video) gate('com-video', true, `${rep.video.file} (clicks turned into "after previous" + ${rep.video.gapSec} s)`);
   if (rep.videoError) oks.push(gate('com-video', false, `CreateVideo did not make the video: ${rep.videoError}`));
-  return { ok: oks.every(Boolean), lines };
+  return { ok: oks.every(Boolean), lines, skipped: rep.show ? [] : ['com-show'], show: Boolean(rep.show), video: rep.video ? rep.video.file : null };
+}
+
+// PASS, FAIL or SKIP; a pass names the gates that were skipped, as the summary line of verify does
+const headOf = (r) => (r.state === 'pass' && r.skipped.length ? `PASS with SKIP (${r.skipped.join(', ')})` : r.state.toUpperCase());
+/** What a run that passed did, and what it left in dir: captures only when the slide show ran, video.mp4 only when it was made. */
+function didSay(r, dir) {
+  const show = r.show ? ' and played the slide show' : '; the slide show was not checked';
+  const files = [r.show && 'captures', 'report', r.video].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
+  return `PowerPoint reads the effects and timing as written${show}; ${files} in ${resolve(dir)}`;
+}
+/** The last line of `pptx.mjs com --anim`. */
+export function animSummary(r, dir) {
+  const say = { skip: 'PowerPoint check skipped', fail: 'PowerPoint and the file disagree' }[r.state] || didSay(r, dir);
+  return `${headOf(r)} pptx-com --anim: ${say}`;
+}
+/** The line above the gates of one probe file. */
+export function probeSummary(p, r) {
+  return `== ${p.id} ${p.file}: ${headOf(r)} (${r.show ? 'look at' : 'no captures; to look at'}: ${p.check})`;
 }
 
 /**
@@ -107,7 +128,7 @@ export async function animCom(file, dir, { force = false, video = false, clicks 
   const rep = JSON.parse(readFileSync(json, 'utf8').replace(/^\uFEFF/, ''));
   const resaved = existsSync(join(dir, 'resaved.pptx')) ? await deckEffects(join(dir, 'resaved.pptx')) : null;
   const c = compareAnim(await deckEffects(file), rep, resaved, clicks);
-  return { state: c.ok ? 'pass' : 'fail', lines: c.lines, out: r.out };
+  return { ...c, state: c.ok ? 'pass' : 'fail', out: r.out };
 }
 
 /** The probe folder (pptx-anim-probe.mjs): every probe file into <dir>/com/<id>/; one summary per probe. */
@@ -116,7 +137,7 @@ export async function animComAll(dir, probes, { force = false } = {}) {
   let ok = true;
   for (const p of probes) {
     const r = await animCom(join(dir, p.file), join(dir, 'com', p.id), { force, clicks: [p.clicks] });
-    lines.push(`== ${p.id} ${p.file}: ${r.state.toUpperCase()} (look at: ${p.check})`, ...r.lines);
+    lines.push(probeSummary(p, r), ...r.lines);
     if (r.state === 'fail' || r.state === 'exists') { ok = false; lines.push(...r.out.split('\n').slice(-8).map((l) => `  ${l}`)); }
   }
   return { ok, lines };

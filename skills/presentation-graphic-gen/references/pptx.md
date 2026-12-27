@@ -110,6 +110,6 @@
 ## 개발용: PowerPoint 실측(단계 0)
 
 - `node "<S>/scripts/pptx-anim-probe.mjs" <폴더>` 는 후보 인코딩 13가지를 한 파일에 하나씩(P01..P13, P12 는 두 벌) 쓰고, 볼 것을 `probe.json` 에 적는다.
-- PowerPoint 가 있는 Windows 에서 `node "<S>/scripts/pptx-anim-probe.mjs" --com <폴더>` 가 파일마다 `com --anim` 을 돌린다. 캡처와 영상은 `<폴더>/com/<P..>/` 에 남는다.
+- PowerPoint 가 있는 Windows 에서 `node "<S>/scripts/pptx-anim-probe.mjs" --com <폴더>` 가 파일마다 `com --anim` 을 돌린다. 캡처는 `<폴더>/com/<P..>/` 에 남는다. 슬라이드 쇼를 건너뛴 파일은 캡처가 없고 `PASS with SKIP (com-show)` 로 나온다.
 - 결과로 정할 것: 부분 투명도 방식(`PARTIAL`), 움직임만 있는 효과의 프리셋(`MOTION`), Wipe 방향 문자열(`pptx-anim-xml.mjs` 의 `WIPE`), `r` 의 단위, 크기 애니메이션에서 글자도 커지는지.
 
