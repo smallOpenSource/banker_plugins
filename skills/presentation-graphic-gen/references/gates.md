@@ -102,7 +102,8 @@ FAIL decorations: 1 decoration(s) off their text
 | `com-effects` | 슬라이드마다 효과 목록(대상 도형 이름, 트리거, 지연)이 파일에 쓴 것과 같음. 조용히 버린 효과를 잡음 |
 | `com-clicks` | 클릭 효과 수 = 섹션 단계 수 - 1 |
 | `com-resaved` | PowerPoint 가 다시 저장한 사본(`resaved.pptx`)이 같은 효과를 가짐 |
-| `com-show` | 데스크톱 세션의 슬라이드 쇼에서 `GetClickCount`, `FirstAnimationIsAutomatic`. 클릭마다 창 캡처 `NN-cK.png`. SSH 세션이면 SKIP |
+| `com-show` | 데스크톱 세션의 슬라이드 쇼에서 `GetClickCount`, `FirstAnimationIsAutomatic`. 클릭마다 창 캡처 `NN-cK.png`. SSH 세션이면 SKIP 이고, 연결이 끊긴 데스크톱 세션에서도 SKIP 이 될 수 있음 |
 | `com-video` | `--video`: 클릭을 "이전 효과 다음에" 로 바꾼 임시 사본의 `CreateVideo` 결과 `video.mp4` |
 
+- 끝 줄은 `PASS pptx-com --anim: ...` 이고, 슬라이드 쇼를 건너뛰었으면 `PASS with SKIP (com-show) pptx-com --anim: ...` 다. 둘 다 종료 코드 0. 건너뛴 때는 PowerPoint 가 효과와 타이밍을 읽은 것까지만 확인했고, 재생은 확인하지 못했으며 캡처가 없다.
 - 캡처와 영상을 HTML 의 `stills/`, 녹화 프레임과 비교하는 것은 아직 사람이 본다.
