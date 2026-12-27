@@ -345,7 +345,7 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 계획: <plan or prd file path>, <test-spec file path>
 <ralph-qa's gate block, every line from 게이트(관측): on, or its one 게이트: 선언 없음 line>
 <ralph-qa's verdict line, 판정: ...>
-반복: <iterations run>/<--max>
+반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
 ```
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word

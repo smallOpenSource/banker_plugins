@@ -11,7 +11,8 @@
  *   accept-baseline --dir <g> --cwd <repo> --id <gate> --reason <text>
  *                                                    a gate that fails as it did before the change, said not to be this
  *                                                    task's; counts only with a reviewer's APPROVE recorded after it
- *   evidence --dir <g>                               this iteration's gate records and accepted baselines, for a reviewer
+ *   evidence --dir <g>                               this iteration's gate records and accepted baselines, for a reviewer;
+ *                                                    `reviewerLines` go into the reviewer's instructions as they are
  *   verdict --dir <g> --cwd <repo> --by <reviewer-N> --verdict APPROVE|REJECT --fingerprint <fp> --note <text>
  *           [--blockers <n>]                         a fresh reviewer's word on the tree it was shown (<fp> from check)
  *   check   --dir <g> --cwd <repo>                   exit 0 when this iteration may end the run, 1 with what is missing
@@ -408,13 +409,27 @@ async function acceptBaseline(o, ctx) {
   return [{ ok: true, ...record }, 0];
 }
 
+// Past this an output file is not read whole: one tool call hands a model about this much before it cuts the middle out.
+const READ_WHOLE_MAX = 32 << 10;
+
+// The reviewer's orders on the gate outputs, finished text: a reviewer handed only the paths approved without opening one.
+export function reviewerLines(records) {
+  if (!records.length) return [];
+  const large = (r) => (r.bytes > READ_WHOLE_MAX ? ", 큰 파일" : "");
+  return ["판정하기 전에 아래 게이트 출력 파일을 하나도 빠짐없이 직접 연다. 기록의 verdict 와 종료 코드로 대신하지 않는다.",
+    ...records.map((r) => `- 반복 ${r.iter} ${r.id}: ${r.output} (${r.bytes} 바이트${large(r)})`),
+    "답에 파일마다 한 줄을 적는다: `게이트 출력: <파일 경로> 통과 <수>, 실패 <수>, 건너뜀 <수>`. 시험 수를 찍지 않는 출력(build, lint 등)이면 수 대신 `수 없음, 마지막 줄: <출력의 마지막 줄>` 을 적는다.",
+    "`큰 파일` 은 통째로 읽지 않는다. 끝 200줄에서 요약의 수를 읽고, 파일 전체에서 실패와 건너뜀을 뜻하는 줄을 검색해 그 수와 맞는지 본다. 그 줄 끝에 `일부만 읽음(끝 200줄, 검색한 낱말: <낱말>)` 을 붙인다.",
+    "열지 못한 파일이나 수를 확인하지 못한 파일이 하나라도 있으면 `VERDICT: APPROVE` 를 쓰지 않는다. `VERDICT: REJECT` 로 답하고 그 파일과 까닭을 blocker 로 적는다."];
+}
+
 // What a reviewer is shown of the gates: this iteration's observed records and the accepted baselines.
 function evidence(o, ctx) {
   const d = gateFolder(o, ctx);
   const s = readState(d);
-  const pick = (r) => ({ id: r.id, iter: r.iter, seq: r.seq, cmd: r.cmd, verdict: r.verdict, why: r.why, exit: r.exit, timedOut: r.timedOut, output: r.output, outputSha256: r.outputSha256, fingerprint: r.fingerprint });
+  const pick = (r) => ({ id: r.id, iter: r.iter, seq: r.seq, cmd: r.cmd, verdict: r.verdict, why: r.why, exit: r.exit, timedOut: r.timedOut, output: r.output, bytes: r.bytes, outputSha256: r.outputSha256, fingerprint: r.fingerprint });
   const records = usable(s, readEvidence(d)).filter((r) => r.kind === "observed" && (r.iter === s.iter || r.iter === 0)).map(pick);
-  return [{ ok: true, iter: s.iter, baseline: s.baseline, records, accepts: s.accepts.filter((a) => a.iter === s.iter) }, 0];
+  return [{ ok: true, iter: s.iter, baseline: s.baseline, records, accepts: s.accepts.filter((a) => a.iter === s.iter), reviewerLines: reviewerLines(records) }, 0];
 }
 
 async function check(o, ctx) {
