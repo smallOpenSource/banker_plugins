@@ -364,8 +364,9 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 Below the block, briefly and honestly:
 
 - **Plan**: consensus reached? Any alternatives rejected and why (1 line).
-- **Implementation**: stories/stages completed, files changed, the ralph critic
-  verdict.
+- **Implementation**: stories/stages completed, every file this run changed (the
+  paths in `git status --porcelain -uall`, test files included, and those of any
+  commit ralph made), the ralph critic verdict.
 - **QA**: the `--qa` goals, the result of the `<g>` cleanup (removed, or the path
   left and why), the blockers left (STOPPED), and the baseline failures that
   predate the change (the `baseline` gates and ralph's Step-8 list), listed apart.
