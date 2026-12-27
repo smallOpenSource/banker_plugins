@@ -84,6 +84,7 @@ setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("e
   "/more": `<button onclick="this.insertAdjacentHTML('afterend', '<img src=/pic.svg alt=늦은그림>')">더 보기</button>`,
   "/loop": `<button onclick="for (;;);">돌기</button><button>남은 것</button>`,
   "/hangframe": `<button>바깥</button><canvas width="60" height="60"></canvas><iframe src="/hang"></iframe>`,
+  "/pick": `<label>창고 <select><option>서울</option><option>대전</option></select></label><label>수량 <input value="1"></label>`,
   "/orders": `<button onclick="document.title='취소됨'">주문 취소</button><button>주문</button><button>주문 내역</button>`,
   "/webgl": `${WEBGL}<script>new EventSource("/events"); console.log("준비됨")</script>`, // 끝나지 않는 연결
   "/errors": `<script>console.error("콘솔 오류 \u{1F525}"); setTimeout(() => { throw new Error("잡히지 않은 예외"); }, 0)</script>`,
@@ -440,6 +441,16 @@ test("harness.py: pick 은 똑같은 이름을 먼저 고르고, 부분 일치�
   assert.match(out, /\[확인함\] 버튼 2 주문 — 봄/);
   assert.match(out, /\[FAIL\] 점검을 끝까지 돌림 — 하나로 정해지지 않음/);
   assert.equal(code, 1, out);
+});
+
+test("harness.py: 선택 칸은 목록에 고르는 방법이 나오고, fill 로 실패하면 그 방법을 알리며, select_option 으로 골라진다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { out } = await run("/pick", acts(["입력", "창고", ', lambda el: el.fill("대전")'], ["입력", "창고", ', lambda el: el.select_option("대전")'], ["입력", "수량", ', lambda el: el.fill("2")']));
+  assert.match(out, /^\[목록\] 입력 1 창고 \(선택 칸: el\.select_option 으로 고름\)$/m);
+  assert.match(out, /^\[목록\] 입력 2 수량$/m, "다른 입력에는 붙지 않는다");
+  assert.match(out, /\[확인하지 못함\] 입력 1 창고 — 하지 못함: Locator\.fill: .*\. 선택 칸은 fill 이 아니라 el\.select_option 으로 고름 \| 바뀐 것: 없음/);
+  assert.match(out, /\[판정 안 함\] 입력 1 창고 — .*입력 1 값: 대전/);
+  assert.match(out, /\[판정 안 함\] 입력 2 수량 — .*입력 2 값: 2/);
 });
 
 test("harness.py: 확인 창, 새 창, 내려받기를 적고, 꺼진 단추, 깨진 그림, 불러오지 못한 iframe 을 까닭과 함께 남긴다", async (t) => {

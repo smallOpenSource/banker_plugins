@@ -90,7 +90,7 @@ COLLECT_JS = r"""els => {
       const named = (text) => ([e.getAttribute("aria-label"), label && label.textContent, push && e.value, text && e.innerText, e.getAttribute("alt"), inner && inner.alt, e.getAttribute("title"),
         e.getAttribute("placeholder"), e.getAttribute("name"), e.id, e.getAttribute("class")].find((x) => x && x.trim()) || tag).trim().replace(/\s+/g, " ");
       // face 는 같은 요소가 다른 것으로 바뀌었는지 견주는 이름. 입력에서는 넣은 글을 뺀다.
-      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, face: named(kind !== "입력"),
+      found.push({ uid: `${memo.doc}:${idOf(e)}:${kind}`, index, kind, to, id: e.id, choice: tag === "select", face: named(kind !== "입력"),
         name: named(!["select", "textarea"].includes(tag)).slice(0, 60),
         visible: box.width > 0 && box.height > 0 && css.visibility !== "hidden", disabled: e.matches(":disabled") });
     }
@@ -511,6 +511,8 @@ def extend(page, items, after=""):
     remember(raw)
     for item in merge(raw, items, after):
         state = " (안 보임)" * (not item["visible"]) + " (꺼져 있음)" * item["disabled"]
+        if item.get("choice"):
+            state += " (선택 칸: el.select_option 으로 고름)"
         print(f"[목록] {title(item)}{state} {item['to'][:100]}".rstrip(), flush=True)
         if item["kind"] in ("그림", "영상"):
             item["why"] = "한도가 다 되어 찍지 못함. checks() 에서 shoot 로 다시 찍음"
@@ -577,7 +579,10 @@ def perform(page, item, do):
         state += "꺼져 있음. " * (not target.is_enabled(timeout=STEP_MS))
         do(target) if do else target.click(timeout=STEP_MS)
     except Exception as e:
-        return f"{state}하지 못함: {str(e).splitlines()[0]}"
+        why = str(e).splitlines()[0]
+        if item.get("choice") and "Locator.fill" in why:
+            why += ". 선택 칸은 fill 이 아니라 el.select_option 으로 고름"
+        return f"{state}하지 못함: {why}"
     return ""
 
 
@@ -636,6 +641,7 @@ def checks(page, items):
 
     act(page, items, pick(items, "버튼", "새로 고침"))
     act(page, items, pick(items, "입력", "수량"), lambda el: el.fill("2"))
+    act(page, items, pick(items, "입력", "창고"), lambda el: el.select_option("대전"))
     act(page, items, pick(items, "버튼", "로그인"), expect=[401])  # 틀린 비밀번호를 넣은 뒤
     act(page, items, add(items, "버튼", "지도의 핀", "#map .pin"))
     mark(pick(items, "버튼", "새로 고침"), DONE, "불러온 시각이 바뀌고 GET /api 200")
