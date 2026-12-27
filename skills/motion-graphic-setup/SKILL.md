@@ -242,10 +242,11 @@ if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skill
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
 - `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
-- 전역 명령이 없으면(PowerShell 은 `Get-Command hyperframes -ErrorAction SilentlyContinue` 로 봄) hyperframes 를 "설치했다" 고 적지 않는다. 보고와 뒤의 답에 "전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes@<판>`" 을 적는다.
+- 전역 명령이 없으면(PowerShell 은 `Get-Command hyperframes -ErrorAction SilentlyContinue` 로 봄) hyperframes 를 "설치했다" 고 적지 않는다. 아래 보고의 고정 줄을 적는다.
 - 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄).
 
 4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
+전역 명령이 없으면 Unknown 첫 줄과 뒤의 답에 이 줄을 그대로 옮겨 적음(`<판>` 만 `doctor` 의 판으로 바꿈): "전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes@<판>`"
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.
