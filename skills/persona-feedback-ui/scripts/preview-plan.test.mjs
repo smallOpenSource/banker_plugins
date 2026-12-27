@@ -177,6 +177,11 @@ describe('words nobody agreed on', () => {
     assert.deepEqual(line('자료를 담음', 'toast(what + did)', BASE_PAGE), [], 'the page put it together from its own words');
     assert.deepEqual(line('자료를 새로 담음', "toast('자료를 새로 담음')", BASE_PAGE), ['새로']);
   });
+  test('a line around values is agreed on by the pieces that previews.md tells to write', () => {
+    const look = (agreed) => words(['시작 18시 · 회원 4명 · 20분 안에 앉기'], '`시작 ${h}시 · 회원 ${n}명 · 20분 안에 앉기`', agreed);
+    assert.deepEqual(look(['시작', '회원', '20분 안에 앉기']), []);
+    assert.deepEqual(look(['시작', '20분 안에 앉기']), ['회원']);
+  });
   test('a word that the page made itself is not one of the change', () => {
     assert.deepEqual(words(['오후'], 'color:red'), []);
   });

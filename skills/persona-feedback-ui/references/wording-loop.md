@@ -65,6 +65,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 | p3, v3 | `sonnet`, `low` | luna, `low` |
 
 - Claude Code: `Agent`, `subagent_type: "Plan"`, `model` 과 `effort` 는 표대로. 셋을 한 메시지에서 띄운다.
+  - `Agent` 에 `effort` 칸이 없으면 좌석은 세션의 노력으로 돈다. `seats.json` 의 `effort` 에 표의 값이 아니라 `session` 을 적고 보고에 적는다.
 - Codex: `spawn_agent` 를 `agent_type` 없이, `model` 에 luna id, `reasoning_effort` 에 노력을 준다. v2 는 `fork_turns: "none"`, v1 은 `fork_context` 를 주지 않는다. `wait_agent` 로 받고 `close_agent` 로 닫는다.
 - Codex 의 luna id: `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)에서 이름에 `luna` 가 든 것 가운데 판이 가장 높은 것(예: `gpt-6-luna`). 목록 맨 앞의 큰 모델(astra, sol 등)을 고르지 않는다. 가장 비싼 모델이 쓰인다.
   - luna 가 하나도 없을 때만 세션 모델에 노력 `low` 로 하고 보고에 적는다.
@@ -99,6 +100,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 - 보고서 문장은 개조식 그대로 둔다. 장식 기호, 이모지, em dash 를 쓰지 않는다.
 - 같은 대상은 같은 낱말로 부른다.
 - 화면 문구는 길어지면 잘릴 수 있다. 원문보다 길게 만들지 않는다.
+- 화면 문구는 값의 앞뒤에 붙는 조각일 수 있다(예: "시작", "20분 안에 앉기"). 문장이 끝나지 않은 것은 고칠 까닭이 아니다.
 - 숫자, 단위, 코드, 따옴표 안의 화면 글자는 그대로 둔다. 따옴표를 붙이거나 떼지 않는다.
 - 화면이나 상태의 이름, 이미 승인한 화면 문구를 부르는 말은 바꾸지 않는다.
 ```

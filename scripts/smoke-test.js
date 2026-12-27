@@ -835,7 +835,7 @@ try {
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
-      'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'schema', 'static-server', 'wording']
+      'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
@@ -1912,6 +1912,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],
     // a sound page became "not passed": the box blocked saving, so the hand-written save_as was canceled though the download event and file name came
     ['skills/audit-web-page/SKILL.md', /내려받기는 이벤트와 파일 이름[^\n]*이 나오면 `DONE` 이다[^]*이것도 실패하면 점검 환경이 저장을 막은 것이다[^]*화면의 것만 실패하면 화면의 결함이다/],
+    // a run stopped twice between the checkpoints to ask whether to go on, closed checkpoint 2 with words that came
+    // before the proposal, left the license out of its report, and wrote an effort that no seat had
+    ['skills/persona-feedback-ui/SKILL.md', /두 확인 말고 진행해도 되는지, 어느 방법으로 할지 묻거나 사용자의 답을 기다리며 턴을 끝내지 않는다/],
+    ['skills/persona-feedback-ui/SKILL.md', /제시본을 보인 뒤에 새로 온 말만이다[^\n]*제시본을 연 뒤 다시 묻는다/],
+    ['skills/persona-feedback-ui/SKILL.md', /답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다/],
+    ['skills/persona-feedback-ui/references/checkpoints.md', /제시본을 열기 전에 온 말은[^\n]*답이 아니다/],
+    ['skills/persona-feedback-ui/references/previews.md', /값이 끼는 글은 값 앞뒤의 글을 조각마다 하나씩 적는다/],
+    ['skills/persona-feedback-ui/references/wording-loop.md', /`effort` 칸이 없으면[^\n]*`session` 을 적고/],
     // a seat sent its findings as a message and ended without a verdict line; the author wrote APPROVE for it
     ['skills/ralph-qa/SKILL.md', /내부 좌석의 지시는 마지막 답 문장으로 끝낸다[^]*내부 좌석의 답은 그 하위 에이전트의 마지막 답이다\. 중간에 보낸 메시지는 답이 아니다\.[^\n]*한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // every phase done and approved, yet STOPPED: the session had no list tool, and the skills named the tools alone; the same gap for a question that waits

@@ -46,17 +46,20 @@ test('a model family other than the seat\'s is a mismatch; unknown or missing is
   assert.equal(modelMismatch('sonnet', 'I do not know'), false);
 });
 
-test('seats.json: three proposers and three voters or more, own names, effort none, low or medium', () => {
+test('seats.json: three proposers and three voters or more, own names, effort none, low, medium or that of the session', () => {
   const bad = (seats, re) => {
     const { dir, round } = work(`seats-${Math.random().toString(16).slice(2)}`, seats);
     assert.throws(() => readSeats(round), re);
     rmSync(dir, { recursive: true, force: true });
   };
   bad({ ...SEATS, proposers: SEATS.proposers.slice(0, 2) }, /proposers needs three seats/);
-  bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'v3', model: 'sonnet', effort: 'high' }] }, /effort must be one of none, low, medium/);
+  bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'v3', model: 'sonnet', effort: 'high' }] }, /effort must be one of none, low, medium, session/);
   bad({ ...SEATS, voters: [...SEATS.voters.slice(0, 2), { seat: 'p1', model: 'sonnet', effort: 'low' }] }, /a voter is never a proposer/);
   const { round } = work('seats-ok');
   assert.equal(readSeats(round).scope, 'full');
+  // a tool without a field for the effort: the record says what ran, not what the table asks for
+  const inherited = work('seats-session', { ...SEATS, proposers: SEATS.proposers.map((s) => ({ ...s, effort: 'session' })) });
+  assert.deepEqual(readSeats(inherited.round).proposers.map((s) => s.effort), ['session', 'session', 'session']);
 });
 
 test('protected text: fences, inline code, numbers, paths and quotes come through unchanged', () => {

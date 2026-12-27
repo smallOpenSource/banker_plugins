@@ -276,6 +276,7 @@ describe('on a complete run', { skip: SKIP }, () => {
         assert.ok(page.includes(v), `02 ${v}`);
       }
       // the lines to copy are the very end of the output, the license last
+      assert.match(out, /\n답의 첫머리: [^\n]*통째로 먼저 붙인 뒤[^\n]*\n결과 보고에 그대로 옮길 줄\n/);
       const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
       const unusual = copied.slice(1, copied.indexOf('  합성 의견은 가설이고 실제 사용자 조사가 아님'));
       assert.deepEqual([unusual.length, unusual[0]], [2, '  확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음'], unusual.join('\n'));

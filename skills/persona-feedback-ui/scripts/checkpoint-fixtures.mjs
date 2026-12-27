@@ -15,6 +15,9 @@ import { STYLE_PROPS, loadRun } from './lib/schema.mjs';
 import { main } from './pf.mjs';
 import { removeTree } from './remove-tree.mjs';
 
+// The tests may run inside a session, whose record says nothing of the answers made up here.
+for (const name of ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete process.env[name];
+
 const REV = 'a1'.repeat(20), AT = '2026-01-02T03:04:05.000Z', SAID = { answeredBy: 'test', userText: '시험용 답' };
 export const BASE = `<!doctype html><title>메모</title>
 <style>
