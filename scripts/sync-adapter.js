@@ -63,6 +63,7 @@ const MIRRORS = [
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
   { from: 'never-public/scripts', to: 'smart-compact/scripts', files: ['settings-json.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'visual-ralph/references', files: ['png.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },
