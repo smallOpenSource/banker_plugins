@@ -26,7 +26,12 @@ function draftFile(d) {
   save(file, d);
   return file;
 }
-function save(file, d) { fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d, null, 2)); }
+// masters 를 다루지 않는 시험의 초안에는 lfm 을 마친 줄을 채움. 비운 초안은 { masters: undefined } 로 씀
+const MASTERS = [{ m: 'M-1', practice: '작게 나눠 배포한다', verdict: '제외', note: '한 번만 배포함' }];
+function save(file, d) {
+  const full = d && d.items && !('masters' in d) ? Object.assign({ masters: MASTERS }, d) : d;
+  fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(full, null, 2));
+}
 const body = (out) => out.slice(out.indexOf('\n\n') + 2);
 const ask = (d, ...more) => run('ask', draftFile(d), ...more);
 
@@ -190,7 +195,7 @@ function asked(...items) {
   assert.equal(r.code, 0, r.out + r.err);
   return file;
 }
-const finish = (file, items, more, ...args) => { save(file, Object.assign(draft(...items), { masters: '조사 안 함: 부르지 않음' }, more)); return run('final', file, ...args); };
+const finish = (file, items, more, ...args) => { save(file, Object.assign(draft(...items), more)); return run('final', file, ...args); };
 const DONE = { decided: '사유는 선택 입력', how: '추천' };
 
 test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면 삭제로 셈', () => {
@@ -342,7 +347,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   fs.rmSync(path.dirname(r.out.trim()), { recursive: true, force: true });
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /하나도 열지 않았으면 먼저 엶[^]*두 곳 더[^]*법이 정하면 I[^]*아니면 P/);
-  assert.match(r.err, /masters 에 "전문가 작업 방식 조사 못 함: <까닭>"/);
+  assert.match(r.err, /Skill\("banker:lfm"\)[^\n]*\$banker-lfm[^\n]*\n[^\n]*턴을 끝내지 않음[^\n]*\n[^\n]*\{"failed": "<까닭>", "opened": /);
 });
 
 test('ask 가 글을 내지 않을 때도 멈추지 않고 할 일을 알림. final 은 알리지 않음', () => {
@@ -351,11 +356,60 @@ test('ask 가 글을 내지 않을 때도 멈추지 않고 할 일을 알림. fi
 });
 
 test('법 본문을 못 읽고 lfm 도 못 마친 조사로 질문을 보냄. 못 한 까닭이 글에 나옴', () => {
-  const why = '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403';
+  const why = { failed: '그룹 6곳이 모두 403', opened: ['a', 'b', 'c'].map((s) => ({ url: `https://${s}.example/how`, result: '403' })) };
   const law = { n: 1, text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', kind: 'I', was: 'E', basis: '본문 확인 못 함. https://law.example/act 에서 시행 중인 조항을 확인' };
   const text = passes({ items: [law, P(2)], research: [{ items: [1], opened: ['https://law.example/act', 'https://copy.example/act'], result: '조문 없음. 사본은 옛 판' }], masters: why });
-  assert.match(text, /^조사 [^]*\n\n전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403\n\n가정 [^]*질문 [^]*#2/);
+  assert.match(text, /^조사 [^]*\n\n전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403 \(연 곳: https:\/\/a\.example\/how 403, [^\n]*c\.example\/how 403\)\n\n가정 [^]*질문 [^]*#2/);
   assert.doesNotMatch(passes(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', verdict: '적용', items: [1] }] })), /전문가 작업 방식/);
+});
+
+// ---------- lfm 을 부르지 않고 "조사 못 함" 으로 지나가지 못함 ----------
+
+const LAWS = { items: [1], opened: ['https://law.example/act', 'https://copy.example/act'], result: '읽음' };
+const lfmAt = (...urls) => urls.map((url) => ({ url, result: '404' }));
+const THREE = lfmAt('https://a.example/x', 'https://b.example/x', 'https://b.example/y');
+const withMasters = (masters, more) => Object.assign(draft(E(1), P(2)), { masters }, more);
+
+test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 와 final 이 모두 막고, 할 일과 지나갈 길을 알림', () => {
+  const steps = /\n\[다음 차례\] [^\n]*lfm[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만/;
+  for (const masters of [undefined, '', [], '전문가 작업 방식 조사 못 함: 이번 턴에서 lfm 을 부르지 않음', '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403']) {
+    refused(withMasters(masters), steps);
+    const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters });
+    assert.equal(end.code, 1, String(masters));
+    assert.match(end.out, steps);
+  }
+});
+
+test('못 마친 lfm 은 연 주소 셋과 저마다의 결과가 있어야 지나감', () => {
+  passes(withMasters({ failed: '세 곳 모두 404', opened: THREE }));
+  const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: { failed: '세 곳 모두 404', opened: THREE } });
+  assert.match(end.out, /\n전문가 작업 방식\n전문가 작업 방식 조사 못 함: 세 곳 모두 404 \(연 곳: https:\/\/a\.example\/x 404, /);
+  for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /masters 의 failed: [^\n]*까닭이 아님/);
+  passes(withMasters({ failed: '세 곳 모두 연결 시간 초과', opened: THREE }));
+  refused(withMasters({ failed: '', opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
+  refused(withMasters({ failed: '모두 404' }), /lfm 이 연 주소가 0곳/);
+  refused(withMasters({ failed: '모두 404', opened: THREE.slice(1).concat(THREE[1]) }), /lfm 이 연 주소가 2곳[^\n]*지어내지 않고/);
+  refused(withMasters({ failed: '모두 404', opened: [{ url: '검색 결과', result: '없음' }].concat(THREE) }), /opened 는 줄마다/);
+  refused(withMasters({ failed: '모두 404', opened: [{ url: 'https://d.example' }].concat(THREE) }), /opened 는 줄마다/);
+});
+
+test('인터뷰 항목을 조사한 주소는 lfm 이 연 자리로 세지 않음', () => {
+  const research = [LAWS, { items: [1], opened: 'https://example.com/a', result: '읽음' }];
+  refused(withMasters({ failed: '모두 404', opened: lfmAt('https://law.example/act', 'https://copy.example/act/', 'https://a.example/x') }, { research }), /lfm 이 연 주소가 1곳/);
+});
+
+test('웹을 열지 못했거나 조사를 끈 인터뷰는 문장 하나로도, ask 는 비워 두고도 지나감', () => {
+  for (const noWeb of ['웹 조사 불가: getaddrinfo ENOTFOUND', '웹 도구가 꺼짐', '조사 안 함(`--no-research`)']) {
+    for (const masters of [undefined, '전문가 작업 방식 조사 못 함: 웹 조사 불가', { failed: '웹 조사 불가' }]) passes({ items: [I(1), P(2)], noWeb, masters });
+  }
+});
+
+test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
+  const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
+  fs.mkdirSync(path.dirname(alone), { recursive: true });
+  fs.copyFileSync(TOOL, alone);
+  const r = spawnSync(process.execPath, [alone, 'ask', draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'))], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 
 test('조사가 모자라다는 까닭만으로는 지나가지 못함: 연 웹 주소도, 조사 줄도 있어야 함', () => {
@@ -372,7 +426,7 @@ test('고칠 것이 생기면 앞서 낸 글의 파일을 지움', () => {
 });
 
 test('BOM 은 받고, 틀린 JSON 은 줄을, 없는 파일은 경로를 알림', () => {
-  assert.equal(ask('\uFEFF' + JSON.stringify(draft(E(1), P(2)))).code, 0);
+  assert.equal(ask('\uFEFF' + JSON.stringify(Object.assign({ masters: MASTERS }, draft(E(1), P(2))))).code, 0);
   const bad = ask('{\n "items": [\n  {"n": 1,, }\n]}');
   assert.equal(bad.code, 2);
   assert.match(bad.err, /올바른 JSON 이 아님/);

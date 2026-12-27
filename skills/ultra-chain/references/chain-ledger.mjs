@@ -231,7 +231,7 @@ function checkQuorum(event, meta) {
 // plan or the code itself has none of these, so the ledger refuses the stage's end and the start of the next one.
 const GATES = {
   preflight: { calls: "점검", files: ["task.md"] },
-  research: { calls: "deep-research, lfm", files: ["01-research.md"] },
+  research: { calls: "deep-research, lfm", files: ["01-research.md", "01-masters.md"], lfm: true },
   interview: { calls: "ultra-interview", files: ["02-spec.md"] },
   plan: { calls: "ralplan, ralph-qa", files: ["03-plan.md", "03-ralph-qa.md"], approvals: [["ralplan", "banker-plan"], ["ralph-qa"]] },
   mock: { calls: "목업과 승인", files: ["mock/index.html"] },
@@ -267,15 +267,25 @@ function freshFrom(id, events) {
   return events.map((e) => (e.stage === id ? e.status === "done" : before.includes(e.stage) && reworks(e))).lastIndexOf(true) + 1;
 }
 
+// 01-masters.md without one `M-n` row: lfm gave no result. That ends the stage only when the web was closed, or with the
+// places lfm really opened (three at least, as its web gate does before it gives up). "lfm was not called" is neither.
+function lfmGap(dir) {
+  if (!hasFile(dir, "01-masters.md")) return [];
+  const text = readFileSync(join(dir, "01-masters.md"), "utf8");
+  const opened = new Set(text.match(/https?:\/\/[^\s|)>,]+/g));
+  if (/\bM-\d+\b/.test(text) || /웹 조사 불가: \S|웹 도구가 꺼짐/.test(text) || opened.size >= 3) return [];
+  return ["01-masters.md 의 M-n 줄(lfm 을 부르지 않았으면 지금 부름. 부르고도 결과를 내지 못했으면 lfm 이 실제로 연 주소마다의 결과)"];
+}
+
 // An ended stage whose end came before such work on an earlier stage: it has to be done again.
 const outdated = (id, events) => events[freshFrom(id, events) - 1]?.stage !== id;
 
 // `ending` is the `done` about to be recorded: its own verdict counts too.
 function missingOf(dir, id, events, ending = []) {
-  const { files = [], approvals = [], views } = GATES[id];
+  const { files = [], approvals = [], views, lfm } = GATES[id];
   const mine = [...events.slice(freshFrom(id, events)), ...ending].filter((e) => e.stage === id);
   return [...files.filter((f) => !hasFile(dir, f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
-    ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : [])];
+    ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir) : [])];
 }
 
 // A stage still open, for a refusal and for `next`: what to call and what is not there yet. A reopened stage that
