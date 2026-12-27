@@ -94,6 +94,7 @@ const FRESH = {
   "docs-setup": ["python --version", "java -version", "dot -V"],
   "setup-java": ["java -version", "javac -version", "where java"],
   "setup-sandbox": ["cargo --version", "rustc --version"],
+  "setup-python": ["python --version", "py -3.11 --version", "pipx --version", "uv --version"],
 };
 // Windows 가 아니면 cmd 를 흉내 내, 부른 명령을 그대로 찍고 종료 3 을 남긴다.
 const CMD = "function cmd { $global:LASTEXITCODE = 3; \"불림: $($args[1])\" }";

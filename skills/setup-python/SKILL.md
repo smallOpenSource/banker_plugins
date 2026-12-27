@@ -152,7 +152,7 @@ command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1
 ```
 찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
 ```powershell
-Push-Location ~; python -m pip install --user pipx; python -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게)
+Push-Location ~; py -3.11 -m pip install --user pipx; py -3.11 -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게). winget 직후의 python 은 스토어 스텁일 수 있어 py 로 부름
 $D = Join-Path $env:TEMP ([guid]::NewGuid())     # 예측할 수 없는 새 폴더(공용 TEMP 에서 남이 미리 둔 파일을 실행하지 않게)
 "임시 폴더: $D"
 try {
@@ -173,6 +173,19 @@ pipx --version
 uv --version
 ```
 기본 `python3` 의 판은 이 출력에서 본 것만 적는다.
+
+Windows 는 새 터미널에서 되는지 이 블록으로 본다:
+```powershell
+& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
+  $keep = $env:Path; Push-Location $HOME
+  try {
+    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
+    foreach ($c in 'python --version', 'py -3.11 --version', 'pipx --version', 'uv --version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+  } finally { $env:Path = $keep; Pop-Location }
+}
+```
+`python` 이 판을 내지 않으면(스토어 스텁은 종료 9009) 그대로 적고, `python` 대신 `py -3.11` 을 쓰라고 보고한다.
+
 4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위 출력) / 검증(`--version` 전부 OK) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
 
 ## 함정
