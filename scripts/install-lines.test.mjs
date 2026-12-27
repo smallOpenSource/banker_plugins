@@ -72,6 +72,46 @@ test("Rocky 8 의 java 는 꾸러미가 등록한 두 그룹을 고르기만 함
   assert.match(block, /^sudo alternatives --remove java [^\n]* && sudo dnf reinstall -y java-21-openjdk-headless java-21-openjdk-devel$/m);
 });
 
+test("setup-java 의 Ubuntu 와 Debian 블록은 java, javac, keytool 을 묻지 않고 함께 21 로 고름", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
+  assert.deepEqual(UNITS.filter(({ text }) => /\balternatives --config\b/.test(text)).map(where), [], "--config 는 답을 기다려 물을 수 없는 실행에서 멈춤");
+  const dir = mkdtempSync(join(tmpdir(), "banker-alternatives-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, body] of [["sudo", 'exec "$@"'], ["dpkg", "echo amd64"], ["update-alternatives", 'echo "$*"']]) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  for (const [heading, home] of [["## 2. Ubuntu", "/usr/lib/jvm/java-21-openjdk-amd64"], ["## 3. Debian", "/usr/lib/jvm/temurin-21-jdk-amd64"]]) {
+    const lines = section("skills/setup-java/SKILL.md", heading).split("\n").filter((l) => /^export JAVA_HOME=|update-alternatives/.test(l)).join("\n");
+    const r = spawnSync("/bin/bash", ["--norc", "-c", lines], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin` } });
+    assert.equal(r.stdout, ["java", "javac", "keytool"].map((c) => `--set ${c} ${home}/bin/${c}\n`).join(""), heading);
+  }
+});
+
+test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌리면 rc 의 옛 값을 고침", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
+  assert.match(section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8"), /^export JAVA_HOME=\/usr\/lib\/jvm\/java-21-openjdk(?: |$)/m);
+  const home = mkdtempSync(join(tmpdir(), "banker-java-rc-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const jdk = join(home, "java-21-openjdk");
+  mkdirSync(join(jdk, "bin"), { recursive: true });
+  writeFileSync(join(jdk, "bin/javac"), "#!/bin/sh\n");
+  chmodSync(join(jdk, "bin/javac"), 0o755);
+  const block = readFileSync(join(ROOT, "skills/setup-java/SKILL.md"), "utf8").match(/## rc 마커 공통[\s\S]*?```bash\n([\s\S]*?)```/)[1];
+  const real = join(home, "dotfiles-bashrc");
+  symlinkSync(real, join(home, ".bashrc"));
+  const run = (value) => spawnSync("/bin/bash", ["--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin", JAVA_HOME: value } });
+  const rc = (value) => `# 내 설정\nexport JAVA_HOME="/mine"\n\n### BANKER_JAVA_BEGIN ###\nexport JAVA_HOME="${value}"\nexport PATH="$JAVA_HOME/bin:$PATH"\n### BANKER_JAVA_END ###\n`;
+  writeFileSync(real, '# 내 설정\nexport JAVA_HOME="/mine"\n');
+  assert.match(run("/usr/lib/jvm/gone").stdout, /JDK 가 아님/);
+  assert.equal(readFileSync(real, "utf8"), '# 내 설정\nexport JAVA_HOME="/mine"\n', "JDK 가 아닌 값은 적지 않음");
+  for (let i = 0; i < 2; i++) {
+    run(jdk);
+    assert.equal(readFileSync(real, "utf8"), rc(jdk), "한 번만 적음");
+  }
+  writeFileSync(real, `${rc("/usr/lib/jvm/java-21-openjdk-21.0.11.0.10-1.el8_10.x86_64")}alias ll='ls -l'\n`);
+  run(jdk);
+  assert.equal(readFileSync(real, "utf8"), `${rc(jdk)}alias ll='ls -l'\n`, "블록 안의 값만 고치고 링크와 나머지는 그대로");
+});
+
 test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
   const file = "skills/setup-node/SKILL.md";
   for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
