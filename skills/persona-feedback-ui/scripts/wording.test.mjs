@@ -66,10 +66,12 @@ test('the seats.json examples of the reference are read by the consensus tool, a
   const doc = readFileSync(new URL('../references/wording-loop.md', import.meta.url), 'utf8');
   const examples = [...doc.matchAll(/^`W\/seats\.json`\((.+)\):\n\n```json\n([^]*?)\n```/gm)];
   assert.deepEqual(examples.map((m) => m[1]), ['Claude Code', 'Codex']);
-  const dir = start(t), seats = JSON.parse(examples[1][2].replaceAll('<luna id>', 'gpt-6-luna'));
-  await fine(dir, 'extract');
-  writeJson(join(dir, 'wording', 'seats.json'), seats);
-  assert.match(round(dir, 1, [['메모 저장', '메모 남기기']]), /round 1: 1 new consensus/);
+  for (const [, runtime, json] of examples) {
+    const dir = start(t);
+    await fine(dir, 'extract');
+    writeJson(join(dir, 'wording', 'seats.json'), JSON.parse(json.replaceAll('<luna id>', 'gpt-6-luna').replaceAll('haiku', 'sonnet'))); // round() answers as sonnet
+    assert.match(round(dir, 1, [['메모 저장', '메모 남기기']]), /round 1: 1 new consensus/, runtime);
+  }
 });
 test('a rejected edit leaves the text, which then counts as agreed', async (t) => {
   const dir = start(t);
