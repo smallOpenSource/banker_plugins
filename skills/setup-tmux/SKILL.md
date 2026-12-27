@@ -107,11 +107,17 @@ tmux -V                                             # 존재 확인 (>=3.2; Rock
 type -a tmux 2>/dev/null | head -1                   # Rocky8: 첫 줄이 /usr/local/bin/tmux 여야 함
 tmux new-session -d -s _t && tmux kill-session -t _t && echo "tmux 실동작 OK"
 git config --global --get safe.directory
+for c in omc omx; do command -v $c >/dev/null && echo "$c: $($c --version 2>&1 | head -1)" || echo "$c: 없음"; done   # Claude Code 는 omc, Codex 는 omx 줄을 봄
 ```
-Windows: `tmux -V`(psmux 버전) + `Get-Command tmux`.
+Windows: `tmux -V`(psmux 버전) + `Get-Command tmux` + `Get-Command omx -ErrorAction SilentlyContinue`(Claude Code 는 `omc`. 있으면 `omx --version`).
 
 4-field 보고: 변경(설치 방법·버전·safe.directory 여부) / Evidence(위 출력) / 검증(new-session→
 kill-session 성공) / Unknown(sudo 권한 없어 소스빌드 불가 등).
+
+되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):
+- 되는 것에는 이 세션에서 실행해 확인한 것만 판과 함께 적는다(tmux 는 `tmux -V` 값).
+- 이 스킬은 omc, omx 를 깔지 않는다. 위 확인이 `없음` 이면 "없음" 과 칠 명령(Claude Code `/banker:setup-omc`, Codex `$banker-setup-omx`, 플러그인 `$banker:setup-omx`)을 적는다. 확인하지 않았으면 "미확인" 으로 적는다.
+- `team`, `$team`, HUD, `omx --madmax` 는 omc, omx 가 있어도 tmux 세션 안에서 실행해 보지 않았으면 "미확인" 으로 적는다.
 
 ## 함정
 - **Rocky8 빌드 의존성 누락**: `libevent-devel`/`ncurses-devel`/`byacc` 없이 `./configure` 하면

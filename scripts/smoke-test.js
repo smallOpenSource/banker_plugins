@@ -1981,6 +1981,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
     // a task with no dates was put in as a group (heading) row to get past check
     ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
+    // `omx --madmax` was reported as working in a session that never looked for omx, and the tmux version it had read was left out
+    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^for c in omc omx; do command -v \$c [^\n]*--version[^\n]*없음[^]*이 세션에서 실행해 확인한 것만 판과 함께 적는다\(tmux 는 `tmux -V` 값\)[^]*`없음` 이면 [^\n]*`\$banker-setup-omx`[^\n]*확인하지 않았으면 "미확인"[^]*세션 안에서 실행해 보지 않았으면[^\n]*"미확인"/m]),
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
