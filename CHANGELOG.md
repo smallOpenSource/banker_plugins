@@ -333,7 +333,7 @@
 - `lineage`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 지금 세션을 찾지 못하거나, `~/.claude` 에 남은 옛 기록을 지금 세션으로 고르던 것. 이제 그 폴더에서만 찾고, 없으면 어느 폴더를 봤는지 알린다.
 - `setup-sandbox`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 쓰지 않는 `~/.claude/settings.json` 을 보고 샌드박스 설정이 없다거나 유효하다고 하던 것.
 - `/progress`, Codex `progress`: `CLAUDE_CONFIG_DIR` 로 옮긴 폴더의 이름이 `.claude` 가 아니면 그 안의 `plans/*.md` 를 계획으로 알아보지 못하던 것. Codex 에서는 띄어쓰기가 든 경로의 계획 파일도 찾는다. Codex 의 `/hooks` 신뢰는 이것으로 다시 묻지 않는다.
-- `cleansing-memory`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 로드되지 않는 `~/.claude` 의 지시 파일을 재고 고치게 하던 것.
+- `cleansing-memory`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 로드되지 않는 `~/.claude` 의 지시 파일을 재고 고치게 하던 것. `CODEX_HOME` 과 `~/.codex` 도 같다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
