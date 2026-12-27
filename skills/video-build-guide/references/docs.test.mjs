@@ -93,6 +93,8 @@ test('서비스 문서: 근거 없는 말을 남기지 않고, 다시 볼 주소
   const kept = { ...docs, ...Object.fromEntries(serviceNames().map((n) => [`${n}.json`, fs.readFileSync(path.join(HERE, 'services', `${n}.json`), 'utf8')])) };
   for (const [name, text] of Object.entries(kept)) assert.doesNotMatch(text, /확인 못 함|미확인/, name);
   for (const doc of ['SKILL.md', 'services.md']) assert.match(docs[doc], /규격 기준일의 값이고 다시 확인하지 못함/, `${doc}: 주소를 못 열 때 할 말`);
+  assert.match(docs['SKILL.md'], /`page` 출력의 `마지막 답에 적을 것:` 줄을 [^\n]*그대로 옮긴다/);
+  assert.match(docs['services.md'], /그 문장을 읽지 못했으면 확인했다고 말하지 않고 `checked` 도 바꾸지 않는다/);
   for (const n of serviceNames()) for (const { url } of JSON.parse(kept[`${n}.json`]).recheck) assert.ok(docs['services.md'].includes(url), url);
   assert.match(docs['SKILL.md'], /첫 조각을 보내기 전에 .*길이, 비율, 그림 수/);
 });

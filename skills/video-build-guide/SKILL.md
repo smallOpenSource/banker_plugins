@@ -17,7 +17,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 실존 인물의 얼굴과 목소리, 남의 상표와 캐릭터, 알아볼 수 있는 미성년자는 쓰지 않는다. 본인이 허락한 경우는 [scenario.md](references/scenario.md) 의 "쓰지 않을 것" 을 따른다.
 - 사용자가 주지 않은 수치, 이름, 인용을 지어내지 않는다. 모자라면 묻는다.
 - 받은 원본은 고치지 않는다. 편집 결과는 늘 새 파일이다.
-- 서비스의 길이, 비율, 그림 수는 자주 바뀐다. 만들기 전에 [services.md](references/services.md) 의 "만들기 전에 확인할 것" 대로 다시 확인한다. 주소를 열 수 없으면 "규격 기준일의 값이고 다시 확인하지 못함" 이라고 말한다.
+- 서비스의 길이, 비율, 그림 수는 자주 바뀐다. 만들기 전에 [services.md](references/services.md) 의 "만들기 전에 확인할 것" 대로 다시 확인한다. 주소를 열지 않았거나 그 값을 읽지 못했으면 "규격 기준일의 값이고 다시 확인하지 못함" 이라고 말한다.
 
 ## 런타임
 
@@ -82,7 +82,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 `check` 의 어긋남을 0 으로 만들고, 알림을 하나씩 판단한다. `page` 와 `serve` 를 돌려 주소를 사용자에게 준다.
 
-첫 조각을 보내기 전에 사용자에게 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 한다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
+첫 조각을 보내기 전에 사용자에게 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 한다. `page` 출력의 `마지막 답에 적을 것:` 줄을 그 턴의 마지막 답에 그대로 옮긴다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
 
 ### 4. 받기와 살피기
 
