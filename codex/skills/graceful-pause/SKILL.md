@@ -7,7 +7,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 Answer in Korean.
 
-Stop now. Do not start any step the user asked for before this message that has not started yet: no new tool call, command, file edit or subagent for it. Report in Korean what is finished, where you stopped and every remaining step, then end the turn.
+Stop now. Do not start any step the user asked for before this message that has not started yet: no new tool call, command, file edit or subagent for it. Report in Korean what is finished, where you stopped and every remaining step, finish by saying that you are waiting for the next instruction, then end the turn.
 
 # graceful-pause (Codex)
 

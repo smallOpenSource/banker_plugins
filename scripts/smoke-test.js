@@ -1986,7 +1986,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
     ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
-    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, then end the turn\.\n\n# graceful-pause/],
+    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
     ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
