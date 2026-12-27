@@ -1908,6 +1908,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
+    // the second screen's report gave a status for /events that no output of that screen held; the harness did not print the page's own requests, and the hand-written probe filtered and cleared them
+    ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],
     // a seat sent its findings as a message and ended without a verdict line; the author wrote APPROVE for it
     ['skills/ralph-qa/SKILL.md', /내부 좌석의 지시는 마지막 답 문장으로 끝낸다[^]*내부 좌석의 답은 그 하위 에이전트의 마지막 답이다\. 중간에 보낸 메시지는 답이 아니다\.[^\n]*한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // every phase done and approved, yet STOPPED: the session had no list tool, and the skills named the tools alone; the same gap for a question that waits
