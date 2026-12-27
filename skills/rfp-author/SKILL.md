@@ -43,6 +43,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | [scripts/md2docx.py](scripts/md2docx.py) | md→docx 변환(한국어 폰트·고정폭 표·페이지번호). pandoc/soffice 부재 환경용 → python-docx | 도구 |
 
 ## 워크플로우 (도구 오케스트레이션)
+**안쪽 스킬이 끝나도 턴을 끝내지 않는다.** `lfm`, `ralplan`, `deep-research` 의 결과나 끝 글을 답으로 보내지 않고 같은 턴에서 다음 단계로 간다.
+
 RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권장 순서:
 
 0. **전문가 작업 방식 조사** — `lfm` 을 두 분야로 부른다(`--no-questions`). `lfm` 은 도구가 아니라 함께 설치된 스킬이다: Claude Code `Skill("banker:lfm")`, Codex `$banker-lfm`(플러그인 설치는 `$banker:lfm`. 스킬 목록의 그 `SKILL.md` 를 읽고 이 세션이 절차를 직접 한다). 도구 목록에 없다는 까닭으로 없다고 적지 않는다. ① 과업의 분야(그 종류의 시스템을 잘 만드는 그룹이 어떤 단계, 산출물, 품질 기준, 검수로 일하는지) ② 소프트웨어 외주 발주와 제안 평가(공공 SW 사업 관리 지침을 내는 기관, 조달 기관 등). 결과는 `references/expert-practices.md` 에 내부 추적용으로 둔다. ①의 계획 적용 항목은 기능, 기술, 보안, 비기능 요건과 산출물, 검수 기준 후보가 되고, ②는 평가 기준, 마일스톤, 검수 절차 후보가 된다. 2단계 합의에서 `M-n` 마다 적용, 조정, 제외를 정한다. 벤더 발송본에는 그룹 이름, 출처, `lfm` 이라는 말을 넣지 않는다(노출 게이트). `lfm` 이 "웹 조사 불가" 로 끝나거나 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못하면 "전문가 작업 방식 조사 못 함: <까닭>" 을 `references/expert-practices.md` 에 적고 진행한다.

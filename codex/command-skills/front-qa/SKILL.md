@@ -31,6 +31,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 스펙이 작아도 2~6단계를 건너뛰지 않는다. 작으면 스테이지를 하나로 묶되 계획 파일, 새 브랜치, critic 판정, 로컬 커밋, `TEST_FLOOR` 상향은 그대로 한다. 이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다(push, 머지, 배포는 아님). 계획을 쓴 뒤 승인을 기다리며 멈추거나 다시 묻지 않는다.
 
+**안쪽 스킬이 끝나도 턴을 끝내지 않는다.** `ralplan`, `ralph`, `ai-slop-cleaner`, `cancel` 의 결과나 끝 글을 답으로 보내지 않고 같은 턴에서 다음 단계로 간다.
+
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
