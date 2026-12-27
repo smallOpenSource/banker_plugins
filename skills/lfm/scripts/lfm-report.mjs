@@ -3,7 +3,7 @@
 //
 //   node lfm-report.mjs new <방법>...              임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
 //   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 줄 아래에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
-//                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄
+//                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림
 //
@@ -28,7 +28,10 @@ const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 �
 const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... | check <결과 파일> [임시 폴더] [--full] | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
-const START = '.start.json'; // new 가 적는 { cwd, names, methods }. clean 은 이것이 있는 폴더만 지운다
+const NO_SOURCE = /^자료 못 찾음/;
+const REASON = /까닭\s*[:：]\s*(.+)$/;
+const START = '.start.json'; // new 가 { cwd, names, methods } 를 적고 check 가 file 을 더한다. clean 은 이것이 있는 폴더만 지운다
+const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
 
 const plain = (s) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
 const blank = (s) => !s || /^(?:[-–—]|없음|자료 없음|해당 없음|찾지 못함|미확인)$/.test(plain(s));
@@ -47,6 +50,14 @@ function tableOf(body) {
   const cells = lines.slice(1).map(cellsOf);
   const bad = cells.flatMap((c, i) => (c.length === head.length ? [] : [i + 1]));
   return { rows: cells.map((c) => Object.fromEntries(head.map((h, i) => [h, c[i] ?? '']))), bad, lines };
+}
+
+// 표 안에 남은 깨진 행: "|" 로 시작하지 않으면서, "|" 로 끝나거나 표의 두 줄 사이에 낀 줄
+function strayLines(body) {
+  const lines = body.split('\n').map((l) => l.trim());
+  const last = lines.reduce((n, l, i) => (l.startsWith('|') ? i : n), -1);
+  const first = lines.findIndex((l) => l.startsWith('|'));
+  return lines.filter((l, i) => l && !l.startsWith('|') && (/(?<!\\)\|$/.test(l) || (i > first && i < last)));
 }
 
 // { title, premise, sections: Map(이름 -> 본문), twice: 둘 이상인 절 }
@@ -134,13 +145,15 @@ function reusedSearches(rows) {
   return [...usedBy].filter(([, p]) => p.size > 1).map(([q, p]) => `공통 관행: 검색 한 번("${short(q)}")을 관행 ${p.size}개의 반대 근거로 씀. 그 검색으로 찾은 관행에만 두고, 나머지는 따로 찾거나 "찾지 않음(<까닭>)"`);
 }
 
+// 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
+const knownNames = (tables) => [...new Set(Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean))];
+
 // 방법마다 아래 표의 이름이나 "자료 못 찾음(<본 곳>)". asked 는 조사 전에 new 에 적은 방법
-function methodProblems(rows, tables, asked) {
-  const known = Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean);
+function methodProblems(rows, known, asked) {
   const listed = rows.map((r) => plain(r['방법'] ?? ''));
   return [
     ...(rows.length ? [] : [`${METHODS}: 줄이 없음`]),
-    ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}`),
+    ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음(<본 곳>)" 으로 둠`),
     ...rows.flatMap((r, i) => {
       const found = plain(r['찾은 관행'] ?? '');
       const done = listed[i] && (NOT_FOUND.test(found) || known.some((k) => found.includes(k)));
@@ -160,6 +173,18 @@ function sharedProblems(plan, common, groups) {
     if (names.length < 2 || [...groupsOf.values()].some((list) => names.every((n) => has(list, n)))) return [];
     return [`계획 적용 항목 ${i + 1}번째 줄: "${said[0]}" 인데 "공통 관행" 표에 이 그룹들이 함께 든 관행이 없음. 구절이 있는 그룹만 적음`];
   });
+}
+
+// 근거 표에 없는 관행을 적용 항목으로 낸 줄과, 왜 바꿨는지 없는 "조정" 줄
+function groundProblems(rows, known) {
+  const at = (bad) => rows.flatMap((r, i) => (bad(r) ? [i + 1] : [])).join(', ');
+  const said = (r) => plain(Object.values(r).pop() ?? '');
+  const loose = at((r) => !blank(r['관행']) && (NO_SOURCE.test(said(r)) || !known.some((k) => plain(r['관행']).includes(k))));
+  const bare = at((r) => plain(r['판정'] ?? '') === '조정' && blank((REASON.exec(said(r)) ?? [])[1]));
+  return [
+    loose && `계획 적용 항목 ${loose}번째 줄: 근거 표에 없는 관행. "관행" 칸에 근거 표의 이름을 글자까지 같게 적음. 자료를 못 찾은 것이면 이 줄을 빼고 한계의 "모델 지식(미확인)" 으로 옮김. 근거 표의 이름: ${known.map((k) => `"${k}"`).join(', ')}`,
+    bare && `계획 적용 항목 ${bare}번째 줄: "조정" 인데 왜 바꿨는지 없음. 옆 칸 끝에 "까닭: <이 작업의 규모나 제약>" 을 더함`,
+  ].filter(Boolean);
 }
 
 export const countVerdicts = (rows) => VERDICTS.map((v) => [v, rows.filter((r) => plain(r['판정'] ?? '') === v).length]);
@@ -191,6 +216,7 @@ export function review(text, asked = []) {
   const tables = Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc.sections.get(s) ?? '')]));
   const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? ''));
   const names = Object.keys(EVIDENCE);
+  const known = knownNames(tables);
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
@@ -198,14 +224,16 @@ export function review(text, asked = []) {
     ...doc.twice.map((s) => `절이 둘임(분야가 여럿이어도 표 하나로 합침): ${s}`),
     ...SECTIONS.filter((s) => !doc.sections.has(s)).map((s) => `절이 없음: ${s}`),
     ...SECTIONS.flatMap((s) => tables[s].bad.map((n) => `${s} ${n}번째 줄: 칸 수가 머리와 다름(구절 안의 | 는 \\| 로 씀)`)),
+    ...SECTIONS.filter((s) => s !== '한계').flatMap((s) => strayLines(doc.sections.get(s) ?? '').map((l) => `${s}: 표 안에 "|" 로 시작하지 않는 줄이 있음. 깨진 행이면 온전한 행으로 고치거나 지움: ${short(l)}`)),
     ...tables['고른 그룹'].rows.filter((r) => blank(r['선정 근거']) || !hasUrl(r['출처 URL'])).map((r) => `고른 그룹: 선정 근거나 출처 URL 이 없음: ${plain(r['그룹'] ?? '')}`),
     ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`))).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...commonProblems(tables['공통 관행'].rows),
     ...reusedSearches(tables['공통 관행'].rows),
-    ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, tables, asked) : []),
+    ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, known, asked) : []),
     ...sharedProblems(tables['계획 적용 항목'].rows, tables['공통 관행'].rows, groups),
     ...planProblems(tables['계획 적용 항목'].rows, text),
+    ...groundProblems(tables['계획 적용 항목'].rows, known),
     ...limitProblems(doc.sections.get('한계') ?? '', groups),
   ].filter(Boolean);
   const missing = groups.map((g) => [g, VIEWS.filter((v) => !seen.has(`${g}|${v}`))]).filter(([, v]) => v.length);
@@ -252,14 +280,26 @@ function pairs(tables) {
   return Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => `- ${plain(r[EVIDENCE[n].cells[0]])} <- ${plain(r['그룹'])}: ${r['원문 구절']}`));
 }
 
-function askedMethods(dir) {
-  const mark = path.join(dir, START);
-  return fs.existsSync(mark) ? JSON.parse(fs.readFileSync(mark, 'utf8')).methods ?? [] : [];
+const readStart = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, START), 'utf8')); } catch { return null; } };
+
+// 다른 new 폴더에 적힌, 같은 결과 파일의 방법들. 고칠 것이 나온 뒤 new 를 다시 불러 목록을 결과에 맞춘 세션이 있었다
+function earlierMethods(file, dir) {
+  return fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith(PREFIX)).map((n) => path.join(os.tmpdir(), n)).flatMap((d) => {
+    const start = real(d) === real(dir) ? null : readStart(d);
+    return start?.file === file && Date.now() - start.at < KEEP_MS ? start.methods ?? [] : [];
+  });
+}
+
+// 이 결과 파일로 검사했다고 폴더에 적고, 앞의 목록까지 합친 방법을 냄
+function askedMethods(file, dir) {
+  const own = readStart(dir);
+  if (own) fs.writeFileSync(path.join(dir, START), JSON.stringify({ ...own, file, at: own.at ?? Date.now() }));
+  return [...new Set([...earlierMethods(file, dir), ...(own?.methods ?? [])])];
 }
 
 function check(file, dir, full) {
   const text = fs.readFileSync(file, 'utf8');
-  const result = review(text, askedMethods(dir ?? path.dirname(file)));
+  const result = review(text, askedMethods(real(file), dir ?? path.dirname(file)));
   if (result.problems.length) {
     console.log(`고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}`);
     return 1;
@@ -267,7 +307,7 @@ function check(file, dir, full) {
   const filled = fill(text, result.table);
   if (filled !== text) fs.writeFileSync(file, filled);
   console.log([
-    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림', ...pairs(result.tables), '',
+    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(result.tables), '',
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
     '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, result),
   ].join('\n'));
