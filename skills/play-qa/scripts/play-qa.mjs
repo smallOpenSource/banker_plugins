@@ -117,7 +117,7 @@ function playPictures(state) {
     : DEVICES[d].name + '에서 게임에 들어가지 못함: ' + e.tried.join(' / ')));
 }
 const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값',
-  '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음'];
+  '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음'];
 function afterRun(dir, plan, state, lost) {
   const file = path.join(dir, 'plan.json'), outs = plan.rows.map((r) => outcome(r, plan, state));
   say(...outs.map(rowReport), ...playPictures(state));
