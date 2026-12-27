@@ -109,3 +109,12 @@ test("another seat's file in what a seat was told is found, by its name or by th
   assert.ok(otherSeatIn(text(p, si.seat), design.seat) && otherSeatIn(text(p, design.seat), si.seat));
   assert.equal(otherSeatIn(text(p, si.seat), si.seat), null);
 });
+
+test("a seat's file after a line break is known in the JSON of a tool call too, where the break is a backslash and an n", () => {
+  const call = (cmd) => JSON.stringify({ cmd });
+  for (const br of ["\n", "\r\n", "\t"]) {
+    assert.equal(otherSeatIn(call(`ls /d/seat-2.md${br}seat-1.md`), "backbone#1(plan)"), null, JSON.stringify(br));
+    assert.equal(otherSeatIn(call(`ls${br}si-seat.md`), "backbone#1(plan)"), "si-seat.md", JSON.stringify(br));
+  }
+  assert.equal(otherSeatIn(call("type C:\\d\\nseat-2.md"), "backbone#1(plan)"), null, "an escaped backslash and a file named nseat-2.md");
+});

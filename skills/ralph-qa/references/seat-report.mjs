@@ -120,14 +120,19 @@ function axes(t, o, kept) {
 }
 
 // The conjunct holds for the tree it was judged on: a file changed after the last `gate` would keep its old 참. The
-// folder comes from the gate's own records (evidence.md), so an old text is refused whatever its iteration number.
+// folders come from the gate's own records (evidence.md), so an old text is refused whatever its iteration number: every
+// record of that iteration for a gate the text lists, each in the folder it ran in (one may have run in a copy).
 async function sameTree(d, block, ctx) {
   const was = (/지문 ([0-9a-f]{64})/.exec(block[0]) || [])[1];
+  const iter = Number((/반복 (\d+),/.exec(block[0]) || [])[1]);
+  const ids = block.slice(1).map((l) => (/^\s+([a-z0-9][a-z0-9-]*)\s+= /.exec(l) || [])[1]);
   const file = join(d, "evidence.md");
-  const runs = (isFile(file) ? rows(file) : []).filter((r) => r.kind === "observed" && r.fingerprint === was);
-  const now = runs.length ? (await snapshot(runs[runs.length - 1].cwd, ctx.env)).fingerprint : null;
-  if (!now) throw bad(`gate-block.md 의 지문으로 돌린 기록이 evidence.md 에 없다: ${d}. 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
-  if (now !== was) throw bad(`마지막 gate 뒤에 작업 트리가 바뀌었다(그때 지문 ${was.slice(0, 12)}, 지금 ${now.slice(0, 12)}). 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
+  const runs = (isFile(file) ? rows(file) : []).filter((r) => r.kind === "observed" && r.fingerprint === was && r.iter === iter && ids.includes(r.id));
+  if (!runs.length) throw bad(`gate-block.md 의 지문으로 돌린 기록이 evidence.md 에 없다: ${d}. 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
+  for (const cwd of new Set(runs.map((r) => r.cwd))) {
+    const now = (await snapshot(cwd, ctx.env)).fingerprint;
+    if (now !== was) throw bad(`마지막 gate 뒤에 작업 트리가 바뀌었다(${cwd}, 그때 지문 ${was.slice(0, 12)}, 지금 ${now.slice(0, 12)}). 게이트마다 run 을 다시 하고 gate 를 돌린 뒤 report 를 부른다`);
+  }
 }
 
 // The gate lines: the text the last `gate` wrote, as it is, with the three lines under it, or the no-gate line.
