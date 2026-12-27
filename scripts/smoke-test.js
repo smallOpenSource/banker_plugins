@@ -2000,7 +2000,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the fixed line lost its half about npx offline: the check blocks print it whole, in both shells
     ['skills/motion-graphic-setup/SKILL.md', /^## 4\. 검증[^]*```bash\n[^]*echo "답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*```powershell\n[^]*'답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*^## 함정/m, /152\.0\.7977\.30/],
     ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],
-    ['skills/vertical-pptx-setup/SKILL.md', /보고에 적는다: "LibreOffice 는 선택이다\./],
+    ['skills/vertical-pptx-setup/SKILL.md', /`답에 그대로 옮길 줄:` 뒤의 글을 보고에 그대로 옮긴다/],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
     // Two groups answered 403 and the session wrote its result from the other two.
