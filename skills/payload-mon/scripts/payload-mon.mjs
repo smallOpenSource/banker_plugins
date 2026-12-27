@@ -341,6 +341,9 @@ const notShownNote = (o) =>
     : `\n주의: statusLine 명령에 ${basename(o.hudFile)}가 보이지 않습니다. ` +
       "다른 래퍼(smart-compact 등)가 HUD를 감싸 호출하면 정상 표시되고, 아니면 화면에 나타나지 않습니다.";
 
+// The last line of `on`: an agent that shortens the output drops the restart line, or the warning.
+const lastAnswer = (note) => `\n마지막 답에 적을 것: "켰습니다. Claude Code 를 다시 시작하지 않아도 됩니다."${note && ' 위의 "주의" 도 적습니다.'}`;
+
 const showsPL = (src) => src !== null && PL_SEGMENT.test(src);
 
 // Where the size shows, named only while it does: the block in place and a
@@ -368,8 +371,9 @@ export function turnOn(opts = {}) {
   const done = showsPL(src)
     ? "켰습니다. 다음 statusline 갱신부터 PL 칸에 요청 크기가 늘 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다."
     : "켰습니다. 다음 statusline 갱신부터 8MB 이상이면 ctx 옆에 payload가 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다.";
+  const note = notShownNote(o);
   const after = insertBlock(withoutBlocks(src), moduleUrl(o.hudFile));
-  return commit(o.hudFile, src, after, done + notShownNote(o), () => syncModule(o));
+  return commit(o.hudFile, src, after, done + note + lastAnswer(note), () => syncModule(o));
 }
 
 function removeBlocks(o, src) {

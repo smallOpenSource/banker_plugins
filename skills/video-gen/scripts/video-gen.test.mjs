@@ -463,7 +463,8 @@ test("the CLI checks outputs before rendering and never replaces a file without 
     assert.equal(run(["check", "--scene", "s.json"], dir).status, 0);
     const ok = run(["render", "--scene", "s.json", "--out", "v.mp4"], dir);
     assert.equal(ok.status, 0, ok.stderr);
-    assert.match(ok.stdout, /OK 장면 1, 0\.5초/);
+    assert.match(ok.stdout, /^OK 장면 1, 0\.5초/m);
+    assert.equal(ok.stdout.trimEnd().split("\n").at(-1), '마지막 답에 적을 것: "프로그램이 센 프레임은 6/6 입니다. 영상을 재생기로 재생해 보지는 않았습니다." 재생기로 봤으면 둘째 문장 대신 본 것을 적습니다.');
     assert.equal(run(["render", "--scene", "s.json", "--out", "v.mp4"], dir).status, 2);
     assert.equal(run(["still", "--scene", "s.json", "--at", "0.2", "--out", "missing/x.png"], dir).status, 2);
     assert.equal(run(["render", "--scene", "s.json", "--out", "v.mov"], dir).status, 2);

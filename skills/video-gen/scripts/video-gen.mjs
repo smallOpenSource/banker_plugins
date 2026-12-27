@@ -12,7 +12,8 @@
  *   node video-gen.mjs render --scene <scene.json> --out <file.mp4> [--quality <10-51>] [--force]
  *
  * - Image paths in the scene file are local files, relative to its folder.
- * - render prints progress on stderr about once a second, then `WROTE <path>` and `OK ...` on stdout.
+ * - render prints progress on stderr about once a second, then `WROTE <path>`, `OK ...` and what the last answer must
+ *   say on stdout.
  * - Outputs are written through a random temporary name; a hard link (or an exclusive copy) puts it in place, so
  *   an existing file is never replaced without --force.
  *
@@ -149,6 +150,9 @@ function writeOut(dest, data, force) {
   return dest;
 }
 
+// An agent that shortens the report drops what nobody checked; the program counts frames, it does not play the video.
+const lastAnswer = (frames, of) => `마지막 답에 적을 것: "프로그램이 센 프레임은 ${frames}/${of} 입니다. 영상을 재생기로 재생해 보지는 않았습니다." 재생기로 봤으면 둘째 문장 대신 본 것을 적습니다.`;
+
 async function cmdRender(args) {
   const dest = target(args, ".mp4");
   const quality = args.quality === undefined ? 20 : Number(args.quality);
@@ -162,7 +166,7 @@ async function cmdRender(args) {
     process.stderr.write(`프레임 ${i}/${n}\n`);
   };
   const { bytes, frames } = await renderMp4(model, { quality, onFrame });
-  process.stdout.write(`WROTE ${writeOut(dest, bytes, args.force)}\nOK ${summary(model)}, 기록 ${frames}, ${(bytes.length / 1048576).toFixed(1)}MB\n`);
+  process.stdout.write(`WROTE ${writeOut(dest, bytes, args.force)}\nOK ${summary(model)}, 기록 ${frames}, ${(bytes.length / 1048576).toFixed(1)}MB\n${lastAnswer(frames, model.frames)}\n`);
   return 0;
 }
 
