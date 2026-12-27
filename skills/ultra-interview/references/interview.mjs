@@ -32,6 +32,16 @@ const CONFIRMS_ALL = /틀린\s*(?:것|거|게|곳|데)[^.?!\n]{0,6}없|(?:정정
 const LAW_NAME = /(?<!방)법|시행령|시행규칙|조례|고시/;
 const OPEN_END = /\?(?:\s|$)|미정|TBD|정해야|(?:확인|결정|검토)\s*필요|까요|(?:는가|은가|인가|할지|될지|여부)\s*[.]?$/;
 
+// 조사가 모자라다며 질문을 보내지 않고 턴을 끝낸 세션이 있어, 파일을 만들 때와 막힌 때에 할 일을 알림
+const GO_ON = '조사가 모자라도 인터뷰를 멈추거나 더 조사할지 사용자에게 묻지 않음. 같은 턴에서 ask 의 글까지 냄';
+const LOWER = '1차 출처에서 답을 못 읽은 항목은 다른 자리를 두 곳 더 엶. 그래도 없으면 연 자리와 결과를 research 에 적고 내림(was "E"): 법이 정하면 I 로 "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름"(basis "본문 확인 못 함. <확인할 자리>"), 아니면 P';
+const NEXT = [
+  '[다음 차례] 이 경로에 항목 파일을 쓰고 ask 를 실행함. ' + GO_ON,
+  '- 웹을 하나도 열지 않았으면 먼저 엶',
+  '- ' + LOWER,
+  '- lfm 이 정한 만큼 열고도 결과를 내지 못했으면 masters 에 "전문가 작업 방식 조사 못 함: <까닭>" 을 적고 이어 감'
+].join('\n');
+
 class UsageError extends Error {}
 
 // ---------- 읽기 ----------
@@ -221,7 +231,7 @@ function checkNumbers(d, record) {
 function checkMasters(d) {
   if (filled(d.masters)) return [];
   const rows = list(d.masters);
-  if (!rows.length) return ['masters 가 비어 있음. lfm 의 M-n 마다 {"m", "practice", "verdict", "items"} 를 적음. 조사하지 못했으면 그 까닭을 문장으로 적음'];
+  if (!rows.length) return ['masters 가 비어 있음. lfm 의 M-n 마다 {"m", "practice", "verdict", "items"} 를 적음. 조사하지 못했으면 배열 대신 "전문가 작업 방식 조사 못 함: <까닭>" 을 적음'];
   return rows.filter((r) => !isObject(r) || !filled(r.m) || VERDICTS.indexOf(r.verdict) < 0 || !(list(r.items).length || filled(r.note)))
     .map((r) => 'masters 의 ' + ((r && r.m) || '이름 없는 줄') + ': verdict 는 적용, 조정, 제외 가운데 하나. 반영한 번호를 items 에, 반영한 항목이 없으면 까닭을 note 에 적음');
 }
@@ -264,7 +274,7 @@ function moves(m) {
 function researchPart(d) {
   const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), r.result]);
   return ['조사 (질문을 내기 전에 연 것)'].concat(d.noWeb ? [d.noWeb] : [], d.noWeb && rows.length ? [''] : [],
-    rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : [], ['']);
+    rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : [], [''], filled(d.masters) ? [cell(d.masters), ''] : []);
 }
 function assumptionPart(title, d) {
   const rows = d.live.filter((i) => !isP(i)).map((i) => [i.n, i.text, i.kind, i.kind === 'E' ? i.url : '-', i.basis]);
@@ -359,7 +369,7 @@ function write(name, argv) {
   forget(out);
   const wrong = checkAll(d, record, o);
   if (wrong.length) {
-    say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음. ' + file + ' 를 고치고 같은 명령을 다시 실행함'].concat(wrong.map((s) => '- ' + s)));
+    say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음. ' + file + ' 를 고치고 같은 명령을 다시 실행함'].concat(wrong.map((s) => '- ' + s), final ? [] : ['[막혔으면] ' + GO_ON + '. ' + LOWER]));
     return 1;
   }
   if (!final) remember(d, record, file);
@@ -372,6 +382,7 @@ function write(name, argv) {
 function newFolder(argv) {
   if (argv.length) throw new UsageError('new 는 인자를 받지 않음');
   say([path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json')]);
+  process.stderr.write(NEXT + '\n');
   return 0;
 }
 
