@@ -183,8 +183,8 @@ const PLAN_PATHS = [
   /\/\.omc\/plans\/[^/]+\.md$/,
   /\/docs\/superpowers\/plans\/[^/]+\.md$/,
   /\/\.claude\/plans\/[^/]+\.md$/,
-  // A ralph PRD and ultragoal's goals wherever they sit: OMC_STATE_DIR moves OMC's state out of .omc (a mod cannot
-  // read that variable), and a project may keep its PRD at the top. Only a file that parses as one becomes the plan.
+  // A ralph PRD and ultragoal's goals wherever they sit: OMC_STATE_DIR moves OMC's state out of .omc (not every
+  // engine lets a mod read that variable), and a project may keep its PRD at the top. Only a file that parses as one becomes the plan.
   /\/prd\.json$/,
   // --plan-id keeps each plan's goals in its own folder: ultragoal/plans/<id>/goals.json.
   /\/ultragoal\/(?:plans\/[^/]+\/)?goals\.json$/,
@@ -194,10 +194,28 @@ const PLAN_PATHS = [
 // pane has no other.
 const WEAK_NAMES = [/(?:^|[-_])(?:critic|architect|review|verdict|feedback)(?:-r\d+)?\.md$/i, /^open-questions\.md$/i];
 
-/** What a path is to the pane: 'plan', 'weak' (a review round or open questions beside a plan), or null. */
-export function planKind(path) {
+// One spelling for a path: forward slashes, composed letters, and on Windows (a drive or a share) no case.
+function spelled(path) {
+  const p = String(path ?? '').replaceAll('\\', '/').normalize('NFC');
+  return /^(?:[A-Za-z]:|\/\/)/.test(p) ? p.toLowerCase() : p;
+}
+
+// Whether a path is a file right in the plans folder of `configDir` (CLAUDE_CONFIG_DIR, whatever its name).
+function inConfigPlans(p, configDir) {
+  const dir = spelled(configDir);
+  if (!dir) return false;
+  const plans = `${dir.endsWith('/') ? dir : `${dir}/`}plans/`;
+  const at = spelled(p);
+  return at.startsWith(plans) && /^[^/]+\.md$/.test(at.slice(plans.length));
+}
+
+/**
+ * What a path is to the pane: 'plan', 'weak' (a review round or open questions beside a plan), or null.
+ * `configDir` is the folder CLAUDE_CONFIG_DIR names, '' when it is not set.
+ */
+export function planKind(path, configDir = '') {
   const p = String(path ?? '').replaceAll('\\', '/');
-  if (!PLAN_PATHS.some((re) => re.test(p))) return null;
+  if (!PLAN_PATHS.some((re) => re.test(p)) && !inConfigPlans(p, configDir)) return null;
   return WEAK_NAMES.some((re) => re.test(p.split('/').at(-1))) ? 'weak' : 'plan';
 }
 

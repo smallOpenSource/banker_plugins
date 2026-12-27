@@ -16,7 +16,7 @@ tmux 안이면 오른쪽 칸을 열어 계속 갱신할 수 있다.
 ## 보이는 것
 
 - 계획: 이 세션이 도구 호출로 쓰거나 읽은 마지막 계획 파일의 트리. 제목 아래 체크 수(`1/2`)와 체크박스(`[x]`, `[ ]`)를 보인다.
-  - 계획 파일: `.omx/plans/*.md`, `.omc/plans/*.md`, `docs/superpowers/plans/*.md`, `~/.claude/plans/*.md`, ralph `prd.json`, ultragoal `goals.json`
+  - 계획 파일: `.omx/plans/*.md`, `.omc/plans/*.md`, `docs/superpowers/plans/*.md`, `~/.claude/plans/*.md`(`CLAUDE_CONFIG_DIR` 이 있으면 그 폴더의 `plans/*.md` 도), ralph `prd.json`, ultragoal `goals.json`
   - 리뷰 기록(`*-critic-r2.md` 등)은 다른 계획이 없을 때만 쓴다.
 - 단계: 마지막 `update_plan` 의 계획. `[>]` 가 진행 중인 단계다. `update_plan` 이 없으면 이 세션에서 사용자가 입력한 요청(최근 10개)이 단계다.
 - 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출 5개.

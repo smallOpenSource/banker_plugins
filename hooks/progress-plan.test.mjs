@@ -109,6 +109,21 @@ test('a text\'s cells count a wide character as two, and fit cuts to cells with 
   assert.equal(fit('가나', Infinity), '가나');
 });
 
+test('plans in the folder CLAUDE_CONFIG_DIR names count whatever its name is, and only right in its plans folder', () => {
+  for (const dir of ['/srv/cc', '/srv/cc/', '/srv/설정 폴더', '/srv/설정 폴더'.normalize('NFD')]) {
+    const at = (rest) => `${dir.replace(/\/$/, '')}/${rest}`;
+    assert.equal(planKind(at('plans/slug.md'), dir), 'plan', dir);
+    assert.equal(planKind(at('plans/slug-review.md'), dir), 'weak', dir);
+    for (const p of ['plans/slug.md']) assert.equal(planKind(at(p)), null, 'without the variable');
+    for (const p of ['plans/a/slug.md', 'plans/slug.json', 'notes.md', 'plans.md']) assert.equal(planKind(at(p), dir), null, p);
+  }
+  assert.equal(planKind('/srv/cc2/plans/a.md', '/srv/cc'), null);
+  assert.equal(planKind('c:\\Users\\u\\cc\\plans\\a.md', 'C:/Users/U/CC/'), 'plan', 'Windows: either slash, any case');
+  assert.equal(planKind('/srv/CC/plans/a.md', '/srv/cc'), null, 'elsewhere the case counts');
+  for (const none of ['', undefined, null]) assert.equal(planKind('/plans/a.md', none), null);
+  assert.equal(planKind('/w/.omc/plans/a.md', '/srv/cc'), 'plan', 'the other plan folders stay');
+});
+
 // A parse that finishes well inside the hooks worker's patience: every mod shares that one worker.
 function fast(what, fn, ms = 2000) {
   const t0 = performance.now();

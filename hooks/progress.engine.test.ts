@@ -2,7 +2,7 @@
 // hooks/progress.test.mjs covers the module against a stand-in engine (node --test); this file holds
 // it to what the engine itself accepts and routes: the command's registration and run, the pane's
 // open and close, and the drawing a terminal gets, pressed as a person would.
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const START = { cwd: '/work', surface: 'terminal' as const, isInteractive: true }
 const PANE = 'banker-progress'
@@ -210,6 +210,18 @@ test('a plan file the session writes shows above the steps as a tree that folds,
   files.delete(plan)
   await $.turn.start({ text: '다음', turnId: 't2' })
   expect((await ui.find({ key: 'row-plan' }))?.text).toContain('1/2 완료')
+  await ui.unmount()
+})
+
+test('a plan in the plans folder of CLAUDE_CONFIG_DIR shows: the engine lets the module read that variable', async ($, on) => {
+  const plan = '/srv/설정 폴더/plans/slug.md'
+  beneath(on, { files: new Map([[plan, '# 옮긴 계획\n\n- [ ] 설계\n']]) })
+  mock.env(on, { CLAUDE_CONFIG_DIR: '/srv/설정 폴더/' })
+  await $.session.start(START)
+  const ui = await mountPane($)
+  await $.turn.start({ text: '계획을 세워 줘', turnId: 't1' })
+  await $.tool.call({ tool: 'Write', file_path: plan, content: '' })
+  expect((await ui.find({ key: 'plan' }))?.text).toBe('계획: 옮긴 계획')
   await ui.unmount()
 })
 
