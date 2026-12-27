@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { classifyLaunchError, judge, launchBest, pool, probeBrowser } from "./browser-cell.mjs";
-import { containerUrl, copySteps, mergeResults, parseResult, runBrowserGroup } from "./browsers.mjs";
+import { containerUrl, copySteps, groupLimit, mergeResults, parseResult, runBrowserGroup } from "./browsers.mjs";
 import { locatePlaywright } from "./detect.mjs";
 import { calls, fakeBin, fakeEnv, fakePlaywrightDir, tempDir } from "../../../scripts/test-fixtures/testbox-fakes.mjs";
 
@@ -177,13 +177,30 @@ test("the profiles of a child that ended without cleaning up go with the folder 
   const added = [];
   const temps = new Set();
   temps.add = (dir) => { added.push(dir); return Set.prototype.add.call(temps, dir); };
-  const o = { devices: ["Desktop Chrome"], browsers: ["chromium"], jobs: 1, timeout: 30, url: "http://127.0.0.1:9/", browserInContainer: false };
+  const o = { devices: ["Desktop Chrome"], browsers: ["chromium"], jobs: 1, timeout: 30, launchTimeout: 30, url: "http://127.0.0.1:9/", browserInContainer: false };
   const cells = await runBrowserGroup({ o, out: tempDir(), engine: null, tracker: { containers: new Set(), temps },
     pw: { devices: { "Desktop Chrome": { defaultBrowserType: "chromium" } } }, pwInfo: { entry: join(pw, "node_modules", "playwright", "index.mjs") } });
   assert.deepEqual(cells.map((c) => [c.status, c.reason]), [["unverified", "launch-failed"]]);
   assert.equal(added.length, 1, "the folder is in tracker.temps, so an interrupted run removes it too");
   assert.equal(existsSync(added[0]), false);
   assert.equal(temps.size, 0);
+});
+
+test("--timeout is also the limit for starting a browser, and the hint names the limit that ran out", () => {
+  const dir = fakePlaywrightDir();
+  writeFileSync(join(dir, "node_modules", "playwright", "index.mjs"), `const type = { launch: async (o) => { throw new Error("browserType.launch: Timeout " + o.timeout + "ms exceeded."); } };
+export const devices = { "Desktop Safari": { defaultBrowserType: "webkit" } };
+export const chromium = type;
+export const webkit = type;
+`);
+  const launch = (...more) => {
+    const argv = [TESTBOX, "run", "--url", "http://127.0.0.1:9/", "--os", "none", "--devices", "Desktop Safari", "--playwright-dir", dir, "--out", tempDir(), "--json", ...more];
+    const [cell] = JSON.parse(spawnSync(process.execPath, argv, { encoding: "utf8" }).stdout).cells;
+    return [cell.reason, cell.detail, cell.hint];
+  };
+  assert.deepEqual(launch(), ["timeout", "browserType.launch: Timeout 60000ms exceeded.", "브라우저를 띄우다 60초를 넘김. --timeout 을 그보다 늘림"]);
+  assert.deepEqual(launch("--timeout", "90"), ["timeout", "browserType.launch: Timeout 90000ms exceeded.", "브라우저를 띄우다 90초를 넘김. --timeout 을 그보다 늘림"]);
+  assert.ok(groupLimit({ timeout: 90, launchTimeout: 90, jobs: 1 }, 1) > 3 * 90000, "both chromium builds and the cell fit in the time of the child");
 });
 
 test("run --os none on the host never starts a container engine (a slow or broken docker cannot hold it up)", () => {
