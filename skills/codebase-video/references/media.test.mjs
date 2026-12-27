@@ -29,6 +29,32 @@ test('가장자리 띠: 맨 바깥 줄만 다른 그림에서 큼', () => {
   assert.equal(edgeBand(px, w, h), 30);
 });
 
+// 실제 렌더의 화면 아래 16줄(맨 바깥 줄부터). 책상 아래의 부드러운 그림자이고 띠가 없음
+const SHADE = [
+  [84, 86, 86, 91, 97, 101, 109, 129, 153, 172, 182, 186, 191, 193, 194, 197],
+  [78, 82, 86, 90, 94, 100, 109, 126, 149, 164, 175, 180, 185, 187, 190, 192],
+];
+// 아래 변에 그림자가 걸린 그림. 왼쪽 반과 오른쪽 반에 실측 열을 하나씩. 바깥 n 줄은 more 만큼 밝힘
+function shaded([w, h], n = 0, more = 0) {
+  return Uint8Array.from({ length: w * h }, (_, i) => {
+    const [x, k] = [i % w, h - 1 - Math.floor(i / w)];
+    return SHADE[x < w / 2 ? 0 : 1][Math.min(k, 15)] + (k < n ? more : 0);
+  });
+}
+test('가장자리 띠: 화면 끝에 걸린 부드러운 그림자는 띠가 아님', () => {
+  for (const [w, h] of [[320, 180], [1920, 1080]]) assert.ok(edgeBand(shaded([w, h]), w, h) <= 3, `${w}x${h}`);
+});
+test('가장자리 띠: 그림자와 고른 기울기 위의 1~5줄 띠도 잡음', () => {
+  const [w, h] = [320, 180];
+  for (const n of [1, 2, 3, 4, 5]) {
+    for (const more of [15, -15]) assert.ok(edgeBand(shaded([w, h], n, more), w, h) > 3, `그림자 ${n}줄 ${more}`);
+    for (const slope of [1, -1, 3, -3]) {
+      const px = Uint8Array.from({ length: w * h }, (_, i) => 120 + slope * Math.min(i % w, 30) + (i % w < n ? 15 : 0));
+      assert.ok(edgeBand(px, w, h) > 3, `기울기 ${slope}, ${n}줄`);
+    }
+  }
+});
+
 test('장 확인: 머리, 크기, 마지막 조각, 압축을 푼 길이가 모두 맞아야 온전한 장', async (t) => {
   const file = path.join(tempDir(t), 'a.png');
   const good = png(40, 20);
@@ -72,11 +98,18 @@ test('굽기: 장면 2개짜리 정상 영상은 흠이 없고 형식과 장 수
   assert.deepEqual([r.faults, r.size, r.frames, r.fps], [[], VIDEO.size, 30, 10]);
 });
 
+// 아래 가장자리로 갈수록 어두워지는 부드러운 그림자
+const SHADOW = ',geq=' + ['r', 'g', 'b'].map((c) => `${c}='${c}(X,Y)*(1-0.6/(1+exp((H-${PAD + 8}-Y)/2)))'`).join(':');
+test('검사: 부드러운 그림자가 아래 가장자리에 걸린 정상 영상은 흠이 없음', real, async (t) => {
+  assert.deepEqual((await inspect(await baked(t, SHADOW), WANT)).faults, []);
+});
+
 const BAD = {
   '번쩍임': [",drawbox=enable='eq(n,8)':color=white:t=fill", /튀는 장: 8/],
   '검은 장': [",drawbox=enable='eq(n,8)':color=black:t=fill", /검은 장: 8/],
   '깜박임': [",drawbox=enable='mod(n,2)':color=white@0.05:t=fill", /깜박임/],
   '가장자리 띠': [`,drawbox=x=0:y=${PAD}:w=iw:h=2:color=0xffffff:t=fill`, /가장자리 띠/],
+  '그림자 위의 가장자리 띠': [`${SHADOW},drawbox=x=0:y=ih-${PAD + 2}:w=iw:h=2:color=white@0.2:t=fill`, /가장자리 띠/],
 };
 for (const [name, [extra, want]] of Object.entries(BAD)) {
   test('검사: ' + name + '을 넣은 영상에서 잡음', real, async (t) => {
