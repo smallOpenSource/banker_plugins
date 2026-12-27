@@ -819,9 +819,17 @@ export function progressLine(e) {
   return `[ultra-chain] ${where}: ${what}${round}`.replace(/\s+/g, " ");
 }
 
+// Handed back as a stage starts: in a long session the rule read at the top is forgotten, and one command wrote the
+// whole plan before the interview's end was recorded. The last stage has no stage after it.
+export function orderLine(e) {
+  const after = e.status === "started" ? STAGES[STAGE_IDS.indexOf(e.stage) + 1] : null;
+  return after ? `지금은 이 단계의 산출물만 쓴다. 다음 단계(${after.label})의 산출물은 이 단계의 끝과 다음 단계의 started 를 기록한 뒤 따로 낸 명령으로 쓴다` : null;
+}
+
 const record = (dir, raw) => {
   const e = appendEvent(dir, raw);
-  return { ...e, progress: progressLine(e), next: nextStep(dir) };
+  const order = orderLine(e);
+  return { ...e, progress: progressLine(e), ...(order ? { order } : {}), next: nextStep(dir) };
 };
 
 const COMMANDS = {

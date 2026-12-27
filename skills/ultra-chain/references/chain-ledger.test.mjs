@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
-  progressLine, readEvents, runId, runPath, summarize,
+  orderLine, progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
 
@@ -672,6 +672,19 @@ const showOf = (dir) => {
   assert.equal(main(["show", dir], out, sink()), 0);
   return JSON.parse(out.text);
 };
+
+test("a start hands back the rule that the next stage's files wait for its own start, and the ledger keeps no copy", () => {
+  const dir = runUpTo("research");
+  const recorded = (stage, status) => {
+    const out = sink();
+    assert.equal(main(["event", dir, "--stage", stage, "--status", status], out, sink()), 0);
+    return JSON.parse(out.text);
+  };
+  assert.match(recorded("interview", "started").order, /이 단계의 산출물만 쓴다\. 다음 단계\(합의 계획\)의 산출물은 [^\n]*started 를 기록한 뒤 따로 낸 명령으로 쓴다$/);
+  assert.ok(!("order" in recorded("interview", "note")), "only a start carries it");
+  assert.equal(orderLine({ stage: "share", status: "started" }), null, "no stage comes after the last one");
+  assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes('"order"'));
+});
 
 test("init hands back one to-do line per stage with what it calls and leaves", () => {
   const { todo } = initRun({ base: "runs", cwd: fresh("todo"), rand: "7777" });
