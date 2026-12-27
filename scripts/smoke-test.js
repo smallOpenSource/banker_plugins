@@ -1964,6 +1964,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // An unattended chain ended at 2/9: the interview sent its result as the answer and no tool call followed.
     ['skills/ultra-chain/SKILL.md', /^- \*\*안쪽 스킬의 끝은 연쇄의 끝이 아니다\.\*\*[^\n]*그 글로 턴을 끝내지 않는다[^]*^## 2\. [^]*`--nested`[^\n]*ultra-interview 의 끝이지 연쇄의 끝이 아니다[^\n]*`02-spec\.md` 를 쓰고[^\n]*3단계를 시작한다/m],
     // Assumptions nobody had answered became "사용자 답변" to get past the checker.
+    // A session opened two pages, found no text of the law, and ended the turn asking whether to go on instead of sending the questions.
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\* 첫 답을 보내기 전에 웹을 여는 명령이나 도구를 실제로 실행한다[^\n]*\*\*조사가 모자라도 인터뷰를 멈추지 않는다\.\*\*[^\n]*같은 턴에서 더 열고[^\n]*`ask` 의 글을 보낸다/m, /그 표를 채우지 못했으면 질문을 보내지 않는다/],
+    ...['ultra-interview', 'ultra-chain', 'rfp-author'].map((k) => [`skills/${k}/SKILL.md`, /"웹 조사 불가" 로 끝나거나 정한 만큼\(분야마다 그룹 6곳\) 열고도 결과를 내지 못하면[^\n]*"전문가 작업 방식 조사 못 함: <까닭>"[^\n]*(?:이어 간다|진행한다)/]),
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
@@ -1992,6 +1995,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
+    // A session went on to the build with a plan it had revised after the Critic's third ITERATE, and its table named the file once above ":42-64" cells.
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
+      [f, /\*\*합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다\.\*\* `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
+      [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
+      [f, /^## 완료 보고\n[^]*^ {2}\| 항목 \| 상태 \| 근거 \|\n {2}\|---\|---\|---\|\n {2}\|[^\n]*`src\/[^`\n]*\.tsx:\d+-\d+`, `src\/[^`\n]*\.ts:\d+` \|$/m],
+    ]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 아래 틀로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
