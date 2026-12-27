@@ -82,7 +82,7 @@ MEDIA = ("film.webm", "first.webp", "last.webp")
 # 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
 CHECK_LEFT = (
     "마지막 답에 적을 것: 이 결과를 새로 본 확인 에이전트의 판정, 못 본 항목의 이름(없으면 없음), "
-    "확인용 서버를 껐는지. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
+    "확인용 서버를 껐는지. 앞 판정이 REJECT 였어도 새로 받음. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 PAGE_FILES = ("player.js", "player.css", "index.html")
@@ -1365,9 +1365,10 @@ def _build(project, plan, threads, force=False):
             _middle(c, project, project.out / "film.webm", tmp, ffmpeg)
             return _swap_page(project, tmp)
         film = _compose(c, project, plan, tmp, secs, ffmpeg)
-        _middle(c, project, tmp / "film.webm", tmp, ffmpeg)
+        check = _check(c, project, tmp, film["frames"], ffmpeg)
         report = {
             "output": output,
+            "check": check,
             "files": _media(tmp),
             "layers": layers,
             "screens": screens,
@@ -1386,6 +1387,7 @@ def _build(project, plan, threads, force=False):
         for name in (*MEDIA, *PAGE_FILES, "report.json"):
             os.replace(tmp / name, project.out / name)
     print(f"끝남: {project.out}. 영상 {film['bytes']}바이트, crf {film['crf']}")
+    print(*check, sep="\n")
     print(CHECK_LEFT)
     return 0
 
@@ -1412,6 +1414,15 @@ def _middle(c, project, film, tmp, ffmpeg):
     pair = [_hash(film), _hash(tmp / MIDDLE)]
     os.replace(tmp / MIDDLE, project.cache / MIDDLE)
     _write(project.cache / "middle.json", json.dumps(pair))
+
+
+def _check(c, project, tmp, count, ffmpeg):
+    """새 영상의 투명도를 재고 가운데 장을 푼다. 확인하는 에이전트에게 넘길 글."""
+    alpha = c.film_alpha(tmp / "film.webm", count, ffmpeg)
+    _middle(c, project, tmp / "film.webm", tmp, ffmpeg)
+    stills = [tmp / name for name in MEDIA[1:]]
+    ratio = project.cfg["stillScale"]
+    return c.check_lines(alpha, project.cache / MIDDLE, stills, ratio)
 
 
 def _hash(path):

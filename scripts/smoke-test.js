@@ -1942,6 +1942,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 보고$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
+    // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
+    ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다[^]*```[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
