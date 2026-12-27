@@ -2,12 +2,13 @@
 // 돌리기: node --test skills/summary-wiki/scripts/digest-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { compare, comparison, hasTwoFacts, hiddenKinds } from "./digest-check.mjs";
+import { compare, comparison, hasTwoFacts, hiddenKinds, logChange } from "./digest-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, "digest-check.mjs");
@@ -40,7 +41,7 @@ function project(wiki, use, script = SCRIPT) {
     for (const [f, text] of Object.entries(PAGES)) writeFileSync(join(dir, wiki, f), text);
     for (const f of ["index.md", "log.md", "environment.md"]) writeFileSync(join(dir, wiki, f), "# x\n");
     const listed = run();
-    const before = /^지문: (\w{16})$/m.exec(listed.out)?.[1];
+    const before = /^지문: (\S+)$/m.exec(listed.out)?.[1];
     const check = (sections, ...more) => {
       writeFileSync(join(dir, "docs", "d.md"), digestOf(wiki, sections));
       return run("docs/d.md", "--before", before, ...more);
@@ -51,13 +52,15 @@ function project(wiki, use, script = SCRIPT) {
   }
 }
 
-test("예약파일을 빼고 열거하고, 맞는 digest 는 옮길 줄만 찍음(두 런타임)", () => {
+test("예약파일을 빼고 열거하고, 맞는 digest 는 보낼 글만 찍음(두 런타임)", () => {
   for (const wiki of [".omc/wiki", "omx_wiki"]) {
     project(wiki, ({ dir, listed, check }) => {
       assert.match(listed.out, /^페이지: 3$/m);
       assert.doesNotMatch(listed.out, /index\.md|log\.md|environment\.md/);
       const r = check(GOOD);
-      assert.equal(r.out.trim(), "보고에 옮길 줄: 페이지 3, 절 3, wiki_lint: 3(경로: banker 대체 wiki.mjs), 지문 일치");
+      const sent = (n) => ["[보낼 글]", "위키 요약: docs/d.md", "- 범위: 3 페이지 전부(예약파일 3종 제외, 파일 직접 열거)", "- 대조: 페이지 3, 절 3, wiki_lint: 3(경로: banker 대체 wiki.mjs), 지문 일치", "- 비밀값 뺌: 없음", `- 위키: 페이지 파일은 그대로이고, log.md 에 lint 항목 ${n}개가 덧붙음`, "- git: 무시되지 않아 커밋에 들어갈 수 있음"].join("\n");
+      assert.equal(r.out.trim(), sent(1));
+      assert.equal(check(GOOD).out.trim(), sent(2), "0단계 뒤에 덧붙은 것을 모두 셈");
       assert.equal(r.status, 0);
       assert.match(readFileSync(join(dir, wiki, "log.md"), "utf8"), /lint/, "wiki_lint 를 정말 돌림");
     });
@@ -87,22 +90,24 @@ test("빠진 절, 출처 없는 절, 겹친 절, 바뀐 위키는 틀린 것이�
     appendFileSync(join(dir, ".omc", "wiki", "db-version.md"), "덧붙임\n");
     const changed = check(GOOD);
     assert.match(changed.out, /지문이 0단계와 다름/);
+    assert.doesNotMatch(r.out + changed.out, /\[보낼 글\]/, "틀린 것이 있으면 보낼 글이 없음");
     assert.equal(changed.status, 1);
   });
 });
 
 test("--pages 는 그 페이지만 견주고, 없는 이름과 빠진 --before 는 종료 2", () => {
   project(".omc/wiki", ({ run, check }) => {
-    assert.match(check({ "db-version": GOOD["db-version"] }, "--pages", "db-version").out, /페이지 1, 절 1, wiki_lint: 3/);
+    assert.match(check({ "db-version": GOOD["db-version"] }, "--pages", "db-version").out, /- 범위: 전체 3 페이지 가운데 1 페이지만\([^\n]*\n- 대조: 페이지 1, 절 1, wiki_lint: 3/);
     assert.equal(run("--pages", "nope").status, 2);
     assert.equal(run("docs/d.md").status, 2);
+    assert.equal(run("docs/d.md", "--before", "20e0516274a7b595").status, 2, "잘라 넘긴 지문");
   });
 });
 
 test("프론트매터를 읽지 못한 페이지 수를 알림", () => {
   project(".omc/wiki", ({ dir, run }) => {
     writeFileSync(join(dir, ".omc", "wiki", "plain.md"), "프론트매터 없음\n");
-    const before = /^지문: (\w+)$/m.exec(run().out)[1];
+    const before = /^지문: (\S+)$/m.exec(run().out)[1];
     writeFileSync(join(dir, "docs", "d.md"), digestOf(".omc/wiki", { ...GOOD, plain: ["프론트매터 없음"] }));
     const r = run("docs/d.md", "--before", before);
     assert.match(r.out, /페이지 4, 절 4, wiki_lint: 3\(경로: banker 대체 wiki\.mjs, 프론트매터를 읽지 못한 페이지 1\)/);
@@ -113,10 +118,12 @@ test("다른 자리의 위키면 wiki_lint 를 돌리지 않아 엉뚱한 log.md
   project(".omc/wiki", ({ dir, run }) => {
     cpSync(join(dir, ".omc", "wiki"), join(dir, "other"), { recursive: true });
     const log = readFileSync(join(dir, ".omc", "wiki", "log.md"), "utf8");
-    const before = /^지문: (\w+)$/m.exec(run("--dir", "other").out)[1];
+    const before = /^지문: (\S+)$/m.exec(run("--dir", "other").out)[1];
     writeFileSync(join(dir, "docs", "d.md"), digestOf("other", GOOD));
     const r = run("docs/d.md", "--before", before, "--dir", "other");
-    assert.match(r.out, /wiki_lint: 세지 못함\(wiki\.mjs 가 보는 위키가 다름/);
+    assert.match(r.out, /직접 돌린 뒤 --lint [^]*\[보낼 글\][^]*wiki_lint: 세지 못함\(wiki\.mjs 가 보는 위키가 다름[^]*log\.md 도 그대로임/);
+    assert.match(run("docs/d.md", "--before", before, "--dir", "other", "--lint", "omc:3").out, /wiki_lint: 3\(경로: OMC MCP\)/);
+    assert.equal(run("docs/d.md", "--before", before, "--dir", "other", "--lint", "3").status, 2);
     assert.equal(r.status, 0);
     assert.equal(readFileSync(join(dir, ".omc", "wiki", "log.md"), "utf8"), log);
   });
@@ -139,7 +146,7 @@ const VALUE = "harbor-Winter-2026-blue";
 function withSecret(items, use) {
   project("omx_wiki", ({ dir, run }) => {
     writeFileSync(join(dir, "omx_wiki", "staging-console.md"), page("Staging Console", `콘솔은 8443 포트에서 뜬다.\n콘솔 관리자 비밀번호: ${VALUE}`));
-    const before = /^지문: (\w+)$/m.exec(run().out)[1];
+    const before = /^지문: (\S+)$/m.exec(run().out)[1];
     writeFileSync(join(dir, "docs", "d.md"), digestOf("omx_wiki", { ...GOOD, "staging-console": ["콘솔 포트 8443", ...items] }));
     const r = run("docs/d.md", "--before", before);
     assert.ok(!r.out.includes(VALUE), "비밀값을 찍음");
@@ -147,9 +154,41 @@ function withSecret(items, use) {
   });
 }
 
-test("비밀값 뺌 표시마다 쪽의 경로와 종류를 옮길 줄로 냄", () => {
+test("log.md 는 0단계와 견준 대로 말함", () => {
+  const was = Buffer.from("# Wiki Log\n\n끝 줄"), hash = "0".repeat(8), entry = (kind) => `## [2026-12-27T14:46:37.995Z] ${kind}\n- **Pages:** none\n\n`;
+  const real = createHash("sha256").update(was).digest("hex").slice(0, 8), after = (text) => logChange(Buffer.concat([was, Buffer.from(text)]), was.length, real);
+  assert.equal(after(""), "log.md 도 그대로임");
+  assert.equal(after(entry("lint")), "log.md 에 lint 항목 1개가 덧붙음");
+  assert.equal(after(entry("lint") + entry("ingest") + entry("lint")), "log.md 에 lint 항목 2개, ingest 항목 1개가 덧붙음");
+  assert.equal(after("메모"), "log.md 에 항목이 아닌 글이 덧붙음");
+  assert.match(logChange(was, was.length, hash), /있던 내용이 바뀜/);
+  assert.match(logChange(was.subarray(0, 3), was.length, real), /있던 내용이 바뀜/);
+});
+
+test("git 이 무시하는 자리인지 보고, 저장소가 아니면 그 줄이 없음", () => {
+  project(".omc/wiki", ({ dir, check }) => {
+    writeFileSync(join(dir, ".gitignore"), "docs/d.md\n");
+    assert.match(check(GOOD).out, /- git: 무시되는 자리라 커밋에 들어가지 않음\n$/);
+    rmSync(join(dir, ".git"), { recursive: true, force: true });
+    assert.match(check(GOOD).out, /\[보낼 글\][^]*\n- 위키: [^\n]*\n$/);
+  });
+});
+
+test("숫자 없는 비밀값도 종류 칸과 다시 볼 항목에서 가림", () => {
+  project(".omc/wiki", ({ dir, run }) => {
+    writeFileSync(join(dir, ".omc", "wiki", "vault.md"), page("Vault", "- **비밀번호**: `harborwinterblue`"));
+    const before = /^지문: (\S+)$/m.exec(run().out)[1];
+    writeFileSync(join(dir, "docs", "d.md"), digestOf(".omc/wiki", { ...GOOD, vault: ["비밀값 뺌: 비밀번호 harborwinterblue", "harborwinterblue, 77 번 칸"] }));
+    const r = run("docs/d.md", "--before", before);
+    assert.match(r.out, /- 비밀값 뺌: \.omc\/wiki\/vault\.md \(비밀번호 <가림>\)/);
+    assert.match(r.out, /- <가림>, 77 번 칸/);
+    assert.ok(!r.out.includes("harborwinterblue"));
+  });
+});
+
+test("비밀값 뺌 표시마다 쪽의 경로와 종류를 보낼 글에 냄", () => {
   withSecret(["비밀값 뺌: 관리자 비밀번호", "비밀값 뺌: API 토큰; 출처 `omx_wiki/staging-console.md`"], (r) => {
-    assert.match(r.out, /^보고에 옮길 줄: [^\n]*지문 일치\n비밀값 뺌: omx_wiki\/staging-console\.md \(관리자 비밀번호\)\n비밀값 뺌: omx_wiki\/staging-console\.md \(API 토큰\)\n$/);
+    assert.match(r.out, /\[보낼 글\]\n[^]*지문 일치\n- 비밀값 뺌: omx_wiki\/staging-console\.md \(관리자 비밀번호\)\n- 비밀값 뺌: omx_wiki\/staging-console\.md \(API 토큰\)\n- 위키: /);
     assert.equal(r.status, 0);
   });
 });
@@ -162,7 +201,7 @@ test("표시 없이 가렸거나 말없이 뺀 쪽은 다시 볼 항목으로 �
       assert.equal(r.status, 0);
     });
   }
-  withSecret([], (r) => assert.match(r.out, /omx_wiki\/staging-console\.md\n {2}\(표시 없음\)\n {4}까닭: 원본 16번째 줄이 비밀값으로 보임/));
+  withSecret([], (r) => assert.match(r.out, /omx_wiki\/staging-console\.md\n {2}\(표시 없음\)\n {4}까닭: 원본 16번째 줄이 비밀값으로 보임[^]*\[보낼 글\][^]*\n- 비밀값 표시 없음: omx_wiki\/staging-console\.md \(원본 16번째 줄/));
 });
 
 test("비밀값이 digest 나 종류 칸에 남으면 틀린 것이고, 값은 찍지 않음", () => {
@@ -178,9 +217,9 @@ test("비밀값이 digest 나 종류 칸에 남으면 틀린 것이고, 값은 �
 test("비밀값이 아닌 토큰, 비밀번호 이야기는 알리지 않음", () => {
   project(".omc/wiki", ({ dir, run }) => {
     writeFileSync(join(dir, ".omc", "wiki", "login.md"), page("Login", "토큰 만료: 30분\npassword: <비밀번호>\ntoken = $TOKEN_V2\n비밀번호 정책: 12자 이상"));
-    const before = /^지문: (\w+)$/m.exec(run().out)[1];
+    const before = /^지문: (\S+)$/m.exec(run().out)[1];
     writeFileSync(join(dir, "docs", "d.md"), digestOf(".omc/wiki", { ...GOOD, login: ["토큰 만료 30분", "비밀번호 12자 이상"] }));
-    assert.match(run("docs/d.md", "--before", before).out, /^보고에 옮길 줄: [^\n]*\n$/);
+    assert.match(run("docs/d.md", "--before", before).out, /^\[보낼 글\]\n[^]*\n- 비밀값 뺌: 없음\n/);
   });
 });
 
