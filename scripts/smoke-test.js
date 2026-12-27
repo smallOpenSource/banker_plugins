@@ -1926,6 +1926,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/vertical-pptx-setup/SKILL.md', /보고에 적는다: "LibreOffice 는 선택이다\./],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
+    // Two groups answered 403 and the session wrote its result from the other two.
+    ['skills/lfm/SKILL.md', /^## 관문 4개\n[^]*^2\. \*\*그룹 관문\.\*\*[^\n]*분야마다 3곳이 되기 전에는 결과를 쓰지 않는다[^]*6곳까지 열어도 3곳이 안 될 때만[^]*^3\. \*\*출처 관문\.\*\*[^]*^4\. \*\*답 관문\.\*\*/m, /관문 3개/],
+    ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: [^]*^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
+    ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
