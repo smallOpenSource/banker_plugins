@@ -243,14 +243,14 @@ hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyp
 D=$(hf doctor); R=$?; echo "$D"; echo "doctor 종료 $R"      # 진단(node, ffmpeg). 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
 hf skills check; echo "skills check 종료 $?"                 # 스킬셋 확인
 V=$(printf '%s\n' "${D:-}" | sed -n 's/.*Version  *\([0-9][0-9A-Za-z.-]*\).*/@\1/p' | head -1)
-command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "답에 그대로 옮길 줄: 전역 설치 없이 \`npx hyperframes\` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: \`npm i -g hyperframes$V\`"
+command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "답에 그대로 옮길 줄: 전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: npm i -g hyperframes$V"
 ```
 Windows PowerShell 에서는 아래 네 줄이 위의 `hf` 부터를 대신한다.
 ```powershell
 $G = Get-Command hyperframes -ErrorAction SilentlyContinue
 $D = if ($G) { hyperframes doctor } else { npx hyperframes doctor }; $D; "doctor 종료 $LASTEXITCODE"   # 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
 if ($G) { hyperframes skills check } else { npx hyperframes skills check }; "skills check 종료 $LASTEXITCODE"
-if ($G) { 'hyperframes=전역 명령 있음' } else { $V = if ("$D" -match 'Version\s+(\d[\w.-]*)') { '@' + $Matches[1] }; '답에 그대로 옮길 줄: 전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes' + $V + '`' }
+if ($G) { 'hyperframes=전역 명령 있음' } else { $V = if ("$D" -match 'Version\s+(\d[\w.-]*)') { '@' + $Matches[1] }; '답에 그대로 옮길 줄: 전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: npm i -g hyperframes' + $V }
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
 - `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
