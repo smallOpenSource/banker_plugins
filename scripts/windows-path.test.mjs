@@ -90,3 +90,26 @@ test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 �
   assert.ok(got.said[0].endsWith(old), "되돌릴 값을 찍음");
   assert.equal(put(`C:\\java8\\bin;${dir}\\;%BANKER_T%\\bin`).path, `${dir};${old}`, "뒤에 있던 것을 앞으로 옮김");
 });
+const FRESH = {
+  "docs-setup": ["python --version", "java -version", "dot -V"],
+  "setup-java": ["java -version", "javac -version", "where java"],
+  "setup-sandbox": ["cargo --version", "rustc --version"],
+};
+// Windows 가 아니면 cmd 를 흉내 내, 부른 명령을 그대로 찍고 종료 3 을 남긴다.
+const CMD = "function cmd { $global:LASTEXITCODE = 3; \"불림: $($args[1])\" }";
+for (const [skill, commands] of Object.entries(FRESH)) {
+  test(`${skill}: 새 터미널 확인은 명령마다 종료 코드를 찍고 PATH 와 자리를 되돌림`, { skip: PS ? false : "pwsh 가 없음" }, () => {
+    const file = join(root, "fresh.ps1");
+    const out = join(root, "fresh.json");
+    writeFileSync(file, ["\ufeff$ErrorActionPreference = 'Stop'", WIN ? "" : CMD, "$path = $env:Path; $here = (Get-Location).Path",
+      `$said = @(${blockWith(skill, "새 터미널에서 ${c}")})`, "$back = ($env:Path -eq $path) -and ((Get-Location).Path -eq $here)",
+      `[IO.File]::WriteAllText(${quote(out)}, (@{ said = $said; back = $back } | ConvertTo-Json))`].join("\n"));
+    const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const { said, back } = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(back, true, "PATH 와 자리를 되돌림");
+    if (WIN) said.forEach((line, i) => assert.match(line, new RegExp(`^새 터미널에서 ${commands[i]}: 종료 \\d+, `)));
+    else assert.deepEqual(said, commands.map((c) => `새 터미널에서 ${c}: 종료 3, 불림: ${c} 2>&1`));
+    assert.equal(said.length, commands.length);
+  });
+}
