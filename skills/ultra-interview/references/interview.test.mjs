@@ -214,7 +214,7 @@ test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번
 
 test('가정이 정한 것으로 옮겨가도 내역의 합이 전체와 같음', () => {
   const file = asked(E(1), I(2), I(3), P(4));
-  const r = finish(file, [E(1), I(2), P(3, { decided: '로그인은 사내 계정', how: '사용자 답변' }), P(4, DONE)]);
+  const r = finish(file, [E(1), I(2), P(3, { decided: '로그인은 사내 계정', how: '사용자 답변', said: '로그인은 사내 계정으로 해' }), P(4, DONE)]);
   assert.match(r.out, /^내역 {6}: E 1 \(URL 첨부\) \/ I 1 \(추론 표시\) \/ P 2 \(사용자 답변 1: #3, 추천 1: #4\)$/m);
   assert.match(r.out, /^모호도 {4}: 0\/4 = 0\.0%/m);
   assert.match(r.out, /^판정 {6}: 통과$/m);
@@ -224,7 +224,7 @@ test('답과 추천이 섞인 방법, 짝이 없는 칸, 가정에 적은 방법
   const file = asked(E(1), P(2));
   assert.match(finish(file, [E(1), P(2, { decided: '반차만', how: '사용자 답변(경조사는 추천)' })]).out, /섞였으면 새 번호로 나눔/);
   assert.match(finish(file, [E(1), P(2, { how: '추천' })]).out, /함께 적음/);
-  assert.match(finish(file, [E(1, DONE), P(2, DONE)]).out, /#1 decided 와 how 는 P 에만/);
+  assert.match(finish(file, [E(1, DONE), P(2, DONE)]).out, /#1 가정\(E, I\)에는 decided 와 how 를 적지 않음/);
 });
 
 test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막음', () => {
@@ -263,6 +263,68 @@ test('--auto 는 보수적 가정을 받고, 통과가 아니라 사람 확인 �
   assert.match(r.out, /^판정 {6}: 사람 확인 없음/m);
   assert.match(r.out, /보수적 가정 1: #2\)$/m);
   assert.equal(finish(asked(E(1), P(2)), items).code, 1);
+});
+
+// ---------- 가정과 사용자가 정한 것 ----------
+
+// 실제 세션: 가정에 decided 와 how 를 적자 "P 로 바꿈" 이라는 안내만 보고 네 줄을 모두 "사용자 답변" 으로 바꿨다
+const moved = (more) => [E(1), P(2, { text: '로그인 = 구글 계정', decided: '로그인은 구글 계정', how: '사용자 답변', ...more }), P(3, DONE)];
+
+test('가정에 적은 decided 와 how 는 지우라는 안내가 먼저 나옴', () => {
+  const r = finish(asked(E(1), I(2), P(3)), [E(1), I(2, { decided: '구글 계정', how: '사용자 답변' }), P(3, DONE)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /#2 가정\(E, I\)에는 decided 와 how 를 적지 않음\. 두 칸을 지움\.[^\n]*그대로 마지막 글에 실림\.[^\n]*이 줄에 답하거나 고친 때만 kind 를 P 로/);
+});
+
+test('가정이던 줄을 사용자 답변이나 추천으로 바꾸려면 사용자의 말이 있어야 함', () => {
+  const file = asked(E(1), I(2), P(3));
+  for (const more of [{}, { how: '추천' }, { said: '가정도 다 읽어 봤어. 틀린 것 없으니 마무리해 줘' }, { said: '정정 없음' }]) {
+    const r = finish(file, moved(more));
+    assert.equal(r.code, 1, JSON.stringify(more));
+    assert.match(r.out, /#2 ask 때 가정이던 줄임\.[^\n]*kind 를 E 나 I 로 되돌리고/);
+  }
+  const r = finish(file, moved({ said: '로그인은 지금 쓰는 구글 계정이야' }));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^\| 2 \| 로그인은 구글 계정 \| 사용자 답변\("로그인은 지금 쓰는 구글 계정이야"\) \|$/m);
+  assert.match(r.out, /P 2 \(사용자 답변 1: #2, 추천 1: #3\)$/m);
+});
+
+test('둘째 ask 에서 처음 나온 가정도 기억함', () => {
+  const file = asked(E(1), P(3));
+  save(file, draft(E(1), I(2), P(3)));
+  assert.equal(run('ask', file).code, 0);
+  assert.match(finish(file, moved()).out, /#2 ask 때 가정이던 줄임/);
+});
+
+test('마지막 글의 가정은 확인받았는지를 머리에 적음', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
+  assert.match(finish(file, items).out, /^가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)$/m);
+  assert.match(finish(file, items, { confirmed: '다 읽어 봤어. 틀린 것 없어' }).out, /^가정 \(사용자가 확인함: "다 읽어 봤어\. 틀린 것 없어"\)$/m);
+  assert.match(finish(file, items, {}, '--auto').out, /^가정 \(사람이 확인하지 않음\)$/m);
+});
+
+// ---------- 글을 낸 다음 ----------
+
+const headOf = (out) => out.slice(0, out.indexOf('\n\n'));
+
+test('final 은 확인이나 마무리 차례에 다시 실행하라고 보낼 글 밖에서 알림', () => {
+  const file = asked(E(1), P(2)), r = finish(file, [E(1), P(2, DONE)]);
+  assert.match(headOf(r.out), /^\[다음 차례\] [^\n]*마무리하라고 하면[^\n]*confirmed[^\n]*final[^\n]*다시 실행[^\n]*\n\[보낼 글\] /);
+  assert.ok(headOf(r.out).includes(file));
+  assert.doesNotMatch(body(r.out), /\[다음 차례\]|\[보낼 글\]/);
+});
+
+test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어 가라고 함', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
+  for (const flags of [['--nested'], ['--auto', '--nested']]) {
+    const r = finish(file, items, {}, ...flags);
+    assert.equal(r.code, 0, r.out);
+    assert.match(headOf(r.out), /^\[이어 갈 일\] 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*items\.final\.md[^\n]*같은 턴에서[^\n]*다음 단계/);
+    assert.doesNotMatch(r.out, /\[보낼 글\]|\[다음 차례\]/);
+    assert.equal(body(r.out), fs.readFileSync(file.replace(/\.json$/, '.final.md'), 'utf8'));
+  }
+  assert.match(headOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[보낼 글\] /);
+  assert.equal(run('ask', file, '--nested').code, 2);
 });
 
 // ---------- 파일과 인자 ----------

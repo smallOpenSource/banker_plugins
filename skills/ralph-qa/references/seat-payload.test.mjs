@@ -1087,7 +1087,7 @@ test("prepare writes the source-independent seat's instruction from the user's r
   const text = readFileSync(file, "utf8");
   assert.match(text, /^id 가 `a1b2c3d4` 인 `<review-data>` 블록[^\n]*\n<review-data id="a1b2c3d4">\n사용자 요청: 할 일 CLI 를 만들어 줘\.\n둘째 줄도 요청이다\.\n<\/review-data id="a1b2c3d4">\n/);
   assert.doesNotMatch(text, /AUTHOR|앞머리|<id>/);
-  for (const has of [join(ctx.d, "raw.md"), join(ctx.d, "unsent.md"), "README.md", "다른 파일과 .omc, .omx 폴더의 파일은 열지 마라", "`시험 근거: 해당 없음` 한 줄만 적어라.", "스스로 수용 기준을 도출하고"]) assert.ok(text.includes(has), has);
+  for (const has of [join(ctx.d, "raw.md"), join(ctx.d, "unsent.md"), "README.md", "다른 파일과 .omc, .omx 폴더의 파일은 열지 마라", "`시험 근거: 해당 없음` 한 줄만 적어라.", "스스로 수용 기준을 도출하고", "blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것.", "문장을 그대로 옮기고 blocker 로 내라. 옮길 문장이 없으면 참고다."]) assert.ok(text.includes(has), has);
   assert.match(text, /\n판정 줄을 포함한 답 전문은 마지막 답에 써라\.[^\n]*\n$/, "the last line: a seat once sent its verdict as a message and ended with none");
   assert.ok(prep(ctx, { short: short(`사용자 요청: x\n${author}`).replaceAll("\n", "\r\n") }).siSeat, "CRLF");
   // the request cannot be told from the author's text: no file, not a guess, and the last one is gone

@@ -88,6 +88,10 @@ setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("e
   "/orders": `<button onclick="document.title='취소됨'">주문 취소</button><button>주문</button><button>주문 내역</button>`,
   "/webgl": `${WEBGL}<script>new EventSource("/events"); console.log("준비됨")</script>`, // 끝나지 않는 연결
   "/errors": `<script>console.error("콘솔 오류 \u{1F525}"); setTimeout(() => { throw new Error("잡히지 않은 예외"); }, 0)</script>`,
+  // 첫 화면이 스스로 부르는 요청(/events 는 끝나지 않고, favicon.ico 는 playwright 가 요청으로 알리지 않음)과 콘솔 오류 넷
+  "/traffic": `<script>new EventSource("/events"); fetch("/ok"); fetch("/ok"); fetch("/none?token=secret-1&page=2"); fetch("/favicon.ico"); fetch("/session");
+for (const n of [1, 2, 3, 4]) console.error("오류 " + n);</script>`,
+  "/revoked": `<button>내려받기</button><script>document.querySelector("button").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["1"])); a.download = "표.csv"; URL.revokeObjectURL(a.href); a.click(); };</script>`, // 누르기 전에 주소를 지워 누구에게나 취소됨
   "/icon": `<script>fetch("/favicon.ico")</script>`,
   "/logo": `<img src="/logo.png">`,
   "/broken": "서버 오류 화면",
@@ -181,6 +185,16 @@ test("harness.py: 콘솔 오류와 잡히지 않은 예외를 글까지 알리�
   assert.match(out, /=== 1\/2 PASS/);
   assert.equal(code, 1, out);
   assert.ok(existsSync(join(shots, "page.png")) && !existsSync(join(shots, "image-1.png")));
+});
+
+test("harness.py: 첫 화면의 모든 요청을 끝나지 않는 SSE 까지 상태와 함께, 콘솔 오류도 모두 찍는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { out } = await run("/traffic", 'FIRST.append(("/session", 401))');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const part = (name) => out.split(`== ${name} `)[1].split("\n\n")[0].replaceAll(origin, "").split("\n").slice(1).sort();
+  assert.deepEqual(part("이 화면의 요청"), ["GET /events 200", "GET /none?token=*&page=* 404", "GET /ok 200 (2번)", "GET /session 예상한 401", "GET /traffic 200"], out);
+  const errors = part("이 화면의 콘솔 오류"), has = (re) => errors.filter((x) => re.test(x)).length;
+  assert.deepEqual([errors.length, has(/^오류 [1-4] /), has(/^\(무해\) .*404.*favicon\.ico/), has(/^\(예상한 것\) .*401/), has(/^Failed.*404.*\/none\?token=\*&page=\*\)$/)], [7, 4, 1, 1, 1], out);
 });
 
 test("harness.py: favicon.ico 404 만 무해로 보고, 다른 404 는 주소와 함께 실패로 알린다", async (t) => {
@@ -483,6 +497,18 @@ const leftover = (...steps) => call(`(lambda asked, steps: [FIRST.append(("/sess
   say=lambda url, status: console.append(("error", f"Failed to load resource: the server responded with a status of {status} () (http://h{url})")),
   press=lambda: phase.update(acting=True, idle=list(sent)), done=lambda: phase.update(acting=False),
 )[do](*rest) for do, *rest in steps], excuse(), excuse(), [int(t.split("status of ")[1][:3]) for kind, t in console if kind == "error"]][-1])({}, ${JSON.stringify(steps)})`);
+
+test("SKILL.md 의 견주는 내려받기는 화면의 결함으로 취소된 것을 점검 환경의 막힘과 가른다", async (t) => {
+  if (!needPython(t, python)) return;
+  const control = readFileSync(join(dirname(HARNESS), "SKILL.md"), "utf8").match(/set_content\('<a download[^\n]*?<\/a>'\)/)[0];
+  const { out } = await run("/revoked", `with page.expect_download(timeout=9000) as mine: page.click("button")
+    print("화면의 것", mine.value.suggested_filename, mine.value.failure())
+    blank = page.context.new_page()
+    blank.${control}
+    with blank.expect_download(timeout=9000) as other: blank.click("a")
+    print("견주는 것", other.value.suggested_filename, other.value.failure())`);
+  assert.match(out, /^화면의 것 표\.csv canceled$[^]*^견주는 것 t\.bin None$/m, out);
+});
 
 test("harness.py: 답보다 먼저 온 콘솔 줄은, 그 줄을 냈을 수 있는 요청이 모두 예상한 것일 때만 뺀다", (t) => {
   if (!needPython(t, plain)) return;
