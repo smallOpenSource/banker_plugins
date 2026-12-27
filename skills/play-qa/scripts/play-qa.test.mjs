@@ -1,7 +1,7 @@
 // 브라우저 없이 보는 시험: 화소로 재기, 빠진 줄 찾기, 조작표의 꼴, 판정 거절, 명령의 종료 코드
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -10,6 +10,7 @@ import { biggest, changedCells, drawnCells, happenings, movedBy, playBox, readin
 import { missingRows, narrowProblem, planProblems, readPlan } from "./plan.mjs";
 import { keyOf } from "./player.mjs";
 import { measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
+import { fileOf } from "./site.mjs";
 import { controlId, judge, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
@@ -135,6 +136,8 @@ test("다시 재어 갈리는 줄은 바뀜 도 그대로 도 아니고, 근거�
   assert.equal(verdicts([hit, none], [none, none]), null, "한 번만 바뀜");
   assert.equal(verdicts([hit, far], [none, none]), null, "번번이 다른 자리");
   assert.equal(verdicts([hit, none], [none, hit]), false, "두기만 한 판에서도 바뀐 자리");
+  assert.equal(probeVerdicts([[hit], [none]], [[none]], [none], cols, rows, true)[0], false, "무작위 게임에서 한 번뿐인 것은 잡음");
+  assert.equal(probeVerdicts([[hit], [hit]], [[none]], [none], cols, rows, true)[0], true);
   const way = { id: "w", device: "pc", kind: "move", acts: [{ key: "ArrowLeft", ms: 800 }] }, run = (active) => ({ ok: true, active, last: active, cols, rows, scale: 1 });
   const seenIn = (...runs) => judge(way, { devices: { pc: { drawn: 100 } }, runs: { w: runs.map(run) }, controls: { [controlId(way)]: [run(none), run(none)] } }).changed;
   assert.deepEqual([seenIn(hit, hit), seenIn(none, none), seenIn(hit, none, none), seenIn(hit, hit, none)], [true, false, null, null]);
@@ -219,6 +222,24 @@ test("됨 은 do 의 결과로만 받음. 게임이 멈춘 줄은 결함으로, 
   assert.match(reportText([last], bad.p, bad.state, "dir").join("\n"), /1번 줄 확인하지 못함: 게임이 답하지 않아/);
 });
 
+test("페이지만 밀린 줄은 까닭 없이 됨 이 되지 않음", () => {
+  const slid = judged({}, [[{ ...shot(quiet), scrolled: 4 }, { ...shot(quiet), scrolled: 4 }]]);
+  assert.match(slid("됨"), /밀렸을 뿐/);
+  assert.equal(slid("결함"), "");
+  assert.equal(judged({}, [[{ ...shot(lit), scrolled: 4 }, { ...shot(lit), scrolled: 4 }]])("됨"), "", "되돌려도 바뀌어 있으면 게임이 답한 것");
+});
+
+test("폴더로 여는 서버: 폴더 안의 파일만 내주고, 링크로 나가는 파일은 내주지 않음", () => {
+  const root = join(tmp, "served"), out = join(tmp, "outside");
+  for (const d of [join(root, "sub"), out]) mkdirSync(d, { recursive: true });
+  for (const f of [join(root, "index.html"), join(root, "sub", "a.js"), join(out, "secret.txt")]) writeFileSync(f, "x");
+  symlinkSync(out, join(root, "link"), "junction");
+  symlinkSync(root, join(tmp, "alias"), "junction");
+  assert.equal(fileOf(root, "/"), join(root, "index.html"));
+  assert.equal(fileOf(join(tmp, "alias"), "/sub/a.js"), join(tmp, "alias", "sub", "a.js"), "게임 폴더 자체가 링크인 것은 됨");
+  for (const url of ["/link/secret.txt", "/../outside/secret.txt", "/..%2foutside/secret.txt", "/none"]) assert.equal(fileOf(root, url), null, url);
+});
+
 test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기가 달라도 하나", () => {
   const tap = (n, device, guide, at) => made({ ...base, n, device, guide, do: { tap: at }, expect: `안내 ${guide}`, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { p, state } = made(base, [[shot(quiet)]]);
   const text = (...outs) => reportText(outs, p, state, "dir").join("\n");
@@ -252,4 +273,5 @@ test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3",
   const lost = run(["open", join(tmp, "game"), "--out", join(tmp, "out")], { CHROME: join(tmp, "no-browser") });
   assert.equal(lost.status, 3, lost.stderr);
   assert.match(lost.stderr, /setup-playwright/);
+  assert.equal(run(["open", join(tmp, "game"), "--out", join(tmp, "out")], { CHROME: join(tmp, "no-browser") }).status, 3, "같은 명령을 다시 불러도 폴더 때문에 막히지 않음");
 });
