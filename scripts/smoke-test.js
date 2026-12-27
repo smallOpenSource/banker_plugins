@@ -1984,6 +1984,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 아래 틀로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
+    // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
+    ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],
+    ['skills/all-in-one/SKILL.md', /\*\*The end of an inner skill is not the end of all-in-one\.\*\*[^]*\*\*This session's own edit is not Stage 2\.\*\*[^]*`STOPPED\(Stage 2 skipped\)`[^]*^## 0\. /m],
+    ['skills/all-in-one/SKILL.md', /note --dir '<g>' --id stage-1 [^]*### Stage 2 [^]*note --dir '<g>' --id stage-2 [^]*### Stage 3 [^]*`stage-1`[^]*`stage-2`[^]*cleanup --dir '<g>'[^]*### Final report/],
+    ['skills/all-in-one/SKILL.md', /^## When NOT to use\n\nChoose before you invoke\.[^]*^\*\*Bad\*\* — `"all-in-one fix the typo in the README header"`\n[^]*Before invoking/m, /Edit it directly or use\s+ralph/],
     ['skills/motion-graphic-make/SKILL.md', /snapshot 이 끝나면 같은 턴에서[^\n]*검토 페이지에 올리고, 그 주소를 알리며/],
     ['skills/motion-graphic-make/SKILL.md', /렌더 명령 바로 앞에 `decisions\.json` 을 읽어[^\n]*`--record` 부터 한다/],
     ['skills/editable-motion-graphic/SKILL.md', /`build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다/],

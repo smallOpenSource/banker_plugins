@@ -11,6 +11,11 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 [ALL-IN-ONE ACTIVATED — SEQUENTIAL 3-STAGE PIPELINE]
 
+**Answer language:** write every message to the user in Korean, the final report
+included (technical tokens, paths, commands and quoted output stay as they are).
+Only when the user writes in another language, use that one. This file being in
+English changes nothing.
+
 ## Start here
 
 Once this skill is invoked, run its stages in order even when the task looks
@@ -19,7 +24,26 @@ NOT to use" is for choosing before the invocation.
 
 1. First action: the §0 check for this runtime (`omc ralph verify --help` on
    Claude Code, `omx --version` on Codex).
-2. Then Stage 1. No product file changes before Stage 2.
+2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
+   `ralph`). The plan is approved only by a Critic `APPROVE` on the plan as it
+   now stands. After `ITERATE` or `REJECT`, revise the plan and send it to the
+   Architect and then the Critic again.
+3. After approval, record the baseline with `gate-evidence.mjs` ("Before Stage
+   2"). A test command you ran by hand is not the baseline.
+4. In the same turn, invoke `ralph` with the plan path (Stage 2).
+5. In the same turn as ralph's end, invoke `ralph-qa` (Stage 3).
+6. Send the final report. Its first line is `ALL-IN-ONE COMPLETE` or
+   `STOPPED(<reason>)`, nothing else.
+
+**The end of an inner skill is not the end of all-in-one.** When ralplan, ralph
+or ralph-qa tells you to report or to stop, do not end the turn with that text:
+go on to the next step above. End the turn only to wait for the user's answer
+or for an agent still running, or with the final report.
+
+**This session's own edit is not Stage 2.** Product files (tests included) change
+only inside `ralph` and inside ralph-qa's fix loop. If you changed one before
+`ralph` was invoked, Stage 2 was skipped, however small the change: end with
+`STOPPED(Stage 2 skipped)`.
 
 ## 0. Prerequisite: OMC 5 with a matching `omc` CLI (check first)
 
@@ -121,6 +145,9 @@ unit-level checks. Keeping it explicit gives a clean, separate PASS signal.
 
 ## When NOT to use
 
+Choose before you invoke. Once this skill is invoked, nothing in this list is a
+reason to skip a stage.
+
 - **One-line fix or tiny change** → use `/ralph` or delegate to an executor;
   three heavy multi-agent loops is overkill.
 - **Pure exploration / brainstorming** → use `/oh-my-claudecode:ralplan` on its
@@ -159,8 +186,12 @@ then **stops**.
 > **This "stop" is the end of the PLANNING stage, not the end of all-in-one.**
 > The user invoking `/all-in-one` is their standing, explicit opt-in to execute
 > the whole chain in this turn — which satisfies ralplan's planning/execution
-> boundary. Capture the plan file path and proceed to Stage 2.
+> boundary. Capture the plan file path and, in the same turn, record the
+> baseline and invoke ralph.
 
+- **`ITERATE` or `REJECT` is not the end of planning.** Revise the plan, then get
+  a new Architect review and a new Critic verdict on the revised text. A plan
+  you corrected after the last verdict, with no verdict since, is unapproved.
 - **If `--checkpoint`:** before proceeding, use `AskUserQuestion` (Codex
   `request_user_input`; with no such tool, numbered choices in plain text, then
   wait for the answer) to present the plan and offer *Approve & implement /
@@ -186,6 +217,12 @@ tree, through ralph-qa's runner, as iteration 0:
 ```bash
 node '<RQ>/gate-evidence.mjs' init --cwd '<repo>'   # its "dir" is the gate folder <g>
 node '<RQ>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd '<the tests command>' --timeout 600 --iter 0 --cwd '<repo>'
+```
+
+Then record the approval beside it, and invoke `ralph` in the same turn:
+
+```bash
+node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-1 --text '<the Critic verdict, the plan path>'
 ```
 
 One command per gate (no `&&` or `;` chains) and a `--timeout` on each.
@@ -220,8 +257,10 @@ Code, and Codex on the npm and the plugin route).
 
 ### Stage 2 — Implement: `/ralph`
 
-Precondition: a consensus plan exists and is approved (auto via the invocation,
-or via `--checkpoint`).
+Precondition: the Critic's last verdict is `APPROVE` on the current plan (with
+`--checkpoint`, the user approved it too), and `<g>/evidence.md` holds the
+iteration-0 records and the `stage-1` note (no `<g>` when the target is not a git
+repo). Do whichever is missing first.
 
 Invoke `Skill(oh-my-claudecode:ralph)` with args
 `--critic=<critic flag> <plan-path + brief task restatement>` (add `--no-deslop`
@@ -282,6 +321,13 @@ own gate folder, apart from `<g>`. Go on to Stage 3 only after its
 `RALPH COMPLETE` line; on `RALPH STOPPED` stop and report its reason. The
 `omc ralph verify` bullets above are Claude Code only.
 
+**When ralph completes, go on in the same turn.** Its closing report is not the
+final report. Record its end, then invoke ralph-qa:
+
+```bash
+node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-2 --text '<how ralph ended, its reviewer verdict>'
+```
+
 ### Stage 3 — QA gate: banker `ralph-qa` (both runtimes)
 
 Precondition: Stage 2's ralph has completed and self-cancelled.
@@ -333,7 +379,14 @@ ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
 cycle of its own. When it has its end word, write its report in its own form
 (step 5 of its `기본 실행 순서`) while `<g>` still exists. Its `정리(관측)` line says
-`게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Then run
+`게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Read
+`<g>/evidence.md` now, before the cleanup: it must hold, in `seq` order, the
+iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
+(iteration 1 or later); `scenarios` has no iteration 0, and a `<g>` made anew
+after the old one was gone holds only ralph-qa's. If something is missing, do not
+write it now: when that stage or step did not run, end with
+`STOPPED(<stage> skipped)`; when it ran and only its note is missing, say so in
+the report. Then run
 `node '<RQ>/gate-evidence.mjs' cleanup --dir '<g>'` (a `<g>` named `ralph-qa.*`,
 made before this version, goes with `node '<RQ>/seat-run.mjs' cleanup --dir '<g>'`).
 
@@ -353,7 +406,9 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
   flag or this skill tells you to leave out does not count), and every seat judged the final tree. Otherwise `STOPPED`: `ITERATE` (its `--max` spent;
   `원인 gate` when only the gates held it), `INCONCLUSIVE`, or the stage that
-  stopped. Do **not** claim success if the gate did not approve.
+  stopped or was skipped (`Stage 2 skipped`). A run that ended early gets this
+  block too, never a plain summary. Do **not** claim success if the gate did not
+  approve.
 - **`계획:`** holds the paths of the files Stage 1 wrote (one path when it wrote
   one file). On Codex, when `codex-plan.md` stood in for OMX's ralplan, its own
   `계획:` line goes here instead; it holds the same two paths.
@@ -364,7 +419,7 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
   reworded. When the run stopped before Stage 3, write
   `판정: 없음(Stage 3 미실행)` in place of both and leave out `반복:`.
 
-Below the block, briefly and honestly:
+Below the block, briefly and honestly, in Korean (see "Answer language"):
 
 - **Plan**: consensus reached? Any alternatives rejected and why (1 line).
 - **Implementation**: stories/stages completed, every file this run changed (the
@@ -385,7 +440,7 @@ Below the block, briefly and honestly:
 - Do not add an all-in-one state file or a second persistence loop. Stages 1–3
   own their loops and state; all-in-one adds none.
 - Treat a sub-skill's internal "stop"/"cancel" as the end of *that stage*, never
-  as the end of the pipeline (see the Stage 1 and Stage 2 notes above).
+  as the end of the pipeline: the next stage starts in the same turn.
 
 ## Examples
 
@@ -402,8 +457,8 @@ Lower-risk refactor → `--short` skips the heavy pre-mortem; the final gate is 
 typecheck rather than the full suite.
 
 **Bad** — `"all-in-one fix the typo in the README header"`
-A one-line change does not need three multi-agent loops. Edit it directly or use
-ralph.
+A one-line change does not need three multi-agent loops. Before invoking, choose
+`ralph` instead; once invoked, every stage runs.
 
 **Bad** — `"all-in-one build me something cool for productivity"`
 A vague idea with no concrete target — use `/autopilot` or `/deep-interview`
