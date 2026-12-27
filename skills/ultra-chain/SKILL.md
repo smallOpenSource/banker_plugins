@@ -283,7 +283,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 6단계 박스 실행기(`<boxes>`): git 이 추적하는 파일만 보낸다(새 파일은 6단계에서 스테이징). `--node-test` 는 그 커밋의 `*.test.mjs` 전부를 `node --test --test-reporter=tap` 으로 돌리고, 그 밖은 `--cmd "<명령>"` 이다. 박스는 의존성을 설치하지 않는다. Windows 박스의 명령은 `.cmd` 안에서 돈다. 결과는 박스마다 접속 여부, 종료 코드, TAP 수, 로그 경로다
      - 더 볼 것이 있으면 이 `SKILL.md` 의 해당 절과 `<boxes>` 파일만 읽게 경로를 준다
 2. ralplan 은 계획을 승인 대기(`pending approval`)로 두고 멈춘다. 이것은 ralplan 의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다. 같은 턴에서 합의를 기록하고 3으로 이어 간다.
-   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. `APPROVE` 가 나오거나 5회를 다 쓸 때까지 한다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다. 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다.
+   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. `APPROVE` 가 나오거나 5회를 다 쓸 때까지 한다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다. 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - 합의는 따로 띄운 Architect 와 Critic 하위 에이전트가 낸 판정이다. 띄우지 않았으면 합의가 없는 것이니 `APPROVE` 로 기록하지 않는다.
    - Codex 의 OMX `ralplan` 은 합의 기록(`ralplan_consensus_gate`)이 완료인지 확인한다. OMX 가 권하는 후속 스킬 대신 이 연쇄를 잇는다.
    - Codex 에서 대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다. 대신 마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE` 이고 막는 지적이 없는지 확인한다.

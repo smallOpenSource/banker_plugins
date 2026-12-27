@@ -1329,11 +1329,13 @@ try {
   // front-qa spent five rounds on a rewrite of the project's gate script that nobody had asked for
   const floorOnly = planSkills.filter(([n, t]) => n.includes('front-qa') && !/요구에 없으면 `scripts\/parity-gate\.sh` 는 `TEST_FLOOR` 값만 올린다/.test(t)).map(([n]) => `${n}: the gate script`);
   const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-payload.mjs'), 'utf8');
+  // "VERDICT: ITERATE" with "한 줄 수정 후 재검토 없이 APPROVE 해도 됩니다" under it was read, and reported, as an APPROVE
+  const verdictLine = "판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 \"고치면 재검토 없이 승인\" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).";
   const blockBad = [...planSkills, ['codex-plan.md', planDoc]].flatMap(([n, t]) => [!t.includes(planRule) && `${n}: reviewers' rule`, !t.includes(planAuthor) && `${n}: author's rule`])
     .concat(sameAsSeats.filter((s) => !planRule.includes(s) || !seatPreamble.includes(s)).map((s) => `not ralph-qa's words: ${s.slice(0, 30)}`))
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => !/(?:rounds really r[au]n|실제로 돌린 회차 수)/.test(t) && `${n}: the real number of rounds`),
-      floorOnly, planSkills.map(([n, t]) => !/(?:`ITERATE` or `REJECT` is not the end of planning|`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다)/.test(t) && `${n}: a new verdict after ITERATE`)).filter(Boolean);
-  ok(blockBad.length === 0, `plan-blockers: all-in-one, ultra-init, ultra-chain, rfp-author, front-qa (both copies) and codex-plan.md give plan reviewers one text on what blocks, in ralph-qa's words, keep the author to the request, ask for a new verdict after ITERATE and report the rounds really run${blockBad.length ? ` (${blockBad.join('; ')})` : ''}`);
+      floorOnly, planSkills.filter(([, t]) => !t.includes(verdictLine)).map(([n]) => `${n}: a verdict is its line alone`), planSkills.map(([n, t]) => !/(?:`ITERATE` or `REJECT` is not the end of planning|`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다)/.test(t) && `${n}: a new verdict after ITERATE`)).filter(Boolean);
+  ok(blockBad.length === 0, `plan-blockers: all-in-one, ultra-init, ultra-chain, rfp-author, front-qa (both copies) and codex-plan.md give plan reviewers one text on what blocks, in ralph-qa's words, keep the author to the request, ask for a new verdict after ITERATE (an approval with a condition is none) and report the rounds really run${blockBad.length ? ` (${blockBad.join('; ')})` : ''}`);
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');
@@ -1971,7 +1973,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
-    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /^## 완료 보고\n[^]*^ {2}계획 검토\(실제로 돌린 회차 <n>\)\n {2}- Architect 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}- Critic 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}스펙에 없지만 레퍼런스와 달랐던 점\n {2}- [^\n]*\n {2}더한 의존성\n {2}- <이름, 판, 까닭>\n[^]*`ITERATE` 를 "합의" 나 `APPROVE` 로 바꿔 적지 않는다[^]*이제 같아진 것도 적는다/m]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],
     ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
