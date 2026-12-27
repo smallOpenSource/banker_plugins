@@ -1852,7 +1852,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
   ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
-     && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 전부 P 로 내린다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
+     && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
   // README and PRIVACY tell an offline user what really happens: which skills need the network and how each one ends
   // without it, and that the hooks do not take HTTPS_PROXY.
@@ -1907,6 +1907,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
+    // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
+    ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
+    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: `law\.go\.kr` [^\n]*시행일[^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
+    ['skills/ultra-interview/SKILL.md', /^- \*\*법이 정하는 것은 본문을 못 읽었어도 질문으로 바꾸지 않는다\.\*\*[^\n]*I 로[^\n]*값을 기억으로 적지 않는다[^\n]*\n {2}- 셈에서는 다른 I 처럼 해결이다/m, /1차 출처를 못 찾았으면 \*\*찾았다고 하지 마라\.\*\* 그 항목은 P 로 내린다/],
+    ['skills/ultra-interview/SKILL.md', /^\| 4 \| [^\n]*정하는 값을 따름 \| I \| - \| 본문 확인 못 함\.[^]*^내역 [^\n]*본문 확인 못 한 법 1: #4/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
     ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*그 스킬의 다음 단계로 돌아간다/],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
