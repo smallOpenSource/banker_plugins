@@ -1989,6 +1989,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/docs-setup/SKILL.md', /winget install --id Graphviz\.Graphviz -e[^]*'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^\n]*환경 스크립트/],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
+    ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
