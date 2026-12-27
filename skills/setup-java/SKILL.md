@@ -85,13 +85,21 @@ export JAVA_HOME="/usr/lib/jvm/temurin-21-jdk-$(dpkg --print-architecture)"   # 
 
 ## 4. macOS (Apple Silicon / Intel)
 ```zsh
-brew install openjdk@21
+brew install --dry-run openjdk@21 2>&1 | grep -A 99 'would build from source' || brew install openjdk@21
+```
+깔렸으면 연결한다:
+```zsh
 sudo ln -sfn "$(brew --prefix openjdk@21)/libexec/openjdk.jdk" \
   /Library/Java/JavaVirtualMachines/openjdk-21.jdk   # 유일한 sudo, 1회성
 export JAVA_HOME="$(brew --prefix openjdk@21)"        # 아래 공통 rc 블록 참고
 /usr/libexec/java_home -v 21
 ```
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew --prefix`가 자동 흡수하므로 이 스크립트는 두 아키텍처에 동일 적용.
+
+`would build from source` 목록이 찍히거나 Xcode.app 이 필요하다며 실패하면(묶음이 없는 Intel Mac) 소스로 빌드하지 않는다. 위 연결 대신 Adoptium 의 Temurin 21 pkg 를 깐다(관리자 암호 필요):
+```zsh
+brew install --cask temurin@21 && export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+```
 
 ## 5. Windows 10/11
 ```powershell
