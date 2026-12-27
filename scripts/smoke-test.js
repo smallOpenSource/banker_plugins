@@ -2015,6 +2015,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`write_stdin` 으로 Ctrl-C[^]*- 못 본 항목: 이름과 까닭/],
     // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
+    // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence
+    ['skills/ultra-chain/SKILL.md', /^## 6\. [^]*저자가 쓴 글\([^\n]*`03-plan\.md`, `05-baseline\.md`\)은 ralph-qa 의 `spec\.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다[^\n]*\n[^\n]*그 파일의 경로는 주지 않는다[^\n]*\n[^\n]*프레이밍을 `✅` 로 적지 않는다[^\n]*최종 보고에 적는다[^]*^## 7\. /m],
   ];
   // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
   const codexHomeBad = [];
