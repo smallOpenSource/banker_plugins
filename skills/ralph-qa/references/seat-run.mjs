@@ -12,6 +12,8 @@
  *                     [--effort <v>] [--allow-large] [--split <cli>=<n>] [--limit <s>] [--dry-run]
  *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
+ *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --seat '<kind>(<lens>)=<verdict>' ...]
+ *                     the seats' verdicts, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
  *
  * Out: one JSON object on stdout, the same in <d>/result-<command>.md (a PowerShell 5.1 console may garble it), and
  * `ralph-qa: ` lines on stderr. Exit 0 done, 1 secret-like lines, 2 a usage or internal error, 3 a stop (`stop` in
@@ -23,10 +25,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, utim
 import { constants as osConstants } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Stop as RunStop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, removeMarked, runFolder } from "./run-folder.mjs";
+import { Stop as RunStop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, realOr, removeMarked, removeRunFolder, runFolder } from "./run-folder.mjs";
 import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gemini-seat.mjs";
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
+import { VERDICTS_KIND, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -34,7 +37,7 @@ import { removeFile, removeTree } from "./remove-tree.mjs";
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
   "spec", "not-a-repo", "base-invalid", "git-failed", "git-timeout", "scan", "too-large", "sent", "sent-mark", "sandboxed", "base-not-private",
-  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left"];
+  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict"];
 const EXIT_OF = { scan: 1, "too-large": 4, busy: 5 };
 
 const DAY_MS = 86400 * 1000;
@@ -53,12 +56,14 @@ const STALE_TAKING_MS = 60 * 1000;
 
 class Usage extends Error {}
 const USAGE = "usage: node seat-run.mjs init | untracked --repo <repo> [--folder <f>] | prepare --dir <d> --repo <repo> --base <base|auto> --id <id>"
-  + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md\n";
+  + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md"
+  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --seat '<kind>(<lens>)=<verdict>' ...]\n";
 
 // The flags of each command: a plain name takes one value, `*` takes many, `!` takes none.
 const FLAGS = {
   init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
+  verdicts: ["dir", "max", "iter", "seat*"],
 };
 const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"] };
 
@@ -430,6 +435,7 @@ const readIdOr = (d) => {
 };
 
 async function cleanup(o, ctx) {
+  if (basename(resolve(o.dir)).startsWith(`${VERDICTS_KIND}.`)) return [{ ok: true, ...removeRunFolder(o.dir, ctx, [VERDICTS_KIND]) }, 0, null];
   const { d, o: out } = runPair(o.dir, ctx);
   const pid = o.force ? null : liveLock(d, ctx.now());
   if (pid) throw new Stop("busy", `이 폴더의 send 가 아직 돈다(pid ${pid}). 끝난 뒤 다시 한다`);
@@ -866,7 +872,7 @@ async function send(o, ctx) {
   }
 }
 
-const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put };
+const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts };
 
 // The JSON on stdout and in <d>/result-<command>.md (not for cleanup: the folder is gone).
 function report(ctx, command, dir, result, code, name = command) {

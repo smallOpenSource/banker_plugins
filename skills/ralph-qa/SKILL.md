@@ -28,17 +28,18 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 외부 플래그가 없는 실행의 전부다. 플래그가 있으면 3번 앞에 프로브(워크플로 2단계), 3번에 `send`(외부 좌석 전송)가 더해진다. 명령의 꼴과 `short.md`, `spec.md` 의 형식은 "외부 좌석 전송" 1~4에 있다.
 
 1. `seat-run.mjs init` 으로 `<d>` 를 만든다. `--gates` 를 줬으면 게이트 증거 절대로 게이트를 돌린다. 안 줬으면 게이트를 돌리지 않고 `게이트: 선언 없음(<까닭>)` 을 좌석 지시와 보고에 적는다.
-2. `<d>/short.md`, `<d>/spec.md` 를 쓰고 `prepare` 를 돌린다. `<d>/raw.md`(diff 와 게이트 원문)와 `<d>/unsent.md` 가 생긴다. 출력에 `todo` 가 있으면(`missingRuleFiles` 가 비어 있지 않음) 좌석을 띄우기 전에 그대로 한다. diff 를 손으로 옮겨 적어 대신하지 않는다.
+2. `<d>/short.md`, `<d>/spec.md` 를 쓰고 `prepare` 를 돌린다. `<d>/raw.md`(diff 와 게이트 원문)와 `<d>/unsent.md`, 출처-독립 좌석의 지시 `<d>/si-seat.md` 가 생긴다. 출력에 `todo` 가 있으면(`missingRuleFiles` 가 비어 있지 않음) 좌석을 띄우기 전에 그대로 한다. diff 를 손으로 옮겨 적어 대신하지 않는다.
 3. 좌석 셋을 함께 띄운다. 모든 지시는 고정 앞머리로 시작한다.
 
    | 좌석 | 렌즈 | 고정 앞머리 뒤에 주는 것 |
    |---|---|---|
    | `backbone#1` | 설계 최적성 | 요청 문장, 수용 기준, `<d>/raw.md`, 저장소 루트의 `README`, 매니페스트(`package.json` 등), `CLAUDE.md`, `AGENTS.md` 의 경로(있는 것 모두) |
    | `backbone#2` | 적대적 반증 | 같은 것과 9분류 관점 |
-   | `backbone-si#3`(출처-독립) | 수용 기준 | 요청 문장 그대로, `<d>/raw.md`, `<d>/unsent.md`, 기준 파일(`backbone#1` 과 같은 `README`, 매니페스트, `CLAUDE.md`, `AGENTS.md`)의 경로. 저자가 쓴 글은 주지 않고, `<d>` 의 다른 파일(`short.md` 등)은 읽지 말라고 적음. 시험 근거 문장은 글자 그대로 넣음(둘 다 워크플로 1단계) |
+   | `backbone-si#3`(출처-독립) | 수용 기준 | `<d>/si-seat.md` 의 글 그대로(고정 앞머리부터 끝까지가 이 좌석의 지시다). 요청 문장, `raw.md`, `unsent.md`, 기준 파일(`backbone#1` 과 같은 `README`, 매니페스트, `CLAUDE.md`, `AGENTS.md`)의 경로와 고정 문장이 들어 있다. 저자가 쓴 글은 주지 않음. `short.md` 의 `수용 기준:` 과 저자가 쓴 `시험 근거:` 줄도 저자의 글이다(워크플로 1단계) |
 
+   좌석의 답을 받으면 고치거나 `cleanup` 하기 전에 바로 `verdicts` 로 그 반복의 판정을 적는다(워크플로 3단계). 기억으로 나중에 적지 않는다.
 4. `APPROVE` 가 아니면 고치고 `<d>` 를 `cleanup` 으로 지운 뒤 1번부터 다시 한다. 앞에서 `APPROVE` 를 낸 좌석까지 같은 좌석 모두에게 다시 판정받는다. 앞 반복의 지적은 그 좌석이 낸 답의 원문만 그 좌석에 준다. 같은 반복 안에서는 그 좌석에 반박이나 재확인을 보내지 않는다(워크플로 4단계).
-5. `cleanup` 을 부르고 아래 틀로 보고를 시작한다. 값만 이번 실행의 것으로 바꾸고 줄은 모두 남긴다. 설명은 틀 뒤에 쓰고, 산문이 틀을 대신하지 않는다. `--gates` 를 줬으면 `게이트:` 줄 자리에 보고 계약의 "게이트 블록" 을 넣는다. 그 관측 줄은 보고 직전에 다시 돌린 `gate` 가 낸 글을 그대로 붙인다. `판정:` 줄은 `ITERATE` 와 `INCONCLUSIVE` 로 끝나도 적는다.
+5. `cleanup` 을 부르고 아래 틀로 보고를 시작한다. 값만 이번 실행의 것으로 바꾸고 줄은 모두 남긴다. 설명은 틀 뒤에 쓰고, 산문이 틀을 대신하지 않는다. `--gates` 를 줬으면 `게이트:` 줄 자리에 보고 계약의 "게이트 블록" 을 넣는다. 그 관측 줄은 보고 직전에 다시 돌린 `gate` 가 낸 글을 그대로 붙인다. `반복 <k> = {...}` 줄들과 `반복:` 줄은 `verdicts --dir '<v>'` 가 낸 `seatLines` 와 `countLine` 을 그대로 붙이고, 그 뒤 `cleanup --dir '<v>'` 를 부른다. `판정:` 줄은 `ITERATE` 와 `INCONCLUSIVE` 로 끝나도 적는다.
 
    ```
    프로브(관측): 미실행 (외부 플래그 없음)
@@ -210,9 +211,14 @@ node '<R>/seat-run.mjs' prepare --dir '<d>' --repo '<저장소>' --base HEAD --i
 node '<R>/seat-run.mjs' check --dir '<d>'
 node '<R>/seat-run.mjs' send --dir '<d>' --runtime claude --seat codex=<모델> --seat gemini=pro
 node '<R>/seat-run.mjs' cleanup --dir '<d>'
+# 좌석 판정 기록(워크플로 3단계). 외부 좌석이 없는 실행도 쓴다
+node '<R>/seat-run.mjs' verdicts --max <사용자가 준 --max, 없으면 5> --iter 1 --seat 'backbone#1(plan)=APPROVE' --seat 'backbone#2(critic)=ITERATE' --seat 'backbone-si#3(critic)=APPROVE'
+node '<R>/seat-run.mjs' verdicts --dir '<v>' --iter 2 --seat 'backbone#1(plan)=APPROVE' ...
+node '<R>/seat-run.mjs' verdicts --dir '<v>'
+node '<R>/seat-run.mjs' cleanup --dir '<v>'
 ```
 
-- Windows PowerShell 에서는 같은 명령을 `node "<R>\seat-run.mjs" ...` 로 부르고, 호출마다 먼저 `[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false` 를 둔다(호출마다 새 셸이다). 콘솔이 JSON 의 한글을 깨뜨리면 `<d>\result-<명령>.md` 를 파일 도구로 읽는다.
+- Windows PowerShell 에서는 같은 명령을 `node "<R>\seat-run.mjs" ...` 로 부르고, 호출마다 먼저 `[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false` 를 둔다(호출마다 새 셸이다). 콘솔이 JSON 의 한글을 깨뜨리면 `<d>\result-<명령>.md`(`verdicts` 는 `<v>\result-verdicts.md`)를 파일 도구로 읽는다.
 - `send --dry-run` 은 좌석을 띄우지 않고 좌석마다 실행 파일, 폴더, 인자, 바꾼 env 를 보인다. 폴더를 보낸 것으로 표시하지 않는다.
 
 | `stop` | 뜻 | 할 일 | 그 좌석(첫 판정 전) |
@@ -243,6 +249,7 @@ node '<R>/seat-run.mjs' cleanup --dir '<d>'
 | `base-not-writable` | 기준 폴더를 만들거나 쓸 수 없다 | 사용자에게 알린다. Codex 면 sandbox 밖 승인 | 해결 못 하면 `cli-call-failed` |
 | `inside-repo` | 기준 폴더가 git 저장소 안이다 | 사용자에게 알린다 | 해결 못 하면 `cli-call-failed` |
 | `cleanup-left` | cleanup 이 이 실행의 폴더를 다 지우지 못했다(`detail` 에 경로와 까닭) | 사용자에게 경로를 알리고 손으로 지우게 한다. 페이로드 사본이 디스크에 남아 있다 | 없음 |
+| `seat-verdict` | `verdicts` 의 인자가 틀렸다(좌석 꼴, 모르는 판정 값, 횟수). 그 호출은 아무것도 적지 않았다 | `message` 대로 고쳐 다시 부른다. 좌석의 판정 줄이 네 값이 아니면 워크플로 3단계대로 다시 묻는다 | 없음 |
 | `busy` | 이 폴더의 send 가 아직 돈다(종료 5) | 끝난 뒤 다시 한다. send 는 잠금을 1분마다 갱신하고, 15분 갱신이 없는 잠금은 낡은 것으로 본다 | 없음 |
 
 - 위 표와 아래 표의 `cli-call-failed`, `model-declined` 는 그 좌석이 아직 판정을 내지 않았을 때다. 첫 판정 뒤의 반복이면 그 좌석은 `ERROR` 다(외부 모델 결정 절의 확정 시점).
@@ -392,6 +399,7 @@ INCONCLUSIVE 소비 규칙 — 통과가 아니다
 
 **출처-독립 좌석은 저자가 쓴 요약을 받지 않는다.** 저자가 고른 수용 기준, 저자가 돌려 본 입력과 결과의 설명, 이미 찾은 반례와 고친 내용도 요약이다.
 입력 = 새 파일을 포함한 diff 원문(외부 좌석 전송의 `prepare` 가 만든 `<d>/raw.md`. 외부 좌석이 없는 실행도 `init`, `prepare` 로 만들고, 판정을 받은 뒤 `cleanup` 으로 지운다) + `<d>/unsent.md`(diff 에 싣지 않은 새 파일 목록. 이 좌석은 읽기 도구로 그 파일을 연다) + 사용자 원 요청 문장 **그대로** + 저장소의 기준 파일(SKILL.md·README·매니페스트·규칙 파일) + 게이트 원문 출력.
+이 좌석의 지시는 `prepare` 가 쓴 `<d>/si-seat.md`(출력의 `siSeat`) 그대로다. 위 입력과 아래 지시, 시험 근거 문장이 들어 있어 저자가 옮겨 쓰지 않는다. 더할 수 있는 것은 `게이트: 선언 없음(<까닭>)` 줄, 앞 반복에서 이 좌석이 낸 답의 원문, 이 스킬을 부른 스킬이 이 좌석에도 주라고 정한 것뿐이다. 시험 근거 문장은 위의 고정 문장만 뜻한다. 저자가 `short.md` 에 쓴 `시험 근거:` 줄은 이 좌석에 주지 않는다. `siSeat` 가 `null` 이면 `siSeatWhy` 대로 한다.
 지시 = "스스로 수용 기준을 도출하고, **저자가 주장한 기준과의 차이를 보고**하라. `unsent.md` 의 파일 가운데 변경에 속하는 것이 있으면 그것도 차이로 보고하라."
 **이 좌석이 보고한 차이는 blocker 로 취급한다** — 저자가 기준에서 빠뜨린 요구가 곧 검증 공백이므로, 조언으로 흘리면 이 좌석을 두는 이유가 사라진다.
 
@@ -449,6 +457,11 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 내부 좌석의 답에 그 줄이 없거나 둘 이상이면 글의 뜻으로 판정을 짐작하지 않고, 승인으로 세지 않는다. 그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다. 보고의 `내부 n/m` 에서 n 은 판정 줄이 `APPROVE` 인 좌석만 센다.
 코드펜스(```, ~~~) 안의 `VERDICT:` 줄은 인용한 글이라 세지 않는다. 판정 줄을 코드펜스로 감싼 답은 판정 줄이 없는 답이라 `ERROR` 다. send 출력의 `answered`, `failed` 는 답한 좌석과 실패한 좌석의 수다. `ok: true` 는 send 가 돌았다는 뜻일 뿐이고, 실패한 좌석의 `facts` 에는 `verdict` 가 없다.
 
+**판정 기록.** 답을 받은 직후, 고치거나 `cleanup` 하기 전에 `seat-run.mjs verdicts --iter <k> --seat '<종류>(<렌즈>)=<판정>'` 으로 내부와 외부 좌석의 판정을 모두 적는다(`<k>` 는 이 실행의 1부터 센 반복). 여러 번 나눠 적어도 된다.
+- 첫 호출은 `--dir` 없이 부르고, 사용자가 준 `--max` 가 있으면 함께 준다(없으면 5). 출력의 `dir` 이 `<v>` 다. 다음 호출부터 `--dir '<v>'` 를 준다. `<v>` 는 반복마다 지우는 `<d>` 와 달리 실행 내내 하나이고, `--gates` 와 상관없이 쓴다.
+- 판정 줄을 다시 물은 좌석은 그 답까지 받은 뒤 적는다. 같은 반복의 좌석에 다른 값을 다시 적으면 처음 값이 남고 둘 다 보인다.
+- 출력의 `problems` 는 빠진 좌석, 앞 반복에 있던 좌석이 없음(좌석 상실), 다른 값, 기록이 없는 반복, 한도 초과를 알린다. 답이 있는데 안 적은 것이면 적고, 남은 것은 정족수대로 판정하고 보고에 적는다.
+
 **나눠 보낸 페이로드.** 한 좌석에 나눠 보낸 부분들은 그 좌석의 한 판정이다. 모든 부분이 `APPROVE` 일 때만 `APPROVE`, 하나라도 `ERROR` 면 `ERROR`, 그 밖은 가장 나쁜 값(`REJECT` 가 `ITERATE` 보다 나쁘다)이다. 부분끼리는 서로의 내용을 모르므로 좌석 줄에 `분할 N` 을 적는다.
 
 **실증 필터(외부 좌석 전용).** 외부 비-APPROVE 가 거부권을 가지려면 구조화된 `blockers[]` 에 **실재하는 파일 경로 또는 제시된 수용 기준 ID** 를 인용한 항목이 최소 1개 있어야 한다. 확인은 기계적이며 사안의 옳고 그름이 아니라 **주장의 구체성**만 본다.
@@ -461,13 +474,14 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 - `--gates` 면 고친 뒤 게이트마다 `run --iter <k+1>` 을 다시 돌린다. 직전에 실패한 게이트가 통과하면 같은 지문에서 2회 더 돌린다.
 - 반영할 때 저자 쪽 안전 경계: 강제 reset, 넓은 삭제, 비밀 출력, 허락 없는 운영 쓰기와 네트워크를 하지 않는다. 사용자의 다른 변경을 숨기거나 덮지 않는다. 모든 명령에 시간 제한을 둔다. 경계를 넘어야 하는 고침은 하지 않고 보고에 적는다.
 끈끈한 반대의 해제는 **그 blocker 를 낸 좌석(또는 동일 식별자의 대체 좌석)의 APPROVE 재투표**로만 된다 — 저자의 "고쳤다" 선언으로는 해제되지 않는다.
-- `APPROVE` 가 아닌 답을 낸 좌석에는 같은 반복 안에서 반박, 해명, 재확인을 보내지 않는다. 판정 줄이 없을 때 그 줄만 다시 묻는 것(3단계)은 예외다. 그 답이 그 반복의 판정이고, 보고의 `반복 <k>` 줄에 그대로 적는다.
+- `APPROVE` 가 아닌 답을 낸 좌석에는 같은 반복 안에서 반박, 해명, 재확인을 보내지 않는다. 판정 줄이 없을 때 그 줄만 다시 묻는 것(3단계)은 예외다. 그 답이 그 반복의 판정이고, `verdicts` 에 적은 그 값이 보고의 `반복 <k>` 줄이 된다.
 - 고치지 않기로 한 지적은 그 반복의 판정을 그대로 두고 까닭과 함께 보고에 적는다. 요청 범위 밖으로 보이는 지적도 저자가 풀지 않는다. 다음 반복에 그 좌석이 낸 답의 원문과 사용자 요청 문장을 그대로 주고, 지적이 요청 범위 안인지 스스로 판정하게 한다. 저자의 결론("범위 밖" 등)은 주지 않는다.
 종결은 정족수 절의 3값(`APPROVE` · `ITERATE` · `INCONCLUSIVE`)과 그 소비 규칙을 따른다.
 
 ## 보고 계약
 
 관측값과 선언값을 라벨로 나누고, 관측 블록은 **축약하지 않는다.**
+`반복 <k> = {...}` 줄들과 `반복:` 줄은 마지막 `verdicts --dir '<v>'` 가 낸 `seatLines`, `countLine` 그대로다. 고치거나 다시 쓰지 않는다. 받은 뒤 `cleanup --dir '<v>'` 로 기록을 지운다.
 
 **정상 — 외부 착석:**
 
@@ -477,6 +491,7 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 선택(관측): codex → gpt-5.6-sol (사용자 선택)
 좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 2 = codex(gpt-5.6-sol) · opencode(ollama-qwen/qwen3-coder:30b)
             — authorFamily=claude(runtime)
+            반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE, external:codex(critic) APPROVE, external:opencode(critic) APPROVE}
 외부 전송(선언): codex → config.toml 프로바이더 · opencode → ollama-qwen 하나(공유, 제목 생성 끔), 페이로드 48,210B, 비밀 검사 0건, 보내지 않은 새 파일 2
 백본(선언): type=Plan · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상")
 독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ✅
@@ -490,10 +505,9 @@ Codex 에서 역할을 지정했다면 백본 줄에 `type=<역할> · model=<�
 **좌석 상실:**
 
 ```
-좌석(선언): 반복 1 = {backbone#1(critic), backbone#2(plan), backbone-si#3(critic),
-                      external:codex(critic)}
-            반복 2 = {backbone#1(critic), backbone#2(plan), backbone-si#3(critic)}
-                     ← external:codex 호출 실패(rate-limit)로 소멸
+좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol) — authorFamily=claude(runtime)
+            반복 1 = {backbone#1(critic) ITERATE, backbone#2(plan) APPROVE, backbone-si#3(critic) ITERATE, external:codex(critic) APPROVE}
+            반복 2 = {backbone#1(critic) APPROVE, backbone#2(plan) APPROVE, backbone-si#3(critic) APPROVE} ← 없는 좌석: external:codex(critic)
 판정: INCONCLUSIVE — 좌석 상실(external:codex rate-limit)
       반복 1 의 미해소 blocker 2건 유지
       다음 행동: 환경 복구 후 같은 플래그로 재실행.
