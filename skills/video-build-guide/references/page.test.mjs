@@ -55,6 +55,16 @@ async function live(t, dir) {
   return client(server.address().port);
 }
 
+test('page: 옮겨 적을 줄은 JSON 바로 앞에 나오고, 페이지를 만들지 못하면 나오지 않음', (t) => {
+  const dir = made(t);
+  const lines = () => { const r = vbg(['page', '--dir', dir]); return { code: r.code, last: r.last, told: r.out.trim().split('\n').slice(0, -1).filter((l) => l.startsWith('마지막 답에 적을 것: ')), before: r.out.trim().split('\n').at(-2) }; };
+  const good = lines();
+  assert.deepEqual([good.code, good.told], [0, [good.before]]);
+  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'next', 'file', 'errors', 'notes']);
+  editKit(dir, (k) => { k.clips[0].prompt = ''; });
+  assert.deepEqual([lines().code, lines().told], [1, []]);
+});
+
 test('어긋남이 있으면 페이지를 만들지 않고, --force 면 만듦', (t) => {
   const dir = path.join(temp(t), 'v');
   run('init', '--dir', dir);

@@ -5,10 +5,10 @@ import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { SKILL } from './build.mjs';
-import { animCom, compareAnim, deckEffects, xmlEffects } from './pptx-anim-com.mjs';
+import { animCom, animSummary, compareAnim, deckEffects, probeSummary, xmlEffects } from './pptx-anim-com.mjs';
 import { PROBE_IDS, writeProbes } from './pptx-anim-probe.mjs';
 import { checkSlide } from './pptx-xmlcheck.mjs';
 import { pptxgen } from './vendor.mjs';
@@ -69,6 +69,39 @@ test('compareAnim: a slide show that did not run (a disconnected desktop) is SKI
   assert.match(r.lines.join('\n'), /PASS com-open: PowerPoint 16\.0 build 10353 opened/);
   assert.match(r.lines.join('\n'), /SKIP com-show: the slide show did not run: E_FAIL/);
   assert.match(r.lines.join('\n'), /FAIL com-video: CreateVideo did not make the video: CreateVideo status 4/);
+});
+
+// Measured on a disconnected desktop: the show did not run, no capture was written, and the last line said that
+// PowerPoint played the timing and where the captures are.
+test('the last line says only what was done: a skipped slide show is named, not played; a video is named when it was made', () => {
+  const show = [{ slide: 1, clicks: 1, firstAuto: true, captures: ['01-c0.png', '01-c1.png'] }];
+  const run = (over) => ({ state: 'pass', out: '', ...compareAnim(want, report(over), resaved, [1]) });
+  const line = (over) => animSummary(run(over), 'out');
+  const out = resolve('out'), video = { file: 'video.mp4', gapSec: 3 };
+  const skipped = line({ showSkipped: 'the slide show did not run: E_FAIL' });
+  assert.ok(skipped.startsWith('PASS with SKIP (com-show) pptx-com --anim: PowerPoint reads the effects and timing as written; '), skipped);
+  assert.doesNotMatch(skipped, /play|captures|video/);
+  assert.ok(skipped.includes('the slide show was not checked') && skipped.endsWith(`; report in ${out}`), skipped);
+  assert.ok(line({ video }).endsWith(`; report and video.mp4 in ${out}`), line({ video }));
+  assert.ok(line({ video }).startsWith('PASS with SKIP (com-show) '));
+  assert.equal(line({ show }), `PASS pptx-com --anim: PowerPoint reads the effects and timing as written and played the slide show; captures and report in ${out}`);
+  assert.ok(line({ show, video }).endsWith(`played the slide show; captures, report and video.mp4 in ${out}`), line({ show, video }));
+  const probe = { id: 'P01', file: 'P01.pptx', check: 'the fade' };
+  assert.equal(probeSummary(probe, run({ show })), '== P01 P01.pptx: PASS (look at: the fade)');
+  assert.equal(probeSummary(probe, run({})), '== P01 P01.pptx: PASS with SKIP (com-show) (no captures; to look at: the fade)');
+  assert.equal(probeSummary(probe, { state: 'skip', lines: [] }), '== P01 P01.pptx: SKIP (no captures; to look at: the fade)');
+});
+
+test('the last line of a run that failed says which part failed: the file, the video, both, or PowerPoint not opening it', () => {
+  const line = (over, clicks = [1]) => {
+    const c = compareAnim(want, report(over), resaved, clicks);
+    return animSummary({ ...c, state: c.ok ? 'pass' : 'fail', out: '' }, 'out');
+  };
+  const videoError = 'CreateVideo status 4';
+  assert.equal(line({ videoError }), 'FAIL pptx-com --anim: PowerPoint did not make the video');
+  assert.equal(line({}, [2]), 'FAIL pptx-com --anim: PowerPoint and the file disagree');
+  assert.equal(line({ videoError }, [2]), 'FAIL pptx-com --anim: PowerPoint and the file disagree; PowerPoint did not make the video');
+  assert.equal(animSummary({ state: 'fail', lines: [], out: '' }, 'out'), 'FAIL pptx-com --anim: PowerPoint did not open the file or report its animation');
 });
 
 test('compareAnim fails a dropped effect, another trigger, another delay, a wrong click count and a show that disagrees', () => {

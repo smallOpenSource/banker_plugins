@@ -14,7 +14,8 @@
 //
 // Exit codes: 0 done, 1 a file could not be read or written (a missing or broken --file included),
 // 2 a usage error or a rejected event (a stage started or ended before the one ahead of it is done, or ended without
-// what it must leave since it was last reopened; GATES below).
+// what it must leave since it was last reopened; GATES below. The visual stage also does not end while a mock page
+// changed after its approval has no reason on the checklist).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -316,14 +317,21 @@ export function headline({ overall, current, stages }) {
   return `STOPPED(${labels(stages.filter((s) => !FINISHED.has(s.status)))} 건너뜀)`;
 }
 
-// ── approved expected output ─────────────────────────────────────────────────
+// ── approved mock and expected output ────────────────────────────────────────
 
-// The files of mock/expected are what stage 7 compares with, so the record of the mock's end keeps the sha256 of each
-// (`expected`), and a file changed, removed or added after that reaches the visual stage's end (`expectedChanged`) and
-// the report's checklist. A run whose mock ended without `expected` (an older script) is not compared.
+// The files of mock/expected and the pages mock/*.html are what stage 7 compares with, so the record of the mock's end
+// keeps the sha256 of each (`expected`, `mocks`). A file changed, removed or added after that reaches the visual stage's
+// end (`expectedChanged`, `mocksChanged`) and the report's checklist; for a page that end is refused until the checklist
+// gives the reason. A run whose mock ended without a key (an older script) is not compared on it.
 const EXPECTED_DIR = "mock/expected";
 // The checklist entry that gives the reason for one such file: this item, the file as `ref`, the reason as `why`.
 export const EXPECTED_ITEM = "승인 뒤 기대 파일 고침";
+export const MOCK_ITEM = "승인 뒤 목업 고침";
+const APPROVED = [
+  { key: "expected", changed: "expectedChanged", item: EXPECTED_ITEM, told: "의도한 차이", hashes: (dir) => expectedHashes(dir) },
+  { key: "mocks", changed: "mocksChanged", item: MOCK_ITEM, told: "고친 까닭", hashes: (dir) => mockHashes(dir) },
+];
+const MOCKS = APPROVED[1];
 
 function hashOf(file) {
   try {
@@ -347,36 +355,66 @@ function expectedHashes(dir, rel = EXPECTED_DIR) {
   });
 }
 
-// The latest end of the mock stage and what was recorded after it; null when that end kept no hashes.
-function sinceApproval(events) {
-  const at = events.map((e) => e.stage === "mock" && e.status === "done").lastIndexOf(true);
-  return at >= 0 && isObject(events[at].expected) ? { approved: new Map(Object.entries(events[at].expected)), later: events.slice(at + 1) } : null;
+function mockHashes(dir) {
+  if (!existsSync(join(dir, "mock"))) return [];
+  const pages = readdirSync(join(dir, "mock")).filter((name) => /\.html$/i.test(name)).map((name) => `mock/${name}`);
+  return pages.map((path) => [path, hashOf(join(dir, path))]).filter(([, hash]) => hash);
 }
 
-function changedSince(approved, dir) {
-  const now = new Map(expectedHashes(dir));
+// The latest end of the mock stage and what was recorded after it; null when that end kept no hashes of this kind.
+function sinceApproval(events, { key }) {
+  const at = events.map((e) => e.stage === "mock" && e.status === "done").lastIndexOf(true);
+  return at >= 0 && isObject(events[at][key]) ? { approved: new Map(Object.entries(events[at][key])), later: events.slice(at + 1) } : null;
+}
+
+function changedSince(approved, dir, { hashes }) {
+  const now = new Map(hashes(dir));
   const how = (path) => (!now.has(path) ? "지워짐" : approved.has(path) ? "바뀜" : "더해짐");
   return [...new Set([...approved.keys(), ...now.keys()])].filter((path) => approved.get(path) !== now.get(path)).map((path) => ({ path, how: how(path) }));
 }
 
+const reasonsIn = (events, { item }) => new Map(events.flatMap((e) => e.checklist ?? [])
+  .filter((c) => c.item === item && c.ref && c.why?.trim()).map((c) => [c.ref, c.why]));
+
 // What the ledger itself adds to a stage's end: nothing the model says can leave it out.
-function expectedFacts(dir, event) {
+function approvalFacts(dir, event) {
   if (event.status !== "done") return {};
-  if (event.stage === "mock") return { expected: Object.fromEntries(expectedHashes(dir)) };
-  const since = event.stage === "visual" ? sinceApproval(readEvents(dir).events) : null;
-  return since ? { expectedChanged: changedSince(since.approved, dir) } : {};
+  if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
+  if (event.stage !== "visual") return {};
+  const { events } = readEvents(dir);
+  return Object.fromEntries(APPROVED.flatMap((kind) => {
+    const since = sinceApproval(events, kind);
+    return since ? [[kind.changed, changedSince(since.approved, dir, kind)]] : [];
+  }));
+}
+
+// A mock page rewritten to match what was built makes the visual verdict worthless, so the visual stage does not end
+// while such a page has no reason on the checklist (`event` itself may carry it).
+function checkMockPages(dir, event) {
+  if (event.stage !== "visual" || event.status !== "done") return;
+  const since = sinceApproval(readEvents(dir).events, MOCKS);
+  if (!since) return;
+  const reasons = reasonsIn([...since.later, event], MOCKS);
+  const silent = changedSince(since.approved, dir, MOCKS).filter((c) => !reasons.has(c.path));
+  if (!silent.length) return;
+  throw new UsageError(`visual 의 done 을 기록할 수 없습니다. 승인 뒤 달라졌는데 까닭이 없는 목업: ${silent.map((c) => `${c.path}(${c.how})`).join(", ")}. `
+    + "실제 결과에 맞추려고 고쳤으면 승인받은 내용으로 되돌리고 다시 찍어 판정받으십시오(차이는 결함이나 의도한 차이입니다). "
+    + `목업 자체가 틀려 고쳤으면 파일마다 checklist 에 {"item": "${MOCK_ITEM}", "why": "<무엇을 왜 고쳤는지>", "ref": "${silent[0].path}"} 를 적어 다시 기록하십시오. `
+    + "사용자가 고친 목업을 다시 승인했으면 mock 의 done 을 먼저 기록하십시오");
 }
 
 // Checklist entries for the report: the files that differed when the visual stage last ended and those that differ now,
 // each with its reason or the word that none was given.
 export function expectedChecklist(dir, events) {
-  const since = sinceApproval(events);
-  if (!since) return [];
-  const compared = since.later.filter((e) => Array.isArray(e.expectedChanged)).at(-1)?.expectedChanged ?? [];
-  const files = new Map([...compared, ...changedSince(since.approved, dir)].map((c) => [c.path, c.how]));
-  const reasons = new Map(since.later.flatMap((e) => e.checklist ?? []).filter((c) => c.item === EXPECTED_ITEM && c.ref && c.why).map((c) => [c.ref, c.why]));
-  return [...files].map(([path, how]) => ({ item: EXPECTED_ITEM, ref: path,
-    why: `${path} ${how}. ${reasons.has(path) ? `의도한 차이: ${reasons.get(path)}` : "까닭이 기록되지 않음"}` }));
+  return APPROVED.flatMap((kind) => {
+    const since = sinceApproval(events, kind);
+    if (!since) return [];
+    const compared = since.later.filter((e) => Array.isArray(e[kind.changed])).at(-1)?.[kind.changed] ?? [];
+    const files = new Map([...compared, ...changedSince(since.approved, dir, kind)].map((c) => [c.path, c.how]));
+    const reasons = reasonsIn(since.later, kind);
+    return [...files].map(([path, how]) => ({ item: kind.item, ref: path,
+      why: `${path} ${how}. ${reasons.has(path) ? `${kind.told}: ${reasons.get(path)}` : "까닭이 기록되지 않음"}` }));
+  });
 }
 
 // ── run folder ───────────────────────────────────────────────────────────────
@@ -473,7 +511,8 @@ export function appendEvent(dir, raw, now = new Date()) {
   const event = { t: now.toISOString(), ...checkEvent(raw) };
   checkQuorum(event, meta);
   checkGate(dir, event, meta);
-  Object.assign(event, expectedFacts(dir, event));
+  checkMockPages(dir, event);
+  Object.assign(event, approvalFacts(dir, event));
   const file = join(dir, "events.jsonl");
   appendFileSync(file, `${needsNewline(file) ? "\n" : ""}${JSON.stringify(event)}\n`);
   return event;

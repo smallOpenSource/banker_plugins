@@ -90,10 +90,13 @@ git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 clone --depth 1 https://g
 python --version
 python "$T\meta-harness\scripts\install_harness.py" install --scope user --agent codex --non-interactive --dry-run
 ```
-계획을 확인한 뒤 찍힌 경로로 설치한다(Windows 는 `python`):
+계획을 확인한 뒤 찍힌 경로로 설치한다(Windows 는 `python`).
+**이 명령만 따로 실행한다.** 다른 명령과 묶었다가 거절되면 이 명령만 다시 승인을 청한다.
 ```bash
 python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scope user --agent codex --non-interactive --keep-stale
 ```
+- 받은 임시 폴더는 설치가 실패했어도 지우지 않는다. 지우는 명령이 들어 있으면 `codex exec` 가 명령 전체를 거절한다.
+  사용자가 지워 달라고 할 때만 지우고, 거절되면 그 경로만 알린다.
 - 계획에 `REMOVE` 줄이 있으면 그 경로를 사용자에게 보인다. 지워도 된다고 한 때만 `--keep-stale` 을 뺀다.
   `~/.codex/skills/harness` 는 옛 `--layout codex` 가 만든 사본이다. 남기면 Codex 에 `harness` 가 두 번 보일 수 있다.
 - `CONFLICT` 는 meta-harness 가 깔지 않은 것이 그 자리에 있다는 뜻이다. 설치는 종료 1 로 멈추고 `--force` 로도
@@ -104,8 +107,6 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
 - Codex 의 `workspace-write` sandbox 는 홈 폴더에 쓰지 못하고, 이미 있는 `<repo>/.agents` 도 읽기 전용으로 둔다.
   설치 명령은 승인을 받아 실행한다.
 - 갱신은 새로 받아 같은 순서로 다시 한다. 제거 명령은 없다. `~/.agents/skills/harness` 폴더를 지운다(`prune` 은 옛 사본만 지운다).
-- 찍힌 임시 폴더는 설치 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`, Windows 는
-  `Remove-Item -Recurse -Force "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다.
 - Codex 에도 마켓플레이스가 있고 `revfactory/harness` 를 받는다. Codex 0.179.0 에서 `codex plugin marketplace add
   revfactory/harness` 와 `codex plugin add harness@harness-marketplace` 뒤 스킬 `harness:harness`, `harness:evolve` 가
   목록에 보이는 것까지 실측했다. 하지만 그 스킬은 Claude Code 의 `Workflow`, `Agent`, `SendMessage` 도구에 맞춰 쓴 것이고
@@ -151,11 +152,10 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
   돌 때 표준 세션의 약 7배 토큰을 쓴다고 적는다.
 
 ## 4. 부작용 고지
-- **read-only 가 아니다**: 구축을 요청하면 사용자 프로젝트에 파일을 직접 만든다(`.claude/agents/`·
-  `.claude/skills/`·실행 기록 `_workspace/runs/<id>/`). `CLAUDE.md` 에는 호출 조건과 변경 이력을 적는다.
+- **read-only 가 아니다**: 구축을 요청하면 사용자 프로젝트에 파일을 직접 만든다. 자리는 아래 보고의 "알릴 것" 에 있다.
+  Claude Code 는 `CLAUDE.md` 에도 호출 조건과 변경 이력을 적는다.
 - `_workspace/` 가 Git 에서 빠지는지 확인한다. 중간 산출물이 커밋될 수 있다.
-- Codex 의 meta-harness 는 `.agents/skills/`·`docs/harness/<domain>/`·`_workspace/` 에 만든다. 인스톨러는 `AGENTS.md` 와
-  README 를 바꾸지 않는다.
+- Codex 의 meta-harness 인스톨러는 `AGENTS.md` 와 README 를 바꾸지 않는다.
 
 ## 검증 (보고 의무)
 1. **Claude Code**: `claude plugin list` 에 `harness@harness-marketplace` 가 켜져 있고, `claude plugin details harness` 에 스킬
@@ -166,9 +166,13 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
    시키지 않았으면 "설치만 확인, 하네스 생성 미확인" 으로 적는다.
 4. **Agent Teams**: 켰을 때만 `settings.json` 의 값을 확인한다. 팀원이 실제로 떴는지는 새 대화형 세션에서만 볼 수 있다.
 
-보고는 4필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
-검증(본 것과 못 본 것)**. 실패·불명확은 정직 보고(가짜 성공 금지).
+보고는 5필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
+검증(본 것과 못 본 것) · 알릴 것**. 실패·불명확은 정직 보고(가짜 성공 금지).
 설치했거나 갱신했으면 설치 필드에 쓰려면 필요한 것을 적는다: Claude Code 는 `/reload-plugins` 나 새 세션, Codex 는 목록에 안 보이면 Codex 다시 시작.
+Codex 에서 meta-harness 를 받았으면, 설치하지 못했어도 설치 필드에 남긴 임시 폴더의 경로도 적는다.
+설치했거나 갱신했으면 알릴 것 필드에는 아래 둘을 반드시 적는다(자리는 지금 런타임의 것만):
+- 하네스 구축을 시키면 프로젝트에 파일을 직접 만든다: Claude Code 는 `.claude/agents/`, `.claude/skills/`, `_workspace/`, Codex 는 `.agents/skills/`, `docs/harness/`, `_workspace/`, 역할 프로필을 만들면 `.codex/agents/`.
+- 에이전트마다 컨텍스트를 따로 써서 단일 세션보다 토큰을 많이 쓴다.
 
 ## 함정
 - **meta-harness 의 자동 정리**: 사용자 범위 설치가 `~/.claude/skills/harness` 같은 다른 런타임의 폴더도 지운다. `--dry-run` 없이 바로 깔지 않는다.
