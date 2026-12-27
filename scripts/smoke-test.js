@@ -2027,6 +2027,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['all-in-one', 'ultra-init'].flatMap((n) => [
       [`skills/${n}/SKILL.md`, /\n *ralplan: 계획이 승인되면 턴을 끝내지 말고 같은 턴에서 [^\n]*기준선을 기록하기 전에는[^\n]*`ralph` 를 부르지 않는다\.[^\n]*\n *ralph: 구현이 끝나면 턴을 끝내지 말고 [^\n]*`ralph-qa`[^\n]*\n *ralph-qa: 판정이 나오면 /],
       [`skills/${n}/SKILL.md`, /then\s+the\s+`ralplan`\s+line\s+of/], [`skills/${n}/SKILL.md`, /End the args with the `ralph` line of/], [`skills/${n}/SKILL.md`, /the `ralph-qa` line of/]]),
+    ['skills/ultra-chain/SKILL.md', /안쪽 스킬을 부를 때마다 인자 맨 끝에 그 단계 `started` 출력의 `handoff` 를 글자 그대로 붙인다/],
+    ['skills/ultra-chain/SKILL.md', /기록 출력을 `\/dev\/null` 로 버리거나 자르지 않는다/],
+    ['skills/ultra-chain/SKILL.md', /`handoff` 가 없으면 아직 부를 때가 아니다/],
+    ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /^## 완료 보고\n[^]*^ {2}계획 검토\(실제로 돌린 회차 <n>\)\n {2}- Architect 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}- Critic 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}스펙에 없지만 레퍼런스와 달랐던 점\n {2}- [^\n]*\n {2}더한 의존성\n {2}- <이름, 판, 까닭>\n[^]*`ITERATE` 를 "합의" 나 `APPROVE` 로 바꿔 적지 않는다[^]*이제 같아진 것도 적는다/m]]),

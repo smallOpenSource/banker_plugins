@@ -14,8 +14,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 비용은 사용자가 이 명령을 고르며 이미 받아들였다. "작은 작업이라 합의와 검토가 더 비싸다" 는 건너뛸 까닭이 아니다. 계획을 직접 쓰거나, `ralph` 없이 구현하거나, 검토자 한 명으로 대신해도 그 단계를 건너뛴 것이다.
 
 1. 첫 동작은 0단계 1이다. `git rev-parse --is-inside-work-tree` 와 `git rev-parse --show-prefix` 를 돌린다. 인자에 `--run` 이 있으면 "이어 하기" 절부터 한다.
-2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다. 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다. 이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글(마지막 글이 아닌 중간 메시지)에 적고 그대로 진행한다. 멈출 까닭도, 건너뛴 단계도, 보고할 결함도 아니다. 목록은 순서를 지키려는 것이고, 증거는 줄에 적힌 파일과 명령 출력이다.
-3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다.
+2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다(`--auto` 를 받았으면 여기에도 `--auto` 를 붙인다). 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다. 이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글(마지막 글이 아닌 중간 메시지)에 적고 그대로 진행한다. 멈출 까닭도, 건너뛴 단계도, 보고할 결함도 아니다. 목록은 순서를 지키려는 것이고, 증거는 줄에 적힌 파일과 명령 출력이다.
+3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다. 그러니 기록 출력을 `/dev/null` 로 버리거나 자르지 않는다.
+   - 안쪽 스킬을 부를 때마다 인자 맨 끝에 그 단계 `started` 출력의 `handoff` 를 글자 그대로 붙인다. 안쪽 스킬의 긴 글 뒤에 연쇄로 돌아올 길이다. 그 스킬이 띄우는 검토자의 지시에는 넣지 않는다. `handoff` 가 보이지 않으면 `show` 가 다시 낸다.
 4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다.
 5. `skipped` 로 받아 준 단계를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
 
@@ -51,7 +52,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 
 - 단계는 순서대로 한다. 앞 단계의 게이트를 넘어야 다음 단계로 간다. 두 단계의 루프를 동시에 돌리지 않는다.
 - 다음 단계의 산출물(계획, 목업, 코드, 실제 출력과 그 생성 스크립트)은 앞 단계의 `done`(또는 `skipped`)과 그 단계의 `started` 를 기록한 뒤에 쓴다. 앞 단계의 산출물 쓰기나 끝 기록과 한 명령에 묶지 않는다(예: `02-spec.md` 를 쓰는 명령에서 계획 파일을 함께 쓰지 않는다).
-- **안쪽 스킬의 끝은 연쇄의 끝이 아니다.** deep-research, lfm, ultra-interview, ralplan, ralph, ralph-qa 가 보고를 답으로 내라거나 거기서 멈추라고 해도 그 글로 턴을 끝내지 않는다. 같은 턴에서 결과를 그 단계의 파일로 쓰고, 끝을 기록하고, 다음 단계를 시작한다. 턴은 사용자의 답을 기다릴 때, `stopped` 를 기록했을 때, 9단계를 마쳤을 때만 끝낸다.
+- **안쪽 스킬의 끝은 연쇄의 끝이 아니다.** deep-research, lfm, ultra-interview, ralplan, ralph, ralph-qa 가 보고를 답으로 내라거나 거기서 멈추라고 해도 그 글로 턴을 끝내지 않는다. 같은 턴에서 `show` 의 `next` 를 보고, 결과를 그 단계의 파일로 쓰고, 끝을 기록하고, 다음 단계를 시작한다. 턴은 사용자의 답을 기다릴 때, `stopped` 를 기록했을 때, 9단계를 마쳤을 때만 끝낸다.
 - 자기 채점하지 않는다. 계획과 결과는 독립 검토자가 판정하고, 시각 판정도 만든 맥락이 아닌 에이전트가 한다.
 - 돌려 보지 않은 것은 통과로 적지 않는다. 미검증으로 적는다.
 - OS 시험은 등록된 테스트박스에서만 한다. 박스가 없거나 접속되지 않으면 그 OS 는 미검증이다. GitHub 러너나 CI 를 돌리려는 push 로 대신하지 않는다.
@@ -171,6 +172,7 @@ node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime cl
 
 - Codex 는 `--base .omx/ultra-chain --runtime codex` 다.
 - `N` 은 사용자가 준 값 그대로다. 주지 않았으면 3 을 직접 넘기지 않는다. 스크립트가 `agents: 3`, `agentsSource: "default"` 를 쓴다(3 을 넘기면 `agentsSource` 가 `flag` 로 남는다). init 뒤 `run.json` 의 `agents` 가 이후 모든 단계의 `<agents>` 다.
+- `--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다. `run.json` 의 `auto` 로 남고, 그래야 `handoff` 가 묻지 말고 멈춤을 기록하라고 적는다. 이 칸이 없는 옛 실행은 `--auto` 가 아닌 것으로 본다.
 - 출력 JSON 의 `dir` 가 `<run>` 이다. `mock/expected`, `actual`, `visual`, `qa`, `boxes` 폴더가 함께 생긴다.
 - `ignored` 가 false 면 `--exclude` 가 기준 폴더(`/.omc/ultra-chain/`)를 저장소의 로컬 제외 파일(`.git/info/exclude`)에 넣는다. 추적되는 파일은 바꾸지 않는다. `excludeError` 가 있으면 넣지 못한 것이니 사용자에게 알린다.
 - `<run>/task.md` 를 파일 도구로 쓴다. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명이다. 쓴 뒤 `node "<scan>" "<run>/task.md"` 로 비밀처럼 보이는 문자열을 찾는다. 걸린 값은 `[REDACTED]` 로 가리고 0건이 될 때까지 다시 검사한다. `02-spec.md` 의 사용자 답변 원문도 같다.
@@ -274,6 +276,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      ```
    - 계획에 `## 전문가 작업 방식 적용` 절을 두라는 지시. `01-masters.md` 의 `M-n` 마다 판정(적용, 조정, 제외)과 계획의 어느 단계에 넣었는지, 조정과 제외는 그 이유를 적는다. 판정을 바꾸면(예: `lfm` 이 적용인데 계획은 제외) 이유를 적는다
    - 계획 저장 경로: Claude Code 는 `.omc/plans/ultra-chain-<run id>.md`. Codex 는 OMX 규칙대로 `.omx/plans/` 에 쓴다
+   - 인자 맨 끝에 `plan` 의 `started` 출력의 `handoff` 그대로
    - Codex: 인터뷰가 끝났으니 `$deep-interview` 를 돌리지 말라는 말
    - Codex: 계획만 쓰고 멈추라는 말. OMX 0.21 의 `$ralplan` 은 끝에 스스로 `$ultragoal` 로 넘어간다. `$ultragoal`, `$ralph`, `$team`, 구현으로 넘어가지 않게 한다
    - 계획에 넣을 것
@@ -296,7 +299,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
 3. 합의된 계획을 `<run>/03-plan.md` 로 복사한다.
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.
-4. ralph-qa 를 `--lens=plan --agents=<agents> --max=<max>` 로 부른다. 외부 좌석 플래그(`--codex`, `--gemini`, `--opencode`)는 사용자가 준 것만 넘긴다.
+4. ralph-qa 를 `--lens=plan --agents=<agents> --max=<max>` 로 부른다(인자 맨 끝에 `handoff`). 외부 좌석 플래그(`--codex`, `--gemini`, `--opencode`)는 사용자가 준 것만 넘긴다.
    - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다(`prepare` 와 `report` 의 `--no-gates '계획 검토'`). ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
    - 검증 대상: `03-plan.md`(구현 전이라 `<base>` 대비 diff 가 없으니 원문으로 붙인다). 수용 기준: `02-spec.md` 의 AC 와 deliberate 필수 항목(사전 부검, 확장 시험 계획), 그리고 `01-masters.md` 의 `M-n` 이 모두 `## 전문가 작업 방식 적용` 절에 판정과 함께 있는지(조정과 제외에 이유가 있는지).
    - 모든 회차의 `prepare` 에 `--adversarial` 을 준다. 실행기가 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
@@ -360,7 +363,8 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - `<run>/05-baseline.md` 첫 줄에 `<g>` 경로를 쓴다. 그 아래에 게이트마다 출력 JSON 의 `verdict`, `signature`, `output` 과 이미 실패하는 항목을 옮긴다.
    - 깨끗한 사본이 필요하면 저장소 밖 임시 폴더에 `git worktree add --detach <임시> HEAD` 로 만들고 `--cwd` 를 그 폴더로 준다. 의존성을 링크하거나 설치한 뒤 돌리고, 명령이 실제로 돌았는지 확인한다. "명령 없음" 오류뿐인 기록은 기준선이 아니다. 끝나면 `git worktree remove --force <임시>` 로 지운다. 실행기는 명령을 돌린 폴더를 실패 서명에서 `<repo>` 로 바꾼다. 그래서 사본의 실패와 저장소의 같은 실패가 같은 서명이 된다.
    - `git stash`, `git reset` 은 쓰지 않는다.
-2. Claude Code: ralph 를 `--critic=critic` 으로 부른다. 인자에 아래를 넘긴다.
+2. Claude Code: ralph 를 `--critic=critic` 으로 부른다. `build` 의 `started` 출력에서 받은 `handoff` 가 없으면 아직 부를 때가 아니다. 인자에 아래를 넘긴다.
+   - 인자 맨 끝에 그 `handoff` 그대로
    - `03-plan.md` 경로. 계획은 합의가 끝났으니 다시 계획하지 말고 PRD 이야기로 나눠 구현하라는 말
    - 승인된 목업 경로와 `mock/expected/`. 기대 출력은 수용 시험의 기준이다
    - `02-spec.md` 의 수용 기준
@@ -379,7 +383,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - OMC 의 내부 모듈(`dist/` 아래)을 불러 PRD 나 상태를 만들지 않는다. 판이 다른 내부 API 를 부르게 된다. 이 확인과 고친 것을 `build` 의 `note` 에 적는다.
 3. ralph 가 끝까지 가게 둔다(검토자 승인, deslop, 회귀 확인, `/oh-my-claudecode:cancel`). ralph 의 cancel 은 구현 단계의 끝이지 연쇄의 끝이 아니다. ralph 가 아직 도는 동안 6단계를 시작하지 않는다. 끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
 4. Codex: banker `$banker-ralph`(플러그인 길 `$banker:ralph`)를 따른다. OMX 의 `$ralph` 는 부르지 않는다(OMX 0.21 이 없앰).
-   - 2의 입력 가운데 계획, 목업, 기대 출력, 수용 기준을 넘긴다. `repoQualityClass`, `prd.json`, `state_read` 는 Claude Code 의 OMC 것이라 넘기지 않는다
+   - 2의 입력 가운데 계획, 목업, 기대 출력, 수용 기준, `handoff` 를 넘긴다. `repoQualityClass`, `prd.json`, `state_read` 는 Claude Code 의 OMC 것이라 넘기지 않는다
    - 게이트: 계획의 로컬 게이트 목록(게이트마다 명령 하나와 시간 제한)을 넘긴다. 2의 피드백 명령 꼴(`grep -Ev` 로 거른 꼴)이 아니라 종료 코드로 판정하는 보통 명령을 쓴다
    - 인터뷰가 끝났으니 `$deep-interview` 를 돌리지 말라고 적는다. 연쇄 전체의 목표(goal)를 완료로 바꾸지 말라고도 적는다. 질문하지 말고 가정을 적으라고 적는다
    - ralph 가 `RALPH COMPLETE` 줄을 낸 뒤에만 다음으로 간다. `RALPH STOPPED` 면 그 까닭으로 `stopped` 를 기록하고 멈춘다
@@ -519,7 +523,7 @@ node "<S>/references/chain-report.mjs" "<run>"
 압축(compaction)이나 중단 뒤에는 다음 순서로 잇는다.
 
 1. 이 스킬을 다시 부른다: `--run=<실행 폴더> --from=<단계>`(Claude Code `Skill("banker:ultra-chain")`, Codex `$banker-ultra-chain`, 플러그인 설치면 `$banker:ultra-chain`). 지시와 `<S>` 를 되찾기 위해서다. 실행 폴더는 이어 하기 메모나 압축 요약에서 찾는다.
-2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
+2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), `next`(그 단계에 남은 일), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
 3. 끊길 때 돌던 작업(박스 시험, 검토 좌석, 서버)이 끝났는지 확인한다. 끝나지 않았으면 알림을 기다리거나 멈춘다. 끊기기 전 실행의 늦은 판정은 쓰지 않는다.
 4. 돌던 ralph-qa 실행은 되살리지 않는다. 좌석과 끈끈한 반대는 한 실행 안에서만 유지되기 때문이다.
    - 끊긴 실행을 `note` 로 `INCONCLUSIVE`(압축으로 좌석 상실)로 기록한다. 이 기록의 `verdict.blockers` 에 앞 판정의 blocker 를 좌석 id 와 함께 그대로 옮겨 적는다. 그래야 다시 압축돼도 `show` 의 `lastVerdict` 에서 되찾는다.

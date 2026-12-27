@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
+  EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, main, markUnverified, observedOf,
   orderLine, progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
@@ -684,6 +684,57 @@ test("a start hands back the rule that the next stage's files wait for its own s
   assert.ok(!("order" in recorded("interview", "note")), "only a start carries it");
   assert.equal(orderLine({ stage: "share", status: "started" }), null, "no stage comes after the last one");
   assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes('"order"'));
+});
+
+const LEDGER = fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)).replaceAll("\\", "/");
+const slash = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+const startOf = (dir, stage) => {
+  const out = sink();
+  assert.equal(main(["event", dir, "--stage", stage, "--status", "started"], out, sink()), 0);
+  return JSON.parse(out.text);
+};
+
+test("a start and show hand back the way back into the chain for the inner skill's args", () => {
+  const dir = runUpTo("interview");
+  const { handoff } = startOf(dir, "plan");
+  assert.equal(handoff, `이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`node "${LEDGER}" show "${slash(dir)}"\` 를 돌려 출력의 next 를 이어서 한다. build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다.`);
+  assert.equal(showOf(dir).handoff, handoff, "show gives it again");
+  assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes("handoff"), "the ledger keeps no copy");
+  const command = /`node "([^"]+)" show "([^"]+)"`/.exec(handoff);
+  const r = spawnSync(process.execPath, [command[1], "show", command[2]], { encoding: "utf8" });
+  assert.equal(JSON.parse(r.stdout).next, showOf(dir).next, "the command it names runs as written");
+  const later = runUpTo("mock");
+  assert.doesNotMatch(startOf(later, "build").handoff, /ralph 를 부르지 않고/);
+  assert.ok(!("handoff" in startOf(runUpTo("plan"), "mock")), "no inner skill in the mock stage");
+});
+
+test("with --auto the way back says not to ask but to record a stop; a run without the key is not --auto", () => {
+  assert.equal(initCli([]).meta.auto, false);
+  assert.equal(initCli(["--auto"]).meta.auto, true);
+  const dir = runUpTo("mock");
+  const file = join(dir, "run.json");
+  const meta = JSON.parse(readFileSync(file, "utf8"));
+  assert.doesNotMatch(handoffLine(dir, meta, "build"), /묻지 않는다/);
+  writeFileSync(file, JSON.stringify({ ...meta, auto: true }));
+  assert.match(startOf(dir, "build").handoff, /사용자에게 묻지 않는다\. [^\n]*event "[^"]+" --stage build --status stopped --reason "<까닭>"` 으로 기록하고, 보고서를 만들어/);
+  assert.equal(showOf(dir).auto, true);
+  delete meta.auto;
+  writeFileSync(file, JSON.stringify(meta));
+  assert.doesNotMatch(showOf(dir).handoff, /묻지 않는다/);
+  assert.equal(showOf(dir).auto, false);
+});
+
+test("show says what the open stage still lacks, asks for the start of a stage not begun, and does not send a halted run on", () => {
+  const dir = runUpTo("interview");
+  assert.match(showOf(dir).next, /^3\/9 합의 계획: .*먼저 plan 의 started 를 기록$/);
+  assert.ok(!("handoff" in showOf(dir)), "nothing to call before the start");
+  say(dir, "plan", "started");
+  say(dir, "plan", "note", judged("ralplan"));
+  put(dir, "03-plan.md");
+  assert.match(showOf(dir).next, /아직 없는 것: 03-ralph-qa\.md, ralph-qa 의 APPROVE 판정$/, "after ralplan the plan stage is not over");
+  say(dir, "plan", "stopped", { reason: "결정 필요" });
+  assert.match(showOf(dir).next, /^멈춘 실행: 보고서를 만들고 최종 보고\. 사용자가 이어 하라고 했을 때만 3\/9 합의 계획/);
+  assert.ok(!("handoff" in showOf(dir)));
 });
 
 test("the research stage ends only with lfm's rows, a closed web, or the places lfm really opened", () => {
