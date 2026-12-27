@@ -67,7 +67,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 스킬 디렉터리 | 스킬 맨 위 "Base directory for this skill:" 경로 | Codex 스킬 목록이 보이는 이 SKILL.md 경로의 폴더. npm 설치는 `~/.codex/skills/banker-build-testbox/`, 플러그인 설치는 `~/.codex/plugins/cache/<마켓플레이스>/banker/<판>/skills/build-testbox/`. 절대경로로 씀 |
 | `detect` | 바로 실행 | 엔진 소켓과 브라우저 실행 때문에 승인 요청(아래 승인 표) |
 | `run` | 바로 실행 | 승인 요청 |
-| `setup` 확인 | `AskUserQuestion` | `request_user_input` |
+| `setup` 확인 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지로 묻고 답을 기다림 |
 | `setup --yes` | 확인 뒤 실행 | 확인 뒤 네트워크 승인 요청 |
 
 ## 순서
@@ -158,7 +158,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ## setup 확인 절차
 
 1. `node "<S>/scripts/testbox.mjs" setup [이름들]` 로 계획을 본다(아무것도 받지 않음)
-2. 계획(무엇을, 대략 크기)을 사용자에게 보이고 확인을 받는다. Claude Code `AskUserQuestion`, Codex `request_user_input`
+2. 계획(무엇을, 대략 크기)을 사용자에게 보이고 확인을 받는다(질문 도구는 런타임 표)
 3. 확인을 받으면 같은 인자에 `--yes` 를 붙여 실행한다. Codex 는 네트워크 승인을 요청한다
 4. 출력의 `needs-network` 줄과 실패 줄을 그대로 보고한다
 

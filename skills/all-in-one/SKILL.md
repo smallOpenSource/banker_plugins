@@ -161,9 +161,10 @@ then **stops**.
 > the whole chain in this turn — which satisfies ralplan's planning/execution
 > boundary. Capture the plan file path and proceed to Stage 2.
 
-- **If `--checkpoint`:** before proceeding, use `AskUserQuestion` to present the
-  plan and offer *Approve & implement / Request changes / Stop*. Only continue
-  on approval.
+- **If `--checkpoint`:** before proceeding, use `AskUserQuestion` (Codex
+  `request_user_input`; with no such tool, numbered choices in plain text, then
+  wait for the answer) to present the plan and offer *Approve & implement /
+  Request changes / Stop*. Only continue on approval.
 - **Codex without `agent_type` in `spawn_agent`:** do not call OMX's
   `$ralplan`. Plan by `<RQ>/codex-plan.md` (§0), with its `--deliberate` items
   unless `--short` was passed, and go on to Stage 2 with the plan it leaves in

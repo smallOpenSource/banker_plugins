@@ -12,7 +12,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ## 시작 (Start here)
 Once this skill is invoked, run its phases in order even when the work looks small. Do not switch to another skill or go straight to editing files. The user accepted the cost by choosing this command: "too small for consensus, ralph or ralph-qa" is no reason to leave one out. Writing the plan yourself, coding without `ralph`, or running the tests yourself in place of `ralph-qa` is a skipped phase.
 1. First action: Phase 0. Read the brief and the flags, then run the tool check for this runtime (`omc ralph verify --help` on Claude Code, `omx --version` on Codex).
-2. Before Phase 1, put the five rows below on the task list, one item each, with the evidence in the item's text (Claude Code `TaskCreate`, or `TodoWrite` where it is missing; Codex `update_plan`).
+2. Before Phase 1, put the five rows below on the task list, one item each, with the evidence in the item's text (Claude Code `TaskCreate`, or `TodoWrite` where it is missing; Codex `update_plan`). In a session with none of these tools, write the same five rows in a progress message (not the final one) and go on. That is no reason to stop, no item left out and nothing to report: the list only keeps the order, and the evidence is the files and command output the rows name.
 
    | Item | Call | Evidence that closes it |
    |---|---|---|
