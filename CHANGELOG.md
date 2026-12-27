@@ -401,6 +401,9 @@
 - `/banker:front-qa`, `rfp-author`: 안에서 부른 스킬의 끝 글이 마지막 답이 되어 바깥 작업이 멈출 수 있던 것. 이제 안쪽 결과를 답으로 보내지 않고 같은 턴에서 다음 단계로 간다고 적었다.
 - `video-gen`, `motion-graphic-make`: 스킬 이름 없이 짧은 영상을 부탁하면 HyperFrames 가 있어야 하는 `motion-graphic-make` 가 켜지던 것. 이제 그런 부탁은 설치 없이 만드는 `video-gen` 이 맡고, `motion-graphic-make` 는 모션 그래픽이나 hyperframes 를 말한 때만 켜진다. 잘못 켜졌으면 설치하기 전에 `video-gen` 으로 넘긴다.
 - `setup-playwright`: 떠 있지 않은 Xvfb 를 떠 있다고 보고하던 것. 확인 명령이 자기 명령 줄에 든 글을 Xvfb 로 보았다. 이제 프로세스 이름으로 찾는다.
+- `docs-setup`: Homebrew 가 묶음(bottle)을 더 만들지 않는 Intel Mac 에서 `brew install graphviz` 가 python, llvm, rust 까지 소스부터 빌드해, 40분이 지나도 끝나지 않고 보고도 남지 않던 것. 이제 먼저 `brew install --dry-run` 의 예고를 보고, 소스 빌드가 있으면 깔지 않는다. dot 이 없으면 `~/bin/plantuml` 이 PlantUML 에 든 Smetana 로 그린다. 묶음이 있는 Mac 에서는 전처럼 바로 깐다.
+- `arch-diagram`: dot 이 없을 때 `-Playout=smetana` 로 그리는 방법을 적었다.
+- `motion-graphic-setup`, `3d-intro-setup`, `setup-java`, `setup-python`, `setup-tmux`: 같은 까닭으로 Intel Mac 에서 긴 소스 빌드를 시작하던 것. 이제 예고를 먼저 보고, 빌드가 필요하면 다른 길로 간다. Node 는 `setup-node`, ffmpeg 는 `ffmpeg-static`, Java 21 은 Temurin pkg, Python 3.11 은 uv 다. tmux 는 다른 길이 없어, 약 15분 걸리는 빌드면 사용자에게 묻는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
