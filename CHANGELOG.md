@@ -399,6 +399,7 @@
 - `wide-pptx`: 슬라이드 구성을 확인받지 않고 첫 답에서 바로 만들어, 구성에 답하면 파일이 두 벌이 되던 것. 이제 구성과 모자란 정보(청중, 발표 시간 등)를 먼저 묻고, 답을 받은 뒤 한 벌만 만든다. `codex exec` 처럼 물을 수 없는 실행에서는 전처럼 바로 만든다.
 - `vertical-pptx`: 이미 있는 pptxgenjs 를 없다고 보고 묻지 않은 채 내려받던 것. 이제 빌더를 먼저 돌려 종료 코드 2 일 때만 없다고 보고, 무엇을 어디에 받는지 확인받은 뒤에만 받는다. 물을 수 없는 실행이면 받지 않고 `vertical-pptx-setup` 을 안내한다.
 - `video-gen`, `motion-graphic-make`: 스킬 이름 없이 짧은 영상을 부탁하면 HyperFrames 가 있어야 하는 `motion-graphic-make` 가 켜지던 것. 이제 그런 부탁은 설치 없이 만드는 `video-gen` 이 맡고, `motion-graphic-make` 는 모션 그래픽이나 hyperframes 를 말한 때만 켜진다. 잘못 켜졌으면 설치하기 전에 `video-gen` 으로 넘긴다.
+- `setup-playwright`: 떠 있지 않은 Xvfb 를 떠 있다고 보고하던 것. 확인 명령이 자기 명령 줄에 든 글을 Xvfb 로 보았다. 이제 프로세스 이름으로 찾는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
