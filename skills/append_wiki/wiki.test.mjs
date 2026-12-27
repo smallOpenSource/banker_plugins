@@ -396,11 +396,33 @@ test('CLI: --input-file with a BOM and Korean round-trips; --json gives the OMX 
   assert.deepEqual(JSON.parse(miss.stdout), { error: 'Wiki page not found: korean-body.md' });
 });
 
+test('CLI: --report adds the finished report lines after the answer: the way, the page, git and every lint number', () => {
+  const p = project();
+  const stale = { title: 'Old Page', content: 'x' };
+  ok(p.cli(ingestArgs(stale)));
+  const old = path.join(p.wikiDir, 'old-page.md');
+  fs.writeFileSync(old, fs.readFileSync(old, 'utf8').replace(/^updated: .*$/m, 'updated: "2020-01-01T00:00:00.000Z"'));
+  const args = ingestArgs({ title: 'New Page', content: 'see [[nowhere]]' });
+  const plain = ok(project().cli(args));
+  const out = ok(p.cli([...args, '--report=wiki.mjs']));
+  assert.ok(out.startsWith(plain), 'the answer itself stays as OMC gives it');
+  const lines = out.slice(plain.length).trimEnd().split('\n');
+  assert.deepEqual([lines[0], lines[1], lines.length], ['답에 그대로 옮길 줄:', '- 쓴 길: banker 대체(`wiki.mjs`)', 4]);
+  assert.match(lines[2], /^- 쪽: \.omc\/wiki\/new-page\.md \(git 이 (무시함|추적하지 않는 새 파일)[^)]*\)?\. 이 쪽의 lint 지적: orphan, broken-ref\)$/);
+  assert.equal(lines[3], '- lint: 전체 2쪽, 지적 4건(orphan 2, stale 1, broken-ref 1, contradiction 0, oversized 0, low-confidence 0). 깨진 링크: Broken link to "nowhere.md" from "New Page"');
+  assert.match(p.page('log.md'), /lint/, 'the lint ran, as the log says');
+  const mcp = ok(p.cli(['wiki_lint', '--report=mcp', '--page=new-page.md', '--page=gone']));
+  assert.match(mcp, /\n- 쓴 길: OMC MCP 도구\n- 쪽: \.omc\/wiki\/new-page\.md [^\n]*\n- 쪽: gone\.md 위키에 없음\(\.omc\/wiki\)\n- lint: 전체 2쪽/);
+  const refused = p.cli(['wiki_ingest', '--input', '{"title":"x"}', '--report=wiki.mjs']);
+  assert.deepEqual([refused.status, /답에 그대로/.test(refused.stdout)], [1, false], 'a write that failed has no lines to copy');
+});
+
 test('CLI: usage errors exit 2 and touch nothing; --help exits 0', () => {
   const p = project();
   const bad = [[], ['wiki_nope'], ['wiki_list', '--bogus'], ['wiki_list', 'extra'], ['wiki_ingest', '--input', '{oops'],
     ['wiki_ingest', '--input', '[]'], ['wiki_list', '--input', '{}', '--input', '{}'], ['wiki_list', '--input'],
-    ['wiki_list', '--profile=bogus'], ['wiki_list', '--input-file', path.join(p.base, 'missing.json')]];
+    ['wiki_list', '--profile=bogus'], ['wiki_list', '--report=mcp'], ['wiki_lint', '--report=mcp'], ['wiki_lint', '--page=a.md'], ['wiki_lint', '--report=bogus', '--page=a.md'],
+    ['wiki_lint', '--report=omx', '--page=a.md'], ['wiki_list', '--input-file', path.join(p.base, 'missing.json')]];
   for (const args of bad) {
     const run = p.cli(args);
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stdout}${run.stderr}`);

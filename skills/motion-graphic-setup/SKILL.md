@@ -232,23 +232,33 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 - Windows 실측(2026-12-24, hyperframes 0.8.216, Chrome 154, headless shell 없음, SSH 세션): `snapshot` 1회에 4625 가 3건 늘었다. hyperframes 가 그 한 번에 전체판 Chrome 을 세 번(GPU 확인, 캡처, 시작 진단) 새 프로필로 띄운다.
   - 잠금 한도가 10회면 이런 스냅숏 네 번으로 계정이 잠긴다. 실패한 스냅숏을 바로 되풀이하지 않는다.
   - 그 스냅숏은 `The browser did not finish starting within 30000 ms.` 로 159초 뒤 종료 1 이었다. 세 번 모두 브라우저가 답하지 않아 상한을 다 쓴 시간이다: GPU 확인 120초, 캡처 30초, 시작 진단 8초(0.8.216 코드. 답하지 않는 가짜 브라우저로 Linux 에서 같은 글과 158초를 재현). 전체판 Chrome 이 SSH 세션에서 답하지 않은 까닭은 모른다.
-- Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell` 152.0.7977.30): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
+- Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell`): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
 
 ## 4. 검증 (보고 의무)
 ```bash
 node -v                                                    # v22.x.x 이상 기대
 command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
-command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "hyperframes=전역 명령 없음(npx 로만 씀)"
-if command -v hyperframes >/dev/null; then hyperframes doctor; hyperframes skills check; else npx hyperframes doctor; npx hyperframes skills check; fi   # 진단(node, ffmpeg)과 스킬셋 확인
+hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyperframes "$@"; fi; }
+D=$(hf doctor); R=$?; echo "$D"; echo "doctor 종료 $R"      # 진단(node, ffmpeg). 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
+hf skills check; echo "skills check 종료 $?"                 # 스킬셋 확인
+V=$(printf '%s\n' "${D:-}" | sed -n 's/.*Version  *\([0-9][0-9A-Za-z.-]*\).*/@\1/p' | head -1)
+command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "답에 그대로 옮길 줄: 전역 설치 없이 \`npx hyperframes\` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: \`npm i -g hyperframes$V\`"
+```
+Windows PowerShell 에서는 아래 네 줄이 위의 `hf` 부터를 대신한다.
+```powershell
+$G = Get-Command hyperframes -ErrorAction SilentlyContinue
+$D = if ($G) { hyperframes doctor } else { npx hyperframes doctor }; $D; "doctor 종료 $LASTEXITCODE"   # 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
+if ($G) { hyperframes skills check } else { npx hyperframes skills check }; "skills check 종료 $LASTEXITCODE"
+if ($G) { 'hyperframes=전역 명령 있음' } else { $V = if ("$D" -match 'Version\s+(\d[\w.-]*)') { '@' + $Matches[1] }; '답에 그대로 옮길 줄: 전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes' + $V + '`' }
 ```
 - 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
 - `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
-- 전역 명령이 없으면(PowerShell 은 `Get-Command hyperframes -ErrorAction SilentlyContinue` 로 봄) hyperframes 를 "설치했다" 고 적지 않는다. 아래 보고의 고정 줄을 적는다.
-- 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄).
+- 전역 명령이 없으면 hyperframes 를 "설치했다" 고 적지 않는다. 블록이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 적는다.
+- 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄), 브라우저(`doctor` 의 `Chrome` 줄 경로에 든 판).
 
 4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
-전역 명령이 없으면 Unknown 첫 줄과 뒤의 답에 이 줄을 그대로 옮겨 적음(`<판>` 만 `doctor` 의 판으로 바꿈): "전역 설치 없이 `npx hyperframes` 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: `npm i -g hyperframes@<판>`"
+블록이 `답에 그대로 옮길 줄:` 을 냈으면 그 뒤의 글을 Unknown 첫 줄에 그대로 옮긴다. 무엇이 되고 안 되는지 뒤에 다시 물어도 그 답에 그대로 옮긴다.
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.

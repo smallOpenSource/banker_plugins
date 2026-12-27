@@ -115,3 +115,12 @@ function office { $a = [string]$args[-1]; if ($env:OFFICE -eq 'ok' -and (Test-Pa
     assert.equal(/^pdf-ok\r?$/m.test(out), c.pdf, `${c.name}: ${out}`);
   }
 });
+
+test("4절의 블록이 모두 LibreOffice 가 선택이라는 문장을 완성해 낸다", () => {
+  const line = "답에 그대로 옮길 줄: LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다.";
+  const blocks = [...CHECK.matchAll(/```(?:bash|powershell)\n([\s\S]*?)```/g)].map((m) => m[1]);
+  assert.equal(blocks.length, 3);
+  for (const b of blocks) assert.ok(b.includes(line), b);
+  const versions = spawnSync(BASH, ["--noprofile", "--norc", "-c", `PATH=/usr/bin:/bin; node() { :; }; npm() { :; }; PY=false; SOFFICE=; ${blocks[0]}`], { encoding: "utf8", cwd: root });
+  assert.ok(versions.stdout.trim().endsWith(line), versions.stdout + versions.stderr);
+});
