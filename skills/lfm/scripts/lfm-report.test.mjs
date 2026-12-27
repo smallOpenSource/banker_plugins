@@ -64,7 +64,7 @@ const GOOD = `# 전문가 작업 방식: DB 이관
 | 번호 | 관행 | 판정 | 계획에 넣을 것, 또는 제외 이유 |
 |---|---|---|---|
 | M-1 | 복제본에서 먼저 시험 | 적용 | 리허설 1회 |
-| M-2 | 네 단계 이관 | 조정 | 세 단계로 줄임 |
+| M-2 | 네 단계 이관 | 조정 | 세 단계로 줄임. 까닭: 팀이 5명뿐임 |
 
 ## 한계
 - 웹 검색: 됨
@@ -129,6 +129,37 @@ test("항목에 적은 공통 그룹이 공통 관행 표에 함께 없으면 �
   for (const ok of ["GitHub, GitLab 공통", "GitLab·GitHub 공통", "공통", "세 곳 공통", "GitHub, Stripe"]) assert.equal(said(ok), "", ok);
 });
 
+test("적용 항목의 관행은 근거 표의 이름을 글자 그대로 담아야 하고, 못 찾은 것은 한계로 보냄", () => {
+  const row = "| M-2 | 네 단계 이관 | 조정 | 세 단계로 줄임. 까닭: 팀이 5명뿐임 |";
+  const want = /계획 적용 항목 2번째 줄: 근거 표에 없는 관행\.[^\n]*한계의 "모델 지식\(미확인\)" 으로 옮김\. 근거 표의 이름: "복제본에서 먼저 시험", "네 단계 이관", "잠금 100ms 이하", "지연 급증"/;
+  // 실제 세션(2026-12-28)의 항목
+  assert.match(problems(row, "| M-2 | 점진적 트래픽 전환(컷오버) | 조정 | 자료 못 찾음. 옛 경로와 새 경로를 함께 두는 기간을 둔다. 까닭: 절차가 없음 |"), want);
+  assert.match(problems(row, "| M-2 | 네 단계 이관 | 적용 | 자료 못 찾음. 단계를 나눈다 |"), want);
+  assert.match(problems(row, "| M-2 | 네 단계로 이관 | 제외 | 작은 작업임 |"), want);
+  for (const ok of ["네 단계 이관 (Stripe)", "**네 단계 이관**", "잠금 100ms 이하", "지연 급증"]) assert.equal(problems(row, `| M-2 | ${ok} | 적용 | 넣음 |`), "", ok);
+  const both = review(GOOD.replace("| M-1 | 복제본에서 먼저 시험 |", "| M-1 | 예행 |").replace("| M-2 | 네 단계 이관 |", "| M-2 | 단계 |")).problems;
+  assert.equal(both.length, 1);
+  assert.match(both[0], /항목 1, 2번째 줄/);
+});
+
+test("조정에는 왜 바꿨는지가 있어야 함", () => {
+  const said = (s) => problems("세 단계로 줄임. 까닭: 팀이 5명뿐임", s);
+  for (const bad of ["세 단계로 줄임", "저부하 시간대에 담당자가 함께 확인한 뒤 전환한다", "세 단계로 줄임. 까닭:", "세 단계로 줄임. 까닭: -"]) assert.match(said(bad), /계획 적용 항목 2번째 줄: "조정" 인데 왜 바꿨는지 없음/, bad);
+  assert.equal(said("세 단계로 줄임. **까닭**: DB 엔진을 모름"), "");
+  assert.equal(problems("| 적용 | 리허설 1회 |", "| 제외 | 복제본을 둘 수 없음 |"), "", "적용과 제외에는 까닭 표시를 요구하지 않음");
+});
+
+test("표 안에 남은 깨진 행 조각은 걸리고, 표 밖의 글은 괜찮음", () => {
+  const rule = "|---|---|---|---|---|---|\n| 복제본에서";
+  const want = /공통 관행: 표 안에 "\|" 로 시작하지 않는 줄이 있음[^\n]*찾지 않음\(검색/;
+  // 실제 세션(2026-12-28): 행을 반대 근거 칸만 남기고 지움
+  assert.match(problems(rule, "|---|---|---|---|---|---|\n 찾지 않음(검색 페이지가 막힘) |\n| 복제본에서"), want);
+  assert.match(problems(rule, "|---|---|---|---|---|---|\n찾지 않음(검색 페이지가 막힘)\n| 복제본에서"), want);
+  assert.match(problems("| 리허설 1회 |", "| 리허설 1회 |").concat(problems("줄임. 까닭: 팀이 5명뿐임 |\n", "줄임. 까닭: 팀이 5명뿐임 |\n작음 |\n")), /계획 적용 항목: 표 안에/);
+  assert.equal(problems("## 그룹 고유 관행\n", "## 그룹 고유 관행\n한 그룹에서만 본 것\n\n"), "");
+  assert.equal(problems("- 웹 검색: 됨", "- 웹 검색: 됨\n- 명령은 a |"), "");
+});
+
 test("중심 방법: 빈 칸과 표에 없는 이름은 걸리고, 못 찾음에 본 곳을 적으면 지남", () => {
   const cell = "| 나눠 옮기기 | 네 단계 이관 |";
   for (const bad of ["", "자료 못 찾음", "자료 못 찾음()", "단계를 나눔"]) assert.match(problems(cell, `| 나눠 옮기기 | ${bad} |`), /분야의 중심 방법 2번째 줄: "찾은 관행" 칸이/, bad);
@@ -151,6 +182,29 @@ test("new 에 적은 중심 방법이 결과에서 빠지면 check 가 알림", 
       assert.equal(readFileSync(f[0], "utf8"), GOOD, "고칠 것이 있으면 파일을 고치지 않음");
     }
   } finally { run("clean", dir); }
+}));
+
+test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처음 목록을 지킴", () => inDir((file) => {
+  writeFileSync(file, GOOD);
+  const first = run("new", "리허설", "이중 쓰기").stdout.trim();
+  const again = run("new", "리허설").stdout.trim();
+  try {
+    assert.equal(run("check", file, again).status, 0, "앞의 폴더로 아직 검사하지 않았으면 매이지 않음");
+    writeFileSync(file, GOOD);
+    assert.match(run("check", file, first).stdout, /줄이 없음: 이중 쓰기/);
+    const r = run("check", file, again);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(<본 곳>\)" 으로 둠/);
+    const other = join(dirname(file), "other.md");
+    writeFileSync(other, GOOD);
+    assert.equal(run("check", other, again).status, 0, "다른 결과 파일은 상관없음");
+    writeFileSync(file, swap("| 되돌리기 | 자료", "| 이중 쓰기 | 자료 못 찾음(https://a.example/gh) |\n| 되돌리기 | 자료"));
+    assert.equal(run("check", file, again).status, 0, "못 찾았다고 적으면 지남");
+    const mark = JSON.parse(readFileSync(join(first, ".start.json"), "utf8"));
+    writeFileSync(join(first, ".start.json"), JSON.stringify({ ...mark, at: mark.at - 2 * 24 * 60 * 60 * 1000 }));
+    writeFileSync(file, GOOD);
+    assert.equal(run("check", file, again).status, 0, "하루 넘은 폴더는 옛 조사");
+  } finally { run("clean", first); run("clean", again); }
 }));
 
 test("관점별 자료 절이 없으면 고른 그룹 다음에 넣고, CRLF 파일의 줄 끝을 지킴", () => {

@@ -8,7 +8,7 @@
  *        path) whose HEAD and work tree fingerprint are still the same
  *   node uqa-run.mjs row --dir <d>            one scenario row (JSON on stdin) into matrix.md, by its id
  *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates; `rerun`
- *        and `todo` when only a flaky gate's reruns are left: they go under the same cycle and spend none of the limit
+ *        and `todo` when only reruns (a flaky gate's, the flaky-test row's) are left: they go under the same cycle and spend none of the limit
  *   node uqa-run.mjs finish --dir <d> --end complete|max-cycles|same-failure|blocked|error [--why <text>]
  *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so
  *   node uqa-run.mjs report --dir <d>         the report skeleton (markdown): observed and reported apart
@@ -27,6 +27,12 @@ const KIND = ["ultraqa"];
 export const MAX_CYCLES = 5;
 const STATUSES = ["pass", "fail", "blocked", "excluded"];
 const ROW_KEYS = ["id", "class", "intent", "model", "setup", "command", "expected", "status", "evidenceRef", "excludeReason", "cleanup"];
+// A goal that measures what the code does never leaves these four out: each can be run against any command. A static
+// check or a build measures no behaviour, so there any class may be left out with a reason.
+const STATIC_GOALS = ["build", "lint", "typecheck"];
+const NEEDED = ["normal", "malformed-input", "flaky-test", "misleading-output"];
+const neededClasses = (gates) => (gates.some((g) => !STATIC_GOALS.includes(g)) ? NEEDED : []);
+const FLAKY_RUNS = 3;
 const END_LINES = {
   complete: (n) => `ULTRAQA COMPLETE: Goal met after ${n} cycles`,
   "max-cycles": () => "ULTRAQA STOPPED: Max cycles",
@@ -85,16 +91,49 @@ const sharedRefs = (rows) => {
   return new Set([...seen].filter(([, n]) => n > 1).map(([ref]) => ref));
 };
 
-// The matrix: every class has a row or is excluded with a reason; a row's status is one of four; a passed row names
-// the passing scenario record of this cycle it rests on, a record no other passed row cites; a failed or blocked row
-// is still open.
-export function matrixCheck(rows, evidence = [], cycle = 0) {
+// The last record of each goal gate whose command measures behaviour (`interactive` has no command of its own).
+const goalRuns = (observed, gates) => gates.filter((g) => !STATIC_GOALS.includes(g)).map((g) => observed.filter((r) => r.id === g).pop()).filter(Boolean);
+
+// The runs a flaky-test row rests on: its scenario's last records of this cycle in a row with one command, one tree and
+// one result, the cited one among them. The result is a pass, or the `misleading` the goal gate itself has with that
+// command (a suite with skipped tests never reads as a pass).
+function streakOf(r, observed, cycle, goals) {
+  const cited = observed.find((x) => x.seq === r.evidenceRef);
+  if (!cited || !String(cited.id).startsWith("scenario-")) return [];
+  const runs = observed.filter((x) => x.id === cited.id && x.iter === cycle).reverse();
+  const last = runs[0];
+  if (!last || (last.verdict !== "pass" && !goals.some((g) => g.verdict === "misleading" && last.verdict === "misleading" && g.cmd === last.cmd))) return [];
+  const end = runs.findIndex((x) => x.cmd !== last.cmd || x.fingerprint !== last.fingerprint || x.verdict !== last.verdict);
+  const streak = end === -1 ? runs : runs.slice(0, end);
+  return streak.includes(cited) ? streak : [];
+}
+
+// The runs the flaky-test class still needs: one row whose streak is long enough, with the goal's own command, is enough.
+function repeatsLeft(rows, observed, cycle, goals) {
+  const left = rows.map((r) => {
+    const streak = streakOf(r, observed, cycle, goals);
+    const own = !goals.length || goals.some((g) => g.cmd === streak[0].cmd);
+    const { cmd, timeout } = own ? streak[0] : goals[0];
+    return { row: r.id, id: streak[0].id, need: Math.max(0, FLAKY_RUNS - (own ? streak.length : 0)), iter: cycle, cmd, timeout };
+  }).sort((a, b) => a.need - b.need);
+  return left.slice(0, 1).filter((x) => x.need > 0);
+}
+
+// The matrix: every class has a row or is excluded with a reason, but for the four a goal that measures behaviour never
+// leaves out; a row's status is one of four; a passed row names the passing scenario record of this cycle it rests on,
+// a record no other passed row cites; the flaky-test class rests on repeated runs; a failed or blocked row is still open.
+export function matrixCheck(rows, evidence = [], cycle = 0, gates = []) {
   const observed = evidence.filter((r) => r?.kind === "observed");
-  const missing = CLASSES.map(([id]) => id).filter((c) => !rows.some((r) => r.class === c && (r.status !== "excluded" || String(r.excludeReason || "").trim())));
+  const needed = neededClasses(gates);
+  const goals = goalRuns(observed, gates);
+  const covers = (r, c) => r.class === c && (r.status !== "excluded" || (!needed.includes(c) && String(r.excludeReason || "").trim()));
+  const missing = [...new Set([...CLASSES.map(([id]) => id), ...needed])].filter((c) => !rows.some((r) => covers(r, c)));
   const shared = sharedRefs(rows);
-  const bad = rows.filter((r) => !STATUSES.includes(r.status) || (r.status === "pass" && (shared.has(r.evidenceRef) || !restsOn(r, observed, cycle)))).map((r) => r.id);
+  const grounded = (r) => !shared.has(r.evidenceRef) && (r.class === "flaky-test" ? streakOf(r, observed, cycle, goals).length > 0 : restsOn(r, observed, cycle));
+  const bad = rows.filter((r) => !STATUSES.includes(r.status) || (r.status === "pass" && !grounded(r))).map((r) => r.id);
   const open = rows.filter((r) => r.status === "fail" || r.status === "blocked").map((r) => r.id);
-  return { ok: rows.length > 0 && !missing.length && !bad.length && !open.length, missing, bad, open };
+  const repeat = needed.length ? repeatsLeft(rows.filter((r) => r.class === "flaky-test" && r.status === "pass" && grounded(r)), observed, cycle, goals) : [];
+  return { ok: rows.length > 0 && ![missing, bad, open, repeat].some((x) => x.length), missing, bad, open, repeat };
 }
 
 // Each goal gate's last observed record, and each record a passed row rests on, was made on the tree as it is now.
@@ -137,7 +176,20 @@ function spentCycles(observed, gates, cycle) {
   return cycle - seen.filter((n, i) => i > 0 && rerunCycle(observed, gates, seen[i - 1], n)).length;
 }
 
-const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. 명령과 시간 제한은 \`rerun\` 의 \`cmd\`, \`timeout\` 과 같게 함. 그 뒤 status 를 다시 봄` : null);
+// The reruns that are all a run still needs: a flaky gate's and the flaky-test row's. None when anything else is left.
+function rerunsLeft(checks, observed, cycle) {
+  const { gates, matrix } = checks;
+  const others = Object.entries(checks).every(([k, c]) => c.ok || k === "gates" || k === "matrix");
+  const flaky = flakyOnly(gates.gates);
+  if (!others || (!gates.ok && !flaky.length) || (!matrix.ok && (!matrix.repeat.length || matrix.missing.length || matrix.bad.length || matrix.open.length))) return [];
+  const again = flaky.map((g) => {
+    const { cmd, timeout } = observed.filter((r) => r.id === g.id).pop();
+    return { id: g.id, need: g.need, iter: cycle, cmd, timeout };
+  });
+  return [...again, ...matrix.repeat.filter((r) => !again.some((g) => g.id === r.id))];
+}
+
+const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. 명령과 시간 제한은 \`rerun\` 의 \`cmd\`, \`timeout\` 과 같게 함. ${rerun.filter((g) => g.row).map((g) => `${g.row} 행의 evidenceRef 는 ${g.id} 의 마지막 기록 번호로 둠. `).join("")}그 뒤 status 를 다시 봄` : null);
 
 export function statusOf({ evidence, rows, gates, fingerprint }) {
   const observed = evidence.filter((r) => r.kind === "observed");
@@ -148,14 +200,12 @@ export function statusOf({ evidence, rows, gates, fingerprint }) {
   const checks = {
     sameFailure: { ok: same.length === 0, signatures: same },
     maxCycles: { ok: spent <= MAX_CYCLES, cycle, spent, max: MAX_CYCLES },
-    matrix: matrixCheck(rows, evidence, cycle),
+    matrix: matrixCheck(rows, evidence, cycle, gates),
     staleEvidence: staleCheck(evidence, goal, rows, fingerprint),
     gates: gateConjunct(evidence, goal, fingerprint, cycle),
   };
   const complete = Object.values(checks).every((c) => c.ok);
-  const rest = Object.entries(checks).every(([k, c]) => c.ok || k === "gates");
-  const lastOf = (id) => observed.filter((r) => r.id === id).pop();
-  const rerun = rest && !complete ? flakyOnly(checks.gates.gates).map((g) => ({ id: g.id, need: g.need, iter: cycle, cmd: lastOf(g.id).cmd, timeout: lastOf(g.id).timeout })) : [];
+  const rerun = complete ? [] : rerunsLeft(checks, observed, cycle);
   return { complete, cycle, checks, rerun, todo: todoOf(rerun, cycle), next: nextLine(complete, checks, rerun) };
 }
 
@@ -249,6 +299,8 @@ function row(o, ctx) {
   if (!r || typeof r !== "object" || !/^[A-Za-z0-9._-]{1,64}$/.test(String(r.id))) throw new Usage("행은 id(영숫자, . _ - 64자까지)가 있는 JSON 객체다");
   if (!CLASSES.some(([c]) => c === r.class) && r.class !== "normal") throw new Usage(`class 는 9분류의 id 나 normal 이다: ${String(r.class).slice(0, 40)}`);
   if (!STATUSES.includes(r.status)) throw new Usage(`status 는 ${STATUSES.join(", ")} 가운데 하나다`);
+  const { gates } = readState(d);
+  if (r.status === "excluded" && neededClasses(gates).includes(r.class)) throw new Usage(`${r.class} 는 이 목표(${gates.join(", ")})에서 뺄 수 없다. ${r.class === "flaky-test" ? `목표 명령을 같은 작업 트리에서 scenario-<번호> 로 ${FLAKY_RUNS}번 돌려 근거로 든다` : "실제로 돌린 행을 둔다"}`);
   const clean = Object.fromEntries(ROW_KEYS.filter((k) => k in r).map((k) => [k, r[k]]));
   const rows = readMatrix(d).filter((x) => x.id !== clean.id).concat(clean);
   writeFileSync(join(d, "matrix.md"), rows.map((x) => JSON.stringify(x)).join("\n") + "\n", { mode: 0o600 });

@@ -16,8 +16,13 @@
  *        verdict: approve (chosen is the take to use) | regenerate (note says what to change) | pending.
  *
  * Usage:
- *   node curate.mjs [projectDir] [--port N]          serve the page (state: <projectDir>/curate.server.json)
+ *   node curate.mjs [projectDir] [--port N] [--minutes N]   serve the page from a process of its own, print its
+ *                   address and exit; nothing here waits for the person (state: <projectDir>/curate.server.json).
+ *                   The server ends by itself N minutes (default 720) after the last request.
+ *   node curate.mjs --foreground [projectDir] ...    the same server in this process, with its errors on stderr
  *   node curate.mjs --stop [projectDir]              end that server
+ *   node curate.mjs --status [projectDir]            what the person has decided so far, read at once
+ *   node curate.mjs --approve-all [projectDir]       record that the person approved everything on the page, in chat
  *   node curate.mjs --record [projectDir] --scene <id|n> --verdict approve|regenerate|reject|pending
  *                   [--take <n|file>] [--note "..."]  record a verdict given in chat
  *   node curate.mjs --record [projectDir] --stage <stage> --file <file> --verdict approve|regenerate|reject|pending
@@ -37,9 +42,11 @@
  *
  * Runtime: Node >=18 builtins only. No shell, cross-platform.
  */
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -50,6 +57,8 @@ import {
 const INPUT = 'curate-input.json';
 const DECISIONS = 'decisions.json';
 const STATE = 'curate.server.json';
+const SELF = fileURLToPath(import.meta.url);
+const IDLE_MINUTES = 720;
 const STAGE_LABELS = { stills: '스틸 검토', clips: '클립 검토', snapshots: '스냅숏 검토', render: '렌더 검토' };
 const INSTRUCTION_STAGES = new Set(['snapshots', 'render']);
 const VERDICTS = new Set(['approve', 'regenerate', 'reject', 'pending']);
@@ -259,11 +268,58 @@ export async function approvalOf(dir, { stage: name, file: given }) {
     throw new Error(`curate: ${DECISIONS} 의 ${name} 에 ${file} 의 승인이 없습니다. 사용자가 이 파일을 승인했을 때만 `
       + `--record <projectDir> --stage ${name} --file "${file}" --verdict approve 로 남깁니다`);
   }
-  // A verdict from the page has no sha256: the file must be older than it.
-  const fp = path.join(dir, file);
-  const same = e.sha256 ? e.sha256 === await hashFile(fp) : fs.statSync(fp).mtimeMs <= Date.parse(e.at);
-  if (!same) throw new Error(`curate: ${file} 이 승인 뒤에 바뀌었습니다. 지금 파일로 다시 판정받으세요`);
+  if (!(await sameAsJudged(dir, file, e))) throw new Error(`curate: ${file} 이 승인 뒤에 바뀌었습니다. 지금 파일로 다시 판정받으세요`);
   return { ...e, file };
+}
+
+// Whether the file is still the one the verdict was given on. One from the page has no sha256: the file must be older than it.
+async function sameAsJudged(dir, file, e) {
+  const fp = path.join(dir, file);
+  return e.sha256 ? e.sha256 === await hashFile(fp) : fs.statSync(fp).mtimeMs <= Date.parse(e.at);
+}
+
+// The take "all approved" means for a scene: the one already chosen, or the only one not rejected.
+function onlyTake(scene, e) {
+  if (e?.verdict === 'approve' && e.chosen) return e.chosen;
+  const live = scene.takes.filter((t) => !(e?.rejected ?? []).includes(t.file));
+  if (live.length !== 1) {
+    throw new Error(`curate: ${scene.label} 의 테이크가 ${live.length}개라 어느 것의 승인인지 알 수 없습니다. 아무것도 적지 않았습니다. `
+      + '사용자가 고른 테이크를 --record <projectDir> --scene <번호> --verdict approve --take <번호> 로 남기세요');
+  }
+  return live[0].file;
+}
+
+/**
+ * Records in chat's name that every scene of the page is approved, `pick` naming each scene's take. All or nothing: a
+ * scene the person asked to change, or approved in another take, stops it before anything is written.
+ */
+export async function approveAll(dir, { pick = onlyTake } = {}) {
+  const input = readInput(dir);
+  if (!input.scenes.length) throw new Error(`curate: ${INPUT} 에 장면이 없습니다`);
+  const entries = new Map(stageOf(readDecisions(dir), input.stage).scenes.map((e) => [e.id, e]));
+  const picked = input.scenes.map((s) => ({ s, e: entries.get(s.id), file: pick(s, entries.get(s.id)) }));
+  const other = picked.filter(({ e, file }) => e?.verdict === 'regenerate' || (e?.verdict === 'approve' && e.chosen !== file));
+  if (other.length) {
+    throw new Error(`curate: 재생성 요청이나 다른 테이크의 승인이 남은 장면이 있습니다: ${other.map(({ s }) => s.label).join(', ')}. 아무것도 적지 않았습니다. `
+      + `그 판정대로 하거나, 사용자가 이 장면도 지금 모습으로 승인했으면 장면마다 --record <projectDir> --stage ${input.stage} --file "<파일>" --verdict approve`);
+  }
+  for (const { file } of picked) namedFile(dir, input.stage, file);
+  for (const { file } of picked) await recordFile(dir, { stage: input.stage, file, verdict: 'approve' });
+  return { stage: input.stage, scenes: picked.map(({ s, file }) => ({ label: s.label, file })) };
+}
+
+/** What the person has decided on the stage the page shows: { stage, scenes: [{ label, verdict, note }] }. An approved file that changed since is `changed`. */
+export async function statusOf(dir) {
+  const input = readInput(dir);
+  const entries = new Map(stageOf(readDecisions(dir), input.stage).scenes.map((e) => [e.id, e]));
+  const scenes = [];
+  for (const s of input.scenes) {
+    const e = entries.get(s.id);
+    let verdict = CHIPS[e?.verdict] ? e.verdict : 'pending';
+    if (verdict === 'approve' && !(await sameAsJudged(dir, e.chosen, e).catch(() => false))) verdict = 'changed';
+    scenes.push({ label: s.label, verdict, note: e?.note });
+  }
+  return { stage: input.stage, scenes };
 }
 
 const stale = () => Object.assign(new Error('curate: 페이지를 연 뒤 판정이 바뀌었습니다. 새로 고친 뒤 다시 저장하세요'), { status: 409 });
@@ -562,7 +618,7 @@ const logSafe = (text) => JSON.stringify(String(text))
   .replace(/[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 // What a failure tells the page: a curate: message as it is; anything else only by its code (a system
-// message names absolute paths), with the whole of it on the server's stderr, escaped (a request
+// message names absolute paths), with the whole of it on the server's stderr (seen with --foreground), escaped (a request
 // body's control characters must not reach the terminal).
 function failureText(e, what) {
   if (String(e.message).startsWith('curate:')) return e.message;
@@ -630,13 +686,18 @@ function handler(dir, host) {
   };
 }
 
+function folder(dir) {
+  const root = path.resolve(dir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`curate: not a directory: ${root}`);
+  return root;
+}
+
 /**
  * Serves the review page for `dir` until close(). Resolves to { server, port, host, url, stateFile,
  * close, warmed }; `warmed` resolves to the hash texts of the listed takes by file.
  */
 export async function startCurate(dir, { port, host = process.env.PREVIEW_HOST || LOOPBACK } = {}) {
-  const root = path.resolve(dir);
-  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new Error(`curate: not a directory: ${root}`);
+  const root = folder(dir);
   const server = http.createServer(handler(root, host));
   const bound = await listen(server, { host, port });
   const url = urlFor(host, bound);
@@ -657,7 +718,7 @@ function warmHashes(dir) {
 
 function parseArgs(argv) {
   const o = { dir: null, port: null };
-  const flags = new Set(['--stop', '--record', '--approved', '--archive']);
+  const flags = new Set(['--stop', '--record', '--approved', '--archive', '--status', '--approve-all', '--foreground']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (flags.has(a)) o.mode = a.slice(2);
@@ -682,31 +743,101 @@ async function serveMain(dir, o) {
       + 'stop it with --stop and start again');
     return process.exit(1);
   }
-  const s = await startCurate(dir, { port: Number(o.port) || undefined });
-  const warn = hostWarning(s.host);
+  if (o.mode === 'foreground') return serveHere(dir, o);
+  const st = await launch(dir, { port: Number(o.port) || undefined, minutes: minutesOf(o) });
+  const warn = hostWarning(st.host);
   if (warn) console.warn(warn);
-  console.log(`CURATE ${s.url}`);
-  console.log(`reviewing ${dir}  (in: ${INPUT}  out: ${DECISIONS}  state: ${s.stateFile})`);
+  console.log(`CURATE ${st.url}`);
+  console.log(`reviewing ${dir}  (in: ${INPUT}  out: ${DECISIONS}  state: ${recorded})`);
+  console.log(`서버는 따로 돌고, 마지막 요청 뒤 ${minutesOf(o)}분에 스스로 꺼집니다(--stop 으로 끔). ${NEXT}`);
+}
+
+/** What an agent does once the page is up, for the commands that put it up. */
+export const NEXT = '이 주소를 사용자에게 알리고 판정을 청한 뒤 턴을 끝내세요. 기다리는 명령은 없습니다. 답을 받은 턴에 --status 로 봅니다.';
+
+function minutesOf(o) {
+  const n = Number(o.minutes ?? IDLE_MINUTES);
+  if (!(n > 0 && n <= 10_080)) throw new Error('curate: --minutes 는 0보다 크고 10080(7일) 이하인 수입니다');
+  return n;
+}
+
+async function serveHere(dir, o) {
+  const s = await startCurate(dir, { port: Number(o.port) || undefined });
   const quit = () => { forgetSelf(s.stateFile); s.server.close(); process.exit(0); };
+  const idle = setTimeout(quit, minutesOf(o) * 60_000);
+  s.server.on('request', () => idle.refresh());
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
+  console.log(`CURATE ${s.url}`);
 }
+
+// Codex's Linux sandbox ends every process a command started when the command ends: the page would be gone with it.
+function insideSandbox() {
+  let init = '';
+  try { init = fs.readFileSync('/proc/1/cmdline', 'latin1'); } catch { return false; }
+  return /^(codex-linux-sandbox|bwrap)$/.test(path.basename(init.split('\0')[0]));
+}
+
+const ESCALATE = 'Codex 면 승인 요청(sandbox_permissions: "require_escalated")으로 띄우세요';
+
+/**
+ * Starts the page's server as a process of its own, which outlives this one, and resolves to its state once it answers.
+ * detached is setsid() on Linux and macOS and a process without this console on Windows. It works in the temporary
+ * folder: a server started in the project would keep Windows from moving or deleting it.
+ */
+export async function launch(dir, { port, minutes = IDLE_MINUTES } = {}) {
+  const root = folder(dir);
+  const state = path.join(root, STATE);
+  const by = `node "${SELF}" "${root}"`;
+  if (insideSandbox()) throw new Error(`curate: 검토 페이지를 띄우지 않았습니다. 이 샌드박스는 명령이 끝나면 서버도 끕니다. ${ESCALATE}: ${by}`);
+  const args = [SELF, root, '--foreground', '--minutes', String(minutes), ...(port ? ['--port', String(port)] : [])];
+  const child = spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: 'ignore', windowsHide: true });
+  let ended = false;
+  child.once('error', () => { ended = true; });
+  child.once('exit', () => { ended = true; });
+  child.unref();
+  for (const until = Date.now() + 20_000; Date.now() < until && !ended;) {
+    if (await isRunning(state)) return readState(state);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!ended) child.kill();
+  throw new Error(`curate: 검토 페이지가 뜨지 않았습니다. 까닭은 ${by} --foreground 로 봅니다(뜨면 멈춰 있으니 끕니다). ${ESCALATE}`);
+}
+
+const VERDICT_TEXT = { approve: '승인', regenerate: '재생성 요청', pending: '대기', changed: '승인 뒤 파일이 바뀜, 다시 판정받음' };
+
+async function statusMain(dir) {
+  const { stage, scenes } = await statusOf(dir);
+  const approved = scenes.filter((s) => s.verdict === 'approve').length;
+  const none = scenes.every((s) => s.verdict === 'pending');
+  const word = scenes.length && approved === scenes.length ? '모두 승인' : none ? '판정 없음' : '일부';
+  console.log(`STATUS ${stage} ${word} (승인 ${approved} / ${scenes.length})`);
+  for (const s of scenes) console.log(`- ${s.label}: ${VERDICT_TEXT[s.verdict]}${s.note ? ` - ${s.note.replace(/\s+/g, ' ')}` : ''}`);
+}
+
+const MODES = {
+  stop: async (dir) => {
+    const r = await stopServer(path.join(dir, STATE));
+    console.log(`STOP ${r.reason}`);
+    process.exit(['stopped', 'not-running', 'no-state'].includes(r.reason) ? 0 : 1);
+  },
+  record: async (dir, o) => console.log(JSON.stringify(await (o.stage || o.file ? recordFile : recordDecision)(dir, o))),
+  approved: async (dir, o) => {
+    const e = await approvalOf(dir, o);
+    console.log(`APPROVED ${o.stage} ${e.file} (${e.by}, ${e.at})`);
+  },
+  archive: (dir) => console.log(JSON.stringify(archiveRejected(dir))),
+  status: statusMain,
+  'approve-all': async (dir, o) => {
+    if (o.scene || o.take || o.file) throw new Error('curate: --approve-all 은 모든 장면을 승인으로 적습니다. 장면 하나는 --record 로 남기세요');
+    const { stage, scenes } = await approveAll(dir);
+    console.log(`승인을 ${DECISIONS} 의 ${stage} 에 적었습니다: ${scenes.map((s) => `${s.label} ${s.file}`).join(', ')}`);
+  },
+};
 
 async function main() {
   const o = parseArgs(process.argv.slice(2));
-  const dir = path.resolve(o.dir || process.cwd());
-  if (o.mode === 'stop') {
-    const r = await stopServer(path.join(dir, STATE));
-    console.log(`STOP ${r.reason}`);
-    return process.exit(['stopped', 'not-running', 'no-state'].includes(r.reason) ? 0 : 1);
-  }
-  if (o.mode === 'record') return console.log(JSON.stringify(await (o.stage || o.file ? recordFile : recordDecision)(dir, o)));
-  if (o.mode === 'approved') {
-    const e = await approvalOf(dir, o);
-    return console.log(`APPROVED ${o.stage} ${e.file} (${e.by}, ${e.at})`);
-  }
-  if (o.mode === 'archive') return console.log(JSON.stringify(archiveRejected(dir)));
-  return serveMain(dir, o);
+  return (MODES[o.mode] ?? serveMain)(path.resolve(o.dir || process.cwd()), o);
 }
 
 // Node resolves links for import.meta.url but not for process.argv[1], so both go through realpath:
@@ -714,7 +845,7 @@ async function main() {
 const invokedDirectly = () => {
   // a path realpath cannot read is compared as given (resolve): answering false made the command exit 0 doing nothing.
   const ranAs = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
-  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(SELF);
 };
 if (invokedDirectly()) {
   main().catch((e) => { console.error(String(e?.message || e)); process.exit(1); });

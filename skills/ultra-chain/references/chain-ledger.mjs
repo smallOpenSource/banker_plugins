@@ -3,7 +3,7 @@
 // run.json (when, where and from which commit the run started) and events.jsonl (one JSON line per stage
 // event). The time of every event is taken here, never written by the model. Pure Node, no dependencies.
 //
-//   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--exclude]
+//   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--exclude]
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
 //                               [--summary <text>] [--reason <text>]
 //   node chain-ledger.mjs boxes <run> --file <boxes.mjs report> [--stage <id>] [--round <n>]
@@ -311,10 +311,29 @@ function checkGate(dir, event, meta) {
 }
 
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
+// A halted run goes on only when the user says so, and a stage not begun yet needs its `started` first.
 function nextStep(dir) {
   const { events } = readEvents(dir);
-  const { current } = summarize(events);
-  return current ? openLine(dir, current, events) : "모든 단계가 끝남. 최종 보고";
+  const { current, overall, stages } = summarize(events);
+  if (!current) return "모든 단계가 끝남. 최종 보고";
+  const line = openLine(dir, current, events);
+  if (overall !== "running") return `멈춘 실행: 보고서를 만들고 최종 보고. 사용자가 이어 하라고 했을 때만 ${line}`;
+  return stages.find((s) => s.id === current).status === "started" ? line : `${line}. 먼저 ${current} 의 started 를 기록`;
+}
+
+// The way back into the chain, to put as it is at the end of an inner skill's args: after ralplan's long text one run
+// forgot the chain, called ralph with no build stage open, and asked the user in spite of --auto.
+const INNER_SKILLS = ["research", "interview", "plan", "build", "qa"];
+const slashed = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+export function handoffLine(dir, meta, id) {
+  if (!INNER_SKILLS.includes(id)) return null;
+  const ledger = `node "${slashed(fileURLToPath(import.meta.url))}"`;
+  const run = `"${slashed(resolve(dir))}"`;
+  const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
+  return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 next 를 이어서 한다.`,
+    ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
+    ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, 보고서를 만들어 최종 보고를 낸다.`] : []),
+  ].join(" ");
 }
 
 // The first line of the final report. Anything but a finished chain starts with STOPPED and names the stages.
@@ -483,7 +502,7 @@ function ignoreState(root, dir, baseDir, exclude) {
 // Folders the stages write into, made up front so a shell redirect into them never fails.
 export const RUN_FOLDERS = ["mock/expected", "actual", "visual", "qa", "boxes"];
 
-// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, exclude, now, rand.
+// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, auto, exclude, now, rand.
 export function initRun(opts) {
   const o = { cwd: process.cwd(), runtime: null, exclude: false, now: new Date(), rand: randomBytes(2).toString("hex"), ...opts };
   if (!o.base) throw new UsageError("--base 가 필요합니다");
@@ -496,7 +515,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, ...agents, ...info };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, auto: Boolean(o.auto), ...agents, ...info };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -746,6 +765,7 @@ export function gatesToTests(text, round, dir, gateDir) {
 // ── command line ─────────────────────────────────────────────────────────────
 
 const FLAGS = new Set(["--base", "--runtime", "--agents", "--stage", "--status", "--file", "--round", "--summary", "--reason", "--unverified", "--why"]);
+const SWITCHES = new Set(["--exclude", "--auto"]);
 
 export function parseArgs(argv) {
   const o = { _: [] };
@@ -753,7 +773,7 @@ export function parseArgs(argv) {
     const a = argv[i];
     const eq = a.indexOf("=");
     const key = a.startsWith("--") && eq > 0 ? a.slice(0, eq) : a;
-    if (key === "--exclude") o.exclude = true;
+    if (SWITCHES.has(a)) o[a.slice(2)] = true;
     else if (FLAGS.has(key)) {
       const value = eq > 0 && a.startsWith("--") ? a.slice(eq + 1) : argv[++i];
       if (value === undefined) throw new UsageError(`${key} 에 값이 없습니다`);
@@ -839,11 +859,12 @@ export function orderLine(e) {
 const record = (dir, raw) => {
   const e = appendEvent(dir, raw);
   const order = orderLine(e);
-  return { ...e, progress: progressLine(e), ...(order ? { order } : {}), next: nextStep(dir) };
+  const handoff = e.status === "started" ? handoffLine(dir, readRun(dir), e.stage) : null;
+  return { ...e, progress: progressLine(e), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}) };
 };
 
 const COMMANDS = {
-  init: (o) => initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, exclude: Boolean(o.exclude) }),
+  init: (o) => initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, exclude: Boolean(o.exclude) }),
   event: (o) => record(runDir(o), eventFrom(o)),
   boxes: (o) => {
     const dir = runDir(o);
@@ -873,14 +894,17 @@ const COMMANDS = {
     const artifacts = [{ label: `로컬 게이트 r${round}`, path: `qa/local-r${round}.md` }];
     return record(dir, { stage: o.stage ?? "qa", status: "note", round, summary, tests, artifacts });
   },
-  // show is the first command of a resume, so it also re-makes the stage folders an older run may lack.
+  // show is the first command of a resume and after an inner skill's end, so it says what comes next. It also re-makes the stage folders an older run may lack.
   show: (o) => {
     const dir = runDir(o);
-    const { id, agents = null, agentsSource = null } = readRun(dir);
+    const meta = readRun(dir);
+    const { id, agents = null, agentsSource = null, auto = false } = meta;
     for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
     const { events, bad } = readEvents(dir);
     const sum = summarize(events);
-    return { id, dir, agents, agentsSource, headline: headline(sum), ...sum, bad };
+    const open = sum.overall === "running" && sum.stages.some((s) => s.id === sum.current && s.status === "started");
+    const handoff = open ? handoffLine(dir, meta, sum.current) : null;
+    return { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad };
   },
 };
 

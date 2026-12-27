@@ -146,7 +146,7 @@ export function deckData(parsed, mode = 'review') {
 export function syllables(text) {
   return (String(text).match(/[\uAC00-\uD7A3A-Za-z0-9]/g) || []).length;
 }
-const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+export const mmss = (sec) => `${Math.floor(Math.round(sec) / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}`;
 
 export function timeBudget(parsed, spm = SYLLABLES_PER_MIN) {
   const rows = parsed.sections.map((s) => {

@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { PALETTE } from "./wp-model.mjs";
+import { GRID } from "./wp-values.mjs";
 
 const BUNDLE = join(dirname(fileURLToPath(import.meta.url)), "..", "vendor", "pptxgen.bundle.js");
 export const LATIN = "Noto Sans";
@@ -121,7 +122,7 @@ const DRAW = {
     const opts = {
       x: BODY.x, y: BODY.y, w: BODY.w, h: BODY.h - 0.5, chartColors: colors, showLegend: c.series.length > 1 || c.kind === "pie",
       legendPos: "b", legendFontSize: 12, catAxisLabelFontSize: 12, valAxisLabelFontSize: 12, barDir: "col", barGapWidthPct: 60,
-      valAxisTitle: c.unit || undefined, showValAxisTitle: !!c.unit, lineSize: 2, lineDataSymbolSize: 7,
+      valAxisTitle: c.unit || undefined, showValAxisTitle: !!c.unit, lineSize: 2, lineDataSymbolSize: 7, valGridLine: { color: GRID, size: 0.75, style: "solid" },
       showPercent: c.kind === "pie", showValue: !!c.values, dataLabelColor: c.kind === "pie" ? "FFFFFF" : model.theme.dark,
       dataLabelFontSize: c.values?.pt ?? 12, dataLabelFormatCode: c.values?.format,
     };

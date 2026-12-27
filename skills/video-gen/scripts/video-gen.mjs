@@ -14,6 +14,7 @@
  * - Image paths in the scene file are local files, relative to its folder.
  * - render prints progress on stderr about once a second, then `WROTE <path>`, `OK ...` and what the last answer must
  *   say on stdout.
+ * - still on a kinetic scene also says that the last character is in the accent color by design.
  * - Outputs are written through a random temporary name; a hard link (or an exclusive copy) puts it in place, so
  *   an existing file is never replaced without --force.
  *
@@ -26,7 +27,8 @@ import { fileURLToPath } from "node:url";
 import { catalogText } from "./vg-catalog.mjs";
 import { deckToScenes } from "./vg-deck.mjs";
 import { readScenes, sceneBase } from "./vg-model.mjs";
-import { layoutWarnings, probeImages, renderMp4, renderStill } from "./vg-render.mjs";
+import { layoutWarnings, probeImages, renderMp4, renderStill, sceneAt } from "./vg-render.mjs";
+import { graphemes } from "./vg-scenes.mjs";
 
 // Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
 // without a word when the path holds a character outside ASCII (the account's name, say).
@@ -170,6 +172,12 @@ async function cmdRender(args) {
   return 0;
 }
 
+// A session took the accent color of the last character for a character that was still coming in.
+function accentNote(s) {
+  if (s.type !== "kinetic") return "";
+  return `강조색: kinetic 은 마지막 글자 "${graphemes(s.lines[s.lines.length - 1]).pop()}" 를 늘 강조색으로 그림. 아직 들어오는 중이라는 뜻이 아님. 움직이는 중인지는 시각이 다른 still 둘을 견줘서만 말함\n`;
+}
+
 /** A still is a video frame: --at is snapped to the frame grid, and a time past the video is an error. */
 async function cmdStill(args) {
   const dest = target(args, ".png");
@@ -179,7 +187,7 @@ async function cmdStill(args) {
   if (!model) return 1;
   if (at >= model.duration) throw new Usage(`--at 은 영상 길이(${model.duration}초)보다 짧아야 함`);
   const frame = Math.min(model.frames - 1, Math.round(at * model.fps));
-  process.stdout.write(`WROTE ${writeOut(dest, await renderStill(model, frame / model.fps), args.force)}\nFRAME ${frame} (${(frame / model.fps).toFixed(3)}초)\n`);
+  process.stdout.write(`WROTE ${writeOut(dest, await renderStill(model, frame / model.fps), args.force)}\nFRAME ${frame} (${(frame / model.fps).toFixed(3)}초)\n${accentNote(sceneAt(model, frame / model.fps).s)}`);
   return 0;
 }
 

@@ -1,7 +1,7 @@
 // wp-svg.mjs: bar, line and pie charts as inline SVG for the HTML deck (no library). Values come from wp-model.mjs
 // as finite numbers; text is escaped; colours are 6-digit hex.
 import { PALETTE } from "./wp-model.mjs";
-import { niceAxis, valueText } from "./wp-values.mjs";
+import { GRID, niceAxis, valueText } from "./wp-values.mjs";
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const f = (n) => Math.round(n * 10) / 10;
@@ -34,7 +34,7 @@ function axes(c, box) {
   const axis = niceAxis(c.series.flatMap((s) => s.values));
   const [lo, hi] = axis;
   const y = (v) => box.y + box.h - ((v - lo) / (hi - lo)) * box.h;
-  const grid = tickLabels(axis).map((t) => `<line x1="${box.x}" x2="${box.x + box.w}" y1="${f(y(t.v))}" y2="${f(y(t.v))}" stroke="#D5D8DC"/>`
+  const grid = tickLabels(axis).map((t) => `<line x1="${box.x}" x2="${box.x + box.w}" y1="${f(y(t.v))}" y2="${f(y(t.v))}" stroke="#${GRID}"/>`
     + `<text x="${box.x - 10}" y="${f(y(t.v)) + 5}" font-size="14" text-anchor="end">${esc(t.text)}</text>`).join("");
   const unit = c.unit ? `<text x="${box.x}" y="16" font-size="14">${esc(c.unit)}</text>` : "";
   return { y, svg: grid + unit };

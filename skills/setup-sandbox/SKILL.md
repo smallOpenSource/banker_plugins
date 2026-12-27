@@ -143,6 +143,49 @@ Claude Code 의 Bash 도구 샌드박스는 `$CLAUDE_CONFIG_DIR/settings.json`(�
   }
 }
 ```
+이 블록으로 쓴다. `sandbox` 의 두 키만 합치고 다른 설정은 그대로 둔다. 이미 있는 `failIfUnavailable` 은 바꾸지 않는다. 네이티브 Windows 에서는 돌리지 않고 WSL2 안에서 돌린다.
+```bash
+S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; case "$S" in /*) ;; *) S="$PWD/$S" ;; esac
+(cd ~ && python3 - "$S" <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
+import json, os, shutil, sys, tempfile
+
+def end(line, code=0):   # 셸의 로캘이 C 여도 한글을 낸다
+    sys.stdout.buffer.write(("답에 그대로 옮길 줄: " + line + "\n").encode("utf-8", "surrogateescape"))
+    sys.exit(code)
+
+path = os.path.realpath(sys.argv[1])   # 링크면 가리키는 파일에 씀
+try:
+    data = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    box = data.setdefault("sandbox", {}) if isinstance(data, dict) else None
+    if not isinstance(box, dict):
+        end("Claude Code sandbox 설정을 쓰지 않음: " + path + " 이나 그 안의 sandbox 가 객체가 아님", 1)
+    before = dict(box)
+    box["enabled"] = True
+    box.setdefault("failIfUnavailable", False)
+    if box != before:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".settings-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            if os.path.exists(path):
+                shutil.copymode(path, tmp)
+            os.replace(tmp, path)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+except (OSError, ValueError) as e:
+    end("Claude Code sandbox 설정을 쓰지 못함: " + path + " (" + str(e) + ")", 1)
+state = "이미 켜져 있어 바꾸지 않음" if box == before else "켬"
+end("Claude Code sandbox 설정: " + state + ". 파일: " + path + " (enabled=true, failIfUnavailable=" + json.dumps(box["failIfUnavailable"]) + "). 실제로 격리되는지는 이 블록이 확인하지 않음")
+EOF
+)
+```
+- 보고에는 이 블록이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 그대로 옮긴다. 설정 파일은 거기 찍힌 절대 경로로만 적는다.
+- `python3` 이 없으면 파일 도구로 같은 경로의 두 키만 고치고, 고친 절대 경로를 적는다.
 - `enabled`/`failIfUnavailable` 은 확인된 키다. `sandbox` 객체는 이 외에도 `network`·`excludedCommands`·
   `autoAllowBashIfSandboxed` 등 하위 키를 가진다 - **정확한 스키마·기본값은 반드시 현재 Claude Code
   settings 문서(`code.claude.com/docs`)로 확인**한 뒤 적용한다(버전에 따라 키가 바뀔 수 있어 추정 금지).
@@ -191,31 +234,53 @@ EOF
 ```
 
 ## 검증 (보고 의무)
+이 블록은 고치거나 나누지 않고 그대로 돌린다. 명령마다 종료 코드를 내고, 끝줄이 실패한 것을 모은다.
 ```bash
-bwrap --version 2>/dev/null || echo "bwrap 없음"
-command -v socat >/dev/null && echo "socat OK" || echo "socat 없음(Claude sandbox 네트워크 프록시 실패 가능)"
-# 존재만이 아니라 실제 userns 동작까지 확인
-bwrap --unshare-user --ro-bind / / true && echo "✓ bwrap userns 동작" || echo "✗ 실패 - sysctl 재확인"
-cargo --version 2>/dev/null || echo "cargo 없음"
-rustc --version 2>/dev/null || echo "rustc 없음"
-git config --global --get-all safe.directory
+F=""; N=""; run() { L="$1"; shift; "$@" 2>&1; R=$?; echo "종료 $R: $L"; [ "$R" = 0 ] || F="$F [$L: 종료 $R]"; }
+case "$(uname -s)" in
+  Linux)
+    run "bwrap --version" bwrap --version
+    run "socat 있음(없으면 Claude sandbox 의 네트워크 프록시가 실패할 수 있음)" command -v socat
+    run "bwrap userns 실제 동작(실패면 sysctl 재확인)" bwrap --unshare-user --ro-bind / / true ;;
+  Darwin)
+    N="Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음. "
+    run "sandbox-exec 있음" command -v sandbox-exec ;;
+  MINGW*|MSYS*) N="Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. " ;;
+esac
+run "cargo --version" cargo --version
+run "rustc --version" rustc --version
+run "git safe.directory" git config --global --get-all safe.directory
 
-grep -n 'sandbox_mode\|network_access' "${CODEX_HOME:-$HOME/.codex}/config.toml"
-PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
-(cd ~ && "$PY" -c "import os, tomllib; from pathlib import Path; p = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'config.toml'; tomllib.loads(p.read_text(encoding='utf-8')); print('✓ TOML 유효:', p)")
-timeout 30 codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러너로 실제 실행 확인
+if command -v codex >/dev/null; then
+  C="${CODEX_HOME:-$HOME/.codex}/config.toml"
+  run "config.toml 의 sandbox 설정: $C" grep -nE 'sandbox_mode|network_access' "$C"
+  PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
+  toml() { (cd ~ && "$PY" -c "import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))" "$C"); }
+  run "TOML 유효" toml
+  limit() { if command -v timeout >/dev/null; then timeout 30 "$@"; else "$@"; fi; }   # macOS 에는 timeout 이 없음
+  run "codex sandbox -- echo sandbox-ok" limit codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러너로 실제 실행 확인
+fi
 
-S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; (cd ~ && python3 -m json.tool "$S") >/dev/null && echo "settings.json 유효: $S"
-# Claude Code sandbox 설정은 settings.json 로 확인(위 json.tool). 실제 동작은 세션에서 Bash 도구 실행으로 관찰
+S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+show() { (cd ~ && python3 -c "import json, sys; print('sandbox =', json.load(open(sys.argv[1], encoding='utf-8-sig')).get('sandbox'))" "$S"); }
+run "settings.json 의 sandbox 설정: $S" show   # 실제 동작은 세션에서 Bash 도구 실행으로 관찰
+echo "답에 그대로 옮길 줄: ${N}확인에서 실패한 명령:${F:- 없음}. 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음"
 ```
-Windows 의 cargo, rustc 는 이 블록으로 본다:
+Windows PowerShell 에서는 이 블록을 고치거나 나누지 않고 그대로 돌린다:
 ```powershell
 & {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
-  $keep = $env:Path; Push-Location $HOME
+  $keep = $env:Path; $bad = @(); $run = @('cargo --version', 'rustc --version')
+  if (Get-Command codex -ErrorAction SilentlyContinue) { $run += 'codex sandbox -- cmd /c echo sandbox-ok' }
+  Push-Location $HOME
   try {
     $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'cargo --version', 'rustc --version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+    foreach ($c in $run) {
+      $o = @(cmd /c "$c 2>&1"); $r = "종료 $LASTEXITCODE, $($o[0])"; "새 터미널에서 ${c}: $r"
+      if ($LASTEXITCODE -ne 0) { $bad += "[${c}: $r]" }
+    }
   } finally { $env:Path = $keep; Pop-Location }
+  if (-not $bad) { $bad = @('없음') }
+  "답에 그대로 옮길 줄: Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. 새 터미널 확인에서 실패한 명령: $($bad -join ' '). 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음"
 }
 ```
 
@@ -225,7 +290,7 @@ Windows 의 cargo, rustc 는 이 블록으로 본다:
 
 되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):
 - 되는 것에는 이 세션에서 실행해 확인한 것만 그 명령과 출력에 나온 판을 함께 적는다. 실행하지 않은 것은 "미확인" 으로 적는다.
-- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 오류와 함께 적는다.
+- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 적는다. 검증 블록(bash, PowerShell) 끝의 `답에 그대로 옮길 줄:` 뒤의 글도 그대로 옮긴다.
 - Windows 에서 "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 판이 나온 것에만 적는다.
 
 ## 함정
