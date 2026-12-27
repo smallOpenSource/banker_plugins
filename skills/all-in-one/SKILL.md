@@ -40,6 +40,12 @@ or ralph-qa tells you to report or to stop, do not end the turn with that text:
 go on to the next step above. End the turn only to wait for the user's answer
 or for an agent still running, or with the final report.
 
+**Set no timer to wait for an agent**, in any stage (ralplan's and ralph's
+reviewers and ralph-qa's seats included). Claude Code calls you back when an
+agent ends; on Codex use `wait_agent`. A wakeup (`ScheduleWakeup`) or a
+recurring job (`CronCreate`) rings after the final report, and the answer to it
+covers the report.
+
 **This session's own edit is not Stage 2.** Product files (tests included) change
 only inside `ralph` and inside ralph-qa's fix loop. If you changed one before
 `ralph` was invoked, Stage 2 was skipped, however small the change: end with
@@ -401,6 +407,11 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 <ralph-qa's verdict line, 판정: ...>
 반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
 ```
+
+If this run set a timer all the same, cancel it before the report
+(`ScheduleWakeup` with `stop: true`, `CronDelete`). If one still calls you after
+the report, do not check or sum up anything: send the whole text of the final
+report again, word for word.
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
