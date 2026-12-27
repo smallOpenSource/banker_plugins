@@ -40,6 +40,15 @@ or ralph-qa tells you to report or to stop, do not end the turn with that text:
 go on to the next step above. End the turn only to wait for the user's answer
 or for an agent still running, or with the final report.
 
+A long inner skill makes you forget this, so its args carry the way back. End the
+args of each call with its line, as it is:
+
+```text
+ralplan: 계획이 승인되면 턴을 끝내지 말고 같은 턴에서 all-in-one 의 3번(기준선 기록)과 4번(`ralph`)으로 간다. 기준선을 기록하기 전에는(대상이 git 저장소가 아니라고 확인했으면 예외) `ralph` 를 부르지 않는다. `--checkpoint` 면 먼저 계획의 승인을 묻는다. 사용자에게 보이는 글은 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말).
+ralph: 구현이 끝나면 턴을 끝내지 말고 같은 턴에서 all-in-one 의 5번(`ralph-qa`)으로 간다. 사용자에게 보이는 글은 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말).
+ralph-qa: 판정이 나오면 그 보고로 턴을 끝내지 말고 같은 턴에서 all-in-one 의 6번(최종 보고)으로 간다. 사용자에게 보이는 글은 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말).
+```
+
 **Set no timer to wait for an agent**, in any stage (ralplan's and ralph's
 reviewers and ralph-qa's seats included). Claude Code calls you back when an
 agent ends; on Codex use `wait_agent`. A wakeup (`ScheduleWakeup`) or a
@@ -183,13 +192,24 @@ Everything before the flags / after them that isn't a recognized flag is the
 
 Invoke `Skill(oh-my-claudecode:ralplan)` with args `--deliberate <task description>`
 (omit `--deliberate` if `--short` was passed). Do **not** pass `--interactive` —
-all-in-one supplies its own checkpoint via `--checkpoint`. After the task, put
-this text in the args as it is (OMX's `$ralplan` too; `codex-plan.md` has it).
-Never tell a reviewer which verdict you want:
+all-in-one supplies its own checkpoint via `--checkpoint`.
+
+First copy the review rules into the plan folder, so that nobody retypes them.
+`<R>` is the absolute path of the copy, `<repo>/.omc/plans/rules-for-review.md`
+(Codex `<repo>/.omx/plans/rules-for-review.md`):
+
+```bash
+node -e "const f=require('fs'),p=require('path'),[,a,b]=process.argv;f.mkdirSync(p.dirname(b),{recursive:true});f.copyFileSync(a,b)" "<RQ>/rules-for-review.md" "<R>"
+```
+
+After the task, put this text in the args as it is, with the real path for `<R>`
+(OMX's `$ralplan` too; `codex-plan.md` has it), then the `ralplan` line of
+"Start here":
 
 ```text
-검토자에게(회차마다 Architect 와 Critic 의 지시에 글자 그대로 넣음): blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다. (2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것(이 계획대로 구현했을 때로 본다). 입력이나 자리와 그때의 결과를 적는다. (3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획. 그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다. 요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다. blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다. 앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다).
-계획을 쓰고 고치는 쪽: 요청에 없는 동작이나 경계를 계획에 더하지 않는다. blocker 만, 어긴 문장이 요구하는 데까지만 고친다. 문장이 정하지 않은 것은 가장 단순한 해석을 고르고 가정에 적는다. 앞서 더한 것이 blocker 가 됐으면 맞추기보다 빼는 것을 먼저 본다. 요청에 없는 동작을 담은 참고는 합치지 않는다.
+검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): 먼저 <R> 를 끝까지 읽고 그 파일의 `검토자` 절로 판정하라. 읽지 못하면 판정하지 말고 읽지 못했다고만 답하라.
+그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.
+계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다.
 ```
 
 ralplan runs the Planner → Architect → Critic consensus loop and, on Critic
@@ -294,7 +314,7 @@ if passed). Hand ralph the **plan file path from Stage 1** as the task
 definition and tell it the plan is already Planner/Architect/Critic-validated —
 its job is to turn the plan's stages into PRD stories and implement + verify
 them, not to re-plan. (This mirrors how autopilot consumes a ralplan plan and
-skips its own planning phase.)
+skips its own planning phase.) End the args with the `ralph` line of "Start here".
 
 ralph runs its full loop on its own: feedback baseline (`omc ralph verify
 --write-baseline`) → PRD refinement → implement per story → verify acceptance
@@ -361,7 +381,8 @@ Precondition: Stage 2's ralph has completed and self-cancelled.
 Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 `$banker-ralph-qa`, plugin `$banker:ralph-qa`) with
 `--gates=<the --qa goals> --lens=both`, plus any `--codex`, `--gemini` or
-`--opencode` all-in-one was given. Hand it:
+`--opencode` all-in-one was given, and the `ralph-qa` line of "Start here" at
+the end. Hand it:
 
 - **What to judge:** the change since `HEAD` as Stage 2 began (commits ralph
   made count as part of it), the plan path from Stage 1, and the plan's
