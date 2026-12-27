@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  EXPECTED_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
+  EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, initRun, main, markUnverified, observedOf,
   progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
@@ -863,4 +863,56 @@ test("a run whose mock ended without the hashes is not compared, and an event ca
   assert.equal(toVisual(dir).expectedChanged, undefined);
   assert.deepEqual(items(dir), []);
   assert.throws(() => say(dir, "mock", "done", { expected: {} }), UsageError);
+});
+
+// ── mock pages after the mock's approval ─────────────────────────────────────
+
+const page = (dir, name, body) => writeFileSync(join(dir, "mock", name), body);
+function approvedPages() {
+  const dir = runUpTo("mock");
+  page(dir, "cli-due.html", "(저장됨)");
+  return { dir, approved: say(dir, "mock", "done") };
+}
+const mockEntry = (ref, why = "명령 이름을 잘못 적음") => ({ checklist: [{ item: MOCK_ITEM, why, ref }] });
+const visualEnd = (dir, extra = {}) => say(dir, "visual", "done", { visual: [{ name: "due", verdict: "unverified" }], ...extra });
+
+test("the mock's end keeps each page's sha256; a page changed, removed or added since stops the visual end until it is explained", () => {
+  const { dir, approved } = approvedPages();
+  assert.deepEqual(approved.mocks, { "mock/cli-due.html": sha("(저장됨)"), "mock/index.html": sha("x\n") });
+  page(dir, "cli-due.html", "");
+  assert.throws(() => toVisual(dir), (e) => e instanceof UsageError && /mock\/cli-due\.html\(바뀜\)\. .*되돌리고.*"item": "승인 뒤 목업 고침".*mock 의 done 을 먼저/.test(e.message));
+  assert.throws(() => visualEnd(dir, mockEntry("mock/index.html")), /cli-due/, "a reason for another page does not count");
+  assert.throws(() => visualEnd(dir, mockEntry("mock/cli-due.html", " ")), /cli-due/, "an empty reason does not count");
+  rmSync(join(dir, "mock", "index.html"));
+  page(dir, "new.html", "n");
+  say(dir, "visual", "note", mockEntry("mock/cli-due.html"));
+  assert.throws(() => visualEnd(dir), /목업: mock\/index\.html\(지워짐\), mock\/new\.html\(더해짐\)\. /);
+  put(dir, "mock/index.html");
+  rmSync(join(dir, "mock", "new.html"));
+  assert.deepEqual(visualEnd(dir).mocksChanged, [{ path: "mock/cli-due.html", how: "바뀜" }]);
+  assert.deepEqual(items(dir), [{ item: MOCK_ITEM, ref: "mock/cli-due.html", why: "mock/cli-due.html 바뀜. 고친 까닭: 명령 이름을 잘못 적음" }]);
+});
+
+test("a page put back, one explained in the end itself and one approved again all let the visual stage end", () => {
+  const { dir } = approvedPages();
+  page(dir, "cli-due.html", "");
+  assert.throws(() => toVisual(dir), UsageError);
+  page(dir, "cli-due.html", "(저장됨)");
+  assert.deepEqual(visualEnd(dir).mocksChanged, []);
+  page(dir, "cli-due.html", "");
+  assert.equal(visualEnd(dir, mockEntry("mock\\cli-due.html")).mocksChanged.length, 1);
+  say(dir, "mock", "done");
+  assert.deepEqual(visualEnd(dir).mocksChanged, []);
+  assert.deepEqual(items(dir), []);
+});
+
+test("a run whose mock ended before the pages were hashed still ends, and still compares its expected files", () => {
+  const { dir } = approvedPages();
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map(({ mocks, ...e }) => `${JSON.stringify(e)}\n`).join(""));
+  page(dir, "cli-due.html", "");
+  const end = toVisual(dir);
+  assert.deepEqual([end.mocksChanged, end.expectedChanged], [undefined, []]);
+  assert.deepEqual(items(dir), []);
+  assert.throws(() => say(dir, "mock", "done", { mocks: {} }), UsageError);
 });
