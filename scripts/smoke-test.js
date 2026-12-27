@@ -2104,6 +2104,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       new RegExp(`^# ${s}[^\\n]*\\n\\n\\*\\*답의 언어:\\*\\* 사용자에게 하는 답은 한글로 쓴다[^\\n]*명령만 받았을 때도 한글[^\\n]*${kept}의 언어를 바꾸라는 뜻이 아니다[^]*^${step}[^]*^\\*\\*마지막 답은 한글로 쓴다\\(사용자가 다른 언어로 말했으면 그 언어\\)`, 'm')]),
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
+    // the rule alone still gave an English report, and the backup went into the project as .cleansing-backup/
+    ['skills/cleansing-memory/SKILL.md', /^- \*\*백업 자리\*\*: `~\/\.claude\/cleansing-memory-backup\/[^\n]*`~\/\.codex\/cleansing-memory-backup\/[^\n]*메모리 폴더와 프로젝트 안에는 두지 않는다[^]*^### 6\. [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n메모리 정리: <완료 [^]*^- 백업: <실제 절대 경로/m],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
