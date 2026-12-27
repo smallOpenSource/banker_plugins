@@ -7,7 +7,7 @@ self-verifies the output markup. See SKILL.md for the full design and the
 `docs/lineage-change-request.html` spec for the classification rules.
 
 Runtime-agnostic: works from any transcript via --session / --from-transcript.
-Auto-discovery assumes Claude Code's ~/.claude/projects/<encoded-cwd>/ layout.
+Auto-discovery assumes Claude Code's ~/.claude/projects/<encoded-cwd>/ layout ($CLAUDE_CONFIG_DIR in place of ~/.claude).
 """
 
 import argparse
@@ -914,6 +914,22 @@ def encode_cwd(cwd) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
+def claude_project_dir():
+    """Where Claude Code keeps this folder's sessions. With CLAUDE_CONFIG_DIR set it is in that folder only: a record
+    left in ~/.claude is an older one, so it is not taken in its place."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or str(pathlib.Path.home() / ".claude")
+    return pathlib.Path(home) / "projects" / encode_cwd(pathlib.Path.cwd())
+
+
+def _tell_config_dir():
+    """After a miss: which folder was looked in, when CLAUDE_CONFIG_DIR chose it."""
+    if os.environ.get("CLAUDE_CONFIG_DIR") and not _codex_thread():
+        print(
+            f"[lineage] CLAUDE_CONFIG_DIR is set, so only this folder was looked in: {claude_project_dir()}",
+            file=sys.stderr,
+        )
+
+
 def codex_sessions_dir():
     """Where Codex keeps its session records (rollouts): <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl."""
     home = os.environ.get("CODEX_HOME") or str(pathlib.Path.home() / ".codex")
@@ -997,9 +1013,7 @@ def auto_discover_jsonl():
     if tid:  # inside Codex: this session or nothing, never a Claude Code one
         found = _codex_rollouts(f"rollout-*-{tid}.jsonl")
         return found[-1] if found else None
-    projdir = (
-        pathlib.Path.home() / ".claude" / "projects" / encode_cwd(pathlib.Path.cwd())
-    )
+    projdir = claude_project_dir()
     if not projdir.exists():
         return None
     try:
@@ -1016,9 +1030,7 @@ def project_jsonl_files():
     if _codex_thread():
         here = str(pathlib.Path.cwd())
         return [p for p in _codex_rollouts("rollout-*.jsonl") if _codex_cwd(p) == here]
-    projdir = (
-        pathlib.Path.home() / ".claude" / "projects" / encode_cwd(pathlib.Path.cwd())
-    )
+    projdir = claude_project_dir()
     if not projdir.exists():
         return []
     try:
@@ -3624,6 +3636,7 @@ def _read_all_sessions(args):
         print(
             "[lineage] --all-sessions: no jsonl found in project dir", file=sys.stderr
         )
+        _tell_config_dir()
         return 2, [], "session", None
     starts = {p: session_start(p) for p in files}
     turns = []
@@ -3677,6 +3690,7 @@ def _read_discovered(args):
             "\n(non-ASCII cwd may not auto-encode — use --session)",
             file=sys.stderr,
         )
+        _tell_config_dir()
         return 2, [], "session", None
     turns = _load_turns_from(f, args.unsafe_schema, f.stem, None)
     print(f"[lineage] auto-discovered session: {f.name}", file=sys.stderr)

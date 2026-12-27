@@ -90,7 +90,7 @@ const uiStandIn = (open, seen, scrollAnswers) => ({
 // another plugin's pane rises only with `focus`. `files` holds what `$.fs.read` finds: a path it
 // does not hold rejects, as a missing file does. A read of a path in `held` waits for `release`.
 // `tools` names the tools the model has besides the ones a plugin registers.
-function engine({ files = new Map(), held = new Set(), tools = ['Bash', 'Read', 'Write'], kinds = new Map() } = {}) {
+function engine({ files = new Map(), held = new Set(), tools = ['Bash', 'Read', 'Write'], kinds = new Map(), env } = {}) {
   const listed = new Set(tools);
   const waiting = new Map();
   const hooks = [];
@@ -105,7 +105,7 @@ function engine({ files = new Map(), held = new Set(), tools = ['Bash', 'Read', 
     return { catch: (handler) => { reg.caught = handler; } };
   };
   const open = new Map();
-  const seen = { registered: [], opened: [], closed: [], invalidated: 0, logs: [], reads: [], stats: [], tools: [], scrolls: [], waits: [] };
+  const seen = { registered: [], opened: [], closed: [], invalidated: 0, logs: [], reads: [], stats: [], tools: [], scrolls: [], waits: [], envs: [] };
   // The engine's timers: a callback runs once the test settles them, as after a wait.
   const timers = [];
   // What a move answers, one per call; past the end, a move that went through.
@@ -116,6 +116,7 @@ function engine({ files = new Map(), held = new Set(), tools = ['Bash', 'Read', 
     session: { version: async () => ({ version: '2.1.296', base: '2.1.296' }) },
     clock: { after: (ms, fn) => { seen.waits.push(ms); timers.push(fn); return { cancel: () => {} }; } },
     fs: fsStandIn(files, held, waiting, seen, kinds),
+    ...(env ? { env: { get: async (name) => { seen.envs.push(name); return env[name]; } } } : {}), // an older engine has none
     ui: uiStandIn(open, seen, scrollAnswers),
   };
   register(on);
@@ -1019,6 +1020,21 @@ test('a plan file the session writes shows above the steps as a tree, its sectio
   assert.match(textOf(about(tree)), /^계획 파일: \.omc\/plans\/deploy\.md\. 단계 3개\.$/);
   button(tree, '▾').props.onPress({});
   assert.deepEqual(labels(await eng.draw()).slice(0, 3), ['▸', '계획: 배포 계획', '▸'], 'the plan\'s arrow folds the whole plan');
+});
+
+test('a plan in the plans folder of CLAUDE_CONFIG_DIR shows; without the variable, or an engine that cannot read it, it is a plain file', async () => {
+  const [plan, review] = ['/srv/설정 폴더/plans/slug.md', '/srv/설정 폴더/plans/slug-review.md'];
+  const files = new Map([[plan, '# 옮긴 계획\n\n- [ ] 하나\n'], [review, '# 검토\n\n- [ ] 둘\n'], ['/w/docs/a.md', '# 글\n']]);
+  const titles = async (env) => {
+    const eng = engine({ files, env });
+    await eng.raise('turn.start', { turnId: 't1', text: '계획해 줘' });
+    for (const path of ['/w/docs/a.md', plan, review]) await eng.tool({ tool: 'Write', file_path: path, toolUseId: path });
+    return { shown: labels(await eng.draw()).filter((l) => l.startsWith('계획: ')), envs: eng.seen.envs };
+  };
+  assert.deepEqual(await titles({ CLAUDE_CONFIG_DIR: '/srv/설정 폴더/' }), { shown: ['계획: 옮긴 계획'], envs: ['CLAUDE_CONFIG_DIR'] }, 'its review round does not push it out, and it is read once');
+  assert.deepEqual((await titles({ CLAUDE_CONFIG_DIR: '' })).shown, []);
+  assert.deepEqual((await titles({})).shown, []);
+  assert.deepEqual((await titles(undefined)).shown, []);
 });
 
 test('a plan with states counts what is done, and the newest plan file the session touched wins', async () => {

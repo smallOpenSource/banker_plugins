@@ -6235,6 +6235,48 @@ class TestMainPaths(_ReviewCase):
         with mock.patch.dict(os.environ, dict(env, CODEX_THREAD_ID="../x")):
             self.assertNotEqual(str(L.auto_discover_jsonl()), mine)
 
+    def test_claude_config_dir_moves_where_the_sessions_are_looked_for(self):
+        from unittest import mock
+
+        home, moved = (os.path.join(self.d, n) for n in ("home", "설정 폴더 a"))
+        cwd = L.encode_cwd(pathlib.Path.cwd())
+
+        def record(root, name):
+            folder = os.path.join(root, "projects", cwd)
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            shutil.copyfile(self.jf, path)
+            return path
+
+        self._write([_rec("user", "점검", uuid="u1")])
+        old = record(os.path.join(home, ".claude"), "old.jsonl")
+        env = {k: v for k, v in os.environ.items() if k != "CODEX_THREAD_ID"}
+        env.update(HOME=home, USERPROFILE=home)
+        env.pop("CLAUDE_CONFIG_DIR", None)
+
+        def found(**more):
+            with mock.patch.dict(os.environ, dict(env, **more), clear=True):
+                newest = L.auto_discover_jsonl()
+                return newest and str(newest), list(map(str, L.project_jsonl_files()))
+
+        self.assertEqual(found(), (old, [old]))
+        self.assertEqual(found(CLAUDE_CONFIG_DIR=""), (old, [old]), "empty is unset")
+        # nothing there: ~/.claude's record is not taken instead, and the folder looked in is named
+        self.assertEqual(found(CLAUDE_CONFIG_DIR=moved), (None, []))
+        with mock.patch.dict(
+            os.environ, dict(env, CLAUDE_CONFIG_DIR=moved), clear=True
+        ):
+            for args in (["--rulebase"], ["--all-sessions", "--rulebase"]):
+                rc, err = _quiet(L.main, args)
+                self.assertEqual(rc, 2)
+                self.assertIn(os.path.join(moved, "projects", cwd), err)
+        with mock.patch.dict(os.environ, env, clear=True):
+            os.remove(old)
+            self.assertNotIn("CLAUDE_CONFIG_DIR", _quiet(L.main, ["--rulebase"])[1])
+        new = record(moved, "new.jsonl")
+        for value in (moved, moved + "/", moved + os.sep):
+            self.assertEqual(found(CLAUDE_CONFIG_DIR=value), (new, [new]), value)
+
     def test_a_codex_record_in_an_unknown_shape_stops_instead_of_an_empty_page(self):
         self._write(
             [

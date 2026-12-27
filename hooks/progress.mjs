@@ -45,6 +45,7 @@ const MAX_TREE_ROWS = 300;
 const MAX_TREE_TEXT = 40000;
 // The calls whose file, when it is a plan file, becomes the plan the pane shows.
 const PLAN_TOUCH = new Set(['Write', 'Edit', 'MultiEdit', 'Read', 'NotebookEdit']);
+const IN_PLANS = /[\\/]plans[\\/][^\\/]+\.md$/;
 // The id of the step made for work already under way when the module loaded mid-turn.
 const AT_HAND = 'now';
 // The pane's own to-do tool. The model calls it as `mcp__<plugin>__todo`; it sends the whole list
@@ -127,7 +128,7 @@ const looseStep = () => ({ key: 'loose', title: '작업 목록 밖의 작업', .
 // progress the pane last asked to bring into view.
 export const freshState = () => ({ turns: [], tasks: new Map(), todos: null, loose: looseStep(), open: new Set(), selected: null, seq: 0, rev: 0,
   order: 0, marks: new Map(), listAt: 0, plan: null, planPath: null, planShut: false, planOpen: new Set(), touch: 0, taken: 0,
-  shown: 0, shownOrder: 0, followed: null, reads: [], base: null, folded: 0 });
+  shown: 0, shownOrder: 0, followed: null, reads: [], base: null, folded: 0, configDir: '' });
 
 const tail = (path) => String(path).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 const seconds = (ms) => {
@@ -504,7 +505,7 @@ export function answerTodo(s, e, now, paneOpen = true) {
 // `own` is a write by the session itself; `weak` a review round or open questions beside a plan.
 export function planTouched(s, e, call) {
   const path = e.file_path ?? e.notebook_path;
-  const kind = planKind(path);
+  const kind = planKind(path, s.configDir);
   if (!call?.ok || !PLAN_TOUCH.has(e.tool) || !kind || (e.tool === 'Read' && e.agentId)) return null;
   s.touch += 1;
   return { path, touch: s.touch, own: !e.agentId && e.tool !== 'Read', weak: kind === 'weak' };
@@ -542,7 +543,7 @@ function noteTouch(s, read, moving) {
 
 // A file with no steps does not push out a plan that has some, unless the session wrote it itself; a weak plan holds no
 // such place, since any plan replaces it.
-const stepless = (s, path, plan, read) => path !== s.planPath && !plan.total && Boolean(s.plan?.total) && !read.own && planKind(s.planPath) !== 'weak';
+const stepless = (s, path, plan, read) => path !== s.planPath && !plan.total && Boolean(s.plan?.total) && !read.own && planKind(s.planPath, s.configDir) !== 'weak';
 
 // Whether what was read stays off the pane: no plan; a review round or open questions while the pane shows another
 // plan; or a file with no steps in place of a plan that has some, unless the session wrote it itself (an agent's
@@ -872,6 +873,18 @@ function commandFailed(_$, _e, next) {
 // The command, which register.mjs registers at session.start with the module's others.
 export const SPEC = { name: COMMAND, description: '진행 상황 패널을 켜고 끔(목록, 설명, 하위 목록 펼치기)', argumentHint: '[show | on | off]', immediate: true };
 
+// Claude Code keeps plan mode's plans in ~/.claude/plans, or in the folder CLAUDE_CONFIG_DIR names. The variable is read
+// only for a file in some plans folder that is no plan by its path alone, and before the call runs, so no other call waits.
+const asksConfigDir = (s, e) => !s.configDir && PLAN_TOUCH.has(e.tool) && IN_PLANS.test(e.file_path ?? '') && !planKind(e.file_path);
+
+async function readConfigDir($) {
+  try {
+    return (await $.env.get('CLAUDE_CONFIG_DIR')) || '';
+  } catch {
+    return ''; /* an engine without $.env: only ~/.claude's plans are known */
+  }
+}
+
 // A call that throws is recorded as failed, so its row does not stay running. A call goes to the
 // list it started under: one that ends after /clear leaves the new conversation's list alone.
 async function watchCall($, e, next) {
@@ -879,6 +892,7 @@ async function watchCall($, e, next) {
   const since = s.rev;
   const order = ++s.order;
   const call = startCall(s, e, Date.now());
+  const configDir = asksConfigDir(s, e) ? readConfigDir($) : null;
   let r = { isError: true };
   try {
     r = await next(e);
@@ -886,6 +900,7 @@ async function watchCall($, e, next) {
   } finally {
     endCall(call, r, Date.now());
     if (TASK_TOOLS.has(e.tool)) noteTaskTool(s, e, r, Date.now(), since, order);
+    if (configDir) s.configDir = await configDir;
     const touched = planTouched(s, e, call);
     if (touched) takePlan(s, touched.path, await readText($, touched.path), { touch: touched.touch, own: touched.own, weak: touched.weak });
     $.ui.invalidate('ui.render');

@@ -42,6 +42,27 @@ test('the plan is the last one the session wrote or read, relative paths from th
   assert.equal(lastPlan(weakOnly.calls, weakOnly.cwd), join(w, '.omx', 'plans', 'b-critic-r1.md'));
 });
 
+test('a plan in the plans folder of CLAUDE_CONFIG_DIR is found, a quoted path with spaces too', () => {
+  const c = join(root, '설정 폴더 c');
+  mkdirSync(join(c, 'plans'), { recursive: true });
+  const file = join(c, 'plans', 'slug.md');
+  writeFileSync(file, '# T\n');
+  for (const dir of [c, `${c}/`]) assert.equal(codexPlanKind(file, { CLAUDE_CONFIG_DIR: dir }), 'plan', dir);
+  for (const env of [{}, { CLAUDE_CONFIG_DIR: '' }]) assert.equal(codexPlanKind(file, env), null);
+  const js = (cmd) => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', input: `text(await tools.exec_command({cmd:${JSON.stringify(cmd)}}))` } });
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = c;
+  try {
+    for (const call of [sh(`cat '${file}'`), sh(`cat "${file}"`), js(`cat '${file}'`), js(`cat "${file}"`)]) {
+      const r = records([meta(root), call].map((x) => JSON.stringify(x)));
+      assert.equal(lastPlan(r.calls, r.cwd), file, JSON.stringify(call));
+    }
+  } finally {
+    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = before;
+  }
+});
+
 test('steps come from the last update_plan, and the step in progress shows the calls after it', () => {
   const w = join(root, 'w2');
   mkdirSync(join(w, '.omx', 'plans'), { recursive: true });

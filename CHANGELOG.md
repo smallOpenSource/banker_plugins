@@ -327,6 +327,10 @@
 - `ultra-interview`: 법령 쪽이 열리기만 하고 조문이 오지 않으면 다른 자리를 열지 않고, 법으로 정해진 것을 사용자에게 묻거나 가정에서 빠뜨리던 것. 이제 찾는 글이 없는 쪽은 실패로 보고 두 곳 이상 더 연다. 끝내 읽지 못한 법은 "그 법이 정하는 값을 따름, 본문 확인 못 함" 으로 가정 표에 남기고 값은 적지 않는다. 공개 사본의 값은 시행일이 지금 시행 중인 판과 같을 때만 옮긴다.
 - `editable-motion-graphic`: 확인하는 에이전트가 띄운 서버를 끄지 않고, 영상을 막았을 때의 모습을 보지 않고도 알리지 않으며, 글자를 고쳐 다시 렌더한 결과는 확인 없이 완료라 하던 것. 이제 항목마다 봤는지와 서버를 껐는지를 적는 틀을 그대로 넘기고, 다시 렌더할 때마다 새로 판정받는다. 결과가 바뀐 `build` 는 확인이 남았다는 줄로 끝난다.
 - `update-banker`: 설정 폴더를 `CLAUDE_CONFIG_DIR` 로 옮긴 PC 에서 처음 관측이 `~/.claude` 만 보고, 설치된 Claude 플러그인을 설치되어 있지 않다고 말하던 것. 이제 처음 관측도 마지막 검증과 같은 명령을 쓴다.
+- `lineage`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 지금 세션을 찾지 못하거나, `~/.claude` 에 남은 옛 기록을 지금 세션으로 고르던 것. 이제 그 폴더에서만 찾고, 없으면 어느 폴더를 봤는지 알린다.
+- `setup-sandbox`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 쓰지 않는 `~/.claude/settings.json` 을 보고 샌드박스 설정이 없다거나 유효하다고 하던 것.
+- `/progress`, Codex `progress`: `CLAUDE_CONFIG_DIR` 로 옮긴 폴더의 이름이 `.claude` 가 아니면 그 안의 `plans/*.md` 를 계획으로 알아보지 못하던 것. Codex 에서는 띄어쓰기가 든 경로의 계획 파일도 찾는다. Codex 의 `/hooks` 신뢰는 이것으로 다시 묻지 않는다.
+- `cleansing-memory`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 로드되지 않는 `~/.claude` 의 지시 파일을 재고 고치게 하던 것.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
@@ -335,6 +339,7 @@
   - 20.20.2, 22.2.0, 22.14.0, 24.19.0, 25.9.0 에서는 이 결함이 나오지 않았다. 22 를 쓰면 22.14 이상으로 올린다.
 - `persona-feedback-ui`: `single-mockup` 으로 묶은 여러 쪽 파일은 Firefox 로 연 `mirror.html` 과 `reviews.html` 에서 쪽을 옮길 수 없다. 첫 화면만 보이고, 쓸 브라우저(Chrome, Edge, Safari)를 알린다. `mock.html` 과 `modify.html` 을 직접 열면 Firefox 에서도 옮길 수 있다.
 - `single-mockup`: 만든 파일을 다른 페이지의 `srcdoc` 에 넣으면 Firefox 에서는 쪽을 옮길 수 없다. 파일을 직접 열거나 iframe 의 `src` 로 부른다. 실시간 연결(SSE, WebSocket)로 진행하는 화면은 처음 상태에 멈춘다.
+- `append_wiki`, `make-evidence`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서도 `~/.claude` 를 가리킨다. `append_wiki` 의 OMC 훅 고치기는 훅 파일을 찾지 못하고, `make-evidence` 는 전역 지시 파일을 확인에서 빠뜨릴 수 있다. 그 폴더의 경로를 알려 주면 된다.
 
 ## [0.35.0] - 2026-12-24
 

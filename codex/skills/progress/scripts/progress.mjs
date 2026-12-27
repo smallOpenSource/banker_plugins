@@ -28,9 +28,10 @@ const PANE_TITLE = 'banker-progress';
 const ID_RE = /^[0-9A-Za-z-]{8,64}$/;
 
 // 계획 파일인지: Claude Code 패널의 규칙에 OMX 의 계획 폴더(.omx/plans)를 더한다. 'plan', 'weak', null.
-export function codexPlanKind(path) {
+// CLAUDE_CONFIG_DIR 이 있으면 그 폴더의 plans/ 도 본다.
+export function codexPlanKind(path, env = process.env) {
   const p = String(path ?? '').replaceAll('\\', '/');
-  return planKind(p.replace(/\/\.omx\/plans\//, '/.omc/plans/'));
+  return planKind(p.replace(/\/\.omx\/plans\//, '/.omc/plans/'), env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : '');
 }
 
 export function rolloutFor(thread, env = process.env) {
@@ -130,9 +131,11 @@ export function pathsOf(call, cwd) {
   // The code input is JS source, so a Windows path in it has each backslash written twice.
   const code = call.name === 'apply_patch' ? '' : call.input.replace(/\\\\/g, '\\');
   const words = `${call.cmd} ${code}`.match(/[^\s'"`;|&<>(){},]+\.(?:md|json)\b/g) ?? [];
+  // 따옴표로 감싼 경로는 띄어쓰기가 있어도 하나로 본다
+  const quoted = [...`${call.cmd} ${code}`.matchAll(/(['"])([^'"`\n]+\.(?:md|json))\\?\1/g)].map((m) => m[2]).filter((w) => w.includes(' '));
   const heads = [...call.input.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)].map((m) => m[1].trim());
   const base = call.workdir || cwd;
-  return [...words, ...heads].map((w) => (w.startsWith('~/') ? join(homedir(), w.slice(2)) : isAbsolute(w) || !base ? w : resolve(base, w)));
+  return [...words, ...quoted, ...heads].map((w) => (w.startsWith('~/') ? join(homedir(), w.slice(2)) : isAbsolute(w) || !base ? w : resolve(base, w)));
 }
 
 // 이 세션이 마지막으로 다룬 계획 파일. 리뷰 기록 같은 약한 계획은 다른 계획이 없을 때만.

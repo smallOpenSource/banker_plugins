@@ -1993,6 +1993,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // codex exec rejects a command with a forced delete in it: the model put the cleanup in the install command, and nothing was installed
     ['skills/setup-harness-factory/SKILL.md', /\n\*\*이 명령만 따로 실행한다\.\*\*[^\n]*거절되면 이 명령만 다시 승인을 청한다\.\n```bash\npython3 [^\n]* --keep-stale\n```\n- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*설치 필드에 남긴 임시 폴더의 경로도 적는다/, /rm -rf|Remove-Item|따로 지운다/],
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
+    // the files under ~/.claude are not the loaded ones where CLAUDE_CONFIG_DIR moves the folder
+    ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더다/],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
