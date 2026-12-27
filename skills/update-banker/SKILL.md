@@ -14,7 +14,7 @@ banker 는 서로 다른 메커니즘의 채널 3개로 설치되고, 그 채널
 
 **런타임:** 축은 OS 가 아니라 **채널**이다. banker 는 dependencies 0 이고 설치가 파일 복사라 OS 분기가 사실상 없다.
 
-- **Claude Code**: 플러그인 채널이 있다. 갱신 동사는 `claude plugin update`, 관측 지점은 `~/.claude/plugins/installed_plugins.json`.
+- **Claude Code**: 플러그인 채널이 있다. 갱신 동사는 `claude plugin update`, 관측 지점은 `~/.claude/plugins/installed_plugins.json`(`CLAUDE_CONFIG_DIR` 이 있으면 그 폴더의 `plugins/installed_plugins.json`).
 - **Codex CLI**: 설치 길이 둘이다. 갱신 방법이 다르다.
   - npm 길(`banker setup --codex`, 스킬 `$banker-<이름>`): npm 갱신 후 `banker setup --codex` 를 다시 돌린다. 이건 파괴적이다.
   - 플러그인 길(`codex plugin add banker@banker-plugins`, 스킬 `$banker:<이름>`): `codex plugin` 에 update 동사는 없지만 `codex plugin marketplace upgrade banker-plugins` 가 GitHub 의 새 판을 받아 설치된 플러그인도 바꾼다. Codex 는 세션을 시작할 때도 스스로 올린다(0.144.5 실측). 파괴적이지 않고 npm 과 무관하다.
@@ -39,12 +39,12 @@ banker 는 서로 다른 메커니즘의 채널 3개로 설치되고, 그 채널
 
 | 채널 | 메커니즘 | 갱신 경로 | 관측 지점 |
 |---|---|---|---|
-| Claude 플러그인 | 마켓플레이스 등록 후 플러그인 설치 | `claude plugin update banker@banker-plugins` | `~/.claude/plugins/installed_plugins.json` |
+| Claude 플러그인 | 마켓플레이스 등록 후 플러그인 설치 | `claude plugin update banker@banker-plugins` | `~/.claude/plugins/installed_plugins.json`. `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더의 것 |
 | npm 전역 CLI | npm 레지스트리에서 전역 prefix 로 설치 | `npm i -g @kaydash9999/banker-plugins@latest` | `banker --version` |
 | Codex (npm 길) | npm 패키지에서 `~/.codex/skills` **와 `~/.codex/prompts`** 로 복사 | `banker setup --codex` | `ls ~/.codex/skills` **와** `ls ~/.codex/prompts` |
 | Codex (플러그인 길) | GitHub 마켓플레이스 스냅샷을 `~/.codex/plugins/cache/banker-plugins/banker/<판>/` 에 둠 | `codex plugin marketplace upgrade banker-plugins` | `ls ~/.codex/plugins/cache/banker-plugins/banker/` |
 
-`CODEX_HOME` 이 있으면 `~/.codex` 대신 그 폴더다. Codex 의 두 길을 함께 두면 스킬이 `$banker-<이름>` 과 `$banker:<이름>` 으로 겹치고 훅도 두 번 돈다. 둘 다 보이면 보고에 적고 하나만 두라고 안내한다(npm 길 빼기 `banker uninstall --codex`, 플러그인 빼기 `codex plugin remove banker@banker-plugins`). 이 스킬이 대신 지우지는 않는다.
+이 글의 `~/.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더고, `~/.codex` 는 `CODEX_HOME` 이 있으면 그 폴더다. Codex 의 두 길을 함께 두면 스킬이 `$banker-<이름>` 과 `$banker:<이름>` 으로 겹치고 훅도 두 번 돈다. 둘 다 보이면 보고에 적고 하나만 두라고 안내한다(npm 길 빼기 `banker uninstall --codex`, 플러그인 빼기 `codex plugin remove banker@banker-plugins`). 이 스킬이 대신 지우지는 않는다.
 
 세 채널은 다른 갱신 동사를 쓰고 각자의 값을 가진다. 한 채널을 갱신해도 나머지는 그대로다. 실제로 세 값이 모두 다른 상태가 관측된다.
 
@@ -80,6 +80,11 @@ banker 는 서로 다른 메커니즘의 채널 3개로 설치되고, 그 채널
 in15() { "$@" & p=$!; ( sleep 15 && kill "$p" ) > /dev/null 2>&1 & k=$!; wait "$p" 2>/dev/null; r=$?; kill "$k" 2>/dev/null; wait "$k" 2>/dev/null; [ "$r" = 143 ] && echo "15초 안에 끝나지 않아 멈춤(패킷을 버리는 망일 수 있음)"; return "$r"; }
 in15 sh -c 'cd ~ && exec npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier'; P=$?   # 레지스트리 도달 확인(이름 풀이가 실패하면 1초 안에, 패킷을 버리는 망이면 15초 감시에서 멈춤)
 command -v claude >/dev/null && echo "claude: present" || echo "claude: absent (Claude 채널 스킵)"
+# Claude 플러그인의 판. 4단계 프로브 1 과 같은 명령
+node -e "const f=(process.env.CLAUDE_CONFIG_DIR||require('os').homedir()+'/.claude')+'/plugins/installed_plugins.json';
+let j;try{j=JSON.parse(require('fs').readFileSync(f,'utf8'))}catch{console.log('absent');process.exit(0)}
+const e=j.plugins&&j.plugins['banker@banker-plugins'];
+console.log(e&&e[0]?e[0].version:'absent (Claude 채널 미설치 -> 스킵)')"
 command -v codex  >/dev/null && echo "codex: present"  || echo "codex: absent (Codex 채널 스킵)"
 command -v banker >/dev/null && banker --version || echo "banker: absent"
 command -v codex  >/dev/null && in15 codex plugin list 2>/dev/null | grep -E '^banker@[^ ]+ +installed, enabled' || echo "codex plugin: absent (플러그인 길 스킵)"   # 켜진 banker@<마켓플레이스>와 판
@@ -100,6 +105,8 @@ command -v codex  >/dev/null && in15 codex plugin list 2>/dev/null | grep -E '^b
 ```
 
 찍힌 임시 폴더는 판정한 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`). 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고하고 이어 간다.
+
+Claude 플러그인이 있는지는 위 `node -e` 명령이 찍은 값으로만 말한다. `~/.claude` 를 직접 열어 보고 없다고 하지 않는다(설정 폴더를 `CLAUDE_CONFIG_DIR` 로 옮긴 PC 가 있다). PowerShell 에서도 이 명령을 그대로 돌린다.
 
 부재한 채널은 그 자리에서 "스킵" 으로 확정한다. 없는 채널을 되살리려 들지 마라(그건 설치지 갱신이 아니다).
 
