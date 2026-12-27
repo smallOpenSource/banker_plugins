@@ -3056,6 +3056,28 @@ class Comp(unittest.TestCase):
         said = emg.run_quiet([tool, "-hide_banner", "-i", out]).stderr
         self.assertRegex(said, r"yuva?420p\(tv, smpte170m/bt709/bt709")
 
+    def test_i5_film_alpha(self):
+        """투명한 영상은 잰 값을 주고, 알파가 없거나 막혔거나 표시가 없는 영상은 1"""
+        tool, film = self.ffmpeg(), self.tmp / "film.webm"
+        make_film(tool, film, True)
+        self.assertEqual(comp.film_alpha(film, FRAMES, tool), (0, 255))
+        # 표시만 지운 영상. 브라우저는 알파를 읽지 않는다
+        good, bare = film.read_bytes(), self.tmp / "bare.webm"
+        bare.write_bytes(good.replace(comp.ALPHA_MODE, bytes.fromhex("53c08100"), 1))
+        self.assertIn("ALPHA_MODE 0", self.stop(1, comp.film_alpha, bare, FRAMES, tool))
+        make_film(tool, film, False)
+        message = self.stop(1, comp.film_alpha, film, FRAMES, tool)
+        self.assertIn("투명하지 않습니다", message)
+        self.assertIn("255, ALPHA_MODE 0", message)
+        folder, _ = self.frames(3)
+        for path in folder.glob("*.png"):  # 알파는 있으나 배경이 칠해진 그림
+            with Image.open(path) as image:
+                comp._flat(image).convert("RGBA").save(path)
+        comp.encode(folder, 3, 30, 10**8, film, tool)
+        message = self.stop(1, comp.film_alpha, film, 3, tool)
+        self.assertIn("255, ALPHA_MODE 1", message)
+        self.assertIn("재지 못했", self.stop(1, comp.film_alpha, film, 4, tool))
+
     def test_i5_size_limit(self):
         tool = self.ffmpeg()
         folder, _ = self.frames(3, noise=True)
@@ -3609,6 +3631,26 @@ class Result(Cutting, unittest.TestCase):
         text = self.built(root)
         self.assertIn("바꾼 파일: player.js", text)
         self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+
+    def test_check_values(self):
+        """emg: 확인 에이전트에게 넘길 잰 값. 알파 없는 영상은 결과로 내지 않음"""
+        root = self.small()
+        self.paint(root, stillScale=1.5, params={"ball": "#ff0000"})
+        text = self.built(root)
+        report = json.loads((root / "out/report.json").read_text("utf-8"))
+        clear, pixel, size = report["check"]
+        self.assertRegex(clear, r"알파 최솟값 [0-8], 최댓값 2\d\d, ALPHA_MODE 1\. ")
+        self.assertIn("yuv420p 로 보이는 것은 투명 VP9 의 정상 표시", pixel)
+        self.assertIn("영상 96x60, first.webp 144x90, last.webp 144x90", size)
+        self.assertIn("stillScale 1.5", size)
+        self.assertEqual(text.splitlines()[-4:-1], report["check"])
+        before = hashes(root / "out")
+        self.paint(root, params={"ball": "#00ff00"})
+        # 알파를 버리는 ffmpeg
+        drop = "sys.argv = [a.replace('yuva420p', 'yuv420p') for a in sys.argv]"
+        with env(EMG_FFMPEG=self.wrapped(f"if '-pass' in sys.argv: {drop}")):
+            self.assertIn("배경이 투명하지 않습니다", self.built(root, 1))
+        self.assertEqual(before, hashes(root / "out"))
 
     def test_plan_without_sizes(self):
         """층의 크기를 적지 않은 옛 계획은 처음 볼 때 채운다."""
