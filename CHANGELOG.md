@@ -314,6 +314,7 @@
 - `video-build-guide`: 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라는 말이 빠지던 것. 이제 `page` 의 출력이 다음 할 일로 알린다.
 - `video-build-guide`: 규격을 다시 확인하지 않고도 말하지 않거나, 읽지 못한 값을 확인했다고 하던 것. 이제 `page` 가 마지막 답에 옮길 줄을 내고, 오늘 확인하지 않은 값과 기준일을 거기에 적는다. 출력에서 읽지 못한 값은 `checked` 를 바꾸지 않는다.
 - `setup-playwright`: RHEL 8 계열이 Playwright 의 공식 지원 밖이라는 것을 보고에 적지 않던 것. 이제 확인 명령이 그 줄을 찍고, 보고 틀에 지원 여부와 브라우저를 둔 자리, `PLAYWRIGHT_BROWSERS_PATH` 의 칸이 있다.
+- `setup-playwright`: RHEL 8 계열에서 root 로 `/app/playwright-browsers` 를 만들어도 `/app` 에 일반 사용자가 들어가지 못하면 브라우저 설치가 `EACCES` 로 실패하던 것. 이제 `/opt/playwright-browsers` 를 쓰고, 일반 사용자로 쓸 수 있는지 확인한다. 전에 `/app` 에 깔아 쓰던 것은 그대로 쓴다.
 - `ultra-interview`: "추천대로 정하라" 는 답을 구현 지시로 읽어, 요구사항을 확정한 뒤 바로 코드 파일을 만들던 것. 이제 확정까지만 하고 구현할지 묻는다. `ultra-chain` 처럼 다른 스킬이 부른 때는 묻지 않고 그 스킬로 돌아간다.
 - `refresh-git-ignore`: 추적 중인 폴더 안의 캐시(`tools/__pycache__/` 등)를 실행에 따라 넣기도 하고 빼기도 하던 것. 이제 추적 여부를 규칙이 가리킬 가장 좁은 경로로 본다. 덧붙이며 기존 줄의 줄 끝을 바꾸던 것도 막는다.
 - `setup-lsp`, `setup-sandbox`: `CODEX_HOME` 을 쓰는 사용자에게 Codex 가 읽지 않는 `~/.codex/config.toml` 을 고치고 등록되었다고 알리던 것. 이제 그 폴더의 파일을 고치고 확인하며, 고친 경로를 찍는다. `setup-lsp` 는 Codex 를 다시 시작해야 쓸 수 있다는 것을 보고에 적는다. 이미 `~/.codex` 에 등록한 사용자는 다시 실행하면 된다. `setup-stitch` 의 `env_vars` 안내도 그 폴더의 파일을 가리킨다.

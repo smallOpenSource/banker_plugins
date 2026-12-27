@@ -70,7 +70,7 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 
 ## 1. 공유 브라우저 경로 + 환경 (모든 OS 공통)
 브라우저를 한 곳에 두고 MCP·스크립트가 `PLAYWRIGHT_BROWSERS_PATH` 로 공유한다.
-- **root/sudo 가능**: 공용 경로(예 `/app/playwright-browsers`) + `/etc/profile.d/playwright.sh`.
+- **root/sudo 가능**: 공용 경로 `/opt/playwright-browsers` + `/etc/profile.d/playwright.sh`. 그 파일이 이미 다른 자리를 정했고 쓸 수 있으면 그 자리를 그대로 쓴다.
 - **macOS, Windows**: 기본 폴더(`~/Library/Caches/ms-playwright`, `%LOCALAPPDATA%\ms-playwright`)를 그대로 쓴다. 변수가 필요 없다.
 - **Linux non-root**: 사용자 경로 `~/.cache/ms-playwright`(기본) 또는 `~/playwright-browsers`, env 는 `~/.bashrc`/`~/.zshrc` 에 export.
 ```bash
@@ -110,12 +110,19 @@ native: `npx playwright install chromium` (headless Chromium 동작, Xvfb 불필
 `npx playwright install` 은 ubuntu24.04 폴백 빌드 + 경고가 뜬다 → **라이브러리는 dnf로, 브라우저는 §2(conda/venv)로** 분리.
 - **root/sudo (검증된 레시피)**:
   ```bash
-  sudo mkdir -p /app/playwright-browsers && sudo chmod -R 777 /app/playwright-browsers
-  sudo tee /etc/profile.d/playwright.sh >/dev/null <<'PW'
-export PLAYWRIGHT_BROWSERS_PATH=/app/playwright-browsers
+  F=/etc/profile.d/playwright.sh
+  # 일반 사용자로 쓸 수 있는지. 폴더가 777 이어도 상위 폴더가 막혀 있으면 들어가지 못함
+  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "$1"; else test -w "$1"; fi; }
+  B=$(unset PLAYWRIGHT_BROWSERS_PATH; [ -r "$F" ] && . "$F" >/dev/null 2>&1; echo "${PLAYWRIGHT_BROWSERS_PATH:-}")   # 전에 정한 자리(예: /app/playwright-browsers)
+  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; sudo mkdir -p "$B" && sudo chmod -R 777 "$B"; }
+  if can "$B"; then
+    echo "브라우저 자리: $B"
+    sudo tee "$F" >/dev/null <<PW
+export PLAYWRIGHT_BROWSERS_PATH=$B
 export DISPLAY=:99
 PW
-  sudo chmod 644 /etc/profile.d/playwright.sh
+    sudo chmod 644 "$F"
+  else echo "$B 에 일반 사용자로 쓸 수 없음. 멈추고 상위 폴더의 권한을 봄(namei -l $B)"; fi
 
   # X11/GTK 런타임 라이브러리
   sudo dnf install -y alsa-lib atk at-spi2-atk at-spi2-core cairo cups-libs \
@@ -145,7 +152,7 @@ XVFB
   sudo systemctl daemon-reload && sudo systemctl enable --now xvfb.service
   systemctl is-active xvfb.service   # active
   ```
-  그다음 §2(venv 또는 conda)로 브라우저 설치 후 `ls /app/playwright-browsers | grep -i chromium`.
+  그다음 `. /etc/profile.d/playwright.sh` 를 한 셸에서 §2(venv 또는 conda)로 브라우저를 설치하고 `ls "$PLAYWRIGHT_BROWSERS_PATH" | grep -i chromium`.
 - **non-root 폴백 (sudo 불가)**:
   - 라이브러리: 시스템에 이미 있으면 OK. 없으면 dnf 불가 → **관리자에게 위 dnf 목록 요청**(정직 보고; 가짜 성공 금지). conda/venv 가 일부 libs 를 가져오기도 함.
   - Xvfb: systemd 대신 **`xvfb-run` / 백그라운드 Xvfb / `systemctl --user`**:
