@@ -190,9 +190,9 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 
 | 스킬 | 설명 |
 |---|---|
-| `video-gen` | 만들 수 있는 영상 목록을 보이고 고르게 한 뒤, 빠진 내용은 인터뷰로 받아 MP4 를 만듦. 내장 종류 9개(제목, 키네틱 타이포, 글머리, 차트, 카운터, 이름 자막, 인용, 사진, 크레디트)와 장면 전환 4개, `wide-pptx` 덱 변환, 정지 화면 확인. 번들한 WASM 엔진(Skia CanvasKit, H.264 MP4 인코더)과 Noto 글꼴로 Chrome, ffmpeg, 설치, 내려받기 없이 모든 OS 에서 같게 렌더. 다른 종류는 `motion-graphic-make`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `3d-intro-build`, `motion-sites` 로 넘김 |
-| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎 클립은 `motion-graphic-make` 로 넘김 |
-| `motion-graphic-make` | 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
+| `video-gen` | 영상을 만들어 달라는 부탁을 맡아(소개, 안내, 짧은 영상 포함) MP4 를 만듦. 만들 수 있는 영상 목록을 보이고 고르게 한 뒤, 빠진 내용은 인터뷰로 받음. 내장 종류 9개(제목, 키네틱 타이포, 글머리, 차트, 카운터, 이름 자막, 인용, 사진, 크레디트)와 장면 전환 4개, `wide-pptx` 덱 변환, 정지 화면 확인. 번들한 WASM 엔진(Skia CanvasKit, H.264 MP4 인코더)과 Noto 글꼴로 Chrome, ffmpeg, 설치, 내려받기 없이 모든 OS 에서 같게 렌더. 다른 종류는 `motion-graphic-make`, `codebase-video`, `editable-motion-graphic`, `video-build-guide`, `3d-intro-build`, `motion-sites` 로 넘김 |
+| `presentation-graphic-gen` | 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML 두 벌(검토용, 발표용)과, 고르면 PPTX 두 벌(단계마다 자동 재생 영상, 섹션마다 슬라이드 하나에 단계마다 클릭 하나인 PowerPoint 고유 애니메이션의 편집 가능한 도형). 애니메이션은 브라우저 내장 Web Animations API, 번들한 Noto 글꼴과 글꼴 서브셋(HarfBuzz WASM), H.264 MP4 인코더(WASM), PptxGenJS 로 설치와 내려받기 없이 오프라인에서 동작(Node 22 이상과 Chromium 계열 브라우저 필요). 대본의 수치와 인용을 지어내지 않고, 정적 16:9 슬라이드는 `wide-pptx`, MP4 영상만은 `video-gen`, 10초 안팎의 모션 그래픽은 `motion-graphic-make` 로 넘김 |
+| `motion-graphic-make` | 모션 그래픽이나 hyperframes 라고 말한 부탁에 씀. 10초 내외 내레이션 없는 무료 모션 그래픽 제작 (hyperframes 위임). 계획 승인, 스냅숏과 렌더 검토 페이지, 독립 검증, 사이트 배치는 선택 |
 | `codebase-video` | 주제를 받아 3차원 모형 장면을 Blender 파이썬 코드로 짓고 렌더해 MP4 와 대표 그림을 만듦. 이름은 코드로 만드는 영상이라는 뜻이고 저장소를 설명하는 스킬이 아님. 유료 API, 내려받기, GPU 없이 내 PC 의 CPU 로 그림. 장면표와 시안과 렌더 시간을 먼저 보여 주고 확인받은 뒤 본 렌더. 겹친 면, 파고듦, 튐, 화면 밖을 수치로 검사하고, 멈춘 렌더는 빠진 장만 이어 그림 |
 | `editable-motion-graphic` | 웹 페이지에 얹는 투명한 입체 모션 그래픽을 Blender, HTML, 파이썬 소스로 만듦. 글자, 색, 시각, 물건을 고치면 바뀐 층과 장만 다시 렌더. 결과는 투명 WebM, 첫 그림, 끝 그림, 의존성 없는 재생 코드. 유료 API 와 생성 모델은 쓰지 않음. 시안과 예상 시간을 보여 주고 확인받은 뒤 정식 렌더 |
 | `video-build-guide` | Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 재고 편집해 MP4 하나로 합침. 서비스를 대신 부르거나 로그인하지 않고, 서비스가 넣은 AI 표시를 지우지 않음. 글을 복사하고 받은 파일을 올리는 작업 페이지를 내 PC 에 띄움. 자르기, 덮기, 글자, 해설, 음악은 ffmpeg 로 처리 |
@@ -203,8 +203,8 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 
 | 원하는 것 | 스킬 | 미리 있어야 하는 것 |
 |---|---|---|
-| 글, 차트, 숫자, 사진, 슬라이드로 바로 만드는 MP4. 저장소나 소스 코드를 설명하는 영상도 | `video-gen` | 없음 |
-| 10초 안팎의 평면 모션 그래픽(키네틱 타이포, 차트, 로고, 지도) | `motion-graphic-make` | HyperFrames, ffmpeg |
+| 그냥 영상(소개, 안내, 짧은 영상). 글, 차트, 숫자, 사진, 슬라이드로 바로 만드는 MP4. 저장소나 소스 코드를 설명하는 영상도 | `video-gen` | 없음 |
+| 모션 그래픽이라고 말한 10초 안팎의 평면 그래픽(키네틱 타이포, 차트, 로고, 지도) | `motion-graphic-make` | HyperFrames, ffmpeg |
 | 물건이나 사람이 나오는 3차원 장면의 MP4 | `codebase-video` | Blender, ffmpeg |
 | 웹 페이지에 얹는 투명한 입체 그래픽. 나중에 고칠 것 | `editable-motion-graphic` | Blender, Python, ffmpeg |
 | 바깥 AI 영상 서비스에 넣을 글과, 받은 조각 합치기 | `video-build-guide` | 서비스 계정, ffmpeg |

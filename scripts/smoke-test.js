@@ -1888,6 +1888,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       ...(s === 'video-gen' ? [] : others.filter((o) => !head.includes(`\`${o}\``)).map((o) => `${s} description: ${o}`))];
   }).concat(films.filter((s) => !new RegExp(`^\\| [^|\`]+ \\| \`${s}\` \\| [^|]+ \\|$`, 'm').test(readme)).map((s) => `README table: ${s}`));
   ok(filmMissed.length === 0, `video-handoff: the five video skills name each other, and the README table has them all (missing: [${filmMissed.join(', ')}])`);
+  // A plain request for a short video started motion-graphic-make, which needs HyperFrames installed and rendered nothing.
+  // The first sentences of the two descriptions now part them, and motion-graphic-make checks the request before any install.
+  const [vgText, mgText] = ['video-gen', 'motion-graphic-make'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'SKILL.md'), 'utf8'));
+  ok(/^description: "영상을 만들어 달라는 부탁을 맡아 [^"]*짧은 영상도 이 스킬이 맡음\.[^"]*모션 그래픽이나 hyperframes 라고 말한 부탁[^"]*넘김\./m.test(vgText)
+     && /^description: "사용자가 모션 그래픽이나 hyperframes 라고 말한 때만 씀\. 그 말 없이 영상을[^".]*`video-gen` 을 씀\./m.test(mgText)
+     && /^\*\*먼저 부탁을 본다\.\*\*[^\n]*설치를 시작하기 전에 `video-gen` 을 열고[^\n]*목록에서 모션 그래픽을 골랐으면 여기서 계속한다[^]*^## 0\. 전제조건/m.test(mgText),
+     'video-default: a request for a video goes to video-gen, and motion-graphic-make takes only what says motion graphic or hyperframes');
   const adapterSrc = fs.readFileSync(path.join(root, 'scripts', 'sync-adapter.js'), 'utf8');
   const hzDocs = ['skills/humanizer/references/consensus-loop.md', 'skills/humanizer/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md', 'skills/presentation-graphic-gen/SKILL.md']
     .map((f) => fs.readFileSync(path.join(root, f), 'utf8'));
