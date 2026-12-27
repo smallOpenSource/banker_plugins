@@ -1900,6 +1900,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const triageRules = [
     ['skills/ralph-qa/SKILL.md', /내부와 외부 모두 \*\*단독 줄 `VERDICT: <값>`\*\* 하나가 필수다/, /게이트\(시험, smoke\)를 돌려/],
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
+    // a final report cut the gate block down to `4/4 통과, verify 일치`: gate now hands back the finished text
+    ['skills/ralph-qa/SKILL.md', /좌석 판정을 모두 받은 뒤, 보고를 쓰고 `<g>` 를 지우기 전에 같은 `gate` 를 한 번 더 돌린다[^]*마지막 `gate` 가 낸 글을 그대로 붙인다\. 줄이거나 다시 쓰지 않는다\.[^\n]*`<g>\/gate-block\.md`/, /지문 3f9a…|sha256 9c1e…/],
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /text the last\s+`gate` wrote \(`<g>\/gate-block\.md`\): paste them as they are, never shortened or\s+reworded/]),
+    ['skills/ultra-chain/SKILL.md', /마지막 `gate` 가 낸 글\(`<g>\/gate-block\.md`\)이라 줄이거나 다시 쓰지 않는다/],
     // every seat approved `rm 1` on a test that read the exit code only, or that held one item; an ITERATE was talked into APPROVE inside its own round
     ['skills/ralph-qa/SKILL.md', /`backbone-si#3`[^\n]*시험 근거 문장은 글자 그대로 넣음[^]*\*\*수용 기준을 판정하는 좌석의 지시\(시험 근거 문장\)\.\*\*[^\n]*단언하는 시험의 `파일:줄` 을 적어라\.[^\n]*틀리게 바꿔도 통과할 시험이면 blocker 로 내라\.[^\n]*`시험 근거: 해당 없음`/],
     ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면[^\n]*같은 반복 안에서는 그 좌석에 반박이나 재확인을 보내지 않는다[^]*^### 4\. 반영과 종료$[^]*같은 반복 안에서 반박, 해명, 재확인을 보내지 않는다[^]*사용자 요청 문장을 그대로 주고[^\n]*스스로 판정하게 한다\. 저자의 결론[^\n]*주지 않는다[^]*^## 보고 계약/m],

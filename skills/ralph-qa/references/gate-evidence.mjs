@@ -22,7 +22,9 @@
  *   node gate-evidence.mjs note --dir <d> --id <id> --text <what> [--iter <n>] [--exit <code>]
  *        a `reported` line: what someone said (a model, an OMX report). Never a verdict's evidence.
  *   node gate-evidence.mjs gate --dir <d> --gates <a,b,...> --iter <n> [--cwd <repo>]
- *        gateConjunct over the evidence and the fingerprint now; exit 0 when it holds, 1 when not.
+ *        gateConjunct over the evidence and the fingerprint now; exit 0 when it holds, 1 when not. `block` is the
+ *        report's gate block, finished text line by line, and `blockFile` the file it is in (<d>/gate-block.md, made
+ *        anew each time; null when it could not be written).
  *   node gate-evidence.mjs verify --dir <d>     each observed output file against its recorded sha256; 1 on a mismatch
  *   node gate-evidence.mjs fingerprint [--cwd <repo>]
  *
@@ -33,7 +35,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Stop, hashFile, makeRunFolder, removeRunFolder, requireGitTree, runFolder, snapshot } from "./run-folder.mjs";
@@ -41,6 +43,7 @@ import { Stop, hashFile, makeRunFolder, removeRunFolder, requireGitTree, runFold
 const GATES_KIND = "ralph-qa-gates";
 const KINDS = [GATES_KIND, "ralph-qa", "ultraqa"];
 const EVIDENCE = "evidence.md";
+const BLOCK = "gate-block.md";
 const GRACE_MS = 2000;
 // The output text the verdict and the signature read: whole up to 64 MiB, past that its first and last 32 MiB.
 const TEXT_MAX = 64 << 20;
@@ -164,6 +167,62 @@ export const issueKey = (seat, cite, title) => [seat, cite, String(title).toLowe
 export function exhausted({ blockers, quorumWithoutGate, gateOk }) {
   if (blockers > 0) return "INCONCLUSIVE";
   return quorumWithoutGate && gateOk === false ? "ITERATE(한도 소진, 원인 gate)" : "ITERATE(한도 소진)";
+}
+
+// ---- the report's gate block (pure)
+
+// The lines a report pastes as they are, `게이트(관측):` to `연언항 =`: a model that wrote them from the JSON left out the
+// fingerprint, the seconds and the sha256. `checked` is checkedOutputs() of the same evidence.
+const VERIFIED = { same: "같음", changed: "다름(출력 파일이 기록 뒤에 바뀜)", missing: "못 함(출력 파일 없음)" };
+const INDENT = " ".repeat(14);
+const quoted = (cmd) => {
+  const line = String(cmd).replace(/\r?\n/g, "\\n");
+  return line.includes("`") ? `\`\` ${line} \`\`` : `\`${line}\``;
+};
+
+function endOf(r) {
+  if (r.timedOut) return `시간 제한 ${r.timeout}s 초과`;
+  return r.exit === null ? r.why : `종료 ${r.exit}`;
+}
+
+function againstBaseline(base, r) {
+  if (!base) return "기준선 기록 없음";
+  if (base.verdict === "pass") return "기준선은 통과";
+  return sameAsBaseline(base, r) ? "기준선과 같음" : "기준선과 다름";
+}
+
+function stateNote(x, r, base) {
+  if (x.state === "pass") return null;
+  if (x.state === "stale") return `기록의 판정 ${r.verdict}, 기록 지문 ${r.fingerprint}(지금과 다름)`;
+  if (x.state === "flaky") return `실패 뒤 통과라 같은 지문에서 ${x.need}회 더 통과해야 함`;
+  if (x.why) return `까닭: ${x.why}`;
+  return `서명 ${r.signature}(${againstBaseline(base, r)})`;
+}
+
+function gateRow(x, mine, iter, checked) {
+  const r = mine.find((m) => m.seq === x.seq);
+  if (!r) return "이번 반복의 기록 없음";
+  const now = mine.filter((m) => m.iter === iter);
+  const bad = now.filter((m) => m.verdict !== "pass").length;
+  return [`${quoted(r.cmd)} ${endOf(r)}`, `${r.secs}s`, `출력 sha256 ${r.outputSha256}`, `verify ${VERIFIED[checked.find((c) => c.seq === r.seq)?.state] ?? "안 함"}`,
+    stateNote(x, r, mine.find((m) => m.iter === 0)), now.length > 1 ? `이번 반복 실행 ${now.length}회(통과 아님 ${bad}회)` : null].filter(Boolean).join(", ");
+}
+
+// `(판정 시점과 같음)` only when every declared gate's record was made on the tree as it is now.
+function treeNote(gates, observed, snap) {
+  if (!snap.git) return "git 저장소가 아니라 변경을 볼 수 없음";
+  if (!gates.length) return "선언한 게이트 없음";
+  const off = gates.filter((x) => observed.find((r) => r.seq === x.seq)?.fingerprint !== snap.fingerprint).map((x) => x.id);
+  return off.length ? `지금 작업 트리에서 돈 기록이 없는 게이트: ${off.join(", ")}` : "판정 시점과 같음";
+}
+
+export function gateBlock({ ok, gates }, evidence, { iter, snap, checked }) {
+  const observed = evidence.filter((r) => r?.kind === "observed");
+  const wide = (key) => Math.max(0, ...gates.map((x) => x[key].length));
+  const rows = gates.map((x) => `${x.id.padEnd(wide("id"))} = ${x.state.padEnd(wide("state"))} ${gateRow(x, observed.filter((r) => r.id === x.id), iter, checked)}`);
+  const others = checked.filter((c) => c.state !== "same" && !gates.some((x) => x.seq === c.seq)).map((c) => `기록 ${c.seq}(${c.id}) ${VERIFIED[c.state]}`);
+  return [`게이트(관측): 반복 ${iter}, 지문 ${snap.fingerprint}(${treeNote(gates, observed, snap)})`,
+    ...[...rows, ...(others.length ? [`그 밖의 기록 verify: ${others.join(", ")}`] : []), `연언항 = ${ok ? "참" : "거짓"}`].map((l) => INDENT + l)];
 }
 
 // ---- running one command
@@ -412,13 +471,25 @@ async function gate(o, ctx) {
   const gates = String(o.gates).split(",").map((g) => g.trim()).filter(Boolean).map((g) => gateId(g.replace(/^custom:.*$/s, "custom")));
   const evidence = readEvidence(d);
   const snap = await snapshot(resolve(o.cwd || process.cwd()), ctx.env);
-  const result = gateConjunct(evidence, gates, snap.fingerprint, whole(o.iter, "iter", 0, 999));
-  return [{ ...result, fingerprint: snap.fingerprint, repeatedFailures: repeatedFailures(evidence) }, result.ok ? 0 : 1];
+  const iter = whole(o.iter, "iter", 0, 999);
+  const result = gateConjunct(evidence, gates, snap.fingerprint, iter);
+  const block = gateBlock(result, evidence, { iter, snap, checked: checkedOutputs(evidence) });
+  return [{ ...result, fingerprint: snap.fingerprint, repeatedFailures: repeatedFailures(evidence), block, blockFile: writeBlock(d, block) }, result.ok ? 0 : 1];
 }
 
-function verify(o, ctx) {
-  const { d } = runFolder(o.dir, ctx, KINDS);
-  const checked = readEvidence(d).filter((r) => r.kind === "observed").map((r) => {
+// The block as a file too: read from it, no JSON escape stands between the text and the report. A folder that cannot be
+// written (a sandbox) does not stop the gate check.
+function writeBlock(d, block) {
+  try {
+    writeFileSync(join(d, BLOCK), `${block.join("\n")}\n`, { mode: 0o600 });
+    return join(d, BLOCK);
+  } catch {
+    return null;
+  }
+}
+
+function checkedOutputs(evidence) {
+  return evidence.filter((r) => r.kind === "observed").map((r) => {
     let now = null;
     try {
       now = hashFile(createHash, r.output);
@@ -427,6 +498,11 @@ function verify(o, ctx) {
     }
     return { seq: r.seq, id: r.id, output: r.output, state: now === null ? "missing" : now === r.outputSha256 ? "same" : "changed" };
   });
+}
+
+function verify(o, ctx) {
+  const { d } = runFolder(o.dir, ctx, KINDS);
+  const checked = checkedOutputs(readEvidence(d));
   const bad = checked.filter((c) => c.state !== "same");
   return [{ ok: bad.length === 0, checked: checked.length, bad }, bad.length ? 1 : 0];
 }

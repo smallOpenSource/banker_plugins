@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { makeRunFolder } from "./run-folder.mjs";
-import { outputText, shellFor } from "./gate-evidence.mjs";
+import { gateBlock, outputText, shellFor } from "./gate-evidence.mjs";
 
 const TOOL = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
 const WIN = process.platform === "win32";
@@ -190,6 +190,58 @@ test("verify checks each output file against its recorded sha256", { skip: !HAS_
   writeFileSync(rec.output, "ok, made up\n");
   const r = cli(w, ["verify", "--dir", w.d]);
   assert.deepEqual([r.code, r.json.bad[0].state], [1, "changed"]);
+});
+
+// The text gate hands back is pasted into the report as it is: every value whole, and each state said as it is.
+const gateOf = (w, gates, iter) => cli(w, ["gate", "--dir", w.d, "--gates", gates, "--iter", String(iter), "--cwd", w.repo]).json;
+
+test("gate hands back the report's block, whole: a pass, a failure the baseline had, and the same text in gate-block.md", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const lint = nodeCmd("-e", "console.log('not ok 1 - old'); process.exit(3)");
+  run(w, "lint", lint);
+  const a = run(w, "tests", nodeCmd("-e", "console.log('ok 1')"), ["--iter", "1"]).json;
+  const b = run(w, "lint", lint, ["--iter", "1"]).json;
+  const g = gateOf(w, "tests,lint", 1);
+  assert.deepEqual(g.block, [
+    `게이트(관측): 반복 1, 지문 ${g.fingerprint}(판정 시점과 같음)`,
+    `              tests = pass     \`${a.cmd}\` 종료 0, ${a.secs}s, 출력 sha256 ${a.outputSha256}, verify 같음`,
+    `              lint  = baseline \`${b.cmd}\` 종료 3, ${b.secs}s, 출력 sha256 ${b.outputSha256}, verify 같음, 서명 ${b.signature}(기준선과 같음)`,
+    "              연언항 = 참",
+  ]);
+  assert.match(g.fingerprint, /^[0-9a-f]{64}$/);
+  assert.equal(g.blockFile, join(w.d, "gate-block.md"));
+  assert.equal(readFileSync(g.blockFile, "utf8"), `${g.block.join("\n")}\n`);
+});
+
+test("the block says a failure, a missing gate, a stale record and a changed or lost output as they are", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const old = run(w, "tests", nodeCmd("-e", "console.log('ok 1')")).json;
+  const bad = run(w, "tests", nodeCmd("-e", "console.log('not ok 1'); process.exit(1)"), ["--iter", "1"]).json;
+  const lint = run(w, "lint", nodeCmd("-e", "console.log('ok 1')"), ["--iter", "1"]).json;
+  writeFileSync(lint.output, "edited");
+  rmSync(old.output);
+  let { block } = gateOf(w, "tests,lint,build", 1);
+  assert.match(block[0], /\(지금 작업 트리에서 돈 기록이 없는 게이트: build\)$/);
+  assert.ok(block[1].includes("tests = fail ") && block[1].endsWith(`종료 1, ${bad.secs}s, 출력 sha256 ${bad.outputSha256}, verify 같음, 서명 ${bad.signature}(기준선은 통과)`), block[1]);
+  assert.match(block[2], /lint {2}= pass .*verify 다름\(출력 파일이 기록 뒤에 바뀜\)$/);
+  assert.match(block[3], /build = missing 이번 반복의 기록 없음$/);
+  assert.deepEqual(block.slice(4).map((l) => l.trim()), ["그 밖의 기록 verify: 기록 1(tests) 못 함(출력 파일 없음)", "연언항 = 거짓"]);
+  writeFileSync(join(w.repo, "new.txt"), "changed after the gates");
+  ({ block } = gateOf(w, "lint", 1));
+  assert.match(block[0], /\(지금 작업 트리에서 돈 기록이 없는 게이트: lint\)$/);
+  assert.ok(block[1].includes("lint = stale ") && block[1].endsWith(`기록의 판정 pass, 기록 지문 ${lint.fingerprint}(지금과 다름)`), block[1]);
+  assert.equal(block.at(-1).trim(), "연언항 = 거짓");
+});
+
+test("the block of a flaky pass, a misleading one, a time limit, a signal, no git, and a command with a newline or a backtick", () => {
+  const rec = (seq, more) => ({ kind: "observed", id: "tests", iter: 1, seq, cmd: "t", exit: 0, secs: 1, timedOut: false, outputSha256: "ab", git: true, fingerprint: "f", verdict: "pass", why: null, signature: null, ...more });
+  const row = (state, recs, snap = { git: true, fingerprint: "f" }) => gateBlock({ ok: false, gates: [{ id: "tests", seq: recs.at(-1).seq, ...state }] }, recs, { iter: 1, snap, checked: recs.map((r) => ({ seq: r.seq, id: r.id, state: "same" })) });
+  assert.match(row({ state: "flaky", need: 2 }, [rec(1, { verdict: "fail", exit: 1 }), rec(2)])[1], /같은 지문에서 2회 더 통과해야 함, 이번 반복 실행 2회\(통과 아님 1회\)$/);
+  assert.match(row({ state: "misleading", why: "TAP 실패나 건너뜀" }, [rec(1, { verdict: "misleading" })])[1], /종료 0, .*까닭: TAP 실패나 건너뜀$/);
+  assert.match(row({ state: "timeout" }, [rec(1, { verdict: "timeout", exit: null, timedOut: true, timeout: 5, signature: "tests:1" })])[1], /`t` 시간 제한 5s 초과, .*서명 tests:1\(기준선 기록 없음\)$/);
+  assert.match(row({ state: "fail" }, [rec(1, { verdict: "fail", exit: null, why: "신호 SIGKILL", signature: "tests:1" })])[1], /`t` 신호 SIGKILL, /);
+  assert.match(row({ state: "unverifiable", why: "git 없음" }, [rec(1, { git: false })], { git: false, fingerprint: "f" })[0], /\(git 저장소가 아니라 변경을 볼 수 없음\)$/);
+  assert.ok(row({ state: "pass" }, [rec(1, { cmd: "a\nb `c`" })])[1].includes("`` a\\nb `c` `` 종료 0"), "one line, its backticks kept");
 });
 
 test("a folder that is no run folder is a stop; a bad argument is a usage error and runs nothing", (t) => {

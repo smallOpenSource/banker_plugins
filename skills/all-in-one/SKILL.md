@@ -358,7 +358,9 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
   `계획:` line goes here instead; it holds the same two paths.
 - **The gate block and `판정:`** are copied character for character from
   ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
-  replace them. When the run stopped before Stage 3, write
+  replace them. The lines from `게이트(관측):` to `연언항` are the text the last
+  `gate` wrote (`<g>/gate-block.md`): paste them as they are, never shortened or
+  reworded. When the run stopped before Stage 3, write
   `판정: 없음(Stage 3 미실행)` in place of both and leave out `반복:`.
 
 Below the block, briefly and honestly:
