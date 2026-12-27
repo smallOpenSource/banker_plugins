@@ -44,10 +44,13 @@ function sameShape(left, right) {
   return kind(left) === kind(right);
 }
 
+// 항목 끝에 붙은 "; 출처 `<경로>`", "(원본 참조)" 를 뗀다. 출처 표기는 사실이 아니다.
+const withoutSource = (item) => item.replace(/[\s;,.(]*(?:출처|원본)\s*(?:경로|파일)?\s*:?\s*(?:(?:`[^`]*`|[^\s`]+\.md)\s*(?:참조|참고|확인)?|참조|참고|확인)[\s).]*$/, "");
+
 // 쉼표나 마침표 뒤에 다른 사실이 이어진 것으로 보이는지. 나열은 아니다.
 export function hasTwoFacts(item) {
   if (isRelatedLine(item)) return false;
-  const text = item.replace(/^\s*[-*]\s+/, "").replace(/\([^)]*\)|`[^`]*`/g, "x").trim();
+  const text = withoutSource(item).replace(/^\s*[-*]\s+/, "").replace(/\([^)]*\)|`[^`]*`/g, "x").trim();
   if (/;\s|[^\s.]{2,}\.\s+\S/.test(text)) return true;
   const parts = text.split(/[,，]\s+/).map((p) => p.split(/\s+/));
   return parts.slice(1).some((words, i) => {
@@ -56,6 +59,21 @@ export function hasTwoFacts(item) {
     return words.length > 1 && !inList && !sameShape(before[before.length - 1], words[0]);
   });
 }
+
+// "비밀번호: 값" 꼴에서 값으로 보이는 것. 글자와 숫자가 섞인 8자 이상만 보고, <자리 표시> 와 $변수는 뺀다.
+function secretsIn(source) {
+  const shape = /(?:비밀번호|암호|토큰|시크릿|자격증명|password|passwd|token|secret|api[ _-]?key)\s*[:=]\s*[`"']?(?![<$[{*])(?=[^\s`"'|]*\d)(?=[^\s`"'|]*[A-Za-z])([^\s`"'|]{8,})/gi;
+  return source.split("\n").flatMap((line, i) => [...line.matchAll(shape)].map((m) => ({ line: i + 1, value: m[1] })));
+}
+
+const MARK = /^\s*[-*]\s+비밀값 뺌:/;
+// "비밀값 뺌: <종류>" 항목의 종류. 비었거나 값으로 보이는 글이 든 것은 세기만 하고 내지 않는다.
+export function hiddenKinds(items) {
+  const kinds = items.filter((i) => MARK.test(i)).map((i) => withoutSource(i.replace(MARK, "")).trim());
+  const good = kinds.filter((k) => k && !k.split(/\s+/).some((w) => w.length >= 8 && /\d/.test(w)));
+  return { good, bad: kinds.length - good.length };
+}
+const looksHidden = (item) => /비밀번호|암호|토큰|시크릿|자격|비밀값|민감|password|token|secret|api[ _-]?key/i.test(item) && /비공개|제외|제거|가림|가렸|뺌|뺐|비움|미기재|생략|redact/i.test(item);
 
 const sectionsOf = (digest) => digest.replace(/\r\n/g, "\n").split(/^## /m).slice(1).map((s) => ({
   title: s.split("\n")[0].trim(),
@@ -67,29 +85,41 @@ function reviewSection(section, file, dir) {
   const source = readFileSync(join(dir, file), "utf8").replace(/\r\n/g, "\n");
   const have = new Set(numbers(source));
   const others = listPages(dir).filter((f) => f !== file).map((f) => f.slice(0, -3));
-  return section.items.flatMap((item) => {
-    const missing = [...new Set(numbers(item))].filter((n) => !have.has(n));
+  const secrets = secretsIn(source);
+  const masked = (item) => secrets.reduce((s, { value }) => s.split(value).join("<가림>"), item.trim());
+  const review = section.items.filter((item) => !MARK.test(item)).flatMap((item) => {
+    const missing = [...new Set(numbers(withoutSource(item)))].filter((n) => !have.has(n));
     const compared = comparison(item, source, others);
-    const why = [missing.length && `원본에 없는 숫자 ${missing.join(" ")}`, compared && `견줌 ${compared}`, hasTwoFacts(item) && "사실 둘"].filter(Boolean);
-    return why.length ? [`  ${item.trim()}\n    까닭: ${why.join(" / ")}`] : [];
+    const why = [missing.length && `원본에 없는 숫자 ${missing.join(" ")}`, compared && `견줌 ${compared}`, hasTwoFacts(item) && "사실 둘", looksHidden(item) && '비밀값을 뺀 줄이면 "비밀값 뺌: <종류>" 로 적음'].filter(Boolean);
+    return why.length ? [`  ${masked(item)}\n    까닭: ${why.join(" / ")}`] : [];
   });
+  const marks = hiddenKinds(section.items);
+  const leaked = secrets.filter(({ value }) => section.items.some((item) => item.includes(value)));
+  const wrong = leaked.map(({ line }) => `비밀값이 digest 에 있음: ${file}(원본 ${line}번째 줄)`);
+  if (marks.bad) wrong.push(`"비밀값 뺌:" 뒤가 비었거나 값으로 보이는 글이 있음. 종류만 적음: ${file}`);
+  if (secrets.length && !leaked.length && !section.items.some((item) => MARK.test(item) || looksHidden(item))) {
+    review.push(`  (표시 없음)\n    까닭: 원본 ${secrets[0].line}번째 줄이 비밀값으로 보임. 뺐으면 "- 비밀값 뺌: <종류>" 를 이 절에 더함`);
+  }
+  return { review, wrong, hidden: marks.good.map((kind) => `비밀값 뺌: ${section.path} (${kind})`) };
 }
 
 // 절과 페이지가 하나씩 맞는지 보고, 맞는 절의 항목을 원본과 견준다.
 export function compare(digest, dir, pages) {
   const fileAt = new Map(pages.map((f) => [resolve(dir, f), f]));
   const sections = sectionsOf(digest);
-  const seen = new Set(), wrong = [], review = [];
+  const seen = new Set(), wrong = [], review = [], hidden = [];
   for (const s of sections) {
     const file = s.path && fileAt.get(resolve(s.path));
     if (!file) { wrong.push(`출처 경로가 없거나 열거에 없음: ## ${s.title}`); continue; }
     if (seen.has(file)) wrong.push(`절이 둘: ${file}`);
     seen.add(file);
-    const items = reviewSection(s, file, dir);
-    if (items.length) review.push({ path: s.path, items });
+    const found = reviewSection(s, file, dir);
+    if (found.review.length) review.push({ path: s.path, items: found.review });
+    wrong.push(...found.wrong);
+    hidden.push(...found.hidden);
   }
   wrong.push(...pages.filter((f) => !seen.has(f)).map((f) => `절이 없는 페이지: ${f}`));
-  return { count: sections.length, wrong, review };
+  return { count: sections.length, wrong, review, hidden };
 }
 
 // wiki.mjs 가 다른 위키를 볼 자리면 돌리지 않는다. 그 위키의 log.md 에 쓰게 된다.
@@ -116,7 +146,7 @@ function lintLine(lint, all) {
 
 async function check(opts, dir, pages) {
   const all = listPages(dir).length;
-  const { count, wrong, review } = compare(readFileSync(opts.digest, "utf8"), dir, pages);
+  const { count, wrong, review, hidden } = compare(readFileSync(opts.digest, "utf8"), dir, pages);
   const lint = await lintCount(dir);
   if (lint.pages > all) wrong.push(`wiki_lint 가 열거보다 많음: ${lint.pages}, ${all}`);
   const now = fingerprint(dir);
@@ -124,7 +154,7 @@ async function check(opts, dir, pages) {
   if (wrong.length) console.log(`틀린 것 ${wrong.length}개\n${wrong.map((w) => `  ${w}`).join("\n")}`);
   const n = review.reduce((sum, r) => sum + r.items.length, 0);
   if (n) console.log(`다시 볼 항목 ${n}개(원본을 다시 열어 봄. 맞으면 그대로 둠)\n${review.map((r) => `${r.path}\n${r.items.join("\n")}`).join("\n")}`);
-  console.log(`보고에 옮길 줄: 페이지 ${pages.length}, 절 ${count}, ${lintLine(lint, all)}, 지문 ${now === opts.before ? "일치" : "불일치"}`);
+  console.log(`보고에 옮길 줄: 페이지 ${pages.length}, 절 ${count}, ${lintLine(lint, all)}, 지문 ${now === opts.before ? "일치" : "불일치"}${hidden.map((h) => `\n${h}`).join("")}`);
   return wrong.length ? 1 : 0;
 }
 
