@@ -205,13 +205,9 @@ test("iteration 0 counts as the baseline only on the clean tree the run started 
 });
 
 test("the slop pass belongs to its iteration and tree; --no-deslop drops it", (t) => {
-  const w = world(t);
-  start(w);
-  greenIteration(w);
-  next(w);
-  runGate(w, "tests", PASS, 2);
-  approve(w);
-  assert.deepEqual(check(w).json.missing, ["지금 작업 트리에 대한 이번 반복의 슬롭 점검 기록 없음"]);
+  const s = { status: "active", iter: 2, gates: [], noGates: "x", deslop: true, accepts: [], baseline: "run", startFingerprint: "x",
+    verdicts: [{ verdict: "APPROVE", iter: 2, fingerprint: "fp", seq: 2 }], deslops: [{ iter: 1, fingerprint: "fp", seq: 1 }] };
+  assert.deepEqual(checkRun(s, [], "fp").missing, ["지금 작업 트리에 대한 이번 반복의 슬롭 점검 기록 없음"]);
   const w2 = world(t);
   start(w2, ["--gates", "tests", "--no-deslop"]);
   writeFileSync(join(w2.repo, "a.txt"), "two\n");
@@ -261,6 +257,7 @@ test("evidence hands back the reviewer's orders: every output file of iteration 
   assert.match(lines[3], /`게이트 출력: <파일 경로> 통과 <수>, 실패 <수>, 건너뜀 <수>`/);
   assert.match(lines[4], /끝 200줄.*검색/);
   assert.match(lines[5], /열지 못한 파일.*`VERDICT: APPROVE` 를 쓰지 않는다/);
+  fix(w);
   next(w);
   assert.deepEqual(rs(w, ["evidence", "--dir", w.g]).json.reviewerLines.filter((l) => l.startsWith("- ")), [lines[1]], "an earlier iteration's file is not asked for");
   assert.deepEqual(reviewerLines([]), [], "a run with no gate record has no such order");
@@ -274,6 +271,118 @@ test("next stops at --max; stop ends the run with its reason, and done then refu
   assert.equal(rs(w, ["stop", "--dir", w.g, "--reason", "같은 실패 3회"]).json.status, "stopped");
   assert.equal(next(w).json.stop, "not-active");
   assert.equal(rs(w, ["done", "--dir", w.g, "--cwd", w.repo]).json.stop, "not-active");
+});
+
+// Iterations 3, 4, 6, 7, 9 and 10 of a real run changed nothing: each took a new number only to run a flaky gate again,
+// and the run stopped at its limit of ten with work that was done.
+const FLIP = (n) => nodeCmd("-e", `const fs=require('fs'),p='../runs';const n=Number(fs.existsSync(p)&&fs.readFileSync(p,'utf8'))+1;fs.writeFileSync(p,String(n));if(n<=${n}){console.log('not ok');process.exit(1)}`);
+const fix = (w, text = "two\n") => writeFileSync(join(w.repo, "a.txt"), text);
+const git = (w, ...a) => spawnSync("git", ["-C", w.repo, ...a], { env: w.env });
+const finish = (w) => rs(w, ["done", "--dir", w.g, "--cwd", w.repo]);
+
+test("next keeps the iteration while only reruns or the review are left on an unchanged tree, and hands back the commands", (t) => {
+  const w = world(t);
+  start(w);
+  next(w);
+  fix(w);
+  deslop(w);
+  const cmd = FLIP(1);
+  assert.equal(runGate(w, "tests", cmd, 1).json.verdict, "fail");
+  fix(w, "three\n");
+  deslop(w);
+  runGate(w, "tests", cmd, 1);
+  const c = check(w).json;
+  assert.ok(c.missing.includes("게이트 tests: flaky(통과 2회 더)"), JSON.stringify(c));
+  const held = next(w);
+  assert.equal(held.code, 0, held.stdout);
+  assert.deepEqual([held.json.iter, held.json.held, state(w).iter], [1, true, 1]);
+  assert.deepEqual(held.json.todo, c.todo);
+  const todo = held.json.todo.join("\n");
+  assert.match(todo, /next 없이 지금 반복 1 /);
+  assert.match(todo, /게이트 tests: 아래 명령을 2번, 하나씩 돌림: node '[^\n]*gate-evidence\.mjs' run --dir '[^\n]*' --id tests --cmd '[^\n]*' --timeout 30 --iter 1 --cwd '/);
+  assert.match(todo, /evidence --dir[^]*verdict --dir[^\n]*--by reviewer-<번호>[^\n]*--fingerprint [0-9a-f]{64}/);
+  assert.doesNotMatch(todo, / deslop --dir/, "the slop pass of this tree is there already");
+  runGate(w, "tests", cmd, 1);
+  runGate(w, "tests", cmd, 1);
+  assert.deepEqual(check(w).json.missing, ["지금 작업 트리에 대한 검토자 APPROVE 없음"]);
+  assert.equal(next(w).json.iter, 1, "a review left to do needs no new iteration");
+  approve(w);
+  assert.equal(finish(w).json.line, "RALPH COMPLETE iter=1 gates=tests approvals=1 deslop=done baseline=0 misleading=0");
+});
+
+test("the command next hands back runs as it is in this system's shell", (t) => {
+  const w = world(t);
+  start(w);
+  next(w);
+  fix(w);
+  deslop(w);
+  runGate(w, "tests", nodeCmd("-e", "console.log(\"it's\")"), 1);
+  fix(w, "three\n");
+  const line = check(w).json.todo.find((l) => l.startsWith("게이트 tests:"));
+  const cmd = line.slice(line.indexOf("node '"));
+  const r = WIN ? spawnSync("powershell.exe", ["-NoProfile", "-Command", cmd], { encoding: "utf8", env: w.env }) : spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { ...w.env, PATH: `${join(NODE, "..")}:${w.env.PATH}` } });
+  assert.equal(JSON.parse(r.stdout).verdict, "pass", r.stdout + r.stderr);
+});
+
+test("next still gives a new iteration for a change, a REJECT, a failing gate and an iteration with no record", (t) => {
+  const w = world(t);
+  start(w);
+  assert.equal(next(w).json.iter, 1);
+  assert.equal(next(w).json.iter, 2, "no record yet: as before");
+  deslop(w);
+  judge(w, "reviewer-1", "REJECT", ["--blockers", "1"]);
+  assert.match(check(w).json.todo.join("\n"), /blocker 를 고침[^\n]*next --dir/);
+  assert.equal(next(w).json.iter, 3, "REJECT");
+  deslop(w);
+  fix(w);
+  assert.equal(next(w).json.iter, 4, "a change since the last record");
+  assert.equal(runGate(w, "tests", nodeCmd("-e", "process.exit(1)"), 4).json.verdict, "fail");
+  assert.match(check(w).json.todo.join("\n"), /게이트 tests: 실패를 고침/);
+  assert.equal(next(w).json.iter, 5, "a failing gate");
+  assert.equal(next(w).json.held, undefined);
+  judge(w, "reviewer-1", "REJECT", ["--blockers", "1"]);
+  fix(w, "three\n");
+  deslop(w);
+  assert.equal(next(w).json.iter, 7, "a fix after a REJECT counts, also with a record on the new tree");
+});
+
+test("an APPROVE that completes the run says done first and commit after; a commit before it is redone in the same iteration", (t) => {
+  const w = world(t);
+  start(w, ["--gates", "tests", "--max", "1"]);
+  next(w);
+  fix(w);
+  deslop(w);
+  runGate(w, "tests", PASS, 1);
+  const v = approve(w).json;
+  assert.match(v.todo[0], / done --dir '[^']*' --cwd '/);
+  assert.match(v.todo.join("\n"), /커밋, `git add`, 파일 수정은 done 뒤에/);
+  assert.equal(next(w).json.held, true, "nothing left but done");
+  git(w, "commit", "-qam", "too early");
+  const late = finish(w);
+  assert.equal(late.code, 1);
+  assert.match(late.json.todo.join("\n"), / deslop --dir[^]*게이트 tests:[^]*verdict --dir/);
+  const held = next(w);
+  assert.deepEqual([held.code, held.json.iter, held.json.held], [0, 1, true], "the limit is not spent on work that only has to be shown again");
+  deslop(w);
+  runGate(w, "tests", PASS, 1);
+  approve(w, "reviewer-2");
+  assert.equal(finish(w).json.status, "complete");
+});
+
+test("the limit still ends a run whose last iteration was rejected or failed, whatever was changed after it", (t) => {
+  for (const bad of [(w) => judge(w, "reviewer-1", "REJECT", ["--blockers", "1"]), (w) => runGate(w, "tests", nodeCmd("-e", "process.exit(1)"), 1)]) {
+    const w = world(t);
+    start(w, ["--gates", "tests", "--max", "1"]);
+    next(w);
+    fix(w);
+    deslop(w);
+    bad(w);
+    assert.equal(next(w).json.stop, "max-spent");
+    fix(w, "three\n");
+    assert.equal(next(w).json.stop, "max-spent");
+    deslop(w);
+    assert.equal(next(w).json.stop, "max-spent", "a slop pass on the new tree does not reopen the limit");
+  }
 });
 
 test("another repo, a folder no init made, a repo with no git and an unreadable record are stops", (t) => {

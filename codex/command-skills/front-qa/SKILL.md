@@ -50,7 +50,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
    - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
-   - 로컬 커밋 + `scripts/parity-gate.sh:TEST_FLOOR` 실측 상향(같은 커밋). dead-code 제거 시 floor 하향도 정당(문서화).
+   - `scripts/parity-gate.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다. 승인 뒤에 바꾸면 다시 검토받아야 한다. dead-code 제거 시 floor 하향도 정당(문서화).
+   - 로컬 커밋은 승인 뒤에 `TEST_FLOOR` 와 함께 한다. Codex 는 `ralph` 의 `done` 이 `RALPH COMPLETE` 를 낸 뒤다. 먼저 커밋하면 게이트와 승인이 모두 낡는다.
    - 위험 스테이지(env·deps·build·CSS토큰·스키마)는 **전체 parity-gate** 실행.
 4. **홀리스틱 리뷰(Step7)**: critic(opus, 3단계와 같은 하위 에이전트를 새로 부름)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
 5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경.
