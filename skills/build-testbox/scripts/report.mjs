@@ -28,7 +28,10 @@ const HINTS = {
   "host-deps": () => "브라우저 실행에 필요한 OS 라이브러리 없음. --browser-in-container 사용",
   "launch-failed": () => "실행 실패. 로그 확인",
   "unknown-device": () => "이 Playwright 판에 없는 기기 이름",
-  timeout: () => "시간 초과. --timeout 을 늘림",
+  timeout: (c) => {
+    const launch = /browserType\.launch\w*: Timeout (\d+)ms/.exec(c.detail || "");
+    return launch ? `브라우저를 띄우다 ${launch[1] / 1000}초를 넘김. --timeout 을 그보다 늘림` : "시간 초과. --timeout 을 늘림";
+  },
   sandbox: () => SANDBOX_HINT,
 };
 

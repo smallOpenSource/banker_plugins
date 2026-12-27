@@ -16,7 +16,7 @@ test("run defaults", () => {
   assert.equal(o.cmd, "cat /etc/os-release");
   assert.equal(o.engine, "auto");
   assert.equal(o.network, null);
-  assert.equal(o.timeout, 300);
+  assert.deepEqual([o.timeout, o.launchTimeout], [300, 60]);
   assert.ok(o.jobs >= 1 && o.jobs <= 4);
   assert.equal(o.url, null);
   assert.equal(imageFor(o, "rocky8"), DEFAULT_IMAGES.rocky8);
@@ -33,7 +33,7 @@ test("run options parse", () => {
   assert.equal(imageFor(o, "mine"), "localhost/mine:1");
   assert.equal(o.network, "none");
   assert.equal(o.jobs, 2);
-  assert.equal(o.timeout, 5);
+  assert.deepEqual([o.timeout, o.launchTimeout], [5, 5]);
   assert.equal(o.engine, "podman");
   assert.equal(o.json, true);
   assert.deepEqual(parseArgs(["run", "--url", "http://localhost:1/", "--os", "none"]).os, []);

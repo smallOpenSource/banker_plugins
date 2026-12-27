@@ -106,7 +106,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | `--src <dir>` | 컨테이너로 넣을 소스 | 작업 폴더 |
 | `--engine auto\|docker\|podman` | `auto` 는 실제 docker, podman, podman 에뮬레이션 docker 순 | `auto` |
 | `--network bridge\|none\|host` | 컨테이너 네트워크 | 엔진 기본 |
-| `--jobs N`, `--timeout <초>` | 묶음마다 동시 칸 수, 칸마다 시간 제한 | `min(4, CPU 수)`, 300 |
+| `--jobs N` | 묶음마다 동시 칸 수 | `min(4, CPU 수)` |
+| `--timeout <초>` | 칸마다 시간 제한. 브라우저를 띄우는 제한도 이 값이 됨 | 300, 띄우기는 60 |
 | `--out <dir>` | 결과 폴더 | `./.testbox/<시각>` |
 | `--playwright-from-project` | 프로젝트 `node_modules` 의 Playwright(그 프로젝트 코드가 돎) | 꺼짐 |
 | `--playwright-dir <폴더>` | 이 폴더의 `node_modules/playwright` 를 씀. `detect`, `setup` 에도 씀. 환경 변수 `BUILD_TESTBOX_PLAYWRIGHT_DIR` 보다 앞 | 없음 |
