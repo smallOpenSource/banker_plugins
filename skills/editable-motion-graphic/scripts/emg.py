@@ -79,6 +79,11 @@ DEFAULTS = {
     "film": {"maxBytes": 240000},
 }
 MEDIA = ("film.webm", "first.webp", "last.webp")
+# 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
+CHECK_LEFT = (
+    "마지막 답에 적을 것: 이 결과를 새로 본 확인 에이전트의 판정, 못 본 항목의 이름(없으면 없음), "
+    "확인용 서버를 껐는지. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
+)
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
@@ -1381,6 +1386,7 @@ def _build(project, plan, threads, force=False):
         for name in (*MEDIA, *PAGE_FILES, "report.json"):
             os.replace(tmp / name, project.out / name)
     print(f"끝남: {project.out}. 영상 {film['bytes']}바이트, crf {film['crf']}")
+    print(CHECK_LEFT)
     return 0
 
 
@@ -1427,6 +1433,8 @@ def _swap_page(project, tmp):
         if new
         else "바뀐 것이 없어 결과를 그대로 둠"
     )
+    if new:
+        print(CHECK_LEFT)
     return 0
 
 
