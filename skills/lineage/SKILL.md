@@ -182,6 +182,7 @@ Python 은 3.7 이상을 쓴다(EL8 기본 `python3` 는 3.6 이라 `python3.11`
   또는 단일 세션:
 auto-discover: Codex 안이면(CODEX_THREAD_ID) <CODEX_HOME>/sessions/*/*/*/rollout-*-<그 id>.jsonl,
                아니면 (~/.claude/projects/<encoded-cwd>/*.jsonl most-recent)
+               CLAUDE_CONFIG_DIR 이 있으면 ~/.claude 대신 그 폴더만 (없으면 본 폴더를 알림)
   → --session FILE 명시
   → --from-transcript - stdin paste
   → 모두 실패 시 exit 2 + 옵션 안내
