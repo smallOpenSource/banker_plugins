@@ -116,6 +116,26 @@ test("a ring one pixel larger with a thinner line: both sizes and both lines are
   assert.match(line, /#2f6b4f 면 전체 목표 40,40 20x20, 결과 40,40 21x21\. 선 두께 목표 3px, 결과 2px$/);
 });
 
+test("a round border of 1px is measured whole, not as the four sides its faint corners leave", (t) => {
+  const card = (r, line) => box(20, 20, 200, 80, [r, r], line, 0x333333, () => 0xffffff);
+  const told = (a, b) => shapes(t, a, b).join("\n");
+  for (const [a, b] of [[1, 2], [2, 1]]) assert.match(told(card(8, a), card(8, b)), new RegExp(`#333333 면 전체 20,20 200x80 는 같음\\. 선 두께 목표 ${a}px, 결과 ${b}px(?!.*반지름)`));
+  assert.match(told(card(8, 1), card(12, 1)), /#333333 면 전체 20,20 200x80 는 같음\. 네 모서리 반지름 목표 약 [78](\.\d)?px, 결과 약 1[12](\.\d)?px$/);
+  assert.match(told(card(0, 1), card(8, 1)), /네 모서리 반지름 목표 0px, 결과 약 [78](\.\d)?px$/);
+});
+
+test("an edge covered in part all along gives no radius: it was read as 19px for 8px", (t) => {
+  const half = (r) => { const card = box(20, 20, 200, 80, [r, r], 0, GREEN, ROW); return (x, y) => (y === 99 && x >= 28 && x < 212 ? mix(GREEN, 0xf3ead8, 0.55) : card(x, y)); };
+  assert.doesNotMatch(shapes(t, half(8), half(14)).join("\n"), /왼쪽 아래|네 모서리/);
+});
+
+test("a rule stays a line: its straight part is told, no width or radius is made up, and it is no pair for a card", (t) => {
+  const rule = (w) => (x, y) => (y === 40 && x >= 20 && x < 20 + w ? 0x333333 : 0xffffff);
+  assert.match(shapes(t, rule(200), rule(150)).join("\n"), /#333333 가는 선의 곧은 부분 목표 20,40 200x1, 결과 20,40 150x1$/);
+  const [line] = shapes(t, rule(200), box(20, 40, 200, 60, [8, 8], 1, 0x333333, () => 0xffffff));
+  assert.doesNotMatch(line, /선 두께|반지름|면 전체/);
+});
+
 test("a bar with a square end where the shot has a round one: the corners are named with both radii", (t) => {
   const track = box(20, 50, 200, 16, [8, 8], 0, SAND, ROW);
   const [line, more] = shapes(t, box(20, 50, 100, 16, [8, 0], 0, GREEN, track), box(20, 50, 100, 16, [8, 8], 0, GREEN, track));
@@ -132,7 +152,9 @@ test("a card with a thinner border and rounder corners is told whole, though the
 test("letters: one factor when both sides agree, the move alone when they do not, none for a dot, a label and a tag together", () => {
   const at = (x0, y0, w, h) => ({ x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 });
   assert.match(lineText(at(622, 97, 24, 13), at(627, 104, 20, 11)), /^글자 크기에 곱할 값 1\.19\([^)]*\)[^\n]*왼쪽 끝 -5px, 오른쪽 끝 -1px, 세로 가운데 -6px$/);
-  assert.equal(lineText(at(207, 266, 69, 17), at(208, 264, 73, 16)), "목표가 너비 0.95배, 높이 1.06배라 글자 크기로는 맞지 않음. 옮길 값 가로 -3px, 세로 +3px");
+  assert.equal(lineText(at(207, 266, 69, 17), at(208, 264, 73, 16)), "목표가 너비 0.95배, 높이 1.06배라 글자 크기로는 맞지 않음. 어긋남(목표에서 결과를 뺀 값) 왼쪽 끝 -1px, 오른쪽 끝 -5px, 세로 가운데 +3px");
+  // letter-spacing 1px in the shot: told to move -7px, the run put a left end that was right wrong and stuck there
+  assert.equal(lineText(at(41, 42, 177, 15), at(41, 42, 200, 15)), "높이는 같고 목표의 너비가 0.89배라 글자 크기인지 자간인지 글꼴인지 가르지 못함. 어긋남(목표에서 결과를 뺀 값) 왼쪽 끝 0px, 오른쪽 끝 -23px, 세로 가운데 0px");
   assert.match(lineText(at(155, 91, 125, 30), at(155, 96, 96, 20)), /^글자 크기에 곱할 값 1\.30\(/, "both sides say larger: the smaller change");
   assert.equal(lineText(at(354, 467, 92, 18), at(355, 465, 91, 18)), "크기 맞음. 옮길 값 가로 0px, 세로 +2px");
   const width = 200;

@@ -181,7 +181,8 @@ function merged(told) {
   return [...by].map(([text, at]) => `${at.slice(0, 4).join(" / ")}${at.length > 4 ? ` 외 ${at.length - 4}곳` : ""}: ${text}`);
 }
 
-export function compare(refFile, shotFile) {
+/** The finished lines. `sizes`: what to say when the two are not of one size. */
+export function compare(refFile, shotFile, sizes = "같은 viewport 와 배율로 다시 찍어 견준다") {
   const [ref, shot] = [flat(refFile), flat(shotFile)];
   const [w, h] = [Math.min(ref.width, shot.width), Math.min(ref.height, shot.height)];
   const { count, boxes } = places(ref, shot, w, h);
@@ -190,7 +191,7 @@ export function compare(refFile, shotFile) {
   const same = ref.width === shot.width && ref.height === shot.height;
   return [
     `픽셀 비교(관측): 목표 ${basename(refFile)} ${ref.width}x${ref.height}, 결과 ${basename(shotFile)} ${shot.width}x${shot.height}. 다른 화소 ${((count / (w * h)) * 100).toFixed(2)}%(${count}개, 채널 차 ${TOL} 초과)`,
-    same ? null : `크기가 달라 왼쪽 위 ${w}x${h} 만 견줌. 같은 viewport 와 배율로 다시 찍어 견준다`,
+    same ? null : `크기가 달라 왼쪽 위 ${w}x${h} 만 견줌. ${sizes}`,
     ...(read ? listed("같은 자리의 면 색이 다른 곳(넓은 순)", moved.map((f) => `목표 ${hex(f.from)}, 결과 ${hex(f.to)}: 화면의 ${(f.share * 100).toFixed(1)}%, 처음 자리 ${f.x},${f.y}`)) : ["같은 자리의 면 색: 가르지 못함(한 색으로 고른 면이 없음. 사진이나 손실 압축 그림)"]),
     ...listed("면이나 테두리의 모양이 다른 자리(차이 난 화소의 왼쪽,위 너비x높이. 물건의 크기가 아님)", merged(told.filter((p) => !p.letters))),
     ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.filter((p) => p.letters))),

@@ -68,6 +68,31 @@ function found(img, color) {
   return by.get(color);
 }
 
+// A side one or two pixels thick: a rule, or one side of a border whose round corners are too faint to join it.
+const strip = (b) => Math.min(wide(b), high(b)) <= 2 && Math.max(wide(b), high(b)) >= 8;
+
+/**
+ * The whole border a strip is a side of: joined again over the blended pixels of its corners. null when that gives no
+ * thin outline with the strip at its edge (a rule, or a shadow of nearly the same color).
+ */
+function outline(img, color, b) {
+  const flat = high(b) <= 2;
+  const middle = flat ? [(b.x0 + b.x1) >> 1, b.y0] : [b.x0, (b.y0 + b.y1) >> 1];
+  const beside = (d) => (flat ? [middle[0], d < 0 ? b.y0 - 1 : b.y1 + 1] : [d < 0 ? b.x0 - 1 : b.x1 + 1, middle[1]]);
+  const grounds = [-1, 1].map(beside).filter(([x, y]) => x >= 0 && y >= 0 && x < img.width && y < img.height).map(([x, y]) => img.at(x, y));
+  const most = 12 * (img.width + img.height);
+  const f = flood(img, middle, (c) => grounds.every((g) => cover(c, color, g) >= 0.2), { seen: new Uint8Array(img.px.length) }, [1, 1], (o) => o.n > most);
+  if (!f || Math.min(wide(f), high(f)) < 6 || f.n > 6 * (wide(f) + high(f))) return null;
+  const edge = flat ? b.y0 === f.y0 || b.y1 === f.y1 : b.x0 === f.x0 || b.x1 === f.x1;
+  return edge ? { ...f, outline: true } : null;
+}
+
+function settled(img, color, b) {
+  if (!strip(b)) return fitted(img, b, color);
+  if (b.whole === undefined) b.whole = outline(img, color, b);
+  return b.whole ?? { ...b, strip: true };
+}
+
 // The largest face of this color that reaches into the place. One that fills the picture is the ground, not a thing.
 function face(img, color, place) {
   const [{ seen, list }, on] = [found(img, color), (c) => apart(c, color) <= TOL];
@@ -81,27 +106,46 @@ function face(img, color, place) {
     const f = list[seen[k]];
     if (f && (!best || f.n > best.n)) best = f;
   }
-  return best && !(wide(best) === img.width && high(best) === img.height) ? fitted(img, best, color) : null;
+  return best && !(wide(best) === img.width && high(best) === img.height) ? settled(img, color, best) : null;
 }
 
-// The covered length from (x, y) inward along dx, dy, up to `most`; `empty` counts what is not covered.
-function along(img, color, [x, y, dx, dy], most, out, empty = false) {
+// The covered length from (x, y) inward along dx, dy, up to `most`.
+function along(img, color, [x, y, dx, dy], most, out) {
   let sum = 0;
   for (let i = 0; i < most; i += 1) {
     const c = cover(img.at(x + dx * i, y + dy * i), color, out);
-    if (empty ? c > 0.9 : c < 0.1) break;
-    sum += empty ? 1 - c : c;
+    if (c < 0.1) break;
+    sum += c;
   }
   return sum;
 }
 
-// The radius of one corner, from the part of its square the face leaves empty. dx, dy point into the box.
+// The length from (x, y) inward that is not covered yet. A thin line may cover no pixel whole: it is met where the
+// cover stops growing.
+function before(img, color, [x, y, dx], most, out) {
+  let [sum, was] = [0, 0];
+  for (let i = 0; i < most; i += 1) {
+    const c = cover(img.at(x + dx * i, y), color, out);
+    if (c > 0.9) return sum;
+    if (c < was - 0.05) return sum - (1 - was);
+    sum += 1 - c;
+    was = c;
+  }
+  return sum;
+}
+
+// The radius of one corner, from the part of its square the face leaves empty. dx, dy point into the box. NaN when it
+// cannot be told: the ground at the corner has the color of the face (inside a thin round border on the same ground), or
+// a side is covered in part all along (half a pixel, a border of nearly the same color), which would count as empty.
 function radius(img, box, color, [x, y, dx, dy]) {
   const [ox, oy] = [x - dx, y - dy];
   if (ox < 0 || oy < 0 || ox >= img.width || oy >= img.height) return 0;
+  const out = img.at(ox, oy);
+  const whole = (px, py) => cover(img.at(px, py), color, out) > 0.9;
+  if (apart(out, color) <= TOL || !whole(x + dx * (wide(box) >> 1), y) || !whole(x, y + dy * (high(box) >> 1))) return NaN;
   let empty = 0;
   for (let j = 0; j < Math.ceil(high(box) / 2); j += 1) {
-    const row = along(img, color, [x, y + dy * j, dx, 0], Math.ceil(wide(box) / 2), img.at(ox, oy), true);
+    const row = before(img, color, [x, y + dy * j, dx], Math.ceil(wide(box) / 2), out);
     if (!row) break;
     empty += row;
   }
@@ -109,9 +153,10 @@ function radius(img, box, color, [x, y, dx, dy]) {
 }
 
 // { box, line, round }: line 0 for a filled face; round null when the outline is no box with round corners (an icon).
+// { box, strip } for a thin straight line, of which nothing else is known.
 function measured(img, color, place) {
   const b = face(img, color, place);
-  if (!b) return null;
+  if (!b || b.strip) return b && { box: b, strip: true };
   const [mx, my] = [(b.x0 + b.x1) >> 1, (b.y0 + b.y1) >> 1];
   const lines = [along(img, color, [b.x0, my, 1, 0], wide(b), img.at(Math.max(b.x0 - 1, 0), my)), along(img, color, [mx, b.y0, 0, 1], high(b), img.at(mx, Math.max(b.y0 - 1, 0)))];
   const thin = lines[0] < wide(b) / 3 && lines[1] < high(b) / 3 && Math.abs(lines[0] - lines[1]) <= 1;
@@ -138,6 +183,16 @@ function roundText(a, b) {
 
 const lineName = (n) => (n ? `${n}px` : "없음(채워짐)");
 
+// What differs between the two sides of one color, or null. A line against a face is no pair to measure.
+function pairText(a, b, color) {
+  const moved = ends(a.box, b.box);
+  if (a.strip || b.strip) return a.strip && b.strip && moved ? { moved, text: `${hex(color)} 가는 선의 곧은 부분 목표 ${boxText(a.box)}, 결과 ${boxText(b.box)}` } : null;
+  const more = [a.line === b.line ? null : `선 두께 목표 ${lineName(a.line)}, 결과 ${lineName(b.line)}`, roundText(a, b)].filter(Boolean);
+  if (!moved && !more.length) return null;
+  const at = moved ? `${hex(color)} 면 전체 목표 ${boxText(a.box)}, 결과 ${boxText(b.box)}` : `${hex(color)} 면 전체 ${boxText(a.box)} 는 같음`;
+  return { moved, text: [at, ...more].join(". ") };
+}
+
 // Two boxes mostly in the same place: in a wide place a color may meet another thing of that color.
 function overlap(a, b) {
   const both = Math.max(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) + 1, 0) * Math.max(Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) + 1, 0);
@@ -150,11 +205,8 @@ export function faceText(ref, shot, place, colors, together = false) {
   for (const color of colors) {
     const [a, b] = [measured(ref, color, place), measured(shot, color, place)];
     if (!a || !b || (together && !overlap(a.box, b.box))) continue;
-    const moved = ends(a.box, b.box);
-    const more = [a.line === b.line ? null : `선 두께 목표 ${lineName(a.line)}, 결과 ${lineName(b.line)}`, roundText(a, b)].filter(Boolean);
-    if (!moved && !more.length) continue;
-    const at = moved ? `${hex(color)} 면 전체 목표 ${boxText(a.box)}, 결과 ${boxText(b.box)}` : `${hex(color)} 면 전체 ${boxText(a.box)} 는 같음`;
-    told.set(boxText(a.box), { moved, text: [at, ...more].join(". ") });
+    const pair = pairText(a, b, color);
+    if (pair) told.set(boxText(a.box), pair);
   }
   return [...told.values()].sort((x, y) => x.moved - y.moved).map((x) => x.text);
 }
@@ -201,15 +253,19 @@ export function lineOf(img, place, base, reach) {
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 const middle = (a, b, k) => Math.round((a[`${k}0`] + a[`${k}1`] - b[`${k}0`] - b[`${k}1`]) / 2);
 
-/** What to do to a line of letters (a: the reference, b: the shot). Moves are to the right and down when positive. */
+/**
+ * What to do to a line of letters (a: the reference, b: the shot). Moves are to the right and down when positive. A way
+ * to move is told for a line of the right size only: moving a line of another width puts the end that was right wrong.
+ */
 export function lineText(a, b) {
   const [w, h] = [wide(a) / wide(b), high(a) / high(b)];
-  const move = `옮길 값 가로 ${signed(middle(a, b, "x"))}px, 세로 ${signed(middle(a, b, "y"))}px`;
-  if (Math.abs(wide(a) - wide(b)) <= 1 && Math.abs(high(a) - high(b)) <= 1) return `크기 맞음. ${move}`;
+  if (Math.abs(wide(a) - wide(b)) <= 1 && Math.abs(high(a) - high(b)) <= 1) return `크기 맞음. 옮길 값 가로 ${signed(middle(a, b, "x"))}px, 세로 ${signed(middle(a, b, "y"))}px`;
+  const off = `어긋남(목표에서 결과를 뺀 값) 왼쪽 끝 ${signed(a.x0 - b.x0)}px, 오른쪽 끝 ${signed(a.x1 - b.x1)}px, 세로 가운데 ${signed(middle(a, b, "y"))}px`;
+  if (high(a) === high(b)) return `높이는 같고 목표의 너비가 ${w.toFixed(2)}배라 글자 크기인지 자간인지 글꼴인지 가르지 못함. ${off}`;
   const both = `너비 ${w.toFixed(2)}배, 높이 ${h.toFixed(2)}배`;
   const agree = Math.abs(w - h) <= 1 / wide(b) + 1 / high(b);
   const least = Math.abs(w - 1) < Math.abs(h - 1) ? w : h;
-  if (!agree && ((w - 1) * (h - 1) <= 0 || Math.abs(least - 1) < 0.05)) return `목표가 ${both}라 글자 크기로는 맞지 않음. ${move}`;
+  if (!agree && ((w - 1) * (h - 1) <= 0 || Math.abs(least - 1) < 0.05)) return `목표가 ${both}라 글자 크기로는 맞지 않음. ${off}`;
   const scale = agree ? (wide(a) + high(a)) / (wide(b) + high(b)) : least;
-  return `글자 크기에 곱할 값 ${scale.toFixed(2)}(목표가 ${both}). 크기를 고치기 전의 어긋남 왼쪽 끝 ${signed(a.x0 - b.x0)}px, 오른쪽 끝 ${signed(a.x1 - b.x1)}px, 세로 가운데 ${signed(middle(a, b, "y"))}px`;
+  return `글자 크기에 곱할 값 ${scale.toFixed(2)}(목표가 ${both}). 크기를 고치기 전의 ${off}`;
 }

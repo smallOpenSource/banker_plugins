@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
-import { granted } from "./visual-loop.mjs";
+import { granted, rightSize } from "./visual-loop.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./visual-loop.mjs", import.meta.url));
 const FIRST = "목표.png 와 같게 index.html 을 고쳐 줘";
@@ -24,12 +24,12 @@ function chunk(kind, body) {
   sum.writeUInt32BE(~c >>> 0);
   return Buffer.concat([len, data, sum]);
 }
-// A page with one bar `long` wide. `level`: another file with the same pixels.
-function picture(long, level = 9) {
-  const raw = Buffer.alloc((W * 3 + 1) * H);
-  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) raw.writeUIntBE(y >= 40 && y < 60 && x >= 20 && x < 20 + long ? 0x2f6b4f : 0xf3ead8, y * (W * 3 + 1) + 1 + x * 3, 3);
+// A page with one bar `long` wide. `level`: another file with the same pixels. `w`: how wide the page is.
+function picture(long, level = 9, w = W) {
+  const raw = Buffer.alloc((w * 3 + 1) * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < w; x += 1) raw.writeUIntBE(y >= 40 && y < 60 && x >= 20 && x < 20 + long ? 0x2f6b4f : 0xf3ead8, y * (w * 3 + 1) + 1 + x * 3, 3);
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(W); head.writeUInt32BE(H, 4); head[8] = 8; head[9] = 2;
+  head.writeUInt32BE(w); head.writeUInt32BE(H, 4); head[8] = 8; head[9] = 2;
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level })), chunk("IEND", Buffer.alloc(0))]);
 }
 
@@ -51,7 +51,8 @@ test("the first words name no viewport: refused with the question to send, and t
   for (let i = 0; i < 2; i += 1) {
     const r = approve(FIRST);
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stdout, /^승인이 아님: 사용자의 말에 화면 크기 160x120 이 없음/);
+    assert.match(r.stdout, i ? /^승인이 아님: 물은 뒤에 더해진 말이 없음/ : /^승인이 아님: 사용자의 말에 화면 크기 160x120 이 없음/);
+    assert.match(r.stdout, /거절, 미룸, 되물음은 승인이 아니니 approve 를 돌리지 않고 더 물음/);
     assert.match(r.stdout, /\n목표 그림은 목표\.png, 화면 크기\(viewport\)는 160x120 으로 진행해도 될까요\?[^\n]*\n$/);
   }
   assert.ok(!existsSync(join(dir, "approval.md")) && !existsSync(join(dir, "reference.png")));
@@ -76,10 +77,14 @@ test("which words approve", () => {
   const ok = (said, more = {}) => granted({ viewport: "800x600", sha256: "a", asked: null, made: false, said, ...more });
   for (const s of ["목표.png 와 같게, 800x600 으로", "목표.png 가 목표야. 가로 800 세로 600", "goal.png at 800 by 600"]) assert.ok(ok([s]), s);
   assert.ok(ok(["첫 화면은 1,440x900"], { viewport: "1440x900" }));
-  for (const s of [FIRST, "목표-800x600.png 와 같게 고쳐 줘", "https://x.kr/800/600 처럼", "폭은 800", "1280x720 으로. 800 원, 600 개"]) assert.ok(!ok([s]), s);
-  for (const s of ["응, 맞아", "네", "좋아요 진행해 주세요", "yes please", "화면은 800x600 이야"]) assert.ok(ok([FIRST, s], { asked }), s);
-  for (const s of ["아니", "응 근데 1280x720 으로", "다른 그림으로 할래", "예약 화면도 있어?", "그래픽이 뭐야", "진행하지 마", "800x600 은 아니야"]) assert.ok(!ok([FIRST, s], { asked }), s);
+  for (const s of [FIRST, "목표-800x600.png 와 같게 고쳐 줘", "https://x.kr/800/600 처럼", "폭은 800", "1280x720 으로"]) assert.ok(!ok([s]), s);
+  // What came after the question is read by the session, not sorted here: any way to say yes goes through.
+  for (const s of ["네네", "오케이", "이대로 해 주세요", "네, 바꾸지 말고 그대로 진행해 주세요", "네, 그림 크기대로요", "yes, no changes"]) assert.ok(ok([FIRST, s], { asked }), s);
+  assert.ok(!ok([FIRST], { asked }), "no answer yet");
+  assert.ok(!ok(["$visual-ralph 목표.png 와 같게 고쳐 줘"], { asked }), "the first words in another form are no answer");
+  assert.ok(!ok([FIRST, "네"], { asked: { ...asked, said: [FIRST, "네"] } }) && ok([FIRST, "네", "네"], { asked: { ...asked, said: [FIRST, "네"] } }), "the same word again is a new answer");
   assert.ok(ok([FIRST, "아니, 1280x720 으로 해"], { asked, viewport: "1280x720" }));
+  assert.ok(!ok([FIRST, "네"], { asked, viewport: "1280x720" }), "a yes to another size");
   assert.ok(!ok([FIRST, "네"], { asked, sha256: "b" }), "a yes to another picture");
   assert.ok(!ok(["800x600 으로 만들어 줘"], { made: true }), "a generated picture is always shown first");
   assert.ok(ok(["800x600 으로 만들어 줘", "좋아"], { made: true, asked: { ...asked, said: ["800x600 으로 만들어 줘"] } }));
@@ -109,7 +114,7 @@ test("the picture's pixel size is not a viewport the user gave: not in approval.
     rmSync(join(dir, "approval-question.json"));
   }
   approve(CODEX_FIRST);
-  assert.equal(approve(CODEX_FIRST, NOTE).status, 1, "nor as the answer to the question");
+  assert.equal(approve(`${CODEX_FIRST}\n${NOTE}`).status, 1, "nor added to the first words after the question");
   copyFileSync(goal, join(dir, "reference.png"));
   writeFileSync(join(dir, "approval.md"), `\uFEFF# Reference approval\n\n승인 원문: "${CODEX_FIRST}"\n\n${NOTE}\n`);
   shot(1, 80);
@@ -169,6 +174,66 @@ test("a shot with the pixels of a judged one takes its verdict over with the rea
   assert.match(run("next").stdout, /shot-11\.png\(verdict-11\.json 없음\)/);
 });
 
+test("a verdict holds for the shot and the reference it was given for: another picture under the same name has none", (t) => {
+  const { home, dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  shot(1, 80);
+  verdict(1, 95);
+  assert.equal(run("next").status, 0);
+  shot(1, 10);
+  const report = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+  assert.equal(report.status, 1);
+  assert.match(report.stdout, /까닭: verdict-1\.json 없음\n/);
+  assert.match(readFileSync(join(dir, "diff-1.md"), "utf8"), /결과 20,40 10x20/, "measured again");
+  verdict(1, 95);
+  assert.equal(run("next").status, 0, "a verdict given after that counts");
+  const other = join(home, "새.png");
+  writeFileSync(other, picture(30));
+  assert.equal(run("approve", "--reference", other, "--said", "새.png 로, 160x120").status, 0);
+  const next = run("next");
+  assert.equal(next.status, 1);
+  assert.match(next.stdout, /verdict-1\.json 은 지금의 reference\.png 를 본 판정이 아니라 verdict-1\.old\.json 으로 옮김\n다음 할 일: 판정/);
+  shot(1, 33); // taken again between the judge's instruction and its answer
+  verdict(1, 95);
+  assert.match(run("next").stdout, /verdict-1\.json 은 지금의 shot-1\.png 를 본 판정이 아니라/);
+});
+
+test("a JPEG approved after another picture does not take over the reference.png that is there", (t) => {
+  const { home, dir, approve, run } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  const jpg = join(home, "goal.jpg");
+  writeFileSync(jpg, Buffer.from("ffd8ffe000104a464946", "hex"));
+  const again = () => run("approve", "--reference", jpg, "--said", "goal.jpg 로 160x120", "--viewport", "160x120").status;
+  assert.equal(again(), 0);
+  assert.match(run("next").stdout, /reference\.png 가 없음/);
+  writeFileSync(join(dir, "reference.png"), picture(80));
+  assert.equal(again(), 0);
+  assert.ok(existsSync(join(dir, "reference.png")), "the shot of this same picture stays");
+});
+
+test("a shot of the wrong size is taken again before anyone judges it; the user's own size is not", (t) => {
+  assert.equal(rightSize([160, 120], [160, 120], "160x120"), null);
+  assert.match(rightSize([320, 240], [160, 120], "160x120"), /^160x120\(/);
+  assert.match(rightSize([800, 600], [1600, 1200], "800x600"), /^1600x1200\([^)]*배율 2\)$/);
+  for (const [is, ref] of [[[1280, 720], [800, 600]], [[2560, 1440], [800, 600]], [[1280, 3000], [1280, 2900]]]) assert.equal(rightSize(is, ref, "1280x720"), null, is.join("x"));
+  assert.match(rightSize([800, 600], [800, 600], "1280x720"), /^너비 1280\(/);
+  const { dir, goal, approve, run, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  writeFileSync(join(dir, "shot-1.png"), picture(40, 9, 80));
+  verdict(1, 95);
+  const next = run("next");
+  assert.equal(next.status, 1);
+  assert.match(next.stdout, /다음 할 일: 다시 찍기\. shot-1\.png 의 크기가 80x120 임\. 맞는 크기는 160x120\(viewport 160x120, 배율 1\)\n같은 이름/);
+  assert.match(run("report").stdout, /까닭: shot-1\.png 의 크기가 80x120 임/);
+  assert.equal(run("approve", "--reference", goal, "--viewport", "80x120", "--said", "목표.png 를 80x120 화면으로").status, 0);
+  verdict(1, 95);
+  const own = run("next");
+  assert.equal(own.status, 0, own.stdout);
+  const diff = readFileSync(join(dir, "diff-1.md"), "utf8");
+  assert.match(diff, /승인한 viewport 80x120 에 맞으므로 다시 찍지 않는다/);
+  assert.doesNotMatch(diff, /다시 찍어/);
+});
+
 test("the report: every reason it is not done, then the finished lines", (t) => {
   const { dir, approve, run, shot, verdict } = setup(t);
   approve("목표.png 와 같게 160x120 으로");
@@ -182,10 +247,17 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   verdict(1, 70);
   verdict(2, 95, { independent: false });
   const out = join(dir, "..", "report.md");
-  const r = run("report", "--ralph", "검토 architect APPROVE, 슬롭 정리 1건", "--checks", "npm test 1 통과", "--out", out);
+  const said = ["--ralph", "검토 architect APPROVE, 슬롭 정리 1건", "--checks", "npm test 1 통과"];
+  for (const [more, why] of [[[], /검토자의 승인이 없음\(--reviewer 없음\)\. 빌드와 시험이 통과하지 않음\(--checks-exit 없음\)/], [["--reviewer", "none", "--checks-exit", "0"], /승인이 없음\(--reviewer none\)\n/], [["--reviewer", "approved", "--checks-exit", "3"], /까닭: 빌드와 시험이 통과하지 않음\(--checks-exit 3\)\n/]]) {
+    const no = run("report", ...said, ...more);
+    assert.equal(no.status, 1, more.join(" "));
+    assert.match(no.stdout, why);
+  }
+  assert.equal(run("report", ...said, "--reviewer", "아마 승인").status, 2);
+  const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), r.stdout);
-  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]*\n빌드와 시험: npm test 1 통과\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
+  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
 });
 
 test("a picture that is no PNG asks for a PNG of it; words from a file; wrong arguments exit 2; --help exits 0", (t) => {
