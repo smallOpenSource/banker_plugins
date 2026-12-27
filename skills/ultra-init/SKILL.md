@@ -113,7 +113,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 
 ### Phase 4 — COMPLETE (완료 / 정리)
 - `Skill("oh-my-claudecode:cancel")` → clear ralph / mode state cleanly (don't leave stale state files). On Codex banker's `ralph` sets no OMX mode: there is nothing to cancel for it.
-- Emit a **concise, evidence-backed summary**. Its first line is `완료` only when every item of the task list has its evidence, else `STOPPED(<item> 건너뜀)` for an item left out, or `STOPPED(<ITERATE, INCONCLUSIVE or what stopped it>)`. Then: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
+- Emit a **concise, evidence-backed summary**. Its first line is `완료` only when every item of the task list has its evidence, else `STOPPED(<item> 건너뜀)` for an item left out, or `STOPPED(<ITERATE, INCONCLUSIVE or what stopped it>)`. Then: what was planned (plan path), stories delivered, every file this run changed (the paths in `git status --porcelain -uall`, test files included, and those of any commit ralph made), reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
 - **QA block:** copied character for character from ralph-qa's report; a sentence such as "QA approved, all tests passed" does not replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
   ```
   <ralph-qa's gate block, every line from 게이트(관측): on>

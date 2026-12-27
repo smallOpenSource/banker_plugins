@@ -174,7 +174,7 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
    - 기본 1명. 바뀐 파일이 20개를 넘거나 보안, 권한, 구조 변경이면 2명
    - 검토 중에는 작업 트리를 바꾸지 않는다
    - 검토자에게 주는 것: 작업, 계획과 수용 기준, 시작 HEAD, `git diff <시작 HEAD>` 를 보는 방법, `evidence` 출력(반복 0 기준선과 이번 반복의 게이트 기록, 출력 파일 경로, 받아들인 기준선), `check` 의 `warnings`, 5의 `fingerprint`
-   - 검토자 지시: 파일을 고치지 않음. 첫 줄은 `VERDICT: APPROVE` 나 `VERDICT: REJECT`. blocker 마다 `파일:줄`, 무엇이 틀렸나, 왜. 수용 기준마다 충족 여부. 받아들인 기준선이 이 작업의 실패면 blocker
+   - 검토자 지시: 파일을 고치지 않음. 첫 줄은 `VERDICT: APPROVE` 나 `VERDICT: REJECT`. blocker 마다 `파일:줄`, 무엇이 틀렸나, 왜. 수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`(시험할 수 없는 기준이면 다른 근거와 까닭. 문서처럼 시험이 없는 대상이면 해당 없음). 시험 코드를 읽고, 그 동작을 없애거나 틀리게 바꿔도 통과할 시험이면 blocker(예: 종료 코드만 봄, "고른 것만 지운다" 를 다른 항목 없이 봄). 받아들인 기준선이 이 작업의 실패면 blocker
    - 판정마다 5의 `fingerprint` 로 기록한다. blocker 가 하나라도 있으면 `REJECT` 다. 기록 때 트리가 바뀌었으면 `stale-review` 로 멈추니 다시 검토받는다
 
    ```bash
