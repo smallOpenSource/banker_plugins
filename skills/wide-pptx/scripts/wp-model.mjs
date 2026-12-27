@@ -2,6 +2,7 @@
 // draw. Images are read here (local regular files only) so both outputs embed the same bytes. No network.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve, win32 } from "node:path";
+import { valueLabels } from "./wp-values.mjs";
 
 export const TYPES = ["title", "section", "bullets", "two", "table", "chart", "image", "quote", "closing"];
 export const CHARTS = ["bar", "line", "pie"];
@@ -100,8 +101,11 @@ function chartOf(s, what, ctx) {
   if (!CHARTS.includes(kind)) ctx.errors.push(`${what}: chart.kind 는 ${CHARTS.join(", ")} 중 하나`);
   const labels = list(c.labels, `${what}.chart.labels`, ctx).map((l, i) => text(l, `${what}.chart.labels[${i}]`, ctx));
   const series = seriesOf(c.series, `${what}.chart`, ctx);
+  const good = ctx.errors.length;
   checkSeries(kind, labels, series, what, ctx);
-  return { kind, labels, series, unit: text(c.unit, `${what}.chart.unit`, ctx) };
+  const values = ctx.errors.length === good && CHARTS.includes(kind) ? valueLabels({ kind, labels, series }) : null;
+  if (!values && ctx.errors.length === good && kind !== "pie") ctx.warnings.push(`${what}: 차트 값이 많거나 가까워 겹치므로 값 글자를 넣지 않음(항목이나 계열을 나누거나 표를 함께 두기를 권함)`);
+  return { kind, labels, series, values, unit: text(c.unit, `${what}.chart.unit`, ctx) };
 }
 
 function checkSeries(kind, labels, series, what, ctx) {
