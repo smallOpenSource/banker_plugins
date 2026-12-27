@@ -13,11 +13,13 @@
 // step), <name>-video-<stamp>.pptx, <name>-edit-<stamp>.pptx. Nothing is overwritten unless --force.
 // Every output is checked before any work (an existing file or a non-empty folder: exit 2), and every vendored file
 // is checked against its sha256 (exit 3). A gate SKIP is listed in the done block ("== done: PASS with SKIP").
+// After it, "== 보고에 그대로 옮길 글" gives the time budget against the target, the gate summary and the files with
+// their sizes as finished Korean text for the report.
 // A failing step stops the run: exit 1 (gates), 2 (usage, files, no browser), 3 (vendor check).
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, parseArgs, parseScript, readText, report, stamp } from './build.mjs';
+import { build, mmss, parseArgs, parseScript, readText, report, stamp } from './build.mjs';
 import { findBrowser } from './cdp.mjs';
 import { check } from './check.mjs';
 import { needNode } from './node-version.mjs';
@@ -79,7 +81,7 @@ export async function make(argv, { log = (l) => process.stdout.write(l + '\n'), 
   log('== check');
   const c = await check(r.present, { script: a.script, out: out.check, force: a.force, log });
   if (!c.ok) throw fail(`check failed: ${c.results.filter((x) => !x.ok).map((x) => x.gate).join(', ')} (${c.out})`, 1);
-  const result = { review: r.review, present: r.present, check: c.out, contactSheet: c.contactSheet };
+  const result = { review: r.review, present: r.present, check: c.out, contactSheet: c.contactSheet, budget: r.budget, gates: [{ deck: 'HTML', results: c.results }] };
   if (!pptx) return result;
 
   const parsed = parseScript(text);
@@ -96,6 +98,7 @@ export async function make(argv, { log = (l) => process.stdout.write(l + '\n'), 
   log('== verify editable deck');
   const ve = await verify(out.edit, { script: a.script, html: r.present, log });
   if (!vv.ok || !ve.ok) throw fail('pptx verify failed', 1);
+  result.gates.push({ deck: '영상 PPTX', results: vv.results }, { deck: '편집 PPTX', results: ve.results });
   const skipped = skippedOf(vv, 'video deck').concat(skippedOf(ve, 'editable deck'));
   return Object.assign(result, { recording: out.recording, video: out.video, edit: out.edit, fallbacks: e.fallbacks, skipped: skipped.join(', ') });
 }
@@ -106,6 +109,33 @@ export function doneReport(r) {
   return [head, ...Object.entries(r).filter(([, v]) => typeof v === 'string' && v).map(([k, v]) => `${k.padEnd(13)}${v}`)].join('\n') + '\n';
 }
 
+// A session told the user "about 39 seconds" and left out that the script aimed at 1:05.
+function gap(sec, target) {
+  const d = Math.round(sec) - Math.round(target);
+  return d === 0 ? '목표와 같음' : `목표보다 ${mmss(Math.abs(d))} ${d > 0 ? '긺' : '짧음'}`;
+}
+
+function budgetLines({ rows, total }) {
+  const cell = (r) => (r.target ? `${mmss(r.target)} | ${gap(r.sec, r.target)}` : '없음 | 견주지 않음');
+  const all = rows.every((r) => r.target); // a total over some sections only would compare two different things
+  return [`발표 시간(말의 음절 수로 어림): ${mmss(total.sec)}. ${all ? `목표 ${mmss(total.target)}, ${gap(total.sec, total.target)}` : '목표 시간이 없는 섹션이 있어 합계는 목표와 견주지 않음'}`, '',
+    '| 섹션 | 어림 | 목표 | 차이 |', '| --- | --- | --- | --- |', ...rows.map((r) => `| ${r.n}. ${String(r.name).replaceAll('|', '/')} | ${mmss(r.sec)} | ${cell(r)} |`)];
+}
+
+function gateLines(gates) {
+  const skipped = gates.flatMap(({ deck, results }) => results.filter((x) => x.skipped).map((x) => `${x.gate}(${deck})`));
+  const counts = gates.map(({ deck, results }) => `${deck} ${results.filter((x) => x.ok && !x.skipped).length}개`);
+  return [`게이트: ${skipped.length ? 'PASS with SKIP' : 'ALL PASS'}. 통과 ${counts.join(', ')}`, `건너뛴 게이트(확인 못 함): ${skipped.join(', ') || '없음'}`];
+}
+
+const FILES = [['review', '검토용 HTML'], ['present', '발표용 HTML'], ['video', '영상 PPTX'], ['edit', '편집 PPTX'], ['contactSheet', '컨택트 시트']];
+
+/** What the report to the user must carry, as finished text: time budget, gate summary, files with their sizes. */
+export function answerText(r) {
+  const files = FILES.filter(([k]) => r[k]).map(([k, name]) => `- ${name}: ${resolve(r[k])} (${(statSync(r[k]).size / 1048576).toFixed(1)}MB)`);
+  return ['== 보고에 그대로 옮길 글', ...budgetLines(r.budget), '', ...gateLines(r.gates), '', '만든 파일:', ...files].join('\n') + '\n';
+}
+
 // real paths on both sides: node runs a script reached through a link (macOS /var is /private/var) by its real path.
 // A name realpath cannot read (argv[1] of `node -e`, for one) is compared as given, so importing this file never throws.
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -113,7 +143,7 @@ if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.met
   needNode('make');
   try {
     const r = await make(process.argv.slice(2));
-    process.stdout.write(doneReport(r));
+    process.stdout.write(`${doneReport(r)}\n${answerText(r)}`);
   } catch (e) {
     process.stderr.write(`make: ${e.message}\n`);
     process.exit(exitOf(e, 1));
