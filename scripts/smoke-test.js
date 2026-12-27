@@ -2017,6 +2017,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
     // the deck was built in the first turn, so the user's "make it that way" built a second set of files
     ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
+    // an empty `npm root -g` was read as "no pptxgenjs" while NODE_PATH had it, and it was downloaded unasked
+    ['skills/vertical-pptx/SKILL.md', /^## 표준 레시피[^]*\*\*pptxgenjs 가 있는지 먼저 찾지 않는다\.\*\*[^]*종료 코드 2 일 때만 없다고 본다[^]*^```bash\nS=<이 스킬[^]*^## 의존성[^]*\*\*종료 코드 2 를 받았을 때만, 그리고 사용자가 확인한 뒤에만 내려받는다\.\*\*[^]*^- 물을 수 없는 실행[^\n]*받지 않는다[^\n]*`vertical-pptx-setup`[^]*npm i --no-save/m, /일회성으로 붙여 볼 때는/],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
     ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
