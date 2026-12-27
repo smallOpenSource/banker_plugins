@@ -1928,6 +1928,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
     ['skills/setup-mcp/SKILL.md', /uv run --no-project --python 3\.11 python/, /Path\.home\(\) \/ "\.codex" \/ "config\.toml"/],
+    ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
@@ -1958,6 +1959,17 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-harness-factory/SKILL.md', /^보고는 5필드로 한다:[^\n]*\n[^\n]* · 알릴 것\*\*[^]*알릴 것 필드에는 아래 둘을 반드시 적는다[^\n]*\n- [^\n]*프로젝트에 파일을 직접 만든다: Claude Code 는 `\.claude\/agents\/`[^\n]*Codex 는 `\.agents\/skills\/`[^\n]*\n- [^\n]*토큰을 많이 쓴다/m],
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
   ];
+  // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
+  const codexHomeBad = [];
+  for (const dir of ['skills', 'commands', 'codex']) for (const rel of fs.readdirSync(path.join(root, dir), { recursive: true }).filter((f) => f.endsWith('.md'))) {
+    let lang = null;
+    doc(path.join(dir, rel)).split('\n').forEach((line, i) => {
+      const fence = /^[\s>]*```+(\w*)/.exec(line);
+      if (fence) lang = lang === null ? fence[1] : null;
+      else if (lang && /(?:~|\$HOME|\$\{HOME\}|USERPROFILE|home(?:dir)?\(\))[^\n]{0,6}\.codex\b/.test(line) && !line.includes('CODEX_HOME')) codexHomeBad.push(`${path.join(dir, rel)}:${i + 1}`);
+    });
+  }
+  ok(codexHomeBad.length === 0, `codex-home: every command block that reads or writes the Codex folder honours CODEX_HOME (fixed to ~/.codex: [${codexHomeBad.join(', ')}])`);
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);
   ok(triageBad.length === 0, `session-rules: the rules added for the skill faults real sessions showed are in the texts (missing: [${triageBad.join(', ')}])`);
 } catch (e) {

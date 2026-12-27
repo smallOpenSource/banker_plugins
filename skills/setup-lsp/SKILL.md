@@ -15,7 +15,7 @@ symbol/type/reference 기반 코드 탐색(grep 대체)을 위해 언어별 lang
 이 스킬은 두 가지를 설치한다 - (A) 표준 language server 바이너리, (B) `codex-lsp-bridge`(lsp-mcp). **소비 방식이 런타임마다 다르다**:
 
 - **Claude Code (OMC)** - 네이티브 `lsp_*` MCP 도구(`lsp_servers`·`lsp_goto_definition`·`lsp_find_references`·`lsp_hover`·`lsp_document_symbols` 등) 또는 `typescript-lsp@claude-plugins-official` 플러그인이 **PATH 의 서버 바이너리를 직접 구동**한다. **브리지 불필요** → §6·§7-Codex 는 건너뛰고 §2~§5 설치 후 §7-Claude 만 수행.
-- **Codex (OMX)** - `codex-lsp-bridge` 를 `~/.codex/config.toml` 의 `[mcp_servers.lsp_bridge]` 에 등록해 `lsp_bridge` tool 로 노출. §2~§7 전부 수행.
+- **Codex (OMX)** - `codex-lsp-bridge` 를 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[mcp_servers.lsp_bridge]` 에 등록해 `lsp_bridge` tool 로 노출. §2~§7 전부 수행.
 
 먼저 §0 에서 **어느 런타임인지 감지**하고 해당 경로만 실행한다(둘 다 있으면 둘 다).
 
@@ -268,10 +268,10 @@ PY
 OMX 가 배포한 기존 엔트리를 보존하려 **Python replace-or-append** 로 patch(전체 덮어쓰기 금지):
 ```bash
 (cd ~ && python3 - << 'PY'   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import re
+import os, re
 from pathlib import Path
 home = str(Path.home())                        # Windows: str(Path.home()).replace("\\","/")
-p = Path.home() / ".codex" / "config.toml"
+p = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 txt = p.read_text(encoding="utf-8") if p.exists() else ""
 def rep(body, header, block):
     pat = rf'\[{re.escape(header)}\].*?(?=\n\[|\Z)'
@@ -287,13 +287,14 @@ block = "\n".join([
 ])
 txt = rep(txt, "mcp_servers.lsp_bridge", block + "\n")
 p.write_text(txt, encoding="utf-8")            # Windows: encoding 필수(CP949 회피)
-print("patched")
+print("patched:", p)
 PY
 )
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
-(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.codex/config.toml',encoding='utf-8').read()); print('OK config.toml valid')") 2>/dev/null \
+(cd ~ && "$PY" -c "import os, tomllib; from pathlib import Path; p = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'config.toml'; tomllib.loads(p.read_text(encoding='utf-8')); print('OK config.toml valid:', p)") 2>/dev/null \
   || echo "⚠ tomllib(3.11+) 미가용 - patch 는 적용됨, setup-python 후 재검증"
 ```
+- 등록했으면 마지막 보고에 두 가지를 반드시 적는다: 고친 파일(`patched:` 줄의 경로), 사용자가 할 일 "Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음". 다시 시작하기 전에는 "연결했음" 이나 "바로 쓸 수 있음" 으로 적지 않는다.
 
 ### 7-Claude - 네이티브 lsp_* / 플러그인
 브리지·config.toml patch **불필요**. PATH 의 서버 바이너리가 OMC `lsp_*` 도구를 뒷받침한다:
@@ -327,9 +328,9 @@ lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId
 lsp_ok vtsls --stdio; lsp_ok bash-language-server start; lsp_ok basedpyright-langserver --stdio; lsp_ok ruff server     # 깐 것만
 # Codex 만:
 codex-lsp-bridge --help | head -3
-grep -q 'lsp_bridge' ~/.codex/config.toml && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
+grep -q 'lsp_bridge' "${CODEX_HOME:-$HOME/.codex}/config.toml" && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
-(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.codex/config.toml',encoding='utf-8').read()); print('✓ config.toml valid')") 2>/dev/null || echo "⚠ tomllib(3.11+) 미가용 - setup-python 후 재검증"
+(cd ~ && "$PY" -c "import os, tomllib; from pathlib import Path; p = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'config.toml'; tomllib.loads(p.read_text(encoding='utf-8')); print('✓ config.toml valid:', p)") 2>/dev/null || echo "⚠ tomllib(3.11+) 미가용 - setup-python 후 재검증"
 # Claude 만: lsp_servers 도구로 인식 서버 나열
 ```
 
