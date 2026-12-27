@@ -14,6 +14,9 @@ export function niceAxis(values) {
   return [lo, hi, step];
 }
 
+// The grid lines of both outputs: light, so a value written over one stays easy to read.
+export const GRID = "D5D8DC";
+
 // The plot of a chart slide in px at 96 dpi (13.333 in = 1280 px), the smaller of the two outputs' plots.
 const PLOT = { w: 1016, h: 316 };
 const POINTS = [12, 10]; // font sizes tried, in points
