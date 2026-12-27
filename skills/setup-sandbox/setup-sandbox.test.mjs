@@ -146,11 +146,14 @@ test("검증 블록은 timeout 이 없는 PC 에서도 codex sandbox 를 돌리�
   assert.match(out, /^종료 127: rustc --version$/m);
   assert.doesNotMatch(out, /bwrap|socat|timeout/);
   const tail = ". 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음";
+  const mac = "Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음. ";
   const last = (text) => text.trimEnd().split("\n").at(-1);
-  assert.equal(last(out), `답에 그대로 옮길 줄: 확인에서 실패한 명령: [rustc --version: 종료 127] [codex sandbox -- echo sandbox-ok: 종료 71]${tail}`);
+  assert.equal(last(out), `답에 그대로 옮길 줄: ${mac}확인에서 실패한 명령: [rustc --version: 종료 127] [codex sandbox -- echo sandbox-ok: 종료 71]${tail}`);
   fake("rustc", "echo rustc ok");
   fake("codex", "exit 0");
-  assert.equal(last(run()), `답에 그대로 옮길 줄: 확인에서 실패한 명령: 없음${tail}`);
+  assert.equal(last(run()), `답에 그대로 옮길 줄: ${mac}확인에서 실패한 명령: 없음${tail}`);
+  fake("uname", "echo MINGW64_NT-10.0-19045");
+  assert.equal(last(run()), `답에 그대로 옮길 줄: Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. 확인에서 실패한 명령: 없음${tail}`);
   fake("uname", "echo Linux");
-  assert.match(last(run()), /\[bwrap --version: 종료 127\] \[socat 있음[^\]]*: 종료 1\] \[bwrap userns [^\]]*: 종료 127\]/);
+  assert.match(last(run()), /^답에 그대로 옮길 줄: 확인에서 실패한 명령: \[bwrap --version: 종료 127\] \[socat 있음[^\]]*: 종료 1\] \[bwrap userns [^\]]*: 종료 127\]/);
 });
