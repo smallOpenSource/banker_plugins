@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// summary-wiki: 위키를 직접 열거해 지문을 내고, 만든 digest 를 원본 페이지와 견준다. 의존성 없음, Node 16.7 이상.
+//
+//   node digest-check.mjs [--dir <위키>] [--pages <slug,...>]                             열거, 크기, 지문(0단계)
+//   node digest-check.mjs <digest> --before <지문> [--dir <위키>] [--pages <slug,...>]    검증(4단계)
+//
+// 페이지에는 쓰지 않는다. wiki_lint 는 append_wiki 의 wiki.mjs 로 돌리므로 log.md 에 한 항목이 덧붙는다.
+// 종료 코드: 0 틀린 것 없음, 1 틀린 것 있음, 2 인자가 잘못됨. "다시 볼 항목" 은 낱말로 짐작한 것이라 0 이다.
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const RESERVED = new Set(["index.md", "log.md", "environment.md"]);
+const COMPARING = ["동일", "같음", "같은", "마찬가지", "중복", "참조", "참고", "대체", "낡", "최신", "구 기록", "옛 기록", "same as", "see also", "superseded", "outdated", "deprecated"];
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const listPages = (dir) => readdirSync(dir).filter((f) => f.endsWith(".md") && !RESERVED.has(f)).sort();
+
+export function fingerprint(dir) {
+  const h = createHash("sha256");
+  for (const f of listPages(dir)) h.update(`${f}\0`).update(readFileSync(join(dir, f))).update("\0");
+  return h.digest("hex").slice(0, 16);
+}
+
+// 1,200 은 1200, 14:00 은 14, 08 은 8 로 본다.
+const numbers = (s) => (s.replace(/(\d),(?=\d{3})/g, "$1").replace(/:00\b/g, "").match(/\d+(?:\.\d+)*/g) || []).map((x) => x.replace(/^0+(?=\d)/, ""));
+const slugIn = (text, slug) => new RegExp(`(?<![A-Za-z0-9-])${slug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9-])`, "i").test(text);
+// "관련: [[a]], [[b]]" 처럼 풀이 없이 슬러그만 늘어놓은 줄
+const isRelatedLine = (line) => /^\s*(?:[-*]\s+)?(?:관련|연관|related|see also)(?:\s+(?:페이지|문서|슬러그|pages?))*\s*:?\s+[^\s,·]+(?:\s*[,·]\s*[^\s,·]+)*\s*$/i.test(line);
+
+// 다른 페이지와 견준 말로 보이는 까닭. 원본에 같은 말이 있으면 그 페이지의 사실이므로 찍지 않는다.
+export function comparison(item, source, otherSlugs) {
+  if (isRelatedLine(item)) return "";
+  const text = item.replace(/원본[^,.()]*(?:참조|참고)/g, "");
+  const prose = source.replace(/^---\n[^]*?\n---\n/, "").split("\n").filter((l) => !isRelatedLine(l)).join("\n");
+  const found = [...otherSlugs.filter((s) => s.includes("-")), ...COMPARING].filter((w) => slugIn(text, w) && !slugIn(prose, w));
+  return found.join(", ");
+}
+
+// "30초, 2분" 이나 "화요일, 목요일" 처럼 같은 꼴이 이어진 나열인지 본다.
+function sameShape(left, right) {
+  const kind = (w) => (/^\d[\d.,]*$/.test(w) ? "수" : /^\d/.test(w) ? "수와 단위" : /^[\x21-\x7e]+$/.test(w) ? "영문" : `한글 ${w.slice(-1)}`);
+  return kind(left) === kind(right);
+}
+
+// 쉼표나 마침표 뒤에 다른 사실이 이어진 것으로 보이는지. 나열은 아니다.
+export function hasTwoFacts(item) {
+  if (isRelatedLine(item)) return false;
+  const text = item.replace(/^\s*[-*]\s+/, "").replace(/\([^)]*\)|`[^`]*`/g, "x").trim();
+  if (/;\s|[^\s.]{2,}\.\s+\S/.test(text)) return true;
+  const parts = text.split(/[,，]\s+/).map((p) => p.split(/\s+/));
+  return parts.slice(1).some((words, i) => {
+    const before = parts[i];
+    const inList = i > 0 && before.length === 1;
+    return words.length > 1 && !inList && !sameShape(before[before.length - 1], words[0]);
+  });
+}
+
+const sectionsOf = (digest) => digest.replace(/\r\n/g, "\n").split(/^## /m).slice(1).map((s) => ({
+  title: s.split("\n")[0].trim(),
+  path: (s.match(/`([^`\n]+\.md)`/) || [])[1],
+  items: s.split("\n").filter((l) => /^\s*[-*] /.test(l)),
+}));
+
+function reviewSection(section, file, dir) {
+  const source = readFileSync(join(dir, file), "utf8").replace(/\r\n/g, "\n");
+  const have = new Set(numbers(source));
+  const others = listPages(dir).filter((f) => f !== file).map((f) => f.slice(0, -3));
+  return section.items.flatMap((item) => {
+    const missing = [...new Set(numbers(item))].filter((n) => !have.has(n));
+    const compared = comparison(item, source, others);
+    const why = [missing.length && `원본에 없는 숫자 ${missing.join(" ")}`, compared && `견줌 ${compared}`, hasTwoFacts(item) && "사실 둘"].filter(Boolean);
+    return why.length ? [`  ${item.trim()}\n    까닭: ${why.join(" / ")}`] : [];
+  });
+}
+
+// 절과 페이지가 하나씩 맞는지 보고, 맞는 절의 항목을 원본과 견준다.
+export function compare(digest, dir, pages) {
+  const fileAt = new Map(pages.map((f) => [resolve(dir, f), f]));
+  const sections = sectionsOf(digest);
+  const seen = new Set(), wrong = [], review = [];
+  for (const s of sections) {
+    const file = s.path && fileAt.get(resolve(s.path));
+    if (!file) { wrong.push(`출처 경로가 없거나 열거에 없음: ## ${s.title}`); continue; }
+    if (seen.has(file)) wrong.push(`절이 둘: ${file}`);
+    seen.add(file);
+    const items = reviewSection(s, file, dir);
+    if (items.length) review.push({ path: s.path, items });
+  }
+  wrong.push(...pages.filter((f) => !seen.has(f)).map((f) => `절이 없는 페이지: ${f}`));
+  return { count: sections.length, wrong, review };
+}
+
+// wiki.mjs 가 다른 위키를 볼 자리면 돌리지 않는다. 그 위키의 log.md 에 쓰게 된다.
+async function lintCount(dir) {
+  const lib = ["append_wiki", "banker-append_wiki"].map((d) => join(HERE, "..", "..", d, "wiki.mjs")).find((p) => existsSync(p));
+  if (!lib) return { why: "append_wiki 의 wiki.mjs 가 없음" };
+  try {
+    const wiki = await import(pathToFileURL(lib).href);
+    const omx = basename(resolve(dir)) === "omx_wiki";
+    const target = omx ? join(wiki.omxRootOf(), "omx_wiki") : wiki.resolveWikiDir();
+    if (!existsSync(target) || realpathSync.native(target) !== realpathSync.native(dir)) return { why: `wiki.mjs 가 보는 위키가 다름: ${target}` };
+    const r = wiki.runTool("wiki_lint", {}, omx ? "omx" : "omc");
+    return r.isError ? { why: r.text } : { pages: r.data.stats.totalPages };
+  } catch (e) {
+    return { why: e.message };
+  }
+}
+
+function lintLine(lint, all) {
+  if (lint.why) return `wiki_lint: 세지 못함(${lint.why})`;
+  const less = lint.pages < all ? `, 프론트매터를 읽지 못한 페이지 ${all - lint.pages}` : "";
+  return `wiki_lint: ${lint.pages}(경로: banker 대체 wiki.mjs${less})`;
+}
+
+async function check(opts, dir, pages) {
+  const all = listPages(dir).length;
+  const { count, wrong, review } = compare(readFileSync(opts.digest, "utf8"), dir, pages);
+  const lint = await lintCount(dir);
+  if (lint.pages > all) wrong.push(`wiki_lint 가 열거보다 많음: ${lint.pages}, ${all}`);
+  const now = fingerprint(dir);
+  if (now !== opts.before) wrong.push(`지문이 0단계와 다름: ${opts.before}, ${now}`);
+  if (wrong.length) console.log(`틀린 것 ${wrong.length}개\n${wrong.map((w) => `  ${w}`).join("\n")}`);
+  const n = review.reduce((sum, r) => sum + r.items.length, 0);
+  if (n) console.log(`다시 볼 항목 ${n}개(원본을 다시 열어 봄. 맞으면 그대로 둠)\n${review.map((r) => `${r.path}\n${r.items.join("\n")}`).join("\n")}`);
+  console.log(`보고에 옮길 줄: 페이지 ${pages.length}, 절 ${count}, ${lintLine(lint, all)}, 지문 ${now === opts.before ? "일치" : "불일치"}`);
+  return wrong.length ? 1 : 0;
+}
+
+function list(dir, pages) {
+  const bytes = pages.reduce((sum, f) => sum + readFileSync(join(dir, f)).length, 0);
+  console.log(`위키: ${dir}\n${pages.map((f) => `${dir}/${f}`).join("\n")}\n페이지: ${pages.length}\n크기: ${Math.ceil(bytes / 1024)}KB\n지문: ${fingerprint(dir)}`);
+  return 0;
+}
+
+export function parseArgs(argv) {
+  const opts = {};
+  for (let i = 0; i < argv.length; i++) {
+    const flag = /^--(dir|pages|before)$/.exec(argv[i]);
+    if (flag && argv[i + 1]) opts[flag[1]] = argv[++i];
+    else if (!argv[i].startsWith("-") && !opts.digest) opts.digest = argv[i];
+    else throw new Error(`알 수 없거나 값이 없는 인자: ${argv[i]}`);
+  }
+  if (opts.digest && !opts.before) throw new Error("--before <0단계 지문> 이 필요함");
+  return opts;
+}
+
+function pick(dir, names) {
+  const all = listPages(dir);
+  if (!names) return all;
+  const wanted = names.split(",").map((s) => `${s.trim().replace(/\.md$/, "")}.md`);
+  const none = wanted.filter((f) => !all.includes(f));
+  if (none.length) throw new Error(`위키에 없는 페이지: ${none.join(", ")}`);
+  return all.filter((f) => wanted.includes(f));
+}
+
+async function main(argv) {
+  try {
+    const opts = parseArgs(argv);
+    const dir = (opts.dir || [".omc/wiki", "omx_wiki"].find((d) => existsSync(d)) || "").replace(/[\\/]+$/, "");
+    if (!dir || !existsSync(dir)) { console.log("위키 없음"); return 1; }
+    const pages = pick(dir, opts.pages);
+    return opts.digest ? await check(opts, dir, pages) : list(dir, pages);
+  } catch (e) {
+    console.error(`digest-check: ${e.message}`);
+    return 2;
+  }
+}
+
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = await main(process.argv.slice(2));

@@ -58,33 +58,13 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - `index.md` 는 **구조적으로 stale 하다.** 인덱스 갱신이 특정 경로에서만 일어나고, SessionStart 재생성은 파일이 **물리적으로 없을 때만** 걸린다. 즉 아무도 staleness 를 검사하지 않는다. 낡은 인덱스는 존재한다는 이유만으로 살아남는다.
 - **이 누락은 조용히 성공을 보고하며 이 스킬의 목적을 정확히 배반한다.** digest 는 완전해 보이고, 사용자는 그걸 근거로 모르는 게 없다고 결론짓는다.
 
-→ **파일을 직접 열거한다.** 예약파일 3종(`index.md`·`log.md`·`environment.md`)은 지식 페이지가 아니므로 제외한다.
+→ **파일을 직접 열거한다.** 0단계의 `digest-check.mjs` 가 그렇게 한다. 예약파일 3종(`index.md`·`log.md`·`environment.md`)은 지식 페이지가 아니므로 뺀다.
 
-```bash
-W=.omc/wiki    # Codex(OMX) 면 omx_wiki
-ls "$W"/*.md | grep -vE '/(index|log|environment)\.md$'
-```
+`wiki_lint` 는 열거가 아니라 **대조**에 쓴다. 4단계의 `digest-check.mjs` 가 append_wiki 의 `wiki.mjs` 로 돌려 수를 찍는다(OMC, OMX 와 같은 보고를 낸다). `wiki_list` 와는 대조조차 하지 마라. stale 한 쪽이라 맞으면 헛된 안심을, 틀리면 혼란만 준다.
 
-`wiki_lint` 는 열거가 아니라 **대조**에 쓴다(4단계). `wiki_list` 와는 대조조차 하지 마라. stale 한 쪽이라 맞으면 헛된 안심을, 틀리면 혼란만 준다.
-
-**Claude Code 에서 OMC MCP 가 뜨지 않을 때의 `wiki_lint`.** 경로 고르기는 append_wiki 0단계와 같다. ToolSearch 로 `mcp__plugin_oh-my-claudecode_t__wiki_lint` 를 고르고, 스키마가 돌아오지 않거나, 세션에 `plugin:oh-my-claudecode:t` 연결 실패 안내가 있거나, 호출이 연결 오류로 끝나면 append_wiki 의 `wiki.mjs` 를 쓴다.
-
-```bash
-node "<S>/../append_wiki/wiki.mjs" wiki_lint      # <S> 는 이 스킬 폴더
-```
-
-- 위치: Claude Code 플러그인과 Codex 플러그인 길 `<S>/../append_wiki/wiki.mjs`, Codex npm 길 `<S>/../banker-append_wiki/wiki.mjs`.
-- OMC 의 `wiki_lint` 와 같은 보고를 같은 글로 낸다(5.8.4 와 5.29.1 로 대조).
-- `wiki_lint` 는 어느 경로든 `log.md` 에 한 항목을 덧붙인다. 0단계 지문은 예약파일 3종을 빼고 재므로 어긋나지 않는다.
-- 보고에 어느 경로로 대조했는지(OMC MCP, `omx wiki`, banker 대체 중 하나) 적는다.
-
-**Codex 의 `wiki_lint`.** `omx wiki wiki_lint --input '{}' --json` 을 쓴다. `omx` 가 없으면(bash `command -v omx`, PowerShell `Get-Command omx -ErrorAction SilentlyContinue`) 같은 `wiki.mjs` 를 `--profile=omx` 로 쓴다.
-
-```bash
-node "<S>/../append_wiki/wiki.mjs" wiki_lint --profile=omx --json
-```
-
-- OMX 0.20.2 의 `wiki_lint` 와 같은 JSON 을 내고, `omx_wiki/log.md` 에 같은 한 항목을 덧붙인다.
+- `wiki_lint` 는 `log.md` 에 한 항목을 덧붙인다. 지문은 예약파일 3종을 빼고 재므로 어긋나지 않는다.
+- `wiki_lint: 세지 못함` 이 찍히면 직접 돌린다. Claude Code 는 `mcp__plugin_oh-my-claudecode_t__wiki_lint`(ToolSearch 로 고름), Codex 는 `omx wiki wiki_lint --input '{}' --json`. 둘 다 안 되면 세지 못한 까닭을 보고한다.
+- 보고에 어느 경로로 대조했는지(banker 대체, OMC MCP, `omx wiki` 중 하나) 적는다.
 
 ## 읽기 전용 (협상 대상 아님)
 
@@ -157,27 +137,21 @@ digest 의 모든 항목에는 원본으로 돌아갈 경로가 붙는다. 출�
 ## 워크플로
 
 ### 0. 열거 (추정 금지)
-어떤 런타임의 위키인지 먼저 판정하고, 파일을 직접 열거한다. 여기서 찍은 값이 4단계 검증의 before 다.
+파일을 직접 열거한다. 여기서 찍은 지문을 4단계에 넘긴다. `<S>` 는 이 스킬 폴더이고, 저장소 맨 위에서 돌린다(bash, zsh, PowerShell 같음).
 
 ```bash
-W=.omc/wiki; [ -d "$W" ] || W=omx_wiki; echo "wiki: $W"
-PAGES=$(ls "$W"/*.md | grep -vE '/(index|log|environment)\.md$')
-echo "$PAGES" | wc -l                    # 페이지 수
-echo "$PAGES" | xargs cksum | cksum      # 위키 지문. 4단계에서 이 값과 대조한다.
+node "<S>/scripts/digest-check.mjs"      # 위키 위치, 페이지, 크기, 지문. --dir, --pages 를 받았으면 그대로 붙임
 ```
 
-- 두 디렉터리가 다 없으면 위키가 없는 것이다. 만들지 마라. 요약할 게 없다고 보고하고 끝낸다.
-- 지문(`cksum`)은 읽기 전용을 **주장이 아니라 관측**으로 만들기 위한 것이다. 나중에 같은 값이 나와야 한다.
+- `위키 없음` 이면 만들지 마라. 요약할 게 없다고 보고하고 끝낸다.
+- 지문은 읽기 전용을 **주장이 아니라 관측**으로 만들기 위한 것이다. 나중에 같은 값이 나와야 한다.
 
 ### 1. 읽기
 제목은 프론트매터 `title:` 에서, 항목은 본문에서 읽는다. 파일명에서 추론하지 마라.
 
 **비용 함정:** 페이지 전량 full read 는 컨텍스트를 크게 먹는다. 위키가 커진 뒤에는 digest 를 만드는 행위가 **정작 compaction 을 유발할 수 있다.** 요약하려다 요약당하는 것이다.
 
-- 페이지 수와 총 크기를 먼저 재고, 큰 경우 사용자에게 알린 뒤 진행한다.
-  ```bash
-  echo "$PAGES" | xargs du -ch | tail -1
-  ```
+- 0단계가 찍은 페이지 수와 크기를 보고, 큰 경우 사용자에게 알린 뒤 진행한다.
 - 크면 `--pages` 로 범위를 좁힌다. 다만 **좁혔다는 사실을 digest 헤더에 적는다.** 부분 digest 를 전수 digest 로 보이게 두면 이 스킬의 실패 모드(조용한 누락)를 인자로 재현하는 것이다.
 - **읽지 않은 페이지는 digest 에 넣지 않는다.** 제목만 보고 항목을 지어내는 것이 여기서 가장 나쁜 실패다. 지어낸 항목도 그럴듯해 보이고, 사용자는 그걸 "아는 것" 으로 분류해 넘긴다.
 
@@ -214,7 +188,8 @@ docs/wiki-digest.md
 `omc-wiki-storage-internals-and-their-traps` / `.omc/wiki/omc-wiki-storage-internals-and-their-traps.md`
 
 - 프론트매터는 READ 시점에 9-key 로 절단됨
-- 슬러그 cap 64자. 파일명에서 제목 복원 불가
+- 슬러그 cap 64자
+- 파일명에서 제목 복원 불가
 - index.md 는 갱신 경로가 제한적이라 구조적으로 stale
 - 실측: wiki_list 16 vs wiki_lint 17
 ```
@@ -222,7 +197,7 @@ docs/wiki-digest.md
 - **절 헤더의 제목은 프론트매터 `title:` 값 그대로.** 번역하거나 다듬지 마라. 원본과 문자열이 같아야 사용자가 대조할 수 있다.
 - 헤더 바로 아래 한 줄에 **슬러그와 파일 경로.** 그 절의 출처는 이걸로 끝이다.
 - 항목은 **그 페이지에서 실제로 알 수 있는 것**만. 다른 페이지에서 안 사실은 섞지 않고, 관련 페이지는 풀이 없이 슬러그만 적는다. 목차를 옮기는 게 아니다. "설정 방법을 설명함" 은 항목이 아니다. 그런 항목만 늘어놓은 digest 는 훑어도 아는 것과 모르는 것이 갈리지 않아 목적을 달성하지 못한다.
-- 나쁜 예: 옛 판 페이지의 절에 `운영 DB PostgreSQL 12.4 (구 기록, db-version 으로 대체)`. 그 페이지에 없는 "대체됨", "낡음", "최신" 같은 판단은 붙이지 않는다. 낡아 보이는 페이지는 digest 가 아니라 답에 적는다.
+- 나쁜 예: 옛 판 페이지의 절에 `운영 DB PostgreSQL 12.4 (구 기록, db-version 으로 대체)`, 같은 내용이 다른 페이지에도 있을 때 `재시도 정책 동일 (queue-retry 참조)`. 뒤의 것은 견주지 말고 그 페이지에 적힌 값을 그대로 적는다. 그 페이지에 없는 "대체됨", "낡음", "최신" 같은 판단은 붙이지 않는다. 낡아 보이는 페이지는 digest 가 아니라 답에 적는다.
 - 페이지 순서는 열거 순서(사전순) 그대로. **중요도로 재정렬하지 마라.** 재정렬은 판단이고, 판단은 사용자 몫이다.
 - 헤더의 메타(대상·페이지 수·열거 방식·생성일)를 **지우지 마라.** 이 digest 가 무엇을 근거로 완전하다고 주장하는지가 거기 있다.
 - 생성일은 `date +%F` 로 찍는다. 추측 금지.
@@ -235,44 +210,29 @@ docs/wiki-digest.md
 - 나오면 **그 값이 든 부분만** 지우고 그 항목에 원본 경로를 남긴다. 같은 페이지의 다른 사실(포트 등)은 그대로 적는다. 페이지 전체를 빼지 않는다.
 - 찾은 값은 **답과 보고에도 적지 않는다.** 페이지 경로와 종류(예: 관리자 비밀번호)만 알린다.
 
-**개수 대조.** 열거 수와 digest 의 절 개수가 같아야 한다.
+**digest 대조.** 절과 페이지의 짝, 항목의 숫자, 다른 페이지와 견준 말, 한 항목에 든 두 사실, `wiki_lint` 의 수, 위키 지문을 한 번에 본다.
 ```bash
-echo "$PAGES" | wc -l                    # 열거 수
-grep -c '^## ' docs/wiki-digest.md       # digest 절 수
+node "<S>/scripts/digest-check.mjs" docs/wiki-digest.md --before <0단계 지문>      # --out, --dir, --pages 를 받았으면 그대로 따름
 ```
-다르면 digest 는 미완성이다. 차액을 찾아 채우기 전까지 보고하지 마라.
-
-이어서 `wiki_lint` 를 돌려(경로는 위 "최대 함정" 절) 그 페이지 수를 열거 수와 견준다. `--pages` 나 `--dir` 를 줬으면 하지 않는다.
-- 열거보다 많으면 열거에서 빠진 페이지가 있다. 0단계부터 다시 한다.
-- 열거보다 적으면 `wiki_lint` 가 프론트매터를 읽지 못해 세지 않은 페이지가 있다. digest 에는 그대로 두고 그 수를 보고한다.
-
-**사실 대조.** 절마다 항목의 숫자(판, 날짜, 값)를 그 절의 출처 파일에서 찾아, 없는 것을 찍는다. 그대로 복사해 저장소 맨 위에서 돌린다(bash, zsh, PowerShell 같음. `--out` 을 줬으면 끝의 경로만 바꿈).
-```bash
-node -e 'const fs=require(`fs`);const nums=s=>(s.replace(/(\d),(?=\d{3})/g,`$1`).replace(/:00\b/g,``).match(/\d+(?:\.\d+)*/g)||[]).map(x=>x.replace(/^0+(?=\d)/,``));let n=0,bad=0;for(const s of fs.readFileSync(process.argv[1],`utf8`).split(/^## /m).slice(1)){n++;const p=(s.match(/\x60([^\x60]+\.md)\x60/)||[])[1];const have=new Set(p?nums(fs.readFileSync(p,`utf8`)):[]);const miss=[...new Set(nums(s.split(/\r?\n/).filter(l=>/^\s*[-*] /.test(l)).join(`\n`)))].filter(x=>!have.has(x));if(!p||miss.length){bad++;console.log(p||`no source path: section ${n}`,miss.join(` `))}}console.log(`sections=${n} to-check=${bad}`)' docs/wiki-digest.md
-```
-- 찍힌 숫자마다 그 출처 파일을 다시 연다. 표기만 다르면(`오후 2시` 와 `14:00` 처럼) 둔다. 다른 페이지에서 온 것이면 그 항목에서 지운다.
-- 고쳤으면 다시 돌린다. 마지막 줄 `sections=` 의 수는 절 개수와 같아야 한다.
-
-**위키 무변경 확인.** 0단계 지문과 같아야 한다.
-```bash
-echo "$PAGES" | xargs cksum | cksum      # 0단계 값과 동일해야 한다
-```
+- `틀린 것` 이 나오면 digest 는 미완성이다. 고치기 전까지 보고하지 마라. 지문이 다르면 위키를 건드린 것이니 무엇을 바꿨는지 찾아 되돌린다.
+- `다시 볼 항목` 은 낱말로 짐작한 것이다. 항목마다 그 출처 파일을 다시 연다.
+  - 원본에 없는 숫자: 표기만 다르면(`오후 2시` 와 `14:00` 처럼) 둔다. 다른 페이지에서 온 것이면 지운다.
+  - 견줌: 그 페이지에 없는 말이면 지우고, 그 페이지에 적힌 값을 적는다.
+  - 사실 둘: 두 항목으로 쪼갠다. 한 사실의 나열이면 둔다.
+- 고쳤으면 다시 돌린다. 마지막의 `보고에 옮길 줄` 을 보고에 그대로 옮긴다.
+- `프론트매터를 읽지 못한 페이지` 가 있으면 digest 에는 그대로 두고 그 수를 보고한다.
 
 체크리스트. 하나라도 아니오면 고치고 다시 본다.
-- 절 개수 == 열거 수인가.
-- 예약파일 3종이 절로 섞여 들어가지 않았는가.
 - 절 헤더 제목이 **원본 `title:` 과 문자열이 같은가.** 파일명에서 복원한 제목이 하나라도 있으면 틀렸다.
-- 모든 절에 슬러그와 파일 경로가 붙었는가.
-- 사실 대조가 찍은 숫자를 모두 처리했는가. 이름과 말, "대체됨", "낡음" 같은 판단도 **그 절의 원본 파일에 있는가.** 없으면 지운다.
+- `틀린 것` 이 없고, `다시 볼 항목` 을 모두 다시 열어 봤는가. 이름과 말, "대체됨", "낡음" 같은 판단도 **그 절의 원본 파일에 있는가.** 없으면 지운다.
 - `[[...|...]]` piped 링크가 0인가.
 - 서술형 종결(`-다`·`-습니다`)이 항목에 남지 않았는가. 마침표 방식이 문서 전체에서 일관된가.
 - 3단 이상 중첩이 없는가.
-- 지문이 0단계와 같은가. **다르면 위키를 건드린 것이다.** 무엇을 바꿨는지 찾아 되돌린다.
 
 사용자에게는 파일 경로와 **한 줄 요약**을 준다. 파일을 열게 하지 마라.
 
 ```
-docs/wiki-digest.md: 17 페이지 요약(예약 3종 제외, 파일 직접 열거). 위키 무변경(지문 일치). 시크릿 스캔 통과.
+docs/wiki-digest.md: 17 페이지 요약(예약 3종 제외, 파일 직접 열거). 페이지 17, 절 17, wiki_lint: 17(경로: banker 대체 wiki.mjs), 지문 일치. 시크릿 스캔 통과.
 ```
 
 ## 함정
