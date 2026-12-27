@@ -24,6 +24,7 @@ const USAGE = `사용: node cbv.mjs <명령> [인자]
 끝 코드: 0 됨, 1 흠이나 장면 오류, 2 인자나 입력이 틀림(파일을 읽거나 쓰지 못한 때도), 3 프로그램 없음, 4 그릴 장이 남음`;
 
 const clock = (sec) => (sec < 90 ? `${Math.ceil(sec)}초` : `${Math.round(sec / 60)}분`);
+const took = (sec) => (sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분 ${sec % 60}초`);
 
 // ---------- doctor, init ----------
 
@@ -118,6 +119,32 @@ function init(o) {
   return { dir };
 }
 
+// ---------- 알아볼 특징 ----------
+
+// plan.md 의 "알아볼 특징" 표. 둘째 칸은 시안에서 찾은 결과
+function features(p) {
+  const file = path.join(p.root, 'plan.md');
+  const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(/\r?\n/) : [];
+  const at = lines.findIndex((l) => /^\|\s*알아볼 특징\s*\|/.test(l));
+  const rows = at < 0 ? [] : lines.slice(at + 2);
+  const end = rows.findIndex((l) => !l.startsWith('|'));
+  return rows.slice(0, end < 0 ? rows.length : end).map((l) => l.split('|').map((c) => c.trim())).filter((c) => c[1]).map(([, name, seen]) => ({ name, seen: seen || '' }));
+}
+
+// 그림에 없는 특징을 사용자에게 있다고 말하지 않도록, 사용자에게 보이기 전에 하나씩 찾게 함
+function askFeatures(p) {
+  const list = features(p);
+  if (!list.length) return;
+  say('위 그림에서 plan.md 의 특징을 하나씩 찾아 표의 둘째 칸을 다시 적음. 보이면 "있음: 보이는 자리", 안 보이면 "없음"');
+  list.forEach((f) => say(`- ${f.name}  (지금 적힌 것: ${f.seen || '빈칸'})`));
+}
+function needFeatures(p) {
+  const list = features(p);
+  if (list.length < 3) throw new ToolError(EXIT.bad, 'plan.md 의 "| 알아볼 특징 | 시안에서 찾은 것 |" 표에 특징이 3개 이상 있어야 함');
+  const unseen = list.filter((f) => !/^있음\s*[:(,-]?\s*[^\s:(,-]/.test(f.seen)).map((f) => f.name);
+  if (unseen.length) throw new ToolError(EXIT.bad, `시안에서 찾지 못한 특징: ${unseen.join(', ')}. 모음 그림을 열어 보이면 plan.md 의 그 줄에 "있음: 보이는 자리" 를 적음. 안 보이면 장면을 고치거나 그림에 있는 특징으로 바꿈`, { unseen });
+}
+
 // ---------- still, check ----------
 
 function stillFrames(o, total, fps) {
@@ -148,6 +175,7 @@ async function still(o) {
     say(`${out}  (왼쪽 위부터 ${at.join(', ')}초)`);
     made.push({ shot: shot.name, file: out, at });
   }
+  askFeatures(p);
   return { sheets: made };
 }
 
@@ -207,6 +235,7 @@ const drawInto = (p, x, frames, o, limit, onFrame) => blender(p, x.shot, { do: '
 // 처음 장은 준비 시간이 섞여 길고, 가운데 장이 보통 속도에 가까움
 async function time(o) {
   const p = openProject(o.dir);
+  needFeatures(p);
   const free = await claim(p);
   try { return await probe(p, o); } finally { free(); }
 }
@@ -261,9 +290,11 @@ async function drawAll(p, o, t0) {
   for (const { x, need } of work) dropFrames(p, x.shot, (n) => need.includes(n));
   const stopped = await drawEach(p, work, o, t0);
   const left = await countLeft(p, work);
-  if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left });
+  const seconds = Math.round((Date.now() - t0) / 1000);
+  say(`이번 실행에 걸린 시간 ${took(seconds)}`);
+  if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left, seconds });
   say('다 그림');
-  return { left };
+  return { left, seconds };
 }
 
 // 장면을 차례로 그리고, 그린 장의 번호를 drawn 에 적음. 시간 상한에 걸려 멈췄으면 true
