@@ -14,8 +14,10 @@ const FORMS = fs.readFileSync(path.join(HERE, 'forms.md'), 'utf8').replace(/\r\n
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'interview-test 한글-'));
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-function run(...args) {
-  const r = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
+// 저장소 파일을 요구하지 않는 빈 폴더에서 돌림
+const run = (...args) => runIn(ROOT, ...args);
+function runIn(cwd, ...args) {
+  const r = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', cwd });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 let seq = 0;
@@ -212,7 +214,7 @@ test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번
   const file = asked(E(1), P(2));
   save(file, draft(E(1), P(2, DONE), P(3)));
   const again = run('ask', file);
-  assert.match(again.out, /\n정한 것\n[^]*\| 2 \| 사유는 선택 입력 \| 추천 \|[^]*\n가정 \(/);
+  assert.match(again.out, /\n정한 것\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]*\| 2 \| 사유 입력이 필수인가\? \| 사유는 선택 입력 \| 추천 \|[^]*\n가정 \(/);
   assert.match(again.out, /^모호도 1\/3 = 33\.3%[^\n]*\n항목 3개 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
   assert.match(finish(file, [E(1), P(2, DONE), P(3, DONE)]).out, /^전체 항목 : 3 {3}\(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
 });
@@ -290,7 +292,7 @@ test('가정이던 줄을 사용자 답변이나 추천으로 바꾸려면 사�
   }
   const r = finish(file, moved({ said: '로그인은 지금 쓰는 구글 계정이야' }));
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^\| 2 \| 로그인은 구글 계정 \| 사용자 답변\("로그인은 지금 쓰는 구글 계정이야"\) \|$/m);
+  assert.match(r.out, /^\| 2 \| 로그인 = 구글 계정 \| 로그인은 구글 계정 \| 사용자 답변\("로그인은 지금 쓰는 구글 계정이야"\) \|$/m);
   assert.match(r.out, /P 2 \(사용자 답변 1: #2, 추천 1: #3\)$/m);
 });
 
@@ -332,6 +334,76 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
   assert.equal(run('ask', file, '--nested').code, 2);
 });
 
+// 실제 세션(2026-12-28): final 을 다시 돌려 받은 글 대신 요약을 새로 써, 셈과 추천 표시가 사라졌다
+test('확인을 적은 뒤의 final 은 머리와 끝 물음까지 채운 글을 마지막 답으로 냄', () => {
+  const file = asked(E(1), P(2), P(3)), items = [E(1), P(2, DONE), P(3, { decided: '팀장', how: '사용자 답변' })];
+  const before = finish(file, items), after = finish(file, items, { confirmed: '틀린 것 없어. 마무리해 줘' });
+  assert.match(headOf(after.out), /^\[마지막 답\] [^\n]*이 글이 마지막 답임\.[^\n]*다시 쓰지 않고, 글자 그대로 보낸 뒤 턴을 끝냄\n\[보낼 글\] /);
+  assert.doesNotMatch(headOf(after.out), /\[다음 차례\]/);
+  assert.match(body(after.out), /^요구사항 확정: 전체 3개 \(사용자 답변 1, 추천 1, 확인받은 가정 1, 미해결 0\)\n\n정한 것\n[^]*\n내역 [^\n]*\n\n이 요구사항으로 구현할까요\?\n$/);
+  assert.doesNotMatch(before.out, /\[마지막 답\]|요구사항 확정|구현할까요/);
+  for (const flag of ['--nested', '--auto']) assert.doesNotMatch(finish(file, items, { confirmed: '틀린 것 없어' }, flag).out, /\[마지막 답\]|요구사항 확정|구현할까요/, flag);
+  const open = finish(asked(E(1), P(2)), [E(1), P(2, { stuck: '정할 사람이 없음' })], { confirmed: '틀린 것 없어' });
+  assert.match(body(open.out), /^요구사항 미확정: 전체 2개 [^\n]*미해결 1\)\n/);
+  assert.doesNotMatch(open.out, /구현할까요/);
+});
+
+test('전문가 작업 방식의 반영 번호 옆에 그 항목의 글을 내고, 없는 번호는 막음', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
+  const r = finish(file, items, { masters: [{ m: 'M-1', practice: '오류 요약을 위에 둠', verdict: '적용', items: [1, 2] }] });
+  assert.match(r.out, /^- M-1 적용: 오류 요약을 위에 둠 \(반영 #1 "로그인 = OAuth 2\.0", #2 "사유 입력이 필수인가\?"\)$/m);
+  assert.match(headOf(r.out), /^\[확인\] [^\n]*항목 글이 그 관행을 말하는지[^\n]*\n\[다음 차례\] /);
+  assert.match(finish(file, items, { masters: [{ m: 'M-1', verdict: '적용', items: [9] }] }).out, /masters 의 M-1: 항목에 없는 번호 9/);
+});
+
+// ---------- 저장소를 열지 않고 물음 ----------
+
+test('지금 폴더에 README 나 설정 파일이 있으면 저장소 파일을 하나는 연 뒤에만 질문을 냄', () => {
+  const repo = path.join(ROOT, 'repo 저장소');
+  fs.mkdirSync(path.join(repo, '.omc'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'src'));
+  fs.writeFileSync(path.join(repo, 'src', 'app.ts'), '');
+  fs.writeFileSync(path.join(repo, '.omc', 'research.md'), '');
+  const at = (opened, more) => {
+    const d = Object.assign(draft(E(1), P(2)), more);
+    if (opened) d.research.push({ items: [], opened, result: '읽음' });
+    return runIn(repo, 'ask', draftFile(d));
+  };
+  assert.equal(at(null).code, 0, '파일이 없으면 그대로 진행');
+  for (const name of ['README.md', 'package.json']) {
+    fs.writeFileSync(path.join(repo, name), '로그인은 구글 계정');
+    for (const opened of [null, ['.omc/research.md'], ['../1/items.json'], ['없는 파일.md'], ['https://example.com/README.md']]) {
+      const r = at(opened);
+      assert.equal(r.code, 1, String(opened));
+      assert.match(r.out, new RegExp('지금 폴더에 [^\\n]*' + name.replace('.', '\\.') + '[^\\n]*연 저장소 파일이 없음\\.[^\\n]*묻지 않음'));
+    }
+    for (const opened of [[name], [path.join(repo, name)], ['src/app.ts'], [name + ' (로그인 줄)']]) assert.equal(at(opened).code, 0, String(opened));
+  }
+  assert.equal(runIn(repo, 'ask', draftFile({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' })).code, 0);
+  const auto = draftFile(draft(E(1), P(2, { decided: '필수', how: '보수적 가정' })));
+  assert.match(runIn(repo, 'final', auto, '--auto').out, /연 저장소 파일이 없음/, 'ask 를 거치지 않는 --auto 도 봄');
+});
+
+// ---------- 열지 않음과 열었으나 못 읽음 ----------
+
+const LAW_ROW = (basis) => ({ n: 1, text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', kind: 'I', was: 'E', basis });
+const lawDraft = (basis, result, ...opened) => ({ items: [LAW_ROW(basis), P(2)], research: [{ items: [1], opened, result }] });
+
+test('본문을 못 읽은 법은 연 곳과 열지 않은 곳을 가려 적음', () => {
+  const wiki = 'https://ko.wikisource.org/wiki/근로기준법';
+  assert.match(passes(lawDraft('본문 확인 못 함. 현행 판은 국가법령정보센터에서 확인', '사본은 옛 판', wiki)), /본문 확인 못 함\. 현행 판은 국가법령정보센터에서 확인\. 연 곳: ko\.wikisource\.org\. 열지 않은 곳: law\.go\.kr \|/);
+  assert.match(passes(lawDraft('본문 확인 못 함. law.go.kr의 제60조 확인', '시행일만 나옴', 'https://www.law.go.kr/법령/근로기준법')), /제60조 확인\. 연 곳: law\.go\.kr \|/);
+  assert.doesNotMatch(passes(lawDraft('본문 확인 못 함. README.md 에 적힌 자리에서 확인', '옛 판', wiki)), /열지 않은 곳/);
+});
+
+test('연 기록이 없는 곳을 열지 못했다고 적으면 막음', () => {
+  const wiki = 'https://ko.wikisource.org/wiki/근로기준법', want = /law\.go\.kr 을\(를\) 열지 못했다고 적었으나 연 기록이 없음/;
+  refused(lawDraft('본문 확인 못 함. law.go.kr 에서 확인', '사본은 옛 판. 국가법령정보센터는 열지 못함', wiki), want);
+  refused(lawDraft('본문 확인 못 함. law.go.kr 은 접속 실패', '사본은 옛 판', wiki), want);
+  passes(lawDraft('본문 확인 못 함. law.go.kr 에서 확인', '사본은 옛 판. law.go.kr 은 열지 않음', wiki));
+  passes(lawDraft('본문 확인 못 함. law.go.kr 에서 확인', 'law.go.kr 은 열지 못함. 사본은 옛 판', wiki, 'https://www.law.go.kr/법령/근로기준법'));
+});
+
 // ---------- 파일과 인자 ----------
 
 test('표의 칸에 든 | 와 줄바꿈이 표를 깨지 않음', () => {
@@ -346,6 +418,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.out, /^[^\n]*items\.json\n$/);
   fs.rmSync(path.dirname(r.out.trim()), { recursive: true, force: true });
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
+  assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /하나도 열지 않았으면 먼저 엶[^]*두 곳 더[^]*법이 정하면 I[^]*아니면 P/);
   assert.match(r.err, /Skill\("banker:lfm"\)[^\n]*\$banker-lfm[^\n]*\n[^\n]*턴을 끝내지 않음[^\n]*\n[^\n]*\{"failed": "<까닭>", "opened": /);
 });
@@ -408,7 +481,7 @@ test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
   const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
   fs.mkdirSync(path.dirname(alone), { recursive: true });
   fs.copyFileSync(TOOL, alone);
-  const r = spawnSync(process.execPath, [alone, 'ask', draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'))], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [alone, 'ask', draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'))], { encoding: 'utf8', cwd: ROOT });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
 

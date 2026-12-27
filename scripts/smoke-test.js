@@ -276,6 +276,7 @@ try {
   const DRM_KEEP = [
     ['skills/audit-security/SKILL.md', 'requirements.txt', 'a name the Python tools fix; the skill only reads it'],
     ['skills/audit-security/SKILL.md', '<requirements>.txt', 'the same name in a command template'],
+    ['skills/ultra-interview/references/interview.mjs', '.txt', 'requirements.txt in a file-name pattern, a name the Python tools fix; the script only looks for it'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/rfp_pdf.txt', 'a record of past research, not a step'],
     ['skills/rfp-author/references/research-provenance.md', '/tmp/nist6001.txt', 'a record of past research, not a step'],
     ['skills/lineage/lineage.py', '.txt', 'reads the .txt name lineage 3.0.2 and earlier wrote (none matches since summarizer version 4); writes .md'],
@@ -2004,6 +2005,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /시작 방법 하나가 안 되면 그것도 결함이다\. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다/],
     ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    // A session asked how users sign in with the answer in the README it had not opened.
+    ['skills/ultra-interview/SKILL.md', /^- I 후보는 저장소의 README[^\n]*연 저장소 파일이 없으면 `ask` 가 글을 내지 않는다/m],
     // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
     // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
     ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
@@ -2026,7 +2029,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
-    ['skills/ultra-interview/references/forms.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n가정 \([^\n]*\)\n[^]*\n\n전문가 작업 방식\n[^]*\n\n셈\n전체 항목 /m],
+    ['skills/ultra-interview/references/forms.md', /^정한 것\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n가정 \([^\n]*\)\n[^]*\n\n전문가 작업 방식\n[^]*\n\n셈\n전체 항목 /m],
     ['skills/ultra-interview/SKILL.md', /^- 나온 글을 [^\n]*그대로 보낸다\.[^]*^- \*\*사용자가 확인하거나 "이대로 마무리해 줘" 라고 하면\*\*[^]*^ {2}2\. `final` 을 다시 실행한다\.\n {2}3\. 나온 글을 그대로 보낸다\. 요약을 새로 쓰지 않는다/m],
     ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
     ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^- \*\*조사 줄이 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
