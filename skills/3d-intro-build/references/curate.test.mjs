@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  archiveRejected, hashFile, readDecisions, readInput, recordDecision, renderPage, startCurate,
+  approvalOf, archiveRejected, hashFile, readDecisions, readInput, recordDecision, recordFile, renderPage, startCurate,
 } from './curate.mjs';
 import { readState, stopServer } from './preview-lib.mjs';
 import { canSymlink, symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
@@ -368,6 +368,71 @@ test('a verdict given in chat is recorded by scene and take number', () => {
   assert.throws(() => recordDecision(dir, { scene: '9', verdict: 'approve', take: '1' }, NOW), /장면/);
   assert.throws(() => recordDecision(dir, { scene: '1', verdict: 'approve', take: '7' }, NOW), /테이크/);
   assert.throws(() => recordDecision(dir, { scene: '1', verdict: 'maybe' }, NOW), /판정/);
+});
+
+// 2026-12-27 session: the user approved the render in chat, but --record only took the stage of curate-input.json
+// (snapshots), so the approval was left out of decisions.json and the input was deleted.
+test('a render approved in chat is recorded by its file, and the snapshots and the input stay as they were', async () => {
+  const dir = project({ stage: 'snapshots' });
+  const film = 'renders/매출-7-9월.mp4';
+  fs.mkdirSync(path.join(dir, 'renders'));
+  fs.writeFileSync(path.join(dir, film), 'render bytes');
+  recordDecision(dir, { scene: '1', verdict: 'approve', take: '1' }, NOW);
+  const before = readDecisions(dir).snapshots;
+  const input = fs.readFileSync(path.join(dir, 'curate-input.json'));
+  const ask = ['--approved', dir, '--stage', 'render', '--file', film];
+  const none = await runCurate(ask);
+  assert.equal(none.code, 1);
+  assert.match(none.out, /render 에 renders\/매출-7-9월\.mp4 의 승인이 없습니다\. 사용자가 이 파일을 승인했을 때만/);
+
+  const done = await runCurate(['--record', dir, '--stage', 'render', '--file', film, '--verdict', 'approve']);
+  assert.equal(done.code, 0, done.out);
+  const d = readDecisions(dir);
+  assert.deepEqual(d.snapshots, before);
+  assert.ok(fs.readFileSync(path.join(dir, 'curate-input.json')).equals(input));
+  assert.deepEqual(d.render.scenes.map((e) => [e.id, e.verdict, e.chosen, e.by, e.sha256]), [[film, 'approve', film, 'chat', sha(dir, film)]]);
+
+  fs.rmSync(path.join(dir, 'curate-input.json'));
+  const ok = await runCurate(ask);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /^APPROVED render renders\/매출-7-9월\.mp4 \(chat, /);
+  assert.equal((await approvalOf(dir, { stage: 'render', file: path.join(dir, film) })).file, film, 'an absolute path inside the project is the same file');
+
+  fs.writeFileSync(path.join(dir, film), 'another render');
+  await assert.rejects(approvalOf(dir, { stage: 'render', file: film }), /승인 뒤에 바뀌었습니다/);
+  await recordFile(dir, { stage: 'render', file: film, verdict: 'regenerate', note: '더 느리게' }, NOW);
+  await assert.rejects(approvalOf(dir, { stage: 'render', file: film }), /승인이 없습니다/);
+  assert.equal(readDecisions(dir).render.scenes.length, 1, 'one entry per file');
+});
+
+test('a file verdict shares its scene with the review page, and a page approval holds while the file is unchanged', async (t) => {
+  const dir = project({ stage: 'clips' });
+  const clip = { stage: 'clips', file: 'clips/flight-2.mp4' };
+  const e = await recordFile(dir, { ...clip, verdict: 'approve' }, NOW);
+  assert.equal(e.id, 's2', 'the scene the page shows the file in');
+  const s = await startCurate(dir);
+  t.after(() => s.close());
+  const res = await post(s.port, { basedOn: readDecisions(dir).clips.updatedAt, scenes: [{ id: 's2', chosen: clip.file, note: '', rejected: [] }] });
+  assert.equal(res.status, 200);
+  const saved = readDecisions(dir).clips.scenes;
+  assert.deepEqual(saved.map((x) => [x.id, x.by, x.sha256]), [['s2', 'page', undefined]]);
+  assert.equal((await approvalOf(dir, clip)).by, 'page');
+  const later = new Date(Date.now() + 60_000);
+  fs.utimesSync(path.join(dir, clip.file), later, later);
+  await assert.rejects(approvalOf(dir, clip), /승인 뒤에 바뀌었습니다/);
+});
+
+test('a file verdict refuses what it cannot vouch for, and writes nothing', async () => {
+  const dir = project();
+  const rec = (o) => recordFile(dir, { stage: 'render', file: 'clips/flight-2.mp4', verdict: 'approve', ...o }, NOW);
+  await assert.rejects(rec({ file: 'renders/none.mp4' }), /파일이 없습니다: renders\/none\.mp4/);
+  await assert.rejects(rec({ file: '../out.mp4' }), /프로젝트 폴더 밖/);
+  await assert.rejects(rec({ file: 'curate-input.json' }), /이미지나 영상 파일이 아니라/);
+  await assert.rejects(rec({ file: undefined }), /함께 씁니다/);
+  await assert.rejects(rec({ stage: 'rendr' }), /--stage 는 stills, clips, snapshots, render/);
+  await assert.rejects(rec({ verdict: 'ok' }), /판정은/);
+  await assert.rejects(rec({ note: '좋다고 함' }), /approve 에는 --note 를 쓰지 않습니다/);
+  assert.ok(!fs.existsSync(path.join(dir, 'decisions.json')));
 });
 
 test('rejected takes move to a dated folder and leave the review', () => {
