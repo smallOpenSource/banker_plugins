@@ -19,7 +19,7 @@ tmux 안이면 오른쪽 칸을 열어 계속 갱신할 수 있다.
   - 계획 파일: `.omx/plans/*.md`, `.omc/plans/*.md`, `docs/superpowers/plans/*.md`, `~/.claude/plans/*.md`(`CLAUDE_CONFIG_DIR` 이 있으면 그 폴더의 `plans/*.md` 도), ralph `prd.json`, ultragoal `goals.json`
   - 리뷰 기록(`*-critic-r2.md` 등)은 다른 계획이 없을 때만 쓴다.
 - 단계: 마지막 `update_plan` 의 계획. `[>]` 가 진행 중인 단계다. `update_plan` 이 없으면 이 세션에서 사용자가 입력한 요청(최근 10개)이 단계다.
-- 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출 5개.
+- 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출 5개. 이 도구 자신을 부른 것은 빼고 보인다.
 
 ## 실행
 
