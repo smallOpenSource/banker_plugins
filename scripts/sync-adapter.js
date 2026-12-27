@@ -19,6 +19,7 @@
  *   wbs-gen/scripts: wg-dates.mjs, wg-plan.mjs, wg-html.mjs           -> progress-mon/scripts (WBS plan layout and Gantt grid for the WBS tab)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> presentation-graphic-gen/scripts (seat consensus loop; tests at the source)
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> never-public/scripts (Codex config.toml line edits)
+ *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-mcp/scripts   (Codex config.toml line reading and atomic write)
  *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts, smart-compact/scripts (JSON settings read, atomic write, backup)
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
@@ -58,6 +59,7 @@ const MIRRORS = [
   { from: 'wbs-gen/scripts', to: 'progress-mon/scripts', files: ['wg-dates.mjs', 'wg-plan.mjs', 'wg-html.mjs'] },
   { from: 'humanizer/scripts', to: 'presentation-graphic-gen/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'setup-bypass-permissions/scripts', to: 'never-public/scripts', files: ['codex-config.mjs'] },
+  { from: 'setup-bypass-permissions/scripts', to: 'setup-mcp/scripts', files: ['codex-config.mjs'] },
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
   { from: 'never-public/scripts', to: 'smart-compact/scripts', files: ['settings-json.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },

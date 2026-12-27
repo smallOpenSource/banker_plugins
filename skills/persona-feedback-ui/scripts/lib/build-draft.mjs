@@ -11,12 +11,11 @@ import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
 import { exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
 import { PfError, assertInputUnchanged, beginPhase, finishPhase, hashInputs, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
-import { DOC_ITEM, checkRun, loadRun } from './schema.mjs';
+import { DOC_ITEM, NO_PREVIEW, checkRun, loadRun } from './schema.mjs';
 
 const NOTICE = '시안은 승인용 미리보기이며 최종 화면은 승인 뒤 새로 캡처';
 const COMBINED = '시안: 권고대로 승인했을 때의 모습';
 const TITLES = [['현재 화면'], ['시안', COMBINED]];
-const NO_PREVIEW = { anchor: '고칠 위치를 찾지 못함', 'script-error': '스크립트 오류', state: '화면 상태에 들어가지 못함', 'no-change': '차이가 보이지 않음', copy: '확정한 문구가 없음', unstable: '화면이 계속 흔들림', limit: '시간이나 장수 상한' };
 const FIXED = ['시안 없음(대안)', '시안 없음', '현재 화면', '화면 변화 없음']; // what preview build writes when an option has no reason of its own
 const HELD = { 'no-preview': '시안 없음', 'below-threshold': '확신 미달', dependency: '의존 항목 보류', conflict: '남은 충돌' };
 const OMITTED = { limit: '상한', 'not-replayed': '재생하지 못함' };

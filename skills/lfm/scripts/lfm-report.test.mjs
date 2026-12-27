@@ -1,0 +1,184 @@
+// lfm-report.mjs: "관점별 자료" 표를 아래 표에서 계산하고, 어긋난 줄이 있으면 답을 내지 않음
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { fill, review } from "./lfm-report.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const script = join(here, "lfm-report.mjs");
+const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+const run = (...args) => runIn(undefined, ...args);
+
+// 관점 표는 일부러 틀림: GitHub 의 품질 기준은 아래 표에 줄이 없음
+const GOOD = `# 전문가 작업 방식: DB 이관
+
+- 분야: DB 이관
+- 적용 대상 전제: 5명, 사내(가정)
+- 조사 시각: 2026-12-27
+
+## 고른 그룹
+| 그룹 | 선정 근거 | 출처 URL |
+|---|---|---|
+| GitHub | gh-ost 유지 | https://a.example/gh |
+| GitLab | 핸드북 공개 | https://b.example/gl |
+| Stripe | 이관 글 공개 | https://c.example/st |
+
+## 관점별 자료
+| 그룹 | 작업 순서 | 역할과 결정 | 품질 기준 | 검토와 검증 | 도구와 형식 | 실패와 대응 |
+|---|---|---|---|---|---|---|
+| GitHub | 있음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |
+
+## 공통 관행
+| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |
+|---|---|---|---|---|---|
+| 복제본에서 먼저 시험 | 검토와 검증 | GitHub | https://a.example/gh | "test on a \\| replica" | 찾지 못함(gh-ost replica test incident) |
+| 복제본에서 먼저 시험 | 검토와 검증 | GitLab | https://b.example/gl | "run on a clone" | https://b.example/x "clone was stale" |
+
+## 그룹 고유 관행
+| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+| 네 단계 이관 | 작업 순서 | Stripe | https://c.example/st | "four steps" |
+
+## 품질 기준 후보
+| 기준 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|
+| 잠금 100ms 이하 | GitLab | https://b.example/gl | "under 100ms" |
+
+## 흔한 실패와 대응
+| 실패 | 대응 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+| 지연 급증 | 속도 제한 | Stripe | https://c.example/st | "lag spiked" |
+
+## 계획 적용 항목
+| 번호 | 관행 | 판정 | 계획에 넣을 것, 또는 제외 이유 |
+|---|---|---|---|
+| M-1 | 복제본에서 먼저 시험 | 적용 | 리허설 1회 |
+| M-2 | 네 단계 이관 | 조정 | 세 단계로 줄임 |
+
+## 한계
+- 웹 검색: 됨
+- https://a.example/old 는 404. 대신 읽은 https://a.example/gh 는 다른 글
+`;
+
+function inDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), "lfm-report-"));
+  try { return fn(join(dir, "lfm.md")); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const swap = (a, b) => { assert.ok(GOOD.includes(a), a); return GOOD.replace(a, () => b); };
+const problems = (a, b) => review(swap(a, b)).problems.join("\n");
+
+test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그대로 두고, 되풀이해도 같음", () => inDir((file) => {
+  writeFileSync(file, GOOD);
+  const r = run("check", file);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const text = readFileSync(file, "utf8");
+  assert.ok(text.includes("| GitHub | 자료 없음 | 자료 없음 | 자료 없음 | 있음 | 자료 없음 | 자료 없음 |"));
+  assert.ok(text.includes("| GitLab | 자료 없음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |"));
+  assert.ok(text.includes("| Stripe | 있음 | 자료 없음 | 자료 없음 | 자료 없음 | 자료 없음 | 있음 |"));
+  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "");
+  assert.equal(rest(text), rest(GOOD));
+  assert.equal(run("check", file).stdout, r.stdout);
+  assert.equal(readFileSync(file, "utf8"), text);
+}));
+
+test("답에 전제, 그룹, 판정 건수, 적용 항목 표 전체, 한계가 들어감. --full 은 파일 전체", () => inDir((file) => {
+  writeFileSync(file, GOOD);
+  const out = run("check", file).stdout;
+  for (const s of ["전체는 " + file, "- 적용 대상 전제: 5명, 사내(가정)", "GitHub https://a.example/gh, GitLab", "- 판정: 적용 1, 조정 1, 제외 0", "GitHub(작업 순서, 역할과 결정, 품질 기준, 도구와 형식, 실패와 대응)", "| M-1 | ", "| M-2 | ", "- 웹 검색: 됨", "다른 글"]) assert.ok(out.includes(s), s);
+  assert.equal(run("check", file, "--full").stdout.trim(), readFileSync(file, "utf8").trim());
+}));
+
+test("관점별 자료 절이 없으면 고른 그룹 다음에 넣고, CRLF 파일의 줄 끝을 지킴", () => {
+  const text = GOOD.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/\n/g, "\r\n");
+  const done = fill(text, review(text).table);
+  assert.match(done, /## 고른 그룹\r\n[^]*## 관점별 자료\r\n\| 그룹 \|[^]*## 공통 관행/);
+  assert.ok(!/[^\r]\n/.test(done));
+  assert.deepEqual(review(done).problems, []);
+});
+
+test("반대 근거: 검색어 없는 찾지 못함, 까닭 없는 찾지 않음, URL 없는 내용은 걸림", () => {
+  const cell = "찾지 못함(gh-ost replica test incident)";
+  for (const bad of ["찾지 못함", "찾지 못함.", "찾지 못함()"]) assert.match(problems(cell, bad), /공통 관행 1번째 줄: "찾지 못함" 에/, bad);
+  assert.match(problems(cell, "찾지 않음"), /"찾지 않음" 에 까닭이 없음/);
+  assert.match(problems(cell, "규모가 크면 느림"), /반대 근거에 URL 이 없음/);
+  assert.match(problems(cell, "-"), /반대 근거 칸이 비었음/);
+  assert.equal(problems(cell, "찾지 않음(검색이 막힘)"), "");
+});
+
+test("어긋난 줄마다 까닭을 찍음", () => {
+  const cases = [
+    ["| GitHub | gh-ost 유지", "| GitHub (gh-ost) | gh-ost 유지", /그룹 이름이 "고른 그룹" 표와 다름: GitHub\b/],
+    ["| 작업 순서 | Stripe |", "| 진행 | Stripe |", /관점이 여섯 이름이 아님: 진행/],
+    ['"four steps"', "", /그룹 고유 관행 1번째 줄: 원문 구절이 없음/],
+    ["| 지연 급증 | 속도 제한 |", "| 자료 없음 | 자료 없음 |", /흔한 실패와 대응 1번째 줄: "실패" 칸이 비었음/],
+    ["| 잠금 100ms 이하 | GitLab | https://b.example/gl |", "| 잠금 100ms 이하 | GitLab | 핸드북 |", /품질 기준 후보 1번째 줄: 출처 URL 이 없음/],
+    ["| 복제본에서 먼저 시험 | 검토와 검증 | GitLab", "| 클론에서 시험 | 검토와 검증 | GitLab", /그룹이 하나뿐임/],
+    ["a \\| replica", "a | replica", /공통 관행 1번째 줄: 칸 수가 머리와 다름/],
+    ["| 조정 | 세 단계", "| 조건부 적용 | 세 단계", /한 낱말이 아님: 조건부 적용/],
+    ["| M-2 |", "| M-3 |", /번호가 M-2 이 아님/],
+    ["- 웹 검색: 됨", "- 웹 검색: 됨\n- 판정은 적용 2, 조정 1, 제외 0", /판정 건수가 표와 다름/],
+    ["- 웹 검색: 됨", "- 웹 검색: 못 함", /도구가 낸 오류를 적은 줄이 없음/],
+    ["| Stripe | 이관 글 공개 | https://c.example/st |\n", "", /그룹 <n>곳뿐/],
+    ["## 한계", "## 공통 관행\n\n## 한계", /절이 둘임/],
+  ];
+  assert.deepEqual(review(GOOD).problems, []);
+  for (const [a, b, want] of cases) assert.match(problems(a, b), want);
+  for (const s of ["일부 못 함, HTTP 429", "일부 못 함. 검색 쪽이 JavaScript 를 요구함"]) assert.equal(problems("- 웹 검색: 됨", `- 웹 검색: ${s}`), "");
+  assert.match(problems("- 웹 검색: 됨", "- 웹 검색: 못 함."), /도구가 낸 오류를 적은 줄이 없음/);
+});
+
+test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되면 2", () => inDir((file) => {
+  writeFileSync(file, swap("| 조정 | 세 단계", "| 보류 | 세 단계"));
+  const r = run("check", file);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^고칠 것 1개/);
+  assert.ok(!r.stdout.includes("전문가 작업 방식:"));
+  assert.equal(run("check", file + ".none").status, 2);
+  assert.equal(run("check").status, 2);
+  assert.equal(run("clean").status, 2);
+}));
+
+test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것은 지우지 않고 알림", () => inDir((file) => {
+  const work = dirname(file);
+  const sub = join(work, "작업");
+  mkdirSync(sub);
+  writeFileSync(join(sub, "README.md"), "x");
+  const made = runIn(sub, "new").stdout.trim();
+  mkdirSync(join(made, "pdf"));
+  writeFileSync(join(made, "pdf", "쪽.html"), "x");
+  writeFileSync(join(sub, "lfm.md"), "x");
+  const r = runIn(sub, "clean", made, "lfm.md");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!existsSync(made));
+  assert.equal(runIn(sub, "clean", made, "lfm.md").status, 0, "두 번 돌려도 됨");
+
+  const again = runIn(sub, "new").stdout.trim();
+  writeFileSync(join(sub, "lfm-src-0.txt"), "x");
+  mkdirSync(join(sub, "out"));
+  writeFileSync(join(sub, "out", "m.md"), "x");
+  const s = runIn(sub, "clean", again, join("out", "m.md"));
+  assert.equal(s.status, 1);
+  assert.ok(!s.stdout.includes("- out"));
+  assert.match(s.stdout, /새로 생긴 것 1개[^]*\n- lfm-src-0\.txt\n/);
+  assert.ok(!existsSync(again));
+  assert.deepEqual(readdirSync(sub).sort(), ["README.md", "lfm-src-0.txt", "lfm.md", "out"]);
+
+  const other = join(work, "banker-lfm-mine");
+  mkdirSync(other);
+  for (const dir of [sub, other]) {
+    assert.equal(run("clean", dir).status, 2);
+    assert.ok(existsSync(dir));
+  }
+}));
+
+test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {
+  const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const form = /```markdown\n(# 전문가 작업 방식[^]*?)```/.exec(skill)[1];
+  const heads = (t) => [...t.matchAll(/^## (.+)\n(\|.+\|)$/gm)].map((m) => m[1] + m[2]).filter((h) => !h.startsWith("관점별"));
+  assert.deepEqual(heads(form), heads(GOOD));
+  assert.ok(/^## 관점별 자료$/m.test(form) && /^## 한계$/m.test(form));
+});

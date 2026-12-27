@@ -1,0 +1,365 @@
+// interview.mjs 의 시험. 실제 세션에서 되풀이된 초안의 잘못과, 막히면 안 되는 초안을 함께 봄
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TOOL = path.join(HERE, 'interview.mjs');
+const SKILL = fs.readFileSync(path.join(HERE, '..', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+const FORMS = fs.readFileSync(path.join(HERE, 'forms.md'), 'utf8').replace(/\r\n/g, '\n');
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'interview-test 한글-'));
+after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+function run(...args) {
+  const r = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8' });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+let seq = 0;
+function draftFile(d) {
+  const dir = path.join(ROOT, String(++seq));
+  fs.mkdirSync(dir);
+  const file = path.join(dir, 'items.json');
+  save(file, d);
+  return file;
+}
+function save(file, d) { fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d, null, 2)); }
+const body = (out) => out.slice(out.indexOf('\n\n') + 2);
+const ask = (d, ...more) => run('ask', draftFile(d), ...more);
+
+const WEB = { items: [], opened: 'https://example.com/a', result: '읽음' };
+const E = (n, more) => Object.assign({ n, text: '로그인 = OAuth 2.0', kind: 'E', url: 'https://example.com/a', basis: '4.1절' }, more);
+const I = (n, more) => Object.assign({ n, text: '로그인 = 구글 계정', kind: 'I', basis: 'README.md' }, more);
+const P = (n, more) => Object.assign({ n, text: '사유 입력이 필수인가?', kind: 'P' }, more);
+const draft = (...items) => ({ items, research: [Object.assign({}, WEB, { items: items.filter((i) => i.kind === 'E').map((i) => i.n) })] });
+function refused(d, pattern, ...more) {
+  const r = ask(d, ...more);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, pattern);
+  assert.doesNotMatch(r.out, /\[보낼 글\]/);
+}
+function passes(d, ...more) {
+  const r = ask(d, ...more);
+  assert.equal(r.code, 0, r.out + r.err);
+  return body(r.out);
+}
+
+// ---------- 스킬 글의 예와 틀 ----------
+
+const example = JSON.parse(/```json\n([^]*?)\n```/.exec(SKILL)[1]);
+const form = (title) => new RegExp('^## ' + title + '[^]*?```\\n([^]*?)```', 'm').exec(FORMS)[1];
+function answered(d) {
+  const next = JSON.parse(JSON.stringify(d));
+  const at = (n) => next.items.find((i) => i.n === n);
+  Object.assign(at(6), { decided: '무료 등급에서도 이 기능을 연다', how: '사용자 답변' });
+  Object.assign(at(7), { decided: '이관 중 서비스를 멈추지 않는다', how: '추천' });
+  next.items.push({ n: 8, text: '이관을 맡을 팀은 어디인가?', kind: 'P', decided: '이관은 운영팀이 맡는다', how: '사용자 답변' });
+  next.masters = [
+    { m: 'M-1', practice: '이관 전에 되돌리기를 연습한다', verdict: '적용', items: [7] },
+    { m: 'M-2', practice: '이관 전담 조직을 둔다', verdict: '제외', note: '운영팀이 한 팀뿐임' },
+  ];
+  return next;
+}
+
+test('SKILL.md 의 예로 forms.md 의 두 틀이 그대로 나오고, 같은 글을 파일로도 씀', () => {
+  const file = draftFile(example), asked = run('ask', file);
+  assert.equal(asked.code, 0, asked.out + asked.err);
+  assert.equal(body(asked.out), form('질문 턴의 글'));
+  assert.equal(fs.readFileSync(file.replace(/\.json$/, '.ask.md'), 'utf8'), form('질문 턴의 글'));
+  save(file, answered(example));
+  const done = run('final', file);
+  assert.equal(done.code, 0, done.out + done.err);
+  assert.equal(body(done.out), form('마지막 글'));
+  assert.equal(run('final', file).out, done.out);
+});
+
+test('질문 턴의 출력은 조사 표에 연 자리만 적으라고 알리고, 그 줄은 보낼 글 밖에 있음', () => {
+  const r = ask(draft(E(1), P(2)));
+  assert.match(r.out, /^\[확인\] 조사 표에는 이번에 실제로 연 자리만 적음: https:\/\/example\.com\/a\. /);
+  assert.doesNotMatch(body(r.out), /\[확인\]|\[보낼 글\]/);
+});
+
+// ---------- 되풀이된 잘못 ----------
+
+test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감', () => {
+  for (const text of ['휴가 기록을 얼마나 보관할까요?', '기록 보존 기간은 몇 년인가?', '신청 기간에 포함된 공휴일과 주말은 차감에서 제외하는가?', '탈퇴 뒤 언제 파기하는가?']) {
+    refused(draft(E(1), P(2, { text })), /#2 법이나 규정이 정할 수 있는 말/);
+    refused(draft(E(1), P(2, { text, notLaw: '회사가 정함' })), /research 에 이 번호로 연 자리/);
+    const d = draft(E(1), P(2, { text, notLaw: '조문에 기간이 없음' }));
+    d.research[0].items.push(2);
+    assert.match(passes(d), /#2 .*\[P, 조사에서 답 없음\]/);
+  }
+});
+
+test('법이 정할 수도 있는 말은 까닭만 적으면 지나감', () => {
+  const text = '첨부 파일의 최대 크기는?';
+  refused(draft(E(1), P(2, { text })), /"최대"/);
+  passes(draft(E(1), P(2, { text, notLaw: '화면의 선택이라 법이 없음' })));
+});
+
+test('법이 정할 만한 것을 추천으로 닫거나 근거 없이 I 로 옮겨도 잡고, 사용자의 답은 묻지 않음', () => {
+  const kept = { text: '휴가 기록을 얼마나 보관하는가?', decided: '3년 보관한다' };
+  refused(draft(E(1), P(2, { ...kept, how: '추천' })), /#2 법이나 규정/);
+  passes(draft(E(1), P(2, { ...kept, how: '사용자 답변' })));
+  refused(draft(E(1), I(2, { text: '휴가 기록 보관 기간 = 3년', basis: '일반 관행' })), /#2 법이나 규정/);
+});
+
+test('한 줄에 사실이 여럿이면 막고, 까닭을 적으면 지나감', () => {
+  for (const text of ['기술 스택은 React 19 + TypeScript + Node 22', '대상은 한국 법인 1곳, 직원 80명', '3년 이상은 2년마다 1일 가산, 총 25일 한도', '직원이 신청하고 팀장이 승인한다', '승인 전에는 취소할 수 있다. 승인 뒤에는 못 한다', '스택 = React 19.3.1, TypeScript, Node 22']) {
+    refused(draft(E(1), I(2, { text })), /#2 한 줄에 사실이 여럿/);
+    passes(draft(E(1), I(2, { text, oneFact: '한 문서의 한 줄' })));
+  }
+});
+
+test('한 사실인 줄은 까닭 없이 지나감', () => {
+  for (const text of ['인증 = OAuth 2.0 authorization code + PKCE', '육아휴직, 출산전후휴가 등은 출근으로 간주', '주말을 제외하고 센다', '직원 수 = 1,200명', '새 화면은 src/pages/ 아래 함수 컴포넌트(한 파일, 80줄 안팎)', '파일 이름은 규칙이 정하는 값을 따름']) {
+    passes(draft(E(1), I(2, { text })));
+  }
+});
+
+test('가정에 답이 없는 줄이 들면 막음', () => {
+  for (const text of ['사유를 받을지 정해야 한다', '알림 채널 미정', '대리 승인을 허용하는가', '메일 발송 여부', '누가 승인하나?']) {
+    refused(draft(E(1), I(2, { text })), /#2 답이 없는 줄/);
+    passes(draft(E(1), I(2, { text, hasAnswer: '요청에 적힌 문장 그대로임' })));
+  }
+});
+
+test('E 는 http 주소가 있고, 그 주소가 이 번호의 조사 줄에 있어야 함', () => {
+  refused(draft(E(1, { url: '' })), /#1 E 인데 url/);
+  refused(draft(E(1, { url: '위 링크' })), /#1 E 인데 url/);
+  refused(draft(E(1, { url: 'https://example.com/' })), /#1 이 번호의 조사 줄에 https:\/\/example\.com\/ 가 없음/);
+  refused({ items: [E(1)], research: [WEB] }, /#1 이 번호의 조사 줄에/);
+  const korean = { items: [E(1, { url: 'https://ko.wikisource.org/wiki/%EB%B2%95#1조' })], research: [{ items: [1], opened: ['https://ko.wikisource.org/wiki/법'], result: '읽음' }] };
+  passes(korean);
+});
+
+test('E 후보였던 항목은 조사 줄이 있어야 P 나 I 로 내려감', () => {
+  refused(draft(E(1), P(2, { was: 'E' })), /#2 E 후보인데 조사 줄이 없음/);
+  const law = I(2, { text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', basis: '본문 확인 못 함. https://example.com/law 에서 확인' });
+  refused(draft(E(1), law), /#2 E 후보인데 조사 줄이 없음/);
+  const d = draft(E(1), law);
+  d.research.push({ items: [2], opened: ['https://example.com/law'], result: '200 이나 조문 없음' });
+  assert.match(passes(d), /\| 2 \| 연차 일수 = [^|]* \| I \| - \| 본문 확인 못 함/);
+});
+
+test('읽지 못한 법에 값을 적거나, 법을 따른다면서 확인 못 했다고 적지 않으면 막음', () => {
+  const row = { items: [2], opened: ['https://example.com/law'], result: '조문 없음' };
+  const d = (i) => { const v = draft(E(1), i); v.research.push(row); return v; };
+  refused(d(I(2, { text: '연차 = 15일', basis: '본문 확인 못 함' })), /#2 본문을 확인하지 못한 법이면/);
+  refused(d(I(2, { text: '연차 = 근로기준법이 정하는 값을 따름', basis: 'README.md' })), /#2 법이 정하는 값을 따른다는 줄은/);
+});
+
+test('번호가 겹치거나 번호가 아니면 막음', () => {
+  refused(draft(E(1), I(2), P(2)), /번호가 겹침: #2/);
+  refused(draft(E(1), P('3b')), /n 은 1 이상의 정수/);
+});
+
+test('잘못은 한 번에 모두 냄', () => {
+  const r = ask(draft(E(1, { url: '' }), I(2, { text: '직원 80명, 법인 1곳' }), P(3, { text: '기록을 얼마나 보관하는가?' })));
+  assert.match(r.out, /^고칠 것 3건/);
+});
+
+test('모르는 칸, 조사 줄의 잘못을 막음', () => {
+  refused(draft(E(1), P(2, { answer: '예' })), /#2 모르는 칸 answer/);
+  const d = (research) => ({ items: [E(1), P(2)], research: [{ items: [1], opened: 'https://example.com/a', result: '읽음' }, research] });
+  refused(d({ items: [9], opened: 'README.md', result: '읽음' }), /항목에 없는 번호 9/);
+  refused(d({ items: [2], opened: 'README.md' }), /result\(결과\)가 비어/);
+  refused(d({ items: [2], opened: 'https://a.example, https://b.example', result: '읽음' }), /주소마다 한 칸/);
+  refused(d({ items: [2], result: '읽음' }), /opened\(연 주소나 파일\)가 비어/);
+});
+
+// ---------- 조사를 못 한 실행 ----------
+
+test('웹을 열지 않은 초안은 까닭이 있어야 지나가고, 그 줄이 조사 자리에 들어감', () => {
+  const d = (noWeb) => ({ items: [I(1), P(2, { was: 'E' })], research: [{ items: [1], opened: 'README.md', result: '읽음' }], noWeb });
+  refused(d(undefined), /연 웹 주소가 하나도 없음/);
+  refused(d('웹 조사 불가: 검색 도구가 없음'), /오류가 아님/);
+  refused(d('인터넷이 안 됨'), /가운데 하나여야 함/);
+  assert.match(passes(d('웹 조사 불가: curl: (6) Could not resolve host')), /^조사 \(질문을 내기 전에 연 것\)\n웹 조사 불가: curl: \(6\)[^\n]*\n\n\| 항목 \|/);
+  for (const why of ['웹 도구가 꺼짐', '조사 안 함(`--no-research`)']) passes(d(why));
+  passes({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' });
+});
+
+// ---------- 분모와 마지막 글 ----------
+
+function asked(...items) {
+  const file = draftFile(draft(...items)), r = run('ask', file);
+  assert.equal(r.code, 0, r.out + r.err);
+  return file;
+}
+const finish = (file, items, more, ...args) => { save(file, Object.assign(draft(...items), { masters: '조사 안 함: 부르지 않음' }, more)); return run('final', file, ...args); };
+const DONE = { decided: '사유는 선택 입력', how: '추천' };
+
+test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면 삭제로 셈', () => {
+  const file = asked(E(1), P(2), P(3));
+  const gone = finish(file, [E(1), P(2, DONE)]);
+  assert.equal(gone.code, 1);
+  assert.match(gone.out, /처음에 센 #3 이\(가\) 사라짐/);
+  const said = finish(file, [E(1), P(2, DONE), P(3, { removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
+  assert.equal(said.code, 0, said.out);
+  assert.match(said.out, /^전체 항목 : 3 {3}\(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 범위 밖\(통계는 다음 판\)\)$/m);
+});
+
+test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번호가 글에 나옴', () => {
+  const file = asked(E(1), P(2));
+  save(file, draft(E(1), P(2, DONE), P(3)));
+  const again = run('ask', file);
+  assert.match(again.out, /\n정한 것\n[^]*\| 2 \| 사유는 선택 입력 \| 추천 \|[^]*\n가정 \(/);
+  assert.match(again.out, /^모호도 1\/3 = 33\.3%[^\n]*\n항목 3개 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
+  assert.match(finish(file, [E(1), P(2, DONE), P(3, DONE)]).out, /^전체 항목 : 3 {3}\(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
+});
+
+test('가정이 정한 것으로 옮겨가도 내역의 합이 전체와 같음', () => {
+  const file = asked(E(1), I(2), I(3), P(4));
+  const r = finish(file, [E(1), I(2), P(3, { decided: '로그인은 사내 계정', how: '사용자 답변', said: '로그인은 사내 계정으로 해' }), P(4, DONE)]);
+  assert.match(r.out, /^내역 {6}: E 1 \(URL 첨부\) \/ I 1 \(추론 표시\) \/ P 2 \(사용자 답변 1: #3, 추천 1: #4\)$/m);
+  assert.match(r.out, /^모호도 {4}: 0\/4 = 0\.0%/m);
+  assert.match(r.out, /^판정 {6}: 통과$/m);
+});
+
+test('답과 추천이 섞인 방법, 짝이 없는 칸, 가정에 적은 방법을 막음', () => {
+  const file = asked(E(1), P(2));
+  assert.match(finish(file, [E(1), P(2, { decided: '반차만', how: '사용자 답변(경조사는 추천)' })]).out, /섞였으면 새 번호로 나눔/);
+  assert.match(finish(file, [E(1), P(2, { how: '추천' })]).out, /함께 적음/);
+  assert.match(finish(file, [E(1, DONE), P(2, DONE)]).out, /#1 가정\(E, I\)에는 decided 와 how 를 적지 않음/);
+});
+
+test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막음', () => {
+  const file = draftFile({});
+  assert.match(finish(file, [E(1), P(2, DONE)]).out, /ask 로 낸 글이 없음/);
+  const open = finish(asked(E(1), P(2)), [E(1), P(2)]);
+  assert.match(open.out, /#2 아직 열린 질문임/);
+  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /masters 가 비어 있음/);
+  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: [{ m: 'M-1', verdict: '적용' }] }).out, /masters 의 M-1: verdict/);
+});
+
+test('진전 없이 멈춘 항목은 미달로 냄', () => {
+  const r = finish(asked(E(1), P(2)), [E(1), P(2, { stuck: '결정할 사람이 없음' })]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^미해결 {4}: 1\n {2}#2 {2}사유 입력이 필수인가\? \(닫히지 않은 까닭: 결정할 사람이 없음\)$/m);
+  assert.match(r.out, /^모호도 {4}: 1\/2 = 50\.0%/m);
+  assert.match(r.out, /^판정 {6}: 미달 \(남은 항목 #2\)$/m);
+  assert.match(r.out, /미해결 1: #2\)$/m);
+});
+
+test('임계값: 34개면 미해결 1개까지 통과하고, 바꾼 값은 글에 남음', () => {
+  const many = (n) => Array.from({ length: n - 1 }, (_, k) => I(k + 2));
+  const stuck = P(1, { stuck: '아직 모름' });
+  const with34 = finish(asked(P(1), ...many(34)), [stuck, ...many(34)]);
+  assert.match(with34.out, /^판정 {6}: 통과$/m);
+  assert.doesNotMatch(with34.out, /^주의/m);
+  const with33 = finish(asked(P(1), ...many(33)), [stuck, ...many(33)]);
+  assert.match(with33.out, /^주의 {6}: 항목 33개라[^\n]*\n판정 {6}: 미달/m);
+  assert.match(passes(draft(E(1), P(2)), '--threshold', '50'), /임계값 50%, 기본 3% 에서 바꿈\. 미해결 1개까지 통과/);
+});
+
+test('--auto 는 보수적 가정을 받고, 통과가 아니라 사람 확인 없음으로 냄', () => {
+  const items = [E(1), P(2, { decided: '사유는 필수', how: '보수적 가정' })];
+  const file = draftFile({}), r = finish(file, items, {}, '--auto');
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^판정 {6}: 사람 확인 없음/m);
+  assert.match(r.out, /보수적 가정 1: #2\)$/m);
+  assert.equal(finish(asked(E(1), P(2)), items).code, 1);
+});
+
+// ---------- 가정과 사용자가 정한 것 ----------
+
+// 실제 세션: 가정에 decided 와 how 를 적자 "P 로 바꿈" 이라는 안내만 보고 네 줄을 모두 "사용자 답변" 으로 바꿨다
+const moved = (more) => [E(1), P(2, { text: '로그인 = 구글 계정', decided: '로그인은 구글 계정', how: '사용자 답변', ...more }), P(3, DONE)];
+
+test('가정에 적은 decided 와 how 는 지우라는 안내가 먼저 나옴', () => {
+  const r = finish(asked(E(1), I(2), P(3)), [E(1), I(2, { decided: '구글 계정', how: '사용자 답변' }), P(3, DONE)]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /#2 가정\(E, I\)에는 decided 와 how 를 적지 않음\. 두 칸을 지움\.[^\n]*그대로 마지막 글에 실림\.[^\n]*이 줄에 답하거나 고친 때만 kind 를 P 로/);
+});
+
+test('가정이던 줄을 사용자 답변이나 추천으로 바꾸려면 사용자의 말이 있어야 함', () => {
+  const file = asked(E(1), I(2), P(3));
+  for (const more of [{}, { how: '추천' }, { said: '가정도 다 읽어 봤어. 틀린 것 없으니 마무리해 줘' }, { said: '정정 없음' }]) {
+    const r = finish(file, moved(more));
+    assert.equal(r.code, 1, JSON.stringify(more));
+    assert.match(r.out, /#2 ask 때 가정이던 줄임\.[^\n]*kind 를 E 나 I 로 되돌리고/);
+  }
+  const r = finish(file, moved({ said: '로그인은 지금 쓰는 구글 계정이야' }));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^\| 2 \| 로그인은 구글 계정 \| 사용자 답변\("로그인은 지금 쓰는 구글 계정이야"\) \|$/m);
+  assert.match(r.out, /P 2 \(사용자 답변 1: #2, 추천 1: #3\)$/m);
+});
+
+test('둘째 ask 에서 처음 나온 가정도 기억함', () => {
+  const file = asked(E(1), P(3));
+  save(file, draft(E(1), I(2), P(3)));
+  assert.equal(run('ask', file).code, 0);
+  assert.match(finish(file, moved()).out, /#2 ask 때 가정이던 줄임/);
+});
+
+test('마지막 글의 가정은 확인받았는지를 머리에 적음', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
+  assert.match(finish(file, items).out, /^가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)$/m);
+  assert.match(finish(file, items, { confirmed: '다 읽어 봤어. 틀린 것 없어' }).out, /^가정 \(사용자가 확인함: "다 읽어 봤어\. 틀린 것 없어"\)$/m);
+  assert.match(finish(file, items, {}, '--auto').out, /^가정 \(사람이 확인하지 않음\)$/m);
+});
+
+// ---------- 글을 낸 다음 ----------
+
+const headOf = (out) => out.slice(0, out.indexOf('\n\n'));
+
+test('final 은 확인이나 마무리 차례에 다시 실행하라고 보낼 글 밖에서 알림', () => {
+  const file = asked(E(1), P(2)), r = finish(file, [E(1), P(2, DONE)]);
+  assert.match(headOf(r.out), /^\[다음 차례\] [^\n]*마무리하라고 하면[^\n]*confirmed[^\n]*final[^\n]*다시 실행[^\n]*\n\[보낼 글\] /);
+  assert.ok(headOf(r.out).includes(file));
+  assert.doesNotMatch(body(r.out), /\[다음 차례\]|\[보낼 글\]/);
+});
+
+test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어 가라고 함', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
+  for (const flags of [['--nested'], ['--auto', '--nested']]) {
+    const r = finish(file, items, {}, ...flags);
+    assert.equal(r.code, 0, r.out);
+    assert.match(headOf(r.out), /^\[이어 갈 일\] 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*items\.final\.md[^\n]*같은 턴에서[^\n]*다음 단계/);
+    assert.doesNotMatch(r.out, /\[보낼 글\]|\[다음 차례\]/);
+    assert.equal(body(r.out), fs.readFileSync(file.replace(/\.json$/, '.final.md'), 'utf8'));
+  }
+  assert.match(headOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[보낼 글\] /);
+  assert.equal(run('ask', file, '--nested').code, 2);
+});
+
+// ---------- 파일과 인자 ----------
+
+test('표의 칸에 든 | 와 줄바꿈이 표를 깨지 않음', () => {
+  assert.match(passes(draft(E(1), I(2, { text: '값 = a|b', basis: '첫 줄\n둘째 줄' }))), /^\| 2 \| 값 = a\\\|b \| I \| - \| 첫 줄 둘째 줄 \|$/m);
+});
+
+test('고칠 것이 생기면 앞서 낸 글의 파일을 지움', () => {
+  const file = asked(E(1), P(2)), out = file.replace(/\.json$/, '.ask.md');
+  assert.ok(fs.existsSync(out));
+  save(file, draft(E(1, { url: '' }), P(2)));
+  assert.equal(run('ask', file).code, 1);
+  assert.ok(!fs.existsSync(out));
+});
+
+test('BOM 은 받고, 틀린 JSON 은 줄을, 없는 파일은 경로를 알림', () => {
+  assert.equal(ask('\uFEFF' + JSON.stringify(draft(E(1), P(2)))).code, 0);
+  const bad = ask('{\n "items": [\n  {"n": 1,, }\n]}');
+  assert.equal(bad.code, 2);
+  assert.match(bad.err, /올바른 JSON 이 아님/);
+  assert.equal(run('ask', path.join(ROOT, 'none.json')).code, 2);
+  assert.equal(ask({ items: [] }).code, 2);
+  assert.equal(ask({ items: ['a'] }).code, 2);
+});
+
+test('new 는 빈 새 폴더의 경로를 내고, 틀린 인자는 2 로 끝남', () => {
+  const at = run('new').out.trim();
+  assert.equal(path.basename(at), 'items.json');
+  assert.deepEqual(fs.readdirSync(path.dirname(at)), []);
+  fs.rmdirSync(path.dirname(at));
+  for (const args of [[], ['go'], ['ask'], ['ask', 'a', 'b'], ['ask', 'a', '--auto'], ['final', 'a', '--threshold', 'x'], ['final', 'a', '--threshold'], ['new', 'x']]) {
+    const r = run(...args);
+    assert.equal(r.code, 2, args.join(' '));
+    assert.match(r.err, /쓰기: node interview\.mjs/);
+  }
+  assert.equal(run('--help').code, 0);
+});

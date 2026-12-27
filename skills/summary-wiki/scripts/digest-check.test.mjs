@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { compare, comparison, hasTwoFacts } from "./digest-check.mjs";
+import { compare, comparison, hasTwoFacts, hiddenKinds } from "./digest-check.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(HERE, "digest-check.mjs");
@@ -132,6 +132,61 @@ test("Codex npm 설치의 이름(banker-append_wiki)에서도 wiki.mjs 를 찾�
   } finally {
     rmSync(skills, { recursive: true, force: true });
   }
+});
+
+// 실제 세션의 답에서 비밀값을 뺀 쪽의 경로가 빠졌다. 값은 어떤 줄에도 찍히면 안 된다.
+const VALUE = "harbor-Winter-2026-blue";
+function withSecret(items, use) {
+  project("omx_wiki", ({ dir, run }) => {
+    writeFileSync(join(dir, "omx_wiki", "staging-console.md"), page("Staging Console", `콘솔은 8443 포트에서 뜬다.\n콘솔 관리자 비밀번호: ${VALUE}`));
+    const before = /^지문: (\w+)$/m.exec(run().out)[1];
+    writeFileSync(join(dir, "docs", "d.md"), digestOf("omx_wiki", { ...GOOD, "staging-console": ["콘솔 포트 8443", ...items] }));
+    const r = run("docs/d.md", "--before", before);
+    assert.ok(!r.out.includes(VALUE), "비밀값을 찍음");
+    use(r);
+  });
+}
+
+test("비밀값 뺌 표시마다 쪽의 경로와 종류를 옮길 줄로 냄", () => {
+  withSecret(["비밀값 뺌: 관리자 비밀번호", "비밀값 뺌: API 토큰; 출처 `omx_wiki/staging-console.md`"], (r) => {
+    assert.match(r.out, /^보고에 옮길 줄: [^\n]*지문 일치\n비밀값 뺌: omx_wiki\/staging-console\.md \(관리자 비밀번호\)\n비밀값 뺌: omx_wiki\/staging-console\.md \(API 토큰\)\n$/);
+    assert.equal(r.status, 0);
+  });
+});
+
+test("표시 없이 가렸거나 말없이 뺀 쪽은 다시 볼 항목으로 알림", () => {
+  for (const item of ["관리자 비밀번호: 비공개 처리; 출처 `omx_wiki/staging-console.md`", "콘솔 관리자 자격증명 기재 (값은 digest 제외, 원본 참조)"]) {
+    withSecret([item], (r) => {
+      assert.match(r.out, /까닭: 비밀값을 뺀 줄이면 "비밀값 뺌: <종류>" 로 적음\n/);
+      assert.doesNotMatch(r.out, /사실 둘/);
+      assert.equal(r.status, 0);
+    });
+  }
+  withSecret([], (r) => assert.match(r.out, /omx_wiki\/staging-console\.md\n {2}\(표시 없음\)\n {4}까닭: 원본 16번째 줄이 비밀값으로 보임/));
+});
+
+test("비밀값이 digest 나 종류 칸에 남으면 틀린 것이고, 값은 찍지 않음", () => {
+  withSecret([`관리자 비밀번호 ${VALUE}, 8444 포트`], (r) => {
+    assert.match(r.out, /비밀값이 digest 에 있음: staging-console\.md\(원본 16번째 줄\)/);
+    assert.match(r.out, /<가림>/);
+    assert.equal(r.status, 1);
+  });
+  withSecret([`비밀값 뺌: 관리자 비밀번호 ${VALUE}`], (r) => assert.equal(r.status, 1));
+  assert.deepEqual(hiddenKinds(["- 비밀값 뺌: 비밀번호 other-Value-99", "- 비밀값 뺌:"]).bad, 2);
+});
+
+test("비밀값이 아닌 토큰, 비밀번호 이야기는 알리지 않음", () => {
+  project(".omc/wiki", ({ dir, run }) => {
+    writeFileSync(join(dir, ".omc", "wiki", "login.md"), page("Login", "토큰 만료: 30분\npassword: <비밀번호>\ntoken = $TOKEN_V2\n비밀번호 정책: 12자 이상"));
+    const before = /^지문: (\w+)$/m.exec(run().out)[1];
+    writeFileSync(join(dir, "docs", "d.md"), digestOf(".omc/wiki", { ...GOOD, login: ["토큰 만료 30분", "비밀번호 12자 이상"] }));
+    assert.match(run("docs/d.md", "--before", before).out, /^보고에 옮길 줄: [^\n]*\n$/);
+  });
+});
+
+test("뒤에 붙은 출처 표기는 사실로 세지 않음", () => {
+  for (const ok of ["관리자 비밀번호: 비공개 처리; 출처 `omx_wiki/staging-console.md`", "콘솔 포트 8443. 출처: omx_wiki/a.md", "재시도 세 번, 원본 참조", "재시도 세 번; 원본 `omx_wiki/a.md` 참조."]) assert.equal(hasTwoFacts(`- ${ok}`), false, ok);
+  for (const two of ["포트 8443; 재시도 세 번; 출처 `omx_wiki/a.md`", "출처 `a.md`; 재시도는 세 번"]) assert.equal(hasTwoFacts(`- ${two}`), true, two);
 });
 
 test("나열과 슬러그만 적은 줄, 원본에 있는 견줌은 찍지 않음", () => {
