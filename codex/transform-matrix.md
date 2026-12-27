@@ -26,7 +26,7 @@ The generator (`banker setup --codex`) applies the rules below for `target: both
 `setup-insane-search` 도 `both`: Codex에선 `codex plugin add insane-search@gptaku-plugins`.
 
 신규 스킬(0.4.0)도 `both`·런타임 인식:
-- `visual-ralph` → banker `$banker-ralph`(OMX 0.21 이 `$ralph` 를 없앰)·OMX `$imagegen`(+`omx imagegen continuation`)·판정 에이전트(OMX 가 `visual-verdict` 를 없앰); Claude은 `ralph`+`visual-verdict`+Stitch imagegen.
+- `visual-ralph` → banker `$banker-ralph`(OMX 0.21 이 `$ralph` 를 없앰)·OMX `$imagegen`(+`omx imagegen continuation`)·판정 에이전트(OMX 가 `visual-verdict` 를 없앰); Claude은 `ralph`+판정 에이전트(`Agent` 의 `Plan`)+Stitch imagegen.
 - `deep-init` → 서브에이전트 Claude=OMC explore/architect/writer, Codex=OMX worker/explore(부재 시 직접 수행). 순수 fs+doc.
 - `deep-research` → Claude 번들 워크플로/`WebSearch`, Codex OMX `autoresearch`/`best-practice-research`.
 - `ralph-qa` → 백본은 세션 모델로 띄운 검토 에이전트 3개 이상이다(Claude=Agent 의 `Plan` 을 `model` 없이, Codex=`spawn_agent` 를 역할 없이, 저자 대화를 넘기지 않고). 두 런타임 모두 Bash 가 있어 읽기 전용은 지시로 선다. 외부 좌석은 `--codex`·`--gemini`·`--opencode` 를 줄 때만 앉고, 저자 계열은 앉지 않는다(Codex 런타임의 `--codex` 는 자기 자신이라 부적격). Codex 의 `workspace-write` 샌드박스는 HOME 쓰기를 막아 gemini, opencode 가 시작부터 실패하고, Linux 에서는 페이로드 기준 폴더(`$XDG_RUNTIME_DIR`, `~/.cache`)도 막는다. 그래서 외부 좌석 전송의 실행기 명령 전부(`seat-run.mjs` 의 init, untracked, prepare, check, send, cleanup, put)를 승인을 받아 샌드박스 밖에서 실행한다.

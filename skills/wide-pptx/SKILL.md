@@ -11,6 +11,14 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 발표 내용을 받아 16:9 슬라이드를 PPTX 와 HTML 덱으로 만든다. 답변은 한글.
 두 형식은 한 JSON 덱에서 같은 배치(13.333 x 7.5 in, HTML 은 1280 x 720 px)로 나온다.
 
+## 실행 순서
+
+1. 자료를 읽는다. 이때는 `example` 도 덱 파일도 만들지 않는다.
+2. **첫 답은 슬라이드 구성(번호, 종류, 제목)과 모자란 정보의 물음이다.** 답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다. 장수나 주제를 정해 준 요청("3쪽으로 만들어 줘")은 구성의 확인이 아니다.
+3. 답을 받으면 그 구성으로 한 벌만 만든다(절차 3단계부터). 확인한 것을 다시 묻지 않는다.
+
+물음을 건너뛰는 때는 셋뿐이다: `--deck` 으로 완성된 덱을 받음, 사용자가 확인 없이 만들라고 함, 물을 수 없는 실행(아래 "런타임").
+
 ## 원칙
 
 - **설치와 내려받기가 없다.** PPTX 는 스킬 안의 `vendor/pptxgen.bundle.js`(PptxGenJS 4.0.1, MIT)로, HTML 은 도우미가 직접 쓴다. 인터넷을 쓰지 않는다.
@@ -26,11 +34,11 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 |---|---|---|
 | 스킬 디렉터리 `<S>` | 스킬 맨 위 "Base directory for this skill:" 경로 | 이 SKILL.md 의 폴더. npm 설치는 `~/.codex/skills/banker-wide-pptx/`, 플러그인 설치는 `~/.codex/plugins/cache/<마켓플레이스>/banker/<판>/skills/wide-pptx/`. 절대경로로 씀 |
 | 부르기 | `/banker:wide-pptx` | `$banker-wide-pptx`, 플러그인 `$banker:wide-pptx` |
-| 확인 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지 |
+| 확인 질문 | `AskUserQuestion`. 없으면 평문으로 묻고 턴을 끝냄 | `request_user_input`. 없으면 평문(번호 붙인 선택지)으로 묻고 턴을 끝냄 |
 | 샌드박스 | 없음 | 도우미는 작업 폴더 안에서만 읽고 써서 승인이 필요 없음. 작업 폴더 밖 이미지는 `sandbox_permissions: "require_escalated"` 로 승인을 청하거나 작업 폴더로 복사해 씀 |
 | 셸 | bash | Windows 는 PowerShell. 도우미는 Node 라 두 셸에서 같다 |
 
-물을 수 없는 실행(`codex exec`, 다른 스킬의 연쇄)에서는 인터뷰를 건너뛰고 받은 자료만으로 만든다. 모자란 곳은 `[확인 필요]` 로 둔다.
+물을 수 없는 실행(`codex exec`, 다른 스킬의 연쇄)에서는 인터뷰와 구성 확인을 건너뛰고 받은 자료만으로 만든다. 모자란 곳은 `[확인 필요]` 로 둔다. 질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다.
 
 ## 인자
 
@@ -79,10 +87,10 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 1. 자료 모으기
 - 사용자가 준 원고, 문서, 표, 수치, 그림을 읽는다.
-- 아래가 없으면 한 번에 묻는다(확인 질문 하나에 최대 4문항): 발표 목적과 청중, 발표 시간, 꼭 전할 메시지 한 줄, 넣을 자료(표, 수치, 그림 경로). 색과 배치는 묻지 않고 기본값을 쓴다.
+- 아래에서 빠진 것을 찾아 2단계의 답에서 함께 묻는다(최대 4문항): 발표 목적과 청중, 발표 시간, 꼭 전할 메시지 한 줄, 넣을 자료(표, 수치, 그림 경로). 색과 배치는 묻지 않고 기본값을 쓴다.
 
 ### 2. 개요 확인
-- 슬라이드 제목 목록(번호, 종류, 제목)을 먼저 보여 주고 확인을 받는다. 장수는 발표 시간 1~2분에 한 장을 기준으로 한다.
+- 슬라이드 제목 목록(번호, 종류, 제목)을 글로 보이고, 이 구성으로 만들지와 1단계에서 빠진 것을 한 답에서 묻는다. 답을 받기 전에는 3단계로 가지 않는다. 장수는 발표 시간 1~2분에 한 장을 기준으로 한다.
 - 한 슬라이드에 메시지 하나. 표지, 구간, 마무리로 흐름을 나눈다.
 
 ### 3. 덱 파일 쓰기

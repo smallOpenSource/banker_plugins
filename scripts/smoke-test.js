@@ -1941,6 +1941,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^5\. [^\n]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 보고$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    // on Claude Code the verdict came from Skill("...visual-verdict"): its JSON became the turn's last answer and the run stopped there
+    ['skills/visual-ralph/SKILL.md', /^안쪽 스킬[^\n]*그 글로 턴을 끝내지 않고, 같은 턴에서[^]*^2\. 아래 판정 에이전트를 띄워[^\n]*판정 JSON 을 답으로 쓰지 않는다[^]*^- Claude Code: `Agent` 의 `Plan` 유형을 `model` 없이, `run_in_background: false` 로[^]*^- Codex: `spawn_agent` 를 역할과 `model` 없이[^]*^- 하위 에이전트를 띄울 수 없으면[^\n]*답이 아니라 `verdict-<n>\.json` 에 바로 쓴다[^\n]*`독립 판정 아님`/m, /Skill\(["']oh-my-claudecode:visual-verdict["']\)/],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
@@ -2024,6 +2026,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
+    // the deck was built in the first turn, so the user's "make it that way" built a second set of files
+    ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
     ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
@@ -2113,6 +2117,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       new RegExp(`^# ${s}[^\\n]*\\n\\n\\*\\*답의 언어:\\*\\* 사용자에게 하는 답은 한글로 쓴다[^\\n]*명령만 받았을 때도 한글[^\\n]*${kept}의 언어를 바꾸라는 뜻이 아니다[^]*^${step}[^]*^\\*\\*마지막 답은 한글로 쓴다\\(사용자가 다른 언어로 말했으면 그 언어\\)`, 'm')]),
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
+    // the rule alone still gave an English report, and the backup went into the project as .cleansing-backup/
+    ['skills/cleansing-memory/SKILL.md', /^- \*\*백업 자리\*\*: `~\/\.claude\/cleansing-memory-backup\/[^\n]*`~\/\.codex\/cleansing-memory-backup\/[^\n]*메모리 폴더와 프로젝트 안에는 두지 않는다[^]*^### 6\. [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n메모리 정리: <완료 [^]*^- 백업: <실제 절대 경로/m],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
