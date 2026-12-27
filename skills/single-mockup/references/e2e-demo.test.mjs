@@ -336,6 +336,7 @@ test('행마다 그림을 innerHTML 로 넣고 ETag 로 재검증하는 두 쪽 
   fs.writeFileSync(at('rec.har'), JSON.stringify(har));
   const m = node([path.join(here, 'har-to-mock.mjs'), at('rec.har'), '--out', at('mock.json'), '--api', 'api']);
   assert.strictEqual(m.status, 0, m.stderr);
+  fs.writeFileSync(at('ledger.jsonl'), [1, 2, 3, 4].map((n) => JSON.stringify({ step: 0, item: 'A' + n, status: 'done', evidence: '시험' })).join('\n'));
   const b = node([BS, at('site'), '--entry', 'index.html', '--pages-auto', '--mock', at('mock.json'), '--out', at('out/o.html')]);
   assert.strictEqual(b.status, 0, b.stderr);
   const common = [CS, at('out/o.html'), '--browser', 'on', '--playwright', found.pw, '--chromium', found.cr, '--ready', '.row img', '--tmp', at('tmp')];

@@ -46,6 +46,18 @@
 {"step":4,"item":"면제 api GET /api/ads","status":"done","evidence":"광고 자리라 받는 팀이 보지 않음. allow.list, out/check.json browser.allowed"}
 ```
 
+1묶음 답은 질문마다 한 줄씩. `build-single` 이 이 네 줄을 보고 본 빌드를 시작함
+
+```jsonl
+{"step":0,"item":"A1 동작 범위","status":"done","evidence":"답: 원래 서비스의 모든 동작"}
+{"step":0,"item":"A2 입력 형태","status":"done","evidence":"답: 빌드된 정적 폴더"}
+{"step":0,"item":"A3 API 응답 출처","status":"done","evidence":"답: 브라우저 녹화(HAR)"}
+{"step":0,"item":"A4 페이지 범위","status":"done","evidence":"답: 진입과 링크로 가는 페이지"}
+```
+
+- `evidence` 는 사용자가 한 답. 묻지 않은 질문을 `done` 으로 적지 않음
+- 묻지 않고 권장값으로 정할 수 있는 때는 둘뿐임. `status` 는 `provisional`, `evidence` 는 `물을 수 없는 실행: <까닭>` 이나 `묻지 말라는 요청: <사용자의 말>` 로 시작함
+
 ## 3. 읽고 쓰는 법
 
 현재 상태 목록. 같은 `step` 과 `item` 은 마지막 줄만 나옴
