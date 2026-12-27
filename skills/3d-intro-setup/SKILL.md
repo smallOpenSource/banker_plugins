@@ -80,12 +80,12 @@ OS별 상세 설치 절차(Ubuntu NodeSource·RHEL8/Rocky8 dnf 모듈·Windows w
 ## 2. ffmpeg 확보
 어댑터의 프레임 추출·크로스페이드·이어붙이기(`extractLastFrame`·`crossfade`·`concatClips`, forward-chaining 이음새 처리)와 build 의 클립 후처리(`clip-post.mjs` 의 `reverseClip`·`landOnStill`·`cameraMotion`)가 `ffmpeg` 바이너리를 요구한다.
 설치 절차는 `motion-graphic-setup` §2 와 같으므로 반복하지 않고 요약만 남긴다(전체 함정은 그 스킬 참조. 마지막 폴백의 설치 위치만 다르다):
-- macOS: `brew install ffmpeg`
+- macOS: `brew install --dry-run ffmpeg 2>&1 | grep -A 99 'would build from source' || brew install ffmpeg`. `would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 깔지 않은 것이므로 아래 `ffmpeg-static` 을 쓴다
 - Ubuntu/Debian: `sudo apt-get install -y ffmpeg`
 - RHEL8/Rocky8: BaseOS/AppStream 에 없음(라이선스). `sudo dnf install -y https://download1.rpmfusion.org/free/el/rpmfusion-free-release-8.noarch.rpm && sudo dnf config-manager --set-enabled powertools && sudo dnf install -y ffmpeg`(Rocky 9 는 주소의 `8` 을 `9` 로, `powertools` 를 `crb` 로. RHEL 에는 `powertools` 가 없으므로 `motion-graphic-setup` 2절의 RHEL 줄을 따름. RHEL 에서는 확인하지 않음)
 - Windows: `winget install --id Gyan.FFmpeg -e`
 - 오프라인이면 `ffmpeg-static` 도 받을 수 없다(npm 설치에 네트워크가 필요하다). 미리 받아 둔 ffmpeg 실행 파일의 절대 경로를 `~/.config/banker/3d-intro/settings.env` 의 `FFMPEG_PATH` 로 준다.
-- 네트워크는 되는데 시스템 패키지가 막히면(권한 없음, 저장소 미제공) 홈 폴더의 전용 폴더에 `ffmpeg-static` 을 받는다. 프로젝트 안에서 npm 을 돌리면 그 프로젝트의 `.npmrc` 와 스크립트가 끼어든다:
+- 네트워크는 되는데 시스템 패키지가 막히면(권한 없음, 저장소 미제공, brew 묶음 없음) 홈 폴더의 전용 폴더에 `ffmpeg-static` 을 받는다. 프로젝트 안에서 npm 을 돌리면 그 프로젝트의 `.npmrc` 와 스크립트가 끼어든다:
   `(cd ~ && npm install --prefix ~/.config/banker/3d-intro/tools ffmpeg-static)` 후 `export FFMPEG_PATH="$(cd ~ && node -p "require(require('path').resolve('.config/banker/3d-intro/tools/node_modules/ffmpeg-static'))")"`
 
 **★ banker 플러그인 자체(스킬 파일·npm 패키지 배포물)에는 ffmpeg 바이너리를 절대 번들하지 않는다** — 위 설치는 전부 사용자 시스템(홈 폴더 포함)에만 적용된다(motion-graphic-setup과 동일 원칙).
