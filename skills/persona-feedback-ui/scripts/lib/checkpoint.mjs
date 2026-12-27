@@ -21,7 +21,8 @@ import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashS
 import { findSetup, runSetup } from './find-setup.mjs';
 import { exposures } from './names.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { GO_ON, PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { saidSince } from './said-since.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
 import { agreedTexts, openWording, unagreedScreenTexts } from './wording.mjs';
 
@@ -315,6 +316,15 @@ function openedFor(runDir, { answer }) {
   if (method === 'not-tried' && answer !== 'stopped') throw new PfError('제시본을 아직 열지 않음. 답을 기록하지 않음. draft open 을 실행해 사용자가 본 뒤 답을 받아 checkpoint answer 2 를 다시 실행');
   return method;
 }
+const UNPROVEN = '사용자의 답이 제시본을 연 뒤에 왔는지 세션 기록으로 확인하지 못함. 먼저 온 말이었으면 답이 아니므로 사용자에게 다시 물음';
+/** Nobody answers a proposal before it is there. Refuses words that came earlier, and returns what is not known, or ''. */
+function answeredAfter(runDir, entry, { answer, answeredBy }, env) {
+  if (answer === 'stopped' || answeredBy !== 'user') return '';
+  const { at } = readJson(join(runDir, 'checkpoint-2', 'manifest.json')).opened, shown = [entry.shownAt ?? entry.openedAt, at].filter(Boolean).sort().at(-1);
+  const said = saidSince(env, Date.parse(shown));
+  if (said === false) throw new PfError(`제시본을 연 뒤(${shown})에 온 사용자의 말이 없음. 답을 기록하지 않음. 그 전에 한 말은 제시본을 보고 한 답이 아님. test 로 바꿔 적지도 않음\n할 일: checkpoint open 2 의 출력과 제시본의 경로를 보이고 '물을 것' 을 물은 뒤 답을 기다림. 답이 오면 checkpoint answer 2 를 다시 실행`);
+  return said ? '' : UNPROVEN;
+}
 /** What the reports and the last message say of an approval that no browser showed the proposal for. */
 export const PATH_ONLY = '확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음';
 
@@ -329,9 +339,10 @@ async function meaningOf(runDir, n, answer, io) {
 
 const FOLLOW_UP = { 1: '바꿀 결정과 값을 한 번 더 받음', 2: '바꿀 항목 번호와 내용을 한 번 더 받음' };
 
+const NEXT = { 1: '다음: panel fetch', 2: '다음: 승인 내용 기록, modify compose' };
 async function answerCheckpoint(runDir, n, file, io) {
   assertInputUnchanged(readRun(runDir));
-  const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer) } : {};
+  const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer) } : {}, unproven = n === 2 ? answeredAfter(runDir, entry, answer, io.env) : '';
   if (answer.answer === 'changed' && !answer.changes.length) {
     if (entry.inputFollowUps) throw new PfError('바꿀 내용이 다시 비어 있음. 추측하지 않고 저장한 채 멈춤. 재개하면 같은 확인을 이어감');
     countFollowUp(runDir, n);
@@ -351,7 +362,7 @@ async function answerCheckpoint(runDir, n, file, io) {
   if (status) writeJson(join(runDir, 'status.json'), { schemaVersion: 1, items: status });
   if (n === 1) finishCandidates(runDir);
   closeCheckpoint(runDir, n); // last: until then the same answer can be given again
-  io.stdout.write(`${reportOf(n, record, status, answer, docs.get('previews.json')?.value).join('\n')}\n`);
+  io.stdout.write(`${[...reportOf(n, record, status, answer, docs.get('previews.json')?.value), ...(unproven ? [unproven] : []), ...(record.answer === 'stopped' ? [] : [NEXT[n], GO_ON])].join('\n')}\n`);
   return 0;
 }
 
@@ -465,7 +476,10 @@ async function openAndShow(runDir, n, stdout) {
   const hash = readyToOpen(runDir, n);
   if (n === 1) finishCandidates(runDir);
   const { resumed } = openCheckpoint(runDir, n);
-  updateRun(runDir, (r) => { r.checkpoints.find((c) => c.n === n).presentedSha256 = hash; });
+  updateRun(runDir, (r) => {
+    const c = r.checkpoints.find((x) => x.n === n);
+    if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
+  });
   const state = !resumed ? '처음 보임. 답을 기다림' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
   stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST].join('\n')}\n`);
   return 0;
@@ -602,10 +616,10 @@ export const commands = {
     usage: '<번호> --answer <답 파일> [--run <실행 폴더>]',
     options: { ...RUN_OPTION, answer: { type: 'string' } },
     // setup is replaced only by tests
-    async run({ positionals, options, cwd, stdout, stderr, setup = runSetup }) {
+    async run({ positionals, options, cwd, stdout, stderr, setup = runSetup, env = process.env }) {
       const n = numberOf(positionals);
       if (!options.answer) throw new PfError('--answer <답 파일> 을 지정', 2);
-      return answerCheckpoint(resolveRun({ options, cwd }), n, resolve(cwd, options.answer), { stdout, stderr, setup });
+      return answerCheckpoint(resolveRun({ options, cwd }), n, resolve(cwd, options.answer), { stdout, stderr, setup, env });
     },
   },
 };

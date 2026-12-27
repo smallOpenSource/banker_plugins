@@ -410,6 +410,11 @@
 - `docs-setup`: Homebrew 가 묶음(bottle)을 더 만들지 않는 Intel Mac 에서 `brew install graphviz` 가 python, llvm, rust 까지 소스부터 빌드해, 40분이 지나도 끝나지 않고 보고도 남지 않던 것. 이제 먼저 `brew install --dry-run` 의 예고를 보고, 소스 빌드가 있으면 깔지 않는다. dot 이 없으면 `~/bin/plantuml` 이 PlantUML 에 든 Smetana 로 그린다. 묶음이 있는 Mac 에서는 전처럼 바로 깐다.
 - `arch-diagram`: dot 이 없을 때 `-Playout=smetana` 로 그리는 방법을 적었다.
 - `motion-graphic-setup`, `3d-intro-setup`, `setup-java`, `setup-python`, `setup-tmux`: 같은 까닭으로 Intel Mac 에서 긴 소스 빌드를 시작하던 것. 이제 예고를 먼저 보고, 빌드가 필요하면 다른 길로 간다. Node 는 `setup-node`, ffmpeg 는 `ffmpeg-static`, Java 21 은 Temurin pkg, Python 3.11 은 uv 다. tmux 는 다른 길이 없어, 약 15분 걸리는 빌드면 사용자에게 묻는다.
+- `all-in-one`: 계획 검토가 `ITERATE` 로 끝난 뒤 다시 검토받지 않고, 기준선을 손으로 재고, `ralph` 와 `ralph-qa` 를 부르지 않은 채 코드를 직접 고쳐 영어로 끝내던 것. 이제 고친 계획은 `APPROVE` 가 나올 때까지 다시 검토받고, 기준선과 `ralph`, `ralph-qa` 를 같은 턴에서 이어 간다. 단계가 끝날 때마다 게이트 기록에 남기고 끝말 전에 읽어, 건너뛴 단계가 있으면 `STOPPED` 로 적는다. 답은 한국어로 쓴다(사용자가 다른 언어로 말했으면 그 언어).
+- `persona-feedback-ui`: 확인 1과 확인 2 사이에서 진행해도 되는지, 조각 문구를 써도 되는지 물으며 멈추던 것. 이제 문안 합의와 시안 명령이 묻지 않고 이어 가라고 알리고, 값이 끼는 글을 조각으로 적는 방법을 글에 둔다.
+- `persona-feedback-ui`: 제시본을 열기 전에 온 말을 확인 2의 승인으로 기록하던 것. 이제 `checkpoint answer 2` 가 세션 기록에서 사용자가 마지막으로 말한 때를 보고, 제시본을 열어 보인 뒤에 온 말이 없으면 답을 기록하지 않는다. 기록을 읽지 못하면 확인하지 못했다고 알린다.
+- `persona-feedback-ui`: 결과 보고에 데이터셋의 출처와 라이선스가 빠지던 것. 이제 답을 `finish` 의 `결과 보고에 그대로 옮길 줄` 로 시작한다.
+- `persona-feedback-ui`, `humanizer`, `presentation-graphic-gen`: 좌석의 노력을 지정할 수 없는 때에도 `seats.json` 에 `low` 나 `medium` 을 적어야 하던 것. 이제 세션의 노력으로 돌았다는 `session` 을 적을 수 있다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

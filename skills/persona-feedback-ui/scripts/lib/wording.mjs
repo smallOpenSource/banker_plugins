@@ -14,7 +14,7 @@
 //   insideWords(text)          numbers, selectors and property names that a sentence for the user may not hold
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { GO_ON, PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { STYLE_PROPS, checkDocs, loadRun } from './schema.mjs';
 
 const ROUNDS = 5;
@@ -164,7 +164,7 @@ function extract(runDir, stdout) {
   const entries = [...byText.values()];
   const late = stage.phase === 'after-wording' && !entries.length ? lateTexts(runDir) : [];
   if (late.length) throw new PfError(late[0]);
-  if (!entries.length) { closeStage(runDir, stage, null); stdout.write('새로 합의할 문안이 없음\n'); return 0; }
+  if (!entries.length) { closeStage(runDir, stage, null); stdout.write(`새로 합의할 문안이 없음\n${GO_ON}\n`); return 0; }
   const pass = isOpen(runDir, last) ? last : before.length ? `wording/after-${before.length}` : 'wording';
   const markdown = render(entries);
   if (parse(markdown, entries)?.some((t, i) => t !== entries[i].text) !== false) throw new PfError('문안에 번호 줄과 같은 줄이 있어 뽑지 못함');
@@ -173,7 +173,7 @@ function extract(runDir, stdout) {
   const seats = join(runDir, 'wording', 'seats.json');
   if (pass !== 'wording' && existsSync(seats)) writeJson(join(runDir, pass, 'seats.json'), readJson(seats));
   writeJson(join(runDir, pass, 'map.json'), { schemaVersion: 1, applied: false, fixed: fixedNow(runDir), entries });
-  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n${ROUNDS}회차에도 새 합의가 있으면 회차만 그만두고 wording apply 를 실행한 뒤 다음 단계로 계속함. 실행 전체를 멈추지 않음\n${SEAT_MODELS}`);
+  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n${ROUNDS}회차에도 새 합의가 있으면 회차만 그만두고 wording apply 를 실행한 뒤 다음 단계로 계속함. 실행 전체를 멈추지 않음\n${GO_ON}\n${SEAT_MODELS}`);
   return 0;
 }
 
@@ -252,6 +252,7 @@ function apply(runDir, stdout) {
   closeStage(runDir, stage, pass);
   stdout.write(`합의한 문안을 넣음: ${pass}, 바뀐 문안 ${texts.filter((t, i) => t !== map.entries[i].text).length}개. 의견 해시는 그대로임\n${kept.map(([i, other]) => `사용자가 정한 문구라 고치지 않음: ${texts[i]}. 합의한 제안: ${other}. 오류이면 보고에 적음\n`).join('')}`);
   if (leftAtLimit(runDir, pass)) stdout.write(`${CAPPED}. 실행은 멈추지 않고 다음 단계로 계속함. 멈춘 사실은 01 의 한계와 finish 의 옮길 줄에 나옴\n`);
+  stdout.write(`${GO_ON}\n`);
   return 0;
 }
 

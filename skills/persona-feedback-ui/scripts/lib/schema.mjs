@@ -183,7 +183,7 @@ const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path
   clock: obj({ startAt: time, timezone: text }), randomSeed: text,
   request: obj({ country: nullable(text), audience: nullable(text), panel: nullable(count), observations: arr(obj({ id: text, text, source: str })) }),
   previewLimits: obj({ ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, count])), missingShare: share }),
-  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha) }, (c, problem) => {
+  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha), shownAt: opt(time) }, (c, problem) => {
     if (c.closedAt && Date.parse(c.closedAt) < Date.parse(c.openedAt)) problem('답을 받은 시각이 연 시각보다 빠름');
   })),
   phases: map(phase) }, (d, problem) => {
@@ -394,7 +394,7 @@ const approvedCheck = doc({ conflicts, combination });
 
 const OPENED = oneOf('browser', 'path-only', 'not-tried'); // path-only: tried, and no browser showed it
 const manifest = doc({ presentedSha256: sha, draftSha256: sha, images: arr(obj({ file: matching(/^img\/[^/\\]+$/, 'img/ 안의 파일이어야 함'), sha256: sha, label: oneOf('시안', '현재 화면') })),
-  opened: obj({ method: OPENED, ok: bool }) });
+  opened: obj({ method: OPENED, ok: bool, at: opt(time) }) });
 
 // ---------- 7.5 approval and status ----------
 
