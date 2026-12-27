@@ -1319,6 +1319,18 @@ try {
      && /앞 지적이 풀리지 않았으면 계속 막는다/.test(planDoc) && /인용할 것도 빠진 항목도 없으면 막지 않는 지적이다/.test(planDoc)
      && /합의하지 못한 계획으로 구현하지 않는다/.test(planDoc),
      'codex-plan-converge: the plan is re-read whole before each round, a round needs both verdicts, notes add no scope, an open blocker stays, and an unagreed plan is never built');
+  // A to-do CLI's plan never reached consensus: each round the reviewers blocked on rules nobody had asked for, and the author added them.
+  // It stopped after 4 rounds and wrote 5. One text says what blocks a plan, with ralph-qa's own sentences.
+  const planRule = "blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다. (2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것(이 계획대로 구현했을 때로 본다). 입력이나 자리와 그때의 결과를 적는다. (3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획. 그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다. 요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다. blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다. 앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다).";
+  const planAuthor = "요청에 없는 동작이나 경계를 계획에 더하지 않는다. blocker 만, 어긴 문장이 요구하는 데까지만 고친다. 문장이 정하지 않은 것은 가장 단순한 해석을 고르고 가정에 적는다. 앞서 더한 것이 blocker 가 됐으면 맞추기보다 빼는 것을 먼저 본다.";
+  const sameAsSeats = ["blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다.", "(2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것", "입력이나 자리와 그때의 결과를 적는다. (3) 이 지시가 따로 blocker 로 내라고 한 것", "그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다.", "blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다.", "앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다)."];
+  const planSkills = ['all-in-one', 'ultra-init', 'ultra-chain'].map((n) => [n, fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')]);
+  const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-payload.mjs'), 'utf8');
+  const blockBad = [...planSkills, ['codex-plan.md', planDoc]].flatMap(([n, t]) => [!t.includes(planRule) && `${n}: reviewers' rule`, !t.includes(planAuthor) && `${n}: author's rule`])
+    .concat(sameAsSeats.filter((s) => !planRule.includes(s) || !seatPreamble.includes(s)).map((s) => `not ralph-qa's words: ${s.slice(0, 30)}`))
+    .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => !/(?:rounds really r[au]n|실제로 돌린 회차 수)/.test(t) && `${n}: the real number of rounds`),
+      planSkills.map(([n, t]) => !/(?:`ITERATE` or `REJECT` is not the end of planning|`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다)/.test(t) && `${n}: a new verdict after ITERATE`)).filter(Boolean);
+  ok(blockBad.length === 0, `plan-blockers: all-in-one, ultra-init, ultra-chain and codex-plan.md give plan reviewers one text on what blocks, in ralph-qa's words, keep the author to the request, ask for a new verdict after ITERATE and report the rounds really run${blockBad.length ? ` (${blockBad.join('; ')})` : ''}`);
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
   const crSkill = fs.readFileSync(path.join(root, 'codex', 'skills', 'ralph', 'SKILL.md'), 'utf8');
