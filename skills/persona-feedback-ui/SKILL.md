@@ -33,7 +33,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 | 물을 수 없는 실행 | `claude -p`: 확인에서 저장하고 멈춤 | `codex exec`: 확인에서 저장하고 멈춤 |
 | 하위 에이전트 | `Agent` | `spawn_agent`(`agent_type`, `model` 없이. v2 는 `fork_turns: "none"`, v1 은 `fork_context` 를 주지 않음), `wait_agent`, 끝나면 `close_agent` |
 | 파일 쓰기 | `Write`, `Edit` | `apply_patch` |
-| 문안 좌석 | 작은 모델. `<S>/references/wording-loop.md` | luna 와 `"modelCheck": "none"` |
+| 문안 좌석 | 작은 모델. `<S>/references/wording-loop.md` | 모델 목록에서 이름에 `luna` 가 든 것(맨 앞의 큰 모델이 아님)과 `"modelCheck": "none"`. 같은 파일의 "좌석" |
 | 네트워크, 브라우저 | 일반 권한 | `sandbox_permissions: "require_escalated"` 로 승인 요청. 요청마다 `prefix_rule: ["node", "<S>/scripts/pf.mjs"]` 을 함께 줌(아래) |
 | `~/.config/banker` 쓰기 | 일반 권한 | 승인 요청. 거부되면 `--run <실행 폴더>` 로 실행 폴더에 저장. 묶음 등록(`import`)은 승인이 필요함 |
 | `draft.html` 열기 | 기본 브라우저 | 승인 요청 뒤 기본 브라우저. 거부되면 경로를 알림 |
