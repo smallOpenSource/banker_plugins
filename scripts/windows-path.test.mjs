@@ -1,4 +1,4 @@
-// docs-setup 과 setup-java 가 사용자 PATH 에 더하는 PowerShell 블록을 SKILL.md 에서 그대로 뽑아 돌린다.
+// docs-setup(windows-setup.mjs)과 setup-java(SKILL.md)가 사용자 PATH 에 더하는 PowerShell 블록을 그대로 돌린다.
 // 실행: node --test scripts/windows-path.test.mjs
 // Windows 는 5.1 로 임시 레지스트리 키에, 다른 OS 는 pwsh 로 레지스트리를 흉내 낸 객체에 쓴다. 진짜 사용자 PATH 와 JAVA_HOME 은 건드리지 않는다.
 import { strict as assert } from "node:assert";
@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ADD_PATH } from "../skills/docs-setup/scripts/windows-setup.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
 
 const WIN = process.platform === "win32";
@@ -30,7 +31,7 @@ function blockWith(skill, seat) {
 }
 /** 사용자 PATH 에 쓰는 블록. 시스템 PATH 를 machine 으로 바꾸고 JAVA_HOME 을 쓰는 줄은 뺌 */
 function writer(skill, machine) {
-  const block = blockWith(skill, SEAT);
+  const block = skill === "docs-setup" ? ADD_PATH : blockWith(skill, SEAT);
   assert.ok(block.includes(MACHINE) && block.match(SETS)?.length === 1, `${skill}: 시험이 바꿔 끼울 자리가 달라짐`);
   return block.replace(MACHINE, () => quote(machine)).replace(SETS, "");
 }
@@ -60,8 +61,8 @@ function twice(source, seat, programs, start) {
   return JSON.parse(readFileSync(join(root, "out.json"), "utf8"));
 }
 const CASES = {
-  "docs-setup": { made: ["Graphviz", "bin"], exe: "dot.exe", join: (old, dir) => `${old};${dir}` },
-  "setup-java": { made: ["Microsoft", "jdk-21.0.1-hotspot", "bin"], exe: "java.exe", join: (old, dir) => `${dir};${old}` },
+  "docs-setup": { made: ["Graphviz", "bin"], exe: "dot.exe", join: (old, dir) => `${old};${dir}`, said: () => ["ADDED 0", "HAVE 0"] },
+  "setup-java": { made: ["Microsoft", "jdk-21.0.1-hotspot", "bin"], exe: "java.exe", join: (old, dir) => `${dir};${old}`, said: (dir) => [`사용자 PATH 에 더함: ${dir}`, `이미 PATH 에 있음: ${dir}`] },
 };
 for (const [skill, c] of Object.entries(CASES)) {
   test(`${skill}: 사용자 PATH 의 있던 값을 그대로 두고 한 번만 더함`, { skip: PS ? false : "pwsh 가 없음" }, () => {
@@ -69,11 +70,12 @@ for (const [skill, c] of Object.entries(CASES)) {
     mkdirSync(join(programs, ...c.made), { recursive: true });
     writeFileSync(join(programs, ...c.made, c.exe), "");
     const dir = `${WIN ? join(programs, ...c.made.slice(0, -1)) : [programs, ...c.made.slice(0, -1)].join(skill === "docs-setup" ? "\\" : "/")}\\bin`;
+    env.BANKER_DIRS = dir;
     const old = "%BANKER_T%\\bin;C:\\내 도구";
     const add = (user, machine = "C:\\Windows") => twice(writer(skill, machine), SEAT, programs, user);
     const got = add(old);
     assert.deepEqual([got.path, got.kind], [c.join(old, dir), "ExpandString"], "%...% 를 풀지 않음");
-    assert.deepEqual(got.said, [`사용자 PATH 에 더함: ${dir}`, `이미 PATH 에 있음: ${dir}`]);
+    assert.deepEqual(got.said, c.said(dir));
     assert.equal(add(`${old};`).path, c.join(old, dir), "끝의 ; 가 겹치지 않음");
     assert.equal(add(null).path, dir, "사용자 PATH 가 없던 PC");
     assert.equal(add(old, `C:\\Windows;${dir}\\`).path, old, "시스템 PATH 에 있으면 더하지 않음");
@@ -91,7 +93,7 @@ test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 �
   assert.equal(put(`C:\\java8\\bin;${dir}\\;%BANKER_T%\\bin`).path, `${dir};${old}`, "뒤에 있던 것을 앞으로 옮김");
 });
 const FRESH = {
-  "docs-setup": ["python --version", "java -version", "dot -V"],
+  "docs-setup": ["python --version", "java -version", "dot -V", "plantuml -version"],
   "setup-java": ["java -version", "javac -version", "where java"],
   "setup-sandbox": ["cargo --version", "rustc --version"],
   "setup-python": ["python --version", "py -3.11 --version", "pipx --version", "uv --version"],

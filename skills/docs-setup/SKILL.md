@@ -66,6 +66,7 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
   ~/.venvs/banker-docs/bin/pip install -U pip        # 최신 pip = wheel 우선(빌드 회피)
   PY=~/.venvs/banker-docs/bin/python
   ```
+  Windows 는 venv 의 python 이 `~/.venvs/banker-docs/Scripts/python.exe` 다. 쓸 python 이 없으면 `setup-python` 의 설치 명령을 먼저 그대로 친다.
   conda 선호 시: `conda create -y -n banker-docs python=3.11 && PY=$(conda run -n banker-docs which python)`.
 
 ## 2. python 라이브러리 설치
@@ -91,31 +92,21 @@ chmod +x ~/bin/plantuml
 grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
 ```
 - 완성본만 `plantuml.jar` 이름을 얻는다. 받다가 끊겨 조각이 남았으면 따로 지운다: `rm -f ~/bin/plantuml.jar.part`. 위 블록에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
-- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / mac 과 Windows 는 아래 블록. 없으면 위 래퍼가 `-Playout=smetana` 로 그림(받을 것 없음. component, class, state, usecase 1.2026.6 실측). jar 를 이 옵션 없이 직접 부르면 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
+- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / mac 은 아래 블록, Windows 는 그 아래 스크립트. 없으면 위 래퍼가 `-Playout=smetana` 로 그림(받을 것 없음. component, class, state, usecase 1.2026.6 실측). jar 를 이 옵션 없이 직접 부르면 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
 ```bash
 # mac: 소스부터 빌드해야 하면 그 목록만 찍고 깔지 않음
 brew install --dry-run graphviz 2>&1 | grep -A 99 'would build from source' || brew install graphviz
 ```
 - 목록이 찍히면(Homebrew 가 묶음을 만들지 않는 Intel Mac) graphviz 를 깔지 않고 Smetana 로 쓴다. 빌드는 40분을 넘겨도 끝나지 않았다(실측). "dot 을 깔지 않음, 그림은 Smetana 로 나옴, dot 이 꼭 필요하면 직접 `brew install graphviz`(소스 빌드, 한 시간 넘을 수 있음)" 로 보고한다.
-- Windows 의 Graphviz 설치기는 PATH 를 바꾸지 않는다(16.1.0 실측). 설치한 뒤 사용자 PATH 에 더한다:
+- **Windows** 는 위 두 블록 대신 이 한 줄을 그대로 친다(PowerShell, Git Bash 같음). `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다(Claude Code 는 맨 위 "Base directory for this skill:" 줄).
 ```powershell
-winget install --id Graphviz.Graphviz -e
-& {
-  $ErrorActionPreference = 'Stop'
-  $dir = "$env:ProgramFiles\Graphviz\bin"
-  if (-not (Test-Path "$dir\dot.exe")) { throw "dot.exe 가 없음: $dir" }
-  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-  $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')   # %...% 를 풀지 않은 값. 그대로 두고 더하기만 함
-  $now = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::ExpandEnvironmentVariables($old)
-  if (($now -split ';' | ForEach-Object { $_.Trim('"').TrimEnd('\') }) -contains $dir) { "이미 PATH 에 있음: $dir" } else {
-    $key.SetValue('Path', (($old.TrimEnd(';'), $dir | Where-Object { $_ }) -join ';'), 'ExpandString')
-    "사용자 PATH 에 더함: $dir"
-  }
-  $key.Close()
-  [Environment]::SetEnvironmentVariable('BANKER_NONE', $null, 'User')   # 없는 변수를 지워, 떠 있는 탐색기가 PATH 를 다시 읽게 함
-}
+node "<S>/scripts/windows-setup.mjs"
 ```
-- java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk`(Intel Mac 은 `brew install --cask temurin`) / 관리자 요청.
+  - 없는 것만 한다: java(winget `Microsoft.OpenJDK.21`), graphviz(winget `Graphviz.Graphviz`), `~/bin/plantuml.jar`, 래퍼 `~/bin/plantuml.cmd`(dot 이 없으면 Smetana), 사용자 PATH. 다시 돌리면 남은 것만 한다.
+  - 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 끝에 `보고에 그대로 옮길 줄:` 을 낸다. 종료 1 은 실패했거나 사용자가 할 것이 남았다는 뜻이다.
+  - 두 winget 패키지는 Program Files 에 깔려 관리자 권한이 필요하다. `Graphviz.Graphviz` 에 `--scope user` 를 붙이면 "적용 가능한 설치 관리자를 찾을 수 없습니다" 로 실패한다(2026-12-28 실측). 권한이 없으면 스크립트가 사용자가 칠 명령을 낸다. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다.
+  - Program Files 와 레지스트리에 쓰므로 Codex 는 승인을 받아 sandbox 밖에서 돌린다. 설치가 끝날 때까지 몇 분 동안 새 줄이 없을 수 있다.
+- java 부재(Linux, macOS): `dnf install -y java-21-openjdk`(root) / `brew install openjdk`(Intel Mac 은 `brew install --cask temurin`) / 관리자 요청.
 
 ## 4. 소비 스킬 연결
 - **arch-diagram**: `build_pptx_template.py` 를 위 `$PY`(python-pptx)로 실행. PlantUML 은 `~/bin/plantuml`.
@@ -134,11 +125,16 @@ Windows 는 새 터미널에서도 되는지 따로 본다:
   $keep = $env:Path; Push-Location $HOME
   try {
     $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'python --version', 'java -version', 'dot -V') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+    foreach ($c in 'python --version', 'java -version', 'dot -V', 'plantuml -version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
   } finally { $env:Path = $keep; Pop-Location }
 }
 ```
 "새 터미널에서 된다" 는 이 블록에서 종료 0 으로 판이 나온 것에만 적는다. 환경 스크립트를 읽거나 전체 경로를 써야만 되는 것은 그 명령과 함께 그렇다고 적는다.
+
+보고에 빠뜨리지 않을 것:
+- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다. 줄이거나 합치지 않는다.
+- 그 밖에 친 설치 명령(python, venv, pip 등)은 하나씩 명령과 종료 코드를 적고, 실패했으면 오류의 마지막 줄도 적는다. 다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다.
+- 만들거나 바꾼 것(파일, 폴더, PATH, `~/.bashrc`)은 모두 경로와 함께 변경에 적는다.
 
 4-field 보고: 변경(설치 항목·venv 경로·env 파일) / Evidence(위 출력) / 검증(import·-version OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 
