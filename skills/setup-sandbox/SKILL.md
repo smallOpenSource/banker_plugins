@@ -116,7 +116,11 @@ command -v cargo >/dev/null || {
 source "$HOME/.cargo/env" 2>/dev/null
 cargo --version
 ```
-찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
+Windows PowerShell 에서는 winget 으로 설치한다. `winget install` 은 이미 있는 패키지도 새 판이 있으면 업그레이드하므로 없을 때만 부른다.
+```powershell
+if ((Get-Command cargo -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.cargo\bin\cargo.exe")) { 'cargo 가 이미 있음' } else { winget install --id Rustlang.Rustup -e }
+```
+찍힌 임시 폴더나 직접 받은 설치 파일은 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`, PowerShell 은 `Remove-Item`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를
@@ -193,6 +197,7 @@ command -v socat >/dev/null && echo "socat OK" || echo "socat 없음(Claude sand
 # 존재만이 아니라 실제 userns 동작까지 확인
 bwrap --unshare-user --ro-bind / / true && echo "✓ bwrap userns 동작" || echo "✗ 실패 - sysctl 재확인"
 cargo --version 2>/dev/null || echo "cargo 없음"
+rustc --version 2>/dev/null || echo "rustc 없음"
 git config --global --get-all safe.directory
 
 grep -n 'sandbox_mode\|network_access' "${CODEX_HOME:-$HOME/.codex}/config.toml"
@@ -203,9 +208,25 @@ timeout 30 codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러�
 S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; (cd ~ && python3 -m json.tool "$S") >/dev/null && echo "settings.json 유효: $S"
 # Claude Code sandbox 설정은 settings.json 로 확인(위 json.tool). 실제 동작은 세션에서 Bash 도구 실행으로 관찰
 ```
+Windows 의 cargo, rustc 는 이 블록으로 본다:
+```powershell
+& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
+  $keep = $env:Path; Push-Location $HOME
+  try {
+    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
+    foreach ($c in 'cargo --version', 'rustc --version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+  } finally { $env:Path = $keep; Pop-Location }
+}
+```
+
 4-field 보고: 변경(설치 패키지·sysctl 파일·config.toml/settings.json 변경분) / Evidence(위 출력) /
 검증(bwrap 실제 동작·`codex sandbox` 성공) / Unknown(root 권한 없어 sysctl 미적용, Claude settings.json
 `sandbox` 스키마는 문서 재확인 필요 등).
+
+되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):
+- 되는 것에는 이 세션에서 실행해 확인한 것만 그 명령과 출력에 나온 판을 함께 적는다. 실행하지 않은 것은 "미확인" 으로 적는다.
+- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 오류와 함께 적는다.
+- Windows 에서 "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 판이 나온 것에만 적는다.
 
 ## 함정
 - **sysctl 은 root 필요**: sudo 불가 환경이면 현재 값 보고 후 관리자에게 요청한다(가짜 성공 금지).

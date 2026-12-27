@@ -54,6 +54,25 @@ test('agreed texts come back to every place, and the opinions and the words of t
   assert.equal((await pf(dir, 'wording', 'apply')).code, 2, 'nothing is open any more');
   assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
 });
+test('extract ends with how to pick the small models of the seats, also when a pass goes on, and not when nothing is left', async (t) => {
+  const dir = start(t), line = /\n좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 [^\n]*luna[^\n]*맨 앞의 큰 모델이 아님[^\n]*references\/wording-loop\.md 의 "좌석"\n$/;
+  assert.match(await fine(dir, 'extract'), line);
+  assert.match(await fine(dir, 'extract'), new RegExp(`^진행 중인 문안 합의를 이어감: wording${line.source}`));
+  round(dir, 1, []);
+  await fine(dir, 'apply');
+  assert.equal(await fine(dir, 'extract'), '새로 합의할 문안이 없음\n');
+});
+test('the seats.json examples of the reference are read by the consensus tool, and a Codex seat that names the parent model counts', async (t) => {
+  const doc = readFileSync(new URL('../references/wording-loop.md', import.meta.url), 'utf8');
+  const examples = [...doc.matchAll(/^`W\/seats\.json`\((.+)\):\n\n```json\n([^]*?)\n```/gm)];
+  assert.deepEqual(examples.map((m) => m[1]), ['Claude Code', 'Codex']);
+  for (const [, runtime, json] of examples) {
+    const dir = start(t);
+    await fine(dir, 'extract');
+    writeJson(join(dir, 'wording', 'seats.json'), JSON.parse(json.replaceAll('<luna id>', 'gpt-6-luna').replaceAll('haiku', 'sonnet'))); // round() answers as sonnet
+    assert.match(round(dir, 1, [['메모 저장', '메모 남기기']]), /round 1: 1 new consensus/, runtime);
+  }
+});
 test('a rejected edit leaves the text, which then counts as agreed', async (t) => {
   const dir = start(t);
   await fine(dir, 'extract');

@@ -163,11 +163,21 @@ test("브리지 확인 명령이 원본의 자리(scripts, src, config)를 쓰�
   assert.equal(r.stdout.replaceAll("\r", ""), "document_symbols: ok list(len=1)\nError: cwd=한글 폴더\n", r.stderr);
 });
 
-// 7절의 Codex 설정 블록. CODEX_HOME 을 쓰는 사용자의 Codex 는 ~/.codex 를 읽지 않는다
-test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.codex 의 config.toml 만 고치고 그 경로를 찍는다", (t) => {
-  if (!needPython(t, python)) return;
+// 7절의 Codex 설정 블록(heredoc 안쪽)
+function registerScript() {
   const found = [...SKILL.matchAll(/<< 'PY'[^\n]*\n([\s\S]*?)\nPY\n/g)].map((m) => m[1]).filter((b) => b.includes("[mcp_servers.lsp_bridge]"));
   assert.equal(found.length, 1, "브리지 등록 블록이 하나 있어야 함");
+  return found[0];
+}
+const registered = (home, exe) => `[mcp_servers.lsp_bridge]
+command = "${home}/.local/bin/codex-lsp-bridge${exe}"
+args = ["serve", "--transport", "stdio", "--config", "${home}/.local/src/lsp-mcp/config/default.toml"]
+startup_timeout_sec = 300
+`;
+
+// CODEX_HOME 을 쓰는 사용자의 Codex 는 ~/.codex 를 읽지 않는다
+test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.codex 의 config.toml 만 고치고 그 경로를 찍는다", (t) => {
+  if (!needPython(t, python)) return;
   const kept = '[mcp_servers.other]\ncommand = "x"\n';
   for (const [name, set] of [["codex-home", true], ["codex-default", false]]) {
     const home = join(root, name), std = join(home, ".codex"), codex = set ? join(home, "코덱스 홈") : std;
@@ -176,14 +186,29 @@ test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.c
     const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codex };
     if (!set) delete env.CODEX_HOME;
     for (let i = 0; i < 2; i += 1) {
-      const r = spawnSync(pyBin, ["-"], { cwd: home, input: found[0], encoding: "utf8", env });
+      const r = spawnSync(pyBin, ["-"], { cwd: home, input: registerScript(), encoding: "utf8", env });
       assert.equal(r.status, 0, r.stderr);
       assert.ok(r.stdout.includes(join(codex, "config.toml")), r.stdout);
       const text = readFileSync(join(codex, "config.toml"), "utf8").replace(/\r\n/g, "\n");
-      assert.ok(text.startsWith(kept), text);
-      assert.equal(text.split("[mcp_servers.lsp_bridge]").length, 2, text);
+      assert.equal(text, `${kept}\n${registered(home.replaceAll("\\", "/"), WIN ? ".exe" : "")}`, `${i + 1}번째`);
     }
     if (set) assert.equal(existsSync(std), false, "기본 폴더를 만들지 않음");
+  }
+});
+
+// TOML 의 "..." 와 re.sub 의 치환 글은 둘 다 \U 를 읽지 못한다. Windows 의 홈을 흉내 내 다른 OS 에서도 본다
+test("브리지 등록은 Windows 의 홈(C:\\Users\\...)에서도 슬래시 경로와 .exe 를 쓰고, 두 번 돌려도 같다", (t) => {
+  if (!needPython(t, python)) return;
+  const nt = 'os.name == "nt"', script = registerScript();
+  assert.equal(script.split(nt).length, 2, "OS 를 정하는 자리가 하나 있어야 함");
+  const input = `import pathlib\npathlib.Path.home = classmethod(lambda c: pathlib.PureWindowsPath(r"C:\\Users\\a b"))\n${script.replace(nt, "True")}`;
+  const codex = join(root, "codex-win"), file = join(codex, "config.toml");
+  mkdirSync(codex);
+  writeFileSync(file, '[mcp_servers.lsp_bridge]\ncommand = "old"\n\n[mcp_servers.other]\ncommand = "x"\n');
+  for (let i = 0; i < 2; i += 1) {
+    const r = spawnSync(pyBin, ["-"], { cwd: root, input, encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8", CODEX_HOME: codex } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(file, "utf8").replace(/\r\n/g, "\n"), `${registered("C:/Users/a b", ".exe")}\n[mcp_servers.other]\ncommand = "x"\n`, `${i + 1}번째`);
   }
 });
 

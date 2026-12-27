@@ -67,8 +67,8 @@ export function command(script, mode, win = process.platform === "win32") {
 // The files a command names, "~" and the two folder variables expanded, for the ones that exist.
 function filesIn(text, p) {
   const words = [...text.matchAll(/"([^"]+)"|'([^']+)'|([^\s"']+)/g)].map((m) => m[1] || m[2] || m[3]);
-  const full = words.map((w) => w.replace(/^~(?=[\\/])/, homedir())
-    .replace(/\$(?:\{HOME\}|HOME\b)/, homedir()).replace(/\$(?:\{CLAUDE_CONFIG_DIR\}|CLAUDE_CONFIG_DIR\b)/, p.config));
+  const full = words.map((w) => w.replace(/^~(?=[\\/])/, () => homedir())
+    .replace(/\$(?:\{HOME\}|HOME\b)/, () => homedir()).replace(/\$(?:\{CLAUDE_CONFIG_DIR\}|CLAUDE_CONFIG_DIR\b)/, () => p.config));
   return full.filter((f) => isAbsolute(f) && isFile(f));
 }
 

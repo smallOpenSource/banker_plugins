@@ -305,6 +305,13 @@ test("other commands are not taken for ours by a word in their path", () => {
   assert.equal(ownerOf({ command: '"$CLAUDE_CONFIG_DIR"/x' }, p), "");
 });
 
+test("a config folder with $& in its name is still the folder a command names", () => {
+  const p = places({ CLAUDE_CONFIG_DIR: join(root, "a$&b") });
+  mkdirSync(p.config);
+  write(join(p.config, "mark.sh"), "touch .smart-compact-signal\n");
+  assert.equal(ownerOf({ command: 'bash "$CLAUDE_CONFIG_DIR/mark.sh"' }, p), "old");
+});
+
 test("a linked settings.json stays a link and keeps its mode; a linked folder of ours is refused", posix, () => {
   const p = home();
   const real = join(root, `dotfiles-${n++}.json`);

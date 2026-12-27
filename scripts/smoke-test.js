@@ -1900,6 +1900,23 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const triageRules = [
     ['skills/ralph-qa/SKILL.md', /내부와 외부 모두 \*\*단독 줄 `VERDICT: <값>`\*\* 하나가 필수다/, /게이트\(시험, smoke\)를 돌려/],
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
+    // three seats and the author approved a change without opening the README that held the repo's rules
+    ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
+    // a run given no --max reported `반복: 3/3`: the template itself says the limit is then 5
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /\n *반복: <iterations run>\/<the --max given to ralph-qa, 5 when none was given>\n/, /<iterations run>\/<--max>/]),
+    ['skills/ultra-chain/SKILL.md', /`반복: <돈 횟수>\/<--max, 주지 않았으면 5>`/, /<돈 횟수>\/<max>/],
+    ['skills/ralph-qa/SKILL.md', /\n {3}판정: [^\n]*\n {3}반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n {3}```[^]*\n판정: APPROVE\(3축\)[^\n]*\n반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n```/],
+    // a reviewer approved without opening one gate output file
+    ['codex/skills/ralph/SKILL.md', /`evidence` 출력의 `reviewerLines` 는 검토자 지시에 글자 그대로 붙인다[^]*`APPROVE` 를 기록하기 전에 답에 `게이트 출력:` 줄이[^\n]*빠졌거나 다르면 기록하지 않는다/],
+    // a final report cut the gate block down to `4/4 통과, verify 일치`: gate now hands back the finished text
+    ['skills/ralph-qa/SKILL.md', /좌석 판정을 모두 받은 뒤, 보고를 쓰고 `<g>` 를 지우기 전에 같은 `gate` 를 한 번 더 돌린다[^]*마지막 `gate` 가 낸 글을 그대로 붙인다\. 줄이거나 다시 쓰지 않는다\.[^\n]*`<g>\/gate-block\.md`/, /지문 3f9a…|sha256 9c1e…/],
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /text the last\s+`gate` wrote \(`<g>\/gate-block\.md`\): paste them as they are, never shortened or\s+reworded/]),
+    ['skills/ultra-chain/SKILL.md', /마지막 `gate` 가 낸 글\(`<g>\/gate-block\.md`\)이라 줄이거나 다시 쓰지 않는다/],
+    // every seat approved `rm 1` on a test that read the exit code only, or that held one item; an ITERATE was talked into APPROVE inside its own round
+    ['skills/ralph-qa/SKILL.md', /`backbone-si#3`[^\n]*시험 근거 문장은 글자 그대로 넣음[^]*\*\*수용 기준을 판정하는 좌석의 지시\(시험 근거 문장\)\.\*\*[^\n]*단언하는 시험의 `파일:줄` 을 적어라\.[^\n]*틀리게 바꿔도 통과할 시험이면 blocker 로 내라\.[^\n]*`시험 근거: 해당 없음`/],
+    ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면[^\n]*같은 반복 안에서는 그 좌석에 반박이나 재확인을 보내지 않는다[^]*^### 4\. 반영과 종료$[^]*같은 반복 안에서 반박, 해명, 재확인을 보내지 않는다[^]*사용자 요청 문장을 그대로 주고[^\n]*스스로 판정하게 한다\. 저자의 결론[^\n]*주지 않는다[^]*^## 보고 계약/m],
+    ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],
     ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
@@ -1990,12 +2007,20 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
+    // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
+    ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*'cargo --version', 'rustc --version'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*뒤이은 물음에 답할 때도 같음[^]*실행해 확인한 것만 [^\n]*판[^\n]*실행하지 않은 것은 "미확인"[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
+    // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
+    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*'python --version', 'py -3\.11 --version'[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
+    // the report paired CVE and GHSA numbers crosswise: no command had read a pair, they were matched by order
+    ['skills/audit-security/SKILL.md', /CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다[^\n]*`aliases`[^\n]*나열 순서나 기억으로 짝짓지 않는다[^\n]*한쪽만 적는다/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
     // a session fetched web pages in the very command that recorded the preflight start
     ['skills/ultra-chain/SKILL.md', /`preflight` 끝을 기록하기 전에는 1, 2단계의 조사[^\n]*시작하지 않는다/],
+    // one command wrote 02-spec.md and the whole plan, and only then recorded the interview's end and the plan's start
+    ['skills/ultra-chain/SKILL.md', /^- 단계는 순서대로 한다\.[^\n]*\n- 다음 단계의 산출물\([^\n]*생성 스크립트\)은 앞 단계의 `done`[^\n]*그 단계의 `started` 를 기록한 뒤에 쓴다\.[^\n]*한 명령에 묶지 않는다/m],
     ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
     ['skills/setup-persona-feedback/SKILL.md', /^3\. [^\n]*`list` 의 마지막 줄을 본다\. `물을 수 없는 실행` 이면[^\n]*묻지 않는다[^\n]*\n4\. 그 줄이 없으면 사용자에게 묻는다/m],
     ...['payload-mon', 'setup-bypass-permissions', 'video-gen'].map((k) => [`skills/${k}/SKILL.md`, /출력 끝의 `마지막 답에 적을 것:` 줄도 마지막 답에 적는다/]),
@@ -2007,6 +2032,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
     ['skills/setup-stitch/SKILL.md', /`\$CODEX_HOME\/config\.toml`\(기본 `~\/\.codex\/config\.toml`\)의 `\[mcp_servers\.stitch\]`/],
     ['skills/lineage/SKILL.md', /모두 `null` 이면 WARN[^\n]*요약을 새로 쓰지 않았다고 사용자에게 알린다\.[^\n]*캐시 WARN 탓으로 적지 않는다/],
+    // Codex took the first and largest model listed for the wording seats
+    ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
+    ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
     ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
@@ -2015,6 +2043,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`write_stdin` 으로 Ctrl-C[^]*- 못 본 항목: 이름과 까닭/],
     // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
+    // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence
+    ['skills/ultra-chain/SKILL.md', /^## 6\. [^]*저자가 쓴 글\([^\n]*`03-plan\.md`, `05-baseline\.md`\)은 ralph-qa 의 `spec\.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다[^\n]*\n[^\n]*그 파일의 경로는 주지 않는다[^\n]*\n[^\n]*프레이밍을 `✅` 로 적지 않는다[^\n]*최종 보고에 적는다[^]*^## 7\. /m],
+    // the same leak through .omx/plans, and an unlisted new plan is named in unsent.md, whose files that seat opens
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /never\s+go\s+into\s+ralph-qa's `spec\.md`, not as a `file`, `review`, `gate` or `new` line:[^]*criteria\s+under\s+`수용 기준:` in `short\.md`[^]*tell this seat not\s+to open anything under `\.omc\/plans\/` or `\.omx\/plans\/`\.\n- [^]*tracked or staged plan file[^]*do not mark 프레이밍 `✅`[^]*give the reason in its report/]),
   ];
   // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
   const codexHomeBad = [];

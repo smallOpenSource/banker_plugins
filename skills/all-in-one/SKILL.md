@@ -293,6 +293,19 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 - **What to judge:** the change since `HEAD` as Stage 2 began (commits ralph
   made count as part of it), the plan path from Stage 1, and the plan's
   acceptance criteria.
+- **Author text stays away from the source-independent seat:** the Stage 1 files
+  (plan, prd, test-spec) and the acceptance criteria written there never go into
+  ralph-qa's `spec.md`, not as a `file`, `review`, `gate` or `new` line: that
+  puts them in `raw.md`, which this seat reads. Give their paths only in the
+  other internal seats' instructions, and give external seats the criteria under
+  `수용 기준:` in `short.md`. The source-independent seat gets the user's request
+  word for word, `raw.md`, `unsent.md`, the repository's own reference files and
+  the gate output. A new plan file is listed in `unsent.md`: tell this seat not
+  to open anything under `.omc/plans/` or `.omx/plans/`.
+- **If author text reached that seat anyway** (a tracked or staged plan file is
+  in the diff by itself, or the seat opened one): do not mark 프레이밍 `✅` on
+  ralph-qa's `독립성 축` line, and give the reason in its report and in the final
+  report.
 - **Gate evidence:** the gate folder `<g>` with its iteration-0 baseline (ralph-qa
   uses it, runs no iteration 0 of its own and does not remove it), and
   for each goal the one command and timeout the baseline ran. Add the
@@ -332,7 +345,7 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 계획: <plan or prd file path>, <test-spec file path>
 <ralph-qa's gate block, every line from 게이트(관측): on, or its one 게이트: 선언 없음 line>
 <ralph-qa's verdict line, 판정: ...>
-반복: <iterations run>/<--max>
+반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
 ```
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
@@ -345,14 +358,17 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
   `계획:` line goes here instead; it holds the same two paths.
 - **The gate block and `판정:`** are copied character for character from
   ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
-  replace them. When the run stopped before Stage 3, write
+  replace them. The lines from `게이트(관측):` to `연언항` are the text the last
+  `gate` wrote (`<g>/gate-block.md`): paste them as they are, never shortened or
+  reworded. When the run stopped before Stage 3, write
   `판정: 없음(Stage 3 미실행)` in place of both and leave out `반복:`.
 
 Below the block, briefly and honestly:
 
 - **Plan**: consensus reached? Any alternatives rejected and why (1 line).
-- **Implementation**: stories/stages completed, files changed, the ralph critic
-  verdict.
+- **Implementation**: stories/stages completed, every file this run changed (the
+  paths in `git status --porcelain -uall`, test files included, and those of any
+  commit ralph made), the ralph critic verdict.
 - **QA**: the `--qa` goals, the result of the `<g>` cleanup (removed, or the path
   left and why), the blockers left (STOPPED), and the baseline failures that
   predate the change (the `baseline` gates and ralph's Step-8 list), listed apart.

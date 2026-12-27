@@ -143,12 +143,15 @@ function closeStage(runDir, { files, phase }, pass) {
   finishPhase(runDir, phase, kept);
 }
 
+// Said right before the seats start: a run read the reference long before, and took the first and largest model listed.
+const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). 고르는 법은 references/wording-loop.md 의 "좌석"\n';
+
 function extract(runDir, stdout) {
   const { opinions, frozenSha256 } = readJson(join(runDir, 'opinions.json'));
   if (!frozenSha256 || frozenSha256 !== hashJson(opinions)) throw new PfError('의견을 동결하지 않았거나 동결한 뒤 바뀜. opinions check --freeze 를 먼저 실행');
   const stage = stageOf(runDir), before = passes(runDir), last = before.at(-1);
   if (isOpen(runDir, last)) {
-    if (sameSources(runDir, readJson(join(runDir, last, 'map.json')))) { stdout.write(`진행 중인 문안 합의를 이어감: ${last}\n`); return 0; }
+    if (sameSources(runDir, readJson(join(runDir, last, 'map.json')))) { stdout.write(`진행 중인 문안 합의를 이어감: ${last}\n${SEAT_MODELS}`); return 0; }
     if (roundsOf(runDir, last).length) throw new PfError(`합의하는 동안 원본 문안이 바뀜: ${last}. 원본을 되돌리거나 이 폴더를 지우고 다시 시작`);
   }
   const agreed = agreedOf(runDir), byText = new Map();
@@ -170,7 +173,7 @@ function extract(runDir, stdout) {
   const seats = join(runDir, 'wording', 'seats.json');
   if (pass !== 'wording' && existsSync(seats)) writeJson(join(runDir, pass, 'seats.json'), readJson(seats));
   writeJson(join(runDir, pass, 'map.json'), { schemaVersion: 1, applied: false, fixed: fixedNow(runDir), entries });
-  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n`);
+  stdout.write(`문안 ${entries.length}개를 뽑음: ${pass}/text.md\n합의 회차는 ${pass}/round-01 부터 만들고, 끝나면 wording apply 를 실행\n${SEAT_MODELS}`);
   return 0;
 }
 
