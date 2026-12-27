@@ -2048,7 +2048,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-stitch/SKILL.md', /아래 다섯 줄을 하나도 빼지 않고 옮긴다[^]*넣은 뒤 등록 확인:[^\n]*`claude mcp list`\(Codex 는 `codex mcp list`\)[^\n]*인증 확인이 아님\n {2}5\. 연결 확인:[^\n]*Stitch 도구 하나를 부름/],
     ['skills/audit-web-page/SKILL.md', /보고에 적는 스크린샷은 지우지 않음[^]*확인하지 못한 항목 n개, 누르지 않은 항목 m개[^]*결함마다 스크린샷 파일의 경로를 적는다/],
     ['skills/single-mockup/references/handoff-template.md', /^\| `\{해시 화면 주소\}` \|[^\n]*없으면 3절의/m, /__mp=[\w.]+#\//],
-    ['skills/deep-research/SKILL.md', /^- 웹 검색: <됨[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처 URL 이 둘 이상/m],
+    // One session's answer had no claims table at all, and another kept a claim it had only seen in a search summary, with the search engine as its source.
+    ['skills/deep-research/SKILL.md', /^## 관문 4개\n[^]*대목을 읽지 못한 주장은[^\n]*"확인하지 못한 것" 에 둔다[^]*^4\. \*\*답 관문\.\*\*[^]*research-report\.mjs" new [^]*research-report\.mjs" check [^]*`\[보낼 글\]` 줄 아래를 글자 그대로 답으로 보낸다[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처가 둘 이상/m],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표/]),
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /실제 실패 출력에서 옮긴다/]),
