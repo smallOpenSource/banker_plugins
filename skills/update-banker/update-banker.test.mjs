@@ -33,10 +33,11 @@ before(() => {
   delete env.CODEX_HOME;
 });
 after(() => rmSync(tmp, { recursive: true, force: true }));
-const probe = (mark, more = {}) => {
-  const r = spawnSync(BASH, ['-c', block(mark)], { env: { ...env, ...more }, encoding: 'utf8', cwd: home });
+const runBash = (script, more = {}) => {
+  const r = spawnSync(BASH, ['-c', script], { env: { ...env, ...more }, encoding: 'utf8', cwd: home });
   return `${r.stdout}${r.stderr}`;
 };
+const probe = (mark, more) => runBash(block(mark), more);
 
 for (const where of ['~/.codex', 'CODEX_HOME']) {
   test(`프로브 3: 갓 깐 Codex 설치본은 설치분과 매니페스트 수가 skills, prompts 모두 같음 (${where})`, () => {
@@ -58,13 +59,23 @@ for (const where of ['~/.codex', 'CODEX_HOME']) {
   });
 }
 
+// 0단계의 관측과 4단계의 프로브 1. 0단계 블록은 레지스트리도 부르므로 이 명령만 뽑아 돌림
+const claudeProbes = [...text.matchAll(/^node -e "(?:(?!^```)[\s\S])*?j\.plugins\['banker@banker-plugins'\][\s\S]*?"$/gm)].map((m) => ({ at: m.index, script: m[0] }));
+test('0단계와 4단계가 Claude 플러그인을 같은 명령으로 관측함', () => {
+  const [step0, step1, step4] = ['### 0. 관측', '### 1. npm 먼저', '### 4. 검증'].map((h) => text.indexOf(h));
+  assert.equal(claudeProbes.length, 2);
+  assert.ok(step0 < claudeProbes[0].at && claudeProbes[0].at < step1 && step4 < claudeProbes[1].at);
+  assert.equal(claudeProbes[0].script, claudeProbes[1].script);
+});
+
 for (const where of ['~/.claude', 'CLAUDE_CONFIG_DIR']) {
   test(`프로브 1: 설치된 판을 읽고, 없으면 absent (${where})`, () => {
+    const { script } = claudeProbes[0];
     const dir = where === '~/.claude' ? join(home, '.claude') : join(tmp, 'claude-config'), more = where === '~/.claude' ? {} : { CLAUDE_CONFIG_DIR: dir };
-    assert.match(probe("j.plugins['banker@banker-plugins']", more), /^absent/);
+    assert.match(runBash(script, more), /^absent/);
     mkdirSync(join(dir, 'plugins'), { recursive: true });
     writeFileSync(join(dir, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'banker@banker-plugins': [{ scope: 'user', version: '9.8.7' }] } }));
-    assert.equal(probe("j.plugins['banker@banker-plugins']", more).trim(), '9.8.7');
+    assert.equal(runBash(script, more).trim(), '9.8.7');
     rmSync(dir, { recursive: true });
   });
 }
