@@ -11,7 +11,7 @@
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -304,6 +304,45 @@ test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_B
     assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: chromium_headless_shell-1201`);
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// /app 이 없고 umask 가 077 이면 sudo mkdir -p 가 /app 을 root 만 들어가는 폴더로 만들어, 그 안의 777 폴더에도 설치하지 못했다.
+test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform === "win32" && "RHEL 8 의 bash 블록" }, () => {
+  const text = readFileSync(join(ROOT, "skills/setup-playwright/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const block = /```bash\n( {2}F=\/etc\/profile\.d\/playwright\.sh\n[^]*?)\n {2}# X11/.exec(text)[1];
+  const root = process.getuid() === 0;
+  const dir = mkdtempSync(join(tmpdir(), "pw-place-"));
+  const mk = (...parts) => { const d = join(dir, ...parts); mkdirSync(d, { recursive: true }); if (root) chownSync(d, 65534, 65534); return d; };
+  const [bin, etc, opt, app] = ["bin", "etc", "opt", "app"].map((d) => mk(d));
+  const file = join(etc, "playwright.sh"), fresh = join(opt, "playwright-browsers"), old = mk("app", "playwright-browsers");
+  if (root) chownSync(dir, 65534, 65534);
+  writeFileSync(join(bin, "sudo"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  const script = block.replaceAll("/etc/profile.d/", `${etc}/`).replaceAll("/opt/", `${opt}/`);
+  assert.ok(!/(?<![\w}])\/(?:etc|opt)\//.test(script.replaceAll(dir, "T")), "진짜 /etc, /opt 는 건드리지 않음");
+  const run = () => {
+    const r = spawnSync("bash", ["-c", `umask 077\n${script}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PLAYWRIGHT_BROWSERS_PATH: "/home/me/own" }, ...(root ? { uid: 65534, gid: 65534 } : {}) });
+    return [r.stdout.trim(), existsSync(file) ? readFileSync(file, "utf8") : ""];
+  };
+  const expected = (place) => [`브라우저 자리: ${place}`, `export PLAYWRIGHT_BROWSERS_PATH=${place}\nexport DISPLAY=:99\n`];
+  try {
+    assert.deepEqual(run(), expected(fresh), "처음이면 /opt. 이 셸의 변수는 따르지 않음");
+    assert.deepEqual(run(), expected(fresh), "다시 돌려도 같음");
+    writeFileSync(file, `export PLAYWRIGHT_BROWSERS_PATH=${old}\n`);
+    if (root) chownSync(file, 65534, 65534);
+    assert.deepEqual(run(), expected(old), "전에 /app 에 깔았으면 그대로");
+    chmodSync(app, 0);
+    assert.deepEqual(run(), expected(fresh), "/app 에 들어가지 못하면 /opt");
+    rmSync(file);
+    rmSync(fresh, { recursive: true });
+    chmodSync(opt, 0);
+    const [said, env] = run();
+    assert.match(said, /에 일반 사용자로 쓸 수 없음\. 멈추고/);
+    assert.equal(env, "", "쓸 수 없는 자리는 환경 파일에 적지 않음");
+  } finally {
+    chmodSync(app, 0o755);
+    chmodSync(opt, 0o755);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

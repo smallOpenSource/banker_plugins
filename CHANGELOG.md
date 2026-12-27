@@ -314,6 +314,7 @@
 - `video-build-guide`: 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라는 말이 빠지던 것. 이제 `page` 의 출력이 다음 할 일로 알린다.
 - `video-build-guide`: 규격을 다시 확인하지 않고도 말하지 않거나, 읽지 못한 값을 확인했다고 하던 것. 이제 `page` 가 마지막 답에 옮길 줄을 내고, 오늘 확인하지 않은 값과 기준일을 거기에 적는다. 출력에서 읽지 못한 값은 `checked` 를 바꾸지 않는다.
 - `setup-playwright`: RHEL 8 계열이 Playwright 의 공식 지원 밖이라는 것을 보고에 적지 않던 것. 이제 확인 명령이 그 줄을 찍고, 보고 틀에 지원 여부와 브라우저를 둔 자리, `PLAYWRIGHT_BROWSERS_PATH` 의 칸이 있다.
+- `setup-playwright`: RHEL 8 계열에서 root 로 `/app/playwright-browsers` 를 만들어도 `/app` 에 일반 사용자가 들어가지 못하면 브라우저 설치가 `EACCES` 로 실패하던 것. 이제 `/opt/playwright-browsers` 를 쓰고, 일반 사용자로 쓸 수 있는지 확인한다. 전에 `/app` 에 깔아 쓰던 것은 그대로 쓴다.
 - `ultra-interview`: "추천대로 정하라" 는 답을 구현 지시로 읽어, 요구사항을 확정한 뒤 바로 코드 파일을 만들던 것. 이제 확정까지만 하고 구현할지 묻는다. `ultra-chain` 처럼 다른 스킬이 부른 때는 묻지 않고 그 스킬로 돌아간다.
 - `refresh-git-ignore`: 추적 중인 폴더 안의 캐시(`tools/__pycache__/` 등)를 실행에 따라 넣기도 하고 빼기도 하던 것. 이제 추적 여부를 규칙이 가리킬 가장 좁은 경로로 본다. 덧붙이며 기존 줄의 줄 끝을 바꾸던 것도 막는다.
 - `setup-lsp`, `setup-sandbox`: `CODEX_HOME` 을 쓰는 사용자에게 Codex 가 읽지 않는 `~/.codex/config.toml` 을 고치고 등록되었다고 알리던 것. 이제 그 폴더의 파일을 고치고 확인하며, 고친 경로를 찍는다. `setup-lsp` 는 Codex 를 다시 시작해야 쓸 수 있다는 것을 보고에 적는다. 이미 `~/.codex` 에 등록한 사용자는 다시 실행하면 된다. `setup-stitch` 의 `env_vars` 안내도 그 폴더의 파일을 가리킨다.
@@ -336,6 +337,7 @@
 - `setup-sandbox`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 쓰지 않는 `~/.claude/settings.json` 을 보고 샌드박스 설정이 없다거나 유효하다고 하던 것.
 - `/progress`, Codex `progress`: `CLAUDE_CONFIG_DIR` 로 옮긴 폴더의 이름이 `.claude` 가 아니면 그 안의 `plans/*.md` 를 계획으로 알아보지 못하던 것. Codex 에서는 띄어쓰기가 든 경로의 계획 파일도 찾는다. Codex 의 `/hooks` 신뢰는 이것으로 다시 묻지 않는다.
 - `cleansing-memory`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 로드되지 않는 `~/.claude` 의 지시 파일을 재고 고치게 하던 것. `CODEX_HOME` 과 `~/.codex` 도 같다.
+- `lineage`: 접힌 요약에 결과 대신 "...확인하겠습니다" 같은 할 일만 보이던 것. 여러 메시지로 된 답의 규칙 요약이 앞의 할 일 문장을 건너뛰고, Codex 의 마지막 답이 있으면 거기서만 뽑는다. 아직 답이 없고 할 일만 말한 Codex 의 마지막 턴은 페이지에서 뺀다(`--keep-trivia` 로 남김). 요약기 버전이 5 가 되어 규칙 요약은 한 번 새로 만든다. 검토 결정이 모두 `null` 이면 요약을 새로 쓰지 않았다고 알리며, 캐시 경고 탓으로 적지 않는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
