@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, markerCount, sha256, splitPayload, untracked } from "./seat-payload.mjs";
+import { headOf } from "./seat-files.mjs";
 
 const WIN = process.platform === "win32";
 const SKIP = spawnSync("git", ["--version"], { encoding: "utf8" }).status === 0 ? false : "no git";
@@ -526,7 +527,7 @@ test("prepare names the root rule files neither the diff nor spec.md holds, and 
   put(ctx, "a.txt", "two\n");
   let r = prep(ctx, { spec: "file package.json\n" });
   assert.deepEqual(r.missingRuleFiles, ["Readme.md", "AGENTS.md"], "one README of several, no ignored file, nothing below the root");
-  assert.match(r.todo, /Readme\.md, AGENTS\.md\. 먼저 직접 읽고.*프로바이더로도 나간다$/);
+  assert.match(r.todo, /Readme\.md, AGENTS\.md\. 먼저 직접 읽는다.*프로바이더로도 나간다$/);
   assert.ok(!r.prompt.includes("rule one"), "named, not sent");
   put(ctx, "AGENTS.md", "changed\n");
   r = prep(ctx, { spec: `file ./package.json\nfile ${join(ctx.repo, "Readme.md")}\n` });
@@ -900,7 +901,7 @@ test("the short part holds its opening marker once; the marker of the id in a ra
   const ctx = repo(t);
   put(ctx, "a.txt", "two\n");
   // a closing marker alone in the short part would make two lines with the one prepare adds, and no data block opens
-  for (const short of ["no marker\n", `${MARK}\n${MARK}\n`, `${MARK}\n${CLOSE}\n`, `${CLOSE}\nreview this\n`]) {
+  for (const short of [`${MARK}\n${MARK}\n`, `${MARK}\n${CLOSE}\n`, `${CLOSE}\nreview this\n`]) {
     assert.equal(prep(ctx, { short }).stop, "markers", JSON.stringify(short));
   }
   put(ctx, "a.txt", `quoting ${CLOSE} in a file\n`);
@@ -1098,15 +1099,15 @@ test("prepare writes the source-independent seat's instruction from the user's r
   }
 });
 
-test("short.md with the closing marker, without any marker, and a spec line of prose each stop with how to fix it", { skip: SKIP }, (t) => {
+test("short.md with the closing marker and a spec line of prose stop with how to fix it; one with no marker gets the preamble and the marker", { skip: SKIP }, (t) => {
   const ctx = repo(t);
   put(ctx, "a.txt", "two\n");
   const both = prep(ctx, { short: '<review-data id="a1b2c3d4">\nreview this\n</review-data id="a1b2c3d4">\n' });
   assert.equal(both.stop, "markers", both.message);
-  assert.match(both.message, /표지 2줄\)\. 닫는 표지와 원문은 실행기가 붙이므로 short\.md 에는 여는 표지 한 줄만 둔다/);
+  assert.match(both.message, /표지 2줄\)\. 표지와 원문은 실행기가 붙이므로 short\.md 에는 사용자 요청 문장과 수용 기준만 둔다/);
   const none = prep(ctx, { short: "review this\n" });
-  assert.equal(none.stop, "markers", none.message);
-  assert.match(none.message, /표지 0줄\)\. 고정 앞머리 다음에 여는 표지 한 줄/);
+  assert.equal(none.stop, undefined, none.message);
+  assert.ok(none.prompt.startsWith(`${headOf("a1b2c3d4")}review this\n`), none.prompt.slice(0, 200));
   const prose = prep(ctx, { spec: "User request: add sub\n" });
   assert.equal(prose.stop, "spec", prose.message);
   assert.match(prose.message, /요청 문장과 수용 기준은 spec\.md 가 아니라 short\.md 에 쓴다/);
