@@ -36,8 +36,13 @@
  * tool, is not here.
  *
  * Usage: node wiki.mjs <tool> [--input '<json>' | --input-file <path>] [--json] [--profile=omc|omx]
+ *                      [--report=mcp|omx|wiki.mjs [--page=<file> ...]]
  *   <tool>   wiki_ingest | wiki_add | wiki_query | wiki_list | wiki_read | wiki_delete | wiki_lint (or without wiki_)
  *   --json   print the result as OMX's `omx wiki ... --json` does ({"created":[..],...}; {"error":".."} on an error)
+ *   --report after the answer, the lines append_wiki's report takes as they are: the way the page was written, the
+ *            page, what git says of it, and every number of the lint. With wiki_ingest and wiki_add it lints then; with
+ *            wiki_lint it names the pages of --page (written by OMC's MCP tools or `omx wiki`). A session left the
+ *            lint out, and another wrote "1 orphan, 5 stale" down as one orphan.
  *   exit     0 done, 1 the tool reported an error (the text says why), 2 a usage error
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -1751,11 +1756,64 @@ export function runTool(name, input = {}, profile = 'omc') {
 }
 
 // ============================================================================
+// --report: finished lines for append_wiki's report
+// ============================================================================
+
+const VIAS = { mcp: 'OMC MCP 도구', omx: '`omx wiki`', 'wiki.mjs': 'banker 대체(`wiki.mjs`)' };
+
+function gitSays(file) {
+  try {
+    const code = git(['status', '--porcelain', '--ignored', '--', file], path.dirname(file)).slice(0, 2);
+    if (code === '!!') return 'git 이 무시함(커밋되지 않음)';
+    if (code === '??') return 'git 이 추적하지 않는 새 파일';
+    return code ? `git 이 추적함, 커밋하지 않은 변경 있음(${code.trim()})` : 'git 이 추적함, 변경 없음';
+  } catch {
+    return 'git 상태를 확인하지 못함';
+  }
+}
+
+function lintLine({ issues, stats: s }) {
+  const broken = issues.filter((i) => i.type === 'broken-ref').map((i) => i.message);
+  return `- lint: 전체 ${s.totalPages}쪽, 지적 ${issues.length}건(orphan ${s.orphanCount}, stale ${s.staleCount}, broken-ref ${s.brokenRefCount}, `
+    + `contradiction ${s.contradictionCount}, oversized ${s.oversizedCount}, low-confidence ${s.lowConfidenceCount})${broken.length ? `. 깨진 링크: ${broken.join('; ')}` : ''}`;
+}
+
+// `lint` is wiki_lint's data, `pages` the file names this run wrote.
+export function reportLines({ via, wikiDir, pages, lint }) {
+  const shown = (file) => { const rel = path.relative(process.cwd(), file); return rel.startsWith('..') || path.isAbsolute(rel) ? file : rel.split(path.sep).join('/'); };
+  const page = (name) => {
+    const file = path.join(wikiDir, name);
+    if (!fs.existsSync(file)) return `- 쪽: ${name} 위키에 없음(${shown(wikiDir)})`;
+    const own = [...new Set(lint.issues.filter((i) => i.page === name).map((i) => i.type))];
+    return `- 쪽: ${shown(file)} (${gitSays(file)}. 이 쪽의 lint 지적: ${own.join(', ') || '없음'})`;
+  };
+  return ['답에 그대로 옮길 줄:', `- 쓴 길: ${VIAS[via]}`, ...pages.map(page), lintLine(lint)];
+}
+
+function printReport(opts, result) {
+  const { workingDirectory } = opts.input;
+  const lint = opts.tool === 'wiki_lint' ? result : runTool('wiki_lint', workingDirectory ? { workingDirectory } : {}, opts.profile);
+  const wikiDir = opts.profile === 'omx' ? omxContext(workingDirectory).wikiDir : resolveWikiDir(workingDirectory);
+  const pages = opts.tool === 'wiki_lint' ? opts.pages.map((p) => pageFile(p)) : [...result.data.created, ...result.data.updated];
+  const lines = lint.isError ? [`- lint: 하지 못함(${lint.data.error})`] : reportLines({ via: opts.report, wikiDir, pages, lint: lint.data });
+  process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+function reportMisuse({ report, pages, tool, profile }) {
+  if (report === null) return pages.length ? '--page goes with --report' : null;
+  if (!Object.keys(VIAS).includes(report)) return `unknown --report=${report}; ${Object.keys(VIAS).join(', ')}`;
+  if (!['wiki_ingest', 'wiki_add', 'wiki_lint'].includes(tool)) return '--report goes with wiki_ingest, wiki_add or wiki_lint';
+  if ((tool === 'wiki_lint') !== pages.length > 0) return 'wiki_lint --report takes --page=<file> for each page written; wiki_ingest and wiki_add know theirs';
+  return (report === 'omx' && profile !== 'omx') || (report === 'mcp' && profile !== 'omc') ? `--report=${report} does not go with --profile=${profile}` : null;
+}
+
+// ============================================================================
 // CLI
 // ============================================================================
 
 const PROFILES = new Set(['omc', 'omx']);
 const USAGE = `usage: node wiki.mjs <tool> [--input '<json>' | --input-file <path>] [--json] [--profile=omc|omx]
+       [--report=mcp|omx|wiki.mjs [--page=<file> ...]]
   tools: ${TOOL_NAMES.join(', ')} (the wiki_ prefix may be left out)
   exit: 0 done, 1 the tool reported an error, 2 a usage error`;
 
@@ -1793,6 +1851,8 @@ function takeArg(opts, arg, next) {
   if (arg === '--json') opts.json = true;
   else if (arg === '--help' || arg === '-h') opts.help = true;
   else if (arg.startsWith('--profile=')) opts.profile = arg.slice('--profile='.length);
+  else if (arg.startsWith('--report=')) opts.report = arg.slice('--report='.length);
+  else if (arg.startsWith('--page=')) opts.pages.push(arg.slice('--page='.length));
   else if (arg === '--input' || arg === '--input-file') {
     if (opts.inputs++) throw new Error('give --input or --input-file once');
     opts.input = readInput(arg, next);
@@ -1803,9 +1863,14 @@ function takeArg(opts, arg, next) {
 }
 
 export function parseArgs(argv) {
-  const opts = { tool: null, input: {}, json: false, profile: 'omc', help: false, inputs: 0 };
+  const opts = { tool: null, input: {}, json: false, profile: 'omc', help: false, inputs: 0, report: null, pages: [] };
   for (let i = 0; i < argv.length; i++) i += takeArg(opts, argv[i], argv[i + 1]);
   return opts;
+}
+
+function misuseOf(opts) {
+  if (!PROFILES.has(opts.profile)) return `unknown --profile=${opts.profile}; omc (.omc/wiki) or omx (omx_wiki/)`;
+  return TOOLS[opts.tool] ? reportMisuse(opts) : `unknown tool: ${opts.tool}`;
 }
 
 function main(argv) {
@@ -1820,17 +1885,15 @@ function main(argv) {
     (opts.help ? process.stdout : process.stderr).write(`${USAGE}\n`);
     return opts.help ? 0 : 2;
   }
-  if (!PROFILES.has(opts.profile)) {
-    process.stderr.write(`wiki.mjs: unknown --profile=${opts.profile}; omc (.omc/wiki) or omx (omx_wiki/)\n`);
-    return 2;
-  }
-  if (!TOOLS[opts.tool]) {
-    process.stderr.write(`wiki.mjs: unknown tool: ${opts.tool}\n${USAGE}\n`);
+  const misuse = misuseOf(opts);
+  if (misuse) {
+    process.stderr.write(`wiki.mjs: ${misuse}\n${USAGE}\n`);
     return 2;
   }
   const result = runTool(opts.tool, opts.input, opts.profile);
   const out = opts.json ? JSON.stringify(result.data) : result.text;
   process.stdout.write(`${out}\n`);
+  if (opts.report !== null && !result.isError) printReport(opts, result);
   return result.isError ? 1 : 0;
 }
 

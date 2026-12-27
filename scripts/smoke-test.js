@@ -1997,6 +1997,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
     ['skills/editable-motion-graphic/SKILL.md', /"정식 렌더 예상" 의 초는 시안에 걸린 시간이 아니다/],
     ['skills/editable-motion-graphic/references/authoring.md', /`stand\(o, on=받침\)` 을 부른다/],
+    // a run left the lint out, another told 1 orphan and 5 stale as one orphan, and both called the wiki git-ignored
+    ...['skills', 'codex/renamed-skills'].map((d) => [`${d}/append_wiki/SKILL.md`, /wiki_ingest --input-file <JSON 파일> --report=wiki\.mjs\s[^]*^### 5\) 검증$[^]*wiki_lint --report=mcp --page=[^]*wiki_lint --profile=omx --json --report=omx --page=[^]*^### 6\) 보고[^]*숫자를 빼거나 다시 세지 않는다/m, /git-ignored/]),
     // the fixed line lost its half about npx offline: the check blocks print it whole, in both shells
     ['skills/motion-graphic-setup/SKILL.md', /^## 4\. 검증[^]*```bash\n[^]*echo "답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*```powershell\n[^]*'답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*^## 함정/m, /152\.0\.7977\.30/],
     ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],

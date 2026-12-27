@@ -156,6 +156,20 @@ test('a folder outside git writes omx_wiki/ in that folder: no git, no HOME, no 
 // CLI
 // ============================================================================
 
+test('CLI: --report adds the same report lines for omx_wiki, after the JSON line', () => {
+  const p = project();
+  const run = p.cli([...ingestArgs({ title: '커피 설계', content: 'x' }), '--report=wiki.mjs']);
+  assert.equal(run.status, 0, run.stderr);
+  const [json, head, way, page, lint] = run.stdout.split('\n');
+  assert.deepEqual(JSON.parse(json).created, ['커피-설계.md']);
+  assert.deepEqual([head, way], ['답에 그대로 옮길 줄:', '- 쓴 길: banker 대체(`wiki.mjs`)']);
+  assert.match(page, /^- 쪽: omx_wiki\/커피-설계\.md /);
+  assert.match(lint, /^- lint: 전체 1쪽, 지적 1건\(orphan 1, stale 0,/);
+  const own = p.cli(['wiki_lint', '--json', '--report=omx', '--page=커피-설계.md']);
+  assert.match(own.stdout, /\n- 쓴 길: `omx wiki`\n- 쪽: omx_wiki\/커피-설계\.md /);
+  assert.equal(p.cli(['wiki_lint', '--report=mcp', '--page=a.md']).status, 2);
+});
+
 test('CLI: --input-file (UTF-8 with a BOM) carries Korean and quotes; a rejected input exits 1 with {"error"} and writes nothing', () => {
   const p = project();
   const file = path.join(p.base, 'in.json');
