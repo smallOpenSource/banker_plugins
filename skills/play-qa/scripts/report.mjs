@@ -23,7 +23,7 @@ function pressed(way, state) {
 function misplaced(d, state) {
   const act = d.way.acts[0], at = act.tap || (act.drag && act.drag[0]), { play } = { ...state.devices[d.way.device], ...state.enter[d.way.device] };
   const out = at && play && (at[0] < play.x || at[0] > play.x + play.w || at[1] < play.y || at[1] > play.y + play.h), other = d.tried && d.tried.find((t) => t.changed);
-  return out && d.j && d.j.changed === false && other ? other.name : '';
+  return out && d.j && (d.j.changed === false || d.j.scrolled) && other ? other.name : '';
 }
 const anyOf = (seen) => (seen.includes(true) ? true : seen.includes(null) ? null : false);
 const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], events: [], frames: 0, sheets: [] });
@@ -65,12 +65,13 @@ function toward({ dx, dy }) {
 }
 function pressedWords(d) {
   const j = d.j, moved = d.way.kind === 'move' ? j.moved.filter(Boolean).map(toward) : [];
-  if (j.scrolled) return '페이지가 ' + j.scrolled + ' 화소 밀렸을 뿐(스크롤), 되돌려 보면 조작 앞뒤가 그대로. 게임이 답한 것이 아님';
+  const works = d.tried.find((t) => t.changed), but = works ? '. 그러나 ' + works.name + ' 때는 바뀜' : '';
+  if (j.scrolled) return '페이지가 ' + j.scrolled + ' 화소 밀렸을 뿐(스크롤), 되돌려 보면 조작 앞뒤가 그대로. 게임이 답한 것이 아님' + but;
   if (j.split) return '같은 조작인데 ' + j.runs + '번 가운데 ' + j.hits + '번만 바뀌어 기계가 가르지 못함';
   if (j.changed === null) return '화면 거의 모두가 저절로 바뀌어 조작의 결과를 기계가 가를 수 없음';
   if (!j.changed) {
-    const other = d.tried.filter((t) => t.changed), torn = d.tried.filter((t) => t.changed === null), same = d.tried.length - other.length - torn.length;
-    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + (other.length ? '. 그러나 ' + other[0].name + ' 때는 바뀜' : '') + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '');
+    const torn = d.tried.filter((t) => t.changed === null), same = d.tried.filter((t) => t.changed === false).length;
+    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + but + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '');
   }
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
@@ -119,7 +120,7 @@ function pressedProblem(r, o) {
     [good && o.changed === false, '조작 앞뒤가 그대로라 됨 이 아님. 결함 이거나, 방법을 more 에 더해 다시 해 봄'],
     [good && !why && wrongWay(o), '키와 반대쪽으로 움직인 것으로 잼. 그림을 다시 보고, 그래도 됨 이면 because 에 까닭을 적음'],
     [good && o.ways[0].j.scrolled && !why, '페이지가 밀렸을 뿐 게임은 그대로임. 안내대로 되지 않았으면 결함. 게임이 페이지를 밀어 움직이는 것이면 because 에 적음'],
-    [bad && o.ways[0].j.scrolled, ''],
+    [bad && o.ways[0].j.scrolled && !other, ''],
     [o.changed === null && !why, '기계가 가르지 못한 줄임. 그림에서 본 근거를 because 에 적음'],
     [bad && o.changed && !why, '조작한 때만 바뀐 자리가 있음. 그런데도 결함이면 무엇이 안내와 다른지 because 에 적음'],
     [bad && !o.changed && other && !why, '다른 방법으로는 바뀌었음. do 의 자리를 고쳐 다시 하거나, 그래도 결함인 까닭을 because 에 적음'],

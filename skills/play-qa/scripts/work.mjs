@@ -288,7 +288,8 @@ function nextPress(way, name, state) {
   if (failsIn(state.controls[id]) >= TRIES) return null;
   if (controls.length < 2 || (controls.length < 4 && isRandom(controls))) return adding(state, 'controls', id, 3, name, (ctx) => runOnce(ctx, way, true));
   if (runs < 2 || (runs < 3 && !agree(way, state))) return adding(state, 'runs', way.id, 3, name, (ctx) => orHung(ctx, way, () => runOnce(ctx, way, false)));
-  if (judge(way, state).changed === false && !settled(state.probes[way.id])) return filling(state, 'probes', way.id, 28, name + '의 다른 자리', (ctx) => probeOnce(ctx, way));
+  const j = judge(way, state), slid = j.scrolled && kindOf(way.acts[0]) !== 'key'; // 자리를 잘못 짚어 페이지만 밀었을 수 있음
+  if ((j.changed === false || slid) && !settled(state.probes[way.id])) return filling(state, 'probes', way.id, 28, name + '의 다른 자리', (ctx) => probeOnce(ctx, way));
   return settled(state.sheets[way.id]) ? null : filling(state, 'sheets', way.id, 2, name + '의 그림', (ctx) => runSheet(ctx, way));
 }
 function nextOfRow(row, plan, state) {

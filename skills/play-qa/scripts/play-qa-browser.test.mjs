@@ -82,6 +82,13 @@ setInterval(() => { if (!on) return; y += 4; if (lit) lit--; if (y > 556 && y < 
 })();
 </script>`;
 
+// 화면보다 긴 페이지에 놓인 게임. 캔버스 밖을 끌면 페이지만 밀리고, 안을 끌면 상자가 따라옴
+const long = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:1700px;background:#0d1322}canvas{touch-action:none;position:absolute;left:180px;top:320px}</style><canvas id="c" width="360" height="640"></canvas><script>
+const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, y = 300, down = false;
+c.onpointerdown = (e) => { if (!on) on = true; else { down = true; y = e.offsetY; } }; c.onpointermove = (e) => { if (down) y = e.offsetY; }; onpointerup = () => { down = false; };
+(function draw() { g.fillStyle = "#16203a"; g.fillRect(0, 0, 360, 640); g.fillStyle = "#e8ecf6"; g.font = "bold 24px sans-serif"; if (!on) g.fillText("Tap to start", 110, 300); else g.fillRect(140, Math.max(0, Math.min(580, y - 30)), 80, 60); requestAnimationFrame(draw); })();
+</script>`;
+
 const run = (...args) => new Promise((done) => {
   const p = spawn(process.execPath, [script, ...args]), out = [];
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
@@ -114,7 +121,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall, "/star": star, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall, "/star": star, "/long": long, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -185,6 +192,13 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const ok = await reported(got, { ...rows, 5: { verdict: "됨" }, 3: { verdict: "확인하지 못함", because: "게임 밖의 다른 페이지로 가는 링크임" }, 4: { verdict: "결함", frame: touch.frame } });
     assert.equal(ok.code, 0, ok.text);
     assert.match(ok.text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
+  });
+
+  test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 안에서도 끌어 보고, 멀쩡한 게임의 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {
+    const line = (n, kind, act) => ({ n, device: "phone", kind, guide: n, do: act, expect: "바뀜" });
+    const got = await play("long", `${base}/long`, "phone", { guide: ["Tap to start", "Drag up to move"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [line(1, "start", { tap: [360, 640] }), line(2, "move", { drag: [[90, 900], [90, 500]] })] });
+    assert.match(got.log, /2번 줄[^\n]*\n[^\n]*밀렸을 뿐[^\n]*그러나 끌기 [^\n]* 때는 바뀜/);
+    assert.match((await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "끌어도 움직이지 않음" } })).text, /고칠 것 1건[^]*2번 줄: do 의 시작 자리가 게임 화면 밖/);
   });
 
   test("폴더로 준 DOM 게임: 휴대폰에서 단추를 탭해 시작하고, 빗나간 탭은 그대로임을 잼", { timeout: 1_500_000 }, async () => {
