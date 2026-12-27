@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync, realpathSync } from 
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findBrowser, launch } from './cdp.mjs';
-import { tagColor, yuvFrame } from './mp4-color.mjs';
+import { tagColor, tagSync, yuvFrame } from './mp4-color.mjs';
 import { needNode } from './node-version.mjs';
 import { decodePng } from './png.mjs';
 import { exitOf, h264Encoder } from './vendor.mjs';
@@ -35,7 +35,7 @@ export async function mp4Writer({ width, height, fps, quality = 20, speed = 5 })
     finish() {
       done = true;
       enc.finalize();
-      const bytes = tagColor(Buffer.from(enc.FS.readFile(enc.outputFilename)));
+      const bytes = tagSync(tagColor(Buffer.from(enc.FS.readFile(enc.outputFilename))));
       enc.FS.unlink(enc.outputFilename);
       enc.delete();
       return { bytes, frames: count };

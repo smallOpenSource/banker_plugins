@@ -7,7 +7,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-import { tagColor, yuvFrame } from "./mp4-color.mjs";
+import { tagColor, tagSync, yuvFrame } from "./mp4-color.mjs";
 import { VENDOR, vendorBytes } from "./vg-vendor.mjs";
 
 const require = createRequire(import.meta.url);
@@ -70,7 +70,7 @@ export async function mp4Writer({ width, height, fps, quality = 20, speed = 5 })
     },
     finish() {
       enc.finalize();
-      const bytes = tagColor(Buffer.from(enc.FS.readFile(enc.outputFilename)));
+      const bytes = tagSync(tagColor(Buffer.from(enc.FS.readFile(enc.outputFilename))));
       enc.FS.unlink(enc.outputFilename);
       enc.delete();
       return { bytes, frames: count };
