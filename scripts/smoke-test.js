@@ -2052,6 +2052,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /시작 방법 하나가 안 되면 그것도 결함이다\. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다/],
     ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    // A session called both skills at once, finished neither, and wrote the questions by hand when `ask` held them back.
+    ['skills/ultra-interview/SKILL.md', /^\*\*첫 동작은 `node [^\n]*interview\.mjs" new` 하나다\*\*[^\n]*1부터 하나씩 끝낸다\. `lfm` 과 `deep-research` 를 한꺼번에 부르지 않는다[^]*^2\. `ask` 를 실행한다\.[^\n]*`\[보낼 글\]` 이 나올 때까지 되풀이한다[^\n]*손으로 써서 보내지 않는다/m],
     // A session asked how users sign in with the answer in the README it had not opened.
     ['skills/ultra-interview/SKILL.md', /^- I 후보는 저장소의 README[^\n]*연 저장소 파일이 없으면 `ask` 가 글을 내지 않는다/m],
     // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.

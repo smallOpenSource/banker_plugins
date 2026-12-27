@@ -239,7 +239,7 @@ test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막
   assert.match(finish(file, [E(1), P(2, DONE)]).out, /ask 로 낸 글이 없음/);
   const open = finish(asked(E(1), P(2)), [E(1), P(2)]);
   assert.match(open.out, /#2 아직 열린 질문임/);
-  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /masters 가 비어 있음/);
+  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /전문가 작업 방식만 모자람/);
   assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: [{ m: 'M-1', verdict: '적용' }] }).out, /masters 의 M-1: verdict/);
 });
 
@@ -419,13 +419,16 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   fs.rmSync(path.dirname(r.out.trim()), { recursive: true, force: true });
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
-  assert.match(r.err, /하나도 열지 않았으면 먼저 엶[^]*두 곳 더[^]*법이 정하면 I[^]*아니면 P/);
+  assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
   assert.match(r.err, /Skill\("banker:lfm"\)[^\n]*\$banker-lfm[^\n]*\n[^\n]*턴을 끝내지 않음[^\n]*\n[^\n]*\{"failed": "<까닭>", "opened": /);
 });
 
-test('ask 가 글을 내지 않을 때도 멈추지 않고 할 일을 알림. final 은 알리지 않음', () => {
-  refused({ items: [E(1)], research: [] }, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
-  assert.doesNotMatch(finish(asked(E(1), P(2)), [E(1), P(2)]).out, /더 조사할지/);
+test('글을 내지 않을 때는 할 일 하나와 다시 실행할 명령만 알림', () => {
+  for (const r of [ask({ items: [E(1)], research: [] }, '--threshold', '5'), finish(asked(E(1), P(2)), [E(1), P(2)])]) {
+    assert.equal(r.code, 1);
+    assert.deepEqual(r.out.match(/^\[[^\]]+\]/gm), ['[다음 할 일]']);
+    assert.match(r.out, /\n\[다음 할 일\] [^\n]*손으로 쓰지 않음: node "[^"\n]*interview\.mjs" (?:ask|final) "[^"\n]*items\.json"(?: --threshold 5)?\n$/);
+  }
 });
 
 test('법 본문을 못 읽고 lfm 도 못 마친 조사로 질문을 보냄. 못 한 까닭이 글에 나옴', () => {
@@ -443,8 +446,8 @@ const lfmAt = (...urls) => urls.map((url) => ({ url, result: '404' }));
 const THREE = lfmAt('https://a.example/x', 'https://b.example/x', 'https://b.example/y');
 const withMasters = (masters, more) => Object.assign(draft(E(1), P(2)), { masters }, more);
 
-test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 와 final 이 모두 막고, 할 일과 지나갈 길을 알림', () => {
-  const steps = /\n\[다음 차례\] [^\n]*lfm[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만/;
+test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 와 final 이 모두 돌려보내고, 할 일을 알림', () => {
+  const steps = /\n\[다음 할 일\] lfm 을 부름[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만[^]*그 사실을 적은 글이 나오므로 손으로 쓰지 않음: node /;
   for (const masters of [undefined, '', [], '전문가 작업 방식 조사 못 함: 이번 턴에서 lfm 을 부르지 않음', '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403']) {
     refused(withMasters(masters), steps);
     const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters });
@@ -457,18 +460,94 @@ test('못 마친 lfm 은 연 주소 셋과 저마다의 결과가 있어야 지�
   passes(withMasters({ failed: '세 곳 모두 404', opened: THREE }));
   const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: { failed: '세 곳 모두 404', opened: THREE } });
   assert.match(end.out, /\n전문가 작업 방식\n전문가 작업 방식 조사 못 함: 세 곳 모두 404 \(연 곳: https:\/\/a\.example\/x 404, /);
-  for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /masters 의 failed: [^\n]*까닭이 아님/);
+  for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /전문가 작업 방식만 모자람/);
   passes(withMasters({ failed: '세 곳 모두 연결 시간 초과', opened: THREE }));
   refused(withMasters({ failed: '', opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
-  refused(withMasters({ failed: '모두 404' }), /lfm 이 연 주소가 0곳/);
-  refused(withMasters({ failed: '모두 404', opened: THREE.slice(1).concat(THREE[1]) }), /lfm 이 연 주소가 2곳[^\n]*지어내지 않고/);
+  refused(withMasters({ failed: '모두 404' }), /lfm 이 연 곳 0곳/);
+  refused(withMasters({ failed: '모두 404', opened: THREE.slice(1).concat(THREE[1]) }), /lfm 이 연 곳 2곳[^]*lfm 으로 돌아가[^\n]* 1곳 더 열어 읽음\. 주소를 지어내지 않음/);
   refused(withMasters({ failed: '모두 404', opened: [{ url: '검색 결과', result: '없음' }].concat(THREE) }), /opened 는 줄마다/);
   refused(withMasters({ failed: '모두 404', opened: [{ url: 'https://d.example' }].concat(THREE) }), /opened 는 줄마다/);
 });
 
 test('인터뷰 항목을 조사한 주소는 lfm 이 연 자리로 세지 않음', () => {
   const research = [LAWS, { items: [1], opened: 'https://example.com/a', result: '읽음' }];
-  refused(withMasters({ failed: '모두 404', opened: lfmAt('https://law.example/act', 'https://copy.example/act/', 'https://a.example/x') }, { research }), /lfm 이 연 주소가 1곳/);
+  refused(withMasters({ failed: '모두 404', opened: lfmAt('https://law.example/act', 'https://copy.example/act/', 'https://a.example/x') }, { research }), /lfm 이 연 곳 1곳/);
+});
+
+// ---------- 조사가 모자라도 스크립트의 글이 나와, 손으로 쓴 글로 새지 않음 ----------
+
+// 2026-12-28 Windows 세션의 항목 파일에서 masters 만 바꿔 씀. 저장소 파일의 자리는 줄여 적음
+const SESSION = {
+  research: [
+    { items: [1, 3], opened: ['https://lawplayer.com/kr/article/001872/006000'], result: "근로기준법 제60조 요지만 읽음(축약본). 2차 사이트가 '시행예정, 공포 2026-06-09' 로 표시해 현행 여부를 확정 못 함" },
+    { items: [2], opened: ['https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=234501'], result: '관공서 공휴일 규정 페이지는 2021-08-04 판만 보여 현행 판과 시행일을 확정 못 함' },
+    { items: [4, 10], opened: ['README.md', 'package.json'], result: '사내 포털, React 19 + TypeScript, Node 22, 로그인은 구글 계정' },
+  ],
+  items: [
+    { n: 1, kind: 'I', text: '연차 발생·가산 일수 = 근로기준법 제60조가 정하는 값을 따름', basis: '본문 확인 못 함. law.go.kr 에서 시행 중인 제60조 조항을 확인해야 함' },
+    { n: 2, kind: 'I', text: '공휴일 = 관공서의 공휴일에 관한 규정이 정하는 날을 따름', basis: '본문 확인 못 함. 현행 판 시행일이 출처마다 다름(2026-05-01 / 05-11). law.go.kr 부칙 확인 필요' },
+    { n: 3, kind: 'I', text: '연차 소멸 = 근로기준법 제60조가 정하는 값을 따름', basis: '본문 확인 못 함. 2차 출처는 1년 미사용 시 소멸, 사용자 귀책이면 예외라고 함' },
+    { n: 4, kind: 'I', text: '대상 사용자 = 이 법인 소속 직원 80명(한국 법인 1곳)', basis: '요청 문장' },
+    { n: 5, kind: 'P', text: '승인 경로는 팀장 1단계인가, 팀장 후 HR 2단계인가?', notLaw: '회사 운영 선택' },
+    { n: 6, kind: 'P', text: '반차와 시간 단위 휴가를 신청 화면에 넣는가?', oneFact: '반차 포함 여부 한 가지', notLaw: '근로기준법 제60조 제5항은 대통령령 범위만 정하므로 제품 선택' },
+    { n: 7, kind: 'P', text: '반차·시간 단위를 넣는다면 최소 단위는 무엇인가? (예: 0.5일, 1시간)', notLaw: '제품 선택' },
+    { n: 8, kind: 'P', text: '병가·경조 등 연차 외 휴가도 같은 화면에서 신청하는가?', oneFact: '연차 외 휴가 포함 여부 한 가지', notLaw: '범위 선택' },
+    { n: 9, kind: 'P', text: '승인 기한(예: 2영업일)과 미처리 시 상위자 이관을 둘 것인가?', notLaw: '운영 정책' },
+    { n: 10, kind: 'I', text: '인증 = 구글 계정 로그인', basis: 'README 에 로그인은 구글 계정이라고 적혀 있음' },
+    { n: 11, kind: 'P', text: '잔여일 화면에 연차 일수 계산 근거와 소멸 예정일을 표시하는가?', oneFact: '잔여일 표시 범위 한 가지', notLaw: '표시 범위 선택' },
+    { n: 12, kind: 'P', text: '구현 범위는 신청 화면만인가, 승인 화면과 이력 조회까지인가?', notLaw: '범위 선택' },
+  ],
+};
+const FAILED = { failed: 'lfm 절차 미완료. 웹 검색 1회만 실행하고 그룹별 1차 자료를 열지 못함', opened: [{ url: 'https://www.cflowapps.com/leave-request-approval-workflow-best-practices/', result: '검색 요약만 받음. 본문 대목 미확인' }] };
+const SHORT = /\n전문가 작업 방식: 조사를 마치지 못함 \(연 곳 기록 없음\. 검색 요약만 본 곳: https:\/\/www\.cflowapps\.com\/[^\n]*\)\. 까닭: lfm 절차 미완료\./;
+
+test('막혀서 손글을 보낸 세션의 초안: 한 번만 돌려보내고, 다시 실행하면 모자란 사실을 적은 글이 나옴', () => {
+  for (const masters of [FAILED, [FAILED]]) {
+    const file = draftFile(Object.assign({}, SESSION, { masters })), first = run('ask', file), second = run('ask', file);
+    assert.equal(first.code, 1);
+    assert.match(first.out, /^항목은 모두 맞고 전문가 작업 방식만 모자람[^\n]*lfm 이 연 곳 0곳[^\n]*\n\[다음 할 일\] lfm 으로 돌아가[^\n]* 3곳 더/);
+    assert.equal(second.code, 0, second.out + second.err);
+    assert.match(body(second.out), SHORT);
+    assert.match(body(second.out), /요구사항을 마치기 전에 더 조사함\n\n가정 [^]*\n모호도 7\/12 = 58\.3%/);
+  }
+});
+
+test('그 세션을 끝까지: final 도 한 번 돌려보내고, 못 마친 사실이 전문가 절과 판정과 확인할 것에 남음', () => {
+  const file = draftFile(Object.assign({}, SESSION, { masters: FAILED }));
+  run('ask', file);
+  run('ask', file);
+  const items = SESSION.items.map((i) => (i.kind === 'P' ? Object.assign({ decided: '정함', how: '추천' }, i) : i));
+  const end = (more) => { save(file, Object.assign({}, SESSION, { items, masters: FAILED }, more)); return run('final', file); };
+  const first = end();
+  assert.equal(first.code, 1);
+  assert.match(first.out, /전문가 작업 방식만 모자람[^]*\[다음 할 일\] lfm 으로 돌아가[^]*" final "/);
+  const second = end();
+  assert.equal(second.code, 0, second.out + second.err);
+  assert.match(body(second.out), SHORT);
+  assert.doesNotMatch(body(second.out), /마치기 전에 더 조사함/);
+  assert.match(body(second.out), /\n판정 {6}: 통과 \(전문가 작업 방식은 조사를 마치지 못함\)\n/);
+  assert.match(body(end({ confirmed: '틀린 것 없어' }).out), /\n구현 전에 확인할 것: #1, #2, #3 은\(는\) 법의 본문을 확인하지 못함\. 전문가 작업 방식은 조사를 마치지 못함\n/);
+  const done = body(end({ masters: MASTERS }).out);
+  assert.match(done, /\n판정 {6}: 통과\n/);
+  assert.doesNotMatch(done, /마치지 못함/);
+});
+
+test('조사를 하나도 하지 않은 글에도 그 사실이 남고, 항목이 틀렸으면 돌려보낸 뒤에도 막음', () => {
+  const file = draftFile(withMasters(undefined));
+  assert.equal(run('ask', file).code, 1);
+  assert.match(body(run('ask', file).out), /\n전문가 작업 방식: 조사를 하지 않음 \(연 곳 기록 없음\)\. 요구사항을 마치기 전에 더 조사함\n/);
+  save(file, Object.assign(draft(E(1), P(2, { text: '연차는 법정 며칠인가?' })), { masters: undefined }));
+  const wrong = run('ask', file);
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.out, /#2 법이나 규정이 정할 수 있는 말/);
+  assert.doesNotMatch(wrong.out, /전문가 작업 방식/);
+});
+
+test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {
+  const twice = JSON.stringify(withMasters(MASTERS), null, 2).replace(/\n}$/, ',\n  "masters": []\n}');
+  refused(twice, /masters 이\(가\) 파일에 두 번 적혀 있어/);
+  passes(withMasters(MASTERS, { confirmed: '파일의 "masters": 는 봤어' }));
+  refused(withMasters(MASTERS.concat(FAILED)), /M-n 줄과 failed 를 함께 적지 않음/);
 });
 
 test('웹을 열지 못했거나 조사를 끈 인터뷰는 문장 하나로도, ask 는 비워 두고도 지나감', () => {
