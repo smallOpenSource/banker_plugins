@@ -101,7 +101,13 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더 명령 바로 앞에 `decisions.json` 을 읽어 그 승인을 확인한다. 대화로만 승인받았으면 `--record` 부터 한다. 승인이 빠져 있으면 렌더하지 않는다.
    불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다.
    렌더가 끝나면 같은 턴에서 그 파일을 `"stage": "render"` 로 검토 페이지에 올려(무음 반복 재생, `seconds` 에 실제 길이) 판정받는다. 투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못하므로 검토용 webm 이나 mp4 미리보기를 함께 만들어 그 파일을 올린다.
-   대화로 받은 렌더 판정도 `--record` 로 남긴다. `decisions.json` 의 `render` 에 승인이 있어야 다음으로 간다.
+   대화로 받은 렌더 판정은 받은 그 턴에서 아래 첫 명령으로 남긴다(`<렌더 파일>` 은 판정받은 파일, 재생성이면 `--verdict regenerate --note "<고칠 점>"`). `curate-input.json` 은 쓰이지 않으니 고치지 않는다. 둘째 명령이 `APPROVED` 를 내야 다음으로 간다.
+
+   ```bash
+   node "<S>/references/curate.mjs" --record <projectDir> --stage render --file "<렌더 파일>" --verdict approve
+   node "<S>/references/curate.mjs" --approved <projectDir> --stage render --file "<렌더 파일>"
+   ```
+
 5. **배치 (선택)** - 사이트에 넣을 때만 한다. 영상을 사이트의 자리에 넣고 조립 미리보기를 띄워 검토받는다.
 
    ```bash
@@ -120,7 +126,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    검증 주체는 그 그림을 열어 글자 깨짐과 가독성을 보고, `ffprobe` 로 잰 실제 길이와 계획과의 일치도 본다. 배치했다면 화면 크기별 자리, 겹침, 가로 넘침, 콘솔 오류도 본다.
    판정의 첫 줄은 이 꼴로 쓰라고 맡긴다: `<APPROVE|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초(계획 <초>초), 계획과 <일치|다른 점>`
    APPROVE 이고, 정지 화면을 직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다. 하나라도 빠졌거나 보지 못했다고 하면 다시 검증한다. 작성자가 본 것으로 대신하지 않는다.
-7. **정리** - 서버를 모두(`curate.mjs --stop <projectDir>` 도) `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 검토 입력과 임시 캡처는 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
+7. **정리** - 서버를 모두(`curate.mjs --stop <projectDir>` 도) `--stop` 으로 끄고 포트가 닫혔는지 확인한다. 렌더했으면 4의 `--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에, 검토 입력과 임시 캡처의 목록을 보이고 지운다. `decisions.json` 은 기록이라 남긴다.
    배포는 요청받았을 때만 하고, 백업은 프로젝트의 `backup/` 아래에 둔다(`/tmp` 금지).
 
 **렌더는 사용자의 명시적 승인 없이는 절대 실행하지 않는다.** 승인 전에는 스냅숏 검토에서 멈추는 것이 기본값이다.

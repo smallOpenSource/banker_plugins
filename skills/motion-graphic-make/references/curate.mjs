@@ -12,7 +12,7 @@
  *        stage: stills | clips | snapshots | render (or any name). `variants` is read as `takes`.
  *        Every file is relative to the project folder; one outside it is refused.
  *   OUT  decisions.json     { <stage>: { updatedAt, scenes: [{ id, verdict, chosen?, note?, rejected[],
- *                             archived?, by: page|chat, at }] } }
+ *                             archived?, by: page|chat, at, sha256? }] } }
  *        verdict: approve (chosen is the take to use) | regenerate (note says what to change) | pending.
  *
  * Usage:
@@ -20,6 +20,10 @@
  *   node curate.mjs --stop [projectDir]              end that server
  *   node curate.mjs --record [projectDir] --scene <id|n> --verdict approve|regenerate|reject|pending
  *                   [--take <n|file>] [--note "..."]  record a verdict given in chat
+ *   node curate.mjs --record [projectDir] --stage <stage> --file <file> --verdict approve|regenerate|reject|pending
+ *                   [--note "..."]  the same for one file of any stage, with its sha256; needs no curate-input.json
+ *   node curate.mjs --approved [projectDir] --stage <stage> --file <file>
+ *                   exit 0 when decisions.json approves that file as it is now, 1 with the reason when not
  *   node curate.mjs --archive [projectDir]           move rejected takes to rejected-YYYYMMDD/
  *   PREVIEW_HOST=0.0.0.0 binds every interface and prints a warning.
  * The server answers only the images and videos the input lists as takes and frames, inside the
@@ -202,10 +206,64 @@ export function recordDecision(dir, { scene, verdict, take, note }, now = new Da
   const all = readDecisions(dir);
   const stage = stageOf(all, input.stage);
   const e = applyVerdict(entryFor(stage, s.id), verdict, file, note);
-  Object.assign(e, { by: 'chat', at: now.toISOString() });
+  Object.assign(e, { by: 'chat', at: now.toISOString(), sha256: undefined });
   stage.updatedAt = now.toISOString();
   writeDecisions(dir, all);
   return e;
+}
+
+// A file named on the command line, as decisions.json names it: relative to the project, with forward slashes.
+function namedFile(dir, stage, file) {
+  if (!stage || !file) throw new Error('curate: --stage 와 --file 은 함께 씁니다');
+  if (!Object.hasOwn(STAGE_LABELS, stage)) throw new Error(`curate: --stage 는 ${Object.keys(STAGE_LABELS).join(', ')} 중 하나입니다 (${stage})`);
+  const rel = path.relative(dir, path.resolve(dir, file)).split(path.sep).join('/');
+  const no = refusal(dir, rel);
+  if (no) throw new Error(`curate: ${file}: ${no}`);
+  if (!fs.existsSync(path.join(dir, rel))) throw new Error(`curate: 파일이 없습니다: ${rel} (프로젝트 폴더 기준 경로)`);
+  return rel;
+}
+
+// macOS may list a Hangul name decomposed where the record has it composed.
+const sameName = (a, b) => typeof a === 'string' && a.normalize('NFC') === b.normalize('NFC');
+
+// The scene a file's verdict belongs to: the one that already has it, the one the review page shows it in, or the file itself.
+function sceneIdOf(dir, stageName, stage, file) {
+  const known = stage.scenes.find((e) => sameName(e.id, file) || sameName(e.chosen, file));
+  if (known) return known.id;
+  let input;
+  try { input = readInput(dir); } catch { return file; }
+  const shown = input.stage === stageName && input.scenes.find((s) => s.takes.some((t) => sameName(t.file, file)));
+  return shown ? shown.id : file;
+}
+
+/** Records a verdict given in chat on one file of `stage`, with the file's sha256. The other stages and curate-input.json stay as they are. */
+export async function recordFile(dir, { stage: name, file: given, verdict, note }, now = new Date()) {
+  if (!VERDICTS.has(verdict)) throw new Error(`curate: 판정은 approve, regenerate, reject, pending 중 하나입니다 (${verdict})`);
+  if (verdict === 'approve' && note) throw new Error('curate: 메모는 재생성 요청입니다. approve 에는 --note 를 쓰지 않습니다');
+  const file = namedFile(dir, name, given);
+  const sha256 = await hashFile(path.join(dir, file));
+  const all = readDecisions(dir);
+  const stage = stageOf(all, name);
+  const e = applyVerdict(entryFor(stage, sceneIdOf(dir, name, stage, file)), verdict, file, note);
+  Object.assign(e, { by: 'chat', at: now.toISOString(), sha256 });
+  stage.updatedAt = now.toISOString();
+  writeDecisions(dir, all);
+  return e;
+}
+
+/** The approval of `file` in decisions.json. Throws when there is none, or when the file changed after it. */
+export async function approvalOf(dir, { stage: name, file: given }) {
+  const file = namedFile(dir, name, given);
+  const e = stageOf(readDecisions(dir), name).scenes.find((x) => x.verdict === 'approve' && sameName(x.chosen, file));
+  if (!e) {
+    throw new Error(`curate: ${DECISIONS} 의 ${name} 에 ${file} 의 승인이 없습니다. 사용자가 이 파일을 승인했을 때만 `
+      + `--record <projectDir> --stage ${name} --file "${file}" --verdict approve 로 남깁니다`);
+  }
+  // A verdict from the page has no sha256: the file must be older than it.
+  const fp = path.join(dir, file);
+  const same = e.sha256 ? e.sha256 === await hashFile(fp) : fs.statSync(fp).mtimeMs <= Date.parse(e.at);
+  if (!same) throw new Error(`curate: ${file} 이 승인 뒤에 바뀌었습니다. 지금 파일로 다시 판정받으세요`);
+  return { ...e, file };
 }
 
 const stale = () => Object.assign(new Error('curate: 페이지를 연 뒤 판정이 바뀌었습니다. 새로 고친 뒤 다시 저장하세요'), { status: 409 });
@@ -217,7 +275,7 @@ function pageEntry(stage, scene, p, now) {
   const rejected = (Array.isArray(p.rejected) ? p.rejected : []).filter((f) => files.has(f));
   const e = entryFor(stage, scene.id);
   Object.assign(e, { chosen: p.chosen || undefined, note: String(p.note ?? '').trim() || undefined, rejected });
-  return Object.assign(e, { verdict: verdictOf(e), by: 'page', at: now.toISOString() });
+  return Object.assign(e, { verdict: verdictOf(e), by: 'page', at: now.toISOString(), sha256: undefined });
 }
 
 // Verdicts the page sends. `basedOn` is the record the page was drawn from; a verdict recorded since
@@ -599,7 +657,7 @@ function warmHashes(dir) {
 
 function parseArgs(argv) {
   const o = { dir: null, port: null };
-  const flags = new Set(['--stop', '--record', '--archive']);
+  const flags = new Set(['--stop', '--record', '--approved', '--archive']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (flags.has(a)) o.mode = a.slice(2);
@@ -642,7 +700,11 @@ async function main() {
     console.log(`STOP ${r.reason}`);
     return process.exit(['stopped', 'not-running', 'no-state'].includes(r.reason) ? 0 : 1);
   }
-  if (o.mode === 'record') return console.log(JSON.stringify(recordDecision(dir, o)));
+  if (o.mode === 'record') return console.log(JSON.stringify(await (o.stage || o.file ? recordFile : recordDecision)(dir, o)));
+  if (o.mode === 'approved') {
+    const e = await approvalOf(dir, o);
+    return console.log(`APPROVED ${o.stage} ${e.file} (${e.by}, ${e.at})`);
+  }
   if (o.mode === 'archive') return console.log(JSON.stringify(archiveRejected(dir)));
   return serveMain(dir, o);
 }
