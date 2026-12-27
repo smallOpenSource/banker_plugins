@@ -111,6 +111,11 @@ test("the rules come from SKILL.md, once, with no management markers inside", ()
   assert.throws(() => rulesOf(wrap(`x\n${OPEN}`)), /관리 표시/);
 });
 
+test("the format rules say what to write instead of a middle dot between words", () => {
+  const format = RULES.split(/^## /m).find((s) => s.startsWith("형식\n"));
+  assert.match(format, /^- 낱말을 이을 때 가운뎃점 대신 쉼표나 "와\/과"[^\n]*`음성·영상` 은 `음성, 영상`/m);
+});
+
 test("SKILL.md keeps its own rules outside code: no decorative symbols, emoji or exclamation marks", () => {
   const text = read(SKILL);
   assert.match(text, /^---\nname: tone-compact\n/);
