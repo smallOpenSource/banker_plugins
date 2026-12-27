@@ -19,9 +19,10 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 승인을 받은 뒤에는 아래 셋의 실제 출력이 이 대화에 다 있을 때만 끝내고 보고한다. 하나라도 없으면 보고를 쓰지 말고 그 자리에서 부른다.
 
 1. **구현**: `ralph` 를 부름(4단계)
-2. **판정**: 마지막 스샷에 Visual Verdict 를 불러 받은 JSON 이 `verdict-<n>.json` 에 있고 `score` 가 90 이상(5단계). 그림을 보고 JSON 없이 어림한 점수나 픽셀 diff 는 판정이 아니다
+2. **판정**: 마지막 스샷에 Visual Verdict 판정 에이전트를 띄워 받은 JSON 이 `verdict-<n>.json` 에 있고 `score` 가 90 이상(5단계). 그림을 보고 JSON 없이 어림한 점수나 픽셀 diff 는 판정이 아니다
 3. **ralph 의 마무리**: ralph 가 시키는 검토자의 승인과 슬롭 정리. 작은 수정이라고 빼지 않는다
 
+안쪽 스킬(`ralph`, 슬롭 정리 등)의 끝은 이 스킬의 끝이 아니다. 그 스킬이 결과를 답으로 내라거나 멈추라고 해도 그 글로 턴을 끝내지 않고, 같은 턴에서 남은 관문을 이어 간다.
 부를 수 있는데 부르지 않은 것을 "빠진 것" 이나 "다음 단계" 로 적고 끝내지 않는다.
 미완료로 끝낼 수 있는 때는 부른 것이 오류로 끝났거나, ralph 가 멈춤 조건에 걸렸거나, 사용자가 멈추라고 했을 때뿐이다. 그때는 완료라고 하지 않고 부른 것과 오류 원문을 적는다.
 
@@ -30,7 +31,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 단계 | Claude Code (OMC) | Codex (OMX) |
 |---|---|---|
 | 구현 루프 | `Skill("oh-my-claudecode:ralph")` | banker `$banker-ralph`(플러그인 길 `$banker:ralph`). OMX 0.21 이 `$ralph` 를 없애 OMX 것은 부르지 않음 |
-| 비주얼 판정 | `Skill("oh-my-claudecode:visual-verdict")` | 판정 에이전트 1명. OMX 는 `visual-verdict` 를 없앴으니 부르지 않음(5단계) |
+| 비주얼 판정(5단계) | 판정 에이전트 1명. `Agent` 의 `Plan` 유형. OMC 의 `visual-verdict` 스킬은 부르지 않음 | 판정 에이전트 1명. `spawn_agent`. OMX 는 `visual-verdict` 를 없앰 |
 | 이미지 이해 | **Read 툴 네이티브**(이미지 직접 판독) | `vision` 에이전트 |
 | UI 레퍼런스 생성 | **Stitch**(`/banker:setup-stitch` MCP UI-gen); 없으면 **정적/라이브 URL 레퍼런스**로 폴백(생성 불요) | `$imagegen` + `omx imagegen continuation`(Stop-hook 큐) |
 | 아티팩트/상태 경로 | `.omc/artifacts/visual-ralph/<slug>/` | `.omx/artifacts/visual-ralph/<slug>/` |
@@ -89,7 +90,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 파일을 주기만 했거나 하나가 빠졌으면 빠진 것만 묻는다. 이번에 생성하거나 캡처한 그림은 사용자가 아직 보지 못했으므로 늘 묻는다.
 
 승인을 받은 직후, 구현 전에 한다:
-- 승인된 그림을 아티팩트 경로의 `reference.png`(형식이 다르면 그 확장자)로 복사한다. 사용자가 준 파일도 같다.
+- 승인된 그림을 아티팩트 경로의 `reference.png`(형식이 다르면 그 확장자)로 복사한다. 사용자가 준 파일도 같다. PNG 가 아니면 5단계의 픽셀 비교가 읽지 못하므로, 스샷에 쓰는 브라우저로 그 그림을 열어 승인된 viewport 로 찍은 PNG 도 `reference.png` 로 둔다.
 - 승인한 말의 원문과 viewport 를 같은 폴더의 `approval.md` 에 적는다.
 
 승인 전: 구현 시작 금지·`ralph` 호출 금지·러프 이미지를 최종 취급 금지. 승인 후 그 이미지/URL 파생
@@ -107,23 +108,23 @@ ralph 의 검토자를 비롯한 하위 에이전트가 끝나면 알림이 온�
 화면 코드를 고칠 때마다 이 순서로 한 바퀴를 돈다. 스샷을 보고 바로 다음 편집으로 넘어가지 않는다.
 
 1. 기록된 viewport/state 로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올린다
-2. 판정을 부른다
-   - Claude Code: `Skill("oh-my-claudecode:visual-verdict")`. 인자에 레퍼런스와 `shot-<n>.png` 의 절대 경로를 준다. 스킬 글이 뜨면 두 그림을 Read 로 열고, 그 스킬의 틀대로 JSON 을 낸다. 판정 에이전트를 따로 띄우지 않아도 된다
-   - Codex: 아래 판정 에이전트
-3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장한다. 형태: `score·verdict·category_match·differences[]·suggestions[]·reasoning`
-4. `score` 가 90 미만이면 `differences[]` 와 `suggestions[]` 를 다음 편집 계획으로 삼고 1로 돌아간다. 90 이상이면 ralph 의 검토와 정리로 넘어간다
+2. 아래 판정 에이전트를 띄워 레퍼런스와 `shot-<n>.png` 를 판정받는다. 띄우기 전에 `node '<S>/references/png-diff.mjs' '<reference.png>' '<shot-<n>.png>' --out '<diff-<n>.md>'` 를 돌리고(6단계), 그 파일의 절대 경로도 준다. `visual-verdict` 스킬을 부르거나 이 세션이 판정 JSON 을 답으로 쓰지 않는다. 그 답에서 턴이 끝나 작업이 멈춘다
+3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장하고, 같은 턴에서 4로 간다
+4. `score` 가 90 미만이면 `diff-<n>.md` 의 색과 자리, `differences[]` 와 `suggestions[]` 를 다음 편집 계획으로 삼고 1로 돌아간다. 90 이상이면 ralph 의 검토와 정리로 넘어간다
 5. 검토나 정리가 화면 코드를 바꿨으면 1~4 를 한 번 더 한다
 
-Codex 의 판정 에이전트
-- `spawn_agent` 를 역할과 `model` 없이 띄운다. 저자 대화는 넘기지 않는다(multi-agent v2 는 `fork_turns="none"`)
-- 지시 앞머리에 파일 쓰기와 명령 실행 금지를 적는다. 레퍼런스와 스샷은 이미지 파일의 절대 경로로 주고, `view_image` 로 두 장을 직접 보게 한다
-- 출력은 위 판정 형태의 JSON 하나만 받는다. `score` 는 0~100 정수, `verdict` 는 `pass`(90 이상), `revise`, `fail` 중 하나다
-- 이미지를 열지 못했다고 하거나 JSON 이 아니면 판정이 아니다. 한 번만 다시 띄우고, 그래도 같으면 멈추고 사용자에게 알린다
-- 하위 에이전트를 띄울 수 없으면 이 세션이 `view_image` 로 직접 보고 같은 JSON 을 쓴다. 보고에 `독립 판정 아님` 을 적는다
+판정 에이전트
+- Claude Code: `Agent` 의 `Plan` 유형을 `model` 없이, `run_in_background: false` 로 띄운다(그 인자가 없으면 빼고). 판정이 도구 결과로 와서 턴이 끝나지 않는다. 백그라운드로 떴으면 끝났다는 알림을 받아 이어 간다
+- Codex: `spawn_agent` 를 역할과 `model` 없이 띄운다. 저자 대화는 넘기지 않는다(multi-agent v2 는 `fork_turns="none"`)
+- 지시 앞머리에 파일 쓰기와 명령 실행 금지를 적는다. 레퍼런스와 스샷은 이미지 파일의 절대 경로로 주고, 두 장을 직접 열어 보게 한다(Claude Code 는 `Read`, Codex 는 `view_image`). `diff-<n>.md` 도 읽게 하고, 색과 끝 모양은 눈으로 같다고 하지 말고 그 값으로 판정하라고 적는다. 이 세션이 본 차이나 바라는 점수는 적지 않는다
+- 지시에 출력 틀을 그대로 넣고 이 JSON 하나만 받는다. `score` 는 0~100 정수, `verdict` 는 `pass`(90 이상), `revise`, `fail` 중 하나다. `differences` 는 배치, 간격, 글자, 색, 위계의 차이, `suggestions` 는 그 차이마다 고칠 것이다
+  `{"score": 0, "verdict": "revise", "category_match": false, "differences": ["..."], "suggestions": ["..."], "reasoning": "..."}`
+- JSON 앞뒤에 다른 글이 붙었으면 JSON 만 저장한다. 이미지를 열지 못했다고 하거나 JSON 이 없으면 판정이 아니다. 한 번만 다시 띄우고, 그래도 같으면 멈추고 사용자에게 알린다
+- 하위 에이전트를 띄울 수 없으면 이 세션이 두 장을 직접 열어 보고 같은 JSON 을 답이 아니라 `verdict-<n>.json` 에 바로 쓴다. 보고에 `독립 판정 아님` 을 적는다
 
-### 6. 픽셀 diff는 2차 증거로만
-매치 진단이 어려울 때만 픽셀 diff/오버레이로 핫스팟 국소화. Verdict를 대체하지 않는다. 최종 diff 증거는
-레퍼런스/스샷 아티팩트와 함께 감사 가능하게 기록.
+### 6. 픽셀 비교는 스샷마다, 2차 증거로
+`png-diff.mjs`(Node 만 씀, 설치 없음)는 같은 자리의 두 색, 모양이 다른 면, 글자의 색과 자리를 `diff-<n>.md` 에 적는다. 색과 끝 모양은 눈이 아니라 이 값으로 말한다.
+Verdict 를 대체하지 않는다. 글꼴이 달라 생긴 차이인지는 이 비교가 가르지 못하므로, 글꼴 탓이라고 단정하지 않는다.
 
 ### 7. 재사용 디자인 시스템 구축
 비주얼 매치를 **repo 네이티브 재사용 아티팩트**(CSS 변수·테마 토큰·Tailwind config·컴포넌트 variant·
@@ -134,7 +135,7 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 - [ ] 승인 레퍼런스(이미지/URL 파생 아티팩트)와 `approval.md` 가 워크스페이스에 저장됨.
 - [ ] 스샷 재현 명령·viewport·route·seed/state·출력 경로 문서화.
 - [ ] 마침 관문 1~3 이 다 맞음.
-- [ ] 픽셀 diff/오버레이를 썼으면 2차 증거로 기록.
+- [ ] 마지막 스샷의 `diff-<n>.md` 가 있음.
 - [ ] 디자인 시스템 토큰/컴포넌트가 repo 네이티브·재사용 가능.
 - [ ] build/lint/test(또는 repo 등가 검증) 통과.
 - [ ] 레퍼런스 승인 후 미승인 방향전환 없음.
@@ -146,10 +147,10 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 ```text
 visual-ralph: <완료 | 미완료>
 승인: <reference 경로>, <approval.md 경로>
-판정: <verdict-<n>.json 경로>, score <점수>, 스샷 <shot-<n>.png>
+판정: <verdict-<n>.json 경로>, score <점수>, 스샷 <shot-<n>.png>, <독립 판정 | 독립 판정 아님>
 ralph: 검토 <검토자와 판정>, 슬롭 정리 <한 것>
 빌드와 시험: <명령과 결과>
-남은 차이: <differences 에서, 없으면 없음>
+남은 차이: <마지막 diff-<n>.md 의 글 전체를 그대로. 그 아래에 verdict 의 differences>
 ```
 
 ## 핸드오프 템플릿
@@ -161,8 +162,9 @@ Viewport/콘텐츠 상태: <viewport·route/state·seed/login 가정>
 인터랙션 패리티: <가시 컨트롤·제외 항목>
 Route/표면: <route 또는 컴포넌트>
 스샷 명령: <명령·viewport>
-스샷마다 다음 편집 전에 Visual Verdict 를 부른다: <Claude=Skill('oh-my-claudecode:visual-verdict'), Codex=5단계의 판정 에이전트>.
-스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 같은 폴더의 verdict-<n>.json 에 남긴다.
+스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
+판정 전에 node <S>/references/png-diff.mjs <reference.png> <shot-<n>.png> --out <diff-<n>.md> 를 돌려 판정 에이전트와 다음 편집에 준다.
+스샷은 <아티팩트 경로>/shot-<n>.png, 픽셀 비교는 diff-<n>.md, 판정 JSON 은 verdict-<n>.json 으로 같은 폴더에 남긴다.
 수용 기준: 마지막 shot 의 verdict 가 score ≥ 90. JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
 검토자 승인과 슬롭 정리까지 마친 뒤에 보고한다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.

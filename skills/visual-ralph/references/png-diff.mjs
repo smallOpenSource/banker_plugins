@@ -1,0 +1,214 @@
+#!/usr/bin/env node
+/**
+ * png-diff: where a screenshot differs from the reference, measured from the pixels and written as finished lines.
+ * Judges that looked at the two pictures once called the text color and the bar's end the same five times over; both
+ * were wrong. The lines give the color of each side and the place. They do not say why a letter's shape differs.
+ *
+ *   node png-diff.mjs <reference.png> <shot.png> [--out <file.md>]
+ *
+ * Out: the lines on stdout, and in --out (UTF-8). Exit 0 compared (a difference is no error), 2 a usage error or a file
+ * it cannot read. PNG only: open another picture in the browser that takes the screenshots and shoot it there.
+ */
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
+import { decodePng } from "./png.mjs";
+
+const TOL = 16; // a channel difference above this is a differing pixel; anti-aliasing noise stays under it
+const FACE = 0.001; // the least share of the picture one flat color covers to count as a face
+const CELL = 4;
+const LINK = [3, 1]; // cells to the side and down that join two places: the letters of a line, not two lines
+const SHOWN = 10;
+const WIDE = 0.25; // of the picture: a place this wide holds many things, and one color says nothing of them
+const PAD = 3;
+const SAME_COLOR = 8;
+const SOLID = 6; // pixels of the very same color that a stroke needs for its color to be read
+
+const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
+const apart = (a, b) => Math.max(Math.abs((a >> 16) - (b >> 16)), Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)), Math.abs((a & 255) - (b & 255)));
+
+// The picture as one 24-bit number per pixel; what shows through a transparent pixel is white, as in a browser.
+function flat(file) {
+  const { width, height, data } = decodePng(readFileSync(file));
+  const px = new Uint32Array(width * height);
+  for (let i = 0, j = 0; i < px.length; i += 1, j += 4) {
+    const a = data[j + 3] / 255;
+    const on = (v) => Math.round(v * a + 255 * (1 - a));
+    px[i] = (on(data[j]) << 16) | (on(data[j + 1]) << 8) | on(data[j + 2]);
+  }
+  return { width, height, px, at: (x, y) => px[y * width + x] };
+}
+
+function counted(list) {
+  const n = new Map();
+  for (const c of list) n.set(c, (n.get(c) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]);
+}
+
+// Flat faces with another color in the same place: a color of the reference and the one the shot has there, for each
+// pair that covers enough. A small change of color shows here only, since it stays under TOL. A color that gave way to
+// another face of the reference is a thing that moved or is missing: places() tells that.
+export function faces(ref, shot, w, h) {
+  const pairs = new Map();
+  const total = new Map();
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const from = ref.at(x, y);
+      const k = from * 0x1000000 + shot.at(x, y);
+      const p = pairs.get(k);
+      if (p) p.n += 1;
+      else pairs.set(k, { from, to: k % 0x1000000, n: 1, x, y });
+      total.set(from, (total.get(from) || 0) + 1);
+    }
+  }
+  const least = FACE * w * h;
+  const wide = [...pairs.values()].filter((p) => p.n >= least && p.n >= total.get(p.from) * 0.2).sort((a, b) => b.n - a.n);
+  const recolored = (p) => apart(p.from, p.to) >= 2 && !(apart(p.from, p.to) > TOL && total.get(p.to) >= least);
+  return { read: wide.length > 0, moved: wide.filter(recolored).map((p) => ({ ...p, share: p.n / (w * h) })) };
+}
+
+// The places that differ: cells with a differing pixel, joined to their near neighbours, as boxes of the pixels.
+export function places(ref, shot, w, h) {
+  const [cw, ch] = [Math.ceil(w / CELL), Math.ceil(h / CELL)];
+  const cells = new Map();
+  let count = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (apart(ref.at(x, y), shot.at(x, y)) <= TOL) continue;
+      count += 1;
+      const k = Math.floor(y / CELL) * cw + Math.floor(x / CELL);
+      const c = cells.get(k) || { x0: x, y0: y, x1: x, y1: y, n: 0 };
+      cells.set(k, { x0: Math.min(c.x0, x), y0: Math.min(c.y0, y), x1: Math.max(c.x1, x), y1: Math.max(c.y1, y), n: c.n + 1 });
+    }
+  }
+  const boxes = [];
+  for (const [first] of cells) if (cells.has(first)) boxes.push(joined(cells, first, cw, ch));
+  return { count, boxes: boxes.sort((a, b) => b.n - a.n) };
+}
+
+function joined(cells, first, cw, ch) {
+  const box = { ...cells.get(first) };
+  cells.delete(first);
+  for (const todo = [first]; todo.length;) {
+    const k = todo.pop();
+    const [cx, cy] = [k % cw, Math.floor(k / cw)];
+    for (let y = Math.max(cy - LINK[1], 0); y <= Math.min(cy + LINK[1], ch - 1); y += 1) {
+      for (let x = Math.max(cx - LINK[0], 0); x <= Math.min(cx + LINK[0], cw - 1); x += 1) {
+        const c = cells.get(y * cw + x);
+        if (!c) continue;
+        cells.delete(y * cw + x);
+        todo.push(y * cw + x);
+        Object.assign(box, { x0: Math.min(box.x0, c.x0), y0: Math.min(box.y0, c.y0), x1: Math.max(box.x1, c.x1), y1: Math.max(box.y1, c.y1), n: box.n + c.n });
+      }
+    }
+  }
+  return box;
+}
+
+// One side of a place: its ground (`ground` when the other side has told where it is), the color furthest from it, how
+// many pixels have that very color, where the drawing stands, and how often a row crosses it (letters do so often).
+function side(img, box, w, h, ground = null) {
+  const [x0, y0, x1, y1] = [Math.max(box.x0 - PAD, 0), Math.max(box.y0 - PAD, 0), Math.min(box.x1 + PAD, w - 1), Math.min(box.y1 + PAD, h - 1)];
+  const all = [];
+  for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) all.push(img.at(x, y));
+  const base = ground ?? counted(all)[0][0];
+  const reach = all.reduce((m, c) => Math.max(m, apart(c, base)), 0);
+  const [ink, solid] = counted(all.filter((c) => apart(c, base) >= reach * 0.9))[0];
+  const drawn = { x0: x1, y0: y1, x1: x0, y1: y0 };
+  let [cross, rows] = [0, 0];
+  for (let y = y0, i = 0; y <= y1; y += 1) {
+    let [was, here] = [false, 0];
+    for (let x = x0; x <= x1; x += 1, i += 1) {
+      const on = reach > TOL && apart(all[i], base) > reach / 2;
+      if (on) Object.assign(drawn, { x0: Math.min(drawn.x0, x), y0: Math.min(drawn.y0, y), x1: Math.max(drawn.x1, x), y1: Math.max(drawn.y1, y) });
+      if (on !== was) here += 1;
+      was = on;
+    }
+    if (here) rows += 1;
+    cross += here;
+  }
+  return { base, ink, solid, drawn, cross: rows ? cross / rows : 0, blank: reach <= TOL };
+}
+
+const boxText = (b) => `${b.x0},${b.y0} ${b.x1 - b.x0 + 1}x${b.y1 - b.y0 + 1}`;
+
+// What the most of a place's differing pixels are on each side.
+function swap(ref, shot, box) {
+  const list = [];
+  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (apart(ref.at(x, y), shot.at(x, y)) > TOL) list.push(ref.at(x, y) * 0x1000000 + shot.at(x, y));
+  const [k] = counted(list)[0];
+  return `가장 많은 바뀜은 목표 ${hex(Math.floor(k / 0x1000000))}, 결과 ${hex(k % 0x1000000)}`;
+}
+
+function inkText(a, b) {
+  if (a.solid < SOLID || b.solid < SOLID) return `글자색은 획이 가늘어 가르지 못함(가장 진한 화소 목표 ${hex(a.ink)}, 결과 ${hex(b.ink)})`;
+  const both = `목표 ${hex(a.ink)}, 결과 ${hex(b.ink)}`;
+  if (a.ink === b.ink) return `글자색 같음(${hex(a.ink)})`;
+  return apart(a.ink, b.ink) >= SAME_COLOR ? `글자색이 다름: ${both}` : `글자색이 조금 다름: ${both}`;
+}
+
+// { letters, text } of one place.
+export function placeText(ref, shot, box, w, h) {
+  if ((box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > w * h * WIDE) return { letters: false, text: `넓게 이어져 나누지 못함. 면 색을 맞춘 뒤 다시 견준다. ${swap(ref, shot, box)}` };
+  const a = side(ref, box, w, h);
+  const under = [];
+  for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (ref.at(x, y) === a.base) under.push(shot.at(x, y));
+  const [there] = counted(under);
+  const b = side(shot, box, w, h, there && there[1] >= under.length * 0.6 ? there[0] : null);
+  const shape = (text) => ({ letters: false, text: `${text}. ${swap(ref, shot, box)}` });
+  if (a.blank || b.blank) return shape(`${a.blank ? "결과에만" : "목표에만"} 그려진 것이 있음`);
+  if (Math.min(a.cross, b.cross) < 4) return shape("면의 크기, 자리나 끝 모양이 다름");
+  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(a.drawn)}, 결과 ${boxText(b.drawn)}` };
+}
+
+function listed(title, list) {
+  if (!list.length) return [`${title}: 없음`];
+  const more = list.length - SHOWN;
+  return [`${title} ${list.length}곳:`, ...list.slice(0, SHOWN).map((x) => `- ${x}`), ...(more > 0 ? [`- 그 밖에 ${more}곳`] : [])];
+}
+
+export function compare(refFile, shotFile) {
+  const [ref, shot] = [flat(refFile), flat(shotFile)];
+  const [w, h] = [Math.min(ref.width, shot.width), Math.min(ref.height, shot.height)];
+  const { count, boxes } = places(ref, shot, w, h);
+  const { read, moved } = faces(ref, shot, w, h);
+  const told = boxes.map((b) => placeText(ref, shot, b, w, h)).map((p, i) => ({ ...p, line: `${boxText(boxes[i])}: ${p.text}` }));
+  const same = ref.width === shot.width && ref.height === shot.height;
+  return [
+    `픽셀 비교(관측): 목표 ${basename(refFile)} ${ref.width}x${ref.height}, 결과 ${basename(shotFile)} ${shot.width}x${shot.height}. 다른 화소 ${((count / (w * h)) * 100).toFixed(2)}%(${count}개, 채널 차 ${TOL} 초과)`,
+    same ? null : `크기가 달라 왼쪽 위 ${w}x${h} 만 견줌. 같은 viewport 와 배율로 다시 찍어 견준다`,
+    ...(read ? listed("같은 자리의 면 색이 다른 곳(넓은 순)", moved.map((f) => `목표 ${hex(f.from)}, 결과 ${hex(f.to)}: 화면의 ${(f.share * 100).toFixed(1)}%, 처음 자리 ${f.x},${f.y}`)) : ["같은 자리의 면 색: 가르지 못함(한 색으로 고른 면이 없음. 사진이나 손실 압축 그림)"]),
+    ...listed("면이나 테두리의 모양이 다른 자리(왼쪽,위 너비x높이)", told.filter((p) => !p.letters).map((p) => p.line)),
+    ...listed("글자로 보이는 다른 자리(왼쪽,위 너비x높이)", told.filter((p) => p.letters).map((p) => p.line)),
+    told.some((p) => p.letters) ? "글자 모양이 다른 까닭(글꼴, 굵기, 크기, 자간)은 이 비교로 가르지 못한다" : null,
+  ].filter(Boolean);
+}
+
+function main(argv) {
+  const at = argv.indexOf("--out");
+  const out = at < 0 ? null : argv[at + 1];
+  const files = at < 0 ? argv : [...argv.slice(0, at), ...argv.slice(at + 2)];
+  if (files.length !== 2 || files.some((f) => f.startsWith("--")) || out === undefined) {
+    process.stderr.write("usage: node png-diff.mjs <reference.png> <shot.png> [--out <file.md>]\n");
+    return 2;
+  }
+  let text;
+  try {
+    text = `${compare(files[0], files[1]).join("\n")}\n`;
+    if (out) writeFileSync(out, text);
+  } catch (e) {
+    process.stderr.write(`png-diff: ${e.message}. PNG 가 아니거나 읽지 못하는 PNG 면, 스샷에 쓰는 브라우저로 그 그림을 열어 같은 viewport 로 찍은 PNG 를 쓴다\n`);
+    return 2;
+  }
+  process.stdout.write(text);
+  return 0;
+}
+
+const real = (p) => {
+  try {
+    return realpathSync.native(p);
+  } catch {
+    return p;
+  }
+};
+if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));

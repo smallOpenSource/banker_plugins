@@ -35,7 +35,8 @@ import { fileURLToPath } from 'node:url';
 import { applyFixes, readText } from './apply-fix.mjs';
 
 const fail = (msg, exit) => Object.assign(new Error(msg), { exit });
-export const EFFORTS = ['none', 'low', 'medium'];
+// session: the tool that starts a seat took no effort, so the seat ran with that of the session
+export const EFFORTS = ['none', 'low', 'medium', 'session'];
 const FAMILIES = ['opus', 'sonnet', 'haiku', 'fable', 'luna', 'sol', 'terra', 'astra'];
 const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.json']);
 // what init refuses: code and config files, not prose

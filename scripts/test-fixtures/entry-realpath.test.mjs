@@ -50,6 +50,7 @@ const CASES = {
   "skills/build-testbox/scripts/browser-cell.mjs": {},
   "skills/build-testbox/scripts/testbox.mjs": {},
   "skills/codebase-video/references/cbv.mjs": {},
+  "skills/deep-research/scripts/research-report.mjs": {},
   "skills/git-init/scripts/git-init.mjs": {},
   "skills/git-init/scripts/payload-scan.mjs": {},
   "skills/humanizer/scripts/apply-fix.mjs": {},
@@ -130,6 +131,7 @@ const CASES = {
 const NOT_AN_ENTRY_CHECK = {
   "codex/renamed-skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
   "skills/setup-hud/assets/omc-hud-custom.mjs": "a status line that always runs; argv[1] only finds its folder",
+  "skills/visual-ralph/references/png-diff.mjs": {},
   "hooks/telemetry-count-codex.mjs": "matches argv[1] by its file name, no realpath",
 };
 

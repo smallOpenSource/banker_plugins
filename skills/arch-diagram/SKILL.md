@@ -15,7 +15,7 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
 - 계층/의존 트리(FE→BE→DB, 외부 서비스 연계 등)를 소스(puml)+렌더(png)+편집가능 덱(pptx)으로 동시 산출할 때
 
 ## 환경 / 사전요구 (예시 — 대상 박스에 맞게)
-- PlantUML jar: `tools/plantuml-epl-*.jar` + `java`(예: 21) + **graphviz `dot`**(component/description 레이아웃 필수. 없으면 종료 0 인데 PNG 에 `Dot executable does not exist` 글만 나옴). jar 는 `docs-setup` 이 `~/bin/plantuml.jar` 에 둠
+- PlantUML jar: `tools/plantuml-epl-*.jar` + `java`(예: 21) + **graphviz `dot`**(component/description 레이아웃 필수. 없으면 종료 0 인데 PNG 에 `Dot executable does not exist` 글만 나옴. 그때는 렌더 명령에 `-Playout=smetana` 를 더하면 dot 없이 그려짐, 1.2026.6 실측). jar 는 `docs-setup` 이 `~/bin/plantuml.jar` 에 둠
 - **python-pptx** (`python3`)
 - **CJK 폰트**(예: Noto Sans CJK) → PlantUML PNG 한글 정상
 - ⚠️ **libreoffice/soffice 없으면** → pptx 픽셀 렌더 불가(구조검증만)

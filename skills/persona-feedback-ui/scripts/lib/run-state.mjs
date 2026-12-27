@@ -288,6 +288,9 @@ export function recordMetrics(runDir, name, values) {
 
 // ---------- checkpoints ----------
 
+/** Told by the commands between the checkpoints: runs ended their turn there to ask whether to go on. */
+export const GO_ON = '사용자의 답이 필요한 때는 확인 1과 확인 2뿐임. 진행해도 되는지 묻거나 턴을 끝내지 않고 다음 단계로 이어 감';
+
 const checkpointOf = (run, n) => run.checkpoints.find((c) => c.n === n);
 function openEntry(run, n) {
   const c = checkpointOf(run, n);

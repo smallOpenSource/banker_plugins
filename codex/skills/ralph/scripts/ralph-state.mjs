@@ -6,7 +6,10 @@
  *
  *   start   --dir <g> --cwd <repo> --task <text> [--plan <path>] (--gates <a,b> | --no-gates <reason>) [--max <n>]
  *           [--no-deslop]                            a new run at iteration 0; baseline "run" when the tree has no change
- *   next    --dir <g>                                the next iteration (1, 2, ...), up to --max
+ *   next    --dir <g>                                the next iteration (1, 2, ...), up to --max; the same one (`held`)
+ *                                                    while the tree has not changed and only reruns, a slop pass or a
+ *                                                    review are left. `next`, `check`, `verdict` and a refused `done`
+ *                                                    hand back `todo`: what to do now, with the commands
  *   deslop  --dir <g> --cwd <repo> --note <text>     this iteration's slop pass over the changed files, on the tree now
  *   accept-baseline --dir <g> --cwd <repo> --id <gate> --reason <text>
  *                                                    a gate that fails as it did before the change, said not to be this
@@ -33,7 +36,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
 import { Stop, bases, hashFile, listDir, norm, realOr, requireGitTree, runFolder, snapshot, spawnFiles } from "./run-folder.mjs";
@@ -322,6 +325,78 @@ export function checkRun(s, rawEvidence, fingerprint) {
     repeatedFailures: repeatedFailures(evidence) };
 }
 
+// ---- what to do now, with the commands
+
+const REDO = new Set(["missing", "stale", "flaky"]);
+const SETTLED = new Set(["pass", "misleading"]);
+const gatesNow = (s, evidence, fingerprint) => (s.gates.length ? gateConjunct(evidence, s.gates, fingerprint, s.iter).gates : []);
+const rejected = (s, fingerprint) => s.verdicts.some((v) => v.verdict === "REJECT" && v.fingerprint === fingerprint);
+// Gates that fail on this tree, or fail as before the change with nobody saying so: running them again changes nothing.
+const unsettled = (s, evidence, fingerprint) => gatesNow(s, evidence, fingerprint)
+  .filter((g) => !SETTLED.has(g.state) && !REDO.has(g.state) && !(g.state === "baseline" && acceptedFor(s, g, fingerprint)));
+
+// Every tree this iteration has a record of.
+const treesOf = (s, evidence) => [...s.deslops, ...s.verdicts, ...s.accepts, ...evidence.filter((r) => r.kind === "observed")]
+  .filter((r) => r.iter === s.iter).map((r) => r.fingerprint);
+
+// This iteration was turned down, on whatever tree: a reviewer's REJECT, or a gate whose last run failed.
+function turnedDown(s, evidence) {
+  const last = new Map(evidence.filter((r) => r.kind === "observed" && r.iter === s.iter).map((r) => [r.id, r]));
+  return s.verdicts.some((v) => v.verdict === "REJECT" && v.iter === s.iter)
+    || [...last.values()].some((r) => unsettled({ ...s, gates: [r.id] }, evidence, r.fingerprint).length > 0);
+}
+
+// No new iteration for work that only has to be shown: nothing on this tree needs a fix, the iteration was not turned
+// down (a fix after that is what the limit counts), and the tree is one it has records of. At the limit a changed tree
+// (a commit made before done) stays too: it only has to be shown again.
+function staysIn(s, evidence, fingerprint) {
+  const trees = treesOf(s, evidence);
+  if (s.iter < 1 || !trees.length || turnedDown(s, evidence)) return false;
+  if (rejected(s, fingerprint) || unsettled(s, evidence, fingerprint).length || changedOutputs(evidence, s.iter).length) return false;
+  return trees.includes(fingerprint) || s.iter >= s.max;
+}
+
+// The commands as text for this system's shell.
+function commandsOf(s, d, ctx) {
+  const q = (v) => `'${String(v).replaceAll("'", ctx.platform === "win32" ? "''" : "'\\''")}'`;
+  const node = (name) => `node ${q(join(dirname(fileURLToPath(import.meta.url)), name))}`;
+  const cwd = `--cwd ${q(s.repo)}`;
+  const state = (command, rest = cwd) => `${node("ralph-state.mjs")} ${command} --dir ${q(d)}${rest ? ` ${rest}` : ""}`;
+  const run = (id, last) => `${node("gate-evidence.mjs")} run --dir ${q(d)} --id ${id} --cmd ${last ? q(last.cmd) : "'<게이트 명령>'"} --timeout ${last?.timeout || "<초>"} --iter ${s.iter} ${cwd}`;
+  return { state, run };
+}
+
+function fixSteps(s, evidence, fingerprint, c) {
+  if (rejected(s, fingerprint)) return [`검토자의 blocker 를 고침. 먼저 새 반복을 받음: ${c.state("next", "")}`];
+  if (changedOutputs(evidence, s.iter).length) return [`출력 파일이 기록 뒤에 바뀜. 새 반복을 받아 게이트를 다시 돌림: ${c.state("next", "")}`];
+  return unsettled(s, evidence, fingerprint).map((g) => (g.state === "baseline"
+    ? `게이트 ${g.id}: 이 작업이 고칠 실패면 고침. 상관없는 실패면 받아들임: ${c.state("accept-baseline")} --id ${g.id} --reason '<상관없는 까닭>'`
+    : `게이트 ${g.id}: 실패를 고침. 고친 뒤 같은 반복에서 슬롭 점검부터 다시 함`));
+}
+
+function redoSteps(s, evidence, fingerprint, c) {
+  const slop = s.deslop && !s.deslops.some((x) => x.iter === s.iter && x.fingerprint === fingerprint);
+  const last = (id) => evidence.filter((r) => r.kind === "observed" && r.id === id).pop();
+  return [...(slop ? [`슬롭 점검을 하고 적음: ${c.state("deslop")} --note '<본 파일 수, 고친 것>'`] : []),
+    ...gatesNow(s, evidence, fingerprint).filter((g) => REDO.has(g.state)).map((g) => `게이트 ${g.id}: 아래 명령을 ${g.need || 1}번, 하나씩 돌림: ${c.run(g.id, last(g.id))}`),
+    ...(reviewMissing(s, fingerprint).length ? [`검토: ${c.state("evidence", "")} 의 출력을 새 맥락 검토자에게 주고, 답을 적음: ${c.state("verdict")} --by reviewer-<번호> --verdict <APPROVE 나 REJECT> --fingerprint ${fingerprint} --note '<요약>'`] : [])];
+}
+
+// A model that read only `missing` took a new iteration to run a flaky gate again, and committed before done.
+function todoOf(s, evidence, fingerprint, d, ctx) {
+  const c = commandsOf(s, d, ctx);
+  if (s.status !== "active") return [];
+  if (s.iter < 1) return [`반복을 받음: ${c.state("next", "")}`];
+  const fixes = fixSteps(s, evidence, fingerprint, c);
+  if (fixes.length) return fixes;
+  const redo = redoSteps(s, evidence, fingerprint, c);
+  if (!redo.length) {
+    return [`띄운 검토자의 판정을 모두 적었고 남은 구현이 없으면 바로 끝냄: ${c.state("done")}`,
+      "커밋, `git add`, 파일 수정은 done 뒤에 함. 먼저 하면 지문이 바뀌어 슬롭 점검, 게이트, 검토를 모두 다시 해야 함"];
+  }
+  return [`next 없이 지금 반복 ${s.iter} 에서 아래를 차례로 함. 남은 구현이나 바꿀 값이 있으면 먼저 바꿈(뒤에 바꾸면 모두 다시 해야 함). 커밋은 done 뒤에 함`, ...redo];
+}
+
 // ---- commands
 
 // The gates the run must pass, or the reason it has none: one of the two, never both.
@@ -353,15 +428,23 @@ async function start(o, ctx) {
   return [{ ok: true, dir: d, head: s.head, session: s.session, warnings, iter: 0, baseline: s.baseline, startFingerprint: s.startFingerprint, gates: s.gates, max: s.max, deslop: s.deslop }, 0];
 }
 
-function next(o, ctx) {
+async function next(o, ctx) {
   const d = gateFolder(o, ctx);
+  const { repo } = readState(d);
+  const { fingerprint } = await treeOf({ cwd: repo }, ctx, repo);
+  let held = null;
   const s = update(d, (st) => {
     active(st);
+    const evidence = usable(st, readEvidence(d));
+    if (staysIn(st, evidence, fingerprint)) {
+      held = { held: true, why: "고칠 것이 없어 새 반복을 주지 않음. 반복 번호는 그대로임", todo: todoOf(st, evidence, fingerprint, d, ctx) };
+      return st;
+    }
     if (st.iter >= st.max) throw new Stop("max-spent", `반복 한도 ${st.max} 를 다 썼다. stop 으로 끝내고 남은 문제를 보고한다`);
     st.iter += 1;
     return st;
   });
-  return [{ ok: true, iter: s.iter, max: s.max, repeatedFailures: repeatedFailures(usable(s, readEvidence(d))) }, 0];
+  return [{ ok: true, iter: s.iter, max: s.max, ...held, repeatedFailures: repeatedFailures(usable(s, readEvidence(d))) }, 0];
 }
 
 async function verdict(o, ctx) {
@@ -377,7 +460,7 @@ async function verdict(o, ctx) {
     iterating(s, "판정");
     const r = { by: o.by, verdict: word, blockers, note: text(o.note, "note"), iter: s.iter, fingerprint: snap.fingerprint, ...stamp(s) };
     s.verdicts.push(r);
-    return r;
+    return { ...r, todo: todoOf(s, usable(s, readEvidence(d)), snap.fingerprint, d, ctx) };
   });
   return [{ ok: true, ...record }, 0];
 }
@@ -436,8 +519,9 @@ async function check(o, ctx) {
   const d = gateFolder(o, ctx);
   const s = readState(d);
   const snap = await treeOf(o, ctx, s.repo);
-  const r = checkRun(s, readEvidence(d), snap.fingerprint);
-  return [{ ...r, fingerprint: snap.fingerprint }, r.ok ? 0 : 1];
+  const records = readEvidence(d);
+  const r = checkRun(s, records, snap.fingerprint);
+  return [{ ...r, fingerprint: snap.fingerprint, todo: todoOf(s, usable(s, records), snap.fingerprint, d, ctx) }, r.ok ? 0 : 1];
 }
 
 const completeLine = (s, r, fingerprint) => {
@@ -451,8 +535,9 @@ async function done(o, ctx) {
   return locked(d, () => {
     const s = readState(d);
     active(s);
-    const r = checkRun(s, readEvidence(d), snap.fingerprint);
-    if (!r.ok) return [{ ...r, status: s.status, fingerprint: snap.fingerprint }, 1];
+    const records = readEvidence(d);
+    const r = checkRun(s, records, snap.fingerprint);
+    if (!r.ok) return [{ ...r, status: s.status, fingerprint: snap.fingerprint, todo: todoOf(s, usable(s, records), snap.fingerprint, d, ctx) }, 1];
     s.status = "complete";
     s.ended = { at: new Date().toISOString(), iter: s.iter, fingerprint: snap.fingerprint, head: snap.head };
     writeState(d, s);
@@ -591,7 +676,7 @@ export function continueFor(input, ctx = { env: process.env, platform: process.p
   if (!seen || seen.count > CONTINUE_LIMIT || seen.total > CONTINUE_TOTAL) return null;
   const s = run.state;
   return [`banker ralph 실행이 아직 active 다(게이트 폴더 ${run.dir}, 반복 ${s.iter}/${s.max}). 끝내지 말고 이어 간다.`,
-    `node '${fileURLToPath(import.meta.url)}' check --dir '${run.dir}' --cwd '${run.root}' 로 빠진 것을 보고 banker ralph SKILL.md 절차를 계속한다.`,
+    `node '${fileURLToPath(import.meta.url)}' check --dir '${run.dir}' --cwd '${run.root}' 로 빠진 것을 보고, 출력의 todo 와 banker ralph SKILL.md 절차대로 계속한다.`,
     "모두 맞으면 done 으로 끝낸다. 사용자 결정이 필요하거나 같은 실패가 반복되면 stop --reason 으로 멈추고 보고한다.",
     `(기록 변화 없이 멈추려 한 횟수 ${seen.count}/${CONTINUE_LIMIT})`].join(" ");
 }

@@ -2,7 +2,7 @@
 // Run from the repo root: node --test skills/ralph-qa/references/seat-verdicts.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,16 +26,24 @@ function world(t) {
     return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
   };
   const folders = () => [base, join(home, ".cache")].flatMap((b) => (existsSync(b) ? readdirSync(b) : []));
-  return { base, run, folders };
+  // an internal seat's verdict comes from its answer, saved here as a file of its own
+  let n = 0;
+  const say = (seat, verdict) => {
+    n += 1;
+    writeFileSync(join(dir, `answer ${n}.md`), `답 ${n}\nVERDICT: ${verdict}\n`);
+    return ["--answer", `${seat}=${join(dir, `answer ${n}.md`)}`];
+  };
+  const seats = (...v) => INNER.flatMap((s, i) => say(s, v[i]));
+  return { base, run, folders, say, seats };
 }
-const seats = (...v) => ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"].flatMap((s, i) => ["--seat", `${s}=${v[i]}`]);
+const INNER = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
 
 test("the report lines are the verdicts as they were given, over every iteration, with the limit 5 when none was given", (t) => {
   const w = world(t);
-  const one = w.run("verdicts", "--iter", "1", ...seats("ITERATE", "APPROVE", "ITERATE"));
+  const one = w.run("verdicts", "--iter", "1", ...w.seats("ITERATE", "APPROVE", "ITERATE"));
   assert.equal(one.code, 0, one.stderr);
   const v = one.json.dir;
-  w.run("verdicts", "--dir", v, "--iter", "2", ...seats("APPROVE", "APPROVE", "APPROVE"));
+  w.run("verdicts", "--dir", v, "--iter", "2", ...w.seats("APPROVE", "APPROVE", "APPROVE"));
   const last = w.run("verdicts", "--dir", v);
   assert.deepEqual(last.json, {
     command: "verdicts", ok: true, dir: v,
@@ -48,7 +56,7 @@ test("the report lines are the verdicts as they were given, over every iteration
 
 test("the record outlives the payload folder of each iteration, a day too, and goes with its own cleanup", (t) => {
   const w = world(t);
-  const v = w.run("verdicts", "--max", "3", "--iter", "1", ...seats("APPROVE", "APPROVE", "APPROVE")).json.dir;
+  const v = w.run("verdicts", "--max", "3", "--iter", "1", ...w.seats("APPROVE", "APPROVE", "APPROVE")).json.dir;
   const old = (Date.now() - 2 * 86400 * 1000) / 1000;
   utimesSync(v, old, old);
   assert.equal(w.run("cleanup", "--dir", w.run("init").json.dir).code, 0);
@@ -59,20 +67,20 @@ test("the record outlives the payload folder of each iteration, a day too, and g
 
 test("a seat recorded one at a time counts once all are in; a second value never replaces the first, and both show", (t) => {
   const w = world(t);
-  const first = w.run("verdicts", "--iter", "1", "--seat", "backbone-si#3(critic)=ITERATE").json;
+  const first = w.run("verdicts", "--iter", "1", ...w.say(INNER[2], "ITERATE")).json;
   assert.match(first.problems.join("\n"), /반복 1 의 내부 좌석이 모자란다\(적은 것 1/);
-  w.run("verdicts", "--dir", first.dir, "--iter", "1", "--seat", "backbone#1(plan)=APPROVE", "--seat", "backbone#2(critic)=APPROVE");
-  const again = w.run("verdicts", "--dir", first.dir, "--iter", "1", "--seat", "backbone-si#3(critic)=APPROVE").json;
+  w.run("verdicts", "--dir", first.dir, "--iter", "1", ...w.say(INNER[0], "APPROVE"), ...w.say(INNER[1], "APPROVE"));
+  const again = w.run("verdicts", "--dir", first.dir, "--iter", "1", ...w.say(INNER[2], "APPROVE")).json;
   assert.match(again.seatLines[0], /backbone-si#3\(critic\) ITERATE\(다시 적은 APPROVE 는 쓰지 않음\)\}$/);
   assert.equal(again.problems.length, 1);
   assert.match(again.problems[0], /다른 판정을 다시 적었다: ITERATE, APPROVE/);
-  const same = w.run("verdicts", "--dir", first.dir, "--iter", "1", "--seat", "backbone#1(plan)=APPROVE").json;
+  const same = w.run("verdicts", "--dir", first.dir, "--iter", "1", ...w.say(INNER[0], "APPROVE")).json;
   assert.match(same.seatLines[0], /\{backbone#1\(plan\) APPROVE, /, "the same value again is no conflict");
 });
 
 test("a lost seat, a changed lens, an iteration with no record and a run past its limit are named", () => {
   const all = (iter, names) => names.map((seat) => ({ iter, seat, verdict: "APPROVE" }));
-  const inner = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
+  const inner = INNER;
   const lost = reportLines({ max: 5, values: [...all(1, [...inner, "external:codex(critic)"]), ...all(2, inner)] });
   assert.match(lost.seatLines[1], /\} ← 없는 좌석: external:codex\(critic\)$/);
   assert.match(lost.problems.join(), /반복 2 에 앞 반복의 좌석이 없다: external:codex\(critic\)\..*좌석 상실/);
@@ -86,18 +94,29 @@ test("a lost seat, a changed lens, an iteration with no record and a run past it
 test("an unknown verdict or seat stops with seat-verdict and writes nothing, and a later --max does not move the limit", (t) => {
   const w = world(t);
   for (const seat of ["backbone#1(plan)=PASS", "backbone#1(plan)=approve", "backbone#1(plan)", "critic#1(plan)=APPROVE", "backbone#1=APPROVE", "external:grok(critic)=APPROVE", "backbone#1(a\nb)=APPROVE"]) {
-    const r = w.run("verdicts", "--iter", "1", "--seat", "backbone#2(critic)=APPROVE", "--seat", seat);
+    const r = w.run("verdicts", "--iter", "1", ...w.say(INNER[1], "APPROVE"), "--seat", seat);
     assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"], seat);
   }
-  for (const args of [[], ["--iter", "1"], ["--iter", "0", ...seats("APPROVE", "APPROVE", "APPROVE")], seats("APPROVE", "APPROVE", "APPROVE")]) {
+  for (const args of [[], ["--iter", "1"], ["--iter", "0", ...w.seats("APPROVE", "APPROVE", "APPROVE")], w.seats("APPROVE", "APPROVE", "APPROVE")]) {
     assert.equal(w.run("verdicts", ...args).json.stop, "seat-verdict", args.join(" "));
   }
   assert.deepEqual(w.folders(), [], "a refused first call makes no folder");
-  const v = w.run("verdicts", "--iter", "1", ...seats("APPROVE", "APPROVE", "APPROVE")).json.dir;
-  w.run("verdicts", "--dir", v, "--iter", "1", "--seat", "backbone#4(plan)=ITERATE", "--seat", "backbone#5(plan)=NO");
+  const v = w.run("verdicts", "--iter", "1", ...w.seats("APPROVE", "APPROVE", "APPROVE")).json.dir;
+  w.run("verdicts", "--dir", v, "--iter", "1", ...w.say("backbone#4(plan)", "ITERATE"), "--seat", "external:codex(critic)=NO");
   const r = w.run("verdicts", "--dir", v, "--max", "1").json;
   assert.doesNotMatch(r.seatLines[0], /backbone#4/, "a refused call wrote none of its seats");
   assert.equal(r.countLine, "반복: 1/5");
   assert.match(r.problems.join(), /--max 1 는 쓰지 않았다/);
   assert.equal(w.run("verdicts", "--dir", w.run("init").json.dir).json.stop, "not-a-run-folder");
+});
+
+test("an internal seat's verdict is never typed: --seat takes ERROR for one, and any verdict for an external seat", (t) => {
+  const w = world(t);
+  for (const verdict of ["APPROVE", "ITERATE", "REJECT"]) {
+    const r = w.run("verdicts", "--iter", "1", "--seat", `backbone#2(critic)=${verdict}`);
+    assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"], verdict);
+    assert.match(r.json.message, /내부 좌석의 판정은 손으로 적지 않는다\. --answer/);
+  }
+  const r = w.run("verdicts", "--iter", "1", "--seat", "backbone#2(critic)=ERROR", "--seat", "external:codex(critic)=ITERATE");
+  assert.match(r.json.seatLines[0], /backbone#2\(critic\) ERROR, external:codex\(critic\) ITERATE/);
 });

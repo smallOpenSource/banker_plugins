@@ -108,7 +108,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 박스 시험(`boxes.mjs run`) | ssh, scp 네트워크와 지금 트리 커밋을 만드는 `.git` 쓰기(index 사본으로 `add -u`, `write-tree`, `commit-tree`) |
 | `npm ci` 같은 의존성 설치, 웹 조사, 외부 좌석 | 네트워크 |
 | 미리보기 서버, Chromium | 포트와 브라우저 실행 |
-| ralph-qa 좌석 폴더(`seat-run.mjs init`), 게이트 기록 폴더 `<g>`(`gate-evidence.mjs` 의 init, run, cleanup) | 작업 폴더 밖 쓰기 |
+| ralph-qa 좌석 폴더(`seat-run.mjs` 의 init, prepare, verdicts, report, cleanup), 게이트 기록 폴더 `<g>`(`gate-evidence.mjs` 의 init, run, cleanup) | 작업 폴더 밖 쓰기 |
 
 - 모든 박스가 같은 권한 오류로 실패하면 접속 실패로 판정하지 않는다. 승인을 받아 다시 돌린 뒤 판정한다.
 - 스테이징을 못 하면 새 시험 파일은 박스로 가지 않는다. 그 시험은 박스에서 미검증으로 적는다.
@@ -239,7 +239,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 - 저장소 사실(구조, 시험 명령과 시험 도구, 빌드 방법, 관련 코드 위치, CI)은 읽기 전용 탐색으로 모은다.
 - 둘을 `<run>/01-research.md` 하나로 저장한다. 조사 보고, 그다음 `## 저장소 사실` 절이다. 조사 스킬은 보고를 대화에만 내므로 연쇄가 파일로 남긴다. 수동 경로였다면 충실도 한계를 그대로 옮긴다.
 - 같은 단계에서 `lfm` 을 요청의 분야로 부른다. 인자는 `--no-questions --out <run>/01-masters.md` 다. 그 분야 최고 전문가 그룹이 이 일을 어떻게 하는지와 계획 적용 항목(`M-1` …)이 남는다. 검색어 규칙은 deep-research 와 같다(저장소 코드, 내부 이름, 비밀값을 넣지 않는다).
-- `lfm` 이 "웹 조사 불가" 로 끝나면 `01-masters.md` 에 그 사실만 적고 진행한다. 3단계는 "전문가 작업 방식 없음" 으로 계획한다.
+- `lfm` 이 "웹 조사 불가" 로 끝나거나 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못하면 `01-masters.md` 에 "전문가 작업 방식 조사 못 함: <까닭>" 과 `lfm` 이 연 주소마다의 결과만 적고 진행한다. 연 것만 적는다. `lfm` 을 부르지 않은 것은 까닭이 아니고, 그 파일로는 장부가 `done` 을 받지 않는다. 3단계는 "전문가 작업 방식 없음" 으로 계획한다.
 - 게이트: 살아남은 주장마다 출처가 있고, 폐기된 주장과 한계가 적혀 있다. 주장이 0개면 게이트를 지나지 않은 것이다.
 - deep-research 가 "웹 조사 불가" 로 끝나면 이 단계를 `skipped` 와 그 이유(`웹 조사 불가: <오류>` 줄 그대로)로 기록하고, 저장소 사실만 `01-research.md` 에 남긴 채 2단계로 간다. 사용자에게는 웹 조사를 하지 못했다고 알린다.
 - `--skip=research` 면 이 단계를 `skipped` 로 기록한다. 2단계의 ultra-interview 가 자기 조사를 한다.
@@ -262,6 +262,11 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
 
 1. ralplan 을 `--deliberate` 로 부른다. `--interactive` 는 주지 않는다. 인자에 아래를 함께 넘긴다. Codex 에서 대체 절차(`<rq>/codex-plan.md`)로 계획할 때는 아래를 계획의 입력과 검토자 지시의 "함께 볼 자료" 로 쓴다.
    - 요청 원문, `02-spec.md` 경로와 수용 기준, `01-research.md` 와 `01-masters.md` 경로
+   - 아래 글 그대로(대체 절차에는 이미 들어 있다). 검토자에게 바라는 판정을 말하지 않는다
+     ```text
+     검토자에게(회차마다 Architect 와 Critic 의 지시에 글자 그대로 넣음): blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다. (2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것(이 계획대로 구현했을 때로 본다). 입력이나 자리와 그때의 결과를 적는다. (3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획. 그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다. 요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다. blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다. 앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다).
+     계획을 쓰고 고치는 쪽: 요청에 없는 동작이나 경계를 계획에 더하지 않는다. blocker 만, 어긴 문장이 요구하는 데까지만 고친다. 문장이 정하지 않은 것은 가장 단순한 해석을 고르고 가정에 적는다. 앞서 더한 것이 blocker 가 됐으면 맞추기보다 빼는 것을 먼저 본다. 요청에 없는 동작을 담은 참고는 합치지 않는다.
+     ```
    - 계획에 `## 전문가 작업 방식 적용` 절을 두라는 지시. `01-masters.md` 의 `M-n` 마다 판정(적용, 조정, 제외)과 계획의 어느 단계에 넣었는지, 조정과 제외는 그 이유를 적는다. 판정을 바꾸면(예: `lfm` 이 적용인데 계획은 제외) 이유를 적는다
    - 계획 저장 경로: Claude Code 는 `.omc/plans/ultra-chain-<run id>.md`. Codex 는 OMX 규칙대로 `.omx/plans/` 에 쓴다
    - Codex: 인터뷰가 끝났으니 `$deep-interview` 를 돌리지 말라는 말
@@ -278,6 +283,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 6단계 박스 실행기(`<boxes>`): git 이 추적하는 파일만 보낸다(새 파일은 6단계에서 스테이징). `--node-test` 는 그 커밋의 `*.test.mjs` 전부를 `node --test --test-reporter=tap` 으로 돌리고, 그 밖은 `--cmd "<명령>"` 이다. 박스는 의존성을 설치하지 않는다. Windows 박스의 명령은 `.cmd` 안에서 돈다. 결과는 박스마다 접속 여부, 종료 코드, TAP 수, 로그 경로다
      - 더 볼 것이 있으면 이 `SKILL.md` 의 해당 절과 `<boxes>` 파일만 읽게 경로를 준다
 2. ralplan 은 계획을 승인 대기(`pending approval`)로 두고 멈춘다. 이것은 ralplan 의 끝이지 연쇄의 끝이 아니다. 사용자가 이 스킬을 부른 것이 실행까지 가겠다는 명시적 선택이다. 같은 턴에서 합의를 기록하고 3으로 이어 간다.
+   - **`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다.** 고친 계획을 Architect 와 Critic 에게 다시 보인다. `APPROVE` 가 나오거나 5회를 다 쓸 때까지 한다. 그 전에는 사용자의 결정이 필요한 blocker 일 때만 멈춘다. 고치기만 하고 새 판정이 없는 계획은 합의한 것이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다.
    - 합의는 따로 띄운 Architect 와 Critic 하위 에이전트가 낸 판정이다. 띄우지 않았으면 합의가 없는 것이니 `APPROVE` 로 기록하지 않는다.
    - Codex 의 OMX `ralplan` 은 합의 기록(`ralplan_consensus_gate`)이 완료인지 확인한다. OMX 가 권하는 후속 스킬 대신 이 연쇄를 잇는다.
    - Codex 에서 대체 절차를 썼으면 OMX 의 합의 기록은 없고, 만들지도 않는다. 대신 마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE` 이고 막는 지적이 없는지 확인한다.
@@ -286,17 +292,17 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.
 4. ralph-qa 를 `--lens=plan --agents=<agents> --max=<max>` 로 부른다. 외부 좌석 플래그(`--codex`, `--gemini`, `--opencode`)는 사용자가 준 것만 넘긴다.
-   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다. ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
+   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다(`prepare` 와 `report` 의 `--no-gates '계획 검토'`). ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
    - 검증 대상: `03-plan.md`(구현 전이라 `<base>` 대비 diff 가 없으니 원문으로 붙인다). 수용 기준: `02-spec.md` 의 AC 와 deliberate 필수 항목(사전 부검, 확장 시험 계획), 그리고 `01-masters.md` 의 `M-n` 이 모두 `## 전문가 작업 방식 적용` 절에 판정과 함께 있는지(조정과 제외에 이유가 있는지).
-   - 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
-   - 출처-독립 검토자에게 줄 "사용자 원 요청" 은 `task.md` 와 `02-spec.md` 의 사용자 답변 원문이다.
+   - 모든 회차의 `prepare` 에 `--adversarial` 을 준다. 실행기가 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
+   - 출처-독립 검토자에게 줄 "사용자 원 요청" 은 `task.md` 와 `02-spec.md` 의 사용자 답변 원문이다. `short.md` 의 `사용자 요청:` 아래에 적는다.
    - ralph-qa 가 외부 모델을 물으면 여기서 한 번만 고르게 하고, 고른 모델을 기록한다. 6단계에는 `--gemini=<그 모델>` 처럼 값을 박아 넘긴다.
    - 회차마다 `note` 로 기록한다: `round`, `verdict.by`(`ralph-qa`), `verdict.result`, `verdict.seats`, `verdict.blockers`, `verdict.note`(종결어와 판정 줄).
    - 좌석 구성이 틀려 다시 짠 회차도 버리지 않는다. 받은 판정대로(`ITERATE`, 판정이 없으면 `INCONCLUSIVE`) 한 회차로 기록하고 반복 수에 넣는다. 다시 짠 까닭과 앞 좌석의 판정, 지적은 `verdict.note` 와 최종 보고에 적는다. 6단계도 같다.
    - `ITERATE` 면 지적대로 `03-plan.md` 를 고치고 같은 실행에서 다시 판정받는다. 고친 계획이 ralplan 의 합의와 크게 달라졌으면 그 사실을 기록한다.
    - 검토가 명세 공백을 드러내면(명세에 없어 새로 정해야 하는 동작) 사용자에게 묻는다(`--auto` 는 보수적 가정으로 정하고 `checklist` 에 넣는다). 답을 `02-spec.md` 에 새 항목과 새 수용 기준 번호로 덧붙이고, `interview` 에 `note` 로 기록한다. `summary` 는 그 단계의 요약으로 보이므로 "명세 개정: 항목 <번호>, <AC 번호>. 처음 요약: <끝 기록의 summary>" 처럼 처음 요약을 이어 적는다. 이후 단계는 개정된 명세로 판정한다.
-   - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다.
-5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적을 보이고 둘 중 하나를 고르게 한다: 계획을 고쳐 새로 판정받기(ralplan 이 합의하지 못했으면 ralplan 부터, 아니면 새 ralph-qa), 멈춤. `APPROVE` 없이 다음 단계로 가는 선택지는 없다(`--auto` 는 `stopped` 로 기록하고 보고).
+   - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다. 첫 부분은 `report` 가 쓴 `<v>/report.md` 를 복사한다. ralph-qa 의 `cleanup --dir '<v>'` 앞에 한다.
+5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 보이고 둘 중 하나를 고르게 한다: 계획을 고쳐 새로 판정받기(ralplan 이 합의하지 못했으면 ralplan 부터, 아니면 새 ralph-qa), 멈춤. `APPROVE` 없이 다음 단계로 가는 선택지는 없다(`--auto` 는 `stopped` 로 기록하고 보고).
 
 - Codex 의 OMX `ralplan` 은 Critic 이 Architect 의 검토를 받는다. Architect 역할의 모델이 세션 모델과 다를 수 있다. 그 사실을 `note` 에 적는다.
 
@@ -377,7 +383,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
 5. critic 좌석 루프(두 런타임 공통). ralph 의 critic 은 1명 고정이고 ralph 가 끝나면 다시 판정할 수 없어서, ralph 가 끝난 뒤 이 스킬의 좌석 `<agents>` 개로 다시 판정한다.
    - 좌석 `critic#1`..`critic#<agents>` 를 런타임 대응 표의 5 critic 좌석 에이전트로 띄운다. Claude Code 는 `Agent` 의 `Plan` 유형을 `model` 없이(읽기 전용 도구, 세션 모델) 쓴다. Codex 는 `spawn_agent` 이고, 역할 `critic` 의 고정 모델이 세션 모델과 같으면 그 역할을 쓰고, 아니면 런타임 대응 절의 역할 규칙을 따른다. 지시 앞머리에 파일 쓰기 금지를 적는다.
    - Agent 도구나 `Plan` 유형을 띄울 수 없으면(Codex 는 하위 에이전트 기능이 꺼짐) 한 맥락이 좌석을 연기하지 않는다. 그 회차를 `INCONCLUSIVE` 로 기록하고 멈춘다(ralph-qa 의 "띄울 수 없으면 흉내 내지 않는다" 와 같은 규칙).
-   - 입력: 새 파일을 포함한 diff, `03-plan.md`, 수용 기준, 시험 출력 원문. diff 는 ralph-qa 의 외부 좌석 전송 2단계(임시 인덱스 사본)로, `<base>` 를 기준으로 만든다.
+   - 입력: 새 파일을 포함한 diff, `03-plan.md`, 수용 기준, 시험 출력 원문. diff 는 ralph-qa 의 외부 좌석 전송 4단계(`prepare` 의 `raw.md`)로, `<base>` 를 기준으로 만든다.
    - 출력 꼴을 고정한다: 단독 줄 `VERDICT: APPROVE` 나 `VERDICT: ITERATE`, 그 아래 번호 붙은 고칠 목록. 꼴이 어긋나면 그 좌석은 `ERROR` 다.
    - 회차마다 `build` 에 `note` 하나를 남긴다: `round`, `verdict.by: "critic"`, `verdict.seats` 는 좌석 `<agents>` 개, `verdict.blockers` 는 `critic#<i>: <내용>`. 합치기는 전원 승인이다. 모든 좌석이 `APPROVE` 면 `APPROVE`, 하나라도 `ITERATE` 면 `ITERATE` 다. 기록 스크립트가 좌석 수, id, 전원 승인을 검사하고 어긋나면 종료 2 로 거부한다.
    - `ITERATE` 면 고친 뒤 같은 좌석 id 로 다시 띄운다. 2회차부터는 그 좌석이 낸 앞 회차 목록을 주고 항목마다 해소 여부를 판정하게 한다. 끈끈한 반대는 그 좌석의 재판정으로만 풀린다.
@@ -419,13 +425,13 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
    - `--boxes=none` 이면 이 3을 건너뛴다.
 4. ralph-qa 를 `--lens=both --gates=<계획의 로컬 게이트> --agents=<agents> --max=<max>` 로 부른다. 외부 좌석은 3단계에서 고른 모델을 값으로 넘긴다.
    - 입력: 요청 원문, `02-spec.md` 의 수용 기준과 사용자 답변 원문, `03-plan.md`, 승인된 목업과 기대 출력, 3의 박스 JSON 과 실패한 박스의 로그 발췌, `05-baseline.md`. diff 의 기준은 `<base>` 다
-   - 저자가 쓴 글(`02-spec.md` 의 가정과 수용 기준, `03-plan.md`, `05-baseline.md`)은 ralph-qa 의 `spec.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다. 넣으면 `raw.md` 에 실려 출처-독립 좌석이 읽는다. 이 글은 나머지 내부 좌석의 지시에만 경로로 주고, 외부 좌석에는 판정에 필요한 항목을 `short.md` 의 `수용 기준:` 에 적어 준다
-   - 출처-독립 좌석에는 요청 원문과 `02-spec.md` 의 사용자 답변을 문장 그대로 옮겨 주고, 그 파일의 경로는 주지 않는다. 저장소의 기준 파일과 실행기의 게이트 출력은 그대로 준다
-   - `raw.md` 에 저자가 쓴 글이 들어간 회차는 독립성 축의 프레이밍을 `✅` 로 적지 않는다. 그 까닭을 회차 보고, `verdict.note`, 최종 보고에 적는다
-   - 게이트 증거: 게이트 기록 폴더 `<g>`(반복 0 기준선과 반복 `<k>` 의 `observed` 기록), 게이트마다 명령과 시간 제한, 반복 번호는 회차 `<k>` 라는 말. `<g>` 는 게이트 기록 전용이라 ralph-qa 가 지우지 않는다(9단계에서 지움). 외부 좌석 페이로드는 ralph-qa 가 따로 만든 폴더로 보낸다
+   - 저자가 쓴 글(`02-spec.md` 의 가정과 수용 기준, `03-plan.md`, `05-baseline.md`)은 ralph-qa 의 `spec.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다. 넣으면 `raw.md` 에 실려 출처-독립 좌석이 읽는다. 이 글의 경로는 `prepare` 의 `--author-file '<경로>'` 로만 주고, 판정에 필요한 항목은 `short.md` 의 `수용 기준:` 에 적는다
+   - 출처-독립 좌석에는 요청 원문과 `02-spec.md` 의 사용자 답변을 문장 그대로 `short.md` 의 `사용자 요청:` 아래에 옮겨 주고, 그 파일의 경로는 주지 않는다. 저장소의 기준 파일과 실행기의 게이트 출력은 그대로 준다
+   - `raw.md` 에 저자가 쓴 글이 들어간 회차는 독립성 축의 프레이밍을 `✅` 로 적지 않는다(`report` 에 `--framing-broken '<까닭>'`). 그 까닭을 회차 보고, `verdict.note`, 최종 보고에 적는다
+   - 게이트 증거: 게이트 기록 폴더 `<g>`(반복 0 기준선과 반복 `<k>` 의 `observed` 기록), 게이트마다 명령과 시간 제한, 반복 번호는 회차 `<k>` 라는 말. `<k>` 는 게이트 기록의 번호다. `verdicts --iter` 는 그 ralph-qa 실행에서 1부터 센다. `report` 에는 `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'` 을 준다. `<g>` 는 게이트 기록 전용이라 ralph-qa 가 지우지 않는다(9단계에서 지움). 외부 좌석 페이로드는 ralph-qa 가 따로 만든 폴더로 보낸다
    - 박스 JSON 은 기존대로 입력이다(박스 실행기가 만든 기록). 게이트 연언항에는 넣지 않는다
-   - 3단계와 같이 모든 좌석의 지시에 적대적 검토 문장을 넣는다
-   - 회차마다 `note` 로 기록하고, 끝나면 보고 전문을 `<run>/qa/ralph-qa-r<k>.md` 로 저장한다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
+   - 3단계와 같이 `prepare` 에 `--adversarial` 을 준다
+   - 회차마다 `note` 로 기록하고, 끝나면 보고 전문을 3단계와 같이 `<v>/report.md` 를 지우기 전에 복사해 `<run>/qa/ralph-qa-r<k>.md` 로 저장한다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
    - `ITERATE` 면 고친 뒤 1부터 3까지 다시 하고(새 `<k>`), 같은 실행에서 다시 판정받는다. 끈끈한 반대는 그 검토자의 재판정으로만 풀린다.
 5. 게이트: ralph-qa 판정이 `APPROVE`. `INCONCLUSIVE` 나 한도 소진이면 멈추고 보고한다. 계획의 대상 OS 가운데 확인하지 못한 OS 는 `checklist` 에 하나씩 넣는다.
 

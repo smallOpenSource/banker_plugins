@@ -72,9 +72,10 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ### macOS (Apple Silicon / Intel)
 ```bash
-brew install node
+brew install --dry-run node 2>&1 | grep -A 99 'would build from source' || brew install node
 node -v
 ```
+`would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 아무것도 깔지 않은 것이다. llvm, rust 까지 소스로 빌드하게 되므로 brew 로 깔지 않고 `setup-node` 로 위임한다.
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew` 가 자동 흡수 — 스크립트는 두 아키텍처에 동일 적용.
 
 ### Linux — Ubuntu / Debian
@@ -126,9 +127,10 @@ hyperframes 렌더러(headless Chrome 캡처 + ffmpeg 인코딩)가 요구하는
 
 ### macOS
 ```bash
-brew install ffmpeg
+brew install --dry-run ffmpeg 2>&1 | grep -A 99 'would build from source' || brew install ffmpeg
 ffmpeg -version | head -1
 ```
+`would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 아무것도 깔지 않은 것이다. brew 로 빌드하지 않고 아래 폴백(`ffmpeg-static`)을 쓴다.
 
 ### Linux — Ubuntu / Debian
 ```bash

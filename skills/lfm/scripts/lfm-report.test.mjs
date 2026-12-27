@@ -20,6 +20,13 @@ const GOOD = `# 전문가 작업 방식: DB 이관
 - 적용 대상 전제: 5명, 사내(가정)
 - 조사 시각: 2026-12-27
 
+## 분야의 중심 방법
+| 방법 | 찾은 관행 |
+|---|---|
+| 리허설 | 복제본에서 먼저 시험 |
+| 나눠 옮기기 | 네 단계 이관 |
+| 되돌리기 | 자료 못 찾음(GitHub, GitLab 의 이관 문서) |
+
 ## 고른 그룹
 | 그룹 | 선정 근거 | 출처 URL |
 |---|---|---|
@@ -70,6 +77,7 @@ function inDir(fn) {
 }
 const swap = (a, b) => { assert.ok(GOOD.includes(a), a); return GOOD.replace(a, () => b); };
 const problems = (a, b) => review(swap(a, b)).problems.join("\n");
+const sent = (out) => out.slice(out.indexOf("[보낼 글]\n") + "[보낼 글]\n".length);
 
 test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그대로 두고, 되풀이해도 같음", () => inDir((file) => {
   writeFileSync(file, GOOD);
@@ -87,9 +95,62 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
 
 test("답에 전제, 그룹, 판정 건수, 적용 항목 표 전체, 한계가 들어감. --full 은 파일 전체", () => inDir((file) => {
   writeFileSync(file, GOOD);
+  const out = sent(run("check", file).stdout);
+  for (const s of ["전체는 " + file, "- 적용 대상 전제: 5명, 사내(가정)", "GitHub https://a.example/gh, GitLab", "- 판정: 적용 1, 조정 1, 제외 0", "- 자료 못 찾은 방법: 되돌리기(GitHub, GitLab 의 이관 문서)", "GitHub(작업 순서, 역할과 결정, 품질 기준, 도구와 형식, 실패와 대응)", "| M-1 | ", "| M-2 | ", "- 웹 검색: 됨", "다른 글"]) assert.ok(out.includes(s), s);
+  assert.equal(sent(run("check", file, "--full").stdout).trim(), readFileSync(file, "utf8").trim());
+}));
+
+test("보낼 글 앞에서 관행과 구절을 나란히 보이고, 파일은 이 스크립트가 고쳤다고 알림", () => inDir((file) => {
+  writeFileSync(file, GOOD);
   const out = run("check", file).stdout;
-  for (const s of ["전체는 " + file, "- 적용 대상 전제: 5명, 사내(가정)", "GitHub https://a.example/gh, GitLab", "- 판정: 적용 1, 조정 1, 제외 0", "GitHub(작업 순서, 역할과 결정, 품질 기준, 도구와 형식, 실패와 대응)", "| M-1 | ", "| M-2 | ", "- 웹 검색: 됨", "다른 글"]) assert.ok(out.includes(s), s);
-  assert.equal(run("check", file, "--full").stdout.trim(), readFileSync(file, "utf8").trim());
+  const before = out.slice(0, out.indexOf("[보낼 글]"));
+  for (const s of ['- 네 단계 이관 <- Stripe: "four steps"', '- 지연 급증 <- Stripe: "lag spiked"', "사용자가 고친 것이 아님: " + file]) assert.ok(before.includes(s), s);
+  assert.doesNotMatch(sent(out), /사용자가 고친 것이 아님|<- Stripe/);
+}));
+
+test("적은 검색어와 연 검색 주소가 다르거나, 검색 한 번을 여러 관행에 쓰면 걸림", () => {
+  const cell = "찾지 못함(gh-ost replica test incident)";
+  const url = "https://html.duckduckgo.com/html/?q=zero+downtime+official+docs";
+  assert.match(problems(cell, `찾지 못함(검색어: replica test failure; 연 주소: ${url} - 결과 없음)`), /공통 관행 1번째 줄: 적은 검색어가 연 검색 주소의 검색어\("zero downtime official docs"\)와 다름/);
+  assert.match(problems(cell, `찾지 못함(replica test failure, ${url})`), /다름/);
+  for (const ok of [`검색어: "Zero downtime" official docs; 연 주소: ${url}`, `연 주소: ${url} - 결과 10건을 봄`, `${url} 검색어: zero downtime official docs`,
+    "검색어: 주소 이관 실패; 연 주소: https://search.example/?query=%EC%A3%BC%EC%86%8C+%EC%9D%B4%EA%B4%80+%EC%8B%A4%ED%8C%A8", "검색어: replica incident; 연 주소: https://a.example/doc?page=2"]) assert.equal(problems(cell, `찾지 못함(${ok})`), "", ok);
+
+  const other = ["GitHub", "GitLab"].map((g) => `| 지연을 보며 조절 | 검토와 검증 | ${g} | https://a.example/${g} | "throttle" | 찾지 못함(${url}) |\n`).join("");
+  const both = (counter) => review(GOOD.replace(cell, counter).replace("\n## 그룹 고유 관행", () => `${other}\n## 그룹 고유 관행`)).problems.join("\n");
+  assert.equal(both(cell), "", "같은 관행의 두 줄은 검색 한 번을 함께 씀");
+  assert.match(both(`찾지 못함(${url})`), /검색 한 번\("zero downtime official docs"\)을 관행 2개의 반대 근거로 씀/);
+});
+
+test("항목에 적은 공통 그룹이 공통 관행 표에 함께 없으면 걸림", () => {
+  const row = "| M-1 | 복제본에서 먼저 시험 |";
+  const said = (s) => problems(row, `| M-1 | 복제본에서 먼저 시험 (${s}) |`);
+  for (const bad of ["GitHub, Stripe 공통", "github와 stripe 공통", "GitHub, GitLab, Stripe 공통"]) assert.match(said(bad), /계획 적용 항목 1번째 줄: "\([^"]+공통\)" 인데/, bad);
+  for (const ok of ["GitHub, GitLab 공통", "GitLab·GitHub 공통", "공통", "세 곳 공통", "GitHub, Stripe"]) assert.equal(said(ok), "", ok);
+});
+
+test("중심 방법: 빈 칸과 표에 없는 이름은 걸리고, 못 찾음에 본 곳을 적으면 지남", () => {
+  const cell = "| 나눠 옮기기 | 네 단계 이관 |";
+  for (const bad of ["", "자료 못 찾음", "자료 못 찾음()", "단계를 나눔"]) assert.match(problems(cell, `| 나눠 옮기기 | ${bad} |`), /분야의 중심 방법 2번째 줄: "찾은 관행" 칸이/, bad);
+  for (const ok of ["자료 못 찾음(https://a.example/gh)", "지연 급증", "네 단계 이관, 복제본에서 먼저 시험"]) assert.equal(problems(cell, `| 나눠 옮기기 | ${ok} |`), "", ok);
+  assert.match(review(GOOD.replace(/^\| (?:리허설|나눠 옮기기|되돌리기) .*\n/gm, "")).problems.join("\n"), /분야의 중심 방법: 줄이 없음/);
+  assert.match(review(GOOD.replace(/## 분야의 중심 방법[^]*?(?=## 고른)/, "")).problems.join("\n"), /절이 없음: 분야의 중심 방법/);
+});
+
+test("new 에 적은 중심 방법이 결과에서 빠지면 check 가 알림", () => inDir((file) => {
+  assert.equal(run("new").status, 2, "방법 없이는 만들지 않음");
+  const dir = run("new", "리허설", "되돌리기", "이중 쓰기").stdout.trim();
+  try {
+    writeFileSync(file, GOOD);
+    assert.equal(run("check", file).status, 0);
+    for (const f of [[file, dir], [join(dir, "lfm.md"), "--full"]]) {
+      writeFileSync(f[0], GOOD);
+      const r = run("check", ...f);
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기/);
+      assert.equal(readFileSync(f[0], "utf8"), GOOD, "고칠 것이 있으면 파일을 고치지 않음");
+    }
+  } finally { run("clean", dir); }
 }));
 
 test("관점별 자료 절이 없으면 고른 그룹 다음에 넣고, CRLF 파일의 줄 끝을 지킴", () => {
@@ -147,7 +208,7 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
   const sub = join(work, "작업");
   mkdirSync(sub);
   writeFileSync(join(sub, "README.md"), "x");
-  const made = runIn(sub, "new").stdout.trim();
+  const made = runIn(sub, "new", "리허설").stdout.trim();
   mkdirSync(join(made, "pdf"));
   writeFileSync(join(made, "pdf", "쪽.html"), "x");
   writeFileSync(join(sub, "lfm.md"), "x");
@@ -156,7 +217,7 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
   assert.ok(!existsSync(made));
   assert.equal(runIn(sub, "clean", made, "lfm.md").status, 0, "두 번 돌려도 됨");
 
-  const again = runIn(sub, "new").stdout.trim();
+  const again = runIn(sub, "new", "리허설").stdout.trim();
   writeFileSync(join(sub, "lfm-src-0.txt"), "x");
   mkdirSync(join(sub, "out"));
   writeFileSync(join(sub, "out", "m.md"), "x");

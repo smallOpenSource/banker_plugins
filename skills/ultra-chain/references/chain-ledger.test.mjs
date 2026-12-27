@@ -653,7 +653,7 @@ const judged = (by, result = "APPROVE") => ({ verdict: { by, result, ...(by === 
 function runUpTo(last) {
   const { dir } = initRun({ base: "runs", cwd: fresh("gated"), rand: "9999" });
   const steps = {
-    preflight: () => put(dir, "task.md"), research: () => put(dir, "01-research.md"), interview: () => put(dir, "02-spec.md"),
+    preflight: () => put(dir, "task.md"), research: () => { put(dir, "01-research.md"); writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 나눠 배포 | 적용 | 2단계 |\n"); }, interview: () => put(dir, "02-spec.md"),
     plan: () => { put(dir, "03-plan.md"); put(dir, "03-ralph-qa.md"); say(dir, "plan", "note", judged("banker-plan")); say(dir, "plan", "note", judged("ralph-qa")); },
     mock: () => put(dir, "mock/index.html"),
     build: () => { put(dir, "05-baseline.md"); say(dir, "build", "note", judged("ralph-reviewer")); say(dir, "build", "note", judged("critic")); },
@@ -684,6 +684,25 @@ test("a start hands back the rule that the next stage's files wait for its own s
   assert.ok(!("order" in recorded("interview", "note")), "only a start carries it");
   assert.equal(orderLine({ stage: "share", status: "started" }), null, "no stage comes after the last one");
   assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes('"order"'));
+});
+
+test("the research stage ends only with lfm's rows, a closed web, or the places lfm really opened", () => {
+  const dir = runUpTo("preflight");
+  const masters = (text) => writeFileSync(join(dir, "01-masters.md"), text);
+  const end = () => say(dir, "research", "done");
+  say(dir, "research", "started");
+  put(dir, "01-research.md");
+  assert.throws(end, /없는 것: 01-masters\.md$/);
+  const opened = (n) => Array.from({ length: n }, (_, i) => `- https://g${i}.example/how, 403`).join("\n");
+  for (const text of ["전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n", "lfm 생략\n", `전문가 작업 방식 조사 못 함: 모두 403\n${opened(2)}\n${opened(2)}\n`]) {
+    masters(text);
+    assert.throws(end, /lfm 을 부르지 않았으면 지금 부름/);
+  }
+  for (const text of [`전문가 작업 방식 조사 못 함: 모두 403\n${opened(3)}\n`, "전문가 작업 방식 조사 못 함: 웹 조사 불가: getaddrinfo ENOTFOUND\n", "| M-1 | 작게 나눠 배포 | 적용 | 2단계 |\n"]) {
+    masters(text);
+    end();
+    say(dir, "research", "started");
+  }
 });
 
 test("init hands back one to-do line per stage with what it calls and leaves", () => {

@@ -25,8 +25,8 @@ NOT to use" is for choosing before the invocation.
 1. First action: the §0 check for this runtime (`omc ralph verify --help` on
    Claude Code, `omx --version` on Codex).
 2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
-   `ralph`). The plan is approved only by a Critic `APPROVE` on the plan as it
-   now stands. After `ITERATE` or `REJECT`, revise the plan and send it to the
+   `ralph`). The plan is approved only when the Critic's last verdict is
+   `APPROVE`. After `ITERATE` or `REJECT`, revise the plan and send it to the
    Architect and then the Critic again.
 3. After approval, record the baseline with `gate-evidence.mjs` ("Before Stage
    2"). A test command you ran by hand is not the baseline.
@@ -183,7 +183,14 @@ Everything before the flags / after them that isn't a recognized flag is the
 
 Invoke `Skill(oh-my-claudecode:ralplan)` with args `--deliberate <task description>`
 (omit `--deliberate` if `--short` was passed). Do **not** pass `--interactive` —
-all-in-one supplies its own checkpoint via `--checkpoint`.
+all-in-one supplies its own checkpoint via `--checkpoint`. After the task, put
+this text in the args as it is (OMX's `$ralplan` too; `codex-plan.md` has it).
+Never tell a reviewer which verdict you want:
+
+```text
+검토자에게(회차마다 Architect 와 Critic 의 지시에 글자 그대로 넣음): blocker 는 다음 셋이다. (1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다. (2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것(이 계획대로 구현했을 때로 본다). 입력이나 자리와 그때의 결과를 적는다. (3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획. 그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다. 요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다. blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다. 앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다).
+계획을 쓰고 고치는 쪽: 요청에 없는 동작이나 경계를 계획에 더하지 않는다. blocker 만, 어긴 문장이 요구하는 데까지만 고친다. 문장이 정하지 않은 것은 가장 단순한 해석을 고르고 가정에 적는다. 앞서 더한 것이 blocker 가 됐으면 맞추기보다 빼는 것을 먼저 본다. 요청에 없는 동작을 담은 참고는 합치지 않는다.
+```
 
 ralplan runs the Planner → Architect → Critic consensus loop and, on Critic
 approval, writes the final plan to `.omc/plans/` and marks it `pending approval`,
@@ -197,7 +204,16 @@ then **stops**.
 
 - **`ITERATE` or `REJECT` is not the end of planning.** Revise the plan, then get
   a new Architect review and a new Critic verdict on the revised text. A plan
-  you corrected after the last verdict, with no verdict since, is unapproved.
+  only revised after `ITERATE` or `REJECT` with no new verdict is unapproved,
+  however small the points left. Do not lower a reviewer's blocker to a note
+  yourself. Go on until `APPROVE` or until all 5 rounds are used; stop earlier
+  only when a blocker needs the user's decision.
+- **What keeps an `APPROVE`.** `ralplan` may merge into the plan the suggestions
+  that came with the `APPROVE`: that is still the approved plan, and needs no new
+  review (`codex-plan.md` merges none and leaves its approved plan as it is). If
+  the scope or approach changes after the `APPROVE` in any other way (your own
+  change, or one asked for at `--checkpoint`), the plan is unapproved until a new
+  Critic `APPROVE`.
 - **If `--checkpoint`:** before proceeding, use `AskUserQuestion` (Codex
   `request_user_input`; with no such tool, numbered choices in plain text, then
   wait for the answer) to present the plan and offer *Approve & implement /
@@ -213,7 +229,9 @@ then **stops**.
 - **If consensus is NOT reached** (ralplan, or the Codex plan procedure in its
   place, hits its 5-iteration cap with no
   `APPROVE`): do not auto-proceed. Surface the best plan and ask the user how to
-  proceed. Never build on an unapproved plan.
+  proceed. Never build on an unapproved plan. Say how many rounds really ran (a
+  round is an Architect and a Critic answer on the same plan text), not the cap;
+  a run that ends here is `STOPPED(no consensus, <n> review rounds)`.
 
 ### Before Stage 2 — record what already fails
 
@@ -263,8 +281,9 @@ Code, and Codex on the npm and the plugin route).
 
 ### Stage 2 — Implement: `/ralph`
 
-Precondition: the Critic's last verdict is `APPROVE` on the current plan (with
-`--checkpoint`, the user approved it too), and `<g>/evidence.md` holds the
+Precondition: the plan is approved (Stage 1): the Critic's last verdict is
+`APPROVE`, and nothing but its merged suggestions changed the scope or approach
+since. With `--checkpoint`, the user approved it too. `<g>/evidence.md` holds the
 iteration-0 records and the `stage-1` note (no `<g>` when the target is not a git
 repo). Do whichever is missing first.
 
@@ -349,16 +368,16 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 - **Author text stays away from the source-independent seat:** the Stage 1 files
   (plan, prd, test-spec) and the acceptance criteria written there never go into
   ralph-qa's `spec.md`, not as a `file`, `review`, `gate` or `new` line: that
-  puts them in `raw.md`, which this seat reads. Give their paths only in the
-  other internal seats' instructions, and give external seats the criteria under
-  `수용 기준:` in `short.md`. The source-independent seat gets the user's request
-  word for word, `raw.md`, `unsent.md`, the repository's own reference files and
-  the gate output. A new plan file is listed in `unsent.md`: tell this seat not
-  to open anything under `.omc/plans/` or `.omx/plans/`.
+  puts them in `raw.md`, which this seat reads. Give their paths with ralph-qa's
+  `prepare --author-file '<path>'` (never put in this seat's instructions), and
+  the criteria under `수용 기준:` in `short.md`. The source-independent seat gets
+  the user's request word for word, `raw.md`, `unsent.md`, the repository's own
+  reference files and the gate output. A new plan file is listed in `unsent.md`: the instruction file
+  `prepare` writes already tells this seat not to open `.omc` or `.omx`.
 - **If author text reached that seat anyway** (a tracked or staged plan file is
   in the diff by itself, or the seat opened one): do not mark 프레이밍 `✅` on
-  ralph-qa's `독립성 축` line, and give the reason in its report and in the final
-  report.
+  ralph-qa's `독립성 축` line (give its `report` `--framing-broken '<reason>'`),
+  and give the reason in the final report.
 - **Gate evidence:** the gate folder `<g>` with its iteration-0 baseline (ralph-qa
   uses it, runs no iteration 0 of its own and does not remove it), and
   for each goal the one command and timeout the baseline ran. Add the
@@ -384,10 +403,10 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
 cycle of its own. When it has its end word, write its report in its own form
-(step 5 of its `기본 실행 순서`) while `<g>` still exists. Its `정리(관측)` line says
-`게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Read
-`<g>/evidence.md` now, before the cleanup: it must hold, in `seq` order, the
-iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
+(step 5 of its `기본 실행 순서`) while `<g>` still exists: its `report` command
+takes `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'`, since
+`<g>` is not removed yet. Read `<g>/evidence.md` now, before the cleanup: it must
+hold, in `seq` order, the iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
 (iteration 1 or later); `scenarios` has no iteration 0, and a `<g>` made anew
 after the old one was gone holds only ralph-qa's. If something is missing, do not
 write it now: when that stage or step did not run, end with

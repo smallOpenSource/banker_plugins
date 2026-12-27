@@ -301,7 +301,8 @@ async function show(runDir, { stdout, open }) {
   const manifest = readJson(manifestFile);
   if (hashPath(file) !== manifest.draftSha256) throw new PfError('제시본이 만든 뒤 바뀜. draft build 를 다시 실행');
   const reason = await open(file);
-  writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason } });
+  // the first time counts: an answer that came after it stays one when the same page is opened again
+  writeJson(manifestFile, { ...manifest, opened: { method: reason ? 'path-only' : 'browser', ok: !reason, at: manifest.opened.at ?? new Date().toISOString() } });
   stdout.write(`제시본: ${file}\n${reason ? `브라우저로 열지 못함(${reason}). 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것\n${unseenWords(file)}` : '기본 브라우저로 열었음'}\n`);
   return 0;
 }

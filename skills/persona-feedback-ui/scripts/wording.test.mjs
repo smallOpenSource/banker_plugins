@@ -59,8 +59,9 @@ test('extract ends with how to pick the small models of the seats, also when a p
   assert.match(await fine(dir, 'extract'), line);
   assert.match(await fine(dir, 'extract'), new RegExp(`^진행 중인 문안 합의를 이어감: wording${line.source}`));
   round(dir, 1, []);
-  await fine(dir, 'apply');
-  assert.equal(await fine(dir, 'extract'), '새로 합의할 문안이 없음\n');
+  const goOn = '사용자의 답이 필요한 때는 확인 1과 확인 2뿐임. 진행해도 되는지 묻거나 턴을 끝내지 않고 다음 단계로 이어 감\n';
+  assert.ok((await fine(dir, 'apply')).endsWith(`\n${goOn}`));
+  assert.equal(await fine(dir, 'extract'), `새로 합의할 문안이 없음\n${goOn}`);
 });
 test('the seats.json examples of the reference are read by the consensus tool, and a Codex seat that names the parent model counts', async (t) => {
   const doc = readFileSync(new URL('../references/wording-loop.md', import.meta.url), 'utf8');
