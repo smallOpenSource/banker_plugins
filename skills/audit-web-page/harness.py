@@ -28,6 +28,7 @@ import threading
 import time
 import traceback
 import zlib
+from collections import Counter
 from urllib.parse import urlsplit
 
 URL = os.environ.get("AUDIT_URL", "https://127.0.0.1:33006/")
@@ -706,8 +707,41 @@ def open_page(page):
     grab(page, f"{OUT}/page.png")
 
 
+def tell(name, lines):
+    """줄을 빠짐없이 찍는다. 똑같은 줄은 횟수로 묶는다. 주소의 물음표 뒤 값에는 토큰이 들 수 있어 가린다."""
+    lines = [re.sub(r"([?&][^=&#\s]*)=[^&#\s)]*", r"\1=*", x) for x in lines]
+    print(f"\n== {name} {len(lines)} ==")
+    for line, times in Counter(lines).items():
+        print(line + f" ({times}번)" * (times > 1))
+
+
+def traffic():
+    """이 실행에서 나온 모든 요청의 상태와 모든 콘솔 오류. 보고에는 여기에 찍힌 것만 적는다.
+
+    favicon.ico 와 WebSocket 은 playwright 가 요청으로 알리지 않는다.
+    """
+    tell(
+        "이 화면의 요청",
+        [
+            f"{s['line'].split()[0]} {s['url']} {'예상한 ' * s['expected']}{s['status'] or '답 없음'}"
+            for s in list(sent)
+        ],
+    )
+    tags = {"error": "", "pageerror": "", "expected": "(예상한 것) "}
+    tell(
+        "이 화면의 콘솔 오류",
+        [
+            f"{'(무해) ' * benign(text) or tags[kind]}{' '.join(text.split())}"
+            for kind, text in list(console)
+            if kind in tags
+        ],
+    )
+    print()
+
+
 def report(items, late=False):
     excuse()
+    traffic()
     for address, code in FIRST:
         hits = [s for s in sent if s["expected"] and not s["acting"]]
         came = any(address in s["url"] and s["status"] == code for s in hits)
@@ -725,6 +759,9 @@ def report(items, late=False):
     print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}")
     print(
         f"보고에 적을 것: 결함마다 그림 파일의 경로({OUT} 아래). 보고에 적은 그림은 지우지 않음."
+    )
+    print(
+        "요청의 상태와 콘솔 오류는 위 목록에 찍힌 것만 적음. 앞에 본 화면의 값을 옮기지 않음."
     )
     print(
         "※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 글로우/애니메이션 정량은"
