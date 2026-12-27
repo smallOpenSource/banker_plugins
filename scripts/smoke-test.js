@@ -2032,6 +2032,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-web-page/SKILL.md', /el\.select_option\([^]*누르지 않기로 한 동작은 [^\n]*API 를 직접 부르는 것으로도 하지 않는다[^]*## 산출\/보고[^]*방법을 잘못 쓴 것을 도구가 못 한다고 적지 않는다/],
     // the first line said one defect and the table had three ("하자(종류)" rows beside a row per place), and a test file that was read and run was called missing
     ['skills/remains/SKILL.md', /1\. 첫 줄:[^\n]*표를 다 쓴 뒤 종류 칸의 행을 세어[^]*종류 칸에는 버그, 하자, 미검증 가운데 하나만[^]*없다고 적기 전에 `git ls-files`[^]*자리마다 행을 따로 만들지 않는다/, /항목 칸에 종류를/],
+    // a fourth verdict, "조건부 적용", was made up for a practice that fits one database engine only
+    ['skills/lfm/SKILL.md', /판정 칸에는 적용, 조정, 제외 가운데 한 낱말만 쓴다[^\n]*조건[^\n]*"조정"[^\n]*옆 칸에/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
