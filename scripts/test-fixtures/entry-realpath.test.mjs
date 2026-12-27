@@ -65,6 +65,7 @@ const CASES = {
   "skills/motion-graphic-make/references/serve.mjs": STOP,
   "skills/motion-sites/scripts/motion-sites.mjs": {},
   "skills/never-public/scripts/never-public.mjs": {},
+  "skills/docs-setup/scripts/windows-setup.mjs": {},
   "skills/obsidizer/obsidize.mjs": {},
   "skills/omc-patch/scripts/ctx-guard.mjs": {},
   "skills/omc-patch/scripts/drm-progress.mjs": {},
