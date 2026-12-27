@@ -989,7 +989,7 @@ try {
   const wikiDocBad = [
     ['append_wiki', [/node "<스킬 폴더>\/wiki\.mjs" wiki_ingest --input-file/, /plugin:oh-my-claudecode:t/, /`log\.md`/, /Created new page "<title>"/, /쓴 경로: OMC MCP/]],
     ['compact-wiki', [/`<S>\/\.\.\/append_wiki\/wiki\.mjs`/, /`<S>\/\.\.\/banker-append_wiki\/wiki\.mjs`/, /plugin:oh-my-claudecode:t/, /`log\.md`/, /쓴 경로: OMC MCP/]],
-    ['summary-wiki', [/append_wiki 의 `wiki\.mjs` 로 돌려/, /`wiki_lint: 세지 못함`[^\n]*wiki_lint`[^\n]*`omx wiki wiki_lint /, /보고에 어느 경로로 대조했는지/]],
+    ['summary-wiki', [/append_wiki 의 `wiki\.mjs` 로 돌려/, /`wiki_lint: 세지 못함`[^\n]*wiki_lint`[^\n]*`omx wiki wiki_lint [^\n]*`--lint omc:<수>` 나 `--lint omx:<수>`/, /wiki_lint: 17\(경로: banker 대체 wiki\.mjs\)/]],
     ['obsidizer', [/`<S>\/\.\.\/banker-append_wiki\/wiki\.mjs`/, /node "<S>\/\.\.\/append_wiki\/wiki\.mjs" wiki_lint/, /plugin:oh-my-claudecode:t/]],
     // Codex without omx: the same file with --profile=omx, chosen by a check for omx, reported as the path written.
     ['append_wiki', [/node "<스킬 폴더>\/wiki\.mjs" wiki_ingest --profile=omx --input-file/, /command -v omx/, /`omx_wiki\/log\.md`/, /banker 대체\(`wiki\.mjs --profile=omx`\)/]],
@@ -2044,7 +2044,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-mock/SKILL.md', /\*\*열거형 대조\*\*[^\n]*`enum-mismatch`/],
     ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
-    ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
+    ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/],
+      // the merged page was never read back, a fact still true went under the superseded heading, and the report came in English
+      [f, /`==== <파일> 끝 ====` 줄이 보여야 다 읽은 것이다[^]*0 이면 함께 나온 병합본의 본문을 끝까지 읽어/], [f, /^\*\*새 값과 부딪치지 않는 사실은 옛 페이지에만 있었어도 본문에 둔다\.\*\*/m, /옛 값이면 "과거 경위" 절에|옛것의 고유한 문장은 "과거 경위"/],
+      [f, /^### 8\) [^]*아래 틀의 첫 줄로 시작하고 항목 이름을 그대로 쓴다[^\n]*\n\n```text\n위키 정리: <완료 [^]*^- 백업: </m]]),
     // the timeout patch wanted Python 3.11 and sat below the registrations: a session registered five servers and left it out
     ['skills/setup-mcp/SKILL.md', /\ncodex mcp add fetch [^\n]*\nnode "<S>\/scripts\/codex-timeout\.mjs"[^]*## 검증[^]*node "<S>\/scripts\/codex-timeout\.mjs"[^\n]*`보고에 옮길 줄`/, /tomllib|uv run --no-project/],
     ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
@@ -2108,7 +2111,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the first look printed Codex's answer with no name on it, and two turns said Codex was not on the PC and left it unregistered
     ['skills/setup-mcp/SKILL.md', /for c in claude codex; do if command -v "\$c"[^\n]*echo "\$c=yes"[^\n]*else echo "\$c=no"[^]*foreach \(\$c in 'claude', 'codex'\)[^\n]*"\$c=yes"[^\n]*"\$c=no"[^]*`yes` 로 찍힌 런타임에는 모두 등록한다[^\n]*`no` 로 찍힌 때만[^]*4-field 보고: 변경\(`yes` 인 런타임마다/, /command -v codex >\/dev\/null && codex mcp list/],
     // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
-    ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`보고에 옮길 줄` 을 보고에 그대로 옮긴다/, /64자\. 파일명에서|^node -e /m],
+    ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`\[보낼 글\]` 줄 아래를 글자 그대로 보낸다/, /64자\. 파일명에서|^node -e /m],
     // lfm: a session left 12 fetched pages in the user's folder and did not say so
     ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
@@ -2142,8 +2145,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
-    // The answer named no page for a value left out of the digest. The marker lets digest-check print path and kind.
-    ['skills/summary-wiki/SKILL.md', /^- 나오면[^\n]*`- 비밀값 뺌: 관리자 비밀번호`[^]*`비밀값 뺌:` 줄이 나오면 하나도 빼지 않고 함께 옮긴다[^]*시크릿 스캔 통과\.\n비밀값 뺌: \.omc\/wiki\/staging-console\.md \(관리자 비밀번호\)\n```/m],
+    // The answer named no page for a value left out of the digest, and said the wiki was untouched after wiki_lint wrote to log.md.
+    // digest-check now writes the whole answer, from what it compared.
+    ['skills/summary-wiki/SKILL.md', /^- 나오면[^\n]*`- 비밀값 뺌: 관리자 비밀번호`[^]*`비밀값 뺌:` 줄도 하나도 빼지 않는다[^]*\n- 비밀값 뺌: \.omc\/wiki\/staging-console\.md \(관리자 비밀번호\)\n- 위키: 페이지 파일은 그대로이고, log\.md 에 lint 항목 1개가 덧붙음\n[^]*?```/m],
     // Called by the bare command, the user has said nothing in Korean, and two of three sessions of each ended in English.
     ...[['summary-wiki', '### 4\\. 검증', 'digest 와 위키 본문'], ['cleansing-memory', '### 6\\. 검증', '메모리 파일 본문']].map(([s, step, kept]) => [`skills/${s}/SKILL.md`,
       new RegExp(`^# ${s}[^\\n]*\\n\\n\\*\\*답의 언어:\\*\\* 사용자에게 하는 답은 한글로 쓴다[^\\n]*명령만 받았을 때도 한글[^\\n]*${kept}의 언어를 바꾸라는 뜻이 아니다[^]*^${step}[^]*^\\*\\*마지막 답은 한글로 쓴다\\(사용자가 다른 언어로 말했으면 그 언어\\)`, 'm')]),
