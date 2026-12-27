@@ -92,6 +92,30 @@ test('with no update_plan the requests are the steps, and no rollout found stops
   assert.equal(spawnSync(process.execPath, [SCRIPT], { env, encoding: 'utf8' }).status, 2);
 });
 
+test('the calls of this script itself are left out before the last five are taken; anything else that names it stays', () => {
+  const js = (cmd, more = '') => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)},"workdir":"/w"});${more} text(r.output);\n` } });
+  const shown = (call) => render(write('self.jsonl', [meta('/nowhere'), said('요청'), call])).split('\n').filter((l) => l.startsWith('      - ')).length === 1;
+  const npm = '/h/.codex/skills/banker-progress/scripts/progress.mjs';
+  const plugin = '/h/.codex/plugins/cache/m/banker/1.0.0/codex/skills/progress/scripts/progress.mjs';
+  const win = 'C:\\Users\\me\\.codex\\skills\\banker-progress\\scripts\\progress.mjs';
+  const own = [`node "${npm}"`, `node '${npm}' --depth 3`, `node ${plugin}`, 'node ~/.codex/skills/banker-progress/scripts/progress.mjs --pane on', `/opt/node/bin/node "${npm}" 2>&1`, `node "/h/내 폴더${npm}"`,
+    `node "${win}"`, `& "C:\\Program Files\\nodejs\\node.exe" "${win}" --pane off; exit $LASTEXITCODE`];
+  for (const cmd of own) for (const call of [sh(cmd), js(cmd)]) assert.equal(shown(call), false, cmd);
+  const single = { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', input: `text(await tools.exec_command({ workdir: '/w', cmd: 'node "${win.replaceAll('\\', '\\\\')}"' }))` } };
+  assert.equal(shown(single), false, 'single quotes, cmd after another key');
+  const others = ['node scripts/progress.mjs', 'node /w/tools/progress.mjs', 'node /w/skills/progress/scripts/progress.mjs', `cat ${npm}`, `sed -n 1,5p "${npm}"`, `git diff -- ${plugin}`, `node --check ${npm}`, `node ${npm}.bak`, `node /w/x.mjs ${npm}`,
+    `node "${npm}" && npm test`, `npm test; node "${npm}"`, `node "${npm}" | tee out.txt`, `node "${npm}" > out.txt`, `node "${npm}"\nnpm test`, `node "${npm}" --depth $(cat n)`, `node "${npm}" & npm test`];
+  for (const cmd of others) for (const call of [sh(cmd), js(cmd)]) assert.equal(shown(call), true, cmd);
+  assert.equal(shown(js(`node "${npm}"`, ' await tools.exec_command({cmd:"npm test"});')), true, 'another tool in the same code');
+  assert.equal(shown(patch(`/w/a.md\n+tools.exec_command({cmd:'node "${npm}"'})`)), true, 'a patch that only writes the command');
+
+  const five = ['a', 'b', 'c', 'd', 'e'].map((x) => sh(`echo ${x}`));
+  const self = js(`node "${npm}"`);
+  const lines = five.map((_, i) => `      - exec_command: echo ${'abcde'[i]}`).join('\n');
+  assert.ok(render(write('self5.jsonl', [meta('/nowhere'), said('요청'), ...five, self, self])).endsWith(`[>] 요청\n${lines}`), 'no update_plan');
+  assert.ok(render(write('self5p.jsonl', [meta('/nowhere'), said('요청'), plan([{ step: '하기', status: 'in_progress' }]), ...five, self])).endsWith(`[>] 하기\n${lines}`), 'update_plan');
+});
+
 test('a Windows path written in JS source (backslashes doubled) is found as the plan', () => {
   const r = records([meta('C:\\w'), JSON.stringify({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec',
     input: "text(await tools.exec_command({cmd:'Get-Content C:\\\\w\\\\.omx\\\\plans\\\\a.md'}))" } })].map((x) => (typeof x === 'string' ? x : JSON.stringify(x))));

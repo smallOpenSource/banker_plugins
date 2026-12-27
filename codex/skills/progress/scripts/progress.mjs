@@ -7,7 +7,7 @@
  *    .omc/plans/*.md, docs/superpowers/plans/*.md, ~/.claude/plans/*.md, prd.json, ultragoal/goals.json). 트리 엔진은
  *    Claude Code 패널과 같은 progress-plan.mjs(hooks/progress-plan.mjs 의 같은 사본, scripts/sync-adapter.js 가 지킴).
  *  - 단계: 마지막 update_plan 의 계획. 없으면 이 세션에서 사용자가 입력한 요청.
- *  - 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출.
+ *  - 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출. 이 도구 자신을 부른 것은 뺀다.
  * 파일은 읽기만 한다. --pane 만 tmux 칸을 열고 닫는다.
  *
  * 사용: node progress.mjs [--depth N] [--rollout FILE] [--follow] [--pane on|off]
@@ -194,6 +194,24 @@ function callLine(c) {
   return `      - ${name}${what ? `: ${one(what, 80)}` : ''}`;
 }
 
+// 이 스킬의 progress.mjs 를 돌리기만 한 호출인지. 스킬로 부르면 늘 마지막 호출이고, 사용자에게 알려 주는 것이 없다.
+// 자리는 npm 길(banker-progress)과 플러그인 길(codex/skills/progress)만 본다. 다른 일을 함께 한 명령은 아니다.
+const SELF_RE = /\/(?:banker-progress|codex\/skills\/progress)\/scripts\/progress\.mjs$/;
+const ESCAPED = { n: '\n', r: '\r', t: '\t' };
+function shellCommand(c) {
+  if (c.cmd || c.name === 'apply_patch' || (c.input.match(/\btools\.\w+\(/g) ?? []).length !== 1) return c.cmd;
+  const m = c.input.match(/\btools\.exec_command\(\{[^]*?\bcmd["']?\s*:\s*(["'`])((?:\\[^]|(?!\1)[^\\])*)\1/);
+  return m ? m[2].replace(/\\([^])/g, (_, ch) => ESCAPED[ch] ?? ch) : '';
+}
+function isSelf(c) {
+  if (!`${c.cmd}${c.input}`.includes('progress.mjs')) return false;
+  const cmd = shellCommand(c).trim().replace(/\s*;\s*exit \$LASTEXITCODE$/i, '').replace(/\s+2>&1$/, '').replace(/^&\s+/, '').replaceAll('\\', '/');
+  if (/[;&|<>`\r\n]|\$\(/.test(cmd)) return false;
+  const [program = '', script = ''] = (cmd.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
+  return /(?:^|\/)node(?:\.exe)?$/i.test(program) && SELF_RE.test(script);
+}
+const recentCalls = (calls) => calls.filter((c) => !isSelf(c)).slice(-RECENT_CALLS).map(callLine);
+
 function stepLines(r) {
   const out = [];
   if (r.plan) {
@@ -201,7 +219,7 @@ function stepLines(r) {
     const current = r.plan.findIndex((s) => s.status === 'in_progress');
     r.plan.forEach((s, i) => {
       out.push(`  ${box(s.status) || '[ ]'} ${one(s.step, 100)}`);
-      if (i === current) out.push(...r.calls.slice(r.planAt).slice(-RECENT_CALLS).map(callLine));
+      if (i === current) out.push(...recentCalls(r.calls.slice(r.planAt)));
     });
     return out;
   }
@@ -210,7 +228,7 @@ function stepLines(r) {
   prompts.forEach((p, i) => {
     const last = i === prompts.length - 1;
     out.push(`  ${last ? '[>]' : '[x]'} ${one(p.text, 100)}`);
-    if (last) out.push(...r.calls.slice(p.at).slice(-RECENT_CALLS).map(callLine));
+    if (last) out.push(...recentCalls(r.calls.slice(p.at)));
   });
   return out;
 }
