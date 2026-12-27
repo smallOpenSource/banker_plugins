@@ -7,7 +7,8 @@
  *        a new run folder (run-folder.mjs) with state.md, or with --resume the unfinished run of the same repo (by real
  *        path) whose HEAD and work tree fingerprint are still the same
  *   node uqa-run.mjs row --dir <d>            one scenario row (JSON on stdin) into matrix.md, by its id
- *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates
+ *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates; `rerun`
+ *        and `todo` when only a flaky gate's reruns are left: they go under the same cycle and spend none of the limit
  *   node uqa-run.mjs finish --dir <d> --end complete|max-cycles|same-failure|blocked|error [--why <text>]
  *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so
  *   node uqa-run.mjs report --dir <d>         the report skeleton (markdown): observed and reported apart
@@ -112,26 +113,57 @@ export function goalGates(gates, evidence) {
   return gates.flatMap((g) => (g !== "interactive" ? [g] : scenarios.length ? scenarios : [g]));
 }
 
+// The goal gates whose reruns are all a cycle still needs (a pass after a failure: two more on the same tree); none when
+// another gate failed, was not run or ran on another tree.
+function flakyOnly(gates) {
+  const flaky = gates.filter((g) => g.state === "flaky");
+  return gates.every((g) => ["pass", "misleading", "baseline", "flaky"].includes(g.state)) ? flaky : [];
+}
+
+// A cycle that only ran again what a flaky gate of the cycle before asked for: nothing failed in either, on one tree.
+function rerunCycle(observed, gates, before, cycle) {
+  const mine = observed.filter((r) => r.iter === cycle);
+  const past = observed.filter((r) => r.iter <= before);
+  const last = new Map(past.filter((r) => r.iter === before).map((r) => [r.id, r]));
+  const tree = mine[0].fingerprint;
+  return mine.every((r) => r.verdict === "pass" && r.fingerprint === tree)
+    && [...last.values()].every((r) => r.verdict !== "fail" && r.verdict !== "timeout" && r.fingerprint === tree)
+    && flakyOnly(gateConjunct(past, goalGates(gates, past), tree, before).gates).length > 0;
+}
+
+// The cycles the limit counts: the number the records reached, less the cycles that were reruns alone.
+function spentCycles(observed, gates, cycle) {
+  const seen = [...new Set(observed.map((r) => r.iter))].filter((n) => n > 0).sort((a, b) => a - b);
+  return cycle - seen.filter((n, i) => i > 0 && rerunCycle(observed, gates, seen[i - 1], n)).length;
+}
+
+const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. 명령과 시간 제한은 \`rerun\` 의 \`cmd\`, \`timeout\` 과 같게 함. 그 뒤 status 를 다시 봄` : null);
+
 export function statusOf({ evidence, rows, gates, fingerprint }) {
   const observed = evidence.filter((r) => r.kind === "observed");
   const cycle = Math.max(0, ...observed.map((r) => r.iter));
   const same = repeatedFailures(evidence);
   const goal = goalGates(gates, evidence);
+  const spent = spentCycles(observed, gates, cycle);
   const checks = {
     sameFailure: { ok: same.length === 0, signatures: same },
-    maxCycles: { ok: cycle <= MAX_CYCLES, cycle, max: MAX_CYCLES },
+    maxCycles: { ok: spent <= MAX_CYCLES, cycle, spent, max: MAX_CYCLES },
     matrix: matrixCheck(rows, evidence, cycle),
     staleEvidence: staleCheck(evidence, goal, rows, fingerprint),
     gates: gateConjunct(evidence, goal, fingerprint, cycle),
   };
   const complete = Object.values(checks).every((c) => c.ok);
-  return { complete, cycle, checks, next: nextLine(complete, checks, cycle) };
+  const rest = Object.entries(checks).every(([k, c]) => c.ok || k === "gates");
+  const lastOf = (id) => observed.filter((r) => r.id === id).pop();
+  const rerun = rest && !complete ? flakyOnly(checks.gates.gates).map((g) => ({ id: g.id, need: g.need, iter: cycle, cmd: lastOf(g.id).cmd, timeout: lastOf(g.id).timeout })) : [];
+  return { complete, cycle, checks, rerun, todo: todoOf(rerun, cycle), next: nextLine(complete, checks, rerun) };
 }
 
-function nextLine(complete, checks, cycle) {
-  if (complete) return END_LINES.complete(cycle);
+function nextLine(complete, checks, rerun) {
+  const { spent } = checks.maxCycles;
+  if (complete) return END_LINES.complete(spent);
   if (!checks.sameFailure.ok) return END_LINES["same-failure"]();
-  return cycle >= MAX_CYCLES ? END_LINES["max-cycles"]() : null;
+  return spent >= MAX_CYCLES && !rerun.length ? END_LINES["max-cycles"]() : null;
 }
 
 // Whether `end` may be claimed with this status: COMPLETE only when every check holds; the two STOPPED lines only
@@ -140,7 +172,10 @@ const needsWhy = (_st, why) => (String(why || "").trim() ? null : "--why 가 필
 const END_RULES = {
   complete: (st) => (st.complete ? null : `COMPLETE 를 거부한다: ${Object.entries(st.checks).filter(([, c]) => !c.ok).map(([k]) => k).join(", ")}`),
   "same-failure": (st) => (st.checks.sameFailure.ok ? "같은 실패 3회가 기록에 없다" : null),
-  "max-cycles": (st) => (st.cycle >= MAX_CYCLES ? null : `순환이 ${st.cycle} 번이라 아직 한도가 아니다`),
+  "max-cycles": (st) => {
+    if (st.rerun.length) return `한도로 끝낼 실패가 없다. ${st.todo}`;
+    return st.checks.maxCycles.spent >= MAX_CYCLES ? null : `순환이 ${st.checks.maxCycles.spent} 번이라 아직 한도가 아니다`;
+  },
   blocked: needsWhy,
   error: needsWhy,
 };
@@ -205,7 +240,7 @@ async function resume(repo, ctx) {
     throw new Stop("no-resume", `HEAD 나 작업 트리가 그 실행이 마지막에 본 것과 다르다. 새로 시작한다: ${d}`);
   }
   const st = statusOf({ evidence: readEvidence(d), rows: readMatrix(d), gates: s.gates, fingerprint: snap.fingerprint });
-  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.cycle + 1, ...s }, 0];
+  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, ...s }, 0];
 }
 
 function row(o, ctx) {
@@ -232,8 +267,8 @@ async function finish(o, ctx) {
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
   const refused = endAllowed(o.end, st, o.why);
-  if (refused) return [{ ok: false, refused, next: st.next, checks: st.checks }, 1];
-  const line = END_LINES[o.end](st.cycle, String(o.why || "").trim());
+  if (refused) return [{ ok: false, refused, next: st.next, todo: st.todo, checks: st.checks }, 1];
+  const line = END_LINES[o.end](st.checks.maxCycles.spent, String(o.why || "").trim());
   writeState(d, { ...c.state, finished: { end: o.end, line, at: new Date().toISOString() } });
   return [{ ok: true, line }, 0];
 }
@@ -253,7 +288,7 @@ export function reportOf({ state, evidence, rows, st }) {
     "", "## 신고(판정에 쓰지 않음)", ...(reported.length ? reported.map((r) => `- ${r.id} 순환 ${r.iter}: ${cell(r.text)}`) : ["- 없음"]),
     "", "## 찾은 실패", "- (모델이 씀: 시나리오 ID, 실패 신호, 근본 원인, 사용자 영향, 안전 영향)", "", "## 적용한 고침", "- (모델이 씀: 바꾼 파일, 까닭, 연결된 시나리오, 회귀 증거)",
     "", "## 정리와 되돌림", "- (cleanup 결과와 작업 트리 전후)", "", "## 남은 위험", ...rows.filter((r) => r.status !== "pass").map((r) => `- ${r.id}: ${r.status} ${cell(r.excludeReason)}`),
-    "", "## 기계 판정", `- 순환 ${st.cycle}/${MAX_CYCLES}, COMPLETE ${st.complete ? "허용" : "거부"}${st.next ? `, 다음 줄: ${st.next}` : ""}`,
+    "", "## 기계 판정", `- 순환 ${st.checks.maxCycles.spent}/${MAX_CYCLES}, COMPLETE ${st.complete ? "허용" : "거부"}${st.next ? `, 다음 줄: ${st.next}` : ""}`, ...(st.todo ? [`- ${st.todo}`] : []),
     ...Object.entries(st.checks).map(([k, c]) => `- ${k}: ${c.ok ? "통과" : "실패"}`), "",
   ].join("\n");
 }
