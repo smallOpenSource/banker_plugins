@@ -442,6 +442,7 @@
 - `docs-setup`: Windows 에서 스킬에 없는 `--scope user` 를 winget 에 붙여 설치에 실패하고, 실패한 명령의 종료 코드와 오류, 만든 `plantuml.cmd`, 바꾼 사용자 PATH, 따로 풀어 둔 JRE 를 보고에서 빠뜨리던 것. 이제 `scripts/windows-setup.mjs` 가 java, graphviz, `plantuml.jar`, 래퍼 `plantuml.cmd`, 사용자 PATH 를 한 번에 갖추고, 명령과 종료 코드와 오류의 마지막 줄, 보고에 그대로 옮길 줄을 낸다. 관리자 권한이 없으면 winget 을 돌리지 않고 사용자가 칠 명령을 낸다.
 - 계획 검토자가 요청에 없는 동시 실행이나 전원 끊김을 막음으로 내 합의가 5회 안에 끝나지 않던 것을 고쳤습니다. 이런 사정은 요청, 저장소 문서, 이미 있는 코드가 다루거나 보통 일어나는 제품일 때만 막음입니다. 기준은 `ralph-qa` 의 `rules-for-review.md` 한 파일에 있고, `all-in-one`, `ultra-init`, `ultra-chain`, `rfp-author`, `front-qa` 가 계획 옆에 사본을 두어 검토자가 직접 읽습니다. `ralph-qa` 의 검토자도 같은 기준을 씁니다. `ultra-init` 은 영어 스킬을 거친 뒤에도 한국어로 답하고, `all-in-one` 과 `ultra-init` 은 안쪽 스킬이 끝난 뒤 할 일을 그 인자에 함께 넘깁니다.
 - `ultra-chain` 이 계획 단계의 안쪽 스킬 뒤에 연쇄를 잊고 바로 구현하거나, `--auto` 인데 사용자에게 묻고 끝나던 것을 고쳤습니다. `chain-ledger.mjs` 가 단계를 시작할 때 안쪽 스킬의 인자 끝에 붙일 글(`handoff`)을 내고, `show` 는 지금 단계에 남은 일(`next`)을 함께 냅니다. `init --auto` 는 `run.json` 에 남습니다.
+- `rfp-author` 가 OMC 가 없는 세션에서 별도 검수를 빼고 `.docx` 를 만들던 것을 고쳤습니다. OMC 의 에이전트가 없으면 `general-purpose` 로 검수하고, 검수 답을 받은 뒤에 변환합니다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
