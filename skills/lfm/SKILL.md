@@ -86,6 +86,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 1차 자료를 읽지 못하면(PDF 를 풀 도구가 없음, 접근 막힘) 한계에 적는다. 그 자료의 수치를 남의 요약으로만 알면 "모델 지식(미확인)" 과 같이 다룬다.
 
 조사 수단:
+- 받은 글을 파일로 둘 때는 임시 폴더 안에만 둔다. 쪽을 열기 전에 "출력" 절의 `new` 를 한 번 실행하면 그 경로가 나온다. 작업 폴더에는 `--out` 파일만 남긴다. 풀어낸 글과 쓰기 시험 파일도 같다.
 - Claude Code: `WebSearch`, `WebFetch`. 분야나 그룹이 여럿이면 그룹마다 독립 에이전트를 병렬로 띄운다. 에이전트를 띄울 수 없거나 이미 하위 에이전트로 돌고 있으면 그룹을 차례로 조사한다.
 - Codex: 런타임의 웹 검색과 가져오기. 도구가 없으면 셸의 `curl -sSL --connect-timeout 10 --max-time 30`(Windows 는 `curl.exe`. `-S` 가 있어야 연결 오류가 보임)로 연다. 샌드박스가 네트워크를 막으면 승인을 한 번 청한다. OMX `best-practice-research` 가 있으면 함께 쓴다.
 
@@ -116,15 +117,18 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 아래 틀을 파일에 쓰면 스크립트가 "관점별 자료" 표를 채우고, 검사하고, 답을 낸다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 
 ```
-node "<S>/scripts/lfm-report.mjs" new                    # --out 이 없을 때만. 결과를 쓸 경로를 냄(임시 폴더)
+node "<S>/scripts/lfm-report.mjs" new                    # 임시 폴더를 만들어 경로를 냄
 node "<S>/scripts/lfm-report.mjs" check "<결과 파일>"      # 답을 냄. --out 이 없으면 끝에 --full 을 붙여 전체를 냄
+node "<S>/scripts/lfm-report.mjs" clean "<임시 폴더>" "<결과 파일>"      # 임시 폴더만 지움
 ```
 
-1. 파일 도구로 결과 파일을 쓴다.
+1. 파일 도구로 결과 파일을 쓴다. `--out` 이 없으면 `<임시 폴더>/lfm.md` 다.
 2. `check` 를 실행한다. 종료 코드 1 이면 답 대신 고칠 것이 나온다. 모두 고치고 다시 실행한다. 지나가려고 검색어, 까닭, 구절을 지어내지 않는다.
-3. 나온 글을 글자 그대로 답으로 보낸다. 잘렸거나 한글이 깨져 보이면 결과 파일을 파일 도구로 읽어 옮긴다.
+3. 나온 글이 잘렸거나 한글이 깨져 보이면 결과 파일을 파일 도구로 읽는다.
+4. `clean` 을 실행한다. "웹 조사 불가" 로 끝낼 때도 한다. 작업 폴더에 새로 생긴 것이 나오면 이번 조사에서 받은 파일만 `rm`(PowerShell 은 `Remove-Item`)으로 지운다. Codex 는 `-f` 나 `-Force` 가 든 명령을 거절하므로 붙이지 않는다. 지우지 못한 것은 답 끝에 경로를 적는다.
+5. `check` 가 낸 글을 글자 그대로 답으로 보낸다.
 
-Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채우고, 그렇게 했다고 적는다.
+Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채우고, 그렇게 했다고 적는다. 임시 폴더는 `mktemp -d`(PowerShell 은 `[IO.Path]::GetTempPath()` 아래에 `New-Item -ItemType Directory`)로 만들고, 끝에 `rm -r`(`Remove-Item -Recurse`)로 지운다.
 
 - "출처 URL" 칸은 줄마다 그 내용이 실제로 적힌 페이지의 URL 이다. 자료 이름만 적거나 "같은 출처" 로 줄이지 않는다.
 - **"원문 구절" 칸이 그 줄을 둘지 정한다.** 칸을 채우지 못한 줄은 표에 두지 않는다. 구절만 읽어서 그 관행이 나오지 않으면 그 그룹의 관행이 아니므로 뺀다.

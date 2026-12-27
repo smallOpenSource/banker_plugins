@@ -1908,6 +1908,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
+    // the second screen's report gave a status for /events that no output of that screen held; the harness did not print the page's own requests, and the hand-written probe filtered and cleared them
+    ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],
+    // a sound page became "not passed": the box blocked saving, so the hand-written save_as was canceled though the download event and file name came
+    ['skills/audit-web-page/SKILL.md', /내려받기는 이벤트와 파일 이름[^\n]*이 나오면 `DONE` 이다[^]*이것도 실패하면 점검 환경이 저장을 막은 것이다[^]*화면의 것만 실패하면 화면의 결함이다/],
     // a seat sent its findings as a message and ended without a verdict line; the author wrote APPROVE for it
     ['skills/ralph-qa/SKILL.md', /내부 좌석의 지시는 마지막 답 문장으로 끝낸다[^]*내부 좌석의 답은 그 하위 에이전트의 마지막 답이다\. 중간에 보낸 메시지는 답이 아니다\.[^\n]*한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // every phase done and approved, yet STOPPED: the session had no list tool, and the skills named the tools alone; the same gap for a question that waits
@@ -1987,6 +1991,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 아래 틀로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
+    // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
+    ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],
+    ['skills/all-in-one/SKILL.md', /\*\*The end of an inner skill is not the end of all-in-one\.\*\*[^]*\*\*This session's own edit is not Stage 2\.\*\*[^]*`STOPPED\(Stage 2 skipped\)`[^]*^## 0\. /m],
+    ['skills/all-in-one/SKILL.md', /note --dir '<g>' --id stage-1 [^]*### Stage 2 [^]*note --dir '<g>' --id stage-2 [^]*### Stage 3 [^]*`stage-1`[^]*`stage-2`[^]*cleanup --dir '<g>'[^]*### Final report/],
+    ['skills/all-in-one/SKILL.md', /^## When NOT to use\n\nChoose before you invoke\.[^]*^\*\*Bad\*\* — `"all-in-one fix the typo in the README header"`\n[^]*Before invoking/m, /Edit it directly or use\s+ralph/],
     ['skills/motion-graphic-make/SKILL.md', /snapshot 이 끝나면 같은 턴에서[^\n]*검토 페이지에 올리고, 그 주소를 알리며/],
     ['skills/motion-graphic-make/SKILL.md', /렌더 명령 바로 앞에 `decisions\.json` 을 읽어[^\n]*`--record` 부터 한다/],
     ['skills/editable-motion-graphic/SKILL.md', /`build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다/],
@@ -2054,6 +2063,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /for c in claude codex; do if command -v "\$c"[^\n]*echo "\$c=yes"[^\n]*else echo "\$c=no"[^]*foreach \(\$c in 'claude', 'codex'\)[^\n]*"\$c=yes"[^\n]*"\$c=no"[^]*`yes` 로 찍힌 런타임에는 모두 등록한다[^\n]*`no` 로 찍힌 때만[^]*4-field 보고: 변경\(`yes` 인 런타임마다/, /command -v codex >\/dev\/null && codex mcp list/],
     // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
     ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`보고에 옮길 줄` 을 보고에 그대로 옮긴다/, /64자\. 파일명에서|^node -e /m],
+    // lfm: a session left 12 fetched pages in the user's folder and did not say so
+    ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
