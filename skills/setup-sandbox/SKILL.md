@@ -236,13 +236,16 @@ EOF
 ## 검증 (보고 의무)
 이 블록은 고치거나 나누지 않고 그대로 돌린다. 명령마다 종료 코드를 내고, 끝줄이 실패한 것을 모은다.
 ```bash
-F=""; run() { L="$1"; shift; "$@" 2>&1; R=$?; echo "종료 $R: $L"; [ "$R" = 0 ] || F="$F [$L: 종료 $R]"; }
+F=""; N=""; run() { L="$1"; shift; "$@" 2>&1; R=$?; echo "종료 $R: $L"; [ "$R" = 0 ] || F="$F [$L: 종료 $R]"; }
 case "$(uname -s)" in
   Linux)
     run "bwrap --version" bwrap --version
     run "socat 있음(없으면 Claude sandbox 의 네트워크 프록시가 실패할 수 있음)" command -v socat
     run "bwrap userns 실제 동작(실패면 sysctl 재확인)" bwrap --unshare-user --ro-bind / / true ;;
-  Darwin) run "sandbox-exec 있음" command -v sandbox-exec ;;
+  Darwin)
+    N="Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음. "
+    run "sandbox-exec 있음" command -v sandbox-exec ;;
+  MINGW*|MSYS*) N="Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. " ;;
 esac
 run "cargo --version" cargo --version
 run "rustc --version" rustc --version
@@ -261,16 +264,23 @@ fi
 S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 show() { (cd ~ && python3 -c "import json, sys; print('sandbox =', json.load(open(sys.argv[1], encoding='utf-8-sig')).get('sandbox'))" "$S"); }
 run "settings.json 의 sandbox 설정: $S" show   # 실제 동작은 세션에서 Bash 도구 실행으로 관찰
-echo "답에 그대로 옮길 줄: 확인에서 실패한 명령:${F:- 없음}. 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음"
+echo "답에 그대로 옮길 줄: ${N}확인에서 실패한 명령:${F:- 없음}. 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음"
 ```
-Windows 의 cargo, rustc 는 이 블록으로 본다:
+Windows PowerShell 에서는 이 블록을 고치거나 나누지 않고 그대로 돌린다:
 ```powershell
 & {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
-  $keep = $env:Path; Push-Location $HOME
+  $keep = $env:Path; $bad = @(); $run = @('cargo --version', 'rustc --version')
+  if (Get-Command codex -ErrorAction SilentlyContinue) { $run += 'codex sandbox -- cmd /c echo sandbox-ok' }
+  Push-Location $HOME
   try {
     $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'cargo --version', 'rustc --version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+    foreach ($c in $run) {
+      $o = @(cmd /c "$c 2>&1"); $r = "종료 $LASTEXITCODE, $($o[0])"; "새 터미널에서 ${c}: $r"
+      if ($LASTEXITCODE -ne 0) { $bad += "[${c}: $r]" }
+    }
   } finally { $env:Path = $keep; Pop-Location }
+  if (-not $bad) { $bad = @('없음') }
+  "답에 그대로 옮길 줄: Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. 새 터미널 확인에서 실패한 명령: $($bad -join ' '). 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음"
 }
 ```
 
@@ -280,7 +290,7 @@ Windows 의 cargo, rustc 는 이 블록으로 본다:
 
 되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):
 - 되는 것에는 이 세션에서 실행해 확인한 것만 그 명령과 출력에 나온 판을 함께 적는다. 실행하지 않은 것은 "미확인" 으로 적는다.
-- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 적는다. 검증 블록 끝의 `답에 그대로 옮길 줄:` 뒤의 글도 그대로 옮긴다.
+- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 적는다. 검증 블록(bash, PowerShell) 끝의 `답에 그대로 옮길 줄:` 뒤의 글도 그대로 옮긴다.
 - Windows 에서 "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 판이 나온 것에만 적는다.
 
 ## 함정

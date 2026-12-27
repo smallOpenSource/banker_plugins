@@ -369,6 +369,7 @@
 - `presentation-graphic-gen`: 목표가 1:05 인 발표를 "약 39초" 라고만 보고해, 짧다는 것을 알 수 없던 것. 이제 `make.mjs` 가 끝에 섹션마다 어림, 목표, 차이를 적은 표, 게이트 요약과 건너뛴 게이트, 파일 목록을 보고에 옮길 글로 낸다.
 - `video-gen`: `kinetic` 이 늘 강조색으로 그리는 마지막 글자를 "아직 들어오는 중" 이라고 사용자에게 틀리게 말하던 것. 이제 `still` 이 그 글자와 까닭을 한 줄로 알리고, 움직이는 중인지는 시각이 다른 화면 둘을 견줘서만 말한다.
 - `setup-sandbox`: `CLAUDE_CONFIG_DIR` 이 있는데 Claude Code 가 읽지 않는 `~/.claude/settings.json` 에 쓰고 "설정됨" 이라 보고하던 것. 이제 쓰는 블록이 있어 읽는 파일에 `sandbox` 의 두 키만 합치고 실제로 쓴 절대 경로를 낸다. macOS 에 `timeout` 이 없어 `codex sandbox` 확인이 돌지 않던 것과, 실패한 명령의 종료 코드가 보고에서 빠지던 것도 검증 블록이 막는다.
+- `setup-sandbox`: Windows 에서 Rust 와 설정만 보고하고, 샌드박스는 Windows 에 내장돼 있어 따로 깔 것이 없다는 말이 빠지던 것. 이제 PowerShell 확인 블록이 그 말, Claude Code 샌드박스는 WSL2 안에서 설정한다는 말, 실패한 명령을 완성된 줄로 내고, `codex sandbox` 도 새 터미널의 PATH 로 돌려 본다. macOS 의 Seatbelt 도 내장이라고 알린다.
 - Codex `ralph`: 검토자가 게이트 출력 파일을 한 번도 열지 않고 승인하던 것. 이제 파일마다 통과, 실패, 건너뜀 수를 답에 적게 하고, 열지 못한 파일이 있으면 승인하지 않는다.
 - `ralph-qa`: 저장소의 규칙이 적힌 README 를 저자도 검토자도 열지 않고 승인하던 것. 이제 `seat-run.mjs prepare` 가 저장소 루트의 README, 매니페스트, `CLAUDE.md`, `AGENTS.md` 가운데 검토 입력에 없는 것을 이름으로 알린다. 저절로 넣지는 않는다.
 - `ralph-qa`: 고치라는 검토자의 판정을 보고에는 `APPROVE` 로 잘못 적던 것. 이제 반복마다 답을 받은 직후 `seat-run.mjs verdicts` 로 판정을 적고, 보고의 `반복 <k> = {...}` 줄과 `반복:` 줄은 그 출력을 그대로 붙인다. 빠진 좌석, 앞 반복에 있던 좌석이 없는 것, 다시 적은 다른 값, 한도 초과도 알린다.
