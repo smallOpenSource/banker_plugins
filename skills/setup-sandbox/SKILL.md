@@ -14,7 +14,7 @@ OS별로 설치·검증하고, 두 런타임 각각의 설정 계층(Claude=`set
 회피)도 폴드인한다. 설치는 **멱등**(이미 있으면 skip·검증만). 답변은 한글(기술 토큰 영문).
 
 ## 런타임 배선
-- **Claude Code**: Bash 도구 샌드박스를 `~/.claude/settings.json` 의 `sandbox` 객체로 제어한다(정확한 키
+- **Claude Code**: Bash 도구 샌드박스를 `$CLAUDE_CONFIG_DIR/settings.json`(기본 `~/.claude/settings.json`)의 `sandbox` 객체로 제어한다(정확한 키
   구성은 현재 Claude Code settings 문서로 확인). **네이티브 Windows 미지원**(WSL2 안에서 실행해야 함).
 - **Codex/OMX**: `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `sandbox_mode`/`[sandbox_workspace_write]`(Python
   replace-or-append + TOML 검증). Windows 는 네이티브 AppContainer 로 이미 지원.
@@ -30,7 +30,7 @@ sysctl kernel.unprivileged_userns_clone 2>/dev/null
 sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null
 git config --global --get-all safe.directory 2>/dev/null
 C="${CODEX_HOME:-$HOME/.codex}/config.toml"; [ -f "$C" ] && grep -n 'sandbox_mode\|network_access' "$C"
-[ -f ~/.claude/settings.json ] && grep -A3 '"sandbox"' ~/.claude/settings.json
+S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; [ -f "$S" ] && grep -A3 '"sandbox"' "$S"
 ```
 
 ### 네트워크 확인 (내려받기 전)
@@ -129,7 +129,7 @@ git config --global --get-all safe.directory
 등록하는 편을 고려).
 
 ## 6. Claude Code 배선
-Claude Code 의 Bash 도구 샌드박스는 `~/.claude/settings.json` 의 `sandbox` 객체로 설정한다(대화형 슬래시
+Claude Code 의 Bash 도구 샌드박스는 `$CLAUDE_CONFIG_DIR/settings.json`(기본 `~/.claude/settings.json`)의 `sandbox` 객체로 설정한다(대화형 슬래시
 커맨드가 아니라 설정·CLI 플래그 기반). 위 §1 에서 설치한 bubblewrap/socat 이 그 하부 조건이다:
 ```json
 {
@@ -200,7 +200,7 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 (cd ~ && "$PY" -c "import os, tomllib; from pathlib import Path; p = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'config.toml'; tomllib.loads(p.read_text(encoding='utf-8')); print('✓ TOML 유효:', p)")
 timeout 30 codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러너로 실제 실행 확인
 
-(cd ~ && python3 -m json.tool ~/.claude/settings.json) >/dev/null && echo "settings.json 유효"
+S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; (cd ~ && python3 -m json.tool "$S") >/dev/null && echo "settings.json 유효: $S"
 # Claude Code sandbox 설정은 settings.json 로 확인(위 json.tool). 실제 동작은 세션에서 Bash 도구 실행으로 관찰
 ```
 4-field 보고: 변경(설치 패키지·sysctl 파일·config.toml/settings.json 변경분) / Evidence(위 출력) /
