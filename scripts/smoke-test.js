@@ -1948,7 +1948,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
     ['skills/play-qa/SKILL.md', /화면이 안내한 조작\(키, 끌기, 탭\)을 하나씩 따로 해[^\n]*조작별 결과를 보고에 적는다/],
-    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
+    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
     ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
