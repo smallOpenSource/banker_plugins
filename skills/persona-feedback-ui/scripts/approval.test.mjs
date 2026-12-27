@@ -549,6 +549,18 @@ test('both checkpoints show every decision with its options, the recommended one
   for (const part of [/\n결정 8건\n  D01\(S01-1\): A\) 파랑\(권고\) B\) 초록 C\) 아이콘 추가 시안 없음\(대안\) K\) 유지\n    근거: 화면에서 확인함\n    확신 0\.90\. 확신의 근거: 직접 확인\n/, /\n  D04\(S01-4 보류: 확신 미달\): .*\n.*\n    확신 0\.70\(확신 미달\)\. 확신의 근거: 직접 확인\n/, /\n  D05\(S01-5 보류: 시안 없음\): /, /\n  D08\(S01-8\): .*K\) 유지\(권고\)\n/]) assert.match(two.out, part, two.err);
   assert.equal(two.out.match(/\n    확신 \d\.\d\d.*확신의 근거: /g).length, 8);
 });
+test('both checkpoints end with what to do before asking, the first time and when shown again', async (t) => {
+  const last = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
+  for (const n of [1, 2]) {
+    const dir = proposalRun(t, () => {}, { until: n });
+    for (const state of ['처음 보임', '이어감']) {
+      const { out, err } = await pf(dir, 'checkpoint', 'open', String(n));
+      assert.ok(out.startsWith(`확인 ${n}: ${state}`), err);
+      assert.equal(out.split('\n').slice(-2).join('\n'), `${last}\n`, `checkpoint ${n}, ${state}`);
+    }
+  }
+  assert.match(readFileSync(new URL('../references/checkpoints.md', import.meta.url), 'utf8'), /마지막 줄은 `먼저 할 일` 이다/);
+});
 test('a decision that lacks why or how sure is not shown with a made-up value: the checkpoint names what is missing', async (t) => {
   for (const [n, until] of [[1, 1], [2, 2]]) for (const key of ['why', 'confidence', 'confidenceWhy']) {
     const dir = proposalRun(t, () => {}, { until });
