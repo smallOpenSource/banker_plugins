@@ -13,7 +13,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, test } from "node:test";
 import { stubBin } from "../../../scripts/test-fixtures/seat-stub.mjs";
 import { CLI_DEFAULT } from "./verifier-probe.mjs";
-import { cliVersion, fromMsys, gathered, holdFolder, keepFresh, liveLock, makeMarkSent, seatPlan, SEAT_WHY, takeLock, takeOver, verdictLines } from "./seat-run.mjs";
+import { cliVersion, fromMsys, gathered, holdFolder, keepFresh, liveLock, makeMarkSent, seatPlan, SEAT_WHY, takeLock, takeOver } from "./seat-run.mjs";
+import { verdictLines } from "./seat-answers.mjs";
 
 const RUNNER = fileURLToPath(new URL("./seat-run.mjs", import.meta.url));
 const WIN = process.platform === "win32";

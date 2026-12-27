@@ -7,13 +7,19 @@
  *   node seat-run.mjs init                                         the payload folder <d> and the answer folder <o>
  *   node seat-run.mjs untracked --repo <repo> [--folder <folder>]  the new files git does not track, by exact name
  *   node seat-run.mjs prepare --dir <d> --repo <repo> --base <base|auto> --id <id>   short.md + spec.md -> prompt.md
+ *                     and the instruction file of every internal seat (seat-files.mjs): [--agents <n>] [--lens critic|plan|both]
+ *                     [--verdicts <v>] [--no-gates '<why>'] [--author-file <path> ...] [--adversarial]
  *   node seat-run.mjs check --dir <d>                              prompt.md again, after the author masked it
  *   node seat-run.mjs send --dir <d> --runtime claude|codex --seat <cli>=<model|@cli-default> ...
  *                     [--effort <v>] [--allow-large] [--split <cli>=<n>] [--limit <s>] [--dry-run]
  *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
- *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --seat '<kind>(<lens>)=<verdict>' ...]
- *                     the seats' verdicts, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
+ *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
+ *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
+ *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
+ *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
+ *                     --cleaned, --framing-broken, --same-issue '<text>'] [--blockers <n>] [--unproven <seat> ...]
+ *                     [--not-session <seat> ...]     the head of the report as finished text, <v>/report.md (seat-report.mjs)
  *
  * Out: one JSON object on stdout, the same in <d>/result-<command>.md (a PowerShell 5.1 console may garble it), and
  * `ralph-qa: ` lines on stderr. Exit 0 done, 1 secret-like lines, 2 a usage or internal error, 3 a stop (`stop` in
@@ -29,7 +35,9 @@ import { Stop as RunStop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, 
 import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gemini-seat.mjs";
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
-import { VERDICTS_KIND, verdicts } from "./seat-verdicts.mjs";
+import { verdictLines } from "./seat-answers.mjs";
+import { report as reportHead } from "./seat-report.mjs";
+import { VERDICTS_KIND, numberOf, priorOf, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -57,15 +65,18 @@ const STALE_TAKING_MS = 60 * 1000;
 class Usage extends Error {}
 const USAGE = "usage: node seat-run.mjs init | untracked --repo <repo> [--folder <f>] | prepare --dir <d> --repo <repo> --base <base|auto> --id <id>"
   + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md"
-  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --seat '<kind>(<lens>)=<verdict>' ...]\n";
+  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --answer '<seat>=<agent id>' ... --seat '<kind>(<lens>)=<verdict>' ...]"
+  + " | report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>)\n";
 
 // The flags of each command: a plain name takes one value, `*` takes many, `!` takes none.
 const FLAGS = {
-  init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id"], check: ["dir"],
+  init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id", "agents", "lens", "verdicts", "no-gates", "author-file*", "adversarial!"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
-  verdicts: ["dir", "max", "iter", "seat*"],
+  verdicts: ["dir", "max", "iter", "seat*", "answer*"],
+  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned",
+    "framing-broken", "same-issue", "blockers", "unproven*", "not-session*"],
 };
-const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"] };
+const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"], report: ["runtime"] };
 
 function takeFlag(o, flag, name, value) {
   if (flag.endsWith("*")) (o[name] = o[name] || []).push(value);
@@ -202,7 +213,12 @@ function verdict(result) {
 function prepare(o, ctx) {
   const { d } = runPair(o.dir, ctx);
   refuseSent(d);
-  const built = buildPayload({ dir: d, repo: o.repo, base: o.base, id: o.id, env: ctx.env });
+  if (o.lens && !["critic", "plan", "both"].includes(o.lens)) throw new Usage(`--lens 는 critic, plan, both 가운데 하나다: ${o.lens.slice(0, 40)}`);
+  if (/[\r\n]/.test(o["no-gates"] || "")) throw new Usage("--no-gates 는 한 줄이다");
+  const built = buildPayload({
+    dir: d, repo: o.repo, base: o.base, id: o.id, env: ctx.env, lens: o.lens, agents: numberOf("agents", o.agents) ?? undefined, adversarial: o.adversarial,
+    noGates: o["no-gates"], authorFiles: (o["author-file"] || []).map((p) => fromMsys(p, ctx.platform)), prior: o.verdicts ? priorOf(o.verdicts, ctx) : null,
+  });
   const [result, code] = verdict({ dir: d, prompt: join(d, "prompt.md"), raw: join(d, "raw.md"), unsentFile: join(d, "unsent.md"), ...built });
   return [result, code, d];
 }
@@ -461,7 +477,6 @@ const LIMIT_S = 600;
 const CHECK_LIMIT_MS = 120000;
 // Lines of a seat's errors that say the provider refused the model (the author may then seat another, before a first verdict).
 const REJECT_HINT = /\b40[34]\b|model_not_found|model not found|does not exist|PERMISSION_DENIED|permission denied/i;
-const VERDICT_LINE = /^VERDICT: (APPROVE|ITERATE|REJECT|ERROR)\s*$/;
 const RANK = { APPROVE: 0, ITERATE: 1, REJECT: 2, ERROR: 3 };
 
 function seatArg(v) {
@@ -607,19 +622,6 @@ const readText = (file) => {
     return "";
   }
 };
-
-// The standalone verdict lines of an answer. A line inside a code fence (``` or ~~~) is quoted text, not the seat's verdict.
-export function verdictLines(out) {
-  let fence = null;
-  const found = [];
-  for (const line of out.split(/\r?\n/)) {
-    const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
-    if (mark && (!fence || (mark[1][0] === fence[0] && mark[1].length >= fence.length))) { fence = fence ? null : mark[1]; continue; }
-    const m = !fence && VERDICT_LINE.exec(line);
-    if (m) found.push(m[1]);
-  }
-  return found;
-}
 
 // What a seat's answer and errors say.
 function factsOf(cli, plan) {
@@ -872,7 +874,7 @@ async function send(o, ctx) {
   }
 }
 
-const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts };
+const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts, report: reportHead };
 
 // The JSON on stdout and in <d>/result-<command>.md (not for cleanup: the folder is gone).
 function report(ctx, command, dir, result, code, name = command) {
@@ -980,7 +982,7 @@ async function runCommand(argv, ctx) {
   } catch (e) {
     return failed(ctx, { command: argv[0], o: {} }, e);
   }
-  for (const k of ["repo", "dir"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
+  for (const k of ["repo", "dir", "verdicts", "gates"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
   try {
     const [result, code, dir] = await COMMANDS[parsed.command](parsed.o, ctx);
     return report(ctx, parsed.command, dir, result, code);

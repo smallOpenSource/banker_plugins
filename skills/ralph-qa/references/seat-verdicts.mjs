@@ -3,25 +3,28 @@
  * made from them (seat-run.mjs's `verdicts` command). A run once wrote its report from memory and turned a plan
  * seat's ITERATE into APPROVE.
  *
- *   verdicts [--dir <v>] [--max <n>] [--iter <k> --seat '<kind>(<lens>)=<verdict>' ...]
+ *   verdicts [--dir <v>] [--max <n>] [--iter <k> --answer '<seat>=<agent id>' ... --seat '<kind>(<lens>)=<verdict>' ...]
  *
  * The first call takes no --dir and makes <v>, a folder of its own: the payload folder <d> goes at the end of every
  * iteration and a run without --gates has no gate folder. The record only grows, so a second value for a seat of an
- * iteration never replaces the first: both show. `seatLines` and `countLine` go into the report as they are, and
+ * iteration never replaces the first: both show. --answer takes the seat's verdict from the answer itself and keeps the
+ * answer word for word (seat-answers.mjs), which the next prepare puts into that seat's file. `seatLines` and `countLine` go into the report as they are, and
  * `problems` names what does not add up. Nothing here decides the quorum.
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Stop, makeRunFolder, runFolder } from "./run-folder.mjs";
+import { Stop, isFile, makeRunFolder, runFolder } from "./run-folder.mjs";
+import { findAnswer } from "./seat-answers.mjs";
 
 export const VERDICTS_KIND = "ralph-qa-verdicts";
 const FILE = "verdicts.md";
+const ANSWERS = "answers.md";
 const DEFAULT_MAX = 5;
 const SEAT = /^(backbone#[1-9]\d?|backbone-si#[1-9]\d?|external:(?:codex|gemini|opencode))\(([^(){}=,\p{C}]{1,40})\)$/u;
 const VERDICTS = ["APPROVE", "ITERATE", "REJECT", "ERROR"];
 const bad = (message) => new Stop("seat-verdict", `${message}. 이번 호출은 아무것도 적지 않았다`);
 
-function numberOf(name, value) {
+export function numberOf(name, value) {
   if (value === undefined) return null;
   if (!/^[1-9]\d{0,2}$/.test(value)) throw bad(`--${name} 는 1~999 의 정수다: ${String(value).slice(0, 40)}`);
   return Number(value);
@@ -37,7 +40,7 @@ function seatOf(arg) {
 }
 
 // The record: `max <n>`, then one `<iteration><tab><seat><tab><verdict>` line per value, in the order they were given.
-function readRecord(dir) {
+export function readRecord(dir) {
   const rec = { max: DEFAULT_MAX, values: [], unread: 0 };
   for (const line of readFileSync(join(dir, FILE), "utf8").split("\n").filter(Boolean)) {
     const [iter, seat, verdict] = line.split("\t");
@@ -82,15 +85,65 @@ export function reportLines({ max, values, unread = 0 }) {
   return { seatLines: rows.map((r) => `            ${r.line}`), countLine: `반복: ${last}/${max}`, problems };
 }
 
+// ---- the answers, word for word
+
+const answerFile = (iter, seat) => `answer-${iter}-${seat.slice(0, seat.indexOf("(")).replace("#", "-")}.md`;
+
+// The answers kept, in the order they came: one JSON line each in answers.md, the text in a file of its own.
+export function readAnswers(dir) {
+  const file = join(dir, ANSWERS);
+  return isFile(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+}
+
+function answerOf(arg, iter, kept, env) {
+  const at = arg.indexOf("=");
+  const seat = arg.slice(0, Math.max(at, 0)).trim();
+  if (!SEAT.test(seat) || !seat.startsWith("backbone")) throw bad(`--answer 는 '<내부 좌석>=<하위 에이전트 id 나 답을 저장한 파일>' 꼴이다: ${arg.slice(0, 80)}`);
+  const ref = arg.slice(at + 1).trim();
+  const found = ref ? findAnswer(ref, seat, env) : null;
+  if (!found) throw bad(`${seat} 의 답을 찾지 못했다: ${ref.slice(0, 120)}. id 는 하위 에이전트를 띄운 도구의 출력에 있다(agentId, task_name). 기록이 없는 실행이면 답 전문을 파일 도구로 그대로 저장해 그 경로를 준다`);
+  if (found.unfinished) throw bad(`${seat} 의 좌석이 아직 끝나지 않았다: ${ref.slice(0, 120)}. 끝난 뒤 다시 부른다`);
+  const { verdicts: said, text, ...facts } = found;
+  if (facts.key && kept.some((a) => a.key === facts.key && (a.iter !== iter || a.seat !== seat))) throw bad(`${seat} 의 답이 이미 다른 반복이나 좌석의 답으로 적혀 있다: ${ref.slice(0, 120)}. 이번 반복의 답을 받은 뒤 부른다`);
+  if (said.length !== 1) throw bad(`${seat} 의 마지막 답에 단독 판정 줄이 ${said.length}개다. 그 좌석에 판정 줄만 한 번 다시 묻고 같은 명령을 다시 부른다. 그래도 하나가 아니면 --seat '${seat}=ERROR' 로 적는다`);
+  return { iter, seat, verdict: said[0], text, facts };
+}
+
+// The first answer of a seat in an iteration stays, as its verdict does.
+function keepAnswers(dir, kept, list) {
+  for (const { iter, seat, text, facts } of list.filter((x) => !kept.some((a) => a.iter === x.iter && a.seat === x.seat))) {
+    const file = answerFile(iter, seat);
+    writeFileSync(join(dir, file), text, { mode: 0o600 });
+    appendFileSync(join(dir, ANSWERS), `${JSON.stringify({ iter, seat, file, ...facts })}\n`, { mode: 0o600 });
+  }
+}
+
+// For prepare: the last iteration on record, its internal seats, and the last answer each seat gave.
+export function priorOf(dir, ctx) {
+  const { d } = runFolder(dir, ctx, [VERDICTS_KIND]);
+  const values = readRecord(d).values;
+  const iter = values.reduce((n, v) => Math.max(n, v.iter), 0);
+  const seats = [...new Set(values.filter((v) => v.seat.startsWith("backbone")).map((v) => v.seat))].sort(bySeat);
+  const answers = new Map();
+  for (const a of readAnswers(d).sort((x, y) => x.iter - y.iter)) answers.set(a.seat, { iter: a.iter, text: readFileSync(join(d, a.file), "utf8") });
+  return { iter, seats, answers };
+}
+
 export function verdicts(o, ctx) {
   const max = numberOf("max", o.max);
   const iter = numberOf("iter", o.iter);
-  const given = (o.seat || []).map(seatOf);
-  if ((iter === null) !== (given.length === 0)) throw bad("--iter 와 --seat 는 함께 준다");
-  if (!o.dir && !given.length) throw bad("첫 호출에는 --iter 와 --seat 가 필요하다");
-  const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : makeRunFolder(ctx, VERDICTS_KIND).dir;
+  const said = (o.seat || []).map(seatOf);
+  if ((iter === null) !== (!said.length && !o.answer)) throw bad("--iter 는 --answer 나 --seat 와 함께 준다");
+  if (!o.dir && iter === null) throw bad("첫 호출에는 --iter 와 --answer 나 --seat 가 필요하다");
+  const known = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
+  const kept = known ? readAnswers(known) : [];
+  const answers = [];
+  for (const a of o.answer || []) answers.push(answerOf(a, iter, [...kept, ...answers.map((x) => ({ ...x.facts, iter, seat: x.seat }))], ctx.env));
+  const given = [...answers, ...said];
+  const dir = known || makeRunFolder(ctx, VERDICTS_KIND).dir;
   if (!o.dir) writeFileSync(join(dir, FILE), `max ${max ?? DEFAULT_MAX}\n`, { mode: 0o600 });
   if (given.length) appendFileSync(join(dir, FILE), `\n${given.map((g) => `${iter}\t${g.seat}\t${g.verdict}`).join("\n")}\n`);
+  keepAnswers(dir, kept, answers);
   const rec = readRecord(dir);
   const { problems, ...lines } = reportLines(rec);
   if (max !== null && max !== rec.max) problems.push(`한도는 첫 호출 때 ${rec.max} 로 정해졌다. --max ${max} 는 쓰지 않았다`);
