@@ -12,8 +12,9 @@ const USAGE = [
   '    [--days 365] [--claims <필드.json>]',
   '    build-single --storage 에 줄 가짜 JWT. 발급 시각은 응답 표의 녹화 시각이나 --clock, 만료는 --days 뒤.',
   '    --claims 는 앱이 읽는 필드를 담은 JSON 객체(예: sub, name, exp)',
-  '  ledger <ledger.jsonl> [--todo]',
+  '  ledger <ledger.jsonl> [--todo | --amendments --out <amendments.json>]',
   '    같은 step 과 item 은 마지막 줄만 냄. --todo 는 status 가 fail, redo 인 것만',
+  '    --amendments 는 검토자에게 줄 기준 개정 줄을 모두 --out 파일에 씀. 판정 말(status)은 뺌. 빈 칸은 null',
   '  sha256 <handoff.sha256>',
   '    줄마다 <sha256>, 빈칸 둘, <파일 이름>. 파일은 목록이 있는 폴더에서 찾아 대조',
   '종료: 0 통과, 1 대조 실패(다르거나 없는 파일), 2 인자 오류, 입력 못 읽음, --out 이 입력을 덮어씀, 쓰기 실패'
@@ -82,20 +83,34 @@ function parseRow(line) {
     return r && typeof r === 'object' && !Array.isArray(r) ? r : null;
   } catch (e) { return null; }
 }
+const AMENDMENT = ['step', 'item', 'before', 'after', 'reason', 'evidence', 'at'];
+function isAmendment(r) { return /^기준 개정/.test(r.item) || r.before !== undefined || r.after !== undefined; }
+// 검토자는 저자의 결론이 든 장부를 읽지 않으므로 개정 줄만 따로 냄
+function writeAmendments(o, rows) {
+  const clash = outputConflict([{ flag: '--out', file: o.out }], [{ flag: '장부', file: o.files[0] }]);
+  if (clash) throw new Error(clash);
+  const list = rows.filter(isAmendment).map((r) => Object.fromEntries(AMENDMENT.map((k) => [k, r[k] === undefined ? null : r[k]])));
+  writeJson(o.out, list);
+  return list.length;
+}
 function ledger(argv) {
-  const o = readArgs(argv, { values: [], flags: ['--todo'], files: 1 });
+  const o = readArgs(argv, { values: ['--out'], flags: ['--todo', '--amendments'], files: 1 });
+  if (Boolean(o.amendments) !== Boolean(o.out) || (o.amendments && o.todo)) throw new UsageError('--amendments 와 --out 은 함께 주고, --todo 와는 함께 주지 않음');
+  const all = [];
   const last = new Map();
   const broken = [];
   readText(o.files[0], '장부').split(/\r?\n/).forEach((line, i) => {
     if (!line.trim()) return;
     const r = parseRow(line);
-    if (r) last.set(JSON.stringify([r.step, r.item]), r);
-    else broken.push(i + 1);
+    if (!r) { broken.push(i + 1); return; }
+    all.push(r);
+    last.set(JSON.stringify([r.step, r.item]), r);
   });
+  if (broken.length) process.stderr.write('경고: JSON 객체가 아니라 건너뛴 줄: ' + broken.join(', ') + '\n');
+  if (o.amendments) return { out: o.out, amendments: writeAmendments(o, all), broken };
   const rows = Array.from(last.values());
   const todo = rows.filter((r) => r.status === 'fail' || r.status === 'redo');
   (o.todo ? todo : rows).forEach((r) => process.stdout.write(JSON.stringify(r) + '\n'));
-  if (broken.length) process.stderr.write('경고: JSON 객체가 아니라 건너뛴 줄: ' + broken.join(', ') + '\n');
   return { items: rows.length, todo: todo.length, broken };
 }
 

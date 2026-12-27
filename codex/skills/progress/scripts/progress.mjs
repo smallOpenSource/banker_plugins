@@ -7,7 +7,7 @@
  *    .omc/plans/*.md, docs/superpowers/plans/*.md, ~/.claude/plans/*.md, prd.json, ultragoal/goals.json). 트리 엔진은
  *    Claude Code 패널과 같은 progress-plan.mjs(hooks/progress-plan.mjs 의 같은 사본, scripts/sync-adapter.js 가 지킴).
  *  - 단계: 마지막 update_plan 의 계획. 없으면 이 세션에서 사용자가 입력한 요청.
- *  - 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출.
+ *  - 하위 목록: 진행 중인 단계(없으면 마지막 요청) 뒤의 최근 도구 호출. 이 도구 자신을 부른 것은 뺀다.
  * 파일은 읽기만 한다. --pane 만 tmux 칸을 열고 닫는다.
  *
  * 사용: node progress.mjs [--depth N] [--rollout FILE] [--follow] [--pane on|off]
@@ -28,9 +28,10 @@ const PANE_TITLE = 'banker-progress';
 const ID_RE = /^[0-9A-Za-z-]{8,64}$/;
 
 // 계획 파일인지: Claude Code 패널의 규칙에 OMX 의 계획 폴더(.omx/plans)를 더한다. 'plan', 'weak', null.
-export function codexPlanKind(path) {
+// CLAUDE_CONFIG_DIR 이 있으면 그 폴더의 plans/ 도 본다.
+export function codexPlanKind(path, env = process.env) {
   const p = String(path ?? '').replaceAll('\\', '/');
-  return planKind(p.replace(/\/\.omx\/plans\//, '/.omc/plans/'));
+  return planKind(p.replace(/\/\.omx\/plans\//, '/.omc/plans/'), env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : '');
 }
 
 export function rolloutFor(thread, env = process.env) {
@@ -130,9 +131,11 @@ export function pathsOf(call, cwd) {
   // The code input is JS source, so a Windows path in it has each backslash written twice.
   const code = call.name === 'apply_patch' ? '' : call.input.replace(/\\\\/g, '\\');
   const words = `${call.cmd} ${code}`.match(/[^\s'"`;|&<>(){},]+\.(?:md|json)\b/g) ?? [];
+  // 따옴표로 감싼 경로는 띄어쓰기가 있어도 하나로 본다
+  const quoted = [...`${call.cmd} ${code}`.matchAll(/(['"])([^'"`\n]+\.(?:md|json))\\?\1/g)].map((m) => m[2]).filter((w) => w.includes(' '));
   const heads = [...call.input.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)].map((m) => m[1].trim());
   const base = call.workdir || cwd;
-  return [...words, ...heads].map((w) => (w.startsWith('~/') ? join(homedir(), w.slice(2)) : isAbsolute(w) || !base ? w : resolve(base, w)));
+  return [...words, ...quoted, ...heads].map((w) => (w.startsWith('~/') ? join(homedir(), w.slice(2)) : isAbsolute(w) || !base ? w : resolve(base, w)));
 }
 
 // 이 세션이 마지막으로 다룬 계획 파일. 리뷰 기록 같은 약한 계획은 다른 계획이 없을 때만.
@@ -191,6 +194,24 @@ function callLine(c) {
   return `      - ${name}${what ? `: ${one(what, 80)}` : ''}`;
 }
 
+// 이 스킬의 progress.mjs 를 돌리기만 한 호출인지. 스킬로 부르면 늘 마지막 호출이고, 사용자에게 알려 주는 것이 없다.
+// 자리는 npm 길(banker-progress)과 플러그인 길(codex/skills/progress)만 본다. 다른 일을 함께 한 명령은 아니다.
+const SELF_RE = /\/(?:banker-progress|codex\/skills\/progress)\/scripts\/progress\.mjs$/;
+const ESCAPED = { n: '\n', r: '\r', t: '\t' };
+function shellCommand(c) {
+  if (c.cmd || c.name === 'apply_patch' || (c.input.match(/\btools\.\w+\(/g) ?? []).length !== 1) return c.cmd;
+  const m = c.input.match(/\btools\.exec_command\(\{[^]*?\bcmd["']?\s*:\s*(["'`])((?:\\[^]|(?!\1)[^\\])*)\1/);
+  return m ? m[2].replace(/\\([^])/g, (_, ch) => ESCAPED[ch] ?? ch) : '';
+}
+function isSelf(c) {
+  if (!`${c.cmd}${c.input}`.includes('progress.mjs')) return false;
+  const cmd = shellCommand(c).trim().replace(/\s*;\s*exit \$LASTEXITCODE$/i, '').replace(/\s+2>&1$/, '').replace(/^&\s+/, '').replaceAll('\\', '/');
+  if (/[;&|<>`\r\n]|\$\(/.test(cmd)) return false;
+  const [program = '', script = ''] = (cmd.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
+  return /(?:^|\/)node(?:\.exe)?$/i.test(program) && SELF_RE.test(script);
+}
+const recentCalls = (calls) => calls.filter((c) => !isSelf(c)).slice(-RECENT_CALLS).map(callLine);
+
 function stepLines(r) {
   const out = [];
   if (r.plan) {
@@ -198,7 +219,7 @@ function stepLines(r) {
     const current = r.plan.findIndex((s) => s.status === 'in_progress');
     r.plan.forEach((s, i) => {
       out.push(`  ${box(s.status) || '[ ]'} ${one(s.step, 100)}`);
-      if (i === current) out.push(...r.calls.slice(r.planAt).slice(-RECENT_CALLS).map(callLine));
+      if (i === current) out.push(...recentCalls(r.calls.slice(r.planAt)));
     });
     return out;
   }
@@ -207,7 +228,7 @@ function stepLines(r) {
   prompts.forEach((p, i) => {
     const last = i === prompts.length - 1;
     out.push(`  ${last ? '[>]' : '[x]'} ${one(p.text, 100)}`);
-    if (last) out.push(...r.calls.slice(p.at).slice(-RECENT_CALLS).map(callLine));
+    if (last) out.push(...recentCalls(r.calls.slice(p.at)));
   });
   return out;
 }

@@ -163,6 +163,30 @@ test("브리지 확인 명령이 원본의 자리(scripts, src, config)를 쓰�
   assert.equal(r.stdout.replaceAll("\r", ""), "document_symbols: ok list(len=1)\nError: cwd=한글 폴더\n", r.stderr);
 });
 
+// 7절의 Codex 설정 블록. CODEX_HOME 을 쓰는 사용자의 Codex 는 ~/.codex 를 읽지 않는다
+test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.codex 의 config.toml 만 고치고 그 경로를 찍는다", (t) => {
+  if (!needPython(t, python)) return;
+  const found = [...SKILL.matchAll(/<< 'PY'[^\n]*\n([\s\S]*?)\nPY\n/g)].map((m) => m[1]).filter((b) => b.includes("[mcp_servers.lsp_bridge]"));
+  assert.equal(found.length, 1, "브리지 등록 블록이 하나 있어야 함");
+  const kept = '[mcp_servers.other]\ncommand = "x"\n';
+  for (const [name, set] of [["codex-home", true], ["codex-default", false]]) {
+    const home = join(root, name), std = join(home, ".codex"), codex = set ? join(home, "코덱스 홈") : std;
+    mkdirSync(codex, { recursive: true });
+    writeFileSync(join(codex, "config.toml"), kept);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codex };
+    if (!set) delete env.CODEX_HOME;
+    for (let i = 0; i < 2; i += 1) {
+      const r = spawnSync(pyBin, ["-"], { cwd: home, input: found[0], encoding: "utf8", env });
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(r.stdout.includes(join(codex, "config.toml")), r.stdout);
+      const text = readFileSync(join(codex, "config.toml"), "utf8").replace(/\r\n/g, "\n");
+      assert.ok(text.startsWith(kept), text);
+      assert.equal(text.split("[mcp_servers.lsp_bridge]").length, 2, text);
+    }
+    if (set) assert.equal(existsSync(std), false, "기본 폴더를 만들지 않음");
+  }
+});
+
 // 0절의 프로젝트 언어 감지. 언어의 표시 파일이 하나만 있어도 찾아야 한다
 const LANGS = {
   ts: ["tsconfig.json", "package.json"], py: ["pyproject.toml", "setup.py", "main.py"], bash: ["run.sh"],

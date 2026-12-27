@@ -232,6 +232,7 @@ test("harness.py: 그대로 돌리면 목록만 나오고, 빈 그림을 알리�
   const { code, out, shots } = await run("/stock");
   assert.equal(code, 2, out);
   assert.match(out, /항목 8: 확인함 0, 실패 0, 누르지 않음 0, 확인하지 못함 0, 판정 안 함 8/);
+  assert.ok(out.includes(`보고에 적을 것: 결함마다 그림 파일의 경로(${shots} 아래). 보고에 적은 그림은 지우지 않음.`), out);
   for (const line of ["버튼 1 다시 읽기", "버튼 4 저장 (안 보임)", "버튼 5 닫기 (안 보임)", "입력 1 수량 (안 보임)"]) assert.ok(out.includes(`[목록] ${line}`), `${line}\n${out}`);
   assert.match(out, /그림 1 그린 그림 — 아직 눈으로 보지 않음/);
   assert.match(out, /그림 2 빈 그림 — 한 가지 색뿐이라 비어 보임/, "테두리와 둥근 모서리는 빼고 본다");
@@ -250,7 +251,7 @@ test("harness.py: act 는 증거만 적고, 판정은 mark 가 적는다. 모두
   const all = 'for i in items: mark(i, DONE, "봄")', skip = '\nmark(pick(items, "버튼", "저장"), SKIPPED, "자료가 바뀜")';
   const [done, skipped, broken] = await Promise.all([all, all + skip, acts(["버튼", "고장"]) + '\nmark(pick(items, "버튼", "고장"), DONE, "봄")'].map((x) => run("/stock", x)));
   assert.equal(done.code, 0, done.out);
-  assert.match(skipped.out, /판정: 통과 아님.*누르지 않음 1/);
+  assert.match(skipped.out, /판정: 통과 아님 - 확인하지 못했거나 누르지 않은 항목이 남음.*누르지 않음 1/);
   assert.equal(skipped.code, 2, skipped.out);
   assert.match(broken.out, /\[실패\] 버튼 3 고장 — 바뀐 것: 없음 \| 실패: 콘솔 오류 고장남/);
   assert.match(broken.out, /\[실패\] 버튼 3 고장 — .* \| 확인함 으로 바꾸지 않음: 봄/);

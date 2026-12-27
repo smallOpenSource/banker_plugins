@@ -88,7 +88,25 @@ chmod +x ~/bin/plantuml
 grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
 ```
 - 완성본만 `plantuml.jar` 이름을 얻는다. 받다가 끊겨 조각이 남았으면 따로 지운다: `rm -f ~/bin/plantuml.jar.part`. 위 블록에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
-- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac). 없으면 시퀀스와 activity(`start`, `stop` 문법)만 그려짐(1.2026.6 실측). 컴포넌트류는 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
+- **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / `brew install graphviz`(mac) / Windows 는 아래 블록. 없으면 시퀀스와 activity(`start`, `stop` 문법)만 그려짐(1.2026.6 실측). 컴포넌트류는 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
+- Windows 의 Graphviz 설치기는 PATH 를 바꾸지 않는다(16.1.0 실측). 설치한 뒤 사용자 PATH 에 더한다:
+```powershell
+winget install --id Graphviz.Graphviz -e
+& {
+  $ErrorActionPreference = 'Stop'
+  $dir = "$env:ProgramFiles\Graphviz\bin"
+  if (-not (Test-Path "$dir\dot.exe")) { throw "dot.exe 가 없음: $dir" }
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+  $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')   # %...% 를 풀지 않은 값. 그대로 두고 더하기만 함
+  $now = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::ExpandEnvironmentVariables($old)
+  if (($now -split ';' | ForEach-Object { $_.Trim('"').TrimEnd('\') }) -contains $dir) { "이미 PATH 에 있음: $dir" } else {
+    $key.SetValue('Path', (($old.TrimEnd(';'), $dir | Where-Object { $_ }) -join ';'), 'ExpandString')
+    "사용자 PATH 에 더함: $dir"
+  }
+  $key.Close()
+  [Environment]::SetEnvironmentVariable('BANKER_NONE', $null, 'User')   # 없는 변수를 지워, 떠 있는 탐색기가 PATH 를 다시 읽게 함
+}
+```
 - java 부재: `dnf install -y java-21-openjdk`(root) / `brew install openjdk` / 관리자 요청.
 
 ## 4. 소비 스킬 연결
@@ -102,6 +120,18 @@ grep -q 'HOME/bin' <<<"$PATH" || echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bash
 { ~/bin/plantuml -version || java -jar ~/bin/plantuml.jar -version; } 2>/dev/null | head -1   # 아무것도 안 나오면 둘 다 실패
 command -v dot >/dev/null && dot -V 2>&1 | head -1 || echo "graphviz(dot) 없음(시퀀스와 activity 만 됨, 컴포넌트류는 오류 글만 든 그림)"
 ```
+Windows 는 새 터미널에서도 되는지 따로 본다:
+```powershell
+& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
+  $keep = $env:Path; Push-Location $HOME
+  try {
+    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
+    foreach ($c in 'python --version', 'java -version', 'dot -V') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+  } finally { $env:Path = $keep; Pop-Location }
+}
+```
+"새 터미널에서 된다" 는 이 블록에서 종료 0 으로 판이 나온 것에만 적는다. 환경 스크립트를 읽거나 전체 경로를 써야만 되는 것은 그 명령과 함께 그렇다고 적는다.
+
 4-field 보고: 변경(설치 항목·venv 경로·env 파일) / Evidence(위 출력) / 검증(import·-version OK) / Unknown(관리자 권한 라이브러리 미설치 등).
 
 ## 함정

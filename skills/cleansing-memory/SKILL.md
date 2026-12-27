@@ -55,6 +55,8 @@ Codex = `AGENTS.md` 32768 B 프로젝트 예산 + 전역 파일 캡 없음.
   다른 버전에서는 1차 출처로 재확인하라.
 
 ## 메커니즘 (모르면 안전하게 못 자른다)
+- **설정 폴더**: 이 글의 `~/.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~/.codex` 는 `CODEX_HOME` 이
+  있으면 그 폴더다. 먼저 그 값을 보고, 로드되지 않는 기본 폴더의 파일을 재거나 고치지 않는다.
 - **CLAUDE.md 로드 순서**(전부 concat, **override 없음**): managed policy → user `~/.claude/CLAUDE.md`
   → project `./CLAUDE.md` 또는 `./.claude/CLAUDE.md` → local `./CLAUDE.local.md`.
   뒤가 앞을 덮지 않는다. **더해진다.** "뒤에 쓴 게 이긴다"고 가정하면 상충이 안 지워진다.

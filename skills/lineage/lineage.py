@@ -7,7 +7,7 @@ self-verifies the output markup. See SKILL.md for the full design and the
 `docs/lineage-change-request.html` spec for the classification rules.
 
 Runtime-agnostic: works from any transcript via --session / --from-transcript.
-Auto-discovery assumes Claude Code's ~/.claude/projects/<encoded-cwd>/ layout.
+Auto-discovery assumes Claude Code's ~/.claude/projects/<encoded-cwd>/ layout ($CLAUDE_CONFIG_DIR in place of ~/.claude).
 """
 
 import argparse
@@ -37,9 +37,9 @@ if sys.version_info < (3, 7):
 
 SCHEMA_VERSION = 2  # cache dir schema (v2: redacted summaries only)
 SUMMARIZER_VERSION = (
-    4  # bump when summarize_turn or the page redaction changes (B-3 cache key)
+    5  # bump when summarize_turn or the page redaction changes (B-3 cache key)
 )
-# 3: cut from redacted text (3.0.2); 4: split secrets joined first (3.0.8)
+# 3: cut from redacted text (3.0.2); 4: split secrets joined first (3.0.8); 5: long plans skipped, Codex's final answer
 USER_FOLD = 400  # collapse user messages longer than this (E-1)
 ECHO_ASK = 40  # echo-exchange: user question length ceiling (A-4)
 ECHO_REPLY = 5  # echo-exchange: assistant reply length ceiling (A-4)
@@ -914,6 +914,22 @@ def encode_cwd(cwd) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 
 
+def claude_project_dir():
+    """Where Claude Code keeps this folder's sessions. With CLAUDE_CONFIG_DIR set it is in that folder only: a record
+    left in ~/.claude is an older one, so it is not taken in its place."""
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or str(pathlib.Path.home() / ".claude")
+    return pathlib.Path(home) / "projects" / encode_cwd(pathlib.Path.cwd())
+
+
+def _tell_config_dir():
+    """After a miss: which folder was looked in, when CLAUDE_CONFIG_DIR chose it."""
+    if os.environ.get("CLAUDE_CONFIG_DIR") and not _codex_thread():
+        print(
+            f"[lineage] CLAUDE_CONFIG_DIR is set, so only this folder was looked in: {claude_project_dir()}",
+            file=sys.stderr,
+        )
+
+
 def codex_sessions_dir():
     """Where Codex keeps its session records (rollouts): <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl."""
     home = os.environ.get("CODEX_HOME") or str(pathlib.Path.home() / ".codex")
@@ -997,9 +1013,7 @@ def auto_discover_jsonl():
     if tid:  # inside Codex: this session or nothing, never a Claude Code one
         found = _codex_rollouts(f"rollout-*-{tid}.jsonl")
         return found[-1] if found else None
-    projdir = (
-        pathlib.Path.home() / ".claude" / "projects" / encode_cwd(pathlib.Path.cwd())
-    )
+    projdir = claude_project_dir()
     if not projdir.exists():
         return None
     try:
@@ -1016,9 +1030,7 @@ def project_jsonl_files():
     if _codex_thread():
         here = str(pathlib.Path.cwd())
         return [p for p in _codex_rollouts("rollout-*.jsonl") if _codex_cwd(p) == here]
-    projdir = (
-        pathlib.Path.home() / ".claude" / "projects" / encode_cwd(pathlib.Path.cwd())
-    )
+    projdir = claude_project_dir()
     if not projdir.exists():
         return []
     try:
@@ -1293,6 +1305,14 @@ def _codex_record(obj):
     return None
 
 
+def _codex_phase(obj):
+    """Whether a message record says it is "commentary" (said on the way) or the "final_answer", else None."""
+    p = obj.get("payload")
+    p = p if isinstance(p, dict) else {}
+    phase = (p["item"] if isinstance(p.get("item"), dict) else p).get("phase")
+    return phase if phase in ("commentary", "final_answer") else None
+
+
 def _codex_turn(obj, line_no, session_id, session_name):
     """The turn dict of one Codex rollout record, else None."""
     got = _codex_record(obj)
@@ -1317,6 +1337,7 @@ def _codex_turn(obj, line_no, session_id, session_name):
         "session": session_id,
         "session_name": session_name,
         "meta": False,
+        "phase": _codex_phase(obj),
     }
 
 
@@ -1434,6 +1455,19 @@ def classify_turns(turns, drop_trivia=True):
 
 
 # ---------------------------------------------------------------- Merge / echo
+def _join_said(p, t):
+    """Add what record `t` says to merged turn `p`. `parts` is what the summary is cut from: once Codex marks a final
+    answer, only that. `phase` stays "commentary" while nothing else was said."""
+    was, now = p.get("phase"), t.get("phase")
+    if now == "final_answer" and was != now:
+        p["parts"], p["phase"] = [t["text"]], now
+    elif was != "final_answer" or now != "commentary":
+        p["parts"].append(t["text"])
+        if was != "final_answer":
+            p["phase"] = now if was == now or not p["text"] else None
+    p["text"] = (p["text"] + "\n\n" + t["text"]).strip()
+
+
 def merge_assistant_runs(turns):
     """Merge consecutive assistant records (body + tool_use records) into one
     turn. PURE — never mutates input (so calling twice can't double-count tools).
@@ -1450,8 +1484,7 @@ def merge_assistant_runs(turns):
             and t.get("session") == p.get("session")
         ):
             if t["text"]:
-                p["text"] = (p["text"] + "\n\n" + t["text"]).strip()
-                p["parts"].append(t["text"])
+                _join_said(p, t)
             for k, v in t["tools"].items():
                 p["tools"][k] = p["tools"].get(k, 0) + v
             continue
@@ -1486,6 +1519,19 @@ def drop_echo_exchanges(turns):
     return [t for i, t in enumerate(turns) if i not in drop]
 
 
+def progress_indices(turns):
+    """Indices of a session's last turn while it only says what it is about to do: Codex has given no answer yet (all
+    it said is `commentary`) and every sentence is a plan. An earlier turn like that was stopped, and stays."""
+    last = {t.get("session"): i for i, t in enumerate(turns)}
+    return {
+        i
+        for i in last.values()
+        if turns[i]["role"] == "assistant"
+        and turns[i].get("phase") == "commentary"
+        and all(_PLAN_RE.match(s) for s in _sentences(turns[i]["text"]))
+    }
+
+
 def fill_missing_ts(turns):
     """Carry the previous timestamp forward to records that lack one, so a
     record with no ts sorts right after its predecessor (D-1 stable ordering)
@@ -1507,6 +1553,9 @@ _INTENT_ONLY_RE = re.compile(
     r"^.{0,30}(?:하겠습니다|합니다|해보겠습니다|확인합니다|봅니다|"
     r"보겠습니다|시작합니다|진행합니다)\.?$"
 )
+# A plan at any length ("...확인한 뒤 한 줄을 추가하겠습니다"). Not 모르겠습니다, 좋겠습니다, 되겠습니다, 않겠습니다,
+# 할 수 있겠습니다 and the like, which say something.
+_PLAN_RE = re.compile(r"^.*(?<![르좋되않있없같했었였못])겠습니다[.:!]?$")
 SHORT_DETAIL = 160
 SINGLE_SPLIT_MIN = SHORT_DETAIL
 
@@ -1520,6 +1569,34 @@ def _cut(s, n):
         return s
     head = _OPEN_MARKER_RE.sub("", s[: max(1, n - 1)])  # a marker cut in two goes whole
     return head.rstrip() + "…"
+
+
+def _sentences(text):
+    return [s.strip() for s in _SENT_SPLIT.split(text) if s and s.strip()]
+
+
+def _past_plans(parts):
+    """`parts` from the first sentence after the opening plans, headings between them left out. Unchanged when they
+    do not open with a plan or hold no prose after it (a code block or a table is none)."""
+    if not any(_PLAN_RE.match(s) for s in _sentences(parts[0])[:1]):
+        return parts
+    for i, part in enumerate(parts):
+        at = 0
+        for s in _sentences(part):
+            at = part.index(s, at)
+            if s.startswith(("|", "```")):
+                break
+            if not _PLAN_RE.match(s) and not re.match(r"^#{1,6}\s", s):
+                return [part[at:]] + parts[i + 1 :]
+            at += len(s)
+    return parts
+
+
+def _blocks(text):
+    """The paragraphs of a long text; a short one whole."""
+    if len(text) < SINGLE_SPLIT_MIN:
+        return [text]
+    return [b for b in re.split(r"\n\s*\n", text) if b.strip()] or [text]
 
 
 def naive_summary(text: str) -> str:
@@ -1558,15 +1635,18 @@ def summarize_turn(turn):
     """One-line summary that carries the CONCLUSION, not just the intent (B-2).
 
     Reads head + tail: the conclusion clause of an execution turn lives at the
-    end. If the opener is a pure intent sentence, the tail takes over entirely.
+    end. The plans a turn of several messages opens with are skipped; if the opener
+    is still a pure intent sentence, the tail takes over entirely.
     """
     parts = [p for p in (turn.get("parts") or []) if p.strip()]
+    if len(parts) > 1:
+        parts = _past_plans(parts)
+    elif not parts or turn.get("phase") != "final_answer":
+        parts = [turn["text"]]
     if len(parts) < 2:
-        if len(turn["text"]) < SINGLE_SPLIT_MIN:
-            return naive_summary(turn["text"])
-        parts = [b for b in re.split(r"\n\s*\n", turn["text"]) if b.strip()] or parts
-        if len(parts) < 2:
-            return naive_summary(turn["text"])
+        parts = _blocks(parts[0])
+    if len(parts) < 2:
+        return naive_summary(parts[0])
     head = _summary_from(parts[0]) or naive_summary(parts[0])
     if _INTENT_ONLY_RE.match(head):
         only = _summary_from(_tail_block(parts), from_end=True)
@@ -2581,9 +2661,10 @@ def write_llm_cache(turn_id, session, digest, keep, summary):
 
 
 def heuristic_drops(turns, args):
-    """{index: why} for the rules' judgement calls: echo exchanges, tool-only turns."""
+    """{index: why} for the rules' judgement calls: echo exchanges, a last turn with only plans, tool-only turns."""
     drops = {}
     if args.drop_trivia:
+        drops.update((i, "progress") for i in progress_indices(turns))
         drops.update((i, "echo") for i in echo_indices(turns))
     if args.hide_tool_only:
         for i, t in enumerate(turns):
@@ -3098,7 +3179,7 @@ def _load_decisions(files):
         ):
             print(
                 f"[lineage] WARN: {f}: all {len(items)} decisions are null; the rules "
-                "decide those turns",
+                "decide those turns, so tell the user no summary was rewritten there",
                 file=sys.stderr,
             )
     return merged
@@ -3624,6 +3705,7 @@ def _read_all_sessions(args):
         print(
             "[lineage] --all-sessions: no jsonl found in project dir", file=sys.stderr
         )
+        _tell_config_dir()
         return 2, [], "session", None
     starts = {p: session_start(p) for p in files}
     turns = []
@@ -3677,6 +3759,7 @@ def _read_discovered(args):
             "\n(non-ASCII cwd may not auto-encode — use --session)",
             file=sys.stderr,
         )
+        _tell_config_dir()
         return 2, [], "session", None
     turns = _load_turns_from(f, args.unsafe_schema, f.stem, None)
     print(f"[lineage] auto-discovered session: {f.name}", file=sys.stderr)
@@ -3745,10 +3828,11 @@ def _run_emit(turns, session_id, jsonl_path, args):
 
 
 def _rulebase_turns(turns, args):
-    """The turns a --rulebase page shows: echo exchanges and tool-only turns gone (unless kept), then the range.
-    None on an invalid --turns."""
+    """The turns a --rulebase page shows: echo exchanges, a last turn with only plans and tool-only turns gone (unless
+    kept), then the range. None on an invalid --turns."""
     if args.drop_trivia:
-        turns = drop_echo_exchanges(turns)
+        plans = progress_indices(turns)
+        turns = drop_echo_exchanges([t for i, t in enumerate(turns) if i not in plans])
     if args.hide_tool_only:
         turns = [
             t for t in turns if not (t["role"] == "assistant" and not t["text"].strip())

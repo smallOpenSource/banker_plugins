@@ -3599,6 +3599,17 @@ class Result(Cutting, unittest.TestCase):
         report = json.loads((root / "out/report.json").read_text("utf-8"))
         self.assertEqual(sum(r["new"] for r in report["layers"].values()), 1)
 
+    def test_check_is_left(self):
+        """emg: 결과가 바뀐 build 만 확인이 남았다는 줄로 끝남"""
+        root = self.small()
+        self.assertNotIn(emg.CHECK_LEFT, inside("build", root, "--plan")[1])
+        self.assertEqual(self.built(root).splitlines()[-1], emg.CHECK_LEFT)
+        self.assertNotIn(emg.CHECK_LEFT, self.built(root))
+        (root / "out/player.js").write_text("", "utf-8")
+        text = self.built(root)
+        self.assertIn("바꾼 파일: player.js", text)
+        self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+
     def test_plan_without_sizes(self):
         """층의 크기를 적지 않은 옛 계획은 처음 볼 때 채운다."""
         root = self.small()

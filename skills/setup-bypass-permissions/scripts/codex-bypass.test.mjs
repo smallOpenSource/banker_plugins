@@ -1,7 +1,7 @@
 // Tests for codex-config.mjs and codex-bypass.mjs. Run: node --test skills/setup-bypass-permissions/scripts/codex-bypass.test.mjs
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { after, test } from 'node:test';
 import { definedInline, findKey, removeKey, setKey, tablesSetting, writeToml } from './codex-config.mjs';
 import { symlinkSkip } from '../../../scripts/test-fixtures/can-symlink.mjs';
 import { overridingProfile, policyBlock, policyFiles, status, turnOff, turnOn } from './codex-bypass.mjs';
+import { offCommand } from './off-command.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'codex-bypass.mjs');
 const root = mkdtempSync(join(tmpdir(), 'codex-bypass-'));
@@ -43,7 +44,7 @@ test('on records the values before, off puts them back, and everything else stay
   assert.equal(findKey(on, '', 'sandbox_mode').raw, '"danger-full-access"');
   assert.equal(readFileSync(`${file}.bypass-permissions.bak`, 'utf8'), CONFIG);
   assert.equal(turnOn({ file, policies: [] }).msg, '이미 켜져 있음');
-  assert.equal(turnOff({ file }).code, 0);
+  assert.deepEqual(turnOff({ file }), { code: 0, msg: `끔: 켜기 전 값으로 되돌림\n켜기 전 원본이 남아 있음: ${file}.bypass-permissions.bak. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됨` });
   assert.equal(readFileSync(file, 'utf8'), CONFIG);
   assert.ok(!existsSync(`${file}.bypass-permissions.json`));
   assert.match(status({ file, policies: [] }).msg, /꺼짐: approval_policy = "on-request", sandbox_mode = \(없음\)\n프로필이 따로 정함.*profiles\.fast/);
@@ -54,7 +55,7 @@ test('with no record, off takes the keys away only when both hold this script\'s
   turnOff({ file });
   assert.equal(readFileSync(file, 'utf8'), 'approval_policy = "never"\nsandbox_mode = "workspace-write"\n', 'a never the user set alone stays');
   const both = home('a = 1\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n');
-  turnOff({ file: both });
+  assert.equal(turnOff({ file: both }).msg, '끔: 이 스크립트가 쓰는 두 값의 키를 뺌', 'no backup, no word of one');
   assert.equal(readFileSync(both, 'utf8'), 'a = 1\n');
   const fresh = home();
   turnOn({ file: fresh, policies: [] });
@@ -89,6 +90,34 @@ test('an organization policy that does not allow the values, a linked config, an
   const r = spawnSync(process.execPath, [SCRIPT, 'on', '--yes'], { env: { ...process.env, CODEX_HOME: dirname(linked) }, encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.equal(readFileSync(real, 'utf8'), CONFIG);
+});
+
+test('the off command is named the way this copy was installed', () => {
+  const codexHome = join(root, 'codex home');
+  const at = (target, ...parts) => offCommand(target, { dir: join(...parts), codexHome });
+  const npm = [codexHome, 'skills', 'banker-setup-bypass-permissions'];
+  const plugin = [codexHome, 'plugins', 'cache', 'banker', 'banker', '1.0.0', 'skills', 'setup-bypass-permissions'];
+  const claude = [root, '.claude', 'plugins', 'cache', 'banker', 'banker', '1.0.0', 'skills', 'setup-bypass-permissions'];
+  assert.equal(at('codex', ...npm), '$banker-setup-bypass-permissions off codex');
+  assert.equal(at('claude', ...npm), '$banker-setup-bypass-permissions off claude');
+  assert.equal(at('codex', ...plugin), '$banker:setup-bypass-permissions off codex');
+  assert.equal(at('codex', ...claude), '/banker:setup-bypass-permissions off codex');
+  assert.equal(at('claude', ...claude), '/banker:setup-bypass-permissions off');
+  assert.equal(at('codex', root, 'checkout', 'skills', 'setup-bypass-permissions'), '/banker:setup-bypass-permissions off codex (Codex 는 $banker-setup-bypass-permissions off codex, 플러그인 설치면 $banker:setup-bypass-permissions off codex)');
+});
+
+test('on ends with what the last answer must say: when it applies and how to turn it off', () => {
+  const dir = join(root, 'npm copy', 'skills', 'banker-setup-bypass-permissions');
+  cpSync(dirname(SCRIPT), join(dir, 'scripts'), { recursive: true });
+  const file = home(CONFIG);
+  const cli = (...args) => spawnSync(process.execPath, [join(dir, 'scripts', 'codex-bypass.mjs'), ...args], { env: { ...process.env, CODEX_HOME: dirname(file) }, encoding: 'utf8' });
+  const TELL = '다음 Codex 세션부터 적용됩니다. 끄는 명령: $banker-setup-bypass-permissions off codex"';
+  const refused = cli('on').stdout;
+  const on = cli('on', '--yes');
+  assert.equal(on.status, 0, on.stdout);
+  assert.deepEqual(on.stdout.trimEnd().split('\n').slice(-2), [`설정 파일: ${file}`, `마지막 답에 적을 것: "켰습니다. ${TELL}`]);
+  assert.equal(cli('on', '--yes').stdout.trimEnd().split('\n').at(-1), `마지막 답에 적을 것: "이미 켜져 있습니다. ${TELL}`);
+  assert.doesNotMatch(refused + cli('status').stdout + cli('off').stdout, /마지막 답에 적을 것/);
 });
 
 test('a folder this account cannot write ends with 3', { skip: (process.platform === 'win32' || process.getuid?.() === 0) && 'POSIX modes as a non-root user' }, () => {

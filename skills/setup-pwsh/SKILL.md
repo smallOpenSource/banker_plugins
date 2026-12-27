@@ -25,6 +25,7 @@ banker 의 Windows 워크플로 - Claude Code 의 Git Bash 배선, Codex/OMX 의
 $PSVersionTable.PSVersion
 $env:OS                       # Windows = 'Windows_NT' (PS 5.1·7 공통), 비-Windows 는 미설정
 Get-Command git, pwsh -ErrorAction SilentlyContinue
+Get-AppxPackage -Name Microsoft.WindowsTerminal | Select-Object Name, Version   # 나오는 것이 없으면 Windows Terminal 이 없음
 ```
 - **Windows 판정 = `$env:OS -eq 'Windows_NT'`** (또는 `[System.Environment]::OSVersion.Platform -eq 'Win32NT'`).
   ⚠️ `$IsWindows` 자동 변수는 **PowerShell 7+ 에만** 있어, 이 스킬이 업그레이드하려는 **Windows PowerShell 5.1
@@ -51,12 +52,15 @@ if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
 - curl 의 종료 60(인증서 검증 실패)도 오프라인이 아니다. 망은 열려 있고, TLS 를 가로채는 사내 프록시의 인증서를 OS 가 믿지 않는 것이다. '인증서 문제로 설치하지 않음' 으로 보고한다.
 
 ## 1. winget 설치
+0절에서 없던 것의 줄만 부른다. `winget install` 은 이미 있는 패키지도 새 판이 있으면 업그레이드한다.
 ```powershell
 winget install --id Microsoft.PowerShell -e
 winget install --id Microsoft.WindowsTerminal -e
 winget install --id Git.Git -e
 ```
-winget 은 이미 설치된 패키지를 스스로 skip 한다(멱등) - 강제 재설치 불필요.
+- PowerShell 설치가 `0x80073d19`(로그온 세션이 없어 MSIX 를 깔지 못함. SSH 에서 남)로 실패하면 `winget install --id Microsoft.PowerShell -e --installer-type wix` 로 MSI 를 깐다.
+- 실패한 시도는 다시 해서 성공해도 오류와 종료 코드를 보고에 적는다.
+
 방금 설치한 `pwsh`, `git` 은 지금 셸의 `PATH` 에 아직 없다. 새 터미널을 열고 나서 다음으로 간다.
 ```powershell
 git config --global core.autocrlf input

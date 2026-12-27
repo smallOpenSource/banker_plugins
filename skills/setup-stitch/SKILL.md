@@ -60,7 +60,7 @@ codex mcp add stitch -- ~/bin/stitch-proxy.sh
 codex mcp list                                   # stitch 등록 확인. enabled 는 등록됐다는 뜻이지 연결됐다는 뜻이 아님
 ```
 - 도구 목록은 Codex 를 다시 시작한 뒤 `/mcp` 에서 본다.
-- 키를 셸에서 export 하는 방식이면 `~/.codex/config.toml` 의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
+- 키를 셸에서 export 하는 방식이면 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
 
 ## 2. windows
 `~/bin` 셸 스크립트 대신 **WSL2** 권장(위 절차 그대로). native 면 `.cmd` 래퍼에 `set STITCH_API_KEY=…` 후
@@ -76,11 +76,12 @@ codex mcp list                                   # stitch 등록 확인. enabled
 ## 3. 검증·보고
 - 등록: Claude Code 는 `claude mcp list`, Codex 는 `codex mcp list` 에 `stitch` 가 있음.
 - 연결: 키를 넣고 다시 시작한 세션에서 Stitch 도구 하나(예: 프로젝트 목록)가 오류 없이 답함. `✔ Connected` 와 `enabled` 는 키가 `YOUR_STITCH_API_KEY` 그대로여도 나올 수 있어(실측: Claude Code) 연결의 근거가 아니다.
-- 키가 아직 없으면 "등록만 함, 연결은 확인하지 못함" 으로 보고하고 아래를 모두 알린다. 키를 채팅에 붙여 달라고 하지 않는다.
+- 키가 아직 없으면 "등록만 함, 연결은 확인하지 못함" 으로 보고하고, 아래 다섯 줄을 하나도 빼지 않고 옮긴다. 키를 넣는 법을 다시 물어도 같다. 키를 채팅에 붙여 달라고 하지 않는다.
   1. 받는 곳: https://stitch.withgoogle.com/settings
   2. 넣는 곳: 사용자가 자기 터미널에서 `~/bin/stitch-proxy.sh` 의 `YOUR_STITCH_API_KEY` 를 바꿈(환경변수 방식을 골랐으면 그 자리)
   3. 키가 든 파일은 커밋하지 않음
-  4. 넣은 뒤: 에이전트를 다시 시작하고, `claude mcp list`(Codex 는 `codex mcp list`)로 등록을 본 다음, Stitch 도구 하나를 불러 연결을 확인(목록의 `✔ Connected`, `enabled` 는 인증 확인이 아님)
+  4. 넣은 뒤 등록 확인: 터미널에서 `claude mcp list`(Codex 는 `codex mcp list`)를 실행해 `stitch` 가 있는지 봄. 목록의 `✔ Connected`, `enabled` 는 인증 확인이 아님
+  5. 연결 확인: 에이전트를 다시 시작하고 Stitch 도구 하나를 부름
 - 미연결: key 오타 / npx 네트워크 / Node 부재 점검. MCP 반영엔 세션 갱신 필요할 수 있음.
 
 ## 함정

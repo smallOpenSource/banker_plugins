@@ -11,7 +11,7 @@
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -145,16 +145,18 @@ test("강제 지우기(rm -f, rm -rf, Remove-Item -Force)는 다른 명령과 �
   assert.deepEqual(forced.filter(({ text }) => !alone(text)).map(where), []);
 });
 
-test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이 있음", () => {
+// 지우는 명령을 아예 두지 않는 문서: 남긴 경로를 보고하게 한다
+const KEPT = /^- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*남긴 임시 폴더의 경로도 적는다/m;
+test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이나 지우지 않는다는 말이 있음", () => {
   const made = COMMANDS.filter(({ text }) => /\n|&&/.test(text))
     .flatMap(({ file, text }) => [...text.matchAll(/\b([A-Z]+)=\$\(mktemp -d[^)]*\)([^\n]*)/g)].map(([, name, rest]) => ({ file, text, name, rest })));
   assert.ok(made.length >= 20, `임시 폴더 ${made.length}개`);
   assert.deepEqual(made.filter(({ name, rest }) => !/^(?:;| &&) echo "임시 폴더: \$([A-Z]+)"/.exec(rest)?.[1].startsWith(name)).map(where), []);
-  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`')), []);
+  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`') && !KEPT.test(read(file))), []);
   const windows = COMMANDS.filter(({ text }) => /\n|;/.test(text) && /NewGuid\(\)|GetRandomFileName\(\)/.test(text));
   assert.ok(windows.length >= 2, `PowerShell 의 임시 폴더 ${windows.length}개`);
   assert.deepEqual(windows.filter(({ text }) => !/"임시 폴더: \$[A-Z]"/.test(text)).map(where), []);
-  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`')).map(where), []);
+  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`') && !KEPT.test(read(file))).map(where), []);
 });
 
 test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않고, git 을 먼저 갖추고, 스킬셋과 판을 확인함", () => {
@@ -231,11 +233,13 @@ test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은
   for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
 });
 
-test("motion-graphic-make 는 정지 화면을 뽑아 검증 주체에게 넘기고, 보지 못한 APPROVE 를 받지 않음", () => {
+test("motion-graphic-make 는 정지 화면과 계획을 검증 주체에게 넘기고, 화면, 실제 길이, 계획 일치가 없는 APPROVE 를 받지 않음", () => {
   const flow = section("skills/motion-graphic-make/SKILL.md", "## 흐름");
   const verify = flow.slice(flow.indexOf("6. **독립 검증**"), flow.indexOf("7. **정리**"));
   assert.match(verify, /^\s*ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 /m);
-  assert.match(verify, /정지 화면을 직접 봤다고 해야 완료로 간다/);
+  assert.match(verify, /`<APPROVE\|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초\(계획 <초>초\), 계획과 <일치\|다른 점>`/);
+  assert.match(verify, /직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다/);
+  assert.match(flow, /^1\. \*\*계획\*\*[^]*?글꼴 이름\)을 사용자에게 보여 주고/m);
 });
 
 test("audit-mock 의 ruff 규칙에 비밀번호 규칙(S)이 없고, 자격증명 판정을 보고서에 적지 않음", () => {
@@ -250,10 +254,17 @@ test("refresh-git-ignore 는 무시된 경로의 목록을 규칙의 목록으�
   assert.equal(text.match(/grep -nxF/g).length, 2);
 });
 
+test("refresh-git-ignore 는 추적 여부를 규칙이 가리킬 가장 좁은 경로로 보고, 덧붙일 때 기존 줄을 바꾸지 않게 함", () => {
+  const text = read("skills/refresh-git-ignore/SKILL.md");
+  assert.doesNotMatch(text, /git ls-files <dir>|tracked 서브트리 밖/);
+  assert.match(text, /`git ls-files -- 'tools\/__pycache__'` 가 0줄이면 상위 `tools\/` 가 추적 중이어도/);
+  assert.match(text, /기존 줄 끝\(LF, CRLF\)을 따르고[^\n]*`git diff -- \.gitignore` 에 이번에 생긴 `-` 줄이 없는지/);
+});
+
 test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 단정하고, 못 한 검수를 알림", () => {
   const text = read("skills/rfp-author/SKILL.md");
   const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));
-  for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/]) assert.match(review, word);
+  for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/, /변환 전에 반드시 한다/, /도구가 없거나 부름이 실패한 때만 건너뛴다/]) assert.match(review, word);
   assert.match(section("skills/rfp-author/references/vendor-rfp-structure.md", "## 3."), /없는 수치는 그 칸에 `〈OPEN: 발주자 확인〉`/);
   assert.match(read("skills/rfp-author/templates/rfp-skeleton.md"), /\*\*전부를 발주자에게 양도한다\*\*/);
 });
@@ -293,6 +304,45 @@ test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_B
     assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: chromium_headless_shell-1201`);
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// /app 이 없고 umask 가 077 이면 sudo mkdir -p 가 /app 을 root 만 들어가는 폴더로 만들어, 그 안의 777 폴더에도 설치하지 못했다.
+test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform === "win32" && "RHEL 8 의 bash 블록" }, () => {
+  const text = readFileSync(join(ROOT, "skills/setup-playwright/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const block = /```bash\n( {2}F=\/etc\/profile\.d\/playwright\.sh\n[^]*?)\n {2}# X11/.exec(text)[1];
+  const root = process.getuid() === 0;
+  const dir = mkdtempSync(join(tmpdir(), "pw-place-"));
+  const mk = (...parts) => { const d = join(dir, ...parts); mkdirSync(d, { recursive: true }); if (root) chownSync(d, 65534, 65534); return d; };
+  const [bin, etc, opt, app] = ["bin", "etc", "opt", "app"].map((d) => mk(d));
+  const file = join(etc, "playwright.sh"), fresh = join(opt, "playwright-browsers"), old = mk("app", "playwright-browsers");
+  if (root) chownSync(dir, 65534, 65534);
+  writeFileSync(join(bin, "sudo"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  const script = block.replaceAll("/etc/profile.d/", `${etc}/`).replaceAll("/opt/", `${opt}/`);
+  assert.ok(!/(?<![\w}])\/(?:etc|opt)\//.test(script.replaceAll(dir, "T")), "진짜 /etc, /opt 는 건드리지 않음");
+  const run = () => {
+    const r = spawnSync("bash", ["-c", `umask 077\n${script}`], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, PLAYWRIGHT_BROWSERS_PATH: "/home/me/own" }, ...(root ? { uid: 65534, gid: 65534 } : {}) });
+    return [r.stdout.trim(), existsSync(file) ? readFileSync(file, "utf8") : ""];
+  };
+  const expected = (place) => [`브라우저 자리: ${place}`, `export PLAYWRIGHT_BROWSERS_PATH=${place}\nexport DISPLAY=:99\n`];
+  try {
+    assert.deepEqual(run(), expected(fresh), "처음이면 /opt. 이 셸의 변수는 따르지 않음");
+    assert.deepEqual(run(), expected(fresh), "다시 돌려도 같음");
+    writeFileSync(file, `export PLAYWRIGHT_BROWSERS_PATH=${old}\n`);
+    if (root) chownSync(file, 65534, 65534);
+    assert.deepEqual(run(), expected(old), "전에 /app 에 깔았으면 그대로");
+    chmodSync(app, 0);
+    assert.deepEqual(run(), expected(fresh), "/app 에 들어가지 못하면 /opt");
+    rmSync(file);
+    rmSync(fresh, { recursive: true });
+    chmodSync(opt, 0);
+    const [said, env] = run();
+    assert.match(said, /에 일반 사용자로 쓸 수 없음\. 멈추고/);
+    assert.equal(env, "", "쓸 수 없는 자리는 환경 파일에 적지 않음");
+  } finally {
+    chmodSync(app, 0o755);
+    chmodSync(opt, 0o755);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

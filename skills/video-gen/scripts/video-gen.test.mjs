@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CATALOG } from "./vg-catalog.mjs";
 import { deckToScenes } from "./vg-deck.mjs";
 import { Painter } from "./vg-draw.mjs";
-import { tagColor, yuvFrame } from "./mp4-color.mjs";
+import { tagColor, tagSync, yuvFrame } from "./mp4-color.mjs";
 import { loadEngine, mp4Writer } from "./vg-engine.mjs";
 import { counter, decimals, ease, fitGap, grouped, rand, stagger, stripes, track } from "./vg-fx.mjs";
 import { cleanText, imageInfo, readScenes } from "./vg-model.mjs";
@@ -362,6 +362,99 @@ test("the MP4 says how its colors were made, and its pictures stay where the ind
   assert.throws(() => tagColor(Buffer.from("not an mp4 at all, just text")), /moov 상자가 없음/);
 });
 
+/** An MP4 of this many frames, a bar moving over a grey that changes: no two of them look the same. */
+async function movingMp4(frames) {
+  const [width, height] = [64, 48];
+  const w = await mp4Writer({ width, height, fps: 30 });
+  for (let f = 0; f < frames; f++) {
+    const px = new Uint8Array(width * height * 4).fill(40 + 3 * f);
+    for (let y = 0; y < height; y++) px.fill(255, (y * width + f) * 4, (y * width + f + 8) * 4);
+    w.add(px);
+  }
+  return w.finish().bytes;
+}
+
+/** Every box by type, those inside others too. Fails when the boxes in a box do not fill it to its last byte. */
+function boxTree(bytes) {
+  const inside = { moov: 8, trak: 8, mdia: 8, minf: 8, stbl: 8, stsd: 16, avc1: 86 };
+  const found = {};
+  const walk = (from, to, name) => {
+    let at = from;
+    while (at + 8 <= to) {
+      const [size, type] = [bytes.readUInt32BE(at), bytes.toString("latin1", at + 4, at + 8)];
+      assert.ok(size >= 8, `${type} in ${name}: size ${size}`);
+      (found[type] ??= []).push({ at, body: at + 8, end: at + size });
+      if (inside[type]) walk(at + inside[type], at + size, type);
+      at += size;
+    }
+    assert.equal(at, to, `the boxes in ${name} end where it ends`);
+  };
+  walk(0, bytes.length, "the file");
+  return found;
+}
+
+// Without stss every frame counts as one to start from: a player that jumps into the video lands on another frame.
+test("the MP4 lists the frames a player can start from: exactly its IDR frames", async () => {
+  const frames = 50;
+  const bytes = await movingMp4(frames);
+  const { stss, stsz, mdat, ...rest } = boxTree(bytes);
+  assert.equal(stss?.length, 1, "one stss box");
+  const u32s = (from, to) => Array.from({ length: (to - from) / 4 }, (_, i) => bytes.readUInt32BE(from + 4 * i));
+  // the encoder writes the frames one after another, so the sizes alone say where each one is
+  const sizes = u32s(stsz[0].body + 12, stsz[0].end);
+  assert.equal(sizes.length, frames);
+  let at = mdat[0].body;
+  const idr = sizes.flatMap((size, i) => {
+    const types = [];
+    for (const end = at + size; at < end; at += 4 + bytes.readUInt32BE(at)) types.push(bytes[at + 4] & 31);
+    return types.includes(5) ? [i + 1] : [];
+  });
+  assert.equal(at, mdat[0].end, "the frames fill mdat");
+  assert.ok(idr.length > 1 && idr.length < frames, `some frames are IDR, not all: ${idr}`);
+  const [count, ...numbers] = u32s(stss[0].body + 4, stss[0].end);
+  assert.deepEqual(numbers, idr);
+  assert.equal(count, idr.length);
+  assert.equal(bytes.readUInt32BE(rest.stco[0].body + 8), mdat[0].body, "the first chunk is still where stco says");
+  assert.equal(tagSync(bytes), bytes, "a file that has the list gets no second one");
+});
+
+test("an MP4 whose frames are all IDR needs no list, and one that cannot be read stops with the reason", async () => {
+  assert.equal(boxTree(await movingMp4(1)).stss, undefined);
+  const bytes = await movingMp4(30);
+  const { stss, stsz, stsc, stco } = boxTree(bytes);
+  const broken = (at, value) => {
+    const copy = Buffer.from(bytes);
+    copy.write("free", stss[0].at + 4, "latin1"); // as if the encoder's file, which has no stss
+    copy.writeUInt32BE(value, at);
+    return () => tagSync(copy);
+  };
+  assert.throws(broken(stsz[0].body + 8, 0xffffffff), /stsz 표가 상자보다 김/);
+  assert.throws(broken(stsc[0].body + 12, 1), /stsc 와 stsz 의 프레임 수가 다름/);
+  assert.throws(broken(stco[0].body + 8, bytes.length), /프레임 자료를 읽을 수 없음/);
+  assert.throws(broken(stsz[0].at, 4), /상자 크기가 맞지 않음/);
+});
+
+const noFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0 ? false : "ffmpeg 없음: 상자는 앞의 시험이 봄";
+test("a jump into the middle of the MP4 shows the frame that playing up to it shows", { skip: noFfmpeg }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "video-gen-"));
+  try {
+    const file = join(dir, "v.mp4");
+    writeFileSync(file, await movingMp4(50));
+    const frame = (before, after) => {
+      const r = spawnSync("ffmpeg", ["-v", "error", ...before, "-i", file, ...after, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"]);
+      assert.equal(r.status, 0, String(r.stderr));
+      assert.equal(r.stdout.length, (64 * 48 * 3) / 2, "one frame");
+      return r.stdout;
+    };
+    for (const n of [10, 20, 33, 45]) {
+      const jumped = frame(["-ss", String((n - 0.5) / 30)], []);
+      assert.ok(jumped.equals(frame([], ["-vf", `select=eq(n\\,${n})`])), `frame ${n}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the CLI checks outputs before rendering and never replaces a file without --force", () => {
   const dir = mkdtempSync(join(tmpdir(), "video-gen-"));
   try {
@@ -370,7 +463,8 @@ test("the CLI checks outputs before rendering and never replaces a file without 
     assert.equal(run(["check", "--scene", "s.json"], dir).status, 0);
     const ok = run(["render", "--scene", "s.json", "--out", "v.mp4"], dir);
     assert.equal(ok.status, 0, ok.stderr);
-    assert.match(ok.stdout, /OK 장면 1, 0\.5초/);
+    assert.match(ok.stdout, /^OK 장면 1, 0\.5초/m);
+    assert.equal(ok.stdout.trimEnd().split("\n").at(-1), '마지막 답에 적을 것: "프로그램이 센 프레임은 6/6 입니다. 영상을 재생기로 재생해 보지는 않았습니다." 재생기로 봤으면 둘째 문장 대신 본 것을 적습니다.');
     assert.equal(run(["render", "--scene", "s.json", "--out", "v.mp4"], dir).status, 2);
     assert.equal(run(["still", "--scene", "s.json", "--at", "0.2", "--out", "missing/x.png"], dir).status, 2);
     assert.equal(run(["render", "--scene", "s.json", "--out", "v.mov"], dir).status, 2);

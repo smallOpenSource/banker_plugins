@@ -214,7 +214,7 @@ for (const [layout, hud] of LAYOUTS) {
     const c = setup(hud);
     const res = turnOn(c);
     assert.equal(res.ok, true, res.message);
-    assert.match(res.message, /8MB 이상이면 ctx 옆에 payload가 표시됩니다/);
+    assert.match(res.message, /8MB 이상이면 ctx 옆에 payload가 표시됩니다\. Claude Code 를 다시 시작하지 않아도 됩니다\./);
     assert.equal(markers(readFileSync(c.hudFile, "utf8")), 1);
     assert.equal(render(c, transcriptOf(c.dir, NINE_MB)), "ctx:21%|<payload:28%/9.0MB>|se:1.0hr\n");
   });
@@ -240,11 +240,24 @@ for (const [layout, hud] of LAYOUTS) {
   });
 }
 
-test("on tells a v4 wrapper that the size shows in its PL segment", () => {
+test("on tells a v4 wrapper that the size shows in its PL segment, with no restart", () => {
   const res = turnOn(setup(HUD_V4));
   assert.equal(res.ok, true, res.message);
-  assert.match(res.message, /PL 칸에 요청 크기가 늘 표시됩니다/);
+  assert.match(res.message, /PL 칸에 요청 크기가 늘 표시됩니다\. Claude Code 를 다시 시작하지 않아도 됩니다\./);
   assert.doesNotMatch(res.message, /8MB|ctx 옆/);
+});
+
+test("on ends with what the last answer must say, and points at the warning when there is one", () => {
+  const last = (res) => res.message.split("\n").at(-1);
+  const TELL = '마지막 답에 적을 것: "켰습니다. Claude Code 를 다시 시작하지 않아도 됩니다."';
+  const c = setup(HUD_V4);
+  writeFileSync(c.settingsFile, JSON.stringify({ statusLine: { command: `node ${c.hudFile}` } }));
+  assert.equal(last(turnOn(c)), TELL);
+  assert.doesNotMatch(turnOn(c).message + turnOff(c).message, /마지막 답에 적을 것/, "only when it was turned on");
+  writeFileSync(c.settingsFile, JSON.stringify({ statusLine: { command: "node other.mjs" } }));
+  const warned = turnOn(c);
+  assert.match(warned.message, /\n주의: statusLine 명령에 /);
+  assert.equal(last(warned), `${TELL} 위의 "주의" 도 적습니다.`);
 });
 
 test("a v4 wrapper saved with CRLF is still taken for v4", () => {

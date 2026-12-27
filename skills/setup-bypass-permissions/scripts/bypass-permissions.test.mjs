@@ -1,7 +1,7 @@
 // Tests for bypass-permissions.mjs. Run from the repo root: node --test skills/setup-bypass-permissions/scripts/*.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -99,12 +99,16 @@ test("the settings file is replaced whole, keeping its mode", posixOnly, () => {
   assert.equal(readdirSync(c.dir).filter((f) => f.endsWith(".tmp")).length, 0, "no temp file left");
 });
 
-test("off writes no backup: the one from before on stays", () => {
+test("off writes no backup: the one from before on stays, and off says so while it is there", () => {
   const c = setup();
   const before = readFileSync(c.settingsFile, "utf8");
   turnOn(c);
-  turnOff(c);
+  const note = `\n켜기 전 원본이 남아 있습니다: ${bakOf(c)}. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됩니다.`;
+  assert.ok(turnOff(c).message.endsWith(note));
   assert.equal(readFileSync(bakOf(c), "utf8"), before);
+  assert.equal(turnOff(c).message, `이미 꺼져 있습니다 (변경 없음).${note}`);
+  unlinkSync(bakOf(c));
+  assert.equal(turnOff(c).message, "이미 꺼져 있습니다 (변경 없음).");
 });
 
 test("a record that names bypassPermissions as the earlier mode is not trusted", () => {
@@ -465,8 +469,7 @@ test("off puts the warning skip back to the value it had, not only to present or
   assert.deepEqual(read(c), { model: "opus", skipDangerousModePermissionPrompt: false });
 });
 
-test("every answer of the command line ends with the settings file it acted on", () => {
-  const lastLine = (res) => res.stdout.trimEnd().split("\n").pop();
+test("every answer of the command line ends with the settings file it acted on; on adds how to turn it off after it", () => {
   const cases = [
     ["done", setup(), ["on", "--yes"], 0],
     ["refused", setup("not json\n"), ["on", "--yes"], 1],
@@ -482,8 +485,13 @@ test("every answer of the command line ends with the settings file it acted on",
   for (const [what, c, args, code] of cases) {
     const res = cli(c, ...args);
     assert.equal(res.status, code, `${what}: ${res.stdout}`);
-    assert.equal(lastLine(res), `설정 파일: ${c.settingsFile}`, what);
+    const lines = res.stdout.trimEnd().split("\n");
+    if (what === "done") assert.match(lines.pop(), /^마지막 답에 적을 것: "켰습니다\. 다음 세션부터 적용됩니다\. 끄는 명령: \/banker:setup-bypass-permissions off/);
+    assert.equal(lines.pop(), `설정 파일: ${c.settingsFile}`, what);
   }
+  const again = cli(cases[0][1], "on", "--yes");
+  assert.match(again.stdout, /^이미 켜져 있습니다[^]*\n마지막 답에 적을 것: "이미 켜져 있습니다\. /, "already on still says how to turn it off");
+  assert.doesNotMatch(cli(cases[0][1], "off").stdout, /마지막 답에 적을 것/);
 });
 
 test("once the settings are written, a read-back that fails keeps the record off needs", () => {

@@ -60,6 +60,12 @@ node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl"
 node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl" --todo
 ```
 
+검토자에게 줄 기준 개정 줄만. 검토자는 장부를 읽지 않음([gates.md](gates.md) 3절)
+
+```bash
+node "<R>/workdir.mjs" ledger "<작업 폴더>/ledger.jsonl" --amendments --out "<작업 폴더>/amendments.json"
+```
+
 - 쓰는 중에 끊긴 줄처럼 JSON 객체가 아닌 줄은 건너뛰고 줄 번호를 표준 오류와 마지막 줄의 `broken` 에 냄. 그 항목은 다시 적음
 - 줄 더하기: bash 는 `>>`, PowerShell 은 `Add-Content -Encoding utf8`, 그 밖은 파일 도구. PowerShell 5.1 의 `>>` 는 UTF-16 이라 쓰지 않음
 - 결정이 바뀌면 `provisional` 줄을 찾아 그 결정에 따라 달라지는 항목마다 `redo` 줄을 더함

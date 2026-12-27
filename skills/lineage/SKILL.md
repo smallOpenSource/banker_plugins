@@ -90,7 +90,7 @@ Python 은 3.7 이상을 쓴다(EL8 기본 `python3` 는 3.6 이라 `python3.11`
    - 검토할 파트가 6개를 넘으면 진행 전에 묻는다. Claude Code 는 `AskUserQuestion` 으로 진행, `--last N`, `--rulebase` 중에서 고르게 한다. 물을 수 없는 실행이면 파트 수를 알리고 진행한다. 물을 때는 비용도 알린다: 파트 하나에 검토 에이전트 1개가 돌고, 이 저장소 실측은 40턴 파트 하나에 약 11만 토큰과 7분이었다.
    - 묶음의 본문은 이미 redact 되어 있다. 검토자가 읽는 파트 파일은 `--redact-mode` 와 관계없이 전부 가린다(Cache & Secret Hygiene).
    - 규칙이 확실한 노이즈(래퍼 블록, 훅 피드백, 중단 표시, 주입된 스킬과 워크플로 본문, 하네스 오류, 조작 명령)는 이미 빠져 있다. `--keep-trivia` 를 주면 규칙이 주입 본문, 하네스 오류, 조작 명령, 에코 교환을 남기고(래퍼 블록, 훅 피드백, 중단 표시는 그래도 빠진다), 파트 파일의 `keep_trivia: true` 가 검토자에게 턴을 빼지 말라고 알린다.
-   - 규칙이 판단한 것(에코 교환, 도구만 쓴 턴)은 지우지 않고 `rule.keep: false` 와 `rule.why` 로 표시해 둔다. 기록에 하네스가 끼워 넣은 본문으로 적힌 턴은 `meta: true` 다.
+   - 규칙이 판단한 것(에코 교환, 도구만 쓴 턴, 아직 답이 없고 할 일만 말한 Codex 의 마지막 턴)은 지우지 않고 `rule.keep: false` 와 `rule.why` 로 표시해 둔다. 기록에 하네스가 끼워 넣은 본문으로 적힌 턴은 `meta: true` 다.
    - 같은 실행에서 이전 실행의 파트 파일, 결정 파일, 앞 게이트의 샘플은 지워진다. 지우지 못하면 exit 2 로 멈춘다.
 2. **검토** — 파트마다 검토자 1명이 결정을 만든다.
    - `to review: 0` 인 파트는 건너뛴다. 앞선 실행의 결정이 캐시에서 채워져 있다.
@@ -119,7 +119,7 @@ Python 은 3.7 이상을 쓴다(EL8 기본 `python3` 는 3.6 이라 `python3.11`
    - 결정 파일은 묶음 옆에서 자동으로 읽고 0600 으로 바꾼다. 결정이 빠진 턴은 규칙 결정으로 렌더하고, 파트마다 빠진 수를 WARN 으로 남긴다.
    - 결정 파일이 깨져 있으면 exit 2. 그 파트를 다시 검토시킨 뒤 다시 실행한다(3단계의 두 번 상한을 함께 센다). 상한 뒤에도 거부되면 그 결정 파일을 지우고 다시 실행한다. 그 턴은 규칙 결정으로 렌더하고 WARN 을 낸다.
    - 결정 파일이 1,000,000 바이트를 넘거나, 감싼 답에서 배열이 시작할 만한 자리가 200곳을 넘으면 읽지 않고 exit 2(`cannot read decisions`)다. 답에서 JSON 배열만 떼어 다시 쓴다.
-   - 한 파트의 결정이 모두 `null` 이면 WARN(`all N decisions are null`)을 내고 규칙 결정으로 렌더한다. 답을 옮기다 잘못 쓰지 않았는지 본다.
+   - 한 파트의 결정이 모두 `null` 이면 WARN(`all N decisions are null`)을 내고 규칙 결정으로 렌더한다. 답을 옮기다 잘못 쓰지 않았는지 본다. 잘못 쓴 것이 아니면 그 파트의 요약을 새로 쓰지 않았다고 사용자에게 알린다. 까닭은 검토 결정이므로 캐시 WARN 탓으로 적지 않는다.
    - 렌더 설정(제목, 마크다운, 접힘, redact 방식), 출력 경로, 품질 게이트 인자(`--skip-reviewer`, `--reviewer-output`, `--reviewer-timeout`)는 1단계 인자가 묶음에 남아 그대로 쓰인다. 여기서 준 `--output` 과 게이트 인자는 묶음 값보다 우선한다. 단 1단계의 `--skip-reviewer` 는 여기서 끌 수 없다. 여기서 준 `--output` 에도 1단계에서 정한 이름 끝 시각(`_YYMMDD+HHMM`)을 붙여, 게이트를 몇 분 사이에 두 번 돌려도 페이지 하나를 쓴다.
    - 1단계에 `--redact-extra` 를 줬다면 여기에도 같은 값을 준다. 키워드 자체는 묶음에 남기지 않으므로, 빠뜨리면 WARN 을 내고 검토자 요약에는 그 redaction 이 걸리지 않는다.
    - 1단계의 `--keep-trivia` 는 규칙이 남기는 턴을, `--keep-tool-only` 는 도구만 쓴 턴을 검토자의 `keep: false` 와 관계없이 남긴다. 도구만 쓴 턴은 `--keep-tool-only` 를 함께 줘야 남는다. 그렇게 남긴 수를 note 로 알린다.
@@ -182,6 +182,7 @@ Python 은 3.7 이상을 쓴다(EL8 기본 `python3` 는 3.6 이라 `python3.11`
   또는 단일 세션:
 auto-discover: Codex 안이면(CODEX_THREAD_ID) <CODEX_HOME>/sessions/*/*/*/rollout-*-<그 id>.jsonl,
                아니면 (~/.claude/projects/<encoded-cwd>/*.jsonl most-recent)
+               CLAUDE_CONFIG_DIR 이 있으면 ~/.claude 대신 그 폴더만 (없으면 본 폴더를 알림)
   → --session FILE 명시
   → --from-transcript - stdin paste
   → 모두 실패 시 exit 2 + 옵션 안내
@@ -202,7 +203,7 @@ Schema-tolerant 파서: 미지 record type → stderr WARN + 다음 line. `v1`/`
 
 ### 2. Classify + Merge + Filter (파이프라인 순서 고정)
 
-`parse → classify → merge_assistant_runs → drop_echo_exchanges → hide-tool-only → range/last`
+`parse → classify → merge_assistant_runs → progress_indices → drop_echo_exchanges → hide-tool-only → range/last`
 
 `--emit-review` 는 에코 교환과 도구만 쓴 턴을 지우지 않고 표시만 한다. 범위(`--last`, `--turns`)는 규칙이 남기는 턴으로 센다.
 그래서 `--rulebase` 와 같은 턴을 고르고, 그 사이에 규칙이 뺀 턴을 검토자에게 함께 넘긴다.
@@ -216,6 +217,7 @@ Schema-tolerant 파서: 미지 record type → stderr WARN + 다음 line. `v1`/`
 - `<agent-message>`/`<teammate-message>` → **회색 에이전트 버블**(발신자명 표시, idle JSON은 폐기).
 - 조작 명령(`/copy` 등 이름 기반; 플러그인 명령 `ns:name` 은 항상 보존) → 폐기(`--keep-trivia` 시 보존).
 - 에코 교환(짧은 질문 + 도구 없는 토큰 답변) → 구조로 폐기(`--keep-trivia` 시 보존).
+- 세션의 마지막 턴이 Codex 의 `commentary` 뿐이고 문장이 모두 "...하겠습니다" 면 폐기(`--keep-trivia` 시 보존). 지금 이 스킬을 돌리는 턴이 대개 이렇다.
 
 **턴 병합**: Claude 한 응답이 본문+tool_use 레코드로 쪼개져 기록되므로, `--hide-tool-only` **전에**
 연속 assistant 레코드를 병합(도구 합산·첫 레코드 타임스탬프). 그래야 `🔧 도구 N건`이 표시된다.
@@ -227,7 +229,7 @@ Schema-tolerant 파서: 미지 record type → stderr WARN + 다음 line. `v1`/`
 - 캐시 hit(`~/.cache/lineage/<schema>/<sid>/<uuid>-<digest>.md`. `.txt` 는 3.0.2 까지 쓴 이름이고, 요약기 버전 4 부터 그 캐시는 쓰지 않는다) → 그대로. digest 는 본문+요약기버전
   해시다. 요약기나 가림을 바꾼 판은 요약기 버전(`SUMMARIZER_VERSION`)을 올려 옛 캐시를 쓰지 않는다. 버전을 그대로 두고 바꾸면 옛 요약이 다시 쓰인다(3.0.8 이 그랬다).
 - 캐시는 64KiB 이하의 일반 파일만 읽고 링크는 따르지 않는다. 그 자리의 FIFO, 링크, 큰 파일, 깊게 중첩된 결정 캐시는 읽지 못한 것으로 보고 다시 요약한다(3.0.6).
-- miss → head+tail 추출(도입이 순수 의도문이면 결론절을 끝에서 읽어 승격) + 0600 캐시 쓰기.
+- miss → head+tail 추출(여러 메시지로 된 턴은 앞의 "...하겠습니다" 를 건너뛰고, Codex 가 `final_answer` 로 적은 답이 있으면 거기서만 뽑는다) + 0600 캐시 쓰기.
 - 요약 저장은 항상 **redact 적용 후**(평문 secret 이 디스크에 남지 않음).
 
 ### 4. Redact (다층)

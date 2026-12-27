@@ -1845,9 +1845,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // research gate does not pass on zero claims.
   const drSkill = fs.readFileSync(path.join(root, 'skills', 'deep-research', 'SKILL.md'), 'utf8');
   const ucSkill = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'SKILL.md'), 'utf8');
-  ok(/검색과 fetch 가 모두 실패하면\(네트워크 없음\) 보고서를 만들지 않고 "웹 조사 불가: <오류>" 로 끝낸다/.test(drSkill)
-     && /`skipped` 와 이유 "네트워크 없음"/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
-     && /수단이 있어도 호출이 모두 실패하면\(네트워크 없음\) 같다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
+  // An HTTP answer (404, a bot check) is that address failing, not the network: lfm ended a session after one of each.
+  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 4).join('\n') || '';
+  const lfmGate = webGate(fs.readFileSync(path.join(root, 'skills', 'lfm', 'SKILL.md'), 'utf8'));
+  ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate) && webGate(drSkill) === lfmGate,
+     'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
+  ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
+     && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
+     && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
   // README and PRIVACY tell an offline user what really happens: which skills need the network and how each one ends
   // without it, and that the hooks do not take HTTPS_PROXY.
@@ -1902,7 +1907,23 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
+    // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
+    ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
+    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: `law\.go\.kr` [^\n]*시행일[^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
+    ['skills/ultra-interview/SKILL.md', /^- \*\*법이 정하는 것은 본문을 못 읽었어도 질문으로 바꾸지 않는다\.\*\*[^\n]*I 로[^\n]*값을 기억으로 적지 않는다[^\n]*\n {2}- 셈에서는 다른 I 처럼 해결이다/m, /1차 출처를 못 찾았으면 \*\*찾았다고 하지 마라\.\*\* 그 항목은 P 로 내린다/],
+    ['skills/ultra-interview/SKILL.md', /^\| 4 \| [^\n]*정하는 값을 따름 \| I \| - \| 본문 확인 못 함\.[^]*^내역 [^\n]*본문 확인 못 한 법 1: #4/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
+    ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*그 스킬의 다음 단계로 돌아간다/],
+    ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
+    ['skills/ultra-interview/SKILL.md', /^- \*\*가정 표에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
+    ['skills/ultra-interview/SKILL.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n\n가정\n[^]{0,80}\n\n전문가 작업 방식\n[^]{0,80}\n\n셈\n전체 항목 [^]*^- \*\*사용자가 "이대로 마무리해 줘" 라고 한 뒤의 마지막 글도 이 틀이다\.\*\*/m],
+    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^조사 \(질문을 내기 전에 연 것\)\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n가정 \(틀린 것만[^]*^- \*\*"조사" 표가 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
+    ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
+    ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
+    ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
+    ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
     ['skills/editable-motion-graphic/SKILL.md', /"정식 렌더 예상" 의 초는 시안에 걸린 시간이 아니다/],
@@ -1911,6 +1932,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/vertical-pptx-setup/SKILL.md', /보고에 적는다: "LibreOffice 는 선택이다\./],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
+    // Two groups answered 403 and the session wrote its result from the other two.
+    ['skills/lfm/SKILL.md', /^## 관문 4개\n[^]*^2\. \*\*그룹 관문\.\*\*[^\n]*분야마다 3곳이 되기 전에는 결과를 쓰지 않는다[^]*6곳까지 열어도 3곳이 안 될 때만[^]*^3\. \*\*출처 관문\.\*\*[^]*^4\. \*\*답 관문\.\*\*/m, /관문 3개/],
+    ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: [^]*^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
+    ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
     ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
@@ -1926,6 +1951,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
     ['skills/setup-mcp/SKILL.md', /uv run --no-project --python 3\.11 python/, /Path\.home\(\) \/ "\.codex" \/ "config\.toml"/],
+    ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
@@ -1934,7 +1960,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
     ...['setup-stitch', 'setup-mcp'].map((s) => [`skills/${s}/SKILL.md`, /인자가 `\/c` 인지 본다\. `C:\/` 면 지우고 다시 등록한다\.[^\n]*등록했다고 보고하지 않는다/]),
     ['skills/setup-stitch/SKILL.md', /zsh 는 `~\/\.zshrc`, bash 는 `~\/\.bashrc`/],
-    ['skills/setup-stitch/SKILL.md', /넣은 뒤:[^\n]*`claude mcp list`\(Codex 는 `codex mcp list`\)[^\n]*Stitch 도구 하나를 불러[^\n]*인증 확인이 아님/],
+    ['skills/setup-stitch/SKILL.md', /아래 다섯 줄을 하나도 빼지 않고 옮긴다[^]*넣은 뒤 등록 확인:[^\n]*`claude mcp list`\(Codex 는 `codex mcp list`\)[^\n]*인증 확인이 아님\n {2}5\. 연결 확인:[^\n]*Stitch 도구 하나를 부름/],
+    ['skills/audit-web-page/SKILL.md', /보고에 적는 스크린샷은 지우지 않음[^]*확인하지 못한 항목 n개, 누르지 않은 항목 m개[^]*결함마다 스크린샷 파일의 경로를 적는다/],
+    ['skills/single-mockup/references/handoff-template.md', /^\| `\{해시 화면 주소\}` \|[^\n]*없으면 3절의/m, /__mp=[\w.]+#\//],
     ['skills/deep-research/SKILL.md', /^- 웹 검색: <됨[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처 URL 이 둘 이상/m],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표/]),
@@ -1943,10 +1971,62 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/build-testbox/SKILL.md', /`timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다/],
     ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
-    ['skills/play-qa/SKILL.md', /화면이 안내한 조작\(키, 끌기, 탭\)을 하나씩 따로 해[^\n]*조작별 결과를 보고에 적는다/],
-    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
+    // each control is a row with the picture before and after it; a score is judged from pictures taken in a row; a write that
+    // was refused under /tmp was reported as a browser that does not start
+    ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*조작표를 그대로 싣고/],
+    // the pictures of the moment were there, but the montage skipped frames and the flash was not read as the action having worked
+    ['skills/play-qa/SKILL.md', /장을 건너뛰지 않고 차례로 붙인 몽타주[^\n]*번쩍이는 것[^\n]*사라지는 것이 그 행동이 된 표시다[^\n]*숫자를 견준다[^\n]*\n[^\n]*방법을 바꿔[^\n]*세 번 더 한다[^\n]*`확인하지 못함` 은[^\n]*방법 세 가지를 적은 줄에만[^]*방법 세 가지가 없으면 보고하지 않고 3 으로 돌아간다/],
+    // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
+    ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
+    ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
+    // a task with no dates was put in as a group (heading) row to get past check
+    ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
+    // `omx --madmax` was reported as working in a session that never looked for omx, and the tmux version it had read was left out
+    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^for c in omc omx; do command -v \$c [^\n]*--version[^\n]*없음[^]*이 세션에서 실행해 확인한 것만 판과 함께 적는다\(tmux 는 `tmux -V` 값\)[^]*`없음` 이면 [^\n]*`\$banker-setup-omx`[^\n]*확인하지 않았으면 "미확인"[^]*세션 안에서 실행해 보지 않았으면[^\n]*"미확인"/m]),
+    // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
+    ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
+    // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
+    ['skills/docs-setup/SKILL.md', /winget install --id Graphviz\.Graphviz -e[^]*'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^\n]*환경 스크립트/],
+    // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
+    ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
+    ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
+    ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
+    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
+    ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
+    // a session fetched web pages in the very command that recorded the preflight start
+    ['skills/ultra-chain/SKILL.md', /`preflight` 끝을 기록하기 전에는 1, 2단계의 조사[^\n]*시작하지 않는다/],
+    ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
+    ['skills/setup-persona-feedback/SKILL.md', /^3\. [^\n]*`list` 의 마지막 줄을 본다\. `물을 수 없는 실행` 이면[^\n]*묻지 않는다[^\n]*\n4\. 그 줄이 없으면 사용자에게 묻는다/m],
+    ...['payload-mon', 'setup-bypass-permissions', 'video-gen'].map((k) => [`skills/${k}/SKILL.md`, /출력 끝의 `마지막 답에 적을 것:` 줄도 마지막 답에 적는다/]),
+    ...['tone-compact', 'anti-drm'].map((k) => [`skills/${k}/SKILL.md`, /Codex 는 출력 끝의 `마지막 답에 적을 것:` 줄을 따름/]),
+    ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /### 5\) 검증\r?\n쓴 페이지마다 저장된 파일을 읽어/]),
+    ['skills/setup-harness-factory/SKILL.md', /^보고는 5필드로 한다:[^\n]*\n[^\n]* · 알릴 것\*\*[^]*알릴 것 필드에는 아래 둘을 반드시 적는다[^\n]*\n- [^\n]*프로젝트에 파일을 직접 만든다: Claude Code 는 `\.claude\/agents\/`[^\n]*Codex 는 `\.agents\/skills\/`[^\n]*\n- [^\n]*토큰을 많이 쓴다/m],
+    // codex exec rejects a command with a forced delete in it: the model put the cleanup in the install command, and nothing was installed
+    ['skills/setup-harness-factory/SKILL.md', /\n\*\*이 명령만 따로 실행한다\.\*\*[^\n]*거절되면 이 명령만 다시 승인을 청한다\.\n```bash\npython3 [^\n]* --keep-stale\n```\n- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*설치 필드에 남긴 임시 폴더의 경로도 적는다/, /rm -rf|Remove-Item|따로 지운다/],
+    ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
+    ['skills/setup-stitch/SKILL.md', /`\$CODEX_HOME\/config\.toml`\(기본 `~\/\.codex\/config\.toml`\)의 `\[mcp_servers\.stitch\]`/],
+    ['skills/lineage/SKILL.md', /모두 `null` 이면 WARN[^\n]*요약을 새로 쓰지 않았다고 사용자에게 알린다\.[^\n]*캐시 WARN 탓으로 적지 않는다/],
+    // the files under ~/.claude and ~/.codex are not the loaded ones where CLAUDE_CONFIG_DIR and CODEX_HOME move the folders
+    ['skills/cleansing-memory/SKILL.md', /이 글의 `~\/\.claude` 는 `CLAUDE_CONFIG_DIR` 이 있으면 그 폴더, `~\/\.codex` 는 `CODEX_HOME` 이\s+있으면 그 폴더다/],
+    // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
+    ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
+    // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
+    ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`write_stdin` 으로 Ctrl-C[^]*- 못 본 항목: 이름과 까닭/],
+    // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
+    ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
   ];
+  // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
+  const codexHomeBad = [];
+  for (const dir of ['skills', 'commands', 'codex']) for (const rel of fs.readdirSync(path.join(root, dir), { recursive: true }).filter((f) => f.endsWith('.md'))) {
+    let lang = null;
+    doc(path.join(dir, rel)).split('\n').forEach((line, i) => {
+      const fence = /^[\s>]*```+(\w*)/.exec(line);
+      if (fence) lang = lang === null ? fence[1] : null;
+      else if (lang && /(?:~|\$HOME|\$\{HOME\}|USERPROFILE|home(?:dir)?\(\))[^\n]{0,6}\.codex\b/.test(line) && !line.includes('CODEX_HOME')) codexHomeBad.push(`${path.join(dir, rel)}:${i + 1}`);
+    });
+  }
+  ok(codexHomeBad.length === 0, `codex-home: every command block that reads or writes the Codex folder honours CODEX_HOME (fixed to ~/.codex: [${codexHomeBad.join(', ')}])`);
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);
   ok(triageBad.length === 0, `session-rules: the rules added for the skill faults real sessions showed are in the texts (missing: [${triageBad.join(', ')}])`);
 } catch (e) {

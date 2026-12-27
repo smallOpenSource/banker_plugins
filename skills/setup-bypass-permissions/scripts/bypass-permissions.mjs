@@ -43,6 +43,7 @@ import { accessSync, chmodSync, constants, existsSync, lstatSync, readdirSync, r
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { offCommand } from "./off-command.mjs";
 
 // Does what fs.rmSync(file, { force: true }) does. That call ends Node 23, 24.0 to 24.13.0 and 25.0 to 25.3 on Windows
 // without a word when the path holds a character outside ASCII (the account's name, say).
@@ -80,6 +81,12 @@ const WARNING_SKIP = "skipDangerousModePermissionPrompt";
 const MODES = new Set(["default", "manual", "acceptEdits", "plan", "auto", "dontAsk"]); // what `previous` may name
 
 const stateOf = (settingsFile) => `${settingsFile}.bypass-permissions.json`;
+const backupOf = (settingsFile) => `${settingsFile}.bypass-permissions.bak`;
+// `off` leaves the text from before `on` where it is: the line that says so, "" when there is none.
+const keptNote = (settingsFile) =>
+  existsSync(backupOf(settingsFile))
+    ? `\n켜기 전 원본이 남아 있습니다: ${backupOf(settingsFile)}. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됩니다.`
+    : "";
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const forbids = (v) => v === true || v === "disable";
 const refusal = (why, file) => ({ ok: false, message: `${why}. 설정 파일을 그대로 두었습니다: ${file}` });
@@ -233,7 +240,7 @@ function replaceSettings(file, text) {
 
 // Writes `text` as the settings, after keeping the old text in the .bak when `backup` asks for it.
 function commit(o, before, text, done, backup) {
-  if (backup && before !== null) writeFresh(`${o.settingsFile}.bypass-permissions.bak`, before, 0o600);
+  if (backup && before !== null) writeFresh(backupOf(o.settingsFile), before, 0o600);
   replaceSettings(o.settingsFile, text);
   return { ok: true, message: done };
 }
@@ -310,7 +317,7 @@ export function turnOff(opts = {}) {
   if (why) return refusal(why, o.settingsFile);
   if (data.permissions?.defaultMode !== MODE) {
     removeFile(stateOf(o.settingsFile)); // a record of an `on` that no longer holds
-    return { ok: true, message: "이미 꺼져 있습니다 (변경 없음)." };
+    return { ok: true, message: `이미 꺼져 있습니다 (변경 없음).${keptNote(o.settingsFile)}` };
   }
   const denial = writeDenial(o.settingsFile, before);
   if (denial) return denial;
@@ -318,7 +325,7 @@ export function turnOff(opts = {}) {
   const done = state
     ? "껐습니다. on 하기 전의 권한 모드로 되돌렸습니다."
     : "껐습니다. banker 가 켠 기록이 없거나 그 기록을 믿을 수 없어 defaultMode 를 지웠습니다(Claude Code 의 기본 시작 모드).";
-  const res = commit(o, before, serialize(restored(data, state), bom), done, false);
+  const res = commit(o, before, serialize(restored(data, state), bom), done + keptNote(o.settingsFile), false);
   confirmMode(o, false);
   removeFile(stateOf(o.settingsFile));
   return res;
@@ -370,9 +377,12 @@ function outcome(argv) {
   }
 }
 
+// The last line after `on`: an agent that shortens the output drops the way back, and nothing else tells the user.
+const lastAnswer = (message) => `마지막 답에 적을 것: "${message.startsWith("이미") ? "이미 켜져 있습니다" : "켰습니다"}. 다음 세션부터 적용됩니다. 끄는 명령: ${offCommand("claude")}"\n`;
+
 function main(argv) {
   const { code, message } = outcome(argv);
-  process.stdout.write(`${message}\n설정 파일: ${DEFAULTS.settingsFile}\n`);
+  process.stdout.write(`${message}\n설정 파일: ${DEFAULTS.settingsFile}\n${argv[0] === "on" && code === 0 ? lastAnswer(message) : ""}`);
   return code;
 }
 

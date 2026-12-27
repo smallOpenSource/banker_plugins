@@ -164,16 +164,23 @@ export function flicker(frames, cuts = []) {
   return mean(wave);
 }
 
-// 가장자리 띠: 맨 바깥 줄이 안쪽 줄과 다른 정도(0~255). 네 변 가운데 가장 큰 값
+// 이웃한 줄의 밝기 차 d 에서 k 번째가 앞뒤의 차를 벗어난 정도. 앞뒤가 가파르면 덜 셈
+// 그림자는 차가 조금씩 커지고 작아지며, 띠의 경계는 한 자리만 큼
+function sharpStep(d, k) {
+  const near = [d[k + 1], d[k ? k - 1 : k + 1]];
+  const off = Math.max(d[k] - Math.max(...near), Math.min(...near) - d[k]);
+  return off - Math.max(...near.map(Math.abs)) / 2;
+}
+// 가장자리 띠: 바깥 1~5줄이 안쪽과 뚝 끊긴 정도(0~255). 네 변 가운데 가장 큰 값
 export function edgeBand(px, w, h) {
-  const at = (x, y) => px[y * w + x];
-  const cols = Array.from({ length: w }, (_, x) => x);
-  const rows = Array.from({ length: h }, (_, y) => y);
   const sides = [
-    cols.map((x) => Math.abs(at(x, 0) - at(x, 5))), cols.map((x) => Math.abs(at(x, h - 1) - at(x, h - 6))),
-    rows.map((y) => Math.abs(at(0, y) - at(5, y))), rows.map((y) => Math.abs(at(w - 1, y) - at(w - 6, y))),
+    [w, (i, k) => px[k * w + i]], [w, (i, k) => px[(h - 1 - k) * w + i]],
+    [h, (i, k) => px[i * w + k]], [h, (i, k) => px[i * w + w - 1 - k]],
   ];
-  return Math.max(...sides.map(median));
+  return Math.max(0, ...sides.flatMap(([length, at]) => {
+    const d = Array.from({ length: 6 }, (_, k) => median(Array.from({ length }, (_, i) => at(i, k) - at(i, k + 1))));
+    return [0, 1, 2, 3, 4].map((k) => sharpStep(d, k));
+  }));
 }
 async function bandOf(file, size, total) {
   const at = [0.1, 0.5, 0.9].map((k) => Math.floor(k * (total - 1)));
@@ -182,7 +189,7 @@ async function bandOf(file, size, total) {
   return median(frames.map((f) => edgeBand(f, ...size)));
 }
 
-const LIMIT = { flicker: 1.2, band: 6 };
+const LIMIT = { flicker: 1.2, band: 3 };
 
 function formatFaults(s, want) {
   const out = [];

@@ -111,6 +111,11 @@ test("the rules come from SKILL.md, once, with no management markers inside", ()
   assert.throws(() => rulesOf(wrap(`x\n${OPEN}`)), /관리 표시/);
 });
 
+test("the format rules say what to write instead of a middle dot between words", () => {
+  const format = RULES.split(/^## /m).find((s) => s.startsWith("형식\n"));
+  assert.match(format, /^- 낱말을 이을 때 가운뎃점 대신 쉼표나 "와\/과"[^\n]*`음성·영상` 은 `음성, 영상`/m);
+});
+
 test("SKILL.md keeps its own rules outside code: no decorative symbols, emoji or exclamation marks", () => {
   const text = read(SKILL);
   assert.match(text, /^---\nname: tone-compact\n/);
@@ -129,6 +134,28 @@ test("the rules list three or more items vertically, never inline: at most one c
     const cells = line.trim().startsWith("|") ? line.split("|") : [line];
     for (const cell of cells) assert.ok(cell.split(",").length <= 2, `inline enumeration: ${line.trim()}`);
   }
+});
+
+test("the example of an answer that compares is a conclusion line, then a table, right after the example that explains", () => {
+  const [, explains, compares] = RULES.split(/^설명하는 답의 예시$|^견주는 답의 예시$/m);
+  assert.doesNotMatch(explains, /\|/);
+  const [first, grid] = compares.trim().split("\n\n").filter((p) => !p.startsWith("- 물음: "));
+  assert.match(first, /^결론: [^\n|]+$/, "표보다 먼저 결론 한 줄");
+  const table = grid.split("\n");
+  assert.ok(table.length >= 4 && table.every((l) => l.split("|").length === 5), table.join("\n"));
+  assert.match(RULES, /비교와 대응은 목록이 아니라 표로 정리/);
+});
+
+// Codex reads AGENTS.md again in the middle of the turn and shows it as a user message, so the output has to end with
+// what the last answer says.
+test("command line: on and off for Codex end with what the last answer says; without a change and for Claude Code they do not", () => {
+  const s = setup();
+  const last = (args) => cli(args, cliEnv(s)).out.trimEnd().split("\n").at(-1);
+  const notes = "이 뒤에 새로 보이는 AGENTS.md 지침은 방금 바꾼 파일을 Codex 가 다시 읽은 것이고 사용자의 새 말이 아닙니다. 거기에 답하지 않습니다.";
+  assert.equal(last(["on", "--runtime", "codex"]), `마지막 답에 적을 것: "켰습니다. 다음 세션부터 자동 적용됩니다." ${notes}`);
+  assert.doesNotMatch(cli(["on", "--runtime", "codex"], cliEnv(s)).out, /마지막 답에/);
+  assert.equal(last(["off", "--runtime", "codex"]), `마지막 답에 적을 것: "껐습니다. 다음 세션부터 적용되지 않습니다." ${notes}`);
+  for (const command of ["on", "off"]) assert.doesNotMatch(cli([command, "--runtime", "claude"], cliEnv(s)).out, /마지막 답에/);
 });
 
 test("Claude Code: on writes the rules file and a second on changes nothing", () => {

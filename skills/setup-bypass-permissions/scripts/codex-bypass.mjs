@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { codexConfigFile, denied, eolOf, findKey, readToml, Refused, removeFile, removeKey, setKey, tablesSetting, writeToml } from './codex-config.mjs';
+import { offCommand } from './off-command.mjs';
 
 const WANT = { approval_policy: '"never"', sandbox_mode: '"danger-full-access"' };
 const KEYS = Object.keys(WANT);
@@ -29,6 +30,8 @@ const POLICY_FILES = policyFiles();
 
 const recordOf = (file) => `${file}.bypass-permissions.json`;
 const backupOf = (file) => `${file}.bypass-permissions.bak`;
+// off 는 켜기 전 원본을 지우지 않는다. 남아 있으면 그렇다고 알리는 줄, 없으면 ''.
+const keptNote = (file) => (fs.existsSync(backupOf(file)) ? `\n켜기 전 원본이 남아 있음: ${backupOf(file)}. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됨` : '');
 const valueOf = (text, key) => findKey(text, '', key)?.raw ?? null;
 const isOn = (text) => KEYS.every((k) => valueOf(text, k) === WANT[k]);
 
@@ -100,7 +103,8 @@ export function turnOff({ file = codexConfigFile() } = {}) {
   }
   if (next !== text && exists) writeToml(file, next, { mode });
   removeFile(recordOf(file));
-  return { code: 0, msg: next === text ? '이미 꺼져 있음' : record ? '끔: 켜기 전 값으로 되돌림' : '끔: 이 스크립트가 쓰는 두 값의 키를 뺌' };
+  const done = next === text ? '이미 꺼져 있음' : record ? '끔: 켜기 전 값으로 되돌림' : '끔: 이 스크립트가 쓰는 두 값의 키를 뺌';
+  return { code: 0, msg: done + keptNote(file) };
 }
 
 export function status({ file = codexConfigFile(), policies = POLICY_FILES } = {}) {
@@ -124,6 +128,9 @@ function run(argv) {
   return status();
 }
 
+// 켠 뒤의 출력 끝줄. 모델이 출력을 줄여 답하며 끄는 법을 빼면 사용자에게 되돌릴 길이 남지 않는다.
+const lastAnswer = (msg) => `\n마지막 답에 적을 것: "${msg.startsWith('이미') ? '이미 켜져 있습니다' : '켰습니다'}. 다음 Codex 세션부터 적용됩니다. 끄는 명령: ${offCommand('codex')}"`;
+
 function main(argv) {
   let r;
   try {
@@ -131,7 +138,7 @@ function main(argv) {
   } catch (e) {
     r = e instanceof Refused ? { code: 1, msg: `거부: ${e.message}` } : denied(e) ? { code: 3, msg: `쓸 수 없음(${e.code}): ${e.path ?? ''}${e.code === 'EPERM' && process.platform === 'win32' ? '. 다른 프로그램(Codex, 편집기)이 파일을 잡고 있을 수 있음' : ''}` } : { code: 2, msg: `오류: ${e.message}` };
   }
-  console.log(`${r.msg}\n설정 파일: ${codexConfigFile()}`);
+  console.log(`${r.msg}\n설정 파일: ${codexConfigFile()}${argv[0] === 'on' && r.code === 0 ? lastAnswer(r.msg) : ''}`);
   return r.code;
 }
 

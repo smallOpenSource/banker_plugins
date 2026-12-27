@@ -194,9 +194,24 @@ test('고정 문구 9번은 안내 틀의 절과 고치는 법을 지우게 하�
   assert.doesNotMatch(rule, /화면과 조회 조건 말만/);
 });
 
+test('검토자는 장부와 재개 파일을 읽지도 쓰지도 않고, 저자의 판단 없이 지시받음', () => {
+  const rule = DOCS['preamble.md'].split('\n').find((l) => l.startsWith('7. '));
+  assert.match(rule, /^7\. 검토자와 한글 검수자는 ledger\.jsonl 과 RESUME\.md 를 읽지도 쓰지도 않음[^\n]*그 밖의 에이전트는 시작 전에/);
+  const how = section(DOCS['gates.md'], '## 3. 검토 방식');
+  assert.match(how, /지시에 저자의 판단, 앞 회차의 판정, 승인 여부, 기대하는 값을 적지 않음/);
+  assert.match(how, /ledger "<작업 폴더>\/ledger\.jsonl" --amendments --out "<작업 폴더>\/amendments\.json"/);
+  assert.doesNotMatch(how, /장부의 기준 개정 줄마다/);
+});
+
+test('고친 뒤에는 같은 검토자에게 이어 보내고, 결과 파일은 손으로 고치지 않음', () => {
+  assert.match(section(DOCS['gates.md'], '## 3. 검토 방식'), /파일을 고친 뒤에도[^\n]*`SendMessage`[^\n]*`followup_task`[^\n]*`send_input`/);
+  assert.match(step(7), /3명의 지적을 모두 받은 뒤 한 번에 고침[^\n]*새로 띄우지 않음/);
+  assert.match(step(7), /보고 JSON\(`build\.json`, `check\.json`, `compare\.json`\)은 손으로 고치지 않음/);
+});
+
 test('실기기 확인은 4단계에서 요청하고 7단계는 결과 또는 미확인만 적음', () => {
   assert.match(step(4), /실기기 확인을 요청/);
-  assert.match(step(7), /실기기 확인 항목을 결과 또는 미확인으로/);
+  assert.match(step(7), /`실기기 확인: <결과 또는 미확인>`/);
   assert.doesNotMatch(step(7), /실기기[^\n]*요청/);
   assert.match(rows(DOCS['gates.md'], '11(실기기 확인 요청)')[0], /4단계 통과 직후/);
 });

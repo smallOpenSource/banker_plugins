@@ -27,7 +27,9 @@ const WAV = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(400
 function made(t) {
   const dir = path.join(temp(t), '새 영상');
   assert.equal(run('init', '--dir', dir).code, 0);
-  assert.equal(run('page', '--dir', dir).code, 0);
+  const r = run('page', '--dir', dir);
+  assert.equal(r.code, 0);
+  assert.match(r.next, /첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 사용자에게 말함/);
   return dir;
 }
 const editKit = (dir, fn) => { const f = path.join(dir, 'kit.json'); const kit = JSON.parse(fs.readFileSync(f, 'utf8')); fn(kit); fs.writeFileSync(f, JSON.stringify(kit)); };
@@ -52,6 +54,16 @@ async function live(t, dir) {
   t.after(() => { server.close(); server.closeAllConnections?.(); });
   return client(server.address().port);
 }
+
+test('page: 옮겨 적을 줄은 JSON 바로 앞에 나오고, 페이지를 만들지 못하면 나오지 않음', (t) => {
+  const dir = made(t);
+  const lines = () => { const r = vbg(['page', '--dir', dir]); return { code: r.code, last: r.last, told: r.out.trim().split('\n').slice(0, -1).filter((l) => l.startsWith('마지막 답에 적을 것: ')), before: r.out.trim().split('\n').at(-2) }; };
+  const good = lines();
+  assert.deepEqual([good.code, good.told], [0, [good.before]]);
+  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'next', 'file', 'errors', 'notes']);
+  editKit(dir, (k) => { k.clips[0].prompt = ''; });
+  assert.deepEqual([lines().code, lines().told], [1, []]);
+});
 
 test('어긋남이 있으면 페이지를 만들지 않고, --force 면 만듦', (t) => {
   const dir = path.join(temp(t), 'v');

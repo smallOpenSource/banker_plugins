@@ -34,6 +34,20 @@ test('the WASM encoder writes an H.264 MP4 that mp4Info reads back (codec, size,
   assert.equal(mp4Info(Buffer.from('not an mp4 at all, just text')), null);
 });
 
+test('the MP4 of a step lists the frames a player can start from (stss)', async () => {
+  const w = await mp4Writer({ width: 64, height: 48, fps: 30 });
+  const px = new Uint8Array(64 * 48 * 4);
+  for (let f = 0; f < 50; f++) { px.fill(5 * f); w.add(px); }
+  const { bytes } = w.finish();
+  assert.equal(mp4Info(bytes).samples, 50);
+  const at = bytes.indexOf('stss', 0, 'latin1');
+  assert.ok(at > 0, 'an stss box');
+  const count = bytes.readUInt32BE(at + 8);
+  assert.ok(count > 1 && count < 50, `${count} of 50 frames`);
+  assert.equal(bytes.readUInt32BE(at - 4), 16 + 4 * count);
+  assert.equal(bytes.readUInt32BE(at + 12), 1, 'the first frame is one of them');
+});
+
 test('notes: spoken lines first, stage directions apart in brackets; one paragraph per line in the notes XML', () => {
   const st = { speech: '첫 문장.\n둘째 문장.', directions: ['연출 하나', '연출 둘'] };
   assert.equal(notesText(st), '첫 문장.\n둘째 문장.\n\n[연출 하나]\n[연출 둘]');

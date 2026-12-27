@@ -595,7 +595,7 @@ test("디자인 블록 머리 주석: 원본 파일 이름과 고치는 법, 자
   const design = styleOf(run(dir).html, "a.css");
   assert.match(design, /^\n\/\* 원본 파일: a\.css\. 이 디자인 블록만 고치면 화면에 반영됨\./);
   assert.match(design, /var\(--mock-asset-이름\) 은 그림 자리이고 그림과 글꼴 자료 블록에 있음/);
-  assert.match(design, /글꼴 파일 선언\(@font-face\)도 그 자료 블록에 있어 여기서는 font-family 와 크기만 고침 \*\//);
+  assert.match(design, /글꼴 파일 선언\(@font-face\)이 있으면 그 자료 블록에 있음\. 여기서는 font-family 와 크기만 고침 \*\//);
   assert.ok(!/받는 팀|정적 자원 블록/.test(design));
 });
 

@@ -70,7 +70,7 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 
 ## 1. 공유 브라우저 경로 + 환경 (모든 OS 공통)
 브라우저를 한 곳에 두고 MCP·스크립트가 `PLAYWRIGHT_BROWSERS_PATH` 로 공유한다.
-- **root/sudo 가능**: 공용 경로(예 `/app/playwright-browsers`) + `/etc/profile.d/playwright.sh`.
+- **root/sudo 가능**: 공용 경로 `/opt/playwright-browsers` + `/etc/profile.d/playwright.sh`. 그 파일이 이미 다른 자리를 정했고 쓸 수 있으면 그 자리를 그대로 쓴다.
 - **macOS, Windows**: 기본 폴더(`~/Library/Caches/ms-playwright`, `%LOCALAPPDATA%\ms-playwright`)를 그대로 쓴다. 변수가 필요 없다.
 - **Linux non-root**: 사용자 경로 `~/.cache/ms-playwright`(기본) 또는 `~/playwright-browsers`, env 는 `~/.bashrc`/`~/.zshrc` 에 export.
 ```bash
@@ -110,12 +110,19 @@ native: `npx playwright install chromium` (headless Chromium 동작, Xvfb 불필
 `npx playwright install` 은 ubuntu24.04 폴백 빌드 + 경고가 뜬다 → **라이브러리는 dnf로, 브라우저는 §2(conda/venv)로** 분리.
 - **root/sudo (검증된 레시피)**:
   ```bash
-  sudo mkdir -p /app/playwright-browsers && sudo chmod -R 777 /app/playwright-browsers
-  sudo tee /etc/profile.d/playwright.sh >/dev/null <<'PW'
-export PLAYWRIGHT_BROWSERS_PATH=/app/playwright-browsers
+  F=/etc/profile.d/playwright.sh
+  # 일반 사용자로 쓸 수 있는지. 폴더가 777 이어도 상위 폴더가 막혀 있으면 들어가지 못함
+  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "$1"; else test -w "$1"; fi; }
+  B=$(unset PLAYWRIGHT_BROWSERS_PATH; [ -r "$F" ] && . "$F" >/dev/null 2>&1; echo "${PLAYWRIGHT_BROWSERS_PATH:-}")   # 전에 정한 자리(예: /app/playwright-browsers)
+  [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; sudo mkdir -p "$B" && sudo chmod -R 777 "$B"; }
+  if can "$B"; then
+    echo "브라우저 자리: $B"
+    sudo tee "$F" >/dev/null <<PW
+export PLAYWRIGHT_BROWSERS_PATH=$B
 export DISPLAY=:99
 PW
-  sudo chmod 644 /etc/profile.d/playwright.sh
+    sudo chmod 644 "$F"
+  else echo "$B 에 일반 사용자로 쓸 수 없음. 멈추고 상위 폴더의 권한을 봄(namei -l $B)"; fi
 
   # X11/GTK 런타임 라이브러리
   sudo dnf install -y alsa-lib atk at-spi2-atk at-spi2-core cairo cups-libs \
@@ -145,7 +152,7 @@ XVFB
   sudo systemctl daemon-reload && sudo systemctl enable --now xvfb.service
   systemctl is-active xvfb.service   # active
   ```
-  그다음 §2(venv 또는 conda)로 브라우저 설치 후 `ls /app/playwright-browsers | grep -i chromium`.
+  그다음 `. /etc/profile.d/playwright.sh` 를 한 셸에서 §2(venv 또는 conda)로 브라우저를 설치하고 `ls "$PLAYWRIGHT_BROWSERS_PATH" | grep -i chromium`.
 - **non-root 폴백 (sudo 불가)**:
   - 라이브러리: 시스템에 이미 있으면 OK. 없으면 dnf 불가 → **관리자에게 위 dnf 목록 요청**(정직 보고; 가짜 성공 금지). conda/venv 가 일부 libs 를 가져오기도 함.
   - Xvfb: systemd 대신 **`xvfb-run` / 백그라운드 Xvfb / `systemctl --user`**:
@@ -163,6 +170,7 @@ XVFB
 ```bash
 [ "$(uname -s)" = Linux ] && { ps -ef | grep -q "[X]vfb.*:99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
+grep -qs 'platform:el8' /etc/os-release && echo "지원: RHEL 8 계열은 Playwright 의 공식 지원 밖(ubuntu24.04 용 빌드로 돎). Playwright 를 올리면 뜨지 않을 수 있음"
 # launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
 S=$(mktemp -d); echo "임시 폴더: $S"
 npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
@@ -171,7 +179,16 @@ conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "la
 ```
 Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다.
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
-4-field 보고: 변경(설치 항목·env 파일) / Evidence(위 출력) / 검증(launch OK) / Unknown(관리자 권한 라이브러리 미설치 등).
+
+마지막 보고는 이 틀로 쓴다. 이미 있어서 설치하지 않았을 때도 같다.
+```
+변경: <설치 항목, env 파일. 없으면 "없음">
+브라우저 자리: <폴더>, PLAYWRIGHT_BROWSERS_PATH=<값. 기본 폴더라 정하지 않았으면 "설정 안 함">
+지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
+Evidence: <위 출력>
+검증: <launch OK, 또는 오류와 종료 코드>
+Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
+```
 
 ## 함정
 - **RHEL8 `npx playwright install` 경고**: ubuntu24.04 폴백 빌드라 라이브러리 불일치 가능 → dnf 라이브러리(§3) + 별도 브라우저(§2)가 안전.

@@ -258,7 +258,7 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
     | 스토리와 단계가 없음 | `item` 만. 아는 작업(최근 커밋 묶음, 진행 중 작업, 남은 일)을 하나씩 |
 
     - 스토리가 없는 프로젝트에서 `story` 를 쓰지 않는다. 설정에 없는 id 는 새 스토리 행이 되어 진척률이 켜진다. 단계도 같다(`stage` 는 새 단계 행)
-    - 지난 커밋은 커밋 시각과 해시로 기록한다. `git log -n <수> --format="%h %cI %s"` 의 `%cI` 를 `--at`, `%h` 를 `--commit` 에 넘긴다(예 `item --key c-1a2b3c4 --status done --text "<제목>" --at 2026-10-20T12:34:56+09:00 --commit 1a2b3c4`). `--at` 이 없으면 모든 항목이 기록한 지금 시각으로 보인다. `--commit` 이 없으면 commit Hash 칸이 빈다
+    - 지난 커밋은 커밋 시각과 해시로 기록한다. `git log -n <수> --format="%h %cI %s"` 의 `%cI` 를 `--at`, `%h` 를 `--commit` 에 넘긴다(예 `item --key c-1a2b3c4 --status done --text '<제목>' --at 2026-10-20T12:34:56+09:00 --commit 1a2b3c4`). `--at` 이 없으면 모든 항목이 기록한 지금 시각으로 보인다. `--commit` 이 없으면 commit Hash 칸이 빈다
 14. `check` 를 다시 실행한다. 13 의 기록으로 `history 비고` 같은 밀도 줄이 바뀐다. 새 FAIL 이 있으면 고친다. 남은 `WARN` 은 보고한다
 15. `start` 를 실행하고 URL 을 보고한다
 
@@ -278,11 +278,12 @@ WBS 탭이 생기기 전 판으로 init 한 프로젝트는 `wbs.json` 이 없�
   |---|---|
   | 단계 시작, 끝 | `stage --id <id> --status started` 뒤 `--status done` |
   | 스토리 진행, 완료 | `story --id <id> --status doing`, 완료 커밋은 `story --id <id> --commit <hash>` |
-  | 그 밖 작업 | `item --key <k> --status doing\|done --text "<내용>" --note "<근거>" [--issue "<문제점>"]` |
-  | 단계, 스토리 행의 비고 | `note --key stage:<id> --note "<근거>"`, `note --key <스토리 id> --issue "<문제점>"` |
+  | 그 밖 작업 | `item --key <k> --status doing\|done --text '<내용>' --note '<근거>' [--issue '<문제점>']` |
+  | 단계, 스토리 행의 비고 | `note --key stage:<id> --note '<근거>'`, `note --key <스토리 id> --issue '<문제점>'` |
   | 결정이 생기거나 스토리가 끝남 | `<data>/adr.json` 을 고치고(`references/adr.md`) `check`. 참조 FAIL 은 FAIL 줄의 json 경로를 고침 |
   | 일정이 바뀌거나 단계, 스토리가 시작하거나 끝남 | `<data>/wbs.json` 을 고치고(`references/wbs.md`) `check`. 실제 시작, 끝 시각은 기록(`stage`, `story`, `item`)에서 옮기되 현지 시간대로 환산(`items.json` 의 `Z` 는 UTC)하고 날짜를 지어내지 않음 |
 
+- 글은 작은따옴표로 넘긴다. 큰따옴표 안의 백틱과 `$` 는 셸이 풀어 글이 바뀐다
 - Codex 는 모든 명령에 `--runtime codex` 를 붙인다. 세션을 닫아도 화면을 두려면 사용자 터미널의 `serve` 를 안내한다
 - 스토리 상태 우선순위: 커밋(제목 판정 또는 `story --commit`) 있으면 완료, 없으면 `story --status`, 없으면 진행 중 에이전트가 있으면 진행 중, 그 밖 예정
 

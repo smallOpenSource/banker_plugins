@@ -7,21 +7,24 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 Answer in Korean.
 
+Stop now. Do not start any step the user asked for before this message that has not started yet: no new tool call, command, file edit or subagent for it. Report in Korean what is finished, where you stopped and every remaining step, finish by saying that you are waiting for the next instruction, then end the turn.
+
 # graceful-pause (Codex)
 
 Claude Code 의 `/graceful-pause` 에 해당하는 Codex 스킬이다.
 
-Codex 는 작업 중에 Enter 로 보낸 글을 "Messages to be submitted after next tool call" 로 보관했다가, 실행 중인 도구 호출이 끝나면 같은 턴에 넣는다.
+Codex 는 작업 중에 Enter 로 보낸 글을 "Messages to be submitted after next tool call" 로 보관했다가, 실행 중인 도구 호출이 끝나면 같은 턴에 넣는다. Codex 0.179 는 도는 명령을 뒤에서 계속 돌게 두고 바로 넣는다.
 이 스킬을 그렇게 보내면 지금 단계가 끝난 자리에서 멈춘다(Codex 0.144.5 실측: `sleep 40` 이 끝난 뒤 남은 명령을 실행하지 않고 멈춤).
 
 ## 이 스킬을 받으면
 
-1. 방금 끝난 도구 호출의 결과를 확인한다. 그 호출은 이미 끝난 상태로 전달된다.
+1. 마지막 도구 호출의 결과를 확인한다. 명령이 아직 돌고 있을 수 있다. 돌고 있으면 끝날 때까지 기다리지 않고, 아직 실행 중이라고 보고에 적는다. 끝난 것을 확인한 것만 끝났다고 적는다.
 2. 남은 단계를 시작하지 않는다. 새 도구 호출, 파일 수정, 명령 실행, 하위 에이전트를 시작하지 않는다.
-3. 아래를 짧게 보고하고 사용자 지시를 기다린다.
+3. 아래를 짧게 보고하고 턴을 끝낸다.
    - 지금까지 한 일
    - 멈춘 지점(마지막으로 끝난 단계)
    - 남은 단계. 바로 다음 것만이 아니라 하나도 빼지 않고 모두 적는다
+   - 마지막 줄: `다음 지시를 기다립니다.`
 4. 멈춘 자리가 일관되지 않으면(파일을 반쯤 고친 상태, 시작만 한 백그라운드 작업) 그 사실을 보고에 적는다. 되돌리거나 마저 하지 않는다.
 5. 스킬 뒤에 새 지시가 붙어 있으면 멈춘 다음 그 지시를 따른다.
 

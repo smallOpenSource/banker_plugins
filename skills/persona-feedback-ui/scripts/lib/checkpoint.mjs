@@ -455,6 +455,9 @@ function finishCandidates(runDir) {
   finishPhase(runDir, 'candidates', ['panel-candidates.json', 'decisions-1.json']);
 }
 
+/** The last line of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
+const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
+
 async function openAndShow(runDir, n, stdout) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
   assertInputUnchanged(run);
@@ -464,7 +467,7 @@ async function openAndShow(runDir, n, stdout) {
   const { resumed } = openCheckpoint(runDir, n);
   updateRun(runDir, (r) => { r.checkpoints.find((c) => c.n === n).presentedSha256 = hash; });
   const state = !resumed ? '처음 보임. 답을 기다림' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n)].join('\n')}\n`);
+  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST].join('\n')}\n`);
   return 0;
 }
 

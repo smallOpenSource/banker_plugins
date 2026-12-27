@@ -358,7 +358,7 @@ def verdict(results, items, late=False):
     if not items:
         return 2, "판정: 통과 아님 - 목록이 비어 있음"
     if states.count(DONE) < len(items):
-        return 2, f"판정: 통과 아님 - 확인하지 못한 항목이 남음 {tally}"
+        return 2, f"판정: 통과 아님 - 확인하지 못했거나 누르지 않은 항목이 남음 {tally}"
     return 0, f"판정: 통과 {tally}"
 
 
@@ -717,6 +717,9 @@ def report(items, late=False):
     passed = sum(1 for r in results if r["pass"])
     code, text = verdict(results, items, late)
     print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}")
+    print(
+        f"보고에 적을 것: 결함마다 그림 파일의 경로({OUT} 아래). 보고에 적은 그림은 지우지 않음."
+    )
     print(
         "※ 캔버스/비주얼은 스크린샷을 Read로 직접 보고 판정. 글로우/애니메이션 정량은"
     )

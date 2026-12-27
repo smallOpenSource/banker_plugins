@@ -680,7 +680,7 @@ function designHead(cssPath) {
   const name = cssPath.replace(/\*\//g, '* /');
   return '/* 원본 파일: ' + name + '. 이 디자인 블록만 고치면 화면에 반영됨.\n' +
     '   var(--mock-asset-이름) 은 그림 자리이고 그림과 글꼴 자료 블록에 있음.\n' +
-    '   글꼴 파일 선언(@font-face)도 그 자료 블록에 있어 여기서는 font-family 와 크기만 고침 */\n';
+    '   글꼴 파일 선언(@font-face)이 있으면 그 자료 블록에 있음. 여기서는 font-family 와 크기만 고침 */\n';
 }
 function noStyleClose(s) { return s.replace(/<\/(style)/gi, '<\\/$1'); }
 function splitCss(ctx, cssPath) {

@@ -511,7 +511,7 @@ banker setup
   - 내려받는 설치 스킬(`setup-hud`, `setup-bypass-permissions` 를 뺀 `setup-*`, `docs-setup`, `vertical-pptx-setup`, `motion-graphic-setup`, `3d-intro-setup`, `motion-sites` 의 첫 실행 구성): 웹 원천(npm, PyPI, GitHub 등)은 먼저 닿는지 보고, 닿지 못하면 받지 않고 "오프라인이라 설치하지 않음" 으로 알립니다. OS 패키지 관리자(dnf, apt, brew, winget)의 단계는 그 관리자의 미러 설정을 따르므로 미리 판정하지 않고 시도합니다. 단 `setup-pwsh` 는 winget 이 유일한 원천이라 그 원천을 먼저 봅니다.
   - `update-banker`: 레지스트리에 닿지 못하면 어느 채널도 바꾸지 않고 멈춥니다.
   - `audit-security` 의 의존성 취약점 조회: 결과로 읽을 수 없는 도구는 0건이 아니라 "미커버" 로 적습니다.
-  - `deep-research`, `lfm`, 이를 부르는 `ultra-chain` 1단계, `ultra-interview` 와 `rfp-author` 의 조사: 웹 도구가 모두 실패하면 조사하지 못했다고 알립니다. `lfm` 은 모델이 아는 관행으로 표를 채우지 않고 "웹 조사 불가" 로 끝납니다.
+  - `deep-research`, `lfm`, 이를 부르는 `ultra-chain` 1단계, `ultra-interview` 와 `rfp-author` 의 조사: 서로 다른 호스트 3곳까지 열어 보고, 연결되지 않으면 조사하지 못했다고 알립니다. `lfm` 은 모델이 아는 관행으로 표를 채우지 않고 "웹 조사 불가" 로 끝납니다.
   - `npx` 로 부르는 도구(`motion-graphic-make` 의 hyperframes 등): 전역 설치가 없으면 패키지를 받으려 해, 네트워크가 없으면 약 70초 뒤 실패합니다. 오프라인에서는 전역 설치한 실행 파일을 부릅니다.
   - `editable-motion-graphic`: 만드는 일은 네트워크를 쓰지 않습니다. 네트워크가 없는 PC 에는 Blender, ffmpeg, Pillow 와 numpy 의 wheel, HTML 화면을 쓰면 HyperFrames 폴더와 chrome-headless-shell 까지 미리 옮겨 둡니다(`references/install.md` 의 "파일을 옮겨 설치").
   - `video-build-guide`: 도구는 네트워크를 쓰지 않습니다. 그림, 영상, 음악 만들기는 사용자가 바깥 서비스 화면에서 합니다. 서비스의 규격을 다시 확인할 주소를 열 수 없으면 규격 기준일의 값이고 다시 확인하지 못했다고 알립니다.
