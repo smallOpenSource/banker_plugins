@@ -2090,7 +2090,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-web-page/SKILL.md', /보고에 적는 스크린샷은 지우지 않음[^]*확인하지 못한 항목 n개, 누르지 않은 항목 m개[^]*결함마다 스크린샷 파일의 경로를 적는다/],
     ['skills/single-mockup/references/handoff-template.md', /^\| `\{해시 화면 주소\}` \|[^\n]*없으면 3절의/m, /__mp=[\w.]+#\//],
     // One session's answer had no claims table at all, and another kept a claim it had only seen in a search summary, with the search engine as its source.
-    ['skills/deep-research/SKILL.md', /^## 관문 4개\n[^]*대목을 읽지 못한 주장은[^\n]*"확인하지 못한 것" 에 둔다[^]*^4\. \*\*답 관문\.\*\*[^]*research-report\.mjs" check [^]*`\[보낼 글\]` 줄 아래를 글자 그대로 답으로 보낸다[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처가 둘 이상/m],
+    ['skills/deep-research/SKILL.md', /^## 관문 4개\n[^]*대목을 읽지 못한 주장은[^\n]*"확인하지 못한 것" 에 둔다[^]*^4\. \*\*답 관문\.\*\*[^]*research-report\.mjs" check [^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 답으로 보낸다[^]*검색 결과에서만 본 URL 은 뺀다[^]*독립인 출처가 둘 이상/m],
     // two sessions answered right after searching, one called the built-in workflow of the same name, and one wrote "keep" for a verifier that had said it could not check
     ['skills/deep-research/SKILL.md', /^# deep-research[^]*\*\*첫 동작: 검색보다 먼저 아래 명령을 실행한다\.\*\*[^\n]*\n\n```\nnode "<S>\/scripts\/research-report\.mjs" new\n```[^]*이름이 같은 내장 `Workflow` 의 `deep-research` 를 부르지 않는다[^]*^## 관문 4개/m, /Workflow\(\{/],
     ['skills/deep-research/SKILL.md', /^### 4\. Verify[^]*\*\*그 한 줄만 넘긴다\.\*\*[^]*\*\*표를 옮겨 적거나 고쳐 적지 않는다\.\*\*[^\n]*"확인 못함" 은 반증으로 센다/m],
