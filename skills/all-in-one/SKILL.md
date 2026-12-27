@@ -368,16 +368,16 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 - **Author text stays away from the source-independent seat:** the Stage 1 files
   (plan, prd, test-spec) and the acceptance criteria written there never go into
   ralph-qa's `spec.md`, not as a `file`, `review`, `gate` or `new` line: that
-  puts them in `raw.md`, which this seat reads. Give their paths only in the
-  other internal seats' instructions, and give external seats the criteria under
-  `수용 기준:` in `short.md`. The source-independent seat gets the user's request
-  word for word, `raw.md`, `unsent.md`, the repository's own reference files and
-  the gate output. A new plan file is listed in `unsent.md`: tell this seat not
-  to open anything under `.omc/plans/` or `.omx/plans/`.
+  puts them in `raw.md`, which this seat reads. Give their paths with ralph-qa's
+  `prepare --author-file '<path>'` (never put in this seat's instructions), and
+  the criteria under `수용 기준:` in `short.md`. The source-independent seat gets
+  the user's request word for word, `raw.md`, `unsent.md`, the repository's own
+  reference files and the gate output. A new plan file is listed in `unsent.md`: the instruction file
+  `prepare` writes already tells this seat not to open `.omc` or `.omx`.
 - **If author text reached that seat anyway** (a tracked or staged plan file is
   in the diff by itself, or the seat opened one): do not mark 프레이밍 `✅` on
-  ralph-qa's `독립성 축` line, and give the reason in its report and in the final
-  report.
+  ralph-qa's `독립성 축` line (give its `report` `--framing-broken '<reason>'`),
+  and give the reason in the final report.
 - **Gate evidence:** the gate folder `<g>` with its iteration-0 baseline (ralph-qa
   uses it, runs no iteration 0 of its own and does not remove it), and
   for each goal the one command and timeout the baseline ran. Add the
@@ -403,10 +403,10 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
 cycle of its own. When it has its end word, write its report in its own form
-(step 5 of its `기본 실행 순서`) while `<g>` still exists. Its `정리(관측)` line says
-`게이트 기록 폴더는 호출자가 지움(<g>)`: `<g>` is not removed yet. Read
-`<g>/evidence.md` now, before the cleanup: it must hold, in `seq` order, the
-iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
+(step 5 of its `기본 실행 순서`) while `<g>` still exists: its `report` command
+takes `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'`, since
+`<g>` is not removed yet. Read `<g>/evidence.md` now, before the cleanup: it must
+hold, in `seq` order, the iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
 (iteration 1 or later); `scenarios` has no iteration 0, and a `<g>` made anew
 after the old one was gone holds only ralph-qa's. If something is missing, do not
 write it now: when that stage or step did not run, end with

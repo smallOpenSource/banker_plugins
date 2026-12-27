@@ -417,6 +417,8 @@
 - `persona-feedback-ui`: 제시본을 열기 전에 온 말을 확인 2의 승인으로 기록하던 것. 이제 `checkpoint answer 2` 가 세션 기록에서 사용자가 마지막으로 말한 때를 보고, 제시본을 열어 보인 뒤에 온 말이 없으면 답을 기록하지 않는다. 기록을 읽지 못하면 확인하지 못했다고 알린다.
 - `persona-feedback-ui`: 결과 보고에 데이터셋의 출처와 라이선스가 빠지던 것. 이제 답을 `finish` 의 `결과 보고에 그대로 옮길 줄` 로 시작한다.
 - `persona-feedback-ui`, `humanizer`, `presentation-graphic-gen`: 좌석의 노력을 지정할 수 없는 때에도 `seats.json` 에 `low` 나 `medium` 을 적어야 하던 것. 이제 세션의 노력으로 돌았다는 `session` 을 적을 수 있다.
+- `all-in-one`, `ultra-init`, `ultra-chain`: 검토자에게 줄 말을 손으로 더하라고 해 `ralph-qa` 의 새 순서와 어긋나던 것. 저자의 글, 적대적 검토, 게이트 폴더, 깨진 프레이밍의 까닭을 이제 `ralph-qa` 의 `prepare` 와 `report` 에 플래그로 넘긴다.
+- `front-qa`, `rfp-author`: 계획 검토가 요청에 없는 규칙으로 막아 5회를 다 쓰고 멈추던 것. `all-in-one` 과 같은 막음 기준을 검토자에게 넘긴다. `front-qa` 는 요구에 없으면 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 값만 올리고 게이트 스크립트를 다시 쓰지 않는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
