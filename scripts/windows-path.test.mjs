@@ -1,0 +1,92 @@
+// docs-setup 과 setup-java 가 사용자 PATH 에 더하는 PowerShell 블록을 SKILL.md 에서 그대로 뽑아 돌린다.
+// 실행: node --test scripts/windows-path.test.mjs
+// Windows 는 5.1 로 임시 레지스트리 키에, 다른 OS 는 pwsh 로 레지스트리를 흉내 낸 객체에 쓴다. 진짜 사용자 PATH 와 JAVA_HOME 은 건드리지 않는다.
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
+
+const WIN = process.platform === "win32";
+const PS = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  : (process.env.PATH ?? "").split(delimiter).map((d) => join(d, "pwsh")).find(existsSync);
+const root = mkdtempSync(join(tmpdir(), "banker-win-path-"));
+const { home, env } = pwshEnv();
+after(() => { for (const d of [root, home]) rmSync(d, { recursive: true, force: true }); });
+
+const SEAT = "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)";
+const MACHINE = "[Environment]::GetEnvironmentVariable('Path', 'Machine')";
+const SETS = /^ *\[Environment\]::SetEnvironmentVariable\([^\n]*$/gm;
+const ADMIN_SEAT = "[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', $true)";
+/** SKILL.md 에서 레지스트리의 그 자리에 쓰는 & { } 하나 */
+function blockWith(skill, seat) {
+  const text = readFileSync(fileURLToPath(new URL(`../skills/${skill}/SKILL.md`, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+  const block = [...text.matchAll(/^& \{[^\n]*\n[\s\S]*?^\}$/gm)].map((m) => m[0]).find((b) => b.includes(seat));
+  assert.ok(block, `${skill}: ${seat} 에 쓰는 블록이 있어야 함`);
+  return block;
+}
+/** 사용자 PATH 에 쓰는 블록. 시스템 PATH 를 machine 으로 바꾸고 JAVA_HOME 을 쓰는 줄은 뺌 */
+function writer(skill, machine) {
+  const block = blockWith(skill, SEAT);
+  assert.ok(block.includes(MACHINE) && block.match(SETS)?.length === 1, `${skill}: 시험이 바꿔 끼울 자리가 달라짐`);
+  return block.replace(MACHINE, () => quote(machine)).replace(SETS, "");
+}
+const KEY = `Software\\banker-test-${process.pid}`;
+const FAKE = `$fake = [pscustomobject]@{ v = $null; kind = '' }
+$fake | Add-Member ScriptMethod GetValue { param($n, $d, $o) if ($null -eq $this.v) { $d } else { $this.v } }
+$fake | Add-Member ScriptMethod SetValue { param($n, $x, $k) $this.v = $x; $this.kind = $k }
+$fake | Add-Member ScriptMethod Close { }`;
+const REAL = `$fake = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${KEY}')`;
+const quote = (s) => `'${s.replaceAll("'", "''")}'`;
+/** seat 의 PATH 가 start 일 때 블록을 두 번 돌린 뒤의 { path, kind, said } */
+function twice(source, seat, programs, start) {
+  const block = source.replace(seat, () => WIN ? `[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${KEY}', $true)` : "$fake");
+  const script = [
+    "$ErrorActionPreference = 'Stop'", `$env:ProgramFiles = ${quote(programs)}`, "$env:BANKER_T = 'C:\\풀린 자리'", WIN ? REAL : FAKE,
+    start === null ? "" : `$fake.SetValue('Path', ${quote(start)}, 'ExpandString')`,
+    `$said = @(${block}\n${block})`,
+    "$kind = if ($fake -is [Microsoft.Win32.RegistryKey]) { [string]$fake.GetValueKind('Path') } else { $fake.kind }",
+    "$path = $fake.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    WIN ? `$fake.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey('${KEY}')` : "",
+    `[IO.File]::WriteAllText(${quote(join(root, "out.json"))}, (@{ path = $path; kind = $kind; said = $said } | ConvertTo-Json))`,
+  ].join("\n");
+  const file = join(root, "t.ps1");
+  writeFileSync(file, `\ufeff${script}`); // 5.1 은 BOM 이 없으면 한글을 ANSI 로 읽는다
+  const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+  return JSON.parse(readFileSync(join(root, "out.json"), "utf8"));
+}
+const CASES = {
+  "docs-setup": { made: ["Graphviz", "bin"], exe: "dot.exe", join: (old, dir) => `${old};${dir}` },
+  "setup-java": { made: ["Microsoft", "jdk-21.0.1-hotspot", "bin"], exe: "java.exe", join: (old, dir) => `${dir};${old}` },
+};
+for (const [skill, c] of Object.entries(CASES)) {
+  test(`${skill}: 사용자 PATH 의 있던 값을 그대로 두고 한 번만 더함`, { skip: PS ? false : "pwsh 가 없음" }, () => {
+    const programs = join(root, skill);
+    mkdirSync(join(programs, ...c.made), { recursive: true });
+    writeFileSync(join(programs, ...c.made, c.exe), "");
+    const dir = `${WIN ? join(programs, ...c.made.slice(0, -1)) : [programs, ...c.made.slice(0, -1)].join(skill === "docs-setup" ? "\\" : "/")}\\bin`;
+    const old = "%BANKER_T%\\bin;C:\\내 도구";
+    const add = (user, machine = "C:\\Windows") => twice(writer(skill, machine), SEAT, programs, user);
+    const got = add(old);
+    assert.deepEqual([got.path, got.kind], [c.join(old, dir), "ExpandString"], "%...% 를 풀지 않음");
+    assert.deepEqual(got.said, [`사용자 PATH 에 더함: ${dir}`, `이미 PATH 에 있음: ${dir}`]);
+    assert.equal(add(`${old};`).path, c.join(old, dir), "끝의 ; 가 겹치지 않음");
+    assert.equal(add(null).path, dir, "사용자 PATH 가 없던 PC");
+    assert.equal(add(old, `C:\\Windows;${dir}\\`).path, old, "시스템 PATH 에 있으면 더하지 않음");
+  });
+}
+test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 한 번만 둠", { skip: PS ? false : "pwsh 가 없음" }, () => {
+  const programs = join(root, "admin");
+  mkdirSync(join(programs, "Microsoft", "jdk-21.0.1-hotspot"), { recursive: true });
+  const dir = `${WIN ? join(programs, "Microsoft", "jdk-21.0.1-hotspot") : `${programs}/Microsoft/jdk-21.0.1-hotspot`}\\bin`;
+  const put = (start) => twice(blockWith("setup-java", ADMIN_SEAT), ADMIN_SEAT, programs, start);
+  const old = "C:\\java8\\bin;%BANKER_T%\\bin";
+  const got = put(old);
+  assert.deepEqual([got.path, got.kind], [`${dir};${old}`, "ExpandString"], "%...% 를 풀지 않음");
+  assert.ok(got.said[0].endsWith(old), "되돌릴 값을 찍음");
+  assert.equal(put(`C:\\java8\\bin;${dir}\\;%BANKER_T%\\bin`).path, `${dir};${old}`, "뒤에 있던 것을 앞으로 옮김");
+});
