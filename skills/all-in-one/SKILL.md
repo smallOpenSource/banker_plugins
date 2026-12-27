@@ -293,6 +293,19 @@ Invoke ralph-qa (Claude Code `Skill("banker:ralph-qa")`; Codex
 - **What to judge:** the change since `HEAD` as Stage 2 began (commits ralph
   made count as part of it), the plan path from Stage 1, and the plan's
   acceptance criteria.
+- **Author text stays away from the source-independent seat:** the Stage 1 files
+  (plan, prd, test-spec) and the acceptance criteria written there never go into
+  ralph-qa's `spec.md`, not as a `file`, `review`, `gate` or `new` line: that
+  puts them in `raw.md`, which this seat reads. Give their paths only in the
+  other internal seats' instructions, and give external seats the criteria under
+  `수용 기준:` in `short.md`. The source-independent seat gets the user's request
+  word for word, `raw.md`, `unsent.md`, the repository's own reference files and
+  the gate output. A new plan file is listed in `unsent.md`: tell this seat not
+  to open anything under `.omc/plans/` or `.omx/plans/`.
+- **If author text reached that seat anyway** (a tracked or staged plan file is
+  in the diff by itself, or the seat opened one): do not mark 프레이밍 `✅` on
+  ralph-qa's `독립성 축` line, and give the reason in its report and in the final
+  report.
 - **Gate evidence:** the gate folder `<g>` with its iteration-0 baseline (ralph-qa
   uses it, runs no iteration 0 of its own and does not remove it), and
   for each goal the one command and timeout the baseline ran. Add the
