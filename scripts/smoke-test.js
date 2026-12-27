@@ -1989,6 +1989,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
+    // a session fetched web pages in the very command that recorded the preflight start
+    ['skills/ultra-chain/SKILL.md', /`preflight` 끝을 기록하기 전에는 1, 2단계의 조사[^\n]*시작하지 않는다/],
     ['skills/ultra-chain/SKILL.md', /^- 보수적 가정:[^\n]*입력의 꼴은 가정으로 좁히지 않는다\.\n- 받지 않는 입력은 오류로 거부한다/m],
     ['skills/setup-persona-feedback/SKILL.md', /^3\. [^\n]*`list` 의 마지막 줄을 본다\. `물을 수 없는 실행` 이면[^\n]*묻지 않는다[^\n]*\n4\. 그 줄이 없으면 사용자에게 묻는다/m],
     ...['payload-mon', 'setup-bypass-permissions', 'video-gen'].map((k) => [`skills/${k}/SKILL.md`, /출력 끝의 `마지막 답에 적을 것:` 줄도 마지막 답에 적는다/]),
