@@ -7,6 +7,7 @@ skills/persona-feedback-ui/scripts/build-mirror.test.mjs
 skills/persona-feedback-ui/scripts/build-reports.test.mjs
 skills/persona-feedback-ui/scripts/build-reviews.test.mjs
 skills/persona-feedback-ui/scripts/capture.test.mjs
+skills/persona-feedback-ui/scripts/choices.test.mjs
 skills/persona-feedback-ui/scripts/compare.test.mjs
 skills/persona-feedback-ui/scripts/explore.test.mjs
 skills/persona-feedback-ui/scripts/gates.test.mjs
