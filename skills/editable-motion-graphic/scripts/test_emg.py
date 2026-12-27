@@ -21,6 +21,7 @@ import functools
 import hashlib
 import http.server
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -1561,6 +1562,9 @@ class Cli(unittest.TestCase):
         last = section(skill, "절차").strip().split("\n")[-1]
         self.assertRegex(last, "새 프로젝트.*시안.*수정.*build --plan")
         self.assertRegex(section(skill, "런타임"), "request_user_input")
+        self.assertIn("`run_in_background: false`", section(skill, "절차"))
+        self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
+        self.assertRegex(section(skill, "보고"), "`보고에 옮길 줄` .*그대로")
         for name in ("motion-graphic-make", "codebase-video", "video-gen", "video-build-guide"):
             self.assertIn(f"| `{name}` |", section(skill, "언제 쓰나"))
 
@@ -3631,6 +3635,39 @@ class Result(Cutting, unittest.TestCase):
         text = self.built(root)
         self.assertIn("바꾼 파일: player.js", text)
         self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+        self.assertIn("보고에 옮길 줄", emg.CHECK_LEFT)
+
+    def test_lines_for_the_report(self):
+        """emg: 보고에 옮길 줄이 build 마다 다 있고, 대체 글만 고쳐도 앞서 그린 장 수가 남음"""
+
+        def lines(text):
+            """보고에 옮길 줄. 이름마다 내용."""
+            rows = text.split("보고에 옮길 줄", 1)[1].splitlines()[1:]
+            rows = itertools.takewhile(lambda n: n.startswith("- "), rows)
+            return dict(n[2:].split(": ", 1) for n in rows)
+
+        root = self.small()
+        self.paint(root, stillScale=1.5)
+        first = lines(self.built(root))
+        size = (root / "out/film.webm").stat().st_size
+        self.assertEqual(first["결과 폴더"], str((root / "out").resolve()))
+        self.assertEqual(
+            first["영상"],
+            f"{size}바이트, 0.5초(3장), 96x60. 첫 그림과 끝 그림은 144x90",
+        )
+        drawn = first.pop("이번 build 에서 새로 그린 장")
+        self.assertRegex(drawn, r"^입체 층 [1-9]\d*장, 정지 그림 \d+장\. 다시 쓴 장: 입체 층 \d+장, ")
+        self.assertEqual(first["알림"], "없음")
+        kept = {**first, "지금 영상을 만든 build 에서 새로 그린 장": drawn}
+        self.assertEqual(len(kept), len(first) + 1)
+        self.paint(root, alt="다른 글")
+        for word in ("바꾼 파일: index.html", "바뀐 것이 없어"):  # 다시 돌려도 같은 줄이 나온다
+            text = self.built(root)
+            self.assertIn(word, text)
+            again = lines(text)
+            now = again.pop("이번 build 에서 새로 그린 장")
+            self.assertRegex(now, r"^입체 층 0장, 정지 그림 0장\. ")
+            self.assertEqual(again, kept)
 
     def test_check_values(self):
         """emg: 확인 에이전트에게 넘길 잰 값. 알파 없는 영상은 결과로 내지 않음"""
@@ -4117,6 +4154,8 @@ class Smoke(Hyper):
         with env(EMG_BLENDER=none, EMG_FAKE_HYPER="0.8.217"):
             text = self.runs(0, "build", self.root)
             self.assertIn("알림: HyperFrames 0.8.217 은 돌려 보지 않은 판", text)
+            self.assertRegex(text, r"새로 그린 장: 화면 main [1-9]\d*장, 입체 층 0장, 정지 그림 0장")
+            self.assertRegex(text, r"(?m)^- 알림: .*HyperFrames 0\.8\.217")
             self.assertIn("motion-graphic-make 도", " ".join(self.notes()))
             self.assertEqual(self.checked(), 2)
             self.edit_page("다음 주")

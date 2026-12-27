@@ -95,6 +95,43 @@ test("an approval.md nobody approved, or another reference.png, is no approval",
   assert.equal(run("report", "--ralph", "APPROVE", "--checks", "ok").status, 1);
 });
 
+// Codex on Windows wrote this approval.md itself, said "the image and the size the user gave are recorded as the approval",
+// and a subagent had built the page before the user answered anything.
+const CODEX_FIRST = "$banker-visual-ralph 목표.png 와 같게 index.html 을 고쳐 줘";
+const NOTE = "Viewport: 160×120 (목표.png의 픽셀 크기)";
+
+test("the picture's pixel size is not a viewport the user gave: not in approval.md, not as a note passed off as words", (t) => {
+  const { dir, goal, approve, run, shot, verdict } = setup(t);
+  for (const said of [[CODEX_FIRST], [CODEX_FIRST, NOTE], [`${CODEX_FIRST}\n\n${NOTE}`], [CODEX_FIRST, "viewport 160x120 (그림 크기에서 읽음)"], [CODEX_FIRST, "160x120, the image's pixel dimensions"]]) {
+    const r = approve(...said);
+    assert.equal(r.status, 1, said.join(" / "));
+    assert.match(r.stdout, /하위 에이전트에도 맡기지 않음/);
+    rmSync(join(dir, "approval-question.json"));
+  }
+  approve(CODEX_FIRST);
+  assert.equal(approve(CODEX_FIRST, NOTE).status, 1, "nor as the answer to the question");
+  copyFileSync(goal, join(dir, "reference.png"));
+  writeFileSync(join(dir, "approval.md"), `\uFEFF# Reference approval\n\n승인 원문: "${CODEX_FIRST}"\n\n${NOTE}\n`);
+  shot(1, 80);
+  verdict(1, 94);
+  const gate = run("next");
+  assert.equal(gate.status, 3);
+  assert.match(gate.stdout, /^다음 할 일: 승인\(3단계\)\. approval\.md 를 approve 가 쓰지 않음\n[^\n]*하위 에이전트에도 맡기지 않음/);
+  const report = run("report", "--ralph", "reviewer-1 승인", "--checks", "npm test 통과");
+  assert.equal(report.status, 1);
+  assert.match(report.stdout, /^visual-ralph: 미완료\n미완료 까닭: 승인: [^]*\n승인: 없음\n/);
+});
+
+test("the user's own answer opens the gate, and next and the report quote it", (t) => {
+  const { approve, run } = setup(t);
+  approve(CODEX_FIRST);
+  assert.equal(approve(CODEX_FIRST, "네, 그림 크기 160x120 그대로요").status, 0);
+  const gate = run("next");
+  assert.equal(gate.status, 1);
+  assert.match(gate.stdout, /^승인 확인: 목표 reference\.png, viewport 160x120, 사용자 말 "네, 그림 크기 160x120 그대로요"\n다음 할 일: ralph 로 구현/);
+  assert.match(run("report").stdout, /\n승인: [^\n]*viewport 160x120, 사용자 말 "네, 그림 크기 160x120 그대로요"\n/);
+});
+
 test("shot, verdict, edit: each next names the one thing to do, with the judge's words and the measured numbers", (t) => {
   const { dir, approve, run, shot, verdict } = setup(t);
   approve("목표.png 와 같게 160x120 으로");
@@ -107,7 +144,7 @@ test("shot, verdict, edit: each next names the one thing to do, with the judge's
   verdict(1, 84);
   const edit = run("next");
   assert.equal(edit.status, 1);
-  assert.match(edit.stdout, /^다음 할 일: 편집\. shot-1\.png 는 84점/);
+  assert.match(edit.stdout, /^승인 확인: [^\n]*\n다음 할 일: 편집\. shot-1\.png 는 84점/);
   assert.match(edit.stdout, /#2f6b4f 면 전체 목표 20,40 80x20, 결과 20,40 70x20[^]*측정값에 없는 것만[^]*- 막대가 짧음\n[^]*shot-2\.png 를 찍고/);
   shot(2, 80);
   verdict(2, 92);
@@ -125,7 +162,7 @@ test("a shot with the pixels of a judged one takes its verdict over with the rea
   assert.notDeepEqual(readFileSync(join(dir, "shot-9.png")), readFileSync(join(dir, "shot-10.png")));
   const r = run("next");
   assert.equal(r.status, 0, r.stdout);
-  assert.match(r.stdout, /^shot-10\.png 는 shot-9\.png 와 다른 화소가 0개라/);
+  assert.match(r.stdout, /^승인 확인: [^\n]*\nshot-10\.png 는 shot-9\.png 와 다른 화소가 0개라/);
   const v = JSON.parse(readFileSync(join(dir, "verdict-10.json"), "utf8"));
   assert.deepEqual([v.score, v.same_as], [92, { shot: "shot-9.png", verdict: "verdict-9.json", differing_pixels: 0 }]);
   shot(11, 79);
@@ -148,7 +185,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", "--ralph", "검토 architect APPROVE, 슬롭 정리 1건", "--checks", "npm test 1 통과", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), r.stdout);
-  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]*\n빌드와 시험: npm test 1 통과\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
+  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]*\n빌드와 시험: npm test 1 통과\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
 });
 
 test("a picture that is no PNG asks for a PNG of it; words from a file; wrong arguments exit 2; --help exits 0", (t) => {

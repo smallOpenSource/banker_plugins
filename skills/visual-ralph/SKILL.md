@@ -88,7 +88,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 
 `node '<S>/references/visual-loop.mjs' approve '<아티팩트 경로>' --reference '<그림>' --said '<사용자 말 원문>'`
 
-- `--said` 는 사용자의 말을 고치거나 보태지 않고 말마다 하나씩 준다. 따옴표나 줄바꿈이 있으면 저장소 밖 `.md` 파일에 적어 그 경로를 준다
+- `--said` 는 사용자의 말을 고치거나 보태지 않고 말마다 하나씩 준다. 이 세션이 잰 크기나 메모는 사용자의 말이 아니다. 따옴표나 줄바꿈이 있으면 저장소 밖 `.md` 파일에 적어 그 경로를 준다
 - 사용자가 그림과 다른 크기를 정했으면 `--viewport <가로>x<세로>`, 이번에 생성하거나 캡처한 그림이면 `--made` 를 더한다(사용자가 아직 보지 못해 늘 묻는다)
 - 종료 1 은 아직 승인이 아니다. 출력이 낸 물을 글을 그림 경로와 함께 답으로 보내고 **멈춘다**. 답을 받으면 처음 말과 답을 각각 `--said` 로 주고 다시 돌린다
 - 종료 0 이면 그림의 사본(`reference.png`)과 `approval.md` 가 생겼다. PNG 가 아닌 그림은 출력대로 `reference.png` 를 더 찍는다
@@ -97,6 +97,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 베이스라인이 **비주얼 진실원본**이 된다(방향 전환·레퍼런스 교체는 명시 요청 필요).
 
 ### 4. `ralph` 에 구현 위임
+`ralph` 를 부르거나 하위 에이전트에 구현을 맡기기 직전에 `node '<S>/references/visual-loop.mjs' next '<아티팩트 경로>'` 를 돌린다. 첫 줄이 `승인 확인:` 일 때만 맡긴다. 종료 3(승인 없음)이면 3단계로 돌아간다.
 파일 하나만 고치는 일도 이 세션이 직접 고치지 않고 `ralph` 에 넘긴다.
 승인 레퍼런스 경로/URL 베이스라인, (URL 태스크면)소스 URL·viewport·상태·인터랙션 패리티, 사용자 서술,
 탐지한 repo/프론트 컨텍스트, 정확한 스샷 명령/viewport, 아래 완료 체크리스트를 핸드오프 템플릿에 채워 넘긴다.
@@ -107,7 +108,7 @@ ralph 의 검토자를 비롯한 하위 에이전트가 끝나면 알림이 온�
 ### 5. 스샷마다 Visual Verdict
 화면 코드를 고칠 때마다 이 순서로 한 바퀴를 돈다. 스샷을 보고 바로 다음 편집으로 넘어가지 않는다.
 
-1. 기록된 viewport/state 로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올리고, 번호가 붙은 스샷은 모두 판정을 받는다. 고치기 전 화면은 번호 없이 `before.png` 로 둔다. 찍은 뒤 `node '<S>/references/visual-loop.mjs' next '<아티팩트 경로>'` 를 돌린다. `diff-<n>.md`(6단계)를 쓰고 다음 할 일을 낸다
+1. 기록된 viewport/state 로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올리고, 번호가 붙은 스샷은 모두 판정을 받는다. 고치기 전 화면은 번호 없이 `before.png` 로 둔다. 찍은 뒤 4단계의 `next` 를 돌린다. `diff-<n>.md`(6단계)를 쓰고 다음 할 일을 낸다
 2. 아래 판정 에이전트를 띄워 `next` 가 낸 지시를 그대로 준다. `visual-verdict` 스킬을 부르거나 이 세션이 판정 JSON 을 답으로 쓰지 않는다. 그 답에서 턴이 끝나 작업이 멈춘다
 3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장하고, 같은 턴에서 `next` 를 다시 돌린다
 4. 종료 1 이면 `next` 가 낸 측정값대로 고치고 1로 돌아간다. 판정자의 말보다 측정값이 먼저다. 종료 0(90 이상)이면 ralph 의 검토와 정리로 넘어간다
@@ -149,6 +150,7 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 ## 핸드오프 템플릿
 ```text
 ralph "승인된 프론트 레퍼런스를 구현하라.
+고치기 전에 node <S>/references/visual-loop.mjs next <아티팩트 경로> 를 돌린다. 첫 줄이 '승인 확인:' 이 아니면 아무것도 고치지 말고 그 출력을 돌려준다. approve 를 대신 돌리거나 approval.md 를 쓰지 않는다.
 Reference: <워크스페이스 레퍼런스 이미지/URL 파생 아티팩트>
 Source URL(URL 파생 시): <url·권한/범위 노트>
 Viewport/콘텐츠 상태: <viewport·route/state·seed/login 가정>
@@ -156,7 +158,7 @@ Viewport/콘텐츠 상태: <viewport·route/state·seed/login 가정>
 Route/표면: <route 또는 컴포넌트>
 스샷 명령: <명령·viewport>
 스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
-스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 node <S>/references/visual-loop.mjs next <아티팩트 경로> 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
+스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 같은 next 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
 수용 기준: next 가 종료 0(마지막 shot 의 verdict 가 score ≥ 90). JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
 검토자 승인과 슬롭 정리까지 마친 뒤에 보고한다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.

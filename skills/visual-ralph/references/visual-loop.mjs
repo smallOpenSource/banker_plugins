@@ -12,7 +12,7 @@
  * 1). --said takes the words as they are, or an .md file that holds them. --made: the picture was generated or
  * captured in this run, so the user has not seen it and is always asked.
  * Exit 0 done (approved, the last shot has its 90, the report is complete), 1 something is left, 2 a usage error or a
- * file it cannot read.
+ * file it cannot read, 3 (next) nothing is approved: nobody builds, no subagent either.
  */
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
@@ -29,6 +29,9 @@ const YES = /(^|[\s"'(])(네|넵|예|응+|ㅇㅇ)(?=$|[\s,.!~])|그래(?!서|도
 const NO = /아니|말고|말아|지 ?마|않|다른 |바꿔|바꾸|취소|안 ?돼|안 ?됩|\b(no|not|don't|wrong)\b/i;
 const FILES = /\S+\.(png|jpe?g|webp|gif|svg|avif|bmp|html?)\b|https?:\/\/\S+/gi; // a size in a file name is not what the user said of the screen
 
+// "800×600 (목표.png의 픽셀 크기)": where a run got the size, written down as if the user had said it.
+const MEASURED = /(픽셀|화소|그림|이미지|사진|파일|레퍼런스|\.(png|jpe?g|webp))\s*(의|에서)?\s*(원본|실제|픽셀|해상도)?\s*(크기|해상도|치수)|(pixel|image|picture|file|reference)('s)?\s+(pixel\s+)?(size|dimensions?|resolution)/i;
+
 class Bad extends Error {}
 const sha = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 const isPng = (file) => readFileSync(file).subarray(0, 4).toString("hex") === "89504e47";
@@ -37,7 +40,7 @@ const isPng = (file) => readFileSync(file).subarray(0, 4).toString("hex") === "8
 
 // Both numbers of the viewport in the user's own words, however they are written: 800x600, 가로 800 세로 600, 1,440 by 900.
 function numbersIn(text) {
-  const plain = text.replace(FILES, " ");
+  const plain = text.split(/\r?\n/).filter((l) => !MEASURED.test(l)).join("\n").replace(FILES, " ");
   return new Set([...(plain.match(/\d+/g) || []), ...(plain.match(/\d{1,3}(?:,\d{3})+/g) || []).map((n) => n.replace(/,/g, ""))].map(Number));
 }
 function otherSize(text, [w, h]) {
@@ -120,7 +123,7 @@ function ask(dir, a) {
   const question = `목표 그림은 ${a.source}, 화면 크기(viewport)는 ${a.viewport} 으로 진행해도 될까요? 그림이나 크기가 다르면 알려 주세요.`;
   writeFileSync(pending(dir), `${JSON.stringify({ question, viewport: a.viewport, sha256: a.sha256, said: a.said }, null, 2)}\n`);
   const why = a.made ? "이번에 만들거나 찍은 그림이라 사용자가 아직 보지 못함" : `사용자의 말에 화면 크기 ${a.viewport} 이 없음. 그림의 크기에서 읽은 값은 승인이 아님`;
-  return { code: 1, lines: [`승인이 아님: ${why}`, "지금 할 일: 그림의 경로와 함께 아래 글을 답으로 보내고 턴을 끝냄. 답을 받기 전에는 구현도 ralph 도 하지 않음. 답을 받으면 처음 말과 답을 각각 --said 로 주고 approve 를 다시 돌림", "", question] };
+  return { code: 1, lines: [`승인이 아님: ${why}`, "지금 할 일: 그림의 경로와 함께 아래 글을 답으로 보내고 턴을 끝냄. 답을 받기 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음. 답을 받으면 처음 말과 답을 각각 --said 로 주고 approve 를 다시 돌림", "", question] };
 }
 
 function readApproval(dir) {
@@ -214,10 +217,16 @@ function editLines(dir, { last, v }) {
   ];
 }
 
+// The viewport with the user's own words for it, so that a report cannot call the picture's size the user's.
+function wordsText({ viewport, said }) {
+  const last = said.at(-1).replace(/\s+/g, " ");
+  return `viewport ${viewport}, 사용자 말 "${last.length > 120 ? `${last.slice(0, 120)}(줄임)` : last}"`;
+}
+
 function next(dir) {
   const s = state(dir);
-  const done = (code, lines) => ({ code, lines: [...s.carried, ...lines] });
-  if (s.why) return done(1, [`다음 할 일: 승인(3단계). ${s.why}`]);
+  if (s.why) return { code: 3, lines: [`다음 할 일: 승인(3단계). ${s.why}`, "승인 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음"] };
+  const done = (code, lines) => ({ code, lines: [`승인 확인: 목표 ${s.a.reference}, ${wordsText(s.a)}`, ...s.carried, ...lines] });
   if (!s.shots.length) return done(1, ["다음 할 일: ralph 로 구현하고 shot-1.png 를 찍음(4단계). 고치기 전에 찍는 화면은 번호 없이 before.png"]);
   if (s.bare.length) {
     const { n } = s.bare[0];
@@ -256,7 +265,7 @@ function report(dir, o) {
     lines: [
       `visual-ralph: ${why.length ? "미완료" : "완료"}`,
       ...(why.length ? [`미완료 까닭: ${why.join(". ")}`] : []),
-      s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, viewport ${s.a.viewport}` : "승인: 없음",
+      s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
       `ralph: ${o.ralph || "하지 않음"}`,
       `빌드와 시험: ${o.checks || "하지 않음"}`,

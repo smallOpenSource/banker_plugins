@@ -81,8 +81,8 @@ DEFAULTS = {
 MEDIA = ("film.webm", "first.webp", "last.webp")
 # 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
 CHECK_LEFT = (
-    "마지막 답에 적을 것: 이 결과를 새로 본 확인 에이전트의 판정, 못 본 항목의 이름(없으면 없음), "
-    "확인용 서버를 껐는지. 앞 판정이 REJECT 였어도 새로 받음. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
+    "마지막 답에 적을 것: 위의 '보고에 옮길 줄' 모두, 이 결과를 새로 본 확인 에이전트의 판정, "
+    "못 본 항목의 이름(없으면 없음), 확인용 서버를 껐는지. 앞 판정이 REJECT 였어도 새로 받음. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 PAGE_FILES = ("player.js", "player.css", "index.html")
@@ -1363,7 +1363,7 @@ def _build(project, plan, threads, force=False):
         # 결과를 바꾸다 끊기면 옛 보고서 옆에 새 영상이 남는다. 그래서 내용까지 견준다
         if old.get("output") == output and old.get("files") == _media(project.out):
             _middle(c, project, project.out / "film.webm", tmp, ffmpeg)
-            return _swap_page(project, tmp)
+            return _swap_page(project, tmp, _drawn(layers, screens))
         film = _compose(c, project, plan, tmp, secs, ffmpeg)
         check = _check(c, project, tmp, film["frames"], ffmpeg)
         report = {
@@ -1387,9 +1387,45 @@ def _build(project, plan, threads, force=False):
         for name in (*MEDIA, *PAGE_FILES, "report.json"):
             os.replace(tmp / name, project.out / name)
     print(f"끝남: {project.out}. 영상 {film['bytes']}바이트, crf {film['crf']}")
+    _tell_report(project, report)
     print(*check, sep="\n")
     print(CHECK_LEFT)
     return 0
+
+
+def _drawn(layers, screens):
+    """새로 그린 장과 다시 쓴 장. 보고에 그대로 옮길 글."""
+
+    def count(word):
+        solid = sum(r[word] for n, r in layers.items() if n != "still")
+        rows = [
+            f"화면 {n} {s['frames'] if s['new'] == (word == 'new') else 0}장"
+            for n, s in screens.items()
+        ]
+        still = layers["still"][word]
+        return ", ".join([*rows, f"입체 층 {solid}장", f"정지 그림 {still}장"])
+
+    return f"{count('new')}. 다시 쓴 장: {count('reused')}"
+
+
+def _tell_report(project, report, now=None):
+    """보고에 옮길 줄. now 는 영상을 그대로 둔 build 가 그린 장이고, report 는 그 영상을 만든 build 의 것."""
+    cfg, film = project.cfg, report["film"]
+    (w, h), made = cfg["size"], _drawn(report["layers"], report["screens"])
+    big = "x".join(str(round(n * cfg["stillScale"])) for n in cfg["size"])
+    print(
+        "보고에 옮길 줄. 확인 판정을 받은 뒤의 마지막 답에 모두 적음. 앞에서 말했어도 다시 적음"
+    )
+    print(f"- 결과 폴더: {project.out}")
+    print(
+        f"- 영상: {film['bytes']}바이트, {cfg['length']:g}초({film['frames']}장), {w}x{h}. "
+        f"첫 그림과 끝 그림은 {big}"
+    )
+    print(f"- 이번 build 에서 새로 그린 장: {now or made}")
+    if now:
+        print(f"- 지금 영상을 만든 build 에서 새로 그린 장: {made}")
+    notes = dict.fromkeys([*report["notes"], *project.notes])
+    print(f"- 알림: {' / '.join(notes) or '없음'}")
 
 
 def _media(folder):
@@ -1429,7 +1465,7 @@ def _hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _swap_page(project, tmp):
+def _swap_page(project, tmp, now):
     """영상과 그림이 최신일 때. 대체 글이나 재생 코드만 바뀌었으면 그 파일만 바꾼다."""
     new = [
         n
@@ -1444,6 +1480,7 @@ def _swap_page(project, tmp):
         if new
         else "바뀐 것이 없어 결과를 그대로 둠"
     )
+    _tell_report(project, project.report, now)
     if new:
         print(CHECK_LEFT)
     return 0
