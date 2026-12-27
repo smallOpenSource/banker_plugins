@@ -2023,6 +2023,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
     // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence
     ['skills/ultra-chain/SKILL.md', /^## 6\. [^]*저자가 쓴 글\([^\n]*`03-plan\.md`, `05-baseline\.md`\)은 ralph-qa 의 `spec\.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다[^\n]*\n[^\n]*그 파일의 경로는 주지 않는다[^\n]*\n[^\n]*프레이밍을 `✅` 로 적지 않는다[^\n]*최종 보고에 적는다[^]*^## 7\. /m],
+    // the same leak through .omx/plans, and an unlisted new plan is named in unsent.md, whose files that seat opens
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /never\s+go\s+into\s+ralph-qa's `spec\.md`, not as a `file`, `review`, `gate` or `new` line:[^]*criteria\s+under\s+`수용 기준:` in `short\.md`[^]*tell this seat not\s+to open anything under `\.omc\/plans\/` or `\.omx\/plans\/`\.\n- [^]*tracked or staged plan file[^]*do not mark 프레이밍 `✅`[^]*give the reason in its report/]),
   ];
   // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
   const codexHomeBad = [];
