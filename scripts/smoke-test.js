@@ -1330,7 +1330,7 @@ try {
     .concat(['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, fs.readFileSync(path.join(root, ...f.split('/')), 'utf8')]));
   // front-qa spent five rounds on a rewrite of the project's gate script that nobody had asked for
   const floorOnly = planSkills.filter(([n, t]) => n.includes('front-qa') && !/요구에 없으면 `scripts\/parity-gate\.sh` 는 `TEST_FLOOR` 값만 올린다/.test(t)).map(([n]) => `${n}: the gate script`);
-  const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-payload.mjs'), 'utf8');
+  const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-files.mjs'), 'utf8');
   const blockBad = [...planSkills, ['codex-plan.md', planDoc]].flatMap(([n, t]) => [!t.includes(planRule) && `${n}: reviewers' rule`, !t.includes(planAuthor) && `${n}: author's rule`])
     .concat(sameAsSeats.filter((s) => !planRule.includes(s) || !seatPreamble.includes(s)).map((s) => `not ralph-qa's words: ${s.slice(0, 30)}`))
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => !/(?:rounds really r[au]n|실제로 돌린 회차 수)/.test(t) && `${n}: the real number of rounds`),
