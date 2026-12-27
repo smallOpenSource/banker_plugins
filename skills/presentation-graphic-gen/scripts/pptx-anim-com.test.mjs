@@ -92,6 +92,18 @@ test('the last line says only what was done: a skipped slide show is named, not 
   assert.equal(probeSummary(probe, { state: 'skip', lines: [] }), '== P01 P01.pptx: SKIP (no captures; to look at: the fade)');
 });
 
+test('the last line of a run that failed says which part failed: the file, the video, both, or PowerPoint not opening it', () => {
+  const line = (over, clicks = [1]) => {
+    const c = compareAnim(want, report(over), resaved, clicks);
+    return animSummary({ ...c, state: c.ok ? 'pass' : 'fail', out: '' }, 'out');
+  };
+  const videoError = 'CreateVideo status 4';
+  assert.equal(line({ videoError }), 'FAIL pptx-com --anim: PowerPoint did not make the video');
+  assert.equal(line({}, [2]), 'FAIL pptx-com --anim: PowerPoint and the file disagree');
+  assert.equal(line({ videoError }, [2]), 'FAIL pptx-com --anim: PowerPoint and the file disagree; PowerPoint did not make the video');
+  assert.equal(animSummary({ state: 'fail', lines: [], out: '' }, 'out'), 'FAIL pptx-com --anim: PowerPoint did not open the file or report its animation');
+});
+
 test('compareAnim fails a dropped effect, another trigger, another delay, a wrong click count and a show that disagrees', () => {
   const dropped = compareAnim(want, report({ slides: [{ slide: 1, effects: [report().slides[0].effects[0]] }] }), resaved, [1]);
   assert.equal(dropped.ok, false);

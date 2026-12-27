@@ -120,7 +120,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 시간 예산(섹션별, 합계, 초과 섹션)
 - 다듬기: `consensus.mjs report` 가 낸 좌석 표와 회차 표 그대로, 마지막 0건 회차의 기록 파일
 - 편집 PPTX 의 그림 대체 목록, 움직임 판정(`motion: <N> exact, <N> approx, <N> not possible`)과 `approx`, `not possible` 줄
-- 편집 덱의 `anim-powerpoint` 는 늘 SKIP 이다. PowerPoint 로 재생해 보지 않았다고 적는다
+- 편집 덱의 `anim-powerpoint` 는 늘 SKIP 이다. `com --anim` 의 `com-show` 가 PASS 나 FAIL 이면 그 끝 줄을 그대로 옮긴다. `com --anim` 을 돌리지 않았거나 `com-show` 가 SKIP 이면 PowerPoint 로 재생해 보지 않았다고 적는다
 - 장면에 넣지 못한 연출과 까닭
 - `[확인 필요]` 자리와 확인하지 못한 것(PowerPoint 로 열어 보지 않음, H.264 를 풀지 못해 SKIP 등)
 - 다음 행동이 있으면 마지막 줄에. 예: "고칠 곳은 `scenes/NN.js` 이니 고친 뒤 다시 부르십시오."
