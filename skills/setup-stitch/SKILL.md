@@ -60,7 +60,7 @@ codex mcp add stitch -- ~/bin/stitch-proxy.sh
 codex mcp list                                   # stitch 등록 확인. enabled 는 등록됐다는 뜻이지 연결됐다는 뜻이 아님
 ```
 - 도구 목록은 Codex 를 다시 시작한 뒤 `/mcp` 에서 본다.
-- 키를 셸에서 export 하는 방식이면 `~/.codex/config.toml` 의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
+- 키를 셸에서 export 하는 방식이면 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[mcp_servers.stitch]` 에 `env_vars = ["STITCH_API_KEY"]` 를 더한다. Codex 는 여기 적은 환경변수만 MCP 서버에 넘긴다(0.179.0 실측: 이 줄이 없으면 export 한 키가 서버에 닿지 않음).
 
 ## 2. windows
 `~/bin` 셸 스크립트 대신 **WSL2** 권장(위 절차 그대로). native 면 `.cmd` 래퍼에 `set STITCH_API_KEY=…` 후
