@@ -207,14 +207,19 @@ const png = await generateImage({ endpoint, key, deployment, prompt, size: ORIEN
 ```
 
 ```bash
-node references/curate.mjs <projectDir>          # CURATE http://localhost:<port>/ (백그라운드), 상태 <projectDir>/curate.server.json
-node references/curate.mjs --stop <projectDir>   # 끝나면 종료
+node references/curate.mjs <projectDir>                # CURATE http://localhost:<port>/ 를 내고 바로 끝남. 서버는 따로 돎, 상태 <projectDir>/curate.server.json
+node references/curate.mjs --status <projectDir>       # 답을 받은 턴에: 지금까지의 판정(모두 승인, 일부, 판정 없음)
+node references/curate.mjs --approve-all <projectDir>  # 사용자가 대화로 "모두 승인" 이라고 했을 때만
+node references/curate.mjs --stop <projectDir>         # 끝나면 종료
 ```
+
+- 페이지를 띄운 뒤에는 주소를 알리고 판정을 청하며 턴을 끝낸다. 기다리는 명령은 돌리지 않는다. 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다(`--minutes <분>` 으로 바꿈). 꺼졌으면 같은 명령으로 다시 띄운다. 저장한 판정은 남는다.
+- Codex 는 페이지를 띄우는 명령을 처음부터 승인 요청(`sandbox_permissions: "require_escalated"`)으로 돌린다. 샌드박스 안에서는 포트가 막히거나 서버가 명령과 함께 꺼진다.
 
 - 페이지는 산출물마다 카드 하나다. 미리보기, 장면과 테이크 번호, 프롬프트 전문, 제외 프롬프트, 모델, 크기, 생성 시각, 비용, 파일 경로, sha256 이 함께 보인다. 같은 장면의 테이크는 가로로 나란히 놓인다.
 - 맨 위에 단계 이름, 승인된 장면 수와 전체 수, 누적 비용과 승인 예산이 보인다.
 - 사용자는 페이지에서 테이크를 골라 승인하거나, 재생성 메모를 쓰거나, 테이크를 탈락시킨 뒤 "판정 저장" 을 누른다. 결과는 `decisions.json` 의 `stills` 에 남는다.
-- 판정을 대화로 받으면 장면 번호와 테이크 번호로 기록한다.
+- 판정을 대화로 받으면 장면 번호와 테이크 번호로 기록한다. `--approve-all` 은 고르지 않은 테이크가 여럿인 장면이나 재생성 요청이 남은 장면이 있으면 아무것도 적지 않고 그 장면을 낸다.
 
   ```bash
   node references/curate.mjs --record <projectDir> --scene 2 --verdict approve --take 1

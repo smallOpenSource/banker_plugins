@@ -96,6 +96,7 @@ test('stills are listed by moment, and the page goes up only once every prompt i
   assert.equal(up.code, 0, up.text);
   const { url } = readState(path.join(dir, 'curate.server.json'));
   assert.ok(up.text.includes(`CURATE ${url}`));
+  assert.match(up.text, /턴을 끝내세요[^]*curate\.mjs" --status [^]*gate\.mjs" approve /);
   const page = await (await fetch(url)).text();
   assert.match(page, /0\.5초: 막대[^]*2초: 막대/);
   const image = await fetch(new URL(page.match(/<img src="([^"]+)"/)[1], url));
@@ -155,7 +156,7 @@ test('"all approved" does not cover stills that are not on the page, nor a chang
   const dir = reviewed(t);
   const file = json(dir, 'curate-input.json').scenes[1].takes[0].file;
   await recordFile(dir, { stage: 'snapshots', file, verdict: 'regenerate', note: '더 굵게' });
-  assert.match(gate('approve', dir).text, /재생성 요청이 남은 장면이 있습니다: 2초/);
+  assert.match(gate('approve', dir).text, /재생성 요청이나 다른 테이크의 승인이 남은 장면이 있습니다: 2초/);
   assert.match(gate('approve', dir, '--scene', '1').text, /다른 인자를 받지 않습니다/);
   assert.deepEqual(verdicts(dir), ['regenerate']);
   // stills taken with hyperframes itself, not listed yet

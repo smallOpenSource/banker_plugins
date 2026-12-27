@@ -88,9 +88,12 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
    ```
 
    snapshot 이 끝나면 같은 턴에서 `curate-input.json` 의 장면마다 비어 있는 `prompt` 에 구성 지시문(장면별 문구, 타이밍, 강조 요소. 예: `0.0~1.2초: '42%' 카운트업, 강조색 링`)을 적고 둘째 명령으로 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로만 보이고 턴을 끝내지 않는다. 빈 `prompt` 가 있으면 둘째 명령이 거절한다.
-   판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 사용자가 대화로 답했으면 받은 그 턴에서 남긴다.
+   둘째 명령은 주소를 내고 바로 끝나며, 서버는 따로 돈다. 주소를 알린 뒤 턴을 끝내고 답을 기다린다. 기다리는 명령(`sleep`, 되풀이 확인)은 돌리지 않는다. 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다. 꺼졌으면 둘째 명령으로 다시 띄운다. 저장한 판정은 남는다.
+   Codex 는 이 스킬의 `gate.mjs` 명령을 처음부터 승인 요청(`sandbox_permissions: "require_escalated"`)으로 돌린다. 샌드박스 안에서는 포트가 막히거나 서버가 명령과 함께 꺼진다.
+   판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 답을 받은 턴에 아래 첫 명령으로 읽는다. 사용자가 대화로 답했으면 받은 그 턴에서 남긴다.
 
    ```bash
+   node "<S>/references/curate.mjs" --status <projectDir>  # 지금까지의 판정: 모두 승인, 일부, 판정 없음
    node "<S>/references/gate.mjs" approve <projectDir>     # 사용자가 "모두 승인" 이라고 했을 때만. 페이지에 올린 것 모두를 승인으로 적음
    node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict approve --take 1            # 장면마다 답이 다를 때
    node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict regenerate --note "링을 더 굵게"

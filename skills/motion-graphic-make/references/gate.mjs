@@ -7,7 +7,8 @@
  * Usage (every other option goes to hyperframes as given):
  *   node gate.mjs snapshot <projectDir> [--at 0.3,1.2]   hyperframes snapshot, then `open`
  *   node gate.mjs open <projectDir>                      list the newest stills in curate-input.json, one
- *                   scene per moment, and serve the page once every scene's `prompt` is written
+ *                   scene per moment, and serve the page once every scene's `prompt` is written. The server is a
+ *                   process of its own (curate.mjs): no command here waits for the person
  *   node gate.mjs open <projectDir> --file <video>       put a rendered file (a preview of a .mov) on the page
  *   node gate.mjs approve <projectDir>                   the person approved everything on the page, in chat
  *   node gate.mjs render <projectDir> --output <file>    hyperframes render, only when every still is
@@ -16,12 +17,12 @@
  *
  * Runtime: Node >=18 builtins only. No shell, cross-platform.
  */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { approvalOf, hashFile, readDecisions, readInput, recordDecision, recordFile } from './curate.mjs';
+import { NEXT, approvalOf, approveAll, hashFile, launch, readDecisions, readInput, recordDecision } from './curate.mjs';
 import { hostWarning, isRunning, readState } from './preview-lib.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -120,39 +121,15 @@ const unwritten = (input) => input.scenes.filter((s) => !String(lastTake(s)?.pro
 
 // ---- the page ------------------------------------------------------------------------
 
-// Codex's Linux sandbox ends every process a command started when the command ends: the page would be gone with it.
-function insideSandbox() {
-  let init = '';
-  try { init = fs.readFileSync('/proc/1/cmdline', 'latin1'); } catch { return false; }
-  return /^(codex-linux-sandbox|bwrap)$/.test(path.basename(init.split('\0')[0]));
-}
-
-async function startPage(dir, state) {
-  if (insideSandbox()) {
-    fail('아직 검토 페이지를 올리지 않았습니다. Codex 샌드박스 안에서 띄우면 이 명령과 함께 꺼집니다. 같은 턴에서 승인 요청(sandbox_permissions: "require_escalated")으로: '
-      + again('open', dir));
-  }
-  const child = spawn(process.execPath, [CURATE, dir], { cwd: dir, detached: true, stdio: 'ignore', windowsHide: true });
-  let ended = false;
-  child.once('error', () => { ended = true; });
-  child.once('exit', () => { ended = true; });
-  child.unref();
-  for (const until = Date.now() + 20_000; Date.now() < until && !ended;) {
-    if (await isRunning(state)) return;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  fail(`검토 페이지가 뜨지 않았습니다. 까닭은 node "${CURATE}" "${dir}" 로 봅니다`);
-}
-
 async function showPage(dir, what) {
   const state = path.join(dir, 'curate.server.json');
-  if (!(await isRunning(state))) await startPage(dir, state);
-  const { url, host } = readState(state);
+  const { url, host } = await isRunning(state) ? readState(state) : await launch(dir);
   const warn = hostWarning(host);
   if (warn) console.warn(warn);
   console.log(`CURATE ${url}`);
-  console.log(`${what} 이 주소를 사용자에게 알리고 판정을 청하세요.`);
-  console.log(`대화로 "모두 승인" 하면: ${again('approve', dir)}`);
+  console.log(`${what} ${NEXT}`);
+  console.log(`답을 보는 명령: node "${CURATE}" --status "${dir}"`);
+  console.log(`사용자가 대화로 "모두 승인" 하면: ${again('approve', dir)}`);
 }
 
 // ---- commands --------------------------------------------------------------------------
@@ -168,19 +145,13 @@ async function open(dir) {
   return showPage(dir, `${input.stage === 'render' ? '렌더' : `정지 화면 ${input.scenes.length}장`}을 검토 페이지에 올렸습니다.`);
 }
 
-// The person said yes to everything on the page. A change they asked for on the page is not overwritten by that.
+// The person said yes to everything on the page: the last take of every scene.
 async function approve(dir) {
   const input = load(dir);
   const left = !input.scenes.length || unwritten(input).length || (await unlisted(dir, stills(input), newestFrames(dir))).length;
   if (left) fail(`검토 페이지에 올리지 않은 정지 화면이 있습니다. 먼저: ${again('open', dir)}`);
-  const asked = new Set((readDecisions(dir)[input.stage]?.scenes ?? []).filter((e) => e.verdict === 'regenerate').map((e) => e.id));
-  const waiting = input.scenes.filter((s) => asked.has(s.id));
-  if (waiting.length) {
-    fail(`재생성 요청이 남은 장면이 있습니다: ${waiting.map((s) => s.label).join(', ')}. 고쳐서 다시 올리거나, 사용자가 이 장면도 지금 모습으로 승인했으면 `
-      + `장면마다 node "${CURATE}" --record "${dir}" --stage ${input.stage} --file "<파일>" --verdict approve`);
-  }
-  for (const s of input.scenes) await recordFile(dir, { stage: input.stage, file: lastTake(s).file, verdict: 'approve' });
-  console.log(`승인을 decisions.json 의 ${input.stage} 에 적었습니다: ${input.scenes.map((s) => `${s.label} ${lastTake(s).file}`).join(', ')}`);
+  const { stage, scenes } = await approveAll(dir, { pick: (s) => lastTake(s).file });
+  console.log(`승인을 decisions.json 의 ${stage} 에 적었습니다: ${scenes.map((s) => `${s.label} ${s.file}`).join(', ')}`);
 }
 
 async function notApproved(dir, scenes) {
