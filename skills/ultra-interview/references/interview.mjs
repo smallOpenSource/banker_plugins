@@ -14,7 +14,7 @@ const USAGE = [
   '  final <items.json> [--threshold <퍼센트>] [--auto] [--nested]',
   '    마지막 글(정한 것, 가정, 전문가 작업 방식, 셈). --auto 는 사람에게 묻지 말라는 지시를 받은 때만.',
   '    --nested 는 다른 스킬이 부른 때. 글을 답으로 보내지 않고 이어 가라고 알림',
-  '종료: 0 보낼 글을 냄, 1 고칠 것이 있어 글을 내지 않음, 2 인자 오류, 파일을 읽거나 쓰지 못함'
+  '종료: 0 보낼 글을 냄, 1 [다음 할 일]이 있어 글을 내지 않음, 2 인자 오류, 파일을 읽거나 쓰지 못함'
 ].join('\n');
 const TOP = ['items', 'research', 'noWeb', 'masters', 'confirmed'];
 const FIELDS = ['n', 'text', 'kind', 'was', 'url', 'basis', 'decided', 'how', 'said', 'stuck', 'removed', 'notLaw', 'oneFact', 'hasAnswer'];
@@ -31,6 +31,8 @@ const FOLLOWS = /정하는\s*(?:값|바|절차|기준|날|기간)[^\n]{0,6}따/;
 const CONFIRMS_ALL = /틀린\s*(?:것|거|게|곳|데)[^.?!\n]{0,6}없|(?:정정|수정|고칠)[^.?!\n]{0,6}없/;
 // 하지 않은 것이지 해 보고 못 한 것이 아닌 까닭. "연결 시간 초과" 는 해당하지 않음
 const NOT_TRIED = /(?:부르|실행하|호출하|돌리)지\s*(?:않|못|안)|생략|건너[뛰뜀]|시간이?\s*(?:없|걸|부족|모자|오래)/;
+// 열지 않고 검색에 나온 글만 본 주소. 연 곳으로 세지 않음
+const SUMMARY_ONLY = /검색\s*(?:결과|요약|제목)[^\n]{0,6}만|열지\s*않/;
 const LAW_NAME = /(?<!방)법|시행령|시행규칙|조례|고시/;
 // 열어 봤는데 안 됐다는 말. 연 기록이 없으면 틀린 말임
 const CLAIMS_TRIED = /(?:열|읽|접속하|연결하|접근하)지\s*못|(?:접속|연결|접근)(?:이|에|도)?\s*(?:실패|안\s*됨|거부|막)/;
@@ -40,23 +42,21 @@ const HOST = /(?:[a-z0-9-]+\.)+(?:com|org|net|gov|edu|int|eu|info|io|dev|kr|jp|c
 const PROJECT_FILE = /^(?:readme(?:\.\w+)?|package\.json|pyproject\.toml|requirements\.txt|go\.mod|cargo\.toml|pom\.xml|build\.gradle(?:\.kts)?|composer\.json|gemfile|claude\.md|agents\.md)$/i;
 const OPEN_END = /\?(?:\s|$)|미정|TBD|정해야|(?:확인|결정|검토)\s*필요|까요|(?:는가|은가|인가|할지|될지|여부)\s*[.]?$/;
 
-// 조사가 모자라다며 질문을 보내지 않고 턴을 끝낸 세션이 있어, 파일을 만들 때와 막힌 때에 할 일을 알림
+// 조사가 모자라다며 질문을 보내지 않고 턴을 끝낸 세션이 있어, 파일을 만들 때 할 일을 차례대로 알림
 const GO_ON = '조사가 모자라도 인터뷰를 멈추거나 더 조사할지 사용자에게 묻지 않음. 같은 턴에서 ask 의 글까지 냄';
 const LOWER = '1차 출처에서 답을 못 읽은 항목은 다른 자리를 두 곳 더 엶. 그래도 없으면 연 자리와 결과를 research 에 적고 내림(was "E"): 법이 정하면 I 로 "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름"(basis "본문 확인 못 함. <확인할 자리>"), 아니면 P';
-// lfm 을 부르지 않은 세션이 "조사 못 함" 한 줄로 지나가, 부르는 방법과 돌아올 자리와 지나갈 길을 함께 알림
 const LFM_DOC = ['../../lfm/SKILL.md', '../../banker-lfm/SKILL.md'].map((p) => fileURLToPath(new URL(p, import.meta.url))).find((p) => fs.existsSync(p)) || '';
 const LFM_MIN = 3; // lfm 의 웹 관문이 끝내기 전에 여는 가장 적은 자리
-const LFM_STEPS = [
-  '- lfm 을 부름: Claude Code 는 Skill("banker:lfm"), Codex 는 $banker-lfm(플러그인 설치는 $banker:lfm). 인자는 --no-questions 와 요청의 분야. 이 이름으로 열리지 않으면 ' + (LFM_DOC || 'lfm 의 SKILL.md') + ' 를 읽고 이 세션이 그 절차를 함',
-  '- lfm 이 끝나도 그 글을 답으로 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적고 ask 나 final 로 이어 감',
-  '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적으면 지나감. lfm 이 이번에 실제로 연 주소만 적음'
+const LFM_CALL = 'lfm 을 부름: Claude Code 는 Skill("banker:lfm"), Codex 는 $banker-lfm(플러그인 설치는 $banker:lfm). 인자는 --no-questions 와 요청의 분야. 이 이름으로 열리지 않으면 ' + (LFM_DOC || 'lfm 의 SKILL.md') + ' 를 읽고 이 세션이 그 절차를 함. 다른 스킬과 한꺼번에 부르지 않고, lfm 의 스크립트가 보낼 글을 낼 때까지 그 절차만 함';
+const LFM_WRITE = [
+  '- lfm 이 끝나도 그 글을 답으로 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적음',
+  '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적음. lfm 이 이번에 실제로 연 주소만 적음'
 ];
-const NEXT = [
-  '[다음 차례] 이 경로에 항목 파일을 쓰고 ask 를 실행함. ' + GO_ON,
-  '- 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음',
-  '- 웹을 하나도 열지 않았으면 먼저 엶',
-  '- ' + LOWER
-].concat(LFM_STEPS).join('\n');
+const NEXT = ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
+  '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음',
+  '2. ' + LFM_CALL
+].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. ' + LOWER,
+  '4. 이 경로에 항목 파일을 쓰고 ask 를 실행함').join('\n');
 
 class UsageError extends Error {}
 
@@ -83,6 +83,16 @@ const sibling = (file, tail) => path.join(path.dirname(file), path.basename(file
 
 const trimmed = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
 
+// JSON 은 같은 이름이 두 번 있으면 뒤의 것만 읽혀, 적은 masters 가 빈 것으로 보임
+function repeated(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  return TOP.slice(1).filter((k) => (text.match(new RegExp('(?<!\\\\)"' + k + '"\\s*:', 'g')) || []).length > 1);
+}
+// [{"failed", "opened"}] 처럼 배열 안에 적어도 같은 뜻으로 읽음
+function oneFailed(v) {
+  if (!Array.isArray(v) || !v.length || !v.every((r) => isFailed(r) && !('m' in r))) return v;
+  return { failed: v.map((r) => r.failed).filter(filled).join(', '), opened: v.flatMap((r) => list(r.opened)) };
+}
 function readDraft(file) {
   const d = readJson(file, '항목 파일');
   if (!isObject(d) || !Array.isArray(d.items) || !d.items.length || !d.items.every(isObject)) {
@@ -93,11 +103,12 @@ function readDraft(file) {
   const items = d.items.map(trimmed);
   return {
     raw: d,
+    twice: repeated(file),
     items,
     live: items.filter((i) => !filled(i.removed)),
     research: research.map((r) => ({ items: list(r.items), opened: list(r.opened), result: r.result })),
     noWeb: d.noWeb || '',
-    masters: d.masters,
+    masters: oneFailed(d.masters),
     confirmed: d.confirmed
   };
 }
@@ -236,7 +247,7 @@ function checkCandidate(i, d) {
   const seen = d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
   if (seen || i.kind === 'E') return [];
   if (i.was !== 'E' && !(i.kind === 'I' && UNREAD.test(i.basis))) return [];
-  return ['E 후보인데 조사 줄이 없음. 1차 출처를 열고 research 에 이 번호로 적음'];
+  return ['E 후보인데 조사 줄이 없음. 1차 출처를 열고 research 에 이 번호로 적음. 열어도 답이 없었으면 그 결과를 적음'];
 }
 // 사용자가 답한 것, 출처를 연 것(E), 법을 따른다고 적은 것은 묻지 않음. I 는 확실한 말만 봄
 function lawWord(i) {
@@ -263,6 +274,7 @@ function checkNumbers(d, record) {
   const gone = (record ? record.first : []).filter((n) => ns.indexOf(n) < 0);
   if (gone.length) out.push('처음에 센 ' + refs(gone) + ' 이(가) 사라짐. 줄을 되살리고, 요청 범위 밖이면 removed 에 까닭을 적음');
   const odd = Object.keys(d.raw).filter((k) => TOP.indexOf(k) < 0);
+  if (d.twice.length) out.push(d.twice.join(', ') + ' 이(가) 파일에 두 번 적혀 있어 뒤의 것만 읽힘. 하나만 남김');
   if (odd.length) out.push('모르는 이름 ' + odd.join(', ') + '. 쓸 수 있는 이름: ' + TOP.join(', '));
   if (!d.live.length) out.push('남은 항목이 없음');
   return out;
@@ -272,25 +284,31 @@ const canCallLfm = (d) => !d.noWeb && Boolean(LFM_DOC);
 const isFailed = (m) => isObject(m) && ('failed' in m || 'opened' in m);
 const hasRows = (d) => !isFailed(d.masters) && !filled(d.masters) && list(d.masters).length > 0;
 function checkFailedLfm(d) {
-  const m = d.masters, rows = list(m.opened);
-  if (!filled(m.failed)) return ['masters 의 failed(결과를 내지 못한 까닭)가 비어 있음'];
-  if (!canCallLfm(d)) return [];
-  if (NOT_TRIED.test(m.failed)) return ['masters 의 failed: "' + m.failed + '" 은 하지 않은 것이지 조사하지 못한 까닭이 아님'];
-  if (!rows.every((r) => isObject(r) && isAddress(r.url || '') && filled(r.result))) return ['masters 의 opened 는 줄마다 {"url": "<lfm 이 연 주소 하나>", "result": "<받은 것>"}'];
-  const own = d.research.filter((r) => r.items.length).flatMap((r) => r.opened).map((s) => addressKey(String(s)));
-  const seen = new Set(rows.map((r) => addressKey(r.url)).filter((k) => own.indexOf(k) < 0));
-  if (seen.size >= LFM_MIN) return [];
-  return ['masters: lfm 이 연 주소가 ' + seen.size + '곳뿐임(' + LFM_MIN + '곳부터. 인터뷰 항목을 조사한 주소는 세지 않음). 주소를 지어내지 않고 lfm 으로 돌아가 더 엶'];
+  if (!filled(d.masters.failed)) return ['masters 의 failed(결과를 내지 못한 까닭)가 비어 있음'];
+  if (!canCallLfm(d) || list(d.masters.opened).every((r) => isObject(r) && isAddress(r.url || '') && filled(r.result))) return [];
+  return ['masters 의 opened 는 줄마다 {"url": "<lfm 이 연 주소 하나>", "result": "<받은 것>"}'];
 }
+// 파일을 고치면 되는 잘못만 봄. 조사가 모자란 것은 lfmLack 이 봄
 function checkMasters(d, final) {
   if (isFailed(d.masters)) return checkFailedLfm(d);
-  if (filled(d.masters)) return canCallLfm(d) ? ['masters: 웹이 열리는데 lfm 의 결과가 없음. 문장만으로는 지나가지 못함'] : [];
+  if (filled(d.masters)) return [];
   const rows = list(d.masters);
-  if (!rows.length) return final || canCallLfm(d) ? ['masters 가 비어 있음. lfm 의 결과를 M-n 마다 한 줄씩 적음'] : [];
+  if (!rows.length) return final && !canCallLfm(d) ? ['masters 가 비어 있음. 조사하지 못한 까닭을 문장으로 적음'] : [];
+  if (rows.some(isFailed)) return ['masters 에 M-n 줄과 failed 를 함께 적지 않음. lfm 의 결과가 있으면 failed 줄을 지움'];
   const known = d.items.map((i) => i.n);
   const lost = rows.filter(isObject).flatMap((r) => list(r.items).filter((n) => known.indexOf(n) < 0).map((n) => 'masters 의 ' + r.m + ': 항목에 없는 번호 ' + n));
   return lost.concat(rows.filter((r) => !isObject(r) || !filled(r.m) || VERDICTS.indexOf(r.verdict) < 0 || !(list(r.items).length || filled(r.note)))
     .map((r) => 'masters 의 ' + ((r && r.m) || '이름 없는 줄') + ': verdict 는 적용, 조정, 제외 가운데 하나. 반영한 번호를 items 에, 반영한 항목이 없으면 까닭을 note 에 적음'));
+}
+// lfm 을 부를 수 있는데 조사가 모자라면 그 내용, 아니면 null. 인터뷰 항목을 조사한 주소는 lfm 이 연 곳으로 세지 않음
+function lfmLack(d) {
+  if (!canCallLfm(d) || hasRows(d)) return null;
+  const m = d.masters, own = d.research.filter((r) => r.items.length).flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  const rows = isFailed(m) ? list(m.opened).filter((r) => own.indexOf(addressKey(r.url)) < 0) : [];
+  const why = (isFailed(m) ? m.failed : filled(m) ? m : '').replace(/^전문가 작업 방식 조사 못 함:\s*/, '');
+  const opened = rows.filter((r) => !SUMMARY_ONLY.test(r.result)), count = new Set(opened.map((r) => addressKey(r.url))).size;
+  if (count >= LFM_MIN && !NOT_TRIED.test(why)) return null;
+  return { why, opened, count, glimpsed: rows.filter((r) => SUMMARY_ONLY.test(r.result)) };
 }
 function checkFinal(d, record, auto) {
   const out = [];
@@ -328,9 +346,16 @@ function moves(m) {
   return '처음 ' + m.first + ', 루프 중 추가 ' + m.added.length + (m.added.length ? ': ' + refs(m.added) : '')
     + ', 삭제 ' + m.removed.length + (m.removed.length ? ': ' + m.removed.map((i) => '#' + i.n + ' 범위 밖(' + cell(i.removed) + ')').join(', ') : '');
 }
+// 조사가 모자란 채 나가는 글에는 그 사실과 연 곳을 언제나 적음
+function lackText(lack) {
+  const opened = lack.opened.map((r) => cell(r.url) + ' ' + cell(r.result)).join(', ');
+  const facts = [lack.count ? '연 곳 ' + lack.count + '곳: ' + opened : '연 곳 기록 없음'].concat(lack.glimpsed.length ? '검색 요약만 본 곳: ' + lack.glimpsed.map((r) => cell(r.url)).join(', ') : []);
+  return '전문가 작업 방식: 조사를 ' + (lack.why || lack.count ? '마치지 못함' : '하지 않음') + ' (' + facts.join('. ') + ')' + (lack.why ? '. 까닭: ' + cell(lack.why) : '');
+}
 // 전문가 작업 방식을 조사하지 못했으면 그 까닭과 연 곳. 조사했으면 빈 글
-function noMasters(d) {
-  const m = d.masters;
+function noMasters(d, final) {
+  const m = d.masters, lack = lfmLack(d);
+  if (lack) return lackText(lack) + (final ? '' : '. 요구사항을 마치기 전에 더 조사함');
   if (!isFailed(m)) return filled(m) ? cell(m) : '';
   const opened = list(m.opened).filter(isObject).map((r) => cell(r.url) + ' ' + cell(r.result)).join(', ');
   return '전문가 작업 방식 조사 못 함: ' + cell(m.failed) + (opened ? ' (연 곳: ' + opened + ')' : '');
@@ -370,7 +395,7 @@ function mastersPart(d) {
   const text = (n) => '#' + n + ' "' + cell((d.items.find((i) => i.n === n) || {}).text) + '"';
   const line = (r) => '- ' + r.m + ' ' + r.verdict + ': ' + [r.practice, r.note].filter(filled).map(cell).join('. ')
     + (list(r.items).length ? ' (반영 ' + list(r.items).map(text).join(', ') + ')' : '');
-  return ['전문가 작업 방식'].concat(noMasters(d) || list(d.masters).map(line), ['']);
+  return ['전문가 작업 방식'].concat(noMasters(d, true) || list(d.masters).map(line), ['']);
 }
 function breakdown(d, m) {
   const ns = (f) => d.live.filter(f).map((i) => i.n);
@@ -396,18 +421,20 @@ function closing(d, m, text) {
   const unread = d.live.filter((i) => i.kind === 'I' && UNREAD.test(i.basis)).map((i) => i.n);
   const head = (isPassed(m) ? '요구사항 확정' : '요구사항 미확정') + ': 전체 ' + m.total + '개 (' + HOW.map((how) => how + ' ' + count((i) => isP(i) && i.how === how)).join(', ')
     + ', 확인받은 가정 ' + count((i) => !isP(i)) + ', 미해결 ' + m.open.length + ')';
-  return [head, ''].concat(text, unread.length ? ['', '구현 전에 확인할 것: ' + refs(unread) + ' 은(는) 법의 본문을 확인하지 못함'] : [], isPassed(m) ? ['', '이 요구사항으로 구현할까요?'] : []);
+  const left = (unread.length ? [refs(unread) + ' 은(는) 법의 본문을 확인하지 못함'] : []).concat(lfmLack(d) ? '전문가 작업 방식은 조사를 마치지 못함' : []);
+  return [head, ''].concat(text, left.length ? ['', '구현 전에 확인할 것: ' + left.join('. ')] : [], isPassed(m) ? ['', '이 요구사항으로 구현할까요?'] : []);
 }
 function finalText(d, m, auto) {
   const passed = isPassed(m);
   const verdict = !passed ? '미달 (남은 항목 ' + refs(m.open.map((i) => i.n)) + ')' : auto ? '사람 확인 없음 (묻지 말라는 지시. 미해결은 임계값 이하)' : '통과';
+  const short = lfmLack(d) ? ' (전문가 작업 방식은 조사를 마치지 못함)' : '';
   return decidedPart(d).concat(assumptionPart(assumptionTitle(d, auto), d), mastersPart(d), ['셈',
     '전체 항목 : ' + m.total + '   (' + moves(m) + ')',
     '미해결    : ' + m.open.length],
   m.open.map((i) => '  #' + i.n + '  ' + cell(i.text) + ' (닫히지 않은 까닭: ' + cell(i.stuck) + ')'),
   ['모호도    : ' + m.rate + '   (' + m.limit + ')'],
   m.allowed ? [] : ['주의      : 항목 ' + m.total + '개라 이 요청에서 ' + m.threshold + '% 는 "미해결 0개" 를 뜻함'],
-  ['판정      : ' + verdict, '내역      : ' + breakdown(d, m)]);
+  ['판정      : ' + verdict + short, '내역      : ' + breakdown(d, m)]);
 }
 
 // ---------- 명령 ----------
@@ -447,18 +474,36 @@ function remember(d, record, file) {
   fs.writeFileSync(sibling(file, '.first.json'), JSON.stringify(next) + '\n');
 }
 
+// 거절할 때는 할 일을 하나만 냄. 여러 안내가 겹쳐 나오자 스크립트를 두고 글을 손으로 쓴 세션이 있음
+const again = (name, argv) => 'node "' + fileURLToPath(import.meta.url) + '" ' + [name].concat(argv.map((a) => (/^--|^[\d.]+%?$/.test(a) ? a : '"' + a + '"'))).join(' ');
+function refuse(wrong, file, command) {
+  say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음'].concat(wrong.map((s) => '- ' + s),
+    '[다음 할 일] ' + file + ' 에서 위의 ' + wrong.length + '건을 고치고 다시 실행함. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: ' + command));
+  return 1;
+}
+// lfm 이 모자란 것은 명령마다 한 번만 돌려보냄. 다시 실행하면 모자란 사실을 적은 글이 나와, 손으로 쓴 글로 새지 않음
+function toldBefore(file, name) {
+  const at = sibling(file, '.told.json'), told = fs.existsSync(at) ? list(readJson(at, '알린 기록')) : [];
+  if (told.indexOf(name) >= 0) return true;
+  fs.writeFileSync(at, JSON.stringify(told.concat(name)) + '\n');
+  return false;
+}
+function askMore(lack, command) {
+  const begun = lack.count || lack.glimpsed.length;
+  say(['항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 인터뷰 항목을 조사한 주소와 검색 요약만 본 주소는 세지 않음)',
+    '[다음 할 일] ' + (begun ? 'lfm 으로 돌아가 다른 그룹이 직접 공개한 글을 ' + Math.max(1, LFM_MIN - lack.count) + '곳 더 열어 읽음. 주소를 지어내지 않음' : LFM_CALL)
+  ].concat(LFM_WRITE, '- 적은 뒤 다시 실행함. 조사를 마치지 못했어도 그 사실을 적은 글이 나오므로 손으로 쓰지 않음: ' + command));
+  return 1;
+}
 function write(name, argv) {
   const final = name === 'final';
   const o = Object.assign(readArgs(argv, final ? ['--auto', '--nested'] : []), { final });
   const file = o.files[0], out = sibling(file, '.' + name + '.md');
   const d = readDraft(file), record = readFirst(file);
   forget(out);
-  const wrong = checkAll(d, record, o);
-  if (wrong.length) {
-    say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음. ' + file + ' 를 고치고 같은 명령을 다시 실행함'].concat(wrong.map((s) => '- ' + s), final ? [] : ['[막혔으면] ' + GO_ON + '. ' + LOWER],
-      canCallLfm(d) && checkMasters(d, final).length && !hasRows(d) ? ['[다음 차례] lfm 의 결과부터 채움'].concat(LFM_STEPS) : []));
-    return 1;
-  }
+  const wrong = checkAll(d, record, o), lack = wrong.length ? null : lfmLack(d);
+  if (wrong.length) return refuse(wrong, file, again(name, argv));
+  if (lack && !toldBefore(file, name)) return askMore(lack, again(name, argv));
   if (!final) remember(d, record, file);
   const m = measure(d, record, o.threshold);
   const body = final ? finalText(d, m, o.auto) : askText(d, m);
