@@ -379,7 +379,7 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 | 항목 | Claude Code | Codex |
 |---|---|---|
 | 질문 도구 | `AskUserQuestion`. 한 번에 질문 4개, 질문마다 선택지 4개 | `request_user_input`. 한 번에 질문 3개, 질문마다 선택지 3개. 없으면 번호 선택지 평문으로 묻고 기다림 |
-| 서브에이전트 | Agent 도구(model 없이 세션 모델) | `spawn_agent`(model 없이). 저자 대화를 물려주지 않고 띄움 |
+| 서브에이전트 | Agent 도구(model 없이 세션 모델) | `spawn_agent`(model 없이). 단계 검토자를 포함해 모두 저자 대화를 넘기지 않음: multi-agent v2 는 `fork_turns="none"`(기본값이 `all` 이라 꼭 줌), v1 은 `fork_context` 를 주지 않음 |
 | 오래 도는 명령 | Bash `run_in_background` 와 완료 알림 | 오래 도는 exec 세션 |
 | `<R>` | `<이 스킬 폴더 절대 경로>/references` | npm 길 `~/.codex/skills/banker-single-mockup/references` |
 | `<R>`(이어서) | 같음 | 플러그인 길 `~/.codex/plugins/cache/<마켓플레이스>/banker/<버전>/skills/single-mockup/references`. `CODEX_HOME` 이 있으면 `~/.codex` 대신 그 폴더 |

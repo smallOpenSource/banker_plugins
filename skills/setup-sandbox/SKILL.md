@@ -16,7 +16,7 @@ OS별로 설치·검증하고, 두 런타임 각각의 설정 계층(Claude=`set
 ## 런타임 배선
 - **Claude Code**: Bash 도구 샌드박스를 `~/.claude/settings.json` 의 `sandbox` 객체로 제어한다(정확한 키
   구성은 현재 Claude Code settings 문서로 확인). **네이티브 Windows 미지원**(WSL2 안에서 실행해야 함).
-- **Codex/OMX**: `~/.codex/config.toml` 의 `sandbox_mode`/`[sandbox_workspace_write]`(Python
+- **Codex/OMX**: `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `sandbox_mode`/`[sandbox_workspace_write]`(Python
   replace-or-append + TOML 검증). Windows 는 네이티브 AppContainer 로 이미 지원.
 - 리눅스 bwrap+socat 설치는 **1회로 두 런타임 모두** 혜택 - Claude·Codex 각자 따로 설치할 필요 없다.
 
@@ -29,7 +29,7 @@ sysctl user.max_user_namespaces 2>/dev/null
 sysctl kernel.unprivileged_userns_clone 2>/dev/null
 sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null
 git config --global --get-all safe.directory 2>/dev/null
-[ -f ~/.codex/config.toml ] && grep -n 'sandbox_mode\|network_access' ~/.codex/config.toml
+C="${CODEX_HOME:-$HOME/.codex}/config.toml"; [ -f "$C" ] && grep -n 'sandbox_mode\|network_access' "$C"
 [ -f ~/.claude/settings.json ] && grep -A3 '"sandbox"' ~/.claude/settings.json
 ```
 
@@ -155,11 +155,11 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 `[profiles.*]` 하위의 같은 이름 override(예: 프로필별 `read-only` 강제)를 절대 건드리지 않는다(멱등):
 ```bash
 (cd ~ && "$PY" <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import re
+import os, re
 from pathlib import Path
 import tomllib
 
-CFG = Path.home() / ".codex" / "config.toml"
+CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 CFG.parent.mkdir(parents=True, exist_ok=True)
 text = CFG.read_text(encoding="utf-8") if CFG.exists() else ""
 if text:
@@ -181,7 +181,7 @@ if "[sandbox_workspace_write]" not in text:
 
 tomllib.loads(text)  # 패치 후 재검증
 CFG.write_text(text, encoding="utf-8")
-print("✓ sandbox_mode=workspace-write, network_access=true")
+print("✓ sandbox_mode=workspace-write, network_access=true:", CFG)
 EOF
 )
 ```
@@ -195,9 +195,9 @@ bwrap --unshare-user --ro-bind / / true && echo "✓ bwrap userns 동작" || ech
 cargo --version 2>/dev/null || echo "cargo 없음"
 git config --global --get-all safe.directory
 
-grep -n 'sandbox_mode\|network_access' ~/.codex/config.toml
+grep -n 'sandbox_mode\|network_access' "${CODEX_HOME:-$HOME/.codex}/config.toml"
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+
-(cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('$HOME/.codex/config.toml', encoding='utf-8').read()); print('✓ TOML 유효')")
+(cd ~ && "$PY" -c "import os, tomllib; from pathlib import Path; p = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'config.toml'; tomllib.loads(p.read_text(encoding='utf-8')); print('✓ TOML 유효:', p)")
 timeout 30 codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러너로 실제 실행 확인
 
 (cd ~ && python3 -m json.tool ~/.claude/settings.json) >/dev/null && echo "settings.json 유효"
@@ -220,7 +220,7 @@ timeout 30 codex sandbox -- echo sandbox-ok    # Codex 자체 샌드박스 러�
 - **tomllib 는 Python 3.11+ 전용**: RHEL8/Rocky8 기본 `python3`(3.6)로 그대로 돌리면
   `ModuleNotFoundError` - 위 `$PY` 선택 스니펫을 반드시 거친다.
 - **config.toml 패치 범위**: `sandbox_mode` 치환은 첫 `[` 헤더 이전(root)만 대상이라 `[profiles.*]`
-  하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode ~/.codex/config.toml` 로
+  하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode "${CODEX_HOME:-$HOME/.codex}/config.toml"` 로
   한 번 눈으로 확인하는 습관을 권장한다.
 - **git safe.directory `'*'` 범위**: 통제된 팀/컨테이너 환경을 전제한다 - 불특정 다중 사용자 공유 서버엔
   과하다.

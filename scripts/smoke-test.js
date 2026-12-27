@@ -1845,9 +1845,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // research gate does not pass on zero claims.
   const drSkill = fs.readFileSync(path.join(root, 'skills', 'deep-research', 'SKILL.md'), 'utf8');
   const ucSkill = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'SKILL.md'), 'utf8');
-  ok(/검색과 fetch 가 모두 실패하면\(네트워크 없음\) 보고서를 만들지 않고 "웹 조사 불가: <오류>" 로 끝낸다/.test(drSkill)
-     && /`skipped` 와 이유 "네트워크 없음"/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
-     && /수단이 있어도 호출이 모두 실패하면\(네트워크 없음\) 같다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
+  // An HTTP answer (404, a bot check) is that address failing, not the network: lfm ended a session after one of each.
+  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 4).join('\n') || '';
+  const lfmGate = webGate(fs.readFileSync(path.join(root, 'skills', 'lfm', 'SKILL.md'), 'utf8'));
+  ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate) && webGate(drSkill) === lfmGate,
+     'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
+  ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
+     && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
+     && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 전부 P 로 내린다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
   // README and PRIVACY tell an offline user what really happens: which skills need the network and how each one ends
   // without it, and that the hooks do not take HTTPS_PROXY.
@@ -1904,6 +1909,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
     ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*그 스킬의 다음 단계로 돌아간다/],
+    ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
+    ['skills/ultra-interview/SKILL.md', /^- \*\*가정 표에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
+    ['skills/ultra-interview/SKILL.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n\n가정\n[^]{0,80}\n\n전문가 작업 방식\n[^]{0,80}\n\n셈\n전체 항목 [^]*^- \*\*사용자가 "이대로 마무리해 줘" 라고 한 뒤의 마지막 글도 이 틀이다\.\*\*/m],
+    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^조사 \(질문을 내기 전에 연 것\)\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n가정 \(틀린 것만[^]*^- \*\*"조사" 표가 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
+    ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
+    ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
+    ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
     ['skills/setup-playwright/SKILL.md', /platform:el8[^\n]*공식 지원 밖[^]*^브라우저 자리: [^\n]*PLAYWRIGHT_BROWSERS_PATH=[^\n]*\n지원: /m],
     ...['skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /`spawn_agent` 에 `model` 을 주지 않고 노력만 준다[^\n]*`turn_context`[^\n]*`모름`/]),
     ['skills/editable-motion-graphic/SKILL.md', /서로 파고들거나 뜬 물건[^\n]*아래 모서리까지 보이는지 본다/],
@@ -1928,6 +1941,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
     ['skills/setup-mcp/SKILL.md', /uv run --no-project --python 3\.11 python/, /Path\.home\(\) \/ "\.codex" \/ "config\.toml"/],
+    ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
@@ -1963,6 +1977,17 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-harness-factory/SKILL.md', /\n\*\*이 명령만 따로 실행한다\.\*\*[^\n]*거절되면 이 명령만 다시 승인을 청한다\.\n```bash\npython3 [^\n]* --keep-stale\n```\n- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*설치 필드에 남긴 임시 폴더의 경로도 적는다/, /rm -rf|Remove-Item|따로 지운다/],
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
   ];
+  // A block that names ~/.codex edits a file Codex does not read when CODEX_HOME is set (0.36.0 setup-lsp session).
+  const codexHomeBad = [];
+  for (const dir of ['skills', 'commands', 'codex']) for (const rel of fs.readdirSync(path.join(root, dir), { recursive: true }).filter((f) => f.endsWith('.md'))) {
+    let lang = null;
+    doc(path.join(dir, rel)).split('\n').forEach((line, i) => {
+      const fence = /^[\s>]*```+(\w*)/.exec(line);
+      if (fence) lang = lang === null ? fence[1] : null;
+      else if (lang && /(?:~|\$HOME|\$\{HOME\}|USERPROFILE|home(?:dir)?\(\))[^\n]{0,6}\.codex\b/.test(line) && !line.includes('CODEX_HOME')) codexHomeBad.push(`${path.join(dir, rel)}:${i + 1}`);
+    });
+  }
+  ok(codexHomeBad.length === 0, `codex-home: every command block that reads or writes the Codex folder honours CODEX_HOME (fixed to ~/.codex: [${codexHomeBad.join(', ')}])`);
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);
   ok(triageBad.length === 0, `session-rules: the rules added for the skill faults real sessions showed are in the texts (missing: [${triageBad.join(', ')}])`);
 } catch (e) {
