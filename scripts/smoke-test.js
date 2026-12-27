@@ -1939,6 +1939,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a fix grew past the README, each round found faults in what it had added (5 rounds, INCONCLUSIVE), and a wakeup set to wait for the seats rang after the report and covered it
     ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면 blocker 만, 어긴 문장이 요구하는 데까지만 고치고[^]*^### 4\. 반영과 종료$[^]*문서에 없는 동작을 고침에 더하지 않는다[^\n]*`저자가 정할 사항` 에 적는다[^]*blocker 로 낸 것을 저자가 참고로 낮추지 않는다[^]*^## 보고 계약/m, /이 좌석이 보고한 차이는 blocker 로 취급한다/],
     ['skills/ralph-qa/SKILL.md', /깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^5\. [^\n]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 보고$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
+    ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),
