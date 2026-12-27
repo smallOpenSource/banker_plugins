@@ -1986,7 +1986,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
-    ['skills/setup-mcp/SKILL.md', /uv run --no-project --python 3\.11 python/, /Path\.home\(\) \/ "\.codex" \/ "config\.toml"/],
+    // the timeout patch wanted Python 3.11 and sat below the registrations: a session registered five servers and left it out
+    ['skills/setup-mcp/SKILL.md', /\ncodex mcp add fetch [^\n]*\nnode "<S>\/scripts\/codex-timeout\.mjs"[^]*## 검증[^]*node "<S>\/scripts\/codex-timeout\.mjs"[^\n]*`보고에 옮길 줄`/, /tomllib|uv run --no-project/],
     ['skills/setup-lsp/SKILL.md', /^- 등록했으면 마지막 보고에 두 가지를 반드시 적는다:[^\n]*Codex 를 다시 시작해야 `lsp_bridge` 를 쓸 수 있음/m],
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
