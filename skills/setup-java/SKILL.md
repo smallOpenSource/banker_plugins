@@ -96,11 +96,32 @@ Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew --prefix`가
 ## 5. Windows 10/11
 ```powershell
 winget install --id Microsoft.OpenJDK.21 -e
-$jdk = (Get-ChildItem "$env:ProgramFiles\Microsoft\jdk-21*" -Directory | Select-Object -First 1).FullName
-[Environment]::SetEnvironmentVariable('JAVA_HOME', $jdk, 'User')
-[Environment]::SetEnvironmentVariable('PATH', "$jdk\bin;" + [Environment]::GetEnvironmentVariable('PATH','User'), 'User')
+& {
+  $ErrorActionPreference = 'Stop'
+  $jdk = (Get-ChildItem "$env:ProgramFiles\Microsoft\jdk-21*" -Directory | Select-Object -First 1).FullName
+  if (-not $jdk) { throw "jdk-21 폴더가 없음: $env:ProgramFiles\Microsoft" }
+  $dir = "$jdk\bin"
+  $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+  $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')   # %...% 를 풀지 않은 값. 그대로 두고 더하기만 함
+  $now = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::ExpandEnvironmentVariables($old)
+  if (($now -split ';' | ForEach-Object { $_.Trim('"').TrimEnd('\') }) -contains $dir) { "이미 PATH 에 있음: $dir" } else {
+    $key.SetValue('Path', (($dir, $old.TrimEnd(';') | Where-Object { $_ }) -join ';'), 'ExpandString')
+    "사용자 PATH 에 더함: $dir"
+  }
+  $key.Close()
+  [Environment]::SetEnvironmentVariable('JAVA_HOME', $jdk, 'User')   # 떠 있는 탐색기도 이때 PATH 를 다시 읽음
+}
+& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
+  $keep = $env:Path; Push-Location $HOME
+  try {
+    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
+    foreach ($c in 'java -version', 'javac -version', 'where java') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
+  } finally { $env:Path = $keep; Pop-Location }
+}
 ```
-User-scope로 지정하면 Machine-scope에 남아있을 수 있는 구버전(Java 8 등)보다 PATH 우선순위가 앞선다. 새 터미널에서 반영 확인.
+- 새 터미널의 PATH 는 Machine 이 앞이고 User 가 뒤다. Machine 에 구버전(Java 8 등)이 있으면 User 에 더해도 구버전이 먼저 잡힌다.
+- `where java` 의 자리나 판이 21 이 아니면, 구버전을 지우거나 관리자 권한으로 Machine PATH 에서 뒤로 옮겨야 한다고 알린다. `JAVA_HOME` 을 읽는 도구는 그대로 21 을 쓴다.
+- "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 21 이 나온 것에만 적는다.
 
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
 ```bash

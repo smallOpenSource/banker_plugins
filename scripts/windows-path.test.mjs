@@ -55,6 +55,7 @@ function twice(skill, programs, user, machine) {
 }
 const CASES = {
   "docs-setup": { made: ["Graphviz", "bin"], exe: "dot.exe", join: (old, dir) => `${old};${dir}` },
+  "setup-java": { made: ["Microsoft", "jdk-21.0.1-hotspot", "bin"], exe: "java.exe", join: (old, dir) => `${dir};${old}` },
 };
 for (const [skill, c] of Object.entries(CASES)) {
   test(`${skill}: 사용자 PATH 의 있던 값을 그대로 두고 한 번만 더함`, { skip: PS ? false : "pwsh 가 없음" }, () => {
