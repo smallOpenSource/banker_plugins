@@ -1,0 +1,218 @@
+// player.mjs - 브라우저를 띄워 게임을 새로 열고, 조작 하나를 넣으며 화면을 찍음
+// 브라우저는 cdp.mjs 가 찾아 띄움(Chrome, Edge, Chromium, playwright 가 받은 Chromium). playwright 꾸러미는 쓰지 않음
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { findBrowser, launch, sleep } from './cdp.mjs';
+import * as lens from './lens.mjs';
+import * as measure from './measure.mjs';
+
+const REPLY_MS = 45000; // 명령 하나의 답을 기다리는 상한. 붐비는 PC 에서는 화면 한 장에도 몇 초가 걸림
+const LIKE = 0.03;      // 처음 화면과 이만큼까지 달라도 같은 화면으로 봄
+const FLAGS = ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
+  '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
+export const DEVICES = { phone: { name: '휴대폰', width: 720, height: 1280, touch: true }, pc: { name: 'PC', width: 1280, height: 800, touch: false } };
+
+const now = () => Date.now();
+const source = (mod) => Object.entries(mod).map(([name, v]) => (typeof v === 'function' ? v.toString() : 'const ' + name + ' = ' + JSON.stringify(v) + ';')).join('\n');
+
+// ---------- 조작 ----------
+
+const NAMED = {
+  Space: [' ', 32, ' '], Enter: ['Enter', 13, '\r'], Escape: ['Escape', 27], Tab: ['Tab', 9], Backspace: ['Backspace', 8],
+  ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40],
+  ShiftLeft: ['Shift', 16], ControlLeft: ['Control', 17], AltLeft: ['Alt', 18]
+};
+/** 키 이름(KeyboardEvent.code)을 넣을 값으로. 모르면 null */
+export function keyOf(code) {
+  if (Object.hasOwn(NAMED, code)) { const [key, vk, text] = NAMED[code]; return { code, key, vk, text }; }
+  const letter = /^Key([A-Z])$/.exec(code), digit = /^Digit(\d)$/.exec(code);
+  if (letter) return { code, key: letter[1].toLowerCase(), vk: letter[1].charCodeAt(0), text: letter[1].toLowerCase() };
+  return digit ? { code, key: digit[1], vk: digit[1].charCodeAt(0), text: digit[1] } : null;
+}
+async function pressKey(page, code, ms) {
+  const k = keyOf(code), down = { key: k.key, code: k.code, windowsVirtualKeyCode: k.vk, text: k.text };
+  const start = now();
+  await page.send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...down });
+  await sleep(Math.min(ms, 500));
+  // 실제 키보드는 0.5초 뒤부터 누름을 되풀이해 보냄
+  while (now() - start < ms) { await page.send('Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', autoRepeat: true, ...down }); await sleep(45); }
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.vk });
+}
+function pointer(page, type, [x, y]) {
+  if (page.device.touch) return page.send('Input.dispatchTouchEvent', { type: { down: 'touchStart', move: 'touchMove', up: 'touchEnd' }[type], touchPoints: type === 'up' ? [] : [{ x, y }] });
+  return page.send('Input.dispatchMouseEvent', { type: { down: 'mousePressed', move: 'mouseMoved', up: 'mouseReleased' }[type], x, y, button: 'left', buttons: type === 'up' ? 0 : 1, clickCount: 1 });
+}
+async function tap(page, at, ms) {
+  if (!page.device.touch) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+  await pointer(page, 'down', at);
+  await sleep(ms);
+  await pointer(page, 'up', at);
+}
+async function drag(page, points, ms) {
+  if (!page.device.touch) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: points[0][0], y: points[0][1] });
+  await pointer(page, 'down', points[0]);
+  await sleep(80);
+  const start = now(), legs = points.length - 1;
+  for (let t = 0; t < 1;) {
+    t = Math.min(1, (now() - start) / ms);
+    const leg = Math.min(legs - 1, Math.floor(t * legs)), part = t * legs - leg, [a, b] = [points[leg], points[leg + 1]];
+    await pointer(page, 'move', [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part]);
+    await sleep(16);
+  }
+  await sleep(120);
+  await pointer(page, 'up', points[legs]);
+}
+const LENGTH = { tap: 250, drag: 700, key: 800, wait: 1000 };
+export const kindOf = (act) => ['tap', 'drag', 'key', 'wait'].find((k) => Object.hasOwn(act, k));
+export const lengthOf = (act) => act.ms || (typeof act.wait === 'number' ? act.wait : 0) || LENGTH[kindOf(act)];
+export async function perform(page, act) {
+  const kind = kindOf(act), ms = lengthOf(act);
+  if (kind === 'tap') return tap(page, act.tap, ms);
+  if (kind === 'drag') return drag(page, act.drag, ms);
+  if (kind === 'key') return pressKey(page, act.key, ms);
+  return sleep(ms);
+}
+
+// ---------- 브라우저와 페이지 ----------
+
+/** cdp.mjs 가 찾는 브라우저. 없으면 playwright 가 받은 headless shell(--only-shell 로 설치한 PC). 그것도 없으면 null */
+export function browserPath() {
+  const found = findBrowser(), home = homedir(), { env, platform } = process;
+  if (found || env.CHROME) return found;
+  const cache = platform === 'win32' ? env.LOCALAPPDATA || path.join(home, 'AppData', 'Local') : platform === 'darwin' ? path.join(home, 'Library', 'Caches') : env.XDG_CACHE_HOME || path.join(home, '.cache');
+  for (const root of [env.PLAYWRIGHT_BROWSERS_PATH, path.join(cache, 'ms-playwright')].filter((r) => r && existsSync(r))) {
+    for (const shell of readdirSync(root).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse()) {
+      for (const part of readdirSync(path.join(root, shell))) {
+        const file = ['chrome-headless-shell', 'chrome-headless-shell.exe', 'headless_shell'].map((n) => path.join(root, shell, part, n)).find((f) => existsSync(f));
+        if (file) return file;
+      }
+    }
+  }
+  return null;
+}
+
+function noteError(errors, method, p) {
+  const text = method === 'Runtime.exceptionThrown' ? (p.exceptionDetails.exception?.description || p.exceptionDetails.text).split('\n')[0]
+    : method === 'Log.entryAdded' && p.entry.level === 'error' ? p.entry.text + (p.entry.url ? ' ' + p.entry.url : '')
+      : method === 'Runtime.consoleAPICalled' && p.type === 'error' ? p.args.map((a) => a.value ?? a.description ?? '').join(' ') : '';
+  if (text && !/favicon\.ico/.test(text)) errors.add(text.slice(0, 200));
+}
+/** { errors, ask(함수 이름, 인자…), openPage(기기, 주소), close() } */
+export async function openBrowser() {
+  const errors = new Set(), pages = new Set();
+  const b = await launch({ browser: browserPath(), extraArgs: FLAGS, onEvent: (method, params, sessionId) => {
+    if (!pages.has(sessionId)) return;
+    if (method === 'Page.javascriptDialogOpening') b.send('Page.handleJavaScriptDialog', { accept: true }, sessionId, REPLY_MS).catch(() => {});
+    else noteError(errors, method, params);
+  } });
+  const tab = await b.open(null, { width: 800, height: 600 });
+  await tab.eval(source(measure) + '\n' + source(lens) + '\n1');
+  const ask = (name, ...args) => tab.eval(name + '(' + args.map((a) => (a === undefined ? 'undefined' : JSON.stringify(a))).join(', ') + ')', REPLY_MS);
+  return { errors, ask, openPage: (device, url) => openPage(b, pages, device, url), close: b.close, browser: b.browser };
+}
+// 주소를 옮기는 동안에는 페이지가 바뀌는 중이라 잠깐 찍히지 않음
+async function shoot(send) {
+  for (const until = now() + 10000; ;) {
+    try { return (await send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data; } catch (e) {
+      if (!/active page/.test(e.message) || now() > until) throw e;
+      await sleep(100);
+    }
+  }
+}
+async function openPage(b, pages, deviceName, url) {
+  const device = DEVICES[deviceName], root = (m, p) => b.send(m, p, undefined, REPLY_MS);
+  const { browserContextId } = await root('Target.createBrowserContext', {});
+  const { targetId } = await root('Target.createTarget', { url: 'about:blank', browserContextId, newWindow: true });
+  const { sessionId } = await root('Target.attachToTarget', { targetId, flatten: true });
+  const send = (m, p = {}) => b.send(m, p, sessionId, REPLY_MS);
+  pages.add(sessionId);
+  for (const domain of ['Runtime', 'Page', 'Log']) await send(domain + '.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: device.width, height: device.height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  if (device.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const page = {
+    device, send,
+    shot: () => shoot(send),
+    close: async () => { pages.delete(sessionId); await root('Target.disposeBrowserContext', { browserContextId }).catch(() => {}); }
+  };
+  const went = await send('Page.navigate', { url });
+  if (went.errorText) { await page.close(); throw new Error('게임을 열지 못함: ' + url + ' (' + went.errorText + ')'); }
+  return page;
+}
+
+// ---------- 열고 들어가기 ----------
+
+/** 처음 여는 자리. 화면이 그려져 멈출 때까지(boot 를 주면 그만큼) 기다리고, 그림과 걸린 시간을 돌려줌 */
+export async function firstOpen(bw, deviceName, url, boot) {
+  const page = await bw.openPage(deviceName, url), start = now();
+  try {
+    if (boot) await sleep(boot);
+    let shot = await page.shot(), same = 0, took = now() - start; // took: 화면이 지금 꼴이 된 때
+    while (!boot && now() - start < 20000 && same < 3) {
+      await bw.ask('put', 'open:a', shot);
+      await sleep(400);
+      shot = await page.shot();
+      await bw.ask('put', 'open:b', shot);
+      const drawn = !(await bw.ask('firstLook', 'open:b')).blank;
+      same = drawn && (await bw.ask('unlike', 'open:a', 'open:b')) <= LIKE ? same + 1 : 0;
+      if (!same) took = now() - start;
+      if (drawn && now() - start > 8000) break;
+    }
+    await bw.ask('put', 'open:b', shot);
+    return { shot, boot: boot || took, ...(await bw.ask('firstLook', 'open:b')) };
+  } finally { await page.close(); }
+}
+const unlikeTitle = async (bw, game, page, name) => { await bw.ask('put', 'now', await page.shot()); return bw.ask('unlike', 'title:' + name, 'now', game.drawn[name]); };
+/** 새 페이지를 열어 처음 화면이 나올 때까지 기다림. 처음 화면이 늘 움직이는 게임은 처음에 잰 시간만큼 기다림 */
+async function freshPage(bw, game, name) {
+  const page = await bw.openPage(name, game.url), start = now(), longest = game.boot[name] * 1.5 + 1000;
+  while (now() - start < longest && (await unlikeTitle(bw, game, page, name)) > LIKE) await sleep(200);
+  await sleep(300);
+  return page;
+}
+/** 시작 조작을 넣고 화면이 바뀌기를 기다림. 바뀌지 않으면 던짐 */
+async function getIn(bw, game, page, name, enter) {
+  for (const act of enter) { await perform(page, act); await sleep(200); }
+  if (!enter.length) return;
+  const start = now();
+  while ((await unlikeTitle(bw, game, page, name)) <= LIKE) {
+    if (now() - start > 6000) throw new Error('시작 조작을 넣었는데 처음 화면 그대로임');
+    await sleep(200);
+  }
+  await sleep(game.settle);
+}
+/** 새 페이지에서 준비까지 마친 뒤 work(page) 를 함. 끝나면 페이지를 닫음 */
+export async function withGame(bw, game, name, { enter, prep }, work) {
+  const page = await freshPage(bw, game, name);
+  try {
+    await getIn(bw, game, page, name, enter);
+    for (const act of prep || []) { await perform(page, act); await sleep(300); }
+    return await work(page);
+  } finally { await page.close(); }
+}
+
+// ---------- 찍기 ----------
+
+/** 조작(acts)을 넣으며 every 마다 찍음. 끝난 뒤 tail 만큼 더 찍음. 첫 장은 조작 바로 앞. { shots, times, endAt } */
+export async function film(page, acts, { tail, every, atLeast = 0 }) {
+  const shots = [await page.shot()], start = now(), times = [0];
+  let ended = 0, endAt = 0, failed = null;
+  const doing = (async () => { for (const act of acts) await perform(page, act); })().catch((e) => { failed = e; }).then(() => { ended = now(); });
+  for (let due = start + every; !ended || now() < Math.max(ended + tail, start + atLeast); due = Math.max(due + every, now())) {
+    await sleep(Math.max(0, due - now()));
+    const at = now();
+    if (ended && !endAt) endAt = shots.length;
+    shots.push(await page.shot());
+    times.push(at - start);
+  }
+  await doing;
+  if (failed) throw failed;
+  return { shots, times, endAt: endAt || shots.length - 1 };
+}
+/** 찍은 그림을 재는 탭에 올리고 이름을 돌려줌 */
+export async function load(bw, prefix, shots) {
+  const keys = shots.map((s, i) => prefix + ':' + i);
+  for (let i = 0; i < shots.length; i++) await bw.ask('put', keys[i], shots[i]);
+  return keys;
+}

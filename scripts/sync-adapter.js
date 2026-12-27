@@ -22,6 +22,7 @@
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-mcp/scripts   (Codex config.toml line reading and atomic write)
  *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts, smart-compact/scripts (JSON settings read, atomic write, backup)
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
+ *   presentation-graphic-gen/scripts: cdp.mjs                         -> play-qa/scripts     (browser over the pipe)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  *   make-evidence/scripts: spawn-piped.mjs                            -> build-testbox/scripts, persona-feedback-ui/scripts/lib (output read in the Codex sandbox)
@@ -38,7 +39,7 @@ const path = require('path');
 const root = path.resolve(__dirname, '..');
 const REMOVERS = [
   'build-testbox', 'git-init', 'in-korean', 'init-dir', 'make-evidence', 'never-public', 'omc-patch', 'payload-mon',
-  'persona-feedback-ui', 'presentation-graphic-gen', 'remains', 'setup-hud', 'smart-compact', 'theme-selection',
+  'persona-feedback-ui', 'play-qa', 'presentation-graphic-gen', 'remains', 'setup-hud', 'smart-compact', 'theme-selection',
   'tune-tmux',
 ];
 const MIRRORS = [
@@ -63,6 +64,7 @@ const MIRRORS = [
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
   { from: 'never-public/scripts', to: 'smart-compact/scripts', files: ['settings-json.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'play-qa/scripts', files: ['cdp.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },

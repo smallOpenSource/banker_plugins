@@ -366,7 +366,8 @@ banker uninstall        # 제거
 - 일부 스킬은 별도 의존성이 필요하며 `/banker:setup` 으로 설치합니다. 의존성이 없으면 각 스킬이 실행 전에 설치부터 안내합니다.
   - `all-in-one`, `ultra-chain`, `ultra-init`, `visual-ralph`, `/banker:front-qa`: oh-my-claudecode(OMC) 5 와 같은 버전대의 `omc` CLI(`ralph` 가 `omc ralph verify` 를 부르므로 4.x CLI 로는 멈춤). Codex에서는 계획 단계에 OMX(`$ralplan`)가 필요하고(`visual-ralph` 는 계획 단계가 없음. 하위 에이전트에 역할을 지정할 수 없는 Codex 0.179.0 등에서는 OMX 없이 banker 의 대체 절차로 계획함), 구현 단계는 banker 의 Codex 전용 `ralph` 라 OMX 가 필요 없습니다. 마지막 QA 의 `ralph-qa` 는 banker 에 들어 있습니다.
   - `ralph`(Codex 전용): git 저장소. 기록은 저장소 밖 게이트 폴더에 두므로 `workspace-write` 샌드박스에서는 실행기 호출에 승인이 필요할 수 있습니다.
-  - `audit-web-page`, `play-qa`, `ultra-ui-qa`: playwright. `3d-intro-build` 의 독립 검증(`verify-intro.mjs`)도 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 을 씁니다(`npm i -g playwright && npx playwright install chromium`). Linux 에서는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치합니다. Safari 와 Firefox 로도 재려면 `webkit`, `firefox` 도 받습니다.
+  - `play-qa`: Node 18 이상과 Chrome, Edge, Chromium 가운데 하나(playwright 가 받은 Chromium 도 됨). playwright 꾸러미는 쓰지 않습니다.
+  - `audit-web-page`, `ultra-ui-qa`: playwright. `3d-intro-build` 의 독립 검증(`verify-intro.mjs`)도 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 을 씁니다(`npm i -g playwright && npx playwright install chromium`). Linux 에서는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치합니다. Safari 와 Firefox 로도 재려면 `webkit`, `firefox` 도 받습니다.
   - `single-mockup`: 녹화 변환과 빌드, 정적 검사는 Node 16.7 이상만으로 됩니다(npm 의존 없음). 브라우저 검사와 원본 비교에는 Node 용 playwright 패키지(1.64 는 Node 20 이상)와 Chromium 이 필요하고, 없으면 "브라우저 검사 안 함" 으로 알립니다. 입력은 서비스의 정적 빌드 결과(HTML, JS, CSS)이고, 여러 청크로 나뉜 빌드는 단일 청크로 다시 빌드해야 합니다.
   - `payload-mon`: OMC 커스텀 HUD 래퍼(`setup-hud` 로 설치).
   - `omc-patch`: Node 18 이상과 `git`(OMC 마켓플레이스 고정과 확인에 사용).
@@ -581,7 +582,7 @@ banker 자체는 **MIT** ([LICENSE](LICENSE)). Owner: [smallOpenSource](https://
 | Node | pptxgenjs | MIT | `vertical-pptx` |
 | Node | Playwright | Apache-2.0 | `3d-intro-build`(독립 검증, `verify-intro.mjs`), `single-mockup`(브라우저 검사) |
 | Python | python-docx | MIT | `rfp-author` |
-| Python | Playwright | Apache-2.0 | `audit-web-page`·`play-qa`·`ultra-ui-qa` |
+| Python | Playwright | Apache-2.0 | `audit-web-page`·`ultra-ui-qa` |
 | Python | detect-secrets | Apache-2.0 | `lineage`(시크릿 스캔) |
 | 브라우저·렌더링 | Chromium | BSD-3-Clause | `setup-playwright`·브라우저 QA |
 | 브라우저·렌더링 | SwiftShader | Apache-2.0 | `setup-playwright`·브라우저 QA |

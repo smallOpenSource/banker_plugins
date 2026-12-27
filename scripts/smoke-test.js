@@ -1951,7 +1951,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
-    ['skills/play-qa/SKILL.md', /그것을 결함으로 적고, 되는 방법으로 들어가 계속한다/],
+    ['skills/play-qa/SKILL.md', /시작 방법 하나가 안 되면 그것도 결함이다\. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다/],
     ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
     // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
     // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
@@ -2017,7 +2017,6 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/SKILL.md', /`build` 가 끝나면 같은 턴에서 묻지 않고 확인하는 에이전트를 띄워 판정받는다/],
     ['skills/persona-feedback-ui/SKILL.md', /`finish` 의 출력을 자르지 않고[^\n]*`결과 보고에 그대로 옮길 줄`/],
     ['skills/audit-mock/SKILL.md', /\*\*열거형 대조\*\*[^\n]*`enum-mismatch`/],
-    ['skills/play-qa/SKILL.md', /없으면 `실제 결함: 0건`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/]]),
     // the timeout patch wanted Python 3.11 and sat below the registrations: a session registered five servers and left it out
@@ -2046,11 +2045,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/build-testbox/SKILL.md', /`timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다/],
     ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
-    // each control is a row with the picture before and after it; a score is judged from pictures taken in a row; a write that
-    // was refused under /tmp was reported as a browser that does not start
-    ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*조작표를 그대로 싣고/],
-    // the pictures of the moment were there, but the montage skipped frames and the flash was not read as the action having worked
-    ['skills/play-qa/SKILL.md', /장을 건너뛰지 않고 차례로 붙인 몽타주[^\n]*번쩍이는 것[^\n]*사라지는 것이 그 행동이 된 표시다[^\n]*숫자를 견준다[^\n]*\n[^\n]*방법을 바꿔[^\n]*세 번 더 한다[^\n]*`확인하지 못함` 은[^\n]*방법 세 가지를 적은 줄에만[^]*방법 세 가지가 없으면 보고하지 않고 3 으로 돌아간다/],
+    // a small model wrote its own browser script, mixed keys in one page and misread a montage twice: the script now does each row alone,
+    // measures it and refuses a verdict that does not match, so the skill text only has to keep the model on it
+    ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 아래의 글을 그대로 답으로 보낸다/m],
+    ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
     ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
@@ -2091,7 +2089,6 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
     ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 줄 아래부터 글자 그대로 답으로 보낸다/],
-    ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
