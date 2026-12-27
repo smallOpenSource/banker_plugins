@@ -8,7 +8,7 @@ import { list, wayName } from './plan.mjs';
 import { DEVICES, film, kindOf, lengthOf, load, perform, withGame } from './player.mjs';
 
 const EVERY = 120, WATCH_EVERY = 200, CONTROL_MORE = 500; // 대조는 조작보다 길게 찍어 저절로 가는 데까지 덮음
-const TAIL = { start: 1500, move: 500 };
+const TAIL = { start: 1500, move: 500, score: 0 };
 export const START_SHARE = 0.03; // 시작으로 볼 만큼 바뀐 칸의 몫(그려진 칸에 견줌)
 const DEATHS = 3;         // 같은 일을 하다 브라우저가 이만큼 죽으면 그 일의 실패로 셈
 const DEAD = /the browser (exited|was closed)/;
@@ -36,13 +36,15 @@ export function waysOf(row, plan, state) {
 }
 /** 앞서 들어간 방법. 들어가지 못했으면 null */
 const enterOf = (device, state) => (state.enter[device] && state.enter[device].ok ? state.enter[device].acts : null);
-const filmLength = (way) => way.acts.reduce((s, a) => s + lengthOf(a), 0) + TAIL[way.kind];
+const filmLength = (way) => Math.max((way.secs || 0) * 1000, way.acts.reduce((s, a) => s + lengthOf(a), 0) + TAIL[way.kind]);
 export const controlId = (way) => hash([way.device, way.enter, way.prep, way.settle, Math.ceil(filmLength(way) / 500)]);
 const again = (was, now) => (now.ok ? now : { ...now, failed: ((was && was.failed) || 0) + 1 });
 const settled = (e) => e && (e.ok || e.failed >= TRIES);
 const good = (runs) => list(runs).filter((r) => r.ok);
 /** 그 방법을 하고 게임이 멈춘 판의 수 */
 export const hungIn = (way, state) => list(state.runs[way.id]).filter((r) => r.hung).length;
+/** 그 조작이 게임을 멈춤: 새로 연 페이지에서 되풀이해도 멈추고, 그대로 둔 판은 멈추지 않음 */
+export const freezes = (way, state) => hungIn(way, state) >= TRIES && good(state.controls[controlId(way)]).length > 0;
 
 // ---------- 잰 값 읽기 ----------
 
@@ -111,7 +113,7 @@ async function runOnce(ctx, way, control) {
   await ctx.bw.ask('drop', 'run');
   const pick = { before: 0, end: control ? got.shots.length - 1 : got.endAt, peak: seen.peak, later: got.shots.length - 1 };
   const files = Object.fromEntries(Object.entries(pick).map(([k, i]) => [k, save(ctx, id + '-' + n + '-' + k, got.shots[i])]));
-  return { ok: true, ...seen, files, scrolled: got.scrolled };
+  return { ok: true, ...seen, files, scrolled: got.scrolled, left: got.left };
 }
 function quietOf(way, state) {
   const c = good(state.controls[controlId(way)]);
@@ -148,12 +150,17 @@ async function probeOnce(ctx, way) {
   const seen = read(), at = seen.indexOf(true);
   return { ok: true, tried: probes.slice(0, at < 0 ? probes.length : at + 1).map((p, i) => ({ name: p.note + wayName(p.act, way.device), changed: seen[i] })) };
 }
+/** 점수 줄의 대조: 같은 동안 그대로 둠. 멈추지 않으면 됨 */
+async function stillOnce(ctx, way) {
+  await withGame(ctx.bw, ctx.game, way.device, way, (page) => film(page, [{ wait: true, ms: filmLength(way) }], { tail: 0, every: WATCH_EVERY }));
+  return { ok: true };
+}
 async function watchOnce(ctx, way) {
   const got = await withGame(ctx.bw, ctx.game, way.device, way, (page) => film(page, way.acts, { tail: 0, every: WATCH_EVERY, atLeast: way.secs * 1000 }));
   const keys = await load(ctx.bw, 'watch', got.shots), seen = await ctx.bw.ask('lookAtWatch', keys, way.at);
-  const out = { ok: true, ...seen, scrolled: got.scrolled, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) };
-  // 볼 그림은 첫 판과, 앞 판보다 볼 것이 더 있는 판(점수가 바뀜 > 살펴볼 장이 있음 > 아무 일도 없음)
-  const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
+  const out = { ok: true, ...seen, scrolled: got.scrolled, left: got.left, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) };
+  // 볼 그림은 첫 판과, 앞 판보다 볼 것이 더 있는 판(점수가 바뀜 > 닿은 장이 있음 > 살펴볼 장이 있음 > 아무 일도 없음)
+  const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 3 : r.events.some((e) => e.touch) ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
   if (needed) out.sheets = await watchSheets(ctx, way, keys, seen, before.length);
   await ctx.bw.ask('drop', 'watch');
   return out;
@@ -161,6 +168,11 @@ async function watchOnce(ctx, way) {
 
 // ---------- 볼 그림 ----------
 
+/** 점수 줄에서 하나씩 답할 장. 닿은 것도 함께 바뀐 장이 있으면 그것만 */
+export function touchesOf(events) {
+  const all = events.filter((e) => e.touch), lit = all.filter((e) => e.lit);
+  return (lit.length ? lit : all).slice(0, 3);
+}
 const newCode = () => String(randomInt(100, 1000));
 async function sheet(ctx, name, spec) {
   const code = newCode(), file = path.join(ctx.dir, name + '.jpg');
@@ -172,6 +184,14 @@ const pad = (b, by, device) => {
   return { x, y, w: Math.min(width, b.x + b.w + by) - x, h: Math.min(height, b.y + b.h + by) - y };
 };
 const cover = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+/** 닿은 듯한 장마다 그 앞 두 장과 뒤 한 장을 크게. 분홍은 사라진 것, 주황은 그것이 이어 갔을 자리 */
+function touchCells(touches, cells, device) {
+  return touches.flatMap(({ frame, x, y, to }) => {
+    const crop = pad(cover({ x, y, w: 0, h: 0 }, { x: to[0], y: to[1], w: 0, h: 0 }), 130, device);
+    return [frame - 2, frame - 1, frame, frame + 1].map((i) => Math.max(0, Math.min(cells.length - 1, i)))
+      .map((i) => ({ ...cells[i], crop, hot: i === frame, marks: i === frame - 1 ? [{ cross: [x, y] }, { cross: to, color: '#ff7a00' }] : [] }));
+  });
+}
 /** 꼭 볼 그림 한 장(must)과, 필요할 때만 보는 이어 찍은 장 모두 */
 async function watchSheets(ctx, way, keys, seen, round) {
   const crop = pad((await ctx.bw.ask('firstLook', keys[0])).play, 4, way.device), [x, y, w, h] = way.at, part = pad({ x, y, w, h }, 6, way.device), wide = crop.w > crop.h;
@@ -180,6 +200,8 @@ async function watchSheets(ctx, way, keys, seen, round) {
   for (let i = 0; i < cells.length; i += many) {
     out.push(await sheet(ctx, name + '-' + (out.length + 1), { title: 'frames ' + i + '-' + (Math.min(cells.length, i + many) - 1), across: wide ? 4 : 8, w: wide ? 330 : 165, h: wide ? 200 : 280, strip: 44, cells: cells.slice(i, i + many) }));
   }
+  const touches = seen.score.changes.length ? [] : touchesOf(seen.events);
+  if (touches.length) return [{ ...await sheet(ctx, name + '-look', { title: 'touch? frame ' + touches.map((t) => t.frame).join(', '), across: 4, w: 300, h: 300, strip: 70, cells: touchCells(touches, cells, way.device) }), must: true }, ...out];
   const near = [...new Set(seen.score.changes.slice(0, 2).concat(seen.events.map((e) => e.frame)))].slice(0, 4).sort((a, b) => a - b);
   if (near.length) {
     const close = near.flatMap((f) => [f - 1, f, f + 1, f + 3].map((i) => Math.min(keys.length - 1, i))).map((i) => ({ ...cells[i], hot: near.indexOf(i) >= 0, marks: hot.has(i) && hot.get(i).x ? [{ cross: [hot.get(i).x, hot.get(i).y] }] : [] }));
@@ -272,7 +294,9 @@ function nextPress(way, name, state) {
 function nextOfRow(row, plan, state) {
   for (const way of waysOf(row, plan, state) || []) {
     if (failsIn(state.runs[way.id]) >= TRIES) {
-      if (hungIn(way, state) && !settled(state.sheets[way.id])) return filling(state, 'sheets', way.id, 2, row.n + '번 줄의 그림', (ctx) => hungSheet(ctx, way));
+      const still = state.controls[controlId(way)];
+      if (row.kind === 'score' && hungIn(way, state) >= TRIES && !good(still).length && failsIn(still) < TRIES) return adding(state, 'controls', controlId(way), way.secs, row.n + '번 줄을 그대로 둔 판', (ctx) => stillOnce(ctx, way));
+      if (freezes(way, state) && !settled(state.sheets[way.id])) return filling(state, 'sheets', way.id, 2, row.n + '번 줄의 그림', (ctx) => hungSheet(ctx, way));
       continue;
     }
     const next = (row.kind === 'score' ? nextWatch : nextPress)(way, row.n + '번 줄', state);

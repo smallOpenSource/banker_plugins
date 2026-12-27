@@ -55,7 +55,7 @@ export function lookAtWatch(keys, at) {
   const scale = scaleOf(keys[0], WATCH_SIDE), box = { x: at[0] - 6, y: at[1] - 6, w: at[2] + 12, h: at[3] + 12 };
   const score = readings(keys.map((k) => pixels(k, 0, box)));
   const found = happenings(keys.map((k) => pixels(k, WATCH_SIDE)), { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale });
-  return { score, events: found.map((e) => ({ frame: e.frame, x: Math.round(e.x / scale), y: Math.round(e.y / scale), how: e.how })) };
+  return { score, events: found.map((e) => ({ ...e, x: Math.round(e.x / scale), y: Math.round(e.y / scale), ...(e.to ? { to: e.to.map((v) => Math.round(v / scale)) } : {}) })) };
 }
 
 // ---------- 볼 그림 ----------
