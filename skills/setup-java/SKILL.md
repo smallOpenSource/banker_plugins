@@ -51,21 +51,30 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ```bash
 sudo dnf install -y java-21-openjdk-devel
 JAVA21_HOME=$(readlink -f /usr/lib/jvm/java-21-openjdk)   # 링크 하나만. `*` 를 붙이면 판 폴더에도 맞아 두 줄이 됨
-sudo alternatives --install /usr/bin/java  java  "$JAVA21_HOME/bin/java"  21 \
-  --slave /usr/bin/javac javac "$JAVA21_HOME/bin/javac" \
-  --slave /usr/bin/jar   jar   "$JAVA21_HOME/bin/jar"
 sudo alternatives --set java "$JAVA21_HOME/bin/java"
-export JAVA_HOME="$JAVA21_HOME"   # 아래 "rc 마커 공통"이 참조
+sudo alternatives --set javac "$JAVA21_HOME/bin/javac"
+for c in java javac keytool; do [ "$(readlink -f /usr/bin/$c)" = "$JAVA21_HOME/bin/$c" ] && echo "$c=21" || echo "$c: 21 이 아니거나 없음($(readlink -f /usr/bin/$c))"; done
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk   # 판이 바뀌어도 남는 링크. 아래 "rc 마커 공통"이 참조
 ```
-- `--slave`로 `java`·`javac`·`jar`를 한 그룹으로 묶는 이유: 나중에 `alternatives --config java`로 버전을 바꿀 때 `javac`가 따로 놀면(비대칭) 컴파일이 엉뚱한 버전으로 실행된다.
+- 꾸러미는 `java`(`keytool`, `jcmd` 등이 딸림)와 `javac`(`jar`, `javadoc` 등이 딸림) 두 그룹을 스스로 등록한다. 버전을 바꿀 때는 늘 둘을 함께 `--set` 한다. `java` 만 바꾸면 컴파일은 옛 버전으로 돈다(비대칭).
+- `alternatives --install` 로 `java` 를 다시 등록하지 않는다. 꾸러미의 등록을 덮어써 딸린 `/usr/bin/keytool` 과 `jcmd` 가 사라진다(Rocky 8, 9 실측).
+- 21 이 이미 있어도 rc 의 `JAVA_HOME` 이 판 번호가 든 폴더(`/usr/lib/jvm/java-21-openjdk-21.0...`)면 위 `export` 와 아래 "rc 마커 공통"을 다시 돌려 고친다. 그 폴더는 `dnf update` 뒤에 없어진다.
+- JDK 8 과 함께 있던 PC 는 21 로 바꾼 뒤 `jcmd` 가 PATH 에 없을 수 있다. `$JAVA_HOME/bin/jcmd` 로 부른다.
+- **이미 `keytool` 이 사라진 PC 되살리기.** 위 블록이 `keytool` 을 없다고 찍고, `LANG=C alternatives --display java` 의 21 줄에 `family` 가 없을 때만 한다. 등록을 지우고 두 꾸러미를 다시 설치하며 그동안 `java` 가 PATH 에서 빠질 수 있다고 알리고, 사용자의 확인을 받은 뒤 돌린다. 물을 수 없으면 하지 않고 명령만 보고한다.
+```bash
+dnf -q repoquery $(rpm -q java-21-openjdk-headless java-21-openjdk-devel)   # 깔린 판이 저장소에 있는지. 두 줄이 아니면 아래를 하지 않음(지운 뒤 다시 깔지 못함)
+```
+```bash
+sudo alternatives --remove java "$(readlink -f /usr/lib/jvm/java-21-openjdk)/bin/java" && sudo dnf reinstall -y java-21-openjdk-headless java-21-openjdk-devel
+```
+- 그 뒤 위 블록을 다시 돌려 셋이 모두 21 인지 본다(Rocky 8, 9 실측). `java-21-openjdk-headless` 만 다시 설치하면 `keytool` 은 돌아오지만 `/usr/bin/javac` 와 `jar` 가 사라지므로 하지 않는다.
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
 sudo apt update
 sudo apt install -y openjdk-21-jdk || echo "openjdk-21-jdk 미제공. 아래 3. Debian의 Adoptium 블록을 그대로 적용"
-sudo update-alternatives --config java     # 여러 버전 중 21 선택(javac도 slave로 동반 전환)
-javac -version   # java와 버전 일치 확인(비대칭 점검)
-export JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"   # 아래 "rc 마커 공통"이 참조
+export JAVA_HOME="/usr/lib/jvm/java-21-openjdk-$(dpkg --print-architecture)"   # 아래 "rc 마커 공통"이 참조
+for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bin/$c"; done   # 셋은 따로 된 그룹이라 함께 고름
 ```
 
 ## 3. Debian 12 (bookworm): Adoptium Temurin 전용
@@ -78,8 +87,8 @@ echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium
   sudo tee /etc/apt/sources.list.d/adoptium.list
 sudo apt-get update
 sudo apt-get install -y temurin-21-jdk
-sudo update-alternatives --config java
 export JAVA_HOME="/usr/lib/jvm/temurin-21-jdk-$(dpkg --print-architecture)"   # amd64/arm64 자동
+for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bin/$c"; done
 ```
 (Ubuntu에서 `openjdk-21-jdk`가 없을 때도 이 블록을 그대로 재사용한다.)
 
@@ -147,15 +156,20 @@ winget install --id Microsoft.OpenJDK.21 -e
 ```
 
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
+위 절의 `export JAVA_HOME=...` 줄과 한 명령으로 이어서 돌린다. 따로 돌리면 옛 `JAVA_HOME` 을 적을 수 있다.
 ```bash
 RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc
-grep -q '### BANKER_JAVA_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE" <<EOF
+if [ ! -x "$JAVA_HOME/bin/javac" ]; then echo "JAVA_HOME 이 JDK 가 아님: '$JAVA_HOME'. rc 에 적지 않음"
+elif grep -q '### BANKER_JAVA_BEGIN ###' "$RC_FILE" 2>/dev/null; then   # 있던 블록은 JAVA_HOME 값만 고침
+  NEW=$(sed "/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s|^export JAVA_HOME=.*|export JAVA_HOME=\"$JAVA_HOME\"|" "$RC_FILE") && [ -n "$NEW" ] && printf '%s\n' "$NEW" > "$RC_FILE"
+else cat >> "$RC_FILE" <<EOF
 
 ### BANKER_JAVA_BEGIN ###
 export JAVA_HOME="$JAVA_HOME"
 export PATH="\$JAVA_HOME/bin:\$PATH"
 ### BANKER_JAVA_END ###
 EOF
+fi
 source "$RC_FILE"
 ```
 
@@ -163,12 +177,13 @@ source "$RC_FILE"
 ```bash
 java -version    # openjdk 21.x 기대
 javac -version   # java와 동일 21.x(다르면 alternatives 비대칭)
+keytool -version # 21.x. 인증서를 다루는 도구
 echo "$JAVA_HOME"
 ```
-4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위 출력) / 검증(java·javac 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
+4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위 출력) / 검증(java·javac·keytool 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
 
 ## 함정
-- **java/javac 비대칭**: `alternatives`(RHEL 계열)·`update-alternatives`(Debian 계열)에서 `java`만 바꾸고 `javac`를 안 바꾸면 "실행은 21, 컴파일은 8" 같은 사고 발생 → `--slave`로 묶거나 전환 직후 `javac -version` 대조.
+- **java/javac 비대칭**: `alternatives`(RHEL 계열)·`update-alternatives`(Debian 계열)에서 `java`만 바꾸면 "실행은 21, 컴파일은 8" 같은 사고 발생. RHEL 계열은 `java`(`keytool` 딸림)와 `javac` 두 그룹, Ubuntu 는 `java`, `javac`, `keytool` 이 모두 따로 된 그룹(24.04 실측) → 함께 바꾸고 전환 직후 세 버전 대조.
 - **Debian 12 저장소 공백**: default·backports 모두 21 없음 → Adoptium 필수(버전 상황은 실행 전 재확인).
 - **Adoptium GPG/네트워크 차단**: 사내 프록시 환경이면 `packages.adoptium.net` 접근이 막힐 수 있음 → 정직 보고, 프록시 예외 요청.
 - **macOS symlink**: 1회성 sudo. `brew upgrade`로 21 내 패치 버전이 올라가도 재실행 불요하나, 메이저가 바뀌면(예: 21→25) 재실행 필요.

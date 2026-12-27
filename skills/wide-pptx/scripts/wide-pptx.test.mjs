@@ -256,6 +256,10 @@ test("the values of the PPTX charts: shown, dark, with their decimals, under a n
   const labels = (xml) => /<c:ser>[\s\S]*?<c:dLbls>([\s\S]*?)<\/c:dLbls>/.exec(xml)[1];
   const bar = labels(charts[0]);
   assert.match(bar, /formatCode="#,##0\.0"[\s\S]*srgbClr val="1B2631"[\s\S]*<c:dLblPos val="outEnd"\/><c:showLegendKey val="0"\/><c:showVal val="1"\/>/);
+  const html = toHtml(readDeck(chartDeck(SALES), HERE).model);
+  const grid = /<c:majorGridlines>[\s\S]*?srgbClr val="([0-9A-F]{6})"/.exec(charts[0])[1];
+  assert.equal(grid, "D5D8DC", "light, so a value over a grid line can be read");
+  assert.deepEqual([...new Set([...html.matchAll(/<line [^>]*stroke="#([0-9A-F]{6})"/g)].map((m) => m[1]))], [grid], "the same colour in the HTML");
   const sides = [...charts[1].matchAll(/<c:ser>[\s\S]*?<\/c:ser>/g)].map(([s]) => [...s.matchAll(/<c:dLbl><c:idx val="(\d)"\/>([\s\S]*?)<\/c:dLbl>/g)]);
   assert.deepEqual(sides.map((s) => s.map((m) => m[1])), [["0"], ["1"]], "the lower of the two at a and at b; at c they are far apart");
   assert.match(sides[0][0][2], /^\s*<c:numFmt [\s\S]*<\/c:txPr>\s*<c:dLblPos val="b"\/><c:showLegendKey val="0"\/>[\s\S]*<c:showBubbleSize val="0"\/>\s*$/, "a label of its own keeps the format and the schema's order");
