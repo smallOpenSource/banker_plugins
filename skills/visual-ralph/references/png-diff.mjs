@@ -2,7 +2,8 @@
 /**
  * png-diff: where a screenshot differs from the reference, measured from the pixels and written as finished lines.
  * Judges that looked at the two pictures once called the text color and the bar's end the same five times over; both
- * were wrong. The lines give the color of each side and the place. They do not say why a letter's shape differs.
+ * were wrong. The lines give the color of each side, the place, and the numbers of the next edit (png-box.mjs). They do
+ * not say why a letter's shape differs.
  *
  *   node png-diff.mjs <reference.png> <shot.png> [--out <file.md>]
  *
@@ -13,19 +14,17 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "./png.mjs";
+import { TOL, apart, boxText, faceText, hex, lineText, linesOf } from "./png-box.mjs";
 
-const TOL = 16; // a channel difference above this is a differing pixel; anti-aliasing noise stays under it
 const FACE = 0.001; // the least share of the picture one flat color covers to count as a face
 const CELL = 4;
 const LINK = [3, 1]; // cells to the side and down that join two places: the letters of a line, not two lines
 const SHOWN = 10;
+const MEASURED = 60; // places measured whole, the largest first: letters may be the first dozens and a bar's end after them
 const WIDE = 0.25; // of the picture: a place this wide holds many things, and one color says nothing of them
 const PAD = 3;
 const SAME_COLOR = 8;
 const SOLID = 6; // pixels of the very same color that a stroke needs for its color to be read
-
-const hex = (c) => `#${c.toString(16).padStart(6, "0")}`;
-const apart = (a, b) => Math.max(Math.abs((a >> 16) - (b >> 16)), Math.abs(((a >> 8) & 255) - ((b >> 8) & 255)), Math.abs((a & 255) - (b & 255)));
 
 // The picture as one 24-bit number per pixel; what shows through a transparent pixel is white, as in a browser.
 function flat(file) {
@@ -64,7 +63,8 @@ export function faces(ref, shot, w, h) {
   const least = FACE * w * h;
   const wide = [...pairs.values()].filter((p) => p.n >= least && p.n >= total.get(p.from) * 0.2).sort((a, b) => b.n - a.n);
   const recolored = (p) => apart(p.from, p.to) >= 2 && !(apart(p.from, p.to) > TOL && total.get(p.to) >= least);
-  return { read: wide.length > 0, moved: wide.filter(recolored).map((p) => ({ ...p, share: p.n / (w * h) })) };
+  const colors = new Set([...total].filter(([, n]) => n >= least).map(([c]) => c));
+  return { read: wide.length > 0, colors, moved: wide.filter(recolored).map((p) => ({ ...p, share: p.n / (w * h) })) };
 }
 
 // The places that differ: cells with a differing pixel, joined to their near neighbours, as boxes of the pixels.
@@ -127,17 +127,22 @@ function side(img, box, w, h, ground = null) {
     if (here) rows += 1;
     cross += here;
   }
-  return { base, ink, solid, drawn, cross: rows ? cross / rows : 0, blank: reach <= TOL };
+  return { base, ink, solid, drawn, reach, cross: rows ? cross / rows : 0, blank: reach <= TOL };
 }
 
-const boxText = (b) => `${b.x0},${b.y0} ${b.x1 - b.x0 + 1}x${b.y1 - b.y0 + 1}`;
-
-// What the most of a place's differing pixels are on each side.
-function swap(ref, shot, box) {
+// What a place's differing pixels are on each side, as [reference, shot], the most common pair first.
+function swaps(ref, shot, box) {
   const list = [];
   for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (apart(ref.at(x, y), shot.at(x, y)) > TOL) list.push(ref.at(x, y) * 0x1000000 + shot.at(x, y));
-  const [k] = counted(list)[0];
-  return `가장 많은 바뀜은 목표 ${hex(Math.floor(k / 0x1000000))}, 결과 ${hex(k % 0x1000000)}`;
+  return counted(list).map(([k]) => [Math.floor(k / 0x1000000), k % 0x1000000]);
+}
+
+// The faces of these colors that differ here, measured whole; the most common change of color when none can be told.
+function shapeText(ref, shot, box, colors, together = false) {
+  const told = faceText(ref, shot, box, new Set(colors), together).slice(0, together ? 3 : 1);
+  if (told.length) return told.join(". ");
+  const [[from, to]] = swaps(ref, shot, box);
+  return `가장 많은 바뀜은 목표 ${hex(from)}, 결과 ${hex(to)}`;
 }
 
 function inkText(a, b) {
@@ -147,18 +152,20 @@ function inkText(a, b) {
   return apart(a.ink, b.ink) >= SAME_COLOR ? `글자색이 다름: ${both}` : `글자색이 조금 다름: ${both}`;
 }
 
-// { letters, text } of one place.
-export function placeText(ref, shot, box, w, h) {
-  if ((box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > w * h * WIDE) return { letters: false, text: `넓게 이어져 나누지 못함. 면 색을 맞춘 뒤 다시 견준다. ${swap(ref, shot, box)}` };
+// { letters, text } of one place; `known`: the colors of the faces, null to say where it is without measuring it whole.
+export function placeText(ref, shot, box, w, h, known = null) {
+  if ((box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > w * h * WIDE) return { letters: false, text: `넓게 이어져 나누지 못함. 면 색을 맞춘 뒤 다시 견준다. ${shapeText(ref, shot, box, known ? swaps(ref, shot, box).flat().filter((c) => known.has(c)) : [], true)}` };
   const a = side(ref, box, w, h);
   const under = [];
   for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (ref.at(x, y) === a.base) under.push(shot.at(x, y));
   const [there] = counted(under);
   const b = side(shot, box, w, h, there && there[1] >= under.length * 0.6 ? there[0] : null);
-  const shape = (text) => ({ letters: false, text: `${text}. ${swap(ref, shot, box)}` });
+  const shape = (text) => ({ letters: false, text: `${text}. ${shapeText(ref, shot, box, known ? [a.base, a.ink] : [])}` });
   if (a.blank || b.blank) return shape(`${a.blank ? "결과에만" : "목표에만"} 그려진 것이 있음`);
   if (Math.min(a.cross, b.cross) < 4) return shape("면의 크기, 자리나 끝 모양이 다름");
-  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(a.drawn)}, 결과 ${boxText(b.drawn)}` };
+  const lines = known && linesOf([ref, shot], box, [a, b]);
+  const at = lines || [a.drawn, b.drawn];
+  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${lines ? `. ${lineText(...lines)}` : ""}` };
 }
 
 function listed(title, list) {
@@ -167,19 +174,26 @@ function listed(title, list) {
   return [`${title} ${list.length}곳:`, ...list.slice(0, SHOWN).map((x) => `- ${x}`), ...(more > 0 ? [`- 그 밖에 ${more}곳`] : [])];
 }
 
+// Places with the same words (two ends of one bar) as one line.
+function merged(told) {
+  const by = new Map();
+  for (const p of told) by.set(p.text, [...(by.get(p.text) || []), p.place]);
+  return [...by].map(([text, at]) => `${at.slice(0, 4).join(" / ")}${at.length > 4 ? ` 외 ${at.length - 4}곳` : ""}: ${text}`);
+}
+
 export function compare(refFile, shotFile) {
   const [ref, shot] = [flat(refFile), flat(shotFile)];
   const [w, h] = [Math.min(ref.width, shot.width), Math.min(ref.height, shot.height)];
   const { count, boxes } = places(ref, shot, w, h);
-  const { read, moved } = faces(ref, shot, w, h);
-  const told = boxes.map((b) => placeText(ref, shot, b, w, h)).map((p, i) => ({ ...p, line: `${boxText(boxes[i])}: ${p.text}` }));
+  const { read, moved, colors } = faces(ref, shot, w, h);
+  const told = boxes.map((b, i) => ({ ...placeText(ref, shot, b, w, h, i < MEASURED ? colors : null), place: boxText(b) }));
   const same = ref.width === shot.width && ref.height === shot.height;
   return [
     `픽셀 비교(관측): 목표 ${basename(refFile)} ${ref.width}x${ref.height}, 결과 ${basename(shotFile)} ${shot.width}x${shot.height}. 다른 화소 ${((count / (w * h)) * 100).toFixed(2)}%(${count}개, 채널 차 ${TOL} 초과)`,
     same ? null : `크기가 달라 왼쪽 위 ${w}x${h} 만 견줌. 같은 viewport 와 배율로 다시 찍어 견준다`,
     ...(read ? listed("같은 자리의 면 색이 다른 곳(넓은 순)", moved.map((f) => `목표 ${hex(f.from)}, 결과 ${hex(f.to)}: 화면의 ${(f.share * 100).toFixed(1)}%, 처음 자리 ${f.x},${f.y}`)) : ["같은 자리의 면 색: 가르지 못함(한 색으로 고른 면이 없음. 사진이나 손실 압축 그림)"]),
-    ...listed("면이나 테두리의 모양이 다른 자리(왼쪽,위 너비x높이)", told.filter((p) => !p.letters).map((p) => p.line)),
-    ...listed("글자로 보이는 다른 자리(왼쪽,위 너비x높이)", told.filter((p) => p.letters).map((p) => p.line)),
+    ...listed("면이나 테두리의 모양이 다른 자리(차이 난 화소의 왼쪽,위 너비x높이. 물건의 크기가 아님)", merged(told.filter((p) => !p.letters))),
+    ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.filter((p) => p.letters))),
     told.some((p) => p.letters) ? "글자 모양이 다른 까닭(글꼴, 굵기, 크기, 자간)은 이 비교로 가르지 못한다" : null,
   ].filter(Boolean);
 }
