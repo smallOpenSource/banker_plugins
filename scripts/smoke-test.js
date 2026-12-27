@@ -1852,7 +1852,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
   ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
-     && /수단이 있어도 호출이 모두 실패하면\(네트워크 없음\) 같다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
+     && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 전부 P 로 내린다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
   // README and PRIVACY tell an offline user what really happens: which skills need the network and how each one ends
   // without it, and that the hooks do not take HTTPS_PROXY.
@@ -1909,10 +1909,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
     ['skills/ultra-interview/SKILL.md', /URL 칸이 분류를 정한다/],
     ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*그 스킬의 다음 단계로 돌아간다/],
-    ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,900}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
+    ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정 표에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
     ['skills/ultra-interview/SKILL.md', /^정한 것\n\| # \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n\n가정\n[^]{0,80}\n\n전문가 작업 방식\n[^]{0,80}\n\n셈\n전체 항목 [^]*^- \*\*사용자가 "이대로 마무리해 줘" 라고 한 뒤의 마지막 글도 이 틀이다\.\*\*/m],
-    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sL`/, /검색 수단이 런타임에 없으면/],
+    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
+    ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^조사 \(질문을 내기 전에 연 것\)\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n가정 \(틀린 것만[^]*^- \*\*"조사" 표가 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
     ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
     ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
