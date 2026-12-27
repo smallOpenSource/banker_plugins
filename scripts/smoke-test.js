@@ -1973,7 +1973,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
     // each control is a row with the picture before and after it; a score is judged from pictures taken in a row; a write that
     // was refused under /tmp was reported as a browser that does not start
-    ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*방법을 바꿔[^\n]*세 번 더 한 뒤에만 `확인하지 못함`[^]*조작표를 그대로 싣고/],
+    ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*조작표를 그대로 싣고/],
+    // the pictures of the moment were there, but the montage skipped frames and the flash was not read as the action having worked
+    ['skills/play-qa/SKILL.md', /장을 건너뛰지 않고 차례로 붙인 몽타주[^\n]*번쩍이는 것[^\n]*사라지는 것이 그 행동이 된 표시다[^\n]*숫자를 견준다[^\n]*\n[^\n]*방법을 바꿔[^\n]*세 번 더 한다[^\n]*`확인하지 못함` 은[^\n]*방법 세 가지를 적은 줄에만[^]*방법 세 가지가 없으면 보고하지 않고 3 으로 돌아간다/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
     ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
