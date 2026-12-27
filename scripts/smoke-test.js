@@ -2028,6 +2028,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-security/SKILL.md', /CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다[^\n]*`aliases`[^\n]*나열 순서나 기억으로 짝짓지 않는다[^\n]*한쪽만 적는다/],
     // --hand-off came out under [RESUME] and [RESUME-HANDOFF], and "do 2 and 3 later" became a constraint that stopped the next session from doing them
     ['skills/ready-compact/SKILL.md', /\| compact \(기본\) \|[^\n]*\| `\[RESUME\] ` \|\n\| hand-off \|[^\n]*\| `\[HANDOFF\] ` \|[^]*먼저 모드를 정한다[^\n]*`--hand-off` 가 있거나[^]*`다음 할 일` 에 적은 일을 `제약` 이나 노트의 `하지 말 것` 에서 막지 않는다[^]*### 4\)[^\n]*\n- \*\*메시지의 첫 글자들\*\*: compact 는 `\[RESUME\] `, hand-off 는 `\[HANDOFF\] `/, /첫 줄은 언제나/],
+    // fill on a <select> failed and was reported as "the tool cannot", and the save that was not pressed was sent with curl
+    ['skills/audit-web-page/SKILL.md', /el\.select_option\([^]*누르지 않기로 한 동작은 [^\n]*API 를 직접 부르는 것으로도 하지 않는다[^]*## 산출\/보고[^]*방법을 잘못 쓴 것을 도구가 못 한다고 적지 않는다/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
