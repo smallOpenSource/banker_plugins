@@ -2095,6 +2095,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
     // the deck was built in the first turn, so the user's "make it that way" built a second set of files
     ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
+    // A target the source called undecided was copied into the deck, then the report said nothing was left to fill.
+    ['skills/wide-pptx/SKILL.md', /미정이나 추후 결정으로 적힌 값도 빈 자리다[^]*^## 보고$[^]*`build` 가 낸 `채울 자리 후보:` 줄 전부\. 그대로 옮긴다[^]*찾은 것이 없다는 줄도 괄호까지 옮기고[^]*`check` 를 다시 돌려 나온 줄로 답한다/m],
     // an empty `npm root -g` was read as "no pptxgenjs" while NODE_PATH had it, and it was downloaded unasked
     ['skills/vertical-pptx/SKILL.md', /^## 표준 레시피[^]*\*\*pptxgenjs 가 있는지 먼저 찾지 않는다\.\*\*[^]*종료 코드 2 일 때만 없다고 본다[^]*^```bash\nS=<이 스킬[^]*^## 의존성[^]*\*\*종료 코드 2 를 받았을 때만, 그리고 사용자가 확인한 뒤에만 내려받는다\.\*\*[^]*^- 물을 수 없는 실행[^\n]*받지 않는다[^\n]*`vertical-pptx-setup`[^]*npm i --no-save/m, /일회성으로 붙여 볼 때는/],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts

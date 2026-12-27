@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { toHtml } from "./wp-html.mjs";
-import { bulletsHeight, cleanText, imageSize, readDeck } from "./wp-model.mjs";
+import { bulletsHeight, cleanText, imageSize, openSpots, readDeck } from "./wp-model.mjs";
 import { patchChart, patchTable, patchTheme, pptxgen, toPptx } from "./wp-pptx.mjs";
 import { niceAxis, tickLabels } from "./wp-svg.mjs";
 
@@ -72,6 +72,48 @@ test("chart values must be numbers; pie needs a positive total; several series n
   assert.match(chart({ kind: "pie", labels: ["a", "b"], series: [{ name: "s", values: [0, 0] }] }), /모두 0/);
   assert.match(chart({ labels: ["a"], series: [{ name: "x", values: [1] }, { name: "x", values: [2] }] }), /서로 달라야/);
   assert.equal(chart({ labels: ["a"], series: [{ name: "", values: [1] }] }), "", "one series may be unnamed");
+});
+
+// The words a deck used in a measured session for a target nobody had set yet; the report then said nothing was left.
+const UNSET = { title: "4분기 실적", footer: "담당 TBD", slides: [
+  { type: "title", title: "4분기 실적" },
+  { type: "table", title: "지역별 실적", header: ["지역", "목표"], rows: [["서울", "6.1"], ["부산", "미정"]],
+    caption: "다음 분기 목표는 2027년 1월 8일 본부 회의에서 확정 예정",
+    notes: "서울 6.1억 원입니다. 다음 분기 목표는 아직 정해지지 않았으며 회의에서 확정할 예정입니다. 끝." },
+  { type: "two", title: "비교", left: { heading: "[확인 필요]", bullets: ["가"] }, right: { heading: "나", bullets: ["추후 결정"] } },
+] };
+
+test("openSpots: each place that says a value is not set yet, with its slide and the sentence", () => {
+  assert.deepEqual(openSpots(readDeck(UNSET, HERE).model), [
+    '덱 공통 바닥글: "담당 TBD"',
+    '슬라이드 2 표 2행 2열: "미정"',
+    '슬라이드 2 설명: "다음 분기 목표는 2027년 1월 8일 본부 회의에서 확정 예정"',
+    '슬라이드 2 발표자 노트: "다음 분기 목표는 아직 정해지지 않았으며 회의에서 확정할 예정입니다."',
+    '슬라이드 3 왼쪽 소제목: "[확인 필요]"',
+    '슬라이드 3 오른쪽 글머리 1: "추후 결정"',
+  ]);
+  const words = (w) => openSpots(readDeck({ title: "t", slides: [{ type: "bullets", title: "b", bullets: [w] }] }, HERE).model).length;
+  for (const w of ["목표: 아직 정하지 않음", "1월에 정할 예정", "담당자 미확정", "값은 to be decided", "단가 결정되지 않음", "입력 필요"]) assert.equal(words(w), 1, w);
+  for (const w of ["미정산 3건", "폴더를 지정하지 않음", "요건 확정일 1월 5일", "1월 배포 예정", "8월 7일까지 확정되지 않으면 뺌", "TBDX-100"]) assert.equal(words(w), 0, w);
+});
+
+test("check and build print the places to fill with the deck's path, or say the word search found none", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wide-pptx-"));
+  try {
+    writeFileSync(join(dir, "u.json"), JSON.stringify(UNSET));
+    writeFileSync(join(dir, "ok.json"), JSON.stringify({ title: "t", slides: [{ type: "title", title: "t" }] }));
+    for (const cmd of [["check"], ["build", "--out", "u.html"]]) {
+      const r = run([cmd[0], "--deck", "u.json", ...cmd.slice(1)], dir);
+      assert.equal(r.status, 0, r.stderr);
+      const lines = r.stdout.split("\n").filter((l) => l.startsWith("채울 자리 후보: "));
+      assert.equal(lines.length, 6, r.stdout);
+      assert.match(lines[2], /^채울 자리 후보: 슬라이드 2 설명: "다음 분기 목표는 [^"]*확정 예정" \(고칠 파일: .*u\.json\)$/);
+    }
+    const none = run(["check", "--deck", "ok.json"], dir).stdout;
+    assert.match(none, /^채울 자리 후보: 낱말로 찾은 것은 없음\([^\n]*빈 자리가 없다는 증명은 아님\)$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("control characters are cleaned: U+000B becomes a line break, the rest are dropped", () => {

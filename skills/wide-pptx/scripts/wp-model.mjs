@@ -233,4 +233,41 @@ export function readDeck(deck, base) {
   return { errors, warnings, model: errors.length ? null : model };
 }
 
+// Words for a value nobody has set yet. A word search: a place written in other words is missed, and a finished
+// sentence can match, so the caller prints these as candidates.
+const UNSET = new RegExp([
+  "(확인|입력|작성|기입) ?필요", "미확정", "미입력", "미정(?![산렬의비])", "추후",
+  "(?<![가-힣])(정하지|정해지지|(확정|결정)(하지|되지)) ?(않(?!으면)|못)", "(?<![가-힣])(정할|정해질|(확정|결정)(할|될)?) ?예정",
+  "\\bTB[ACD]\\b", "\\bto be (announced|confirmed|decided|determined)\\b",
+].join("|"), "i");
+
+const bulletTexts = (side, b) => (b ?? []).map((x, i) => [`${side}글머리 ${i + 1}`, x.text]);
+const columnTexts = (side, c) => (c ? [[`${side} 소제목`, c.heading], ...bulletTexts(`${side} `, c.bullets)] : []);
+const tableTexts = (t) => (t ? [
+  ...t.header.map((h, i) => [`표 머리 ${i + 1}열`, h]),
+  ...t.rows.flatMap((r, i) => r.map((c, j) => [`표 ${i + 1}행 ${j + 1}열`, c])),
+] : []);
+const chartTexts = (c) => (c ? [
+  ...c.labels.map((l, i) => [`차트 항목 ${i + 1}`, l]),
+  ...c.series.map((x, i) => [`차트 계열 ${i + 1}`, x.name]),
+  ["차트 단위", c.unit],
+] : []);
+
+/** Every text of a slide with the name of its place, in drawing order; the notes come last. */
+const slideTexts = (s) => [
+  ["제목", s.title], ["부제", s.subtitle], ["발표자", s.presenter], ["날짜", s.date],
+  ...bulletTexts("", s.bullets), ...columnTexts("왼쪽", s.left), ...columnTexts("오른쪽", s.right),
+  ...tableTexts(s.table), ...chartTexts(s.chart),
+  ["설명", s.caption], ["인용", s.quote], ["인용한 사람", s.by], ["발표자 노트", s.notes],
+];
+
+/** The places whose words say a value is not set yet: `슬라이드 N <place>: "<sentence>"`, one per sentence. */
+export function openSpots(model) {
+  const all = [
+    ...[["제목", model.title], ["작성자", model.author], ["바닥글", model.footer]].map(([k, v]) => [`덱 공통 ${k}`, v]),
+    ...model.slides.flatMap((s, i) => slideTexts(s).map(([k, v]) => [`슬라이드 ${i + 1} ${k}`, v])),
+  ];
+  return all.flatMap(([where, v]) => (v ?? "").split(/\n|(?<=[.!?])\s+/).filter((x) => UNSET.test(x)).map((x) => `${where}: "${x.trim()}"`));
+}
+
 export const deckBase = (file) => dirname(resolve(file));
