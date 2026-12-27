@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, happenings, movedBy, playBox, readings, restless, without } from "./measure.mjs";
-import { missingRows, narrowProblem, planProblems, readPlan } from "./plan.mjs";
+import { missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { keyOf } from "./player.mjs";
 import { measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
 import { controlId, judge, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
@@ -70,6 +70,51 @@ test("안내마다 줄이 있어야 함: 목숨, 다시 시작, 일시정지, �
   assert.deepEqual(whats(missingRows(plan(guide, rows), ["pc"]).others), ["PC에서 KeyR 키", "PC에서 KeyP 키", "PC에서 KeyZ 키", "점수나 목숨을 바꾸는 행동(안내 3번)", "점수나 목숨을 바꾸는 행동(안내 6번)"]);
   assert.deepEqual(whats(missingRows(plan(["R 키로 다시 시작"], [], { noStart: true, skip: [{ guide: "score", why: "점수가 없는 게임" }] }), ["phone"]).others), ['안내 1번 "R 키로 다시 시작"']);
   assert.deepEqual(whats(missingRows(plan(["Press X to jump", "A, D 키로 이동", "Space 로 점프"], [], { noStart: true }), ["pc"]).others).slice(0, 4), ["PC에서 KeyX 키", "PC에서 KeyA 키", "PC에서 KeyD 키", "PC에서 Space 키"]);
+});
+
+test("한 줄에 조작이 여럿이면 조작마다 나눠 읽음: 시작 키는 시작 줄 하나로, 일시정지와 다시 시작은 따로", () => {
+  const pc = (...guide) => { const lost = missingRows(plan(guide, [], { skip: [{ guide: "score", why: "점수가 없는 게임" }] }), ["pc"]); return [lost.starts, lost.others].map((l) => l.map((w) => w.row.do.key || (w.row.do.tap ? "클릭" : w.row.do.drag ? "끌기" : "?"))); };
+  for (const [text, starts, others] of [
+    ["SPACE: START   P: PAUSE   → : MOVE", ["Space"], ["KeyP", "ArrowRight"]],
+    ["SPACE: START P: PAUSE → : MOVE", ["Space"], ["KeyP", "ArrowRight"]],
+    ["Space 로 시작, P 키로 일시정지", ["Space"], ["KeyP"]],
+    ["Press Space to start / R to restart", ["Space"], ["KeyR"]],
+    ["스페이스로 시작하고 다시 시작은 R 키", ["Space"], ["KeyR"]],
+    ["S 키로 시작", ["KeyS"], []],
+    ["START: SPACE   PAUSE: P", ["Space"], ["KeyP"]],
+    ["SPACE   START   P   PAUSE", ["Space"], ["KeyP"]],
+    ["R 키로 다시 시작, Enter 로 시작", ["Enter"], ["KeyR"]],
+    ["[ENTER] Start  [R] Restart  [ESC] Pause", ["Enter"], ["KeyR", "Escape"]],
+    ["Space/Enter: start, Z: shoot", ["Space", "Enter"], ["KeyZ"]],
+    ["Space 키를 눌러 시작", ["Space"], []],
+    ["화면을 누르거나 Enter 로 시작", ["클릭", "Enter"], []],
+    ["PC: Space 로 시작, 모바일: 탭으로 시작", ["Space"], []],
+    ["아무 키나 눌러 시작", ["Space"], []],
+    ["PRESS A KEY TO START", ["Space"], []],
+    ["Click to start. Arrow keys to move left and right", ["클릭"], ["ArrowLeft", "ArrowRight"]],
+    ["시작 버튼을 클릭한 뒤 방향키로 좌우 이동", ["클릭"], ["ArrowLeft", "ArrowRight"]],
+    ["Space 로 시작, Space 로 점프", ["Space"], ["Space"]],
+    ["SPACE → START", ["Space"], []],
+    ["ENTER 시작  ← → 이동  P 일시정지", ["Enter"], ["ArrowLeft", "ArrowRight", "KeyP"]],
+  ]) assert.deepEqual(pc(text), [starts, others], text);
+  assert.deepEqual(pc("게임이 시작되면 방향키로 좌우 이동", "Enter 로 시작"), [["Enter"], ["ArrowLeft", "ArrowRight"]]);
+  assert.deepEqual(pc("← → 단추를 탭해 이동", "Enter 로 시작"), [["Enter"], ["?"]], "화면의 단추는 키가 아님");
+});
+
+test("확실히 읽지 못한 안내는 없는 조작을 요구하지 않고 한계에 적음", () => {
+  const lines = (guide, rows = []) => { const p = plan(guide, rows, { skip: [{ guide: "score", why: "점수가 없는 게임" }] }), lost = missingRows(p, ["pc"]); return { lost, unread: unreadParts(p).map((u) => u.text), p }; };
+  const mixed = lines(["시작 Space 일시정지"]);
+  assert.deepEqual(whats(mixed.lost.starts), ["PC에서 시작"], "클릭이라고 짐작하지 않음");
+  assert.deepEqual(mixed.unread, ["시작 Space 일시정지"]);
+  const start = { n: 1, device: "pc", kind: "start", guide: 1, do: { key: "Space" }, expect: "시작됨" };
+  assert.deepEqual(lines(["시작 Space 일시정지"], [start]).lost, { starts: [], others: [] }, "시작 줄 하나면 됨");
+  assert.deepEqual(whats(lines(["PRESS SPACE"]).lost.starts), ["PC에서 시작"]);
+  assert.deepEqual(lines(["PRESS SPACE"], [start]).lost, { starts: [], others: [] }, "들어간 뒤 같은 키를 또 묻지 않음");
+  assert.deepEqual(lines(["Space 로 시작, P 키로 일시정지"]).unread, []);
+  assert.deepEqual(lines(["Enter 로 시작", "Shift + → : 달리기, Z: 쏘기"]).unread, ["Shift + → : 달리기"], "함께 누르는 조작");
+  const { p, state } = made(base, [[shot(lit), shot(lit)]]);
+  p.guide = ["시작 Space 일시정지"];
+  assert.match(reportText([], p, state, "dir").join("\n"), /### 한계와 사용자 몫\n- 안내 1번에서 [^\n]*"시작 Space 일시정지"/);
 });
 
 test("조작표의 꼴: 한 줄에 조작 둘, 화면 밖 자리, 모르는 키, 겹친 번호를 거절하고 UTF-16 파일도 읽음", () => {
@@ -226,6 +271,16 @@ test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기�
   assert.match(text(tap(1, "phone", 1, [100, 900]), tap(2, "pc", 1, [100, 700])), /실제 결함: 1건/);
 });
 
+test("한 안내에 단추가 둘이면 안 되는 단추마다 결함 하나. 같은 단추는 기기가 달라도 하나", () => {
+  const tap = (n, device, at, expect) => made({ ...base, n, device, do: { tap: at }, expect, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { state } = made(base, [[shot(quiet)]]);
+  const text = (outs, rows = outs) => reportText(outs, plan(["◀ ▶ 단추를 탭해 이동"], rows.map((o) => o.row)), state, "dir").join("\n");
+  const left = tap(1, "phone", [100, 900], "왼쪽으로 감"), right = tap(2, "phone", [600, 900], "오른쪽으로 감"), all = [left, right, tap(3, "pc", [200, 700], "왼쪽으로 감"), tap(4, "pc", [900, 700], "오른쪽으로 감")];
+  assert.match(text([left, right]), /실제 결함: 2건[^]*기대: 왼쪽으로 감[^]*기대: 오른쪽으로 감/);
+  assert.match(text([tap(1, "phone", [100, 900], "이동"), tap(2, "phone", [600, 900], "이동")]), /실제 결함: 2건/, "기대를 같게 적어도 자리가 다름");
+  assert.match(text(all), /실제 결함: 2건/);
+  assert.match(text([right, all[2]], all), /실제 결함: 2건/, "기기마다 다른 단추가 안 됨");
+});
+
 test("브라우저가 죽은 것은 그 일의 실패로 세지 않고 멈춤. 같은 일에서 세 번 죽으면 실패로 셈", async () => {
   const dir = join(tmp, "died"), { p, state } = made(base, [[]]), bw = { errors: [], ask: async () => {}, openPage: async () => { throw new Error("Target.createTarget: the browser exited (SIGKILL)"); } };
   mkdirSync(join(dir, "shots"), { recursive: true });
@@ -236,6 +291,23 @@ test("브라우저가 죽은 것은 그 일의 실패로 세지 않고 멈춤. �
   for (const i of [1, 2]) { assert.equal(await go(), false, `${i}번째`); assert.deepEqual(state.runs[id], []); }
   await go();
   assert.equal(state.runs[id].filter((r) => !r.ok).length > 0, true);
+});
+
+test("게임에 들어가는 도중 브라우저가 죽으면 들어갈 방법의 실패로 적지 않고 멈춤. 다음 run 이 이어서 하고, 끝내 못 하면 해 보지 못한 줄로 적음", async () => {
+  const dir = join(tmp, "died-entering"), start = { ...base, n: 1, kind: "start", do: { key: "Enter" } }, move = { ...base, n: 2 }, { state } = made(base, [[]]), p = plan(["안내 하나", "안내 둘"], [start, move]);
+  mkdirSync(join(dir, "shots"), { recursive: true });
+  Object.assign(state, { devices: { pc: { boot: 0, drawn: 100, play: { x: 0, y: 0, w: 9, h: 9 } } }, enter: {}, runs: {}, controls: {}, sheets: {} });
+  writeFileSync(join(dir, "shots", "title-pc.png"), "");
+  const [way] = waysOf(start, p, state);
+  Object.assign(state, { runs: { [way.id]: [shot(lit), shot(lit)] }, controls: { [controlId(way)]: [shot(quiet), shot(quiet)] }, sheets: { [way.id]: { ok: true, sheets: [] } } });
+  assert.equal(nextWork(p, state).name, "PC의 게임 화면");
+  const bw = { errors: [], ask: async () => {}, openPage: async () => { throw new Error("Page.captureScreenshot: the browser exited (SIGKILL)"); } };
+  const go = () => workOn({ bw, dir, state, url: "x", began: Date.now() }, p, 60000, () => {});
+  for (const i of [1, 2]) { assert.equal(await go(), false, `${i}번째`); assert.equal(state.enter.pc, undefined, "남은 일로 둠"); assert.equal(nextWork(p, state).name, "PC의 게임 화면"); }
+  const outs = () => p.rows.map((r) => outcome(r, p, state));
+  let runs = 0;
+  while (nextWork(p, state) || retryFailed(outs(), p, state)) { assert.ok(runs++ < 10, "끝없이 되풀이하지 않음"); await go(); }
+  assert.match(reportText([outs()[1]], p, state, "dir").join("\n"), /2번 줄 확인하지 못함: 게임에 들어가지 못함\([^)]*the browser exited/);
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {

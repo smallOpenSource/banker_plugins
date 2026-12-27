@@ -1,5 +1,5 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
-import { VERDICTS, actName, filled, list, shortName, wayName } from './plan.mjs';
+import { VERDICTS, actName, filled, list, shortName, unreadParts, wayName } from './plan.mjs';
 import { DEVICES, kindOf } from './player.mjs';
 import { START_SHARE, controlId, hungIn, judge, waysOf } from './work.mjs';
 
@@ -35,7 +35,7 @@ function mustSee(score, ready, main) {
 /** { row, ways, main, blocked, error, retried, hung, sheets, extra, code, tried, changed } hung 은 게임이 멈춘 판의 수. 조작 줄의 changed 는 do 만 봄. changed 는 true, false, null(가를 수 없음) */
 export function outcome(row, plan, state) {
   const ways = waysOf(row, plan, state), enter = state.enter[row.device], score = row.kind === 'score';
-  if (!ways) return { row, blocked: true, ways: [], sheets: [], failed: Boolean(enter && enter.error), tried: (enter && enter.tried) || [] };
+  if (!ways) return { row, blocked: true, ways: [], sheets: [], failed: Boolean(enter && enter.error), why: (enter && enter.error) || '', tried: (enter && enter.tried) || [] };
   const done = ways.map((w) => (score ? watched(w, state) : pressed(w, state))), ready = done.filter((d) => d.ready);
   const failed = ways.flatMap((w) => [...list(state.runs[w.id]), ...(score ? [] : list(state.controls[controlId(w)]))]).filter((r) => !r.ok).map((r) => r.error);
   const stuck = ways.find((w) => hungIn(w, state)), hung = stuck ? hungIn(stuck, state) : 0;
@@ -156,8 +156,14 @@ export function verdictProblem(o) {
 const shown = (v) => (written(v) ? cell(v) : '-');
 const nameOf = (d) => DEVICES[d].name;
 const enterWords = (o, state) => wayName((state.enter[o.row.device] || {}).acts, o.row.device);
-/** 같은 결함으로 셀 줄. 같은 안내를 말하고 조작이 같으면 기기가 달라도 하나 */
-const bugKey = ({ row }) => row.kind + ' ' + (row.guide || row.expect) + (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
+const sameGuide = (row) => row.kind + ' ' + (row.guide || row.expect) + (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
+/** 같은 결함으로 셀 줄. 같은 안내를 말하고 조작이 같으면 기기가 달라도 하나. 한 기기에 그런 줄이 여럿이면(단추 둘) 기대와 자리로 나눔 */
+function bugKey({ row }, rows) {
+  const base = sameGuide(row), peers = rows.filter((r) => sameGuide(r) === base), place = (r) => JSON.stringify([r.do.tap, r.do.drag]);
+  if (!peers.some((r, i) => peers.findIndex((x) => x.device === r.device) !== i)) return base;
+  const places = [...new Set(peers.filter((r) => r.device === row.device && r.expect === row.expect).map(place))];
+  return base + ' ' + row.expect + ' ' + places.indexOf(place(row));
+}
 function bugText(group, i, plan, state) {
   const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', '), enter = r.kind === 'start' ? '' : enterWords(o, state);
   const works = r.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device)))] : [];
@@ -173,9 +179,14 @@ function tableOf(outs) {
   const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), wayName(o.row.do, o.row.device), o.row.expect, shown(o.row.before), shown(o.row.after), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
   return ['| 줄 | 기기 | 한 것 | 기대 | 앞 그림 | 뒤 그림 | 잰 것 | 판정 |', '|---|---|---|---|---|---|---|---|', ...rows.map((r) => '| ' + r.map(cell).join(' | ') + ' |')];
 }
+function unread(plan) {
+  const parts = unreadParts(plan);
+  return [...new Set(parts.map((p) => p.n))].map((n) => '- 안내 ' + n + '번에서 어느 조작의 말인지 확실히 읽지 못해 조작표에 요구하지 않은 부분: ' + parts.filter((p) => p.n === n).map((p) => '"' + cell(p.text) + '"').join(', '));
+}
 function limitsOf(outs, plan, state) {
   const open = outs.filter((o) => o.blocked || o.row.verdict === VERDICTS[2]);
-  return open.map((o) => '- ' + o.row.n + '번 줄 확인하지 못함: ' + (o.blocked ? '게임에 들어가지 못함' : cell(o.row.because)) + '. 해 본 방법: ' + [...new Set(o.tried)].map(cell).join(', '))
+  return open.map((o) => '- ' + o.row.n + '번 줄 확인하지 못함: ' + (o.blocked ? '게임에 들어가지 못함' + (o.why ? '(' + cell(o.why) + ')' : '') : cell(o.row.because)) + '. 해 본 방법: ' + ([...new Set(o.tried)].map(cell).join(', ') || '없음'))
+    .concat(unread(plan))
     .concat(plan.skip.filter((s) => s && filled(s.why)).map((s) => '- 해 보지 않음: ' + (s.guide === 'score' ? '점수나 목숨' : '안내 "' + cell(plan.guide[s.guide - 1]) + '"') + ' (' + cell(s.why) + ')'),
       '- 브라우저에서 흉내 낸 화면과 입력으로 봤음(' + Object.keys(state.devices).map((d) => nameOf(d) + ' ' + DEVICES[d].width + 'x' + DEVICES[d].height).join(', ') + '). 실제 기기에서는 다를 수 있음',
       '- 사용자 몫: 손맛, 소리, 난이도, 실제 휴대폰에서의 터치 느낌');
@@ -183,7 +194,7 @@ function limitsOf(outs, plan, state) {
 /** 다 맞을 때의 보고 글(줄의 배열) */
 export function reportText(outs, plan, state, dir) {
   const groups = new Map();
-  for (const o of outs.filter((x) => x.row.verdict === '결함' && !x.blocked)) groups.set(bugKey(o), (groups.get(bugKey(o)) || []).concat(o));
+  for (const o of outs.filter((x) => x.row.verdict === '결함' && !x.blocked)) { const key = bugKey(o, plan.rows); groups.set(key, (groups.get(key) || []).concat(o)); }
   const bugs = [...groups.values()], n = bugs.length + plan.looks.length;
   const looks = plan.looks.flatMap((l, i) => [bugs.length + i + 1 + '. **' + nameOf(l.device) + ': 화면 결함** ' + cell(l.saw)]);
   const left = state.left ? ['보지 않은 기기: ' + state.left.devices.map(nameOf).join(', ') + '. 사용자의 말로 적은 까닭: "' + cell(state.left.because) + '"', ''] : [];

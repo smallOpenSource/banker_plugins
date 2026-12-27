@@ -1,5 +1,6 @@
 // plan.mjs - 조작표 파일(plan.json)을 읽어 꼴을 보고, 화면의 안내에 견줘 빠진 줄을 찾음
 import fs from 'node:fs';
+import { readGuide } from './guide.mjs';
 import { DEVICES, keyOf, kindOf, lengthOf } from './player.mjs';
 
 const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame'];
@@ -108,63 +109,53 @@ export function planProblems(plan, devices) {
 
 // ---------- 빠진 줄 ----------
 
-const START = /시작|재개|이어\s*하기|계속\s*하|\bstart|\bbegin|\bplay\b|\bcontinue/i;
-const AGAIN = /다시\s*시작|재시작|일시\s*정지|\brestart|\bresume|\bpause/i; // 처음 시작이 아니라 놀이 도중의 조작
-const POINT = /탭|클릭|터치|누르|눌러|마우스|\btap|click|touch|\bpress\b(?!\s*(?:the\s*)?(?:space|enter|any\s*key|key))/i;
-const DRAG = /끌|드래그|스와이프|밀어|\bdrag|swipe|slide/i;
-const KEYS = /키|방향|화살표|\bkeys?\b|arrow|wasd|[←→↑↓]/i;
 const SCORE = /점수|\d\s*점|목숨|생명|체력|\bscore|\bpoints?\b|\blife\b|\blives\b|\bHP\b/i;
-const DIRECTIONS = [['왼쪽', 'ArrowLeft', 'KeyA', /왼|좌|\bleft\b|←/i], ['오른쪽', 'ArrowRight', 'KeyD', /오른|우측|좌우|\bright\b|→/i],
-  ['위', 'ArrowUp', 'KeyW', /위쪽|위로|위,|위\s*(?:키|방향)|상하|\bup\b|↑/i], ['아래', 'ArrowDown', 'KeyS', /아래|상하|\bdown\b|↓/i]];
-const START_KEYS = [['Space', /space|스페이스/i], ['Enter', /enter|엔터/i], ['Space', /아무\s*키|any\s*key/i]];
-const LETTERS = /(?<![A-Za-z])([A-Z](?:\s*[,/]\s*[A-Z])*)\s*(?:키|keys?\b)|\b(?:[Pp]ress|PRESS|[Hh]it|[Hh]old)\s+([A-Z])(?![A-Za-z]|\s+(?:key|button)\b)/g;
-const isStart = (text) => START.test(text) && !AGAIN.test(text);
 const has = (row, kind) => isObject(row.do) && Object.hasOwn(row.do, kind);
+const pressing = (row, keys) => row.device === 'pc' && isObject(row.do) && keys.indexOf(row.do.key) >= 0;
+const BEGINS = ['Space', 'Enter'];
+/** 안내의 줄마다 { n, text, clauses, rest, act } */
+const readAll = (plan) => plan.guide.map((text, i) => ({ n: i + 1, text, ...readGuide(text) }));
+/** 시작을 말하는 듯하나 어느 조작인지 확실하지 않음. "PRESS SPACE" 처럼 무엇이 되는지 적지 않은 것도 */
+const maybeStart = (c) => (c.act === 'start' && (!c.sure || !(c.keys.length || c.any || c.tap))) || (!c.act && (c.any || c.keys.some((k) => BEGINS.indexOf(k) >= 0)));
 
 function startWants(plan, devices) {
   if (plan.noStart) return [];
-  const lines = plan.guide.map((t, i) => [t, i + 1]).filter(([t]) => isStart(t)), at = lines.length ? lines[0][1] : undefined;
-  const said = lines.map(([t]) => t).join(' '), keys = [...new Set(START_KEYS.filter(([, re]) => re.test(said)).map(([k]) => k))];
-  const wants = devices.filter((d) => d === 'phone' || !keys.length || POINT.test(said)).map((d) => ({
+  const all = readAll(plan).flatMap((l) => (l.clauses.length ? l.clauses : [{ act: l.act, sure: true, keys: [], tap: true }]).map((c) => ({ ...c, n: l.n })));
+  const sure = all.filter((c) => c.act === 'start' && c.sure && !maybeStart(c)), vague = all.find(maybeStart), at = (sure[0] || vague || {}).n;
+  const keys = [...new Set(sure.flatMap((c) => c.keys.concat(c.any ? 'Space' : [])))], click = sure.some((c) => c.tap && !c.phoneOnly);
+  const wants = devices.filter((d) => d === 'phone' || click || (!keys.length && !vague)).map((d) => ({
     what: DEVICES[d].name + '에서 ' + (d === 'phone' ? '탭' : '클릭') + '으로 시작', ok: (r) => r.kind === 'start' && r.device === d && has(r, 'tap'),
     row: { device: d, kind: 'start', guide: at, do: { tap: [DEVICES[d].width / 2, DEVICES[d].height / 2] }, expect: '게임이 시작됨' }
   }));
   if (devices.indexOf('pc') < 0) return wants;
+  if (!keys.length && !click && vague) wants.push({ what: 'PC에서 시작', ok: (r) => r.kind === 'start' && r.device === 'pc', row: { device: 'pc', kind: 'start', guide: at, do: '<안내 ' + at + '번에 적힌 시작 조작>', expect: '게임이 시작됨' } });
   return wants.concat(keys.map((k) => ({
-    what: 'PC에서 ' + k + ' 로 시작', ok: (r) => r.kind === 'start' && r.device === 'pc' && r.do && r.do.key === k,
-    row: { device: 'pc', kind: 'start', guide: at, do: { key: k, ms: 250 }, expect: '게임이 시작됨' }
+    what: 'PC에서 ' + k + ' 로 시작', ok: (r) => r.kind === 'start' && pressing(r, [k]),
+    row: { device: 'pc', kind: 'start', guide: sure.find((c) => c.any || c.keys.indexOf(k) >= 0).n, do: { key: k, ms: 250 }, expect: '게임이 시작됨' }
   })));
 }
-function keyWants(text, n, plan) {
-  if (!KEYS.test(text)) return [];
-  const named = DIRECTIONS.filter((d) => d[3].test(text)), dirs = named.length ? named : /방향|화살표|arrow|wasd/i.test(text) ? DIRECTIONS : [];
-  const wasd = /wasd/i.test(text) && !/방향|화살표|arrow|[←→↑↓]/i.test(text);
-  return dirs.map(([name, arrow, letter]) => ({
-    what: 'PC에서 ' + name + ' 키', ok: (r) => r.kind !== 'start' && r.device === 'pc' && r.do && [arrow, letter].indexOf(r.do.key) >= 0,
-    row: { device: 'pc', kind: 'move', guide: n, do: { key: wasd ? letter : arrow, ms: 800 }, expect: plan.guide[n - 1] + ' (' + name + ')' }
-  }));
-}
-/** 방향 말고 이름을 적은 키: "Z 키로 쏨", "Press X to jump", "Space 로 점프" */
-function namedWants(text, n) {
-  const letters = [...text.matchAll(LETTERS)].flatMap((m) => (m[1] || m[2]).split(/[^A-Z]+/)).map((c) => 'Key' + c);
-  const keys = letters.concat(isStart(text) ? [] : START_KEYS.slice(0, 2).filter(([, re]) => re.test(text)).map(([k]) => k));
-  return [...new Set(keys)].map((k) => ({
-    what: 'PC에서 ' + k + ' 키', ok: (r) => r.kind !== 'start' && r.device === 'pc' && r.do && r.do.key === k,
-    row: { device: 'pc', kind: 'move', guide: n, do: { key: k, ms: 250 }, expect: text }
-  }));
+/** 조작 하나가 요구하는 줄. 뜻을 적지 않은 키는 시작 줄로도 채움 */
+function clauseWants(c, n, devices) {
+  if (!c.sure || c.act === 'start') return [];
+  const pc = devices.indexOf('pc') >= 0, free = (r) => !c.act || r.kind !== 'start', move = { kind: 'move', guide: n };
+  const keys = c.keys.filter((k) => c.act || BEGINS.indexOf(k) < 0);
+  return [...(pc ? c.dirs : []).map((d) => ({ what: 'PC에서 ' + d.name + ' 키', ok: (r) => free(r) && pressing(r, [d.arrow, d.letter]), row: { device: 'pc', ...move, do: { key: d.key, ms: 800 }, expect: c.text + ' (' + d.name + ')' } })),
+    ...(pc ? keys : []).map((k) => ({ what: 'PC에서 ' + k + ' 키', ok: (r) => free(r) && pressing(r, [k]), row: { device: 'pc', ...move, do: { key: k, ms: 250 }, expect: c.text } })),
+    ...(c.drag ? devices : []).map((d) => ({ what: DEVICES[d].name + '에서 끌기', ok: (r) => r.device === d && has(r, 'drag'), row: { device: d, ...move, do: { drag: '<게임 화면 그림에서 읽은 [[x, y], [x, y]]>' }, expect: c.text } }))];
 }
 function lineWants(plan, devices) {
-  return plan.guide.flatMap((text, i) => {
-    const n = i + 1, out = devices.indexOf('pc') < 0 ? [] : keyWants(text, n, plan).concat(namedWants(text, n));
-    if (DRAG.test(text)) {
-      out.push(...devices.map((d) => ({
-        what: DEVICES[d].name + '에서 끌기', ok: (r) => r.device === d && has(r, 'drag'),
-        row: { device: d, kind: 'move', guide: n, do: { drag: '<게임 화면 그림에서 읽은 [[x, y], [x, y]]>' }, expect: text }
-      })));
-    }
-    if (!out.length && !isStart(text) && !SCORE.test(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
+  return readAll(plan).flatMap(({ n, text, clauses, act }) => {
+    const all = clauses.flatMap((c) => clauseWants(c, n, devices)), out = all.filter((w, i) => all.findIndex((x) => x.what === w.what) === i);
+    if (!out.length && act !== 'start' && !clauses.some((c) => c.act === 'start' || maybeStart(c)) && !SCORE.test(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
     return out.map((w) => ({ ...w, n }));
   });
+}
+/** 확실히 읽지 못해 조작표에 요구하지 않은 부분. [{ n, text }]. 줄 전체를 한 줄로 물은 안내와 건너뛴 안내는 뺌 */
+export function unreadParts(plan) {
+  const skipped = (n) => plan.skip.some((s) => isObject(s) && s.guide === n), asked = (l) => l.clauses.some((c) => c.act === 'start' || maybeStart(c) || clauseWants(c, l.n, ['pc']).length);
+  const tapped = (n) => plan.rows.some((r) => r.guide === n && r.kind !== 'start' && has(r, 'tap'));
+  return readAll(plan).filter((l) => !skipped(l.n) && asked(l)).flatMap((l) => l.clauses.filter((c) => (!c.sure ? true : c.tap && c.act !== 'start' && !tapped(l.n))).map((c) => c.text).concat(l.rest)
+    .map((text) => ({ n: l.n, text })));
 }
 /** 점수나 목숨을 말한 안내마다 한 줄. 그런 안내가 하나뿐이거나 없으면 점수 줄 아무것이나 하나 */
 function scoreWants(plan, devices) {
