@@ -1964,6 +1964,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // each control is a row with the picture before and after it; a score is judged from pictures taken in a row; a write that
     // was refused under /tmp was reported as a browser that does not start
     ['skills/play-qa/SKILL.md', /기기마다, 방향은 키마다[^\n]*\n\n {3}\| 줄 \| 기기 \| 한 것 \| 기대 \| 앞 그림 \| 뒤 그림 \| 판정 \|[^]*앞뒤 그림을 열지 않은 줄에는 `됨` 도 `결함` 도 쓰지 않는다[^]*한 번 더 해 똑같이 나온 것만 `결함`[^]*방법을 바꿔[^\n]*세 번 더 한 뒤에만 `확인하지 못함`[^]*조작표를 그대로 싣고/],
+    // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
+    ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
+    ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
+    // a task with no dates was put in as a group (heading) row to get past check
+    ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
     ['skills/play-qa/SKILL.md', /`\/tmp` 를 직접 적지 않는다[^\n]*\n[^\n]*브라우저 실행이 막힌 것이 아니다/, /path=['"]\/tmp/],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],

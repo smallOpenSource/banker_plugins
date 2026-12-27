@@ -6,6 +6,11 @@ export const PROOF = ['basis', 'source', 'quote', 'checked'];
 export const BASES = { app: ['source', 'quote', 'checked'], api: ['source', 'quote', 'checked'], seen: ['checked'], ours: [] };
 /** 근거가 따로 있어야 하는 행의 칸. kind 와 input 은 model 의 근거가 함께 보임. */
 export const PROVEN = ['model', 'roles', 'seconds', 'only', 'best', 'ratios', 'pictures', 'sound', 'plan', 'how'];
+/** 사용자에게 말할 때 쓰는 칸의 이름. */
+const LABELS = {
+  model: '모델', roles: '그림의 역할', seconds: '길이', only: '정해진 길이', best: '권하는 길이', ratios: '비율', pictures: '그림 수', sound: '소리', plan: '요금 조건', how: '화면에서 하는 차례',
+  tag: '그림 이름표', tagless: '이름표를 쓰지 않는 역할', language: '글의 언어', speech: '말소리의 언어', text: '화면 글자의 언어', words: '피할 낱말', phrases: '막는 문구',
+};
 const DAY = 86400e3;
 const STALE_DAYS = 30;
 const LENGTHS = ['seconds', 'only', 'best'];
@@ -42,6 +47,7 @@ function dayOf(text) {
   const at = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(text) : NaN;
   return at && new Date(at).toISOString().startsWith(text) ? at : NaN;
 }
+const isDated = (c, now) => dayOf(c.proof.checked) <= now + DAY; // 하루는 시간대가 앞선 곳의 오늘일 수 있음
 const placesOf = (cells) => [...new Set(cells.map((c) => (c.proof.basis === 'seen' ? '서비스 화면' : c.proof.source)))].join(' ');
 
 /** 쓴 값 가운데 가장 오래된 기준일. 오래됐으면 그 칸과 다시 볼 주소를 함께 냄. */
@@ -61,11 +67,31 @@ function ageNote(spec, dated, now) {
 export function proofNotes(spec, cells, now) {
   const missing = cells.filter((c) => !isTold(c));
   const dated = cells.filter((c) => isTold(c) && c.proof.basis !== 'ours');
-  const isBad = (c) => !(dayOf(c.proof.checked) <= now + DAY); // 하루는 시간대가 앞선 곳의 오늘일 수 있음
-  const bad = [...new Set(dated.filter(isBad).map((c) => `${c.key}(${c.proof.checked})`))];
+  const bad = [...new Set(dated.filter((c) => !isDated(c, now)).map((c) => `${c.key}(${c.proof.checked})`))];
   return [
     missing.length ? `근거(proof)가 없거나 모자란 값: ${names(missing)}. 서비스 화면이나 공식 안내를 보고 근거와 함께 적음` : null,
     bad.length ? `확인한 날(checked)이 날짜가 아니거나 앞날임: ${bad.join(', ')}. 2026-01-31 처럼 적음` : null,
-    ageNote(spec, dated.filter((c) => !isBad(c)), now),
+    ageNote(spec, dated.filter((c) => isDated(c, now)), now),
   ].filter(Boolean).map((what) => `${spec.name}: ${what}`);
+}
+
+const labels = (cells) => [...new Set(cells.map((c) => LABELS[c.key.split('.')[0]]))].join(', ');
+/** 규격 하나에서 오늘 확인하지 않은 값을 사용자에게 말할 문장. */
+function unsure(spec, cells, now) {
+  const at = new Date(now);
+  const today = Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()); // checked 는 이 PC 의 날짜로 적음
+  const facts = cells.filter((c) => !isTold(c) || c.proof.basis !== 'ours');
+  const known = facts.filter((c) => isTold(c) && isDated(c, now));
+  const unknown = facts.filter((c) => !known.includes(c));
+  const old = known.filter((c) => dayOf(c.proof.checked) < today);
+  const first = old.map((c) => c.proof.checked).sort()[0];
+  return [
+    old.length ? `${spec.name} 규격${old.length < facts.length ? `의 ${labels(old)} 값` : ''}은 규격 기준일의 값이고 다시 확인하지 못함(기준일 ${first}).` : null,
+    unknown.length ? `${spec.name} 규격의 ${labels(unknown)} 값은 확인한 날을 알 수 없음.` : null,
+  ].filter(Boolean);
+}
+/** 모델이 마지막 답에 그대로 옮길 줄. used 는 항목들이 쓴 값 [{ key, value, proof, spec }]. */
+export function tellLine(used, now = Date.now()) {
+  const specs = [...new Set(used.map((c) => c.spec))];
+  return ['마지막 답에 적을 것: 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.', ...specs.flatMap((s) => unsure(s, used.filter((c) => c.spec === s), now))].join(' ');
 }
