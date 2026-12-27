@@ -1,6 +1,6 @@
 ---
 name: presentation-graphic-gen
-description: "사용자의 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML(검토용, 발표용)과 PPTX(단계마다 자동 재생 영상, 편집 가능한 도형)를 냄. 엔진, 글꼴, 영상 인코더가 스킬 안에 있어 설치와 내려받기 없이 오프라인에서 동작. 정적 16:9 슬라이드는 wide-pptx, MP4 영상만은 video-gen, 10초 안팎 클립은 motion-graphic-make 로 넘김. 'presentation-graphic-gen'/'모션 그래픽 발표 자료'/'키 진행 발표'/'움직이는 발표 자료'/'발표 애니메이션 만들어' 시 사용."
+description: "사용자의 화면/말 대본 초안으로 키를 한 번 누를 때마다 한 단계씩 움직이는 모션 그래픽 발표 자료를 만듦. 단일 HTML(검토용, 발표용)과 PPTX(단계마다 자동 재생 영상, 편집 가능한 도형)를 냄. 엔진, 글꼴, 영상 인코더가 스킬 안에 있어 설치와 내려받기 없이 오프라인에서 동작. 정적 16:9 슬라이드는 wide-pptx, MP4 영상만은 video-gen, 10초 안팎의 모션 그래픽은 motion-graphic-make 로 넘김. 'presentation-graphic-gen'/'모션 그래픽 발표 자료'/'키 진행 발표'/'움직이는 발표 자료'/'발표 애니메이션 만들어' 시 사용."
 argument-hint: "[<대본.md>] [--format html|pptx|both] [--dir <폴더>] [--scenes <폴더>] [--stamp <yymmdd+HHMM>] [--force]"
 ---
 
