@@ -1941,6 +1941,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /실제 실패 출력에서 옮긴다/]),
     ['skills/motion-sites/SKILL.md', /상태마다 넘겨 찍고/],
     ['skills/build-testbox/SKILL.md', /`timeout`, `launch-failed` 칸에는 내려받기를 권하지 않는다/],
+    ['skills/persona-feedback-ui/SKILL.md', /`checkpoint open` 의 출력을 `물을 것` 앞까지 줄이지 않고 그대로 옮겨 보인 뒤 묻는다/],
+    ['skills/payload-mon/SKILL.md', /^## 실행\n\n[^\n]*그 명령을 바로 실행하고, 그 출력으로 보고한다\. `status` 를 먼저 실행하지 않는다/m],
+    ['skills/play-qa/SKILL.md', /화면이 안내한 조작\(키, 끌기, 탭\)을 하나씩 따로 해[^\n]*조작별 결과를 보고에 적는다/],
+    ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\n# graceful-pause/],
+    ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
   ];
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);
   ok(triageBad.length === 0, `session-rules: the rules added for the skill faults real sessions showed are in the texts (missing: [${triageBad.join(', ')}])`);

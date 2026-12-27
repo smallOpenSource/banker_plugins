@@ -58,7 +58,22 @@ codex plugin list                        # insane-search@gptaku-plugins 의 STAT
 ## 검증·보고
 - Claude: `claude plugin list` 에 `insane-search` 표시(반영엔 `/reload-plugins`·재시작).
 - Codex: `codex plugin list` 에서 `insane-search@gptaku-plugins` 의 STATUS 가 `installed, enabled`.
-- 이미 설치면 skip. 실패는 정직 보고(가짜 성공 금지).
+- Python: 설치 목록에 있어도 Python 이 맞지 않으면 페이지를 읽지 못한다. 플러그인은 PATH 의 `python3` 로 돌고 `curl_cffi` 0.15 이상, `yaml`, `bs4` 를 쓴다. 아래로 확인한다(보기만 하고 설치하지 않음).
+
+  ```bash
+  command -v python3; python3 --version
+  (cd ~ && python3 -c "import curl_cffi, yaml, bs4; print(curl_cffi.__version__)")
+  ```
+
+  PowerShell: `python3 --version` 과 `Push-Location ~; python3 -c "import curl_cffi, yaml, bs4; print(curl_cffi.__version__)"; Pop-Location`
+
+  | 결과 | 까닭과 할 일 |
+  |---|---|
+  | 판이 3.10 미만이거나 `python3` 가 없음 | `curl_cffi` 0.15 이상은 Python 3.10 이상에만 설치된다(PyPI 의 Requires-Python). 플러그인의 자동 설치나 pip 를 다시 해도 풀리지 않는다(macOS 기본 3.9.6 에서 `No matching distribution found for curl_cffi>=0.15.0` 실측). `setup-python` 으로 3.11 이상을 두라고 알린다. 그 뒤에도 `python3` 가 옛 판이면 플러그인의 `run.py` 를 `python3.11` 처럼 새 Python 으로 실행해야 한다 |
+  | 3.10 이상인데 `ModuleNotFoundError` 이거나 `curl_cffi` 가 0.15 미만 | 플러그인 문서는 첫 호출 때 자동 설치한다고 하지만 되지 않을 수 있다. 빠진 것과 `(cd ~ && python3 -m pip install -U "curl_cffi>=0.15.0" beautifulsoup4 pyyaml)` 을 알린다 |
+
+  둘 중 하나면 "설치됨. 아직 쓸 수 없음(<까닭>, <할 일>)" 으로 보고한다.
+- 이미 설치면 설치만 skip 하고 위 확인은 한다. 실패는 정직 보고(가짜 성공 금지).
 
 ## 함정
 - 플러그인 저장소(`fivetaku/insane-search`)는 마켓플레이스가 아니다. 그 주소를 Codex 에 add 하면 `marketplace root does not contain a supported manifest` 로 실패한다(Codex 0.179.0 실측). `fivetaku/gptaku_plugins` 를 add 한다.

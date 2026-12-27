@@ -262,6 +262,38 @@ test("interval-report 는 READ-BACK 이 지금 시각을 찍고, 보고서를 he
   assert.match(section(file, "### 2. 보고서 렌더"), /셸 heredoc 으로 쓰지 않는다/);
 });
 
+test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_BROWSERS_PATH 를 봄(세 셸에서 같은 줄)", () => {
+  const found = FILES.flatMap((file) => read(file).split("\n").filter((l) => /^\s*node -e .*ms-playwright/.test(l)).map((l) => ({ file, line: l.trim() })));
+  assert.deepEqual(found.map(({ file }) => file).sort(), ["play-qa", "setup-playwright", "ultra-ui-qa"].map((s) => `skills/${s}/SKILL.md`));
+  assert.equal(new Set(found.map(({ line }) => line)).size, 1);
+  assert.deepEqual(UNITS.filter(({ text }) => /\bls "?\$\{PLAYWRIGHT_BROWSERS_PATH/.test(text)).map(where), []);
+  const [{ line }] = found, body = line.slice('node -e "'.length, -1);
+  // 큰따옴표 안에서 bash 와 PowerShell 이 바꾸는 글자가 없음
+  assert.doesNotMatch(body, /["$`!\\]/);
+  const home = mkdtempSync(join(tmpdir(), "banker-pw-")), set = join(home, "set");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: "", XDG_CACHE_HOME: "", PLAYWRIGHT_BROWSERS_PATH: "" };
+  const say = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const shell = (more) => say(process.platform === "win32"
+    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(line, "utf16le").toString("base64")], { env: { ...env, ...more }, encoding: "utf8" })
+    : spawnSync("sh", ["-c", line], { env: { ...env, ...more }, encoding: "utf8" }));
+  const as = (platform) => say(spawnSync(process.execPath, ["-e", `Object.defineProperty(process,'platform',{value:'${platform}'});${body}`], { env, encoding: "utf8" }));
+  try {
+    for (const [platform, ...dir] of [["linux", ".cache"], ["darwin", "Library", "Caches"], ["win32", "AppData", "Local"]]) {
+      const base = join(home, ...dir, "ms-playwright");
+      assert.equal(as(platform), `${base}: NONE`);
+      mkdirSync(join(base, "chromium-1200"), { recursive: true });
+      mkdirSync(join(base, "ffmpeg-1011"));
+      assert.equal(as(platform), `${base}: chromium-1200`);
+    }
+    assert.match(shell({}), /ms-playwright: chromium-1200$/);
+    assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: NONE`);
+    mkdirSync(join(set, "chromium_headless_shell-1201"), { recursive: true });
+    assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: chromium_headless_shell-1201`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("summary-wiki 는 비밀값이 든 부분만 빼고, 찾은 값을 답에도 적지 않게 함", () => {
   const check = section("skills/summary-wiki/SKILL.md", "### 4. 검증");
   assert.match(check, /\*\*그 값이 든 부분만\*\* 지우고[^\n]*페이지 전체를 빼지 않는다/);

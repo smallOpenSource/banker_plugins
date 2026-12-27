@@ -464,7 +464,7 @@ async function openAndShow(runDir, n, stdout) {
   const { resumed } = openCheckpoint(runDir, n);
   updateRun(runDir, (r) => { r.checkpoints.find((c) => c.n === n).presentedSha256 = hash; });
   const state = !resumed ? '처음 보임. 답을 기다림' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...questions(runDir, n)].join('\n')}\n`);
+  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n)].join('\n')}\n`);
   return 0;
 }
 
@@ -533,6 +533,14 @@ function summaryTwo(runDir) {
 }
 const choicesOf = (d) => d.openQuestion.choices.map((x, i) => `${i + 1}) ${x.text}(${x.leadsTo === 'hold' ? '보류' : `안 ${x.leadsTo}`})`).join(' ');
 
+const optionsText = (d, n) => d.options.map((o) => `${o.id}) ${o.text}${o.id === d.pick ? '(권고)' : n === 2 && !o.keep && !o.previewIds.length ? ' 시안 없음(대안)' : ''}`).join(' ');
+/** Every decision with its options, the recommended one, why, and how sure. checkRun refused an empty one, so all of it is there. */
+function decisionLines(runDir, n) {
+  const { decisions } = readable(runDir, `decisions-${n}.json`), target = (t) => `${t.item}${t.holdReason ? ` 보류: ${HELD[t.holdReason]}` : ''}`;
+  return [`결정 ${decisions.length}건`, ...decisions.flatMap((d) => [`  ${d.id}${d.targets.length ? `(${d.targets.map(target).join(', ')})` : ''}: ${optionsText(d, n)}`,
+    `    근거: ${d.why}`, `    확신 ${d.confidence.toFixed(2)}${d.belowThreshold ? '(확신 미달)' : ''}. 확신의 근거: ${d.confidenceWhy}`])];
+}
+
 /**
  * An answer that changes a part, made of the items and options of this run, so that the user may give it as it stands.
  * At checkpoint 2 it rejects up to two items that would be built and answers the first open question.
@@ -569,7 +577,7 @@ const WHOLE = ['권고대로 승인', '일부 변경', '중단'];
 
 function questions(runDir, n) {
   const { decisions } = readable(runDir, `decisions-${n}.json`), asked = decisions.filter((d) => d.ask);
-  const options = (d) => (d.openQuestion ? `${d.openQuestion.question} ${choicesOf(d)}` : `${d.options.map((o) => `${o.id}) ${o.text}${o.id === d.pick ? '(권고)' : n === 2 && !o.keep && !o.previewIds.length ? ' 시안 없음(대안)' : ''}`).join(' ')}`);
+  const options = (d) => (d.openQuestion ? `${d.openQuestion.question} ${choicesOf(d)}` : optionsText(d, n));
   const choices = (d) => (d.openQuestion ? d.openQuestion.choices.map((c, i) => ({ key: `${i + 1}` })) : d.options.map((o) => ({ key: o.id, pick: o.id === d.pick })));
   return ['물을 것', `  전체 승인: ${WHOLE.join(' / ')}`, ...asked.map((d) => `  ${d.id}: ${options(d)}`), `  일부 변경에 적을 예: ${exampleAnswer(decisions, n)}`,
     '질문 도구의 한도에 맞춘 묶음. 쓰는 도구의 것만 차례로 부르고, 답을 모두 모아 한 번에 기록함', ...callLines([{ id: '전체 승인', choices: WHOLE.map((key) => ({ key })) }, ...asked.map((d) => ({ id: d.id, choices: choices(d) }))])];
