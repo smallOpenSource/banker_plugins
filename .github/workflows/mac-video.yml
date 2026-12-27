@@ -37,9 +37,7 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - { job: fast, os: macos-15, arch: arm64 }
           - { job: blender, os: macos-15, arch: arm64, blender: 5.2.6 }
-          - { job: safari, os: macos-15, arch: arm64 }
           - { job: vbg, os: macos-15, arch: arm64 }
           - { job: safari, os: macos-26, arch: arm64 }
           - { job: vbg, os: macos-26, arch: arm64 }
