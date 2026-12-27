@@ -1,0 +1,125 @@
+// check-page.py: a made page with the defects real sessions shipped is refused, the same page without them passes, and
+// what a machine cannot decide is only listed. The browser tests need a Python that has Playwright and its Chromium:
+// MOTION_SITES_PYTHON, the engine's own search, or setup-playwright's ~/.venvs/playwright. Temp folders only.
+// Run: node --test skills/motion-sites/scripts/check-page.test.mjs
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { check, lookPython, pickPython } from "./motion-sites.mjs";
+
+const CLI = fileURLToPath(new URL("./motion-sites.mjs", import.meta.url));
+const SCRIPT = join(dirname(CLI), "check-page.py");
+const base = mkdtempSync(join(tmpdir(), "motion-check-"));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+let n = 0;
+const fresh = () => {
+  const d = join(base, `쪽 ${n++}`);
+  mkdirSync(d, { recursive: true });
+  return d;
+};
+const any = pickPython();
+const venv = join(homedir(), ".venvs", "playwright", ...(process.platform === "win32" ? ["Scripts", "python.exe"] : ["bin", "python"]));
+const py = any?.playwright && any.chromium ? any : lookPython([venv]);
+const noBrowser = !(py?.playwright && py.chromium) && "Playwright 와 Chromium 이 든 Python 이 없음";
+const noPython = !any && "Python 이 없음";
+
+const SAID = "가게 이름은 모퉁이커피, 성수동에 있고 아침 8시부터 밤 9시까지 열어. 라떼는 5천원이야";
+/** 페이지를 써서 엔진으로 검사: { status, out, fixes(고칠 것 줄), looks, dir } */
+function run(html, more = ["--said", SAID], env = {}) {
+  const dir = fresh(), page = join(dir, "index.html"), shots = join(dir, "그림");
+  writeFileSync(page, html);
+  const r = spawnSync(process.execPath, [CLI, "check", page, "--out", shots, ...more], { encoding: "utf8", env: { ...process.env, MOTION_SITES_PYTHON: py?.bin ?? "", ...env } });
+  const part = (from, to) => (r.stdout.split(`\n${from} `)[1] ?? r.stdout.split(`${from} `)[1] ?? "").split(`\n${to} `)[0];
+  return { status: r.status, out: r.stdout, err: r.stderr, fixes: part("고칠 것", "눈으로 볼 것"), looks: part("눈으로 볼 것", "사용자가 말한 것인지"), shots };
+}
+
+// 고정한 첫 화면(슬라이드 둘) 위로 본문이 올라오는 페이지. bad 의 꼴은 실제 세션이 낸 것과 같다
+const HEAD = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>모퉁이커피</title>';
+const page = ({ slide2, header, footer, facts, extra = "" }) => `${HEAD}<style>
+*{box-sizing:border-box}a{color:inherit}body{margin:0;font:18px/1.6 sans-serif;background:#1c120c;color:#fff6ec}
+header{position:fixed;inset:0 0 auto;z-index:9;display:flex;gap:24px;padding:20px;${header}}
+.stage{position:fixed;inset:0;z-index:0;background:#2b1a12;transition:background .3s}.stage.two{background:${slide2}}
+.stage p{position:absolute;top:40%;left:24px;margin:0;opacity:0}.stage p.on{opacity:1}.stage button{position:absolute;bottom:24px;left:24px;color:#fff6ec;background:none;border:1px solid;font:inherit}
+main{position:relative;z-index:1;margin-top:100vh;background:#f5ebdd;color:#2b1a12;padding:80px 24px}main p{margin:0 0 220px}
+footer{${footer}padding:40px 24px 120px;background:#1c120c}</style></head><body>
+<header><b>모퉁이커피</b><a href="#visit">오시는 길</a></header>
+<section class="stage"><p class="on">진하고 짧은 한 잔</p><p>부드럽게 섞인 한 잔</p><button aria-label="다음 메뉴">다음</button></section>
+<main><p>성수동 모퉁이에서 문을 여는 커피 가게입니다. 천천히 머물다 가세요. 창가 자리는 오후에 가장 밝습니다.</p><p id="visit">08:00 - 21:00</p>${facts}</main><footer>모퉁이커피 성수동</footer>
+<script>const s=document.querySelector(".stage"),p=s.querySelectorAll("p");let i=0;const go=()=>{i=1-i;p.forEach((x,k)=>x.classList.toggle("on",k===i));s.classList.toggle("two",i===1)};s.querySelector("button").onclick=go;setInterval(go,2500);${extra}</script></body></html>`;
+
+test("실제 세션이 낸 결함: 다음 슬라이드의 묻힌 글, 덮인 맨 아래, 본문과 겹친 메뉴, 말하지 않은 값과 요일을 고칠 것으로 내고 종료 1", { skip: noBrowser }, () => {
+  const r = run(page({ slide2: "#e6cfae", header: "", footer: "", facts: "<p>매일 엽니다</p><p>라떼 5,000원</p><p>드립 6,000원</p>" }));
+  assert.equal(r.status, 1, r.out + r.err);
+  assert.match(r.fixes, /\[안 읽힘\] [^\n]*"부드럽게 섞인 한 잔"[^\n]*명암비 1\.\d[^\n]*\n +데스크톱, "다음 메뉴" 1번 누름/);
+  assert.match(r.fixes, /\[가려짐\] "모퉁이커피 성수동"\(footer\)[^\n]*덮은 것 (?:section|p|button)/);
+  assert.match(r.fixes, /\[안 읽힘\] "모퉁이커피"\(b\)[^\n]*배경 #f5ebdd|\[겹침\] "모퉁이커피"\(header\)/);
+  assert.match(r.fixes, /\[말하지 않은 값\] 영업 요일 "매일"/);
+  assert.match(r.fixes, /\[말하지 않은 값\] 값 "6,000원"/);
+  assert.doesNotMatch(r.fixes, /5,000원|08:00|21:00/, "사용자가 말한 값");
+  assert.match(r.out, /^- 본 상태\(모바일 390x844\): 2개\(첫 화면, "다음 메뉴" 1번 누름\)/m);
+});
+
+test("결함을 고친 같은 페이지는 종료 0 이고, 본 상태와 못 본 상태 줄을 낸다. 본문이 고정한 첫 화면을 덮는 것은 결함이 아니다", { skip: noBrowser }, () => {
+  const r = run(page({ slide2: "#3a2a40", header: "background:#1c120c;", footer: "position:relative;z-index:1;", facts: "<p>라떼 5,000원</p><dl><dt>평일</dt><dd>[확인 필요]</dd></dl>" }));
+  assert.equal(r.status, 0, r.out + r.err);
+  assert.match(r.out, /답에 그대로 옮길 줄\n- 본 상태\(데스크톱 1440x900\): 2개\(첫 화면, "다음 메뉴" 1번 누름\)[^\n]*\n- 본 상태\(모바일 390x844\): 2개[^\n]*\n- 못 본 상태: /);
+  assert.ok(readdirSync(r.shots).filter((f) => /^[dm]-\d\d-[a-z0-9]+\.png$/.test(f)).length >= 10, "찍은 그림이 남음");
+});
+
+test("넘침, 콘솔 오류, 없는 파일은 고칠 것. 그림자가 있거나 고르지 않은 배경 위의 글은 눈으로 볼 것. 누를 것 없이 넘어가는 화면도 본다", { skip: noBrowser }, () => {
+  const bad = run(`${HEAD}</head><body style="margin:0;background:#fff"><div style="width:700px">가로로 긴 줄</div><img src="none.png" alt="">
+<p id="t" style="color:#222">첫째 말</p><script>setInterval(()=>{const t=document.getElementById("t");t.textContent="둘째 말";t.style.color="#f4f4f4"},2000);null.x</script></body></html>`);
+  assert.equal(bad.status, 1, bad.out + bad.err);
+  assert.match(bad.fixes, /\[가로 넘침\] div 가 창보다 3\d\dpx 넘침\n +모바일/);
+  assert.match(bad.fixes, /\[콘솔 오류\][^\n]*null/);
+  assert.match(bad.fixes, /\[없는 파일\][^\n]*none\.png/);
+  assert.match(bad.fixes, /\[안 읽힘\] "둘째 말"\(p#t\)[^\n]*\n +데스크톱, 저절로 1번 넘어감/);
+  const soft = run(`${HEAD}</head><body style="margin:0;background:#fff"><div style="background:linear-gradient(90deg,#111,#eee);padding:30px"><b style="color:#fff">고르지 않은 배경 위에 놓인 조금 긴 글입니다</b></div>
+<p style="color:#eee;text-shadow:0 0 4px #000">그림자가 있는 글</p></body></html>`);
+  assert.equal(soft.status, 0, soft.out + soft.err);
+  assert.match(soft.looks, /"고르지 않은 배경[^\n]*/);
+  assert.match(soft.looks, /"그림자가 있는 글"/);
+});
+
+test("브라우저가 뜨지 않으면 까닭을 말하고 종료 3, 없는 페이지는 종료 2", { skip: noBrowser }, () => {
+  const none = fresh();
+  const r = run(`${HEAD}</head><body>글</body></html>`, [], { PLAYWRIGHT_BROWSERS_PATH: none, MOTION_SITES_PYTHON: py.bin });
+  assert.equal(r.status, 3, r.out + r.err);
+  assert.match(r.err, /검사하지 못함: Chromium 이 뜨지 않음\. /);
+  assert.equal(r.out, "");
+  const miss = spawnSync(py.bin, [SCRIPT, join(none, "없음.html")], { encoding: "utf8" });
+  assert.equal(miss.status, 2, miss.stderr);
+  assert.match(miss.stderr, /페이지를 찾지 못했거나/);
+});
+
+test("Playwright 가 든 Python 이 없으면 스크립트를 부르지 않고 종료 3", () => {
+  const said = [], opts = { env: {}, err: (x) => said.push(x), start: () => assert.fail("부르지 않음") };
+  const only = (cmd, args) => (args.join(" ").includes("import sys;") ? { ok: true, stdout: "/usr/bin/python3\n" } : { ok: false, stdout: "" });
+  assert.equal(check(["index.html"], { ...opts, runner: only }), 3);
+  assert.match(said[0], /검사하지 못함: \/usr\/bin\/python3 에 Playwright 가 없음/);
+  assert.equal(check(["index.html"], { ...opts, runner: () => ({ ok: false, stdout: "" }) }), 3);
+  assert.match(said[1], /검사하지 못함: Python 3 을 찾지 못함/);
+  assert.equal(check([], opts), 2);
+  const calls = [];
+  const has = (cmd, args) => ({ ok: true, stdout: args.join(" ").includes("import sys;") ? "/py\n" : `${CLI}\n` });
+  assert.equal(check(["a.html", "--said", "말"], { ...opts, runner: has, start: (...a) => (calls.push(a), { status: 1 }) }), 1);
+  assert.deepEqual(calls[0].slice(0, 2), ["/py", [SCRIPT, "a.html", "--said", "말"]]);
+  assert.ok(existsSync(SCRIPT) && existsSync(SCRIPT.replace(/py$/, "js")));
+});
+
+test("사용자가 말한 값은 적은 꼴이 달라도 알아보고, 말하지 않은 값만 낸다", { skip: noPython }, () => {
+  const blocks = ["08:00 – 21:00", "8시 30분", "아메리카노 4,000원", "라떼 5천원", "케이크 12,000원", "02-123-4567", "010-9999-0000", "연중무휴", "월요일 휴무", "성수이로 12", "3층", "© 2026", "01 / 04", "100% 만족", "원두를 직접 볶습니다", "[값 확인 필요] 7,000원", "커피 한 잔의 시간"];
+  const said = "아침 8시부터 밤 9시까지, 아메리카노 4000원 라떼 5000원 케이크 1만 2천원. 전화는 02 123 4567, 월요일은 쉬어. 성수이로 12";
+  const code = `import json,runpy,sys
+m=runpy.run_path(sys.argv[1]); d=json.loads(sys.argv[2])
+print(json.dumps(m["unsaid"]([{"text":t,"marked":"확인 필요" in t} for t in d["blocks"]], d["said"])))`;
+  const r = spawnSync(any.bin, ["-c", code, SCRIPT, JSON.stringify({ blocks, said })], { encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+  assert.equal(r.status, 0, r.stderr);
+  const [fixes, claims] = JSON.parse(r.stdout);
+  assert.deepEqual(fixes.map((x) => x.match(/"([^"]*)"/)[1]), ["8시 30분", "010-9999-0000", "연중무휴", "3층", "100%"]);
+  assert.deepEqual(claims, ["원두를 직접 볶습니다"]);
+});

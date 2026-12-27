@@ -148,6 +148,25 @@ test('착수 질문: Codex 는 A1, A2, A3 다음에 A4. 한 번에 3개 이하',
   });
 });
 
+test('첫 답은 1묶음 질문: 맨 앞의 실행 순서와 확인 지점 표가 답 전에는 입력 판별과 시험 빌드만 하게 함', () => {
+  const heads = DOCS['SKILL.md'].match(/^## .*$/gm);
+  assert.strictEqual(heads[0], '## 실행 순서');
+  const order = section(DOCS['SKILL.md'], '## 실행 순서');
+  assert.match(order, /^\d\. \*\*첫 답은 1묶음 질문\(A1~A4\)임\.\*\*[^\n]*입력 판별과 시험 빌드만/m);
+  assert.match(order, /질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아님/);
+  assert.match(rows(DOCS['SKILL.md'], '1묶음 답')[0], /시험 빌드만[^|]*본 빌드[^|]*만들지 않음/);
+  // 물을 수 없는 실행의 장부 꼴은 도구가 받는 것과 같은 글
+  const forms = [...read('build-single.mjs').match(/UNASKED = \/\^\(([^)]*)\)/)[1].split('|')];
+  assert.strictEqual(forms.length, 2);
+  forms.forEach((f) => assert.ok(section(DOCS['ledger.md'], '## 2.').includes('`' + f + ': '), f));
+});
+
+test('최종 보고는 좌석마다의 마지막 판정을 표로 적고 몇 명 가운데 몇 명으로 줄이지 않음', () => {
+  assert.match(step(7), /^ *\| 좌석 \| 마지막 판정[^\n]*\|$/m);
+  assert.match(step(7), /`VERDICT:`[^\n]*그대로/);
+  assert.match(step(7), /"3명 중 2명" 처럼 세어 줄이지 않음/);
+});
+
 test('단위 시험 명령마다 시험 파일 조건과 시험 수 조건이 같은 항목에 있음', () => {
   let n = 0;
   eachLine((line, at) => {
@@ -169,7 +188,7 @@ test('기준 개정은 장부 줄이고 workdir.mjs 가 읽음', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   const out = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
   const last = out.pop();
-  assert.deepStrictEqual([last.items, last.broken], [6, []]);
+  assert.deepStrictEqual([last.items, last.broken], [9, []]);
   const amended = out.find((l) => /기준 개정/.test(l.item));
   ['before', 'after', 'reason', 'at', 'evidence'].forEach((k) => assert.ok(amended[k], k));
 });
@@ -414,6 +433,7 @@ function demoRun(t, values) {
   const all = Object.assign({ '<R>': here, '<작업 폴더>': work, '<사이트>': site, '<이름>': '데모 목업', '<다른 페이지 목록>': 'about.html',
     '<API 접두사>': 'api', '<선택자>': 'main, h1, p', '<브라우저 저장소 키>': 'token' }, values);
   fs.writeFileSync(path.join(work, 'empty.list'), '# 상태 없음\n');
+  fs.writeFileSync(path.join(work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
   const run = (cmd, extra) => {
     assert.doesNotMatch(cmd, /--redact|--forbid/);
     const line = fill(cmd + (extra || ''), all);
@@ -431,7 +451,6 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   if (!needBrowser(t)) return;
   const d = demoRun(t, { '<진입 HTML>': 'index.html' });
   fs.copyFileSync(path.join(here, 'fixtures', 'demo.har'), path.join(d.work, 'rec.har'));
-  fs.writeFileSync(path.join(d.work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl')[0]);
   fs.writeFileSync(path.join(d.work, 'allow.list'), 'api\tGET /api/unrecorded\t데모가 일부러 부르는 녹화 밖 API\n');
   d.run(commandsOf(0)[0]);
   const [har, token] = commandsOf(2);

@@ -678,6 +678,37 @@ test("입력을 못 읽으면 종료 2: 사이트 폴더 없음, 진입 파일 �
   assert.ok(!fs.existsSync(path.join(dir, "out.html")));
 });
 
+test("작업 폴더의 out 에 두는 본 빌드는 장부에 1묶음 답(A1~A4)이 있어야 함. 그 밖의 자리(시험 빌드)는 묻지 않음", (t) => {
+  const dir = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "a.css": BIG_CSS });
+  const out = path.join(dir, "work", "out", "one.html");
+  const report = path.join(dir, "work", "out", "build.json");
+  const ledger = path.join(dir, "work", "ledger.jsonl");
+  const real = () => cli(dir, ["--out", out, "--report", report]);
+  const rows = (list) => { fs.mkdirSync(path.dirname(ledger), { recursive: true }); fs.writeFileSync(ledger, list.map((r) => JSON.stringify(r)).join("\n") + "\n"); };
+  const row = (n, status, evidence) => ({ step: 0, item: "A" + n + " 질문", status, evidence });
+  const four = (status, evidence) => [1, 2, 3, 4].map((n) => row(n, status, evidence));
+  const stops = (missing) => {
+    const r = real();
+    assert.deepStrictEqual([r.status, lastJson(r).exit, fs.existsSync(out), fs.existsSync(report)], [1, 1, false, false], r.stderr);
+    assert.match(r.stderr, new RegExp("1묶음 답이 장부에 없음: " + missing + "\\n[^]*질문을 내고"));
+  };
+  stops("A1, A2, A3, A4"); // 장부가 없음
+  rows([{ step: 0, item: "작업 시작", status: "done", evidence: "2026-01-05 09:00" }, row(1, "done", "답: 모든 동작"), row(3, "done", " ")]);
+  stops("A2, A3, A4");
+  rows(four("provisional", "1묶음 질문을 하지 않고 권장값으로 진행")); // 실제 세션이 이렇게 적고 넘어감
+  stops("A1, A2, A3, A4");
+  rows(four("done", "답: 권장대로").concat(row(2, "redo", "입력이 바뀜"))); // 같은 질문은 마지막 줄만 봄
+  stops("A2");
+  assert.strictEqual(cli(dir, ["--out", path.join(dir, "work", "tmp", "trial.html")]).status, 0);
+  for (const list of [four("done", "답: 권장대로"), four("provisional", "물을 수 없는 실행: codex exec"), four("provisional", "묻지 말라는 요청: \"묻지 말고 끝내\"")]) {
+    rows(list);
+    const r = real();
+    assert.strictEqual(r.status, 0, r.stderr);
+    fs.rmSync(out);
+    fs.rmSync(report);
+  }
+});
+
 test("결과 파일은 같은 폴더 임시 이름에 쓴 뒤 renameSync 로 바꾸고 임시 파일을 남기지 않음", (t) => {
   const dir = mkSite(t, { "index.html": PAGE("<link rel=stylesheet href=a.css>"), "a.css": BIG_CSS });
   const out = path.join(dir, "dist", "one.html");
