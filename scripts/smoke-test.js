@@ -1985,6 +1985,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // a render approved in chat was left out of decisions.json: --record only took the stage of curate-input.json
     ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
+    // the reply named a wood grain no picture showed, and gave the first frame's estimate (79 s) as the render time (40 s)
+    ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 실제 렌더 시간: `render` 가 찍은 "이번 실행에 걸린 시간" 을 옮김/m, /^- 실제 렌더 시간$/m],
+    ['skills/codebase-video/references/review.md', /^2\. `plan\.md` 의 알아볼 특징을 하나씩 그림에서 찾아[^\n]*`time` 이 끝 코드 1 로 멈춤$/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /더한 의존성의 이름, 판, 까닭/]]),

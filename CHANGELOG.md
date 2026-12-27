@@ -423,6 +423,8 @@
 - `front-qa`, `rfp-author`: 계획 검토가 요청에 없는 규칙으로 막아 5회를 다 쓰고 멈추던 것. `all-in-one` 과 같은 막음 기준을 검토자에게 넘긴다. `front-qa` 는 요구에 없으면 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 값만 올리고 게이트 스크립트를 다시 쓰지 않는다.
 - Codex `ralph`: 고친 것 없이 게이트를 다시 돌리거나 검토를 받을 때마다 반복을 하나씩 써서, 끝난 일이 반복 한도로 멈추던 것. 이제 고칠 것이 없으면 `next` 가 반복을 늘리지 않고, `next`, `check`, `verdict`, `done` 이 지금 할 일을 명령까지 알려 준다. 승인을 받으면 `done` 을 먼저, 커밋은 그 뒤에 하라고 알린다. `front-qa` 도 `TEST_FLOOR` 를 검토 전에 올리고 커밋은 승인 뒤에 한다. 게이트와 승인 기준은 그대로다.
 - `motion-graphic-make`: 대화로 승인한 렌더가 `decisions.json` 에 남지 않던 것. 기록 명령이 검토 입력 파일의 단계에만 적을 수 있었다. 이제 `curate.mjs --record <dir> --stage render --file <파일> --verdict approve` 가 입력 파일 없이 그 파일의 sha256 과 함께 적고, `--approved` 가 그 파일의 승인이 있고 그 뒤로 바뀌지 않았는지 본다. 정리는 이 확인 뒤에 한다. 같은 `curate.mjs` 를 쓰는 `3d-intro-build` 에도 두 명령이 생긴다.
+- `codebase-video`: 첫 장 뒤에 나온 "남은 시간" 을 실제 렌더 시간으로 보고하던 것(실제 약 40초를 80초로). 이제 `render` 가 끝에 이번 실행에 걸린 시간을 찍고, 보고는 그 줄을 옮긴다.
+- `codebase-video`: `plan.md` 에 적은 나뭇결이 그림에 없는데 있다고 답하던 것. 이제 `still` 이 찾을 특징을 하나씩 알리고, 특징마다 "있음: 보이는 자리" 를 적기 전에는 `time` 이 끝 코드 1 로 멈춘다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

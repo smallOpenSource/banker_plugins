@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { PAD } from './media.mjs';
 import { claim, frameDir, frameName, openProject, wholeFrames } from './project.mjs';
-import { HERE, cbv, fakePrograms, makeProject, needs, png, readLog, realFfmpeg, tempDir } from './test-kit.test.mjs';
+import { HERE, PLAN, cbv, fakePrograms, makeProject, needs, png, readLog, realFfmpeg, tempDir } from './test-kit.test.mjs';
 
 const real = needs('ffmpeg');
 const plain = (sec, more = '') => `SECONDS = ${sec}\n${more}\n`;
@@ -551,6 +551,45 @@ test('time: 장면마다 세 장만 그려 어림하고, 그 장을 render 가 �
   cbv(['render', '--dir', dir], { env });
   assert.deepEqual(readLog(env)[0].frames, [1, 2, 3, 5, 7]);
   assert.equal(cbv(['time', '--dir', dir], { env }).last.seconds, 0);
+});
+
+// 2026-12-27 세션: plan.md 에 적은 나뭇결과 다리가 그림에 없는데 "나무 결이 있는 갈색 책상" 이라고 답함
+test('time: plan.md 의 특징을 시안에서 찾았다고 적기 전에는 그리지 않고 1. still 이 찾을 특징을 하나씩 알림', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  const plan = path.join(dir, 'plan.md');
+  const time = () => cbv(['time', '--dir', dir], { env });
+  for (const [from, to] of [['있음: 아래쪽', '없음'], ['있음: 아래쪽', ''], ['있음: 아래쪽', '있음'], ['있음: 아래쪽', '있음:']]) {
+    fs.writeFileSync(plan, PLAN.replace(from, to));
+    const r = time();
+    assert.deepEqual([r.code, r.last.unseen], [1, ['갈색 책상']], to);
+  }
+  const still = cbv(['still', '--dir', dir, '--shot', '1'], { env });
+  assert.match(still.out, /특징을 하나씩 찾아[^\n]*\n- 갈색 책상 {2}\(지금 적힌 것: 있음:\)\n- 주황 공 /);
+  for (const text of [PLAN.replace(/\| 파란.*\n/, ''), '- 알아볼 특징: 갈색 책상, 주황 공, 파란 상자\n', fs.readFileSync(path.join(HERE, 'starter', 'plan.md'), 'utf8')]) {
+    fs.writeFileSync(plan, text);
+    assert.match(time().err, /특징이 3개 이상/);
+  }
+  fs.rmSync(plan);
+  assert.match(time().err, /특징이 3개 이상/);
+  assert.ok(!fs.existsSync(path.join(dir, 'out', 'frames')), '그린 장이 없음');
+  fs.writeFileSync(plan, '# 장면표\r\n\r\n' + PLAN.replace(/\n/g, '\r\n') + '\r\n| 장면 | 초 |\r\n|---|---|\r\n| 01-a | 1 |\r\n');
+  assert.equal(time().code, 0, '줄 끝이 CRLF 이고 뒤에 다른 표가 있어도 됨');
+});
+
+// 2026-12-27 세션: 첫 장 뒤의 "남은 시간 약 79초" 를 실제 렌더 시간으로 보고함. 실제는 약 40초
+test('render: 끝에 이번 실행에 걸린 시간을 찍음. 상한에 멈춘 실행도', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [{ ...fakePrograms(root), FAKE_MS: '800' }, two(root)];
+  for (const [args, code] of [[['--limit', '3'], 4], [[], 0]]) {
+    const began = Date.now();
+    const r = cbv(['render', '--dir', dir, ...args], { env });
+    const whole = (Date.now() - began) / 1000;
+    assert.equal(r.code, code);
+    assert.ok(r.last.seconds >= 1 && r.last.seconds <= Math.ceil(whole), `${r.last.seconds} / ${whole}`);
+    const [, min, sec] = r.out.match(/^이번 실행에 걸린 시간 (?:(\d+)분 )?(\d+)초$/m);
+    assert.equal(Number(min || 0) * 60 + Number(sec), r.last.seconds);
+  }
 });
 
 test('bake: 그릴 장이 남으면 4', (t) => {
