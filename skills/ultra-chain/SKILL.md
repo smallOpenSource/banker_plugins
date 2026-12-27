@@ -108,7 +108,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 박스 시험(`boxes.mjs run`) | ssh, scp 네트워크와 지금 트리 커밋을 만드는 `.git` 쓰기(index 사본으로 `add -u`, `write-tree`, `commit-tree`) |
 | `npm ci` 같은 의존성 설치, 웹 조사, 외부 좌석 | 네트워크 |
 | 미리보기 서버, Chromium | 포트와 브라우저 실행 |
-| ralph-qa 좌석 폴더(`seat-run.mjs init`), 게이트 기록 폴더 `<g>`(`gate-evidence.mjs` 의 init, run, cleanup) | 작업 폴더 밖 쓰기 |
+| ralph-qa 좌석 폴더(`seat-run.mjs` 의 init, prepare, verdicts, report, cleanup), 게이트 기록 폴더 `<g>`(`gate-evidence.mjs` 의 init, run, cleanup) | 작업 폴더 밖 쓰기 |
 
 - 모든 박스가 같은 권한 오류로 실패하면 접속 실패로 판정하지 않는다. 승인을 받아 다시 돌린 뒤 판정한다.
 - 스테이징을 못 하면 새 시험 파일은 박스로 가지 않는다. 그 시험은 박스에서 미검증으로 적는다.
@@ -292,16 +292,16 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.
 4. ralph-qa 를 `--lens=plan --agents=<agents> --max=<max>` 로 부른다. 외부 좌석 플래그(`--codex`, `--gemini`, `--opencode`)는 사용자가 준 것만 넘긴다.
-   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다. ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
+   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다(`prepare` 와 `report` 의 `--no-gates '계획 검토'`). ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
    - 검증 대상: `03-plan.md`(구현 전이라 `<base>` 대비 diff 가 없으니 원문으로 붙인다). 수용 기준: `02-spec.md` 의 AC 와 deliberate 필수 항목(사전 부검, 확장 시험 계획), 그리고 `01-masters.md` 의 `M-n` 이 모두 `## 전문가 작업 방식 적용` 절에 판정과 함께 있는지(조정과 제외에 이유가 있는지).
-   - 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
-   - 출처-독립 검토자에게 줄 "사용자 원 요청" 은 `task.md` 와 `02-spec.md` 의 사용자 답변 원문이다.
+   - 모든 회차의 `prepare` 에 `--adversarial` 을 준다. 실행기가 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
+   - 출처-독립 검토자에게 줄 "사용자 원 요청" 은 `task.md` 와 `02-spec.md` 의 사용자 답변 원문이다. `short.md` 의 `사용자 요청:` 아래에 적는다.
    - ralph-qa 가 외부 모델을 물으면 여기서 한 번만 고르게 하고, 고른 모델을 기록한다. 6단계에는 `--gemini=<그 모델>` 처럼 값을 박아 넘긴다.
    - 회차마다 `note` 로 기록한다: `round`, `verdict.by`(`ralph-qa`), `verdict.result`, `verdict.seats`, `verdict.blockers`, `verdict.note`(종결어와 판정 줄).
    - 좌석 구성이 틀려 다시 짠 회차도 버리지 않는다. 받은 판정대로(`ITERATE`, 판정이 없으면 `INCONCLUSIVE`) 한 회차로 기록하고 반복 수에 넣는다. 다시 짠 까닭과 앞 좌석의 판정, 지적은 `verdict.note` 와 최종 보고에 적는다. 6단계도 같다.
    - `ITERATE` 면 지적대로 `03-plan.md` 를 고치고 같은 실행에서 다시 판정받는다. 고친 계획이 ralplan 의 합의와 크게 달라졌으면 그 사실을 기록한다.
    - 검토가 명세 공백을 드러내면(명세에 없어 새로 정해야 하는 동작) 사용자에게 묻는다(`--auto` 는 보수적 가정으로 정하고 `checklist` 에 넣는다). 답을 `02-spec.md` 에 새 항목과 새 수용 기준 번호로 덧붙이고, `interview` 에 `note` 로 기록한다. `summary` 는 그 단계의 요약으로 보이므로 "명세 개정: 항목 <번호>, <AC 번호>. 처음 요약: <끝 기록의 summary>" 처럼 처음 요약을 이어 적는다. 이후 단계는 개정된 명세로 판정한다.
-   - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다.
+   - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다. 첫 부분은 `report` 가 쓴 `<v>/report.md` 를 복사한다. ralph-qa 의 `cleanup --dir '<v>'` 앞에 한다.
 5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 보이고 둘 중 하나를 고르게 한다: 계획을 고쳐 새로 판정받기(ralplan 이 합의하지 못했으면 ralplan 부터, 아니면 새 ralph-qa), 멈춤. `APPROVE` 없이 다음 단계로 가는 선택지는 없다(`--auto` 는 `stopped` 로 기록하고 보고).
 
 - Codex 의 OMX `ralplan` 은 Critic 이 Architect 의 검토를 받는다. Architect 역할의 모델이 세션 모델과 다를 수 있다. 그 사실을 `note` 에 적는다.
@@ -383,7 +383,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
 5. critic 좌석 루프(두 런타임 공통). ralph 의 critic 은 1명 고정이고 ralph 가 끝나면 다시 판정할 수 없어서, ralph 가 끝난 뒤 이 스킬의 좌석 `<agents>` 개로 다시 판정한다.
    - 좌석 `critic#1`..`critic#<agents>` 를 런타임 대응 표의 5 critic 좌석 에이전트로 띄운다. Claude Code 는 `Agent` 의 `Plan` 유형을 `model` 없이(읽기 전용 도구, 세션 모델) 쓴다. Codex 는 `spawn_agent` 이고, 역할 `critic` 의 고정 모델이 세션 모델과 같으면 그 역할을 쓰고, 아니면 런타임 대응 절의 역할 규칙을 따른다. 지시 앞머리에 파일 쓰기 금지를 적는다.
    - Agent 도구나 `Plan` 유형을 띄울 수 없으면(Codex 는 하위 에이전트 기능이 꺼짐) 한 맥락이 좌석을 연기하지 않는다. 그 회차를 `INCONCLUSIVE` 로 기록하고 멈춘다(ralph-qa 의 "띄울 수 없으면 흉내 내지 않는다" 와 같은 규칙).
-   - 입력: 새 파일을 포함한 diff, `03-plan.md`, 수용 기준, 시험 출력 원문. diff 는 ralph-qa 의 외부 좌석 전송 2단계(임시 인덱스 사본)로, `<base>` 를 기준으로 만든다.
+   - 입력: 새 파일을 포함한 diff, `03-plan.md`, 수용 기준, 시험 출력 원문. diff 는 ralph-qa 의 외부 좌석 전송 4단계(`prepare` 의 `raw.md`)로, `<base>` 를 기준으로 만든다.
    - 출력 꼴을 고정한다: 단독 줄 `VERDICT: APPROVE` 나 `VERDICT: ITERATE`, 그 아래 번호 붙은 고칠 목록. 꼴이 어긋나면 그 좌석은 `ERROR` 다.
    - 회차마다 `build` 에 `note` 하나를 남긴다: `round`, `verdict.by: "critic"`, `verdict.seats` 는 좌석 `<agents>` 개, `verdict.blockers` 는 `critic#<i>: <내용>`. 합치기는 전원 승인이다. 모든 좌석이 `APPROVE` 면 `APPROVE`, 하나라도 `ITERATE` 면 `ITERATE` 다. 기록 스크립트가 좌석 수, id, 전원 승인을 검사하고 어긋나면 종료 2 로 거부한다.
    - `ITERATE` 면 고친 뒤 같은 좌석 id 로 다시 띄운다. 2회차부터는 그 좌석이 낸 앞 회차 목록을 주고 항목마다 해소 여부를 판정하게 한다. 끈끈한 반대는 그 좌석의 재판정으로만 풀린다.
@@ -425,13 +425,13 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
    - `--boxes=none` 이면 이 3을 건너뛴다.
 4. ralph-qa 를 `--lens=both --gates=<계획의 로컬 게이트> --agents=<agents> --max=<max>` 로 부른다. 외부 좌석은 3단계에서 고른 모델을 값으로 넘긴다.
    - 입력: 요청 원문, `02-spec.md` 의 수용 기준과 사용자 답변 원문, `03-plan.md`, 승인된 목업과 기대 출력, 3의 박스 JSON 과 실패한 박스의 로그 발췌, `05-baseline.md`. diff 의 기준은 `<base>` 다
-   - 저자가 쓴 글(`02-spec.md` 의 가정과 수용 기준, `03-plan.md`, `05-baseline.md`)은 ralph-qa 의 `spec.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다. 넣으면 `raw.md` 에 실려 출처-독립 좌석이 읽는다. 이 글은 나머지 내부 좌석의 지시에만 경로로 주고, 외부 좌석에는 판정에 필요한 항목을 `short.md` 의 `수용 기준:` 에 적어 준다
-   - 출처-독립 좌석에는 요청 원문과 `02-spec.md` 의 사용자 답변을 문장 그대로 옮겨 주고, 그 파일의 경로는 주지 않는다. 저장소의 기준 파일과 실행기의 게이트 출력은 그대로 준다
-   - `raw.md` 에 저자가 쓴 글이 들어간 회차는 독립성 축의 프레이밍을 `✅` 로 적지 않는다. 그 까닭을 회차 보고, `verdict.note`, 최종 보고에 적는다
-   - 게이트 증거: 게이트 기록 폴더 `<g>`(반복 0 기준선과 반복 `<k>` 의 `observed` 기록), 게이트마다 명령과 시간 제한, 반복 번호는 회차 `<k>` 라는 말. `<g>` 는 게이트 기록 전용이라 ralph-qa 가 지우지 않는다(9단계에서 지움). 외부 좌석 페이로드는 ralph-qa 가 따로 만든 폴더로 보낸다
+   - 저자가 쓴 글(`02-spec.md` 의 가정과 수용 기준, `03-plan.md`, `05-baseline.md`)은 ralph-qa 의 `spec.md` 에 `file`, `review`, `gate` 줄로 넣지 않는다. 넣으면 `raw.md` 에 실려 출처-독립 좌석이 읽는다. 이 글의 경로는 `prepare` 의 `--author-file '<경로>'` 로만 주고, 판정에 필요한 항목은 `short.md` 의 `수용 기준:` 에 적는다
+   - 출처-독립 좌석에는 요청 원문과 `02-spec.md` 의 사용자 답변을 문장 그대로 `short.md` 의 `사용자 요청:` 아래에 옮겨 주고, 그 파일의 경로는 주지 않는다. 저장소의 기준 파일과 실행기의 게이트 출력은 그대로 준다
+   - `raw.md` 에 저자가 쓴 글이 들어간 회차는 독립성 축의 프레이밍을 `✅` 로 적지 않는다(`report` 에 `--framing-broken '<까닭>'`). 그 까닭을 회차 보고, `verdict.note`, 최종 보고에 적는다
+   - 게이트 증거: 게이트 기록 폴더 `<g>`(반복 0 기준선과 반복 `<k>` 의 `observed` 기록), 게이트마다 명령과 시간 제한, 반복 번호는 회차 `<k>` 라는 말. `<k>` 는 게이트 기록의 번호다. `verdicts --iter` 는 그 ralph-qa 실행에서 1부터 센다. `report` 에는 `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'` 을 준다. `<g>` 는 게이트 기록 전용이라 ralph-qa 가 지우지 않는다(9단계에서 지움). 외부 좌석 페이로드는 ralph-qa 가 따로 만든 폴더로 보낸다
    - 박스 JSON 은 기존대로 입력이다(박스 실행기가 만든 기록). 게이트 연언항에는 넣지 않는다
-   - 3단계와 같이 모든 좌석의 지시에 적대적 검토 문장을 넣는다
-   - 회차마다 `note` 로 기록하고, 끝나면 보고 전문을 `<run>/qa/ralph-qa-r<k>.md` 로 저장한다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
+   - 3단계와 같이 `prepare` 에 `--adversarial` 을 준다
+   - 회차마다 `note` 로 기록하고, 끝나면 보고 전문을 3단계와 같이 `<v>/report.md` 를 지우기 전에 복사해 `<run>/qa/ralph-qa-r<k>.md` 로 저장한다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
    - `ITERATE` 면 고친 뒤 1부터 3까지 다시 하고(새 `<k>`), 같은 실행에서 다시 판정받는다. 끈끈한 반대는 그 검토자의 재판정으로만 풀린다.
 5. 게이트: ralph-qa 판정이 `APPROVE`. `INCONCLUSIVE` 나 한도 소진이면 멈추고 보고한다. 계획의 대상 OS 가운데 확인하지 못한 OS 는 `checklist` 에 하나씩 넣는다.
 
