@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // lfm 의 결과 파일을 검사하고, "관점별 자료" 표를 아래 표들에서 계산해 채운 뒤, 보낼 답을 낸다. 의존성 없음, Node 16.7 이상.
 //
-//   node lfm-report.mjs new                      --out 이 없을 때 결과를 쓸 임시 파일의 경로를 냄
+//   node lfm-report.mjs new                      임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠
 //   node lfm-report.mjs check <결과 파일>          표를 채우고 검사함. 통과하면 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //   node lfm-report.mjs check <결과 파일> --full   답으로 결과 전체를 냄(--out 이 없을 때)
+//   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림
 //
-// 고치는 자리는 "관점별 자료" 절뿐이다. 종료 코드: 0 답을 냄, 1 고칠 것이 있어 답을 내지 않음, 2 인자나 파일이 잘못됨.
+// 결과 파일에서 고치는 자리는 "관점별 자료" 절뿐이다. 작업 폴더의 파일은 지우지 않는다.
+// 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +23,9 @@ const EVIDENCE = {
   '흔한 실패와 대응': { cells: ['실패', '대응', '그룹'], view: '실패와 대응' },
 };
 const SECTIONS = ['고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new | check <결과 파일> [--full]';
+const USAGE = '쓰기: node lfm-report.mjs new | check <결과 파일> [--full] | clean <임시 폴더> [결과 파일]';
+const PREFIX = 'banker-lfm-';
+const START = '.start.json'; // new 가 적는 { cwd, names }. clean 은 이것이 있는 폴더만 지운다
 
 const plain = (s) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
 const blank = (s) => !s || /^(?:[-–—]|없음|자료 없음|해당 없음|찾지 못함|미확인)$/.test(plain(s));
@@ -121,7 +125,7 @@ function planProblems(rows, text) {
 
 function limitProblems(body, groups) {
   const out = [];
-  if (!/^- *웹 검색: *(?:됨|(?:일부 )?못 함[ ,:(-]+[^\s,:(-])/m.test(body)) out.push('한계: "- 웹 검색: 됨", 또는 "일부 못 함" 이나 "못 함" 뒤에 도구가 낸 오류를 적은 줄이 없음');
+  if (!/^- *웹 검색: *(?:됨|(?:일부 )?못 함[ .,:(-]+[^\s.,:(-])/m.test(body)) out.push('한계: "- 웹 검색: 됨", 또는 "일부 못 함" 이나 "못 함" 뒤에 도구가 낸 오류를 적은 줄이 없음');
   if (groups.length < 3 && !/^\s*- *그룹 \d+곳뿐\(.+\)/.test(body)) out.push('한계: 그룹이 3곳이 안 되는데 첫 줄에 "그룹 <n>곳뿐(열어 본 곳: ...)" 이 없음');
   return out;
 }
@@ -196,15 +200,53 @@ function check(file, full) {
   return 0;
 }
 
+// ---------- 임시 폴더 ----------
+
+const shown = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.'));
+
+function start() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
+  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()) }));
+  console.log(dir);
+  return 0;
+}
+
+// 링크는 따라가지 않고 링크만 지운다. rmSync 는 Windows 의 Node 24.13.0 이 한글 경로에서 죽어 쓰지 않는다.
+function removeTree(dir) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) removeTree(p);
+    else fs.unlinkSync(p);
+  }
+  fs.rmdirSync(dir);
+}
+
+function clean(dir, result) {
+  if (!fs.existsSync(dir)) {
+    console.log(`이미 없음: ${dir}`);
+    return 0;
+  }
+  const mark = path.join(dir, START);
+  if (!path.basename(path.resolve(dir)).startsWith(PREFIX) || fs.lstatSync(dir).isSymbolicLink() || !fs.existsSync(mark)) throw new Error(`new 가 만든 폴더가 아니라 지우지 않음: ${dir}`);
+  const { cwd, names } = JSON.parse(fs.readFileSync(mark, 'utf8'));
+  // 결과 파일은 알리지 않는다. 링크를 거친 경로로 받아도 알아보게 이름으로도 본다
+  const own = result ? [path.relative(cwd, real(result)).split(path.sep)[0], path.basename(result)] : [];
+  const added = fs.existsSync(cwd) ? shown(cwd).filter((n) => !names.includes(n) && !own.includes(n)) : [];
+  let left = '';
+  try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함. 답 끝에 이 경로를 적음: ${dir} (${e.message})`; }
+  if (added.length) console.log(`작업 폴더에 새로 생긴 것 ${added.length}개. 이번 조사에서 받거나 만든 파일만 지우고, 아니면 그대로 둠(${cwd})\n${added.map((n) => `- ${n}`).join('\n')}`);
+  console.log(left || `임시 폴더를 지움: ${dir}`);
+  return left || added.length ? 1 : 0;
+}
+
 function main(argv) {
   const [command, ...rest] = argv;
   const files = rest.filter((a) => a !== '--full');
+  const flags = files.some((a) => a.startsWith('--'));
   try {
-    if (command === 'new' && !rest.length) {
-      console.log(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-lfm-')), 'lfm.md'));
-      return 0;
-    }
-    if (command === 'check' && files.length === 1 && !files[0].startsWith('--')) return check(files[0], rest.includes('--full'));
+    if (command === 'new' && !rest.length) return start();
+    if (command === 'check' && files.length === 1 && !flags) return check(files[0], rest.includes('--full'));
+    if (command === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
     console.error(USAGE);
   } catch (e) {
     console.error(`lfm-report: ${e.message}`);

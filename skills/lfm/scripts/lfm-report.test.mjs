@@ -1,7 +1,7 @@
 // lfm-report.mjs: "관점별 자료" 표를 아래 표에서 계산하고, 어긋난 줄이 있으면 답을 내지 않음
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -10,7 +10,8 @@ import { fill, review } from "./lfm-report.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
-const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+const run = (...args) => runIn(undefined, ...args);
 
 // 관점 표는 일부러 틀림: GitHub 의 품질 기준은 아래 표에 줄이 없음
 const GOOD = `# 전문가 작업 방식: DB 이관
@@ -126,10 +127,11 @@ test("어긋난 줄마다 까닭을 찍음", () => {
   ];
   assert.deepEqual(review(GOOD).problems, []);
   for (const [a, b, want] of cases) assert.match(problems(a, b), want);
-  assert.equal(problems("- 웹 검색: 됨", "- 웹 검색: 일부 못 함, HTTP 429"), "");
+  for (const s of ["일부 못 함, HTTP 429", "일부 못 함. 검색 쪽이 JavaScript 를 요구함"]) assert.equal(problems("- 웹 검색: 됨", `- 웹 검색: ${s}`), "");
+  assert.match(problems("- 웹 검색: 됨", "- 웹 검색: 못 함."), /도구가 낸 오류를 적은 줄이 없음/);
 });
 
-test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되면 2, new 는 쓸 수 있는 경로", () => inDir((file) => {
+test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되면 2", () => inDir((file) => {
   writeFileSync(file, swap("| 조정 | 세 단계", "| 보류 | 세 단계"));
   const r = run("check", file);
   assert.equal(r.status, 1);
@@ -137,9 +139,40 @@ test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되
   assert.ok(!r.stdout.includes("전문가 작업 방식:"));
   assert.equal(run("check", file + ".none").status, 2);
   assert.equal(run("check").status, 2);
-  const made = run("new").stdout.trim();
-  assert.ok(existsSync(dirname(made)) && !existsSync(made));
-  rmSync(dirname(made), { recursive: true });
+  assert.equal(run("clean").status, 2);
+}));
+
+test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것은 지우지 않고 알림", () => inDir((file) => {
+  const work = dirname(file);
+  const sub = join(work, "작업");
+  mkdirSync(sub);
+  writeFileSync(join(sub, "README.md"), "x");
+  const made = runIn(sub, "new").stdout.trim();
+  mkdirSync(join(made, "pdf"));
+  writeFileSync(join(made, "pdf", "쪽.html"), "x");
+  writeFileSync(join(sub, "lfm.md"), "x");
+  const r = runIn(sub, "clean", made, "lfm.md");
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!existsSync(made));
+  assert.equal(runIn(sub, "clean", made, "lfm.md").status, 0, "두 번 돌려도 됨");
+
+  const again = runIn(sub, "new").stdout.trim();
+  writeFileSync(join(sub, "lfm-src-0.txt"), "x");
+  mkdirSync(join(sub, "out"));
+  writeFileSync(join(sub, "out", "m.md"), "x");
+  const s = runIn(sub, "clean", again, join("out", "m.md"));
+  assert.equal(s.status, 1);
+  assert.ok(!s.stdout.includes("- out"));
+  assert.match(s.stdout, /새로 생긴 것 1개[^]*\n- lfm-src-0\.txt\n/);
+  assert.ok(!existsSync(again));
+  assert.deepEqual(readdirSync(sub).sort(), ["README.md", "lfm-src-0.txt", "lfm.md", "out"]);
+
+  const other = join(work, "banker-lfm-mine");
+  mkdirSync(other);
+  for (const dir of [sub, other]) {
+    assert.equal(run("clean", dir).status, 2);
+    assert.ok(existsSync(dir));
+  }
 }));
 
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {
