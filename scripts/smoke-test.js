@@ -1906,6 +1906,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /그 좌석에 판정 줄을 한 번 다시 묻고, 그래도 없으면 `ERROR` 다/],
     // three seats and the author approved a change without opening the README that held the repo's rules
     ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면\(`missingRuleFiles` 가 비어 있지 않음\) 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일\([^\n]*`README`[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
+    // every phase done and approved, yet STOPPED: the session had no list tool, and the skills named the tools alone; the same gap for a question that waits
+    ['skills/ultra-init/SKILL.md', /none of these tools, write the same five rows in a progress message[^\n]*no reason to stop[^\n]*the evidence is the files and command output/],
+    ['skills/ultra-chain/SKILL.md', /이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글[^\n]*멈출 까닭도[^\n]*증거는 줄에 적힌 파일과 명령 출력이다/],
+    ['skills/all-in-one/SKILL.md', /`request_user_input`; with no such tool, numbered choices in plain text, then\s+wait for the answer/],
+    ['skills/build-testbox/SKILL.md', /\| `setup` 확인 \|[^\n]*없으면 번호 붙인 평문 선택지/],
+    ['skills/progress-mon/SKILL.md', /질문 도구가 없으면 번호 붙인 평문 선택지로 묻고 답을 기다린다/, /request_user_input 으로 묻는다\(/],
     // the report said APPROVE for a plan seat that had answered ITERATE; the source-independent seat got the author's own `시험 근거:` line
     ['skills/ralph-qa/SKILL.md', /바로 `verdicts` 로 그 반복의 판정을 적는다[^]*^5\. [^\n]*`seatLines` 와 `countLine` 을 그대로 붙이고[^]*\*\*판정 기록\.\*\* 답을 받은 직후[^]*^## 보고 계약$[^]*`countLine` 그대로다/m],
     ['skills/ralph-qa/SKILL.md', /`backbone-si#3`[^\n]*`<d>\/si-seat\.md` 의 글 그대로[^]*저자가 `short\.md` 에 쓴 `시험 근거:` 줄은 이 좌석에 주지 않는다/, /시험 근거 문장은 글자 그대로 넣음/],

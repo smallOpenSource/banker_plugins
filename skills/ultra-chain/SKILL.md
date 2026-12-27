@@ -14,7 +14,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 비용은 사용자가 이 명령을 고르며 이미 받아들였다. "작은 작업이라 합의와 검토가 더 비싸다" 는 건너뛸 까닭이 아니다. 계획을 직접 쓰거나, `ralph` 없이 구현하거나, 검토자 한 명으로 대신해도 그 단계를 건너뛴 것이다.
 
 1. 첫 동작은 0단계 1이다. `git rev-parse --is-inside-work-tree` 와 `git rev-parse --show-prefix` 를 돌린다. 인자에 `--run` 이 있으면 "이어 하기" 절부터 한다.
-2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다. 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다.
+2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다. 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다. 이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글(마지막 글이 아닌 중간 메시지)에 적고 그대로 진행한다. 멈출 까닭도, 건너뛴 단계도, 보고할 결함도 아니다. 목록은 순서를 지키려는 것이고, 증거는 줄에 적힌 파일과 명령 출력이다.
 3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다.
 4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다.
 5. `skipped` 로 받아 준 단계를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
