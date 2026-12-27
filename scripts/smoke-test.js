@@ -1845,8 +1845,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // research gate does not pass on zero claims.
   const drSkill = fs.readFileSync(path.join(root, 'skills', 'deep-research', 'SKILL.md'), 'utf8');
   const ucSkill = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'SKILL.md'), 'utf8');
-  ok(/검색과 fetch 가 모두 실패하면\(네트워크 없음\) 보고서를 만들지 않고 "웹 조사 불가: <오류>" 로 끝낸다/.test(drSkill)
-     && /`skipped` 와 이유 "네트워크 없음"/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
+  // An HTTP answer (404, a bot check) is that address failing, not the network: lfm ended a session after one of each.
+  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 4).join('\n') || '';
+  const lfmGate = webGate(fs.readFileSync(path.join(root, 'skills', 'lfm', 'SKILL.md'), 'utf8'));
+  ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate) && webGate(drSkill) === lfmGate,
+     'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
+  ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
+     && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
      && /수단이 있어도 호출이 모두 실패하면\(네트워크 없음\) 같다/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
   // README and PRIVACY tell an offline user what really happens: which skills need the network and how each one ends
