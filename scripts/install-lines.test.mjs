@@ -231,11 +231,13 @@ test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은
   for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
 });
 
-test("motion-graphic-make 는 정지 화면을 뽑아 검증 주체에게 넘기고, 보지 못한 APPROVE 를 받지 않음", () => {
+test("motion-graphic-make 는 정지 화면과 계획을 검증 주체에게 넘기고, 화면, 실제 길이, 계획 일치가 없는 APPROVE 를 받지 않음", () => {
   const flow = section("skills/motion-graphic-make/SKILL.md", "## 흐름");
   const verify = flow.slice(flow.indexOf("6. **독립 검증**"), flow.indexOf("7. **정리**"));
   assert.match(verify, /^\s*ffmpeg -v error -ss <초> -i "<렌더 파일>" -frames:v 1 /m);
-  assert.match(verify, /정지 화면을 직접 봤다고 해야 완료로 간다/);
+  assert.match(verify, /`<APPROVE\|REJECT> - 정지 화면 <n>장 직접 봄, 실제 길이 <초>초\(계획 <초>초\), 계획과 <일치\|다른 점>`/);
+  assert.match(verify, /직접 봤다는 말과 실제 길이와 계획 일치가 모두 적혀야 완료로 간다/);
+  assert.match(flow, /^1\. \*\*계획\*\*[^]*?글꼴 이름\)을 사용자에게 보여 주고/m);
 });
 
 test("audit-mock 의 ruff 규칙에 비밀번호 규칙(S)이 없고, 자격증명 판정을 보고서에 적지 않음", () => {
@@ -253,7 +255,7 @@ test("refresh-git-ignore 는 무시된 경로의 목록을 규칙의 목록으�
 test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 단정하고, 못 한 검수를 알림", () => {
   const text = read("skills/rfp-author/SKILL.md");
   const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));
-  for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/]) assert.match(review, word);
+  for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/, /변환 전에 반드시 한다/, /도구가 없거나 부름이 실패한 때만 건너뛴다/]) assert.match(review, word);
   assert.match(section("skills/rfp-author/references/vendor-rfp-structure.md", "## 3."), /없는 수치는 그 칸에 `〈OPEN: 발주자 확인〉`/);
   assert.match(read("skills/rfp-author/templates/rfp-skeleton.md"), /\*\*전부를 발주자에게 양도한다\*\*/);
 });

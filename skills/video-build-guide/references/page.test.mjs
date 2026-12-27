@@ -27,7 +27,9 @@ const WAV = Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVEfmt '), Buffer.alloc(400
 function made(t) {
   const dir = path.join(temp(t), '새 영상');
   assert.equal(run('init', '--dir', dir).code, 0);
-  assert.equal(run('page', '--dir', dir).code, 0);
+  const r = run('page', '--dir', dir);
+  assert.equal(r.code, 0);
+  assert.match(r.next, /첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 사용자에게 말함/);
   return dir;
 }
 const editKit = (dir, fn) => { const f = path.join(dir, 'kit.json'); const kit = JSON.parse(fs.readFileSync(f, 'utf8')); fn(kit); fs.writeFileSync(f, JSON.stringify(kit)); };

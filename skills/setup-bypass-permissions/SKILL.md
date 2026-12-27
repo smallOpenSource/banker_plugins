@@ -121,9 +121,9 @@ Codex 에서는 설치된 `banker-setup-bypass-permissions` 폴더다(플러그�
    - 적용 결과 한 줄과 설정 파일 경로. 모든 결과 끝에 스크립트는 `설정 파일: <경로>`, 폴백은 `settings file: <경로>` 를 적는다.
    - 그 경로가 `$CLAUDE_CONFIG_DIR` 이나 `~/.claude` 아래가 아니면, 엉뚱한 파일을 바꿨을 수 있다고 경고하고 멈춘다.
    - 대상 `codex` 면 그 경로가 `$CODEX_HOME` 이나 `~/.codex` 아래인지 본다. 아니면 엉뚱한 파일을 바꿨을 수 있다고 경고하고 멈춘다. 다음 Codex 세션부터 적용되고, 시작할 때 찍히는 `approval:`, `sandbox:` 줄이나 `/status` 로 확인하라고 알린다.
-   - 대상 `codex` 의 켜기 전 원본 `config.toml.bypass-permissions.bak` 은 이 계정만 읽게 만든다. MCP 서버의 `env` 토큰 같은 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 된다고 알린다.
+   - 대상 `codex` 의 켜기 전 원본 `config.toml.bypass-permissions.bak` 은 이 계정만 읽게 만들고, `off` 뒤에도 남는다. MCP 서버의 `env` 토큰 같은 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 된다고 `on` 과 `off` 의 보고에 모두 적는다.
    - 다음 세션부터 적용된다. 새 세션에서 `/status` 로 실제 권한 모드를 확인하라고 알린다.
-   - 켜기 전 원본 `settings.json.bypass-permissions.bak` 은 `off` 뒤에도 남는다. 설정의 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 된다고 알린다.
+   - 켜기 전 원본 `settings.json.bypass-permissions.bak` 은 `off` 뒤에도 남는다. 설정의 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 된다고 `on` 과 `off` 의 보고에 모두 적는다.
    - 첫 시작 때 Claude Code 가 이 모드를 확인하는 창을 띄울 수 있다. 받아들이면 Claude Code 가 `skipDangerousModePermissionPrompt` 를 설정에 쓴다. 스크립트의 `off` 는 켜기 전에 없던 이 키도 지운다.
    - VS Code 확장은 확장 설정의 "Allow dangerously skip permissions" 를 켜야 이 모드로 시작한다. 꺼져 있으면 Manual 로 시작한다.
    - 되돌리기: `/banker:setup-bypass-permissions off`. `off` 로 키를 지우면 Claude Code 의 기본 시작 모드(2.1.283 이상은 auto)로 돌아간다.
