@@ -72,12 +72,14 @@ const approveWord = (t, reasons) => {
   return `APPROVE(모델축 미커버 — ${reasons.some((r) => BY_ENVIRONMENT.includes(r)) ? "환경" : "저자 요청"})`;
 };
 
-// { end, why, next }: the end word by the 정족수 block. `gateOk` is null without --gates.
-export function endOf(t, { max, gateOk = null, reasons = ["no-flag"], again = null }) {
+// { end, why, next }: the end word by the 정족수 block. `gateOk` is null without --gates; `rerun` is rerunOf().
+export function endOf(t, { max, gateOk = null, rerun = null, reasons = ["no-flag"], again = null }) {
   const stops = stopsOf(t, { max, again });
   if (stops.length) return { end: "INCONCLUSIVE", why: stops.map(([w]) => w), next: [...new Set(stops.map(([, n]) => NEXT[n]))] };
   const quorum = t.sessionYes * 2 > t.session.length && !t.blockers && !t.errors;
   if (quorum && gateOk !== false) return { end: approveWord(t, reasons), why: [], next: [] };
+  // nothing to fix, only passes still to be counted: the iteration is not over, so neither the limit nor a new one
+  if (quorum && rerun) return { end: "ITERATE", why: [], next: [`반복 ${rerun.iter} 안에서 같은 --iter 로 run 을 더 돌린다(${rerun.gates.join(", ")}). 그 뒤 gate 와 report 를 다시 부른다. 새 반복이 아니고 한도에 세지 않는다. 이 보고로 끝내지 않는다`] };
   // blockers left at the limit are INCONCLUSIVE above, as gate-evidence.mjs's exhausted() says
   if (t.iters >= max) return { end: quorum ? "ITERATE(한도 소진, 원인 gate)" : "ITERATE(한도 소진)", why: [], next: [] };
   return { end: "ITERATE", why: [], next: [`반복 ${t.iters + 1} 을 돈다(한도 ${max}). 이 보고로 끝내지 않는다`] };
@@ -135,16 +137,26 @@ async function sameTree(d, block, ctx) {
   }
 }
 
+// What the conjunct still waits for when it is reruns alone (`flaky`: a pass after a failure) and no gate fails, is
+// missing or is stale: the iteration and each gate's passes left. Null otherwise.
+function rerunOf(block) {
+  const gates = block.slice(1).map((l) => /^\s+([a-z0-9][a-z0-9-]*)\s+= ([a-z]+)\s(.*)$/.exec(l)).filter(Boolean);
+  const flaky = gates.filter(([, , state]) => state === "flaky");
+  if (!flaky.length || gates.some(([, , state]) => !["flaky", "pass", "baseline", "misleading"].includes(state))) return null;
+  return { iter: /반복 (\d+),/.exec(block[0])[1], gates: flaky.map(([, id, , rest]) => `${id} ${/.*같은 지문에서 (\d+)회 더/.exec(rest)[1]}회`) };
+}
+
 // The gate lines: the text the last `gate` wrote, as it is, with the three lines under it, or the no-gate line.
 async function gateLines(o, ctx) {
-  if (!o.gates) return { lines: [`게이트: 선언 없음(${o["no-gates"]})`], ok: null };
+  if (!o.gates) return { lines: [`게이트: 선언 없음(${o["no-gates"]})`], ok: null, rerun: null };
   const { d } = runFolder(o.gates, ctx, ["ralph-qa-gates", "ralph-qa"]);
   const file = join(d, "gate-block.md");
   if (!isFile(file)) throw bad(`게이트 글이 없다: ${file}. gate-evidence.mjs gate 를 먼저 돌린다`);
   const block = readFileSync(file, "utf8").split("\n").filter(Boolean);
   const ok = block.some((l) => /^\s*연언항 = 참$/.test(l));
-  if (ok) await sameTree(d, block, ctx);
-  return { ok, lines: [...block, `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
+  const rerun = ok ? null : rerunOf(block);
+  if (ok || rerun) await sameTree(d, block, ctx);
+  return { ok, rerun, lines: [...block, `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
 }
 
 function checked(o) {
@@ -190,7 +202,7 @@ export async function report(o, ctx) {
   // the limit ends the loop: an iteration past it changes no end word
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: o["not-session"], blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
   const gate = await gateLines(o, ctx);
-  const end = endOf(t, { max: rec.max, gateOk: gate.ok, reasons, again: o["same-issue"] });
+  const end = endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] });
   const { seatLines, countLine, problems } = reportLines(rec);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
