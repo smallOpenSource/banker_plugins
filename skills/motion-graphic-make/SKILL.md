@@ -55,7 +55,7 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 
 ## 이 스킬이 소유하는 것과 소유하지 않는 것
 **GSAP 애니메이션과 HTML 컴포지션의 작성 규칙, ffmpeg 인코딩, headless Chrome 캡처는 이 스킬이 정하지 않는다.**
-컴포지션은 이 세션이 `/hyperframes` 의 규약대로 쓰고, 검사와 캡처와 인코딩은 CLI(`lint`/`check`/`snapshot`/`render`)가 한다.
+컴포지션은 이 세션이 `/hyperframes` 의 규약대로 쓰고, 검사와 캡처와 인코딩은 CLI(`lint`/`check`/`snapshot`/`render`)가 한다. `snapshot` 과 `render` 는 `references/gate.mjs` 를 거쳐 부른다.
 그 규칙을 여기서 재서술하면 hyperframes 본체와 어긋나는 사본이 생긴다. 정본은 항상 hyperframes 쪽이다. 단 멈추고 승인받는 시점은 아래 흐름의 관문을 따른다.
 
 이 스킬이 소유하는 것은 다음뿐이다.
@@ -63,11 +63,11 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 | 소유 | 내용 |
 |---|---|
 | 호출과 전제조건 확인 | hyperframes 실행 전 점검 |
-| 단계 관문 | 계획 승인, 스냅숏 판정, 렌더 승인과 판정, 독립 검증 |
+| 단계 관문 | 계획 승인, 스냅숏 판정, 렌더 승인과 판정, 독립 검증. 스냅숏과 렌더의 관문은 `references/gate.mjs` 가 지킴 |
 | 검토 페이지 | `references/curate.mjs`. 산출물마다 카드 하나, 그 옆에 구성 지시문 |
 | 미리보기 서버 | `references/serve.mjs`, `references/preview-lib.mjs`. 빈 포트, 127.0.0.1, 상태 파일, `--stop`, CSP 헤더 |
 
-검토 페이지와 서버는 `3d-intro-build` 와 같은 파일이다(`scripts/sync-adapter.js` 가 바이트 단위로 같게 유지).
+검토 페이지와 서버의 세 파일(`curate.mjs`, `serve.mjs`, `preview-lib.mjs`)은 `3d-intro-build` 와 같은 파일이다(`scripts/sync-adapter.js` 가 바이트 단위로 같게 유지).
 
 ## 원칙
 - 산출물(스냅숏, 렌더)은 그것을 만든 구성 지시문과 나란히 보여 준다. 결과만 보여 주지 않는다.
@@ -80,28 +80,32 @@ hyperframes 는 HTML/CSS + 시크(seek) 가능한 애니메이션(GSAP, CSS, Lot
 1. **계획** - `/hyperframes` 스킬과 위 표에서 고른 카테고리의 문서를 읽고, 그 기준으로 사용자 브리프의 초안 계획을 만든다.
    계획(전할 메시지, 길이, 장면 구성, 색, 글꼴 이름)을 사용자에게 보여 주고 승인받는다. 승인 전에는 build 로 가지 않는다.
 2. **build** - `/hyperframes` 의 규약대로 컴포지션 HTML 을 만든다. 손으로 쓰기 전에 맞는 카탈로그 블록을 찾아 재사용한다(`hyperframes catalog --query "<영어 낱말>" --json`, `hyperframes add <이름>`. 자세한 것은 `/hyperframes-registry`).
-3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤 snapshot 으로 간다.
-   snapshot 이 끝나면 같은 턴에서 주요 시점의 정지 화면을 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로만 보이고 턴을 끝내지 않는다. 프로젝트 dir 의 `curate-input.json` 에 장면마다 그 정지 화면과 구성 지시문(장면별 문구, 타이밍, 강조 요소)을 적는다.
-
-   ```json
-   { "title": "Q3 성장", "stage": "snapshots",
-     "scenes": [ { "id": "s1", "label": "숫자 등장", "takes": [
-       { "file": "snapshots/s1.png", "take": 1, "prompt": "0.0~1.2초: '42%' 카운트업, 강조색 링", "size": "1920x1080" } ] } ] }
-   ```
+3. **lint, check, snapshot 과 스냅숏 검토** - hyperframes CLI 가 결함을 사전 검출한다. `check` 가 낸 오류를 모두 고치고 다시 돌려 통과한 뒤, 정지 화면은 아래 첫 명령으로만 찍는다. `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다.
 
    ```bash
-   node "<S>/references/curate.mjs" <projectDir>          # CURATE http://localhost:<port>/ (백그라운드)
-   node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict approve --take 1
+   node "<S>/references/gate.mjs" snapshot <projectDir> --at <주요 시점의 초,초,...>   # hyperframes snapshot 을 부르고 curate-input.json 의 뼈대를 만듦
+   node "<S>/references/gate.mjs" open <projectDir>                                   # 검토 페이지를 띄움. CURATE http://localhost:<port>/
+   ```
+
+   snapshot 이 끝나면 같은 턴에서 `curate-input.json` 의 장면마다 비어 있는 `prompt` 에 구성 지시문(장면별 문구, 타이밍, 강조 요소. 예: `0.0~1.2초: '42%' 카운트업, 강조색 링`)을 적고 둘째 명령으로 검토 페이지에 올리고, 그 주소를 알리며 판정을 청한다. 정지 화면이나 접촉 시트의 경로만 보이고 턴을 끝내지 않는다. 빈 `prompt` 가 있으면 둘째 명령이 거절한다.
+   판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 사용자가 대화로 답했으면 받은 그 턴에서 남긴다.
+
+   ```bash
+   node "<S>/references/gate.mjs" approve <projectDir>     # 사용자가 "모두 승인" 이라고 했을 때만. 페이지에 올린 것 모두를 승인으로 적음
+   node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict approve --take 1            # 장면마다 답이 다를 때
    node "<S>/references/curate.mjs" --record <projectDir> --scene 1 --verdict regenerate --note "링을 더 굵게"
    ```
 
-   `<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. 페이지는 프롬프트 칸을 "구성 지시문" 으로 보인다.
-   판정은 페이지의 "판정 저장" 으로 `decisions.json` 에 남는다. 사용자가 대화로 답했으면("모두 승인" 도) 장면마다 `--record` 로 남긴다.
-   재생성 요청이 있는 장면만 hyperframes 로 고치고 다시 올린다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
-4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더 명령 바로 앞에 `decisions.json` 을 읽어 그 승인을 확인한다. 대화로만 승인받았으면 `--record` 부터 한다. 승인이 빠져 있으면 렌더하지 않는다.
-   불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다.
-   렌더가 끝나면 같은 턴에서 그 파일을 `"stage": "render"` 로 검토 페이지에 올려(무음 반복 재생, `seconds` 에 실제 길이) 판정받는다. 투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못하므로 검토용 webm 이나 mp4 미리보기를 함께 만들어 그 파일을 올린다.
-   대화로 받은 렌더 판정은 받은 그 턴에서 아래 첫 명령으로 남긴다(`<렌더 파일>` 은 판정받은 파일, 재생성이면 `--verdict regenerate --note "<고칠 점>"`). `curate-input.json` 은 쓰이지 않으니 고치지 않는다. 둘째 명령이 `APPROVED` 를 내야 다음으로 간다.
+   재생성 요청이 있는 장면만 hyperframes 로 고치고, 그 시점만 첫 명령으로 다시 찍어 올린다(새 테이크가 붙고 다시 판정받는다). 장면의 시점을 새로 잡았으면 `curate-input.json` 을 지우고 모두 다시 찍는다. `decisions.json` 의 `snapshots` 에 모든 장면의 승인이 있어야 렌더로 간다.
+4. **render** - **명시적 렌더 승인 이후에만** 실행한다. 렌더는 이 명령으로만 한다. 스냅숏의 승인이 모두 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 hyperframes 의 렌더를 부르고, 아니면 렌더하지 않고 빠진 장면과 할 일을 낸다. 거절하면 나온 대로 하고, 돌아가는 길을 찾지 않는다.
+
+   ```bash
+   node "<S>/references/gate.mjs" render <projectDir> --output renders/<이름>.mp4     # 뒤에 hyperframes 의 렌더 옵션을 그대로 붙임
+   ```
+
+   불투명 결과는 MP4, 오버레이가 필요하면 투명 webm/mov 로 렌더한다. 렌더가 끝나면 같은 명령이 그 파일을 검토 페이지에 올린다. 같은 턴에서 그 주소를 알리고 판정받는다.
+   투명 `.mov`(ProRes)는 Chrome, Firefox 가 재생하지 못한다. 검토용 webm 이나 mp4 미리보기를 만들어 `gate.mjs open <projectDir> --file <미리보기>` 로 올린다.
+   대화로 받은 렌더 판정은 받은 그 턴에서 아래 첫 명령으로 남긴다(`<렌더 파일>` 은 판정받은 파일, 재생성이면 `--verdict regenerate --note "<고칠 점>"`). 둘째 명령이 `APPROVED` 를 내야 다음으로 간다.
 
    ```bash
    node "<S>/references/curate.mjs" --record <projectDir> --stage render --file "<렌더 파일>" --verdict approve
