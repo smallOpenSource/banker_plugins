@@ -57,7 +57,16 @@ for c in java javac keytool; do [ "$(readlink -f /usr/bin/$c)" = "$JAVA21_HOME/b
 export JAVA_HOME="$JAVA21_HOME"   # 아래 "rc 마커 공통"이 참조
 ```
 - 꾸러미는 `java`(`keytool`, `jcmd` 등이 딸림)와 `javac`(`jar`, `javadoc` 등이 딸림) 두 그룹을 스스로 등록한다. 버전을 바꿀 때는 늘 둘을 함께 `--set` 한다. `java` 만 바꾸면 컴파일은 옛 버전으로 돈다(비대칭).
-- `alternatives --install` 로 `java` 를 다시 등록하지 않는다. 꾸러미의 등록을 덮어써 딸린 `/usr/bin/keytool` 과 `jcmd` 가 사라진다(Rocky 8 실측).
+- `alternatives --install` 로 `java` 를 다시 등록하지 않는다. 꾸러미의 등록을 덮어써 딸린 `/usr/bin/keytool` 과 `jcmd` 가 사라진다(Rocky 8, 9 실측).
+- JDK 8 과 함께 있던 PC 는 21 로 바꾼 뒤 `jcmd` 가 PATH 에 없을 수 있다. `$JAVA_HOME/bin/jcmd` 로 부른다.
+- **이미 `keytool` 이 사라진 PC 되살리기.** 위 블록이 `keytool` 을 없다고 찍고, `LANG=C alternatives --display java` 의 21 줄에 `family` 가 없을 때만 한다. 등록을 지우고 두 꾸러미를 다시 설치하며 그동안 `java` 가 PATH 에서 빠질 수 있다고 알리고, 사용자의 확인을 받은 뒤 돌린다. 물을 수 없으면 하지 않고 명령만 보고한다.
+```bash
+dnf -q repoquery $(rpm -q java-21-openjdk-headless java-21-openjdk-devel)   # 깔린 판이 저장소에 있는지. 두 줄이 아니면 아래를 하지 않음(지운 뒤 다시 깔지 못함)
+```
+```bash
+sudo alternatives --remove java "$(readlink -f /usr/lib/jvm/java-21-openjdk)/bin/java" && sudo dnf reinstall -y java-21-openjdk-headless java-21-openjdk-devel
+```
+- 그 뒤 위 블록을 다시 돌려 셋이 모두 21 인지 본다(Rocky 8, 9 실측). `java-21-openjdk-headless` 만 다시 설치하면 `keytool` 은 돌아오지만 `/usr/bin/javac` 와 `jar` 가 사라지므로 하지 않는다.
 
 ## 2. Ubuntu 20.04~24.04
 ```bash

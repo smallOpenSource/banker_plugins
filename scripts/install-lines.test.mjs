@@ -67,6 +67,9 @@ test("Rocky 8 의 java 는 꾸러미가 등록한 두 그룹을 고르기만 함
   const block = section("skills/setup-java/SKILL.md", "## 1. Rocky Linux 8");
   for (const c of ["java", "javac"]) assert.ok(block.includes(`\nsudo alternatives --set ${c} "$JAVA21_HOME/bin/${c}"`), c);
   assert.match(block, /^for c in java javac keytool; do \[ "\$\(readlink -f \/usr\/bin\/\$c\)" = "\$JAVA21_HOME\/bin\/\$c" \]/m);
+  // headless 만 다시 깔면 javac 와 jar 가 사라진다(Rocky 8, 9 실측)
+  assert.match(block, /`family` 가 없을 때만 한다[^\n]*사용자의 확인을 받은 뒤 돌린다/);
+  assert.match(block, /^sudo alternatives --remove java [^\n]* && sudo dnf reinstall -y java-21-openjdk-headless java-21-openjdk-devel$/m);
 });
 
 test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {

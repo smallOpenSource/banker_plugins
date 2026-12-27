@@ -442,7 +442,7 @@
 - `docs-setup`: Windows 에서 스킬에 없는 `--scope user` 를 winget 에 붙여 설치에 실패하고, 실패한 명령의 종료 코드와 오류, 만든 `plantuml.cmd`, 바꾼 사용자 PATH, 따로 풀어 둔 JRE 를 보고에서 빠뜨리던 것. 이제 `scripts/windows-setup.mjs` 가 java, graphviz, `plantuml.jar`, 래퍼 `plantuml.cmd`, 사용자 PATH 를 한 번에 갖추고, 명령과 종료 코드와 오류의 마지막 줄, 보고에 그대로 옮길 줄을 낸다. 관리자 권한이 없으면 winget 을 돌리지 않고 사용자가 칠 명령을 낸다.
 - `wide-pptx`: 막대와 꺾은선 차트에 눈금만 있고 값이 보이지 않던 것. 이제 PPTX 와 HTML 모두 막대와 점 옆에 값을 소수까지 적는다. 항목이나 계열이 많거나 값이 가까워 겹치면 값 글자를 빼고 경고한다. 원 차트는 그대로다.
 - `docs-setup`: 다시 돌릴 때마다 `~/.bashrc` 에 같은 PATH 줄이 또 붙던 것. 이제 PATH 나 `~/.bashrc` 에 이미 있으면 붙이지 않는다. 시스템 `python3` 의 유무와 판은 설치 전 값이 아니라 설치 뒤에 다시 본 값으로 보고한다.
-- `setup-java`: Rocky 8 에서 JDK 21 을 설정하고 나면 인증서 도구 `keytool` 과 `jcmd` 가 `/usr/bin` 에서 사라지던 것. 이제 꾸러미가 등록한 것을 덮어쓰지 않고 `java` 와 `javac` 를 21 로 고르기만 하며, 검증에서 `keytool` 도 확인한다.
+- `setup-java`: Rocky 8 에서 JDK 21 을 설정하고 나면 인증서 도구 `keytool` 과 `jcmd` 가 `/usr/bin` 에서 사라지던 것. 이제 꾸러미가 등록한 것을 덮어쓰지 않고 `java` 와 `javac` 를 21 로 고르기만 하며, 검증에서 `keytool` 도 확인한다. 이미 사라진 PC 를 되살리는 방법도 적었다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
