@@ -366,8 +366,8 @@ export function turnOn(opts = {}) {
   const why = misfit(src);
   if (why) return refusal(why, o.hudFile);
   const done = showsPL(src)
-    ? "켰습니다. 다음 statusline 갱신부터 PL 칸에 요청 크기가 늘 표시됩니다."
-    : "켰습니다. 다음 statusline 갱신부터 8MB 이상이면 ctx 옆에 payload가 표시됩니다.";
+    ? "켰습니다. 다음 statusline 갱신부터 PL 칸에 요청 크기가 늘 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다."
+    : "켰습니다. 다음 statusline 갱신부터 8MB 이상이면 ctx 옆에 payload가 표시됩니다. Claude Code 를 다시 시작하지 않아도 됩니다.";
   const after = insertBlock(withoutBlocks(src), moduleUrl(o.hudFile));
   return commit(o.hudFile, src, after, done + notShownNote(o), () => syncModule(o));
 }

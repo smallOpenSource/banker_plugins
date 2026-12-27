@@ -49,13 +49,13 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
    - Codex: 이 세션의 `spawn_agent` 인자에 `agent_type` 이 있으면 OMX `$ralplan --deliberate` 를 부르고 계획만 쓰고 멈추라고 넘긴다(`$ultragoal` 로 넘어가지 않음). 없으면 OMX `$ralplan` 을 부르지 않고 대체 절차 `codex-plan.md`(Codex npm 길 `<S>/../banker-ralph-qa/references/codex-plan.md`, 플러그인 길 `<S>/../ralph-qa/references/codex-plan.md`, `<S>` 는 이 스킬 폴더)를 읽어 `--deliberate` 로 따른 뒤 3단계로 이어 간다. OMX `$ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 부른 OMX `$ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 같은 대체 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다.
 3. **섹션 병렬 작성** — 5+ 섹션이면 `team`(워커별 절 담당), 소규모는 agent `oh-my-claudecode:writer`. 각 절은 `templates/rfp-skeleton.md`를 채우고 `references/`를 인용.
 4. **미검증 보강** — OPEN 항목(특히 망분리/PIPA/보안성심의/secure-coding)은 `autoresearch`/`deep-research` 또는 agent `document-specialist`로 **추가 리서치 후** SER에 반영. 미보강 시 〈OPEN〉 유지.
-5. **검수(별도 lane)** — 저자가 아닌 에이전트에 원고와 입력 자료의 경로, 아래 목록만 넘긴다. Claude Code 는 agent `oh-my-claudecode:critic` 또는 `verify`, Codex 는 `spawn_agent`(`agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음).
+5. **검수(별도 lane)** — 변환 전에 반드시 한다. 이 스킬이 하위 에이전트를 명시해 요청하는 단계다. 저자가 아닌 에이전트에 원고와 입력 자료의 경로, 아래 목록만 넘긴다. Claude Code 는 agent `oh-my-claudecode:critic` 또는 `verify`, Codex 는 `spawn_agent`(`agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음).
    - ① 반증 항목 미혼입 ② currency(2020 진흥법) ③ 인용 추적성 ④ 기밀 누출 0
    - ⑤ 배점표가 발주 방식과 맞고(직발주는 간이배점, 공공 입찰은 80+20) 합이 100
    - ⑥ 발송본의 규모 수치와 배경 문장이 하나씩 입력 자료에 있음. 없는 것은 〈OPEN〉
    - ⑦ 계약 조건에 산출물의 권리를 발주자에게 양도한다는 단정 문장이 있음. "계약서에서 정한다" 만 있으면 불합격
-   - 별도 검수를 돌리지 못했으면 마지막 글에 "별도 검수를 하지 않음" 과 까닭을 적는다. 저자가 직접 한 점검은 검수로 치지 않는다.
-6. **산출물 변환** — 아래 §산출물.
+   - 부를 도구가 없거나 부름이 실패한 때만 건너뛴다. 그때는 마지막 글에 "별도 검수를 하지 않음" 과 까닭을 적는다. 저자가 직접 한 점검은 검수로 치지 않는다.
+6. **산출물 변환** — 5단계의 지적을 고친 원고로 한다. 아래 §산출물.
 
 | 작업 | 권장 도구 |
 |---|---|

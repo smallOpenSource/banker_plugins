@@ -43,7 +43,7 @@ test('on records the values before, off puts them back, and everything else stay
   assert.equal(findKey(on, '', 'sandbox_mode').raw, '"danger-full-access"');
   assert.equal(readFileSync(`${file}.bypass-permissions.bak`, 'utf8'), CONFIG);
   assert.equal(turnOn({ file, policies: [] }).msg, '이미 켜져 있음');
-  assert.equal(turnOff({ file }).code, 0);
+  assert.deepEqual(turnOff({ file }), { code: 0, msg: `끔: 켜기 전 값으로 되돌림\n켜기 전 원본이 남아 있음: ${file}.bypass-permissions.bak. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됨` });
   assert.equal(readFileSync(file, 'utf8'), CONFIG);
   assert.ok(!existsSync(`${file}.bypass-permissions.json`));
   assert.match(status({ file, policies: [] }).msg, /꺼짐: approval_policy = "on-request", sandbox_mode = \(없음\)\n프로필이 따로 정함.*profiles\.fast/);
@@ -54,7 +54,7 @@ test('with no record, off takes the keys away only when both hold this script\'s
   turnOff({ file });
   assert.equal(readFileSync(file, 'utf8'), 'approval_policy = "never"\nsandbox_mode = "workspace-write"\n', 'a never the user set alone stays');
   const both = home('a = 1\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n');
-  turnOff({ file: both });
+  assert.equal(turnOff({ file: both }).msg, '끔: 이 스크립트가 쓰는 두 값의 키를 뺌', 'no backup, no word of one');
   assert.equal(readFileSync(both, 'utf8'), 'a = 1\n');
   const fresh = home();
   turnOn({ file: fresh, policies: [] });

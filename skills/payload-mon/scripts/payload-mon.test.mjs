@@ -214,7 +214,7 @@ for (const [layout, hud] of LAYOUTS) {
     const c = setup(hud);
     const res = turnOn(c);
     assert.equal(res.ok, true, res.message);
-    assert.match(res.message, /8MB 이상이면 ctx 옆에 payload가 표시됩니다/);
+    assert.match(res.message, /8MB 이상이면 ctx 옆에 payload가 표시됩니다\. Claude Code 를 다시 시작하지 않아도 됩니다\./);
     assert.equal(markers(readFileSync(c.hudFile, "utf8")), 1);
     assert.equal(render(c, transcriptOf(c.dir, NINE_MB)), "ctx:21%|<payload:28%/9.0MB>|se:1.0hr\n");
   });
@@ -240,10 +240,10 @@ for (const [layout, hud] of LAYOUTS) {
   });
 }
 
-test("on tells a v4 wrapper that the size shows in its PL segment", () => {
+test("on tells a v4 wrapper that the size shows in its PL segment, with no restart", () => {
   const res = turnOn(setup(HUD_V4));
   assert.equal(res.ok, true, res.message);
-  assert.match(res.message, /PL 칸에 요청 크기가 늘 표시됩니다/);
+  assert.match(res.message, /PL 칸에 요청 크기가 늘 표시됩니다\. Claude Code 를 다시 시작하지 않아도 됩니다\./);
   assert.doesNotMatch(res.message, /8MB|ctx 옆/);
 });
 

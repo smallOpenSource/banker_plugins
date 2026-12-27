@@ -1,7 +1,7 @@
 // Tests for bypass-permissions.mjs. Run from the repo root: node --test skills/setup-bypass-permissions/scripts/*.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -99,12 +99,16 @@ test("the settings file is replaced whole, keeping its mode", posixOnly, () => {
   assert.equal(readdirSync(c.dir).filter((f) => f.endsWith(".tmp")).length, 0, "no temp file left");
 });
 
-test("off writes no backup: the one from before on stays", () => {
+test("off writes no backup: the one from before on stays, and off says so while it is there", () => {
   const c = setup();
   const before = readFileSync(c.settingsFile, "utf8");
   turnOn(c);
-  turnOff(c);
+  const note = `\n켜기 전 원본이 남아 있습니다: ${bakOf(c)}. 비밀 값이 들어 있을 수 있으니 필요 없으면 지워도 됩니다.`;
+  assert.ok(turnOff(c).message.endsWith(note));
   assert.equal(readFileSync(bakOf(c), "utf8"), before);
+  assert.equal(turnOff(c).message, `이미 꺼져 있습니다 (변경 없음).${note}`);
+  unlinkSync(bakOf(c));
+  assert.equal(turnOff(c).message, "이미 꺼져 있습니다 (변경 없음).");
 });
 
 test("a record that names bypassPermissions as the earlier mode is not trusted", () => {
