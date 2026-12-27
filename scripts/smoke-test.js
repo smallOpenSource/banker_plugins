@@ -1956,6 +1956,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['tone-compact', 'anti-drm'].map((k) => [`skills/${k}/SKILL.md`, /Codex 는 출력 끝의 `마지막 답에 적을 것:` 줄을 따름/]),
     ...['skills/append_wiki/SKILL.md', 'codex/renamed-skills/append_wiki/SKILL.md'].map((f) => [f, /### 5\) 검증\r?\n쓴 페이지마다 저장된 파일을 읽어/]),
     ['skills/setup-harness-factory/SKILL.md', /^보고는 5필드로 한다:[^\n]*\n[^\n]* · 알릴 것\*\*[^]*알릴 것 필드에는 아래 둘을 반드시 적는다[^\n]*\n- [^\n]*프로젝트에 파일을 직접 만든다: Claude Code 는 `\.claude\/agents\/`[^\n]*Codex 는 `\.agents\/skills\/`[^\n]*\n- [^\n]*토큰을 많이 쓴다/m],
+    // codex exec rejects a command with a forced delete in it: the model put the cleanup in the install command, and nothing was installed
+    ['skills/setup-harness-factory/SKILL.md', /\n\*\*이 명령만 따로 실행한다\.\*\*[^\n]*거절되면 이 명령만 다시 승인을 청한다\.\n```bash\npython3 [^\n]* --keep-stale\n```\n- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*설치 필드에 남긴 임시 폴더의 경로도 적는다/, /rm -rf|Remove-Item|따로 지운다/],
     ['skills/progress-mon/SKILL.md', /--text '<내용>' --note '<근거>'/, /--(?:text|note|issue) "</],
   ];
   const triageBad = triageRules.filter(([f, has, not]) => !has.test(doc(f)) || (not && not.test(doc(f)))).map(([f, has]) => `${f}: ${has}`);

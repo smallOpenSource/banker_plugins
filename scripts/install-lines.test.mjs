@@ -145,16 +145,18 @@ test("강제 지우기(rm -f, rm -rf, Remove-Item -Force)는 다른 명령과 �
   assert.deepEqual(forced.filter(({ text }) => !alone(text)).map(where), []);
 });
 
-test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이 있음", () => {
+// 지우는 명령을 아예 두지 않는 문서: 남긴 경로를 보고하게 한다
+const KEPT = /^- 받은 임시 폴더는 [^\n]*지우지 않는다[^]*남긴 임시 폴더의 경로도 적는다/m;
+test("임시 폴더를 만드는 설치 명령은 만들자마자 경로를 찍고, 그 문서에 따로 지우는 명령이나 지우지 않는다는 말이 있음", () => {
   const made = COMMANDS.filter(({ text }) => /\n|&&/.test(text))
     .flatMap(({ file, text }) => [...text.matchAll(/\b([A-Z]+)=\$\(mktemp -d[^)]*\)([^\n]*)/g)].map(([, name, rest]) => ({ file, text, name, rest })));
   assert.ok(made.length >= 20, `임시 폴더 ${made.length}개`);
   assert.deepEqual(made.filter(({ name, rest }) => !/^(?:;| &&) echo "임시 폴더: \$([A-Z]+)"/.exec(rest)?.[1].startsWith(name)).map(where), []);
-  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`')), []);
+  assert.deepEqual([...new Set(made.map(({ file }) => file))].filter((file) => !read(file).includes('`rm -rf "<찍힌 경로>"`') && !KEPT.test(read(file))), []);
   const windows = COMMANDS.filter(({ text }) => /\n|;/.test(text) && /NewGuid\(\)|GetRandomFileName\(\)/.test(text));
   assert.ok(windows.length >= 2, `PowerShell 의 임시 폴더 ${windows.length}개`);
   assert.deepEqual(windows.filter(({ text }) => !/"임시 폴더: \$[A-Z]"/.test(text)).map(where), []);
-  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`')).map(where), []);
+  assert.deepEqual(windows.filter(({ file }) => !read(file).includes('`Remove-Item -Recurse -Force "<찍힌 경로>"`') && !KEPT.test(read(file))).map(where), []);
 });
 
 test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않고, git 을 먼저 갖추고, 스킬셋과 판을 확인함", () => {
