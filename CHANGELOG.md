@@ -108,6 +108,7 @@
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
 - `update-banker`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따르지 않던 것, 정상 설치를 어긋난 것으로 세던 것, Windows 에서 dry-run 의 수가 0 으로 나오던 것.
 - `video-gen`, `presentation-graphic-gen`: MP4 의 색이 원래 색과 다르게 보이던 것. 화면 색을 BT.709 로 바꾸고 파일에 그 표시를 넣는다.
+- `video-gen`, `presentation-graphic-gen`: MP4 의 가운데로 건너뛰면 다른 프레임이 나올 수 있던 것(113 번을 청하면 120 번). 건너뛸 수 있는 프레임의 목록(`stss`)을 파일에 넣는다. 처음부터 재생한 그림은 그대로다. 이미 만든 영상은 다시 만들어야 적용된다.
 - `presentation-graphic-gen`
   - Ctrl-C 나 중지 신호로 끊으면 브라우저와 임시 프로필 폴더가 남던 것.
   - Linux 에서 임시 폴더 경로가 길거나 `~/.config` 에 쓸 수 없으면 Chrome 이 죽던 것.
