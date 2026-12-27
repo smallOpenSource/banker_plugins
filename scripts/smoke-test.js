@@ -2015,6 +2015,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-mcp/SKILL.md', /`Not checked` 는[^\n]*`enabled` 는[^\n]*연결은 확인하지 못함/],
     ['skills/anti-drm/SKILL.md', /마지막 답에 적음: 켰다는 것, 다음 세션부터[^]*마지막 답에 적음: 껐다는 것, 설정 파일은 남아/],
     ['skills/cleansing-memory/SKILL.md', /ReadAllLines\([^\n]*\.Count/],
+    // the deck was built in the first turn, so the user's "make it that way" built a second set of files
+    ['skills/wide-pptx/SKILL.md', /^## 실행 순서$[^]*\*\*첫 답은 슬라이드 구성\(번호, 종류, 제목\)과 모자란 정보의 물음이다\.\*\*[^\n]*답이 오기 전에는 덱 파일, PPTX, HTML 을 쓰지 않는다[^]*^## 원칙$[^]*질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아니다[^]*^### 2\. 개요 확인\n[^\n]*답을 받기 전에는 3단계로 가지 않는다/m],
     // Git Bash turns the argument /c into C:/ (measured on Windows): the server is registered and never starts
     ['skills/setup-stitch/SKILL.md', /^\| Git Bash \| `claude mcp add stitch -- cmd \/\/c [^\n]*\n\| PowerShell, cmd \| `claude mcp add stitch -- cmd \/c /m],
     ['skills/setup-mcp/SKILL.md', /^ {2}- Git Bash: `claude mcp add [^\n]* -- cmd \/\/c [^\n]*\n {2}- PowerShell, cmd: `claude mcp add [^\n]* -- cmd \/c /m],
