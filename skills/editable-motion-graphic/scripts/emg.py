@@ -81,9 +81,10 @@ DEFAULTS = {
 MEDIA = ("film.webm", "first.webp", "last.webp")
 # 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
 CHECK_LEFT = (
-    "마지막 답에 적을 것: 위의 '보고에 옮길 줄' 모두, 이 결과를 새로 본 확인 에이전트의 판정, "
-    "못 본 항목의 이름(없으면 없음), 확인용 서버를 껐는지. 앞 판정이 REJECT 였어도 새로 받음. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
+    "지금 할 일: 확인 에이전트를 새로 띄워 이 결과의 판정을 받음. 글자만 고쳤어도, 앞 판정이 REJECT 였어도 새로 받음. "
+    "그 마지막 줄을 report --verdict 에 주면 마지막 답에 적을 글이 완성됨. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
+LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
@@ -1413,19 +1414,66 @@ def _tell_report(project, report, now=None):
     cfg, film = project.cfg, report["film"]
     (w, h), made = cfg["size"], _drawn(report["layers"], report["screens"])
     big = "x".join(str(round(n * cfg["stillScale"])) for n in cfg["size"])
-    print(
-        "보고에 옮길 줄. 확인 판정을 받은 뒤의 마지막 답에 모두 적음. 앞에서 말했어도 다시 적음"
-    )
-    print(f"- 결과 폴더: {project.out}")
-    print(
-        f"- 영상: {film['bytes']}바이트, {cfg['length']:g}초({film['frames']}장), {w}x{h}. "
-        f"첫 그림과 끝 그림은 {big}"
-    )
-    print(f"- 이번 build 에서 새로 그린 장: {now or made}")
-    if now:
-        print(f"- 지금 영상을 만든 build 에서 새로 그린 장: {made}")
     notes = dict.fromkeys([*report["notes"], *project.notes])
-    print(f"- 알림: {' / '.join(notes) or '없음'}")
+    lines = [
+        f"- 결과 폴더: {project.out}",
+        f"- 영상: {film['bytes']}바이트, {cfg['length']:g}초({film['frames']}장), {w}x{h}. "
+        f"첫 그림과 끝 그림은 {big}",
+        f"- 이번 build 에서 새로 그린 장: {now or made}",
+        *([f"- 지금 영상을 만든 build 에서 새로 그린 장: {made}"] if now else []),
+        f"- 알림: {' / '.join(notes) or '없음'}",
+    ]
+    number = _result_number(project.out)
+    saved = json.dumps({"number": number, "lines": lines}, ensure_ascii=False)
+    _write(project.cache / LINES, saved)
+    print("보고에 옮길 줄. 아직 마지막 답이 아님. 판정을 받아 report 로 완성함")
+    print(*lines, sep="\n")
+    print(f"- 확인 판정: 비어 있음. 결과 {number} 를 본 판정이 필요함")
+
+
+def _result_number(out):
+    """결과의 번호. 판정이 지금의 결과를 본 것인지 견준다. 파일 하나만 바뀌어도 달라진다."""
+    return _sha(*[_hash(out / n) for n in (*MEDIA, *PAGE_FILES)])[:8]
+
+
+def report(folder, verdict):
+    """마지막 답에 적을 글. verdict 는 확인 에이전트의 마지막 줄 그대로."""
+    root = pathlib.Path(folder).resolve()
+    saved = _read_json(root / "cache" / LINES)
+    if not saved or saved["number"] != _result_number(root / "out"):
+        raise Stop(1, "마지막 build 가 낸 결과가 아님. build 를 다시 돌릴 것")
+    why = _verdict_gap(verdict, saved["number"])
+    lost = "" if why else _left_unseen(verdict)
+    head = f"미완료: {why}" if why else f"판정은 APPROVE. {lost}" if lost else "완료"
+    print(f"editable-motion-graphic {head}", *saved["lines"], sep="\n")
+    print(f"- 확인 판정: {verdict or '받지 않음'}")
+    if why:
+        print(CHECK_LEFT)
+    return 1 if why else 0
+
+
+def _verdict_gap(verdict, number):
+    """이 결과의 승인으로 볼 수 없는 까닭. 승인이면 빈 글."""
+    said = set(re.findall(r"\b(?:APPROVE|REJECT)\b", verdict))
+    if not verdict:
+        return "확인 에이전트의 판정을 받지 않음"
+    if len(said) != 1:
+        return "판정이 APPROVE 나 REJECT 하나로 나오지 않음"
+    if number not in verdict:
+        return f"판정한 결과의 번호가 지금의 {number} 이 아님. 앞의 결과를 본 판정임"
+    return "판정이 REJECT 임. 고쳐서 다시 build 할 것" if said == {"REJECT"} else ""
+
+
+def _left_unseen(verdict):
+    """승인한 줄에서 아직 완료라 할 수 없는 것."""
+    seen = re.search(r"못 본 항목: *없음", verdict)
+    servers = re.search(r"띄움 *(\d+) *끔 *(\d+)", verdict)
+    closed = servers and servers[1] == servers[2]
+    rows = [
+        "" if seen else "못 본 항목이 있어 완료는 아님",
+        "" if closed else "확인용 서버를 모두 껐는지 볼 것",
+    ]
+    return ". ".join(filter(None, rows))
 
 
 def _media(folder):
@@ -1612,6 +1660,9 @@ def _parser():
     p.add_argument("--json", action="store_true")
     p.add_argument("--smoke", action="store_true")
     sub.add_parser("init").add_argument("folder")
+    p = sub.add_parser("report")
+    p.add_argument("folder")
+    p.add_argument("--verdict", default="")
     for name in ("draft", "build"):
         p = sub.add_parser(name)
         p.add_argument("folder")
@@ -1630,6 +1681,8 @@ def _run(a):
         return doctor(a.json, a.smoke)
     if a.cmd == "init":
         return init(a.folder)
+    if a.cmd == "report":
+        return report(a.folder, a.verdict.strip())
     if a.cmd == "draft":
         return draft(a.folder, a.at, a.threads)
     return build(a.folder, a.plan, a.force, a.threads)
