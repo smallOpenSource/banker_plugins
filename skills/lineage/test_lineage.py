@@ -304,6 +304,47 @@ class TestClassificationAndSummary(unittest.TestCase):
         s = L.summarize_turn(t)
         self.assertTrue("…" in s or "해결" in s)
 
+    LONG_PLAN = (
+        "안내문의 기존 접속 설명과 민감 정보 처리 방식을 확인한 뒤, 암호 없이 `STORE_URL` "
+        "접속 방법 한 줄을 추가하겠습니다."
+    )
+    DONE = "안내문의 실행 예시를 `STORE_URL=... npm test`로 바꿨습니다. 실제 암호는 파일에 넣지 않았습니다."
+
+    def test_summary_skips_a_long_opening_plan(self):
+        for parts in (
+            [self.LONG_PLAN, self.DONE],
+            [self.LONG_PLAN, "이제 고치겠습니다.", self.DONE],
+            [self.LONG_PLAN, "## 결과\n\n" + self.DONE],
+            [self.LONG_PLAN, self.DONE + "\n\n" + "덧붙임 없음. " * 20],
+        ):
+            s = L.summarize_turn(_turn("assistant", "\n\n".join(parts), parts=parts))
+            self.assertTrue(s.startswith("안내문의 실행 예시를"), s)
+            self.assertNotIn("하겠습니다", s)
+
+    def test_summary_keeps_a_plan_with_no_prose_after_it(self):
+        for parts in (
+            [self.LONG_PLAN],
+            [self.LONG_PLAN, "이어서 시험을 실행하겠습니다."],
+            [self.LONG_PLAN, "```bash\nnpm test\n```"],
+        ):
+            s = L.summarize_turn(_turn("assistant", "\n\n".join(parts), parts=parts))
+            self.assertTrue(s.startswith("안내문의 기존 접속"), s)
+
+    def test_summary_does_not_take_a_statement_for_a_plan(self):
+        for first in (
+            "이 기록만으로는 원인을 모르겠습니다.",
+            "그 파일은 고치지 않겠습니다.",
+            "설정만 바꾸면 쓸 수 있겠습니다.",
+            "네, 지원합니다.",
+        ):
+            self.assertIsNone(L._PLAN_RE.match(first), first)
+        parts = [
+            "그 파일은 고치지 않겠습니다. 이유가 있습니다.",
+            "판은 3.7 이상입니다.",
+        ]
+        s = L.summarize_turn(_turn("assistant", "\n\n".join(parts), parts=parts))
+        self.assertIn("고치지 않겠습니다", s)
+
     def test_sent_split_decimal_guard(self):
         parts = [
             p for p in L._SENT_SPLIT.split("Spring 5.3 is out. Ready.") if p.strip()
@@ -3007,6 +3048,7 @@ class TestLlmReviewHardening(_ReviewCase):
         )
         self.assertEqual(rc, 0)
         self.assertIn("decisions are null", err)
+        self.assertIn("tell the user no summary was rewritten", err)
 
     def test_a_summary_cached_unredacted_is_hidden_when_a_part_is_written(self):
         self._write(
@@ -6173,6 +6215,76 @@ class TestMainPaths(_ReviewCase):
                 ("assistant", "a, b", {}),
             ],
         )
+
+    def _codex_said(self, *said):
+        """A 0.179 rollout: (type, text, phase) for each completed message, a tool call before each answer."""
+        recs = [{"type": "session_meta", "payload": {"id": "x", "cwd": "/w"}}]
+        for n, (kind, text, phase) in enumerate(said):
+            item = {"type": kind, "content": [{"type": "Text", "text": text}]}
+            if phase:
+                item["phase"] = phase
+            if kind == "AgentMessage":
+                call = {"type": "function_call", "name": "exec_command"}
+                recs.append({"type": "response_item", "payload": call})
+            recs.append(
+                {
+                    "timestamp": f"2026-12-27T10:00:{n:02d}Z",
+                    "type": "event_msg",
+                    "payload": {"type": "item_completed", "item": item},
+                }
+            )
+        self._write(recs)
+        with open(self.jf, encoding="utf-8") as f:
+            return L.merge_assistant_runs(list(L.parse_turns(f, session_id="s")))
+
+    WHY = "`toKey`가 영문 소문자만 남겨 한글을 제거합니다. 그래서 기대값과 달라 실패합니다."
+
+    def test_a_codex_summary_is_cut_from_the_final_answer(self):
+        ask = ("UserMessage", "왜 실패했는지 알려 줘", None)
+        for before in (
+            ["실패한 시험의 상세 출력과 시험 내용을 확인해 원인만 짚어 보겠습니다."],
+            ["시험 파일을 찾았습니다.", "I will read the failing test first."],
+        ):
+            said = [("AgentMessage", b, "commentary") for b in before]
+            turns = self._codex_said(
+                ask, *said, ("AgentMessage", self.WHY, "final_answer")
+            )
+            s = L.summarize_turn(turns[-1])
+            self.assertEqual(s, "`toKey`가 영문 소문자만 남겨 한글을 제거합니다.")
+            for b in before:
+                self.assertIn(b, turns[-1]["text"], "the opened bubble keeps it")
+
+    def test_a_codex_last_turn_with_only_plans_is_dropped_unless_kept(self):
+        plan = "`some-skill` 스킬에 따라 이 세션의 대화를 단일 HTML로 내보내겠습니다."
+        more = "먼저 현재 세션 기록을 찾아 인자와 출력 위치를 확인하겠습니다."
+        ask = ("UserMessage", "내보내 줘", None)
+        going = [
+            ("AgentMessage", plan + " " + more, "commentary"),
+            ("AgentMessage", more, "commentary"),
+        ]
+        self._codex_said(ask, *going)
+        self.assertEqual(self._rulebase()[0], 0)
+        self.assertIn("내보내 줘", self._page())
+        self.assertNotIn("내보내겠습니다", self._page())
+        self._rulebase("--keep-trivia")
+        self.assertIn("내보내겠습니다", self._page())
+        rc, pack = _quiet(self._emit, [])[0]
+        self.assertEqual(rc, 0)
+        self.assertEqual(
+            [(x["rule"]["keep"], x["rule"]["why"]) for x in pack["turns"]],
+            [(True, None), (False, "progress")],
+        )
+
+    def test_a_codex_turn_that_says_more_than_plans_stays(self):
+        ask = ("UserMessage", "내보내 줘", None)
+        plan = ("AgentMessage", "기록을 찾아 내보내겠습니다.", "commentary")
+        for said in (
+            [ask, plan, ("AgentMessage", "기록이 두 개입니다.", "commentary")],
+            [ask, plan, ("AgentMessage", "그렇게 하겠습니다.", "final_answer")],
+            [ask, ("AgentMessage", plan[1], None)],
+            [ask, plan, ("UserMessage", "멈춰", None)],
+        ):
+            self.assertEqual(L.progress_indices(self._codex_said(*said)), set(), said)
 
     def test_a_codex_session_record_renders_a_page_without_the_model_input(self):
         self._codex_rollout()
