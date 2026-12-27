@@ -56,6 +56,7 @@ export function runner(skill, work) {
 /** 영상 폴더. 장면마다 1초 24장 */
 function project({ step }, dir, name) {
   step(`${name}init`, ['init', '--dir', dir]);
+  fs.writeFileSync(path.join(dir, 'plan.md'), '| 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|\n| 가 | 있음: 가운데 |\n| 나 | 있음: 가운데 |\n| 다 | 있음: 가운데 |\n'); // time 은 특징을 찾았다고 적어야 돎
   fs.unlinkSync(path.join(dir, 'shots', '01-main.py'));
   fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ ...SIZE, color: 'Standard' }));
   put(dir, '01-a', shot());
