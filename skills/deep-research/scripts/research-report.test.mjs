@@ -92,6 +92,15 @@ test("검증자의 답: 정해진 줄만 받고, 확인 못함은 반증 쪽이�
   ]) assert.match(got(bad).problems.join("\n"), why, bad);
 });
 
+test("검증자가 적은 검색 결과 쪽은 연 쪽으로 세지 않음", () => {
+  const google = "https://www.google.com/search?q=rmSync+windows", got = (text) => parseVotes(text, ["C-1"]);
+  assert.deepEqual(got(`C-1 | 유지 | 봄 | ${google}, ${DOC}`).votes.get("C-1").urls, [DOC]);
+  for (const verdict of ["유지", "반증"]) assert.match(got(`C-1 | ${verdict} | 봄 | ${google}, https://github.com/nodejs/node/issues?q=rmSync`).problems.join(), /연 URL 이 없음[^,]*검색 결과 쪽/);
+  assert.deepEqual(got(`C-1 | 확인 못함 | 봇 확인 | ${google}`).problems, []);
+  const out = render(whole(undefined, [ANSWERS[0], ANSWERS[1], ANSWERS[2].replace("issue/1", `issue/1, ${google}`)]));
+  assert.ok(out.includes("- 검증에서만 연 쪽(검증자 3): https://docs.example/issue/1\n") && !out.includes("google"), out);
+});
+
 test("검색 결과 쪽, 읽지 못한 쪽, 적지 않은 쪽은 주장의 출처가 아님", () => {
   const url = (u) => claimsWrong((d) => { d.claims[0].sources[0].url = u; d.pages.push({ url: u, title: "x", primary: true, read: true }); });
   for (const bad of ["https://www.bing.com", "https://www.google.com/search?q=a", "https://duckduckgo.com/html/?q=a", "https://search.naver.com/search.naver?query=a", "https://github.com/nodejs/node/issues?q=rmSync"]) assert.match(url(bad), /검색 결과 쪽은 출처가 아님[^\n]*"unverified" 로 옮김/, bad);
@@ -142,6 +151,7 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     put("research.json", `\uFEFF${JSON.stringify(research())}`);
     step(/검증자 3명을 한꺼번에 띄움[^]*ask-1\.md 를 끝까지[^]*ask-2\.md[^]*ask-3\.md/);
     const ask = readFileSync(join(round(), "ask-3.md"), "utf8");
+    assert.match(ask, /검색 결과 쪽은 적지 않는다/);
     assert.match(ask, /렌즈: 반례[^]*C-1 \| a \| b 에서 다시 시도함 \| 근거 대목: "will retry" https:/);
     assert.ok(ask.includes(`node "${script}" vote "${join(round(), "vote-3.md")}"`));
     votes([ANSWERS[0], null, "C-1 은 유지, 나머지는 확인 못함"]);
@@ -158,7 +168,9 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     put("finish.json", finish());
     const done = check(), report = join(dir, "report.md");
     assert.equal(done.status, 0, done.out + done.err);
-    assert.equal(done.out.split("[보낼 글]\n")[1], readFileSync(report, "utf8"));
+    const [, sent, after] = /\n\[보낼 글\]\n([^]*)\[보낼 글 끝\]\n([^]*)$/.exec(done.out);
+    assert.equal(sent, readFileSync(report, "utf8"));
+    assert.match(after, /^두 표지 사이의 글만[^\n]*글자 그대로[^\n]*폐기된 주장과 출처 목록이 빠짐\n$/, "맨 끝의 말이 다시 쓰지 말라는 것");
     assert.equal(readFileSync(report, "utf8"), `${render(whole())}\n`);
     const changed = research();
     changed.claims[0].claim = "기본값은 1";
