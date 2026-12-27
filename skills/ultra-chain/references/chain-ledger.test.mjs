@@ -729,6 +729,82 @@ test("a run folder from before the gates is not checked", () => {
   assert.equal(lines(dir), 1);
 });
 
+// ── a finished stage opened again: only what came after it counts ────────────
+
+const nextOf = (dir, stage, status) => {
+  const out = sink();
+  assert.equal(main(["event", dir, "--stage", stage, "--status", status], out, sink()), 0);
+  return JSON.parse(out.text).next;
+};
+const statusOf = (dir) => Object.fromEntries(showOf(dir).stages.map((s) => [s.id, s.status]));
+const NO_QA = /없는 것: ralph-qa 의 APPROVE 판정$/;
+
+test("a reopened qa ends only on a verdict given after it, which a resume keeps, and the visual review is done again", () => {
+  const dir = runUpTo("qa");
+  say(dir, "visual", "started");
+  say(dir, "visual", "note", { visual: [{ name: "list", verdict: "revise", score: 71 }] });
+  assert.match(nextOf(dir, "qa", "started"), /^6\/9 OS 시험과 합의 검증: gate-evidence, 박스, ralph-qa\. 아직 없는 것: ralph-qa 의 APPROVE 판정$/);
+  assert.throws(() => say(dir, "qa", "done"), NO_QA);
+  say(dir, "qa", "note", { round: 2, ...judged("ralph-qa") });
+  assert.match(nextOf(dir, "qa", "started"), /아직 없는 것: done 기록$/, "a start after compaction keeps the new verdict");
+  say(dir, "qa", "done");
+  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/, "the pictures of the old code do not count");
+  say(dir, "visual", "done", { visual: [{ name: "list", verdict: "unverified" }] });
+});
+
+test("a stage that never ended keeps its verdict when a resume starts it again", () => {
+  const dir = runUpTo("build");
+  put(dir, "qa/ralph-qa-r1.md");
+  say(dir, "qa", "started");
+  say(dir, "qa", "note", judged("ralph-qa"));
+  say(dir, "qa", "started");
+  say(dir, "qa", "done");
+  assert.equal(statusOf(dir).qa, "done");
+});
+
+test("--from=build takes back the ends after it: the old qa, visual, trace and share do not make the run 완료", () => {
+  const dir = runUpTo("share");
+  assert.match(nextOf(dir, "build", "started"), /^5\/9 구현: .*아직 없는 것: ralph-reviewer 의 APPROVE 판정, critic 의 APPROVE 판정$/);
+  assert.throws(() => say(dir, "build", "done", judged("critic")), /없는 것: ralph-reviewer 의 APPROVE 판정$/);
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  assert.deepEqual([showOf(dir).current, showOf(dir).overall], ["qa", "running"]);
+  assert.equal(showOf(dir).headline, "STOPPED(OS 시험과 합의 검증, 시각 검토, 과정 시각화, 결과 공유 건너뜀)");
+  assert.throws(() => say(dir, "share", "done"), /먼저 할 것은 6\/9/);
+  assert.throws(() => say(dir, "qa", "done"), NO_QA);
+  say(dir, "qa", "done", judged("ralph-qa"));
+  assert.throws(() => say(dir, "visual", "done"), /없는 것: visual 기록$/);
+  say(dir, "visual", "done", { visual: [{ name: "list", verdict: "unverified" }] });
+  assert.match(nextOf(dir, "trace", "started"), /아직 없는 것: 이 단계를 다시 한 뒤의 done 기록$/);
+  say(dir, "trace", "done");
+  say(dir, "share", "done");
+  assert.equal(showOf(dir).headline, "완료");
+});
+
+test("a build ended again without a start is new work too; a new approval of the mock alone is not", () => {
+  const dir = runUpTo("share");
+  say(dir, "mock", "done");
+  assert.equal(showOf(dir).headline, "완료");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  assert.equal(showOf(dir).current, "qa");
+});
+
+test("--from=plan needs both judges again and the mock approved again; a skipped stage stays skipped", () => {
+  const dir = runUpTo("plan");
+  say(dir, "mock", "skipped", { reason: "--skip=mock" });
+  assert.match(nextOf(dir, "plan", "started"), /아직 없는 것: ralplan 또는 banker-plan 의 APPROVE 판정, ralph-qa 의 APPROVE 판정$/);
+  say(dir, "plan", "note", judged("banker-plan"));
+  assert.throws(() => say(dir, "plan", "done"), NO_QA);
+  say(dir, "plan", "done", judged("ralph-qa"));
+  assert.deepEqual([statusOf(dir).mock, showOf(dir).current], ["skipped", "build"]);
+  const full = runUpTo("build");
+  say(full, "plan", "started");
+  say(full, "plan", "note", judged("banker-plan"));
+  say(full, "plan", "done", judged("ralph-qa"));
+  assert.throws(() => say(full, "build", "started"), /먼저 할 것은 4\/9 목업: 목업과 승인\. 아직 없는 것: 이 단계를 다시 한 뒤의 done 기록$/);
+});
+
 // ── expected output after the mock's approval ────────────────────────────────
 
 const expectedFile = (dir, name, body) => writeFileSync(join(dir, "mock", "expected", name), body);
@@ -771,6 +847,12 @@ test("unchanged expected files leave nothing to report, and a change after the v
   assert.deepEqual(items(dir), []);
   expectedFile(dir, "a.stdout", "b\n");
   assert.deepEqual(items(dir).map((c) => c.ref), ["mock/expected/a.stdout"]);
+});
+
+test("what a file manager leaves in the folder is no expected file; any other dot file is", () => {
+  const { dir } = approvedRun();
+  for (const name of [".DS_Store", "web/Thumbs.db", "Desktop.ini", ".env.stdout"]) expectedFile(dir, name, "x");
+  assert.deepEqual(toVisual(dir).expectedChanged, [{ path: "mock/expected/.env.stdout", how: "더해짐" }]);
 });
 
 test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {

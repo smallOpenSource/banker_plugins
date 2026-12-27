@@ -168,6 +168,7 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
 
 보고는 4필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
 검증(본 것과 못 본 것)**. 실패·불명확은 정직 보고(가짜 성공 금지).
+설치했거나 갱신했으면 설치 필드에 쓰려면 필요한 것을 적는다: Claude Code 는 `/reload-plugins` 나 새 세션, Codex 는 목록에 안 보이면 Codex 다시 시작.
 
 ## 함정
 - **meta-harness 의 자동 정리**: 사용자 범위 설치가 `~/.claude/skills/harness` 같은 다른 런타임의 폴더도 지운다. `--dry-run` 없이 바로 깔지 않는다.

@@ -17,7 +17,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다. 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다.
 3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다.
 4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다.
-5. 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
+5. `skipped` 로 받아 준 단계를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
 
 ## 하는 일
 
@@ -143,7 +143,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 3단계 | 외부 좌석 모델 고르기(ralph-qa 가 물을 때, 한 번만) | ralph-qa 의 fallback 으로 앉음 |
 | 3단계, 6단계 | 외부 좌석에 보낼 페이로드가 512 KiB 를 넘을 때 ralph-qa 가 묻는 확인 | 보내지 않음(ralph-qa 규칙) |
 | 3단계 | 검토가 드러낸 명세 공백(명세에 없어 새로 정해야 하는 동작) | 보수적 가정으로 정하고 `checklist` 에 넣음 |
-| 3단계 | 합의 실패 뒤 어떻게 할지 | 멈춰 보고 |
+| 3단계 | 합의 실패 뒤 다시 판정받을지 멈출지 | 멈춰 보고 |
 | 4단계 끝 | 목업과 수용 기준 승인. 연쇄 중간의 유일한 승인 지점 | 묻지 않음. 자동 승인으로 기록하고 `checklist` 에 넣음 |
 | 9단계 | 외부 공유. 최종 보고 마지막 줄의 선택지에서 사용자가 고를 때만 | 로컬만 |
 
@@ -197,7 +197,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
   - OMX critic 의 `OKAY` 는 `APPROVE`, `REJECT` 는 `ITERATE` 로 적는다.
   - 앉지 못한 외부 좌석은 `seats` 에서 빼고 사유를 `note` 에 쓴다.
   - 판정 에이전트의 `differences` 는 500자 안으로 줄여 `note` 에 쓴다.
-- 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. `skipped` 는 `research`, `mock`, `visual` 만 받는다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
+- 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. 끝난 단계에 `started` 를 다시 기록하면(`--from`, 7단계 4) 그 단계와 뒤 단계의 `done` 은 무효가 되고, 그 전의 판정과 `visual` 기록은 세지 않는다. 뒤 단계도 차례로 다시 한다. `skipped` 는 `research`, `mock`, `visual` 만 받는다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
 - 모르는 칸이나 틀린 값은 거부되고 종료 코드가 2 다. 메시지대로 고쳐 다시 기록한다. 좌석 수와 판정자 수의 검사는 `run.json` 에 `agents` 가 있는 실행에서만 한다. 그 칸이 없는 옛 실행 폴더는 검사 없이 받는다.
 - 스크립트는 좌석의 꼴(수, id, 전원 승인)만 검사한다. 좌석이 실제로 떴는지는 검사하지 못한다. 띄우지 않은 좌석을 적지 않는다.
 - 기록과 별도로, ralph-qa 의 보고 전문은 파일로 남긴다(3단계 `03-ralph-qa.md`, 6단계 `qa/ralph-qa-r<k>.md`). 압축 뒤에도 선언 블록을 옮길 수 있게 하기 위해서다.
@@ -290,7 +290,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - `ITERATE` 면 지적대로 `03-plan.md` 를 고치고 같은 실행에서 다시 판정받는다. 고친 계획이 ralplan 의 합의와 크게 달라졌으면 그 사실을 기록한다.
    - 검토가 명세 공백을 드러내면(명세에 없어 새로 정해야 하는 동작) 사용자에게 묻는다(`--auto` 는 보수적 가정으로 정하고 `checklist` 에 넣는다). 답을 `02-spec.md` 에 새 항목과 새 수용 기준 번호로 덧붙이고, `interview` 에 `note` 로 기록한다. `summary` 는 그 단계의 요약으로 보이므로 "명세 개정: 항목 <번호>, <AC 번호>. 처음 요약: <끝 기록의 summary>" 처럼 처음 요약을 이어 적는다. 이후 단계는 개정된 명세로 판정한다.
    - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다.
-5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적을 보이고 어떻게 할지 묻는다(`--auto` 는 `stopped` 로 기록하고 보고).
+5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적을 보이고 둘 중 하나를 고르게 한다: 계획을 고쳐 새로 판정받기(ralplan 이 합의하지 못했으면 ralplan 부터, 아니면 새 ralph-qa), 멈춤. `APPROVE` 없이 다음 단계로 가는 선택지는 없다(`--auto` 는 `stopped` 로 기록하고 보고).
 
 - Codex 의 OMX `ralplan` 은 Critic 이 Architect 의 검토를 받는다. Architect 역할의 모델이 세션 모델과 다를 수 있다. 그 사실을 `note` 에 적는다.
 
@@ -328,10 +328,10 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
   - 서버가 `PREVIEW` 줄을 내지 않고 끝나면 `<S>` 를 실제 경로(`realpath`)로 바꿔 다시 부른다. 링크를 거친 경로로 부르면 아무것도 하지 않고 끝난다.
   - 명령 출력을 목업이나 실제 HTML 에 넣을 때는 `&`, `<`, `>` 를 escape 한다.
 - 질문: 목업 URL, 계획 요약(단계), 수용 기준 목록, 목업이 다루지 못한 것을 보이고 `승인`, `고쳐 줘`, `멈춤` 중 하나를 받는다.
-  - `고쳐 줘` 면 목업이나 수용 기준을 고치고 다시 묻는다. 계획이 바뀌는 수정이면 `03-plan.md` 를 고치고, 새 ralph-qa 실행(`--lens=plan`)으로 바뀐 부분을 판정받는다. 3단계 판정 기록을 입력에 넣고, 새 실행이라는 사실을 기록한다.
+  - `고쳐 줘` 면 목업이나 수용 기준을 고치고 다시 묻는다. 계획이 바뀌는 수정이면 `03-plan.md` 를 고치고, 새 ralph-qa 실행(`--lens=plan`)으로 바뀐 부분을 판정받는다. 3단계 판정 기록을 입력에 넣고, 새 실행이라는 사실과 판정을 `plan` 의 `note` 로 기록한다.
   - 세 번 고쳐도 승인되지 않으면 계속할지 묻는다.
 - 게이트: 사용자의 승인. `summary` 에 승인 근거를 적는다. `--auto` 면 `summary` 에 "자동 승인(--auto)" 을, `checklist` 에 "목업과 수용 기준을 사람이 승인하지 않음" 을 남긴다.
-- `mock` 의 `done` 은 `mock/expected/` 의 파일별 sha256 을 함께 기록한다. 그 뒤에는 `mock/expected/` 를 고치지 않는다. 기대 파일 자체가 틀려 고쳤으면 파일마다 `checklist` 에 `{"item": "승인 뒤 기대 파일 고침", "why": "<무엇을 왜 고쳤는지>", "ref": "mock/expected/<파일>"}` 로 적는다. `item` 은 이 글자 그대로 쓴다. `mock` 의 `done` 을 다시 기록하면 기준이 새로 잡히니, 사용자가 다시 승인했을 때만 한다.
+- `mock` 의 `done` 은 `mock/expected/` 의 파일별 sha256 을 함께 기록한다. 그 뒤에는 `mock/expected/` 를 고치지 않는다. 기대 파일 자체가 틀려 고쳤으면 파일마다 `checklist` 에 `{"item": "승인 뒤 기대 파일 고침", "why": "<무엇을 왜 고쳤는지>", "ref": "mock/expected/<파일>"}` 로 적는다. `item` 은 이 글자 그대로 쓴다. `mock` 의 `done` 을 다시 기록하면 기준이 새로 잡히니, 사용자가 다시 승인했을 때만 하고, 그때 `started` 는 기록하지 않는다(기록하면 구현부터 모두 다시 해야 한다).
 
 ## 5. 구현
 
@@ -481,7 +481,7 @@ node "<S>/references/chain-report.mjs" "<run>"
 
 ## 최종 보고
 
-1. 첫 줄: `chain-ledger.mjs show "<run>"` 의 `headline` 을 그대로 옮기고(`완료` 또는 `STOPPED(...)`), 사람이 볼 것의 수를 붙인다.
+1. 첫 줄: `chain-ledger.mjs show "<run>"` 의 `headline` 을 그대로 옮기고(`완료`, `완료(건너뜀: ...)`, `STOPPED(...)`), 사람이 볼 것의 수를 붙인다.
 2. 단계 표: 단계, 결과, 핵심 근거(판정, 시험 수, 점수) 한 줄씩.
 3. 검증 선언
    - 3단계와 6단계의 ralph-qa 선언 블록(좌석, 모델, 물려받은 강도), 게이트 블록(`게이트(관측)` 부터 `정리(관측)` 까지, 3단계는 `게이트: 선언 없음` 한 줄), 판정 줄, 반복 수(`반복: <돈 횟수>/<max>`)를 `03-ralph-qa.md`, `qa/ralph-qa-r<k>.md` 에서 글자 그대로 옮긴다. "검증 통과" 같은 문장으로 대신하지 않는다
@@ -503,7 +503,7 @@ node "<S>/references/chain-report.mjs" "<run>"
 4. 돌던 ralph-qa 실행은 되살리지 않는다. 좌석과 끈끈한 반대는 한 실행 안에서만 유지되기 때문이다.
    - 끊긴 실행을 `note` 로 `INCONCLUSIVE`(압축으로 좌석 상실)로 기록한다. 이 기록의 `verdict.blockers` 에 앞 판정의 blocker 를 좌석 id 와 함께 그대로 옮겨 적는다. 그래야 다시 압축돼도 `show` 의 `lastVerdict` 에서 되찾는다.
    - 새 실행을 한 번만 연다. 앞 실행의 `blockers` 는 낸 좌석과 함께 `AC-carry-1`, `AC-carry-2` 처럼 수용 기준에 넣는다. 저자의 "고쳤다" 는 그 수용 기준을 풀지 못한다. 새 실행의 판정으로만 풀린다.
-   - 새 실행도 `INCONCLUSIVE` 면 멈추고 사람의 판단을 받는다.
+   - 새 실행도 `INCONCLUSIVE` 면 멈추고, 새로 판정받을지 여기서 멈출지 묻는다.
    - 끊긴 5단계 critic 좌석 루프와 7단계 판정도 되살리지 않는다. 같은 방법으로 앞 실행을 `INCONCLUSIVE`(압축으로 좌석 상실)로 기록하고, 앞 회차 blocker 를 좌석 id 와 함께 `AC-carry-n` 으로 이월해 새 좌석 루프나 새 판정을 연다.
    - 검토자 수는 `show` 의 `agents` 다. 이어 하기에서 받은 다른 `--agents` 는 쓰지 않고 그 사실을 `checklist` 에 남긴다. 옛 실행 폴더(`agents` 가 `null`)는 3으로 이어 간다.
 5. 회차는 `maxRound` 다음 번호로 이어 센다. 앞 회차 파일을 덮어쓰지 않는다. `--max` 는 남은 횟수만 쓴다.

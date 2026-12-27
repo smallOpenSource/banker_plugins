@@ -14,7 +14,7 @@
 //
 // Exit codes: 0 done, 1 a file could not be read or written (a missing or broken --file included),
 // 2 a usage error or a rejected event (a stage started or ended before the one ahead of it is done, or ended without
-// what it must leave; GATES below).
+// what it must leave since it was last reopened; GATES below).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -256,15 +256,34 @@ function hasFile(dir, name) {
 
 const approved = (mine, names) => mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.verdict.result === "APPROVE";
 
-function missingOf(dir, id, events) {
+// Where the records that count for a stage begin: after its own last end, and after an earlier stage was worked on
+// again (`--from`, a fix loop), since verdicts from before that judged older work. A stage that only starts again,
+// as a resume after compaction does, keeps its verdicts. A repeated `done` of a stage with verdicts is new work; of
+// the mock it is only a new approval. The preflight changes nothing a later stage judges.
+const reworks = (e) => e.status === "started" || (e.status === "done" && Boolean(GATES[e.stage].approvals));
+function freshFrom(id, events) {
+  const before = STAGE_IDS.slice(1, STAGE_IDS.indexOf(id));
+  return events.map((e) => (e.stage === id ? e.status === "done" : before.includes(e.stage) && reworks(e))).lastIndexOf(true) + 1;
+}
+
+// An ended stage whose end came before such work on an earlier stage: it has to be done again.
+const outdated = (id, events) => events[freshFrom(id, events) - 1]?.stage !== id;
+
+// `ending` is the `done` about to be recorded: its own verdict counts too.
+function missingOf(dir, id, events, ending = []) {
   const { files = [], approvals = [], views } = GATES[id];
-  const mine = events.filter((e) => e.stage === id);
+  const mine = [...events.slice(freshFrom(id, events)), ...ending].filter((e) => e.stage === id);
   return [...files.filter((f) => !hasFile(dir, f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
     ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : [])];
 }
 
-// A stage still open, for a refusal and for `next`: what to call and what is not there yet.
-const openLine = (dir, id, events) => `${stageNo(id)}: ${GATES[id].calls}. 아직 없는 것: ${missingOf(dir, id, events).join(", ") || "done 기록"}`;
+// A stage still open, for a refusal and for `next`: what to call and what is not there yet. A reopened stage that
+// leaves only files still has the old ones, so the line says to do it again.
+function openLine(dir, id, events) {
+  const { approvals, views } = GATES[id];
+  const again = !approvals && !views && events.some((e) => e.stage === id && e.status === "done");
+  return `${stageNo(id)}: ${GATES[id].calls}. 아직 없는 것: ${missingOf(dir, id, events).join(", ") || (again ? "이 단계를 다시 한 뒤의 done 기록" : "done 기록")}`;
+}
 
 // Run folders made before the gates (no `gated` in run.json) are not checked, so an old run can still be resumed.
 function checkGate(dir, event, meta) {
@@ -276,7 +295,7 @@ function checkGate(dir, event, meta) {
   const { events } = readEvents(dir);
   const open = summarize(events).stages.slice(0, STAGE_IDS.indexOf(event.stage)).filter((s) => !FINISHED.has(s.status));
   if (open.length) throw new UsageError(`앞 단계가 끝나지 않아 ${event.stage} 의 ${event.status} 를 기록할 수 없습니다. 먼저 할 것은 ${openLine(dir, open[0].id, events)}`);
-  const missing = event.status === "done" ? missingOf(dir, event.stage, [...events, event]) : [];
+  const missing = event.status === "done" ? missingOf(dir, event.stage, events, [event]) : [];
   if (missing.length) throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}`);
 }
 
@@ -314,9 +333,13 @@ function hashOf(file) {
   }
 }
 
+// Files a file manager (Finder, Explorer) leaves in a folder it opens; nobody's expected output.
+const FOLDER_LITTER = [".ds_store", "thumbs.db", "desktop.ini"];
+
 function expectedHashes(dir, rel = EXPECTED_DIR) {
   if (!existsSync(join(dir, rel))) return [];
   return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((d) => {
+    if (FOLDER_LITTER.includes(d.name.toLowerCase())) return [];
     const path = `${rel}/${d.name}`;
     if (d.isDirectory()) return expectedHashes(dir, path);
     const hash = hashOf(join(dir, path));
@@ -501,7 +524,9 @@ function lastVerdict(mine) {
 
 function stageSummary(stage, events) {
   const mine = events.filter((e) => e.stage === stage.id);
-  const last = mine.filter((e) => e.status !== "note").at(-1);
+  const mark = mine.filter((e) => e.status !== "note").at(-1);
+  // An end an earlier stage's rework has overtaken is no end: the stage is open again.
+  const last = mark?.status === "done" && outdated(stage.id, events) ? { ...mark, status: "started" } : mark;
   const numbered = mine.filter((e) => e.round).map((e) => e.round);
   return { id: stage.id, label: stage.label, status: last ? last.status : "pending", ...stageTimes(mine, last),
     rounds: new Set(numbered).size, maxRound: numbered.length ? Math.max(...numbered) : 0, events: mine.length,

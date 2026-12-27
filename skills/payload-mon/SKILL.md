@@ -8,7 +8,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 # payload-mon — 상태표시줄 payload 모니터 켜기·끄기
 
-인자: `$ARGUMENTS` (`on`·`off`·`status` 중 하나, 비어 있으면 `status`. Codex 는 사용자 메시지에서 읽는다). 답변은 한글로 짧게.
+인자: `$ARGUMENTS` (`on`·`off`·`status` 중 하나. Codex 는 사용자 메시지에서 읽는다). 답변은 한글로 짧게.
 
 Claude Code 는 요청 본문이 32MB 를 넘으면 "Request too large (max 32MB)" 로 거절한다.
 이 한도는 토큰이 아니라 바이트라서, ctx(컨텍스트 %)가 낮아도 이미지나 큰 도구 결과가 쌓이면 걸린다.
@@ -16,6 +16,9 @@ Claude Code 는 요청 본문이 32MB 를 넘으면 "Request too large (max 32MB
 `setup-hud` 가 까는 래퍼 v4 는 이 스킬의 모듈로 크기를 늘 `se` 앞에 `PL:0.5M` 처럼 보이고, 블록이 내는 칸은 그 `PL:` 이 대신한다.
 
 ## 실행
+
+사용자가 `on` 이나 `off` 를 썼거나 켜거나 끄라고 했으면 그 명령을 바로 실행하고, 그 출력으로 보고한다. `status` 를 먼저 실행하지 않는다.
+인자가 없거나 상태만 물었을 때는 `status` 를 실행한다. 이때 `on`·`off` 는 실행하지 않는다.
 
 이 SKILL.md 가 있는 디렉터리의 절대경로로 스크립트를 실행하고, 출력 내용을 짧게 전한다.
 Claude Code 는 그 경로를 스킬 맨 위 "Base directory for this skill:" 로 보여 주고, Codex 는 스킬 목록의 이 SKILL.md 경로(file)로 보여 준다. npm 설치는 `~/.codex/skills/banker-payload-mon/`(프로젝트 범위 설치면 `./.codex/skills/banker-payload-mon/`), 플러그인 설치(`codex plugin add`)는 `~/.codex/plugins/cache/<마켓플레이스>/banker/<판>/skills/payload-mon/` 이다.
@@ -26,7 +29,6 @@ node "<이 스킬 디렉터리 절대경로>/scripts/payload-mon.mjs" <on|off|st
 ```
 
 - 명령에 넣는 인자는 `on`·`off`·`status` 세 단어 중 정확히 하나뿐이다. 사용자 입력을 그대로 셸에 붙이지 않는다. 그 밖의 값이면 실행하지 말고 사용법을 알린다.
-- `on`·`off` 는 사용자가 켜거나 끄라고 했을 때만 실행한다. 상태만 물으면 `status` 로 충분하다.
 - HUD 래퍼를 손으로 고치지 않는다. 스크립트가 대상 확인(OMC 커스텀 HUD 인지), 삽입 위치 확인, 쓰기 권한 확인, `node --check` 검증, 수정 전 백업을 한다. 손으로 고치면 이 안전장치를 건너뛴다.
 - 종료 코드 0 은 완료, 1 은 아무것도 바꾸지 않았다는 뜻이니 메시지를 그대로 전한다. 2 는 예기치 못한 오류로 중간에 멈춘 것이니 메시지를 전하고 `status` 로 상태를 확인한다.
 - 출력이 비어 있으면 스크립트가 실행되지 않은 것이다. 성공으로 보고하지 말고 경로부터 확인한다.
@@ -37,7 +39,7 @@ node "<이 스킬 디렉터리 절대경로>/scripts/payload-mon.mjs" <on|off|st
 - **Codex**: Codex 자신의 요청 크기는 재지 않는다. 32MB 한도와 세션 파일 형식은 Claude Code 의 것이기 때문이다.
   Codex 에서 실행해도 같은 머신의 Claude Code HUD 래퍼를 켜고 끄는 것만 하고, `status` 의 "현재 세션" 줄은 Claude Code 세션에서만 나온다.
   사용자가 Codex 쪽 표시를 기대하면 이 점을 먼저 알린다.
-  Codex 의 `workspace-write` 샌드박스는 `~/.claude` 쓰기를 막는다. `status` 는 읽기만 해 그대로 된다. `on`, `off` 는 샌드박스 밖 실행으로 승인을 요청해 돌린다.
+  Codex 의 `workspace-write` 샌드박스는 `~/.claude` 쓰기를 막는다. `on`, `off` 는 샌드박스 밖 실행으로 승인을 요청해 돌린다(`status` 는 읽기만 해 승인이 필요 없다).
   승인 없이 돌리면 종료 1 과 `EROFS` 로 끝나고 아무것도 바뀌지 않는다(승인한 실행은 Codex 0.144.5 에서 확인). 승인을 요청할 수 없거나(승인 정책 `never`) 거부되면, 같은 명령을 Codex 입력창에서 `!` 를 붙여 사용자가 직접 실행하게 안내한다(예: `!node "<경로>" on`). 사용자가 친 `!` 명령은 샌드박스 밖에서 돈다(Codex 0.144.5, `-a never` 에서 실측). `codex exec` 처럼 사람이 없는 실행이면 그 명령을 보고하고 멈춘다. `--add-dir ~/.claude` 처럼 설정 폴더를 통째로 여는 방법은 쓰지 않는다. 그 세션이 훅과 설정을 고칠 수 있게 되어 샌드박스가 무력해진다.
 
 ## 동작

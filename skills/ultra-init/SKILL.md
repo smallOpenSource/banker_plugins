@@ -19,7 +19,7 @@ Once this skill is invoked, run its phases in order even when the work looks sma
    | Phase 1 plan | `ralplan` | the plan file, and an approval from an Architect and from a Critic, each a sub-agent spawned in this run |
    | Before Phase 2 baseline | `gate-evidence.mjs` `init`, `run --iter 0` | an iteration-0 record per dimension in `<g>/evidence.md` (or its `not-a-git-tree` stop) |
    | Phase 2 build | `ralph` | Claude Code: this session's `prd.json` with every story `passes: true`. Codex: the `RALPH COMPLETE` line |
-   | Phase 3 QA | `ralph-qa` | its `판정:` line, given by 3 or more reviewer sub-agents |
+   | Phase 3 QA | `ralph-qa` | its `판정: APPROVE` line, given by 3 or more reviewer sub-agents |
    | Phase 4 complete | `cancel`, the summary | the QA block copied from ralph-qa's report |
 
 3. Before you start an item, look at the evidence of the item above it. If it is not there, do that item now; do not start the next one. No product file changes before `ralph` has been called in Phase 2.
@@ -111,7 +111,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 
 ### Phase 4 — COMPLETE (완료 / 정리)
 - `Skill("oh-my-claudecode:cancel")` → clear ralph / mode state cleanly (don't leave stale state files). On Codex banker's `ralph` sets no OMX mode: there is nothing to cancel for it.
-- Emit a **concise, evidence-backed summary**. Its first line is `완료` only when every item of the task list has its evidence, else `STOPPED(<item> 건너뜀)`. Then: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
+- Emit a **concise, evidence-backed summary**. Its first line is `완료` only when every item of the task list has its evidence, else `STOPPED(<item> 건너뜀)` for an item left out, or `STOPPED(<ITERATE, INCONCLUSIVE or what stopped it>)`. Then: what was planned (plan path), stories delivered, files touched, reviewer verdict, deslop result, the QA block, the result of the `<g>` cleanup (removed, or the path left and why), and the baseline failures that predate the change (the `baseline` gates and ralph's closeout list), listed apart.
 - **QA block:** copied character for character from ralph-qa's report; a sentence such as "QA approved, all tests passed" does not replace it. Without `--gates` the gate block is its one `게이트: 선언 없음` line.
   ```
   <ralph-qa's gate block, every line from 게이트(관측): on>

@@ -181,7 +181,9 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
   // npx 로만 쓴 것을 설치했다고 보고하지 않게 함
   assert.match(check, /^command -v hyperframes >\/dev\/null && echo "[^"\n]*" \|\| echo "hyperframes=전역 명령 없음/m);
-  assert.match(check, /"설치했다" 고 적지 않는다[^\n]*오프라인이면[^\n]*`npm i -g hyperframes@<판>`/);
+  assert.match(check, /"설치했다" 고 적지 않는다/);
+  // 4-field 보고 틀 뒤의 고정 줄로 두어 보고에서 빠지지 않게 함
+  assert.match(check, /^4-field 보고:[^\n]*\n전역 명령이 없으면[^\n]*그대로 옮겨 적음[^\n]*오프라인이면[^\n]*`npm i -g hyperframes@<판>`/m);
 });
 
 test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
@@ -260,6 +262,38 @@ test("interval-report 는 READ-BACK 이 지금 시각을 찍고, 보고서를 he
   const file = "skills/interval-report/SKILL.md";
   assert.match(section(file, "### READ-BACK 불변 규칙"), /^printf 'now=%s [^\n]*date '\+%Y-%m-%d %H:%M %Z'/m);
   assert.match(section(file, "### 2. 보고서 렌더"), /셸 heredoc 으로 쓰지 않는다/);
+});
+
+test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_BROWSERS_PATH 를 봄(세 셸에서 같은 줄)", () => {
+  const found = FILES.flatMap((file) => read(file).split("\n").filter((l) => /^\s*node -e .*ms-playwright/.test(l)).map((l) => ({ file, line: l.trim() })));
+  assert.deepEqual(found.map(({ file }) => file).sort(), ["play-qa", "setup-playwright", "ultra-ui-qa"].map((s) => `skills/${s}/SKILL.md`));
+  assert.equal(new Set(found.map(({ line }) => line)).size, 1);
+  assert.deepEqual(UNITS.filter(({ text }) => /\bls "?\$\{PLAYWRIGHT_BROWSERS_PATH/.test(text)).map(where), []);
+  const [{ line }] = found, body = line.slice('node -e "'.length, -1);
+  // 큰따옴표 안에서 bash 와 PowerShell 이 바꾸는 글자가 없음
+  assert.doesNotMatch(body, /["$`!\\]/);
+  const home = mkdtempSync(join(tmpdir(), "banker-pw-")), set = join(home, "set");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: "", XDG_CACHE_HOME: "", PLAYWRIGHT_BROWSERS_PATH: "" };
+  const say = (r) => { assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const shell = (more) => say(process.platform === "win32"
+    ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(line, "utf16le").toString("base64")], { env: { ...env, ...more }, encoding: "utf8" })
+    : spawnSync("sh", ["-c", line], { env: { ...env, ...more }, encoding: "utf8" }));
+  const as = (platform) => say(spawnSync(process.execPath, ["-e", `Object.defineProperty(process,'platform',{value:'${platform}'});${body}`], { env, encoding: "utf8" }));
+  try {
+    for (const [platform, ...dir] of [["linux", ".cache"], ["darwin", "Library", "Caches"], ["win32", "AppData", "Local"]]) {
+      const base = join(home, ...dir, "ms-playwright");
+      assert.equal(as(platform), `${base}: NONE`);
+      mkdirSync(join(base, "chromium-1200"), { recursive: true });
+      mkdirSync(join(base, "ffmpeg-1011"));
+      assert.equal(as(platform), `${base}: chromium-1200`);
+    }
+    assert.match(shell({}), /ms-playwright: chromium-1200$/);
+    assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: NONE`);
+    mkdirSync(join(set, "chromium_headless_shell-1201"), { recursive: true });
+    assert.equal(shell({ PLAYWRIGHT_BROWSERS_PATH: set }), `${set}: chromium_headless_shell-1201`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("summary-wiki 는 비밀값이 든 부분만 빼고, 찾은 값을 답에도 적지 않게 함", () => {
