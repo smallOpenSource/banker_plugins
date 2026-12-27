@@ -51,6 +51,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜
    게이트: 선언 없음(<까닭>)
    판정: APPROVE(모델축 미커버 — 저자 요청) — 내부 3/3, 외부 0, 미해소 blocker 0, ERROR 0, 좌석 상실 0
+   반복: <돈 횟수>/<--max, 주지 않았으면 5>
    ```
 
 ## 독립성 3축
@@ -479,6 +480,7 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 백본(선언): type=Plan · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상")
 독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ✅
 판정: APPROVE(3축) — 내부 3/3, 외부 2/2, 미해소 blocker 0, ERROR 0, 좌석 상실 0
+반복: <돈 횟수>/<--max, 주지 않았으면 5>
 ```
 
 물을 수 없어 `fallback` 으로 앉혔다면 선택 줄에 `codex → gpt-5.5 (fallback — 질문 불가, 다른 후보: gpt-5.6-sol)` 처럼 적는다.
