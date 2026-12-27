@@ -332,8 +332,12 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 ```
 
 5. 넘길 파일 목록(`<이름>.html`, `handoff.md`, `handoff.sha256`)과 sha256 을 사용자에게 보고. 받는 팀의 대조 명령은 안내 1절에 있음
-6. 최종 보고에 실기기 확인 항목을 결과 또는 미확인으로 적음. 회신은 기다리지 않음
+6. 최종 보고에 `실기기 확인: <결과 또는 미확인>` 줄을 그대로 둠. 회신은 기다리지 않음
 7. 최종 보고에 독립 검토와 한글 검수의 마지막 판정을 검토자마다 적음. 합의하지 못했으면 첫 줄에 그 사실과 남은 지적을 적음
+
+1, 2의 지적을 고칠 때
+- 3명의 지적을 모두 받은 뒤 한 번에 고침. 고친 곳은 1, 2의 같은 검토자와 검수자에게 이어 보내 다시 판정받음. 새로 띄우지 않음(보내는 도구는 [gates.md](references/gates.md) 3절)
+- `<단일>` 과 보고 JSON(`build.json`, `check.json`, `compare.json`)은 손으로 고치지 않음. 입력이나 옵션을 고쳐 3단계부터 다시 함. 그래도 남는 지적은 최종 보고에 적음
 
 ## 사람 확인 지점
 
@@ -363,7 +367,7 @@ node "<R>/workdir.mjs" sha256 "<작업 폴더>/out/handoff.sha256"
 | `har-to-mock.mjs` | HAR 를 응답 표 JSON 으로 |
 | `build-single.mjs` | 사이트 폴더를 단일 파일로 |
 | `check-single.mjs` | 정적 검사 8종, 브라우저 검사, 원본 폴더판 비교 |
-| `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기, sha256 대조 |
+| `workdir.mjs` | 가짜 토큰 만들기, 장부 읽기와 기준 개정 줄 뽑기, sha256 대조 |
 | `common.mjs`, `playwright-node.mjs`, `remove-tree.mjs` | 도구들이 함께 쓰는 모듈. CLI 없음. 도구와 같은 폴더에 있어야 함 |
 | `mock-runtime.js` | 단일 파일 안에서 도는 런타임. 빌드가 넣음. 블록 형식은 파일 머리 주석 |
 
