@@ -118,7 +118,7 @@ console = []
 events = []  # 새 창, 내려받기, 대화창
 sent = []  # 요청과 답
 dialogs = {"accept": False}
-phase = {"acting": False}
+phase = {"acting": False, "idle": []}  # idle: 누르기 앞 1초에 나온 요청
 last = {}  # 바로 앞에 뽑은 목록. 저절로 바뀌는 것을 가리는 데 쓴다
 names = {}  # 요소마다 저절로 나왔던 이름(숫자는 뺀 꼴)
 moving = set()  # 누르기 바로 앞 1초에 저절로 바뀐 요소와, 다시 그려진 모양
@@ -297,18 +297,49 @@ def broken(call):
     return failed and not benign(call["line"])
 
 
-def excuse():
-    """예상한 실패와, 그 요청 때문에 나온 콘솔 줄 하나씩을 실패에서 뺀다."""
+def foreseen(s, status):
+    """status 가 이 요청에 예상한 답인지. 동작 중의 요청은 누르기 앞 1초에도 같은 답이 나왔을 때만이다."""
+    if s["acting"]:
+        same = [i for i in s["idle"] if (i["url"], i["status"]) == (s["url"], status)]
+        return any(foreseen(i, status) for i in same)
+    where = urlsplit(s["url"])
+    names = (s["url"], where.path, f"{where.path}?{where.query}")
+    return any(a in names and c == status for a, c in FIRST)
+
+
+def told(text, url, status):
+    """그 요청의 실패를 알리는 콘솔 줄인지."""
+    return f"status of {status} " in text and text.endswith(f"({url})")
+
+
+def hear():
+    """콘솔 줄이 답보다 먼저 왔으면 그 상태를 요청에 적는다. 브라우저를 닫으면 답은 끝내 오지 않는다.
+
+    그 줄을 냈을 수 있는 요청이 모두 예상한 것일 때만 적는다.
+    """
     for s in sent:
-        where = urlsplit(s["url"])
-        names = (s["url"], where.path, f"{where.path}?{where.query}")
-        if not s["acting"] and any(a in names and c == s["status"] for a, c in FIRST):
-            s["expected"] = True
+        for code in {c for _, c in FIRST} if s["status"] in ("", "끊김") else ():
+            calls = [x for x in sent if x["url"] == s["url"]]
+            lines = [t for k, t in console if k in ("error", "expected")]
+            heard = sum(told(t, s["url"], code) for t in lines)
+            open_calls = [x for x in calls if x["status"] in ("", "끊김")]
+            if heard > sum(x["status"] == code for x in calls) and all(
+                foreseen(x, code) for x in open_calls
+            ):
+                s["status"] = code
+                break
+
+
+def excuse():
+    """예상한 실패와, 그 요청 때문에 나온 콘솔 줄 하나씩을 실패에서 뺀다. 답이 늦게 올 수 있어 부를 때마다 모두 다시 본다."""
+    hear()
+    for s in sent:
+        if foreseen(s, s["status"]):
+            s["expected"], s["polled"] = True, s["acting"]
         if not s["expected"] or s["excused"]:
             continue
         for n, (kind, text) in enumerate(console):
-            hit = f"status of {s['status']} " in text and text.endswith(f"({s['url']})")
-            if kind == "error" and hit:
+            if kind == "error" and told(text, s["url"], s["status"]):
                 console[n], s["excused"] = ("expected", text), True
                 break
 
@@ -533,15 +564,6 @@ def evidence(page, url, before, at, expect=()):
     return [x for x in seen if x], bad
 
 
-def poll(idle, calls):
-    """누르기 앞 1초에도 나온, FIRST 에 적은 실패는 동작 중에 나와도 예상한 것이다."""
-    excuse()
-    known = {(s["url"], s["status"]) for s in idle if s["expected"]}
-    for s in calls:
-        if (s["url"], s["status"]) in known:
-            s["expected"] = s["polled"] = True
-
-
 def marks():
     return len(console), len(events), len(sent)
 
@@ -574,12 +596,11 @@ def act(page, items, item, do=None, accept=False, expect=()):
     item["touched"], quiet = True, at[2]
     pressed.update(uid.split(":")[0] for uid in last)
     before, at, dialogs["accept"] = snapshot(page), marks(), accept
-    phase["acting"] = True
+    phase.update(acting=True, idle=sent[quiet : at[2]])
     error, end = perform(page, item, do), time.monotonic() + ANSWER_SEC
     page.wait_for_timeout(WATCH_MS)
     while any(not s["status"] for s in sent[at[2] :]) and time.monotonic() < end:
         page.wait_for_timeout(250)
-    poll(sent[quiet : at[2]], sent[at[2] :])
     seen, bad = evidence(page, url, before, at, expect)
     phase["acting"] = False
     bad = [b for b in bad if b not in idle_bad]
@@ -640,9 +661,7 @@ def on_request(r):
     except Exception:  # 새 창의 첫 요청에는 아직 화면이 없다
         frame = None
     call = dict(request=r, url=r.url, line=f"{r.method} {r.url[:100]}", status="")
-    call.update(
-        frame=frame, acting=phase["acting"], expected=False, excused=False, polled=False
-    )
+    call.update(phase, frame=frame, expected=False, excused=False, polled=False)
     sent.append(call)
 
 

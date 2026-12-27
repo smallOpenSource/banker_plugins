@@ -71,6 +71,10 @@ setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("e
   // 1초마다 처음 보는 글로 바뀌는 카드
   "/headline": `<div id="h" style="cursor:pointer" onclick="document.getElementById('n').textContent = '기사 열림'">가</div><button onclick="document.getElementById('n').textContent = '눌림'">옆 단추</button><p id="n"></p><script>let i = 0; setInterval(() => { document.getElementById("h").textContent = String.fromCharCode(44032 + 28 * ++i) + " 소식"; }, 1000);</script>`,
   "/poll": `<button onclick="document.getElementById('n').textContent = '눌림'">단추</button><button onclick="fetch('/none')">없는 요청</button><p id="n"></p><script>fetch("/session"); setInterval(() => fetch("/session"), 900);</script>`,
+  // /slow 는 1.5초 뒤에 답한다. start() 를 부르면 0.9초마다 되풀이한다.
+  "/slowpoll": `<button>단추</button><button onclick="fetch('/slow-none')">없는 요청</button><button onclick="fetch('/slow', { method: 'POST' })">다른 상태</button><button onclick="fetch('/slow')">새 실패</button><script>fetch("/slow"); const start = () => { setInterval(() => fetch("/slow"), 900); };</script>`,
+  // 하니스가 화면의 글을 읽는 바로 그때마다 요청이 나간다
+  "/readpoll": `<button>단추</button><script>fetch("/session"); Object.defineProperty(document.documentElement, "outerHTML", { get() { fetch("/session"); return ""; } });</script>`,
   // 1초마다 스스로 통째로 다시 그리는 화면
   "/redraw": `<div id="root"></div><script>let n = 0; const draw = () => { document.getElementById("root").innerHTML = "<button onclick='n++;draw()'>올리기</button><button>옆 단추</button><p>누른 수 " + n + "</p><p>" + Date.now() + "</p>"; }; draw(); setInterval(draw, 1000);</script>`,
   "/login-page": `<input type="password" id="pw" aria-label="비밀번호"><button onclick="fetch('/login', { method: 'POST', body: document.getElementById('pw').value }).then((r) => { document.getElementById('n').textContent = r.ok ? '들어옴' : '틀림'; })">로그인</button><p id="n"></p><script>fetch("/session")</script>`,
@@ -93,6 +97,7 @@ const PIC = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rec
 function serve(req, res) {
   if (req.url === "/session") return void res.writeHead(401).end();
   if (req.url === "/login") return void req.on("data", (pw) => res.writeHead(String(pw) === "맞음" ? 200 : 401).end());
+  if (req.url.startsWith("/slow") && req.url !== "/slowpoll") return void setTimeout(() => res.writeHead(req.url !== "/slow" ? 404 : req.method === "POST" ? 403 : 401).end(), 1500);
   if (req.url === "/hang") return; // 끝내 답하지 않는다
   if (req.url === "/blank.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC.replace("<rect", "<g"));
   if (req.url === "/pic.svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PIC);
@@ -318,6 +323,30 @@ test("harness.py: FIRST 에 적은 요청이 되풀이되면 동작 중에 나�
   assert.deepEqual([other.code, absent.code, unlisted.code], [1, 1, 1]);
 });
 
+test("harness.py: 되풀이된 요청의 답이 증거를 모은 뒤에 와도 예상한 것이고, 다른 실패는 늦게 와도 실패다", async (t) => {
+  if (!needPython(t, python)) return;
+  const slow = (name, { rest = "", start = 'page.evaluate("start()")\npage.wait_for_timeout(1000)\n' } = {}) => `harness.FIRST = [("/slow", 401)]\nharness.ANSWER_SEC = 0\n${start}act(page, items, pick(items, "버튼", "${name}")${rest})\npage.wait_for_timeout(2500)\nfor i in items: mark(i, DONE, "봄")`;
+  const [ok, unlisted, other, fresh, absent] = await Promise.all([slow("단추"), slow("없는 요청"), slow("다른 상태"), slow("새 실패", { start: "" }), slow("단추", { rest: ", expect=[401]" })].map((x, n) => run("/slowpoll", x, { tag: n })));
+  assert.match(ok.out, /버튼 1 단추 — 바뀐 것: .*\/slow 답 없음/, "증거를 모을 때는 답이 없었다");
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(unlisted.out, /\[FAIL\] 콘솔 에러 0.*errors=\['[^']*404[^']*\/slow-none\)'\]/, "적지 않은 주소");
+  assert.match(other.out, /\[FAIL\] 콘솔 에러 0.*errors=\['[^']*403[^']*\/slow\)'\]/, "다른 상태 코드");
+  assert.match(fresh.out, /\[FAIL\] 콘솔 에러 0.*errors=\['[^']*401[^']*\/slow\)'\]/, "누르기 앞에는 나오지 않던 것");
+  assert.match(absent.out, /\[실패\] 버튼 1 단추 — .*예상한 401 이 나오지 않음/);
+  assert.deepEqual([unlisted.code, other.code, fresh.code, absent.code], [1, 1, 1, 1]);
+});
+
+test("harness.py: 증거를 모으는 사이에 나간 요청과, 콘솔 줄만 오고 답은 처리되지 않은 요청도 예상한 것으로 본다", async (t) => {
+  if (!needPython(t, python)) return;
+  const first = 'harness.FIRST = [("/session", 401)]\n', press = 'act(page, items, pick(items, "버튼", "단추"))\n', done = 'for i in items: mark(i, DONE, "봄")\n';
+  const deaf = `${first}${press}${done}harness.on_answer = lambda *a: None\n`, wait = "page.wait_for_timeout(1500)"; // 이 뒤로 답을 처리하지 못한다
+  const [reading, unheard, none] = await Promise.all([["/readpoll", first + press + done + wait], ["/poll", deaf + wait], ["/poll", `${deaf}page.evaluate("void fetch('/none')")\n${wait}`, { tag: "none" }]].map((x) => run(...x)));
+  assert.equal(reading.code, 0, reading.out);
+  assert.equal(unheard.code, 0, unheard.out);
+  assert.match(none.out, /\[FAIL\] 콘솔 에러 0.*errors=\['[^']*404[^']*\/none\)'\]/);
+  assert.equal(none.code, 1, none.out);
+});
+
 test("harness.py: 스스로 통째로 다시 그리는 화면의 단추도 누르고, 판정한 뒤 다시 그려져도 새 항목이 되지 않는다", async (t) => {
   if (!needPython(t, python)) return;
   const { code, out } = await run("/redraw", `${acts(["버튼", "올리기"])}\nact(page, items, pick(items, "버튼", "옆 단추", nth=-1))\nfor i in items: mark(i, DONE, "봄")\npage.wait_for_timeout(2500)`);
@@ -431,6 +460,33 @@ function call(code) {
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }
+
+/**
+ * 사건을 적은 순서대로 넣고 report 처럼 센 뒤에 남은 콘솔 오류의 상태 코드. FIRST 는 /session 401 하나다.
+ * ["ask", 요청 이름, 주소], ["answer", 요청 이름, 상태], ["say", 주소, 상태](콘솔 줄), ["press"](바로 앞까지 나온 요청이 누르기 앞의 것), ["done"]
+ */
+const leftover = (...steps) => call(`(lambda asked, steps: [FIRST.append(("/session", 401)), [dict(
+  ask=lambda name, url: (asked.update({name: type("R", (), dict(url="http://h" + url, method="GET", is_navigation_request=lambda r: False))()}), on_request(asked[name])),
+  answer=lambda name, status: on_answer(asked[name], lambda old: status),
+  say=lambda url, status: console.append(("error", f"Failed to load resource: the server responded with a status of {status} () (http://h{url})")),
+  press=lambda: phase.update(acting=True, idle=list(sent)), done=lambda: phase.update(acting=False),
+)[do](*rest) for do, *rest in steps], excuse(), excuse(), [int(t.split("status of ")[1][:3]) for kind, t in console if kind == "error"]][-1])({}, ${JSON.stringify(steps)})`);
+
+test("harness.py: 답보다 먼저 온 콘솔 줄은, 그 줄을 냈을 수 있는 요청이 모두 예상한 것일 때만 뺀다", (t) => {
+  if (!needPython(t, plain)) return;
+  const idle = [["ask", "a", "/session"], ["answer", "a", 401], ["say", "/session", 401]], ask = ["ask", "b", "/session"], say = ["say", "/session", 401];
+  assert.deepEqual(leftover(ask, say), [], "동작 밖의 요청");
+  assert.deepEqual(leftover(ask, ["answer", "b", "끊김"], say), [], "브라우저를 닫아 끊긴 것");
+  assert.deepEqual(leftover(...idle, ["press"], ask, ["done"], say), [], "동작 중에 되풀이된 요청");
+  assert.deepEqual(leftover(ask, say, say), [401], "한 요청은 한 줄만 뺀다");
+  assert.deepEqual(leftover(...idle, say), [401], "답을 기다리는 요청이 없음");
+  assert.deepEqual(leftover(ask, ["say", "/session", 403]), [403], "다른 상태 코드");
+  assert.deepEqual(leftover(["ask", "b", "/me"], ["say", "/me", 401]), [401], "적지 않은 주소");
+  assert.deepEqual(leftover(["press"], ask, ["done"], say), [401], "동작이 새로 만든 실패");
+  assert.deepEqual(leftover(["press"], ask, ["done"], ["ask", "c", "/session"], say), [401], "동작이 만든 것일 수도 있는 줄");
+  assert.deepEqual(leftover(["press"], ask, ["done"], ["answer", "b", 401], ["ask", "c", "/session"], say), [401], "이미 답한 요청의 줄");
+  assert.deepEqual(leftover(["ask", "a", "/session"], ["answer", "a", 200], ["press"], ask, ["done"], ["answer", "b", 401], say), [401], "누르기 앞에는 성공하던 요청");
+});
 
 /** 줄마다 필터를 돌려 쓰는 PNG. pixel(x, y) 는 색의 배열. */
 function png(width, height, channels, pixel) {
