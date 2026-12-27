@@ -20,13 +20,19 @@ after(() => { for (const d of [root, home]) rmSync(d, { recursive: true, force: 
 const SEAT = "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)";
 const MACHINE = "[Environment]::GetEnvironmentVariable('Path', 'Machine')";
 const SETS = /^ *\[Environment\]::SetEnvironmentVariable\([^\n]*$/gm;
-/** SKILL.md 에서 사용자 PATH 에 쓰는 & { } 하나 */
-function writer(skill) {
+const ADMIN_SEAT = "[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', $true)";
+/** SKILL.md 에서 레지스트리의 그 자리에 쓰는 & { } 하나 */
+function blockWith(skill, seat) {
   const text = readFileSync(fileURLToPath(new URL(`../skills/${skill}/SKILL.md`, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
-  const block = [...text.matchAll(/^& \{[^\n]*\n[\s\S]*?^\}$/gm)].map((m) => m[0]).find((b) => b.includes(SEAT));
-  assert.ok(block, `${skill}: 사용자 PATH 에 쓰는 블록이 있어야 함`);
-  assert.ok(block.includes(MACHINE) && block.match(SETS)?.length === 1, `${skill}: 시험이 바꿔 끼울 자리가 달라짐`);
+  const block = [...text.matchAll(/^& \{[^\n]*\n[\s\S]*?^\}$/gm)].map((m) => m[0]).find((b) => b.includes(seat));
+  assert.ok(block, `${skill}: ${seat} 에 쓰는 블록이 있어야 함`);
   return block;
+}
+/** 사용자 PATH 에 쓰는 블록. 시스템 PATH 를 machine 으로 바꾸고 JAVA_HOME 을 쓰는 줄은 뺌 */
+function writer(skill, machine) {
+  const block = blockWith(skill, SEAT);
+  assert.ok(block.includes(MACHINE) && block.match(SETS)?.length === 1, `${skill}: 시험이 바꿔 끼울 자리가 달라짐`);
+  return block.replace(MACHINE, () => quote(machine)).replace(SETS, "");
 }
 const KEY = `Software\\banker-test-${process.pid}`;
 const FAKE = `$fake = [pscustomobject]@{ v = $null; kind = '' }
@@ -35,12 +41,12 @@ $fake | Add-Member ScriptMethod SetValue { param($n, $x, $k) $this.v = $x; $this
 $fake | Add-Member ScriptMethod Close { }`;
 const REAL = `$fake = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${KEY}')`;
 const quote = (s) => `'${s.replaceAll("'", "''")}'`;
-/** 사용자 PATH 가 user, 시스템 PATH 가 machine 일 때 블록을 두 번 돌린 뒤의 { path, kind, said } */
-function twice(skill, programs, user, machine) {
-  const block = writer(skill).replace(SEAT, WIN ? `[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${KEY}', $true)` : "$fake").replace(MACHINE, quote(machine)).replace(SETS, "");
+/** seat 의 PATH 가 start 일 때 블록을 두 번 돌린 뒤의 { path, kind, said } */
+function twice(source, seat, programs, start) {
+  const block = source.replace(seat, () => WIN ? `[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${KEY}', $true)` : "$fake");
   const script = [
     "$ErrorActionPreference = 'Stop'", `$env:ProgramFiles = ${quote(programs)}`, "$env:BANKER_T = 'C:\\풀린 자리'", WIN ? REAL : FAKE,
-    user === null ? "" : `$fake.SetValue('Path', ${quote(user)}, 'ExpandString')`,
+    start === null ? "" : `$fake.SetValue('Path', ${quote(start)}, 'ExpandString')`,
     `$said = @(${block}\n${block})`,
     "$kind = if ($fake -is [Microsoft.Win32.RegistryKey]) { [string]$fake.GetValueKind('Path') } else { $fake.kind }",
     "$path = $fake.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
@@ -64,11 +70,23 @@ for (const [skill, c] of Object.entries(CASES)) {
     writeFileSync(join(programs, ...c.made, c.exe), "");
     const dir = `${WIN ? join(programs, ...c.made.slice(0, -1)) : [programs, ...c.made.slice(0, -1)].join(skill === "docs-setup" ? "\\" : "/")}\\bin`;
     const old = "%BANKER_T%\\bin;C:\\내 도구";
-    const got = twice(skill, programs, old, "C:\\Windows");
+    const add = (user, machine = "C:\\Windows") => twice(writer(skill, machine), SEAT, programs, user);
+    const got = add(old);
     assert.deepEqual([got.path, got.kind], [c.join(old, dir), "ExpandString"], "%...% 를 풀지 않음");
     assert.deepEqual(got.said, [`사용자 PATH 에 더함: ${dir}`, `이미 PATH 에 있음: ${dir}`]);
-    assert.equal(twice(skill, programs, `${old};`, "C:\\Windows").path, c.join(old, dir), "끝의 ; 가 겹치지 않음");
-    assert.equal(twice(skill, programs, null, "C:\\Windows").path, dir, "사용자 PATH 가 없던 PC");
-    assert.equal(twice(skill, programs, old, `C:\\Windows;${dir}\\`).path, old, "시스템 PATH 에 있으면 더하지 않음");
+    assert.equal(add(`${old};`).path, c.join(old, dir), "끝의 ; 가 겹치지 않음");
+    assert.equal(add(null).path, dir, "사용자 PATH 가 없던 PC");
+    assert.equal(add(old, `C:\\Windows;${dir}\\`).path, old, "시스템 PATH 에 있으면 더하지 않음");
   });
 }
+test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 한 번만 둠", { skip: PS ? false : "pwsh 가 없음" }, () => {
+  const programs = join(root, "admin");
+  mkdirSync(join(programs, "Microsoft", "jdk-21.0.1-hotspot"), { recursive: true });
+  const dir = `${WIN ? join(programs, "Microsoft", "jdk-21.0.1-hotspot") : `${programs}/Microsoft/jdk-21.0.1-hotspot`}\\bin`;
+  const put = (start) => twice(blockWith("setup-java", ADMIN_SEAT), ADMIN_SEAT, programs, start);
+  const old = "C:\\java8\\bin;%BANKER_T%\\bin";
+  const got = put(old);
+  assert.deepEqual([got.path, got.kind], [`${dir};${old}`, "ExpandString"], "%...% 를 풀지 않음");
+  assert.ok(got.said[0].endsWith(old), "되돌릴 값을 찍음");
+  assert.equal(put(`C:\\java8\\bin;${dir}\\;%BANKER_T%\\bin`).path, `${dir};${old}`, "뒤에 있던 것을 앞으로 옮김");
+});

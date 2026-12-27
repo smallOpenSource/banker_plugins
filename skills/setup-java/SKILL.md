@@ -120,8 +120,23 @@ winget install --id Microsoft.OpenJDK.21 -e
 }
 ```
 - 새 터미널의 PATH 는 Machine 이 앞이고 User 가 뒤다. Machine 에 구버전(Java 8 등)이 있으면 User 에 더해도 구버전이 먼저 잡힌다.
-- `where java` 의 자리나 판이 21 이 아니면, 구버전을 지우거나 관리자 권한으로 Machine PATH 에서 뒤로 옮겨야 한다고 알린다. `JAVA_HOME` 을 읽는 도구는 그대로 21 을 쓴다.
+- 위 블록에서 21 이 아니면 나온 판과 `where java` 의 자리를 그대로 보고하고, 아래를 관리자 PowerShell 에서 칠 명령으로 준다. 직접 돌리지 않는다. 구버전 `java` 를 PATH 로 찾던 다른 프로그램도 21 을 쓰게 된다고 함께 알린다. `JAVA_HOME` 을 읽는 도구는 이 명령 없이도 21 을 쓴다.
 - "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 21 이 나온 것에만 적는다.
+```powershell
+& {   # 관리자 PowerShell. 시스템 PATH 의 맨 앞에 JDK 21 을 둠
+  $ErrorActionPreference = 'Stop'
+  $jdk = (Get-ChildItem "$env:ProgramFiles\Microsoft\jdk-21*" -Directory | Select-Object -First 1).FullName
+  if (-not $jdk) { throw "jdk-21 폴더가 없음: $env:ProgramFiles\Microsoft" }
+  $dir = "$jdk\bin"
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+  $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  "바꾸기 전 시스템 PATH(되돌릴 때 씀): $old"
+  $rest = $old -split ';' | Where-Object { $_ -and $_.Trim('"').TrimEnd('\') -ne $dir }
+  $key.SetValue('Path', ((@($dir) + @($rest)) -join ';'), 'ExpandString')
+  $key.Close()
+  "시스템 PATH 맨 앞에 둠: $dir (로그아웃했다 다시 로그인하면 모든 새 터미널에 적용)"
+}
+```
 
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
 ```bash
