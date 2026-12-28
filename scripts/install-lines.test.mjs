@@ -357,6 +357,43 @@ test("setup-tmux 의 감지가 3.2 이상이면 자리와 관계없이 깔지 �
   }
 });
 
+// `NOPASSWD: ALL` 과 암호를 묻는 줄을 함께 가진 계정에서 `sudo -n true` 는 되고 `sudo -n -v` 는 실패한다. 세션이 뒤의 것으로 재고 설치를 그만뒀다(2026-12-28).
+const ADMIN = /^case "\$\(uname -s\)" in MINGW\*[^\n]*sudo -n true[^\n]*\n[^\n]*관리자 권한: \$A[^\n]*$/m;
+test("sudo 를 치는 설치 스킬이 sudo -n true 로 재고, 감지의 줄이 다섯 스킬에서 같음", () => {
+  const using = [...new Set(UNITS.filter(({ file, text }) => /(?:^|\/)(?:setup-[\w-]+|[\w-]+-setup)\/SKILL\.md$/.test(file) && /^(?:[^#`\n]*\s)?sudo [a-z-]/m.test(text)).map(({ file }) => file))];
+  assert.ok(using.length >= 7, using.join(", "));
+  assert.deepEqual(using.filter((file) => !/sudo -n true/.test(read(file))), []);
+  assert.deepEqual(COMMANDS.filter(({ text }) => /^[^#]*\bsudo (?:-n -v|-nv|-vn|-v)\b/m.test(text)).map(where), []);
+  const lines = using.filter((file) => /(?:motion-graphic-setup|setup-java|setup-node|setup-sandbox|setup-tmux)\//.test(file)).map((file) => ADMIN.exec(section(file, "## 0. 감지"))?.[0]);
+  assert.ok(lines.length === 6 && lines[0] && lines.every((l) => l === lines[0]), JSON.stringify(lines));
+});
+
+test("관리자 권한 줄이 root, sudo 없음, 암호 없이 됨, 암호 필요를 가림", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const line = ADMIN.exec(section("skills/setup-java/SKILL.md", "## 0. 감지"))[0];
+  const say = (sh, { sudo, uid = 1000, os = "Linux" }) => {
+    const dir = mkdtempSync(join(tmpdir(), "banker-sudo-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const [name, body] of Object.entries({ uname: `echo ${os}`, id: `echo ${uid}`, ...(sudo && { sudo }) })) writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", line], { encoding: "utf8", env: { HOME: dir, PATH: dir } }).stdout.trim();
+  };
+  const yes = "exit 0", no = "echo 'sudo: a password is required' >&2; exit 1";
+  for (const sh of SHELLS) {
+    assert.equal(say(sh, { sudo: yes }), "관리자 권한: 암호 없이 됨");
+    assert.equal(say(sh, { sudo: `[ "$2" = true ] || { ${no}; }` }), "관리자 권한: 암호 없이 됨", "sudo -n -v 만 실패하는 계정");
+    assert.equal(say(sh, { sudo: no, os: "Darwin" }), "관리자 권한: 암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)");
+    assert.equal(say(sh, {}), "관리자 권한: sudo 없음");
+    for (const sudo of [yes, undefined]) assert.equal(say(sh, { sudo, uid: 0 }), "관리자 권한: 이미 root(sudo 가 없으면 떼고 돌림)");
+    assert.equal(say(sh, { sudo: yes, os: "MINGW64_NT-10.0" }), "", "Windows 는 재지 않음");
+  }
+});
+
+test("setup-node 의 검증이 corepack 을 켜지 않고, 선택 단계는 nvm 을 읽은 뒤에 함", () => {
+  const file = "skills/setup-node/SKILL.md";
+  assert.doesNotMatch(section(file, "## 검증"), /corepack/);
+  assert.match(section(file, "## 선택: corepack"), /^\. "\$HOME\/\.nvm\/nvm\.sh" && [^\n]*corepack enable/m);
+  assert.equal(read(file).match(/corepack enable/g).length, 1);
+});
+
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
   const units = UNITS.filter(({ text }) => /\bdnf module enable [^\n]*\bnodejs:\d+/.test(text));
   assert.ok(units.length >= 1);

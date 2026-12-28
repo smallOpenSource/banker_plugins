@@ -22,6 +22,8 @@ psmux) 세션 **안에서 실행되는 것을 전제**한다. 이 스킬은 OS �
 ## 0. 감지 (먼저 - 추정 금지)
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 type -a tmux 2>/dev/null   # Rocky8: PATH 상 여러 tmux 가 있을 수 있음 - 순서 확인
 V=$(tmux -V 2>/dev/null); V=${V#tmux }; V=${V%%[[:space:]]*}   # 첫 줄의 판만(예: 3.6a, next-3.7)
 case "${V#next-}" in

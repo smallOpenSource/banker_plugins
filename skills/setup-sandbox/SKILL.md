@@ -24,6 +24,8 @@ OS별로 설치·검증하고, 두 런타임 각각의 설정 계층(Claude=`set
 ```bash
 echo "OS=$(uname -s)"
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 set -- cargo rustc codex; [ "$(uname -s)" = Linux ] && set -- bwrap socat "$@"
 Y=""; X=""; for t in "$@"; do if command -v "$t" >/dev/null; then Y="$Y $t"; else X="$X $t"; fi; done
 echo "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${Y:- 없음}. 없던 것:${X:- 없음}"

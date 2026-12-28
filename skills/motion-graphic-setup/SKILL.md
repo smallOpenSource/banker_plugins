@@ -17,8 +17,9 @@ hyperframes 는 Node.js CLI 로, HTML/CSS/GSAP 로 만든 애니메이션을 hea
 ```bash
 echo "OS=$(uname -s)"
 echo "ARCH=$(uname -m)"
-echo "root=$([ "$(id -u)" = 0 ] && echo yes || echo no)"
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 command -v node   >/dev/null && echo "node=$(node -v)"        || echo "node=미설치"
 command -v npx    >/dev/null && echo "npx=yes"                 || echo "npx=미설치"
 command -v npm    >/dev/null && echo "npm=$(npm -v)"           || echo "npm=미설치"

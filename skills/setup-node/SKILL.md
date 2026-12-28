@@ -18,6 +18,8 @@ Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
+  echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
 uname -s                                                     # Linux / Darwin
 N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=
 case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
@@ -143,11 +145,16 @@ nvm use <설치된 버전>
 ```
 > ⚠️ **winget Node와 nvm-windows를 동시에 설치하지 않는다.** 두 경로가 PATH에 동시 등록되면 `node.exe`가 어느 쪽을 가리키는지 꼬인다. 하나만 선택.
 
+## 선택: corepack (사용자가 pnpm 이나 yarn 이 필요하다고 한 때만)
+켰으면 보고의 변경에 적는다. nvm 을 읽지 않은 셸에서는 시스템 Node 가 바뀐다.
+```bash
+. "$HOME/.nvm/nvm.sh" && { command -v corepack >/dev/null || npm install -g corepack; } && corepack enable && corepack --version   # Node 판에 따라 corepack 이 들어 있지 않음
+```
+
 ## 검증 (보고 의무)
 ```bash
 node -v      # v22.x.x 이상 기대(현재 LTS)
 npm -v
-corepack enable 2>/dev/null && corepack --version   # pnpm/yarn 필요 시만(선택, Node 버전에 따라 기본 포함 여부 상이)
 ```
 `node -v` 가 판을 찍어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
 `Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
@@ -156,7 +163,6 @@ corepack enable 2>/dev/null && corepack --version   # pnpm/yarn 필요 시만(�
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.
 - **Windows PATH 충돌**: winget Node와 nvm-windows 동시 설치 금지(위 참조).
-- **corepack**: pnpm/yarn 격리 관리용. Node 메이저에 따라 기본 포함 여부가 바뀔 수 있어 `corepack --version` 미동작 시 `npm install -g corepack`.
 - **EL8 glibc 2.28**: 향후 Node 메이저가 최저 glibc 요구치를 올리면 prebuilt 설치 실패 가능(사전 `ldd --version` 확인).
 - **버전 기준 재확인**: "22 이상"은 2026-07 시점 기준선. `nvm install --lts`는 항상 그 시점 현재 LTS를 설치하므로 자연히 충족되지만, 특정 메이저 고정이 필요하면 `--version` 인자 사용.
 
