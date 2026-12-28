@@ -2288,7 +2288,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/humanizer/SKILL.md', /`consensus\.mjs report` 의 `적용한 수정: N곳` 줄과 그 아래 목록을 그대로 보여 주고 원본에 쓸지 묻는다/],
     // CLAUDE_CONFIG_DIR was set, the settings went into ~/.claude, and the report called the sandbox configured; exit 71 was left out.
     // The sandbox was switched on first; every later Bash ended with 71, and the report said codex was not installed though that check never ran.
-    ['skills/setup-sandbox/SKILL.md', /^## 6\. Codex 배선\n[^]*^## 7\. 검증 \(보고 의무\)\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*"없다"[^\n]*확인이 실제로 돌아 없다고 낸 것에만 적는다[^]*^## 8\. Claude Code 배선 \(맨 마지막\)\n[^]*^S="\$\{CLAUDE_CONFIG_DIR:-\$HOME\/\.claude\}\/settings\.json"; [^\n]*\npython3 "<S>\/scripts\/claude-sandbox\.py" "\$S"\n[^]*설정 파일은 거기 찍힌 절대 경로로만 적는다[^]*`sandbox\.enabled` 가 방아쇠다[^]*^## 함정/m, /^timeout /m],
+    ['skills/setup-sandbox/SKILL.md', /^## 6\. Codex 배선\n[^]*^## 7\. 검증 \(보고 의무\)\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*"없다"[^\n]*확인이 실제로 돌아 없다고 낸 것에만 적는다[^]*^## 8\. Claude Code 배선 \(맨 마지막\)\n[^]*^bash "<S>\/scripts\/configure\.sh" claude\n[^]*설정 파일은 거기 찍힌 절대 경로로만 적는다[^]*`sandbox\.enabled` 가 방아쇠다[^]*^## 함정/m, /^timeout /m],
     // The report listed what it had installed and never said that the sandbox itself comes with Windows.
     ['skills/setup-sandbox/scripts/setup-check.sh', /macOS 에 내장돼 있어 따로 깔 것이 없음"/, /\btimeout /],
     ['skills/setup-sandbox/scripts/setup-check.ps1', /Windows 에 내장돼 있어 따로 깔 것이 없음'[^]*WSL2 안에서 설정해야 함'/],

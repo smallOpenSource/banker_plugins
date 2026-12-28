@@ -132,71 +132,22 @@ if ((Get-Command cargo -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.car
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를
-미리 막는다(OMC/OMX `$team` 병렬 워커가 특히 걸린다):
-```bash
-if command -v git >/dev/null; then git config --global --add safe.directory '*' && git config --global --get-all safe.directory
-else echo "git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 블록만 다시 돌림"; fi
-```
-```powershell
-if (Get-Command git -ErrorAction SilentlyContinue) { git config --global --add safe.directory '*'; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
-```
+미리 막는다(OMC/OMX `$team` 병렬 워커가 특히 걸린다). 6단계의 명령이 `safe.directory` 에 `'*'` 를 함께 적는다.
 `'*'` 는 범위가 넓다 - 통제된 팀/컨테이너 환경을 전제한다(불특정 다중 사용자 공유 서버라면 특정 경로만
 등록하는 편을 고려).
 
 ## 6. Codex 배선
-**있는 `python3` 를 쓰고 새로 깔지 않는다.** 고친 TOML 은 3.11 이상이면 표준 라이브러리 `tomllib` 로,
-그보다 낮으면(macOS 기본 3.9, RHEL8 기본 3.6) `codex mcp list` 가 읽는지로 확인한다. `python3` 이 하나도 없을 때만 setup-python 스킬로 깐다. `sandbox_mode` 치환은 **첫 `[` 테이블 헤더 이전(root 영역)만** 대상으로 삼아
-`[profiles.*]` 하위의 같은 이름 override(예: 프로필별 `read-only` 강제)를 절대 건드리지 않는다(멱등):
+5단계의 git 설정과 Codex 설정을 이 한 줄로 적는다. git 설정, 쓸 Python 고르기, `config.toml` 고치기를 명령으로 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. `--skip-git-safe` 면 `git` 을 뺀다.
 ```bash
-PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd ~ && "$PY" - <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import os, re, shutil, subprocess, sys
-from pathlib import Path
-try:
-    import tomllib
-except ImportError:
-    tomllib = None   # Python 3.11 미만. 아래에서 codex 로 확인
-
-CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
-CFG.parent.mkdir(parents=True, exist_ok=True)
-text = CFG.read_text(encoding="utf-8") if CFG.exists() else ""
-old = text
-if tomllib:
-    tomllib.loads(text)  # 사전 검증
-
-# root 영역 = 첫 '[' 테이블 헤더 이전까지만 - [profiles.*] 하위 동명 키는 손대지 않는다
-m = re.search(r'(?m)^\[', text)
-cut = m.start() if m else len(text)
-head, tail = text[:cut], text[cut:]
-
-if re.search(r'(?m)^sandbox_mode\s*=', head):
-    head = re.sub(r'(?m)^sandbox_mode\s*=.*$', 'sandbox_mode = "workspace-write"', head, count=1)
-else:
-    head = 'sandbox_mode = "workspace-write"\n' + head
-
-text = head + tail
-if "[sandbox_workspace_write]" not in text:
-    text += '\n[sandbox_workspace_write]\nnetwork_access = true\n'
-
-if tomllib:
-    tomllib.loads(text)  # 패치 후 재검증
-CFG.write_text(text, encoding="utf-8")
-how = "tomllib 로 확인함"
-if not tomllib:
-    codex, how = shutil.which("codex"), "TOML 은 미확인: codex 를 돌리지 못함"
-    try:
-        r = subprocess.run([codex, "mcp", "list"], env=dict(os.environ, CODEX_HOME=str(CFG.parent)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60) if codex else None
-    except (OSError, subprocess.TimeoutExpired):
-        r = None
-    if r and r.returncode not in (0, 126, 127):
-        CFG.write_text(old, encoding="utf-8")
-        sys.exit("codex mcp list 종료 %d. 원래 글로 되돌림: %s\n%s" % (r.returncode, CFG, r.stdout.decode("utf-8", "replace")[-600:]))
-    if r and r.returncode == 0:
-        how = "codex mcp list 종료 0"
-print("✓ sandbox_mode=workspace-write, network_access=true (%s): %s" % (how, CFG))
-EOF
-)
+bash "<S>/scripts/configure.sh" git codex
 ```
+Windows PowerShell 은 이 줄이다.
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/configure.ps1" git codex
+```
+- 단계마다 한 일이나 하지 못한 까닭(종료 코드, 오류)을 `답에 그대로 옮길 줄:` 하나로 낸다. 보고에 그 뒤의 글을 그대로 옮긴다. git 이 없으면 까닭을 적고 넘어간다.
+- **있는 Python 을 쓰고 새로 깔지 않는다.** 3.11 이상이면 `tomllib` 로, 그보다 낮으면(macOS 기본 3.9, Rocky 8 의 `/usr/libexec/platform-python` 3.6) `codex mcp list` 가 읽는지로 확인한다. Python 3.6 이상이 하나도 없다고 나왔을 때만 setup-python 스킬로 깐 뒤 다시 돌린다.
+- `sandbox_mode` 는 첫 `[` 테이블 앞(최상위)만 고친다. `[profiles.*]` 의 같은 이름과 이미 있는 `[sandbox_workspace_write]` 는 그대로 둔다. 두 번 돌려도 같다.
 
 ## 7. 검증 (보고 의무)
 설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받거나 바꾸지 않으므로 오프라인에서도 돌린다. 몇 분 걸릴 수 있어 도구의 시간 제한을 600초로 준다.
@@ -208,8 +159,8 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 - 명령마다 셸을 새로 띄워 bwrap(userns 격리까지), socat, Seatbelt, cargo, rustc, git, `config.toml`, `codex sandbox` 를 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
-- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]`, `[적을 때]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
-- 그 아래에 덧붙인다: 0단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글(설치 전의 상태), 이번에 바꾼 것(패키지, sysctl 파일, `config.toml`), 실패한 명령, 8단계가 낸 줄, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]`, `[적을 때]`, `[마지막 답]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 0단계(설치 전의 상태), 6단계, 8단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글, 이번에 바꾼 것(패키지, sysctl 파일), 실패한 명령, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
 - 글에 없는 것을 된다고 적지 않는다. `[보낼 글]` 에 없는 명령(python3, pipx, uv 등)은 새 셸에서 확인했다고 적지 않는다. 설치 뒤에 본 판을 설치 전에 있던 것처럼 적지 않는다.
 - 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 모두 적는다(`command not found` 의 127 도). 없으면 "실패한 명령 없음" 이라고 적는다. 뒤에서 아직 도는 설치는 실패가 아니라 "끝나지 않음" 이다.
 - **"없다", "설치되어 있지 않다" 는 확인이 실제로 돌아 없다고 낸 것에만 적는다.** 확인 명령이 막혀 돌지 않았으면 "미확인" 이다. 8단계 뒤에는 이 세션이 샌드박스 안이라 `bwrap` 과 `codex sandbox` 가 겹쳐 뜨지 못한다. 글이 "미확인" 이라고 한 것을 "안 되는 것" 으로 옮기지 않는다. 스크립트가 `[보낼 글 끝]` 을 내지 못했을 때도 같고, 그 오류와 종료 코드를 그대로 적는다.
@@ -229,12 +180,11 @@ Claude Code 의 Bash 도구 샌드박스는 `$CLAUDE_CONFIG_DIR/settings.json`(�
 ```
 아래로 쓴다. `sandbox` 의 두 키만 합치고 다른 설정은 그대로 둔다. 이미 있는 `failIfUnavailable` 은 바꾸지 않는다. 이 세션이 이미 다른 macOS 샌드박스 안이면 쓰지 않고 까닭과 칠 명령을 낸다. 네이티브 Windows 에서는 돌리지 않고 WSL2 안에서 돌린다.
 ```bash
-S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; case "$S" in /*) ;; *) S="$PWD/$S" ;; esac
-python3 "<S>/scripts/claude-sandbox.py" "$S"
+bash "<S>/scripts/configure.sh" claude
 ```
 - 보고에는 이 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 그대로 옮긴다. 설정 파일은 거기 찍힌 절대 경로로만 적는다.
 - 쓴 뒤 Bash 가 `sandbox_apply: Operation not permitted`(종료 71)로 막히면 방금 켠 `sandbox.enabled` 가 방아쇠다. 그렇다는 것과 되돌리는 법(그 파일의 `sandbox.enabled` 를 `false` 로)을 적는다. 막힌 뒤에 부른 명령은 돌지 않은 것이므로 거기서 아무것도 읽어 내지 않는다. 되는 것은 7단계에서 이미 받은 글로 답하고, 언제 잰 것인지 적는다.
-- `python3` 이 없으면(macOS 는 7단계의 글에 "이미 다른 macOS 샌드박스 안" 이 없을 때만) 파일 도구로 같은 경로의 두 키만 고치고, 고친 절대 경로를 적는다.
+- Python 을 찾지 못했다고 나오면(macOS 는 7단계의 글에 "이미 다른 macOS 샌드박스 안" 이 없을 때만) 파일 도구로 같은 경로의 두 키만 고치고, 고친 절대 경로를 적는다.
 - `enabled`/`failIfUnavailable` 은 확인된 키다. `sandbox` 객체는 이 외에도 `network`·`excludedCommands`·
   `autoAllowBashIfSandboxed` 등 하위 키를 가진다 - **정확한 스키마·기본값은 반드시 현재 Claude Code
   settings 문서(`code.claude.com/docs`)로 확인**한 뒤 적용한다(버전에 따라 키가 바뀔 수 있어 추정 금지).
@@ -251,7 +201,7 @@ python3 "<S>/scripts/claude-sandbox.py" "$S"
 - **socat 누락**: bwrap 만 있고 socat 이 없으면 Claude 샌드박스의 네트워크 프록시 릴레이가 동작하지
   않을 수 있다(socat 이 그 릴레이를 담당).
 - **`tomllib` 때문에 Python 을 깔지 않는다**: 묶음이 없는 Intel Mac 에서 Homebrew 의 `python@3.12` 는
-  소스 빌드라 20분 넘게 돌며 PC 를 멈추게 했다(2026-12-28 실측). 6단계는 있는 `python3` 로 된다.
+  소스 빌드라 20분 넘게 돌며 PC 를 멈추게 했다(2026-12-28 실측). 6단계는 있는 Python 으로 된다.
 - **config.toml 패치 범위**: `sandbox_mode` 치환은 첫 `[` 헤더 이전(root)만 대상이라 `[profiles.*]`
   하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode "${CODEX_HOME:-$HOME/.codex}/config.toml"` 로
   한 번 눈으로 확인하는 습관을 권장한다.
