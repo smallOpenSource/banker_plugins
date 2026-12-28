@@ -6,6 +6,7 @@ const WORK = [
   /\b(?:verif\w+|validat\w+|check(?:s|ed|ing|sum\w*)?|compar\w+|match(?:es|ed|ing)?|confirm\w*|reconcil\w+|inspect\w*|audit\w*|(?:in)?consisten\w+)\b|검증|확인|비교|대조|점검|검사|일치/i,
   /\b(?:cop(?:y|ies|ied|ying)|backfill\w*|duplicat\w+|replicat\w+|transfer\w*|import\w*)\b|복사|백필|복제|적재|옮/i,
   /\b(?:chunk\w*|batch\w*|increment\w+|gradual\w*|ramp\w*|percentage|canar\w+|phase[sd]?|slowly|staged?|small\w*|one by one|partial\w*|roll(?:ing|ed)?[- ]?out|subset)\b|청크|배치|점진|단계|천천히|나눠|나누|작게|소규모|비율|조금씩|일부/i,
+  /\b(?:two|three|four|five|six|seven|several|multiple|\d+)[- ](?:\w+[- ])?(?:steps?|phases?|stages?|parts|releases|rounds|waves)\b|(?:여러|[두세네]|다섯|\d+) ?(?:단계|차례|번|릴리스|회차)|(?:나눠|나누어|순차)/i,
   /\b(?:roll(?:s|ed|ing)?[- ]?back\w*|revert\w*|undo|abort\w*|restor\w+|fall ?back|back(?:ing)? out)\b|롤백|되돌|복구|복원|원복/i,
   /\b(?:remov\w+|delet\w+|drop(?:s|ped|ping)?|retir\w+|deprecat\w+|clean(?:s|ed|ing)?[- ]?up|decommission\w*)\b|제거|삭제|정리|폐기/i,
   /\b(?:monitor\w*|alert\w*|metrics?|dashboard\w*|observ\w+|measur\w+|track\w*|benchmark\w*)\b|모니터|관측|관찰|알림|지표|측정|감시/i,
@@ -23,7 +24,9 @@ const WORK = [
 ];
 const COMMON = new Set('that this with from your will have when they them then than into also more most each such only some been being were what which while where there their these those after before about over under other using used uses make makes made need needs must should could would does very just like same many much even once here because between through during first every'.split(' '));
 const ORDERS = /^(?:first|always|never|then|finally|use|run|make|do|keep|build|try|test|write|ask|check|start|you|each|every|all|for each)\b|\b(?:should|must|need to|recommend\w*|we|before)\b|(?:한다|하십시오|하세요|합니다)[.]?$/i;
-const PAIRS = 8, PER_ROW = 3, PER_GROUP = 2; // 한 번에 견줄 짝, 관행 하나에, 그 가운데 한 그룹에서
+const PAIRS = 10, IN_TABLE = 7, PER_ROW = 3, PER_GROUP = 2; // 한 번에 견줄 짝, 그 가운데 표의 줄끼리 먼저 두는 것, 관행 하나에, 그 가운데 한 그룹에서
+// 단계적 출시와 되돌리기는 순서로도 검증으로도 적고, 통과 기준은 품질로도 검증으로도 적는다
+const NEAR = [['작업 순서', '검토와 검증'], ['품질 기준', '검토와 검증']];
 
 const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const cleaned = (s) => s.replace(/\[([^\]]*)\]\([^()\s]*\)/g, '$1').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
@@ -46,22 +49,41 @@ function closeness(a, b, rarity) {
   return (sum / Math.sqrt((1 + kinds(a)) * (1 + kinds(b)))) * (ORDERS.test(b.quote) ? 1.25 : 1) * (b.name ? 1.25 : 1);
 }
 
-// rows: 표의 줄 [{ name, group, quote, ... }], pages: [{ group, url, text }]. read: 이미 읽어 다시 내지 않을 구절
-// 가까운 것부터 [[표의 줄, 다른 그룹의 줄이나 { group, url, quote }]]
-export function findPairs(rows, pages, read = []) {
+// 두 줄의 관점이 같으면 2, 가까우면 1
+function kinship({ views: a = [] }, { views: b = [] }) {
+  if (a.some((v) => b.includes(v))) return 2;
+  return NEAR.some(([x, y]) => (a.includes(x) && b.includes(y)) || (a.includes(y) && b.includes(x))) ? 1 : 0;
+}
+
+function rarityIn(all) {
+  const seen = new Map();
+  for (const d of all) for (const k of d.keys) seen.set(k, (seen.get(k) ?? 0) + 1);
+  return (k) => Math.log((all.length + 1) / (seen.get(k) + 0.5));
+}
+
+// 앞에서부터 max 개가 찰 때까지. 관행 하나와 그룹 하나에 몰리지 않게 한다
+function take(scored, max) {
+  const out = [];
+  for (const { a, b } of scored) {
+    const near = out.filter((p) => p.includes(a));
+    if (out.length < max && near.length < PER_ROW && near.filter((p) => p.some((d) => d !== a && d.group === b.group)).length < PER_GROUP && out.filter((p) => p.includes(b)).length < PER_ROW) out.push([a, b]);
+  }
+  return out;
+}
+
+// 이미 적은 관행끼리 먼저 견준다. 그룹마다 제 글의 세부대로 이름을 지어, 낱말로는 겹치지 않는 두 줄이 넓게 보면 같은 일인 결과가 되풀이되었다.
+// 그래서 공통 관행이 하나도 없으면, 관점이 같거나 가까운 줄끼리는 겹치는 낱말이 없어도 짝으로 낸다. 남은 자리는 받은 원문의 구절과, 관점이 먼 줄로 채운다
+// rows: 표의 줄 [{ name, group, quote, views, ... }], pages: [{ group, url, text }]. read: 이미 읽어 다시 내지 않을 구절. wide: 겹치는 낱말이 없는 줄끼리도 냄
+// [[표의 줄, 다른 그룹의 줄이나 { group, url, quote }]]
+export function findPairs(rows, pages, read = [], wide = true) {
   const quoted = rows.map((r) => letters(r.quote)), old = [...quoted, ...read.map(letters)].filter(Boolean);
   const fresh = (quote) => { const q = letters(quote); return !old.some((r) => r.includes(q) || q.includes(r)); };
   const mine = rows.filter((r, i) => quoted.indexOf(quoted[i]) === i).map(marked);
   const theirs = pages.flatMap(({ group, url, text }) => passages(text).filter(fresh).map((quote) => marked({ group, url, quote })));
-  const all = [...mine, ...theirs], seen = new Map();
-  for (const d of all) for (const k of d.keys) seen.set(k, (seen.get(k) ?? 0) + 1);
   const has = (name, group) => rows.some((r) => r.name === name && r.group === group); // 이미 같은 이름으로 묶인 그룹
-  const rarity = (k) => Math.log((all.length + 1) / (seen.get(k) + 0.5));
-  const scored = mine.flatMap((a, i) => [...mine.slice(i + 1), ...theirs].filter((b) => b.group !== a.group && !has(a.name, b.group)).map((b) => ({ a, b, score: closeness(a, b, rarity) })));
-  const out = [];
-  for (const { a, b } of scored.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
-    const near = out.filter((p) => p.includes(a));
-    if (out.length < PAIRS && near.length < PER_ROW && near.filter((p) => p[1].group === b.group).length < PER_GROUP && out.filter((p) => p.includes(b)).length < PER_ROW) out.push([a, b]);
-  }
-  return out.map((pair) => pair.map(({ keys, ...d }) => d));
+  const scored = (others, rarity) => mine.flatMap((a, i) => [...mine.slice(i + 1), ...others].filter((b) => b.group !== a.group && !has(a.name, b.group))
+    .map((b) => ({ a, b, kin: kinship(a, b), score: closeness(a, b, rarity) }))).sort((x, y) => y.score - x.score);
+  const first = take(scored([], rarityIn(mine)).filter((p) => p.kin && (wide || p.score > 0)).sort((x, y) => y.kin - x.kin), IN_TABLE);
+  const rest = scored(theirs, rarityIn([...mine, ...theirs])).filter(({ a, b, score }) => score > 0 && !first.some((p) => p.includes(a) && p.includes(b)));
+  return [...first, ...take(rest, PAIRS - first.length)].map((pair) => pair.map(({ keys, ...d }) => d));
 }

@@ -7,7 +7,7 @@
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //                                                뜻을 가린 줄이 표에서 사라지면 되돌리게 하고, 두 번 뒤에는 스크립트가 되돌림
-//                                                공통 관행이 거의 없으면 다른 그룹이 같은 일을 말할 만한 구절을 찾아 짝으로 보이고 같은지 적게 함(lfm-pairs.mjs)
+//                                                공통 관행이 거의 없으면 다른 그룹의 관행끼리, 그다음 받은 원문의 구절을 짝으로 보이고 함께 덮는 이름이 있는지 적게 함(lfm-pairs.mjs)
 //                                                꼴과 구절과 짝마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetched, fetchInto, foundViews, noteLimits, noteUnmatched, outLines, reviewQuotes, sameEvidence, sendBack, vanished } from './lfm-quotes.mjs';
+import { fetched, fetchInto, foundViews, noteLimits, noNewPairs, noteUnmatched, outLines, reviewQuotes, sameEvidence, sendBack, vanished } from './lfm-quotes.mjs';
 import { openedPages, searchedWords } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
@@ -557,7 +557,7 @@ function examine(file, dir, full) {
   const judge = (t) => review(t, asked, log, foundViews(dirs)), result = judge(text), rows = evidenceRows(result.tables);
   const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t));
   const groups = result.tables['고른 그룹'].rows.map((r) => ({ group: plain(r['그룹']), url: r['출처 URL'] ?? '' }));
-  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last, groups, twoIn }) };
+  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last, groups, twoIn, title: result.doc.title }) };
 }
 
 // 되돌렸으나 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
@@ -572,6 +572,7 @@ function settle({ file, full, raw, text, dirs, judge, rows, goneFrom }, quotes) 
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] }, cut = noteUnjudged(whole, back);
   if (out.length === rows.length && !back.length) return null;
+  if (back.length) noNewPairs(dirs);
   foundViews(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
   const left = [...now.doubts.map((name) => ({ name })), ...now.problems.map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
