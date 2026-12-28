@@ -78,11 +78,12 @@ function swap(parts, files) {
 // 세 파일을 임시 이름으로 만들고 영상을 검사함
 async function make(p, want, parts, poster) {
   await bake(path.join(p.out, 'frames'), p.shots.map((s) => s.name), want, parts.video);
-  await grab(parts.video, [poster === undefined ? want.frames >> 1 : Math.min(want.frames - 1, Math.round(poster * want.fps))], parts.poster);
-  await grab(parts.video, evenly(12, want.frames), parts.sheet, 480);
   const r = await inspect(parts.video, want);
   if (r.broken) throw new ToolError(EXIT.bad, '구운 영상을 읽을 수 없어 버림: ' + r.faults.join(', '));
-  return r;
+  await grab(parts.video, [poster === undefined ? want.frames >> 1 : Math.min(want.frames - 1, Math.round(poster * want.fps))], parts.poster);
+  const shown = [...new Set([...evenly(12, want.frames), ...r.odd.slice(0, 12)])].sort((a, b) => a - b);
+  await grab(parts.video, shown, parts.sheet, 480);
+  return { ...r, shown };
 }
 
 export async function bakeAll(o) {
@@ -105,7 +106,7 @@ export async function bakeAll(o) {
     writeJson(recordOf(out), { tool: 'cbv', ...want, made: hashes(parts), before: keepOthers(files) });
     swap(parts, files);
   } finally { Object.values(parts).forEach(dropFile); }
-  say(`영상 ${out}\n대표 그림 ${files.poster}\n모음 그림 ${files.sheet}`);
+  say(`영상 ${out}\n대표 그림 ${files.poster}\n모음 그림 ${files.sheet} (${want.frames}장 가운데 ${r.shown.length}장: ${r.shown.join(', ')})`);
   return judge({ ...r, judgedCuts: true, changedAfterBake: false, file: out, poster: files.poster, sheet: files.sheet });
 }
 

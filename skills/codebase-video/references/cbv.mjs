@@ -265,6 +265,8 @@ function readRange(o, total) {
   return Array.from({ length: b - a + 1 }, (_, i) => a + i);
 }
 
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+
 function progress(done, all, t0) {
   return (n, sec) => {
     done.count += 1;
@@ -288,20 +290,23 @@ async function drawAll(p, o, t0) {
   for (const [i, x] of list.entries()) work.push({ x, need: ranges[i] || missingFrames(x.total, await wholeFrames(p, x.shot)), drawn: [] });
   // 다시 그릴 옛 장을 먼저 지움. 남겨 두면 상한에 멈췄을 때 다 그린 것으로 셈
   for (const { x, need } of work) dropFrames(p, x.shot, (n) => need.includes(n));
+  const whole = sum(list.map((x) => x.total));
+  const have = whole - await countLeft(p, work);
+  if (have) say(`${whole}장 가운데 ${have}장은 이미 그림(time 이 그린 장도 셈). 이번에 ${sum(work.map((w) => w.need.length))}장을 그림`);
   const stopped = await drawEach(p, work, o, t0);
   const left = await countLeft(p, work);
   const seconds = Math.round((Date.now() - t0) / 1000);
   say(`이번 실행에 걸린 시간 ${took(seconds)}`);
   if (left) throw new ToolError(EXIT.left, `${stopped ? '시간 상한에서 멈춤' : '고른 장은 다 그림'}. 남은 장 ${left}. --fresh, --keep, --frames 를 빼고 다시 부르면 남은 장만 그림`, { left, seconds });
-  say('다 그림');
-  return { left, seconds };
+  say(`다 그림. 모두 ${whole}장`);
+  return { left, seconds, frames: whole };
 }
 
 // 장면을 차례로 그리고, 그린 장의 번호를 drawn 에 적음. 시간 상한에 걸려 멈췄으면 true
 // 부를 때마다 한 장은 그려 되풀이하면 끝나게 함. 다음 장면은 앞에서 잰 준비 시간과 한 장이 남은 시간에 들 때만 시작함
 async function drawEach(p, work, o, t0) {
   const limit = o.limit === undefined ? 540 : o.limit;
-  const report = progress({ count: 0 }, work.reduce((s, w) => s + w.need.length, 0), Date.now());
+  const report = progress({ count: 0 }, sum(work.map((w) => w.need.length)), Date.now());
   let cost = 0;
   for (const w of work.filter((x) => x.need.length)) {
     const rest = limit - (Date.now() - t0) / 1000;
