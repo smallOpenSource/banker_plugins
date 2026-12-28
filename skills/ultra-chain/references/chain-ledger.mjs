@@ -35,7 +35,7 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { ralphOn } from "./ralph-signoff.mjs";
+import { clearCall, modesOn, ralphStep, sessionLine, sessionOf } from "./chain-build.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -458,17 +458,19 @@ function checkStopped(dir, event, meta) {
   const { events } = readEvents(dir);
   const mine = [...events.slice(freshFrom(event.stage, events)), event].filter((e) => e.stage === event.stage);
   const judged = mine.some((e) => e.verdict?.by === "ralph-qa") || (event.stage === "plan" && existsSync(join(dir, ".plan-rounds.json")));
-  const first = meta.gated && meta.auto === true && !sinceHalt(event.stage, events).some((e) => e.stopBack);
+  const first = meta.gated && meta.auto === true && !sinceHalt(event.stage, events).some((e) => e.stopBack && !e.at); // `at`: sent back before the judge had begun
   if (!judged || (hasReport(mine) && !(first && event.declared?.none))) return;
   if (first) sendBack(dir, event.stage);
   throw new UsageError(`${event.stage} 단계를 멈추기 전에 ralph-qa 의 보고 원문을 넣습니다. ralph-qa 의 report 를 낸 뒤 같은 명령에 --report "<v>/report.md" 를 더해 다시 기록하십시오(좌석의 답을 verdicts 로 적지 않았으면 그것부터 함. \`<v>\` 가 지워져 없을 때만 --no-report "<까닭>")`);
 }
 
-// An --auto run that gives up a stage before it left what it must is sent back once: one recorded the interview as
-// `stopped` two minutes in because lfm's quotes had not passed, which ultra-interview itself goes on from. Judged by what
-// the ledger knows (what is missing, a loop that came to its own end, an earlier send-back), never by the words of the
-// reason. The send-back is a line of the ledger (`stopBack`), so the same command given again is taken. The preflight
-// stops for what only the user can settle.
+// An --auto run that gives up a stage before it left what it must is sent back: one recorded the interview as `stopped`
+// two minutes in because lfm's quotes had not passed, which ultra-interview itself goes on from; another built all of it
+// and stopped before any reviewer had seen it, with the same reason in other words the second time. Judged by what the
+// ledger knows (what is missing, a loop that came to its own end, earlier send-backs), never by the words of the reason.
+// Each send-back is a line of the ledger (`stopBack`) with the step it was at: STEP_BACKS a step, then the stop is taken,
+// and a step further on counts anew. The preflight stops for what only the user can settle.
+const STEP_BACKS = 2;
 const halts = (e) => e.status === "stopped" || e.status === "failed";
 const sinceHalt = (stage, events) => {
   const pass = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage);
@@ -478,10 +480,22 @@ const sendBack = (dir, stage, more = {}) => appendLine(dir, { t: new Date().toIS
 const ENDS = ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"];
 const loopEnded = (dir, stage, mine, meta) => (hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none)
   || ENDS.includes(mine.filter((e) => e.verdict).at(-1)?.verdict.result) || roundsOf(dir, stage, mine, meta).left === 0;
-function givenUp(dir, event, events, meta) {
-  const since = sinceHalt(event.stage, events);
+// The last two stages only record what is there, so one that lacks nothing is recorded done, not stopped.
+const lackingIn = (dir, event, events) => {
   const missing = missingOf(dir, event.stage, events, [event]);
-  return since.some((e) => e.stopBack) || loopEnded(dir, event.stage, [...since, event], meta) ? [] : missing;
+  return missing.length || !["trace", "share"].includes(event.stage) ? missing : ["done 기록"];
+};
+// What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
+// send-backs (checkRounds). `at`: the step, by the text of what to do.
+function givenUp(dir, event, events, meta, at) {
+  const { stage } = event;
+  const since = sinceHalt(stage, events);
+  const missing = lackingIn(dir, event, events);
+  if (!missing.length || loopEnded(dir, stage, [...since, event], meta)) return null;
+  const begun = roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0);
+  const backs = since.filter((e) => e.stopBack && (begun || e.at === at)).length;
+  const most = begun ? 1 : STEP_BACKS;
+  return backs < most ? { missing, nth: backs + 1, most } : null;
 }
 
 // Two seats that say the opposite of each other, or of the round before, leave the chain a choice to make, not a stop: one
@@ -535,19 +549,22 @@ const planRoundNow = (dir, used, max) => {
   return `ralph-qa 를 처음부터 다시 부르지 않고 이어 함. 좌석의 답을 아직 적지 않은 회차가 있으면 1회차부터 차례로 \`node "${scriptOf("ralph-qa", "seat-run.mjs")}" verdicts --max ${max} --iter <회차> --from "<d>"\` 로 적음(둘째부터 --dir "<v>" 를 더함${folders ? `. <d>: ${folders}` : ""}). `
     + `위의 규칙으로 계획과 명세를 고쳐 03-plan.md 로 다시 복사하고, \`verdicts\` 출력의 \`next\` 대로 ${used + 1}회차를 돎. short.md 는 ${roundCommand(dir)} 로 만듦`;
 };
+const NO_REASON = (stage) => (["research", "interview"].includes(stage) ? "조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다"
+  : "이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니라, 이 턴에서 이어 할 일입니다");
 function checkGivenUp(dir, event, meta) {
   const { stage, status } = event;
   if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
   const { events } = readEvents(dir);
-  const missing = givenUp(dir, event, events, meta);
-  if (!missing.length) return;
   const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
-  const now = begun ? `${IN_HAND[stage]?.(dir) ?? "이미 부른 안쪽 스킬이 있으면 다시 부르지 않고 그것부터 마침. 없으면 "}${stageNow(dir, stage, meta, events)}` : beginNow(dir, stage, meta);
-  if (begun && onlyLfm(missing)) countBack(dir, events);
-  sendBack(dir, stage);
-  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${missing.join(", ")}). 조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다.\n`
+  const now = begun ? `${(IN_HAND[stage] ?? goOnWith)(dir, meta)}${stageNow(dir, stage, meta, events)}` : beginNow(dir, stage, meta);
+  const at = sha256(now).slice(0, 12);
+  const back = givenUp(dir, event, events, meta, at);
+  if (!back) return;
+  if (begun && onlyLfm(back.missing)) countBack(dir, events);
+  sendBack(dir, stage, { at });
+  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
     + `[지금 할 일] ${now}\n`
-    + "이 까닭으로 돌려보내는 것은 한 번뿐입니다. 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그때는 받습니다");
+    + `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`.
@@ -555,7 +572,11 @@ const scriptOf = (name, file) => {
   const skill = dirname(dirname(fileURLToPath(import.meta.url)));
   return slashed(join(dirname(skill), basename(skill).replace(/ultra-chain$/, name), "references", file));
 };
+const goOnWith = () => "이미 부른 안쪽 스킬이 있으면 다시 부르지 않고 그것부터 마침. 없으면 ";
 const IN_HAND = {
+  // these say by themselves how far the stage has come
+  build: (_dir, meta) => (sessionOf(meta) ? "" : goOnWith()),
+  mock: () => "", visual: () => "", trace: () => "", share: () => "",
   research: (dir) => `deep-research 가 "웹 조사 불가" 로 끝났으면 저장소 사실만 01-research.md 에 쓰고 ${ledgerCommand(dir, "research", "skipped")} --reason "웹 조사 불가: <오류>"\`. 아니면 `,
   interview: () => "ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함. lfm 이 결과를 내지 못했으면 항목 파일(`new` 가 낸 경로)의 masters 에 "
     + '{"failed": "<까닭>", "opened": [{"url": "<lfm 이 연 주소>", "result": "<받은 것>"}]} 를 적고, '
@@ -587,6 +608,7 @@ export function handoffLine(dir, meta, id) {
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
   return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 now 를 이어서 한다.`,
     ...(meta.auto === true ? ["이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다."] : []),
+    ...(["plan", "build"].includes(id) && sessionLine(meta) ? [sessionLine(meta)] : []),
     ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(meta.auto === true && reportDue(dir, meta, id) ? [`검토자끼리 의견이 다르거나 앞 회차와 반대여도 묻거나 멈추지 않고, 한도가 남았으면 정해서 다음 회차를 돈다. ${DECIDE}.`] : []),
@@ -650,11 +672,31 @@ function lfmNow(c) {
     + `lfm 이 끝나면 실행: \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(c.dir))}"\``;
 }
 
-// ralph called and still on: one run called it, left its PRD as it was made, and went on to the critic seats by itself.
+// The build of a ralph already called, one step at a time (chain-build.mjs): one run called it, left its PRD as it was made
+// and went on to the critic seats by itself; another was told all the steps at once and did none.
 const signoffCommand = (c) => `\`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(c.meta.repo)}"\``;
-const ralphStillOn = (c) => !c.codex && Boolean(c.meta.repo) && ralphOn(c.meta.repo, process.env);
-const ralphNow = (c, again) => `켜져 있는 ralph 를 다시 부르지 않고 이어 함.${again} ralph 의 prd.json 이 계획의 이야기로 나뉘어 있지 않으면(OMC 가 만든 처음 틀 포함) 먼저 그렇게 쓰고(5단계 2), 이야기마다 구현과 확인을 마친 뒤 ralph 의 검토자(critic)에게 승인을 받음. `
-  + `승인하면 ${signoffCommand(c)} 를 돌려 그 출력대로 closeout, verify, cancel 을 하고, prd.json 을 05-prd.json 으로 복사하고, 그 승인을 ralph-reviewer 판정으로 기록함. critic 좌석은 그 뒤에 띄움`;
+const showCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
+function ralphNow(c) {
+  const begun = c.mine.find((e) => e.status === "started"); // the first: a resume starts the stage again
+  const step = begun && ralphStep(c.meta, Date.parse(begun.t), { run: slashed(resolve(c.dir)), signoff: signoffCommand(c), note: ledgerCommand(c.dir, "build", "note") });
+  return step ? `ralph 는 이미 불렀으니 다시 부르지 않음. ${step}. 끝나면 ${showCommand(c.dir)} 로 다음 하나를 받음` : null;
+}
+
+// The local gates first, then the judge: a round of ralph-qa reads the gates of that round.
+function qaNow(c) {
+  const judged = lackOf(c, GATES.qa.approvals[0]);
+  const again = judged?.again ?? "";
+  const round = Math.max(0, ...c.events.filter((e) => e.stage === "qa" && e.round && e.verdict).map((e) => e.round)) + 1;
+  const fresh = c.mine.slice(c.mine.map((e) => e.verdict?.by === "ralph-qa").lastIndexOf(true) + 1);
+  if (fresh.some((e) => e.tests?.some((t) => t.where.startsWith("local:")))) {
+    const boxes = c.meta.flags?.boxes === "none" ? "" : "접속된 박스가 있는데 이 회차에 아직 돌리지 않았으면 6단계 3부터 함. ";
+    return `${boxes}${withArgs(c, `${bankerCall(c, "ralph-qa")}${again}`, `--lens=both --agents=${c.agents} 와 6단계 4의 목록.`)}`;
+  }
+  const at = hasFile(c.dir, "05-baseline.md") ? slashed(readFileSync(join(c.dir, "05-baseline.md"), "utf8").split(/\r?\n/)[0].replaceAll("`", "").trim()) : "";
+  const gates = isAbsolute(at) ? at : "<g>";
+  return `6단계를 1부터 함.${again} 새 파일을 스테이징하고, 05-baseline.md 의 게이트마다 \`node "${scriptOf("ralph-qa", "gate-evidence.mjs")}" run --dir "${gates}" --id <게이트> --cmd "<명령>" --timeout <초> --iter ${round} --cwd "${slashed(c.meta.repo ?? "<저장소>")}"\` 를 돌린 뒤 `
+    + `\`node "${slashed(fileURLToPath(import.meta.url))}" gates "${slashed(resolve(c.dir))}" --file "${gates}/evidence.md" --round ${round}\` 로 기록함. 출력의 now 가 그다음 일(ralph-qa)을 냄`;
+}
 
 const NOW = {
   preflight: preflightNow,
@@ -681,19 +723,20 @@ const NOW = {
   build: (c) => {
     if (c.lacks("05-baseline.md")) return "코드를 바꾸기 전에 5단계 1대로 gate-evidence.mjs 의 기준선(--iter 0)을 돌리고 05-baseline.md 를 씀";
     const own = lackOf(c, GATES.build.approvals[0]);
-    if (own && ralphStillOn(c)) return ralphNow(c, own.again);
+    const step = own && ralphNow(c);
+    if (step) return step;
     if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`)
       + (c.codex ? "" : ". 부른 뒤 코드를 고치기 전에 이 세션의 prd.json 을 계획의 이야기로 씀(5단계 2)");
     const seats = lackOf(c, GATES.build.approvals[1]);
     if (!seats) return doneCommand(c);
     const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
-    const first = ralphStillOn(c) ? `켜져 있는 ralph 를 먼저 closeout, verify, cancel 로 끝내고(5단계 3) ` : "";
-    return `${first}5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
+    if (modesOn(c.meta).some((m) => m.mode === "ralph")) return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand(c)} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(c.meta))}. 끝나면 ${showCommand(c.dir)} 로 다음 하나를 받음`;
+    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
     if (!judged && c.missing.length && c.meta.reports) return reportNow(c);
-    return c.missing.length ? `6단계를 1부터 함(로컬 게이트, 박스).${judged?.again ?? ""} 판정은 ${withArgs(c, bankerCall(c, "ralph-qa"), `--lens=both --agents=${c.agents} 와 6단계의 목록.`)}` : doneCommand(c);
+    return c.missing.length ? qaNow(c) : doneCommand(c);
   },
   visual: (c) => (c.missing.length ? `7단계대로 기계 대조, 캡처, 판정자 ${c.agents}명` : doneCommand(c)),
   trace: (c) => `\`node "${slashed(fileURLToPath(new URL("./chain-report.mjs", import.meta.url)))}" "${slashed(resolve(c.dir))}"\` 를 돌리고 ${doneCommand(c)}`,
@@ -1476,7 +1519,8 @@ const COMMANDS = {
     const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, exclude: Boolean(o.exclude) });
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     bindSession(made.dir);
-    return { ...made, now: nowLine(made.dir) };
+    const { id: run, ...rest } = made;
+    return { run, ...rest, now: nowLine(made.dir) };
   },
   event: (o) => {
     const dir = runDir(o);
@@ -1532,7 +1576,7 @@ const COMMANDS = {
     const sum = summarize(events);
     const open = sum.overall === "running" && sum.stages.some((s) => s.id === sum.current && s.status === "started");
     const handoff = open ? handoffLine(dir, meta, sum.current) : null;
-    const shown = { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
+    const shown = { run: id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
     if (open && sum.current === "research" && onlyLfm(missingOf(dir, "research", events))) countBack(dir, events);
     return shown;
   },

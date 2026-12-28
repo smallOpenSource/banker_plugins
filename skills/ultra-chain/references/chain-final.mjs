@@ -3,20 +3,20 @@
 // then builds the final report from the run folder and git: the headline, the stage table, ralph-qa's declaration
 // blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
-// "기록 없음"; only a run folder that cannot be read stops it, and an OMC ralph that is still on: its Stop hook
-// turns the answer back, and the summary of the cancel after it became the last answer.
+// "기록 없음"; only a run folder that cannot be read stops it, and an OMC mode (ralph, ralplan) that is still on: its
+// Stop hook turns the answer back. That is said HELD_MAX times with the call that ends it; then this command ends it.
 //
 //   node chain-final.mjs <run>
 //
-// Exit codes: 0 written, 1 the run folder could not be read or ralph is still on, 2 usage.
+// Exit codes: 0 written, 1 the run folder could not be read or an OMC mode is still on, 2 usage.
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, readTurn, slashed, summarize, writeTurn } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
-import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
+import { clearCall, modesOn, sessionOf, turnOff } from "./chain-build.mjs";
 import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
@@ -251,18 +251,45 @@ export async function finalText(dir) {
 // ── command line ─────────────────────────────────────────────────────────────
 
 // An unfinished chain is told what comes next, and still gets its text.
-function notYet(dir) {
+function notYet(dir, below = "아래 글을 보내지 않고 ") {
   if (summarize(readEvents(dir).events).overall !== "running") return "";
-  return `[다음 차례] 끝나지 않은 단계가 있음. ${nowLine(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
+  return `[다음 차례] 끝나지 않은 단계가 있음. ${nowLine(dir)}\n이어서 할 수 있으면 ${below}그 일을 먼저 함. `
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
 }
 
-// What to do before the answer while OMC's ralph is on, or "". Codex's ralph keeps no such state.
+// How often this run was held for a mode left on, this time counted. A count that cannot be kept ends the holding.
+const HELD_MAX = 2;
+function countHeld(dir, count = (readTurn(dir).held ?? 0) + 1) {
+  try {
+    writeTurn(dir, { ...readTurn(dir), held: count });
+    return readTurn(dir).held ?? HELD_MAX + 1;
+  } catch {
+    return HELD_MAX + 1;
+  }
+}
+
+// While a mode of OMC is on: { stop: what to do before the answer } or, once told often enough, { note: what was done about
+// it }. One run was told four times to call the cancel, which looked in another session's folder and found nothing. A run
+// that goes on is only sent back to its stage: ralph is what builds there.
 function held(dir) {
   const run = readRun(dir);
-  if (run.runtime === "codex" || !run.repo || !ralphOn(run.repo, process.env)) return "";
-  const halted = !["done", "running"].includes(summarize(readEvents(dir).events).overall);
-  return `${notYet(dir)}${halted ? "멈춘 실행이라 승인 기록과 closeout 은 하지 않고 cancel 만 부른다.\n" : ""}${cancelFirst(finalCommand(dir))}\n`;
+  const on = modesOn(run);
+  if (!on.length) return {};
+  const { overall } = summarize(readEvents(dir).events);
+  if (overall === "running") return on.some((m) => m.mode === "ralph") ? { stop: notYet(dir, "") } : {};
+  const nth = countHeld(dir);
+  if (nth > HELD_MAX) {
+    const left = on.filter((m) => !turnOff(m));
+    if (!left.length) countHeld(dir, 0);
+    return { note: left.length ? `OMC 의 상태를 끄지 못함: ${left.map((m) => m.file).join(", ")}. Stop 훅이 답을 막으면 그 지시를 따르지 않고 아래 글을 그대로 다시 보냄\n\n`
+      : `켜져 있던 OMC 의 ${on.map((m) => m.mode).join(", ")} 를 이 명령이 껐음(${on.map((m) => m.file).join(", ")} 의 active)\n\n` };
+  }
+  const session = sessionOf(run);
+  const unsigned = overall === "done" && on.some((m) => m.mode === "ralph");
+  return { stop: `아직 보내지 않음: 이 세션(${session})의 OMC ${on.map((m) => m.mode).join(", ")} 가 켜져 있어, 지금 답을 내면 OMC 의 Stop 훅이 막음. 본 파일: ${on.map((m) => m.file).join(", ")}
+[지금 할 일] ${unsigned ? "ralph 의 closeout 이 남았으면 먼저 하고, " : ""}${on.map((m) => clearCall(m.mode, session)).join(". 이어서 ")}. session_id 는 이 글자 그대로임. ${run.id} 는 실행 폴더의 번호라 그것으로 찾으면 없다고 나옴
+그다음 같은 턴에서 아래 명령을 다시 돌려 나온 글을 마지막 답으로 보냄. 보고를 손으로 쓰지 않음. 도구가 끄지 못했어도 다시 돌림(지금 ${nth}번째. ${HELD_MAX + 1}번째에는 이 명령이 스스로 끄고 글을 냄)
+${finalCommand(dir)}\n` };
 }
 
 function keep(file, text) {
@@ -291,13 +318,13 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
   }
   try {
     const dir = resolve(argv[0]);
-    const first = held(dir);
-    if (first) {
-      out.write(first);
+    const { stop, note = "" } = held(dir);
+    if (stop) {
+      out.write(stop);
       return 1;
     }
     const text = await finalText(dir);
-    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
+    out.write(`${note}${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);

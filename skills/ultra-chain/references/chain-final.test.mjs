@@ -211,37 +211,60 @@ test("a preview on record gives its address and the command that ends it", async
   assert.match((await finalOf(dir)).sent, /- 미리보기: http:\/\/localhost:1\/ \(지금 응답은 확인하지 못함\)\n- 끄기: `node "[^"]+serve\.mjs" --stop "[^"]+261228-0551-6db2"`/);
 });
 
-test("OMC's ralph still on: no report yet, the cancel first; a run that stopped is not told to sign off", async () => {
+test("an OMC mode still on: twice the call that ends it in this session, then ended here and the text given", async () => {
   const repo = join(tmp, "ralph-on");
-  const file = join(repo, ".omc", "state", "sessions", "sess-1", "ralph-state.json");
-  mkdirSync(resolve(file, ".."), { recursive: true });
-  const state = (s) => writeFileSync(file, JSON.stringify({ active: true, started_at: new Date().toISOString(), ...s }));
+  const at = (mode) => join(repo, ".omc", "state", "sessions", "sess-1", `${mode}-state.json`);
+  mkdirSync(resolve(at("ralph"), ".."), { recursive: true });
+  const state = (mode, s) => writeFileSync(at(mode), JSON.stringify({ active: true, iteration: 3, started_at: new Date().toISOString(), ...s }));
+  const read = (mode) => JSON.parse(readFileSync(at(mode), "utf8"));
   const text = async (dir) => {
     const out = { text: "", write(s) { this.text += s; } };
     return { code: await main([dir], out, out), text: out.text };
   };
-  const before = process.env.CLAUDE_CODE_SESSION_ID, root = process.env.OMC_STATE_DIR;
+  const before = process.env.CLAUDE_CODE_SESSION_ID;
   process.env.CLAUDE_CODE_SESSION_ID = "sess-1";
-  delete process.env.OMC_STATE_DIR;
   try {
     const run = { repo, runtime: "claude" };
-    const [ended, stopped] = [runWith(FULL, { run }), runWith([...FULL.slice(0, 6), { stage: "build", status: "stopped", reason: "결정 필요" }], { run })];
-    state();
-    for (const [dir, halted] of [[ended, false], [stopped, true]]) {
-      const r = await text(dir);
-      assert.equal(r.code, 1);
-      assert.match(r.text, /아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`/);
-      assert.match(r.text, /cancel` 을 인자 없이[^]*\n`node "[^"]*chain-final\.mjs" "[^"]*"`\n$/, "cancel 뒤에 돌릴 명령이 맨 끝");
-      assert.equal(/승인 기록과 closeout 은 하지 않고 cancel 만 부른다/.test(r.text), halted);
-      assert.doesNotMatch(r.text, /\[보낼 글\]/);
-      assert.ok(!existsSync(join(dir, "final.md")));
+    const halted = [...FULL.slice(0, 6), { stage: "build", status: "stopped", reason: "결정 필요" }];
+    for (const [events, mode, signs] of [[FULL, "ralph", true], [halted, "ralph", false], [halted, "ralplan", false]]) {
+      for (const m of ["ralph", "ralplan"]) state(m, { active: m === mode });
+      const dir = runWith(events, { run });
+      for (const nth of [1, 2]) {
+        const r = await text(dir);
+        assert.equal(r.code, 1);
+        assert.match(r.text, new RegExp(`이 세션\\(sess-1\\)의 OMC ${mode} 가 켜져 있어[^\\n]*본 파일: [^\\n]*/sessions/sess-1/${mode}-state\\.json\\n`));
+        assert.ok(r.text.includes(`state_clear\` 를 {"mode": "${mode}", "session_id": "sess-1"} 로 부름`), r.text);
+        assert.match(r.text, /261228-0551-6db2 는 실행 폴더의 번호라 그것으로 찾으면 없다고 나옴/);
+        assert.ok(r.text.includes(`지금 ${nth}번째`));
+        assert.match(r.text, /\n`node "[^"]*chain-final\.mjs" "[^"]*"`\n$/, "the command to run after it stands last");
+        assert.equal(/closeout 이 남았으면/.test(r.text), signs);
+        assert.doesNotMatch(r.text, /\[보낼 글\]/);
+        assert.ok(!existsSync(join(dir, "final.md")));
+        assert.equal(read(mode).active, true, "not touched while it is asked for");
+      }
+      const last = await text(dir);
+      assert.equal(last.code, 0);
+      assert.match(last.text, new RegExp(`^켜져 있던 OMC 의 ${mode} 를 이 명령이 껐음[^]*\\[보낼 글\\]`));
+      assert.doesNotMatch(/\[보낼 글\]\n([^]*)\n\[보낼 글 끝\]/.exec(last.text)[1], /이 명령이 껐음/);
+      assert.deepEqual([read(mode).active, read(mode).iteration], [false, 3], "the rest of the state stays");
     }
+
+    state("ralph");
+    const going = runWith(FULL.slice(0, 6), { run });
+    for (let i = 0; i < 4; i++) {
+      const r = await text(going);
+      assert.equal(r.code, 1);
+      assert.match(r.text, /^\[다음 차례\] 끝나지 않은 단계가 있음/);
+      assert.doesNotMatch(r.text, /state_clear|cancel|아래 글/, "ralph is what builds there");
+    }
+    assert.equal(read("ralph").active, true);
     assert.equal((await text(runWith(FULL, { run: { repo, runtime: "codex" } }))).code, 0, "Codex keeps no such state");
     assert.equal((await text(runWith(FULL, { run: { runtime: "claude" } }))).code, 0, "an old run without the repo");
-    state({ active: false });
-    assert.match((await text(stopped)).text, /\[보낼 글\]/);
+    process.env.CLAUDE_CODE_SESSION_ID = "sess-2";
+    assert.equal((await text(runWith(FULL, { run }))).code, 0, "another session's ralph holds nothing here");
+    assert.equal(read("ralph").active, true, "and is not touched");
   } finally {
-    for (const [k, v] of [["CLAUDE_CODE_SESSION_ID", before], ["OMC_STATE_DIR", root]]) v === undefined ? delete process.env[k] : (process.env[k] = v);
+    before === undefined ? delete process.env.CLAUDE_CODE_SESSION_ID : (process.env.CLAUDE_CODE_SESSION_ID = before);
   }
 });
 
