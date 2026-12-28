@@ -9,6 +9,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPython, needPython } from "../../scripts/test-fixtures/find-python.mjs";
 import { decodePng } from "../presentation-graphic-gen/scripts/png.mjs";
+import { fontsOf, main } from "./check-hangul.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), TEMPLATE = join(HERE, "build_pptx_template.py");
 const python = findPython("import pptx", "python-pptx");
@@ -92,6 +93,63 @@ test("build_pptx_template.py: 한글 노드 넷의 모양, 색, 글꼴 세 자�
     assert.deepEqual(a.line, ["solidFill", "tailEnd"], "OOXML 이 정한 순서");
     assert.equal(a.head, "triangle", "자식 쪽 화살촉");
   });
+});
+
+test("check-hangul.mjs: .puml 이 쓰는 글꼴을 모으고, 전체 글꼴을 정하지 않았으면 기본 글꼴도 본다", () => {
+  assert.deepEqual(fontsOf('rectangle "주문" as A'), [""]);
+  assert.deepEqual(fontsOf('skinparam defaultFontName "Noto Sans CJK KR"\r\nrectangle "주문"'), ["Noto Sans CJK KR"]);
+  assert.deepEqual(fontsOf('skinparam rectangleFontName 맑은 고딕\nskinparam database {\n  FontName "Dotum"\n}\nnote "<font:Batang>글</font>"'), ["", "맑은 고딕", "Dotum", "Batang"]);
+});
+
+/** java 대신 도는 것: canDraw 의 글꼴은 글마다 다른 그림을, 나머지는 같은 네모를 낸다. */
+const FAKE = String.raw`
+import { readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2), able = JSON.parse(process.env.FAKE_FONTS), chunk = (type, data) => { const n = Buffer.alloc(4); n.writeUInt32BE(data.length); return Buffer.concat([n, Buffer.from(type), data, Buffer.alloc(4)]); };
+if (process.env.FAKE_EXIT) { console.error("그림을 못 만듦"); process.exit(Number(process.env.FAKE_EXIT)); }
+for (const file of args.slice(args.indexOf("-tpng") + 1)) {
+  const source = readFileSync(file, "utf8"), font = /FontName "(.*)"/.exec(source)?.[1] ?? "";
+  writeFileSync(file.replace(".puml", ".png"), Buffer.concat([Buffer.alloc(8), chunk("iTXt", Buffer.from(source)), chunk("IDAT", Buffer.from(able.includes(font) ? /title (.*)/.exec(source)[1] : "네모"))]));
+}`;
+
+test("check-hangul.mjs: 네모면 1과 쓸 수 있는 글꼴을, 그리면 0을, 그리지 못했으면 2를 낸다", (t) => {
+  const fake = join(dir, "fake.mjs"), file = join(dir, "글꼴.puml");
+  writeFileSync(fake, FAKE);
+  writeFileSync(file, 'skinparam defaultFontName "Noto Sans CJK KR"\nrectangle "주문"');
+  t.after(() => { delete process.env.FAKE_FONTS; delete process.env.FAKE_EXIT; });
+  const run = (able, exit = "") => {
+    Object.assign(process.env, { FAKE_FONTS: JSON.stringify(able), FAKE_EXIT: exit });
+    const out = [];
+    return [main([fake, file], { java: [process.execPath, fake], say: (s) => out.push(s) }), out.join("\n")];
+  };
+  assert.deepEqual(run(["Noto Sans CJK KR"]), [0, '한글을 그림: "Noto Sans CJK KR"']);
+  const [other, told] = run(["Droid Sans Fallback"]);
+  assert.equal(other, 1);
+  assert.match(told, /^한글이 네모로 나옴: "Noto Sans CJK KR"\n이 PC 에서 한글을 그리는 글꼴: "Droid Sans Fallback"\./);
+  const [none, ask] = run([]);
+  assert.equal(none, 1);
+  assert.match(ask, /찾지 못함\. 설치는 사용자에게 먼저 물음\. 설치하지 않으면 PNG 의 한글이 깨진다고 보고/);
+  const [failed, why] = run([], "3");
+  assert.equal(failed, 2);
+  assert.match(why, /^확인하지 못함: PlantUML 종료 코드 3\. 그림을 못 만듦/);
+  assert.equal(main([fake, join(dir, "없음.puml")], { say() {} }), 2);
+  assert.equal(main([], { say() {} }), 2);
+});
+
+/** 이 PC 의 한글 글꼴을 모두 가린 fontconfig 설정. */
+const noFonts = () => {
+  const files = spawnSync("fc-list", [":lang=ko", "--format", "%{file}\n"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  return `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><include>/etc/fonts/fonts.conf</include><selectfont><rejectfont>${files.map((f) => `<glob>${f}</glob>`).join("")}</rejectfont></selectfont></fontconfig>`;
+};
+test("check-hangul.mjs: 실제 Java 와 PlantUML 에서 한글 글꼴이 없으면 1, 있으면 0", { skip: process.platform !== "linux" && "FONTCONFIG_FILE 로 글꼴을 가릴 수 있는 Linux 에서만" }, (t) => {
+  if (!existsSync(JAR) || spawnSync("java", ["-version"]).status !== 0 || spawnSync("fc-list").status !== 0) return void t.skip("plantuml.jar, java, fc-list 가운데 없는 것이 있음");
+  const conf = join(dir, "없음.conf"), file = join(dir, "실제.puml"), given = "/opt/banker-test-tools/fonts-1/fonts.conf";
+  writeFileSync(conf, noFonts());
+  writeFileSync(file, 'skinparam defaultFontName "Noto Sans CJK KR"\n');
+  const run = (config) => spawnSync(process.execPath, [join(HERE, "check-hangul.mjs"), JAR, file], { encoding: "utf8", env: { ...process.env, FONTCONFIG_FILE: config, JAVA_TOOL_OPTIONS: `-Duser.home=${mkdtempSync(join(dir, "home-"))}` } }); // Java 는 찾은 글꼴을 홈에 적어 두고 다시 씀
+  const without = run(conf);
+  assert.equal(without.status, 1, without.stdout + without.stderr);
+  assert.match(without.stdout, /한글이 네모로 나옴: "Noto Sans CJK KR"/);
+  if (existsSync(given)) assert.deepEqual([run(given).status, run(given).stdout.trim()], [0, '한글을 그림: "Noto Sans CJK KR"']);
 });
 
 const PUML = `@startuml 표본
