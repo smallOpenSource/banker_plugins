@@ -5,7 +5,7 @@
 // it goes on from the answer to reviews.html. What only `finish` writes is not there yet.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answer, byAgents, change, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
+import { answer, byAgents, change, openDraft, pf, proposalRun, rechecked } from './checkpoint-fixtures.mjs';
 import { readJson, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { approvalRecords, compose, diff, edit, openSpace, record, rule } from './modify-fixtures.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -110,7 +110,7 @@ export async function goOn(dir) {
     change(dir, review, (r) => { for (const c of r.candidates) Object.assign(c, { accepted: true, evidence: '지난 일이 더 잘 읽힘', reviewer: '검토자' }); });
     await pf(dir, 'compare');
   }
-  writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: readJson(join(dir, 'modify/recheck-input.json')).items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '두 그림을 비교함' })) });
+  rechecked(dir);
   for (const name of ['compare', 'report', 'mirror', 'reviews']) await ok(dir, name);
 }
 

@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { byAgents, change, pf, proposalRun } from './checkpoint-fixtures.mjs';
-import { madeLines, noteWriters } from './lib/agent-files.mjs';
-import { hashJson, readJson, writeJson } from './lib/run-state.mjs';
+import { madeLines, noteWriters, rechecksOf } from './lib/agent-files.mjs';
+import { hashJson, readJson, recordMetrics, writeJson } from './lib/run-state.mjs';
 import { loadRun } from './lib/schema.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -33,7 +33,7 @@ test('an opinion made again by the session itself is not frozen, nor its verdict
   assert.equal((await pf(dir, 'opinions', 'check')).code, 0, 'before the freeze the agents may still be at work');
   const r = await freeze(dir);
   assert.equal(r.code, 1, r.out);
-  assert.match(r.err, /파일\(agents\/\)에 없는 의견 1건: O01\(P01, S01 저장\)\. [^\n]*의견 에이전트에[^\n]*agents\/opinions-redo-P01\.json/);
+  assert.match(r.err, /파일\(agents\/\)에 없는 의견 1건: O01\(P01, S01 저장\)\. [^]*의견 에이전트 1개에[^\n]*\n {2}[^\n]*agents[\\/]brief-opinions-redo-01\.md\n/);
   assert.match(r.err, /파일\(agents\/\)에 없는 판정 1건: O01 confirmed\. [^\n]*의견을 쓰지 않은 검토 에이전트에[^\n]*agents\/verdicts-redo-O01\.json/);
   assert.equal(readJson(join(dir, 'opinions.json')).frozenSha256, '');
   writeJson(join(dir, 'agents/opinions-redo-P01.json'), { opinions: [{ text: NEW }] });
@@ -164,4 +164,34 @@ test('checkpoint 2 shows these lines before the questions', async (t) => {
   assert.equal(r.code, 0, r.err);
   const shown = r.out.split('\n물을 것\n')[0];
   for (const line of madeLines(dir)) assert.ok(shown.includes(`\n  ${line}\n`), line);
+});
+
+// ---------- is the first problem solved ----------
+
+test('an answer about the solved problems counts when an agent wrote it, or when the session has no agents', (t) => {
+  const dir = proposalRun(t), items = [{ item: 'S01-1', order: 'before-first' }, { item: 'S01-2', order: 'after-first' }], name = 'recheck-0123abcd.json';
+  const checks = items.map((x) => ({ ...x, result: 'resolved', withinApprovedFix: true, evidence: '안내가 보임' })), by = () => { const r = rechecksOf(dir, '0123abcd', items); return [r.checks.length, r.refused, r.by]; };
+  assert.deepEqual(by(), [0, [], '']);
+  writeJson(join(dir, 'agents', name), { schemaVersion: 1, checks });
+  assert.deepEqual(by(), [2, [], ''], 'without a record nobody can tell');
+  assert.equal(rechecksOf(dir, 'ffffffff', items).checks.length, 0, 'the answers about another page');
+  assert.equal(rechecksOf(dir, '0123abcd', [{ item: 'S01-1', order: 'after-first' }]).checks.length, 0, 'the pictures in the other order');
+  const own = [file(dir, name, { checks })], other = [file(dir, 'opinions-01.json', textsOf(dir))];
+  recorded(t, own, [other]);
+  assert.deepEqual(by(), [0, ['S01-1', 'S01-2'], 'session']);
+  recorded(t, [['Bash', { command: `cat > agents/${name} <<E\n${JSON.stringify(checks)}\nE` }]], [other]);
+  assert.equal(by()[2], 'session');
+  recorded(t, own, []);
+  assert.deepEqual(by(), [2, [], 'session']);
+  recorded(t, [['Bash', { command: `cat agents/${name}` }]], [other, own]);
+  assert.deepEqual(by(), [2, [], 'agent']);
+});
+
+test('the user is told who looked whether the problems are solved, once that was asked', (t) => {
+  const dir = proposalRun(t), line = () => madeLines(dir).filter((l) => l.startsWith('처음 문제가 풀렸는지의 확인'));
+  assert.deepEqual(line(), []);
+  for (const [agent, own, words] of [[true, false, '하위 에이전트가 봄'], [false, true, '하위 에이전트 없이 구현한 세션이 직접 봄'], [false, false, '누가 봤는지 기록에 없음']]) {
+    recordMetrics(dir, 'compare', { recheckByAgent: agent, recheckBySession: own });
+    assert.deepEqual(line(), [`처음 문제가 풀렸는지의 확인: ${words}`]);
+  }
 });

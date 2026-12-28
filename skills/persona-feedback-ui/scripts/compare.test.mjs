@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
-import { change, pf } from './checkpoint-fixtures.mjs';
+import { change, pf, rechecked } from './checkpoint-fixtures.mjs';
 import { approvedFix, countLine, countsOf, coverageProblems, reportLines, reportMismatches } from './lib/compare.mjs';
 import { hashPath, readJson, readRun, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { checkRun, groupBy } from './lib/schema.mjs';
@@ -25,11 +25,11 @@ const review = (dir, more = {}) => change(dir, REVIEW, (r) => { for (const c of 
 async function finished(dir) {
   const asked = await pf(dir, 'compare');
   assert.equal(asked.code, 1, asked.out);
-  assert.match(asked.err, /recheck\.json/);
+  assert.match(asked.err, /해소 확인이 없는 항목: [^]*검토 에이전트 1개에 아래 한 줄씩을 그대로 맡김[^\n]*\n {2}다음 파일을 읽고 적힌 대로 함: [^\n]*brief-recheck-[0-9a-f]{8}\.md\n/);
   const { items } = read(dir, 'modify/recheck-input.json');
   assert.ok(items.some((x) => x.order === 'after-first') && items.some((x) => x.order === 'before-first'), 'the order of the pictures changes');
   for (const x of items) assert.deepEqual(x.fix, [...read(dir, 'items.json').items.find((y) => y.id === x.item).fix, ...(x.item === 'S01-3' ? ['사용자 지시: 초록으로'] : [])]);
-  writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '두 그림을 비교함' })) });
+  rechecked(dir);
   const r = await pf(dir, 'compare');
   assert.equal(r.code, 0, r.err);
   assert.equal(readRun(dir).phases.compare.status, 'done');
@@ -102,7 +102,16 @@ describe('the comparison in a real run', { skip: SKIP, concurrency: 3 }, () => {
     assert.equal(inside.code, 1);
     assert.match(inside.err, /근거에 내부 말이 있음\(\.badge, fontSize, S01-1-P1\)/);
     review(dir);
+    // a session that answered the last question by itself, right in recheck.json
+    assert.match((await pf(dir, 'compare')).err, /해소 확인이 없는 항목/);
+    writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: read(dir, 'modify/recheck-input.json').items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '직접 봄' })) });
+    const alone = await pf(dir, 'compare');
+    assert.equal(alone.code, 1, 'no file of an agent has it');
+    assert.match(alone.err, /recheck\.json 은 프로그램이 만드니 쓰지 않음/);
+    const brief = readFileSync(/읽고 적힌 대로 함: (.*)/.exec(alone.err)[1], 'utf8');
+    for (const x of read(dir, 'modify/recheck-input.json').items) for (const part of [`### ${x.item}\n`, x.order, ...x.fix, ...x.pictures.flat().map((f) => join(dir, f))]) assert.ok(brief.includes(part), part);
     const r = await finished(dir);
+    assert.equal(read(dir, 'recheck.json').checks[0].evidence, '두 그림을 비교함', 'the words of the agent');
     assert.ok(r.out.includes(`비교 완료: ${countLine(read(dir, RESULT))}\n`));
     assert.deepEqual(verdicts(dir), { 'S01-1': 'expected', 'S01-3': 'not-comparable', 'S01-4': 'expected', 'S04-1': 'match' });
     assert.match(r.out, /S01-1.* 의도한 차이\. .*color.*제안한 뜻과 같음/);

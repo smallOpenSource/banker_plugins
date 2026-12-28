@@ -5,12 +5,14 @@
 //   pf.mjs stop                 the user told the session to stop, or an error cannot be mended: the turn may end
 // After the answer of checkpoint 1 a session wrote "I could not finish in this turn, tell me to go on" although every
 // command had said not to. The next step is that of goOn: '' while a checkpoint waits, after a stop or a failed phase,
-// and when all is done. A run that no command of this session wrote to is never looked at.
+// and when all is done. There it is only asked, once, whether the last message has the text that the user has to get
+// (to-send.mjs). A run that no command of this session wrote to is never looked at.
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PfError, goOn, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
+import { unsent } from './to-send.mjs';
 
 const TURN = 'turn.json', RUNS = 'persona-feedback', ID = /^[0-9A-Za-z-]{8,64}$/;
 const LIMIT = 5; // stops in a row without a command between them
@@ -46,8 +48,10 @@ const finished = (runDir) => readRun(runDir).phases.finish.status === 'done';
 
 export function decide(input, env = process.env) {
   if (env.BANKER_NO_PERSONA_CONTINUE || !input?.session_id || input.agent_id) return null;
+  const run = runOf(input.session_id, input.cwd, env), again = run && !run.turn.stopped ? unsent(run.dir, input) : null;
+  if (again) return again;
   if (some(input.background_tasks) || some(input.session_crons)) return null; // they wake the session by themselves
-  const run = runOf(input.session_id, input.cwd, env), next = run && !run.turn.stopped && !finished(run.dir) ? goOn(run.dir) : '';
+  const next = run && !run.turn.stopped && !finished(run.dir) ? goOn(run.dir) : '';
   if (!next) return null;
   const turn = { ...run.turn, count: run.turn.count + 1, total: run.turn.total + 1 };
   writeJson(join(run.dir, TURN), turn);

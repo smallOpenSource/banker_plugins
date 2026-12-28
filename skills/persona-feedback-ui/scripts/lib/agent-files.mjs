@@ -1,5 +1,7 @@
 // agent-files.mjs: what the sub-agents wrote, held against what the session made of it.
-//   notWritten(runDir, docs)      opinions and verdicts that no file in agents/ has: problems before the freeze
+//   notWritten(runDir, docs)      { texts, verdicts }: opinions whose words or verdict no file in agents/ has, before the freeze
+//   unmerged(runDir, docs, ids)   opinions of these that an agent wrote again and the session has not taken over yet
+//   rechecksOf(runDir, id, items) the answers of agents/recheck-<id>*.json, and whether an agent or the session wrote them
 //   noteWriters(runDir, docs)     keeps in agents/writers.json who wrote the opinions and the names, as far as a record tells
 //   madeLines(runDir)             how the opinions, names, items and previews came about, counted for the user
 // A session wrote an opinion that did not fit the screen again by itself, gave it the verdict "confirmed", and told the
@@ -10,7 +12,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixesOf } from './look.mjs';
-import { readJson, writeJson } from './run-state.mjs';
+import { readJson, readRun, writeJson } from './run-state.mjs';
 import { claudeRecord } from './said-since.mjs';
 import { sourcesIn } from './schema.mjs';
 import { sessionsOf } from './turn.mjs';
@@ -82,14 +84,34 @@ const taskOf = (rows, o) => rows.find((r) => r.personaId === o.personaId && r.sc
 /** The files of an opinion or a verdict that count. With a record of agents, a file that the session wrote does not. */
 const filesOf = (all, record, fits, words, unique) => [...new Set(all.filter(({ row }) => fits(row)).map((r) => r.file))].filter((f) => !record?.agents.length || !bySession(record, f, words, unique));
 
-/** Opinions and verdicts that no file of an agent has, each with whom to ask. */
+/** The opinions whose words no file of an agent has, those whose verdict none has, and what to do about each kind. */
 export function notWritten(runDir, docs, env = process.env) {
   const { opinions } = docs.get('opinions.json').value, { rows } = docs.get('assignments.json').value, all = rowsOf(runDir), record = recordOf(runDir, env), out = [];
   const texts = opinions.filter((o) => !filesOf(all, record, (row) => isOpinion(row, o), o.text.trim(), true).length);
   const verdicts = opinions.filter((o) => o.verdict && !filesOf(all, record, (row) => isVerdict(row, o), o.verdict, false).length);
-  if (texts.length) out.push(`의견 에이전트가 쓴 파일(agents/)에 없는 의견 ${texts.length}건: ${texts.map((o) => `${o.id}(${o.personaId}, ${o.screen} ${taskOf(rows, o)})`).join(', ')}. 세션이 쓴 의견은 동결하지 않음. 의견 에이전트에 그 사람, 화면, 과업을 맡겨 새 파일(예: agents/opinions-redo-${texts[0].personaId}.json)에 쓰게 하고 그 글을 그대로 옮김`);
+  if (texts.length) out.push(`의견 에이전트가 쓴 파일(agents/)에 없는 의견 ${texts.length}건: ${texts.map((o) => `${o.id}(${o.personaId}, ${o.screen} ${taskOf(rows, o)})`).join(', ')}. 세션이 쓴 의견은 동결하지 않음. 의견 에이전트가 다시 쓴 글을 그대로 옮김`);
   if (verdicts.length) out.push(`검토 에이전트가 쓴 파일(agents/)에 없는 판정 ${verdicts.length}건: ${verdicts.map((o) => `${o.id} ${o.verdict}`).join(', ')}. 세션이 내린 판정은 동결하지 않음. 의견을 쓰지 않은 검토 에이전트에 그 의견을 맡겨 새 파일(예: agents/verdicts-redo-${verdicts[0].id}.json)에 id, verdict, verdictReason 을 쓰게 하고 그 판정을 그대로 옮김`);
-  return out;
+  return { texts, verdicts, problems: out };
+}
+
+/** The opinions among `ids` that a file agents/opinions-redo-*.json answers with words that are not in opinions.json yet. */
+export function unmerged(runDir, docs, ids) {
+  const { opinions, discarded } = docs.get('opinions.json').value, again = rowsOf(runDir).filter(({ file, row }) => file.startsWith('opinions-redo-') && plain(row.text));
+  return opinions.filter((o) => ids.includes(o.id)).flatMap((o) => {
+    const old = [o, ...discarded.filter((d) => d.id === o.id)].map((x) => plain(x.text)), found = again.filter(({ row }) => row.personaId === o.personaId && !old.includes(plain(row.text))).at(-1);
+    return found ? [{ id: o.id, file: found.file }] : [];
+  });
+}
+
+// ---------- is the first problem solved ----------
+
+/** { checks, by }: the last answer to each item in the files for this page. `by` is 'agent', 'session' or '' when no record tells. */
+export function rechecksOf(runDir, id, items, env = process.env) {
+  const record = recordOf(runDir, env), all = rowsOf(runDir).filter(({ file }) => file.startsWith(`recheck-${id}`));
+  const own = (x) => Boolean(record) && bySession(record, x.file, x.row.item, false), found = items.flatMap((x) => all.filter(({ row }) => row.item === x.item && row.order === x.order && row.result).slice(-1));
+  const wrote = (file) => record?.agents.some((a) => a.some((w) => w.path.endsWith(`/agents/${file}`) || w.text.includes(file)));
+  const refused = record?.agents.length ? found.filter(own) : [];
+  return { checks: found.filter((x) => !refused.includes(x)).map((x) => x.row), refused: refused.map((x) => x.row.item), by: found.some(own) ? 'session' : found.length && found.every((x) => wrote(x.file)) ? 'agent' : '' };
 }
 
 // ---------- who wrote ----------
@@ -125,6 +147,11 @@ export const crowdedAgent = (w) => (w.most > PEOPLE_MAX ? [`${writersLine(w, w.m
 // ---------- the lines for the user ----------
 
 const VERDICT = { confirmed: '화면에서 확인한 의견', 'screen-wide': '화면 전체에 대한 의견', 'route-mismatch': '다른 화면이나 상태의 의견', 'not-found': '화면에서 찾지 못한 의견' };
+/** Who looked whether the first problems are solved. No line before `compare` asked. */
+function recheckLine(runDir) {
+  const { recheckByAgent: agent, recheckBySession: own } = readRun(runDir).phases.compare.metrics ?? {};
+  return agent === undefined ? [] : [`처음 문제가 풀렸는지의 확인: ${agent ? '하위 에이전트가 봄' : own ? '하위 에이전트 없이 구현한 세션이 직접 봄' : '누가 봤는지 기록에 없음'}`];
+}
 const NAMES = { agent: '하위 에이전트가 찾음', session: '하위 에이전트 없이 세션이 찾음' };
 
 /** Which findings became items, and which did not and why. Every opinion is in one of the counts. */
@@ -145,6 +172,7 @@ export function madeLines(runDir) {
     ...(discarded.length ? [`다시 만든 의견 ${discarded.length}건`, ...discarded.map((d) => `  ${d.id} 첫 의견을 버린 까닭: ${d.reason}`)] : []),
     ...itemLines(opinions, read('items.json')),
     `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임`}`,
+    ...recheckLine(runDir),
     ...(left.length ? [`시안의 그림 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : []),
     ...(untold.length ? [`본 것만 적고 고칠 점이 있는지는 적지 않은 시안 그림 ${untold.length}장: ${untold.join(', ')}`] : []),
   ];

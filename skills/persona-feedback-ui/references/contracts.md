@@ -38,10 +38,10 @@
 
 아래는 읽기만 한다. 고치면 해시 검사가 실패한다.
 
-- `run.json`, `turn.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `shots/`(`shots/look.json` 은 제외), `spec/`
+- `run.json`, `turn.json`, `to-send.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `agents/brief-*.md`, `shots/`(`shots/look.json` 은 제외), `spec/`
 - `panel-candidates.json`, `approval-1.json`, `approval-2.json`
 - `previews.json`, `previews/img/`, `previews/elements/`, `checkpoint-2/`
-- `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `report.json`
+- `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `recheck.json`, `report.json`
 
 `panel.json` 은 `summary` 와 `assumptions` 만, `after-plan.json` 은 `reason` 만 채운다. `status.json` 은 승인했지만 만들지 못한 항목을 `unresolved` 로 적을 때만 고친다(`modify.md` 의 "만들지 못한 항목").
 
@@ -466,7 +466,7 @@
 
 ## 13단계: recheck.json
 
-`modify/recheck-input.json` 의 항목마다 하나씩 답한다.
+검토 에이전트가 이 꼴로 `agents/recheck-<번호>.json` 에 항목마다 하나씩 답하고, 프로그램이 `recheck.json` 을 만든다.
 
 ```json
 { "schemaVersion": 1, "checks": [

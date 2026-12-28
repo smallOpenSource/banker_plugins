@@ -2,10 +2,11 @@
 // names, and the phases they close.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashJson, readJson, readRun, updateRun, writeJson } from './lib/run-state.mjs';
 import { change, item, pf, proposalRun } from './checkpoint-fixtures.mjs';
+import { countedVoices } from './lib/counted-voices.mjs';
 
 const opinionsOf = (dir) => readJson(join(dir, 'opinions.json'));
 const open = (f) => { f['opinions.json'].frozenSha256 = ''; f['opinions.json'].opinions[1].text = '조회할 곳을 못 찾겠음'; };
@@ -208,11 +209,11 @@ const crowded = (people, on) => (f) => {
   f['assignments.json'].rows = ids.map((n, i) => ({ personaId: `P${n}`, screen: 'S01', task: ['저장', '조회'][i % 2] }));
   f['opinions.json'].opinions = ids.map((n, i) => ({ ...structuredClone(o), id: `O${n}`, personaId: `P${n}`, selector: '#save', verdict: '', ...(i < on ? { stance: 'issue', text: TEXTS[i % 5] + (i > 4 ? ` ${i}` : '') } : { stance: 'no-issue', text: '막히는 곳 없음' }) }));
 };
-test('opinions check sends back who is too many on one element, and leaves the most that a good run had', async (t) => {
-  for (const [people, on, back] of [[2, 2, null], [3, 3, 'P03\\(O03\\)'], [5, 3, null], [5, 5, 'P04\\(O04\\), P05\\(O05\\)'], [10, 4, null], [10, 7, 'P05\\(O05\\), P06\\(O06\\), P07\\(O07\\)'], [20, 4, null]]) {
+test('opinions check sends back who is too many on one element, and leaves three of them however many people there are', async (t) => {
+  for (const [people, on, back] of [[2, 2, null], [3, 3, 'P03\\(O03\\)'], [5, 3, null], [5, 5, 'P04\\(O04\\), P05\\(O05\\)'], [10, 3, null], [20, 5, 'P04\\(O04\\), P05\\(O05\\)']]) {
     const dir = proposalRun(t, crowded(people, on)), r = await pf(dir, 'opinions', 'check');
     assert.equal(r.code, back ? 1 : 0, `${on} of ${people}: ${r.err}`);
-    if (back) assert.match(r.err, new RegExp(`S01 #save: ${on}명이 지적함\\..*다시 받을 사람: ${back}\\. .*no-issue 로 적음`));
+    if (back) assert.match(r.err, new RegExp(`S01 #save: ${on}명이 지적함\\..*다시 받을 사람: ${back}\\n`));
   }
 });
 test('nobody is asked again twice: the same people are named until they answer, and any other answer is kept', async (t) => {
@@ -220,7 +221,7 @@ test('nobody is asked again twice: the same people are named until they answer, 
   const first = (await pf(dir, 'opinions', 'check')).err;
   assert.equal((await pf(dir, 'opinions', 'check')).err, first);
   say(3, { text: '주말에만 오는데 다음에 뭘 할지 안 나와요' }); // still about the same element
-  assert.match((await pf(dir, 'opinions', 'check', '--freeze')).err, /다시 받을 사람: P05\(O05\)\. /);
+  assert.match((await pf(dir, 'opinions', 'check', '--freeze')).err, /다시 받을 사람: P05\(O05\)\n/);
   say(4, { stance: 'no-issue', text: '더 볼 곳 없음' });
   const r = await pf(dir, 'opinions', 'check');
   assert.equal(r.code, 0, r.err);
@@ -231,4 +232,81 @@ test('opinions that are frozen are not sent back', async (t) => {
   const dir = proposalRun(t, (f) => { crowded(5, 5)(f); const o = f['opinions.json']; for (const x of o.opinions) x.verdict = 'confirmed'; o.frozenSha256 = hashJson(o.opinions); });
   const r = await pf(dir, 'opinions', 'check');
   assert.equal(r.code, 0, r.err);
+});
+
+// ---------- what the agents are told ----------
+
+const briefsIn = (text) => [...text.matchAll(/ {2}다음 파일을 읽고 적힌 대로 함: (.*)/g)].map((m) => m[1]);
+const ruleLines = (heading) => readFileSync(new URL('../references/opinions.md', import.meta.url), 'utf8').split(/\r?\n/).filter((l, i, all) => i > all.indexOf(heading) && i < all.indexOf('### 합치기') && /^ {2}(?:\d\.|-) /.test(l)).filter((l) => l.length > 8);
+
+test('opinions assign writes what each agent is told, with every rule, its people and their screens, and prints one line for each', async (t) => {
+  const dir = peopleRun(t, Array.from({ length: 27 }, (_, n) => 20 + n), [{ tasks: ['찾기'], elements: names('a', 16) }, { tasks: ['예약'], elements: names('b', 7) }]);
+  change(dir, 'screen-plan.json', (v) => { v.screens[0].states = ['a', 'floor2', 'dialog'].map((key) => ({ ...v.screens[0].states[0], key, caption: `모습 ${key}` })); });
+  writeJson(join(dir, 'shots/cur/index.json'), { states: [{ screen: 'S01', key: 'floor2', tiles: [{ file: 'shots/cur/S01-floor2.webp' }] }] });
+  const r = await pf(dir, 'opinions', 'assign'), files = briefsIn(r.out), texts = files.map((f) => readFileSync(f, 'utf8'));
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /의견 에이전트 5개에 아래 한 줄씩을 그대로 맡김\(함께 띄움\)\. 할 일을 세션의 말로 옮기거나 줄이거나 더하지 않음\n/);
+  const people = texts.map((s) => [...s.matchAll(/^### (P\d\d)$/gm)].map((m) => m[1]));
+  assert.deepEqual(people.flat(), tableOf(dir).rows.map((x) => x.personaId), 'in the order of the table');
+  assert.ok(people.every((p) => p.length >= 4 && p.length <= 6), people.map((p) => p.length).join());
+  const rules = ruleLines('### 의견 에이전트').filter((l) => !/받는|주지 않는/.test(l));
+  assert.ok(rules.length >= 10 && rules.some((l) => l.includes('앞사람이 같은 까닭으로 말한 요소는 다시 고르지 않는다')));
+  for (const [i, s] of texts.entries()) {
+    for (const l of rules) assert.ok(s.includes(l), l);
+    assert.ok(s.includes(join(dir, `agents/opinions-0${i + 1}.json`)) && s.includes('"shotRef"') && s.includes(join(dir, 'private/replaced', `${people[i][0]}.json`)));
+    assert.doesNotMatch(s, /names\.json|screen-plan\.json 을|private[\\/]P\d/);
+  }
+  assert.ok(texts[0].includes(`\`floor2\`(모습 floor2): ${join(dir, 'shots/cur/S01-floor2.webp')}`));
+  // side by side, the people of a screen begin at different places
+  const starts = texts.flatMap((s) => [...s.matchAll(/- 화면: (S\d\d)\n[^]*?- 먼저 볼 상태: (.*)\n- 먼저 볼 것: (.*)/g)].map((m) => m.slice(1).join(' ')));
+  const first = starts.filter((s) => s.startsWith('S01')).slice(0, 15);
+  assert.equal(new Set(first).size, 15);
+});
+test('opinions assign, run again when some opinions are there, names the agents that are left', async (t) => {
+  const dir = peopleRun(t, Array.from({ length: 10 }, (_, n) => 20 + n), [{ tasks: ['찾기'], elements: names('a', 3) }]);
+  const [one, two] = briefsIn((await pf(dir, 'opinions', 'assign')).out), before = readFileSync(two, 'utf8');
+  writeJson(join(dir, 'agents/opinions-01.json'), { opinions: [] });
+  const r = await pf(dir, 'opinions', 'assign');
+  assert.deepEqual(briefsIn(r.out), [two], one);
+  assert.equal(readFileSync(two, 'utf8'), before);
+});
+test('who is asked again gets one brief with the reason, the first words and what is taken; an answer that is there is not asked for twice', async (t) => {
+  const dir = proposalRun(t, (f) => { crowded(6, 5)(f); f['opinions.json'].opinions[5].stance = 'issue'; Object.assign(f['opinions.json'].opinions[5], { selector: '#list', objectLabel: '목록', text: '목록이 비었는데 까닭이 없어요' }); });
+  const r = await pf(dir, 'opinions', 'check'), [file, ...more] = briefsIn(r.err), s = readFileSync(file, 'utf8');
+  assert.equal(r.code, 1);
+  assert.deepEqual(more, []);
+  assert.deepEqual([...s.matchAll(/^### (P\d\d)$/gm)].map((m) => m[1]), ['P04', 'P05']);
+  assert.match(s, /다시 받는 까닭: 5명이 같은 요소\(#save\)를 지적함\n- 먼저 낸 의견: "야간 근무 뒤라/);
+  const taken = s.split('## 이미 나온 말')[1].split('## 사람')[0];
+  for (const words of [...TEXTS.slice(0, 3), '`#list`(목록): "목록이 비었는데 까닭이 없어요"']) assert.ok(taken.includes(words), words);
+  assert.ok(!taken.includes(TEXTS[3]) && s.includes(join(dir, 'agents/opinions-redo-01.json')));
+  assert.equal(briefsIn((await pf(dir, 'opinions', 'check')).err)[0], file, 'nobody answered yet');
+  writeJson(join(dir, 'agents/opinions-redo-01.json'), { opinions: [{ personaId: 'P04', text: '주말에만 오는데 다음 일이 안 나와요' }, { personaId: 'P05', text: '전화로 물어볼 번호가 없어요' }] });
+  const there = await pf(dir, 'opinions', 'check');
+  assert.deepEqual(briefsIn(there.err), []);
+  assert.match(there.err, /다시 맡기지 않고 opinions\.json 에 그대로 옮김: O04\(agents\/opinions-redo-01\.json\), O05/);
+  change(dir, 'opinions.json', (v) => { v.opinions[3].text = '주말에만 오는데 다음 일이 안 나와요'; v.opinions[4].text = '전화로 물어볼 번호가 없어요'; });
+  assert.equal((await pf(dir, 'opinions', 'check')).code, 0);
+  change(dir, 'opinions.json', (v) => { for (const o of v.opinions) o.verdict = 'confirmed'; Object.assign(v.opinions[0], { verdict: 'not-found', verdictReason: '그런 글자가 없음' }); });
+  const late = await pf(dir, 'opinions', 'check', '--freeze'), [second] = briefsIn(late.err);
+  assert.match(second, /brief-opinions-redo-02\.md$/);
+  assert.match(readFileSync(second, 'utf8'), /다시 받는 까닭: 화면과 맞지 않음\. 그런 글자가 없음/);
+  assert.ok(!readdirSync(join(dir, 'agents')).includes('brief-opinions-redo-03.md'));
+});
+
+// ---------- how often something was said ----------
+
+const COUNTED = '회원 번호 칸에 안내가 없어 무엇을 넣을지 모르겠다는 의견이 여러 번 나옴';
+test('items check refuses a problem and a reason that count opinions, and the proposal is not made with one', async (t) => {
+  const dir = proposalRun(t, (f) => { f['items.json'].items[0].problem = [COUNTED]; f['decisions-2.json'].decisions[1].why = COUNTED; }), r = await pf(dir, 'items', 'check');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.err, /의견이나 사람의 수를 근거로 쓴 글: S01-1 problem "회원[^\n]*화면에서 본 것[^\n]*\n실패: [^\n]*: D02 why /);
+  const late = proposalRun(t, (f) => { f['decisions-2.json'].decisions[1].why = COUNTED; });
+  assert.match((await pf(late, 'checkpoint', 'open', '2')).err, /D02 why [^\n]*고친 뒤 items check, wording extract 부터/);
+});
+test('only what counts opinions or speakers is refused; what the page makes somebody do several times is not', () => {
+  const found = (text, onPage = '') => countedVoices(new Map(Object.entries({ 'items.json': { items: [{ id: 'S01-1', title: '제목', problem: [text], fix: [] }] }, 'decisions-2.json': { decisions: [] }, 'elements.json': { items: [{ text: onPage }] } }).map(([k, value]) => [k, { value }]))).length;
+  for (const text of [COUNTED, '3명이 말함', '여러 사용자가 지적함', '날짜 칸만 보고는 3/4 의 뜻을 알 수 없다는 의견 세 건이 같은 화면 요소를 가리킴', '올린 요인: 의견 4개가 같은 단추를 지목. 낮춘 요인: 없음', '많은 사람이 자주 말한 불편', '같은 불만이 거듭 나옴']) assert.equal(found(text), 1, text);
+  for (const text of ['같은 화면을 여러 번 눌러야 함', '회원 2명까지만 예약됨', '여러 명이 함께 쓰는 화면이라 이름이 헷갈림', '반응이 많이 늦음', '같은 말을 여러 번 적어야 함', '의견 수를 근거로 쓰지 않음', '올린 요인: 화면에서 확인함. 낮춘 요인: 합성 의견 두 건', '실제 사용자 관찰 없이 합성 의견만 있음', '두 의견은 완료 화면을 가리킴']) assert.equal(found(text), 0, text);
+  assert.equal(found('의견이 여러 개면 목록이 화면을 넘음', '의견 남기기'), 0, 'the page is about opinions');
 });

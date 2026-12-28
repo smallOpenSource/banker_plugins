@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { answer, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 import { readJson, updateRun, writeJson } from './lib/run-state.mjs';
+import { noteToSend } from './lib/to-send.mjs';
 import { decide, noteTurn, sessionsOf } from './lib/turn.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -142,4 +143,62 @@ test('the hook itself: one JSON line that blocks, and silence for anything it ca
 test('SKILL.md hangs the hook on Stop, by a path the plugin fills in', () => {
   const head = readFileSync(join(HERE, '../SKILL.md'), 'utf8').split(/\r?\n---/)[0];
   assert.match(head, /\nhooks:\n {2}Stop:\n {4}- hooks:\n {8}- type: command\n {10}command: node\n {10}args: \["\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/persona-feedback-ui\/scripts\/run-stop\.mjs"\]\n {10}timeout: 30$/);
+});
+
+// ---------- the text that the user has to get ----------
+
+const between = (reason) => /\n\[보낼 글\]\n([^]*)\n\[보낼 글 끝\]$/.exec(reason)[1];
+const LINES = ['항목의 근거가 된 의견 20건, 지적했으나 항목으로 만들지 않은 의견 4건', '  항목으로 만들지 않음: O17(화면에서 확인한 의견). 업무 규칙이 화면에 없음', '시안의 그림 검토에서 나왔으나 고치지 않은 점 4건', '합성 인물의 이름: 하위 에이전트가 찾음', '데이터셋 커밋 a1a1', '공공누리 1유형, 표준직업분류'];
+/** A run that is done, whose `finish` gave these lines to this session. */
+function done(t) {
+  const dir = working(t);
+  updateRun(dir, (r) => { r.phases.finish.status = 'done'; });
+  noteToSend(dir, 'finish', LINES.join('\n'), ENV);
+  return dir;
+}
+
+test('a last report that shortened or left out lines is sent back once, with the whole text', (t) => {
+  const dir = done(t), reply = `개선을 마쳤습니다.\n${LINES.slice(0, 1).join('\n')}\n데이터셋은 공개 자료입니다.`, reason = stopAt(dir, { last_assistant_message: reply });
+  assert.match(reason, /finish 가 낸 '결과 보고에 그대로 옮길 줄' 가운데 5줄이 빠지거나 바뀜\(예: 항목으로 만들지 않음: O17[^\n]*그 아래에 결과 파일의 경로와 나머지 보고를 적어 지금 다시 보냄/);
+  assert.equal(between(reason), LINES.join('\n'));
+  assert.equal(stopAt(dir, { last_assistant_message: '다 끝났습니다' }), null, 'a later answer is no report');
+});
+
+test('a report with every line passes in any markup, and what comes after it is not looked at', (t) => {
+  const told = [LINES.join('\n'), LINES.map((l) => `- **${l.trim()}**`).join('\n'), LINES.map((l) => `> ${l.trim()}`).join('\n').normalize('NFD')];
+  for (const text of told) {
+    const dir = done(t);
+    assert.equal(stopAt(dir, { last_assistant_message: `보고\n${text}\n\n경로: out/reviews.html` }), null);
+    assert.equal(stopAt(dir, { last_assistant_message: '네, 끝났습니다' }), null);
+  }
+});
+
+test('nothing is asked of another session, without a message, or before finish passed', (t) => {
+  const dir = done(t), short = { last_assistant_message: '끝' };
+  assert.equal(stopAt(dir), null, 'an older Claude Code gives no message');
+  assert.equal(stopAt(dir, { ...short, session_id: 'another-session' }), null);
+  updateRun(dir, (r) => { r.phases.finish.status = 'failed'; });
+  assert.doesNotMatch(stopAt(dir, short) ?? '', /보낼 글/);
+  updateRun(dir, (r) => { r.phases.finish.status = 'done'; });
+  assert.ok(stopAt(dir, { ...short, background_tasks: [{}] }), 'none of these used it up');
+  const codex = working(t);
+  noteToSend(codex, 'finish', 'x', {});
+  assert.throws(() => readJson(join(codex, 'to-send.json')));
+});
+
+test('the text of a checkpoint is held to what checkpoint open printed, until it is answered', async (t) => {
+  for (const n of [1, 2]) {
+    const dir = working(t, 0, { until: n }), open = async () => { let r; await asSession(t, [], async () => { r = await pf(dir, 'checkpoint', 'open', String(n)); }); assert.equal(r.code, 0, r.err); return r.out; };
+    if (n === 2) await openDraft(dir);
+    const out = await open(), shown = out.split('\n물을 것\n')[0].split('\n').slice(1), short = shown.filter((l) => !l.includes('확신의 근거')).join('\n');
+    const reason = stopAt(dir, { last_assistant_message: `${short}\n1. 권고대로 승인` });
+    assert.match(reason, new RegExp(`마지막 답에 확인 ${n}의 글 가운데 \\d+줄이 빠지거나 바뀜\\(예: 확신 0\\.9[^\\n]*물음을 번호 목록으로 적어`));
+    assert.equal(between(reason), shown.join('\n'));
+    assert.equal(stopAt(dir, { last_assistant_message: '1번을 고르면 됩니다' }), null);
+    const again = (await open()).split('\n물을 것\n')[0];
+    assert.equal(stopAt(dir, { last_assistant_message: `${again}\n1. 권고대로 승인` }), null);
+    await open();
+    assert.equal((await answer(dir, n, { answer: 'approved' })).code, 0);
+    assert.match(stopAt(dir, { last_assistant_message: '승인하셨습니다' }) ?? '턴을 끝내지 않고', /턴을 끝내지 않고/);
+  }
 });
