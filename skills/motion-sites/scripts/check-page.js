@@ -192,6 +192,11 @@
     const head = [...document.head.querySelectorAll('title, meta[name="description"]')].map((el) => ({ el, text: squash(el.content || el.textContent) })).filter((l) => l.text);
     return [...head.map((l) => [l]), ...list.map((l, i) => [l, list[i + 1]])].map(([l, next]) => ({ text: l.text, name: nameOf(l.el), marked: mark.test(l.text) || Boolean(label(l, next)), label: Boolean(l.el.closest("nav, button, [role=button], [role=tab], [aria-hidden=true]")) }));
   }
+  // 가게 이름이 적힐 만한 자리의 글: og:site_name, 로고, 창 제목
+  function names() {
+    const logos = [...document.querySelectorAll(".logo, .brand, [class$=-logo], [class$=-brand], [class*=brand-name], #logo")].map((el) => el.textContent);
+    return [document.querySelector('meta[property="og:site_name"]')?.content, ...logos, document.title].map(squash).filter((x) => x && x.length <= 80);
+  }
   function layout() {
     const d = document.documentElement, clipped = /hidden|clip/.test(css(d).overflowX + css(document.body).overflowX), w = d.clientWidth;
     const wide = clipped || d.scrollWidth <= w + 1 ? [] : [...document.querySelectorAll("body *")].filter((e) => shown(e) && e.getBoundingClientRect().right > w + 1).slice(0, 3).map(nameOf);
@@ -246,5 +251,5 @@
     });
   }
 
-  return { lines: () => [...lines(), ...icons()], style, scrollMax, scrollTo, busy, signature, controls, reach, press, middle, blocks, layout, measure };
+  return { lines: () => [...lines(), ...icons()], style, scrollMax, scrollTo, busy, signature, controls, reach, press, middle, blocks, names, layout, measure };
 })()
