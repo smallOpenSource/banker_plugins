@@ -1,7 +1,7 @@
 // lens.mjs - 재는 탭 안에서 도는 함수들. 찍은 그림을 풀어 measure.mjs 로 재고, 볼 그림을 붙여 만듦
 // player.mjs 가 measure.mjs 와 이 파일의 함수 글을 함께 넣음. 화면 글꼴이 없는 PC 가 있어 그림 안의 글은 영문과 숫자만 씀
 /* global document, fetch, createImageBitmap, OffscreenCanvas, window, FileReader */
-/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, readings, happenings, placesOf, followsTouch */
+/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, readings, happenings, placesOf, followsTouch, busyNear, isThing */
 
 export const SIDE = 640;       // 조작 하나를 잴 때 그림의 긴 변
 export const WATCH_SIDE = 420; // 이어 찍은 그림을 잴 때의 긴 변
@@ -51,12 +51,12 @@ export function lookAtRun(keys, endAt, quiet) {
   const moved = quiet && !whole && countOn(only) ? movedBy(frames[0], frames[endAt], only) : null;
   return { cols: first.cols, rows: first.rows, scale, active, last, peak, moved: moved && { dx: Math.round(moved.dx / scale), dy: Math.round(moved.dy / scale) } };
 }
-/** 닿은 때에 바뀌어 남은, 점수 자리가 아닌 곳. 많아야 둘. [{ x, y, w, h, held, frame }] 자리는 화면 화소, held 는 바뀌기 전의 장, frame 은 처음 바뀐 장 */
+/** 닿은 때에 바뀌어 남은, 점수 자리가 아닌 곳. 주운 물건과 움직이는 것이 있던 자리는 뺌. 많아야 둘. [{ x, y, w, h, held, frame }] 자리는 화면 화소, held 는 바뀌기 전의 장, frame 은 처음 바뀐 장 */
 export function otherPlaces(keys, frames, events, scale) {
   const met = events.some((e) => e.touch) ? events.filter((e) => e.touch) : events;
   return placesOf(frames, met).slice(0, 12).map((b) => {
-    const x = Math.max(0, b.x / scale - 6), y = Math.max(0, b.y / scale - 6), box = { x: Math.round(x), y: Math.round(y), w: Math.round(b.w / scale + 12), h: Math.round(b.h / scale + 12) }, r = readings(keys.map((k) => pixels(k, 0, box)));
-    return { ...box, held: r.held, frame: r.changes[0], n: r.changes.length, ok: r.fresh && !r.noisy && followsTouch(r.changes, met) };
+    const x = Math.max(0, b.x / scale - 6), y = Math.max(0, b.y / scale - 6), box = { x: Math.round(x), y: Math.round(y), w: Math.round(b.w / scale + 12), h: Math.round(b.h / scale + 12) }, shots = keys.map((k) => pixels(k, 0, box)), r = readings(shots), at = r.changes[0];
+    return { ...box, held: r.held, frame: at, n: r.changes.length, ok: r.fresh && !r.noisy && followsTouch(r.changes, met) && !isThing(shots[r.held], shots[at], busyNear(frames, b, at)) };
   }).filter((b) => b.ok).sort((a, b) => b.n - a.n).slice(0, 2).map(({ x, y, w, h, held, frame }) => ({ x, y, w, h, held, frame }));
 }
 /** at 이 없으면 숫자는 재지 않음(이기고 지는 조건만 보는 줄) */

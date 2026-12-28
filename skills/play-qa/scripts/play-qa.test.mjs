@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { biggest, changedCells, drawnCells, followsTouch, happenings, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
+import { biggest, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { keyOf, leftFor } from "./player.mjs";
 import { lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
@@ -74,6 +74,18 @@ test("점수 자리를 잘못 짚은 것: 별이 지나갈 뿐인 자리는 빈 
   assert.ok(place.x >= 12 && place.y >= 7 && place.x + place.w <= 40 && place.y + place.h <= 17, JSON.stringify(place));
   assert.deepEqual(placesOf(film(true), events(film(true))), [], "숫자가 그대로인 게임에는 다른 자리가 없음");
   assert.deepEqual([followsTouch([9, 17], [{ frame: 8 }, { frame: 16 }]), followsTouch([3, 12, 21], [{ frame: 8 }]), followsTouch([], [{ frame: 8 }])], [true, false, false]);
+});
+
+test("닿은 때에 바뀐 자리가 숫자인지 물건인지: 주운 동전, 떠난 배, 옮겨 간 배는 물건. 숫자와, 곁이 조용한 하트는 물건이 아님", () => {
+  const crop = (shapes) => picture(shapes, 60, 40), coin = crop([[20, 10, 20, 20, GOLD]]), empty = crop([]), boat = (x) => crop([[x, 6, 24, 28, BLUE]]);
+  const eight = [[20, 8, 14, 3, BLUE], [20, 18, 14, 3, BLUE], [20, 28, 14, 3, BLUE], [20, 8, 3, 23, BLUE], [31, 8, 3, 23, BLUE]], digits = { 1: [[31, 8, 3, 23, BLUE]], 3: [...eight.slice(0, 3), eight[4]], 8: eight };
+  assert.deepEqual([[coin, empty], [empty, coin], [boat(10), empty], [coin, boat(14)]].map(([a, b]) => isThing(a, b, true)), [true, true, true, true]);
+  assert.deepEqual([isThing(boat(8), boat(20), false), isThing(boat(8), boat(20), true)], [true, true], "꼴은 그대로 자리만 옮김");
+  for (const [a, b] of [[1, 8], [8, 1], [3, 8], [8, 3], [1, 3]]) assert.equal(isThing(crop(digits[a]), crop(digits[b]), true), false, `${a} 에서 ${b} 로`);
+  assert.deepEqual([isThing(coin, empty, false), isThing(empty, coin, false)], [false, true], "하트가 하나 없어짐, 주운 동전이 다시 나옴");
+  // 배가 한 장에 14 화소씩 가다 5번 장에 동전을 주움. 왼쪽 위의 하트는 같은 장에 없어짐
+  const film = Array.from({ length: 10 }, (x, i) => picture([[20 + i * 14, 190, 20, 20, BLUE], ...(i < 5 ? [[105, 195, 10, 10, GOLD], [12, 12, 10, 10, GOLD]] : [])]));
+  assert.deepEqual([busyNear(film, { x: 105, y: 195, w: 10, h: 10 }, 5), busyNear(film, { x: 12, y: 12, w: 10, h: 10 }, 5)], [true, false]);
 });
 
 test("이어 찍은 그림: 받침을 놓치고 놀이판 아래로 나간 것은 닿은 것도, 화면 안에서 사라진 것도 아님", () => {

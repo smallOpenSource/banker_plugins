@@ -290,6 +290,44 @@ export function placesOf(frames, events) {
   }
   return out;
 }
+/** 상자 안에서 바탕(가장자리에 가장 많은 색)과 다른 것. { n, color, x0, y0, on } */
+export function inkOf(img) {
+  const { width, height, data } = img, inner = Uint8Array.from({ length: width * height }, (v, p) => { const x = p % width, y = Math.floor(p / width); return x > 2 && y > 2 && x < width - 3 && y < height - 3 ? 1 : 0; });
+  const ring = ringColor(img, inner, { x0: 0, y0: 0, x1: width - 1, y1: height - 1 }), ink = { n: 0, color: [0, 0, 0], x0: width, y0: height, on: inner.map((v, p) => (colorGap(data, p * 4, ring, 0) > 40 ? 1 : 0)) };
+  ink.on.forEach((v, p) => {
+    if (!v) return;
+    ink.n++; ink.x0 = Math.min(ink.x0, p % width); ink.y0 = Math.min(ink.y0, Math.floor(p / width));
+    for (let k = 0; k < 3; k++) ink.color[k] += data[p * 4 + k];
+  });
+  ink.color = ink.color.map((v) => v / Math.max(1, ink.n));
+  return ink;
+}
+/** 상자 안의 것이 꼴은 그대로 자리만 옮겼는지. 숫자는 바뀌면 꼴이 달라짐 */
+export function slid(a, b, width) {
+  const dx = b.x0 - a.x0, dy = b.y0 - a.y0;
+  if (Math.abs(dx) + Math.abs(dy) < 2 || Math.min(a.n, b.n) < Math.max(a.n, b.n) * 0.85) return false;
+  let lost = 0;
+  a.on.forEach((v, p) => { const x = p % width + dx; if (v && !(x >= 0 && x < width && b.on[p + dy * width + dx])) lost++; });
+  return lost < a.n * 0.15;
+}
+/** 자리(b)가 바뀐 장(at) 앞뒤에 그 둘레에서 움직인 것이 있는지 */
+export function busyNear(frames, b, at) {
+  const { width, height } = frames[0], far = Math.max(width, height) * 0.08;
+  for (let i = Math.max(1, at - 2); i <= Math.min(frames.length - 1, at + 1); i++) {
+    const px = changedPixels(frames[i - 1], frames[i], 40);
+    let n = 0;
+    for (let y = Math.max(0, Math.floor(b.y - far)); y < Math.min(height, b.y + b.h + far); y++) for (let x = Math.max(0, Math.floor(b.x - far)); x < Math.min(width, b.x + b.w + far); x++) {
+      if (px[y * width + x] && !(x >= b.x - 2 && x < b.x + b.w + 2 && y >= b.y - 2 && y < b.y + b.h + 2)) n++;
+    }
+    if (n >= 8) return true;
+  }
+  return false;
+}
+/** 바뀐 것이 숫자가 아니라 물건인지: 옮겨 갔거나, 빈 자리에 생겼거나(다시 나온 동전), 움직이는 것 곁에서 사라지거나 다른 색의 것으로 바뀜. 곁이 조용한데 사라진 것은 하트 같은 목숨일 수 있어 물건으로 보지 않음 */
+export function isThing(was, is, busy) {
+  const a = inkOf(was), b = inkOf(is);
+  return slid(a, b, was.width) || a.n < b.n * 0.2 || (busy && (Math.min(a.n, b.n) < Math.max(a.n, b.n) * 0.2 || colorGap(a.color, 0, b.color, 0) > 60));
+}
 /** 바뀐 장(changes)의 반 넘게가 닿은 장 바로 뒤인지 */
 export function followsTouch(changes, events) {
   return changes.length > 0 && changes.filter((c) => events.some((e) => c >= e.frame - 2 && c <= e.frame + 3)).length * 2 > changes.length;

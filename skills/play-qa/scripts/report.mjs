@@ -99,7 +99,7 @@ export function measuredWords(o) {
 const framesOf = (events) => [...new Set(events.map((e) => e.frame))].slice(0, 4).join(', ');
 /** 점수 자리는 그대로인데 닿은 때에 다른 자리가 바뀌어 남음. 자리를 잘못 짚은 것일 수 있음. 거기 있는 것을 other 에 적으면 풀림 */
 const astray = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o.changed === false && list(o.main.other).length > 0 && !(filled(o.row.other) && o.row.other.trim().length >= 6);
-const astrayHint = (o) => '점수 자리(at)를 잘못 짚은 듯함: 적은 자리는 그대로인데 ' + o.main.other.map(placeOf).join(', ') + ' 가 닿은 때에 바뀌어 남음. 그림의 OTHER PLACE 칸에서 그 자리의 앞뒤를 봄. 점수나 목숨의 숫자면 at 을 그 자리로 고치고 run 을 다시 실행함. 다른 것이면 other 에 거기 있는 것을 적음';
+const astrayHint = (o) => '점수 자리(at)를 잘못 짚은 듯함: 적은 자리는 그대로인데 ' + o.main.other.map(placeOf).join(', ') + ' 가 닿은 때에 바뀌어 남음. 그림의 OTHER PLACE 칸에서 그 자리의 앞뒤를 봄. 점수나 목숨의 숫자면 at 을 그 자리로 고치고 run 을 다시 실행함. 다른 것이면 그 줄의 "other": "<그 앞뒤 그림에서 거기 있는 것>" 을 적음. 그러면 이 물음은 끝나고 판정을 받음';
 /** 점수가 그대로인데 살펴볼 장이 있음. 잰 것은 결함을 가리킴 */
 const pointsAtBug = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o.changed === false && !o.main.blank && !astray(o) && o.main.events.length > 0;
 const touched = (o) => (pointsAtBug(o) ? touchesOf(o.main.events) : []);
