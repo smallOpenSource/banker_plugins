@@ -956,7 +956,7 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
@@ -964,7 +964,7 @@ try {
      && rqRefs.every((f) => fs.existsSync(path.join(root, 'skills', 'ralph-qa', 'references', f))),
      `S2: ralph-qa supportingFiles is exactly [references/${rqRefs.join(', references/')}] and every file exists`);
   // copies of commands/front-qa's files (sync-adapter): their tests are at the source
-  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'];
   const rqTests = rqRefs.filter((f) => f.endsWith('.mjs') && !rqCopies.includes(f))
     .map((f) => path.join('skills', 'ralph-qa', 'references', f.replace(/\.mjs$/, '.test.mjs')));
   ok(rqTests.every((t) => fs.existsSync(path.join(root, t)) && !fs.existsSync(path.join(pkgRoot, t))),
@@ -2028,6 +2028,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // before the proposal, left the license out of its report, and wrote an effort that no seat had
     ['skills/persona-feedback-ui/SKILL.md', /두 확인에서만 묻고 턴을 끝낸다\. 그 밖에는[^\n]*묻지 않고 같은 턴에서 이어 간다/],
     // a run called a picture of empty boxes 'no broken Korean': Java had no font for it and fc-list showed one
+    // a session said "no soffice" on a machine that has one: the skill text took it for granted and never looked
+    ['skills/arch-diagram/SKILL.md', /`node "<S>\/render-pptx\.mjs" <pptx>` 를 실행함[^]*종료 1: LibreOffice 는 있으나[^\n]*나온 까닭을 적음[^]*종료 3: 찾지 못함\. LibreOffice\(soffice\)가 없다는 말은 이때만 함[^]*`보고할 줄:` 을 보고에 그대로/, /\(soffice 없음\)/],
     ['skills/arch-diagram/SKILL.md', /렌더 전에 `node "<S>\/check-hangul\.mjs" <jar> <puml>`[^]*글꼴을 설치할지 물음[^]*종료 0 이 아니면 그림을 어떻게 보았든 "한글 깨짐 없음" 이라 적지 않음/, /CJK\) → PlantUML PNG 한글 정상/],
     // a Codex run asked at checkpoint 2 and slept for two hours inside the turn instead of ending it
     ['skills/persona-feedback-ui/SKILL.md', /`request_user_input_async`\)면 번호 목록을 마지막 답으로 보내고 턴을 끝냄\. `sleep` 으로 기다리지 않음/, /답을 기다림/],
@@ -2153,10 +2155,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^\*\*첫 동작은 `node [^\n]*interview\.mjs" new` 하나다\*\*[^\n]*1부터 하나씩 끝낸다\. `lfm` 과 `deep-research` 를 한꺼번에 부르지 않는다[^]*^2\. `ask` 를 실행한다\.[^\n]*`\[보낼 글\]` 이 나올 때까지 되풀이한다[^\n]*손으로 써서 보내지 않는다/m],
     // A session asked how users sign in with the answer in the README it had not opened.
     ['skills/ultra-interview/SKILL.md', /^- I 후보는 저장소의 README[^\n]*연 저장소 파일이 없으면 `ask` 가 글을 내지 않는다/m],
-    // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
+    // law.go.kr/법령/<name> answers 200 with no article text; sessions then asked the user about the law or left it out. lsLinkProc.do has the text.
     // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
     ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
-    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: `law\.go\.kr` [^\n]*시행일[^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
+    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: [^\n]*law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^\n]*&mode=10[^\n]*"\[시행 <날짜>\]"[^\n]*있을 때만[^\n]*\n- [^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*법이 정하는 것은 본문을 못 읽었어도 질문으로 바꾸지 않는다\.\*\*[^\n]*I 로[^\n]*값을 기억으로 적지 않는다[^\n]*\n {2}- 셈에서는 다른 I 처럼 해결이다/m, /1차 출처를 못 찾았으면 \*\*찾았다고 하지 마라\.\*\* 그 항목은 P 로 내린다/],
     ['skills/ultra-interview/references/forms.md', /^\| 3 \| [^\n]*정하는 값을 따름 \| I \| 본문 확인 못 함\.[^]*^- 내역: [^\n]*본문 확인 못 한 법 1: #3/m],
     // The rules were all there and a small model broke them in every session, so a script now checks the draft and writes both messages.
@@ -2205,8 +2207,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
     // The last summary left out the plan's path and the cost limit, and read a weaker model into the seats' line: `report` writes these lines now
-    ['skills/all-in-one/SKILL.md', /`--plan '<path>'` for each file Stage 1 wrote[^]*`--plan-by`[^]*^### Final report[^]*^<the whole text of ralph-qa's `report`: from 계획: [^]*Add no reading of your own to its lines[^]*시험: 고치기 전 <N>개, 지금 <M>개/m, /^계획: <plan or prd/m],
-    ['skills/ultra-init/SKILL.md', /`--plan '<path>'` for each file Phase 1 wrote[^\n]*`--plan-by`[^]*^### Phase 4 [^]*Right under it goes the whole text of ralph-qa's `report`[^\n]*시험: 고치기 전 <N>개, 지금 <M>개[^]*Add no reading of your own to its lines/m, /what was planned \(plan path\)/],
+    ['skills/all-in-one/SKILL.md', /`--plan '<path>'` for each file Stage 1 wrote[^]*`--plan-by`[^]*^### Final report[^]*^<the whole text of ralph-qa's `report`: from 계획: [^]*Add no reading of your own to its lines/m, /^계획: <plan or prd/m],
+    // the last answer gave 7 as the number of tests before the work, which was 1, and named a file for differences that were not in it
+    ['skills/all-in-one/SKILL.md', /read the plan file again\s+beside the final tree[^]*only after reading that file again[^]*the `시험:` line of the block:\s+count none yourself/, /시험: 고치기 전 <N>개|test\s+counts in/],
+    ['skills/ultra-init/SKILL.md', /read the plan file again beside the final tree[^]*The number of tests is its `시험:` line: count none yourself/, /시험: 고치기 전 <N>개|test counts in/],
+    ['skills/ultra-init/SKILL.md', /`--plan '<path>'` for each file Phase 1 wrote[^\n]*`--plan-by`[^]*^### Phase 4 [^]*Right under it goes the whole text of ralph-qa's `report`[^]*Add no reading of your own to its lines/m, /what was planned \(plan path\)/],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
     // The closing text of an inner skill became the turn's last answer, and the outer work stopped there (seen in visual-ralph, ultra-chain and all-in-one).
@@ -2275,6 +2280,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
     ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*\|$/m, /알림을 기다리거나 멈춘다/],
     ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
+    // the summary goes out with a confidence mark, so it holds only sentences the verifiers saw; vote counts come from the script
+    ['skills/deep-research/SKILL.md', /^\| `summary` \|[^\n]*주장의 번호[^\n]*문장은 적지 않는다[^\n]*\n\| `missed`, `conflicts`, `assumptions` \|[^\n]*표 수와 검증자가 한 일은 적지 않는다/m, /"summary": \[\{/],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록/]),
     // Seven edits went in, the report said six, and the user agreed to change the original on that number.
@@ -2300,9 +2307,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 그대로 답으로 보낸다/m],
     ['skills/play-qa/SKILL.md', /`report` 가 `\[보낼 글\]` 을 냈을 때만 답한다[^]*--because "<사용자의 말 원문>"[^]*다른 키와 다른 입력은 저마다 줄이다/],
     ['skills/play-qa/SKILL.md', /자리를 맞추는 조작도 해 보기 전에 한계로 넘기지 않는다[^]*규칙은 `skip` 으로 넘길 수 없다[^]*`score` 는 `\{"play": true\}` 로 놀아 본 뒤에만 받는다/],
+    ['skills/play-qa/SKILL.md', /띠에서 직접 읽은 숫자를 적는다\. 띠에 숫자가 없으면 결함이 아니라 `at` 을 잘못 짚은 것이다/],
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
+    ['skills/refresh-readme/SKILL.md', /\*\*주장 재대조\*\*[^\n]*README 를 고친 뒤에[^]*손으로 적은 것[^\n]*재대조가 아니다[^]*이름은 엔트리포인트 소스를 다시 읽어 뽑고[^]*### 6\.[^]*실제로 돌린 명령과 그 출력[^\n]*"다시 보지 않음"/],
     ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
     // a task with no dates was put in as a group (heading) row to get past check
     ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],

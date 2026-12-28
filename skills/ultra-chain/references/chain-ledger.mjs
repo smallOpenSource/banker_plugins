@@ -28,7 +28,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
-import { settleCritic } from "./critic-seats.mjs";
+import { recentAgents, settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -225,7 +225,7 @@ function settled(dir, raw, file) {
   const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
   const marks = pass.filter((e) => e.verdict).map((e) => ({ t: Date.parse(e.t), by: e.verdict.by, round: e.round }));
   const refuse = (why, lost) => { throw new UsageError(lost ? `${why}\n${seatsLost(dir, { event, file, pass, ...lost })}` : why); };
-  return settleCritic(event, { before, marks, since: begun ? Date.parse(begun.t) : 0, env: ownEnv(runtime), refuse });
+  return settleCritic(event, { before, marks, since: begun ? Date.parse(begun.t) : 0, there: begun?.agentsThere ?? null, env: ownEnv(runtime), refuse });
 }
 
 // What a seat's agent is told first, so that its answer is found by name: Claude Code's prompt line, Codex's task name.
@@ -256,6 +256,10 @@ function seatsLost(dir, { event, file, pass, open, free }) {
     + `2. 없으면 그 좌석만 띄워 답을 받음. ${NAMED_BY[codex]} ${open.map((s) => seatName(codex, s.id, round)).join(", ")}\n`
     + `3. 다시 기록함: ${again}`;
 }
+
+// The sub-agents on record when a critic loop begins (the stage's start, or a loop given up): none of this loop's seats.
+const beginsLoop = (e) => e.stage === "build" && (e.status === "started" || (e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE"));
+const loopFacts = (event, meta) => (beginsLoop(event) ? { agentsThere: recentAgents(ownEnv(meta?.runtime), Date.parse(event.t)) } : {});
 
 // Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
 // seat count above.
@@ -782,7 +786,7 @@ export function appendEvent(dir, raw, now = new Date()) {
   checkGate(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
-  return appendLine(dir, Object.assign(event, endFacts(dir, event)));
+  return appendLine(dir, Object.assign(event, endFacts(dir, event), loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {

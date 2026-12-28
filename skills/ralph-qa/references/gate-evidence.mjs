@@ -362,6 +362,14 @@ export function outputText(p, max = TEXT_MAX) {
   }
 }
 
+// Whether what a node program writes to the pipes Node makes is lost without an error, as in the Codex Linux sandbox
+// (make-evidence's spawn-piped.mjs). There `node --test` counts its files, not their tests, and a summary read later has
+// to know. commands/front-qa/test-summary.mjs has the same function.
+export function pipesLose() {
+  const r = process.platform === "linux" ? spawnSync("/bin/sh", ["-c", ":"], { stdio: ["pipe", "ignore", "ignore"] }) : {};
+  return r.status === 0 && r.error?.code === "EPERM";
+}
+
 // The verdict of one run; a pass whose output was too large to read whole is misleading (the seats judge it).
 function verdictOf(r, out) {
   if (r.error) return { verdict: "fail", why: `시작 실패(${r.error})` };
@@ -450,7 +458,7 @@ async function run(o, ctx) {
   const v = verdictOf(r, out);
   const record = {
     kind: "observed", id, iter, seq, cmd: o.cmd, cwd, shell: r.shell, startedAt, endedAt: new Date().toISOString(), secs: r.secs,
-    exit: r.exit, signal: r.signal, timedOut: r.timedOut, timeout: limit, output, outputSha256: hashFile(createHash, output), bytes: out.size,
+    exit: r.exit, signal: r.signal, timedOut: r.timedOut, timeout: limit, output, outputSha256: hashFile(createHash, output), bytes: out.size, pipesLost: pipesLose(),
     git: snap.git, fingerprint: snap.fingerprint, verdict: v.verdict, why: v.why,
     signature: v.verdict === "pass" ? null : signatureOf(id, v.verdict, out.text, [cwd, snap.root]),
   };
@@ -488,17 +496,16 @@ function writeBlock(d, block) {
   }
 }
 
-function checkedOutputs(evidence) {
-  return evidence.filter((r) => r.kind === "observed").map((r) => {
-    let now = null;
-    try {
-      now = hashFile(createHash, r.output);
-    } catch {
-      /* gone */
-    }
-    return { seq: r.seq, id: r.id, output: r.output, state: now === null ? "missing" : now === r.outputSha256 ? "same" : "changed" };
-  });
+// Whether the output a record names is still the one it was made from: same, changed or missing.
+export function outputState(r) {
+  try {
+    return hashFile(createHash, r.output) === r.outputSha256 ? "same" : "changed";
+  } catch {
+    return "missing";
+  }
 }
+
+const checkedOutputs = (evidence) => evidence.filter((r) => r.kind === "observed").map((r) => ({ seq: r.seq, id: r.id, output: r.output, state: outputState(r) }));
 
 function verify(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KINDS);

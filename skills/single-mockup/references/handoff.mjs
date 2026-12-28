@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isAmendment, isObject, isUnasked, printResult, readLedger, reportFailure, unansweredIn, writeJson } from './common.mjs';
+import { isAmendment, isObject, isUnasked, printResult, readLedger, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
 import { draftGuide, guideText, openSlots, staleLines } from './guide.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +34,7 @@ const OPENS = new RegExp('[\\\\/]' + BANNED + '|(?:\\b(?:cat|type|head|tail|less
 const SKIPS = new RegExp('(?:(?:!|-not)\\s+-i?(?:name|path)\\s+|--exclude(?:=|\\s+)|!)[\\\\"\'*./]*' + BANNED, 'gi');
 const LEADING = /VERDICT|APPROVE|ITERATE|ledger\.jsonl|RESUME\.md/;
 // 검토자가 장부 대신 받아야 관문 3, 5, 11 을 판정할 수 있는 줄
-const GAPS = /녹화 (틈|범위)|recording/;
+const GAPS = /녹화 (틈|범위|대조)|recording/;
 const RECORDS = new RegExp('실기기|첫 화면|시계|' + GAPS.source);
 // 반대가 나온 회차의 상한. 닿으면 좌석을 더 부르지 않고 합의하지 못했다고 적어 끝냄
 const ROUNDS = 5;
@@ -136,6 +136,20 @@ function requireGuide(w) {
   const left = slotLines(draft, text);
   if (left.length) throw new Todo('안내의 남은 칸을 채움: ' + out, left);
 }
+const lastRows = (rows) => [...new Map(rows.map((r) => [r.step + ' ' + r.item, r])).values()];
+const isOpen = (r) => r.status === 'fail' || r.status === 'redo';
+const STILL = /^\s*지금도 실패:/;
+// 실패로 남았는데 뒤에 다른 이름의 줄이 통과한 것. 다시 돌려 통과한 것인지 도구가 가리지 못하므로 숨기지 않고 물음
+function requireSettled(w) {
+  const { rows } = readLedger(w.ledger);
+  const unclear = lastRows(rows).filter((r) => r.step !== 7 && isOpen(r) && !STILL.test(r.evidence || '')
+    && rows.slice(rows.indexOf(r)).some((x) => x.status === 'done' && x.step >= r.step && x.step !== 7));
+  if (!unclear.length) return;
+  throw new Todo('장부에 실패로 남은 항목의 지금 상태를 한 줄씩 더함: ' + w.ledger, unclear.map((r) => '- step ' + r.step + ', item "' + one(r.item) + '": ' + cut(one(r.evidence || ''), 160)).concat([
+    '- step 과 item 은 위의 것 그대로. 이름이 다르면 앞의 실패가 남음',
+    '- 다시 돌려 통과했으면 status 는 done, evidence 는 통과를 보인 보고 파일과 값. 확인하지 않고 done 으로 적지 않음',
+    '- 아직 실패면 status 는 fail, evidence 는 `지금도 실패: <까닭>`. 보낼 글에 하지 못한 것으로 적힘']));
+}
 function requireReady(w) {
   const missing = unansweredIn(w.ledger);
   if (missing.length) {
@@ -145,6 +159,7 @@ function requireReady(w) {
   }
   const gap = proofGap(w);
   if (gap && !w.o.incomplete) throw new Todo(gap[0], gap.slice(1).map((s) => '- ' + s));
+  if (!w.o.incomplete) requireSettled(w);
   if (!w.o.incomplete) requireGuide(w);
   const leading = LEADING.exec(w.evidence);
   if (leading) throw new Todo('근거 글에서 판정이나 장부를 말하는 줄을 지움: ' + w.evidenceFile, ['- 근거 파일 경로와 명령만 남김. 걸린 말: ' + leading[0]]);
@@ -243,14 +258,17 @@ function verdictOf(tools, text) {
   return said.length === 1 && body.length ? said[0] : null;
 }
 const revIn = (text) => ([...text.matchAll(/대상: *`?([0-9a-f]{12})/g)].pop() || [])[1];
+// 이 단일 파일의 그림을 연 부름만. 앞 빌드의 그림을 연 것은 세지 않음
+const SHOWS = /"file_path"|view_image|^\s*\{\s*"path"/;
+const looksOf = (w, x) => x.record.calls.slice(w.looked[x.ref] || 0).filter((c) => SHOWS.test(c) && /\.png/i.test(c));
 function seatAnswers(w, tools, seat, rev, refs) {
   const tried = refs.map((ref) => ({ ref, record: tools.finalsOf(ref, process.env) })).filter((x) => x.record)
     .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record) }));
   const good = tried.filter((x) => !x.flaw);
-  const finals = good.flatMap((x) => x.record.finals.map((f) => ({ ref: x.ref, text: f.text, verdict: verdictOf(tools, f.text), calls: x.record.calls })));
+  const finals = good.flatMap((x) => x.record.finals.map((f) => ({ ref: x.ref, text: f.text, verdict: verdictOf(tools, f.text) })));
   const now = finals.filter((f) => f.verdict && f.text.includes(rev));
   const last = good[good.length - 1];
-  return { flaws: tried.filter((x) => x.flaw).map((x) => x.flaw), finals, ref: last ? last.ref : null, refs,
+  return { flaws: tried.filter((x) => x.flaw).map((x) => x.flaw), finals, ref: last ? last.ref : null, refs, looks: good.map((x) => looksOf(w, x)), called: Object.fromEntries(tried.map((x) => [x.ref, x.record.calls.length])),
     // 같은 판을 두고 여러 번 답했으면 처음 반대한 답을 씀. 말로 뒤집은 승인은 세지 않음
     answer: now.find((f) => f.verdict !== 'APPROVE') || now[0] || null,
     working: good.some((x) => x.record.unfinished && Date.now() - x.record.at < STALLED) };
@@ -261,18 +279,26 @@ function savedAnswer(w, tools, seat, rev, taken) {
   const text = readOr(file, Buffer.from('')).toString('utf8').replace(/^\uFEFF/, '').trim();
   const verdict = text && taken.indexOf(text) < 0 ? verdictOf(tools, text) : null;
   if (text) taken.push(text);
-  const answer = verdict && text.includes(rev) ? { ref: file, text, verdict, calls: [] } : null;
-  return { flaws: [], finals: answer ? [answer] : [], ref: null, answer, working: false };
+  const answer = verdict && text.includes(rev) ? { ref: file, text, verdict } : null;
+  return { flaws: [], finals: answer ? [answer] : [], ref: null, looks: [], called: {}, answer, working: false };
 }
 const keepsRecords = (tools, env) => Boolean(env.CLAUDE_CODE_SESSION_ID) || Boolean(env.CODEX_THREAD_ID && !tools.unrecorded(env.CODEX_THREAD_ID, env));
 
+// 기록 파일의 시각은 Date.now() 와 눈금이 달라 뒤에 쓴 것도 조금 이르게 적힘(Windows 에서 2ms 안팎)
+const CLOCK_SLACK = 2000;
 function readSeats(w, tools) {
   const kept = keepsRecords(tools, process.env);
   // 좌석은 이 폴더에서 처음 돌린 뒤에 뜸. 이 세션의 기록에서 찾고, 찾은 id 를 남겨 세션이 바뀌어도 이어 읽음
   const file = path.join(w.dir, 'review', 'seats.json');
-  const known = Object.assign({ since: Date.now(), refs: {}, against: {} }, readJson(file));
-  const agents = kept ? tools.agentsOf(process.env, { since: known.since }) : [];
+  const saved = readJson(file);
+  const known = Object.assign({ since: Date.now(), before: [], refs: {}, against: {} }, saved);
+  const found = kept ? tools.agentsOf(process.env, { since: known.since - CLOCK_SLACK }) : [];
+  // 처음 돌릴 때 이미 있던 에이전트는 이번 좌석이 아님(같은 폴더에서 한 앞 실행의 좌석 포함)
+  if (!saved) known.before = found.map((a) => a.ref);
+  const agents = found.filter((a) => !known.before.includes(a.ref));
   const taken = [];
+  // 단일 파일이 바뀌면 그때까지의 부름 수부터 셈
+  w.looked = known.html === w.sha ? known.looked || {} : known.called || {};
   const seats = REVIEW.concat(KOREAN).map(([seat, label]) => {
     const group = seat.split('-')[0];
     const own = agents.filter((a) => isFor(w, seat, a.told[0] || '')).map((a) => a.ref);
@@ -282,7 +308,8 @@ function readSeats(w, tools) {
   });
   // 반대가 나온 판. 이 수가 회차임. 같은 판을 여러 좌석이 반대해도 한 번으로 셈
   const against = Object.fromEntries(['review', 'korean'].map((g) => [g, [...new Set((known.against[g] || []).concat(seats.filter((s) => s.group === g).flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE').map((f) => revIn(f.text))).filter(Boolean)))]]));
-  writeJson(file, { since: known.since, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against });
+  writeJson(file, { since: known.since, before: known.before, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against,
+    html: w.sha, looked: w.looked, called: Object.assign({}, known.called, ...seats.map((s) => s.called)) });
   // 좌석을 띄운 뒤 뜬 에이전트인데 어느 좌석의 것도 아닌 것
   const strays = kept && !process.env.CODEX_THREAD_ID ? agents.filter((a) => !seats.some((s) => s.refs.includes(a.ref))).length : 0;
   return { kept, seats, strays, rounds: { review: against.review.length, korean: against.korean.length } };
@@ -373,24 +400,35 @@ function verdictLine(seats) {
     const own = seats.filter((s) => s.group === g);
     return label + ' ' + (new Set(own.map(say)).size === 1 ? own.length + '명 모두 ' + say(own[0]) : own.map((s) => s.label.slice(-1) + '번 ' + say(s)).join(', '));
   });
-  const eyes = seats.filter((s) => s.group === 'review' && s.answer && s.answer.calls.some((c) => /\.png/i.test(c))).length;
-  return '- 검토 판정: ' + groups.join('. ') + (eyes ? '. 화면 그림을 연 검토자 ' + eyes + '명' : '');
+  return '- 검토 판정: ' + groups.join('. ');
 }
+const few = (list, n) => list.slice(0, n).join(', ') + (list.length > n ? ' 외 ' + (list.length - n) + '건' : '');
+// 단일 파일과 원본의 그림을 한 검토자가 다 연 화면만 눈으로 견준 것. 나머지는 이름을 적어 미확인
+function eyeLines(w, seats) {
+  if (!ran(w.compare)) return [];
+  const looks = seats.filter((s) => s.group === 'review' && s.answer).flatMap((s) => s.looks);
+  const opened = (calls, file) => calls.some((c) => c.split(/[\\/"'`\s]+/).includes(file));
+  const pairOf = (d) => (d.shots || []).filter((f) => /-(single|original-1)\.png$/.test(f));
+  const seen = (d) => pairOf(d).length === 2 && looks.some((calls) => pairOf(d).every((f) => opened(calls, f)));
+  const [yes, no] = [true, false].map((want) => (w.compare.browser.detail || []).filter((d) => seen(d) === want).map(screenOf));
+  return [yes.length && '- 독립 검토자가 그림을 열어 원본과 눈으로 견준 화면: ' + few(yes, 8), no.length && '- 눈으로 안 본 화면(미확인): ' + few(no, 8) + '. 그림을 연 기록이 없고 화소 비교만 함'].filter(Boolean);
+}
+// 미확인이라고 적은 부분만. "미확인 없음", "미확인 0건" 은 뺌
+const unknownIn = (r) => String(r.evidence || '').split(/\r?\n|;\s*|\.\s+/).filter((c) => /미확인/.test(c.replace(/미확인(인|한)?\s*(것|항목|화면)?(은|는|이|가)?\s*(0(?!\d)|없음)/g, ''))).map((c) => one(c).replace(/\.$/, '')).join('. ');
 // 장부에서 사용자에게 알릴 줄. 7단계 줄은 이 도구가 아는 것이라 뺌
 function noteLines(w, seats) {
-  const last = new Map(readLedger(w.ledger).rows.map((r) => [r.step + ' ' + r.item, r]));
-  const rows = [...last.values()].filter((r) => r.step !== 7 && !/실기기/.test(r.item));
+  const rows = lastRows(readLedger(w.ledger).rows).filter((r) => r.step !== 7 && !/실기기/.test(r.item));
   const chosen = (unasked) => rows.filter((r) => r.step === 0 && r.status === 'provisional' && isUnasked(r) === unasked).map((r) => one(r.item));
   const [unasked, advised] = [chosen(true), chosen(false)];
-  const undone = rows.filter((r) => r.status === 'fail' || r.status === 'redo' || /미확인/.test(r.evidence || '')).map((r) => one(r.item) + '(' + cut(one(r.evidence || ''), 100) + ')');
+  const undone = rows.filter(isOpen).map((r) => one(r.item) + '(' + cut(one(r.evidence || ''), 100) + ')');
+  const unknown = rows.filter((r) => !isOpen(r) && unknownIn(r)).map((r) => one(r.item) + '(' + cut(unknownIn(r), 160) + ')');
   const warned = ((w.build && w.build.warnings) || []).map((x) => (isObject(x) ? x.code : x));
   // 반대한 좌석의 것을 앞에. 지금 판의 답이 없으면 마지막 반대를 적어 반대가 숨지 않게 함
   const lastSaid = (s) => s.answer || s.finals.filter((f) => f.verdict === 'ITERATE').pop();
   const open = seats.filter(lastSaid).sort((a, b) => (lastSaid(a).verdict === 'APPROVE') - (lastSaid(b).verdict === 'APPROVE')).flatMap((s) => points(lastSaid(s).text).map((p) => s.label + ': ' + cut(p, 160)));
-  const few = (list, n) => list.slice(0, n).join(', ') + (list.length > n ? ' 외 ' + (list.length - n) + '건' : '');
   const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 가리지 못함. ' + (gapRecord(w) ? '사람이 대조한 기록: ' + cut(gapRecord(w), 160) : '미확인');
   return [open.length && '- 남은 지적: ' + few(open, 3) + (open.length > 3 ? '. 전문: `' + path.join(w.dir, 'seat-answers.md') + '`' : ''), blind, unasked.length && '- 묻지 않고 정함: ' + few(unasked, 8), advised.length && '- 권장값으로 정함: ' + few(advised, 8),
-    undone.length && '- 하지 못한 것: ' + few(undone, 3), warned.length && '- 빌드 경고: ' + few([...new Set(warned)], 5)].filter(Boolean);
+    undone.length && '- 하지 못한 것: ' + few(undone, 3), unknown.length && '- 미확인: ' + few(unknown, 3), warned.length && '- 빌드 경고: ' + few([...new Set(warned)], 5)].filter(Boolean);
 }
 function headline(w, gap, seats) {
   const no = against(seats).length;
@@ -413,7 +451,7 @@ function send(w, gap, seats) {
   const sure = !gap && Boolean(w.guide) && seats.every((s) => s.answer);
   writeSum(w, sure);
   const device = w.o.device ? cut(one(w.o.device), 200) : '미확인. 받는 팀 PC 에서 드라이브 문자 경로, 한글과 공백이 든 폴더, 쓰는 브라우저로 열리는지 확인해 주십시오';
-  const text = [headline(w, gap, seats), ''].concat(fileLines(w, sure), checkLines(w), verdictLine(seats),
+  const text = [headline(w, gap, seats), ''].concat(fileLines(w, sure), checkLines(w), verdictLine(seats), eyeLines(w, seats),
     w.o.fixed ? ['- 검토에서 고친 것: ' + cut(one(w.o.fixed), 400)] : [], noteLines(w, seats), '- 실기기 확인: ' + device);
   process.stdout.write(['[보낼 글]'].concat(text, '[보낼 글 끝]',
     '사용자는 이 출력을 보지 못함. 두 표지 사이의 줄을 모두 그대로 마지막 답으로 보냄. 줄이거나 표로 바꾸지 않음. 더할 말은 그 아래에 한두 줄만').join('\n') + '\n');

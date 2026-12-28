@@ -97,6 +97,36 @@ test("before the patch the three hooks warn or block at 80%, after it they do no
   assert.deepEqual(backups(root), []);
 });
 
+// OMC 5.30.0 passes the masked and the raw input to the same function.
+const VERIFIER_530 = VERIFIER.replace("(toolName, data, directory),", "(toolName, maskedData, directory, data, secretLiterals),")
+  .replace('  return combineMessages(', '  const maskedData = data, secretLiterals = [];\n  return combineMessages(');
+const FILES_530 = { ...FILES, "scripts/post-tool-verifier.mjs": VERIFIER_530, "scripts/pre-tool-enforcer.mjs": "export {};\n" };
+delete FILES_530["scripts/lib/pre-tool-enforcer-preflight.mjs"];
+
+test("the call as OMC 5.30.0 writes it is turned off, and revert gives back that call, not the older one", async () => {
+  const root = plugin({ version: "5.30.0", files: FILES_530 });
+  assert.match(await (await load(root, RELS[1])).message(), /Plan a \/compact soon/);
+  assert.equal(result(run(["--check", "--root", root])), "결과: 적용되지 않았습니다.");
+  const r = run(["--root", root]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.equal(await (await load(root, RELS[1])).message(), "tool ok");
+  assert.equal(result(run(["--check", "--root", root])), "결과: 적용된 상태입니다.");
+  assert.equal(run(["--revert", "--root", root]).status, 0);
+  assert.equal(read(root, RELS[1]), VERIFIER_530);
+  assert.equal(read(root, RELS[0]), GUARD);
+});
+
+test("a file with the call in both forms is a shape the tool does not know: nothing is written, patched or not", () => {
+  const verifier = `${VERIFIER_530}// await maybeBuildPreemptiveCompactionMessage(toolName, data, directory)\n`;
+  const files = { ...FILES_530, "scripts/post-tool-verifier.mjs": verifier };
+  const root = plugin({ version: "5.30.0", files });
+  const r = run(["--root", root]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /post-tool-verifier\.mjs: 처음 보는 모양 \(바꿀 자리 2개, 바꾼 자리 0개/);
+  assert.equal(read(root, RELS[1]), verifier);
+  assert.equal(read(root, RELS[0]), GUARD);
+});
+
 test("all or nothing: a second site in one file leaves all three unchanged", () => {
   const files = { ...FILES, "scripts/post-tool-verifier.mjs": `${VERIFIER}// await maybeBuildPreemptiveCompactionMessage(toolName, data, directory)\n` };
   const root = plugin({ files });

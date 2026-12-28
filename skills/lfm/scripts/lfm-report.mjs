@@ -6,18 +6,19 @@
 //   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 과 "[보낼 글 끝]" 사이에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
-//                                                꼴과 구절마다 다섯 번까지 돌려보냄. 그 뒤에는 남은 것을 한계에 적은 채 답을 냄
+//                                                꼴과 구절마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
-//   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 조사 못 함과 연 주소를 냄
+//   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 뜻을 가린 줄만으로 글을 내고,
+//                                                그런 줄이 없으면 조사 못 함과 연 주소를 냄
 //
-// 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시뿐이다. 작업 폴더의 파일은 지우지 않는다.
+// 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시, 끝내 풀리지 않아 빼는 줄뿐이다. 작업 폴더의 파일은 지우지 않는다.
 // 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetched, fetchInto, noteLimits, noteUnmatched, reviewQuotes, sendBack } from './lfm-quotes.mjs';
+import { fetched, fetchInto, noteLimits, noteUnmatched, outLines, reviewQuotes, sendBack } from './lfm-quotes.mjs';
 import { openedPages, searchedWords } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
@@ -38,6 +39,7 @@ const NO_SOURCE = /^자료 못 찾음/;
 const REASON = /까닭\s*[:：]\s*(.+)$/;
 const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
+const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 없는 것이라 다시 검사해도 지우지 않는다
 const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
 
 const plain = (s = '') => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
@@ -287,14 +289,18 @@ function openedProblems(body, opened) {
   });
 }
 
+const tablesIn = (doc) => Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc.sections.get(s) ?? '')]));
+
 // { problems, doubts: 걸린 공통 관행의 이름, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, tables, groups }
 // log: 이 대화에서 연 주소와 검색한 글을 내는 함수들
 export function review(text, asked = [], log = { opened: () => [], searches: () => [] }) {
   const doc = parse(text);
-  const tables = Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc.sections.get(s) ?? '')]));
+  const tables = tablesIn(doc);
   const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? ''));
   const names = Object.keys(EVIDENCE);
   const known = knownNames(tables);
+  // 줄을 빼서 생긴 "줄이 없는 그룹" 과 "공통 관행 0건" 은 고칠 것이 아니다
+  const cut = (doc.sections.get('한계') ?? '').split('\n').filter((l) => l.startsWith(OUT)).join('\n');
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const common = commonProblems(tables['공통 관행'].rows);
   const problems = [
@@ -305,10 +311,10 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
     ...SECTIONS.flatMap((s) => tables[s].bad.map((n) => `${s} ${n}번째 줄: 칸 수가 머리와 다름(구절 안의 | 는 \\| 로 씀)`)),
     ...SECTIONS.filter((s) => s !== '한계').flatMap((s) => strayLines(doc.sections.get(s) ?? '').map((l) => `${s}: 표 안에 "|" 로 시작하지 않는 줄이 있음. 깨진 행이면 온전한 행으로 고치거나 지움: ${short(l)}`)),
     ...tables['고른 그룹'].rows.filter((r) => blank(r['선정 근거']) || !hasUrl(r['출처 URL'])).map((r) => `고른 그룹: 선정 근거나 출처 URL 이 없음: ${plain(r['그룹'] ?? '')}`),
-    ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`))).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
+    ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`)) && !cut.includes(g)).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...common.lines,
-    overlapProblem(doc.sections.get('공통 관행') ?? '', tables),
+    !cut && overlapProblem(doc.sections.get('공통 관행') ?? '', tables),
     ...reusedSearches(tables['공통 관행'].rows),
     ...neverSearched(tables['공통 관행'].rows, log.searches),
     ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, known, asked) : []),
@@ -358,6 +364,54 @@ function withLeft(text, left) {
   return noteLimits(marked, LEFT, [...new Set(left.map((l) => l.line).filter(Boolean))]);
 }
 
+// ---------- 끝내 풀리지 않은 줄 ----------
+
+const inSection = (part, name) => part.startsWith('## ') && plain(part.split('\n')[0].slice(3)) === name;
+// name 절의 표를 줄마다 바꾼 글. change(줄, 번호) 가 null 이면 빼고, 칸들을 주면 그 칸만 바꾸고, undefined 면 그대로 둔다
+function editRows(text, name, change) {
+  return text.split(/^(?=## )/m).map((part) => {
+    if (!inSection(part, name)) return part;
+    let head = null, i = -1;
+    return part.split('\n').flatMap((line) => {
+      if (!/^\s*\|/.test(line) || /^[\s|:-]+$/.test(line)) return [line];
+      const cells = cellsOf(line);
+      if (!head) { head = cells.map(plain); return [line]; }
+      i += 1;
+      const row = Object.fromEntries(head.map((h, k) => [h, cells[k] ?? ''])), to = change(row, i);
+      if (!to) return to === null ? [] : [line];
+      return [`| ${head.map((h) => ({ ...row, ...to }[h])).join(' | ')} |${line.endsWith('\r') ? '\r' : ''}`];
+    }).join('\n');
+  }).join('');
+}
+
+// 짝을 잃고 한 그룹만 남은 공통 관행의 줄을 "그룹 고유 관행" 으로 옮긴 글. 뜻은 이미 가린 줄이다
+function moveAlone(text, names) {
+  const own = '그룹 고유 관행', moved = [], nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const kept = editRows(text, '공통 관행', (row) => { if (!names.includes(plain(row['관행']))) return undefined; moved.push(row); return null; });
+  if (!moved.length) return text;
+  const parts = kept.split(/^(?=## )/m), at = parts.findIndex((p) => inSection(p, own));
+  if (at < 0) return text;
+  const lines = parts[at].split(nl), end = lines.reduce((n, l, i) => (/^\s*\|/.test(l) ? i : n), 0), cols = [...EVIDENCE[own].cells, '출처 URL', '원문 구절'];
+  const head = end ? cellsOf(lines.find((l) => /^\s*\|/.test(l))).map(plain) : cols;
+  lines.splice(end + 1, 0, ...(end ? [] : [`| ${cols.join(' | ')} |`, `|${'---|'.repeat(cols.length)}`]), ...moved.map((r) => `| ${head.map((h) => r[h] ?? '').join(' | ')} |`));
+  parts[at] = lines.join(nl);
+  return parts.join('');
+}
+
+// 한 줄이 풀리지 않아 뜻을 가린 줄까지 모두 버린 세션이 있었다. 풀리지 않은 줄만 빼고, 그 관행을 쓰던 칸을 맞추고, 뺀 것을 한계에 적은 글
+function without(text, out) {
+  const gone = (name) => out.filter((o) => o.row.table === name).map((o) => o.row.at), names = [...new Set(out.map((o) => o.row.first).filter(Boolean))];
+  let cut = Object.keys(EVIDENCE).reduce((t, n) => editRows(t, n, (_, i) => (gone(n).includes(i) ? null : undefined)), text);
+  const groups = (n) => new Set(tablesIn(parse(cut))['공통 관행'].rows.filter((r) => plain(r['관행']) === n).map((r) => plain(r['그룹']))).size;
+  cut = moveAlone(cut, names.filter((n) => groups(n) === 1));
+  const known = knownNames(tablesIn(parse(cut)));
+  const lost = (cell) => names.some((n) => plain(cell).includes(n)) && !known.some((k) => plain(cell).includes(k));
+  cut = editRows(cut, METHODS, (r) => (lost(r['찾은 관행']) ? { '찾은 관행': '자료 못 찾음(찾은 구절을 확인하지 못해 뺌)' } : undefined));
+  cut = editRows(editRows(cut, '계획 적용 항목', (r) => (lost(r['관행']) ? null : undefined)), '계획 적용 항목', (_, i) => ({ 번호: `M-${i + 1}` }));
+  const before = cut.split(/\r?\n/).filter((l) => l.startsWith(OUT)).map((l) => l.slice(OUT.length));
+  return noteLimits(cut, OUT, [...new Set([...before, ...outLines(out)])]);
+}
+
 // ---------- 답 ----------
 
 function answer(file, { doc, tables, missing }) {
@@ -401,9 +455,10 @@ function askedMethods(file, dir, earlier) {
   return [...new Set([...earlier.flatMap((d) => readStart(d).methods ?? []), ...(own?.methods ?? [])])];
 }
 
-const evidenceRows = (tables) => Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => ({
-  table: n, name: EVIDENCE[n].cells.slice(0, n === '흔한 실패와 대응' ? 2 : 1).map((c) => plain(r[c])).join(' / '), first: plain(r[EVIDENCE[n].cells[0]]), group: plain(r['그룹']), url: r['출처 URL'] ?? '', quote: r['원문 구절'] ?? '',
-})).filter((r) => hasUrl(r.url) && !blank(r.quote)));
+const evidenceRows = (tables) => Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r, at) => ({
+  table: n, at, name: EVIDENCE[n].cells.slice(0, n === '흔한 실패와 대응' ? 2 : 1).map((c) => plain(r[c])).join(' / '), first: plain(r[EVIDENCE[n].cells[0]]), group: plain(r['그룹']), url: r['출처 URL'] ?? '', quote: r['원문 구절'] ?? '',
+})));
+const sourced = (r) => hasUrl(r.url) && !blank(r.quote);
 const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} "${dir}"`;
 
 // 할 일은 글 뒤, 출력의 맨 끝에 둔다. 앞에만 있을 때 글을 새로 써서 보낸 세션이 있었다
@@ -414,7 +469,7 @@ const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${
 function lastLine(name, passed, next, dir) {
   const end = command('clean', dir);
   const first = { clean: '', fetch: `읽은 것으로 lfm 의 절차를 이어 감. 끝나면 ${end} 을 실행한 뒤 ` }[name]
-    ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 돌려보낸 것은 실패가 아니라 남은 차례임. 몇 번 안에 끝나고 못 고친 것은 한계에 적은 글이 나오므로 그만두지 않음. 그 글이 나온 뒤에 할 일: `);
+    ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 돌려보낸 것은 실패가 아니라 남은 차례임. 몇 번 안에 끝나고, 못 고친 줄만 빼고 한계에 적은 글이 나오므로 그만두지 않음. 그 글이 나온 뒤에 할 일: `);
   return `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${first}${next}`;
 }
 
@@ -430,23 +485,44 @@ function handOver(file, dir, body) {
   return nextIn(dir) ? ['[넘길 글]', body, '[넘길 글 끝]'] : ['[보낼 글]', body, '[보낼 글 끝]', sendAfter(file, dir)];
 }
 
-function check(file, dir, full) {
+// 결과 파일을 읽고 꼴을 본 것
+function examine(file, dir, full) {
   const raw = fs.readFileSync(file, 'utf8'), text = withoutLeft(raw), where = dir ?? path.dirname(file), earlier = earlierDirs(real(file), where);
   const asked = askedMethods(real(file), where, earlier), home = [where].find(readStart), dirs = home ? [home, ...earlier] : [];
   const again = `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}`;
-  const result = review(text, asked, { opened: () => [...(home ? fetched(home) : []), ...(openedPages(process.env, home && path.basename(home)) ?? [])], searches: () => searchedWords(process.env) ?? [] });
+  const log = { opened: () => [...(home ? fetched(home) : []), ...(openedPages(process.env, home && path.basename(home)) ?? [])], searches: () => searchedWords(process.env) ?? [] };
+  const judge = (t) => review(t, asked, log), result = judge(text), rows = evidenceRows(result.tables);
+  return { file, full, raw, text, home, dirs, again, judge, result, rows, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last }) };
+}
+
+// 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
+function settle({ file, full, raw, text, judge, result, rows }, quotes) {
+  const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
+  if (out.length === rows.length) return null;
+  const cut = out.length ? without(text, out) : text, now = out.length ? judge(cut) : result;
+  const left = [...now.doubts.map((name) => ({ name })), ...now.problems.map((p) => ({ line: why(p) })), ...quotes.left];
+  const filled = withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left);
+  if (filled !== raw) fs.writeFileSync(file, filled);
+  return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled) }) };
+}
+
+function check(file, dir, full) {
+  const seen = examine(file, dir, full), { result, home, dirs, again } = seen;
   if (result.problems.length && sendBack(dirs, 'form')) {
     return heldBack(home, `고칠 것 ${result.problems.length}개`, again, `고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
   }
-  const quotes = reviewQuotes(dirs, evidenceRows(result.tables), { fetch: command('fetch', home), again });
+  const quotes = seen.quotes(false);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo);
-  const left = [...result.doubts.map((name) => ({ name })), ...result.problems.map((p) => ({ line: why(p) })), ...quotes.left];
-  const filled = withLeft(noteUnmatched(fill(text, result.table), quotes.unmatched), left);
-  if (filled !== raw) fs.writeFileSync(file, filled);
+  const done = settle(seen, quotes);
+  if (!done) {
+    note(home, { why: '뜻을 가린 관행이 하나도 없음' });
+    console.log(handOver(file, home, notDone(home)).join('\n'));
+    return 0;
+  }
   console.log([
-    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(result.tables), '',
+    '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(done.tables), '',
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
-    ...handOver(file, home, full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, ...review(filled) })),
+    ...handOver(file, home, done.body),
   ].join('\n'));
   return 0;
 }
@@ -507,12 +583,23 @@ function notDone(dir) {
     ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');
 }
 
+// 검사를 그만둘 때, 뜻을 가린 줄만으로 낸 글. 그런 줄이 없거나 결과 파일을 읽지 못하면 null
+function salvaged(dir) {
+  const { file, sent, why, again } = readStart(dir);
+  if (sent || !why || !file) return null;
+  try {
+    const seen = examine(file, dir, / --full$/.test(again));
+    return settle(seen, seen.quotes(true))?.body ?? null;
+  } catch { return null; }
+}
+
 // clean 뒤에 낼 말. 나온 적이 없는 [보낼 글] 을 보내라고 하지 않는다
 function afterClean(dir, result) {
-  const { sent, next, why } = readStart(dir);
+  const { sent, next, why } = readStart(dir), kept = salvaged(dir);
   const web = why ? '' : '웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: <도구가 낸 오류 그대로>" 로 바꿈. ';
-  if (next) return sent ? '' : `[넘길 글]\n${notDone(dir)}\n[넘길 글 끝]${web && `\n${web.trim()}`}`;
+  if (next) return sent ? '' : `[넘길 글]\n${kept ?? notDone(dir)}\n[넘길 글 끝]${web && `\n${web.trim()}`}`;
   if (!result) return '';
+  if (kept) return `[보낼 글]\n${kept}\n[보낼 글 끝]\n[지금 할 일] ${SEND}`;
   return sent ? `[지금 할 일] check 가 낸 ${SEND}` : `[보낼 글]\n${notDone(dir)}\n[보낼 글 끝]\n[지금 할 일] check 가 글을 낸 적이 없어 조사 못 함을 알림. ${web}${SEND}`;
 }
 

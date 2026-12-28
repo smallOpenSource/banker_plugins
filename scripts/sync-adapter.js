@@ -36,6 +36,7 @@
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  *   commands/front-qa: ralph-signoff.mjs, review-records.mjs, run-cost.mjs (repo root) -> skills/ralph-qa/references (called by all-in-one and ultra-init), skills/visual-ralph/references,
  *                                                                       skills/ultra-chain/references (a recorded approval into the PRD of OMC's ralph, the cost limit it asks for; tests at the source)
+ *   commands/front-qa: test-summary.mjs (repo root)                   -> skills/ralph-qa/references (test counts read from a runner's output; tests at the source)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
  *   node scripts/sync-adapter.js          # copy canonical -> mirror (byte-identical)
@@ -93,7 +94,7 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
-  { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
+  { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'], root: true },
   { from: 'commands/front-qa', to: 'skills/visual-ralph/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   { from: 'commands/front-qa', to: 'skills/ultra-chain/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),

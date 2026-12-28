@@ -478,9 +478,9 @@ test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지
   sheet(dir, [...rest, [id("쓰로틀링"), "gh-ost", "서비스의 원본 쓰기", "늘", "같음"], [id("전환 뒤"), "the tool", "원본", "성공했을 때", "같음"], [id("트리거가"), "Percona 팀", "도구", "if any triggers", "같음"], [id("이관 중"), "the tool", "원본", "if there are any errors"]]);
   const wrong = check().stdout;
   assert.match(wrong, /적은 줄에 고칠 것 4개:/);
-  assert.match(wrong, /쓰로틀링[^\n]*구절에 조건\("when"\)이 있는데 "늘"/);
-  assert.match(wrong, /전환 뒤[^\n]*언제\("성공했을 때"\)가 보인 글에 없음/);
-  assert.match(wrong, /트리거가[^\n]*누가\("Percona 팀"\)가 보인 글에 없음/);
+  assert.match(wrong, /쓰로틀링[^\n]*언제\("늘"\)가 구절과 다름\. 구절에 조건이 있으므로 이 말을 그대로 옮김: "when throttling"\n/);
+  assert.match(wrong, /전환 뒤[^\n]*언제\("성공했을 때"\)가 보인 글에 없음\. [^\n]*"If there are any errors"\n/);
+  assert.match(wrong, /트리거가[^\n]*누가\("Percona 팀"\)가 보인 글에 없음\. [^\n]*\(예: "the tool"\), 없으면 "적혀 있지 않음"\n/);
   assert.match(wrong, /이관 중[^\n]*칸이 넷/);
   assert.equal(idsIn(wrong.slice(wrong.indexOf("아래는 받은"))).length, 4, "다 적은 줄은 다시 보이지 않음");
 
@@ -659,23 +659,156 @@ test("공통 관행은 구절마다 그 일의 낱말을 옮겨야 하고, 다�
   assert.doesNotMatch(done.stdout, /걸린 채 남은 것|확인 못 함/, "표를 옮긴 줄은 다시 묻지 않음");
 }));
 
-test("고치지 않고 되풀이하면 열 번 안에 끝나고, 남은 것이 한계와 적용 항목에 드러남. 고치면 지워짐", () => {
+test("고치지 않고 되풀이하면 열세 번 안에 끝나고, 남은 것이 한계와 적용 항목에 드러남. 고치면 지워짐", () => {
   const two = "시험을 먼저 하고 짧게 전환";
   withPages(GOOD.replace(/복제본에서 먼저 시험/g, two), ({ dir, file, check }) => {
     const outs = [];
-    do { outs.push(check()); } while (outs[outs.length - 1].status === 1 && outs.length < 20);
+    do {
+      outs.push(check());
+      if (outs.length === 6) sheet(dir, idsIn(outs[5].stdout).map(plainRow));
+    } while (outs[outs.length - 1].status === 1 && outs.length < 20);
     assert.equal(outs.filter((o) => /^고칠 것/.test(o.stdout)).length, 5);
-    assert.ok(outs.length <= 12, String(outs.length));
+    assert.ok(outs.length <= 13, String(outs.length));
     const answer = sent(outs[outs.length - 1].stdout);
-    for (const s of [`| M-1 | ${two} (확인 못 함) | 적용 |`, "이 가운데 2줄은 근거를 확인하지 못함", `- 검사에서 걸린 채 남은 것: 공통 관행: 이름 하나에 일이 둘 붙음: "시험을 먼저 하고" / "짧게 전환"\n`, `- 검사에서 걸린 채 남은 것: ${two} (GitHub, GitLab): 구절이 이 관행을 말하는지 가리지 못함`]) assert.ok(answer.includes(s), s + "\n" + answer);
+    for (const s of [`| M-1 | ${two} (확인 못 함) | 적용 |`, "이 가운데 1줄은 근거를 확인하지 못함", `- 검사에서 걸린 채 남은 것: 공통 관행: 이름 하나에 일이 둘 붙음: "시험을 먼저 하고" / "짧게 전환"\n`, `- 검사에서 걸린 채 남은 것: ${two}: 그룹들의 구절이 같은 일을 말하는지 가리지 못함`]) assert.ok(answer.includes(s), s + "\n" + answer);
     assert.equal(check().stdout, outs[outs.length - 1].stdout, "되풀이해도 표시와 줄이 늘지 않음");
     writeFileSync(file, readFileSync(file, "utf8").replaceAll(two, "복제본에서 먼저 시험"));
-    sheet(dir, idsIn(check().stdout).concat(idsIn(outs.find((o) => /^관행/.test(o.stdout)).stdout)).map(plainRow));
+    idsIn(check().stdout).forEach((i) => more(dir, plainRow(i)));
     const done = shared(dir, check);
     assert.equal(done.status, 0, done.stdout);
     assert.doesNotMatch(readFileSync(file, "utf8"), /걸린 채 남은 것|확인 못 함/);
   });
 });
+
+// 2026-12-28 macOS Codex 세션: 세 줄 가운데 한 줄이 풀리지 않아 두 번째 clean 이 뜻을 가린 두 줄까지 버림. 구절과 앞뒤는 그 세션의 것
+const LEAVE = {
+  "https://a.example/gh": `${PAD}\nThe following documents explain each aspect. Before time off can be requested, the various time off types must be configured. Public holidays come next.`,
+  "https://b.example/gl": `${PAD}\nSelect Half Day for a half day, and pick the Half Day Date if the leave is longer than one day. Check Total Leave Days, here 2, which counts working days in the Holiday List, and Leave Balance Before Application, here 10. Holidays inside the leave are not counted.`,
+  "https://c.example/st": `${PAD}\nLet users check their answers before submitting information to a service. ${PAD}`,
+};
+const HOLIDAY = GOOD.slice(0, GOOD.indexOf("## 공통 관행")).replace("| 리허설 | 복제본에서 먼저 시험 |", "| 리허설 | 잔여량 확인 |").replace("| 나눠 옮기기 | 네 단계 이관 |", "| 유형 | 유형부터 설정 |") + `## 공통 관행
+- 겹치는 관행 없음: 검토와 검증, 하나는 신청 전이고 하나는 제출 전임
+
+## 그룹 고유 관행
+| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+| 유형부터 설정 | 작업 순서 | GitHub | https://a.example/gh | "Before time off can be requested, the various time off types must be configured." |
+| 잔여량 확인 | 검토와 검증 | GitLab | https://b.example/gl | "Check Total Leave Days, here 2, which counts working days in the Holiday List, and Leave Balance Before Application, here 10." |
+| 제출 전에 입력 확인 | 검토와 검증 | Stripe | https://c.example/st | "Let users check their answers before submitting information to a service." |
+
+## 품질 기준 후보
+| 기준 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|
+
+## 흔한 실패와 대응
+| 실패 | 대응 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+
+## 계획 적용 항목
+| 번호 | 관행 | 판정 | 계획에 넣을 것, 또는 제외 이유 |
+|---|---|---|---|
+| M-1 | 잔여량 확인 | 적용 | 신청 화면에 보임 |
+| M-2 | 유형부터 설정 | 적용 | 1단계 |
+| M-3 | 제출 전에 입력 확인 | 적용 | 2단계 |
+
+## 한계
+- 웹 검색: 됨
+`;
+// 두 줄은 가리고 잔여량 확인은 풀리지 않게 적음
+function oneStuck(dir, check) {
+  const first = check().stdout, id = (name) => idOf(first, name);
+  const good = [[id("유형부터"), "적혀 있지 않음", "유형", "Before time off can be requested", "같음"], [id("제출 전에"), "users", "답", "before submitting", "같음"]];
+  sheet(dir, [...good, [id("잔여량"), "신청자, Check 명령의 대상", "일수", "신청 날짜 입력 후", "같음"]]);
+  return { first, good, id: id("잔여량") };
+}
+function onlyTheStuckIsGone(text, file) {
+  assert.match(text, /\n- 확인하지 못해 뺀 것: 잔여량 확인 \(GitLab\): 구절이 이 관행을 말하는지 가리지 못함(?:\n|$)/);
+  assert.match(text, /\| M-1 \| 유형부터 설정 \| 적용 \| 1단계 \|\n\| M-2 \| 제출 전에 입력 확인 \| 적용 \| 2단계 \|\n/, "남은 항목의 번호를 다시 매김");
+  assert.doesNotMatch(text, /M-3|조사 못 함|확인 못 함\)|0건|걸린 채 남은 것/);
+  const kept = readFileSync(file, "utf8");
+  assert.doesNotMatch(kept, /\| 잔여량 확인 \|/);
+  assert.match(kept, /\| 리허설 \| 자료 못 찾음\(찾은 구절을 확인하지 못해 뺌\) \|/);
+  assert.match(kept, /\| GitLab \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 자료 없음 \|/);
+}
+
+test("풀리지 않은 줄 하나 때문에 가린 줄까지 버리지 않음: 돌려보내기가 끝나면 그 줄만 빼고 한계에 적음", () => withPages(HOLIDAY, ({ dir, file, check }) => {
+  oneStuck(dir, check);
+  let r = check(), times = 1;
+  for (; r.status === 1 && times < 20; times += 1) r = check();
+  assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
+  onlyTheStuckIsGone(sent(r.stdout), file);
+  assert.equal(sent(check().stdout), sent(r.stdout), "다시 검사해도 뺀 사실이 남음");
+}, LEAVE));
+
+test("두 번째 clean 도 가린 줄만으로 글을 넘김. --full 로 검사했으면 전체를 냄", () => {
+  for (const full of [[], ["--full"]]) {
+    const out = join(mkdtempSync(join(tmpdir(), "lfm-out-")), "01-masters.md");
+    try {
+      withPages(HOLIDAY, ({ dir }) => {
+        writeFileSync(out, HOLIDAY);
+        writeFileSync(join(dir, "raw-opened.tsv"), "https://c.example/st\t본문을 받음\n");
+        const check = () => run("check", out, dir, ...full);
+        oneStuck(dir, check);
+        goesOn(check());
+        assert.equal(run("clean", dir, out).status, 1, "첫 clean 은 돌려보냄");
+        const done = run("clean", dir, out);
+        assert.equal(done.status, 0, done.stdout);
+        goesOn(done);
+        const text = /\n\[넘길 글\]\n([^]*)\n\[넘길 글 끝\]\n/.exec(done.stdout)[1];
+        onlyTheStuckIsGone(text, out);
+        assert.equal(text.startsWith("# 전문가 작업 방식"), full.length === 1);
+        assert.ok(!existsSync(dir));
+      }, LEAVE, "--next", NEXT);
+    } finally { rmSync(dirname(out), { recursive: true }); }
+  }
+  withPages(HOLIDAY, ({ dir, file, check }) => {
+    oneStuck(dir, check);
+    check();
+    const { stdout } = run("clean", dir, file);
+    assert.match(sent(stdout), /확인하지 못해 뺀 것: 잔여량 확인/);
+    assert.match(lastOf(stdout), /^\[지금 할 일\] "\[보낼 글\]"/);
+  }, LEAVE);
+});
+
+test("가린 줄이 하나도 없으면 clean 은 전처럼 조사 못 함이고, 결과 파일을 비우지 않음", () => withPages(HOLIDAY, ({ dir, check }) => {
+  const out = join(mkdtempSync(join(tmpdir(), "lfm-out-")), "m.md");
+  try {
+    check();
+    writeFileSync(out, HOLIDAY);
+    run("check", out, dir);
+    assert.match(sent(run("clean", dir, out).stdout), /^전문가 작업 방식 조사 못 함: /);
+    assert.equal(readFileSync(out, "utf8"), HOLIDAY);
+  } finally { rmSync(dirname(out), { recursive: true }); }
+}, LEAVE));
+
+test("한 줄의 잘못은 한 번에 모두 알리고, 알린 말을 그대로 옮기면 지남", () => withPages(HOLIDAY, ({ dir, check }) => {
+  const { first, good, id } = oneStuck(dir, check);
+  assert.match(first, /잔여량 확인 \| GitLab\n[^]*?\n {2}누가: [^\n]*없으면 "적혀 있지 않음"\n {2}언제: 구절에 조건이 있으므로 이 말을 그대로 옮김: "Before Application"\n/, "처음부터 받는 말을 보임");
+  const wrong = check().stdout;
+  assert.match(wrong, /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6} \(잔여량 확인\): 누가\("신청자, Check 명령의 대상"\)가[^\n]*\n {2}그리고 언제\("신청 날짜 입력 후"\)가 보인 글에 없음\. [^\n]*"Before Application"\n/);
+  assert.doesNotMatch(wrong, /"늘"/, "조건이 있는 구절에 늘을 권하지 않음");
+  sheet(dir, [...good, [id, "적혀 있지 않음", "일수", "Before Application", "같음"]]);
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.doesNotMatch(sent(done.stdout), /뺀 것/);
+}, LEAVE));
+
+test("조건이 없는 구절이면 앞뒤의 조건을 보이고, 없으면 늘을 받음", () => withPages(GOOD, ({ check }) => {
+  const { stdout } = check();
+  assert.match(stdout, /네 단계 이관 \| Stripe\n[^]*?\n {2}언제: 앞뒤 문장이 이 구절에 조건을 달면 그 말을 글자 그대로, 아니면 "늘"\n/);
+}));
+
+test("공통 관행의 한 그룹이 풀리지 않으면, 가린 줄은 그룹 고유 관행으로 옮김", () => withPages(GOOD, ({ dir, file, check }) => {
+  const ids = idsIn(check().stdout);
+  sheet(dir, ids.slice(0, 1).concat(ids.slice(2)).map(plainRow));
+  let r = check();
+  for (let i = 0; i < 10 && r.status === 1; i += 1) r = check();
+  assert.equal(r.status, 0, r.stdout);
+  const kept = readFileSync(file, "utf8"), own = kept.slice(kept.indexOf("## 그룹 고유 관행"), kept.indexOf("## 품질 기준 후보"));
+  assert.match(own, /\| 네 단계 이관 \|[^\n]*\n\| 복제본에서 먼저 시험 \| 검토와 검증 \| GitHub \| https:\/\/a\.example\/gh \| "test on a \\\| replica" \|\n/);
+  assert.equal(kept.match(/^\| 복제본에서 먼저 시험 \|/gm).length, 1);
+  assert.match(sent(r.stdout), /\| M-1 \| 복제본에서 먼저 시험 \|[^]*- 확인하지 못해 뺀 것: 복제본에서 먼저 시험 \(GitLab\): /);
+}));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
@@ -684,7 +817,7 @@ test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 �
       let r = check();
       for (let i = 0; i < 4 && r.status === 1; i += 1) r = check();
       assert.equal(r.status, 0, r.stdout + r.stderr);
-      assert.match(sent(r.stdout), /- 검사에서 걸린 채 남은 것: /);
+      assert.match(sent(r.stdout), /^전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(뜻을 가린 관행이 하나도 없음\)\n/);
       assert.doesNotMatch(sent(r.stdout), /undefined|NaN/);
     });
   }

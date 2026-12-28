@@ -1,9 +1,9 @@
 /*
  * 완성본을 건넬 때 사용자에게 보낼 글. 완성본의 시각은 모두 합칠 때 놓은 장 수로 셈함.
  */
-import { rate } from './measure.mjs';
+import { rate, soundState } from './measure.mjs';
 
-const MOST = 5; // 구간을 적는 줄의 상한. 넘으면 한 줄에 여럿을 담아 글 전체를 15줄 안에 둠
+const MOST = 4; // 구간을 적는 줄의 상한. 넘으면 한 줄에 여럿을 담아 글 전체를 15줄 안에 둠
 const sec = (n, fps) => `${(n / fps).toFixed(2)}초`;
 const span = (from, to, fps) => `${sec(from, fps)} ~ ${sec(to, fps)}`;
 
@@ -45,13 +45,47 @@ function cutPlace(uses, [from, to], fps) {
   return `완성본 ${sec(after.at, fps)}, ${after.id} 의 시작`;
 }
 
+const same = (a) => (b) => a.slot === b.slot && a.use === b.use;
+
 function cutText(kit, segments, fps) {
-  const same = (a) => (b) => a.slot === b.slot && a.use === b.use;
   const cuts = segments.filter((s, i) => segments.findIndex(same(s)) === i).flatMap((first) => {
     const uses = segments.filter(same(first));
     return gaps(uses).map((gap) => `${nameOf(kit, first)}의 ${span(...gap, uses[0].source.seen.fps)}(${cutPlace(uses, gap, fps)})`);
   });
   return cuts.length ? `잘라 낸 시간(받은 조각의 시각): ${cuts.join(' / ')}` : '잘라 낸 시간: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감';
+}
+
+/** 앞뒤를 잘라 동작이 도중에 끊겼을 수 있는 완성본의 자리. 같은 조각이 바로 이어지는 자리는 뺌. */
+function brokenText(segments, fps) {
+  const on = (a, b) => a && b && same(a)(b) && a.to === b.from;
+  const ends = segments.filter((s, i) => s.to < s.source.seen.frames && !on(s, segments[i + 1]))
+    .map((s) => `${sec(s.at + s.frames - s.held, fps)}(${s.id} ${s.held ? '의 그림이 멈추는 때' : '의 끝'})`);
+  const starts = segments.filter((s, i) => s.from > 0 && !on(segments[i - 1], s)).map((s) => `${sec(s.at, fps)}(${s.id} 의 시작)`);
+  const told = [
+    ...(ends.length ? [`동작이 끝나기 전에 끝날 수 있음: 완성본 ${ends.join(', ')}`] : []),
+    ...(starts.length ? [`동작이 시작한 뒤부터 보일 수 있음: 완성본 ${starts.join(', ')}`] : []),
+  ];
+  return told.length ? [`${told.join('. ')}. 조각을 잘라 낸 자리이니 직접 봐 주십시오.`] : [];
+}
+
+/** 받은 조각마다 파일 전체를 잰 소리. 크기가 같은 것끼리 묶음. */
+function receivedText(kit, segments) {
+  const by = new Map();
+  for (const s of segments.filter((x, i) => segments.findIndex(same(x)) === i)) {
+    const { heard } = s.source;
+    const loud = { none: '소리 없음', short: '너무 짧아 크기를 못 잼' }[soundState(heard)] ?? `${heard.lufs} LUFS`;
+    by.set(loud, [...(by.get(loud) ?? []), nameOf(kit, s)]);
+  }
+  return `받은 조각의 소리(크기를 맞추기 전): ${[...by].map(([loud, names]) => `${loud}(${names.join(', ')})`).join(' / ')}`;
+}
+
+/** 음악과 말소리를 청하지 않았는데 조각의 소리가 남았으면 끄는 법을 알림. */
+function filmSound(kit, segments, silent, { lufs, peak }) {
+  if (silent) return '완성본의 소리: 없음';
+  const asked = kit.music || kit.voices?.length || kit.clips.some((c) => c.say);
+  const kept = segments.some((s) => s.sound !== 'mute' && soundState(s.source.heard) !== 'none');
+  const off = !asked && kept ? '. 음악이나 말소리를 청하지 않은 영상입니다. 조각에 든 소리가 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
+  return `완성본의 소리(크기를 맞춘 뒤): 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}`;
 }
 
 function planText(length, frames, fps) {
@@ -77,7 +111,9 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
     '구간(완성본의 시각):',
     ...folded(rows, MOST).map((r) => `- ${r}`),
     cutText(kit, segments, fps),
-    silent ? '소리: 없음' : `소리: 있음(전체 크기 ${values.lufs} LUFS, 가장 큰 순간 ${values.peak} dBTP)`,
+    ...brokenText(segments, fps),
+    receivedText(kit, segments),
+    filmSound(kit, segments, silent, values),
     planText(kit.length, frames, fps),
     'AI 로 만든 영상입니다. 공개할 때 AI 로 만들었다고 밝혀 주십시오. 다시 압축한 파일이라 서비스가 파일 안에 넣은 출처 정보는 사라졌을 수 있습니다.',
     '재는 도구는 말의 뜻, 어색한 표정, 틀린 숫자를 모릅니다. 처음부터 끝까지 직접 보고 들어 주십시오.',
@@ -85,4 +121,4 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
 }
 
 /** 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음. */
-export const SEND = '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각이나 잘라 낸 곳을 물어도 이 글의 값만 옮기고, 글에 없는 시각은 짐작하지 않음';
+export const SEND = '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음';

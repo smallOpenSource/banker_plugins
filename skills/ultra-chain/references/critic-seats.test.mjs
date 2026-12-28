@@ -34,7 +34,9 @@ function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs"), as = null) {
     return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
   };
   const codex = (texts, { round = 1, name = (i) => `critic_${i}_r${round}` } = {}) => texts.forEach((said, i) => w.codex(thread(i + 1, round), PARENT, `/root/${name(i + 1)}`, [said].flat()));
-  return { ...w, dir, events, lines, node, record, codexSeats: codex };
+  // sets the time of a Claude Code record, as the file system's clock may give it
+  const timed = (id, ms) => utimesSync(join(w.home, ".claude", "projects", "-p", "s1", "subagents", `agent-${id}.jsonl`), ms / 1000, ms / 1000);
+  return { ...w, dir, node, events, lines, record, codexSeats: codex, timed };
 }
 const ALL = ["APPROVE", "APPROVE", "APPROVE"];
 const verdictsOf = (e) => e.verdict.seats.map((s) => s.verdict);
@@ -133,8 +135,7 @@ const RALPH = { t: iso(5), stage: "build", status: "note", verdict: { by: "ralph
 // An agent of Claude Code that began `s` seconds after the build did, its record last written ten seconds on.
 function agent(c, id, s, role, said, more = {}) {
   c.claude(id, `${SAME}\n\n${role}\n출력: 단독 줄 VERDICT`, [said].flat(), { began: iso(s), ...more });
-  const end = new Date(T0 + (s + 10) * 1000);
-  utimesSync(join(c.home, ".claude", "projects", "-p", "s1", "subagents", `agent-${id}.jsonl`), end, end);
+  c.timed(id, T0 + (s + 10) * 1000);
 }
 const planners = (c) => {
   agent(c, "aaaa1001", -200, "역할: Architect. 계획의 구조", "architectStatus: CLEAR", { description: "Architect review of plan" });
@@ -217,20 +218,6 @@ test("a round is sent back for its seats' agents four times at most, counted fro
   assert.match(c.record(ALL, { round: 2 }).stderr, /이번이 1번째[^]*`critic#1 2회차`/);
 });
 
-test("a record whose file time stands a little before the stage's start is this pass's; one from well before is not", (t) => {
-  const c = chain(t, "claude");
-  c.lines([START]);
-  const write = (i, ms) => {
-    c.claude(`aaaa000${i}`, `critic#${i} 1회차`, [YES]);
-    utimesSync(join(c.home, ".claude", "projects", "-p", "s1", "subagents", `agent-aaaa000${i}.jsonl`), new Date(T0 + ms), new Date(T0 + ms));
-  };
-  [1, 2, 3].forEach((i) => write(i, -3));
-  assert.equal(c.record(ALL).code, 0);
-  c.lines([START]);
-  write(1, -5000);
-  assert.match(c.record(ALL).stderr, /critic#1 의 하위 에이전트를 기록에서 찾지 못했다/);
-});
-
 test("a seat still at work or without one verdict is refused; a verdict line said twice is one verdict; a lost seat is ERROR in an INCONCLUSIVE round", (t) => {
   const c = chain(t, "codex");
   c.codexSeats([`${NO}\n\nVERDICT: ITERATE`, YES, "괜찮아 보인다"]);
@@ -256,6 +243,36 @@ test("answers from before this pass of the stage, or from a loop given up, are n
   x.codex(old, PARENT, "/root/critic_1", [NO]);
   x.codexSeats([YES, YES, YES]);
   assert.equal(x.record(ALL).json.verdict.result, "APPROVE");
+});
+
+test("a record whose file time reads a little before the loop's start is this loop's, and one that was there at the start is not", (t) => {
+  const starts = {
+    started: (c) => {
+      c.lines(["preflight", "research", "interview", "plan", "mock"].map((stage) => ({ t: "2026-12-27T00:00:00.000Z", stage, status: "done" })));
+      return c.node("event", c.dir, "--stage", "build", "--status", "started");
+    },
+    "given up": (c) => {
+      writeFileSync(join(c.dir, ".event.json"), JSON.stringify({ stage: "build", status: "note", round: 1, verdict: { by: "critic", result: "INCONCLUSIVE" } }));
+      return c.node("event", c.dir, "--file", join(c.dir, ".event.json"));
+    },
+  };
+  for (const [name, start] of Object.entries(starts)) {
+    const c = chain(t, "claude");
+    c.claude("aaaa0001", "critic#1 1회차", [NO]);
+    c.timed("aaaa0001", Date.now() + 60000);
+    const begun = start(c);
+    assert.equal(begun.status, 0, begun.stderr);
+    const since = Date.parse(c.events().at(-1).t);
+    for (const i of [1, 2, 3]) c.claude(`bbbb000${i}`, `critic#${i} 2회차`, [YES]);
+    for (const id of ["aaaa0001", "bbbb0001", "bbbb0002"]) c.timed(id, since - 2);
+    c.timed("bbbb0003", since - 60000);
+    assert.match(c.record(ALL, { round: 2 }).stderr, /critic#3 의 하위 에이전트를 기록에서 찾지 못했다/, `${name}: a much older record stays out`);
+    c.timed("bbbb0003", since - 2);
+    const r = c.record(ALL, { round: 2 });
+    assert.deepEqual([r.code, r.json?.verdict.result, r.json?.verdict.seats.map((x) => x.agent)], [0, "APPROVE", ["bbbb0001", "bbbb0002", "bbbb0003"]], `${name}: ${r.stderr}`);
+    c.timed("aaaa0001", since + 1);
+    assert.equal(c.record(ALL, { round: 2 }).json?.verdict.result, "ITERATE", `${name}: an agent that went on after the start counts, as before`);
+  }
 });
 
 test("a run that keeps no records names a file with the whole answer, one per seat and round", (t) => {
