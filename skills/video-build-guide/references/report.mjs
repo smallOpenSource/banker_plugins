@@ -68,24 +68,33 @@ function brokenText(segments, fps) {
   return told.length ? [`${told.join('. ')}. 조각을 잘라 낸 자리이니 직접 봐 주십시오.`] : [];
 }
 
+const loudOf = (heard) => ({ none: '소리 없음', short: '너무 짧아 크기를 못 잼' }[soundState(heard)] ?? `${heard.lufs} LUFS, 가장 큰 순간 ${heard.peak} dBTP`);
+
 /** 받은 조각마다 파일 전체를 잰 소리. 크기가 같은 것끼리 묶음. */
 function receivedText(kit, segments) {
   const by = new Map();
   for (const s of segments.filter((x, i) => segments.findIndex(same(x)) === i)) {
-    const { heard } = s.source;
-    const loud = { none: '소리 없음', short: '너무 짧아 크기를 못 잼' }[soundState(heard)] ?? `${heard.lufs} LUFS`;
+    const loud = loudOf(s.source.heard);
     by.set(loud, [...(by.get(loud) ?? []), nameOf(kit, s)]);
   }
   return `받은 조각의 소리(크기를 맞추기 전): ${[...by].map(([loud, names]) => `${loud}(${names.join(', ')})`).join(' / ')}`;
 }
 
+/** 받은 조각에 소리가 있는데 끈 구간. 끈 까닭을 "원래 소리가 거의 없어서" 라고 지어내지 않게 잰 값과 함께 냄. */
+function mutedText(segments) {
+  const off = segments.filter((s) => s.sound === 'mute' && soundState(s.source.heard) !== 'none');
+  const by = [...new Set(off.map((s) => loudOf(s.source.heard)))].map((loud) => `${off.filter((s) => loudOf(s.source.heard) === loud).map((s) => s.id).join(', ')}(${loud})`);
+  return off.length ? `. 받은 조각에 있던 소리를 끈 구간: ${by.join(' / ')}. 살리려면 말씀해 주십시오` : '';
+}
+
 /** 음악과 말소리를 청하지 않았는데 조각의 소리가 남았으면 끄는 법을 알림. */
 function filmSound(kit, segments, silent, { lufs, peak }) {
-  if (silent) return '완성본의 소리: 없음';
+  const muted = mutedText(segments);
+  if (silent) return `완성본의 소리: 없음${muted}`;
   const asked = kit.music || kit.voices?.length || kit.clips.some((c) => c.say);
   const kept = segments.some((s) => s.sound !== 'mute' && soundState(s.source.heard) !== 'none');
   const off = !asked && kept ? '. 음악이나 말소리를 청하지 않은 영상입니다. 조각에 든 소리가 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
-  return `완성본의 소리(크기를 맞춘 뒤): 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}`;
+  return `완성본의 소리(크기를 맞춘 뒤): 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}${muted}`;
 }
 
 function planText(length, frames, fps) {
@@ -116,9 +125,13 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
     filmSound(kit, segments, silent, values),
     planText(kit.length, frames, fps),
     'AI 로 만든 영상입니다. 공개할 때 AI 로 만들었다고 밝혀 주십시오. 다시 압축한 파일이라 서비스가 파일 안에 넣은 출처 정보는 사라졌을 수 있습니다.',
-    '재는 도구는 말의 뜻, 어색한 표정, 틀린 숫자를 모릅니다. 처음부터 끝까지 직접 보고 들어 주십시오.',
+    '완성본은 잰 값과 정지 그림으로만 보았습니다. 이음매와 움직임이 자연스러운지, 말의 뜻, 어색한 표정, 틀린 숫자는 확인하지 못했습니다. 처음부터 끝까지 직접 보고 들어 주십시오.',
   ];
 }
 
-/** 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음. */
-export const SEND = '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음';
+/**
+ * 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음.
+ * 그대로 보내라는 말만으로는 새로 쓴 요약을 보내므로, 맨 끝에서 답의 처음과 끝을 짚음. 첫 줄은 경로라 앞 글자만 적음
+ */
+export const sendNext = (lines) => '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음. '
+  + `마지막 답의 첫 줄은 '${lines[0].split(' ')[0]}' 으로 시작하는 줄, 끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`;
