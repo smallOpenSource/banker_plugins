@@ -10,14 +10,24 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ## 시작
 
+저장소의 파일을 읽거나 고치기 전에, 이 명령을 그대로 단독으로 돌린다. `<S>` 는 이 스킬의 폴더다. 저장소 확인, 실행 폴더, 첫 기록을 이 명령이 한다. 다른 명령(파일 목록, 소스 읽기, 시험)과 묶지 않는다.
+
+```bash
+node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime claude --exclude
+```
+
+- Codex 는 `--base .omx/ultra-chain --runtime codex` 다.
+- 받은 플래그 가운데 `--auto`, `--skip=<단계,...>`, `--agents N` 은 이 줄 끝에 그대로 붙인다. 인자에 `--run` 이 있으면 이 명령 대신 "이어 하기" 절부터 한다.
+- 출력은 `now` 로 끝난다. 지금 할 일 하나다. 그것을 하고 기록하면, 그 기록의 출력이 다음 `now` 를 준다. 이 연쇄는 `now` 를 끝까지 따라가는 것이다.
+
 이 스킬이 불렸으면 작업이 작아 보여도 0단계부터 차례로 밟는다. 다른 스킬로 바꾸거나 코드를 바로 고치지 않는다. 작아 보이는 작업을 계속할지는 0단계 8에서 정한다.
 비용은 사용자가 이 명령을 고르며 이미 받아들였다. "작은 작업이라 합의와 검토가 더 비싸다" 는 건너뛸 까닭이 아니다. 계획을 직접 쓰거나, `ralph` 없이 구현하거나, 검토자 한 명으로 대신해도 그 단계를 건너뛴 것이다.
 
-1. 첫 동작은 0단계 1이다. `git rev-parse --is-inside-work-tree` 와 `git rev-parse --show-prefix` 를 돌린다. 인자에 `--run` 이 있으면 "이어 하기" 절부터 한다.
-2. 0단계 4에서 `chain-ledger.mjs init` 으로 실행 폴더를 만든다(`--auto` 를 받았으면 여기에도 `--auto` 를 붙인다). 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다. 이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글(마지막 글이 아닌 중간 메시지)에 적고 그대로 진행한다. 멈출 까닭도, 건너뛴 단계도, 보고할 결함도 아니다. 목록은 순서를 지키려는 것이고, 증거는 줄에 적힌 파일과 명령 출력이다.
-3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `next` 다. 그러니 기록 출력을 `/dev/null` 로 버리거나 자르지 않는다.
+1. `init` 이 종료 2 로 거부하면 그 까닭을 알리고 멈춘다. 직접 구현으로 바꾸지 않는다.
+2. `init` 출력의 `todo` 열 줄을 할 일 목록(Claude Code `TaskCreate`, 없으면 `TodoWrite`. Codex `update_plan`)에 한 줄씩 그대로 올린다. 줄마다 부를 스킬과 남길 증거가 적혀 있다. 이 도구가 하나도 없는 세션이면 같은 열 줄을 진행 글(마지막 글이 아닌 중간 메시지)에 적고 그대로 진행한다. 멈출 까닭도, 건너뛴 단계도, 보고할 결함도 아니다. 목록은 순서를 지키려는 것이고, 증거는 줄에 적힌 파일과 명령 출력이다.
+3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `now` 다(`next` 는 그 단계에 아직 없는 것). 그러니 기록 출력을 `/dev/null` 로 버리거나 자르지 않는다.
    - 안쪽 스킬을 부를 때마다 인자 맨 끝에 그 단계 `started` 출력의 `handoff` 를 글자 그대로 붙인다. 안쪽 스킬의 긴 글 뒤에 연쇄로 돌아올 길이다. 그 스킬이 띄우는 검토자의 지시에는 넣지 않는다. `handoff` 가 보이지 않으면 `show` 가 다시 낸다.
-4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다.
+4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다. 기록 스크립트는 `init` 뒤에 바뀐 제품 파일을 작업 트리에서 찾아 `now` 로 알리고, 그대로면 `build` 의 `started` 를 거부한다. 이 세션이 고친 것만 되돌린다. 사용자나 승인받은 설치가 바꾼 것은 되돌리지 않고, `now` 가 적은 `checklist` 꼴로 까닭을 기록한다.
 5. `skipped` 로 받아 준 단계를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
 
 ## 하는 일
@@ -52,7 +62,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 
 - 단계는 순서대로 한다. 앞 단계의 게이트를 넘어야 다음 단계로 간다. 두 단계의 루프를 동시에 돌리지 않는다.
 - 다음 단계의 산출물(계획, 목업, 코드, 실제 출력과 그 생성 스크립트)은 앞 단계의 `done`(또는 `skipped`)과 그 단계의 `started` 를 기록한 뒤에 쓴다. 앞 단계의 산출물 쓰기나 끝 기록과 한 명령에 묶지 않는다(예: `02-spec.md` 를 쓰는 명령에서 계획 파일을 함께 쓰지 않는다).
-- **안쪽 스킬의 끝은 연쇄의 끝이 아니다.** deep-research, lfm, ultra-interview, ralplan, ralph, ralph-qa 가 보고를 답으로 내라거나 거기서 멈추라고 해도 그 글로 턴을 끝내지 않는다. 같은 턴에서 `show` 의 `next` 를 보고, 결과를 그 단계의 파일로 쓰고, 끝을 기록하고, 다음 단계를 시작한다. 턴은 사용자의 답을 기다릴 때, `stopped` 를 기록했을 때, 9단계를 마쳤을 때만 끝낸다.
+- **안쪽 스킬의 끝은 연쇄의 끝이 아니다.** deep-research, lfm, ultra-interview, ralplan, ralph, ralph-qa 가 보고를 답으로 내라거나 거기서 멈추라고 해도 그 글로 턴을 끝내지 않는다. 같은 턴에서 `show` 의 `now` 를 보고, 결과를 그 단계의 파일로 쓰고, 끝을 기록하고, 다음 단계를 시작한다. 턴은 사용자의 답을 기다릴 때, `stopped` 를 기록했을 때, 9단계를 마쳤을 때만 끝낸다.
 - 자기 채점하지 않는다. 계획과 결과는 독립 검토자가 판정하고, 시각 판정도 만든 맥락이 아닌 에이전트가 한다.
 - 돌려 보지 않은 것은 통과로 적지 않는다. 미검증으로 적는다.
 - OS 시험은 등록된 테스트박스에서만 한다. 박스가 없거나 접속되지 않으면 그 OS 는 미검증이다. GitHub 러너나 CI 를 돌리려는 push 로 대신하지 않는다.
@@ -165,15 +175,11 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime claude --agents N --exclude
 ```
 
-주지 않았을 때(`--agents` 를 넘기지 않음):
+주지 않았으면 "시작" 절의 명령 그대로다(`--agents` 를 넘기지 않음).
 
-```bash
-node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime claude --exclude
-```
-
-- Codex 는 `--base .omx/ultra-chain --runtime codex` 다.
 - `N` 은 사용자가 준 값 그대로다. 주지 않았으면 3 을 직접 넘기지 않는다. 스크립트가 `agents: 3`, `agentsSource: "default"` 를 쓴다(3 을 넘기면 `agentsSource` 가 `flag` 로 남는다). init 뒤 `run.json` 의 `agents` 가 이후 모든 단계의 `<agents>` 다.
 - `--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다. `run.json` 의 `auto` 로 남고, 그래야 `handoff` 가 묻지 말고 멈춤을 기록하라고 적는다. 이 칸이 없는 옛 실행은 `--auto` 가 아닌 것으로 본다.
+- `--skip` 을 받았으면 두 명령 모두 같은 값을 붙인다. `run.json` 의 `skip` 으로 남고, 그 단계의 `now` 가 `skipped` 기록이 된다.
 - 출력 JSON 의 `dir` 가 `<run>` 이다. `mock/expected`, `actual`, `visual`, `qa`, `boxes` 폴더가 함께 생긴다.
 - `ignored` 가 false 면 `--exclude` 가 기준 폴더(`/.omc/ultra-chain/`)를 저장소의 로컬 제외 파일(`.git/info/exclude`)에 넣는다. 추적되는 파일은 바꾸지 않는다. `excludeError` 가 있으면 넣지 못한 것이니 사용자에게 알린다.
 - `<run>/task.md` 를 파일 도구로 쓴다. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명이다. 쓴 뒤 `node "<scan>" "<run>/task.md"` 로 비밀처럼 보이는 문자열을 찾는다. 걸린 값은 `[REDACTED]` 로 가리고 0건이 될 때까지 다시 검사한다. `02-spec.md` 의 사용자 답변 원문도 같다.
@@ -212,13 +218,13 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 
 ## 0. 사전 점검
 
-1. 세션 위치: `git rev-parse --is-inside-work-tree` 가 `true` 이고 `git rev-parse --show-prefix` 가 빈 줄이어야 한다(세션 폴더가 저장소 루트). 아니면 멈추고, 대상 저장소 폴더에서 새 세션을 열어 달라고 요청한다. OMC 와 OMX 의 상태 폴더, `omc ralph verify` 가 세션 폴더를 기준으로 돈다.
+1. 세션 위치와 실행 폴더: "시작" 절의 `init` 이 세션 폴더가 저장소 루트인지 보고, 맞으면 실행 폴더를 만들고 `preflight` 시작을 기록한다. 루트가 아니면 종료 2 다. 그때는 멈추고, 대상 저장소 폴더에서 새 세션을 열어 달라고 요청한다. OMC 와 OMX 의 상태 폴더, `omc ralph verify` 가 세션 폴더를 기준으로 돈다.
 2. 켜진 모드: OMC 키워드 훅이 요청 속 단어(ralplan 등)로 모드를 먼저 켰을 수 있다. 런타임 대응 표의 방법으로 확인하고, 켜져 있으면 끈 뒤 이 연쇄의 순서대로 진행한다.
 3. 작업 트리: `git status --short --branch`. `.omc/`, `.omx/` 아래의 추적하지 않는 파일은 변경으로 세지 않는다.
    - `.omc/` 나 `.omx/` 가 git 에 무시되지 않으면 사용자에게 알린다. 나중에 커밋할 때 상태 파일이 섞일 수 있다. 로컬 제외 파일에 넣을지는 사용자가 정한다.
    - 커밋하지 않은 변경이 있으면 진행할지 묻는다(`--auto` 는 멈춤). 진행하면 지금 트리를 기준선으로 쓴다. 저장소 루트에서 `node "<boxes>" snapshot` 을 돌려 나온 JSON 의 `sha` 를 `<base>` 로 기록한다. 지금 트리의 추적하는 파일로 만든 커밋이고, `git add -N` 으로 올린 새 파일도 들어간다(작업 트리, index, stash 목록은 바뀌지 않는다). 깨끗한 트리이거나 기존 변경이 추적하지 않는 새 파일뿐이면 `sha` 는 `HEAD` 의 커밋이다. `git stash create` 는 쓰지 않는다. `git add -N` 파일이 바뀐 트리에서 실패한다. 이렇게 해야 검토 diff 에 사용자의 기존 변경이 실리지 않는다.
-   - 기본 브랜치면 작업 브랜치를 만들지 묻는다(`--auto` 는 그대로 진행).
-4. `<boxes>`, `<scan>`, `<rq>/gate-evidence.mjs` 가 있는지 본다. banker 스킬은 함께 설치되므로 없으면 banker 설치가 깨진 것이니 멈추고 알린다. 이어서 실행 폴더를 만들고(`init`) `task.md` 를 쓴 뒤 바로 `preflight` 시작을 기록한다. 이어서 실행 폴더 경로, 해석한 플래그, 지금 단계를 이어 하기 메모(런타임 대응 표)에 덧붙인다. 사용자의 다른 메모는 고치지 않는다. 브랜치를 정한 뒤라 `run.json` 의 브랜치가 맞다. 아래 점검이 사전 점검의 걸린 시간에 들어가고, 점검 중에 멈춰도 기록이 남는다.
+   - 기본 브랜치면 작업 브랜치를 만들지 묻는다(`--auto` 는 그대로 진행). 만든 브랜치는 `preflight` 끝을 기록할 때 `run.json` 에 들어간다.
+4. `<boxes>`, `<scan>`, `<rq>/gate-evidence.mjs` 가 있는지 본다. banker 스킬은 함께 설치되므로 없으면 banker 설치가 깨진 것이니 멈추고 알린다. `task.md` 를 쓴다. 이어서 실행 폴더 경로, 해석한 플래그, 지금 단계를 이어 하기 메모(런타임 대응 표)에 덧붙인다. 사용자의 다른 메모는 고치지 않는다.
    - 9에서 `preflight` 끝을 기록하기 전에는 1, 2단계의 조사(웹 검색, 웹 문서 받기, `deep-research`, `lfm`)를 시작하지 않는다. 시작 기록과 한 명령에 묶지도 않는다.
 5. 의존성
    - Claude Code: `omc ralph verify --help 2>&1 | grep -q 'Usage: omc ralph verify' && echo "omc ok"`. 판정은 출력 문구로 한다. 실패하면 멈추고 알린다. `setup-omc` 로 맞출지 묻고, 승인할 때만 그 스킬을 따른다. 묻지 않고 설치나 갱신(`omc update`, `npm install -g`)을 하지 않는다(`--auto` 는 멈춤).
@@ -232,9 +238,9 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
    - 접속된 박스가 0대면 6단계의 박스 시험을 하지 않는다. `--box` 없이 돌리면 등록된 모든 박스로 가기 때문이다. 이 머신 밖의 대상 OS 는 모두 미검증으로 예약한다.
 7. 브라우저: `node "<S>/references/capture.mjs" --check`. 종료 코드 0 이면 있다. 3 이면 stderr 의 문구로 원인(패키지 없음, playwright 가 요구하는 것보다 낮은 Node, Chromium 실행 실패)을 나눠 사용자에게 알린다. 묻지는 않는다. 설치는 사용자가 고른다: `npm i -g playwright && npx playwright install chromium`(1.64 는 Node 20 이상). Linux 는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치한다. 글꼴이 없으면 오류 없이 글자만 빠진 그림이 나온다. `setup-playwright` 만으로는 브라우저만 받고 Node 용 패키지가 전역에 없을 수 있다. 없으면 7단계는 기계 대조만 하고 시각 판정을 미검증으로 남긴다.
 8. 요청이 한 줄 수정처럼 작으면 그렇게 말하고 계속할지 묻는다(`--auto` 는 진행).
-9. `preflight` 끝을 기록한다. `summary` 에는 해석한 플래그 전부, 런타임, OMC 판(플러그인과 CLI) 또는 OMX 판, `<base>`, 박스별 접속 결과, Playwright 유무, 제외 파일 결과를 적는다. `preflight` 시작을 기록한 뒤(4 이후)에 멈추면 `stopped` 와 `reason` 을 기록한다.
+9. `preflight` 끝을 기록한다. `summary` 에는 해석한 플래그 전부, 런타임, OMC 판(플러그인과 CLI) 또는 OMX 판, `<base>`, 박스별 접속 결과, Playwright 유무, 제외 파일 결과를 적는다. `init` 뒤에 멈추면 `stopped` 와 `reason` 을 기록한다.
 
-4 전에 멈추면 기록할 곳이 없으니 대화로만 보고한다.
+`init` 이 거부해 멈추면 기록할 곳이 없으니 대화로만 보고한다.
 
 ## 1. 자료 조사
 
@@ -523,7 +529,7 @@ node "<S>/references/chain-final.mjs" "<run>"
 압축(compaction)이나 중단 뒤에는 다음 순서로 잇는다.
 
 1. 이 스킬을 다시 부른다: `--run=<실행 폴더> --from=<단계>`(Claude Code `Skill("banker:ultra-chain")`, Codex `$banker-ultra-chain`, 플러그인 설치면 `$banker:ultra-chain`). 지시와 `<S>` 를 되찾기 위해서다. 실행 폴더는 이어 하기 메모나 압축 요약에서 찾는다.
-2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), `next`(그 단계에 남은 일), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
+2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), `next`(그 단계에 남은 일), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 맨 끝의 `now` 가 지금 할 일이다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
 3. 끊길 때 돌던 작업(박스 시험, 검토 좌석, 서버)이 끝났는지 확인한다. 끝나지 않았으면 런타임 대응 표의 "하위 에이전트 기다리기" 와 "오래 도는 명령" 대로 끝날 때까지 기다리거나 멈춘다. 끊기기 전 실행의 늦은 판정은 쓰지 않는다.
 4. 돌던 ralph-qa 실행은 되살리지 않는다. 좌석과 끈끈한 반대는 한 실행 안에서만 유지되기 때문이다.
    - 끊긴 실행을 `note` 로 `INCONCLUSIVE`(압축으로 좌석 상실)로 기록한다. 이 기록의 `verdict.blockers` 에 앞 판정의 blocker 를 좌석 id 와 함께 그대로 옮겨 적는다. 그래야 다시 압축돼도 `show` 의 `lastVerdict` 에서 되찾는다.
@@ -580,5 +586,9 @@ STOPPED 뒤에는 한 줄 수정을 포함해 어떤 파일도 고치지 않는�
 - 실행 폴더가 git 에 무시되지 않으면 산출물이 커밋에 섞인다. `init` 결과의 `ignored`, `excluded`, `excludeError` 를 확인한다.
 - Windows PowerShell 5.1 의 `>` 는 UTF-16 으로 쓴다. 기록 스크립트는 그 파일도 읽지만, 다른 도구로 읽을 파일은 `Out-File -Encoding utf8` 로 쓴다.
 - 검토 diff 의 기준을 `HEAD` 로 두면, 기존 변경을 두고 진행한 실행에서 사용자의 무관한 변경이 검토(외부 좌석 포함)로 간다. 늘 `<base>` 를 쓴다.
+
+## 지금
+
+아직 실행 폴더가 없으면 다음 도구 호출은 "시작" 절의 `chain-ledger.mjs init` 한 줄이다. 있으면 마지막 기록 출력의 `now` 다.
 
 ARGUMENTS: [--agents=N] [--codex[=<model>]] [--gemini[=<model>]] [--opencode[=<provider/model>]] [--boxes=all|none|<이름,...>] [--skip=<단계,...>] [--run=<실행 폴더> --from=<단계>] [--auto] [--max=N] <작업 설명>

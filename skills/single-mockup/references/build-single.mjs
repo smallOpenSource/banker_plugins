@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { charsetOf, cssImports, cssMask, decodeText, isObject, isSingleHtml, isToolReport, isUtf8Text, mapCssTokens, outputConflict, printResult,
-  readMockTable, relInside, reportFailure, writeJson } from './common.mjs';
+  readMockTable, relInside, reportFailure, unansweredIn, writeJson } from './common.mjs';
 import { removeFile } from './remove-tree.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -998,32 +998,15 @@ function guardOutputs(opts) {
     { flag: '--report', file: opts.report, isOwn: isToolReport }], inputs, opts.site);
   if (why) throw new BuildError(why, 2);
 }
-const QUESTIONS = ['A1', 'A2', 'A3', 'A4'];
-const UNASKED = /^(물을 수 없는 실행|묻지 말라는 요청): *\S/;
-// 장부에서 1묶음 답이 된 질문. 같은 질문은 마지막 줄만 봄. 묻지 않고 권장값으로 정한 줄(provisional)은 까닭이 위 둘일 때만 답으로 침
-function answeredIn(ledger) {
-  let text = '';
-  try { text = fs.readFileSync(ledger, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { /* 장부가 없으면 답도 없음 */ }
-  const got = {};
-  text.split(/\r?\n/).forEach((line) => {
-    let r = null;
-    try { r = JSON.parse(line); } catch (e) { return; }
-    const m = isObject(r) && /^A[1-4](?!\d)/.exec(r.item);
-    const why = String((r && r.evidence) || '').trim();
-    if (m) got[m[0]] = (r.status === 'done' && why !== '') || (r.status === 'provisional' && UNASKED.test(why));
-  });
-  return QUESTIONS.filter((q) => got[q]);
-}
 // 작업 폴더의 out 에 두는 본 빌드는 1묶음 답을 받은 뒤에만
 function requireAnswers(opts) {
   const dir = path.dirname(path.resolve(opts.out));
   if (path.basename(dir).toLowerCase() !== 'out') return;
   const ledger = path.join(path.dirname(dir), 'ledger.jsonl');
-  const got = answeredIn(ledger);
-  const missing = QUESTIONS.filter((q) => got.indexOf(q) < 0);
+  const missing = unansweredIn(ledger);
   if (!missing.length) return;
   throw new BuildError('1묶음 답이 장부에 없음: ' + missing.join(', ') + '\n' +
-    '  지금 할 일: 사용자에게 1묶음 질문을 내고(questions.md) 답을 기다림. 답 전에는 --out 을 작업 폴더의 tmp 로 준 시험 빌드만 함\n' +
+    '  지금 할 일: 사용자에게 1묶음 질문을 냄(questions.md). 질문 도구가 없으면 답변 글로 묻고 턴을 끝냄. 답 전에는 --out 을 작업 폴더의 tmp 로 준 시험 빌드만 함\n' +
     '  답을 받았으면 질문마다 한 줄씩 적음(ledger.md 2절): ' + ledger + '\n' +
     '  묻지 않은 질문을 답을 받은 것처럼 적지 않음', 1);
 }

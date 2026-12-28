@@ -3,7 +3,8 @@
 // run.json (when, where and from which commit the run started) and events.jsonl (one JSON line per stage
 // event). The time of every event is taken here, never written by the model. Pure Node, no dependencies.
 //
-//   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--exclude]
+//   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--skip <stage,...>] [--exclude]
+//                               (from the root of a repository; records the preflight's start too)
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
 //                               [--summary <text>] [--reason <text>]
 //   node chain-ledger.mjs boxes <run> --file <boxes.mjs report> [--stage <id>] [--round <n>]
@@ -14,7 +15,8 @@
 //
 // Exit codes: 0 done, 1 a file could not be read or written (a missing or broken --file included),
 // 2 a usage error or a rejected event (a stage started or ended before the one ahead of it is done, or ended without
-// what it must leave since it was last reopened; GATES below. The visual stage also does not end while a mock page
+// what it must leave since it was last reopened; GATES below. The build does not start while product files changed since
+// `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs).
 import { spawnSync } from "node:child_process";
@@ -23,6 +25,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realp
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { changedSinceStart, treeState } from "./chain-early.mjs";
 import { settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -360,10 +363,116 @@ export function handoffLine(dir, meta, id) {
   const ledger = `node "${slashed(fileURLToPath(import.meta.url))}"`;
   const run = `"${slashed(resolve(dir))}"`;
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
-  return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 next 를 이어서 한다.`,
+  return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 now 를 이어서 한다.`,
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
     ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
   ].join(" ");
+}
+
+// ── the one thing to do now ──────────────────────────────────────────────────
+
+// Three sessions of six read the rules, saw that the task was small and went on to edit the code: a list of stages is
+// easy to pass over. So every output ends with `now`: one action, with its command or skill call filled in.
+const ledgerCommand = (dir, id, status) => `\`node "${slashed(fileURLToPath(import.meta.url))}" event "${slashed(resolve(dir))}" --stage ${id} --status ${status}`;
+const doneCommand = ({ dir, id }) => `${ledgerCommand(dir, id, "done")} --file "${slashed(resolve(dir))}/.event.json"\``;
+
+// How the runtime calls a skill. Codex reads the SKILL.md of `$name`: `banker-<name>` from npm, `banker:<name>` as a plugin.
+const CODEX_PREFIX = basename(dirname(dirname(fileURLToPath(import.meta.url)))).startsWith("banker-") ? "$banker-" : "$banker:";
+const bankerCall = ({ codex }, name) => (codex ? `\`${CODEX_PREFIX}${name}\` 의 SKILL.md 를 읽고 따름.` : `\`Skill("banker:${name}")\` 을 부름.`);
+const withArgs = (c, call, args) => `${call} 인자: ${args} 맨 끝에 \`handoff\` 를 글자 그대로 붙임`;
+
+// A judge that has already spoken in this pass wants its points settled, not a first call.
+const lackOf = (c, names) => {
+  if (approved(c.mine, names)) return null;
+  const last = c.mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.verdict.result;
+  return { again: last ? ` 앞 판정이 ${last} 이니 지적을 고친 뒤 다시 판정받음. 한도를 다 썼으면 SKILL.md 의 그 절대로 멈춤.` : "" };
+};
+
+function preflightNow(c) {
+  const dirty = Object.keys(c.meta.tree?.files ?? {});
+  const some = `커밋하지 않은 변경 ${dirty.length}개(${dirty.slice(0, 5).join(", ")}${dirty.length > 5 ? " 등" : ""})`;
+  if (dirty.length && c.meta.auto) return `${some}가 있고 --auto 라 묻지 않고 멈춤. ${ledgerCommand(c.dir, c.id, "stopped")} --reason "커밋하지 않은 변경 ${dirty.length}개"\` 를 돌리고, ${finalCommand(c.dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
+  const ask = dirty.length ? `${some}를 두고 진행할지 사용자에게 물음. 진행하면 ` : "";
+  if (c.lacks("task.md")) return `${ask}파일 도구로 \`${slashed(resolve(c.dir))}/task.md\` 를 씀. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명`;
+  return `0단계의 남은 점검을 마치고, 결과를 .event.json 의 summary 에 적어 ${doneCommand(c)}`;
+}
+
+const NOW = {
+  preflight: preflightNow,
+  research: (c) => {
+    if (c.lacks("01-research.md")) return withArgs(c, bankerCall(c, "deep-research"), "공개 웹에 물을 좁힌 질문(저장소 코드와 내부 이름은 넣지 않음). 추가 질문 금지. 전문가 작업 방식은 lfm 이 맡음.");
+    return c.missing.length ? withArgs(c, bankerCall(c, "lfm"), `--no-questions --out ${slashed(resolve(c.dir))}/01-masters.md 분야: 요청의 분야.`) : doneCommand(c);
+  },
+  interview: (c) => (c.lacks("02-spec.md")
+    ? withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`) : doneCommand(c)),
+  plan: (c) => {
+    const agreed = lackOf(c, GATES.plan.approvals[0]);
+    if (agreed && c.codex) return `런타임 대응 절의 "Codex 의 계획 단계 고르기" 대로 \`$ralplan --deliberate\` 나 codex-plan.md 로 계획함.${agreed.again} 넘길 것은 3단계 1의 목록과 맨 끝의 \`handoff\``;
+    if (agreed) return withArgs(c, `3단계 1의 명령으로 검토 기준을 복사하고 \`Skill("oh-my-claudecode:ralplan")\` 을 부름.${agreed.again}`, "--deliberate 와 3단계 1의 목록.");
+    if (c.lacks("03-plan.md")) return "합의된 계획을 03-plan.md 로 복사(3단계 3)";
+    const judged = lackOf(c, GATES.plan.approvals[1]);
+    if (judged) return withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`);
+    return c.missing.length ? "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)" : doneCommand(c);
+  },
+  mock: (c) => (c.lacks("mock/index.html") ? "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀"
+    : c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`),
+  build: (c) => {
+    if (c.lacks("05-baseline.md")) return "코드를 바꾸기 전에 5단계 1대로 gate-evidence.mjs 의 기준선(--iter 0)을 돌리고 05-baseline.md 를 씀";
+    const own = lackOf(c, GATES.build.approvals[0]);
+    if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준).`);
+    const seats = lackOf(c, GATES.build.approvals[1]);
+    return seats ? `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again}` : doneCommand(c);
+  },
+  qa: (c) => {
+    const judged = lackOf(c, GATES.qa.approvals[0]);
+    return c.missing.length ? `6단계를 1부터 함(로컬 게이트, 박스).${judged?.again ?? ""} 판정은 ${withArgs(c, bankerCall(c, "ralph-qa"), `--lens=both --agents=${c.agents} 와 6단계의 목록.`)}` : doneCommand(c);
+  },
+  visual: (c) => (c.missing.length ? `7단계대로 기계 대조, 캡처, 판정자 ${c.agents}명` : doneCommand(c)),
+  trace: (c) => `\`node "${slashed(fileURLToPath(new URL("./chain-report.mjs", import.meta.url)))}" "${slashed(resolve(c.dir))}"\` 를 돌리고 ${doneCommand(c)}`,
+  share: (c) => `9단계대로 미리보기 서버를 띄우고 ${doneCommand(c)}`,
+};
+
+// The checklist entry that says why a product file changed before the build: the file's path stands in `why`.
+export const EARLY_ITEM = "구현 전 바뀐 파일";
+
+function earlyChanges(dir, events, extra = []) {
+  const { repo, tree } = readRun(dir);
+  if (!repo || !tree || events.some((e) => e.stage === "build" && e.status === "started")) return [];
+  const told = [...events, ...extra].flatMap((e) => e.checklist ?? []).filter((c) => c.item === EARLY_ITEM).map((c) => c.why ?? "");
+  return changedSinceStart(repo, tree).filter((c) => !told.some((why) => why.includes(c.path)));
+}
+
+const PUT_BACK = { clean: "시작할 때 커밋과 같던 파일(`git restore --source=<기준 커밋> -- <파일>`)", new: "새 파일(지움)", dirty: "시작할 때 이미 사용자의 변경이 있던 파일(이 세션이 고친 줄만 손으로 되돌림)" };
+function earlyLine(list, tree) {
+  const groups = Object.entries(PUT_BACK).map(([was, how]) => [how, list.filter((c) => c.was === was).map((c) => c.path)]).filter(([, paths]) => paths.length);
+  return `build 의 started 전에 제품 코드가 바뀜. ${groups.map(([how, paths]) => `${how}: ${paths.slice(0, 20).join(", ")}${paths.length > 20 ? ` 등 ${paths.length}개` : ""}`).join(". ").replaceAll("<기준 커밋>", tree.commit ?? "HEAD")}. `
+    + "이 세션이 고친 것이면 그것만 되돌림. 계획과 목업이 끝난 뒤 build 에서 다시 만듦. "
+    + `이 세션이 고치지 않은 것(사용자나 승인받은 설치가 바꾼 것)은 되돌리지 않고, 파일마다 checklist 에 {"item": "${EARLY_ITEM}", "why": "<파일 경로>: <누가 왜 바꿨는지>"} 를 note 로 기록함`;
+}
+
+// The baseline of the build is taken from the tree as it is, so code written before it would count as already there.
+function checkEarly(dir, event, meta) {
+  if (!meta?.gated || event.stage !== "build" || event.status !== "started") return;
+  const early = earlyChanges(dir, readEvents(dir).events, [event]);
+  if (early.length) throw new UsageError(earlyLine(early, meta.tree));
+}
+
+export function nowLine(dir) {
+  const meta = readRun(dir);
+  const { events } = readEvents(dir);
+  const { current, overall, stages } = summarize(events);
+  if (!current || overall !== "running") return nextStep(dir);
+  const early = earlyChanges(dir, events);
+  const where = `지금은 ${stageNo(current)}. `;
+  if (early.length) return `${where}먼저 할 일 하나: ${earlyLine(early, meta.tree)}. 그다음 \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
+  const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
+  const say = (what) => `${where}${rule}지금 할 일 하나: ${what}`;
+  if (stages.find((s) => s.id === current).status !== "started") {
+    return say(meta.skip?.includes(current) ? `${ledgerCommand(dir, current, "skipped")} --reason "--skip=${current}"\`` : `${ledgerCommand(dir, current, "started")}\``);
+  }
+  const missing = missingOf(dir, current, events);
+  return say(NOW[current]({ dir, id: current, meta, missing, codex: meta.runtime === "codex", agents: meta.agents ?? AGENTS_DEFAULT,
+    mine: events.slice(freshFrom(current, events)).filter((e) => e.stage === current), lacks: (file) => missing.includes(file) }));
 }
 
 // The first line of the final report. Anything but a finished chain starts with STOPPED and names the stages.
@@ -481,8 +590,17 @@ export function expectedChecklist(dir, events) {
 // Started from the home folder with git -C: Windows looks for a program in the working folder first, so a git.exe
 // inside the folder worked on never runs.
 export function git(cwd, args) {
-  const r = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: startDir(), encoding: "utf8" });
+  const r = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: startDir(), encoding: "utf8", maxBuffer: 1 << 26 });
   return r.status === 0 ? r.stdout.trim() : null;
+}
+
+// OMC, OMX and `omc ralph verify` keep their state by the session's folder, so a run begins only at a repository's root.
+function needRepoRoot(cwd) {
+  const r = spawnSync("git", ["-C", cwd, "rev-parse", "--is-inside-work-tree", "--show-prefix"], { cwd: startDir(), encoding: "utf8" });
+  const [inside, prefix] = (r.stdout ?? "").split(/\r?\n/);
+  if (r.status === 0 && inside === "true" && !prefix) return;
+  const why = r.status === 0 && prefix ? `저장소의 하위 폴더 ${prefix}` : (r.error?.message ?? r.stderr ?? "").trim().split(/\r?\n/)[0] || "작업 트리가 아님";
+  throw new UsageError(`세션 폴더가 저장소의 루트가 아니라 시작하지 않음(${why}). 코드를 고치지 말고 멈춰, 대상 저장소의 루트에서 새 세션을 열어 달라고 사용자에게 알리십시오`);
 }
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -532,20 +650,29 @@ function ignoreState(root, dir, baseDir, exclude) {
 // Folders the stages write into, made up front so a shell redirect into them never fails.
 export const RUN_FOLDERS = ["mock/expected", "actual", "visual", "qa", "boxes"];
 
-// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, auto, exclude, now, rand.
+function skipOf(value) {
+  const list = String(value ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  const bad = list.filter((x) => !CAN_SKIP.includes(x));
+  if (bad.length) throw new UsageError(`--skip 으로 건너뛸 수 있는 단계는 ${CAN_SKIP.join(", ")} 뿐입니다(받은 값 ${bad.join(", ")})`);
+  return list;
+}
+
+// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, auto, skip, exclude, now, rand.
 export function initRun(opts) {
   const o = { cwd: process.cwd(), runtime: null, exclude: false, now: new Date(), rand: randomBytes(2).toString("hex"), ...opts };
   if (!o.base) throw new UsageError("--base 가 필요합니다");
   if (/[\u0000-\u001F]/.test(o.base)) throw new UsageError("--base 에 제어 문자가 있습니다");
   if (o.runtime !== null && !["claude", "codex"].includes(o.runtime)) throw new UsageError("--runtime 은 claude, codex 중 하나입니다");
   const agents = agentsOf(o.agents);
+  const skip = skipOf(o.skip);
   const info = repoInfo(o.cwd);
+  const tree = info.repo ? treeState(info.repo, info.baseCommit) : null;
   const baseDir = resolve(o.cwd, o.base);
   const id = runId(o.now, o.rand);
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, auto: Boolean(o.auto), ...agents, ...info };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, auto: Boolean(o.auto), skip, ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -570,6 +697,7 @@ export function appendEvent(dir, raw, now = new Date()) {
   const event = { t: now.toISOString(), ...checkEvent(raw) };
   checkQuorum(event, meta);
   checkGate(dir, event, meta);
+  checkEarly(dir, event, meta);
   checkMockPages(dir, event);
   Object.assign(event, approvalFacts(dir, event));
   const file = join(dir, "events.jsonl");
@@ -794,7 +922,7 @@ export function gatesToTests(text, round, dir, gateDir) {
 
 // ── command line ─────────────────────────────────────────────────────────────
 
-const FLAGS = new Set(["--base", "--runtime", "--agents", "--stage", "--status", "--file", "--round", "--summary", "--reason", "--unverified", "--why"]);
+const FLAGS = new Set(["--base", "--runtime", "--agents", "--stage", "--status", "--file", "--round", "--summary", "--reason", "--unverified", "--why", "--skip"]);
 const SWITCHES = new Set(["--exclude", "--auto"]);
 
 export function parseArgs(argv) {
@@ -886,16 +1014,30 @@ export function orderLine(e) {
   return after ? `지금은 이 단계의 산출물만 쓴다. 다음 단계(${after.label})의 산출물은 이 단계의 끝과 다음 단계의 started 를 기록한 뒤 따로 낸 명령으로 쓴다` : null;
 }
 
+// A branch made during the preflight, after `init`, is the one the run works on.
+function keepBranch(dir) {
+  const meta = readRun(dir);
+  if (!meta.repo) return;
+  const { baseCommit, branch } = repoInfo(meta.repo);
+  if (branch && (branch !== meta.branch || baseCommit !== meta.baseCommit)) writeFileSync(join(dir, "run.json"), `${JSON.stringify({ ...meta, baseCommit, branch }, null, 1)}\n`);
+}
+
 const record = (dir, raw) => {
   const { event, notes } = settled(dir, raw);
   const e = appendEvent(dir, event);
+  if (e.stage === "preflight" && e.status === "done") keepBranch(dir);
   const order = orderLine(e);
   const handoff = e.status === "started" ? handoffLine(dir, readRun(dir), e.stage) : null;
-  return { ...e, progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}) };
+  return { ...e, progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}), now: nowLine(dir) };
 };
 
 const COMMANDS = {
-  init: (o) => initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, exclude: Boolean(o.exclude) }),
+  init: (o) => {
+    needRepoRoot(process.cwd());
+    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, exclude: Boolean(o.exclude) });
+    appendEvent(made.dir, { stage: "preflight", status: "started" });
+    return { ...made, now: nowLine(made.dir) };
+  },
   event: (o) => record(runDir(o), eventFrom(o)),
   boxes: (o) => {
     const dir = runDir(o);
@@ -935,7 +1077,7 @@ const COMMANDS = {
     const sum = summarize(events);
     const open = sum.overall === "running" && sum.stages.some((s) => s.id === sum.current && s.status === "started");
     const handoff = open ? handoffLine(dir, meta, sum.current) : null;
-    return { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad };
+    return { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
   },
 };
 

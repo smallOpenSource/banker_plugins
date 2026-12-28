@@ -138,7 +138,29 @@ test("weak tests: the first round takes them all; with a last answer only what h
   assert.ok(!text(next, criteria).includes("raw-1.md"));
   assert.equal(readFileSync(join(next.d, "raw-1.md"), "utf8"), was);
   assert.notEqual(readFileSync(join(next.d, "raw.md"), "utf8"), was);
-  // what always blocks, whatever the round and the place
-  assert.match(TEST_AGAIN, /문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
-  assert.match(TEST_AGAIN, /앞에 blocker 로 낸 것이 풀리지 않았거나/);
+  assert.match(TEST_AGAIN, /다음 셋만 blocker 다: 앞에 blocker 로 낸 것이 풀리지 않은 것, 앞 반복 뒤의 변경이 새로 만들었거나 더 약하게 한 것, 앞 답에 없던 수용 기준이 [^.]*더해졌는데 그 기준에 관한 것\./);
+});
+
+test("a seat whose last round kept no diff gets the first round's rule: it cannot tell what has changed", (t) => {
+  const w = world(t);
+  const first = w.prepare();
+  const ids = first.json.seats.map((s, i) => w.claude(`agent${i}x`, s.prompt, ["본 것\nVERDICT: ITERATE"]));
+  const v = w.run(["verdicts", "--iter", "1", ...first.json.seats.flatMap((s, i) => ["--answer", `${s.seat}=${ids[i]}`])]).json;
+  const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
+  const si = text(next, "backbone-si#3(critic)");
+  assert.ok(si.includes("앞 반복(1)에 이 좌석이 낸 답의 원문이다.") && si.includes(TEST_FIRST) && !si.includes(TEST_AGAIN) && !si.includes("raw-1.md"));
+});
+
+test("what blocks in every round, for every seat: a broken sentence of the request or the rules, data loss, a crash", (t) => {
+  assert.match(PREAMBLE, /\(1\) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것\.[^]*\(2\) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤/);
+  assert.match(PREAMBLE, /\(1\)과 \(2\)는 몇 번째 반복에서 처음 보아도 blocker 다\./);
+  assert.match(PREAMBLE, /두 문장이 부딪쳐 함께 지킬 수 없는 자리에서 한쪽을 지켰으면, \(2\)가 아닌 한 참고다\./, "a conflict excuses no data loss");
+  assert.match(PREAMBLE, /blocker 하나를 찾았다고 멈추지 않는다\. 기준마다 바뀐 줄을 끝까지 보고, 찾은 blocker 를 이번 답에 모두 낸다\./);
+  assert.match(TEST_AGAIN, /이 제한은 시험의 약점에만 쓴다\. [^.]*문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
+  const w = world(t);
+  const first = w.prepare();
+  first.json.seats.forEach((s, i) => w.claude(`agent${i}x`, s.prompt, ["본 것\nVERDICT: ITERATE"]));
+  const v = w.run(["verdicts", "--iter", "1", "--from", first.d]).json;
+  const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
+  for (const s of names(next.json.seats)) assert.ok(text(next, s).startsWith(PREAMBLE.replace("<id>", "b1b2c3d4")), s);
 });

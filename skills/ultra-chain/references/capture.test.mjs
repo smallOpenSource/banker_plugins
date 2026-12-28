@@ -18,7 +18,7 @@ const sink = () => ({ text: "", write(s) { this.text += s; } });
 
 // A fake playwright module. failOn: a URL substring whose goto throws. launchFails: chromium.launch throws (a string: with that message).
 function fakePlaywright({ failOn = null, launchFails = false } = {}) {
-  const seen = { viewports: [], gotos: [], closed: 0 };
+  const seen = { viewports: [], gotos: [], closed: 0, startedIn: null };
   const newPage = async ({ viewport }) => {
     seen.viewports.push(viewport);
     return {
@@ -29,6 +29,7 @@ function fakePlaywright({ failOn = null, launchFails = false } = {}) {
     };
   };
   const chromium = { launch: async () => {
+    seen.startedIn = process.cwd();
     if (launchFails) throw new Error(launchFails === true ? "Executable doesn't exist at /x/chrome\nhint" : launchFails);
     return { newPage, close: async () => { seen.closed++; } };
   } };
@@ -111,6 +112,16 @@ test("--check starts and closes the browser without capturing; exit 3 when it ca
   assert.equal(await main(["--check"], sink(), sink(), fakePlaywright({ launchFails: true }).load), 3);
   assert.equal(await main(["--check", "--out", "x"], sink(), sink(), fake.load), 2);
   assert.equal(await main(["--check", `m=${page}`], sink(), sink(), fake.load), 2);
+});
+
+test("the browser starts in the temp folder, so what it logs there never lands in the user's repository", async () => {
+  const here = process.cwd();
+  for (const launchFails of [false, true]) {
+    const fake = fakePlaywright({ launchFails });
+    await main(["--check"], sink(), sink(), fake.load);
+    assert.equal(realpathSync(fake.seen.startedIn), realpathSync(tmpdir()));
+    assert.equal(process.cwd(), here);
+  }
 });
 
 test("URLs are loopback-only unless --allow-remote; network paths, bad URLs and tiny viewports are refused", async () => {

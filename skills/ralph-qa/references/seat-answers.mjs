@@ -44,6 +44,10 @@ function parsed(line) {
 }
 export const rows = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map(parsed);
 
+// The verdict of an answer that gives the same one twice is that one: asked again for its line, a seat that had written
+// ITERATE at both ends once said APPROVE, and only that counted. Two different ones stay two.
+const saidIn = (text) => [...new Set(verdictLines(text))];
+
 export const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || VERDICT_LINE.test(l));
 
 // The seat's answer of this iteration among its finals ({ key, text }, oldest first): those after the last one another
@@ -52,7 +56,7 @@ export const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || VERD
 // alone (the seat was asked again for it) gets the final before it in front.
 function pick(finals, used) {
   const from = finals.reduce((n, f, i) => (used.has(f.key) ? i + 1 : n), 0);
-  const fresh = finals.slice(from).map((f) => ({ ...f, said: verdictLines(f.text) }));
+  const fresh = finals.slice(from).map((f) => ({ ...f, said: saidIn(f.text) }));
   if (!fresh.length) return { usedUp: true };
   const told = fresh.filter((f) => f.said.length === 1);
   const one = told.find((f) => f.said[0] !== "APPROVE") || told[0] || fresh[fresh.length - 1];
@@ -64,6 +68,18 @@ function pick(finals, used) {
 const since = (all, used, keyOf) => all.slice(all.reduce((n, r, i) => (used.has(keyOf(r)) ? i + 1 : n), 0));
 
 export const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+
+// What `find` gives for the last row of a record that has it, or null: the session's own record may be gone or too long.
+function lastIn(file, find) {
+  try {
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const got = lines[i] && find(parsed(lines[i]));
+      if (got) return got;
+    }
+  } catch { /* not known */ }
+  return null;
+}
 
 // The folder of every session's sub-agent records, or of the one session.
 function claudeFolders(env, only = null) {
@@ -89,6 +105,9 @@ function claudeTurns(all) {
   return [...turns.values()];
 }
 
+// The model the session that started this agent last answered with: the seats that ran on it are the quorum's.
+const claudeSession = (file) => lastIn(`${dirname(dirname(file))}.jsonl`, (r) => r.type === "assistant" && !r.isSidechain && r.message?.model !== "<synthetic>" && r.message?.model);
+
 function claudeAnswer(file, seat, used) {
   const all = rows(file);
   const list = claudeTurns(all);
@@ -99,7 +118,7 @@ function claudeAnswer(file, seat, used) {
   const meta = isFile(metaFile) ? parsed(readFileSync(metaFile, "utf8")) : {};
   const prompts = since(all, used, (r) => r.message?.id).filter((r) => r.type === "user" && r.message).map((r) => textOf(r.message.content)).filter((x) => x.trim());
   return { ...pick(finals, used), other: otherSeatIn(prompts.join("\n"), seat),
-    type: meta.agentType || null, model: last.model || null, strength: last.effort || null,
+    type: meta.agentType || null, model: last.model || null, sessionModel: claudeSession(file), strength: last.effort || null,
     inherited: meta.modelNotNamed === true, given: prompts.length ? asGiven(prompts[0], seat) : null };
 }
 
@@ -136,9 +155,15 @@ function codexFile(ref, env) {
 
 const callOf = (r) => [r.payload?.input, r.payload?.arguments].find((x) => typeof x === "string") || "";
 
+function codexSession(meta, env) {
+  const parent = meta.parent_thread_id || meta.source?.subagent?.thread_spawn?.parent_thread_id;
+  const file = parent && codexFile(parent, env);
+  return file ? lastIn(file, (r) => r.type === "turn_context" && r.payload?.model) : null;
+}
+
 // What the parent told a Codex seat is encrypted in the record, so `given` is not known there; the seat file it opened
 // stands in its tool calls.
-function codexAnswer(file, seat, used) {
+function codexAnswer(file, seat, used, env) {
   const all = rows(file);
   const at = (type) => all.reduce((n, r, i) => (r.payload?.type === type ? i : n), -1);
   const done = all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message);
@@ -148,7 +173,7 @@ function codexAnswer(file, seat, used) {
   const role = meta.agent_role || meta.source?.subagent?.thread_spawn?.agent_role || null;
   const opened = since(all, used, (r) => (r.payload?.type === "task_complete" ? r.payload.turn_id : undefined)).map(callOf).filter(Boolean);
   return { ...pick(done.map((r, i) => ({ key: r.payload.turn_id || `${basename(file)}#${i}`, text: r.payload.last_agent_message })), used),
-    other: otherSeatIn(opened.join("\n"), seat), type: role || "역할 없음(spawn_agent)", model: turn.model || null, strength: turn.effort || null, inherited: !role, given: null };
+    other: otherSeatIn(opened.join("\n"), seat), type: role || "역할 없음(spawn_agent)", model: turn.model || null, sessionModel: codexSession(meta, env), strength: turn.effort || null, inherited: !role, given: null };
 }
 
 // The seat file a sub-agent was given in each payload folder: { "ralph-qa.<x>": { name, at } }, the first one its texts
@@ -163,12 +188,16 @@ function filesGiven(texts, mtime) {
   return given;
 }
 
+// Every payload folder those texts name, by a seat's file or by any other: a seat given the whole text of its file is
+// told of raw.md there and of no seat file.
+const runsIn = (texts) => new Set(texts.flatMap(({ text }) => text.match(/ralph-qa\.[A-Za-z0-9]+/g) || []));
+
 function claudeAgents(env, { run, since: from = 0 }) {
   if (!run && !env.CLAUDE_CODE_SESSION_ID) return [];
   const files = claudeFolders(env, run ? null : env.CLAUDE_CODE_SESSION_ID).flatMap((dir) => listDir(dir).filter((n) => /^agent-.+\.jsonl$/.test(n)).map((n) => join(dir, n)));
   return files.map((file) => ({ file, mtime: statSync(file).mtimeMs })).filter((f) => f.mtime >= from).map(({ file, mtime }) => {
     const told = rows(file).filter((r) => r.type === "user" && r.message).map((r) => ({ text: textOf(r.message.content), at: Date.parse(r.timestamp) })).filter((x) => x.text.trim());
-    return { file, ref: basename(file, ".jsonl").slice("agent-".length), told: told.map((x) => x.text), given: filesGiven(told, mtime) };
+    return { file, ref: basename(file, ".jsonl").slice("agent-".length), told: told.map((x) => x.text), given: filesGiven(told, mtime), runs: runsIn(told) };
   }).filter((a) => !run || basename(dirname(dirname(a.file))) === env.CLAUDE_CODE_SESSION_ID || a.told.some((x) => x.includes(run)));
 }
 
@@ -176,7 +205,7 @@ function codexAgents(env) {
   if (!env.CODEX_THREAD_ID) return [];
   return codexFiles(env).filter((file) => codexChild(file, env)).map((file) => {
     const opened = rows(file).map((r) => ({ text: callOf(r), at: Date.parse(r.timestamp) }));
-    return { ref: basename(file, ".jsonl").slice(-36), told: [codexChild(file, env)], given: filesGiven(opened, statSync(file).mtimeMs) };
+    return { ref: basename(file, ".jsonl").slice(-36), told: [codexChild(file, env)], given: filesGiven(opened, statSync(file).mtimeMs), runs: runsIn(opened) };
   });
 }
 
@@ -185,18 +214,49 @@ function codexAgents(env) {
 // new id. `since`: the records written to after that time (ms).
 export const agentsOf = (env, scope = {}) => [...claudeAgents(env, scope), ...codexAgents(env)];
 
+// Whether these agents show that the session keeps records of its own. With the ids of both runtimes in the environment
+// (one of them started the other) the agents may be the outer session's: then only one told of the payload folder `run`
+// does.
+export const keepsRecords = (agents, run, env) => (env.CLAUDE_CODE_SESSION_ID && env.CODEX_THREAD_ID ? agents.some((a) => a.runs.has(run)) : agents.length > 0);
+
+const toolInputs = (r) => (r.type === "assistant" && Array.isArray(r.message?.content) ? r.message.content.filter((c) => c.type === "tool_use").map((c) => JSON.stringify(c.input)) : []);
+
+function claudeFinals(all) {
+  const list = claudeTurns(all);
+  const talk = all.filter((r) => r.message && (r.type === "assistant" || r.type === "user"));
+  const told = all.filter((r) => r.type === "user" && r.message).map((r) => textOf(r.message.content)).filter((x) => x.trim());
+  return { told, spoken: true, finals: list.filter((t) => !t.tool && t.text.trim()).map(({ key, text }) => ({ key, text })), calls: all.flatMap(toolInputs),
+    unfinished: !list.length || list[list.length - 1].tool || talk[talk.length - 1].type === "user" };
+}
+
+function codexFinals(all) {
+  const at = (type) => all.reduce((n, r, i) => (r.payload?.type === type ? i : n), -1);
+  return { told: [], spoken: false, finals: all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message).map((r) => ({ key: r.payload.turn_id, text: r.payload.last_agent_message })),
+    calls: all.map(callOf).filter(Boolean), unfinished: at("task_complete") < 0 || at("task_started") > at("task_complete") };
+}
+
+// Every final answer the record of `ref` holds, oldest first, for a caller that ties an answer to its round by the
+// answer's own words (single-mockup's handoff.mjs): { told (what the agent was told), spoken (false for Codex, whose
+// record keeps that encrypted), finals: [{ key, text }], calls (the inputs of its tool calls, as JSON text), unfinished,
+// at (when the record was last written, ms) }, or null when no record has that name.
+export function finalsOf(ref, env) {
+  const claude = claudeFile(ref, env);
+  const file = claude || codexFile(ref, env);
+  return file && { ...(claude ? claudeFinals : codexFinals)(rows(file)), at: statSync(file).mtimeMs };
+}
+
 // Whether `ref` names no record: a saved file, or nothing.
 export const unrecorded = (ref, env) => !ref || !(claudeFile(ref, env) || codexFile(ref, env));
 
-// The answer `ref` names: { text, verdicts, key, seen, passed, other, type, model, strength, inherited, given },
+// The answer `ref` names: { text, verdicts, key, seen, passed, other, type, model, sessionModel, strength, inherited, given },
 // { unfinished: true } while the seat still works, or null when nothing has that name. `used` holds the keys of the
 // answers other iterations and seats have; `other` names another seat's file this one was given.
 export function findAnswer(ref, seat, env, used = new Set()) {
   const claude = claudeFile(ref, env);
   if (claude) return claudeAnswer(claude, seat, used);
   const codex = codexFile(ref, env);
-  if (codex) return codexAnswer(codex, seat, used);
+  if (codex) return codexAnswer(codex, seat, used, env);
   if (!isFile(resolve(ref))) return null;
   const text = readFileSync(resolve(ref), "utf8").replace(/^\ufeff/, "");
-  return { text, verdicts: verdictLines(text), key: null, type: null, model: null, strength: null, inherited: false, given: null, saved: resolve(ref) };
+  return { text, verdicts: saidIn(text), key: null, type: null, model: null, sessionModel: null, strength: null, inherited: false, given: null, saved: resolve(ref) };
 }
