@@ -8,7 +8,7 @@
  * Kept in <plans>/test-floor/counts.json: { command, before, now }, each { at, counts } or { at, why }.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RULES, baseOf, changedAt, lastChange } from "./ralph-signoff.mjs";
 
@@ -28,9 +28,9 @@ const SUMMARIES = [
 ];
 
 // { counts } or { why } of one output text. Several summaries (workspaces, cargo) are several counts.
-export function testCounts(text) {
+export function testCounts(text, summaries = SUMMARIES) {
   const plain = String(text).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-  const counts = SUMMARIES.flatMap(([re, total]) => [...plain.matchAll(re)].map(total));
+  const counts = summaries.flatMap(([re, total]) => [...plain.matchAll(re)].map(total));
   if (!counts.length) return { why: "출력에서 시험 수를 적은 요약을 찾지 못함" };
   return counts.includes(null) ? { why: "읽지 못한 시험 파일이 있어 요약에 전체 수가 없음" } : { counts };
 }
@@ -53,9 +53,30 @@ function kept(plans) {
 }
 const keep = (plans, record) => writeFileSync(join(ownFolder(plans), "counts.json"), `${JSON.stringify(record, null, 2)}\n`);
 
-function count(repo, command) {
-  const r = spawnSync(command, { cwd: repo, shell: true, encoding: "utf8", windowsHide: true, timeout: LIMIT, maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
-  return { ...(r.error ? { why: `시험 명령을 끝까지 돌리지 못함(${r.error.code || r.error.message})` } : testCounts(`${r.stdout}\n${r.stderr}`)), at: Date.now() };
+// Whether what a node program writes to a pipe of Node's is lost without an error, as in the Codex Linux sandbox (spawn-piped.mjs).
+function pipesLose() {
+  const r = process.platform === "linux" ? spawnSync("/bin/sh", ["-c", ":"], { stdio: ["pipe", "ignore", "ignore"] }) : {};
+  return r.status === 0 && r.error?.code === "EPERM";
+}
+/** testCounts, but not the number node:test gives there: `node --test` hears nothing from its files and takes each for one test. */
+export function countsThere(text, lose = pipesLose) {
+  const read = testCounts(text), fromNode = read.counts && testCounts(text, SUMMARIES.slice(0, 1)).counts;
+  return fromNode && lose() ? { why: "이 샌드박스에서는 node --test 가 시험 수가 아니라 파일 수를 냄. 샌드박스 밖에서 실행하는 승인을 받아 같은 명령을 다시 돌리면 셈" } : read;
+}
+
+// The output goes to files, for the pipes of that sandbox. One file each, so that a line of the one never starts in the middle of the other's.
+function count(repo, plans, command) {
+  const files = ["out.md", "err.md"].map((f) => join(ownFolder(plans), f)), fds = files.map((f) => openSync(f, "w", 0o600));
+  try {
+    const r = spawnSync(command, { cwd: repo, shell: true, windowsHide: true, timeout: LIMIT, stdio: ["ignore", ...fds] });
+    if (r.error) throw r.error;
+    return { ...countsThere(files.map((f) => readFileSync(f, "utf8")).join("\n")), at: Date.now() };
+  } catch (e) {
+    return { why: `시험 명령을 끝까지 돌리지 못함(${e.code || e.message})`, at: Date.now() };
+  } finally {
+    fds.forEach((fd) => closeSync(fd));
+    files.forEach((f) => { try { unlinkSync(f); } catch { /* held by what the command left running: written over next time */ } });
+  }
 }
 
 // Why the tree is not known to be the one before the run, or "".
@@ -70,7 +91,7 @@ export function countBefore(repo, plans, command) {
   const since = startOf(plans), old = kept(plans);
   if (!since) return [`검토 기준(${RULES})을 먼저 씀. 그 뒤, 코드를 고치기 전에 셈`, 2];
   if (old?.before.counts) return [`고치기 전 시험 수는 이미 셈: ${countText(old.before)}(${old.command})`, 0];
-  const why = notBefore(repo, since), before = why ? { why, at: Date.now() } : count(repo, command);
+  const why = notBefore(repo, since), before = why ? { why, at: Date.now() } : count(repo, plans, command);
   keep(plans, { command, before });
   return [`고치기 전 시험 수: ${countText(before)}(${command}). 지금 수는 검토자를 부르기 전에 돌리는 test-floor.mjs 가 같은 명령으로 셈`, 0];
 }
@@ -79,7 +100,7 @@ export function countBefore(repo, plans, command) {
 export function countNow(repo, plans) {
   const r = kept(plans);
   if (!r) return "";
-  const now = count(repo, r.command);
+  const now = count(repo, plans, r.command);
   keep(plans, { ...r, now });
   return `지금 시험 수: ${countText(now)}(${r.command})`;
 }

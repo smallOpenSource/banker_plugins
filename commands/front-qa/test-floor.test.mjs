@@ -2,12 +2,12 @@
 // Run: node --test commands/front-qa/test-floor.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { testCounts } from "./test-counts.mjs";
+import { countsThere, testCounts } from "./test-counts.mjs";
 import { floorOf } from "./test-floor.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./test-floor.mjs", import.meta.url));
@@ -76,7 +76,8 @@ test("잘못 부르면 아무것도 돌리지 않음", () => {
 
 test("시험 수는 고치기 전과 고친 뒤에 같은 명령의 출력에서 읽음", async () => {
   const p = project(null), git = (...args) => assert.equal(spawnSync("git", ["-C", p.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-02T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z" } }).status, 0);
-  put(join(p.repo, "count.mjs"), 'import { readFileSync } from "node:fs";\nconst n = readFileSync("tests.txt", "utf8").trim().split("\\n").length;\nconsole.log(`# tests ${n}\\n# pass ${n}`);\n');
+  // a pipe of Node's loses this in the Codex Linux sandbox, so it says its count to files only; the line stdout leaves open is not joined to it
+  put(join(p.repo, "count.mjs"), 'import { fstatSync, readFileSync } from "node:fs";\nconst n = readFileSync("tests.txt", "utf8").trim().split("\\n").length;\nprocess.stdout.write("도는 중");\nif (fstatSync(1).isFile() && fstatSync(2).isFile()) console.error(`# tests ${n}\\n# pass ${n}`);\n');
   const file = join(p.plans, "test-floor/counts.json"), before = (cmd = "node count.mjs") => p.run(p.plans, "--before", cmd), kept = () => JSON.parse(readFileSync(file, "utf8"));
   git("init", "-q");
   git("add", ".");
@@ -93,6 +94,7 @@ test("시험 수는 고치기 전과 고친 뒤에 같은 명령의 출력에서
   assert.match(before().out, /이미 셈: 5개/);
   assert.match(p.run().out, /TEST_FLOOR=<수> 줄이 없음[^\n]*\n지금 시험 수: 7개\(node count\.mjs\)/, "게이트가 없어도 셈");
   assert.deepEqual([kept().before.counts, kept().now.counts], [[5], [7]]);
+  assert.deepEqual(readdirSync(dirname(file)).sort(), [".gitignore", "counts.json"], "시험 출력은 남지 않음");
   rmSync(file);
   assert.match(before().out, /고치기 전 시험 수: 읽지 못함\(코드를 고친 뒤에 처음 셈: tests\.txt\)/, "작업 도중의 수를 고치기 전의 수로 적지 않음");
   assert.match(p.run().out, /지금 시험 수: 7개/);
@@ -112,4 +114,9 @@ test("시험 실행기마다 그 요약의 전체 수만 읽음", () => {
   ]) assert.deepEqual(testCounts(text), { counts }, text);
   for (const text of ["", "....", "tests 12", "ℹ tests 12", "we ran tests 5 times\nall pass 5", "ok  \texample.com/x\t0.01s", "  5 passing (3ms)"]) assert.match(testCounts(text).why, /요약을 찾지 못함/, text);
   assert.match(testCounts("==== 3 passed, 1 error in 0.10s ====").why, /전체 수가 없음/);
+  // Codex 의 Linux 샌드박스: node --test 가 시험 5개를 파일 수 2 로 냄(실측). 제 프로세스에서 세는 실행기의 수는 맞음
+  const node = "ℹ tests 2\nℹ suites 0\nℹ pass 2", jest = "Tests:       4 passed, 4 total\n";
+  assert.match(countsThere(node, () => true).why, /파일 수를 냄[^\n]*승인/);
+  assert.match(countsThere(`${jest}${node}`, () => true).why, /파일 수를 냄/);
+  assert.deepEqual([countsThere(node, () => false), countsThere(jest, () => true)], [{ counts: [2] }, { counts: [4] }]);
 });
