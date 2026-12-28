@@ -189,6 +189,28 @@ test("a card that moved or has another width, and a shadow, are not told as a bo
   assert.doesNotMatch(shapes(t, shadow, card(0, { r: 0 })).join("\n"), /테두리/);
 });
 
+// Letters as Windows smooths them: each channel is measured a third of a pixel apart from the next, so strokes between
+// pixels get a color of their own. The first stroke has a pixel that is covered whole, unless `whole` is false.
+const clear = (ink, { whole = true, dx = 0, second = ink } = {}) => (x, y) => {
+  const at = x - 30 - dx;
+  if (y < 40 || y >= 54 || at < 0 || at >= 96) return 0xf3ead8;
+  const n = Math.floor(at / 8);
+  const [from, thick] = !n && whole ? [0.6, 1.8] : [[0.7, 0.1, 0.35, 0.9, 0.5, 0.2][n % 6], 1.35];
+  const part = (i) => Math.max(Math.min((at % 8) + 1 + (i - 1) / 3, from + thick) - Math.max((at % 8) + (i - 1) / 3, from), 0);
+  return [16, 8, 0].reduce((c, s, i) => c | (Math.round((((n < 6 ? ink : second) >> s) & 255) * part(i) + ((0xf3ead8 >> s) & 255) * (1 - part(i))) << s), 0);
+};
+
+test("letters smoothed for each channel apart: a fringe color is not told as their color, another color still is", (t) => {
+  const plain = (ink) => (x, y) => (y >= 40 && y < 54 && x >= 30 && x < 126 && (x - 30) % 8 < 2 ? ink : 0xf3ead8);
+  const told = (a, b) => { const lines = shapes(t, a, b); assert.equal(lines.length, 1); return lines[0]; };
+  assert.match(told(plain(0x3a2c1e), clear(0x3a2c1e)), /글자색 같음\(#3a2c1e\)/);
+  assert.match(told(clear(0x3a2c1e), clear(0x3a2c1e, { dx: 1 })), /글자색 같음\(#3a2c1e\)/, "both sides on Windows");
+  assert.match(told(plain(0x3a2c1e), clear(0x2050c0)), /글자색이 다름: 목표 #3a2c1e, 결과 #2050c0/);
+  assert.match(told(plain(0x3a2c1e), clear(0x4a3a2a)), /글자색이 다름: 목표 #3a2c1e, 결과 #4a3a2a/);
+  assert.match(told(plain(0x3a2c1e), clear(0x2050c0, { whole: 0 })), /글자색은 화소마다 색이 갈려[^.]* 가르지 못함\./, "no pixel of their own color");
+  assert.doesNotMatch(told(plain(0x3a2c1e), clear(0x2050c0, { second: 0xc02020 })), /글자색이 (?:조금 )?다름/, "two colors in a fringe");
+});
+
 test("letters: one factor when both sides agree, the move alone when they do not, none for a dot, a label and a tag together", () => {
   const at = (x0, y0, w, h) => ({ x0, y0, x1: x0 + w - 1, y1: y0 + h - 1 });
   assert.match(lineText(at(622, 97, 24, 13), at(627, 104, 20, 11)), /^글자 크기에 곱할 값 1\.19\([^)]*\)[^\n]*왼쪽 끝 -5px, 오른쪽 끝 -1px, 세로 가운데 -6px$/);
