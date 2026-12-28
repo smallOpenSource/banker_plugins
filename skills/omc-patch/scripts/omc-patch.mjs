@@ -856,7 +856,7 @@ function looksHandPatched(src) {
 const unpatched = (src) => !src.includes("__omcRaceImport") && !looksHandPatched(src);
 
 function patchHooks(root) {
-  const r = { done: 0, skip: 0, fail: 0, need: 0, misplaced: 0, unread: 0, foreign: [], orphan: [], failed: [] };
+  const r = { done: 0, applied: 0, skip: 0, fail: 0, need: 0, misplaced: 0, unread: 0, foreign: [], orphan: [], failed: [] };
   // revert 는 scripts/ 전체를 훑는다. hooks.json 기반 목록은 두 번 새는데, 실측으로
   // 4.15.7 이 둘 다 겪었다 — PostToolUse 를 지우면 그 스크립트가 목록에서 빠지고(그래서
   // .omcbak 이 있어도 안 돌아온다), 손으로 고친 파일은 .omcbak 조차 없어 아예 안 보인다.
@@ -1004,6 +1004,8 @@ function checkOrPatchScript(root, n, f, r) {
   // 헬퍼 이름이 있어도 잘린 파일(복사가 끊김)은 돌지 않는다. 문법 검사를 통과해야 패치된 것으로 센다.
   const broken = info.state === "patched" ? syntaxError(f) : null;
   if (broken) { bad(`헬퍼 자리 결함: ${n} (패치된 파일이 문법 검사를 통과하지 못함: ${oneLine(broken)})`); r.misplaced++; return; }
+  // 이미 적용된 것과 손댈 것이 없는 것을 따로 센다. 함께 세면 다 적용한 상태가 «모르는 모양» 으로 읽힌다.
+  if (info.state === "patched") { r.applied++; return; }
   if (info.state !== "needs") { r.skip++; return; }
   const bak = `${f}.omcbak`;
   const why = whyNotWrite(root, f, bak);
@@ -1729,7 +1731,7 @@ if (ROOT) {
 
 log();
 log(`[2/4] 훅 패치${MODE === "apply" || ROOT ? `  (${oneLine(active)})` : `  (대상 ${targets.length}개 버전)`}`);
-const r = { done: 0, skip: 0, fail: 0, need: 0, misplaced: 0 };
+const r = { done: 0, applied: 0, skip: 0, fail: 0, need: 0, misplaced: 0 };
 const needBy = {};
 const misplacedBy = {};
 const unreadBy = {};
@@ -1747,13 +1749,13 @@ for (const v of targets) {
   needBy[v] = x.need;
   misplacedBy[v] = x.misplaced;
   unreadBy[v] = x.unread;
-  for (const k of ["done", "skip", "fail", "need", "misplaced"]) r[k] += x[k];
+  for (const k of ["done", "applied", "skip", "fail", "need", "misplaced"]) r[k] += x[k];
   if (x.foreign?.length) foreignBy[v] = x.foreign;
   if (x.orphan?.length) orphanBy[v] = x.orphan;
   for (const n of [...x.foreign, ...x.orphan]) left.add(fileKey(join(root, "scripts", `${n}.mjs`)));
   for (const p of x.failed) failed.add(fileKey(p));
 }
-log(`  ${MODE === "check" ? `패치 필요 ${r.need}건` : MODE === "revert" ? `되돌림 ${r.done}건${r.fail ? ` / 실패 ${r.fail}건` : ""}` : `패치 ${r.done}건 / 실패 ${r.fail}건`}${r.misplaced ? ` / 헬퍼 자리 결함 ${r.misplaced}건` : ""} / 대상 아님 ${r.skip}건`);
+log(`  ${MODE === "check" ? `적용됨 ${r.applied}건 / 패치 필요 ${r.need}건` : MODE === "revert" ? `되돌림 ${r.done}건${r.fail ? ` / 실패 ${r.fail}건` : ""}` : `패치 ${r.done}건 / 실패 ${r.fail}건 / 이미 적용됨 ${r.applied}건`}${r.misplaced ? ` / 헬퍼 자리 결함 ${r.misplaced}건` : ""} / 대상 아님 ${r.skip}건`);
 // 백업이 없어 되돌리지 못한 파일은 되돌릴 원본이 디스크에 없다. 조용히 넘기면 «완전히
 // 되돌렸다» 는 잘못된 인상을 준다 — 무엇이 남았고 어떻게 되찾는지 정확히 말한다.
 function reportNoBackup(v, list, what) {
@@ -1885,6 +1887,8 @@ if (MODE === "check") {
     [misplacedActive, `결과: 헬퍼 자리 결함 ${misplacedActive}건이 있습니다. ${misplacedHint()}`],
     [pinOnly && pin === "scrub-blocked", PIN_LINES["scrub-blocked"]],
     [pinOnly && pin === "scrub-unsure", PIN_LINES["scrub-unsure"]],
+    [pinOnly && pin === "needs", `결과: 훅 패치는 모두 적용됐고 자동 업데이트 차단(마켓플레이스 고정)만 남았습니다. ${rerun}`],
+    [pinOnly && pin === "scrub-needs", `결과: 훅 패치는 모두 적용됐고 고정 기록(PINNED)의 옛 URL 칸만 남았습니다. ${rerun}`],
     [!clean, `결과: 적용되지 않은 항목이 있습니다. ${rerun}`],
     [hjLostBy[active], "결과: 적용할 항목은 없지만 ralph 시작 훅이 없습니다. 위의 [!] 줄을 확인하십시오."],
     [true, "결과: 모두 적용된 상태입니다."],
