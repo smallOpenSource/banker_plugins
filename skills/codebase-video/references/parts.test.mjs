@@ -124,6 +124,24 @@ test('검사: 일부러 넣은 흠은 그 흠으로 잡고, 고친 장면과 허
   });
 });
 
+test('검사: 카메라가 실제로 달라진 만큼을 잼. 고정값으로 부른 orbit 은 움직이지 않은 것', real, async (t) => {
+  const with_ = (call) => scene(BALL).replace('S["cam"].orbit((0, 0, 0.4), 1.0, 0, 15)', call);
+  const calls = {
+    '01-still': 'S["cam"].orbit((-0.12, 0, 0.8), 0.55, az=-12, el=14, fill=1.4)',
+    '02-turn': 'S["cam"].orbit((0, 0, 0.4), 1.0, az=-10 + 20 * t, el=15)',
+    '03-zoom': 'S["cam"].at((0, -4, 0.6), (0, 0, 0.6), lens=50 + 40 * t)',
+    '04-slide': 'S["cam"].at((0.8 * t, -4, 0.6), (0.8 * t, 0, 0.6))',
+  };
+  const p = openProject(makeProject(tempDir(t), Object.fromEntries(Object.entries(calls).map(([n, c]) => [n, with_(c)]))));
+  const got = [];
+  for (const shot of p.shots) got.push((await blender(p, shot, { do: 'check' })).camera);
+  // 1초, 8장이라 마지막 장은 0.875초
+  assert.deepEqual(got[0], { turn: 0, shift: 0, zoom: 1 });
+  assert.ok(got[1].turn === 17.5 && got[1].shift > 0.5 && got[1].zoom === 1, JSON.stringify(got[1]));
+  assert.deepEqual(got[2], { turn: 0, shift: 0, zoom: 1.7 });
+  assert.deepEqual(got[3], { turn: 0, shift: 0.7, zoom: 1 });
+});
+
 test('같은 장은 처음부터 그려도 그 장만 그려도 같은 그림이고, 화면 비율을 바꿔도 그려짐', real, async (t) => {
   for (const size of [[192, 108], [108, 192], [120, 120]]) {
     const p = openProject(makeProject(tempDir(t), { '01-a': scene(BALL, 'S["b"].location.x = 0.3 * t') }, { size }));

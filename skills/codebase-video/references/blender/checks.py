@@ -8,6 +8,8 @@
   앞뒤 장은 거의 멈춰 있는데 한 장만 이 값의 1/4 넘게 움직여도 튐으로 본다(팔꿈치가 뒤집힐 때)
 """
 
+import json
+import math
 import sys
 from collections import defaultdict
 from itertools import combinations
@@ -307,21 +309,43 @@ def spill(watch, f):
             watch.note("밖으로 나감", p.name, p.lost, f)
 
 
+class Lens:
+    """카메라가 처음 장에서 가장 많이 달라진 만큼: 돈 각도, 옮긴 거리(m), 배율. 흠이 아니라 사실이라 따로 낸다."""
+
+    def __init__(self):
+        self.first, self.turn, self.shift, self.wide = None, 0.0, 0.0, []
+
+    def look(self, cam, dg):
+        spot, way, _ = cam.matrix_world.decompose()
+        self.first = self.first or (spot, way)
+        by = self.first[1].rotation_difference(way)  # by.angle 은 0 가까이에서 어림이 커 멈춘 카메라도 0.1도로 나올 수 있다
+        self.turn = max(self.turn, math.degrees(2 * math.atan2(math.hypot(by.x, by.y, by.z), abs(by.w))))
+        self.shift = max(self.shift, (spot - self.first[0]).length)
+        self.wide.append(cam.calc_matrix_camera(dg, x=16, y=9)[0][0])
+
+    def tell(self):
+        """실행기의 줄(CBV CHECK)은 흠으로 세어지므로 여기서 바로 찍는다."""
+        facts = {"turn": round(self.turn, 1), "shift": round(self.shift, 3), "zoom": round(max(self.wide) / min(self.wide), 2)}
+        print("CBV CAMERA " + json.dumps(facts), flush=True)
+
+
 def run(player, total):
     """모든 장을 훑어 걸린 것만 돌려준다. 겹친 면은 6개 시각에서 본다."""
-    watch, stops = Watch(player.shot), {round(i * (total - 1) / 5) for i in range(6)}
+    watch, lens, stops = Watch(player.shot), Lens(), {round(i * (total - 1) / 5) for i in range(6)}
     if not getattr(player.shot, "HERO", []):
         watch.note("주인공 없음", "HERO", 1, 0)
     for f in range(total):
         player.show(f)
         dg, cam = bpy.context.evaluated_depsgraph_get(), bpy.context.scene.camera
         watch.solids(f, dg)
+        lens.look(cam, dg)
         watch.heroes(f, cam)
         watch.jumps(f, cam, dg)
         reach(watch, f)
         if f in stops:
             for (a, b), area in same_plane(visible_meshes(), dg, cam.matrix_world.translation).items():
                 watch.note("겹친 면", f"{a} = {b}", round(area * 1e4, 1), f)
+    lens.tell()
     spill(watch, total - 1)
     for (kind, what), never in watch.unseen.items():
         if never:
