@@ -1973,7 +1973,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/audit-web-page/SKILL.md', /내려받기는 이벤트와 파일 이름[^\n]*이 나오면 `DONE` 이다[^]*이것도 실패하면 점검 환경이 저장을 막은 것이다[^]*화면의 것만 실패하면 화면의 결함이다/],
     // a run stopped twice between the checkpoints to ask whether to go on, closed checkpoint 2 with words that came
     // before the proposal, left the license out of its report, and wrote an effort that no seat had
-    ['skills/persona-feedback-ui/SKILL.md', /두 확인 말고 진행해도 되는지, 어느 방법으로 할지 묻거나 사용자의 답을 기다리며 턴을 끝내지 않는다/],
+    ['skills/persona-feedback-ui/SKILL.md', /두 확인에서만 묻고 턴을 끝낸다\. 그 밖에는[^\n]*묻지 않고 같은 턴에서 이어 간다/],
+    // a Codex run asked at checkpoint 2 and slept for two hours inside the turn instead of ending it
+    ['skills/persona-feedback-ui/SKILL.md', /`request_user_input_async`\)면 번호 목록을 마지막 답으로 보내고 턴을 끝냄\. `sleep` 으로 기다리지 않음/, /답을 기다림/],
+    ['skills/persona-feedback-ui/references/checkpoints.md', /`sleep` 같은 대기 도구나 되풀이 확인으로 답을 기다리지 않는다/, /답을 기다림|보이고 기다린다/],
     ['skills/persona-feedback-ui/SKILL.md', /제시본을 보인 뒤에 새로 온 말만이다[^\n]*제시본을 연 뒤 다시 묻는다/],
     ['skills/persona-feedback-ui/SKILL.md', /답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다/],
     ['skills/persona-feedback-ui/references/checkpoints.md', /제시본을 열기 전에 온 말은[^\n]*답이 아니다/],

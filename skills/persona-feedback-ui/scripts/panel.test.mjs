@@ -91,7 +91,7 @@ for (const [name, edit, shown] of [
     assert.equal(nextPhase(dir).name, 'candidates');
     if (shown) {
       assert.match((await pf(dir, 'checkpoint', 'open', '1')).out, shown);
-      assert.match((await pf(dir, 'start', '--resume', dir)).out, /다음 단계: 확인 1\(답을 기다림\)/);
+      assert.match((await pf(dir, 'start', '--resume', dir)).out, /다음 단계: 확인 1\(아직 답을 받지 않음\)/);
     }
     assert.equal((await answer(dir, 1, { answer: 'approved' })).code, 0);
     assert.deepEqual([readRun(dir).phases.candidates.status, nextPhase(dir).name, readRun(dir).checkpoints.length], ['done', 'panel', 1]);

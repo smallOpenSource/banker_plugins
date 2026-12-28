@@ -316,13 +316,15 @@ function openedFor(runDir, { answer }) {
   if (method === 'not-tried' && answer !== 'stopped') throw new PfError('제시본을 아직 열지 않음. 답을 기록하지 않음. draft open 을 실행해 사용자가 본 뒤 답을 받아 checkpoint answer 2 를 다시 실행');
   return method;
 }
+/** Told wherever a question is due. A session asked with a tool that only takes the question and then slept for two hours. */
+const THEN_END = "물은 뒤: 질문 도구가 사용자의 답을 바로 돌려주면 이어 감. 질문 도구가 없거나 접수만 알리면(request_user_input_async) 물음을 마지막 답으로 보내고 거기서 턴을 끝냄. 답은 다음 턴에 옴. sleep 같은 대기 도구나 되풀이 확인으로 기다리지 않음";
 const UNPROVEN = '사용자의 답이 제시본을 연 뒤에 왔는지 세션 기록으로 확인하지 못함. 먼저 온 말이었으면 답이 아니므로 사용자에게 다시 물음';
 /** Nobody answers a proposal before it is there. Refuses words that came earlier, and returns what is not known, or ''. */
 function answeredAfter(runDir, entry, { answer, answeredBy }, env) {
   if (answer === 'stopped' || answeredBy !== 'user') return '';
   const { at } = readJson(join(runDir, 'checkpoint-2', 'manifest.json')).opened, shown = [entry.shownAt ?? entry.openedAt, at].filter(Boolean).sort().at(-1);
   const said = saidSince(env, Date.parse(shown));
-  if (said === false) throw new PfError(`제시본을 연 뒤(${shown})에 온 사용자의 말이 없음. 답을 기록하지 않음. 그 전에 한 말은 제시본을 보고 한 답이 아님. test 로 바꿔 적지도 않음\n할 일: checkpoint open 2 의 출력과 제시본의 경로를 보이고 '물을 것' 을 물은 뒤 답을 기다림. 답이 오면 checkpoint answer 2 를 다시 실행`);
+  if (said === false) throw new PfError(`제시본을 연 뒤(${shown})에 온 사용자의 말이 없음. 답을 기록하지 않음. 그 전에 한 말은 제시본을 보고 한 답이 아님. test 로 바꿔 적지도 않음\n할 일: checkpoint open 2 의 출력과 제시본의 경로를 보이고 '물을 것' 을 물음. 답이 오면 checkpoint answer 2 를 다시 실행\n${THEN_END}`);
   return said ? '' : UNPROVEN;
 }
 /** What the reports and the last message say of an approval that no browser showed the proposal for. */
@@ -346,7 +348,7 @@ async function answerCheckpoint(runDir, n, file, io) {
   if (answer.answer === 'changed' && !answer.changes.length) {
     if (entry.inputFollowUps) throw new PfError('바꿀 내용이 다시 비어 있음. 추측하지 않고 저장한 채 멈춤. 재개하면 같은 확인을 이어감');
     countFollowUp(runDir, n);
-    io.stdout.write(`바꿀 내용이 비어 있음. ${FOLLOW_UP[n]}. 예: ${exampleAnswer(readable(runDir, `decisions-${n}.json`).decisions, n)}\n새 권고나 그림은 보이지 않음\n`);
+    io.stdout.write(`바꿀 내용이 비어 있음. ${FOLLOW_UP[n]}. 예: ${exampleAnswer(readable(runDir, `decisions-${n}.json`).decisions, n)}\n새 권고나 그림은 보이지 않음\n${THEN_END}\n`);
     return 1;
   }
   const { fields, status } = await meaningOf(runDir, n, answer, io);
@@ -466,7 +468,7 @@ function finishCandidates(runDir) {
   finishPhase(runDir, 'candidates', ['panel-candidates.json', 'decisions-1.json']);
 }
 
-/** The last line of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
+/** One of the last two lines of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
 const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
 async function openAndShow(runDir, n, stdout) {
@@ -480,8 +482,8 @@ async function openAndShow(runDir, n, stdout) {
     const c = r.checkpoints.find((x) => x.n === n);
     if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
   });
-  const state = !resumed ? '처음 보임. 답을 기다림' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST].join('\n')}\n`);
+  const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
+  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 
