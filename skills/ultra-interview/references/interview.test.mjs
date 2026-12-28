@@ -782,7 +782,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*웹 도구가 없으면 node "[^"\n]+" fetch "[^"\n]*items\.json" "<주소>"[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
-  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*006000[^\n]*"\[시행"[^\n]*두 곳 더/);
+  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*004300[^\n]*"\[시행"[^\n]*두 곳 더/);
   // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
   const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
   assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
@@ -1137,7 +1137,7 @@ test('도구와 셸로 연 주소는 두 런타임 모두 열린 것으로 세�
   for (const [name, rows, url] of WAYS) recorded(rows, () => {
     const got = /404|막힘|못 함/.test(name) ? '열지 못함' : '답은 없음', r = ask(oneRow(url, got));
     assert.equal(r.code, 0, name + '\n' + r.out);
-    assert.ok(r.out.includes('| 2 | ' + url + ' | ' + got + ' |'), name);
+    assert.ok(r.out.includes('| 2 | ' + decodeURI(url) + ' | ' + got + ' |'), name);
     refused(oneRow('https://other.example/a'), /https:\/\/other\.example\/a 은\(는\) 세션 기록에 연 자취가 없음/);
   });
   logged(SEARCH_LOG, visit(7, 's', KO), () => passes(oneRow(KO)));
@@ -1342,6 +1342,92 @@ test('하위 법령을 확인하지 못한 채 정한 항목은 마지막 글에
   keep(path.dirname(file), act, KEEPING);
   const done = { items: [I(1), P(2, { ...PERIOD, decided: '3년 보관', how: '추천' })], research: [{ items: [2], opened: [act], result: '제42조를 읽음. 하위 법령을 확인하지 못함' }], confirmed: '틀린 것 없어' };
   assert.match(body(resend(file, done, 'final').out), /\| 3년 보관 \| 추천 \(하위 법령은 확인하지 못함\) \|[^]*## 구현 전에 확인할 것\n\n- #2: 하위 법령을 확인하지 못함\n/);
+});
+
+// ---------- 조문을 읽지 못한 보관 기간 ----------
+
+// 2026-12-28 Rocky 8 세션(212r): 제21조를 joNo=021000(제210조)으로 열어 제목만 받고, 보관 기간을 사용자에게 물은 뒤 "3년 보관" 을 추천으로 정함
+const WRONG_NO = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=개인정보보호법&joNo=021000&mode=10';
+const KEEP_ASK = { text: '신청 기록의 보관 기간은 얼마로 할지?', notLaw: '제21조를 열었으나 본문을 받지 못함. 사내 기록 정책으로 고르는 일이라 보고 사람에게 물음' };
+const termDraft = (item, result = '조문 본문을 받지 못함(사이트 제목만 옴). 보관 기간은 확인 못 함', opened = [WRONG_NO]) => ({ items: [I(1), P(2, item)], research: [{ items: [2], opened, result }] });
+/** 고치지 않고 글이 나올 때까지 다시 실행함 */
+function untilSent(file, name = 'ask', ...more) {
+  for (let i = 0; i < 6; i++) { const r = once(ROOT, name, file, ...more); if (r.code === 0) return r; }
+  return assert.fail('글이 나오지 않음');
+}
+
+test('조문을 받지 못한 보관 기간은 조 번호의 잘못과 찾는 길을 알려 돌려보냄', () => {
+  for (const notLaw of [KEEP_ASK.notLaw, '사내 기록 정책으로 고름', '정하는 조문을 아직 열지 않았음']) {
+    refused(termDraft({ ...KEEP_ASK, notLaw }), /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*joNo=021000 은 제210조임\. 제21조면 joNo=002100 로 엶\.[^\n]*fetch "[^"]*" "[^"]*lsNm=개인정보보호법&mode=10" --find "보존"[^\n]*서류 보존 조문이 따로/);
+  }
+  const act = LAW_URL('근로기준법', '006000'), file = draftFile(termDraft(KEEP_ASK, '제60조는 휴가의 조문임. 보존 기간의 조문은 확인 못 함', [act]));
+  keep(path.dirname(file), act, '[시행 2026. 1. 1.] 제60조(연차 유급휴가) 사용자는 유급휴가를 주어야 한다.');
+  const out = runIn(ROOT, 'ask', file).out;
+  assert.match(out, /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*서류 보존 조문이 따로/);
+  assert.doesNotMatch(out, /joNo=006000 은/, '제대로 온 조문에는 조 번호의 잘못을 말하지 않음');
+});
+
+test('끝내 읽지 못한 보관 기간은 묻지 않고 법을 따르는 가정으로 옮겨 내고, 다음 차례에 추천으로 정해도 그대로 둠', () => {
+  const file = draftFile(termDraft(KEEP_ASK)), sent = untilSent(file), row = /^\| 2 \| 신청 기록의 보관 기간 = 법령이 정하는 값을 따름\(정한 법이 없으면 사람이 정함\) \| I \| 본문 확인 못 함\. 연 자리에서 조문을 읽지 못해 묻지 않고 가정으로 옮김\.[^\n]*연 곳: law\.go\.kr[^\n]*\|$/m;
+  assert.match(body(sent.out), row);
+  assert.doesNotMatch(body(sent.out), /\*\*#2\*\*|확인하지 못한 것|\(확인 못 함\)/);
+  assert.match(sent.out, /\[보낼 글 끝\]\n\[알림\] #2: 법이 정하는 기간인데/);
+  const next = (item, more) => { save(file, { ...termDraft({ ...KEEP_ASK, ...item }), replies: ['틀린 것 없어'], heard: [{ said: '틀린 것 없어', note: '마무리' }], confirmed: '틀린 것 없어', ...more }); return runIn(ROOT, 'final', file); };
+  const closed = next({ decided: '3년 보관. 법무 확인 후 조정', how: '추천' });
+  assert.equal(closed.code, 0, closed.out);
+  assert.match(body(closed.out), /\| I \| [^\n]*적혀 있던 "3년 보관\. 법무 확인 후 조정" 은\(는\) 법을 보고 정한 값이 아니라 쓰지 않음/);
+  assert.match(body(closed.out), /## 정한 것\n\n없음\n[^]*본문 확인 못 한 법 1: #2[^]*## 구현 전에 확인할 것\n\n- #2: 법의 본문을 확인하지 못함/);
+  const said = next({ decided: '3년 보관', how: '사용자 답변', said: '보관은 3년으로 해' }, { replies: ['보관은 3년으로 해. 틀린 것 없어'], heard: [{ said: '보관은 3년으로 해', items: [2] }, { said: '틀린 것 없어', note: '마무리' }] });
+  assert.match(body(said.out), /^\| 2 \| [^\n]* \| 3년 보관 \| 사용자 답변/m, '사용자가 정한 값');
+});
+
+test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 본 것은 옮기지 않음', () => {
+  const stays = (d) => { const r = untilSent(draftFile(d)); assert.match(body(r.out), /^- \*\*#2\*\* /m, r.out); assert.doesNotMatch(r.out, /\[알림\]/); };
+  for (const text of ['공휴일을 휴가 일수에서 뺄지?', '지난 신청을 며칠 동안 화면에 보여 준 뒤 삭제할지?', '휴지통의 보관 기간은 며칠로 할지?', '기록의 보관 기간과 삭제 담당자는?', '사유 입력이 필수인가?']) stays(termDraft({ text, notLaw: '회사가 고름' }));
+  const act = LAW_URL('근로기준법', '004200'), read = termDraft(PERIOD, '제42조를 읽음. 보존 대상에 휴가 신청 기록이 없음', [act]), file = draftFile(read);
+  keep(path.dirname(file), act, '제42조(계약 서류의 보존) 사용자는 서류를 3년간 보존하여야 한다.');
+  assert.match(body(runIn(ROOT, 'ask', file).out), /^- \*\*#2\*\* /m);
+  passes(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
+});
+
+test('fetch 는 법령 주소에서 조문이 오지 않으면 까닭을 알림', async () => {
+  const server = http.createServer((q, s) => { const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), port = server.address().port, base = 'http://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
+  for (const name of ['.curlrc', '_curlrc']) fs.writeFileSync(path.join(dir, name), 'connect-to = "www.law.go.kr:80:127.0.0.1:' + port + '"\nnoproxy = "*"\n');
+  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: { ...ENV, CURL_HOME: dir }, encoding: 'utf8' }, (e, out) => done(out)));
+  try {
+    const out = await call(base + '&joNo=002100&mode=10', base + '&joNo=021000&mode=10', base + '&joNo=099900&mode=10', base + '&mode=10', base + '&joNo=2100&mode=10');
+    const why = out.split('\n').filter((l) => l.startsWith('[조문 없음]')).map((l) => l.replace(/^.*mode=10: /, ''));
+    assert.deepEqual(why, ['joNo=021000 은 제210조임. 제21조면 joNo=002100 로 엶', '그 이름의 법에 그 조가 없음. joNo 를 빼고 법 전체를 받아 이름과 조를 봄', '그 이름의 법이 없음. 정식 이름을 찾아 다시 엶', 'joNo 는 여섯 자리임(조 네 자리와 가지 번호 두 자리)'], out);
+  } finally { server.close(); }
+});
+
+// ---------- 보낼 글의 주소 ----------
+
+// 2026-12-28 macOS Codex 세션(212mx): 스크립트가 낸 긴 주소를 %EA%B근로기준법 으로 옮겨 적어 열리지 않음
+test('보낼 글의 주소는 퍼센트 인코딩한 한글만 풀고, 풀면 주소가 끊기거나 뜻이 바뀌는 글자와 풀리지 않는 것은 그대로 둠', () => {
+  const act = LAW_URL('근로기준법', '006000'), short = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=근로기준법&joNo=006000&mode=10';
+  const odd = [['https://a.example/%EA%B0%80%20%EB%82%98%26%23%3F%25%7C%E3%80%80', 'https://a.example/가%20나%26%23%3F%25%7C%E3%80%80'], ['https://a.example/%EA%B7%BC%EB%A1', 'https://a.example/%EA%B7%BC%EB%A1'], ['https://a.example/' + encodeURIComponent('가'.normalize('NFD')), null], ['https://a.example/%25EA%25B0%2580', null], ['https://a.example/%ea%b0%80', 'https://a.example/가']];
+  const law = E(2, { text: '연차 일수 = 15일', url: act, basis: '제60조 “' + ARTICLE.slice(0, 40) + '”' }), masters = { failed: '두 곳만 받음', opened: [{ url: LAW_URL('산업안전보건법'), result: '본문을 읽음' }, { url: 'https://b.example/x', result: '연결 끊김' }, { url: 'https://c.example/x', result: '연결 끊김' }] };
+  const d = { items: [I(1), law, P(3)], research: [{ items: [2], opened: [act], result: '제60조를 읽음' }].concat(odd.map(([url]) => ({ items: [3], opened: [url], result: '답은 없음' }))), masters };
+  const file = draftFile(d), sent = runIn(ROOT, 'ask', file), text = body(sent.out);
+  assert.equal(sent.code, 0, sent.out);
+  assert.equal(text.split(short).length - 1, 2, '조사와 가정의 표');
+  assert.match(text, /lsNm=산업안전보건법&mode=10 본문을 읽음/, '전문가 작업 방식');
+  for (const [url, to] of odd) assert.ok(text.includes('| 3 | ' + (to || url) + ' |'), url);
+  assert.equal(fs.readFileSync(path.join(path.dirname(file), 'items.ask.md'), 'utf8'), text, '훅이 견주는 글과 파일이 같음');
+});
+
+test('보낼 글에서 푼 주소를 항목 파일에 옮겨도 받아 둔 쪽과 연 기록을 그대로 찾음', () => {
+  const act = LAW_URL('근로기준법'), short = decodeURI(act);
+  for (const [kept, told] of [[act, short], [short, act]]) assert.match(lawAsk(PERIOD, [[told, '제42조를 읽음']], { [kept]: KEEPING }).out, /"보존" 을\(를\) 하위 법령에 맡김/, told);
+  logged(SEARCH_LOG, [], () => {
+    const file = draftFile(oneRow(short));
+    keep(path.dirname(file), act, ARTICLE);
+    assert.equal(runIn(ROOT, 'ask', file).code, 0);
+    refused(oneRow('https://other.example/a'), /연 자취가 없음/);
+  });
 });
 
 // ---------- 조사 표시, 한 줄의 사실, 어긋난 수 ----------
