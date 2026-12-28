@@ -8,7 +8,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # setup-java: JDK 21 + JAVA_HOME 설치
 
 Java LSP(`jdtls`) 등 Java 도구가 요구하는 JDK 21과 `JAVA_HOME`을 설치·구성한다.
-멱등(이미 21이면 skip·검증만). 답변은 한글(명령·경로는 영문).
+21 이상의 `java` 와 `javac` 가 이미 함께 돌면, 다른 배포본이나 25 여도 JDK 를 깔지 않는다(0절의 판정). 답변은 한글(명령·경로는 영문).
 
 ## 런타임 배선
 - **Claude Code**: `docs-setup`의 PlantUML 렌더(`java -jar plantuml.jar`)가 java 존재를 전제로 동작.
@@ -18,15 +18,30 @@ Java LSP(`jdtls`) 등 Java 도구가 요구하는 JDK 21과 `JAVA_HOME`을 설�
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
-command -v java  >/dev/null && java -version 2>&1 | head -1 || echo "java=미설치"
-command -v javac >/dev/null && javac -version 2>&1          || echo "javac=미설치"
-echo "JAVA_HOME=${JAVA_HOME:-미설정}"
+ver() { V=$("$1" -version 2>&1) || V=; V=${V##*javac }; V=${V#*version ?}; printf %s "${V%%[!0-9._]*}"; }   # 뜨지 않으면 빈 값(macOS 의 /usr/bin/java 스텁도)
+J=$(ver java); C=$(ver javac); H=; [ -z "${JAVA_HOME:-}" ] || H=$(ver "$JAVA_HOME/bin/javac")
+S="java ${J:-없음}${J:+ ($(command -v java))}, javac ${C:-없음}${C:+ ($(command -v javac))}, JAVA_HOME ${JAVA_HOME:-미설정} (그 안의 javac ${H:-없음})"
+if [ "${J%%.*}" != "${C%%.*}" ] || ! [ "${J%%.*}" -ge 21 ] 2>/dev/null; then echo "판정: 설치 필요 - $S. 21 이상의 java 와 javac 가 같은 메이저로 함께 돌아야 함"
+elif [ "${H%%.*}" -ge 21 ] 2>/dev/null && case "$JAVA_HOME" in */java-*-openjdk-[0-9]*) false ;; esac; then echo "판정: 이미 있음 - 아무것도 깔지 않음. $S"
+else echo "판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤(바꾸는 것은 셸 설정 파일의 BANKER_JAVA 블록 하나). $S"
+fi
 ```
 ```powershell
 $PSVersionTable.PSVersion
-if (Get-Command java -ErrorAction SilentlyContinue) { java -version } else { "java: 미설치" }
-[Environment]::GetEnvironmentVariable('JAVA_HOME','User')
+$j = if ((Get-Command java -ErrorAction SilentlyContinue) -and "$(java -version 2>&1)" -match 'version "([\d.]+)') { $Matches[1] }
+$c = if ((Get-Command javac -ErrorAction SilentlyContinue) -and "$(javac -version 2>&1)" -match 'javac ([\d.]+)') { $Matches[1] }
+$jh = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User'); if (-not $jh) { $jh = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine') }   # 새 터미널이 받을 값
+$h = if ($jh -and (Get-Command "$jh\bin\javac" -ErrorAction SilentlyContinue) -and "$(& "$jh\bin\javac" -version 2>&1)" -match 'javac ([\d.]+)') { $Matches[1] }
+$jm, $cm, $hm = $j, $c, $h | ForEach-Object { [int]("$_" -split '\.')[0] }
+$s = "java $(if ($j) { "$j ($((Get-Command java).Source))" } else { '없음' }), javac $(if ($c) { "$c ($((Get-Command javac).Source))" } else { '없음' }), JAVA_HOME $(if ($jh) { $jh } else { '미설정' }) (그 안의 javac $(if ($h) { $h } else { '없음' }))"
+if ($jm -lt 21 -or $jm -ne $cm) { "판정: 설치 필요 - $s. 21 이상의 java 와 javac 가 같은 메이저로 함께 돌아야 함" }
+elseif ($hm -ge 21) { "판정: 이미 있음 - 아무것도 깔지 않음. $s" }
+else { "판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤(바꾸는 것은 사용자 환경 변수 JAVA_HOME 하나). $s" }
 ```
+- **`판정: 이미 있음 - 아무것도 깔지 않음` 이면 여기서 끝낸다.** 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리를 보고하고 변경은 "없음" 으로 적는다.
+- **`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면** 1~5절을 하지 않고 아래 "JAVA_HOME 만 맞추기" 로 간다. 네트워크 확인도 하지 않는다.
+- `판정: 설치 필요` 면 아래로 간다. `javac` 가 없거나(JRE 만 있음) `java` 와 메이저가 다른 때도 여기 든다.
+- `이미 있음` 이어도 사용자가 `--version` 을 주었거나 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -58,7 +73,7 @@ export JAVA_HOME=/usr/lib/jvm/java-21-openjdk   # 판이 바뀌어도 남는 링
 ```
 - 꾸러미는 `java`(`keytool`, `jcmd` 등이 딸림)와 `javac`(`jar`, `javadoc` 등이 딸림) 두 그룹을 스스로 등록한다. 버전을 바꿀 때는 늘 둘을 함께 `--set` 한다. `java` 만 바꾸면 컴파일은 옛 버전으로 돈다(비대칭).
 - `alternatives --install` 로 `java` 를 다시 등록하지 않는다. 꾸러미의 등록을 덮어써 딸린 `/usr/bin/keytool` 과 `jcmd` 가 사라진다(Rocky 8, 9 실측).
-- 21 이 이미 있어도 rc 의 `JAVA_HOME` 이 판 번호가 든 폴더(`/usr/lib/jvm/java-21-openjdk-21.0...`)면 위 `export` 와 아래 "rc 마커 공통"을 다시 돌려 고친다. 그 폴더는 `dnf update` 뒤에 없어진다.
+- `JAVA_HOME` 이 판 번호가 든 폴더(`/usr/lib/jvm/java-21-openjdk-21.0...`)면 0절이 `JAVA_HOME 만 맞춤` 으로 판정한다. 그 폴더는 `dnf update` 뒤에 없어진다.
 - JDK 8 과 함께 있던 PC 는 21 로 바꾼 뒤 `jcmd` 가 PATH 에 없을 수 있다. `$JAVA_HOME/bin/jcmd` 로 부른다.
 - **이미 `keytool` 이 사라진 PC 되살리기.** 위 블록이 `keytool` 을 없다고 찍고, `LANG=C alternatives --display java` 의 21 줄에 `family` 가 없을 때만 한다. 등록을 지우고 두 꾸러미를 다시 설치하며 그동안 `java` 가 PATH 에서 빠질 수 있다고 알리고, 사용자의 확인을 받은 뒤 돌린다. 물을 수 없으면 하지 않고 명령만 보고한다.
 ```bash
@@ -148,6 +163,22 @@ winget install --id Microsoft.OpenJDK.21 -e
 }
 ```
 
+## JAVA_HOME 만 맞추기 (JDK 는 이미 있음)
+먼저 검증 절의 한 줄을 돌린다. 새 터미널의 `JAVA_HOME` 이 되는 것으로 나오고 판 번호가 든 폴더가 아니면, 이 세션만 옛 값을 가진 것이니 아무것도 바꾸지 않고 끝낸다. 아니면 지금 도는 `java` 의 JDK 로 맞춘다. Linux 와 macOS 는 이 블록에 아래 "rc 마커 공통" 을 한 명령으로 이어서 돌린다.
+```bash
+S=$(java -XshowSettings:properties -version 2>&1); M=$(printf '%s\n' "$S" | sed -n 's/^ *java\.specification\.version = //p')
+JAVA_HOME=$(printf '%s\n' "$S" | sed -n 's/^ *java\.home = //p'); IN=libexec/openjdk.jdk/Contents/Home
+for L in "/usr/lib/jvm/java-$M-openjdk" "$HOME/.sdkman/candidates/java/current" "/opt/homebrew/opt/openjdk@$M/$IN" "/opt/homebrew/opt/openjdk/$IN" "/usr/local/opt/openjdk@$M/$IN" "/usr/local/opt/openjdk/$IN"; do
+  [ ! "$L" -ef "$JAVA_HOME" ] || JAVA_HOME=$L   # 같은 JDK 를 가리키고 판이 바뀌어도 남는 링크
+done
+export JAVA_HOME; echo "맞출 JAVA_HOME: $JAVA_HOME"
+```
+```powershell
+$jh = java -XshowSettings:properties -version 2>&1 | ForEach-Object { if ("$_" -match '^\s*java\.home = (.+?)\s*$') { $Matches[1] } }
+if ($jh -and (Get-Command "$jh\bin\javac" -ErrorAction SilentlyContinue)) { [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'User'); "사용자 JAVA_HOME: $jh" } else { "JDK 가 아니라 적지 않음: $jh" }
+```
+그 뒤 검증 절로 간다. `java` 의 메이저가 21 이 아니면 그 수를 끝에 준다.
+
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
 위 절의 `export JAVA_HOME=...` 줄과 한 명령으로 이어서 돌린다. 따로 돌리면 옛 `JAVA_HOME` 을 적을 수 있다.
 ```bash
@@ -171,7 +202,7 @@ source "$RC_FILE"
 ```
 
 ## 검증 (보고 의무)
-설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 21 이 아닌 판을 깔았으면 끝에 그 판을 준다(예: `25`). 도구의 시간 제한을 600초로 준다.
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 21 이 아닌 판을 깔았거나 그 판이 이미 있으면 끝에 그 판을 준다(예: `25`). 도구의 시간 제한을 600초로 준다.
 ```bash
 bash "<S>/scripts/setup-check.sh"
 ```
@@ -195,4 +226,4 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - **Windows JAVA_HOME 누락**: 설정 안 하면 jdtls 등이 엉뚱한(또는 없는) JRE를 찾아 조용히 실패 → User-scope로 명시 설정 후 새 터미널에서 확인.
 - **버전 기준 재확인**: JDK 21 고정은 jdtls 호환 기준(2026-07 시점). 이후 jdtls·Spring Boot LS가 더 최신 LTS(예: 25)를 요구하게 되면 이 스킬의 버전 인자를 올려 재실행.
 
-ARGUMENTS: [--version <n>] (없으면 21 자동 설치)
+ARGUMENTS: [--version <n>] (없으면 21 이상이 없을 때만 21 을 설치)

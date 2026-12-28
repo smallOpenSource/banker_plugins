@@ -11,7 +11,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 hyperframes 는 Node.js CLI 로, HTML/CSS/GSAP 로 만든 애니메이션을 headless Chrome + ffmpeg 로 MP4/투명 오버레이 비디오로 렌더링한다.
 실제 모션 그래픽 제작은 `motion-graphic-make` 스킬(`/hyperframes` 스킬에 위임)이 담당하고, 이 스킬은 그 전제조건만 갖춘다.
 **OS·arch·기존 설치 여부를 먼저 감지**해 알맞은 경로를 고른다.
-설치는 **멱등**(이미 있으면 skip·검증만). 답변은 한글(기술 토큰 영문).
+이미 도는 것은 다시 깔지 않고 모자란 것만 깐다(0절의 판정). 답변은 한글(기술 토큰 영문).
 
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
@@ -24,6 +24,12 @@ command -v npx    >/dev/null && echo "npx=yes"                 || echo "npx=미�
 command -v npm    >/dev/null && echo "npm=$(npm -v)"           || echo "npm=미설치"
 command -v ffmpeg >/dev/null && ffmpeg -version 2>&1 | head -1 || echo "ffmpeg=미설치"
 git --version 2>/dev/null || echo "git=미설치"
+N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=; F=
+case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
+[ -n "$OK" ] && echo "판정: 이미 있음 - Node(1절을 하지 않음). node $N, npm $M" || echo "판정: 설치 필요 - Node(1절). node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
+for c in "${HYPERFRAMES_FFMPEG_PATH:-ffmpeg}" "${HYPERFRAMES_FFPROBE_PATH:-ffprobe}"; do "$c" -version >/dev/null 2>&1 || F="$F ${c##*/}"; done
+[ -z "$F" ] && echo "판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)" || echo "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것:$F"
+git --version >/dev/null 2>&1 && echo "판정: 이미 있음 - git" || echo "판정: 설치 필요 - git(3절의 표)"
 ```
 ```powershell
 $PSVersionTable.PSVersion
@@ -31,7 +37,17 @@ winget --version
 if (Get-Command node -ErrorAction SilentlyContinue) { node -v } else { "node: 미설치" }
 if (Get-Command ffmpeg -ErrorAction SilentlyContinue) { (ffmpeg -version)[0] } else { "ffmpeg: 미설치" }
 if (Get-Command git -ErrorAction SilentlyContinue) { git --version } else { "git: 미설치" }
+$n = if (Get-Command node -ErrorAction SilentlyContinue) { node -v 2>$null }
+$m = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd -v 2>$null }   # npm.ps1 은 실행 정책에 막힐 수 있음
+if ("$n" -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22 -and $m) { "판정: 이미 있음 - Node(1절을 하지 않음). node $n, npm $m" }
+else { "판정: 설치 필요 - Node(1절). node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)" }
+$ff = if ($env:HYPERFRAMES_FFMPEG_PATH) { $env:HYPERFRAMES_FFMPEG_PATH } else { 'ffmpeg' }; $fp = if ($env:HYPERFRAMES_FFPROBE_PATH) { $env:HYPERFRAMES_FFPROBE_PATH } else { 'ffprobe' }
+$f = @($ff, $fp | Where-Object { -not ((Get-Command $_ -ErrorAction SilentlyContinue) -and "$(& $_ -version 2>$null)") } | ForEach-Object { Split-Path $_ -Leaf })
+if ($f) { "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것: $($f -join ' ')" } else { '판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)' }
+if ((Get-Command git -ErrorAction SilentlyContinue) -and "$(git --version 2>$null)") { '판정: 이미 있음 - git' } else { '판정: 설치 필요 - git(3절의 표)' }
 ```
+**판정은 도구마다 따로다.** `이미 있음` 인 도구의 설치 절은 하지 않고, `설치 필요` 인 것만 그 절로 깐다. ffmpeg 이나 hyperframes 가 없는 것은 Node 를 새로 깔 까닭이 아니다. 새로 깔라고 분명히 말한 것만 예외다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+
 **이미 설치 확인**: `node -v` 가 22 이상 **이고** `ffmpeg` 가 존재 **이고** hyperframes 진단과 스킬셋 확인이 통과하면, 아래 §1~§3 은 건너뛰고 §4 검증만 수행한다.
 - 진단은 전역 설치가 있으면 `hyperframes doctor` 다. 없으면 아래 네트워크 확인이 통과한 뒤에만 `npx hyperframes doctor` 를 부른다. 깔린 것이 없는 `npx` 는 패키지를 받으려 해, 오프라인이면 약 70초 뒤 실패하고 그 실패가 "미설치" 로 읽힌다.
 - 스킬셋 확인은 같은 방법으로 부르는 `skills check` 다(종료 0 이면 깔려 있고 최신). `doctor` 는 스킬셋이 없어도 통과한다(0.8.216 실측).
@@ -68,7 +84,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Node ≥22 확보
 목적은 Node>=22 확보이지 특정 설치 경로 강제가 아니다.
-이미 nvm 등 버전 매니저로 관리 중이면 `nvm install --lts && nvm alias default 'lts/*'` 로 충분하다(Linux 는 `setup-node` 1~3절의 libatomic 줄을 먼저. 멀티버전 관리·RHEL8 glibc 사전확인 등 상세 절차는 `setup-node` 스킬 참조).
+0절의 판정이 `설치 필요 - Node` 일 때만 이 절을 한다. 22 이상의 Node 가 이미 돌면 새 판을 깔거나 기본 버전을 바꾸지 않는다.
+22 미만이나 npm 없는 Node 를 nvm 등 버전 매니저로 관리 중이면 `nvm install --lts && nvm alias default 'lts/*'` 로 충분하다(Linux 는 `setup-node` 1~3절의 libatomic 줄을 먼저. 멀티버전 관리·RHEL8 glibc 사전확인 등 상세 절차는 `setup-node` 스킬 참조).
 
 ### macOS (Apple Silicon / Intel)
 ```bash

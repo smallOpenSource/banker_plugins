@@ -194,6 +194,11 @@
 - `setup-stitch`: 키가 아직 없을 때 받는 곳, 넣는 곳, 커밋 금지, 확인 방법을 빠짐없이 알린다. Codex 에서 셸에 export 한 키가 프록시에 닿지 않던 안내를 고쳤다(`env_vars` 설정이 필요).
 - `setup-python`, `setup-lsp`: `sudo` 를 쓸 수 없는 Linux 에서 `sudo dnf` 만 안내하던 것. 이제 uv 로 사용자 폴더에 설치한다. `setup-lsp` 는 깐 서버가 `initialize` 에 답하는지 확인하는 명령도 갖는다.
 - `setup-node`: 22 이상의 Node 와 npm 이 이미 있는데 nvm 이 없다고 nvm 과 새 LTS 를 깔아 기본 버전과 셸 설정 파일을 바꾸던 것. 이제 감지 명령이 `판정: 이미 있음` 이나 `판정: 설치 필요` 를 찍고, 이미 있으면 판과 자리만 보고하고 끝낸다. `--version` 을 주거나 새로 깔라고 말하면 설치한다.
+- `motion-graphic-setup`, `setup-java`, `setup-python`, `setup-tmux`: 쓸 수 있는 것이 이미 있어도 다시 깔 수 있던 것. 이제 같은 판정을 찍고 모자란 것만 깐다.
+  - `motion-graphic-setup`: Node, ffmpeg, git 을 따로 판정한다. 22 이상의 Node 가 있으면 새 LTS 를 깔거나 기본 버전을 바꾸지 않는다.
+  - `setup-java`: 21 이상의 `java` 와 `javac` 가 있으면(25 도) JDK 를 깔지 않는다. `JAVA_HOME` 만 틀리면 그것만 맞춘다.
+  - `setup-python`: 3.11 이상의 Python, `pipx`, `uv` 가운데 없는 것만 깐다. 모두 있으면 셸 설정 파일도 바꾸지 않는다.
+  - `setup-tmux`: 3.2 이상이 있으면 자리와 관계없이 깔지 않는다. Rocky 8 에서도 3.6a 로 다시 빌드하지 않는다. `safe.directory` 의 `*` 도 한 번만 적는다.
 - `setup-node`: `libatomic` 이 없는 Linux 에서 설치한 Node 가 뜨지 않던 것(빈 Rocky 8 에서 확인). 이제 설치 전에 `libatomic`(Ubuntu, Debian 은 `libatomic1`)이 있는지 보고, 없으면 설치한다. `sudo` 를 쓸 수 없으면 필요한 명령을 알린다. `node` 와 `npm` 이 실제로 떠야 설치된 것으로 본다.
 - `motion-graphic-make`: hyperframes 에서 없어진 워크플로 `/motion-graphics`, `/general-video` 와 서브에이전트(director, builder)에 일을 맡기라고 적던 것. 이제 `/hyperframes` 스킬에 맡기고, 카테고리마다 그 안의 읽을 문서를 적었다(hyperframes 0.8.216 으로 확인). 계정이나 키를 쓰는 기능은 부르지 않는다고 적었다. 단계마다 받는 승인은 그대로다.
 - `motion-graphic-setup`: 설치만 부탁해도 현재 폴더에 영상 프로젝트 `my-video/` 를 만들던 것과, git 이 없으면 hyperframes 스킬셋이 깔리지 않는데 미리 확인하지 않던 것. 이제 `hyperframes init` 을 부르지 않고, git 을 먼저 확인하고, 스킬셋이 깔렸는지 `skills check` 로 본다. 전에 만들어진 `my-video/` 는 쓰지 않으면 지워도 된다.

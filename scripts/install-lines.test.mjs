@@ -12,7 +12,7 @@
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -195,37 +195,166 @@ test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 �
 });
 
 // 22 이상의 node 와 npm 이 있는데 nvm 이 없다고 nvm 과 새 LTS 를 깔아 기본 버전과 rc 파일을 바꾼 세션이 있었다(2026-12-28).
-test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으로, 아니면 설치 필요로 판정함", (t) => {
-  const win = process.platform === "win32";
-  const file = "skills/setup-node/SKILL.md";
-  const detect = section(file, "## 0. 감지");
-  const block = new RegExp(`\`\`\`${win ? "powershell" : "bash"}\\n([\\s\\S]*?)\`\`\``).exec(detect)[1];
-  const dir = mkdtempSync(join(tmpdir(), "banker-node-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  let made = 0;
-  const judge = (sh, node, npm) => {
-    const home = join(dir, `h${++made}`);
-    mkdirSync(home);
-    for (const [name, says] of [["node", node], ["npm", npm]]) {
-      if (says) writeFileSync(join(home, win ? `${name}.cmd` : name), win ? `@echo ${says}\r\n` : `#!/bin/sh\necho ${says}\n`, { mode: 0o755 });
-    }
-    if (!win) writeFileSync(join(home, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
-    const SYS = `${process.env.SystemRoot}\\System32`;
-    const r = win
-      ? spawnSync(`${SYS}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${block}`, "utf16le").toString("base64")], { encoding: "utf8", env: { ...process.env, Path: `${home};${SYS}`, PATH: `${home};${SYS}` } })
-      : spawnSync(sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--norc"]), "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
-    const last = r.stdout.trim().split(/\r?\n/).at(-1);
-    return last.replaceAll(`${home}${win ? "\\" : "/"}`, "").replaceAll(".cmd", "");
+// 설치 스킬의 0절 명령을 가짜 도구만 든 폴더에서 돌려, 찍힌 판정 줄을 본다. 내려받지 않는다.
+const WINDOWS = process.platform === "win32";
+const SHELLS = WINDOWS ? ["powershell"] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
+const firstBlock = (text) => new RegExp(`\`\`\`${WINDOWS ? "powershell" : "bash"}\\n([\\s\\S]*?)\`\`\``).exec(text)[1];
+const branches = (file) => read(file).split("### 네트워크 확인")[0]; // 판정 뒤의 갈래는 네트워크 확인보다 앞에 있어야 함
+/** tools: { "폴더/이름": 내는 글 | null(실행되지 않음) }. env 의 HOME 은 가짜 폴더로 풀림. 판정 줄만, 가짜 폴더를 뗀 채로 돌려줌 */
+function judge(t, shell, block, tools, env = {}) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-judge-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const put = (name, says) => {
+    const at = join(home, WINDOWS ? `${name}.cmd` : name);
+    mkdirSync(dirname(at), { recursive: true });
+    if (WINDOWS) writeFileSync(at, says === null ? "@exit /b 1\r\n" : `@echo ${says}\r\n`);
+    else writeFileSync(at, says === null ? "#!/bin/sh\necho 'no runtime' >&2\nexit 1\n" : `#!/bin/sh\necho '${says}'\n`, { mode: 0o755 });
   };
+  for (const [name, says] of Object.entries({ ...(WINDOWS ? {} : { uname: "Darwin" }), ...tools })) put(name, says);
+  const more = Object.fromEntries(Object.entries(env).map(([k, v]) => [k, v.replaceAll("HOME", home)]));
+  let r;
+  if (WINDOWS) {
+    const sys = `${process.env.SystemRoot}\\System32`, path = `${home};${sys}`;
+    const code = `[Console]::OutputEncoding = [Text.Encoding]::UTF8\nSet-Variable HOME $env:T_HOME -Force\n${block}`;
+    r = spawnSync(`${sys}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(code, "utf16le").toString("base64")],
+      { encoding: "utf8", env: { ...process.env, Path: path, PATH: path, T_HOME: home, ...more } });
+  } else r = spawnSync(shell, [shell.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home, ...more } });
+  const lines = r.stdout.split(/\r?\n/).filter((l) => l.startsWith("판정: ")).map((l) => l.replaceAll(`${home}${WINDOWS ? "\\" : "/"}`, "").replaceAll(".cmd", "").replaceAll("\\", "/"));
+  assert.ok(lines.length, `판정 줄이 없음\n${r.stdout}\n${r.stderr}`);
+  return lines.join("\n");
+}
+
+test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으로, 아니면 설치 필요로 판정함", (t) => {
+  const file = "skills/setup-node/SKILL.md";
+  const block = firstBlock(section(file, "## 0. 감지"));
   const need = (node, npm) => `판정: 설치 필요 - node ${node}, npm ${npm} (node 22 이상과 npm 이 함께 있어야 함)`;
-  for (const sh of win ? [""] : ["/bin/bash", "/bin/zsh"].filter(existsSync)) {
-    for (const v of ["v22.23.3", "v26.15.1", "v100.0.0"]) assert.equal(judge(sh, v, "10.9.9"), `판정: 이미 있음 - 아무것도 깔지 않음. node ${v} (node), npm 10.9.9 (npm)`);
-    for (const v of ["v21.7.3", "v18.20.8", "v8.17.0", "v2.5.0"]) assert.equal(judge(sh, v, "10.9.9"), need(v, "10.9.9"));
-    assert.equal(judge(sh, "v22.23.3", ""), need("v22.23.3", "없음"), "npm 이 없음");
-    assert.equal(judge(sh, "", ""), need("없음", "없음"));
+  for (const sh of SHELLS) {
+    const say = (node, npm) => judge(t, sh, block, { ...(node && { node }), ...(npm && { npm }) });
+    for (const v of ["v22.23.3", "v26.15.1", "v100.0.0"]) assert.equal(say(v, "10.9.9"), `판정: 이미 있음 - 아무것도 깔지 않음. node ${v} (node), npm 10.9.9 (npm)`);
+    for (const v of ["v21.7.3", "v18.20.8", "v8.17.0", "v2.5.0"]) assert.equal(say(v, "10.9.9"), need(v, "10.9.9"));
+    assert.equal(say("v22.23.3", ""), need("v22.23.3", "없음"), "npm 이 없음");
+    assert.equal(say("", ""), need("없음", "없음"));
   }
-  // 판정 뒤의 갈래가 네트워크 확인보다 앞에 있음
-  assert.match(read(file).split("### 네트워크 확인")[0], /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
+  assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
+});
+
+test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함", (t) => {
+  const file = "skills/motion-graphic-setup/SKILL.md";
+  const block = firstBlock(section(file, "## 0. 감지"));
+  const all = { node: "v22.23.3", npm: "10.9.9", ffmpeg: "ffmpeg version 7.1", ffprobe: "ffprobe version 7.1", git: "git version 2.43.0" };
+  const node = "판정: 이미 있음 - Node(1절을 하지 않음). node v22.23.3, npm 10.9.9", ff = "판정: 이미 있음 - ffmpeg, ffprobe(2절을 하지 않음)", git = "판정: 이미 있음 - git";
+  for (const sh of SHELLS) {
+    const say = (tools, env) => judge(t, sh, block, tools, env).split("\n");
+    assert.deepEqual(say(all), [node, ff, git]);
+    const { ffmpeg, ffprobe, ...noFf } = all; // ffmpeg 이 없다고 Node 까지 깔지 않음
+    assert.deepEqual(say(noFf), [node, "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것: ffmpeg ffprobe", git]);
+    assert.deepEqual(say({ ...noFf, ffmpeg }), [node, "판정: 설치 필요 - ffmpeg(2절). 돌지 않는 것: ffprobe", git]);
+    assert.deepEqual(say({ ...noFf, "own/ffmpeg": ffmpeg, "own/ffprobe": ffprobe }, { HYPERFRAMES_FFMPEG_PATH: "HOME/own/ffmpeg", HYPERFRAMES_FFPROBE_PATH: "HOME/own/ffprobe" }), [node, ff, git]);
+    assert.deepEqual(say({ ...all, node: "v20.19.0", git: null }), ["판정: 설치 필요 - Node(1절). node v20.19.0, npm 10.9.9 (node 22 이상과 npm 이 함께 있어야 함)", ff, "판정: 설치 필요 - git(3절의 표)"]);
+  }
+  assert.match(branches(file), /\*\*판정은 도구마다 따로다\.\*\* `이미 있음` 인 도구의 설치 절은 하지 않고/);
+  assert.match(section(file, "## 1. Node"), /`설치 필요 - Node` 일 때만 이 절을 한다\. 22 이상의 Node 가 이미 돌면 새 판을 깔거나 기본 버전을 바꾸지 않는다/);
+});
+
+const JAVA = "skills/setup-java/SKILL.md";
+test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAVA_HOME 만 틀린 것을 따로 판정함", (t) => {
+  // 이 PC 의 레지스트리가 아니라 시험이 준 값을 보게 함
+  const block = firstBlock(section(JAVA, "## 0. 감지")).replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')", "$env:JAVA_HOME").replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')", "$null");
+  const jdk = (v, at = "") => ({ [`${at}java`]: `openjdk version "${v}" 2026-10-20`, [`${at}javac`]: `javac ${v}` });
+  for (const sh of SHELLS) {
+    const say = (tools, JAVA_HOME = "") => judge(t, sh, block, tools, { JAVA_HOME });
+    for (const v of ["21.0.11", "25", "25.0.1"]) assert.match(say({ ...jdk(v), ...jdk(v, "jdk/bin/") }, "HOME/jdk"), new RegExp(`^판정: 이미 있음 - 아무것도 깔지 않음\\. java ${v} \\(java\\), javac ${v} \\(javac\\), JAVA_HOME \\S*jdk \\(그 안의 javac ${v}\\)$`));
+    const only = /^판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤\(바꾸는 것은 [^)]+ 하나\)\. java 21\.0\.11 /;
+    assert.match(say(jdk("21.0.11")), only, "JAVA_HOME 이 없음");
+    assert.match(say(jdk("21.0.11"), "HOME/gone"), only, "JAVA_HOME 이 없는 폴더");
+    assert.match(say({ ...jdk("21.0.11"), ...jdk("1.8.0_482", "old/bin/") }, "HOME/old"), only, "JAVA_HOME 이 옛 JDK");
+    if (!WINDOWS) {
+      const at = "jvm/java-21-openjdk-21.0.11.0.10-1.el8.x86_64";
+      assert.match(say({ ...jdk("21.0.11"), ...jdk("21.0.11", `${at}/bin/`) }, `HOME/${at}`), only, "dnf update 뒤에 없어지는 폴더");
+      assert.match(say({ ...jdk("21.0.11"), ...jdk("21.0.11", "jvm/java-21-openjdk-amd64/bin/") }, "HOME/jvm/java-21-openjdk-amd64"), /^판정: 이미 있음 - 아무것도/, "Debian 의 폴더");
+    }
+    const need = /^판정: 설치 필요 - /;
+    for (const v of ["1.8.0_482", "17.0.9"]) assert.match(say({ ...jdk(v), ...jdk(v, "jdk/bin/") }, "HOME/jdk"), need, v);
+    assert.match(say({ java: jdk("21.0.11").java }), /^판정: 설치 필요 - java 21\.0\.11 \(java\), javac 없음, /, "JRE 만 있음");
+    assert.match(say({ java: jdk("21.0.11").java, javac: "javac 1.8.0_482" }), need, "java 와 javac 의 판이 다름");
+    assert.match(say({ java: null, javac: null }), /^판정: 설치 필요 - java 없음, javac 없음, JAVA_HOME 미설정/, "macOS 의 스텁");
+    assert.match(say({}), need);
+  }
+  assert.match(branches(JAVA), /\n- \*\*`판정: 이미 있음 - 아무것도 깔지 않음` 이면 여기서 끝낸다\.\*\*[^\n]*\n- \*\*`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면\*\* 1~5절을 하지 않고/);
+});
+
+test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, 있으면 남는 링크로 고름", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const block = firstBlock(section(JAVA, "## JAVA_HOME 만 맞추기"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-javahome-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const real = join(home, ".sdkman/candidates/java/21.0.11-tem");
+  mkdirSync(real, { recursive: true });
+  writeFileSync(join(home, "java"), `#!/bin/sh\nprintf 'Property settings:\\n    java.home = ${real}\\n    java.specification.version = 21\\n' >&2\n`, { mode: 0o755 });
+  const run = (sh) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin` } }).stdout.trim();
+  for (const sh of SHELLS) assert.equal(run(sh), `맞출 JAVA_HOME: ${real}`);
+  symlinkSync(real, join(home, ".sdkman/candidates/java/current"));
+  for (const sh of SHELLS) assert.equal(run(sh), `맞출 JAVA_HOME: ${join(home, ".sdkman/candidates/java/current")}`);
+});
+
+const PYTHON = "skills/setup-python/SKILL.md";
+test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적음", (t) => {
+  const block = firstBlock(section(PYTHON, "## 0. 감지"));
+  const tools = { pipx: "1.7.1", uv: "uv 0.13.6 (a1b2c3 2026-12-01)" }, both = "pipx 1.7.1 (pipx), uv 0.13.6 (uv)";
+  const none = "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음.";
+  for (const sh of SHELLS) {
+    const say = (more, env) => judge(t, sh, block, more, env);
+    for (const v of ["3.11.2", "3.12.3", "3.14.0"]) assert.equal(say({ python3: `Python ${v}`, ...tools }), `${none} Python ${v} (python3), ${both}`);
+    if (!WINDOWS) assert.equal(say({ python3: "Python 3.6.8", "python3.13": "Python 3.13.1", ...tools }), `${none} Python 3.13.1 (python3.13), ${both}`);
+    for (const v of ["3.6.8", "3.10.12", "3.1.4", "2.7.18"]) assert.equal(say({ python3: `Python ${v}`, ...tools }), `판정: 설치 필요 - 모자란 것만: Python. Python 없음, ${both}`);
+    assert.equal(say({ python3: null, ...tools }), `판정: 설치 필요 - 모자란 것만: Python. Python 없음, ${both}`, "뜨지 않는 python3");
+    assert.equal(say({ python3: "Python 3.12.3", uv: tools.uv }), "판정: 설치 필요 - 모자란 것만: pipx. Python 3.12.3 (python3), pipx 없음, uv 0.13.6 (uv)");
+    assert.equal(say({}), "판정: 설치 필요 - 모자란 것만: Python pipx uv. Python 없음, pipx 없음, uv 없음");
+    if (WINDOWS) continue;
+    const off = { python3: "Python 3.12.3", pipx: "1.7.1", ".local/bin/uv": tools.uv }, seen = "Python 3.12.3 (python3), pipx 1.7.1 (pipx), uv 0.13.6 (.local/bin/uv)";
+    assert.equal(say(off), `판정: 설치 필요 - 모자란 것만: PATH. ${seen}`);
+    assert.equal(say(off, { PATH: "HOME:HOME/.local/bin" }), `${none} ${seen}`);
+  }
+  assert.match(branches(PYTHON), /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\*[^\n]*rc 파일과 기본 `python3` 을 바꾸지 않고/);
+});
+
+test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받지 않음", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const block = firstBlock(read(PYTHON).split("\n## pipx·uv 공통 설치")[1]);
+  const run = (sh, have) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pycommon-")));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const bin = join(home, "bin"), log = join(home, "log");
+    mkdirSync(bin);
+    const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    // 설치에 쓰는 것은 불린 이름만 적고 실패함
+    for (const name of ["sudo", "curl", "python3.11", "python3"]) fake(name, `echo "${name} $*" >> "${log}"; exit 1`);
+    for (const name of ["pipx", "uv"]) fake(name, have.includes(name) ? `[ "$1" = --version ] || echo "${name} $*" >> "${log}"` : "exit 1");
+    spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, TMPDIR: home, PATH: `${bin}:/usr/bin:/bin` } });
+    return existsSync(log) ? readFileSync(log, "utf8") : "";
+  };
+  for (const sh of SHELLS) {
+    assert.doesNotMatch(run(sh, ["pipx", "uv"]), /sudo|curl|pip install|ensurepath/);
+    assert.match(run(sh, ["uv"]), /pipx/);
+    assert.doesNotMatch(run(sh, ["uv"]), /curl/);
+    const uvOnly = run(sh, ["pipx"]);
+    assert.match(uvOnly, /^curl [^\n]*uv\/install\.sh$/m);
+    assert.doesNotMatch(uvOnly, /sudo|pip install|ensurepath/);
+  }
+});
+
+test("setup-tmux 의 감지가 3.2 이상이면 자리와 관계없이 깔지 않음으로 판정함", (t) => {
+  for (const file of ["skills/setup-tmux/SKILL.md", "codex/renamed-skills/setup-tmux/SKILL.md"]) {
+    const block = firstBlock(section(file, "## 0. 감지"));
+    for (const sh of SHELLS) {
+      const say = (tmux) => judge(t, sh, block, tmux === undefined ? {} : { tmux });
+      for (const v of ["3.2", "3.2a", "3.4", "3.6a", "3.10", "next-3.7", "4.0", "10.1"]) assert.equal(say(`tmux ${v}`), `판정: 이미 있음 - tmux 를 깔지 않음. tmux ${v} (tmux)`);
+      for (const v of ["2.7", "3.1c", "3.0a", "1.8", "next-3.1"]) assert.equal(say(`tmux ${v}`), `판정: 설치 필요 - tmux ${v} (tmux) (3.2 이상이어야 함)`);
+      assert.equal(say(undefined), "판정: 설치 필요 - tmux 없음 (3.2 이상이어야 함)");
+    }
+    assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 네트워크 확인과 §1 을 건너뛰고 §2 와 검증만 한다\.\*\*/);
+    // /usr/local/bin 에 있는 것을 다시 빌드하지 않는 기준도 3.2
+    const re = new RegExp(/\/usr\/local\/bin\/tmux -V 2>\/dev\/null \| grep -qE '([^']+)'/.exec(read(file))[1]);
+    assert.deepEqual(["2.7", "3.1c", "3.2a", "3.6a", "3.10", "next-3.7", "4.0", "10.1"].filter((v) => re.test(`tmux ${v}`)), ["3.2a", "3.6a", "3.10", "next-3.7", "4.0", "10.1"]);
+  }
 });
 
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
