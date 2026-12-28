@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { answerOf, compare, fetchPages } from './page-text.mjs';
+import { answerOf, compare, fetchPages, titleFor } from './page-text.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -140,8 +140,7 @@ function levelProblems(data, claim) {
 function pageProblems(page, i) {
   const at = `pages ${i + 1}번째`;
   if (!parsed(text(page?.url))) return [`${at}: "url" 이 주소가 아님`];
-  if (page.read !== true && /^(?:|true|ok|읽음.*)$/i.test(text(page.read))) return [`${at}: "read" 는 읽었으면 true, 아니면 까닭(예: "404", "잘려서 그 대목이 없음")`];
-  return wasRead(page) && !text(page.title) ? [`${at}: "title" 이 비었음`] : [];
+  return page.read !== true && /^(?:|true|ok|읽음.*)$/i.test(text(page.read)) ? [`${at}: "read" 는 읽었으면 true, 아니면 까닭(예: "404", "잘려서 그 대목이 없음")`] : [];
 }
 
 function summaryProblems(data, kept) {
@@ -352,7 +351,7 @@ export function render(data) {
     ...data.unverified.map((u) => `- ${text(u.text)}: ${text(u.why)}`),
     ...(unread.length || data.unverified.length ? [] : ['없음. 근거를 읽지 못한 주장을 따로 남기지 않음']),
     ...(masters ? ['', '## 전문가 작업 방식', masters] : []),
-    '', '## 출처 목록', ...(used.size ? [...used].map((p) => `- ${text(p.title)}: ${text(p.url)}`) : ['없음. 주장에 쓴 쪽이 없음']),
+    '', '## 출처 목록', ...(used.size ? [...used].map((p) => `- ${text(p.title) ? `${text(p.title)}: ` : ''}${text(p.url)}`) : ['없음. 주장에 쓴 쪽이 없음']),
     ...[...data.opened].filter(([url]) => ![...used].some((p) => bare(text(p.url)) === url)).map(([url, by]) => `- 검증에서만 연 쪽(검증자 ${[...by].join(', ')}): ${url}`),
     '', '## 한계',
     `- 검증 방법: ${text(data.method)}`,
@@ -381,8 +380,8 @@ const CLAIMS_SHAPE = `{
   ],
   "unverified": [{ "text": "<확인하지 못한 주장>", "why": "<예: 연 쪽이 잘려 그 대목이 없음. 검색에서만 본 자료는 먼저 엶>" }],
   "pages": [
-    { "url": "https://docs.example/api", "title": "<제목>", "primary": true, "read": true },
-    { "url": "https://docs.example/old", "title": "<제목>", "read": "404" }
+    { "url": "https://docs.example/api", "primary": true, "read": true },
+    { "url": "https://docs.example/old", "read": "404" }
   ]
 }`;
 
@@ -480,6 +479,12 @@ function matchQuotes(data, dir) {
   return { ask: [...ask], wrong };
 }
 
+// 세션은 받은 글의 찾은 자리만 보므로 제목을 지어 적은 일이 있다. 받은 쪽의 제목으로 바꾸고, 없으면 비워 주소만 싣는다
+function putTitles(data, dir) {
+  const sources = list(data.claims).flatMap((c) => c.sources);
+  for (const p of list(data.pages)) p.title = titleFor(dir, text(p.url), text(p.title), sources.filter((s) => bare(text(s.url)) === bare(text(p.url))).map((s) => text(s.quote)));
+}
+
 function askForSources({ ask, wrong }, file, again) {
   const get = `${command('fetch', file)} `;
   if (ask.length) {
@@ -536,13 +541,19 @@ function leftUnopened(dir, data) {
   ];
 }
 
+// 그대로 보내라는 말 뒤에도 백틱과 높임말을 넣고 문장을 나눠 보낸 세션이 있었다. 맨 끝에서 답의 처음과 끝을 짚는다
+function wholeText(report) {
+  const lines = report.split('\n');
+  return `마지막 답의 첫 줄은 "${short(lines[0])}", 끝 줄은 "${short(lines[lines.length - 1])}" 이고 그 사이까지 모두 ${lines.length}줄임. 백틱, 따옴표, 높임말, 빈 줄을 넣거나 문장을 나눈 글은 마지막 답이 아님`;
+}
+
 // 표를 센 뒤: 마무리를 보고, 모두 되면 보고서를 낸다
 function close(whole, dir, at) {
   const problems = reviewFinish(whole), left = leftUnopened(dir, whole), ask = left.length && mayAsk(dir, 'finish') ? left : [];
   if (problems.length || ask.length) return askForFinish(whole, problems, ask, at);
   const report = render({ ...whole, unopened: left.length + unopenedClaims(dir, whole).length });
   fs.writeFileSync(at.out, `${report}\n`);
-  console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐`);
+  console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
 }
 
@@ -555,6 +566,7 @@ function check(file) {
   const quotes = matchQuotes(data, dir);
   if (quotes.ask.length || quotes.wrong.length) return askForSources(quotes, file, again);
   if (askToOpen(dir, data, file, again)) return 1;
+  putTitles(data, dir);
   const finish = fs.existsSync(end) ? read(end) : {};
   let votes = new Map();
   if (list(data.claims).length) {

@@ -24,8 +24,9 @@ export function pipesLose() {
   const r = process.platform === "linux" ? spawnSync("/bin/sh", ["-c", ":"], { stdio: ["pipe", "ignore", "ignore"] }) : {};
   return r.status === 0 && r.error?.code === "EPERM";
 }
-// There `node --test` hears nothing from its files and takes each file for one test: 5 tests in 2 files were "tests 2".
-export const FILES_ONLY = "Codex 의 Linux 샌드박스 안에서 돌려 node --test 가 시험 수가 아니라 파일 수를 냄. 샌드박스 밖에서 실행하는 승인을 받아 돌리면 셈";
+// There `node --test` hears nothing from its files and takes each file for one test: 5 tests in 2 files were "tests 2", and
+// a skipped one is "skipped 0". A test that fails, a file that does not load and a time out still end it with 1 (measured).
+export const FILES_ONLY = "Codex 의 Linux 샌드박스 안에서 돌려 node --test 가 시험 수가 아니라 파일 수를 냄. 건너뛴 시험이 있었는지도 알 수 없음. 샌드박스 밖에서 실행하는 승인을 받아 돌리면 셈";
 
 /** { counts } or { why } of one output text. Several summaries (workspaces, cargo) are several counts. `lost`: what pipesLose() said where it was printed. */
 export function testCounts(text, lost = false) {

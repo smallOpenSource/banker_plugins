@@ -42,7 +42,7 @@ check_python() {
     works "$v, 표본 덱을 만듦" "$(pick '^by .*' | cut -c4-) sample-deck.py"
     [ -s "$DECK" ] || cp "$deck" "$DECK"
     BUILDER=${BUILDER:-$v}
-  elif [ -n "$BUILDER" ]; then say note "python-pptx 는 쓸 수 없음. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨"
+  elif [ -n "$BUILDER" ]; then say note "python-pptx 는 쓸 수 없음. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨. 칠 명령은 없음(깔 필요가 없음)"
   else say no "덱을 만드는 꾸러미: 되는 것을 찾지 못함(pptxgenjs, python-pptx). 하나면 충분함. 칠 명령: \`npm i -g pptxgenjs@4\`"; fi
 }
 

@@ -19,13 +19,16 @@ Claude Code·Codex 양쪽의 python 기반 도구가 딛고 서는 **인터프�
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 for v in 3.13 3.12 3.11; do command -v python$v >/dev/null && echo "python$v=$(python$v --version 2>&1)"; done
-command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
+P=$(command -v python3); V=$(python3 --version 2>&1) && V="$V, $P" || V="없음${P:+(자리는 있으나 실행되지 않음: $P. WindowsApps 의 것이면 스토어 스텁)}"
+echo "답에 그대로 옮길 줄: 설치 전 python3: $V"
 command -v pipx >/dev/null && echo "pipx=$(pipx --version)" || echo "pipx=미설치"
 command -v uv   >/dev/null && echo "uv=$(uv --version)"     || echo "uv=미설치"
 ```
 ```powershell
 $PSVersionTable.PSVersion
 py -0p 2>$null                                                          # 설치된 버전 목록
+$p = @(Get-Command python3 -CommandType Application -ErrorAction SilentlyContinue)[0].Source; $v = if ($p) { cmd /c 'python3 --version 2>&1' }
+"답에 그대로 옮길 줄: 설치 전 python3: $(if (-not $p) { '없음' } elseif ($LASTEXITCODE -eq 0) { "$v, $p" } elseif ($p -like '*\WindowsApps\*') { "없음(스토어 스텁 $p)" } else { "실행되지 않음(종료 $LASTEXITCODE, $p)" })"
 if (Get-Command pipx -ErrorAction SilentlyContinue) { pipx --version } else { "pipx: 미설치" }
 if (Get-Command uv   -ErrorAction SilentlyContinue) { uv --version }   else { "uv: 미설치" }
 ```
@@ -85,7 +88,7 @@ command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1
 ```
 - `python311` 이라는 dnf 모듈은 없다(모듈은 3.9 까지). `python3.11` 만 깔면 pip 이 없어 아래 pipx 줄이 `No module named pip` 로 멈춘다(빈 Rocky 8 컨테이너 실측).
 - ⚠️ **`python36` 이 깔린 RHEL8 의 `python3` 는 3.6.** `pymupdf`/`playwright` 등은 3.8+ 휠만 배포하므로 3.6/3.7에선 설치 자체가 실패한다(sdist 빌드 시도 → 헤더 부재로 재실패).
-- 0단계가 `python3=미설치` 였으면 3.6 은 없다(빈 컨테이너 등). `python3.11` 꾸러미가 `python3` 이름을 alternatives 에 스스로 등록하므로, 그때는 설치 뒤 `python3` 가 3.11 이다.
+- 0단계가 `설치 전 python3: 없음` 이었으면 3.6 은 없다(빈 컨테이너 등). `python3.11` 꾸러미가 `python3` 이름을 alternatives 에 스스로 등록하므로, 그때는 설치 뒤 `python3` 가 3.11 이다.
 - `python36` 이 있을 때 시스템 기본 `python3`를 3.11로 바꾸는 것은 **선택**이며 위험을 감수할 때만:
   ```bash
   # sudo alternatives --set python3 /usr/bin/python3.11
@@ -171,27 +174,26 @@ try {
 PowerShell 의 임시 폴더도 따로 지운다(`Remove-Item -Recurse -Force "<찍힌 경로>"`). 한 명령에 묶으면 여기서도 `codex exec` 가 전체를 거절한다.
 
 ## 검증 (보고 의무)
+
+설치가 끝난 뒤 아래 한 줄을 돌린다. 다른 스킬의 명령과 한 덩어리로 묶어 설치했어도 이 줄은 풀어 쓰지 않고 따로 돌린다. "새 터미널에서 되나" 같은 뒤의 물음에도 그때 다시 돌린다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 도구의 시간 제한을 600초로 준다.
+
 ```bash
-python3.11 --version 2>/dev/null || python3 --version
-command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
-pipx --version
-uv --version
+bash "<S>/scripts/setup-check.sh"
 ```
-기본 `python3` 의 판은 이 출력에서 본 것만 적는다.
 
-Windows 는 새 터미널에서 되는지 이 블록으로 본다:
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+
 ```powershell
-& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
-  $keep = $env:Path; Push-Location $HOME
-  try {
-    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'python --version', 'py -3.11 --version', 'pipx --version', 'uv --version') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
-  } finally { $env:Path = $keep; Pop-Location }
-}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
-`python` 이 판을 내지 않으면(스토어 스텁은 종료 9009) 그대로 적고, `python` 대신 `py -3.11` 을 쓰라고 보고한다.
 
-4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위 출력) / 검증(`--version` 전부 OK) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
+- 명령마다 셸을 새로 띄워 python, `python3`, pipx, uv 를 잰다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다.
+- 0절이 낸 `설치 전 python3:` 줄을 글의 `설치 뒤 python3:` 줄 옆에 옮긴다. 기본 `python3` 을 바꾸지 않았다는 말은 두 줄의 판과 자리가 같을 때만 적는다. 다르면 이번 설치로 생겼거나 바뀐 것이다.
+- Windows 에서 `python` 이 판을 내지 않으면(스토어 스텁) `python` 대신 `py -3.11` 을 쓰라고 보고한다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 설치 뒤의 상태는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
+
+4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
 
 ## 함정
 - **PEP668 externally-managed-environment**(Ubuntu 24.04·Debian 12): 직접 `pip install`이 거부됨 → apt `pipx` 패키지 또는 `--break-system-packages`.

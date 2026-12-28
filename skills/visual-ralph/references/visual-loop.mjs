@@ -292,6 +292,7 @@ export function judgeText(dir, n) {
     "파일을 쓰거나 명령을 실행하지 않는다. 아래 세 파일을 직접 열어 보고(그림은 Read 나 view_image) JSON 하나만 답한다.",
     `레퍼런스: ${at("reference.png")}`, `스샷: ${at(`shot-${n}.png`)}`, `측정값: ${at(`diff-${n}.md`)}`,
     "스샷이 레퍼런스와 얼마나 같은지 배치, 간격, 글자, 색, 위계로 본다. 색, 크기, 자리, 끝 모양은 눈으로 같다고 하지 말고 측정값으로 말한다. 측정값에 없는 수를 어림해 적지 않는다.",
+    "글자 굵기는 측정값에 말이 없어도 눈으로 견준다. 제목, 본문, 단추 등 글자 자리마다 두 그림의 획을 견줘 한쪽이 더 굵거나 가늘면 differences 에 적는다.",
     `score 는 0~100 정수. verdict 는 pass(${PASS} 이상), revise, fail 중 하나. differences 는 차이, suggestions 는 그 차이마다 고칠 것.`,
     '{"score": 0, "verdict": "revise", "category_match": false, "differences": ["..."], "suggestions": ["..."], "reasoning": "..."}',
   ];
@@ -361,7 +362,7 @@ function editLines(dir, { last, v }) {
   return [
     `다음 할 일: 편집. shot-${last}.png 는 ${v.score}점(${PASS} 미만)`, stopText(dir),
     "아래 측정값대로 고침. 순서는 면 색, 면과 테두리, 글자 크기, 글자 자리. 판정자의 말이 측정값과 어긋나면 측정값을 따름",
-    "글은 '옮길 값' 이나 '곱할 값' 이 있을 때만 그 값을 씀. '가르지 못함' 이나 '맞지 않음' 인 글은 코드의 font-size, letter-spacing, 글꼴을 보고 까닭을 정하고, 0px 인 쪽 끝은 옮기지 않음. 크기를 고친 글의 자리는 다음 측정값으로 맞춤",
+    "글은 '옮길 값' 이나 '곱할 값' 이 있을 때만 그 값을 씀. '가르지 못함' 이나 '맞지 않음' 인 글은 코드의 font-size, letter-spacing, 글꼴을 보고 까닭을 정하고, 0px 인 쪽 끝은 옮기지 않음. 크기를 고친 글의 자리는 다음 측정값으로 맞춤. '굵기가 다를 수 있음' 인 글은 font-weight 를 먼저 고침",
     "", measured(dir, last), "",
     "판정자가 적은 차이(측정값에 없는 것만 더 고침):", ...bullets(v.differences), "",
     `고친 뒤 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
@@ -478,7 +479,12 @@ function report(dir, o) {
 // The text to send and, last, what to do with it: one run sent its own summary in English, and named a report file that was not there.
 const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 더할 말은 그 아래에 한두 줄만 쓰고, 바꾼 것을 말하려면 git diff 로 본 것만 적음. 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 이 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄";
 const GO_ON = "부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고 그것부터 함. 멈춤 조건에 걸려 여기서 멈추면 아래대로 보내고, 멈춘 까닭과 사용자가 정할 것을 그 한두 줄에 적음. ";
-const sendText = (text, code) => `[보낼 글]\n${text}[보낼 글 끝]\n지금 할 일: ${code ? GO_ON : ""}${SEND}\n`;
+// A summary was sent after all of that, without seven places: the very last line says where the answer begins and ends.
+const wholeText = (text) => {
+  const lines = text.trimEnd().split("\n");
+  return `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines.at(-1)}" 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`;
+};
+const sendText = (text, code) => `[보낼 글]\n${text}[보낼 글 끝]\n지금 할 일: ${code ? GO_ON : ""}${SEND}\n${wholeText(text)}\n`;
 
 // --- the command line
 

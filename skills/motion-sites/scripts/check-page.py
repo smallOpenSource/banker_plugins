@@ -1,8 +1,8 @@
-"""만든 페이지를 데스크톱과 모바일에서 상태마다, 스크롤마다 열어 재는 검사. `motion-sites.mjs check` 가 Playwright 가 든 Python 으로 부른다.
+"""만든 페이지를 데스크톱, 노트북, 태블릿, 모바일 크기에서 상태마다, 스크롤마다 열어 재는 검사. `motion-sites.mjs check` 가 Playwright 가 든 Python 으로 부른다.
 
   python check-page.py <index.html 이나 http(s) 주소> [--said <사용자가 한 말이나 그 글이 든 파일>]... [--out <그림 폴더>]
 
-재는 것: 글과 배경의 명암비, 다른 요소에 가려진 글, 고정된 글과 본문의 겹침, 가로 넘침, 콘솔 오류, 사용자가 말하지 않은 값.
+재는 것: 글과 배경의 명암비(글자마다도), 다른 요소에 가려진 글, 고정된 글과 본문의 겹침, 가로 넘침, 콘솔 오류, 사용자가 말하지 않은 값.
 기계가 정할 수 없는 것(그림과 영상 위의 글, 그림자가 있는 글)은 "눈으로 볼 것" 으로만 낸다. 내려받는 것은 없다.
 종료: 0 고칠 것 없음, 1 고칠 것 있음, 2 인자나 페이지가 틀림, 3 Playwright 나 Chromium 이 없거나 뜨지 않아 검사하지 못함
 """
@@ -16,7 +16,13 @@ import time
 import unicodedata
 from pathlib import Path
 
-VIEWS = [("데스크톱", "d", 1440, 900, False), ("모바일", "m", 390, 844, True)]
+VIEWS = [
+    ("데스크톱", "d", 1440, 900, False),
+    ("노트북", "n", 1280, 800, False),
+    ("태블릿", "t", 1024, 768, False),
+    ("모바일", "m", 390, 844, True),
+]
+FIRST_ONLY = {"n", "t"}  # 자리가 달라지는지만 보는 폭: 단추를 누르지 않고 첫 화면만
 MAX_STATES = 14  # 창 크기 하나에서 볼 상태
 MAX_CONTROLS = 24
 BUDGET = 110  # 창 크기 하나에 쓸 초
@@ -131,8 +137,47 @@ def unsaid(blocks, said):
     ], compare
 
 
+def made(blocks, said):
+    """사용자가 말하지 않은 글줄 모두(메뉴와 단추의 이름, [확인 필요] 로 밝힌 줄은 뺌). 사실인지는 가르지 않는다."""
+    texts = [
+        re.sub(RIGHTS, " ", b["text"], flags=re.I).strip()
+        for b in blocks
+        if not b["marked"] and not b["label"]
+    ]
+    return unique(
+        t for t in texts if re.search(r"[^\W\d_]", t) and flat(t) not in flat(said)
+    )
+
+
 def cut(text, size=60):
     return text if len(text) <= size else text[:size] + "..."
+
+
+# 이보다 낮은 명암비의 글자는 배경에 묻힌 것. 세션이 낸 페이지 15쪽에서 1.5 부터 3 까지 어디에 두어도 걸리는 것이 같았다
+BURIED = 2
+
+
+def buried(i):
+    """글줄에서 이어진 채 안 보이는 글자들: [(글자들, 까닭)]. 배경에 묻혔거나 다른 요소에 덮인 것."""
+
+    def lost(c):
+        if c["passing"]:
+            return None
+        if c["own"] and c["ratio"] < BURIED:
+            return f"배경에 묻힘(명암비 {c['ratio']:.1f})"
+        return None if c["inked"] or i["shortened"] else "다른 요소에 덮임"
+
+    out, last = [], None
+    for c in i["cells"]:
+        why = lost(c)
+        if why and last:
+            out[-1][0] += " " * (c["at"] > out[-1][2]) + c["c"]
+        elif why:
+            out.append([c["c"], why, 0])
+        if why:
+            out[-1][2] = c["at"] + len(c["c"].encode("utf-16-le")) // 2
+        last = why
+    return [(word, why) for word, why, _ in out if re.search(r"\w", word)]
 
 
 # ---------- 창 크기 하나 ----------
@@ -261,7 +306,7 @@ class View:
         top = self.js("scrollTo(arg)", y)
         self.settle(450)
         file, items = self.shoot(name)
-        at = f"{self.label}, {state}, 스크롤 {int(top)}px, {file}"
+        at = f"{self.size}, {state}, 스크롤 {int(top)}px, {file}"
         for i in items:
             self.judge(i, at)
         self.overlaps(items, at)
@@ -309,10 +354,17 @@ class View:
         ) + ", 배경 #{:02x}{:02x}{:02x}".format(*i["back"])
         what = f"명암비 {i['mid']:.1f}({colors})"
         unsure = i["moving"] or i["unsure"] or i["cutOut"]
+        gone = [] if i["high"] < 3 else buried(i)
         if i["high"] < 3:
             self.note("안 읽힘", i, what, at, look=unsure)
+        elif gone:
+            parts = ", ".join(f'"{word}" 가 {why}' for word, why in gone)
+            self.note("묻힌 글자", i, parts, at, look=unsure)
+        elif any(c["passing"] for c in i["cells"]):  # 고정된 것과 엇갈려 지나가는 중
+            return
         elif i["low"] < 3 or (i["mid"] < 4.5 and not i["large"]):
-            self.note("흐릿함", i, what, at, look=True)
+            part = f"나쁜 자리는 {i['low']:.1f}, " if i["low"] < 3 <= i["mid"] else ""
+            self.note("흐릿함", i, part + what, at, look=True)
 
     def overlaps(self, items, at):
         """바탕 없는 고정 글이 본문 글과 겹쳐 둘 다 보이는 자리."""
@@ -419,6 +471,13 @@ class View:
             self.audit("첫 화면", y, f"s{n:02d}")
         self.blocks = self.js("blocks()")
         self.layout()
+        if self.tag not in FIRST_ONLY:
+            self.press_all(start)
+        self.covered()
+        self.context.close()
+
+    def press_all(self, start):
+        """단추를 하나씩 눌러 다른 상태를 본다. 누를 것이 없으면 저절로 넘어가는 화면을 본다."""
         names = self.js("controls()")
         self.unseen += [f'"{n}" 를 누른 상태' for n in names[MAX_CONTROLS:]]
         for n, name in enumerate(names[:MAX_CONTROLS]):
@@ -437,8 +496,6 @@ class View:
         if len(self.states) == 1 and self.page.evaluate("window.__bankerHeld"):
             self.open()
             self.drift()
-        self.covered()
-        self.context.close()
 
     def layout(self):
         got = self.js("layout()")
@@ -463,16 +520,23 @@ def unique(rows):
     return list(dict.fromkeys(rows))
 
 
-def spoken(notes):
-    """같은 결함과 같은 색은 한 줄로 묶는다."""
-    rows = {}
+def spoken(books):
+    """창 크기마다의 결함을 합쳐, 같은 결함과 같은 색은 한 줄로 묶는다."""
+    notes, rows = {}, {}
+    for book in books:
+        for key, (who, what, at) in book.items():
+            notes.setdefault(key, (who, what, []))[2].extend(at)
     for (kind, _), (who, what, at) in notes.items():
         whos, ats = rows.setdefault((kind, what), ([], []))
         whos.append(who)
         ats += at
     return [
         f"[{kind}] {', '.join(unique(whos)[:4])}{f' 밖 {len(whos) - 4}곳' if len(whos) > 4 else ''} {what}\n     {ats[0]}"
-        + (f" 등 {len(set(ats))}장" if len(set(ats)) > 1 else "")
+        + (
+            f" 등 {len(set(ats))}곳({', '.join(unique(a.split(',')[0] for a in ats))})"
+            if len(set(ats)) > 1
+            else ""
+        )
         for (kind, what), (whos, ats) in rows.items()
     ]
 
@@ -496,11 +560,47 @@ def section(title, rows, most=40):
         print(f"  (나머지 {len(rows) - most}건은 줄임)")
 
 
+def invented(rows, out, most=40):
+    """답에 옮길 "지어 넣은 글" 줄. 넘치는 것은 파일로 남긴다."""
+    if not rows:
+        return "- 제가 지어 넣은 글: 없음"
+    more = ""
+    if len(rows) > most:
+        file = out / "written.md"
+        file.write_text("".join(f"- {r}\n" for r in rows), encoding="utf-8")
+        more = f". 나머지 {len(rows) - most}줄은 {file}"
+    quoted = ", ".join(f'"{cut(r, 80)}"' for r in rows[:most])
+    return f"- 제가 지어 넣은 글 {len(rows)}줄(말씀하신 적 없는 것이니 가게와 다르면 알려 주십시오): {quoted}{more}"
+
+
+def seen(v):
+    if v.tag in FIRST_ONLY:
+        return f"- 본 상태({v.size}): 첫 화면만, 맨 위부터 맨 아래까지. 단추를 누른 상태는 보지 않음"
+    return f"- 본 상태({v.size}): {len(v.states)}개({', '.join(v.states.values())}). 상태마다 위, 가운데, 맨 아래"
+
+
+def next_step(fixes, looks, rows, lines):
+    """출력의 맨 끝: 지금 할 일."""
+    copy = f'사용자는 이 출력을 보지 못함. 위의 "답에 그대로 옮길 줄" {lines}줄을 글자 그대로 답에 넣음. 줄이거나 풀어 쓰지 않음'
+    if fixes:
+        return f"고칠 것 {fixes}건을 모두 고치고 같은 명령을 다시 실행. 세 번 고쳐도 남으면 남은 것을 답 첫머리에 적음. {copy}"
+    steps = []
+    if rows:
+        steps.append(
+            "지어 넣은 글을 한 줄씩 읽음. 가게가 가진 것, 있는 곳, 하는 일(좌석, 창가, 골목, 만드는 법)을 말하는 줄은 지우거나 `[확인 필요]` 로 바꾸고 다시 실행"
+        )
+    if looks:
+        steps.append('"눈으로 볼 것" 의 그림을 엶')
+    return " ".join(f"{n}. {s}." for n, s in enumerate([*steps, copy], 1))
+
+
 def report(views, said, out):
     fixes, looks = loading(views)
-    made_up, claims = unsaid(max((v.blocks for v in views), key=len), said)
-    fixes = [r for v in views for r in spoken(v.fixes)] + fixes + made_up
-    looks = [r for v in views for r in spoken(v.looks)] + looks
+    blocks = max((v.blocks for v in views), key=len)
+    made_up, claims = unsaid(blocks, said)
+    rows = made(blocks, said)
+    fixes = spoken(v.fixes for v in views) + fixes + made_up
+    looks = spoken(v.looks for v in views) + looks
     section("고칠 것", fixes)
     if made_up:
         print(
@@ -509,18 +609,16 @@ def report(views, said, out):
     section("눈으로 볼 것", looks)
     section("사용자가 말한 것인지 견줄 글", claims)
     print(f"그림 {sum(v.shots for v in views)}장: {out}")
-    print("\n답에 그대로 옮길 줄")
-    for v in views:
-        print(
-            f"- 본 상태({v.size}): {len(v.states)}개({', '.join(v.states.values())}). 상태마다 위, 가운데, 맨 아래"
-        )
     unseen = unique(f"{v.label} {x}" for v in views for x in v.unseen)
-    print(
-        f"- 못 본 상태: {', '.join(unseen) or '찾은 단추 안에서는 없음. 끌기, 휠, 시간으로만 바뀌는 상태는 누르지 못함'}"
-    )
-    print(
-        f"- 자동 검사: 고칠 것 {len(fixes)}건, 눈으로 볼 것 {len(looks)}건, 견줄 글 {len(claims)}건"
-    )
+    lines = [
+        *map(seen, views),
+        f"- 못 본 상태: {', '.join(unseen) or '찾은 단추 안에서는 없음. 끌기, 휠, 시간으로만 바뀌는 상태는 누르지 못함'}",
+        f"- 자동 검사: 고칠 것 {len(fixes)}건, 눈으로 볼 것 {len(looks)}건, 견줄 글 {len(claims)}건",
+        invented(rows, out),
+    ]
+    print("\n답에 그대로 옮길 줄")
+    print("\n".join(lines))
+    print(f"\n[지금 할 일] {next_step(len(fixes), len(looks), rows, len(lines))}")
     return 1 if fixes else 0
 
 
