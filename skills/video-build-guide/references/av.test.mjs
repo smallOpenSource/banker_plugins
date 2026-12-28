@@ -294,17 +294,17 @@ const sentOf = (items, { length = 8, silent = false, own = [96, 24], clips = [],
   return reportLines({ file: '/영상/out/a-1.mp4', kit: { fps: 24, length, clips, voices: [], music: null, ...kit }, ...got, silent, values: { size: '720x1280', fps: 24, lufs: -16.1, peak: -5.2 } });
 };
 
-test('보낼 글: 구간의 완성본 시각과 잘라 낸 시간을 셈해 적음', () => {
+test('보낼 글: 구간의 완성본 시각을 셈하고, 잘라 낸 곳과 까닭은 완성된 문장으로 적음', () => {
   // 실제로 틀리게 답한 편집: 4초 조각 둘, 뒤의 것은 0~3초만 씀
   const clips = [{ id: 'slide-right', name: '조각 1: 왼쪽에서 오른쪽으로' }, { id: 'fall-down', name: '조각 2: 위에서\n아래로' }];
-  assert.deepEqual(sentOf([{ id: 'slide', slot: 'slide-right' }, { id: 'drop', slot: 'fall-down', start: 0, end: 3 }], { clips }).slice(0, 11), [
+  assert.deepEqual(sentOf([{ id: 'slide', slot: 'slide-right' }, { id: 'drop', slot: 'fall-down', start: 0, end: 3, why: '3초부터\n엉뚱한 장면' }], { clips }).slice(0, 11), [
     '완성본 보고(사용자께 드리는 보고이며, 올릴 글이 아님)',
     '완성본: /영상/out/a-1.mp4',
     '길이: 7.00초, 크기: 720x1280, 초당 24장',
     '구간(완성본의 시각):',
     '- slide: 0.00초 ~ 4.00초, "조각 1: 왼쪽에서 오른쪽으로" 1판',
     '- drop: 4.00초 ~ 7.00초(영상의 끝), "조각 2: 위에서 아래로" 1판',
-    '잘라 낸 시간(받은 조각의 시각): "조각 2: 위에서 아래로" 1판의 3.00초 ~ 4.00초(완성본 7.00초, drop 의 끝)',
+    '잘라 낸 곳: "조각 2: 위에서 아래로" 1판에서 3.00초 ~ 4.00초(받은 조각의 시각)를 뺐습니다. 뺀 부분은 완성본에 없고, 자른 자리는 완성본의 7.00초(drop 의 끝)입니다. 까닭: 3초부터 엉뚱한 장면',
     '동작이 끝나기 전에 끝날 수 있음: 완성본 7.00초(drop 의 끝). 조각을 잘라 낸 자리이니 직접 봐 주십시오.',
     '받은 조각의 소리(크기를 맞추기 전): -29.5 LUFS, 가장 큰 순간 -15.7 dBTP("조각 1: 왼쪽에서 오른쪽으로" 1판, "조각 2: 위에서 아래로" 1판)',
     '완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 음악이나 말소리를 청하지 않았지만, 받은 조각에 소리가 들어 있어 완성본에서도 들립니다. 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
@@ -314,10 +314,10 @@ test('보낼 글: 구간의 완성본 시각과 잘라 낸 시간을 셈해 적�
 
 test('보낼 글: 나눈 조각, 겹침, 빠르기, 멈춤, 소리 뺀 구간', () => {
   const split = sentOf([{ id: 'x', slot: 'a', start: 1, end: 2 }, { id: 'y', slot: 'a', start: 3 }], { length: 2, own: [120, 30] });
-  assert.equal(split.find((l) => /^잘라 낸/.test(l)), '잘라 낸 시간(받은 조각의 시각): "a" 1판의 0.00초 ~ 1.00초(완성본 0.00초, x 의 시작) / "a" 1판의 2.00초 ~ 3.00초(완성본 1.00초, x 의 끝)');
+  assert.equal(split.find((l) => /^잘라 낸/.test(l)), '잘라 낸 곳: "a" 1판에서 0.00초 ~ 1.00초(받은 조각의 시각)를 뺐습니다. 뺀 부분은 완성본에 없고, 자른 자리는 완성본의 0.00초(x 의 시작)입니다 / "a" 1판에서 2.00초 ~ 3.00초(받은 조각의 시각)를 뺐습니다. 뺀 부분은 완성본에 없고, 자른 자리는 완성본의 1.00초(x 의 끝)입니다');
   assert.ok(split.includes('계획한 길이: 2초와 같음'));
   const mixed = sentOf([{ id: 'x', slot: 'a', speed: 2, fade: 0.5 }, { id: 'y', slot: 'b', hold: 1, sound: 'mute' }], { length: 5 });
-  assert.deepEqual(mixed.slice(4, 7), ['- x: 0.00초 ~ 2.00초, "a" 1판, 빠르기 2배', '- y: 1.50초 ~ 6.50초(영상의 끝), "b" 1판, 앞 구간과 0.50초 겹침, 끝 1.00초는 멈춘 그림, 조각의 소리 없음', '잘라 낸 시간: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감']);
+  assert.deepEqual(mixed.slice(4, 7), ['- x: 0.00초 ~ 2.00초, "a" 1판, 빠르기 2배', '- y: 1.50초 ~ 6.50초(영상의 끝), "b" 1판, 앞 구간과 0.50초 겹침, 끝 1.00초는 멈춘 그림, 조각의 소리 없음', '잘라 낸 곳: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감']);
   assert.ok(mixed.includes('계획한 길이: 5초보다 1.50초 김'));
   const quiet = sentOf([{ id: 'x', slot: 'a', sound: 'mute' }], { silent: true });
   assert.ok(quiet.includes('완성본의 소리: 없음. 받은 조각에 있던 소리를 끈 구간: x(-29.5 LUFS, 가장 큰 순간 -15.7 dBTP). 살리려면 말씀해 주십시오') && quiet.some((l) => /^받은 조각의 소리.*-29\.5 LUFS/.test(l)) && !quiet.join().includes('조각의 소리 없음'));

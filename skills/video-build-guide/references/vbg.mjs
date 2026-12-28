@@ -81,6 +81,8 @@ function failure(e) {
 
 if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
   const result = await main(process.argv.slice(2)).catch(failure);
+  // 보낼 글을 내는 명령이 걸리면 앞에 낸 글을 거둠. 마지막 답을 보는 훅(hooks/reply-check.mjs)이 읽음
+  if (result.code && ['page', 'merge'].includes(process.argv[2])) console.log('[보낼 글 없음]');
   if (result.code) console.error(`${result.reason}${result.next ? `\n다음: ${result.next}` : ''}`);
   console.log(JSON.stringify(result));
   process.exitCode = result.code;

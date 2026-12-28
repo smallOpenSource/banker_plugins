@@ -38,12 +38,12 @@ function gaps(uses) {
   return at < all ? [...out, [at, all]] : out;
 }
 
-/** 잘라 낸 자리가 완성본의 어디인지. 그 바로 앞을 쓴 구간의 끝이나, 바로 뒤를 쓴 구간의 시작. */
+/** 잘라 낸 자리가 완성본의 어디인지와 까닭. 그 바로 앞을 쓴 구간의 끝이나, 바로 뒤를 쓴 구간의 시작. */
 function cutPlace(uses, [from, to], fps) {
-  const before = uses.find((s) => s.to === from);
-  if (before) return `완성본 ${sec(before.at + before.frames, fps)}, ${before.id} 의 끝`;
-  const after = uses.find((s) => s.from === to);
-  return `완성본 ${sec(after.at, fps)}, ${after.id} 의 시작`;
+  const [before, after] = [uses.find((s) => s.to === from), uses.find((s) => s.from === to)];
+  const place = before ? `${sec(before.at + before.frames, fps)}(${before.id} 의 끝)` : `${sec(after.at, fps)}(${after.id} 의 시작)`;
+  const why = [...new Set([before?.why, after?.why].filter(Boolean))].join(', ');
+  return `자른 자리는 완성본의 ${place}입니다${why ? `. 까닭: ${why.replace(/\s+/g, ' ').trim()}` : ''}`;
 }
 
 const same = (a) => (b) => a.slot === b.slot && a.use === b.use;
@@ -51,9 +51,9 @@ const same = (a) => (b) => a.slot === b.slot && a.use === b.use;
 function cutText(kit, segments, fps) {
   const cuts = segments.filter((s, i) => segments.findIndex(same(s)) === i).flatMap((first) => {
     const uses = segments.filter(same(first));
-    return gaps(uses).map((gap) => `${nameOf(kit, first)}의 ${span(...gap, uses[0].source.seen.fps)}(${cutPlace(uses, gap, fps)})`);
+    return gaps(uses).map((gap) => `${nameOf(kit, first)}에서 ${span(...gap, uses[0].source.seen.fps)}(받은 조각의 시각)를 뺐습니다. 뺀 부분은 완성본에 없고, ${cutPlace(uses, gap, fps)}`);
   });
-  return cuts.length ? `잘라 낸 시간(받은 조각의 시각): ${cuts.join(' / ')}` : '잘라 낸 시간: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감';
+  return cuts.length ? `잘라 낸 곳: ${cuts.join(' / ')}` : '잘라 낸 곳: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감';
 }
 
 /** 앞뒤를 잘라 동작이 도중에 끊겼을 수 있는 완성본의 자리. 같은 조각이 바로 이어지는 자리는 뺌. */

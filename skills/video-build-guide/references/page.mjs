@@ -113,5 +113,5 @@ export function runPage(dir, force) {
   writeWhole(file, pageOf(viewOf(dir, kit)));
   const lines = pageLines(file, rep.used);
   printReply(lines);
-  return { code: CODE.ok, reason: rep.errors.length ? `어긋남 ${rep.errors.length}건을 둔 채 페이지를 만듦` : '작업 페이지를 만듦', file, ...found, next: `serve 로 띄운 뒤, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). serve 가 낸 주소와 더할 말은 그 아래에 씀. ${replyEnds(lines)}` };
+  return { code: CODE.ok, reason: rep.errors.length ? `어긋남 ${rep.errors.length}건을 둔 채 페이지를 만듦` : '작업 페이지를 만듦', file, ...found, next: `serve 로 띄움. 띄우지 않았어도 [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). serve 가 낸 주소, 서비스에 넣을 글, 더할 말은 그 아래에 씀. ${replyEnds(lines)}` };
 }
