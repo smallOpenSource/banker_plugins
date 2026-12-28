@@ -71,7 +71,7 @@ function pressedWords(d) {
   if (j.changed === null) return '화면 거의 모두가 저절로 바뀌어 조작의 결과를 기계가 가를 수 없음';
   if (!j.changed) {
     const torn = d.tried.filter((t) => t.changed === null), same = d.tried.filter((t) => t.changed === false).length;
-    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + but + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '') + (j.random ? '. 저절로 움직이는 것이 가렸을 수 있음' : '');
+    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + but + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '') + (j.veiled ? '. 저절로 움직이는 것이 가렸을 수 있음' : '');
   }
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
@@ -113,11 +113,11 @@ function wrongWay(o) {
 }
 // [걸린 때, 할 말] 의 차례. 처음 걸린 것 하나만 말함
 // 떨어지는 것이 조작한 것의 자리까지 지나가면, 움직였어도 저절로 바뀐 자리로 보아 그대로로 잼
-const COVERED = '조작 앞뒤가 그대로로 쟀으나, 저절로 움직이는 것이 판마다 달라 가렸을 수 있음. 그림에서 조작한 것의 자리를 견줘, 안내대로 바뀌었으면 됨, 아니면 결함 으로 하고 본 자리를 because 에 적음';
+const COVERED = '조작 앞뒤가 그대로로 쟀으나, 저절로 움직이는 것이 가렸을 수 있음. 그림에서 조작한 것의 자리를 견줘, 안내대로 바뀌었으면 됨, 아니면 결함 으로 하고 본 자리를 because 에 적음';
 const firstOf = (rules) => (rules.find(([hit]) => hit) || [false, ''])[1];
 function pressedProblem(r, o) {
   const good = r.verdict === '됨', bad = r.verdict === '결함', why = reason(r), more = o.ways.slice(1).some((d) => pressSeen(d)), other = more || o.ways.some((d) => d.tried.some((t) => t.changed));
-  const covered = o.changed === false && o.ways[0].j.random;
+  const covered = o.changed === false && o.ways[0].j.veiled;
   return firstOf([
     [covered && (good || bad), why ? '' : COVERED],
     [good && o.changed === false && more, 'do 는 그대로이고 more 만 바뀌어 됨 이 아님. do 가 안내대로면 결함. do 의 자리를 잘못 짚었으면 do 를 고치고 run 을 다시 실행함'],

@@ -195,7 +195,7 @@ test("다시 재어 갈리는 줄은 바뀜 도 그대로 도 아니고, 근거�
   assert.equal(probeVerdicts([[hit], [none]], [[none]], [none], cols, rows, true)[0], false, "무작위 게임에서 한 번뿐인 것은 잡음");
   assert.equal(probeVerdicts([[hit], [hit]], [[none]], [none], cols, rows, true)[0], true);
   const way = { id: "w", device: "pc", kind: "move", acts: [{ key: "ArrowLeft", ms: 800 }] }, run = (active) => ({ ok: true, active, last: active, cols, rows, scale: 1 });
-  const seenIn = (...runs) => judge(way, { devices: { pc: { drawn: 100 } }, runs: { w: runs.map(run) }, controls: { [controlId(way)]: [run(none), run(none)] } }).changed;
+  const seenIn = (...runs) => judge(way, { devices: { pc: { drawn: 100 } }, enter: {}, runs: { w: runs.map(run) }, controls: { [controlId(way)]: [run(none), run(none)] } }).changed;
   assert.deepEqual([seenIn(hit, hit), seenIn(none, none), seenIn(hit, none, none), seenIn(hit, hit, none)], [true, false, null, null]);
 
   const split = pressed({ verdict: "확인하지 못함", because: "세 번 가운데 한 번만 움직임" }, null, { split: true, runs: 3, hits: 1 });
@@ -346,7 +346,7 @@ const wideShot = (on) => ({ ...shot(on), cols: 40, rows: 25 }), ship = [30, 20],
 function measured(control, run) {
   const { p, state } = made(base, [[]]), [way] = waysOf(base, p, state), id = controlId(way);
   Object.assign(state, { runs: {}, controls: {}, sheets: {} });
-  for (const d of ["PC", "휴대폰"]) nextWork(p, state).put({ ok: true, acts: [], play: { x: 0, y: 0, w: 9, h: 9 } });
+  for (const d of ["PC", "휴대폰"]) nextWork(p, state).put({ ok: true, acts: [], play: { x: 104, y: 0, w: 96, h: 200 } }); // 놀이판은 13~24 번째 열
   for (let i = 0; i < 30 && nextWork(p, state).name === "1번 줄"; i++) {
     const controls = (state.controls[id] || []).length, runs = (state.runs[way.id] || []).length, got = {};
     nextWork(p, state).put(got);
@@ -379,8 +379,22 @@ test("떨어지는 것이 배의 자리를 지나 바닥까지 가는 게임: �
   assert.equal(still.say("결함"), "");
   assert.doesNotMatch(still.words, /가렸을/);
 });
+test("촘촘히 떨어져 대조마다 놀이판이 거의 다 덮이는 게임: 늘 같은 게임으로 보여도 까닭을 물음. 덜 덮인 게임은 전과 같음", () => {
+  const rain = (n, ...more) => cells(...Array.from({ length: 4 * n }, (_, i) => [13 + (i % 4) * 3, Math.floor(i / 4) * 3]), ...more), dense = measured(() => rain(8), () => rain(8, [17, 20]));
+  assert.deepEqual([dense.changed, dense.random, dense.veiled], [false, false, true]);
+  assert.match(dense.words, /가렸을 수 있음/);
+  for (const verdict of ["됨", "결함"]) {
+    assert.match(dense.say(verdict), /가렸을 수 있음[^]*because/, "까닭 없는 " + verdict);
+    assert.equal(dense.say(verdict, "두 판 모두 배가 가운데에서 오른쪽 끝으로 감"), "", verdict);
+  }
+  const usual = measured(() => rain(6), () => rain(6));
+  assert.deepEqual([usual.changed, usual.random, usual.veiled], [false, false, false], "놀이판의 4분의 3 을 덮음");
+  assert.match(usual.say("됨", "두 판 모두 배가 가운데에서 오른쪽 끝으로 감"), /그대로라 됨 이 아님/);
+  assert.equal(usual.say("결함"), "");
+  assert.equal(measured(() => rain(6), () => rain(6, [17, 21])).changed, true, "덮이지 않은 자리의 배는 전처럼 바뀜으로 잼");
+});
 test("무작위 게임에서 more 만 바뀐 줄도 까닭을 적으면 됨 을 받음", () => {
-  const more = (random) => (because) => { const o = pressed({ because }, false, { random }); return verdictProblem({ ...o, ways: [o.ways[0], seen(true, { random })] }); };
+  const more = (veiled) => (because) => { const o = pressed({ because }, false, { veiled }); return verdictProblem({ ...o, ways: [o.ways[0], seen(true, { veiled })] }); };
   assert.match(more(true)(), /가렸을 수 있음/);
   assert.equal(more(true)("짧게 눌러도 배가 오른쪽으로 감"), "");
   assert.match(more(false)("짧게 눌러도 배가 오른쪽으로 감"), /more 만 바뀌어 됨 이 아님/);
