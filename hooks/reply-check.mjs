@@ -10,6 +10,9 @@
  *   앞에 낸 글을 거둔다.
  * - 기록(transcript_path)에서 이번 턴의 도구 결과만 본다. 명령에 <스크립트 파일 이름> 이 든 도구와, 그 명령이 뒤에서 돌 때
  *   그 결과를 읽은 도구의 것이다. 마지막 글이 마지막 답에 없으면 한 번 막고 그 글을 이유에 넣는다.
+ * - 글을 내는 명령(EMITTERS)을 다시 불렀으면 앞의 글은 낡은 것이라 요구하지 않는다. 새 글이 출력에 없으면(파일로 돌림, head 나 tail 로
+ *   자름) 막지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
+ *   글을 내지 않는 명령은 앞의 글을 거두지 않는다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
  * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
@@ -30,6 +33,7 @@ const OPEN = '[보낼 글]';
 const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final' }; // 스크립트마다 보낼 글을 내는 명령
 const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 
@@ -77,40 +81,81 @@ export function replyIn(text) {
 /** 도구에 준 것. lfm 의 --next 에 적어 넘긴 명령은 실행한 것이 아니므로 뺌. */
 const askedOf = (input) => (typeof input?.command === 'string' ? input.command.replace(/--next\s+(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, '') : JSON.stringify(input ?? {}));
 
-/** 사용자 줄 하나에 든, script 를 부른 도구의 결과. 뒤에서 도는 것이면 그 번호를 jobs 에 더함. */
-function* resultsOf(e, calls, jobs) {
-  for (const c of itemsOf(e, 'tool_result').filter((x) => calls.has(x.tool_use_id))) {
-    const text = textOf(c.content);
-    const job = /background[^\n]*\bID: (\w+)/.exec(text);
-    if (job) jobs.add(job[1]);
-    yield { asked: calls.get(c.tool_use_id), text };
-  }
+const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 명령에서 글을 내는 실행이 끝나는 자리(마지막 것). 없으면 -1. 스크립트의 경로나 그것을 담은 변수 바로 뒤에 명령 이름이 옴. */
+function emitEnd(input, script) {
+  if (typeof input?.command !== 'string' || !EMITTERS[script]) return -1;
+  const run = new RegExp(`(?:${quoted(script)}|\\$\\{?\\w+(?:\\[@\\])?\\}?)["']*[\\s\\\\\`]+["']?(?:${EMITTERS[script]})(?![\\w.-])`, 'g');
+  return [...askedOf(input).matchAll(run)].map((m) => m.index + m[0].length).pop() ?? -1;
 }
 
-/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text}. */
+const REDIRECT = /(?:^|[^\d&=>-])[1&*]?>{1,2}\|?\s*("[^"]+"|'[^']+'|[^\s;|&()<>"']+)/g; // 2> 와 >&1 은 아님
+const WRITER = /\b(?:tee|Tee-Object|Out-File|Set-Content)\b([^|;&\n)]*)/gi;
+/** tee 와 PowerShell 의 쓰는 명령이 받은 파일. -Encoding 과 -Width 는 값이 따로 옴. */
+const written = (args) => (args.replace(/\s-(?:enc\w*|width)\s+\S+/gi, ' ').match(/"[^"]*"|'[^']*'|\S+/g) ?? []).find((t) => !t.startsWith('-')) ?? '';
+
+/** 명령의 표준 출력을 받은 파일의 이름들. 뒤에 다른 꼴의 경로로 읽을 수 있어 마지막 이름만 봄. */
+function filesOf(command) {
+  const paths = [...command.matchAll(REDIRECT)].map((m) => m[1]).concat([...command.matchAll(WRITER)].map((m) => written(m[1])));
+  return paths.map((x) => x.replace(/["']/g, '').split(/[\\/]/).pop()).filter((name) => /\p{L}/u.test(name) && !/^(?:null|\$null|nul)$/i.test(name));
+}
+
+/** script 를 부른 도구 호출을 모음. sources 는 뒤에 다른 도구로 읽을 출력(뒤에서 도는 일의 번호, 파일 이름)과 그것을 낸 실행의 차례. */
+function callsOf(script) {
+  const calls = new Map();
+  const sources = new Map();
+  let runs = 0; // 글을 내는 실행의 수
+  const seen = (asked) => [...sources.values()].filter((x) => x.in(asked)).map((x) => x.run);
+  return {
+    add(id, input) {
+      const asked = askedOf(input), from = seen(asked), end = emitEnd(input, script);
+      if (calls.has(id) || !(asked.includes(script) || from.length)) return;
+      if (end >= 0) {
+        runs += 1;
+        for (const name of filesOf(asked.slice(end))) {
+          const whole = new RegExp(`(?<![\\p{L}\\p{N}_.-])${quoted(name)}(?![\\p{L}\\p{N}_-]|\\.\\w)`, 'u');
+          sources.set(name, { run: runs, in: (text) => whole.test(text) });
+        }
+      }
+      calls.set(id, { asked, emits: end >= 0, run: runs, from: end >= 0 ? [] : from });
+    },
+    /** 결과 하나. 앞의 실행이 남긴 출력만 읽은 것이면 null. */
+    result(id, text) {
+      const call = calls.get(id), job = /background[^\n]*\bID: (\w+)/.exec(text)?.[1];
+      if (!call) return null;
+      if (job) sources.set(job, { run: call.run, in: (asked) => asked.includes(job) });
+      return call.from.length && !call.from.includes(runs) ? null : { asked: call.asked, text, emits: call.emits };
+    },
+  };
+}
+
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits}. */
 function* eventsOf(jsonl, script) {
-  const calls = new Map(); // script 의 도구 호출
-  const jobs = new Set(); // 뒤에서 도는 script 의 번호. 결과는 뒤에 다른 도구로 읽음
-  const ours = (asked) => asked.includes(script) || [...jobs].some((id) => asked.includes(id));
+  const calls = callsOf(script);
   for (const line of jsonl.split('\n')) {
     const e = parsed(line);
     if (!e || e.isSidechain) continue;
     if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
-    if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) if (ours(askedOf(c.input))) calls.set(c.id, askedOf(c.input));
+    if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) calls.add(c.id, c.input);
     if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
-    if (e.type === 'user') yield* resultsOf(e, calls, jobs);
+    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean);
   }
 }
 
-/** 이번 턴에 script 가 마지막으로 낸 보낼 글. 없으면 ''. */
-export function replyOf(jsonl, script) {
-  let reply = '';
+/** 이번 턴에 script 가 낸 보낼 글. reply 는 마지막 실행의 것이고 없거나 보지 못했으면 ''. shown 은 낡은 것까지 쳐서 마지막에 본 것. */
+export function repliesOf(jsonl, script) {
+  let [reply, shown] = ['', ''];
   for (const e of eventsOf(jsonl, script)) {
-    if (e.word !== undefined) reply = '';
-    if (e.text !== undefined) reply = replyIn(e.text) ?? reply;
+    if (e.word !== undefined) reply = shown = '';
+    if (e.text === undefined) continue;
+    const got = replyIn(e.text);
+    if (got !== null) reply = shown = got;
+    else if (e.emits) reply = '';
   }
-  return reply;
+  return { reply, shown };
 }
+export const replyOf = (jsonl, script) => repliesOf(jsonl, script).reply;
 
 // ---------- 글을 내지 않고 끝낸 인터뷰 ----------
 const INTERVIEW = 'interview.mjs';
@@ -184,14 +229,15 @@ const resend = (reply) => `${UNSENT_REPLY} 아래 두 표지 사이의 글을 �
 
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
-  const reply = replyOf(jsonl, script);
-  const missing = plain(reply) && !plain(input.last_assistant_message).includes(plain(reply)) ? resend(reply) : '';
+  const { reply, shown } = repliesOf(jsonl, script);
+  const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
+  const missing = plain(reply) && !answered(reply) ? resend(reply) : '';
   if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
   if (plain(reply)) return state.resent ? '' : missing;
-  return unfinishedIn(input, state);
+  return answered(shown) ? '' : unfinishedIn(input, state);
 }
 
 /** 막을 출력, 아니면 null. */
