@@ -109,8 +109,8 @@ Python 3.11 부터 3.15 까지만 받는다. 아래 차례로 `<후보>` 를 넣
 |---|---|---|
 | Blender 4.5 이상 6.0 미만. 돌려 본 판은 4.5, 5.2, 5.3 | 입체 층 | `build` 는 층이 최신이면 화면 수정과 합성을 계속. 그 밖은 종료 3 |
 | HyperFrames 0.8.216 | HTML 화면 | 화면이 모두 PNG 면 필요 없음. `build` 는 렌더한 그림이 최신이면 계속. 그 밖은 Blender 를 부르기 전에 종료 3 |
-| Node | 확인용 서버(`scripts/serve.mjs`). HyperFrames 도 씀 | 확인하는 에이전트가 재생을 보지 못함. HTML 화면은 HyperFrames 와 같음 |
-| chrome-headless-shell, ffprobe | HyperFrames 가 HTML 화면을 그릴 때 씀 | HyperFrames 와 같음 |
+| Node | 확인용 서버(`scripts/serve.mjs`)와 재생 확인(`scripts/watch.mjs`). HyperFrames 도 씀 | 확인하는 에이전트가 재생을 보지 못함. HTML 화면은 HyperFrames 와 같음 |
+| chrome-headless-shell, ffprobe | HyperFrames 가 HTML 화면을 그릴 때 씀. 재생 확인도 chrome-headless-shell 로 함 | HyperFrames 와 같음 |
 | ffmpeg 4.4 이상(`libvpx-vp9`) | 투명 영상. HTML 화면을 그릴 때도 | 렌더 전에 종료 3. 불투명 영상으로 바꾸지 않음 |
 | Python 3.11 부터 3.15, Pillow, numpy | 명령과 합성 | 종료 3. 위의 "파이썬 고르기" 로 다른 파이썬을 찾음 |
 
@@ -174,11 +174,14 @@ Blender 의 판
      항목마다 "봄: <본 것>" 이나 "못 봄: <까닭>" 을 적는다. 열어 보지 않은 것은 못 봄이다.
      1. 첫 그림과 끝 그림(<폴더>/out/first.webp, last.webp): 계획과 같은가. 얹은 물건이 받침에 파고들거나 뜨지 않았는가
      2. 영상 가운데 장(<폴더>/cache/middle.png): 1과 같은 것을 본다
-     3. 재생: 아래 명령으로 서버를 띄운다. 주소를 `PREVIEW` 줄에 내고 바로 끝나며 서버는 따로 돈다. 턴을 끝내지 말고 그 주소를 Chromium 계열이나 Firefox 로 연다. 끝까지 재생되는가. 배경에 네모난 자국이 없는가.
-        페이지 바탕을 진한 색으로 바꿔(document.body.style.background) 재생하는 동안에도 물건 둘레로 그 색이 비치는가
+     3. 재생: 아래 명령으로 서버를 띄운다. 주소를 `PREVIEW` 줄에 내고 바로 끝나며 서버는 따로 돈다. 턴을 끝내지 말고 그 주소를 둘째 명령에 준다.
+        둘째 명령은 페이지 바탕을 진한 색으로 바꿔 끝까지 재생하고, 다시 보기 단추를 눌러 한 번 더 재생한 뒤, 찍은 그림의 자리와 잰 사실을 낸다. 그 그림을 모두 연다.
+        ended 까지 갔는가. 다시 보기로도 그런가. 배경에 네모난 자국이 없는가. 재생하는 동안의 그림에서도 물건 둘레로 그 바탕색이 비치는가
         node "<S>/scripts/serve.mjs" "<폴더>/out" --state "<임시 폴더>/play.json"
-        Codex 면 띄우기와 끄기를 처음부터 승인 요청(sandbox_permissions: "require_escalated")으로 돌린다
-     4. 영상을 막았을 때: out/ 에서 film.webm 만 빼고 임시 폴더로 복사해, 3의 명령에서 폴더를 그 복사본으로, play.json 을 still.json 으로 바꿔 띄워 연다. 첫 그림에서 끝 그림으로 바뀌는가
+        node "<S>/scripts/watch.mjs" "<PREVIEW 의 주소>" --shots "<임시 폴더>/play"
+        브라우저를 직접 띄우거나 띄우는 코드를 짜지 않는다. Windows 의 Chrome 과 Edge 는 새 프로필로 뜰 때마다 빈 암호로 로그온해 봐서 사용자의 계정이 잠길 수 있다. 둘째 명령이 실패하면 한 번만 더 돌리고, 또 실패하면 재생은 못 봄이다.
+        Codex 면 띄우기, 보기, 끄기를 처음부터 승인 요청(sandbox_permissions: "require_escalated")으로 돌린다
+     4. 영상을 막았을 때: out/ 에서 film.webm 만 빼고 임시 폴더로 복사해, 3의 명령에서 폴더를 그 복사본으로, play.json 을 still.json 으로 바꿔 띄우고, 둘째 명령에 그 주소와 --shots "<임시 폴더>/still" 을 준다. fallback 으로 끝나고, 보인 차례가 first 에서 last 로 가고, 끝난 뒤의 그림이 끝 그림인가
      5. 서버 끄기: 판정을 내기 전에 띄운 서버마다 그 --state 파일로 끈다. `STOP stopped` 가 나온 것만 끔으로 센다.
         node "<S>/scripts/serve.mjs" --stop --state "<임시 폴더>/play.json"
      마지막 줄은 이 꼴로 쓴다. APPROVE 와 REJECT 가운데 하나만 쓴다.
