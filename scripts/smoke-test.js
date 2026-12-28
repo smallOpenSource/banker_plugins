@@ -2155,10 +2155,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^\*\*첫 동작은 `node [^\n]*interview\.mjs" new` 하나다\*\*[^\n]*1부터 하나씩 끝낸다\. `lfm` 과 `deep-research` 를 한꺼번에 부르지 않는다[^]*^2\. `ask` 를 실행한다\.[^\n]*`\[보낼 글\]` 이 나올 때까지 되풀이한다[^\n]*손으로 써서 보내지 않는다/m],
     // A session asked how users sign in with the answer in the README it had not opened.
     ['skills/ultra-interview/SKILL.md', /^- I 후보는 저장소의 README[^\n]*연 저장소 파일이 없으면 `ask` 가 글을 내지 않는다/m],
-    // law.go.kr answers 200 with no article text; three sessions then asked the user about the law or left it out.
+    // law.go.kr/법령/<name> answers 200 with no article text; sessions then asked the user about the law or left it out. lsLinkProc.do has the text.
     // The copy on Wikisource can be an old edition (2014 for the Labor Standards Act), so its values are not taken as they are.
     ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
-    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: `law\.go\.kr` [^\n]*시행일[^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
+    ['skills/ultra-interview/SKILL.md', /^- 한국 법령: [^\n]*law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^\n]*&mode=10[^\n]*"\[시행 <날짜>\]"[^\n]*있을 때만[^\n]*\n- [^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*법이 정하는 것은 본문을 못 읽었어도 질문으로 바꾸지 않는다\.\*\*[^\n]*I 로[^\n]*값을 기억으로 적지 않는다[^\n]*\n {2}- 셈에서는 다른 I 처럼 해결이다/m, /1차 출처를 못 찾았으면 \*\*찾았다고 하지 마라\.\*\* 그 항목은 P 로 내린다/],
     ['skills/ultra-interview/references/forms.md', /^\| 3 \| [^\n]*정하는 값을 따름 \| I \| 본문 확인 못 함\.[^]*^- 내역: [^\n]*본문 확인 못 한 법 1: #3/m],
     // The rules were all there and a small model broke them in every session, so a script now checks the draft and writes both messages.
