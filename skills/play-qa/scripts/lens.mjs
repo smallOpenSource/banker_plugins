@@ -1,7 +1,7 @@
 // lens.mjs - 재는 탭 안에서 도는 함수들. 찍은 그림을 풀어 measure.mjs 로 재고, 볼 그림을 붙여 만듦
 // player.mjs 가 measure.mjs 와 이 파일의 함수 글을 함께 넣음. 화면 글꼴이 없는 PC 가 있어 그림 안의 글은 영문과 숫자만 씀
 /* global document, fetch, createImageBitmap, OffscreenCanvas, window, FileReader */
-/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, readings, happenings */
+/* global changedCells, countOn, drawnCells, either, without, movedBy, playBox, isBlank, readings, happenings, placesOf, followsTouch */
 
 export const SIDE = 640;       // 조작 하나를 잴 때 그림의 긴 변
 export const WATCH_SIDE = 420; // 이어 찍은 그림을 잴 때의 긴 변
@@ -51,11 +51,20 @@ export function lookAtRun(keys, endAt, quiet) {
   const moved = quiet && !whole && countOn(only) ? movedBy(frames[0], frames[endAt], only) : null;
   return { cols: first.cols, rows: first.rows, scale, active, last, peak, moved: moved && { dx: Math.round(moved.dx / scale), dy: Math.round(moved.dy / scale) } };
 }
+/** 닿은 때에 바뀌어 남은, 점수 자리가 아닌 곳. 많아야 둘. [{ x, y, w, h, held, frame }] 자리는 화면 화소, held 는 바뀌기 전의 장, frame 은 처음 바뀐 장 */
+export function otherPlaces(keys, frames, events, scale) {
+  const met = events.some((e) => e.touch) ? events.filter((e) => e.touch) : events;
+  return placesOf(frames, met).slice(0, 12).map((b) => {
+    const x = Math.max(0, b.x / scale - 6), y = Math.max(0, b.y / scale - 6), box = { x: Math.round(x), y: Math.round(y), w: Math.round(b.w / scale + 12), h: Math.round(b.h / scale + 12) }, r = readings(keys.map((k) => pixels(k, 0, box)));
+    return { ...box, held: r.held, frame: r.changes[0], n: r.changes.length, ok: r.fresh && !r.noisy && followsTouch(r.changes, met) };
+  }).filter((b) => b.ok).sort((a, b) => b.n - a.n).slice(0, 2).map(({ x, y, w, h, held, frame }) => ({ x, y, w, h, held, frame }));
+}
 /** at 이 없으면 숫자는 재지 않음(이기고 지는 조건만 보는 줄) */
 export function lookAtWatch(keys, at) {
   const scale = scaleOf(keys[0], WATCH_SIDE), box = at ? { x: at[0] - 6, y: at[1] - 6, w: at[2] + 12, h: at[3] + 12 } : { x: 0, y: 0, w: 0, h: 0 };
   const score = !at ? { changes: [], noisy: false, blank: false } : readings(keys.map((k) => pixels(k, 0, box)));
-  const found = happenings(keys.map((k) => pixels(k, WATCH_SIDE)), { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale });
+  const frames = keys.map((k) => pixels(k, WATCH_SIDE)), found = happenings(frames, { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale });
+  if (at && !score.changes.length) score.other = otherPlaces(keys, frames, found, scale);
   return { score, events: found.map((e) => ({ ...e, x: Math.round(e.x / scale), y: Math.round(e.y / scale), ...(e.to ? { to: e.to.map((v) => Math.round(v / scale)) } : {}) })) };
 }
 
@@ -94,21 +103,21 @@ export function drawSheet(spec) {
   spec.cells.forEach((cell, i) => {
     const x = gap + (i % spec.across) * (spec.w + gap), y = head + Math.floor(i / spec.across) * full;
     g.fillStyle = cell.hot ? '#c04a00' : '#111'; g.font = 'bold 15px sans-serif'; g.fillText(cell.label, x, y + text / 2, spec.w);
-    if (strip) drawShot(g, { key: cell.key, crop: cell.part }, x, y + text, spec.w, strip - 4);
+    if (strip && cell.part !== null) drawShot(g, { key: cell.key, crop: cell.part }, x, y + text, spec.w, strip - 4);
     drawShot(g, cell, x, y + text + strip, spec.w, spec.h);
   });
   return asJpeg(canvas);
 }
-/** 자리를 읽을 수 있게 100 화소마다 눈금을 넣은 화면 */
+/** 자리를 읽을 수 있게 100 화소마다 눈금을 넣은 화면. 눈금 글은 아래와 오른쪽에 둠: 왼쪽 위에 여백이 있으면 그림의 화소로 읽은 자리가 그만큼 밀림 */
 export function drawRuler(key) {
   const img = window.shots.get(key), edge = 44, canvas = new OffscreenCanvas(img.width + edge, img.height + edge), g = canvas.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); g.drawImage(img, edge, edge);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height); g.drawImage(img, 0, 0);
   g.font = 'bold 14px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
   const line = (v, down) => {
     g.strokeStyle = 'rgba(255,45,149,.45)'; g.lineWidth = 1; g.beginPath();
-    if (down) { g.moveTo(edge + v + 0.5, edge - 8); g.lineTo(edge + v + 0.5, canvas.height); } else { g.moveTo(edge - 8, edge + v + 0.5); g.lineTo(canvas.width, edge + v + 0.5); }
+    if (down) { g.moveTo(v + 0.5, 0); g.lineTo(v + 0.5, img.height + 8); } else { g.moveTo(0, v + 0.5); g.lineTo(img.width + 8, v + 0.5); }
     g.stroke(); g.fillStyle = '#111';
-    if (down) g.fillText('x' + v, edge + v, edge / 2); else g.fillText('y' + v, edge / 2, edge + v);
+    if (down) g.fillText('x' + v, Math.max(14, v), img.height + edge / 2); else g.fillText('y' + v, img.width + edge / 2, Math.max(8, v));
   };
   for (let x = 0; x < img.width; x += 100) line(x, true);
   for (let y = 0; y < img.height; y += 100) line(y, false);

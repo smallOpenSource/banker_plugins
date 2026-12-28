@@ -169,7 +169,7 @@ export function isBlank(img) {
 
 // ---------- 이어 찍은 그림(점수, 목숨) ----------
 
-/** 점수 자리에 보인 값들. 지나가는 것이 가린 짧은 동안은 값으로 치지 않음. { changes: [장…], noisy, blank } */
+/** 점수 자리에 보인 값들. 지나가는 것이 가린 짧은 동안은 값으로 치지 않음. { changes: [장…], held, noisy, blank, fresh } held 는 처음 바뀌기 전의 값이 온전히 보인 마지막 장, blank 는 반 넘는 장이 빈 것(지나가는 것이 잠깐 보여도 빈 자리), fresh 는 한 번 바뀐 뒤 앞의 값으로 돌아오지 않은 것(점수나 목숨처럼) */
 export function readings(crops) {
   const kinds = [], ids = crops.map((c) => {
     let k = kinds.findIndex((o) => { let n = 0; for (const v of changedPixels(o, c, 60)) n += v; return n < 10; });
@@ -178,9 +178,8 @@ export function readings(crops) {
   });
   const parts = [];
   ids.forEach((id, i) => { const last = parts[parts.length - 1]; if (last && last.id === id) last.n++; else parts.push({ id, from: i, n: 1 }); });
-  const steady = parts.filter((p) => p.n >= 3), changes = [];
-  steady.forEach((p, i) => { if (i && steady[i - 1].id !== p.id) changes.push(p.from); });
-  return { changes, noisy: steady.reduce((s, p) => s + p.n, 0) < crops.length * 0.5, blank: crops.every(isBlank) };
+  const steady = parts.filter((p) => p.n >= 3), turns = steady.map((p, i) => [steady[i - 1], p]).filter(([a, b]) => a && a.id !== b.id), changes = turns.map(([, b]) => b.from);
+  return { changes, held: turns.length ? turns[0][0].from + turns[0][0].n - 1 : 0, noisy: steady.reduce((s, p) => s + p.n, 0) < crops.length * 0.5, blank: !changes.length && crops.filter(isBlank).length > crops.length / 2, fresh: new Set(steady.map((p) => p.id)).size === changes.length + 1 };
 }
 /** 화소마다 가운데 값. 움직이는 것이 빠진, 늘 있는 것만의 그림 */
 export function usual(frames) {
@@ -271,4 +270,27 @@ export function happenings(frames, skip) {
     for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], board, reach).filter((v) => !known(i + 1, v))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
   }
   return out.sort((a, b) => a.frame - b.frame);
+}
+/** 닿거나 사라진 장(events)의 앞과 뒤에서, 지나가는 것을 뺀 늘 있는 것이 달라진 자리들 { x, y, w, h }. 닿은 자리와 큰 것은 뺌. 점수 자리를 잘못 짚었을 때 진짜 자리를 찾는 데 씀 */
+export function placesOf(frames, events) {
+  const { width, height } = frames[0], out = [], near = (a, b, by) => a.x - by < b.x + b.w && b.x < a.x + a.w + by && a.y - by < b.y + b.h && b.y < a.y + a.h + by;
+  for (const f of [...new Set(events.map((e) => e.frame))].slice(0, 8)) {
+    const was = frames.slice(Math.max(0, f - 6), f - 1), is = frames.slice(f + 2, f + 7);
+    if (was.length < 3 || is.length < 3) continue;
+    const spots = events.filter((e) => e.frame === f).flatMap((e) => [[e.x, e.y], ...(e.to ? [e.to] : [])]).map(([x, y]) => ({ x, y, w: 0, h: 0 }));
+    for (const isle of islands(changedPixels(usual(was), usual(is), 40), width, height, 4)) {
+      let box = { x: isle.x0, y: isle.y0, w: isle.x1 - isle.x0 + 1, h: isle.y1 - isle.y0 + 1 };
+      if (box.w > width * 0.35 || box.h > height * 0.2 || spots.some((s) => near(s, box, 12))) continue;
+      for (let i; (i = out.findIndex((o) => near(o, box, 4))) >= 0;) {
+        const [o] = out.splice(i, 1), x = Math.min(o.x, box.x), y = Math.min(o.y, box.y);
+        box = { x, y, w: Math.max(o.x + o.w, box.x + box.w) - x, h: Math.max(o.y + o.h, box.y + box.h) - y };
+      }
+      out.push(box);
+    }
+  }
+  return out;
+}
+/** 바뀐 장(changes)의 반 넘게가 닿은 장 바로 뒤인지 */
+export function followsTouch(changes, events) {
+  return changes.length > 0 && changes.filter((c) => events.some((e) => c >= e.frame - 2 && c <= e.frame + 3)).length * 2 > changes.length;
 }

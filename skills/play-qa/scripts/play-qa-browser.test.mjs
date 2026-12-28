@@ -95,6 +95,19 @@ setInterval(() => { if (!on) return; x = Math.max(25, Math.min(575, x + (held.Ar
 })();
 </script>`;
 
+// 열매를 바구니로 받는 게임. 가만히 있어도 셋 가운데 둘은 받고, 셋째 열매는 점수 글자 바로 오른쪽 아래를 지나 떨어짐. bad: 받아도 숫자 그대로
+const fruit = ({ bad = false }) => `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#1d1408;display:grid;place-items:center}</style><canvas id="c" width="420" height="700"></canvas><script>
+const c = document.getElementById("c"), g = c.getContext("2d"), fruits = []; let on = false, x = 210, n = 0, tick = 0, lit = 0;
+c.onpointerdown = (e) => { if (!on) on = true; else x = e.offsetX; }; c.onpointermove = (e) => { if (on && e.buttons) x = e.offsetX; };
+setInterval(() => { if (!on) return; if (tick++ % 60 === 0) fruits.push({ x: [210, 210, 95][Math.floor(tick / 60) % 3], y: 0 }); if (lit) lit--; for (const f of [...fruits]) { f.y += 5; const got = f.y > 600 && f.y < 625 && Math.abs(f.x - x) < 50; if (got) { lit = 12; ${bad ? "" : "n++;"} } if (got || f.y > 700) fruits.splice(fruits.indexOf(f), 1); } }, 16);
+(function draw() {
+  g.fillStyle = "#33240f"; g.fillRect(0, 0, 420, 700); g.fillStyle = "#fff4dd"; g.font = "bold 24px sans-serif";
+  if (!on) g.fillText("Tap to start", 140, 340);
+  else { g.fillText("Fruit " + n, 16, 36); g.fillStyle = "#ff5a4e"; for (const f of fruits) { g.beginPath(); g.arc(f.x, f.y, 12, 0, 7); g.fill(); } g.fillStyle = lit ? "#ffe27a" : "#b07a3c"; g.fillRect(x - 40, 620, 80, 22); }
+  requestAnimationFrame(draw);
+})();
+</script>`;
+
 // 화면보다 긴 페이지에 놓인 게임. 캔버스 밖을 끌면 페이지만 밀리고, 안을 끌면 상자가 따라옴
 const long = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:1700px;background:#0d1322}canvas{touch-action:none;position:absolute;left:180px;top:320px}</style><canvas id="c" width="360" height="640"></canvas><script>
 const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, y = 300, down = false;
@@ -137,7 +150,7 @@ async function play(name, target, device, plan) {
 }
 /** 줄마다 판정을 적고 보고 글을 받음 */
 async function reported(got, verdicts) {
-  for (const r of got.plan.rows) Object.assign(r, { code: got.outs[r.n].code, before: "앞", after: "뒤", ...verdicts[r.n] });
+  for (const r of got.plan.rows) Object.assign(r, { code: got.outs[r.n].code, before: "앞 0", after: "뒤 0", ...verdicts[r.n] });
   writeFileSync(join(got.dir, "plan.json"), JSON.stringify(got.plan));
   return run("report", got.dir);
 }
@@ -152,7 +165,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/rain": boat({ rain: true }), "/rain-bad": boat({ rain: true, bugs: ["left"] }), "/stuck": stuck, "/tall": tall, "/star": star, "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/rain": boat({ rain: true }), "/rain-bad": boat({ rain: true, bugs: ["left"] }), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -253,6 +266,28 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const seen = got["coin-far"].outs[4].main.events, said = { because: `세 판 모두 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
     const far = await reported(got["coin-far"], { ...fine, 4: { verdict: "확인하지 못함", ...said } });
     assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 세 판 모두[^\n]*3판, 모두 36초를 놀아 봄/);
+  });
+
+  test("점수 자리를 잘못 짚어도 멀쩡한 게임의 점수를 결함으로 받지 않고 진짜 자리를 알려 줌. 숫자가 오르지 않는 게임은 결함으로 냄", { timeout: 1_500_000 }, async () => {
+    // 놀이판은 (150, 290) 에서 시작함. 글자는 (166, 304) 에서 약 90x26. 밀린 자리는 눈금 여백만큼 어긋난 빈 곳, 낱말 자리는 숫자를 뺀 "Fruit"
+    const right = [160, 300, 130, 36], shifted = [210, 346, 90, 36], word = [160, 300, 40, 36], bug = { verdict: "결함", frame: 9, because: "열매가 바구니에서 사라지고 바구니가 번쩍이는데 숫자가 그대로임" };
+    const row = (at) => ({ guide: ["Tap to start", "Each fruit is worth 1 point"], rows: [{ n: 1, device: "phone", kind: "start", guide: 1, do: { tap: [360, 640] }, expect: "바뀜" }, { n: 2, device: "phone", kind: "score", guide: 2, do: { wait: true }, at, secs: 12, expect: "열매마다 1점" }] });
+    for (const [name, at] of [["fruit-shifted", shifted], ["fruit-word", word]]) {
+      const got = await play(name, `${base}/fruit`, "phone", row(at));
+      assert.deepEqual([got.outs[2].changed, got.outs[2].main.blank], [false, name === "fruit-shifted"], got.log);
+      assert.doesNotMatch(got.log, /결함을 가리킴/);
+      const wrong = await reported(got, { 1: { verdict: "됨" }, 2: bug });
+      assert.match(wrong.text, /고칠 것 1건[^]*잘못 짚은 듯함/, wrong.text);
+      const [place] = got.outs[2].main.other;
+      assert.ok(place && place.x >= 215 && place.x <= 260 && place.y >= 290 && place.y <= 315, `숫자의 자리를 찾음 ${JSON.stringify(place)}\n${got.log}`);
+      if (name !== "fruit-word") continue;
+      const fixed = await play("fruit-fixed", `${base}/fruit`, "phone", row([place.x, place.y, place.w, place.h]));
+      assert.equal(fixed.outs[2].changed, true, "알려 준 자리로 고치면 숫자가 오른 것을 잼");
+      assert.match((await reported(fixed, { 1: { verdict: "됨" }, 2: { verdict: "됨" } })).text, /실제 결함: 0건/);
+    }
+    const bad = await play("fruit-bad", `${base}/fruit-bad`, "phone", row(right)), [touch] = bad.outs[2].main.events.filter((e) => e.touch);
+    assert.ok(bad.outs[2].changed === false && touch && !bad.outs[2].main.other.length, bad.log);
+    assert.match((await reported(bad, { 1: { verdict: "됨" }, 2: { ...bug, frame: touch.frame } })).text, /실제 결함: 1건/);
   });
 
   test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 안에서도 끌어 보고, 멀쩡한 게임의 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {

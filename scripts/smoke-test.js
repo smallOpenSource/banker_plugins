@@ -2294,6 +2294,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 그대로 답으로 보낸다/m],
     ['skills/play-qa/SKILL.md', /`report` 가 `\[보낼 글\]` 을 냈을 때만 답한다[^]*--because "<사용자의 말 원문>"[^]*다른 키와 다른 입력은 저마다 줄이다/],
     ['skills/play-qa/SKILL.md', /자리를 맞추는 조작도 해 보기 전에 한계로 넘기지 않는다[^]*규칙은 `skip` 으로 넘길 수 없다[^]*`score` 는 `\{"play": true\}` 로 놀아 본 뒤에만 받는다/],
+    ['skills/play-qa/SKILL.md', /띠에서 직접 읽은 숫자를 적는다\. 띠에 숫자가 없으면 결함이 아니라 `at` 을 잘못 짚은 것이다/],
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],

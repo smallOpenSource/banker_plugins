@@ -13,7 +13,7 @@ const WANT = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 
 function watched(way, state) {
   const runs = good(state.runs[way.id]), shown = runs.filter((r) => r.sheets).pop() || runs[0];
   return { way, runs, shown, ready: runs.length > 0, blank: runs.some((r) => r.score.blank), scrolled: runs.some((r) => r.scrolled), noisy: runs.every((r) => r.score.noisy),
-    changes: runs.some((r) => r.score.changes.length) ? shown.score.changes : [], events: shown ? shown.events : [], frames: Math.max(0, ...runs.map((r) => r.frames)), sheets: shown ? list(shown.sheets) : [] };
+    changes: runs.some((r) => r.score.changes.length) ? shown.score.changes : [], other: runs.some((r) => r.score.changes.length) ? [] : list(shown && shown.score.other), events: shown ? shown.events : [], frames: Math.max(0, ...runs.map((r) => r.frames)), sheets: shown ? list(shown.sheets) : [] };
 }
 function pressed(way, state) {
   const probe = state.probes[way.id], ready = good(state.runs[way.id]).length > 1 && good(state.controls[controlId(way)]).length > 0;
@@ -25,7 +25,7 @@ function misplaced(d, state) {
   return out && d.j && (d.j.changed === false || d.j.scrolled) && other ? other.name : '';
 }
 const anyOf = (seen) => (seen.includes(true) ? true : seen.includes(null) ? null : false);
-const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], events: [], frames: 0, sheets: [] });
+const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], other: [], events: [], frames: 0, sheets: [] });
 const scoreSeen = (d) => (d.noisy || d.scrolled || !d.way.at ? null : d.changes.length > 0);
 // 시작인데 조금만 바뀌었거나 도로 돌아온 것은 기계가 가르지 않음
 const pressSeen = (d) => (d.way.kind === 'start' && d.j.changed && !(d.j.stays && d.j.share >= START_SHARE) ? null : d.j.changed);
@@ -76,15 +76,17 @@ function pressedWords(d) {
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
 }
+const placeOf = (b) => '[' + [b.x, b.y, b.w, b.h].join(', ') + ']';
 /** 놀아 본 판의 수와 시간, 그동안 닿은 듯한 장의 수. 놀아 보기가 아니면 빈 글 */
 function played({ way, runs }) {
   const met = runs.reduce((n, r) => n + r.events.filter((e) => e.touch).length, 0);
   return way.play ? runs.length + '판, 모두 ' + runs.length * way.secs + '초를 놀아 봄. 움직이던 것이 다른 것에 닿아 사라진 듯한 장 ' + met + '개. ' : '';
 }
 function watchedWords(d) {
-  if (d.blank) return '점수 자리(at)에 글자가 없음. 눈금을 다시 읽어 at 을 고침';
+  const other = list(d.other).length ? '. 닿은 때에 바뀌어 남은 다른 자리: ' + d.other.map(placeOf).join(', ') : '';
+  if (d.blank) return '점수 자리(at)에 글자가 없음. 눈금을 다시 읽어 at 을 고침' + other;
   const score = !d.way.at ? '이기고 지는 것은 기계가 재지 못함. ' + d.frames + '장에서 끝난 화면을 찾음' : d.scrolled ? '조작이 페이지를 밀어(스크롤) 점수 자리를 잴 수 없음' : d.noisy ? '점수 자리가 쉬지 않고 바뀌어 잴 수 없음' : d.changes.length ? '점수 자리가 바뀐 장 ' + d.changes.slice(0, 6).join(', ') : '점수 자리는 ' + d.frames + '장 내내 그대로(' + d.runs.length + '번)';
-  return played(d) + score + '. ' + (d.events.length ? '살펴볼 장 ' + d.events.slice(0, 5).map((e) => e.frame + '(' + e.how + ', ' + e.x + ', ' + e.y + ')').join(', ') : '따로 살펴볼 장을 찾지 못함');
+  return played(d) + score + other + '. ' + (d.events.length ? '살펴볼 장 ' + d.events.slice(0, 5).map((e) => e.frame + '(' + e.how + ', ' + e.x + ', ' + e.y + ')').join(', ') : '따로 살펴볼 장을 찾지 못함');
 }
 export function measuredWords(o) {
   if (o.blocked) return '이 기기에서 게임에 들어가지 못해 해 보지 못함';
@@ -95,14 +97,17 @@ export function measuredWords(o) {
   return (froze ? froze + '. 다른 판: ' : '') + (o.row.kind === 'score' ? name(o.main) + watchedWords(o.main) : o.ways.map((d) => name(d) + pressedWords(d)).join(' / ')) + (o.left ? '. 조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 감' : '');
 }
 const framesOf = (events) => [...new Set(events.map((e) => e.frame))].slice(0, 4).join(', ');
+/** 점수 자리는 그대로인데 닿은 때에 다른 자리가 바뀌어 남음. 자리를 잘못 짚은 것일 수 있음. 거기 있는 것을 other 에 적으면 풀림 */
+const astray = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o.changed === false && list(o.main.other).length > 0 && !(filled(o.row.other) && o.row.other.trim().length >= 6);
+const astrayHint = (o) => '점수 자리(at)를 잘못 짚은 듯함: 적은 자리는 그대로인데 ' + o.main.other.map(placeOf).join(', ') + ' 가 닿은 때에 바뀌어 남음. 그림의 OTHER PLACE 칸에서 그 자리의 앞뒤를 봄. 점수나 목숨의 숫자면 at 을 그 자리로 고치고 run 을 다시 실행함. 다른 것이면 other 에 거기 있는 것을 적음';
 /** 점수가 그대로인데 살펴볼 장이 있음. 잰 것은 결함을 가리킴 */
-const pointsAtBug = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o.changed === false && o.main.events.length > 0;
+const pointsAtBug = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o.changed === false && !o.main.blank && !astray(o) && o.main.events.length > 0;
 const touched = (o) => (pointsAtBug(o) ? touchesOf(o.main.events) : []);
 function touchHint(list) {
   const all = list.map((t) => t.frame + '번 장 (' + t.x + ', ' + t.y + ')' + (t.lit ? '(닿은 것의 색이나 꼴도 바로 그때 바뀜)' : '')).join(', ');
   return '잰 것은 결함을 가리킴: 점수 자리가 내내 그대로인데 움직이던 것이 다른 것에 닿는 자리에서 사라짐: ' + all + '. 확대 그림에서 분홍 표시는 사라지기 바로 앞의 자리, 주황 표시는 그것이 이어 갔을 자리. 장 사이가 0.2초라 닿는 순간은 찍히지 않을 수 있으니, 주황 표시가 받는 것에 걸치고 다음 장에 없으면 닿은 것임. 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호';
 }
-export const bugHint = (o) => (touched(o).length ? touchHint(touched(o)) : pointsAtBug(o) ? (o.main.way.play ? '결함일 수 있음(조작한 것이 자리를 옮긴 것뿐이면 아님)' : '잰 것은 결함을 가리킴') + ': 점수 자리가 내내 그대로인데 ' + framesOf(o.main.events) + '번 장에서 무엇이 닿거나 사라짐. 확대 그림 한 장에서 그 장만 보고, 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 그 그림의 위쪽 띠에 숫자가 온전히 보이지 않으면 at 을 고치고 run 을 다시 실행함' : '');
+export const bugHint = (o) => (astray(o) ? astrayHint(o) : touched(o).length ? touchHint(touched(o)) : pointsAtBug(o) ? (o.main.way.play ? '결함일 수 있음(조작한 것이 자리를 옮긴 것뿐이면 아님)' : '잰 것은 결함을 가리킴') + ': 점수 자리가 내내 그대로인데 ' + framesOf(o.main.events) + '번 장에서 무엇이 닿거나 사라짐. 확대 그림 한 장에서 그 장만 보고, 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 그 그림의 위쪽 띠에 숫자가 온전히 보이지 않으면 at 을 고치고 run 을 다시 실행함' : '');
 
 // ---------- 판정이 근거에 맞는지 ----------
 
@@ -136,12 +141,16 @@ function pressedProblem(r, o) {
     [bad && !o.changed && torn(o) && !why, '다른 방법은 잴 때마다 갈렸음. 확인하지 못함 으로 두거나, 그림에서 본 결함의 근거를 because 에 적음']
   ]);
 }
+/** before 나 after 에 적은 첫 숫자. "7번 장" 같은 장 번호는 뺌. 없으면 빈 글 */
+const numberIn = (v) => (/\d+/.exec(String(v ?? '').replace(/\d+\s*번/g, '')) || [''])[0];
 const namesFrame = (r, events) => events.some((e) => new RegExp('(?<!\\d)' + e.frame + '(?!\\d)').test(r.because || ''));
 function scoreProblem(r, o) {
   const { events, frames } = o.main, bad = r.verdict === '결함', why = reason(r);
   const framed = Number.isInteger(r.frame) && r.frame >= 0 && r.frame < frames;
   return firstOf([
     [o.ways.some((d) => d.blank), '점수 자리(at)에 글자가 없음. play 그림의 눈금으로 at 을 고치고 run 을 다시 실행함'],
+    [bad && r.at && (!numberIn(r.before) || !numberIn(r.after)), '그림의 위쪽 띠에서 읽은 숫자를 before 와 after 에 그대로 적음(목숨이 그림이면 센 수). 띠에 숫자가 보이지 않으면 결함이 아니라 자리를 잘못 짚은 것이니 at 을 고치고 run 을 다시 실행함'],
+    [bad && r.at && numberIn(r.before) !== numberIn(r.after) && !why, 'before 의 숫자와 after 의 숫자가 다름. 숫자가 바뀌었는데도 결함이면 무엇이 안내와 다른지 because 에 적음'],
     [r.verdict === '됨' && o.changed === false, '점수 자리가 내내 그대로라 됨 이 아님. 행동이 된 장이 있으면 결함, 없으면 more 에 다른 방법을 더함'],
     [o.changed === null && !o.main.way.at && !why, '이기고 지는 것은 그림으로만 봄. 게임이 끝났거나 끝났어야 할 장의 번호와 거기서 본 것을 because 에 적음'],
     [o.changed === null && !why, '점수 자리를 잴 수 없었음. 그림에서 읽은 값을 because 에 적음'],
@@ -178,6 +187,7 @@ export function verdictProblem(o) {
     [o.hung && !o.froze && r.verdict !== VERDICTS[2] && !reason(r), '한 판에서 게임이 멈췄으나 다시 하니 멈추지 않음. 그림에서 본 근거를 because 에 적음'],
     [o.left && r.verdict === '결함' && (o.left === NOWHERE || !reason(r)), '조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 감.' + (o.left === NOWHERE ? '' : ' 안내에 있는 단추가 없는 페이지로 간 것이면 그 화면에서 본 것을 because 에 적음.') + ' 그 밖은 게임의 결함으로 세지 않음. do 의 자리를 고치고 run 을 다시 실행하거나, verdict 를 확인하지 못함 으로 하고 because 에 본 것을 적음'],
     [o.left && !reason(r), '조작 뒤 ' + o.left + ' 로 옮겨 감. 그곳이 게임의 화면인지 because 에 적음'],
+    [astray(o), bugHint(o)],
     [open(r) && unsaid(r, o).length, bugHint(o) + '. 아니면 "saw": {' + unsaid(r, o).map((f) => '"' + f + '": "<' + f + '번 장과 그 앞뒤에서 사라진 것과 주황 표시 자리에 있는 것>"').join(', ') + '} 를 장마다 적음'],
     [open(r) && bugHint(o) && !touched(o).length && !namesFrame(r, o.main.events), bugHint(o) + '. 아니면 그 장 번호와 거기서 본 것을 because 에 적음'],
     [open(r) && !reason(r), 'because 에 확인하지 못한 까닭을 적음'],
