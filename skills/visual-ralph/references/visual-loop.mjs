@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
 import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
+import { readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
@@ -331,14 +332,26 @@ function namesLine(bare) {
   return `색과 간격의 이름: ${bare.left.join(", ")}가 값 그대로임${bare.why ? `. 까닭: ${bare.why}` : ""}`;
 }
 
+// What ralph's reviewer has to know of the picture. One rejected the work for the contrast of colors the user had approved
+// in it: nothing the run could change.
+export const reviewerText = (dir) => [
+  `목표 그림 ${resolve(dir, "reference.png")} 은 사용자가 승인한 것이다. 그 그림에 있는 색, 크기, 배치는 거절 까닭이 아니다. 그 그림에서 온 염려(명도비 등 접근성)는 거절하지 말고 '남길 것: <한 줄>' 로 하나씩 적는다.`,
+  "코드의 결함, 못 미친 수용 기준, 그림에 없는데 이 작업이 만든 문제(요소의 종류나 이름, 키보드 조작 등)는 그대로 거절한다.",
+  "판정은 마지막에 'VERDICT: APPROVE' 나 'VERDICT: REJECT' 한 줄로 적는다.",
+];
+
+// A run left the cleaning out because it had changed little.
+const DESLOP = "승인받은 뒤 `oh-my-claudecode:ai-slop-cleaner` 스킬로 이 작업이 바꾼 파일의 슬롭 정리. 바꾼 것이 적다는 것은 건너뛸 까닭이 아니고, ralph 를 --no-deslop 으로 시작했을 때만 뺌";
+
 // The steps after the 90, one order for all: a report sent before cancel is turned back by OMC's Stop hook.
 function endLines(dir, last) {
-  const signoff = join(dirname(fileURLToPath(import.meta.url)), "ralph-signoff.mjs");
+  const signoff = join(dirname(fileURLToPath(import.meta.url)), "ralph-signoff.mjs"), id = process.env.CLAUDE_CODE_SESSION_ID || "<세션 번호>";
   return [
     "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
-    `1. ralph 의 검토자에게 지금 코드를 보이고 슬롭 정리. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
-    codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함. cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
+    `1. ralph 의 검토자에게 지금 코드를 보임. 지시에 맨 아래의 [검토자에게 줄 글] 을 그대로 넣음. 거절하면 고치고 다시 받음. ${codex(dir) ? "슬롭 정리는 ralph 의 절차대로 함" : DESLOP}. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
+    codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함(둘 다 --session ${id} 가 있어야 함). cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
     `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 cancel 을 부르라고 하니, 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
+    "", "[검토자에게 줄 글]", ...reviewerText(dir),
   ];
 }
 
@@ -403,6 +416,7 @@ function leftOf(o) {
     o.ralph && o.reviewer !== "approved" ? `ralph 검토자의 승인이 없음(--reviewer ${o.reviewer || "없음"})` : null,
     o.checks ? null : "빌드와 시험(--checks)이 없음",
     o.checks && !["0", "none"].includes(o["checks-exit"]) ? `빌드와 시험이 통과하지 않음(--checks-exit ${o["checks-exit"] || "없음"})` : null,
+    o.closeout ? "ralph 의 마무리 기록(closeout)이 거부됨" : null,
   ];
 }
 
@@ -420,10 +434,22 @@ const madeLines = (dir, o) => [
   ...(codex(dir) ? [] : [costLine(repoOf(dir), process.env)]),
 ];
 
+// What the last reviewer since the approval let pass but wants looked after, from the runtime's record of it.
+function watchedIn(dir) {
+  const since = changedAt(join(dir, "approval.md"));
+  return since ? watchLines(readReviews({ codex: codex(dir), since, env: process.env, planned: false })?.after.at(-1)) : [];
+}
+
 // The report command as it was called, for after cancel. A quote or a line break in a value would not come through a shell.
 function sameReport(dir, o) {
   const given = Object.entries(o);
   return given.some(([, v]) => /['\r\n]/.test(v)) ? "바로 앞에 실행한 report 명령을 인자까지 그대로 다시 실행한다" : [reportOf(dir), ...given.map(([k, v]) => `--${k} '${v}'`)].join(" ");
+}
+
+// A refused closeout is in the first line: one report said it was done, and further down that it had been refused.
+function headLines(why, o) {
+  if (!why.length) return ["visual-ralph: 완료"];
+  return [`visual-ralph: 미완료${o.closeout ? "(ralph 의 마무리 기록이 거부됨)" : ""}`, `미완료 까닭: ${why.join(". ")}`];
 }
 
 function report(dir, o) {
@@ -436,13 +462,13 @@ function report(dir, o) {
   return {
     code: why.length ? 1 : 0, file,
     lines: [
-      `visual-ralph: ${why.length ? "미완료" : "완료"}`,
-      ...(why.length ? [`미완료 까닭: ${why.join(". ")}`] : []),
+      ...headLines(why, o),
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
       ...(s.skipped?.length ? [`판정을 받기 전에 다음 스샷을 찍은 것: ${s.skipped.map((n) => `shot-${n}.png`).join(", ")}`] : []),
       ...madeLines(dir, o),
       ...(s.last ? [namesLine(bare)] : []),
+      ...watchedIn(dir).map((l) => `남은 것: ${l}`),
       "남은 차이:", ...rest,
       `이 보고의 파일: ${file}`,
     ],

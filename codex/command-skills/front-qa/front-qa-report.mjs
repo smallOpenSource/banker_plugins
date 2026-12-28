@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RULES, baseOf, cancelFirst, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
-import { approved, blocked, readReviews } from "./review-records.mjs";
+import { approved, blocked, readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
 import { floorNote, floorOf, floorProblem } from "./test-floor.mjs";
 
@@ -195,7 +195,7 @@ function readAfter(data, book, reviews, codex) {
   const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base));
   if (problem) book.wrong.push(`reviews: ${problem}`);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
-  return { seats: seats.length ? seats : null, ralph, closeout: codex ? "" : text(data.closeout) };
+  return { seats: seats.length ? seats : null, ralph, closeout: codex ? "" : text(data.closeout), watch: watchLines(reviews?.after[reviews.after.length - 1]) };
 }
 
 function readRest(data, book) {
@@ -266,7 +266,7 @@ function render(run) {
     ...(plan.agreed ? [`- 합의하지 못한 계획으로 가기로 한 사용자의 답: ${plan.agreed}`] : []), `- 계획 파일: ${plan.files.map(code).join(", ") || NONE}`,
     "", "## 스펙에 없지만 레퍼런스와 달랐던 점", ...referenceLines(reference, base),
     "", "## 더한 의존성", ...points(rest.dependencies), "", "## 자동 시험으로 확인하지 못한 부분", ...points(open),
-    "", "## 구현 검토", ...reviewLines(after), "", "## 시험과 게이트", ...testLines(tests, repo, dir), "", "## 남은 것", ...points(rest.left),
+    "", "## 구현 검토", ...reviewLines(after), "", "## 시험과 게이트", ...testLines(tests, repo, dir), "", "## 남은 것", ...points(rest.left && [...rest.left, ...after.watch]),
     ...(stopped && wrong.length ? ["", "## 채우지 못한 것", ...points(missing(wrong))] : [])].join("\n");
 }
 

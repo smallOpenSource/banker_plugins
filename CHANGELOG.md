@@ -589,6 +589,8 @@
 - `setup-lsp`(jdtls), `audit-security`(Go 도구): OMC 의 효과 기록이 있는 저장소에서 설치 블록이 훅(`[EFFECT GUARD]`)에 막히던 것. 변수에 든 경로를 `mv` 로 옮기지 않는다.
 - `setup-sandbox`: Codex 설정을 고치려고 Python 3.11 이상을 깔지 않는다. 있는 `python3` 로 고치고 `codex mcp list` 가 읽는지로 확인하며, 읽지 못하면 되돌린다. Intel Mac 에서 `brew install python@3.12` 가 20분 넘게 소스를 빌드하던 일이 없다.
 - `motion-graphic-setup`: macOS 의 git 은 Homebrew 로 빌드하지 않고 `xcode-select --install` 로 설치하도록 안내한다.
+- `visual-ralph`, `ralph-qa`, `/banker:front-qa`, `ultra-chain`, `all-in-one`, `ultra-init`: OMC 의 Architect 가 `APPROVED` 라고 답하면서 `architectStatus: WATCH`(막지 않고 지켜볼 것)를 함께 적으면 승인으로 세지 않아 closeout 이 거부되던 것. 이제 승인으로 적고, 지켜볼 것은 보고의 남은 것에 옮긴다. `WATCH` 만 있거나 `BLOCK`, `REJECTED` 이면 전처럼 승인이 아니다.
+- `visual-ralph`: ralph 의 closeout 이 거부됐는데 보고의 첫 줄이 `완료` 이던 것. 이제 `미완료(ralph 의 마무리 기록이 거부됨)` 이다. 사용자가 승인한 목표 그림의 색을 까닭으로 검토자가 거절해 끝내지 못하던 것도 막는다. 검토자에게 줄 글을 `next` 가 내고, 그 그림에서 온 접근성 염려는 거절 대신 보고의 남은 것에 적는다. 바꾼 것이 적다며 슬롭 정리를 건너뛰지 않게 했다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

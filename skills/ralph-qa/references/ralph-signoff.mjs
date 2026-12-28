@@ -19,7 +19,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { approved, readReviews } from "./review-records.mjs";
+import { approved, readReviews, watchLines } from "./review-records.mjs";
 
 export const RULES = "rules-for-review.md";
 const STALE = 2 * 60 * 60 * 1000; // OMC's Stop hook lets a state go that nobody touched for this long
@@ -117,12 +117,18 @@ const steps = (report) => (report ? `2. cancel 보다 먼저 보고 명령을 �
 3. 그 명령이 부르라고 할 때 \`/oh-my-claudecode:cancel\` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 실행해 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글이나 손으로 쓴 요약은 답이 아니다`
   : `2. \`/oh-my-claudecode:cancel\` 을 ${BARE} 부른다. 그 전에 답을 내면 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
 3. 같은 턴에서 부른 스킬의 다음 단계나 보고로 간다. 마지막 답은 그 스킬의 보고다`);
+const closeout = (id) => `\`omc ralph closeout --deslop <completed|skipped> --session ${id}\``;
+// The report command reads these itself. Any other skill writes its own report.
+function watched(last, repo) {
+  const lines = watchLines(last);
+  return lines.length ? `${lines.join("\n")}\n${reportCommand(repo) ? "보고 명령이 남은 것에 옮기므로 따로 적지 않는다" : "부른 스킬의 보고에 남은 것으로 한 줄씩 적는다"}\n` : "";
+}
 const next = (id, repo) => `다음 할 일은 이 차례다.
-1. 슬롭 정리가 남았으면 하고 \`omc ralph closeout --deslop <completed|skipped> --session ${id}\`, \`omc ralph verify --session ${id}\`
+1. 슬롭 정리가 남았으면 하고 ${closeout(id)}, \`omc ralph verify --session ${id}\`
 ${steps(reportCommand(repo))}
-closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다. 그 오류 줄을 보고에 적는다(front-qa 는 자료의 closeout 칸, visual-ralph 는 report 의 --closeout). ${NO_HANDS}`;
-const refused = (why, repo) => `적지 않음: ${why}
-다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다.${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}`;
+closeout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 않는다. 그 오류 줄을 보고에 적는다(front-qa 는 자료의 closeout 칸, visual-ralph 는 report 의 --closeout). ${NO_HANDS}`;
+const refused = (why, repo, id) => `적지 않음: ${why}
+다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다(명령은 ${closeout(id)}).${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}`;
 
 function openStories(prd) {
   const open = prd.userStories.filter((s) => s.passes !== true).map((s) => s.id);
@@ -136,14 +142,14 @@ export function main(argv, env) {
   if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id, repo)}`, 1];
   // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
   const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
-  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음", repo), 1];
+  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음", repo, id), 1];
   const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
   if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id, repo)}`, 0];
   const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
   const problem = openStories(found.prd) || lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true));
-  if (problem) return [refused(problem, repo), 1];
+  if (problem) return [refused(problem, repo, id), 1];
   sign(found);
-  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${next(id, repo)}`, 0];
+  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${watched(last, repo)}${next(id, repo)}`, 0];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
