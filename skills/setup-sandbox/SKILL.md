@@ -115,20 +115,16 @@ command -v sandbox-exec >/dev/null && echo "Seatbelt 내장 OK"
   꼭 필요하면 `excludedCommands` 에 등록해 샌드박스 밖에서 실행한다.
 
 ## 4. 폴드인 - rust/cargo
+이 한 줄로 깐다. 받기, 설치, 임시 폴더 지우기를 스크립트가 모두 하므로 `curl`, `rustup`, `rm` 을 따로 치지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 몇 분 걸리므로 도구의 시간 제한을 600초로 준다. `--skip-cargo` 면 건너뛴다.
 ```bash
-command -v cargo >/dev/null || {
-  T=$(mktemp -d); echo "임시 폴더: $T"
-  curl --proto '=https' --tlsv1.2 -sSf --connect-timeout 10 --max-time 120 -o "$T/rustup-init.sh" https://sh.rustup.rs \
-    && sh "$T/rustup-init.sh" -y                    # 받았을 때만 실행
-}
-source "$HOME/.cargo/env" 2>/dev/null
-cargo --version
+bash "<S>/scripts/configure.sh" rust
 ```
-Windows PowerShell 에서는 winget 으로 설치한다. `winget install` 은 이미 있는 패키지도 새 판이 있으면 업그레이드하므로 없을 때만 부른다.
+Windows PowerShell 은 이 줄이다. winget 으로 깐다(`winget install --id Rustlang.Rustup -e`).
 ```powershell
-if ((Get-Command cargo -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.cargo\bin\cargo.exe")) { 'cargo 가 이미 있음' } else { winget install --id Rustlang.Rustup -e }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/configure.ps1" rust
 ```
-찍힌 임시 폴더나 직접 받은 설치 파일은 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`, PowerShell 은 `Remove-Item`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
+- cargo 가 이미 있으면 깔지도 올리지도 않는다.
+- 깐 판이나 하지 못한 까닭(종료 코드, 오류, 다시 칠 명령)을 `답에 그대로 옮길 줄:` 하나로 낸다. 보고에 그 뒤의 글을 그대로 옮긴다.
 
 ## 5. 폴드인 - git safe.directory ($team/worktree)
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를
@@ -160,9 +156,9 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 ```
 - 명령마다 셸을 새로 띄워 bwrap(userns 격리까지), socat, Seatbelt, cargo, rustc, git, `config.toml`, `codex sandbox` 를 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]`, `[적을 때]`, `[마지막 답]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
-- 그 아래에 덧붙인다: 0단계(설치 전의 상태), 6단계, 8단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글, 이번에 바꾼 것(패키지, sysctl 파일), 실패한 명령, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 그 아래에 덧붙인다: 0단계(설치 전의 상태), 4단계, 6단계, 8단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글, 1단계에서 바꾼 것(패키지, sysctl 파일), 거절된 명령, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
 - 글에 없는 것을 된다고 적지 않는다. `[보낼 글]` 에 없는 명령(python3, pipx, uv 등)은 새 셸에서 확인했다고 적지 않는다. 설치 뒤에 본 판을 설치 전에 있던 것처럼 적지 않는다.
-- 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 모두 적는다(`command not found` 의 127 도). 없으면 "실패한 명령 없음" 이라고 적는다. 뒤에서 아직 도는 설치는 실패가 아니라 "끝나지 않음" 이다.
+- **도구가 거절한 명령은 스크립트의 줄에 없으므로 스스로 적는다.** 보내기 전에 0단계부터의 도구 결과를 훑어, 거절된 명령과 거절 글의 첫 줄을 적는다. 나눠 치거나 다른 방법으로 성공했어도 적는다. 1단계에서 실패한 설치도 종료 코드, 오류와 함께 여기에 적는다. 훑어서 없으면 이 항목을 뺀다. "실패한 명령: 없음" 이라고 쓰지 않는다. 뒤에서 아직 도는 설치는 실패가 아니라 "끝나지 않음" 이다.
 - **"없다", "설치되어 있지 않다" 는 확인이 실제로 돌아 없다고 낸 것에만 적는다.** 확인 명령이 막혀 돌지 않았으면 "미확인" 이다. 8단계 뒤에는 이 세션이 샌드박스 안이라 `bwrap` 과 `codex sandbox` 가 겹쳐 뜨지 못한다. 글이 "미확인" 이라고 한 것을 "안 되는 것" 으로 옮기지 않는다. 스크립트가 `[보낼 글 끝]` 을 내지 못했을 때도 같고, 그 오류와 종료 코드를 그대로 적는다.
 
 ## 8. Claude Code 배선 (맨 마지막)
