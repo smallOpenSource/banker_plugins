@@ -158,7 +158,11 @@ winget install --id Microsoft.OpenJDK.21 -e
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
 위 절의 `export JAVA_HOME=...` 줄과 한 명령으로 이어서 돌린다. 따로 돌리면 옛 `JAVA_HOME` 을 적을 수 있다.
 ```bash
-RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc
+RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
+case "${SHELL:-}:$(uname -s)" in
+  */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
+esac
 if [ ! -x "$JAVA_HOME/bin/javac" ]; then echo "JAVA_HOME 이 JDK 가 아님: '$JAVA_HOME'. rc 에 적지 않음"
 elif grep -q '### BANKER_JAVA_BEGIN ###' "$RC_FILE" 2>/dev/null; then   # 있던 블록은 JAVA_HOME 값만 고침
   NEW=$(sed "/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s|^export JAVA_HOME=.*|export JAVA_HOME=\"$JAVA_HOME\"|" "$RC_FILE") && [ -n "$NEW" ] && printf '%s\n' "$NEW" > "$RC_FILE"

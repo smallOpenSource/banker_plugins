@@ -204,6 +204,44 @@ test("the zsh guard's patterns catch the shapes they are for, in a block and in 
   assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
 });
 
+// A value that differs by OS, told only in a comment, is run as written: on a Mac a session wrote its PATH lines to ~/.bashrc,
+// which zsh never reads, because "# macOS는 $HOME/.zshrc" stood beside the assignment. The code chooses the value: case, if.
+// Also the install lines of two package managers in one block with no condition, and a start-up file named without looking at the shell.
+const OS_WORD = /(?:macOS|\bMac\b|Darwin|Linux|Windows|Ubuntu|Debian|RHEL|Rocky|Fedora)/;
+const OS_VALUE = new RegExp(`\\S.*\\s#.*${OS_WORD.source}\\s?(?:은|는|이면|에서는|에선|:)?\\s+["'\`]?(?:\\$|~|%|[A-Z]:|\\/\\w)`);
+const FIXED_RC = />>\s*["']?(?:~|\$HOME|\$\{HOME\})\/\.(?:bashrc|zshrc|bash_profile|profile)\b/;
+const RC_CHOSEN = /^RC_FILE="\$HOME\/\.bashrc"[^\n]*\ncase "\$\{SHELL:-\}/m;
+function osByComment(text) {
+  const lines = text.split("\n").map((l) => l.trim());
+  const managers = ["dnf", "apt"].every((m) => lines.some((l) => new RegExp(`^(?:sudo )?${m}(?:-get)? (?:-y )?install`).test(l)));
+  const hits = lines.filter((l) => OS_VALUE.test(l) || FIXED_RC.test(l));
+  if (managers) hits.push(`dnf and apt in one block: ${lines.find((l) => /\bdnf\b/.test(l))}`);
+  if (/^RC_FILE="\$HOME\/\.\w+"/m.test(text) && !RC_CHOSEN.test(text)) hits.push("RC_FILE without a look at $SHELL");
+  return hits;
+}
+
+test("no shell command in the skill docs leaves the value of another OS to a comment", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .flatMap(({ at, text }) => osByComment(text).map((line) => `${f}:${at}: ${line}`))), []);
+  for (const text of ['RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc', "D=/opt/x   # Windows: C:\\x", "echo 'export A=1' >> ~/.bashrc",
+    "sudo dnf install -y a     # RHEL/Rocky\nsudo apt-get install -y a # Debian"]) assert.ok(osByComment(text).length > 0, text);
+  for (const text of ["curl -sSI https://x.test   # RHEL, Rocky 의 저장소", "tmux -V   # Rocky8 은 3.6a", "if command -v dnf >/dev/null; then sudo dnf install -y a\nelse sudo apt-get install -y a; fi",
+    'RC_FILE="$HOME/.bashrc"   # 새 터미널\ncase "${SHELL:-}:$(uname -s)" in *) ;; esac']) assert.deepEqual(osByComment(text), [], text);
+});
+
+// In a repository that has OMC effect records its hook refuses to remove or move a path it cannot read, so an install block
+// with `mv "$T/new" ...` never ran there. The path is written out (the skill has it printed first), or the file is copied.
+const UNREAD_MOVE = /(?:^|[;&|({]|\b(?:then|do|else))\s*(?:sudo )?(?:rm|rmdir|unlink|mv)\s[^;&|\n]*\$(?!(?:HOME|PWD)\b|\{(?:HOME|PWD)\})/m;
+
+test("no shell block of the skill docs removes or moves a path held in a variable, which OMC's effect guard refuses", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .filter(({ text }) => UNREAD_MOVE.test(live(text))).map(({ at, text }) => `${f}:${at}: ${UNREAD_MOVE.exec(live(text))[0].trim()}`)), []);
+  for (const text of ['tar -x && mv "$T/new" ~/.local/x', 'rm -rf "$T"', '[ -e a ] || { mv a "${T}/old"; }']) assert.ok(UNREAD_MOVE.test(live(text)), text);
+  for (const text of ['rm -rf "<찍힌 경로>"', "mv new ~/.local/x", 'install -m 755 "$T/a" ~/.local/bin/', 'rm -f "$HOME/a"', 'echo "rm $T"', "git rm $F"]) assert.ok(!UNREAD_MOVE.test(live(text)), text);
+});
+
 // Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20
 // minutes and stopped the PC from answering. A line that installs a formula first asks --dry-run for "would build from source".
 const BREW = /\bbrew install (?!--)/;

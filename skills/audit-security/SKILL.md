@@ -60,7 +60,7 @@ Go 도구의 release asset 은 새 임시 폴더에 받아 풀고, 정리는 따
 
 ```bash
 T=$(mktemp -d) && echo "임시 폴더: $T" && curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/<asset>" "https://github.com/<저장소>/releases/download/<판>/<asset>" \
-  && tar -xzf "$T/<asset>" -C "$T" && mkdir -p ~/.local/bin && mv "$T/<실행 파일>" ~/.local/bin/
+  && tar -xzf "$T/<asset>" -C "$T" && mkdir -p ~/.local/bin && install -m 755 "$T/<실행 파일>" ~/.local/bin/
 ```
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 

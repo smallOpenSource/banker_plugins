@@ -76,7 +76,8 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 ```bash
 # Linux non-root 예
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
-grep -q PLAYWRIGHT_BROWSERS_PATH ~/.bashrc 2>/dev/null || echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> ~/.bashrc
+case "${SHELL:-}" in */zsh) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;; *) RC_FILE="$HOME/.bashrc" ;; esac
+grep -q PLAYWRIGHT_BROWSERS_PATH "$RC_FILE" 2>/dev/null || echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> "$RC_FILE"
 ```
 
 ## 2. 브라우저 설치 (Node vs Python · conda 없으면 venv)

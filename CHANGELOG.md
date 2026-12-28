@@ -571,6 +571,10 @@
   - `omc-patch`: 패치된 훅이 없으면 검증 명령이 `no matches found` 로 끝났다.
   - `audit-web-page`: 배포본 확인 명령이 주소에 `*` 를 넣어 어느 셸에서도 파일을 받지 못했다. 페이지에 적힌 번들 주소를 받는다.
   - `setup-java`: Homebrew 의 JDK 를 잇는 `sudo ln` 줄의 뒤 주석을 뺐다. 터미널의 zsh 에 붙여 넣으면 주석이 인자가 됐다.
+- `setup-node`, `setup-python`, `setup-java`: 설정 파일을 셸과 OS 를 보고 고른다. 전에는 `macOS는 $HOME/.zshrc` 라는 주석만 있어, Mac 의 zsh 가 읽지 않는 `~/.bashrc` 에 적을 수 있었다. `setup-playwright` 의 Linux 줄도 zsh 면 `.zshrc` 에 적는다.
+- `setup-node`: Node 를 깔기 전에 설정 파일 대신 `nvm.sh` 를 직접 읽는다. Ubuntu 의 `.bashrc` 는 대화형 셸이 아니면 앞에서 끝나 `nvm` 이 잡히지 않는다.
+- `vertical-pptx-setup`: LibreOffice 를 까는 블록이 `dnf` 줄과 `apt-get` 줄을 모두 돌리지 않고, 있는 쪽만 돌린다.
+- `setup-lsp`(jdtls), `audit-security`(Go 도구): OMC 의 효과 기록이 있는 저장소에서 설치 블록이 훅(`[EFFECT GUARD]`)에 막히던 것. 변수에 든 경로를 `mv` 로 옮기지 않는다.
 - `setup-sandbox`: Codex 설정을 고치려고 Python 3.11 이상을 깔지 않는다. 있는 `python3` 로 고치고 `codex mcp list` 가 읽는지로 확인하며, 읽지 못하면 되돌린다. Intel Mac 에서 `brew install python@3.12` 가 20분 넘게 소스를 빌드하던 일이 없다.
 - `motion-graphic-setup`: macOS 의 git 은 Homebrew 로 빌드하지 않고 `xcode-select --install` 로 설치하도록 안내한다.
 
