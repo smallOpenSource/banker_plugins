@@ -38,6 +38,7 @@ test("늘어난 시험 수로 올리지 않은 값을 찾고, 맞게 올린 값�
     const low = project(gate(2), codex), before = readFileSync(join(low.repo, "scripts/parity-gate.sh"), "utf8"), r = low.run();
     assert.equal(r.rc, 1, `${name}: ${r.out}`);
     assert.match(r.out, /^TEST_FLOOR=2 이 낮음: 3 로 높여도 게이트가 통과함\.[^\n]*\n\| [^\n]*(?:PASS \(5|pass 5)[^]*\n다음 할 일: 검토자를 부르기 전에 [^\n]*test-floor\.mjs"/);
+    assert.ok(r.out.trimEnd().endsWith(`되돌리면 완료 보고가 나오지 않는다. 그 검토자에게 ${join(low.plans, "rules-for-review.md")} 의 "TEST_FLOOR 상향" 절을 읽고 지금 코드를 다시 판정하게 한다`), r.out);
     assert.equal(low.record().how, "low");
     assert.equal(readFileSync(join(low.repo, "scripts/parity-gate.sh"), "utf8"), before, "게이트 파일은 그대로");
     const right = project(gate(5), codex);
