@@ -42,4 +42,5 @@ check_default
 [ -n "$FOUND" ] || say no "Python 3.11 이상: 되는 것을 찾지 못함. 칠 명령: $AGAIN"
 check_tool pipx
 check_tool uv
+while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why python@3.11)   # uv 로 깔았어도 까닭을 남김
 finish

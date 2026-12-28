@@ -111,13 +111,20 @@ tmux -V      # psmux 가 tmux 커맨드 alias 를 자동 등록
 
 ## 2. 공통 - dubious-ownership 가드
 ```bash
-if command -v git >/dev/null; then
-  git config --global --get-all safe.directory | grep -qxF '*' || git config --global --add safe.directory '*'   # 이미 있으면 더하지 않음
-  git config --global --get-all safe.directory
-else echo "git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 블록만 다시 돌림"; fi
+if ! command -v git >/dev/null; then L="적지 않음(git 이 PATH 에 없음). git 을 깐 뒤 이 블록만 다시 돌림"
+elif git config --global --get-all safe.directory | grep -qxF '*'; then L="이 명령 전에 이미 '*'(모든 폴더)가 있어 바꾸지 않음"
+elif E=$(git config --global --add safe.directory '*' 2>&1); then L="이번에 '*'(모든 폴더를 믿음)를 전역 설정에 더함. 되돌리는 명령: git config --global --unset-all safe.directory '^[*]\$'"
+else L="'*' 를 더하지 못함. 오류: $E"; fi
+printf '%s\n' "답에 그대로 옮길 줄: git safe.directory: $L"
 ```
 ```powershell
-if (Get-Command git -ErrorAction SilentlyContinue) { if (@(git config --global --get-all safe.directory) -notcontains '*') { git config --global --add safe.directory '*' }; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
+$L = if (-not (Get-Command git -ErrorAction SilentlyContinue)) { '적지 않음(git 이 PATH 에 없음). git 을 깐 뒤 이 블록만 다시 돌림' }
+elseif (@(git config --global --get-all safe.directory) -contains '*') { "이 명령 전에 이미 '*'(모든 폴더)가 있어 바꾸지 않음" }
+else {
+  $E = git config --global --add safe.directory '*' 2>&1
+  if ($LASTEXITCODE -eq 0) { "이번에 '*'(모든 폴더를 믿음)를 전역 설정에 더함. 되돌리는 명령: git config --global --unset-all safe.directory '^[*]`$'" } else { "'*' 를 더하지 못함. 오류: $E" }
+}
+"답에 그대로 옮길 줄: git safe.directory: $L"
 ```
 worker 가 `/tmp` 등 소유권이 모호한 경로에서 실행되면 이 설정 없이는 worktree 생성이 막힌다.
 
@@ -131,7 +138,7 @@ for c in omc omx; do command -v $c >/dev/null && echo "$c: $($c --version 2>&1 |
 ```
 Windows: `tmux -V`(psmux 버전) + `Get-Command tmux` + `Get-Command omx -ErrorAction SilentlyContinue`(Claude Code 는 `omc`. 있으면 `omx --version`).
 
-4-field 보고: 변경(설치 방법·버전·safe.directory 여부) / Evidence(위 출력) / 검증(new-session→
+4-field 보고: 변경(설치 방법·버전·2절이 낸 `답에 그대로 옮길 줄:` 뒤의 글) / Evidence(위 출력) / 검증(new-session→
 kill-session 성공) / Unknown(sudo 권한 없어 소스빌드 불가 등).
 
 되는 것과 안 되는 것을 말할 때(뒤이은 물음에 답할 때도 같음):

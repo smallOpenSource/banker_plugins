@@ -187,12 +187,16 @@ case "${SHELL:-}:$(uname -s)" in
   */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
   *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
 esac
-grep -q '### BANKER_PYTHON_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE" <<'EOF'
+if grep -q '### BANKER_PYTHON_BEGIN ###' "$RC_FILE" 2>/dev/null; then L="이 명령 전에 이미 ~/.local/bin 을 PATH 에 넣는 블록이 있어 바꾸지 않음"
+elif cat >> "$RC_FILE" <<'EOF'
 
 ### BANKER_PYTHON_BEGIN ###
 export PATH="$HOME/.local/bin:$PATH"
 ### BANKER_PYTHON_END ###
 EOF
+then L="이번에 ~/.local/bin 을 PATH 에 넣는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PYTHON_BEGIN 줄부터 BANKER_PYTHON_END 줄까지 지움"
+else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 source "$RC_FILE"
 command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
 ```

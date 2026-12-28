@@ -63,7 +63,16 @@ winget install --id Git.Git -e
 
 방금 설치한 `pwsh`, `git` 은 지금 셸의 `PATH` 에 아직 없다. 새 터미널을 열고 나서 다음으로 간다.
 ```powershell
-git config --global core.autocrlf input
+$L = if (-not (Get-Command git -ErrorAction SilentlyContinue)) { "정하지 않음(git 이 PATH 에 없음)" } else {
+  $had = git config --global --get core.autocrlf
+  if ($had -eq 'input') { "이 명령 전에 이미 input 이라 바꾸지 않음" } else {
+    $E = git config --global core.autocrlf input 2>&1
+    if ($LASTEXITCODE) { "input 으로 정하지 못함. 오류: $E" }
+    elseif ($had) { "$had 에서 input 으로 바꿈. 되돌리는 명령: git config --global core.autocrlf $had" }
+    else { "이번에 input 으로 정함(전에는 없음). 되돌리는 명령: git config --global --unset core.autocrlf" }
+  }
+}
+"답에 그대로 옮길 줄: git core.autocrlf(전역): $L"
 ```
 
 ## 2. `$PROFILE` 작성 - UTF-8 무BOM 전용 경로
@@ -75,6 +84,7 @@ $prof = $PROFILE -replace '\\WindowsPowerShell\\(?=[^\\]+$)', '\PowerShell\'
 New-Item -ItemType Directory -Force -Path (Split-Path $prof) | Out-Null   # 프로필 폴더는 처음에 없다
 $marker = "# BANKER_PWSH_BEGIN"
 $existing = if (Test-Path -LiteralPath $prof) { [System.IO.File]::ReadAllText($prof) } else { "" }
+$L = "이 명령 전에 이미 BANKER_PWSH 블록이 있어 바꾸지 않음"
 if ($existing -notmatch [regex]::Escape($marker)) {
   # <java21-bin>/<python-dir> 은 실제 설치 경로로 교체 - 추정 금지, §0/설치 로그에서 확인 후 채운다
   # (winget install Microsoft.OpenJDK.21 후 `Get-ChildItem "$env:ProgramFiles" -Filter "*jdk-21*"` 등으로 확인)
@@ -88,8 +98,12 @@ $marker
 # BANKER_PWSH_END
 "@
   $content = $existing + "`n" + $block
-  [System.IO.File]::WriteAllText($prof, $content, (New-Object System.Text.UTF8Encoding($false)))
+  try {
+    [System.IO.File]::WriteAllText($prof, $content, (New-Object System.Text.UTF8Encoding($false)))
+    $L = "이번에 PATH 를 정하는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PWSH_BEGIN 줄부터 BANKER_PWSH_END 줄까지 지움"
+  } catch { $L = "블록을 쓰지 못함. 오류: $_" }
 }
+"답에 그대로 옮길 줄: ${prof}: $L"
 ```
 - PATH 순서 원칙: **Java21 을 맨 앞**에 둬 PATH 상에 남아있을 수 있는 구버전 Java 를 덮고, 그다음
   python, `~/.local/bin`, jdtls 순으로 이어붙인다.
@@ -103,7 +117,17 @@ $marker
 ```
 **Codex/OMX 환경변수** - User-scope 로 저장(예: AOAI 키):
 ```powershell
-[Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', $env:AZURE_OPENAI_API_KEY, 'User')
+$had = [Environment]::GetEnvironmentVariable('AZURE_OPENAI_API_KEY', 'User')   # 값과 길이는 찍지 않는다
+$L = if (-not $env:AZURE_OPENAI_API_KEY) { "적지 않음(이 세션에 값이 없음)" }
+elseif ($had -ceq $env:AZURE_OPENAI_API_KEY) { "이 명령 전에 이미 같은 값이 있어 바꾸지 않음" }
+elseif ($had) { "이 명령 전에 이미 다른 값이 있어 덮지 않음. 덮으면 앞의 값은 되돌릴 수 없음. 덮을지는 사용자가 정함. 덮는 명령: [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', `$env:AZURE_OPENAI_API_KEY, 'User')" }
+else {
+  try {
+    [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', $env:AZURE_OPENAI_API_KEY, 'User')
+    "이번에 저장함(전에는 없음). 되돌리는 명령: [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', [NullString]::Value, 'User')"
+  } catch { "저장하지 못함. 오류: $($_.Exception.GetType().Name)" }
+}
+"답에 그대로 옮길 줄: 사용자 환경 변수 AZURE_OPENAI_API_KEY: $L"
 ```
 
 ## 검증 (보고 의무)

@@ -101,6 +101,16 @@ for (const shell of RUNNERS) {
   }
 }
 
+// node 를 setup-node 로 깔았어도 brew 로 깔지 않은 까닭이 마지막 답에 남아야 함
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: node 를 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, () => {
+  const fresh = [kit.bin(["node", "npm"], tools(GLOBAL))], cache = kit.noBottle("node");
+  const out = kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } });
+  has(out.ok, /^node v24\.13\.1 /);
+  has(out.note, /^node 를 brew 로 깔지 않음\([\d-]+ [\d:]+\)\. 까닭: 이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함\(종료 3\)\. 소스로 깔 명령: `bash "[^"]+brew-bottle\.sh" --build node`$/);
+  rmSync(join(cache, "banker"), { recursive: true });
+  hasNot(kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } }).note, /brew 로 깔지 않음/);
+});
+
 test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 찍고 덱을 씀", () => {
   const { bin: python, skip: missing } = findPython("import sys; sys.exit(sys.version_info < (3, 9))", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
   assert.ok(python, missing);

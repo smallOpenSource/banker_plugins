@@ -110,7 +110,9 @@ case "${SHELL:-}:$(uname -s)" in
   */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
   *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
 esac
-[ -s "$HOME/.nvm/nvm.sh" ] && { grep -q '### BANKER_NODE_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE"; } <<'EOF'
+if [ ! -s "$HOME/.nvm/nvm.sh" ]; then L="적지 않음(nvm 이 깔리지 않음)"
+elif grep -q '### BANKER_NODE_BEGIN ###' "$RC_FILE" 2>/dev/null; then L="이 명령 전에 이미 nvm 을 읽는 블록이 있어 바꾸지 않음"
+elif cat >> "$RC_FILE" <<'EOF'
 
 ### BANKER_NODE_BEGIN ###
 export NVM_DIR="$HOME/.nvm"
@@ -118,6 +120,9 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 ### BANKER_NODE_END ###
 EOF
+then L="이번에 nvm 을 읽는 블록을 더함. 되돌리려면 그 파일에서 BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지 지움"
+else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 [ ! -s "$HOME/.nvm/nvm.sh" ] || . "$HOME/.nvm/nvm.sh"   # rc 파일을 읽지 않음. Ubuntu 의 .bashrc 는 대화형 셸이 아니면 앞에서 끝나 nvm 이 잡히지 않음
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치

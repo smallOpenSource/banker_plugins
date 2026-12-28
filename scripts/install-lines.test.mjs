@@ -12,7 +12,7 @@
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -139,7 +139,7 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   const run = (value) => spawnSync("/bin/bash", ["--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: "/bin/bash", JAVA_HOME: value } });
   const rc = (value) => `# 내 설정\nexport JAVA_HOME="/mine"\n\n### BANKER_JAVA_BEGIN ###\nexport JAVA_HOME="${value}"\nexport PATH="$JAVA_HOME/bin:$PATH"\n### BANKER_JAVA_END ###\n`;
   writeFileSync(real, '# 내 설정\nexport JAVA_HOME="/mine"\n');
-  assert.match(run("/usr/lib/jvm/gone").stdout, /JDK 가 아님/);
+  assert.match(run("/usr/lib/jvm/gone").stdout, /^답에 그대로 옮길 줄: [^\n]*적지 않음\(JAVA_HOME 이 JDK 가 아님/);
   assert.equal(readFileSync(real, "utf8"), '# 내 설정\nexport JAVA_HOME="/mine"\n', "JDK 가 아닌 값은 적지 않음");
   for (let i = 0; i < 2; i++) {
     run(jdk);
@@ -149,6 +149,51 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   run(jdk);
   assert.equal(readFileSync(real, "utf8"), `${rc(jdk)}alias ll='ls -l'\n`, "블록 안의 값만 고치고 링크와 나머지는 그대로");
 });
+
+// 블록이 어느 쪽이었는지 찍지 않으면, 이번에 더하고도 이미 있던 것이라고 보고한다(setup-tmux 의 safe.directory 에서 실제로 있었음, 2026-12-29)
+const RC_CASES = {
+  "setup-node": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "nvm 을 읽는 블록"], "setup-python": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "~/.local/bin 을 PATH 에 넣는 블록"],
+  "setup-java": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "JAVA_HOME="], "setup-playwright": [/^export PLAYWRIGHT_BROWSERS_PATH=[\s\S]*?^printf [^\n]*$/m, "PLAYWRIGHT_BROWSERS_PATH 줄"],
+};
+for (const [name, [cut, what]] of Object.entries(RC_CASES)) for (const sh of ["/bin/bash", "/bin/zsh"]) {
+  test(`${name}(${sh}): 셸 설정 파일에 더했는지, 전부터 있었는지, 쓰지 못했는지를 나눠 냄`, { skip: process.platform === "win32" ? "bash 블록" : !existsSync(sh) && `${sh} 가 없음` }, (t) => {
+    const script = cut.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8"))[0];
+    const home = mkdtempSync(join(tmpdir(), "banker rc-")), rc = join(home, ".bashrc");
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    for (const f of [".nvm/nvm.sh", "jdk/bin/javac", "jdk2/bin/javac"]) { mkdirSync(dirname(join(home, f)), { recursive: true }); writeFileSync(join(home, f), "#!/bin/sh\n", { mode: 0o755 }); }
+    writeFileSync(join(home, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+    const go = (jdk = "jdk") => {
+      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", script], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: "/bin/bash", JAVA_HOME: join(home, jdk) } });
+      const said = r.stdout.trimEnd().split("\n");
+      assert.deepEqual([r.status, said.length], [0, 1], r.stdout + r.stderr);
+      assert.ok(said[0].startsWith(`답에 그대로 옮길 줄: ${rc}: `), said[0]);
+      return said[0].slice(`답에 그대로 옮길 줄: ${rc}: `.length);
+    };
+    const first = go(), once = readFileSync(rc, "utf8");
+    assert.ok(first.startsWith("이번에 ") && first.includes(what) && first.includes("더함. 되돌리려면 "), first);
+    assert.match(go(), /^이 명령 전에 이미 .*바꾸지 않음$/);
+    assert.equal(readFileSync(rc, "utf8"), once, "두 번 더하지 않음");
+    if (name === "setup-java") {
+      assert.equal(go("jdk2"), `전부터 있던 블록의 JAVA_HOME 값만 "${join(home, "jdk2")}" 로 고침. 앞의 값: "${join(home, "jdk")}"`);
+      assert.equal(go("none"), `적지 않음(JAVA_HOME 이 JDK 가 아님: '${join(home, "none")}')`);
+      writeFileSync(rc, "### BANKER_JAVA_BEGIN ###\n### BANKER_JAVA_END ###\n");
+      assert.match(go(), /^전부터 있던 블록의 JAVA_HOME 을 고치지 못함\(앞의 값: 없음\)$/);
+    }
+    if (name === "setup-playwright") {
+      const own = `export A=secret PLAYWRIGHT_BROWSERS_PATH="/srv/own"; export B=secret\n`;
+      writeFileSync(rc, own);
+      const other = go();
+      assert.equal(other, `이 명령 전에 이미 다른 자리(/srv/own)가 적혀 있어 바꾸지 않음. 새 터미널은 그 자리를 보고, 이번에 받는 자리는 ${home}/.cache/ms-playwright`);
+      assert.equal(readFileSync(rc, "utf8"), own);
+      for (const same of [`'${home}/.cache/ms-playwright'`, '"${HOME}/.cache/ms-playwright"   # 내 자리', "~/.cache/ms-playwright"]) { writeFileSync(rc, `export PLAYWRIGHT_BROWSERS_PATH=${same}\n`); assert.match(go(), /^이 명령 전에 이미 같은 자리/, same); }
+      writeFileSync(rc, "# PLAYWRIGHT_BROWSERS_PATH=/old\n");
+      assert.match(go(), /^이번에 /, "주석은 적힌 자리가 아님");
+    }
+    if (name === "setup-node") { rmSync(join(home, ".nvm"), { recursive: true }); assert.equal(go(), "적지 않음(nvm 이 깔리지 않음)"); mkdirSync(join(home, ".nvm")); writeFileSync(join(home, ".nvm/nvm.sh"), "\n"); }
+    rmSync(rc); mkdirSync(rc); // 쓸 수 없는 자리
+    assert.match(go(), /쓰지 못함\(오류는 이 명령 출력의 앞줄\)$/);
+  });
+}
 
 test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄을 씀", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
   const pick = (name) => /^RC_FILE=[^\n]*\ncase [\s\S]*?\nesac$/m.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8").replace(/\r\n/g, "\n"))?.[0];
@@ -544,7 +589,7 @@ const BREW = [["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg
 test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되거나 예고가 실패하면 깔지 않음", { skip: WINDOWS && "macOS 의 bash 스크립트" }, (t) => {
   const dir = mkdtempSync(join(tmpdir(), "banker-brew-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const log = join(dir, "log"), spaced = join(dir, "빈 칸"), script = join(spaced, "brew-bottle.sh");
+  const log = join(dir, "log"), home = join(dir, "집"), spaced = join(dir, "빈 칸"), script = join(spaced, "brew-bottle.sh");
   mkdirSync(spaced);
   writeFileSync(script, readFileSync(join(ROOT, "skills/motion-graphic-setup/scripts/brew-bottle.sh")));
   // Homebrew 7.0.22 의 출력(2026-12-28 Intel Mac 실측). "may build from source." 안내는 묶음이 있어도 나온다
@@ -553,18 +598,25 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
     writeFileSync(log, "");
     writeFileSync(join(dir, "brew"), `#!/bin/sh\necho "$*" >> "${log}"\nif [ "$2" = --dry-run ]; then ${dry}; fi\n${real}\n`, { mode: 0o755 });
     // --norc: Node 가 준 stdin 은 소켓이라, bash 가 원격 접속으로 보고 ~/.bashrc 를 읽음(느리고 PATH 가 바뀜)
-    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", `bash "${script}" ${args}`], { encoding: "utf8", env: { PATH: path } });
-    return { code: r.status, out: r.stdout, err: r.stderr, ran: readFileSync(log, "utf8").trim().split("\n") };
+    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", `bash "${script}" ${args}`], { encoding: "utf8", env: { PATH: path, HOME: home } });
+    return { code: r.status, out: r.stdout.replace(/\(\d{4}-\d\d-\d\d \d\d:\d\d\)/g, "(때)"), err: r.stderr, ran: readFileSync(log, "utf8").trim().split("\n") };
   };
-  const dryOnly = ["install --dry-run tmux"];
+  const dryOnly = ["install --dry-run tmux"], why = () => run({ args: "--why node tmux" }), left = (text) => `답에 그대로 옮길 줄: tmux 를 brew 로 깔지 않음(때). 까닭: ${text}\n`;
   for (const sh of SHELLS) {
     const poured = run({ sh });
     assert.deepEqual([poured.code, poured.ran, poured.out], [0, [...dryOnly, "install tmux"], "결과: tmux 를 깖(brew install tmux 종료 0)\n"], "묶음 있음");
 
     const built = run({ sh, dry: `${tier3}; echo '==> 2 homebrew/core formulae that would build from source'; echo tmux; echo cmake; echo; echo '==> Would install 1 dependency:'; echo libevent; exit 0` });
     assert.deepEqual([built.code, built.ran], [3, dryOnly], "소스 빌드");
-    const [title, first, second, result, next, end] = built.out.split("\n");
+    const [title, first, second, result, next, answer, end] = built.out.split("\n");
     assert.deepEqual([title, first, second, result, end], ["==> 2 homebrew/core formulae that would build from source", "tmux", "cmake", "결과: tmux 를 깔지 않음. 묶음이 없어 위 2개를 소스로 빌드해야 함(종료 3)", ""]);
+    assert.equal(`${answer}\n`, left("이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함(종료 3). 소스로 깔 명령: `" + `bash "${script}" --build tmux` + "`"));
+    // 남긴 까닭은 이 계정만 읽고, 다시 물으면 그대로 냄. 깔고 나면 없어짐
+    assert.deepEqual([why().code, why().ran, `답에 그대로 옮길 줄: ${why().out}`], [0, ["--prefix"], `${answer}\n`]);
+    mkdirSync(join(dir, "opt/tmux"), { recursive: true });
+    assert.equal(run({ sh, args: "--why tmux", real: `echo "${dir}"` }).out, "", "그 뒤에 brew 로 깔렸으면 내지 않음");
+    rmSync(join(dir, "opt"), { recursive: true });
+    assert.deepEqual(["", "/tmux"].map((f) => statSync(join(home, ".cache/banker/brew-bottle") + f).mode & 0o77), [0, 0]);
     const typed = /소스 빌드를 하기로 정한 때만 칠 명령: (bash "[^"]+" --build tmux)$/.exec(next)[1];
     assert.equal(typed, `bash "${script}" --build tmux`);
     // 예고가 목록을 찍고 실패해도 소스 빌드로 봄
@@ -572,15 +624,16 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
 
     const chosen = run({ sh, args: "--build tmux", dry: "exit 9" });
     assert.deepEqual([chosen.code, chosen.ran], [0, ["install tmux"]], "소스 빌드를 고름");
+    assert.equal(why().out, "", "깔았으면 까닭을 지움");
 
     const blind = run({ sh, dry: "echo 'Error: An unsatisfied requirement failed this build.' >&2; exit 1" });
-    assert.deepEqual([blind.code, blind.ran, blind.out], [1, dryOnly, "Error: An unsatisfied requirement failed this build.\n결과: tmux 를 깔지 않음. 예고(brew install --dry-run tmux)가 실패함(종료 1). 오류는 위와 같음\n"], "예고 실패");
+    assert.deepEqual([blind.code, blind.ran, blind.out], [1, dryOnly, "Error: An unsatisfied requirement failed this build.\n결과: tmux 를 깔지 않음. 예고(brew install --dry-run tmux)가 실패함(종료 1). 오류는 위와 같음\n" + left("예고(brew install --dry-run tmux)가 실패함(종료 1), 오류: Error: An unsatisfied requirement failed this build.")], "예고 실패");
 
     const failed = run({ sh, real: "echo 'Error: No space left on device' >&2; exit 5" });
-    assert.deepEqual([failed.code, failed.err, failed.out], [5, "Error: No space left on device\n", "결과: tmux 를 깔지 못함(brew install tmux 종료 5). 오류는 위와 같음\n"], "설치 실패");
+    assert.deepEqual([failed.code, failed.err, failed.out], [5, "Error: No space left on device\n", "결과: tmux 를 깔지 못함(brew install tmux 종료 5). 오류는 위와 같음\n" + left("설치(brew install tmux)가 실패함(종료 5)")], "설치 실패");
 
     const none = run({ sh, path: "/usr/bin:/bin" });
-    assert.deepEqual([none.code, none.ran, none.out], [127, [""], "결과: tmux 를 깔지 않음. brew 명령이 없음(종료 127)\n"]);
+    assert.deepEqual([none.code, none.ran, none.out], [127, [""], "결과: tmux 를 깔지 않음. brew 명령이 없음(종료 127)\n" + left("brew 명령이 없음(종료 127)")]);
     for (const args of ["", "--build", "--cask", "tmux node", "--dry-run tmux"]) assert.deepEqual([run({ sh, args }).code, run({ sh, args }).ran], [2, [""]], `인자: ${args}`);
   }
 });
@@ -855,4 +908,14 @@ test("설치 스킬 여럿을 한 턴에 부르면 훅은 스킬마다 마지막
   assert.match(reason, /더할 말은 그 아래에/);
   assert.equal(stopped("- java 21\n\n- bwrap 0.4\n켬", turn), "");
   assert.equal(stopped("끝", turn, { stop_hook_active: true }), "", "다섯 훅이 되풀이해 막지 않음");
+});
+
+test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조건으로 읽히게 하지 않고, 보고는 스크립트가 낸 글을 먼저 붙이게 함", () => {
+  for (const file of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
+    const text = read(file), item = (name) => text.split("\n").find((l) => l.includes(`- **${name}** `));
+    assert.match(item("setup-playwright"), /`ultra-ui-qa`·`audit-web-page`·`ultra-chain` 은 PC 에 Chrome 이 있어도 필요/, file);
+    assert.doesNotMatch(item("setup-persona-feedback"), /playwright/, file);
+    assert.match(text, /모두 없으면 그 전에 setup-playwright 도 실행한다\([^)]*필요한지를 정하는 조건이 아님\)/, file);
+    assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다/m, file);
+  }
 });

@@ -68,6 +68,9 @@ const paths = (lang) => block(lang, 'azure-adapter.mjs').replace(/<[^>]*절대�
 /** 어댑터를 부르는 node -e 블록. PowerShell 에서도 같은 글을 씀. */
 const nodeBlock = (sh, mark) => `${paths(sh.lang)}\n${block('bash', mark)}`;
 const noKey = (r) => { for (const k of [SORA, IMAGE, NEXT]) assert.ok(!r.text.includes(k), '키가 출력에 나옴'); return r; };
+/** 결과 줄 하나로 이번에 했는지, 전부터 있었는지를 냄. Windows PowerShell 의 출력도 UTF-8 (node 가 그대로 냄) */
+const MADE = /^답에 그대로 옮길 줄: .*: 이번에 .*되돌리려면 /, HAD = /^답에 그대로 옮길 줄: .*: 이 명령 전에 이미 /;
+const said = (r, want) => { const l = r.text.split(/\r?\n/).filter((x) => x.startsWith('답에 그대로 옮길 줄: ')); assert.equal(l.length, 1, r.text); assert.match(l[0], want); };
 const ignored = async (p, f) => (await go(p, 'git', ['check-ignore', '-q', f])).rc === 0;
 
 for (const [name, sh] of Object.entries(SHELLS)) describe(name, () => {
@@ -82,10 +85,11 @@ for (const [name, sh] of Object.entries(SHELLS)) describe(name, () => {
     const p = await place(), check = nodeBlock(sh, '기존 크레덴셜 발견');
     let r = await sh.run(p, check);
     assert.match(r.text, /크레덴셜 없음/); assert.equal(r.rc, 1);
-    r = await sh.run(p, block(sh.lang, keyFile)); assert.equal(r.rc, 0, r.text);
+    r = await sh.run(p, block(sh.lang, keyFile)); assert.equal(r.rc, 0, r.text); said(r, MADE);
     assert.equal(statSync(p.key).size, 0);
     if (!isWin) assert.equal(statSync(p.key).mode & 0o777, 0o600);
     appendFileSync(p.key, `# 메모\nAZURE_SORA_API_KEY=${SORA}\nAZURE_IMAGE_API_KEY=${IMAGE}\n`);
+    r = noKey(await sh.run(p, block(sh.lang, keyFile))); said(r, HAD); assert.match(readFileSync(p.key, 'utf8'), new RegExp(SORA), '있던 키를 그대로 둠');
     const save = nodeBlock(sh, "AZURE_SORA_ENDPOINT: '<입력값>'").replace(/ENDPOINT: '<[^>]*>'/g, `ENDPOINT: '${base}'`).replace(/(SORA_DEPLOYMENT: )'<[^>]*>'/, "$1'sora-2'").replace(/(GPT_IMAGE_DEPLOYMENT: )'<[^>]*>'/, "$1'gpt-image-2'").replace(/API_VERSION: '<[^>]*>'/g, "API_VERSION: 'preview'");
     r = noKey(await sh.run(p, save)); assert.match(r.text, /저장:/, r.text);
     assert.match(readFileSync(p.key, 'utf8'), new RegExp(`^# 메모\\nAZURE_SORA_API_KEY=${SORA}\\n`));
@@ -108,7 +112,7 @@ for (const [name, sh] of Object.entries(SHELLS)) describe(name, () => {
     test(`.gitignore 가 ${what}: 두 번 돌려도 한 줄, 키 파일과 남은 사본을 무시함`, async () => {
       const p = await place();
       if (was !== null) writeFileSync(p.ignore, was);
-      for (let i = 0; i < 2; i++) { const r = await sh.run(p, block(sh.lang, ignore)); assert.equal(r.rc, 0, r.text); }
+      for (let i = 0; i < 2; i++) { const r = await sh.run(p, block(sh.lang, ignore)); assert.equal(r.rc, 0, r.text); said(r, i || what === '이미 있음' ? HAD : MADE); }
       assert.equal(readFileSync(p.ignore, 'utf8').replace(/\r\n/g, '\n'), want);
       for (const f of ['.env.3d-intro.local', LEFT]) assert.ok(await ignored(p, f), f);
     });
@@ -124,14 +128,35 @@ for (const [name, sh] of Object.entries(SHELLS)) describe(name, () => {
 
 test('프로젝트 키 파일 블록: 홈 키 파일이 없을 때만 만들고, 링크면 알림', { skip: symlinkSkip }, async () => {
   const p = await place(), file = join(p.proj, '.env.3d-intro.local'), make = block('bash', '[ -L .env.3d-intro.local ]');
-  assert.equal((await SHELLS.bash.run(p, make)).rc, 0);
+  const first = await SHELLS.bash.run(p, make);
+  assert.equal(first.rc, 0); said(first, MADE);
+  writeFileSync(file, `AZURE_SORA_API_KEY=${SORA}\n`, { mode: 0o600 });
+  said(noKey(await SHELLS.bash.run(p, make)), HAD);
+  assert.equal(readFileSync(file, 'utf8'), `AZURE_SORA_API_KEY=${SORA}\n`);
+  writeFileSync(file, '');
   assert.equal(statSync(file).size, 0);
   if (!isWin) assert.equal(statSync(file).mode & 0o777, 0o600);
   rmSync(file);
   mkdirSync(dirname(p.key), { recursive: true });
   writeFileSync(p.key, '');
-  await SHELLS.bash.run(p, make);
+  said(await SHELLS.bash.run(p, make), /홈 키 파일이 이미 있어 만들지 않음$/);
   assert.ok(!existsSync(file), '홈 키 파일이 있으면 만들지 않음');
   symlinkSync(p.key, file, 'file');
   assert.match((await SHELLS.bash.run(p, make)).text, /링크라 쓰지 않음/);
+});
+
+// Windows 박스 밖에서도 PowerShell 블록의 node 코드를 봄. icacls 와 역슬래시 경로만 이 OS 의 것으로 바꿈
+const PWSH = !isWin && (process.env.PATH ?? '').split(':').map((d) => join(d, 'pwsh')).find(existsSync);
+test('pwsh 7: 홈 키 파일과 .gitignore 블록이 이번에 했는지, 전부터 있었는지, 하지 못했는지를 나눠 냄', { skip: isWin ? '위의 PowerShell 묶음이 봄' : !PWSH && 'pwsh 가 없음' }, async () => {
+  const p = await place(), ps = (code) => go(p, PWSH, ['-NoProfile', '-NonInteractive', '-Command', code]);
+  const key = block('powershell', 'icacls').replaceAll('\\', '/').replace(/^icacls .*$/m, ''), ignore = block('powershell', "f = '.gitignore'");
+  for (const [code, file, own] of [[key, p.key, `AZURE_SORA_API_KEY=${SORA}\n`], [ignore, p.ignore, null]]) {
+    said(await ps(code), MADE);
+    if (own) writeFileSync(file, own);
+    const kept = readFileSync(file, 'utf8');
+    said(noKey(await ps(code)), HAD);
+    assert.equal(readFileSync(file, 'utf8'), kept);
+    rmSync(file); mkdirSync(file);
+    said(await ps(code), /하지 못함\. 오류: |쓰지 못함\. 오류: /);
+  }
 });

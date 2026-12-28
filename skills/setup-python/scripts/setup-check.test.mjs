@@ -23,6 +23,10 @@ function bin(shell, answer) {
   return kit.bin([name, "pipx", "uv", ...(answer ? ["python3"] : [])], { ...TOOLS, [call]: { out: "Python 3.11.13\n" }, ...(answer && { "python3 --version": answer }) });
 }
 
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: uv 로 깔았어도 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, () => {
+  has(kit.check(shell, { fresh: [bin(shell)], env: { XDG_CACHE_HOME: kit.noBottle("python@3.11") } }).note, /^python@3\.11 를 brew 로 깔지 않음\(.*\)\. 까닭: .*2개를 소스로 빌드해야 함\(종료 3\)\. 소스로 깔 명령: `bash "[^"]+brew-bottle\.sh" --build \S+`$/);
+});
+
 for (const shell of RUNNERS) {
   test(`${shell}: 설치 뒤의 python3 을 판과 자리로 적음`, () => {
     const dir = bin(shell, { out: "Python 3.11.13\n" }), out = kit.check(shell, { fresh: [dir] });

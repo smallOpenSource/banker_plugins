@@ -1604,7 +1604,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   // setup-persona-feedback takes any Chromium-family browser: setup-playwright comes first only when the PC has none
   ok([setupCmd, fs.readFileSync(path.join(root, 'codex', 'command-skills', 'setup', 'SKILL.md'), 'utf8')].every((t) => {
     const order = t.split(/\r?\n/).find((l) => l.includes('**의존 순서 강제**')) || '';
-    return order.includes('`setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만')
+    return order.includes('`setup-persona-feedback` 전에 setup-node. `setup-persona-feedback` 을 골랐는데 Chrome, Edge, Chromium 이 모두 없으면 그 전에 setup-playwright 도 실행한다')
       && !/setup-persona-feedback[^;]*setup-node·setup-playwright/.test(order) && !t.includes('의존: node·playwright');
   }), 'setup: setup-persona-feedback needs setup-node first, and setup-playwright only without a Chromium-family browser');
   ok(npmDocs.length >= 8 && noFallback.length === 0

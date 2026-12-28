@@ -196,7 +196,8 @@ which codex-lsp-bridge && codex-lsp-bridge --help | head -5
 cd ~/.local/src/lsp-mcp
 cp -n config/default.toml config/default.toml.bak    # 최초 1회만 백업
 # guard: 이미 있으면 skip. unquoted heredoc - $HOME 를 셸이 절대경로로 확장
-grep -q '\[servers.java\]' config/default.toml || cat >> config/default.toml << EOF
+if grep -q '\[servers.java\]' config/default.toml; then L="이 명령 전에 이미 [servers.java] 가 있어 바꾸지 않음"
+elif cat >> config/default.toml << EOF
 
 [servers.java]
 command = "jdtls"
@@ -210,6 +211,9 @@ args = ["-jar", "$HOME/.local/spring-boot-ls/extension/language-server/spring-bo
 file_extensions = ["properties", "yml", "yaml"]
 language_id = "spring-boot-properties"
 EOF
+then L="이번에 [servers.java] 와 [servers.spring-boot-properties] 를 더함. 되돌리려면 그 두 절을 지움"
+else L="두 절을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
+printf '%s\n' "답에 그대로 옮길 줄: $PWD/config/default.toml: $L"
 # TOML 유효성 (중복/문법오류 즉시 감지). tomllib 는 Python 3.11+ - RHEL8/Rocky8 기본 python3(3.6)면 setup-python 의 3.11 을 쓴다:
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 (cd ~ && "$PY" -c "import tomllib; tomllib.loads(open('.local/src/lsp-mcp/config/default.toml',encoding='utf-8').read()); print('OK lsp-mcp TOML')") 2>/dev/null \
@@ -243,6 +247,7 @@ def edit(rel, change):
     new = change(old)
     if new != old:
         p.write_text(new, encoding="utf-8")
+    sys.stdout.buffer.write(f"답에 그대로 옮길 줄: {p}: {'이번에 고침' if new != old else '바꾼 것 없음'}\n".encode("utf-8"))   # print 는 Windows 에서 CP949 로 낸다
     return new
 seat = '"configuration": True,\n'
 line = " " * 20 + '"executeCommand": {"dynamicRegistration": False},\n'
@@ -276,7 +281,7 @@ OMX 가 배포한 기존 엔트리를 보존하려 **Python replace-or-append** 
 ```bash
 PY=$(for p in python3 python; do (cd ~ && "$p" -c "") 2>/dev/null && echo "$p" && break; done)   # Windows 의 python3 는 스토어 스텁일 수 있어 실제로 도는 것을 고른다
 (cd ~ && "$PY" - << 'PY'   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import json, os, re
+import json, os, re, sys
 from pathlib import Path
 home = Path.home().as_posix()                  # TOML 의 "..." 안에서 \ 는 이스케이프라 / 로 쓴다
 p = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
@@ -294,9 +299,13 @@ block = "\n".join([
     'args = ["serve", "--transport", "stdio", "--config", ' + q(f"{home}/.local/src/lsp-mcp/config/default.toml") + "]",
     "startup_timeout_sec = 300",               # 첫 기동/다운로드 대비
 ])
-txt = rep(txt, "mcp_servers.lsp_bridge", block + "\n")
-p.write_text(txt, encoding="utf-8")            # encoding 을 빼면 Windows 에서 CP949 로 쓴다
-print("patched:", p)
+new = rep(txt, "mcp_servers.lsp_bridge", block + "\n")
+did = ("이 명령 전에 이미 같은 [mcp_servers.lsp_bridge] 가 있어 바꾸지 않음" if new == txt
+       else "전부터 있던 [mcp_servers.lsp_bridge] 를 새 값으로 바꿈" if "[mcp_servers.lsp_bridge]" in txt
+       else "이번에 [mcp_servers.lsp_bridge] 를 더함. 되돌리려면 그 절을 지움")
+if new != txt:
+    p.write_text(new, encoding="utf-8")        # encoding 을 빼면 Windows 에서 CP949 로 쓴다
+sys.stdout.buffer.write(f"답에 그대로 옮길 줄: patched: {p}: {did}\n".encode("utf-8"))
 PY
 )
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   # tomllib=3.11+

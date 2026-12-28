@@ -202,6 +202,12 @@
 - `motion-graphic-setup`, `setup-java`, `setup-node`, `setup-sandbox`, `setup-tmux`: 암호 없이 `sudo` 를 쓸 수 있는데도 안 된다고 보고 시스템 패키지를 깔지 않을 수 있던 것. 이제 감지 명령이 `sudo -n true` 로 재어 `관리자 권한:` 줄을 찍는다.
 - `setup-sandbox`: 설정을 쓴 뒤 확인 명령을 따로 지어 실패하고도 확인했다고 보고하거나, `bwrap` 시험으로 Claude Code 샌드박스의 격리를 확인할 수 있다고 안내하던 것. 이제 설정 스크립트가 쓴 파일을 다시 읽어 확인하고, 맞지 않으면 실패로 끝난다. `setup-check` 는 샌드박스가 켜져 있으면 격리를 확인하는 바른 방법을 알린다.
 - `motion-graphic-setup`, `setup-java`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`: 글자 그대로 보내라고 적어도 모델이 확인 결과를 새로 써서, 오프라인이면 되지 않을 수 있다는 알림을 빼거나 재지 않은 것을 안 되는 것으로 적던 것. 이제 Claude Code 에서 `setup-check` 가 낸 보낼 글이 마지막 답에 없으면 Stop 훅(`hooks/reply-check.mjs`)이 한 번 막고 그 글을 돌려준다. 스킬을 부른 세션에서만 돌고, `claude --resume` 으로 이으면 스킬을 다시 부른 뒤부터 돈다.
+- `motion-graphic-setup`, `setup-python`, `setup-java`, `setup-tmux`, `3d-intro-setup`, `vertical-pptx-setup`: macOS 에서 Homebrew 로 깔지 않은 까닭(묶음이 없어 소스 빌드가 필요함 등)이 답에서 빠지던 것. 이제 `brew-bottle.sh` 가 까닭을 답에 옮길 줄로 내고 `~/.cache/banker/brew-bottle/` 에 남긴다. `setup-check` 는 하루 안의 까닭을 보낼 글에 넣고, 그 뒤에 brew 로 깔렸으면 넣지 않는다. 소스 빌드가 필요했으면 소스로 깔 명령도 함께 낸다.
+- `setup-pwsh`: 사용자 환경 변수 `AZURE_OPENAI_API_KEY` 에 있던 값을 말없이 덮거나, 세션에 값이 없으면 지우던 것. 이제 다른 값이 있으면 덮지 않고 알리며, 값과 길이는 찍지 않는다.
+- `setup-sandbox`: codex 를 이 세션의 PATH 에서만 찾았는데도 `setup-check` 가 `codex mcp list` 확인을 새 터미널에서 되는 것으로 적던 것. 이제 다른 codex 확인과 같은 목록에 적는다.
+- `setup-node`, `setup-python`, `setup-java`, `setup-playwright`, `setup-lsp`, `setup-pwsh`, `3d-intro-setup`: 설정을 바꾸는 명령이 이번에 더함, 전부터 있었음, 값만 고침, 하지 못함을 나눠 찍는다. 전에는 찍지 않아 보고에서 뒤바뀔 수 있었다. `core.autocrlf` 와 Windows 의 사용자 `JAVA_HOME` 은 덮기 전의 값과 되돌리는 명령도 찍는다. `setup-playwright` 는 다른 브라우저 자리가 적혀 있으면 그 자리를 알린다.
+- `setup-tmux`: `safe.directory` 의 `*` 를 이번에 더하고도 이미 있던 설정이라 더하지 않았다고 보고하던 것. 이제 명령이 전부터 있었음, 이번에 더함(되돌리는 명령 포함), 더하지 못함을 나눠 찍는다.
+- `/banker:setup`: `setup-playwright` 를 Chrome, Edge, Chromium 이 모두 없을 때만 필요하다고 설명하던 것. `ultra-ui-qa`, `audit-web-page`, `ultra-chain` 은 Chrome 이 있어도 이 항목이 필요하다. 마무리 보고는 설치 스킬이 낸 글을 먼저 그대로 붙인다.
 - `setup-node`: 검증 명령이 `corepack enable` 로 Node 의 상태를 바꾸던 것. 이제 pnpm 이나 yarn 이 필요하다고 한 때만 하는 선택 단계다.
 - `setup-node`: `libatomic` 이 없는 Linux 에서 설치한 Node 가 뜨지 않던 것(빈 Rocky 8 에서 확인). 이제 설치 전에 `libatomic`(Ubuntu, Debian 은 `libatomic1`)이 있는지 보고, 없으면 설치한다. `sudo` 를 쓸 수 없으면 필요한 명령을 알린다. `node` 와 `npm` 이 실제로 떠야 설치된 것으로 본다.
 - `motion-graphic-make`: hyperframes 에서 없어진 워크플로 `/motion-graphics`, `/general-video` 와 서브에이전트(director, builder)에 일을 맡기라고 적던 것. 이제 `/hyperframes` 스킬에 맡기고, 카테고리마다 그 안의 읽을 문서를 적었다(hyperframes 0.8.216 으로 확인). 계정이나 키를 쓰는 기능은 부르지 않는다고 적었다. 단계마다 받는 승인은 그대로다.
