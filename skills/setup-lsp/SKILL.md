@@ -169,7 +169,7 @@ FALLBACK="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/v
 curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "User-Agent: Mozilla/5.0" -o "$VSIX" "$VSIX_URL" 2>/dev/null \
   || curl -fL --connect-timeout 30 --speed-limit 1000 --speed-time 30 --retry 2 -H "User-Agent: Mozilla/5.0" -o "$VSIX" "$FALLBACK"
 # ZIP 매직 검증 (HTML 에러페이지면 즉시 중단)
-[ "$(xxd -l 4 "$VSIX" | awk 'NR==1{print $2$3}')" = "504b0304" ] \
+[ "$(xxd -l 4 "$VSIX" | awk 'NR==1{print $(2)$(3)}')" = "504b0304" ] \
   || { echo "✗ ZIP 아님(HTML 에러페이지?)"; exit 1; }
 find "${TARGET:?}" -mindepth 1 -delete; unzip -o -q "$VSIX" -d "$TARGET"   # 글롭 없이 비움(zsh 는 빈 폴더의 * 에서 멈춤)
 JAR=$(find "$TARGET" -name "spring-boot-language-server-*-exec.jar" | sort -V | tail -1)
@@ -342,7 +342,7 @@ bash-language-server --version
 ruff --version
 which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
 # 깐 서버가 initialize 에 답하는지. 표준 입력이 먼저 닫히면 답하기 전에 끝나므로 8초 열어 둠
-lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep 8; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ $1 initialize" || echo "✗ $1 initialize 에 답하지 않음"; }
+lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep 8; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ ${1} initialize" || echo "✗ ${1} initialize 에 답하지 않음"; }
 lsp_ok vtsls --stdio; lsp_ok bash-language-server start; lsp_ok basedpyright-langserver --stdio; lsp_ok ruff server     # 깐 것만
 # Codex 만:
 codex-lsp-bridge --help | head -3

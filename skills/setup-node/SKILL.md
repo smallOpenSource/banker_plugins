@@ -26,6 +26,8 @@ case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; 
 if [ -n "$OK" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않음. node $N ($(command -v node)), npm $M ($(command -v npm))"
 else
   [ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
+  H=; X=; for t in curl git; do if command -v "$t" >/dev/null; then H="$H $t"; else X="$X $t"; fi; done
+  echo "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${H:- 없음}. 없던 것:${X:- 없음}"
   echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
 fi
 ```
@@ -69,7 +71,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y curl git
+command -v curl >/dev/null || sudo dnf install -y curl
+command -v git >/dev/null || sudo dnf install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
 ```
 - nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
@@ -79,14 +82,16 @@ command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y c
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+command -v curl >/dev/null || sudo apt install -y curl
+command -v git >/dev/null || sudo apt install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+command -v curl >/dev/null || sudo apt install -y curl
+command -v git >/dev/null || sudo apt install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로.
@@ -166,7 +171,7 @@ npm -v
 4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위 출력) / 검증(`node -v` ≥22 확인) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정
-- **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.
+- **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임. 새로 연 터미널은 스스로 읽고, 거기서 띄운 스크립트는 그 PATH 를 물려받아 `node` 가 됨. 안 되는 것은 터미널을 거치지 않는 실행(cron, systemd)임. 셸에서 되는지는 새로 띄워 잰 셸만 이름을 적어 말함.
 - **Windows PATH 충돌**: winget Node와 nvm-windows 동시 설치 금지(위 참조).
 - **EL8 glibc 2.28**: 향후 Node 메이저가 최저 glibc 요구치를 올리면 prebuilt 설치 실패 가능(사전 `ldd --version` 확인).
 - **버전 기준 재확인**: "22 이상"은 2026-07 시점 기준선. `nvm install --lts`는 항상 그 시점 현재 LTS를 설치하므로 자연히 충족되지만, 특정 메이저 고정이 필요하면 `--version` 인자 사용.

@@ -284,6 +284,21 @@ test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으
   assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
 });
 
+// 설치 줄이 curl 과 git 을 묶어 깔아, 이미 있던 curl 을 이번에 깔았다고 적은 보고가 있었다
+test("setup-node 의 감지가 curl 과 git 을 설치 전에 있던 것과 없던 것으로 나눠 찍고, 없는 것만 깖", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const file = "skills/setup-node/SKILL.md", block = firstBlock(section(file, "## 0. 감지"));
+  for (const sh of SHELLS) for (const [have, want] of [[["curl"], " curl. 없던 것: git"], [["curl", "git"], " curl git. 없던 것: 없음"], [[], " 없음. 없던 것: curl git"]]) {
+    const home = mkdtempSync(join(tmpdir(), "banker-had-"));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    for (const n of ["uname", ...have]) writeFileSync(join(home, n), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
+    assert.ok(r.stdout.includes(`\n답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${want}\n`), r.stdout + r.stderr);
+  }
+  const lines = read(file).split("\n").filter((l) => /install -y (?:curl|git)/.test(l));
+  assert.equal(lines.length, 6);
+  for (const l of lines) assert.match(l, /^command -v (curl|git) >\/dev\/null \|\| sudo (?:dnf|apt) install -y \1$/);
+});
+
 test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함", (t) => {
   const file = "skills/motion-graphic-setup/SKILL.md";
   const block = firstBlock(section(file, "## 0. 감지"));
@@ -490,6 +505,25 @@ test("setup-playwright 의 Xvfb 확인이 자기 명령 줄을 Xvfb 로 보지 �
   const up = spawn(join(dir, "Qqfb"), ["-c", "echo ready; read x", ":99"], { stdio: ["pipe", "pipe", "ignore"] });
   t.after(() => up.kill());
   return new Promise((done) => up.stdout.once("data", done)).then(() => assert.match(check(), /^Qqfb :99 up/));
+});
+
+// 재지 않은 셸을 두고 "로그인 셸이 아니면 /etc/profile.d 를 안 읽음" 이라고 틀리게 답한 일이 있었다
+test("setup-playwright 의 새 터미널 줄은 새 셸마다 그 셸의 자리, 실행 결과, 판을 냄", { skip: WINDOWS && "bash 블록" }, (t) => {
+  const block = [...section("skills/setup-playwright/SKILL.md", "## 4. 검증").matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("새 셸("));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pw-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, "bin"));
+  writeFileSync(join(home, "bin/npx"), `#!/bin/sh\necho "$*" >> "${home}/ran"\ncase "$*" in *--dry-run*) printf 'Chrome Headless Shell 145.0.1 (playwright chromium-headless-shell v1208)\\n  Install location:    /b/chromium_headless_shell-1208\\n  Download url:        https://cdn.test/chrome.zip\\nFFmpeg (playwright ffmpeg v1011)\\n' ;; *) [ "$PLAYWRIGHT_BROWSERS_PATH" != /rc ] || exit 7 ;; esac\n`, { mode: 0o755 });
+  for (const [f, at] of [[".bash_profile", "/login"], [".bashrc", "/rc"], [".zshrc", "/z"]]) writeFileSync(join(home, f), `export PATH="${home}/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH=${at}\n`);
+  const seen = "Chrome Headless Shell 145.0.1 (playwright chromium-headless-shell v1208)\n  Install location:    /b/chromium_headless_shell-1208\n";
+  const said = (name, mode, at) => `새 셸(${name} ${mode})\nPLAYWRIGHT_BROWSERS_PATH=${at}\n${at === "/rc" ? "launch 실패, 종료 7" : "launch OK"}\n${seen}`;
+  for (const sh of SHELLS) {
+    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, PATH: "/usr/bin:/bin", TMPDIR: home, PLAYWRIGHT_BROWSERS_PATH: "/session" } });
+    const name = sh.split("/").at(-1), want = [said(name, "-lic", name === "zsh" ? "/z" : "/login"), ...(process.platform === "darwin" ? [] : [said(name, "-ic", name === "zsh" ? "/z" : "/rc")])];
+    assert.equal(r.stdout.replace(/^임시 폴더: .*\n/, ""), want.join(""), r.stderr);
+  }
+  // 재기만 함: npx 가 없는 꾸러미를 받지 않고, 브라우저도 받지 않음
+  for (const l of readFileSync(join(home, "ran"), "utf8").trim().split("\n")) assert.match(l, /^--no playwright (?:screenshot about:blank \S+|install --dry-run chromium)$/);
 });
 
 // 줄마다 앞뒤 한 줄과 그 줄이 든 절의 제목을 붙여 줌

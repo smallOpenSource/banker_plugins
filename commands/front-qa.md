@@ -5,7 +5,7 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 # /front-qa — 스펙 기반 프론트엔드 구현 + 엄격 QA
 
-`$1`(없으면 `docs/note.md`. 그 파일이 없고 `docs/note.txt` 가 있으면 그 파일)의 요구사항을 React 프론트엔드(`$FRONTEND_DIR`, 예: `apps/web`)에 구현하고,
+`$ARGUMENTS`(없으면 `docs/note.md`. 그 파일이 없고 `docs/note.txt` 가 있으면 그 파일)의 요구사항을 React 프론트엔드(`$FRONTEND_DIR`, 예: `apps/web`)에 구현하고,
 **레퍼런스 구현(reference implementation — 예: 이전 Streamlit/타 빌드)과 엄격 비교 + 스펙 지시 정확 준수**를 검증한다. 모든 항목 해결까지 진행.
 
 **답변 언어:** 사용자에게 보이는 글은 모두 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말). 진행 글, 질문, 멈춤 보고, 완료 보고가 다 해당한다. 안쪽 스킬의 글이나 하위 에이전트의 답이 영어여도 한국어로 쓴다. 코드, 경로, 명령, 오류 메시지, 검토자의 판정 줄은 원문 그대로 둔다.

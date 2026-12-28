@@ -204,6 +204,25 @@ test("the zsh guard's patterns catch the shapes they are for, in a block and in 
   assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
 });
 
+// Claude Code puts the words of a skill's or command's argument into its text before the model reads it: $0 is the first word,
+// $1 the second. A bash function that said "$1" ran with a word of the user's request instead (setup-lsp printed "✓ 와 initialize",
+// setup-python looked for a tool named "설치만"). Measured on 2.1.358: "$1", \\$1, $1$1 and $ARGUMENTS[1] change; ${1}, ${1%% *}, $@, $#,
+// awk's $(1) and $2.4 stay. \$1 loses its backslash there and keeps it in Codex, which changes nothing, so it is no way out.
+// Write ${1}, and $(1) in awk. $ARGUMENTS is the one form meant to change. Files the model reads by itself (references) are left as they are.
+const ARG_WORD = /\$\d+(?!\w|\.\d)|\\\$(?:\d|ARGUMENTS)|\$ARGUMENTS(?=\w|\[)/;
+
+test("no skill or command text holds a shape Claude Code replaces with a word of the argument", () => {
+  const docs = repoFiles().filter((f) => /^(?:skills\/[^/]+\/SKILL|commands\/.+)\.md$/.test(f));
+  assert.ok(docs.length > 70, `found ${docs.length} docs`);
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((line, i) => (ARG_WORD.test(line) ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+});
+
+test("the argument guard's pattern catches the shapes that were measured to change, and no other", () => {
+  for (const s of ["$0", '"$1"', "\\$1", "\\\\$1", "$2$3", "'$1\\u0022'", "$$1", "{print $2}", "$1==", "$0.", "$0한", "$ARGUMENTS[0]", "$ARGUMENTS_X", "\\$ARGUMENTS", "\\$0.10"]) assert.match(s, ARG_WORD);
+  for (const s of ["${1}", "${1:-x}", "${1%% *}", "$2.4", "$0.10", "$1_x", "$1a", "$@", "$*", "$#", "$(1)", "$ARGUMENTS", "$name", "\\$HOME"]) assert.doesNotMatch(s, ARG_WORD);
+});
+
 // A value that differs by OS, told only in a comment, is run as written: on a Mac a session wrote its PATH lines to ~/.bashrc,
 // which zsh never reads, because "# macOS는 $HOME/.zshrc" stood beside the assignment. The code chooses the value: case, if.
 // Also the install lines of two package managers in one block with no condition, and a start-up file named without looking at the shell.

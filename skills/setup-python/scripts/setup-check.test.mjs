@@ -64,6 +64,16 @@ for (const shell of RUNNERS) {
   });
 }
 
+// 설치 전에는 pip 이 없어 설정을 읽지 못했는데, 마지막 답이 "사내 미러 설정은 발견되지 않아" 라고 적었다
+for (const shell of RUNNERS) test(`${shell}: 설치 뒤의 pip 색인 설정을 다시 읽어, 있음과 없음과 읽지 못함을 나눠 적고 주소의 비밀은 내지 않음`, () => {
+  const seen = (answer) => kit.check(shell, { fresh: [bin(shell), ...(answer ? [kit.bin(["pip"], { "pip config list": answer })] : [])] });
+  has(seen().note, /^설치 뒤 pip 설정: 읽지 못함\(종료 \d+\)\. 사내 미러를 정해 두었는지 알 수 없음$/);
+  has(seen({ out: "global.timeout='60'\n" }).note, /^설치 뒤 pip 설정: index-url 없음\(정해 둔 미러 없음\) \(`pip config list`, 종료 0\)$/);
+  const set = seen({ out: "global.index-url='https://kim:s3cret/x@pypi.corp.example:8443/t0ken/simple?k=t0ken'\nglobal.extra-index-url='https://t0ken@b.example/simple'\nglobal.timeout='60'\n" });
+  has(set.note, /^설치 뒤 pip 설정: 색인을 따로 정함\. global\.index-url\(pypi\.corp\.example:8443\),? global\.extra-index-url\(b\.example\) \(`pip config list`, 종료 0\)$/);
+  assert.doesNotMatch(set.text, /s3cret|t0ken|kim/);
+});
+
 test("powershell: 스토어 스텁은 없음(스토어 스텁)으로 적고, python 이 스텁이어도 py 로 충분함", { skip: PS ? false : "pwsh 가 없음" }, () => {
   const stub = { out: "Python \n", code: 49 }, made = kit.bin(["python", "python3"], { "python --version": stub, "python3 --version": stub });
   const dir = join(kit.root, "WindowsApps");
@@ -71,8 +81,8 @@ test("powershell: 스토어 스텁은 없음(스토어 스텁)으로 적고, pyt
   mkdirSync(dir);
   for (const n of ["python", "python3"]) renameSync(join(made, WIN ? `${n}.cmd` : n), join(dir, WIN ? `${n}.cmd` : n));
   const out = kit.check("powershell", { fresh: [bin("powershell"), dir] });
-  has(out.note, /^설치 뒤 python3: 없음\(스토어 스텁 .*python3\S*, 종료 49\)\. `py -3\.11` 로 부름/);
-  has(out.note, /^python: 없음\(스토어 스텁 /);
+  has(out.note, /^설치 뒤 python3: 없음\(스토어 스텁 .*python3\S*, 종료 49\)\. `py -3\.11` 로 부름\. 별칭을 꺼도 python\.org 설치본에는 python3\.exe 가 없어 `python3` 명령은 생기지 않음$/);
+  has(out.note, /^python: 없음\(스토어 스텁 .*앱 실행 별칭에서 끔$/);
   assert.deepEqual(out.no, []);
 });
 

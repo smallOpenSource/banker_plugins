@@ -28,8 +28,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 1. 스캔
 - repo 루트 확인: `ROOT=$(git rev-parse --show-toplevel)`
-- `git status --porcelain | awk '$1=="??"{print $2}'` → 미추적 전수
-- `git status --porcelain --ignored | awk '$1=="!!"{print $2}'` → 이미 무시되는 **경로**(규칙 목록이 아님). 같은 규칙이 이미 있는지는 `grep -nxF -- '<패턴>' .gitignore` 로 봄
+- `git status --porcelain | awk '$(1)=="??"{print $(2)}'` → 미추적 전수
+- `git status --porcelain --ignored | awk '$(1)=="!!"{print $(2)}'` → 이미 무시되는 **경로**(규칙 목록이 아님). 같은 규칙이 이미 있는지는 `grep -nxF -- '<패턴>' .gitignore` 로 봄
 
 ### 2. 분류 (각 미추적 경로마다 — ★핵심 판정)
 - **추적 여부는 규칙이 가리킬 가장 좁은 경로로 본다**: `git ls-files -- '<경로>'`. 캐시나 빌드 폴더면 상위 폴더가 아니라 그 폴더 자신. 예: `git ls-files -- 'tools/__pycache__'` 가 0줄이면 상위 `tools/` 가 추적 중이어도 `tools/__pycache__/` 는 ignore 후보
