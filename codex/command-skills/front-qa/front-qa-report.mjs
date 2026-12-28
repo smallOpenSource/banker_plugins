@@ -8,6 +8,7 @@
  * real file, no field may be left as the form has it, and the reviewers' verdicts are read from the runtime's records
  * (review-records.mjs) or, when there are none, from the file. Nothing wrong: the report between [보낼 글] and
  * [보낼 글 끝]. A run that cannot be finished says why in `stopped` and gets a report that lists what is missing.
+ * A finished run that has not committed its own files gets the commands for that first (run-branch.mjs).
  * Exit: 0 a report, 1 something to fill in or fix, 2 a wrong call.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath } from "node:url";
 import { RULES, baseOf, cancelFirst, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
 import { approved, blocked, ralphCalled, readReviews, watchLines } from "./review-records.mjs";
-import { branchNote, sendBack } from "./run-branch.mjs";
+import { branchNote, commitDue, commitNotes, commitSteps, leftOver, sendBack } from "./run-branch.mjs";
 import { costLine } from "./run-cost.mjs";
 import { countLine } from "./test-counts.mjs";
 import { floorNote, floorOf, floorProblem } from "./test-floor.mjs";
@@ -27,6 +28,9 @@ const SAME_ASKS = 2; // how often SAME is sent back; after that the report says 
 // How often a sentence that is not in the spec is sent back; after that the report says so in place of "스펙이 정함". A run
 // wrote there that the spec leaves the case of letters open, and the spec had it in so many words.
 const SPEC_ASKS = 2;
+// How often a finished run is given the commit it still has to make. A hook of the repo may refuse it, or the user may
+// have said not to commit; after that the report says at its head what is not committed.
+const COMMIT_ASKS = 2;
 const DONE = "됨", REFUSED = "거부됨", NOT_RUN = "실행하지 않음";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
@@ -153,9 +157,9 @@ function notebook(repo, base, patient, spec) {
     if (!gone.length) return "";
     unquoted.push(where);
     if (patient.spec) wrong.push(`${where}: 스펙 파일(${spec.names})에 없는 글: ${gone.map((g) => `"${g}"`).join(", ")}. 그 파일을 다시 열어 이것을 정한 문장을 글자 그대로 옮김(여럿이면 " / " 로 이음). 요약, 항목 번호만, 설명은 적지 않음. 스펙이 정하지 않으면 ${NONE}`);
-    return `스펙 파일(${spec.names})에 그대로 있지 않은 글임`;
+    return `스펙 파일(${spec.names})에 그대로 있지 않음`;
   };
-  return { repo, base, wrong, seen, lazy, unquoted, isLazy, quote, need, rows, evidence, before };
+  return { repo, base, specNames: spec?.names ?? "", wrong, seen, lazy, unquoted, isLazy, quote, need, rows, evidence, before };
 }
 
 function readItems(data, book) {
@@ -175,9 +179,9 @@ function readReference(data, book) {
     const what = book.need(x.what, `reference[${i}].what`), at = `reference[${i}](${what})`, reference = book.need(x.reference, `${at}.reference`);
     if (reference === NOT_HERE) return { what, reference, now: book.need(x.now, `${at}.now`) };
     const before = book.need(x.before, `${at}.before`), spec = book.need(x.spec, `${at}.spec`);
-    const untold = book.isLazy(before, `${at}.before`), same = before === reference, told = !untold && !same && spec === NONE;
-    const doubt = untold || same || told || !spec ? "" : book.quote(text(x.spec) && typeof x.spec === "string" ? x.spec : spec, `${at}.spec`);
-    return { what, reference, before, spec, doubt, untold, same, told, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
+    const untold = book.isLazy(before, `${at}.before`), same = before === reference, differs = !untold && !same;
+    const doubt = differs && spec && spec !== NONE ? book.quote(typeof x.spec === "string" ? x.spec : spec, `${at}.spec`) : "", quoted = differs && Boolean(spec) && spec !== NONE && !doubt, told = differs && !quoted;
+    return { what, reference, before, spec, doubt, quoted, untold, differs, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
   });
 }
 
@@ -187,7 +191,7 @@ function placesOf(x, at, book, told) {
   const [referenceAt] = book.evidence(x.referenceAt, `${at}.referenceAt`), [nowAt] = book.evidence(x.nowAt, `${at}.nowAt`, told);
   const isNew = text(x.beforeAt) === NONE && nowAt && book.base && oldText(book.repo, book.base, nowAt.replace(/:[\d-]+$/, "")) === null;
   const beforeAt = isNew ? "" : book.before(x.beforeAt, `${at}.beforeAt`);
-  return { referenceAt, nowAt, beforeAt, beforeSaid: book.seen.get(oldKey(beforeAt, book.base)) };
+  return { referenceAt, nowAt, beforeAt, isNew, beforeSaid: book.seen.get(oldKey(beforeAt, book.base)) };
 }
 
 function readUnverified(data, book, items) {
@@ -272,17 +276,17 @@ function readRest(data, book) {
 const points = (rows) => { const told = rows?.filter(Boolean); return (told?.length ? told : [rows && !rows.length ? NONE : UNTOLD]).map((r) => `- ${r}`); };
 const at = (evidence) => evidence.map(code).join(", ");
 
-function gitLine(repo) {
+function gitLine(repo, left) {
   const ask = (...args) => (git(repo, ...args) || "").trim();
   const commit = ask("log", "-1", "--format=%h %s"), changed = ask("status", "--porcelain", "--", ".", ":(exclude).omc", ":(exclude).omx").split("\n").filter(Boolean).length;
-  return commit ? `브랜치 ${code(ask("rev-parse", "--abbrev-ref", "HEAD"))}, 마지막 커밋 ${code(commit)}, 커밋하지 않은 변경 ${changed ? `${changed}개` : NONE}` : "";
+  return commit ? `브랜치 ${code(ask("rev-parse", "--abbrev-ref", "HEAD"))}, 마지막 커밋 ${code(commit)}, 커밋하지 않은 변경 ${changed ? `${left ? Object.values(left).flat().length : changed}개${left?.yours.length ? `(그중 ${left.yours.length}개는 시작 전부터 있던 것)` : ""}` : NONE}` : "";
 }
 
-function headLines({ items, stopped, rest, repo, cost, dir }) {
+function headLines({ items, stopped, rest, repo, cost, dir, left }) {
   const met = items.filter((x) => x.status === MET), open = met.filter((x) => x.open).length;
   const branch = branchNote(dir), count = `스펙 항목 ${items.length}개 가운데 ${met.length}개 충족${open ? `(그중 ${open}개는 일부를 자동 시험으로 확인하지 못함)` : ""}`;
   return [stopped ? `미완료: ${stopped}` : met.length === items.length ? `완료: ${count}` : `일부 미충족: ${count}`, "",
-    ...[branch && `알림: ${branch}`, rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo), cost, "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
+    ...[branch && `알림: ${branch}`, ...commitNotes(dir, left).map((l) => `알림: ${l}`), rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo, left), cost, "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
 }
 
 function itemLines(items) {
@@ -291,19 +295,25 @@ function itemLines(items) {
 }
 
 // What is no difference of its own, with what each side did: the name alone hid a claim that was not true.
-function restLine({ what, reference, before, spec, doubt, untold, same, beforeSaid }) {
+function restLine({ what, reference, untold, beforeSaid }) {
   if (untold) return `- 고치기 전 동작을 적지 않아 레퍼런스와 같았는지 확인하지 못한 것: ${what}. 레퍼런스는 ${reference}`;
-  if (doubt) return `- 스펙이 정했는지 확인하지 못한 것: ${what}. 스펙의 말로 적은 글은 "${spec}". ${doubt}. 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
-  const why = same ? `고치기 전에도 레퍼런스와 같은 동작: ${reference}${beforeSaid ? `. 고치기 전의 그 줄 ${code(beforeSaid)}` : ""}` : `스펙이 정함(${spec || UNTOLD}). 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
-  return `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. ${why}`;
+  return `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. 고치기 전에도 레퍼런스와 같은 동작: ${reference}${beforeSaid ? `. 고치기 전의 그 줄 ${code(beforeSaid)}` : ""}`;
+}
+
+// Where the old code and the reference differ, whatever the spec is said to say of it: the user sees both sides and the
+// words. A run gave "없음. 나머지는 레퍼런스와 같게 하라는 말뿐" for the order of the rows, and the report said there was no
+// difference. Whether a sentence that is in the spec settles this very thing is not judged here: it may be the general one.
+function differenceLine(x, base) {
+  const seat = (v, none = UNTOLD) => (v ? code(v) : none);
+  const basis = x.spec === NONE ? "스펙에 없어 레퍼런스를 기준으로 봄" : x.doubt ? `스펙이 정했다고 보지 않음. 스펙의 말로 적은 글: "${x.spec}"(${x.doubt})` : x.spec ? `근거로 든 스펙의 문장: "${x.spec}"` : `스펙이 정했는지 ${UNTOLD}`;
+  return `${x.quoted ? "스펙의 문장을 근거로 든 차이, " : ""}${x.what}: 고치기 전 ${x.before || UNTOLD} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, x.isNew ? "그때는 없던 파일" : UNTOLD)}), 레퍼런스 ${x.reference || UNTOLD} (${seat(x.referenceAt)}). ${basis}. ${x.now || UNTOLD} (${seat(x.nowAt)})`;
 }
 
 function referenceLines(rows, base) {
-  const told = rows.filter((x) => x.told), rest = rows.filter((x) => x.reference && !x.told && x.reference !== NOT_HERE);
+  const rest = rows.filter((x) => x.reference && !x.differs && x.reference !== NOT_HERE);
   const gone = rows.filter((x) => x.reference === NOT_HERE).map((x) => `${x.what}(${x.now})`);
-  const seat = (v, none = UNTOLD) => (v ? code(v) : none);
-  const lines = told.map((x) => `${x.what}: 고치기 전 ${x.before} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, "그때는 없던 파일")}), 레퍼런스 ${x.reference} (${seat(x.referenceAt)}). 스펙에 없어 레퍼런스를 기준으로 봄. ${x.now} (${seat(x.nowAt)})`);
-  return [...(!lines.length && rest.some((x) => x.doubt) ? [] : points(lines.length || rows.every((x) => x.reference) ? lines : null)),
+  const lines = [false, true].flatMap((quoted) => rows.filter((x) => x.differs && x.quoted === quoted)).map((x) => differenceLine(x, base));
+  return [...points(lines.length || rows.every((x) => x.reference) ? lines : null),
     ...rest.map(restLine), ...(gone.length ? [`- 이 화면에 해당하지 않는 것: ${gone.join(", ")}`] : [])];
 }
 
@@ -349,13 +359,13 @@ function planFiles(dir, repo, since) {
   return (mine.length ? mine : all.slice(0, 1)).map((x) => relative(repo, join(dir, x.n)).replace(/\\/g, "/")).sort();
 }
 
-// How often this run was sent back for SAME ("same") or for a sentence the spec does not have ("spec"), each in a file of its own beside the data.
+// How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec") or to commit ("commit"), each in a file of its own beside the data.
 const asksFile = (file, kind) => file.replace(/\.json$/, `.${kind}-asks`);
 const asksOf = (file, kind) => Number(nowText(asksFile(file, kind))) || 0;
 
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
-  for (const asks of ["same", "spec"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
+  for (const asks of ["same", "spec", "commit"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
   const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
@@ -380,12 +390,17 @@ function build({ data, repo, dir, since, reviews, codex, patient, called }) {
   const off = stopped ? "" : sendBack(dir);
   if (low) book.wrong.push(low);
   if (off) book.wrong.push(off);
-  return { ...run, plan, after: { ...after, called }, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted };
+  const left = stopped ? null : leftOver(dir, [...plan.files.map((f) => nowText(join(repo, f))), JSON.stringify(data)].join("\n"));
+  // Last of all: a commit before the approval would make the gates and the approval of Codex's ralph stale.
+  const due = !book.wrong.length && patient.commit && commitDue(dir, left);
+  return { ...run, plan, after: { ...after, called }, left, due, specNames: book.specNames, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted };
 }
 
+const again = (file) => `node "${fileURLToPath(import.meta.url)}" "${file}"`;
 function answer(run, file) {
   if (run.wrong.length && !run.stopped) return [[`고칠 것 ${run.wrong.length}개. 보낼 글을 내지 않음`, ...run.wrong.map((w) => `- ${w}`),
     `다음 할 일: ${file} 을 고치고 같은 명령을 다시 실행한다. 모르는 칸은 지어내지 않고 코드, 기록, 시험에서 다시 확인한다. 끝낼 수 없을 때만 stopped 에 멈춘 단계와 까닭을 적는다. 그러면 모자란 것을 적은 미완료 보고가 나온다.`].join("\n"), 1];
+  if (run.due) return [commitSteps(run.dir, run.left, run.specNames, again(file)), 1];
   return [["근거가 가리키는 줄(보고에 넣지 않음)", ...[...run.seen].map(([k, v]) => `- ${k} | ${v}`), "", "[보낼 글]", render(run), "[보낼 글 끝]", "",
     `다음 할 일: 사용자는 이 출력을 보지 못한다. [보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 위의 줄이 적은 말과 다르거나 더 알릴 것이 있으면 ${file} 을 고치고 다시 실행한다.`].join("\n"), 0];
 }
@@ -397,10 +412,11 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec") }, called = codex ? null : ralphCalled({ since, env });
-  const run = build({ data, repo, dir, since, reviews, codex, patient: { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS }, called }), [out, rc] = answer(run, file);
-  for (const [kind, found] of [["same", run.lazy], ["spec", run.unquoted]]) if (rc && found.length) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
-  return !rc && !codex && ralphOn(repo, env) ? [cancelFirst(`node "${fileURLToPath(import.meta.url)}" "${file}"`), 1] : [out, rc];
+  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), commit: asksOf(file, "commit") }, called = codex ? null : ralphCalled({ since, env });
+  const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, commit: asks.commit < COMMIT_ASKS };
+  const run = build({ data, repo, dir, since, reviews, codex, patient, called }), [out, rc] = answer(run, file);
+  for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["commit", run.due]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
+  return !rc && !codex && ralphOn(repo, env) ? [cancelFirst(again(file)), 1] : [out, rc];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
