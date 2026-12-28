@@ -167,7 +167,7 @@ test("harness.py: WebGL 캔버스와 화면을 캡처하고, 끝나지 않는 �
   if (!needPython(t, python)) return;
   const { code, out, shots } = await run("/webgl");
   assert.equal(code, 2, out);
-  assert.match(out, /=== 2\/2 PASS[^]*판정: 통과 아님.*항목 1: 확인함 0, 실패 0, 누르지 않음 0, 확인하지 못함 0, 판정 안 함 1/);
+  assert.match(out, /=== 2\/2 PASS[^]*판정: 통과 아님.*항목 1: 확인함 0, 실패 0, 누르지 않음 0, 확인하지 못함 0, 판정 안 함 1\)\r?\n답의 첫 줄: 실패 0개, 확인하지 못한 항목 1개, 누르지 않은 항목 0개\. 확인한 항목이 없어 결함이 있는지 알 수 없습니다\.\r?\n/);
   assert.match(out, /\[판정 안 함\] 그림 1 c — 아직 눈으로 보지 않음/);
   const seen = await run("/webgl", 'mark(pick(items, "그림", "c"), DONE, "반은 파랑, 반은 빨강")');
   assert.equal(seen.code, 0, seen.out);
@@ -218,6 +218,7 @@ test("harness.py: 서버가 500 으로 답한 화면은 로드 실패다", async
   if (!needPython(t, python)) return;
   const { code, out } = await run("/broken");
   assert.match(out, /\[FAIL\] 페이지 로드.*HTTP 500/);
+  assert.match(out, /답의 첫 줄: 실패 0개, .*누르지 않은 항목 0개, 화면 전체의 검사\(로드, 콘솔 오류 등\) 실패 \d개\.\r?\n/, "항목의 실패가 없어도 결함이 없다고 하지 않는다");
   assert.equal(code, 1, out);
 });
 
@@ -266,6 +267,9 @@ test("harness.py: act 는 증거만 적고, 판정은 mark 가 적는다. 모두
   const all = 'for i in items: mark(i, DONE, "봄")', skip = '\nmark(pick(items, "버튼", "저장"), SKIPPED, "자료가 바뀜")';
   const [done, skipped, broken] = await Promise.all([all, all + skip, acts(["버튼", "고장"]) + '\nmark(pick(items, "버튼", "고장"), DONE, "봄")'].map((x) => run("/stock", x)));
   assert.equal(done.code, 0, done.out);
+  assert.match(done.out, /답의 첫 줄: 실패 0개, 확인하지 못한 항목 0개, 누르지 않은 항목 0개\. 확인한 항목 8개에서는 결함을 찾지 못했습니다\./);
+  assert.match(skipped.out, /답의 첫 줄: 실패 0개, 확인하지 못한 항목 0개, 누르지 않은 항목 1개\. 확인한 항목 7개에서는 결함을 찾지 못했습니다\./);
+  assert.match(broken.out, /답의 첫 줄: 실패 1개, 확인하지 못한 항목 7개, 누르지 않은 항목 0개, [^\n]*실패 1개\.\r?\n이 실행 뒤에 직접 보고 판정을 바꾼 항목이 있으면 첫 줄의 개수를 그만큼 고침/);
   assert.match(skipped.out, /판정: 통과 아님 - 확인하지 못했거나 누르지 않은 항목이 남음.*누르지 않음 1/);
   assert.equal(skipped.code, 2, skipped.out);
   assert.match(broken.out, /\[실패\] 버튼 3 고장 — 바뀐 것: 없음 \| 실패: 콘솔 오류 고장남/);
@@ -428,6 +432,7 @@ test("harness.py: 화면이 무한 루프에 빠지면 전체 한도에서 남�
   assert.match(out, /\[확인하지 못함\] 버튼 1 돌기 — 하던 중에 화면이 멈춤/);
   assert.match(out, /\[판정 안 함\] 버튼 2 남은 것 — 아직 해 보지 않음/);
   assert.match(out, /판정: 통과 아님 - 전체 한도 20초를 넘김/);
+  assert.match(out, /답의 첫 줄: .*\. 전체 한도 20초를 넘겨 끝까지 점검하지 못했습니다\./);
   assert.equal(code, 2, out);
   assert.ok(Date.now() - start < 60000, `${Date.now() - start}ms`);
 });

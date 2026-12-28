@@ -363,6 +363,27 @@ def verdict(results, items, late=False):
     return 0, f"판정: 통과 {tally}"
 
 
+def headline(results, items, late=False):
+    """답의 첫 줄로 옮길 문장. 실패가 0개여도 개수를 적고, 판정 안 함은 확인하지 못한 항목으로 센다."""
+    states = [i["status"] for i in items]
+    done, failed = states.count(DONE), states.count(FAILED)
+    broken = sum(not r["pass"] for r in results)
+    text = (
+        f"실패 {failed}개, 확인하지 못한 항목 {states.count(UNKNOWN) + states.count(TODO)}개, "
+        f"누르지 않은 항목 {states.count(SKIPPED)}개"
+    )
+    if broken:
+        text += f", 화면 전체의 검사(로드, 콘솔 오류 등) 실패 {broken}개"
+    text += "."
+    if late:
+        text += f" 전체 한도 {LIMIT:g}초를 넘겨 끝까지 점검하지 못했습니다."
+    if failed or broken:
+        return text
+    if not done:
+        return text + " 확인한 항목이 없어 결함이 있는지 알 수 없습니다."
+    return text + f" 확인한 항목 {done}개에서는 결함을 찾지 못했습니다."
+
+
 def pick(items, kind, name, nth=None):
     """이름이 똑같은 항목, 없으면 이름에 name 이 든 항목. 둘 이상이면 nth(-1 은 마지막)를 줘야 한다."""
     name = " ".join(name.split())[:60]
@@ -757,6 +778,11 @@ def report(items, late=False):
     passed = sum(1 for r in results if r["pass"])
     code, text = verdict(results, items, late)
     print(f"\n=== {passed}/{len(results)} PASS · shots={OUT} ===\n{text}")
+    print(f"답의 첫 줄: {headline(results, items, late)}")
+    print(
+        "이 실행 뒤에 직접 보고 판정을 바꾼 항목이 있으면 첫 줄의 개수를 그만큼 고침. "
+        '실패가 1개 이상이 되면 "결함을 찾지 못했습니다" 문장은 뺌.'
+    )
     print(
         f"보고에 적을 것: 결함마다 그림 파일의 경로({OUT} 아래). 보고에 적은 그림은 지우지 않음."
     )
