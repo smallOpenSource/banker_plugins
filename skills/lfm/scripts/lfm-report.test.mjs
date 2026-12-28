@@ -533,6 +533,23 @@ test("fetch: 연결되지 않으면 종료 1 이고, check 는 까닭을 한계�
   withPages(GOOD, ({ dir }) => { for (const args of [[], ["file:///etc/hosts"], ["https://a.example/", "--find"]]) assert.equal(run("fetch", dir, ...args).status, 2, args.join(" ")); }, {});
 });
 
+// Windows 의 curl 8 이 낸 글. 주소마다 시간이 달라 같은 까닭이 한 줄로 묶이지 않음. curl 대신 이 글을 내므로 OS 와 curl 의 판에 기대지 않음
+test("fetch: 오류 글의 걸린 시간과 받은 양은 빼고, 같은 까닭의 주소를 한 줄로 묶음", () => withPages(GOOD, ({ dir, check }) => {
+  const urls = ["https://a.example/gh", "https://b.example/gl", "https://c.example/st"], fake = join(dir, "fake-curl.cjs");
+  writeFileSync(fake, `const cp = require("node:child_process"), real = cp.spawnSync; let n = 0;
+cp.spawnSync = (name, ...rest) => (name === "curl" ? { status: 28, stdout: "", stderr: ["curl: (28) Operation timed out after 2311 milliseconds with 0 bytes received", "curl: (28) Operation timed out after 30002 ms with 12 out of 345 bytes received", "curl: (28) Operation timed out"][n++] + "\\n" } : real(name, ...rest));
+require("node:module").syncBuiltinESMExports();`);
+  check();
+  const got = spawnSync(process.execPath, ["-r", fake, script, "fetch", dir, ...urls], { env: ENV, encoding: "utf8" });
+  assert.equal(got.stdout, urls.map((u) => `[받지 못함] ${u}: curl: (28) Operation timed out\n`).join(""), got.stderr);
+  const next = check().stdout;
+  assert.doesNotMatch(next, /2311|30002|bytes/);
+  sheet(dir, idsIn(next).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+  const done = shared(dir, check);
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), /^- 원문과 대조하지 못함: https:\/\/a\.example\/gh, https:\/\/b\.example\/gl, https:\/\/c\.example\/st \(curl: \(28\) Operation timed out\)$/m);
+}, {}));
+
 // ---------- 공통 관행, 뒤집은 판정, 연 것과 검색한 것, 끝 ----------
 
 test("공통 관행의 이름 하나에 일이 둘 붙으면 걸리고, 한 가지 일은 지남", () => {
