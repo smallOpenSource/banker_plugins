@@ -449,7 +449,7 @@ function withPages(text, fn, pages = PAGES, ...more) {
     for (const [url, body] of Object.entries(pages)) keep(dir, url, body);
     writeFileSync(file, text);
     return fn({ dir, file, check: () => run("check", file, dir), edit: (a, b) => { const t = readFileSync(file, "utf8"); assert.ok(t.includes(a), a); writeFileSync(file, t.replace(a, () => b)); } });
-  } finally { run("clean", dir); }
+  } finally { rmSync(dir, { recursive: true, force: true }); } // clean 은 검사가 남은 폴더를 지우지 않을 수 있음
 }
 const idOf = (out, name) => new RegExp(`^([0-9a-f]{6}) \\| [^|]+ \\| ${name}`, "m").exec(out)?.[1];
 const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]);
@@ -784,6 +784,106 @@ test("가린 줄이 하나도 없으면 clean 은 전처럼 조사 못 함이고
     assert.equal(readFileSync(out, "utf8"), HOLIDAY);
   } finally { rmSync(dirname(out), { recursive: true }); }
 }, LEAVE));
+
+// 2026-12-28 Rocky 8 세션(173r): 직접 부른 lfm 이 check 가 "적은 줄에 고칠 것 8개" 를 내자 고치지 않고 clean 을 불러, 두 줄만 남은 글이 나감. 구절과 앞뒤와 적은 칸은 그 세션의 것
+const ONLINE = {
+  "https://a.example/gh": `${PAD}\nAny modifications to data in the original tables during the copy will be reflected in the new table, because the tool creates triggers on the original table to update the corresponding rows in the new table. The use of triggers means that the tool will not work if any triggers are already defined on the table. ${PAD}`,
+  "https://b.example/gl": `${PAD}\nIn this example, the change to ignore the column went into release 12.5. Ignoring and dropping columns should not occur simultaneously in the same release. Dropping a column before properly ignoring it in the model can cause problems with zero-downtime migrations. ${PAD}`,
+  "https://c.example/st": `${PAD}\nPostgreSQL supports building indexes without locking out writes. This method is invoked by specifying the CONCURRENTLY option of CREATE INDEX. Thus this method requires more total work than a standard index build and takes significantly longer to complete. However, since it allows normal operations to continue, it is useful in production. ${PAD}`,
+};
+const SCHEMA = [["유형부터 설정", "인덱스 동시 생성은 더 오래 걸림"], ["잔여량 확인", "컬럼 무시와 삭제를 같은 릴리스에 하지 않음"], ["제출 전에 입력 확인", "트리거로 새 테이블 행을 갱신"],
+  ['GitHub | https://a.example/gh | "Before time off can be requested, the various time off types must be configured."', 'Stripe | https://c.example/st | "Thus this method requires more total work than a standard index build and takes significantly longer to complete."'],
+  ['"Check Total Leave Days, here 2, which counts working days in the Holiday List, and Leave Balance Before Application, here 10."', '"Ignoring and dropping columns should not occur simultaneously in the same release."'],
+  ['Stripe | https://c.example/st | "Let users check their answers before submitting information to a service."', 'GitHub | https://a.example/gh | "the tool creates triggers on the original table to update the corresponding rows in the new table."'],
+].reduce((t, [a, b]) => { assert.ok(t.includes(a), a); return t.replaceAll(a, b); }, HOLIDAY);
+const reached = (dir) => writeFileSync(join(dir, "raw-opened.tsv"), "https://c.example/st\t본문을 받음\n");
+const HELD = /^폴더를 아직 지우지 않음\. 검사가 남아 있음\([^\n]*본문을 받은 쪽이 1곳/;
+
+test("직접 부른 lfm: 고칠 것이 나온 뒤 곧바로 clean 을 부르면 두 번 붙잡고 고칠 칸과 받는 말을 보임. 그대로 고치면 줄이 모두 남음", () => withPages(SCHEMA, ({ dir, file, check }) => {
+  reached(dir);
+  const first = check().stdout, [index, column, trigger] = ["인덱스", "컬럼", "트리거로"].map((n) => idOf(first, n));
+  const good = [[index, "PostgreSQL (CREATE INDEX CONCURRENTLY)", "작업량", "늘", "같음"], [column, "Ignoring and dropping columns (GitLab 의 컬럼 무시와 삭제)", "컬럼", "늘", "같음"]];
+  sheet(dir, [...good, [trigger, "the tool", "새 테이블 행", "copy 중 원본 변경을 반영하려고", "같음"]]);
+  const wrong = check();
+  assert.match(wrong.stdout, /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6} \(트리거로/, "괄호 설명만 덧붙은 누가는 걸리지 않음");
+  const told = readFileSync(join(dir, "told.json"), "utf8");
+  for (const n of [1, 2]) {
+    const { status, stdout } = run("clean", dir, file);
+    assert.equal(status, 1, String(n));
+    assert.match(stdout, HELD);
+    assert.match(stdout, new RegExp(`\\n- ${trigger} \\(트리거로[^\\n]*언제\\("copy 중[^\\n]*앞뒤의 조건: "during the copy`));
+    assert.equal(lastOf(stdout), `[다음 할 일] 위의 줄을 적은 뒤 실행함: node "${script}" check "${file}" "${dir}"`);
+    assert.doesNotMatch(stdout, /보낼 글|Filler|\n {2}앞: /, "앞뒤 문장은 되풀이하지 않음");
+    assert.ok(stdout.length < 1500, String(stdout.length));
+  }
+  assert.equal(readFileSync(join(dir, "told.json"), "utf8"), told, "돌려보낸 횟수에 세지 않음");
+  sheet(dir, [...good, [trigger, "the tool", "새 테이블 행", "during the copy", "같음"]]);
+  let done = check();
+  for (const p of pairsIn(done.stdout)) more(dir, differ(p));
+  if (done.status) done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), /\| M-3 \|/);
+  assert.doesNotMatch(readFileSync(join(dir, "told.json"), "utf8"), /CREATE INDEX CONCURRENTLY\)|GitLab 의 컬럼/, "괄호 안은 버림");
+  assert.equal(run("clean", dir, file).status, 0);
+  assert.ok(!existsSync(dir));
+}, ONLINE));
+
+test("직접 부른 lfm: 진전 없이 세 번째 clean 이면 끝나고, check 를 사이에 돌려도 다섯 번째에는 끝남. 받은 본문이 없으면 바로 끝남", () => {
+  const tries = (between) => withPages(SCHEMA, ({ dir, file, check }) => {
+    reached(dir);
+    check();
+    for (let n = 1; n < 10; n += 1) {
+      const { status, stdout } = run("clean", dir, file);
+      if (!status) return [n, existsSync(dir), stdout];
+      assert.match(stdout, HELD);
+      if (between) check();
+    }
+    return [];
+  }, ONLINE);
+  for (const [between, at] of [[false, 3], [true, 5]]) {
+    const [n, left, out] = tries(between);
+    assert.deepEqual([n, left], [at, false]);
+    assert.match(sent(out), /^전문가 작업 방식 조사 못 함: /);
+  }
+  withPages(SCHEMA, ({ dir, file, check }) => {
+    writeFileSync(join(dir, "raw-opened.tsv"), "https://c.example/st\tcurl: (6) Could not resolve host\n");
+    check();
+    assert.equal(run("clean", dir, file).status, 0);
+    assert.ok(!existsSync(dir));
+  }, ONLINE);
+  withPages(SCHEMA, ({ dir, file }) => {
+    reached(dir);
+    assert.equal(run("clean", dir, file).status, 0, "check 를 돌린 적이 없으면 웹 관문에서 끝낸 것임");
+  }, ONLINE);
+});
+
+test("직접 부른 lfm: 표의 꼴이 걸린 채 clean 을 부르면 고칠 것을 그대로 다시 보임", () => withPages(SCHEMA.replace("| M-2 |", "| M-9 |"), ({ dir, file, check }) => {
+  reached(dir);
+  const form = check().stdout.trim(), { status, stdout } = run("clean", dir, file);
+  assert.equal(status, 1);
+  assert.match(form, /^고칠 것 1개/);
+  assert.ok(stdout.trim().endsWith(form), stdout);
+}, ONLINE));
+
+test("누가: 괄호 앞이 글에 낱말 그대로 있을 때만 받음. 언제는 괄호를 붙이면 걸림", () => {
+  const wrongs = (cells) => withPages(SCHEMA, ({ dir, check }) => {
+    const out = check().stdout, ids = ["인덱스", "컬럼", "트리거로"].map((n) => idOf(out, n));
+    sheet(dir, cells.map(([who, when = "늘"], i) => [ids[i], who, "작업량", when, "같음"]));
+    return check().stdout;
+  }, ONLINE);
+  assert.doesNotMatch(wrongs([["this method (PostgreSQL CONCURRENTLY)"], ["`Ignoring and dropping columns` (GitLab)"], ["the tool (Percona)"]]), /적은 줄에 고칠 것/);
+  // "Post" 는 PostgreSQL 의 조각일 뿐임
+  assert.match(wrongs([["Post (PostgreSQL)"], ["Shopify (GitLab)"], ["(Percona)"]]), /적은 줄에 고칠 것 3개:\n[^]*누가\("Post \(PostgreSQL\)"\)가[^]*누가\("Shopify \(GitLab\)"\)가[^]*누가\("\(Percona\)"\)가/);
+  assert.match(wrongs([["PostgreSQL", "However (운영 중)"]]), /적은 줄에 고칠 것 1개:\n[^\n]*언제\("However \(운영 중\)"\)가/);
+});
+
+test("글에 적은 공통 관행의 수가 표의 서로 다른 이름 수와 다르면 걸림", () => {
+  const said = (s) => problems("- 웹 검색: 됨", `- 웹 검색: 됨\n- ${s}`); // GOOD 의 공통 관행은 두 줄, 이름 하나
+  for (const [bad, shown] of [["반대 근거는 이번 실행에서 검색하지 않음. 공통 관행 3개의 반대 사례는 미확인", "공통 관행 3개"], ["공통 관행 세 가지(공존, 일시 정지)의 반대 사례는 찾지 않음", "공통 관행 세 가지"], ["공통 관행은 두 개", "공통 관행은 두 개"], ["공통 관행이 네 가지임", "공통 관행이 네 가지"], ["공통 관행: 2건", "공통 관행: 2건"], ["**공통 관행** 2개", "공통 관행 2개"], ["두 가지 공통 관행", "두 가지 공통 관행"], ["3개의 공통 관행", "3개의 공통 관행"], ["공통 관행 0건", "공통 관행 0건"]]) {
+    assert.ok(said(bad).startsWith(`공통 관행: 글에 적은 수가 표와 다름: "${shown}", 표에는 서로 다른 이름이 1개. `), `${bad}\n${said(bad)}`);
+  }
+  for (const ok of ["공통 관행 1개의 반대 사례는 미확인", "공통 관행 한 가지", "공통 관행 1개 가운데 0개", "공통 관행 2번째 줄은 번역임", "공통 관행이 3개 그룹에 걸치지 않음", "공통 관행이 될 만한 짝 3개를 견주지 못함", "공통 관행 3개 이상을 찾으려 함", "그룹 3개의 문서"]) assert.equal(said(ok), "", ok);
+});
 
 test("한 줄의 잘못은 한 번에 모두 알리고, 알린 말을 그대로 옮기면 지남", () => withPages(HOLIDAY, ({ dir, check }) => {
   const { first, good, id } = oneStuck(dir, check);
