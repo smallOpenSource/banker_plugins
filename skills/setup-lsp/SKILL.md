@@ -141,10 +141,15 @@ mkdir -p ~/.local && T=$(mktemp -d ~/.local/jdtls.XXXXXX) && echo "임시 폴더
   && curl -fL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/jdtls.tar.gz" \
        "https://download.eclipse.org/jdtls/milestones/1.61.0/jdt-language-server-1.61.0-202609031315.tar.gz" \
   && { sha256sum "$T/jdtls.tar.gz" 2>/dev/null || shasum -a 256 "$T/jdtls.tar.gz"; } | grep -q 338e7e73d61836651ba2453919a0d34fa763eb4e7c03342092309bffb8934c64 \
-  && mkdir "$T/new" && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" \
-  && { [ ! -e ~/.local/jdtls ] && [ ! -L ~/.local/jdtls ] || mv ~/.local/jdtls "$T/old"; } \
-  && { mv "$T/new" ~/.local/jdtls || { [ ! -e "$T/old" ] || mv "$T/old" ~/.local/jdtls; false; }; } \
-  || echo "✗ jdtls 를 깔지 못함(내려받기, sha256 확인, 폴더 바꾸기 가운데 하나가 실패)"     # 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꿈. 옛 판은 $T/old 로 비켜 두고, 못 바꾸면 되돌림
+  && mkdir "$T/new" && tar -xzf "$T/jdtls.tar.gz" -C "$T/new" && echo "다음 블록으로 폴더를 바꿈" \
+  || echo "✗ jdtls 를 깔지 못함(내려받기, sha256 확인, 풀기 가운데 하나가 실패)"
+```
+받았으면 폴더를 바꾼다. `<찍힌 경로>` 에는 위에서 찍힌 임시 폴더를 글자 그대로 넣는다. 옮길 경로를 변수로 적으면 OMC 의 훅이 읽지 못해 막는다(`[EFFECT GUARD]`). 옛 판 위에 풀면 묶음이 섞이므로 폴더째 바꾸고, 못 바꾸면 되돌린다.
+```bash
+(cd "<찍힌 경로>" && [ -d new ] \
+  && { [ ! -e ~/.local/jdtls ] && [ ! -L ~/.local/jdtls ] || mv ~/.local/jdtls old; } \
+  && { mv new ~/.local/jdtls || { [ ! -e old ] || mv old ~/.local/jdtls; false; }; }) \
+  || echo "✗ jdtls 를 깔지 못함(폴더 바꾸기가 실패)"
 chmod +x ~/.local/jdtls/bin/jdtls
 which jdtls        # PATH 에 ~/.local/jdtls/bin 필요
 ```

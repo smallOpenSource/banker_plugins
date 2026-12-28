@@ -16,7 +16,7 @@ after(() => kit.close());
 
 const CODEX = join(kit.root, "코덱스"), CLAUDE = join(kit.root, "클로드"), TOML = join(CODEX, "config.toml"), JSON_FILE = join(CLAUDE, "settings.json");
 for (const d of [CODEX, CLAUDE]) mkdirSync(d);
-writeFileSync(TOML, 'sandbox_mode = "workspace-write"\n');
+writeFileSync(TOML, 'sandbox_mode = "workspace-write"\n[profiles.safe]\nsandbox_mode = "read-only"\n[sandbox_workspace_write]\nnetwork_access = true\n[x]\nnetwork_access = false\n');
 writeFileSync(JSON_FILE, "{}");
 const env = { CODEX_HOME: CODEX, CLAUDE_CONFIG_DIR: CLAUDE };
 const NESTED = { out: "sandbox-exec: sandbox_apply: Operation not permitted\n", code: 71 };
@@ -24,7 +24,7 @@ const GOOD = {
   "cargo --version": { out: "cargo 1.101.0 (6b5fa4792 2026-12-16)\n" }, "rustc --version": { out: "rustc 1.101.0 (4fe83d837 2026-12-22)\n" },
   "git config --global --get-all safe.directory": { out: "*\n" }, "codex --version": { out: "codex-cli 0.179.0\n" }, "codex sandbox *": { out: "sandbox-ok\n" },
   "bwrap --version": { out: "bubblewrap 0.4.0\n" }, "bwrap --unshare-user *": {}, "socat -V": { out: "socat by Gerhard Rieger\nsocat version 1.8.1.3 on 2026\n" },
-  "sandbox-exec *": {}, "python3 -c import json*": { out: "sandbox=null\n" }, "python3.12 -c import tomllib": {}, "python3.12 *": { out: "sandbox_mode=workspace-write, network_access=True\n" },
+  "sandbox-exec *": {}, "python3 -c import json*": { out: "sandbox=null\n" }, "python3.12 -c import tomllib": {}, "python3 -c import tomllib": { code: 1 }, "python3.12 *": { out: "sandbox_mode=workspace-write, network_access=True\n" },
 };
 const ALL = ["cargo", "rustc", "git", "codex", "bwrap", "socat", "sandbox-exec", "python3", "python3.12"];
 const without = (...gone) => ALL.filter((n) => !gone.includes(n));
@@ -107,10 +107,13 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(run(shell, ALL, {}, "Darwin").ok, /^sandbox-exec\(Seatbelt\), 격리 실행 \(`sandbox-exec /);
   });
 
-  test(`${shell}: 설정 파일은 읽은 대로 적고, 읽을 Python 이 없으면 미확인으로 적음`, () => {
+  test(`${shell}: 설정 파일은 읽은 대로 적고, 읽을 Python 이 없으면 codex 로, 그것도 없으면 미확인으로 적음`, () => {
     has(run(shell, ALL).ok, new RegExp(`^Codex 설정 파일의 TOML 이 맞음: ${TOML} \\(sandbox_mode=workspace-write, network_access=True\\)$`));
-    const none = run(shell, without("python3.12", "python3"));
-    has(none.no, /^Codex 설정 파일의 TOML: 미확인\(.*Python 3\.11 이상을 찾지 못함/);
+    const old = run(shell, without("python3.12"), { "codex mcp list": {} });
+    has(old.ok, new RegExp(`^Codex 가 설정 파일을 읽음: ${TOML} \\(sandbox_mode = "workspace-write", network_access = true\\) \\(\`codex mcp list\`, 종료 0\\)$`));
+    has(run(shell, without("python3.12"), { "codex mcp list": { out: "Error: bad TOML\n", code: 1 } }).no, /^Codex 설정 파일의 TOML\(.*\): 미확인\. `codex mcp list` 종료 1, 오류: Error: bad TOML/);
+    const none = run(shell, without("python3.12", "python3", "codex"));
+    has(none.no, /^Codex 설정 파일의 TOML: 미확인\(.*Python 3\.11 이상도 codex 도 찾지 못함$/);
     has(none.no, /^Claude Code 의 sandbox 설정: 미확인\. .*읽지 못함\(종료 127/);
     has(run(shell, ALL, { "python3 -c import json*": { out: 'sandbox={"enabled": true}\n' } }).note, /이 확인 때 \{"enabled": true\} .*실제로 격리되는지는 미확인$/);
   });
@@ -138,7 +141,7 @@ test("config.toml 을 진짜 Python 으로 읽어, 틀린 TOML 은 오류를 적
   const real = spawnSync(python.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
   for (const n of ["python3", "python3.11"]) writeFileSync(join(dir, n), `#!/bin/sh\nexec "${real}" "$@"\n`, { mode: 0o755 });
   const seen = () => kit.check("bash", { fresh: [kit.bin(without("python3", "python3.12"), GOOD), dir], now: [os("Linux")], env });
-  has(seen().ok, /TOML 이 맞음: .* \(sandbox_mode=workspace-write, network_access=None\)$/);
+  has(seen().ok, /TOML 이 맞음: .* \(sandbox_mode=workspace-write, network_access=True\)$/);
   writeFileSync(TOML, "sandbox_mode = \n");
   writeFileSync(JSON_FILE, "{,}");
   const bad = seen();

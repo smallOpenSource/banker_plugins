@@ -98,7 +98,9 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   const block = readFileSync(join(ROOT, "skills/setup-java/SKILL.md"), "utf8").match(/## rc 마커 공통[\s\S]*?```bash\n([\s\S]*?)```/)[1];
   const real = join(home, "dotfiles-bashrc");
   symlinkSync(real, join(home, ".bashrc"));
-  const run = (value) => spawnSync("/bin/bash", ["--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: "/usr/bin:/bin", JAVA_HOME: value } });
+  writeFileSync(join(home, "uname"), "#!/bin/sh\necho Linux\n");
+  chmodSync(join(home, "uname"), 0o755);
+  const run = (value) => spawnSync("/bin/bash", ["--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: "/bin/bash", JAVA_HOME: value } });
   const rc = (value) => `# 내 설정\nexport JAVA_HOME="/mine"\n\n### BANKER_JAVA_BEGIN ###\nexport JAVA_HOME="${value}"\nexport PATH="$JAVA_HOME/bin:$PATH"\n### BANKER_JAVA_END ###\n`;
   writeFileSync(real, '# 내 설정\nexport JAVA_HOME="/mine"\n');
   assert.match(run("/usr/lib/jvm/gone").stdout, /JDK 가 아님/);
@@ -110,6 +112,39 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   writeFileSync(real, `${rc("/usr/lib/jvm/java-21-openjdk-21.0.11.0.10-1.el8_10.x86_64")}alias ll='ls -l'\n`);
   run(jdk);
   assert.equal(readFileSync(real, "utf8"), `${rc(jdk)}alias ll='ls -l'\n`, "블록 안의 값만 고치고 링크와 나머지는 그대로");
+});
+
+test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄을 씀", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
+  const pick = (name) => /^RC_FILE=[^\n]*\ncase [\s\S]*?\nesac$/m.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8").replace(/\r\n/g, "\n"))?.[0];
+  const script = pick("setup-node");
+  assert.ok(script);
+  for (const name of ["setup-python", "setup-java"]) assert.equal(pick(name), script, name);
+  const dir = mkdtempSync(join(tmpdir(), "banker-rc-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let made = 0;
+  const chosen = (sh, os, shell, files = [], zdotdir = "") => {
+    const home = join(dir, `h${++made}`);
+    mkdirSync(home);
+    writeFileSync(join(home, "uname"), `#!/bin/sh\necho ${os}\n`);
+    chmodSync(join(home, "uname"), 0o755);
+    for (const f of files) writeFileSync(join(home, f), "");
+    const r = spawnSync(sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--norc"]), "-c", `${script}\nprintf %s "$RC_FILE"`], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: shell, ...(zdotdir && { ZDOTDIR: zdotdir }) } });
+    return r.stdout.replace(`${home}/`, "") + r.stderr;
+  };
+  for (const sh of ["/bin/bash", "/bin/zsh"].filter(existsSync)) {
+    assert.equal(chosen(sh, "Darwin", "/bin/zsh"), ".zshrc");
+    assert.equal(chosen(sh, "Darwin", ""), ".zshrc", "SHELL 이 비면 macOS 의 기본 셸");
+    assert.equal(chosen(sh, "Darwin", "/bin/zsh", [], "/z"), "/z/.zshrc");
+    assert.equal(chosen(sh, "Darwin", "/bin/bash"), ".bash_profile");
+    assert.equal(chosen(sh, "Darwin", "/bin/bash", [".profile"]), ".profile", "새 .bash_profile 이 .profile 을 가리지 않음");
+    assert.equal(chosen(sh, "Darwin", "/bin/bash", [".profile", ".bash_profile"]), ".bash_profile");
+    assert.equal(chosen(sh, "Linux", "/bin/bash"), ".bashrc");
+    assert.equal(chosen(sh, "Linux", ""), ".bashrc");
+    assert.equal(chosen(sh, "Linux", "/usr/bin/zsh"), ".zshrc");
+  }
+  // 대화형 셸이 아니면 앞에서 끝나는 .bashrc(Ubuntu 의 기본)로는 nvm 이 잡히지 않음
+  const nvm = unitsOf(read("skills/setup-node/SKILL.md")).find((u) => u.includes("nvm install --lts"));
+  assert.match(nvm.split("nvm install --lts")[0], /\. "\$HOME\/\.nvm\/nvm\.sh"[^\n]*\n\s*$/);
 });
 
 test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
@@ -238,7 +273,7 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   const setup = section(file, "## 3. hyperframes 설치");
   const update = setup.search(/^hf skills update$/m);
   assert.ok(update > 0);
-  for (const line of ["brew install git", "sudo apt-get install -y git", "sudo dnf install -y git", "winget install --id Git.Git -e"]) {
+  for (const line of ["xcode-select --install", "sudo apt-get install -y git", "sudo dnf install -y git", "winget install --id Git.Git -e"]) {
     const at = setup.indexOf(`\`${line}\``);
     assert.ok(at > 0 && at < update, line);
   }

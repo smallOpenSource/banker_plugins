@@ -8,7 +8,7 @@ how() {
   local el
   if [ "$(uname -s)" = Darwin ]; then
     # 묶음이 없는 Intel Mac 에서는 소스로 빌드하게 되므로 예고를 먼저 봄
-    if [ "$1" = git ]; then echo '`brew install git`'; else echo "\`brew install --dry-run $1 2>&1 | grep -A 99 'would build from source' || brew install $1\`"; fi
+    if [ "$1" = git ]; then echo '`xcode-select --install`'; else echo "\`brew install --dry-run $1 2>&1 | grep -A 99 'would build from source' || brew install $1\`"; fi
     return
   fi
   if command -v apt-get > /dev/null 2>&1; then

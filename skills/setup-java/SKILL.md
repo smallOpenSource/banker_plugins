@@ -96,11 +96,11 @@ for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bi
 ```zsh
 brew install --dry-run openjdk@21 2>&1 | grep -A 99 'would build from source' || brew install openjdk@21
 ```
-깔렸으면 연결한다:
+깔렸으면 연결한다(sudo 는 `ln` 한 번뿐. `JAVA_HOME` 은 아래 공통 rc 블록이 참조):
 ```zsh
 sudo ln -sfn "$(brew --prefix openjdk@21)/libexec/openjdk.jdk" \
-  /Library/Java/JavaVirtualMachines/openjdk-21.jdk   # 유일한 sudo, 1회성
-export JAVA_HOME="$(brew --prefix openjdk@21)"        # 아래 공통 rc 블록 참고
+  /Library/Java/JavaVirtualMachines/openjdk-21.jdk
+export JAVA_HOME="$(brew --prefix openjdk@21)"
 /usr/libexec/java_home -v 21
 ```
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew --prefix`가 자동 흡수하므로 이 스크립트는 두 아키텍처에 동일 적용.
@@ -158,7 +158,11 @@ winget install --id Microsoft.OpenJDK.21 -e
 ## rc 마커 공통 (Linux/macOS, Windows 제외)
 위 절의 `export JAVA_HOME=...` 줄과 한 명령으로 이어서 돌린다. 따로 돌리면 옛 `JAVA_HOME` 을 적을 수 있다.
 ```bash
-RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc
+RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
+case "${SHELL:-}:$(uname -s)" in
+  */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
+esac
 if [ ! -x "$JAVA_HOME/bin/javac" ]; then echo "JAVA_HOME 이 JDK 가 아님: '$JAVA_HOME'. rc 에 적지 않음"
 elif grep -q '### BANKER_JAVA_BEGIN ###' "$RC_FILE" 2>/dev/null; then   # 있던 블록은 JAVA_HOME 값만 고침
   NEW=$(sed "/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s|^export JAVA_HOME=.*|export JAVA_HOME=\"$JAVA_HOME\"|" "$RC_FILE") && [ -n "$NEW" ] && printf '%s\n' "$NEW" > "$RC_FILE"

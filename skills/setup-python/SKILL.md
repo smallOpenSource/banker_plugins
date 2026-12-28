@@ -141,7 +141,11 @@ command -v pipx >/dev/null && pipx ensurepath || (cd ~ && "$PY" -m pipx ensurepa
 T=$(mktemp -d); echo "임시 폴더: $T"               # uv: macOS/Linux 공통, 항상 최신 fetch(버전 고정 불필요). 받았을 때만 실행(셸에 바로 넘기면 받기 실패도 종료 0)
 curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
 
-RC_FILE="$HOME/.bashrc"   # macOS는 $HOME/.zshrc
+RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
+case "${SHELL:-}:$(uname -s)" in
+  */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
+  *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
+esac
 grep -q '### BANKER_PYTHON_BEGIN ###' "$RC_FILE" || cat >> "$RC_FILE" <<'EOF'
 
 ### BANKER_PYTHON_BEGIN ###

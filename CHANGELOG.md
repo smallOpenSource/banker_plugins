@@ -576,6 +576,17 @@
 - `persona-feedback-ui`: 화면에서 확인한 지적 여덟 건이 항목도 되지 않고 까닭도 남지 않던 것, 화면에 없는 "여섯 자리" 를 전제로 한 의견을 확인됨으로 적던 것, 층을 골라 빈 화면을 보고도 상태로 남기지 않던 것. 이제 `items check` 가 항목에도 `excluded` 에도 없는 지적을 번호와 글로 한 번에 알리고, 만들지 않은 까닭은 01 보고서의 "항목으로 만들지 않은 지적" 에 보인다. `preflight` 는 골라 보니 화면이 달라졌는데 어느 상태에도 없는 값을 보이는 요소의 수와 함께 알린다. 옛 판이 항목까지 마친 실행은 그대로 이어진다.
 - `/banker:setup` 과 설치 스킬 16개(`3d-intro-setup`, `audit-security`, `motion-graphic-setup`, `setup-harness-factory`, `setup-insane-search`, `setup-java`, `setup-lsp`, `setup-mcp`, `setup-node`, `setup-omc`, `setup-persona-feedback`, `setup-playwright`, `setup-python`, `setup-sandbox`, `setup-tmux`, `vertical-pptx-setup`): `curl` 이 없는 PC(새 Debian 의 최소 설치)를 오프라인으로 읽을 수 있던 것. 이제 네트워크 확인의 종료 127 은 `curl` 이 없는 것이라고 적어, 깔고 다시 보거나 확인하지 못했다고 보고한다.
 - `ultra-init`, `all-in-one`, `ultra-chain`, `visual-ralph`, `ralph-qa`, `/banker:front-qa`: `.omc` 폴더를 보는 명령과 banker 의 `node` 명령을 한 호출에 묶었다가 OMC 의 훅(`[EFFECT GUARD]`)에 막혀 첫 단계에서 멈추던 것. 이제 banker 의 `node` 명령을 하나씩 따로 부르고, 막히면 그 명령만 한 번 다시 부른다. 그래도 막히면 멈춘다. 훅을 끄거나 훅의 상태 파일을 만들지 않는다.
+- macOS 의 기본 셸(zsh)에서 깨지던 명령을 고쳤다. zsh 는 맞는 파일이 하나도 없는 `*` 가 있으면 그 명령을 돌리지 않는다.
+  - `docs-setup`: `~/.venvs` 나 `~/miniconda3/envs` 가 없으면 있는 `/usr/bin/python3` 도 후보에 나오지 않았다.
+  - `omc-patch`: 패치된 훅이 없으면 검증 명령이 `no matches found` 로 끝났다.
+  - `audit-web-page`: 배포본 확인 명령이 주소에 `*` 를 넣어 어느 셸에서도 파일을 받지 못했다. 페이지에 적힌 번들 주소를 받는다.
+  - `setup-java`: Homebrew 의 JDK 를 잇는 `sudo ln` 줄의 뒤 주석을 뺐다. 터미널의 zsh 에 붙여 넣으면 주석이 인자가 됐다.
+- `setup-node`, `setup-python`, `setup-java`: 설정 파일을 셸과 OS 를 보고 고른다. 전에는 `macOS는 $HOME/.zshrc` 라는 주석만 있어, Mac 의 zsh 가 읽지 않는 `~/.bashrc` 에 적을 수 있었다. `setup-playwright` 의 Linux 줄도 zsh 면 `.zshrc` 에 적는다.
+- `setup-node`: Node 를 깔기 전에 설정 파일 대신 `nvm.sh` 를 직접 읽는다. Ubuntu 의 `.bashrc` 는 대화형 셸이 아니면 앞에서 끝나 `nvm` 이 잡히지 않는다.
+- `vertical-pptx-setup`: LibreOffice 를 까는 블록이 `dnf` 줄과 `apt-get` 줄을 모두 돌리지 않고, 있는 쪽만 돌린다.
+- `setup-lsp`(jdtls), `audit-security`(Go 도구): OMC 의 효과 기록이 있는 저장소에서 설치 블록이 훅(`[EFFECT GUARD]`)에 막히던 것. 변수에 든 경로를 `mv` 로 옮기지 않는다.
+- `setup-sandbox`: Codex 설정을 고치려고 Python 3.11 이상을 깔지 않는다. 있는 `python3` 로 고치고 `codex mcp list` 가 읽는지로 확인하며, 읽지 못하면 되돌린다. Intel Mac 에서 `brew install python@3.12` 가 20분 넘게 소스를 빌드하던 일이 없다.
+- `motion-graphic-setup`: macOS 의 git 은 Homebrew 로 빌드하지 않고 `xcode-select --install` 로 설치하도록 안내한다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

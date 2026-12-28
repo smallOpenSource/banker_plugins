@@ -141,24 +141,24 @@ git config --global --get-all safe.directory
 등록하는 편을 고려).
 
 ## 6. Codex 배선
-`tomllib` 는 Python **3.11+** 표준 라이브러리다 - RHEL8/Rocky8 등은 기본 `python3` 가 3.6 인 경우가
-흔하므로(예: `docs-setup` 이 다루는 것과 같은 함정) 먼저 3.11+ 인터프리터를 고른다:
-```bash
-PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd ~ && "$PY" -c "import tomllib") 2>/dev/null || echo "⚠ tomllib 없음 - Python 3.11+ 설치 후 재시도(setup-python 참고)"   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-```
-그 `$PY` 로 패치한다. `sandbox_mode` 치환은 **첫 `[` 테이블 헤더 이전(root 영역)만** 대상으로 삼아
+**있는 `python3` 를 쓰고 새로 깔지 않는다.** 고친 TOML 은 3.11 이상이면 표준 라이브러리 `tomllib` 로,
+그보다 낮으면(macOS 기본 3.9, RHEL8 기본 3.6) `codex mcp list` 가 읽는지로 확인한다. `python3` 이 하나도 없을 때만 setup-python 스킬로 깐다. `sandbox_mode` 치환은 **첫 `[` 테이블 헤더 이전(root 영역)만** 대상으로 삼아
 `[profiles.*]` 하위의 같은 이름 override(예: 프로필별 `read-only` 강제)를 절대 건드리지 않는다(멱등):
 ```bash
-(cd ~ && "$PY" <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import os, re
+PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
+(cd ~ && "$PY" - <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
+import os, re, shutil, subprocess, sys
 from pathlib import Path
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    tomllib = None   # Python 3.11 미만. 아래에서 codex 로 확인
 
 CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 CFG.parent.mkdir(parents=True, exist_ok=True)
 text = CFG.read_text(encoding="utf-8") if CFG.exists() else ""
-if text:
+old = text
+if tomllib:
     tomllib.loads(text)  # 사전 검증
 
 # root 영역 = 첫 '[' 테이블 헤더 이전까지만 - [profiles.*] 하위 동명 키는 손대지 않는다
@@ -175,9 +175,22 @@ text = head + tail
 if "[sandbox_workspace_write]" not in text:
     text += '\n[sandbox_workspace_write]\nnetwork_access = true\n'
 
-tomllib.loads(text)  # 패치 후 재검증
+if tomllib:
+    tomllib.loads(text)  # 패치 후 재검증
 CFG.write_text(text, encoding="utf-8")
-print("✓ sandbox_mode=workspace-write, network_access=true:", CFG)
+how = "tomllib 로 확인함"
+if not tomllib:
+    codex, how = shutil.which("codex"), "TOML 은 미확인: codex 를 돌리지 못함"
+    try:
+        r = subprocess.run([codex, "mcp", "list"], env=dict(os.environ, CODEX_HOME=str(CFG.parent)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60) if codex else None
+    except (OSError, subprocess.TimeoutExpired):
+        r = None
+    if r and r.returncode not in (0, 126, 127):
+        CFG.write_text(old, encoding="utf-8")
+        sys.exit("codex mcp list 종료 %d. 원래 글로 되돌림: %s\n%s" % (r.returncode, CFG, r.stdout.decode("utf-8", "replace")[-600:]))
+    if r and r.returncode == 0:
+        how = "codex mcp list 종료 0"
+print("✓ sandbox_mode=workspace-write, network_access=true (%s): %s" % (how, CFG))
 EOF
 )
 ```
@@ -234,8 +247,8 @@ python3 "<S>/scripts/claude-sandbox.py" "$S"
   된다** - 둘을 같은 것으로 안내하지 않는다.
 - **socat 누락**: bwrap 만 있고 socat 이 없으면 Claude 샌드박스의 네트워크 프록시 릴레이가 동작하지
   않을 수 있다(socat 이 그 릴레이를 담당).
-- **tomllib 는 Python 3.11+ 전용**: RHEL8/Rocky8 기본 `python3`(3.6)로 그대로 돌리면
-  `ModuleNotFoundError` - 위 `$PY` 선택 스니펫을 반드시 거친다.
+- **`tomllib` 때문에 Python 을 깔지 않는다**: 묶음이 없는 Intel Mac 에서 Homebrew 의 `python@3.12` 는
+  소스 빌드라 20분 넘게 돌며 PC 를 멈추게 했다(2026-12-28 실측). 6단계는 있는 `python3` 로 된다.
 - **config.toml 패치 범위**: `sandbox_mode` 치환은 첫 `[` 헤더 이전(root)만 대상이라 `[profiles.*]`
   하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode "${CODEX_HOME:-$HOME/.codex}/config.toml"` 로
   한 번 눈으로 확인하는 습관을 권장한다.

@@ -127,8 +127,8 @@ PY=<위 스캔에서 고른 3.9+ 인터프리터>
 ### 2-a. Linux, root 있음
 
 ```bash
-sudo dnf install -y libreoffice-impress libreoffice-writer     # RHEL/Rocky/Fedora
-sudo apt-get install -y libreoffice-impress libreoffice-writer # Debian/Ubuntu
+if command -v dnf >/dev/null; then sudo dnf install -y libreoffice-impress libreoffice-writer
+else sudo apt-get install -y libreoffice-impress libreoffice-writer; fi
 ```
 
 ### 2-b. Linux, root 없음 (홈 프리픽스로 추출)
