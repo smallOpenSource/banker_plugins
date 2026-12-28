@@ -312,19 +312,22 @@ function checkGate(dir, event, meta) {
 
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
 // A halted run goes on only when the user says so, and a stage not begun yet needs its `started` first.
-function nextStep(dir) {
+export function nextStep(dir) {
   const { events } = readEvents(dir);
   const { current, overall, stages } = summarize(events);
-  if (!current) return "모든 단계가 끝남. 최종 보고";
+  if (!current) return `모든 단계가 끝남. ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
   const line = openLine(dir, current, events);
-  if (overall !== "running") return `멈춘 실행: 보고서를 만들고 최종 보고. 사용자가 이어 하라고 했을 때만 ${line}`;
+  if (overall !== "running") return `멈춘 실행: ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄. 사용자가 이어 하라고 했을 때만 ${line}`;
   return stages.find((s) => s.id === current).status === "started" ? line : `${line}. 먼저 ${current} 의 started 를 기록`;
 }
 
 // The way back into the chain, to put as it is at the end of an inner skill's args: after ralplan's long text one run
 // forgot the chain, called ralph with no build stage open, and asked the user in spite of --auto.
 const INNER_SKILLS = ["research", "interview", "plan", "build", "qa"];
-const slashed = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+export const slashed = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+// The command that makes the page again and hands back the last answer: a run that wrote its own left out the headline,
+// the stage table and the verdict lines.
+export const finalCommand = (dir) => `\`node "${slashed(fileURLToPath(new URL("./chain-final.mjs", import.meta.url)))}" "${slashed(resolve(dir))}"\``;
 export function handoffLine(dir, meta, id) {
   if (!INNER_SKILLS.includes(id)) return null;
   const ledger = `node "${slashed(fileURLToPath(import.meta.url))}"`;
@@ -332,7 +335,7 @@ export function handoffLine(dir, meta, id) {
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
   return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 next 를 이어서 한다.`,
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
-    ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, 보고서를 만들어 최종 보고를 낸다.`] : []),
+    ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
   ].join(" ");
 }
 
@@ -450,7 +453,7 @@ export function expectedChecklist(dir, events) {
 
 // Started from the home folder with git -C: Windows looks for a program in the working folder first, so a git.exe
 // inside the folder worked on never runs.
-function git(cwd, args) {
+export function git(cwd, args) {
   const r = spawnSync("git", ["-C", resolve(cwd), ...args], { cwd: startDir(), encoding: "utf8" });
   return r.status === 0 ? r.stdout.trim() : null;
 }
@@ -734,7 +737,7 @@ export function gateToTest(rec, out, baseline, log) {
   return { where: `local:${rec.id}`.slice(0, 100), os: hostOs(), status, note: notes.join("; ").slice(0, 500), log };
 }
 
-const fenceFor = (text) => "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+export const fenceFor = (text) => "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
 
 // The view qa/local-r<k>.md: every record's facts and its output, so the log can be read without the runner.
 function gateView(round, entries) {
