@@ -136,7 +136,7 @@ function seatbelt(name, body = "exit 0") {
   writeFileSync(join(dir, "sandbox-exec"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return { PATH: `${dir}:${process.env.PATH}` };
 }
-const LAST = "\n[마지막 답] 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 `답에 그대로 옮길 줄:` 뒤의 글과 실패한 명령(종료 코드, 오류)을 붙임. 요약이나 표로 바꾼 글은 마지막 답이 아님\n";
+const LAST = "\n[마지막 답] 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 `답에 그대로 옮길 줄:` 뒤의 글을 모두 붙임. 도구가 거절한 명령(거절 글의 첫 줄)과 1단계에서 실패한 설치는 거기 없으니, 0단계부터의 도구 결과를 훑어 있으면 적음. 요약이나 표로 바꾼 글은 마지막 답이 아님\n";
 const MAC = ". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임";
 
 function bash(script, home, configDir, extra = {}) {
@@ -236,13 +236,13 @@ test("setup-tmux 의 safe.directory 블록은 git 이 있을 때만 적고, 없�
 const SHELLS = [process.platform !== "win32" && "bash", PS && "powershell"].filter(Boolean);
 const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
-function configure(shell, name, steps, { tools = {}, env = {} } = {}) {
+function configure(shell, name, steps, { tools = {}, env = {}, timeout } = {}) {
   const home = newDir(`${name} ${shell}`, "home"), bin = newDir(`${name} ${shell}`, "bin");
-  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat"]) if (!existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries(tools)) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const { home: ps, env: base } = shell === "powershell" ? pwshEnv() : { env: {} };
   const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [join(HERE, "configure.sh")]];
-  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
+  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", timeout, env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
   finally { if (ps) rmSync(ps, { recursive: true, force: true }); }
 }
 for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까닭을 적고 넘어가며, 있는 것과 실패한 것을 완성된 줄로 냄`, { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" }, (t) => {
@@ -267,6 +267,90 @@ for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까�
     assert.deepEqual([dead.status, dead.stdout], [1, "답에 그대로 옮길 줄: Codex sandbox 설정: 쓰지 않음(Python 3.6 이상을 찾지 못함)\n"]);
   }
   assert.equal(configure(shell, "usage", ["nope"]).status, 2);
+});
+
+// rust 단계. 진짜로 받지 않게 curl 과 winget 을 가짜로 둔다. 설치 스크립트는 홈의 .cargo/bin 에 가짜 cargo 를 만든다.
+const CARGO = 'mkdir -p "$HOME/.cargo/bin"; for t in cargo rustc; do printf \'#!/bin/sh\\necho "%s 1.90.0 (abc 2026-01-01)"\\n\' $t > "$HOME/.cargo/bin/$t"; chmod +x "$HOME/.cargo/bin/$t"; done';
+// 멈춘 설치. 자식의 번호를 적어 함께 꺼졌는지 본다
+const HANG = 'echo "info: downloading component rust-std"; sleep 60 & echo $! > "$HOME/child"; wait';
+const fakeCurl = (body) => `#!/bin/sh\necho "$*" >> "$HOME/curls"\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done\n[ "$url" != "$BAD_URL" ] || { echo "curl: (28) Connection timed out after 10001 milliseconds" >&2; exit 28; }\n[ "$out" = /dev/null ] || cat > "$out" <<'END'\n${body}\nEND\n`;
+const FAKE_SH = { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" };
+const gone = (home) => { const pid = Number(readFileSync(join(home, "child"), "utf8")); try { return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { try { process.kill(pid, 0); return false; } catch { return true; } } };
+function rust(name, body, { tools, env, ...rest } = {}) {
+  const TMPDIR = newDir(`${name} tmp`), r = configure("bash", name, ["rust"], { tools: { curl: fakeCurl(body), ...tools }, env: { TMPDIR, ...env }, ...rest });
+  return { ...r, left: readdirSync(TMPDIR) };
+}
+const AGAIN = "다시 칠 명령: `bash \"[^\"]*configure\\.sh\" rust`";
+
+test("bash: rust 단계는 cargo 가 없을 때만 받아 깔고, 임시 폴더를 지우고, 깐 판을 냄", FAKE_SH, () => {
+  const first = rust("rust", CARGO);
+  assert.deepEqual([first.status, first.stderr, first.left], [0, "", []], first.stdout);
+  assert.match(first.stdout, /^답에 그대로 옮길 줄: rust: 깖\(https:\/\/sh\.rustup\.rs 의 설치 스크립트, 종료 0\)\. cargo 1\.90\.0 \(abc 2026-01-01\), rustc 1\.90\.0 \(abc 2026-01-01\) \(폴더: [^\n]*\/\.cargo\/bin\)\. 이 세션에서 쓰려면 먼저 칠 명령: `\. "[^\n]*\/\.cargo\/env"`\n$/);
+  const calls = read(join(first.home, "curls")), again = rust("rust", CARGO);
+  assert.match(calls, /--connect-timeout 10 --max-time 120 [^\n]*https:\/\/sh\.rustup\.rs\n[^\n]*--connect-timeout 10 --max-time 20 https:\/\/static\.rust-lang\.org\/rustup\n$/);
+  assert.match(again.stdout, /^답에 그대로 옮길 줄: rust: 이미 있어 깔지 않음\. cargo 1\.90\.0 [^\n]*\n$/);
+  assert.equal(read(join(again.home, "curls")), calls, "두 번째는 아무것도 받지 않음");
+  const broken = rust("broken", CARGO, { tools: { cargo: '#!/bin/sh\necho "error: rustup could not choose a version of cargo to run" >&2; exit 1\n' } });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /이미 있어 깔지 않음\. 그러나 `[^`]*cargo --version` 이 종료 1, 오류: error: rustup could not choose [^\n]*`rustup default stable`\n$/);
+});
+
+test("bash: rust 단계는 받지 못하거나 깔지 못하면 까닭과 다시 칠 명령을 내고, 임시 폴더를 남기지 않음", FAKE_SH, () => {
+  for (const [name, body, env, why] of [
+    ["no script", CARGO, { BAD_URL: "https://sh.rustup.rs" }, "받지 못함\\(`curl https://sh\\.rustup\\.rs`, 종료 28, 오류: curl: \\(28\\) Connection timed out[^\\n]*\\)"],
+    ["no server", CARGO, { BAD_URL: "https://u:pw@mirror.example/rustup", RUSTUP_UPDATE_ROOT: "https://u:pw@mirror.example/rustup" }, "받지 못함\\(`curl -I https://mirror\\.example/rustup`, 종료 28, [^\\n]*\\)"],
+    ["codex net", CARGO, { BAD_URL: "https://sh.rustup.rs", CODEX_SANDBOX_NETWORK_DISABLED: "1" }, "[^\\n]*\\. 오프라인이 아니라 Codex sandbox 가 네트워크를 막음"],
+    ["bad install", 'echo "error: could not download file"; echo "info: bye"; exit 3', {}, "깔지 못함\\(rustup 설치 스크립트가 종료 3, 오류: error: could not download file\\)"],
+    ["hang", HANG, { CONFIGURE_RUST_LIMIT: "1" }, "깔지 못함\\(rustup 설치가 1초 안에 끝나지 않아 멈춤\\. 마지막 출력: info: downloading component rust-std\\)"],
+  ]) {
+    const r = rust(name, body, { env });
+    assert.deepEqual([r.status, r.stderr, r.left], [1, "", []], `${name}: ${r.stdout}`);
+    assert.match(r.stdout, new RegExp(`^답에 그대로 옮길 줄: rust: ${why}\\. ${AGAIN}\\n$`), name);
+    assert.doesNotMatch(r.stdout, /pw@/);
+    if (name === "hang") assert.ok(gone(r.home), "설치의 자식도 끔");
+  }
+  // 도구의 시간 제한이 스크립트를 끊어도 남기지 않음
+  const cut = rust("cut", HANG, { timeout: 3000 });
+  assert.deepEqual(cut.left, []);
+  assert.ok(gone(cut.home));
+});
+
+test("bash: rust 단계는 임시 폴더를 지우지 못하면 그 경로를, curl 이 없으면 그것을 냄", FAKE_SH, () => {
+  const kept = rust("kept", CARGO, { tools: { rm: "#!/bin/sh\nexit 1\n" } });
+  assert.equal(kept.status, 0);
+  assert.equal(kept.left.length, 1);
+  assert.ok(kept.stdout.endsWith(`. 임시 폴더를 지우지 못함: ${join(realpathSync(root), "kept tmp", kept.left[0])}\n`), kept.stdout);
+  const none = configure("bash", "no curl", ["rust"]);
+  assert.equal(none.status, 1);
+  assert.match(none.stdout, new RegExp(`^답에 그대로 옮길 줄: rust: 깔지 않음\\(curl 이 PATH 에 없음\\)\\. curl 을 깐 뒤 ${AGAIN}\\n$`));
+});
+
+test("powershell: rust 단계는 cargo 가 없을 때만 winget 을 부르고, 결과를 완성된 줄로 냄", { skip: FAKE_SH.skip || (!PS && "PowerShell 이 없음") }, () => {
+  const winget = (body) => ({ tools: { winget: `#!/bin/sh\necho "$*" >> "$HOME/calls"\n${body}\n` } }), go = (name, options) => configure("powershell", name, ["rust"], options);
+  const first = go("ps rust", winget(CARGO)), again = go("ps rust", winget(CARGO));
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.match(first.stdout, /^답에 그대로 옮길 줄: rust: 깖\(`winget install --id Rustlang\.Rustup -e`, 종료 0\)\. cargo 1\.90\.0 [^\n]*, rustc 1\.90\.0 [^\n]*\(폴더: [^\n]*bin\)\n$/);
+  assert.match(again.stdout, /이미 있어 깔지 않음\. cargo 1\.90\.0/);
+  assert.equal(read(join(again.home, "calls")), "install --id Rustlang.Rustup -e\n", "있으면 부르지 않아 업그레이드하지 않음");
+  for (const [name, options, why] of [
+    ["ps fail", winget('echo "Installer failed with exit code: 5"; exit 7'), /깔지 못함\(`winget install [^`]*`, 종료 7, 마지막 출력: Installer failed with exit code: 5\)\. 다시 칠 명령: `winget install --id Rustlang\.Rustup -e`\n$/],
+    ["ps ask", winget('read x || { echo "agreements were not agreed to"; exit 9; }'), /종료 9, 마지막 출력: agreements were not agreed to\)/],
+    ["ps hang", { ...winget("exec sleep 60"), env: { CONFIGURE_RUST_LIMIT: "1" } }, /1초 안에 끝나지 않아 멈춤/],
+    ["ps empty", winget("exit 0"), /종료 0 이나 [^\n]* 에 cargo 가 없어 깔렸는지 미확인\n$/],
+    ["ps none", {}, /깔지 않음\(winget 이 PATH 에 없음\)/],
+  ]) {
+    const r = go(name, options);
+    assert.equal(r.status, 1, name);
+    assert.match(r.stdout, why, name);
+  }
+});
+
+test("4단계는 스크립트 한 줄로 깔고, 답에는 거절된 명령을 찾아 적게 하며 없다는 말을 기본으로 두지 않는다", () => {
+  const part = SKILL.slice(SKILL.indexOf("## 4. "), SKILL.indexOf("## 5. ")), report = SKILL.slice(SKILL.indexOf("## 7. "), SKILL.indexOf("## 8. "));
+  assert.match(part, /^bash "<S>\/scripts\/configure\.sh" rust$/m);
+  assert.match(part, /-File "<S>\/scripts\/configure\.ps1" rust$/m);
+  assert.doesNotMatch(SKILL, /mktemp|rm -rf|rustup-init/);
+  assert.match(report, /도구가 거절한 명령은 스크립트의 줄에 없으므로 스스로 적는다[^\n]*"실패한 명령: 없음" 이라고 쓰지 않는다/);
 });
 
 test("python3 이 없는 Rocky 8 에서는 platform-python 으로 Codex 와 Claude Code 설정을 적음", { skip: !existsSync("/usr/libexec/platform-python") && "platform-python 은 RHEL 계열에만 있음" }, () => {

@@ -478,6 +478,7 @@ function finishCandidates(runDir) {
 }
 
 /** One of the last two lines of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
+const NO_RING = '묻기 전에: 이 실행이 건 예약이 있으면 거둠(ScheduleWakeup 의 stop: true, CronDelete). 그래도 물은 뒤에 예약이나 알림이 다시 부르면 새 요약을 쓰지 않고, 권고와 확신이 든 그 물음의 글 전체를 그대로 다시 냄';
 const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
 async function openAndShow(runDir, n, stdout, noLook) {
@@ -493,7 +494,7 @@ async function openAndShow(runDir, n, stdout, noLook) {
     if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
   });
   const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST, THEN_END].join('\n')}\n`);
+  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n), ...questions(runDir, n), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 

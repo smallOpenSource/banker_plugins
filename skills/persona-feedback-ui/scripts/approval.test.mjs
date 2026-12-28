@@ -562,6 +562,12 @@ test('both checkpoints end with what to do before asking and that the turn ends 
   }
   assert.match(readFileSync(new URL('../references/checkpoints.md', import.meta.url), 'utf8'), /마지막 두 줄은 `먼저 할 일` 과 `물은 뒤` 이고/);
 });
+test('both checkpoints say, after the questions, to cancel a timer first and to send the whole question again when one still rings', async (t) => {
+  for (const n of [1, 2]) {
+    const { out, err } = await pf(proposalRun(t, () => {}, { until: n }), 'checkpoint', 'open', String(n));
+    assert.match(out.split('\n물을 것\n')[1] ?? '', /\n묻기 전에: [^\n]*stop: true, CronDelete\)[^\n]*글 전체를 그대로 다시 냄\n먼저 할 일: /, err);
+  }
+});
 test('a decision that lacks why or how sure is not shown with a made-up value: the checkpoint names what is missing', async (t) => {
   for (const [n, until] of [[1, 1], [2, 2]]) for (const key of ['why', 'confidence', 'confidenceWhy']) {
     const dir = proposalRun(t, () => {}, { until });
