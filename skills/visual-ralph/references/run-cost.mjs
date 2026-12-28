@@ -34,7 +34,7 @@ function save(repo, record) {
   const file = recordFile(repo);
   mkdirSync(dirname(file), { recursive: true });
   const fresh = `${file}.${randomBytes(6).toString("hex")}.new`;
-  writeFileSync(fresh, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  writeFileSync(fresh, `${JSON.stringify({ ...record, at: new Date().toISOString() }, null, 2)}\n`, { flag: "wx" });
   renameSync(fresh, file);
 }
 
@@ -55,9 +55,9 @@ function ralphAsks(env) {
   return !files.length || files.some((f) => readFileSync(f, "utf8").includes("<Run_Cost_Limit>"));
 }
 
-/** The report's line on the limit of this session's run. */
-export function costLine(repo, env) {
-  const r = readJson(recordFile(repo)), mine = r?.session === env.CLAUDE_CODE_SESSION_ID ? r : null;
+/** The report's line on the limit of this session's run. `since` (ms): a run that goes on over sessions takes what was settled after it began. */
+export function costLine(repo, env, since = Infinity) {
+  const r = readJson(recordFile(repo)), mine = r?.session === env.CLAUDE_CODE_SESSION_ID || Date.parse(r?.at) >= since ? r : null;
   const why = {
     free: `사용자의 답("${mine?.said}")대로 한도 없이 진행함`, auto: "묻지 말라는 --auto 라 묻지 않고 한도 없이 진행함",
     nobody: "답할 사용자가 없는 실행이라 묻지 않고 한도 없이 진행함", absent: "이 OMC 에는 한도가 없어 묻지 않음",
@@ -85,19 +85,32 @@ function settled(repo, env, found) {
 const NO_COMMAND = "깔린 `omc` 에 한도를 거는 명령(`omc budget usd`)이 없음";
 function question(repo, env, o) {
   save(repo, { session: env.CLAUDE_CODE_SESSION_ID, how: "asked" });
+  const can = canSet(repo, env);
+  const text = o.answer
+    ? `비용 한도로 ${o.answer} USD 를 말씀하셨지만("${o.said}"), 지금 깔린 \`omc\` 에는 한도를 거는 명령이 없어 그 금액에서 저절로 멈추지 않습니다. 저절로 멈추는 한도 없이 진행할까요, 여기서 멈출까요?`
+    : `구현 단계(ralph)에 쓸 비용 한도를 USD 로 정해 주세요. 금액(예: 5)이나 "한도 없음" 으로 답하시면 됩니다. ${can ? "한도에 닿으면 새 작업을 멈춥니다. 계획과 QA 단계에는 걸리지 않습니다." : "다만 지금 깔린 `omc` 에는 한도를 거는 명령이 없어, 금액을 정해도 저절로 멈추지 않습니다."}`;
   return [`아직 정해지지 않음. 지금 사용자에게 한 번 묻고 답을 기다린다. 같은 때에 받을 다른 확인이 있으면 그 물음에 함께 넣는다. \`AskUserQuestion\` 이 없으면 글로 묻는다.
 [물을 글]
-구현 단계(ralph)에 쓸 비용 한도를 USD 로 정해 주세요. 금액(예: 5)이나 "한도 없음" 으로 답하시면 됩니다. ${canSet(repo, env) ? "한도에 닿으면 새 작업을 멈춥니다. 계획과 QA 단계에는 걸리지 않습니다." : "다만 지금 깔린 `omc` 에는 한도를 거는 명령이 없어, 금액을 정해도 저절로 멈추지 않습니다."}
+${text}
 [물을 글 끝]
-답을 받으면: node "${SELF}" start "${repo}" --question-tool ${o["question-tool"]} --answer <금액|없음> --said '<답 원문>'`, 1];
+${o.answer ? "진행하라는 답이면" : "답을 받으면"}: node "${SELF}" start "${repo}" --question-tool ${o["question-tool"]} --answer ${o.answer || "<금액|없음>"} --said '<답 원문>'`, 1];
+}
+
+const nobody = (env, o) => o["question-tool"] === "no" && /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "");
+
+// An amount this `omc` cannot hold, given before any question, is asked about once: the user has not been told.
+function amount(repo, env, o) {
+  const usd = Number(USD.exec(o.answer)[1]), last = readJson(recordFile(repo));
+  if (canSet(repo, env)) return settled(repo, env, { how: "usd", usd, said: o.said });
+  const told = last?.session === env.CLAUDE_CODE_SESSION_ID && ["asked", "usd"].includes(last.how);
+  return told || o.auto || nobody(env, o) ? settled(repo, env, { how: "usd", usd, said: o.said, why: NO_COMMAND }) : question(repo, env, { ...o, answer: usd });
 }
 
 function start(repo, env, o) {
+  if (o.answer) return FREE.test(o.answer) ? settled(repo, env, { how: "free", said: o.said }) : amount(repo, env, o);
   if (o.auto) return settled(repo, env, { how: "auto" });
-  if (o.answer && FREE.test(o.answer)) return settled(repo, env, { how: "free", said: o.said });
-  if (o.answer) return settled(repo, env, { how: "usd", usd: Number(USD.exec(o.answer)[1]), said: o.said, ...(canSet(repo, env) ? {} : { why: NO_COMMAND }) });
   if (!ralphAsks(env) && !canSet(repo, env)) return settled(repo, env, { how: "absent" });
-  return o["question-tool"] === "no" && /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "") ? settled(repo, env, { how: "nobody" }) : question(repo, env, o);
+  return nobody(env, o) ? settled(repo, env, { how: "nobody" }) : question(repo, env, o);
 }
 
 function set(repo, env) {

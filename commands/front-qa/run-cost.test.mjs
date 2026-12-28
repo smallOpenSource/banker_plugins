@@ -106,6 +106,20 @@ test("omc 에 한도 명령이 없으면 부르지 않고 사용자에게 알리
   assert.deepEqual([s.launched(), old.launched()], [false, false], "모르는 명령으로 Claude 를 띄우지 않음");
 });
 
+test("처음부터 말한 금액을 걸 수 없으면 구현 전에 한 번 알리고 물음. 답할 사용자가 없거나 --auto 면 묻지 않고 적음", () => {
+  const amount = ["--answer", "$5", "--said", "5달러 안에서"], s = session({ budget: false }), first = s.start("yes", ...amount);
+  assert.equal(first.rc, 1);
+  assert.match(first.out, /\[물을 글\]\n비용 한도로 5 USD 를 말씀하셨지만\("5달러 안에서"\)[^\n]*저절로 멈추지 않습니다\.[^\n]*여기서 멈출까요\?\n\[물을 글 끝\]\n진행하라는 답이면: [^\n]* --answer 5 --said/);
+  assert.equal(s.start("yes", "--answer", "5", "--said", "진행").rc, 0, "알린 뒤의 답은 받음");
+  assert.match(s.line(), /사용자가 5 USD 로 답했으나\("진행"\) OMC 에 걸지 못하고/);
+  assert.equal(session().start("yes", ...amount).rc, 0, "걸 수 있으면 묻지 않음");
+  for (const [entry, tool, more] of [["sdk-cli", "no", []], ["cli", "yes", ["--auto"]]]) {
+    const quiet = session({ budget: false, entry });
+    assert.equal(quiet.start(tool, ...amount, ...more).rc, 0);
+    assert.match(quiet.line(), /사용자가 5 USD 로 답했으나\("5달러 안에서"\) OMC 에 걸지 못하고/, "말한 금액을 버리지 않음");
+  }
+});
+
 test("잘못 부르면 아무것도 정하지 않음", () => {
   const s = session();
   for (const args of [[], ["--question-tool", "maybe"], ["--question-tool", "yes", "--answer", "5"], ["--question-tool", "yes", "--answer", "적당히", "--said", "적당히"], ["--question-tool", "yes", "--said", "5"], ["--question-tool", "yes", "--answer", "5;ls", "--said", "5"]]) assert.equal(s.run("start", args).rc, 2, args.join(" "));
