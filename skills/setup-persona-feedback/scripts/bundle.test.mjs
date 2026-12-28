@@ -658,6 +658,14 @@ test('출처 글은 고른 원천마다 다르고, 네트워크의 글에 묶음
   assert.doesNotMatch(gone, /\[출처 글: /);
 });
 
+test('출처 글의 쉼표는 행과 명 앞의 수에만 넣고, 묶음에 적힌 연도, 시드, 커밋은 그대로 둠', async () => {
+  const at = pc();
+  const file = remade((c) => { c.changes = `2026년 12월에 시드 20261228, 커밋 ${SHA}, 묶음 0c2dc17663ea 로 1000000행에서 3000명을 고르고 999명을 뺌`; });
+  await ok(at.run('import', file));
+  const { body } = await creditOf(at, 'Korea');
+  assert.ok(body.includes(`. 2026년 12월에 시드 20261228, 커밋 ${SHA}, 묶음 0c2dc17663ea 로 1,000,000행에서 3,000명을 고르고 999명을 뺌\n`), body);
+});
+
 test('출처 글의 이름, 주소, 라이선스, 고지는 그 국가의 것이고, 규칙 묶음은 그 실행의 글에만 나옴', async () => {
   const mexico = await creditOf(pc({ online: true }), 'Mexico');
   assert.match(mexico.body, /^인물 데이터: Danielbrdz, Barcenas-Personas-Mexico, CC BY-SA 4\.0\. https:\/\/huggingface\.co\/datasets\/Danielbrdz\/Barcenas-Personas-Mexico\/tree\/[0-9a-f]{40}\n라이선스: https:\/\/creativecommons\.org\/licenses\/by-sa\/4\.0\/$/m);
