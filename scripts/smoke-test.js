@@ -1935,10 +1935,16 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const drSkill = fs.readFileSync(path.join(root, 'skills', 'deep-research', 'SKILL.md'), 'utf8');
   const ucSkill = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'SKILL.md'), 'utf8');
   // An HTTP answer (404, a bot check) is that address failing, not the network: lfm ended a session after one of each.
-  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 4).join('\n') || '';
+  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1).join('\n') || '';
+  const shared = (gate) => gate.split('\n').slice(0, 2).join('\n');
   const lfmGate = webGate(fs.readFileSync(path.join(root, 'skills', 'lfm', 'SKILL.md'), 'utf8'));
-  ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate) && webGate(drSkill) === lfmGate,
+  ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate)
+     && /승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(webGate(drSkill)) && shared(webGate(drSkill)) === shared(lfmGate),
      'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
+  // A Codex session with no web tool read "a tool that is off: stop, no shell" in the gate and never reached the curl line far below.
+  ok(/\n {3}- \*\*Claude Code 에 `WebSearch` 와 `WebFetch` 가 없으면\*\* 꺼진 것이다\.[^\n]*바로 끝낸다\. 꺼진 도구 대신 셸로 열지 않는다\.\n {3}- \*\*Codex 에 웹 도구가 없으면\*\* 끝내지 않고 셸의 `curl -sSL [^\n]*승인을 한 번 청한다\.\n/.test(lfmGate)
+     && !/웹 도구가 꺼져 있거나/.test(lfmGate),
+     'web-gate: lfm says in the gate itself what each runtime does without a web tool');
   ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
      && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
@@ -2288,7 +2294,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
-    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 줄 아래부터 글자 그대로 답으로 보낸다/],
+    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
+    // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
+    ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
