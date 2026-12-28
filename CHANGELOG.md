@@ -570,6 +570,10 @@
 - `ultra-init`, `all-in-one`, `ultra-chain`, `visual-ralph`, `ralph-qa`, `/banker:front-qa`: `.omc` 폴더를 보는 명령과 banker 의 `node` 명령을 한 호출에 묶었다가 OMC 의 훅(`[EFFECT GUARD]`)에 막혀 첫 단계에서 멈추던 것. 이제 banker 의 `node` 명령을 하나씩 따로 부르고, 막히면 그 명령만 한 번 다시 부른다. 그래도 막히면 멈춘다. 훅을 끄거나 훅의 상태 파일을 만들지 않는다.
 - `visual-ralph`, `ralph-qa`, `/banker:front-qa`, `ultra-chain`, `all-in-one`, `ultra-init`: OMC 의 Architect 가 `APPROVED` 라고 답하면서 `architectStatus: WATCH`(막지 않고 지켜볼 것)를 함께 적으면 승인으로 세지 않아 closeout 이 거부되던 것. 이제 승인으로 적고, 지켜볼 것은 보고의 남은 것에 옮긴다. `WATCH` 만 있거나 `BLOCK`, `REJECTED` 이면 전처럼 승인이 아니다.
 - `visual-ralph`: ralph 의 closeout 이 거부됐는데 보고의 첫 줄이 `완료` 이던 것. 이제 `미완료(ralph 의 마무리 기록이 거부됨)` 이다. 사용자가 승인한 목표 그림의 색을 까닭으로 검토자가 거절해 끝내지 못하던 것도 막는다. 검토자에게 줄 글을 `next` 가 내고, 그 그림에서 온 접근성 염려는 거절 대신 보고의 남은 것에 적는다. 바꾼 것이 적다며 슬롭 정리를 건너뛰지 않게 했다.
+- `/banker:front-qa`: 완료 보고의 거짓과 빠진 말.
+  - 고치기 전 동작에 "같음" 한 낱말만 적어, 레퍼런스와 달랐던 것이 "차이가 없던 것" 으로 나오던 것. 이제 고치기 전 동작을 글로 적어야 하고, 같은지는 스크립트가 정한다. 차이가 없다는 줄에는 그 동작과 고치기 전의 코드 줄이 함께 나온다.
+  - 돌리지 않은 closeout 을 "거부됨" 이라고 적던 것. "거부됨" 과 "실행하지 않음" 을 가른다.
+  - 스테이지 검토(3단계)와 전체 검토(4단계)를 critic 하나로 끝냈거나 `ralph` 를 부르지 않은 것을 말하지 않던 것(Claude Code). 앞의 것은 검토를 받으라고 돌려보내고, 뒤의 것은 보고에 적는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

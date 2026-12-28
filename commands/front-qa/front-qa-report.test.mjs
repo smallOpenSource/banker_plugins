@@ -68,9 +68,9 @@ function codexSeat(home, session, i, name, start, finals) {
 const filled = () => ({
   spec: "docs/note.md",
   items: [{ item: "1. 표", status: "충족", evidence: ["src/Page.ts:3-4"] }, { item: "2. 검색", status: "충족", evidence: ["src/Page.ts:5"] }],
-  reference: COMPARED.map((what, i) => (i ? { what, reference: "같은 글", before: "같음", spec: "없음", referenceAt: "reference/old.mjs:1", beforeAt: "src/Page.ts:1" }
+  reference: COMPARED.map((what, i) => (i ? { what, reference: "같은 글", before: "같은 글", spec: "없음", referenceAt: "reference/old.mjs:1", beforeAt: "src/Page.ts:1" }
     : { what, reference: "최신이 위", before: "받은 차례", spec: "없음", now: "정렬을 더함", referenceAt: "reference/old.mjs:2", beforeAt: "src/Page.ts:2", nowAt: "src/Page.ts:4" })),
-  dependencies: [], unverified: [], tests: { before: "2", after: 8, gates: [{ command: "npm test", result: "pass 8" }] }, left: [],
+  dependencies: [], unverified: [], tests: { before: "2", after: 8, gates: [{ command: "npm test", result: "pass 8" }] }, left: [], closeout: { result: "됨" },
 });
 // 두 회차. 회차마다 둘을 함께 띄워 critic 이 먼저 시작하기도 하고, 구현 뒤에 critic 둘이 더 본다.
 const SEATS = [["architect", 0, [5, "ARCHITECT VERDICT: NOT APPROVE. blocker 1건"]], ["critic", 1, [9, "**VERDICT: ITERATE**\n\n판정 근거: APPROVE 가 아님"]],
@@ -133,7 +133,7 @@ test("견줄 항목은 하나도 뺄 수 없고, 다르지 않은 것과 스펙�
   assert.deepEqual(wrong(p.fill((d) => { d.reference[1] = { what: COMPARED[1], reference: "해당 없음" }; })), [`- reference[1](${COMPARED[1]}).now: 비어 있음`]);
   const none = p.fill((d) => { d.reference[0].spec = "1번 항목"; d.reference[1] = { what: COMPARED[1], reference: "해당 없음", now: "목록이 없음" }; });
   assert.equal(none.rc, 0, none.out);
-  assert.ok(none.out.includes(`달랐던 점\n- 없음\n- 견줬고 스펙에 없는 차이가 없던 것: 목록의 차례, ${COMPARED.slice(2).join(", ")}\n- 이 화면에 해당하지 않는 것: ${COMPARED[1]}(목록이 없음)`), none.out);
+  assert.ok(none.out.includes(`달랐던 점\n- 없음\n- 견줬고 스펙에 없는 차이가 없던 것: 목록의 차례. 스펙이 정함(1번 항목). 고치기 전 받은 차례, 레퍼런스 최신이 위\n${COMPARED.slice(2).map((what) => `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. 고치기 전에도 레퍼런스와 같은 동작: 같은 글. 고치기 전의 그 줄 \`import x;\``).join("\n")}\n- 이 화면에 해당하지 않는 것: ${COMPARED[1]}(목록이 없음)`), none.out);
 });
 
 test("지운 목록은 없음이 아니고, 충족이 아니면 까닭을, 일부 확인이면 무엇인지를 물음", () => {
@@ -274,10 +274,10 @@ test("Codex: 판정 줄 없이 끝난 구현 검토자도 보고에 남고, 그�
 
 test("Claude Code: 판정 줄 없는 구현 검토자만 남기고, 계획 검토자와 다른 일을 한 좌석은 남기지 않음", () => {
   const quiet = [["architect", 32, [34, "계획은 대체로 좋음"]], ["critic", 35, [38, HELD]], ["explore", 52, [54, "검토할 파일을 찾음"]], ["executor", 55, [58, "고침"]]];
-  const r = project({ seats: SEATS.slice(0, 5).concat(quiet, [["code-reviewer", 60, [62]], ["critic", 63, [66, HELD]], ["critic", 70, [75, "VERDICT: APPROVE"]]]) }).fill();
+  const r = project({ seats: SEATS.slice(0, 5).concat(quiet, [["code-reviewer", 60, [62]], ["critic", 63, [66, HELD]], ["critic", 67, [69, "VERDICT: APPROVE"]], ["critic", 70, [75, "VERDICT: APPROVE"]]]) }).fill();
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /실제로 돌린 회차 2\)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE \(참고 1건\)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`/);
-  assert.deepEqual(reviewed(r), ["- code-reviewer 9(code-reviewer): 판정 줄 없음(답 없음)", "- critic 10(critic): 판정 줄 없음(보류)", "- critic 11(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
+  assert.deepEqual(reviewed(r), ["- code-reviewer 9(code-reviewer): 판정 줄 없음(답 없음)", "- critic 10(critic): 판정 줄 없음(보류)", "- critic 11(critic) 의 판정 줄: `VERDICT: APPROVE`", "- critic 12(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
   const last = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]]) }).fill();
   assert.deepEqual(wrong(last), ['- reviews: 구현을 본 마지막 판정이 승인이 아님(critic 6(critic): "판정 줄 없음(보류)"). 고칠 것을 고치고 검토를 다시 받음']);
 });
@@ -328,8 +328,8 @@ test("ralph-signoff 는 구현을 본 승인이 없으면 적지 않음", () => 
 // 2026-12-28 Rocky 8 의 실제 답: 승인하고, 거절할 것은 아니나 지켜볼 것을 상태 줄에 적음
 const WATCHED = "APPROVED\n\nAll four criteria hold.\n\narchitectStatus: WATCH (the verdict-5 note is not an acceptance failure, but should be tracked)";
 test("APPROVED 와 함께 온 WATCH 는 승인으로 적고, 지켜볼 것은 보고의 남은 것에 옮김", () => {
-  const line = "검토자가 지켜볼 것으로 남김(architect 5(architect)): architectStatus: WATCH (the verdict-5 note is not an acceptance failure, but should be tracked)";
-  const p = project({ seats: SEATS.slice(0, 5).concat([["architect", 80, [95, WATCHED]]]) });
+  const line = "검토자가 지켜볼 것으로 남김(architect 7(architect)): architectStatus: WATCH (the verdict-5 note is not an acceptance failure, but should be tracked)";
+  const p = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [65, "VERDICT: APPROVE"]], ["critic", 66, [70, "VERDICT: APPROVE"]], ["architect", 80, [95, WATCHED]]]) });
   p.prdIs([STORY]);
   const signed = p.signoff();
   assert.equal(signed.rc, 0, signed.out);
@@ -439,13 +439,55 @@ test("TEST_FLOOR 를 지금 코드로 확인하지 않았거나 낮으면 돌려
 test("closeout 이 거부해도 충족표가 든 완료 보고를 내고, 거부는 알림 한 줄로 적음", () => {
   const p = project({ seats: SEATS }), refused = "omc ralph closeout: the PRD still has incomplete stories";
   p.run();
-  assert.ok("closeout" in JSON.parse(readFileSync(p.file, "utf8")));
-  assert.doesNotMatch(p.fill((d) => { d.closeout = "<틀 그대로>"; }).out, /알림:/);
-  const r = p.fill((d) => { d.closeout = refused; });
+  const form = JSON.parse(readFileSync(p.file, "utf8")).closeout;
+  assert.deepEqual(Object.keys(form), ["result", "line"]);
+  for (const bad of [form, refused, "", undefined]) assert.deepEqual(wrong(p.fill((d) => { d.closeout = bad; })), ['- closeout.result: 됨, 거부됨, 실행하지 않음 가운데 하나. closeout 은 {"result": "...", "line": "..."} 꼴']);
+  for (const result of ["거부됨", "실행하지 않음"]) assert.deepEqual(wrong(p.fill((d) => { d.closeout = { result }; })), ["- closeout.line: 비어 있음"]);
+  assert.doesNotMatch(p.fill((d) => { d.closeout.line = "<틀 그대로>"; }).out, /알림:/);
+  const skipped = p.fill((d) => { d.closeout = { result: "실행하지 않음", line: "PRD 가 없음" }; });
+  assert.deepEqual(reviewed(skipped).filter((l) => l.includes("알림")), ["- 알림: OMC ralph 의 끝맺음 기록(closeout)은 실행하지 않음(PRD 가 없음). 위 판정은 그것과 따로 검토자의 기록에서 읽음"]);
+  const r = p.fill((d) => { d.closeout = { result: "거부됨", line: refused }; });
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /\[보낼 글\]\n완료: 스펙 항목 2개 가운데 2개 충족/);
   assert.ok(r.out.includes("| 1. 표 | 충족 | `src/Page.ts:3-4` |"));
   assert.deepEqual(reviewed(r).filter((l) => l.includes("알림")), [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 거부됨(\`${refused}\`). 위 판정은 그것과 따로 검토자의 기록에서 읽음`]);
+});
+
+// 2026-12-28 Codex Rocky 8. 정렬이 없던 목록에 "같음" 이라고만 적어 보고가 "차이가 없던 것: 목록의 차례" 라고 했다.
+test("before 에 적은 같음은 두 번 돌려보내고, 그래도 같으면 확인하지 못했다고 적음", async () => {
+  const p = project({ seats: SEATS }), lazy = (d) => { d.reference[0].before = "같음"; };
+  for (const n of [1, 2]) {
+    const r = p.fill(lazy);
+    assert.equal(r.rc, 1, String(n));
+    assert.match(wrong(r).join("\n"), /^- reference\[0\]\(목록의 차례\)\.before: "같음" 은 받지 않음\. beforeAt 의 줄을 [^\n]*글로 적음[^\n]*reference 의 글을 글자 그대로 옮김$/);
+  }
+  const third = p.fill(lazy);
+  assert.equal(third.rc, 0, third.out);
+  assert.match(third.out, /달랐던 점\n- 없음\n- 고치기 전 동작을 적지 않아 레퍼런스와 같았는지 확인하지 못한 것: 목록의 차례\. 레퍼런스는 최신이 위\n/);
+  assert.doesNotMatch(third.out, /차이가 없던 것: 목록의 차례/);
+  const copied = p.fill((d) => { d.reference[0].before = "최신이 위"; });
+  assert.match(copied.out, /차이가 없던 것: 목록의 차례\. 고치기 전에도 레퍼런스와 같은 동작: 최신이 위\. 고치기 전의 그 줄 `const rows = got;`\n/, "거짓으로 옮겨도 그때의 코드가 함께 보임");
+  await new Promise((done) => { setTimeout(done, 50); });
+  put(join(p.plans, "rules-for-review.md"), "기준\n");
+  p.run();
+  assert.ok(!existsSync(p.file.replace(".json", ".same-asks")), "새 실행은 처음부터 셈");
+});
+
+test("홀리스틱 리뷰의 critic 이 따로 없으면 돌려보내고, ralph 를 부르지 않았으면 보고에 밝힘", () => {
+  const one = SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: ITERATE"], [80, "VERDICT: APPROVE"]]]), why = /^- reviews: 구현을 승인한 critic 이 기록에 1명임\. [^\n]*4단계의 홀리스틱 리뷰는 따로 띄운 critic 이어야 함/;
+  const p = project({ seats: one });
+  assert.match(wrong(p.fill()).join("\n"), why);
+  assert.match(p.fill((d) => { d.stopped = "4단계: critic 이 오류로 끝남"; }).out, /미완료: 4단계[^]*## 채우지 못한 것\n- 구현 검토: 1칸/);
+  assert.match(wrong(project({ seats: one.concat([["critic", 81, [83, "VERDICT: ITERATE"]], ["architect", 84, [86, "VERDICT: APPROVE"]]]) }).fill()).join("\n"), why, "승인하지 않은 critic 과 다른 역할은 세지 않음");
+  const q = project({ seats: SEATS }), main = join(dirname(q.repo), "claude/projects/p/session-1.jsonl"), told = /- 알림: 3단계의 `ralph` 를 부른 기록이 없음/;
+  const calls = (s, skill) => put(main, jsonl([{ type: "user", timestamp: at(0), message: { content: "ralph 를 불러라" } }, { type: "assistant", timestamp: at(s), message: { content: [{ type: "tool_use", name: "Skill", input: { skill } }] } }]));
+  assert.doesNotMatch(q.fill().out, told, "기록을 읽지 못하면 말하지 않음");
+  for (const [s, skill, says] of [[35, "oh-my-claudecode:ralph", false], [35, "ralph", false], [35, "oh-my-claudecode:ralplan", true], [35, "banker:ralph-qa", true], [-90, "oh-my-claudecode:ralph", true]]) {
+    calls(s, skill);
+    const r = q.fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.equal(told.test(r.out), says, `${s} ${skill}`);
+  }
 });
 
 test("앞 실행의 자료와 판정은 쓰지 않음", async () => {
