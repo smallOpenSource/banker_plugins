@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { decide, replyIn, replyOf, run } from "./reply-check.mjs";
+import { decide, progressOf, replyIn, replyOf, run } from "./reply-check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "reply-check-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -75,6 +75,79 @@ test("막지 않음: 이미 막은 뒤, 하위 에이전트, 사용자의 새 �
   assert.equal(verdict("끝", [ASK]), null);
 });
 
+// ---------- 글을 내지 않고 끝낸 인터뷰(ultra-interview) ----------
+const ITEMS = "/tmp/banker-interview-Ab12cD/items.json", IVM = "/플러그인/references/interview.mjs";
+const fromSkill = (name, file = ITEMS) => `node "${join(here, "..", "skills", "ultra-interview", "references", "interview.mjs")}" ${name} "${file}"`;
+const begin = (file = ITEMS) => tool({ command: `node "${IVM}" new` }, `${file}\n[다음 차례] 아래를 1부터 하나씩 함. --next "ultra-interview 로 돌아가 실행함: node '${IVM}' ask '${file}'"`);
+const iv = (name, out) => tool({ command: `node "${IVM}" ${name} "${ITEMS}"` }, out);
+const refused = (name = "ask", more = "") => iv(name, `고칠 것 2건. 보낼 글을 내지 않았음\n- #1 근거가 없음\n[다음 할 일] ${ITEMS} 에서 고치고 다시 실행함: node "${IVM}" ${name} "${ITEMS}"${more}`);
+const lfm = tool({ command: `node "/플러그인/lfm-report.mjs" new "폼 설계" --next "돌아가 실행함: node '${IVM}' ask '${ITEMS}'" && node "/플러그인/lfm-report.mjs" check` }, "[넘길 글]\n그룹 0곳\n[넘길 글 끝]");
+const blockedBy = (reason) => word(`Stop hook feedback:\n${reason}`, { isMeta: true });
+const GAVE_UP = "인터뷰를 끝내지 못했습니다. 다음 두 가지 중 골라 주세요.";
+const interview = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "interview.mjs", () => lines(...items));
+const left = (items, more) => interview(GAVE_UP, items, more)?.reason ?? "";
+
+test("인터뷰: 시작하고 글 없이 끝내면 막고, 못 한 조사를 적는 꼴과 실행할 명령을 냄. lfm 에 넘긴 명령과 lfm 의 글은 인터뷰의 것이 아님", () => {
+  for (const items of [[ASK, begin()], [ASK, begin(), lfm], [ASK, begin(), begin()]]) {
+    const reason = left(items);
+    assert.match(reason, /^인터뷰의 글이 아직 나오지 않았습니다\./);
+    assert.ok(reason.includes(`실행합니다: ${fromSkill("ask")}\n`), reason);
+    assert.match(reason, /"masters": \{"failed": "<까닭>", "opened": \[\{"url": [^\n]+\n[^\n]*"noWeb": "웹 조사 불가: /);
+  }
+  const win = "C:\\Users\\홍 길동\\Temp\\banker-interview-x_1\\items.json";
+  assert.ok(left([ASK, tool({ command: "node $I new" }, "x"), tool({ command: `node "C:\\p\\interview.mjs" new` }, `${win}\r\nexit=0`, "PowerShell")]).includes(fromSkill("ask", win)));
+});
+
+test("인터뷰: 돌려보낸 채 끝내면 막고, 그 출력에 든 명령을 그대로 냄. 앞이나 끝만 잘라 본 출력도 앎", () => {
+  assert.ok(left([ASK, begin(), refused()]).includes(`실행합니다: node "${IVM}" ask "${ITEMS}"\n`));
+  assert.ok(left([ASK, begin(), refused("final", " --threshold 5 --auto --nested")]).includes(`final "${ITEMS}" --threshold 5 --auto --nested\n`));
+  assert.ok(left([ASK, begin(), iv("ask", printed("글")), word("답할게"), refused("final")]).includes(`final "${ITEMS}"\n`), "뒤 턴의 final");
+  assert.ok(left([ASK, begin(), iv("ask", printed("글")), word("답할게"), iv("final", "exit 1\n꼴은 모두 맞음. 보낼 글은 아직 내지 않았음")]).includes(`${fromSkill("final")}\n`), "head");
+  assert.ok(left([ASK, iv("ask", `[다음 할 일] 다시 실행함: node "${IVM}" ask "${ITEMS}"`)]), "tail");
+});
+
+test("인터뷰: 한 턴에 세 번까지, 스크립트를 부르지 않은 뒤 턴에서는 모두 합쳐 한 번만 막음. 센 것이 기록에 없으면 더 막지 않음", () => {
+  const told = blockedBy(left([ASK, begin()])), active = { stop_hook_active: true };
+  assert.ok(left([ASK, begin(), told], active));
+  assert.ok(left([ASK, begin(), told, refused(), told], active));
+  assert.equal(left([ASK, begin(), told, refused(), told, told], active), "");
+  assert.equal(left([ASK, begin()], active), "", "훅이 막은 기록이 없음");
+  assert.ok(left([ASK, begin(), blockedBy("다른 훅이 막음")], active), "다른 훅이 막은 것은 세지 않음");
+  assert.ok(left([ASK, begin(), word("계속해 줘")]), "막은 적 없는 뒤 턴");
+  assert.equal(left([ASK, begin(), told, word("다른 것부터 하자")]), "");
+  assert.ok(left([ASK, begin(), told, told, told, word("계속해 줘"), refused()]), "뒤 턴에서 다시 부르면 새로 셈");
+  assert.equal(progressOf(lines(ASK, begin(), told, word("<task-notification>끝</task-notification>"), told)).blocks, 2, "뒤에서 끝난 일의 알림은 새 턴이 아님");
+});
+
+test("인터뷰: 막지 않음. 글이 나옴, 넘긴 글, 그만두라는 말, 뒤에서 도는 일, 하위 에이전트, 인터뷰를 시작하지 않음", () => {
+  assert.equal(interview("글", [ASK, begin(), refused(), iv("ask", printed("글"))]), null);
+  assert.equal(left([ASK, begin(), iv("ask", printed("글")), iv("final --auto --nested", "[넘길 글]\n정한 것")]), "", "앞의 ask 글도 거둠");
+  for (const said of ["그만해", "인터뷰는 이제 그만", "여기서 중단해 줘.", "취소", "stop", "[Request interrupted by user]"]) assert.equal(left([ASK, begin(), word(said)]), "", said);
+  assert.equal(left([ASK, begin(), { type: "attachment", attachment: { type: "queued_command", commandMode: "prompt", prompt: "그만" } }]), "", "도는 동안 넣은 말");
+  for (const said of ["예약 취소 화면이 필요해", "서비스를 중단하는 시간은 1시간이야"]) assert.ok(left([ASK, begin(), word(said)]), said);
+  assert.ok(left([word("예약을 취소해 줘"), begin()]), "시작하기 전의 말");
+  assert.equal(left([ASK, begin()], { background_tasks: [{ id: "b1", type: "subagent", status: "running" }] }), "");
+  assert.ok(left([ASK, begin()], { background_tasks: [] }));
+  assert.equal(left([ASK, begin()], { agent_id: "a1" }), "");
+  for (const x of [tool({ command: `sed -n 1,99p "${IVM}"` }, "  say(['고칠 것 ' + n + '건. 보낼 글을 내지 않았음'"), lfm, tool({ command: `node "${IVM}" fetch "${ITEMS}" "https://a.example"` }, "[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음")]) assert.equal(left([ASK, x]), "");
+});
+
+test("인터뷰: 나온 글이 답에 없으면 한 턴에 한 번 막음. 앞에서 글을 내라고 막은 뒤에도 봄", () => {
+  const told = blockedBy(left([ASK, begin()])), sent = [ASK, begin(), told, iv("ask", printed("글\n둘째 줄"))], active = { stop_hook_active: true };
+  const again = interview("새로 쓴 말", sent, active);
+  assert.ok(again.reason.endsWith("[보낼 글]\n글\n둘째 줄\n[보낼 글 끝]"));
+  assert.equal(interview("새로 쓴 말", [...sent, blockedBy(again.reason)], active), null);
+  assert.equal(interview("글\n둘째 줄", sent, active), null);
+});
+
+test("인터뷰: 표지를 보지 못했어도 옆에 쓰인 글이 답에 있으면 막지 않음", () => {
+  const dir = mkdtempSync(join(tmp, "banker-interview-")), file = join(dir, "items.json"), items = [ASK, begin(file), tool({ command: `node "${IVM}" ask "${file}" > out.txt` }, "")];
+  assert.ok(left(items));
+  writeFileSync(join(dir, "items.ask.md"), "## 조사\n모호도 3/9\n");
+  assert.ok(left(items));
+  assert.equal(interview("## 조사\n\n모호도 3/9", items), null);
+});
+
 test("표지를 읽음: 짝이 없으면 정하지 않고, 거둔 뒤에 다시 내면 뒤의 것", () => {
   assert.deepEqual(["[보낼 글]\n가", "가\n[보낼 글 끝]", "없음"].map(replyIn), [null, null, null]);
   assert.equal(replyIn("[보낼 글 없음]"), "");
@@ -94,5 +167,7 @@ test("실제 명령: 늘 종료 0. 막을 때만 ASCII JSON 한 줄, 기록이�
   assert.ok(call(`\uFEFF${input()}`, "vbg.mjs"), "PowerShell 이 붙인 BOM");
   for (const raw of [input({ last_assistant_message: SENT }), input({ transcript_path: empty }), input({ transcript_path: null }), input({ last_assistant_message: undefined }), "", "{", "null"]) assert.equal(call(raw, "vbg.mjs"), "", raw);
   assert.equal(call(input()), "", "스크립트 이름 없이 부름");
+  writeFileSync(file, lines(ASK, begin()));
+  assert.match(JSON.parse(call(input({ stop_hook_active: false }), "interview.mjs")).reason, /^인터뷰의 글이 아직/);
   assert.equal(run("vbg.mjs", input(), () => { throw new Error("읽지 못함"); }), "");
 });
