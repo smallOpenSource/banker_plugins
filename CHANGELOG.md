@@ -373,6 +373,7 @@
 - `visual-ralph`: 판정 에이전트가 글자색과 막대 끝 모양의 차이를 다섯 번 모두 놓치고, 보고가 남은 차이를 글자뿐이라고 적던 것. 이제 스샷마다 `png-diff.mjs` 가 같은 자리의 두 색, 모양이 다른 면, 테두리의 두께와 색, 글자의 색과 자리를 재어 판정과 다음 편집에 주고, 보고의 `남은 차이` 에 그대로 옮긴다. Node 만 쓰고 설치가 없다.
 - `motion-graphic-setup`: 전역 hyperframes 가 없을 때 "오프라인이면 되지 않을 수 있음" 이 보고에서 빠지던 것. 이제 확인 블록(bash, PowerShell)이 판까지 채운 줄을 낸다. 다른 PC 에서 잰 브라우저 판이 답에 옮겨지던 것도 막는다.
 - `motion-graphic-setup`: 확인 블록을 돌리지 않고 보고해 전역 설치가 없다는 말이 빠지고, `skills check` 의 종료 코드로 다른 명령의 것을 적던 것. 이제 `setup-check.sh`(Windows 는 `setup-check.ps1`)가 새 셸에서 명령을 하나씩 돌려, 되는 것과 안 되는 것, 판, 종료 코드, 칠 명령까지 보낼 글로 낸다. 명령 하나가 죽거나 멈춰도 나머지를 끝까지 재고, 내려받지 않는다. Windows 의 PATH 는 있던 값을 지키는 명령만 안내한다.
+- `motion-graphic-setup`: `hyperframes doctor` 가 FFmpeg 를 ✗ 로 냈는데 종료 0 이라 "진단 통과" 로 보고하던 것. 이제 ✗ 가 있으면 되는 것에 넣지 않고, 안 되는 것에 "종료 0 이지만 ✗ 표시가 있음" 과 이름을 적는다. 로컬 렌더에 필요 없는 Docker 의 ✗ 는 알아 둘 것에 한 줄로만 적는다. 출력의 맨 끝에는 뒤의 물음에 이 글을 기억으로 옮기지 말고 다시 돌리라는 줄을 둔다.
 - `vertical-pptx-setup`: LibreOffice 가 선택이고 없어도 덱을 만들고 검증할 수 있다는 말이 보고에서 빠지던 것. 이제 확인 블록이 그 문장을 낸다.
 - `vertical-pptx-setup`: 새 터미널에서 되는지 물으면 다른 명령을 지어 돌리고, 메모리 오류로 죽은 확인을 "모두 통과" 로 적고, Windows 사용자에게 있던 PATH 를 덮는 `setx PATH` 를 치라고 하던 것. 이제 `setup-check.sh`(Windows 는 `setup-check.ps1`)가 새 셸에서 표본 덱을 만들고 PDF 로 바꿔 보고, 되는 것과 안 되는 것, 종료 코드, 칠 명령을 보낼 글로 낸다. PATH 는 있던 값을 지키는 명령만 안내한다.
 - `append_wiki`: 위키에 쓴 뒤 lint 를 돌리지 않거나 "1 orphan, 5 stale" 을 orphan 1건이라고 보고하던 것. 이제 `wiki.mjs` 의 `--report` 가 쓴 길, 쪽의 경로와 git 상태, lint 의 숫자 전부를 완성된 줄로 낸다. OMC MCP 도구나 `omx wiki` 로 썼을 때도 같은 줄을 낸다. 위키 폴더를 확인 없이 git 이 무시한다고 적지 않는다.
