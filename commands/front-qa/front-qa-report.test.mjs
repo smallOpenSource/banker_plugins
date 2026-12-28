@@ -16,8 +16,9 @@ after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDel
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n");
 const LAST = /다음 할 일: 사용자는 이 출력을 보지 못한다\. \[보낼 글\] 과 \[보낼 글 끝\] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다\.[^\n]*\n$/;
-const NOW = Date.now() + 60000;
-const at = (s) => new Date(NOW + s * 1000).toISOString();
+// 검토자의 시각은 그 저장소의 기준 파일을 쓴 뒤부터 센다. 시험을 읽을 때 한 번 정하면 느린 PC 에서 기준 파일이 더 늦어진다.
+let started = 0;
+const at = (s) => new Date(started + s * 1000).toISOString();
 
 let count = 0;
 // 실행하기 하루 전의 커밋. 그 뒤에 기준을 복사하고 코드를 고친다.
@@ -38,6 +39,7 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   put(join(repo, "reference/old.mjs"), "const a = 1;\nrows.sort(newest);\n");
   put(join(repo, "scripts/parity-gate.sh"), "TEST_FLOOR=8\n");
   put(join(plans, "rules-for-review.md"), "기준\n");
+  started = Date.now() + 1000;
   put(join(plans, "page-plan.md"), "계획\n");
   seats.forEach(([role, start, ...finals], i) => (codex ? codexSeat : claudeSeat)(home, session, i, role, start, finals));
   const env = { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), CLAUDE_CODE_SESSION_ID: session, CODEX_THREAD_ID: session };
