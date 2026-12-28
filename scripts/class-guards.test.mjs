@@ -6,7 +6,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -495,4 +495,16 @@ test("the effect guard's shapes: the call that was blocked, and the same command
   for (const c of ['ls -la .omc; RQ="/r"; node "$RQ/run-cost.mjs" start "/p"', "node a.mjs /p/x.png; ls .omc/a/ .omc/state 2>&1", "node -e 1; grep -rn x . --exclude-dir=.omc", "node a.mjs 'C:\\p\\.omc\\state\\effects\\x.json'"]) assert.ok(namesOmc(c), c);
   for (const c of ["node '/r/run-cost.mjs' start '/p' --question-tool yes", "node a.mjs '/p/.omc/plans/a.json'", "node a.mjs init --base .omc/ultra-chain", "ls -la .omc"]) assert.ok(!namesOmc(c), c);
   assert.deepEqual(commandsIn("a `node x` b\n```bash\nls .omc\nnode y\n```\n```js\nnode z\n```\n"), ["ls .omc\nnode y", "node x"]);
+});
+
+// Only the files a surface lists in codex/manifest.json go into its Codex copy. A new file that a listed one imports was
+// once left out of the list: every test ran beside the source and passed, and the copy could not have started.
+test("every file a listed supporting file imports from its own folder is in the manifest's list too", () => {
+  const { surfaces } = JSON.parse(readFileSync(join(ROOT, "codex/manifest.json"), "utf8"));
+  const missing = surfaces.filter((s) => s.supportingFiles).flatMap(({ name, supportingFiles }) => supportingFiles.filter((f) => /\.m?js$/.test(f)).flatMap((f) => {
+    const text = readFileSync(["commands", "skills", "codex/skills"].map((d) => join(ROOT, d, name, f)).find((x) => existsSync(x)), "utf8");
+    return [...text.matchAll(/^(?:import|export)\b(?:[^;"'(]*?\bfrom)?\s*["'](\.\.?\/[^"']+)["']/gm)].map((m) => posix.join(posix.dirname(f), m[1]))
+      .filter((x) => !supportingFiles.some((l) => l === x || x.startsWith(`${l.replace(/\/$/, "")}/`))).map((x) => `${name}: ${f} imports ${x}`);
+  }));
+  assert.deepEqual(missing, []);
 });

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { RULES, baseOf, cancelFirst, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
 import { approved, blocked, ralphCalled, readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
+import { countLine } from "./test-counts.mjs";
 import { floorNote, floorOf, floorProblem } from "./test-floor.mjs";
 
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
@@ -34,7 +35,7 @@ const FORM = {
   reference: COMPARED.map((what) => ({ what, reference: `<레퍼런스의 동작. 이 화면에 없는 것이면 ${NOT_HERE}>`, before: `<고치기 전 이 저장소의 동작. beforeAt 의 줄을 열어 보고 적음. 레퍼런스와 같은 동작이면 reference 의 글을 글자 그대로 옮김>`, spec: `<스펙이 이것을 따로 정하면 그 문장, 정하지 않거나 나머지는 레퍼런스와 같게 하라는 말뿐이면 ${NONE}>`, now: `<맞춘 방법이나 맞추지 않은 까닭. ${NOT_HERE}이면 그 까닭>`, referenceAt: "<레퍼런스의 파일:줄>", beforeAt: `<고치기 전 커밋의 파일:줄. 그 커밋에 화면 파일이 없었으면 ${NONE}>`, nowAt: "<지금 코드의 파일:줄>" })),
   dependencies: [{ name: "<이름과 판. 더한 것이 없으면 이 목록을 []>", why: "<까닭>" }],
   unverified: [{ item: `<items 의 item 을 그대로. 어느 항목도 아니면 ${NONE}. 자동 시험으로 못 본 것이 없으면 이 목록을 []>`, what: "<무엇>", why: "<못 한 까닭>", evidence: ["<대신 본 근거 파일:줄>"], check: "<사용자가 확인할 방법 한 문장>" }],
-  tests: { before: "<고치기 전 시험 수>", after: "<지금 시험 수>", gates: [{ command: "<직접 돌린 게이트 명령>", result: "<결과>" }] },
+  tests: { gates: [{ command: "<직접 돌린 게이트 명령>", result: "<결과>" }] },
   left: ["<남은 것, 사용자가 정할 것, 더 알릴 것. 없으면 이 목록을 []>"],
   stopped: "<끝까지 하지 못했을 때만 멈춘 단계와 까닭>",
 };
@@ -168,10 +169,8 @@ function readUnverified(data, book, items) {
 
 function readTests(data, book) {
   const tests = record(data.tests), gates = list(tests.gates).map(record);
-  const count = (v, where) => { const s = book.need(v, where); if (s && !/^\d+$/.test(s)) book.wrong.push(`${where}: 수가 아님`); return s; };
   if (!gates.length) book.wrong.push("tests.gates: 이 세션이 직접 돌린 게이트가 없음");
-  return { before: count(tests.before, "tests.before"), after: count(tests.after, "tests.after"),
-    gates: gates.map((g, i) => ({ command: book.need(g.command, `tests.gates[${i}].command`), result: book.need(g.result, `tests.gates[${i}].result`) })) };
+  return { gates: gates.map((g, i) => ({ command: book.need(g.command, `tests.gates[${i}].command`), result: book.need(g.result, `tests.gates[${i}].result`) })) };
 }
 
 // Why the plan is not agreed on, or "". OMC and OMX: the Critic approved and the Architect did not block. Codex's own
@@ -283,7 +282,7 @@ function reviewLines({ seats, ralph, closeout, called }) {
 
 function testLines(tests, repo, dir) {
   const floor = floorOf(repo), note = floorNote(repo, dir);
-  return [`- 시험 수: ${tests.before && tests.after ? `${tests.before}개에서 ${tests.after}개` : UNTOLD}${floor === null ? "" : `, 지금 ${code(`TEST_FLOOR=${floor}`)}${note ? `(시험 수와 맞는지 확인하지 못함: ${note})` : ""}`}`,
+  return [`- ${tests.counted}${floor === null ? "" : `, 지금 ${code(`TEST_FLOOR=${floor}`)}${note ? `(시험 수와 맞는지 확인하지 못함: ${note})` : ""}`}`,
     ...tests.gates.filter((g) => g.command).map((g) => `- ${code(g.command)}: ${g.result || UNTOLD}`)];
 }
 
@@ -341,7 +340,8 @@ function readData(file) {
 function build({ data, repo, dir, since, reviews, codex, patient, called }) {
   const base = baseOf(repo, text(data.base), since), book = notebook(repo, base, patient), items = readItems(data, book), stopped = text(data.stopped);
   const run = { repo, dir, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
-  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex), low = floorProblem(repo, dir, lastChange(repo, base));
+  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex), change = lastChange(repo, base), low = floorProblem(repo, dir, change);
+  run.tests.counted = countLine(dir, change);
   if (low) book.wrong.push(low);
   return { ...run, plan, after: { ...after, called }, wrong: book.wrong, seen: book.seen, lazy: book.lazy };
 }

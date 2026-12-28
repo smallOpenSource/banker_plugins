@@ -2,20 +2,22 @@
 /**
  * test-floor: whether TEST_FLOOR in scripts/parity-gate.sh was raised to what the gate counts now.
  *
- *   node test-floor.mjs <repo>/.omc/plans      (Codex: <repo>/.omx/plans)
+ *   node test-floor.mjs <repo>/.omc/plans                              (Codex: <repo>/.omx/plans)
+ *   node test-floor.mjs <repo>/.omc/plans --before '<test command>'    counts the tests before the code is changed (test-counts.mjs)
  *
  * A run went from 2 tests to 5, left TEST_FLOOR=2 and reported itself done. Gates count in their own ways, so the number
  * the model gives for the tests is not compared: the gate runs once with the floor one higher, and a floor that is right
  * fails there. One that passes runs again with a floor nothing reaches: if it passes that too, it does not hold its count
  * against TEST_FLOOR and there is nothing to say. The file is not touched: BASH_ENV sets a trap that gives the variable
- * its other value before each command. The answer is kept in <plans>/test-floor for front-qa-report.mjs, a folder git
- * ignores by its own .gitignore: a file git sees would make the gate records of Codex's ralph stale.
+ * its other value before each command. The answer is kept in <plans>/test-floor for front-qa-report.mjs. A call that does
+ * not find the floor too low counts the tests again, by the command --before was given.
  * Exit: 0 right, or nothing to check, 1 too low, 2 a wrong call.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { countBefore, countNow, ownFolder } from "./test-counts.mjs";
 
 const GATE = "scripts/parity-gate.sh", NEVER = 999999999, LIMIT = 30 * 60 * 1000;
 const LINE = /^[ \t]*(?:export[ \t]+)?TEST_FLOOR=(["']?)(?:\$\{TEST_FLOOR:-)?(\d+)\}?\1[ \t]*(?:[;#].*)?\r?$/m;
@@ -68,16 +70,22 @@ const SAID = {
 다음 할 일: 검토자를 부르기 전에 ${GATE} 의 TEST_FLOOR 를 게이트가 센 수로 올리고 같은 명령을 다시 실행한다: ${commandOf(plans)}`,
 };
 
-export function main(argv, env) {
-  const plans = argv[0] && resolve(argv[0]);
-  if (argv.length !== 1 || basename(plans) !== "plans" || !existsSync(plans)) return ["사용법: node test-floor.mjs <저장소>/.omc/plans (Codex 는 .omx/plans). 계획 폴더가 있어야 함", 2];
-  const repo = dirname(dirname(plans)), floor = floorOf(repo);
+function checkFloor(repo, plans, env) {
+  const floor = floorOf(repo);
   if (floor === null) return [`${GATE} 에 TEST_FLOOR=<수> 줄이 없음. 확인할 것이 없음`, 0];
-  mkdirSync(join(plans, "test-floor"), { recursive: true });
-  writeFileSync(join(plans, "test-floor", ".gitignore"), "*\n");
+  ownFolder(plans);
   const found = check(repo, plans, env, floor);
   writeFileSync(recordOf(plans), `${JSON.stringify({ floor, how: found.how, why: found.why, at: Date.now() }, null, 2)}\n`);
   return [SAID[found.how](floor, found, plans), found.how === "low" ? 1 : 0];
+}
+
+export function main(argv, env) {
+  const plans = argv[0] && resolve(argv[0]), [, flag, command] = argv, before = argv.length === 3 && flag === "--before" && command.trim();
+  if ((argv.length !== 1 && !before) || basename(plans) !== "plans" || !existsSync(plans)) return ["사용법: node test-floor.mjs <저장소>/.omc/plans [--before '<시험 명령>'] (Codex 는 .omx/plans). 계획 폴더가 있어야 함", 2];
+  const repo = dirname(dirname(plans));
+  if (before) return countBefore(repo, plans, before);
+  const [text, status] = checkFloor(repo, plans, env), counted = status ? "" : countNow(repo, plans);
+  return [counted ? `${text}\n${counted}` : text, status];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };

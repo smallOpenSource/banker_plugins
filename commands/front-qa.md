@@ -51,6 +51,10 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
      ```bash
      node "<F>/review-rules.mjs" "<RQ>/rules-for-review.md" "<R>"
      ```
+   - **바로 이어, 코드를 고치기 전에 시험 수를 센다.** `<시험 명령>` 은 저장소의 시험을 모두 돌리는 명령(예: `npm test`)이다. 3단계의 `test-floor.mjs` 가 같은 명령으로 고친 뒤의 수를 세고, 완료 보고는 두 수를 그 출력에서 읽는다. 시험 수를 손으로 세어 적지 않는다.
+     ```bash
+     node "<F>/test-floor.mjs" "<저장소>/.omc/plans" --before '<시험 명령>'
+     ```
    - **인자 끝에 아래 글을 글자 그대로 붙인다.** `<R>` 만 실제 경로로 바꾼다(Codex 의 OMX `$ralplan` 도 같다). 요구에 없으면 `scripts/parity-gate.sh` 는 `TEST_FLOOR` 값만 올린다. 게이트를 다시 쓰거나 검사를 더하는 것은 요청에 없는 동작이라 계획에 넣지 않는다.
      ```text
      검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): 먼저 <R> 를 끝까지 읽고 그 파일의 `검토자` 절로 판정하라. 읽지 못하면 판정하지 말고 읽지 못했다고만 답하라.

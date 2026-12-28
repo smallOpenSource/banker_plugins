@@ -2,11 +2,12 @@
 // Run: node --test commands/front-qa/test-floor.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testCounts } from "./test-counts.mjs";
 import { floorOf } from "./test-floor.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./test-floor.mjs", import.meta.url));
@@ -70,5 +71,45 @@ test("확인 기록은 git 이 보지 못해 Codex ralph 의 게이트 기록을
 
 test("잘못 부르면 아무것도 돌리지 않음", () => {
   const p = project(null);
-  for (const args of [[p.repo], [join(p.repo, "없는/plans")], [p.plans, "더"]]) assert.equal(p.run(...args).rc, 2);
+  for (const args of [[p.repo], [join(p.repo, "없는/plans")], [p.plans, "더"], [p.plans, "--before"], [p.plans, "--before", " "], [p.plans, "--after", "npm test"]]) assert.equal(p.run(...args).rc, 2);
+});
+
+test("시험 수는 고치기 전과 고친 뒤에 같은 명령의 출력에서 읽음", async () => {
+  const p = project(null), git = (...args) => assert.equal(spawnSync("git", ["-C", p.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-02T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z" } }).status, 0);
+  put(join(p.repo, "count.mjs"), 'import { readFileSync } from "node:fs";\nconst n = readFileSync("tests.txt", "utf8").trim().split("\\n").length;\nconsole.log(`# tests ${n}\\n# pass ${n}`);\n');
+  const file = join(p.plans, "test-floor/counts.json"), before = (cmd = "node count.mjs") => p.run(p.plans, "--before", cmd), kept = () => JSON.parse(readFileSync(file, "utf8"));
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-q", "--no-verify", "-m", "앞");
+  assert.match(before().out, /검토 기준\(rules-for-review\.md\)을 먼저 씀/);
+  assert.ok(!existsSync(file));
+  assert.doesNotMatch(p.run().out, /시험 수/, "받은 명령이 없으면 세지 않음");
+  await new Promise((done) => { setTimeout(done, 30); });
+  put(join(p.plans, "rules-for-review.md"), "기준\n");
+  assert.match(before("node -e 0").out, /고치기 전 시험 수: 읽지 못함\(출력에서 시험 수를 적은 요약을 찾지 못함\)/);
+  assert.match(before().out, /^고치기 전 시험 수: 5개\(node count\.mjs\)/, "고치기 전이면 다른 명령으로 다시 셀 수 있음");
+  await new Promise((done) => { setTimeout(done, 30); });
+  put(join(p.repo, "tests.txt"), "a\n".repeat(7));
+  assert.match(before().out, /이미 셈: 5개/);
+  assert.match(p.run().out, /TEST_FLOOR=<수> 줄이 없음[^\n]*\n지금 시험 수: 7개\(node count\.mjs\)/, "게이트가 없어도 셈");
+  assert.deepEqual([kept().before.counts, kept().now.counts], [[5], [7]]);
+  rmSync(file);
+  assert.match(before().out, /고치기 전 시험 수: 읽지 못함\(코드를 고친 뒤에 처음 셈: tests\.txt\)/, "작업 도중의 수를 고치기 전의 수로 적지 않음");
+  assert.match(p.run().out, /지금 시험 수: 7개/);
+});
+
+test("시험 실행기마다 그 요약의 전체 수만 읽음", () => {
+  for (const [text, counts] of [
+    ["ℹ tests 12\nℹ suites 2\nℹ pass 11\nℹ fail 1", [12]],
+    ["\x1b[34mℹ tests 3\x1b[39m\r\n\x1b[34mℹ suites 0\x1b[39m\r\n\x1b[34mℹ pass 3\x1b[39m\r\n", [3]],
+    ["# tests 5\n# pass 5\n# fail 0", [5]],
+    ["Test Suites: 2 passed, 2 total\nTests:       1 failed, 2 skipped, 8 passed, 11 total\n", [11]],
+    [" Test Files  2 passed (2)\n      Tests  1 failed | 8 passed (9)\n", [9]],
+    ["==== 1 failed, 4 passed, 2 skipped, 1 xfailed, 3 warnings in 0.12s ====", [8]],
+    ["2 passed, 1 deselected in 0.01s\n", [2]], ["==== no tests ran in 0.01s ====", [0]],
+    ["Ran 6 tests in 0.003s\n\nOK\n", [6]],
+    ["test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 1 passed; 1 failed; 0 ignored;", [4, 2]],
+  ]) assert.deepEqual(testCounts(text), { counts }, text);
+  for (const text of ["", "....", "tests 12", "ℹ tests 12", "we ran tests 5 times\nall pass 5", "ok  \texample.com/x\t0.01s", "  5 passing (3ms)"]) assert.match(testCounts(text).why, /요약을 찾지 못함/, text);
+  assert.match(testCounts("==== 3 passed, 1 error in 0.10s ====").why, /전체 수가 없음/);
 });
