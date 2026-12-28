@@ -134,8 +134,11 @@ if ((Get-Command cargo -ErrorAction SilentlyContinue) -or (Test-Path "$HOME\.car
 공유 워크트리·컨테이너 등 소유자가 다른 repo 에서 git 이 "dubious ownership" 로 명령을 거부하는 문제를
 미리 막는다(OMC/OMX `$team` 병렬 워커가 특히 걸린다):
 ```bash
-git config --global --add safe.directory '*'
-git config --global --get-all safe.directory
+if command -v git >/dev/null; then git config --global --add safe.directory '*' && git config --global --get-all safe.directory
+else echo "git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 블록만 다시 돌림"; fi
+```
+```powershell
+if (Get-Command git -ErrorAction SilentlyContinue) { git config --global --add safe.directory '*'; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
 ```
 `'*'` 는 범위가 넓다 - 통제된 팀/컨테이너 환경을 전제한다(불특정 다중 사용자 공유 서버라면 특정 경로만
 등록하는 편을 고려).
@@ -205,9 +208,9 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 - 명령마다 셸을 새로 띄워 bwrap(userns 격리까지), socat, Seatbelt, cargo, rustc, git, `config.toml`, `codex sandbox` 를 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
-- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]`, `[적을 때]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
 - 그 아래에 덧붙인다: 0단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글(설치 전의 상태), 이번에 바꾼 것(패키지, sysctl 파일, `config.toml`), 실패한 명령, 8단계가 낸 줄, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
-- 글에 없는 것을 된다고 적지 않는다. 설치 뒤에 본 판을 설치 전에 있던 것처럼 적지 않는다.
+- 글에 없는 것을 된다고 적지 않는다. `[보낼 글]` 에 없는 명령(python3, pipx, uv 등)은 새 셸에서 확인했다고 적지 않는다. 설치 뒤에 본 판을 설치 전에 있던 것처럼 적지 않는다.
 - 거절되거나 실패한 명령은 다른 방법으로 성공했어도 그 종료 코드, 오류와 함께 모두 적는다(`command not found` 의 127 도). 없으면 "실패한 명령 없음" 이라고 적는다. 뒤에서 아직 도는 설치는 실패가 아니라 "끝나지 않음" 이다.
 - **"없다", "설치되어 있지 않다" 는 확인이 실제로 돌아 없다고 낸 것에만 적는다.** 확인 명령이 막혀 돌지 않았으면 "미확인" 이다. 8단계 뒤에는 이 세션이 샌드박스 안이라 `bwrap` 과 `codex sandbox` 가 겹쳐 뜨지 못한다. 글이 "미확인" 이라고 한 것을 "안 되는 것" 으로 옮기지 않는다. 스크립트가 `[보낼 글 끝]` 을 내지 못했을 때도 같고, 그 오류와 종료 코드를 그대로 적는다.
 

@@ -40,13 +40,43 @@ function decoded(bytes, type) {
   try { return new TextDecoder(name ?? 'utf-8').decode(body); } catch { return body.toString('utf8'); }
 }
 
+const isHtml = (raw, type) => /html/i.test(type) || /^\s*<(?:!doctype html|html)\b/i.test(raw);
+
+// from 뒤에서 re 가 처음 맞는 자리. 없으면 -1
+function seek(s, re, from) {
+  re.lastIndex = from;
+  return re.exec(s)?.index ?? -1;
+}
+
+// 글이 든 첫 <name>. 주석과 그림(svg) 안의 것은 쪽의 제목이 아니라 건너뛴다
+function firstOf(html, name) {
+  const open = new RegExp(`<!--|<(svg|${name})(?=[\\s/>])[^<>]*>`, 'gi');
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]?.toLowerCase(), from = open.lastIndex, end = seek(html, tag ? new RegExp(`</${tag}`, 'gi') : /-->/g, from);
+    if (end < 0) return '';
+    const inside = tag === name ? html.slice(from, Math.min(end, from + 5000)) : '';
+    const said = (name === 'title' ? entities(inside) : untagged(inside.replace(/<svg\b[^]*?<\/svg/gi, '<i'))).replace(/[\s\p{Cc}]+/gu, ' ').trim();
+    if (said) return said.slice(0, 300);
+    open.lastIndex = end;
+  }
+  return '';
+}
+
+// HTML 의 <title>, 없으면 첫 <h1>. 둘 다 없거나 HTML 이 아니면 빈 글
+export function titleOf(bytes, type = '') {
+  const raw = decoded(bytes, type);
+  if (/json/i.test(type) || !isHtml(raw, type)) return '';
+  const { html } = withoutScripts(raw);
+  return firstOf(html, 'title') || firstOf(html, 'h1');
+}
+
 // 받은 바이트를 줄이 있는 글로. 글이 아니면 null
 export function toText(bytes, type = '') {
   if (bytes.subarray(0, 5).toString('latin1') === '%PDF-') return null;
   const raw = decoded(bytes, type);
   if (raw.includes('\u0000')) return null;
   if (/json/i.test(type)) return `${raw}\n${untagged(unescaped(raw))}`;
-  if (!/html/i.test(type) && !/^\s*<(?:!doctype html|html)\b/i.test(raw)) return raw;
+  if (!isHtml(raw, type)) return raw;
   const { html, data } = withoutScripts(raw);
   return [untagged(html), ...data.map((d) => untagged(unescaped(d)))].join('\n').split('\n').map((l) => l.replace(/[ \t\u00a0]+/g, ' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n');
 }
@@ -57,6 +87,7 @@ const bare = (url) => url.replace(/#.*$/, '').replace(/\/$/, '');
 const folder = (dir) => path.join(dir, 'raw');
 const nameOf = (url) => crypto.createHash('sha256').update(bare(url)).digest('hex').slice(0, 12);
 const textFile = (dir, url) => path.join(folder(dir), `${nameOf(url)}.md`);
+const titleFile = (dir, url) => path.join(folder(dir), `${nameOf(url)}.title`);
 const failFile = (dir, url) => path.join(folder(dir), `${nameOf(url)}.failed`);
 const remove = (file) => { try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
 
@@ -69,9 +100,10 @@ function put(file, text) {
     if (!fs.existsSync(file)) throw e;
   }
 }
-export function keep(dir, url, text) {
+export function keep(dir, url, text, title = '') {
   fs.mkdirSync(folder(dir), { recursive: true });
   put(textFile(dir, url), text);
+  if (title) put(titleFile(dir, url), title); else remove(titleFile(dir, url));
   remove(failFile(dir, url));
   return textFile(dir, url);
 }
@@ -94,9 +126,9 @@ function download(dir, url) {
     if (r.status !== 0) return { why: lines(r.stderr.trim())[0] || `curl 종료 ${r.status}`, unreached: [5, 6, 7, 28, 35].includes(r.status) };
     const [code, type] = lines(r.stdout);
     if (Number(code) >= 400) return { why: `HTTP ${code}` };
-    let text = null;
-    try { text = toText(fs.existsSync(part) ? fs.readFileSync(part) : Buffer.alloc(0), type); } catch (e) { return { why: `받은 것을 풀지 못함(${e.code ?? e.message})` }; }
-    return text === null ? { why: 'PDF 나 이진 파일이라 글로 읽지 못함' } : { text };
+    let bytes, text = null;
+    try { text = toText(bytes = fs.existsSync(part) ? fs.readFileSync(part) : Buffer.alloc(0), type); } catch (e) { return { why: `받은 것을 풀지 못함(${e.code ?? e.message})` }; }
+    return text === null ? { why: 'PDF 나 이진 파일이라 글로 읽지 못함' } : { text, title: titleOf(bytes, type) };
   } finally { remove(part); }
 }
 
@@ -140,7 +172,7 @@ export function fetchPages(dir, urls, find) {
     if (r.unreached) dead.add(new URL(url).host);
     if (r.text === undefined) { fail(dir, url, r.why); out.push(`[받지 못함] ${url}: ${r.why}`); continue; }
     got += 1;
-    out.push(`[받음] ${url} (${r.text.length}자, ${r.text.split('\n').length}줄): ${keep(dir, url, r.text)}`, ...(find ? around(r.text, find) : []));
+    out.push(`[받음] ${url} (${r.text.length}자, ${r.text.split('\n').length}줄${r.title ? `, 제목: ${r.title}` : ''}): ${keep(dir, url, r.text, r.title)}`, ...(find ? around(r.text, find) : []));
   }
   return { out, late, got };
 }
@@ -159,4 +191,13 @@ export function compare(dir, url, quote) {
   const lost = parts.length ? parts.find((p) => !page.includes(plain(p))) : quote;
   if (lost === undefined) return { same: true };
   return page.length < SHORT ? { why: '받은 글이 너무 짧음(스크립트로 채우는 쪽이나 봇 확인 쪽일 수 있음)' } : { lost, file };
+}
+
+// 쪽의 제목으로 실을 말. 받을 때 남긴 것이 먼저고, 없으면(제목이 없는 파일, 앞 판이 받은 폴더) said 가 받은 글에 있을 때만 그것이다
+// 짧은 글은 봇 확인 쪽일 수 있어, 그 쪽에서 옮긴 대목(quotes)이 있을 때만 그 제목을 믿는다
+export function titleFor(dir, url, said, quotes) {
+  const file = titleFile(dir, url), has = (s) => compare(dir, url, s)?.same === true;
+  if (!fs.existsSync(textFile(dir, url))) return '';
+  if (!fs.existsSync(file)) return has(said) ? said : '';
+  return plain(fs.readFileSync(textFile(dir, url), 'utf8')).length >= SHORT || quotes.some(has) ? fs.readFileSync(file, 'utf8') : '';
 }

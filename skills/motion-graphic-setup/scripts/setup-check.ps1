@@ -107,9 +107,4 @@ else { Say no 'hyperframes 진단(doctor)과 스킬셋: hyperframes 가 없어 �
 Test-Tool 30 'git' 'git --version'
 if ($script:Code -eq 0) { Add-Works (Get-Match 'git version \S+') 'git --version' } else { Add-Fails 'git' 'git --version' '`winget install --id Git.Git -e`' }
 if (Test-ScriptBlocked) { Say note '이 PC 의 PowerShell 은 스크립트를 막아 `npm`, `npx`, `hyperframes` 가 실행 정책 오류로 끝남. PowerShell 에서는 `npm.cmd`, `npx.cmd`, `hyperframes.cmd` 로 치거나 cmd 에서 침' }
-# 이 스킬만의 마지막 줄. 뒤의 물음에 옛 글을 줄여 옮기다 ✗ 가 빠진 일이 있어, 지시를 출력의 맨 끝에 둠. 콘솔 인코딩은 그 뒤에 되돌림
-$old = $script:NsOldEncoding
-$script:NsOldEncoding = New-Object Text.UTF8Encoding $false
 Write-Result
-[Console]::Out.WriteLine("[다음 물음] 위의 글은 지금 잰 것임. `"새 터미널에서 되나`" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"``")
-try { [Console]::OutputEncoding = $old } catch { }

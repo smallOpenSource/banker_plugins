@@ -15,6 +15,7 @@ import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "./png.mjs";
 import { TOL, apart, boxText, faceText, hex, lineText, linesOf } from "./png-box.mjs";
+import { alike, sameLetters, strokeText } from "./png-ink.mjs";
 import { bordersText } from "./png-line.mjs";
 
 const FACE = 0.001; // the least share of the picture one flat color covers to count as a face
@@ -195,6 +196,18 @@ function inkText(a, b) {
   return apart(a.ink, b.ink) >= SAME_COLOR ? `글자색이 다름: ${both}` : `글자색이 조금 다름: ${both}`;
 }
 
+const FITS = "크기 맞음. 옮길 값 가로 0px, 세로 0px";
+
+// A line of letters: `stroke` is what its ink says of the weight, `same` that both sides have the very same letters. One
+// that fits is told without its box, so that such lines come together as one: seven of them were left out of an answer.
+function letterText(ref, shot, a, b, lines) {
+  const at = lines || [a.drawn, b.drawn];
+  const move = lines ? lineText(...lines) : "";
+  const text = `${inkText(a, b)}. ${move === FITS ? "자리와 크기 맞음" : `그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${move && `. ${move}`}`}`;
+  if (!lines) return { letters: true, text, stroke: "" };
+  return { letters: true, text, same: alike(ref, shot, ...lines), stroke: strokeText(ref, shot, { ...a, box: lines[0] }, { ...b, box: lines[1] }) };
+}
+
 // { letters, text } of one place; `known`: the colors of the faces, null to say where it is without measuring it whole.
 // `recolored`: some face has another color, which may be what joined a wide place.
 export function placeText(ref, shot, box, w, h, known = null, recolored = false) {
@@ -208,8 +221,8 @@ export function placeText(ref, shot, box, w, h, known = null, recolored = false)
   if (a.blank || b.blank) return shape(`${a.blank ? "결과에만" : "목표에만"} 그려진 것이 있음`);
   if (Math.min(a.cross, b.cross) < 4) return shape("면의 크기, 자리나 끝 모양이 다름");
   const lines = known && linesOf([ref, shot], box, [a, b]);
-  const at = lines || [a.drawn, b.drawn];
-  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${lines ? `. ${lineText(...lines)}` : ""}${bordersText(ref, shot, box, 0.6).map((s) => `. ${s}`).join("")}` };
+  const told = letterText(ref, shot, a, b, lines);
+  return { ...told, text: `${told.text}${bordersText(ref, shot, box, 0.6).map((s) => `. ${s}`).join("")}` };
 }
 
 function listed(title, list) {
@@ -225,6 +238,16 @@ function merged(told) {
   return [...by].map(([text, at]) => `${at.slice(0, 4).join(" / ")}${at.length > 4 ? ` 외 ${at.length - 4}곳` : ""}: ${text}`);
 }
 
+// The places with letters, those of another weight first, and what the comparison cannot say of them.
+function lettersText(ref, shot, w, h, places) {
+  const measured = places.some((p) => p.same) || (places.length > 0 && sameLetters(ref, shot, w, h));
+  const told = places.map((p) => ({ ...p, stroke: measured ? p.stroke : "" })).sort((p, q) => Boolean(q.stroke) - Boolean(p.stroke));
+  return [
+    ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.map((p) => ({ ...p, text: p.text + p.stroke })))),
+    ...(places.length ? [`글자 모양이 다른 까닭(글꼴, 굵기, 크기, 자간)은 이 비교로 가르지 못한다${measured ? "" : ". 두 그림에 똑같이 그려진 글자가 없어(글꼴이나 OS 가 다름) 획의 양도 견주지 않음"}`] : []),
+  ];
+}
+
 /** The finished lines. `sizes`: what to say when the two are not of one size. */
 export function compare(refFile, shotFile, sizes = "같은 viewport 와 배율로 다시 찍어 견준다") {
   const [ref, shot] = [flat(refFile), flat(shotFile)];
@@ -238,8 +261,7 @@ export function compare(refFile, shotFile, sizes = "같은 viewport 와 배율�
     same ? null : `크기가 달라 왼쪽 위 ${w}x${h} 만 견줌. ${sizes}`,
     ...(read ? listed("같은 자리의 면 색이 다른 곳(넓은 순)", moved.map((f) => `목표 ${hex(f.from)}, 결과 ${hex(f.to)}: 화면의 ${(f.share * 100).toFixed(1)}%, 처음 자리 ${f.x},${f.y}`)) : ["같은 자리의 면 색: 가르지 못함(한 색으로 고른 면이 없음. 사진이나 손실 압축 그림)"]),
     ...listed("면이나 테두리의 모양이 다른 자리(차이 난 화소의 왼쪽,위 너비x높이. 물건의 크기가 아님)", merged(told.filter((p) => !p.letters))),
-    ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.filter((p) => p.letters))),
-    told.some((p) => p.letters) ? "글자 모양이 다른 까닭(글꼴, 굵기, 크기, 자간)은 이 비교로 가르지 못한다" : null,
+    ...lettersText(ref, shot, w, h, told.filter((p) => p.letters)),
   ].filter(Boolean);
 }
 

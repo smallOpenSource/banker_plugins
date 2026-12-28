@@ -130,5 +130,3 @@ ask 30 git 'git --version'
 if [ "$CODE" = 0 ]; then works "$(pick 'git version [^ ]+')" 'git --version'; else fails git 'git --version' "$(how git)"; fi
 check_font
 finish
-# 이 스킬만의 마지막 줄. 뒤의 물음에 옛 글을 줄여 옮기다 ✗ 가 빠진 일이 있어, 지시를 출력의 맨 끝에 둠
-echo "[다음 물음] 위의 글은 지금 잰 것임. \"새 터미널에서 되나\" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: \`bash \"$0\"\`"

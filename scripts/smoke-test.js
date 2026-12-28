@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
@@ -2330,12 +2330,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // installs there too, and its lines carry each command, its exit code and the versions of a new terminal.
     ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*`새 터미널에서` 줄을 판까지 그대로 옮긴다/m, /^(?:curl|brew install|dnf install) /m],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
-    ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
+    ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey[^]*^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*`env -i \.\.\. bash -c` 의 결과를 새 터미널에서 안 되는 것으로 적지 않는다/m, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
     // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
     ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*글에 없는 것을 된다고 적지 않는다[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
     // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
-    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*'python --version', 'py -3\.11 --version'[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
+    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*-File "<S>\/scripts\/setup-check\.ps1"[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
     // the report paired CVE and GHSA numbers crosswise: no command had read a pair, they were matched by order
     ['skills/audit-security/SKILL.md', /CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다[^\n]*`aliases`[^\n]*나열 순서나 기억으로 짝짓지 않는다[^\n]*한쪽만 적는다/],
     // --hand-off came out under [RESUME] and [RESUME-HANDOFF], and "do 2 and 3 later" became a constraint that stopped the next session from doing them
