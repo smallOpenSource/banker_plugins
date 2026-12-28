@@ -686,6 +686,98 @@ test('render: 끝에 이번 실행에 걸린 시간을 찍음. 상한에 멈춘 
   }
 });
 
+// 붙일 글의 줄들. 없으면 null. JSON 줄 바로 앞에 있고, 할 일은 JSON 의 마지막 칸
+function pasted(r) {
+  const [, text] = /\n\[보고에 그대로 붙임\]\n([^]*)\n\[붙일 글 끝\]\n\{[^\n]*\n$/.exec('\n' + r.out) || [];
+  if (text !== undefined) assert.equal(Object.keys(r.last).pop(), 'next');
+  return text === undefined ? null : text.split('\n');
+}
+
+// 2026-12-28 세션: 첫 답이 장면표를 plan.md 링크로 대신함
+test('time: 장면표, 시안의 경로, 어림한 시간을 붙일 글로 냄. 장면표가 비면 그리지 않고 1', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  const plan = path.join(dir, 'plan.md');
+  const time = () => cbv(['time', '--dir', dir], { env });
+  for (const text of [PLAN.split('\n| 장면')[0], PLAN.replace(/\| 02-b.*/, '| 02-b | 0.5 |  |  |  |')]) {
+    fs.writeFileSync(plan, text);
+    const r = time();
+    assert.deepEqual([r.code, pasted(r)], [1, null]);
+    assert.match(r.err, /채운 줄이 [01]개이고 장면은 2개/);
+  }
+  assert.ok(!fs.existsSync(path.join(dir, 'out', 'frames')), '그린 장이 없음');
+  fs.writeFileSync(plan, PLAN.replace(/\n/g, '\r\n'));
+  const r = time();
+  const table = PLAN.trim().split('\n').slice(-4);
+  const at = (n) => `시안 ${n}: ${path.join(dir, 'out', `still-${n}.png`)}`;
+  assert.deepEqual(pasted(r), ['장면표', '', ...table, '', at('01-a'), at('02-b'), '어림한 렌더 시간: 약 3초(지금 부하로 잰 값)']);
+  assert.match(r.last.next, /^01-a, 02-b 의 전체 시안이 지금 장면의 것이 아님\. still 을 --zoom 없이/);
+  for (const args of [['--zoom', '0.5,0.5,2'], ['--shot', '1']]) cbv(['still', '--dir', dir, ...args], { env });
+  assert.match(time().last.next, /^02-b 의 전체 시안이/);
+  cbv(['still', '--dir', dir], { env });
+  assert.match(time().last.next, /^\[보고에 그대로 붙임\] 과/);
+});
+
+// 2026-12-28 세션: check 가 SOLID 3쌍과 나머지 7쌍을 보았는데 "그 밖의 물체 쌍은 확인하지 않았습니다" 라고 보고함
+test('bake, verify: 파일, 걸린 시간, 카메라, 본 짝, 본 장을 붙일 글로 냄', real, (t) => {
+  const root = tempDir(t);
+  const [env, dir, out] = [realFfmpeg(root), two(root), path.join(root, '완성.mp4')];
+  const pairs = { solid: ['ball > desk'], near: ['desk > leg', 'ball > wall'], stuck: { 'desk > leg': 15 }, open: [] };
+  fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, `# PAIRS ${JSON.stringify(pairs)}`));
+  const bake = () => { const r = cbv(['bake', '--dir', dir, '--out', out], { env }); assert.equal(r.code, 0, r.err); return r; };
+  cbv(['render', '--dir', dir], { env });
+  const early = bake();
+  assert.match(early.last.next, /^먼저 check 를 부르고 bake 를 다시 부름\(지금 장면으로 보지 않은 것: 01-a, 02-b\)/);
+  assert.ok(pasted(early).includes('02-b: 이 장면으로 check 를 돌리지 않아 카메라와 겹침을 보지 않음'));
+  for (const n of ['1', '2']) cbv(['check', '--dir', dir, '--shot', n], { env });
+  const r = bake();
+  const [film, poster, facts, spent, ...rest] = pasted(r);
+  assert.deepEqual([film, poster], [`영상: ${out}`, `대표 그림: ${path.join(root, '완성.png')}`]);
+  assert.match(facts, /^길이 2\.00초, 192x108, 초당 8장, \d+KB$/);
+  assert.match(spent, /^렌더에 걸린 시간: \d+초\(render 1번의 합\. 어림할 때 그린 장의 시간은 뺌\)$/);
+  assert.deepEqual(rest, [
+    '01-a: 카메라 움직이지 않음',
+    '01-a: 파고듦을 본 짝: 장면 파일에 적은 0개. 주인공에 닿을 만한 나머지 0개. 그 밖의 짝은 보지 않음',
+    '02-b: 카메라 움직이지 않음',
+    '02-b: 파고듦을 본 짝: 장면 파일에 적은 1개(ball > desk). 주인공에 닿을 만한 나머지 2개(desk > leg, ball > wall). 늘 붙은 채 파고든 것 1개(desk > leg 15mm). 그 밖의 짝은 보지 않음',
+    '눈으로 본 장: 16장 가운데 모음 그림에 든 12장. 나머지 4장은 보지 않음',
+  ]);
+  assert.match(r.last.next, /^모음 그림을 열어/);
+  assert.deepEqual(pasted(cbv(['verify', out], { env })), pasted(r), 'verify 도 같은 글');
+  const record = JSON.parse(fs.readFileSync(out + '.json', 'utf8'));
+  fs.writeFileSync(out + '.json', JSON.stringify({ ...record, facts: undefined }));
+  assert.equal(pasted(cbv(['verify', out], { env })), null, '옛 판의 기록');
+  fs.appendFileSync(out, 'x');
+  fs.writeFileSync(out + '.json', JSON.stringify(record));
+  assert.equal(pasted(cbv(['verify', out], { env })), null, '구운 뒤에 바뀐 영상');
+});
+
+test('check: 걸린 채 구우면 남은 흠도 붙일 글에 있음. 모든 장이 모음 그림에 들면 보지 않은 장이 없음', real, (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [realFfmpeg(root), makeProject(path.join(root, 'v'), { '01-a': plain(1, '# FAULT') })];
+  cbv(['render', '--dir', dir], { env });
+  assert.equal(cbv(['check', '--dir', dir], { env }).code, 1);
+  const lines = pasted(cbv(['bake', '--dir', dir, '--out', path.join(root, 'a.mp4')], { env }));
+  assert.deepEqual(lines.slice(-2), ['01-a: 고치지 않고 남은 흠: 튐 box 20% (0.5초)', '눈으로 본 장: 8장 가운데 모음 그림에 든 8장. 보지 않은 장 없음']);
+});
+
+test('render: 걸린 시간을 실행마다 더해 적고, 그린 장을 모두 지우면 새로 셈. 그릴 장이 없던 실행은 세지 않음', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [{ ...fakePrograms(root), FAKE_MS: '300' }, two(root)];
+  const spent = () => JSON.parse(fs.readFileSync(path.join(dir, 'out', 'render-time.json'), 'utf8'));
+  const render = (...args) => cbv(['render', '--dir', dir, ...args], { env }).last.seconds;
+  const first = render('--limit', '1');
+  assert.equal(spent().runs, 1);
+  assert.ok(Math.abs(spent().seconds - first) <= 1, `${spent().seconds} / ${first}`);
+  const both = first + render();
+  assert.equal(spent().runs, 2);
+  assert.ok(Math.abs(spent().seconds - both) <= 1.1, `${spent().seconds} / ${both}`);
+  render();
+  assert.equal(spent().runs, 2);
+  render('--fresh');
+  assert.equal(spent().runs, 1);
+});
+
 test('bake: 그릴 장이 남으면 4', (t) => {
   const root = tempDir(t);
   const [env, dir] = [fakePrograms(root), two(root)];
