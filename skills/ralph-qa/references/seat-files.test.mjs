@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { CLASSES } from "./gate-evidence.mjs";
-import { ADVERSARIAL, LAST_ANSWER, PREAMBLE, TEST_BASIS, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
+import { ADVERSARIAL, LAST_ANSWER, PREAMBLE, TEST_AGAIN, TEST_BASIS, TEST_FIRST, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
 
 const text = (w, seat) => readFileSync(join(w.d, fileOf(seat)), "utf8");
 const names = (list) => list.map((s) => s.seat);
@@ -117,4 +117,28 @@ test("a seat's file after a line break is known in the JSON of a tool call too, 
     assert.equal(otherSeatIn(call(`ls${br}si-seat.md`), "backbone#1(plan)"), "si-seat.md", JSON.stringify(br));
   }
   assert.equal(otherSeatIn(call("type C:\\d\\nseat-2.md"), "backbone#1(plan)"), null, "an escaped backslash and a file named nseat-2.md");
+});
+
+test("weak tests: the first round takes them all; with a last answer only what has changed since blocks, and the seat gets the diff it saw then", (t) => {
+  const w = world(t);
+  const first = w.prepare(["--agents", "4"]);
+  const [design, adversary, si, criteria] = names(first.json.seats);
+  for (const s of [si, criteria]) assert.ok(text(first, s).includes(`${TEST_BASIS}\n${TEST_FIRST}\n`) && !text(first, s).includes(TEST_AGAIN), s);
+  for (const s of [design, adversary]) assert.ok(!text(first, s).includes(TEST_FIRST), s);
+  const was = readFileSync(join(first.d, "raw.md"), "utf8");
+  for (const s of first.json.seats.slice(0, 3)) w.claude(`a${fileOf(s.seat).replace(/\W/g, "")}`, s.prompt, ["본 것\nVERDICT: ITERATE"]);
+  const v = w.run(["verdicts", "--iter", "1", "--from", first.d, "--seat", `${criteria}=ERROR`]);
+  assert.equal(v.code, 0, v.stderr);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  const next = w.prepare(["--agents", "4", "--verdicts", v.json.dir], { id: "b1b2c3d4" });
+  assert.ok(text(next, si).includes(`${TEST_BASIS}\n${TEST_AGAIN}\n`) && !text(next, si).includes(TEST_FIRST));
+  assert.ok(text(next, criteria).includes(TEST_FIRST) && !text(next, criteria).includes(TEST_AGAIN), "a seat with no answer yet sees it all for the first time");
+  assert.ok(!text(next, design).includes(TEST_AGAIN));
+  for (const s of [design, si]) assert.ok(text(next, s).includes(`앞 반복(1)에 본 변경의 원문은 ${join(next.d, "raw-1.md")} 에 있다.`), s);
+  assert.ok(!text(next, criteria).includes("raw-1.md"));
+  assert.equal(readFileSync(join(next.d, "raw-1.md"), "utf8"), was);
+  assert.notEqual(readFileSync(join(next.d, "raw.md"), "utf8"), was);
+  // what always blocks, whatever the round and the place
+  assert.match(TEST_AGAIN, /문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
+  assert.match(TEST_AGAIN, /앞에 blocker 로 낸 것이 풀리지 않았거나/);
 });

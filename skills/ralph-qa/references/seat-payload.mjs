@@ -38,7 +38,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
-import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, seatText } from "./seat-files.mjs";
+import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText } from "./seat-files.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -635,6 +635,7 @@ function writeSeats(o, { dir, id, top, short, rules, gated }) {
   for (const [seat, { text }] of o.prior?.answers || []) {
     if (markerCount(Buffer.from(text), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
   }
+  for (const { iter, raw } of o.prior?.answers.values() || []) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
   const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior,
     gateLine: gated ? null : o.noGates ? `게이트: 선언 없음(${o.noGates})` : "게이트: 이 입력에 게이트 출력이 없고, 없는 까닭도 받지 않았다" };
   for (const s of seats) writeFileSync(join(dir, s.file), seatText(s, x), { mode: 0o600 });
@@ -644,14 +645,14 @@ function writeSeats(o, { dir, id, top, short, rules, gated }) {
 // The seats of the last iteration whose answer was not kept: their files would open the next round with no word of it.
 function answersTodo(prior) {
   const none = (prior?.seats || []).filter((s) => !prior.answers.has(s) && !prior.lost.has(s));
-  return none.length ? `앞 반복의 답 원문이 없는 좌석: ${none.join(", ")}. verdicts --dir '<v>' --iter ${prior.iter} --answer '<좌석>=<에이전트 id>' 로 더하고 prepare 를 다시 한다` : null;
+  return none.length ? `앞 반복의 답 원문이 없는 좌석: ${none.join(", ")}. verdicts --dir '<v>' --iter ${prior.iter} --answer '<좌석>=<에이전트 id>'(그 반복의 <d> 가 남아 있으면 --from '<d>') 로 더하고 prepare 를 다시 한다` : null;
 }
 
 // `o` also holds what the seats' files need: agents, lens, adversarial, authorFiles, noGates, prior (seat-verdicts.mjs).
 export function buildPayload(o) {
   const { dir, repo, base, id, env = process.env } = o;
   checkId(id);
-  for (const f of [...OUTPUTS, ...readdirSync(dir).filter(isSeatFile)]) removeFile(join(dir, f));
+  for (const f of [...OUTPUTS, ...readdirSync(dir).filter((n) => isSeatFile(n) || /^raw-\d+\.md$/.test(n))]) removeFile(join(dir, f));
   const short = readShort(dir, id, o.adversarial);
   const spec = readSpec(readAuthor(dir, "spec.md"));
   const { top, git } = topLevel(repo, env, dir);
@@ -666,7 +667,7 @@ export function buildPayload(o) {
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
     const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate") });
-    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n` });
+    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
     const todo = [rules.length ? ruleFilesTodo(rules) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
       ...seats, missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };

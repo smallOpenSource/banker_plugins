@@ -45,7 +45,9 @@ test("the report lines are the verdicts as they were given, over every iteration
   const v = one.json.dir;
   w.run("verdicts", "--dir", v, "--iter", "2", ...w.seats("APPROVE", "APPROVE", "APPROVE"));
   const last = w.run("verdicts", "--dir", v);
-  assert.deepEqual(last.json, {
+  const { next, ...rest } = last.json;
+  assert.match(next[0], /차례로 부른다/);
+  assert.deepEqual(rest, {
     command: "verdicts", ok: true, dir: v,
     seatLines: ["            반복 1 = {backbone#1(plan) ITERATE, backbone#2(critic) APPROVE, backbone-si#3(critic) ITERATE}",
       "            반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}"],

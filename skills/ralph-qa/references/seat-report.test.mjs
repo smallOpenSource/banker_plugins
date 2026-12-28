@@ -100,7 +100,10 @@ test("external seats and gates: the contract's lines from the flags and the gate
   g.gate(1);
   const block = readFileSync(join(g.dir, "gate-block.md"), "utf8").trimEnd().split("\n");
   assert.match(block[block.length - 1], /연언항 = 참$/);
-  const text = w.run(args).json.text;
+  assert.match(w.run(args.slice(0, -2)).json.todo, /--cleaned [^\n]*다시 부른다[^\n]*<v> 를 지우면 보고를 다시 만들 수 없다/, "asked for while <v> is still there");
+  const made = w.run(args).json;
+  assert.equal(made.todo, undefined);
+  const text = made.text;
   assert.deepEqual(text.slice(0, 4), ["프로브(관측): runtime=claude codex=ask(a|b)", "선택(관측): codex → gpt-5.6-sol (사용자 선택)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol, 분할 2)", "            — authorFamily=gpt(runtime)"]);
   assert.equal(text[5], "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0");
   assert.deepEqual(text.slice(8), [...block, "게이트(신고): 없음", "시나리오 커버리지(선언): 미상", "정리(관측): 게이트 기록 폴더는 호출자가 지움(<g>)",

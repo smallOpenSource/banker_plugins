@@ -7,10 +7,14 @@
  *   Codex        $CODEX_HOME/sessions/<y>/<m>/<d>/rollout-<time>-<thread id>.jsonl; spawn_agent gives back a task name
  *                (/root/<name>), found by the parent's thread id (CODEX_THREAD_ID)
  *   a file       the answer saved whole, for a run that keeps no record (codex exec --ephemeral)
+ *
+ * agentsOf lists the session's sub-agents with the seat file each was given, so the runner finds the ids itself: a
+ * Claude Code agent run in the foreground hands its answer back with no id, and an author who had none once made up
+ * three files that held the verdict line alone.
  */
-import { closeSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isFile, listDir } from "./run-folder.mjs";
 import { asGiven, otherSeatIn } from "./seat-files.mjs";
 
@@ -40,7 +44,7 @@ function parsed(line) {
 }
 export const rows = (file) => readFileSync(file, "utf8").split("\n").filter(Boolean).map(parsed);
 
-const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || VERDICT_LINE.test(l));
+export const bare = (text) => text.split(/\r?\n/).every((l) => !l.trim() || VERDICT_LINE.test(l));
 
 // The seat's answer of this iteration among its finals ({ key, text }, oldest first): those after the last one another
 // iteration or seat has used. With several, the first that does not approve, else the first: an author who argued with
@@ -59,18 +63,17 @@ function pick(finals, used) {
 // The rows after the last answer another iteration or seat has used: what this iteration was told and did.
 const since = (all, used, keyOf) => all.slice(all.reduce((n, r, i) => (used.has(keyOf(r)) ? i + 1 : n), 0));
 
-const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+export const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+
+// The folder of every session's sub-agent records, or of the one session.
+function claudeFolders(env, only = null) {
+  const root = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  return listDir(root).flatMap((project) => (only ? [only] : listDir(join(root, project))).map((session) => join(root, project, session, "subagents")));
+}
 
 function claudeFile(ref, env) {
   if (!/^[A-Za-z0-9_-]{4,100}$/.test(ref)) return null;
-  const root = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
-  for (const project of listDir(root)) {
-    for (const session of listDir(join(root, project))) {
-      const file = join(root, project, session, "subagents", `agent-${ref}.jsonl`);
-      if (isFile(file)) return file;
-    }
-  }
-  return null;
+  return claudeFolders(env).map((dir) => join(dir, `agent-${ref}.jsonl`)).find(isFile) || null;
 }
 
 // Each block of a message is a line of its own with the message's id. A message with no tool call ends a turn.
@@ -112,19 +115,26 @@ function firstRow(file) {
 
 const dated = (dir) => listDir(dir).filter((n) => /^\d+$/.test(n)).sort().reverse();
 
-function codexFile(ref, env) {
+function codexFiles(env) {
   const root = join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
   const days = dated(root).flatMap((y) => dated(join(root, y)).flatMap((m) => dated(join(root, y, m)).map((d) => join(root, y, m, d))));
-  const files = days.slice(0, DAYS).flatMap((d) => listDir(d).filter((n) => /^rollout-.*\.jsonl$/.test(n)).sort().reverse().map((n) => join(d, n)));
-  if (/^[0-9a-f-]{36}$/i.test(ref)) return files.find((f) => f.endsWith(`-${ref}.jsonl`)) || null;
-  if (!env.CODEX_THREAD_ID) return null;
-  return files.find((f) => {
-    const p = firstRow(f);
-    const spawned = p.source?.subagent?.thread_spawn || {};
-    const path = p.agent_path || spawned.agent_path;
-    return (p.parent_thread_id || spawned.parent_thread_id) === env.CODEX_THREAD_ID && Boolean(path) && (path === ref || path === `/root/${ref}`);
-  }) || null;
+  return days.slice(0, DAYS).flatMap((d) => listDir(d).filter((n) => /^rollout-.*\.jsonl$/.test(n)).sort().reverse().map((n) => join(d, n)));
 }
+
+// The task name of a rollout this thread spawned, or null.
+function codexChild(file, env) {
+  const p = firstRow(file);
+  const spawned = p.source?.subagent?.thread_spawn || {};
+  return (p.parent_thread_id || spawned.parent_thread_id) === env.CODEX_THREAD_ID ? p.agent_path || spawned.agent_path || null : null;
+}
+
+function codexFile(ref, env) {
+  if (/^[0-9a-f-]{36}$/i.test(ref)) return codexFiles(env).find((f) => f.endsWith(`-${ref}.jsonl`)) || null;
+  if (!env.CODEX_THREAD_ID) return null;
+  return codexFiles(env).find((f) => [ref, `/root/${ref}`].includes(codexChild(f, env))) || null;
+}
+
+const callOf = (r) => [r.payload?.input, r.payload?.arguments].find((x) => typeof x === "string") || "";
 
 // What the parent told a Codex seat is encrypted in the record, so `given` is not known there; the seat file it opened
 // stands in its tool calls.
@@ -136,10 +146,47 @@ function codexAnswer(file, seat, used) {
   const turn = [...all].reverse().find((r) => r.type === "turn_context")?.payload || {};
   const meta = all[0].payload || {};
   const role = meta.agent_role || meta.source?.subagent?.thread_spawn?.agent_role || null;
-  const opened = since(all, used, (r) => (r.payload?.type === "task_complete" ? r.payload.turn_id : undefined)).map((r) => r.payload?.input || r.payload?.arguments).filter((x) => typeof x === "string");
+  const opened = since(all, used, (r) => (r.payload?.type === "task_complete" ? r.payload.turn_id : undefined)).map(callOf).filter(Boolean);
   return { ...pick(done.map((r, i) => ({ key: r.payload.turn_id || `${basename(file)}#${i}`, text: r.payload.last_agent_message })), used),
     other: otherSeatIn(opened.join("\n"), seat), type: role || "역할 없음(spawn_agent)", model: turn.model || null, strength: turn.effort || null, inherited: !role, given: null };
 }
+
+// The seat file a sub-agent was given in each payload folder: { "ralph-qa.<x>": { name, at } }, the first one its texts
+// (what a Claude Code agent was told, what a Codex agent's tool calls opened) name in that folder.
+function filesGiven(texts, mtime) {
+  const given = new Map();
+  for (const { text, at } of texts) {
+    for (const [, run, name] of text.matchAll(/(ralph-qa\.[A-Za-z0-9]+)[\\/]+((?:si-seat|seat)(?:-\d+)?\.md)/g)) {
+      if (!given.has(run)) given.set(run, { name, at: at || mtime });
+    }
+  }
+  return given;
+}
+
+function claudeAgents(env, { run, since: from = 0 }) {
+  if (!run && !env.CLAUDE_CODE_SESSION_ID) return [];
+  const files = claudeFolders(env, run ? null : env.CLAUDE_CODE_SESSION_ID).flatMap((dir) => listDir(dir).filter((n) => /^agent-.+\.jsonl$/.test(n)).map((n) => join(dir, n)));
+  return files.map((file) => ({ file, mtime: statSync(file).mtimeMs })).filter((f) => f.mtime >= from).map(({ file, mtime }) => {
+    const told = rows(file).filter((r) => r.type === "user" && r.message).map((r) => ({ text: textOf(r.message.content), at: Date.parse(r.timestamp) })).filter((x) => x.text.trim());
+    return { file, ref: basename(file, ".jsonl").slice("agent-".length), told: told.map((x) => x.text), given: filesGiven(told, mtime) };
+  }).filter((a) => !run || basename(dirname(dirname(a.file))) === env.CLAUDE_CODE_SESSION_ID || a.told.some((x) => x.includes(run)));
+}
+
+function codexAgents(env) {
+  if (!env.CODEX_THREAD_ID) return [];
+  return codexFiles(env).filter((file) => codexChild(file, env)).map((file) => {
+    const opened = rows(file).map((r) => ({ text: callOf(r), at: Date.parse(r.timestamp) }));
+    return { ref: basename(file, ".jsonl").slice(-36), told: [codexChild(file, env)], given: filesGiven(opened, statSync(file).mtimeMs) };
+  });
+}
+
+// The sub-agents this session has records of. With `run` (a payload folder's name, whose random end is in no other
+// run's records) the agents of Claude Code's other sessions that were told of it count too: a resumed session has a
+// new id. `since`: the records written to after that time (ms).
+export const agentsOf = (env, scope = {}) => [...claudeAgents(env, scope), ...codexAgents(env)];
+
+// Whether `ref` names no record: a saved file, or nothing.
+export const unrecorded = (ref, env) => !ref || !(claudeFile(ref, env) || codexFile(ref, env));
 
 // The answer `ref` names: { text, verdicts, key, seen, passed, other, type, model, strength, inherited, given },
 // { unfinished: true } while the seat still works, or null when nothing has that name. `used` holds the keys of the
