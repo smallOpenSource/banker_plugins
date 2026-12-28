@@ -20,7 +20,7 @@ test("prepare writes a whole instruction for every internal seat from a short.md
     const body = text(p, seat);
     assert.ok(body.startsWith(`${PREAMBLE.replace("<id>", "a1b2c3d4")}\n<review-data id="a1b2c3d4">\n사용자 요청: 할 일을 고쳐 줘.\n`), body.slice(0, 80));
     assert.ok(body.endsWith(`\n${LAST_ANSWER}\n`));
-    for (const has of [join(p.d, "raw.md"), join(p.d, "unsent.md"), join(w.repo, "README.md"), "게이트: 선언 없음(실행할 대상 없음)"]) assert.ok(body.includes(has), `${seat}: ${has}`);
+    for (const has of [join(p.d, "raw.md"), join(p.d, "unsent.md"), join(w.repo, "README.md"), seat.startsWith("backbone-si") ? "\n게이트: 선언 없음\n" : "\n게이트: 선언 없음(실행할 대상 없음)\n"]) assert.ok(body.includes(has), `${seat}: ${has}`);
     assert.doesNotMatch(body, /<id>|undefined|null|앞 반복\(/);
     assert.ok(!prompt.includes("\n") && prompt.replace(/\\/g, "/").endsWith(join(p.d, fileOf(seat)).replace(/\\/g, "/")), prompt);
   }
@@ -49,6 +49,21 @@ test("a caller's fixed sentence, author files and more seats go in by flag; a ga
   const sentence = w.prepare(["--author-file", "이 결정은 다시 쟁점으로 삼지 말 것"]);
   assert.deepEqual([sentence.code, sentence.json.stop], [3, "file"], "a sentence is no path");
   assert.equal(w.prepare(["--lens", "all"]).code, 2);
+});
+
+test("the no-gate reason is the author's word: every seat but the source-independent one gets it, in each round, and the report keeps it", (t) => {
+  const w = world(t);
+  const why = "외부 플래그 없음. 저자가 시험 명령으로 4/4 통과를 확인함";
+  const told = (p) => names(p.json.seats).map((s) => text(p, s).split("\n").filter((l) => l.startsWith("게이트:")));
+  const lines = [[`게이트: 선언 없음(${why})`], [`게이트: 선언 없음(${why})`], ["게이트: 선언 없음"]];
+  const first = w.prepare(["--no-gates", why]);
+  assert.deepEqual(told(first), lines);
+  assert.ok(!text(first, "backbone-si#3").includes("4/4") && !readFileSync(join(first.d, "raw.md"), "utf8").includes("4/4"), "nor by the files it is sent to");
+  const ids = first.json.seats.map((s, i) => w.claude(`agent${i}x`, s.prompt, [`${s.seat} 를 보았다\nVERDICT: APPROVE`]));
+  const v = w.run(["verdicts", "--iter", "1", ...names(first.json.seats).flatMap((s, i) => ["--answer", `${s}=${ids[i]}`])]).json;
+  assert.ok(w.run(["report", "--dir", v.dir, "--runtime", "claude", "--no-gates", why]).json.text.includes(`게이트: 선언 없음(${why})`));
+  assert.deepEqual(told(w.prepare(["--verdicts", v.dir, "--no-gates", why], { id: "b1b2c3d4" })), lines);
+  assert.deepEqual(told(w.prepare())[2], ["게이트: 선언 없음"], "with no reason given either");
 });
 
 test("a request that cannot be told from the author's text gives no seat file at all, with the way to write it", (t) => {
