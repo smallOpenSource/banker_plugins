@@ -781,7 +781,9 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
       Object.assign(d.decisions[3], { pick: 'A', options: ['A', 'B'].map((id) => ({ ...d.decisions[0].options[0], id })) }); // nothing to do, and no option says so
       d.decisions[4].askCandidate = true;
     });
+    change(dir, 'items.json', (v) => { v.excluded = []; });
     await ok(dir, 'build');
+    assert.deepEqual(read(dir, 'items.json').excluded, []); // build writes the items again and keeps the rest
     const typeOf = () => read(dir, 'items.json').items.map((x) => [x.id, x.display.final, x.display.promoted]);
     assert.deepEqual(typeOf(), [['S01-1', 'visual', false], ['S01-2', 'visual', false], ['S01-3', 'wording', false], ['S01-4', 'visual', false], ['S01-5', 'visual', true]]);
     assert.deepEqual(read(dir, 'decisions-2.json').decisions.map((d) => d.targets[0].defaultAction), ['implement', 'none', 'none', 'none', 'none']);

@@ -2376,6 +2376,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
+    // eight confirmed findings became no item and nobody said why; one opinion rested on a number of digits that the screen does not have
+    ['skills/persona-feedback-ui/references/items.md', /`observed` 는 하나도 말없이 빠뜨리지 않는다[^\n]*까닭을 `excluded` 에 번호와 함께 적는다\. 말한 사람이 적다는 것은 까닭이 아니다/],
+    ['skills/persona-feedback-ui/references/opinions.md', /판정표와 그 밑의 전제 규칙[^]*의견의 전제\(자릿수, 업무 규칙 등\)가 화면에 없으면 요소가 보여도 `confirmed` 로 적지 않는다/],
+    ['skills/persona-feedback-ui/references/scout.md', /값마다 골라 보고, 달라진 모습은 상태로 적는다[^]*결과가 없는 화면은 같은 모습이 아니다[^]*`상태로 남기지 않은 값` 이 나오면 상태를 더하거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
     // The answer named no page for a value left out of the digest, and said the wiki was untouched after wiki_lint wrote to log.md.
     // digest-check now writes the whole answer, from what it compared.

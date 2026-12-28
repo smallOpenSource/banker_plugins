@@ -291,7 +291,8 @@ const elements = doc({ source: obj({ set: oneOf('current', 'single', 'recommende
 // ---------- 7.4 items, decisions, previews ----------
 
 const display = nullable(oneOf('visual', 'wording'));
-const items = doc({ items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text),
+// observed, excluded: a run of an older version has neither
+const items = doc({ excluded: opt(arr(obj({ sources: arr(text, 1), why: text }))), items: arr(obj({ id: itemId, screen: screenId, state: text, title: text, opinions: arr(text), userObservations: arr(text), observed: opt(arr(matching(/^S\d{2,}:observed[1-9]\d*$/, 'S01:observed1 형식의 번호여야 함'))),
   selectors: arr(text, 1), problem: arr(text, 1), fix: arr(text, 1), decisionId: text, irreversible: bool, dependsOn: arr(itemId),
   display: obj({ declared: oneOf('visual', 'wording'), final: display, reason: str, promoted: bool }, (v, problem) => {
     if (v.declared === 'visual' && v.final === 'wording') problem('visual 을 wording 으로 낮출 수 없음');
@@ -601,6 +602,17 @@ export function loadRun(runDir) {
   return docs;
 }
 
+/** What an item may be made from: Map of number to { text, screen, finding }. A finding needs an item or a reason in `excluded`. */
+export function sourcesOf(plan, { opinions, userObservations }) {
+  return new Map([
+    ...opinions.map((o) => [o.id, { text: o.text, screen: o.screen, opinion: o, finding: o.stance === 'issue' && ['confirmed', 'screen-wide'].includes(o.verdict) }]),
+    ...userObservations.map((u) => [u.id, { text: u.text, screen: '', finding: true }]),
+    ...plan.screens.flatMap((s) => s.observed.map((t, i) => [`${s.id}:observed${i + 1}`, { text: t, screen: s.id, finding: true }])),
+  ]);
+}
+/** The numbers that an item was made from. */
+export const sourcesIn = (x) => [...x.opinions, ...x.userObservations, ...x.observed ?? []];
+
 const placesOf = (plan) => new Set(plan.screens.flatMap((s) => s.states.map((x) => `${s.id}:${x.key}`)));
 /** item id to { decision, action } of checkpoint 2. */
 const targetsOf = (decisions2) => new Map(decisions2.decisions.flatMap((d) => d.targets.map((t) => [t.item, { decision: d, action: t.defaultAction }])));
@@ -664,12 +676,18 @@ const RULES = [
     }
   }],
   ['items', ['items.json', 'opinions.json', 'screen-plan.json'], (v, o, plan, problem) => {
-    const places = placesOf(plan), ids = v.items.map((x) => x.id);
+    const places = placesOf(plan), ids = v.items.map((x) => x.id), known = sourcesOf(plan, o), used = new Set(v.items.flatMap(sourcesIn)), left = (v.excluded ?? []).flatMap((x) => x.sources);
+    uniqueBy(left, (id) => id, problem, 'excluded 의 번호');
+    for (const id of new Set(left)) {
+      if (!known.has(id)) problem(`excluded 가 가리킨 의견이나 관찰이 없음: ${id}`);
+      if (used.has(id)) problem(`항목에 넣었는데 excluded 에도 있음: ${id}`);
+    }
     for (const x of v.items) {
       if (!places.has(`${x.screen}:${x.state}`)) problem(`${x.id} 의 화면 상태가 없음: ${x.screen}:${x.state}`);
       for (const w of x.wording) if (w.at && !places.has(w.at)) problem(`${x.id} 의 문구가 있는 화면 상태가 없음: ${w.at}`);
       for (const id of x.opinions) if (!o.opinions.some((y) => y.id === id)) problem(`${x.id} 의 의견이 없음: ${id}`);
       for (const id of x.userObservations) if (!o.userObservations.some((y) => y.id === id)) problem(`${x.id} 의 관찰이 없음: ${id}`);
+      for (const id of x.observed ?? []) if (!known.has(id)) problem(`${x.id} 의 observed 가 없음: ${id}`);
       for (const id of x.dependsOn) if (!ids.includes(id)) problem(`${x.id} 의 의존 항목이 없음: ${id}`);
     }
   }],
