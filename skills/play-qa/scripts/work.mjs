@@ -268,6 +268,8 @@ function touchCells(touches, cells, device) {
 function otherCells(other, cells, device) {
   return list(other).flatMap((b) => [b.held, b.frame].map((i) => ({ ...cells[i], label: i + ' OTHER PLACE', part: null, crop: pad(b, 30, device), marks: [{ box: b }] })));
 }
+/** 살펴볼 장의 칸 크기. 세로 화면은 네 줄이 되면 긴 변이 2000 을 넘어, 한 줄에 여덟 칸을 놓음 */
+export const closeShape = (wide, count) => (wide ? { across: 4, w: 400, h: 250 } : count > 12 ? { across: 8, w: 236, h: 400 } : { across: 4, w: 260, h: 400 });
 /** 꼭 볼 그림 한 장(must)과, 필요할 때만 보는 이어 찍은 장 모두 */
 async function watchSheets(ctx, way, keys, seen, round) {
   const crop = pad((await ctx.bw.ask('firstLook', keys[0])).play, 4, way.device), [x, y, w, h] = list(way.at), part = way.at && pad({ x, y, w, h }, 6, way.device), wide = crop.w > crop.h;
@@ -281,7 +283,7 @@ async function watchSheets(ctx, way, keys, seen, round) {
   const near = !part ? [] : [...new Set(seen.score.changes.slice(0, 2).concat(seen.events.map((e) => e.frame)))].slice(0, 4).sort((a, b) => a - b);
   if (near.length) {
     const close = near.flatMap((f) => [f - 1, f, f + 1, f + 3].map((i) => Math.min(keys.length - 1, i))).map((i) => ({ ...cells[i], hot: near.indexOf(i) >= 0, marks: hot.has(i) && hot.get(i).x ? [{ cross: [hot.get(i).x, hot.get(i).y] }] : [] }));
-    return [{ ...await sheet(ctx, name + '-look', { title: 'close look', across: 4, w: wide ? 400 : 260, h: wide ? 250 : 400, strip: 70, cells: close.concat(others) }), must: true }, ...out];
+    return [{ ...await sheet(ctx, name + '-look', { title: 'close look', ...closeShape(wide, close.length + others.length), strip: 70, cells: close.concat(others) }), must: true }, ...out];
   }
   if (out.length === 1) return [{ ...out[0], must: true }];
   const step = (cells.length - 1) / (many - 1), some = [...new Set(Array.from({ length: many }, (x, i) => Math.round(i * step)))].map((i) => cells[i]);

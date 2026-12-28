@@ -5,6 +5,7 @@
 
 export const SIDE = 640;       // 조작 하나를 잴 때 그림의 긴 변
 export const WATCH_SIDE = 420; // 이어 찍은 그림을 잴 때의 긴 변
+export const OPEN_SIDE = 2000; // 볼 그림의 긴 변. 넘으면 그림을 여는 도구가 줄이고 크기 알림을 사용자의 글처럼 끼움
 
 export async function put(key, base64) {
   const blob = await (await fetch('data:image/png;base64,' + base64)).blob();
@@ -92,12 +93,17 @@ export function drawShot(g, cell, x, y, w, h) {
   g.restore();
   g.strokeStyle = cell.hot ? '#ff7a00' : '#9aa0aa'; g.lineWidth = cell.hot ? 5 : 1; g.strokeRect(ox, y, dw, dh);
 }
+/** 칸을 늘어놓은 그림의 크기. scale 은 긴 변이 OPEN_SIDE 를 넘을 때 줄이는 비율 */
+export function sheetSize({ across, w, h, strip = 0, cells }) {
+  const gap = 12, head = 46, text = 24, full = text + strip + h + gap;
+  const width = Math.max(560, across * (w + gap) + gap), height = head + Math.ceil(cells.length / across) * full + gap;
+  return { gap, head, text, full, width, height, scale: Math.min(1, OPEN_SIDE / Math.max(width, height)) };
+}
 /** 칸을 늘어놓은 그림 한 장. spec: { title, code, across, w, h, strip, cells: [{ label, key, crop, marks, hot, part }] } */
 export function drawSheet(spec) {
-  const gap = 12, head = 46, text = 24, strip = spec.strip || 0, full = text + strip + spec.h + gap;
-  const lines = Math.ceil(spec.cells.length / spec.across), width = Math.max(560, spec.across * (spec.w + gap) + gap);
-  const canvas = new OffscreenCanvas(width, head + lines * full + gap), g = canvas.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+  const strip = spec.strip || 0, { gap, head, text, full, width, height, scale } = sheetSize(spec);
+  const canvas = new OffscreenCanvas(Math.floor(width * scale), Math.floor(height * scale)), g = canvas.getContext('2d');
+  g.scale(scale, scale); g.fillStyle = '#fff'; g.fillRect(0, 0, width, height);
   g.textBaseline = 'middle'; g.fillStyle = '#111'; g.font = 'bold 20px sans-serif'; g.fillText(spec.title, gap, head / 2);
   g.textAlign = 'right'; g.fillStyle = '#c00000'; g.font = 'bold 28px monospace'; g.fillText('CODE ' + spec.code, width - gap, head / 2); g.textAlign = 'left';
   spec.cells.forEach((cell, i) => {
