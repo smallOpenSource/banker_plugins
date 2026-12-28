@@ -103,11 +103,18 @@ test("check-hangul.mjs: .puml 이 쓰는 글꼴을 모으고, 전체 글꼴을 �
 
 /** java 대신 도는 것: canDraw 의 글꼴은 글마다 다른 그림을, 나머지는 같은 네모를 낸다. */
 const FAKE = String.raw`
-import { fstatSync, readFileSync, writeFileSync } from "node:fs";
+import { fstatSync, readFileSync, statSync, writeFileSync } from "node:fs";
 if ([0, 1, 2].some((fd) => fstatSync(fd).isSocket() || fstatSync(fd).isFIFO())) process.exit(9); // Codex 의 Linux 샌드박스는 Node 가 만든 파이프를 막음
 const args = process.argv.slice(2), able = JSON.parse(process.env.FAKE_FONTS), chunk = (type, data) => { const n = Buffer.alloc(4); n.writeUInt32BE(data.length); return Buffer.concat([n, Buffer.from(type), data, Buffer.alloc(4)]); };
 if (process.env.FAKE_EXIT) { console.error("그림을 못 만듦"); process.exit(Number(process.env.FAKE_EXIT)); }
+const temp = args.find((a) => a.startsWith("-Djava.io.tmpdir="));
+if (!temp || args.indexOf(temp) > args.indexOf("-jar") || !statSync(temp.slice(17)).isDirectory()) process.exit(8);
 for (const file of args.slice(args.indexOf("-tpng") + 1)) {
+  if (process.env.FAKE_EMPTY) {
+    console.error("WARNING: java.io.tmpdir directory does not exist\njavax.imageio.IIOException: Can't create cache file!\n\tat java.desktop/javax.imageio.ImageIO");
+    writeFileSync(file.replace(".puml", ".png"), process.env.FAKE_EMPTY === "0" ? "" : Buffer.concat([Buffer.alloc(8), chunk("iTXt", Buffer.from("글")), chunk("IDAT", Buffer.alloc(0))]));
+    continue;
+  }
   const source = readFileSync(file, "utf8"), font = /FontName "(.*)"/.exec(source)?.[1] ?? "";
   writeFileSync(file.replace(".puml", ".png"), Buffer.concat([Buffer.alloc(8), chunk("iTXt", Buffer.from(source)), chunk("IDAT", Buffer.from(able.includes(font) ? /title (.*)/.exec(source)[1] : "네모"))]));
 }`;
@@ -137,6 +144,19 @@ test("check-hangul.mjs: 네모면 1과 쓸 수 있는 글꼴을, 그리면 0을,
   assert.match(said.join(), /^확인하지 못함: .*ENOENT/);
   assert.equal(main([fake, join(dir, "없음.puml")], { say() {} }), 2);
   assert.equal(main([], { say() {} }), 2);
+});
+
+test("check-hangul.mjs: 종료 0 이어도 PNG 가 비었거나 그림 부분이 없으면 네모가 아니라 2 와 그 까닭을 낸다", (t) => {
+  const fake = join(dir, "fake-empty.mjs"), file = join(dir, "빈.puml");
+  writeFileSync(fake, FAKE);
+  writeFileSync(file, 'rectangle "주문"');
+  t.after(() => { delete process.env.FAKE_FONTS; delete process.env.FAKE_EMPTY; });
+  for (const empty of ["0", "no-idat"]) {
+    Object.assign(process.env, { FAKE_FONTS: "[]", FAKE_EMPTY: empty });
+    const out = [];
+    assert.equal(main([fake, file], { java: [process.execPath, fake], say: (s) => out.push(s) }), 2, empty);
+    assert.deepEqual(out, ["확인하지 못함: PlantUML 이 종료 0 인데 그림이 빈 PNG 를 냄. javax.imageio.IIOException: Can't create cache file!"]);
+  }
 });
 
 /** 이 PC 의 한글 글꼴을 모두 가린 fontconfig 설정. */
@@ -183,6 +203,22 @@ function skillCommand(flag, puml, input) {
   const args = command.split(" ").slice(1).map((a) => (/^<jar>$|\.jar$/.test(a) ? JAR : a === "<puml>" ? puml : a));
   return spawnSync("java", ["-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", ...args], { cwd: dir, encoding: "utf8", input, windowsHide: true });
 }
+
+test("Java 의 임시 폴더를 쓸 수 없어도 check-hangul.mjs 는 판정하고, SKILL.md 의 다시 그리는 명령은 그림을 낸다", (t) => {
+  if (!existsSync(JAR) || spawnSync("java", ["-version"], { windowsHide: true }).status !== 0) return void t.skip("plantuml.jar 나 java 가 없음");
+  const folder = join(dir, "임시 폴더 없음"), puml = join(folder, "a.puml"), png = join(folder, "a.png");
+  mkdirSync(folder);
+  writeFileSync(puml, "@startuml\nA -> B\n@enduml\n");
+  const env = { ...process.env, JAVA_TOOL_OPTIONS: `-Djava.io.tmpdir=${join(dir, "없는-폴더")} -Djava.awt.headless=true` };
+  const check = spawnSync(process.execPath, [join(HERE, "check-hangul.mjs"), JAR, puml], { encoding: "utf8", env, windowsHide: true });
+  assert.ok([0, 1].includes(check.status), check.stdout + check.stderr);
+  const again = readFileSync(join(HERE, "SKILL.md"), "utf8").match(/`java "(-Djava\.io\.tmpdir=)<puml 의 폴더>" (-jar [^`]+)`/);
+  const draw = (first) => spawnSync("java", [...first, ...again[2].split(" ").map((a) => ({ "<jar>": JAR, "<puml>": puml })[a] ?? a)], { encoding: "utf8", env, windowsHide: true });
+  const failed = draw([]);
+  assert.deepEqual([failed.status, /Can't create cache file!/.test(failed.stderr), readFileSync(png).length], [0, true, 0], "SKILL.md 가 알아보라고 한 모습");
+  assert.equal(draw([again[1] + folder]).status, 0);
+  assert.ok(readFileSync(png).length > 500);
+});
 
 /** RGBA 화소. 색이 적으면 PlantUML 은 색표 PNG(색 종류 3)를 낸다(Rocky 8 의 Droid 글꼴에서 실측): 색 번호를 회색으로 읽은 뒤 색표로 바꾼다. */
 function pixels(png) {

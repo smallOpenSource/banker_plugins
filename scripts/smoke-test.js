@@ -1557,7 +1557,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const NET_CHECK = /\bin15 sh -c 'cd ~ && exec npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier'|\(cd ~ && npm ping --fetch-retries=0 --fetch-timeout=10000\)|curl(?:\.exe)?(?: --ssl-no-revoke)? (?:-K - )?-sSI -o (?:\/dev\/null|NUL) --connect-timeout 5 --max-time 10\b/;
   const DOWNLOADS = /\b(?:curl|wget|git(?: -c \S+)* clone|npx|npm (?:i|install)\b|pip3? install|pipx install|uv tool install|uvx|dnf (?:-y )?install|apt(?:-get)? (?:-y )?install|brew install|winget install|Invoke-RestMethod|Invoke-WebRequest|nvm install|playwright install|claude plugin (?:marketplace add|install)|omc update)\b/;
   // Code blocks only (a sentence that quotes a command runs nothing), trailing comments cut.
-  const codeBlocks = (text) => [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+  // docs-setup runs its checks from scripts/net-check.sh (Claude Code refuses their nested $(...) on the bash 3.2 of
+  // macOS), so the rules below read the script where the document calls it.
+  const NET_SH = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'scripts', 'net-check.sh'), 'utf8');
+  const codeBlocks = (text) => [...text.replace(/^bash "<S>\/scripts\/net-check\.sh"$/m, () => NET_SH).matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
     .map((m) => ({ at: m.index, lines: m[1].split('\n').map((l) => l.replace(/\s#\s.*$/, '')).filter((l) => !/^\s*#/.test(l)) }));
   const joinedLines = (text) => codeBlocks(text).flatMap((b) => b.lines.join('\n').replace(/\\\n\s*/g, ' ').split('\n'));
   const firstBlockAt = (text, pick) => (codeBlocks(text).find((b) => b.lines.some(pick)) || { at: Infinity }).at;
@@ -1794,8 +1797,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       || lines.some((l) => /\bcurl\b[^|]*"\$I\b/.test(l))
       || lines.some((l) => /\bpython3? -m pip config\b/.test(l) && !/\(cd ~ && \{/.test(l));
   });
-  ok(pyDocs.length === 7 && pyBad.length === 0 && pyDocs.every((f) => /Rocky 8 의 기본 pip\(9\.0\.3, `pip3`\)은 `config` 명령이 없고 `pip` 이름은 없다/.test(fs.readFileSync(path.join(root, f), 'utf8'))),
-     `airgap-4g: the pip index check reads pip's settings (says so when it cannot), cuts the user info and gives curl the URL on its standard input, not in its arguments (docs ${pyDocs.length}, wrong: ${JSON.stringify(pyBad)})`);
+  const docsNet = codeBlocks(docsSetup).map((b) => b.lines.join('\n')).find((b) => /\bconfig list\b/.test(b)) || '';
+  const docsNetOk = /^for P in pip pip3 "python3\.13 -m pip" "python3\.12 -m pip" "python3\.11 -m pip" "python3 -m pip"; do\n {2}L=\$\(cd ~ && \$P config list 2>\/dev\/null\) && [^]*"pip 설정을 읽지 못함[^]*^I=\$\{PIP_INDEX_URL:-\}\n[^\n]*\$\(pick install\)\n[^\n]*\$\(pick global\)\n[^\n]*https:\/\/pypi\.org\/simple\nI=\$\(printf %s "\$I" \| sed -E 's#\^\(\[A-Za-z\]\[A-Za-z0-9\+\.-\]\*:\/\/\)\[\^\/\]\*@#\\1#; s#\/\$##'\)[^]*^printf 'url = "%s"\\n' "\$I\/pip\/" \| curl --ssl-no-revoke -K - -sSI -o \/dev\/null --connect-timeout 5 --max-time 10$/m.test(docsNet)
+    && !/\bcurl -[^|\n]*\$/.test(docsNet) && /^bash "<S>\/scripts\/net-check\.sh"$/m.test(docsSetup) && !/config list (?:\|\||2>)/.test(docsSetup);
+  ok(pyDocs.length === 6 && docsNetOk && pyBad.length === 0 && [...pyDocs, path.join('skills', 'docs-setup', 'SKILL.md')].every((f) => /Rocky 8 의 기본 pip\(9\.0\.3, `pip3`\)은 `config` 명령이 없고 `pip` 이름은 없다/.test(fs.readFileSync(path.join(root, f), 'utf8'))),
+     `airgap-4g: the pip index check reads pip's settings (says so when it cannot), cuts the user info and gives curl the URL on its standard input, not in its arguments (docs ${pyDocs.length}, docs-setup script ${docsNetOk}, wrong: ${JSON.stringify(pyBad)})`);
   // LibreOffice run with a profile under a guessable /tmp name can start from a profile another user made first
   // (macro settings included): the profile goes into a private folder.
   const vpSetup = fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8');
@@ -2074,7 +2080,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 1\. [^]*^`node [^\n]*shot\.mjs' [^\n]*--viewport [^]*^- Windows 에서는 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^### 2\. [^]*^스샷 명령: <1단계의 명령/m],
     // one run sent its own summary for the report, another stopped at 88 and wrote one by hand without running it
     ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
-    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- 브라우저를 쓸 수 없으면 확인하지 못했다고 적는다/m],
+    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
@@ -2277,6 +2283,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
     ['skills/docs-setup/SKILL.md', /^- \*\*Windows\*\* 는 [^\n]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
+    // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
+    ['skills/docs-setup/SKILL.md', /^chmod \+x ~\/bin\/plantuml\nbash "<S>\/scripts\/path-line\.sh"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
