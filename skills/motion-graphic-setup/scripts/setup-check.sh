@@ -75,12 +75,20 @@ check_hyperframes() {
   RUN=""
 }
 
-# doctor 는 빠진 것이 있어도 종료 0 이라, ✗ 줄이 하나도 없을 때만 되는 것에 적음. 새 판 안내와 선택 항목의 ✗ 는 세지 않음
+# note_docker <✗ 줄들>: 로컬 렌더에는 Docker 가 필요 없어, ✗ 여도 알아 둘 것에 한 줄로 적음
+note_docker() {
+  local state
+  case "$(printf '%s\n' "$1" | grep '^Docker ')" in "") return ;; "Docker running "*) state="깔려 있으나 꺼져 있음" ;; *) state="없음" ;; esac
+  say note "Docker: $state(진단이 ✗ 로 표시함). \`hyperframes render --docker\` 를 쓸 때만 필요함"
+}
+
+# doctor 는 빠진 것이 있어도 종료 0 이라, 필요한 것의 ✗ 가 없을 때만 되는 것에 적음. 새 판 안내, 선택 항목, Docker 의 ✗ 는 세지 않음
 check_doctor() {
-  local bad names line
+  local bad names line marks
   if [ -z "$RUN" ]; then say no "hyperframes 진단(doctor)과 스킬셋: hyperframes 가 없어 확인하지 못함. 위의 명령 뒤에 칠 명령: \`hyperframes skills update && hyperframes doctor\`"; return; fi
   ask 120 "$TOOL" "$RUN doctor"
-  bad=$(printf '%s\n' "$OUT" | grep '✗' | sed -E 's/^[[:space:]]*✗[[:space:]]*//' | grep -vE '^Version |[Oo]ptional')
+  marks=$(printf '%s\n' "$OUT" | grep '✗' | sed -E 's/^[[:space:]]*✗[[:space:]]*//' | grep -vE '^Version |[Oo]ptional')
+  bad=$(printf '%s\n' "$marks" | grep -v '^Docker ')
   # 이름은 16칸에 맞춰 나오고, 더 긴 이름 뒤에는 공백이 하나뿐임
   names=$(printf '%s\n' "$bad" | sed -E 's/[[:space:]]{2,}.*//; s/^(.{16}[^ ]?) .*/\1/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
   if [ "$CODE" != 0 ]; then fails "hyperframes 진단" "$RUN doctor" "\`$RUN doctor\`"
@@ -91,6 +99,7 @@ check_doctor() {
     case "$line" in Chrome*) line="$line. 칠 명령: \`$RUN browser ensure\`" ;; *) line="$line. 자세히 볼 명령: \`$RUN doctor\`" ;; esac
     say no "진단이 ✗ 로 표시한 것: $line"
   done < "$NS_DIR/bad"
+  note_docker "$marks"
   line=$(printf '%s\n' "$OUT" | grep '✓ Chrome' | sed -E 's/^.*Chrome[[:space:]]+//')
   [ -z "$line" ] || say note "hyperframes 가 찾은 브라우저: $line (띄워 보지는 않음)"
 }

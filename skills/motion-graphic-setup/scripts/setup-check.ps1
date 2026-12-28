@@ -60,17 +60,27 @@ function Test-Hyperframes {
   $script:Runner = ''
 }
 
-# doctor 는 빠진 것이 있어도 종료 0 이라, ✗ 줄이 하나도 없을 때만 되는 것에 적음. 새 판 안내와 선택 항목의 ✗ 는 세지 않음
+# 로컬 렌더에는 Docker 가 필요 없어, ✗ 여도 알아 둘 것에 한 줄로 적음
+function Add-DockerNote([string[]]$Marks) {
+  $docker = @($Marks | Where-Object { $_ -match '^Docker ' })
+  if (-not $docker.Count) { return }
+  $state = if ($docker[0] -match '^Docker running ') { '깔려 있으나 꺼져 있음' } else { '없음' }
+  Say note "Docker: ${state}(진단이 ✗ 로 표시함). ``hyperframes render --docker`` 를 쓸 때만 필요함"
+}
+
+# doctor 는 빠진 것이 있어도 종료 0 이라, 필요한 것의 ✗ 가 없을 때만 되는 것에 적음. 새 판 안내, 선택 항목, Docker 의 ✗ 는 세지 않음
 function Test-Doctor {
   $run = $script:Runner
   Test-Tool 120 $script:RunnerTool "$run doctor"
-  $bad = @($script:Out -split "`n" | Where-Object { $_ -match '^\s*\u2717' } | ForEach-Object { ($_ -replace '^\s*\u2717\s*', '').Trim() } | Where-Object { $_ -notmatch '^Version |optional' })
+  $marks = @($script:Out -split "`n" | Where-Object { $_ -match '^\s*\u2717' } | ForEach-Object { ($_ -replace '^\s*\u2717\s*', '').Trim() } | Where-Object { $_ -notmatch '^Version |optional' })
+  $bad = @($marks | Where-Object { $_ -notmatch '^Docker ' })
   # 이름은 16칸에 맞춰 나오고, 더 긴 이름 뒤에는 공백이 하나뿐임
   $names = @($bad | ForEach-Object { $_ -replace '\s{2,}.*', '' -replace '^(.{16}[^ ]?) .*', '$1' }) -join ', '
   if ($script:Code -ne 0) { Add-Fails 'hyperframes 진단' "$run doctor" "``$run doctor``" }
   elseif ($bad.Count) { Say no "hyperframes 진단: ``$run doctor`` 종료 0 이지만 ✗ 표시가 있음: $names. 고친 뒤 다시 칠 명령: ``$run doctor``" }
   else { Add-Works 'hyperframes 진단' "$run doctor" }
   foreach ($line in $bad) { if ($line -notmatch '^Chrome ') { Say no "진단이 ✗ 로 표시한 것: $($line -replace '\s+', ' '). 자세히 볼 명령: ``$run doctor``" } }
+  Add-DockerNote $marks
   $chrome = ''
   foreach ($line in $script:Out -split "`n") {
     $text = ($line -replace '^\s*\S\s*', '' -replace '\s+', ' ').Trim()

@@ -67,6 +67,21 @@ for (const shell of RUNNERS) {
     has(out.ok, /스킬셋/);
   });
 
+  test(`${shell}: Docker 의 \u2717 는 안 되는 것이 아니라 알아 둘 것에 한 줄로 적음`, () => {
+    const off = "  \u2717 Docker running   Not running\n", none = `  \u2717 Docker           Not found\n                     https://docs.docker.com/get-docker/\n${off}`;
+    const run = (more) => kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "hyperframes doctor": { out: DOCTOR + more } })] });
+    const line = (state) => [`Docker: ${state}(진단이 \u2717 로 표시함). \`hyperframes render --docker\` 를 쓸 때만 필요함`], noted = (out) => out.note.filter((l) => l.includes("Docker"));
+    const only = run(none);
+    has(only.ok, /^hyperframes 진단 \(`hyperframes doctor`, 종료 0\)$/);
+    assert.deepEqual([only.no, noted(only)], [[], line("없음")]);
+    assert.deepEqual(noted(run(`  \u2713 Docker           Docker version 27.1.1\n${off}`)), line("깔려 있으나 꺼져 있음"));
+    const both = run(`  \u2717 FFmpeg           FFmpeg is required to encode video.\n${none}`);
+    hasNot(both.ok, /진단/);
+    has(both.no, /종료 0 이지만 \u2717 표시가 있음: FFmpeg\. 고친 뒤/);
+    hasNot(both.no, /Docker/);
+    assert.deepEqual(noted(both), line("없음"));
+  });
+
   test(`${shell}: 진단이 종료 1 이면 \u2717 가 있어도 종료 1 로 적음`, () => {
     const out = kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "hyperframes doctor": { out: `${DOCTOR}  \u2717 FFmpeg           FFmpeg is required to encode video.\n`, code: 1 } })] });
     hasNot(out.ok, /진단/);
