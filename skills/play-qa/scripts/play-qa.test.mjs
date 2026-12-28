@@ -220,7 +220,7 @@ test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
 // 2026-12-28 세션: 두 번 하고 다른 방법 세 가지를 해 본 줄의 뒤 그림에 "타이틀 그대로(3번 모두)" 라고 적음
 test("앞뒤 그림의 칸에 적은 횟수가 해 본 횟수와 다르면 돌려보내고, 줄이나 장의 번호는 횟수로 보지 않음", () => {
   const no = (after, more) => verdictProblem({ ...pressed({ after, verdict: "결함" }, false), ...more });
-  for (const after of ["타이틀 그대로(3번 모두)", "3회 다 그대로", "그대로. 5번 다."]) assert.match(no(after), /횟수와 다름. 횟수를 지우고/, after);
+  for (const after of ["타이틀 그대로(3번 모두)", "3회 다 그대로", "그대로. 5번 다."]) assert.match(no(after), /횟수나 시간과 다름. 그 말을 지우고/, after);
   for (const after of ["타이틀 그대로(2번 모두)", "3번 줄과 같음", "3번 다시 봐도 그대로", "점수 3", "12번 장 모두 그대로"]) assert.equal(no(after), "", after);
   assert.equal(no("3번 모두 멈춤", { hung: 3, froze: true }), "", "멈춘 판의 수");
 });
@@ -351,8 +351,8 @@ test("report 의 출력은 보낼 글 뒤, 맨 마지막 줄에 할 일을 적�
   const out = sendLines(text, "dir/report.md"), all = out.join("\n"), from = out.indexOf("[보낼 글]"), to = out.indexOf("[보낼 글 끝]");
   assert.deepEqual(out.slice(from + 1, to), text, "두 표지 사이는 보고 글 그대로");
   assert.equal(to, out.length - 2, "보낼 글 뒤에는 할 일 한 줄만");
-  assert.match(out.at(-1), /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로[^\n]*잰 것[^\n]*첫 줄은 "## play-qa 결과" 로 시작[^\n]*아무 글도 쓰지 않음$/);
-  assert.ok(text[0].startsWith("## play-qa 결과"));
+  assert.match(out.at(-1), /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로[^\n]*잰 것[^\n]*첫 줄은 "## play-qa 결과" 로 시작[^\n]*마지막 줄은 "- 그림:[^\n]*원인 추정[^\n]*아무 글도 쓰지 않음$/);
+  assert.ok(text[0].startsWith("## play-qa 결과") && text.at(-1).startsWith("- 그림: "));
   assert.doesNotMatch(out.slice(0, from + 1).join("\n"), /답으로 보냄/);
   assert.equal(all.split("report.md").length, 2);
   assert.match(sendLines(["## play-qa 결과: 실제 결함 10건"], "f").at(-1), /고칠 요청이면 SKILL\.md 의 수정 루프를 먼저 함/);
@@ -367,15 +367,36 @@ test("놀아 봐도 받지 못한 줄은 몇 판을 놀았는지와 함께 확�
     const o = outcome(row, p, state), problem = verdictProblem(o);
     return { problem, text: problem ? "" : reportText([o], p, state, "dir").join("\n") };
   };
-  const missed = seen([], { verdict: "확인하지 못함", because: "세 판 내내 하나도 받지 못함" });
+  const missed = seen([], { verdict: "확인하지 못함", because: "떨어지는 별을 하나도 받지 못함" });
   assert.equal(missed.problem, "");
-  assert.match(missed.text, /실제 결함: 0건[^]*1번 줄 확인하지 못함: 세 판 내내[^\n]*잰 것: 3판, 모두 60초를 놀아 봄\. [^\n]*장 0개[^\n]*놀아 보기\(/);
+  assert.match(missed.text, /실제 결함: 0건[^]*1번 줄 확인하지 못함: 떨어지는 별을[^\n]*잰 것: 3판, 모두 60초를 놀아 봄\. [^\n]*장 0개[^\n]*놀아 보기\(/);
   assert.match(seen([], { verdict: "결함", frame: 5 }).problem, /찾지 못했으면 결함이 아니라 확인하지 못함/);
   const touch = [{ frame: 40, x: 300, y: 600, to: [300, 640], touch: true, lit: true, how: "닿는 자리에서 사라짐" }];
   assert.match(seen(touch, { verdict: "확인하지 못함", because: "정밀 조작이라 재기 어려움" }).problem, /결함을 가리킴[^]*40번 장/);
   const bug = seen(touch, { verdict: "결함", frame: 40 });
   assert.equal(bug.problem, "");
   assert.match(bug.text, /실제 결함: 1건[^]*놀아 보기\([^\n]*40번 장/);
+});
+
+// 2026-12-28 세션: 12초씩 3판을 놀고 because 에 "3판 36초씩" 이라고 적은 것이 근거로 나감. 앞 세션들에도 "3판 각 60초"(실제 20초)가 있음
+test("놀아 본 판의 수와 시간은 스크립트가 적음: because 에 있으면 돌려보내고, before 와 after 에는 잰 값과 다를 때만 돌려보냄", () => {
+  const events = [{ frame: 7, x: 5, y: 5, how: "제자리에서 색이나 꼴이 바뀜" }], row = { verdict: "결함", frame: 7 };
+  const no = (more, runs = 3, secs = 12) => { const o = watched({ ...row, ...more }, { events }); o.main.way.secs = secs; o.main.runs = Array(runs).fill(o.main.runs[0]); return verdictProblem(o); };
+  for (const because of ["3판 36초씩 놀아 본 장 중 별이 닿음", "3판 각 60초 놀아 봤는데 점수가 0 그대로", "별이 닿아 사라짐. 3판 모두 같음", "세 판 내내 점수가 0", "20초 한 판에서 별이 닿음", "휴대폰 3판/60초에서 별이 닿음", "3판을 놀았지만 점수가 0", "60초 동안 놀아 봤는데 점수가 0"]) {
+    assert.match(no({ because }), /because 에 적은 "[^"]+" 은 놀아 본 판의 수나 시간/, because);
+    assert.match(no({ because: "별이 닿아 사라짐", verdict: "확인하지 못함", again: because, more: [{ play: true }] }), /again 에 적은/, because);
+    assert.equal(no({ because, verdict: "됨" }, 3).includes("놀아 본 판"), false, "보고에 나가지 않는 글");
+  }
+  for (const because of ["7번 장에서 별이 닿았는데 점수 0", "별이 닿는 장(7, 13, 32)에서 점수는 0 그대로", "같은 판에서 오른쪽 키(5번 줄)는 움직임", "무입력 판에서도 막대 위치가 판마다 달라짐", "2번째 판에서 점수 1", "왼쪽 키 0.8초와 2.0초 두 번 모두 움직이지 않음", "장 사이가 0.2초라 닿는 순간이 없음", "1판을 깨고 2판으로 넘어갔는데 점수 0", "두 발판 사이로 떨어짐", "3초 동안 초록으로 바뀜"]) assert.equal(no({ because }), "", because);
+  for (const after of ["점수 0 그대로(3판 모두)", "점수 0 (3판 36초 내내 그대로)", "점수 0 (12초씩 3판)", "점수 0, 2번째 판도 0", "점수 0. 1판을 깨고 나온 화면"]) assert.equal(no({ after }), "", after);
+  for (const after of ["점수 0 (5판 모두)", "점수 0 (3판 36초씩)", "점수 0 (3판 각 60초)", "점수 0 (3판 60초)", "점수 0 (36초씩 3판)", "두 판 다 점수 0"]) assert.match(no({ after }), /횟수나 시간과 다름/, after);
+  assert.equal(no({ before: "0 (20초 한 판)" }, 3, 20), "", "판마다의 시간");
+});
+test("닿은 장마다 적는 saw 에도 놀아 본 판의 수와 시간을 적지 못하게 함", () => {
+  const met = { events: [{ frame: 36, x: 238, y: 837, to: [238, 877], touch: true, lit: true, how: "닿는 자리에서 사라짐" }] };
+  const no = (saw) => verdictProblem(watched({ verdict: "확인하지 못함", because: "닿는 장면이 찍히지 않음", more: [{ play: true }], saw: { 36: saw } }, met));
+  assert.match(no("3판 각 60초 동안 별이 옆으로 지나감"), /saw 에 적은 "3판 각 60초"/);
+  assert.equal(no("별이 받침 옆으로 지나감"), "");
 });
 
 test("이기고 지는 줄은 숫자를 재지 않고, 그림에서 본 끝을 적어야 판정을 받음", () => {
@@ -588,6 +609,72 @@ test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기�
   assert.match(text(tap(1, "phone", 1, [100, 900]), tap(2, "pc", 1, [100, 700])), /실제 결함: 1건/);
 });
 
+/** 지난 세션의 조작표를 그대로 넣고, 그때 잰 값(판 수, 시간, 장 수, 닿은 장)을 만들어 붙임. 결함인 줄은 그대로인 그림, 됨 인 줄은 바뀐 그림 */
+function replay(rows, films) {
+  const box = { x: 0, y: 0, w: 700, h: 700 }, p = plan(["탭하거나 Space 로 시작", "왼쪽, 오른쪽 키나 끌기로 움직임", "별을 받으면 1점"], rows), acts = [{ key: "Space" }];
+  const state = { target: "x", devices: { pc: { play: box, drawn: 100 }, phone: { play: box, drawn: 100 } }, enter: { pc: { ok: true, acts, play: box }, phone: { ok: true, acts, play: box } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
+  for (const row of rows) {
+    const sheets = [{ file: `${row.n}.jpg`, code: String(100 + row.n), must: true }], on = row.verdict === "결함" ? quiet : lit;
+    row.code = sheets[0].code;
+    waysOf(row, p, state).forEach((w, i) => {
+      const [frames, touched] = films[row.n] || [], events = (touched || []).map((frame) => ({ frame, x: 300, y: 600, to: [300, 640], touch: true, how: "닿는 자리에서 사라짐" }));
+      state.controls[controlId(w)] = [shot(quiet), shot(quiet)];
+      state.runs[w.id] = row.kind === "score" ? [0, 1, 2].map(() => ({ ok: true, events, frames, every: 165, score: { changes: [] }, sheets })) : [shot(on), shot(on)];
+      state.probes[w.id] = { ok: true, tried: [1, 2, 3].map((k) => ({ name: `다른 자리 ${k}`, changed: false })) };
+      if (row.kind !== "score") state.sheets[w.id] = { ok: true, sheets: i ? [] : sheets };
+    });
+  }
+  const outs = rows.map((r) => freshen(outcome(r, p, state), state));
+  return { problems: outs.map((o) => [o.row.n, verdictProblem(o)]).filter(([, text]) => text), text: () => reportText(outs, p, state, "dir").join("\n") };
+}
+const line = (n, device, kind, act, expect, before, after, verdict, because, more) => ({ n, device, kind, ...(kind === "score" ? { at: [190, 330, 80, 36], frame: 7 } : {}), do: act, expect, before, after, verdict, because, ...more });
+test("2026-12-28 Windows 세션의 조작표는 그대로 통과하고 결함 3건", () => {
+  const title = "별 받기 타이틀 화면", bar = "막대가 화면 아래 가운데 자리", play = { play: true };
+  const got = replay([
+    line(1, "phone", "start", { tap: [360, 640], ms: 250 }, "타이틀이 사라지고 게임 화면이 나옴", title, "같은 타이틀 화면(변화 없음)", "결함", "중앙 탭 등 방법 4가지 모두 타이틀에서 못 넘어감. 휴대폰에는 Space 키가 없어 이 화면에서 시작할 방법이 없음. 게임 화면은 Space 로만 들어감", { guide: 1 }),
+    line(2, "pc", "start", { key: "Space", ms: 250 }, "타이틀이 사라지고 게임 화면이 나옴", title, "게임 화면, 점수 0", "됨", undefined, { guide: 1 }),
+    line(3, "phone", "move", { drag: [[360, 900], [150, 900]] }, "끌기 방향으로 캐릭터가 움직임", bar, "끌기 방향으로 막대가 약 144 화소 옮겨 감(왼쪽, 오른쪽 모두)", "됨", undefined, { guide: 2, more: [{ drag: [[360, 900], [580, 900]] }] }),
+    line(4, "pc", "move", { key: "ArrowLeft", ms: 800 }, "왼쪽 키로 캐릭터가 왼쪽으로 움직임", bar, "그대로(두 번 다 변화 없음)", "결함", "왼쪽 키 두 번 모두 막대가 움직이지 않음. 같은 화면에서 오른쪽 키(5번 줄)는 움직임", { guide: 2 }),
+    line(5, "pc", "move", { key: "ArrowRight", ms: 800 }, "오른쪽 키로 캐릭터가 오른쪽으로 움직임", bar, "오른쪽 가장자리 쪽으로 옮겨 감", "됨", undefined, { guide: 2 }),
+    line(6, "pc", "start", { tap: [640, 400], ms: 250 }, "마우스 클릭으로 게임이 시작됨", title, "같은 타이틀 화면(변화 없음)", "결함", "마우스 클릭 4번 모두 타이틀에서 못 넘어감. 같은 PC 에서 Space 키로는 시작됨(2번 줄)", { guide: 1 }),
+    line(7, "pc", "move", { drag: [[640, 660], [450, 660]] }, "끌기로 막대가 움직임", "막대가 화면 아래 가운데(x 약 640)", "왼쪽으로 약 144 화소 옮겨 감", "됨", undefined, { guide: 2 }),
+    line(8, "pc", "score", play, "별을 받으면 1점", "점수 0", "점수 0 그대로(3판 모두)", "결함", "별이 막대에 닿는 장(7, 13, 32)에서 막대가 초록으로 바뀌고 별이 사라졌는데 점수는 0 그대로", { guide: 3, secs: 20, saw: { 13: "막대 초록, 별 없음(확대 그림 확인)", 32: "막대 초록, 별 없음(닿은 자리와 같은 모습)" } }),
+    line(9, "phone", "score", play, "별을 받으면 1점", "점수 0", "점수 0 그대로(3판 모두)", "결함", "별이 막대에 닿는 장(7, 13, 30)에서 막대가 초록으로 바뀌고 별이 사라졌는데 점수는 0 그대로. 휴대폰 게임 화면은 Space 로 들어간 상태에서 잰 것", { guide: 3, secs: 20 }),
+  ], { 8: [123, [7, 13, 32, 67, 73]], 9: [144, [7, 13, 30, 36, 42]] });
+  assert.deepEqual(got.problems, []);
+  assert.match(got.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭: 해도 시작되지 않음/);
+});
+test("2026-12-28 Rocky 8 세션의 조작표: 3판 36초씩 이라고 적은 두 줄을 돌려보내고, 고치면 휴대폰 탭과 PC 클릭을 한 결함으로 셈", () => {
+  const start = "타이틀이 사라지고 게임 화면이 나옴", won = "별을 받으면 점수가 1 오름", said = "3판 36초씩 놀아 본 장 중 별이 받침대에 닿아 사라지고 받침대가 초록으로 번쩍이는 장(10번)이 있는데 점수는 내내 0. 안내는 별을 받으면 1점";
+  const rows = (because) => [
+    line(1, "phone", "start", { tap: [360, 640] }, start, "타이틀(별 받기, 탭하거나 Space 로 시작)", "타이틀 그대로", "결함", "탭 3곳(360,640 / 360,560 / 360,700) 모두 타이틀이 그대로. Space 로만 게임에 들어감", { more: [{ tap: [360, 560] }, { tap: [360, 700] }] }),
+    line(2, "pc", "start", { key: "Space" }, start, "타이틀", "게임 화면, 점수 0, 별과 받침대 보임", "됨"),
+    line(3, "phone", "move", { drag: [[360, 900], [150, 900]] }, "끌기로 받침대가 움직임", "받침대 x≈360", "끌기 왼쪽 x≈176, 끌기 오른쪽 x≈416", "됨", undefined, { guide: 2, more: [{ drag: [[360, 900], [560, 900]] }] }),
+    line(4, "pc", "move", { key: "ArrowLeft", ms: 800 }, "왼쪽 키로 받침대가 왼쪽으로 움직임", "받침대 x≈640(가운데)", "받침대 x≈640(가운데) 그대로", "결함", "왼쪽 키 0.8초와 2.0초 두 번 모두 받침대가 움직이지 않음. 같은 판에서 오른쪽 키(row 5)는 움직임", { guide: 2, more: [{ key: "ArrowLeft", ms: 2000 }] }),
+    line(5, "pc", "move", { key: "ArrowRight", ms: 800 }, "오른쪽 키로 받침대가 오른쪽으로 움직임", "받침대 x≈640(가운데)", "받침대 오른쪽으로 118px 이동", "됨", undefined, { guide: 2 }),
+    line(6, "phone", "score", { play: true }, won, "점수 0", "점수 0", "결함", because, { guide: 3, secs: 12, frame: 10 }),
+    line(7, "pc", "score", { play: true }, won, "점수 0", "점수 0", "결함", because, { guide: 3, secs: 12, frame: 10 }),
+    line(8, "pc", "start", { tap: [640, 400] }, "게임이 시작됨", "타이틀", "타이틀 그대로", "결함", "클릭(640,400) 3곳 모두 타이틀이 그대로. Space 로만 게임에 들어감", { guide: 1 }),
+    line(9, "pc", "move", { drag: [[640, 660], [300, 660]] }, "끌기로 받침대가 움직임", "받침대 x≈640", "받침대 x≈448", "됨", undefined, { guide: 2 }),
+  ], films = { 6: [90, [4, 10, 27]], 7: [73, [4, 10, 33, 46]] }, bad = replay(rows(said), films);
+  assert.deepEqual(bad.problems.map(([n]) => n), [6, 7]);
+  for (const [, text] of bad.problems) assert.match(text, /because 에 적은 "3판 36초씩"/);
+  const good = replay(rows(said.replace("3판 36초씩 놀아 본 장 중 ", "")), films);
+  assert.deepEqual(good.problems, []);
+  assert.match(good.text(), /실제 결함: 3건[^]*휴대폰, PC: 탭, 클릭: 해도 시작되지 않음\*\* \(줄 1, 8\)/);
+});
+
+test("안내 번호(guide)를 적지 않은 줄은 같은 조작의 줄과 묶음. 다른 기대나 다른 단추는 묶지 않음", () => {
+  const { state } = made(base, [[shot(quiet)]]), bug = (n, device, more) => made({ ...base, guide: undefined, n, device, verdict: "결함", ...more }, [[shot(quiet), shot(quiet)]]).out;
+  const count = (...outs) => Number(/실제 결함: (\d+)건/.exec(reportText(outs, plan(["탭해서 시작", "탭하면 쏨"], outs.map((o) => o.row)), state, "dir").join("\n"))[1]);
+  const tap = (n, device, kind, expect, guide) => bug(n, device, { kind, expect, guide, do: { tap: [100, 100 * n] } });
+  assert.equal(count(tap(1, "phone", "start", "게임 화면이 나옴"), tap(2, "pc", "start", "시작됨", 1)), 1);
+  assert.equal(count(tap(1, "phone", "start", "게임 화면이 나옴"), tap(2, "pc", "start", "시작됨")), 1, "둘 다 적지 않음");
+  assert.equal(count(tap(1, "phone", "start", "START 단추로 시작"), tap(2, "phone", "start", "빈 곳을 눌러 시작", 1)), 2, "한 기기의 두 단추");
+  assert.equal(count(tap(1, "phone", "start", "시작됨"), bug(2, "pc", { kind: "start", expect: "시작됨", guide: 1, do: { key: "Enter" } })), 2, "다른 조작");
+  assert.equal(count(tap(1, "phone", "move", "쏨"), tap(2, "pc", "move", "쏨", 2)), 1);
+  assert.equal(count(tap(1, "phone", "move", "뜀"), tap(2, "pc", "move", "쏨", 2)), 2, "다른 기대");
+});
 test("한 안내에 단추가 둘이면 안 되는 단추마다 결함 하나. 같은 단추는 기기가 달라도 하나", () => {
   const tap = (n, device, at, expect) => made({ ...base, n, device, do: { tap: at }, expect, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { state } = made(base, [[shot(quiet)]]);
   const text = (outs, rows = outs) => reportText(outs, plan(["◀ ▶ 단추를 탭해 이동"], rows.map((o) => o.row)), state, "dir").join("\n");
