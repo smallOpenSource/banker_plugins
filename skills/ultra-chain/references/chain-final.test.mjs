@@ -1,0 +1,185 @@
+// Tests for chain-final.mjs. Run from the repo root: node --test skills/ultra-chain/references/chain-final.test.mjs
+import { test, after } from "node:test";
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { STAGES, headline, readEvents, summarize } from "./chain-ledger.mjs";
+import { clip, declarationOf, main } from "./chain-final.mjs";
+import { siblingState } from "./preview-lib.mjs";
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain-final-test-")));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+let seq = 0;
+
+const BLOCK = (word, round) => [
+  "프로브(관측): 미실행 (외부 플래그 없음)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag)",
+  `            반복 ${round} = {backbone#1(plan) ${word}, backbone-si#3(critic) ${word}}`,
+  "게이트(관측): 반복 1, 지문 ff3c(판정 시점과 같음)", "              tests = pass `node --test | tee x` 종료 0, 1.5s", "              연언항 = 참",
+  `판정: ${word}(3축) - 내부 3/3, 외부 0, 미해소 blocker 0`, `반복: ${round}/5`].join("\n");
+
+const FULL = [
+  { stage: "preflight", status: "done", summary: "점검 끝" },
+  { stage: "research", status: "skipped", reason: "사용자가 --skip=research 지정" },
+  { stage: "interview", status: "done", summary: "항목 11개 | 미해결 0", checklist: [{ item: "마감일 표기는 가정", why: "--auto", ref: "02-spec.md" }] },
+  { stage: "plan", status: "note", round: 1, verdict: { by: "ralph-qa", result: "ITERATE", note: "좌석을 다시 짬", blockers: ["AC-2 의 거부가 없음"] } },
+  { stage: "plan", status: "done", round: 2, verdict: { by: "ralph-qa", result: "APPROVE", blockers: [] } },
+  { stage: "mock", status: "done" },
+  { stage: "build", status: "done", summary: "마감일을 더함", round: 1, verdict: { by: "critic", result: "APPROVE", blockers: [] } },
+  { stage: "qa", status: "note", round: 1, tests: [{ where: "local:tests", os: "linux", status: "fail", tests: 7, pass: 6, fail: 1 }] },
+  { stage: "qa", status: "done", round: 2, verdict: { by: "ralph-qa", result: "APPROVE", blockers: [] },
+    tests: [{ where: "local:tests", os: "linux", status: "pass", tests: 7, pass: 7, fail: 0, skipped: 0 }, { where: "box:windows", os: "win32", status: "unverified", note: "접속 안 됨" }] },
+  { stage: "visual", status: "done", tests: [{ where: "compare:cli", os: "darwin", status: "pass" }],
+    visual: [{ name: "home", score: 93, verdict: "pass" }, { name: "list", score: 88, verdict: "revise" }] },
+  { stage: "trace", status: "done" },
+  { stage: "share", status: "done" },
+];
+
+// A run folder of its own, with the events as given (the gates of the ledger are not what is tested here).
+function runWith(events, { run = {}, files = {}, base = join(tmp, `c${++seq}`) } = {}) {
+  const dir = join(base, "261228-0551-6db2");
+  mkdirSync(join(dir, "qa"), { recursive: true });
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ id: "261228-0551-6db2", createdAt: "2026-12-28T00:00:00.000Z", runtime: "codex", gated: true, agents: 3, agentsSource: "default", ...run }));
+  const line = (e, i) => JSON.stringify({ t: new Date(Date.UTC(2026, 11, 28, 0, i)).toISOString(), ...e });
+  writeFileSync(join(dir, "events.jsonl"), events.map((e, i) => `${line(e, i)}\n`).join(""));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  return dir;
+}
+const REPORTS = { "03-ralph-qa.md": `# 보고\n\n\`\`\`text\n${BLOCK("APPROVE", 2)}\n\`\`\`\n`, "qa/ralph-qa-r1.md": BLOCK("ITERATE", 1), "qa/ralph-qa-r2.md": `${BLOCK("ITERATE", 1)}\n\n${BLOCK("APPROVE", 2)}\n뒤에 붙인 말\n`,
+  "task.md": "--auto 마감일 더하기\n마감일 더하기\n" };
+
+async function finalOf(dir) {
+  const io = () => ({ text: "", write(s) { this.text += s; } });
+  const [out, err] = [io(), io()];
+  const code = await main([dir], out, err);
+  const [, before, sent, tail] = /^([^]*)\[보낼 글\]\n([^]*)\n\[보낼 글 끝\]\n([^]*)$/.exec(out.text) ?? [];
+  return { code, before, sent, tail, err: err.text };
+}
+const section = (text, name) => text.split(`\n## ${name}\n`)[1].split("\n## ")[0];
+
+test("a finished chain: the ledger's headline first, a row per stage, both declaration blocks word for word", async () => {
+  const dir = runWith(FULL, { files: REPORTS });
+  const { code, before, sent, tail } = await finalOf(dir);
+  assert.equal(code, 0);
+  assert.equal(sent.split("\n")[0], "완료(건너뜀: 자료 조사). 사람이 볼 것 1건");
+  assert.ok(sent.startsWith(headline(summarize(readEvents(dir).events))));
+  assert.match(sent, /\n- 요청: 마감일 더하기\n- 구현: 마감일을 더함\n- 검토자 수: 3\(기본\)\n/);
+  STAGES.forEach((s, i) => assert.match(section(sent, "단계"), new RegExp(`\\n\\| ${i} ${s.label} \\| (완료|건너뜀) \\| [^\\n]+ \\|`)));
+  assert.match(sent, /\| 1 자료 조사 \| 건너뜀 \| 사용자가 --skip=research 지정 \|/);
+  assert.match(sent, /항목 11개 \\\| 미해결 0/, "a bar inside a cell does not open another cell");
+  assert.match(sent, /\| 3 합의 계획 \| 완료 \| ralph-qa APPROVE\(2회차\) \|/);
+  assert.match(sent, /\| 4 목업 \| 완료 \| 기록 없음 \|/);
+  assert.match(sent, /\| 7 시각 검토 \| 완료 \| compare:cli 통과\. 화면 2개, 최저 점수 88 \|/);
+  assert.equal(sent.split(`\n\`\`\`text\n${BLOCK("APPROVE", 2)}\n\`\`\`\n`).length, 3, "stage 3's block and the last block of the highest round");
+  assert.doesNotMatch(sent, /판정: ITERATE|뒤에 붙인 말/);
+  assert.match(sent, /\n- 1회차 ITERATE: 좌석을 다시 짬\n/);
+  assert.match(sent, /\n다음 행동을 고르십시오: 여기서 끝냄[^\n]*$/);
+  assert.doesNotMatch(sent, /banker:lineage/, "lineage cannot read a Codex session");
+  assert.doesNotMatch(before, /다음 차례/);
+  assert.match(before, /final\.md 에 있음/);
+  assert.equal(readFileSync(join(dir, "final.md"), "utf8"), `${sent}\n`);
+  assert.match(tail, /글자 그대로 마지막 답으로 보냄/);
+  assert.match(readFileSync(join(dir, "index.html"), "utf8"), /<h1>ultra-chain 과정<\/h1>/, "the page is made again");
+});
+
+test("tests keep the last result per place, and what was not verified is listed", async () => {
+  const { sent } = await finalOf(runWith(FULL, { files: REPORTS }));
+  assert.match(section(sent, "시험"), /\| local:tests \| Linux \| 통과 \| 7 \/ 0 \/ 0 \| 2회차 \| - \|/);
+  assert.doesNotMatch(section(sent, "시험"), /6 \/ 1/);
+  const left = section(sent, "미검증과 남은 일");
+  assert.match(left, /- 시험 box:windows: 미검증\. 접속 안 됨\n/);
+  assert.match(left, /- 화면 list: 고칠 것\n/);
+  assert.match(left, /- 시험을 돌린 기록이 없는 OS: macOS, Windows\n/, "comparing files or an unverified box is no test on that OS");
+  assert.doesNotMatch(left, /AC-2/, "an approved stage has no open blocker");
+  assert.match(section(sent, "사람이 볼 것"), /\n1\. 마감일 표기는 가정\. 까닭: --auto \(`02-spec\.md`\)\n/);
+});
+
+test("a stopped chain: STOPPED headline, its open blockers and the way to go on", async () => {
+  const events = [...FULL.slice(0, 4), { stage: "plan", status: "stopped", reason: "한도 소진" }];
+  const dir = runWith(events, { run: { runtime: "claude" }, files: { "03-ralph-qa.md": BLOCK("APPROVE", 1) } });
+  const { code, before, sent } = await finalOf(dir);
+  assert.equal(code, 0);
+  assert.match(sent, /^STOPPED\(합의 계획: 한도 소진\)\. 사람이 볼 것 1건\n/);
+  assert.match(sent, /- 합의 계획의 풀리지 않은 blocker\(ralph-qa\): AC-2 의 거부가 없음\n/);
+  assert.match(sent, /- 구현: 대기\n/);
+  assert.match(sent, /장부의 마지막 판정은 ITERATE 로, 이 글의 판정 줄과 다름/);
+  assert.match(sent, /이어 하기\(`\/banker:ultra-chain --run="[^"]+261228-0551-6db2" --from=plan`\), 여기서 끝냄\.$/);
+  assert.doesNotMatch(before, /다음 차례/);
+});
+
+test("an unfinished chain is told what comes next and still gets its text", async () => {
+  const { code, before, sent } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "started" }]));
+  assert.equal(code, 0);
+  assert.match(before, /^\[다음 차례\] 끝나지 않은 단계가 있음\. 3\/9 합의 계획: [^]*stopped 를 까닭과 함께 기록/);
+  assert.match(sent, /^STOPPED\(합의 계획, [^\n]*건너뜀\)/);
+});
+
+test("facts the run does not hold are written as such, never a stop", async () => {
+  const dir = runWith([], { run: { agents: undefined, repo: join(tmp, "gone") }, files: { "task.md": Buffer.from([0xc7, 0xd2, 0xc0, 0xcf]) } });
+  const { code, sent } = await finalOf(dir);
+  assert.equal(code, 0);
+  assert.match(sent, /- 요청: 기록 없음\([^\n]*UTF-8/);
+  assert.match(sent, /- 구현: 기록 없음\n- 검토자 수: 기록 없음\(옛 실행\)/);
+  assert.equal(sent.match(/- ralph-qa 선언 블록: 기록 없음/g).length, 2);
+  assert.match(sent, /- 게이트 기록 폴더: 기록 없음\n/);
+  assert.match(sent, /- 시험: 기록 없음\n/);
+  assert.match(sent, /- 바꾼 파일과 브랜치: 기록 없음\(git 저장소를 읽지 못함\)/);
+  assert.match(sent, /- 과정 보고서: 만들지 못함\([^\n]*UTF-8/);
+  assert.match(sent, /- 미리보기: 떠 있지 않음\n- 다시 띄우기: `node "[^"]+serve\.mjs" "[^"]+"`/);
+});
+
+test("what changed comes from git: staged, unstaged and new files, commits, branch and the exclude line", async () => {
+  const repo = join(tmp, "repo");
+  mkdirSync(repo);
+  const git = (...args) => { const r = spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(repo, "a.txt"), "1\n");
+  git("add", "."); git("commit", "-q", "--no-verify", "-m", "첫 커밋");
+  const baseCommit = git("rev-parse", "HEAD");
+  git("checkout", "-q", "-b", "일");
+  writeFileSync(join(repo, "나.txt"), "1\n");
+  git("add", ".");
+  writeFileSync(join(repo, "a.txt"), "2\n");
+  writeFileSync(join(repo, "new.txt"), "3\n");
+  mkdirSync(join(repo, ".git", "info"), { recursive: true });
+  writeFileSync(join(repo, ".git", "info", "exclude"), "# mine\n/x/\n# banker ultra-chain runs\n/.omc/ultra-chain/\n");
+  const gates = join(tmp, "ralph-qa-gates.abc");
+  mkdirSync(gates);
+  const dir = runWith(FULL, { base: join(repo, ".omc", "ultra-chain"), run: { repo, baseCommit, branch: "main" }, files: { "05-baseline.md": `${gates}\n\n# 기준선\n` } });
+  const { sent } = await finalOf(dir);
+  const changed = section(sent, "바꾼 것");
+  assert.match(changed, /- 스테이징한 파일 1개: `나\.txt`\n- 스테이징하지 않은 변경 1개: `a\.txt`\n- git 이 추적하지 않는 파일 1개: `new\.txt`\n/);
+  assert.match(changed, /- 시작한 뒤의 커밋: 0개\n- 브랜치: 일\(시작할 때 main\)\n[^\n]*넣은 줄: `\/\.omc\/ultra-chain\/`\n/);
+  assert.ok(sent.includes(`- 게이트 기록 폴더: 남아 있음(${gates})\n`));
+  rmSync(gates, { recursive: true });
+  assert.match((await finalOf(dir)).sent, /- 게이트 기록 폴더: 남아 있지 않음\n/);
+});
+
+test("a preview on record gives its address and the command that ends it", async () => {
+  const dir = runWith(FULL);
+  writeFileSync(siblingState(dir), JSON.stringify({ url: "http://localhost:1/", port: 1, pid: 2, host: "127.0.0.1" }));
+  assert.match((await finalOf(dir)).sent, /- 미리보기: http:\/\/localhost:1\/ \(지금 응답은 확인하지 못함\)\n- 끄기: `node "[^"]+serve\.mjs" --stop "[^"]+261228-0551-6db2"`/);
+});
+
+test("declarationOf and clip", () => {
+  assert.equal(declarationOf(`앞\r\n${BLOCK("APPROVE", 1).replaceAll("\n", "\r\n")}\r\n뒤`), BLOCK("APPROVE", 1));
+  for (const none of [null, "", "반복: 1/5", "프로브(관측): 없음\n판정: APPROVE"]) assert.equal(declarationOf(none), null);
+  assert.equal(clip(" a\n b ", 10), "a b");
+  assert.equal(clip("가".repeat(11), 10), `${"가".repeat(10)} (줄임)`);
+});
+
+test("command line: usage 2, no run folder 1, and the ledger's next names this very command", async () => {
+  const script = resolve(fileURLToPath(new URL("./chain-final.mjs", import.meta.url)));
+  const node = (...args) => spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(node(script).status, 2);
+  assert.equal(node(script, tmp).status, 1);
+  const dir = runWith(FULL, { files: REPORTS });
+  const next = JSON.parse(node(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)), "show", dir).stdout).next;
+  const [, file, run] = /^모든 단계가 끝남\. `node "([^"]+)" "([^"]+)"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보냄$/.exec(next);
+  assert.ok(existsSync(file));
+  const r = node(file, run);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\[보낼 글\]\n완료\(건너뜀: 자료 조사\)/);
+});

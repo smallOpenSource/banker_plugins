@@ -12,7 +12,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGES, expectedChecklist, readEvents, readRun, runPath, summarize } from "./chain-ledger.mjs";
 
-const STATUS_LABEL = {
+export const STATUS_LABEL = {
   pending: "대기", started: "진행 중", done: "완료", failed: "실패", skipped: "건너뜀", stopped: "멈춤", note: "기록",
   running: "진행 중", pass: "통과", fail: "실패", unverified: "미검증", revise: "고칠 것",
 };
@@ -118,7 +118,7 @@ function renderTests(events, ctx) {
 }
 
 // The latest entry per view name: a later visual check replaces an earlier one.
-function latestVisual(events) {
+export function latestVisual(events) {
   const byName = new Map();
   for (const e of events) for (const v of e.visual ?? []) byName.set(v.name, v);
   return [...byName.values()];
@@ -223,7 +223,7 @@ export function renderReport({ run, task, events, bad = [], generatedAt = new Da
 
 // task.md as text: UTF-8, a leading BOM dropped. Other bytes (cp949, a DRM-encrypted file) stop the report (exit 1,
 // the ledger could not be read) instead of reaching the page as U+FFFD.
-function readTask(file) {
+export function readTask(file) {
   const bytes = readFileSync(file);
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);

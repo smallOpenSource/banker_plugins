@@ -117,6 +117,7 @@ const CASES = {
   "skills/transfer-string/scripts/transfer-string.mjs": {},
   "skills/tune-tmux/scripts/tune-tmux.mjs": {},
   "skills/ultra-chain/references/capture.mjs": {},
+  "skills/ultra-chain/references/chain-final.mjs": {},
   "skills/ultra-chain/references/chain-ledger.mjs": {},
   "skills/ultra-chain/references/chain-report.mjs": {},
   "skills/ultra-chain/references/serve.mjs": STOP,

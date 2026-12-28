@@ -341,6 +341,19 @@ test("놀이판 밖을 짚어 그대로인 줄은 안에서 된 자리로 do 를
   assert.equal(drag(200), "", "안을 짚었으면 까닭을 적은 결함을 받음");
 });
 
+test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 다른 자리를 해 보고, 안에서 되면 do 를 고치게 함. 어디서 끌어도 그대로면 결함", () => {
+  const slid = { ...shot(quiet), scrolled: 385 }, pull = (from, changed) => {
+    const row = { ...base, device: "phone", do: { drag: [[from, 900], [from, 500]] }, verdict: "결함" }, { p, state } = made(row, [[slid, slid]]), [way] = waysOf(row, p, state);
+    for (const d of ["PC", "휴대폰"]) { assert.equal(nextWork(p, state).name, `${d}의 게임 화면`); nextWork(p, state).put({ ok: true, acts: [], play: { x: 180, y: 320, w: 360, h: 640 } }); }
+    assert.equal(nextWork(p, state)?.name, "1번 줄의 다른 자리");
+    state.probes[way.id] = { ok: true, tried: [{ name: "끌기 (360, 640)에서 (360, 324)까지", changed }] };
+    return (because) => verdictProblem(outcome({ ...row, because }, p, state));
+  };
+  assert.match(pull(90, true)("끌어도 그대로임"), /게임 화면 밖[^]*끌기 \(360, 640\)[^]*do 를/);
+  assert.match(pull(360, true)(), /because/, "안을 짚었어도 다른 자리에서 되면 까닭을 물음");
+  assert.equal(pull(90, false)(), "");
+});
+
 test("다른 안내의 결함은 따로 셈. 같은 안내와 조작은 기기가 달라도 하나", () => {
   const tap = (n, device, guide, at) => made({ ...base, n, device, guide, do: { tap: at }, expect: `안내 ${guide}`, verdict: "결함" }, [[shot(quiet), shot(quiet)]]).out, { p, state } = made(base, [[shot(quiet)]]);
   const text = (...outs) => reportText(outs, p, state, "dir").join("\n");
