@@ -357,7 +357,7 @@ test("a record no report tells of stays with the way on, until a report or --for
   const held = cleanup(v);
   assert.deepEqual([held.code, held.json.ok, held.json.stop, held.json.next, existsSync(join(v, "verdicts.md"))], [3, false, "not-reported", said, true]);
   assert.match(held.json.message, /반복 2회의 판정이 있는데/);
-  assert.ok(said.some((c) => c.includes(" prepare ") && c.includes(v)), "the next round goes into the same record");
+  assert.ok(said.some((c) => c.includes(" prepare ") && c.includes(v.replace(/\\/g, "/"))), "the next round goes into the same record");
   rmSync(join(v, "result-verdicts.md"));
   assert.match(cleanup(v).json.next[0], /다음 반복\(3\)을 돈다/, "without the last output the way on comes from the record");
   assert.equal(report(v).json.stop, "not-over");
