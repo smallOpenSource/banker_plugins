@@ -103,7 +103,8 @@ test("check-hangul.mjs: .puml 이 쓰는 글꼴을 모으고, 전체 글꼴을 �
 
 /** java 대신 도는 것: canDraw 의 글꼴은 글마다 다른 그림을, 나머지는 같은 네모를 낸다. */
 const FAKE = String.raw`
-import { readFileSync, writeFileSync } from "node:fs";
+import { fstatSync, readFileSync, writeFileSync } from "node:fs";
+if ([0, 1, 2].some((fd) => fstatSync(fd).isSocket() || fstatSync(fd).isFIFO())) process.exit(9); // Codex 의 Linux 샌드박스는 Node 가 만든 파이프를 막음
 const args = process.argv.slice(2), able = JSON.parse(process.env.FAKE_FONTS), chunk = (type, data) => { const n = Buffer.alloc(4); n.writeUInt32BE(data.length); return Buffer.concat([n, Buffer.from(type), data, Buffer.alloc(4)]); };
 if (process.env.FAKE_EXIT) { console.error("그림을 못 만듦"); process.exit(Number(process.env.FAKE_EXIT)); }
 for (const file of args.slice(args.indexOf("-tpng") + 1)) {
@@ -131,6 +132,9 @@ test("check-hangul.mjs: 네모면 1과 쓸 수 있는 글꼴을, 그리면 0을,
   const [failed, why] = run([], "3");
   assert.equal(failed, 2);
   assert.match(why, /^확인하지 못함: PlantUML 종료 코드 3\. 그림을 못 만듦/);
+  const said = [];
+  assert.equal(main([fake, file], { java: [join(dir, "없는-java")], say: (s) => said.push(s) }), 2);
+  assert.match(said.join(), /^확인하지 못함: .*ENOENT/);
   assert.equal(main([fake, join(dir, "없음.puml")], { say() {} }), 2);
   assert.equal(main([], { say() {} }), 2);
 });
