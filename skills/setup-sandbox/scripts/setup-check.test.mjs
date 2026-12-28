@@ -75,11 +75,32 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(bad.no, /^socat.*: 명령을 찾지 못함\. 칠 명령: `sudo .*socat`$/);
   });
 
+  test(`${shell}: Linux 의 샌드박스 안에서 겹쳐 띄우지 못한 것은 미확인이고, 밖에서 안 되는 것은 그대로 안 되는 것임`, () => {
+    const broken = { "bwrap --unshare-user *": { out: "bwrap: No permissions to creating new namespace\n", code: 1 }, "codex sandbox *": { out: "WARNING: could not create PATH aliases: Read-only file system (os error 30)\n", code: 1 } };
+    // seen: awk 가 /proc 에서 읽은 no_new_privs 와, 사용자 하나만 옮긴 userns 인지
+    const at = (seen, more = {}, answers = broken) => kit.check(shell, { fresh: [kit.bin(ALL, { ...GOOD, ...answers })], now: [os("Linux"), kit.bin(["awk"], { "awk *": { out: `${seen}\n` } })], env: { ...env, SANDBOX_RUNTIME: "", ...more } });
+    for (const out of [at("1 1"), at("1 0", { SANDBOX_RUNTIME: "1" })]) {
+      has(out.note, /^bwrap 의 userns 격리: 미확인\(이 세션이 이미 다른 샌드박스 안이라 겹쳐 띄우지 못함\. 여기서는 `bwrap [^`]*` 가 종료 1\)\. 새 터미널에서 칠 명령: `bwrap --unshare-user --ro-bind \/ \/ true`$/);
+      has(out.note, /^Codex 샌드박스: 미확인\(.*새 터미널에서 칠 명령: `codex sandbox -- echo sandbox-ok`$/);
+      assert.deepEqual(out.no, []);
+    }
+    // 밖, 권한을 못 늘리게 한 컨테이너, 사용자 하나만 옮긴 컨테이너, 변수만 물려받은 새 터미널
+    for (const out of [at("0 0"), at("1 0"), at("0 1"), at("0 0", { SANDBOX_RUNTIME: "1" })]) {
+      has(out.no, /^bwrap 의 userns 격리.*종료 1, 오류: bwrap: No permissions/);
+      has(out.no, /^Codex 샌드박스 안에서 명령을 돌려 봄: .*종료 1/);
+      hasNot(out.note, /미확인\(이 세션이/);
+    }
+    const good = at("1 1", {}, {});
+    has(good.ok, /^bwrap 의 userns 격리/);
+    hasNot(good.note, /미확인\(이 세션이/);
+  });
+
   test(`${shell}: 다른 macOS 샌드박스 안이면 codex 를 없다고 하지 않고 미확인으로, 켜면 막힌다고 적음`, () => {
     const out = run(shell, without("bwrap", "socat"), { "sandbox-exec *": NESTED, "codex sandbox *": NESTED }, "Darwin");
     has(out.ok, /^codex 0\.179\.0/);
-    has(out.no, /^Codex 샌드박스\(.*겹쳐 띄우지 못함.*\): 미확인\. `codex sandbox -- echo sandbox-ok` 종료 71, 오류: sandbox-exec: sandbox_apply/);
-    has(out.no, /^sandbox-exec\(Seatbelt\) 는 있음\(.*\)\. 격리 실행은: 미확인\. .*종료 71/);
+    has(out.note, /^Codex 샌드박스: 미확인\(.*겹쳐 띄우지 못함\. 여기서는 `codex sandbox -- echo sandbox-ok` 가 종료 71\)\. 새 터미널에서 칠 명령: `codex sandbox -- echo sandbox-ok`$/);
+    has(out.note, /^sandbox-exec\(Seatbelt\) 는 있음\(.*\)\. 격리 실행: 미확인\(.*종료 71\)/);
+    assert.deepEqual(out.no, []);
     has(out.note, /이미 다른 macOS 샌드박스 안에서 돎\. .*sandbox 를 켜면 이 세션의 Bash 가 모두 종료 71 로 막힘$/);
     has(out.note, /Seatbelt\)는 macOS 에 내장돼 있어 따로 깔 것이 없음$/);
     assert.doesNotMatch(out.text, /bwrap|socat|timeout/);
@@ -94,6 +115,19 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(run(shell, ALL, { "python3 -c import json*": { out: 'sandbox={"enabled": true}\n' } }).note, /이 확인 때 \{"enabled": true\} .*실제로 격리되는지는 미확인$/);
   });
 }
+
+test("샌드박스 안인지는 /proc 의 글로 가림", { skip: WIN && "Linux 의 /proc 을 읽는 awk 만 봄" }, () => {
+  const program = /awk '([^']+)' \/proc\/self\/status \/proc\/self\/uid_map/.exec(read("setup-check.sh"))[1], dir = join(kit.root, "proc");
+  mkdirSync(dir);
+  const seen = (nnp, map) => {
+    writeFileSync(join(dir, "status"), `Name:\tawk\nNoNewPrivs:\t${nnp}\nSeccomp:\t0\n`);
+    writeFileSync(join(dir, "uid_map"), map);
+    return spawnSync("awk", [program, join(dir, "status"), join(dir, "uid_map")], { encoding: "utf8" }).stdout.trim();
+  };
+  assert.equal(seen(0, "         0          0 4294967295\n"), "0 0", "호스트와 root 로 띄운 컨테이너");
+  assert.equal(seen(1, "      1001          0          1\n"), "1 1", "bubblewrap 0.4.0 안(Rocky 8.10 에서 잼)");
+  assert.equal(seen(1, "         0       1001          1\n         1     100000      65536\n"), "1 0", "권한을 못 늘리게 한 rootless 컨테이너");
+});
 
 test("config.toml 을 진짜 Python 으로 읽어, 틀린 TOML 은 오류를 적음", { skip: WIN && "bash 쪽만 봄" }, (t) => {
   const python = findPython("import tomllib", "3.11 이상(tomllib)");

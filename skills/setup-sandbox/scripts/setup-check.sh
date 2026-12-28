@@ -19,7 +19,17 @@ see() {
 }
 unsure() { local line; line=$(why); say no "$(printf '%s: 미확인. `%s` %s%s. 다시 볼 명령: `%s`' "$1" "$2" "$(code)" "${line:+, 오류: $line}" "$2")"; }
 # 다른 샌드박스 안이라 샌드박스를 겹쳐 띄우지 못한 것. 깔리지 않았다는 뜻이 아님
-nested() { case "$OUT" in *"sandbox_apply: Operation not permitted"*) return 0 ;; esac; return 1; }
+nested() { case "$OUT" in *"sandbox_apply: Operation not permitted"*) return 0 ;; esac; [ "$OS" = Linux ] && boxed; }
+# Linux 의 샌드박스 안인지. bubblewrap 은 no_new_privs 를 켜고(자손이 끄지 못함) 권한 없는 userns 에 사용자 하나만 옮긴다.
+# 보통 컨테이너는 둘을 함께 갖지 않는다. root 로 띄운 Claude Code 의 샌드박스는 userns 가 없을 수 있어 SANDBOX_RUNTIME=1 도 본다
+boxed() {
+  local seen
+  seen=$(awk '$1 == "NoNewPrivs:" { nnp = $2 } FILENAME ~ /uid_map$/ { lines++; size = $3 } END { print nnp + 0, (lines == 1 && size == 1) + 0 }' /proc/self/status /proc/self/uid_map 2> /dev/null)
+  case "$seen" in "1 1") return 0 ;; "1 0") [ "${SANDBOX_RUNTIME:-}" = 1 ] && return 0 ;; esac
+  return 1
+}
+# apart <이름> <명령>: 겹쳐 띄우지 못한 것은 안 되는 것이 아니라 알아 둘 것에 미확인으로 적음
+apart() { say note "$(printf '%s: 미확인(이 세션이 이미 다른 샌드박스 안이라 겹쳐 띄우지 못함. 여기서는 `%s` 가 %s). 새 터미널에서 칠 명령: `%s`' "$1" "$2" "$(code)" "$2")"; }
 
 linux_fix() {
   if command -v apt-get > /dev/null 2>&1; then printf '`sudo apt-get install -y %s`' "$1"
@@ -27,13 +37,15 @@ linux_fix() {
 }
 value() { cat "/proc/sys/$1" 2> /dev/null; }
 check_userns() {
-  local max clone armor fix
+  local max clone armor fix try='bwrap --unshare-user --ro-bind / / true'
   max=$(value user/max_user_namespaces) clone=$(value kernel/unprivileged_userns_clone) armor=$(value kernel/apparmor_restrict_unprivileged_userns)
   fix="없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"
   [ "$armor" = 1 ] && fix="없음(한 줄로 안 됨. 이 스킬 1절의 AppArmor 프로필, root 필요)"
   [ "$clone" = 0 ] && fix="\`echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf && sudo sysctl -p /etc/sysctl.d/99-userns.conf\`"
   [ "$max" = 0 ] && fix="\`echo 'user.max_user_namespaces=15000' | sudo tee /etc/sysctl.d/99-userns.conf && sudo sysctl -p /etc/sysctl.d/99-userns.conf\`"
-  see 20 bwrap 'bwrap --unshare-user --ro-bind / / true' "bwrap 의 userns 격리(user.max_user_namespaces=${max:-없음}, unprivileged_userns_clone=${clone:-없음}, apparmor_restrict_unprivileged_userns=${armor:-없음})" '' "$fix"
+  ask 20 bwrap "$try"
+  if [ "$CODE" != 0 ] && [ "$MODE" != none ] && nested; then apart 'bwrap 의 userns 격리' "$try"; return; fi
+  see 20 bwrap "$try" "bwrap 의 userns 격리(user.max_user_namespaces=${max:-없음}, unprivileged_userns_clone=${clone:-없음}, apparmor_restrict_unprivileged_userns=${armor:-없음})" '' "$fix"
 }
 check_linux() {
   see 20 bwrap 'bwrap --version' bubblewrap '[0-9]+(\.[0-9]+)+' "$(linux_fix bubblewrap)"
@@ -45,7 +57,7 @@ check_macos() {
   say note "Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음"
   ask 20 sandbox-exec "$try"
   if [ "$CODE" != 0 ] && nested; then
-    unsure "sandbox-exec(Seatbelt) 는 있음($AT). 격리 실행은" "$try"
+    apart "sandbox-exec(Seatbelt) 는 있음($AT). 격리 실행" "$try"
     say note "이 세션은 이미 다른 macOS 샌드박스 안에서 돎. 여기서 Claude Code 의 sandbox 를 켜면 이 세션의 Bash 가 모두 종료 71 로 막힘"
   else see 20 sandbox-exec "$try" 'sandbox-exec(Seatbelt), 격리 실행' '' '없음(macOS 의 기본 명령). `/usr/bin/sandbox-exec` 가 있는지 봄'; fi
 }
@@ -80,7 +92,7 @@ check_codex() {
   if [ "$MODE" = none ]; then say note "codex 명령을 새 셸과 이 세션의 PATH 에서 찾지 못함. Codex 샌드박스는 돌려 보지 않음"; return; fi
   see 30 codex 'codex --version' codex '[0-9]+(\.[0-9]+)+' '`npm i -g @openai/codex`'
   ask 30 codex "$try"
-  if [ "$CODE" != 0 ] && nested; then unsure 'Codex 샌드박스(이 세션이 이미 다른 macOS 샌드박스 안이라 겹쳐 띄우지 못함. 새 터미널에서 봄)' "$try"
+  if [ "$CODE" != 0 ] && nested; then apart 'Codex 샌드박스' "$try"
   else see 30 codex "$try" 'Codex 샌드박스 안에서 명령을 돌려 봄' '' "\`$try\`(위의 오류를 고친 뒤)"; fi
 }
 check_claude() {
