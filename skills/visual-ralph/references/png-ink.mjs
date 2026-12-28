@@ -9,10 +9,12 @@
  */
 import { TOL, apart, high, wide } from "./png-box.mjs";
 
-// Measured with one browser, four fonts of 13 to 30px: the same weight within 1px of size and half a pixel of place
-// stays in 0.91 to 1.10; 500 against 400 is 1.11 to 1.25, 700 is 1.17 and more, 300 is 0.88 and less.
+// Measured with one browser, six fonts of 13 to 30px on two grounds, half a pixel of place apart: the same weight and size
+// stays in 0.97 to 1.03. 500 against 400 is 1.12 to 1.28 (11 pairs of 1,696 are not told), 700 is 1.16 and more, 300 is
+// 0.75 and less. Of 37,226 pairs 1px apart in size 73 are told as another weight, nearly all 13px against 14px.
 const THICK = 1.15;
 const THIN = 0.85;
+const SAME_WIDTH = 0.02;
 const [TILE_W, TILE_H] = [48, 16]; // a tile this large holds a few letters
 const CROSS = 8; // four strokes in a row of the tile: a checkbox has two, three with its tick, and is the same on every OS
 
@@ -35,11 +37,14 @@ function ink(img, box, base, color) {
 /**
  * What to say of the strokes of a line (a: the reference, b: the shot; each { box, base, ink }), or "". Both the ink and
  * the ink for its box have to say so: a larger size alone has more ink, and a wider spacing alone less for its box.
+ * Lines of one width are of one size, and the thicker strokes themselves make the box 1px higher: a button of 600 against
+ * 400 had 1.22 times the ink, 1.14 for its box, and nothing was said. The width alone would take 376 sizes for a weight.
  */
 export function strokeText(ref, shot, a, b) {
   if (Math.abs(high(a.box) - high(b.box)) > 1) return "";
   const more = ink(shot, b.box, b.base, b.ink) / ink(ref, a.box, a.base, a.ink);
-  const dense = (more * wide(a.box) * high(a.box)) / (wide(b.box) * high(b.box));
+  const wider = wide(b.box) / wide(a.box);
+  const dense = more / (wider * (Math.abs(wider - 1) <= SAME_WIDTH ? 1 : high(b.box) / high(a.box)));
   const [low, top] = [Math.min(more, dense), Math.max(more, dense)];
   if (low < THICK && top > THIN) return "";
   return `. 획의 양이 목표의 약 ${(low >= THICK ? low : top).toFixed(1)}배라 굵기가 다를 수 있음(결과가 더 ${low >= THICK ? "굵음" : "가늚"})`;

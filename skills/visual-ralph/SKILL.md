@@ -90,7 +90,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 
 ### 3. 명시적 사용자 승인 (필수 게이트)
 레퍼런스를 생성했든, 캡처했든, 사용자가 파일로 줬든 어느 그림이 목표인지와 viewport 를 **사용자가** 정한다. 그림 크기에서 읽은 viewport 는 승인이 아니다.
-승인은 이 명령만 적는다. `approval.md` 를 손으로 쓰지 않는다.
+승인을 묻는 글도 승인 기록도 이 명령이 낸다. 묻기 전에 처음 받은 말을 `--said` 로 주어 먼저 돌린다. 손으로 지어 묻거나 `approval.md` 를 손으로 쓰지 않는다.
 
 `node '<S>/references/visual-loop.mjs' approve '<아티팩트 경로>' --reference '<그림>' --said '<사용자 말 원문>'`
 
@@ -100,7 +100,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 - 종료 1 은 아직 승인이 아니다. 출력이 낸 물을 글을 그림 경로와 함께 답으로 보내고 **멈춘다**. 답이 승낙이면 처음 말과 답을 각각 `--said` 로 주고 다시 돌린다. 다른 크기를 말했으면 `--viewport` 도 그 크기로 준다
 - 종료 0 이면 그림의 사본(`reference.png`)과 `approval.md` 가 생겼다. PNG 가 아닌 그림은 출력대로 `reference.png` 를 더 찍는다
 
-**비용 한도도 이때 함께 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 여기서 한 번만 받는다. `approve` 를 처음 돌릴 때 같이 돌린다.
+**비용 한도도 이때 함께 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 여기서 한 번만 받는다. 승인을 묻는 턴에서도 묻기 전에 이 명령을 먼저 돌리고, 한도는 그 출력의 `[물을 글]` 로만 묻는다. 그 글이 없으면 한도를 묻지 않는다.
 
 `node '<S>/references/run-cost.mjs' start '<저장소>' --question-tool <yes|no>`
 
