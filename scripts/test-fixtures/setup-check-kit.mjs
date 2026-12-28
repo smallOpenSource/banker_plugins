@@ -92,6 +92,14 @@ export class Kit {
     assert.deepEqual(readdirSync(join(this.root, "tmp")).filter((n) => n.startsWith("banker-check")), [], "임시 폴더가 남음");
     return parse(r.stdout);
   }
+  /** 소스로 빌드해야 한다고 답하는 가짜 brew 로 brew-bottle.sh 를 돌려, 깔지 않은 까닭을 시험의 홈에 남김. 까닭이 남은 폴더를 냄 */
+  noBottle(formula) {
+    const dir = mkdtempSync(join(this.root, "brew-")), cache = join(this.home, ".cache");
+    writeFileSync(join(dir, "brew"), "#!/bin/sh\necho '==> 2 homebrew/core formulae that would build from source'\necho a\necho b\n", { mode: 0o755 });
+    const r = spawnSync("/bin/bash", [join(this.scripts, "brew-bottle.sh"), formula], { encoding: "utf8", env: { HOME: this.home, XDG_CACHE_HOME: cache, PATH: `${dir}:/usr/bin:/bin` } });
+    assert.equal(r.status, 3, r.stderr + r.stdout);
+    return cache;
+  }
   powershell(base, fresh, now, args) {
     const { home, env } = pwshEnv(base);
     try {

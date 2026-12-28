@@ -25,6 +25,11 @@ function jdk(v) {
 const at = (home, line = `export JAVA_HOME="${home}"`) => ({ rc: line, env: { T_JAVA_HOME: home } });
 const quote = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: Temurin 으로 깔았어도 brew 로 깔지 않은 까닭을 알아 둘 것에 적음`, () => {
+  const { home, bin } = jdk("21.0.11"), { rc, env } = at(home);
+  has(kit.check(shell, { fresh: [bin], rc, env: { ...env, XDG_CACHE_HOME: kit.noBottle("openjdk@21") } }).note, /^openjdk@21 를 brew 로 깔지 않음\(.*\)\. 까닭: .*2개를 소스로 빌드해야 함\(종료 3\)$/);
+});
+
 for (const shell of RUNNERS) {
   const ps = shell === "powershell";
   test(`${shell}: 새 터미널의 판, 자리, JAVA_HOME 과 자식이 물려받는 것을 적음`, () => {

@@ -2,7 +2,7 @@
 // 실행: node --test skills/motion-graphic-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -118,6 +118,16 @@ for (const shell of RUNNERS) {
     assert.doesNotMatch(out.text, /setx/i);
   });
 }
+
+// 묶음이 없어 폴백으로 넘어간 세션의 마지막 답에 ffmpeg 를 깔지 않은 까닭이 없었다
+for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: brew 로 깔지 않은 까닭을 하루 동안 알아 둘 것에 적음`, () => {
+  const fresh = [kit.bin(NAMES, GOOD)], cache = kit.noBottle("ffmpeg"), seen = () => kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } }).note;
+  const why = /^ffmpeg 를 brew 로 깔지 않음\([\d-]+ [\d:]+\)\. 까닭: 이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함\(종료 3\)$/;
+  has(seen(), why);
+  const note = join(cache, "banker", "brew-bottle", "ffmpeg"), old = new Date(Date.now() - 25 * 3600_000);
+  utimesSync(note, old, old);
+  hasNot(seen(), /brew 로 깔지 않음/);
+});
 
 test("칠 명령을 치면 있던 PATH 를 두고 새 셸에서 됨(bash, zsh)", () => {
   for (const shell of RUNNERS.filter((r) => r !== "powershell")) {

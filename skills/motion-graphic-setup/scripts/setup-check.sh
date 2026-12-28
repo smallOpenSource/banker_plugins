@@ -142,4 +142,5 @@ note_usage
 ask 30 git 'git --version'
 if [ "$CODE" = 0 ]; then works "$(pick 'git version [^ ]+')" 'git --version'; else fails git 'git --version' "$(how git)"; fi
 check_font
+while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why node ffmpeg)   # 폴백으로 깔았어도 까닭을 남김
 finish
