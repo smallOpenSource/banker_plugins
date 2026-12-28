@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openedPages } from './web-log.mjs';
 
 const USAGE = [
   '쓰기: node interview.mjs <명령>',
@@ -61,6 +62,7 @@ const GO_ON = '조사가 모자라도 인터뷰를 멈추거나 더 조사할지
 const LOWER = '1차 출처에서 답을 못 읽은 항목은 다른 자리를 두 곳 더 엶. 그래도 없으면 연 자리와 결과를 research 에 적고 내림(was "E"): 법이 정하면 I 로 "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름"(basis "본문 확인 못 함. <확인할 자리>"), 아니면 P';
 const LFM_DOC = ['../../lfm/SKILL.md', '../../banker-lfm/SKILL.md'].map((p) => fileURLToPath(new URL(p, import.meta.url))).find((p) => fs.existsSync(p)) || '';
 const LFM_MIN = 3; // lfm 의 웹 관문이 끝내기 전에 여는 가장 적은 자리
+const PAGES_MAX = 8;
 const LFM_CALL = 'lfm 을 부름: Claude Code 는 Skill("banker:lfm"), Codex 는 $banker-lfm(플러그인 설치는 $banker:lfm). 인자는 --no-questions 와 요청의 분야. 이 이름으로 열리지 않으면 ' + (LFM_DOC || 'lfm 의 SKILL.md') + ' 를 읽고 이 세션이 그 절차를 함. 다른 스킬과 한꺼번에 부르지 않고, lfm 의 스크립트가 보낼 글을 낼 때까지 그 절차만 함';
 const LFM_WRITE = [
   '- lfm 이 끝나도 그 글을 답으로 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적음',
@@ -117,6 +119,7 @@ function readDraft(file) {
   const items = d.items.map(trimmed);
   return {
     raw: d,
+    mark: /^banker-interview-/.test(path.basename(path.dirname(path.resolve(file)))) ? path.basename(path.dirname(path.resolve(file))) : '',
     twice: repeated(file),
     items,
     live: items.filter((i) => !filled(i.removed)),
@@ -434,10 +437,20 @@ function lackLines(lack, final) {
     lack.shared.length ? '항목을 조사하며 이미 연 곳: ' + lack.shared.map((r) => cell(r.url)).join(', ') : [],
     lack.glimpsed.length ? '검색 요약만 본 곳: ' + lack.glimpsed.map((r) => cell(r.url)).join(', ') : []);
 }
+// 마지막 글에는 모델이 적은 까닭 대신 세션 기록에서 센 주소와 결과를 적음. 기록이 없는 실행만 적힌 것을 씀
+function lackFacts(d, lack) {
+  const pages = openedPages(process.env, d.mark), own = d.research.flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  const head = ['조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음'];
+  if (!pages) return head.concat(lackLines(lack, true).slice(1), '연 주소는 항목 파일에 적힌 것임. 이 실행은 세션 기록이 없어 확인하지 못함');
+  const rest = pages.filter((p) => own.indexOf(addressKey(p.url)) < 0), more = rest.length - PAGES_MAX;
+  if (!rest.length) return head.concat('항목 조사에 쓴 주소 밖에 연 곳: 없음');
+  return head.concat('항목 조사에 쓴 주소 밖에 연 곳 ' + rest.length + '곳 가운데 본문을 받은 곳 ' + rest.filter((p) => p.ok).length + '곳: '
+    + rest.slice(0, PAGES_MAX).map((p) => cell(p.url) + ' (' + cell(p.result) + ')').join(', ') + (more > 0 ? ' 외 ' + more + '곳' : ''));
+}
 // 전문가 작업 방식을 조사하지 못했으면 그 까닭과 연 곳. 조사했으면 빈 배열
 function noMasters(d, final) {
   const m = d.masters, lack = lfmLack(d);
-  if (lack) return lackLines(lack, final).map((s) => '- ' + s);
+  if (lack) return (final ? lackFacts(d, lack) : lackLines(lack, false)).map((s) => '- ' + s);
   if (!isFailed(m)) return filled(m) ? ['- ' + cell(m)] : [];
   const opened = list(m.opened).filter(isObject);
   return ['- 전문가 작업 방식 조사 못 함: ' + cell(m.failed)].concat(opened.length ? '- 연 곳: ' + found(opened) : []);
@@ -591,11 +604,19 @@ function compare(d, file, command) {
     '[다음 할 일] 맞지 않는 짝을 ' + file + ' 에서 고치고(모두 맞으면 고치지 않고) 다시 실행함. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: ' + command));
   return true;
 }
-function askMore(lack, command) {
+// 조사를 하게 미는 자리는 질문을 내기 전(ask)임. 두 번까지 돌려보내되, 둘째는 앞의 안내 뒤에 masters 가 그대로일 때만.
+// 마지막 글은 막지 않음. 사용자가 확인을 마친 뒤에 막자 어느 쪽으로 할지 묻고 끝낸 세션이 있음. ask 를 거치지 않는 --auto 만 한 번 돌려보냄
+function pushes(d, record, file, final) {
+  if (final && record) return 0;
+  const now = 'masters ' + JSON.stringify(d.masters || null), fresh = untold(file, [final ? 'final' : 'ask', now]);
+  if (fresh.indexOf(final ? 'final' : 'ask') >= 0) return 1;
+  return !final && !fresh.length && untold(file, ['ask 둘째']).length ? 2 : 0;
+}
+function askMore(lack, command, nth) {
   const begun = lack.count || lack.glimpsed.length;
-  say(['항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 인터뷰 항목을 조사한 주소와 검색 요약만 본 주소는 세지 않음)',
+  say([nth > 1 ? '앞의 안내 뒤에 masters 가 그대로임. 다시 실행하는 것으로는 조사가 되지 않음. 지금 아래 할 일을 함' : '', '항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 인터뷰 항목을 조사한 주소와 검색 요약만 본 주소는 세지 않음)',
     '[다음 할 일] ' + (begun ? 'lfm 으로 돌아가 다른 그룹이 직접 공개한 글을 ' + Math.max(1, LFM_MIN - lack.count) + '곳 더 열어 읽음. 주소를 지어내지 않음' : LFM_CALL)
-  ].concat(LFM_WRITE, '- 적은 뒤 다시 실행함. 조사를 마치지 못했어도 그 사실을 적은 글이 나오므로 손으로 쓰지 않음: ' + command));
+  ].filter(Boolean).concat(LFM_WRITE, '- 적은 뒤 다시 실행함. 조사를 마치지 못했어도 그 사실을 적은 글이 나오므로 손으로 쓰지 않음: ' + command));
   return 1;
 }
 function write(name, argv) {
@@ -607,8 +628,8 @@ function write(name, argv) {
   const wrong = checkAll(d, record, o), command = again(name, argv);
   if (wrong.length) return refuse(wrong, file, command);
   if (compare(d, file, command)) return 1;
-  const lack = lfmLack(d);
-  if (lack && untold(file, [name]).length) return askMore(lack, command);
+  const lack = lfmLack(d), nth = lack ? pushes(d, record, file, final) : 0;
+  if (nth) return askMore(lack, command, nth);
   if (!final) remember(d, record, file);
   const m = measure(d, record, o.threshold);
   const body = final ? finalText(d, m, o.auto) : askText(d, m);

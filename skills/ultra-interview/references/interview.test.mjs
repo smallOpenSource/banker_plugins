@@ -14,13 +14,18 @@ const FORMS = fs.readFileSync(path.join(HERE, 'forms.md'), 'utf8').replace(/\r\n
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'interview-test 한글-'));
 after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
+// 시험을 돌리는 세션의 기록을 읽지 않게 함. 세션 기록을 다루는 시험만 채움
+const ENV = Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(ROOT, 'claude'), CODEX_HOME: path.join(ROOT, 'codex') });
+delete ENV.CLAUDE_CODE_SESSION_ID;
+delete ENV.CODEX_THREAD_ID;
+
 // 저장소 파일을 요구하지 않는 빈 폴더에서 돌림
 const run = (...args) => runIn(ROOT, ...args);
 function once(cwd, ...args) {
   return onceWith(TOOL, cwd, ...args);
 }
 function onceWith(tool, cwd, ...args) {
-  const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', cwd });
+  const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', cwd, env: ENV });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 // 처음 보는 짝은 한 번 견주라고 돌려보내므로, 그때는 고치지 않고 다시 실행함
@@ -253,7 +258,7 @@ test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막
   assert.match(finish(file, [E(1), P(2, DONE)]).out, /ask 로 낸 글이 없음/);
   const open = finish(asked(E(1), P(2)), [E(1), P(2)]);
   assert.match(open.out, /#2 아직 열린 질문임/);
-  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /전문가 작업 방식만 모자람/);
+  assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /^\[보낼 글\][^]*전문가 작업 방식은 조사를 마치지 못함/);
   assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: [{ m: 'M-1', verdict: '적용' }] }).out, /masters 의 M-1: verdict/);
 });
 
@@ -586,13 +591,13 @@ const lfmAt = (...urls) => urls.map((url) => ({ url, result: '404' }));
 const THREE = lfmAt('https://a.example/x', 'https://b.example/x', 'https://b.example/y');
 const withMasters = (masters, more) => Object.assign(draft(E(1), P(2)), { masters }, more);
 
-test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 와 final 이 모두 돌려보내고, 할 일을 알림', () => {
+test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 가 돌려보내고, 묻지 않는 final 도 한 번 돌려보냄', () => {
   const steps = /\n\[다음 할 일\] lfm 을 부름[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만[^]*그 사실을 적은 글이 나오므로 손으로 쓰지 않음: node /;
   for (const masters of [undefined, '', [], '전문가 작업 방식 조사 못 함: 이번 턴에서 lfm 을 부르지 않음', '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403']) {
     refused(withMasters(masters), steps);
-    const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters });
-    assert.equal(end.code, 1, String(masters));
-    assert.match(end.out, steps);
+    const auto = run('final', draftFile(withMasters(masters, { items: [E(1), I(2)] })), '--auto');
+    assert.equal(auto.code, 1, String(masters));
+    assert.match(auto.out, steps);
   }
 });
 
@@ -641,10 +646,11 @@ const SESSION = {
 const FAILED = { failed: 'lfm 절차 미완료. 웹 검색 1회만 실행하고 그룹별 1차 자료를 열지 못함', opened: [{ url: 'https://www.cflowapps.com/leave-request-approval-workflow-best-practices/', result: '검색 요약만 받음. 본문 대목 미확인' }] };
 const SHORT = /\n## 전문가 작업 방식\n\n- 조사를 마치지 못함[^\n]*\n- 까닭: lfm 절차 미완료\.[^\n]*\n- 검색 요약만 본 곳: https:\/\/www\.cflowapps\.com\/[^\n]*\n/;
 
-test('막혀서 손글을 보낸 세션의 초안: 한 번만 돌려보내고, 다시 실행하면 모자란 사실을 적은 글이 나옴', () => {
+test('막혀서 손글을 보낸 세션의 초안: 두 번까지 돌려보내고, 다시 실행하면 모자란 사실을 적은 글이 나옴', () => {
   for (const masters of [FAILED, [FAILED]]) {
-    const file = draftFile(Object.assign({}, SESSION, { masters })), first = run('ask', file), second = run('ask', file);
-    assert.equal(first.code, 1);
+    const file = draftFile(Object.assign({}, SESSION, { masters })), first = run('ask', file), same = run('ask', file), second = run('ask', file);
+    assert.deepEqual([first.code, same.code], [1, 1]);
+    assert.match(same.out, /^앞의 안내 뒤에 masters 가 그대로임[^]*\n\[다음 할 일\] lfm 으로 돌아가/);
     assert.match(first.out, /^항목은 모두 맞고 전문가 작업 방식만 모자람[^\n]*lfm 이 연 곳 0곳[^\n]*\n\[다음 할 일\] lfm 으로 돌아가[^\n]* 3곳 더/);
     assert.equal(second.code, 0, second.out + second.err);
     assert.match(body(second.out), SHORT);
@@ -652,18 +658,14 @@ test('막혀서 손글을 보낸 세션의 초안: 한 번만 돌려보내고, �
   }
 });
 
-test('그 세션을 끝까지: final 도 한 번 돌려보내고, 못 마친 사실이 전문가 절과 판정과 확인할 것에 남음', () => {
+test('그 세션을 끝까지: final 은 막지 않고, 못 마친 사실이 전문가 절과 판정과 확인할 것에 남음', () => {
   const file = draftFile(Object.assign({}, SESSION, { masters: FAILED }));
-  run('ask', file);
-  run('ask', file);
+  for (let i = 0; i < 3; i++) run('ask', file);
   const items = SESSION.items.map((i) => (i.kind === 'P' ? Object.assign({ decided: '정함', how: '추천' }, i) : i));
   const end = (more) => { save(file, Object.assign({}, SESSION, { items, masters: FAILED }, more)); return run('final', file); };
-  const first = end();
-  assert.equal(first.code, 1);
-  assert.match(first.out, /전문가 작업 방식만 모자람[^]*\[다음 할 일\] lfm 으로 돌아가[^]*" final "/);
   const second = end();
   assert.equal(second.code, 0, second.out + second.err);
-  assert.match(body(second.out), SHORT);
+  assert.match(body(second.out), /\n- 조사는 마치지 못함\. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 까닭: lfm 절차 미완료\.[^]*세션 기록이 없어 확인하지 못함\n/);
   assert.doesNotMatch(body(second.out), /마치기 전에 더 조사함/);
   assert.match(body(second.out), /\n- 판정: 통과 \(전문가 작업 방식은 조사를 마치지 못함\)\n/);
   assert.match(body(end({ confirmed: '틀린 것 없어' }).out), /\n## 구현 전에 확인할 것\n\n- #1, #2, #3: 법의 본문을 확인하지 못함\n- 전문가 작업 방식: 조사를 마치지 못함\n/);
@@ -674,13 +676,45 @@ test('그 세션을 끝까지: final 도 한 번 돌려보내고, 못 마친 사
 
 test('조사를 하나도 하지 않은 글에도 그 사실이 남고, 항목이 틀렸으면 돌려보낸 뒤에도 막음', () => {
   const file = draftFile(withMasters(undefined));
-  assert.equal(run('ask', file).code, 1);
+  assert.deepEqual([run('ask', file).code, run('ask', file).code], [1, 1]);
   assert.match(body(run('ask', file).out), /\n## 전문가 작업 방식\n\n- 조사를 하지 않음\. 요구사항을 마치기 전에 더 조사함\n/);
   save(file, Object.assign(draft(E(1), P(2, { text: '연차는 법정 며칠인가?' })), { masters: undefined }));
   const wrong = run('ask', file);
   assert.equal(wrong.code, 1);
   assert.match(wrong.out, /#2 법이나 규정이 정할 수 있는 말/);
   assert.doesNotMatch(wrong.out, /전문가 작업 방식/);
+});
+
+// 2026-12-28 Windows 세션: 항목이 모두 확정됐는데 final 이 막혀, 두 곳이 404 라며 어느 쪽으로 할지 묻고 끝냄
+test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모델이 적은 까닭은 싣지 않음. 두 런타임 모두', () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), file = path.join(dir, 'items.json');
+  const use = (id, url) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'WebFetch', input: { url } }] } });
+  const got = (id, code) => ({ type: 'user', toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
+  const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403';
+  const saved = {
+    CLAUDE_CODE_SESSION_ID: [path.join('claude', 'projects', 'p', 'session-1.jsonl'), [use('t0', 'https://before.example/x'), got('t0', 200), { type: 'user', message: { content: dir } },
+      use('t1', 'https://example.com/a'), got('t1', 200), use('t2', 'https://a.example/how'), got('t2', 404), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: lfm }] } }]],
+    CODEX_THREAD_ID: [path.join('codex', 'sessions', '2026', '12', '28', 'rollout-2026-12-28T00-00-00-session-1.jsonl'), [{ payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'node interview.mjs ask ' + dir }) } },
+      { payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'curl -sL https://a.example/how; curl "https://www.google.com/search?q=x"' }) } }, { payload: { type: 'custom_tool_call_output', output: [{ type: 'input_text', text: JSON.stringify({ output: lfm }) }] } }]]
+  };
+  const asks = withMasters({ failed: '전문가 그룹을 충분히 조사함', opened: [] });
+  save(file, asks);
+  for (let i = 0; i < 4; i++) run('ask', file);
+  save(file, Object.assign({}, asks, { items: [E(1), P(2, DONE)], confirmed: '틀린 것 없어' }));
+  Object.entries(saved).forEach(([name, [log, rows]]) => {
+    fs.mkdirSync(path.dirname(path.join(ROOT, log)), { recursive: true });
+    fs.writeFileSync(path.join(ROOT, log), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+    ENV[name] = 'session-1';
+    try {
+      const end = run('final', file), text = body(end.out);
+      assert.equal(end.code, 0, end.out + end.err);
+      const first = name === 'CODEX_THREAD_ID' ? '받은 결과를 기록에서 읽지 못함' : 'HTTP 404';
+      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 3곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
+        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403)\n'), text);
+      assert.doesNotMatch(text, /충분히 조사함|before\.example|비밀|google/);
+      assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
+    } finally { delete ENV[name]; }
+  });
 });
 
 test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {
@@ -700,6 +734,7 @@ test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
   const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
   fs.mkdirSync(path.dirname(alone), { recursive: true });
   fs.copyFileSync(TOOL, alone);
+  fs.copyFileSync(path.join(HERE, 'web-log.mjs'), path.join(path.dirname(alone), 'web-log.mjs'));
   const file = draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'));
   assert.match(onceWith(alone, ROOT, 'ask', file).out, /^꼴은 모두 맞음/);
   const r = onceWith(alone, ROOT, 'ask', file);
