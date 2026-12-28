@@ -1,7 +1,7 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
-import { VERDICTS, actName, filled, list, shortName, unreadParts, wayName } from './plan.mjs';
+import { LOOKS, VERDICTS, actName, filled, list, shortName, unreadParts, wayName } from './plan.mjs';
 import { DEVICES, kindOf } from './player.mjs';
-import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, touchesOf, waysOf } from './work.mjs';
+import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, lookId, touchesOf, waysOf } from './work.mjs';
 
 const good = (v) => list(v).filter((r) => r.ok);
 const digits = (v) => String(v === undefined ? '' : v).replace(/\D/g, '');
@@ -179,6 +179,26 @@ export function verdictProblem(o) {
   ]) || (o.froze ? '' : r.kind === 'score' ? scoreProblem(r, o) : pressedProblem(r, o));
 }
 
+// ---------- 화면에서 본 것 ----------
+
+/** { look, sheets, code, sure } sure 는 결함으로 세는 것: 글자 내용이 아니고 확대 그림으로 다시 본 것 */
+export function lookOutcome(look, state) {
+  const made = (state.looks || {})[lookId(look)], sheets = made && made.ok ? made.sheets : [];
+  return { look, sheets, code: sheets.map((s) => s.code).join(''), sure: LOOKS[look.kind] && sheets.length > 0 };
+}
+export function lookProblem(o) {
+  if (!o.sheets.length) return ''; // 확대 그림을 만들지 못한 것에는 묻지 않고 확인할 것으로 적음
+  return firstOf([
+    [!written(o.look.code) || !written(o.look.again), '확대 그림을 열고 code 와 again(확대 그림에서 다시 본 것)을 적음. 자리가 빗나갔으면 at 을 고치고 run 을 다시 실행함. 다시 보니 멀쩡하면 looks 에서 지움'],
+    [!readCodes(o.look, o), 'code 가 확대 그림에 적힌 CODE 와 다름. 그림을 열어 적음']
+  ]);
+}
+const lookWords = ({ look }) => nameOf(look.device) + ': ' + look.kind + '** ' + cell(look.saw) + '. 확대 그림에서 다시 본 것: ' + shown(look.again);
+function doubtWords(o) {
+  const why = o.sheets.length ? '그림의 작은 글자를 잘못 읽었을 수 있어 결함으로 세지 않음. 게임에 적힌 글을 직접 확인함. 확대 그림: ' + o.sheets[0].file : '확대 그림을 만들지 못해 다시 보지 못했으므로 결함으로 세지 않음. 화면에서 직접 확인함';
+  return '- **' + lookWords(o) + '. ' + why;
+}
+
 // ---------- 보고 글 ----------
 
 const shown = (v) => (written(v) ? cell(v) : '-');
@@ -224,10 +244,10 @@ function limitsOf(outs, plan, state) {
 export function reportText(outs, plan, state, dir) {
   const groups = new Map();
   for (const o of outs.filter((x) => x.row.verdict === '결함' && !x.blocked)) { const key = bugKey(o, plan.rows); groups.set(key, (groups.get(key) || []).concat(o)); }
-  const bugs = [...groups.values()], n = bugs.length + plan.looks.length;
-  const looks = plan.looks.flatMap((l, i) => [bugs.length + i + 1 + '. **' + nameOf(l.device) + ': 화면 결함** ' + cell(l.saw)]);
+  const seen = plan.looks.map((l) => lookOutcome(l, state)), sure = seen.filter((o) => o.sure), doubts = seen.filter((o) => !o.sure), bugs = [...groups.values()], n = bugs.length + sure.length;
+  const looks = sure.map((o, i) => bugs.length + i + 1 + '. **' + lookWords(o));
   const left = state.left ? ['보지 않은 기기: ' + state.left.devices.map(nameOf).join(', ') + '. 사용자의 말로 적은 까닭: "' + cell(state.left.because) + '"', ''] : [];
   return ['## play-qa 결과: 실제 결함 ' + n + '건', '', ...left, '대상: ' + state.target, '줄마다 게임을 새로 열어 조작 하나만 하고 앞뒤 화면을 견줬습니다. 게임 파일은 고치지 않았습니다.', '', '### 조작표', ...tableOf(outs), '',
-    '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '',
+    '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '', ...(doubts.length ? ['### 확인할 것(결함으로 세지 않음)', ...doubts.map(doubtWords), ''] : []),
     '### 콘솔', ...(state.errors.length ? state.errors.map((e) => '- ' + cell(e)) : ['오류 없음']), '', '### 한계와 사용자 몫', ...limitsOf(outs, plan, state), '- 그림: ' + dir];
 }

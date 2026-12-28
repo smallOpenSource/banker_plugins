@@ -6,6 +6,9 @@ import { DEVICES, keyOf, kindOf, lengthOf } from './player.mjs';
 const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame', 'saw'];
 const TOP = ['guide', 'rows', 'skip', 'noStart', 'enter', 'settle', 'looks'];
 const KINDS = ['start', 'move', 'score'];
+const LOOK = ['device', 'screen', 'kind', 'at', 'saw', 'code', 'again'];
+/** 화면에서 본 것의 종류와 결함으로 세는지. 글자 내용은 작은 글자를 잘못 읽은 것일 수 있어 세지 않고 확인할 것으로 적음 */
+export const LOOKS = { '깨짐': true, '겹침': true, '잘림': true, '빈 그림': true, '그 밖': true, '글자 내용': false };
 export const VERDICTS = ['됨', '결함', '확인하지 못함'];
 
 export const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
@@ -64,9 +67,13 @@ function actProblem(act, device) {
   if (act.ms !== undefined && !(act.ms >= 20 && act.ms <= 10000)) return 'ms 는 20 에서 10000';
   return ACTS[named[0]](act[named[0]], DEVICES[device]);
 }
+function insideBox(at, { width, height }) {
+  const [x, y, w, h] = list(at);
+  return x >= 0 && y >= 0 && w >= 8 && h >= 8 && x + w <= width && y + h <= height;
+}
 function scoreShape(r) {
-  const { width, height } = DEVICES[r.device], [x, y, w, h] = list(r.at), out = [];
-  if (!(x >= 0 && y >= 0 && w >= 8 && h >= 8 && x + w <= width && y + h <= height)) out.push('at 은 게임 화면 그림의 눈금으로 읽은 숫자 자리 [x, y, 너비, 높이]');
+  const out = [];
+  if (!insideBox(r.at, DEVICES[r.device])) out.push('at 은 게임 화면 그림의 눈금으로 읽은 숫자 자리 [x, y, 너비, 높이]');
   if (r.secs !== undefined && !(r.secs >= 10 && r.secs <= 30)) out.push('secs 는 10 에서 30');
   return out;
 }
@@ -92,6 +99,21 @@ function rowProblems(r, i, plan, devices) {
   if (devices.indexOf(r.device) < 0) return out;
   return out.concat(actsShape(r), r.kind === 'score' ? scoreShape(r) : []);
 }
+// 낱말을 놓고 오타인지 따지는 말. 종류를 잘못 적어 결함으로 세는 것을 막는 덧댐
+const SPELLING = /오타|오탈자|맞춤법|철자|띄어쓰기|\btypo|spelling|misspel/i;
+function lookProblems(l, plan, devices) {
+  if (!isObject(l)) return ['{"device", "screen", "kind", "at", "saw"} 꼴의 객체여야 함'];
+  const odd = Object.keys(l).filter((k) => LOOK.indexOf(k) < 0), kinds = Object.keys(LOOKS), row = plan.rows.find((r) => isObject(r) && r.n === l.screen);
+  return [
+    [odd.length, '모르는 칸 ' + odd.join(', ') + '. 쓸 수 있는 칸: ' + LOOK.join(', ')],
+    [devices.indexOf(l.device) < 0, 'device 는 ' + devices.join(', ') + ' 가운데 하나'],
+    [kinds.indexOf(l.kind) < 0, 'kind 는 ' + kinds.join(', ') + ' 가운데 하나. 오타나 맞춤법처럼 글자를 무엇으로 읽었는지의 문제는 글자 내용'],
+    [l.screen !== 'title' && l.screen !== 'play' && !(row && row.kind !== 'score' && row.device === l.device), 'screen 은 "title"(처음 화면), "play"(게임 화면), 그 기기의 start 나 move 줄 번호(그 조작 뒤의 화면) 가운데 하나'],
+    [devices.indexOf(l.device) >= 0 && !insideBox(l.at, DEVICES[l.device]), 'at 은 그 자리를 처음 화면이나 게임 화면 그림의 눈금으로 읽은 [x, y, 너비, 높이]'],
+    [!filled(l.saw), 'saw(본 것)가 비어 있음'],
+    [LOOKS[l.kind] && SPELLING.test(l.saw), '글자를 무엇으로 읽었는지의 문제는 kind 를 글자 내용 으로 적음']
+  ].filter(([wrong]) => wrong).map(([, text]) => text);
+}
 export function planProblems(plan, devices) {
   const odd = Object.keys(plan).filter((k) => TOP.indexOf(k) < 0), ns = plan.rows.map((r) => r && r.n), out = [];
   if (odd.length) out.push('모르는 이름 ' + odd.join(', ') + '. 쓸 수 있는 이름: ' + TOP.join(', '));
@@ -103,7 +125,7 @@ export function planProblems(plan, devices) {
     out.push(...wrong.map((p) => 'enter.' + d + ': ' + p));
   }
   if (plan.settle !== undefined && !(plan.settle >= 0 && plan.settle <= 20000)) out.push('settle 은 0 에서 20000');
-  plan.looks.forEach((l, i) => { if (!isObject(l) || devices.indexOf(l.device) < 0 || !filled(l.saw)) out.push('looks 의 ' + (i + 1) + '번째: {"device", "saw"} 가 필요함'); });
+  plan.looks.forEach((l, i) => out.push(...lookProblems(l, plan, devices).map((p) => 'looks 의 ' + (i + 1) + '번째: ' + p)));
   return out.concat(plan.rows.flatMap((r, i) => rowProblems(r, i, plan, devices).map((p) => (r && r.n ? r.n + '번 줄: ' : '') + p)));
 }
 

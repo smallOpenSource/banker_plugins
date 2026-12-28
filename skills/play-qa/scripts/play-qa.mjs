@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { list, missingRows, narrowProblem, planProblems, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
-import { bugHint, measuredWords, outcome, reportText, verdictProblem } from './report.mjs';
+import { bugHint, lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from './report.mjs';
 import { serveGame } from './site.mjs';
 import { nextWork, readState, retryFailed, workOn, writeState } from './work.mjs';
 
@@ -72,7 +72,7 @@ async function open(argv) {
   if (narrow) throw new UsageError(narrow);
   if (!web && !fs.existsSync(target)) throw new UsageError('주소(http, https)도 있는 파일도 아님: ' + target);
   const boot = o.boot === undefined ? 0 : numberOf(o.boot, 0, 60000, '--boot');
-  const state = { target: web ? target : path.resolve(target), left: left.length ? { devices: left, because: o.because } : null, devices: {}, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, lines = [];
+  const state = { target: web ? target : path.resolve(target), left: left.length ? { devices: left, because: o.because } : null, devices: {}, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, looks: {}, errors: [] }, lines = [];
   const site = await serveGame(state.target);
   let bw, dir;
   try {
@@ -112,15 +112,19 @@ function rowReport(o) {
   return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
     ...(o.extra && o.extra.length ? ['  이어 찍은 장 모두(열지 않아도 됨): ' + o.extra.map((s) => path.basename(s.file)).join(', ')] : [])];
 }
+function lookReport(plan, state) {
+  return plan.looks.map((l) => lookOutcome(l, state)).flatMap((o, i) => ['looks 의 ' + (i + 1) + '번째 | ' + DEVICES[o.look.device].name + ' | ' + o.look.kind + ' | ' + o.look.saw, o.sheets.length ? '  확대 그림: ' + o.sheets[0].file : '  확대 그림을 만들지 못함. 보고에는 확인할 것으로 나감']);
+}
 function playPictures(state) {
   return Object.entries(state.enter).map(([d, e]) => (e.ok ? DEVICES[d].name + '의 게임 화면: ' + e.file + ' (들어간 방법: ' + (wayName(e.acts, d) || '바로 시작') + ')'
     : DEVICES[d].name + '에서 게임에 들어가지 못함: ' + e.tried.join(' / ')));
 }
 const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값',
-  '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음'];
+  '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음',
+  '- looks 의 확대 그림도 열어 그 항목에 code 와 again(확대 그림에서 다시 본 것)을 적음. 다시 보니 멀쩡하면 그 항목을 지움'];
 function afterRun(dir, plan, state, lost) {
   const file = path.join(dir, 'plan.json'), outs = plan.rows.map((r) => outcome(r, plan, state));
-  say(...outs.map(rowReport), ...playPictures(state));
+  say(...outs.map(rowReport), ...lookReport(plan, state), ...playPictures(state));
   if (lost.starts.length) say('', NEXT, '빠진 시작 줄을 ' + file + ' 의 rows 에 더하고 run 을 다시 실행함. 누를 단추가 따로 있으면 tap 자리를 처음 화면의 눈금으로 고침', rowLines(plan, lost.starts));
   else if (lost.others.length) {
     say('', NEXT, '1. 게임 화면 그림을 열어 게임에 들어갔는지 봄. 아니면 "enter": {"<기기>": [<조작>, ...]} 를 적음. 새로 보이는 안내는 guide 끝에 더함',
@@ -154,7 +158,9 @@ function report(argv) {
   if (missing.length) { say(NEXT, '빠진 줄이 있어 보고 글을 내지 않음. plan.json 에 더하고 run 을 실행함', rowLines(plan, missing)); return 1; }
   if (nextWork(plan, state)) { say(NEXT, '아직 해 보지 않은 일이 있음. ' + command('run', dir)); return 1; }
   const outs = plan.rows.map((r) => outcome(r, plan, state)), bad = outs.map((o) => [o, verdictProblem(o)]).filter(([, p]) => p);
-  if (bad.length) { say(wrongLines(dir, bad.map(([o, p]) => o.row.n + '번 줄: ' + p + o.sheets.map((s) => '\n    그림: ' + s.file).join('')))); return 1; }
+  const pictures = (o) => o.sheets.map((s) => '\n    그림: ' + s.file).join(''), looks = plan.looks.map((l) => lookOutcome(l, state)).map((o, i) => [o, lookProblem(o), i + 1]).filter(([, p]) => p);
+  const all = bad.map(([o, p]) => o.row.n + '번 줄: ' + p + pictures(o)).concat(looks.map(([o, p, i]) => 'looks 의 ' + i + '번째: ' + p + pictures(o)));
+  if (all.length) { say(wrongLines(dir, all)); return 1; }
   const text = reportText(outs, plan, state, dir);
   fs.writeFileSync(out, text.join('\n') + '\n');
   say('[보낼 글] 이 줄과 [보낼 글 끝] 사이를 그대로 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out, '', text, '', '[보낼 글 끝]');

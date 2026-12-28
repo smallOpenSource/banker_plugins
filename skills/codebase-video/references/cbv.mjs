@@ -181,16 +181,24 @@ async function still(o) {
 
 const faultLine = (f) => `${f.kind} ${f.what} ${f.value}${f.unit} (${f.at}초)`;
 
+// 카메라가 실제로 움직였는지. 장면표와 보고가 이 줄을 옮김
+function cameraLine({ turn, shift, zoom }) {
+  const parts = [turn && `방향 ${turn}도`, shift && `자리 ${shift}m`, zoom !== 1 && `배율 ${zoom}배`].filter(Boolean);
+  return parts.length ? `카메라 움직임(처음 장에서 가장 멀 때 ${parts.join(', ')})` : '카메라 움직이지 않음';
+}
+
 async function check(o) {
   const p = openProject(o.dir, o.shot);
-  const faults = [];
+  const [faults, cameras] = [[], []];
   for (const shot of p.shots) {
     const got = await blender(p, shot, { do: 'check' }, o);
     got.faults.forEach((f) => { say(`${shot.name}: ${faultLine(f)}`); faults.push({ shot: shot.name, ...f }); });
+    cameras.push({ shot: shot.name, camera: cameraLine(got.camera) });
   }
-  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults });
+  cameras.forEach((c) => say(`${c.shot}: ${c.camera}`));
+  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults, cameras });
   say('걸린 것 없음');
-  return { faults };
+  return { faults, cameras };
 }
 
 // ---------- time, render ----------

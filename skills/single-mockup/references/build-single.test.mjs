@@ -690,7 +690,7 @@ test("작업 폴더의 out 에 두는 본 빌드는 장부에 1묶음 답(A1~A4)
   const stops = (missing) => {
     const r = real();
     assert.deepStrictEqual([r.status, lastJson(r).exit, fs.existsSync(out), fs.existsSync(report)], [1, 1, false, false], r.stderr);
-    assert.match(r.stderr, new RegExp("1묶음 답이 장부에 없음: " + missing + "\\n[^]*질문을 내고"));
+    assert.match(r.stderr, new RegExp("1묶음 답이 장부에 없음: " + missing + "\\n[^]*질문을 냄"));
   };
   stops("A1, A2, A3, A4"); // 장부가 없음
   rows([{ step: 0, item: "작업 시작", status: "done", evidence: "2026-01-05 09:00" }, row(1, "done", "답: 모든 동작"), row(3, "done", " ")]);

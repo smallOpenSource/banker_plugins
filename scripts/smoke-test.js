@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
@@ -1561,7 +1561,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const NET_CHECK = /\bin15 sh -c 'cd ~ && exec npm ping --fetch-retries=0 --fetch-timeout=10000 --no-update-notifier'|\(cd ~ && npm ping --fetch-retries=0 --fetch-timeout=10000\)|curl(?:\.exe)?(?: --ssl-no-revoke)? (?:-K - )?-sSI -o (?:\/dev\/null|NUL) --connect-timeout 5 --max-time 10\b/;
   const DOWNLOADS = /\b(?:curl|wget|git(?: -c \S+)* clone|npx|npm (?:i|install)\b|pip3? install|pipx install|uv tool install|uvx|dnf (?:-y )?install|apt(?:-get)? (?:-y )?install|brew install|winget install|Invoke-RestMethod|Invoke-WebRequest|nvm install|playwright install|claude plugin (?:marketplace add|install)|omc update)\b/;
   // Code blocks only (a sentence that quotes a command runs nothing), trailing comments cut.
-  const codeBlocks = (text) => [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+  // docs-setup runs its checks from scripts/net-check.sh (Claude Code refuses their nested $(...) on the bash 3.2 of
+  // macOS), so the rules below read the script where the document calls it.
+  const NET_SH = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'scripts', 'net-check.sh'), 'utf8');
+  const codeBlocks = (text) => [...text.replace(/^bash "<S>\/scripts\/net-check\.sh"$/m, () => NET_SH).matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
     .map((m) => ({ at: m.index, lines: m[1].split('\n').map((l) => l.replace(/\s#\s.*$/, '')).filter((l) => !/^\s*#/.test(l)) }));
   const joinedLines = (text) => codeBlocks(text).flatMap((b) => b.lines.join('\n').replace(/\\\n\s*/g, ' ').split('\n'));
   const firstBlockAt = (text, pick) => (codeBlocks(text).find((b) => b.lines.some(pick)) || { at: Infinity }).at;
@@ -1798,8 +1801,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       || lines.some((l) => /\bcurl\b[^|]*"\$I\b/.test(l))
       || lines.some((l) => /\bpython3? -m pip config\b/.test(l) && !/\(cd ~ && \{/.test(l));
   });
-  ok(pyDocs.length === 7 && pyBad.length === 0 && pyDocs.every((f) => /Rocky 8 의 기본 pip\(9\.0\.3, `pip3`\)은 `config` 명령이 없고 `pip` 이름은 없다/.test(fs.readFileSync(path.join(root, f), 'utf8'))),
-     `airgap-4g: the pip index check reads pip's settings (says so when it cannot), cuts the user info and gives curl the URL on its standard input, not in its arguments (docs ${pyDocs.length}, wrong: ${JSON.stringify(pyBad)})`);
+  const docsNet = codeBlocks(docsSetup).map((b) => b.lines.join('\n')).find((b) => /\bconfig list\b/.test(b)) || '';
+  const docsNetOk = /^for P in pip pip3 "python3\.13 -m pip" "python3\.12 -m pip" "python3\.11 -m pip" "python3 -m pip"; do\n {2}L=\$\(cd ~ && \$P config list 2>\/dev\/null\) && [^]*"pip 설정을 읽지 못함[^]*^I=\$\{PIP_INDEX_URL:-\}\n[^\n]*\$\(pick install\)\n[^\n]*\$\(pick global\)\n[^\n]*https:\/\/pypi\.org\/simple\nI=\$\(printf %s "\$I" \| sed -E 's#\^\(\[A-Za-z\]\[A-Za-z0-9\+\.-\]\*:\/\/\)\[\^\/\]\*@#\\1#; s#\/\$##'\)[^]*^printf 'url = "%s"\\n' "\$I\/pip\/" \| curl --ssl-no-revoke -K - -sSI -o \/dev\/null --connect-timeout 5 --max-time 10$/m.test(docsNet)
+    && !/\bcurl -[^|\n]*\$/.test(docsNet) && /^bash "<S>\/scripts\/net-check\.sh"$/m.test(docsSetup) && !/config list (?:\|\||2>)/.test(docsSetup);
+  ok(pyDocs.length === 6 && docsNetOk && pyBad.length === 0 && [...pyDocs, path.join('skills', 'docs-setup', 'SKILL.md')].every((f) => /Rocky 8 의 기본 pip\(9\.0\.3, `pip3`\)은 `config` 명령이 없고 `pip` 이름은 없다/.test(fs.readFileSync(path.join(root, f), 'utf8'))),
+     `airgap-4g: the pip index check reads pip's settings (says so when it cannot), cuts the user info and gives curl the URL on its standard input, not in its arguments (docs ${pyDocs.length}, docs-setup script ${docsNetOk}, wrong: ${JSON.stringify(pyBad)})`);
   // LibreOffice run with a profile under a guessable /tmp name can start from a profile another user made first
   // (macro settings included): the profile goes into a private folder.
   const vpSetup = fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8');
@@ -2009,6 +2015,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     // the RFP a vendor got only said "state acceptance criteria per deliverable", asked for a feature with no result to check, and named the memo, the author's order and the pending approval
     ['skills/rfp-author/SKILL.md', /발송본에는 쓰지 않고 대화와 내부 자료에만 적는다[^]*\n5\. [^]*vendor-check\.mjs" <발송본\.md>`[^]*⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음[^]*⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음[^]*⑩ [^\n]*출처 열과 〈OPEN〉 안도 봄[^]*\n6\. /],
+    ['skills/rfp-author/SKILL.md', /\n5\. [^]*지적마다 1부터 번호를 매기고[^]*"done": false, "why"[^]*\n6\. [^]*변환 직전에 `node "<S>\/scripts\/vendor-check\.mjs" --findings [^]*"답에 그대로 옮길 줄" 만 글자 그대로 옮긴다[^]*"모두 반영했다" 고 쓰지 않고/],
     ...['rfp-skeleton', 'rfp-skeleton-public'].map((k) => [`skills/rfp-author/templates/${k}.md`, /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/]),
     // the only template had the public-bid chapters, so an RFP for a direct order came out with no technical and no non-functional chapter
     ['skills/rfp-author/SKILL.md', /틀과 배점표는 발주 방식으로 함께 하나만 고른다: 직발주\(기본 모드\)는 `templates\/rfp-skeleton\.md`[^\n]*공공 입찰은 `templates\/rfp-skeleton-public\.md`[^]*\n3\. [^\n]*2단계에서 고른 틀을 채우고[^]*\n5\. [^]*공공 입찰을 골랐을 때만 파일 앞에 `--public`/],
@@ -2087,7 +2094,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],
     ['skills/all-in-one/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^]*ralph-signoff\.mjs' '<repo>'`[^]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^]*never set `architectVerified` by hand or through OMC's `dist`\s+functions[^]*^### Final report[^]*Stop hook turns the report back:\s+ralph is still on/m],
     ['skills/ultra-init/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^\n]*ralph-signoff\.mjs' '<repo>'`[^\n]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^\n]*never set `architectVerified` by hand or through OMC's `dist` functions[^]*^### Phase 4 [^\n]*\n[^\n]*What cancel says is not the answer[^\n]*send the whole summary again/m],
-    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- 브라우저를 쓸 수 없으면 확인하지 못했다고 적는다/m],
+    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
@@ -2108,7 +2115,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
-    ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다[^]*```[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
+    ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*<폴더>\/cache\/check\.md 를 읽고[^]*```[^]*결과 번호가 없거나 다르면 채워 넣지 않고 새 에이전트를 띄운다[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
+    ['skills/editable-motion-graphic/references/check.md', /report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다/],
     // a render approved in chat was left out of decisions.json: --record only took the stage of curate-input.json
     ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
     // the reply named a wood grain no picture showed, and gave the first frame's estimate (79 s) as the render time (40 s)
@@ -2266,9 +2274,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // Seven edits went in, the report said six, and the user agreed to change the original on that number.
     ['skills/humanizer/SKILL.md', /`consensus\.mjs report` 의 `적용한 수정: N곳` 줄과 그 아래 목록을 그대로 보여 주고 원본에 쓸지 묻는다/],
     // CLAUDE_CONFIG_DIR was set, the settings went into ~/.claude, and the report called the sandbox configured; exit 71 was left out.
-    ['skills/setup-sandbox/SKILL.md', /^## 6\. Claude Code 배선\n[^]*^S="\$\{CLAUDE_CONFIG_DIR:-\$HOME\/\.claude\}\/settings\.json"; [^\n]*\n\(cd ~ && python3 - "\$S" <<'EOF'[^]*설정 파일은 거기 찍힌 절대 경로로만 적는다[^]*^## 검증 \(보고 의무\)\n[^]*echo "답에 그대로 옮길 줄: \$\{N\}확인에서 실패한 명령:/m, /^timeout /m],
+    // The sandbox was switched on first; every later Bash ended with 71, and the report said codex was not installed though that check never ran.
+    ['skills/setup-sandbox/SKILL.md', /^## 6\. Codex 배선\n[^]*^## 7\. 검증 \(보고 의무\)\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*"없다"[^\n]*확인이 실제로 돌아 없다고 낸 것에만 적는다[^]*^## 8\. Claude Code 배선 \(맨 마지막\)\n[^]*^S="\$\{CLAUDE_CONFIG_DIR:-\$HOME\/\.claude\}\/settings\.json"; [^\n]*\npython3 "<S>\/scripts\/claude-sandbox\.py" "\$S"\n[^]*설정 파일은 거기 찍힌 절대 경로로만 적는다[^]*`sandbox\.enabled` 가 방아쇠다[^]*^## 함정/m, /^timeout /m],
     // The report listed what it had installed and never said that the sandbox itself comes with Windows.
-    ['skills/setup-sandbox/SKILL.md', /^ {2}Darwin\)\n {4}N="[^"\n]*macOS 에 내장돼 있어 따로 깔 것이 없음[^]*^ {2}"답에 그대로 옮길 줄: [^\n]*Windows 에 내장돼 있어 따로 깔 것이 없음\.[^\n]*WSL2 안에서 설정해야 함\.[^\n]*실패한 명령: \$\(\$bad/m],
+    ['skills/setup-sandbox/scripts/setup-check.sh', /macOS 에 내장돼 있어 따로 깔 것이 없음"/, /\btimeout /],
+    ['skills/setup-sandbox/scripts/setup-check.ps1', /Windows 에 내장돼 있어 따로 깔 것이 없음'[^]*WSL2 안에서 설정해야 함'/],
     // A session said the last character of a kinetic scene was still coming in: it only has the accent color.
     ['skills/video-gen/SKILL.md', /^\| `kinetic` \|[^\n]*마지막 글자 하나는 늘 강조색[^]*^### 4\. 미리 보기\n[^]*움직이는 중인지는 시각이 다른 `still` 둘을 견줘서만 말한다[^]*^### 5\. 렌더/m],
     // The script aimed at 1:05 and the report only said "about 39 seconds".
@@ -2298,11 +2308,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
     ['skills/docs-setup/SKILL.md', /^- \*\*Windows\*\* 는 [^\n]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
+    // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
+    ['skills/docs-setup/SKILL.md', /^chmod \+x ~\/bin\/plantuml\nbash "<S>\/scripts\/path-line\.sh"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
     // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
-    ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*'cargo --version', 'rustc --version'[^]*'codex sandbox -- cmd \/c echo sandbox-ok'[^]*"종료 \$LASTEXITCODE, [^\n]*새 터미널에서 \$\{c\}: \$r[^]*뒤이은 물음에 답할 때도 같음[^]*실행해 확인한 것만 [^\n]*판[^\n]*실행하지 않은 것은 "미확인"[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
+    ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*글에 없는 것을 된다고 적지 않는다[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
     // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
     ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*'python --version', 'py -3\.11 --version'[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
     // the report paired CVE and GHSA numbers crosswise: no command had read a pair, they were matched by order
@@ -2366,7 +2378,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
-    ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`STOP stopped` 가 나온 것만 끔으로 센다[^]*- 못 본 항목: 이름과 까닭/, /http\.server/],
+    ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*- 걸린 시간은 그 글의 걸린 시간 줄만 옮긴다[^]*- 못 본 항목: 이름과 까닭/, /http\.server/],
+    ['skills/editable-motion-graphic/references/check.md', /열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`STOP stopped` 가 나온 것만 끔으로 센다/, /http\.server/],
     // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
     // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence

@@ -3664,8 +3664,16 @@ class Result(Cutting, unittest.TestCase):
         drawn = first.pop("이번 build 에서 새로 그린 장")
         self.assertRegex(drawn, r"^입체 층 [1-9]\d*장, 정지 그림 \d+장\. 다시 쓴 장: 입체 층 \d+장, ")
         self.assertEqual(first["알림"], "없음")
-        kept = {**first, "지금 영상을 만든 build 에서 새로 그린 장": drawn}
-        self.assertEqual(len(kept), len(first) + 1)
+        secs = json.loads((root / "out/report.json").read_text("utf-8"))["secs"]
+        took = first.pop("이번 build 에 걸린 시간")
+        whole = re.fullmatch(r"([\d.]+)초\(화면 [\d.]+초, 입체 층 [\d.]+초, 합성 [\d.]+초, 영상 [\d.]+초\)", took)
+        self.assertAlmostEqual(float(whole[1]), sum(secs.values()), places=1)
+        kept = {
+            **first,
+            "지금 영상을 만든 build 에서 새로 그린 장": drawn,
+            "지금 영상을 만든 build 에 걸린 시간": took,
+        }
+        self.assertEqual(len(kept), len(first) + 2)
         self.paint(root, alt="다른 글")
         for word in ("바꾼 파일: index.html", "바뀐 것이 없어"):  # 다시 돌려도 같은 줄이 나온다
             text = self.built(root)
@@ -3674,7 +3682,40 @@ class Result(Cutting, unittest.TestCase):
             self.assertRegex(again.pop("확인 판정"), "^비어 있음")
             now = again.pop("이번 build 에서 새로 그린 장")
             self.assertRegex(now, r"^입체 층 0장, 정지 그림 0장\. ")
+            now = again.pop("이번 build 에 걸린 시간")
+            self.assertRegex(now, r"^[\d.]+초\(화면 [\d.]+초, 입체 층 [\d.]+초\)$")
             self.assertEqual(again, kept)
+
+    def test_number_is_filled_in(self):
+        """emg: 결과 번호는 build 가 report.json 과 확인 에이전트에게 줄 글에 채우고, 번호 없는 판정은 새로 받게 함"""
+        root = self.small()
+
+        def told():
+            """build 가 낸 번호. 에이전트가 읽는 두 자리와 같아야 한다."""
+            number = re.search(r"결과 (\w{8}) 를 본", self.built(root))[1]
+            report = json.loads((root / "out/report.json").read_text("utf-8"))
+            self.assertEqual((next(iter(report)), report["number"]), ("number", number))
+            form = (root / "cache/check.md").read_text("utf-8")
+            self.assertIn(f"\nAPPROVE, 결과 {number}, 못 본 항목: ", form)
+            for word in ("<폴더>", "<S>", "<결과 번호>", "```"):
+                self.assertNotIn(word, form)
+            place = root.resolve().as_posix()
+            self.assertIn(f'serve.mjs" "{place}/out" --state "<임시 폴더>/play.json"', form)
+            self.assertTrue(pathlib.Path(re.search(r'node "(.+?serve\.mjs)"', form)[1]).is_file())
+            return number, report["output"]
+
+        first, output = told()
+        self.paint(root, alt="다른 글")
+        second, same = told()
+        self.assertNotEqual(first, second)
+        self.assertEqual(output, same)
+        rest = "못 본 항목: 없음, 서버: 띄움 1 끔 1"
+        for given in (f"APPROVE, 결과 {output}, {rest}", f"APPROVE, {rest}"):
+            code, text = inside("report", root, "--verdict", given)
+            head = text.splitlines()[0]
+            self.assertEqual(code, 1)
+            self.assertIn("결과 번호가 없음. 채워 넣지 말고 새 에이전트", head)
+            self.assertNotIn(second, head)
 
     def test_report_needs_a_verdict(self):
         """emg: 지금 결과를 본 APPROVE 를 받아야 보고가 완성되고, 글자를 고치면 앞 판정은 쓰지 못함"""

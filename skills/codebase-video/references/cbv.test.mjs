@@ -143,6 +143,19 @@ test('still: 기본 6장을 낮은 품질로, --at 은 그 시각, --zoom 은 �
   assert.ok(fs.existsSync(path.join(dir, 'out', 'still-01-a-prev.png')), '앞 회차 그림이 남음');
 });
 
+test('check: 장면마다 카메라가 움직였는지 한 줄로 냄. 흠이 있어도 내고, 흠으로 세지 않음', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, '# CAMERA {"turn":20.5,"shift":0.31,"zoom":1.4}'));
+  const r = cbv(['check', '--dir', dir], { env });
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^01-a: 카메라 움직이지 않음\n02-b: 카메라 움직임\(처음 장에서 가장 멀 때 방향 20\.5도, 자리 0\.31m, 배율 1\.4배\)\n걸린 것 없음$/m);
+  assert.deepEqual(r.last.cameras.map((c) => c.shot), ['01-a', '02-b']);
+  fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, '# FAULT'));
+  const bad = cbv(['check', '--dir', dir], { env });
+  assert.deepEqual([bad.code, bad.last.faults.length, bad.last.cameras[1].camera], [1, 1, '카메라 움직이지 않음']);
+});
+
 test('check: 걸리면 1 과 목록, 없으면 0. 장면 오류는 1 과 파일, 줄 번호', (t) => {
   const root = tempDir(t);
   const [env, dir] = [fakePrograms(root), two(root)];
