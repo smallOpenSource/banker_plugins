@@ -447,8 +447,7 @@ do not end the run or hand the user the choice. When it has its end word, write 
 takes `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'`, since
 `<g>` is not removed yet, and `--plan '<path>'` for each file Stage 1 wrote (when
 `codex-plan.md` stood in for OMX's ralplan, also `--plan-by` with its `계획:` line
-up to the paths). Read `<g>/evidence.md` now, before the cleanup, and the test
-counts in the `tests` output of iteration 0 and of the last one: it must
+up to the paths). Read `<g>/evidence.md` now, before the cleanup: it must
 hold, in `seq` order, the iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
 (iteration 1 or later); `scenarios` has no iteration 0, and a `<g>` made anew
 after the old one was gone holds only ralph-qa's. If something is missing, do not
@@ -491,12 +490,15 @@ ralph is still on, so call `/oh-my-claudecode:cancel` and send the report again.
 
 Below the block, briefly and honestly, in Korean (see "Answer language"):
 
-- **Plan**: consensus reached? Any alternatives rejected and why (1 line).
+- **Plan**: consensus reached? Any alternatives rejected and why (1 line). Then
+  where the build differs from the plan, written here: read the plan file again
+  beside the final tree, after the last fix. Say that a file records the
+  differences only after reading that file again and finding each of them there.
 - **Implementation**: stories/stages completed, every file this run changed (the
   paths in `git status --porcelain -uall`, test files included, and those of any
   commit ralph made), the ralph critic verdict.
-- **QA**: the `--qa` goals, the tests as `시험: 고치기 전 <N>개, 지금 <M>개` (the
-  total is not the number added), the result of the `<g>` cleanup (removed, or the path
+- **QA**: the `--qa` goals (the number of tests is the `시험:` line of the block:
+  count none yourself and write no other number anywhere in the answer), the result of the `<g>` cleanup (removed, or the path
   left and why), the blockers left (STOPPED), and the baseline failures that
   predate the change (the `baseline` gates and ralph's Step-8 list), listed apart.
 - **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
