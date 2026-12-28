@@ -511,6 +511,13 @@ function pairing(dirs, rows, { groups, twoIn, title, again, last }) {
 
 // ---------- 못 찾았다는 방법 ----------
 
+// 받으려고 한 주소인가(실패한 것도 듦)와, 받아 둔 글들
+export const received = (dir, url) => compare(dir, url, '') !== null;
+export function bodiesIn(dirs) {
+  const folders = dirs.map((d) => path.join(d, 'raw')).filter((d) => fs.existsSync(d));
+  return folders.flatMap((d) => fs.readdirSync(d).filter((n) => n.endsWith('.md')).map((n) => fs.readFileSync(path.join(d, n), 'utf8')));
+}
+
 // 이번에 받은 글 모두. 표에 올리지 않은 쪽도 든다
 function bodiesOf(dirs, sources) {
   const urls = together(sources.flatMap((s) => urlsIn(s.url)), dirs.flatMap((d) => fetched(d).map((f) => f.url))), files = new Map();

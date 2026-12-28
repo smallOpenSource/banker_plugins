@@ -1784,6 +1784,39 @@ test("부른 스킬이 있고 구절만 걸린 채 clean 을 부르면, 다음 c
   }, SPECS, "--next", NEXT);
 });
 
+// 2026-12-28 Windows 세션(210w)의 한계 줄. 검색 결과에는 docs.gitlab.co.jp 만 있었음
+test("이번 조사에서 본 적 없는 주소는 비슷한 본 주소와 함께 돌려보내고, 끝내 고치지 않으면 지운 뒤 그 사실을 적음", () => {
+  const JP = "https://docs.gitlab.co.jp/ee/development/migration_style_guide.html", COM = JP.replace(".co.jp", ".com"), UNOPENED = `- 열지 않은 1차 자료: 마이그레이션 스타일 가이드(${COM} 계열 검색 결과만 봄), 공개 글 https://b.example/x`;
+  const row = (type, part) => JSON.stringify({ type, message: { content: [part] } });
+  const record = (dir, found) => {
+    const project = join(dir, "config", "projects", "p");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "s-1.jsonl"), [row("assistant", { type: "tool_use", id: "1", name: "WebSearch", input: { query: "gh-ost replica test incident" } }), ...(found ? [row("user", { type: "tool_result", tool_use_id: "1", content: found })] : [])].join("\n"));
+  };
+  const flow = (found, fn) => withPages(GOOD.replace("- 웹 검색: 됨", `- 웹 검색: 됨\n${UNOPENED}`), ({ dir, file, edit }) => {
+    record(dir, found);
+    fn({ dir, file, edit, check: () => spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" }) });
+  });
+  const results = `Links: [{"title":"guide","url":"${JP}"},{"title":"x","url":"https://b.example/x"},{"url":"https://a.example/old"}]`;
+  flow(results, ({ dir, file, edit, check }) => {
+    const { stdout } = check();
+    assert.match(stdout, /^고칠 것 1개\. [^\n]*\n- 이번 조사에서 본 적 없는 주소: https:\/\/docs\.gitlab\.com\/ee\/development\/migration_style_guide\.html \([^\n]*<이 주소>\)\. 본 주소 가운데 비슷한 것: https:\/\/docs\.gitlab\.co\.jp\/ee\/development\/migration_style_guide\.html \.[^\n]*주소를 빼고 이름만 적음/);
+    edit(COM, JP);
+    assert.doesNotMatch(check().stdout, /본 적 없는 주소/);
+    edit(JP, COM);
+    writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5 } }));
+    const next = check();
+    sheet(dir, idsIn(next.stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /마이그레이션 스타일 가이드\(주소 확인 못 함 계열/);
+    assert.match(sent(done.stdout), /본 적 없는 주소 1개를 지우고 "주소 확인 못 함" 으로 적음/);
+    assert.ok(!readFileSync(file, "utf8").includes(COM));
+    assert.ok(readFileSync(file, "utf8").includes("https://b.example/x"), "본 주소는 그대로 둠");
+  });
+  flow("", ({ check }) => assert.doesNotMatch(check().stdout, /본 적 없는 주소/, "검색 결과가 기록에 없으면 가리지 않음"));
+});
+
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
     withPages(text, ({ dir, check }) => {
