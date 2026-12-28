@@ -17,7 +17,7 @@ import { FF, SIZE, TEXT, avg, between, chip, cmap12, db, fakeFfmpeg, ffmpeg, fir
 import { findBlacks, findCuts, findFlashes, findJumps, findStills, rate, readPicture, sheetFrames, soundState } from './measure.mjs';
 import { joinFilters, level, placeOf, planned, settle, target } from './merge.mjs';
 import { copies, ducking, fades } from './mix.mjs';
-import { reportLines } from './report.mjs';
+import { reportLines, sendNext } from './report.mjs';
 import { placeNew, save } from './store.mjs';
 import { laid, readEdits, sized } from './timeline.mjs';
 
@@ -306,7 +306,7 @@ test('보낼 글: 구간의 완성본 시각과 잘라 낸 시간을 셈해 적�
     '- drop: 4.00초 ~ 7.00초(영상의 끝), "조각 2: 위에서 아래로" 1판',
     '잘라 낸 시간(받은 조각의 시각): "조각 2: 위에서 아래로" 1판의 3.00초 ~ 4.00초(완성본 7.00초, drop 의 끝)',
     '동작이 끝나기 전에 끝날 수 있음: 완성본 7.00초(drop 의 끝). 조각을 잘라 낸 자리이니 직접 봐 주십시오.',
-    '받은 조각의 소리(크기를 맞추기 전): -29.5 LUFS("조각 1: 왼쪽에서 오른쪽으로" 1판, "조각 2: 위에서 아래로" 1판)',
+    '받은 조각의 소리(크기를 맞추기 전): -29.5 LUFS, 가장 큰 순간 -15.7 dBTP("조각 1: 왼쪽에서 오른쪽으로" 1판, "조각 2: 위에서 아래로" 1판)',
     '완성본의 소리(크기를 맞춘 뒤): 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 음악이나 말소리를 청하지 않은 영상입니다. 조각에 든 소리가 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
     '계획한 길이: 8초보다 1.00초 짧음',
   ]);
@@ -320,7 +320,7 @@ test('보낼 글: 나눈 조각, 겹침, 빠르기, 멈춤, 소리 뺀 구간', 
   assert.deepEqual(mixed.slice(4, 7), ['- x: 0.00초 ~ 2.00초, "a" 1판, 빠르기 2배', '- y: 1.50초 ~ 6.50초(영상의 끝), "b" 1판, 앞 구간과 0.50초 겹침, 끝 1.00초는 멈춘 그림, 조각의 소리 없음', '잘라 낸 시간: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감']);
   assert.ok(mixed.includes('계획한 길이: 5초보다 1.50초 김'));
   const quiet = sentOf([{ id: 'x', slot: 'a', sound: 'mute' }], { silent: true });
-  assert.ok(quiet.includes('완성본의 소리: 없음') && quiet.some((l) => /^받은 조각의 소리.*-29\.5 LUFS/.test(l)) && !quiet.join().includes('조각의 소리 없음'));
+  assert.ok(quiet.includes('완성본의 소리: 없음. 받은 조각에 있던 소리를 끈 구간: x(-29.5 LUFS, 가장 큰 순간 -15.7 dBTP). 살리려면 말씀해 주십시오') && quiet.some((l) => /^받은 조각의 소리.*-29\.5 LUFS/.test(l)) && !quiet.join().includes('조각의 소리 없음'));
 });
 
 test('보낼 글: 잘라 낸 앞뒤만 동작이 끊길 수 있는 자리로 냄', () => {
@@ -344,13 +344,31 @@ test('보낼 글: 받은 조각의 소리와 완성본의 소리를 이름을 �
   assert.match(lines({ heard: { lufs: -70, peak: -20, seconds: 0.2 } })[0], /너무 짧아 크기를 못 잼/);
 });
 
+// 2026-12-28 세션: -29.5 LUFS 의 소리를 끄고 "원래 소리가 거의 없었고", 모음 그림만 보고 "이음매가 자연스럽고" 라고 답함
+test('보낼 글: 끈 소리는 잰 값과 함께 구간마다 적고, 원래 소리가 없으면 끈다고 하지 않음. 이음매와 움직임은 확인하지 못했다고 함', () => {
+  const sound = (items, more) => sentOf(items, more).find((l) => /^완성본의 소리/.test(l));
+  const [on, off] = [{ id: 'x', slot: 'a' }, { id: 'y', slot: 'b', sound: 'mute' }];
+  const told = '. 받은 조각에 있던 소리를 끈 구간: ';
+  assert.ok(sound([on, off]).endsWith(`${told}y(-29.5 LUFS, 가장 큰 순간 -15.7 dBTP). 살리려면 말씀해 주십시오`));
+  assert.ok(sound([{ ...on, sound: 'mute' }, off], { silent: true }).includes(`없음${told}x, y(-29.5 LUFS,`));
+  assert.ok(sound([off], { silent: true, heard: { lufs: -70, peak: -20, seconds: 0.2 } }).includes(`${told}y(너무 짧아 크기를 못 잼)`));
+  assert.ok(!sound([on]).includes(told));
+  for (const heard of [null, { lufs: -70, peak: -99, seconds: 4 }]) assert.equal(sound([off], { silent: true, heard }), '완성본의 소리: 없음');
+  const lines = sentOf([on, off]);
+  assert.match(lines[lines.length - 1], /정지 그림으로만 보았습니다\. 이음매와 움직임이 자연스러운지[^\n]*확인하지 못했습니다/);
+  // 할 일은 JSON 의 한 칸이라 따옴표와 역슬래시가 없어야 그대로 읽힘
+  const next = sendNext(lines);
+  assert.ok(next.endsWith(`끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`));
+  assert.equal(JSON.stringify(sendNext(['완성본: C:\\영상\\a.mp4', '끝'])).includes('\\'), false);
+});
+
 test('보낼 글: 구간이 몇이든 10~15줄이고 하나도 빠지지 않음', () => {
   for (const n of [1, 2, 5, 6, 11, 40]) {
     const lines = sentOf(Array.from({ length: n }, (_, i) => ({ id: `s${i}`, slot: `c${i}`, end: n % 2 ? 4 : 3.999, ...(n === 5 ? { start: 0.01 } : {}) })));
     assert.ok(lines.length >= 10 && lines.length <= 15, `${n}: ${lines.length}`);
     for (let i = 0; i < n; i += 1) assert.ok(lines.join('\n').includes(`s${i}: ${(i * 4).toFixed(2)}초 ~ `), `${n} 가운데 ${i}`);
     assert.match(lines.at(-2), /AI 로 만들었다고 밝혀/);
-    assert.match(lines.at(-1), /모릅니다\. 처음부터 끝까지 직접 보고 들어/);
+    assert.match(lines.at(-1), /확인하지 못했습니다\. 처음부터 끝까지 직접 보고 들어/);
   }
 });
 
@@ -1346,7 +1364,7 @@ ffmpegTest('merge: 모두 mute 여도 되고, 빠진 판과 빈 목록과 받지
   p.write({ segments: [{ id: 'a', slot: 'a', use: 1, sound: 'mute' }] });
   const quiet = merged(p.dir);
   assert.equal(quiet.code, 0);
-  assert.match(quiet.out, /\n완성본의 소리: 없음\n/);
+  assert.match(quiet.out, /\n완성본의 소리: 없음\. 받은 조각에 있던 소리를 끈 구간: a\(-[\d.]+ LUFS, 가장 큰 순간 -[\d.]+ dBTP\)\. 살리려면/);
   assert.equal(run(['merge', '--dir', p.dir, '--out', path.join(p.dir, 'upload/final/9.mp4')]).code, 2);
   const kept = fs.readFileSync(path.join(p.dir, 'edits.json'), 'utf8');
   assert.match(run(['merge', '--dir', p.dir, '--out', path.join(p.dir, 'edits.mp4')]).last.reason, /이미 있는 파일은 덮지 않음: .*edits\.json/);

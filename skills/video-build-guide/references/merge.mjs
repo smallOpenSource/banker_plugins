@@ -10,7 +10,7 @@ import { THREADS, alone, ff, inWork, input } from './ffmpeg.mjs';
 import { BRIEF, cutShort, faultNotes, inspectFinal, spans } from './inspect.mjs';
 import { LIMITS, measured, rate, soundState } from './measure.mjs';
 import { Mix, addMusic, fades, master, power } from './mix.mjs';
-import { SEND, reportLines } from './report.mjs';
+import { reportLines, sendNext } from './report.mjs';
 import { staleUses, unused, uploadsOf } from './status.mjs';
 import { placeNew, tidy } from './store.mjs';
 import { laid, narrationAt, outDir, readEdits, sourceOf } from './timeline.mjs';
@@ -291,8 +291,9 @@ export async function runMerge(dir, asked) {
     const seen = await inspectFinal(out, path.join(outDir(dir), 'inspect'));
     const { next, ...rest } = seen;
     // 걸림이 있으면 건넬 완성본이 아니므로 보낼 글을 내지 않음
-    if (!seen.code) console.log(['[보낼 글]', ...reportLines({ file: out, kit, ...got, silent: silentOf(got), values: seen.values }), '[보낼 글 끝]'].join('\n'));
+    const lines = seen.code ? [] : reportLines({ file: out, kit, ...got, silent: silentOf(got), values: seen.values });
+    if (lines.length) console.log(['[보낼 글]', ...lines, '[보낼 글 끝]'].join('\n'));
     // 할 일(next)이 출력의 맨 끝에 오게 둠
-    return { ...rest, reason: `${path.basename(out)}: ${seen.reason}`, file: out, notes: [...notes, ...seen.notes], credit: CREDIT, next: seen.code ? next : SEND };
+    return { ...rest, reason: `${path.basename(out)}: ${seen.reason}`, file: out, notes: [...notes, ...seen.notes], credit: CREDIT, next: lines.length ? sendNext(lines) : next };
   });
 }

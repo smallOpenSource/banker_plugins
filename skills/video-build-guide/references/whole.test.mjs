@@ -33,9 +33,11 @@ test('처음부터 끝까지', { skip }, (t) => {
   // 보낼 글이 있고, 할 일은 그 뒤 출력의 맨 끝에 옴
   const [, sent, last] = /\n\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n([^\n]*)\n$/.exec(film.out);
   assert.ok(sent.startsWith(`완성본: ${film.file}\n길이: 4.00초\n크기: 320x568, 초당 24장\n`), sent);
-  assert.match(sent, /\n- one: 0\.00초 ~ 2\.00초, [^\n]*\n- two: 2\.00초 ~ 4\.00초\(영상의 끝\), [^\n]*\n잘라 낸 시간\(받은 조각의 시각\): [^\n]*2\.00초 ~ 2\.\d+초\(완성본 2\.00초, one 의 끝\) \/ [^\n]*\(완성본 4\.00초, two 의 끝\)\n동작이 끝나기 전에 끝날 수 있음: 완성본 2\.00초\(one 의 끝\), 4\.00초\(two 의 끝\)[^\n]*\n받은 조각의 소리\(크기를 맞추기 전\): -[\d.]+ LUFS\([^\n]*\n완성본의 소리\(크기를 맞춘 뒤\): 전체 -1[56][\d.]* LUFS, [^\n]* dBTP\n계획한 길이: 4초와 같음\n/);
+  assert.match(sent, /\n- one: 0\.00초 ~ 2\.00초, [^\n]*\n- two: 2\.00초 ~ 4\.00초\(영상의 끝\), [^\n]*\n잘라 낸 시간\(받은 조각의 시각\): [^\n]*2\.00초 ~ 2\.\d+초\(완성본 2\.00초, one 의 끝\) \/ [^\n]*\(완성본 4\.00초, two 의 끝\)\n동작이 끝나기 전에 끝날 수 있음: 완성본 2\.00초\(one 의 끝\), 4\.00초\(two 의 끝\)[^\n]*\n받은 조각의 소리\(크기를 맞추기 전\): -[\d.]+ LUFS, 가장 큰 순간 -[\d.]+ dBTP\([^\n]*\n완성본의 소리\(크기를 맞춘 뒤\): 전체 -1[56][\d.]* LUFS, [^\n]* dBTP\n계획한 길이: 4초와 같음\n/);
   assert.equal(Object.keys(JSON.parse(last)).at(-1), 'next');
-  assert.match(film.next, /\[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄.*글에 없는 시각과 장면은 짐작하지 않음$/);
+  assert.match(film.next, /\[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄.*글에 없는 시각과 장면은 짐작하지 않음\. /);
+  const lines = sent.split('\n');
+  assert.ok(film.next.endsWith(`마지막 답의 첫 줄은 '완성본:' 으로 시작하는 줄, 끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`), film.next);
   assert.equal(fs.readdirSync(path.join(dir, 'out')).some((f) => f.startsWith('.')), false);
   ok(vbg('inspect', '--file', film.file));
   assert.deepEqual(fs.readdirSync(from).sort(), ['a.mp4', 'b.mp4', '음악.wav', '해설.wav'].sort());
