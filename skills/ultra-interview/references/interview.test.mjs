@@ -126,15 +126,96 @@ test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감
 // 2026-12-28 Rocky 8 세션(170r2): "공휴일" 이 걸리자 정한 말에서 "공휴일도 제외" 를 빼고 공휴일의 정의만 새 가정으로 적어, 휴가 일수에서 뺀다는 결정이 사라짐
 test('법이 정할 만한 말이 든 결정을 돌려보낼 때 그 말을 지우지 말고 그 줄에 남기라고 함', () => {
   const day = (more) => P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?', decided: '주말을 빼고, 공휴일도 사내 목록으로 제외', how: '추천', ...more });
-  const keep = /#2 법이나 규정이[^\n]*이 말을 지워서 지나가지 않음\. [^\n]*이 줄의 text 와 decided 에 그대로 두고, 법이 정하는 사실[^\n]*만 새 번호의 가정으로 나눔/;
+  const keep = /#2 법이나 규정이[^\n]*이 말을 지우지 않음\(지우면 다시 돌려보냄\)\. /;
   const first = finish(asked(E(1), P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?' })), [E(1), day()]);
   assert.equal(first.code, 1);
   assert.match(first.out, keep);
+  assert.match(first.out, /이 줄을 이렇게 바꿈: \{"n":2,[^\n]*공휴일도 사내 목록으로 제외","how":"추천","notLaw":"<[^\n]*"items": \[2\][^\n]*법이 정하는 사실[^\n]*새 번호의 가정으로/);
   const second = finish(asked(E(1), P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?' })), [E(1), day({ notLaw: '휴가 일수에서 뺄지는 회사가 정함' })]);
   assert.equal(second.code, 1);
   assert.match(second.out, keep);
   assert.match(second.out, /research 에 이 번호로 연 자리가 없음\.[^\n]*그 조사 줄의 items 에 이 번호를 더하고/);
   assert.doesNotMatch(second.out, /notLaw 에 그렇게 본 까닭을 적/, '이미 적은 것을 다시 적으라고 하지 않음');
+});
+
+// 2026-12-28 Rocky 8 세션(185r)의 항목 파일을 줄여 씀. #19 가 걸리자 바로 다음 명령에서 "주말은 ..." 으로 바꿔 지나갔고, 확정 글에는 공휴일을 어떻게 셀지가 없는데 "미해결 0" 이었음
+const WORK_LAW = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=근로기준법&joNo=006000&mode=10', ASKED_19 = '주말과 공휴일은 신청 일수에서 뺄 것인가?';
+const holiday = (row, ...more) => Object.assign(draft(), {
+  items: [E(2, { text: '1년간 80% 이상 출근한 직원의 연차 = 15일', url: WORK_LAW, basis: '제60조 제1항 “사용자는 1년간 80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다.”' }), P(16, { text: '신청 시 사유 입력을 필수로 하는가?' })].concat(row || [], more),
+  research: [{ items: [2], opened: [WORK_LAW], result: '제60조 본문을 읽음. [시행 2026. 12. 10.]' }]
+});
+const P19 = (more) => P(19, { text: ASKED_19, ...more }), WEEKEND = P(19, { text: '주말은 신청 일수에서 뺄 것인가?' });
+const LOST_19 = /- #19 의 "공휴일" 을\(를\) 정하는 줄이 없음\. 앞의 글은 "주말과 공휴일은 신청 일수에서 뺄 것인가\?"\. [^\n]*이 줄로 되돌림: (\{"n":19,[^\n]*?\})\. 요청 범위 밖이면/;
+const linked = (d) => { d.research[0].items.push(19); return d; };
+function told19() {
+  const file = draftFile(holiday(P19())), r = run('ask', file);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /- #19 법이나 규정이[^\n]*\("공휴일"\)이 있음\. 이 말을 지우지 않음\(지우면 다시 돌려보냄\)\. 사람이 고를 것이면 이 줄을 이렇게 바꿈: \{"n":19,[^\n]*"notLaw":"<[^\n]*research 줄\(예: 1번째 줄\)의 items 에 19 /);
+  return file;
+}
+const resend = (file, d, name = 'ask') => { save(file, d); return run(name, file); };
+
+test('걸린 낱말을 지우고 다시 내면 사라진 말과 되살릴 줄을 냄. 되돌리거나 범위 밖이라고 적으면 지남', () => {
+  const file = told19(), lost = [holiday(WEEKEND), holiday(null), holiday(WEEKEND, I(20, { text: '공휴일 = 관공서의 공휴일에 관한 규정이 정하는 날을 따름', basis: '본문 확인 못 함. law.go.kr 에서 확인' }))];
+  for (const d of lost.slice(0, 2)) assert.match(resend(file, d).out, LOST_19);
+  const row = JSON.parse(LOST_19.exec(resend(told19(), lost[2]).out)[1]);
+  assert.equal(row.text, ASKED_19);
+  assert.match(resend(told19(), linked(holiday(row))).out, /#19 법이나 규정이/, '틀의 <까닭> 을 그대로 두면 적은 것이 아님');
+  assert.match(body(resend(file, linked(holiday(P19({ notLaw: '뺄지는 법에 없고 회사가 고름' })))).out), /\*\*#19\*\* 주말과 공휴일은/);
+  assert.equal(resend(told19(), linked(holiday(WEEKEND, P(20, { text: '공휴일도 신청 일수에서 뺄 것인가?', notLaw: '회사가 고름' })))).out.includes('정하는 줄이 없음'), false, '새 번호로 나눈 것은 지운 것이 아님');
+  const out = body(resend(told19(), holiday(WEEKEND, P(20, { text: '공휴일을 신청 일수에서 뺄 것인가?', removed: '첫 판은 주말만 다룸' }))).out);
+  assert.match(out, /삭제 1: #20 "공휴일을 신청 일수에서 뺄 것인가\?" 범위 밖\(첫 판은 주말만 다룸\)/);
+});
+
+test('"법정 공휴일" 은 공휴일이 남으면 됨', () => {
+  const file = draftFile(holiday(P(19, { text: '법정 공휴일과 주말을 휴가 일수에서 뺄지?' })));
+  assert.equal(run('ask', file).code, 1);
+  assert.match(resend(file, holiday(WEEKEND)).out, /#19 의 "공휴일" 을\(를\) 정하는 줄이 없음/);
+  assert.doesNotMatch(resend(file, linked(holiday(P19({ notLaw: '회사가 고름' })))).out, /정하는 줄이 없음/);
+});
+
+test('지운 채로 끝까지 가면 정하지 못한 물음으로 글에 올리고, 마지막 글의 미해결로 셈', () => {
+  const file = told19(), outs = [1, 2, 3, 4, 5].map(() => resend(file, holiday(WEEKEND))), sent = outs.findIndex((r) => r.code === 0);
+  assert.ok(sent > 0, outs[4].out);
+  assert.match(body(outs[sent].out), /- \*\*#20\*\* 주말과 공휴일은 신청 일수에서 뺄 것인가\? \[P\]\n/);
+  const decided = (text) => { const d = holiday({ ...WEEKEND, ...text, how: '추천' }); d.items[1] = { ...d.items[1], ...DONE }; return d; };
+  let last;
+  for (let i = 0; i < 6; i++) last = resend(file, decided({ decided: '주말은 신청 일수에서 뺌' }), 'final');
+  assert.equal(last.code, 0, last.out);
+  assert.match(body(last.out), /- 미해결: 1\n  - #20 주말과 공휴일은 [^\n]*닫히지 않은 까닭: #19 을\(를\) 고치며 "공휴일" 이\(가\) 빠져 정하지 못함\)[^]*- 판정: 미달/);
+  const half = linked(decided({ text: ASKED_19, notLaw: '회사가 고름', decided: '주말은 신청 일수에서 뺌' }));
+  assert.match(resend(file, half, 'final').out, LOST_19, '물음만 되살리고 주말만 정한 것');
+  half.items[2].decided = '주말과 공휴일 모두 신청 일수에서 뺌';
+  const done = body(resend(file, half, 'final').out);
+  assert.match(done, /\| 주말과 공휴일 모두 신청 일수에서 뺌 \|[^]*- 미해결: 0\n[^]*- 판정: 통과/);
+});
+
+test('사람이 고를 물음의 약한 낱말은 notLaw 한 구절이면 됨을 먼저 알리고, 그대로 붙여 까닭만 채우면 지남', () => {
+  const r = ask(draft(E(1), P(2, { text: '첨부 파일의 최대 크기는?' }))), row = JSON.parse(/이렇게 바꿈: (\{[^\n]*?\})\. 이것만 하면 됨\. /.exec(r.out)[1]);
+  row.notLaw = '화면의 선택이라 법이 없음';
+  assert.match(passes(draft(E(1), row)), /\*\*#2\*\* 첨부 파일의 최대 크기는\?/);
+  const two = ask(draft(E(1), P(2, { text: '탈퇴 기록의 보관 기간은?' }), P(3, { text: '신청에서 공휴일을 빼는가?' })));
+  assert.equal(two.out.split('lsLinkProc').length, 2, '주소의 꼴은 한 번만 냄');
+});
+
+test('다른 검사도 걸린 말이나 줄을 지워서는 지나가지 못함', () => {
+  const back = (from, to, want) => { const file = draftFile(from); assert.equal(run('ask', file).code, 1); save(file, to); const r = run('ask', file); assert.equal(r.code, 1); assert.match(r.out, want); return file; };
+  const stack = I(3, { text: '구현 스택 = React 19, TypeScript, 서버 Node 22' });
+  const file = back(draft(E(1), P(2), stack), draft(E(1), P(2), I(3, { text: '프론트엔드 = React 19' })), /- #3 의 "TypeScript" 이\(가\) 어느 줄에도 없음\.[^]*- #3 의 "서버 Node 22" /);
+  assert.equal(resend(file, draft(E(1), P(2), I(3, { text: '프론트엔드 = React 19' }), I(4, { text: '언어 = TypeScript' }), I(5, { text: '서버 = Node 22' }))).code, 0);
+  const law = (text, basis) => draft(E(1), P(2), I(3, { text, basis })), full = '연차 사용 시기 = 직원이 청구한 때에 부여하고, 사업에 막대한 지장이 있을 때만 바꿈';
+  const follows = draftFile(law(full, '제60조'));
+  assert.equal(run('ask', follows).code, 1);
+  assert.doesNotMatch(resend(follows, law('연차 사용 시기 = 근로기준법 제60조가 정하는 값을 따름', '본문 확인 못 함. law.go.kr 에서 확인')).out, /어느 줄에도 없음/, '값을 빼고 법을 따른다고 적는 것은 안내한 대로임');
+  back(draft(E(1), P(2, { text: '사유는 필수인가? 첨부 파일도 받는가?' })), draft(E(1), P(2, { text: '사유는 필수인가?' })), /- #2 의 "첨부 파일도 받는가" 이\(가\) 어느 줄에도 없음/);
+  back(draft(E(1), P(2), I(3, { basis: '' })), draft(E(1), P(2)), /- #3 이\(가\) 사라짐: "로그인 = 구글 계정"/);
+  back({ ...draft(E(1), P(2, { was: 'E' })) }, draft(E(1), P(2)), /#2 E 후보인데 조사 줄이 없음/);
+  const m = (...rows) => ({ ...draft(E(1), P(2)), masters: [...MASTERS, ...rows] });
+  back(m({ m: 'M-2', practice: '플래그로 끈다', verdict: '보류' }), m(), /- masters 에서 M-2 이\(가\) 사라짐/);
+  const talk = (replies, ...heard) => ({ ...draft(E(1), P(2, { ...DONE, how: '사용자 답변' })), replies: [replies], heard });
+  const said = { said: '사유는 선택으로 해.', items: [2] }, spoke = asked(E(1), P(2));
+  assert.match(resend(spoke, talk('사유는 선택으로 해. 첫 판에 통계는 필요 없어.', said), 'final').out, /heard 에 없는 문장 1개/);
+  assert.match(resend(spoke, talk('사유는 선택으로 해.', said), 'final').out, /replies 에서 사용자의 말 "첫 판에 통계는 필요 없어\." 이\(가\) 사라짐/);
 });
 
 test('법이 정할 만한 말을 돌려보낼 때 한국 법의 조문이 오는 주소를 함께 알림', () => {
@@ -247,7 +328,7 @@ test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면
   assert.match(gone.out, /처음에 센 #3 이\(가\) 사라짐/);
   const said = finish(file, [E(1), P(2, DONE), P(3, { removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
   assert.equal(said.code, 0, said.out);
-  assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 범위 밖\(통계는 다음 판\)\)$/m);
+  assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 "사유 입력이 필수인가\?" 범위 밖\(통계는 다음 판\)\)$/m);
 });
 
 test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번호가 글에 나옴', () => {
