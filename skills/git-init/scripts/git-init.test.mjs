@@ -244,6 +244,21 @@ test("기존 .gitignore 가 있으면 백업이 생기지만 git ls-files 에 �
   assert.deepEqual(gitIn(root, ["ls-files"]).split("\n").sort(), [".gitignore", "a.md"]);
 });
 
+// 2026-12-28 세션: 막힌 파일을 적으려고 .gitignore 를 만든 뒤 run 했는데, 답은 "백업 파일은 만들어지지 않았습니다" 였음
+test("백업 줄: 이번에 만듦, 전에 만든 것이 있음, 없음을 한 줄로 가르고 check 는 내지 않음", () => {
+  const backup = (root, cmd = "run") => cli([cmd, "--root", root, "--local-identity", ID]).stdout.split("\n").filter((l) => l.includes("백업") || l.includes("원본"));
+  const stopped = project(), bak = join(stopped, ".gitignore.git-init.bak");
+  files(stopped, { ".gitignore": "src/db.mjs\n", "a.txt": `${FAKE_TOKEN}\n` });
+  assert.deepEqual(backup(stopped, "check"), []);
+  assert.deepEqual(backup(stopped), [`- 백업: 이번에 만듦. run 앞의 .gitignore 를 둔 파일: ${bak}`], "걸림으로 멈춰도 알림");
+  files(stopped, { "a.txt": "a\n" });
+  assert.deepEqual(backup(stopped), [`- 백업: 이번에는 만들지 않음. 전에 만든 것이 있음: ${bak}`]);
+  const none = project();
+  files(none, { "a.txt": "a\n" });
+  assert.deepEqual(backup(none), ["- 백업: 만들지 않음. 백업 파일 없음"]);
+  assert.ok(!existsSync(join(none, ".gitignore.git-init.bak")));
+});
+
 test("수용 10: .gitignore 가 링크면 기본 종료 1, --follow-symlink 면 가리키는 파일에 씀", (t) => {
   const root = project();
   const shared = join(fresh("shared"), "ignore-src");

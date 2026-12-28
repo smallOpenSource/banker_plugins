@@ -375,7 +375,8 @@ function commitInit(root) {
 function runSteps(o, ctx) {
   const done = commitBlock(ctx.gi.plan, SKILL);
   if (!done.ok) return fail(1, `.gitignore 거부: ${done.message}. git init 하지 않음`, { ...ctx.report, ok: false });
-  const report = { ...ctx.report, gitignore: { ...ctx.report.gitignore, status: done.changed ? (done.created ? "created" : "updated") : "unchanged", backup: done.backup ?? null } };
+  const bak = `${ctx.gi.plan.file}.${SKILL}.bak`, oldBackup = !done.backup && existsSync(bak) ? bak : null;
+  const report = { ...ctx.report, gitignore: { ...ctx.report.gitignore, status: done.changed ? (done.created ? "created" : "updated") : "unchanged", backup: done.backup ?? null, oldBackup } };
   const list = listCandidates(ctx.tmp, ctx.root, []);
   const nested = list.filter((p) => p.endsWith("/"));
   if (nested.length > 0) return fail(1, `하위 폴더에 .git 이 있음(넣으면 gitlink 가 됨): ${nested.join(", ")}. git init 하지 않음`, { ...report, ok: false });
@@ -441,13 +442,21 @@ function resultLines(rep, code) {
   return [];
 }
 
+// What run did about the backup, as one line the report copies. Nothing for check, which writes nothing.
+function backupLine(gi) {
+  if (gi.backup === undefined) return [];
+  if (gi.backup) return [`- 백업: 이번에 만듦. run 앞의 .gitignore 를 둔 파일: ${gi.backup}`];
+  return [gi.oldBackup ? `- 백업: 이번에는 만들지 않음. 전에 만든 것이 있음: ${gi.oldBackup}` : "- 백업: 만들지 않음. 백업 파일 없음"];
+}
+
 function textLines(rep, code) {
   const gi = rep.gitignore;
   return [
     `git-init ${rep.command}${rep.command === "check" ? " (계획만, 바꾸지 않음)" : ""}: ${rep.root}`,
     ...(rep.parent ? [`- 상위 저장소 안에 따로 만듦(--nested): ${rep.parent}`] : []),
     `- 브랜치: ${rep.branch}`,
-    `- .gitignore: ${GITIGNORE_WORDS[gi.status]}${gi.added.length > 0 && gi.status !== "unchanged" ? `, 패턴 ${gi.added.length}개: ${gi.added.join(" ")}` : ""}${gi.backup ? `, 첫 원본 ${gi.backup}` : ""}`,
+    `- .gitignore: ${GITIGNORE_WORDS[gi.status]}${gi.added.length > 0 && gi.status !== "unchanged" ? `, 패턴 ${gi.added.length}개: ${gi.added.join(" ")}` : ""}`,
+    ...backupLine(gi),
     ...(rep.candidates === undefined ? [] : scanLines(rep)),
     ...resultLines(rep, code),
   ];
