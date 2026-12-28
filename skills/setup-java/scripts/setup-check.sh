@@ -43,6 +43,4 @@ check_tool keytool 'keytool '
 check_home
 say note "cron 이나 서비스처럼 터미널에서 띄우지 않는 프로그램은 $NS_RC 를 읽지 않음. 여기서 재지 않음"
 [ "$(uname -s)" = Linux ] && say note 'systemd 서비스에는 유닛의 [Service] 에 `Environment=JAVA_HOME=<위의 JAVA_HOME>` 을 적음. systemd 는 /etc/environment 를 서비스에 넣지 않음'
-finish
-# 공통 부분이 내지 않는 마지막 줄. 뒤의 물음에 다시 돌리지 않고 앞의 글을 옮긴 일이 있어, 지시를 출력의 맨 끝에 둠
-echo "[다음 물음] 위의 글은 지금 잰 것임. \"새 터미널에서 되나\" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: \`bash \"$0\"${1:+ $1}\`"
+finish "$@"

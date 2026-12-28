@@ -73,9 +73,4 @@ Test-Python
 Test-Office
 if (Test-ScriptBlocked) { Say note '이 PC 의 PowerShell 은 스크립트를 막아 `npm` 이 실행 정책 오류로 끝남. PowerShell 에서는 `npm.cmd` 로 치거나 cmd 에서 침' }
 Say note 'LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다.'
-# 공통 부분이 내지 않는 마지막 줄. 뒤의 물음에 다시 돌리지 않고 앞의 글을 옮긴 일이 있어, 지시를 출력의 맨 끝에 둠. 콘솔 인코딩은 그 뒤에 되돌림
-$old = $script:NsOldEncoding
-$script:NsOldEncoding = New-Object Text.UTF8Encoding $false
 Write-Result
-[Console]::Out.WriteLine("[다음 물음] 위의 글은 지금 잰 것임. `"새 터미널에서 되나`" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"``")
-try { [Console]::OutputEncoding = $old } catch { }

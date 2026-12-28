@@ -12,7 +12,7 @@ import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
-const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n$/ });
+const kit = new Kit(HERE);
 after(() => kit.close());
 const TOOLS = { "pipx --version": { out: "1.22.0\n" }, "uv --version": { out: "uv 0.14.0 (x86_64-unknown-linux-gnu)\n" } };
 /** 판을 붙여 부르는 python 3.11 */

@@ -11,7 +11,7 @@ import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtur
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n\[적을 때\] \[보낼 글\] 에 없는 것은 새 셸에서 확인했다고 적지 않음\r?\n$/ });
+const kit = new Kit(HERE, { after: /^\[적을 때\] \[보낼 글\] 에 없는 것은 새 셸에서 확인했다고 적지 않음\r?\n$/ });
 after(() => kit.close());
 
 const CODEX = join(kit.root, "코덱스"), CLAUDE = join(kit.root, "클로드"), TOML = join(CODEX, "config.toml"), JSON_FILE = join(CLAUDE, "settings.json");

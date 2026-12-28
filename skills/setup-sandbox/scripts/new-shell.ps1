@@ -122,12 +122,16 @@ function Test-ScriptBlocked {
   } catch { return $false }
 }
 
-function Write-Result {
+# 보낼 글을 내고, 맨 끝에 뒤의 물음에 다시 돌릴 명령을 적음(앞의 글을 기억으로 옮기다 틀린 일이 있음). Rest 는 setup-check.ps1 이 받은 인자
+function Write-Result([string]$Rest) {
+  if ($Rest) { $Rest = " $Rest" }
+  $self = Join-Path $PSScriptRoot 'setup-check.ps1'
   Say note '이미 열려 있던 터미널은 옛 PATH 를 씀. 새로 연 터미널에서 씀'
   $lines = @('[보낼 글]', "새 터미널 확인: $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm')), 레지스트리의 PATH 로 명령마다 cmd 를 새로 띄워 잼")
   $heads = @(('ok', '새 터미널에서 되는 것'), ('if', '이 세션의 PATH 에는 있으나 레지스트리의 PATH 에는 없는 것(이 세션과 같은 환경에서 연 터미널에서만 됨)'), ('no', '안 되는 것'), ('note', '알아 둘 것'))
   foreach ($head in $heads) { if ($script:NsLists[$head[0]].Count) { $lines += '', $head[1] + $script:NsLists[$head[0]] } }
-  $lines + '[보낼 글 끝]' | ForEach-Object { [Console]::Out.WriteLine($_) }
+  $lines += '[보낼 글 끝]', "[다음 물음] 위의 글은 지금 잰 것임. `"새 터미널에서 되나`" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$self`"$Rest``"
+  $lines | ForEach-Object { [Console]::Out.WriteLine($_) }
   # 막 끈 프로세스가 파일을 잠깐 쥐고 있을 수 있어 몇 번 다시 지움
   foreach ($i in 1..10) { try { [IO.Directory]::Delete($script:NsDir, $true); break } catch { [Threading.Thread]::Sleep(200) } }
   try { [Console]::OutputEncoding = $script:NsOldEncoding } catch { }

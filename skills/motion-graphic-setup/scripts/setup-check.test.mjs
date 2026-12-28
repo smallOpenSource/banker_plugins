@@ -11,7 +11,7 @@ import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtur
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
 // 모든 시험에서, 다시 돌리라는 지시가 돌린 스크립트의 경로와 함께 출력의 맨 끝에 한 줄로 있어야 함
-const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n$/ });
+const kit = new Kit(HERE);
 after(() => kit.close());
 
 const DOCTOR = "\n  \u2717 Version          0.8.216 \u2192 0.10.72 available\n  \u2713 Node.js          v24.13.1\n  \u2717 TTS (Kokoro)     Not installed (optional)\n  \u2713 Chrome           cache: /x/chrome-headless-shell/linux-152.0.7977.30/chrome-headless-shell\n";

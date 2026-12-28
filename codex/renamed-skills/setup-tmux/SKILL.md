@@ -99,7 +99,11 @@ tmux -V      # psmux 가 tmux 커맨드 alias 를 자동 등록
 
 ## 2. 공통 - dubious-ownership 가드
 ```bash
-git config --global --add safe.directory '*'
+if command -v git >/dev/null; then git config --global --add safe.directory '*' && git config --global --get-all safe.directory
+else echo "git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 블록만 다시 돌림"; fi
+```
+```powershell
+if (Get-Command git -ErrorAction SilentlyContinue) { git config --global --add safe.directory '*'; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
 ```
 worker 가 `/tmp` 등 소유권이 모호한 경로에서 실행되면 이 설정 없이는 worktree 생성이 막힌다.
 
@@ -108,7 +112,7 @@ worker 가 `/tmp` 등 소유권이 모호한 경로에서 실행되면 이 설�
 tmux -V                                             # 존재 확인 (>=3.2; Rocky8 은 3.6a)
 type -a tmux 2>/dev/null | head -1                   # Rocky8: 첫 줄이 /usr/local/bin/tmux 여야 함
 tmux new-session -d -s _t && tmux kill-session -t _t && echo "tmux 실동작 OK"
-git config --global --get safe.directory
+command -v git >/dev/null && git config --global --get safe.directory || echo "safe.directory: git 이 없거나 적힌 것이 없음"
 for c in omc omx; do command -v $c >/dev/null && echo "$c: $($c --version 2>&1 | head -1)" || echo "$c: 없음"; done   # Claude Code 는 omc, Codex 는 omx 줄을 봄
 ```
 Windows: `tmux -V`(psmux 버전) + `Get-Command tmux` + `Get-Command omx -ErrorAction SilentlyContinue`(Claude Code 는 `omc`. 있으면 `omx --version`).

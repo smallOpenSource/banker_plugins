@@ -2,7 +2,7 @@
 // 실행: node --test skills/vertical-pptx-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n$/ });
+const kit = new Kit(HERE);
 after(() => kit.close());
 const OPTIONAL = /^LibreOffice 는 선택이다\. 없어도 덱을 만들고 verify_a4p\.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다\.$/;
 
@@ -102,7 +102,7 @@ for (const shell of RUNNERS) {
 }
 
 test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 찍고 덱을 씀", () => {
-  const { bin: python, skip: missing } = findPython("pass", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
+  const { bin: python, skip: missing } = findPython("import sys; sys.exit(sys.version_info < (3, 9))", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
   assert.ok(python, missing);
   const lib = join(kit.root, "lib"), deck = join(kit.root, "p.pptx"), run = (env) => spawnSync(python, [...(env ? [] : ["-S"]), join(HERE, "sample-deck.py"), deck], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: "", ...env } });
   assert.equal(run().status, 3);
@@ -111,6 +111,10 @@ test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 �
   const good = run({ PYTHONPATH: lib });
   assert.equal(good.stdout.trim(), "python-pptx 9.9", good.stderr);
   assert.equal(readFileSync(deck, "utf8"), "deck");
+  // build_a4p.py 가 받지 않는 판. 낮은 파이썬이 없어 판만 바꿔 돌림
+  const old = join(kit.root, "old.pptx"), code = `import runpy, sys; sys.version_info = (3, 6, 8); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0])`;
+  const low = spawnSync(python, ["-c", code, join(HERE, "sample-deck.py"), old], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: lib } });
+  assert.deepEqual([low.status, low.stdout.trim(), existsSync(old)], [3, "python-pptx needs Python 3.9+ here (this is 3.6)", false], low.stderr);
 });
 
 test("PowerShell 파일은 BOM 으로 시작하고, setx 를 주지 않으며, SKILL.md 4절이 같은 한 줄을 다시 돌리게 함", () => {

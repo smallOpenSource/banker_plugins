@@ -618,7 +618,8 @@
 - `setup-java`: "새 터미널에서 되는 것" 을 물으면 환경을 비운 셸(`env -i`)의 결과로 스크립트와 `bash -c` 에서 `JAVA_HOME` 이 비어 있다고 답하고, systemd 서비스에 `/etc/environment` 를 권하던 것. 새 터미널을 재는 명령이 Windows 에만 있었다. 이제 동봉한 스크립트가 세 OS 에서 새 터미널의 java, javac, keytool, `JAVA_HOME` 을 재고(Linux 와 macOS 는 거기서 띄운 `bash -c` 까지) 보낼 글을 낸다.
 - `vertical-pptx-setup`: 빌더(pptxgenjs, python-pptx)가 이미 있는지 보지 않고 설치부터 하던 것. 이제 감지가 있는 빌더의 판과 자리를 한 줄로 내고, 하나라도 있으면 깔지 않고 검증으로 간다.
 - `setup-sandbox`: 새 셸에서 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 답하던 것. 확인 스크립트의 끝과 검증 절에 글에 없는 것은 그렇게 적지 말라고 적었다. git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것도 고쳐, git 이 없으면 그렇다고 알리고 넘어간다.
-- `vertical-pptx-setup`, `setup-sandbox`, `setup-python`, `setup-java`: 뒤이어 "새 터미널에서 되나" 를 물으면 다시 재지 않고 앞의 결과를 옮기던 것. 이제 확인 스크립트가 출력의 맨 끝에 같은 명령을 다시 돌리라고 적는다. `vertical-pptx-setup` 은 pptxgenjs 로 충분할 때 없는 python-pptx 를 깔라고 하던 것도 고쳐, 칠 명령이 없다고 적는다.
+- `vertical-pptx-setup`, `setup-sandbox`, `setup-python`, `setup-java`: 뒤이어 "새 터미널에서 되나" 를 물으면 다시 재지 않고 앞의 결과를 옮기던 것. 이제 확인 스크립트가 출력의 맨 끝에 같은 명령을 다시 돌리라고 적는다. `vertical-pptx-setup` 은 pptxgenjs 로 충분할 때 없는 python-pptx 를 깔라고 하던 것도 고쳐, 칠 명령이 없다고 적는다. Python 3.9 미만에 깔린 python-pptx 는 빌더가 받지 않으므로 된다고 적지 않는다.
+- `setup-tmux`: git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것. 이제 git 이 없으면 그렇다고 알리고 넘어간다.
 - `ralph-qa`, `all-in-one`, `ultra-init`: 마지막 답이 작업 도중의 시험 수를 고치기 전의 수로 적고, 계획 파일에 없는 차이를 그 파일에 정리했다고 하고, `<g>` 같은 자리표시를 채우지 않은 채 내보내던 것. 이제 `report` 가 게이트 기록의 `tests` 출력에서 시험 수를 읽어 `시험: 고치기 전 N개, 지금 M개` 줄을 내고, 읽지 못하면 까닭을 적는다. 채우지 않은 자리표시가 있으면 멈추고 다시 부를 명령을 알려 준다. 계획과 달라진 점은 마지막 트리와 견주어 답에 적는다.
 - `deep-research`: 검증자가 보지 않은 요약 문장이 확신 표시를 달고 나가 틀린 말이 답에 들어가던 것. 이제 `finish.json` 의 `summary` 에는 주장의 번호와 차례만 적고, 글은 스크립트가 살아남은 주장 그대로 낸다. 문장이 든 옛 꼴은 돌려보낸다.
 - `deep-research`: 한계에 검증 표 수를 틀리게 옮겨 적던 것. 자유 글의 표 수와 검증자 이야기를 돌려보내고, 살아남은 주장에 나온 반증 표와 그 까닭은 스크립트가 싣는다. 검증자가 연 쪽도 마무리 앞에 알린다.

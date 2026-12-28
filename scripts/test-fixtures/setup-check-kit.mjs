@@ -33,7 +33,7 @@ else process.exitCode = a.code ?? 0;
 `;
 
 export class Kit {
-  /** after 는 보낼 글 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
+  /** after 는 보낼 글과 [다음 물음] 줄 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
   constructor(scripts, { after = /^$/ } = {}) {
     this.after = after;
     this.root = mkdtempSync(join(tmpdir(), "banker-setup-check-"));
@@ -85,7 +85,10 @@ export class Kit {
     assert.equal(r.status, 0, `${runner}: ${r.stderr}${r.stdout}`);
     const sent = /^\[보낼 글\]\r?\n[\s\S]*\n\[보낼 글 끝\]\r?\n/.exec(r.stdout);
     assert.ok(sent, r.stderr + r.stdout);
-    assert.match(r.stdout.slice(sent[0].length), this.after);
+    const next = /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `([^\n]*)`\r?\n/.exec(r.stdout.slice(sent[0].length));
+    assert.ok(next, r.stdout);
+    assert.ok(next[1].endsWith(`setup-check.${runner === "powershell" ? "ps1" : "sh"}"${args.map((a) => ` ${a}`).join("")}`), next[1]);
+    assert.match(r.stdout.slice(sent[0].length + next[0].length), this.after);
     assert.deepEqual(readdirSync(join(this.root, "tmp")).filter((n) => n.startsWith("banker-check")), [], "임시 폴더가 남음");
     return parse(r.stdout);
   }

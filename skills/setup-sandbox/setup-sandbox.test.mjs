@@ -202,6 +202,7 @@ test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄�
 
 test("safe.directory 블록은 git 이 있을 때만 적고, 없으면 없다고 말하고 종료 0 으로 끝남", NOT_WINDOWS, () => {
   const block = blockAfter("## 5. 폴드인"), home = newDir("git home"), bin = newDir("git bin");
+  assert.ok(readFileSync(new URL("../setup-tmux/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n").includes(block), "setup-tmux 도 같은 블록을 씀");
   const run = () => spawnSync("/bin/bash", ["-c", block], { cwd: home, encoding: "utf8", env: { HOME: home, PATH: bin } });
   const none = run();
   assert.deepEqual([none.status, none.stderr], [0, ""]);
