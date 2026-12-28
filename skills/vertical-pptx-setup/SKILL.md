@@ -28,7 +28,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ```bash
 uname -sm                                             # OS + 아키텍처
-sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no";; esac   # Windows 에서는 재지 않음
 command -v node >/dev/null && node -v || echo "node=없음"
 # PATH, 없으면 이 스킬이 까는 자리(2절)와 macOS, Windows(Git Bash)의 기본 자리
 SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-distro/usr/lib64/libreoffice/program" "$HOME/.local/lo-upstream/opt" \
@@ -38,6 +38,8 @@ echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
 for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
 ```
+
+Windows 에서는 권한을 재지 않는다. 관리자 권한이 있다거나 없다고 적지 않는다.
 
 `soffice` 가 `~/.local/lo-distro` 아래에서 나오면 2-b 의 `LD_LIBRARY_PATH` 도 걸어야 돈다(없으면 `libgpgmepp.so.6: cannot open shared object file` 로 종료 127).
 
@@ -272,51 +274,25 @@ A4 세로는 **210 x 297 mm = 595 x 842 pt** 다.
 
 ## 4. 검증 (보고 의무)
 
-설치했다고 말하기 전에 아래를 실제로 돌리고 출력을 보고한다.
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. pptxgenjs 를 프로젝트에 깔았으면 그 폴더에서 돌린다. 아무것도 내려받지 않으므로 오프라인에서도 돌린다. 몇 분 걸릴 수 있어 도구의 시간 제한을 600초로 준다.
 
 ```bash
-node -v                                             # 검증기 전제
-node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"   # 프로젝트에 깔았으면 1절의 그 확인
-npm ls -g pptxgenjs --depth=0                        # 깔린 정확한 판
-(cd ~ && $PY -c "import pptx") && echo builder-python-ok       # 둘 중 하나면 충분
-$SOFFICE --version                                   # 선택
-echo "답에 그대로 옮길 줄: LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
+bash "<S>/scripts/setup-check.sh"
 ```
 
-LibreOffice 가 있으면 표본 덱을 PDF 로 바꿔 본다(PowerShell 블록은 없어도 돌린다). `--version` 은 렌더가 된다는 근거가 아니다. 표본은 pptxgenjs 로 만들고, 없으면 python-pptx 로 만든다.
-
-```bash
-SOFFICE="<0절에서 찾은 경로>"; PY="<0절에서 고른 파이썬. 없으면 빈 값>"   # 2-b 로 깔았으면 그 LD_LIBRARY_PATH 도 이 명령에서 건다
-T=$(mktemp -d); echo "임시 폴더: $T"
-U=$(cygpath -m "$T" 2>/dev/null || echo "$T")        # Git Bash 의 /tmp 를 Windows 프로그램이 아는 경로로
-node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" "$(npm root -g)" "$U/a.pptx" 2>/dev/null \
-  || (cd ~ && "$PY" -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$U/a.pptx") || echo "표본 덱을 만들지 못함"
-"$SOFFICE" "-env:UserInstallation=file:///${U#/}/profile" --headless --convert-to pdf --outdir "$U" "$U/a.pptx"
-[ -s "$T/a.pdf" ] && echo pdf-ok || echo "PDF 가 나오지 않음"
-echo "답에 그대로 옮길 줄: LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
-```
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 
 ```powershell
-$S = "$env:ProgramFiles\LibreOffice\program\soffice.com", "$env:LOCALAPPDATA\Programs\LibreOffice\program\soffice.com" | Where-Object { Test-Path $_ } | Select-Object -First 1
-$PY = '<고른 파이썬의 이름이나 경로. 없으면 빈 값>'
-$T = Join-Path $env:TEMP ([guid]::NewGuid()); New-Item -ItemType Directory $T | Out-Null; "임시 폴더: $T"
-node -e "const P=require(require.resolve('pptxgenjs',{paths:[process.argv[1],process.cwd()]}));const d=new P();d.addSlide().addText('ok',{x:1,y:1,w:3,h:1});d.writeFile({fileName:process.argv[2]})" (npm root -g) "$T\a.pptx" 2>$null
-if (-not (Test-Path "$T\a.pptx") -and $PY) { Push-Location ~; & $PY -c "import sys,pptx;d=pptx.Presentation();d.slides.add_slide(d.slide_layouts[0]).shapes.title.text='ok';d.save(sys.argv[1])" "$T\a.pptx"; Pop-Location }
-$U = ([uri]"$T\profile").AbsoluteUri
-if ($S) { & $S "-env:UserInstallation=$U" --headless --convert-to pdf --outdir $T "$T\a.pptx" } else { 'soffice=없음' }
-if ((Test-Path "$T\a.pdf") -and (Get-Item "$T\a.pdf").Length) { 'pdf-ok' } else { 'PDF 가 나오지 않음' }
-'답에 그대로 옮길 줄: LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다.'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 
-찍힌 임시 폴더는 결과를 본 뒤 따로 지운다(`rm -rf "<찍힌 경로>"`, PowerShell 은 `Remove-Item -Recurse -Force "<찍힌 경로>"`). 거절되면 그 경로만 보고한다.
-
-- `pdf-ok` 를 보지 못했으면 LibreOffice 를 된다고 적지 않고 "판만 확인, PDF 변환 미확인" 으로 적는다. 뒤에 다시 물어도 같다.
-- 블록이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 보고에 그대로 옮긴다. LibreOffice 가 이미 있었거나 뒤에 다시 물어도 같다.
-
-깔린 정확한 판을 적는다: node(`node -v`), pptxgenjs(`npm ls` 가 찍은 `4.0.1` 꼴. `pptxgenjs@4` 는 판이 아니라 설치 명령이다)나 python-pptx(1절의 확인), LibreOffice(`$SOFFICE --version`).
-보고에는 **고른 경로와 그 이유**를 함께 적는다.
-"설치했다" 만으로는 다음 사람이 같은 결정을 재현할 수 없다.
-root 가 없어서 홈 프리픽스로 갔다면 그 사실이 곧 다음 사람에게 필요한 정보다.
+- 명령마다 셸을 새로 띄워 node, pptxgenjs, python-pptx, LibreOffice 를 잰다. 빌더로 표본 덱을 만들고 그것을 PDF 로 바꿔 본다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다. 만든 파일은 스스로 지운다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. LibreOffice 가 선택이라는 줄도 그대로 둔다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 이번에 깐 것과 **고른 설치 경로, 그 이유**(예: root 가 없어 홈 프리픽스로 감), 실패한 설치, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 실패한 설치에는 이번에 실제로 돌린 설치 명령 가운데 0 이 아닌 코드로 끝난 것만 적고, 그 종료 코드와 오류를 붙인다. 설치 전 확인의 오류(예: `npm ls -g pptxgenjs` 의 `ENOENT`)는 설치 실패가 아니다. 그런 설치 명령이 없으면 "실패한 설치 없음" 이라고 적는다.
+- 글에 없는 것을 된다고 적지 않는다. `판만 확인, PDF 변환 미확인` 이면 LibreOffice 를 된다고 적지 않는다. 하나라도 안 되면 "모두 통과" 라고 적지 않는다.
+- PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다. LibreOffice 는 PATH 에 넣을 필요가 없다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 ## 함정
 

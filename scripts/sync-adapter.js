@@ -23,12 +23,14 @@
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-mcp/scripts   (Codex config.toml line reading and atomic write)
  *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts, smart-compact/scripts (JSON settings read, atomic write, backup)
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
- *   presentation-graphic-gen/scripts: cdp.mjs                         -> play-qa/scripts     (browser over the pipe)
+ *   presentation-graphic-gen/scripts: cdp.mjs                         -> play-qa/scripts, visual-ralph/references, theme-selection/scripts (browser over the pipe)
+ *   visual-ralph/references: shot.mjs                                 -> theme-selection/scripts (a picture of one page; tests at the source)
+ *   presentation-graphic-gen/scripts: cdp.mjs                         -> editable-motion-graphic/scripts (browser over the pipe)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  *   make-evidence/scripts: spawn-piped.mjs                            -> build-testbox/scripts, persona-feedback-ui/scripts/lib (output read in the Codex sandbox)
  *   deep-research/scripts: page-text.mjs                              -> lfm/scripts         (page fetched with curl, quotes compared with it; tests at the source)
- *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, and scripts/ of the
+ *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, visual-ralph, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
@@ -40,7 +42,7 @@ const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const REMOVERS = [
-  'build-testbox', 'git-init', 'in-korean', 'init-dir', 'make-evidence', 'never-public', 'omc-patch', 'payload-mon',
+  'build-testbox', 'editable-motion-graphic', 'git-init', 'in-korean', 'init-dir', 'make-evidence', 'never-public', 'omc-patch', 'payload-mon',
   'persona-feedback-ui', 'play-qa', 'presentation-graphic-gen', 'remains', 'setup-hud', 'smart-compact', 'theme-selection',
   'tune-tmux',
 ];
@@ -58,6 +60,7 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['gate-evidence.mjs', 'run-folder.mjs'] },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['gate-evidence.mjs', 'run-folder.mjs'], root: true },
   { from: 'init-dir/scripts', to: 'git-init/scripts', files: ['marker-block.mjs'] },
+  { from: 'motion-graphic-setup/scripts', to: 'vertical-pptx-setup/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
   { from: 'ralph-qa/references', to: 'git-init/scripts', files: ['payload-scan.mjs'] },
   { from: 'init-dir/scripts', to: 'tune-tmux/scripts', files: ['marker-block.mjs'] },
   { from: 'wbs-gen/scripts', to: 'progress-mon/scripts', files: ['wg-dates.mjs', 'wg-plan.mjs', 'wg-html.mjs'] },
@@ -67,8 +70,11 @@ const MIRRORS = [
   { from: 'never-public/scripts', to: 'in-korean/scripts', files: ['settings-json.mjs'] },
   { from: 'never-public/scripts', to: 'smart-compact/scripts', files: ['settings-json.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
-  { from: 'presentation-graphic-gen/scripts', to: 'visual-ralph/references', files: ['png.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'visual-ralph/references', files: ['png.mjs', 'cdp.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'play-qa/scripts', files: ['cdp.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'theme-selection/scripts', files: ['cdp.mjs'] },
+  { from: 'visual-ralph/references', to: 'theme-selection/scripts', files: ['shot.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'editable-motion-graphic/scripts', files: ['cdp.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },
@@ -78,6 +84,7 @@ const MIRRORS = [
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
+  { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
 const check = process.argv.includes('--check');

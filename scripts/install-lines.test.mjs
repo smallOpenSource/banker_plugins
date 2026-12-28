@@ -357,12 +357,11 @@ test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 �
 
   const file = "skills/vertical-pptx-setup/SKILL.md";
   const check = `node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"`;
-  for (const heading of ["## 1. 빌더 설치", "## 4. 검증"]) {
-    const lines = section(file, heading).split("\n");
-    assert.ok(lines.some((l) => l.startsWith(check)) && lines.some((l) => l.startsWith("npm ls -g pptxgenjs --depth=0")), heading);
-  }
+  const lines = section(file, "## 1. 빌더 설치").split("\n");
+  assert.ok(lines.some((l) => l.startsWith(check)) && lines.some((l) => l.startsWith("npm ls -g pptxgenjs --depth=0")));
   assert.match(section(file, "## 1. 빌더 설치"), /`NODE_PATH` 를 걸지 않는다/);
-  assert.match(section(file, "## 4. 검증"), /깔린 정확한 판을 적는다: node\([^\n]*pptxgenjs\([^\n]*LibreOffice\(/);
+  // 판과 표본 덱은 스크립트가 잼(그 스킬의 setup-check.test.mjs 가 봄)
+  assert.match(section(file, "## 4. 검증"), /^bash "<S>\/scripts\/setup-check\.sh"$/m);
 });
 
 test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은 깐 것과 있던 것을 나눠 보고함", () => {
@@ -409,7 +408,7 @@ test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 �
   const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));
   for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/, /변환 전에 반드시 한다/, /도구가 없거나 부름이 실패한 때만 건너뛴다/]) assert.match(review, word);
   assert.match(section("skills/rfp-author/references/vendor-rfp-structure.md", "## 3."), /없는 수치는 그 칸에 `〈OPEN: 발주자 확인〉`/);
-  assert.match(read("skills/rfp-author/templates/rfp-skeleton.md"), /\*\*전부를 발주자에게 양도한다\*\*/);
+  for (const name of ["rfp-skeleton", "rfp-skeleton-public"]) assert.match(read(`skills/rfp-author/templates/${name}.md`), /\*\*전부를 발주자에게 양도한다\*\*/);
 });
 
 test("interval-report 는 READ-BACK 이 지금 시각을 찍고, 보고서를 heredoc 으로 쓰지 않게 함", () => {

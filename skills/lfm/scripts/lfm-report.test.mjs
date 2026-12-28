@@ -78,7 +78,7 @@ function inDir(fn) {
 }
 const swap = (a, b) => { assert.ok(GOOD.includes(a), a); return GOOD.replace(a, () => b); };
 const problems = (a, b) => review(swap(a, b)).problems.join("\n");
-const sent = (out) => out.slice(out.indexOf("[보낼 글]\n") + "[보낼 글]\n".length);
+const sent = (out) => /\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n/.exec(out)[1];
 
 test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그대로 두고, 되풀이해도 같음", () => inDir((file) => {
   writeFileSync(file, GOOD);
@@ -245,6 +245,47 @@ test("어긋난 줄마다 까닭을 찍음", () => {
   for (const [a, b, want] of cases) assert.match(problems(a, b), want);
   for (const s of ["일부 못 함, HTTP 429", "일부 못 함. 검색 쪽이 JavaScript 를 요구함"]) assert.equal(problems("- 웹 검색: 됨", `- 웹 검색: ${s}`), "");
   assert.match(problems("- 웹 검색: 됨", "- 웹 검색: 못 함."), /도구가 낸 오류를 적은 줄이 없음/);
+});
+
+test("보낼 글은 표지 사이에 있고, 할 일은 출력의 맨 끝에 옴. clean 뒤에도 다시 알림", () => {
+  inDir((file) => {
+    writeFileSync(file, GOOD);
+    for (const more of [[], ["--full"]]) {
+      const { stdout } = run("check", file, ...more);
+      assert.match(stdout, /\n\[보낼 글 끝\]\n\[지금 할 일\] "\[보낼 글\]" 과 "\[보낼 글 끝\]" 사이를 글자 그대로 답으로 보냄\.[^\n]*요약하는 줄이 없고[^\n]*check 를 다시 돌림\n$/);
+    }
+  });
+  withPages(GOOD, ({ dir, file, check }) => {
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(done.stdout.slice(done.stdout.indexOf("[지금 할 일]")).includes(` clean "${dir}" "${file}" 을 실행한 뒤 `), done.stdout);
+    assert.match(run("clean", dir, file).stdout, /임시 폴더를 지움[^\n]*\n\[지금 할 일\] check 가 낸 "\[보낼 글\]" 과[^\n]*글자 그대로 답으로 보냄[^\n]*\n$/);
+  });
+  const none = run("new", "리허설").stdout.trim();
+  assert.doesNotMatch(run("clean", none).stdout, /보낼 글/, "결과 없이 끝낼 때는 보낼 글이 없음");
+});
+
+// 공통 관행의 두 줄을 그룹 고유 관행으로 옮긴 결과. more 는 "공통 관행" 절에 쓸 글
+const apart = (more = "", view = "검토와 검증") => GOOD.replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, () => `## 공통 관행\n${more}\n\n`)
+  .replace("\n## 품질 기준 후보", () => `| 복제본에서 먼저 시험 | 검토와 검증 | GitHub | https://a.example/gh | "test on a replica" |\n| 클론에서 돌려 봄 | ${view} | GitLab | https://b.example/gl | "run on a clone" |\n\n## 품질 기준 후보`);
+
+test("공통 관행이 0건이면 견줄 관행을 관점마다 보이고, 다른 점을 적으면 0건으로 지남", () => {
+  const found = (...a) => review(apart(...a)).problems;
+  for (const bare of ["", "| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|", "두 그룹이 같은 대목으로 말한 것은 없음.", "- 겹치는 관행 없음: 검토와 검증", "- 겹치는 관행 없음: 작업 순서, 다루는 단계가 다름"]) {
+    assert.equal(found(bare).length, 1, bare);
+    assert.match(found(bare)[0], /^공통 관행: 0건인데[^\n]*낱말이나 도구가 달라도[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: GitHub "복제본에서 먼저 시험" \/ GitLab "클론에서 돌려 봄"$/, bare);
+  }
+  assert.deepEqual(found("- 겹치는 관행 없음: 검토와 검증, GitHub 는 도구의 시험이고 GitLab 은 배포 전 확인임"), []);
+  assert.deepEqual(found("", "도구와 형식"), [], "그룹이 같은 관점에 함께 있지 않으면 견줄 것이 없음");
+  assert.deepEqual(review(GOOD).problems, [], "공통 관행이 있으면 묻지 않음");
+});
+
+test("한계: 읽지 못했다는 줄에는 연 주소와 받은 응답이 있어야 함", () => {
+  const said = (s) => problems("- 웹 검색: 됨", `- 웹 검색: 됨\n${s}`);
+  // 앞의 둘은 실제 세션(2026-12-28)의 줄. 그 글을 연 적이 없었음
+  for (const bad of ["- Shopify 원문 블로그(2021 Shard Balancing 글)는 열지 못했다. Ghostferry 문서만 1차 자료로 봤다.", '- 읽지 못한 1차 자료: Stripe 글은 표현이 "듀얼 라이트" 단계와 다르다.', "- 읽지 못한 1차 자료: https://a.example/old", "- https://a.example/404 는 읽지 못함"]) assert.match(said(bad), /^한계: 읽거나 열지 못했다는 줄에 연 주소와 받은 응답이 없음\.[^\n]*열지 않은 1차 자료: [^\n]*$/, bad);
+  for (const ok of ["- 읽지 못한 1차 자료: https://a.example/old (404). 다른 주소는 쓰지 않음", "- https://a.example/x.pdf 는 403 이라 읽지 못함", "- 읽지 못한 1차 자료: 없음", "- 읽지 못한 1차 자료는 없음", "- 열지 않은 1차 자료: Shopify 의 2021년 글", "- 모델 지식(미확인): 책을 읽지 못해 확인하지 않은 수치"]) assert.equal(said(ok), "", ok);
 });
 
 test("고칠 것이 있으면 답 없이 종료 1, 인자나 파일이 잘못되면 2", () => inDir((file) => {

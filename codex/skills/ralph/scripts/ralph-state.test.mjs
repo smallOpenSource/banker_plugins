@@ -59,7 +59,11 @@ const check = (w) => rs(w, ["check", "--dir", w.g, "--cwd", w.repo]);
 const fp = (w) => check(w).json.fingerprint;
 const judge = (w, by, word, extra = []) => rs(w, ["verdict", "--dir", w.g, "--cwd", w.repo, "--by", by, "--verdict", word, "--fingerprint", fp(w), "--note", "seen", ...extra]);
 const approve = (w, by = "reviewer-1") => judge(w, by, "APPROVE");
-const deslop = (w) => rs(w, ["deslop", "--dir", w.g, "--cwd", w.repo, "--note", "a.txt 점검, 바꾼 것 없음"]);
+const diff = (w) => rs(w, ["diff", "--dir", w.g, "--cwd", w.repo]);
+const seenIn = (out) => /\nseen: ([0-9a-f]{8})\n$/.exec(out)?.[1];
+const record = (w, seen) => rs(w, ["deslop", "--dir", w.g, "--cwd", w.repo, ...(seen === undefined ? [] : ["--seen", seen]), "--note", "a.txt 점검, 바꾼 것 없음"]);
+// What a script that chains the two does: it passes, since no program can tell whether the printed change was read.
+const deslop = (w) => record(w, seenIn(diff(w).stdout));
 const next = (w) => rs(w, ["next", "--dir", w.g]);
 const state = (w) => JSON.parse(readFileSync(join(w.g, "ralph.md"), "utf8"));
 const ctxOf = (w) => ({ env: w.env, platform: process.platform });
@@ -202,6 +206,61 @@ test("iteration 0 counts as the baseline only on the clean tree the run started 
   runGate(moved, "tests", BUGGY, 1);
   approve(moved);
   assert.deepEqual(check(moved).json.missing, ["게이트 tests: fail"]);
+});
+
+test("diff prints the change since the start HEAD, new files and commits too, and ends with the value deslop asks for", (t) => {
+  const w = world(t);
+  start(w);
+  next(w);
+  assert.match(diff(w).stdout, /^바뀐 파일 없음\nseen: [0-9a-f]{8}\n$/);
+  assert.equal(deslop(w).code, 0, "nothing to fix is recorded too");
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  spawnSync("git", ["-C", w.repo, "commit", "-q", "-am", "step"], { env: w.env });
+  writeFileSync(join(w.repo, "new.mjs"), "export const added = 1;\n");
+  writeFileSync(join(w.repo, "blob.bin"), Buffer.from([1, 0, 2]));
+  const d = diff(w);
+  assert.equal(d.code, 0, d.stderr);
+  assert.match(d.stdout, /-one\n\+two\n/);
+  assert.match(d.stdout, /=== 새 파일: new\.mjs\nexport const added = 1;/);
+  assert.match(d.stdout, /=== 새 파일: blob\.bin\n\(크거나 글이 아닌 파일/);
+  assert.doesNotMatch(d.stdout, /잘려 보일 수 있다/);
+  writeFileSync(join(w.repo, "a.txt"), "long line\n".repeat(5000));
+  assert.match(diff(w).stdout, /잘려 보일 수 있다[^\n]*\nseen: [0-9a-f]{8}\n$/);
+});
+
+test("deslop refuses a note written ahead of the change: no value, a made up one, or one from another tree or iteration", (t) => {
+  const w = world(t);
+  start(w);
+  next(w);
+  const before = seenIn(diff(w).stdout);
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  for (const seen of [undefined, "00000000", fp(w).slice(0, 8), before]) {
+    const r = record(w, seen);
+    assert.equal(r.json.stop, "unseen", String(seen));
+    assert.equal(r.code, 3);
+    assert.ok(!r.stdout.includes(seenIn(diff(w).stdout)), "the refusal does not hand out the value");
+  }
+  assert.equal(state(w).deslops.length, 0);
+  const now = seenIn(diff(w).stdout);
+  runGate(w, "tests", PASS, 1);
+  judge(w, "reviewer-1", "REJECT", ["--blockers", "1"]);
+  assert.equal(next(w).json.iter, 2);
+  assert.equal(record(w, now).json.stop, "unseen", "the same tree in a new iteration is read again");
+  assert.equal(deslop(w).code, 0);
+});
+
+test("a run whose record has a slop pass from before --seen still ends; --no-deslop needs neither command", (t) => {
+  const s = { status: "active", iter: 1, gates: [], noGates: "x", deslop: true, accepts: [], baseline: "run", startFingerprint: "x",
+    verdicts: [{ verdict: "APPROVE", iter: 1, fingerprint: "fp", seq: 2 }], deslops: [{ iter: 1, fingerprint: "fp", note: "old record", seq: 1 }] };
+  assert.deepEqual(checkRun(s, [], "fp").missing, []);
+  const w = world(t);
+  start(w, ["--gates", "tests", "--no-deslop"]);
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  next(w);
+  runGate(w, "tests", PASS, 1);
+  assert.doesNotMatch(check(w).json.todo.join("\n"), / (diff|deslop) --dir/);
+  approve(w);
+  assert.match(rs(w, ["done", "--dir", w.g, "--cwd", w.repo]).json.line, /deslop=skipped/);
 });
 
 test("the slop pass belongs to its iteration and tree; --no-deslop drops it", (t) => {
@@ -360,7 +419,7 @@ test("an APPROVE that completes the run says done first and commit after; a comm
   git(w, "commit", "-qam", "too early");
   const late = finish(w);
   assert.equal(late.code, 1);
-  assert.match(late.json.todo.join("\n"), / deslop --dir[^]*게이트 tests:[^]*verdict --dir/);
+  assert.match(late.json.todo.join("\n"), / diff --dir[^]* deslop --dir[^\n]*--seen[^]*게이트 tests:[^]*verdict --dir/);
   const held = next(w);
   assert.deepEqual([held.code, held.json.iter, held.json.held], [0, 1, true], "the limit is not spent on work that only has to be shown again");
   deslop(w);

@@ -16,7 +16,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath } from "node:url";
 import { approved, readReviews } from "./review-records.mjs";
 
-const RULES = "rules-for-review.md", NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
+export const RULES = "rules-for-review.md";
+const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
 // told of the missing table the spec names, and not of the order of the rows.
@@ -34,6 +35,7 @@ const FORM = {
 };
 const PLAN_FORM = { rounds: "<Critic 의 판정까지 받은 회차 수>", architect: "<Architect 의 마지막 판정 줄 그대로. 없으면 판정 줄 없음>", critic: "<Critic 의 마지막 판정 줄 그대로>" };
 const REVIEW_FORM = [{ by: "<구현을 검토시킨 하위 에이전트의 이름>", verdict: "<그 답의 판정 줄 그대로>" }];
+const CLOSEOUT_FORM = "<`omc ralph closeout` 이 끝내 거부했을 때만 그 오류 줄 그대로>";
 const RALPH_FORM = "<ralph 가 낸 RALPH COMPLETE 줄 그대로>";
 const AGREED_FORM = "<합의하지 못한 계획으로 가자고 사용자가 답했을 때만 그 답>";
 
@@ -64,9 +66,22 @@ function git(repo, ...args) {
 const oldText = (repo, base, file) => git(repo, "cat-file", "blob", `${base}:./${relative(repo, resolve(repo, file)).replace(/\\/g, "/")}`);
 
 // The commit the run started from: the last one before the review rules were copied (step 2), unless the file names it.
-function baseOf(repo, told, since) {
+export function baseOf(repo, told, since) {
   const commit = told ? git(repo, "rev-parse", "--verify", "--quiet", `${told}^{commit}`) : since && git(repo, "rev-list", "-1", `--before=${Math.floor(since / 1000)}`, "HEAD");
   return commit?.trim().slice(0, 12) || null;
+}
+
+/**
+ * The newest change to a file of the run, from the commit `base` to the work tree: { file, at (ms) } or null. A file that
+ * is gone has the time of its folder. `fresh` adds the files git does not track yet; a gate may write such files too.
+ */
+export function lastChange(repo, base, fresh = false) {
+  if (!base) return null;
+  const names = (...args) => (git(repo, ...args) || "").split("\0").filter(Boolean);
+  const files = names("diff", "--name-only", "--relative", "-z", base).filter((f) => !/^\.om[cx]\//.test(f))
+    .concat(fresh ? names("ls-files", "--others", "--exclude-standard", "-z").filter((f) => !/^\.[^/]+\//.test(f)) : []);
+  const timeOf = (path) => (existsSync(path) ? statSync(path).mtimeMs : timeOf(dirname(path)));
+  return files.map((file) => ({ file, at: timeOf(join(repo, file)) })).sort((a, b) => b.at - a.at)[0] || null;
 }
 
 function nowText(file) {
@@ -181,18 +196,26 @@ function readPlan(data, book, reviews, files) {
   return plan;
 }
 
+// What is wrong with the last answer of the code's reviewers, or "". An approval is of the code as it was then.
+export function lastProblem(last, change) {
+  if (!last) return "reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감";
+  const said = last.held || last.verdict;
+  if (said && !approved(said)) return `reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${said}"). 그 단계로 돌아감`;
+  return change && change.at > last.at ? `reviews: 마지막 승인(${last.by}) 뒤에 바뀐 파일이 있음: ${change.file}. 4단계의 critic 에게 지금 코드를 다시 보임` : "";
+}
+
 /** The review of the built code: the reviewers the records name, or the file's when there are no records. */
 function readAfter(data, book, reviews, codex) {
-  const found = reviews?.after.map((x) => ({ by: x.label, verdict: x.line })), ralph = codex ? book.need(data.ralph, "ralph") : "";
+  const found = reviews?.after.map((x) => ({ by: x.label, verdict: x.line, at: x.at, held: x.line ? "" : `판정 줄 없음(${x.silent ? "답 없음" : "보류"})` })), ralph = codex ? book.need(data.ralph, "ralph") : "";
   const told = list(data.reviews).map(record).map((x, i) => ({ by: book.need(x.by, `reviews[${i}].by`), verdict: book.need(x.verdict, `reviews[${i}].verdict`) }));
   told.forEach((x, i) => {
     if (found ? !found.some((y) => y.by === x.by && y.verdict === x.verdict) : /^plan_(?:architect|critic)/.test(x.by)) book.wrong.push(`reviews[${i}]: 구현을 검토한 "${x.by}" 의 그 판정이 기록에 없음. 계획을 본 검토자의 판정은 구현 검토가 아님`);
   });
-  const seats = found || told, last = seats[seats.length - 1];
-  if (!last) book.wrong.push("reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감");
-  else if (last.verdict && !approved(last.verdict)) book.wrong.push(`reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${last.verdict}"). 그 단계로 돌아감`);
+  // Codex's ralph holds its approval to the code itself. A verdict told by the file has no time.
+  const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base));
+  if (problem) book.wrong.push(problem);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
-  return { seats: seats.length ? seats : null, ralph };
+  return { seats: seats.length ? seats : null, ralph, closeout: codex ? "" : text(data.closeout) };
 }
 
 function readRest(data, book) {
@@ -237,8 +260,9 @@ function referenceLines(rows, base) {
 }
 
 /** Who read the code that was built. The plan's Architect and Critic did not, and are not named here. */
-function reviewLines({ seats, ralph }) {
-  return ["- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`)), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : [])];
+function reviewLines({ seats, ralph, closeout }) {
+  return ["- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : []),
+    ...(closeout ? [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 거부됨(${code(closeout)}). 위 판정은 그것과 따로 검토자의 기록에서 읽음`] : [])];
 }
 
 function testLines(tests, repo) {
@@ -269,7 +293,7 @@ function render(run) {
 
 // ---- the command
 
-const changedAt = (file) => { try { const s = statSync(file); return Math.max(s.ctimeMs, s.mtimeMs); } catch { return 0; } };
+export const changedAt = (file) => { try { const s = statSync(file); return Math.max(s.ctimeMs, s.mtimeMs); } catch { return 0; } };
 
 // The plan files of this run: written after the review rules were copied beside them (step 2), else the newest one.
 function planFiles(dir, repo, since) {
@@ -281,7 +305,7 @@ function planFiles(dir, repo, since) {
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
-  const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : {}), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
+  const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
   return [`${old ? "앞 실행의 자료를 .old.json 으로 옮기고 " : ""}틀을 썼음: ${file}`,
     "다음 할 일: 칸을 모두 채우고 같은 명령을 다시 실행한다. `reference` 는 고치기 전 코드(git 의 앞 커밋), 레퍼런스, 스펙을 다시 열어 줄마다 견주고, 그 줄에 실제로 있는 것만 적는다. beforeAt 의 줄 번호는 고치기 전 커밋의 것이다. 이번에 맞춰서 이제 같아진 것도 before 에는 고치기 전 동작을 적는다."].join("\n");

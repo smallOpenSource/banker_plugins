@@ -33,6 +33,8 @@ function picture(long, level = 9, w = W, h = H) {
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level })), chunk("IEND", Buffer.alloc(0))]);
 }
 
+const sent = (stdout) => /^\[보낼 글\]\n([^]*\n)\[보낼 글 끝\]\n/.exec(stdout)[1];
+
 function setup(t) {
   const home = mkdtempSync(join(tmpdir(), "vr 고리-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -124,7 +126,7 @@ test("the picture's pixel size is not a viewport the user gave: not in approval.
   assert.match(gate.stdout, /^다음 할 일: 승인\(3단계\)\. approval\.md 를 approve 가 쓰지 않음\n[^\n]*하위 에이전트에도 맡기지 않음/);
   const report = run("report", "--ralph", "reviewer-1 승인", "--checks", "npm test 통과");
   assert.equal(report.status, 1);
-  assert.match(report.stdout, /^visual-ralph: 미완료\n미완료 까닭: 승인: [^]*\n승인: 없음\n/);
+  assert.match(report.stdout, /^\[보낼 글\]\nvisual-ralph: 미완료\n미완료 까닭: 승인: [^]*\n승인: 없음\n/);
 });
 
 test("the user's own answer opens the gate, and next and the report quote it", (t) => {
@@ -255,7 +257,7 @@ test("a smaller size of the picture's own shape: the shot of that size is right,
   assert.doesNotMatch(next.stdout, /다시 찍기/);
   const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
   assert.equal(done.status, 0, done.stdout);
-  assert.match(done.stdout, /^visual-ralph: 완료\n/);
+  assert.match(done.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n/);
 });
 
 test("a picture shot at a scale of 1.25 or 1.5: the shot of its size goes through, and doing what a refusal says always does", (t) => {
@@ -280,7 +282,7 @@ test("a picture shot at a scale of 1.25 or 1.5: the shot of its size goes throug
     assert.equal(run("next").status, 0);
     const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
     assert.equal(done.status, 0, done.stdout);
-    assert.match(done.stdout, /^visual-ralph: 완료\n/);
+    assert.match(done.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n/);
   }
 });
 
@@ -319,7 +321,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   verdict(2, 88, { independent: false });
   const open = run("report");
   assert.equal(open.status, 1);
-  assert.match(open.stdout, /^visual-ralph: 미완료\n미완료 까닭: verdict-1\.json JSON 이 아님\. 마지막 점수 88 이 90 미만\. ralph [^\n]*없음\. 빌드와 시험[^\n]*없음\n/);
+  assert.match(open.stdout, /^\[보낼 글\]\nvisual-ralph: 미완료\n미완료 까닭: verdict-1\.json JSON 이 아님\. 마지막 점수 88 이 90 미만\. ralph [^\n]*없음\. 빌드와 시험[^\n]*없음\n/);
   verdict(1, 70);
   verdict(2, 95, { independent: false });
   const out = join(dir, "..", "report.md");
@@ -332,8 +334,59 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   assert.equal(run("report", ...said, "--reviewer", "아마 승인").status, 2);
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
-  assert.equal(readFileSync(out, "utf8"), r.stdout);
-  assert.match(r.stdout, /^visual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n$/);
+  assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n$/);
+});
+
+// One run named a report file that was not there; another stopped at 88 without report and wrote its own.
+test("report leaves its text in the folder and names the file, and next names the command for a run that stops short", (t) => {
+  const { dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  shot(1, 70);
+  verdict(1, 88);
+  const lines = run("next").stdout.split("\n");
+  assert.match(lines[1], /^다음 할 일: 편집/);
+  assert.ok(lines[2].includes(`이 명령이 낸 글을 보냄: node '${SCRIPT}' report '${dir}'`), lines[2]);
+  const r = run("report");
+  assert.equal(r.status, 1);
+  const file = join(dir, "report.md");
+  assert.equal(readFileSync(file, "utf8"), sent(r.stdout));
+  assert.ok(sent(r.stdout).endsWith(`\n이 보고의 파일: ${file}\n`));
+  assert.match(r.stdout, /\n\[보낼 글 끝\]\n지금 할 일: 부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고[^\n]*멈춘 까닭과 사용자가 정할 것[^\n]*모두 그대로[^\n]*\n$/);
+  verdict(1, 95);
+  assert.ok(run("next").stdout.includes(`report '${dir}' --ralph '`));
+});
+
+// A run read diff-2.md right after shot-2, edited by it, and had both shots judged afterwards.
+test("a shot without a verdict: its numbers say so first, the next shot is not measured, and the report tells it", (t) => {
+  const { home, dir, approve, run, shot, verdict } = setup(t);
+  approve("목표.png 와 같게 160x120 으로");
+  const diff = (n) => readFileSync(join(dir, `diff-${n}.md`), "utf8");
+  shot(1, 60);
+  assert.match(run("next").stdout, /\n판정 에이전트를 띄워 [^\n]*그 전에는 화면 코드를 고치지 않고/);
+  assert.match(diff(1), /^판정 전임\. [^\n]*verdict-1\.json 을 저장하기 전에는 화면 코드를 고치지 않음\n픽셀 비교/);
+  shot(2, 70);
+  assert.match(run("next").stdout, /shot-1\.png\(verdict-1\.json 없음\), shot-2\.png\(verdict-2\.json 없음\)[^]*diff-1\.md/);
+  assert.ok(!existsSync(join(dir, "diff-2.md")));
+  assert.match(run("report").stdout, /\n남은 차이:\n재지 않음\(앞 스샷의 판정이 없음\)\n/);
+  verdict(1, 60);
+  assert.match(run("next").stdout, /판정이 없는 스샷 shot-2\.png\(/);
+  assert.match(diff(1), /^픽셀 비교/);
+  assert.match(diff(2), /^판정 전임/);
+  verdict(2, 80);
+  const edit = run("next").stdout;
+  assert.match(edit, /다음 할 일: 편집\. shot-2\.png/);
+  assert.doesNotMatch(edit, /판정 전임/);
+  shot(3, 80);
+  run("next");
+  verdict(3, 95);
+  assert.match(run("report").stdout, /점수 흐름 60, 80, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\n/, "shot-2 had its verdict in time");
+  const other = join(home, "새.png");
+  writeFileSync(other, picture(30));
+  run("approve", "--reference", other, "--said", "새.png 로, 160x120");
+  run("next");
+  for (const n of [1, 2, 3]) verdict(n, 91);
+  assert.doesNotMatch(run("report").stdout, /판정을 받기 전에/, "another reference sets every verdict aside: that is no skipping");
 });
 
 test("a picture that is no PNG asks for a PNG of it; words from a file; wrong arguments exit 2; --help exits 0", (t) => {

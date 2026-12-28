@@ -136,4 +136,5 @@ test("SKILL.md 4절은 같은 확인 한 줄을 첫 답과 뒤의 물음에 다�
   assert.match(part, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/setup-check\.ps1"$/m);
   assert.match(part, /`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로/);
   assert.match(part, /`setx PATH` 는 주지 않는다/);
+  assert.match(part, /0 이 아닌 코드로 끝난 것만 적고[^\n]*설치 전 확인의 오류[^\n]*설치 실패가 아니다[^\n]*"실패한 설치 없음" 이라고 적는다/);
 });

@@ -99,6 +99,12 @@ test('서비스 문서: 근거 없는 말을 남기지 않고, 다시 볼 주소
   assert.match(docs['SKILL.md'], /첫 조각을 보내기 전에 .*길이, 비율, 그림 수/);
 });
 
+test('전달: merge 가 낸 보낼 글을 그대로 보내고, 완성본의 시각은 그 글의 것만 말함', () => {
+  const part = docs['SKILL.md'].split('### 7. 전달')[1].split('\n## ')[0];
+  assert.match(part, /`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/);
+  assert.match(part, /완성본의 시각[^\n]*이 글에 적힌 것만 말한다\. 뒤의 물음에도 이 글에서 옮긴다/);
+});
+
 test('지원 범위: limits.md 의 가장 낮은 판이 도구의 상수와 같음', () => {
   const told = Object.fromEntries(rows('limits.md', '지원 범위').slice(1).map((r) => [r[0], r.slice(1)]));
   const where = { Linux: 'linux', Windows: 'win32', macOS: 'darwin' };

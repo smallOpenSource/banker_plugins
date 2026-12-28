@@ -7,7 +7,8 @@
  *
  *   readReviews({ codex, since, env })  { rounds, architect, critic, after, lines }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
- *     after the plan as { label, line }. `since` (ms) leaves out an earlier run of the same session.
+ *     after the plan as { label, line, silent, at }. A reviewer of the code that never gave a verdict line is there too, with
+ *     line null, and silent when it left no answer at all. `since` (ms) leaves out an earlier run of the same session.
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +16,8 @@ import { join } from "node:path";
 
 const VERDICT = /^[\s>*_#`[-]*(?:[A-Z]+\s+)?VERDICT\b[\s*_`]*:/;
 const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
+// What a seat that reviews is called. A role that says nothing about the work leaves it to the seat's name.
+const REVIEWER = /review|critic|architect|verif|검토|검증/i, ANY_ROLE = /^(?:general-purpose|claude|default)?$/;
 const DAYS = 3;
 const HEAD_BYTES = 1024 * 1024;
 
@@ -42,6 +45,13 @@ function answersOf(seat, start, finals) {
   }).filter((x) => x.line);
 }
 
+// A seat, its answers with a verdict line, and `held`: how it ended when it gave none (held back, cut off or still at work).
+function seatOf(seat, all, finals) {
+  const start = time(all[0]), answers = answersOf(seat, start, finals), last = finals[finals.length - 1];
+  const at = last ? last.at : all.reduce((max, r) => Math.max(max, time(r)), start);
+  return { ...seat, start, answers, held: answers.length ? null : { ...seat, start, at, line: null, silent: !last } };
+}
+
 const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
 
 // Each block of a message is a row of its own with the message's id. A message without a tool call ends a turn.
@@ -55,7 +65,7 @@ function claudeSeat(file) {
   }
   const role = String(meta.agentType || "").split(":").pop();
   const seat = { role, label: `${meta.description || "이름 없음"}(${role || "종류 모름"})`, round: null };
-  return { ...seat, start: time(all[0]), answers: answersOf(seat, time(all[0]), [...turns.values()].filter((t) => !t.tool && t.text.trim())) };
+  return seatOf(seat, all, [...turns.values()].filter((t) => !t.tool && t.text.trim()));
 }
 
 function claudeSeats(env) {
@@ -85,7 +95,7 @@ function codexSeat(file, head) {
   const plan = /^plan_(architect|critic)_r(\d+)/.exec(label);
   const seat = { role: plan?.[1] || head.agent_role || spawned.agent_role || "", label, round: plan ? Number(plan[2]) : null };
   const finals = all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message).map((r) => ({ at: time(r), text: r.payload.last_agent_message }));
-  return { ...seat, start: time(all[0]), answers: answersOf(seat, time(all[0]), finals) };
+  return seatOf(seat, all, finals);
 }
 
 function codexSeats(env) {
@@ -100,13 +110,15 @@ function codexSeats(env) {
   });
 }
 
+const workStart = (seats) => Math.min(...seats.filter((s) => s.role === "executor").map((s) => s.start));
+
 // When the plan's last Critic answered. Codex's own plan procedure names its reviewers. Else the work starts with the first
 // executor; without one, the Critic of the last Architect's round is the first to answer after that Architect was asked.
 function planEnd(seats, answers) {
   const of = (role, until = Infinity) => answers.filter((a) => a.role === role && a.at < until);
   const named = answers.filter((a) => a.round && a.role === "critic").pop();
   if (named) return named.at;
-  const work = Math.min(...seats.filter((s) => s.role === "executor").map((s) => s.start));
+  const work = workStart(seats);
   const before = of("critic", work).pop();
   if (Number.isFinite(work) && before) return before.at;
   const architect = of("architect").pop();
@@ -119,6 +131,15 @@ function roundsOf(plan) {
   return new Set(critics.map((a) => a.round).filter((n) => plan.some((a) => a.role === "architect" && a.round === n))).size;
 }
 
+// The reviewers of the code that gave no verdict line. They were started after the plan's review: after the first Critic
+// Codex's plan procedure names (a later one may come after the work), else after the plan's end and the first executor.
+function heldOf(seats, answers, end) {
+  const named = answers.find((a) => a.round && a.role === "critic"), work = workStart(seats);
+  const from = named ? named.at : Math.max(end, Number.isFinite(work) ? work : end);
+  const reviews = ({ role, label }) => REVIEWER.test(ANY_ROLE.test(role) ? label : role);
+  return seats.filter((s) => s.held && s.round === null && s.start >= from && reviews(s)).map((s) => s.held);
+}
+
 export function readReviews({ codex, since = 0, env }) {
   const seats = (codex ? codexSeats(env) : claudeSeats(env)).filter((s) => s.start >= since);
   const answers = seats.flatMap((s) => s.answers).sort((a, b) => a.at - b.at);
@@ -129,6 +150,7 @@ export function readReviews({ codex, since = 0, env }) {
   const plan = answers.filter(inPlan);
   const last = (role) => plan.filter((a) => a.role === role).pop()?.line ?? null;
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"),
-    after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").map(({ label, line }) => ({ label, line })),
+    after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, end)).sort((a, b) => a.at - b.at)
+      .map(({ label, line, at, silent = false }) => ({ label, line, at, silent })),
     lines: answers.map(({ role, line }) => ({ role, line })) };
 }

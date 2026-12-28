@@ -10,7 +10,13 @@
  *                                                    while the tree has not changed and only reruns, a slop pass or a
  *                                                    review are left. `next`, `check`, `verdict` and a refused `done`
  *                                                    hand back `todo`: what to do now, with the commands
- *   deslop  --dir <g> --cwd <repo> --note <text>     this iteration's slop pass over the changed files, on the tree now
+ *   diff    --dir <g> --cwd <repo>                   plain text: what changed since the run's start HEAD (the untracked
+ *                                                    files too), then a last line `seen: <value>` for this tree
+ *   deslop  --dir <g> --cwd <repo> --seen <value> --note <text>
+ *                                                    this iteration's slop pass over the changed files, on the tree now;
+ *                                                    <value> is from `diff`, so a note cannot be written ahead of the
+ *                                                    change it judges. A script that runs `diff` and hands the value on
+ *                                                    without anyone reading it gets through: no program can tell
  *   accept-baseline --dir <g> --cwd <repo> --id <gate> --reason <text>
  *                                                    a gate that fails as it did before the change, said not to be this
  *                                                    task's; counts only with a reviewer's APPROVE recorded after it
@@ -39,7 +45,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
-import { Stop, bases, hashFile, listDir, norm, realOr, requireGitTree, runFolder, snapshot, spawnFiles } from "./run-folder.mjs";
+import { Stop, bases, hashFile, listDir, lstatOr, norm, realOr, requireGitTree, runFolder, snapshot, spawnFiles } from "./run-folder.mjs";
 
 const GATES_KIND = "ralph-qa-gates";
 const STATE = "ralph.md";
@@ -60,12 +66,12 @@ class Usage extends Error {}
 
 const FLAGS = {
   start: ["dir", "cwd", "task", "plan", "gates", "no-gates", "max", "no-deslop"], next: ["dir"],
-  verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note", "blockers"], deslop: ["dir", "cwd", "note"],
+  verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note", "blockers"], diff: ["dir", "cwd"], deslop: ["dir", "cwd", "seen", "note"],
   "accept-baseline": ["dir", "cwd", "id", "reason"], evidence: ["dir"],
   check: ["dir", "cwd"], done: ["dir", "cwd"], stop: ["dir", "reason"], status: ["dir", "cwd"], find: ["cwd"], adopt: ["dir"],
 };
 const REQUIRED = {
-  start: ["dir", "cwd", "task"], next: ["dir"], verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note"], deslop: ["dir", "cwd", "note"],
+  start: ["dir", "cwd", "task"], next: ["dir"], verdict: ["dir", "cwd", "by", "verdict", "fingerprint", "note"], diff: ["dir", "cwd"], deslop: ["dir", "cwd", "note"],
   "accept-baseline": ["dir", "cwd", "id", "reason"], evidence: ["dir"],
   check: ["dir", "cwd"], done: ["dir", "cwd"], stop: ["dir", "reason"], status: ["dir"], find: ["cwd"], adopt: ["dir"],
 };
@@ -377,7 +383,7 @@ function fixSteps(s, evidence, fingerprint, c) {
 function redoSteps(s, evidence, fingerprint, c) {
   const slop = s.deslop && !s.deslops.some((x) => x.iter === s.iter && x.fingerprint === fingerprint);
   const last = (id) => evidence.filter((r) => r.kind === "observed" && r.id === id).pop();
-  return [...(slop ? [`슬롭 점검을 하고 적음: ${c.state("deslop")} --note '<본 파일 수, 고친 것>'`] : []),
+  return [...(slop ? [`슬롭 점검: 바뀐 내용을 이 명령 하나만 불러 읽음: ${c.state("diff")}`, `읽은 뒤 따로 불러 적음: ${c.state("deslop")} --seen '<diff 출력 끝 줄의 seen 값>' --note '<본 파일 수, 고친 것>'`] : []),
     ...gatesNow(s, evidence, fingerprint).filter((g) => REDO.has(g.state)).map((g) => `게이트 ${g.id}: 아래 명령을 ${g.need || 1}번, 하나씩 돌림: ${c.run(g.id, last(g.id))}`),
     ...(reviewMissing(s, fingerprint).length ? [`검토: ${c.state("evidence", "")} 의 출력을 새 맥락 검토자에게 주고, 답을 적음: ${c.state("verdict")} --by reviewer-<번호> --verdict <APPROVE 나 REJECT> --fingerprint ${fingerprint} --note '<요약>'`] : [])];
 }
@@ -465,11 +471,46 @@ async function verdict(o, ctx) {
   return [{ ok: true, ...record }, 0];
 }
 
+// The value `deslop` asks for: it follows the tree and the iteration, so it is only known once `diff` printed it.
+const seenOf = (iter, fingerprint) => createHash("sha256").update(`deslop\0${iter}\0${fingerprint}`).digest("hex").slice(0, 8);
+
+function gitText(root, env, args) {
+  const cwd = existsSync(homedir()) ? homedir() : tmpdir();
+  const r = spawnFiles("git", ["-c", "core.fsmonitor=false", "-C", root, ...args], { cwd, env, windowsHide: true });
+  if (r.status !== 0 || r.error) throw new Stop("git-failed", `바뀐 내용을 읽지 못했다: ${String(r.stderr || r.error?.code).split("\n")[0]}`);
+  return String(r.stdout);
+}
+
+// A new file is not in `git diff`: its text is printed here. A large or binary one is only named.
+function newFileText(root, path) {
+  const st = lstatOr(join(root, path));
+  const whole = st?.isFile() && st.size <= READ_WHOLE_MAX ? readFileSync(join(root, path)) : null;
+  const body = whole && !whole.includes(0) ? whole.toString("utf8") : "(크거나 글이 아닌 파일. 직접 열어 봄)";
+  return `=== 새 파일: ${path}\n${body}`;
+}
+
+// The change the slop pass judges, as text, and the value that says it was printed for this tree.
+async function diff(o, ctx) {
+  const d = gateFolder(o, ctx);
+  const s = readState(d);
+  active(s);
+  const snap = await treeOf(o, ctx, s.repo);
+  const ranges = s.head ? [[s.head]] : [["--cached"], []];
+  const body = [...ranges.map((r) => gitText(snap.root, ctx.env, ["diff", "--no-ext-diff", "--no-textconv", ...r])),
+    ...snap.untracked.map((u) => newFileText(snap.root, u.path))].filter(Boolean).join("\n") || "바뀐 파일 없음";
+  const cut = Buffer.byteLength(body) > READ_WHOLE_MAX
+    ? `\n출력이 커서 중간이 잘려 보일 수 있다. 잘렸으면 파일마다 \`git diff ${s.head ?? ""} -- <파일>\` 로 나눠 읽는다.` : "";
+  return [`${body}${cut}\nseen: ${seenOf(s.iter, snap.fingerprint)}\n`, 0];
+}
+
 async function deslop(o, ctx) {
   const d = gateFolder(o, ctx);
   const snap = await treeOf(o, ctx, readState(d).repo);
   const record = update(d, (s) => {
     iterating(s, "슬롭 점검");
+    if (o.seen !== seenOf(s.iter, snap.fingerprint)) {
+      throw new Stop("unseen", "지금 작업 트리의 바뀐 내용을 본 값(--seen)이 아니다. `diff --dir <g> --cwd <repo>` 를 따로 불러 출력을 읽은 뒤, 끝 줄의 seen 값을 넘긴다");
+    }
     const r = { iter: s.iter, fingerprint: snap.fingerprint, note: text(o.note, "note"), ...stamp(s) };
     s.deslops.push(r);
     return r;
@@ -681,7 +722,7 @@ export function continueFor(input, ctx = { env: process.env, platform: process.p
     `(기록 변화 없이 멈추려 한 횟수 ${seen.count}/${CONTINUE_LIMIT})`].join(" ");
 }
 
-const COMMANDS = { start, next, verdict, deslop, "accept-baseline": acceptBaseline, evidence, check, done, stop, adopt, status, find };
+const COMMANDS = { start, next, verdict, diff, deslop, "accept-baseline": acceptBaseline, evidence, check, done, stop, adopt, status, find };
 
 const stopJson = (e) => ({ ok: false, stop: e.code, message: `ralph-state: ${e.message}`, detail: e.detail, ...(e.checked ? { checked: e.checked } : {}) });
 
@@ -700,7 +741,7 @@ export async function main(argv, io = {}) {
   try {
     const { command, o } = parseArgs(argv);
     const [result, code] = await COMMANDS[command](o, ctx);
-    out.write(`${JSON.stringify({ command, ...result }, null, 2)}\n`);
+    out.write(typeof result === "string" ? result : `${JSON.stringify({ command, ...result }, null, 2)}\n`);
     return code;
   } catch (e) {
     return failure(e, out, io.stderr || process.stderr);
