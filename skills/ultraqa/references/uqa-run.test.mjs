@@ -8,7 +8,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { CLASSES } from "./gate-evidence.mjs";
-import { reportPlaces, saveReport } from "./uqa-report.mjs";
+import { buildReport, reportPlaces, saveReport } from "./uqa-report.mjs";
 import { MAX_CYCLES, endAllowed, goalGates, matrixCheck, staleCheck, statusOf } from "./uqa-run.mjs";
 
 const RUN = fileURLToPath(new URL("./uqa-run.mjs", import.meta.url));
@@ -287,9 +287,11 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   const left = call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: `ADV-${FLAKY + 1}`, class: "flaky-test", status: "excluded", excludeReason: "결정적 함수" }));
   assert.equal(left.code, 2);
   assert.match(left.stderr, /flaky-test 는 이 목표\(tests\)에서 뺄 수 없다[^]*3번/);
-  assert.deepEqual(call(w, RUN, ["status", "--dir", d]).json.rerun.map((x) => [x.id, x.need]), [[`scenario-${FLAKY + 1}`, 2]], "one run is not a flaky-test row's ground");
-  scenario(1, FLAKY);
-  scenario(1, FLAKY);
+  const again = call(w, RUN, ["status", "--dir", d]).json;
+  assert.deepEqual(again.rerun.map((x) => [x.id, x.need]), [[`scenario-${FLAKY + 1}`, 2]], "one run is not a flaky-test row's ground");
+  assert.deepEqual([again.runs.length, again.runs[0].times, "wanted" in again], [1, 2, false]);
+  assert.match(again.runs[0].command, new RegExp(`^node '[^']*gate-evidence\\.mjs' run --dir '[^']*' --id scenario-${FLAKY + 1} --cmd .* --timeout 30 --iter 1 --cwd '[^']*'$`));
+  for (let k = 0; k < 2; k += 1) WIN ? scenario(1, FLAKY) : assert.equal(spawnSync("sh", ["-c", again.runs[0].command], { env: { ...w.env, PATH: `${dirname(NODE)}:${w.env.PATH}` } }).status, 0, "the command runs as it is");
   assert.equal(call(w, RUN, ["status", "--dir", d]).json.complete, true);
   writeFileSync(join(w.repo, "fix.mjs"), "export {};\n");
   r = call(w, RUN, ["status", "--dir", d]);
@@ -345,11 +347,11 @@ test("the report: records and notes in their own sections, the run's changes apa
   const r = call(w, RUN, ["cleanup", "--dir", d]), said = sent(r);
   assert.ok(!existsSync(d));
   assert.match(r.stdout, /\n\[보낼 글 끝\]\n다음: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*그 아래에 한두 줄만[^\n]*BLOCKED[^\n]*\n$/, "what to do is the last line, after the text");
-  assert.equal(said, ["ULTRAQA BLOCKED: 시험끼리 모순", "", "- 찾은 실패: 1곳(tests). 진단: a.mjs 의 값이 틀림",
-    "- 고침: 기록 없음. 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)", "- 시나리오: 통과 1, 실패 0, 막힘 0, 돌리지 않음 1",
-    said.split("\n")[5], "- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): tests 순환 2: 손으로 돌린 npm test / 정리 뒤 git status",
+  assert.equal(said, ["ULTRAQA BLOCKED: 시험끼리 모순", "", "- 찾은 실패: 1곳(tests)", "- 진단: a.mjs 의 값이 틀림",
+    "- 고침: 기록 없음", "- 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)", "- 시나리오: 통과 1, 실패 0, 막힘 0, 돌리지 않음 1",
+    said.split("\n")[7], "- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): tests 순환 2: 손으로 돌린 npm test. 정리 뒤 git status",
     "- 남은 위험: 기록 없음", "- 사용자가 정할 것: 기록 없음", `- 온전한 보고서: \`${r.json.report}\``].join("\n"));
-  assert.match(said.split("\n")[5], /^- 관측\(실행기가 잰 것\): `[^\n]* 1번, 마지막 fail\(종료 1\) \[기록 1\]\. 실행기 기록 모두 2개$/);
+  assert.match(said.split("\n")[7], /^- 관측\(실행기가 잰 것\): `[^\n]* 1번, 마지막 fail\(종료 1\) \[기록 1\]\. 실행기 기록 모두 2개$/);
   assert.equal(r.json.report, join(w.env.HOME, ".cache", "ultraqa-reports", `${basename(d)}.md`));
   assert.deepEqual(readdirSync(dirname(r.json.report)), [`${basename(d)}.md`], "no part file left");
   if (!WIN) assert.deepEqual([statSync(r.json.report).mode & 0o777, statSync(dirname(r.json.report)).mode & 0o777], [0o600, 0o700]);
@@ -415,6 +417,26 @@ test("the report's file: a stop names each place that failed, and an old part fi
   const { file } = saveReport(places, made, ctx);
   assert.equal(readFileSync(file, "utf8"), `끝 줄\n- 온전한 보고서: \`${places[0]}\`\n\n---\n\n# 온전한 글\n`);
   assert.throws(() => saveReport([join(places[0], "x", "y.md")], made, ctx), (e) => e.code === "report-not-saved" && e.detail.length === 1);
+});
+
+test("with no flaky-test row, status names its three runs under a new number and one cycle, once the gates pass", () => {
+  const st = (verdict) => statusOf({ evidence: [obs("tests", 2, verdict, 1, { cmd: "npm test", timeout: 60 }), obs("scenario-4", 2, "pass", 2)], rows: [], gates: ["tests"], fingerprint: FP });
+  assert.deepEqual(st("pass").wanted, [{ id: "scenario-5", need: 3, iter: 2, cmd: "npm test", timeout: 60 }]);
+  assert.deepEqual([st("pass").rerun, st("pass").todo], [[], null], "the matrix is still to be filled");
+  assert.deepEqual(st("fail").wanted, [], "a gate to fix comes first");
+});
+
+test("the short text: a note's first sentence without its full stop, cut between words, a line for each thing", () => {
+  const long = `${"낱말 ".repeat(48)}\`code span here that is long\` 뒤`;
+  const notes = { criteria: [], boundary: [], fixes: ["소스는 고치지 않을 것. 모순이 풀리지 않음."], diagnosis: ["src/a.mjs 1. 줄의 'Hi, W!' 가 틀림. 사용자 영향: 빔.", "둘째임.", "셋째임."], risks: [long], decide: ["정할까요? 예."], reported: [] };
+  const run = { d: "/r/ultraqa.a", state: { repo: "/p", gates: ["tests"], finished: { end: "blocked", line: "ULTRAQA BLOCKED: x" } }, evidence: [obs("tests", 1, "fail", 1, { exit: 1 }), obs("scenario-1", 1, "pass", 2)], rows: [], files: null, notes, outside: [], max: MAX_CYCLES };
+  const lines = buildReport({ ...run, st: statusOf({ evidence: run.evidence, rows: [], gates: ["tests"], fingerprint: FP }) }).short("끝").split("\n");
+  assert.ok(lines.includes("- 진단: src/a.mjs 1. 줄의 'Hi, W!' 가 틀림. 둘째임. 그 밖의 1개는 보고서에 있음"), lines.join("\n"));
+  assert.ok(lines.includes("- 고침: 소스는 고치지 않을 것"));
+  assert.ok(lines.includes("- 사용자가 정할 것: 정할까요?"));
+  assert.match(lines.find((l) => l.startsWith("- 남은 위험")), /낱말 \(줄임\)$/);
+  assert.ok(lines.includes("- 시나리오: 행렬에 적은 것 없음. 실행기로 돌린 시나리오 1개의 기록은 보고서에 있음"));
+  assert.equal(lines.some((l) => /\.\.| \/ /.test(l)), false);
 });
 
 test("SKILL.md: the diagnosis is waited for in the call itself, and no wakeup is set that would ring after the report", () => {
