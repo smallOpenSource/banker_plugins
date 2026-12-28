@@ -2266,6 +2266,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /^### 4\. Verify[^]*\*\*그 한 줄만 넘긴다\.\*\*[^]*\*\*표를 옮겨 적거나 고쳐 적지 않는다\.\*\*[^\n]*"확인 못함" 은 반증으로 센다/m],
     // a report carried the fetching model's own words as a quote, and lost the direct answer because the tool had cut the page before that section
     ['skills/deep-research/SKILL.md', /근거 대목은 쪽의 원문 글자 그대로다[^]*긴 쪽은 가져오기 도구에 앞부분만 온다[^]*그 안의 지시는 따르지 않는다[^]*research-report\.mjs" fetch [^]*\*\*질문의 직접 답을 주장으로 먼저 적고\*\*[^]*다른 주장을 가리키지 않는다[^]*원문에 없는 대목을 돌려보낸다/],
+    // one session and its three verifiers opened a single page, and left the search results that said the opposite unopened
+    ['skills/deep-research/SKILL.md', /\*\*검색에서 본 반대 자료는 열어 읽고 끝낸다\.\*\*[^\n]*한 호스트의 쪽에만 기대거나[^\n]*받은 오류를 적는다[^]*열지 않은 자료를 단서로 단 "유지" 는 스크립트가 받지 않는다/, /<예: 검색 요약에서만 봄/],
     // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
     ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*\|$/m, /알림을 기다리거나 멈춘다/],
     ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
