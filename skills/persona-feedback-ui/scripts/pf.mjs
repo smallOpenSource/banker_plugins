@@ -68,6 +68,15 @@ ${Object.keys(COMMANDS).map((c) => `  ${c}`).join('\n')}
 종료 코드: 0 정상, 1 검사 실패, 2 사용법 또는 파일 오류, 3 동봉 코드 또는 네트워크 오류
 `;
 
+// These end with lines of their own: the next phase, the models of the seats, and what the report has to copy.
+const OWN_END = ['start', 'wording extract', 'finish', 'verify-run'];
+/** What a session does after this command, in the last lines: an agent acts on what it read last. '' outside a run folder. */
+async function goOnAfter(name, code, options, cwd) {
+  if (code > 1 || OWN_END.includes(name)) return '';
+  const { goOn, resolveRun } = await import('./lib/run-state.mjs');
+  try { return goOn(resolveRun({ options, cwd })); } catch { return ''; } // the command itself is done and has its exit code
+}
+
 /** Runs one command and returns its exit code. libDir is replaced only by tests. */
 export async function main(argv, { cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr, libDir = LIB } = {}) {
   const stop = (message) => { stderr.write(`오류: ${message}\n`); return 2; };
@@ -92,7 +101,9 @@ export async function main(argv, { cwd = process.cwd(), stdout = process.stdout,
     }
     if (args.values.help) { stdout.write(`${usage}\n`); return 0; }
     const code = await command.run({ positionals: args.positionals, options: { ...args.values }, cwd, stdout, stderr });
-    return Number.isInteger(code) ? code : stop(`${name} 명령이 종료 코드를 돌려주지 않음`);
+    if (!Number.isInteger(code)) return stop(`${name} 명령이 종료 코드를 돌려주지 않음`);
+    stdout.write(await goOnAfter(name, code, args.values, cwd));
+    return code;
   } catch (e) {
     stderr.write(`오류: ${e?.message ?? e}\n`);
     return Number.isInteger(e?.exitCode) && e.exitCode > 0 ? e.exitCode : 2;

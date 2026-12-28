@@ -183,3 +183,7 @@ node "<S>/scripts/pf.mjs" preview combine --set recommended --run "<실행 폴�
 - 받는 것: `candidates.json` 또는 `review.json`, 관련 변경 묶음, 관련 그림, `contracts.md` 의 "cross-probes.json", "review.json" 절
 - 쓰는 것: `cross-probes.json`, `review.json` 의 판정 칸
 - 하지 않는 일: 변경 묶음과 결정 고치기. 차이를 살펴보지 않고 모두 `intended` 로 적기
+
+## 이 파일을 읽은 다음
+
+세션은 같은 턴에서 9단계의 1번 `preview build` 부터 실행한다(하위 에이전트는 맡은 일만 한다). 이 단계가 크고 비싸다는 것은 멈추거나 물을 까닭이 아니다. 비용은 확인 1에서 알렸다. 다음에 묻는 자리는 제시본을 연 뒤의 확인 2다.

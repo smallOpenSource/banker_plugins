@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { asNode, ENTRY_ENV } from '../../../scripts/test-fixtures/node-version.mjs';
+import { closeCheckpoint, createRun, openCheckpoint } from './lib/run-state.mjs';
 import { COMMANDS, main } from './pf.mjs';
 
 const PF = fileURLToPath(new URL('pf.mjs', import.meta.url)), LIB = fileURLToPath(new URL('lib/', import.meta.url));
@@ -19,6 +20,15 @@ async function call(argv, more = {}) {
   let out = '', err = '';
   const code = await main(argv, { stdout: { write: (s) => { out += s; } }, stderr: { write: (s) => { err += s; } }, ...more });
   return { code, out, err };
+}
+/** A run folder where checkpoint 1 has its answer. */
+function approvedRun(t) {
+  const root = temp(t);
+  writeFileSync(join(root, 'mock.html'), '<!doctype html><title>x</title>');
+  const dir = createRun({ mock: 'mock.html', cwd: root });
+  openCheckpoint(dir, 1);
+  closeCheckpoint(dir, 1);
+  return dir;
 }
 /** A lib folder with one module that offers `preview check`, `preview build` and `compare`. */
 function fakeLib(t) {
@@ -91,6 +101,14 @@ test('modules that exist follow the interface and stay inside the table', async 
     }
   }
   assert.ok(seen >= 3);
+});
+test('a command that ran in a run folder ends with what comes next; a refused one and one outside a run folder do not', async (t) => {
+  const dir = approvedRun(t), libDir = fakeLib(t), next = /\n?다음 단계: [^\n]*\n묻지 않고 같은 턴에서 이어 감\. 다음에 묻는 자리는 확인 2\.[^\n]*\n$/;
+  for (const [argv, code, tells] of [[['preview', 'check'], 0, true], [['preview', 'check', '--set', 'bad'], 1, true], [['preview', 'status'], 3, false]]) {
+    const r = await call(argv, { libDir, cwd: dir });
+    assert.deepEqual([r.code, next.test(r.out)], [code, tells], r.out);
+  }
+  assert.doesNotMatch((await call(['preview', 'check'], { libDir, cwd: temp(t) })).out, /이어 감/);
 });
 test('the entry runs as a process and importing it runs nothing', (t) => {
   const cwd = temp(t);

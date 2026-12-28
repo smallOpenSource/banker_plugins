@@ -21,7 +21,7 @@ import { previewShortfall, requireApproval, wordedOption } from './checkpoint.mj
 import { classify, noVisibleChangeProblems } from './classify.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
 import { interactions, itemElements, pairNodes, placeOf, readPages, sideEffects } from './preview-compare.mjs';
-import { GO_ON, PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { APPROVAL_REASONS, DOC_ITEM, checkDocs, loadRun, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { insideWords } from './wording.mjs';
@@ -748,13 +748,12 @@ async function build({ runDir, stdout, stderr }) {
   say(`시안 ${entries.filter((e) => e.status === 'ready').length}장, 새로 만듦 ${taken}건, 그대로 씀 ${cached}건`);
   if (waiting.length || again.length) {
     const inPages = (list) => list.sort((a, b) => compareItems(a.item, b.item));
-    stderr.write(`${[...inPages(waiting).map((j) => `작성할 변경 묶음: ${slot(j)}`), ...inPages(again).map((j) => `다시 작성할 변경 묶음: ${slot(j)}`)].join('\n')}\n변경 묶음을 쓴 뒤 preview build 를 다시 실행. 바뀐 것 없이 실행하면 남은 항목은 시안 없음이 됨\n${GO_ON}\n`);
+    stderr.write(`${[...inPages(waiting).map((j) => `작성할 변경 묶음: ${slot(j)}`), ...inPages(again).map((j) => `다시 작성할 변경 묶음: ${slot(j)}`)].join('\n')}\n변경 묶음을 쓴 뒤 preview build 를 다시 실행. 바뀐 것 없이 실행하면 남은 항목은 시안 없음이 됨\n`);
     return 1;
   }
   const shortfall = previewShortfall({ items: ctx.items, decisions: ctx.decisions, limits, previews: { entries: [...entries, ...pending.map((j) => ({ kind: 'single', items: [j.item], option: j.option, status: 'combined-only' }))] } });
   if (shortfall) { failPhase(runDir, 'previews', shortfall); stderr.write(`확인 2를 열지 않음. ${shortfall}\n`); return 1; }
   finishPhase(runDir, 'previews', ['items.json', 'decisions-2.json', 'previews.json', ...(existsSync(join(runDir, 'previews', 'changes')) ? ['previews/changes'] : [])]);
-  say(GO_ON);
   return code;
 }
 

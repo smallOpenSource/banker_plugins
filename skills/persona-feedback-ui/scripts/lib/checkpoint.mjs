@@ -21,7 +21,7 @@ import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashS
 import { findSetup, runSetup } from './find-setup.mjs';
 import { exposures } from './names.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
-import { GO_ON, PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
 import { agreedTexts, openWording, unagreedScreenTexts } from './wording.mjs';
@@ -341,7 +341,6 @@ async function meaningOf(runDir, n, answer, io) {
 
 const FOLLOW_UP = { 1: '바꿀 결정과 값을 한 번 더 받음', 2: '바꿀 항목 번호와 내용을 한 번 더 받음' };
 
-const NEXT = { 1: '다음: panel fetch', 2: '다음: 승인 내용 기록, modify compose' };
 async function answerCheckpoint(runDir, n, file, io) {
   assertInputUnchanged(readRun(runDir));
   const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer) } : {}, unproven = n === 2 ? answeredAfter(runDir, entry, answer, io.env) : '';
@@ -364,7 +363,7 @@ async function answerCheckpoint(runDir, n, file, io) {
   if (status) writeJson(join(runDir, 'status.json'), { schemaVersion: 1, items: status });
   if (n === 1) finishCandidates(runDir);
   closeCheckpoint(runDir, n); // last: until then the same answer can be given again
-  io.stdout.write(`${[...reportOf(n, record, status, answer, docs.get('previews.json')?.value), ...(unproven ? [unproven] : []), ...(record.answer === 'stopped' ? [] : [NEXT[n], GO_ON])].join('\n')}\n`);
+  io.stdout.write(`${[...reportOf(n, record, status, answer, docs.get('previews.json')?.value), ...(unproven ? [unproven] : []), ...(n === 2 && record.answer !== 'stopped' ? ['다음: 승인 내용 기록, modify compose'] : [])].join('\n')}\n`);
   return 0;
 }
 
@@ -522,10 +521,12 @@ function summaryOne(runDir) {
   }
   return [...out, ...TIMES];
 }
-/** The measured part of the time still to come: four whole runs of the makers of this skill. Nothing here is a guess. */
+/** The measured part of the time and of the agents still to come. Nothing here is a guess. The cost is told here because no later place may ask. */
 const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 단계만 적음(화면 4~11개, 의견 25~30건, 개선 항목 9~14건). PC 와 화면 수에 따라 다름',
   '  시안 제작 5.8~15.4분, 조합 점검 5.3~16.3분, 개선본 구현에서 비교까지 11.5~18.7분, 마감 1.1~9.5분',
-  '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김'];
+  '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김',
+  '승인 뒤에 드는 비용. 하위 에이전트를 많이 띄움. 의견 25건인 실행 하나에서 시안 제작 전까지 37번(의견 5, 대조 2, 문안 합의 5회차 30)이었고, 시안과 보고서에서 더 띄움. 금액은 재지 않음',
+  '  비용 때문에 줄이거나 그만두려면 지금 답함. 승인하면 확인 2까지 비용이나 진행 여부를 다시 묻지 않음'];
 
 const WORDINGS = 8;
 const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
