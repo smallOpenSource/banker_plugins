@@ -352,13 +352,14 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 # Claude 만: lsp_servers 도구로 인식 서버 나열
 ```
 
-Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나로 돌린다(파일을 바꾸지 않음, 파이썬 3.11 이상):
+Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나씩을 절대 경로로 준다(파일을 바꾸지 않음, 파이썬 3.11 이상). `<S>` 는 이 스킬 폴더의 절대 경로다. 도구의 시간 제한을 600초로 준다.
 ```bash
-B="$HOME/.local/src/lsp-mcp"; F=<절대 경로의 파일>     # 예: .../application.yml, Foo.java, a.ts, run.sh
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd "$(dirname "$F")" && PYTHONPATH="$B/src" "$PY" "$B/scripts/lsp_smoke_test.py" --config "$B/config/default.toml" --timeout 60 --file "$F") 2>&1 | grep -E "^document_symbols|Error:" | cut -c1-300
+"$PY" -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>     # 예: .../app.py .../run.sh .../a.ts .../Foo.java .../application.yml
 ```
-- `document_symbols: ok list(len=1)` 처럼 나오면 된 것이다. 그 줄이 없거나 `error` 면 안 되는 것이고 남은 줄이 까닭이다. `type_definition` 과 `signature_help` 의 `error` 는 그 서버가 지원하지 않는 요청이다.
+Windows PowerShell 은 `[Console]::OutputEncoding = [Text.Encoding]::UTF8; python -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>` 이다.
+- 브리지에 연결됐는지는 이 명령이 낸 `답에 그대로 옮길 줄:` 대로만 적는다. "두 서버를 연결함" 처럼 묶지 않는다. 뒤의 물음에 답할 때도 같다. 위의 `lsp_ok` 는 서버를 직접 띄운 것이라 브리지 연결의 근거가 아니다.
+- 브리지의 `[servers.python]` 은 `basedpyright-langserver` 를 부른다. `ruff` 만 깔면 `.py` 는 `lsp_bridge` 에 연결되지 않는다.
 - Spring 은 `application.yml` 의 심볼이 늘 `list(len=0)` 이다(실측). 문법이 틀린 yml 을 브리지의 `wait_for_diagnostics` 로 물어 `YAML_SYNTAX_ERROR` 가 나오면 서버가 실제로 읽은 것이다. 브리지는 Java 클래스패스를 넘기지 않으므로 속성 이름의 완성과 설명은 나오지 않는다.
 4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵, Claude Code 의 서버 인식 미확인, Codex 의 lsp_bridge 미등록, 지우지 못해 남은 임시 폴더의 경로 등).
 

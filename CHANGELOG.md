@@ -208,6 +208,8 @@
 - `setup-node`, `setup-python`, `setup-java`, `setup-playwright`, `setup-lsp`, `setup-pwsh`, `3d-intro-setup`: 설정을 바꾸는 명령이 이번에 더함, 전부터 있었음, 값만 고침, 하지 못함을 나눠 찍는다. 전에는 찍지 않아 보고에서 뒤바뀔 수 있었다. `core.autocrlf` 와 Windows 의 사용자 `JAVA_HOME` 은 덮기 전의 값과 되돌리는 명령도 찍는다. `setup-playwright` 는 다른 브라우저 자리가 적혀 있으면 그 자리를 알린다.
 - `setup-tmux`: `safe.directory` 의 `*` 를 이번에 더하고도 이미 있던 설정이라 더하지 않았다고 보고하던 것. 이제 명령이 전부터 있었음, 이번에 더함(되돌리는 명령 포함), 더하지 못함을 나눠 찍는다.
 - `/banker:setup`: `setup-playwright` 를 Chrome, Edge, Chromium 이 모두 없을 때만 필요하다고 설명하던 것. `ultra-ui-qa`, `audit-web-page`, `ultra-chain` 은 Chrome 이 있어도 이 항목이 필요하다. 마무리 보고는 설치 스킬이 낸 글을 먼저 그대로 붙인다.
+- `/banker:setup`: Codex 의 목록이 `setup-bypass-permissions` 를 이름만 말하고 무엇인지와 선택지를 빠뜨리던 것. 이제 그대로 옮길 줄이 있다.
+- `setup-lsp`: Codex 에서 `ruff` 처럼 lsp-mcp 브리지에 연결되지 않는 서버까지 연결했다고 알리던 것. 이제 `scripts/bridge-check.py` 가 파일 종류마다 브리지로 답함, 답하지 않음, 확인 안 함, 연결되지 않음을 재어 보고할 줄로 낸다.
 - `setup-python`, `setup-lsp`, `setup-java`, `setup-playwright`, `append_wiki`, `compact-wiki`, `refresh-git-ignore`: 스킬에 인자를 주면 Claude Code 가 본문 명령의 `$1`, `$2` 를 인자의 낱말로 바꿔, 있는 도구를 없다고 읽거나 엉뚱한 이름을 찍던 것. 이제 바뀌지 않는 `${1}` 과 awk 의 `$(1)` 로 적는다. `/banker:front-qa` 는 `$1` 이 둘째 낱말이라 인자를 둘 이상 주면 스펙 파일을 잘못 읽었다. 이제 인자 전체를 받는다. `3d-intro-setup` 은 과금 없음 문구가 `$0` 때문에 깨지던 것을 고쳤다.
 - `setup-python`: Windows 에서 스토어 별칭을 끄면 `python3` 이 된다고 안내하던 것. python.org 설치본에는 `python3.exe` 가 없어 `py -3.11` 을 쓰라고 안내한다. `setup-check` 는 설치 뒤의 pip 색인 설정을 다시 읽어 있음, 없음, 읽지 못함을 적는다(주소는 호스트만).
 - `setup-playwright`: 새 터미널에서 되는지를 재지 않고 답하던 것. 이제 새 셸마다 `PLAYWRIGHT_BROWSERS_PATH`, 실행 결과, 브라우저 판을 재는 줄이 있다.

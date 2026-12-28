@@ -295,11 +295,14 @@ test("a skill the README or its own description puts under /banker:setup is in t
 });
 
 // A Codex session listed the names of each group alone: AskUserQuestion shows a description per option, a list in text does not.
+// Another gave every item its line but only named the permission item, so that line is there to copy.
 test("/banker:setup has Codex show a line of what it is with every item, and the permission item apart at the end", () => {
   for (const f of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
     const t = readFileSync(join(ROOT, f), "utf8");
     assert.match(t, /Codex 런타임엔 AskUserQuestion 이 없으므로 아래 "Codex 의 목록" 대로/, f);
-    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*`넣지 않음 \(권장\)`, `넣기 \(위험\)`/, f);
+    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*글자 그대로[^\n]*\r?\n +```text\r?\n +setup-bypass-permissions: 모든 세션의 도구 실행 확인을 끔\. 선택지: 넣지 않음 \(권장\), 넣기 \(위험\)\r?\n +```\r?\n/, f);
+    // Claude Code keeps its own question for it
+    assert.match(t, /단일 선택 질문 하나로 따로 묻는다\(`multiSelect: false`\)\. 선택지는 `넣지 않음 \(권장\)`, `넣기 \(위험\)` 순서다/, f);
     // every item has the description the line is made from
     assert.deepEqual(t.split(/\r?\n/).filter((l) => /^ {3}- \*\*(?:setup-|[\w-]+-setup)/.test(l) && !/^ {3}- \*\*[\w-]+\*\* — \S.{9,}/.test(l)), [], f);
   }
