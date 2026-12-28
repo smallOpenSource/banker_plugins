@@ -60,15 +60,21 @@ function Test-Hyperframes {
   $script:Runner = ''
 }
 
+# doctor 는 빠진 것이 있어도 종료 0 이라, ✗ 줄이 하나도 없을 때만 되는 것에 적음. 새 판 안내와 선택 항목의 ✗ 는 세지 않음
 function Test-Doctor {
   $run = $script:Runner
   Test-Tool 120 $script:RunnerTool "$run doctor"
-  if ($script:Code -eq 0) { Add-Works 'hyperframes 진단' "$run doctor" } else { Add-Fails 'hyperframes 진단' "$run doctor" "``$run doctor``" }
+  $bad = @($script:Out -split "`n" | Where-Object { $_ -match '^\s*\u2717' } | ForEach-Object { ($_ -replace '^\s*\u2717\s*', '').Trim() } | Where-Object { $_ -notmatch '^Version |optional' })
+  # 이름은 16칸에 맞춰 나오고, 더 긴 이름 뒤에는 공백이 하나뿐임
+  $names = @($bad | ForEach-Object { $_ -replace '\s{2,}.*', '' -replace '^(.{16}[^ ]?) .*', '$1' }) -join ', '
+  if ($script:Code -ne 0) { Add-Fails 'hyperframes 진단' "$run doctor" "``$run doctor``" }
+  elseif ($bad.Count) { Say no "hyperframes 진단: ``$run doctor`` 종료 0 이지만 ✗ 표시가 있음: $names. 고친 뒤 다시 칠 명령: ``$run doctor``" }
+  else { Add-Works 'hyperframes 진단' "$run doctor" }
+  foreach ($line in $bad) { if ($line -notmatch '^Chrome ') { Say no "진단이 ✗ 로 표시한 것: $($line -replace '\s+', ' '). 자세히 볼 명령: ``$run doctor``" } }
   $chrome = ''
   foreach ($line in $script:Out -split "`n") {
     $text = ($line -replace '^\s*\S\s*', '' -replace '\s+', ' ').Trim()
     if ($text -match '^Chrome ') { $chrome = $text.Substring(7) }
-    if ($line -match '^\s*\u2717' -and $text -notmatch 'version|optional' -and $text -notmatch '^Chrome ') { Say no "진단이 ✗ 로 표시한 것: $text. 자세히 볼 명령: ``$run doctor``" }
   }
   if ($chrome -match 'chrome-headless-shell') { Say note "hyperframes 가 찾은 브라우저: $chrome (띄워 보지는 않음)" }
   else { Say no "브라우저: chrome-headless-shell 이 없음(진단의 Chrome 줄: $(if ($chrome) { $chrome } else { '없음' })). 스냅숏 전에 칠 명령(네트워크 필요): ``$run browser ensure``" }
@@ -91,4 +97,9 @@ else { Say no 'hyperframes 진단(doctor)과 스킬셋: hyperframes 가 없어 �
 Test-Tool 30 'git' 'git --version'
 if ($script:Code -eq 0) { Add-Works (Get-Match 'git version \S+') 'git --version' } else { Add-Fails 'git' 'git --version' '`winget install --id Git.Git -e`' }
 if (Test-ScriptBlocked) { Say note '이 PC 의 PowerShell 은 스크립트를 막아 `npm`, `npx`, `hyperframes` 가 실행 정책 오류로 끝남. PowerShell 에서는 `npm.cmd`, `npx.cmd`, `hyperframes.cmd` 로 치거나 cmd 에서 침' }
+# 이 스킬만의 마지막 줄. 뒤의 물음에 옛 글을 줄여 옮기다 ✗ 가 빠진 일이 있어, 지시를 출력의 맨 끝에 둠. 콘솔 인코딩은 그 뒤에 되돌림
+$old = $script:NsOldEncoding
+$script:NsOldEncoding = New-Object Text.UTF8Encoding $false
 Write-Result
+[Console]::Out.WriteLine("[다음 물음] 위의 글은 지금 잰 것임. `"새 터미널에서 되나`" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"``")
+try { [Console]::OutputEncoding = $old } catch { }

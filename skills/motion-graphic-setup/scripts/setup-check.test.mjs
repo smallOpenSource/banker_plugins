@@ -10,7 +10,8 @@ import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtur
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE);
+// 모든 시험에서, 다시 돌리라는 지시가 돌린 스크립트의 경로와 함께 출력의 맨 끝에 한 줄로 있어야 함
+const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n$/ });
 after(() => kit.close());
 
 const DOCTOR = "\n  \u2717 Version          0.8.216 \u2192 0.10.72 available\n  \u2713 Node.js          v24.13.1\n  \u2717 TTS (Kokoro)     Not installed (optional)\n  \u2713 Chrome           cache: /x/chrome-headless-shell/linux-152.0.7977.30/chrome-headless-shell\n";
@@ -54,6 +55,24 @@ for (const shell of RUNNERS) {
     const out = kit.check(shell, { fresh: [kit.bin(without("hyperframes"), { ...GOOD, "npx *": { hang: true } })] });
     has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(\d+초 안에 끝나지 않아 멈춤\)/);
     has(out.ok, /^git version/);
+  });
+
+  test(`${shell}: 진단이 종료 0 이어도 ✗ 가 있으면 되는 것에 넣지 않고 이름을 적음`, () => {
+    const bad = `${DOCTOR.replace("\u2713 Chrome           cache: /x/chrome-headless-shell/linux-152.0.7977.30/chrome-headless-shell", "\u2717 Chrome           Not found")}  \u2717 FFmpeg           FFmpeg is required to encode video.\n                     brew install ffmpeg\n  \u2717 FFprobe          needs a newer version\n  \u2717 Archive extractor Not found\n`;
+    const out = kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "hyperframes doctor": { out: bad } })] });
+    hasNot(out.ok, /진단/);
+    assert.deepEqual(out.no.filter((l) => l.startsWith("hyperframes 진단")), ["hyperframes 진단: `hyperframes doctor` 종료 0 이지만 \u2717 표시가 있음: Chrome, FFmpeg, FFprobe, Archive extractor. 고친 뒤 다시 칠 명령: `hyperframes doctor`"]);
+    for (const re of [/^진단이 \u2717 로 표시한 것: FFmpeg FFmpeg is required/, /^진단이 \u2717 로 표시한 것: FFprobe needs a newer version/, /`hyperframes browser ensure`$/]) has(out.no, re);
+    hasNot(out.no, /Kokoro|0\.10\.72/);
+    has(out.ok, /스킬셋/);
+  });
+
+  test(`${shell}: 진단이 종료 1 이면 \u2717 가 있어도 종료 1 로 적음`, () => {
+    const out = kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "hyperframes doctor": { out: `${DOCTOR}  \u2717 FFmpeg           FFmpeg is required to encode video.\n`, code: 1 } })] });
+    hasNot(out.ok, /진단/);
+    has(out.no, /^hyperframes 진단: `hyperframes doctor` 종료 1[,.]/);
+    has(out.no, /^진단이 \u2717 로 표시한 것: FFmpeg /);
+    assert.doesNotMatch(out.text, /종료 0 이지만/);
   });
 
   test(`${shell}: 하나가 죽거나 멈춰도 나머지를 끝까지 재고 진짜 종료 코드를 적음`, () => {
@@ -132,6 +151,8 @@ test("SKILL.md 4절은 같은 확인 한 줄을 첫 답과 뒤의 물음에 다�
   const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   const part = skill.slice(skill.indexOf("## 4. 검증"), skill.indexOf("## 함정"));
   assert.match(part, /뒤의 물음에도 아래 한 줄을 그때 다시 돌린다/);
+  assert.match(part, /앞의 글을 기억으로 옮기지 않는다/);
+  assert.match(part, /`\[다음 물음\]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다/);
   assert.match(part, /^bash "<S>\/scripts\/setup-check\.sh"$/m);
   assert.match(part, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/setup-check\.ps1"$/m);
   assert.match(part, /`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로/);

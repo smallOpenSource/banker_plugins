@@ -75,17 +75,28 @@ check_hyperframes() {
   RUN=""
 }
 
+# doctor 는 빠진 것이 있어도 종료 0 이라, ✗ 줄이 하나도 없을 때만 되는 것에 적음. 새 판 안내와 선택 항목의 ✗ 는 세지 않음
 check_doctor() {
+  local bad names line
   if [ -z "$RUN" ]; then say no "hyperframes 진단(doctor)과 스킬셋: hyperframes 가 없어 확인하지 못함. 위의 명령 뒤에 칠 명령: \`hyperframes skills update && hyperframes doctor\`"; return; fi
   ask 120 "$TOOL" "$RUN doctor"
-  if [ "$CODE" = 0 ]; then works "hyperframes 진단" "$RUN doctor"; else fails "hyperframes 진단" "$RUN doctor" "\`$RUN doctor\`"; fi
-  printf '%s\n' "$OUT" | grep '✗' | grep -viE 'version|optional' | sed -E 's/^[[:space:]]*✗[[:space:]]*//; s/[[:space:]]+/ /g' > "$NS_DIR/bad"
+  bad=$(printf '%s\n' "$OUT" | grep '✗' | sed -E 's/^[[:space:]]*✗[[:space:]]*//' | grep -vE '^Version |[Oo]ptional')
+  # 이름은 16칸에 맞춰 나오고, 더 긴 이름 뒤에는 공백이 하나뿐임
+  names=$(printf '%s\n' "$bad" | sed -E 's/[[:space:]]{2,}.*//; s/^(.{16}[^ ]?) .*/\1/' | tr '\n' ',' | sed 's/,$//; s/,/, /g')
+  if [ "$CODE" != 0 ]; then fails "hyperframes 진단" "$RUN doctor" "\`$RUN doctor\`"
+  elif [ -n "$bad" ]; then say no "hyperframes 진단: \`$RUN doctor\` 종료 0 이지만 ✗ 표시가 있음: $names. 고친 뒤 다시 칠 명령: \`$RUN doctor\`"
+  else works "hyperframes 진단" "$RUN doctor"; fi
+  printf '%s\n' "$bad" | grep . | sed -E 's/[[:space:]]+/ /g' > "$NS_DIR/bad"
   while IFS= read -r line; do
     case "$line" in Chrome*) line="$line. 칠 명령: \`$RUN browser ensure\`" ;; *) line="$line. 자세히 볼 명령: \`$RUN doctor\`" ;; esac
     say no "진단이 ✗ 로 표시한 것: $line"
   done < "$NS_DIR/bad"
   line=$(printf '%s\n' "$OUT" | grep '✓ Chrome' | sed -E 's/^.*Chrome[[:space:]]+//')
   [ -z "$line" ] || say note "hyperframes 가 찾은 브라우저: $line (띄워 보지는 않음)"
+}
+
+check_skills() {
+  [ -n "$RUN" ] || return 0
   ask 60 "$TOOL" "$RUN skills check"
   if [ "$CODE" = 0 ]; then works "hyperframes 스킬셋" "$RUN skills check"
   elif printf '%s\n' "$OUT" | grep -qiE 'fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN'; then say no "hyperframes 스킬셋: GitHub 에 닿지 못해 있는지 확인하지 못함(\`$RUN skills check\` $(code)). 네트워크가 될 때 칠 명령: \`$RUN skills check\`"
@@ -105,7 +116,10 @@ check_ff ffmpeg HYPERFRAMES_FFMPEG_PATH
 check_ff ffprobe HYPERFRAMES_FFPROBE_PATH
 check_hyperframes
 check_doctor
+check_skills
 ask 30 git 'git --version'
 if [ "$CODE" = 0 ]; then works "$(pick 'git version [^ ]+')" 'git --version'; else fails git 'git --version' "$(how git)"; fi
 check_font
 finish
+# 이 스킬만의 마지막 줄. 뒤의 물음에 옛 글을 줄여 옮기다 ✗ 가 빠진 일이 있어, 지시를 출력의 맨 끝에 둠
+echo "[다음 물음] 위의 글은 지금 잰 것임. \"새 터미널에서 되나\" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: \`bash \"$0\"\`"
