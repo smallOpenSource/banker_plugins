@@ -1,0 +1,75 @@
+// 사용자가 정말 한 말과, 본문을 받으려 했으나 받지 못한 주소를 런타임이 남긴 세션 기록에서 읽음. 의존성 없음, Node 16.7 이상
+// 모델이 바꿔 쓴 말이 사용자의 말로 확정 글에 실린 세션이 있어 둠. 기록의 자리는 web-log.mjs 와 같고, 하위 에이전트의 기록은 보지 않음
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const DAYS = 3;
+const ADDRESS = /https?:\/\/[^\s"'`\\<>(){}[\]|]+/g;
+// 연결이나 전송이 안 된 curl. 23 은 head 가 먼저 닫은 것이라 해당하지 않음
+const CURL_ERROR = /^curl: \((?!23\))\d+\)/m;
+// lfm 의 fetch 도 같은 줄을 냄
+const FAILED = /\[받지 못함\] (https?:\/\/[^\s"\\]+?): /g;
+// 런타임이 사용자 자리에 넣는 글: 환경 설명, 스킬 글, 저장소 지침, 뒤에서 돈 일의 알림
+const INSERTED = /^\s*(?:<(?!command-)[a-z][\w-]*>|# AGENTS\.md)/i;
+const ASKS = ['AskUserQuestion', 'request_user_input'];
+
+const listDir = (dir) => { try { return fs.readdirSync(dir); } catch (e) { return []; } };
+const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch (e) { return false; } };
+const numbered = (dir) => listDir(dir).filter((n) => /^\d+$/.test(n)).sort().reverse().map((n) => path.join(dir, n));
+
+function filesOf(env) {
+  const claude = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+  const codex = path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions');
+  const days = env.CODEX_THREAD_ID ? numbered(codex).flatMap(numbered).flatMap(numbered).slice(0, DAYS) : [];
+  return days.flatMap((d) => listDir(d).filter((n) => n.endsWith('-' + env.CODEX_THREAD_ID + '.jsonl')).map((n) => path.join(d, n)))
+    .concat(env.CLAUDE_CODE_SESSION_ID ? listDir(claude).map((p) => path.join(claude, p, env.CLAUDE_CODE_SESSION_ID + '.jsonl')).filter(isFile).slice(0, 1) : []);
+}
+function parsed(line) { try { return JSON.parse(line) || {}; } catch (e) { return {}; } }
+const textOf = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map((c) => (c && typeof c.text === 'string' ? c.text : '')).filter(Boolean).join('\n') : '');
+
+// asked 는 사용자에게 묻는 도구를 부른 번호. 그 답도 사용자의 말임
+function claudeWords(row, asked) {
+  if (row.isSidechain || row.isMeta || row.isCompactSummary) return [];
+  const a = row.attachment || {}, content = row.message && row.message.content, parts = Array.isArray(content) ? content : [];
+  if (row.type === 'attachment') return a.type === 'queued_command' && a.commandMode !== 'task-notification' ? [textOf(a.prompt)] : [];
+  parts.filter((c) => c.type === 'tool_use' && ASKS.indexOf(c.name) >= 0).forEach((c) => asked.add(c.id));
+  if (row.type !== 'user') return [];
+  const results = parts.filter((c) => c.type === 'tool_result');
+  return results.length ? results.filter((c) => asked.has(c.tool_use_id) || /^The user doesn't want to/.test(textOf(c.content))).map((c) => textOf(c.content)) : [textOf(content)];
+}
+function codexWords(p, asked) {
+  if (p.type === 'function_call' && ASKS.indexOf(p.name) >= 0) asked.add(p.call_id);
+  if (p.type === 'function_call_output' && asked.has(p.call_id)) return [textOf(p.output)];
+  return p.type === 'message' && p.role === 'user' ? (Array.isArray(p.content) ? p.content : []).map((c) => textOf([c])) : [];
+}
+
+// 이 대화에서 사용자가 한 말을 차례대로. 기록이 없거나 말을 하나도 읽지 못했으면 null
+export function userWords(env) {
+  const asked = new Set();
+  const said = filesOf(env).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')).map(parsed)
+    .flatMap((row) => (row.payload ? codexWords(row.payload, asked) : claudeWords(row, asked))).filter((s) => s.trim() && !INSERTED.test(s))
+    .map((s) => s.replace(/<command-(?:name|message)>[^<]*<\/command-(?:name|message)>|<\/?command-args>/g, '').trim());
+  return said.length ? said : null;
+}
+// 도구를 부른 명령과 그 결과를 번호로 이음. [번호, 글]
+function commands(row) {
+  const p = row.payload || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+  const flat = (v) => (typeof v === 'string' ? parsed(v).output || v : textOf(v));
+  return {
+    sent: parts.filter((c) => c.type === 'tool_use' && c.input).map((c) => [c.id, c.input.command]).concat(p.call_id ? [[p.call_id, p.arguments || p.input]] : []).filter((x) => typeof x[1] === 'string'),
+    got: parts.filter((c) => c.type === 'tool_result').map((c) => [c.tool_use_id, textOf(c.content)]).concat(p.call_id && p.output !== undefined ? [[p.call_id, String(flat(p.output))]] : [])
+  };
+}
+// fetch 로 받아 봤거나 curl 이 연결하지 못해, 본문을 받으려 했으나 받지 못한 주소
+export function failedFetches(env) {
+  const asked = new Map(), out = new Set();
+  filesOf(env).flatMap((file) => fs.readFileSync(file, 'utf8').split('\n')).filter((l) => /http|tool_result|output/.test(l)).map(parsed).map(commands).forEach(({ sent, got }) => {
+    sent.forEach(([id, text]) => asked.set(id, text));
+    got.forEach(([id, text]) => {
+      for (const m of text.matchAll(FAILED)) out.add(m[1]);
+      if (CURL_ERROR.test(text)) (String(asked.get(id) || '').match(ADDRESS) || []).forEach((url) => out.add(url));
+    });
+  });
+  return Array.from(out);
+}
