@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { findProgram } from './common.mjs';
 import { PAD } from './media.mjs';
 import { claim, frameDir, frameName, openProject, wholeFrames } from './project.mjs';
 import { HERE, PLAN, cbv, fakePrograms, makeProject, needs, png, readLog, realFfmpeg, tempDir } from './test-kit.test.mjs';
@@ -169,6 +170,20 @@ test('render: 상한에서 4 로 멈추고, 다시 부르면 빠진 장만 그�
   fs.rmSync(path.join(dir, 'out', 'frames', '02-b', '00002.png'));
   assert.equal(cbv(['render', '--dir', dir, '--shot', '2', '--frames', '2'], { env }).code, 0);
   assert.deepEqual(readLog(env).filter((x) => x.do === 'draw').map((x) => x.frames), [[2]]);
+});
+
+// 2026-12-28 세션: 진행 줄의 45장과 완성 영상의 48장이 맞지 않는다고 보고함
+test('render: 이미 그린 장과 이번에 그릴 장을 나눠 알리고, 끝에 전체 장 수를 찍음', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  const draw = (...args) => cbv(['render', '--dir', dir, ...args], { env });
+  assert.equal(cbv(['time', '--dir', dir], { env }).code, 0);
+  const r = draw();
+  const [, whole, have, now] = r.out.match(/^(\d+)장 가운데 (\d+)장은 이미 그림.* 이번에 (\d+)장을 그림$/m).map(Number);
+  assert.deepEqual([r.code, whole, have + now, r.last.frames], [0, 12, 12, 12]);
+  assert.ok(have > 0 && r.out.includes(`이번에 ${now}/${now}, `) && /^다 그림\. 모두 12장$/m.test(r.out), r.out);
+  assert.match(draw('--shot', '2', '--frames', '1').out, /^4장 가운데 3장은 이미 그림.* 이번에 1장을 그림$/m);
+  assert.doesNotMatch(draw('--fresh').out, /이미 그림/);
 });
 
 test('render: 구간을 다시 그리다 상한에 멈추면 옛 장을 다 그린 것으로 세지 않음', (t) => {
@@ -436,6 +451,25 @@ test('bake: 흠이 있으면 새 파일로 바꾸고 1', real, (t) => {
   assert.deepEqual([r.code, path.basename(r.last.sheet)], [1, 'a-sheet.png'], r.out);
   assert.match(r.last.faults.join(), /검은 장: 2/);
   assert.notEqual(see()['a.mp4'], before['a.mp4']);
+});
+
+// 2026-12-28 세션: 고르게 뽑은 12장에 없는 장이 깨졌는데 아무도 보지 못함
+test('bake: 한 장만 다른 곳을 1 로 알리고 그 장을 모음 그림에 넣음. 다시 그리면 0', real, (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [realFfmpeg(root), makeProject(path.join(root, 'v'), { '01-a': plain(4) })];
+  const bake = () => cbv(['bake', '--dir', dir, '--out', path.join(root, 'a.mp4')], { env });
+  assert.equal(cbv(['render', '--dir', dir], { env }).code, 0);
+  const even = [0, 3, 6, 8, 11, 14, 17, 20, 23, 25, 28, 31];
+  const good = bake();
+  assert.deepEqual([good.code, good.last.shown, good.last.odd], [0, even, []], good.err);
+  assert.match(good.out, /모음 그림 .*a-sheet\.png \(32장 가운데 12장: 0, 3, /);
+  const [frame, spoiled] = [path.join(dir, 'out', 'frames', '01-a', '00016.png'), path.join(root, 'b.png')];
+  assert.equal(spawnSync(findProgram('ffmpeg'), ['-v', 'error', '-i', frame, '-vf', 'drawbox=x=150:y=20:w=12:h=12:color=black:t=fill', spoiled]).status, 0);
+  fs.copyFileSync(spoiled, frame);
+  const r = bake();
+  assert.deepEqual([r.code, r.last.faults, r.last.shown], [1, ['한 장만 다른 곳: 16'], [...even, 16].sort((a, b) => a - b)]);
+  assert.equal(cbv(['render', '--dir', dir, '--shot', '1', '--frames', '16'], { env }).code, 0);
+  assert.equal(bake().code, 0);
 });
 
 test('bake: 남의 기록 파일을 덮지 않음', real, (t) => {

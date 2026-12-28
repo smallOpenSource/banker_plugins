@@ -151,6 +151,18 @@ test('번짐: BLUR 를 켜면 움직이는 물건의 가장자리가 흐려짐',
   assert.ok(steep[1] < steep[0] * 0.6, steep.join(' '));
 });
 
+// 2026-12-28 세션: 블렌더 5.3.1 에서 구르던 공이 멈춘 뒤 처음 그린 장(2)의 음영이 깨짐
+test('번짐: 구르던 물건이 멈춘 뒤 처음 그린 장도 그 뒤의 장과 같은 그림', real, async (t) => {
+  const roll = 'k = min(1, t / 0.2)\nS["b"].location.x = 0.4 * k - 0.4\nS["b"].rotation_euler = (0, 3.7 * k, 0)';
+  const p = openProject(makeProject(tempDir(t), { '01-a': scene(BALL, roll, 'SECONDS = 1\nJUMP = 1\nBLUR = 0.3') }, { samples: 8 }));
+  const out = path.join(p.out, 'a');
+  await blender(p, p.shots[0], { do: 'draw', frames: [0, 1, 2, 3], out });
+  const [moving, first, next] = await Promise.all([1, 2, 3].map((n) => pixels(path.join(out, frameName(n)))));
+  const far = (a, b) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+  assert.ok(far(moving, next) > 20, '움직이다 멈춘 장면이어야 뜻이 있음');
+  assert.ok(far(first, next) <= 2, `가장 다른 화소 ${far(first, next)}`);
+});
+
 test('김: 가운데는 희고 가장자리로 갈수록 사라짐', real, async (t) => {
   const make = (m) => scene(`P.backdrop(P.mat("w", "#202020"))\nHERO.append(P.tube([(0, 0, z / 10) for z in range(9)], 0.25, ${m}, name="fog"))`);
   const p = openProject(makeProject(tempDir(t), { '01-mist': make('P.mist("f")'), '02-none': make('P.mist("f", amount=0)'), '03-hard': make('P.mat("f", "#ffffff", glow=1)') }, { samples: 16 }));

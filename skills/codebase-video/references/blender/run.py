@@ -33,7 +33,7 @@ def setup(job):
     r, c = sc.render, sc.cycles
     r.engine, sc["size"] = "CYCLES", job["size"]
     r.resolution_x, r.resolution_y, r.resolution_percentage = *job["size"], job["scale"]
-    r.fps, r.use_persistent_data = job["fps"], True
+    r.fps = job["fps"]
     r.image_settings.file_format, r.image_settings.color_mode = "PNG", "RGB"
     c.device, c.samples, c.seed = "CPU", job["samples"], 3
     c.use_adaptive_sampling, c.adaptive_threshold = True, 0.04
@@ -133,9 +133,11 @@ def main():
     if job["do"] != "count" and total > 0:
         shot.build()
         player = Player(shot, job["fps"])
-        blur = getattr(shot, "BLUR", 0)
-        bpy.context.scene.render.use_motion_blur = bool(blur)
-        bpy.context.scene.render.motion_blur_shutter = blur or 0.5
+        blur, r = getattr(shot, "BLUR", 0), bpy.context.scene.render
+        r.use_motion_blur, r.motion_blur_shutter = bool(blur), blur or 0.5
+        # 장 사이에 렌더 자료를 이어 쓰면 빠르다. 번짐을 켜면 쓰지 않는다. 블렌더 5.3.1 에서
+        # 움직이던 물건이 멈춘 뒤 처음 그린 장의 음영이 깨졌다
+        r.use_persistent_data = not blur
         if job["do"] == "check":
             inspect(player, total)
         else:
