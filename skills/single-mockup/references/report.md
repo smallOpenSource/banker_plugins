@@ -93,6 +93,7 @@
 | `navSkipped` | 건너뛴 이동 시험. 진입 페이지에 이 창에서 다른 페이지로 가는 링크가 없으면 `link`(나머지는 스크립트로 이동), 페이지가 하나면 모두 |
 | `detail[].ms` | 그 대상의 첫 방문에 걸린 시간 |
 | `storedDetail[]`, `storedMs` | 저장소를 이어 쓰는 방문의 대상별 결과와 걸린 시간. 7절 |
+| `detail[].shots` | `--shots` 폴더에 남긴 그 화면의 그림 이름. 눈으로 견줄 것은 `-single` 과 `-original-1` |
 | `detail[].settleStable` | `false` 면 `--settle-max-ms`(기본 8000)까지 화면이 멈추지 않음 |
 
 `partial` 이 `true` 면 브라우저 검사를 하지 않은 것. 까닭은 `browser.reason`.

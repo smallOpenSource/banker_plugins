@@ -31,6 +31,9 @@ export function reportFailure({ tool, exit, t0, message, error, log, file }) {
   return code;
 }
 
+// 비교 보고의 화면(detail[]) 하나를 부르는 이름
+export function screenOf(d) { return (d.page || '(진입)') + (d.query ? '?' + d.query : '') + (d.hash || ''); }
+
 // ---------- 쓰기 보호 ----------
 
 // 링크를 푼 실제 경로. 아직 없는 파일은 있는 위 폴더까지만 풀고 나머지 이름을 붙임.

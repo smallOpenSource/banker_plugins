@@ -38,7 +38,7 @@ import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { cssImports, decodeText, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, writeJson } from './common.mjs';
+import { cssImports, decodeText, isToolReport, loadRuntime, outputConflict, printResult, readMockTable, reportFailure, screenOf, writeJson } from './common.mjs';
 import { nodeNeeded } from './playwright-node.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -1092,8 +1092,8 @@ async function originalShots(env, o, t) {
 function saveShots(o, idx, v) {
   if (!o.shots) return;
   fs.mkdirSync(o.shots, { recursive: true });
-  if (v.single.raw) fs.writeFileSync(path.join(o.shots, idx + '-single.png'), v.single.raw);
-  (v.origRaws || []).forEach((raw, i) => fs.writeFileSync(path.join(o.shots, idx + '-original-' + (i + 1) + '.png'), raw));
+  const made = (v.single.raw ? [['single', v.single.raw]] : []).concat((v.origRaws || []).map((raw, i) => ['original-' + (i + 1), raw]));
+  v.files = made.map(([name, raw]) => { const file = idx + '-' + name + '.png'; fs.writeFileSync(path.join(o.shots, file), raw); return file; });
 }
 // noise 는 원본끼리 차이의 최대, diff 는 단일판과 가장 가까운 원본의 차이.
 // 한도는 대상마다 max(2*noise, MIN_NOISE)
@@ -1458,7 +1458,7 @@ function visitDetail(v) {
   return { page: v.target.page, query: v.target.query, hash: v.target.hash, source: v.target.source, stored: v.target.stored, path: i.path,
     drawn: i.drawn, error: v.single.error, ms: v.ms, stats: i.stats, loadMs: i.loadMs, readyMs: i.readyMs,
     readyMissing: v.single.readyMissing, origReadyMissing: v.origReadyMissing, settleMs: v.single.settleMs, settleStable: v.single.settleStable,
-    origSettleMs: v.origSettleMs, origSettleStable: v.origSettleStable, diff: v.diff, noise: v.noise, noiseLimit: v.noiseLimit };
+    origSettleMs: v.origSettleMs, origSettleStable: v.origSettleStable, diff: v.diff, noise: v.noise, noiseLimit: v.noiseLimit, shots: v.files };
 }
 // 화소 판정은 대상마다 자기 한도로 함. noiseLimit 은 보고용 최댓값
 function diffSummary(visits) {
@@ -2113,6 +2113,14 @@ function printBrowserLists(b) {
   if (!b.readyChecked) process.stderr.write('경고: --ready 가 없어 불러오는 중인 화면을 봤을 수 있음. 화면이 다 그려졌을 때만 있는 선택자를 주세요\n');
   printList('경고: 쓰이지 않은 면제 줄', b.allowUnused.map((a) => a.kind + ' ' + a.value));
 }
+// 화면마다 열어 볼 그림과, 그림을 열지 않았을 때 쓸 수 있는 말. 화소 비교만 하고 눈으로 봤다고 적는 일을 막음
+function printShots(o, b) {
+  const seen = b.detail.filter((d) => d.shots && d.shots.length);
+  if (!o.shots || !b.compare || !seen.length) return;
+  const lines = seen.map((d) => '  ' + screenOf(d) + ': ' + d.shots.filter((f) => /-(single|original-1)\.png$/.test(f)).map((f) => '"' + path.resolve(o.shots, f) + '"').join(', '));
+  process.stderr.write(['[볼 그림] 화면마다 그림을 모두 이미지 보기 도구로 엶'].concat(lines, '[적을 말] 눈으로 봤다는 말은 그림을 연 화면의 이름과 함께만 씀. 열지 않은 화면은 아래 줄로 적음',
+    '  눈으로 안 봄(미확인): <화면 이름>. 화소 비교만 함(화면 ' + seen.length + '개의 차이 최대 ' + b.maxDiffRatio + ', 한도를 넘은 화면 ' + b.diffOverOwnLimit.length + '개)').join('\n') + '\n');
+}
 function printReasons(st, browser) {
   st.checks.filter((c) => !c.ok).forEach((c) => process.stderr.write('정적 검사 실패 ' + c.name + '\n'));
   st.checks.filter((c) => c.warning).forEach((c) => process.stderr.write('경고: ' + c.warning + '\n'));
@@ -2138,6 +2146,7 @@ function finish(o, t0, st, browser) {
     partial: !browser.ran };
   printReasons(st, browser);
   printRecording(o.recording);
+  if (browser.ran) printShots(o, browser);
   if (o.json) writeJson(o.json, report);
   printResult(Object.assign({}, report, { static: { pass: st.pass, fail: st.fail },
     browser: browser.ran ? shortBrowser(browser) : browser }));
