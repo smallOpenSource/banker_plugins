@@ -104,7 +104,8 @@ function readJson(file, what) {
   }
 }
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-const filled = (v) => typeof v === 'string' && v.trim() !== '';
+// 안내에 실은 틀의 "<까닭>" 을 그대로 둔 칸은 빈 것으로 봄
+const filled = (v) => typeof v === 'string' && v.trim() !== '' && !/^<[^<>]*>$/.test(v.trim());
 const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null || v === '' ? [] : [v]);
 const ref = (n) => '#' + (Number.isInteger(n) ? n : '?');
 const refs = (ns) => ns.map(ref).join(', ');
@@ -350,23 +351,118 @@ function lawWord(i) {
   const strong = LAW.exec(text), weak = isP(i) ? MAYBE_LAW.exec(text) : null;
   return strong || weak ? { word: (strong || weak)[0], strong: Boolean(strong) } : null;
 }
-// "공휴일" 이 걸리자 그 말만 빼고 다시 내, 공휴일을 일수에서 뺀다는 결정이 확정 글에서 사라진 세션이 있음
-const KEEP_CHOICE = '이 말을 지워서 지나가지 않음. 사람이 고를 것이나 고른 것(예: 공휴일을 일수에서 뺌)은 이 줄의 text 와 decided 에 그대로 두고, 법이 정하는 사실(예: 어느 날이 공휴일인지)만 새 번호의 가정으로 나눔. ';
+// "공휴일" 이 걸리자 그 말만 빼고 다시 내, 공휴일을 일수에서 뺀다는 결정이 확정 글에서 사라진 세션이 둘 있음. 할 일이 많아 지우는 쪽이 쉬웠으므로,
+// 물음을 그대로 두고 지나가는 줄을 맨 앞에 완성해 줌. 그래도 지우면 checkKept 가 잡음
+const pasted = (i, more) => JSON.stringify(Object.assign(Object.fromEntries(FIELDS.filter((k) => i[k] !== undefined).map((k) => [k, i[k]])), more));
+const KEEP = '이 말을 지우지 않음(지우면 다시 돌려보냄). ';
+const WHY_NOT_LAW = '<법이 정하지 않고 사람이 고를 일이라고 본 까닭>';
+function keepChoice(i, d, strong) {
+  const row = d.research.findIndex((r) => openedOf(r, d).some((s) => LAW_PAGE.test(addressKey(s)))) + 1;
+  const link = !strong ? '. 이것만 하면 됨' : row ? '. 그리고 그 법을 읽은 research 줄(예: ' + row + '번째 줄)의 items 에 ' + i.n + ' 을(를) 더함'
+    : '. 그리고 그 법을 연 줄을 research 에 더함: {"items": [' + i.n + '], "opened": ["<연 주소>"], "result": "<읽은 것>"}';
+  return KEEP + '사람이 고를 것이면 이 줄을 이렇게 바꿈: ' + pasted(i, { notLaw: WHY_NOT_LAW }) + link
+    + '. 법이 정하는 사실(예: 어느 날이 공휴일인지)은 새 번호의 가정으로 따로 적음. ';
+}
 function checkLaw(i, d) {
   const found = lawWord(i);
   if (!found) return [];
   const seen = !found.strong || d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
   if (filled(i.notLaw) && seen) return [];
-  const keep = isP(i) ? KEEP_CHOICE : '';
   if (filled(i.notLaw)) {
-    return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + keep + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')'];
+    return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + KEEP + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')'];
   }
-  return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + keep + '법이 정하면 출처를 열어 E 로(' + KOREAN_LAW + '), 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>"). '
-    + '법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음')];
+  const keep = isP(i) ? keepChoice(i, d, found.strong) : '';
+  return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + keep + '법이 정하면 출처를 열어 E 로(' + KOREAN_LAW + '), 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>")'
+    + (keep ? '' : '. 법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음'))];
 }
 
 // ---------- 검사: 전체 ----------
 
+// ---------- 검사: 돌려보낸 말이 지워졌는가 ----------
+
+// 뜻이 같은 낱말의 묶음. act 가 있으면 가정(E, I)은 그 말을 어떻게 할지도 말해야 함("공휴일 = 규정이 정하는 날" 은 뺄지를 정하지 않음).
+// loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨
+const TOPICS = [
+  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/ }, { has: /보관|보존|파기|삭제/ }, { has: /개인정보/ }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
+  { has: /최소|최대|한도|상한|하한|제한|이상|이하|이내/, loose: true }, { has: /(?<!방)법|규정|시행령|의무/, loose: true }
+];
+const topicOf = (word) => TOPICS.find((t) => t.has.test(word)) || { has: new RegExp(word.replace(/[^\p{L}\p{N}\s]/gu, '.')) };
+const stems = (s) => String(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1).map((w) => w.slice(0, 2).toLowerCase());
+const wordsOf = (i) => [i.text, i.decided].filter(filled).join(' ');
+// 낱말의 절반이 넘게 남아 있으면 말을 바꿔 적은 것으로 봄
+function stillSaid(part, text) {
+  const all = stems(part), low = text.toLowerCase();
+  return !all.length || all.filter((w) => low.indexOf(w) >= 0).length * 2 >= all.length;
+}
+// "주말과 공휴일" 을 묻고 주말만 정한 것
+function halfDecided(i, topic) {
+  if (!filled(i.decided) || topic.has.test(i.decided) || /모두|둘\s*다|전부/.test(i.decided)) return false;
+  const near = i.text.split(topic.has), mates = [/([\p{L}\p{N}]{2,}?)(?:과|와|이나|나|및|,)\s*$/u.exec(near[0]), /^(?:과|와|이나|나|\s*및|,)\s*([\p{L}\p{N}]{2,}?)(?:은|는|이|가|을|를|도|의)?(?![\p{L}\p{N}])/u.exec(near[1] || '')];
+  return mates.some((m) => m && i.decided.indexOf(m[1]) >= 0);
+}
+function carries(i, k) {
+  const topic = topicOf(k.word), was = wordsOf(k.item), same = i.n === k.n;
+  if (filled(i.removed)) return same || topic.has.test(wordsOf(i));
+  if (!topic.has.test(wordsOf(i))) return Boolean(topic.loose) && same && !isP(i);
+  if (isP(i)) return !halfDecided(i, topic) && (!same || !filled(i.decided) || topic.has.test(k.item.text) || topic.has.test(i.decided));
+  return topic.act && topic.act.test(was) ? topic.act.test(wordsOf(i)) : same || stems(was).some((w) => !topic.has.test(w) && wordsOf(i).toLowerCase().indexOf(w) >= 0);
+}
+// 한 번 돌려보낸 말이 파일에 남아 있는지
+const STAYS = {
+  law: (k, d) => d.items.some((i) => carries(i, k)),
+  row: (k, d) => d.items.some((i) => i.n === k.n || letters(i.text) === letters(k.item.text)),
+  // 본문을 못 읽은 법은 값을 적지 않고 "... 을 따름" 으로 바꾸라고 하므로, 그렇게 바꾼 것은 지운 것이 아님
+  part: (k, d) => d.items.some((i) => (i.n === k.n && (filled(i.removed) || (!isP(i) && /따름/.test(i.text)))) || stillSaid(k.word, wordsOf(i))),
+  said: (k, d) => stillSaid(k.word, d.replies.concat(d.confirmed || '').join(' ')),
+  practice: (k, d) => !hasRows(d) || list(d.masters).some((r) => isObject(r) && r.m === k.word)
+};
+const OUT = '요청 범위 밖이면 그 말이 든 줄에 "removed": "<까닭>" 을 적음';
+function lostSay(k, d) {
+  const now = d.items.find((i) => i.n === k.n), closed = now && filled(now.decided) ? { decided: '<"' + k.word + '" 까지 정한 내용>', how: now.how } : {};
+  if (k.type === 'said') return 'replies 에서 사용자의 말 "' + k.word + '" 이(가) 사라짐. 사용자가 보낸 글을 그대로 되살리고 heard 에 이음';
+  if (k.type === 'practice') return 'masters 에서 ' + k.word + ' 이(가) 사라짐. 줄을 되살리고, 쓰지 않으면 verdict "제외" 와 까닭(note)을 적음';
+  if (k.type === 'row') return '#' + k.n + ' 이(가) 사라짐: "' + cell(k.item.text) + '". 줄을 되살려 고침. 요청 범위 밖이면 removed 에 까닭을 적음';
+  if (k.type === 'part') return '#' + k.n + ' 의 "' + cell(k.word) + '" 이(가) 어느 줄에도 없음. 지우지 않고 새 번호로 나눠 적음. ' + OUT;
+  return '#' + k.n + ' 의 "' + k.word + '" 을(를) 정하는 줄이 없음. 앞의 글은 "' + cell(k.item.text) + '"' + (filled(k.item.decided) ? ', 정한 내용은 "' + cell(k.item.decided) + '"' : '')
+    + '. 말을 지우는 것은 고친 것이 아님. 이 줄로 되돌림: ' + pasted(k.item, Object.assign({}, closed, filled(k.item.notLaw) ? {} : { notLaw: WHY_NOT_LAW })) + '. ' + OUT;
+}
+const PIECES = /[,，]\s+|,(?=\D)|\s\+\s|;\s*|\?\s*|(?<=[다함됨음])\.\s+|(?:하고|되고|이고|하며|되며|이며)\s+/;
+// "법정 공휴일" 은 꾸미는 말보다 공휴일을 봄
+function mainWord(i) {
+  const all = [LAW, MAYBE_LAW].flatMap((re) => Array.from(wordsOf(i).matchAll(new RegExp(re.source, 'g')))).map((m) => m[0]), first = lawWord(i).word;
+  return [first].concat(all).find((w) => !topicOf(w).loose) || first;
+}
+const pieces = (text) => { const all = text.split(PIECES).filter((s) => stems(s).length); return all.length > 1 ? all : []; };
+// 이번에 걸린 말. 다음 실행부터 남아 있는지 봄
+function caught(d, each) {
+  const rows = d.live.filter((i) => Number.isInteger(i.n) && filled(i.text) && each.some((f) => f.n === i.n)), lean = (i) => ({ n: i.n, kind: i.kind, text: i.text, decided: i.decided, how: i.how, notLaw: i.notLaw, was: i.was });
+  const many = (i) => !filled(i.oneFact) && (isP(i) ? isOpen(i) && i.text.split('?').length > 2 : manyFacts(i.text));
+  const bad = list(d.masters).filter((r) => isObject(r) && filled(r.m));
+  return rows.map((i) => ({ type: 'row', n: i.n, word: '', item: lean(i) })).concat(
+    rows.filter((i) => checkLaw(i, d).length).map((i) => ({ type: 'law', n: i.n, word: mainWord(i), item: lean(i) })),
+    rows.filter(many).flatMap((i) => pieces(i.text).map((word) => ({ type: 'part', n: i.n, word, item: lean(i) }))),
+    sentences(d).filter((s) => d.heard.length && !isHeard(s, d.heard)).map((word) => ({ type: 'said', word })),
+    checkMasters(d, true).length ? bad.map((r) => ({ type: 'practice', word: r.m })) : []);
+}
+const keptKey = (k) => [k.type, k.n, k.type === 'law' ? String(topicOf(k.word).has) : k.word].join(' ');
+function keepWords(turn, d, each) {
+  const had = turn.kept.map(keptKey);
+  turn.kept = turn.kept.concat(caught(d, each).filter((k) => had.indexOf(keptKey(k)) < 0));
+}
+function lostWords(turn, d) {
+  const lost = turn.kept.filter((k) => !STAYS[k.type](k, d)), gone = (k) => k.type === 'row' && lost.some((o) => o.type === 'law' && o.n === k.n);
+  return lost.filter((k) => !gone(k) && !(k.type === 'part' && lost.some((o) => o.type !== 'part' && o.n === k.n)));
+}
+// 끝까지 되살리지 않은 물음은 열린 물음으로 글에 올려, 정하지 못한 것이 셈에 들게 함
+function reopen(d) {
+  const asks = d.lost.filter((k) => k.item && (k.type === 'law' || isP(k.item)));
+  Array.from(new Set(asks.map((k) => k.item))).forEach((item) => {
+    const k = asks.find((x) => x.item === item), n = Math.max(...d.items.map((i) => Number(i.n) || 0)) + 1;
+    const row = { n, kind: 'P', text: item.text + (filled(item.decided) ? ' (앞에서 적은 답: "' + item.decided + '")' : ''), stuck: '#' + k.n + ' 을(를) 고치며 ' + (k.word ? '"' + k.word + '" 이(가)' : '줄이') + ' 빠져 정하지 못함' };
+    d.items.push(row);
+    d.live.push(row);
+  });
+}
 function checkNumbers(d, record) {
   const out = [], ns = d.items.map((i) => i.n);
   const twice = ns.filter((n, at) => ns.indexOf(n) !== at);
@@ -472,7 +568,7 @@ function checkEach(d, record, o) {
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
-  return checkNumbers(d, record).concat(record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkVisits(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
+  return checkNumbers(d, record).concat(d.lost.filter((k) => !(k.type === 'row' && record && record.first.indexOf(k.n) >= 0)).map((k) => lostSay(k, d)), record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkVisits(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
 }
 
 // ---------- 글 ----------
@@ -496,7 +592,7 @@ function measure(d, record, threshold) {
 }
 function moves(m) {
   return '처음 ' + m.first + ', 루프 중 추가 ' + m.added.length + (m.added.length ? ': ' + refs(m.added) : '')
-    + ', 삭제 ' + m.removed.length + (m.removed.length ? ': ' + m.removed.map((i) => '#' + i.n + ' 범위 밖(' + cell(i.removed) + ')').join(', ') : '');
+    + ', 삭제 ' + m.removed.length + (m.removed.length ? ': ' + m.removed.map((i) => '#' + i.n + ' "' + cell(i.text) + '" 범위 밖(' + cell(i.removed) + ')').join(', ') : '');
 }
 // 돌려보내도 고쳐지지 않은 잘못. 첫 문장만, 파일의 칸 이름은 사용자가 아는 말로 옮김
 const PLAIN = { basis: '근거', research: '조사 표', opened: '연 곳', result: '조사 결과', masters: '전문가 작업 방식', replies: '사용자의 답을 옮긴 칸', heard: '답을 문장마다 옮긴 칸', decided: '정한 내용', how: '정한 방법', text: '항목의 글', kind: '분류', noWeb: '웹을 열지 못한 까닭' };
@@ -666,7 +762,9 @@ const again = (name, argv) => 'node "' + fileURLToPath(import.meta.url) + '" ' +
 const goOn = (when, command) => when + ' 그 사실을 적은 글이 나옴. 사용자에게 묻거나 턴을 끝내지 않음. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: ' + command;
 const soon = (turn) => { const left = BACK_MAX - 1 - turn.back; return '못 고친 것이 남아도 ' + (left > 0 ? '많아야 ' + left + '번 더 돌려보낸 뒤에는' : '다음 실행에서는'); };
 function refuse(wrong, file, turn, command) {
-  say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음'].concat(wrong.map((s) => '- ' + s),
+  // 법을 여는 주소의 꼴은 길어 한 번만 냄
+  const first = wrong.findIndex((s) => s.indexOf(KOREAN_LAW) >= 0), lines = wrong.map((s, at) => '- ' + (at > first ? s.replace(KOREAN_LAW, '위에 적은 주소의 꼴로 엶') : s));
+  say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음'].concat(lines,
     '[다음 할 일] ' + file + ' 에서 위의 ' + wrong.length + '건을 고치고 다시 실행함. ' + goOn(soon(turn), command)));
   return true;
 }
@@ -675,10 +773,10 @@ function visitsOf(d, turn) {
   const pages = d.noWeb ? null : openedPages(process.env, '');
   return pages && Array.from(new Set(turn.opened.concat(pages.map((p) => visitKey(p.url)))));
 }
-// 알린 것(told)과 연 것으로 본 주소(opened)는 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
+// 알린 것(told), 연 것으로 본 주소(opened), 돌려보낸 말(kept)은 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
 function readTurn(file) {
   const at = sibling(file, '.told.json'), v = fs.existsSync(at) ? readJson(at, '알린 기록') : {};
-  return { told: list(v.told), opened: list(v.opened), back: Number(v.back) || 0, compared: v.compared === true };
+  return { told: list(v.told), opened: list(v.opened), kept: list(v.kept), back: Number(v.back) || 0, compared: v.compared === true };
 }
 const saveTurn = (file, turn) => fs.writeFileSync(sibling(file, '.told.json'), JSON.stringify(turn) + '\n');
 // 처음 보는 것만 돌려주고 적어 둠
@@ -755,20 +853,25 @@ function write(asked, argv) {
   d.empty = d.noWeb ? [] : bodilessPages(process.env, d.mark).map(addressKey);
   d.visited = visitsOf(d, turn);
   if (d.visited) turn.opened = Array.from(new Set(turn.opened.concat(d.research.flatMap((r) => openedOf(r, d)).filter(isAddress).map(visitKey))));
+  // 조사할 자리를 열지 않고 was 만 지우는 것도 지운 것임
+  d.items.filter((i) => i.kind !== 'E' && !i.was && turn.kept.some((k) => k.type === 'row' && k.n === i.n && k.item.was === 'E')).forEach((i) => { i.was = 'E'; });
+  d.lost = lostWords(turn, d);
   const each = checkEach(d, record, o);
   Object.assign(d, { wrong: checkAll(d, record, o, each), unsure: each.map((f) => f.n), unseen: [] });
+  keepWords(turn, d, each);
   if (sendBack(d, record, turn, o, file, again(asked, argv))) {
     saveTurn(file, Object.assign(turn, { back: turn.back + 1 }));
     return 1;
   }
   d.unseen = d.heard.filter((r) => turn.told.indexOf(heardPair(d, r)) < 0);
   if (!o.final) remember(d, record, file);
+  reopen(d);
   const m = measure(d, record, o.threshold);
   const body = o.final ? finalText(d, m, o.auto) : askText(d, m);
   const text = isClosing(d, o) ? closing(d, m, body) : body;
   fs.writeFileSync(out, text.join('\n') + '\n');
   say(wrap(d, o, file, out, text));
-  saveTurn(file, { told: turn.told, opened: turn.opened, back: 0, compared: false });
+  saveTurn(file, { told: turn.told, opened: turn.opened, kept: turn.kept, back: 0, compared: false });
   return 0;
 }
 // 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
