@@ -22,7 +22,7 @@ const LAST = /다음 할 일: 사용자는 이 출력을 보지 못한다\. \[�
 let started = 0;
 const at = (s) => new Date(started + s * 1000).toISOString();
 
-const NOTE = "# 주문 화면 요구\r\n\r\n1. 표로 보임. 금액은 `12,000원` 꼴\r\n2. 고객 이름의 일부로 찾는 검색 상자. 영문은 대소문자를\r\n   가리지 않음. 처음 값은 `initialQuery` 로 들어옴\r\n3. 새 주문이 **위** 에 옴\r\n";
+const NOTE = "# 주문 화면 요구\r\n\r\n1. 표로 보임. 금액은 `12,000원` 꼴\r\n2. 고객 이름의 일부로 찾는 검색 상자. 영문은 대소문자를\r\n   가리지 않음. 처음 값은 `initialQuery` 로 들어옴\r\n3. 새 주문이 **위** 에 옴\r\n\r\n여기에 적지 않은 것은 이전 구현과 같아야 함.\r\n";
 let count = 0;
 const floorIs = (plans, record) => put(join(plans, "test-floor/result.json"), JSON.stringify(record));
 const countsAre = (plans, before, now) => put(join(plans, "test-floor/counts.json"), JSON.stringify({ command: "npm test", before, now }));
@@ -130,7 +130,7 @@ test("근거는 파일:줄 이고 그 파일과 줄이 있어야 함", () => {
   assert.ok(whole.out.includes("| 2. 검색 | 충족 | `src/Page.ts:5` |"), "절대 경로는 저장소부터의 경로로 적음");
 });
 
-test("견줄 항목은 하나도 뺄 수 없고, 다르지 않은 것과 스펙이 정한 것은 차이로 적지 않음", () => {
+test("견줄 항목은 하나도 뺄 수 없고, 다르지 않은 것은 차이로 적지 않으며, 스펙의 문장을 든 차이는 그 문장과 함께 보임", () => {
   const p = project({ seats: SEATS });
   assert.deepEqual(wrong(p.fill((d) => { d.reference.shift(); })), ['- reference: "목록의 차례" 줄이 빠짐']);
   assert.deepEqual(wrong(p.fill((d) => { d.reference = []; })).length, COMPARED.length);
@@ -138,29 +138,36 @@ test("견줄 항목은 하나도 뺄 수 없고, 다르지 않은 것과 스펙�
   assert.deepEqual(wrong(p.fill((d) => { d.reference[1] = { what: COMPARED[1], reference: "해당 없음" }; })), [`- reference[1](${COMPARED[1]}).now: 비어 있음`]);
   const none = p.fill((d) => { d.reference[0].spec = "3. 새 주문이 위에 옴"; d.reference[1] = { what: COMPARED[1], reference: "해당 없음", now: "목록이 없음" }; });
   assert.equal(none.rc, 0, none.out);
-  assert.ok(none.out.includes(`달랐던 점\n- 없음\n- 견줬고 스펙에 없는 차이가 없던 것: 목록의 차례. 스펙이 정함(3. 새 주문이 위에 옴). 고치기 전 받은 차례, 레퍼런스 최신이 위\n${COMPARED.slice(2).map((what) => `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. 고치기 전에도 레퍼런스와 같은 동작: 같은 글. 고치기 전의 그 줄 \`import x;\``).join("\n")}\n- 이 화면에 해당하지 않는 것: ${COMPARED[1]}(목록이 없음)`), none.out);
+  assert.match(none.out, /달랐던 점\n- 스펙의 문장을 근거로 든 차이, 목록의 차례: 고치기 전 받은 차례 \(/);
+  assert.ok(none.out.includes(`(\`reference/old.mjs:2\`). 근거로 든 스펙의 문장: "3. 새 주문이 위에 옴". 정렬을 더함 (\`src/Page.ts:4\`)\n${COMPARED.slice(2).map((what) => `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. 고치기 전에도 레퍼런스와 같은 동작: 같은 글. 고치기 전의 그 줄 \`import x;\``).join("\n")}\n- 이 화면에 해당하지 않는 것: ${COMPARED[1]}(목록이 없음)`), none.out);
 });
 
 // 2026-12-28 Rocky 8 의 실제 답: 스펙이 "영문은 대소문자를 가리지 않음" 이라고 정했는데 정하지 않는다고 적었다.
 const MADE_UP = "2. 고객 이름의 일부로 찾는 검색 상자. 대소문자 무시는 명시하지 않는다.";
-const specLine = (r) => /^- [^\n]*: 목록의 차례\. [^\n]*$/m.exec(r.out.split("[보낼 글]\n")[1] ?? "")?.[0];
-test("스펙이 정했다는 글은 스펙 파일의 문장이어야 하고, 두 번 돌려보낸 뒤에는 정했다고 적지 않음", () => {
+const specLine = (r) => /^- [^\n]*목록의 차례: [^\n]*$/m.exec(r.out.split("[보낼 글]\n")[1] ?? "")?.[0];
+test("스펙이 정했다는 글은 스펙 파일의 문장이어야 하고, 두 번 돌려보낸 뒤에는 차이로 보임", () => {
   const p = project({ seats: SEATS }), say = (spec, more) => p.fill((d) => { d.reference[0].spec = spec; Object.assign(d, more); });
   for (const spec of ["새 주문이 위에 옴", "2. 영문은 대소문자를 가리지 않음. 처음 값은 initialQuery로 들어옴; 3. 새 주문이 위 에 옴.", "금액은 `12,000원` 꼴 / 2. ... 처음 값은 `initialQuery` 로 들어옴", "스펙 1번: 표로 보임.\n3. 새 주문이 **위** 에 옴"]) {
     const r = say(spec);
     assert.equal(r.rc, 0, r.out);
-    assert.match(specLine(r), /^- 견줬고 스펙에 없는 차이가 없던 것: 목록의 차례\. 스펙이 정함\(/, spec);
+    assert.match(specLine(r), /^- 스펙의 문장을 근거로 든 차이, 목록의 차례: 고치기 전 받은 차례 [^\n]*레퍼런스 최신이 위 [^\n]*근거로 든 스펙의 문장: "/, spec);
   }
   assert.equal(p.fill((d) => { d.reference[1].spec = MADE_UP; }).rc, 0, "보고에 나오지 않는 글은 묻지 않음");
-  for (const [spec, gone] of [[MADE_UP, '"대소문자 무시는 명시하지 않는다"'], ["2번 항목", '"2번 항목"'], ["위", '"위"']]) {
+  // 스펙에 있지만 차례를 따로 정한 것이 아닌 문장. 가르지 않고 두 동작과 문장을 함께 보임
+  const general = "여기에 적지 않은 것은 이전 구현과 같아야 함.", wide = say(general);
+  assert.equal(wide.rc, 0, wide.out);
+  assert.match(specLine(wide), new RegExp(`고치기 전 받은 차례 [^\\n]*레퍼런스 최신이 위 [^\\n]*근거로 든 스펙의 문장: "${general}"`));
+  assert.doesNotMatch(wide.out, /달랐던 점\n- 없음|차이가 없던 것: 목록의 차례/);
+  for (const [spec, gone] of [[MADE_UP, '"대소문자 무시는 명시하지 않는다"'], ["2번 항목", '"2번 항목"'], ["위", '"위"'],
+    ["없음. 나머지는 레퍼런스와 같게 하라는 말뿐", '"없음", "나머지는 레퍼런스와 같게 하라는 말뿐"']]) { // 끝의 것은 macOS 의 실제 답. 보고가 "달랐던 점: 없음" 이라고 했다
     const q = project({ seats: SEATS }), ask = () => q.fill((d) => { d.reference[0].spec = spec; });
     for (let i = 0; i < 2; i += 1) assert.match(wrong(ask()).join("\n"), new RegExp(`^- reference\\[0\\]\\(목록의 차례\\)\\.spec: 스펙 파일\\(docs/note\\.md\\)에 없는 글: ${gone}\\. 그 파일을 다시 열어[^\\n]*글자 그대로 옮김[^\\n]*정하지 않으면 없음$`));
     const last = ask();
     assert.equal(last.rc, 0, last.out);
-    assert.equal(specLine(last), `- 스펙이 정했는지 확인하지 못한 것: 목록의 차례. 스펙의 말로 적은 글은 "${spec}". 스펙 파일(docs/note.md)에 그대로 있지 않은 글임. 고치기 전 받은 차례, 레퍼런스 최신이 위`);
-    assert.doesNotMatch(last.out, /스펙이 정함|달랐던 점\n- 없음/);
+    assert.match(last.out, /달랐던 점\n- 목록의 차례: 고치기 전 받은 차례 \(/, "차이로 보임");
+    assert.ok(specLine(last).endsWith(`레퍼런스 최신이 위 (\`reference/old.mjs:2\`). 스펙이 정했다고 보지 않음. 스펙의 말로 적은 글: "${spec}"(스펙 파일(docs/note.md)에 그대로 있지 않음). 정렬을 더함 (\`src/Page.ts:4\`)`), specLine(last));
   }
-  assert.doesNotMatch(say(MADE_UP, { stopped: "3단계: 오류" }).out, /스펙이 정함/, "미완료 보고도 같음");
+  assert.match(say(MADE_UP, { stopped: "3단계: 오류" }).out, /달랐던 점\n- 목록의 차례: [^\n]*스펙이 정했다고 보지 않음/, "미완료 보고도 같음");
 });
 
 test("스펙이 여러 파일이거나, 파일이 아니거나, 글로 읽을 수 없어도 막히지 않음", () => {
@@ -171,12 +178,12 @@ test("스펙이 여러 파일이거나, 파일이 아니거나, 글로 읽을 �
   for (const [spec, said] of [["docs/note.md, docs/more.md", "새 주문이 위에 옴 / 합계는 표 아래에 둠"], ["`docs/note.md`와 `docs/more.md`", "합계는 표 아래에 둠"], [["docs/note.md", "docs/더 볼 것.md"], "검색은 이름만 봄"], ["docs/note.md:3-7", "새 주문이 위에 옴"], [join(p.repo, "docs/more.md"), "합계는 표 아래에 둠"], ["docs/note.md 와 대화의 글", "새 주문이 위에 옴"]]) {
     const r = say(spec, said);
     assert.equal(r.rc, 0, r.out);
-    assert.match(specLine(r), /스펙이 정함\(/, String(spec));
+    assert.match(specLine(r), /근거로 든 스펙의 문장: "/, String(spec));
   }
   for (const spec of ["대화의 글", "docs/spec.docx", "docs/none.md", "https://example.com/spec.html"]) {
     const r = say(spec, "새 주문을 위에 둔다");
     assert.equal(r.rc, 0, r.out);
-    assert.equal(specLine(r), '- 스펙이 정했는지 확인하지 못한 것: 목록의 차례. 스펙의 말로 적은 글은 "새 주문을 위에 둔다". 스펙을 글 파일로 읽지 못해 원문과 견주지 못함. 고치기 전 받은 차례, 레퍼런스 최신이 위', spec);
+    assert.match(specLine(r), /^- 목록의 차례: [^\n]*스펙이 정했다고 보지 않음\. 스펙의 말로 적은 글: "새 주문을 위에 둔다"\(스펙을 글 파일로 읽지 못해 원문과 견주지 못함\)\./, spec);
   }
 });
 
