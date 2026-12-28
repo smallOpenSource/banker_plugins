@@ -264,6 +264,13 @@ describe('on a complete run', { skip: SKIP }, () => {
       assert.match(readFileSync(join(done, 'out/01-uiux-improvement.html'), 'utf8').split('<h2 id="limits">')[1], line);
     });
 
+    test('pictures that nobody looked at before the approval stand in the record, in the last message and in the limits of 01', () => {
+      const { look } = read(done, 'approval-2.json'), line = /시안 그림 \d+장을 사용자에게 보이기 전에 아무도 보지 않음/;
+      assert.ok(look.pictures > 0 && look.unseen === look.pictures, JSON.stringify(look));
+      assert.match(finished.out.slice(finished.out.lastIndexOf('결과 보고에 그대로 옮길 줄')), line);
+      assert.match(readFileSync(join(done, 'out/01-uiux-improvement.html'), 'utf8').split('<h2 id="limits">')[1], line);
+    });
+
     test('the last message names the files, every item with its status and reason, and the data set, in the words of 01', () => {
       const { items } = read(done, 'items.json'), { source } = read(done, 'panel.json'), { out } = finished, last = out.slice(out.indexOf('시험용 응답'));
       for (const f of ['reviews.html', 'mirror.html', '01-uiux-improvement.html', '02-persona-feedback.html', 'modify.html', 'mock.html']) assert.ok(last.includes(`: ${join(done, 'out', f)}\n`), f);
@@ -279,10 +286,11 @@ describe('on a complete run', { skip: SKIP }, () => {
       assert.match(out, /\n답의 첫머리: [^\n]*통째로 먼저 붙인 뒤[^\n]*\n결과 보고에 그대로 옮길 줄\n/);
       const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
       const unusual = copied.slice(1, copied.indexOf('  합성 의견은 가설이고 실제 사용자 조사가 아님'));
-      assert.deepEqual([unusual.length, unusual[0]], [2, '  확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음'], unusual.join('\n'));
-      assert.equal(unusual[1], `  평소와 다른 값: ${read(done, 'report.json').signals.join(', ')}`);
-      assert.deepEqual([copied[3], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
-      assert.equal(copied.length, sourceLines(source).length + 4);
+      assert.deepEqual([unusual.length, unusual[0]], [3, '  확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음'], unusual.join('\n'));
+      assert.match(unusual[1], /^ {2}시안 그림 \d+장을 [^\n]*아무도 보지 않음/);
+      assert.equal(unusual[2], `  평소와 다른 값: ${read(done, 'report.json').signals.join(', ')}`);
+      assert.deepEqual([copied[4], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
+      assert.equal(copied.length, sourceLines(source).length + 5);
       // what the comparison calls by selector and property is told as 01 tells it
       const raw = read(done, 'report.json').closing.differences.find((l) => l.startsWith('S01-1 의도한 차이'));
       assert.match(raw, /span:nth-of-type.* 의 color: rgb/);

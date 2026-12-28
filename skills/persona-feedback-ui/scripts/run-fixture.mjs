@@ -73,8 +73,8 @@ async function propose(dir) {
     await ok(dir, ...combine);
   }
   await ok(dir, 'draft', 'build');
-  await openDraft(dir, '화면이 없는 환경'); // the whole run has an approval that only the path was told for
-  await ok(dir, 'checkpoint', 'open', '2');
+  await openDraft(dir, '화면이 없는 환경'); // the whole run has an approval that only the path was told for, of pictures that nobody looked at
+  await ok(dir, 'checkpoint', 'open', '2', '--no-look', '시험');
   const given = await answer(dir, 2, { answer: 'changed', userText: 'D01은 1번, S01-3은 초록으로, S01-2는 하지 않음', changes: [{ target: 'D01', choice: 1, confidence: 0.95, confidenceWhy: '사용자가 답함' }, { target: 'S01-2', action: 'reject' }, { target: 'S01-3', instruction: '초록으로' }] });
   if (given.code) throw new Error(given.err);
 }
@@ -85,7 +85,7 @@ export async function refuseAll(dir, title) {
   for (const f of ['approval-2.json', 'answer.json', 'modify', 'preview-compare.json', 'recheck.json', 'report.json', 'after-plan.json', 'spec', 'shots/aft']) removeTree(join(dir, f));
   writeJson(join(dir, 'status.json'), { schemaVersion: 1, items: {} });
   await openDraft(dir, '화면이 없는 환경');
-  await ok(dir, 'checkpoint', 'open', '2');
+  await ok(dir, 'checkpoint', 'open', '2', '--no-look', '시험');
   const given = await answer(dir, 2, { answer: 'changed', userText: '모두 하지 않음', changes: readJson(join(dir, 'items.json')).items.map((x) => ({ target: x.id, action: 'reject' })) });
   if (given.code) throw new Error(given.err);
   record(dir, 1, 'DOC', 'document', title);

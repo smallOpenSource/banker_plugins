@@ -19,6 +19,7 @@ import { boxesOf, captureState, checkExpect, elementsDoc, leaveMouse, measure, r
 import { applyRecords, chooseSets, compareItems, composeSets, documentText, findOverlaps, hashSets, mergeStateSteps, rebuild, recordProblems, unjudgedIdentifiers } from './change-set.mjs';
 import { previewShortfall, requireApproval, wordedOption } from './checkpoint.mjs';
 import { classify, noVisibleChangeProblems } from './classify.mjs';
+import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
 import { interactions, itemElements, pairNodes, placeOf, readPages, sideEffects } from './preview-compare.mjs';
 import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, phaseElapsed, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
@@ -657,6 +658,11 @@ function savePreviews(ctx, { entries, conflicts = [], combination = null }) {
   writeJson(join(ctx.runDir, 'previews.json'), inContract('previews', doc));
   return doc;
 }
+/** Tells which pictures have to be looked at, while the change sets can still be corrected. */
+function tellLook(ctx, say) {
+  const left = toLook(lookAt(ctx.runDir, PREVIEWS));
+  if (left) say(`시안 ${left}`);
+}
 const saveItems = (ctx) => writeJson(join(ctx.runDir, 'items.json'), inContract('items', { ...ctx.docs.get('items.json').value, items: ctx.items }));
 function saveDecisions(ctx, decisions) {
   ctx.decisions = decisions;
@@ -754,6 +760,7 @@ async function build({ runDir, stdout, stderr }) {
   }
   const shortfall = previewShortfall({ items: ctx.items, decisions: ctx.decisions, limits, previews: { entries: [...entries, ...pending.map((j) => ({ kind: 'single', items: [j.item], option: j.option, status: 'combined-only' }))] } });
   if (shortfall) { failPhase(runDir, 'previews', shortfall); stderr.write(`확인 2를 열지 않음. ${shortfall}\n`); return 1; }
+  tellLook(ctx, say);
   finishPhase(runDir, 'previews', ['items.json', 'decisions-2.json', 'previews.json', ...(existsSync(join(runDir, 'previews', 'changes')) ? ['previews/changes'] : [])]);
   return code;
 }
@@ -1149,6 +1156,7 @@ async function present(ctx, { r, before, html, sets, options, conflicts, rounds,
   say(`권고 조합 점검: 상태 ${r.combination.statesChecked}개, 확인 조작 ${r.combination.probesChecked}건, 모음 시안 ${picked.chosen.length}장, 남은 충돌 ${conflicts.filter((c) => c.resolution === 'remaining').length}건`);
   stdout.write(uncheckedLine(r.combination));
   if (picked.omitted.length) say(`모음 시안 없음: ${picked.omitted.map((o) => `${o.screen}:${o.state}(${o.reason === 'limit' ? '상한' : '재생하지 못함'})`).join(', ')}`);
+  tellLook(ctx, say);
   return 0;
 }
 

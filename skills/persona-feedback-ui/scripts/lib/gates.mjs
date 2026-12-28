@@ -22,6 +22,7 @@ import { doSteps } from './capture.mjs';
 import { PATH_ONLY, presentedHash, refuseStopped, requireApproval, unseenSet } from './checkpoint.mjs';
 import { coverageProblems, reportLines } from './compare.mjs';
 import { approvedMaterial, isApproval, modifyProblems, unjudged } from './modify.mjs';
+import { unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { lostMarks } from './preview.mjs';
 import { partsOf, pieceOf, sourceLines } from './report-kit.mjs';
@@ -643,7 +644,7 @@ function tell(results, { stdout, stderr }) {
  */
 function tellSource(runDir, { limits, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
-  const unusual = [...[PATH_ONLY, cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
+  const unusual = [...[PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
   const lines = [...unusual, '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
   stdout.write("답의 첫머리: 아래 '결과 보고에 그대로 옮길 줄' 의 줄을 하나도 빼지 않고 통째로 먼저 붙인 뒤, 나머지 보고를 적음\n");
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);

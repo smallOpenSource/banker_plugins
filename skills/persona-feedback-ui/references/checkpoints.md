@@ -122,7 +122,7 @@ node "<S>/scripts/pf.mjs" checkpoint answer 2 --answer "<답 파일>" --run "<�
 
 | 순서 | 내용 |
 |---|---|
-| 1 | `draft.html` 의 경로와 열렸는지 |
+| 1 | `draft.html` 의 경로와 열렸는지. 시안 그림을 열어 본 장수 |
 | 2 | 전체, 화면 변경, 문구 변경, 권고대로 할 건수 |
 | 3 | 시안 없음, 남은 충돌, 조합 미점검, 모음 시안 없음과 까닭 |
 | 4 | 되돌리기 어려운 변경 |
@@ -172,4 +172,5 @@ node "<S>/scripts/pf.mjs" checkpoint answer 2 --answer "<답 파일>" --run "<�
 | 필요한 시안이 모두 없거나, 3건 이상이면서 30%를 넘음 | 멈추고 까닭을 보고. `start --resume` 으로 이으면 항목마다 다시 작성할 기회가 한 번 더 생김 |
 | `합의하지 않은 화면 문구`, `문안 합의를 마치지 않음` | `wording extract`, 합의 회차, `wording apply`, 바뀐 화면 문구를 쓰는 변경 묶음 고치기, `preview build`, `preview combine --set recommended`, `draft build` 순서. 바뀐 화면 문구가 없으면 `wording apply` 다음에 바로 `draft build` |
 | `변경 묶음이 바뀐 항목`, `변경 묶음에 옛 문구가 남음` | 묶음을 확정 문구로 고친 뒤 `preview build`, `preview combine --set recommended`, `draft build` |
+| `본 것을 적지 않음` | 검토 에이전트가 빈 칸의 그림을 열어 보고 `previews/look.json` 에 적은 뒤 다시 실행. 띄울 수 없으면 세션이 직접 열어 봄. 그림을 열 수 없는 실행이면 `checkpoint open 2 --no-look '<까닭>'`. 이때는 확인 2의 글과 마무리 글, 01의 한계에 아무도 보지 않았다고 나옴 |
 | 제시본에 합성 인물의 이름 | 그 글을 고치고 `draft build` 부터 |

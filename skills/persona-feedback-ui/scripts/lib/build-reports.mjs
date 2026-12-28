@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { boxesOf } from './capture.mjs';
 import { PATH_ONLY, calledOf, requireApproval, unseenSet, wordedOption } from './checkpoint.mjs';
 import { otherVerdicts } from './compare.mjs';
+import { unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { ASSUMPTION, WORDING_KIND, badge, compare, dataUrl, esc, frame, groupsOf, iconFile, idsOf, imagesIn, legendOf, list, newPage, occupationName, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, row, sourceLines, syntheticNo, table, tellProblems, textsIn } from './report-kit.mjs';
 import { markKinds } from './no-overlay.mjs';
@@ -599,6 +600,7 @@ function limitsOf(m) {
   out.push(`시안과 비교한 결과: 항목마다 ${verdicts.filter(([name, n]) => n || name !== PAINT).map(([name, n]) => `${name} ${n}건`).join(', ')}. 항목의 대상 밖에서 달라진 곳 ${outside.length}건${outside.some(onlyPaint) ? `(${PAINT} ${outside.filter(onlyPaint).length}건)` : ''}`);
   if (m.unseen) out.push(UNSEEN);
   if (m.approval.opened === 'path-only') out.push(PATH_ONLY);
+  if (m.approval.look?.unseen) out.push(unlooked(m.approval.look));
   if (m.capped) out.push(m.capped);
   if (byPath(m)) out.push(`mock.html 과 modify.html 은 주소의 경로로 화면을 옮김. ${SERVE}. 원본도 같음`);
   say('문서 전체에 적용한 변경의 차이', c.entries.filter((e) => !itemOf(m, e.item) && e.reportText).map((e) => `${verdictOf(e)}: ${words(e.reportText)}`));

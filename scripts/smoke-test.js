@@ -839,7 +839,7 @@ try {
     ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
-      'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
+      'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
       'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
@@ -2386,6 +2386,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
     ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
+    // a session said twice that it had checked the previews itself, and no picture of them was ever opened
+    ['skills/persona-feedback-ui/SKILL.md', /본 것을 적은 그림만 확인했다고 말한다[^]*열지 않은 그림을 확인했다고 적지 않음/],
+    ['skills/persona-feedback-ui/references/previews.md', /`previews\/look\.json` 의 빈 칸을 채운다[^]*빈 칸이 있으면 확인 2가 열리지 않는다/, /agents\/look-/],
     ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
     // eight confirmed findings became no item and nobody said why; one opinion rested on a number of digits that the screen does not have
     ['skills/persona-feedback-ui/references/items.md', /`observed` 는 하나도 말없이 빠뜨리지 않는다[^\n]*까닭을 `excluded` 에 번호와 함께 적는다\. 말한 사람이 적다는 것은 까닭이 아니다/],

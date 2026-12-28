@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { commands as draft } from './lib/build-draft.mjs';
 import { chooseSets, hashSets } from './lib/change-set.mjs';
 import { presentedHash } from './lib/checkpoint.mjs';
+import { PREVIEWS, lookAt } from './lib/look.mjs';
 import { closeCheckpoint, createRun, hashJson, hashPath, openCheckpoint, readJson, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { STYLE_PROPS, loadRun } from './lib/schema.mjs';
 import { main } from './pf.mjs';
@@ -118,6 +119,11 @@ export function otherWording(files) {
   files['wording/agreed.json'].sha256.push(sha256('저장하기'));
 }
 
+/** Every preview was looked at. The words are made up. */
+export function lookAll(dir) {
+  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { p.saw = `시험용 글 ${i + 1}`; }); });
+}
+
 /** Fills the hashes that `preview combine` and `draft build` write last. */
 export function present(dir) {
   const file = join(dir, 'previews.json'), previews = readJson(file);
@@ -128,6 +134,7 @@ export function present(dir) {
   const manifest = { schemaVersion: 1, presentedSha256: '', draftSha256: hashPath(join(dir, 'checkpoint-2/draft.html')), images: [{ file: 'img/V001.png', sha256: hashPath(join(dir, 'checkpoint-2/img/V001.png')), label: '시안' }], opened: { method: 'browser', ok: true } };
   writeJson(join(dir, 'checkpoint-2/manifest.json'), manifest);
   writeJson(join(dir, 'checkpoint-2/manifest.json'), { ...manifest, presentedSha256: presentedHash(dir, 2) });
+  lookAll(dir);
 }
 
 /** An empty run folder of a small page. The folder goes when the test ends. */
