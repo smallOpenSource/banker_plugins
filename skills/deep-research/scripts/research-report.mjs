@@ -371,17 +371,29 @@ function read(file) {
 }
 
 // 표가 다 모이지 않았으면 할 일을 내고 1, 다 모였으면 0
+// Claude Code 는 하위 에이전트가 끝나면 세션을 다시 부르지만, Codex 는 부르지 않는다. codex exec 는 턴이 끝나면 검증자도 함께 끝난다
+const WAITS = {
+  claude: 'run_in_background: false 로 띄워(그 인자가 없으면 뺌) 답을 도구 결과로 받음. 백그라운드로 떴을 때만 "검증자의 답을 기다리는 중" 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감',
+  codex: '이 턴에서 wait_agent 를 timeout_ms 3600000 으로 불러 기다림. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 모두 끝날 때까지 다시 부름. 그 전에는 "기다리는 중" 이라는 글도 답으로 보내지 않음. 턴이 끝나면 검증자도 함께 끝나 답이 사라짐',
+};
+// 어느 런타임인지 하나로 가릴 수 없으면(한쪽이 다른 쪽을 띄움) 둘 다 알린다
+function howToWait() {
+  const codex = Boolean(process.env.CODEX_THREAD_ID), claude = process.env.CLAUDECODE === '1';
+  if (codex !== claude) return `기다리기: ${WAITS[codex ? 'codex' : 'claude']}`;
+  return `기다리기(Claude Code): ${WAITS.claude}\n기다리기(Codex): ${WAITS.codex}`;
+}
+
 function askForVotes(round, { missing, bad }, again) {
   const asks = (ns) => ns.map((n) => `  검증자 ${n}: "${round.at('ask', n)} 를 끝까지 읽고 적힌 대로 한다. 읽지 못하면 그렇다고만 답한다."`).join('\n');
   if (round.isNew) {
-    return todo(round.changed ? '검증을 청한 뒤에 질문, 주장, 근거가 바뀌어 앞의 표를 세지 않음. 되돌리면 앞의 표를 그대로 셈.' : '', `검증자 3명을 한꺼번에 띄움. 저마다 아래 한 줄만 넘기고, 이 대화의 맥락이나 의견을 붙이지 않음:\n${asks([1, 2, 3])}\n셋의 답이 모두 온 뒤 실행함: ${again}\n하위 에이전트를 띄울 수 없을 때만 이 세션이 세 글을 차례로 따라 답 파일을 씀. 그때 "method" 는 "독립 검증 아님, <띄울 수 없던 까닭>" 임.`);
+    return todo(round.changed ? '검증을 청한 뒤에 질문, 주장, 근거가 바뀌어 앞의 표를 세지 않음. 되돌리면 앞의 표를 그대로 셈.' : '', `검증자 3명을 한꺼번에 띄움. 저마다 아래 한 줄만 넘기고, 이 대화의 맥락이나 의견을 붙이지 않음:\n${asks([1, 2, 3])}\n${howToWait()}\n셋의 답이 모두 온 뒤 실행함: ${again}\n하위 에이전트를 띄울 수 없을 때만 이 세션이 세 글을 차례로 따라 답 파일을 씀. 그때 "method" 는 "독립 검증 아님, <띄울 수 없던 까닭>" 임.`);
   }
   if (bad.length) {
     const why = bad.map(({ n, problems }) => `검증자 ${n} 의 답(${round.at('vote', n)}):\n${listOf(problems)}`).join('\n');
-    return todo(why, `그 검증자에게 고칠 것을 알려 답을 다시 받음. 다시 물을 수 없으면 같은 글로 새로 띄움. 대신 고쳐 적거나 지어내지 않음:\n${asks(bad.map((b) => b.n))}\n받은 뒤 실행함: ${again}`);
+    return todo(why, `그 검증자에게 고칠 것을 알려 답을 다시 받음. 다시 물을 수 없으면 같은 글로 새로 띄움. 대신 고쳐 적거나 지어내지 않음:\n${asks(bad.map((b) => b.n))}\n${howToWait()}\n받은 뒤 실행함: ${again}`);
   }
   if (!missing.length) return 0;
-  return todo(`답 파일이 없는 검증자: ${missing.join(', ')}`, `아직 도는 검증자는 기다림. 답이 왔는데 파일이 없으면 받은 답을 글자 그대로 ${missing.map((n) => round.at('vote', n)).join(', ')} 에 저장함. 답 없이 끝났으면 한 번 다시 띄움:\n${asks(missing)}\n그 뒤 실행함: ${again}\n두 번 띄워도 답이 없는 검증자만 옆의 finish.json 에 "absent": [{ "verifier": ${missing[0]}, "why": "<까닭>" }] 로 적음. 셋 모두 답이 없으면 이 세션이 세 글을 차례로 따라 답 파일을 쓰고 "method" 에 "독립 검증 아님, <까닭>" 을 적음.`);
+  return todo(`답 파일이 없는 검증자: ${missing.join(', ')}`, `아직 도는 검증자는 기다림. 답이 왔는데 파일이 없으면 받은 답을 글자 그대로 ${missing.map((n) => round.at('vote', n)).join(', ')} 에 저장함. 답 없이 끝났으면 한 번 다시 띄움:\n${asks(missing)}\n${howToWait()}\n그 뒤 실행함: ${again}\n두 번 띄워도 답이 없는 검증자만 옆의 finish.json 에 "absent": [{ "verifier": ${missing[0]}, "why": "<까닭>" }] 로 적음. 셋 모두 답이 없으면 이 세션이 세 글을 차례로 따라 답 파일을 쓰고 "method" 에 "독립 검증 아님, <까닭>" 을 적음.`);
 }
 
 // 답이 없다고 적은 검증자. 셋 모두면 받은 표가 없는 것이라 인정하지 않는다.
