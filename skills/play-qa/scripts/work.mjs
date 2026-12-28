@@ -240,10 +240,10 @@ async function watchOnce(ctx, way) {
 
 // ---------- 볼 그림 ----------
 
-/** 점수 줄에서 하나씩 답할 장. 닿은 것도 함께 바뀐 장이 있으면 그것만 */
+/** 점수 줄에서 하나씩 답할 장 셋. 닿은 것도 함께 바뀐 장을 먼저 고름 */
 export function touchesOf(events) {
-  const all = events.filter((e) => e.touch), lit = all.filter((e) => e.lit);
-  return (lit.length ? lit : all).slice(0, 3);
+  const all = events.filter((e) => e.touch);
+  return all.filter((e) => e.lit).concat(all.filter((e) => !e.lit)).slice(0, 3).sort((a, b) => a.frame - b.frame);
 }
 const newCode = () => String(randomInt(100, 1000));
 async function sheet(ctx, name, spec) {
