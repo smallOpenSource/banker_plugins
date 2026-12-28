@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { change, pf } from './checkpoint-fixtures.mjs';
+import { madeLines } from './lib/agent-files.mjs';
 import { CHECKS, closingOf, exitCodeOf, observationsOf, runChecks, signalsOf } from './lib/gates.mjs';
 import { jsonText } from './lib/html-inject.mjs';
 import { sourceLines } from './lib/report-kit.mjs';
@@ -285,12 +286,13 @@ describe('on a complete run', { skip: SKIP }, () => {
       // the lines to copy are the very end of the output, the license last
       assert.match(out, /\n답의 첫머리: [^\n]*통째로 먼저 붙인 뒤[^\n]*\n결과 보고에 그대로 옮길 줄\n/);
       const copied = out.slice(out.lastIndexOf('\n결과 보고에 그대로 옮길 줄\n')).trim().split('\n');
-      const unusual = copied.slice(1, copied.indexOf('  합성 의견은 가설이고 실제 사용자 조사가 아님'));
+      const unusual = copied.slice(1, copied.indexOf('  합성 의견은 가설이고 실제 사용자 조사가 아님')), made = madeLines(done).map((l) => `  ${l}`);
+      assert.deepEqual(unusual.splice(3), made, 'who wrote the opinions and what became of them, as counted');
       assert.deepEqual([unusual.length, unusual[0]], [3, '  확인 2의 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받음'], unusual.join('\n'));
       assert.match(unusual[1], /^ {2}시안 그림 \d+장을 [^\n]*아무도 보지 않음/);
       assert.equal(unusual[2], `  평소와 다른 값: ${read(done, 'report.json').signals.join(', ')}`);
-      assert.deepEqual([copied[4], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
-      assert.equal(copied.length, sourceLines(source).length + 5);
+      assert.deepEqual([copied[4 + made.length], ...copied.slice(-3)], ['  합성 의견은 가설이고 실제 사용자 조사가 아님', ...sourceLines(source).slice(0, 3).map((l) => `  ${l}`)]);
+      assert.equal(copied.length, sourceLines(source).length + made.length + 5);
       // what the comparison calls by selector and property is told as 01 tells it
       const raw = read(done, 'report.json').closing.differences.find((l) => l.startsWith('S01-1 의도한 차이'));
       assert.match(raw, /span:nth-of-type.* 의 color: rgb/);

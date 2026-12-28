@@ -128,8 +128,9 @@ function wholePanel(t) {
     f['assignments.json'].rows = all.map((n) => ({ personaId: `P${two(n)}`, screen: 'S01', task: n % 2 ? '저장' : '조회' }));
     f['opinions.json'].opinions = all.map((n) => ({ ...structuredClone(o), id: `O${two(n)}`, personaId: `P${two(n)}`, text: `막힌 곳 ${n}번`, stance: used.includes(n) || n === 17 ? 'issue' : 'no-issue' }));
     f['opinions.json'].frozenSha256 = '';
+    f['screen-plan.json'].screens[0].observed = ['층 고르개가 좁음', '글씨가 흐림'];
     f['items.json'].items.forEach((x, i) => { x.opinions = i ? ['O01'] : used.map((n) => `O${two(n)}`); });
-    f['items.json'].excluded = [{ sources: ['O17'], why: '그림에는 2층으로 보임' }, { sources: ['O06'], why: '지적 없음' }];
+    f['items.json'].excluded = [{ sources: ['O17', 'S01:observed1', 'S01:observed2'], why: '그림에는 2층으로 보임' }, { sources: ['O06'], why: '지적 없음' }];
   });
 }
 
@@ -143,7 +144,7 @@ test('the numbers for the user are counted: one agent for 25 people, 14 opinions
   assert.deepEqual([w.files, w.agents, w.most, w.unknown, w.names], [5, 1, 25, [], 'session']);
   const lines = madeLines(dir);
   assert.equal(lines[0], '의견 25건, 의견 파일 5개, 쓴 하위 에이전트 1개. 한 에이전트가 25명의 의견을 씀(정한 것은 5명씩)');
-  assert.deepEqual(lines.slice(1, 3), ['항목의 근거가 된 의견 14건, 지적했으나 항목으로 만들지 않은 의견 1건, 지적 없음 10건', '  항목으로 만들지 않음: O17(화면에서 확인한 의견). 그림에는 2층으로 보임']);
+  assert.deepEqual(lines.slice(1, 3), ['항목의 근거가 된 의견 14건, 지적했으나 항목으로 만들지 않은 의견 1건, 지적 없음 10건', '  항목으로 만들지 않음: O17(화면에서 확인한 의견), S01 화면 조사에서 본 것. 그림에는 2층으로 보임']);
   assert.equal(lines[3], '합성 인물의 이름: 하위 에이전트 없이 세션이 찾음. 요약: 25명 가운데 25명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임');
   assert.equal(lines.length, 4);
 });
