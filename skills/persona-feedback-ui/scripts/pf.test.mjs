@@ -103,7 +103,7 @@ test('modules that exist follow the interface and stay inside the table', async 
   assert.ok(seen >= 3);
 });
 test('a command that ran in a run folder ends with what comes next; a refused one and one outside a run folder do not', async (t) => {
-  const dir = approvedRun(t), libDir = fakeLib(t), next = /\n?다음 단계: [^\n]*\n묻지 않고 같은 턴에서 이어 감\. 다음에 묻는 자리는 확인 2\.[^\n]*\n$/;
+  const dir = approvedRun(t), libDir = fakeLib(t), next = /\n?다음 단계: [^\n]*\n기다릴 때: [^\n]*걸지 않음[^\n]*\n묻지 않고 같은 턴에서 이어 감\. 다음에 묻는 자리는 확인 2\.[^\n]*\n$/;
   for (const [argv, code, tells] of [[['preview', 'check'], 0, true], [['preview', 'check', '--set', 'bad'], 1, true], [['preview', 'status'], 3, false]]) {
     const r = await call(argv, { libDir, cwd: dir });
     assert.deepEqual([r.code, next.test(r.out)], [code, tells], r.out);
