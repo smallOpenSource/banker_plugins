@@ -12,7 +12,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
-import { VERDICTS_KIND, answerNotes, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
+import { readRun } from "./seat-payload.mjs";
+import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
 
 const FILE = "report.md";
 const PAD = " ".repeat(12);
@@ -193,6 +194,41 @@ function noted(kept, t, o) {
   ].filter(Boolean);
 }
 
+// The weak spots of the tests a later round's seats wrote down as notes (TEST_AGAIN), each once: nothing blocks on them, so the
+// report is the only place left that says so.
+function weakTests(dir, kept) {
+  const seen = new Map();
+  for (const a of kept) {
+    for (const l of readFileSync(join(dir, a.file), "utf8").split(/\r?\n/)) {
+      const what = /^[\s>*`-]*시험 약점\(참고\)[\s*`]*[:\uff1a][\s*`]*(\S.*)$/.exec(l)?.[1].trim();
+      if (what && !seen.has(what)) seen.set(what, `시험 약점(참고), 반복 ${a.iter} ${a.seat}: ${what}`);
+    }
+  }
+  return [...seen.values()];
+}
+
+// The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in.
+function gateFlag(why) {
+  if (why && !(why.includes("'") && /["$`\\]/.test(why))) return { flags: [["no-gates", why]], rest: "" };
+  return { flags: [], rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
+}
+
+// What to call after `verdicts`, by the record it leaves: a text, then the commands in their order.
+export function nextStep(o, ctx, dir) {
+  const rec = readRecord(dir);
+  const t = tally(rec.values.filter((v) => v.iter <= rec.max));
+  const run = o.from ? readRun(o.from) : {};
+  const { flags, rest } = gateFlag(run.nogates);
+  const call = (command, list) => commandLine(command, list, ctx.platform);
+  const ending = [call("cleanup", [["dir", o.from || "<d>"]]), call("report", [["dir", dir], ["runtime", ctx.env.CODEX_THREAD_ID ? "codex" : "claude"], ...flags]) + rest, call("cleanup", [["dir", dir]])];
+  const last = "report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다";
+  if (t.lost.length || t.session.length < 3) return [`problems 의 좌석에 답이 있으면 같은 --iter 로 마저 적는다. 끝내 없으면 차례로 부른다. ${last}`, ...ending];
+  const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
+  if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
+  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다(--gates 면 게이트도 다시 돌린다). 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다`,
+    ending[0], call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
+}
+
 export async function report(o, ctx) {
   const reasons = checked(o);
   const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
@@ -210,8 +246,10 @@ export async function report(o, ctx) {
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
     backbone(o, kept, ctx.env), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...noted(kept, t, o)].map((p) => `알림: ${p}`),
+    ...[...problems, ...noted(kept, t, o), ...(dir ? weakTests(dir, kept) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
-  return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null }, 0, dir];
+  // asked for here, while <v> is still there: a run that removed it first could not make the report again
+  const todo = o.gates && !o.cleaned ? { todo: "`정리(관측)` 이 미상이다. 보고를 옮기고 <v> 를 cleanup 하기 전에 --cleaned '<게이트 기록 폴더를 누가 어떻게 지우는지>' 를 더해 다시 부른다. <v> 를 지우면 보고를 다시 만들 수 없다" } : {};
+  return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null, ...todo }, 0, dir];
 }

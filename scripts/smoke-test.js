@@ -1997,7 +1997,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/build-testbox/SKILL.md', /\| `setup` 확인 \|[^\n]*없으면 번호 붙인 평문 선택지/],
     ['skills/progress-mon/SKILL.md', /질문 도구가 없으면 번호 붙인 평문 선택지로 묻고 답을 기다린다/, /request_user_input 으로 묻는다\(/],
     // the report said APPROVE for a plan seat that had answered ITERATE; the source-independent seat got the author's own `시험 근거:` line
-    ['skills/ralph-qa/SKILL.md', /바로 `verdicts` 로 그 반복의 판정을 적는다[^]*`--answer '<좌석>=<하위 에이전트 id>'`[^]*^5\. [^\n]*글자 그대로 옮긴다[^]*\*\*판정 기록\.\*\* 답을 받은 직후[^]*^## 보고 계약$[^]*첫 부분은 `report` 가 낸 글 그대로다/m],
+    // a run given this text looked at the diff and seated three agents with words of its own
+    ['skills/ralph-qa/SKILL.md', /^1\. 맨 먼저[^\n]*references\/seat-run\.mjs' init`[^\n]*손으로 쓴 지시로 띄운 좌석의 답은 이 스킬의 판정이 아니다/m],
+    ['skills/ralph-qa/SKILL.md', /바로 `verdicts` 로 그 반복의 판정을 적는다[^\n]*`prepare` 출력의 `next` 에 있는 명령을 그대로[^\n]*저자가 파일로 만들어 주지 않는다[^]*^5\. [^\n]*글자 그대로 옮긴다[^]*\*\*판정 기록\.\*\* 답을 받은 직후[^]*^## 보고 계약$[^]*첫 부분은 `report` 가 낸 글 그대로다/m],
     ['skills/ralph-qa/SKILL.md', /`backbone-si#3`[^\n]*`<d>\/si-seat\.md`[^\n]*저자의 글은 없음[^]*`수용 기준:` 아래에 쓴 글\(`시험 근거:` 줄도\)은 이 좌석에 주지 않는다/],
     // the author typed the seats' instructions by hand, cut sentences out, passed on a gist of the last answers and told a seat which decision not to raise again; the report then had no verdict line
     ['skills/ralph-qa/SKILL.md', /^3\. [^\n]*`prompt` 한 줄 글자 그대로다\. 앞뒤에 아무 말도 더하지 않는다\.[^\n]*다시 지적하지 말라는 당부도 더하지 않는다[^]*^4\. [^\n]*`prepare --verdicts '<v>'` 가 그 좌석의 지시 파일에만 원문으로 붙인다[^]*^5\. [^\n]*`<v>\/report\.md`[^\n]*표나 산문이 틀을 대신하지 않는다/m],
@@ -2055,7 +2057,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /^## 최종 보고\n\n```bash\nnode "<S>\/references\/chain-final\.mjs" "<run>"\n```\n[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다[^\n]*덧붙이지 않는다[^]*^## 이어 하기/m, /1\. 첫 줄: `chain-ledger\.mjs show/],
     ['skills/ultra-chain/SKILL.md', /받지 않는 입력의 꼴마다 그 거부도 기준 하나로 적는다[^]*받는 입력의 꼴을 좁힌 것도 명세 공백이다\. 이제 받지 않는 꼴의 거부를 새 수용 기준으로 더한다/],
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
-    ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
+    ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker[^\n]*시험의 약점은 이번에 모두 찾아 한 번에[^]*앞 반복에 `REJECT` 를 받았으면[^\n]*바뀌지 않은 자리의 것은 `시험 약점\(참고\):` 줄로만[^\n]*처음 본 자리라도 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /^## 완료 보고\n[^]*^ {2}계획 검토\(실제로 돌린 회차 <n>\)\n {2}- Architect 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}- Critic 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}스펙에 없지만 레퍼런스와 달랐던 점\n {2}- [^\n]*\n {2}더한 의존성\n {2}- <이름, 판, 까닭>\n[^]*`ITERATE` 를 "합의" 나 `APPROVE` 로 바꿔 적지 않는다[^]*이제 같아진 것도 적는다/m]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],

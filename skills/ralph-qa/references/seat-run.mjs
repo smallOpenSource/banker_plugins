@@ -14,7 +14,7 @@
  *                     [--effort <v>] [--allow-large] [--split <cli>=<n>] [--limit <s>] [--dry-run]
  *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
- *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
+ *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
  *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
  *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
@@ -37,8 +37,8 @@ import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gem
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
 import { verdictLines } from "./seat-answers.mjs";
-import { report as reportHead } from "./seat-report.mjs";
-import { VERDICTS_KIND, numberOf, priorOf, verdicts } from "./seat-verdicts.mjs";
+import { nextStep, report as reportHead } from "./seat-report.mjs";
+import { VERDICTS_KIND, numberOf, commandLine, priorOf, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -66,14 +66,14 @@ const STALE_TAKING_MS = 60 * 1000;
 class Usage extends Error {}
 const USAGE = "usage: node seat-run.mjs init | untracked --repo <repo> [--folder <f>] | prepare --dir <d> --repo <repo> --base <base|auto> --id <id>"
   + " | check --dir <d> | send --dir <d> --runtime claude|codex --seat <cli>=<model> ... | cleanup --dir <d> [--force] | put --dir <d> --name short.md|spec.md"
-  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --answer '<seat>=<agent id>' ... --seat '<kind>(<lens>)=<verdict>' ...]"
+  + " | verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<kind>(<lens>)=<verdict>' ...]"
   + " | report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>)\n";
 
 // The flags of each command: a plain name takes one value, `*` takes many, `!` takes none.
 const FLAGS = {
   init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id", "agents", "lens", "verdicts", "no-gates", "author-file*", "adversarial!"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
-  verdicts: ["dir", "max", "iter", "seat*", "answer*"],
+  verdicts: ["dir", "max", "iter", "from", "seat*", "answer*"],
   report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned",
     "framing-broken", "same-issue", "blockers", "unproven*", "not-session*", "split*"],
 };
@@ -216,11 +216,14 @@ function prepare(o, ctx) {
   refuseSent(d);
   if (o.lens && !["critic", "plan", "both"].includes(o.lens)) throw new Usage(`--lens 는 critic, plan, both 가운데 하나다: ${o.lens.slice(0, 40)}`);
   if (/[\r\n]/.test(o["no-gates"] || "")) throw new Usage("--no-gates 는 한 줄이다");
+  const prior = o.verdicts ? priorOf(o.verdicts, ctx) : null;
   const built = buildPayload({
     dir: d, repo: o.repo, base: o.base, id: o.id, env: ctx.env, lens: o.lens, agents: numberOf("agents", o.agents) ?? undefined, adversarial: o.adversarial,
-    noGates: o["no-gates"], authorFiles: (o["author-file"] || []).map((p) => fromMsys(p, ctx.platform)), prior: o.verdicts ? priorOf(o.verdicts, ctx) : null,
+    noGates: o["no-gates"], authorFiles: (o["author-file"] || []).map((p) => fromMsys(p, ctx.platform)), prior,
   });
-  const [result, code] = verdict({ dir: d, prompt: join(d, "prompt.md"), raw: join(d, "raw.md"), unsentFile: join(d, "unsent.md"), ...built });
+  const record = commandLine("verdicts", [["dir", o.verdicts], ["iter", String((prior?.iter ?? 0) + 1)], ["from", d]], ctx.platform);
+  const next = built.seats.length ? { next: [`seats 의 좌석을 prompt 한 줄로 모두 띄우고, 다 끝난 뒤 고치거나 cleanup 하기 전에 그대로 부른다${prior ? "" : "(사용자가 --max 를 줬으면 --max <n> 을 더한다)"}`, record] } : {};
+  const [result, code] = verdict({ dir: d, prompt: join(d, "prompt.md"), raw: join(d, "raw.md"), unsentFile: join(d, "unsent.md"), ...built, ...next });
   return [result, code, d];
 }
 
@@ -875,7 +878,12 @@ async function send(o, ctx) {
   }
 }
 
-const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts, report: reportHead };
+function record(o, ctx) {
+  const [result, code, dir] = verdicts(o, ctx);
+  return [{ ...result, next: nextStep(o, ctx, dir) }, code, dir];
+}
+
+const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts: record, report: reportHead };
 
 // The JSON on stdout and in <d>/result-<command>.md (not for cleanup: the folder is gone).
 function report(ctx, command, dir, result, code, name = command) {
@@ -983,7 +991,7 @@ async function runCommand(argv, ctx) {
   } catch (e) {
     return failed(ctx, { command: argv[0], o: {} }, e);
   }
-  for (const k of ["repo", "dir", "verdicts", "gates"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
+  for (const k of ["repo", "dir", "from", "verdicts", "gates"]) if (k in parsed.o) parsed.o[k] = fromMsys(parsed.o[k], ctx.platform);
   try {
     const [result, code, dir] = await COMMANDS[parsed.command](parsed.o, ctx);
     return report(ctx, parsed.command, dir, result, code);
