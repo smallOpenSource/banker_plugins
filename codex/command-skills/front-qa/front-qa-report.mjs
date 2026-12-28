@@ -153,7 +153,7 @@ function notebook(repo, base, patient, spec) {
     if (!gone.length) return "";
     unquoted.push(where);
     if (patient.spec) wrong.push(`${where}: 스펙 파일(${spec.names})에 없는 글: ${gone.map((g) => `"${g}"`).join(", ")}. 그 파일을 다시 열어 이것을 정한 문장을 글자 그대로 옮김(여럿이면 " / " 로 이음). 요약, 항목 번호만, 설명은 적지 않음. 스펙이 정하지 않으면 ${NONE}`);
-    return `스펙 파일(${spec.names})에 그대로 있지 않은 글임`;
+    return `스펙 파일(${spec.names})에 그대로 있지 않음`;
   };
   return { repo, base, wrong, seen, lazy, unquoted, isLazy, quote, need, rows, evidence, before };
 }
@@ -175,9 +175,9 @@ function readReference(data, book) {
     const what = book.need(x.what, `reference[${i}].what`), at = `reference[${i}](${what})`, reference = book.need(x.reference, `${at}.reference`);
     if (reference === NOT_HERE) return { what, reference, now: book.need(x.now, `${at}.now`) };
     const before = book.need(x.before, `${at}.before`), spec = book.need(x.spec, `${at}.spec`);
-    const untold = book.isLazy(before, `${at}.before`), same = before === reference, told = !untold && !same && spec === NONE;
-    const doubt = untold || same || told || !spec ? "" : book.quote(text(x.spec) && typeof x.spec === "string" ? x.spec : spec, `${at}.spec`);
-    return { what, reference, before, spec, doubt, untold, same, told, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
+    const untold = book.isLazy(before, `${at}.before`), same = before === reference, differs = !untold && !same;
+    const doubt = differs && spec && spec !== NONE ? book.quote(typeof x.spec === "string" ? x.spec : spec, `${at}.spec`) : "", quoted = differs && Boolean(spec) && spec !== NONE && !doubt, told = differs && !quoted;
+    return { what, reference, before, spec, doubt, quoted, untold, differs, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
   });
 }
 
@@ -187,7 +187,7 @@ function placesOf(x, at, book, told) {
   const [referenceAt] = book.evidence(x.referenceAt, `${at}.referenceAt`), [nowAt] = book.evidence(x.nowAt, `${at}.nowAt`, told);
   const isNew = text(x.beforeAt) === NONE && nowAt && book.base && oldText(book.repo, book.base, nowAt.replace(/:[\d-]+$/, "")) === null;
   const beforeAt = isNew ? "" : book.before(x.beforeAt, `${at}.beforeAt`);
-  return { referenceAt, nowAt, beforeAt, beforeSaid: book.seen.get(oldKey(beforeAt, book.base)) };
+  return { referenceAt, nowAt, beforeAt, isNew, beforeSaid: book.seen.get(oldKey(beforeAt, book.base)) };
 }
 
 function readUnverified(data, book, items) {
@@ -291,19 +291,25 @@ function itemLines(items) {
 }
 
 // What is no difference of its own, with what each side did: the name alone hid a claim that was not true.
-function restLine({ what, reference, before, spec, doubt, untold, same, beforeSaid }) {
+function restLine({ what, reference, untold, beforeSaid }) {
   if (untold) return `- 고치기 전 동작을 적지 않아 레퍼런스와 같았는지 확인하지 못한 것: ${what}. 레퍼런스는 ${reference}`;
-  if (doubt) return `- 스펙이 정했는지 확인하지 못한 것: ${what}. 스펙의 말로 적은 글은 "${spec}". ${doubt}. 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
-  const why = same ? `고치기 전에도 레퍼런스와 같은 동작: ${reference}${beforeSaid ? `. 고치기 전의 그 줄 ${code(beforeSaid)}` : ""}` : `스펙이 정함(${spec || UNTOLD}). 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
-  return `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. ${why}`;
+  return `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. 고치기 전에도 레퍼런스와 같은 동작: ${reference}${beforeSaid ? `. 고치기 전의 그 줄 ${code(beforeSaid)}` : ""}`;
+}
+
+// Where the old code and the reference differ, whatever the spec is said to say of it: the user sees both sides and the
+// words. A run gave "없음. 나머지는 레퍼런스와 같게 하라는 말뿐" for the order of the rows, and the report said there was no
+// difference. Whether a sentence that is in the spec settles this very thing is not judged here: it may be the general one.
+function differenceLine(x, base) {
+  const seat = (v, none = UNTOLD) => (v ? code(v) : none);
+  const basis = x.spec === NONE ? "스펙에 없어 레퍼런스를 기준으로 봄" : x.doubt ? `스펙이 정했다고 보지 않음. 스펙의 말로 적은 글: "${x.spec}"(${x.doubt})` : x.spec ? `근거로 든 스펙의 문장: "${x.spec}"` : `스펙이 정했는지 ${UNTOLD}`;
+  return `${x.quoted ? "스펙의 문장을 근거로 든 차이, " : ""}${x.what}: 고치기 전 ${x.before || UNTOLD} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, x.isNew ? "그때는 없던 파일" : UNTOLD)}), 레퍼런스 ${x.reference || UNTOLD} (${seat(x.referenceAt)}). ${basis}. ${x.now || UNTOLD} (${seat(x.nowAt)})`;
 }
 
 function referenceLines(rows, base) {
-  const told = rows.filter((x) => x.told), rest = rows.filter((x) => x.reference && !x.told && x.reference !== NOT_HERE);
+  const rest = rows.filter((x) => x.reference && !x.differs && x.reference !== NOT_HERE);
   const gone = rows.filter((x) => x.reference === NOT_HERE).map((x) => `${x.what}(${x.now})`);
-  const seat = (v, none = UNTOLD) => (v ? code(v) : none);
-  const lines = told.map((x) => `${x.what}: 고치기 전 ${x.before} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, "그때는 없던 파일")}), 레퍼런스 ${x.reference} (${seat(x.referenceAt)}). 스펙에 없어 레퍼런스를 기준으로 봄. ${x.now} (${seat(x.nowAt)})`);
-  return [...(!lines.length && rest.some((x) => x.doubt) ? [] : points(lines.length || rows.every((x) => x.reference) ? lines : null)),
+  const lines = [false, true].flatMap((quoted) => rows.filter((x) => x.differs && x.quoted === quoted)).map((x) => differenceLine(x, base));
+  return [...points(lines.length || rows.every((x) => x.reference) ? lines : null),
     ...rest.map(restLine), ...(gone.length ? [`- 이 화면에 해당하지 않는 것: ${gone.join(", ")}`] : [])];
 }
 
