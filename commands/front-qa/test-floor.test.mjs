@@ -7,8 +7,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { countsThere, testCounts } from "./test-counts.mjs";
-import { floorOf } from "./test-floor.mjs";
+import { floorNote, floorOf, main } from "./test-floor.mjs";
+import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./test-floor.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "test-floor-"));
@@ -100,23 +100,20 @@ test("시험 수는 고치기 전과 고친 뒤에 같은 명령의 출력에서
   assert.match(p.run().out, /지금 시험 수: 7개/);
 });
 
-test("시험 실행기마다 그 요약의 전체 수만 읽음", () => {
-  for (const [text, counts] of [
-    ["ℹ tests 12\nℹ suites 2\nℹ pass 11\nℹ fail 1", [12]],
-    ["\x1b[34mℹ tests 3\x1b[39m\r\n\x1b[34mℹ suites 0\x1b[39m\r\n\x1b[34mℹ pass 3\x1b[39m\r\n", [3]],
-    ["# tests 5\n# pass 5\n# fail 0", [5]],
-    ["Test Suites: 2 passed, 2 total\nTests:       1 failed, 2 skipped, 8 passed, 11 total\n", [11]],
-    [" Test Files  2 passed (2)\n      Tests  1 failed | 8 passed (9)\n", [9]],
-    ["==== 1 failed, 4 passed, 2 skipped, 1 xfailed, 3 warnings in 0.12s ====", [8]],
-    ["2 passed, 1 deselected in 0.01s\n", [2]], ["==== no tests ran in 0.01s ====", [0]],
-    ["Ran 6 tests in 0.003s\n\nOK\n", [6]],
-    ["test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 1 passed; 1 failed; 0 ignored;", [4, 2]],
-  ]) assert.deepEqual(testCounts(text), { counts }, text);
-  for (const text of ["", "....", "tests 12", "ℹ tests 12", "we ran tests 5 times\nall pass 5", "ok  \texample.com/x\t0.01s", "  5 passing (3ms)"]) assert.match(testCounts(text).why, /요약을 찾지 못함/, text);
-  assert.match(testCounts("==== 3 passed, 1 error in 0.10s ====").why, /전체 수가 없음/);
-  // Codex 의 Linux 샌드박스: node --test 가 시험 5개를 파일 수 2 로 냄(실측). 제 프로세스에서 세는 실행기의 수는 맞음
-  const node = "ℹ tests 2\nℹ suites 0\nℹ pass 2", jest = "Tests:       4 passed, 4 total\n";
-  assert.match(countsThere(node, () => true).why, /파일 수를 냄[^\n]*승인/);
-  assert.match(countsThere(`${jest}${node}`, () => true).why, /파일 수를 냄/);
-  assert.deepEqual([countsThere(node, () => false), countsThere(jest, () => true)], [{ counts: [2] }, { counts: [4] }]);
+test("Codex 의 Linux 샌드박스에서 node --test 로 세는 게이트는 맞다고도 낮다고도 하지 않음", { skip }, () => {
+  const HEAD_NODE = "TEST_FLOOR=1\n", run = (gate, lost, script = "node --test") => {
+    const p = project(HEAD_NODE + gate);
+    put(join(p.repo, "package.json"), JSON.stringify({ scripts: { test: script } }));
+    put(join(p.repo, "a.test.mjs"), 'import { test } from "node:test";\ntest("a", () => {});\ntest("b", () => {});\n');
+    return { ...p, said: main([p.plans], { ...process.env, NODE_TEST_CONTEXT: undefined }, () => lost) };
+  };
+  const compared = '[ "$n" -ge "$TEST_FLOOR" ]\n', counted = (cmd) => `n=$(${cmd} | sed -n 's/^.* tests \\([0-9]*\\)$/\\1/p')\n${compared}`;
+  for (const cmd of ["node --test", "npm test"]) {
+    const { said: [text, status], plans, repo, record } = run(counted(cmd), true);
+    assert.equal(status, 0, text);
+    assert.ok(text.includes(`확인하지 못함: ${FILES_ONLY}. 막지 않음. 명령: node "`) && text.endsWith("TEST_FLOOR 를 이 샌드박스에서 나온 수로 바꾸지 않음"), text);
+    assert.deepEqual([record().how, floorNote(repo, plans)], ["unknown", FILES_ONLY]);
+  }
+  assert.equal(run(counted("node --test"), false).said[1], 1, "그 샌드박스가 아니면 전처럼 낮은 값을 찾음");
+  assert.equal(run(`n=$(node -e 'console.log(2)')\n${compared}`, true).said[1], 1, "다른 것으로 세면 그 안에서도 찾음");
 });

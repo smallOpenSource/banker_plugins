@@ -519,7 +519,8 @@ const PIPED_FOR = [
     "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
   ]],
   ["spawnPiped's question whether this is that sandbox", [
-    ...["commands", "codex/command-skills"].map((d) => `${d}/front-qa/test-counts.mjs: "/bin/sh": stdin`),
+    ...["commands/front-qa/test-summary", "codex/command-skills/front-qa/test-summary", "skills/ralph-qa/references/test-summary",
+      "skills/ralph-qa/references/gate-evidence", "skills/ultraqa/references/gate-evidence", "codex/skills/ralph/scripts/gate-evidence"].map((f) => `${f}.mjs: "/bin/sh": stdin`),
     ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: "/bin/sh": stdin`),
     'skills/init-dir/templates/scripts/lib/service.mjs: "/bin/sh": stdin',
     'skills/init-dir/templates/tests/run.mjs: "/bin/sh": stdin',

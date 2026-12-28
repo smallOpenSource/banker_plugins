@@ -4,37 +4,16 @@
  *
  * The report used to take both numbers from the model. A run of all-in-one gave the 7 tests of the middle of its work as
  * the number before it, which was 1. Now the time and the tree are looked at here, and a number that cannot be read is said to be unread.
- * The reading of the summaries is ralph-qa's (seat-report.mjs).
+ * test-summary.mjs reads the summaries.
  * Kept in <plans>/test-floor/counts.json: { command, before, now }, each { at, counts } or { at, why }.
  */
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { RULES, baseOf, changedAt, lastChange } from "./ralph-signoff.mjs";
+import { countText, pipesLose, testCounts } from "./test-summary.mjs";
 
 const LIMIT = 30 * 60 * 1000;
-
-const sum = (list) => list.reduce((n, x) => n + Number(x), 0);
-const PYTEST = "(?:passed|failed|skipped|xfailed|xpassed|deselected|warnings?|errors?)";
-// Each runner's summary and the total it states. null: the summary states none (tests that pytest could not collect).
-const SUMMARIES = [
-  [/^(\S{1,4}[ \t])tests (\d+)\r?\n(?:\1suites \d+\r?\n)?\1pass[ \t]+\d/gm, (m) => Number(m[2])], // node:test, TAP
-  [/^Tests:[ \t]+(?:\d+ [a-z]+, )*(\d+) total[ \t]*\r?$/gm, (m) => Number(m[1])], // Jest
-  [/^[ \t]*Tests[ \t]{2,}\d+ [a-z][^\n]*\((\d+)\)[ \t]*\r?$/gm, (m) => Number(m[1])], // Vitest
-  [new RegExp(`^(?:=+ )?(\\d+ ${PYTEST}(?:, \\d+ ${PYTEST})*|no tests ran) in \\d[\\d.]*s\\b`, "gm"),
-    (m) => (/ errors?\b/.test(m[1]) ? null : sum([...m[1].matchAll(/(\d+) (?:passed|failed|skipped|xfailed|xpassed)/g)].map((x) => x[1])))],
-  [/^Ran (\d+) tests? in [\d.]+s\r?$/gm, (m) => Number(m[1])], // unittest
-  [/^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;/gm, (m) => sum(m.slice(1, 4))], // cargo
-];
-
-// { counts } or { why } of one output text. Several summaries (workspaces, cargo) are several counts.
-export function testCounts(text, summaries = SUMMARIES) {
-  const plain = String(text).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-  const counts = summaries.flatMap(([re, total]) => [...plain.matchAll(re)].map(total));
-  if (!counts.length) return { why: "출력에서 시험 수를 적은 요약을 찾지 못함" };
-  return counts.includes(null) ? { why: "읽지 못한 시험 파일이 있어 요약에 전체 수가 없음" } : { counts };
-}
-const countText = ({ counts, why }) => (why ? `읽지 못함(${why})` : `${sum(counts)}개${counts.length > 1 ? `(요약 ${counts.length}개의 합: ${counts.join(", ")})` : ""}`);
 
 /** The folder of the records. Git ignores it by its own .gitignore: a file git sees would make the gate records of Codex's ralph stale. */
 export function ownFolder(plans) {
@@ -53,24 +32,13 @@ function kept(plans) {
 }
 const keep = (plans, record) => writeFileSync(join(ownFolder(plans), "counts.json"), `${JSON.stringify(record, null, 2)}\n`);
 
-// Whether what a node program writes to a pipe of Node's is lost without an error, as in the Codex Linux sandbox (spawn-piped.mjs).
-function pipesLose() {
-  const r = process.platform === "linux" ? spawnSync("/bin/sh", ["-c", ":"], { stdio: ["pipe", "ignore", "ignore"] }) : {};
-  return r.status === 0 && r.error?.code === "EPERM";
-}
-/** testCounts, but not the number node:test gives there: `node --test` hears nothing from its files and takes each for one test. */
-export function countsThere(text, lose = pipesLose) {
-  const read = testCounts(text), fromNode = read.counts && testCounts(text, SUMMARIES.slice(0, 1)).counts;
-  return fromNode && lose() ? { why: "이 샌드박스에서는 node --test 가 시험 수가 아니라 파일 수를 냄. 샌드박스 밖에서 실행하는 승인을 받아 같은 명령을 다시 돌리면 셈" } : read;
-}
-
-// The output goes to files, for the pipes of that sandbox. One file each, so that a line of the one never starts in the middle of the other's.
+// The output goes to files: in the Codex Linux sandbox a pipe of Node's loses what a node program writes to it (pipesLose). One file each, so that a line of the one never starts in the middle of the other's.
 function count(repo, plans, command) {
   const files = ["out.md", "err.md"].map((f) => join(ownFolder(plans), f)), fds = files.map((f) => openSync(f, "w", 0o600));
   try {
     const r = spawnSync(command, { cwd: repo, shell: true, windowsHide: true, timeout: LIMIT, stdio: ["ignore", ...fds] });
     if (r.error) throw r.error;
-    return { ...countsThere(files.map((f) => readFileSync(f, "utf8")).join("\n")), at: Date.now() };
+    return { ...testCounts(files.map((f) => readFileSync(f, "utf8")).join("\n"), pipesLose()), at: Date.now() };
   } catch (e) {
     return { why: `시험 명령을 끝까지 돌리지 못함(${e.code || e.message})`, at: Date.now() };
   } finally {
