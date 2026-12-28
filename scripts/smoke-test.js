@@ -798,7 +798,7 @@ try {
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
     'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
-    'progress-fallback.mjs', 'reply-check.mjs'];
+    'progress-fallback.mjs', 'reply-check.mjs', 'with-node.sh'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
   }

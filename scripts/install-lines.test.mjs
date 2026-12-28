@@ -231,13 +231,41 @@ test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄�
 test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 실제로 띄움", () => {
   const file = "skills/setup-node/SKILL.md";
   for (const [heading, install] of [["## 1. Rocky Linux 8", "dnf install -y libatomic"], ["## 2. Ubuntu", "apt install -y libatomic1"], ["## 3. Debian", "apt install -y libatomic1"]]) {
-    assert.ok(section(file, heading).includes(`/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1' || sudo ${install} || echo `), heading);
+    const [, sudo, name] = /^(.* -y) (\S+)$/.exec(install), text = section(file, heading);
+    assert.ok(text.includes(`for p in curl git ${name}; do`) && text.includes("libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1' ;;") && text.includes(`sudo ${sudo} "$p"`), heading);
   }
   assert.match(unitsOf(read(file)).find((unit) => unit.includes("nvm install --lts")).trim().split("\n").at(-1), /^node -v && npm -v \|\| \{ echo "[^"]+"; false; \}$/);
   // 다른 스킬이 nvm 줄을 바로 적으면 같은 줄에서 그 확인으로 잇는다. commands 와 Codex 는 setup-node 를 부른다
   const others = linesWith(/\bnvm install --lts\b/).filter((line) => line.file.startsWith("skills/") && line.file !== file);
   assert.ok(others.length >= 2, `다른 스킬의 nvm 줄 ${others.length}개`);
   assert.deepEqual(others.filter(({ text }) => !/setup-node[^\n]*libatomic/.test(text)).map(where), []);
+});
+
+// 이번에 dnf 로 깐 libatomic 을 "이미 있었습니다" 라고 답한 세션이 있었다. 딸린 꾸러미를 까는 줄은 셋 가운데 무엇인지 스스로 찍는다
+const KINDS = [["skills/setup-node/SKILL.md", "## 1. Rocky Linux 8"], ["skills/setup-node/SKILL.md", "## 2. Ubuntu"], ["skills/setup-node/SKILL.md", "## 3. Debian"], ["skills/setup-java/SKILL.md", "## 3. Debian 12"],
+  ["skills/setup-sandbox/SKILL.md", "### Rocky Linux 8"], ["skills/setup-sandbox/SKILL.md", "### Ubuntu"], ["skills/setup-sandbox/SKILL.md", "### Debian 12"]];
+test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖을 이름마다 찍음", { skip: process.platform !== "linux" && "dnf, apt 의 줄" }, (t) => {
+  for (const [file, heading] of KINDS) {
+    const block = /^for p in ([^;]+); do[^]*?\ndone$/m.exec(section(file, heading)), names = block[1].split(" ");
+    const dir = mkdtempSync(join(tmpdir(), "banker-kinds-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    // 첫 이름은 있던 것, 둘째는 깔리는 것, 셋째는 깔리지 않는 것. has 는 깔린 이름의 파일을 봄
+    const has = `[ -e "${dir}/has-$n" ]`;
+    const fakes = { sudo: `for n; do :; done; case $n in ${names[1]}) : > "${dir}/has-$n" ;; *) exit 1 ;; esac`, rpm: `n=$2; ${has}`, dpkg: `n=$2; ${has} && echo "Status: install ok installed"`, grep: 'exec /usr/bin/grep "$@"' };
+    for (const [name, sh] of Object.entries(fakes)) writeFileSync(join(dir, name), `#!/bin/sh\n${sh}\n`, { mode: 0o755 });
+    writeFileSync(join(dir, `has-${names[0]}`), "");
+    // command -v 와 ldconfig 로 보는 줄(setup-node)도 같은 파일을 보게 함
+    const text = block[0].replace("/sbin/ldconfig -p | grep -q 'libatomic\\.so\\.1'", `[ -e "${dir}/has-$p" ]`).replace('command -v "$p" >/dev/null', `[ -e "${dir}/has-$p" ]`);
+    for (const sh of SHELLS) {
+      // 진짜 sudo 에 닿지 않게: PATH 는 가짜 폴더뿐이고, 설정 파일을 읽지 않음(bash 는 표준 입력이 소켓이면 .bashrc 를 읽음)
+      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", text], { encoding: "utf8", env: { HOME: dir, PATH: dir } });
+      assert.equal(r.stdout, names.map((n, i) => `답에 그대로 옮길 줄: ${n}: ${["이미 있었음", "이번에 깖", "못 깖"][i]}\n`).join(""), `${file} ${heading} ${sh}\n${r.stderr}`);
+      rmSync(join(dir, `has-${names[1]}`), { force: true });
+    }
+  }
+  assert.match(section("skills/setup-node/SKILL.md", "## 1. Rocky Linux 8"), /찍힌 세 줄을 보고에 글자 그대로 넣는다/);
+  for (const name of ["pipx", "uv"]) assert.match(read("skills/setup-python/SKILL.md"), new RegExp(`if has ${name}; then L="이미 있었음"; else\\n[^]*?\\nhas ${name} && L="이번에 깖" \\|\\| L="못 깖"\\nfi\\necho "답에 그대로 옮길 줄: ${name}: \\$L"\\n`));
+  assert.match(read("skills/motion-graphic-setup/SKILL.md"), /if command -v npm >\/dev\/null; then L="nodejs 에 딸려 옴"; elif sudo dnf install -y npm; then L="이번에 깖"; else L="못 깖"; fi && echo "답에 그대로 옮길 줄: npm: \$L"/);
 });
 
 // 22 이상의 node 와 npm 이 있는데 nvm 이 없다고 nvm 과 새 LTS 를 깔아 기본 버전과 rc 파일을 바꾼 세션이 있었다(2026-12-28).
@@ -294,9 +322,8 @@ test("setup-node 의 감지가 curl 과 git 을 설치 전에 있던 것과 없�
     const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
     assert.ok(r.stdout.includes(`\n답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${want}\n`), r.stdout + r.stderr);
   }
-  const lines = read(file).split("\n").filter((l) => /install -y (?:curl|git)/.test(l));
-  assert.equal(lines.length, 6);
-  for (const l of lines) assert.match(l, /^command -v (curl|git) >\/dev\/null \|\| sudo (?:dnf|apt) install -y \1$/);
+  // 없는 것만 까는지는 "딸린 꾸러미를 까는 줄" 시험이 돌려 본다
+  assert.equal(read(file).match(/^for p in curl git libatomic1?; do/gm).length, 3);
 });
 
 test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함", (t) => {
@@ -458,7 +485,7 @@ test("setup-node 의 검증이 corepack 을 켜지 않고, 선택 단계는 nvm 
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
   const units = UNITS.filter(({ text }) => /\bdnf module enable [^\n]*\bnodejs:\d+/.test(text));
   assert.ok(units.length >= 1);
-  assert.deepEqual(units.filter(({ text }) => !/dnf install -y nodejs && \{ command -v npm >\/dev\/null \|\| sudo dnf install -y npm; \}/.test(text)).map(where), []);
+  assert.deepEqual(units.filter(({ text }) => !/dnf install -y nodejs && (?:\{ command -v npm >\/dev\/null \|\| sudo dnf install -y npm; \}|if command -v npm >\/dev\/null; then [^\n]*?; elif sudo dnf install -y npm; then )/.test(text)).map(where), []);
   // NodeSource 의 nodejs 는 npm 을 품고 있어, 한 명령에 둘을 적으면 배포판의 옛 npm 과 부딪혀 아무것도 깔리지 않는다
   assert.deepEqual(units.filter(({ text }) => /rpm\.nodesource\.com/.test(text) && installs(text).some(({ line }) => names(line).includes("nodejs") && names(line).includes("npm"))).map(where), []);
 });
@@ -928,7 +955,7 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
 
 // 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 여섯 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
 const CHECKED = FILES.filter((file) => /^skills\/[^/]+\/scripts\/setup-check\.sh$/.test(file)).map((file) => file.split("/")[1]);
-const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs (\S+)'\n          timeout: 10$/;
+const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: '([^'\n]+)'\n          timeout: 10$/;
 /** 도구 호출과 그 결과로 만든 한 턴에서, 답이 answer 일 때 훅이 돌려주는 이유. 막지 않으면 "" */
 function stopped(answer, runs, more = {}) {
   const turn = runs.flatMap(([command, out], i) => [{ type: "assistant", message: { content: [{ type: "tool_use", id: `t${i}`, name: "Bash", input: { command } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}`, content: out }] } }]);
@@ -940,8 +967,8 @@ const checkRun = (skill, text, ext = "sh") => [`bash "/p/skills/${skill}/scripts
 test("보낼 글을 내는 설치 스킬은 모두 같은 Stop 훅을 달고, 인자는 .sh 와 .ps1 에 모두 걸림", () => {
   assert.deepEqual(CHECKED.toSorted(), ["motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
   for (const skill of CHECKED) {
-    const arg = HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1];
-    assert.equal(arg, "setup-check.", skill);
+    // 한 줄이 셸마다 어떻게 도는지는 hooks/with-node.test.mjs 가 본다
+    assert.equal(HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1], HOOK.exec(read("skills/setup-node/SKILL.md").split("\n---\n")[0])[1], skill);
     for (const ext of ["sh", "ps1"]) {
       assert.ok(existsSync(join(ROOT, "skills", skill, "scripts", `setup-check.${ext}`)));
       assert.ok(stopped("다 됩니다", [checkRun(skill, "- 오프라인이면 되지 않을 수 있음", ext)]).includes("\n- 오프라인이면 되지 않을 수 있음\n"), `${skill} ${ext}`);

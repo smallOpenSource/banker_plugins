@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -167,20 +167,24 @@ PY=$(command -v python3.11 || command -v python3.12 || command -v python3.13 || 
 # pipx: Debian/Ubuntu 는 apt 가 1순위. 신선 Debian12·deadsnakes python3.11·Ubuntu24.04 는 인터프리터에
 #   pip 가 미번들이라 `$PY -m pip` 가 "No module named pip" 로 실패하고 --break-system-packages 로도 안 된다.
 [ -f /etc/os-release ] && . /etc/os-release
-if has pipx; then echo "pipx: 이미 있음"; else
+if has pipx; then L="이미 있었음"; else
 case "${ID:-}${ID_LIKE:-}" in
   *debian*|*ubuntu*) sudo apt-get install -y pipx ;;                                  # python3-pip 동반, PEP668 무충돌
   *)                 (cd ~ && "$PY" -m pip install --user pipx) \
                        || (cd ~ && "$PY" -m pip install --user pipx --break-system-packages) ;; # RHEL8 은 1절의 python3.11-pip, macOS 는 인터프리터에 든 pip. 홈에서: -m 은 지금 폴더의 모듈을 먼저 불러온다
 esac
 command -v pipx >/dev/null && pipx ensurepath || (cd ~ && "$PY" -m pipx ensurepath)
+has pipx && L="이번에 깖" || L="못 깖"
 fi
+echo "답에 그대로 옮길 줄: pipx: $L"
 # macOS 대안(Apple 칩만. Intel 은 rust, llvm 까지 소스로 빌드): brew install pipx && pipx ensurepath
 
-if has uv; then echo "uv: 이미 있음"; else
+if has uv; then L="이미 있었음"; else
 T=$(mktemp -d); echo "임시 폴더: $T"               # uv: macOS/Linux 공통, 항상 최신 fetch(버전 고정 불필요). 받았을 때만 실행(셸에 바로 넘기면 받기 실패도 종료 0)
 curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
+has uv && L="이번에 깖" || L="못 깖"
 fi
+echo "답에 그대로 옮길 줄: uv: $L"
 
 RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
 case "${SHELL:-}:$(uname -s)" in

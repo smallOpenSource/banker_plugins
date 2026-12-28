@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -124,7 +124,7 @@ else
   curl -fsSL --connect-timeout 10 --max-time 120 -o "$T/nodesource.sh" https://rpm.nodesource.com/setup_22.x \
     && sudo -E bash "$T/nodesource.sh" && ok=1
 fi
-if [ "$ok" = 1 ]; then sudo dnf install -y nodejs && { command -v npm >/dev/null || sudo dnf install -y npm; }; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
+if [ "$ok" = 1 ]; then sudo dnf install -y nodejs && if command -v npm >/dev/null; then L="nodejs 에 딸려 옴"; elif sudo dnf install -y npm; then L="이번에 깖"; else L="못 깖"; fi && echo "답에 그대로 옮길 줄: npm: $L"; else echo "Node 22 저장소(AppStream 22 스트림, NodeSource)를 갖추지 못해 nodejs 를 설치하지 않음. setup-node 로 위임"; fi
 node -v; npm -v
 ```
 찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
@@ -268,7 +268,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 ```
 - 명령마다 셸을 새로 띄워 node, ffmpeg, ffprobe, hyperframes, `doctor`, `skills check`, git, 한글 글꼴(Linux)을 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
-- 그 아래에 덧붙인다: 이번에 바꾼 것과 고른 설치 경로, 실패한 설치, 확인하지 않은 것(예: 실제 렌더). 물음에 답할 때는 물은 것만 덧붙인다.
+- 그 아래에 덧붙인다: 이번에 바꾼 것(winget 이 고친 사용자 PATH 도 바꾼 것)과 고른 설치 경로, 실패한 설치, 확인하지 않은 것(예: 실제 렌더). 물음에 답할 때는 물은 것만 덧붙인다.
 - 실패한 설치에는 이번에 실제로 돌린 설치 명령 가운데 0 이 아닌 코드로 끝난 것만 적고, 그 종료 코드와 오류를 붙인다. 설치 전 확인의 오류(예: `npm ls -g hyperframes` 의 `ENOENT`)는 설치 실패가 아니다. 그런 설치 명령이 없으면 "실패한 설치 없음" 이라고 적는다.
 - 글에 없는 것을 된다고 적지 않는다. 전역 명령이 없다고 나오면 hyperframes 를 "설치했다" 고 적지 않는다. 사용 데이터는 글의 그 줄로만 알리고, 보내지 않았다고 덧붙이지 않는다.
 - PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다.

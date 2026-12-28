@@ -3,7 +3,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
@@ -23,6 +23,14 @@ const GOOD = {
 };
 const NAMES = ["node", "npm", "npx", "git", "ffmpeg", "ffprobe", "hyperframes", "fc-list"];
 const without = (...gone) => NAMES.filter((n) => !gone.includes(n));
+
+// winget 이 사용자 PATH 를 고쳤는데 "사용자의 PATH 는 건드리지 않았다" 고 답한 세션이 있었다. 진짜 레지스트리는 읽지 않는다(시험 틀이 바꿔 끼움)
+test("PowerShell: 찾은 도구의 폴더가 사용자 PATH 에 있으면 그 자리와 도구를 적고, 시스템 PATH 에만 있으면 적지 않음", { skip: !RUNNERS.includes("powershell") && "PowerShell 이 없음" }, () => {
+  const ff = kit.bin(["ffmpeg", "ffprobe"], GOOD), rest = kit.bin(without("ffmpeg", "ffprobe"), GOOD);
+  const lines = (fresh, machine) => kit.check("powershell", { fresh, env: { T_MACHINE: machine } }).note.filter((l) => l.startsWith("사용자 PATH"));
+  assert.deepEqual(lines([ff], rest), [`사용자 PATH 에 적혀 있는 자리: ${ff} (ffmpeg, ffprobe). winget 같은 설치 도구가 적는 자리라, 이번에 깔았으면 사용자 PATH 도 이번에 바뀐 것임`]);
+  assert.deepEqual(lines([], [ff, rest].join(delimiter)), []);
+});
 
 for (const shell of RUNNERS) {
   test(`${shell}: 다 되면 판과 돌린 명령과 종료 0 을 적고 안 되는 것이 없음`, () => {

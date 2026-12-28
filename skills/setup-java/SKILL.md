@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -103,7 +103,10 @@ for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bi
 ## 3. Debian 12 (bookworm): Adoptium Temurin 전용
 ⚠️ **default·backports 저장소 모두 JDK 21을 제공하지 않는다.** Adoptium 레포 추가가 유일한 경로(재확인: 배포판이 이후 21을 backport하면 이 단계는 생략 가능).
 ```bash
-sudo apt-get install -y wget gnupg
+for p in wget gnupg; do
+  if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then A="이미 있었음"; elif sudo apt-get install -y "$p"; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 wget -qO - --timeout=10 --tries=2 https://packages.adoptium.net/artifactory/api/gpg/key/public | \
   sudo gpg --dearmor -o /usr/share/keyrings/adoptium.gpg
 echo "deb [signed-by=/usr/share/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb bookworm main" | \

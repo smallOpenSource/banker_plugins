@@ -114,8 +114,7 @@ function patch(text) {
   const own = WIN ? text : text.replace(/\$env:Path\b/g, "$env:PATH").replaceAll("['Path']", "['PATH']");
   return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replaceAll("/Applications/LibreOffice.app", "/nonexistent")
     .replace("local limit=$1", `local limit=${LIMIT}`).replace("$Limit * 1000", `${LIMIT} * 1000`)
-    .replace("[Environment]::GetEnvironmentVariable($Name, 'Machine')", "$null")
-    .replace("[Environment]::GetEnvironmentVariable($Name, 'User')", "if ($Name -eq 'Path') { $env:T_FRESH } else { [Environment]::GetEnvironmentVariable(\"T_$Name\") }");
+    .replace("return [Environment]::GetEnvironmentVariable($Name, $Scope)", "if ($Scope -eq 'Machine') { return $env:T_MACHINE }; if ($Name -eq 'Path') { return $env:T_FRESH }; return [Environment]::GetEnvironmentVariable(\"T_$Name\")");
 }
 
 const HEADS = { ok: "새 터미널에서 되는 것", if: "이 세션의 PATH 에는 있으나", no: "안 되는 것", note: "알아 둘 것" };

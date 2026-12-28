@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -71,14 +71,19 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 ## 1. Linux - bubblewrap + socat + userns sysctl
 ### Rocky Linux 8 / RHEL8
 ```bash
-sudo dnf -y install epel-release      # socat 등은 EPEL 필요(bubblewrap 은 보통 AppStream 에 존재)
-sudo dnf -y install bubblewrap socat
+for p in epel-release bubblewrap socat; do   # socat 등은 EPEL 필요(bubblewrap 은 보통 AppStream 에 존재)
+  if rpm -q "$p" >/dev/null 2>&1; then A="이미 있었음"; elif sudo dnf -y install "$p"; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 echo 'user.max_user_namespaces=15000' | sudo tee /etc/sysctl.d/99-userns.conf
 sudo sysctl -p /etc/sysctl.d/99-userns.conf
 ```
 ### Ubuntu 22.04/24.04
 ```bash
-sudo apt-get install -y bubblewrap socat
+for p in bubblewrap socat; do
+  if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then A="이미 있었음"; elif sudo apt-get install -y "$p"; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf
 sudo sysctl -p /etc/sysctl.d/99-userns.conf
 ```
@@ -104,7 +109,10 @@ sudo systemctl reload apparmor
 
 ### Debian 12
 ```bash
-sudo apt-get install -y bubblewrap socat
+for p in bubblewrap socat; do
+  if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then A="이미 있었음"; elif sudo apt-get install -y "$p"; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf
 sudo sysctl -p /etc/sysctl.d/99-userns.conf
 ```

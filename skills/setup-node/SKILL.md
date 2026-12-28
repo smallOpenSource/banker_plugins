@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -77,28 +77,34 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-command -v curl >/dev/null || sudo dnf install -y curl
-command -v git >/dev/null || sudo dnf install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
+for p in curl git libatomic; do   # libatomic: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo dnf install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
-- nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
+- 찍힌 세 줄을 보고에 글자 그대로 넣는다. `못 깖` 이면(sudo 가 없거나 거절된 때도) 오류와 `sudo dnf install -y <이름>` 을 함께 보고한다. 2, 3절도 같다.
 
 이후 아래 "nvm 공통 설치"를 그대로 실행.
 > ⚠️ Rocky8/RHEL8 glibc는 정확히 2.28. Node 최신 메이저의 prebuilt 바이너리 glibc 최저요구치가 이보다 올라가면(예: 2.31+) 설치 실패 가능 → `ldd --version`으로 사전 확인, 실패 시 nvm이 소스빌드로 폴백하거나 에러를 낸다(정직 보고).
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
-command -v curl >/dev/null || sudo apt install -y curl
-command -v git >/dev/null || sudo apt install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
-command -v curl >/dev/null || sudo apt install -y curl
-command -v git >/dev/null || sudo apt install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로.
 
