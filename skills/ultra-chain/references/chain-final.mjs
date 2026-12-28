@@ -16,6 +16,7 @@ import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLi
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { CANCEL_FIRST, ralphOn } from "./ralph-signoff.mjs";
+import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
@@ -199,6 +200,12 @@ function taskLine(dir) {
   }
 }
 
+// The cost limit of the build, as run-cost.mjs kept it since this run began. Codex's ralph has none.
+function costOf(run, events) {
+  const built = events.some((e) => e.stage === "build" && e.status !== "skipped");
+  return run.runtime !== "codex" && run.repo && built ? [`- ${costLine(run.repo, process.env, Date.parse(run.createdAt))}`] : [];
+}
+
 export async function finalText(dir) {
   const run = readRun(dir);
   const { events, bad } = readEvents(dir);
@@ -208,7 +215,7 @@ export async function finalText(dir) {
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
-    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, "",
+    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
     "## 단계", "", ...stageTable(sum, events), "",
     "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
     `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",

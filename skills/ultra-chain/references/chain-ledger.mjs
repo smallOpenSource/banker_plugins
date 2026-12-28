@@ -395,7 +395,7 @@ function preflightNow(c) {
   if (dirty.length && c.meta.auto) return `${some}가 있고 --auto 라 묻지 않고 멈춤. ${ledgerCommand(c.dir, c.id, "stopped")} --reason "커밋하지 않은 변경 ${dirty.length}개"\` 를 돌리고, ${finalCommand(c.dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
   const ask = dirty.length ? `${some}를 두고 진행할지 사용자에게 물음. 진행하면 ` : "";
   if (c.lacks("task.md")) return `${ask}파일 도구로 \`${slashed(resolve(c.dir))}/task.md\` 를 씀. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명`;
-  const limit = c.codex ? "" : `(ralph 비용 한도는 ${c.meta.auto ? "묻지 않고 없음으로 checklist 에 적음" : "0단계 8대로 한 번 물음"})`;
+  const limit = c.codex ? "" : `(ralph 비용 한도는 ${c.meta.auto ? "0단계 8의 명령에 --auto 를 붙여 묻지 않고 정함" : "0단계 8의 명령으로 한 번 정함"})`;
   return `0단계의 남은 점검을 마치고${limit}, 결과를 .event.json 의 summary 에 적어 ${doneCommand(c)}`;
 }
 
@@ -421,7 +421,7 @@ const NOW = {
   build: (c) => {
     if (c.lacks("05-baseline.md")) return "코드를 바꾸기 전에 5단계 1대로 gate-evidence.mjs 의 기준선(--iter 0)을 돌리고 05-baseline.md 를 씀";
     const own = lackOf(c, GATES.build.approvals[0]);
-    if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", 0단계의 비용 한도"}).`);
+    if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`);
     const seats = lackOf(c, GATES.build.approvals[1]);
     return seats ? `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again}` : doneCommand(c);
   },

@@ -196,6 +196,19 @@ test("OMC's ralph still on: no report yet, the cancel first; a run that stopped 
   }
 });
 
+test("the cost limit of the build is the script's line: settled since the run began, also in another session", async () => {
+  const repo = join(tmp, "cost"), file = join(repo, ".omc", "plans", "run-cost.json");
+  mkdirSync(resolve(file, ".."), { recursive: true });
+  const line = async (events, run) => /^- 비용 한도: .*$/m.exec((await finalOf(runWith(events, { run: { repo, runtime: "claude", ...run } }))).sent)?.[0];
+  const settled = (at) => writeFileSync(file, JSON.stringify({ session: "an-earlier-session", how: "free", said: "한도 없이", at }));
+  settled("2026-12-28T00:10:00.000Z");
+  assert.equal(await line(FULL), '- 비용 한도: 사용자의 답("한도 없이")대로 한도 없이 진행함');
+  settled("2026-12-27T00:00:00.000Z");
+  assert.equal(await line(FULL), "- 비용 한도: 사용자의 답 없이 한도 없이 진행함", "an answer from before this run is not its own");
+  assert.equal(await line(FULL, { runtime: "codex" }), undefined);
+  assert.equal(await line([{ stage: "preflight", status: "done" }, { stage: "research", status: "stopped", reason: "까닭" }]), undefined, "nothing was built");
+});
+
 test("declarationOf and clip", () => {
   assert.equal(declarationOf(`앞\r\n${BLOCK("APPROVE", 1).replaceAll("\n", "\r\n")}\r\n뒤`), BLOCK("APPROVE", 1));
   for (const none of [null, "", "반복: 1/5", "프로브(관측): 없음\n판정: APPROVE"]) assert.equal(declarationOf(none), null);
