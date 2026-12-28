@@ -69,6 +69,27 @@
     };
   }
 
+  // 글 노드의 글자마다 자리. at 은 노드 안의 차례이고 빈칸은 뺀다
+  function letters(node) {
+    const range = document.createRange(), out = [];
+    let at = 0;
+    for (const c of node.data.slice(0, 4000)) {
+      range.setStart(node, at);
+      range.setEnd(node, at + c.length);
+      if (c.trim()) out.push({ c, at, box: boxOf(range.getBoundingClientRect()) });
+      at += c.length;
+    }
+    return out;
+  }
+  // 글자 위에 놓인 것: 이 글이 맨 위면 own. 고정된 것이 걸친 자리는 스크롤하면 달라지므로 passing
+  function overLetter(el, box) {
+    const hit = topAt(box), own = !hit || el.contains(hit) || hit.contains(el);
+    return { own, passing: !own && Boolean(pinned(el) || pinned(hit)) };
+  }
+  // 말줄임표로 줄인 글은 글자의 자리에 다른 글자가 그려진다
+  const shortened = (el) => up(el).some((e) => css(e).textOverflow === "ellipsis" || (css(e).webkitLineClamp || "none") !== "none");
+  const inside = ([l, t, r, b], box) => (l + r) / 2 >= box[0] && (l + r) / 2 <= box[2] && (t + b) / 2 >= box[1] && (t + b) / 2 <= box[3];
+
   // 지금 창에 보이는 글줄마다 자리와 색
   function lines() {
     const out = [];
@@ -76,12 +97,14 @@
       const alpha = opacityOf(el);
       if (!shown(el) || alpha < 0.15) continue;
       const range = document.createRange(), clip = meet(clipOf(el), VIEW());
+      let all = null;
       range.selectNodeContents(node);
       [...range.getClientRects()].forEach((r, i) => {
         const full = boxOf(r), box = meet(full, clip);
         if (r.width < 5 || r.height < 6 || area(box) < 0.7 * area(full)) return;
         const [red, green, blue, a] = rgba(css(el).webkitTextFillColor || css(el).color);
-        out.push({ kind: "text", key: pathOf(el) + "|" + [...el.childNodes].indexOf(node) + "|" + i, text: squash(node.data).slice(0, 40), color: [red, green, blue, a * alpha], ...facts(el, box) });
+        all ??= letters(node);
+        out.push({ kind: "text", cells: all.filter((x) => inside(x.box, box)).map((x) => ({ ...x, ...overLetter(el, x.box) })), shortened: shortened(el), key: pathOf(el) + "|" + [...el.childNodes].indexOf(node) + "|" + i, text: squash(node.data).slice(0, 40), color: [red, green, blue, a * alpha], ...facts(el, box) });
       });
     }
     return out;
@@ -161,13 +184,13 @@
     }
     return out.map((l) => ({ el: l.el, text: squash(l.text) })).filter((l) => l.text);
   }
-  // 페이지에 적힌 글줄(숨은 슬라이드도). marked 는 그 줄에 [확인 필요] 로 밝힌 것
+  // 페이지에 적힌 글줄(숨은 슬라이드도). marked 는 그 줄에 [확인 필요] 로 밝힌 것, label 은 메뉴와 단추의 이름이나 꾸밈
   function blocks() {
     const mark = /\[[^\]]*확인\s*필요[^\]]*\]/, list = written();
     // 이름표("평일")는 바로 뒤의 값이 [확인 필요] 면 밝힌 것. 다른 것을 밝힌 줄("[확인 필요] 휴무일")은 dt 와 th 의 값일 때만
     const label = ({ el, text }, next) => !/\d/.test(text) && next && el.nextElementSibling?.contains(next.el) && mark.test(next.text) && (/^(DT|TH)$/.test(el.tagName) || !next.text.replace(mark, "").trim());
     const head = [...document.head.querySelectorAll('title, meta[name="description"]')].map((el) => ({ el, text: squash(el.content || el.textContent) })).filter((l) => l.text);
-    return [...head.map((l) => [l]), ...list.map((l, i) => [l, list[i + 1]])].map(([l, next]) => ({ text: l.text, name: nameOf(l.el), marked: mark.test(l.text) || Boolean(label(l, next)) }));
+    return [...head.map((l) => [l]), ...list.map((l, i) => [l, list[i + 1]])].map(([l, next]) => ({ text: l.text, name: nameOf(l.el), marked: mark.test(l.text) || Boolean(label(l, next)), label: Boolean(l.el.closest("nav, button, [role=button], [role=tab], [aria-hidden=true]")) }));
   }
   function layout() {
     const d = document.documentElement, clipped = /hidden|clip/.test(css(d).overflowX + css(document.body).overflowX), w = d.clientWidth;
@@ -197,7 +220,15 @@
       const t = by.reduce((s, v, k) => s + v * to[k], 0) / size;
       return t > 0.45 && Math.hypot(...by.map((v, k) => v - t * to[k])) < 45;
     };
-    return items.map(({ box, color }) => {
+    // 글자 하나: 글의 색과 그 자리 바탕의 명암비(가운데 값)와, 글이 그 자리에 정말 그려졌는지(두 그림이 다른지)
+    const cell = (color, [l, t, r, b]) => {
+      const x = Math.max(0, Math.floor(l)), y = Math.max(0, Math.floor(t)), w = Math.max(1, Math.ceil(r) - x), h = Math.max(1, Math.ceil(b) - y);
+      const d = B.getImageData(x, y, w, h).data, now = A.getImageData(x, y, w, h).data, step = 4 * Math.max(1, Math.floor((w * h) / 400)), all = [];
+      const inkedHere = d.some((v, i) => Math.abs(v - now[i]) > 24);
+      for (let i = 0; i < d.length; i += step) all.push(ratio(lum(...[0, 1, 2].map((k) => color[k] * color[3] + d[i + k] * (1 - color[3]))), lum(d[i], d[i + 1], d[i + 2])));
+      return { ratio: at(all.sort((p, q) => p - q), 0.5), inked: inkedHere };
+    };
+    return items.map(({ box, color, cells = [] }) => {
       const x = Math.floor(box[0]), y = Math.floor(box[1]), w = Math.max(1, Math.ceil(box[2]) - x), h = Math.max(1, Math.ceil(box[3]) - y);
       const a = A.getImageData(x, y, w, h).data, b = B.getImageData(x, y, w, h).data, paint = [], back = [], sum = [0, 0, 0];
       let own = 0;
@@ -211,7 +242,7 @@
         [0, 1, 2].forEach((k) => { sum[k] += b[i + k]; });
       }
       paint.sort((p, q) => p - q); back.sort((p, q) => p - q);
-      return { painted: at(paint, 0.985), drawn: color ? own / paint.length > 0.004 : at(paint, 0.985) >= 1.25, low: at(back, 0.1), mid: at(back, 0.5), high: at(back, 0.9), back: sum.map((v) => Math.round(v / Math.max(1, back.length))) };
+      return { cells: cells.map((x) => ({ ...x, ...cell(color, x.box) })), painted: at(paint, 0.985), drawn: color ? own / paint.length > 0.004 : at(paint, 0.985) >= 1.25, low: at(back, 0.1), mid: at(back, 0.5), high: at(back, 0.9), back: sum.map((v) => Math.round(v / Math.max(1, back.length))) };
     });
   }
 
