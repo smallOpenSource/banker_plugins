@@ -402,6 +402,17 @@ function checkGate(dir, event, meta) {
   throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${back}`);
 }
 
+// A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
+// stopped without it, found no word of the five rounds in the finished text, and wrote an answer of its own.
+function checkStopped(dir, event, meta) {
+  if (!meta?.reports || event.status !== "stopped" || !REPORT_FILE[event.stage]) return;
+  const { events } = readEvents(dir);
+  const mine = [...events.slice(freshFrom(event.stage, events)), event].filter((e) => e.stage === event.stage);
+  const judged = mine.some((e) => e.verdict?.by === "ralph-qa") || (event.stage === "plan" && existsSync(join(dir, ".plan-rounds.json")));
+  if (!judged || hasReport(mine)) return;
+  throw new UsageError(`${event.stage} 단계를 멈추기 전에 ralph-qa 의 보고 원문을 넣습니다. ralph-qa 의 report 를 낸 뒤 같은 명령에 --report "<v>/report.md" 를 더해 다시 기록하십시오(\`<v>\` 를 이미 지웠거나 report 를 낼 수 없으면 --no-report "<까닭>")`);
+}
+
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
 // A halted run goes on only when the user says so, and a stage not begun yet needs its `started` first.
 export function nextStep(dir) {
@@ -427,6 +438,7 @@ export function handoffLine(dir, meta, id) {
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
   return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 now 를 이어서 한다.`,
     ...(meta.auto === true ? ["이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다."] : []),
+    ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
     ...(id === "build" && meta.runtime !== "codex" ? [`검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
@@ -441,6 +453,7 @@ function reportDue(dir, meta, id) {
   const { events } = readEvents(dir);
   return id !== "plan" || approved(events.slice(freshFrom(id, events)).filter((e) => e.stage === id), GATES.plan.approvals[0]);
 }
+const roundCommand = (dir) => `\`node "${slashed(fileURLToPath(new URL("./chain-plan.mjs", import.meta.url)))}" "${slashed(resolve(dir))}" --out "<d>/short.md"\``;
 const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id === "qa" ? ` --round ${round ?? "<k>"}` : ""} --report "<v>/report.md"\``;
 
 // ── the one thing to do now ──────────────────────────────────────────────────
@@ -499,7 +512,8 @@ const NOW = {
     if (agreed) return withArgs(c, `3단계 1의 명령으로 검토 기준을 복사하고 \`Skill("oh-my-claudecode:ralplan")\` 을 부름.${agreed.again}`, "--deliberate 와 3단계 1의 목록.");
     if (c.lacks("03-plan.md")) return "합의된 계획을 03-plan.md 로 복사(3단계 3)";
     const judged = lackOf(c, GATES.plan.approvals[1]);
-    if (judged) return withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`);
+    const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦` : "";
+    if (judged) return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`)}${typed}`;
     if (!c.missing.length) return doneCommand(c);
     return c.meta.reports ? reportNow(c) : "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)";
   },
@@ -687,8 +701,21 @@ export function expectedChecklist(dir, events) {
   });
 }
 
+// A criterion the chain reworded while the plan was under review (chain-plan.mjs), one entry each however often it was
+// turned: with --auto nobody else saw it.
+export const appendPlanChange = (dir, round, criteria) => appendLine(dir, { t: new Date().toISOString(), stage: "plan", status: "note", round, criteria });
+function planChecklist(events) {
+  const all = events.flatMap((e) => (e.criteria ?? []).map((c) => ({ ...c, round: e.round })));
+  return [...new Set(all.map((c) => c.id))].map((id) => {
+    const turns = [...new Map(all.filter((c) => c.id === id).map((c) => [c.round, c])).values()];
+    const to = turns.at(-1).to;
+    return { item: `계획 검토 중에 ${turns.length}번 고친 수용 기준 ${id}`, ref: "02-spec.md",
+      why: `처음: ${oneLine(turns[0].from, 130)}. 지금: ${to === null ? "지움" : oneLine(to, 130)}. 까닭: ${turns.slice(-3).map((c) => `${c.round}회차 ${oneLine(c.why, 50)}`).join(", ")}` };
+  });
+}
+
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...planChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -807,6 +834,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   const event = { t: now.toISOString(), ...taken.event };
   checkQuorum(event, meta);
   checkGate(dir, event, meta);
+  checkStopped(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
   if (taken.body !== null) {

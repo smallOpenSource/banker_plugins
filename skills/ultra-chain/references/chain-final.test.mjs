@@ -83,8 +83,9 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   assert.doesNotMatch(before, /다음 차례/);
   assert.match(before, /final\.md 에 있음/);
   assert.equal(readFileSync(join(dir, "final.md"), "utf8"), `${sent}\n`);
-  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n$/);
-  assert.ok(tail.includes(`답의 첫 줄은 "${sent.split("\n")[0]}"`));
+  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n마지막 답의 첫 줄은 [^\n]*\n$/);
+  assert.equal(tail.split("\n").at(-2), `마지막 답의 첫 줄은 "${sent.split("\n")[0]}", 끝 줄은 "${sent.split("\n").at(-1)}" 이고 그 사이까지 모두 ${sent.split("\n").length}줄임. 새로 쓴 요약은 마지막 답이 아님`);
+  assert.ok(existsSync(join(dir, "index.html")) && tail.includes("index.html 과 final.md 는 이 명령이 이미 만들었음"), "the page is there, and the output says so");
   assert.match(readFileSync(join(dir, "index.html"), "utf8"), /<h1>ultra-chain 과정<\/h1>/, "the page is made again");
 });
 
@@ -133,6 +134,17 @@ test("a stopped chain: STOPPED headline, its open blockers and the way to go on"
   assert.match(sent, /장부의 마지막 판정은 ITERATE 로, 이 글의 판정 줄과 다름/);
   assert.match(sent, /이어 하기\(`\/banker:ultra-chain --run="[^"]+261228-0551-6db2" --from=plan`\), 여기서 끝냄\.$/);
   assert.doesNotMatch(before, /다음 차례/);
+});
+
+test("a plan review that stopped: ralph-qa's own block, the whole reason, and where to put what is missing", async () => {
+  const reason = `ralph-qa 계획 검토가 5회 안에 합의하지 못함. ${"가".repeat(300)} 끝`;
+  const text = BLOCK("INCONCLUSIVE", 5);
+  const declared = { file: "03-ralph-qa.md", round: 5, result: "INCONCLUSIVE", text };
+  const { sent, tail } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "stopped", round: 5, reason, declared, verdict: { by: "ralph-qa", result: "INCONCLUSIVE", blockers: ["옛 문장이 남음"] } }],
+    { run: { reports: true }, files: { "03-ralph-qa.md": text } }));
+  assert.ok(section(sent, "검증 선언").includes(text));
+  assert.ok(section(sent, "미검증과 남은 일").includes(`- 합의 계획: 멈춤. 까닭: ${reason}`), "the headline cuts it at 200");
+  assert.match(tail, / 멈춘 실행도 같음\. [^\n]*chain-ledger\.mjs" event "[^"]+" --stage plan --status note --file/);
 });
 
 test("an unfinished chain is told what comes next and still gets its text", async () => {

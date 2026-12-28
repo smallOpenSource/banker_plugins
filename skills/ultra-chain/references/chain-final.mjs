@@ -22,6 +22,7 @@ import { costLine } from "./run-cost.mjs";
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
 const FILES_MAX = 40;
+const LEDGER = `node "${slashed(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)))}"`;
 
 // One line of at most `max` characters; a cut one says so.
 export function clip(v, max) {
@@ -76,10 +77,14 @@ function untestedOs(events) {
   return Object.keys(OS_NAME).filter((os) => !ran.has(os)).map((os) => OS_NAME[os]);
 }
 
+// Why the stage stopped, whole: the headline cuts it, and the stage table shows its verdicts instead.
+const stoppedWhy = (s, events) => (["stopped", "failed"].includes(s.status) ? events.filter((e) => e.stage === s.id && e.status === s.status).at(-1)?.reason : null);
+
 function leftOver(sum, events, bad) {
   const os = untestedOs(events);
+  const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}` : "");
   return [
-    ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}`),
+    ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}${why(s)}`),
     ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result))
       .flatMap((s) => (s.lastVerdict?.blockers ?? []).map((b) => `${s.label}의 풀리지 않은 blocker(${s.lastVerdict.by}): ${clip(b, 500)}`)),
     ...testsOf(events).filter((t) => t.status !== "pass").map((t) => `시험 ${t.where}: ${word(t.status)}${t.note ? `. ${clip(t.note, 300)}` : ""}`),
@@ -269,6 +274,16 @@ function keep(file, text) {
   }
 }
 
+// The last lines of the output. One run had the text, wrote a shorter answer of its own and said the page was not made.
+function sendIt(dir, text) {
+  const lines = text.split("\n");
+  const stage = summarize(readEvents(dir).events).current ?? "share";
+  const made = text.includes("- 과정 보고서: 만들지 못함") ? "" : " index.html 과 final.md 는 이 명령이 이미 만들었음.";
+  return "[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음."
+    + ` 멈춘 실행도 같음.${made} 사용자가 정할 것이 글에 빠졌으면 답에 덧붙이지 않고, \`${LEDGER} event "${slashed(dir)}" --stage ${stage} --status note --file <checklist 를 적은 파일>\` 로 넣은 뒤 이 명령을 다시 돌림\n`
+    + `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines.at(-1)}" 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님\n`;
+}
+
 export async function main(argv, out = process.stdout, err = process.stderr) {
   if (argv.length !== 1 || argv[0].startsWith("--")) {
     err.write("usage: node chain-final.mjs <run>\n");
@@ -282,8 +297,7 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
       return 1;
     }
     const text = await finalText(dir);
-    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
-      + `[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 답의 첫 줄은 "${text.split("\n")[0]}" 이고, 새로 쓴 요약은 마지막 답이 아님. 줄이거나 다시 쓰거나 덧붙이지 않음\n`);
+    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);
