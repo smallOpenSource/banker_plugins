@@ -13,7 +13,7 @@ check_nvm() {
   v=$(pick '^[0-9]+\.[0-9][0-9.]*')
   if [ "$CODE" = 0 ] && [ -n "$v" ]; then
     say ok "nvm $v (\`nvm --version\`, 종료 0)"
-    FIX="\`nvm install --lts && nvm alias default 'lts/*'\`"
+    FIX="\`nvm install --lts && nvm alias default 'lts/*'\` (Linux 는 그 전에 setup-node 스킬의 1~3절로 libatomic 을 봄)"
   elif [ -s "$NVM/nvm.sh" ]; then
     FIX="\`echo '. \"$NVM/nvm.sh\"' >> $NS_RC\`"
     say no "nvm: $NVM 에 있으나 새 터미널이 읽지 않음(\`nvm --version\` $(code)). 칠 명령: $FIX"
