@@ -1886,13 +1886,28 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      'airgap-9: the npx tools have an offline way (global install, then the executable), and setup-stitch says it needs the network');
   // motion-graphic-setup: the install check and the verification call the global hyperframes when there is one; npx (it
   // downloads when nothing is installed: about 70 s offline, read as "not installed") only after the network check.
-  const mgNpx = joinedLines(mgSetup).filter((l) => /\bnpx hyperframes\b/.test(l) && !/command -v hyperframes\b/.test(l)
-    && !(/\bif \(\$G\) \{/.test(l) && /^\$G = Get-Command hyperframes -ErrorAction SilentlyContinue$/m.test(mgSetup)));
-  ok(mgNpx.length === 0 && !/`npx hyperframes doctor` 가 통과하면/.test(mgSetup)
+  // Section 4 moved into setup-check.sh and .ps1: there the global command is tried first, npx only when it is missing, from
+  // the cache first and never with a download, and each call has a time limit, so a stuck npx is not read as "not installed".
+  const mgNpx = joinedLines(mgSetup).filter((l) => /\bnpx hyperframes\b/.test(l) && !/command -v hyperframes\b/.test(l));
+  const mgSaid = mgSetup.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/```[\s\S]*?```/g, '').split(/\r?\n/).filter((l) => /`npx hyperframes\b/.test(l));
+  const mgUnsaid = mgSaid.filter((l) => !/전역 설치가 (?:있으면|없으면)|전역이나 프로젝트에 깔린 것이 없으면/.test(l)).map((l) => l.trim().slice(0, 60));
+  ok(mgNpx.length === 0 && mgSaid.length >= 4 && mgUnsaid.length === 0 && !/`npx hyperframes doctor` 가 통과하면/.test(mgSetup)
      && /^hf\(\) \{ if command -v hyperframes >\/dev\/null; then hyperframes "\$@"; else npx hyperframes "\$@"; fi; \}/m.test(mgSetup)
      && /전역 설치가 있으면 `hyperframes doctor` 다\. 없으면 아래 네트워크 확인이 통과한 뒤에만 `npx hyperframes doctor` 를 부른다/.test(mgSetup)
-     && /오프라인이라 hyperframes 진단을 하지 못함/.test(mgSetup),
-     `airgap-9b: motion-graphic-setup calls the global hyperframes when installed and npx only after the network check (unguarded: ${JSON.stringify(mgNpx)})`);
+     && /전역 설치가 없고 네트워크 확인이 실패하면 진단하지 않는다/.test(mgSetup) && /0단계 확인이 오프라인이면 `npx` 를 쓰지 않고/.test(mgSetup),
+     `airgap-9b: motion-graphic-setup calls the global hyperframes when installed and npx only after the network check (unguarded: ${JSON.stringify([...mgNpx, ...mgUnsaid])})`);
+  const mgWrong = [
+    ['setup-check.sh', /^ {2}ask \d+ hyperframes 'hyperframes --version'\n {2}if \[ "\$MODE" = none \]; then\n[^]*?\bnpx -/m, /^\s*(?:ask|ns_run) /, 'new-shell.sh', /-ge "\$end" \]; then\n\s*kill -9 /],
+    ['setup-check.ps1', /^ {2}Test-Tool \d+ 'hyperframes' 'hyperframes --version'\r?\n {2}if \(\$script:Mode -eq 'none'\) \{\r?\n[^]*?\bnpx -/m, /^\s*(?:Test-Tool|Invoke-New) /, 'new-shell.ps1', /WaitForExit\(\$Limit \* 1000\)[^]*?taskkill\.exe/],
+  ].flatMap(([f, globalFirst, limited, runner, stops]) => {
+    const text = (n) => fs.readFileSync(path.join(root, 'skills', 'motion-graphic-setup', 'scripts', n), 'utf8'), code = text(f);
+    // npx as a command, in the order it is tried. "npx hyperframes 로 씀" and "npx 캐시" are words of the report
+    const runs = code.match(/\bnpx(?:\.cmd)? (?:-|hyperframes (?!로))[^'"`\n]*/g) || [];
+    const calls = code.split(/\r?\n/).filter((l) => /\$RUN (?:--version|doctor|skills)|\$(?:try|run) (?:--version|doctor|skills)/.test(l) && /^\s*(?:ask|ns_run|Test-Tool|Invoke-New|&|\$RUN|npx)\b/.test(l));
+    return [[globalFirst.test(code), 'global first'], [runs.length >= 2 && /--offline --no-install\b/.test(runs[0]), 'cache first'], [runs.every((c) => /--no-install\b/.test(c)), 'no download'],
+      [calls.length >= 3 && calls.every((l) => limited.test(l) && /\s\d+\s/.test(l)) && stops.test(text(runner)), 'time limit']].filter(([good]) => !good).map(([, what]) => `${f}: ${what}`);
+  });
+  ok(mgWrong.length === 0, `airgap-9b2: the motion-graphic-setup check scripts try the global hyperframes first, then npx from its cache without a download, each with a time limit (wrong: ${JSON.stringify(mgWrong)})`);
   // zsh does not split an unquoted variable into words: `X="a b"` then `$X ...` runs a command named "a b" there.
   const splitVars = [...DL_DOCS, path.join('skills', 'update-banker', 'SKILL.md')].flatMap((f) => codeBlocks(fs.readFileSync(path.join(root, f), 'utf8'))
     .flatMap((b) => {
@@ -2130,7 +2145,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a run left the lint out, another told 1 orphan and 5 stale as one orphan, and both called the wiki git-ignored
     ...['skills', 'codex/renamed-skills'].map((d) => [`${d}/append_wiki/SKILL.md`, /wiki_ingest --input-file <JSON 파일> --report=wiki\.mjs\s[^]*^### 5\) 검증$[^]*wiki_lint --report=mcp --page=[^]*wiki_lint --profile=omx --json --report=omx --page=[^]*^### 6\) 보고[^]*숫자를 빼거나 다시 세지 않는다/m, /git-ignored/]),
     // the fixed line lost its half about npx offline: the check blocks print it whole, in both shells
-    ['skills/motion-graphic-setup/SKILL.md', /^## 4\. 검증[^]*```bash\n[^]*echo "답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*```powershell\n[^]*'답에 그대로 옮길 줄: [^\n]*오프라인이면 되지 않을 수 있음\.[^]*^## 함정/m, /152\.0\.7977\.30/],
+    ['skills/motion-graphic-setup/SKILL.md', /^## 4\. 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*^## 함정/m, /152\.0\.7977\.30/],
     ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],
     ['skills/vertical-pptx-setup/SKILL.md', /`답에 그대로 옮길 줄:` 뒤의 글을 보고에 그대로 옮긴다/],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],

@@ -25,7 +25,8 @@ const without = (...gone) => NAMES.filter((n) => !gone.includes(n));
 
 for (const shell of RUNNERS) {
   test(`${shell}: 다 되면 판과 돌린 명령과 종료 0 을 적고 안 되는 것이 없음`, () => {
-    const out = kit.check(shell, { fresh: [kit.bin(NAMES, GOOD)] });
+    const dir = kit.bin(NAMES, GOOD), out = kit.check(shell, { fresh: [dir] });
+    assert.deepEqual(kit.ran(dir).filter((c) => c.startsWith("npx")), [], "전역이 있는데 npx 를 부름");
     for (const re of [/^node v24\.13\.1 \(`node -v`, 종료 0\)$/, /^ffmpeg version 7\.0\.2-static \(/, /^ffprobe version/, /^hyperframes 0\.8\.216 \(`hyperframes --version`/, /진단 \(`hyperframes doctor`/, /스킬셋 \(`hyperframes skills check`/, /^git version 2\.43\.7/]) has(out.ok, re);
     assert.deepEqual([out.if, out.no], [[], []]);
     has(out.note, /chrome-headless-shell.*띄워 보지는 않음/);
@@ -41,10 +42,18 @@ for (const shell of RUNNERS) {
   });
 
   test(`${shell}: npx 로도 안 되면 진단까지 확인하지 못했다고 적음`, () => {
-    const out = kit.check(shell, { fresh: [kit.bin(without("hyperframes"), { ...GOOD, "npx *": { out: "npm error code ENOTCACHED\n", code: 1 } })] });
+    const dir = kit.bin(without("hyperframes"), { ...GOOD, "npx *": { out: "npm error code ENOTCACHED\n", code: 1 } }), out = kit.check(shell, { fresh: [dir] });
+    const tried = kit.ran(dir).filter((c) => c.startsWith("npx"));
+    assert.ok(tried.length === 2 && tried[0].startsWith("npx --offline --no-install ") && tried[1].startsWith("npx --no-install "), tried.join("\n"));
     has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(종료 1\)\. 칠 명령/);
     has(out.no, /doctor\)과 스킬셋: hyperframes 가 없어 확인하지 못함/);
     hasNot(out.ok, /hyperframes/);
+  });
+
+  test(`${shell}: npx 가 멈추면 끊고, 없다고 하지 않고 멈췄다고 적음`, () => {
+    const out = kit.check(shell, { fresh: [kit.bin(without("hyperframes"), { ...GOOD, "npx *": { hang: true } })] });
+    has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(\d+초 안에 끝나지 않아 멈춤\)/);
+    has(out.ok, /^git version/);
   });
 
   test(`${shell}: 하나가 죽거나 멈춰도 나머지를 끝까지 재고 진짜 종료 코드를 적음`, () => {
