@@ -46,6 +46,7 @@ const CASES = {
   "hooks/gptaku-pypatch.mjs": HOOK,
   "hooks/obsidize-hook.mjs": HOOK,
   "hooks/ralph-continue-codex.mjs": HOOK,
+  "hooks/reply-check.mjs": HOOK,
   "hooks/retired-notify.mjs": HOOK,
   "hooks/stop-codex.mjs": HOOK,
   "hooks/update-notify.mjs": HOOK,

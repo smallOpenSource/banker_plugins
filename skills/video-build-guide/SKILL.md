@@ -2,6 +2,12 @@
 name: video-build-guide
 description: "Muse, Google Flow 같은 바깥 AI 영상 서비스에 사용자가 넣을 글과 그림을 만들고, 받은 조각을 편집해 영상 하나로 합침. 서비스를 대신 부르지 않음. 시나리오, 그림 글, 영상 글, 음악 글을 쓰고, 복사하고 올리는 작업 페이지를 띄움. 받은 조각의 흠을 재어 찾고, 자르기, 덮기, 글자, 해설, 음악을 ffmpeg 로 처리함. 서비스 없이 만드는 글, 차트 영상은 `video-gen`, 3차원 장면은 `codebase-video`, 투명한 입체 그래픽은 `editable-motion-graphic`, HTML 모션 그래픽은 `motion-graphic-make`, AI 3D 웹 인트로는 `3d-intro-build` 로 넘김. 'video-build-guide'/'AI 영상 서비스 프롬프트'/'Muse 프롬프트'/'Google Flow 프롬프트'/'숏폼 제작 가이드'/'AI 클립 이어 붙이기' 시 사용."
 argument-hint: "[<주제>] [--dir <영상 폴더>]"
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs vbg.mjs'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -81,7 +87,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 `check` 의 어긋남을 0 으로 만들고, 알림을 하나씩 판단한다. `page` 와 `serve` 를 돌린다.
 
-`page` 가 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 그 턴의 마지막 답으로 보내고, 그 아래에 `serve` 의 주소를 적는다. 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라는 말이 들어 있다. 답을 쓰고 턴을 끝낸다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
+`page` 가 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 그 턴의 마지막 답으로 보낸다. `serve` 를 띄우지 않았어도 보낸다. `serve` 의 주소와 서비스에 넣을 글은 그 아래에 적는다. 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라는 말이 들어 있다. 답을 쓰고 턴을 끝낸다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
 
 ### 4. 받기와 살피기
 
