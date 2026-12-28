@@ -164,6 +164,7 @@ test("the number of tests is read from the outputs of iteration 0 and of the jud
   const rewrite = (change) => writeFileSync(file, records.map((r) => `${JSON.stringify({ ...r, ...change(r) })}\n`).join(""));
   rewrite((r) => ({ pipesLost: r.iter === 0 }));
   assert.equal(line(), `시험: 고치기 전 읽지 못함(${FILES_ONLY}), 지금 7개(요약 2개의 합: 3, 4)${from(4)}. 두 반복의 명령이 다름`);
+  assert.match(line(), /^시험: 고치기 전 읽지 못함\([^\n]*건너뛴 시험이 있었는지도 알 수 없음\./, "its summary says skipped 0 there");
   rewrite(() => ({ pipesLost: undefined }));
   assert.match(line(), /^시험: 고치기 전 1개, 지금 7개/, "a record of an older version is read as before");
   writeFileSync(file, kept);
