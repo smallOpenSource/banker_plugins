@@ -10,13 +10,13 @@
  * [보낼 글 끝]. A run that cannot be finished says why in `stopped` and gets a report that lists what is missing.
  * Exit: 0 a report, 1 something to fill in or fix, 2 a wrong call.
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { approved, readReviews } from "./review-records.mjs";
+import { CANCEL_FIRST, RULES, baseOf, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
+import { approved, blocked, readReviews } from "./review-records.mjs";
+import { costLine } from "./run-cost.mjs";
 
-export const RULES = "rules-for-review.md";
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
@@ -37,7 +37,7 @@ const PLAN_FORM = { rounds: "<Critic 의 판정까지 받은 회차 수>", archi
 const REVIEW_FORM = [{ by: "<구현을 검토시킨 하위 에이전트의 이름>", verdict: "<그 답의 판정 줄 그대로>" }];
 const CLOSEOUT_FORM = "<`omc ralph closeout` 이 끝내 거부했을 때만 그 오류 줄 그대로>";
 const RALPH_FORM = "<ralph 가 낸 RALPH COMPLETE 줄 그대로>";
-const AGREED_FORM = "<합의하지 못한 계획으로 가자고 사용자가 답했을 때만 그 답>";
+const AGREED_FORM = "<합의하지 못한 계획으로 가자고 사용자가 답했을 때만 그 답의 원문. 이 세션의 판단이나 처음 시킨 말은 답이 아님>";
 
 // ---- the file
 
@@ -58,31 +58,7 @@ function pathOf(repo, file) {
   return (ways[0] || file).replace(/\\/g, "/");
 }
 
-// git's answer in the repo, or null. No stdin: the Codex sandbox on Linux gives a child none it can read.
-function git(repo, ...args) {
-  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] });
-  return r.status === 0 ? r.stdout : null;
-}
 const oldText = (repo, base, file) => git(repo, "cat-file", "blob", `${base}:./${relative(repo, resolve(repo, file)).replace(/\\/g, "/")}`);
-
-// The commit the run started from: the last one before the review rules were copied (step 2), unless the file names it.
-export function baseOf(repo, told, since) {
-  const commit = told ? git(repo, "rev-parse", "--verify", "--quiet", `${told}^{commit}`) : since && git(repo, "rev-list", "-1", `--before=${Math.floor(since / 1000)}`, "HEAD");
-  return commit?.trim().slice(0, 12) || null;
-}
-
-/**
- * The newest change to a file of the run, from the commit `base` to the work tree: { file, at (ms) } or null. A file that
- * is gone has the time of its folder. `fresh` adds the files git does not track yet; a gate may write such files too.
- */
-export function lastChange(repo, base, fresh = false) {
-  if (!base) return null;
-  const names = (...args) => (git(repo, ...args) || "").split("\0").filter(Boolean);
-  const files = names("diff", "--name-only", "--relative", "-z", base).filter((f) => !/^\.om[cx]\//.test(f))
-    .concat(fresh ? names("ls-files", "--others", "--exclude-standard", "-z").filter((f) => !/^\.[^/]+\//.test(f)) : []);
-  const timeOf = (path) => (existsSync(path) ? statSync(path).mtimeMs : timeOf(dirname(path)));
-  return files.map((file) => ({ file, at: timeOf(join(repo, file)) })).sort((a, b) => b.at - a.at)[0] || null;
-}
 
 function nowText(file) {
   try { return statSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch { return null; }
@@ -181,27 +157,30 @@ function readTests(data, book) {
     gates: gates.map((g, i) => ({ command: book.need(g.command, `tests.gates[${i}].command`), result: book.need(g.result, `tests.gates[${i}].result`) })) };
 }
 
+// Why the plan is not agreed on, or "". OMC and OMX: the Critic approved and the Architect did not block. Codex's own
+// procedure: both approved the same round. A run sent the plan it had changed for the Architect to the Critic alone,
+// and told the user that both had approved.
+function planProblem({ architect, critic, own, unseen }) {
+  if (critic && !approved(critic)) return `Critic 의 마지막 판정이 승인이 아님("${critic}")`;
+  if (own && architect && !approved(architect)) return `Architect 의 마지막 판정이 승인이 아님("${architect}"). codex-plan.md 의 합의는 Architect 와 Critic 이 모두 APPROVE 인 것`;
+  if (unseen) return "Architect 와 Critic 이 모두 승인한 회차가 없음. codex-plan.md 의 합의는 같은 회차에서 둘 다 APPROVE 인 것";
+  return blocked(architect) ? `Architect 의 마지막 판정이 막음임("${architect}")` : "";
+}
+
 /** The plan's review: from the records when they can be read, and what the file says only when it is in them. */
-function readPlan(data, book, reviews, files) {
+function readPlan(data, book, reviews, files, codex) {
   const told = record(data.plan), agreed = text(told.agreed);
   const line = (role) => {
     const said = text(told[role]);
     if (!reviews) return book.need(told[role], `plan.${role}`);
     if (said && !reviews.lines.some((x) => x.role === role && x.line === said)) book.wrong.push(`plan.${role}: 기록에 없는 판정 줄. 기록의 것은 "${reviews[role] ?? "판정 줄 없음"}"`);
-    return said || reviews[role] || "판정 줄 없음";
+    return (!reviews.own && said) || reviews[role] || "판정 줄 없음";
   };
   const plan = { rounds: reviews ? String(reviews.rounds) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files };
   if (!files.length) book.wrong.push("계획 파일이 없음. 2단계로 돌아감");
-  if (plan.critic && !approved(plan.critic) && !agreed) book.wrong.push(`Critic 의 마지막 판정이 승인이 아님("${plan.critic}"). 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답`);
+  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, own, unseen });
+  if (problem && !agreed) book.wrong.push(`${problem}. 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문`);
   return plan;
-}
-
-// What is wrong with the last answer of the code's reviewers, or "". An approval is of the code as it was then.
-export function lastProblem(last, change) {
-  if (!last) return "reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감";
-  const said = last.held || last.verdict;
-  if (said && !approved(said)) return `reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${said}"). 그 단계로 돌아감`;
-  return change && change.at > last.at ? `reviews: 마지막 승인(${last.by}) 뒤에 바뀐 파일이 있음: ${change.file}. 4단계의 critic 에게 지금 코드를 다시 보임` : "";
 }
 
 /** The review of the built code: the reviewers the records name, or the file's when there are no records. */
@@ -213,7 +192,7 @@ function readAfter(data, book, reviews, codex) {
   });
   // Codex's ralph holds its approval to the code itself. A verdict told by the file has no time.
   const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base));
-  if (problem) book.wrong.push(problem);
+  if (problem) book.wrong.push(`reviews: ${problem}`);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
   return { seats: seats.length ? seats : null, ralph, closeout: codex ? "" : text(data.closeout) };
 }
@@ -238,11 +217,11 @@ function gitLine(repo) {
   return commit ? `브랜치 ${code(ask("rev-parse", "--abbrev-ref", "HEAD"))}, 마지막 커밋 ${code(commit)}, 커밋하지 않은 변경 ${changed ? `${changed}개` : NONE}` : "";
 }
 
-function headLines({ items, stopped, rest, repo }) {
+function headLines({ items, stopped, rest, repo, cost }) {
   const met = items.filter((x) => x.status === MET), open = met.filter((x) => x.open).length;
   const count = `스펙 항목 ${items.length}개 가운데 ${met.length}개 충족${open ? `(그중 ${open}개는 일부를 자동 시험으로 확인하지 못함)` : ""}`;
   return [stopped ? `미완료: ${stopped}` : met.length === items.length ? `완료: ${count}` : `일부 미충족: ${count}`, "",
-    ...[rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo), "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
+    ...[rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo), cost, "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
 }
 
 function itemLines(items) {
@@ -293,8 +272,6 @@ function render(run) {
 
 // ---- the command
 
-export const changedAt = (file) => { try { const s = statSync(file); return Math.max(s.ctimeMs, s.mtimeMs); } catch { return 0; } };
-
 // The plan files of this run: written after the review rules were copied beside them (step 2), else the newest one.
 function planFiles(dir, repo, since) {
   const all = readdirSync(dir).filter((n) => n.endsWith(".md") && n !== RULES && !n.startsWith("front-qa-report")).map((n) => ({ n, at: changedAt(join(dir, n)) })).sort((a, b) => b.at - a.at);
@@ -322,8 +299,8 @@ function readData(file) {
 
 function build({ data, repo, dir, since, reviews, codex }) {
   const base = baseOf(repo, text(data.base), since), book = notebook(repo, base), items = readItems(data, book), stopped = text(data.stopped);
-  const run = { repo, base, items, stopped, reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
-  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since)), after = readAfter(data, book, reviews, codex);
+  const run = { repo, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
+  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex);
   return { ...run, plan, after, wrong: book.wrong, seen: book.seen };
 }
 
@@ -341,7 +318,8 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  return answer(build({ data, repo: dirname(dirname(dir)), dir, since, reviews, codex }), file);
+  const repo = dirname(dirname(dir)), [out, rc] = answer(build({ data, repo, dir, since, reviews, codex }), file);
+  return !rc && !codex && ralphOn(repo, env) ? [CANCEL_FIRST, 1] : [out, rc];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };

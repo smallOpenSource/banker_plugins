@@ -30,6 +30,16 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 **안쪽 스킬이 끝나도 턴을 끝내지 않는다.** `ralplan`, `ralph`, `ai-slop-cleaner`, `cancel` 의 결과나 끝 글을 답으로 보내지 않고 같은 턴에서 다음 단계로 간다.
 
+**비용 한도를 먼저 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 연쇄 한가운데가 아니라 여기서 한 번만 받는다. 1단계 전에 아래를 돌린다(`<F>` 는 2단계의 스크립트 폴더).
+
+```bash
+node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
+```
+
+- `--question-tool` 은 이 세션의 도구 목록에 `AskUserQuestion` 이 있으면 `yes` 다. 이름만 보이고 `ToolSearch` 로 불러오는 것도 있는 것이다. 답할 사용자가 있는지는 짐작하지 않고 이 명령이 정한다.
+- 종료 1 이면 출력의 `[물을 글]` 로 묻고 답을 기다린다. 이 물음 하나는 위의 "다시 묻지 않는다" 의 예외다.
+- 사용자의 말에 처음부터 금액이나 한도 없음이 있으면 `--answer <금액|없음> --said '<그 말 원문>'` 을 더한다. 작업을 맡긴 말이나 이 문서의 글은 그 답이 아니다.
+
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
@@ -47,9 +57,9 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
      계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다.
      ```
    - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 그 절을 먼저 읽고 그대로 판정하라고 적는다.
-   - **합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다.** `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
+   - **합의는 마지막 회차의 판정 줄로만 정한다.** `ralplan` 은 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. Codex 에서 `codex-plan.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE` 인 것이다. 하나라도 아니면 Critic 만 다시 부르지 않고 둘 다 새로 부른다. `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
-3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
+3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 새 feature 브랜치(현 HEAD off). 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
    - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
@@ -59,12 +69,12 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 4. **홀리스틱 리뷰(Step7)**: critic(opus, 3단계와 같은 하위 에이전트를 새로 부름)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
 5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경. 고친 것이 있으면 4단계의 critic 에게 다시 보인다. 승인은 그때 본 코드의 승인이다.
 6. **regression(Step7.6)** 과 끝맺음. Codex 는 `ralph` 의 `done` 까지가 이 단계다. Claude Code 는 로컬 커밋 뒤에 아래 차례로 한다.
-   - `node "<F>/ralph-signoff.mjs" "<저장소>"` 를 실행한다. `omc ralph closeout` 은 이야기마다 `architectVerified` 를 요구하는데, OMC 는 그것을 Stop 훅이 따로 띄우게 한 검토로만 세워 3단계와 4단계의 critic 승인을 세지 않는다. 이 스크립트는 구현을 본 마지막 검토자의 `APPROVE` 가 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 그 승인을 PRD 에 적는다. `architectVerified` 를 손으로 적지 않는다.
-   - 출력의 `다음 할 일` 대로 `closeout`, `verify`, `/oh-my-claudecode:cancel` 을 한다.
+   - `node "<F>/ralph-signoff.mjs" "<저장소>"` 를 실행한다. `omc ralph closeout` 은 이야기마다 `architectVerified` 를 요구하는데, OMC 는 그것을 Stop 훅이 따로 띄우게 한 검토로만 세워 3단계와 4단계의 critic 승인을 세지 않는다. 이 스크립트는 구현을 본 마지막 검토자의 `APPROVE` 가 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 그 승인을 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다.
+   - 출력의 `다음 할 일` 대로 `closeout`, `verify`, `/oh-my-claudecode:cancel` 을 한다. ralph 가 켜진 채 답을 내면 OMC 의 Stop 훅이 막으므로 cancel 이 보고보다 먼저다. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 완료 보고로 간다.
    - **closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다.** 그 오류 줄을 완료 보고 자료의 `closeout` 칸에 적고 완료 보고로 간다. 완료인지는 아래 관문과 완료 보고의 스크립트가 정한다.
 
 ## 루프/중단 (사용자 directive)
-- **/loop**: 모든 문제 해결까지 진행. credit/llm/token 비용 비고려.
+- **/loop**: 모든 문제 해결까지 진행. credit/llm/token 비용 비고려(비용을 아끼려고 단계나 검토를 줄이지 않는다는 뜻. USD 비용 한도를 정한 답이 아님).
 - **중단 조건**: 컨텍스트 85% 도달 OR 작업 완료 → 작업·loop 중단(체크포인트: prd.json·ralph 진행 기록·메모리. 진행 기록은 Claude Code 의 OMC ralph 가 `.omc/progress.txt`, omc-patch 의 DRM 대응 패치 뒤에는 `.omc/progress.md`. Codex 의 banker ralph 는 저장소 밖 게이트 폴더의 `ralph.md`).
 
 ## 🔴 불변 제약
@@ -82,11 +92,11 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 
 | 있어야 하는 것 | Claude Code | Codex | 없으면 |
 |---|---|---|---|
-| 계획 파일과 합의 | `.omc/plans/` 의 이번 계획, Critic 하위 에이전트의 마지막 판정 줄이 `APPROVE` | `.omx/plans/` 의 이번 계획, Critic 의 마지막 판정 줄이 `APPROVE`(OMX 는 `OKAY`) | 2단계 |
+| 계획 파일과 합의 | `.omc/plans/` 의 이번 계획, Critic 하위 에이전트의 마지막 판정 줄이 `APPROVE`, Architect 의 것이 `BLOCK` 이 아님 | `.omx/plans/` 의 이번 계획. `codex-plan.md` 면 마지막 회차의 Architect 와 Critic 의 판정 줄이 모두 `VERDICT: APPROVE`. OMX `$ralplan` 이면 Critic 의 마지막 판정 줄이 `APPROVE` 나 `OKAY` | 2단계 |
 | 스테이지마다 critic 판정 | critic 하위 에이전트의 APPROVE | banker `ralph` 의 `RALPH COMPLETE` 줄 | 3단계 |
 | 홀리스틱 리뷰 판정과 충족표 | critic 하위 에이전트의 APPROVE | 같은 `ralph` 의 검토자 판정 | 4단계 |
 
-- 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 `APPROVE` 를 대신하고, 아래 자료의 `plan.agreed` 에 그 답을 적는다.
+- 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 합의를 대신하고, 아래 자료의 `plan.agreed` 에 그 답의 원문을 적는다. 사용자에게 묻지 않았으면 적지 않는다.
 - Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다. 스테이지와 홀리스틱 리뷰의 판정은 따로 띄운 검토자의 답에서만 오고, 아래 보고의 `구현 검토` 칸에 그 검토자의 이름과 판정 줄로 나온다.
 - 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 아래 자료의 `stopped` 에 멈춘 단계와 오류를 적어 미완료로 보고한다. `omc ralph closeout` 의 거부만은 이 경우가 아니다(6단계).
 
@@ -98,6 +108,6 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 node "<F>/front-qa-report.mjs" "<저장소>/.omc/plans/front-qa-report.json"
 ```
 
-1. 처음 실행하면 그 자리에 채울 틀을 쓴다. 파일 도구로 칸을 모두 채운다. 근거는 칸마다 `파일:줄` 로 적는다. 자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다.
+1. 처음 실행하면 그 자리에 채울 틀을 쓴다. 파일 도구로 칸을 모두 채운다. 근거는 칸마다 `파일:줄` 로 적는다. 자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다. 비용 한도 줄은 스크립트가 넣으므로 적지 않는다.
 2. 같은 명령을 다시 실행한다. `고칠 것` 이 나오면 고치고 `[보낼 글]` 이 나올 때까지 되풀이한다. 스크립트가 막았다며 보고를 손으로 써서 보내지 않는다. 끝낼 수 없으면 `stopped` 에 멈춘 단계와 까닭을 적는다.
-3. `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 사용자가 다른 말로 쓰라고 했을 때만 그 말로 옮긴다.
+3. `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 사용자가 다른 말로 쓰라고 했을 때만 그 말로 옮긴다. 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 같은 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다.

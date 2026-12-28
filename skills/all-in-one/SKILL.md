@@ -23,11 +23,13 @@ small. Do not switch to another skill or go straight to editing files: "When
 NOT to use" is for choosing before the invocation.
 
 1. First action: the §0 check for this runtime (`omc ralph verify --help` on
-   Claude Code, `omx --version` on Codex).
+   Claude Code, `omx --version` on Codex), then the cost limit (§0, Claude Code).
 2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
    `ralph`). The plan is approved only when the Critic's last verdict is
-   `APPROVE`. After `ITERATE` or `REJECT`, revise the plan and send it to the
-   Architect and then the Critic again.
+   `APPROVE` and the Architect's is not `BLOCK`; a plan made by `codex-plan.md`,
+   only when both gave `VERDICT: APPROVE` in the same round. After any other
+   verdict (`ITERATE` or `REJECT`), revise the plan and send it to the
+   Architect and then the Critic again, never to the Critic alone.
 3. After approval, record the baseline with `gate-evidence.mjs` ("Before Stage
    2"). A test command you ran by hand is not the baseline.
 4. In the same turn, invoke `ralph` with the plan path (Stage 2).
@@ -91,6 +93,8 @@ Stage 2 there is banker's Codex `ralph` (npm `$banker-ralph`, plugin
   `$ralph` (a stub that points at `$ultragoal`), so Stage 2 never calls OMX's.
 
 **런타임 매핑 (Claude Code ↔ Codex).** Stage 1 의 `ralplan` 은 Claude Code에선 OMC 스킬이고 **Codex에선 oh-my-codex(OMX)가 제공하는 동명 스킬**이다. Stage 2 의 `ralph` 는 Claude Code에선 OMC 스킬이고 **Codex에선 banker 의 Codex 전용 `ralph`** 다(npm 길 `$banker-ralph`, 플러그인 길 `$banker:ralph`). 그 `SKILL.md` 는 npm 길 `<S>/../banker-ralph/SKILL.md`, 플러그인 길 `<S>/../../codex/skills/ralph/SKILL.md` 다. OMX 의 `$ralph` 는 부르지 않는다(OMX 0.21 이 없앰). Stage 3 은 두 런타임 모두 banker `ralph-qa` 다: Claude Code `Skill("banker:ralph-qa")`, Codex npm 길 `$banker-ralph-qa`, 플러그인 길 `$banker:ralph-qa`. Codex 에는 Skill 도구가 없으니 그 `SKILL.md` 를 읽고 그대로 따른다(npm 길 `<S>/../banker-ralph-qa/SKILL.md`, 플러그인 길 `<S>/../ralph-qa/SKILL.md`, `<S>` 는 이 스킬 폴더). `<RQ>` 는 ralph-qa 의 `references` 폴더다(Claude Code 와 Codex 플러그인 길 `<S>/../ralph-qa/references`, Codex npm 길 `<S>/../banker-ralph-qa/references`). 아래 `Skill("oh-my-claudecode:<name>")` 표기는 Claude Code 기준이다.
+
+**비용 한도를 먼저 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 연쇄 한가운데가 아니라 여기서(`--checkpoint` 면 계획의 승인을 물을 때 함께) 한 번만 받는다: `node '<RQ>/run-cost.mjs' start '<repo>' --question-tool <yes|no>`. `--question-tool` 은 이 세션의 도구 목록에 `AskUserQuestion` 이 있으면 `yes` 다. 이름만 보이고 `ToolSearch` 로 불러오는 것도 있는 것이다. 답할 사용자가 있는지는 짐작하지 않고 이 명령이 정한다. 종료 1 이면 출력의 `[물을 글]` 로 묻고 답을 기다린다. 사용자의 말에 처음부터 금액이나 한도 없음이 있으면 `--answer <금액|없음> --said '<그 말 원문>'` 을 더한다. 작업을 맡긴 말은 그 답이 아니다. 이 명령이 낸 줄을 `ralph` 의 인자 끝에 글자 그대로 붙인다.
 
 **Codex 의 계획 단계 고르기.** 계획을 시작하기 전에 이 세션의 `spawn_agent` 도구 정의를 본다(판 번호로 짐작하지 않음). 인자에 `agent_type` 이 있으면 OMX `ralplan` 을 부른다. 없으면(Codex 0.179.0 등) OMX `ralplan` 을 부르지도, 그 `SKILL.md` 를 따르지도 않는다. OMX `ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 대신 `<RQ>/codex-plan.md` 를 읽고 그 대체 절차로 계획을 세운 뒤 다음 단계로 이어 간다. 대체 절차에는 OMX 가 필요 없으므로 `omx --version` 이 실패해도 멈추지 않는다. `agent_type` 이 있어 부른 OMX `ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 멈추지 않고 `<RQ>/codex-plan.md` 의 대체 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다(그 문서의 "고르기"). 아래 tmux 밖 실행 규칙은 OMX `ralplan` 을 부를 때만 계획 단계에 쓰고, 판정 전의 실행 오류에는 그 규칙의 `STOPPED` 보다 이 규칙을 먼저 쓴다.
 
@@ -233,8 +237,8 @@ then **stops**.
   that came with the `APPROVE`: that is still the approved plan, and needs no new
   review (`codex-plan.md` merges none and leaves its approved plan as it is). If
   the scope or approach changes after the `APPROVE` in any other way (your own
-  change, or one asked for at `--checkpoint`), the plan is unapproved until a new
-  Critic `APPROVE`. Once Stage 3 runs, narrowing the change to what the user asked
+  change, or one asked for at `--checkpoint`), the plan is unapproved until it is
+  approved again as step 2 of "Start here" says. Once Stage 3 runs, narrowing the change to what the user asked
   for, to clear a blocker of ralph-qa, is not such a change: the plan's sentences
   are the author's, not the request. It needs no new plan review; name in the
   final report what now differs from the plan.
@@ -270,7 +274,7 @@ node '<RQ>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd '<the tests comma
 Then record the approval beside it, and invoke `ralph` in the same turn:
 
 ```bash
-node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-1 --text '<the Critic verdict, the plan path>'
+node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-1 --text '<the Architect and Critic verdicts, the plan path>'
 ```
 
 One command per gate (no `&&` or `;` chains) and a `--timeout` on each.
@@ -305,8 +309,7 @@ Code, and Codex on the npm and the plugin route).
 
 ### Stage 2 — Implement: `/ralph`
 
-Precondition: the plan is approved (Stage 1): the Critic's last verdict is
-`APPROVE`, and nothing but its merged suggestions changed the scope or approach
+Precondition: the plan is approved (Stage 1), as step 2 of "Start here" says, and nothing but its merged suggestions changed the scope or approach
 since. With `--checkpoint`, the user approved it too. `<g>/evidence.md` holds the
 iteration-0 records and the `stage-1` note (no `<g>` when the target is not a git
 repo). Do whichever is missing first.
@@ -317,7 +320,8 @@ if passed). Hand ralph the **plan file path from Stage 1** as the task
 definition and tell it the plan is already Planner/Architect/Critic-validated —
 its job is to turn the plan's stages into PRD stories and implement + verify
 them, not to re-plan. (This mirrors how autopilot consumes a ralplan plan and
-skips its own planning phase.) End the args with the `ralph` line of "Start here".
+skips its own planning phase.) End the args with the `ralph` line of "Start here"
+and, on Claude Code, the line `run-cost.mjs` printed (§0).
 
 ralph runs its full loop on its own: feedback baseline (`omc ralph verify
 --write-baseline`) → PRD refinement → implement per story → verify acceptance
@@ -330,6 +334,13 @@ criteria → Step-7 reviewer verification → Step-7.5 deslop → Step-7.6 regre
 > deslop + regression + cancel) **before** Stage 3, so the gate checks the final
 > tree and no ralph continuation is still steering the session.
 
+- **Close ralph in this order (Claude Code).** Right after its reviewer's
+  approval run `node '<RQ>/ralph-signoff.mjs' '<repo>'`: it writes the recorded
+  approval into ralph's PRD, which `omc ralph closeout` asks for. Then do what it
+  prints: closeout, `omc ralph verify`, `/oh-my-claudecode:cancel`. When it or
+  closeout refuses, never set `architectVerified` by hand or through OMC's `dist`
+  functions: go on, and put the refusing line in the final report. Cancel's
+  summary is no answer; go to Stage 3 in the same turn.
 - **Settle ralph's questions up front.** ralph 5.6.1 asks the user once for the
   PRD's `repoQualityClass` (`prototype`, `production` or `library`) when the task
   does not say. Infer it from repo signals (CI config, test depth, published
@@ -452,12 +463,14 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 <ralph-qa's gate block, every line from 게이트(관측): on, or its one 게이트: 선언 없음 line>
 <ralph-qa's verdict line, 판정: ...>
 반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
+<Claude Code: the line of node '<RQ>/run-cost.mjs' line '<repo>', 비용 한도: ...>
 ```
 
 If this run set a timer all the same, cancel it before the report
 (`ScheduleWakeup` with `stop: true`, `CronDelete`). If one still calls you after
 the report, do not check or sum up anything: send the whole text of the final
-report again, word for word.
+report again, word for word. The same when OMC's Stop hook turns the report back:
+ralph is still on, so call `/oh-my-claudecode:cancel` and send the report again.
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
