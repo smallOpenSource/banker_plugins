@@ -18,9 +18,10 @@
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
  *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
  *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
- *                     --cleaned, --framing-broken, --same-issue '<text>'] [--blockers <n>]
+ *                     --cleaned, --author-tests, --framing-broken, --same-issue '<text>', --user-decides '<why>'] [--blockers <n>]
  *                     [--unproven '<k>=<seat>' ...] [--not-session <seat> ...] [--split <cli>=<n> ...]
- *                     the head of the report as finished text, <v>/report.md (seat-report.mjs)
+ *                     the head of the report as finished text, <v>/report.md (seat-report.mjs); while rounds are left to fix a
+ *                     blocker in, the stop `not-over` with the next commands in its place
  *
  * Out: one JSON object on stdout, the same in <d>/result-<command>.md (a PowerShell 5.1 console may garble it), and
  * `ralph-qa: ` lines on stderr. Exit 0 done, 1 secret-like lines, 2 a usage or internal error, 3 a stop (`stop` in
@@ -46,7 +47,7 @@ import { removeFile, removeTree } from "./remove-tree.mjs";
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
   "spec", "not-a-repo", "base-invalid", "git-failed", "git-timeout", "scan", "too-large", "sent", "sent-mark", "sandboxed", "base-not-private",
-  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict"];
+  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict", "not-over"];
 const EXIT_OF = { scan: 1, "too-large": 4, busy: 5 };
 
 const DAY_MS = 86400 * 1000;
@@ -74,8 +75,8 @@ const FLAGS = {
   init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id", "agents", "lens", "verdicts", "no-gates", "author-file*", "adversarial!"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
   verdicts: ["dir", "max", "iter", "from", "seat*", "answer*"],
-  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned",
-    "framing-broken", "same-issue", "blockers", "unproven*", "not-session*", "split*"],
+  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned", "author-tests",
+    "framing-broken", "same-issue", "user-decides", "blockers", "unproven*", "not-session*", "split*"],
 };
 const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"], report: ["runtime"] };
 

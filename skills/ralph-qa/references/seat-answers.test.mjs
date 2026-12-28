@@ -95,6 +95,35 @@ test("a seat the author argued with inside its round keeps its first dissent, in
   assert.equal(kept(v, "answer-2-backbone-1.md"), "아직 죽는다\nVERDICT: ITERATE");
 });
 
+test("an answer that opens and ends with the same verdict line has that verdict, and a later APPROVE of the round does not lift it", (t) => {
+  const w = world(t);
+  const twice = "VERDICT: ITERATE\n\n1. [todo.mjs](/p/todo.mjs:28): 끝 줄바꿈이 붙은 날짜를 받는다. blocker 다.\n\nVERDICT: ITERATE";
+  const yes = "VERDICT: APPROVE\n\n1. blocker 없음.\n\nVERDICT: APPROVE";
+  const [parent, mine] = ["01a2b773-2ad5-70c1-b03c-3e90d548c02c", "01a2b773-b1ef-7543-809a-075ba9361898"];
+  w.claude("twice001", "p", [twice, yes], { asks: [null, "다시 보라"] });
+  w.codex(mine, parent, "/root/plan", [twice, yes]);
+  for (const ref of ["twice001", mine]) {
+    const r = add(w, 1, ref).json;
+    assert.match(r.seatLines[0], /backbone#1\(plan\) ITERATE\}$/, ref);
+    assert.match(r.problems.join("\n"), /판정을 여러 번 낸 좌석/, ref);
+    assert.equal(kept(r.dir, "answer-1-backbone-1.md"), twice, ref);
+  }
+  const file = join(w.dir, "twice.md");
+  writeFileSync(file, twice);
+  assert.match(add(w, 1, file).json.seatLines[0], /ITERATE\}$/, "a saved answer too");
+});
+
+test("an answer with two different verdicts still has none: it is asked again, and the one line that comes back counts", (t) => {
+  const w = world(t);
+  const mixed = "VERDICT: ITERATE\n고치면 된다\nVERDICT: APPROVE";
+  w.claude("mixed001", "p", [mixed]);
+  const r = add(w, 1, "mixed001");
+  assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"]);
+  assert.match(r.json.message, /판정 줄이 2개다\. 그 좌석에 판정 줄만 한 번 다시 묻고/);
+  w.claude("mixed001", "p", [mixed, "VERDICT: ITERATE"], { asks: [null, "판정 줄만 다시"] });
+  assert.match(add(w, 1, "mixed001").json.seatLines[0], /ITERATE\}$/);
+});
+
 test("ids given the wrong way round stop: the seat was told, or opened, another seat's file", (t) => {
   const w = world(t);
   const [, two, si] = w.prepare().json.seats;
@@ -186,7 +215,7 @@ test("--from finds a Codex seat by the file it opened, names a seat with no reco
 
 test("where the sub-agents are on record a made-up answer file is refused, and the command handed back works as it is", (t) => {
   const w = world(t);
-  const { json } = w.prepare();
+  const { d, json } = w.prepare([], { env: CLAUDE });
   const files = json.seats.map((s, i) => `${s.seat}=${save(w, `a${i}.txt`, "VERDICT: APPROVE\n")}`);
   const call = (list) => ["verdicts", "--max", "4", "--iter", "1", ...list.flatMap((a) => ["--answer", a]), "--seat", "external:codex(critic)=ITERATE"];
   json.seats.forEach((s, i) => w.claude(`seat000${i}`, s.prompt, [`근거 ${i}\nVERDICT: ${i ? "APPROVE" : "REJECT"}`]));
@@ -194,10 +223,12 @@ test("where the sub-agents are on record a made-up answer file is refused, and t
     const r = w.run(call(list), CLAUDE);
     assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"]);
     assert.match(r.json.message, /파일이나 이름으로 준 답을 받지 않는다[^\n]*아무것도 적지 않았다\. 그대로 부를 명령:\nnode [^\n]*$/);
-    assert.ok(commandIn(r.json.message).endsWith("verdicts --max 4 --iter 1 --answer 'backbone#1(plan)=seat0000' --answer 'backbone#2(critic)=seat0001' --answer 'backbone-si#3(critic)=seat0002' --seat 'external:codex(critic)=ITERATE'"), r.json.message);
+    assert.ok(commandIn(r.json.message).endsWith(`verdicts --max 4 --iter 1 --from '${d.replace(/\\/g, "/")}' --seat 'external:codex(critic)=ITERATE'`), r.json.message);
     const done = recall(w, commandIn(r.json.message), CLAUDE).json;
     assert.match(done.seatLines[0], /backbone#1\(plan\) REJECT, backbone#2\(critic\) APPROVE, backbone-si#3\(critic\) APPROVE, external:codex\(critic\) ITERATE\}$/);
     assert.equal(done.countLine, "반복: 1/4");
+    // each round of this loop is a run of its own: the folder is this record's from here on
+    writeFileSync(join(d, "run.md"), readFileSync(join(d, "run.md"), "utf8").replace(/^record .*\n/m, ""));
   }
 });
 
@@ -209,7 +240,7 @@ test("a seat that no record pairs with its file is named with the session's agen
   w.claude("handmade1", "손으로 쓴 지시로 검토하라", ["VERDICT: APPROVE"]);
   assert.equal(add(w, 1, file, { env: { CLAUDE_CODE_SESSION_ID: "s2" } }).code, 0, "another session's agents say nothing of this one");
   const r = add(w, 1, file, { env: CLAUDE }).json;
-  assert.match(r.message, /짝을 찾지 못한 좌석: backbone#1\(plan\)\.[^\n]*handmade1\(손으로 쓴 지시로 검토하라\)[^\n]*--seat '<좌석>=ERROR'/);
+  assert.match(r.message, /prepare 출력의 next 에 있는 명령\(--from '<d>'\)을 부른다\.[^\n]*backbone#1\(plan\) 이 있을 때[^\n]*handmade1\(손으로 쓴 지시로 검토하라\)[^\n]*--seat '<좌석>=ERROR'/);
   assert.doesNotMatch(r.message, /그대로 부를 명령/, "there is no command to hand back");
   assert.equal(add(w, 1, "handmade1", { env: CLAUDE }).code, 0);
 });
@@ -266,22 +297,22 @@ function foreground(w, seat, id, text) {
 test("foreground Plan seats whose results show no id: from prepare to the report by the commands each call hands over", (t) => {
   const w = world(t);
   const env = { CLAUDE_CODE_SESSION_ID: "s1" };
-  const one = w.prepare(["--no-gates", "문서 '검토'"]);
+  const one = w.prepare(["--no-gates", "문서 '검토'"], { env });
   const say = (json, round, texts) => json.seats.forEach((s, i) => foreground(w, s, `a${round}b${i}c0de`, texts[i]));
   say(one.json, 1, ["좋다\nVERDICT: APPROVE", "좋다\nVERDICT: APPROVE", "a.txt:1 시험이 없다\nVERDICT: ITERATE"]);
   // what the author who saw no id once called
   const none = w.run(["verdicts", "--max", "5", "--iter", "1", ...one.json.seats.flatMap((s) => ["--answer", `${s.seat}=none`])], env);
   assert.deepEqual([none.code, none.json.stop], [3, "seat-verdict"]);
-  assert.match(none.json.message, /--answer 'backbone-si#3\(critic\)=a1b2c0de'/);
+  assert.match(none.json.message, /그대로 부를 명령:\nnode [^\n]* verdicts --max 5 --iter 1 --from '[^']+'$/);
   const first = recall(w, one.json.next[1], env).json;
-  assert.match(first.next[0], /blocker 만 고치고 다음 반복\(2\)을 돈다/);
+  assert.match(first.next[0], /blocker 만 고치고 다음 반복\(2\)을 돈다\. [^\n]*코드나 시험을 고쳤으면 prepare 앞에 [^\n]*시험 명령을 시간 제한을 두고 한 번 돌린다[^\n]*spec\.md 에 review <경로> 줄로/);
   assert.deepEqual(first.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
   assert.ok(first.next[3].includes(`--base 'HEAD' --id '<새 id>' --verdicts '${first.dir.replace(/\\/g, "/")}' --no-gates "문서 '검토'"`), first.next[3]);
   assert.equal(recall(w, first.next[1], env).code, 0);
   const two = w.prepare(["--no-gates", "문서 '검토'", "--verdicts", first.dir], { id: "b1b2c3d4" });
   say(two.json, 2, ["좋다\nVERDICT: APPROVE", "좋다\nVERDICT: APPROVE", "고쳤다\n- **시험 약점(참고):** t.mjs:3 은 종료 코드만 본다\nVERDICT: APPROVE"]);
   const second = recall(w, two.json.next[1], env).json;
-  assert.match(second.next[0], /고칠 것이 없거나 한도다/);
+  assert.match(second.next[0], /고칠 것이 없거나 한도다[^\n]*report 에 --author-tests '/);
   assert.deepEqual(second.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "report", "cleanup"]);
   assert.equal(recall(w, second.next[1], env).code, 0, "<d> goes first");
   const head = recall(w, second.next[2], env).json.text;
@@ -301,4 +332,80 @@ test("verdicts names the next step: a seat still missing, and the report at the 
   const all = w.run(["verdicts", "--dir", some.dir, "--iter", "1", "--answer", "backbone#2(critic)=seat0001", "--answer", "backbone-si#3(critic)=seat0002"], { CODEX_THREAD_ID: "x" }).json;
   assert.match(all.next[0], /한도다/);
   assert.match(all.next[2], / report --dir '[^']+' --runtime 'codex' \(--no-gates '<까닭>' 이나 --gates '<g>' --cleaned/, "no <d> was named, so no reason is made up");
+});
+
+// An earlier ralph-qa of the same session: its seats approved something else.
+function earlier(w, env, give) {
+  const p = w.prepare([], { id: "e1e2e3e4", env });
+  p.json.seats.forEach((s, i) => give(i, s, p.d));
+  return { ...p, v: w.run(["verdicts", "--iter", "1", "--from", p.d], env).json.dir };
+}
+
+test("the seats of an earlier run in the session never stand in for this run's, and are not offered: Claude Code", (t) => {
+  const w = world(t);
+  const run = (args) => w.run(args, CLAUDE);
+  const old = earlier(w, CLAUDE, (i, s, d) => w.claude(`old0000${i}`, i === 1 ? readFileSync(join(d, "seat-2.md"), "utf8") : s.prompt, ["전에 본 것\nVERDICT: APPROVE"]));
+  assert.ok(old.v);
+  const saved = (seats) => seats.flatMap((s, i) => ["--answer", `${s.seat}=${save(w, `now${i}.md`, `지금 ${i}\nVERDICT: APPROVE\n`)}`]);
+  const bare = run(["verdicts", "--iter", "1", ...saved(old.json.seats)]).json;
+  assert.equal(bare.stop, "seat-verdict");
+  assert.doesNotMatch(bare.message, /그대로 부를 명령|old0000/, "that folder's answers are taken, and this run prepared none");
+  const now = w.prepare([], { id: "f1f2f3f4", env: CLAUDE });
+  w.claude("byhand01", "손으로 쓴 지시로 검토하라", ["blocker\nVERDICT: ITERATE"]);
+  for (const cleaned of [false, true]) {
+    if (cleaned) assert.equal(run(["cleanup", "--dir", old.d]).code, 0);
+    const r = run(["verdicts", "--iter", "1", ...saved(now.json.seats)]).json;
+    assert.ok(commandIn(r.message).endsWith(`verdicts --iter 1 --from '${now.d.replace(/\\/g, "/")}'`), r.message);
+    const none = recall(w, commandIn(r.message), CLAUDE).json;
+    assert.match(none.message, /backbone#1\(plan\), backbone#2\(critic\), backbone-si#3\(critic\) 의 지시 파일을 받은 하위 에이전트가 기록에 없다[^\n]*byhand01\(/);
+    assert.doesNotMatch(none.message, /old0000/, `cleaned: ${cleaned}`);
+  }
+});
+
+test("the seats of an earlier run in the session never stand in for this run's, and are not offered: Codex", (t) => {
+  const w = world(t);
+  const env = { CODEX_THREAD_ID: PARENT };
+  const cat = (d, seat) => [`cat ${join(d, seat.prompt.replace(/\\/g, "/").split("/").pop())}`];
+  earlier(w, env, (i, s, d) => w.codex(THREADS[i], PARENT, `/root/old_${i}`, ["전에 본 것\nVERDICT: APPROVE"], { opened: cat(d, s) }));
+  const now = w.prepare([], { id: "f1f2f3f4", env });
+  w.codex("01a2b773-ff07-7722-9e02-fc5f0dd3e31c", PARENT, "/root/by_hand", ["blocker\nVERDICT: ITERATE"]);
+  const r = w.run(["verdicts", "--iter", "1", "--answer", `${DESIGN}=${save(w, "now.md", "지금\nVERDICT: APPROVE\n")}`], env).json;
+  const none = recall(w, commandIn(r.message), env).json;
+  assert.match(none.message, /기록에 없다[^\n]*\/root\/by_hand/);
+  assert.doesNotMatch(none.message, /old_\d/);
+  assert.equal(now.code, 0);
+});
+
+test("with the ids of both runtimes, the outer session's agents are no record of this run until one is told of its folder", (t) => {
+  const both = { ...CLAUDE, CODEX_THREAD_ID: PARENT };
+  const sides = {
+    "Claude Code started codex exec --ephemeral": [(w) => w.claude("outer001", "바깥 세션의 다른 일", ["끝"]), (w, p) => w.claude("inner001", p.json.seats[0].prompt, ["VERDICT: APPROVE"])],
+    "Codex started Claude Code": [(w) => w.codex(THREADS[0], PARENT, "/root/outer", ["끝"]), (w, p) => w.codex(THREADS[1], PARENT, "/root/inner", ["VERDICT: APPROVE"], { opened: [`cat ${join(p.d, "seat-1.md")}`] })],
+  };
+  for (const [name, [outer, inner]] of Object.entries(sides)) {
+    const w = world(t);
+    outer(w);
+    const p = w.prepare([], { env: both });
+    assert.match(w.run(["verdicts", "--iter", "1", "--from", p.d], both).json.message, /하위 에이전트의 기록이 없는 실행이다/, name);
+    const files = p.json.seats.flatMap((s, i) => ["--answer", `${s.seat}=${save(w, `b${i}.md`, `근거 ${i}\nVERDICT: APPROVE\n`)}`]);
+    const r = w.run(["verdicts", "--iter", "1", ...files], both);
+    assert.equal(r.code, 0, `${name}: ${r.json.message}`);
+    assert.match(r.json.next[2], /--runtime '<지금 도는 런타임: claude 나 codex>'/, name);
+    inner(w, p);
+    assert.match(w.run(["verdicts", "--iter", "1", ...files], both).json.message, /파일이나 이름으로 준 답을 받지 않는다/, name);
+  }
+});
+
+test("an approval waits while another agent with the same seat file is at work; a dissent does not, and one that stopped is passed by name", (t) => {
+  const w = world(t);
+  const { d, json } = w.prepare();
+  json.seats.forEach((s, i) => w.claude(`seat000${i}`, s.prompt, [`근거 ${i}\nVERDICT: APPROVE`]));
+  w.claude("second01", json.seats[0].prompt, ["읽는 중"], { working: true });
+  const from = ["verdicts", "--iter", "1", "--from", d];
+  const r = w.run(from);
+  assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"]);
+  assert.match(r.json.message, /backbone#1\(plan\) 의 지시를 받은 다른 에이전트가 아직 끝나지 않았다: second01\.[^\n]*--answer 'backbone#1\(plan\)=seat0000' 를 더한다/);
+  assert.equal(w.run([...from, "--answer", `${DESIGN}=seat0000`]).code, 0);
+  w.claude("seat0000", json.seats[0].prompt, ["blocker\nVERDICT: ITERATE"]);
+  assert.match(w.run(from).json.seatLines[0], /backbone#1\(plan\) ITERATE,/);
 });
