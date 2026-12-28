@@ -81,6 +81,7 @@ JSON 은 모두 `schemaVersion: 1` 이다.
 
 | 칸 | 누가 채우나 |
 |---|---|
+| `source.changes` | `fetch`. 네트워크면 전체에서 고른 인원, 묶음이면 묶음을 만들 때 바꾼 것과 그 묶음에서 고른 인원 |
 | `facts` | `fetch`. 데이터의 값 그대로 |
 | `summary` | 패널을 쓰는 스킬. 이름을 바꾼 뒤의 요약 |
 | `nameCheck` | 패널을 쓰는 스킬. `replaced` 또는 `none-confirmed`. `null` 은 아직 확인하지 않음 |

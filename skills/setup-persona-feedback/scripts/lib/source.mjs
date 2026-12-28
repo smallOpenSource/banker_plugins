@@ -12,6 +12,7 @@
 import { findBundle, idOf, openBundle } from './bundle.mjs';
 import { SourceError } from './hf-parquet.mjs';
 import { openGate } from './net-env.mjs';
+import { licenseUrlOf, urlOf } from './registry.mjs';
 import { openNetwork } from './source-network.mjs';
 
 export const usesNetwork = (edition) => edition.origin.kind === 'network';
@@ -20,6 +21,29 @@ export const usesNetwork = (edition) => edition.origin.kind === 'network';
 export function nameOf({ kind, bundleSha256 }, edition) {
   if (kind === 'network') return '네트워크';
   return `${kind === 'attached' ? `동봉 ${edition.name}판` : '등록한'} 묶음 ${idOf(bundleSha256)}`;
+}
+
+const commas = (s) => String(s).replace(/\d{4,}/g, (n) => Number(n).toLocaleString('en-US'));
+function usedText({ origin, bundle, split, name }) {
+  if (origin.kind === 'network') return `공개 데이터셋 전체 ${commas(origin.totalRows)}행(분할 ${split})에서 필요한 행과 열만 네트워크로 읽어 씀`;
+  return `${origin.kind === 'attached' ? `스킬에 든 ${name}판` : '다른 PC 에서 만들어 등록한'} 묶음 ${bundle.id}, 분할 ${split}. ${commas(bundle.changes)}`;
+}
+
+/** panel.json 의 source.changes. 묶음에서 뽑았으면 묶음이 이미 일부라는 것도 적는다. */
+export const changesText = ({ origin, bundle }, people) => (origin.kind === 'network' ? `전체 ${origin.totalRows}행에서 ${people}명을 고르고 필요한 열만 씀`
+  : `묶음을 만들 때 ${bundle.changes}. 그 묶음의 ${bundle.people.length}명에서 ${people}명을 고르고 필요한 열만 씀`);
+
+/** 결과물에 그대로 옮길 출처 글. 네트워크를 쓰면서 동봉 묶음의 설명(3,000명, 열 10개)을 출처로 적은 세션이 있어, 고른 원천의 글을 다 써서 낸다. */
+export function creditLines(registry, edition) {
+  return [
+    `[출처 글: ${edition.name}판, 원천 ${nameOf(edition.origin, edition)}]`,
+    `인물 데이터: ${edition.attribution}. ${urlOf(edition)}`,
+    `라이선스: ${licenseUrlOf(registry, edition)}`,
+    `쓴 자료: ${usedText(edition)}`,
+    ...edition.notices.map((n) => `고지: ${n}`),
+    '인물은 모두 합성이며 실제 사람이 아님. 실제 사용자 조사를 대신하지 않음',
+    '[출처 글 끝]',
+  ];
 }
 
 /** 저장하거나 승인한 원천이 묶음이면 그 묶음을 붙인다. 묶음이 없어졌으면 다른 것으로 바꾸지 않고 멈춘다. */
