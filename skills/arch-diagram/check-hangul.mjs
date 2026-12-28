@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** 글꼴을 정하지 않은 글이 쓰는 PlantUML 의 기본 글꼴. */
@@ -58,7 +58,7 @@ export function main([jar, file], { java, say = console.log } = {}) {
   if (!jar || !file) { say("사용법: node check-hangul.mjs <plantuml.jar> <파일.puml>"); return 2; }
   const called = (font) => (font === DEFAULT ? "PlantUML 기본 글꼴" : `"${font}"`);
   try {
-    const fonts = fontsOf(readFileSync(file, "utf8")), draws = drawsHangul(realpathSync(jar), [...new Set([...fonts, ...OTHERS])], java);
+    const fonts = fontsOf(readFileSync(file, "utf8")), draws = drawsHangul(resolve(jar), [...new Set([...fonts, ...OTHERS])], java);
     const broken = fonts.filter((f) => !draws.get(f)), usable = OTHERS.filter((f) => draws.get(f));
     if (!broken.length) { say(`한글을 그림: ${fonts.map(called).join(", ")}`); return 0; }
     say(`한글이 네모로 나옴: ${broken.map(called).join(", ")}`);
@@ -70,5 +70,6 @@ export function main([jar, file], { java, say = console.log } = {}) {
   }
 }
 
-const isMain = () => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
-if (isMain()) process.exitCode = main(process.argv.slice(2));
+// realpath 가 못 읽는 경로에서도 말없이 종료 0 으로 끝나지 않게 resolve 로 견준다.
+const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) process.exitCode = main(process.argv.slice(2));
