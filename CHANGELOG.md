@@ -211,7 +211,8 @@
 - `setup-python`, `setup-lsp`, `setup-java`, `setup-playwright`, `append_wiki`, `compact-wiki`, `refresh-git-ignore`: 스킬에 인자를 주면 Claude Code 가 본문 명령의 `$1`, `$2` 를 인자의 낱말로 바꿔, 있는 도구를 없다고 읽거나 엉뚱한 이름을 찍던 것. 이제 바뀌지 않는 `${1}` 과 awk 의 `$(1)` 로 적는다. `/banker:front-qa` 는 `$1` 이 둘째 낱말이라 인자를 둘 이상 주면 스펙 파일을 잘못 읽었다. 이제 인자 전체를 받는다. `3d-intro-setup` 은 과금 없음 문구가 `$0` 때문에 깨지던 것을 고쳤다.
 - `setup-python`: Windows 에서 스토어 별칭을 끄면 `python3` 이 된다고 안내하던 것. python.org 설치본에는 `python3.exe` 가 없어 `py -3.11` 을 쓰라고 안내한다. `setup-check` 는 설치 뒤의 pip 색인 설정을 다시 읽어 있음, 없음, 읽지 못함을 적는다(주소는 호스트만).
 - `setup-playwright`: 새 터미널에서 되는지를 재지 않고 답하던 것. 이제 새 셸마다 `PLAYWRIGHT_BROWSERS_PATH`, 실행 결과, 브라우저 판을 재는 줄이 있다.
-- `setup-node`: 이미 있던 `curl` 을 이번에 깔았다고 적을 수 있던 것. 이제 설치 전에 있던 것과 없던 것을 나눠 찍고 없는 것만 깐다. 새 셸에 관한 설명은 되는 자리와 안 되는 자리를 나눠 적는다.
+- `setup-node`: 이미 있던 `curl` 을 이번에 깔았다고 적을 수 있던 것과, 이 세션의 PATH 에만 있는 도구를 새 터미널에서 된다고 적던 것. 이제 설치 전에 있던 것과 없던 것을 나눠 찍고 없는 것만 깐다. 새 터미널에서 되는지는 `setup-check` 가 재서 보낼 글을 내고, Stop 훅이 그 글이 답에 있는지 본다.
+- `setup-tmux`: 묶음이 없는 Mac 에서 1~2분이면 되는 소스 빌드를 오래 걸린다고 보고 깔지 않던 것. 오래 걸리는 꾸러미가 빌드할 목록에 있는지를 이제 `brew-bottle.sh --slow` 가 보고, 빌드할지 물을지 하나만 낸다. 같은 스크립트를 쓰는 다섯 설치 스킬도 종료 3 뒤에 할 일을 하나만 받는다.
 - `setup-node`: 검증 명령이 `corepack enable` 로 Node 의 상태를 바꾸던 것. 이제 pnpm 이나 yarn 이 필요하다고 한 때만 하는 선택 단계다.
 - `setup-node`: `libatomic` 이 없는 Linux 에서 설치한 Node 가 뜨지 않던 것(빈 Rocky 8 에서 확인). 이제 설치 전에 `libatomic`(Ubuntu, Debian 은 `libatomic1`)이 있는지 보고, 없으면 설치한다. `sudo` 를 쓸 수 없으면 필요한 명령을 알린다. `node` 와 `npm` 이 실제로 떠야 설치된 것으로 본다.
 - `motion-graphic-make`: hyperframes 에서 없어진 워크플로 `/motion-graphics`, `/general-video` 와 서브에이전트(director, builder)에 일을 맡기라고 적던 것. 이제 `/hyperframes` 스킬에 맡기고, 카테고리마다 그 안의 읽을 문서를 적었다(hyperframes 0.8.216 으로 확인). 계정이나 키를 쓰는 기능은 부르지 않는다고 적었다. 단계마다 받는 승인은 그대로다.

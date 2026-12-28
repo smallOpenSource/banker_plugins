@@ -651,8 +651,7 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
     assert.equal(run({ sh, args: "--why tmux", real: `echo "${dir}"` }).out, "", "그 뒤에 brew 로 깔렸으면 내지 않음");
     rmSync(join(dir, "opt"), { recursive: true });
     assert.deepEqual(["", "/tmux"].map((f) => statSync(join(home, ".cache/banker/brew-bottle") + f).mode & 0o77), [0, 0]);
-    const typed = /소스 빌드를 하기로 정한 때만 칠 명령: (bash "[^"]+" --build tmux)$/.exec(next)[1];
-    assert.equal(typed, `bash "${script}" --build tmux`);
+    assert.equal(next, "[지금 할 일] 소스로 빌드하지 않고, 스킬에 적힌 종료 3 의 길로 감");
     // 예고가 목록을 찍고 실패해도 소스 빌드로 봄
     assert.equal(run({ sh, dry: "echo '==> 1 homebrew/core formula that would build from source'; echo tmux; exit 1" }).code, 3);
 
@@ -668,12 +667,35 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
 
     const none = run({ sh, path: "/usr/bin:/bin" });
     assert.deepEqual([none.code, none.ran, none.out], [127, [""], "결과: tmux 를 깔지 않음. brew 명령이 없음(종료 127)\n" + left("brew 명령이 없음(종료 127)")]);
-    for (const args of ["", "--build", "--cask", "tmux node", "--dry-run tmux"]) assert.deepEqual([run({ sh, args }).code, run({ sh, args }).ran], [2, [""]], `인자: ${args}`);
+    for (const args of ["", "--build", "--slow", "--slow cmake", "--cask", "tmux node", "--dry-run tmux"]) assert.deepEqual([run({ sh, args }).code, run({ sh, args }).ran], [2, [""]], `인자: ${args}`);
+  }
+});
+
+// 목록에 cmake 와 openssl 이 없으면 빌드하라는 글을 "이 Mac 에 깔려 있는지" 로 읽고, 목록이 tmux 와 pkgconf 뿐인데 깔지 않은 세션이 있었다(216mdx)
+test("brew-bottle.sh --slow 는 오래 걸리는 것이 빌드할 목록에 있는지를 스스로 보고, 할 일 하나만 냄", { skip: WINDOWS && "macOS 의 bash 스크립트" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "banker-slow-")), script = join(ROOT, "skills/setup-tmux/scripts/brew-bottle.sh");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const args = /^bash "<S>\/scripts\/brew-bottle\.sh" (--slow [^\n]+)$/m.exec(section("skills/setup-tmux/SKILL.md", "### macOS"))[1];
+  const run = (list) => {
+    // cmake 와 openssl 이 이 Mac 에 깔려 있어도(list --versions) 답이 바뀌지 않음
+    writeFileSync(join(dir, "brew"), `#!/bin/sh\nif [ "$1" = list ]; then echo 'cmake 4.1.0'; exit 0; fi\necho '==> ${list.length} homebrew/core formulae that would build from source'\nprintf '%s\\n' ${list.join(" ")}\necho '==> Would install 3 dependencies:'\necho cmake openssl@3\necho cmake\n`, { mode: 0o755 });
+    const r = spawnSync("/bin/bash", ["--norc", "-c", `bash "${script}" ${args}`], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir } });
+    assert.equal(r.status, 3, r.stderr);
+    return r.stdout.split("\n").filter((l) => /^\[지금 할 일\]|^답에 그대로/.test(l));
+  };
+  for (const list of [["tmux", "pkgconf"], ["tmux", "cmake-docs", "libopenssl"]]) {
+    assert.deepEqual(run(list), [`[지금 할 일] 묻지 않고 이 명령으로 빌드함(오래 걸리는 것이 목록에 없음): bash "${script}" --build tmux`]);
+  }
+  for (const [list, long] of [[["tmux", "cmake"], "cmake"], [["openssl@3", "tmux"], "openssl@3"], [["homebrew/core/openssl@3", "cmake", "tmux"], "homebrew/core/openssl@3, cmake"]]) {
+    const [todo, answer, ...rest] = run(list);
+    assert.equal(todo, `[지금 할 일] 빌드하지 않고, 오래 걸리는 것(${long})을 빌드해야 한다고 알리고 깔지 사용자에게 물음. 물을 수 없으면 깔지 않고 끝냄`);
+    assert.ok(answer.endsWith(`소스로 깔 명령: \`bash "${script}" --build tmux\``), answer);
+    assert.deepEqual(rest, []);
   }
 });
 
 test("mac 의 brew 설치는 그 스킬의 brew-bottle.sh 로만 하고, 묶음이 없을 때의 길이 적혀 있음", () => {
-  const call = /bash "<S>\/scripts\/brew-bottle\.sh" (?:--build )?([\w@.-]+)/g;
+  const call = /bash "<S>\/scripts\/brew-bottle\.sh" (?:--build |--slow "[^"]+" )?([\w@.-]+)/g;
   const manifest = JSON.parse(readFileSync(join(ROOT, "codex/manifest.json"), "utf8"));
   const seen = FILES.filter((file) => /^skills\/[^/]+\/SKILL\.md$/.test(file)).flatMap((file) => [...new Set([...read(file).matchAll(call)].map(([, name]) => `${file.split("/")[1]} ${name}`))]);
   assert.deepEqual(seen.sort(), BREW.map((pair) => pair.join(" ")).sort());
@@ -902,7 +924,7 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
   assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /node "<S>\/scripts\/digest-check\.mjs" docs\/wiki-digest\.md --before /);
 });
 
-// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 다섯 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
+// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 여섯 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
 const CHECKED = FILES.filter((file) => /^skills\/[^/]+\/scripts\/setup-check\.sh$/.test(file)).map((file) => file.split("/")[1]);
 const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs (\S+)'\n          timeout: 10$/;
 /** 도구 호출과 그 결과로 만든 한 턴에서, 답이 answer 일 때 훅이 돌려주는 이유. 막지 않으면 "" */
@@ -914,7 +936,7 @@ function stopped(answer, runs, more = {}) {
 const checkRun = (skill, text, ext = "sh") => [`bash "/p/skills/${skill}/scripts/setup-check.${ext}"`, `[보낼 글]\n${text}\n[보낼 글 끝]\n[다음 물음] 다시 돌림\n`];
 
 test("보낼 글을 내는 설치 스킬은 모두 같은 Stop 훅을 달고, 인자는 .sh 와 .ps1 에 모두 걸림", () => {
-  assert.deepEqual(CHECKED.toSorted(), ["motion-graphic-setup", "setup-java", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
+  assert.deepEqual(CHECKED.toSorted(), ["motion-graphic-setup", "setup-java", "setup-node", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
   for (const skill of CHECKED) {
     const arg = HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1];
     assert.equal(arg, "setup-check.", skill);
