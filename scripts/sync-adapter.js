@@ -33,6 +33,8 @@
  *   ultra-interview/references: web-log.mjs                           -> lfm/scripts         (pages opened and searches made, read from the session record; tests at the source)
  *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, visual-ralph, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
+ *   commands/front-qa: ralph-signoff.mjs, review-records.mjs, run-cost.mjs (repo root) -> skills/ralph-qa/references (called by all-in-one and ultra-init), skills/visual-ralph/references,
+ *                                                                       skills/ultra-chain/references (a recorded approval into the PRD of OMC's ralph, the cost limit it asks for; tests at the source)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
  *   node scripts/sync-adapter.js          # copy canonical -> mirror (byte-identical)
@@ -62,6 +64,7 @@ const MIRRORS = [
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['gate-evidence.mjs', 'run-folder.mjs'], root: true },
   { from: 'init-dir/scripts', to: 'git-init/scripts', files: ['marker-block.mjs'] },
   { from: 'motion-graphic-setup/scripts', to: 'vertical-pptx-setup/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
+  { from: 'motion-graphic-setup/scripts', to: 'setup-sandbox/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
   { from: 'ralph-qa/references', to: 'git-init/scripts', files: ['payload-scan.mjs'] },
   { from: 'init-dir/scripts', to: 'tune-tmux/scripts', files: ['marker-block.mjs'] },
   { from: 'wbs-gen/scripts', to: 'progress-mon/scripts', files: ['wg-dates.mjs', 'wg-plan.mjs', 'wg-html.mjs'] },
@@ -87,6 +90,9 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
+  { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
+  { from: 'commands/front-qa', to: 'skills/visual-ralph/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
+  { from: 'commands/front-qa', to: 'skills/ultra-chain/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
 const check = process.argv.includes('--check');

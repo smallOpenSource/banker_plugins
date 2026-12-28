@@ -265,6 +265,28 @@ async function runSheet(ctx, way) {
   return { ok: true, sheets: [made] };
 }
 
+/** looks 하나가 말한 화면의 원본 그림. 없으면 빈 글 */
+function lookShot(l, plan, state) {
+  if (l.screen === 'title') return 'title-' + l.device;
+  if (l.screen === 'play') return state.enter[l.device]?.ok ? 'play-' + l.device : '';
+  const row = plan.rows.find((r) => r.n === l.screen), [way] = (row && waysOf(row, plan, state)) || [];
+  return (way && good(state.runs[way.id])[0]?.files?.later) || '';
+}
+export const lookId = (l) => hash([l.device, l.screen, l.at]);
+/** 화면에서 본 것을 크게 잘라 다시 볼 그림. 왼쪽은 화면 모두에 자리를 표시한 것 */
+async function lookSheet(ctx, l, shot) {
+  if (!shot) throw new Error('그 화면의 그림이 없음');
+  const [x, y, w, h] = l.at, box = { x, y, w, h }, key = 'sheet:look';
+  await ctx.bw.ask('put', key, fs.readFileSync(path.join(ctx.dir, 'shots', shot + '.png')).toString('base64'));
+  const made = await sheet(ctx, 'look-' + lookId(l), { title: l.device + ' close look', across: 2, w: 820, h: 620, cells: [{ key, label: 'WHERE', marks: [{ box }] }, { key, label: 'CLOSE', crop: pad(box, 16, l.device) }] });
+  await ctx.bw.ask('drop', 'sheet:');
+  return { ok: true, sheets: [made] };
+}
+function nextLook(plan, state) {
+  const looks = (state.looks ||= {}), i = plan.looks.findIndex((l) => !settled(looks[lookId(l)])), l = plan.looks[i];
+  return l ? filling(state, 'looks', lookId(l), 2, 'looks 의 ' + (i + 1) + '번째 확대 그림', (ctx) => lookSheet(ctx, l, lookShot(l, plan, state))) : null;
+}
+
 async function hungSheet(ctx, way) {
   const { files } = list(ctx.state.controls[controlId(way)]).concat(list(ctx.state.runs[way.id])).filter((r) => r.hung).pop(), cells = [];
   for (const [k, label] of [['before', 'BEFORE'], ['end', 'LAST PICTURE, then no reply']]) {
@@ -296,6 +318,7 @@ async function enterOnce(ctx, device, plan) {
       return await withGame(ctx.bw, { ...ctx.game, sure: { [device]: c.sure } }, device, { enter: c.acts }, async (page) => {
         const shot = await page.shot(), file = path.join(ctx.dir, 'play-' + device + '.jpg');
         await ctx.bw.ask('put', 'play', shot);
+        save(ctx, 'play-' + device, shot);
         fs.writeFileSync(file, Buffer.from(await ctx.bw.ask('drawRuler', 'play'), 'base64'));
         return { ok: true, acts: c.acts, sure: c.sure, tried, file, play: (await ctx.bw.ask('firstLook', 'play')).play };
       });
@@ -351,11 +374,11 @@ function nextEnter(device, plan, state) {
   if (was && !(was.error && !settled(was))) return null;
   return { secs: 6, name: DEVICES[device].name + '의 게임 화면', do: (ctx) => enterOnce(ctx, device, plan), put: (v) => { state.enter[device] = { tried: [], ...again(was, v), key }; } };
 }
-/** 시작 줄, 게임에 들어가기, 나머지 줄의 차례 */
+/** 시작 줄, 게임에 들어가기, 나머지 줄, 화면에서 본 것의 차례 */
 export function nextWork(plan, state) {
   const starts = plan.rows.filter((r) => r.kind === 'start'), others = plan.rows.filter((r) => r.kind !== 'start');
   const first = (list, find) => list.reduce((found, x) => found || find(x, plan, state), null);
-  return first(starts, nextOfRow) || (plan.noStart || starts.length ? first(Object.keys(state.devices), nextEnter) || first(others, nextOfRow) : null);
+  return first(starts, nextOfRow) || (plan.noStart || starts.length ? first(Object.keys(state.devices), nextEnter) || first(others, nextOfRow) || nextLook(plan, state) : null);
 }
 
 /** 오류로 끝난 일을 한 번 더 해 볼 수 있게 비움. outs 는 줄마다의 결과. 비운 것이 있으면 true */

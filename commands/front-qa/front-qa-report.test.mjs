@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { COMPARED } from "./front-qa-report.mjs";
-import { approved, verdictOf } from "./review-records.mjs";
+import { approved, blocked, verdictOf } from "./review-records.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
@@ -50,7 +50,7 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   const touch = (name, s) => utimesSync(join(repo, name), new Date(at(s)), new Date(at(s)));
   const prd = join(repo, ".omc/state/sessions", session, "prd.json"), prdIs = (stories) => put(prd, JSON.stringify({ project: "p", userStories: stories }));
   const signoff = (more = {}) => { const r = spawnSync(process.execPath, [SIGNOFF, repo], { encoding: "utf8", env: { ...env, ...more }, cwd: base }); return { rc: r.status, out: r.stdout + r.stderr, stories: existsSync(prd) ? JSON.parse(readFileSync(prd, "utf8")).userStories : null }; };
-  return { repo, plans, file, run, touch, prdIs, signoff, fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
+  return { repo, plans, file, run, touch, prdIs, signoff, state: dirname(prd), fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
 }
 // 답이 없는 끝은 [초](끊김), Codex 가 답 없이 마친 끝은 [초, null].
 function claudeSeat(home, session, i, role, start, finals) {
@@ -98,6 +98,7 @@ test("다 채우면 기록의 판정과 회차를 넣은 글을 내고, 할 일�
   assert.match(r.out, LAST);
   const sent = /^\[보낼 글\]\n([^]*)\n\[보낼 글 끝\]$/m.exec(r.out)[1];
   assert.match(sent, /^완료: 스펙 항목 2개 가운데 2개 충족\(그중 1개는 일부를 자동 시험으로 확인하지 못함\)\n/);
+  assert.match(sent, /^- 비용 한도: 사용자의 답 없이 한도 없이 진행함\n- push 와/m, "한도는 모델이 적지 않고 run-cost.mjs 의 기록에서 읽음");
   for (const line of ["| 1. 표 | 충족 | `src/Page.ts:3-4` |", "| 2. 검색 | 충족(일부 자동 확인 못 함) | `src/Page.ts:5` |",
     "## 계획 검토(실제로 돌린 회차 2)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE (참고 1건)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`\n- 계획 파일: `.omc/plans/page-plan.md`",
     "의 `src/Page.ts:2`), 레퍼런스 최신이 위 (`reference/old.mjs:2`). 스펙에 없어 레퍼런스를 기준으로 봄. 정렬을 더함 (`src/Page.ts:4`)\n- 견줬고 스펙에 없는 차이가 없던 것: ",
@@ -153,7 +154,7 @@ test("승인이 아닌 판정으로는 완료 보고를 내지 않고, 자료의
   assert.match(agreed.out, /사용자의 답: 그대로 가자/);
   const late = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: REJECT"]]]) });
   assert.match(late.fill().out, /- reviews: 구현을 본 마지막 판정이 승인이 아님\(critic 5\(critic\): "VERDICT: REJECT"\)/);
-  assert.match(project({ seats: SEATS.slice(0, 5) }).fill().out, /- reviews: 구현을 본 검토자가 없음\. 3, 4단계로 돌아감/);
+  assert.match(project({ seats: SEATS.slice(0, 5) }).fill().out, /- reviews: 구현을 본 검토자가 없음\. 구현 검토부터 받음/);
 });
 
 test("고치기 전의 동작은 고치기 전 커밋의 줄로만 적음", () => {
@@ -218,6 +219,34 @@ test("Codex 는 이름 붙은 계획 검토자와 ralph 의 끝 줄로 봄", () 
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /실제로 돌린 회차 1\)[^]*아래가 전부임\n- implementation_reviewer_1 의 판정 줄: `VERDICT: APPROVE`\n- ralph 의 끝 줄: `RALPH COMPLETE iter=1`\n/);
   assert.ok(r.out.includes("`.omx/plans/page-plan.md`"));
+  assert.doesNotMatch(r.out, /비용 한도/, "Codex 의 ralph 에는 없음");
+});
+
+// 실제 세션. Architect 가 막은 3회차 뒤에 계획을 고쳐 Critic 에게만 다시 보이고 "둘 다 승인" 이라며 구현했다.
+test("Codex 의 대체 절차는 같은 회차의 Architect 와 Critic 이 모두 승인해야 합의", () => {
+  const codex = (...plan) => { const p = project({ codex: true, seats: [...plan, ["implementation_reviewer_1", 90, [95, "VERDICT: APPROVE"]]] }); return (plan) => p.fill((d) => Object.assign(d, { ralph: "RALPH COMPLETE iter=1", plan })); };
+  const a = (n, line) => [`plan_architect_r${n}`, n * 20, [n * 20 + 5, `VERDICT: ${line}`]], c = (n, line) => [`plan_critic_r${n}`, n * 20 + 6, [n * 20 + 9, `VERDICT: ${line}`]];
+  const alone = codex(a(1, "APPROVE"), c(1, "ITERATE"), a(2, "ITERATE"), c(2, "ITERATE"), c(3, "APPROVE"));
+  assert.match(wrong(alone())[0], /^- Architect 의 마지막 판정이 승인이 아님\("VERDICT: ITERATE"\)\. codex-plan\.md 의 합의는 Architect 와 Critic 이 모두 APPROVE 인 것\. 2단계로 돌아가/);
+  assert.equal(wrong(alone({ architect: "VERDICT: APPROVE" })).length, 1, "앞 회차의 승인을 적어도 마지막 판정으로 봄");
+  assert.match(alone({ agreed: "그대로 진행해 주세요" }).out, /마지막 판정 줄: `VERDICT: ITERATE`[^]*사용자의 답: 그대로 진행해 주세요/);
+  assert.match(wrong(codex(a(1, "APPROVE"), c(1, "ITERATE"), c(2, "APPROVE"))())[0], /^- Architect 와 Critic 이 모두 승인한 회차가 없음\./);
+  assert.match(wrong(codex(a(1, "APPROVE"), c(1, "ITERATE"))())[0], /^- Critic 의 마지막 판정이 승인이 아님/);
+  assert.equal(codex(a(1, "ITERATE"), c(1, "ITERATE"), a(2, "APPROVE"), c(2, "APPROVE"))().rc, 0);
+  const untold = project({ codex: true }), told = (architect) => untold.fill((d) => Object.assign(d, { ralph: "RALPH COMPLETE iter=1", plan: { rounds: 2, architect, critic: "VERDICT: APPROVE" }, reviews: [{ by: "reviewer", verdict: "VERDICT: APPROVE" }] }));
+  assert.match(wrong(told("VERDICT: ITERATE"))[0], /^- Architect 의 마지막 판정이 승인이 아님/, "기록이 없어도 자료의 판정으로 막음");
+  assert.equal(told("VERDICT: APPROVE").rc, 0);
+});
+
+// 실제 세션. OMC 5.30 의 Architect 는 이 줄로만 판정해, 보고에 "판정 줄 없음" 이라고 적혔다.
+test("OMC 의 Architect 가 낸 architectStatus 줄을 읽고, BLOCK 이면 합의가 아님", () => {
+  const seats = (status) => [["architect", 0, [5, `좋음\n\narchitectStatus: ${status}`]], ["critic", 1, [9, "VERDICT: APPROVE"]], ...SEATS.slice(4)];
+  for (const status of ["CLEAR", "WATCH"]) {
+    const r = project({ seats: seats(status) }).fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.ok(r.out.includes(`- Architect 의 마지막 판정 줄: \`architectStatus: ${status}\``), r.out);
+  }
+  assert.deepEqual(wrong(project({ seats: seats("BLOCK") }).fill()), ['- Architect 의 마지막 판정이 막음임("architectStatus: BLOCK"). 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문']);
 });
 
 // 실제 세션의 답. 보고가 이 좌석을 빼고 "구현을 본 검토자는 아래가 전부임" 이라고 적었다.
@@ -234,7 +263,7 @@ test("Codex: 판정 줄 없이 끝난 구현 검토자도 보고에 남고, 그�
   for (const [end, why] of [[[80, HELD], "보류"], [[80, null], "답 없음"], [[80], "답 없음"]]) {
     const last = run(second, ["orders_reviewer_3", 70, end]);
     assert.equal(last.rc, 1);
-    assert.deepEqual(wrong(last), [`- reviews: 구현을 본 마지막 판정이 승인이 아님(orders_reviewer_3: "판정 줄 없음(${why})"). 그 단계로 돌아감`]);
+    assert.deepEqual(wrong(last), [`- reviews: 구현을 본 마지막 판정이 승인이 아님(orders_reviewer_3: "판정 줄 없음(${why})"). 고칠 것을 고치고 검토를 다시 받음`]);
   }
   const again = run(["implementation_reviewer_1", 30, [40, HELD], [55, "VERDICT: APPROVE"]]);
   assert.equal(again.rc, 0, again.out);
@@ -248,7 +277,7 @@ test("Claude Code: 판정 줄 없는 구현 검토자만 남기고, 계획 검�
   assert.match(r.out, /실제로 돌린 회차 2\)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE \(참고 1건\)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`/);
   assert.deepEqual(reviewed(r), ["- code-reviewer 9(code-reviewer): 판정 줄 없음(답 없음)", "- critic 10(critic): 판정 줄 없음(보류)", "- critic 11(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
   const last = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]]) }).fill();
-  assert.deepEqual(wrong(last), ['- reviews: 구현을 본 마지막 판정이 승인이 아님(critic 6(critic): "판정 줄 없음(보류)"). 그 단계로 돌아감']);
+  assert.deepEqual(wrong(last), ['- reviews: 구현을 본 마지막 판정이 승인이 아님(critic 6(critic): "판정 줄 없음(보류)"). 고칠 것을 고치고 검토를 다시 받음']);
 });
 
 test("승인 뒤에 코드가 바뀌었으면 다시 검토받고, 추적하지 않는 파일은 세지 않음", () => {
@@ -258,27 +287,30 @@ test("승인 뒤에 코드가 바뀌었으면 다시 검토받고, 추적하지 
   p.touch("src/New.ts", 200);
   assert.equal(p.fill().rc, 0, "게이트가 남긴 파일일 수 있음");
   p.touch("src/Page.ts", 96);
-  assert.deepEqual(wrong(p.fill()), ["- reviews: 마지막 승인(critic 6(critic)) 뒤에 바뀐 파일이 있음: src/Page.ts. 4단계의 critic 에게 지금 코드를 다시 보임"]);
+  assert.deepEqual(wrong(p.fill()), ["- reviews: 마지막 승인(critic 6(critic)) 뒤에 바뀐 파일이 있음: src/Page.ts. 검토자에게 지금 코드를 다시 보임"]);
   rmSync(join(p.repo, "src/Page.ts"));
   p.touch("src", 97);
   assert.ok(wrong(p.fill()).some((l) => l.includes("바뀐 파일이 있음: src/Page.ts")), "지운 것도 바뀐 것");
 });
 
 const STORY = { id: "US-001", acceptanceCriteria: ["표"], passes: true, completionCriteriaRevision: "sha256:aa", architectVerified: false };
+const refuses = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
 test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 에 승인을 적음", () => {
-  const p = project({ seats: SEATS }), no = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
-  no(p.signoff(), /PRD 를 읽지 못함[^]*완료 보고로 간다/);
-  p.prdIs([STORY, { ...STORY, id: "US-002", passes: false }, { ...STORY, id: "US-003", completionCriteriaRevision: undefined }]);
-  no(p.signoff(), /끝냈다고 적지 않은 이야기[^\n]*: US-002, US-003\n/);
-  p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: "sha256:bb", notes: "둠" }]);
+  const p = project({ seats: SEATS });
+  refuses(p.signoff(), /PRD 를 읽지 못함[^]*마지막 답은 그 스킬의 보고다/);
+  p.prdIs([STORY, { ...STORY, id: "US-002", passes: false }]);
+  refuses(p.signoff(), /끝냈다고 적지 않은 이야기: US-002\./);
+  p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: undefined, notes: "둠" }]);
   p.touch("src/New.ts", 96);
-  no(p.signoff(), /뒤에 바뀐 파일이 있음: src\/New\.ts\. 4단계의 critic[^]*손으로 적지 않는다/);
+  refuses(p.signoff(), /뒤에 바뀐 파일이 있음: src\/New\.ts\. 검토자에게[^]*손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다[^]*closeout 이 거부한 줄과 이 까닭을 보고에/);
   p.touch("src/New.ts", 90);
+  // OMC 5.30.0 의 getStoryGoverningCriteriaRevision 이 이 기준에 낸 값
+  const mark = "sha256:811756606ef1a19cdf1edc7e2dc61e8d5c60938b515a92f867466709c189b4aa";
   for (const again of [false, true]) {
     const r = p.signoff();
     assert.equal(r.rc, 0, r.out);
-    assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", undefined], ["US-002", true, "sha256:bb", "둠"]], again);
-    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n다음 할 일: `omc ralph closeout --deslop completed --session session-1`[^\n]*미완료로 끝내지 않는다[^\n]*closeout 칸/);
+    assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.completionCriteriaRevision, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", "sha256:aa", undefined], ["US-002", true, mark, mark, "둠"]], again);
+    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. `\/oh-my-claudecode:cancel`[^\n]*\n3\.[^\n]*보고다\ncloseout 이 거부해도 멈추거나 미완료로 끝내지 않는다[^\n]*closeout 칸/);
   }
   assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
 });
@@ -287,10 +319,55 @@ test("ralph-signoff 는 구현을 본 승인이 없으면 적지 않음", () => 
   for (const [more, why] of [[[], /구현을 본 검토자가 없음/], [[["critic", 60, [70, "VERDICT: REJECT"]]], /승인이 아님\(critic 5\(critic\): "VERDICT: REJECT"\)/], [[["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]], /승인이 아님\(critic 6\(critic\): "판정 줄 없음"\)/]]) {
     const p = project({ seats: SEATS.slice(0, 5).concat(more) });
     p.prdIs([STORY]);
+    refuses(p.signoff(), why);
+  }
+});
+
+test("ralph 를 시작한 기록이 있으면 계획 검토가 없는 실행도 그 뒤의 검토자로 봄", () => {
+  const ralph = (s, more = {}) => JSON.stringify({ active: true, started_at: at(s), ...more }), old = [["critic", 5, [8, "VERDICT: APPROVE"]]];
+  for (const [seats, why] of [[old, /구현을 본 검토자가 없음/], [old.concat([["Plan", 60, [70, '{"score": 96}']]]), /구현을 본 검토자가 없음/], [old.concat([["architect", 60, [70, "REJECTED"]]]), /판정 줄 없음|승인이 아님/]]) {
+    const p = project({ seats });
+    put(join(p.state, "ralph-state.json"), ralph(20));
+    p.prdIs([STORY]);
+    refuses(p.signoff(), why);
+  }
+  for (const name of ["ralph-state.json", "ralph.json"]) {
+    const p = project({ seats: [["Plan", 40, [45, '{"score": 96}']], ["architect", 60, [70, "모두 맞음\n\nAPPROVED"]]] });
+    p.prdIs([STORY]);
+    rmSync(join(p.plans, "rules-for-review.md"));
+    refuses(p.signoff(), /ralph 를 시작한 기록\(ralph-state\.json\)이 없음/);
+    put(join(p.state, name), ralph(20));
     const r = p.signoff();
-    assert.equal(r.rc, 1);
-    assert.match(r.out, why);
-    assert.equal(r.stories[0].architectVerified, false);
+    assert.equal(r.rc, 0, r.out);
+    assert.equal(r.stories[0].architectVerified, true);
+  }
+});
+
+test("ralph-signoff 는 저장소의 .omc/prd.json 도 찾고, Stop 훅이 받은 이야기 승인을 전체 승인으로 세지 않음", () => {
+  const tag = (id) => `<ralph-approved critic="architect" request-id="r" story-id="${id}">VERIFIED_COMPLETE</ralph-approved>`;
+  const p = project({ seats: [["architect", 60, [70, tag("US-001")]]] }), file = join(p.repo, ".omc/prd.json"), prd = (...userStories) => put(file, JSON.stringify({ userStories }));
+  put(join(p.state, "ralph-state.json"), JSON.stringify({ active: true, started_at: at(20) }));
+  prd({ ...STORY, architectVerified: true }, { ...STORY, id: "US-002" });
+  refuses(p.signoff(), /구현을 본 검토자가 없음/);
+  prd({ ...STORY, architectVerified: true });
+  assert.match(p.signoff().out, /이미 적혀 있음\(OMC 의 Stop 훅/);
+  const q = project({ seats: [["architect", 60, [70, "APPROVED"]]] }), kept = join(q.repo, ".omc/prd.json");
+  put(join(q.state, "ralph-state.json"), JSON.stringify({ active: true, started_at: at(20) }));
+  put(kept, JSON.stringify({ userStories: [STORY] }));
+  assert.equal(q.signoff().rc, 0);
+  assert.equal(JSON.parse(readFileSync(kept, "utf8")).userStories[0].architectVerified, true);
+});
+
+test("ralph 가 켜져 있으면 완료 보고를 내지 않고 cancel 부터 하게 함", () => {
+  const p = project({ seats: SEATS }), state = (s) => put(join(p.state, "ralph-state.json"), JSON.stringify(s)), now = new Date().toISOString();
+  state({ active: true, started_at: now });
+  const r = p.fill();
+  assert.equal(r.rc, 1);
+  assert.match(r.out, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`[^]*다시 실행해 나온 글을 마지막 답으로/);
+  assert.doesNotMatch(r.out, /\[보낼 글\]/);
+  for (const off of [{ active: false, started_at: now }, { active: true, started_at: new Date(Date.now() - 3 * 3600e3).toISOString() }]) {
+    state(off);
+    assert.equal(p.fill().rc, 0);
   }
 });
 
@@ -331,5 +408,10 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
   assert.equal(verdictOf("VERDICT: ITERATE\n```\nVERDICT: APPROVE\n```\n**Verdict Justification:** APPROVE"), "VERDICT: ITERATE");
   assert.equal(verdictOf("**[OKAY]**\n\n까닭"), "**[OKAY]**");
   assert.equal(verdictOf("승인합니다"), null);
-  for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false]]) assert.equal(approved(line), ok, String(line));
+  assert.equal(verdictOf("`architectStatus: CLEAR | WATCH | BLOCK` 으로 끝내라"), null, "지시를 옮긴 줄은 판정이 아님");
+  assert.equal(verdictOf("**architectStatus: WATCH**\n\n까닭"), "**architectStatus: WATCH**");
+  assert.equal(verdictOf("architectStatus: CLEAR\nVERDICT: ITERATE"), "VERDICT: ITERATE");
+  assert.equal(verdictOf("VERDICT: APPROVE\narchitectStatus: BLOCK"), "architectStatus: BLOCK", "막음이 이김");
+  assert.deepEqual(["architectStatus: BLOCK", "VERDICT: BLOCK", "**BLOCK**", "architectStatus: WATCH", null].map(blocked), [true, true, true, false, false]);
+  for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false], ["`architectStatus: CLEAR`", true], ["architectStatus: WATCH", false], ["architectStatus: BLOCK", false]]) assert.equal(approved(line), ok, String(line));
 });

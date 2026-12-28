@@ -41,7 +41,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | [references/vendor-rfp-structure.md](references/vendor-rfp-structure.md) | ★**요건 발의형 벤더 RFP 10절 구조** + 직발주 간이배점(40/30/20/10) + 물량 명시 + 노출 게이트 | 실증 레시피 |
 | [templates/rfp-skeleton.md](templates/rfp-skeleton.md) | 직발주(기본 모드)의 10절 틀. 요구사항표 + 간이배점표 + 검수 표 + 마일스톤 | 템플릿 |
 | [templates/rfp-skeleton-public.md](templates/rfp-skeleton-public.md) | 공공 입찰의 틀. 제안서 작성 요령 + 80/20 배점표 + 입찰 유의사항 | 템플릿 |
-| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음 | 도구 |
+| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음. 〈OPEN〉 의 수와 검수 지적의 처리를 세어 냄 | 도구 |
 | [scripts/md2docx.py](scripts/md2docx.py) | md→docx 변환(한국어 폰트·고정폭 표·페이지번호). pandoc/soffice 부재 환경용 → python-docx | 도구 |
 
 ## 워크플로우 (도구 오케스트레이션)
@@ -62,7 +62,7 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
      그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.
      계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다.
      ```
-   - `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 고친 안을 Architect 와 Critic 에게 다시 보여 `APPROVE` 가 나오거나 5회를 다 쓸 때까지 한다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다). 합의하지 못하면 가장 나은 안과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 보이고 묻는다. 합의했다고 적지 않는다.
+   - `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 고친 안을 Architect 와 Critic 에게 다시 보여 합의하거나 5회를 다 쓸 때까지 한다. 합의는 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. `codex-plan.md` 로 했으면 같은 회차의 둘이 모두 `VERDICT: APPROVE` 인 것이다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다). 합의하지 못하면 가장 나은 안과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 보이고 묻는다. 합의했다고 적지 않는다.
    - Codex: 이 세션의 `spawn_agent` 인자에 `agent_type` 이 있으면 OMX `$ralplan --deliberate` 를 부르고 계획만 쓰고 멈추라고 넘긴다(`$ultragoal` 로 넘어가지 않음). 없으면 OMX `$ralplan` 을 부르지 않고 대체 절차 `codex-plan.md`(Codex npm 길 `<S>/../banker-ralph-qa/references/codex-plan.md`, 플러그인 길 `<S>/../ralph-qa/references/codex-plan.md`, `<S>` 는 이 스킬 폴더)를 읽어 `--deliberate` 로 따른 뒤 3단계로 이어 간다. OMX `$ralplan` 은 역할을 지정할 수 없으면 멈추기 때문이다. 부른 OMX `$ralplan` 이 검토자 판정이 하나도 나오기 전에 실행 오류로 끝나도 같은 대체 절차로 이어 간다. 합의 실패나 사용자의 결정이 필요한 멈춤은 해당하지 않는다.
 3. **섹션 병렬 작성** — 5+ 섹션이면 `team`(워커별 절 담당), 소규모는 agent `oh-my-claudecode:writer`. 각 절은 2단계에서 고른 틀을 채우고 `references/`를 인용. 틀의 절은 이름과 차례를 지켜 모두 두고, 합치거나 빼지 않는다.
 4. **미검증 보강** — OPEN 항목(특히 망분리/PIPA/보안성심의/secure-coding)은 `autoresearch`/`deep-research`(0단계의 `lfm` 처럼 `banker` 이름으로 부른다) 또는 agent `document-specialist`로 **추가 리서치 후** SER에 반영. 미보강 시 〈OPEN〉 유지.
@@ -75,8 +75,17 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
    - ⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음. "검수 기준을 명시한다" 만 있거나 합격 조건으로 맞고 틀림을 가릴 수 없으면 불합격
    - ⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음. "범위와 권한을 제안한다" 로만 끝나면 불합격
    - ⑩ 업체가 모르는 내부 자료, 작성 지시, 결재나 검토 사정을 가리키는 말이 없음. 출처 열과 〈OPEN〉 안도 봄
+   - 검수하는 쪽에 지적마다 1부터 번호를 매기고(가벼운 것도 셈) 끝에 `지적 <수>건` 을 적으라고 한다. 답을 받으면 지적을 모두 `references/review-findings.json`(내부용, 발송하지 않음)에 적고, 고치면서 채운다. `total` 은 검수 답의 수다. 파일은 UTF-8 로 쓴다.
+     ```json
+     {"total": 2, "items": [
+       {"no": 1, "what": "지적한 내용", "done": true, "before": "없어져야 할 글", "after": "원고에 새로 쓴 글"},
+       {"no": 2, "what": "지적한 내용", "done": false, "why": "반영하지 않은 까닭"}]}
+     ```
+     `before` 와 `after` 는 원고의 글자 그대로 쓰고, 여러 곳이면 배열로 쓴다. 지적한 말이 다른 줄에도 있으면 `before` 에는 그 말만 짧게 적어 남은 곳까지 찾게 한다. 더하기만 했으면 `before` 를, 지우기만 했으면 `after` 를 뺀다. 일부만 고쳤으면 `false` 로 두고 남은 것을 `why` 에 적는다.
    - 하위 에이전트를 부르는 도구가 없거나 부름이 실패한 때만 건너뛴다. 위 이름이 목록에 없는 것은 건너뛸 까닭이 아니다. 그때는 마지막 글에 "별도 검수를 하지 않음" 과 까닭을 적는다. 저자가 직접 한 점검은 검수로 치지 않는다.
 6. **산출물 변환** — 5단계의 검수 답을 받았거나, 부를 도구가 없거나 부름이 실패한 뒤에만 `md2docx.py` 를 돌린다. 5단계의 지적을 고친 원고로 한다. 아래 §산출물.
+   - 변환 직전에 `node "<S>/scripts/vendor-check.mjs" --findings references/review-findings.json <발송본.md>` 를 돌린다(공공 입찰은 `--public` 도. 검수를 하지 못했으면 `--findings` 를 뺌). 지적이 남았다고 나오면 고치거나 `false` 와 까닭으로 바꾸고 다시 돌린다. 원고를 또 고치면 이 명령과 변환을 다시 한다.
+   - 마지막 글과 그 뒤의 답에 적는 〈OPEN〉 의 수와 지적의 처리는 마지막으로 돌린 출력의 "답에 그대로 옮길 줄" 만 글자 그대로 옮긴다. 직접 세거나 다른 명령으로 세지 않는다. `반영 안 함` 이 0건이 아니면 "모두 반영했다" 고 쓰지 않고, 반영하지 않은 지적의 줄도 빠짐없이 옮긴다.
 
 | 작업 | 권장 도구 |
 |---|---|

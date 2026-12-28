@@ -81,11 +81,12 @@ DEFAULTS = {
 MEDIA = ("film.webm", "first.webp", "last.webp")
 # 결과가 바뀐 build 의 마지막 줄. 작은 모델이 확인을 건너뛰고 완료라 하는 것을 막는다
 CHECK_LEFT = (
-    "지금 할 일: 확인 에이전트를 새로 띄워 이 결과의 판정을 받음. 글자만 고쳤어도, 앞 판정이 REJECT 였어도 새로 받음. "
+    "지금 할 일: 확인 에이전트를 새로 띄워 이 결과의 판정을 받음. 줄 글은 cache/check.md 에 채워져 있음. 글자만 고쳤어도, 앞 판정이 REJECT 였어도 새로 받음. "
     "그 마지막 줄을 report --verdict 에 주면 마지막 답에 적을 글이 완성됨. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
 LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
+CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
 # 닫힌 프록시를 줘서 node 가 밖으로 나가는 길을 막는다. 자기 PC 안의 주소는 그대로 둔다.
@@ -1364,7 +1365,7 @@ def _build(project, plan, threads, force=False):
         # 결과를 바꾸다 끊기면 옛 보고서 옆에 새 영상이 남는다. 그래서 내용까지 견준다
         if old.get("output") == output and old.get("files") == _media(project.out):
             _middle(c, project, project.out / "film.webm", tmp, ffmpeg)
-            return _swap_page(project, tmp, _drawn(layers, screens))
+            return _swap_page(project, tmp, secs, _drawn(layers, screens))
         film = _compose(c, project, plan, tmp, secs, ffmpeg)
         check = _check(c, project, tmp, film["frames"], ffmpeg)
         report = {
@@ -1388,7 +1389,7 @@ def _build(project, plan, threads, force=False):
         for name in (*MEDIA, *PAGE_FILES, "report.json"):
             os.replace(tmp / name, project.out / name)
     print(f"끝남: {project.out}. 영상 {film['bytes']}바이트, crf {film['crf']}")
-    _tell_report(project, report)
+    _tell_report(project, report, secs)
     print(*check, sep="\n")
     print(CHECK_LEFT)
     return 0
@@ -1409,8 +1410,20 @@ def _drawn(layers, screens):
     return f"{count('new')}. 다시 쓴 장: {count('reused')}"
 
 
-def _tell_report(project, report, now=None):
-    """보고에 옮길 줄. now 는 영상을 그대로 둔 build 가 그린 장이고, report 는 그 영상을 만든 build 의 것."""
+def _took(secs):
+    """걸린 시간의 합과 나눈 것. 보고에 그대로 옮길 글."""
+    names = {
+        "screens": "화면",
+        "blender": "입체 층",
+        "compose": "합성",
+        "encode": "영상",
+    }
+    rows = ", ".join(f"{word} {secs[k]:g}초" for k, word in names.items() if k in secs)
+    return f"{round(sum(secs.values()), 1):g}초({rows})"
+
+
+def _tell_report(project, report, secs, now=None):
+    """보고에 옮길 줄. secs 는 이번 build 의 시간. now 는 영상을 그대로 둔 build 가 그린 장이고, report 는 그 영상을 만든 build 의 것."""
     cfg, film = project.cfg, report["film"]
     (w, h), made = cfg["size"], _drawn(report["layers"], report["screens"])
     big = "x".join(str(round(n * cfg["stillScale"])) for n in cfg["size"])
@@ -1421,14 +1434,34 @@ def _tell_report(project, report, now=None):
         f"첫 그림과 끝 그림은 {big}",
         f"- 이번 build 에서 새로 그린 장: {now or made}",
         *([f"- 지금 영상을 만든 build 에서 새로 그린 장: {made}"] if now else []),
+        f"- 이번 build 에 걸린 시간: {_took(secs)}",
+        *(
+            [f"- 지금 영상을 만든 build 에 걸린 시간: {_took(report['secs'])}"]
+            if now
+            else []
+        ),
         f"- 알림: {' / '.join(notes) or '없음'}",
     ]
     number = _result_number(project.out)
     saved = json.dumps({"number": number, "lines": lines}, ensure_ascii=False)
     _write(project.cache / LINES, saved)
+    _write_number(project, report, number)
     print("보고에 옮길 줄. 아직 마지막 답이 아님. 판정을 받아 report 로 완성함")
     print(*lines, sep="\n")
     print(f"- 확인 판정: 비어 있음. 결과 {number} 를 본 판정이 필요함")
+
+
+def _write_number(project, report, number):
+    """같은 번호를 report.json 과 확인 에이전트에게 줄 글에 적는다. 손으로 옮기면 다른 값을 번호로 적는다."""
+    if report.get("number") != number:
+        rest = {k: v for k, v in report.items() if k != "number"}
+        text = json.dumps({"number": number, **rest}, ensure_ascii=False, indent=1)
+        _write(project.out / "report.json", text)
+    form = re.search(r"```text\n(.*?)```", CHECK_FORM.read_text("utf-8"), re.S)[1]
+    known = {"폴더": project.root, "S": HERE.parent}
+    for word, path in known.items():
+        form = form.replace(f"<{word}>", path.as_posix())
+    _write(project.cache / "check.md", form.replace("<결과 번호>", number))
 
 
 def _result_number(out):
@@ -1460,7 +1493,10 @@ def _verdict_gap(verdict, number):
     if len(said) != 1:
         return "판정이 APPROVE 나 REJECT 하나로 나오지 않음"
     if number not in verdict:
-        return f"판정한 결과의 번호가 지금의 {number} 이 아님. 앞의 결과를 본 판정임"
+        # 지금의 번호를 여기서 말하면 그것을 판정에 채워 넣는다
+        if re.search(r"결과 *[0-9a-f]{8}\b", verdict):
+            return "판정한 결과의 번호가 지금 결과의 번호가 아님. 앞의 결과를 본 판정임"
+        return "판정에 결과 번호가 없음. 채워 넣지 말고 새 에이전트에게 판정받을 것"
     return "판정이 REJECT 임. 고쳐서 다시 build 할 것" if said == {"REJECT"} else ""
 
 
@@ -1513,7 +1549,7 @@ def _hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _swap_page(project, tmp, now):
+def _swap_page(project, tmp, secs, now):
     """영상과 그림이 최신일 때. 대체 글이나 재생 코드만 바뀌었으면 그 파일만 바꾼다."""
     new = [
         n
@@ -1528,7 +1564,7 @@ def _swap_page(project, tmp, now):
         if new
         else "바뀐 것이 없어 결과를 그대로 둠"
     )
-    _tell_report(project, project.report, now)
+    _tell_report(project, project.report, secs, now)
     if new:
         print(CHECK_LEFT)
     return 0

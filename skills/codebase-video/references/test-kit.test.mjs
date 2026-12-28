@@ -122,6 +122,7 @@ if (process.env.FAKE_CRASH) {
   process.kill(process.pid, process.env.FAKE_CRASH);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 }
+if (job.do === 'check') console.log('CBV CAMERA ' + (text.match(/CAMERA (\\{.*\\})/) || [, '{"turn":0,"shift":0,"zoom":1}'])[1]);
 if (job.do === 'check' && /FAULT/.test(text)) console.log('CBV CHECK ' + JSON.stringify({ kind: '튐', what: 'box', value: 20, unit: '%', at: 0.5 }));
 const [w, h] = job.size.map((x) => Math.round((job.zoom ? x / job.zoom[2] : x + 2 * job.pad) * job.scale / 100));
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(ms || 0));

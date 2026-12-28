@@ -3,17 +3,20 @@
 // then builds the final report from the run folder and git: the headline, the stage table, ralph-qa's declaration
 // blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
-// "기록 없음"; only a run folder that cannot be read stops it.
+// "기록 없음"; only a run folder that cannot be read stops it, and an OMC ralph that is still on: its Stop hook
+// turns the answer back, and the summary of the cancel after it became the last answer.
 //
 //   node chain-final.mjs <run>
 //
-// Exit codes: 0 written, 1 the run folder could not be read, 2 usage.
+// Exit codes: 0 written, 1 the run folder could not be read or ralph is still on, 2 usage.
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nextStep, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
+import { CANCEL_FIRST, ralphOn } from "./ralph-signoff.mjs";
+import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
@@ -197,6 +200,12 @@ function taskLine(dir) {
   }
 }
 
+// The cost limit of the build, as run-cost.mjs kept it since this run began. Codex's ralph has none.
+function costOf(run, events) {
+  const built = events.some((e) => e.stage === "build" && e.status !== "skipped");
+  return run.runtime !== "codex" && run.repo && built ? [`- ${costLine(run.repo, process.env, Date.parse(run.createdAt))}`] : [];
+}
+
 export async function finalText(dir) {
   const run = readRun(dir);
   const { events, bad } = readEvents(dir);
@@ -206,7 +215,7 @@ export async function finalText(dir) {
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
-    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, "",
+    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
     "## 단계", "", ...stageTable(sum, events), "",
     "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
     `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",
@@ -224,8 +233,16 @@ export async function finalText(dir) {
 // An unfinished chain is told what comes next, and still gets its text.
 function notYet(dir) {
   if (summarize(readEvents(dir).events).overall !== "running") return "";
-  return `[다음 차례] 끝나지 않은 단계가 있음. ${nextStep(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
+  return `[다음 차례] 끝나지 않은 단계가 있음. ${nowLine(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
+}
+
+// What to do before the answer while OMC's ralph is on, or "". Codex's ralph keeps no such state.
+function held(dir) {
+  const run = readRun(dir);
+  if (run.runtime === "codex" || !run.repo || !ralphOn(run.repo, process.env)) return "";
+  const halted = !["done", "running"].includes(summarize(readEvents(dir).events).overall);
+  return `${notYet(dir)}${CANCEL_FIRST}\n${halted ? "멈춘 실행이라 승인 기록과 closeout 은 하지 않고 cancel 만 부른다.\n" : ""}`;
 }
 
 function keep(file, text) {
@@ -244,6 +261,11 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
   }
   try {
     const dir = resolve(argv[0]);
+    const first = held(dir);
+    if (first) {
+      out.write(first);
+      return 1;
+    }
     const text = await finalText(dir);
     out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
       + "두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음\n");

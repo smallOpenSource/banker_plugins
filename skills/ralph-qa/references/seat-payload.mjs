@@ -667,7 +667,7 @@ export function buildPayload(o) {
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
     const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate") });
-    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
+    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
     const todo = [rules.length ? ruleFilesTodo(rules) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
       ...seats, missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
@@ -676,7 +676,10 @@ export function buildPayload(o) {
     removeFile(`${ctx.idx}.lock`);
   }
 }
-// What run.md says of the last prepare in `dir`: its id, base, tree and repo. A folder without one was never prepared
+// The session a command runs in, as run.md holds it: verdicts tells this session's payload folders from the others' by it.
+export const sessionOf = (env) => `${env.CLAUDE_CODE_SESSION_ID || "-"} ${env.CODEX_THREAD_ID || "-"}`;
+
+// What run.md says of the last prepare in `dir`: its id, base, tree, repo and session. A folder without one was never prepared
 // (or its prepare stopped): nothing in it goes out.
 export function readRun(dir) {
   let text;

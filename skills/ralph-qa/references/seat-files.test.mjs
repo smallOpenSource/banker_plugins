@@ -20,7 +20,7 @@ test("prepare writes a whole instruction for every internal seat from a short.md
     const body = text(p, seat);
     assert.ok(body.startsWith(`${PREAMBLE.replace("<id>", "a1b2c3d4")}\n<review-data id="a1b2c3d4">\n사용자 요청: 할 일을 고쳐 줘.\n`), body.slice(0, 80));
     assert.ok(body.endsWith(`\n${LAST_ANSWER}\n`));
-    for (const has of [join(p.d, "raw.md"), join(p.d, "unsent.md"), join(w.repo, "README.md"), "게이트: 선언 없음(실행할 대상 없음)"]) assert.ok(body.includes(has), `${seat}: ${has}`);
+    for (const has of [join(p.d, "raw.md"), join(p.d, "unsent.md"), join(w.repo, "README.md"), seat.startsWith("backbone-si") ? "\n게이트: 선언 없음\n" : "\n게이트: 선언 없음(실행할 대상 없음)\n"]) assert.ok(body.includes(has), `${seat}: ${has}`);
     assert.doesNotMatch(body, /<id>|undefined|null|앞 반복\(/);
     assert.ok(!prompt.includes("\n") && prompt.replace(/\\/g, "/").endsWith(join(p.d, fileOf(seat)).replace(/\\/g, "/")), prompt);
   }
@@ -49,6 +49,21 @@ test("a caller's fixed sentence, author files and more seats go in by flag; a ga
   const sentence = w.prepare(["--author-file", "이 결정은 다시 쟁점으로 삼지 말 것"]);
   assert.deepEqual([sentence.code, sentence.json.stop], [3, "file"], "a sentence is no path");
   assert.equal(w.prepare(["--lens", "all"]).code, 2);
+});
+
+test("the no-gate reason is the author's word: every seat but the source-independent one gets it, in each round, and the report keeps it", (t) => {
+  const w = world(t);
+  const why = "외부 플래그 없음. 저자가 시험 명령으로 4/4 통과를 확인함";
+  const told = (p) => names(p.json.seats).map((s) => text(p, s).split("\n").filter((l) => l.startsWith("게이트:")));
+  const lines = [[`게이트: 선언 없음(${why})`], [`게이트: 선언 없음(${why})`], ["게이트: 선언 없음"]];
+  const first = w.prepare(["--no-gates", why]);
+  assert.deepEqual(told(first), lines);
+  assert.ok(!text(first, "backbone-si#3").includes("4/4") && !readFileSync(join(first.d, "raw.md"), "utf8").includes("4/4"), "nor by the files it is sent to");
+  const ids = first.json.seats.map((s, i) => w.claude(`agent${i}x`, s.prompt, [`${s.seat} 를 보았다\nVERDICT: APPROVE`]));
+  const v = w.run(["verdicts", "--iter", "1", ...names(first.json.seats).flatMap((s, i) => ["--answer", `${s}=${ids[i]}`])]).json;
+  assert.ok(w.run(["report", "--dir", v.dir, "--runtime", "claude", "--no-gates", why]).json.text.includes(`게이트: 선언 없음(${why})`));
+  assert.deepEqual(told(w.prepare(["--verdicts", v.dir, "--no-gates", why], { id: "b1b2c3d4" })), lines);
+  assert.deepEqual(told(w.prepare())[2], ["게이트: 선언 없음"], "with no reason given either");
 });
 
 test("a request that cannot be told from the author's text gives no seat file at all, with the way to write it", (t) => {
@@ -138,7 +153,29 @@ test("weak tests: the first round takes them all; with a last answer only what h
   assert.ok(!text(next, criteria).includes("raw-1.md"));
   assert.equal(readFileSync(join(next.d, "raw-1.md"), "utf8"), was);
   assert.notEqual(readFileSync(join(next.d, "raw.md"), "utf8"), was);
-  // what always blocks, whatever the round and the place
-  assert.match(TEST_AGAIN, /문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
-  assert.match(TEST_AGAIN, /앞에 blocker 로 낸 것이 풀리지 않았거나/);
+  assert.match(TEST_AGAIN, /다음 셋만 blocker 다: 앞에 blocker 로 낸 것이 풀리지 않은 것, 앞 반복 뒤의 변경이 새로 만들었거나 더 약하게 한 것, 앞 답에 없던 수용 기준이 [^.]*더해졌는데 그 기준에 관한 것\./);
+});
+
+test("a seat whose last round kept no diff gets the first round's rule: it cannot tell what has changed", (t) => {
+  const w = world(t);
+  const first = w.prepare();
+  const ids = first.json.seats.map((s, i) => w.claude(`agent${i}x`, s.prompt, ["본 것\nVERDICT: ITERATE"]));
+  const v = w.run(["verdicts", "--iter", "1", ...first.json.seats.flatMap((s, i) => ["--answer", `${s.seat}=${ids[i]}`])]).json;
+  const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
+  const si = text(next, "backbone-si#3(critic)");
+  assert.ok(si.includes("앞 반복(1)에 이 좌석이 낸 답의 원문이다.") && si.includes(TEST_FIRST) && !si.includes(TEST_AGAIN) && !si.includes("raw-1.md"));
+});
+
+test("what blocks in every round, for every seat: a broken sentence of the request or the rules, data loss, a crash", (t) => {
+  assert.match(PREAMBLE, /\(1\) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것\.[^]*\(2\) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤/);
+  assert.match(PREAMBLE, /\(1\)과 \(2\)는 몇 번째 반복에서 처음 보아도 blocker 다\./);
+  assert.match(PREAMBLE, /두 문장이 부딪쳐 함께 지킬 수 없는 자리에서 한쪽을 지켰으면, \(2\)가 아닌 한 참고다\./, "a conflict excuses no data loss");
+  assert.match(PREAMBLE, /blocker 하나를 찾았다고 멈추지 않는다\. 기준마다 바뀐 줄을 끝까지 보고, 찾은 blocker 를 이번 답에 모두 낸다\./);
+  assert.match(TEST_AGAIN, /이 제한은 시험의 약점에만 쓴다\. [^.]*문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
+  const w = world(t);
+  const first = w.prepare();
+  first.json.seats.forEach((s, i) => w.claude(`agent${i}x`, s.prompt, ["본 것\nVERDICT: ITERATE"]));
+  const v = w.run(["verdicts", "--iter", "1", "--from", first.d]).json;
+  const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
+  for (const s of names(next.json.seats)) assert.ok(text(next, s).startsWith(PREAMBLE.replace("<id>", "b1b2c3d4")), s);
 });

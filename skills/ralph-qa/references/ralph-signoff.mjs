@@ -1,0 +1,137 @@
+#!/usr/bin/env node
+/**
+ * ralph-signoff: writes a reviewer's approval into the PRD of OMC's ralph (Claude Code), from the record of that reviewer.
+ *
+ *   node ralph-signoff.mjs <repo>
+ *
+ * `omc ralph closeout` wants `architectVerified` on every story. OMC sets it from a Stop hook, one story per stop, and
+ * only for an Architect that answered the hook's own request, so a reviewer a skill asks itself never counts. This sets
+ * it when the last reviewer since ralph started approved (review-records.mjs) and no file of the run changed after that
+ * answer. Nothing else sets it: without that record the PRD stays as it is, and the skill's report says so.
+ * Exit: 0 signed, 1 not signed and why, 2 a wrong call.
+ *
+ * The other exports are what a report asks about the run: the files changed since a commit, whether the last approval
+ * still holds, and whether ralph is still on (its Stop hook then turns every last answer back).
+ * front-qa's copy is the source; skills/ralph-qa and skills/visual-ralph hold copies (scripts/sync-adapter.js).
+ */
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { approved, readReviews } from "./review-records.mjs";
+
+export const RULES = "rules-for-review.md";
+const STALE = 2 * 60 * 60 * 1000; // OMC's Stop hook lets a state go that nobody touched for this long
+
+// git's answer in the repo, or null. No stdin: the Codex sandbox on Linux gives a child none it can read.
+export function git(repo, ...args) {
+  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] });
+  return r.status === 0 ? r.stdout : null;
+}
+
+export const changedAt = (file) => { try { const s = statSync(file); return Math.max(s.ctimeMs, s.mtimeMs); } catch { return 0; } };
+
+// The commit the run started from: the last one before `since` (ms), unless `told` names it.
+export function baseOf(repo, told, since) {
+  const commit = told ? git(repo, "rev-parse", "--verify", "--quiet", `${told}^{commit}`) : since && git(repo, "rev-list", "-1", `--before=${Math.floor(since / 1000)}`, "HEAD");
+  return commit?.trim().slice(0, 12) || null;
+}
+
+/**
+ * The newest change to a file of the run, from the commit `base` to the work tree: { file, at (ms) } or null. A file that
+ * is gone has the time of its folder. `fresh` adds the files git does not track yet; a gate may write such files too.
+ */
+export function lastChange(repo, base, fresh = false) {
+  if (!base) return null;
+  const names = (...args) => (git(repo, ...args) || "").split("\0").filter(Boolean);
+  const files = names("diff", "--name-only", "--relative", "-z", base).filter((f) => !/^\.om[cx]\//.test(f))
+    .concat(fresh ? names("ls-files", "--others", "--exclude-standard", "-z").filter((f) => !/^\.[^/]+\//.test(f)) : []);
+  const timeOf = (path) => (existsSync(path) ? statSync(path).mtimeMs : timeOf(dirname(path)));
+  return files.map((file) => ({ file, at: timeOf(join(repo, file)) })).sort((a, b) => b.at - a.at)[0] || null;
+}
+
+// What is wrong with the last answer of the code's reviewers, or "". An approval is of the code as it was then.
+export function lastProblem(last, change) {
+  if (!last) return "구현을 본 검토자가 없음. 구현 검토부터 받음";
+  const said = last.held || last.verdict;
+  if (said && !approved(said)) return `구현을 본 마지막 판정이 승인이 아님(${last.by}: "${said}"). 고칠 것을 고치고 검토를 다시 받음`;
+  return change && change.at > last.at ? `마지막 승인(${last.by}) 뒤에 바뀐 파일이 있음: ${change.file}. 검토자에게 지금 코드를 다시 보임` : "";
+}
+
+const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
+const sessionDir = (repo, env) => (/^[\w-]{4,100}$/.test(env.CLAUDE_CODE_SESSION_ID || "") ? join(repo, ".omc", "state", "sessions", env.CLAUDE_CODE_SESSION_ID) : "");
+
+/** Whether OMC's ralph is still on in this session, so that its Stop hook would turn the last answer back. */
+export function ralphOn(repo, env) {
+  const dir = sessionDir(repo, env), s = dir && readJson(join(dir, "ralph-state.json"));
+  const touched = s ? Math.max(...[s.last_checked_at, s.updated_at, s.started_at].map((t) => Date.parse(t) || 0)) : 0;
+  return s?.active === true && Date.now() - touched < STALE;
+}
+
+export const CANCEL_FIRST = "아직 보내지 않음: ralph 가 켜져 있어 지금 답을 내면 OMC 의 Stop 훅이 막고, 그 뒤의 정리 글이 마지막 답이 된다.\n"
+  + "다음 할 일: ralph 의 남은 마무리(검토 승인 기록, closeout)를 하고 `/oh-my-claudecode:cancel` 을 부른다(안 되면 `--force`). cancel 의 정리 글은 답으로 내지 않고, 같은 턴에서 이 명령을 그대로 다시 실행해 나온 글을 마지막 답으로 보낸다.";
+
+// When ralph started in this session (ms), or 0. An OMC before 5.29 wrote another name.
+function startOf(dir) {
+  return ["ralph-state.json", "ralph.json"].map((n) => Date.parse(readJson(join(dir, n))?.started_at) || 0).find(Boolean) || 0;
+}
+
+// Where OMC looks for the PRD, in its order.
+function prdOf(repo, dir) {
+  const file = [join(dir, "prd.json"), join(repo, "prd.json"), join(repo, ".omc", "prd.json")].find((f) => existsSync(f)), prd = file && readJson(file);
+  return Array.isArray(prd?.userStories) && prd.userStories.length ? { file, prd } : null;
+}
+
+// OMC's mark of the criteria a story was done to. A story that is done but has no mark gets the one of its criteria now.
+function criteriaOf({ acceptanceCriteria = [], criterionAmendments }) {
+  return `sha256:${createHash("sha256").update(JSON.stringify({ acceptanceCriteria, criterionAmendments: criterionAmendments || [] })).digest("hex")}`;
+}
+
+function sign({ file, prd }) {
+  const userStories = prd.userStories.map((s) => {
+    const mark = s.completionCriteriaRevision || criteriaOf(s);
+    return { ...s, completionCriteriaRevision: mark, architectVerified: true, architectVerificationCriteriaRevision: mark };
+  });
+  const fresh = `${file}.${randomBytes(6).toString("hex")}.new`;
+  writeFileSync(fresh, `${JSON.stringify({ ...prd, userStories }, null, 2)}\n`, { flag: "wx" });
+  renameSync(fresh, file);
+}
+
+const NO_HANDS = "`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다.";
+const next = (id) => `다음 할 일은 이 차례다.
+1. 슬롭 정리가 남았으면 하고 \`omc ralph closeout --deslop <completed|skipped> --session ${id}\`, \`omc ralph verify --session ${id}\`
+2. \`/oh-my-claudecode:cancel\`. 그 전에 답을 내면 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
+3. 같은 턴에서 부른 스킬의 다음 단계나 보고로 간다. 마지막 답은 그 스킬의 보고다
+closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다. 그 오류 줄을 보고에 적는다(front-qa 는 자료의 closeout 칸, visual-ralph 는 report 의 --closeout). ${NO_HANDS}`;
+const refused = (why) => `적지 않음: ${why}
+다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다.`;
+
+function openStories(prd) {
+  const open = prd.userStories.filter((s) => s.passes !== true).map((s) => s.id);
+  return open.length ? `prd.json 에 끝냈다고 적지 않은 이야기: ${open.join(", ")}. 수용 기준을 확인한 이야기에만 passes 를 true 로 적음(completionCriteriaRevision 은 이 명령이 채움)` : "";
+}
+
+export function main(argv, env) {
+  const repo = argv[0] && resolve(argv[0]), dir = repo ? sessionDir(repo, env) : "", id = env.CLAUDE_CODE_SESSION_ID;
+  if (argv.length !== 1 || !dir) return ["사용법: Claude Code 안에서 node ralph-signoff.mjs <저장소>", 2];
+  const found = prdOf(repo, dir);
+  if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id)}`, 1];
+  // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
+  const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
+  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음"), 1];
+  const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
+  if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id)}`, 0];
+  const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
+  const problem = openStories(found.prd) || lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true));
+  if (problem) return [refused(problem), 1];
+  sign(found);
+  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${next(id)}`, 0];
+}
+
+const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+if (process.argv[1] && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url))) {
+  const [out, status] = main(process.argv.slice(2), process.env);
+  console.log(out);
+  process.exitCode = status;
+}

@@ -112,7 +112,7 @@ test("a stopped chain: STOPPED headline, its open blockers and the way to go on"
 test("an unfinished chain is told what comes next and still gets its text", async () => {
   const { code, before, sent } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "started" }]));
   assert.equal(code, 0);
-  assert.match(before, /^\[다음 차례\] 끝나지 않은 단계가 있음\. 3\/9 합의 계획: [^]*stopped 를 까닭과 함께 기록/);
+  assert.match(before, /^\[다음 차례\] 끝나지 않은 단계가 있음\. 지금은 3\/9 합의 계획\. [^]*stopped 를 까닭과 함께 기록/);
   assert.match(sent, /^STOPPED\(합의 계획, [^\n]*건너뜀\)/);
 });
 
@@ -163,6 +163,52 @@ test("a preview on record gives its address and the command that ends it", async
   assert.match((await finalOf(dir)).sent, /- 미리보기: http:\/\/localhost:1\/ \(지금 응답은 확인하지 못함\)\n- 끄기: `node "[^"]+serve\.mjs" --stop "[^"]+261228-0551-6db2"`/);
 });
 
+test("OMC's ralph still on: no report yet, the cancel first; a run that stopped is not told to sign off", async () => {
+  const repo = join(tmp, "ralph-on");
+  const file = join(repo, ".omc", "state", "sessions", "sess-1", "ralph-state.json");
+  mkdirSync(resolve(file, ".."), { recursive: true });
+  const state = (s) => writeFileSync(file, JSON.stringify({ active: true, started_at: new Date().toISOString(), ...s }));
+  const text = async (dir) => {
+    const out = { text: "", write(s) { this.text += s; } };
+    return { code: await main([dir], out, out), text: out.text };
+  };
+  const before = process.env.CLAUDE_CODE_SESSION_ID, root = process.env.OMC_STATE_DIR;
+  process.env.CLAUDE_CODE_SESSION_ID = "sess-1";
+  delete process.env.OMC_STATE_DIR;
+  try {
+    const run = { repo, runtime: "claude" };
+    const [ended, stopped] = [runWith(FULL, { run }), runWith([...FULL.slice(0, 6), { stage: "build", status: "stopped", reason: "결정 필요" }], { run })];
+    state();
+    for (const [dir, halted] of [[ended, false], [stopped, true]]) {
+      const r = await text(dir);
+      assert.equal(r.code, 1);
+      assert.match(r.text, /아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`/);
+      assert.equal(/승인 기록과 closeout 은 하지 않고 cancel 만 부른다/.test(r.text), halted);
+      assert.doesNotMatch(r.text, /\[보낼 글\]/);
+      assert.ok(!existsSync(join(dir, "final.md")));
+    }
+    assert.equal((await text(runWith(FULL, { run: { repo, runtime: "codex" } }))).code, 0, "Codex keeps no such state");
+    assert.equal((await text(runWith(FULL, { run: { runtime: "claude" } }))).code, 0, "an old run without the repo");
+    state({ active: false });
+    assert.match((await text(stopped)).text, /\[보낼 글\]/);
+  } finally {
+    for (const [k, v] of [["CLAUDE_CODE_SESSION_ID", before], ["OMC_STATE_DIR", root]]) v === undefined ? delete process.env[k] : (process.env[k] = v);
+  }
+});
+
+test("the cost limit of the build is the script's line: settled since the run began, also in another session", async () => {
+  const repo = join(tmp, "cost"), file = join(repo, ".omc", "plans", "run-cost.json");
+  mkdirSync(resolve(file, ".."), { recursive: true });
+  const line = async (events, run) => /^- 비용 한도: .*$/m.exec((await finalOf(runWith(events, { run: { repo, runtime: "claude", ...run } }))).sent)?.[0];
+  const settled = (at) => writeFileSync(file, JSON.stringify({ session: "an-earlier-session", how: "free", said: "한도 없이", at }));
+  settled("2026-12-28T00:10:00.000Z");
+  assert.equal(await line(FULL), '- 비용 한도: 사용자의 답("한도 없이")대로 한도 없이 진행함');
+  settled("2026-12-27T00:00:00.000Z");
+  assert.equal(await line(FULL), "- 비용 한도: 사용자의 답 없이 한도 없이 진행함", "an answer from before this run is not its own");
+  assert.equal(await line(FULL, { runtime: "codex" }), undefined);
+  assert.equal(await line([{ stage: "preflight", status: "done" }, { stage: "research", status: "stopped", reason: "까닭" }]), undefined, "nothing was built");
+});
+
 test("declarationOf and clip", () => {
   assert.equal(declarationOf(`앞\r\n${BLOCK("APPROVE", 1).replaceAll("\n", "\r\n")}\r\n뒤`), BLOCK("APPROVE", 1));
   for (const none of [null, "", "반복: 1/5", "프로브(관측): 없음\n판정: APPROVE"]) assert.equal(declarationOf(none), null);
@@ -176,7 +222,7 @@ test("command line: usage 2, no run folder 1, and the ledger's next names this v
   assert.equal(node(script).status, 2);
   assert.equal(node(script, tmp).status, 1);
   const dir = runWith(FULL, { files: REPORTS });
-  const next = JSON.parse(node(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)), "show", dir).stdout).next;
+  const next = JSON.parse(node(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)), "show", dir).stdout).now;
   const [, file, run] = /^모든 단계가 끝남\. `node "([^"]+)" "([^"]+)"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보냄$/.exec(next);
   assert.ok(existsSync(file));
   const r = node(file, run);

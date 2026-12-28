@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# 새로 연 터미널에서 샌드박스의 기반과 rust, git, Codex 가 되는지 재고 [보낼 글] 을 냄. 아무것도 깔거나 내려받지 않고 설정도 바꾸지 않음.
+# 쓰기: bash setup-check.sh   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
+. "$(dirname "$0")/new-shell.sh"
+NS_MORE="$HOME/.cargo/bin"
+OS=$(uname -s)
+export BK_TOML="${CODEX_HOME:-$HOME/.codex}/config.toml" BK_JSON="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+case "$BK_TOML" in /*) ;; *) BK_TOML="$PWD/$BK_TOML" ;; esac
+case "$BK_JSON" in /*) ;; *) BK_JSON="$PWD/$BK_JSON" ;; esac
+
+# see <초> <도구> <명령> <이름> <판의 꼴> <칠 명령>. 끝까지 돌지 못한 것은 안 된다고 하지 않고 미확인으로 적음
+see() {
+  ask "$1" "$2" "$3"
+  case "$CODE" in
+    0) works "$4$([ -n "$5" ] && printf ' %s' "$(pick "$5")")" "$3" ;;
+    *[!0-9]*) unsure "$4" "$3" ;;
+    *) fails "$4" "$3" "$6" ;;
+  esac
+}
+unsure() { local line; line=$(why); say no "$(printf '%s: 미확인. `%s` %s%s. 다시 볼 명령: `%s`' "$1" "$2" "$(code)" "${line:+, 오류: $line}" "$2")"; }
+# 다른 샌드박스 안이라 샌드박스를 겹쳐 띄우지 못한 것. 깔리지 않았다는 뜻이 아님
+nested() { case "$OUT" in *"sandbox_apply: Operation not permitted"*) return 0 ;; esac; return 1; }
+
+linux_fix() {
+  if command -v apt-get > /dev/null 2>&1; then printf '`sudo apt-get install -y %s`' "$1"
+  else printf '`sudo dnf -y install epel-release && sudo dnf -y install %s`' "$1"; fi
+}
+value() { cat "/proc/sys/$1" 2> /dev/null; }
+check_userns() {
+  local max clone armor fix
+  max=$(value user/max_user_namespaces) clone=$(value kernel/unprivileged_userns_clone) armor=$(value kernel/apparmor_restrict_unprivileged_userns)
+  fix="없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"
+  [ "$armor" = 1 ] && fix="없음(한 줄로 안 됨. 이 스킬 1절의 AppArmor 프로필, root 필요)"
+  [ "$clone" = 0 ] && fix="\`echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf && sudo sysctl -p /etc/sysctl.d/99-userns.conf\`"
+  [ "$max" = 0 ] && fix="\`echo 'user.max_user_namespaces=15000' | sudo tee /etc/sysctl.d/99-userns.conf && sudo sysctl -p /etc/sysctl.d/99-userns.conf\`"
+  see 20 bwrap 'bwrap --unshare-user --ro-bind / / true' "bwrap 의 userns 격리(user.max_user_namespaces=${max:-없음}, unprivileged_userns_clone=${clone:-없음}, apparmor_restrict_unprivileged_userns=${armor:-없음})" '' "$fix"
+}
+check_linux() {
+  see 20 bwrap 'bwrap --version' bubblewrap '[0-9]+(\.[0-9]+)+' "$(linux_fix bubblewrap)"
+  [ "$MODE" = none ] || check_userns
+  see 20 socat 'socat -V' 'socat(Claude Code 샌드박스의 네트워크 프록시가 씀)' 'version [0-9]+(\.[0-9]+)+' "$(linux_fix socat)"
+}
+check_macos() {
+  local try="sandbox-exec -p '(version 1)(allow default)' /usr/bin/true"
+  say note "Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음"
+  ask 20 sandbox-exec "$try"
+  if [ "$CODE" != 0 ] && nested; then
+    unsure "sandbox-exec(Seatbelt) 는 있음($AT). 격리 실행은" "$try"
+    say note "이 세션은 이미 다른 macOS 샌드박스 안에서 돎. 여기서 Claude Code 의 sandbox 를 켜면 이 세션의 Bash 가 모두 종료 71 로 막힘"
+  else see 20 sandbox-exec "$try" 'sandbox-exec(Seatbelt), 격리 실행' '' '없음(macOS 의 기본 명령). `/usr/bin/sandbox-exec` 가 있는지 봄'; fi
+}
+
+check_rust() {
+  local tool
+  for tool in cargo rustc; do
+    see 60 $tool "$tool --version" "$tool" '[0-9]+(\.[0-9]+)+' "\`curl --proto '=https' --tlsv1.2 -sSf -o ~/rustup-init.sh https://sh.rustup.rs && sh ~/rustup-init.sh -y\`"
+  done
+}
+check_git() {
+  ask 20 git 'git config --global --get-all safe.directory'
+  if [ "$CODE" = 1 ] && [ -z "$OUT" ]; then say no "git safe.directory: 등록된 것이 없음(\`git config --global --get-all safe.directory\`, 종료 1). 모든 폴더를 등록하는 명령: \`git config --global --add safe.directory '*'\`"
+  else see 20 git 'git config --global --get-all safe.directory' "git safe.directory $(printf '%s' "$OUT" | tr '\n' ' ')" '' '없음(git 을 먼저 깖)'; fi
+}
+
+# config.toml 을 Python 3.11 이상의 tomllib 로 읽음. 그런 Python 이 없으면 종료 3
+check_toml() {
+  local mode
+  if [ ! -f "$BK_TOML" ]; then say note "Codex 설정 파일이 이 확인 때 없음: $BK_TOML"; return; fi
+  for mode in new now; do
+    ns_run 30 $mode "for p in python3.14 python3.13 python3.12 python3.11 python3; do command -v \$p > /dev/null && \$p -c 'import tomllib' 2> /dev/null && { \$p -c 'import os, tomllib; d = tomllib.load(open(os.environ[\"BK_TOML\"], \"rb\")); print(\"sandbox_mode=%s, network_access=%s\" % (d.get(\"sandbox_mode\"), d.get(\"sandbox_workspace_write\", {}).get(\"network_access\")))'; break; }; done"
+    [ -n "$OUT" ] && break
+  done
+  if [ -n "$(pick '^sandbox_mode=.*')" ]; then say ok "Codex 설정 파일의 TOML 이 맞음: $BK_TOML ($(pick '^sandbox_mode=.*'))"
+  elif [ -z "$OUT" ]; then say no "Codex 설정 파일의 TOML: 미확인($BK_TOML). Python 3.11 이상을 찾지 못함. setup-python 스킬로 깐 뒤 이 확인을 다시 돌림"
+  else say no "Codex 설정 파일의 TOML 이 틀림: $BK_TOML, 오류: $(printf '%s\n' "$OUT" | tail -n 1). 칠 명령: 없음(그 줄을 고침)"; fi
+}
+check_codex() {
+  local try='codex sandbox -- echo sandbox-ok'
+  ask 30 codex 'codex --version'
+  if [ "$MODE" = none ]; then say note "codex 명령을 새 셸과 이 세션의 PATH 에서 찾지 못함. Codex 샌드박스는 돌려 보지 않음"; return; fi
+  see 30 codex 'codex --version' codex '[0-9]+(\.[0-9]+)+' '`npm i -g @openai/codex`'
+  ask 30 codex "$try"
+  if [ "$CODE" != 0 ] && nested; then unsure 'Codex 샌드박스(이 세션이 이미 다른 macOS 샌드박스 안이라 겹쳐 띄우지 못함. 새 터미널에서 봄)' "$try"
+  else see 30 codex "$try" 'Codex 샌드박스 안에서 명령을 돌려 봄' '' "\`$try\`(위의 오류를 고친 뒤)"; fi
+}
+check_claude() {
+  ns_run 20 now "python3 -c 'import json, os; print(\"sandbox=\" + json.dumps(json.load(open(os.environ[\"BK_JSON\"], encoding=\"utf-8-sig\")).get(\"sandbox\")))'"
+  if [ ! -f "$BK_JSON" ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 없음: $BK_JSON"
+  elif [ "$CODE" = 0 ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 $(pick '^sandbox=.*' | cut -c9-) (null 은 없음): $BK_JSON. 실제로 격리되는지는 미확인"
+  else say no "Claude Code 의 sandbox 설정: 미확인. $BK_JSON 을 읽지 못함($(code), 오류: $(why)). 칠 명령: 없음(파일을 열어 봄)"; fi
+}
+
+case "$OS" in Linux) check_linux ;; Darwin) check_macos ;; esac
+check_rust
+check_git
+check_toml
+check_codex
+check_claude
+finish

@@ -29,7 +29,7 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
    - 종료 1: 한글이 네모로 나옴. 출력에 쓸 수 있는 글꼴이 있으면 `<puml>` 의 글꼴 지정을 그것으로 바꾸고 다시 확인. 없으면 깨진다고 알리고 글꼴을 설치할지 물음. 설치하지 않으면 PNG 의 한글이 깨졌다고 보고.
    - 종료 2: 확인하지 못함. "한글 확인 못 함" 으로 보고.
    - 종료 0 이 아니면 그림을 어떻게 보았든 "한글 깨짐 없음" 이라 적지 않음.
-   - 렌더: `java -jar <jar> -charset UTF-8 -tpng <puml>`. PNG 는 `<puml>` 옆에 생김. `-o <폴더>` 는 지금 폴더가 아니라 `<puml>` 의 폴더 기준이라 쓰지 않음(`output/architecture/output/architecture/` 가 생김). 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
+   - 렌더: `java -jar <jar> -charset UTF-8 -tpng <puml>`. PNG 는 `<puml>` 옆에 생김. `-o <폴더>` 는 지금 폴더가 아니라 `<puml>` 의 폴더 기준이라 쓰지 않음(`output/architecture/output/architecture/` 가 생김). 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. 종료 0 이어도 `Can't create cache file!` 이 나왔거나 PNG 가 0바이트면 글꼴 문제가 아니라 Java 가 임시 폴더에 쓰지 못한 것: `java "-Djava.io.tmpdir=<puml 의 폴더>" -jar <jar> -charset UTF-8 -tpng <puml>` 로 다시 그림. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
 5. **편집가능 PPTX 빌드**: `build_pptx_template.py` 복사·수정(NODES/EDGES/OUT/TITLE) → `python3` 실행 → `output/architecture/<name>.pptx`. 네이티브 도형이라 PowerPoint에서 이동/편집 가능.
 6. **PPTX 구조검증**(soffice 없음): 재오픈해 슬라이드 수·커넥터(`p:cxnSp`)·화살촉(`a:tailEnd`)·경계이탈 0·노드 텍스트 확인. **픽셀 렌더는 "Unknown" 명시**(시각은 동일 토폴로지 PNG로 대체).
 7. **배치 + 커밋**: 산출물(puml/png/pptx) → `output/architecture/`. 커밋은 **`git add <명시경로>` → `git diff --cached --stat` 검토 → commit**(인덱스 전체가 커밋되므로 pre-staged 혼입 방지). push는 사용자 "push" 시.
