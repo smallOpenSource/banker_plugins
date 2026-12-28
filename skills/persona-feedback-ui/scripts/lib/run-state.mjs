@@ -338,6 +338,10 @@ function madeBy(runDir, name) {
   try { const [file, say] = MADE[name]; return `(${say(readJson(join(runDir, file)))})`; } catch { return ''; } // no summary is no reason to stop
 }
 
+// A session set a wakeup of 20 minutes while the name and summary agents worked. It rang right after the question of
+// checkpoint 2, and the short answer to it covered the question.
+const NO_TIMER = '기다릴 때: 하위 에이전트가 끝나면 알림이 옴(Codex 는 wait_agent). 깨우기(ScheduleWakeup)나 되풀이 예약(CronCreate)을 걸지 않음. 물음이나 보고 뒤에 울려 그 답이 덮음';
+
 /**
  * The last lines of a command after checkpoint 1: the next phase and that nobody is asked before it. Runs ended their
  * turn there with a summary, or to ask whether the cost is all right. '' where the session has to stop or wait: before
@@ -351,7 +355,7 @@ export function goOn(runDir) {
   const where = show ? '다음 단계: 확인 2. 그 단계의 명령: draft open 을 아직 하지 않았으면 먼저 하고, checkpoint open 2'
     : run.phases[next.name].status === 'running' ? `하던 단계: ${at} ${next.name}` : `다음 단계: ${at} ${next.name}. 그 단계의 명령: ${COMMAND[next.name]}`;
   const until = asked ? '더 묻는 자리는 없음. finish 를 마치고 결과 보고를 보낼 때까지' : '다음에 묻는 자리는 확인 2. 그 전에는';
-  return `${where}\n묻지 않고 같은 턴에서 이어 감. ${until} 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n`;
+  return `${where}\n${NO_TIMER}\n묻지 않고 같은 턴에서 이어 감. ${until} 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n`;
 }
 
 function resumeRun(runDir, mock, stdout) {

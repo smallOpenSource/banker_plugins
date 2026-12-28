@@ -489,7 +489,11 @@ test('after checkpoint 1 a command ends with the next phase and where the next q
   rs.openCheckpoint(dir, 1);
   assert.equal(rs.goOn(dir), '', 'checkpoint 1 waits for its answer');
   rs.closeCheckpoint(dir, 1);
-  upTo('panel', 'previews');
+  rs.beginPhase(dir, 'panel', {});
+  assert.match(rs.goOn(dir), /^하던 단계: 4 panel\n기다릴 때: [^\n]*ScheduleWakeup[^\n]*CronCreate[^\n]*걸지 않음[^\n]*\n/, 'where the name and summary agents are waited for');
+  rs.writeJson(join(dir, 'panel.json'), {});
+  rs.finishPhase(dir, 'panel', ['panel.json']);
+  upTo('opinions', 'previews');
   assert.match(rs.goOn(dir), /^다음 단계: 9 previews\. 그 단계의 명령: preview build\n/);
   assert.match(rs.goOn(dir), ask);
   rs.beginPhase(dir, 'previews', {});
