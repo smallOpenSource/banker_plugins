@@ -62,8 +62,11 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - 로컬 커밋은 승인 뒤에 `TEST_FLOOR` 와 함께 한다. Codex 는 `ralph` 의 `done` 이 `RALPH COMPLETE` 를 낸 뒤다. 먼저 커밋하면 게이트와 승인이 모두 낡는다.
    - 위험 스테이지(env·deps·build·CSS토큰·스키마)는 **전체 parity-gate** 실행.
 4. **홀리스틱 리뷰(Step7)**: critic(opus, 3단계와 같은 하위 에이전트를 새로 부름)이 **스펙 N항목의 항목별 충족 + 레퍼런스 parity + 교차충돌 0 + 불변 보존**을 검증(충족표).
-5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경.
-6. **regression(Step7.6)** + `/oh-my-claudecode:cancel`.
+5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경. 고친 것이 있으면 4단계의 critic 에게 다시 보인다. 승인은 그때 본 코드의 승인이다.
+6. **regression(Step7.6)** 과 끝맺음. Codex 는 `ralph` 의 `done` 까지가 이 단계다. Claude Code 는 로컬 커밋 뒤에 아래 차례로 한다.
+   - `node "<F>/ralph-signoff.mjs" "<저장소>"` 를 실행한다. `omc ralph closeout` 은 이야기마다 `architectVerified` 를 요구하는데, OMC 는 그것을 Stop 훅이 따로 띄우게 한 검토로만 세워 3단계와 4단계의 critic 승인을 세지 않는다. 이 스크립트는 구현을 본 마지막 검토자의 `APPROVE` 가 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 그 승인을 PRD 에 적는다. `architectVerified` 를 손으로 적지 않는다.
+   - 출력의 `다음 할 일` 대로 `closeout`, `verify`, `/oh-my-claudecode:cancel` 을 한다.
+   - **closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다.** 그 오류 줄을 완료 보고 자료의 `closeout` 칸에 적고 완료 보고로 간다. 완료인지는 아래 관문과 완료 보고의 스크립트가 정한다.
 
 ## 루프/중단 (사용자 directive)
 - **/loop**: 모든 문제 해결까지 진행. credit/llm/token 비용 비고려.
@@ -90,7 +93,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 - 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 `APPROVE` 를 대신하고, 아래 자료의 `plan.agreed` 에 그 답을 적는다.
 - Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다. 스테이지와 홀리스틱 리뷰의 판정은 따로 띄운 검토자의 답에서만 오고, 아래 보고의 `구현 검토` 칸에 그 검토자의 이름과 판정 줄로 나온다.
-- 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 아래 자료의 `stopped` 에 멈춘 단계와 오류를 적어 미완료로 보고한다.
+- 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 아래 자료의 `stopped` 에 멈춘 단계와 오류를 적어 미완료로 보고한다. `omc ralph closeout` 의 거부만은 이 경우가 아니다(6단계).
 
 ## 완료 보고
 

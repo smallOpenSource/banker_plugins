@@ -7,7 +7,7 @@
  *
  *   readReviews({ codex, since, env })  { rounds, architect, critic, after, lines }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
- *     after the plan as { label, line, silent }. A reviewer of the code that never gave a verdict line is there too, with
+ *     after the plan as { label, line, silent, at }. A reviewer of the code that never gave a verdict line is there too, with
  *     line null, and silent when it left no answer at all. `since` (ms) leaves out an earlier run of the same session.
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
@@ -151,6 +151,6 @@ export function readReviews({ codex, since = 0, env }) {
   const last = (role) => plan.filter((a) => a.role === role).pop()?.line ?? null;
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"),
     after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, end)).sort((a, b) => a.at - b.at)
-      .map(({ label, line, silent = false }) => ({ label, line, silent })),
+      .map(({ label, line, at, silent = false }) => ({ label, line, at, silent })),
     lines: answers.map(({ role, line }) => ({ role, line })) };
 }
