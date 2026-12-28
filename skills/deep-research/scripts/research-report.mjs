@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { answers, compare, fetchPages } from './page-text.mjs';
+import { answerOf, compare, fetchPages } from './page-text.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -528,34 +528,47 @@ export function reviewOffline(data) {
   return wrong.length ? wrong : gateProblems(text(data.cause), tried);
 }
 
-export function renderOffline(data) {
+export function renderOffline(data, blind = '') {
   const lines = [...new Set(data.tried.map((t) => `\`${text(t.tool)}\`${t.url ? ` ${parsed(text(t.url)).hostname}` : ''}: ${text(t.error) || '이 세션의 도구 목록에 없음'}`))];
   const why = text(data.cause) === '도구 없음' ? 'Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음' : lines[0];
-  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
+  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, ...(blind ? [`- 확인하지 못함: 위의 오류는 도구가 낸 것이고, 스크립트가 직접 열어 보지는 못함(${blind}). 웹이 정말 막혔는지는 미확인`] : []), '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
+}
+
+// 적힌 주소를 호스트마다 하나씩 직접 열어 본다. 하나라도 응답이 오면 그친다. { got } 응답이 온 주소, { blind } 하나도 재지 못한 까닭
+function openAgain(tried) {
+  const byHost = new Map(tried.map((t) => text(t.url)).filter(Boolean).map((u) => [new URL(u).hostname, u])), end = Date.now() + 60000;
+  let blind = '', measured = 0;
+  for (const url of byHost.values()) {
+    if (Date.now() > end) break;
+    const { code, why } = answerOf(url);
+    if (code) return { got: { url, code } };
+    if (why) blind = why; else measured += 1;
+  }
+  return measured ? {} : { blind };
 }
 
 // 연결되지 않았거나 읽지 못했다는 것이 사실이 아니면 { why, urls }. 모델이 옮긴 오류만 믿지 않고 직접 열어 본다
-// 꺼진 도구와 거절된 승인은 셸로 돌아가지 않으므로 열어 보지 않는다
-async function openAfterAll(cause, tried) {
-  if (cause === '도구 없음') return null;
+// 꺼진 도구와 거절된 승인은 셸로 돌아가지 않으므로 열어 보지 않는다. 직접 재지 못했으면 { blind }
+function openAfterAll(cause, tried) {
+  if (cause === '도구 없음') return {};
   const unsaved = tried.filter((t) => NOT_SAVED.test(text(t.error)));
   if (unsaved.length) return { why: `받은 것을 저장하지 못한 오류임: "${short(text(unsaved[0].error))}". 데이터는 왔으므로 웹은 열림`, urls: unsaved.map((t) => text(t.url)).filter(Boolean) };
-  if (cause !== '연결 안 됨') return null;
-  const got = (await answers([...new Set(tried.map((t) => text(t.url)).filter(Boolean))].slice(0, 12))).filter((a) => a.code);
-  return got.length ? { why: `이 스크립트가 방금 응답을 받음: ${got.map((a) => `${new URL(a.url).hostname} HTTP ${a.code}`).join(', ')}. 웹은 열림`, urls: got.map((a) => a.url) } : null;
+  if (cause !== '연결 안 됨') return {};
+  const { got, blind } = openAgain(tried);
+  return got ? { why: `이 스크립트가 방금 응답을 받음: ${new URL(got.url).hostname} HTTP ${got.code}. 웹은 열림`, urls: [got.url] } : { blind };
 }
 
-async function offline(file) {
+function offline(file) {
   const again = command('offline', file);
   if (!fs.existsSync(file)) return todo('', `해 본 것과 받은 오류만 ${file} 에 아래 꼴로 적은 뒤 실행함: ${again}\n하지 않은 것과 받지 않은 오류는 적지 않음.\n${OFFLINE_SHAPE}`);
   const data = read(file), wrong = reviewOffline(data);
   if (wrong.length) return todo(`고칠 것 ${wrong.length}개:\n${listOf(wrong)}`, `위의 것을 한 뒤 ${file} 를 아래 꼴로 고쳐 실행함: ${again}\n${OFFLINE_SHAPE}`);
-  const open = await openAfterAll(text(data.cause), data.tried);
-  if (open) {
+  const open = openAfterAll(text(data.cause), data.tried);
+  if (open.why) {
     const pages = [...new Set(open.urls)].filter((u) => !isSearchPage(new URL(u))), research = path.join(path.dirname(path.resolve(file)), 'research.json');
     return todo(`"웹 조사 불가" 가 아님. ${open.why}`, `쪽을 이 명령으로 받아 조사를 이어 감: ${command('fetch', research)} ${(pages.length ? pages : ['<공식 문서나 원본 저장소의 주소>']).map((u) => `"${u}"`).join(' ')} --find "<찾을 말>"\n읽은 대목이 있으면 주장을 ${research} 에 적고 실행함: ${command('check', research)}\n서로 다른 호스트 6곳을 이렇게 열어도 본문을 읽은 쪽이 없을 때만, 그 명령이 낸 오류로 ${file} 를 고치고 "cause" 를 "읽은 쪽 없음" 으로 적어 다시 실행함: ${again}`);
   }
-  console.log(`[보낼 글]\n${renderOffline(data)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
+  console.log(`[보낼 글]\n${renderOffline(data, open.blind)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
   return 0;
 }
 
@@ -576,12 +589,12 @@ function get([file, ...rest]) {
   return got && !late.length ? 0 : 1;
 }
 
-async function main([name, ...args]) {
+function main([name, ...args]) {
   try {
     if (name === 'new' && !args.length) return start();
     if (name === 'fetch') return get(args);
     const run = { check, offline, vote }[name];
-    if (run && args.length === 1 && !args[0].startsWith('--')) return await run(args[0]);
+    if (run && args.length === 1 && !args[0].startsWith('--')) return run(args[0]);
     console.error(USAGE);
   } catch (e) {
     console.error(`research-report: ${e.message}`);
@@ -590,4 +603,4 @@ async function main([name, ...args]) {
 }
 
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
-if (process.argv[1] && real(process.argv[1]) === real(SELF)) main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+if (process.argv[1] && real(process.argv[1]) === real(SELF)) process.exitCode = main(process.argv.slice(2));

@@ -1,6 +1,6 @@
 // 쪽의 원문을 curl 로 받아 글로 바꿔 두고, 보고서의 근거 대목이 그 글에 글자 그대로 있는지 본다. 의존성 없음, Node 16.7 이상.
 // 가져오기 도구의 답은 다른 모델이 다시 쓴 글이고 긴 쪽은 앞부분만 오므로, 대목을 그 답과 견주지 않는다.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -100,16 +100,15 @@ function download(dir, url) {
   } finally { remove(part); }
 }
 
-// 주소마다 응답이 오는지만 나란히 본다. [{ url, code }] 의 code 는 HTTP 상태이고, 응답이 없거나 curl 이 없으면 0
+// 주소에서 응답이 오는지만 본다. { code } 는 HTTP 상태, { code: 0 } 은 열어 봤으나 응답 없음, { why } 는 재지 못함
 // 본문은 버리고 상태만 읽으므로, 저장할 자리가 막혔거나 받다가 시간이 다 돼도 응답이 온 것을 안다
-export function answers(urls) {
-  return Promise.all(urls.map((url) => new Promise((done) => {
-    const child = spawn('curl', [...CURL, '--connect-timeout', '5', '--max-time', '10', '-o', os.devNull, '-w', '%{http_code}', bare(url)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    let said = '';
-    child.stdout.on('data', (d) => { said += d; });
-    child.on('error', () => done({ url, code: 0 }));
-    child.on('close', () => done({ url, code: Number(said) || 0 }));
-  })));
+// curl 이 상태를 찍었을 때만 잰 것이다. 띄우지 못했거나(샌드박스, curl 없음) 출력이 사라진 것을 응답 없음으로 읽지 않는다
+export function answerOf(url) {
+  const args = [...CURL, '--connect-timeout', '5', '--max-time', '10', '-o', os.devNull, '-w', '%{http_code}', bare(url)];
+  const r = spawnSync('curl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }), code = /^\d{3}$/.exec((r.stdout ?? '').trim())?.[0];
+  if (Number(code)) return { code: Number(code) };
+  if (code && ![0, 1, 2, 3, 4, 27, null].includes(r.status)) return { code: 0 };
+  return { why: r.error?.code === 'ENOENT' ? 'curl 이 없음' : `curl 이 상태를 내지 않음(${r.error?.code ?? `종료 ${r.status}`})` };
 }
 
 // 찾은 말이 있는 줄과 그 아래. 목차에도 같은 말이 있으므로 자리를 모두 알린다

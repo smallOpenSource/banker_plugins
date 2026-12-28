@@ -351,10 +351,12 @@ test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장
   try {
     const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
     const env = { ...process.env, NO_PROXY: "*", no_proxy: "*", CLAUDECODE: "1" };
+    delete env.CODEX_THREAD_ID;
     const dead = (n) => ({ tool: "curl", url: `http://${["localhost", "dead-1.invalid", "dead-2.invalid"][n]}:1/`, error: "curl: (7) Failed to connect" });
     inFolder((dir) => {
       const file = join(dir, "offline.json");
-      const go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env }); return { status: r.status, out: r.stdout + r.stderr }; };
+      let own = env;
+      const go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env: own }); return { status: r.status, out: r.stdout + r.stderr }; };
       for (const [at, code] of [["/doc", 200], ["/gone", 404]]) {
         const { status, out } = go("연결 안 됨", { ...dead(0), url: `${site}${at}` }, dead(1), dead(2));
         assert.equal(status, 1, out);
@@ -366,6 +368,22 @@ test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장
       const none = go("연결 안 됨", dead(0), dead(1), dead(2));
       assert.equal(none.status, 0, none.out);
       assert.match(none.out, /^\[보낼 글\]\n웹 조사 불가: `curl` localhost: curl: \(7\)/, "정말 연결되지 않으면 그대로 냄");
+      assert.doesNotMatch(none.out, /확인하지 못함/);
+      const last = go("연결 안 됨", dead(0), dead(1), { ...dead(2), url: `${site}/doc` });
+      assert.equal(last.status, 1, "뒤의 주소에서만 응답이 와도 앎");
+      // 스크립트가 curl 을 띄우지 못하면 응답 없음으로 읽지 않는다
+      own = Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== "path").concat([["PATH", dir]]));
+      if (process.platform !== "win32") { // Windows 의 curl.exe 는 PATH 가 아니어도 시스템 폴더에서 찾음
+        const blind = go("연결 안 됨", { ...dead(0), url: `${site}/doc` }, dead(1), dead(2));
+        assert.equal(blind.status, 0, blind.out);
+        assert.match(blind.out, /\n- 확인하지 못함: [^\n]*직접 열어 보지는 못함\(curl 이 없음\)\. 웹이 정말 막혔는지는 미확인\n/);
+        for (const [said, want] of [["printf 000; exit 7", null], ["exit 7", "상태를 내지 않음(종료 7)"], ["printf 000; exit 2", "상태를 내지 않음(종료 2)"], ["printf 200; exit 23", "HTTP 200"]]) {
+          writeFileSync(join(dir, "curl"), `#!/bin/sh\n${said}\n`, { mode: 0o755 });
+          const { out } = go("연결 안 됨", dead(0), dead(1), dead(2));
+          if (want) assert.ok(out.includes(want), `${said}\n${out}`); else assert.doesNotMatch(out, /확인하지 못함|아님\./);
+        }
+      }
+      own = env;
       // 2026-12-28 macOS Codex 세션의 오류와, 가득 찬 디스크와 읽기 전용 자리의 오류
       for (const error of ["curl: (56) Failure writing output to destination, passed 1369 returned 4294967295", "curl: (23) Failed writing body (0 != 1369)", "Warning: Failed to open the file /tmp/x: Permission denied", "write /tmp/x: No space left on device", "tee: /tmp/x: Read-only file system"]) {
         for (const cause of ["연결 안 됨", "승인 거절"]) {
