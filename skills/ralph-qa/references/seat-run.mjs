@@ -170,7 +170,7 @@ function repoHere(ctx, d) {
 // with no seat. The id is the folder's own random part, new in every round.
 function afterInit(ctx, d) {
   const command = commandLine("prepare", [["dir", d], ["repo", repoHere(ctx, d) || "<저장소>"], ["base", "auto"], ["id", basename(d).split(".")[1]], ["no-gates", "<까닭>"]], ctx.platform);
-  return [`지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
+  return [`부른 스킬이 short.md 를 만드는 명령을 주었으면 그 명령으로 만들고 손으로 쓰지 않는다. 아니면 지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
     + "둘째 반복부터는 아래 대신 앞 verdicts 출력의 next 에 있는 prepare 명령(--verdicts 가 든 것)을 이 --dir 와 --id 로 부른다. --gates 로 돌면 --no-gates 를 빼고, 이미 커밋한 작업이면 --base 를 작업 전 커밋으로 바꾸고, 받은 --agents, --lens, --author-file, --adversarial 을 더한다", command];
 }
 

@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGES, headline, readEvents, summarize } from "./chain-ledger.mjs";
-import { clip, declarationOf, main } from "./chain-final.mjs";
+import { declarationOf } from "./chain-declare.mjs";
+import { clip, main } from "./chain-final.mjs";
 import { siblingState } from "./preview-lib.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain-final-test-")));
@@ -82,9 +83,32 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   assert.doesNotMatch(before, /다음 차례/);
   assert.match(before, /final\.md 에 있음/);
   assert.equal(readFileSync(join(dir, "final.md"), "utf8"), `${sent}\n`);
-  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n$/);
-  assert.ok(tail.includes(`답의 첫 줄은 "${sent.split("\n")[0]}"`));
+  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n마지막 답의 첫 줄은 [^\n]*\n$/);
+  assert.equal(tail.split("\n").at(-2), `마지막 답의 첫 줄은 "${sent.split("\n")[0]}", 끝 줄은 "${sent.split("\n").at(-1)}" 이고 그 사이까지 모두 ${sent.split("\n").length}줄임. 새로 쓴 요약은 마지막 답이 아님`);
+  assert.ok(existsSync(join(dir, "index.html")) && tail.includes("index.html 과 final.md 는 이 명령이 이미 만들었음"), "the page is there, and the output says so");
   assert.match(readFileSync(join(dir, "index.html"), "utf8"), /<h1>ultra-chain 과정<\/h1>/, "the page is made again");
+});
+
+test("a report file written over after it was taken: the kept text goes out, and the change is told", async () => {
+  const seats = (lens) => [{ id: "backbone#1", lens: "plan", verdict: "APPROVE" }, { id: "backbone-si#3", lens, verdict: "APPROVE" }];
+  const text = `${BLOCK("APPROVE", 2)}\n`;
+  const kept = (file, extra = {}) => ({ declared: { file, round: 2, result: "APPROVE", text, ...extra } });
+  const verdict = (lens, note) => ({ verdict: { by: "ralph-qa", result: "APPROVE", note, seats: seats(lens), blockers: [] } });
+  const with_ = (plan, qa) => FULL.flatMap((e) => (e.stage === "plan" && e.status === "done" ? [{ ...e, status: "note", ...plan }, { ...e, ...plan, declared: undefined }] : e.stage === "qa" && e.status === "done" ? [{ ...e, ...qa }] : [e]));
+  const events = with_({ ...verdict("critic", "모두 승인"), ...kept("03-ralph-qa.md") }, { ...verdict("critic", "판정: APPROVE(3축)"), ...kept("qa/ralph-qa-r2.md") });
+  const byHand = text.replace("backbone-si#3(critic)", "backbone-si#3(plan)");
+  const { sent } = await finalOf(runWith(events, { files: { "03-ralph-qa.md": byHand, "qa/ralph-qa-r2.md": `${text}뒤에 붙인 말\n` } }));
+  const [plan, qa] = section(sent, "검증 선언").split("**OS 시험과 합의 검증**");
+  assert.ok(plan.includes(BLOCK("APPROVE", 2)) && !sent.includes("backbone-si#3(plan)"));
+  assert.match(plan, /\n- `03-ralph-qa\.md` 은 기록 뒤 바뀜\. 위 글은 장부가 기록해 둔 원문임\n/);
+  assert.equal(plan.match(/2회차 APPROVE: 모두 승인/g).length, 1, "the same verdict recorded twice is told once");
+  assert.match(section(sent, "사람이 볼 것"), /기록 뒤 달라진 ralph-qa 보고 파일\. 까닭: 03-ralph-qa\.md 이 기록 뒤 바뀜/);
+  assert.doesNotMatch(qa, /기록 뒤|2회차 APPROVE:/, "words added below it are no change, and the block's own line is not told again");
+  // a run whose reports the ledger did not take: the file speaks, and its seats are held against the ledger's
+  const old = await finalOf(runWith(with_(verdict("critic", ""), {}), { files: { ...REPORTS, "03-ralph-qa.md": byHand } }));
+  assert.match(old.sent, /\n- 장부의 좌석 기록과 다름: 보고 backbone-si#3\(plan\) APPROVE, 장부 backbone-si#3\(critic\) APPROVE\n/);
+  const none = await finalOf(runWith(with_(kept("03-ralph-qa.md", { text: undefined, none: "폴더를 먼저 지움" }), {}), { files: REPORTS }));
+  assert.match(none.sent, /\n- ralph-qa 선언 블록: 원문 없음\(폴더를 먼저 지움\)\n/);
 });
 
 test("tests keep the last result per place, and what was not verified is listed", async () => {
@@ -110,6 +134,17 @@ test("a stopped chain: STOPPED headline, its open blockers and the way to go on"
   assert.match(sent, /장부의 마지막 판정은 ITERATE 로, 이 글의 판정 줄과 다름/);
   assert.match(sent, /이어 하기\(`\/banker:ultra-chain --run="[^"]+261228-0551-6db2" --from=plan`\), 여기서 끝냄\.$/);
   assert.doesNotMatch(before, /다음 차례/);
+});
+
+test("a plan review that stopped: ralph-qa's own block, the whole reason, and where to put what is missing", async () => {
+  const reason = `ralph-qa 계획 검토가 5회 안에 합의하지 못함. ${"가".repeat(300)} 끝`;
+  const text = BLOCK("INCONCLUSIVE", 5);
+  const declared = { file: "03-ralph-qa.md", round: 5, result: "INCONCLUSIVE", text };
+  const { sent, tail } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "stopped", round: 5, reason, declared, verdict: { by: "ralph-qa", result: "INCONCLUSIVE", blockers: ["옛 문장이 남음"] } }],
+    { run: { reports: true }, files: { "03-ralph-qa.md": text } }));
+  assert.ok(section(sent, "검증 선언").includes(text));
+  assert.ok(section(sent, "미검증과 남은 일").includes(`- 합의 계획: 멈춤. 까닭: ${reason}`), "the headline cuts it at 200");
+  assert.match(tail, / 멈춘 실행도 같음\. [^\n]*chain-ledger\.mjs" event "[^"]+" --stage plan --status note --file/);
 });
 
 test("an unfinished chain is told what comes next and still gets its text", async () => {

@@ -6,7 +6,8 @@
 //   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--skip <stage,...>] [--exclude]
 //                               (from the root of a repository; records the preflight's start too)
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
-//                               [--summary <text>] [--reason <text>]
+//                               [--summary <text>] [--reason <text>] [--report <v>/report.md | --no-report <why>]
+//                               (ralph-qa's report, copied to 03-ralph-qa.md or qa/ralph-qa-r<k>.md: chain-declare.mjs)
 //   node chain-ledger.mjs boxes <run> --file <boxes.mjs report> [--stage <id>] [--round <n>]
 //                               [--unverified <box,...> --why <text>]
 //   node chain-ledger.mjs gates <run> --file <g>/evidence.md --round <k> [--stage <id>]
@@ -28,6 +29,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
+import { REPORT_FILE, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -369,7 +371,9 @@ const outdated = (id, events) => events[freshFrom(id, events) - 1]?.stage !== id
 function missingOf(dir, id, events, ending = []) {
   const { files = [], approvals = [], views, lfm } = GATES[id];
   const mine = [...events.slice(freshFrom(id, events)), ...ending].filter((e) => e.stage === id);
-  return [...files.filter((f) => !hasFile(dir, f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
+  // A run begun before the ledger took ralph-qa's report itself (no `reports` in run.json) is asked for the file only.
+  const there = (f) => (f === REPORT_FILE[id] && readRun(dir).reports ? hasReport(mine) : hasFile(dir, f));
+  return [...files.filter((f) => !there(f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
     ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir, events) : [])];
 }
 
@@ -398,6 +402,17 @@ function checkGate(dir, event, meta) {
   throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${back}`);
 }
 
+// A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
+// stopped without it, found no word of the five rounds in the finished text, and wrote an answer of its own.
+function checkStopped(dir, event, meta) {
+  if (!meta?.reports || event.status !== "stopped" || !REPORT_FILE[event.stage]) return;
+  const { events } = readEvents(dir);
+  const mine = [...events.slice(freshFrom(event.stage, events)), event].filter((e) => e.stage === event.stage);
+  const judged = mine.some((e) => e.verdict?.by === "ralph-qa") || (event.stage === "plan" && existsSync(join(dir, ".plan-rounds.json")));
+  if (!judged || hasReport(mine)) return;
+  throw new UsageError(`${event.stage} 단계를 멈추기 전에 ralph-qa 의 보고 원문을 넣습니다. ralph-qa 의 report 를 낸 뒤 같은 명령에 --report "<v>/report.md" 를 더해 다시 기록하십시오(\`<v>\` 를 이미 지웠거나 report 를 낼 수 없으면 --no-report "<까닭>")`);
+}
+
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
 // A halted run goes on only when the user says so, and a stage not begun yet needs its `started` first.
 export function nextStep(dir) {
@@ -422,12 +437,24 @@ export function handoffLine(dir, meta, id) {
   const run = `"${slashed(resolve(dir))}"`;
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
   return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 now 를 이어서 한다.`,
+    ...(meta.auto === true ? ["이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다."] : []),
+    ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
+    ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
     ...(id === "build" && meta.runtime !== "codex" ? [`검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
     ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
     ...(id === "build" ? ["그 승인을 ralph-reviewer 판정으로 기록하면 출력의 now 가 critic 좌석마다 붙일 이름을 낸다. 좌석은 그 뒤에 띄운다."] : []),
   ].join(" ");
 }
+
+// ralph-qa is the stage's next call: in the plan stage only after the plan is agreed on, so ralplan's args stay as they were.
+function reportDue(dir, meta, id) {
+  if (!meta.reports || !REPORT_FILE[id]) return false;
+  const { events } = readEvents(dir);
+  return id !== "plan" || approved(events.slice(freshFrom(id, events)).filter((e) => e.stage === id), GATES.plan.approvals[0]);
+}
+const roundCommand = (dir) => `\`node "${slashed(fileURLToPath(new URL("./chain-plan.mjs", import.meta.url)))}" "${slashed(resolve(dir))}" --out "<d>/short.md"\``;
+const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id === "qa" ? ` --round ${round ?? "<k>"}` : ""} --report "<v>/report.md"\``;
 
 // ── the one thing to do now ──────────────────────────────────────────────────
 
@@ -442,6 +469,7 @@ const bankerCall = ({ codex }, name) => (codex ? `\`${CODEX_PREFIX}${name}\` 의
 const withArgs = (c, call, args) => `${call} 인자: ${args} 맨 끝에 \`handoff\` 를 글자 그대로 붙임`;
 
 // A judge that has already spoken in this pass wants its points settled, not a first call.
+const reportNow = (c) => `ralph-qa 의 \`<v>\` 를 지우기 전에 ${reportCommand(c.dir, c.id, c.mine.filter((e) => e.verdict?.by === "ralph-qa").at(-1)?.round)} 로 보고 원문을 넣음. 보고 파일은 이 명령이 만드니 손으로 쓰지 않음. \`<v>\` 를 이미 지웠으면 --report 대신 --no-report "<까닭>"`;
 const lackOf = (c, names) => {
   if (approved(c.mine, names)) return null;
   const last = c.mine.filter((e) => names.includes(e.verdict?.by)).at(-1)?.verdict.result;
@@ -484,8 +512,10 @@ const NOW = {
     if (agreed) return withArgs(c, `3단계 1의 명령으로 검토 기준을 복사하고 \`Skill("oh-my-claudecode:ralplan")\` 을 부름.${agreed.again}`, "--deliberate 와 3단계 1의 목록.");
     if (c.lacks("03-plan.md")) return "합의된 계획을 03-plan.md 로 복사(3단계 3)";
     const judged = lackOf(c, GATES.plan.approvals[1]);
-    if (judged) return withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`);
-    return c.missing.length ? "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)" : doneCommand(c);
+    const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦` : "";
+    if (judged) return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`)}${typed}`;
+    if (!c.missing.length) return doneCommand(c);
+    return c.meta.reports ? reportNow(c) : "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)";
   },
   mock: (c) => (c.lacks("mock/index.html") ? "4단계의 파일 규칙대로 mock/<view>.html, mock/index.html, mock/expected/ 를 씀"
     : c.meta.auto ? `자동 승인으로 적어 ${doneCommand(c)}` : `사용자에게 목업의 승인을 묻고, 승인하면 ${doneCommand(c)}`),
@@ -500,6 +530,7 @@ const NOW = {
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
+    if (!judged && c.missing.length && c.meta.reports) return reportNow(c);
     return c.missing.length ? `6단계를 1부터 함(로컬 게이트, 박스).${judged?.again ?? ""} 판정은 ${withArgs(c, bankerCall(c, "ralph-qa"), `--lens=both --agents=${c.agents} 와 6단계의 목록.`)}` : doneCommand(c);
   },
   visual: (c) => (c.missing.length ? `7단계대로 기계 대조, 캡처, 판정자 ${c.agents}명` : doneCommand(c)),
@@ -544,7 +575,8 @@ export function nowLine(dir) {
   const { current, overall, stages } = summarize(events);
   if (!current || overall !== "running") return nextStep(dir);
   const early = earlyChanges(dir, events);
-  const where = `지금은 ${stageNo(current)}. `;
+  const auto = meta.auto === true ? "--auto 라 묻거나 비용을 까닭으로 멈추지 않고 이 턴에서 다음 단계까지 이어 함(멈추려면 stopped 와 까닭을 기록하고 chain-final.mjs 를 돌림). " : "";
+  const where = `지금은 ${stageNo(current)}. ${auto}`;
   if (early.length) return `${where}먼저 할 일 하나: ${earlyLine(early, meta.tree)}. 그다음 \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
   if (stages.find((s) => s.id === current).status !== "started") {
@@ -669,8 +701,21 @@ export function expectedChecklist(dir, events) {
   });
 }
 
+// A criterion the chain reworded while the plan was under review (chain-plan.mjs), one entry each however often it was
+// turned: with --auto nobody else saw it.
+export const appendPlanChange = (dir, round, criteria) => appendLine(dir, { t: new Date().toISOString(), stage: "plan", status: "note", round, criteria });
+function planChecklist(events) {
+  const all = events.flatMap((e) => (e.criteria ?? []).map((c) => ({ ...c, round: e.round })));
+  return [...new Set(all.map((c) => c.id))].map((id) => {
+    const turns = [...new Map(all.filter((c) => c.id === id).map((c) => [c.round, c])).values()];
+    const to = turns.at(-1).to;
+    return { item: `계획 검토 중에 ${turns.length}번 고친 수용 기준 ${id}`, ref: "02-spec.md",
+      why: `처음: ${oneLine(turns[0].from, 130)}. 지금: ${to === null ? "지움" : oneLine(to, 130)}. 까닭: ${turns.slice(-3).map((c) => `${c.round}회차 ${oneLine(c.why, 50)}`).join(", ")}` };
+  });
+}
+
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...planChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -759,7 +804,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, auto: Boolean(o.auto), skip, ...agents, ...info, tree };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, auto: Boolean(o.auto), skip, ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -779,13 +824,23 @@ function needsNewline(file) {
   return text.length > 0 && !text.endsWith("\n");
 }
 
-export function appendEvent(dir, raw, now = new Date()) {
+// `given`: { report, none }, the values of --report and --no-report.
+export function appendEvent(dir, raw, now = new Date(), given = {}) {
   const meta = readRun(dir);
-  const event = { t: now.toISOString(), ...checkEvent(raw) };
+  const checked = checkEvent(raw);
+  const { events } = readEvents(dir);
+  const pass = events.slice(freshFrom(checked.stage, events)).filter((e) => e.stage === checked.stage);
+  const taken = takeReport(dir, checked, given, pass, (why) => { throw new UsageError(why); });
+  const event = { t: now.toISOString(), ...taken.event };
   checkQuorum(event, meta);
   checkGate(dir, event, meta);
+  checkStopped(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
+  if (taken.body !== null) {
+    mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
+    writeFileSync(join(dir, event.declared.file), taken.body);
+  }
   return appendLine(dir, Object.assign(event, endFacts(dir, event), loopFacts(event, meta)));
 }
 
@@ -1012,7 +1067,7 @@ export function gatesToTests(text, round, dir, gateDir) {
 
 // ── command line ─────────────────────────────────────────────────────────────
 
-const FLAGS = new Set(["--base", "--runtime", "--agents", "--stage", "--status", "--file", "--round", "--summary", "--reason", "--unverified", "--why", "--skip"]);
+const FLAGS = new Set(["--base", "--runtime", "--agents", "--stage", "--status", "--file", "--round", "--summary", "--reason", "--unverified", "--why", "--skip", "--report", "--no-report"]);
 const SWITCHES = new Set(["--exclude", "--auto"]);
 
 export function parseArgs(argv) {
@@ -1112,13 +1167,15 @@ function keepBranch(dir) {
   if (branch && (branch !== meta.branch || baseCommit !== meta.baseCommit)) writeFileSync(join(dir, "run.json"), `${JSON.stringify({ ...meta, baseCommit, branch }, null, 1)}\n`);
 }
 
-const record = (dir, raw, file) => {
+const record = (dir, raw, file, given) => {
   const { event, notes } = settled(dir, raw, file);
-  const e = appendEvent(dir, event);
+  const { declared, ...e } = appendEvent(dir, event, undefined, given);
   if (e.stage === "preflight" && e.status === "done") keepBranch(dir);
   const order = orderLine(e);
-  const handoff = e.status === "started" ? handoffLine(dir, readRun(dir), e.stage) : null;
-  return { ...e, progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}), now: nowLine(dir) };
+  // The plan's agreement changes the way back: the next inner skill is ralph-qa.
+  const agreed = e.stage === "plan" && GATES.plan.approvals[0].includes(e.verdict?.by) && e.verdict.result === "APPROVE" && e.status === "note";
+  const handoff = e.status === "started" || agreed ? handoffLine(dir, readRun(dir), e.stage) : null;
+  return { ...e, ...(declared ? { reportFile: declared.file } : {}), progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}), now: nowLine(dir) };
 };
 
 const COMMANDS = {
@@ -1128,7 +1185,7 @@ const COMMANDS = {
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     return { ...made, now: nowLine(made.dir) };
   },
-  event: (o) => record(runDir(o), eventFrom(o), o.file),
+  event: (o) => record(runDir(o), eventFrom(o), o.file, { report: o.report, none: o["no-report"] }),
   boxes: (o) => {
     const dir = runDir(o);
     if (!o.file) throw new UsageError("--file <boxes.mjs run 출력 JSON> 이 필요합니다");

@@ -15,12 +15,14 @@ import { fileURLToPath } from "node:url";
 import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
+import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
 import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
 const FILES_MAX = 40;
+const LEDGER = `node "${slashed(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)))}"`;
 
 // One line of at most `max` characters; a cut one says so.
 export function clip(v, max) {
@@ -75,10 +77,14 @@ function untestedOs(events) {
   return Object.keys(OS_NAME).filter((os) => !ran.has(os)).map((os) => OS_NAME[os]);
 }
 
+// Why the stage stopped, whole: the headline cuts it, and the stage table shows its verdicts instead.
+const stoppedWhy = (s, events) => (["stopped", "failed"].includes(s.status) ? events.filter((e) => e.stage === s.id && e.status === s.status).at(-1)?.reason : null);
+
 function leftOver(sum, events, bad) {
   const os = untestedOs(events);
+  const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}` : "");
   return [
-    ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}`),
+    ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}${why(s)}`),
     ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result))
       .flatMap((s) => (s.lastVerdict?.blockers ?? []).map((b) => `${s.label}의 풀리지 않은 blocker(${s.lastVerdict.by}): ${clip(b, 500)}`)),
     ...testsOf(events).filter((t) => t.status !== "pass").map((t) => `시험 ${t.where}: ${word(t.status)}${t.note ? `. ${clip(t.note, 300)}` : ""}`),
@@ -92,31 +98,38 @@ function leftOver(sum, events, bad) {
 
 const readOr = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
 
-// The last whole block of a report, from its probe line to its round count, word for word.
-export function declarationOf(text) {
-  const lines = String(text ?? "").split(/\r?\n/);
-  const from = lines.map((l) => l.startsWith("프로브(관측):")).lastIndexOf(true);
-  const to = from < 0 ? -1 : lines.findIndex((l, i) => i > from && l.startsWith("반복:"));
-  return to < 0 ? null : lines.slice(from, to + 1).join("\n");
-}
-
 // The report of the highest round.
 function lastQaReport(dir) {
   const rounds = existsSync(join(dir, "qa")) ? readdirSync(join(dir, "qa")).map((f) => /^ralph-qa-r(\d+)\.md$/.exec(f)?.[1]).filter(Boolean) : [];
   return `qa/ralph-qa-r${rounds.length ? Math.max(...rounds.map(Number)) : "<k>"}.md`;
 }
 
-function declaration(dir, id, name, events) {
+// Its verdicts' notes, a verdict recorded twice told once, and no line the block already holds.
+const verdictNotes = (seen, block) => [...new Set(seen.map((e) => [e.verdict, e.round]).filter(([v]) => v.note && !block?.includes(v.note))
+  .map(([v, round]) => `- ${round ? `${round}회차 ` : ""}${v.result}: ${clip(v.note, 500)}`))];
+
+// How the block stands against the ledger's last verdict of that stage.
+function againstLedger(block, last) {
+  const said = resultOf(block);
+  if (!said || !last) return [];
+  if (said !== last.result) return [`- 장부의 마지막 판정은 ${last.result} 로, 이 글의 판정 줄과 다름`];
+  const diffs = seatDiffs(block, last.seats);
+  return diffs.length ? [`- 장부의 좌석 기록과 다름: ${diffs.join(". ")}`] : [];
+}
+
+// The block is the text the ledger kept when it took ralph-qa's report; the file, which anyone may have written since,
+// speaks only for a run that has none.
+function declaration(dir, id, plain, events) {
   const label = STAGES.find((s) => s.id === id).label;
   const seen = events.filter((e) => e.stage === id && e.verdict?.by === "ralph-qa");
-  const block = declarationOf(readOr(join(dir, name)));
-  const said = /^판정: ([A-Z]+)/m.exec(block ?? "")?.[1];
-  const recorded = seen.at(-1)?.verdict.result;
+  const kept = lastDeclared(events, id) ?? { file: plain, text: readOr(join(dir, plain)), plain: true };
+  const block = declarationOf(kept.text);
+  const changed = kept.plain ? null : declaredChange(dir, kept);
   const fence = fenceFor(block ?? "");
-  return [`**${label}** (\`${name}\`)`, "",
-    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${NONE}`]),
-    ...(said && recorded && said !== recorded ? [`- 장부의 마지막 판정은 ${recorded} 로, 이 글의 판정 줄과 다름`] : []),
-    ...seen.filter((e) => e.verdict.note).map((e) => `- ${e.round ? `${e.round}회차 ` : ""}${e.verdict.result}: ${clip(e.verdict.note, 500)}`), ""];
+  return [`**${label}** (\`${kept.file}\`)`, "",
+    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${kept.none ? `원문 없음(${clip(kept.none, 300)})` : NONE}`]),
+    ...(changed ? [`- \`${kept.file}\` 은 기록 뒤 ${changed}. 위 글은 장부가 기록해 둔 원문임`] : []),
+    ...againstLedger(block, seen.at(-1)?.verdict), ...verdictNotes(seen, block), ""];
 }
 
 // The first line of 05-baseline.md is the folder of the gate records.
@@ -261,6 +274,16 @@ function keep(file, text) {
   }
 }
 
+// The last lines of the output. One run had the text, wrote a shorter answer of its own and said the page was not made.
+function sendIt(dir, text) {
+  const lines = text.split("\n");
+  const stage = summarize(readEvents(dir).events).current ?? "share";
+  const made = text.includes("- 과정 보고서: 만들지 못함") ? "" : " index.html 과 final.md 는 이 명령이 이미 만들었음.";
+  return "[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음."
+    + ` 멈춘 실행도 같음.${made} 사용자가 정할 것이 글에 빠졌으면 답에 덧붙이지 않고, \`${LEDGER} event "${slashed(dir)}" --stage ${stage} --status note --file <checklist 를 적은 파일>\` 로 넣은 뒤 이 명령을 다시 돌림\n`
+    + `마지막 답의 첫 줄은 "${lines[0]}", 끝 줄은 "${lines.at(-1)}" 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님\n`;
+}
+
 export async function main(argv, out = process.stdout, err = process.stderr) {
   if (argv.length !== 1 || argv[0].startsWith("--")) {
     err.write("usage: node chain-final.mjs <run>\n");
@@ -274,8 +297,7 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
       return 1;
     }
     const text = await finalText(dir);
-    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
-      + `[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 답의 첫 줄은 "${text.split("\n")[0]}" 이고, 새로 쓴 요약은 마지막 답이 아님. 줄이거나 다시 쓰거나 덧붙이지 않음\n`);
+    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n${sendIt(dir, text)}`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);
