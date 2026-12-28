@@ -12,7 +12,7 @@ import { untimed } from './web-log.mjs';
 export const SHEET = 'read.md'; // 임시 폴더 안. 줄마다 "<표시> | <누가> | <무엇을> | <언제> | 같음"
 const ASKED = 'raw-asked.json';
 const OPENED = 'raw-opened.tsv'; // fetch 가 연 주소와 받은 결과. 여럿이 함께 돌아 한 줄씩 덧붙인다
-const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
+const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, shared: 구절끼리 견주게 한 공통 관행의 이름, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
 const BACK_MAX = 5; // 돌려보내기가 끝나지 않으면 글을 손으로 써서 보내므로, 이 뒤에는 풀리지 않은 줄을 빼고 그 사실을 적은 답을 낸다
 const SHARED = '공통 관행', OWN = '그룹 고유 관행';
 const AT_ONCE = 15; // 한 번에 보이는 줄. 셸 도구가 긴 출력을 자른다
@@ -98,7 +98,7 @@ function newlyAsked(dir, rows) {
 function toldIn(dir) {
   let told = {};
   try { told = JSON.parse(fs.readFileSync(path.join(dir, TOLD), 'utf8')); } catch { /* 아직 적은 것이 없음 */ }
-  return { asked: [], differs: [], back: {}, read: [], cut: [], pairs: [], words: {}, early: {}, ...told };
+  return { asked: [], differs: [], back: {}, read: [], cut: [], pairs: [], shared: [], words: {}, early: {}, ...told };
 }
 const tell = (dir, more) => fs.writeFileSync(path.join(dir, TOLD), JSON.stringify({ ...toldIn(dir), ...more }));
 const together = (one, two) => [...new Set([...one, ...two])];
@@ -335,10 +335,24 @@ function meanings(dirs, rows, again, last, agreed) {
   remember(dir, rows.filter((r) => !unread.includes(r)), known.cellsOf);
   if (eachTodo) return { todo: eachTodo, brief: each.brief(), left: [], out: [] };
   const shared = askShared(dir, sharedOf(rows.filter((r) => !unread.includes(r))), again, known);
+  tell(dir, { shared: together(toldIn(dir).shared, shared.wrong.map(([s]) => letters(s.first))) });
   return { todo: back(shared), left: shared.left, out: each.out };
 }
 
 // ---------- 다른 그룹의 같은 일 ----------
+
+// 이름이 같고 그룹이 다른데 "그룹 고유 관행" 에 남은 줄 [{ name, rows }]. 이미 같은 이름이라 짝으로도 나오지 않는다.
+// 공통 관행으로 이미 견주게 한 이름은 다른 일로 보고 옮긴 것이고, settled 뒤에는 스크립트가 옮긴 줄도 있어 뺀다
+export function sameNamed(dirs, rows) {
+  if (dirs.some((d) => toldIn(d).settled)) return [];
+  const key = (r) => letters(r.first), apart = dirs.flatMap((d) => toldIn(d).shared), at = new Map();
+  for (const r of rows.filter((x) => [SHARED, OWN].includes(x.table) && key(x) && x.group && !apart.includes(key(x)))) at.set(key(r), [...(at.get(key(r)) ?? []), r]);
+  const groups = (list) => new Set(list.map((r) => letters(r.group)));
+  return [...at.values()].filter((list) => groups(list).size > 1).map((list) => {
+    const there = groups(list.filter((r) => r.table === SHARED));
+    return { name: list[0].first, rows: list.filter((r) => r.table === OWN && !there.has(letters(r.group))) };
+  }).filter((s) => s.rows.length);
+}
 
 // 공통 관행이 0건이면 "겹치는 관행 없음" 의 까닭만 물었더니, 견주지 않고 까닭을 지어 지나간 세션이 둘 있었다.
 // 그래서 스크립트가 짝을 찾아 보이고 짝마다 같은지 적게 한다. 물을 짝은 처음 한 번만 정해, 표를 고칠 때마다 새 짝이 나오지 않게 한다
@@ -425,7 +439,7 @@ function askMove(rows, pairs, nameOf, again) {
     `같은 일이라고 적은 짝 ${pairs.length}개가 아직 "${SHARED}" 표에 없음. 답을 보낼 때가 아님`,
     '', `"${SHARED}" 표에 넣을 줄:`, '| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |', ...together(lines, []), '',
     '[다음 할 일] 결과 파일에서 아래를 한 번에 고침',
-    '- 위의 줄을 글자 그대로 더함. "<반대 근거>" 는 관행마다 한 번 찾아 채움: 찾은 내용(URL 과 구절), "찾지 못함(<실제로 검색한 말>)", "찾지 않음(<까닭>)" 가운데 하나',
+    '- 위의 줄을 글자 그대로 더함. "<반대 근거>" 는 관행마다 한 번 찾아 채움: 찾은 내용(URL 과 구절), "찾지 못함(<실제로 검색한 말>)", "찾지 않음(<도구가 낸 오류>)" 가운데 하나',
     ...names.filter(own).map((n) => `- 옮긴 관행 ${own(n)}: "${OWN}" 의 줄을 지우고, 방법과 적용 항목에 적은 이름을 "${n}" 으로 바꿈. 그룹마다 다른 세부는 적용 항목의 옆 칸에 남김. 적용 항목이 둘이 되면 한 줄로 합침`),
     `- 표에 관행이 생긴 관점의 "겹치는 관행 없음" 줄을 지움`,
     `고친 뒤 실행함: ${again}`,
@@ -513,7 +527,7 @@ function askTake(items, again) {
   return [
     `받은 글이 말한다고 적은 방법 ${items.length}개가 아직 근거 표나 그 방법의 칸에 없음. 답을 보낼 때가 아님`, '', ...lines, '',
     '[다음 할 일] 결과 파일에서 아래를 한 번에 고침',
-    '- 위의 줄을 더함. "<이름>" 은 구절들이 모두 말하는 일 하나로 짓고 방법마다 글자까지 같게 적음. "<반대 근거>" 는 한 번 찾아 채우거나 "찾지 않음(<까닭>)"',
+    '- 위의 줄을 더함. "<이름>" 은 구절들이 모두 말하는 일 하나로 짓고 방법마다 글자까지 같게 적음. "<반대 근거>" 는 한 번 찾아 채움',
     '- 그 방법의 "찾은 관행" 칸을 그 이름으로 바꾸고, 적용 항목에 판정을 한 줄 더함',
     `고친 뒤 실행함: ${again}`,
   ].join('\n');

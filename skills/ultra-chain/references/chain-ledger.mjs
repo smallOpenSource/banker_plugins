@@ -23,7 +23,7 @@
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
-// times at most, with what to do next).
+// times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back once).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -425,6 +425,47 @@ function checkStopped(dir, event, meta) {
   throw new UsageError(`${event.stage} 단계를 멈추기 전에 ralph-qa 의 보고 원문을 넣습니다. ralph-qa 의 report 를 낸 뒤 같은 명령에 --report "<v>/report.md" 를 더해 다시 기록하십시오(\`<v>\` 를 이미 지웠거나 report 를 낼 수 없으면 --no-report "<까닭>")`);
 }
 
+// An --auto run that gives up a stage before it left what it must is sent back once: one recorded the interview as
+// `stopped` two minutes in because lfm's quotes had not passed, which ultra-interview itself goes on from. Judged by what
+// the ledger knows (what is missing, a loop that came to its own end, an earlier send-back), never by the words of the
+// reason. The send-back is a line of the ledger (`stopBack`), so the same command given again is taken. The preflight
+// stops for what only the user can settle.
+const halts = (e) => e.status === "stopped" || e.status === "failed";
+const loopEnded = (mine) => hasReport(mine) || ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"].includes(mine.filter((e) => e.verdict).at(-1)?.verdict.result);
+function givenUp(dir, event, events) {
+  const { stage } = event;
+  const pass = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage);
+  const since = pass.slice(pass.map(halts).lastIndexOf(true) + 1);
+  const missing = missingOf(dir, stage, events, [event]);
+  return since.some((e) => e.stopBack) || loopEnded([...since, event]) ? [] : missing;
+}
+function checkGivenUp(dir, event, meta) {
+  const { stage, status } = event;
+  if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
+  const { events } = readEvents(dir);
+  const missing = givenUp(dir, event, events);
+  if (!missing.length) return;
+  const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
+  const now = begun ? `${IN_HAND[stage]?.(dir) ?? "이미 부른 안쪽 스킬이 있으면 다시 부르지 않고 그것부터 마침. 없으면 "}${stageNow(dir, stage, meta, events)}` : beginNow(dir, stage, meta);
+  if (begun && onlyLfm(missing)) countBack(dir, events);
+  appendLine(dir, { t: new Date().toISOString(), stage, status: "note", stopBack: true });
+  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${missing.join(", ")}). 조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다.\n`
+    + `[지금 할 일] ${now}\n`
+    + "이 까닭으로 돌려보내는 것은 한 번뿐입니다. 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정이 남았으면 같은 명령을 다시 돌립니다. 그때는 받습니다");
+}
+
+// How a stage goes on when something in it failed, ahead of its own `now`.
+const interviewScript = () => {
+  const skill = dirname(dirname(fileURLToPath(import.meta.url)));
+  return slashed(join(dirname(skill), basename(skill).replace(/ultra-chain$/, "ultra-interview"), "references", "interview.mjs"));
+};
+const IN_HAND = {
+  research: (dir) => `deep-research 가 "웹 조사 불가" 로 끝났으면 저장소 사실만 01-research.md 에 쓰고 ${ledgerCommand(dir, "research", "skipped")} --reason "웹 조사 불가: <오류>"\`. 아니면 `,
+  interview: () => "ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함. lfm 이 결과를 내지 못했으면 항목 파일(`new` 가 낸 경로)의 masters 에 "
+    + '{"failed": "<까닭>", "opened": [{"url": "<lfm 이 연 주소>", "result": "<받은 것>"}]} 를 적고, '
+    + `항목을 마저 써서 \`node "${interviewScript()}" final "<항목 파일>" --auto --nested\` 를 돌림. 나온 글로 02-spec.md 를 씀. 아직 부르지 않았으면 `,
+};
+
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
 // A halted run goes on only when the user says so, and a stage not begun yet needs its `started` first.
 export function nextStep(dir) {
@@ -454,7 +495,7 @@ export function handoffLine(dir, meta, id) {
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
     ...(id === "build" && meta.runtime !== "codex" ? [`변경이 작아도 코드를 고치기 전에 계획의 이야기와 수용 기준으로 이 세션의 prd.json 을 쓴다(ultra-chain 5단계 2. OMC 가 만든 처음 틀은 PRD 가 아니다). 검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
-    ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
+    ...(meta.auto === true ? [`사용자에게 묻지 않는다. 조사 하나가 실패하면 못 한 조사로 적고 이어 간다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
     ...(meta.auto !== true && meta.runtime !== "codex" ? [`사용자에게 묻고 그 답을 기다리며 턴을 끝낼 때는 먼저 ${waitCommand(dir)} 를 돌린다.`] : []),
     ...(id === "build" ? ["그 승인을 ralph-reviewer 판정으로 기록하면 출력의 now 가 critic 좌석마다 붙일 이름을 낸다. 좌석은 그 뒤에 띄운다."] : []),
   ].join(" ");
@@ -604,6 +645,8 @@ function stageNow(dir, id, meta, events) {
     mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}`;
 }
 
+const beginNow = (dir, id, meta) => `지금 할 일 하나: ${meta.skip?.includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
+
 export function nowLine(dir) {
   const meta = readRun(dir);
   const { events } = readEvents(dir);
@@ -615,7 +658,7 @@ export function nowLine(dir) {
   if (early.length) return `${where}먼저 할 일 하나: ${earlyLine(early, meta.tree)}. 그다음 \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
   if (stages.find((s) => s.id === current).status !== "started") {
-    return `${where}${rule}지금 할 일 하나: ${meta.skip?.includes(current) ? `${ledgerCommand(dir, current, "skipped")} --reason "--skip=${current}"\`` : `${ledgerCommand(dir, current, "started")}\``}`;
+    return `${where}${rule}${beginNow(dir, current, meta)}`;
   }
   return `${where}${rule}${stageNow(dir, current, meta, events)}`;
 }
@@ -911,6 +954,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   checkSpent(events, event, given.from);
   checkGate(dir, event, meta);
   checkStopped(dir, event, meta);
+  checkGivenUp(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
   if (taken.body !== null) {

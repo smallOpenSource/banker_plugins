@@ -28,6 +28,7 @@ import { compare } from "./png-diff.mjs";
 import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
 import { readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
+import { judgeAnswers, plain, textBefore } from "./session-record.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
 export const PASS = 90;
@@ -88,15 +89,25 @@ function sizeOf(file, given) {
   return `${width}x${height}`;
 }
 
-function approvalText(a) {
-  const quoted = a.said.map((s) => s.split(/\r?\n/).map((l) => `> ${l}`).join("\n")).join("\n>\n");
+// What was asked. The session's record tells whether it had asked in its own words, without approve's question or in its place.
+const reworded = (a, sent) => Boolean(sent) && !(a.asked && plain(sent).includes(plain(a.asked.question)));
+function askedText(a, sent) {
+  if (a.asked) return `${a.asked.question}${reworded(a, sent) ? " (approve 가 낸 문장. 이 세션이 실제로 보낸 글은 이와 달라 맨 아래에 있음)" : ""}`;
+  if (sent === null) return "approve 가 낸 물음은 없음. 달리 물었는지는 세션 기록에서 확인하지 못함";
+  return sent ? "approve 가 낸 물음은 없음. 승인한 말 바로 앞에 이 세션이 보낸 글은 맨 아래에 있음" : "없음(이 세션이 글을 보내기 전에 사용자가 정함)";
+}
+
+function approvalText(a, sent) {
+  const quote = (s) => s.split(/\r?\n/).map((l) => `> ${l}`).join("\n");
+  const quoted = a.said.map(quote).join("\n>\n");
   return [
     "# 승인 기록", "",
     `- 목표 그림: ${a.reference} (원본 ${a.source}, sha256 ${a.sha256})`,
     `- viewport: ${a.viewport}`,
-    `- 물은 글: ${a.asked ? a.asked.question : "없음(사용자가 먼저 정함)"}`,
+    `- 물은 글: ${askedText(a, sent)}`,
     "- 승인한 말 원문:", "", quoted, "",
     `<!-- visual-loop ${JSON.stringify(a).replace(/[<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)} -->`, "",
+    ...(reworded(a, sent) ? ["승인한 말 바로 앞에 이 세션이 보낸 글:", "", quote(sent), ""] : []),
   ].join("\n");
 }
 
@@ -117,7 +128,7 @@ function approve(dir, o) {
   const kept = join(dir, a.reference);
   dropOldShot(dir, a);
   if (resolve(o.reference) !== resolve(kept)) copyFileSync(o.reference, kept);
-  writeFileSync(join(dir, "approval.md"), approvalText(a));
+  writeFileSync(join(dir, "approval.md"), approvalText(a, textBefore(a.said, process.env)));
   if (a.asked) unlinkSync(pending(dir));
   const lines = [`승인을 적음: ${join(dir, "approval.md")}, 목표 ${kept}, ${wordsText(a)}`];
   if (a.reference !== "reference.png") lines.push(`픽셀 비교는 PNG 만 읽음. 스샷에 쓰는 브라우저로 ${kept} 를 열어 ${a.viewport} 로 찍은 PNG 를 ${join(dir, "reference.png")} 로 둠`);
@@ -216,6 +227,22 @@ function skipped(dir, bare, last) {
   return Object.keys(book).filter((n) => book[n].skipped && existsSync(join(dir, `shot-${n}.png`)));
 }
 
+// A verdict that is not what the judge answered is written anew from the answer: a run left out of it that no difference in
+// weight was seen, and nobody could tell that the judge had missed one. Only an answer begun after the shot is about it.
+const PARTS = ["score", "verdict", "category_match", "differences", "suggestions", "reasoning"];
+function restore(dir, shots) {
+  const slashed = (s) => s.replace(/\\/g, "/");
+  const given = shots.map((n) => ({ n, shot: resolve(dir, `shot-${n}.png`), ...readVerdict(dir, n) })).filter(({ ok, v }) => ok && !v.same_as && v.independent !== false);
+  const answers = given.length ? judgeAnswers(process.env, Math.min(...given.map(({ shot }) => changedAt(shot)))) : [];
+  return given.flatMap(({ n, shot, v }) => {
+    const told = answers.filter((a) => a.start >= changedAt(shot) && slashed(a.asked).includes(slashed(shot))).pop()?.v;
+    const off = told ? PARTS.filter((k) => JSON.stringify(told[k]) !== JSON.stringify(v[k])) : [];
+    if (!off.length) return [];
+    writeFileSync(join(dir, `verdict-${n}.json`), `${JSON.stringify(told, null, 2)}\n`);
+    return [`verdict-${n}.json 이 판정 에이전트의 답과 달라(${off.join(", ")}) 그 답 그대로 다시 적음`];
+  });
+}
+
 const sizeIn = (file) => [16, 20].map((at) => readFileSync(file).readUInt32BE(at));
 
 /**
@@ -276,7 +303,7 @@ function state(dir) {
   const shots = shotsIn(dir);
   if (why) return { a, why, shots, carried: [], bare: [] };
   const moved = settle(dir, shots);
-  const carried = [...moved, ...carry(dir, shots)];
+  const carried = [...moved, ...restore(dir, shots), ...carry(dir, shots)];
   writeDiffs(dir, shots, a.viewport);
   const bare = shots.map((n) => ({ n, ...readVerdict(dir, n) })).filter((x) => !x.ok);
   const last = shots.at(-1);
@@ -292,7 +319,7 @@ export function judgeText(dir, n) {
     "파일을 쓰거나 명령을 실행하지 않는다. 아래 세 파일을 직접 열어 보고(그림은 Read 나 view_image) JSON 하나만 답한다.",
     `레퍼런스: ${at("reference.png")}`, `스샷: ${at(`shot-${n}.png`)}`, `측정값: ${at(`diff-${n}.md`)}`,
     "스샷이 레퍼런스와 얼마나 같은지 배치, 간격, 글자, 색, 위계로 본다. 색, 크기, 자리, 끝 모양은 눈으로 같다고 하지 말고 측정값으로 말한다. 측정값에 없는 수를 어림해 적지 않는다.",
-    "글자 굵기는 측정값에 말이 없어도 눈으로 견준다. 제목, 본문, 단추 등 글자 자리마다 두 그림의 획을 견줘 한쪽이 더 굵거나 가늘면 differences 에 적는다.",
+    "글자 굵기는 측정값에 말이 없어도 눈으로 견준다. 제목, 본문, 단추 등 글자 자리마다 두 그림의 획을 견줘 한쪽이 더 굵거나 가늘면 differences 에 적는다. 측정값에 획의 양이 적힌 글자는 그 수를 함께 적고, 그 수와 어긋나는 쪽으로 어림하지 않는다.",
     `score 는 0~100 정수. verdict 는 pass(${PASS} 이상), revise, fail 중 하나. differences 는 차이, suggestions 는 그 차이마다 고칠 것.`,
     '{"score": 0, "verdict": "revise", "category_match": false, "differences": ["..."], "suggestions": ["..."], "reasoning": "..."}',
   ];
@@ -459,7 +486,7 @@ function report(dir, o) {
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
   const why = left(s, o, bare);
-  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이:", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
+  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
   return {
     code: why.length ? 1 : 0, file,
     lines: [

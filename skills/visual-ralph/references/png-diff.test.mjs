@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { lineOf, lineText, linesOf } from "./png-box.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./png-diff.mjs", import.meta.url));
@@ -226,9 +226,44 @@ const letters = (t, a, b) => compared(t, png(a), png(b)).stdout.split("\n글자�
 test("letters of one size and place with thicker or thinner strokes are told first, when other letters are the very same", (t) => {
   const moved = (dx) => [30 + dx, 50, 2, 184];
   const bold = letters(t, words([30, 10, 2], moved(0), KEPT), words([30, 10, 3], moved(3), KEPT));
-  assert.match(bold, /^[^\n]* 2곳:\n- 3\d,10 [^\n]*글자색 같음\(#333333\)[^\n]*\. 획의 양이 목표의 약 1\.4배라 굵기가 다를 수 있음\(결과가 더 굵음\)\n- 30,50 (?![^\n]*획의 양)/);
+  assert.match(bold, /^[^\n]* 2곳:\n- 3\d,10 [^\n]*글자색 같음\(#333333\)[^\n]*\. 획의 양이 목표의 약 1\.4배\([^)]*\)라 굵기가 다를 수 있음\(결과가 더 굵음\)\n- 30,50 (?![^\n]*획의 양)/);
   assert.doesNotMatch(bold, /견주지 않음/);
-  assert.match(letters(t, words([30, 10, 3], KEPT), words([30, 10, 2], KEPT)), /획의 양이 목표의 약 0\.7배라 굵기가 다를 수 있음\(결과가 더 가늚\)/);
+  assert.match(letters(t, words([30, 10, 3], KEPT), words([30, 10, 2], KEPT)), /획의 양이 목표의 약 0\.7배\([^)]*\)라 굵기가 다를 수 있음\(결과가 더 가늚\)/);
+});
+
+// The button of a run on macOS, "다음 일 시작" of 18px in white on #c8643c, 91x23: 400 in the reference, 600 in the shot, whose
+// strokes make the line 17px high instead of 16. Each byte is how much of the pixel the letters cover.
+const [REGULAR, SEMIBOLD] = [
+  "eNrtlU1oE0EYhkdSSAU3kFICbQ9SCvZWhUAtRLCF5iBKwIuwB8mpFS9BMCBYMEIVlCIYIR7EQAlYMQcPLrQFwZNQC/GQQ6QJBNoeIiosmFJ22SzzymZ+9icJSM99Dvvtzjfz7PDN7CwhpwxkvSLuYlduJaL+pHKRxY3d3oHj9Zz3MVs/H+zRsFksHsHBWD8rU6k/gF2LE0IOOp4RV5e7YRqbJLrNeULK4NNgHlhSvYOD3OLMwsM6mkIxR+n3fI2akwH1N5wT6jHTNCks06x61Oaaw4pQh+k+H1jFOL/7ikVCyF0UBqsdtnHDCa66HSiIfTzJCq7TYZ5pmc41hEpAvYsRr/oXNKb+kE/1VT8CbWglbc/GS5H5ggVCyBJKAXUL1z3qm4A51lWDvcOjpoWC03Xq42HbOmppCXe5KK2++kGtYK07eOGqpw26Cn20f0EAlJVRLxGeulbrAPtzgR1yD2hLddpClryBlR9Y6ya8/HY9F0Ld8PS9bDmj089Y4epnMFRCSMbYG6hOPfCiitwnS6BLtYaiYtJ5pg6XlG7jsELedqZcdSgWV58n+TIuZyTunJc2OMeyIAXoITJP7TSv9Ywmifk+GaDI1dStx5BUT8xyfgr1FvQJQohq2xGmThocG5dZl9Xi67Xc/dsJRWw+2owyKh71lnydUKsNdsrEVbmvOe+EuucMoQ3+vONTp/i0L/UeT/+v/ptlHPrUj8UCzJ5cbfer9abbWD6BOpnuhsiIxM2F3cZwj3rojq9K8Uzk9OfXh39NarOX",
+  "eNrtlUFo01AYx7+ywQi0BaUOpnjQ3SasQg8TNpAdZJTtUIQNdrCCsIIb6GGHgYU6DzJEB1pwKKyXFguuMNiEFdwoYwgqdNgiETwIVrBSpYIWWbHh/SXJey9p2gp63u/yXvJ9+SXve18SokM6kn/jNSfuyRvxhdDRtkmvi8dazs0Wb9sPk8Upc+I5YqAQAaf1E8oLBh32sk9mD6q/UU52kZ7Ub0kC5437pFCk4znOdSpjyQxrhgd5qf4AVkjcXc0zVIViQAMYoLoc6h+4JdR+cHJ2dblUKpUeCbUPCBqBs4CfK/bxa9g1B4Q6q93hcLiBV+HwgF09yBNNdTdDWl+56yHg45Ea7hNRGUmHuoY7Qk1EXuAtGXlVNd1OTXFAq3z8ogEpoShjm6irjhWHWsO6TZ0BMGxkA5+d6kxikojObVcOtIPq7rhUxAH16Xcwf7P6BPDOUl9mqOAgoKsT/b1ONfBsaMLOBR7K6E1Tjzg6JAmwXq72pIF9z0+wbPtaL84FarDTEBZX8GaoR5+o78UGkLsODZtcvQPs9ZBXxV7HbbyXtrMiNGvfJKdI9k09CFzhHVIw6zehkKrFhHpmfPrqg+yW2MbooiDqkmvfaXCAM3wdW8AUbYDFeK1H1iWjTa8MmFDb6uGWasXHYUJdBB4TUQGsz1RHreuWzZTN3PON9GosdNJSRyM6s3b1rnUdV89o88b45Bp/amWIUxFqC6k2BupuVn8VqxXbqMgg72vBp7+os2s6mWZ1eZlzqeXL9w/qNrW2FUT9D3U84dGHi9MSq0NG5iVjLeqxRMR+uJAaPfz5teEP88kRjg==",
+].map((s) => inflateSync(Buffer.from(s, "base64")));
+// The same button in another run: 600 of 17px, narrower than the reference and yet with more ink.
+const SMALLER = inflateSync(Buffer.from("eNrtlUtoE1EUhk9pQAIlENEuWkoWQrsQmkKgBLJoF7MoCCJCB7IShCBaiEKEgEJTMGKlLqwQF0GhROgiLlwUFKp0IZVm0aBdFEyhoqFYSjHQDmFKOsxv5z7mkUdB1/0XM3PP/OebmXPuvUN0ps7yTSflZX801NXOEsjcaYndyvS4RolM0Bl0+Zl8FMIRC9zegaVazqE/+nG4Oe8jGkbdSQyN+K2Tjkt0t8AVpzoijqPIQNiQ6DSwmc/mSiZWpKUENICtbi/6AHGJrnAGPnrR71Arl8vlpxK9jVcsrqIhHOOASjED15vRqkRfVpQKfipKfzP6jfhAjl5D9TwR9XxCTTieoUpEX7HgRWu4KdEnZdzj9jp2qzc6oUePgT9VHUBCOKagnxz38cKLNjDroBWAPakO4HEbtJHP9xL1FXZ146i2PCodQRN7hR2YYQ/6IvDBRkc07KMRs9DqkL8NGsCE4tYAv3O1AcC4750hObCPYehpE3pgG+bbjrU20uk5uPVZmmKzCasB/b/WZKRbg4l7HD0IHETo3DpWT2ujsuSWXCBXfkuVnTmrJ3Ec4m89X/RZsckAaRhxo5fCY9ceLC6INsaSUqrtmTKFeA2I6KHVtS1ow6KNL19L9brRXA2BXrfLcdiyqIck+jnrYVBDVaBNOyvq2FMb30or7/PJqI3+MmOp4EKrdqJAj5uLbJZ8jwj0xCSX7kY7e4JEZ9kw6kLHYaxyFUWkz74nloy9jk5FV9hWs+xB158IhZvT/gndWuu4Mx9n/gftz6as0+CYlPOCwbitgea0VNa9X6fmLpz9+drqLxcP7cQ=", "base64"));
+const button = (bytes) => (x, y) => (x >= 20 && x < 111 && y >= 20 && y < 43 ? mix(0xffffff, 0xc8643c, bytes[(y - 20) * 91 + x - 20] / 255) : y < 60 ? 0xc8643c : words(KEPT)(x, y));
+
+test("a weight of 600 against 400 is told though the thicker strokes make the line 1px higher", (t) => {
+  assert.match(letters(t, button(REGULAR), button(SEMIBOLD)), /- 2\d,2\d [^\n]*획의 양이 목표의 약 1\.2배\([^)]*\)라 굵기가 다를 수 있음\(결과가 더 굵음\)/);
+  assert.match(letters(t, button(SEMIBOLD), button(REGULAR)), /획의 양이 목표의 약 0\.8배\([^)]*\)라 굵기가 다를 수 있음\(결과가 더 가늚\)/);
+});
+
+test("a weight of 600 one size smaller is told as thicker: more ink in less width, and the other way round", (t) => {
+  assert.match(letters(t, button(REGULAR), button(SMALLER)), /결과 \d+,\d+ 83x16\.[^\n]*획의 양이 목표의 약 1\.1배\(글 상자에 견주면 1\.2배\)라 굵기가 다를 수 있음\(결과가 더 굵음\)/);
+  assert.match(letters(t, button(SMALLER), button(REGULAR)), /획의 양이 목표의 약 0\.9배\(글 상자에 견주면 0\.8배\)라 굵기가 다를 수 있음\(결과가 더 가늚\)/);
+});
+
+test("another spacing alone is no weight", (t) => {
+  const spaced = (step) => (x, y) => (y >= 10 && y < 24 && x >= 30 && x < 30 + step * 12 && (x - 30) % step < 2 ? 0x333333 : words(KEPT)(x, y));
+  assert.doesNotMatch(letters(t, spaced(8), spaced(7)), /획의 양/);
+});
+
+test("the same weight of a larger size is not told as thicker: 8% wider and 1px higher with 1.3 times the ink", (t) => {
+  const size = (step, tall, thick) => (x, y) => {
+    if (y >= 10 && y < 10 + tall && x >= 30 && x < 30 + step * 12) { const at = Math.min((x - 30) % step, 11) % 6; return at < 2 ? 0x333333 : at === 2 ? mix(0x333333, 0xffffff, thick) : 0xffffff; }
+    return words(KEPT)(x, y);
+  };
+  const told = letters(t, size(12, 13, 0.1), size(13, 14, 0.5));
+  assert.doesNotMatch(told, /굵기가 다를 수/);
+  assert.match(told, /획의 양은 목표의 약 1\.[23]\d배\(글 상자에 견주면 1\.[01]\d배\)라 굵기가 다른지는 말하지 못함/, "the number is there for a guess to stand beside");
 });
 
 // Regular letters of macOS have up to 1.46 times the ink of the same ones of Linux. A checkbox is drawn alike on both.

@@ -218,10 +218,32 @@ export function noteShown(outs, state, asked = []) {
 const NOWHERE = 'about:blank'; // 게임을 열기 앞의 빈 페이지. 뒤로 가기로 돌아간 것이라 단추의 결함이 아님
 const MORE = '두 번 다 그대로로 쟀고 안내에 있는 조작이면 결함 임. 자리를 잘못 짚은 것이면 more 에 다른 자리를 더하고 run 을 다시 실행함';
 const written = (v) => filled(String(v ?? ''));
-/** 앞뒤 그림의 칸에 적은 "3번 모두" 가 스크립트가 해 본 횟수와 다르면 그 글. "3번 줄", "3번 장", "3번 다시" 는 횟수로 보지 않음 */
+const NUMBERS = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5 }, COUNT = '(\\d+|' + Object.keys(NUMBERS).join('|') + ')\\s*판', SECS = '(\\d+(?:\\.\\d+)?)\\s*초';
+// 놀아 본 판의 수와 시간: "3판 모두", "3판을 놀았지만", "3판 각 60초", "20초 한 판", "60초 동안 놀아". "같은 판에서", "2번째 판", "1판을 깨고", "두 발판" 은 아님
+const PLAYED = new RegExp('(?<![\\d.가-힣])' + COUNT + '(?=[^가-힣]|$|(?:을|이나|에서|에)?\\s*(?:놀|모두))(?:[\\s/,(]*(각|모두)?\\s*' + SECS + '(씩)?)?', 'g');
+const TIMED = new RegExp(SECS + '(씩|\\s*동안|\\s*내내)?\\s*(?:놀|' + COUNT + ')');
+/** 글에서 놀아 본 판의 수와 시간을 말한 곳들. [{ text, plays, secs, each }]. each 는 판마다의 시간, 한 판은 시간과 함께 말한 때만 */
+function playsSaid(text) {
+  const all = String(text ?? ''), timed = TIMED.exec(all);
+  const said = [...all.matchAll(PLAYED)].map(([whole, n, how, secs, each]) => ({ text: whole.trim(), plays: NUMBERS[n] || Number(n), secs: Number(secs || 0), each: how === '각' || Boolean(each) }));
+  return said.concat(timed ? { text: timed[0].trim(), plays: 0, secs: Number(timed[1]), each: timed[2] === '씩' } : []).filter((s) => s.plays > 1 || s.secs);
+}
+/** 말한 판의 수나 시간이 스크립트가 해 본 것과 다름 */
+function wrongPlays({ plays, secs, each }, o) {
+  const runs = [o.hung, ...o.ways.map((d) => (d.j ? d.j.runs : list(d.runs).length))], long = o.ways.filter((d) => d.way.secs).flatMap((d) => (each ? [d.way.secs] : [d.way.secs, d.way.secs * d.runs.length]));
+  return (plays > 1 && !runs.includes(plays)) || (secs && long.length > 0 && !long.includes(secs));
+}
+/** 보고에 나갈 because, again, saw 에 적은 놀아 본 판의 수나 시간. 점수 줄은 스크립트가 잰 것 칸에 적으므로 맞아도, 다른 줄은 틀릴 때만. 할 말이나 빈 글 */
+function playsHint(r, o) {
+  const cells = ['because', 'again'].map((k) => [k, r[k]]).concat(r.verdict === VERDICTS[2] && r.saw ? Object.values(r.saw).map((v) => ['saw', v]) : []);
+  const [name, said] = (r.verdict === '됨' ? [] : cells).map(([k, v]) => [k, playsSaid(v).find((s) => r.kind === 'score' || wrongPlays(s, o))]).find(([, s]) => s) || [];
+  return said ? name + ' 에 적은 "' + said.text + '" 은 놀아 본 판의 수나 시간임. 스크립트가 잰 것 칸에 적으므로 지우고 그림에서 본 것만 적음(게임 안의 판 번호면 "2단계" 처럼 적음)' : '';
+}
+/** 앞뒤 그림의 칸에 적은 "3번 모두" 가 스크립트가 해 본 횟수와 다르거나, 놀아 본 판의 수나 시간이 다르면 그 글. "3번 줄", "3번 장", "3번 다시" 는 횟수로 보지 않음 */
 function miscounted(r, o) {
   const [text, n] = /(\d+)\s*[번회]\s*(?:모두|다(?![가-힣]))/.exec(r.before + ' / ' + r.after) || [];
-  return text && ![o.hung, ...o.ways.map((d) => (d.j ? d.j.runs : list(d.runs).length))].includes(Number(n)) ? text : '';
+  if (text && wrongPlays({ plays: Number(n) }, o)) return text;
+  return (playsSaid(r.before).concat(playsSaid(r.after)).find((s) => wrongPlays(s, o)) || { text: '' }).text;
 }
 /** 한 줄에서 고칠 것 하나. 없으면 빈 글 */
 export function verdictProblem(o) {
@@ -240,7 +262,8 @@ export function verdictProblem(o) {
     [VERDICTS.indexOf(r.verdict) < 0, 'verdict 는 ' + VERDICTS.join(', ') + ' 가운데 하나'],
     [!written(r.before) || !written(r.after), 'before 와 after 에 그림에서 본 자리나 값을 적음'],
     [list(o.worn).length, list(o.worn).length ? wornHint(o) : ''],
-    [miscounted(r, o), 'before 와 after 에 적은 "' + miscounted(r, o) + '" 가 스크립트가 해 본 횟수와 다름. 횟수를 지우고 그림에서 본 자리나 값만 적음(횟수는 잰 것 칸에 나감)'],
+    [miscounted(r, o), 'before 와 after 에 적은 "' + miscounted(r, o) + '" 가 스크립트가 해 본 횟수나 시간과 다름. 그 말을 지우고 그림에서 본 자리나 값만 적음(횟수와 시간은 잰 것 칸에 나감)'],
+    [playsHint(r, o), playsHint(r, o)],
     [o.froze && r.verdict === '됨' && !(o.changed && reason(r)), (o.idle ? '그대로 두어도' : '조작 뒤') + ' 게임이 멈췄음. 됨 이 아니라 결함'],
     [o.hung && !o.froze && r.verdict !== VERDICTS[2] && !reason(r), '한 판에서 게임이 멈췄으나 다시 하니 멈추지 않음. 그림에서 본 근거를 because 에 적음'],
     [o.left && r.verdict === '결함' && (o.left === NOWHERE || !reason(r)), '조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 감.' + (o.left === NOWHERE ? '' : ' 안내에 있는 단추가 없는 페이지로 간 것이면 그 화면에서 본 것을 because 에 적음.') + ' 그 밖은 게임의 결함으로 세지 않음. do 의 자리를 고치고 run 을 다시 실행하거나, verdict 를 확인하지 못함 으로 하고 because 에 본 것을 적음'],
@@ -280,11 +303,17 @@ const shown = (v) => (written(v) ? cell(v) : '-');
 const basisOf = (o) => o.basis ?? o.row.because;
 const nameOf = (d) => DEVICES[d].name;
 const enterWords = (o, state) => wayName((state.enter[o.row.device] || {}).acts, o.row.device);
-const sameGuide = (row) => row.kind + ' ' + (row.guide || row.expect) + (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
+const actOf = (row) => (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
+/** 줄이 말하는 안내. 번호를 적지 않은 줄은 조작이 같은 줄의 번호를 씀. 시작이 아니면 기대도 같아야 함 */
+function guideOf(row, rows) {
+  const near = [...new Set(rows.filter((r) => r.guide && r.kind === row.kind && actOf(r) === actOf(row) && (r.kind === 'start' || r.expect === row.expect)).map((r) => r.guide))];
+  return row.guide || (near.length === 1 ? near[0] : row.kind === 'start' ? '' : row.expect);
+}
+const sameGuide = (row, rows) => row.kind + ' ' + guideOf(row, rows) + actOf(row);
 /** 같은 결함으로 셀 줄. 같은 안내를 말하고 조작이 같으면 기기가 달라도 하나. 한 기기에 그런 줄이 여럿이면(단추 둘) 기대와 자리로 나눔 */
 function bugKey({ row, idle }, rows) {
   if (idle) return 'idle'; // 어느 조작의 탓도 아니라 줄과 기기가 여럿이어도 한 건
-  const base = sameGuide(row), peers = rows.filter((r) => sameGuide(r) === base), place = (r) => JSON.stringify([r.do.tap, r.do.drag]);
+  const base = sameGuide(row, rows), peers = rows.filter((r) => sameGuide(r, rows) === base), place = (r) => JSON.stringify([r.do.tap, r.do.drag]);
   if (!peers.some((r, i) => peers.findIndex((x) => x.device === r.device) !== i)) return base;
   const places = [...new Set(peers.filter((r) => r.device === row.device && r.expect === row.expect).map(place))];
   return base + ' ' + row.expect + ' ' + places.indexOf(place(row));
@@ -331,5 +360,5 @@ export function reportText(outs, plan, state, dir) {
 export function sendLines(text, file) {
   const fix = text[0].endsWith(' 0건') ? '' : '게임까지 고칠 요청이면 SKILL.md 의 수정 루프를 먼저 함. ';
   return ['같은 글이 ' + file + ' 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음', '', '[보낼 글]', ...text, '[보낼 글 끝]',
-    '[지금 할 일] ' + fix + '사용자는 이 출력을 보지 못함. 두 표지 사이의 글만 글자 그대로, 표의 칸(잰 것 포함)과 줄도 모두 그대로 마지막 답으로 보냄. 답의 첫 줄은 "## play-qa 결과" 로 시작하고, 그 앞뒤에 머리말, 참고, 요약을 포함해 아무 글도 쓰지 않음'];
+    '[지금 할 일] ' + fix + '사용자는 이 출력을 보지 못함. 두 표지 사이의 글만 글자 그대로, 표의 칸(잰 것 포함)과 줄도 모두 그대로 마지막 답으로 보냄. 답의 첫 줄은 "## play-qa 결과" 로 시작하고 마지막 줄은 "- 그림:" 줄로 끝남. 그 앞뒤에 머리말, 참고, 요약, 원인 추정을 포함해 아무 글도 쓰지 않음'];
 }

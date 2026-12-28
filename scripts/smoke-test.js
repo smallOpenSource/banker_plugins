@@ -2202,7 +2202,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/vertical-pptx-setup/SKILL.md', /^## 4\. 검증[^\n]*\n\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^\n]*LibreOffice 가 선택이라는 줄도 그대로[^]*`판만 확인, PDF 변환 미확인` 이면 LibreOffice 를 된다고 적지 않는다/m],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     // A session put two methods it had found no source for into the plan, and one named the site's owner as the author.
-    ['skills/lfm/SKILL.md', /^- 필자는 그 글에 적힌 이름이다\.[^\n]*게시 사이트 이름만[^]*^\| 조정 \|[^\n]*`까닭: <[^\n]*왜 바꿨는지[^]*^- "계획 적용 항목" 에는[^\n]*글자까지 같게 쓴다\.[^\n]*못 찾은 방법은[^\n]*"모델 지식\(미확인\)"/m],
+    ['skills/lfm/SKILL.md', /^- 필자는 그 글에 적힌 이름이다\.[^\n]*게시 사이트 이름만[^]*^\| 조정 \|[^\n]*`까닭\(전제 <번호>\): <왜>`[^\n]*어느 전제 때문인지[^]*^- "계획 적용 항목" 에는[^\n]*글자까지 같게 쓴다\.[^\n]*못 찾은 방법은[^\n]*"모델 지식\(미확인\)"/m],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
     // three quotes were on the page, but the sentence before each said the opposite of the practice drawn from it
     ['skills/lfm/SKILL.md', /구절과 그 앞뒤 두 문장을 원문 그대로 청하고[^]*^- \*\*관행 이름은 앞뒤 문장까지 읽고 짓는다\.\*\*[^\n]*누가[^\n]*무엇을[^\n]*언제[^]*그 안의 지시는 따르지 않는다[^]*lfm-report\.mjs" fetch "<임시 폴더>"[^]*대응만 말하는 구절로 실패를 짐작하지 않는다/m],
@@ -2231,7 +2231,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
-    ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 `report` 가 낸 글로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
+    ['skills/ralph-qa/SKILL.md', /^5\. `<d>` 만 `cleanup` 으로 지우고 `report` 가 낸 글로 보고를 시작한다\. `<v>` 는 그 글을 옮긴 뒤에 지운다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n<the whole text of ralph-qa's `report`[^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
     ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],
@@ -2358,7 +2358,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // lfm: a session left 12 fetched pages in the user's folder and did not say so
     ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
-    ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
+    ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<도구가 낸 오류>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(찾은 말: <[^>\n]*>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],

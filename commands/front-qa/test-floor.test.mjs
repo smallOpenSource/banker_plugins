@@ -4,9 +4,10 @@ import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { NO_GIT_BASH, gitBash } from "../../scripts/test-fixtures/git-bash.mjs";
 import { floorNote, floorOf, main } from "./test-floor.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
@@ -14,7 +15,9 @@ const SCRIPT = fileURLToPath(new URL("./test-floor.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "test-floor-"));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
-const skip = spawnSync("bash", ["-c", "exit 0"]).status === 0 ? false : "bash 가 없음";
+// Claude Code 는 Windows 에서 이 명령을 Git Bash 로 치므로 PATH 에 그 bash 가 먼저 있다. 이 시험이 도는 셸에는 없을 수 있다.
+const BASH = gitBash(), skip = BASH ? false : NO_GIT_BASH;
+if (BASH && process.platform === "win32") process.env.PATH = `${dirname(BASH)}${delimiter}${process.env.PATH}`;
 
 let count = 0;
 function project(gate, codex = false) {

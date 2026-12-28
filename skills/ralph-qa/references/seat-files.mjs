@@ -19,7 +19,11 @@ export const TEST_BASIS = "판정에 쓴 수용 기준마다 그 결과를 단�
 // Without the diff the seat saw then it cannot tell what has changed, so it gets the first round's rule again.
 export const TEST_FIRST = "시험의 약점(단언하는 시험이 없음, 틀리게 바꿔도 통과함)은 이번 답에 모두 찾아 한 번에 내라. 다음 반복에는 바뀌지 않은 자리의 것을 새 blocker 로 낼 수 없다.";
 export const TEST_AGAIN = "앞 반복의 답이 있으므로 시험의 약점(단언하는 시험이 없음, 틀리게 바꿔도 통과함)은 다음 셋만 blocker 다: 앞에 blocker 로 낸 것이 풀리지 않은 것, 앞 반복 뒤의 변경이 새로 만들었거나 더 약하게 한 것, 앞 답에 없던 수용 기준이 그 뒤에 더해졌는데 그 기준에 관한 것. 그 밖의 것은 바뀐 자리에 있거나 앞에서 놓쳤더라도 blocker 로 내지 말고, 하나마다 한 줄로 `시험 약점(참고): <파일:줄과 까닭>` 이라고 적어라. 이 제한은 시험의 약점에만 쓴다. 코드나 문서가 요청이나 기준의 문장을 실제로 어긴 것과 위 (2)의 것은 처음 본 자리라도 blocker 다.";
-export const SI_TASK = "스스로 수용 기준을 도출하고, 저자가 주장한 기준과의 차이를 보고하라. 차이마다 그 요구가 나온 사용자 요청이나 저장소 문서의 문장을 그대로 옮기고 blocker 로 내라. 옮길 문장이 없으면 참고다. `unsent.md` 의 파일 가운데 변경에 속하는 것이 있으면 그것도 blocker 로 내라.";
+export const SI_TASK = "스스로 수용 기준을 도출하고, 저자가 주장한 기준과의 차이를 보고하라. 저자의 기준은 이 지시에 없다. `raw.md` 의 글에 적혀 있으면 그것과 견주고, 없으면 견주었다고 쓰지 말고 `저자의 기준: 받지 못함` 이라고 적은 뒤 도출한 기준을 검토 대상과만 견줘라. 차이마다 그 요구가 나온 사용자 요청이나 저장소 문서의 문장을 그대로 옮기고 blocker 로 내라. 옮길 문장이 없으면 참고다. `unsent.md` 의 파일 가운데 변경에 속하는 것이 있으면 그것도 blocker 로 내라.";
+// A plan is reviewed before anything is built. The source-independent seat, told of the request alone, blocked five rounds
+// on "the feature is not in the code", and the chain ended before the work began. prepare adds this by what it sees
+// itself, an empty diff and a review line; no flag asks for it, or an author could turn blockers away with it.
+export const DOC_ONLY = "이번 입력의 diff 는 비어 있고, 검토 대상은 원문에 `=== review` 로 붙은 문서다. 문서대로 하면 요청이 이루어지는지, 문서에 빠졌거나 틀린 것이 있는지를 판정하라. 문서가 앞으로 하겠다고 적은 것과 그 시험이 저장소에 아직 없다는 것만으로는 어긋남이 아니고 blocker 도 아니다. 문서가 이미 했다고 적은 것이 저장소에 없거나, 요청한 것이 문서에도 저장소에도 없으면 어긋남이다. 앞 반복에 낸 blocker 의 까닭이 아직 없다는 것뿐이었으면 그 blocker 는 풀린 것으로 보고 이 문장에 따라 다시 판정해도 된다.";
 export const LAST_ANSWER = "판정 줄을 포함한 답 전문은 마지막 답에 써라. 메시지로 따로 보내고 마지막 답을 줄이지 마라.";
 export const ADVERSARIAL = "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다.";
 export const MIN_AGENTS = 3;
@@ -81,6 +85,12 @@ export function otherSeatIn(text, seat) {
 // What short.md opens with when the author wrote the request and the criteria alone.
 export const headOf = (id, adversarial) => `${[PREAMBLE.split("<id>").join(id), ...(adversarial ? [ADVERSARIAL] : [])].join("\n")}\n<review-data id="${id}">\n`;
 
+/** short.md's bytes with DOC_ONLY in front of the marker: what an external seat is told, in every part of a split payload. */
+export function withDocOnly(short, id) {
+  const at = short.lastIndexOf("\n", short.indexOf(`<review-data id="${id}">`)) + 1;
+  return Buffer.concat([short.subarray(0, at), Buffer.from(`${DOC_ONLY}\n`), short.subarray(at)]);
+}
+
 const headed = (name) => new RegExp(`^[\\s#*]*${name}[\\s*]*(?:[:\uff1a]|$)`);
 const [REQUEST, CRITERIA, BASIS] = ["사용자 요청", "수용 기준", "시험 근거"].map(headed);
 
@@ -101,7 +111,7 @@ export const SI_WHY = "short.md 에서 사용자 요청만 가려낼 수 없어 
 
 const block = (id, text) => [`<review-data id="${id}">`, text, `</review-data id="${id}">`];
 
-// One seat's file. `x`: { dir, id, top, rules, body, request, adversarial, authorFiles, gateLine, prior }.
+// One seat's file. `x`: { dir, id, top, rules, body, request, adversarial, authorFiles, gateLine, prior, docOnly }.
 export function seatText({ seat, view }, x) {
   const si = view === "si";
   const last = x.prior?.answers.get(seat);
@@ -119,6 +129,7 @@ export function seatText({ seat, view }, x) {
     ...(last ? [`앞 반복(${last.iter})에 이 좌석이 낸 답의 원문이다.`, ...block(x.id, last.text.trim())] : []),
     ...(si ? [SI_TASK, TEST_BASIS] : [LENS[view]]),
     tests ? (last?.raw ? TEST_AGAIN : TEST_FIRST) : null,
+    x.docOnly ? DOC_ONLY : null,
     LAST_ANSWER, "",
   ].filter((l) => l !== null).join("\n");
 }

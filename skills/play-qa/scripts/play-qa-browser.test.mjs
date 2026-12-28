@@ -17,10 +17,13 @@ import { lookId, readState } from "./work.mjs";
 const script = join(dirname(fileURLToPath(import.meta.url)), "play-qa.mjs"), tmp = mkdtempSync(join(tmpdir(), "play-qa-browser-"));
 const NONE = !browserPath() && "Chrome, Edge, Chromium 이 없음";
 
-// 배가 떨어지는 상자를 받는 게임. bugs: tap(누르기로 시작 안 됨), left(왼쪽 키 무시), score(받아도 숫자 그대로). random: 상자의 자리가 판마다 다름. rain: 배가 갈 수 있는 너비 모두에서 배의 높이를 지나 바닥까지 떨어지는 별
-const boat = ({ bugs = [], random = false, rain = false }) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}canvas{display:block;margin:40px auto;touch-action:none}</style><canvas id="c" width="500" height="600"></canvas><script>
+// 배가 떨어지는 상자를 받는 게임. bugs: tap(누르기로 시작 안 됨), left(왼쪽 키 무시), score(받아도 숫자 그대로). turn: 그 게임을 연 차례. 저절로 떨어지는 것의 자리를 무작위 대신 이것으로 정해, 어느 판에서도 재는 결과가 같음
+// random: 연 차례마다 셋으로 나눈 구역 하나에만 떨어짐. 이어진 다섯 판이 우연히 같은 자리를 바꾸지 못함
+// rain: 별이 배의 높이를 지나 바닥까지 떨어짐. 한 판은 왼쪽 반, 다음 판은 오른쪽 반이라 판마다 다르고, 이어진 두 판이면 배가 갈 자리를 모두 덮음
+const boat = ({ bugs = [], random = false, rain = false }, turn = 0) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}canvas{display:block;margin:40px auto;touch-action:none}</style><canvas id="c" width="500" height="600"></canvas><script>
 const c = document.getElementById("c"), g = c.getContext("2d"), held = {}, start = () => { on = true; };
-let on = false, x = 250, n = 0, count = 0, boxes = [], lit = 0;
+const stars = (i, y) => (i % 2 ? [85, 245] : [5, 165]).map((at) => ({ x: ${turn % 2 ? "500 - at" : "at"}, y, dust: true }));
+let on = false, x = 250, n = 0, count = 0, boxes = ${rain ? "Array.from({ length: 14 }, (_, i) => stars(i, 60 + i * 40)).flat()" : "[]"}, lit = 0;
 c.onpointerdown = () => { ${bugs.includes("tap") ? "" : "start();"} };
 onkeydown = (e) => { if (e.code === "Enter") start(); held[e.code] = true; };
 onkeyup = (e) => { held[e.code] = false; };
@@ -30,7 +33,8 @@ setInterval(() => {
   ${bugs.includes("left") ? "" : "if (held.ArrowLeft) x = Math.max(40, x - 5);"}
   if (held.ArrowRight) x = Math.min(460, x + 5);
   if (n % 90 === 1) boxes.push({ x: 250, y: 60 });
-  if (${random || rain} && n % ${rain ? 20 : 25} === 1) boxes.push({ x: ${rain ? "Math.random() * 500" : "60 + Math.random() * 380"}, y: 60, dust: true });
+  ${rain ? "if (n % 10 === 0) boxes.push(...stars(n / 10, 60));" : ""}
+  ${random ? `if (n % 25 === 1) boxes.push({ x: ${60 + (turn % 3) * 127} + Math.random() * 127, y: 60, dust: true });` : ""}
   for (const b of boxes) b.y += 4;
   boxes = boxes.filter((b) => { if (!b.dust && b.y > 520 && Math.abs(b.x - x) < 50) { lit = 20; ${bugs.includes("score") ? "" : "count++;"} return false; } return b.y < (b.dust ? ${rain ? 620 : 480} : 620); });
   if (lit) lit--;
@@ -149,8 +153,14 @@ async function play(name, target, device, plan) {
   const dir = join(tmp, name), opened = await run("open", target, "--device", device, "--because", device === "pc" ? "PC 게임이야" : "휴대폰 게임이야", "--out", dir);
   assert.equal(opened.code, 0, opened.text);
   writeFileSync(join(dir, "plan.json"), JSON.stringify(plan));
-  let last;
-  for (let i = 0; i < 6; i++) { last = await run("run", dir, "--limit", "240"); if (last.code === 0 || !/남은 일이 있음/.test(last.text)) break; }
+  let last, again = false;
+  for (let i = 0; i < 8; i++) {
+    last = await run("run", dir, "--limit", "240");
+    if (/남은 일이 있음/.test(last.text)) continue;
+    if (last.code || again || !/잰 것: 끝내지 못함/.test(last.text)) break;
+    again = true; // 붐비는 PC 에서 오류로 끝난 줄. 스크립트의 안내대로 run 을 한 번 더 부르면 그 줄만 다시 잼
+    console.log(name + ' 를 한 번 더 잼: ' + last.text.split("\n").filter((l) => /잰 것: 끝내지 못함/.test(l)).join(" / "));
+  }
   assert.equal(last.code, 0, last.text);
   for (const f of readdirSync(dir).filter((v) => v.endsWith(".jpg"))) assert.ok(Math.max(...sizeOf(join(dir, f))) <= OPEN_SIDE, `${f}: ${sizeOf(join(dir, f))}`);
   const read = readPlan(join(dir, "plan.json")), state = readState(dir);
@@ -172,9 +182,13 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
+  const turns = {};
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/rain": boat({ rain: true }), "/rain-bad": boat({ rain: true, bugs: ["left"] }), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
-    server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
+    const pages = { "/good": boat({}), "/bad": (turn) => boat({ bugs: ["tap", "left", "score"], random: true }, turn), "/rain": (turn) => boat({ rain: true }, turn), "/rain-bad": (turn) => boat({ rain: true, bugs: ["left"] }, turn), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    server = createServer((q, s) => {
+      const page = pages[q.url], turn = turns[q.url] = (turns[q.url] ?? -1) + 1;
+      s.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(typeof page === "function" ? page(turn) : page || "");
+    });
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -247,7 +261,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
       line(2, "move", { drag: [[150, 900], [450, 900]] }), line(5, "move", { drag: [[360, 900], [500, 900]] }, { guide: 2 }), line(3, "move", { tap: [240, 45] }), line(4, "score", [{ drag: [[360, 900], [200, 900]] }, { drag: [[200, 900], [450, 900]] }], { at: [190, 325, 130, 45], secs: 12 })] });
     assert.deepEqual([got.outs[2].changed, got.outs[2].left], [false, ""], got.log);
     assert.match(got.log, /2번 줄[^\n]*\n[^\n]*그러나 끌기 [^\n]* 때는 바뀜/, "캔버스 안에서 끌면 된다고 알려 줌");
-    assert.match(got.outs[3].left, /\/away$/);
+    assert.match(got.outs[3].left || "", /\/away$/, got.log);
     const [touch] = got.outs[4].main.events.filter((e) => e.touch && e.lit);
     assert.ok(got.outs[4].changed === false && touch, got.log);
     const rows = { 1: { verdict: "됨" }, 2: { verdict: "확인하지 못함", because: "캔버스 밖에서 끌어 게임에 닿지 않음" }, 3: { verdict: "결함" }, 4: { verdict: "확인하지 못함", because: `${touch.frame}번 장에 닿는 장면이 찍히지 않음` } }, wrong = await reported(got, rows);
@@ -271,9 +285,9 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.ok(coin, `동전이 사라진 장을 찾음\n${got["coin-bad"].log}`);
     assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "됨" } })).text, /4번 줄: 점수 자리가 내내 그대로라 됨 이 아님/);
     assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "결함", frame: coin.frame } })).text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
-    const seen = got["coin-far"].outs[4].main.events, said = { because: `세 판 모두 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
+    const seen = got["coin-far"].outs[4].main.events, said = { because: `상자가 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
     const far = await reported(got["coin-far"], { ...fine, 4: { verdict: "확인하지 못함", ...said } });
-    assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 세 판 모두[^\n]*3판, 모두 36초를 놀아 봄/);
+    assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 상자가 동전에[^\n]*3판, 모두 36초를 놀아 봄/);
   });
 
   test("점수 자리를 잘못 짚어도 멀쩡한 게임의 점수를 결함으로 받지 않고 진짜 자리를 알려 줌. 숫자가 오르지 않는 게임은 결함으로 냄", { timeout: 1_500_000 }, async () => {

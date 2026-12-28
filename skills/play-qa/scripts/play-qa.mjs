@@ -109,7 +109,7 @@ function loadAll(dir) {
 const wrongLines = (dir, wrong) => [NEXT, '고칠 것 ' + wrong.length + '건. ' + path.join(dir, 'plan.json') + ' 를 고치고 같은 명령을 다시 실행함', ...wrong.map((w) => '- ' + w)];
 function rowReport(o) {
   const r = o.row;
-  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : o.changed === false && playsIn(r) ? ['  볼 것: 놀아 보는 동안 숫자도 그대로이고 닿은 듯한 장도 없음. 그림에서도 찾지 못하면 결함이 아니라 확인하지 못함 이고, because 에 몇 판을 놀았는지 적음'] : []), ...(o.worn.length ? ['  다시 적을 것: ' + wornHint(o)] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
+  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : o.changed === false && playsIn(r) ? ['  볼 것: 놀아 보는 동안 숫자도 그대로이고 닿은 듯한 장도 없음. 그림에서도 찾지 못하면 결함이 아니라 확인하지 못함 이고, because 에 그림에서 본 것을 적음(몇 판을 놀았는지는 스크립트가 적음)'] : []), ...(o.worn.length ? ['  다시 적을 것: ' + wornHint(o)] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
     ...(o.extra && o.extra.length ? ['  이어 찍은 장 모두(열지 않아도 됨): ' + o.extra.map((s) => path.basename(s.file)).join(', ')] : [])];
 }
 function lookReport(plan, state) {
@@ -119,7 +119,7 @@ function playPictures(state) {
   return Object.entries(state.enter).map(([d, e]) => (e.ok ? DEVICES[d].name + '의 게임 화면: ' + e.file + ' (들어간 방법: ' + (wayName(e.acts, d) || '바로 시작') + ')'
     : DEVICES[d].name + '에서 게임에 들어가지 못함: ' + e.tried.join(' / ')));
 }
-const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값. 해 본 횟수는 스크립트가 적으므로 쓰지 않음',
+const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값. 해 본 횟수, 놀아 본 판의 수와 시간은 스크립트가 적으므로 because 를 포함해 어느 칸에도 쓰지 않음',
   '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음',
   '- looks 의 확대 그림도 열어 그 항목에 code 와 again(확대 그림에서 다시 본 것)을 적음. 다시 보니 멀쩡하면 그 항목을 지움'];
 function afterRun(dir, plan, state, lost) {

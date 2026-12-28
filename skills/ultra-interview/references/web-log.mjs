@@ -91,6 +91,38 @@ export function searchedWords(env) {
   return files.length ? Array.from(new Set(files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').flatMap(searchedIn)))) : null;
 }
 
+// 사용자가 한 말(명령이면 그 이름과 인자까지). 도구 결과, 훅과 스킬의 글, 알림은 null
+function wordIn(row) {
+  const p = row.payload || {}, m = row.type === 'user' && !row.isMeta && !row.isCompactSummary && !row.isSidechain ? row.message : p.type === 'message' && p.role === 'user' ? p : null;
+  const parts = !m ? [] : typeof m.content === 'string' ? [{ text: m.content }] : m.content || [], text = parts.map((c) => c.text || '').join('\n');
+  return !text.trim() || /^\s*(?:<(?!command-)|# AGENTS\.md)/.test(text) ? null : text;
+}
+const LFM = /(?:^|[:/-])lfm$/, CALLER = /ultra-interview|ultra-chain|deep-research|rfp-author/;
+// lfm 을 부른 쪽. 'user' 는 사용자가 직접 부름, 이름이면 그 스킬이 불렀는데 뒤에 할 일(--next)을 넘기지 않음. 할 일을 넘겼거나 기록으로 가릴 수 없으면 ''
+export function lfmCaller(env) {
+  const file = filesOf(env)[0], first = (names) => (CALLER.exec(names.find((n) => CALLER.test(n)) || '') || [''])[0]; // 스킬이 다른 스킬을 부른 때는 처음 것이 끝까지 이어 감
+  let turn = [], word = '', before = '', last = null;
+  (file ? linesOf(file) : []).filter((l) => /"user"|"Skill"/.test(l)).map(parsed).forEach((row) => {
+    const said = wordIn(row), parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+    if (said !== null) {
+      before = first(turn) || before;
+      const command = /<command-name>\/?([^<]+)</.exec(said);
+      turn = command ? [command[1].trim()] : Array.from(said.matchAll(/\$([\w:-]+)/g), (m) => m[1]);
+      word = said;
+      if (turn.some((n) => LFM.test(n))) last = { asked: said, turn, word, before, direct: !first(turn) };
+    }
+    if (!row.isSidechain) parts.filter((c) => c.type === 'tool_use' && c.name === 'Skill' && c.input).forEach((c) => {
+      if (LFM.test(c.input.skill)) last = { asked: String(c.input.args || ''), turn: turn.slice(), word, before };
+      else turn.push(String(c.input.skill));
+    });
+  });
+  if (!last || /--next\b/.test(last.asked)) return '';
+  if (last.direct) return 'user';
+  // 앞 턴에서 부른 스킬이 답을 받고 이어 가는 것인지, 다 끝난 뒤 사용자가 lfm 을 따로 청한 것인지는 사용자의 말로 가림
+  if (first(last.turn) || last.before) return first(last.turn) || (/lfm|learn from master/i.test(last.word) ? '' : last.before);
+  return last.turn.some((n) => !LFM.test(n)) ? '' : 'user';
+}
+
 // 도구가 낸 글. [{ id, text }]. Claude Code 는 tool_result 의 content, Codex 는 *_output 의 output
 function outputs(row) {
   const p = row.payload || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];

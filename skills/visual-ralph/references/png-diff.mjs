@@ -204,7 +204,7 @@ function letterText(ref, shot, a, b, lines) {
   const at = lines || [a.drawn, b.drawn];
   const move = lines ? lineText(...lines) : "";
   const text = `${inkText(a, b)}. ${move === FITS ? "자리와 크기 맞음" : `그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${move && `. ${move}`}`}`;
-  if (!lines) return { letters: true, text, stroke: "" };
+  if (!lines) return { letters: true, text };
   return { letters: true, text, same: alike(ref, shot, ...lines), stroke: strokeText(ref, shot, { ...a, box: lines[0] }, { ...b, box: lines[1] }) };
 }
 
@@ -241,9 +241,9 @@ function merged(told) {
 // The places with letters, those of another weight first, and what the comparison cannot say of them.
 function lettersText(ref, shot, w, h, places) {
   const measured = places.some((p) => p.same) || (places.length > 0 && sameLetters(ref, shot, w, h));
-  const told = places.map((p) => ({ ...p, stroke: measured ? p.stroke : "" })).sort((p, q) => Boolean(q.stroke) - Boolean(p.stroke));
+  const told = places.map((p) => ({ ...p, stroke: (measured && p.stroke) || { told: false, text: "" } })).sort((p, q) => q.stroke.told - p.stroke.told);
   return [
-    ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.map((p) => ({ ...p, text: p.text + p.stroke })))),
+    ...listed("글자로 보이는 다른 자리(차이 난 화소의 왼쪽,위 너비x높이)", merged(told.map((p) => ({ ...p, text: p.text + p.stroke.text })))),
     ...(places.length ? [`글자 모양이 다른 까닭(글꼴, 굵기, 크기, 자간)은 이 비교로 가르지 못한다${measured ? "" : ". 두 그림에 똑같이 그려진 글자가 없어(글꼴이나 OS 가 다름) 획의 양도 견주지 않음"}`] : []),
   ];
 }

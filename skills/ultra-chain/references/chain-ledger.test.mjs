@@ -1019,6 +1019,60 @@ test("only research, mock and visual can be skipped; a stop is always taken and 
   assert.equal(showOf(dir).headline, "STOPPED(합의 계획: 합의 실패)");
 });
 
+// ── an --auto run that gives a stage up ──────────────────────────────────────
+
+const giveUp = (dir, stage, status = "stopped", extra = {}) => {
+  try { say(dir, stage, status, { reason: "lfm 결과 검사가 통과하지 못해 중단", ...extra }); return ""; } catch (e) { assert.ok(e instanceof UsageError, e.stack); return e.message; }
+};
+const AUTO_RUN = { auto: true };
+
+test("--auto: the interview given up because lfm failed is sent back once, with the way on inside ultra-interview", () => {
+  const dir = runUpTo("research", AUTO_RUN);
+  say(dir, "interview", "started");
+  const told = giveUp(dir, "interview");
+  assert.match(told, /^interview 의 stopped 를 아직 기록하지 않았습니다\.[^\n]*\(02-spec\.md\)[^\n]*멈출 까닭이 아니라/);
+  const now = told.split("\n")[1];
+  assert.match(now, /^\[지금 할 일\] ultra-interview 를 이미 불렀으면 다시 부르지 않고 이어 함\. [^\n]*masters 에 \{"failed": "<까닭>", "opened": \[[^\n]*아직 부르지 않았으면 지금 할 일 하나: `Skill\("banker:ultra-interview"\)`/);
+  const [, script] = /`node "([^"]+)" final "<항목 파일>" --auto --nested`/.exec(now);
+  assert.ok(existsSync(script), script);
+  assert.match(told, /사용자가 멈추라고 했거나[^\n]*같은 명령을 다시 돌립니다/);
+  assert.deepEqual([showOf(dir).overall, showOf(dir).current], ["running", "interview"], "the chain is not over");
+  assert.equal(giveUp(dir, "interview"), "", "the same command again is taken");
+  assert.equal(showOf(dir).headline, "STOPPED(모호성 제거: lfm 결과 검사가 통과하지 못해 중단)");
+  // the user has it go on: a new try, a new send-back
+  say(dir, "interview", "started");
+  assert.match(giveUp(dir, "interview", "failed"), /interview 의 failed 를 아직/);
+  assert.equal(giveUp(dir, "interview", "failed"), "");
+});
+
+test("--auto: every stage after the preflight is sent back once for what it has not left, its own next step in hand", () => {
+  const cases = { research: /skipped --reason "웹 조사 불가: <오류>"`\. 아니면 [^\n]*deep-research/, plan: /그것부터 마침\. 없으면 [^\n]*oh-my-claudecode:ralplan/, mock: /mock\/index\.html/,
+    build: /05-baseline\.md/, qa: /6단계를 1부터 함/, visual: /7단계대로/ };
+  for (const [stage, now] of Object.entries(cases)) {
+    const dir = runUpTo(STAGE_IDS[STAGE_IDS.indexOf(stage) - 1], AUTO_RUN);
+    say(dir, stage, "started");
+    assert.match(giveUp(dir, stage).split("\n")[1], now, stage);
+    assert.equal(giveUp(dir, stage), "", stage);
+  }
+  const unbegun = runUpTo("research", AUTO_RUN);
+  assert.match(giveUp(unbegun, "interview"), /\[지금 할 일\] 지금 할 일 하나: `node "[^"]+" event "[^"]+" --stage interview --status started`/);
+});
+
+test("a stop is taken at once: a loop that came to its end, a stage that left everything, the preflight, a run that asks", () => {
+  const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
+  assert.equal(giveUp(at("mock", "build"), "build", "stopped", { verdict: { by: "critic", result: "STOPPED" } }), "");
+  const lost = at("mock", "build");
+  say(lost, "build", "note", { verdict: { by: "critic", result: "INCONCLUSIVE" } });
+  assert.equal(giveUp(lost, "build"), "");
+  assert.equal(giveUp(at("build", "qa"), "qa", "stopped", judged("ralph-qa", "ITERATE")), "", "ralph-qa's report is its end");
+  const seen = at("qa", "visual");
+  say(seen, "visual", "note", { visual: [{ name: "list", verdict: "revise" }] });
+  assert.equal(giveUp(seen, "visual"), "");
+  const { dir } = initRun({ base: "runs", cwd: fresh("pre"), rand: "6666", auto: true });
+  assert.equal(giveUp(dir, "preflight"), "");
+  assert.equal(giveUp(at("research", "interview", {}), "interview"), "", "not --auto");
+});
+
 test("a run folder from before the gates is not checked", () => {
   const { dir } = initRun({ base: "runs", cwd: fresh("ungated"), rand: "8888" });
   const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));

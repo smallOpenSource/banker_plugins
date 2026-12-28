@@ -55,6 +55,19 @@ function reasonFor(dir, meta, stage, count) {
     `(새 기록 없이 멈추려 한 횟수 ${count}/${LIMIT})`].join(" ");
 }
 
+/**
+ * Whether this turn's last words are the chain's, not those of the interview or lfm it called: hooks/reply-check.mjs then
+ * asks for nothing (the hooks all run at every stop of the session). So while an --auto run goes on, and once a run has
+ * ended after that skill began (`since`, ms). A run that may ask the user leaves the questions to a skill that `asks`.
+ */
+export function ownsAnswer(input, since, asks = true, env = process.env) {
+  const run = input?.session_id ? runOf(input.session_id, input.cwd, env) : null;
+  const events = run ? readEvents(run.dir).events : [];
+  if (!events.length) return false;
+  if (summarize(events).overall === "running") return !asks || readRun(run.dir).auto === true;
+  return Date.parse(events.filter((e) => e.status !== "note").at(-1).t) >= since;
+}
+
 const some = (list) => Array.isArray(list) && list.length > 0;
 
 /** The reason to keep the turn going for this hook input, or null. */

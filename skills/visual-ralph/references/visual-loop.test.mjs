@@ -12,6 +12,7 @@ import { deflateSync } from "node:zlib";
 import { granted, rightSize } from "./visual-loop.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./visual-loop.mjs", import.meta.url));
+delete process.env.CLAUDE_CODE_SESSION_ID; // the record of the session these tests run in is not theirs
 const FIRST = "목표.png 와 같게 index.html 을 고쳐 줘";
 const [W, H] = [160, 120];
 
@@ -148,7 +149,7 @@ test("shot, verdict, edit: each next names the one thing to do, with the judge's
   assert.match(judge.stdout, /판정이 없는 스샷 shot-1\.png\(verdict-1\.json 없음\)/);
   for (const f of ["reference.png", "shot-1.png", "diff-1.md"]) assert.ok(judge.stdout.includes(join(dir, f)) && existsSync(join(dir, f)), f);
   assert.match(judge.stdout, /\n\{"score": 0, "verdict": "revise"/);
-  assert.match(judge.stdout, /\n글자 굵기는 측정값에 말이 없어도 눈으로 견준다\.[^\n]*글자 자리마다[^\n]*differences 에 적는다\.\n/);
+  assert.match(judge.stdout, /\n글자 굵기는 측정값에 말이 없어도 눈으로 견준다\.[^\n]*글자 자리마다[^\n]*differences 에 적는다\. 측정값에 획의 양이 적힌 글자는 그 수를 함께 적고[^\n]*\n/);
   verdict(1, 84);
   const edit = run("next");
   assert.equal(edit.status, 1);
@@ -336,7 +337,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -517,4 +518,70 @@ test("ralph's reviewer is told that the approved picture is no ground to reject,
   const codex = repoRun(t, { folder: ".omx" }).run("next").stdout;
   assert.match(codex, /슬롭 정리는 ralph 의 절차대로 함[^]*\[검토자에게 줄 글\]/);
   assert.doesNotMatch(codex, /oh-my-claudecode/);
+});
+
+// The record Claude Code keeps of a session, in a config folder of its own: [type, text or rows of a sub-agent].
+function recorded(t, home, talk, agents = []) {
+  const [config, id] = [join(home, "config"), "11111111-2222-4333-8444-555555555555"];
+  const at = join(config, "projects", "-repo");
+  mkdirSync(join(at, id, "subagents"), { recursive: true });
+  const row = ([type, text, more = {}], i) => JSON.stringify({ type, timestamp: new Date(Date.now() + 5000 + i).toISOString(), message: { id: `m${i}`, content: type === "user" ? text : [{ type: "text", text }] }, ...more });
+  writeFileSync(join(at, `${id}.jsonl`), talk.map(row).join("\n"));
+  agents.forEach((rows, i) => writeFileSync(join(at, id, "subagents", `agent-a${i}.jsonl`), rows.map(row).join("\n")));
+  const kept = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CLAUDE_CODE_SESSION_ID: process.env.CLAUDE_CODE_SESSION_ID };
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: id });
+  t.after(() => { for (const [k, v] of Object.entries(kept)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+}
+const YES = "응, 그 그림이 맞아. 화면 크기는 160x120 이야";
+
+test("a question the session asked in its own words is not called none, and without a record nothing is claimed", (t) => {
+  const { home, dir, approve } = setup(t);
+  const text = () => readFileSync(join(dir, "approval.md"), "utf8");
+  recorded(t, home, [["user", `<command-args>${FIRST}</command-args>`], ["user", `승인을 받는 스킬의 글 ${YES}`, { isMeta: true }], ["assistant", "확인할 것\n1. 160×120 으로 할까요?"], ["user", YES]]);
+  assert.equal(approve(FIRST, YES).status, 0);
+  assert.match(text(), /- 물은 글: approve 가 낸 물음은 없음\. 승인한 말 바로 앞에 이 세션이 보낸 글은 맨 아래에 있음\n/);
+  assert.match(text(), /이 세션이 보낸 글:\n\n> 확인할 것\n> 1\. 160×120 으로 할까요\?\n$/);
+  recorded(t, home, [["user", YES], ["assistant", "승인을 적겠습니다"]]);
+  approve(YES);
+  assert.match(text(), /- 물은 글: 없음\(이 세션이 글을 보내기 전에 사용자가 정함\)\n/);
+  recorded(t, home, [["user", "다른 말"]]);
+  approve(YES);
+  assert.match(text(), /- 물은 글: approve 가 낸 물음은 없음\. 달리 물었는지는 세션 기록에서 확인하지 못함\n/);
+});
+
+test("approve's question that went out in other words is recorded with what was sent, and alone when it went out as it was", (t) => {
+  const { home, dir, approve } = setup(t);
+  const text = () => readFileSync(join(dir, "approval.md"), "utf8");
+  const question = approve(FIRST).stdout.trim().split("\n").at(-1);
+  recorded(t, home, [["user", FIRST], ["assistant", "확인할 것: 160x120 으로 할까요?"], ["user", "응, 그렇게 해"]]);
+  assert.equal(approve(FIRST, "응, 그렇게 해").status, 0);
+  assert.ok(text().includes(`- 물은 글: ${question} (approve 가 낸 문장. 이 세션이 실제로 보낸 글은 이와 달라 맨 아래에 있음)\n`), text());
+  assert.match(text(), /이 세션이 보낸 글:\n\n> 확인할 것: 160x120 으로 할까요\?\n$/);
+  approve(FIRST);
+  recorded(t, home, [["user", FIRST], ["assistant", `그림: 목표.png\n\n${question}`], ["user", "응, 그렇게 해"]]);
+  approve(FIRST, "응, 그렇게 해");
+  assert.ok(text().includes(`- 물은 글: ${question}\n`) && !text().includes("이 세션이 보낸 글"), text());
+});
+
+test("a verdict that was shortened on its way into the file is written anew from the judge's answer", (t) => {
+  const { home, dir, approve, shot, verdict, run } = setup(t);
+  const read = (n) => JSON.parse(readFileSync(join(dir, `verdict-${n}.json`), "utf8"));
+  approve(YES);
+  shot(1, 40);
+  const answer = { score: 70, verdict: "revise", category_match: true, differences: ["막대가 짧음", "굵기 차이가 보이지 않음"], suggestions: ["늘림"], reasoning: "길게 적은 까닭" };
+  const judge = (n, v, at) => [["user", `스샷: ${join(dir, `shot-${n}.png`)}`], ["assistant", "그림을 엶"], ["assistant", `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``]].map((r) => [...r, at ? { timestamp: at } : {}]);
+  const reviewer = [["user", `코드를 봄 ${join(dir, "shot-1.png")}`], ["assistant", "VERDICT: APPROVE"]];
+  recorded(t, home, [["user", YES]], [judge(1, answer), reviewer]);
+  verdict(1, 95);
+  const r = run("next");
+  assert.match(r.stdout, /\nverdict-1\.json 이 판정 에이전트의 답과 달라\(score, verdict, category_match, differences, reasoning\) 그 답 그대로 다시 적음\n[^]*shot-1\.png 는 70점/);
+  assert.deepEqual(read(1), answer);
+  assert.doesNotMatch(run("next").stdout, /다시 적음/, "the same now");
+  shot(2, 60);
+  recorded(t, home, [["user", YES]], [judge(1, answer), judge(2, answer, "2020-01-01T00:00:00Z")]);
+  verdict(2, 80);
+  assert.doesNotMatch(run("next").stdout, /다시 적음/, "an answer from before the shot is about another picture");
+  recorded(t, home, [["user", YES]], [judge(1, answer), judge(2, answer)]);
+  verdict(2, 80, { independent: false });
+  assert.doesNotMatch(run("next").stdout, /다시 적음/, "the session's own verdict says so");
 });

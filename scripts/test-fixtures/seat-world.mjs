@@ -20,6 +20,7 @@ export function world(t, name = "rq 좌석-") {
   mkdirSync(base, { recursive: true, mode: 0o700 });
   mkdirSync(repo);
   const env = { PATH: GIT ? dirname(GIT) : "", HOME: home, USERPROFILE: home, SystemRoot: process.env.SystemRoot || "", TEMP: base, TMP: base, TMPDIR: base, XDG_RUNTIME_DIR: base, GIT_CONFIG_NOSYSTEM: "1" };
+  // Every git on the repo goes through this: with the PC's own settings (core.autocrlf on Windows) a copy of it has other bytes.
   const git = (...args) => spawnSync(GIT, ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, env, encoding: "utf8" });
   git("init", "-q");
   writeFileSync(join(repo, "a.txt"), "one\n");
@@ -67,5 +68,5 @@ export function world(t, name = "rq 좌석-") {
     mkdirSync(join(home, ".claude", "projects", "-p"), { recursive: true });
     writeFileSync(join(home, ".claude", "projects", "-p", "s1.jsonl"), row("claude-old") + row(model) + row("claude-side", { isSidechain: true }) + row("<synthetic>"));
   };
-  return { dir, home, base, repo, run, prepare, claude, codex, session };
+  return { dir, home, base, repo, git, run, prepare, claude, codex, session };
 }

@@ -1,7 +1,7 @@
 // Tests for seat-report.mjs: the finished head of the report and the end word of the quorum rules.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -103,6 +103,17 @@ test("a weak test an earlier round named and the last one does not is marked as 
   });
   const lines = w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("시험 약점"));
   assert.deepEqual(lines, [`알림: 시험 약점(참고), 반복 1 ${INNER[2]}(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음): a.mjs:1 옛것`, `알림: 시험 약점(참고), 반복 2 ${INNER[2]}: b.mjs:2 그대로`]);
+});
+
+test("a weak test keeps its own code marks, however its label is marked", (t) => {
+  const w = world(t);
+  const forms = [["시험 약점(참고): `a.mjs:1` 은 종료 코드만 봄", "`a.mjs:1` 은 종료 코드만 봄"], ["- **시험 약점(참고):** `b.mjs:2` 는 x", "`b.mjs:2` 는 x"], ["`시험 약점(참고)`: `c.mjs:3`", "`c.mjs:3`"], ["> * `시험 약점(참고):` `d.mjs:4`", "`d.mjs:4`"],
+    ["`시험 약점(참고): e.mjs:5 는 x`", "e.mjs:5 는 x"], ["**시험 약점(참고)**\uff1a **f.mjs:6** 은 x", "**f.mjs:6** 은 x"], ["**시험 약점(참고):**g.mjs:7", "g.mjs:7"], ["**`시험 약점(참고)`:** h.mjs:8 의 `x`", "h.mjs:8 의 `x`"], ["시험 약점(참고): i.mjs:9 와 `y`", "i.mjs:9 와 `y`"]];
+  const p = w.prepare();
+  p.json.seats.forEach((s, i) => w.claude(`weak${i}x`, s.prompt, [`${i === 2 ? `${forms.map(([l]) => l).join("\n")}\n` : "답\n"}VERDICT: ${A}`]));
+  const { dir } = w.run(["verdicts", "--iter", "1", "--from", p.d]).json;
+  const said = w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("시험 약점"));
+  assert.deepEqual(said, forms.map(([, what]) => `알림: 시험 약점(참고), 반복 1 ${INNER[2]}: ${what}`));
 });
 
 test("a seat told something other than prepare's line is named, and the source-independent one costs the framing mark", (t) => {
@@ -228,7 +239,7 @@ test("every gate record the judgement used is held to its own folder, not the la
   const v = judged(w, [[A, A, A]]);
   const g = gates(w);
   const copy = join(w.dir, "copy");
-  assert.equal(spawnSync("git", ["worktree", "add", "-q", "--detach", copy], { cwd: w.repo }).status, 0);
+  assert.equal(w.git("worktree", "add", "-q", "--detach", copy).status, 0);
   writeFileSync(join(copy, "a.txt"), "two\n");
   const run = (id, cwd, iter) => g.call(["run", "--dir", g.dir, "--id", id, "--cmd", "git --version", "--timeout", "30", "--iter", iter], cwd);
   const report = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json;
@@ -335,6 +346,40 @@ test("ITERATE with rounds left gives no report but the way on; what only the use
   assert.equal(text.end, "ITERATE(사용자 결정 대기)");
   assert.match(text.text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 운영 DB 접근 권한이 필요함 — 내부 2\/3[^\n]*\n {6}다음 행동: [^\n]*통과가 아니다\n/);
   assert.match(w.run(["report", "--dir", judged(w, [[A, A, A]]), "--runtime", "claude", "--no-gates", "x", "--user-decides", "y"]).json.end, /^APPROVE/);
+});
+
+test("a record no report tells of stays with the way on, until a report or --force; one with no verdict goes", (t) => {
+  const w = world(t);
+  const cleanup = (dir, ...flags) => w.run(["cleanup", "--dir", dir, ...flags]);
+  const report = (dir) => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]);
+  const v = judged(w, [[A, A, I], [A, I, A]]);
+  const said = w.run(["verdicts", "--dir", v]).json.next;
+  const held = cleanup(v);
+  assert.deepEqual([held.code, held.json.ok, held.json.stop, held.json.next, existsSync(join(v, "verdicts.md"))], [3, false, "not-reported", said, true]);
+  assert.match(held.json.message, /반복 2회의 판정이 있는데/);
+  assert.ok(said.some((c) => c.includes(" prepare ") && c.includes(v.replace(/\\/g, "/"))), "the next round goes into the same record");
+  rmSync(join(v, "result-verdicts.md"));
+  assert.match(cleanup(v).json.next[0], /다음 반복\(3\)을 돈다/, "without the last output the way on comes from the record");
+  assert.equal(report(v).json.stop, "not-over");
+  assert.equal(cleanup(v).json.stop, "not-reported", "a report refused is no report");
+  const dropped = cleanup(v, "--force");
+  assert.deepEqual([dropped.code, dropped.json.ok, existsSync(v)], [0, true, false]);
+  assert.match(dropped.json.message, /반복 2회의 판정 기록을 버렸다/);
+
+  const done = judged(w, [[A, A, A]]);
+  assert.equal(report(done).code, 0);
+  const past = (Date.now() - 60000) / 1000;
+  utimesSync(join(done, "report.md"), past, past);
+  assert.equal(cleanup(done).json.stop, "not-reported", "a verdict came after the report");
+  assert.equal(report(done).code, 0);
+  assert.deepEqual(cleanup(done).json, { command: "cleanup", ok: true, removed: done });
+
+  for (const text of ["max 5\n", null]) {
+    const empty = judged(w, [[A, A, A]]);
+    if (text) writeFileSync(join(empty, "verdicts.md"), text);
+    else rmSync(join(empty, "verdicts.md"));
+    assert.deepEqual(cleanup(empty).json, { command: "cleanup", ok: true, removed: empty });
+  }
 });
 
 test("the seats' models are held to the session's own by the records: the same one counts whatever the environment says", (t) => {

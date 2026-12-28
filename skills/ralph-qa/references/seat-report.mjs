@@ -14,10 +14,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
-import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
+import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
-import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
+import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
@@ -286,6 +286,17 @@ function noted(kept, t, o, models) {
   ].filter(Boolean);
 }
 
+// What a line says of a weak test, or undefined. The marks round the label go (`**시험 약점(참고):** ...`, or one pair round
+// the whole line); a mark that opens the text itself (`a.mjs:1`) stays.
+function weakSpot(line) {
+  const m = /^(?:[\s>+-]|\*\s)*([*`]*)시험 약점\(참고\)([*`]*)\s*[:\uff1a]([*`]+(?=\s))?(\s*)(\S.*?)\s*$/.exec(line);
+  if (!m) return undefined;
+  const [, open, before, after, gap, said] = m, shut = [...open].reverse().join("");
+  if (!open || before || after) return said;
+  if (!gap && said.startsWith(shut)) return said.slice(shut.length);
+  return said.endsWith(shut) ? said.slice(0, -shut.length).trim() : said;
+}
+
 // The weak spots of the tests a later round's seats wrote down as notes (TEST_AGAIN), each once, by the last answer that
 // names it: nothing blocks on them, so the report is the only place left that says so. One no answer of the last round
 // `last` names may be mended since: it says that nobody looked.
@@ -293,7 +304,7 @@ function weakTests(dir, kept, last) {
   const seen = new Map();
   for (const a of kept) {
     for (const l of readFileSync(join(dir, a.file), "utf8").split(/\r?\n/)) {
-      const what = /^[\s>*`-]*시험 약점\(참고\)[\s*`]*[:\uff1a][\s*`]*(\S.*)$/.exec(l)?.[1].trim();
+      const what = weakSpot(l);
       if (what && !(seen.get(what)?.iter > a.iter)) seen.set(what, a);
     }
   }
@@ -339,6 +350,12 @@ export function nextStep(o, ctx, dir) {
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
   if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
   return goOn(o, ctx, dir, t, { run, flags, outside });
+}
+
+// How many rounds of the record <v> no report tells of: none once report.md was written after the last verdict.
+export function untold(dir) {
+  const [record, told] = [recordOf(dir), join(dir, FILE)].map((p) => lstatOr(p)?.mtimeMs);
+  return record === undefined || told >= record ? 0 : new Set(readRecord(dir).values.map((v) => v.iter)).size;
 }
 
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
