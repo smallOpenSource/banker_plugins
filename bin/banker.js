@@ -312,6 +312,7 @@ async function setupCodex(dryRun, scope) {
       const src = path.join(PKG_ROOT, 'commands', `${s.name}.md`);
       copyFile(src, path.join(promptsDir, `banker-${s.name}.md`), dryRun);
       writeCommandSkill(src, path.join(skillsDir, `banker-${s.name}`), `banker-${s.name}`, dryRun, { description: s.codexDescription, rename: codexRenames(m) });
+      for (const f of s.supportingFiles || []) copyFile(path.join(PKG_ROOT, 'commands', s.name, f), path.join(skillsDir, `banker-${s.name}`, f), dryRun);
       nCmd++;
     }
   }

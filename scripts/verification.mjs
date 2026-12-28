@@ -38,7 +38,8 @@ export function components(repo) {
   const all = surfaces(repo);
   const skills = all.filter((s) => s.type === "skill").map((s) => `${s.target === "codex-only" ? "codex/skills" : "skills"}/${s.name}`);
   const commands = all.filter((s) => s.type === "command").flatMap((s) => [`commands/${s.name}.md`, `codex/command-skills/${s.name}`]);
-  const found = ["commands", "hooks", "codex/skills", "codex/command-skills", "codex/renamed-skills"].flatMap((d) => list(repo, d));
+  // commands/<이름>/ 은 commands/<이름>.md 가 실행하는 파일의 폴더라 따로 세지 않는다.
+  const found = ["commands", "hooks", "codex/skills", "codex/command-skills", "codex/renamed-skills"].flatMap((d) => list(repo, d)).filter((p) => !p.startsWith("commands/") || p.endsWith(".md"));
   const whole = ["codex/hooks.json", "codex/manifest.json", ".claude-plugin", ".codex-plugin"].filter((p) => existsSync(join(repo, p)));
   return [...new Set(["bin", ...skills, ...commands, ...found, ...whole])].filter((p) => !TEST_FILE.test(p)).sort();
 }
@@ -87,7 +88,7 @@ function onlyNoteDiffers(repo, commit, file) {
 }
 
 function changedSince(repo, commit, id, noteMatters) {
-  const paths = id.startsWith("hooks/") ? [...loadedBy(repo, id)] : [id];
+  const paths = id.startsWith("hooks/") ? [...loadedBy(repo, id)] : id.startsWith("commands/") ? [id, id.slice(0, -".md".length)] : [id];
   const diff = git(repo, ["diff", "--name-only", "-z", commit, "--", ...paths]);
   const fresh = git(repo, ["ls-files", "--others", "--exclude-standard", "-z", "--", ...paths]);
   if (!diff.ok || !fresh.ok) throw new Error(`git 이 ${id} 의 변경을 답하지 못함`);
