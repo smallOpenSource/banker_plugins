@@ -610,9 +610,12 @@ test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되�
     assert.deepEqual([built.code, built.ran], [3, dryOnly], "소스 빌드");
     const [title, first, second, result, next, answer, end] = built.out.split("\n");
     assert.deepEqual([title, first, second, result, end], ["==> 2 homebrew/core formulae that would build from source", "tmux", "cmake", "결과: tmux 를 깔지 않음. 묶음이 없어 위 2개를 소스로 빌드해야 함(종료 3)", ""]);
-    assert.equal(`${answer}\n`, left("이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함(종료 3)"));
+    assert.equal(`${answer}\n`, left("이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함(종료 3). 소스로 깔 명령: `" + `bash "${script}" --build tmux` + "`"));
     // 남긴 까닭은 이 계정만 읽고, 다시 물으면 그대로 냄. 깔고 나면 없어짐
-    assert.deepEqual([why().code, why().ran, `답에 그대로 옮길 줄: ${why().out}`], [0, [""], `${answer}\n`]);
+    assert.deepEqual([why().code, why().ran, `답에 그대로 옮길 줄: ${why().out}`], [0, ["--prefix"], `${answer}\n`]);
+    mkdirSync(join(dir, "opt/tmux"), { recursive: true });
+    assert.equal(run({ sh, args: "--why tmux", real: `echo "${dir}"` }).out, "", "그 뒤에 brew 로 깔렸으면 내지 않음");
+    rmSync(join(dir, "opt"), { recursive: true });
     assert.deepEqual(["", "/tmux"].map((f) => statSync(join(home, ".cache/banker/brew-bottle") + f).mode & 0o77), [0, 0]);
     const typed = /소스 빌드를 하기로 정한 때만 칠 명령: (bash "[^"]+" --build tmux)$/.exec(next)[1];
     assert.equal(typed, `bash "${script}" --build tmux`);

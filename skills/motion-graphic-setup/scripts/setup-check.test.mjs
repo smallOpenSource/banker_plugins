@@ -122,7 +122,7 @@ for (const shell of RUNNERS) {
 // 묶음이 없어 폴백으로 넘어간 세션의 마지막 답에 ffmpeg 를 깔지 않은 까닭이 없었다
 for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: brew 로 깔지 않은 까닭을 하루 동안 알아 둘 것에 적음`, () => {
   const fresh = [kit.bin(NAMES, GOOD)], cache = kit.noBottle("ffmpeg"), seen = () => kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } }).note;
-  const why = /^ffmpeg 를 brew 로 깔지 않음\([\d-]+ [\d:]+\)\. 까닭: 이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함\(종료 3\)$/;
+  const why = /^ffmpeg 를 brew 로 깔지 않음\([\d-]+ [\d:]+\)\. 까닭: 이 Mac 에 맞는 묶음이 없어 2개를 소스로 빌드해야 함\(종료 3\)\. 소스로 깔 명령: `bash "[^"]+brew-bottle\.sh" --build \S+`$/;
   has(seen(), why);
   const note = join(cache, "banker", "brew-bottle", "ffmpeg"), old = new Date(Date.now() - 25 * 3600_000);
   utimesSync(note, old, old);

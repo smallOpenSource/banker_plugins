@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Homebrew 로 formula 하나를 깖. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝냄.
 # 쓰기: bash brew-bottle.sh [--build] <formula>   --build 는 소스 빌드를 하기로 정한 때만 줌(예고를 보지 않고 깖)
-#       bash brew-bottle.sh --why <formula>...   하루 안에 깔지 않은 까닭을 냄(setup-check.sh 가 [보낼 글] 에 넣음). 아무것도 깔지 않음
+#       bash brew-bottle.sh --why <formula>...   하루 안에 깔지 않은 까닭을 냄. 그 뒤에 brew 로 깔렸으면 내지 않음(setup-check.sh 가 [보낼 글] 에 넣음). 아무것도 깔지 않음
 # 종료: 0 깔림, 2 인자가 틀림, 3 소스 빌드가 필요해 깔지 않음, 127 brew 없음, 그 밖은 brew 의 종료 코드
 NOTES=${HOME:+${XDG_CACHE_HOME:-$HOME/.cache}/banker/brew-bottle}   # 이 계정만 쓰는 자리
 note_of() { printf '%s/%s' "$NOTES" "$(printf '%s' "$1" | tr / _)"; }
 if [ "${1:-}" = --why ]; then
   shift
-  for F in "$@"; do [ -z "$NOTES" ] || find "$(note_of "$F")" -type f -mmin -1440 -exec cat {} \; 2> /dev/null; done
+  P=$(brew --prefix 2> /dev/null)
+  for F in "$@"; do [ -z "$NOTES" ] || { [ -n "$P" ] && [ -e "$P/opt/$F" ]; } || find "$(note_of "$F")" -type f -mmin -1440 -exec cat {} \; 2> /dev/null; done
   exit 0
 fi
 BUILD=
@@ -38,8 +39,9 @@ if [ -z "$BUILD" ]; then
     N=$(printf '%s\n' "$LIST" | awk '!/would build from source/' | wc -l | tr -d ' ')
     printf '%s\n' "$LIST"
     echo "결과: $F 를 깔지 않음. 묶음이 없어 위 ${N}개를 소스로 빌드해야 함(종료 3)"
-    echo "다음 할 일: brew 로 다시 깔지 않고, 스킬에 적힌 종료 3 의 길로 감. 소스 빌드를 하기로 정한 때만 칠 명령: bash \"$(cd "$(dirname "$0")" && pwd)/brew-bottle.sh\" --build $F"
-    left 3 "이 Mac 에 맞는 묶음이 없어 ${N}개를 소스로 빌드해야 함(종료 3)"
+    BY="bash \"$(cd "$(dirname "$0")" && pwd)/brew-bottle.sh\" --build $F"
+    echo "다음 할 일: brew 로 다시 깔지 않고, 스킬에 적힌 종료 3 의 길로 감. 소스 빌드를 하기로 정한 때만 칠 명령: $BY"
+    left 3 "이 Mac 에 맞는 묶음이 없어 ${N}개를 소스로 빌드해야 함(종료 3). 소스로 깔 명령: \`$BY\`"
   fi
   if [ "$RC" != 0 ]; then
     printf '%s\n' "$OUT"
