@@ -1,14 +1,14 @@
 // reply-check.mjs: 스크립트가 낸 "보낼 글" 이 마지막 답에 없으면 한 번 막는 Stop 훅
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, progressOf, replyIn, replyOf, run } from "./reply-check.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "reply-check-"));
+const here = dirname(fileURLToPath(import.meta.url)), tmp = realpathSync(mkdtempSync(join(tmpdir(), "reply-check-"))); // macOS 의 임시 폴더는 링크이고 스크립트는 실제 경로를 냄
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const SENT = "완성본 보고\n완성본: C:\\영상\\out\\a-1.mp4\n- down: 4.00초 ~ 6.96초\n끝까지 직접 봐 주십시오.";
