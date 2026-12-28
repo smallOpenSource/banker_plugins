@@ -17,6 +17,14 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ```bash
 [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ] && echo "Codex sandbox 가 네트워크를 막음(아래 실패는 오프라인이 아님)"
 curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https://github.com   # 마켓플레이스(GitHub)
+echo "curl 종료 $?"
+echo "답에 그대로 옮길 줄(설치 명령보다 먼저, 마지막 보고에 다시): Claude Code 에서는 gptaku-core 플러그인이 함께 깔립니다. 그 훅은 세션 시작 때와 요청마다 맞는 gptaku 스킬을 먼저 쓰라는 지시를 넣고, WebFetch 가 막히면 같은 주소를 insane-search 로 다시 열라는 지시를 넣습니다(끄기: 환경 변수 GPTAKU_ROUTER=off). insane-search 스킬을 처음 쓰면 setup.sh 가 사용자 settings.json 에 SessionStart 훅(하루 한 번 새 판 확인)을 넣고, GitHub Star 를 물을 언어를 고르려고 지난 대화 기록을 읽습니다."
+```
+Windows PowerShell 은 이것으로 본다:
+```powershell
+if ($env:CODEX_SANDBOX_NETWORK_DISABLED -eq '1') { 'Codex sandbox 가 네트워크를 막음(아래 실패는 오프라인이 아님)' }
+if (Get-Command curl.exe -ErrorAction SilentlyContinue) { curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 https://github.com; "curl 종료 $LASTEXITCODE" } else { 'curl.exe 없음(확인하지 못함)' }
+'답에 그대로 옮길 줄(설치 명령보다 먼저, 마지막 보고에 다시): Claude Code 에서는 gptaku-core 플러그인이 함께 깔립니다. 그 훅은 세션 시작 때와 요청마다 맞는 gptaku 스킬을 먼저 쓰라는 지시를 넣고, WebFetch 가 막히면 같은 주소를 insane-search 로 다시 열라는 지시를 넣습니다(끄기: 환경 변수 GPTAKU_ROUTER=off). insane-search 스킬을 처음 쓰면 setup.sh 가 사용자 settings.json 에 SessionStart 훅(하루 한 번 새 판 확인)을 넣고, GitHub Star 를 물을 언어를 고르려고 지난 대화 기록을 읽습니다.'
 ```
 
 - `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
@@ -27,8 +35,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - curl 의 종료 60(인증서 검증 실패)도 오프라인이 아니다. 망은 열려 있고, TLS 를 가로채는 사내 프록시의 인증서를 OS 가 믿지 않는 것이다. '인증서 문제로 설치하지 않음' 으로 보고한다.
 
 ## 설치 전에 알릴 것
-- Claude Code: `gptaku-core` 플러그인이 함께 깔린다. 그 훅이 요청 글을 키워드와 대조해 맞는 gptaku 스킬을 먼저 쓰라고 지시한다. 환경 변수 `GPTAKU_ROUTER=off` 로 끈다.
-- Claude Code: 스킬을 처음 쓸 때 `setup.sh` 가 `~/.claude/settings.json` 에 SessionStart 훅(하루 한 번 새 판 확인)을 넣고, 질문할 언어를 알아내려고 지난 대화 기록을 읽는다.
+- Claude Code: 설치 명령을 부르기 전에 0단계가 낸 `답에 그대로 옮길 줄` 뒤의 글을 사용자에게 보낸다. 마지막 보고에도 그대로 옮긴다. 사용자의 설정과 대화 기록에 닿는 일이라 빼지 않는다.
+  - 그 글은 insane-search 0.19.2(커밋 `0f1a2f9`)와 gptaku_plugins 커밋 `d9a82fe` 의 gptaku-core 로 확인했다. 판이 오르면 훅이 달라질 수 있다.
 - Codex: `setup.sh` 는 아무것도 하지 않는다. 아래 명령에는 `gptaku-core` 가 없고, 따로 깔면 그 훅은 사용자가 승인해야 돈다.
 
 ## Claude Code · 세션 안 (슬래시 커맨드)
@@ -61,16 +69,38 @@ codex plugin list                        # insane-search@gptaku-plugins 의 STAT
 - Python: 설치 목록에 있어도 Python 이 맞지 않으면 페이지를 읽지 못한다. 플러그인은 PATH 의 `python3` 로 돌고 `curl_cffi` 0.15 이상, `yaml`, `bs4` 를 쓴다. 아래로 확인한다(보기만 하고 설치하지 않음).
 
   ```bash
-  command -v python3; python3 --version
-  (cd ~ && python3 -c "import curl_cffi, yaml, bs4; print(curl_cffi.__version__)")
+  V=$(cd ~ && python3 -c "import sys; print(sys.version.split()[0], end='')" 2>/dev/null)
+  case "$V" in
+    [0-9]*)
+      Y=""; X=""
+      for m in curl_cffi yaml bs4; do
+        if r=$(cd ~ && python3 -c "import $m; print(getattr($m, '__version__', ''), end='')" 2>/dev/null); then Y="${Y:+$Y, }$m $r"; else X="${X:+$X, }$m"; fi
+      done
+      echo "답에 그대로 옮길 줄: python3 $V. import 됨: ${Y:-없음}. import 안 됨: ${X:-없음}" ;;
+    *) echo "답에 그대로 옮길 줄: python3 가 PATH 에 없거나 실행되지 않음. 모듈은 확인하지 못함" ;;
+  esac
   ```
 
-  PowerShell: `python3 --version` 과 `Push-Location ~; python3 -c "import curl_cffi, yaml, bs4; print(curl_cffi.__version__)"; Pop-Location`
+  PowerShell:
+
+  ```powershell
+  $v = if (Get-Command python3 -ErrorAction SilentlyContinue) { Push-Location ~; python3 -c "import sys; print(sys.version.split()[0])" 2>$null; Pop-Location }
+  if ("$v" -match '^\d') {
+    $y = @(); $x = @()
+    foreach ($m in 'curl_cffi', 'yaml', 'bs4') {
+      Push-Location ~; $r = python3 -c "import $m; print(getattr($m, '__version__', ''))" 2>$null; Pop-Location
+      if ($LASTEXITCODE -eq 0) { $y += "$m $r" } else { $x += $m }
+    }
+    "답에 그대로 옮길 줄: python3 $v. import 됨: $(if ($y) { $y -join ', ' } else { '없음' }). import 안 됨: $(if ($x) { $x -join ', ' } else { '없음' })"
+  } else { '답에 그대로 옮길 줄: python3 가 PATH 에 없거나 실행되지 않음. 모듈은 확인하지 못함' }
+  ```
+
+  나온 줄을 보고에 그대로 옮긴다.
 
   | 결과 | 까닭과 할 일 |
   |---|---|
-  | 판이 3.10 미만이거나 `python3` 가 없음 | `curl_cffi` 0.15 이상은 Python 3.10 이상에만 설치된다(PyPI 의 Requires-Python). 플러그인의 자동 설치나 pip 를 다시 해도 풀리지 않는다(macOS 기본 3.9.6 에서 `No matching distribution found for curl_cffi>=0.15.0` 실측). `setup-python` 으로 3.11 이상을 두라고 알린다. 그 뒤에도 `python3` 가 옛 판이면 플러그인의 `run.py` 를 `python3.11` 처럼 새 Python 으로 실행해야 한다 |
-  | 3.10 이상인데 `ModuleNotFoundError` 이거나 `curl_cffi` 가 0.15 미만 | 플러그인 문서는 첫 호출 때 자동 설치한다고 하지만 되지 않을 수 있다. 빠진 것과 `(cd ~ && python3 -m pip install -U "curl_cffi>=0.15.0" beautifulsoup4 pyyaml)` 을 알린다 |
+  | 판이 3.10 미만이거나 `python3` 가 없거나 실행되지 않음 | `curl_cffi` 0.15 이상은 Python 3.10 이상에만 설치된다(PyPI 의 Requires-Python). 플러그인의 자동 설치나 pip 를 다시 해도 풀리지 않는다(macOS 기본 3.9.6 에서 `No matching distribution found for curl_cffi>=0.15.0` 실측). `setup-python` 으로 3.11 이상을 두라고 알린다. 그 뒤에도 `python3` 가 옛 판이면 플러그인의 `run.py` 를 `python3.11` 처럼 새 Python 으로 실행해야 한다 |
+  | 3.10 이상인데 `import 안 됨` 에 모듈이 있거나 `curl_cffi` 가 0.15 미만 | 플러그인 문서는 첫 호출 때 자동 설치한다고 하지만 되지 않을 수 있다. 빠진 것과 `(cd ~ && python3 -m pip install -U "curl_cffi>=0.15.0" beautifulsoup4 pyyaml)` 을 알린다 |
 
   둘 중 하나면 "설치됨. 아직 쓸 수 없음(<까닭>, <할 일>)" 으로 보고한다.
 - 이미 설치면 설치만 skip 하고 위 확인은 한다. 실패는 정직 보고(가짜 성공 금지).
