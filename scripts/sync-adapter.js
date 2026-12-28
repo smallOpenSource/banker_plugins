@@ -23,7 +23,8 @@
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-mcp/scripts   (Codex config.toml line reading and atomic write)
  *   never-public/scripts: settings-json.mjs                           -> in-korean/scripts, smart-compact/scripts (JSON settings read, atomic write, backup)
  *   presentation-graphic-gen/scripts: cdp.mjs, png.mjs                -> persona-feedback-ui/scripts (browser over the pipe, PNG reading)
- *   presentation-graphic-gen/scripts: cdp.mjs                         -> play-qa/scripts, visual-ralph/references (browser over the pipe)
+ *   presentation-graphic-gen/scripts: cdp.mjs                         -> play-qa/scripts, visual-ralph/references, theme-selection/scripts (browser over the pipe)
+ *   visual-ralph/references: shot.mjs                                 -> theme-selection/scripts (a picture of one page; tests at the source)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  *   make-evidence/scripts: spawn-piped.mjs                            -> build-testbox/scripts, persona-feedback-ui/scripts/lib (output read in the Codex sandbox)
@@ -70,6 +71,8 @@ const MIRRORS = [
   { from: 'presentation-graphic-gen/scripts', to: 'persona-feedback-ui/scripts', files: ['cdp.mjs', 'png.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'visual-ralph/references', files: ['png.mjs', 'cdp.mjs'] },
   { from: 'presentation-graphic-gen/scripts', to: 'play-qa/scripts', files: ['cdp.mjs'] },
+  { from: 'presentation-graphic-gen/scripts', to: 'theme-selection/scripts', files: ['cdp.mjs'] },
+  { from: 'visual-ralph/references', to: 'theme-selection/scripts', files: ['shot.mjs'] },
   { from: 'humanizer/scripts', to: 'persona-feedback-ui/scripts', files: ['consensus.mjs', 'apply-fix.mjs'] },
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },
