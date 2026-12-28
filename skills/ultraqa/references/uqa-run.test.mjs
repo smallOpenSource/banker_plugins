@@ -347,10 +347,11 @@ test("the report: records and notes in their own sections, the run's changes apa
   const r = call(w, RUN, ["cleanup", "--dir", d]), said = sent(r);
   assert.ok(!existsSync(d));
   assert.match(r.stdout, /\n\[보낼 글 끝\]\n다음: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*그 아래에 한두 줄만[^\n]*BLOCKED[^\n]*\n$/, "what to do is the last line, after the text");
-  assert.equal(said, ["ULTRAQA BLOCKED: 시험끼리 모순", "", "- 찾은 실패: 1곳(tests)", "- 진단: a.mjs 의 값이 틀림",
+  assert.equal(said, ["ULTRAQA BLOCKED: 시험끼리 모순", "", said.split("\n")[2], "- 진단: a.mjs 의 값이 틀림",
     "- 고침: 기록 없음", "- 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)", "- 시나리오: 통과 1, 실패 0, 막힘 0, 돌리지 않음 1",
     said.split("\n")[7], "- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): tests 순환 2: 손으로 돌린 npm test. 정리 뒤 git status",
     "- 남은 위험: 기록 없음", "- 사용자가 정할 것: 기록 없음", `- 온전한 보고서: \`${r.json.report}\``].join("\n"));
+  assert.match(said.split("\n")[2], /^- 찾은 실패: 1건\(`[^\n]*`\)$/);
   assert.match(said.split("\n")[7], /^- 관측\(실행기가 잰 것\): `[^\n]* 1번, 마지막 fail\(종료 1\) \[기록 1\]\. 실행기 기록 모두 2개$/);
   assert.equal(r.json.report, join(w.env.HOME, ".cache", "ultraqa-reports", `${basename(d)}.md`));
   assert.deepEqual(readdirSync(dirname(r.json.report)), [`${basename(d)}.md`], "no part file left");
@@ -363,7 +364,7 @@ test("the report: records and notes in their own sections, the run's changes apa
   assert.match(seen, /\$REPO[\\/]a\.mjs[^\n]*` 순환 1 \[기록 1\] fail\(종료 1\)\. tests, /);
   assert.equal(/손으로|정리 뒤/.test(seen), false, "what was not run through the runner is reported only");
   assert.match(sectionOf(text, "신고(판정에 쓰지 않음)"), /손으로 돌린 npm test\n- 정리 뒤 git status/);
-  assert.match(sectionOf(text, "찾은 실패"), /^- tests: 순환 1 \[기록 1\] fail[^\n]*\n- 진단: a\.mjs 의 값이 틀림$/);
+  assert.match(sectionOf(text, "찾은 실패"), /^- `[^\n]*`\(tests\): 순환 1 \[기록 1\] fail[^\n]*\n- 진단: a\.mjs 의 값이 틀림$/);
   assert.equal(sectionOf(text, "적용한 고침"), "- 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)\n- 고침: 기록 없음");
   assert.match(sectionOf(text, "정리와 되돌림"), /실행 폴더: 이 보고서를 남긴 뒤 지움[^]*시작할 때 있던 변경: 1개 그대로$/);
   assert.match(sectionOf(text, "남은 위험"), /^- 기록 없음\n- 돌리지 않은 시나리오: S1/);
@@ -431,12 +432,29 @@ test("the short text: a note's first sentence without its full stop, cut between
   const notes = { criteria: [], boundary: [], fixes: ["소스는 고치지 않을 것. 모순이 풀리지 않음."], diagnosis: ["src/a.mjs 1. 줄의 'Hi, W!' 가 틀림. 사용자 영향: 빔.", "둘째임.", "셋째임."], risks: [long], decide: ["정할까요? 예."], reported: [] };
   const run = { d: "/r/ultraqa.a", state: { repo: "/p", gates: ["tests"], finished: { end: "blocked", line: "ULTRAQA BLOCKED: x" } }, evidence: [obs("tests", 1, "fail", 1, { exit: 1 }), obs("scenario-1", 1, "pass", 2)], rows: [], files: null, notes, outside: [], max: MAX_CYCLES };
   const lines = buildReport({ ...run, st: statusOf({ evidence: run.evidence, rows: [], gates: ["tests"], fingerprint: FP }) }).short("끝").split("\n");
-  assert.ok(lines.includes("- 진단: src/a.mjs 1. 줄의 'Hi, W!' 가 틀림. 둘째임. 그 밖의 1개는 보고서에 있음"), lines.join("\n"));
+  assert.ok(lines.includes("- 진단: src/a.mjs 1. 줄의 'Hi, W!' 가 틀림. 둘째임 (1개 더, 보고서에 있음)"), lines.join("\n"));
   assert.ok(lines.includes("- 고침: 소스는 고치지 않을 것"));
   assert.ok(lines.includes("- 사용자가 정할 것: 정할까요?"));
   assert.match(lines.find((l) => l.startsWith("- 남은 위험")), /낱말 \(줄임\)$/);
   assert.ok(lines.includes("- 시나리오: 행렬에 적은 것 없음. 실행기로 돌린 시나리오 1개의 기록은 보고서에 있음"));
   assert.equal(lines.some((l) => /\.\.| \/ /.test(l)), false);
+});
+
+test("one failure is counted once, however many run ids and cycles recorded it; another command or another failure of the same is its own", () => {
+  const run = (id, iter, verdict, seq, cmd, sign) => obs(id, iter, verdict, seq, { cmd, exit: verdict === "pass" ? 0 : 1, signature: sign ? `${id}:${sign}` : null });
+  const npm = (id, iter, seq, sign = "aa") => run(id, iter, "fail", seq, "npm test", sign);
+  const found = (evidence, rows = []) => {
+    const st = statusOf({ evidence, rows, gates: ["tests"], fingerprint: FP });
+    const notes = { criteria: [], boundary: [], diagnosis: [], fixes: [], risks: [], decide: [], reported: [] };
+    const made = buildReport({ d: "/r/ultraqa.a", state: { repo: "/p", gates: ["tests"] }, evidence, rows, st, files: null, notes, outside: [], max: MAX_CYCLES });
+    return [made.short("끝").split("\n").find((l) => l.startsWith("- 찾은 실패")), sectionOf(made.full, "찾은 실패").split("\n").slice(0, -1)];
+  };
+  const same = [npm("tests", 1, 1), npm("scenario-5", 1, 2), npm("scenario-6", 1, 3), npm("tests", 2, 4), run("tests", 3, "pass", 5, "npm test")];
+  assert.deepEqual(found(same, [{ id: "ADV-5", class: "flaky-test", status: "fail", evidenceRef: 3 }]), ["- 찾은 실패: 1건(`npm test`)",
+    ["- `npm test`(tests, scenario-5, scenario-6): 순환 1 [기록 1, 2, 3] fail(종료 1), 순환 2 [기록 4] fail(종료 1). 마지막 실행 [기록 5] pass"]]);
+  assert.equal(found([...same, npm("tests", 4, 6, "bb")])[0], "- 찾은 실패: 2건(`npm test` 2건)", "the command failed anew, another way");
+  const harness = [run("scenario-1", 1, "fail", 7, "node h1.mjs", "aa"), run("scenario-2", 1, "fail", 8, "node h2.mjs", "aa")];
+  assert.equal(found([...same, ...harness], [{ id: "ADV-1", class: "normal", status: "fail", evidenceRef: 7 }])[0], "- 찾은 실패: 3건(`npm test`, ADV-1, `node h2.mjs`)", "a scenario by its row");
 });
 
 test("SKILL.md: the diagnosis is waited for in the call itself, and no wakeup is set that would ring after the report", () => {

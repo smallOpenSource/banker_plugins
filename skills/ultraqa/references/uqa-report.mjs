@@ -54,7 +54,7 @@ export function treeFiles(snap, base, env) {
 }
 
 const kindOf = (f) => (f.hash === "gone" ? "지움" : f.untracked ? "새 파일, 추적 안 함" : "바뀜");
-const some = (list, max = MAX_FILES) => list.slice(0, max).join(", ") + (list.length > max ? ` 밖에 ${list.length - max}개` : "");
+const some = (list, max = MAX_FILES) => list.slice(0, max).join(", ") + (list.length > max ? ` (${list.length - max}개 더 있음)` : "");
 
 function changes(before, now) {
   if (!before || !now) return null;
@@ -103,31 +103,49 @@ function shortener(d, repo) {
 const exitOf = (r) => (r.exit === null || r.exit === undefined ? r.signal ?? "-" : `종료 ${r.exit}`);
 const resultOf = (r) => `${r.verdict}(${[...new Set([r.why, exitOf(r)].filter(Boolean))].join(", ")})`;
 
+// Runs in order, those of one cycle with one result together.
+function runsText(runs) {
+  const parts = [];
+  for (const r of runs) {
+    const last = parts.at(-1);
+    if (last && last.iter === r.iter && last.result === resultOf(r)) last.seqs.push(r.seq);
+    else parts.push({ iter: r.iter, result: resultOf(r), seqs: [r.seq] });
+  }
+  return parts.map((p) => `순환 ${p.iter} [기록 ${p.seqs.join(", ")}] ${p.result}`).join(", ");
+}
+
 // One line per gate and command: its runs in order, those of one cycle with one result together.
 function commandLines(observed, short) {
   const by = new Map();
   for (const r of observed) by.set(`${r.id}\0${r.cmd}`, [...(by.get(`${r.id}\0${r.cmd}`) || []), r]);
   return [...by.values()].map((runs) => {
-    const parts = [];
-    for (const r of runs) {
-      const last = parts.at(-1);
-      if (last && last.iter === r.iter && last.result === resultOf(r)) last.seqs.push(r.seq);
-      else parts.push({ iter: r.iter, result: resultOf(r), seqs: [r.seq] });
-    }
     const secs = Math.max(...runs.map((r) => Number(r.secs) || 0));
-    return `${code(cell(short(runs[0].cmd)))} ${parts.map((p) => `순환 ${p.iter} [기록 ${p.seqs.join(", ")}] ${p.result}`).join(", ")}. ${runs[0].id}, 가장 긴 실행 ${secs}s, 제한 ${runs[0].timeout}s`;
+    return `${code(cell(short(runs[0].cmd)))} ${runsText(runs)}. ${runs[0].id}, 가장 긴 실행 ${secs}s, 제한 ${runs[0].timeout}s`;
   });
 }
 
-// Every gate and scenario that did not pass at least once, and how its last run went.
-function failureLines(observed, rows) {
-  const ids = [...new Set(observed.filter((r) => r.verdict !== "pass").map((r) => r.id))];
-  return ids.map((id) => {
-    const runs = observed.filter((r) => r.id === id);
-    const row = rows.filter((r) => runs.some((x) => x.seq === r.evidenceRef)).map((r) => r.id);
-    const bad = runs.filter((r) => r.verdict !== "pass").map((r) => `순환 ${r.iter} [기록 ${r.seq}] ${resultOf(r)}`);
-    return `${id}${row.length ? `(${row.join(", ")})` : ""}: ${bad.join(", ")}. 마지막 실행 [기록 ${runs.at(-1).seq}] ${runs.at(-1).verdict}`;
+// The failures found: one command failing one way is one, whatever run ids and cycles recorded it. A gate's command is
+// named as it is, a scenario's by its row when a row cites it.
+function failuresOf(observed, rows, short) {
+  const by = new Map();
+  for (const r of observed.filter((x) => x.verdict !== "pass")) {
+    const key = `${r.cmd}\0${String(r.signature).slice(String(r.id).length + 1)}`;
+    by.set(key, [...(by.get(key) || []), r]);
+  }
+  return [...by.values()].map((bad) => {
+    const runs = observed.filter((r) => r.cmd === bad[0].cmd), last = runs.at(-1);
+    const row = rows.find((r) => runs.some((x) => x.seq === r.evidenceRef));
+    const gate = runs.some((r) => !String(r.id).startsWith("scenario-"));
+    const name = row && !gate ? row.id : code(clip(short(bad[0].cmd)));
+    const ids = [...new Set(bad.map((r) => r.id))].join(", ");
+    return { name, line: `${name}(${ids}): ${runsText(bad)}. 마지막 실행 [기록 ${last.seq}] ${last.verdict}` };
   });
+}
+
+function namesOf(failures) {
+  const n = new Map();
+  for (const { name } of failures) n.set(name, (n.get(name) || 0) + 1);
+  return [...n].map(([name, count]) => (count > 1 ? `${name} ${count}건` : name));
 }
 
 const rowLine = (r, short) => `| ${[r.id, r.class, r.model, r.intent, r.command, r.expected, r.status, r.status === "excluded" ? r.excludeReason : r.evidenceRef, r.cleanup].map((v) => cell(short(v))).join(" | ")} |`;
@@ -162,7 +180,7 @@ function clip(s) {
 }
 // A note's first sentence, with no full stop: a mark after a Hangul syllable or two other letters ("1. " or "e.g. " ends none).
 const firstOf = (s) => clip((/^.*?(?:[가-힣]|[^\s.]{2})[.!?](?=\s|$)/.exec(s)?.[0] ?? s).replace(/[.\s]+$/, ""));
-const brief = (list, none, max = 2) => (list.length ? [...list.slice(0, max).map(firstOf), ...(list.length > max ? [`그 밖의 ${list.length - max}개는 보고서에 있음`] : [])].join(". ") : none);
+const brief = (list, none, max = 2) => (list.length ? list.slice(0, max).map(firstOf).join(". ") + (list.length > max ? ` (${list.length - max}개 더, 보고서에 있음)` : "") : none);
 
 // How each goal gate last went, as the runner recorded it.
 function seenLine(gates, observed) {
@@ -192,7 +210,7 @@ function riskLines(rows, notes) {
 export function buildReport({ d, state, evidence, rows, st, files, notes, outside, max }) {
   const short = shortener(d, state.repo);
   const observed = evidence.filter((r) => r.kind === "observed");
-  const failures = failureLines(observed, rows);
+  const failures = failuresOf(observed, rows, short);
   const diff = changes(state.files, files);
   const told = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.map(short)]));
   const said = [...evidence.filter((r) => r.kind === "reported").map((r) => `${r.id} 순환 ${r.iter}: ${cell(short(r.text))}`), ...told.reported];
@@ -206,7 +224,7 @@ export function buildReport({ d, state, evidence, rows, st, files, notes, outsid
 function shortText({ state, rows, st, outside, observed, failures, told, said, tree, none }, last) {
   return [
     ...headLines({ state, st }), "",
-    `- 찾은 실패: ${failures.length ? `${failures.length}곳(${some(failures.map((l) => l.split(":")[0]), 5)})` : "관측한 실패 없음"}`,
+    `- 찾은 실패: ${failures.length ? `${failures.length}건(${some(namesOf(failures), 5)})` : "관측한 실패 없음"}`,
     `- 진단: ${brief(told.diagnosis, none("diagnosis"))}`,
     `- 고침: ${brief(told.fixes, none("fixes"))}`,
     `- ${tree.brief}`,
@@ -228,7 +246,7 @@ function fullText({ d, state, rows, st, outside, max, short, observed, failures,
     "", "## 시나리오 행렬", ...(rows.length ? [...TABLE, ...rows.map((r) => rowLine(r, short))] : [`- ${NONE}`]),
     "", "## 실행한 명령(관측)", ...orNone(commandLines(observed, short)),
     "", "## 신고(판정에 쓰지 않음)", ...(said.length ? said : ["없음"]).map((l) => `- ${l}`),
-    "", "## 찾은 실패", ...(failures.length ? failures : ["관측한 실패 없음"]).map((l) => `- ${l}`), ...part("diagnosis", "진단"),
+    "", "## 찾은 실패", ...(failures.length ? failures.map((f) => f.line) : ["관측한 실패 없음"]).map((l) => `- ${l}`), ...part("diagnosis", "진단"),
     "", "## 적용한 고침", `- ${tree.fixed}`, ...part("fixes", "고침"),
     "", "## 정리와 되돌림", "- 실행 폴더: 이 보고서를 남긴 뒤 지움. 지우지 못했으면 답에 적음", `- 실행 폴더 밖의 정리 경로(지우지 않음): ${outside.map(code).join(", ") || "없음"}`, `- ${tree.had}`,
     "", "## 남은 위험", ...riskLines(rows, told), "", "## 사용자가 정할 것", ...part("decide", "할 일"), "", "## 기계 판정", ...verdictLines({ state, st, max }),
