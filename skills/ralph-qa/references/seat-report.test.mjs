@@ -66,11 +66,41 @@ test("a run with no external flag: the whole template, in its order, on stdout a
     "백본(선언): type=Plan · model=claude-haiku-5-5(상속) · strength=세션 상속(low)",
     "독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜",
     "게이트: 선언 없음(문서 검토)",
+    "저자 시험(신고, 게이트 증거 아님): 미상",
     "판정: APPROVE(모델축 미커버 — 저자 요청) — 내부 3/3, 외부 0, 미해소 blocker 0, ERROR 0, 좌석 상실 0",
     "반복: 2/5",
   ]);
   assert.equal(r.json.end, "APPROVE(모델축 미커버 — 저자 요청)");
   assert.equal(readFileSync(r.json.file, "utf8"), `${r.json.text.join("\n")}\n`);
+});
+
+test("without gates the author's own test run is a line of its own after a fix, asked for when missing, and never evidence", (t) => {
+  const w = world(t);
+  const report = (dir, ...more) => w.run(["report", "--dir", dir, "--runtime", "claude", ...more]);
+  const once = report(judged(w, [[A, A, A]]), "--no-gates", "x").json;
+  assert.ok(!once.todo && !once.text.some((l) => l.startsWith("저자 시험")), "nothing was fixed in one round");
+  const v = judged(w, [[A, I, A], [A, A, A]]);
+  const bare = report(v, "--no-gates", "x").json;
+  assert.match(bare.todo, /`저자 시험` 이 미상이다\.[^\n]*--author-tests '/);
+  const said = report(v, "--no-gates", "x", "--author-tests", "npm test, 종료 1").json;
+  assert.equal(said.todo, undefined);
+  const at = said.text.indexOf("게이트: 선언 없음(x)");
+  assert.equal(said.text[at + 1], "저자 시험(신고, 게이트 증거 아님): npm test, 종료 1");
+  assert.equal(said.end, bare.end, "the quorum does not count it");
+  assert.equal(report(v, "--gates", w.dir, "--author-tests", "npm test").json.stop, "seat-verdict", "with gates the record speaks");
+});
+
+test("a weak test an earlier round named and the last one does not is marked as not looked at again", (t) => {
+  const w = world(t);
+  const note = (s) => `시험 약점(참고): ${s}\n`;
+  let dir = null;
+  [["a.mjs:1 옛것", "b.mjs:2 그대로"], ["b.mjs:2 그대로"]].forEach((weak, k) => {
+    const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}` });
+    p.json.seats.forEach((s, i) => w.claude(`it${k}seat${i}`, s.prompt, [`${i === 2 ? weak.map(note).join("") : "답\n"}VERDICT: ${k ? A : I}`]));
+    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), "--from", p.d]).json.dir;
+  });
+  const lines = w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("시험 약점"));
+  assert.deepEqual(lines, [`알림: 시험 약점(참고), 반복 1 ${INNER[2]}(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음): a.mjs:1 옛것`, `알림: 시험 약점(참고), 반복 2 ${INNER[2]}: b.mjs:2 그대로`]);
 });
 
 test("a seat told something other than prepare's line is named, and the source-independent one costs the framing mark", (t) => {

@@ -18,7 +18,7 @@
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
  *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
  *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
- *                     --cleaned, --framing-broken, --same-issue '<text>'] [--blockers <n>]
+ *                     --cleaned, --author-tests, --framing-broken, --same-issue '<text>'] [--blockers <n>]
  *                     [--unproven '<k>=<seat>' ...] [--not-session <seat> ...] [--split <cli>=<n> ...]
  *                     the head of the report as finished text, <v>/report.md (seat-report.mjs)
  *
@@ -74,7 +74,7 @@ const FLAGS = {
   init: [], untracked: ["repo", "folder"], prepare: ["dir", "repo", "base", "id", "agents", "lens", "verdicts", "no-gates", "author-file*", "adversarial!"], check: ["dir"],
   send: ["dir", "runtime", "seat*", "effort", "allow-large!", "split*", "limit", "dry-run!"], cleanup: ["dir", "force!"], put: ["dir", "name"],
   verdicts: ["dir", "max", "iter", "from", "seat*", "answer*"],
-  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned",
+  report: ["dir", "max", "runtime", "gates", "no-gates", "reason*", "external*", "probe", "choice", "sent", "model", "strength", "reported", "scenarios", "cleaned", "author-tests",
     "framing-broken", "same-issue", "blockers", "unproven*", "not-session*", "split*"],
 };
 const REQUIRED = { untracked: ["repo"], prepare: ["dir", "repo", "base", "id"], check: ["dir"], send: ["dir", "runtime", "seat"], cleanup: ["dir"], put: ["dir", "name"], report: ["runtime"] };

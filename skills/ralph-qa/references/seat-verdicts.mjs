@@ -11,16 +11,16 @@
  * answer word for word (seat-answers.mjs), which the next prepare puts into that seat's file. --from finds the ids: every
  * internal seat prepare wrote a file for in the payload folder <d>, by the sub-agent given that file. An answer saved as
  * a file counts only in a run that keeps no records; where records are, the call comes back with the command that uses
- * them. `seatLines` and `countLine` go into the report as they are, and
+ * them. A seat is looked for in the payload folder of this round alone: an earlier run of the session had seats too. `seatLines` and `countLine` go into the report as they are, and
  * `problems` names what does not add up. Nothing here decides the quorum.
  */
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Stop, isFile, makeRunFolder, runFolder } from "./run-folder.mjs";
-import { agentsOf, bare, findAnswer, unrecorded } from "./seat-answers.mjs";
+import { Stop, bases, isFile, listDir, makeRunFolder, norm, runFolder } from "./run-folder.mjs";
+import { agentsOf, bare, findAnswer, keepsRecords, unrecorded } from "./seat-answers.mjs";
 import { fileOf, rawOf } from "./seat-files.mjs";
-import { sha256 } from "./seat-payload.mjs";
+import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
 
 export const VERDICTS_KIND = "ralph-qa-verdicts";
 const FILE = "verdicts.md";
@@ -147,7 +147,7 @@ function answerOf(arg, iter, kept, env) {
   const others = kept.filter((a) => a.iter !== iter || a.seat !== seat);
   const found = ref ? findAnswer(ref, seat, env, new Set(others.flatMap((a) => [a.key, a.seen]).filter(Boolean))) : null;
   if (!found) throw bad(`${seat} 의 답을 찾지 못했다: ${ref.slice(0, 120)}. 좌석의 지시 파일을 prepare 가 썼으면 id 없이 --from '<d>' 로 부른다. 하위 에이전트의 기록이 없는 실행이면 답 전문을 파일 도구로 그대로 저장해 그 경로를 준다`);
-  if (found.unfinished) throw bad(`${seat} 의 좌석이 아직 끝나지 않았다: ${ref.slice(0, 120)}. 끝난 뒤 다시 부른다. 중단돼 끝나지 않을 좌석이면 --seat '${seat}=ERROR' 로 적는다`);
+  if (found.unfinished) throw Object.assign(bad(`${seat} 의 좌석이 아직 끝나지 않았다: ${ref.slice(0, 120)}. 끝난 뒤 다시 부른다. 중단돼 끝나지 않을 좌석이면 --seat '${seat}=ERROR' 로 적는다`), { unfinished: true });
   if (found.other) throw bad(`${seat} 의 id 로 준 에이전트는 다른 좌석의 지시를 받았다(${found.other}): ${ref.slice(0, 120)}. 좌석과 id 의 짝을 바로잡는다`);
   if (found.usedUp) throw bad(`${seat} 의 답이 이미 다른 반복이나 좌석의 답으로 적혀 있다: ${ref.slice(0, 120)}. 이번 반복의 답을 받은 뒤 부른다`);
   const { verdicts: said, text, other, ...rest } = found;
@@ -209,29 +209,47 @@ export function commandLine(command, flags, platform) {
     .flatMap(([k, v]) => [`--${k}`, PATHS.includes(k) ? path(v) : /^\d+$/.test(v) ? String(v) : quoted(v)])].join(" ");
 }
 
-const listed = (agents) => agents.slice(-8).map((a) => `${a.ref}(${(a.told[0] || "").replace(/\s+/g, " ").slice(0, 60)})`).join(", ");
+// The agents to choose a seat from by hand: none that was told of another payload folder and not of this one.
+const listed = (agents, run) => agents.filter((a) => !a.runs.size || a.runs.has(run)).slice(-8).map((a) => `${a.ref}(${(a.told[0] || "").replace(/\s+/g, " ").slice(0, 60)})`).join(", ") || "없음";
 const RESEAT = "그 좌석을 prepare 가 낸 prompt 한 줄로 다시 띄워 답을 받거나, 끝내 답이 없으면";
 
-// The id per seat that the newest payload folder these agents were given names.
-function idsIn(agents, seats) {
-  const hits = seats.flatMap((seat) => agents.flatMap((a) => [...a.given].filter(([, g]) => g.name === fileOf(seat)).map(([run, g]) => ({ seat, ref: a.ref, run, at: g.at }))));
-  const run = hits.reduce((n, h) => (!n || h.at > n.at ? h : n), null)?.run;
-  return new Map(hits.filter((h) => h.run === run).reverse().map((h) => [h.seat, h.ref]));
+const madeAt = (d) => statSync(join(d, ".ralph-qa")).mtimeMs;
+
+// What run.md of a payload folder says, or null: some other run's folder may be half made or half removed.
+function runIn(d) {
+  try {
+    return isFile(join(d, ".ralph-qa")) ? readRun(d) : null;
+  } catch {
+    return null;
+  }
 }
 
-// A session that has its sub-agents on record takes no answer from a file: the call comes back with the ids in place.
+// The payload folder of this round for a call that names none: the newest this session prepared whose answers no other
+// record has taken. Null when there is none (a resumed session has a new id).
+function preparedHere(o, ctx) {
+  const mine = (d) => {
+    const run = runIn(d);
+    return run?.session === sessionOf(ctx.env) && (!run.record || (o.dir && norm(ctx, run.record) === norm(ctx, resolve(o.dir))));
+  };
+  const own = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n))).filter(mine);
+  return own.reduce((n, d) => (!n || madeAt(d) > madeAt(n) ? d : n), null);
+}
+
+// A session that has its sub-agents on record takes no answer from a file: the call comes back as the one that reads
+// them from the record.
 function refuseFiles(o, ctx) {
   const given = (o.answer || []).map(answerArg);
   const strays = given.filter((a) => SEAT.test(a.seat) && unrecorded(a.ref, ctx.env));
-  const agents = strays.length ? agentsOf(ctx.env) : [];
-  if (!agents.length) return;
-  const ids = idsIn(agents, strays.map((a) => a.seat));
-  const none = strays.map((a) => a.seat).filter((s) => !ids.has(s));
-  const known = given.filter((a) => !none.includes(a.seat)).map((a) => ["answer", `${a.seat}=${ids.get(a.seat) ?? a.ref}`]);
-  const flags = [["dir", o.dir], ["max", o.max], ["iter", o.iter], ["from", o.from], ...known, ...(o.seat || []).map((s) => ["seat", s])];
+  if (!strays.length) return;
+  const d = o.from ? runFolder(o.from, ctx, ["ralph-qa"]).d : preparedHere(o, ctx);
+  const run = d && basename(d);
+  const agents = agentsOf(ctx.env);
+  if (!keepsRecords(agents, run, ctx.env)) return;
+  const known = given.filter((a) => !strays.includes(a)).map((a) => ["answer", `${a.seat}=${a.ref}`]);
+  const flags = [["dir", o.dir], ["max", o.max], ["iter", o.iter], ["from", d], ...known, ...(o.seat || []).map((s) => ["seat", s])];
   throw bad(["이 세션에는 하위 에이전트의 기록이 있어 파일이나 이름으로 준 답을 받지 않는다. 답을 파일로 만들지 말고 기록에서 읽게 한다",
-    none.length ? `지시 파일로 짝을 찾지 못한 좌석: ${none.join(", ")}. 다음 하위 에이전트 가운데 그 좌석이 있으면 --answer '<좌석>=<id>' 로 준다: ${listed(agents)}. 없으면 ${RESEAT} --seat '<좌석>=ERROR' 로 적는다` : null,
-  ].filter(Boolean).join(". "), known.length || o.from ? commandLine("verdicts", flags, ctx.platform) : null);
+    d ? null : `prepare 출력의 next 에 있는 명령(--from '<d>')을 부른다. 그것이 없으면 다음 하위 에이전트 가운데 ${strays.map((a) => a.seat).join(", ")} 이 있을 때 --answer '<좌석>=<id>' 로 준다: ${listed(agents, run)}. 없으면 ${RESEAT} --seat '<좌석>=ERROR' 로 적는다`,
+  ].filter(Boolean).join(". "), d ? commandLine("verdicts", flags, ctx.platform) : null);
 }
 
 // The seats prepare wrote files for in <d>, from the result it left there.
@@ -243,20 +261,23 @@ function preparedSeats(d) {
 }
 
 // One seat's answer when several agents were given its file (one that stopped, or a second one started): the first that
-// does not approve, else the first, as pick() does inside one agent.
+// does not approve, else the first, as pick() does inside one agent. An approval waits for the agents still at work: one
+// of them may dissent.
 function firstOf(seat, refs, answer) {
   const tried = refs.map((ref) => {
     try {
-      return { got: answer(`${seat}=${ref}`) };
+      return { ref, got: answer(`${seat}=${ref}`) };
     } catch (e) {
       if (!(e instanceof Stop)) throw e;
-      return { e };
+      return { ref, e };
     }
   });
-  const got = tried.filter((x) => x.got).map((x) => x.got);
-  if (!got.length) throw tried[tried.length - 1].e;
-  const one = got.find((g) => g.verdict !== "APPROVE") || got[0];
-  return { ...one, facts: { ...one.facts, passed: (one.facts.passed || 0) + got.length - 1 } };
+  const done = tried.filter((x) => x.got);
+  if (!done.length) throw tried[tried.length - 1].e;
+  const one = done.find((x) => x.got.verdict !== "APPROVE") || done[0];
+  const late = tried.filter((x) => x.e?.unfinished).map((x) => x.ref);
+  if (late.length && one.got.verdict === "APPROVE") throw bad(`${seat} 의 지시를 받은 다른 에이전트가 아직 끝나지 않았다: ${late.join(", ")}. 끝난 뒤 다시 부른다. 중단돼 끝나지 않을 에이전트면 같은 명령에 --answer '${seat}=${one.ref}' 를 더한다`);
+  return { ...one.got, facts: { ...one.got.facts, passed: (one.got.facts.passed || 0) + done.length - 1 } };
 }
 
 // --from <d>: the answer of every seat of <d> that no --answer or --seat names, by the agent given that seat's file (its
@@ -266,14 +287,14 @@ function answersFrom(o, ctx, answer) {
   const run = basename(d);
   const own = [...(o.answer || []).map((a) => answerArg(a).seat), ...(o.seat || []).map((s) => seatOf(s).seat)];
   const seats = preparedSeats(d).filter((s) => !own.includes(s));
-  const agents = agentsOf(ctx.env, { run, since: statSync(join(d, ".ralph-qa")).mtimeMs - 2000 });
-  if (!agents.length) throw bad("하위 에이전트의 기록이 없는 실행이다. 좌석마다 답 전문을 파일 도구로 글자 그대로 저장해 --answer '<좌석>=<파일>' 로 준다");
+  const agents = agentsOf(ctx.env, { run, since: madeAt(d) - 2000 });
+  if (!keepsRecords(agents, run, ctx.env)) throw bad("하위 에이전트의 기록이 없는 실행이다. 좌석마다 답 전문을 파일 도구로 글자 그대로 저장해 --answer '<좌석>=<파일>' 로 준다");
   const found = seats.map((seat) => {
     const text = isFile(join(d, fileOf(seat))) ? readFileSync(join(d, fileOf(seat)), "utf8").trim() : null;
     return { seat, refs: agents.filter((a) => (a.given.has(run) ? a.given.get(run).name === fileOf(seat) : a.told.some((x) => x.trim() === text))).map((a) => a.ref) };
   });
   const none = found.filter((f) => !f.refs.length).map((f) => f.seat);
-  if (none.length) throw bad(`${none.join(", ")} 의 지시 파일을 받은 하위 에이전트가 기록에 없다. 다음 가운데 그 좌석이 있으면 같은 명령에 --answer '<좌석>=<id>' 를 더한다: ${listed(agents)}. 없으면 ${RESEAT} --seat '<좌석>=ERROR' 를 더한다`);
+  if (none.length) throw bad(`${none.join(", ")} 의 지시 파일을 받은 하위 에이전트가 기록에 없다. 다음 가운데 그 좌석이 있으면 같은 명령에 --answer '<좌석>=<id>' 를 더한다: ${listed(agents, run)}. 없으면 ${RESEAT} --seat '<좌석>=ERROR' 를 더한다`);
   return found.reduce((done, f) => [...done, firstOf(f.seat, f.refs, (arg) => answer(arg, done))], []);
 }
 
@@ -301,7 +322,11 @@ export function verdicts(o, ctx) {
   if (!o.dir) writeFileSync(join(dir, FILE), `max ${max ?? DEFAULT_MAX}\n`, { mode: 0o600 });
   if (given.length) appendFileSync(join(dir, FILE), `\n${given.map((g) => `${iter}\t${g.seat}\t${g.verdict}${g.fixed ? `\t${FIXED}` : ""}`).join("\n")}\n`);
   keepAnswers(dir, kept, answers);
-  if (o.from) keepRaw(runFolder(o.from, ctx, ["ralph-qa"]).d, dir, iter);
+  if (o.from) {
+    const { d } = runFolder(o.from, ctx, ["ralph-qa"]);
+    keepRaw(d, dir, iter);
+    appendFileSync(join(d, "run.md"), `record ${dir}\n`, { mode: 0o600 });
+  }
   const rec = readRecord(dir);
   const { problems, ...lines } = reportLines(rec);
   problems.push(...answerNotes(readAnswers(dir)));
