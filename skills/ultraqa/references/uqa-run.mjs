@@ -12,9 +12,10 @@
  *   node uqa-run.mjs finish --dir <d> --end complete|max-cycles|same-failure|blocked|error [--why <text>]
  *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so; then
  *        what to put into notes.md for the report
- *   node uqa-run.mjs report --dir <d>         the finished report (uqa-report.mjs), its gaps named before it
- *   node uqa-run.mjs cleanup --dir <d>        that run folder alone; paths the matrix names outside it are reported only.
- *        After the JSON the same report once more, to be sent as it is: the folder it was made from is gone
+ *   node uqa-run.mjs report --dir <d>         a draft of the short text (uqa-report.mjs), the gaps in the notes named before it
+ *   node uqa-run.mjs cleanup --dir <d>        saves the whole report outside the run folder, then removes that folder
+ *        alone; paths the matrix names outside it are reported only. After the JSON the short text to send, which names
+ *        the saved file. A report that cannot be saved keeps the folder (a stop)
  *
  * The gate commands run through gate-evidence.mjs (`run --iter <cycle>`), in the same folder. Out: JSON on stdout
  * (report: text; cleanup: JSON, then text); exit 0 done, 1 a check that does not hold, 2 usage or internal error, 3 a stop.
@@ -24,7 +25,7 @@ import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLASSES, gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
 import { Stop, bases, makeRunFolder, removeRunFolder, requireGitTree, runFolder, snapshot } from "./run-folder.mjs";
-import { NOTES, buildReport, readNotes, treeFiles } from "./uqa-report.mjs";
+import { NOTES, buildReport, readNotes, reportPlaces, saveReport, savedReport, treeFiles } from "./uqa-report.mjs";
 
 const KIND = ["ultraqa"];
 export const MAX_CYCLES = 5;
@@ -342,30 +343,46 @@ async function reportFor(d, ctx) {
 
 async function report(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
-  const { render, missing, problem, finished } = await reportFor(d, ctx);
+  const { short, missing, problem, finished } = await reportFor(d, ctx);
   const gaps = missing.length ? `"기록 없음" 으로 남은 칸: ${missing.join(", ")}. 아는 것이 있으면 ${join(d, "notes.md")} 에 아래 꼴로 더하고 report 를 다시 실행함\n${JSON.stringify(Object.fromEntries(missing.map((k) => [k, NOTES[k]])))}` : null;
   const lines = [problem, finished ? null : "아직 finish 를 거치지 않음. 끝낼 것이면 finish 를 먼저 실행함", gaps].filter(Boolean);
-  const next = `아직 보내지 않고 ${command("cleanup", d)} 를 실행함. 정리 결과까지 채운 같은 글을 다시 내므로 그 글을 보냄`;
-  return [{ text: `${lines.map((l) => `${l}\n`).join("")}${between(render(`아직 있음 \`${d}\``), next)}` }, 0];
+  const draft = short("온전한 보고서: cleanup 이 파일로 남기고 경로를 적음");
+  return [{ text: `${lines.map((l) => `${l}\n`).join("")}\n[초안]\n${draft}\n[초안 끝]\n다음: 아직 보내지 않고 ${command("cleanup", d)} 를 실행함. 보낼 글은 그 명령이 냄\n` }, 0];
 }
 
-// What to do comes after the text, as the output's last line: told before it, a model took the output for the answer.
-const between = (text, next) => `\n[보낼 글]\n${text}\n[보낼 글 끝]\n다음: ${next}\n`;
-const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글만 글자 그대로, 언어도 그대로 지금 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. COMPLETE, STOPPED, BLOCKED, ERROR 모두 같음";
-const sendText = (made, folder) => (made.render ? { text: between(made.render(folder), SEND) } : { noReport: made.why });
+// What to do comes after the text, as the output's last line. Room for the model's own words below it: with none, it
+// wrote the whole text anew.
+const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 줄을 모두 그대로, 언어도 그대로 지금 마지막 답으로 보냄. 빼거나 바꾸는 줄이 없음. 더할 말은 그 아래에 한두 줄만. COMPLETE, STOPPED, BLOCKED, ERROR 모두 같음";
+const sendText = (text) => `\n[보낼 글]\n${text}\n[보낼 글 끝]\n다음: ${SEND}\n`;
+const paths = (list) => list.map((x) => `\`${x}\``).join(", ");
 
-// The run folder alone. A path a row's cleanup names outside it is reported, never removed. The report is made before
-// the folder goes; a run it cannot be made for is still removed.
+// The report first, then the run folder alone. A path a row's cleanup names outside it is reported, never removed. A
+// report that cannot be written keeps the folder; a run none can be made for (no readable state) is still removed, and
+// one whose removal stopped part way keeps the report made from all its records.
 async function cleanup(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
   const outside = outsideOf(d, readMatrix(d));
-  const made = await reportFor(d, ctx).catch((e) => ({ why: `보고 글을 만들지 못함: ${e.message}` }));
+  const places = reportPlaces(d, ctx);
+  let saved = savedReport(places);
+  if (!saved) {
+    const made = await reportFor(d, ctx).catch((e) => ({ why: `보고 글을 만들지 못함: ${e.message}` }));
+    try {
+      saved = made.why ? { why: made.why } : saveReport(places, made, ctx);
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e;
+      return [{ ...stopJson(e), kept: d, text: sendText(made.short(`온전한 보고서: 쓰지 못함(${paths(e.detail)}). 그래서 실행 폴더를 지우지 않음: \`${d}\``)) }, 3];
+    }
+  }
+  return removeAfter(d, saved, outside, ctx);
+}
+
+function removeAfter(d, { file, short, why }, outside, ctx) {
+  const about = { outside, ...(why ? { noReport: why } : { report: file }) };
   try {
-    const done = removeRunFolder(d, ctx, KIND);
-    return [{ ok: true, ...done, outside, ...sendText(made, `지움 \`${d}\``) }, 0];
+    return [{ ok: true, ...removeRunFolder(d, ctx, KIND), ...about, ...(why ? {} : { text: sendText(short) }) }, 0];
   } catch (e) {
     if (!(e instanceof Stop)) throw e;
-    return [{ ...stopJson(e), outside, ...sendText(made, `다 지우지 못함 ${e.detail.map((x) => `\`${x}\``).join(", ")}`) }, 3];
+    return [{ ...stopJson(e), ...about, ...(why ? {} : { text: sendText(`${short}\n- 실행 폴더를 다 지우지 못함: ${paths(e.detail)}`) }) }, 3];
   }
 }
 

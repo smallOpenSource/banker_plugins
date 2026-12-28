@@ -1,13 +1,14 @@
 // Tests for uqa-run.mjs: the status checks that let COMPLETE be claimed, the end lines, the resume conditions, the
-// matrix rows, the finished report and the cleanup. Run: node --test skills/ultraqa/references/uqa-run.test.mjs
+// matrix rows, the saved report, the short text and the cleanup. Run: node --test skills/ultraqa/references/uqa-run.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { CLASSES } from "./gate-evidence.mjs";
+import { reportPlaces, saveReport } from "./uqa-report.mjs";
 import { MAX_CYCLES, endAllowed, goalGates, matrixCheck, staleCheck, statusOf } from "./uqa-run.mjs";
 
 const RUN = fileURLToPath(new URL("./uqa-run.mjs", import.meta.url));
@@ -302,20 +303,22 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   r = call(w, RUN, ["finish", "--dir", d, "--end", "complete"]);
   assert.deepEqual([r.code, r.json.line], [0, "ULTRAQA COMPLETE: Goal met after 2 cycles"], r.stdout);
   assert.match(r.json.todo, /notes\.md[^]* report --dir /, "finish says what the report still wants");
-  const md = call(w, RUN, ["report", "--dir", d]).stdout;
-  assert.match(md, /^"기록 없음" 으로 남은 칸: criteria, boundary, risks, fixes\./, "gaps are named and stop nothing");
-  assert.ok(md.includes("## 실행한 명령(관측)") && md.includes("## 신고(판정에 쓰지 않음)") && md.includes("| ADV-2 | repeated-interruption |"), md);
-  assert.match(md, /종료 조건: .*소스로 고칠 수 없는 실패/, "the report names every end the skill allows");
+  assert.match(call(w, RUN, ["report", "--dir", d]).stdout, /^"기록 없음" 으로 남은 칸: criteria, boundary, risks, fixes\./, "gaps are named and stop nothing");
   r = call(w, RUN, ["cleanup", "--dir", d]);
   assert.equal(r.code, 0);
   assert.ok(!existsSync(d));
   assert.equal(sent(r).split("\n")[0], "ULTRAQA COMPLETE: Goal met after 2 cycles");
+  assert.ok(sent(r).split("\n").length <= 15, sent(r));
+  assert.match(sent(r), /\n- 시나리오: 통과 9, 실패 0, 막힘 0, 돌리지 않음 1\n- 관측[^\n]* 2번, 마지막 pass\(종료 0\) \[기록 \d+\]\. 실행기 기록 모두 \d+개\n- 신고[^\n]*: 없음\n[^]*\n- 사용자가 정할 것: 없음\n/);
+  const md = readFileSync(r.json.report, "utf8");
+  assert.ok(md.includes("## 실행한 명령(관측)") && md.includes("## 신고(판정에 쓰지 않음)") && md.includes("| ADV-2 | repeated-interruption |"), md);
+  assert.match(md, /종료 조건: .*소스로 고칠 수 없는 실패/, "the report names every end the skill allows");
 });
 
 const sent = (r) => /\n\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n/.exec(r.stdout)[1];
 const sectionOf = (text, name) => text.split(`\n## ${name}\n`)[1].split("\n\n## ")[0];
 
-test("the report: records and notes in their own sections, the run's changes apart from those that were there, sent again after cleanup", { skip: !HAS_GIT && "no git" }, (t) => {
+test("the report: records and notes in their own sections, the run's changes apart from those that were there, saved whole and sent short", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
   writeFileSync(join(w.repo, "a.mjs"), "1\n");
   spawnSync("git", ["-C", w.repo, "add", "."], { env: w.env });
@@ -333,17 +336,25 @@ test("the report: records and notes in their own sections, the run's changes apa
   call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "S1", class: "stale-state", status: "excluded", evidenceRef: 9, excludeReason: "상태 파일 없음" }));
   writeFileSync(join(d, "notes.md"), "{ broken");
   const broken = call(w, RUN, ["report", "--dir", d]);
-  assert.match(broken.stdout, /notes\.md 를 JSON 으로 읽지 못함[^]*finish 를 먼저 실행[^]*\[보낼 글\]\nULTRAQA 끝 판정 없음/);
+  assert.match(broken.stdout, /notes\.md 를 JSON 으로 읽지 못함[^]*finish 를 먼저 실행[^]*\[초안\]\nULTRAQA 끝 판정 없음/);
   writeFileSync(join(d, "notes.md"), JSON.stringify({ criteria: "모두 통과", diagnosis: ["a.mjs 의 값이 틀림"], risks: "<남은 위험>", reported: ["정리 뒤 git status"] }));
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "blocked", "--why", "시험끼리 모순"]).code, 0);
   const gaps = call(w, RUN, ["report", "--dir", d]).stdout;
-  assert.match(gaps, /^"기록 없음" 으로 남은 칸: boundary, risks, fixes\./, "a sample left as it was is a gap");
-  assert.match(gaps, /\n\[보낼 글 끝\]\n다음: 아직 보내지 않고 [^\n]* cleanup --dir [^\n]*\n$/);
-  const r = call(w, RUN, ["cleanup", "--dir", d]), text = sent(r);
+  assert.match(gaps, /^"기록 없음" 으로 남은 칸: boundary, risks, decide, fixes\./, "a sample left as it was is a gap");
+  assert.match(gaps, /\n\[초안 끝\]\n다음: 아직 보내지 않고 [^\n]* cleanup --dir [^\n]*\n$/);
+  const r = call(w, RUN, ["cleanup", "--dir", d]), said = sent(r);
   assert.ok(!existsSync(d));
-  assert.match(r.stdout, /\n\[보낼 글 끝\]\n다음: 사용자는 이 출력을 보지 못함[^\n]*글자 그대로, 언어도 그대로[^\n]*BLOCKED[^\n]*\n$/, "what to do is the last line, after the text");
-  assert.equal(r.stdout.split("글자 그대로").length, 2, "said once");
-  assert.match(text, /^ULTRAQA BLOCKED: 시험끼리 모순\n/);
+  assert.match(r.stdout, /\n\[보낼 글 끝\]\n다음: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*그 아래에 한두 줄만[^\n]*BLOCKED[^\n]*\n$/, "what to do is the last line, after the text");
+  assert.equal(said, ["ULTRAQA BLOCKED: 시험끼리 모순", "", "- 찾은 실패: 1곳(tests). 진단: a.mjs 의 값이 틀림",
+    "- 고침: 기록 없음. 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)", "- 시나리오: 통과 1, 실패 0, 막힘 0, 돌리지 않음 1",
+    said.split("\n")[5], "- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): tests 순환 2: 손으로 돌린 npm test / 정리 뒤 git status",
+    "- 남은 위험: 기록 없음", "- 사용자가 정할 것: 기록 없음", `- 온전한 보고서: \`${r.json.report}\``].join("\n"));
+  assert.match(said.split("\n")[5], /^- 관측\(실행기가 잰 것\): `[^\n]* 1번, 마지막 fail\(종료 1\) \[기록 1\]\. 실행기 기록 모두 2개$/);
+  assert.equal(r.json.report, join(w.env.HOME, ".cache", "ultraqa-reports", `${basename(d)}.md`));
+  assert.deepEqual(readdirSync(dirname(r.json.report)), [`${basename(d)}.md`], "no part file left");
+  if (!WIN) assert.deepEqual([statSync(r.json.report).mode & 0o777, statSync(dirname(r.json.report)).mode & 0o777], [0o600, 0o700]);
+  const text = readFileSync(r.json.report, "utf8").trimEnd();
+  assert.ok(text.startsWith(`${said}\n\n---\n\n# UltraQA 보고서\n`));
   assert.match(sectionOf(text, "목표와 성공 기준"), /성공 기준: 모두 통과\n[^]*안전 경계: 기록 없음/);
   assert.match(sectionOf(text, "시나리오 행렬"), /\| N1 [^\n]*node \$D[\\/]h\.mjs[^]*\| S1 [^\n]*excluded \| 상태 파일 없음 \|/);
   const seen = sectionOf(text, "실행한 명령(관측)");
@@ -352,7 +363,7 @@ test("the report: records and notes in their own sections, the run's changes apa
   assert.match(sectionOf(text, "신고(판정에 쓰지 않음)"), /손으로 돌린 npm test\n- 정리 뒤 git status/);
   assert.match(sectionOf(text, "찾은 실패"), /^- tests: 순환 1 \[기록 1\] fail[^\n]*\n- 진단: a\.mjs 의 값이 틀림$/);
   assert.equal(sectionOf(text, "적용한 고침"), "- 시작 뒤 달라진 파일: `a.mjs`(바뀜), `new.txt`(새 파일, 추적 안 함)\n- 고침: 기록 없음");
-  assert.match(sectionOf(text, "정리와 되돌림"), /실행 폴더: 지움 [^]*시작할 때 있던 변경: 1개 그대로$/);
+  assert.match(sectionOf(text, "정리와 되돌림"), /실행 폴더: 이 보고서를 남긴 뒤 지움[^]*시작할 때 있던 변경: 1개 그대로$/);
   assert.match(sectionOf(text, "남은 위험"), /^- 기록 없음\n- 돌리지 않은 시나리오: S1/);
 });
 
@@ -364,11 +375,53 @@ test("a COMPLETE whose tree changed afterwards says so, and a run with no readab
   writeFileSync(join(d, "matrix.md"), CLASSES.map(([c]) => JSON.stringify({ id: `X-${c}`, class: c, status: "excluded", excludeReason: "해당 없음" })).join("\n") + "\n");
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "complete"]).code, 0);
   writeFileSync(join(w.repo, "late.txt"), "x\n");
-  assert.match(sent(call(w, RUN, ["cleanup", "--dir", d])), /^ULTRAQA COMPLETE[^\n]*\n\n주의: [^\n]*허용하지 않음\(staleEvidence/);
+  assert.match(sent(call(w, RUN, ["cleanup", "--dir", d])), /^ULTRAQA COMPLETE[^\n]*\n- 주의: [^\n]*허용하지 않음\(staleEvidence/);
   d = start();
   writeFileSync(join(d, "state.md"), "");
   const r = call(w, RUN, ["cleanup", "--dir", d]);
   assert.deepEqual([r.code, r.json.ok, /만들지 못함/.test(r.json.noReport), existsSync(d)], [0, true, true, false]);
+  assert.equal(r.stdout.includes("[보낼 글]"), false);
+});
+
+test("a report that cannot be written keeps the run folder and says so; a second cleanup keeps the report of the first", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const d = call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests"]).json.dir;
+  const cache = join(w.env.HOME, ".cache"), beside = join(dirname(d), "ultraqa-reports");
+  mkdirSync(w.env.HOME, { recursive: true });
+  writeFileSync(cache, "a file, no folder");
+  writeFileSync(beside, "a file, no folder");
+  call(w, RUN, ["finish", "--dir", d, "--end", "error", "--why", "포트"]);
+  let r = call(w, RUN, ["cleanup", "--dir", d]);
+  assert.deepEqual([r.code, r.json.ok, r.json.stop, r.json.kept, existsSync(join(d, "state.md"))], [3, false, "report-not-saved", d, true]);
+  assert.match(sent(r), /^ULTRAQA ERROR: 포트\n[^]*\n- 온전한 보고서: 쓰지 못함\([^\n]*실행 폴더를 지우지 않음: `[^\n]*`$/);
+  rmSync(beside);
+  r = call(w, RUN, ["cleanup", "--dir", d]);
+  assert.deepEqual([r.code, r.json.report, existsSync(d)], [0, join(beside, `${basename(d)}.md`), false], "beside the run folder when ~/.cache takes none");
+  // A removal that stopped part way: state.md is gone, the report of the first cleanup stays the answer.
+  mkdirSync(d, { mode: 0o700 });
+  writeFileSync(join(d, ".ultraqa"), "");
+  const again = call(w, RUN, ["cleanup", "--dir", d]);
+  assert.deepEqual([again.code, sent(again), existsSync(d)], [0, sent(r), false]);
+});
+
+test("the report's file: a stop names each place that failed, and an old part file is no obstacle", (t) => {
+  const w = world(t);
+  const ctx = { env: w.env, platform: process.platform };
+  const places = reportPlaces(join(w.dir, "run", "ultraqa.abc123"), ctx);
+  assert.equal(places.length, 2);
+  const made = { short: (last) => `끝 줄\n- ${last}`, full: "# 온전한 글" };
+  mkdirSync(dirname(places[0]), { recursive: true, mode: 0o700 });
+  writeFileSync(`${places[0]}.part`, "cut short");
+  const { file } = saveReport(places, made, ctx);
+  assert.equal(readFileSync(file, "utf8"), `끝 줄\n- 온전한 보고서: \`${places[0]}\`\n\n---\n\n# 온전한 글\n`);
+  assert.throws(() => saveReport([join(places[0], "x", "y.md")], made, ctx), (e) => e.code === "report-not-saved" && e.detail.length === 1);
+});
+
+test("SKILL.md: the diagnosis is waited for in the call itself, and no wakeup is set that would ring after the report", () => {
+  const skill = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+  const step = skill.split("\n").find((l) => /^\s*5\. 진단: /.test(l));
+  assert.match(step, /`run_in_background: false`[^]*답을 받은 뒤에만 고친다/);
+  assert.match(skill, /`ScheduleWakeup`[^\n]*걸지 않는다/);
 });
 
 test("resume only for the same repo, HEAD and work tree of an unfinished run; a changed tree starts anew", { skip: !HAS_GIT && "no git" }, (t) => {
