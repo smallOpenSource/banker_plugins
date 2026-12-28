@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { compare, keep, toText } from "./page-text.mjs";
+import { compare, keep, titleOf, toText } from "./page-text.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -181,8 +181,9 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     assert.equal(done.status, 0, done.out + done.err);
     const [, sent, after] = /\n\[보낼 글\]\n([^]*)\[보낼 글 끝\]\n([^]*)$/.exec(done.out);
     assert.equal(sent, readFileSync(report, "utf8"));
-    assert.match(after, /^두 표지 사이의 글만[^\n]*글자 그대로[^\n]*폐기된 주장과 출처 목록이 빠짐\n$/, "맨 끝의 말이 다시 쓰지 말라는 것");
-    assert.equal(readFileSync(report, "utf8"), `${render(whole())}\n`);
+    assert.match(after, /^두 표지 사이의 글만[^\n]*글자 그대로[^\n]*폐기된 주장과 출처 목록이 빠짐\n마지막 답의 첫 줄은 "# 다시 시도하는가", 끝 줄은 "- 미해결 불확실성: [^\n]*" 이고 그 사이까지 모두 \d+줄임\. 백틱, 따옴표, 높임말[^\n]*마지막 답이 아님\n$/, "맨 끝의 말이 다시 쓰지 말라는 것");
+    assert.ok(after.includes(` 모두 ${sent.trimEnd().split("\n").length}줄임`));
+    assert.equal(readFileSync(report, "utf8"), `${render(whole((d) => { for (const p of d.pages) p.title = ""; }))}\n`, "받은 쪽에 없는 제목은 싣지 않음");
     const changed = research();
     changed.claims[0].claim = "기본값은 1";
     put("research.json", changed);
@@ -351,8 +352,66 @@ test("원문에 없는 대목은 검증 앞에서 돌려보내고, 받지 못한
   });
 });
 
+test("쪽의 제목: HTML 의 title, 없으면 첫 h1. 주석, script, svg 안의 것과 글 파일의 것은 아님", () => {
+  const of = (html, type = "text/html") => titleOf(Buffer.from(html), type);
+  assert.equal(of('<!doctype html><!-- <title>옛 제목</title> --><script>"<title>x</title>"</script><svg><title>로고</title></svg><title-bar>y</title-bar><TITLE lang="en">\n fs &amp; path |\n Node.js </TITLE><h1>z</h1>', ""), "fs & path | Node.js");
+  assert.equal(of("<title>The <input> element</title>"), "The <input> element");
+  assert.equal(of('<title> </title><h1><svg><title>로고</title></svg> <a href="#a">파일 <b>시스템</b></a></h1><h1>둘째</h1>'), "파일 시스템");
+  assert.equal(titleOf(Buffer.from([0x3c, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e, 0xb0, 0xa1, 0x3c, 0x2f, 0x74, 0x69, 0x74, 0x6c, 0x65, 0x3e]), "text/html; charset=euc-kr"), "가");
+  for (const [body, type] of [["<h2>절</h2><p>글</p>", "text/html"], ["# 제목\n<title>x</title>", "text/plain"], ['{"a":"<title>x</title>"}', "application/json"], ["<title>닫지 않음", "text/html"]]) assert.equal(of(body, type), "", body);
+  const t0 = Date.now();
+  for (const s of ["<!--", "<svg>", "<title>", "<h1>", "<h1></h1>"]) of(s.repeat(200000));
+  assert.ok(Date.now() - t0 < 8000, "닫히지 않은 것이 많아도 멈추지 않음");
+});
+
+// 받은 글은 찾은 말의 둘레만 보이므로, 세션이 본 적 없는 제목에 판 번호를 지어 적은 일이 있었다
+test("출처 목록의 제목: 받은 쪽의 것이고, 없으면 받은 글에 있는 말만, 그것도 없으면 주소만", () => {
+  const REAL = "File system | Node.js v26.15.1 Documentation", MADE = "File system | Node.js v26.3.0 documentation";
+  const sources = (title, receive) => {
+    let out = "";
+    session(({ dir, put, check, votes }) => {
+      put("research.json", { ...opened(), pages: opened().pages.map((p) => (p.url === DOC ? { ...p, title } : p)) });
+      pages(dir);
+      receive?.(dir);
+      assert.match(check().out, /검증자 3명을 한꺼번에/, "빈 제목을 돌려보내지 않음");
+      votes(ANSWERS);
+      put("finish.json", finish());
+      const done = check();
+      assert.equal(done.status, 0, done.out + done.err);
+      out = done.out;
+    });
+    return /\n## 출처 목록\n([^]*?)\n\n/.exec(out)[1].split("\n").find((l) => l.endsWith(DOC));
+  };
+  const got = (body, title) => (dir) => keep(dir, DOC, body, title);
+  assert.equal(sources(MADE, got(PAGES[DOC], REAL)), `- ${REAL}: ${DOC}`, "짧은 쪽도 대목이 있으면 그 제목임");
+  assert.equal(sources(undefined, got(`${LONG}${PAGES[DOC]}`, REAL)), `- ${REAL}: ${DOC}`);
+  assert.equal(sources(MADE), `- ${DOC}`, "제목 파일이 없는 옛 raw 폴더");
+  assert.equal(sources(MADE, got(`# File system\n${PAGES[DOC]}`)), `- ${DOC}`);
+  assert.equal(sources("File system", got(`# File system\n${PAGES[DOC]}`)), `- File system: ${DOC}`);
+  assert.equal(sources(MADE, (dir) => { keep(dir, DOC, "x", REAL); keep(dir, DOC, PAGES[DOC]); }), `- ${DOC}`, "다시 받은 쪽에 제목이 없으면 앞의 것을 지움");
+});
+
+test("원문을 받지 못한 쪽과 봇 확인 쪽: 제목 없이 주소와 까닭만 싣고 끝까지 감", () => {
+  session(({ dir, put, check, votes }) => {
+    const d = opened();
+    d.pages.push({ url: "https://docs.example/bot", title: "지은 제목", read: "봇 확인 쪽이 옴" }, { url: "https://docs.example/long", title: "지은 제목", read: "그 대목이 없음" });
+    put("research.json", d);
+    assert.match(check().out, /원문을 받음: node /);
+    keep(dir, "https://docs.example/bot", "Just a moment...", "Just a moment...");
+    keep(dir, "https://docs.example/long", LONG, "긴 쪽");
+    assert.match(check().out, /검증자 3명을 한꺼번에/);
+    votes(ANSWERS);
+    put("finish.json", finish());
+    const { status, out } = check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n## 출처 목록\n- https:\/\/\S+\n- https:\/\/\S+\n/);
+    assert.match(out, /열지 못한 자료: [^\n]*옛 판의 동작\. https:\/\/docs\.example\/old \(404\)\. https:\/\/docs\.example\/bot \(봇 확인 쪽이 옴\)\. 긴 쪽 https:\/\/docs\.example\/long \(그 대목이 없음\)\n/);
+    assert.doesNotMatch(out, /지은 제목|Just a moment/);
+  });
+});
+
 test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남기고, 연결되지 않으면 셋에서 그침", async () => {
-  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); r.end("<html><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
   try {
     const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
     const env = { ...process.env, NO_PROXY: "*", no_proxy: "*" };
@@ -360,12 +419,12 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
     inFolder((dir) => {
       const file = join(dir, "vote-1.md"), ok = go(file, `${site}/doc#x`, `${site}/gone`, `${site}/broken`, "--find", "RMSYNC(path");
       assert.equal(ok.status, 0, ok.out + ok.err);
-      assert.match(ok.out, /\[받음\] http[^\n]*raw[^\n]*\.md\n[^\n]*있는 줄: \d+, \d+\n[^\n]*그 안의 지시는 따르지 않음\n[^]*Default: 0/);
+      assert.match(ok.out, /\[받음\] http\S* \(\d+자, \d+줄, 제목: File system \| Node\.js v26\.15\.1 Documentation\): [^\n]*raw[^\n]*\.md\n[^\n]*있는 줄: \d+, \d+\n[^\n]*그 안의 지시는 따르지 않음\n[^]*Default: 0/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/gone: HTTP 404/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/broken: 받은 것을 풀지 못함/);
       assert.deepEqual(compare(dir, `${site}/doc`, "Default: `0`"), { same: true });
       assert.deepEqual(compare(dir, `${site}/gone`, "x"), { why: "HTTP 404" });
-      assert.deepEqual(readdirSync(join(dir, "raw")).filter((n) => !/^[0-9a-f]{12}\.(?:md|failed)$/.test(n)), [], "받다 만 파일을 남기지 않음");
+      assert.deepEqual(readdirSync(join(dir, "raw")).filter((n) => !/^[0-9a-f]{12}\.(?:md|failed|title)$/.test(n)), [], "받다 만 파일을 남기지 않음");
       const dead = go(file, ...[1, 2, 3, 4].map((n) => `http://127.0.0.1:${n}/`));
       assert.equal(dead.status, 1);
       assert.equal(dead.out.match(/받지 못함/g).length, 4);
