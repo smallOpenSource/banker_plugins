@@ -6,7 +6,11 @@
 # 이 OS 에서 <도구>를 까는 명령(SKILL.md 1~3절과 같음)
 how() {
   local el
-  if [ "$(uname -s)" = Darwin ]; then echo "\`brew install $1\`"; return; fi
+  if [ "$(uname -s)" = Darwin ]; then
+    # 묶음이 없는 Intel Mac 에서는 소스로 빌드하게 되므로 예고를 먼저 봄
+    if [ "$1" = git ]; then echo '`brew install git`'; else echo "\`brew install --dry-run $1 2>&1 | grep -A 99 'would build from source' || brew install $1\`"; fi
+    return
+  fi
   if command -v apt-get > /dev/null 2>&1; then
     if [ "$1" = node ]; then echo "없음(배포판의 판이 낮아 한 줄로 안 됨). setup-node 스킬을 부름"; else echo "\`sudo apt-get install -y $1\`"; fi
     return
@@ -47,7 +51,7 @@ check_ff() {
 
 # 전역 명령이 있으면 그것을, 없으면 npx 가 이미 받아 둔 것을 씀. RUN 과 TOOL 을 채움(없으면 RUN 이 빔)
 check_hyperframes() {
-  local v quiet="npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes"
+  local v
   ask 30 npm 'npm prefix -g'
   NS_MORE=$(pick '^/.*'); NS_MORE=${NS_MORE:+$NS_MORE/bin}
   TOOL=hyperframes RUN=hyperframes
@@ -55,7 +59,10 @@ check_hyperframes() {
   if [ "$MODE" = none ]; then
     TOOL=npx RUN="npx --offline --no-install hyperframes"
     ask 40 npx "$RUN --version"
-    if [ "$CODE" != 0 ] && [ "$MODE" != none ]; then RUN=$quiet; ask 40 npx "$RUN --version"; fi
+    if [ "$CODE" != 0 ] && [ "$MODE" != none ]; then
+      RUN="npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes"
+      ask 40 npx "$RUN --version"
+    fi
   fi
   v=$(pick '^[0-9]+\.[0-9]+\.[0-9][0-9A-Za-z.-]*')
   if [ "$CODE" = 0 ] && [ -n "$v" ]; then
