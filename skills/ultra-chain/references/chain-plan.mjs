@@ -8,14 +8,15 @@
 //
 // From the second round on it compares 02-spec.md and 03-plan.md with the round before and writes nothing while
 //   - a criterion was reworded or dropped without --why; one already changed in an earlier round also needs --basis, a
-//     sentence that stands in the request, the user's answers in 02-spec.md or a tracked document of the repository,
+//     sentence that stands in the request, the user's answers in 02-spec.md or a tracked document of the repository
+//     (for a new criterion --why is taken and not asked for),
 //   - other lines still hold words the fix took out, or name a changed criterion, and --read does not say they were read.
 //
 // Exit codes: 0 written, 1 a file could not be read or written, 2 usage or something to settle first.
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { UsageError, appendPlanChange, git, readRun, slashed } from "./chain-ledger.mjs";
+import { DECIDE, UsageError, appendPlanChange, git, readRun, slashed } from "./chain-ledger.mjs";
 
 const ROUNDS_FILE = ".plan-rounds.json";
 const SHOWN = 15;
@@ -107,7 +108,7 @@ const CHANGE_RULE = [
   "수용 기준을 고치기 전에 볼 것",
   "- 지적이 이 기준과 반대를 요구한 것이면, 요청과 저장소 문서(README 등)에서 앞 글을 받치는 문장을 먼저 찾음. 있으면 기준은 앞 글로 되돌리고 그 문장을 계획의 그 규칙 옆에 그대로 적음. 출처-독립 좌석은 수용 기준을 받지 않고 계획과 저장소 문서로만 판정함",
   "- 거절하기로 한 입력을 말없이 다른 뜻으로 저장하게 바꾸지 않음",
-  "- 명세에 없던 것을 정한 것이면 기준을 고치지 않고 새 번호로 더함",
+  "- 명세에 없던 것을 정한 것이면 기준을 고치지 않고 새 번호로 더하고, 그 까닭도 --why 로 줌",
 ];
 
 function unsettled(dir, run, { spec, changes, why, basis, rounds }) {
@@ -125,17 +126,20 @@ function unsettled(dir, run, { spec, changes, why, basis, rounds }) {
 // A line that reads as short.md's own marks would cut the request there (partsOf in ralph-qa's seat-files.mjs).
 const quoted = (text) => text.split("\n").map((l) => (/^[\s#*]*(?:수용 기준|시험 근거)[\s*]*(?:[:\uff1a]|$)/.test(l) ? `> ${l}` : l)).join("\n").trim();
 
-// What the criteria say otherwise than in the round before, for the seats: the text above it is the one that counts. No
-// reason of the author's goes with it (ralph-qa: facts only, the seat weighs them).
-function changedText(was, is) {
+// What was settled over the rounds, for the seats: the criteria above it are what counts. Without the reasons one round
+// asked for a refusal, the next called it too wide, and neither knew why it stood there. They are told as a record, with
+// no word on how to weigh them (ralph-qa: facts only, the seat weighs them).
+function settledText(rounds) {
   const line = (s) => s.replace(/\s+/g, " ").replace(/^[-*+]\s+/, "").trim();
-  const told = [...[...was].filter(([id, text]) => flat(is.get(id) ?? "") !== flat(text)).map(([id, text]) => `- ${id} ${is.has(id) ? "고침" : "지움"}. 앞 회차의 글: ${line(text)}`),
-    ...[...is.keys()].filter((id) => !was.has(id)).map((id) => `- ${id} 새로 더함`)];
-  return told.length ? ["앞 회차와 달라진 기준:", ...told] : [];
+  const reason = (c) => `${c.why ? `. 적어 둔 까닭: ${line(c.why)}` : ""}${c.basis ? `. 근거 문장: ${line(c.basis)}` : ""}`;
+  const lines = ({ changed = [], added = [] }) => [...changed.map((c) => `- ${c.id} ${c.to === null ? "지움" : "고침"}. 앞 회차의 글: ${line(c.from)}${reason(c)}`), ...added.map((c) => `- ${c.id} 새로 더함${reason(c)}`)];
+  const now = lines(rounds.at(-1) ?? {});
+  const old = rounds.slice(0, -1).flatMap((r, i) => lines(r).map((l) => `${l} (${i + 1}회차)`));
+  return [...(now.length ? ["앞 회차와 달라진 기준:", ...now] : []), ...(old.length ? ["그보다 앞에서 달라진 기준:", ...old] : [])];
 }
 
-// `before`: the spec of the round before, if there was one.
-export function shortText(dir, spec, before) {
+// `rounds`: what each round settled ({ changed, added }), this one last.
+export function shortText(dir, spec, rounds = []) {
   const masters = join(dir, "01-masters.md");
   const answers = answersOf(spec);
   return [
@@ -144,7 +148,7 @@ export function shortText(dir, spec, before) {
     ...[...criteriaOf(spec).values()].map((t) => (/^[-*+|#]/.test(t) ? t : `- ${t}`)),
     "- 계획에 사전 부검과 확장 시험 계획이 있음",
     ...(existsSync(masters) && /\bM-\d+\b/.test(readText(masters)) ? [`- ${slashed(resolve(masters))} 의 M-n 이 모두 계획의 "전문가 작업 방식 적용" 절에 판정과 함께 있고, 조정과 제외에는 이유가 있음`] : []),
-    ...(before === undefined ? [] : changedText(criteriaOf(before), criteriaOf(spec))),
+    ...settledText(rounds),
   ].join("\n") + "\n";
 }
 
@@ -194,17 +198,19 @@ const byName = ({ spec, plan }) => ({ "02-spec.md": spec, "03-plan.md": plan });
 // What the documents changed since the last round, and of that what is not settled yet.
 function since(dir, docs, rounds, { why, basis, read }) {
   const last = rounds.at(-1);
-  if (!last) return { changes: [], open: [], left: [] };
+  if (!last) return { changes: [], added: [], open: [], left: [] };
   const changes = changesOf(last.spec, docs.spec);
-  return { changes, open: unsettled(dir, readRun(dir), { spec: docs.spec, changes, why, basis, rounds }),
+  const had = criteriaOf(last.spec);
+  const added = [...criteriaOf(docs.spec)].filter(([id]) => !had.has(id)).map(([id, to]) => ({ id, to, ...(why[id] ? { why: flat(why[id]) } : {}) }));
+  return { changes, added, open: unsettled(dir, readRun(dir), { spec: docs.spec, changes, why, basis, rounds }),
     left: read ? [] : leftBehind(byName(last), byName(docs), changes.map((c) => c.id)) };
 }
 
 // What to look at when the verdicts are in, said while the criteria are at hand: that run took a seat's word against a
 // criterion as the new rule each time.
-function beforeFixing(rounds) {
+function beforeFixing(rounds, auto) {
   const turned = [...new Set(rounds.flatMap((r) => (r.changed ?? []).map((c) => c.id)))];
-  return `판정이 오면 계획을 고치기 전에, 그 고침이 02-spec.md 의 수용 기준과 어긋나는지 지적마다 봄. 어긋나면 기준을 뒤집지 않고 그 기준을 받치는 문장을 계획에 적음${turned.length ? `(이미 한 번 고친 기준: ${turned.join(", ")})` : ""}`;
+  return `${auto ? `좌석끼리 의견이 다르거나 앞 회차와 반대여도 멈추지 않음. ${DECIDE}. 새로 더한 기준의 까닭은 다음 회차의 이 명령에 --why "AC-n=<까닭>" 으로 줌(다음 좌석이 봄)\n` : ""}판정이 오면 계획을 고치기 전에, 그 고침이 02-spec.md 의 수용 기준과 어긋나는지 지적마다 봄. 어긋나면 기준을 뒤집지 않고 그 기준을 받치는 문장을 계획에 적음${turned.length ? `(이미 한 번 고친 기준: ${turned.join(", ")})` : ""}`;
 }
 
 /** One round: { ok, text }. Writes <d>/short.md and remembers the two documents, or says what is to be settled first. */
@@ -213,16 +219,17 @@ export function planRound(dir, { out, why = {}, basis = {}, read = false }) {
   // The same <d> again is the same round: compared with the one before it, and put in its place.
   const at = slashed(resolve(out));
   const rounds = readRounds(dir).filter((r) => r.out !== at);
-  const { changes, open, left } = since(dir, docs, rounds, { why, basis, read });
+  const { changes, added, open, left } = since(dir, docs, rounds, { why, basis, read });
   if (open.length || left.length) return { ok: false, text: held(dir, out, { open, left }) };
   const round = rounds.length + 1;
   const changed = changes.map((c) => ({ ...c, why: flat(why[c.id]), ...(basis[c.id] ? { basis: flat(basis[c.id]) } : {}) }));
-  const all = [...rounds, { out: at, ...docs, changed }];
-  writeFileSync(out, shortText(dir, docs.spec, rounds.at(-1)?.spec));
+  const all = [...rounds, { out: at, ...docs, changed, added }];
+  const auto = readRun(dir)?.auto === true;
+  writeFileSync(out, shortText(dir, docs.spec, all));
   writeFileSync(join(dir, ROUNDS_FILE), `${JSON.stringify(all)}\n`);
-  if (changed.length) appendPlanChange(dir, round, changed);
+  if (changed.length || (auto && added.length)) appendPlanChange(dir, round, changed, auto ? added : []);
   const same = rounds.length && rounds.at(-1).spec === docs.spec && rounds.at(-1).plan === docs.plan;
-  return { ok: true, text: `${round}회차의 ${at} 를 씀(요청 원문과 수용 기준 ${criteriaOf(docs.spec).size}개). 이 파일은 고치지 않음. 이어서 spec.md 를 쓰고 ralph-qa 의 prepare 를 부름\n${beforeFixing(all)}`
+  return { ok: true, text: `${round}회차의 ${at} 를 씀(요청 원문과 수용 기준 ${criteriaOf(docs.spec).size}개). 이 파일은 고치지 않음. 이어서 spec.md 를 쓰고 ralph-qa 의 prepare 를 부름\n${beforeFixing(all, auto)}`
     + `${same ? "\n명세와 계획이 앞 회차와 같음. 지적을 고쳤으면 03-plan.md 로 다시 복사하고 이 명령을 다시 돌림" : ""}` };
 }
 

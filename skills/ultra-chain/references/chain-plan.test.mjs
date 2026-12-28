@@ -71,26 +71,30 @@ test("the sentences that sank rounds 2 and 5 are shown before the seats are call
   assert.deepEqual(left(four, [specOf(REFUSE, ROW.refuse), planOf(RULE.refuse, RISK.plain)], ["AC-5"]), [], "nothing left once all four agree");
 });
 
-test("a spec amended after a review: the next round's seats get the new criteria and what they were, the source-independent seat neither", () => {
+test("a spec amended after a review: the next round's seats get the new criteria, what they were and why, the source-independent seat neither", () => {
   const dir = runAt(FIRST);
   const [one, two, three] = [seats(), seats(), seats()];
   planRound(dir, { out: one });
   assert.doesNotMatch(readFileSync(one, "utf8"), /앞 회차/, "nothing to compare in the first round");
   put(dir, { "02-spec.md": FIRST["02-spec.md"].replace(REFUSE, `${REFUSE}, 자료 파일 불변\n- AC-7: \`--due=값\` 은 거부`) });
-  assert.equal(planRound(dir, { out: two, why: { "AC-5": "자료 파일을 확인할 말이 없었음" }, read: true }).ok, true);
+  assert.equal(planRound(dir, { out: two, why: { "AC-5": "자료 파일을 확인할 말이 없었음", "AC-7": "말없이 제목이 되면 마감일이 사라짐" }, read: true }).ok, true);
   const parts = partsOf(headOf("x1") + readFileSync(two, "utf8"), "x1");
   const seat = (view) => seatText({ seat: view === "si" ? "backbone-si#3" : "backbone#1", view }, { dir: tmp, id: "x1", top: tmp, rules: [], authorFiles: [], gateLine: null, prior: null, ...parts });
   assert.ok(seat("criteria").includes(`\n${REFUSE}, 자료 파일 불변\n- AC-7: \`--due=값\` 은 거부\n`), "the amended text");
-  assert.ok(seat("criteria").includes(`\n앞 회차와 달라진 기준:\n- AC-5 고침. 앞 회차의 글: ${REFUSE.slice(2)}\n- AC-7 새로 더함\n`), "and what changed");
-  assert.doesNotMatch(seat("criteria"), /확인할 말이 없었음/, "the author's reason stays out");
+  assert.ok(seat("criteria").includes(`\n앞 회차와 달라진 기준:\n- AC-5 고침. 앞 회차의 글: ${REFUSE.slice(2)}. 적어 둔 까닭: 자료 파일을 확인할 말이 없었음\n- AC-7 새로 더함. 적어 둔 까닭: 말없이 제목이 되면 마감일이 사라짐\n`), "and what changed");
   assert.doesNotMatch(seat("si"), /AC-5|달라진 기준/);
   planRound(dir, { out: three });
-  assert.doesNotMatch(readFileSync(three, "utf8"), /앞 회차/, "unchanged since: nothing told again");
+  const third = readFileSync(three, "utf8");
+  assert.doesNotMatch(third, /앞 회차와 달라진/, "unchanged since");
+  assert.match(third, /\n그보다 앞에서 달라진 기준:\n- AC-5 고침\.[^\n]*\(2회차\)\n- AC-7 새로 더함\. 적어 둔 까닭: 말없이 제목이 되면 마감일이 사라짐 \(2회차\)\n$/, "what was settled stays in sight");
+  const list = ledgerChecklist(dir, readEvents(dir).events);
+  assert.deepEqual(list.map((c) => c.item), ["계획 검토 중에 1번 고친 수용 기준 AC-5", "계획 검토 중에 묻지 않고 새로 정한 수용 기준 AC-7"]);
+  assert.match(list[1].why, /^2회차에 더함: - AC-7: [^\n]*거부\. 까닭: 말없이/);
 });
 
 test("a fix that goes against a settled criterion is seen: the plan alone turned, and a line with every round's output", () => {
   const dir = runAt(FIRST);
-  assert.match(planRound(dir, { out: seats() }).text, /\n판정이 오면 계획을 고치기 전에, 그 고침이 02-spec\.md 의 수용 기준과 어긋나는지 지적마다 봄\.[^\n]*계획에 적음$/);
+  assert.match(planRound(dir, { out: seats() }).text, /\n좌석끼리 의견이 다르거나[^\n]*정하는 규칙:[^\n]*--why "AC-n=<까닭>"[^\n]*\n판정이 오면 계획을 고치기 전에, 그 고침이 02-spec\.md 의 수용 기준과 어긋나는지 지적마다 봄\.[^\n]*계획에 적음$/);
   put(dir, { "03-plan.md": planOf(RULE.title, RISK.plain) });
   assert.match(planRound(dir, { out: seats() }).text, /\n- 02-spec\.md:7 - AC-5: --due 뒤 값이 없으면 거부/, "the criterion the plan now breaks");
   put(dir, { "02-spec.md": specOf(TITLE, ROW.title) });
@@ -157,7 +161,7 @@ test("a plan under review does not stop without ralph-qa's report, or the reason
   const stop = { stage: "plan", status: "stopped", reason: "5회 안에 합의하지 못함" };
   planRound(dir, { out: seats() });
   assert.throws(() => appendEvent(dir, stop), (e) => e instanceof UsageError && /--report "<v>\/report\.md"[^\n]*--no-report/.test(e.message));
-  assert.equal(readEvents(dir).events.length, 0);
+  assert.deepEqual(readEvents(dir).events.map((e) => [e.status, e.stopBack]), [["note", true]], "the send-back alone");
   assert.equal(appendEvent(dir, stop, new Date(), { none: "지움" }).declared.none, "지움");
   const unagreed = runAt(FIRST);
   assert.throws(() => appendEvent(unagreed, stop), (e) => /아직 기록하지 않았습니다/.test(e.message) && !/--report/.test(e.message), "--auto: sent back once, not for a report");
