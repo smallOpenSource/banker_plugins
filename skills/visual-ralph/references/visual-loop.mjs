@@ -4,8 +4,8 @@
  * shot, the 90 and the report's lines were rules a run could forget; here they are commands that refuse and say why.
  *
  *   node visual-loop.mjs approve <dir> --reference <picture> [--viewport 800x600] --said <the user's words>... [--made]
- *   node visual-loop.mjs next <dir>
- *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none]
+ *   node visual-loop.mjs next <dir> [--tokens <why the values stay bare>]
+ *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none] [--closeout <the line it refused with>]
  *   any of them: --out <file.md>  the same text in a UTF-8 file. Without it report writes <dir>/report.md
  *
  * <dir> is the run's artifact folder: reference.png, approval.md, shot-<n>.png, diff-<n>.md, verdict-<n>.json (n from
@@ -14,20 +14,24 @@
  * approve only sees to what it cannot skip: the size is in the user's words, or the question went out and words came back.
  * A verdict holds for the very shot and reference it was given for (judged.json). A shot is measured only when every one
  * before it has its verdict: a run went on editing by the numbers alone.
+ * A shot with its 90 is not the end while the run's colors or spacing have no name (style-tokens.mjs), and report gives no
+ * text while OMC's ralph is on: its Stop hook turned a report back, and cancel's own summary became the last answer.
  * Exit 0 done (approved, the last shot has its 90, the report is complete), 1 something is left, 2 a usage error or a
  * file it cannot read, 3 (next) nothing is approved: nobody builds, no subagent either.
  */
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
+import { CANCEL_FIRST, baseOf, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
+import { hardcoded } from "./style-tokens.mjs";
 
 export const PASS = 90;
 const USAGE = `usage: node visual-loop.mjs approve <dir> --reference <그림> [--viewport 800x600] --said <사용자 말 원문이나 그 글이 든 .md 파일>... [--made] [--out <파일>]
-       node visual-loop.mjs next <dir> [--out <파일>]
-       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--out <파일>]`;
+       node visual-loop.mjs next <dir> [--tokens <값 그대로 두는 까닭>] [--out <파일>]
+       node visual-loop.mjs report <dir> [--ralph <검토와 슬롭 정리> --reviewer <approved|rejected|none>] [--checks <명령과 결과> --checks-exit <종료 코드|none>] [--closeout <거부한 줄>] [--out <파일>]`;
 const FILES = /\S+\.(png|jpe?g|webp|gif|svg|avif|bmp|html?)\b|https?:\/\/\S+/gi; // a size in a file name is not what the user said of the screen
 
 // "800×600 (목표.png의 픽셀 크기)": where a run got the size, written down as if the user had said it.
@@ -296,6 +300,47 @@ export function judgeText(dir, n) {
 const reportOf = (dir) => `node '${fileURLToPath(import.meta.url)}' report '${dir}'`;
 const stopText = (dir) => `멈춤 조건에 걸려 여기서 멈추면 보고를 손으로 쓰지 말고 이 명령이 낸 글을 보냄: ${reportOf(dir)} (ralph 의 검토나 시험을 했으면 --ralph, --reviewer, --checks, --checks-exit 를 더함)`;
 
+// --- the names of the colors and the spacing
+
+const codex = (dir) => /[\\/]\.omx[\\/]/.test(resolve(dir));
+const repoOf = (dir) => git(dir, "rev-parse", "--show-toplevel")?.trim() || resolve(dir).replace(/[\\/]\.om[cx][\\/].*$/, "");
+const keptBare = (dir) => join(dir, "tokens.md");
+
+/** What the run left without a name: { left: ["색 9가지(#f3ebd9, ...)"], names }; `why` when it is meant so; null when it cannot tell. */
+function bareValues(dir) {
+  const [repo, began] = [repoOf(dir), ["approval.md", "shot-1.png"].map((f) => changedAt(join(dir, f))).filter(Boolean)];
+  const h = began.length ? hardcoded(repo, baseOf(repo, "", Math.min(...began))) : null;
+  if (!h) return null;
+  const say = (kind, list) => (list.length ? [`${kind} ${list.length}가지(${list.slice(0, 5).join(", ")}${list.length > 5 ? " 등" : ""})`] : []);
+  return { left: [...say("색", h.color), ...say("간격", h.space)], names: h.names, why: existsSync(keptBare(dir)) ? readFileSync(keptBare(dir), "utf8").trim() : "" };
+}
+
+function nameLines(dir, { last, v }, { left, names }) {
+  return [
+    `다음 할 일: 이름 붙이기. shot-${last}.png 는 ${v.score}점이지만 이 작업이 더한 ${left.join("와 ")}가 값 그대로이고, 이름을 쓴 곳이 하나도 없음`, stopText(dir),
+    names.length ? `저장소가 이미 이름을 두는 파일(${names.join(", ")})에 맞춰 더하고, 화면은 그 이름을 씀` : "저장소가 쓰는 방식(CSS 변수, Sass 변수, Tailwind 눈금, 테마 파일)이 있으면 거기에, 없으면 그 화면의 CSS 변수(:root)로 옮기고 규칙이 그 이름을 쓰게 함",
+    `값은 바꾸지 않음. 옮긴 뒤 shot-${last + 1}.png 를 찍고 next 를 다시 돌림. 화소가 같으면 판정은 이어 적힘`,
+    `값 그대로가 맞을 때만(변수를 못 쓰는 메일 서식, 그렇게 정한 저장소의 규칙) 그 근거를 적음: node '${fileURLToPath(import.meta.url)}' next '${dir}' --tokens '<까닭과 근거 파일>'`,
+  ];
+}
+
+function namesLine(bare) {
+  if (!bare) return "색과 간격의 이름: 재지 못함(견줄 git 커밋이 없음)";
+  if (!bare.left.length) return "색과 간격의 이름: 이름 없이 값만 남은 것 없음";
+  return `색과 간격의 이름: ${bare.left.join(", ")}가 값 그대로임${bare.why ? `. 까닭: ${bare.why}` : ""}`;
+}
+
+// The steps after the 90, one order for all: a report sent before cancel is turned back by OMC's Stop hook.
+function endLines(dir, last) {
+  const signoff = join(dirname(fileURLToPath(import.meta.url)), "ralph-signoff.mjs");
+  return [
+    "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
+    `1. ralph 의 검토자에게 지금 코드를 보이고 슬롭 정리. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
+    codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify, cancel 까지 함. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
+    `3. 같은 턴에서 이 명령을 돌려 나온 글을 마지막 답으로 보냄: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
+  ];
+}
+
 const bullets = (list) => (list.length ? list.map((d) => `- ${d}`) : ["- 없음"]);
 
 function editLines(dir, { last, v }) {
@@ -315,29 +360,37 @@ function wordsText({ viewport, said }) {
   return `viewport ${viewport}, 사용자 말 "${last.length > 120 ? `${last.slice(0, 120)}(줄임)` : last}"`;
 }
 
-function next(dir) {
+function judged(dir, s, tokens) {
+  if (tokens) writeFileSync(keptBare(dir), `${tokens}\n`);
+  const bare = bareValues(dir);
+  if (bare?.left.length && !bare.why) return [1, nameLines(dir, s, bare)];
+  return [0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, ...endLines(dir, s.last)]];
+}
+
+function next(dir, { tokens } = {}) {
   const s = state(dir);
   if (s.why) return { code: 3, lines: [`다음 할 일: 승인(3단계). ${s.why}`, "승인 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음"] };
   const done = (code, lines) => ({ code, lines: [`승인 확인: 목표 ${s.a.reference}, ${wordsText(s.a)}`, ...s.carried, ...lines] });
-  if (!s.shots.length) return done(1, ["다음 할 일: ralph 로 구현하고 shot-1.png 를 찍음(4단계). 고치기 전에 찍는 화면은 번호 없이 before.png"]);
+  if (!s.shots.length) return done(1, ["다음 할 일: ralph 로 구현하고 shot-1.png 를 찍음(4단계). 고치기 전에 찍는 화면은 번호 없이 before.png", "색과 간격은 처음부터 저장소의 토큰이나 CSS 변수로 두고 규칙은 그 이름을 씀. 값 그대로 두면 90점 뒤에 다시 하게 됨"]);
   if (s.size) return done(1, [`다음 할 일: 다시 찍기. ${s.size}`, `같은 이름 shot-${s.last}.png 로 다시 찍고 next 를 다시 돌림. 판정은 그 뒤에 받음`, stopText(dir)]);
   if (s.bare.length) {
     const { n } = s.bare[0];
     return done(1, [`다음 할 일: 판정. 판정이 없는 스샷 ${s.bare.map((x) => `shot-${x.n}.png(verdict-${x.n}.json ${x.why})`).join(", ")}`, `판정 에이전트를 띄워 아래 지시를 그대로 주고, 받은 JSON 을 ${join(dir, `verdict-${n}.json`)} 에 저장한 뒤 next 를 다시 돌림. 그 전에는 화면 코드를 고치지 않고, 뒤의 스샷은 재지 않음`, stopText(dir), "", ...judgeText(dir, n)]);
   }
   if (s.v.score < PASS) return done(1, editLines(dir, s));
-  return done(0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, `다음 할 일: ralph 의 검토와 슬롭 정리. 화면 코드가 바뀌었으면 shot-${s.last + 1}.png 를 찍고 next 를 다시 돌림. 다 끝나면 이 명령이 낸 글을 그대로 보냄: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`]);
+  return done(...judged(dir, s, tokens));
 }
 
 // --- the report
 
-function left(s, o) {
+function left(s, o, bare) {
   if (s.why) return [`승인: ${s.why}`];
   return [
     s.shots.length ? null : "스샷이 없음",
     s.size || null,
     ...s.bare.map((x) => `verdict-${x.n}.json ${x.why}`),
     s.v && s.v.score < PASS ? `마지막 점수 ${s.v.score} 이 ${PASS} 미만` : null,
+    bare?.left.length && !bare.why ? `${bare.left.join(", ")}가 이름 없이 값 그대로임` : null,
     ...leftOf(o),
   ].filter(Boolean);
 }
@@ -362,12 +415,15 @@ function verdictLine(dir, s) {
 const madeLines = (o) => [
   `ralph: ${o.ralph ? `${o.ralph} (검토자 ${o.reviewer || "없음"})` : "하지 않음"}`,
   `빌드와 시험: ${o.checks ? `${o.checks} (종료 코드 ${o["checks-exit"] || "없음"})` : "하지 않음"}`,
+  ...(o.closeout ? [`ralph closeout: 거부됨. ${o.closeout}`] : []),
 ];
 
 function report(dir, o) {
   mkdirSync(dir, { recursive: true });
+  if (!codex(dir) && ralphOn(repoOf(dir), process.env)) return { code: 1, file: null, held: true, lines: [CANCEL_FIRST] };
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
-  const why = left(s, o);
+  const bare = s.last ? bareValues(dir) : null;
+  const why = left(s, o, bare);
   const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이:", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
   return {
     code: why.length ? 1 : 0, file,
@@ -378,6 +434,7 @@ function report(dir, o) {
       verdictLine(dir, s),
       ...(s.skipped?.length ? [`판정을 받기 전에 다음 스샷을 찍은 것: ${s.skipped.map((n) => `shot-${n}.png`).join(", ")}`] : []),
       ...madeLines(o),
+      ...(s.last ? [namesLine(bare)] : []),
       "남은 차이:", ...rest,
       `이 보고의 파일: ${file}`,
     ],
@@ -385,13 +442,13 @@ function report(dir, o) {
 }
 
 // The text to send and, last, what to do with it: one run sent its own summary in English, and named a report file that was not there.
-const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 더할 말은 그 아래에 한두 줄만 쓰고, 바꾼 것을 말하려면 git diff 로 본 것만 적음. 보낸 뒤에 알림이나 예약이 다시 부르면 같은 글을 다시 보냄";
+const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 더할 말은 그 아래에 한두 줄만 쓰고, 바꾼 것을 말하려면 git diff 로 본 것만 적음. 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 이 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄";
 const GO_ON = "부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고 그것부터 함. 멈춤 조건에 걸려 여기서 멈추면 아래대로 보내고, 멈춘 까닭과 사용자가 정할 것을 그 한두 줄에 적음. ";
 const sendText = (text, code) => `[보낼 글]\n${text}[보낼 글 끝]\n지금 할 일: ${code ? GO_ON : ""}${SEND}\n`;
 
 // --- the command line
 
-const TAKES = { approve: ["reference", "viewport", "said"], next: [], report: ["ralph", "reviewer", "checks", "checks-exit"] };
+const TAKES = { approve: ["reference", "viewport", "said"], next: ["tokens"], report: ["ralph", "reviewer", "checks", "checks-exit", "closeout"] };
 const FORMS = { reviewer: /^(approved|rejected|none)$/, "checks-exit": /^(\d+|none)$/ };
 function formed(k, v) {
   if (FORMS[k] && !FORMS[k].test(v)) throw new Bad(`--${k} 의 값이 틀림: ${v}\n${USAGE}`);
@@ -423,10 +480,10 @@ function main(argv) {
   if (argv.includes("--help")) return process.stdout.write(`${USAGE}\n`), 0;
   try {
     const { cmd, dir, o } = parse(argv);
-    const { code, lines, file = o.out } = RUN[cmd](dir, o);
+    const { code, lines, file = o.out, held } = RUN[cmd](dir, o);
     const text = `${lines.join("\n")}\n`;
     if (file) writeFileSync(file, text);
-    process.stdout.write(cmd === "report" ? sendText(text, code) : text);
+    process.stdout.write(cmd === "report" && !held ? sendText(text, code) : text);
     return code;
   } catch (e) {
     process.stderr.write(`${e instanceof Bad ? "" : "visual-loop: "}${e.message}\n`);

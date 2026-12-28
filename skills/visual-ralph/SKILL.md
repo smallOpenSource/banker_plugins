@@ -20,7 +20,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 1. **구현**: `ralph` 를 부름(4단계)
 2. **판정**: `visual-loop.mjs next` 가 종료 0(5단계). 번호 붙은 스샷마다 판정 에이전트가 낸 JSON 이 `verdict-<n>.json` 에 있고 마지막 `score` 가 90 이상이라는 뜻이다. 그림을 보고 JSON 없이 어림한 점수나 픽셀 diff 는 판정이 아니다
-3. **ralph 의 마무리**: ralph 가 시키는 검토자의 승인과 슬롭 정리. 작은 수정이라고 빼지 않는다
+3. **ralph 의 마무리**: ralph 가 시키는 검토자의 승인과 슬롭 정리. 작은 수정이라고 빼지 않는다. 그 뒤는 완료 체크리스트 아래의 `끝의 차례` 대로 한다
 
 안쪽 스킬(`ralph`, 슬롭 정리 등)의 끝은 이 스킬의 끝이 아니다. 그 스킬이 결과를 답으로 내라거나 멈추라고 해도 그 글로 턴을 끝내지 않고, 같은 턴에서 남은 관문을 이어 간다.
 부를 수 있는데 부르지 않은 것을 "빠진 것" 이나 "다음 단계" 로 적고 끝내지 않는다.
@@ -134,6 +134,7 @@ Verdict 를 대체하지 않는다. 글꼴이 달라 생긴 차이인지는 이 
 비주얼 매치를 **repo 네이티브 재사용 아티팩트**(CSS 변수·테마 토큰·Tailwind config·컴포넌트 variant·
 Storybook·DESIGN.md 정렬 등)로 인코딩해야 완료다. 최소 캡처: 컬러·간격 스케일·타이포 스케일/웨이트·
 radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포넌트 패턴 우선(새 디자인 레이어 신설 금지).
+첫 편집부터 이렇게 쓴다. 90점이 나오면 `next` 가 이 작업이 더한 줄에서 색과 간격을 세어, 셋 이상이 값 그대로이고 이름(CSS 변수, Sass 변수, Tailwind 눈금, 테마 값)이 하나도 없으면 종료 1 로 할 일을 낸다. 값 그대로가 맞는 저장소면 근거를 `next ... --tokens '<까닭>'` 으로 적는다. 보고에 그대로 실린다.
 
 ## 완료 체크리스트
 - [ ] 승인 레퍼런스(이미지/URL 파생 아티팩트)와 `approval.md` 가 워크스페이스에 저장됨.
@@ -144,13 +145,22 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 - [ ] 레퍼런스 승인 후 미승인 방향전환 없음.
 - [ ] 남은 비주얼 차이는 근거와 함께 명시.
 
-이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 그 예약이 다시 부르면 새로 확인하거나 요약하지 않고, 마지막 보고의 글 전체를 그대로 다시 낸다.
+### 끝의 차례
+
+`next` 가 종료 0 이고 검토자가 승인한 뒤의 차례는 하나다. 답은 4 에서 한 번만 낸다. Codex 는 1~3 대신 banker `ralph` 의 끝맺음을 따른다.
+
+1. **승인 기록**: `node '<S>/references/ralph-signoff.mjs' '<저장소>'`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다
+2. **closeout**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`. 거부되면 거부한 줄을 아래 `report` 의 `--closeout` 에 적고 다음으로 간다
+3. **cancel**: `/oh-my-claudecode:cancel`. ralph 가 켜진 채 답을 내면 OMC 의 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
+4. **보고**: 같은 턴에서 아래 `report` 를 돌려 나온 글이 마지막 답이다
+
+이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 요약하지 않고 마지막 보고의 글 전체를 그대로 다시 낸다(`report` 를 다시 돌리면 나옴).
 
 보고는 이 명령이 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이의 글을 모두 그대로, 언어도 그대로 보낸다. 점수가 모자라 멈출 때도 같다. 첫 줄의 `완료` 나 `미완료` 를 고치지 않고, 요약이나 바꾼 것의 목록으로 바꿔 쓰지 않는다. 같은 글이 아티팩트 경로의 `report.md` 에 남는다.
 
 `node '<S>/references/visual-loop.mjs' report '<아티팩트 경로>' --ralph '<검토자와 판정, 슬롭 정리에서 한 것>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드>`
 
-모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다.
+모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다. closeout 이 거부했으면 `--closeout '<거부한 줄>'` 을 더한다.
 
 ## 핸드오프 템플릿
 ```text
@@ -165,7 +175,7 @@ Route/표면: <route 또는 컴포넌트>
 스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
 스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 같은 next 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
 수용 기준: next 가 종료 0(마지막 shot 의 verdict 가 score ≥ 90). JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
-검토자 승인과 슬롭 정리까지 마친 뒤에 보고한다.
+검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, cancel 을 차례로 하고, 그다음 visual-loop.mjs report 가 낸 글을 마지막 답으로 보낸다. cancel 의 정리 글로 끝내지 않는다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.
 완료 전 build/lint/test 실행.
 명시 요청 없인 방향전환 금지."

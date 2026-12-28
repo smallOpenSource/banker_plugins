@@ -142,6 +142,7 @@ const CASES = {
   "skills/video-gen/scripts/video-gen.mjs": {},
   "skills/visual-ralph/references/cdp.mjs": {},
   "skills/visual-ralph/references/png-diff.mjs": {},
+  "skills/visual-ralph/references/ralph-signoff.mjs": {},
   "skills/visual-ralph/references/shot.mjs": {},
   "skills/visual-ralph/references/visual-loop.mjs": {},
   "skills/wbs-gen/scripts/wbs-gen.mjs": {},

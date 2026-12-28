@@ -3,9 +3,9 @@
 // Run from the repo root: node --test skills/visual-ralph/references/visual-loop.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
@@ -335,7 +335,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -403,4 +403,88 @@ test("a picture that is no PNG asks for a PNG of it; words from a file; wrong ar
   for (const args of [["approve", "--made", "--said"], ["approve", "--reference", join(home, "none.png"), "--said", "a"], ["approve", "--reference", goal], ["next", "--heat"], ["score"], ["approve", "--reference", goal, "--said", "a", "--viewport", "넓게"]]) assert.equal(run(...args).status, 2, args.join(" "));
   assert.match(run("approve", "--made", "--reference", goal, "--said", "160x120").stdout, /아직 보지 못함/);
   assert.equal(spawnSync(process.execPath, [SCRIPT, "--help"]).status, 0);
+});
+
+// A repo whose page was committed a day before the run, with the run's folder where the skill puts it.
+function repoRun(t, { files = {}, folder = ".omc" } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "vr 저장소-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const put = (name, text) => { mkdirSync(dirname(join(home, name)), { recursive: true }); writeFileSync(join(home, name), text); };
+  put("index.html", "<style>\nbody { margin: 0; }\n</style>\n");
+  for (const [name, text] of Object.entries(files)) put(name, text);
+  const date = new Date(Date.now() - 86400000).toISOString(), env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+  for (const args of [["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "앞"]]) assert.equal(spawnSync("git", ["-C", home, ...args], { env }).status, 0);
+  put("목표.png", picture(80));
+  const dir = join(home, folder, "artifacts/visual-ralph/today"), session = "session-1";
+  const run = (cmd, ...args) => spawnSync(process.execPath, [SCRIPT, cmd, dir, ...args], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: session } });
+  assert.equal(run("approve", "--reference", join(home, "목표.png"), "--said", "160x120 으로 해 줘").status, 0);
+  writeFileSync(join(dir, "shot-1.png"), picture(80));
+  writeFileSync(join(dir, "verdict-1.json"), JSON.stringify({ score: 96, differences: [] }));
+  return { home, dir, run, put, state: (s) => put(`.omc/state/sessions/${session}/ralph-state.json`, JSON.stringify(s)) };
+}
+const BARE = `<style>
+body { margin: 0; padding-top: 48px; background: #f3ebd9; color: #3a2c1e; }
+.card { padding: 32px; background: #fffaf0; border: 2px solid #e2d3b8; }
+.row { gap: 16px; margin-bottom: 10px; }
+</style>
+`;
+const NAMED = `<style>
+:root { --page: #f3ebd9; --ink: #3a2c1e; --card: #fffaf0; --line: #e2d3b8; --space-l: 32px; }
+body { margin: 0; padding-top: 48px; background: var(--page); color: var(--ink); }
+.card { padding: var(--space-l); background: var(--card); border: 2px solid var(--line); }
+.row { gap: 16px; margin-bottom: 10px; }
+</style>
+`;
+const DONE = ["--ralph", "승인", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0"];
+
+test("colors and spacing left as bare values are the next thing to do after the 90, until they have names or a reason is written", (t) => {
+  const { home, dir, run, put } = repoRun(t);
+  put("index.html", BARE);
+  const r = run("next");
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /다음 할 일: 이름 붙이기\. shot-1\.png 는 96점이지만 이 작업이 더한 색 4가지\(#f3ebd9[^\n]*와 간격 4가지\(48px[^\n]*\n멈춤 조건에[^\n]*\n[^\n]*:root[^\n]*\n[^\n]*shot-2\.png[^\n]*이어 적힘\n/);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 미완료\n미완료 까닭: 색 4가지[^\n]*이름 없이 값 그대로임\n/);
+  assert.equal(run("next", "--tokens", "메일 서식이라 변수를 못 씀(README.md)").status, 0);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*색과 간격의 이름: 색 4가지[^\n]*값 그대로임\. 까닭: 메일 서식이라 변수를 못 씀\(README\.md\)\n/);
+  rmSync(join(dir, "tokens.md"));
+  put("index.html", NAMED);
+  assert.equal(run("next").status, 0);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n[^]*이름 없이 값만 남은 것 없음\n/);
+  assert.ok(home);
+});
+
+test("a repo that names its values another way, or a run that added few, is not sent back", (t) => {
+  const tsx = (cls) => `export const Card = () => <div className="${cls}" />;\n`;
+  const cases = {
+    "Sass 변수": { "src/card.scss": "$page: #f3ebd9;\n$space-m: 16px;\n.a { background: $page; padding: $space-m; margin: 1px 2px 3px; color: #111; border-color: #222; }\n" },
+    "Tailwind 눈금": { "src/Card.tsx": tsx("bg-amber-50 text-stone-800 p-8 gap-4 bg-[#111111] text-[#222222] border-[#333333] p-[1px] m-[2px] gap-[3px]") },
+    "테마 파일": { "src/theme.ts": "export const theme = { color: { page: '#f3ebd9', ink: '#3a2c1e', card: '#fffaf0' }, space: ['8px', '16px', '32px'] };\n", "src/Card.tsx": "const s = { color: theme.color.ink, padding: theme.space[1] };\n" },
+    "값 몇 개": { "src/a.css": ".a { color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.1); width: 560px; height: 40px; padding: 8px 12px; margin: 0; }\n" },
+    "화면이 아닌 파일": { "test/page.test.mjs": "const a = { color: '#111111', background: '#222222', borderColor: '#333333' };\n", "docs/a.md": BARE },
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    const { run, put } = repoRun(t);
+    for (const [file, text] of Object.entries(files)) put(file, text);
+    const r = run("next");
+    assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`);
+  }
+  const { run, put } = repoRun(t, { files: { "src/theme.css": ":root { --page: #ffffff; }\n" } });
+  put("src/Card.tsx", tsx("bg-[#111111] text-[#222222] border-[#333333]"));
+  assert.match(run("next").stdout, /색 3가지\(#111111, #222222, #333333\)가 값 그대로[^]*이름을 두는 파일\(src\/theme\.css\)에 맞춰 더하고/);
+});
+
+test("after the 90 the steps end with cancel and then the report, and the report gives no text while ralph is on", (t) => {
+  const { dir, run, state } = repoRun(t);
+  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify, cancel[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*visual-loop\.mjs' report /);
+  state({ active: true, started_at: new Date().toISOString() });
+  const held = run("report", ...DONE, "--out", join(dir, "out.md"));
+  assert.equal(held.status, 1);
+  assert.match(held.stdout, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`/);
+  assert.ok(!held.stdout.includes("[보낼 글]") && !existsSync(join(dir, "report.md")) && !existsSync(join(dir, "out.md")));
+  rmSync(join(dir, "../../../state"), { recursive: true });
+  const r = run("report", ...DONE, "--closeout", "the PRD still has incomplete stories");
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(sent(r.stdout), /\nralph closeout: 거부됨\. the PRD still has incomplete stories\n/);
+  assert.match(r.stdout, /Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄\n$/);
+  assert.match(repoRun(t, { folder: ".omx" }).run("next").stdout, /\n2\. ralph 를 그 절차대로 끝맺음\n/);
 });

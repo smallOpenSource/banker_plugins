@@ -1,0 +1,161 @@
+/**
+ * review-records: the verdict lines of the reviewers a front-qa session started, read from the record the runtime keeps
+ * of each sub-agent, so the report quotes them instead of the model's memory of them.
+ *
+ *   Claude Code  <config>/projects/<project>/<session>/subagents/agent-<id>.jsonl and its .meta.json (CLAUDE_CODE_SESSION_ID)
+ *   Codex        $CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*.jsonl whose parent thread is CODEX_THREAD_ID
+ *
+ *   readReviews({ codex, since, env, planned })  { rounds, architect, critic, after, lines, stories }, or null when nothing can be read:
+ *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
+ *     after the plan as { label, line, silent, at }. A reviewer of the code that never gave a verdict line is there too, with
+ *     line null, and silent when it left no answer at all. `since` (ms) leaves out an earlier run of the same session.
+ *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
+ *     `stories`: the stories an Architect approved one by one for OMC's Stop hook; that is no verdict on the whole code.
+ */
+import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const VERDICT = /^[\s>*_#`[-]*(?:[A-Z]+\s+)?VERDICT\b[\s*_`]*:/;
+const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
+// What a seat that reviews is called. A role that says nothing about the work leaves it to the seat's name.
+const REVIEWER = /review|critic|architect|verif|검토|검증/i, ANY_ROLE = /^(?:general-purpose|claude|default)?$/;
+// What OMC's Stop hook has an Architect say of one story. OMC reads it and marks that story itself.
+const STORY_TAG = /<ralph-approved\b[^>]*\bstory-id="([^"]+)"[^>]*>\s*VERIFIED_COMPLETE/g;
+const DAYS = 3;
+const HEAD_BYTES = 1024 * 1024;
+
+export const approved = (line) => /^[\s*_`[]*(?:APPROVED?|OKAY)\b/.test(String(line ?? "").replace(/^.*?VERDICT[\s*_`]*:/, ""));
+
+// The last verdict line of an answer, word for word. A line inside a code fence is quoted text.
+export function verdictOf(text) {
+  const lines = String(text).replace(/^ {0,3}(`{3,}|~{3,})[^]*?^ {0,3}\1[^\n]*$/gm, "").split(/\r?\n/);
+  const last = (re) => lines.filter((l) => re.test(l)).pop();
+  return (last(VERDICT) ?? last(BARE))?.trim() ?? null;
+}
+
+const listDir = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+const parsed = (line) => { try { return JSON.parse(line) || {}; } catch { return {}; } };
+const rows = (file) => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map(parsed); } catch { return []; } };
+const time = (row) => Date.parse(row?.timestamp) || 0;
+
+// A reviewer that was asked again has several answers: each with a verdict line is one entry.
+function answersOf(seat, start, finals) {
+  let from = start;
+  return finals.map(({ at, text }) => {
+    const one = { ...seat, start: from, at, line: verdictOf(text) };
+    from = at;
+    return one;
+  }).filter((x) => x.line);
+}
+
+// A seat, its answers with a verdict line, and `held`: how it ended when it gave none (held back, cut off or still at work).
+function seatOf(seat, all, finals) {
+  const start = time(all[0]), answers = answersOf(seat, start, finals), last = finals[finals.length - 1];
+  const at = last ? last.at : all.reduce((max, r) => Math.max(max, time(r)), start);
+  const stories = finals.flatMap(({ text }) => [...text.matchAll(STORY_TAG)].map((m) => m[1]));
+  return { ...seat, start, answers, stories, held: answers.length || stories.length ? null : { ...seat, start, at, line: null, silent: !last } };
+}
+
+const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+
+// Each block of a message is a row of its own with the message's id. A message without a tool call ends a turn.
+function claudeSeat(file) {
+  const all = rows(file), meta = rows(file.replace(/\.jsonl$/, ".meta.json"))[0] || {}, turns = new Map();
+  for (const r of all.filter((x) => x.type === "assistant" && x.message)) {
+    const t = turns.get(r.message.id) || { text: "", tool: false };
+    t.text += textOf(r.message.content);
+    t.tool = t.tool || (Array.isArray(r.message.content) && r.message.content.some((c) => c.type === "tool_use"));
+    turns.set(r.message.id, Object.assign(t, { at: time(r) }));
+  }
+  const role = String(meta.agentType || "").split(":").pop();
+  const seat = { role, label: `${meta.description || "이름 없음"}(${role || "종류 모름"})`, round: null };
+  return seatOf(seat, all, [...turns.values()].filter((t) => !t.tool && t.text.trim()));
+}
+
+function claudeSeats(env) {
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  if (!/^[\w-]{4,100}$/.test(id || "")) return [];
+  const root = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  const dirs = listDir(root).map((p) => join(root, p, id, "subagents"));
+  return dirs.flatMap((d) => listDir(d).filter((n) => /^agent-.*\.jsonl$/.test(n)).map((n) => claudeSeat(join(d, n))));
+}
+
+function firstRow(file) {
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const buf = Buffer.alloc(HEAD_BYTES);
+    return parsed(buf.slice(0, readSync(fd, buf, 0, HEAD_BYTES, 0)).toString("utf8").split("\n")[0]).payload || {};
+  } catch {
+    return {};
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function codexSeat(file, head) {
+  const all = rows(file), spawned = head.source?.subagent?.thread_spawn || {};
+  const label = String(head.agent_path || spawned.agent_path || "검토").replace(/^\/root\//, "");
+  const plan = /^plan_(architect|critic)_r(\d+)/.exec(label);
+  const seat = { role: plan?.[1] || head.agent_role || spawned.agent_role || "", label, round: plan ? Number(plan[2]) : null };
+  const finals = all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message).map((r) => ({ at: time(r), text: r.payload.last_agent_message }));
+  return seatOf(seat, all, finals);
+}
+
+function codexSeats(env) {
+  const id = env.CODEX_THREAD_ID;
+  if (!id) return [];
+  const root = join(env.CODEX_HOME || join(homedir(), ".codex"), "sessions");
+  const dated = (dir) => listDir(dir).filter((n) => /^\d+$/.test(n)).sort().reverse();
+  const days = dated(root).flatMap((y) => dated(join(root, y)).flatMap((m) => dated(join(root, y, m)).map((d) => join(root, y, m, d)))).slice(0, DAYS);
+  return days.flatMap((d) => listDir(d).filter((n) => /^rollout-.*\.jsonl$/.test(n)).map((n) => join(d, n))).flatMap((file) => {
+    const head = firstRow(file);
+    return (head.parent_thread_id || head.source?.subagent?.thread_spawn?.parent_thread_id) === id ? [codexSeat(file, head)] : [];
+  });
+}
+
+const workStart = (seats) => Math.min(...seats.filter((s) => s.role === "executor").map((s) => s.start));
+
+// When the plan's last Critic answered. Codex's own plan procedure names its reviewers. Else the work starts with the first
+// executor; without one, the Critic of the last Architect's round is the first to answer after that Architect was asked.
+function planEnd(seats, answers) {
+  const of = (role, until = Infinity) => answers.filter((a) => a.role === role && a.at < until);
+  const named = answers.filter((a) => a.round && a.role === "critic").pop();
+  if (named) return named.at;
+  const work = workStart(seats);
+  const before = of("critic", work).pop();
+  if (Number.isFinite(work) && before) return before.at;
+  const architect = of("architect").pop();
+  return architect ? of("critic").find((a) => a.at >= architect.start)?.at ?? null : null;
+}
+
+function roundsOf(plan) {
+  const critics = plan.filter((a) => a.role === "critic");
+  if (!critics.every((a) => a.round)) return critics.length;
+  return new Set(critics.map((a) => a.round).filter((n) => plan.some((a) => a.role === "architect" && a.round === n))).size;
+}
+
+// The reviewers of the code that gave no verdict line. They were started after the plan's review: after the first Critic
+// Codex's plan procedure names (a later one may come after the work), else after the plan's end and the first executor.
+function heldOf(seats, answers, end) {
+  const named = answers.find((a) => a.round && a.role === "critic"), work = workStart(seats);
+  const from = end === null ? 0 : named ? named.at : Math.max(end, Number.isFinite(work) ? work : end);
+  const reviews = ({ role, label }) => REVIEWER.test(ANY_ROLE.test(role) ? label : role);
+  return seats.filter((s) => s.held && s.round === null && s.start >= from && reviews(s)).map((s) => s.held);
+}
+
+export function readReviews({ codex, since = 0, env, planned = true }) {
+  const seats = (codex ? codexSeats(env) : claudeSeats(env)).filter((s) => s.start >= since);
+  const answers = seats.flatMap((s) => s.answers).sort((a, b) => a.at - b.at);
+  const end = planned ? planEnd(seats, answers) : since - 1;
+  if (end === null) return null;
+  // Architect and Critic may be asked at once, so the Architect of the last round can answer after the Critic.
+  const inPlan = (a) => planned && (a.round !== null || (a.role === "architect" && a.start <= end) || (a.role === "critic" && a.at <= end));
+  const plan = answers.filter(inPlan);
+  const last = (role) => plan.filter((a) => a.role === role).pop()?.line ?? null;
+  return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"),
+    after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at)
+      .map(({ label, line, at, silent = false }) => ({ label, line, at, silent })),
+    lines: answers.map(({ role, line }) => ({ role, line })), stories: seats.flatMap((s) => s.stories) };
+}
