@@ -144,6 +144,7 @@ const CASES = {
   "skills/ultra-chain/references/capture.mjs": {},
   "skills/ultra-chain/references/chain-final.mjs": {},
   "skills/ultra-chain/references/chain-ledger.mjs": {},
+  "skills/ultra-chain/references/chain-plan.mjs": {},
   "skills/ultra-chain/references/chain-report.mjs": {},
   "skills/ultra-chain/references/ralph-signoff.mjs": {},
   "skills/ultra-chain/references/run-cost.mjs": {},
