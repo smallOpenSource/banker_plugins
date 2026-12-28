@@ -26,6 +26,9 @@
  *   있었다. 시작했거나(new) 돌려보낸 뒤 글이 나오지 않았으면 할 일과 명령을 이유에 넣어 한 턴에 세 번까지, 스크립트를 부르지 않은
  *   뒤 턴에서는 모두 합쳐 한 번만 막는다. 여러 번 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다. 뒤에서 도는
  *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
+ * - lfm-report.mjs(lfm)도 같은 횟수로 막는다. 검사가 두 번 돌려보내자 "통과하지 못했다" 는 답으로 끝낸 세션이 있었다. 마지막 검사가
+ *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 폴더가 없거나(clean 이 지움), 다른 스킬이 불렀거나(--next),
+ *   이번 턴에 다른 스킬도 불렀거나, 글이 이미 나왔으면 막지 않는다. 검사를 한 번도 받지 않은 때는 "웹 조사 불가" 와 물음으로 끝낸 답, 스크립트를 부르지 않은 뒤 턴도 둔다.
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
@@ -36,7 +39,7 @@
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
  */
 import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownsAnswer } from '../skills/ultra-chain/references/chain-stop.mjs';
 
@@ -51,6 +54,7 @@ const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
 const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
+const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
 
 function readTail(file) {
   const size = statSync(file).size;
@@ -249,8 +253,8 @@ export function repliesOf(jsonl, script) {
 }
 export const replyOf = (jsonl, script) => repliesOf(jsonl, script).replies.pop() ?? '';
 
-// ---------- 글을 내지 않고 끝낸 인터뷰 ----------
-const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.';
+// ---------- 글을 내지 않고 끝낸 인터뷰와 lfm ----------
+const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.';
 const BLOCKS = 3;
 const EMITTED = /^\s*(?:\d+[\t→])?\[(?:보낼 글|넘길 글|보낼 글 없음)\]\s*$/m;
 const STARTED = /^\s*(\S.*banker-interview-[^\\/\n]+[\\/]items\.json)\s*$/m; // new 의 첫 줄
@@ -259,27 +263,50 @@ const GO_ON = /^\[다음 할 일\] /m; // 끝만 잘라 본 출력(tail)
 const COMMAND = /node "[^"\n]*interview\.mjs" (?:ask|final)(?: (?:"[^"\n]*"|--[\w-]+|[\d.]+%?))+/g;
 const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request interrupted)|(?:그만(?:\s*(?:해|하자|할래|두자|둘래|둬))?|멈춰|(?:중단|취소)(?:해|하자)?)\s*(?:줘|주세요|요)?\s*[.!]*\s*$/im;
 
+/**
+ * 스크립트마다 다른 것. mark 는 이 훅이 막은 말의 첫 문장, started 는 new 가 낸 자리(1번 묶음), refused 와 command 는 돌려보낸 출력의 첫머리와
+ * 거기 든 명령, ended 는 글 없이 끝냈다는 출력, first 는 출력에 명령이 없을 때의 명령, reason 은 막을 이유.
+ */
+const KINDS = {
+  [INTERVIEW]: { mark: UNFINISHED, started: STARTED, refused: REFUSED, command: COMMAND, first: (asked, file) => commandFor(/\bfinal\b/.test(asked) ? 'final' : 'ask', file), reason: unfinishedInterview },
+  [LFM]: {
+    mark: LFM_UNFINISHED,
+    started: /^\s*((?:[A-Za-z]:|[\\/])[^\n]*banker-lfm-\w+)\s*$/m,
+    refused: /^(?:고칠 것 \d+개\. 고친 뒤|폴더를 아직 지우지 않음\.)/m,
+    command: /node "[^"\n]*lfm-report\.mjs" check(?: (?:"[^"\n]*"|--full))+/g,
+    ended: /^(?:임시 폴더를 지움|이미 없음): /m,
+    first: (asked, dir) => lfmCommand('check', join(dir, 'lfm.md'), dir),
+    reason: unfinishedLfm,
+  },
+};
+
 const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
 
-/** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. */
-function afterRun(state, { asked, text }) {
-  if (EMITTED.test(text)) return { ...state, open: '', past: 0 };
-  const file = STARTED.exec(text)?.[1] ?? state.file;
-  const command = (text.match(COMMAND) ?? []).pop();
-  if (REFUSED.test(text) || (command && GO_ON.test(text))) return { ...state, file, touched: true, open: command ?? commandFor(/\bfinal\b/.test(asked) ? 'final' : 'ask', file) };
-  if (STARTED.test(text)) return { ...state, file, touched: true, open: commandFor('ask', file) };
-  return { ...state, touched: true };
+/** 돌려보낸 출력이면 거기 든 명령(없으면 ''), 아니면 null. */
+function refusalIn(text, kind) {
+  const command = (text.match(kind.command) ?? []).pop() ?? '';
+  return kind.refused.test(text) || (command && GO_ON.test(text)) ? command : null;
 }
 
-/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
-export function progressOf(jsonl) {
+/** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. refused 는 돌려보낸 채인지, mute 는 묻지 말라고 받았는지. */
+function afterRun(state, { asked, text, emits }, kind) {
+  if (EMITTED.test(text) || kind.ended?.test(text)) return { ...state, open: '', refused: false, past: 0 };
+  const begun = kind.started.exec(text)?.[1], file = begun ?? state.file, command = refusalIn(text, kind);
+  if (command !== null) return { ...state, file, touched: true, refused: true, open: command || kind.first(asked, file) };
+  if (begun) return { ...state, file, touched: true, refused: false, open: kind.first('', file), mute: asked.includes('--no-questions') };
+  return { ...state, touched: true, refused: state.refused && !emits }; // 글을 내는 명령이 돌려보낸 표시를 남기지 않음
+}
+
+/** 인터뷰나 lfm 이 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
+export function progressOf(jsonl, script = INTERVIEW) {
   const turn = { touched: false, blocks: 0, resent: 0, fed: false };
-  let state = { file: '', open: '', past: 0, ...turn };
-  for (const e of eventsOf(jsonl, INTERVIEW)) {
-    if (e.text !== undefined) state = afterRun(state, e);
+  const kind = KINDS[script];
+  let state = { file: '', open: '', refused: false, mute: false, past: 0, ...turn };
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.text !== undefined) state = afterRun(state, e, kind);
     else if (e.fed !== undefined) {
-      const mine = Number(e.fed.includes(UNFINISHED));
-      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + Number(e.fed.includes(UNSENT_REPLY)) };
+      const mine = Number(e.fed.includes(kind.mark)), resent = Number([UNSENT_REPLY, EXTRA_REPLY].some((x) => e.fed.includes(x)));
+      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + resent };
     } else if (!e.word.startsWith('<task-notification>')) state = { ...state, ...turn, open: QUIT.test(e.word) ? '' : state.open };
   }
   return state;
@@ -305,11 +332,44 @@ function sentFromFile(command, answer) {
 
 const running = (input) => (Array.isArray(input.background_tasks) ? input.background_tasks : []).some((t) => t?.status === 'running');
 
-/** 글 없이 끝내려는 인터뷰면 막을 이유, 아니면 ''. */
-function unfinishedIn(input, state) {
+function unfinishedInterview(answer, state) {
+  return sentFromFile(state.open, answer) ? '' : unfinished(state.open);
+}
+
+const lfmCommand = (name, ...paths) => `node "${fileURLToPath(new URL(`../skills/lfm/scripts/${LFM}`, import.meta.url))}" ${name} ${paths.map((p) => `"${p}"`).join(' ')}`;
+
+const NO_WEB = /^[\s#*]*웹 조사 불가/;
+/** 검사를 한 번도 받지 않은 lfm 이 글 없이 끝나도 되는 때: 웹이 막힘, 분야를 좁히는 물음, 스크립트를 부르지 않은 뒤 턴. */
+const mayStop = (answer, state) => !state.touched || NO_WEB.test(answer) || (!state.mute && /\?\s*$/.test(answer));
+
+function unfinishedLfm(answer, state, jsonl) {
+  const [, file, dir = dirname(file)] = [...state.open.matchAll(/ "([^"]*)"/g)].map((m) => m[1]);
+  let start;
+  try { start = JSON.parse(readFileSync(join(dir, '.start.json'), 'utf8')); } catch { return ''; } // 폴더를 지웠으면 이어 갈 수 없음
+  if (start.next || (start.sent && !state.refused) || !lfmCalls(jsonl).alone) return '';
+  if (!start.again && mayStop(answer, state)) return '';
+  return unfinishedReport(start, file, dir);
+}
+
+/** start 는 new 가 만든 폴더의 기록. again 과 brief 는 마지막 check 가 청한 명령과 글이고, 검사를 받은 적이 없으면 없음. */
+function unfinishedReport(start, given, dir) {
+  const file = start.file ?? start.out ?? given;
+  return [
+    `${LFM_UNFINISHED} 검사가 돌려보낸 것은 실패가 아니라 남은 차례이고, 몇 번 안에 못 고친 줄만 빼고 한계에 적은 글이 나옵니다. 그만두거나, 어느 쪽으로 할지 사용자에게 묻지 않고, 같은 턴에서 아래를 차례로 합니다.`,
+    start.again ? '1. 맨 아래의 "마지막 check 가 청한 것" 을 합니다(이미 했으면 둡니다).' : `1. 못 한 조사를 마저 하고 결과를 ${file} 에 씁니다(이미 썼으면 둡니다).`,
+    `2. 실행합니다: ${start.again ?? lfmCommand('check', file, dir)}`,
+    `3. 또 돌려보내면 그대로 하고 다시 실행합니다. ${OPEN} 이 나오면 그 출력의 [지금 할 일] 을 하고, 그 글을 글자 그대로 마지막 답으로 보냅니다.`,
+    `도구가 막혀 더 할 수 없을 때만 2번 대신 실행합니다: ${lfmCommand('clean', dir, file)}`,
+    `폴더를 아직 지우지 않았다고 나오면 지울 때까지 다시 실행하고, 그때 나온 ${OPEN} 의 글을 보냅니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+    ...(start.brief ? [`\n마지막 check 가 청한 것:\n${start.brief}`] : []),
+  ].join('\n');
+}
+
+/** 글 없이 끝내려는 인터뷰나 lfm 이면 막을 이유, 아니면 ''. */
+function unfinishedIn(input, script, state, jsonl) {
   const allowed = state.touched ? state.blocks < BLOCKS : state.past === 0;
-  if (!state.open || !allowed || running(input) || sentFromFile(state.open, input.last_assistant_message)) return '';
-  return unfinished(state.open);
+  if (!state.open || !allowed || running(input)) return '';
+  return KINDS[script].reason(input.last_assistant_message, state, jsonl);
 }
 
 // ---------- 설치 확인을 돌리지 않고 끝냄 ----------
@@ -393,15 +453,30 @@ const resend = (missing, some, script) => [
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
 
-/** 이번 턴에 부른 스킬이 lfm 뿐인지. 사용자의 명령과 Skill 도구로 부른 것을 봄. */
-function onlyLfm(jsonl) {
-  let called = [];
+const isLfm = (called) => /(?:^|:)lfm$/.test(called.name);
+
+/** 기록 한 줄에서 부른 스킬들 {name, args}. */
+function skillsIn(e) {
+  const text = isNewWord(e) ? textOf(e.attachment ? e.attachment.prompt : e.message?.content) : '';
+  const typed = [...text.matchAll(/<command-name>\/?([^<]+)</g)].map((m) => ({ name: m[1].trim(), args: text }));
+  return [...typed, ...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => ({ name: String(c.input?.skill), args: String(c.input?.args) }))];
+}
+
+/**
+ * 사용자의 명령과 Skill 도구로 부른 스킬. only 는 이번 턴에 부른 것이 lfm 뿐인지. alone 은 다른 스킬이 부르지 않은 lfm 이 아직 이 대화의 일인지:
+ * 마지막 lfm 앞에 그 턴에서 부른 스킬이 없고, 할 일(--next)을 넘기지 않았고, 이번 턴에도 다른 스킬을 부르지 않음.
+ */
+function lfmCalls(jsonl) {
+  let called = [], direct = false;
   for (const e of jsonl.split('\n').filter((l) => /"user"|"Skill"|queued_command/.test(l)).map(parsed)) {
     if (!e || e.isSidechain) continue;
-    if (isNewWord(e)) called = [...textOf(e.attachment ? e.attachment.prompt : e.message?.content).matchAll(/<command-name>\/?([^<]+)</g)].map((m) => m[1].trim());
-    called.push(...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => String(c.input?.skill)));
+    if (isNewWord(e)) called = [];
+    for (const c of skillsIn(e)) {
+      called.push(c);
+      if (isLfm(c)) direct = called.every(isLfm) && !/--next\b/.test(c.args);
+    }
   }
-  return called.length > 0 && called.every((name) => /(?:^|:)lfm$/.test(name));
+  return { only: called.length > 0 && called.every(isLfm), alone: direct && called.every(isLfm) };
 }
 
 /** 답에서 낸 글과 지우지 못한 파일의 줄을 뺀 나머지에 글자가 있는지. */
@@ -423,12 +498,14 @@ function otherTopics(answer, jsonl, replies) {
   return [...new Set(given)].filter((x) => plain(x) && plain(answer).includes(plain(x)) && !replies.some((r) => topic(r) === topic(x)));
 }
 
-/** 인터뷰가 아닌 스크립트의 답을 막을 이유, 아니면 ''. missing 은 빠진 글을 보내라는 이유. */
+/** 나온 글을 그대로 보내지 않은 답을 막을 이유, 아니면 ''. missing 은 빠진 글을 보내라는 이유. */
 function unsentIn(answer, script, jsonl, replies, missing) {
-  if (script !== LFM || !replies.length || !onlyLfm(jsonl)) return missing;
+  // 웹이 막혀 끝냈으면 clean 이 낸 글의 첫 줄을 오류로 바꾸게 하므로 글자가 다름
+  if (script === LFM && NO_WEB.test(answer) && replies.every((x) => /^\s*전문가 작업 방식 조사 못 함: (?!검사를 마치지 못함)/.test(x))) return '';
+  if (script !== LFM || !lfmCalls(jsonl).only) return missing;
   const all = [...otherTopics(answer, jsonl, replies), ...replies];
   if (missing) return onlyThis(UNSENT_REPLY, all);
-  return hasMore(answer, all) ? onlyThis('마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.', all) : '';
+  return hasMore(answer, all) ? onlyThis(EXTRA_REPLY, all) : '';
 }
 
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
@@ -444,18 +521,18 @@ function chainAnswers(input, script, jsonl) {
 
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
-  if ((script === INTERVIEW || script === LFM) && chainAnswers(input, script, jsonl)) return '';
+  if (KINDS[script] && chainAnswers(input, script, jsonl)) return '';
   const { replies, shown } = repliesOf(jsonl, script);
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
   if (script === SETUP) return input.stop_hook_active ? '' : [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
-  if (script !== INTERVIEW) return input.stop_hook_active ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing);
-  const state = progressOf(jsonl);
+  if (!KINDS[script]) return input.stop_hook_active ? '' : missing;
+  const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
-  if (replies.length) return state.resent ? '' : missing;
-  return answered(shown) ? '' : unfinishedIn(input, state);
+  if (replies.length) return state.resent ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing);
+  return answered(shown) ? '' : unfinishedIn(input, script, state, jsonl);
 }
 
 /** 막을 출력, 아니면 null. */

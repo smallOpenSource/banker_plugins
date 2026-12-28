@@ -1,7 +1,7 @@
 // reply-check.mjs: 스크립트가 낸 "보낼 글" 이 마지막 답에 없으면 한 번 막는 Stop 훅
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -374,6 +374,96 @@ test("lfm: lfm 만 부른 턴에는 낸 글 앞뒤에 더한 글도 한 번 막�
   assert.match(stop(OTHER, two), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*게임 QA[^]*DB 이관/);
   const chat = `${REPLY}\n\n이 결과로 계획을 이어 갑니다.`;
   for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+});
+
+// ---------- 글을 내지 않고 끝낸 lfm ----------
+// 2026-12-28 Windows 의 세션(220w): check 가 두 번, clean 이 한 번 돌려보내자 "검사를 통과하지 못했다" 는 답으로 끝냄
+const LFM = join(here, "..", "skills", "lfm", "scripts", "lfm-report.mjs"), STOPPED = "**막힌 곳:** `lfm` 검사를 통과하지 못했습니다. 원하시면 이어서 하겠습니다.";
+const CALLED = word("<command-message>banker:lfm</command-message>\n<command-name>/banker:lfm</command-name>\n<command-args>DB 이관 --out lfm.md</command-args>");
+const lfmStop = (items, more = {}, answer = STOPPED) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "lfm-report.mjs", () => lines(CALLED, ...items))?.reason ?? "";
+/** 진짜 스크립트로 조사 하나를 엶. 돌린 것은 기록의 꼴로 받음 */
+function study(args = "", env = {}) {
+  const home = mkdtempSync(join(tmp, "조사 ")), clear = Object.fromEntries(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"].map((k) => [k, undefined]));
+  const call = (...words) => { const r = spawnSync(process.execPath, [LFM, ...words], { cwd: home, encoding: "utf8", env: { ...process.env, ...clear, TMPDIR: home, TMP: home, TEMP: home, ...env } }); return tool({ command: `node "${LFM}" ${words.map((w) => (w.startsWith("--") ? w : `"${w}"`)).join(" ")}; echo "exit=$?"` }, `${r.stdout}${r.stderr}exit=${r.status}`); };
+  const begun = call("new", "이중 쓰기", ...(args ? args.split(" ") : [])), dir = begun[1].message.content[0].content.split("\n")[0].trim(), file = join(home, "lfm.md");
+  const start = (more) => writeFileSync(join(dir, ".start.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, ".start.json"), "utf8")), ...more }));
+  return { dir, file, begun, start, check: () => { writeFileSync(file, "# 전문가 작업 방식: DB 이관\n"); return call("check", file, dir); }, clean: () => call("clean", dir, file) };
+}
+
+test("lfm: 검사가 돌려보낸 채 끝내면 막고, 마지막 check 가 청한 것과 칠 명령을 냄. clean 이 돌려보낸 뒤도 같음", () => {
+  const { dir, file, begun, check, clean, start } = study("--out lfm.md --no-questions"), first = check(), out = first[1].message.content[0].content;
+  assert.match(out, /^고칠 것 \d+개\. 고친 뒤/);
+  const again = `node "${LFM}" check "${file}" "${dir}"`;
+  for (const items of [[begun, first], [begun, first, check()], [first]]) {
+    const reason = lfmStop(items);
+    assert.match(reason, /^lfm 의 글이 아직 나오지 않았습니다\. [^\n]*실패가 아니라 남은 차례/);
+    assert.ok(reason.includes(`\n2. 실행합니다: ${again}\n`), reason);
+    assert.ok(reason.includes(`: node "${LFM}" clean "${dir}" "${file}"\n`), reason);
+    assert.ok(reason.endsWith(`\n\n마지막 check 가 청한 것:\n${out.slice(0, out.lastIndexOf("\nexit="))}`), reason);
+  }
+  writeFileSync(join(dir, "raw-opened.tsv"), "https://a.example/x\t본문을 받음\n"); // 본문을 읽은 쪽이 있어 clean 이 돌려보냄
+  const kept = clean();
+  assert.match(kept[1].message.content[0].content, /^폴더를 아직 지우지 않음\./);
+  assert.ok(lfmStop([begun, first, kept]).includes(`실행합니다: ${again}\n`), "clean 이 돌려보냄");
+  assert.ok(lfmStop([begun, first, tool({ command: `node "${LFM}" check "${file}" "${dir}" | head -1` }, "고칠 것 6개. 고친 뒤 다시 돌림")]), "앞만 잘라 봄");
+  start({ sent: true });
+  assert.ok(lfmStop([begun, tool({ command: `node "${LFM}" check "${file}" "${dir}"` }, printed("앞의 글")), first]), "글을 낸 뒤에 고쳐 다시 걸림");
+  assert.equal(lfmStop([begun, first, tool({ command: `node "${LFM}" check "${file}" "${dir}" | tail -1` }, "[지금 할 일] clean 을 실행한 뒤 보냄")]), "", "지난 글을 잘라 봄");
+});
+
+test("lfm: 시작하고 검사를 받지 않은 채 끝내면 막음. 웹이 막혔다는 답과 분야를 좁히는 물음은 둠", () => {
+  const { dir, file, begun } = study("--out lfm.md"), plain = study();
+  const reason = lfmStop([begun]);
+  assert.ok(reason.includes(`결과를 ${file} 에 씁니다`) && reason.includes(`2. 실행합니다: node "${LFM}" check "${file}" "${dir}"\n`), reason);
+  assert.doesNotMatch(reason, /마지막 check 가 청한 것/);
+  assert.ok(lfmStop([plain.begun]).includes(` check "${join(plain.dir, "lfm.md")}" "${plain.dir}"\n`), "--out 이 없음");
+  for (const answer of ["웹 조사 불가: getaddrinfo ENOTFOUND a.example\n- https://a.example: 연결되지 않음", "**웹 조사 불가: 승인이 거절됨**", "어느 쪽을 볼까요?"]) assert.equal(lfmStop([begun], {}, answer), "", answer);
+  assert.ok(lfmStop([study("--no-questions").begun], {}, "어느 쪽을 볼까요?"), "묻지 말라고 받음");
+  assert.equal(lfmStop([begun, word("고마워. 이제 README 를 고쳐 줘")]), "", "검사를 받지 않은 채 넘어간 뒤 턴");
+});
+
+test("lfm: 한 턴에 세 번까지, 스크립트를 부르지 않은 뒤 턴에서는 한 번만 막음. 글이 나온 뒤에는 그 글을 한 번 요구함", () => {
+  const { begun, check } = study(), items = [begun, check()], told = blockedBy(lfmStop(items)), active = { stop_hook_active: true };
+  assert.ok(lfmStop([...items, told], active));
+  assert.ok(lfmStop([...items, told, check(), told], active));
+  assert.equal(lfmStop([...items, told, told, told], active), "");
+  assert.equal(lfmStop(items, active), "", "훅이 막은 기록이 없음");
+  assert.ok(lfmStop([...items, blockedBy("인터뷰의 글이 아직 나오지 않았습니다.")], active), "다른 훅이 막은 것은 세지 않음");
+  assert.ok(lfmStop([...items, word("계속해 줘")]));
+  assert.equal(lfmStop([...items, told, word("다른 것부터 하자")]), "");
+  const passed = [...items, told, tool({ command: `node "${LFM}" check lfm.md` }, printed("전문가 작업 방식: DB 이관"))], unsent = lfmStop(passed, active);
+  assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\./);
+  assert.match(lfmStop(passed, active, "전문가 작업 방식: DB 이관\n\n보고: 끝"), /^마지막 답에 스크립트가 낸 보낼 글 말고/);
+  for (const said of [unsent, lfmStop(passed, active, "전문가 작업 방식: DB 이관\n\n보고: 끝")]) assert.equal(lfmStop([...passed, blockedBy(said)], active, "전문가 작업 방식: DB 이관\n\n보고: 끝"), "", "한 번만");
+  assert.equal(lfmStop(passed, active, "전문가 작업 방식: DB 이관"), "");
+});
+
+test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에이전트, 할 일을 넘긴 스킬, 지운 폴더, 나온 글, 시작하지 않음", () => {
+  const { begun, check, clean, start, dir } = study(), items = [begun, check()];
+  assert.ok(lfmStop(items));
+  assert.equal(lfmStop(items, { background_tasks: [{ id: "b1", status: "running" }] }), "");
+  assert.ok(lfmStop(items, { background_tasks: [{ id: "b1", status: "completed" }] }));
+  for (const said of ["그만해", "여기서 중단해 줘.", "stop", "[Request interrupted by user]"]) assert.equal(lfmStop([...items, word(said)]), "", said);
+  assert.equal(lfmStop(items, { agent_id: "a1" }), "");
+  assert.equal(lfmStop([word("조사해 줘")]), "");
+  assert.equal(lfmStop([...items, tool({ command: "node lfm-report.mjs check x" }, "[넘길 글]\n표\n[넘길 글 끝]")]), "", "넘긴 글");
+  start({ next: "ultra-interview 로 돌아감" });
+  assert.equal(lfmStop(items), "", "부른 스킬의 할 일이 있음");
+  start({ next: "" });
+  const skill = (name, args = "DB 이관") => tool({ skill: name, args }, "Launching skill", "Skill"), other = (...before) => decide({ transcript_path: "x", last_assistant_message: STOPPED }, "lfm-report.mjs", () => lines(...before, ...items))?.reason ?? "";
+  assert.ok(other(word("이관을 조사해 줘"), skill("banker:lfm")), "모델이 lfm 만 부름");
+  // 2026-12-28 Windows 의 연쇄(217wc): 받은 --next 를 new 에 넘기지 않음
+  for (const before of [[word("<command-name>/banker:ultra-interview</command-name>"), skill("banker:lfm")], [word("정해 줘"), skill("my:plan"), skill("banker:lfm")], [word("조사"), skill("banker:lfm", '--no-questions --next "돌아감"')]]) assert.equal(other(...before), "", JSON.stringify(before));
+  assert.equal(lfmStop([...items, word("<command-name>/banker:remains</command-name>")]), "", "뒤 턴의 다른 스킬");
+  const gone = clean();
+  assert.match(gone[1].message.content[0].content, /임시 폴더를 지움: /);
+  assert.equal(lfmStop([...items, gone], {}, replyIn(gone[1].message.content[0].content)), "", "clean 이 낸 글을 보냄");
+  assert.match(lfmStop([...items, gone], {}, "웹 조사 불가: 검사를 못 지남"), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/, "검사에 걸린 것은 웹이 막힌 것이 아님");
+  const offline = study(), ended = [offline.begun, offline.clean()], said = replyIn(ended[1][1].message.content[0].content);
+  assert.equal(lfmStop(ended, {}, said.replace(/^[^\n]*/, "웹 조사 불가: getaddrinfo ENOTFOUND a.example")), "", "clean 이 첫 줄을 바꾸게 함");
+  assert.ok(lfmStop(ended));
+  assert.equal(lfmStop([...items, tool({ command: `node "${LFM}" clean "${dir}"` }, `임시 폴더를 지움: ${dir}`)]), "");
+  assert.equal(lfmStop(items), "", "폴더가 없음");
 });
 
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {
