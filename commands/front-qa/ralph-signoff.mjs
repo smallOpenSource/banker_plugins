@@ -15,7 +15,7 @@
  * front-qa's copy is the source; skills/ralph-qa and skills/visual-ralph hold copies (scripts/sync-adapter.js).
  */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,8 +93,9 @@ function sign({ file, prd }) {
     const mark = s.completionCriteriaRevision || criteriaOf(s);
     return { ...s, completionCriteriaRevision: mark, architectVerified: true, architectVerificationCriteriaRevision: mark };
   });
-  writeFileSync(`${file}.signoff`, `${JSON.stringify({ ...prd, userStories }, null, 2)}\n`);
-  renameSync(`${file}.signoff`, file);
+  const fresh = `${file}.${randomBytes(6).toString("hex")}.new`;
+  writeFileSync(fresh, `${JSON.stringify({ ...prd, userStories }, null, 2)}\n`, { flag: "wx" });
+  renameSync(fresh, file);
 }
 
 const NO_HANDS = "`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다.";

@@ -15,6 +15,7 @@
  * front-qa's copy is the source; skills/ralph-qa and skills/visual-ralph hold copies (scripts/sync-adapter.js).
  */
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -32,8 +33,9 @@ const recordFile = (repo) => join(repo, ".omc", "plans", "run-cost.json");
 function save(repo, record) {
   const file = recordFile(repo);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.new`, `${JSON.stringify(record, null, 2)}\n`);
-  renameSync(`${file}.new`, file);
+  const fresh = `${file}.${randomBytes(6).toString("hex")}.new`;
+  writeFileSync(fresh, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" });
+  renameSync(fresh, file);
 }
 
 // omc in the repo, with no stdin. On Windows it is a .cmd, which needs a shell; the words are this file's own and a number.
