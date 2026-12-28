@@ -344,13 +344,15 @@ async function report(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
   const { render, missing, problem, finished } = await reportFor(d, ctx);
   const gaps = missing.length ? `"기록 없음" 으로 남은 칸: ${missing.join(", ")}. 아는 것이 있으면 ${join(d, "notes.md")} 에 아래 꼴로 더하고 report 를 다시 실행함\n${JSON.stringify(Object.fromEntries(missing.map((k) => [k, NOTES[k]])))}` : null;
-  const lines = [problem, finished ? null : "아직 finish 를 거치지 않음. 끝낼 것이면 finish 를 먼저 실행함", gaps,
-    `다음: ${command("cleanup", d)}\ncleanup 이 정리 결과까지 채운 같은 글을 다시 냄. 답은 그 글로 보냄`];
-  return [{ text: `${lines.filter(Boolean).join("\n")}\n\n[보낼 글]\n${render(`아직 있음 \`${d}\``)}\n[보낼 글 끝]\n` }, 0];
+  const lines = [problem, finished ? null : "아직 finish 를 거치지 않음. 끝낼 것이면 finish 를 먼저 실행함", gaps].filter(Boolean);
+  const next = `아직 보내지 않고 ${command("cleanup", d)} 를 실행함. 정리 결과까지 채운 같은 글을 다시 내므로 그 글을 보냄`;
+  return [{ text: `${lines.map((l) => `${l}\n`).join("")}${between(render(`아직 있음 \`${d}\``), next)}` }, 0];
 }
 
-const SEND = "[보낼 글] 이 줄과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. 실행 폴더를 지웠으므로 빠진 것은 사용자가 볼 수 없음";
-const sendText = (made, folder) => (made.render ? { text: `\n${SEND}\n\n${made.render(folder)}\n\n[보낼 글 끝]\n` } : { noReport: made.why });
+// What to do comes after the text, as the output's last line: told before it, a model took the output for the answer.
+const between = (text, next) => `\n[보낼 글]\n${text}\n[보낼 글 끝]\n다음: ${next}\n`;
+const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글만 글자 그대로, 언어도 그대로 지금 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. COMPLETE, STOPPED, BLOCKED, ERROR 모두 같음";
+const sendText = (made, folder) => (made.render ? { text: between(made.render(folder), SEND) } : { noReport: made.why });
 
 // The run folder alone. A path a row's cleanup names outside it is reported, never removed. The report is made before
 // the folder goes; a run it cannot be made for is still removed.
