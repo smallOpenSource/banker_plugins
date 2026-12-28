@@ -132,7 +132,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 아래 틀을 파일에 쓰면 스크립트가 "관점별 자료" 표를 채우고, 검사하고, 답을 낸다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 
 ```
-node "<S>/scripts/lfm-report.mjs" new "<중심 방법>" "<중심 방법>" ...      # 임시 폴더를 만들어 경로를 냄. 받은 --next 가 있으면 끝에 --next "<할 일>"
+node "<S>/scripts/lfm-report.mjs" new "<중심 방법>" "<중심 방법>" ...      # 임시 폴더를 만들어 경로를 냄. 받은 --out, --no-questions, --next 는 끝에 그대로 붙임
 node "<S>/scripts/lfm-report.mjs" fetch "<임시 폴더>" "<주소>" --find "<찾을 말>"      # 원문을 curl 로 받아 찾은 말의 둘레를 보임
 node "<S>/scripts/lfm-report.mjs" check "<결과 파일>" "<임시 폴더>"      # 답을 냄. --out 이 없으면 끝에 --full 을 붙여 전체를 냄
 node "<S>/scripts/lfm-report.mjs" clean "<임시 폴더>" "<결과 파일>"      # 임시 폴더만 지움
