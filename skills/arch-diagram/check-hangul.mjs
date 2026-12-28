@@ -23,15 +23,16 @@ export function fontsOf(puml) {
   return [...new Set(found.some((f) => f.key === "defaultfontname") ? names : [DEFAULT, ...names])];
 }
 
-/** PNG 의 그림 부분(IDAT)만의 해시. PlantUML 이 소스를 적는 글 부분은 뺀다. */
+/** PNG 의 그림 부분(IDAT)만의 해시. PlantUML 이 소스를 적는 글 부분은 뺀다. 그림이 없으면 null. */
 function pictureOf(png) {
   const hash = createHash("sha1");
+  let drawn = 0;
   for (let at = 8; at < png.length;) {
     const size = png.readUInt32BE(at);
-    if (png.toString("latin1", at + 4, at + 8) === "IDAT") hash.update(png.subarray(at + 8, at + 8 + size));
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") { hash.update(png.subarray(at + 8, at + 8 + size)); drawn += size; }
     at += 12 + size;
   }
-  return hash.digest("hex");
+  return drawn ? hash.digest("hex") : null;
 }
 
 const probe = (font, text) => `@startuml\n${font ? `skinparam defaultFontName "${font}"\n` : ""}title ${text}\nA -> A : ${text}\n@enduml\n`;
@@ -44,14 +45,20 @@ export function drawsHangul(jar, fonts, java = ["java"]) {
       writeFileSync(join(dir, `f${i}${k}.puml`), probe(font, text));
       return `f${i}${k}`;
     }));
+    // 임시 폴더를 이 폴더로 준다. 쓸 수 없는 임시 폴더면 PlantUML 은 "Can't create cache file!" 을 내고도 종료 0 에 빈 PNG 를 남긴다
     // stdin 은 비우고 오류 글은 파일로 받는다. Codex 의 Linux 샌드박스에서는 Node 가 만든 파이프가 막혀, 잘 끝난 실행도 EPERM 이 된다
     const log = openSync(errors, "w");
     let r;
     try {
-      r = spawnSync(java[0], [...java.slice(1), "-Djava.awt.headless=true", "-jar", jar, "-charset", "UTF-8", "-tpng", ...names.map((n) => `${n}.puml`)], { cwd: dir, stdio: ["ignore", "ignore", log], windowsHide: true });
+      r = spawnSync(java[0], [...java.slice(1), "-Djava.awt.headless=true", "-Djava.io.tmpdir=.", "-jar", jar, "-charset", "UTF-8", "-tpng", ...names.map((n) => `${n}.puml`)], { cwd: dir, stdio: ["ignore", "ignore", log], windowsHide: true });
     } finally { closeSync(log); }
-    if (r.error || r.status !== 0) throw new Error(r.error?.message ?? `PlantUML 종료 코드 ${r.status}. ${readFileSync(errors, "utf8").trim()}`);
-    const picture = (name) => pictureOf(readFileSync(join(dir, `${name}.png`)));
+    const said = readFileSync(errors, "utf8").trim();
+    if (r.error || r.status !== 0) throw new Error(r.error?.message ?? `PlantUML 종료 코드 ${r.status}. ${said}`);
+    const picture = (name) => {
+      const found = pictureOf(readFileSync(join(dir, `${name}.png`)));
+      if (!found) throw new Error(`PlantUML 이 종료 0 인데 그림이 빈 PNG 를 냄. ${said.split(/\r?\n/).find((l) => /Exception|Error/.test(l)) ?? ""}`.trim());
+      return found;
+    };
     return new Map(fonts.map((font, i) => [font, picture(`f${i}a`) !== picture(`f${i}b`)]));
   } finally {
     for (const name of readdirSync(dir)) unlinkSync(join(dir, name)); // rmSync 는 한글이 든 Windows 경로에서 일부 Node 를 죽인다
