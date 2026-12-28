@@ -26,6 +26,11 @@ const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|WATCH|BLOC
 const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT(?:ED)?|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
 // An approval on a line of its own. As an item of a list it may be of one criterion.
 const GRANT = /^[\s>#]*[*_`[]*APPROVED?\b[\]*_`]*\s*(?:$|[-:.])/;
+// A Korean answer may give the word after "판정:". Such a line also opens a sentence ("판정: `APPROVE` 아님", "판정: **APPROVE** (조건부: ...)"),
+// so it approves only with nothing after the word, and holds back with a word that does not approve.
+const KOREAN = "(?:VERDICT\\s+|최종\\s*)?판정[\\s*_`]*:[\\s*_`]*";
+const KO_GRANT = new RegExp(`^[\\s>#]*[*_\`[]*${KOREAN}APPROVED?[\\s*_\`.\\]]*(?:\\(blocker (?:0건?|없음)\\)[\\s*_\`.]*)?$`);
+const KO_DENY = new RegExp(`^[\\s>*_#\`[-]*${KOREAN}(?:ITERATE|REJECT(?:ED)?|REVISE|BLOCK(?:ED)?|NOT\\s+APPROVED?)\\b(?![\\s*_\`]*(?:[|/\\d]|없|가? ?아[니님]))`);
 const WATCH = /architectStatus[\s*_`]*:[\s*_`]*WATCH\b/, LATER = /^[\s>*_#`\d.)-]*남길 것[\s*_`]*:[\s*_`]*/;
 // What a seat that reviews is called. A role that says nothing about the work leaves it to the seat's name.
 const REVIEWER = /review|critic|architect|verif|검토|검증/i, ANY_ROLE = /^(?:general-purpose|claude|default)?$/;
@@ -37,17 +42,20 @@ const HEAD_BYTES = 1024 * 1024;
 const word = (line) => String(line ?? "").replace(/^.*?(?:VERDICT|architectStatus)[\s*_`]*:/, "");
 // OMC's Architect: WATCH is "proceed, but the listed concerns must be tracked", BLOCK stops. By itself WATCH approves nothing;
 // beside an approval it takes nothing from it, and its concerns go into the report (watchOf).
-export const approved = (line) => /^[\s*_`[]*(?:APPROVED?|OKAY|CLEAR)\b/.test(word(line));
-export const blocked = (line) => /^[\s*_`[]*BLOCK\b/.test(word(line));
+export const approved = (line) => KO_GRANT.test(line ?? "") || /^[\s*_`[]*(?:APPROVED?|OKAY|CLEAR)\b/.test(word(line));
+export const blocked = (line) => /^[\s*_`[]*BLOCK\b/.test(word(line)) || (KO_DENY.test(line ?? "") && /:[\s*_`]*BLOCK/.test(line));
 
 // A line inside a code fence is quoted text.
 const linesOf = (text) => String(text).replace(/^ {0,3}(`{3,}|~{3,})[^]*?^ {0,3}\1[^\n]*$/gm, "").split(/\r?\n/);
 
-// The last verdict line of an answer, word for word.
+// The last verdict line of an answer, word for word. The Korean line counts when there is no VERDICT line: one that holds
+// back goes before an approval in another form, one that approves takes nothing from a bare word that does not.
 export function verdictOf(text) {
-  const lines = linesOf(text), last = (re) => lines.filter((l) => re.test(l)).pop();
-  const status = last(STATUS), bare = last(BARE);
-  return (blocked(status) ? status : last(VERDICT) ?? (GRANT.test(bare ?? "") ? bare : status ?? bare))?.trim() ?? null;
+  const lines = linesOf(text), last = (...res) => lines.filter((l) => res.some((re) => re.test(l))).pop();
+  const status = last(STATUS), bare = last(BARE), korean = last(KO_GRANT, KO_DENY);
+  const other = GRANT.test(bare ?? "") ? bare : status ?? bare;
+  const kept = !korean || (approved(korean) && (approved(other) || (bare && !approved(bare)))) ? other : korean;
+  return (blocked(status) ? status : last(VERDICT) ?? kept)?.trim() ?? null;
 }
 
 // What an answer lets pass but wants looked after: its WATCH line, and the lines it was asked to start with "남길 것:".

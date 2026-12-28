@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { RULES } from "./ralph-signoff.mjs";
 import { branchProblem, sendBack } from "./run-branch.mjs";
 import { countBefore, countNow, ownFolder } from "./test-counts.mjs";
 import { FILES_ONLY, pipesLose } from "./test-summary.mjs";
@@ -80,7 +81,8 @@ const SAID = {
   right: (floor) => `TEST_FLOOR=${floor} 확인함: ${floor + 1} 로 높이면 게이트가 통과하지 않음. 게이트가 지금 값으로 통과하는지는 따로 돌려 봄`,
   unknown: (floor, { why, next = "게이트의 출력에 시험 수가 있으면 그것과 견줌" }) => `TEST_FLOOR=${floor} 이 맞는지 확인하지 못함: ${why}. 막지 않음. ${next}`,
   low: (floor, { tail }, plans) => `TEST_FLOOR=${floor} 이 낮음: ${floor + 1} 로 높여도 게이트가 통과함. 그때 출력의 끝(견준 값은 ${floor + 1} 로 바꿔 돌린 것)\n${tail.map((l) => `| ${l}`).join("\n")}
-다음 할 일: 검토자를 부르기 전에 ${GATE} 의 TEST_FLOOR 를 게이트가 센 수로 올리고 같은 명령을 다시 실행한다: ${commandOf(plans)}`,
+다음 할 일: 검토자를 부르기 전에 ${GATE} 의 TEST_FLOOR 를 게이트가 센 수로 올리고 같은 명령을 다시 실행한다: ${commandOf(plans)}
+검토자가 계획에 없는 변경이라며 막아도 되돌리지 않는다. front-qa 가 정한 변경이라 되돌리면 완료 보고가 나오지 않는다. 그 검토자에게 ${join(plans, RULES)} 의 "TEST_FLOOR 상향" 절을 읽고 지금 코드를 다시 판정하게 한다`,
 };
 
 function checkFloor(repo, plans, env, lose) {

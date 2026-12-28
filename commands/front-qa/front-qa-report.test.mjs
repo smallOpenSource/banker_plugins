@@ -320,6 +320,43 @@ test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 
   assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
 });
 
+// 2026-12-28 Windows 의 실제 세션: 승인은 기록에 있고 passes 만 빠졌는데 "이야기마다 아키텍트 승인을 받지 못함" 이라고 보고하고 멈췄다.
+test("passes 만 빠졌으면 적을 파일과 다시 돌릴 명령을 내고, 보고에 옮길 까닭에 승인은 있다고 적음", () => {
+  const p = project({ seats: SEATS }), open = [{ ...STORY, passes: false }, { ...STORY, id: "US-002", passes: false }], prd = join(p.state, "prd.json");
+  p.prdIs(open);
+  const r = p.signoff(), there = '검토자의 승인은 기록에 있음(critic 6(critic): "VERDICT: APPROVE"). 이야기마다 따로 받을 승인은 없음';
+  refuses(r, /끝냈다고 적지 않은 이야기: US-001, US-002\./);
+  assert.ok(r.out.includes(`\n다음 할 일: 이야기마다 수용 기준을 확인하고, 확인한 이야기에만 ${prd} 의 passes 를 true 로 적는다`), r.out);
+  assert.ok(r.out.includes(`그다음 같은 명령을 다시 실행한다: node "${SIGNOFF}" "${p.repo}"\n`), r.out);
+  assert.ok(r.out.trimEnd().endsWith(`\n[보고에 옮길 까닭] 검토 승인을 prd.json 에 적지 못함: passes 가 true 가 아닌 이야기가 있음(US-001, US-002). ${there}`), r.out);
+  p.prdIs(open.map((s) => ({ ...s, passes: true })));
+  assert.equal(p.signoff().rc, 0, "시킨 대로 하면 적힘");
+  const late = project({ seats: SEATS.slice(0, 5) });
+  late.prdIs(open);
+  refuses(late.signoff(), /\[보고에 옮길 까닭\][^\n]*passes 가 true 가 아닌[^\n]*그것과 따로 풀 것: 구현을 본 검토자가 없음/);
+  late.prdIs([STORY]);
+  refuses(late.signoff(), /\[보고에 옮길 까닭\] 검토 승인을 prd\.json 에 적지 못함: 구현을 본 검토자가 없음/);
+});
+
+// 실제 답들. 판정을 "판정:" 줄로만 내면 판정 줄 없음으로 읽었다.
+test("한국어 판정 줄도 읽되, 승인은 낱말만 있을 때이고 막는 판정은 놓치지 않음", () => {
+  const said = [["참고뿐\n\n판정: APPROVE\n\nblocker: 없음", "판정: APPROVE", true], ["**판정: APPROVE.**", "**판정: APPROVE.**", true], ["## 판정: APPROVE (blocker 0건)", "## 판정: APPROVE (blocker 0건)", true],
+    ["**판정: ITERATE** (blocker 3건)", "**판정: ITERATE** (blocker 3건)", false], ["**VERDICT 판정: ITERATE** (`검토자` 절 기준)", "**VERDICT 판정: ITERATE** (`검토자` 절 기준)", false],
+    ["판정: ITERATE\n고치면\n판정: APPROVE", "판정: APPROVE", true], ["판정: APPROVE\n다시 봄\n- 판정: REJECT", "- 판정: REJECT", false],
+    ["좋음\n\narchitectStatus: CLEAR\n\n판정: APPROVE", "architectStatus: CLEAR", true], ["architectStatus: CLEAR\n\n판정: REJECT", "판정: REJECT", false], ["architectStatus: BLOCK\n\n판정: APPROVE", "architectStatus: BLOCK", false],
+    ["판정: APPROVE\n\narchitectStatus: WATCH", "판정: APPROVE", true], ["판정: APPROVE\n\nREJECT", "REJECT", false], ["판정: APPROVE\n\nVERDICT: ITERATE", "VERDICT: ITERATE", false],
+    ["판정: BLOCK 0건\n\nAPPROVED", "APPROVED", true]];
+  for (const [text, line, ok] of said) assert.deepEqual([verdictOf(text), approved(verdictOf(text))], [line, ok], text);
+  for (const text of ["- 판정: `APPROVE` 아님.", "- 판정: APPROVE", "판정: **APPROVE** (조건부: 결과 번호를 확인해 주세요)", "판정: APPROVE | ITERATE | REJECT", "판정: ITERATE | APPROVE", "## 판정: APPROVE, REJECT 모두 내리지 않음 (보류)", "판정: blocker 1개가 있으므로 ITERATE 다.", "```\n판정: APPROVE\n```"]) {
+    assert.equal(verdictOf(text), null, text);
+    assert.equal(approved(text), false, text);
+  }
+  assert.equal(blocked("판정: BLOCK"), true);
+  const p = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "좋음\n\n판정: APPROVE"]]]) });
+  p.prdIs([STORY]);
+  assert.match(p.signoff().out, /^검토 승인을 적음: US-001\. 근거: critic 5\(critic\) 의 판정 줄 "판정: APPROVE"/);
+});
+
 test("ralph-signoff 는 구현을 본 승인이 없으면 적지 않음", () => {
   for (const [more, why] of [[[], /구현을 본 검토자가 없음/], [[["critic", 60, [70, "VERDICT: REJECT"]]], /승인이 아님\(critic 5\(critic\): "VERDICT: REJECT"\)/], [[["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]], /승인이 아님\(critic 6\(critic\): "판정 줄 없음"\)/]]) {
     const p = project({ seats: SEATS.slice(0, 5).concat(more) });

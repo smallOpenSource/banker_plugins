@@ -127,12 +127,20 @@ const next = (id, repo) => `다음 할 일은 이 차례다.
 1. 슬롭 정리가 남았으면 하고 ${closeout(id)}, \`omc ralph verify --session ${id}\`
 ${steps(reportCommand(repo))}
 closeout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 않는다. 그 오류 줄을 보고에 적는다(front-qa 는 자료의 closeout 칸, visual-ralph 는 report 의 --closeout). ${NO_HANDS}`;
-const refused = (why, repo, id) => `적지 않음: ${why}
-다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다(명령은 ${closeout(id)}).${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}`;
+// `todo`: what clears it. `said`: the reason as the report gives it. A run told the user another one, "no approval of each
+// story", when only `passes` was missing.
+const refused = ({ why, todo = "그것을 푼다.", said = why }, repo, id) => `적지 않음: ${why}
+다음 할 일: ${todo} 그다음 같은 명령을 다시 실행한다: node "${fileURLToPath(import.meta.url)}" "${repo}"
+${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다(명령은 ${closeout(id)}). 까닭은 아래 줄을 글자 그대로 옮기고 다른 까닭을 붙이지 않는다.${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}
+[보고에 옮길 까닭] 검토 승인을 prd.json 에 적지 못함: ${said}`;
 
-function openStories(prd) {
-  const open = prd.userStories.filter((s) => s.passes !== true).map((s) => s.id);
-  return open.length ? `prd.json 에 끝냈다고 적지 않은 이야기: ${open.join(", ")}. 수용 기준을 확인한 이야기에만 passes 를 true 로 적음(completionCriteriaRevision 은 이 명령이 채움)` : "";
+// The stories the PRD does not call done, or null. `review`: what is wrong with the last review, or "".
+function openStories({ file, prd }, review, seat) {
+  const open = prd.userStories.filter((s) => s.passes !== true).map((s) => s.id).join(", ");
+  if (!open) return null;
+  const rest = review ? `그것과 따로 풀 것: ${review}` : `검토자의 승인은 기록에 있음(${seat.by}: "${seat.verdict}"). 이야기마다 따로 받을 승인은 없음`;
+  return { why: `prd.json 에 끝냈다고 적지 않은 이야기: ${open}. ${rest}`, said: `passes 가 true 가 아닌 이야기가 있음(${open}). ${rest}`,
+    todo: `이야기마다 수용 기준을 확인하고, 확인한 이야기에만 ${file} 의 passes 를 true 로 적는다(completionCriteriaRevision 은 이 명령이 채움).` };
 }
 
 export function main(argv, env) {
@@ -142,11 +150,11 @@ export function main(argv, env) {
   if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id, repo)}`, 1];
   // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
   const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
-  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음", repo, id), 1];
+  if (!since) return [refused({ why: "이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음" }, repo, id), 1];
   const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
   if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id, repo)}`, 0];
   const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
-  const problem = openStories(found.prd) || lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true));
+  const review = lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true)), problem = openStories(found, review, seat) || (review && { why: review });
   if (problem) return [refused(problem, repo, id), 1];
   sign(found);
   return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${watched(last, repo)}${next(id, repo)}`, 0];
