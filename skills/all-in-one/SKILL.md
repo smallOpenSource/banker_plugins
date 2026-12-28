@@ -327,6 +327,13 @@ criteria → Step-7 reviewer verification → Step-7.5 deslop → Step-7.6 regre
 > deslop + regression + cancel) **before** Stage 3, so the gate checks the final
 > tree and no ralph continuation is still steering the session.
 
+- **Close ralph in this order (Claude Code).** Right after its reviewer's
+  approval run `node '<RQ>/ralph-signoff.mjs' '<repo>'`: it writes the recorded
+  approval into ralph's PRD, which `omc ralph closeout` asks for. Then do what it
+  prints: closeout, `omc ralph verify`, `/oh-my-claudecode:cancel`. When it or
+  closeout refuses, never set `architectVerified` by hand or through OMC's `dist`
+  functions: go on, and put the refusing line in the final report. Cancel's
+  summary is no answer; go to Stage 3 in the same turn.
 - **Settle ralph's questions up front.** ralph 5.6.1 asks the user once for the
   PRD's `repoQualityClass` (`prototype`, `production` or `library`) when the task
   does not say. Infer it from repo signals (CI config, test depth, published
@@ -452,7 +459,8 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 If this run set a timer all the same, cancel it before the report
 (`ScheduleWakeup` with `stop: true`, `CronDelete`). If one still calls you after
 the report, do not check or sum up anything: send the whole text of the final
-report again, word for word.
+report again, word for word. The same when OMC's Stop hook turns the report back:
+ralph is still on, so call `/oh-my-claudecode:cancel` and send the report again.
 
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a

@@ -104,6 +104,7 @@ const CASES = {
   "skills/ralph-qa/references/gate-evidence.mjs": {},
   "skills/ralph-qa/references/gemini-seat.mjs": {},
   "skills/ralph-qa/references/payload-scan.mjs": {},
+  "skills/ralph-qa/references/ralph-signoff.mjs": {},
   "skills/ralph-qa/references/seat-run.mjs": {},
   "skills/ralph-qa/references/verifier-probe.mjs": { args: ["--runtime=claude"] }, // no CLI flag: starts no codex
   "skills/remains/scripts/boxes.mjs": {},

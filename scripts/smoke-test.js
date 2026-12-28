@@ -956,14 +956,16 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md'];
+    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
   ok(JSON.stringify(rqSurface.supportingFiles) === JSON.stringify(rqRefs.map((f) => `references/${f}`))
      && rqRefs.every((f) => fs.existsSync(path.join(root, 'skills', 'ralph-qa', 'references', f))),
      `S2: ralph-qa supportingFiles is exactly [references/${rqRefs.join(', references/')}] and every file exists`);
-  const rqTests = rqRefs.filter((f) => f.endsWith('.mjs'))
+  // copies of commands/front-qa's files (sync-adapter): their tests are at the source
+  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs'];
+  const rqTests = rqRefs.filter((f) => f.endsWith('.mjs') && !rqCopies.includes(f))
     .map((f) => path.join('skills', 'ralph-qa', 'references', f.replace(/\.mjs$/, '.test.mjs')));
   ok(rqTests.every((t) => fs.existsSync(path.join(root, t)) && !fs.existsSync(path.join(pkgRoot, t))),
      'S2-b: the probe, scanner, gemini seat helper and seat runner tests exist in the repo but are NOT npm-packaged (files[] negation holds)');
@@ -2074,6 +2076,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
     // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
     ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],
+    ['skills/all-in-one/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^]*ralph-signoff\.mjs' '<repo>'`[^]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^]*never set `architectVerified` by hand or through OMC's `dist`\s+functions[^]*^### Final report[^]*Stop hook turns the report back:\s+ralph is still on/m],
     ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- 브라우저를 쓸 수 없으면 확인하지 못했다고 적는다/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
