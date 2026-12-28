@@ -415,10 +415,9 @@ function recheckInput(m) {
 function recheckProblems(m) {
   const [input, file] = [RECHECK, 'recheck.json'].map((f) => join(m.runDir, f));
   if (!existsSync(input) || readJson(input).modifySha256 !== m.modifySha256) { removeFile(file); writeJson(input, recheckInput(m)); }
-  if (!m.items.length) writeJson(file, { schemaVersion: 1, checks: [] });
-  if (!m.items.length) return [];
+  if (!m.items.length) { writeJson(file, { schemaVersion: 1, checks: [] }); return []; }
   const { items } = readJson(input), id = m.modifySha256.slice(0, 8), { checks, refused, by } = rechecksOf(m.runDir, id, items), agreed = agreedTexts(m.runDir, 'recheck.json');
-  const recheck = { schemaVersion: 1, checks: checks.map((c) => ({ item: c.item, order: c.order, result: c.result, withinApprovedFix: c.withinApprovedFix, evidence: agreed.of(c.evidence) })) }, wrong = validate('recheck', recheck);
+  const recheck = { schemaVersion: 1, checks: checks.map((c) => ({ item: c.item, order: c.order, result: c.result, withinApprovedFix: c.withinApprovedFix, evidence: typeof c.evidence === 'string' ? agreed.of(c.evidence) : c.evidence })) }, wrong = validate('recheck', recheck);
   const left = items.filter((x) => !checks.some((c) => c.item === x.item)), out = [...wrong.map((p) => `agents/recheck-${id}.json ${p}`), ...left.map((x) => `해소 확인이 없는 항목: ${x.item}(${x.order})${refused.includes(x.item) ? '. 세션이 쓴 답은 받지 않음' : ''}`)];
   if (out.length) return [...out, ...handOver('개선본을 만들지 않은 검토 에이전트', [recheckBrief(m.runDir, id)]), '하위 에이전트를 띄울 수 없는 실행이면 세션이 그 파일대로 하고, 보고에 그 사실이 나옴. recheck.json 은 프로그램이 만드니 쓰지 않음. 그 뒤 compare 를 다시 실행'];
   writeJson(file, recheck);

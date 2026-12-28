@@ -108,6 +108,9 @@ describe('the comparison in a real run', { skip: SKIP, concurrency: 3 }, () => {
     const alone = await pf(dir, 'compare');
     assert.equal(alone.code, 1, 'no file of an agent has it');
     assert.match(alone.err, /recheck\.json 은 프로그램이 만드니 쓰지 않음/);
+    // an answer without its reason is named, not a crash
+    rechecked(dir, { evidence: undefined });
+    assert.match((await pf(dir, 'compare')).err, /agents\/recheck-[0-9a-f]{8}\.json .*evidence/);
     const brief = readFileSync(/읽고 적힌 대로 함: (.*)/.exec(alone.err)[1], 'utf8');
     for (const x of read(dir, 'modify/recheck-input.json').items) for (const part of [`### ${x.item}\n`, x.order, ...x.fix, ...x.pictures.flat().map((f) => join(dir, f))]) assert.ok(brief.includes(part), part);
     const r = await finished(dir);
