@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { keep } from './page-text.mjs';
-import { addressKey, bodilessPages, lfmPages, searchedWords, seenAddresses } from './web-log.mjs';
+import { addressKey, bodilessPages, lfmPages, searchesIn, seenAddresses } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -948,9 +948,84 @@ test('세션 기록에서 실제로 검색한 글만 읽음. 두 런타임 모�
   put(path.join('projects', 'p', 's', 'subagents', 'a.jsonl'), [use('WebSearch', { query: '셋 넷' })]);
   const curl = "curl -sSL 'https://s.example/search?q=five+six'";
   put(path.join(day, 'rollout-2026-12-28T00-00-00-s.jsonl'), [{ payload: { type: 'custom_tool_call', input: curl } }, { payload: { type: 'web_search_call', action: { type: 'search', query: 'seven', queries: ['seven', 'eight'] } } }]);
-  assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', 'nine ten', 'https://s.example/html/?q=nine+ten', '셋 넷']);
-  assert.deepEqual(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }), ['five six', curl, 'seven', 'eight']);
-  assert.equal(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
+  assert.deepEqual(searchesIn({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }).words, ['one two', 'nine ten', 'https://s.example/html/?q=nine+ten', '셋 넷']);
+  assert.deepEqual(searchesIn({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }).words, ['five six', curl, 'seven', 'eight']);
+  assert.equal(searchesIn({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
+});
+
+// 2026-12-29 Rocky 8 의 Codex 세션(215rx): 검색을 -o 로 저장만 하고 열지 않은 채 반대 근거 셋에 "찾지 못함" 이라 적음
+test('파일로 받은 검색은 그 파일을 읽은 명령이 뒤에 있을 때만 셈. 이름, 묶음, 폴더, 스크립트로 읽어도 읽은 것임', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'saved-')), day = path.join(home, 'sessions', '2026', '12', '29'), D = '/w/tmp/banker-lfm-Ab1', OUR = 'node "/h/skills/banker-lfm/scripts/lfm-report.mjs"';
+  fs.mkdirSync(day, { recursive: true });
+  const exec = (cmd) => ({ payload: { type: 'custom_tool_call', input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)},workdir:"/w/p"}); text(r.output);` } });
+  const seen = (rows) => { fs.writeFileSync(path.join(day, 'rollout-x-s.jsonl'), rows.map((r) => JSON.stringify(typeof r === 'string' ? exec(r) : r)).join('\n')); return searchesIn({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }); };
+  const get = (to) => `curl -sSL --max-time 30 'https://www.google.com/search?q=five+six' ${to}`, saved = get(`-o ${D}/counter-search.html`);
+  const patch = (text) => ({ payload: { type: 'custom_tool_call', input: `*** Begin Patch\n*** Add File: ${D}/lfm.md\n+${text}\n*** End Patch` } });
+  for (const [why, ...rows] of [
+    ['저장만', saved], ['크기만', `${saved} && wc -c ${D}/counter-search.html`, `ls -la ${D}; stat "${D}/counter-search.html"`], ['상태만', get("-o /dev/null -w '%{http_code}'")],
+    ['넘겨 쓰기', get(`> ${D}/counter-search.html`)], ['PowerShell', 'iwr "https://www.google.com/search?q=five+six" -OutFile "C:\\w t\\new.html"', 'Get-Item "C:\\w t\\new.html"'],
+    ['이 플러그인의 스크립트와 결과 파일', saved, `${OUR} fetch "${D}" "https://a.example/x"`, `${OUR} check "${D}/lfm.md" "${D}"`, patch('**관행** | 찾지 못함(five six)'), `cat ${D}/lfm.md`],
+    ['다른 파일', saved, `rg -n x ${D}/{clig,gnu}.html; cat /w/other/counter-search.html`, `python3 - <<'PY'\nfor n in ['clig','gnu']: print(open('${D}/'+n+'.html').read())\nPY`],
+    ['한 번에 부른 여러 명령', { payload: { type: 'custom_tool_call', input: `const cmds=[["a",${JSON.stringify(`${OUR} fetch "${D}" "https://a.example/x"`)}],["b",${JSON.stringify(saved)}]];\nfor(const [n,cmd] of cmds) await tools.exec_command({cmd});` } }]
+  ]) {
+    const got = seen(rows);
+    assert.deepEqual([got.words, got.unread.map((u) => u.query)], [[], ['five six']], why);
+  }
+  assert.equal(seen([saved]).unread[0].file, `${D}/counter-search.html`);
+  assert.equal(seen([get('-o /dev/null')]).unread[0].file, '');
+  for (const [why, ...rows] of [
+    ['같은 명령', `${saved} && head -c 5000 ${D}/counter-search.html`], ['뒤 명령', saved, `sed -n 1,9p "${D}/counter-search.html"`], ['cd 뒤', saved, `cd ${D} && cat counter-search.html`],
+    ['묶음', saved, `cat ${D}/*.html`], ['cd 뒤 묶음', saved, `cd ${D}; cat *`], ['괄호 묶음', saved, `rg -n x ${D}/{clig,counter-search}.html`], ['폴더', saved, `rg -n five ${D}`],
+    ['변수', saved, `for n in clig counter-search; do cat ${D}/$n.html; done`], ['이어 붙인 이름', saved, `python3 - <<'PY'\nfor n in ['clig','search']: print(open('${D}/counter-'+n+'.html').read())\nPY`],
+    ['이름 목록', saved, `python3 - <<'PY'\nfor n in ['a.html','counter-search.html']:\n s=Path('${D}/'+n).read_text()\nPY`], ['폴더를 훑는 코드', saved, `python3 -c "import pathlib;[print(f.read_text()) for f in pathlib.Path('${D}').iterdir()]"`],
+    ['폴더를 받는 스크립트', saved, `python3 /w/read.py ${D}`], ['코드로 만든 파일 이름', get('-o "/w/tmp/${f}"')], ['다시 화면으로', saved, get('| head -c 2000')], ['화면으로', get('2>/dev/null | head -c 2000')],
+    ['PowerShell', 'iwr "https://www.google.com/search?q=five+six" -OutFile "C:\\w t\\new.html"', 'Get-Content "C:\\w t\\new.html"']
+  ]) {
+    const got = seen(rows);
+    assert.deepEqual([got.words[0], got.unread], ['five six', []], why);
+  }
+  // lfm 의 read 는 이 플러그인의 스크립트이지만 파일을 읽어 보임
+  assert.deepEqual(seen([saved, `node "/h/skills/banker-lfm/scripts/lfm-report.mjs" read "${D}/counter-search.html"`]).unread, []);
+  // Claude Code 는 읽기 도구로 읽기도 함
+  const project = path.join(home, 'projects', 'p'), use = (name, input) => JSON.stringify({ message: { content: [{ type: 'tool_use', id: name, name, input }] } }), claude = () => searchesIn({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 's.jsonl'), use('Bash', { command: saved }));
+  assert.equal(claude().unread.length, 1);
+  fs.appendFileSync(path.join(project, 's.jsonl'), '\n' + use('Read', { file_path: `${D}/counter-search.html` }));
+  assert.deepEqual([claude().words[0], claude().unread], ['five six', []]);
+});
+
+// 2026-12-28 macOS 의 Codex 세션(217mx): Google 이 JavaScript 확인 쪽만 냈는데 그 검색어가 "찾지 못함" 의 근거가 됨
+test('결과가 보이지 않은 검색은 따로 셈: 확인 쪽, 오류, 앞부분만 받은 것. 쪽을 열기 전의 검색은 반대 근거로 세지 않음', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'blocked-')), day = path.join(home, 'sessions', '2026', '12', '29'), FEW = '<!DOCTYPE html><html lang="ko"><head><title>Google Search</title>';
+  fs.mkdirSync(day, { recursive: true });
+  const JS = FEW + '</head><body><noscript><meta content="0;url=/httpservice/retry/enablejs?sei=1" http-equiv="refresh"></noscript><script>var a;</script></body></html>', DUCK = '<!-- <!DOCTYPE HTML PUBLIC "x"> -->\n<html><body>Unfortunately, bots use DuckDuckGo too.<form action="//duckduckgo.com/anomaly.js?sv=html"></form></body></html>';
+  const FOUND = JS.replace('</body>', '<h3>five six 사고</h3></body>'), PAGE = '<html><body><p>' + '본문 '.repeat(200) + '</p></body></html>';
+  let id = 0;
+  const ran = (cmd, out) => { id += 1; return [{ payload: { type: 'custom_tool_call', call_id: 'c' + id, input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)}});` } }, { payload: { type: 'custom_tool_call_output', call_id: 'c' + id, output: [{ type: 'input_text', text: 'Script completed\nWall time 0.3 seconds\nOutput:\n' }, { type: 'input_text', text: out }] } }]; };
+  const codex = (...rows) => { fs.writeFileSync(path.join(day, 'rollout-x-s.jsonl'), rows.flat().map((r) => JSON.stringify(r)).join('\n')); return searchesIn({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }); };
+  const google = "curl -sSL 'https://www.google.com/search?q=five+six'", opened = ran('curl -sSL https://a.example/how', PAGE), few = (list) => list.filter((w) => !/curl/.test(w));
+  for (const [why, cmd, out, ...rest] of [
+    ['JavaScript 확인', google, JS], ['그림 고르기', "curl -sSL 'https://html.duckduckgo.com/html/?q=five+six'", DUCK], ['앞부분만', google + ' | head -c 90', FEW], ['연결 오류', google, 'curl: (6) Could not resolve host: www.google.com\n'],
+    ['JSON 으로 감싼 출력', google, JSON.stringify({ exit_code: 0, output: JS })], ['다른 쪽과 함께', google + '; curl -sSL https://a.example/x', JS + PAGE],
+    ['파일로 받아 읽음', google + ' -o /w/s.html', '', ran('head -c 5000 /w/s.html', JS)], ['lfm 의 read', google + ' -o /w/s.html', '', ran('node /h/skills/banker-lfm/scripts/lfm-report.mjs read /w/s.html', '[결과 없는 쪽] 봇 확인')]
+  ]) {
+    const got = codex(opened, ran(cmd, out), ...rest);
+    assert.deepEqual([got.words, few(got.blocked), got.unread], [[], ['five six'], []], why);
+  }
+  for (const [why, cmd, out, ...rest] of [['결과가 있음', google, FOUND], ['뽑아낸 글', google + ' | sed -n p', 'https://b.example/y five'], ['빈 출력', google + ' | rg five', ''], ['다시 해서 봄', google, JS, ran(google, FOUND)], ['다른 쪽만 막힘', google + '; curl https://a.example/x', FOUND + JS.replace(/retry\/enablejs/, 'x')], ['받은 양이 잘림', google, 'Process running with session ID 3']]) {
+    const got = codex(opened, ran(cmd, out), ...rest);
+    assert.deepEqual([few(got.counter), few(got.blocked)], [['five six'], []], why);
+  }
+  const early = codex(ran(google, FOUND), opened, ran(google.replace('five', 'seven'), FOUND));
+  assert.deepEqual([few(early.words), few(early.counter)], [['five six', 'seven six'], ['seven six']]);
+  assert.deepEqual(few(codex(ran(google, FOUND)).counter), ['five six'], '연 쪽이 기록에 없으면 가리지 않음');
+  // Claude Code 의 검색 도구가 낸 오류
+  const project = path.join(home, 'projects', 'p'), row = (content) => JSON.stringify({ message: { content: [content] } });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 's.jsonl'), [row({ type: 'tool_use', id: 'w', name: 'WebSearch', input: { query: 'one two' } }), row({ type: 'tool_result', tool_use_id: 'w', is_error: true, content: 'HTTP 429' })].join('\n'));
+  const claude = searchesIn({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' });
+  assert.deepEqual([claude.words, claude.blocked], [[], ['one two']]);
 });
 
 // 2026-12-28 Windows 세션(156w): lfm 이 연 세 곳을 항목의 조사에도 썼는데 "lfm 이 연 곳 0곳" 으로 돌려보내자, 풀 수 없다고 보고 손으로 쓴 질문을 보내고 턴을 끝냄

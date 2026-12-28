@@ -175,25 +175,30 @@ XVFB
 
 ## 4. 검증 (보고 의무)
 ```bash
-[ "$(uname -s)" = Linux ] && { ps -C Xvfb -o args= 2>/dev/null | grep -q ":99" && echo "Xvfb :99 up" || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
+[ "$(uname -s)" = Linux ] && { ps -C Xvfb -o args= 2>/dev/null | grep -q ":99" && { export DISPLAY="${DISPLAY:-:99}"; echo "Xvfb :99 up"; } || echo "Xvfb down (화면을 띄우는 headed 실행에만 필요, §3)"; }
 [ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
 grep -qs 'platform:el8' /etc/os-release && echo "지원: RHEL 8 계열은 Playwright 의 공식 지원 밖(ubuntu24.04 용 빌드로 돎). Playwright 를 올리면 뜨지 않을 수 있음"
-# launch smoke test: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
+# headed: 화면을 띄우는 Chromium 을 실제로 띄웠다 닫는다. "headed launch OK", "headed launch 실패", "headed: 재지 않음" 가운데 한 줄이 나온다
+bash "<S>/scripts/headed-check.sh" npx --no playwright   # venv: ~/.venvs/playwright/bin/playwright, conda: conda run -n playwright playwright
+# headless: 실제로 띄워 빈 화면을 찍는다. §2 에서 깐 길의 줄 하나만 돌린다(--version 은 브라우저를 띄우지 않는다)
 S=$(mktemp -d); echo "임시 폴더: $S"
-npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"                                 # Node
-(cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
-conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
+npx playwright screenshot about:blank "$S/a.png" && echo "headless launch OK"                                 # Node
+(cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "headless launch OK"   # venv
+conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "headless launch OK"             # conda
 ```
-Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다. 판은 `npx --no playwright install --dry-run chromium` 이 낸다(내려받지 않음).
+`<S>` 는 이 스킬 폴더의 절대 경로다. **`playwright screenshot` 은 `DISPLAY` 가 있어도 늘 headless 로 뜬다.** headed 가 된다는 말은 `headed launch OK` 줄이 나왔을 때만 적고, 확인 명령에 다른 이름표를 붙이지 않는다. `xvfb-run` 을 쓰는 PC 는 그 줄 앞에 `xvfb-run -a` 를 붙인다.
+
+Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 headless 로 뜬 것이다. headed 는 재지 않는다. 판은 `npx --no playwright install --dry-run chromium` 이 낸다(내려받지 않음).
 
 새 터미널에 관한 말은 아래 줄이 새 셸에서 잰 것만 적는다. 뒤의 "새 터미널에서 되나" 에도 그때 다시 돌린다. 재지 않은 셸은 말하지 않는다.
 ```bash
 P='npx --no playwright'   # venv: ~/.venvs/playwright/bin/playwright, conda: conda run -n playwright playwright
-S=$(mktemp -d); echo "임시 폴더: $S"; case "${SHELL:-}" in */bash | */zsh) Z=$SHELL ;; *) Z=bash ;; esac
+H="<S>/scripts/headed-check.sh"; S=$(mktemp -d); echo "임시 폴더: $S"; case "${SHELL:-}" in */bash | */zsh) Z=$SHELL ;; *) Z=bash ;; esac
 for o in -lic $([ "$(uname -s)" = Darwin ] || echo -ic); do   # 로그인 셸과, Linux 는 로그인이 아닌 셸도
   echo "새 셸(${Z##*/} $o)"
-  env -u PLAYWRIGHT_BROWSERS_PATH PATH=/usr/local/bin:/usr/bin:/bin P="$P" S="$S" "$Z" "$o" 'cd ~; echo "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-설정 안 함}"
-    if eval "$P screenshot about:blank \"$S/a.png\""; then echo "launch OK"; else echo "launch 실패, 종료 $?"; fi
+  env -u PLAYWRIGHT_BROWSERS_PATH -u DISPLAY PATH=/usr/local/bin:/usr/bin:/bin P="$P" S="$S" H="$H" "$Z" "$o" 'cd ~; echo "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-설정 안 함}"
+    if eval "$P screenshot about:blank \"$S/a.png\""; then echo "headless launch OK"; else echo "headless launch 실패, 종료 $?"; fi
+    eval "bash \"$H\" $P"   # headed. 이 셸의 설정이 DISPLAY 를 정하지 않으면 "재지 않음"
     eval "$P install --dry-run chromium" | grep -iE "^[^ ].*chrom|location:.*chrom"' < /dev/null   # 이 Playwright 가 쓰는 판과 자리. 내려받지 않음
 done
 ```
@@ -205,8 +210,9 @@ done
 브라우저 자리: <폴더>, PLAYWRIGHT_BROWSERS_PATH=<값. 기본 폴더라 정하지 않았으면 "설정 안 함">
 지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
 Evidence: <위 출력>
-검증: <launch OK, 또는 오류와 종료 코드>
-새 터미널: <새 셸마다 찍힌 값, launch 결과, 판>
+검증 headless: <headless launch OK, 또는 오류와 종료 코드>
+검증 headed: <위 확인이 찍은 headed 줄 그대로. 찍히지 않았으면 "재지 않음">
+새 터미널: <새 셸마다 찍힌 값, headless 결과, headed 줄 그대로, 판>
 Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
 ```
 

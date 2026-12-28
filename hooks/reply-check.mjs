@@ -14,7 +14,11 @@
  *   자름) 막지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
  *   글을 내지 않는 명령은 앞의 글을 거두지 않는다.
  * - 설치 스킬의 setup-check 는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다. 한 턴에 여러 스킬의 것을 부르므로 스킬마다 마지막 글을
- *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지 모르는 실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
+ *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지는 글 뒤의 `[다음 물음]` 줄에 든 경로로, 없으면 명령으로 안다. 둘 다 모르는
+ *   실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
+ * - setup-check 는 돌리지 않은 때도 한 번 막고 칠 명령을 준다: 부른 설치 스킬의 것을 그 뒤로 한 번도 돌리지 않았거나, 잰 뒤에 사용자가
+ *   새 터미널을 물었는데 다시 재지 않은 턴. 명령을 하나도 돌리지 않은 턴, 뒤에서 도는 일이 있는 턴, 물음으로 끝난 답, 사용자가
+ *   그만두라고 한 때, 설치 스킬이 아닌 스킬을 부른 턴(그 턴에 함께 부른 설치 스킬은 빼고)은 막지 않는다. 앞의 것은 한 번 막은 뒤 다시 요구하지 않는다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
  * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
@@ -25,12 +29,14 @@
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
+ * - lfm 만 부른 턴이면(명령이나 Skill 로 부른 스킬이 lfm 뿐) 낸 글 말고 다른 글이 더 있어도 막는다. 검사를 지난 글 뒤에 모델이 붙인 "보고"
+ *   절이 그 글의 근거를 없다고 한 세션이 있었다. 지우지 못한 파일을 알리는 줄(`지우지 못한 것: `)은 둔다. 다른 스킬도 부른 턴의 말은 막지 않는다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
  */
-import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownsAnswer } from '../skills/ultra-chain/references/chain-stop.mjs';
 
@@ -215,12 +221,16 @@ function* eventsOf(jsonl, script) {
   }
 }
 
+const OWNER = /^[ \t]*(?:\d+[\t→])?\[다음 물음\][^\n]*?[\\/]([^\\/\n]+)[\\/]+scripts[\\/]+setup-check\.\w/m;
+
 /** 결과 하나에서 자리마다 새로 정해진 글 [자리, 글]. 글이 여럿인데 어느 실행의 것인지 가를 수 없으면 자리를 모르는 마지막 글 하나. */
 function placedIn({ text, emits, runs }) {
   const last = replyIn(text), places = new Set(runs.map((x) => x.place));
   if (last === null) return emits ? runs.map((x) => [x.place, '']) : [];
+  const parts = text.split(/^(?=[ \t]*(?:\d+[\t→])?\[보낼 글\]\s*$)/m).filter((x) => replyIn(x) !== null);
+  const each = parts.map(replyIn), owners = parts.map((x) => OWNER.exec(x)?.[1]);
+  if (owners.every(Boolean)) return owners.map((owner, i) => [owner, each[i]]).filter(([owner]) => !runs.some((x) => x.stale && x.place === owner));
   if (places.size === 1) return [[runs[0].place, last]];
-  const each = text.split(/^(?=[ \t]*(?:\d+[\t→])?\[보낼 글\]\s*$)/m).map(replyIn).filter((x) => x !== null);
   if (places.has('') || each.length !== runs.length) return [['', last]];
   return runs.map((x, i) => [x.place, each[i], x.stale]).filter((x) => !x[2]);
 }
@@ -302,7 +312,74 @@ function unfinishedIn(input, state) {
   return unfinished(state.open);
 }
 
+// ---------- 설치 확인을 돌리지 않고 끝냄 ----------
+const UNRUN = '설치 확인 스크립트를 돌리지 않고 끝내려 했습니다.';
+const BASE = /^Base directory for this skill: ([^\n]*?([^\\/\n]+))[\\/]?\s*$/m; // 스킬을 부르면 기록에 남는 첫 줄
+const AGAIN = /^\s*(?:\d+[\t→])?\[다음 물음\][^\n]*`((?:bash|powershell\.exe) [^`\n]*?([^\\/`\n]+)[\\/]+scripts[\\/]+setup-check\.[^`\n]*)`\s*$/gm;
+// 새 셸 스크립트를 만들어 달라는 말은 새 터미널을 묻는 말이 아님
+const NEW_SHELL = /(?:새(?:로)?\s*(?:연|여는|열린|띄운)?\s*(?:터미널|셸|쉘|콘솔)|\bnew (?:terminal|shell))(?![ -]*(?:스크립트|파일|명령|함수|프로그램|앱|플러그인|테마|script|file|command|function|program|app|plugin|theme))/i;
+
+/** 스킬 폴더의 확인 명령. 그런 스크립트가 없는 스킬이면 ''. */
+function checkIn(dir) {
+  const file = join(dir, 'scripts', process.platform === 'win32' ? 'setup-check.ps1' : 'setup-check.sh');
+  if (!existsSync(file)) return '';
+  return process.platform === 'win32' ? `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${file}"` : `bash "${file}"`;
+}
+
+/** 도구를 부른 것 하나를 셈. 어느 스킬의 것인지 모르는 실행은 모두 돌린 것으로 봄. */
+function countCall(state, input) {
+  if (typeof input?.command !== 'string') return;
+  state.worked = true;
+  for (const { place } of setupRuns(askedOf(input))) {
+    state.ran = true;
+    if (place) state.owed.delete(place); else state.owed.clear();
+  }
+}
+
+/** 사용자 쪽에 남은 줄 하나를 셈: 새 말, 부른 스킬의 글, 이 훅의 말, 도구의 결과. */
+function countWord(state, e) {
+  const text = textOf(e.attachment ? e.attachment.prompt : e.message?.content);
+  if (isNewWord(e)) {
+    if (!text.startsWith('<task-notification>')) Object.assign(state, { word: text, ran: false, worked: false, other: text.includes('<command-name>'), loaded: new Set() });
+    if (QUIT.test(text)) state.owed.clear();
+  } else if (e.isMeta) {
+    const [, dir, name] = BASE.exec(text) ?? [], command = dir && checkIn(dir);
+    if (command) { state.owed.set(name, command); state.loaded.add(name); } else if (dir) state.other = true;
+    if (text.includes(UNRUN)) state.owed.clear();
+  }
+  for (const c of itemsOf(e, 'tool_result')) for (const [, command, name] of textOf(c.content).matchAll(AGAIN)) state.again.set(name, command);
+}
+
+/** 이번 턴을 끝내기 전에 돌려야 하는 확인 명령들. */
+export function unrunOf(jsonl) {
+  const state = { owed: new Map(), again: new Map(), word: '', ran: false, worked: false, other: false, loaded: new Set() };
+  for (const e of jsonl.split('\n').map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) countCall(state, c.input);
+    if (e.type === 'user' || e.type === 'attachment') countWord(state, e);
+  }
+  // 다른 스킬을 부른 턴은 그 스킬의 일이라, 그 턴에 부른 설치 스킬의 것만 요구함
+  const owed = [...state.owed].filter(([name]) => !state.other || state.loaded.has(name)).map(([, command]) => command);
+  if (state.worked && owed.length) return owed;
+  return !state.ran && !state.other && NEW_SHELL.test(state.word) ? [...state.again.values()] : [];
+}
+
+/** 확인을 돌리지 않고 끝내려는 턴이면 막을 이유, 아니면 ''. */
+function unrunIn(input, jsonl) {
+  if (running(input) || /\?\s*$/.test(input.last_assistant_message)) return '';
+  const commands = unrunOf(jsonl);
+  if (!commands.length) return '';
+  return [
+    `${UNRUN} 아래를 이 세션에서 돌리고(도구의 시간 제한은 600초), 나온 ${OPEN} 과 ${CLOSE} 사이의 글을 글자 그대로 마지막 답에 넣습니다. 이미 있어 깔지 않았거나 설치가 실패했어도 돌립니다. 스킬의 검증 절이 끝에 판을 주라고 한 때는 그 판을 붙입니다.`,
+    ...commands.map((command) => `- ${command}`),
+    `스크립트가 돌지 않으면 그 오류와 종료 코드를 적고 "확인하지 못함" 으로 끝냅니다. 아직 깔기 전이라 사용자의 답을 기다리는 중이면 돌리지 않고 앞 답을 그대로 다시 보냅니다. ${KEEP_OTHERS}이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
+}
+
 const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').replace(/\s+/g, ' ').trim();
+
+// 이미 있던 Node 의 판과 자리를 맞게 적은 답이, 이 글에 없다는 까닭으로 "확인하지 않음" 으로 바뀐 세션이 있었다
+const KEEP_OTHERS = '앞 답에 있던 다른 항목의 결과(판, 자리, 깐 것, 이미 있던 것, 바꾼 파일)는 이 대화의 도구 출력에 있으면 그 아래에 그대로 다시 적습니다. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다. 빼는 것은 이 글과 어긋나는 말과 도구 출력에 없는 것을 단정한 말뿐입니다. ';
 
 /** 막을 이유. missing 은 답에 빠진 글들, some 은 답에 이미 있는 글도 있는지. */
 const resend = (missing, some, script) => [
@@ -311,9 +388,48 @@ const resend = (missing, some, script) => [
   '더할 말은 그 아래에 씁니다. ',
   some ? '앞 답에 넣은 다른 보낼 글도 빼지 않고 그대로 다시 적습니다. ' : '',
   script === SETUP ? '이 글이 나온 뒤에 고친 것이 있으면 그 명령을 다시 실행해, 새로 나온 글을 대신 보냅니다. ' : '',
-  '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. 이 확인이 있었다는 말은 하지 않습니다.',
+  script === SETUP ? KEEP_OTHERS : '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. ',
+  '이 확인이 있었다는 말은 하지 않습니다.',
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
+
+/** 이번 턴에 부른 스킬이 lfm 뿐인지. 사용자의 명령과 Skill 도구로 부른 것을 봄. */
+function onlyLfm(jsonl) {
+  let called = [];
+  for (const e of jsonl.split('\n').filter((l) => /"user"|"Skill"|queued_command/.test(l)).map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (isNewWord(e)) called = [...textOf(e.attachment ? e.attachment.prompt : e.message?.content).matchAll(/<command-name>\/?([^<]+)</g)].map((m) => m[1].trim());
+    called.push(...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => String(c.input?.skill)));
+  }
+  return called.length > 0 && called.every((name) => /(?:^|:)lfm$/.test(name));
+}
+
+/** 답에서 낸 글과 지우지 못한 파일의 줄을 뺀 나머지에 글자가 있는지. */
+function hasMore(answer, replies) {
+  const body = plain(answer.replace(/^[ \t]*(?:- )?지우지 못한 것: .*$/gm, '').replace(/^[ \t]*```\w*[ \t]*$/gm, ''));
+  return /[\p{L}\p{N}]/u.test(replies.reduce((rest, reply) => rest.replace(plain(reply), () => ' '), body));
+}
+
+const onlyThis = (first, replies) => [
+  `${first} 아래 두 표지 사이의 글만 처음부터 끝까지 글자 그대로 마지막 답으로 보냅니다(표지는 뺌). 앞뒤에 보고, 메모, 요약, 인사를 붙이지 않습니다. 덧붙인 말은 검사를 거치지 않아 결과와 어긋날 수 있습니다. `,
+  '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. 이 확인이 있었다는 말은 하지 않습니다.',
+  ...replies.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
+].join('');
+
+/** 답에 있는, 다른 분야를 조사해 낸 글. replies 에는 마지막 실행의 것만 있음. 분야는 첫 줄에 있음. */
+function otherTopics(answer, jsonl, replies) {
+  const topic = (text) => plain(text.trim().split('\n')[0]);
+  const given = [...eventsOf(jsonl, LFM)].map((e) => (e.text === undefined ? '' : replyIn(e.text) ?? ''));
+  return [...new Set(given)].filter((x) => plain(x) && plain(answer).includes(plain(x)) && !replies.some((r) => topic(r) === topic(x)));
+}
+
+/** 인터뷰가 아닌 스크립트의 답을 막을 이유, 아니면 ''. missing 은 빠진 글을 보내라는 이유. */
+function unsentIn(answer, script, jsonl, replies, missing) {
+  if (script !== LFM || !replies.length || !onlyLfm(jsonl)) return missing;
+  const all = [...otherTopics(answer, jsonl, replies), ...replies];
+  if (missing) return onlyThis(UNSENT_REPLY, all);
+  return hasMore(answer, all) ? onlyThis('마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.', all) : '';
+}
 
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
 
@@ -333,7 +449,8 @@ function reasonFor(input, script, jsonl) {
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
-  if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
+  if (script === SETUP) return input.stop_hook_active ? '' : [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
+  if (script !== INTERVIEW) return input.stop_hook_active ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing);
   const state = progressOf(jsonl);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
