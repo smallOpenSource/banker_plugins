@@ -15,7 +15,8 @@
 //
 // Exit codes: 0 done, 1 a file could not be read or written (a missing or broken --file included),
 // 2 a usage error or a rejected event (a stage started or ended before the one ahead of it is done, or ended without
-// what it must leave since it was last reopened; GATES below. The build does not start while product files changed since
+// what it must leave since it was last reopened; GATES below. Missing results of lfm send the research stage back twice
+// at most; then it ends with that fact in the last answer. The build does not start while product files changed since
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs).
@@ -299,12 +300,30 @@ function freshFrom(id, events) {
 
 // 01-masters.md without one `M-n` row: lfm gave no result. That ends the stage only when the web was closed, or with the
 // places lfm really opened (three at least, as its web gate does before it gives up). "lfm was not called" is neither.
-function lfmGap(dir) {
-  if (!hasFile(dir, "01-masters.md")) return [];
+// Null when there is nothing short, else what the file holds instead.
+function lfmShort(dir) {
+  if (!hasFile(dir, "01-masters.md")) return null;
   const text = readFileSync(join(dir, "01-masters.md"), "utf8");
   const opened = new Set(text.match(/https?:\/\/[^\s|)>,]+/g));
-  if (/\bM-\d+\b/.test(text) || /웹 조사 불가: \S|웹 도구가 꺼짐/.test(text) || opened.size >= 3) return [];
-  return ["01-masters.md 의 M-n 줄(lfm 을 부르지 않았으면 지금 부름. 부르고도 결과를 내지 못했으면 lfm 이 실제로 연 주소마다의 결과)"];
+  if (/\bM-\d+\b/.test(text) || /웹 조사 불가: \S|웹 도구가 꺼짐/.test(text) || opened.size >= 3) return null;
+  return { places: opened.size, said: (text.split(/\r?\n/).find((l) => l.trim()) ?? "").replace(CONTROL, "").trim().slice(0, 200) };
+}
+
+// The stage is sent back for it LFM_BACKS times at most, by `show` or by a refused `done`. Each one is a line of the
+// ledger (`lfmBack`), so a resume goes on counting. After that the stage ends with `lfmShort` in its record.
+const LFM_BACKS = 2;
+const LFM_LACK = "01-masters.md 의 M-n 줄(lfm 을 부르지 않았으면 지금 부름. 부르고도 결과를 내지 못했으면 lfm 이 실제로 연 주소마다의 결과)";
+const lfmBacks = (events) => events.slice(freshFrom("research", events)).filter((e) => e.lfmBack).length;
+const lfmGap = (dir, events) => (lfmShort(dir) && lfmBacks(events) < LFM_BACKS ? [LFM_LACK] : []);
+const onlyLfm = (missing) => missing.length === 1 && missing[0] === LFM_LACK;
+const countBack = (dir, events) => appendLine(dir, { t: new Date().toISOString(), stage: "research", status: "note", lfmBack: lfmBacks(events) + 1 });
+
+// The checklist entry of a research stage that ended so. It does not say that lfm was called: the ledger cannot tell.
+function lfmChecklist(events) {
+  const short = events.filter((e) => e.stage === "research" && FINISHED.has(e.status)).at(-1)?.lfmShort;
+  if (!short) return [];
+  return [{ item: "전문가 작업 방식 조사를 마치지 못함", ref: "01-masters.md",
+    why: `${short.backs}번 돌려보냈으나 적용 항목(M-n)이 없고 적힌 주소는 ${short.places}곳임. lfm 을 불렀는지는 장부가 확인하지 못함. 파일의 첫 줄: ${short.said || "없음"}` }];
 }
 
 // An ended stage whose end came before such work on an earlier stage: it has to be done again.
@@ -315,7 +334,7 @@ function missingOf(dir, id, events, ending = []) {
   const { files = [], approvals = [], views, lfm } = GATES[id];
   const mine = [...events.slice(freshFrom(id, events)), ...ending].filter((e) => e.stage === id);
   return [...files.filter((f) => !hasFile(dir, f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
-    ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir) : [])];
+    ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir, events) : [])];
 }
 
 // A stage still open, for a refusal and for `next`: what to call and what is not there yet. A reopened stage that
@@ -337,7 +356,10 @@ function checkGate(dir, event, meta) {
   const open = summarize(events).stages.slice(0, STAGE_IDS.indexOf(event.stage)).filter((s) => !FINISHED.has(s.status));
   if (open.length) throw new UsageError(`앞 단계가 끝나지 않아 ${event.stage} 의 ${event.status} 를 기록할 수 없습니다. 먼저 할 것은 ${openLine(dir, open[0].id, events)}`);
   const missing = event.status === "done" ? missingOf(dir, event.stage, events, [event]) : [];
-  if (missing.length) throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}`);
+  if (!missing.length) return;
+  const back = onlyLfm(missing) ? `. handoff: ${handoffLine(dir, meta, event.stage)} ${stageNow(dir, event.stage, meta, events)}` : "";
+  if (back) countBack(dir, events);
+  throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${back}`);
 }
 
 // What the chain does next, handed back with every record: the stage to go on with and what it still lacks.
@@ -403,11 +425,19 @@ function preflightNow(c) {
 // shell. A table that failed the check may still lie at --out, and the ledger would take its M-n rows, so it is replaced first.
 const afterLfm = ({ dir }) => `ultra-chain 1단계로 돌아가, 넘길 글이 조사 못 함이면 01-masters.md 를 그 글로 바꿔 쓴 뒤, 실행해 출력의 now 를 이어서 함: node '${slashed(fileURLToPath(import.meta.url))}' show '${slashed(resolve(dir))}'`;
 
+function lfmNow(c) {
+  const call = withArgs(c, bankerCall(c, "lfm"), `--no-questions --out ${slashed(resolve(c.dir))}/01-masters.md --next "${afterLfm(c)}" 분야: 요청의 분야.`);
+  if (!onlyLfm(c.missing)) return call;
+  return `${call}. 이 까닭으로 돌려보내는 것은 많아야 ${LFM_BACKS}번이고 이번이 ${lfmBacks(c.events) + 1}번째임. 그 뒤에도 모자라면 장부가 그 사실을 마지막 답의 "사람이 볼 것" 에 적고 단계를 끝냄. `
+    + `lfm 이 끝나면 실행: \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(c.dir))}"\``;
+}
+
 const NOW = {
   preflight: preflightNow,
   research: (c) => {
     if (c.lacks("01-research.md")) return withArgs(c, bankerCall(c, "deep-research"), "공개 웹에 물을 좁힌 질문(저장소 코드와 내부 이름은 넣지 않음). 추가 질문 금지. 전문가 작업 방식은 lfm 이 맡음.");
-    return c.missing.length ? withArgs(c, bankerCall(c, "lfm"), `--no-questions --out ${slashed(resolve(c.dir))}/01-masters.md --next "${afterLfm(c)}" 분야: 요청의 분야.`) : doneCommand(c);
+    if (c.missing.length) return lfmNow(c);
+    return lfmShort(c.dir) ? `lfm 을 더 부르지 않음. 전문가 조사가 모자란 사실은 장부가 적음. summary 에는 실제로 한 것만 적고 ${doneCommand(c)}` : doneCommand(c);
   },
   interview: (c) => (c.lacks("02-spec.md")
     ? withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`) : doneCommand(c)),
@@ -463,6 +493,12 @@ function checkEarly(dir, event, meta) {
   if (early.length) throw new UsageError(earlyLine(early, meta.tree));
 }
 
+function stageNow(dir, id, meta, events) {
+  const missing = missingOf(dir, id, events);
+  return `지금 할 일 하나: ${NOW[id]({ dir, id, meta, events, missing, codex: meta.runtime === "codex", agents: meta.agents ?? AGENTS_DEFAULT,
+    mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}`;
+}
+
 export function nowLine(dir) {
   const meta = readRun(dir);
   const { events } = readEvents(dir);
@@ -472,13 +508,10 @@ export function nowLine(dir) {
   const where = `지금은 ${stageNo(current)}. `;
   if (early.length) return `${where}먼저 할 일 하나: ${earlyLine(early, meta.tree)}. 그다음 \`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
-  const say = (what) => `${where}${rule}지금 할 일 하나: ${what}`;
   if (stages.find((s) => s.id === current).status !== "started") {
-    return say(meta.skip?.includes(current) ? `${ledgerCommand(dir, current, "skipped")} --reason "--skip=${current}"\`` : `${ledgerCommand(dir, current, "started")}\``);
+    return `${where}${rule}지금 할 일 하나: ${meta.skip?.includes(current) ? `${ledgerCommand(dir, current, "skipped")} --reason "--skip=${current}"\`` : `${ledgerCommand(dir, current, "started")}\``}`;
   }
-  const missing = missingOf(dir, current, events);
-  return say(NOW[current]({ dir, id: current, meta, missing, codex: meta.runtime === "codex", agents: meta.agents ?? AGENTS_DEFAULT,
-    mine: events.slice(freshFrom(current, events)).filter((e) => e.stage === current), lacks: (file) => missing.includes(file) }));
+  return `${where}${rule}${stageNow(dir, current, meta, events)}`;
 }
 
 // The first line of the final report. Anything but a finished chain starts with STOPPED and names the stages.
@@ -551,8 +584,12 @@ const reasonsIn = (events, { item }) => new Map(events.flatMap((e) => e.checklis
   .filter((c) => c.item === item && c.ref && c.why?.trim()).map((c) => [c.ref, c.why]));
 
 // What the ledger itself adds to a stage's end: nothing the model says can leave it out.
-function approvalFacts(dir, event) {
+function endFacts(dir, event) {
   if (event.status !== "done") return {};
+  if (event.stage === "research") {
+    const short = lfmShort(dir);
+    return short ? { lfmShort: { ...short, backs: lfmBacks(readEvents(dir).events) } } : {};
+  }
   if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
   if (event.stage !== "visual") return {};
   const { events } = readEvents(dir);
@@ -590,6 +627,9 @@ export function expectedChecklist(dir, events) {
       why: `${path} ${how}. ${reasons.has(path) ? `${kind.told}: ${reasons.get(path)}` : "까닭이 기록되지 않음"}` }));
   });
 }
+
+// What the ledger itself puts before a person, ahead of the entries the chain recorded.
+export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -705,7 +745,10 @@ export function appendEvent(dir, raw, now = new Date()) {
   checkGate(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
-  Object.assign(event, approvalFacts(dir, event));
+  return appendLine(dir, Object.assign(event, endFacts(dir, event)));
+}
+
+function appendLine(dir, event) {
   const file = join(dir, "events.jsonl");
   appendFileSync(file, `${needsNewline(file) ? "\n" : ""}${JSON.stringify(event)}\n`);
   return event;
@@ -1083,7 +1126,9 @@ const COMMANDS = {
     const sum = summarize(events);
     const open = sum.overall === "running" && sum.stages.some((s) => s.id === sum.current && s.status === "started");
     const handoff = open ? handoffLine(dir, meta, sum.current) : null;
-    return { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
+    const shown = { id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
+    if (open && sum.current === "research" && onlyLfm(missingOf(dir, "research", events))) countBack(dir, events);
+    return shown;
   },
 };
 
