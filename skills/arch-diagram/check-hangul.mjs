@@ -6,7 +6,7 @@
 // Java 는 없는 글꼴 이름을 말없이 다른 글꼴로 바꾸고 fc-list 와 다른 이름을 쓰기도 해서, 이름이 아니라 그린 결과를 본다. JRE 만 있어도 된다.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,14 +38,19 @@ const probe = (font, text) => `@startuml\n${font ? `skinparam defaultFontName "$
 
 /** 글꼴마다 한글을 그리는지: Map(이름 -> true/false). 그리지 못하면 던진다. */
 export function drawsHangul(jar, fonts, java = ["java"]) {
-  const dir = mkdtempSync(join(tmpdir(), "check-hangul-"));
+  const dir = mkdtempSync(join(tmpdir(), "check-hangul-")), errors = join(dir, "stderr");
   try {
     const names = fonts.flatMap((font, i) => [["a", "가가가"], ["b", "나나나"]].map(([k, text]) => {
       writeFileSync(join(dir, `f${i}${k}.puml`), probe(font, text));
       return `f${i}${k}`;
     }));
-    const r = spawnSync(java[0], [...java.slice(1), "-Djava.awt.headless=true", "-jar", jar, "-charset", "UTF-8", "-tpng", ...names.map((n) => `${n}.puml`)], { cwd: dir, encoding: "utf8", windowsHide: true });
-    if (r.error || r.status !== 0) throw new Error(r.error?.message ?? `PlantUML 종료 코드 ${r.status}. ${r.stderr.trim()}`);
+    // stdin 은 비우고 오류 글은 파일로 받는다. Codex 의 Linux 샌드박스에서는 Node 가 만든 파이프가 막혀, 잘 끝난 실행도 EPERM 이 된다
+    const log = openSync(errors, "w");
+    let r;
+    try {
+      r = spawnSync(java[0], [...java.slice(1), "-Djava.awt.headless=true", "-jar", jar, "-charset", "UTF-8", "-tpng", ...names.map((n) => `${n}.puml`)], { cwd: dir, stdio: ["ignore", "ignore", log], windowsHide: true });
+    } finally { closeSync(log); }
+    if (r.error || r.status !== 0) throw new Error(r.error?.message ?? `PlantUML 종료 코드 ${r.status}. ${readFileSync(errors, "utf8").trim()}`);
     const picture = (name) => pictureOf(readFileSync(join(dir, `${name}.png`)));
     return new Map(fonts.map((font, i) => [font, picture(`f${i}a`) !== picture(`f${i}b`)]));
   } finally {
