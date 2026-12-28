@@ -65,10 +65,14 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 토큰 규약, 스샷/테스트 툴링, 재사용할 기존 컴포넌트. **React/Vue/Tailwind/Playwright 등을 repo 증거
 없이 하드코딩 금지.**
 
-스샷에 쓸 브라우저는 이미 깔린 것부터 찾는다: `PLAYWRIGHT_BROWSERS_PATH` 의 폴더, 없으면 Playwright 기본 폴더
-(Linux `~/.cache/ms-playwright`, macOS `~/Library/Caches/ms-playwright`, Windows `%LOCALAPPDATA%\ms-playwright`),
-그다음 시스템의 Chrome, Edge, Chromium. 모두 보기 전에는 없다고 하지 않는다. 내려받는 설치(`playwright install` 등)는
-사용자가 허락한 뒤에만 한다.
+스샷은 repo 에 스크린샷 도구(Playwright 시험 등)가 있으면 그것으로 찍고, 없으면 이 명령으로 찍는다. 찍는 스크립트를 새로 쓰지 않는다.
+
+`node '<S>/references/shot.mjs' '<주소나 html 파일>' '<나올 그림.png>' --viewport <가로>x<세로>`
+
+- 이미 깔린 브라우저를 스스로 찾는다. 차례는 환경 변수 `CHROME`, Playwright 폴더의 chrome-headless-shell, 시스템의 Chrome, Edge, Chromium, Playwright 폴더의 Chromium
+- 화면 상태는 `--do "<JS>"`(누르기 등, 여러 번), `--reload`, `--dark`, `--wait <ms>` 로 만든다. JS 안은 작은따옴표를 쓰고, 큰따옴표가 있으면 `.js` 파일에 적어 그 경로를 준다
+- 종료 3 이면 브라우저가 없거나 뜨지 않은 것이다. Codex 샌드박스에서는 같은 명령을 `sandbox_permissions: "require_escalated"` 로 다시 청한다. 내려받는 설치(`playwright install` 등)는 사용자가 허락한 뒤에만 한다
+- Windows 에서는 `chrome.exe`, `msedge.exe` 를 직접 띄우지 않는다. 전체판 Chrome, Edge 는 새 프로필로 뜰 때마다 빈 암호 로그온을 시도해, 스샷을 되풀이하면 사용자의 계정이 잠긴다. repo 의 도구가 시스템의 Chrome, Edge 를 띄우게 돼 있어도 이 명령으로 찍는다
 
 ### 2. 비주얼 레퍼런스 확립
 - **라이브 URL**: URL 파생 레퍼런스를 아티팩트에 기록 + viewport·콘텐츠 상태·인터랙션 제약 반영.
@@ -109,7 +113,7 @@ ralph 의 검토자를 비롯한 하위 에이전트가 끝나면 알림이 온�
 ### 5. 스샷마다 Visual Verdict
 화면 코드를 고칠 때마다 이 순서로 한 바퀴를 돈다. 스샷을 보고 바로 다음 편집으로 넘어가지 않는다.
 
-1. 기록된 viewport/state 로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올리고, 번호가 붙은 스샷은 모두 판정을 받는다. 고치기 전 화면은 번호 없이 `before.png` 로 둔다. 판정은 그 스샷과 레퍼런스에만 맞으므로, 판정받은 번호를 덮어쓰면 판정이 없어진다. 찍은 뒤 4단계의 `next` 를 돌린다. `diff-<n>.md`(6단계)를 쓰고 다음 할 일을 낸다
+1. 기록된 viewport/state 로 1단계의 명령으로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올리고, 번호가 붙은 스샷은 모두 판정을 받는다. 고치기 전 화면은 번호 없이 `before.png` 로 둔다. 판정은 그 스샷과 레퍼런스에만 맞으므로, 판정받은 번호를 덮어쓰면 판정이 없어진다. 찍은 뒤 4단계의 `next` 를 돌린다. `diff-<n>.md`(6단계)를 쓰고 다음 할 일을 낸다
 2. 아래 판정 에이전트를 띄워 `next` 가 낸 지시를 그대로 준다. `visual-verdict` 스킬을 부르거나 이 세션이 판정 JSON 을 답으로 쓰지 않는다. 그 답에서 턴이 끝나 작업이 멈춘다
 3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장하고, 같은 턴에서 `next` 를 다시 돌린다
 4. 종료 1 이면 `next` 가 낸 측정값대로 고치고 1로 돌아간다. 판정자의 말보다 측정값이 먼저다. 종료 0(90 이상)이면 ralph 의 검토와 정리로 넘어간다
@@ -157,7 +161,7 @@ Source URL(URL 파생 시): <url·권한/범위 노트>
 Viewport/콘텐츠 상태: <viewport·route/state·seed/login 가정>
 인터랙션 패리티: <가시 컨트롤·제외 항목>
 Route/표면: <route 또는 컴포넌트>
-스샷 명령: <명령·viewport>
+스샷 명령: <1단계의 명령·viewport. 다른 방법으로 브라우저를 띄우지 않는다>
 스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
 스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 같은 next 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
 수용 기준: next 가 종료 0(마지막 shot 의 verdict 가 score ≥ 90). JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
