@@ -3,17 +3,23 @@
 // that called the skill). Runs ended in the middle of a stage with "next I will ..." as their last words, whatever the
 // text said: while a run this session records is going on, the turn does not end, and the reason is the ledger's `now`.
 //
+// Once a run has ended, the last answer is chain-final.mjs's text: a session that stopped its run read a part of that text
+// and wrote an answer of its own, without the headline. It is asked for ANSWER_BACKS times at most.
+//
 // Let through: a question recorded with `chain-ledger.mjs wait` (or one the ledger knows is due), background work that
-// wakes the session by itself, a sub-agent, another session's run, a run that is done, stopped or failed, and LIMIT
-// stops with nothing new in the ledger. Claude Code runs no Stop hook on a user's interrupt.
+// wakes the session by itself, a sub-agent, another session's run, a run whose last answer is given, and LIMIT stops
+// with nothing new in the ledger. Claude Code runs no Stop hook on a user's interrupt.
 // BANKER_NO_CHAIN_CONTINUE turns it off. Any error lets the turn end: exit 0, nothing printed.
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asksUser, finalCommand, nowLine, readEvents, readRun, readTurn, stopCommand, summarize, waitCommand, writeTurn } from "./chain-ledger.mjs";
+import { flat } from "./chain-spec.mjs";
 
 const LIMIT = 5; // stops in a row with no new record
 const TOTAL = 100; // all the stops of one run
+const ANSWER_BACKS = 2;
+const ANSWER_DUE = 30 * 60 * 1000; // an end older than this belongs to an earlier turn
 const BASE = join(".omc", "ultra-chain");
 const RUN_ID = /^\d{6}-\d{4}-[0-9a-f]+$/;
 
@@ -55,6 +61,26 @@ function reasonFor(dir, meta, stage, count) {
     `(새 기록 없이 멈추려 한 횟수 ${count}/${LIMIT})`].join(" ");
 }
 
+// Whether `said` is the text of final.md, by its first line and its headings.
+function isFinal(said, text) {
+  const [first, ...rest] = text.split(/\r?\n/).map(flat).filter(Boolean);
+  const got = flat(said);
+  return got.startsWith(first) && rest.filter((line) => line.startsWith("## ")).every((line) => got.includes(line));
+}
+
+// The run has ended: the reason to ask for its last answer, or null when it is given, asked for often enough, or not due.
+function answerReason({ dir, turn }, events, said) {
+  const { t } = events.filter((e) => e.status !== "note").at(-1) ?? {};
+  if (typeof said !== "string" || turn.answered === t || !(Date.now() - Date.parse(t) < ANSWER_DUE)) return null;
+  const file = join(dir, "final.md");
+  const made = existsSync(file) && statSync(file).mtimeMs >= Date.parse(t);
+  const nth = (turn.asked?.t === t ? turn.asked.nth : 0) + 1;
+  const given = made && isFinal(said, readFileSync(file, "utf8"));
+  writeTurn(dir, { ...turn, ...(given || nth >= ANSWER_BACKS ? { answered: t } : {}), asked: { t, nth } });
+  return given ? null : `ultra-chain 실행의 마지막 답이 아직 아님. 손으로 쓴 요약은 최종 보고가 아님. ${finalCommand(dir)} 를 돌리고(파일로 돌리거나 자르지 않음), 출력이 잘렸으면 ${file} 을 파일 도구로 끝까지 읽어, `
+    + `[보낼 글] 과 [보낼 글 끝] 사이를 첫 줄부터 글자 그대로 마지막 답으로 보냄. 덧붙이지 않음(이 까닭으로 돌려보내는 것은 많아야 ${ANSWER_BACKS}번, 지금 ${nth}번째)`;
+}
+
 /**
  * Whether this turn's last words are the chain's, not those of the interview or lfm it called: hooks/reply-check.mjs then
  * asks for nothing (the hooks all run at every stop of the session). So while an --auto run goes on, and once a run has
@@ -79,7 +105,8 @@ export function decide(input, env = process.env) {
   const meta = readRun(run.dir);
   const { events } = readEvents(run.dir);
   const { overall, current } = summarize(events);
-  if (!events.length || overall !== "running") return null;
+  if (!events.length) return null;
+  if (overall !== "running") return answerReason(run, events, input.last_assistant_message);
   if (waits(run, events.at(-1), input.prompt_id ?? null) || asksUser(run.dir)) return null;
   const { count, total } = countStop(run, events);
   return count > LIMIT || total > TOTAL ? null : reasonFor(run.dir, meta, current, count);

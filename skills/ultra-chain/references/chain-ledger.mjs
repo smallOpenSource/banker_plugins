@@ -14,6 +14,8 @@
 //                               [--unverified <box,...> --why <text>]
 //   node chain-ledger.mjs gates <run> --file <g>/evidence.md --round <k> [--stage <id>]
 //                               (ralph-qa's gate-evidence.mjs records of iteration <k>; observed only)
+//   node chain-ledger.mjs compare <run>
+//                               (mock/expected against actual/, written to visual/compare-r<k>.md: chain-compare.mjs)
 //   node chain-ledger.mjs wait <run> --ask <the question>
 //                               (before a turn that ends on a question to the user: chain-stop.mjs then lets it end)
 //   node chain-ledger.mjs show <run>
@@ -23,7 +25,8 @@
 // what it must leave since it was last reopened; GATES below. Missing results of lfm send the research stage back twice
 // at most; then it ends with that fact in the last answer. The build does not start while product files changed since
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
-// changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
+// changed after its approval has no reason on the checklist. The interview is sent back twice at most for a spec that does
+// not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back once).
 import { spawnSync } from "node:child_process";
@@ -35,7 +38,9 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { clearCall, modesOn, ralphStep, sessionLine, sessionOf } from "./chain-build.mjs";
+import { clearCall, modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { compareExpected, isOutput } from "./chain-compare.mjs";
+import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -415,6 +420,11 @@ function lfmChecklist(events) {
 // An ended stage whose end came before such work on an earlier stage: it has to be done again.
 const outdated = (id, events) => events[freshFrom(id, events) - 1]?.stage !== id;
 
+const COMPARE_LACK = "compare 기록";
+const isCompare = (t) => t.where.startsWith("compare:");
+const toCompare = (dir) => expectedHashes(dir).map(([path]) => path).filter(isOutput);
+const compared = (dir, mine) => !readRun(dir).compares || mine.some((e) => e.tests?.some(isCompare)) || !toCompare(dir).length;
+
 // `ending` is the `done` about to be recorded: its own verdict counts too.
 function missingOf(dir, id, events, ending = []) {
   const { files = [], approvals = [], views, lfm } = GATES[id];
@@ -422,7 +432,7 @@ function missingOf(dir, id, events, ending = []) {
   // A run begun before the ledger took ralph-qa's report itself (no `reports` in run.json) is asked for the file only.
   const there = (f) => (f === REPORT_FILE[id] && readRun(dir).reports ? hasReport(mine) : hasFile(dir, f));
   return [...files.filter((f) => !there(f)), ...approvals.filter((names) => !approved(mine, names)).map(approvalName),
-    ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir, events) : [])];
+    ...(views && !compared(dir, mine) ? [COMPARE_LACK] : []), ...(views && !mine.some((e) => e.visual?.length) ? ["visual 기록"] : []), ...(lfm ? lfmGap(dir, events) : [])];
 }
 
 // A stage still open, for a refusal and for `next`: what to call and what is not there yet. A reopened stage that
@@ -448,6 +458,20 @@ function checkGate(dir, event, meta) {
   const back = onlyLfm(missing) ? `. handoff: ${handoffLine(dir, meta, event.stage)} ${stageNow(dir, event.stage, meta, events)}` : "";
   if (back) countBack(dir, events);
   throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${back}`);
+}
+
+// The interview's end waits for a spec of the form (chain-spec.mjs), SPEC_BACKS times at most. Then it is taken as it is,
+// and what is missing or stands elsewhere goes before a person.
+const SPEC_BACKS = 2;
+const specOf = (dir) => (hasFile(dir, "02-spec.md") ? readFileSync(join(dir, "02-spec.md"), "utf8").replace(/^\uFEFF/, "").replaceAll("\r\n", "\n") : "");
+const specBacks = (events) => events.slice(freshFrom("interview", events)).filter((e) => e.specBack).length;
+const specTodo = (dir, gap) => `02-spec.md 를 고친 뒤 ${doneCommand({ dir, id: "interview" })}. 모자란 것: ${gap.join(". ")}. 틀에 없는 절의 줄은 정한 것이면 "${DECIDED}" 절로, 아니면 맞는 절로 옮김. 틀: ${SPEC_FORM}`;
+function checkSpec(dir, event, meta) {
+  if (!meta?.specForm || event.stage !== "interview" || event.status !== "done") return;
+  const [gap, nth] = [specGap(specOf(dir)), specBacks(readEvents(dir).events) + 1];
+  if (!gap.length || nth > SPEC_BACKS) return;
+  appendLine(dir, { t: new Date().toISOString(), stage: "interview", status: "note", specBack: nth });
+  throw new UsageError(`interview 의 done 을 아직 기록하지 않았습니다. 명세가 틀과 다릅니다(이 까닭으로 돌려보내는 것은 많아야 ${SPEC_BACKS}번, 지금 ${nth}번째).\n[지금 할 일] ${specTodo(dir, gap)}`);
 }
 
 // A stage that ralph-qa judged and that stops: the last answer has its declaration only when the report came in. One run
@@ -501,7 +525,12 @@ function givenUp(dir, event, events, meta, at) {
 // Two seats that say the opposite of each other, or of the round before, leave the chain a choice to make, not a stop: one
 // --auto run gave up in round 2 of 5 for that, with the answer both seats would take already in its last words.
 export const DECIDE = "정하는 규칙: 명세의 수용 기준이 먼저임. 명세에 없으면 요청을 어기지 않는 가장 좁은 안(지적이 든 입력까지만 바꾸고 나머지는 지금 동작대로)으로 정함. "
-  + "정한 것은 02-spec.md 의 가정에 까닭과 함께 적고 새 번호의 수용 기준으로 더하며, checklist 에도 적음";
+  + `정한 것은 02-spec.md 의 "${DECIDED}" 절에 까닭과 함께 한 줄로 적고 새 번호의 수용 기준으로 더함(사람이 볼 것에는 장부가 넣음)`;
+// What the critic seats judge by. Told only to look for input that is stored without a word, they found one more shape every
+// round, each fix broke a criterion, and the run ended after eight rounds of five.
+export const JUDGE_BY = "판정의 기준은 02-spec.md 의 수용 기준과 '" + DECIDED + "' 절이고, 계획의 원칙보다 앞섬. 거기서 정한 모양은 정한 대로 되면 결함이 아님. "
+  + "거기에 없는 모양은 사용자가 요청의 글대로 칠 만한 것 두세 가지를 임시 데이터 폴더나 임시 HOME 에서 실제로 돌려 보고, 말없이 다른 뜻으로 저장되거나 버려지면 고칠 것으로 냄. "
+  + "이 변경의 옵션이나 인자를 쓰려던 것으로 보이지 않는 입력이 전과 같게 되는 것은 결함이 아님.";
 const LOOP = { plan: "ralph-qa", build: "critic", qa: "ralph-qa" };
 const ROUND_BACKS = 2;
 
@@ -543,6 +572,17 @@ function checkRounds(dir, event, meta) {
     + "사용자가 멈추라고 했거나, 승인이나 권한이나 도구가 정말 없거나, 되돌릴 수 없는 동작을 정해야 할 때만 같은 명령을 다시 돌립니다"
     + `(이 회차에서는 ${ROUND_BACKS}번까지 돌려보내고 그다음에 받음. 지금 ${backs + 1}번째)`);
 }
+
+// The critic seats have no script that counts their rounds, so the ledger does: no round after the last one.
+function checkSpentRounds(dir, event, meta) {
+  if (!meta?.gated || event.stage !== "build" || !isCritic(event)) return;
+  const mine = sinceHalt("build", readEvents(dir).events);
+  if (!spentRounds(dir, mine, meta) || mine.some((e) => isCritic(e) && (e.round ?? 1) === (event.round ?? 1))) return;
+  throw new UsageError(`critic 의 ${event.round ?? 1}회차를 기록하지 않았습니다.\n[지금 할 일] ${spentText(dir, mine, meta)}`);
+}
+const spentRounds = (dir, mine, meta) => roundsOf(dir, "build", mine, meta).left === 0 && !approved(mine, GATES.build.approvals[1]);
+const spentText = (dir, mine, meta) => `critic 검토가 최대 ${roundsOf(dir, "build", mine, meta).max}회차를 다 씀. 더 띄우지 않고 코드도 더 고치지 않음. ${stopCommand(dir, "build")} 로 기록하고(까닭에 풀리지 않은 지적) `
+  + `${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
 
 const planRoundNow = (dir, used, max) => {
   const folders = planFolders(dir).map((d, i) => `${i + 1}회차 ${d}`).join(", ");
@@ -597,7 +637,7 @@ export function nextStep(dir) {
 // The way back into the chain, to put as it is at the end of an inner skill's args: after ralplan's long text one run
 // forgot the chain, called ralph with no build stage open, and asked the user in spite of --auto.
 const INNER_SKILLS = ["research", "interview", "plan", "build", "qa"];
-export const slashed = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+export { slashed };
 // The command that makes the page again and hands back the last answer: a run that wrote its own left out the headline,
 // the stage table and the verdict lines.
 export const finalCommand = (dir) => `\`node "${slashed(fileURLToPath(new URL("./chain-final.mjs", import.meta.url)))}" "${slashed(resolve(dir))}"\``;
@@ -608,6 +648,7 @@ export function handoffLine(dir, meta, id) {
   const early = STAGE_IDS.indexOf(id) < STAGE_IDS.indexOf("build");
   return [`이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`${ledger} show ${run}\` 를 돌려 출력의 now 를 이어서 한다.`,
     ...(meta.auto === true ? ["이 실행은 --auto 다. 비용이나 작은 작업이라는 까닭으로 멈추거나 선택지를 내지 않고, 검토자의 답을 받은 턴에서도 다음 단계를 이어 한다."] : []),
+    ...(id === "interview" && meta.specForm ? [`${SPEC_FORM}.`] : []),
     ...(["plan", "build"].includes(id) && sessionLine(meta) ? [sessionLine(meta)] : []),
     ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
@@ -674,7 +715,8 @@ function lfmNow(c) {
 
 // The build of a ralph already called, one step at a time (chain-build.mjs): one run called it, left its PRD as it was made
 // and went on to the critic seats by itself; another was told all the steps at once and did none.
-const signoffCommand = (c) => `\`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(c.meta.repo)}"\``;
+const signoffCommand = (c) => `\`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(c.meta.repo ?? ".")}"\``;
+const compareCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" compare "${slashed(resolve(dir))}"\``;
 const showCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
 function ralphNow(c) {
   const begun = c.mine.find((e) => e.status === "started"); // the first: a resume starts the stage again
@@ -705,8 +747,11 @@ const NOW = {
     if (c.missing.length) return lfmNow(c);
     return lfmShort(c.dir) ? `lfm 을 더 부르지 않음. 전문가 조사가 모자란 사실은 장부가 적음. summary 에는 실제로 한 것만 적고 ${doneCommand(c)}` : doneCommand(c);
   },
-  interview: (c) => (c.lacks("02-spec.md")
-    ? withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`) : doneCommand(c)),
+  interview: (c) => {
+    const gap = c.meta.specForm && specBacks(c.events) < SPEC_BACKS ? specGap(specOf(c.dir)) : [];
+    if (!c.lacks("02-spec.md")) return gap.length ? specTodo(c.dir, gap) : doneCommand(c);
+    return withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`);
+  },
   plan: (c) => {
     const agreed = lackOf(c, GATES.plan.approvals[0]);
     if (agreed && c.codex) return `런타임 대응 절의 "Codex 의 계획 단계 고르기" 대로 \`$ralplan --deliberate\` 나 codex-plan.md 로 계획함.${agreed.again} 넘길 것은 3단계 1의 목록과 맨 끝의 \`handoff\``;
@@ -729,16 +774,21 @@ const NOW = {
       + (c.codex ? "" : ". 부른 뒤 코드를 고치기 전에 이 세션의 prd.json 을 계획의 이야기로 씀(5단계 2)");
     const seats = lackOf(c, GATES.build.approvals[1]);
     if (!seats) return doneCommand(c);
+    const since = sinceHalt("build", c.events);
+    if (c.meta.gated && spentRounds(c.dir, since, c.meta)) return spentText(c.dir, since, c.meta);
     const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
     if (modesOn(c.meta).some((m) => m.mode === "ralph")) return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand(c)} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(c.meta))}. 끝나면 ${showCommand(c.dir)} 로 다음 하나를 받음`;
-    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
+    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. ${seats.again ? `고칠 때 ${DECIDE}. ` : ""}회차마다 모든 좌석의 지시에 이 말을 그대로 넣음: "${JUDGE_BY}" 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
     if (!judged && c.missing.length && c.meta.reports) return reportNow(c);
     return c.missing.length ? qaNow(c) : doneCommand(c);
   },
-  visual: (c) => (c.missing.length ? `7단계대로 기계 대조, 캡처, 판정자 ${c.agents}명` : doneCommand(c)),
+  visual: (c) => {
+    if (c.lacks(COMPARE_LACK)) return `7단계 1대로 실제 출력을 \`${slashed(resolve(c.dir))}/actual/\` 에 mock/expected/ 와 같은 이름으로 만들고 ${compareCommand(c.dir)} 를 돌림. 대조 기록은 이 명령이 만드니 손으로 쓰지 않음. 출력의 now 가 그다음 일(캡처, 판정자)을 냄`;
+    return c.missing.length ? `7단계대로 ${c.mine.some((e) => e.tests?.some(isCompare)) ? "" : "기계 대조, "}캡처, 판정자 ${c.agents}명` : doneCommand(c);
+  },
   trace: (c) => `\`node "${slashed(fileURLToPath(new URL("./chain-report.mjs", import.meta.url)))}" "${slashed(resolve(c.dir))}"\` 를 돌리고 ${doneCommand(c)}`,
   share: (c) => `9단계대로 미리보기 서버를 띄우고 ${doneCommand(c)}`,
 };
@@ -881,6 +931,7 @@ function endFacts(dir, event) {
     const short = lfmShort(dir);
     return short ? { lfmShort: { ...short, backs: lfmBacks(readEvents(dir).events) } } : {};
   }
+  if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && specGap(specOf(dir)).length ? { specGap: specGap(specOf(dir)) } : {}) };
   if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
   if (event.stage !== "visual") return {};
   const { events } = readEvents(dir);
@@ -934,8 +985,21 @@ function planChecklist(events) {
   });
 }
 
+// What the spec settled without being asked. The first end since the interview last began is the mark: one recorded again
+// after the plan's review would take the lines that came with it for old ones.
+function specItems(dir, events) {
+  const text = specOf(dir);
+  if (!text) return [];
+  const [meta, begun] = [readRun(dir), events.map((e) => e.stage === "interview" && e.status === "started").lastIndexOf(true)];
+  const end = events.slice(begun + 1).find((e) => e.stage === "interview" && e.status === "done" && e.specLines);
+  const told = events.flatMap((e) => [...(e.added ?? []), ...(e.criteria ?? [])].map((c) => c.id));
+  const gap = meta.specForm && end ? specGap(text) : [];
+  return [...specChecklist(text, { form: meta.specForm === true, before: end?.specLines ?? null, told, auto: meta.auto === true }),
+    ...(gap.length ? [{ item: "명세가 틀을 갖추지 못한 채 단계가 끝남", ref: "02-spec.md", why: oneLine(gap.join(". "), 480) }] : [])];
+}
+
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...planChecklist(events), ...addedChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1024,7 +1088,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...agents, ...info, tree };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, specForm: true, compares: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -1095,7 +1159,9 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   checkQuorum(event, meta);
   checkSpent(events, event, given.from);
   checkGate(dir, event, meta);
+  checkSpec(dir, event, meta);
   checkRounds(dir, event, meta);
+  checkSpentRounds(dir, event, meta);
   checkStopped(dir, event, meta);
   checkGivenUp(dir, event, meta);
   checkEarly(dir, event, meta);
@@ -1500,7 +1566,7 @@ function keepBranch(dir) {
 
 const record = (dir, raw, file, given) => {
   const { event, notes } = settled(dir, raw, file);
-  const { declared, from, ...e } = appendEvent(dir, event, undefined, given);
+  const { declared, from, specLines: _lines, ...e } = appendEvent(dir, event, undefined, given);
   spent(file, dir);
   bindSession(dir);
   if (e.stage === "preflight" && e.status === "done") keepBranch(dir);
@@ -1525,6 +1591,9 @@ const COMMANDS = {
   event: (o) => {
     const dir = runDir(o);
     const { body, from } = eventFrom(o);
+    if (readRun(dir).compares && Array.isArray(body.tests) && body.tests.some((t) => String(t?.where).startsWith("compare:"))) {
+      throw new UsageError(`compare: 결과는 손으로 기록하지 않습니다.\n[지금 할 일] 실제 출력을 actual/ 에 둔 뒤 ${compareCommand(dir)} 를 돌리고(이미 돌렸으면 다시 하지 않음), 파일의 tests 에서 compare: 줄을 빼고 같은 명령을 다시 돌림`);
+    }
     return record(dir, body, o.file, { report: o.report, none: o["no-report"], from });
   },
   boxes: (o) => {
@@ -1554,6 +1623,20 @@ const COMMANDS = {
       + `, 기준선과 같은 실패 ${baseline}, 받지 않은 reported ${reported}건`;
     const artifacts = [{ label: `로컬 게이트 r${round}`, path: `qa/local-r${round}.md` }];
     return record(dir, { stage: o.stage ?? "qa", status: "note", round, summary, tests, artifacts });
+  },
+  compare: (o) => {
+    const dir = runDir(o);
+    const files = toCompare(dir);
+    if (!files.length) throw new UsageError("mock/expected 에 기대 파일이 없어 대조할 것이 없습니다. 캡처와 판정자로 넘어가십시오");
+    const { lines, cases } = compareExpected(dir, files);
+    const qa = Math.max(0, ...readEvents(dir).events.filter((e) => e.stage === "qa" && e.round).map((e) => e.round));
+    const log = `visual/compare-r${qa || 1}.md`;
+    mkdirSync(join(dir, "visual"), { recursive: true });
+    writeFileSync(join(dir, log), `${lines.join("\n")}\n`);
+    const whole = { name: "mock/expected", files: lines.length, same: cases.reduce((n, c) => n + c.same, 0) };
+    const tests = (cases.length > RECORDS.tests.max ? [whole] : cases).map((c) => ({ where: `compare:${c.name}`.slice(0, 100), os: hostOs(), status: c.same === c.files ? "pass" : "fail", tests: c.files, pass: c.same, fail: c.files - c.same, log }));
+    const summary = `기대 출력 대조 ${whole.files}개: 같음 ${whole.same}, 다름 ${whole.files - whole.same}`;
+    return { lines, ...record(dir, { stage: "visual", status: "note", summary, tests, ...(qa ? { round: qa } : {}) }) };
   },
   wait: (o) => {
     const dir = runDir(o);
@@ -1586,7 +1669,7 @@ export function main(argv, out = process.stdout, err = process.stderr) {
   try {
     const o = argv[0] === "init" ? { _: ["init"], argv: argv.slice(1) } : parseArgs(argv);
     const run = COMMANDS[o._[0]];
-    if (!run) throw new UsageError("명령은 init, event, boxes, gates, wait, show 중 하나입니다");
+    if (!run) throw new UsageError("명령은 init, event, boxes, gates, compare, wait, show 중 하나입니다");
     out.write(`${JSON.stringify(run(o), null, 1)}\n`);
     return 0;
   } catch (e) {

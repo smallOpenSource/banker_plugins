@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf, orderLine, progressLine, readEvents, readRun, runId, runPath, summarize } from "./chain-ledger.mjs";
+import { SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, JUDGE_BY, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf, orderLine, progressLine, readEvents, readRun, runId, runPath, slashed, summarize } from "./chain-ledger.mjs";
 import { REPORT_FILE, seatDiffs, seatsOf } from "./chain-declare.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
 import { reportLines } from "../../ralph-qa/references/seat-verdicts.mjs";
@@ -32,6 +32,13 @@ const repo = (name) => {
 };
 const at = (iso) => new Date(iso);
 const sink = () => ({ text: "", write(s) { this.text += s; } });
+/** What a command of the ledger printed; one that failed shows its own words. */
+const ran = (...args) => {
+  const [out, err] = [sink(), sink()];
+  const code = main(args, out, err);
+  assert.equal(code, 0, err.text);
+  return JSON.parse(out.text);
+};
 
 test("runPath keeps plain relative paths and refuses anything that leaves the run folder", () => {
   assert.equal(runPath("mock/home.png"), "mock/home.png");
@@ -644,7 +651,8 @@ test("AC6 show gives agents and agentsSource, null for a run from before --agent
 
 // ── stage gates: no stage starts or ends without what the one before it left ─
 
-const put = (dir, name) => writeFileSync(join(dir, name), "x\n");
+const SPEC = "# 명세\n\n## 항목과 가정\n- 1. 날짜를 저장함\n\n## 수용 기준\n- AC-1: 날짜가 보임\n\n## 요청 밖에서 정한 것\n- 붙여 쓴 값(--옵션=값): 해당 없음: 새 옵션이 없음\n- 되풀이: 해당 없음: 새 옵션이 없음\n- 자리: 해당 없음: 새 옵션이 없음\n- 모르는 옵션: 해당 없음: 새 옵션이 없음\n";
+const put = (dir, name) => writeFileSync(join(dir, name), name === "02-spec.md" ? SPEC : "x\n");
 // What ralph-qa's `report` leaves in its own folder <v>, outside the run folder.
 const reportText = (word, { round = 1, lens = "plan" } = {}) => ["프로브(관측): 미실행 (외부 플래그 없음)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 0 (사유: no-flag)",
   `            반복 ${round} = {backbone#1(plan) APPROVE, backbone#2(plan) APPROVE, backbone-si#3(${lens}) ${word}}`,
@@ -676,11 +684,46 @@ function runUpTo(last, opts = {}) {
   }
   return dir;
 }
-const showOf = (dir) => {
-  const out = sink();
-  assert.equal(main(["show", dir], out, sink()), 0);
-  return JSON.parse(out.text);
-};
+const showOf = (dir) => ran("show", dir);
+
+// Windows alone broke on a path that was not there (`replaceAll` of null): now every system refuses it.
+test("a run outside a repository, and one from before run.json named it, get every stage's now and handoff", () => {
+  assert.throws(() => slashed(undefined), TypeError);
+  for (const repo of [null, undefined]) for (const runtime of ["claude", "codex", null]) for (const [i, id] of STAGE_IDS.entries()) {
+    const dir = i ? runUpTo(STAGE_IDS[i - 1], { runtime }) : initRun({ base: "runs", cwd: fresh("bare"), runtime }).dir;
+    const meta = { ...readRun(dir), repo };
+    writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+    const begun = startOf(dir, id);
+    if (id === "build") put(dir, "05-baseline.md");
+    for (const o of [begun, showOf(dir)]) assert.doesNotMatch(JSON.stringify([o.now, o.handoff ?? ""]), /undefined|"null"/, `${runtime} ${id}`);
+  }
+});
+
+test("a spec without its form is sent back twice with what it lacks; then it is taken, and a person is told", () => {
+  const dir = runUpTo("research", { auto: true });
+  assert.match(startOf(dir, "interview").handoff, /## 요청 밖에서 정한 것/);
+  const stray = `${SPEC.replace("- 자리: 해당 없음: 새 옵션이 없음\n", "")}\n## 추가 범위 결정\n두 번 준 --due 는 거부한다.\n`;
+  writeFileSync(join(dir, "02-spec.md"), stray);
+  assert.match(showOf(dir).now, /모자란 것: "자리[^"]*" 줄이 없거나 비어 있음\. 틀에 없는 절 "추가 범위 결정": 두 번 준 --due 는 거부한다/);
+  for (const nth of [1, 2]) {
+    const r = recordOf(dir, "interview", "done");
+    assert.equal(r.code, 2);
+    assert.match(r.err, new RegExp(`많아야 2번, 지금 ${nth}번째\\)\\.\\n\\[지금 할 일\\] 02-spec\\.md 를 고친 뒤 .*--stage interview --status done`));
+  }
+  assert.equal(recordOf(dir, "interview", "done").status, "done", "there is an end to it");
+  const told = () => ledgerChecklist(dir, readEvents(dir).events).map((c) => `${c.item} | ${c.why}`).join("\n");
+  assert.match(told(), /명세의 "추가 범위 결정" 절에 적은 것: 두 번 준 --due 는 거부한다\.[^]*명세가 틀을 갖추지 못한 채 단계가 끝남 \| "자리/);
+
+  const good = runUpTo("research", { auto: true });
+  startOf(good, "interview");
+  put(good, "02-spec.md");
+  const done = recordOf(good, "interview", "done");
+  assert.deepEqual([done.status, "specLines" in done], ["done", false], "the hashes are the ledger's own business");
+  writeFileSync(join(good, "02-spec.md"), SPEC.replace("- 1. 날짜를 저장함", "- 1. 날짜를 저장함\n- 2. 두 번 준 --due 는 거부함").replace("- AC-1: 날짜가 보임", "- AC-1: 날짜가 보임\n- AC-2: 두 번은 종료 2"));
+  assert.equal(recordOf(good, "interview", "done").status, "done", "recorded again: the first end stays the mark");
+  const later = ledgerChecklist(good, readEvents(good).events).map((c) => c.item);
+  assert.deepEqual(later.slice(1), ["모호성 제거가 끝난 뒤 명세에 더한 것: 2. 두 번 준 --due 는 거부함", "모호성 제거가 끝난 뒤 묻지 않고 정한 수용 기준 AC-2"]);
+});
 
 test("a start hands back the rule that the next stage's files wait for its own start, and the ledger keeps no copy", () => {
   const dir = runUpTo("research");
@@ -702,11 +745,7 @@ const withSession = (id, f) => {
   process.env.CLAUDE_CODE_SESSION_ID = id;
   try { return f(); } finally { before === undefined ? delete process.env.CLAUDE_CODE_SESSION_ID : (process.env.CLAUDE_CODE_SESSION_ID = before); }
 };
-const startOf = (dir, stage) => {
-  const out = sink();
-  assert.equal(main(["event", dir, "--stage", stage, "--status", "started"], out, sink()), 0);
-  return JSON.parse(out.text);
-};
+const startOf = (dir, stage) => ran("event", dir, "--stage", stage, "--status", "started");
 
 test("a start and show hand back the way back into the chain for the inner skill's args", () => {
   const dir = runUpTo("interview");
@@ -861,7 +900,7 @@ test("--report refuses what is not ralph-qa's report, and leaves no line; --no-r
   assert.ok(!existsSync(join(dir, "03-ralph-qa.md")));
   recordOf(dir, "plan", "note", judged("ralph-qa"), ["--no-report", "폴더를 먼저 지움"]);
   assert.equal(recordOf(dir, "plan", "done").status, "done", "a report that is gone does not hold the chain");
-  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events), [{ item: "ralph-qa 보고 원문 없음", ref: "03-ralph-qa.md", why: "폴더를 먼저 지움" }]);
+  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events).filter((c) => c.ref !== "02-spec.md"), [{ item: "ralph-qa 보고 원문 없음", ref: "03-ralph-qa.md", why: "폴더를 먼저 지움" }]);
   assert.match(readFileSync(join(dir, "03-ralph-qa.md"), "utf8"), /^ralph-qa 보고 원문 없음: 폴더를 먼저 지움\n$/);
 });
 
@@ -1068,6 +1107,26 @@ test("--auto: every stage after the preflight is sent back twice for what it has
   assert.match(giveUp(unbegun, "interview"), /\[지금 할 일\] 지금 할 일 하나: `node "[^"]+" event "[^"]+" --stage interview --status started`/);
 });
 
+// The run of 2026-12-29 on Windows: rounds 6 to 8 of 5, each fix breaking what the one before had asked for.
+test("the critic loop ends with its last round: `now` is the stop, one more is not taken, and a run gone on with counts anew", () => {
+  const dir = runUpTo("mock", { ...AUTO_RUN, flags: { max: 2 } });
+  const round = (k, result = "ITERATE") => say(dir, "build", "note", { round: k, verdict: { by: "critic", result, seats: [1, 2, 3].map((i) => seat(i, result)) } });
+  say(dir, "build", "started");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  round(1);
+  assert.match(showOf(dir).now, /`critic#1 2회차`/);
+  round(2);
+  assert.match(showOf(dir).now, /critic 검토가 최대 2회차를 다 씀\. 더 띄우지 않고[^\n]*--stage build --status stopped --reason[^\n]*chain-final\.mjs/);
+  assert.throws(() => round(3), /critic 의 3회차를 기록하지 않았습니다\.\n\[지금 할 일\] critic 검토가 최대 2회차를 다 씀/);
+  round(2);
+  assert.equal(giveUp(dir, "build"), "");
+  say(dir, "build", "started");
+  round(3);
+  round(4, "APPROVE");
+  round(5);
+});
+
 test("a stop is taken at once: a loop that came to its end, a stage that left everything, the preflight, a run that asks", () => {
   const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
   assert.equal(giveUp(at("mock", "build"), "build", "stopped", { verdict: { by: "critic", result: "STOPPED" } }), "");
@@ -1098,7 +1157,7 @@ test("--auto: a review with rounds left is not stopped for seats that disagree, 
   const told = stopped(dir, "plan", none);
   assert.equal(told.code, 2);
   assert.match(told.err, /ralph-qa 검토가 2\/5회차라 아직 끝나지 않았습니다\. 검토자끼리 의견이 다르거나/);
-  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 가정[^\n]*checklist/);
+  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 "요청 밖에서 정한 것" 절[^\n]*새 번호의 수용 기준/);
   const [, script] = /\[지금 할 일\] [^\n]*`node "([^"]+seat-run\.mjs)" verdicts --max 5 --iter <회차> --from "<d>"`[^\n]*1회차 \/x\/ralph-qa\.1, 2회차 \/x\/ralph-qa\.2[^\n]*3회차를 돎\. short\.md 는 `node "[^"]+chain-plan\.mjs"/.exec(told.err);
   assert.ok(existsSync(script), script);
   assert.doesNotMatch(told.err, /--no-report/, "not the way out it took");
@@ -1145,11 +1204,7 @@ test("a run folder from before the gates is not checked", () => {
 
 // ── a finished stage opened again: only what came after it counts ────────────
 
-const nextOf = (dir, stage, status) => {
-  const out = sink();
-  assert.equal(main(["event", dir, "--stage", stage, "--status", status], out, sink()), 0);
-  return JSON.parse(out.text).next;
-};
+const nextOf = (dir, stage, status) => ran("event", dir, "--stage", stage, "--status", status).next;
 const statusOf = (dir) => Object.fromEntries(showOf(dir).stages.map((s) => [s.id, s.status]));
 const NO_QA = /없는 것: (?:03-ralph-qa\.md|qa\/ralph-qa-r<k>\.md), ralph-qa 의 APPROVE 판정$/;
 
@@ -1232,6 +1287,7 @@ function toVisual(dir) {
   say(dir, "build", "note", judged("ralph-reviewer"));
   say(dir, "build", "done", judged("critic"));
   say(dir, "qa", "done", judged("ralph-qa"));
+  if (readdirSync(join(dir, "mock", "expected")).length) ran("compare", dir);
   return say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] });
 }
 const items = (dir) => expectedChecklist(dir, readEvents(dir).events);
@@ -1288,6 +1344,46 @@ test("a run whose mock ended without the hashes is not compared, and an event ca
   assert.equal(toVisual(dir).expectedChanged, undefined);
   assert.deepEqual(items(dir), []);
   assert.throws(() => say(dir, "mock", "done", { expected: {} }), UsageError);
+});
+
+// ── the comparison of the visual stage ───────────────────────────────────────
+
+test("the ledger compares by itself and takes no other record of it: a difference stands as one", () => {
+  const { dir } = approvedRun();
+  const refused = recordOf(dir, "visual", "note", { tests: [{ where: "compare:cli", status: "pass", tests: 3, pass: 3, fail: 0 }] });
+  assert.deepEqual([refused.code, refused.added], [2, 0]);
+  assert.match(refused.err, /손으로 기록하지 않습니다\.\n\[지금 할 일\][^\n]*chain-ledger\.mjs" compare "/);
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "done", judged("critic"));
+  say(dir, "qa", "done", { round: 2, ...judged("ralph-qa") });
+  assert.match(startOf(dir, "visual").now, /7단계 1대로 실제 출력을 `[^`]*\/actual\/`[^\n]*compare "[^"]+"`/);
+  assert.throws(() => say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }), /없는 것: compare 기록$/);
+  for (const [name, body] of [["a.stdout", "b\n"], ["a.stderr", "\n"]]) writeFileSync(join(dir, "actual", name), body);
+  const first = ran("compare", dir);
+  assert.deepEqual(first.tests.map((t) => [t.where, t.status, t.pass, t.fail, t.log]), [["compare:a", "fail", 1, 1, "visual/compare-r2.md"], ["compare:web/home", "fail", 0, 1, "visual/compare-r2.md"]]);
+  assert.equal(readFileSync(join(dir, "visual", "compare-r2.md"), "utf8"), `${first.lines.join("\n")}\n`);
+  assert.match(first.now, /7단계대로 캡처, 판정자 3명/);
+  mkdirSync(join(dir, "actual", "web"));
+  writeFileSync(join(dir, "actual", "web", "home.json"), "{ }");
+  writeFileSync(join(dir, "actual", "a.stdout"), "a\n");
+  assert.deepEqual(ran("compare", dir).tests.map((t) => t.status), ["pass", "pass"]);
+  assert.equal(say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }).status, "done");
+});
+
+test("nothing expected is nothing to compare, and a run from before the command is not asked for it", () => {
+  const dir = runUpTo("qa");
+  const err = sink();
+  assert.equal(main(["compare", dir], sink(), err), 2);
+  assert.match(err.text, /기대 파일이 없어/);
+  const old = approvedRun().dir;
+  const meta = readRun(old);
+  delete meta.compares;
+  writeFileSync(join(old, "run.json"), JSON.stringify(meta));
+  assert.equal(recordOf(old, "visual", "note", { tests: [{ where: "compare:cli", status: "pass" }] }).status, "note");
+  writeFileSync(join(dir, "mock", "expected", "a.ignore.json"), "[]");
+  assert.equal(main(["compare", dir], sink(), sink()), 2, "a list of ignored fields alone is no output");
+  assert.equal(say(dir, "visual", "done", { visual: [{ name: "home", verdict: "unverified" }] }).status, "done");
 });
 
 // ── mock pages after the mock's approval ─────────────────────────────────────
@@ -1580,8 +1676,10 @@ test("inside a stage `now` moves on with what is there: lfm, the plan's judges, 
   assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic[^\n]*코드를 고치기 전에 이 세션의 prd\.json 을 계획의 이야기로 씀/);
   say(build, "build", "note", judged("ralph-reviewer"));
   assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워[^\n]*지시의 첫 줄은 글자 그대로 `critic#1 1회차`, `critic#2 1회차`, `critic#3 1회차`/);
+  assert.ok(nowAt(build).includes(`이 말을 그대로 넣음: "${JUDGE_BY}"`), "every seat of every round judges by the same words");
   say(build, "build", "note", { round: 1, verdict: { by: "critic", result: "ITERATE", seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: "ITERATE" })) } });
   assert.match(nowAt(build), /`critic#1 2회차`/);
+  assert.match(nowAt(build), /고칠 때 정하는 규칙: 명세의 수용 기준이 먼저임/);
   const codex = runUpTo("mock", { runtime: "codex" });
   say(codex, "build", "started");
   put(codex, "05-baseline.md");

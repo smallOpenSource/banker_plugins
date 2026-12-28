@@ -8,7 +8,11 @@ import { approved, ralphCalled, readReviews } from "./review-records.mjs";
 
 const STALE = 2 * 60 * 60 * 1000; // as OMC's Stop hook lets go of a state
 const MODES = ["ralph", "ralplan"];
-const slashed = (p) => (process.platform === "win32" ? p.replaceAll("\\", "/") : p);
+/** A path as a command line takes it on every system. What is no text is refused on every system: Windows alone broke on it. */
+export function slashed(p) {
+  if (typeof p !== "string") throw new TypeError(`경로가 글이 아님: ${p}`);
+  return process.platform === "win32" ? p.replaceAll("\\", "/") : p;
+}
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
 const changedAt = (file) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
 

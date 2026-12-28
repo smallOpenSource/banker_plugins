@@ -17,6 +17,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DECIDE, UsageError, appendPlanChange, git, readRun, slashed } from "./chain-ledger.mjs";
+import { AC_LINE, criteriaOf, flat } from "./chain-spec.mjs";
 
 const ROUNDS_FILE = ".plan-rounds.json";
 const SHOWN = 15;
@@ -24,25 +25,11 @@ const DOC_MAX = 1_000_000;
 const BASIS_MIN = 8;
 
 const readText = (file) => readFileSync(file, "utf8").replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
-const flat = (s) => String(s).replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
 const clip = (s, max = 220) => (flat(s).length > max ? `${flat(s).slice(0, max)} (줄임)` : flat(s));
 
 // ── the spec ─────────────────────────────────────────────────────────────────
 
-const AC_LINE = /^\s*(?:[-*+]\s+|\|\s*|#+\s+)?\**(AC-[A-Za-z0-9]+(?:-\d+)?)(?![\w-])/;
-
-// The criteria in order: Map(id -> text), a line and the indented lines under it.
-export function criteriaOf(spec) {
-  const out = new Map();
-  let id = null;
-  for (const line of spec.split("\n")) {
-    const begun = AC_LINE.exec(line)?.[1];
-    if (begun && !out.has(begun)) out.set(id = begun, line.trim());
-    else if (id && !begun && /^\s+\S/.test(line)) out.set(id, `${out.get(id)}\n${line.trimEnd()}`);
-    else id = null;
-  }
-  return out;
-}
+export { criteriaOf };
 
 // The user's own answers, word for word: the section stage 2 keeps them in.
 function answersOf(spec) {
