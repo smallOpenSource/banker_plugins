@@ -4,7 +4,9 @@
 // event). The time of every event is taken here, never written by the model. Pure Node, no dependencies.
 //
 //   node chain-ledger.mjs init --base <folder> [--runtime claude|codex] [--agents N] [--auto] [--skip <stage,...>] [--exclude]
-//                               (from the root of a repository; records the preflight's start too)
+//                               [--boxes all|none|<name,...>] [--max N] [--codex|--gemini|--opencode[=<model>]]
+//                               (from the root of a repository; records the preflight's start too. Takes every flag of
+//                               the skill as the user gave it; what init has no use for comes back in the later stages)
 //   node chain-ledger.mjs event <run> --stage <id> --status <status> [--file <event.json>] [--round <n>]
 //                               [--summary <text>] [--reason <text>] [--report <v>/report.md | --no-report <why>]
 //                               (ralph-qa's report, copied to 03-ralph-qa.md or qa/ralph-qa-r<k>.md: chain-declare.mjs)
@@ -186,6 +188,40 @@ function agentsOf(value) {
   return { agents: n, agentsSource: "flag" };
 }
 
+// ── the skill's other flags ──────────────────────────────────────────────────
+
+// Three Codex sessions of three handed init the user's whole flag line, and one, refused for `--boxes=none`, ended there.
+// So init takes them all: these it has no use for itself, but keeps in run.json (`flags`) and says again in the stages
+// that do (FLAGS_OF). `read` gives the value to keep, or undefined for one that is not of the form in `want`.
+const SEAT_FLAGS = ["codex", "gemini", "opencode"];
+const BOX_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const boxesOf = (v) => {
+  const names = v.split(",").map((x) => x.trim()).filter(Boolean);
+  const word = names.find((x) => /^(?:all|none)$/i.test(x));
+  if (word) return names.length === 1 ? word.toLowerCase() : undefined;
+  return names.length && names.every((x) => BOX_NAME.test(x)) ? names.join(",") : undefined;
+};
+const KEPT = {
+  boxes: { want: "all, none, 또는 등록된 박스 이름을 쉼표로 이은 것(--boxes=none, --boxes=win,mac)", read: boxesOf },
+  max: { want: "1~99 정수(--max=5)", read: (v) => (/^[1-9]\d?$/.test(v) ? Number(v) : undefined) },
+  ...Object.fromEntries(SEAT_FLAGS.map((k) => [k, { want: `값 없이 --${k}, 또는 모델 이름 하나(--${k}=<모델>)`, read: (v) => (v === true || /^[^\s"'`]+$/.test(v) ? v : undefined) }])),
+};
+const word = (key, value) => (value === true ? `--${key}` : `--${key}=${value}`);
+const FLAGS_OF = { plan: [...SEAT_FLAGS, "max"], build: ["max"], qa: ["boxes", ...SEAT_FLAGS, "max"] };
+
+// The end of a stage's `now` and of its to-do line: the flags given that this stage works by.
+function flagsNote(meta, id) {
+  const flags = meta.flags ?? {};
+  const kept = (keys) => keys.filter((k) => flags[k] !== undefined).map((k) => word(k, flags[k]));
+  const none = flags.boxes === "none";
+  if (id === "preflight") {
+    const all = [...(meta.auto ? ["--auto"] : []), ...(meta.skip?.length ? [`--skip=${meta.skip}`] : []), ...(meta.agentsSource === "default" ? [] : [`--agents=${meta.agentsAsked ?? meta.agents}`]), ...kept(Object.keys(KEPT))];
+    return meta.flags && all.length ? `. 끝 기록의 summary 에 적을 플래그: ${all.join(" ")}${none ? ". 테스트박스 점검(0단계 6)은 건너뜀" : ""}` : "";
+  }
+  const given = kept(FLAGS_OF[id] ?? []);
+  return given.length ? `. 받은 플래그: ${given.join(" ")}${id === "qa" && none ? "(박스 시험은 하지 않고 그 까닭을 기록함)" : ""}` : "";
+}
+
 const seatIds = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}#${i + 1}`);
 const sameIds = (ids, prefix, n) => ids.length === n && [...ids].sort().join("\n") === seatIds(prefix, n).sort().join("\n");
 
@@ -327,7 +363,7 @@ const approvalName = (names) => `${names.join(" 또는 ")} 의 APPROVE 판정`;
 const leavesOf = ({ files = [], approvals = [], views }) => [...files, ...approvals.map(approvalName), ...(views ? ["visual 기록"] : [])];
 
 const stageNo = (id) => `${STAGE_IDS.indexOf(id)}/${STAGES.length - 1} ${STAGES[STAGE_IDS.indexOf(id)].label}`;
-const todoLine = (id) => `${stageNo(id)}: ${GATES[id].calls}. 남길 것: ${leavesOf(GATES[id]).join(", ") || "없음"}`;
+const todoLine = (id, meta) => `${stageNo(id)}: ${GATES[id].calls}. 남길 것: ${leavesOf(GATES[id]).join(", ") || "없음"}${flagsNote(meta, id)}`;
 
 function hasFile(dir, name) {
   const at = join(dir, name);
@@ -539,7 +575,7 @@ function preflightNow(c) {
   const ask = dirty.length ? `${some}를 두고 진행할지 사용자에게 물음. 진행하면 ` : "";
   if (c.lacks("task.md")) return `${ask}파일 도구로 \`${slashed(resolve(c.dir))}/task.md\` 를 씀. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명`;
   const limit = c.codex ? "" : `(ralph 비용 한도는 ${c.meta.auto ? "0단계 8의 명령에 --auto 를 붙여 묻지 않고 정함" : "0단계 8의 명령으로 한 번 정함"})`;
-  return `0단계의 남은 점검을 마치고${limit}, 결과를 .event.json 의 summary 에 적어 ${doneCommand(c)}`;
+  return `0단계의 남은 점검을 마치고${limit}, 결과를 .event.json 의 summary 에 적어 ${doneCommand(c)}${flagsNote(c.meta, "preflight")}`;
 }
 
 // lfm's own script prints this line last, whether its check passed or not. Only single quotes: it stands inside double quotes in a
@@ -575,7 +611,7 @@ const NOW = {
     if (c.lacks("03-plan.md")) return "합의된 계획을 03-plan.md 로 복사(3단계 3)";
     const judged = lackOf(c, GATES.plan.approvals[1]);
     const typed = c.meta.reports ? `. 회차마다 \`<d>/short.md\` 는 ralph-qa 의 init 이 쓰라고 해도 손으로 쓰지 않고 ${roundCommand(c.dir)} 로 만듦` : "";
-    if (judged) return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=<--max 값, 없으면 5> 와 3단계 4의 목록.`)}${typed}`;
+    if (judged) return `${withArgs(c, `${bankerCall(c, "ralph-qa")}${judged.again}`, `--lens=plan --agents=${c.agents} --max=${c.meta.flags ? c.meta.flags.max ?? 5 : "<--max 값, 없으면 5>"} 와 3단계 4의 목록.`)}${typed}`;
     if (!c.missing.length) return doneCommand(c);
     return c.meta.reports ? reportNow(c) : "ralph-qa 의 보고 전문을 03-ralph-qa.md 로 저장(3단계 4)";
   },
@@ -642,7 +678,7 @@ export function asksUser(dir) {
 function stageNow(dir, id, meta, events) {
   const missing = missingOf(dir, id, events);
   return `지금 할 일 하나: ${NOW[id]({ dir, id, meta, events, missing, codex: meta.runtime === "codex", agents: meta.agents ?? AGENTS_DEFAULT,
-    mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}`;
+    mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}${id === "preflight" ? "" : flagsNote(meta, id)}`;
 }
 
 const beginNow = (dir, id, meta) => `지금 할 일 하나: ${meta.skip?.includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
@@ -867,7 +903,7 @@ function skipOf(value) {
   return list;
 }
 
-// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, auto, skip, exclude, now, rand.
+// Creates <base>/<id>/ with run.json and an empty events.jsonl. opts: base, cwd, runtime, agents, auto, skip, flags, exclude, now, rand.
 export function initRun(opts) {
   const o = { cwd: process.cwd(), runtime: null, exclude: false, now: new Date(), rand: randomBytes(2).toString("hex"), ...opts };
   if (!o.base) throw new UsageError("--base 가 필요합니다");
@@ -882,11 +918,11 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, auto: Boolean(o.auto), skip, ...agents, ...info, tree };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, reports: true, auto: Boolean(o.auto), skip, flags: o.flags ?? {}, ...agents, ...info, tree };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
-  return { dir, id, ...ignoreState(info.repo, dir, baseDir, o.exclude), todo: STAGE_IDS.map(todoLine) };
+  return { dir, id, ...ignoreState(info.repo, dir, baseDir, o.exclude), todo: STAGE_IDS.map((id) => todoLine(id, meta)) };
 }
 
 export function readRun(dir) {
@@ -1207,6 +1243,71 @@ export function parseArgs(argv) {
   return o;
 }
 
+// init's own words and every flag of the skill (its argument-hint), as `--key=value` or `--key value`. A seat's model may
+// be left out, so the word after `--codex` is one only when it looks like a model (a digit or a slash in it): the task
+// may stand there. Words that are no option are the task's and are left alone.
+const INIT_VALUES = ["base", "runtime", "agents", "skip", "run", "from", "boxes", "max"];
+export const SKILL_FLAGS = ["agents", "skip", "run", "from", "auto", ...Object.keys(KEPT)].map((k) => `--${k}`);
+const MODEL_LIKE = /^(?=.*[\d/])[A-Za-z][\w./:-]*$/;
+
+function valueFor(key, given, rest) {
+  if (given !== undefined) return given;
+  if (SEAT_FLAGS.includes(key)) return MODEL_LIKE.test(rest[0] ?? "") ? rest.shift() : true;
+  if (rest[0] === undefined || rest[0].startsWith("--")) throw new UsageError(`--${key} 에 값이 없습니다${KEPT[key] ? `. 맞는 꼴: ${KEPT[key].want}` : ""}`);
+  return rest.shift();
+}
+function switchOn(key, given) {
+  if (given === undefined || given === "true") return true;
+  if (given === "false") return false;
+  throw new UsageError(`--${key} 에는 값을 주지 않습니다(받은 값 ${given})`);
+}
+function parseInit(argv) {
+  const o = { flags: {}, unknown: [] };
+  const rest = [...argv];
+  while (rest.length) {
+    const arg = rest.shift();
+    const [, key, given] = /^--([^=]+)(?:=([^]*))?$/.exec(arg) ?? [];
+    if (!key) continue;
+    if (SWITCHES.has(`--${key}`)) o[key] = switchOn(key, given);
+    else if (INIT_VALUES.includes(key) || SEAT_FLAGS.includes(key)) keepValue(o, key, valueFor(key, given, rest));
+    else o.unknown.push(arg);
+  }
+  return o;
+}
+function keepValue(o, key, value) {
+  if (!KEPT[key]) { o[key] = value; return; }
+  o.flags[key] = KEPT[key].read(value);
+  if (o.flags[key] === undefined) throw new UsageError(`${word(key, value)} 의 값이 맞지 않습니다. 맞는 꼴: ${KEPT[key].want}. 잘못 옮긴 것이면 고쳐 다시 부르고, 사용자가 준 값 그대로면 이 까닭을 알리고 멈추십시오`);
+}
+
+// What init cannot do as asked, but the session can put right by itself: the refusal ends with that one thing. A refusal
+// without this line (not the root of a repository, a value only the user can change) is the one to stop at.
+const redo = (why, todo) => { throw new UsageError(`${why}\n[지금 할 일] ${todo}`); };
+const thisScript = () => `node "${slashed(fileURLToPath(import.meta.url))}"`;
+
+function checkInit(o) {
+  if (o.run !== undefined || o.from !== undefined) resumeInstead(o);
+  if (!o.base) redo("--base 가 필요합니다", '"시작" 절의 명령대로 --base 와 --runtime 을 넣어 다시 부름(Claude Code 는 --base .omc/ultra-chain --runtime claude, Codex 는 --base .omx/ultra-chain --runtime codex)');
+  if (!o.unknown.length) return;
+  const own = ["runtime", "agents", "skip"].filter((k) => o[k] !== undefined).map((k) => word(k, o[k]));
+  const args = [`--base "${o.base}"`, ...own, ...["exclude", "auto"].filter((k) => o[k]).map((k) => `--${k}`), ...Object.entries(o.flags).map(([k, v]) => word(k, v))];
+  redo(`모르는 옵션 ${o.unknown.join(" ")}. 이 스킬이 받는 플래그: ${SKILL_FLAGS.join(", ")}`,
+    `멈추지 않고 그 옵션만 빼고 다시 부름(이 스킬의 플래그를 잘못 적은 것이면 빼지 않고 고침). 뺀 것은 사용자에게 알림: \`${thisScript()} init ${args.join(" ")}\``);
+}
+
+// --run and --from belong to a resume, which begins with `show`: a second run is not made.
+function resumeInstead({ run, from, base }) {
+  if (from !== undefined && !STAGE_IDS.slice(1).includes(from)) throw new UsageError(`--from 은 단계 이름입니다(${STAGE_IDS.slice(1).join(", ")}). 받은 값 ${from}`);
+  if (run !== undefined && existsSync(join(run, "run.json"))) {
+    const begin = from ? ` 다음에 ${ledgerCommand(run, from, "started")}\` 를 돌림.` : "";
+    redo("--run 은 이어 하기라 init 으로 새 실행을 만들지 않습니다", `\`${thisScript()} show "${slashed(resolve(run))}"\` 를 돌림.${begin} 마지막 출력의 now 를 이어서 함(SKILL.md 의 "이어 하기" 절)`);
+  }
+  const why = run === undefined ? "--from 에는 --run=<실행 폴더> 가 함께 있어야 합니다" : `--run 이 실행 폴더가 아닙니다(run.json 없음): ${run}`;
+  const known = base && existsSync(base) ? readdirSync(base).filter((name) => existsSync(join(base, name, "run.json"))).sort().slice(-3).reverse() : [];
+  if (!known.length) throw new UsageError(`${why}. 이어 할 실행 폴더를 찾지 못했으니 사용자에게 알리고 멈추십시오`);
+  redo(why, `이어 하기 메모나 요약에서 실행 폴더를 찾아 \`${thisScript()} show "<실행 폴더>"\` 를 돌림. 최근 실행: ${known.map((name) => slashed(resolve(base, name))).join(", ")}`);
+}
+
 // Text of a JSON file whatever wrote it: a UTF-8 BOM is dropped, and UTF-16 (Windows PowerShell 5.1's `>`)
 // is decoded.
 export function decodeText(buf) {
@@ -1304,9 +1405,11 @@ const record = (dir, raw, file, given) => {
 };
 
 const COMMANDS = {
-  init: (o) => {
+  init: ({ argv }) => {
     needRepoRoot(process.cwd());
-    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, exclude: Boolean(o.exclude) });
+    const o = parseInit(argv);
+    checkInit(o);
+    const made = initRun({ base: o.base, runtime: o.runtime ?? null, agents: o.agents, auto: o.auto, skip: o.skip, flags: o.flags, exclude: Boolean(o.exclude) });
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     bindSession(made.dir);
     return { ...made, now: nowLine(made.dir) };
@@ -1373,7 +1476,7 @@ const COMMANDS = {
 
 export function main(argv, out = process.stdout, err = process.stderr) {
   try {
-    const o = parseArgs(argv);
+    const o = argv[0] === "init" ? { _: ["init"], argv: argv.slice(1) } : parseArgs(argv);
     const run = COMMANDS[o._[0]];
     if (!run) throw new UsageError("명령은 init, event, boxes, gates, wait, show 중 하나입니다");
     out.write(`${JSON.stringify(run(o), null, 1)}\n`);

@@ -3,12 +3,12 @@ import { test, after } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  EARLY_ITEM, EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf,
+  SKILL_FLAGS, EARLY_ITEM, EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf,
   orderLine, progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { REPORT_FILE, seatDiffs, seatsOf } from "./chain-declare.mjs";
@@ -1364,6 +1364,99 @@ test("init is the whole first step: it checks the folder, records the preflight'
     assert.match(r.err, /코드를 고치지 말고 멈춰/);
     assert.ok(!existsSync(join(where, "runs")), "nothing is made there");
   }
+});
+
+// The flag line of three Codex sessions (147r, 195x, 212rx), as each handed it to init.
+const SAID = ["init", "--base", ".omx/ultra-chain", "--runtime", "codex", "--exclude", "--auto", "--skip=research", "--boxes=none"];
+const cliAt = (cwd, argv) => {
+  const out = sink(), err = sink(), prev = process.cwd();
+  process.chdir(cwd);
+  try {
+    const code = main(argv, out, err);
+    const json = code === 0 ? JSON.parse(out.text) : null;
+    return { code, err: err.text, json, meta: json?.dir ? JSON.parse(readFileSync(join(json.dir, "run.json"), "utf8")) : null };
+  } finally {
+    process.chdir(prev);
+  }
+};
+const runsIn = (cwd) => (existsSync(join(cwd, ".omx/ultra-chain")) ? readdirSync(join(cwd, ".omx/ultra-chain")) : []);
+
+test("init takes the user's whole flag line, keeps what later stages work by, and those stages say it again", { skip: !hasGit }, () => {
+  const { code, err, json, meta } = cliAt(repo("said"), SAID);
+  assert.equal(code, 0, err);
+  assert.deepEqual([meta.auto, meta.skip, meta.runtime, meta.flags], [true, ["research"], "codex", { boxes: "none" }]);
+  assert.match(json.todo[0], /플래그: --auto --skip=research --boxes=none\. 테스트박스 점검\(0단계 6\)은 건너뜀$/);
+  assert.match(json.todo[6], /받은 플래그: --boxes=none\(박스 시험은 하지 않고 그 까닭을 기록함\)$/);
+  put(json.dir, "task.md");
+  assert.match(showOf(json.dir).now, /summary 에 적을 플래그: --auto --skip=research --boxes=none/);
+  const seats = { max: 3, codex: true, gemini: "gemini-3-pro" };
+  const plan = runUpTo("interview", { flags: seats });
+  say(plan, "plan", "started");
+  assert.match(showOf(plan).now, /받은 플래그: --codex --gemini=gemini-3-pro --max=3$/);
+  say(plan, "plan", "note", judged("ralplan"));
+  put(plan, "03-plan.md");
+  assert.match(showOf(plan).now, /--lens=plan --agents=3 --max=3 와 /);
+  const qa = runUpTo("build", { flags: { boxes: "win,mac" } });
+  say(qa, "qa", "started");
+  assert.match(showOf(qa).now, /받은 플래그: --boxes=win,mac$/);
+});
+
+test("init: every flag of the argument-hint, with `=` or a space, and no flag beside them", { skip: !hasGit }, () => {
+  const hint = /^argument-hint: "(.*)"$/m.exec(readFileSync(new URL("../SKILL.md", import.meta.url), "utf8"))[1];
+  assert.deepEqual([...new Set(hint.match(/--[a-z-]+/g))].sort(), [...SKILL_FLAGS].sort());
+  const cwd = repo("flags"), base = SAID.slice(0, 6);
+  const got = (...args) => { const r = cliAt(cwd, [...base, ...args]); assert.equal(r.code, 0, `${args.join(" ")}: ${r.err}`); return r.meta; };
+  const whole = { boxes: "win,mac", max: 7, codex: "gpt-6", gemini: true, opencode: "openai/gpt-6" };
+  const tight = got("--agents=4", "--codex=gpt-6", "--gemini", "--opencode=openai/gpt-6", "--boxes=win,mac", "--skip=mock,visual", "--auto", "--max=7");
+  const loose = got("--agents", "4", "--codex", "gpt-6", "--gemini", "--opencode", "openai/gpt-6", "--boxes", "win, mac", "--skip", "mock,visual", "--auto", "--max", "7");
+  for (const meta of [tight, loose]) assert.deepEqual([meta.agents, meta.skip, meta.auto, meta.flags], [4, ["mock", "visual"], true, whole]);
+  assert.deepEqual(got("--codex", "할 일 목록에 마감일 더하기").flags, { codex: true }, "the task is no model");
+  assert.deepEqual(got("--codex", "todo", "add").flags, { codex: true });
+  assert.deepEqual(got("--boxes=None", "--auto=true").flags, { boxes: "none" });
+  assert.deepEqual(got().flags, {});
+});
+
+test("init: a wrong value says the right form and makes no run; it is the user's to change, so no next command", { skip: !hasGit }, () => {
+  const cwd = repo("wrong");
+  for (const [args, want] of [[["--boxes=none,win"], /all, none, 또는/], [["--boxes=win mac"], /쉼표로 이은/], [["--boxes="], /--boxes=win,mac/], [["--boxes"], /값이 없습니다.*all, none/], [["--max=0"], /1~99 정수/], [["--max", "x"], /1~99 정수/],
+    [["--codex="], /모델 이름 하나/], [["--skip=plan"], /research, mock, visual/], [["--auto=maybe"], /값을 주지 않습니다/], [["--agents", "18"], /--agents/]]) {
+    const r = cliAt(cwd, [...SAID.slice(0, 6), ...args]);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.match(r.err, want, args.join(" "));
+    assert.doesNotMatch(r.err, /\[지금 할 일\]/, args.join(" "));
+  }
+  assert.deepEqual(runsIn(cwd), []);
+});
+
+test("init: an option of nobody's comes back with the same command without it, which runs; outside a root there is none", { skip: !hasGit }, () => {
+  const cwd = repo("unknown");
+  const r = cliAt(cwd, [...SAID, "--codex=gpt-6", "--fast", "--depth", "3", "할 일"]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /모르는 옵션 --fast --depth\. 이 스킬이 받는 플래그: [^\n]*--boxes[^\n]*\n\[지금 할 일\] 멈추지 않고/);
+  assert.deepEqual(runsIn(cwd), []);
+  const [, args] = /`node "[^"]+chain-ledger\.mjs" (init [^`]+)`/.exec(r.err);
+  const again = cliAt(cwd, args.split(" ").map((x) => x.replace(/^"|"$/g, "")));
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual([again.meta.runtime, again.meta.auto, again.meta.skip, again.meta.flags], ["codex", true, ["research"], { boxes: "none", codex: "gpt-6" }]);
+  assert.match(cliAt(cwd, ["init", "--auto"]).err, /--base 가 필요합니다\n\[지금 할 일\]/);
+  const outside = cliAt(fresh("outside"), [...SAID, "--fast"]);
+  assert.match(outside.err, /코드를 고치지 말고 멈춰/);
+  assert.doesNotMatch(outside.err, /\[지금 할 일\]/);
+});
+
+test("init: --run and --from make no new run but name the commands of a resume", { skip: !hasGit }, () => {
+  const cwd = repo("resume flags");
+  const none = cliAt(cwd, [...SAID, "--from=plan"]);
+  assert.match(none.err, /--from 에는 --run=<실행 폴더>[^\n]*사용자에게 알리고 멈추십시오\n$/);
+  const { json: { dir } } = cliAt(cwd, SAID);
+  const both = cliAt(cwd, [...SAID, `--run=${dir}`, "--from", "research"]);
+  assert.equal(both.code, 2);
+  const cmds = [...both.err.matchAll(/`node "[^"]+chain-ledger\.mjs" (\w+) "([^"]+)"([^`]*)`/g)].map(([, name, run, more]) => [name, resolve(run) === resolve(dir), more]);
+  assert.deepEqual(cmds, [["show", true, ""], ["event", true, " --stage research --status started"]]);
+  assert.ok(cliAt(cwd, [...SAID, "--from=plan"]).err.includes(slash(dir)), "the runs there are");
+  assert.match(cliAt(cwd, [...SAID, "--run=없는 폴더"]).err, /실행 폴더가 아닙니다[^\n]*\n\[지금 할 일\][^\n]*최근 실행: /);
+  assert.match(cliAt(cwd, [...SAID, `--run=${dir}`, "--from=계획"]).err, /--from 은 단계 이름입니다\(research, /);
+  assert.equal(runsIn(cwd).length, 1);
 });
 
 test("the commands `now` gives run as written, and --skip turns a stage's start into its skip", { skip: !hasGit }, () => {
