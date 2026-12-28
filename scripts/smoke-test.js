@@ -2078,6 +2078,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 1\. [^]*^`node [^\n]*shot\.mjs' [^\n]*--viewport [^]*^- Windows 에서는 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^### 2\. [^]*^스샷 명령: <1단계의 명령/m],
     // one run sent its own summary for the report, another stopped at 88 and wrote one by hand without running it
     ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
+    // OMC 5.30's ralph asks for a USD limit when it starts, which would end the turn in the middle of the loop
+    ['skills/visual-ralph/SKILL.md', /^### 3\. [^]*^\*\*비용 한도도 이때 함께 정한다\(Claude Code 만\)\.\*\*[^]*^`node [^\n]*run-cost\.mjs' start '<저장소>' --question-tool <yes\|no>`$[^]*짐작하지 않고 이 명령이 정한다[^]*승인을 묻는 글에 붙여 한 번에 묻는다[^]*^### 4\. [^]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m],
     // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
     // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
     ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],

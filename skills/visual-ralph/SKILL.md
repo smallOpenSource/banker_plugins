@@ -98,6 +98,14 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 - 종료 1 은 아직 승인이 아니다. 출력이 낸 물을 글을 그림 경로와 함께 답으로 보내고 **멈춘다**. 답이 승낙이면 처음 말과 답을 각각 `--said` 로 주고 다시 돌린다. 다른 크기를 말했으면 `--viewport` 도 그 크기로 준다
 - 종료 0 이면 그림의 사본(`reference.png`)과 `approval.md` 가 생겼다. PNG 가 아닌 그림은 출력대로 `reference.png` 를 더 찍는다
 
+**비용 한도도 이때 함께 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 여기서 한 번만 받는다. `approve` 를 처음 돌릴 때 같이 돌린다.
+
+`node '<S>/references/run-cost.mjs' start '<저장소>' --question-tool <yes|no>`
+
+- `--question-tool` 은 이 세션의 도구 목록에 `AskUserQuestion` 이 있으면 `yes` 다. 이름만 보이고 `ToolSearch` 로 불러오는 것도 있는 것이다. 답할 사용자가 있는지는 짐작하지 않고 이 명령이 정한다
+- 종료 1 이면 출력의 `[물을 글]` 을 승인을 묻는 글에 붙여 한 번에 묻는다. 승인이 이미 끝났으면 이것만 묻고 답을 기다린다
+- 사용자의 말에 처음부터 금액이나 한도 없음이 있으면 `--answer <금액|없음> --said '<그 말 원문>'` 을 더한다. 작업을 맡긴 말은 그 답이 아니다
+
 승인 전: 구현 시작 금지·`ralph` 호출 금지·러프 이미지를 최종 취급 금지. 승인 후 그 이미지/URL 파생
 베이스라인이 **비주얼 진실원본**이 된다(방향 전환·레퍼런스 교체는 명시 요청 필요).
 
@@ -106,6 +114,7 @@ Codex 의 banker `ralph` 는 `SKILL.md` 를 읽고 따른다. npm 길 `<S>/../ba
 파일 하나만 고치는 일도 이 세션이 직접 고치지 않고 `ralph` 에 넘긴다.
 승인 레퍼런스 경로/URL 베이스라인, (URL 태스크면)소스 URL·viewport·상태·인터랙션 패리티, 사용자 서술,
 탐지한 repo/프론트 컨텍스트, 정확한 스샷 명령/viewport, 아래 완료 체크리스트를 핸드오프 템플릿에 채워 넘긴다.
+템플릿 끝에는 3단계의 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다.
 ralph 는 5단계의 순서로 자율 반복한다. PRD 나 게이트에는 마침 관문 2를 수용 기준으로 넣는다.
 
 ralph 의 검토자를 비롯한 하위 에이전트가 끝나면 알림이 온다(Codex 는 `wait_agent` 로 받는다). 기다리려고 깨우기(`ScheduleWakeup`)나 되풀이 예약(`CronCreate`)을 걸지 않는다. 보고 뒤에 울려 그 답이 보고를 덮는다.
@@ -178,7 +187,8 @@ Route/표면: <route 또는 컴포넌트>
 검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, cancel 을 차례로 하고, 그다음 visual-loop.mjs report 가 낸 글을 마지막 답으로 보낸다. cancel 의 정리 글로 끝내지 않는다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.
 완료 전 build/lint/test 실행.
-명시 요청 없인 방향전환 금지."
+명시 요청 없인 방향전환 금지.
+<run-cost.mjs 가 낸 비용 한도 줄 그대로. 붙일 줄이 없다고 했거나 Codex 면 뺌>"
 ```
 (Claude=`Skill("oh-my-claudecode:ralph")`, Codex=banker `$banker-ralph`(플러그인 길 `$banker:ralph`) 에 위 지침 전달.)
 

@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
 import { CANCEL_FIRST, baseOf, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
+import { costLine } from "./run-cost.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
 export const PASS = 90;
@@ -412,10 +413,11 @@ function verdictLine(dir, s) {
   return `판정: ${join(dir, `verdict-${s.last}.json`)}, score ${s.v.score}, 스샷 shot-${s.last}.png${from}, ${s.v.independent === false ? "독립 판정 아님" : "독립 판정"}. 점수 흐름 ${scores}`;
 }
 
-const madeLines = (o) => [
+const madeLines = (dir, o) => [
   `ralph: ${o.ralph ? `${o.ralph} (검토자 ${o.reviewer || "없음"})` : "하지 않음"}`,
   `빌드와 시험: ${o.checks ? `${o.checks} (종료 코드 ${o["checks-exit"] || "없음"})` : "하지 않음"}`,
   ...(o.closeout ? [`ralph closeout: 거부됨. ${o.closeout}`] : []),
+  ...(codex(dir) ? [] : [costLine(repoOf(dir), process.env)]),
 ];
 
 function report(dir, o) {
@@ -433,7 +435,7 @@ function report(dir, o) {
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
       ...(s.skipped?.length ? [`판정을 받기 전에 다음 스샷을 찍은 것: ${s.skipped.map((n) => `shot-${n}.png`).join(", ")}`] : []),
-      ...madeLines(o),
+      ...madeLines(dir, o),
       ...(s.last ? [namesLine(bare)] : []),
       "남은 차이:", ...rest,
       `이 보고의 파일: ${file}`,

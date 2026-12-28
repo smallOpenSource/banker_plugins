@@ -335,7 +335,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -486,5 +486,8 @@ test("after the 90 the steps end with cancel and then the report, and the report
   assert.equal(r.status, 0, r.stdout);
   assert.match(sent(r.stdout), /\nralph closeout: 거부됨\. the PRD still has incomplete stories\n/);
   assert.match(r.stdout, /Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄\n$/);
-  assert.match(repoRun(t, { folder: ".omx" }).run("next").stdout, /\n2\. ralph 를 그 절차대로 끝맺음\n/);
+  assert.match(sent(r.stdout), /\n비용 한도: 사용자의 답 없이 한도 없이 진행함\n/, "run-cost.mjs 의 기록에서 읽음");
+  const codex = repoRun(t, { folder: ".omx" });
+  assert.match(codex.run("next").stdout, /\n2\. ralph 를 그 절차대로 끝맺음\n/);
+  assert.doesNotMatch(codex.run("report", ...DONE).stdout, /비용 한도/, "Codex 의 ralph 에는 없음");
 });
