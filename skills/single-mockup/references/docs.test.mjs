@@ -130,6 +130,7 @@ test('API 판정: 면제하지 않은 놓친 조회 0 이 기준이고 안내에
   assert.match(rows(DOCS['gates.md'], '3(API 응답 전수)')[0], /`browser\.apiMissesNotAllowed` 0/);
   assert.strictEqual(rows(HANDOFF, '실패로 보이는 조회').length, 1);
   assert.match(DOCS['handoff-template.md'], /\| `\{실패로 보이는 조회\}` \| .*`browser\.allowed`/);
+  assert.match(rows(HANDOFF, '실패로 보이는 조회')[0], /\{실패로 보이는 조회\} \|$/);
 });
 
 test('착수 질문: Codex 는 A1, A2, A3 다음에 A4. 한 번에 3개 이하', () => {
@@ -211,7 +212,9 @@ test('안내 틀: 받은 것에 handoff.sha256 과 OS 마다 대조 명령, 결�
 
 test('고정 문구 9번은 안내 틀의 절과 고치는 법을 지우게 하지 않음', () => {
   const rule = DOCS['preamble.md'].split('\n').find((l) => l.startsWith('9. '));
-  assert.match(rule, /handoff-template\.md 가로줄 아래의 절과 문구를 그대로 씀\(디자인 블록 찾는 법, 고치는 법, __mp, 해시 명령 포함\)/);
+  assert.match(rule, /handoff\.mjs 가 낸 초안의 남은 \{ \} 칸만 채움\. 절\(디자인 블록 찾는 법, 고치는 법, __mp, 해시 명령\)은 지우지 않음\. 단일 파일의 사실과 다른 문장은 사실에 맞게 고치고, 틀의 글자로 되돌리지 않음/);
+  // 틀의 글자를 그대로 쓰라는 말은 어디에도 없음. 그 말 때문에 사실에 맞게 고친 문장을 검토자가 되돌리게 했음
+  eachLine((line, at) => assert.doesNotMatch(line, /문구를 그대로 씀/, at));
   assert.doesNotMatch(rule, /화면과 조회 조건 말만/);
 });
 
@@ -467,7 +470,15 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   assert.deepStrictEqual([check.fileSha256, compare.fileSha256], [d.json('build.json').outSha256, d.json('build.json').outSha256]);
   // 7단계: 진짜 보고로 관문을 지나 좌석을 부르는 데까지. 좌석의 답은 handoff.test.mjs 가 봄
   fs.appendFileSync(path.join(d.work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
-  fs.writeFileSync(path.join(d.work, 'out', 'handoff.md'), '안내\n');
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /초안을 냄/);
+  const guide = path.join(d.work, 'out', 'handoff.md');
+  const draft = fs.readFileSync(guide, 'utf8');
+  // 데모에는 그림과 글꼴이 있고, 저장소 값을 넣었고, 녹화에 없는 조회 하나를 면제했음
+  [/페이지 2개, 화면 코드, 그림, 글꼴, 화면 데이터가 들어 있습니다/, /이 파일의 그림 변수: `--mock-asset-/, /글꼴 파일 정의\(`@font-face`\)는/, /\| 로그인 \| 로그인한 상태로 열립니다 \|/, /`token` 를 지운 뒤/, /\{실패로 보이는 화면\}/]
+    .forEach((re) => assert.match(draft, re));
+  assert.doesNotMatch(draft, /\{\?|이 파일에서는 비어 있습니다|undefined|null/);
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /남은 칸을 채움/);
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
   assert.match(d.run(commandsOf(7)[0], '', 1).next, /^좌석 3개/);
 });
 
