@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { keep } from './page-text.mjs';
 import { bodilessPages, lfmPages, searchedWords } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -970,6 +971,86 @@ test('웹 도구로 연 쪽과, 기록이 없거나 웹을 열지 못한 인터�
   logged(visit(1, 'w', FORM), [], () => passes(formDraft('본문을 열어 확인')));
   shellLog('codex', [[FORM, '', 'curl: (6) Could not resolve host: www.gov.uk\n']], () => passes(Object.assign(formDraft('curl: (6) Could not resolve host'), { noWeb: '웹 조사 불가: curl: (6) Could not resolve host' })));
 });
+
+// ---------- 조사 표의 주소를 정말 열었는가 ----------
+
+// 2026-12-28 Windows Claude 세션(175w)의 항목을 줄여 씀. nintex.com 은 검색 결과에만 나왔는데 "연 주소" 칸에 실리고, 보존 기간(#13)의 근거에 "연 곳: nintex.com" 이 붙음
+const ARTICLE_60 = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=근로기준법&joNo=006000&mode=10', SEARCHED = 'https://www.nintex.com/learn/workflow-automation/automate-employee-leave-requests/';
+const VISITED = {
+  research: [{ items: [1], opened: [ARTICLE_60], result: '제60조 본문을 읽음. [시행 2026. 12. 10.]' }, { items: [3, 13], opened: [SEARCHED], result: '검색 결과 요약만 봄. 1차 자료 아님. 답은 없음' }],
+  items: [E(1, { text: '연차 기본 일수 = 15일', url: ARTICLE_60, basis: '제60조 “80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다.”' }), P(3, { text: '승인은 팀장 1단계로 충분한가?' }),
+    I(13, { text: '신청 기록 보존 = 개인정보 보호법의 관련 조항이 정하는 값을 따름', basis: '본문 확인 못 함. 기록 보존 조항 원문에서 확인' })]
+};
+const withRow = (opened, result) => Object.assign({}, VISITED, { research: [VISITED.research[0], { items: [3, 13], opened: [opened], result }] });
+const SEARCH_LOG = [toolRow(1, 'q', 'WebSearch', { query: 'leave request approval workflow' }), resultRow(1, 'q', 'Links: [{"title":"x","url":"' + SEARCHED + '"}]')].concat(
+  toolRow(2, 'law', 'Bash', { command: 'curl -sSL "' + ARTICLE_60 + '"' }), resultRow(2, 'law', '제60조(연차 유급휴가) ' + ARTICLE));
+
+test('검색 결과에만 나온 주소를 연 주소로 적으면 여는 명령과 함께 돌려보내고, 끝까지 남으면 연 것으로 싣지 않음', () => logged(SEARCH_LOG, [], () => {
+  refused(VISITED, /^고칠 것 1건[^\n]*\n- research 의 2번째 줄: https:\/\/www\.nintex\.com\/[^ ]* 은\(는\) 세션 기록에 연 자취가 없음[^\n]*interview\.mjs" fetch "[^"]*items\.json" "https:\/\/www\.nintex[^"]*" --find [^\n]*opened 에서 빼고/);
+  const file = draftFile(VISITED), outs = [1, 2, 3, 4, 5, 6].map(() => once(ROOT, 'ask', file)), sent = outs.find((r) => r.code === 0);
+  assert.ok(sent, outs[5].out);
+  assert.match(body(sent.out), /^\| 3, 13 \| 연 것 없음 \| 검색 결과 요약만 봄\. [^|]*\(열지 않음: https:\/\/www\.nintex[^|]*\) \|$/m);
+  assert.match(body(sent.out), /^\| 1 \| https:\/\/www\.law\.go\.kr\/[^|]* \| 제60조 본문을 읽음[^|(]*\|$/m);
+  assert.match(body(sent.out), /조항 원문에서 확인\. 연 곳: 없음 \|/);
+  assert.match(body(sent.out), /^- \*\*#3\*\* [^\n]* \[P\]$/m, '연 것이 없으면 조사했다고 적지 않음');
+  passes(Object.assign({}, VISITED, { research: VISITED.research.slice(0, 1).concat({ items: [13], opened: [ARTICLE_60], result: '보존 조항 없음' }) }));
+}));
+
+test('법 항목의 "연 곳" 에는 정말 열었어도 법과 관계없는 곳을 붙이지 않음', () => logged(SEARCH_LOG.concat(visit(3, 'n', SEARCHED), visit(4, 'm', 'https://www.moel.go.kr/a', 403)), [], () => {
+  assert.match(passes(withRow(SEARCHED, '승인 단계의 예를 읽음')), /\| 3, 13 \| https:\/\/www\.nintex[^]*조항 원문에서 확인\. 연 곳: 없음 \|/);
+  const alone = withRow('https://www.moel.go.kr/a', 'HTTP 403');
+  alone.research[1].items = [13];
+  assert.match(passes(alone), /조항 원문에서 확인\. 연 곳: moel\.go\.kr \|/, '그 법 항목만 보고 연 곳은 적음');
+}));
+
+const KO = 'https://www.law.go.kr/법령/근로기준법', OK_LINE = (url) => '[받음] ' + url + ' (900자, 9줄): C:\\x\\a.md', NO_LINE = (url) => '[받지 못함] ' + url + ': HTTP 403';
+const bash = (command, out) => [toolRow(5, 'b', 'Bash', { command }), resultRow(5, 'b', out)];
+const exec = (cmd, out) => [{ payload: { type: 'custom_tool_call', call_id: 'c', input: 'const r = await tools.exec_command({cmd:' + JSON.stringify(cmd) + '});' } }, { payload: { type: 'custom_tool_call_output', call_id: 'c', output: [{ type: 'input_text', text: out }] } }];
+// [이름, 기록의 줄, 조사 줄에 적은 주소]
+const WAYS = [
+  ['WebFetch', visit(5, 'w', encodeURI(KO)), KO], ['WebFetch 로 열려다 404', visit(5, 'w', KO, 404), encodeURI(KO)],
+  ['lfm 의 fetch', bash('node lfm/scripts/check.mjs fetch C:/x "' + KO + '"', OK_LINE(KO)), encodeURI(KO)], ['fetch 가 막힘', bash('node interview.mjs fetch items.json "' + KO + '"', NO_LINE(encodeURI(KO))), KO],
+  ['셸 curl', bash('curl -sSL "' + KO + '/제60조" | head -c 9000', ARTICLE), encodeURI(KO + '/제60조')], ['셸 curl, 주소를 %XX 로', bash("curl -sSL '" + encodeURI(KO) + "'", ARTICLE), KO + '/'],
+  ['괄호가 든 주소', bash('curl -sSL "' + KO + '/(20261210,1)"', ARTICLE), KO + '/(20261210,1)'], ['괄호를 %28 로', bash('curl -sSL "' + KO + '/%2820261210%29"', ARTICLE), KO + '/(20261210)'],
+  ['검색어를 따로 준 curl', bash('curl -G https://law.go.kr/LSW/lsLinkProc.do --data-urlencode "lsNm=근로기준법"', ARTICLE), ARTICLE_60], ['curl 이 연결 못 함', bash('curl -sSL ' + KO, 'curl: (7) Failed to connect'), KO],
+  ['PowerShell', [toolRow(5, 'b', 'PowerShell', { command: "curl.exe -sSL '" + KO + "'" }), resultRow(5, 'b', ARTICLE)], KO],
+  ['Codex 의 curl', exec('curl -sSL "' + KO + '"', ARTICLE), encodeURI(KO)], ['Codex 의 fetch', exec('node interview.mjs fetch items.json "' + KO + '"', OK_LINE(KO)), KO],
+  ['Codex 의 옛 셸 도구', [{ payload: { type: 'function_call', call_id: 'c', arguments: JSON.stringify({ cmd: 'curl -sSL "' + encodeURI(KO) + '"' }) } }], KO], ['Codex 의 웹 도구', [{ payload: { type: 'web_search_call', action: { type: 'open_page', url: encodeURI(KO) } } }], KO]
+];
+function recorded(rows, fn) {
+  if (!rows[0].payload) return logged(rows, [], fn);
+  const home = fs.mkdtempSync(path.join(ROOT, 'codex-log-')), dir = path.join(home, 'sessions', '2026', '12', '28');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'rollout-x-s1.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
+  const had = ENV.CODEX_HOME;
+  Object.assign(ENV, { CODEX_HOME: home, CODEX_THREAD_ID: 's1' });
+  try { return fn(); } finally { ENV.CODEX_HOME = had; delete ENV.CODEX_THREAD_ID; }
+}
+const oneRow = (url, result = '답은 없음') => ({ items: [I(1), P(2)], research: [{ items: [2], opened: [url], result }] });
+
+test('도구와 셸로 연 주소는 두 런타임 모두 열린 것으로 세고, 한글 주소의 적는 꼴이 달라도 같음', () => {
+  for (const [name, rows, url] of WAYS) recorded(rows, () => {
+    const got = /404|막힘|못 함/.test(name) ? '열지 못함' : '답은 없음', r = ask(oneRow(url, got));
+    assert.equal(r.code, 0, name + '\n' + r.out);
+    assert.ok(r.out.includes('| 2 | ' + url + ' | ' + got + ' |'), name);
+    refused(oneRow('https://other.example/a'), /https:\/\/other\.example\/a 은\(는\) 세션 기록에 연 자취가 없음/);
+  });
+  logged(SEARCH_LOG, visit(7, 's', KO), () => passes(oneRow(KO)));
+});
+
+test('기록 밖에서 연 것도 받음: 받아 둔 쪽, 넘겨받은 조사 파일의 주소, 앞 세션에서 연 것', () => logged(SEARCH_LOG, [], () => {
+  const file = draftFile(oneRow(KO)), dir = path.dirname(file);
+  assert.equal(run('ask', file).code, 1);
+  keep(dir, KO, ARTICLE);
+  assert.equal(run('ask', file).code, 0, 'fetch 의 출력이 기록에서 깨져도 받은 쪽이 옆에 있음');
+  const handed = path.join(ROOT, 'handed.md'), d = oneRow(KO);
+  fs.writeFileSync(handed, '- 근거: [근로기준법](' + encodeURI(KO) + ') 제60조\n');
+  d.research[0].opened.push(handed);
+  passes(d);
+  const moved = draftFile(oneRow(SEARCHED));
+  logged(visit(1, 'n', SEARCHED), [], () => assert.equal(run('ask', moved).code, 0));
+  assert.equal(run('ask', moved).code, 0, '새 세션의 기록에는 앞에서 연 것이 없음');
+}));
 
 test('fetch 는 쪽을 글로 받아 찾은 말의 둘레를 보이고, 받지 못하면 까닭과 종료 1', async () => {
   const server = http.createServer((q, s) => { s.writeHead(q.url === '/no' ? 403 : 200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>x</title><script>var a</script></head><body><p>앞</p><p>' + ARTICLE + '</p></body></html>'); });
