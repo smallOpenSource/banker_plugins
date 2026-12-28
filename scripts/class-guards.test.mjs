@@ -462,3 +462,37 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     assert.deepEqual(pipedStarts(line), [], line);
   }
 });
+
+// OMC's PreToolUse hook reads any call that holds the word node and names .omc itself, its state or the effect journal
+// as a forged journal record and blocks it. A session looked into .omc and ran run-cost.mjs in one call, and stopped there.
+const WITH_OMC = ["commands/front-qa.md", "codex/command-skills/front-qa/SKILL.md", ...["ultra-init", "all-in-one", "ultra-chain", "visual-ralph", "ralph-qa"].map((k) => `skills/${k}/SKILL.md`)];
+const namesOmc = (command) => /\bnode\b/.test(command) && command.replaceAll("\\", "/").split(/[\s'"`;&|()<>=]+/).some((w) => /(^|\/)\.omc(\/state(\/effects(\/.*)?)?)?\/*\*?$/.test(w));
+// The commands of a document: every fenced shell block as one call, and what stands in backquotes in the text.
+function commandsIn(text) {
+  const blocks = [], prose = [];
+  let block = null;
+  for (const line of text.split("\n")) {
+    const fence = /^\s*```(\S*)/.exec(line);
+    if (fence && block) { if (/^(bash|sh|powershell|)$/.test(block.lang)) blocks.push(block.lines.join("\n")); block = null; }
+    else if (fence) block = { lang: fence[1], lines: [] };
+    else (block ? block.lines : prose).push(line);
+  }
+  return [...blocks, ...[...prose.join("\n").matchAll(/`([^`\n]+)`/g)].map((m) => m[1])];
+}
+
+test("the skills beside OMC call banker's node commands one at a time, and none names what OMC's effect guard keeps", () => {
+  for (const f of WITH_OMC) {
+    const text = readFileSync(join(ROOT, f), "utf8");
+    assert.match(text, /\*\*banker 의 `node` 명령은 하나씩 따로 부른다\(Claude Code\)\.\*\*[^\n]*묶지 않는다[^\n]*`\[EFFECT GUARD\]`[^\n]*그 명령만 그대로 한 번 다시 부른다\.[^\n]*그래도 막히면[^\n]*멈춘다\. 훅의 상태 파일을 만들거나 훅을 끄지 않는다/, f);
+    assert.deepEqual(commandsIn(text).filter(namesOmc), [], f);
+  }
+  const own = shipped.filter((f) => /^(commands\/front-qa|codex\/command-skills\/front-qa|skills\/(ultra-chain|visual-ralph|ralph-qa))\//.test(f));
+  assert.ok(own.length > 30, `found ${own.length} scripts`);
+  assert.deepEqual(own.filter((f) => /state[\\/]effects|["'`]effects["'`]|effect-accept/.test(readFileSync(join(ROOT, f), "utf8"))), [], "no script of theirs touches the journal the guard keeps");
+});
+
+test("the effect guard's shapes: the call that was blocked, and the same command alone", () => {
+  for (const c of ['ls -la .omc; RQ="/r"; node "$RQ/run-cost.mjs" start "/p"', "node a.mjs /p/x.png; ls .omc/a/ .omc/state 2>&1", "node -e 1; grep -rn x . --exclude-dir=.omc", "node a.mjs 'C:\\p\\.omc\\state\\effects\\x.json'"]) assert.ok(namesOmc(c), c);
+  for (const c of ["node '/r/run-cost.mjs' start '/p' --question-tool yes", "node a.mjs '/p/.omc/plans/a.json'", "node a.mjs init --base .omc/ultra-chain", "ls -la .omc"]) assert.ok(!namesOmc(c), c);
+  assert.deepEqual(commandsIn("a `node x` b\n```bash\nls .omc\nnode y\n```\n```js\nnode z\n```\n"), ["ls .omc\nnode y", "node x"]);
+});

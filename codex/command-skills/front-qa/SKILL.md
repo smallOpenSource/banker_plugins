@@ -23,6 +23,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
   omc ralph verify --help 2>&1 | grep -q 'Usage: omc ralph verify' && echo "omc ok" || echo "omc CLI 없음 또는 낡음"
   ```
 - 실패하면 `/banker:setup` → oh-my-codex(OMX)(또는 `setup-omx` 스킬)로 먼저 구성한 뒤 이어서 진행. 점검을 통과하기 전에는 절차 1을 시작하지 않는다.
+- **banker 의 `node` 명령은 하나씩 따로 부른다(Claude Code).** 파일 보기나 다른 명령과 한 호출에 묶지 않는다. `.omc` 폴더를 적은 명령이 함께 있으면 OMC 의 훅이 그 호출을 막는다(`[EFFECT GUARD]`). 막히면 이 문서나 스크립트가 적은 그 명령만 그대로 한 번 다시 부른다. 이 명령들은 훅이 지키는 `.omc/state/effects` 에 쓰지 않는다. 그래도 막히면 훅의 글을 보이고 멈춘다. 훅의 상태 파일을 만들거나 훅을 끄지 않는다.
 - **런타임 매핑:** 아래 절차의 `/ralplan` 은 Claude Code에선 OMC 스킬, **Codex에선 oh-my-codex(OMX)의 동명 스킬**이다(Codex는 OMC 대신 OMX 전제). `/ralph` 는 Claude Code에선 OMC 스킬, **Codex에선 banker 의 Codex 전용 `ralph`** 다(npm 길 `$banker-ralph`, 플러그인 길 `$banker:ralph`. OMX 0.21 이 `$ralph` 를 없애 OMX 것은 부르지 않음). 각 런타임에서 사용 가능한 형태로 호출한다.
 - **Codex 의 2단계(Claude Code 에는 해당 없음):** OMX 0.21 의 `$ralplan` 은 끝에 스스로 `$ultragoal` 로 넘어간다. 그래서 `$ralplan` 에는 계획만 쓰고 멈추라고 넘기고(`$ultragoal`, `$ralph`, `$team`, 구현으로 넘어가지 않음), 3단계는 이 세션이 이어 간다. 계획은 `.omx/plans/` 에 둔다.
   - 이 세션의 `spawn_agent` 인자에 `agent_type` 이 없으면(Codex 0.179.0 등) OMX `$ralplan` 을 부르지 않는다. 역할을 지정할 수 없으면 멈추기 때문이다. 대신 대체 절차 `codex-plan.md`(스킬로 설치된 때: npm 길 `<S>/../banker-ralph-qa/references/codex-plan.md`, 플러그인 길 `<S>/../../../skills/ralph-qa/references/codex-plan.md`)를 읽어 `--deliberate` 로 따른 뒤 3단계로 이어 간다. 이때는 OMX 가 필요 없으므로 위 `omx --version` 점검이 실패해도 시작한다.
