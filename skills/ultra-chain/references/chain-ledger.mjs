@@ -15,13 +15,15 @@
 // Exit codes: 0 done, 1 a file could not be read or written (a missing or broken --file included),
 // 2 a usage error or a rejected event (a stage started or ended before the one ahead of it is done, or ended without
 // what it must leave since it was last reopened; GATES below. The visual stage also does not end while a mock page
-// changed after its approval has no reason on the checklist).
+// changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
+// from their sub-agents' own answers: critic-seats.mjs).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -91,7 +93,8 @@ const RECORDS = {
     item: [text(300), true, "300자 이하 글"], why: [text(500), false, "500자 이하 글"], ref: [path(), false, "실행 폴더 기준 상대 경로"] } },
   seats: { max: 20, fields: {
     id: [text(60), true, "60자 이하 글"], lens: [text(30), false, "30자 이하 글"], model: [text(100), false, "100자 이하 글"],
-    verdict: [oneOf("APPROVE", "ITERATE", "REJECT", "ERROR"), true, "APPROVE, ITERATE, REJECT, ERROR"] } },
+    verdict: [oneOf("APPROVE", "ITERATE", "REJECT", "ERROR"), true, "APPROVE, ITERATE, REJECT, ERROR"],
+    agent: [text(1000), false, "1000자 이하 글"], seen: [text(8000), false, "8000자 이하 글"], sha: [text(64), false, "64자 이하 글"] } },
 };
 const EVENT_FIELDS = {
   stage: [oneOf(...STAGE_IDS), true, STAGE_IDS.join(", ")], status: [oneOf(...STATUSES), true, STATUSES.join(", ")],
@@ -192,6 +195,25 @@ function checkCriticSeats(event, n) {
   if (v.result === "APPROVE" && seats.some((s) => s.verdict !== "APPROVE")) {
     throw new UsageError("verdict.result: 모든 critic 좌석이 APPROVE 일 때만 APPROVE 입니다");
   }
+}
+
+// The critic round as its seats' answers have it (critic-seats.mjs), before the checks above. Run folders made before
+// that (no `criticAnswers` in run.json) are not checked, so an old run can still be resumed; a record with the wrong
+// seats goes on as it is, for checkCriticSeats to refuse.
+function settled(dir, raw) {
+  const { agents, criticAnswers } = readRun(dir);
+  const v = raw.verdict;
+  if (!criticAnswers || raw.stage !== "build" || v?.by !== "critic" || !["APPROVE", "ITERATE"].includes(v.result)) return { event: raw, notes: [] };
+  const event = checkEvent(raw);
+  if (!sameIds((event.verdict.seats ?? []).map((s) => s.id), "critic", agents)) return { event, notes: [] };
+  const { events } = readEvents(dir);
+  const from = freshFrom("build", events);
+  const before = events.flatMap((e, i) => (e.stage === "build" && e.verdict?.by === "critic" ? (e.verdict.seats ?? []).map((s) => ({ ...s, round: e.round, now: i >= from })) : []));
+  // Answers count from the start of this pass, or from the last loop that was given up (`INCONCLUSIVE`): the late answer
+  // of a seat cut off by a compaction is no verdict of the new loop.
+  const pass = events.slice(from).filter((e) => e.stage === "build");
+  const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
+  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, env: process.env, refuse: (m) => { throw new UsageError(m); } });
 }
 
 // Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
@@ -518,7 +540,7 @@ export function initRun(opts) {
   const dir = join(baseDir, id);
   if (existsSync(dir)) throw new Error(`이미 있는 실행 폴더입니다: ${dir}`);
   mkdirSync(dir, { recursive: true });
-  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, auto: Boolean(o.auto), ...agents, ...info };
+  const meta = { schema: 1, id, createdAt: o.now.toISOString(), runtime: o.runtime, gated: true, criticAnswers: true, auto: Boolean(o.auto), ...agents, ...info };
   writeFileSync(join(dir, "run.json"), `${JSON.stringify(meta, null, 1)}\n`);
   writeFileSync(join(dir, "events.jsonl"), "");
   for (const f of RUN_FOLDERS) mkdirSync(join(dir, f), { recursive: true });
@@ -860,10 +882,11 @@ export function orderLine(e) {
 }
 
 const record = (dir, raw) => {
-  const e = appendEvent(dir, raw);
+  const { event, notes } = settled(dir, raw);
+  const e = appendEvent(dir, event);
   const order = orderLine(e);
   const handoff = e.status === "started" ? handoffLine(dir, readRun(dir), e.stage) : null;
-  return { ...e, progress: progressLine(e), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}) };
+  return { ...e, progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}) };
 };
 
 const COMMANDS = {
