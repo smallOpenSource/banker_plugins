@@ -1,0 +1,130 @@
+// setup-check.sh 와 setup-check.ps1 을 가짜 도구로 돌려, 새 터미널에서 되는 것과 안 되는 것을 사실대로 적는지 본다. 내려받지 않는다.
+// 실행: node --test skills/motion-graphic-setup/scripts/setup-check.test.mjs
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const read = (f) => readFileSync(join(HERE, f), "utf8");
+const kit = new Kit(HERE);
+after(() => kit.close());
+
+const DOCTOR = "\n  \u2717 Version          0.8.216 \u2192 0.10.72 available\n  \u2713 Node.js          v24.13.1\n  \u2717 TTS (Kokoro)     Not installed (optional)\n  \u2713 Chrome           cache: /x/chrome-headless-shell/linux-152.0.7977.30/chrome-headless-shell\n";
+const GOOD = {
+  "node -v": { out: "v24.13.1\n" }, "npm prefix -g": { out: "/nonexistent\n" }, "git --version": { out: "git version 2.43.7\n" },
+  "ffmpeg -version": { out: "ffmpeg version 7.0.2-static Copyright\nbuilt with gcc\n" }, "ffprobe -version": { out: "ffprobe version 7.0.2-static Copyright\n" },
+  "hyperframes --version": { out: "0.8.216\n" }, "hyperframes doctor": { out: DOCTOR }, "hyperframes skills check": { out: "up to date\n" },
+  "fc-list *": { out: "/usr/share/fonts/NotoSansCJK.ttc: \n" },
+};
+const NAMES = ["node", "npm", "npx", "git", "ffmpeg", "ffprobe", "hyperframes", "fc-list"];
+const without = (...gone) => NAMES.filter((n) => !gone.includes(n));
+
+for (const shell of RUNNERS) {
+  test(`${shell}: 다 되면 판과 돌린 명령과 종료 0 을 적고 안 되는 것이 없음`, () => {
+    const out = kit.check(shell, { fresh: [kit.bin(NAMES, GOOD)] });
+    for (const re of [/^node v24\.13\.1 \(`node -v`, 종료 0\)$/, /^ffmpeg version 7\.0\.2-static \(/, /^ffprobe version/, /^hyperframes 0\.8\.216 \(`hyperframes --version`/, /진단 \(`hyperframes doctor`/, /스킬셋 \(`hyperframes skills check`/, /^git version 2\.43\.7/]) has(out.ok, re);
+    assert.deepEqual([out.if, out.no], [[], []]);
+    has(out.note, /chrome-headless-shell.*띄워 보지는 않음/);
+    hasNot(out.note, /전역 설치 없이/);
+  });
+
+  test(`${shell}: 전역 설치가 없으면 npx 로 쓴다는 줄을 판까지 채워 냄`, () => {
+    const npx = "npx --offline --no-install hyperframes", dir = kit.bin(without("hyperframes"), { ...GOOD, [`${npx} --version`]: { out: "npm warn x\n0.8.216\n" }, [`${npx} doctor`]: { out: DOCTOR }, [`${npx} skills check`]: {} });
+    const out = kit.check(shell, { fresh: [dir] });
+    has(out.ok, /^hyperframes 0\.8\.216 \(`npx --offline --no-install hyperframes --version`, 종료 0\)$/);
+    has(out.note, /^전역 설치 없이 npx hyperframes 로 씀\. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음\. 전역 설치: `npm(?:\.cmd)? i -g hyperframes@0\.8\.216`$/);
+    assert.ok(kit.ran(dir).filter((c) => c.startsWith("npx")).every((c) => c.includes("--no-install")), "내려받을 수 있는 npx 를 부름");
+  });
+
+  test(`${shell}: npx 로도 안 되면 진단까지 확인하지 못했다고 적음`, () => {
+    const out = kit.check(shell, { fresh: [kit.bin(without("hyperframes"), { ...GOOD, "npx *": { out: "npm error code ENOTCACHED\n", code: 1 } })] });
+    has(out.no, /^hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음\(종료 1\)\. 칠 명령/);
+    has(out.no, /doctor\)과 스킬셋: hyperframes 가 없어 확인하지 못함/);
+    hasNot(out.ok, /hyperframes/);
+  });
+
+  test(`${shell}: 하나가 죽거나 멈춰도 나머지를 끝까지 재고 진짜 종료 코드를 적음`, () => {
+    const out = kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "npm prefix -g": { out: "FATAL ERROR: JavaScript heap out of memory\n", die: true }, "ffmpeg -version": { out: "FATAL ERROR: heap\n", die: true },
+      "hyperframes doctor": { out: "checking\n", hang: true }, "hyperframes skills check": { out: "TypeError: fetch failed\n", code: 1 } })] });
+    has(out.no, WIN ? /^ffmpeg: `ffmpeg -version` 종료 1, 오류: FATAL ERROR: heap/ : shell === "powershell" ? /^ffmpeg: `ffmpeg -version` 종료 \d+, 오류: FATAL ERROR: heap/ : /^ffmpeg: `ffmpeg -version` 종료 137, 오류: FATAL ERROR: heap/);
+    has(out.no, /^hyperframes 진단: `hyperframes doctor` \d+초 안에 끝나지 않아 멈춤/);
+    has(out.no, /스킬셋: GitHub 에 닿지 못해 있는지 확인하지 못함\(`hyperframes skills check` 종료 1\)/);
+    has(out.ok, /^git version/);
+    hasNot(out.ok, /ffmpeg version|진단|스킬셋/);
+  });
+
+  test(`${shell}: 없는 도구, 낮은 판, 이 세션의 PATH 에만 있는 도구를 나눠 적고 칠 명령을 같은 줄에 둠`, () => {
+    const now = kit.bin(["git"], GOOD), fresh = kit.bin(without("ffmpeg", "ffprobe", "git"), { ...GOOD, "node -v": { out: "v18.20.0\n" } });
+    const out = kit.check(shell, { fresh: [fresh], now: [now] });
+    has(out.no, /^node v18\.20\.0: 22 미만.*칠 명령: /);
+    for (const t of ["ffmpeg", "ffprobe"]) has(out.no, new RegExp(`^${t}: 명령을 찾지 못함\\. 칠 명령: `));
+    const line = out.if.find((l) => /^git version 2\.43\.7 /.test(l));
+    assert.ok(line?.includes("칠 명령: ") && line.includes(now), out.text);
+    assert.doesNotMatch(out.text, /setx/i);
+  });
+}
+
+test("칠 명령을 치면 있던 PATH 를 두고 새 셸에서 됨(bash, zsh)", () => {
+  for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
+    const now = kit.bin(["git"], GOOD), fresh = kit.bin(without("git"), GOOD);
+    const line = kit.check(shell, { fresh: [fresh], now: [now] }).if.find((l) => l.startsWith("git"));
+    const typed = /칠 명령: `(.*)`$/.exec(line)[1];
+    writeFileSync(join(kit.home, ".bashrc"), "");
+    assert.equal(spawnSync("/bin/bash", ["-c", typed], { env: { HOME: kit.home, PATH: "/usr/bin:/bin" } }).status, 0);
+    const rc = readFileSync(join(kit.home, shell === "zsh" ? ".zshrc" : process.platform === "darwin" ? ".bash_profile" : ".bashrc"), "utf8");
+    const added = rc.trim().split("\n").at(-1);
+    const out = kit.check(shell, { fresh: [fresh], rc: added });
+    has(out.ok, /^git version/);
+    has(out.ok, /^node v24/);
+  }
+});
+
+test("새 셸이 설정 파일에서 끝나 버리면 된다고 적지 않음", () => {
+  for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
+    const out = kit.check(shell, { fresh: [kit.bin(NAMES, GOOD)], rc: "exit 3" });
+    has(out.no, /^node: `node -v` 셸이 끝까지 돌지 못함, 종료 3/);
+    assert.deepEqual(out.ok, []);
+  }
+});
+
+test("Windows 의 칠 명령은 있던 사용자 PATH 를 글자 그대로 두고 한 번만 더함", { skip: !PS && "PowerShell 이 없음" }, () => {
+  const now = kit.bin(["git"], GOOD), line = kit.check("powershell", { fresh: [kit.bin(without("git"), GOOD)], now: [now] }).if.find((l) => l.startsWith("git"));
+  const typed = /칠 명령: \(PowerShell 에서\) `(.*)`$/.exec(line)[1];
+  const seat = "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)", tell = "[Environment]::SetEnvironmentVariable('BANKER_NONE',$null,'User')";
+  assert.ok(typed.includes(seat) && typed.endsWith(tell), typed);
+  const key = `Software\\banker-test-${process.pid}`, file = join(kit.root, "path.ps1"), start = "%BANKER_T%\\bin;C:\\둘";
+  const run = typed.replace(tell, "").replace(seat, () => WIN ? `[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('${key}',$true)` : "$fake");
+  const fake = `$fake = [pscustomobject]@{ v = ''; kind = '' }
+$fake | Add-Member ScriptMethod GetValue { param($n, $d, $o) $this.v }
+$fake | Add-Member ScriptMethod SetValue { param($n, $x, $k) $this.v = $x; $this.kind = $k }
+$fake | Add-Member ScriptMethod Close { }`;
+  writeFileSync(file, `\ufeff${WIN ? `$fake = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${key}')` : fake}
+$fake.SetValue('Path', '${start}', 'ExpandString')
+${run}
+${run}
+[IO.File]::WriteAllText('${join(kit.root, "path.txt")}', [string]$fake.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))
+${WIN ? `$fake.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey('${key}')` : ""}`);
+  const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env: { ...process.env, HOME: kit.home } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(kit.root, "path.txt"), "utf8"), `${start};${now}`);
+});
+
+test("PowerShell 파일은 5.1 이 한글을 읽도록 BOM 으로 시작하고, 어느 파일도 setx 를 주지 않음", () => {
+  for (const f of ["new-shell.ps1", "setup-check.ps1"]) assert.equal(read(f).codePointAt(0), 0xfeff, f);
+  for (const f of ["new-shell.ps1", "setup-check.ps1", "new-shell.sh", "setup-check.sh"]) assert.doesNotMatch(read(f), /setx/i, f);
+  for (const f of ["new-shell.sh", "setup-check.sh"]) assert.ok(!read(f).includes("\r"), f);
+});
+
+test("SKILL.md 4절은 같은 확인 한 줄을 첫 답과 뒤의 물음에 다시 돌리고 보낼 글을 그대로 보내게 함", () => {
+  const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
+  const part = skill.slice(skill.indexOf("## 4. 검증"), skill.indexOf("## 함정"));
+  assert.match(part, /뒤의 물음에도 아래 한 줄을 그때 다시 돌린다/);
+  assert.match(part, /^bash "<S>\/scripts\/setup-check\.sh"$/m);
+  assert.match(part, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/setup-check\.ps1"$/m);
+  assert.match(part, /`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로/);
+  assert.match(part, /`setx PATH` 는 주지 않는다/);
+});
