@@ -1,7 +1,7 @@
 // 브라우저 없이 보는 시험: 화소로 재기, 빠진 줄 찾기, 조작표의 꼴, 판정 거절, 명령의 종료 코드
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -935,4 +935,28 @@ test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3",
   assert.equal(lost.status, 3, lost.stderr);
   assert.match(lost.stderr, /setup-playwright/);
   assert.equal(run(["open", join(tmp, "game"), "--out", join(tmp, "out")], { CHROME: join(tmp, "no-browser") }).status, 3, "같은 명령을 다시 불러도 폴더 때문에 막히지 않음");
+});
+
+// 2026-12-28 Rocky8: 크롬이 뜬 뒤 첫 탭에서 오류가 나자 오류는 적었지만 크롬을 닫지 않아 명령이 끝나지 않음
+test("브라우저가 뜬 뒤 첫 탭이나 코드 넣기에서 오류가 나면 브라우저를 닫고, 처음 오류를 알리고, 종료 코드 3 으로 끝남", () => {
+  const dir = join(tmp, "stand-in"), game = join(tmp, "stand-in.html");
+  cpSync(here, dir, { recursive: true });
+  writeFileSync(game, "<!doctype html><title>게임</title>");
+  // 떠 있는 크롬처럼 닫을 때까지 프로세스를 붙듦
+  writeFileSync(join(dir, "cdp.mjs"), `export const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), findBrowser = () => process.execPath;
+const fails = (what) => process.env.FAILS.includes(what);
+export async function launch() {
+  const alive = setInterval(() => {}, 1000);
+  return { open: async () => { if (fails("open")) throw new Error("첫 탭 오류"); return { eval: async () => { throw new Error("코드 넣기 오류"); } }; },
+    close: () => { clearInterval(alive); process.stderr.write("[닫음]"); if (fails("close")) throw new Error("닫기 오류"); } };
+}
+`);
+  for (const [fails, first] of [["open", "첫 탭 오류"], ["eval", "코드 넣기 오류"], ["open close", "첫 탭 오류"], ["eval close", "코드 넣기 오류"]]) {
+    const r = spawnSync(process.execPath, [join(dir, "play-qa.mjs"), "open", game], { encoding: "utf8", timeout: 60000, env: { ...process.env, FAILS: fails } });
+    assert.equal(r.signal, null, fails + ": 끝나지 않아 시험이 끝냄. " + r.stderr);
+    assert.equal(r.status, 3, fails + ": " + r.stderr);
+    assert.equal(r.stderr.split("[닫음]").length, 2, fails + ": 한 번 닫음. " + r.stderr);
+    assert.ok(r.stderr.includes("브라우저를 띄우지 못함: " + first), fails + ": " + r.stderr);
+    assert.doesNotMatch(r.stderr, /닫기 오류/);
+  }
 });
