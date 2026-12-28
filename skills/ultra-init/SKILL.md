@@ -18,7 +18,7 @@ Once this skill is invoked, run its phases in order even when the work looks sma
 
    | Item | Call | Evidence that closes it |
    |---|---|---|
-   | Phase 1 plan | `ralplan` | the plan file, and an approval from an Architect and from a Critic, each a sub-agent spawned in this run |
+   | Phase 1 plan | `ralplan` | the plan file, and the last verdicts of an Architect and a Critic, each a sub-agent spawned in this run: the Critic's `APPROVE` with no `BLOCK` from the Architect (`codex-plan.md`: `VERDICT: APPROVE` from both in the same round) |
    | Before Phase 2 baseline | `gate-evidence.mjs` `init`, `run --iter 0` | an iteration-0 record per dimension in `<g>/evidence.md` (or its `not-a-git-tree` stop) |
    | Phase 2 build | `ralph` | Claude Code: this session's `prd.json` with every story `passes: true`. Codex: the `RALPH COMPLETE` line |
    | Phase 3 QA | `ralph-qa` | its `판정: APPROVE` line, given by 3 or more reviewer sub-agents |
@@ -98,7 +98,7 @@ Several bundled skills are loop/persistence engines. To prevent competing loops,
 - **Codex without `agent_type` in `spawn_agent`:** do not call OMX's `$ralplan`. Plan by `<RQ>/codex-plan.md` (Phase 0), with its `--deliberate` items unless `--short` was passed, and go on with the plan it leaves in `.omx/plans/`. Do the same when OMX's `$ralplan` ends in a runtime error before any reviewer verdict (Phase 0). The Phase 4 summary carries the one line it asks for.
 - **Codex: plan only.** OMX 0.21's `$ralplan` ends by moving on to `$ultragoal`. Tell it to write the plan and stop there: no `$ultragoal`, `$ralph`, `$team` or implementation. Phase 2 is banker's `ralph`.
 - ralplan runs **Planner → Architect → Critic** to consensus (max 5 iterations), and in deliberate mode adds a **pre-mortem (3 scenarios) + expanded test plan (unit/integration/e2e/observability)**.
-- **`ITERATE` or `REJECT` is not the end of planning.** Revise the plan, then get a new Architect review and a new Critic verdict on the revised text, until `APPROVE` or until all 5 rounds are used; stop earlier only when a blocker needs the user's decision. A plan only revised after `ITERATE` or `REJECT` with no new verdict is unapproved, however small the points left. Suggestions that came with the `APPROVE` may be merged. Do not lower a reviewer's blocker to a note yourself. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
+- **`ITERATE` or `REJECT` is not the end of planning.** Revise the plan, then get a new Architect review and a new Critic verdict on the revised text, never the Critic's alone, until the Phase 1 row of "시작" holds or until all 5 rounds are used; stop earlier only when a blocker needs the user's decision. A plan only revised after `ITERATE` or `REJECT` with no new verdict is unapproved, however small the points left. Suggestions that came with the `APPROVE` may be merged. Do not lower a reviewer's blocker to a note yourself. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
 - Capture the final plan and its path in `.omc/plans/`: **ADR + ordered user stories + per-story testable acceptance criteria + the test plan**. This is the seed for Phases 2–3 and the durable record of the run.
 - Autonomy: treat the consensus-approved plan as approved-for-execution and continue. (`--gated` → pause here for user approval, then continue.)
 

@@ -26,8 +26,10 @@ NOT to use" is for choosing before the invocation.
    Claude Code, `omx --version` on Codex).
 2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
    `ralph`). The plan is approved only when the Critic's last verdict is
-   `APPROVE`. After `ITERATE` or `REJECT`, revise the plan and send it to the
-   Architect and then the Critic again.
+   `APPROVE` and the Architect's is not `BLOCK`; a plan made by `codex-plan.md`,
+   only when both gave `VERDICT: APPROVE` in the same round. After any other
+   verdict (`ITERATE` or `REJECT`), revise the plan and send it to the
+   Architect and then the Critic again, never to the Critic alone.
 3. After approval, record the baseline with `gate-evidence.mjs` ("Before Stage
    2"). A test command you ran by hand is not the baseline.
 4. In the same turn, invoke `ralph` with the plan path (Stage 2).
@@ -233,8 +235,8 @@ then **stops**.
   that came with the `APPROVE`: that is still the approved plan, and needs no new
   review (`codex-plan.md` merges none and leaves its approved plan as it is). If
   the scope or approach changes after the `APPROVE` in any other way (your own
-  change, or one asked for at `--checkpoint`), the plan is unapproved until a new
-  Critic `APPROVE`. Once Stage 3 runs, narrowing the change to what the user asked
+  change, or one asked for at `--checkpoint`), the plan is unapproved until it is
+  approved again as step 2 of "Start here" says. Once Stage 3 runs, narrowing the change to what the user asked
   for, to clear a blocker of ralph-qa, is not such a change: the plan's sentences
   are the author's, not the request. It needs no new plan review; name in the
   final report what now differs from the plan.
@@ -270,7 +272,7 @@ node '<RQ>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd '<the tests comma
 Then record the approval beside it, and invoke `ralph` in the same turn:
 
 ```bash
-node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-1 --text '<the Critic verdict, the plan path>'
+node '<RQ>/gate-evidence.mjs' note --dir '<g>' --id stage-1 --text '<the Architect and Critic verdicts, the plan path>'
 ```
 
 One command per gate (no `&&` or `;` chains) and a `--timeout` on each.
@@ -305,8 +307,7 @@ Code, and Codex on the npm and the plugin route).
 
 ### Stage 2 — Implement: `/ralph`
 
-Precondition: the plan is approved (Stage 1): the Critic's last verdict is
-`APPROVE`, and nothing but its merged suggestions changed the scope or approach
+Precondition: the plan is approved (Stage 1), as step 2 of "Start here" says, and nothing but its merged suggestions changed the scope or approach
 since. With `--checkpoint`, the user approved it too. `<g>/evidence.md` holds the
 iteration-0 records and the `stage-1` note (no `<g>` when the target is not a git
 repo). Do whichever is missing first.
