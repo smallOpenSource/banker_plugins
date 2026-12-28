@@ -1762,6 +1762,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     .filter((l) => /\bcurl -/.test(l) && BIG.test(l)).map((l) => [f, l]));
   const noStall = bigLines.filter(([, l]) => !/--speed-limit 1000 --speed-time 30/.test(l) || /--max-time/.test(l)).map(([f, l]) => `${f}: ${l.trim().slice(0, 60)}`);
   const docsSetup = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'SKILL.md'), 'utf8');
+  const docsUnix = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'scripts', 'unix-setup.sh'), 'utf8');   // the document runs it for Linux and macOS
   // The upstream tarball of LibreOffice is unpacked and its RPMs taken out in the block that got it: a sentence after a
   // block is no step a shell keeps $T for (the next block is a new shell). The block prints the folder, and the sentence
   // after it removes that path on its own: codex exec rejects a whole command that has rm -rf in it.
@@ -1771,9 +1772,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     return ls.some((l) => /tar -xzf "\$T\/lo\.tar\.gz" -C "\$T"/.test(l)) && ls.some((l) => /echo "임시 폴더: \$T"/.test(l)) && !ls.some((l) => /\brm\b/.test(l))
       && !/받은 tarball 은 `\$T` 안에서 풀고/.test(t) && !/^for r in \$SP\/\*\.rpm/m.test(t);
   };
-  ok(fixedTmp.length === 0 && bigLines.length >= 5 && noStall.length === 0
-     && /-o ~\/bin\/plantuml\.jar\.part .*&& mv ~\/bin\/plantuml\.jar\.part ~\/bin\/plantuml\.jar;/s.test(docsSetup)
-     && /따로 지운다: `rm -f ~\/bin\/plantuml\.jar\.part`/.test(docsSetup)
+  ok(fixedTmp.length === 0 && bigLines.length >= 4 && noStall.length === 0
+     && /^bash "<S>\/scripts\/unix-setup\.sh"/m.test(docsSetup) && docsUnix.includes('step curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$JAR.part" "$JAR_URL" && mv "$JAR.part" "$JAR"; then')
      && loBlockDone(fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8')),
      `airgap-4e: downloads go to a private folder, the large ones use stall detection, plantuml.jar gets its name only when complete, and the LibreOffice tarball is unpacked in the block that got it (fixed /tmp: ${JSON.stringify(fixedTmp)}, large ${bigLines.length}, no stall detection: ${JSON.stringify(noStall)})`);
   // PowerShell: a script saved under a name another user can guess ($PID) in a shared TEMP can be swapped before it runs;
@@ -2308,9 +2308,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/docs-setup/SKILL.md', /'plantuml -version'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^\n]*환경 스크립트/],
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
-    ['skills/docs-setup/SKILL.md', /^- \*\*Windows\*\* 는 [^\n]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
+    ['skills/docs-setup/SKILL.md', /^## 3\. 설치 \(Windows\)$[^]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
     // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
-    ['skills/docs-setup/SKILL.md', /^chmod \+x ~\/bin\/plantuml\nbash "<S>\/scripts\/path-line\.sh"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
+    ['skills/docs-setup/SKILL.md', /PATH 줄\(`path-line\.sh`\)[^]*^- `보고에 그대로 옮길 줄:`[^\n]*두 번 돌렸으면 앞의 것도 옮긴다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
+    // On macOS the model named a failed brew command without its exit code and left another one out: one script runs the
+    // installs there too, and its lines carry each command, its exit code and the versions of a new terminal.
+    ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*`새 터미널에서` 줄을 판까지 그대로 옮긴다/m, /^(?:curl|brew install|dnf install) /m],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],
