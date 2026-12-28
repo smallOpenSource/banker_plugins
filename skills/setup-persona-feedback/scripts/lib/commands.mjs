@@ -13,7 +13,7 @@ import { CERTIFICATE_HELP, certificatePlan, openGate, proxiesOf, runAgain, trySy
 import { nodeProblem } from './node-version.mjs';
 import { getEdition, isCommit, isNonWorker, isObject, isOrigin, licenseUrlOf, loadRegistry, readJson, readSource, removeFile, sameOrigin, savedEdition, settingsFiles, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
 import { canonicalJson, checkRule, isPartial, readRules, ruleSha256, shortageText, uuidListSha256, withDefaults } from './sampler.mjs';
-import { creditLines, nameOf, openSource, usesNetwork, withBundle } from './source.mjs';
+import { changesText, creditLines, nameOf, openSource, usesNetwork, withBundle } from './source.mjs';
 import { FILE_LIMIT, megabytes } from './source-network.mjs';
 import { isUnattended } from './unattended.mjs';
 import { vendorIntact } from './vendor-hash.mjs';
@@ -370,7 +370,7 @@ async function readBodies(ctx, { source, people, edition, forget }) {
 function sourceRecord(ctx, edition, { seed, files, origin, people }) {
   const { dataset, sha, license, attribution, split, notices, caveats } = edition;
   return { dataset, revision: sha, url: urlOf(edition), license, licenseUrl: licenseUrlOf(ctx.registry, edition), attribution, notices, caveats,
-    changes: `전체 ${origin.totalRows}행에서 ${people}명을 고르고 필요한 열만 씀`, split, seed, files, origin };
+    changes: changesText(withBundle(ctx, edition), people), split, seed, files, origin };
 }
 
 async function fetchPanel(ctx, { candidates, id, out }) {

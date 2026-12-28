@@ -29,6 +29,10 @@ function usedText({ origin, bundle, split, name }) {
   return `${origin.kind === 'attached' ? `스킬에 든 ${name}판` : '다른 PC 에서 만들어 등록한'} 묶음 ${bundle.id}, 분할 ${split}. ${commas(bundle.changes)}`;
 }
 
+/** panel.json 의 source.changes. 묶음에서 뽑았으면 묶음이 이미 일부라는 것도 적는다. */
+export const changesText = ({ origin, bundle }, people) => (origin.kind === 'network' ? `전체 ${origin.totalRows}행에서 ${people}명을 고르고 필요한 열만 씀`
+  : `묶음을 만들 때 ${bundle.changes}. 그 묶음의 ${bundle.people.length}명에서 ${people}명을 고르고 필요한 열만 씀`);
+
 /** 결과물에 그대로 옮길 출처 글. 네트워크를 쓰면서 동봉 묶음의 설명(3,000명, 열 10개)을 출처로 적은 세션이 있어, 고른 원천의 글을 다 써서 낸다. */
 export function creditLines(registry, edition) {
   return [

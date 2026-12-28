@@ -673,6 +673,43 @@ test('출처 글의 이름, 주소, 라이선스, 고지는 그 국가의 것이
   assert.doesNotMatch((await ok(pc().run('list'))).text, /출처 글/, '확인한 국가가 없으면 내지 않음');
 });
 
+test('패널의 바꾼 것 줄은 묶음에서 골랐으면 묶음의 인원을 적고, 보고서의 출처 줄이 그대로 옮김. 옛 panel.json 도 읽음', async () => {
+  const { sourceLines } = await import('../../persona-feedback-ui/scripts/lib/report-kit.mjs');
+  const { validate } = await import('../../persona-feedback-ui/scripts/lib/schema.mjs');
+  const [country, ruled] = [await exported('Korea', '--people', '300'), await exported('--rule', rulesFile({ size: 6 }))];
+  const inRule = readBundle({ registry }, ruled).people.length;
+  const cases = [
+    [{ online: true }, null, /^전체 960행에서 6명을 고르고 필요한 열만 씀$/],
+    [{ attachedDir: ATTACHED_DIR }, null, /^묶음을 만들 때 전체 1000000행의 일부를 읽어 시드로 고르게 3000명을 고르고, 열 10개만 담음\. 값은 고치지 않음\. 그 묶음의 3000명에서 6명을 고르고 필요한 열만 씀$/],
+    [{}, country, /^묶음을 만들 때 전체 960행의 일부를 읽어 시드로 고르게 300명을 [^]*\. 그 묶음의 300명에서 6명을 고르고 필요한 열만 씀$/],
+    [{}, ruled, new RegExp(`^묶음을 만들 때 [^]*정한 대상에 맞는 사람 가운데 ${inRule}명을 [^]*\\. 그 묶음의 ${inRule}명에서 6명을 고르고 필요한 열만 씀$`)],
+  ];
+  for (const [options, file, words] of cases) {
+    const at = pc(options), dir = fresh(), out = join(dir, 'c.json'), panelFile = join(dir, 'panel.json');
+    if (file) await ok(at.run('import', file));
+    await ok(at.run('use', 'Korea', ...(file ? ['--source', idIn(file), '--run', dir] : [])));
+    await ok(at.run('plan', '--rules', rulesFile({ size: 6 }), '--out', out, '--run', dir));
+    const fetchAgain = async () => {
+      await ok(at.run('fetch', '--candidates', out, '--id', 'A', '--out', dir, '--run', dir));
+      return JSON.parse(readFileSync(panelFile, 'utf8'));
+    };
+    const panel = await fetchAgain();
+    assert.match(panel.source.changes, words);
+    assert.ok(sourceLines(panel.source).some((l) => l.startsWith(`바꾼 것: ${panel.source.changes}. `)));
+
+    for (const p of panel.personas) Object.assign(p, { summary: '요약', nameCheck: 'none-confirmed' });
+    assert.deepEqual(validate('panel', panel), []);
+    const changes = '전체 1000000행에서 6명을 고르고 필요한 열만 씀'; // 이 고침 앞의 글
+    const old = { ...panel, source: { ...panel.source, changes } };
+    assert.deepEqual(validate('panel', old), []);
+    assert.ok(sourceLines(old.source).some((l) => l.startsWith(`바꾼 것: ${changes}. `)));
+    writeFileSync(panelFile, JSON.stringify(old));
+    const renewed = await fetchAgain();
+    assert.match(renewed.source.changes, words);
+    assert.ok(renewed.personas.every((p) => p.summary === '요약'), '채운 요약을 지킴');
+  }
+});
+
 /* ---------- 스킬에 든 한국판 ---------- */
 
 test('동봉 한국판은 3 MB 이하이고, 등록표와 고지 파일에 적은 것과 같음', () => {
