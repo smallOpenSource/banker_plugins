@@ -30,6 +30,7 @@ import { partsOf, pieceOf, sourceLines } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, failPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { checkRun, groupBy, loadRun } from './schema.mjs';
 import { serve } from './static-server.mjs';
+import { noteToSend } from './to-send.mjs';
 import { cappedLine } from './wording.mjs';
 
 const REPORT = 'report.json', MODIFY = 'out/modify.html', TITLE_END = ' (개선안)';
@@ -647,6 +648,7 @@ function tellSource(runDir, { limits, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
   const unusual = [...[PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
   const lines = [...unusual, ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  noteToSend(runDir, 'finish', lines.join('\n'));
   stdout.write("답의 첫머리: 아래 '결과 보고에 그대로 옮길 줄' 의 줄을 하나도 빼지 않고 통째로 먼저 붙인 뒤, 나머지 보고를 적음\n");
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
 }

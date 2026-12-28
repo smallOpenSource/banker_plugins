@@ -20,6 +20,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashSets, mergeStateSteps } from './change-set.mjs';
+import { countedVoices } from './counted-voices.mjs';
 import { findSetup, runSetup } from './find-setup.mjs';
 import { madeLines } from './agent-files.mjs';
 import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
@@ -29,6 +30,7 @@ import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
+import { noteToSend } from './to-send.mjs';
 import { agreedTexts, openWording, unagreedScreenTexts } from './wording.mjs';
 
 const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? null]));
@@ -495,7 +497,10 @@ function oldPreviews(runDir) {
 /** Why the proposal does not show the words and the change sets of now, or []. Asked before the draft is made and before it is shown. */
 export function unsettled(runDir) {
   const texts = openTexts(runDir);
-  return texts.length ? texts : oldPreviews(runDir);
+  if (texts.length) return texts;
+  // what the user saw already is not sent back
+  const counted = readRun(runDir).checkpoints.some((c) => c.n === 2) ? [] : countedVoices(loadRun(runDir));
+  return counted.length ? counted.map((l) => `${l}. 고친 뒤 items check, wording extract 부터 다시 실행`) : oldPreviews(runDir);
 }
 
 const PROPOSAL = ['screen-plan.json', 'items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'opinions.json', 'checkpoint-2/manifest.json'];
@@ -536,7 +541,7 @@ function finishCandidates(runDir) {
 
 /** One of the last two lines of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
 const NO_RING = '묻기 전에: 이 실행이 건 예약이 있으면 거둠(ScheduleWakeup 의 stop: true, CronDelete). 그래도 물은 뒤에 예약이나 알림이 다시 부르면 새 요약을 쓰지 않고, 권고와 확신이 든 그 물음의 글 전체를 그대로 다시 냄';
-const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
+const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 요약하거나 다시 짜면 훅이 되돌려 같은 글을 한 번 더 씀(Claude Code). 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
 async function openAndShow(runDir, n, stdout, noLook) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
@@ -551,7 +556,9 @@ async function openAndShow(runDir, n, stdout, noLook) {
     if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
   });
   const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n), ...questions(runDir, n), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
+  const shown = [...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n)];
+  noteToSend(runDir, n, shown.join('\n'));
+  stdout.write(`${[`확인 ${n}: ${state}`, ...shown, ...questions(runDir, n), NO_RING, SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 

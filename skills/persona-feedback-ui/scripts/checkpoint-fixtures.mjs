@@ -154,6 +154,13 @@ export function byAgents(dir) {
   writeJson(join(dir, 'agents/verdicts-01.json'), opinions.map(({ id, verdict, verdictReason }) => ({ id, verdict, verdictReason })));
 }
 
+/** The file in which an agent says that every first problem is solved. `more` changes the answers. */
+export function rechecked(dir, more = {}) {
+  const { modifySha256, items } = readJson(join(dir, 'modify/recheck-input.json')), file = join(dir, `agents/recheck-${modifySha256.slice(0, 8)}.json`);
+  writeJson(file, { schemaVersion: 1, checks: items.map(({ item, order }) => ({ item, order, result: 'resolved', withinApprovedFix: true, evidence: '두 그림을 비교함', ...more })) });
+  return file;
+}
+
 /** The run of the header. `change(files)` edits the documents before they are written. `until: 1` stops before the first answer. */
 export function proposalRun(t, change = () => {}, { until = 2 } = {}) {
   const dir = emptyRun(t), all = files();

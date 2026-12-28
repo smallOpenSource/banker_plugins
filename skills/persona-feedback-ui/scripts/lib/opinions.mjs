@@ -5,7 +5,9 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commands as contract, groupBy, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
-import { crowdedAgent, notWritten, noteWriters } from './agent-files.mjs';
+import { crowdedAgent, notWritten, noteWriters, unmerged } from './agent-files.mjs';
+import { againBriefs, handOver, opinionBriefs } from './briefs.mjs';
+import { countedVoices } from './counted-voices.mjs';
 import { exposures } from './names.mjs';
 import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 
@@ -59,7 +61,7 @@ function assignCommand(c) {
   const runDir = resolveRun(c), file = join(runDir, 'assignments.json');
   if (!existsSync(join(runDir, 'panel.json'))) throw new PfError('panel.json 이 없음. panel fetch 를 먼저 끝냄');
   if (answered(runDir)) {
-    c.stdout.write(`이 배정표로 받은 의견이 있어 그대로 둠: ${file}\n`);
+    c.stdout.write(`${[`이 배정표로 받은 의견이 있어 그대로 둠: ${file}`, ...handOver('의견을 아직 쓰지 않은 의견 에이전트', opinionBriefs(runDir, { fresh: false }))].join('\n')}\n`);
     return 0;
   }
   const { personas } = readJson(join(runDir, 'panel.json')), screens = readJson(join(runDir, 'screen-plan.json')).screens.sort((a, b) => a.priority - b.priority);
@@ -69,7 +71,7 @@ function assignCommand(c) {
     const ages = table.rows.filter((r) => r.screen === s.id).map((r) => personas.find((p) => p.id === r.personaId).facts.age);
     return ages.length ? `  ${s.id} ${s.title}: ${ages.length}명(${Math.min(...ages)}~${Math.max(...ages)}세)` : `  ${s.id} ${s.title}: 배정 없음`;
   });
-  c.stdout.write(`배정표: ${file}\n${lines.join('\n')}\n배정표에 적힌 차례대로 의견 에이전트에 맡김\n`);
+  c.stdout.write(`배정표: ${file}\n${lines.join('\n')}\n${handOver('의견 에이전트', opinionBriefs(runDir, { fresh: true })).join('\n')}\n`);
   return 0;
 }
 
@@ -79,17 +81,18 @@ const ASKED = 'agents/asked-again.json';
 const saidOf = ({ stance, selector, text }) => hashJson([stance, selector, text]);
 /**
  * How many people of a screen may name the same element as a problem. Counted, not compared by words: in recorded runs
- * the people who all named one button used words less alike (0.67) than two in a good run did (0.88). The most in a good
- * run was 3 of 5 and 4 of 20, in the bad one 5 of 5 and 7 of 10.
+ * the people who all named one button used words less alike (0.67) than two in a good run did (0.88). It is not a share
+ * of the people: 5 of 22 said that a number had no hint, and 5 that a list was empty. In 26 recorded runs three are
+ * asked again at the median, all by one agent.
  */
-const sameMax = (people) => Math.max(2, Math.min(people - 1, Math.max(3, Math.ceil(people / 3))));
+const sameMax = (people) => Math.max(2, Math.min(people - 1, 3));
 
 /**
- * The opinions beyond sameMax, to be asked for again: { problems, kept }. Everybody is asked again once at most, which
+ * The opinions beyond sameMax, to be asked for again: { problems, kept, back }. Everybody is asked again once at most, which
  * ASKED records with what was said then. Another answer is kept, whatever it names, and `kept` tells of it.
  */
 function repeated(runDir, docs) {
-  const { rows } = valueOf(docs, 'assignments.json'), { opinions, frozenSha256 } = valueOf(docs, 'opinions.json'), out = { problems: [], kept: [] };
+  const { rows } = valueOf(docs, 'assignments.json'), { opinions, frozenSha256 } = valueOf(docs, 'opinions.json'), out = { problems: [], kept: [], back: [] };
   if (frozenSha256) return out;
   const file = join(runDir, ASKED), asked = existsSync(file) ? readJson(file) : {}, again = { ...asked };
   const open = (o) => o.attempt === 1 && (!asked[o.personaId] || asked[o.personaId] === saidOf(o));
@@ -98,31 +101,47 @@ function repeated(runDir, docs) {
     // those who were asked and have not answered yet come last, so the same people are named until they do
     const back = all.filter(open).sort((a, b) => Boolean(asked[a.personaId]) - Boolean(asked[b.personaId])).slice(max);
     for (const o of back) again[o.personaId] = saidOf(o);
-    if (back.length) out.problems.push(`${where}: ${all.length}명이 지적함. ${max}명까지만 둠. 다시 받을 사람: ${back.map((o) => `${o.personaId}(${o.id})`).join(', ')}. 그 사람의 상황에서 그 화면의 다른 곳이나 빠진 정보를 보고, 새로 볼 것이 없으면 no-issue 로 적음`);
+    out.back.push(...back.map((o) => ({ id: o.id, why: `${all.length}명이 같은 요소(${o.selector})를 지적함` })));
+    if (back.length) out.problems.push(`${where}: ${all.length}명이 지적함. ${max}명까지만 둠. 다시 받을 사람: ${back.map((o) => `${o.personaId}(${o.id})`).join(', ')}`);
     else if (all.length > max) out.kept.push(`${where}: ${all.length}명이 지적함. 이미 다시 받았으므로 그대로 둠`);
   }
   if (out.problems.length) writeJson(file, again);
   return out;
 }
 
+/** The opinion before this one with the same words. Two people may both say that nothing is in the way; texts that were frozen cannot be made again. */
+const sameBefore = ({ opinions, frozenSha256 }, o) => !frozenSha256 && opinions.slice(0, opinions.indexOf(o)).find((v) => [v, o].every((x) => x.stance === 'issue') && v.text.trim() === o.text.trim());
+const missed = (o) => o.attempt === 1 && MISSED.includes(o.verdict);
+
+/** Every opinion that has to come from an agent again, with one reason, and what the session does about it. */
+function askAgain(docs, { freeze }, runDir) {
+  const given = valueOf(docs, 'opinions.json'), why = new Map(), add = (id, reason) => { if (!why.has(id)) why.set(id, reason); };
+  if (given.frozenSha256) return [];
+  for (const o of given.opinions) if (freeze && missed(o)) add(o.id, `화면과 맞지 않음. ${o.verdictReason}`);
+  for (const o of given.opinions) { const same = sameBefore(given, o); if (same) add(o.id, `${same.id} 와 글이 같음`); }
+  for (const b of repeated(runDir, docs).back) add(b.id, b.why);
+  if (freeze) for (const o of notWritten(runDir, docs).texts) add(o.id, '의견 에이전트가 쓴 글이 아님');
+  const there = unmerged(runDir, docs, [...why.keys()]), left = [...why].filter(([id]) => !there.some((x) => x.id === id)).map(([id, reason]) => ({ id, why: reason }));
+  return [...(there.length ? [`다시 받은 글이 이미 있음. 다시 맡기지 않고 opinions.json 에 그대로 옮김: ${there.map((x) => `${x.id}(agents/${x.file})`).join(', ')}`] : []), ...handOver('의견 에이전트', againBriefs(runDir, docs, left))];
+}
+
 /** Problems of the assignments and opinions. `freeze` also asks that a wrong opinion was made again once. */
 export function opinionProblems(docs, { freeze = false } = {}) {
-  const [run, plan, { rows, uncoveredScreens }, { opinions, discarded, userObservations, frozenSha256 }] = ['run.json', 'screen-plan.json', 'assignments.json', 'opinions.json'].map((f) => valueOf(docs, f));
-  const out = [];
+  const [run, plan, { rows, uncoveredScreens }, given] = ['run.json', 'screen-plan.json', 'assignments.json', 'opinions.json'].map((f) => valueOf(docs, f));
+  const { opinions, discarded, userObservations } = given, out = [];
   for (const s of plan.screens) {
     const asked = rows.filter((r) => r.screen === s.id).map((r) => r.task);
     for (const task of new Set(asked)) if (!s.tasks.includes(task)) out.push(`배정표에 화면의 과업이 아닌 글이 있음: ${s.id} ${task}`);
     // A screen without enough people is named in uncoveredScreens with the reason.
     if (!uncoveredScreens.some((u) => u.screen === s.id)) for (const task of s.tasks) if (!asked.includes(task)) out.push(`배정도 사유도 없는 과업: ${s.id} ${task}`);
   }
-  for (const [i, o] of opinions.entries()) {
-    // two people may both say that nothing is in the way; texts that were frozen cannot be made again
-    const same = !frozenSha256 && opinions.slice(0, i).find((v) => [v, o].every((x) => x.stance === 'issue') && v.text.trim() === o.text.trim());
+  for (const o of opinions) {
+    const same = sameBefore(given, o);
     if (same) out.push(`${o.id} 의 글이 ${same.id} 의 글과 같음. ${o.personaId} 의 의견을 다시 받음`);
     if (!rows.some((r) => r.personaId === o.personaId && r.screen === o.screen)) out.push(`${o.id} 이 배정하지 않은 화면을 말함: ${o.personaId} ${o.screen}`);
     const dropped = discarded.filter((d) => d.id === o.id).length;
     if (dropped !== o.attempt - 1) out.push(`${o.id} 은 ${o.attempt}번째 의견인데 버린 원문의 기록이 ${dropped}건임`);
-    if (freeze && o.attempt === 1 && MISSED.includes(o.verdict)) out.push(`화면과 맞지 않는 의견을 한 번 다시 만들지 않음: ${o.id}`);
+    if (freeze && missed(o)) out.push(`화면과 맞지 않는 의견을 한 번 다시 만들지 않음: ${o.id}`);
   }
   for (const d of discarded) if (!opinions.some((o) => o.id === d.id)) out.push(`버린 원문의 의견이 없음: ${d.id}`);
   for (const u of run.request.observations) if (!userObservations.some((x) => x.id === u.id && x.text === u.text)) out.push(`받은 관찰이 빠지거나 바뀜: ${u.id}`);
@@ -140,7 +159,7 @@ function droppedFindings(docs) {
 
 const ASK_CANDIDATES = 3;
 export function itemProblems(docs) {
-  const out = droppedFindings(docs);
+  const out = [...droppedFindings(docs), ...countedVoices(docs)];
   if (!valueOf(docs, 'opinions.json').frozenSha256) out.push('의견을 동결하지 않음. opinions check --freeze 를 먼저 실행');
   const asked = valueOf(docs, 'decisions-2.json').decisions.filter((d) => d.askCandidate).length;
   if (asked > ASK_CANDIDATES) out.push(`질문 후보는 ${ASK_CANDIDATES}개까지임: ${asked}개`);
@@ -158,8 +177,8 @@ function closePhase(runDir, name, inputs, outputs) {
 const quiet = { write() {} };
 const sound = (docs, files) => files.every((f) => { const d = docs.get(f); return d?.value !== undefined && !validate(d.kind, d.value).length; });
 /** The contract check of schema.mjs, then the problems of this file, then the phases. With `reads`, the files that `more`
- *  needs, both kinds of problems are named at once. */
-function check(name, { more, scanned, phases, reads = null, tell = () => [] }) {
+ *  needs, both kinds of problems are named at once. `todo` gives the lines after the problems: what to do about them. */
+function check(name, { more, scanned, phases, reads = null, tell = () => [], todo = () => [] }) {
   return async (c) => {
     const first = await contract[name].run({ ...c, options: { ...c.options, freeze: false }, stdout: quiet });
     if (first && !reads) return first;
@@ -167,7 +186,7 @@ function check(name, { more, scanned, phases, reads = null, tell = () => [] }) {
     if (first && !sound(docs, reads)) return first;
     const problems = [...more(docs, c.options, runDir), ...exposures(runDir, scanned)];
     if (problems.length) {
-      c.stderr.write(`${problems.map((p) => `실패: ${p}`).join('\n')}\n검사 실패 ${problems.length}건\n`);
+      c.stderr.write(`${problems.map((p) => `실패: ${p}`).join('\n')}\n검사 실패 ${problems.length}건\n${todo(docs, c.options, runDir).map((l) => `${l}\n`).join('')}`);
       return 1;
     }
     if (first) return first;
@@ -180,14 +199,14 @@ function check(name, { more, scanned, phases, reads = null, tell = () => [] }) {
 
 const WRITTEN = ['assignments.json', 'opinions.json'];
 /** Before the freeze: is every opinion and verdict the words of an agent? What is frozen is not asked again. */
-const byAgents = (runDir, docs, freeze) => (freeze && !valueOf(docs, 'opinions.json').frozenSha256 ? notWritten(runDir, docs) : []);
+const byAgents = (runDir, docs, freeze) => (freeze && !valueOf(docs, 'opinions.json').frozenSha256 ? notWritten(runDir, docs).problems : []);
 const writers = (runDir, docs) => (valueOf(docs, 'opinions.json').frozenSha256 ? [] : crowdedAgent(noteWriters(runDir, docs)));
 export const commands = {
   'opinions assign': { usage: '[--run <실행 폴더>]', options: { run: { type: 'string' } }, run: assignCommand },
   'opinions check': {
     ...contract['opinions check'],
     run: check('opinions check', {
-      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems, ...byAgents(runDir, docs, freeze)], tell: (docs, runDir) => [...repeated(runDir, docs).kept, ...writers(runDir, docs)], scanned: ['panel.json', ...WRITTEN],
+      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems, ...byAgents(runDir, docs, freeze)], tell: (docs, runDir) => [...repeated(runDir, docs).kept, ...writers(runDir, docs)], todo: askAgain, scanned: ['panel.json', ...WRITTEN],
       phases: ({ freeze }) => [['opinions', ['panel.json', 'screen-plan.json', 'elements.json'], WRITTEN], ...(freeze ? [['verdicts', WRITTEN, ['opinions.json']]] : [])],
     }),
   },

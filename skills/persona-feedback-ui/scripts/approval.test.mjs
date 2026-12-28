@@ -550,7 +550,7 @@ test('both checkpoints show every decision with its options, the recommended one
   assert.equal(two.out.match(/\n    확신 \d\.\d\d.*확신의 근거: /g).length, 8);
 });
 test('both checkpoints end with what to do before asking and that the turn ends after it, the first time and when shown again', async (t) => {
-  const last = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
+  const last = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 요약하거나 다시 짜면 훅이 되돌려 같은 글을 한 번 더 씀(Claude Code). 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
   const after = "물은 뒤: 질문 도구가 사용자의 답을 바로 돌려주면 이어 감. 질문 도구가 없거나 접수만 알리면(request_user_input_async) 물음을 마지막 답으로 보내고 거기서 턴을 끝냄. 답은 다음 턴에 옴. sleep 같은 대기 도구나 되풀이 확인으로 기다리지 않음";
   for (const n of [1, 2]) {
     const dir = proposalRun(t, () => {}, { until: n });
