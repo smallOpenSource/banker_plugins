@@ -44,7 +44,8 @@ function build(s, html) {
   fs.writeFileSync(s.at('out', '화면.html'), html);
   save('build.json', { out: 'C:\\일\\out\\화면.html', outSha256: fileSha256, warnings: [{ code: 'design-small' }] });
   save('check.json', report);
-  save('compare.json', { ...report, browser: { ...browser, compare: 'http://127.0.0.1:1/', maxDiffRatio: 0, diffOverOwnLimit: [], editProbe: 'changed', firstLoadMs: 97, heapMB: 2.7 } });
+  save('compare.json', { ...report, browser: { ...browser, compare: 'http://127.0.0.1:1/', maxDiffRatio: 0, diffOverOwnLimit: [], editProbe: 'changed', firstLoadMs: 97, heapMB: 2.7,
+    detail: ['index.html', 'about.html'].map((page, i) => ({ page, query: '', hash: '', shots: [i + '-single.png', i + '-original-1.png', i + '-original-2.png'] })) } });
 }
 function run(s, ...args) {
   const r = spawnSync(process.execPath, [HANDOFF, s.dir].concat(args), { encoding: 'utf8', env: s.env });
@@ -62,7 +63,8 @@ function rollout(s, id, rows) {
   fs.appendFileSync(path.join(dir, 'rollout-2026-12-28T00-00-00-' + id + '.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
 }
 // 좌석 하나가 지시를 받아 지시 파일을 열고 답한 기록. id 가 같으면 이어 보낸 것
-function seatSays(s, seat, line, answer, { id = 'a' + seat.replace('-', ''), opened = [], calls = [] } = {}) {
+function seatSays(s, seat, line, answer, { id = 'a' + seat.replace('-', ''), opened = [], calls = [], views = [] } = {}) {
+  const shots = views.map((f) => s.at('out', 'shots', f));
   const files = [s.at('review', seat + '.md')].concat(opened);
   const n = ++s.n;
   if (s.runtime === 'codex') {
@@ -70,12 +72,13 @@ function seatSays(s, seat, line, answer, { id = 'a' + seat.replace('-', ''), ope
     const first = fs.existsSync(path.join(s.root, 'codex', id)) ? [] : [{ payload: { parent_thread_id: THREAD, agent_path: '/root/' + line.split(':')[0] } }];
     fs.writeFileSync(path.join(s.root, 'codex', id), '');
     rollout(s, uuid, first.concat({ payload: { type: 'task_started' } }, files.map((f) => ({ payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'cat "' + f + '"' }) } })), calls.map((cmd) => ({ payload: { type: 'function_call', arguments: JSON.stringify({ cmd }) } })),
+      shots.length ? { payload: { type: 'custom_tool_call', name: 'exec', input: 'for (const path of ' + JSON.stringify(shots) + ') image((await tools.view_image({ path })).image_url);' } } : [],
       answer === null ? [] : { payload: { type: 'task_complete', turn_id: 't' + n, last_agent_message: answer } }));
     return;
   }
   const dir = path.join(s.root, 'claude', 'projects', 'p', 'this-session', 'subagents');
   fs.mkdirSync(dir, { recursive: true });
-  const rows = [{ type: 'user', message: { content: line } }].concat(files.map((f, i) => ({ type: 'assistant', message: { id: 'm' + n + '-' + i, content: [{ type: 'tool_use', input: { file_path: f } }] } })),
+  const rows = [{ type: 'user', message: { content: line } }].concat(files.concat(shots).map((f, i) => ({ type: 'assistant', message: { id: 'm' + n + '-' + i, content: [{ type: 'tool_use', input: { file_path: f } }] } })),
     calls.map((command, i) => ({ type: 'assistant', message: { id: 'c' + n + '-' + i, content: [{ type: 'tool_use', input: { command } }] } })),
     answer === null ? [] : { type: 'assistant', message: { id: 'm' + n, content: [{ type: 'text', text: answer }] } });
   fs.appendFileSync(path.join(dir, 'agent-' + id + '.jsonl'), rows.map((r) => JSON.stringify(r) + '\n').join(''));
@@ -310,6 +313,78 @@ test('줄 맨 앞의 이름과 따옴표를 빼고 띄운 좌석도 알아봄. �
   run(other);
   seatSays(other, 'review-1', '목업을 검토해 줘', says(other, 'review-1', 'APPROVE'));
   assert.match(run(other).text, /하위 에이전트 1개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음/);
+});
+
+// 시킨 좌석이 모두 승인함. views 는 독립 검토 1 이 연 그림
+function approveAll(s, views = []) {
+  const due = jobs(run(s).text);
+  Object.keys(due).forEach((seat) => seatSays(s, seat, due[seat], says(s, seat, 'APPROVE'), { views: seat === 'review-1' ? views : [] }));
+}
+const PAIRS = ['0-single.png', '0-original-1.png', '1-single.png', '1-original-1.png'];
+for (const runtime of ['claude', 'codex']) {
+  test(runtime + ': 눈으로 견준 화면은 검토자가 두 그림을 연 것만. 나머지는 이름을 적어 미확인', (t) => {
+    const told = (views) => {
+      const s = setup(t, runtime);
+      approveAll(s, views);
+      approveAll(s);
+      const r = run(s);
+      assert.strictEqual(r.status, 0, r.text);
+      return letter(r.text).split('\n').filter((l) => /눈으로/.test(l));
+    };
+    const YES = '- 독립 검토자가 그림을 열어 원본과 눈으로 견준 화면: ', NO = '- 눈으로 안 본 화면(미확인): ', WHY = '. 그림을 연 기록이 없고 화소 비교만 함';
+    assert.deepStrictEqual(told(PAIRS), [YES + 'index.html, about.html']);
+    assert.deepStrictEqual(told(PAIRS.slice(0, 3)), [YES + 'index.html', NO + 'about.html' + WHY]);
+    assert.deepStrictEqual(told([]), [NO + 'index.html, about.html' + WHY]);
+  });
+}
+
+test('다시 빌드하면 앞 빌드의 그림을 연 것은 세지 않음', (t) => {
+  const s = setup(t);
+  approveAll(s, PAIRS);
+  run(s);
+  build(s, '<!DOCTYPE html>고친 목업\n');
+  approveAll(s, PAIRS.slice(0, 2));
+  approveAll(s);
+  const sent = letter(run(s).text);
+  assert.match(sent, /눈으로 견준 화면: index\.html\n- 눈으로 안 본 화면\(미확인\): about\.html\./);
+});
+
+// 2026-12-28 Codex 세션이 적은 장부에서 옮김
+const REAL = [[2, 'HAR 응답 표', 'done', 'mock.json routes 2, bodyMissing 0, bodyDropped 0, eventStreams 0, skipped.otherOrigin 0. 녹화 7개 요청 중 정적 5, API GET /api/orders와 ?state=late 두 응답. recording null: HAR 요청에 문서 구분용 resource type/Accept 정보가 없어 도구가 문서를 가릴 수 없음. 화면 조회를 직접 대조했으며 링크 about.html은 API 요청 없음. live-first.png 없음, 실제 첫 화면 미확인.'],
+  [4, '관문 4 ready selector', 'fail', '첫 실행 --ready .order 는 about.html 도움말 화면에 선택자가 없어 readyMissing. selector를 페이지별로 보정해 재실행'],
+  [4, '관문 4 검사', 'done', "out/check.json exit 0, browser.ran true, static pass 8 fail 0. ready '.order, .help'"],
+  [4, '실기기 확인 요청', 'provisional', '사용자에게 확인을 요청. 결과 대기 없이 진행'],
+  [5, '원본 폴더판 비교', 'done', 'out/compare.json exit 0'], [7, '독립 검토', 'done', '3명 APPROVE']].map((r) => row(...r)).join('');
+function sentWith(t, more) {
+  const s = setup(t);
+  fs.writeFileSync(s.at('ledger.jsonl'), ANSWERS + REAL + more);
+  approveAll(s);
+  approveAll(s);
+  const r = run(s);
+  assert.strictEqual(r.status, 0, r.text);
+  return letter(r.text).split('\n').filter((l) => /^- (하지 못한 것|미확인):/.test(l));
+}
+test('끝낸 일은 미확인이라고 적은 부분만 미확인으로 냄. 다시 돌려 통과한 항목은 실패로 남지 않고, 진짜 실패는 남음', (t) => {
+  const s = setup(t);
+  fs.writeFileSync(s.at('ledger.jsonl'), ANSWERS + REAL);
+  const ask = run(s);
+  assert.match(ask.text, /^\[다음 할 일\] 장부에 실패로 남은 항목의 지금 상태를 한 줄씩 더함[^\n]*\n- step 4, item "관문 4 ready selector": 첫 실행/);
+  assert.doesNotMatch(ask.text, /HAR 응답 표|좌석/);
+  const UNKNOWN = '- 미확인: HAR 응답 표(live-first.png 없음, 실제 첫 화면 미확인)';
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'done', 'out/check.json readyMissing 0')), [UNKNOWN]);
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'fail', '지금도 실패: 선택자를 못 찾음') + row(5, '관문 디자인 블록', 'done', '미확인 없음. editProbe changed')),
+    ['- 하지 못한 것: 관문 4 ready selector(지금도 실패: 선택자를 못 찾음)', UNKNOWN]);
+});
+
+test('뒤에 통과한 줄이 없는 실패는 묻지 않고 하지 못한 것으로 냄. 녹화 대조 줄은 녹화 틈의 기록으로 씀', (t) => {
+  assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'done', '통과') + row(5, '관문 7 첫 로드', 'fail', '6200ms. 원본도 느림')).slice(0, 1), ['- 하지 못한 것: 관문 7 첫 로드(6200ms. 원본도 느림)']);
+  const s = setup(t);
+  const compare = JSON.parse(fs.readFileSync(s.at('out', 'compare.json'), 'utf8'));
+  fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify({ ...compare, mockRoutes: 2, recording: null }));
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '관문 녹화 대조 및 실제 첫 화면', 'provisional', '두 응답이 두 화면을 덮음'));
+  approveAll(s);
+  approveAll(s);
+  assert.match(letter(run(s).text), /녹화 틈: [^\n]*사람이 대조한 기록: 두 응답이 두 화면을 덮음/);
 });
 
 test('검토자에게 틀의 글자가 아니라 산출물의 사실로 판정하라고 함', (t) => {

@@ -868,6 +868,13 @@ test('앞이나 뒤의 페이지가 남긴 값이 있어야 그려지는 화면:
     assert.deepStrictEqual(over(diff), [want]);
     assert.ok(diff.br.detail.every((d) => d.diff === 0), JSON.stringify(diff.br.detail));
     assert.ok(fs.readdirSync(s.at('shots')).some((n) => n.startsWith('stored' + want[1])), fs.readdirSync(s.at('shots')).join());
+    // 화면마다 열 그림의 경로를 모두 냄
+    diff.br.detail.forEach((d) => {
+      const pair = d.shots.filter((f) => /-(single|original-1)\.png$/.test(f)).map((f) => path.join(s.at('shots'), f));
+      assert.ok(pair.length === 2 && pair.every((f) => fs.existsSync(f)), JSON.stringify(d.shots));
+      assert.ok(diff.stderr.includes('  ' + d.page + ': ' + pair.map((f) => '"' + f + '"').join(', ') + '\n'), diff.stderr);
+    });
+    assert.match(diff.stderr, /눈으로 안 봄\(미확인\): <화면 이름>\. 화소 비교만 함\(화면 3개의 차이 최대 /);
   }
 });
 
