@@ -112,7 +112,7 @@ test("a stopped chain: STOPPED headline, its open blockers and the way to go on"
 test("an unfinished chain is told what comes next and still gets its text", async () => {
   const { code, before, sent } = await finalOf(runWith([...FULL.slice(0, 3), { stage: "plan", status: "started" }]));
   assert.equal(code, 0);
-  assert.match(before, /^\[다음 차례\] 끝나지 않은 단계가 있음\. 3\/9 합의 계획: [^]*stopped 를 까닭과 함께 기록/);
+  assert.match(before, /^\[다음 차례\] 끝나지 않은 단계가 있음\. 지금은 3\/9 합의 계획\. [^]*stopped 를 까닭과 함께 기록/);
   assert.match(sent, /^STOPPED\(합의 계획, [^\n]*건너뜀\)/);
 });
 
@@ -176,7 +176,7 @@ test("command line: usage 2, no run folder 1, and the ledger's next names this v
   assert.equal(node(script).status, 2);
   assert.equal(node(script, tmp).status, 1);
   const dir = runWith(FULL, { files: REPORTS });
-  const next = JSON.parse(node(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)), "show", dir).stdout).next;
+  const next = JSON.parse(node(fileURLToPath(new URL("./chain-ledger.mjs", import.meta.url)), "show", dir).stdout).now;
   const [, file, run] = /^모든 단계가 끝남\. `node "([^"]+)" "([^"]+)"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보냄$/.exec(next);
   assert.ok(existsSync(file));
   const r = node(file, run);

@@ -299,6 +299,8 @@
 - `video-build-guide`: 작업 페이지를 띄우는 `serve` 와 파일을 기다리는 `status --wait` 가 끝나지 않아 세션이 함께 멈추던 것. 이제 `serve` 는 서버를 따로 띄우고 주소를 낸 뒤 바로 끝나며, 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다(`--minutes`). `status --wait` 는 없앴다. 다 올렸다는 답을 받은 턴에 `status` 를 돌린다. 예전처럼 앞에서 돌리려면 `serve --foreground` 를 쓴다.
 - `editable-motion-graphic`: 확인하는 에이전트가 `python -m http.server` 를 백그라운드로 띄우고 PID 나 Ctrl-C 로 꺼야 해서 서버가 남거나 세션이 멈출 수 있던 것. 이제 `scripts/serve.mjs` 가 서버를 따로 띄우고 바로 끝나며, 같은 명령의 `--stop` 으로 끈다. 남은 서버도 마지막 요청 뒤 12시간에 꺼진다.
 - `editable-motion-graphic`: 확인하는 에이전트가 브라우저를 스스로 골라, Windows 에서 전체판 Chrome 을 새 프로필로 여러 번 띄우다 사용자의 계정이 잠기던 것. 이제 `scripts/watch.mjs` 가 `build` 와 같은 chrome-headless-shell 로 결과를 끝까지 두 번 재생해 그림과 사실을 남기고, 에이전트는 그 그림으로 판정한다. 사용자가 손으로 여는 것은 그대로다.
+- `ultra-chain`: 작은 작업이면 단계를 밟지 않고 코드를 바로 고치거나, 실행 폴더만 만들고 그 출력을 따르지 않던 것(Claude Code). 이제 첫 동작이 명령 하나다. `chain-ledger.mjs init` 이 저장소 확인, 실행 폴더, 첫 기록을 함께 한다. 모든 기록 출력은 지금 할 일 하나를 완성된 명령이나 스킬 이름과 인자로 적은 `now` 로 끝난다. `init` 뒤에 바뀐 제품 파일은 작업 트리에서 찾아 되돌릴 방법과 함께 알리고, 그대로면 `build` 를 시작하지 못한다. 사용자가 원래 갖고 있던 변경은 세지 않으며, 그동안 사용자가 고친 것은 까닭을 기록하면 된다. `init` 은 이제 저장소의 루트에서만 받고, `--skip` 도 받는다.
+- `ultra-chain`: Windows 에서 사전 점검과 캡처가 Chromium 의 `debug.log` 를 사용자의 저장소에 남기던 것.
 - `editable-motion-graphic`, `video-build-guide`: 질문 도구가 없는 Codex 에서 답을 기다린다며 대기 도구를 돌릴 수 있던 것. 이제 선택지를 글로 보내고 턴을 끝낸다.
 - `editable-motion-graphic`: 정식 렌더 뒤에 다른 에이전트의 판정을 받지 않고, 받지 않았다고만 보고하던 것. 이제 같은 턴에서 묻지 않고 확인하는 에이전트를 띄운다.
 - `persona-feedback-ui`: 긴 `finish` 출력의 가운데에 있던 데이터의 출처와 라이선스가 보고에서 빠지던 것. 이제 출력의 맨 끝에 `결과 보고에 그대로 옮길 줄` 로 나온다.

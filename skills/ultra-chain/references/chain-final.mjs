@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nextStep, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 
@@ -224,7 +224,7 @@ export async function finalText(dir) {
 // An unfinished chain is told what comes next, and still gets its text.
 function notYet(dir) {
   if (summarize(readEvents(dir).events).overall !== "running") return "";
-  return `[다음 차례] 끝나지 않은 단계가 있음. ${nextStep(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
+  return `[다음 차례] 끝나지 않은 단계가 있음. ${nowLine(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
 }
 
