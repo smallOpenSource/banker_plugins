@@ -38,7 +38,7 @@
 
 아래는 읽기만 한다. 고치면 해시 검사가 실패한다.
 
-- `run.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `shots/`(`shots/look.json` 은 제외), `spec/`
+- `run.json`, `turn.json`, `status.json`, `preflight.json`, `base.html`, `elements.json`, `agents/screens/`, `agents/writers.json`, `shots/`(`shots/look.json` 은 제외), `spec/`
 - `panel-candidates.json`, `approval-1.json`, `approval-2.json`
 - `previews.json`, `previews/img/`, `previews/elements/`, `checkpoint-2/`
 - `modify/approved-*`, `out/`, `diff-catalog.json`, `preview-compare.json`, `report.json`
@@ -402,14 +402,15 @@
 
 ## 2, 9, 10단계: look.json 에 채울 칸
 
-`shots/look.json`(현재 화면 캡처)과 `previews/look.json`(시안)에는 그림마다 한 줄이 있다. 프로그램이 줄을 만들고, 그림을 본 쪽은 `saw` 만 채운다.
+`shots/look.json`(현재 화면 캡처)과 `previews/look.json`(시안)에는 그림마다 한 줄이 있다. 프로그램이 줄을 만들고, 그림을 본 쪽은 `saw` 를 채우고, 시안이면 `fix` 도 채운다.
 
 ```json
-{ "id": "V001", "file": "previews/img/V001.png", "sha256": "...", "saw": "신청 단추가 파란 바탕에 흰 글자. 박스가 단추를 가리킴. 아래 안내 글이 오른쪽에서 잘림" }
+{ "id": "V001", "file": "previews/img/V001.png", "sha256": "...", "saw": "신청 단추가 파란 바탕에 흰 글자. 박스가 단추를 가리킴. 아래 안내 글이 오른쪽에서 잘림", "fix": "안내 글이 잘리지 않게 칸을 넓힘" }
 ```
 
 - 그림마다 그 그림에서만 보이는 것을 적는다. 빈 칸과 여러 그림에 똑같이 적은 글(예: `이상 없음`)은 보지 않은 것으로 센다.
-- 그림이 바뀌면 그 줄의 `saw` 가 비워진다. 그 그림만 다시 본다.
+- `fix` 에는 고칠 점을 적고, 없으면 `없음` 이라고 적는다. 확인 2의 글과 결과 보고에 고치지 않은 점으로 나온다.
+- 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워진다. 그 그림만 다시 본다.
 
 ## 11단계: 보완 기록
 

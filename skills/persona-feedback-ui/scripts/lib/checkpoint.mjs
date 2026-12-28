@@ -21,6 +21,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashSets, mergeStateSteps } from './change-set.mjs';
 import { findSetup, runSetup } from './find-setup.mjs';
+import { madeLines } from './agent-files.mjs';
 import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { COUNTED, HELD, NOT_COUNTED, numberedAnswer, picksOf, pointsAt, recommendedOf, targetsOf } from './picks.mjs';
@@ -519,9 +520,9 @@ function readyToOpen(runDir, n) {
 
 const countsOf = ({ pictures, left }) => ({ pictures, unseen: left });
 /** { pictures, unseen } of the previews. Refuses pictures that nobody looked at unless `why` says why nobody can. */
-function lookedAt(runDir, why) {
+function lookedAt(runDir, why, again) {
   const look = lookAt(runDir, PREVIEWS);
-  if (look.left && !why) throw new PfError(`확인 2를 열지 않음. 시안 ${toLook(look)}. 변경 묶음을 쓰지 않은 검토 에이전트 하나에 맡기고, 띄울 수 없으면 세션이 직접 열어 봄. 그 뒤 checkpoint open 2 를 다시 실행\n그림을 열 수 없는 실행이면 checkpoint open 2 --no-look '<까닭>'. 그러면 확인 2의 글과 최종 보고에 아무도 보지 않은 그림이라고 나옴`);
+  if ((look.left || (look.open.length && !again)) && !why) throw new PfError(`확인 2를 열지 않음. 시안 ${toLook(look)}. 변경 묶음을 쓰지 않은 검토 에이전트 하나에 맡기고, 띄울 수 없으면 세션이 직접 열어 봄. 그 뒤 checkpoint open 2 를 다시 실행\n그림을 열 수 없는 실행이면 checkpoint open 2 --no-look '<까닭>'. 그러면 확인 2의 글과 최종 보고에 아무도 보지 않은 그림이라고 나옴`);
   return countsOf(look);
 }
 
@@ -541,7 +542,7 @@ async function openAndShow(runDir, n, stdout, noLook) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
   assertInputUnchanged(run);
   if (![1, 2].includes(n) || entry?.closedAt || (n === 2 && !run.checkpoints.length)) openCheckpoint(runDir, n); // throws with the reason
-  const hash = readyToOpen(runDir, n), look = n === 2 ? { look: lookedAt(runDir, noLook) } : {};
+  const hash = readyToOpen(runDir, n), look = n === 2 ? { look: lookedAt(runDir, noLook, Boolean(entry)) } : {};
   if (n === 1) finishCandidates(runDir);
   const { resumed } = openCheckpoint(runDir, n);
   updateRun(runDir, (r) => {
@@ -610,6 +611,7 @@ function summaryTwo(runDir, look, noLook) {
   out.push(`제시본: ${join(runDir, 'checkpoint-2', 'draft.html')}`, OPENED[opened.method]);
   if (look.pictures) out.push(look.unseen ? `${unlooked(look)}. 까닭: ${noLook}` : `시안 그림 ${look.pictures}장을 열어 보고 본 것을 적음(${PREVIEWS})`);
   out.push(`전체 ${items.length}건, 화면 변경 항목 ${count('visual')}건, 문구 변경 항목 ${count('wording')}건, 권고대로 승인하면 구현 ${[...targets.values()].filter((t) => t.defaultAction === 'implement').length}건`);
+  out.push(`이 실행이 한 일. 확인 2의 글과 결과 보고에 숫자를 새로 쓰지 않고 이 줄을 씀`, ...madeLines(runDir).map((l) => `  ${l}`));
   const picks = picksOf(picksRun(runDir)), lines = (part, number) => part.map((x, i) => `  ${number ? `${i + 1}) ` : ''}${x.id} ${x.text}`);
   if (picks.chosen.length) out.push(`권고(구현) ${picks.chosen.length}건. ${COUNTED}`, ...lines(picks.chosen, true));
   if (picks.rest.length) out.push(`권고에 들지 않음 ${picks.rest.length}건. ${NOT_COUNTED}`, ...lines(picks.rest));

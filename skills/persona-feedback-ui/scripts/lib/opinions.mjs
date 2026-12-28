@@ -5,6 +5,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { commands as contract, groupBy, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
+import { crowdedAgent, notWritten, noteWriters } from './agent-files.mjs';
 import { exposures } from './names.mjs';
 import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 
@@ -178,12 +179,15 @@ function check(name, { more, scanned, phases, reads = null, tell = () => [] }) {
 }
 
 const WRITTEN = ['assignments.json', 'opinions.json'];
+/** Before the freeze: is every opinion and verdict the words of an agent? What is frozen is not asked again. */
+const byAgents = (runDir, docs, freeze) => (freeze && !valueOf(docs, 'opinions.json').frozenSha256 ? notWritten(runDir, docs) : []);
+const writers = (runDir, docs) => (valueOf(docs, 'opinions.json').frozenSha256 ? [] : crowdedAgent(noteWriters(runDir, docs)));
 export const commands = {
   'opinions assign': { usage: '[--run <실행 폴더>]', options: { run: { type: 'string' } }, run: assignCommand },
   'opinions check': {
     ...contract['opinions check'],
     run: check('opinions check', {
-      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems], tell: (docs, runDir) => repeated(runDir, docs).kept, scanned: ['panel.json', ...WRITTEN],
+      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems, ...byAgents(runDir, docs, freeze)], tell: (docs, runDir) => [...repeated(runDir, docs).kept, ...writers(runDir, docs)], scanned: ['panel.json', ...WRITTEN],
       phases: ({ freeze }) => [['opinions', ['panel.json', 'screen-plan.json', 'elements.json'], WRITTEN], ...(freeze ? [['verdicts', WRITTEN, ['opinions.json']]] : [])],
     }),
   },
