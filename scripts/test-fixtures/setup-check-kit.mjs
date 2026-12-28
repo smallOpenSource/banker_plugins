@@ -2,7 +2,7 @@
 // 스크립트는 임시 폴더에 복사하고, 이 PC 의 자리(홈브루, 레지스트리)와 시간 제한만 시험의 것으로 바꿔 끼운다.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pwshEnv } from "./pwsh-env.mjs";
@@ -13,17 +13,21 @@ export const PS = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerSh
 /** 이 PC 에서 시험할 수 있는 것: Windows 는 PowerShell 5.1, 다른 OS 는 bash 와 (있으면) zsh, pwsh */
 export const RUNNERS = WIN ? ["powershell"] : ["bash", onPath("zsh") && "zsh", PS && "powershell"].filter(Boolean);
 const LIMIT = 8;
-const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "dirname", "find", "perl", "setsid"];
+const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "find", "perl", "setsid"];
 
-// 가짜 도구. answers 의 열쇠는 `이름 인자...`, 값은 { out, code, hang, die, write }
-const FAKE = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+// 가짜 도구. answers 의 열쇠는 `이름 인자...`(끝이 * 이면 앞부분만 견줌), 값은 { out, code, hang, die, real, deck, pdf }
+// real 은 진짜 Node 로 돌림, deck 은 마지막 인자에 덱을 씀, pdf 는 마지막 인자의 덱 옆에 PDF 를 씀
+const FAKE = `import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const [table, name, ...args] = process.argv.slice(2), ran = [name, ...args].join(" ");
 appendFileSync(table + ".log", ran + "\\n");
 const answers = JSON.parse(readFileSync(table, "utf8")), key = Object.keys(answers).find((k) => ran === k || (k.endsWith("*") && ran.startsWith(k.slice(0, -1))));
 const a = answers[key] ?? { out: "unknown " + ran, code: 9 };
-if (a.write) writeFileSync(a.write.at === "last" ? args.at(-1) : a.write.at, a.write.text);
+if (a.deck) writeFileSync(args.at(-1), "deck");
+if (a.pdf && existsSync(args.at(-1))) writeFileSync(args.at(-1).replace(/pptx$/, "pdf"), "%PDF-1.7");
 process.stdout.write(a.out ?? "");
-if (a.die) process.kill(process.pid, "SIGKILL");
+if (a.real) process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status;
+else if (a.die) process.kill(process.pid, "SIGKILL");
 else if (a.hang) setInterval(() => {}, 1000);
 else process.exitCode = a.code ?? 0;
 `;
@@ -38,6 +42,7 @@ export class Kit {
     writeFileSync(join(this.root, "fake.mjs"), FAKE);
     if (!WIN) for (const n of CORE) { const at = ["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync); if (at) symlinkSync(at, join(this.root, "core", n)); }
     for (const f of readdirSync(scripts).filter((n) => /\.(?:sh|ps1)$/.test(n))) writeFileSync(join(this.scripts, f), patch(readFileSync(join(scripts, f), "utf8")));
+    for (const f of readdirSync(scripts).filter((n) => /^sample-/.test(n))) copyFileSync(join(scripts, f), join(this.scripts, f));
     if (!WIN) this.fakeCmd();
   }
   close() { rmSync(this.root, { recursive: true, force: true, maxRetries: 5 }); }
@@ -64,7 +69,8 @@ export class Kit {
   check(runner, { fresh, now = [], rc = "", env = {} }) {
     const lines = `export PATH="${fresh.join(":")}"\n${rc}\n`;
     for (const f of [".bash_profile", ".zshrc"]) writeFileSync(join(this.home, f), lines);
-    const base = { ...process.env, HOME: this.home, USERPROFILE: this.home, TMPDIR: join(this.root, "tmp"), TEMP: join(this.root, "tmp"), TMP: join(this.root, "tmp"), ...env };
+    const base = { ...process.env, HOME: this.home, USERPROFILE: this.home, TMPDIR: join(this.root, "tmp"), TEMP: join(this.root, "tmp"), TMP: join(this.root, "tmp"),
+      ProgramFiles: join(this.root, "programs"), LOCALAPPDATA: join(this.root, "local"), ...env };
     for (const k of Object.keys(base)) if (/^(?:HYPERFRAMES_|NODE_PATH$|LD_LIBRARY_PATH$|path$)/i.test(k) && !(k in env)) delete base[k];
     const r = runner === "powershell" ? this.powershell(base, fresh, now) : spawnSync(`/bin/bash`, [join(this.scripts, "setup-check.sh")],
       { encoding: "utf8", cwd: join(this.root, "work"), env: { ...base, SHELL: onPath(runner), PATH: [...now, join(this.root, "core")].join(":") } });
@@ -85,7 +91,7 @@ export class Kit {
 /** 이 PC 의 자리와 시간 제한을 시험의 것으로. Windows 밖의 환경 변수 이름은 PATH 만 됨 */
 function patch(text) {
   const own = WIN ? text : text.replace(/\$env:Path\b/g, "$env:PATH").replaceAll("['Path']", "['PATH']");
-  return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent")
+  return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replace("/Applications/LibreOffice.app", "/nonexistent")
     .replace("local limit=$1", `local limit=${LIMIT}`).replace("$Limit * 1000", `${LIMIT} * 1000`)
     .replace("[Environment]::GetEnvironmentVariable($Name, 'Machine')", "$null")
     .replace("[Environment]::GetEnvironmentVariable($Name, 'User')", "if ($Name -eq 'Path') { $env:T_FRESH } else { [Environment]::GetEnvironmentVariable(\"T_$Name\") }");

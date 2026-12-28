@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    path.join('skills', 'motion-graphic-setup', 'scripts', 'setup-check.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
@@ -2146,8 +2146,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['skills', 'codex/renamed-skills'].map((d) => [`${d}/append_wiki/SKILL.md`, /wiki_ingest --input-file <JSON 파일> --report=wiki\.mjs\s[^]*^### 5\) 검증$[^]*wiki_lint --report=mcp --page=[^]*wiki_lint --profile=omx --json --report=omx --page=[^]*^### 6\) 보고[^]*숫자를 빼거나 다시 세지 않는다/m, /git-ignored/]),
     // the fixed line lost its half about npx offline: the check blocks print it whole, in both shells
     ['skills/motion-graphic-setup/SKILL.md', /^## 4\. 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^]*^## 함정/m, /152\.0\.7977\.30/],
-    ['skills/vertical-pptx-setup/SKILL.md', /`pdf-ok` 를 보지 못했으면[^\n]*"판만 확인, PDF 변환 미확인"/],
-    ['skills/vertical-pptx-setup/SKILL.md', /`답에 그대로 옮길 줄:` 뒤의 글을 보고에 그대로 옮긴다/],
+    ['skills/vertical-pptx-setup/SKILL.md', /^## 4\. 검증[^\n]*\n\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로[^\n]*LibreOffice 가 선택이라는 줄도 그대로[^]*`판만 확인, PDF 변환 미확인` 이면 LibreOffice 를 된다고 적지 않는다/m],
     ['skills/lfm/SKILL.md', /목차나 제목만 나온 절은 읽은 것이 아니다/],
     // A session put two methods it had found no source for into the plan, and one named the site's owner as the author.
     ['skills/lfm/SKILL.md', /^- 필자는 그 글에 적힌 이름이다\.[^\n]*게시 사이트 이름만[^]*^\| 조정 \|[^\n]*`까닭: <[^\n]*왜 바꿨는지[^]*^- "계획 적용 항목" 에는[^\n]*글자까지 같게 쓴다\.[^\n]*못 찾은 방법은[^\n]*"모델 지식\(미확인\)"/m],

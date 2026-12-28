@@ -370,6 +370,7 @@
 - `motion-graphic-setup`: 전역 hyperframes 가 없을 때 "오프라인이면 되지 않을 수 있음" 이 보고에서 빠지던 것. 이제 확인 블록(bash, PowerShell)이 판까지 채운 줄을 낸다. 다른 PC 에서 잰 브라우저 판이 답에 옮겨지던 것도 막는다.
 - `motion-graphic-setup`: 확인 블록을 돌리지 않고 보고해 전역 설치가 없다는 말이 빠지고, `skills check` 의 종료 코드로 다른 명령의 것을 적던 것. 이제 `setup-check.sh`(Windows 는 `setup-check.ps1`)가 새 셸에서 명령을 하나씩 돌려, 되는 것과 안 되는 것, 판, 종료 코드, 칠 명령까지 보낼 글로 낸다. 명령 하나가 죽거나 멈춰도 나머지를 끝까지 재고, 내려받지 않는다. Windows 의 PATH 는 있던 값을 지키는 명령만 안내한다.
 - `vertical-pptx-setup`: LibreOffice 가 선택이고 없어도 덱을 만들고 검증할 수 있다는 말이 보고에서 빠지던 것. 이제 확인 블록이 그 문장을 낸다.
+- `vertical-pptx-setup`: 새 터미널에서 되는지 물으면 다른 명령을 지어 돌리고, 메모리 오류로 죽은 확인을 "모두 통과" 로 적고, Windows 사용자에게 있던 PATH 를 덮는 `setx PATH` 를 치라고 하던 것. 이제 `setup-check.sh`(Windows 는 `setup-check.ps1`)가 새 셸에서 표본 덱을 만들고 PDF 로 바꿔 보고, 되는 것과 안 되는 것, 종료 코드, 칠 명령을 보낼 글로 낸다. PATH 는 있던 값을 지키는 명령만 안내한다.
 - `append_wiki`: 위키에 쓴 뒤 lint 를 돌리지 않거나 "1 orphan, 5 stale" 을 orphan 1건이라고 보고하던 것. 이제 `wiki.mjs` 의 `--report` 가 쓴 길, 쪽의 경로와 git 상태, lint 의 숫자 전부를 완성된 줄로 낸다. OMC MCP 도구나 `omx wiki` 로 썼을 때도 같은 줄을 낸다. 위키 폴더를 확인 없이 git 이 무시한다고 적지 않는다.
 - `humanizer`: 일곱 곳을 고치고 "여섯 곳" 이라 보고한 채 원본에 쓸지 묻고, 고친 목록을 보이지 않던 것. 이제 `consensus.mjs report` 가 `적용한 수정: N곳` 과 고친 곳마다 앞뒤 글을 내고, 묻기 전에 그대로 보인다. `presentation-graphic-gen` 의 다듬기 보고도 같다.
 - `presentation-graphic-gen`: 목표가 1:05 인 발표를 "약 39초" 라고만 보고해, 짧다는 것을 알 수 없던 것. 이제 `make.mjs` 가 끝에 섹션마다 어림, 목표, 차이를 적은 표, 게이트 요약과 건너뛴 게이트, 파일 목록을 보고에 옮길 글로 낸다.
