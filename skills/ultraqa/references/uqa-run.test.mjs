@@ -312,7 +312,7 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   assert.equal(sent(r).split("\n")[0], "ULTRAQA COMPLETE: Goal met after 2 cycles");
 });
 
-const sent = (r) => /\n\[보낼 글\][^\n]*\n\n?([^]*?)\n\n?\[보낼 글 끝\]\n$/.exec(r.stdout)[1];
+const sent = (r) => /\n\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n/.exec(r.stdout)[1];
 const sectionOf = (text, name) => text.split(`\n## ${name}\n`)[1].split("\n\n## ")[0];
 
 test("the report: records and notes in their own sections, the run's changes apart from those that were there, sent again after cleanup", { skip: !HAS_GIT && "no git" }, (t) => {
@@ -336,9 +336,13 @@ test("the report: records and notes in their own sections, the run's changes apa
   assert.match(broken.stdout, /notes\.md 를 JSON 으로 읽지 못함[^]*finish 를 먼저 실행[^]*\[보낼 글\]\nULTRAQA 끝 판정 없음/);
   writeFileSync(join(d, "notes.md"), JSON.stringify({ criteria: "모두 통과", diagnosis: ["a.mjs 의 값이 틀림"], risks: "<남은 위험>", reported: ["정리 뒤 git status"] }));
   assert.equal(call(w, RUN, ["finish", "--dir", d, "--end", "blocked", "--why", "시험끼리 모순"]).code, 0);
-  assert.match(call(w, RUN, ["report", "--dir", d]).stdout, /^"기록 없음" 으로 남은 칸: boundary, risks, fixes\./, "a sample left as it was is a gap");
+  const gaps = call(w, RUN, ["report", "--dir", d]).stdout;
+  assert.match(gaps, /^"기록 없음" 으로 남은 칸: boundary, risks, fixes\./, "a sample left as it was is a gap");
+  assert.match(gaps, /\n\[보낼 글 끝\]\n다음: 아직 보내지 않고 [^\n]* cleanup --dir [^\n]*\n$/);
   const r = call(w, RUN, ["cleanup", "--dir", d]), text = sent(r);
   assert.ok(!existsSync(d));
+  assert.match(r.stdout, /\n\[보낼 글 끝\]\n다음: 사용자는 이 출력을 보지 못함[^\n]*글자 그대로, 언어도 그대로[^\n]*BLOCKED[^\n]*\n$/, "what to do is the last line, after the text");
+  assert.equal(r.stdout.split("글자 그대로").length, 2, "said once");
   assert.match(text, /^ULTRAQA BLOCKED: 시험끼리 모순\n/);
   assert.match(sectionOf(text, "목표와 성공 기준"), /성공 기준: 모두 통과\n[^]*안전 경계: 기록 없음/);
   assert.match(sectionOf(text, "시나리오 행렬"), /\| N1 [^\n]*node \$D[\\/]h\.mjs[^]*\| S1 [^\n]*excluded \| 상태 파일 없음 \|/);
