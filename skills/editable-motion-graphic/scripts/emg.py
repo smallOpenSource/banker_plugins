@@ -87,6 +87,7 @@ CHECK_LEFT = (
 LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
+SEEN_ALL = r"못 본 항목: *없음"
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
 # 닫힌 프록시를 줘서 node 가 밖으로 나가는 길을 막는다. 자기 PC 안의 주소는 그대로 둔다.
@@ -1497,12 +1498,36 @@ def _verdict_gap(verdict, number):
         if re.search(r"결과 *[0-9a-f]{8}\b", verdict):
             return "판정한 결과의 번호가 지금 결과의 번호가 아님. 앞의 결과를 본 판정임"
         return "판정에 결과 번호가 없음. 채워 넣지 말고 새 에이전트에게 판정받을 것"
-    return "판정이 REJECT 임. 고쳐서 다시 build 할 것" if said == {"REJECT"} else ""
+    if said == {"REJECT"}:
+        return "판정이 REJECT 임. 고쳐서 다시 build 할 것"
+    return _not_watched(verdict, number) or ""
+
+
+def _seen_code(number, kind):
+    """이 결과의 재생(play)이나 대체 그림(still)을 본 사람만 아는 번호. watch.mjs 의 seenCode 와 같은 셈."""
+    digest = hashlib.sha256(f"{number} {kind}".encode()).hexdigest()
+    return f"{int(digest[:8], 16) % 10000:04d}"
+
+
+def _not_watched(verdict, number):
+    """못 본 것이 없다는 판정에서, 그림 속의 확인 번호로 드러난 보지 않은 것."""
+    if not re.search(SEEN_ALL, verdict):
+        return ""
+    lost = [
+        word
+        for word, kind in (("재생", "play"), ("대체", "still"))
+        if not re.search(rf"{word} 확인 *{_seen_code(number, kind)}\b", verdict)
+    ]
+    # 맞는 번호를 여기서 말하면 그것을 판정에 채워 넣는다
+    return lost and (
+        f"못 본 항목이 없다면서 {', '.join(lost)} 확인 번호가 없거나 다름. "
+        "채워 넣지 말고 새 에이전트에게 판정받을 것"
+    )
 
 
 def _left_unseen(verdict):
     """승인한 줄에서 아직 완료라 할 수 없는 것."""
-    seen = re.search(r"못 본 항목: *없음", verdict)
+    seen = re.search(SEEN_ALL, verdict)
     servers = re.search(r"띄움 *(\d+) *끔 *(\d+)", verdict)
     closed = servers and servers[1] == servers[2]
     rows = [

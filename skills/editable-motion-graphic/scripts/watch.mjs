@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // watch.mjs: 확인용 페이지를 브라우저 하나로 열어 끝까지 재생하고, 단추를 눌러 다시 재생하며 그림과 사실을 남긴다.
 //   node watch.mjs <serve.mjs 가 준 주소> --shots <그림을 둘 폴더>
+// 찍은 그림을 한 장(<폴더>/sheet.png)에 모으고, 그 안에 확인 번호를 그린다. 번호는 글로는 내지 않는다. 그림을 연 에이전트만
+// 읽을 수 있고, emg.py report 가 같은 셈으로 견준다. 끝까지 재생한 것과 영상이 없어 끝 그림으로 끝난 것의 번호가 다르다.
 // 페이지 바탕을 진한 색으로 바꿔 두므로, 그림에서 물건 둘레에 그 색이 보여야 투명한 것이다.
 // 브라우저는 chrome-headless-shell 이다. Windows 의 Chrome 과 Edge 는 새 프로필로 뜰 때마다 빈 암호로 로그온해 봐서
 // 계정이 잠길 수 있다. chrome-headless-shell 이 없을 때만 전체판을 cdp.mjs 의 답을 써 둔 프로필로 한 번 띄운다.
 // 종료 0: 끝까지 봄. 1: 보지 못함. 2: 인자가 틀림. 3: 브라우저가 없음.
-import { mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -68,7 +71,7 @@ async function follow(page, shot, name, from, marks) {
   await sleep(700); // 끝 그림으로 녹아드는 시간
   await shot(`${name}-end`, '끝난 뒤');
   const begin = seen.states[from][2], said = seen.states.slice(from).map(([state, why, at]) => `${state}${why ? `(${why})` : ''} ${((at - begin) / 1000).toFixed(1)}초`);
-  return { count: seen.states.length, line: `${name}: ${said.join(', ')}` };
+  return { count: seen.states.length, last: seen.states.at(-1)[0], line: `${name}: ${said.join(', ')}` };
 }
 async function opened(page, url) {
   await page.goto(url, { wait: false });
@@ -77,6 +80,20 @@ async function opened(page, url) {
     if (seen) return seen;
     if (Date.now() > end) throw new Error('페이지에 그래픽(data-emg)이나 재생 코드가 없음: ' + url);
   }
+}
+/** 결과 번호와 본 것(play, still)의 확인 번호. emg.py 의 _seen_code 와 같은 셈 */
+export const seenCode = (number, kind) => String(parseInt(createHash('sha256').update(`${number} ${kind}`).digest('hex').slice(0, 8), 16) % 10000).padStart(4, '0');
+/** 서버가 주는 결과의 번호. build 가 report.json 에 적어 둔 것 */
+async function numberOf(url) {
+  try { return (await (await fetch(new URL('report.json', url))).json()).number || ''; } catch { return ''; }
+}
+/** 찍은 그림을 한 장에 모은다. 글꼴이 없는 PC 에서도 읽히게 글자는 영문과 숫자만 쓴다 */
+async function gather(page, shots, code, file) {
+  const cells = shots.map((s) => `<figure><img src="data:image/png;base64,${readFileSync(s.file).toString('base64')}"><figcaption>${s.name}</figcaption></figure>`).join('');
+  const html = `<!doctype html><meta charset="utf-8"><style>body{margin:16px;background:#fff;color:#000;font:24px sans-serif}h1{margin:0 0 12px;font-size:64px}main{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}figure{margin:0}img{display:block;max-width:100%;max-height:520px}</style><h1>CODE ${code || 'NONE'}</h1><main>${cells}</main>`;
+  const high = await page.eval(`(async () => { document.open(); document.write(${JSON.stringify(html)}); document.close(); await Promise.all([...document.images].map((i) => i.decode())); return document.documentElement.scrollHeight; })()`);
+  await page.size(WIDE, high);
+  await page.shot(file);
 }
 /** 주소의 그래픽을 끝까지 두 번 본다. 나온 줄들을 돌려준다 */
 export async function watch(url, folder, browser) {
@@ -89,13 +106,20 @@ export async function watch(url, folder, browser) {
   try {
     const page = await b.open(null, { width: WIDE, height: HIGH, init: [RECORD], media: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     const { ratio } = await opened(page, url), width = Math.round(Math.min(WIDE, HIGH / ratio));
-    await b.send('Emulation.setDeviceMetricsOverride', { width, height: Math.ceil(width * ratio) + 40, deviceScaleFactor: 1, mobile: false }, page.sessionId);
-    const shot = async (name, when) => { const file = path.join(folder, `${name}.png`); await page.shot(file); lines.push(`그림: ${file} (${when})`); };
+    page.size = (w, h) => b.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }, page.sessionId);
+    await page.size(width, Math.ceil(width * ratio) + 40);
+    const shots = [], ends = [];
+    const shot = async (name, when) => { const file = path.join(folder, `${name}.png`); await page.shot(file); shots.push({ name, file }); lines.push(`그림: ${file} (${when})`); };
     const first = await follow(page, shot, 'play', 0, [0.1, 0.35, 0.6, 0.85]);
+    ends.push(first.last);
     const button = await page.eval(BUTTON);
     lines.push(first.line, button ? '다시 보기 단추: 보임' : '다시 보기 단추: 끝난 뒤에도 보이지 않음');
-    if (button) { await page.click(...button); lines.push((await follow(page, shot, 'replay', first.count, [0.5])).line); }
+    if (button) { await page.click(...button); const second = await follow(page, shot, 'replay', first.count, [0.5]); ends.push(second.last); lines.push(second.line); }
     lines.push(`보인 차례: ${(await page.eval('__watch.views')).join(', ')}`, `콘솔 오류: ${[...errors].join(' / ') || '없음'}`);
+    const number = await numberOf(url), kind = ends.every((e) => e === 'fallback') ? 'still' : ends.length === 2 && ends.every((e) => e === 'ended') ? 'play' : '';
+    const sheet = path.join(folder, 'sheet.png');
+    await gather(page, shots, number && kind && seenCode(number, kind), sheet);
+    lines.push(`모아 본 그림: ${sheet} (${number && kind ? '확인 번호가 맨 위에 있음' : number ? '재생과 대체가 섞였거나 다시 보기가 되지 않아 확인 번호가 없음' : 'report.json 이 없어 확인 번호가 없음'})`);
     return lines;
   } finally { b.close(); }
 }

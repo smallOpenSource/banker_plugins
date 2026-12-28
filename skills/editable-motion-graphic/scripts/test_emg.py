@@ -1566,8 +1566,10 @@ class Cli(unittest.TestCase):
         self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
         self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로")
         self.assertRegex(section(skill, "런타임"), "확인하는 에이전트 .*`general-purpose`.*읽기만 하는 유형은 쓰지 않음")
-        line = re.search(r"\n +(APPROVE, 결과 .*)\n", section(skill, "절차"))[1]
-        line = re.sub("<build[^>]*>", "0a1b2c3d", line).replace("<이름. 없으면 없음>", "없음")
+        line = re.search(r"\n(APPROVE, 결과 .*)\n", documents()["check.md"])[1]
+        line = line.replace("<결과 번호>", "0a1b2c3d").replace("<이름. 없으면 없음>", "없음")
+        for kind in ("play", "still"):
+            line = line.replace("<네 자리>", emg._seen_code("0a1b2c3d", kind), 1)
         line = line.replace("<수>", "2")
         self.assertEqual(emg._verdict_gap(line, "0a1b2c3d") + emg._left_unseen(line), "")
         for name in ("motion-graphic-make", "codebase-video", "video-gen", "video-build-guide"):
@@ -3696,7 +3698,7 @@ class Result(Cutting, unittest.TestCase):
             report = json.loads((root / "out/report.json").read_text("utf-8"))
             self.assertEqual((next(iter(report)), report["number"]), ("number", number))
             form = (root / "cache/check.md").read_text("utf-8")
-            self.assertIn(f"\nAPPROVE, 결과 {number}, 못 본 항목: ", form)
+            self.assertIn(f"\nAPPROVE, 결과 {number}, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: ", form)
             for word in ("<폴더>", "<S>", "<결과 번호>", "```"):
                 self.assertNotIn(word, form)
             place = root.resolve().as_posix()
@@ -3724,29 +3726,37 @@ class Result(Cutting, unittest.TestCase):
         def number():
             return re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
 
-        def said(word, of, unseen="없음", servers="띄움 2 끔 2"):
-            return f"{word}, 결과 {of}, 못 본 항목: {unseen}, 서버: {servers}"
+        def said(word, of, unseen="없음", servers="띄움 2 끔 2", codes=None):
+            play, still = codes or [emg._seen_code(of, k) for k in ("play", "still")]
+            return f"{word}, 결과 {of}, 재생 확인 {play}, 대체 확인 {still}, 못 본 항목: {unseen}, 서버: {servers}"
 
         self.assertIn("build 를 다시 돌릴 것", inside("report", root)[1])
         first = number()
+        play, still = (emg._seen_code(first, k) for k in ("play", "still"))
         for line, why in (
             ("", "판정을 받지 않음"),
             (f"보류(APPROVE, REJECT 미결정), 결과 {first}", "하나로 나오지 않음"),
             (said("REJECT", first), "REJECT 임"),
             (said("APPROVE", "00000000"), "앞의 결과를 본 판정"),
+            # 2026-12-28 세션: 대체 그림을 "해당 없음" 이라 하고도 못 본 항목이 없다고 함
+            (f"APPROVE, 결과 {first}, 못 본 항목: 없음, 서버: 띄움 1 끔 1", "재생, 대체 확인 번호가 없거나"),
+            (said("APPROVE", first, codes=(play, "없음")), "못 본 항목이 없다면서 대체 확인 번호가"),
+            (said("APPROVE", first, codes=(play, play)), "못 본 항목이 없다면서 대체 확인 번호가"),
+            (said("APPROVE", first, codes=(still, still)), "못 본 항목이 없다면서 재생 확인 번호가"),
         ):
             with self.subTest(line):
                 code, text = inside("report", root, "--verdict", line)
                 self.assertEqual(code, 1)
                 self.assertRegex(text, rf"^editable-motion-graphic 미완료: [^\n]*{why}")
                 self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+                self.assertFalse({play, still} & set(re.findall(r"\d+", text.splitlines()[0])))
         code, text = inside("report", root, "--verdict", said("APPROVE", first))
         self.assertEqual(code, 0)
         self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
         self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
         self.assertEqual(text.splitlines()[-1], "- 확인 판정: " + said("APPROVE", first))
         for line, why in (
-            (said("APPROVE", first, "3. 재생"), "못 본 항목이 있어 완료는 아님"),
+            (said("APPROVE", first, "3. 재생", codes=("없음", still)), "못 본 항목이 있어 완료는 아님"),
             (said("APPROVE", first, servers="띄움 2 끔 1"), "서버를 모두 껐는지"),
         ):
             code, text = inside("report", root, "--verdict", line)

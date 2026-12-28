@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { findBrowser } from "./cdp.mjs";
 import { removeTree } from "./remove-tree.mjs";
 import { startServe } from "./serve.mjs";
-import { headlessShell, watch } from "./watch.mjs";
+import { headlessShell, seenCode, watch } from "./watch.mjs";
 
 const SELF = fileURLToPath(import.meta.url), HERE = dirname(SELF);
 const QUICK = new Set(["Cli", "Comp", "Fake", "Hyper", "Result", "Smoke"]);
@@ -121,13 +121,22 @@ test("emg.test: 확인하는 에이전트는 브라우저를 고르지 않고 wa
   const form = /```text\n([^]*?)```/.exec(readFileSync(join(HERE, "..", "references", "check.md"), "utf8"))[1];
   assert.match(form, /node "<S>\/scripts\/watch\.mjs" "<PREVIEW 의 주소>" --shots "<임시 폴더>\/play"/);
   assert.match(form, /브라우저를 직접 띄우거나 띄우는 코드를 짜지 않는다[^\n]*계정이 잠길 수 있다/);
-  assert.match(form, /4\. 영상을 막았을 때[^\n]*둘째 명령에 그 주소와 --shots "<임시 폴더>\/still"/);
+  assert.match(form, /4\. 대체 그림: 3에서 영상이 잘 재생됐어도 늘 한다[^\n]*둘째 명령에 그 주소와 --shots "<임시 폴더>\/still"/);
   assert.doesNotMatch(form, /Firefox|Chromium 계열/);
-  assert.match(form, /\nAPPROVE, 결과 <결과 번호>, 못 본 항목: /);
+  assert.match(form, /\nAPPROVE, 결과 <결과 번호>, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: /);
   // 본 세션이 틀을 옮겨 적으면 문장이 빠지고 번호를 다른 값으로 채운다. 넘길 글은 파일을 읽으라는 두 줄뿐이다
   const given = /```text\n([^]*?)```/.exec(readFileSync(join(HERE, "..", "SKILL.md"), "utf8"))[1];
   assert.match(given, /<폴더>\/cache\/check\.md/);
   assert.doesNotMatch(given, /결과 번호|serve\.mjs/);
+});
+
+test("emg.test: 확인 번호의 셈이 emg.py 와 같고, 결과와 본 것마다 다름", (t) => {
+  if (!python) return lacking(t, "python");
+  const own = ["0a1b2c3d", "ffffffff", "00000000"].flatMap((n) => ["play", "still"].map((k) => seenCode(n, k)));
+  const code = /^def _seen_code[^]*?(?=^def )/m.exec(readFileSync(join(HERE, "emg.py"), "utf8"))[0];
+  const done = call(python, ["-c", `import hashlib\n${code}\nprint(*[_seen_code(n, k) for n in ("0a1b2c3d", "ffffffff", "00000000") for k in ("play", "still")])`]);
+  assert.deepEqual(done.stdout.trim().split(" "), own, done.stderr);
+  assert.ok(new Set(own).size === 6 && own.every((c) => /^\d{4}$/.test(c)), own.join(" "));
 });
 
 test("emg.test: 재생 확인은 build 의 chrome-headless-shell 을 고르고 전체판 Chrome 은 고르지 않음", (t) => {
@@ -162,6 +171,14 @@ function result(folder, film) {
   for (const name of ["player.js", "player.css"]) copyFileSync(join(HERE, "..", "assets", name), join(folder, name));
   writeFileSync(join(folder, "index.html"), page.replaceAll("{alt}", "시험").replace("{length:g}", "2").replaceAll("{w}", "160").replaceAll("{h}", "100").replace(/(first|last)\.webp/g, still));
   if (film) writeFileSync(join(folder, "film.webm"), Buffer.from(FILM, "base64"));
+  writeFileSync(join(folder, "report.json"), JSON.stringify({ number: "0a1b2c3d" }));
+}
+/** 모아 본 그림이 있고, 확인 번호는 그림에만 있고 글에는 없는지 */
+function told({ text, shots }, kind) {
+  const sheet = join(shots, "sheet.png"), size = readFileSync(sheet);
+  assert.ok(text.includes(`모아 본 그림: ${sheet} (확인 번호가 맨 위에 있음)`), text);
+  assert.ok(size.readUInt32BE(16) === 1440 && size.readUInt32BE(20) > 300, "그림을 모두 담은 크기");
+  assert.ok(!text.replaceAll(shots, "").includes(seenCode("0a1b2c3d", kind)), text);
 }
 async function watched(t, film) {
   const browser = headlessShell() || findBrowser();
@@ -181,6 +198,7 @@ test("emg.test: 투명 영상을 끝까지 재생하고, 단추로 다시 재생
   assert.match(got.text, /^보인 차례: first, warm, film, last, warm, film, last$/m);
   assert.match(got.text, /^콘솔 오류: 없음$/m);
   for (const name of ["play-1", "play-end", "replay-1", "replay-end"]) assert.ok(existsSync(join(got.shots, `${name}.png`)), `${name}\n${got.text}`);
+  told(got, "play");
 });
 test("emg.test: 영상이 없으면 fallback 으로 끝나 끝 그림이 보였다고 적음", async (t) => {
   const got = await watched(t, false);
@@ -189,6 +207,7 @@ test("emg.test: 영상이 없으면 fallback 으로 끝나 끝 그림이 보였�
   assert.match(got.text, /^보인 차례: first, (warm, )?last/m, got.text);
   assert.match(got.text, /^콘솔 오류: [^\n]*404[^\n]*film\.webm/m);
   assert.ok(existsSync(join(got.shots, "play-end.png")));
+  told(got, "still");
 });
 
 // ---- 이 파일의 시험. 자기를 다시 불러 TAP 을 읽는다 ----
