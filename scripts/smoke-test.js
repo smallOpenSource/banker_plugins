@@ -956,7 +956,7 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs'];
+    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
@@ -964,7 +964,7 @@ try {
      && rqRefs.every((f) => fs.existsSync(path.join(root, 'skills', 'ralph-qa', 'references', f))),
      `S2: ralph-qa supportingFiles is exactly [references/${rqRefs.join(', references/')}] and every file exists`);
   // copies of commands/front-qa's files (sync-adapter): their tests are at the source
-  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs'];
+  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   const rqTests = rqRefs.filter((f) => f.endsWith('.mjs') && !rqCopies.includes(f))
     .map((f) => path.join('skills', 'ralph-qa', 'references', f.replace(/\.mjs$/, '.test.mjs')));
   ok(rqTests.every((t) => fs.existsSync(path.join(root, t)) && !fs.existsSync(path.join(pkgRoot, t))),
@@ -2080,6 +2080,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
     // OMC 5.30's ralph asks for a USD limit when it starts, which would end the turn in the middle of the loop
     ['skills/visual-ralph/SKILL.md', /^### 3\. [^]*^\*\*비용 한도도 이때 함께 정한다\(Claude Code 만\)\.\*\*[^]*^`node [^\n]*run-cost\.mjs' start '<저장소>' --question-tool <yes\|no>`$[^]*짐작하지 않고 이 명령이 정한다[^]*승인을 묻는 글에 붙여 한 번에 묻는다[^]*^### 4\. [^]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m],
+    ['skills/all-in-one/SKILL.md', /^1\. First action[^]*then the cost limit \(§0, Claude Code\)[^]*^\*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^\n]*run-cost\.mjs' start '<repo>'[^\n]*짐작하지 않고 이 명령이 정한다[^]*^### Stage 2 [^]*the line `run-cost\.mjs` printed[^]*^### Final report[^]*run-cost\.mjs' line '<repo>'/m],
     // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
     // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
     ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],

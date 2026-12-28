@@ -88,7 +88,7 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'single-mockup/references', files: ['remove-tree.mjs'] },
   { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
-  { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs'], root: true },
+  { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   { from: 'commands/front-qa', to: 'skills/visual-ralph/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
