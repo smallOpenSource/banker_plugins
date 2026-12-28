@@ -26,7 +26,7 @@ Java LSP(`jdtls`) 등 Java 도구가 요구하는 JDK 21과 `JAVA_HOME`을 설�
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
   echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
-ver() { V=$("$1" -version 2>&1) || V=; V=${V##*javac }; V=${V#*version ?}; printf %s "${V%%[!0-9._]*}"; }   # 뜨지 않으면 빈 값(macOS 의 /usr/bin/java 스텁도)
+ver() { V=$("${1}" -version 2>&1) || V=; V=${V##*javac }; V=${V#*version ?}; printf %s "${V%%[!0-9._]*}"; }   # 뜨지 않으면 빈 값(macOS 의 /usr/bin/java 스텁도)
 J=$(ver java); C=$(ver javac); H=; [ -z "${JAVA_HOME:-}" ] || H=$(ver "$JAVA_HOME/bin/javac")
 S="java ${J:-없음}${J:+ ($(command -v java))}, javac ${C:-없음}${C:+ ($(command -v javac))}, JAVA_HOME ${JAVA_HOME:-미설정} (그 안의 javac ${H:-없음})"
 if [ "${J%%.*}" != "${C%%.*}" ] || ! [ "${J%%.*}" -ge 21 ] 2>/dev/null; then echo "판정: 설치 필요 - $S. 21 이상의 java 와 javac 가 같은 메이저로 함께 돌아야 함"

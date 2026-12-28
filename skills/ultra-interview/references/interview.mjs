@@ -97,7 +97,7 @@ const LFM_WRITE = [
   '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적음. lfm 이 이번에 실제로 연 주소만 적음'
 ];
 const REPO_FIRST = '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음';
-const nextSteps = (command, fetch, auto) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + (auto ? GO_ON.replace('ask 의', 'final 의') : GO_ON),
+const nextSteps = (command, fetch, auto) => ['[다음 차례] 아래를 1부터 하나씩 함(사용자가 웹 조사를 하지 말라고 했으면 그 대신 new 를 --no-research 로 다시 실행함). ' + (auto ? GO_ON.replace('ask 의', 'final 의') : GO_ON),
   REPO_FIRST,
   '2. ' + lfmCall(command)
 ].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. 웹 도구가 없으면 ' + fetch + ' "<주소>" --find "<찾을 말>" 로 본문을 글로 받아 읽음. 머리말만 잘라 본 쪽은 읽은 것이 아님. ' + KOREAN_LAW + '. ' + LOWER,
@@ -357,7 +357,11 @@ function checkClaims(d) {
   const say = (where, hosts) => (hosts.length ? [where + hosts.join(', ') + ' 을(를) 열지 못했다고 적었으나 연 기록이 없음. 열어 봤으면 그 주소를 opened 에 적고, 아니면 지금 열거나 "열지 않음" 으로 적음'] : []);
   return d.research.flatMap((r, at) => say('research 의 ' + (at + 1) + '번째 줄: ', wrong(r.result))).concat(d.live.flatMap((i) => say('#' + i.n + ' ', wrong(i.basis))));
 }
+// 받지 않은 --no-research 를 받았다고 적은 초안. 웹을 열지 않고 그렇게 지나간 연쇄 세션이 넷 있음(둘은 --skip=research 를 옮겨 적음)
+const sayUnasked = (o) => 'noWeb: 조사하지 않았다고 적었으나 그러라는 지시를 받지 않았음. 그 말은 --no-research 를 받은 때만 적음. 웹을 열어 research 에 적고 noWeb 을 지움. 열지 못했으면 noWeb 에 "웹 조사 불가: <오류 그대로>". ultra-chain 의 --skip=research 는 앞 단계만 건너뛰라는 말이라 이 인터뷰의 조사는 그대로 함. '
+  + '사용자의 글에 웹 조사를 하지 말라는 말이 있을 때만 이렇게 실행함: ' + again(o.final ? 'final' : 'ask', o.files.concat(flagWords(Object.assign({}, o.given, { 'no-research': true }))));
 function checkNoWeb(d, o) {
+  if (d.unasked) return [sayUnasked(o)];
   if (!d.noWeb) {
     if (d.research.some((r) => r.opened.some((s) => isAddress(String(s))))) return [];
     if (o['no-research']) return ['--no-research 를 받았으면 noWeb 에 "' + NO_RESEARCH + '" 을 적음'];
@@ -365,7 +369,7 @@ function checkNoWeb(d, o) {
   }
   if (/검색\s*(?:도구|수단)\S*\s*없/.test(d.noWeb)) return ['noWeb: "검색 도구가 없음" 은 오류가 아님. 셸의 curl 로 열어 봄'];
   if (/^(?:웹 조사 불가: \S|웹 도구가 꺼짐|조사 안 함\(`?--no-research`?\))/.test(d.noWeb)) return [];
-  return ['noWeb 은 "웹 조사 불가: <오류 그대로>", "웹 도구가 꺼짐", "조사 안 함(`--no-research`)" 가운데 하나여야 함'];
+  return ['noWeb 은 "웹 조사 불가: <오류 그대로>", "웹 도구가 꺼짐"' + (o['no-research'] ? ', "' + NO_RESEARCH + '"' : '') + ' 가운데 하나여야 함'];
 }
 function checkEvidence(i, d) {
   if (i.kind !== 'E') return [];
@@ -932,7 +936,10 @@ function recall(o, asked, d) {
   const at = sibling(o.files[0], '.flags.json'), saved = fs.existsSync(at) ? readJson(at, '받은 인자') : {};
   const talked = (d.replies.some(filled) || filled(d.confirmed)) && !d.live.some((i) => i.how === AUTO_HOW), now = Object.assign({}, saved, talked ? { auto: false } : {}, o.given);
   if (asked === 'ask') keepFlags(o.files[0], Object.assign({}, saved, o.given));
-  return Object.assign(o, { threshold: 3 }, now, { given: now });
+  Object.assign(o, { threshold: 3 }, now, { given: now });
+  // 지운 것으로 보아야 조사를 보는 다른 검사도 함께 돎
+  d.unasked = /^조사(?:를|는)?\s*(?:안|하지\s*않)/.test(d.noWeb) && !o['no-research'];
+  if (d.unasked) d.noWeb = '';
 }
 function say(lines) { process.stdout.write(lines.join('\n') + '\n'); }
 // 앞서 통과한 글이 남아 있으면 고치지 않은 옛 글을 보낼 수 있어 먼저 지움

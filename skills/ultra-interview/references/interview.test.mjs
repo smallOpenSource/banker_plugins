@@ -327,8 +327,9 @@ test('웹을 열지 않은 초안은 까닭이 있어야 지나가고, 그 줄�
   refused(d('웹 조사 불가: 검색 도구가 없음'), /오류가 아님/);
   refused(d('인터넷이 안 됨'), /가운데 하나여야 함/);
   assert.match(passes(d('웹 조사 불가: curl: (6) Could not resolve host')), /^## 조사 \(질문을 내기 전에 연 것\)\n\n웹 조사 불가: curl: \(6\)[^\n]*\n\n\| 항목 \|/);
-  for (const why of ['웹 도구가 꺼짐', '조사 안 함(`--no-research`)']) passes(d(why));
-  passes({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' });
+  passes(d('웹 도구가 꺼짐'));
+  passes(d('조사 안 함(`--no-research`)'), '--no-research');
+  passes({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' }, '--no-research');
 });
 
 // ---------- 분모와 마지막 글 ----------
@@ -547,7 +548,7 @@ test('지금 폴더에 README 나 설정 파일이 있으면 저장소 파일을
     }
     for (const opened of [[name], [path.join(repo, name)], ['src/app.ts'], [name + ' (로그인 줄)']]) assert.equal(at(opened).code, 0, String(opened));
   }
-  assert.equal(runIn(repo, 'ask', draftFile({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' })).code, 0);
+  assert.equal(runIn(repo, 'ask', draftFile({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' }), '--no-research').code, 0);
   const auto = draftFile(draft(E(1), P(2, { decided: '필수', how: '보수적 가정' })));
   assert.match(runIn(repo, 'final', auto, '--auto').out, /연 저장소 파일이 없음/, 'ask 를 거치지 않는 --auto 도 봄');
 });
@@ -1183,7 +1184,7 @@ test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 �
 
 test('웹을 열지 못했거나 조사를 끈 인터뷰는 문장 하나로도, ask 는 비워 두고도 지나감', () => {
   for (const noWeb of ['웹 조사 불가: getaddrinfo ENOTFOUND', '웹 도구가 꺼짐', '조사 안 함(`--no-research`)']) {
-    for (const masters of [undefined, '전문가 작업 방식 조사 못 함: 웹 조사 불가', { failed: '웹 조사 불가' }]) passes({ items: [I(1), P(2)], noWeb, masters });
+    for (const masters of [undefined, '전문가 작업 방식 조사 못 함: 웹 조사 불가', { failed: '웹 조사 불가' }]) passes({ items: [I(1), P(2)], noWeb, masters }, ...(/^조사/.test(noWeb) ? ['--no-research'] : []));
   }
 });
 
@@ -1360,6 +1361,23 @@ test('--no-research 는 noWeb 에 적으라고 알릴 뿐 조사나 검사를 �
   fs.rmSync(path.dirname(file), { recursive: true, force: true });
 });
 
+// 2026-12-28 Claude Code Windows 세션(72w, 162w, 184w)과 Codex Rocky 8 세션(72r2)
+test('--no-research 를 받지 않고 조사하지 않았다고 적으면 돌려보내고, 받으면 지나감', () => {
+  for (const noWeb of ['조사 안 함(`--no-research`)', '조사 안 함(ultra-chain --skip=research, 사용자 지정)', '조사하지 않음: 모두 저장소 사실임']) {
+    const file = draftFile({ items: [P(1)], noWeb }), back = run('ask', file, '--nested');
+    assert.equal(back.code, 1, noWeb);
+    assert.match(back.out, /\n- noWeb: 조사하지 않았다고 적었으나 그러라는 지시를 받지 않았음\. [^\n]*웹을 열어[^\n]*"웹 조사 불가: <오류 그대로>"[^\n]*--skip=research 는[^\n]* ask "[^"\n]*items\.json" --no-research --nested\n/, noWeb);
+  }
+  const said = { items: [P(1)], noWeb: '조사 안 함(`--no-research`)' };
+  refused({ ...draft(E(1), P(2)), noWeb: said.noWeb }, /그러라는 지시를 받지 않았음/);
+  assert.match(untilSent(draftFile(said)).out, /## 확인하지 못한 것\n[^]*\n- 웹을 열지 못한 까닭: 조사하지 않았다고 적었으나 그러라는 지시를 받지 않았음\n/, '끝내 고치지 않으면 그 사실이 글에 남음');
+  const file = draftFile(said);
+  assert.equal(run('ask', file).code, 1);
+  assert.match(body(run('ask', file, '--no-research').out), /조사 안 함\(`--no-research`\)/, '돌려보낸 글의 명령으로 이어 감');
+  const last = finish(file, [P(1, DONE)], { noWeb: said.noWeb });
+  assert.equal(last.code, 0, last.out);
+});
+
 test('틀린 인자는 까닭과, 그것만 고친 명령을 냄', () => {
   const todo = (...args) => { const r = run(...args); assert.equal(r.code, 2); return r.err.split('\n').slice(-2)[0]; };
   for (const bad of [['--threshold', '100'], ['--threshold=높게'], ['--threshold', ''], ['--threshold']]) {
@@ -1376,7 +1394,7 @@ test('틀린 인자는 까닭과, 그것만 고친 명령을 냄', () => {
 const SPOKEN = '사유는 선택으로 해. 첫 판에 통계는 필요 없어', WRAP_UP = '가정도 다 읽어 봤어. 틀린 것 없으니 이대로 정리해서 마무리해 줘', MADE = '가정 전부 읽음. 틀린 것 없음(사용자 확인)';
 const claudeSaid = (content, more) => ({ type: 'user', message: { content }, ...more }), codexSaid = (text) => ({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
 const TALKS = { claude: [claudeSaid(SPOKEN), claudeSaid([{ type: 'text', text: WRAP_UP }])], codex: [codexSaid('<environment_context>\n가정 전부 읽음\n</environment_context>'), codexSaid(SPOKEN), codexSaid(WRAP_UP)] };
-const NO_WEB = { noWeb: '조사 안 함(`--no-research`)', research: [] };
+const NO_WEB = { noWeb: '웹 도구가 꺼짐', research: [] };
 const talked = (more) => ({ ...draft(I(1), P(2, { ...DONE, how: '사용자 답변', said: '사유는 선택으로 해' }), P(3, { text: '첫 판에 통계를 넣는가?', decided: '넣지 않음', how: '사용자 답변' })), replies: [SPOKEN],
   heard: [{ said: '사유는 선택으로 해', items: [2] }, { said: '첫 판에 통계는 필요 없어', items: [3] }], ...NO_WEB, ...more });
 const answeredFile = () => { const file = draftFile({ items: [I(1), P(2), P(3, { text: '첫 판에 통계를 넣는가?' })], ...NO_WEB }); assert.equal(run('ask', file).code, 0); return (d, name = 'final') => resend(file, d, name); };
@@ -1527,16 +1545,17 @@ test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 �
   passes(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
 });
 
+// 법령 주소의 꼴을 가짜 서버의 경로에 둠. curl 설정(CURL_HOME)으로 이름을 돌리면, 경로에 한글이 있을 때 Windows 의 curl 이 그것을 읽지 않아 진짜 사이트로 나감
 test('fetch 는 법령 주소에서 조문이 오지 않으면 까닭을 알림', async () => {
-  const server = http.createServer((q, s) => { const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
+  const seen = [], server = http.createServer((q, s) => { seen.push(q.url); const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), port = server.address().port, base = 'http://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
-  for (const name of ['.curlrc', '_curlrc']) fs.writeFileSync(path.join(dir, name), 'connect-to = "www.law.go.kr:80:127.0.0.1:' + port + '"\nnoproxy = "*"\n');
-  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: { ...ENV, CURL_HOME: dir }, encoding: 'utf8' }, (e, out) => done(out)));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), base = 'http://127.0.0.1:' + server.address().port + '/www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
+  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: ENV, encoding: 'utf8' }, (e, out) => done(out)));
   try {
     const out = await call(base + '&joNo=002100&mode=10', base + '&joNo=021000&mode=10', base + '&joNo=099900&mode=10', base + '&mode=10', base + '&joNo=2100&mode=10');
     const why = out.split('\n').filter((l) => l.startsWith('[조문 없음]')).map((l) => l.replace(/^.*mode=10: /, ''));
     assert.deepEqual(why, ['joNo=021000 은 제210조임. 제21조면 joNo=002100 로 엶', '그 이름의 법에 그 조가 없음. joNo 를 빼고 법 전체를 받아 이름과 조를 봄', '그 이름의 법이 없음. 정식 이름을 찾아 다시 엶', 'joNo 는 여섯 자리임(조 네 자리와 가지 번호 두 자리)'], out);
+    assert.equal(seen.length, 5, '모두 가짜 서버로 감');
   } finally { server.close(); }
 });
 

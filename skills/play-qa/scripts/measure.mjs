@@ -192,14 +192,21 @@ export function usual(frames) {
   }
   return { width, height, data };
 }
-/** 늘 있던 그림과 다른 덩어리. still 은 늘 있던 물건이 제자리에서 바뀐 것 */
+/** 덩어리(isle)에서 바탕(ring)과 가장 다른 쪽의 화소에 가장 많은 색. 가장자리의 섞인 색은 뺌 */
+export function ownColor(img, isle, ring) {
+  const far = (p) => colorGap(img.data, p * 4, ring, 0), most = isle.at.reduce((m, p) => Math.max(m, far(p)), 0), mixed = new Uint8Array(img.width * img.height).fill(1);
+  for (const p of isle.at) if (far(p) >= most * 0.7) mixed[p] = 0;
+  return ringColor(img, mixed, isle);
+}
+/** 늘 있던 그림과 다른 덩어리. still 은 늘 있던 물건이 제자리에서 바뀐 것, bare 는 바탕색만 남은 것, under 는 거기 늘 있던 색 */
 export function strangers(frame, base) {
   const mask = changedPixels(frame, base, 40);
   return islands(mask, frame.width, frame.height, 10).map((isle) => {
     const ring = ringColor(base, mask, isle);
     let there = 0;
     for (const p of isle.at) if (colorGap(base.data, p * 4, ring, 0) > 30) there++;
-    return { n: isle.at.length, x: (isle.x0 + isle.x1) / 2, y: (isle.y0 + isle.y1) / 2, r: Math.max(isle.x1 - isle.x0, isle.y1 - isle.y0) / 2, still: there > isle.at.length * 0.6 };
+    const color = ownColor(frame, isle, ring), mid = Math.round((isle.y0 + isle.y1) / 2) * frame.width + Math.round((isle.x0 + isle.x1) / 2);
+    return { n: isle.at.length, x: (isle.x0 + isle.x1) / 2, y: (isle.y0 + isle.y1) / 2, r: Math.max(isle.x1 - isle.x0, isle.y1 - isle.y0) / 2, color, bare: colorGap(color, 0, ring, 0) <= NEAR, under: [0, 1, 2].map((k) => base.data[mid * 4 + k]), still: there > isle.at.length * 0.6 };
   });
 }
 export function nearest(from, list, reach) {
@@ -230,6 +237,8 @@ export function reaches(b, step, o) {
 /** b 가 o 를 이미 지나 멀어지는 중인지. 받침을 놓치고 아래로 나가는 것 */
 export function passed(b, step, o) { return ((o.x - b.x) * step.x + (o.y - b.y) * step.y) / Math.hypot(step.x, step.y) < -b.r; }
 export function overlap(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r; }
+/** 색이나 크기가 거의 같은 것. 반쯤 겹쳐 보이는 다른 것과 가름 */
+export function kin(a, b) { return colorGap(a.color, 0, b.color, 0) <= 60 || (a.n / b.n > 0.75 && a.n / b.n < 1.33); }
 export function alike(a, b) { return a.n / b.n > 0.4 && a.n / b.n < 2.5; }
 /** 늘 있던 것이 자리를 비우거나 번쩍인 자리. 놀이판(box)의 끝에 걸쳐 잘린, 방금까지 움직이던 것은 뺌 */
 export function homesOf(seen, box) {
@@ -241,33 +250,72 @@ export function homesOf(seen, box) {
   });
   return homes;
 }
+/** 그 색으로 이어진 덩어리들. 같은 색을 여러 번 물어 그림에 적어 둠 */
+export function blobsOf(img, color) {
+  const kept = (img.blobs ||= {}), key = color.map(Math.round).join();
+  if (kept[key]) return kept[key];
+  const mask = new Uint8Array(img.width * img.height);
+  for (let p = 0; p < mask.length; p++) if (colorGap(img.data, p * 4, color, 0) <= 40) mask[p] = 1;
+  return kept[key] = islands(mask, img.width, img.height, 4).map(({ at, x0, y0, x1, y1 }) => ({ n: at.length, x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2, color, x0, y0, x1, y1 }));
+}
+/** b 를 색으로 다시 찾음. 받침이 비운 자리를 지나는 별은 늘 있던 그림과 견주면 빈자리와 한 덩어리로 붙고, 제자리에 반쯤 걸친 받침은 조각으로 보임. { whole, later } whole 은 now 에 보인 온 덩어리, later 는 next 의 같은 색 덩어리(now 에도 그 자리에 그대로 있던 다른 것은 뺌) */
+export function sameColor(b, now, next) {
+  const was = blobsOf(now, b.color), whole = was.find((w) => b.x >= w.x0 - 1 && b.x <= w.x1 + 1 && b.y >= w.y0 - 1 && b.y <= w.y1 + 1) || b;
+  return { whole, later: blobsOf(next, b.color).filter((o) => !was.some((w) => w !== whole && Math.hypot(w.x - o.x, w.y - o.y) < 1 && Math.abs(w.n - o.n) < 4)) };
+}
+/** 온 덩어리(whole)가 다음 장(next)에서 사라진 것이 아님: 색만 바뀌었거나(before 는 앞 장의 색), 늘 있던 자리의 임자(owner)가 멀리 옮겨 갔거나, 놀이판(board)의 끝에 잘려 나가는 중. later 는 다음 장의 같은 색 덩어리 */
+export function remains(whole, go, later, { next, others, before, owner, board }) {
+  const size = (o) => o.n / whole.n > 0.75 && o.n / whole.n < 1.33;
+  const cut = (o) => o.n < whole.n && (o.x0 <= board.x + 1 || o.y0 <= board.y + 1 || o.x1 >= board.x + board.w - 2 || o.y1 >= board.y + board.h - 2);
+  const recolored = others.filter((v) => !v.bare).concat(blobsOf(next, before)).some((v) => size(v) && follows(whole, go, { ...v, still: false }, []));
+  return recolored || (owner && later.some(size)) || later.some((v) => cut(v) && reaches(whole, go, v) && !passed(whole, go, v));
+}
+/** 덩어리들(seen[i])에서 보이지 않게 된 b 가 정말 사라진 장. { frame, b, step } b 는 마지막으로 보인 것. 아직 보이거나 remains 이면 null */
+export function goneAt(b, step, i, before, { seen, frames, board, homes }) {
+  const owner = homes.some((h) => colorGap(h.under, 0, b.color, 0) <= 40);
+  for (let at = b, go = step, k = i + 1; k < Math.min(seen.length, i + 5); k++) {
+    const { whole, later } = sameColor(at, frames[k - 1], frames[k]), o = later.find((v) => follows(whole, go, v, seen[k - 1].filter((a) => !overlap(a, whole) && colorGap(a.color, 0, b.color, 0) <= 60)));
+    if (!o) return remains(whole, go, later, { next: frames[k], others: seen[k], before, owner, board }) ? null : { frame: k, b: at, step: go };
+    if (seen[k].some((v) => !v.still && alike(v, o) && kin(v, o) && overlap(v, o))) return null; // 다음 장부터 다시 따로 보임
+    go = { x: o.x - whole.x, y: o.y - whole.y };
+    at = o;
+  }
+  return null;
+}
 /** 움직이던 것이, 다른 움직이는 것이나 도중에 자리를 뜨는 것(조작하는 것)에 닿는 자리에서 사라진 장. seen 은 장마다의 strangers */
-export function touches(seen, box) {
-  const homes = homesOf(seen, box), out = [];
+export function touches(seen, box, frames, board) {
+  const homes = homesOf(seen, box), film = { seen, frames, board, homes }, out = [];
   for (let i = 1; i + 1 < seen.length; i++) {
-    const now = seen[i], next = seen[i + 1], movers = now.filter((s) => !s.still);
-    const empty = now.filter((s) => s.still).concat(seen[i - 1].filter((s) => s.still && movers.some((b) => overlap(b, s)))); // 임자가 자리를 비운 곳
-    for (const b of movers) {
-      const was = nearest(b, seen[i - 1].filter((p) => !p.still), b.r * 12), step = was && { x: b.x - was.x, y: b.y - was.y };
-      if (!step || Math.hypot(step.x, step.y) < 2 || next.some((o) => follows(b, step, o, now))) continue;
-      if (empty.some((s) => alike(b, s) && reaches(b, step, s))) continue; // 제자리로 돌아온 것
-      const met = now.concat(next).filter((o) => o !== b && !o.still).concat(homes.filter((h) => !empty.some((s) => overlap(s, h)))).find((o) => reaches(b, step, o) && !passed(b, step, o));
-      if (met) out.push({ frame: i + 1, x: b.x, y: b.y, to: [b.x + step.x, b.y + step.y], touch: true, lit: next.some((o) => o.still && overlap(o, met)), how: '움직이던 것이 다른 것에 닿는 자리에서 사라짐' });
+    const next = seen[i + 1], movers = seen[i].filter((s) => !s.still);
+    for (const m of movers) {
+      const past = seen[i - 1].filter((p) => !p.still), was = nearest(m, past.filter((p) => colorGap(p.color, 0, m.color, 0) <= 60), m.r * 12) || nearest(m, past, m.r * 12), first = was && { x: m.x - was.x, y: m.y - was.y };
+      if (!first || Math.hypot(first.x, first.y) < 2 || next.some((o) => kin(m, o) && follows(m, first, o, seen[i]))) continue;
+      const gone = goneAt(m, first, i, was.color, film), met = gone && metBy(gone, m, film);
+      if (met) out.push({ frame: gone.frame, x: gone.b.x, y: gone.b.y, to: [gone.b.x + gone.step.x, gone.b.y + gone.step.y], touch: true, lit: seen[gone.frame].some((o) => o.still && !o.bare && overlap(o, met)), how: '움직이던 것이 다른 것에 닿는 자리에서 사라짐' });
     }
   }
   return out;
+}
+/** 사라진 것(gone)이 닿은 것. 제자리로 돌아온 것이면 없음 */
+export function metBy({ frame, b, step }, first, { seen, frames, homes }) {
+  const now = seen[frame - 1], next = seen[frame], movers = now.filter((s) => !s.still);
+  const gap = (s) => s.still && s.bare, empty = now.filter(gap).concat((seen[frame - 2] || []).filter((s) => gap(s) && movers.some((v) => overlap(v, s)))); // 임자가 자리를 비운 곳
+  if (empty.some((s) => alike(b, s) && colorGap(s.under, 0, b.color, 0) <= 60 && reaches(b, step, s))) return null;
+  // 사라진 것과 붙어 한 덩어리로 보인 받침은 색으로 떼어 냄. 이미 지나친 받침을 닿은 것으로 보지 않게
+  const apart = (list, k) => list.filter((o) => o !== first && !o.still).map((o) => (overlap(o, b) && nearest(o, blobsOf(frames[k], o.color), o.r)) || o).filter((o) => !(alike(o, b) && Math.hypot(o.x - b.x, o.y - b.y) < 1));
+  return apart(now, frame - 1).concat(apart(next, frame), homes.filter((h) => !empty.some((s) => overlap(s, h)))).find((o) => reaches(b, step, o) && !passed(b, step, o));
 }
 /** 살펴볼 장. [{ frame, x, y, how }] 자리는 재는 그림의 화소. 닿은 듯한 장에는 touch 와 이어 갔을 자리 to, 닿은 것도 함께 바뀌었으면 lit */
 export function happenings(frames, skip) {
   const base = usual(frames), board = boardOf(base), reach = Math.max(base.width, base.height) * 0.25;
   const seen = frames.map((f) => strangers(f, base).filter((b) => !(b.x > skip.x && b.x < skip.x + skip.w && b.y > skip.y && b.y < skip.y + skip.h)));
-  const out = touches(seen, playBox(base)), known = (f, b) => out.some((e) => e.touch && e.frame === f && e.x === b.x && e.y === b.y);
+  const out = touches(seen, playBox(base), frames, board), known = (f, b) => out.some((e) => e.touch && e.frame === f && e.x === b.x && e.y === b.y);
   for (let i = 1; i < frames.length; i++) {
     for (const b of seen[i].filter((s) => s.still)) {
       if (!seen[i - 1].some((o) => o.still && Math.hypot(o.x - b.x, o.y - b.y) < b.r + o.r + 4)) out.push({ frame: i, x: b.x, y: b.y, how: '제자리에서 색이나 꼴이 바뀜' });
     }
     if (i < 2 || i + 1 >= frames.length) continue;
-    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], board, reach).filter((v) => !known(i + 1, v))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
+    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], board, reach).filter((v) => !known(i + 1, v) && !sameColor(v, frames[i], frames[i + 1]).later.some((o) => alike(v, o) && Math.hypot(o.x - v.x, o.y - v.y) <= reach))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
   }
   return out.sort((a, b) => a.frame - b.frame);
 }

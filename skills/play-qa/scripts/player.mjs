@@ -108,8 +108,14 @@ export async function openBrowser() {
     if (method === 'Page.javascriptDialogOpening') b.send('Page.handleJavaScriptDialog', { accept: true }, sessionId, REPLY_MS).catch(() => {});
     else noteError(errors, method, params);
   } });
-  const tab = await b.open(null, { width: 800, height: 600 });
-  await tab.eval(source(measure) + '\n' + source(lens) + '\n1');
+  let tab;
+  try {
+    tab = await b.open(null, { width: 800, height: 600 });
+    await tab.eval(source(measure) + '\n' + source(lens) + '\n1');
+  } catch (e) {
+    try { b.close(); } catch { /* 처음 오류를 알림 */ } // 닫지 않으면 떠 있는 브라우저 때문에 명령이 끝나지 않음
+    throw e;
+  }
   const ask = (name, ...args) => tab.eval(name + '(' + args.map((a) => (a === undefined ? 'undefined' : JSON.stringify(a))).join(', ') + ')', REPLY_MS);
   return { errors, ask, openPage: (device, url) => openPage(b, pages, device, url), close: b.close, browser: b.browser };
 }

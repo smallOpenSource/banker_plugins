@@ -204,6 +204,25 @@ test("the zsh guard's patterns catch the shapes they are for, in a block and in 
   assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
 });
 
+// Claude Code puts the words of a skill's or command's argument into its text before the model reads it: $0 is the first word,
+// $1 the second. A bash function that said "$1" ran with a word of the user's request instead (setup-lsp printed "✓ 와 initialize",
+// setup-python looked for a tool named "설치만"). Measured on 2.1.358: "$1", \\$1, $1$1 and $ARGUMENTS[1] change; ${1}, ${1%% *}, $@, $#,
+// awk's $(1) and $2.4 stay. \$1 loses its backslash there and keeps it in Codex, which changes nothing, so it is no way out.
+// Write ${1}, and $(1) in awk. $ARGUMENTS is the one form meant to change. Files the model reads by itself (references) are left as they are.
+const ARG_WORD = /\$\d+(?!\w|\.\d)|\\\$(?:\d|ARGUMENTS)|\$ARGUMENTS(?=\w|\[)/;
+
+test("no skill or command text holds a shape Claude Code replaces with a word of the argument", () => {
+  const docs = repoFiles().filter((f) => /^(?:skills\/[^/]+\/SKILL|commands\/.+)\.md$/.test(f));
+  assert.ok(docs.length > 70, `found ${docs.length} docs`);
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((line, i) => (ARG_WORD.test(line) ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+});
+
+test("the argument guard's pattern catches the shapes that were measured to change, and no other", () => {
+  for (const s of ["$0", '"$1"', "\\$1", "\\\\$1", "$2$3", "'$1\\u0022'", "$$1", "{print $2}", "$1==", "$0.", "$0한", "$ARGUMENTS[0]", "$ARGUMENTS_X", "\\$ARGUMENTS", "\\$0.10"]) assert.match(s, ARG_WORD);
+  for (const s of ["${1}", "${1:-x}", "${1%% *}", "$2.4", "$0.10", "$1_x", "$1a", "$@", "$*", "$#", "$(1)", "$ARGUMENTS", "$name", "\\$HOME"]) assert.doesNotMatch(s, ARG_WORD);
+});
+
 // A value that differs by OS, told only in a comment, is run as written: on a Mac a session wrote its PATH lines to ~/.bashrc,
 // which zsh never reads, because "# macOS는 $HOME/.zshrc" stood beside the assignment. The code chooses the value: case, if.
 // Also the install lines of two package managers in one block with no condition, and a start-up file named without looking at the shell.
@@ -276,11 +295,14 @@ test("a skill the README or its own description puts under /banker:setup is in t
 });
 
 // A Codex session listed the names of each group alone: AskUserQuestion shows a description per option, a list in text does not.
+// Another gave every item its line but only named the permission item, so that line is there to copy.
 test("/banker:setup has Codex show a line of what it is with every item, and the permission item apart at the end", () => {
   for (const f of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
     const t = readFileSync(join(ROOT, f), "utf8");
     assert.match(t, /Codex 런타임엔 AskUserQuestion 이 없으므로 아래 "Codex 의 목록" 대로/, f);
-    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*`넣지 않음 \(권장\)`, `넣기 \(위험\)`/, f);
+    assert.match(t, /\*\*Codex 의 목록\*\*:[^\n]*항목마다 한 줄씩 `<이름>: <무엇인지>`[^\n]*이름만 나열하지 않는다\.[^\n]*목록 끝에 따로[^\n]*글자 그대로[^\n]*\r?\n +```text\r?\n +setup-bypass-permissions: 모든 세션의 도구 실행 확인을 끔\. 선택지: 넣지 않음 \(권장\), 넣기 \(위험\)\r?\n +```\r?\n/, f);
+    // Claude Code keeps its own question for it
+    assert.match(t, /단일 선택 질문 하나로 따로 묻는다\(`multiSelect: false`\)\. 선택지는 `넣지 않음 \(권장\)`, `넣기 \(위험\)` 순서다/, f);
     // every item has the description the line is made from
     assert.deepEqual(t.split(/\r?\n/).filter((l) => /^ {3}- \*\*(?:setup-|[\w-]+-setup)/.test(l) && !/^ {3}- \*\*[\w-]+\*\* — \S.{9,}/.test(l)), [], f);
   }
