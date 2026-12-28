@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compare, fetchPages } from './page-text.mjs';
+import { untimed } from './web-log.mjs';
 
 export const SHEET = 'read.md'; // 임시 폴더 안. 줄마다 "<표시> | <누가> | <무엇을> | <언제> | 같음"
 const ASKED = 'raw-asked.json';
@@ -73,7 +74,7 @@ function matched(dir, rows) {
       return { ...row, near: around(page, quote), options: optionsNear(page, quote) };
     }
     const why = got.find((g) => g?.why)?.why ?? (row.unasked.length ? '원문을 받지 않음' : '');
-    return why ? { ...row, why } : { ...row, lost: got.find((g) => g?.lost).lost };
+    return why ? { ...row, why: untimed(why) } : { ...row, lost: got.find((g) => g?.lost).lost };
   });
 }
 
@@ -260,7 +261,7 @@ export function fetchInto(dir, args, command) {
   if (!urls.length || (at >= 0 && !find)) return null;
   const odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
   if (odd) throw new Error(`주소가 아님: ${odd}`);
-  const { out, late, got } = fetchPages(dir, urls, find);
+  const { out: raw, late, got } = fetchPages(dir, urls, find), out = raw.map((l) => (l.startsWith('[받지 못함]') ? untimed(l) : l));
   for (const l of out) {
     const [, how, url, why] = /^\[(받음|받지 못함)\] (\S+?)(?: \(\d+자|: (.*))/.exec(l) ?? [];
     if (url && !/열지 않음$/.test(why ?? '')) fs.appendFileSync(path.join(dir, OPENED), `${url}\t${how === '받음' ? '본문을 받음' : why}\n`);

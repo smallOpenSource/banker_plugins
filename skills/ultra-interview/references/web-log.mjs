@@ -8,7 +8,9 @@ import path from 'node:path';
 const DAYS = 3;
 const ADDRESS = /https?:\/\/[^\s"'`\\<>(){}[\]|]+/g;
 // lfm 의 fetch 가 쪽마다 내는 줄
-const FETCHED = /\[(받음|받지 못함)\] (https?:\/\/[^\s"\\]+?)(?: \(\d+자|: ([^"\\]{1,80}))/g;
+const FETCHED = /\[(받음|받지 못함)\] (https?:\/\/[^\s"\\]+?)(?: \(\d+자|: ([^"\\]{1,160}))/g;
+// 새 curl 은 오류 글에 걸린 시간과 받은 양을 넣어(" after 2311 ms", " with 0 bytes received") 같은 까닭도 주소마다 달라짐. 그것을 뺀 글
+export const untimed = (why) => why.replace(/ after \d+ (?:ms|milliseconds)\b/g, '').replace(/ with \d+(?: out of -?\d+)? bytes received/g, '');
 // 셸이나 코드로 쪽을 받는 명령. 받은 결과는 기록만으로 알 수 없음
 const REQUESTS = /\bcurl\b|\bfetch\(|Invoke-WebRequest|\biwr\b|urlopen|requests\.get/i;
 const SEARCH = /[?&](?:q|query|search_query)=/;
@@ -61,7 +63,7 @@ function readRow(line, asked, add) {
   webFetch(row, asked, add);
   if (action.type === 'open_page' && action.url) add(action.url, null);
   calls(row).filter((text) => REQUESTS.test(text)).forEach((text) => (text.match(ADDRESS) || []).forEach((url) => add(url, null)));
-  for (const [, how, url, why] of line.matchAll(FETCHED)) add(url, how === '받음' ? '본문을 받음' : (why || '받지 못함').trim(), how === '받음');
+  for (const [, how, url, why] of line.matchAll(FETCHED)) add(url, how === '받음' ? '본문을 받음' : untimed(why || '받지 못함').slice(0, 80).trim(), how === '받음');
 }
 
 // 검색 도구에 준 말과, 셸이나 코드로 연 검색 주소의 검색어. 주소를 코드로 만든 때를 보려고 그 명령의 글도 함께 둠
