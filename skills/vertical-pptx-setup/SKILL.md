@@ -1,6 +1,12 @@
 ---
 name: vertical-pptx-setup
 description: "`vertical-pptx` 의 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice 를 OS 와 권한에 맞춰 설치. root 권한이 없으면 홈 프리픽스에 풀어 설치. 'vertical-pptx-setup'/'LibreOffice 설치'/'pptx 렌더 검증 준비' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.

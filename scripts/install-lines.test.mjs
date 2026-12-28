@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { decide, replyIn } from "../hooks/reply-check.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 // 배포되는 폴더와 CI. 시험 파일은 뺀다.
@@ -812,4 +813,44 @@ test("마지막 보고가 넘쳤던 자리, 다시 읽기, 원본에 없는 판�
   assert.match(section("skills/setup-lsp/SKILL.md", "### 7-Claude"), /반드시 적는다: [^\n]*`\/reload-plugins`[^\n]*"서버 인식 미확인"/);
   assert.match(read("skills/summary-wiki/SKILL.md"), /^- 나쁜 예: [^\n]*으로 대체/m);
   assert.match(section("skills/summary-wiki/SKILL.md", "### 4. 검증"), /node "<S>\/scripts\/digest-check\.mjs" docs\/wiki-digest\.md --before /);
+});
+
+// 203wd 의 motion-graphic-setup 은 "오프라인이면 되지 않을 수 있음" 을 빼고 다시 썼다. 다섯 스킬의 확인 스크립트는 이름이 같아 훅의 인자도 같다
+const CHECKED = FILES.filter((file) => /^skills\/[^/]+\/scripts\/setup-check\.sh$/.test(file)).map((file) => file.split("/")[1]);
+const HOOK = /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs (\S+)'\n          timeout: 10$/;
+/** 도구 호출과 그 결과로 만든 한 턴에서, 답이 answer 일 때 훅이 돌려주는 이유. 막지 않으면 "" */
+function stopped(answer, runs, more = {}) {
+  const turn = runs.flatMap(([command, out], i) => [{ type: "assistant", message: { content: [{ type: "tool_use", id: `t${i}`, name: "Bash", input: { command } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}`, content: out }] } }]);
+  const log = [{ type: "user", message: { content: "설치해 줘" } }, ...turn].map((x) => JSON.stringify(x)).join("\n");
+  return decide({ transcript_path: "x", last_assistant_message: answer, ...more }, "setup-check.", () => log)?.reason ?? "";
+}
+const checkRun = (skill, text, ext = "sh") => [`bash "/p/skills/${skill}/scripts/setup-check.${ext}"`, `[보낼 글]\n${text}\n[보낼 글 끝]\n[다음 물음] 다시 돌림\n`];
+
+test("보낼 글을 내는 설치 스킬은 모두 같은 Stop 훅을 달고, 인자는 .sh 와 .ps1 에 모두 걸림", () => {
+  assert.deepEqual(CHECKED.toSorted(), ["motion-graphic-setup", "setup-java", "setup-python", "setup-sandbox", "vertical-pptx-setup"]);
+  for (const skill of CHECKED) {
+    const arg = HOOK.exec(read(`skills/${skill}/SKILL.md`).split("\n---\n")[0])?.[1];
+    assert.equal(arg, "setup-check.", skill);
+    for (const ext of ["sh", "ps1"]) {
+      assert.ok(existsSync(join(ROOT, "skills", skill, "scripts", `setup-check.${ext}`)));
+      assert.ok(stopped("다 됩니다", [checkRun(skill, "- 오프라인이면 되지 않을 수 있음", ext)]).includes("\n- 오프라인이면 되지 않을 수 있음\n"), `${skill} ${ext}`);
+    }
+  }
+});
+
+test("설치 스킬의 훅은 스크립트와 스킬 글을 읽기만 한 결과를 보낼 글로 잡지 않음", () => {
+  for (const skill of CHECKED) for (const name of ["SKILL.md", ...["setup-check.sh", "setup-check.ps1", "new-shell.sh", "new-shell.ps1"].map((n) => `scripts/${n}`)]) {
+    const text = readFileSync(join(ROOT, "skills", skill, name), "utf8");
+    assert.equal(replyIn(text), null, `${skill}/${name}`);
+    assert.equal(stopped("끝", [[`cat /p/${name} /p/setup-check.sh; ls /p/setup-check.ps1`, text]]), "");
+  }
+});
+
+test("설치 스킬 여럿을 한 턴에 부르면 훅은 마지막 글만 한 번 요구하고, configure 가 낸 줄은 요구하지 않음", () => {
+  const turn = [checkRun("setup-java", "- java 21"), checkRun("setup-sandbox", "- bwrap 0.4"), ['bash "/p/skills/setup-sandbox/scripts/configure.sh" claude', "답에 그대로 옮길 줄: 켬\n[마지막 답] 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 넣음\n"]];
+  const reason = stopped("끝", turn);
+  assert.ok(reason.includes("\n- bwrap 0.4\n") && !reason.includes("java 21") && !reason.includes("켬"), reason);
+  assert.match(reason, /더할 말은 그 아래에/);
+  assert.equal(stopped("- java 21\n\n- bwrap 0.4\n켬", turn), "");
+  assert.equal(stopped("끝", turn, { stop_hook_active: true }), "", "다섯 훅이 되풀이해 막지 않음");
 });
