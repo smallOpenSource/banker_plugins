@@ -1,4 +1,4 @@
-// Tests for png-diff.mjs and png-box.mjs: what the judges missed (a text color, a bar's end) and the numbers of the next
+// Tests for png-diff.mjs, png-box.mjs and png-line.mjs: what the judges missed (a text color, a bar's end) and the numbers of the next
 // edit come out of the pixels.
 // Run from the repo root: node --test skills/visual-ralph/references/png-diff.test.mjs
 import { strict as assert } from "node:assert";
@@ -147,6 +147,46 @@ test("a card with a thinner border and rounder corners is told whole, though the
   const card = (line, r) => box(10, 10, 220, 100, [r, r], line, 0xb0a080, box(10, 10, 220, 100, [r, r], 0, 0xfffaf0, ROW));
   const [line] = shapes(t, card(3, 12), card(1, 20));
   assert.match(line, /넓게 이어져[^\n]*#fffaf0 면 전체 목표 13,13 214x94, 결과 11,11 218x98/);
+});
+
+// The page of the run that stopped at 80: a card whose border has the color of the empty part of a bar inside it.
+const CREAM = 0xfffaf0;
+const card = (line, { r = 20, color = SAND, w = 220, x0 = 10, k = 1 } = {}) => {
+  const face = box(x0 * k, 10 * k, w * k, 100 * k, [r * k, r * k], 0, CREAM, ROW);
+  const at = line ? box(x0 * k, 10 * k, w * k, 100 * k, [r * k, r * k], line * k, color, face) : face;
+  return (x, y) => {
+    if (y >= 50 * k && y < 58 * k && x >= 40 * k && x < 200 * k) return x < 120 * k ? GREEN : SAND;
+    return at(x, y);
+  };
+};
+
+test("a border of another width is told with the pixels and the color of both, and no face color is asked for when all agree", (t) => {
+  for (const r of [0, 8, 20]) {
+    const { stdout } = compared(t, png(card(2, { r })), png(card(1, { r })));
+    assert.match(stdout, /면 색이 다른 곳[^\n]*: 없음\n/);
+    assert.match(stdout, /- 1[01],1[01] 2(?:20|18)x(?:100|98): 넓게 이어져 나누지 못함\. 테두리\([^)]*\) 네 변: 목표 2px #e2d3b8, 결과 1px #e2d3b8/, `radius ${r}`);
+    assert.doesNotMatch(stdout, /면 색을 맞춘 뒤/);
+  }
+  assert.match(shapes(t, card(2), card(0))[0], /네 변: 목표 2px #e2d3b8, 결과 없음/);
+  assert.match(shapes(t, card(2), card(2, { color: 0xb89b6a }))[0], /네 변: 목표 2px #e2d3b8, 결과 2px #b89b6a/);
+});
+
+test("at a scale of 2 the border is told in the pixels of the picture", (t) => {
+  const { stdout } = compared(t, png(card(2, { k: 2 }), W * 2, H * 2), png(card(1, { k: 2 }), W * 2, H * 2));
+  assert.match(stdout, /네 변: 목표 4px #e2d3b8, 결과 2px #e2d3b8/);
+});
+
+test("a border that differs on one side only is told for that side", (t) => {
+  const left = (n, color) => (x, y) => (x >= 10 && x < 10 + n && y >= 10 && y < 110 ? color : card(1, { r: 0 })(x, y));
+  const under = (n) => (x, y) => (y >= 110 - n && y < 110 && x >= 10 && x < 230 ? 0x3a2c1e : card(0, { r: 0 })(x, y));
+  assert.match(shapes(t, left(4, 0xc8643c), left(1, SAND)).join("\n"), /세로 테두리나 선\(10,10 4x100\): 목표 4px #c8643c, 결과 1px #e2d3b8/);
+  assert.match(shapes(t, under(1), under(3)).join("\n"), /가로 테두리나 선\(10,107 220x2\): 목표 1px #3a2c1e, 결과 3px #3a2c1e/);
+});
+
+test("a card that moved or has another width, and a shadow, are not told as a border that is missing", (t) => {
+  const shadow = (x, y) => { const d = Math.max(10 - x, x - 229, 10 - y, y - 109, 0); return d ? mix(0x000000, 0xf3ead8, Math.max(0.2 - d * 0.02, 0)) : card(0, { r: 0 })(x, y); };
+  for (const other of [card(2, { w: 214 }), card(2, { w: 180 }), card(2, { x0: 16, w: 214 })]) assert.doesNotMatch(shapes(t, card(2), other).join("\n"), /테두리/);
+  assert.doesNotMatch(shapes(t, shadow, card(0, { r: 0 })).join("\n"), /테두리/);
 });
 
 test("letters: one factor when both sides agree, the move alone when they do not, none for a dot, a label and a tag together", () => {

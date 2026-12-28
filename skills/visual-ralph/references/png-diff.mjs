@@ -15,6 +15,7 @@ import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng } from "./png.mjs";
 import { TOL, apart, boxText, faceText, hex, lineText, linesOf } from "./png-box.mjs";
+import { bordersText } from "./png-line.mjs";
 
 const FACE = 0.001; // the least share of the picture one flat color covers to count as a face
 const CELL = 4;
@@ -137,9 +138,10 @@ function swaps(ref, shot, box) {
   return counted(list).map(([k]) => [Math.floor(k / 0x1000000), k % 0x1000000]);
 }
 
-// The faces of these colors that differ here, measured whole; the most common change of color when none can be told.
+// The borders and the faces of these colors that differ here, measured whole; the most common change of color when none
+// can be told.
 function shapeText(ref, shot, box, colors, together = false) {
-  const told = faceText(ref, shot, box, new Set(colors), together).slice(0, together ? 3 : 1);
+  const told = [...bordersText(ref, shot, box).slice(0, 4), ...faceText(ref, shot, box, new Set(colors), together).slice(0, together ? 3 : 1)];
   if (told.length) return told.join(". ");
   const [[from, to]] = swaps(ref, shot, box);
   return `가장 많은 바뀜은 목표 ${hex(from)}, 결과 ${hex(to)}`;
@@ -153,8 +155,9 @@ function inkText(a, b) {
 }
 
 // { letters, text } of one place; `known`: the colors of the faces, null to say where it is without measuring it whole.
-export function placeText(ref, shot, box, w, h, known = null) {
-  if ((box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > w * h * WIDE) return { letters: false, text: `넓게 이어져 나누지 못함. 면 색을 맞춘 뒤 다시 견준다. ${shapeText(ref, shot, box, known ? swaps(ref, shot, box).flat().filter((c) => known.has(c)) : [], true)}` };
+// `recolored`: some face has another color, which may be what joined a wide place.
+export function placeText(ref, shot, box, w, h, known = null, recolored = false) {
+  if ((box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > w * h * WIDE) return { letters: false, text: `넓게 이어져 나누지 못함. ${recolored ? "면 색을 맞춘 뒤 다시 견준다. " : ""}${shapeText(ref, shot, box, known ? swaps(ref, shot, box).flat().filter((c) => known.has(c)) : [], true)}` };
   const a = side(ref, box, w, h);
   const under = [];
   for (let y = box.y0; y <= box.y1; y += 1) for (let x = box.x0; x <= box.x1; x += 1) if (ref.at(x, y) === a.base) under.push(shot.at(x, y));
@@ -165,7 +168,7 @@ export function placeText(ref, shot, box, w, h, known = null) {
   if (Math.min(a.cross, b.cross) < 4) return shape("면의 크기, 자리나 끝 모양이 다름");
   const lines = known && linesOf([ref, shot], box, [a, b]);
   const at = lines || [a.drawn, b.drawn];
-  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${lines ? `. ${lineText(...lines)}` : ""}` };
+  return { letters: true, text: `${inkText(a, b)}. 그려진 자리 목표 ${boxText(at[0])}, 결과 ${boxText(at[1])}${lines ? `. ${lineText(...lines)}` : ""}${bordersText(ref, shot, box, 0.6).map((s) => `. ${s}`).join("")}` };
 }
 
 function listed(title, list) {
@@ -187,7 +190,7 @@ export function compare(refFile, shotFile, sizes = "같은 viewport 와 배율�
   const [w, h] = [Math.min(ref.width, shot.width), Math.min(ref.height, shot.height)];
   const { count, boxes } = places(ref, shot, w, h);
   const { read, moved, colors } = faces(ref, shot, w, h);
-  const told = boxes.map((b, i) => ({ ...placeText(ref, shot, b, w, h, i < MEASURED ? colors : null), place: boxText(b) }));
+  const told = boxes.map((b, i) => ({ ...placeText(ref, shot, b, w, h, i < MEASURED ? colors : null, moved.length > 0), place: boxText(b) }));
   const same = ref.width === shot.width && ref.height === shot.height;
   return [
     `픽셀 비교(관측): 목표 ${basename(refFile)} ${ref.width}x${ref.height}, 결과 ${basename(shotFile)} ${shot.width}x${shot.height}. 다른 화소 ${((count / (w * h)) * 100).toFixed(2)}%(${count}개, 채널 차 ${TOL} 초과)`,

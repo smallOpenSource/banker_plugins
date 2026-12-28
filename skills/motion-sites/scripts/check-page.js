@@ -144,15 +144,30 @@
   function press(i) { found[i]?.click(); }
   function middle(i) { const r = found[i]?.getBoundingClientRect(); return r && r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; }
 
-  // 페이지에 적힌 글 덩어리(숨은 슬라이드도). marked 는 [확인 필요] 로 밝힌 것
+  // 본문의 글을 화면의 줄로: 블록이 바뀌거나 <br> 이면 새 줄. { el: 줄이 든 블록, text }
+  function written() {
+    const texts = new Map(textNodes(document.body)), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT), out = [];
+    const block = (e) => !/^(inline|contents)/.test(css(e).display);
+    let line = null;
+    while (walk.nextNode()) {
+      const node = walk.currentNode, from = texts.get(node);
+      if (node.nodeType === 1 && (node.tagName === "BR" || block(node))) line = null;
+      if (!from) { if (line && node.nodeType === 3 && !squash(node.data)) line.text += " "; continue; }
+      const el = up(from).find(block) || from;
+      (/^(pre|break)/.test(css(from).whiteSpace) ? node.data.split("\n") : [node.data]).forEach((part, i) => {
+        if (i || line?.el !== el) out.push(line = { el, text: "" });
+        line.text += part;
+      });
+    }
+    return out.map((l) => ({ el: l.el, text: squash(l.text) })).filter((l) => l.text);
+  }
+  // 페이지에 적힌 글줄(숨은 슬라이드도). marked 는 그 줄에 [확인 필요] 로 밝힌 것
   function blocks() {
-    const seen = new Set([document.head.querySelector("title"), document.head.querySelector('meta[name="description"]')].filter(Boolean));
-    for (const [, el] of textNodes(document.body)) seen.add(up(el).find((e) => !/^inline/.test(css(e).display) && css(e).display !== "contents") || el);
-    return [...seen].map((el) => {
-      // 이름표("평일")는 바로 뒤의 값이 [확인 필요] 면 밝힌 것
-      const text = squash(el.content || el.textContent), next = /\d/.test(text) ? "" : squash(el.nextElementSibling?.textContent).slice(0, 40);
-      return { text, name: nameOf(el), marked: /\[[^\]]*확인\s*필요/.test(text + " " + next) };
-    }).filter((b) => b.text && b.text.length < 600);
+    const mark = /\[[^\]]*확인\s*필요[^\]]*\]/, list = written();
+    // 이름표("평일")는 바로 뒤의 값이 [확인 필요] 면 밝힌 것. 다른 것을 밝힌 줄("[확인 필요] 휴무일")은 dt 와 th 의 값일 때만
+    const label = ({ el, text }, next) => !/\d/.test(text) && next && el.nextElementSibling?.contains(next.el) && mark.test(next.text) && (/^(DT|TH)$/.test(el.tagName) || !next.text.replace(mark, "").trim());
+    const head = [...document.head.querySelectorAll('title, meta[name="description"]')].map((el) => ({ el, text: squash(el.content || el.textContent) })).filter((l) => l.text);
+    return [...head.map((l) => [l]), ...list.map((l, i) => [l, list[i + 1]])].map(([l, next]) => ({ text: l.text, name: nameOf(l.el), marked: mark.test(l.text) || Boolean(label(l, next)) }));
   }
   function layout() {
     const d = document.documentElement, clipped = /hidden|clip/.test(css(d).overflowX + css(document.body).overflowX), w = d.clientWidth;
