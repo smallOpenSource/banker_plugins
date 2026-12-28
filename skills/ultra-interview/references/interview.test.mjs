@@ -121,6 +121,10 @@ test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감
   }
 });
 
+test('법이 정할 만한 말을 돌려보낼 때 한국 법의 조문이 오는 주소를 함께 알림', () => {
+  refused(draft(E(1), P(2, { text: '탈퇴 회원의 개인정보를 얼마 동안 보관할까?' })), /#2 법이나 규정이[^\n]*E 로\(한국 법이면[^\n]*lsLinkProc\.do\?lsNm=/);
+});
+
 test('법이 정할 수도 있는 말은 까닭만 적으면 지나감', () => {
   const text = '첨부 파일의 최대 크기는?';
   refused(draft(E(1), P(2, { text })), /"최대"/);
@@ -647,6 +651,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
+  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*006000[^\n]*"\[시행"[^\n]*두 곳 더/);
   // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
   const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
   assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
