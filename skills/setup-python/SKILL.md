@@ -141,9 +141,10 @@ python3 --version   # 기본 3.11.2(이미 충족)·별도 설치 불요(검증�
 
 ## 4. macOS (Apple Silicon / Intel)
 ```zsh
-brew install --dry-run python@3.11 2>&1 | grep -A 99 'would build from source' || brew install python@3.11
+bash "<S>/scripts/brew-bottle.sh" python@3.11
 ```
-- `would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 아무것도 깔지 않은 것이다. 소스 빌드(약 13분 실측) 대신 위 "sudo 를 쓸 수 없을 때" 의 uv 블록으로 깐다. python 과 pipx 를 빌드 없이 받는다.
+- `<S>` 는 이 스킬 폴더의 절대 경로다. 이 명령이 묶음이 있는지 보고 깔기까지 하므로 `brew install` 을 따로 치지 않는다. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝난다.
+- 종료 3 이면 소스 빌드(약 13분 실측) 대신 위 "sudo 를 쓸 수 없을 때" 의 uv 블록으로 깐다. python 과 pipx 를 빌드 없이 받는다.
 - **keg-only라 PATH 자동 미등록.** `brew --prefix python@3.11`로 실제 경로를 확인해 아래 공통 rc 블록에 추가해야 `python3.11` 커맨드가 잡힌다.
 
 ## 5. Windows 10/11

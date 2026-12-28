@@ -80,7 +80,7 @@ OS별 상세 설치 절차(Ubuntu NodeSource·RHEL8/Rocky8 dnf 모듈·Windows w
 ## 2. ffmpeg 확보
 어댑터의 프레임 추출·크로스페이드·이어붙이기(`extractLastFrame`·`crossfade`·`concatClips`, forward-chaining 이음새 처리)와 build 의 클립 후처리(`clip-post.mjs` 의 `reverseClip`·`landOnStill`·`cameraMotion`)가 `ffmpeg` 바이너리를 요구한다.
 설치 절차는 `motion-graphic-setup` §2 와 같으므로 반복하지 않고 요약만 남긴다(전체 함정은 그 스킬 참조. 마지막 폴백의 설치 위치만 다르다):
-- macOS: `brew install --dry-run ffmpeg 2>&1 | grep -A 99 'would build from source' || brew install ffmpeg`. `would build from source` 목록이 찍히면(묶음이 없는 Intel Mac) 깔지 않은 것이므로 아래 `ffmpeg-static` 을 쓴다
+- macOS: `bash "<S>/scripts/brew-bottle.sh" ffmpeg`. `<S>` 는 이 스킬 폴더의 절대 경로다. 이 명령이 묶음이 있는지 보고 깔기까지 하므로 `brew install` 을 따로 치지 않는다. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝난다. 종료 3 이면 아래 `ffmpeg-static` 을 쓴다
 - Ubuntu/Debian: `sudo apt-get install -y ffmpeg`
 - RHEL8/Rocky8: BaseOS/AppStream 에 없음(라이선스). `sudo dnf install -y https://download1.rpmfusion.org/free/el/rpmfusion-free-release-8.noarch.rpm && sudo dnf config-manager --set-enabled powertools && sudo dnf install -y ffmpeg`(Rocky 9 는 주소의 `8` 을 `9` 로, `powertools` 를 `crb` 로. RHEL 에는 `powertools` 가 없으므로 `motion-graphic-setup` 2절의 RHEL 줄을 따름. RHEL 에서는 확인하지 않음)
 - Windows: `winget install --id Gyan.FFmpeg -e`

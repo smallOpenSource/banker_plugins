@@ -537,48 +537,89 @@ test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
   assert.match(read(make), /계정이나 키를 쓰는 기능은 부르지 않는다/);
 });
 
-// 스킬에서 mac 이 brew 로 까는 줄. 묶음이 없으면(Intel Mac) 소스부터 빌드하므로 먼저 --dry-run 의 예고를 본다
+// 스킬에서 mac 이 brew 로 까는 명령. 예고를 보는 것과 까는 것을 brew-bottle.sh 하나가 한다. 한 줄로 이어 두었을 때 세션이 `||` 를 `;` 로 바꿔 쳐 소스 빌드가 돌았다(2026-12-28)
 const BREW = [["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg"], ["3d-intro-setup", "ffmpeg"], ["setup-java", "openjdk@21"], ["setup-tmux", "tmux"], ["setup-python", "python@3.11"]];
-const brewLine = (skill, name) => read(`skills/${skill}/SKILL.md`).match(/brew install --dry-run [^\n`]*/g)?.find((l) => l.endsWith(`|| brew install ${name}`)) || "";
 
-test("brew 로 까는 줄은 묶음이 있으면 바로 깔고, 소스 빌드가 예고되면 목록만 찍고 깔지 않음", { skip: process.platform === "win32" && "macOS 의 bash 블록" }, (t) => {
+test("brew-bottle.sh 는 묶음이 있으면 깔고, 소스 빌드가 예고되거나 예고가 실패하면 깔지 않음", { skip: WINDOWS && "macOS 의 bash 스크립트" }, (t) => {
   const dir = mkdtempSync(join(tmpdir(), "banker-brew-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const log = join(dir, "log");
-  const run = (line, dryRun, path = `${dir}:/usr/bin:/bin`) => {
+  const log = join(dir, "log"), spaced = join(dir, "빈 칸"), script = join(spaced, "brew-bottle.sh");
+  mkdirSync(spaced);
+  writeFileSync(script, readFileSync(join(ROOT, "skills/motion-graphic-setup/scripts/brew-bottle.sh")));
+  // Homebrew 7.0.22 의 출력(2026-12-28 Intel Mac 실측). "may build from source." 안내는 묶음이 있어도 나온다
+  const tier3 = "echo 'Existing bottles may still work, but updated formulae may build from source.' >&2; echo '==> Would install 1 formula:'; echo tmux";
+  const run = ({ dry = `${tier3}; exit 0`, real = "exit 0", args = "tmux", path = `${dir}:/usr/bin:/bin`, sh = SHELLS[0] }) => {
     writeFileSync(log, "");
-    writeFileSync(join(dir, "brew"), `#!/bin/sh\nif [ "$2" = --dry-run ]; then ${dryRun}; fi\necho "$*" >> "${log}"\n`);
-    chmodSync(join(dir, "brew"), 0o755);
+    writeFileSync(join(dir, "brew"), `#!/bin/sh\necho "$*" >> "${log}"\nif [ "$2" = --dry-run ]; then ${dry}; fi\n${real}\n`, { mode: 0o755 });
     // --norc: Node 가 준 stdin 은 소켓이라, bash 가 원격 접속으로 보고 ~/.bashrc 를 읽음(느리고 PATH 가 바뀜)
-    const r = spawnSync("/bin/bash", ["--norc", "-c", line], { encoding: "utf8", env: { PATH: path } });
-    return { ...r, ran: readFileSync(log, "utf8") };
+    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", `bash "${script}" ${args}`], { encoding: "utf8", env: { PATH: path } });
+    return { code: r.status, out: r.stdout, err: r.stderr, ran: readFileSync(log, "utf8").trim().split("\n") };
   };
-  // Homebrew 7.0.22 의 출력(2026-12-28 Intel Mac 실측). Tier 3 안내의 "may build from source." 는 묶음이 있어도 나온다
-  const tier3 = "echo 'Existing bottles may still work, but updated formulae may build from source.' >&2";
-  for (const [skill, name] of BREW) {
-    const line = brewLine(skill, name);
-    assert.ok(line, `${skill}: ${name}`);
-    const poured = run(line, `${tier3}; echo '==> Would install 1 formula:'; exit 0`);
-    assert.equal(poured.ran, `install ${name}\n`, line);
-    const built = run(line, `${tier3}; echo '==> 2 homebrew/core formulae that would build from source'; echo ${name}; echo cmake; exit 0`);
-    assert.equal(built.ran, "", line);
-    assert.match(built.stdout, new RegExp(`would build from source\\n${name}\\ncmake\\n$`));
-    // 예고가 실패하면(오프라인, Xcode 없음) 설치를 불러 그 오류를 그대로 보임
-    assert.equal(run(line, "echo 'Error: An unsatisfied requirement failed this build.' >&2; exit 1").ran, `install ${name}\n`);
-    const none = run(line, "exit 0", "/usr/bin:/bin");
-    assert.deepEqual([none.status, none.ran], [127, ""]);
-    assert.match(none.stderr, /brew/);
+  const dryOnly = ["install --dry-run tmux"];
+  for (const sh of SHELLS) {
+    const poured = run({ sh });
+    assert.deepEqual([poured.code, poured.ran, poured.out], [0, [...dryOnly, "install tmux"], "결과: tmux 를 깖(brew install tmux 종료 0)\n"], "묶음 있음");
+
+    const built = run({ sh, dry: `${tier3}; echo '==> 2 homebrew/core formulae that would build from source'; echo tmux; echo cmake; echo; echo '==> Would install 1 dependency:'; echo libevent; exit 0` });
+    assert.deepEqual([built.code, built.ran], [3, dryOnly], "소스 빌드");
+    const [title, first, second, result, next, end] = built.out.split("\n");
+    assert.deepEqual([title, first, second, result, end], ["==> 2 homebrew/core formulae that would build from source", "tmux", "cmake", "결과: tmux 를 깔지 않음. 묶음이 없어 위 2개를 소스로 빌드해야 함(종료 3)", ""]);
+    const typed = /소스 빌드를 하기로 정한 때만 칠 명령: (bash "[^"]+" --build tmux)$/.exec(next)[1];
+    assert.equal(typed, `bash "${script}" --build tmux`);
+    // 예고가 목록을 찍고 실패해도 소스 빌드로 봄
+    assert.equal(run({ sh, dry: "echo '==> 1 homebrew/core formula that would build from source'; echo tmux; exit 1" }).code, 3);
+
+    const chosen = run({ sh, args: "--build tmux", dry: "exit 9" });
+    assert.deepEqual([chosen.code, chosen.ran], [0, ["install tmux"]], "소스 빌드를 고름");
+
+    const blind = run({ sh, dry: "echo 'Error: An unsatisfied requirement failed this build.' >&2; exit 1" });
+    assert.deepEqual([blind.code, blind.ran, blind.out], [1, dryOnly, "Error: An unsatisfied requirement failed this build.\n결과: tmux 를 깔지 않음. 예고(brew install --dry-run tmux)가 실패함(종료 1). 오류는 위와 같음\n"], "예고 실패");
+
+    const failed = run({ sh, real: "echo 'Error: No space left on device' >&2; exit 5" });
+    assert.deepEqual([failed.code, failed.err, failed.out], [5, "Error: No space left on device\n", "결과: tmux 를 깔지 못함(brew install tmux 종료 5). 오류는 위와 같음\n"], "설치 실패");
+
+    const none = run({ sh, path: "/usr/bin:/bin" });
+    assert.deepEqual([none.code, none.ran, none.out], [127, [""], "결과: tmux 를 깔지 않음. brew 명령이 없음(종료 127)\n"]);
+    for (const args of ["", "--build", "--cask", "tmux node", "--dry-run tmux"]) assert.deepEqual([run({ sh, args }).code, run({ sh, args }).ran], [2, [""]], `인자: ${args}`);
   }
 });
 
-test("예고를 보지 않는 brew install 이 없고, 묶음이 없을 때의 길이 적혀 있음", () => {
+test("mac 의 brew 설치는 그 스킬의 brew-bottle.sh 로만 하고, 묶음이 없을 때의 길이 적혀 있음", () => {
+  const call = /bash "<S>\/scripts\/brew-bottle\.sh" (?:--build )?([\w@.-]+)/g;
+  const manifest = JSON.parse(readFileSync(join(ROOT, "codex/manifest.json"), "utf8"));
+  const seen = FILES.filter((file) => /^skills\/[^/]+\/SKILL\.md$/.test(file)).flatMap((file) => [...new Set([...read(file).matchAll(call)].map(([, name]) => `${file.split("/")[1]} ${name}`))]);
+  assert.deepEqual(seen.sort(), BREW.map((pair) => pair.join(" ")).sort());
+  for (const skill of new Set(BREW.map(([name]) => name))) {
+    assert.ok(existsSync(join(ROOT, "skills", skill, "scripts/brew-bottle.sh")), skill);
+    assert.ok(JSON.stringify(manifest).includes(`"name":"${skill}"`) && Object.values(manifest).flat().find((s) => s?.name === skill).supportingFiles.includes("scripts/brew-bottle.sh"), skill);
+    assert.match(read(`skills/${skill}/SKILL.md`), /`<S>` 는 이 스킬 폴더의 절대 경로다\. 이 명령이 [^\n]*`brew install` 을 따로 치지 않는다\. [^\n]*깔지 않고 종료 3 으로 끝난다/, skill);
+  }
   // CI 의 mac 러너는 Apple 칩이라 뺀다. git 은 Homebrew 가 요구하는 Command Line Tools 에 이미 있다. Apple 칩 줄과, Intel 의 길을 같은 줄에 적은 것은 뺀다
   const bare = linesWith(/brew install (?!--)[a-z]/).filter(({ file, text }) => !file.startsWith(".github/") && !/apple|Intel (?:Mac )?은/i.test(text)
     && [...text.matchAll(/brew install ([a-z][\w@.-]*)/g)].some(([, name]) => name !== "git" && !read(file).includes(`brew install --dry-run ${name} 2>&1 | grep`)));
   assert.deepEqual(bare.map(({ file, text }) => `${file}: ${text.trim().slice(0, 80)}`), []);
-  for (const [skill, way] of [["docs-setup", /Smetana 로 쓴다/], ["motion-graphic-setup", /`setup-node` 로 위임한다[\s\S]*아래 폴백\(`ffmpeg-static`\)을 쓴다/], ["3d-intro-setup", /아래 `ffmpeg-static` 을 쓴다/], ["setup-java", /^brew install --cask temurin@21 && export JAVA_HOME=/m], ["setup-tmux", /물을 수 없으면 깔지 않고/], ["setup-python", /의 uv 블록으로 깐다/]]) {
+  for (const [skill, way] of [["docs-setup", /Smetana 로 쓴다/], ["motion-graphic-setup", /종료 3 이면[^\n]*`setup-node` 로 위임한다[\s\S]*종료 3 이면[^\n]*아래 폴백\(`ffmpeg-static`\)을 쓴다/], ["3d-intro-setup", /종료 3 이면 아래 `ffmpeg-static` 을 쓴다/], ["setup-java", /종료 3 이거나[^\n]*\n```zsh\nbrew install --cask temurin@21 && export JAVA_HOME=/], ["setup-tmux", /물을 수 없으면 깔지 않고/], ["setup-python", /종료 3 이면[^\n]*의 uv 블록으로 깐다/]]) {
     assert.match(read(`skills/${skill}/SKILL.md`), way, skill);
   }
+});
+
+test("setup-check.sh 가 mac 에서 내는 칠 명령이 곁의 brew-bottle.sh 를 가리킴", { skip: WINDOWS && "bash 스크립트" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "banker-how-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+  const said = (skill, code) => {
+    const at = join(ROOT, "skills", skill, "scripts");
+    const out = spawnSync("/bin/bash", ["--norc", "-c", `HERE="${at}"; ${code}`, join(at, "setup-check.sh")], { encoding: "utf8", env: { PATH: `${dir}:/usr/bin:/bin` } }).stdout.trim();
+    const [, path, name, rest] = /^`bash "([^"]+)" (\w+)`(.*)$/.exec(out) || assert.fail(`${skill}: ${out}`);
+    assert.equal(path, join(at, "brew-bottle.sh"));
+    assert.ok(existsSync(path));
+    return [name, rest];
+  };
+  const text = (skill) => readFileSync(join(ROOT, "skills", skill, "scripts/setup-check.sh"), "utf8");
+  const how = /^how\(\) \{\n[\s\S]*?^\}$/m.exec(text("motion-graphic-setup"))[0];
+  for (const name of ["node", "ffmpeg"]) assert.deepEqual(said("motion-graphic-setup", `${how}\nhow ${name}`), [name, ""]);
+  const line = /\$\((if \[ "\$\(uname -s\)" = Darwin \]; then echo "[^\n]*?brew-bottle[^\n]*?; fi)\)/.exec(text("vertical-pptx-setup"))[1];
+  assert.deepEqual(said("vertical-pptx-setup", line), ["node", " (종료 3 이면 깔지 않은 것이니 setup-node 스킬을 부름)"]);
 });
 
 test("docs-setup 의 plantuml 래퍼는 dot 이 없을 때만 Smetana 로 그리게 함", { skip: process.platform === "win32" && "bash 래퍼" }, (t) => {
