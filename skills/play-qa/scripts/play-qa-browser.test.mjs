@@ -271,9 +271,9 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.ok(coin, `동전이 사라진 장을 찾음\n${got["coin-bad"].log}`);
     assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "됨" } })).text, /4번 줄: 점수 자리가 내내 그대로라 됨 이 아님/);
     assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "결함", frame: coin.frame } })).text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
-    const seen = got["coin-far"].outs[4].main.events, said = { because: `세 판 모두 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
+    const seen = got["coin-far"].outs[4].main.events, said = { because: `상자가 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
     const far = await reported(got["coin-far"], { ...fine, 4: { verdict: "확인하지 못함", ...said } });
-    assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 세 판 모두[^\n]*3판, 모두 36초를 놀아 봄/);
+    assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 상자가 동전에[^\n]*3판, 모두 36초를 놀아 봄/);
   });
 
   test("점수 자리를 잘못 짚어도 멀쩡한 게임의 점수를 결함으로 받지 않고 진짜 자리를 알려 줌. 숫자가 오르지 않는 게임은 결함으로 냄", { timeout: 1_500_000 }, async () => {
