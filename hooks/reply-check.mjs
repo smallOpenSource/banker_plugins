@@ -18,7 +18,7 @@
  *   실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
  * - setup-check 는 돌리지 않은 때도 한 번 막고 칠 명령을 준다: 부른 설치 스킬의 것을 그 뒤로 한 번도 돌리지 않았거나, 잰 뒤에 사용자가
  *   새 터미널을 물었는데 다시 재지 않은 턴. 명령을 하나도 돌리지 않은 턴, 뒤에서 도는 일이 있는 턴, 물음으로 끝난 답, 사용자가
- *   그만두라고 한 때는 막지 않는다. 앞의 것은 한 번 막은 뒤 다시 요구하지 않는다.
+ *   그만두라고 한 때, 설치 스킬이 아닌 스킬을 부른 턴(그 턴에 함께 부른 설치 스킬은 빼고)은 막지 않는다. 앞의 것은 한 번 막은 뒤 다시 요구하지 않는다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
  * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
@@ -314,7 +314,8 @@ function unfinishedIn(input, state) {
 const UNRUN = '설치 확인 스크립트를 돌리지 않고 끝내려 했습니다.';
 const BASE = /^Base directory for this skill: ([^\n]*?([^\\/\n]+))[\\/]?\s*$/m; // 스킬을 부르면 기록에 남는 첫 줄
 const AGAIN = /^\s*(?:\d+[\t→])?\[다음 물음\][^\n]*`((?:bash|powershell\.exe) [^`\n]*?([^\\/`\n]+)[\\/]+scripts[\\/]+setup-check\.[^`\n]*)`\s*$/gm;
-const NEW_SHELL = /새(?:로)?\s*(?:연|여는|열린|띄운)?\s*(?:터미널|셸|쉘|콘솔)|\bnew (?:terminal|shell)/i;
+// 새 셸 스크립트를 만들어 달라는 말은 새 터미널을 묻는 말이 아님
+const NEW_SHELL = /(?:새(?:로)?\s*(?:연|여는|열린|띄운)?\s*(?:터미널|셸|쉘|콘솔)|\bnew (?:terminal|shell))(?![ -]*(?:스크립트|파일|명령|함수|프로그램|앱|플러그인|테마|script|file|command|function|program|app|plugin|theme))/i;
 
 /** 스킬 폴더의 확인 명령. 그런 스크립트가 없는 스킬이면 ''. */
 function checkIn(dir) {
@@ -337,11 +338,11 @@ function countCall(state, input) {
 function countWord(state, e) {
   const text = textOf(e.attachment ? e.attachment.prompt : e.message?.content);
   if (isNewWord(e)) {
-    if (!text.startsWith('<task-notification>')) Object.assign(state, { word: text, ran: false, worked: false });
+    if (!text.startsWith('<task-notification>')) Object.assign(state, { word: text, ran: false, worked: false, other: text.includes('<command-name>'), loaded: new Set() });
     if (QUIT.test(text)) state.owed.clear();
   } else if (e.isMeta) {
     const [, dir, name] = BASE.exec(text) ?? [], command = dir && checkIn(dir);
-    if (command) state.owed.set(name, command);
+    if (command) { state.owed.set(name, command); state.loaded.add(name); } else if (dir) state.other = true;
     if (text.includes(UNRUN)) state.owed.clear();
   }
   for (const c of itemsOf(e, 'tool_result')) for (const [, command, name] of textOf(c.content).matchAll(AGAIN)) state.again.set(name, command);
@@ -349,14 +350,16 @@ function countWord(state, e) {
 
 /** 이번 턴을 끝내기 전에 돌려야 하는 확인 명령들. */
 export function unrunOf(jsonl) {
-  const state = { owed: new Map(), again: new Map(), word: '', ran: false, worked: false };
+  const state = { owed: new Map(), again: new Map(), word: '', ran: false, worked: false, other: false, loaded: new Set() };
   for (const e of jsonl.split('\n').map(parsed)) {
     if (!e || e.isSidechain) continue;
     if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) countCall(state, c.input);
     if (e.type === 'user' || e.type === 'attachment') countWord(state, e);
   }
-  if (state.worked && state.owed.size) return [...state.owed.values()];
-  return !state.ran && NEW_SHELL.test(state.word) ? [...state.again.values()] : [];
+  // 다른 스킬을 부른 턴은 그 스킬의 일이라, 그 턴에 부른 설치 스킬의 것만 요구함
+  const owed = [...state.owed].filter(([name]) => !state.other || state.loaded.has(name)).map(([, command]) => command);
+  if (state.worked && owed.length) return owed;
+  return !state.ran && !state.other && NEW_SHELL.test(state.word) ? [...state.again.values()] : [];
 }
 
 /** 확인을 돌리지 않고 끝내려는 턴이면 막을 이유, 아니면 ''. */

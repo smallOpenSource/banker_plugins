@@ -322,6 +322,19 @@ test("안 돌림: 잰 뒤에 새 터미널을 물었는데 다시 재지 않으�
     assert.equal(setup("- node 24", [measured(command)]), "");
   }
   assert.equal(setup("답", [word("새 터미널에서 되나?"), RAN]), "", "잰 적이 없음");
+  const then = (text, ...more) => setup("다 했습니다", [measured(sh), word(text), ...more, RAN]);
+  for (const text of ["새 셸 스크립트를 만들어 줘", "write a new shell script", "새 쉘스크립트 파일 하나", "Add a new shell-script for the build", "new terminal app 추천해 줘"]) assert.equal(then(text), "", text);
+  for (const text of ["새 터미널을 열면 되는 것과 그 판을 적어 줘", "새 셸에서 스크립트가 돌아?", "does it work in a new shell?", "Open a new terminal and tell me what works"]) assert.notEqual(then(text), "", text);
+});
+
+test("안 돌림: 설치 스킬이 아닌 스킬을 부른 턴에는 그 앞의 설치 확인을 요구하지 않음. 그 턴에 함께 부른 설치 스킬의 것은 요구함", () => {
+  const sh = `bash "${at("setup-java")}"`, measured = tool({ command: sh }, `${printed("- java")}\n[다음 물음] 다시 돌림: \`${sh}\``);
+  const slash = word("<command-message>banker:play-qa</command-message>\n<command-name>/banker:play-qa</command-name>\n<command-args>새 터미널에서</command-args>");
+  for (const more of [[word("새 터미널에서 도는 게임을 검사해 줘"), loaded("play-qa"), RAN], [slash, RAN]]) {
+    assert.equal(setup("끝", [measured, ...more]), "", "다시 재라는 요구");
+    assert.equal(setup("끝", [loaded("setup-node"), ...more]), "", "앞 턴에 돌리지 않은 것");
+  }
+  assert.deepEqual(owes(setup("끝", [word("lsp 깔아 줘"), loaded("setup-lsp"), loaded("setup-python"), RAN])), ["setup-python"]);
 });
 
 test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함께 돈 명령의 글은 보지 않음", () => {

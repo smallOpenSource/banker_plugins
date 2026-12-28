@@ -509,21 +509,23 @@ test("setup-playwright 의 Xvfb 확인이 자기 명령 줄을 Xvfb 로 보지 �
 
 // 재지 않은 셸을 두고 "로그인 셸이 아니면 /etc/profile.d 를 안 읽음" 이라고 틀리게 답한 일이 있었다
 test("setup-playwright 의 새 터미널 줄은 새 셸마다 그 셸의 자리, 실행 결과, 판을 냄", { skip: WINDOWS && "bash 블록" }, (t) => {
-  const block = [...section("skills/setup-playwright/SKILL.md", "## 4. 검증").matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("새 셸("));
+  const block = [...section("skills/setup-playwright/SKILL.md", "## 4. 검증").matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("새 셸(")).replaceAll("<S>", join(ROOT, "skills/setup-playwright"));
   const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-pw-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   mkdirSync(join(home, "bin"));
-  writeFileSync(join(home, "bin/npx"), `#!/bin/sh\necho "$*" >> "${home}/ran"\ncase "$*" in *--dry-run*) printf 'Chrome Headless Shell 145.0.1 (playwright chromium-headless-shell v1208)\\n  Install location:    /b/chromium_headless_shell-1208\\n  Download url:        https://cdn.test/chrome.zip\\nFFmpeg (playwright ffmpeg v1011)\\n' ;; *) [ "$PLAYWRIGHT_BROWSERS_PATH" != /rc ] || exit 7 ;; esac\n`, { mode: 0o755 });
-  for (const [f, at] of [[".bash_profile", "/login"], [".bashrc", "/rc"], [".zshrc", "/z"]]) writeFileSync(join(home, f), `export PATH="${home}/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH=${at}\n`);
+  writeFileSync(join(home, "bin/npx"), `#!/bin/sh\necho "$*" >> "${home}/ran"\ncase "$*" in *--dry-run*) printf 'Chrome Headless Shell 145.0.1 (playwright chromium-headless-shell v1208)\\n  Install location:    /b/chromium_headless_shell-1208\\n  Download url:        https://cdn.test/chrome.zip\\nFFmpeg (playwright ffmpeg v1011)\\n' ;; '--no -p playwright -c '*) echo 'PW_HEADED_UP 145.0.2' ;; *) [ "$PLAYWRIGHT_BROWSERS_PATH" != /rc ] || exit 7 ;; esac\n`, { mode: 0o755 });
+  for (const [f, at] of [[".bash_profile", "/login"], [".bashrc", "/rc"], [".zshrc", "/z"]]) writeFileSync(join(home, f), `export PATH="${home}/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH=${at}\n${at === "/rc" ? "" : "export DISPLAY=:77\n"}`);
   const seen = "Chrome Headless Shell 145.0.1 (playwright chromium-headless-shell v1208)\n  Install location:    /b/chromium_headless_shell-1208\n";
-  const said = (name, mode, at) => `새 셸(${name} ${mode})\nPLAYWRIGHT_BROWSERS_PATH=${at}\n${at === "/rc" ? "launch 실패, 종료 7" : "launch OK"}\n${seen}`;
+  // 이 세션의 DISPLAY 가 아니라 새 셸이 정한 것으로 잼
+  const headed = (at) => (process.platform !== "linux" ? "headed: 재지 않음(이 확인은 Linux 에서만 함)" : at === "/rc" ? "headed: 재지 않음(이 셸에 DISPLAY 가 없음)" : "headed launch OK: Chromium 145.0.2, DISPLAY=:77");
+  const said = (name, mode, at) => `새 셸(${name} ${mode})\nPLAYWRIGHT_BROWSERS_PATH=${at}\n${at === "/rc" ? "headless launch 실패, 종료 7" : "headless launch OK"}\n${headed(at)}\n${seen}`;
   for (const sh of SHELLS) {
-    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, PATH: "/usr/bin:/bin", TMPDIR: home, PLAYWRIGHT_BROWSERS_PATH: "/session" } });
+    const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", env: { HOME: home, SHELL: sh, PATH: "/usr/bin:/bin", TMPDIR: home, PLAYWRIGHT_BROWSERS_PATH: "/session", DISPLAY: ":5" } });
     const name = sh.split("/").at(-1), want = [said(name, "-lic", name === "zsh" ? "/z" : "/login"), ...(process.platform === "darwin" ? [] : [said(name, "-ic", name === "zsh" ? "/z" : "/rc")])];
     assert.equal(r.stdout.replace(/^임시 폴더: .*\n/, ""), want.join(""), r.stderr);
   }
   // 재기만 함: npx 가 없는 꾸러미를 받지 않고, 브라우저도 받지 않음
-  for (const l of readFileSync(join(home, "ran"), "utf8").trim().split("\n")) assert.match(l, /^--no playwright (?:screenshot about:blank \S+|install --dry-run chromium)$/);
+  for (const l of readFileSync(join(home, "ran"), "utf8").trim().split("\n")) assert.match(l, /^--no (?:playwright (?:screenshot about:blank \S+|install --dry-run chromium)|-- playwright --version|-p playwright -c node -e "\$JS")$/);
 });
 
 // 줄마다 앞뒤 한 줄과 그 줄이 든 절의 제목을 붙여 줌
