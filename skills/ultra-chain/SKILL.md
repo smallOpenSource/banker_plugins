@@ -193,7 +193,7 @@ node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime cl
 - 출력 JSON 의 `dir` 가 `<run>` 이다. `mock/expected`, `actual`, `visual`, `qa`, `boxes` 폴더가 함께 생긴다.
 - `ignored` 가 false 면 `--exclude` 가 기준 폴더(`/.omc/ultra-chain/`)를 저장소의 로컬 제외 파일(`.git/info/exclude`)에 넣는다. 추적되는 파일은 바꾸지 않는다. `excludeError` 가 있으면 넣지 못한 것이니 사용자에게 알린다.
 - `<run>/task.md` 를 파일 도구로 쓴다. 첫 줄은 받은 인자 줄 그대로, 다음 줄부터 작업 설명이다. 쓴 뒤 `node "<scan>" "<run>/task.md"` 로 비밀처럼 보이는 문자열을 찾는다. 걸린 값은 `[REDACTED]` 로 가리고 0건이 될 때까지 다시 검사한다. `02-spec.md` 의 사용자 답변 원문도 같다.
-- 단계를 시작할 때와 끝낼 때 기록한다. 끝 기록의 내용은 파일 도구로 `<run>/.event.json` 에 쓰고 `--file` 로 넘긴다. 명령줄에 긴 글을 넣지 않는다.
+- 단계를 시작할 때와 끝낼 때 기록한다. 끝 기록의 내용은 파일 도구로 `<run>/.event.json` 에 쓰고 `--file` 로 넘긴다. 기록할 때마다 새로 쓴다(성공하면 스크립트가 지움). 명령줄에 긴 글을 넣지 않는다.
 
 ```bash
 node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status started

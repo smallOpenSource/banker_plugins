@@ -955,7 +955,7 @@ test("a resume goes on counting: every show that sends back to lfm counts, and t
   assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 1번째임/);
   assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 2번째임/);
   const last = shown();
-  assert.match(last, /지금 할 일 하나: lfm 을 더 부르지 않음\. [^]*summary 에는 실제로 한 것만 적고 `node "[^"]+" event "[^"]+" --stage research --status done --file "[^"]+"`$/);
+  assert.match(last, /지금 할 일 하나: lfm 을 더 부르지 않음\. [^]*summary 에는 실제로 한 것만 적고 `node "[^"]+" event "[^"]+" --stage research --status done --file "[^"]+"`\(그 파일은 먼저 이 기록의 내용으로 새로 씀\)$/);
   assert.equal(shown(), last);
   assert.equal(readEvents(dir).events.filter((e) => e.lfmBack).length, 2);
   assert.equal(researchEnd(dir).code, 0);
@@ -1237,6 +1237,54 @@ const eventOf = (dir, stage, status, ...more) => {
   const code = main(["event", dir, "--stage", stage, "--status", status, ...more], out, err);
   return { code, err: err.text, json: code === 0 ? JSON.parse(out.text) : null };
 };
+test("a recorded .event.json is spent: gone after a record, kept after a refusal, and its text goes into no other stage", () => {
+  const dir = runUpTo("mock");
+  const file = join(dir, ".event.json");
+  const body = { summary: "구현 끝", artifacts: [{ path: "05-baseline.md" }] };
+  const write = (to = file, what = body) => writeFileSync(to, JSON.stringify(what));
+  say(dir, "build", "started");
+  write();
+  assert.equal(eventOf(dir, "build", "done", "--file", file).code, 2, "the baseline and the verdicts are not there");
+  assert.ok(existsSync(file), "a refused file stays to be put right");
+  put(dir, "05-baseline.md");
+  say(dir, "build", "note", judged("ralph-reviewer"));
+  say(dir, "build", "note", judged("critic"));
+  const done = eventOf(dir, "build", "done", "--file", file);
+  assert.equal(done.code, 0, done.err);
+  assert.ok(!existsSync(file));
+  assert.ok(!("from" in done.json), "the hash is the ledger's own");
+  const none = eventOf(dir, "qa", "note", "--file", file);
+  assert.equal(none.code, 1);
+  assert.match(none.err, /\.event\.json 이 없습니다\. 기록에 쓴 파일은 스크립트가 지우니, 이번 기록의 내용으로 새로 쓴 뒤/);
+  // As if the removal had failed (a file held open on Windows), under the same name or another.
+  const other = join(dir, "mine.json");
+  for (const to of [file, other]) {
+    write(to, { stage: "qa", ...body });
+    const again = eventOf(dir, "qa", "note", "--file", to);
+    assert.equal(again.code, 2);
+    assert.match(again.err, /--file 의 내용은 build 단계에 이미 기록한 것입니다\. qa 단계의 내용으로 새로 써서/);
+  }
+  write(other, { summary: "시험 끝" });
+  assert.equal(eventOf(dir, "qa", "note", "--file", other).code, 0);
+  assert.ok(existsSync(other), "a file of another name is the user's");
+  const outside = join(fresh("else"), ".event.json");
+  write(outside, { summary: "시험 끝 2" });
+  assert.equal(eventOf(dir, "qa", "note", "--file", outside).code, 0);
+  assert.ok(existsSync(outside), "nor is one outside the run folder removed");
+});
+
+test("a stage takes only its own judges, tests and views: the build's critic is no verdict of qa, the views none of trace", () => {
+  const dir = runUpTo("visual");
+  const refused = (stage, extra) => assert.throws(() => appendEvent(dir, { stage, status: "note", ...extra }), (e) => e instanceof UsageError && /이 단계의 내용으로 새로 써서 기록하십시오$/.test(e.message), `${stage} ${JSON.stringify(extra).slice(0, 60)}`);
+  const tests = [{ where: "local", status: "pass" }], visual = [{ name: "list", verdict: "unverified" }];
+  for (const [stage, by] of [["qa", "critic"], ["qa", "ralph-reviewer"], ["plan", "critic"], ["visual", "critic"], ["visual", "ralph-qa"], ["mock", "ralplan"], ["trace", "critic"], ["share", "someone"]]) refused(stage, { verdict: { by, result: "INCONCLUSIVE" } });
+  for (const stage of ["preflight", "plan", "trace", "share"]) refused(stage, { tests });
+  for (const stage of ["qa", "trace", "share"]) refused(stage, { visual });
+  say(dir, "trace", "note", { tests: [], visual: [] });
+  for (const stage of ["build", "qa", "visual"]) say(dir, stage, "note", { tests });
+  say(dir, "visual", "note", { visual, verdict: { by: "판정자", result: "INCONCLUSIVE" } });
+});
+
 // The command between backquotes in `now`, run as it is written, by a shell as the model would.
 const runNow = (now) => {
   const command = /`(node "[^`]+)`/.exec(now)[1];

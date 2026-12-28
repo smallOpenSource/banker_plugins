@@ -26,7 +26,7 @@
 // times at most, with what to do next).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -266,12 +266,21 @@ function seatsLost(dir, { event, file, pass, open, free }) {
 const beginsLoop = (e) => e.stage === "build" && (e.status === "started" || (e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE"));
 const loopFacts = (event, meta) => (beginsLoop(event) ? { agentsThere: recentAgents(ownEnv(meta?.runtime), Date.parse(event.t)) } : {});
 
-// Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
-// seat count above.
-const BUILD_JUDGES = ["critic", "ralph-reviewer"];
-function checkBuildBy(event) {
-  if (event.stage !== "build" || !event.verdict || BUILD_JUDGES.includes(event.verdict.by)) return;
-  throw new UsageError(`verdict.by: build 단계 판정은 ${BUILD_JUDGES.join(", ")} 만 기록합니다(받은 값 ${event.verdict.by})`);
+// Who judges in which stage. The build's file handed in again as the end of `qa` put three critic seats and their APPROVE
+// where nobody of that name had judged, and the last answer said so; any other `by` in the build would slip past the seat
+// count above. The visual stage has no judge of a fixed name (a lost round is recorded INCONCLUSIVE), only none of these.
+const JUDGES_OF = { plan: ["ralplan", "banker-plan", "ralph-qa"], build: ["critic", "ralph-reviewer"], qa: ["ralph-qa"] };
+const NAMED_JUDGES = new Set(Object.values(JUDGES_OF).flat());
+const TAKES = { tests: ["build", "qa", "visual"], visual: ["visual"] };
+const ANEW = "다른 단계의 파일을 다시 넘긴 것이면 이 단계의 내용으로 새로 써서 기록하십시오";
+function checkOwn(event) {
+  const { stage, verdict } = event;
+  const judges = JUDGES_OF[stage];
+  if (verdict && judges && !judges.includes(verdict.by)) throw new UsageError(`verdict.by: ${stage} 단계 판정은 ${judges.join(", ")} 만 기록합니다(받은 값 ${verdict.by}). ${ANEW}`);
+  if (verdict && !judges && (stage !== "visual" || NAMED_JUDGES.has(verdict.by))) throw new UsageError(`verdict: ${stage} 단계에는 ${verdict.by} 의 판정이 없습니다. ${ANEW}`);
+  for (const [key, stages] of Object.entries(TAKES)) {
+    if (event[key]?.length && !stages.includes(stage)) throw new UsageError(`${key}: ${stages.join(", ")} 단계에만 기록합니다(받은 단계 ${stage}). ${ANEW}`);
+  }
 }
 
 // Stage 7: a view passes only when all <agents> judges judge#1..judge#N pass with 90 or more, and its score is the
@@ -291,7 +300,7 @@ function checkVisualJudges(event, n) {
 // Run folders made before --agents (no `agents` in run.json) are not checked, so an old run can still be resumed.
 function checkQuorum(event, meta) {
   if (!isObject(meta) || !Number.isInteger(meta.agents)) return;
-  checkBuildBy(event);
+  checkOwn(event);
   checkCriticSeats(event, meta.agents);
   checkVisualJudges(event, meta.agents);
 }
@@ -467,7 +476,7 @@ const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id
 const ledgerCommand = (dir, id, status) => `\`node "${slashed(fileURLToPath(import.meta.url))}" event "${slashed(resolve(dir))}" --stage ${id} --status ${status}`;
 export const stopCommand = (dir, id) => `${ledgerCommand(dir, id, "stopped")} --reason "<까닭>"\``;
 export const waitCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" wait "${slashed(resolve(dir))}" --ask "<물은 것>"\``;
-const doneCommand = ({ dir, id }) => `${ledgerCommand(dir, id, "done")} --file "${slashed(resolve(dir))}/.event.json"\``;
+const doneCommand = ({ dir, id }) => `${ledgerCommand(dir, id, "done")} --file "${slashed(resolve(dir))}/.event.json"\`(그 파일은 먼저 이 기록의 내용으로 새로 씀)`;
 
 // How the runtime calls a skill. Codex reads the SKILL.md of `$name`: `banker-<name>` from npm, `banker:<name>` as a plugin.
 const CODEX_PREFIX = basename(dirname(dirname(fileURLToPath(import.meta.url)))).startsWith("banker-") ? "$banker-" : "$banker:";
@@ -874,7 +883,22 @@ function bindSession(dir) {
   }
 }
 
-// `given`: { report, none }, the values of --report and --no-report.
+// The body of a --file goes into one stage only: `from`, its hash, stands in the event. The file itself is removed once
+// recorded (spent); this also holds where that failed, or the same text came back under another name.
+function checkSpent(events, { stage }, from) {
+  const before = from && events.find((e) => e.from === from && e.stage !== stage);
+  if (before) throw new UsageError(`--file 의 내용은 ${before.stage} 단계에 이미 기록한 것입니다. ${stage} 단계의 내용으로 새로 써서 다시 기록하십시오`);
+}
+function spent(file, dir) {
+  if (!file || basename(file).toLowerCase() !== ".event.json" || !inFolder(file, dir)) return;
+  try {
+    unlinkSync(file);
+  } catch {
+    // held open by another program (Windows): checkSpent keeps it out of the other stages
+  }
+}
+
+// `given`: { report, none, from }, the values of --report and --no-report and the hash of the --file.
 export function appendEvent(dir, raw, now = new Date(), given = {}) {
   const meta = readRun(dir);
   const checked = checkEvent(raw);
@@ -883,6 +907,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
   const taken = takeReport(dir, checked, given, pass, (why) => { throw new UsageError(why); });
   const event = { t: now.toISOString(), ...taken.event };
   checkQuorum(event, meta);
+  checkSpent(events, event, given.from);
   checkGate(dir, event, meta);
   checkStopped(dir, event, meta);
   checkEarly(dir, event, meta);
@@ -891,7 +916,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
   }
-  return appendLine(dir, Object.assign(event, endFacts(dir, event), loopFacts(event, meta)));
+  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {
@@ -1150,6 +1175,7 @@ function readJson(file) {
   try {
     return JSON.parse(decodeText(readFileSync(file)));
   } catch (e) {
+    if (e.code === "ENOENT" && basename(file) === ".event.json") throw new Error(`${file} 이 없습니다. 기록에 쓴 파일은 스크립트가 지우니, 이번 기록의 내용으로 새로 쓴 뒤 다시 돌리십시오`);
     throw new Error(`JSON 파일을 읽지 못했습니다(${file}): ${e.message}`);
   }
 }
@@ -1158,13 +1184,15 @@ function readJson(file) {
 function eventFrom(o) {
   const body = o.file ? readJson(o.file) : {};
   if (!isObject(body)) throw new UsageError("--file 의 JSON 은 객체여야 합니다");
+  const { stage: _s, status: _t, round: _r, ...said } = body;
+  const from = Object.keys(said).length ? sha256(JSON.stringify(said)).slice(0, 16) : undefined;
   const flags = { stage: o.stage, status: o.status, summary: o.summary, reason: o.reason, round: o.round && Number(o.round) };
   for (const [k, v] of Object.entries(flags)) {
     if (v === undefined) continue;
     if (body[k] !== undefined && body[k] !== v) throw new UsageError(`--${k} 와 --file 의 ${k} 가 다릅니다`);
     body[k] = v;
   }
-  return body;
+  return { body, from };
 }
 
 function runDir(o) {
@@ -1219,7 +1247,8 @@ function keepBranch(dir) {
 
 const record = (dir, raw, file, given) => {
   const { event, notes } = settled(dir, raw, file);
-  const { declared, ...e } = appendEvent(dir, event, undefined, given);
+  const { declared, from, ...e } = appendEvent(dir, event, undefined, given);
+  spent(file, dir);
   bindSession(dir);
   if (e.stage === "preflight" && e.status === "done") keepBranch(dir);
   const order = orderLine(e);
@@ -1237,7 +1266,11 @@ const COMMANDS = {
     bindSession(made.dir);
     return { ...made, now: nowLine(made.dir) };
   },
-  event: (o) => record(runDir(o), eventFrom(o), o.file, { report: o.report, none: o["no-report"] }),
+  event: (o) => {
+    const dir = runDir(o);
+    const { body, from } = eventFrom(o);
+    return record(dir, body, o.file, { report: o.report, none: o["no-report"], from });
+  },
   boxes: (o) => {
     const dir = runDir(o);
     if (!o.file) throw new UsageError("--file <boxes.mjs run 출력 JSON> 이 필요합니다");
