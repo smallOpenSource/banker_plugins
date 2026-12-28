@@ -183,8 +183,15 @@ export async function openDraft(dir, reason = '') {
   if (code) throw new Error(`draft open: ${code}`);
 }
 
-/** `checkpoint answer` with an answer written to a file. A partial change has to bring the words of the user itself. */
+/**
+ * `checkpoint answer` with an answer written to a file. A partial change has to bring the words of the user itself. The
+ * targets that they do not name are added, as a user would; the tests of the words write their own file with `answerAs`.
+ */
 export function answer(dir, n, value) {
-  writeJson(join(dir, 'answer.json'), { ...SAID, ...(value.answer === 'changed' ? { userText: '' } : {}), ...value });
+  const { userText = '', changes = [] } = value, missing = n === 2 && userText.trim() ? changes.map((c) => c.target).filter((x) => !userText.includes(x)) : [];
+  return answerAs(dir, n, { ...value, ...(value.answer === 'changed' ? { userText: [...missing, userText].join(', ') } : {}) });
+}
+export function answerAs(dir, n, value) {
+  writeJson(join(dir, 'answer.json'), { ...SAID, ...value });
   return pf(dir, 'checkpoint', 'answer', String(n), '--answer', 'answer.json');
 }

@@ -546,7 +546,7 @@ test('both checkpoints show every decision with its options, the recommended one
   const one = await pf(proposalRun(t, (f) => { Object.assign(f['decisions-1.json'].decisions[0], { why: '화면의 글이 사무용', confidence: 0.85, confidenceWhy: '글에서 직접 확인' }); }, { until: 1 }), 'checkpoint', 'open', '1');
   assert.match(one.out, /\n결정 1건\n  D01: A\) 25명\(권고\) B\) 30명 K\) 유지\n    근거: 화면의 글이 사무용\n    확신 0\.85\. 확신의 근거: 글에서 직접 확인\n물을 것\n/, one.err);
   const two = await pf(proposalRun(t), 'checkpoint', 'open', '2');
-  for (const part of [/\n결정 8건\n  D01\(S01-1\): A\) 파랑\(권고\) B\) 초록 C\) 아이콘 추가 시안 없음\(대안\) K\) 유지\n    근거: 화면에서 확인함\n    확신 0\.90\. 확신의 근거: 직접 확인\n/, /\n  D04\(S01-4 보류: 확신 미달\): .*\n.*\n    확신 0\.70\(확신 미달\)\. 확신의 근거: 직접 확인\n/, /\n  D05\(S01-5 보류: 시안 없음\): /, /\n  D08\(S01-8\): .*K\) 유지\(권고\)\n/]) assert.match(two.out, part, two.err);
+  for (const part of [/\n결정 8건\n  D01\(S01-1 권고 1번\): A\) 파랑\(권고\) B\) 초록 C\) 아이콘 추가 시안 없음\(대안\) K\) 유지\n    근거: 화면에서 확인함\n    확신 0\.90\. 확신의 근거: 직접 확인\n/, /\n  D04\(S01-4 보류: 확신 미달\): .*\n.*\n    확신 0\.70\(확신 미달\)\. 확신의 근거: 직접 확인\n/, /\n  D05\(S01-5 보류: 시안 없음\): /, /\n  D08\(S01-8\): .*K\) 유지\(권고\)\n/]) assert.match(two.out, part, two.err);
   assert.equal(two.out.match(/\n    확신 \d\.\d\d.*확신의 근거: /g).length, 8);
 });
 test('both checkpoints end with what to do before asking and that the turn ends after it, the first time and when shown again', async (t) => {

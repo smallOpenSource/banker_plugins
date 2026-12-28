@@ -840,7 +840,7 @@ try {
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
-      'panel', 'pf', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
+      'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
@@ -2041,6 +2041,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /비용은 확인 1의 출력이 알린다\. 진행 정리만 보내고 턴을 끝내지도 않는다[^]*제시본이 아직 없으면 없다고 알리고, 만들지 묻지 않고 같은 턴에서 만들어 연다/],
     ['skills/persona-feedback-ui/references/previews.md', /\n## 이 파일을 읽은 다음\n[^#]*멈추거나 물을 까닭이 아니다[^#]*$/],
     ['skills/persona-feedback-ui/references/checkpoints.md', /제시본을 열기 전에 온 말은[^\n]*답이 아니다/],
+    ['skills/persona-feedback-ui/SKILL.md', /순서나 개수로 고른 답은 항목을 직접 세지 않고[^\n]*`"recommended": \[1, 2\]`[^\n]*바로 다음 글에 그대로 보인다/],
+    ['skills/persona-feedback-ui/references/checkpoints.md', /권고에 들지 않은 항목\(보류, 유지\)의 승인은[^\n]*가리키는 말이 있을 때만 받는다/],
     ['skills/persona-feedback-ui/references/previews.md', /값이 끼는 글은 값 앞뒤의 글을 조각마다 하나씩 적는다/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /`effort` 칸이 없으면[^\n]*`session` 을 적고/],
     // a seat sent its findings as a message and ended without a verdict line; the author wrote APPROVE for it

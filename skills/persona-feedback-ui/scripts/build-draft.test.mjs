@@ -235,6 +235,17 @@ test('the example of a partial answer names items of this run, and the counts sa
   assert.match(html, /전체 8건, 화면 변경 항목 7건, 문구 변경 항목 1건, 권고대로 승인하면 구현 5건/);
 });
 
+test('the recommended items are numbered in the list and on their cards, and what is not recommended has no number', async (t) => {
+  const dir = await built(t), html = draftOf(dir), part = between(html, '<div class="lead" data-picks>', '</div>'), [first, second] = part.split('권고에 들지 않음');
+  assert.deepEqual([...first.matchAll(/<li><a href="#item-(S\d+-\d+)">/g)].map((m) => m[1]), [1, 2, 3, 6, 7].map(item));
+  assert.deepEqual([...second.matchAll(/<li><a href="#item-(S\d+-\d+)">/g)].map((m) => m[1]), [4, 5, 8].map(item));
+  assert.deepEqual([1, 6, 4, 8].map((n) => /권고 \d+번/.exec(cardOf(html, n))?.[0]), ['권고 1번', '권고 4번', undefined, undefined]);
+  assert.ok(html.indexOf('data-picks') < html.indexOf('data-list'));
+  assert.match(draftProblems(dir, html.replace('권고 4번', '권고 5번')).join(), /S01-6 의 권고 번호가 없음/);
+  assert.match(draftProblems(dir, html.replace(part, part.replace('<li>', '<li>0 '))).join(), /권고 번호의 목록이 항목과 다름/);
+  assert.deepEqual(draftProblems(dir, html.replace(part, '').replace(' data-picks', '')), [], 'a page from before the numbers');
+});
+
 test('an alternative without a preview says so once, and only as a lack where a preview was due', async (t) => {
   const because = (reason) => (files) => {
     const { decisions } = files['decisions-2.json'];

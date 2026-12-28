@@ -19,6 +19,7 @@ nav{font-size:14px;margin:0 0 10px}
 .warn{border-color:var(--cur);background:#fff7f0}
 .ask{border-color:#8a6d00;background:#fdf9e7}
 .obs{border-color:var(--aft);background:#f0f8f1}
+[data-picks] ol{margin:4px 0 12px;padding-left:28px}
 .note{color:var(--sub);font-size:13.5px;margin:4px 0}
 .badge{display:inline-block;background:#fff3d6;color:#6b4a00;border:1px solid #e6cf95;border-radius:999px;padding:1px 10px;margin-right:6px;font-size:12.5px;font-weight:700}
 .badge.bad{background:#fdecea;color:#8c1d18;border-color:#efb8b3}
