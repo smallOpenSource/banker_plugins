@@ -112,6 +112,18 @@ check_skills() {
   else fails "hyperframes 스킬셋" "$RUN skills check" "\`$RUN skills update\`"; fi
 }
 
+# 첫 실행만 보내지 않는다는 hyperframes 의 안내를 "아무것도 보내지 않았다" 로 옮긴 일이 있음. telemetry 명령은 스스로는 보내지 않음
+note_usage() {
+  local state="지금 상태는 읽지 못함"
+  [ -n "$RUN" ] || return 0
+  ask 40 "$TOOL" "$RUN telemetry status"
+  case "$CODE $(pick 'Status:.*(enabled|disabled)')" in
+    "0 "*disabled) say note "hyperframes 의 사용 데이터 보내기: 꺼져 있음(\`$RUN telemetry status\`)"; return ;;
+    "0 "*enabled) state="지금 켜져 있음" ;;
+  esac
+  say note "hyperframes 의 사용 데이터 보내기: $state. 첫 실행은 보내지 않는다는 안내가 나와도 그 뒤의 명령은 보낼 수 있어, 이번 설치와 확인에서 돌린 명령도 보냈을 수 있음. 끄는 명령: \`$RUN telemetry disable\`(환경 변수 \`HYPERFRAMES_NO_TELEMETRY=1\` 로도 꺼짐)"
+}
+
 check_font() {
   [ "$(uname -s)" = Linux ] || return 0
   ns_run 30 new "fc-list ':charset=ac00' file"
@@ -126,6 +138,7 @@ check_ff ffprobe HYPERFRAMES_FFPROBE_PATH
 check_hyperframes
 check_doctor
 check_skills
+note_usage
 ask 30 git 'git --version'
 if [ "$CODE" = 0 ]; then works "$(pick 'git version [^ ]+')" 'git --version'; else fails git 'git --version' "$(how git)"; fi
 check_font

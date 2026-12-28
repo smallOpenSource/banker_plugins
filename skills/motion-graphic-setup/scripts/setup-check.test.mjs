@@ -90,6 +90,14 @@ for (const shell of RUNNERS) {
     assert.doesNotMatch(out.text, /종료 0 이지만/);
   });
 
+  test(`${shell}: 사용 데이터는 첫 실행 뒤의 명령이 보낼 수 있다는 것과 끄는 명령을 적고, 꺼져 있으면 그렇다고만 적음`, () => {
+    const usage = (word, code = 0) => kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "hyperframes telemetry status": { out: word && `\n  Status:     ${word}\n  Source:     config\n\n  Disable:    hyperframes telemetry disable\n`, code } })] }).note.filter((l) => l.includes("사용 데이터"));
+    const told = (state) => [`hyperframes 의 사용 데이터 보내기: ${state}. 첫 실행은 보내지 않는다는 안내가 나와도 그 뒤의 명령은 보낼 수 있어, 이번 설치와 확인에서 돌린 명령도 보냈을 수 있음. 끄는 명령: \`hyperframes telemetry disable\`(환경 변수 \`HYPERFRAMES_NO_TELEMETRY=1\` 로도 꺼짐)`];
+    assert.deepEqual(usage("enabled"), told("지금 켜져 있음"));
+    assert.deepEqual(usage("disabled"), ["hyperframes 의 사용 데이터 보내기: 꺼져 있음(`hyperframes telemetry status`)"]);
+    assert.deepEqual(usage("", 1), told("지금 상태는 읽지 못함"));
+  });
+
   test(`${shell}: 하나가 죽거나 멈춰도 나머지를 끝까지 재고 진짜 종료 코드를 적음`, () => {
     const out = kit.check(shell, { fresh: [kit.bin(NAMES, { ...GOOD, "npm prefix -g": { out: "FATAL ERROR: JavaScript heap out of memory\n", die: true }, "ffmpeg -version": { out: "FATAL ERROR: heap\n", die: true },
       "hyperframes doctor": { out: "checking\n", hang: true }, "hyperframes skills check": { out: "TypeError: fetch failed\n", code: 1 } })] });

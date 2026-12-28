@@ -595,13 +595,13 @@ test("on says so when the wrapper is missing", () => {
 });
 
 // A wrapper the statusline runs, with session s1's transcript (1MB) in a projects folder.
-function withSession(hudText) {
+function withSession(hudText, mb = 1) {
   const c = setup(hudText);
   const projectsDir = join(c.dir, "projects");
   mkdirSync(join(projectsDir, "-work"), { recursive: true });
   writeFileSync(
     join(projectsDir, "-work", "s1.jsonl"),
-    JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(1024 * 1024) } }) + "\n",
+    JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(mb * 1024 * 1024) } }) + "\n",
   );
   const settingsFile = join(c.dir, "settings.json");
   writeFileSync(settingsFile, JSON.stringify({ statusLine: { type: "command", command: `node ${c.hudFile}` } }));
@@ -614,11 +614,11 @@ test("status reports on/off, whether the statusline uses the wrapper, and this s
   const off = status(opts).message;
   assert.match(off, /꺼짐/);
   assert.match(off, /현재 세션: 1\.0MB \/ 32MB \(3%\)$/m);
-  assert.doesNotMatch(off, /부터 표시/);
+  assert.doesNotMatch(off, /화면 칸/);
   turnOn(c);
   const on = status(opts).message;
   assert.match(on, /payload-mon: 켜짐 \(/);
-  assert.match(on, /현재 세션: 1\.0MB \/ 32MB \(3%\), 8MB부터 표시/);
+  assert.match(on, /현재 세션: 1\.0MB \/ 32MB \(3%\)\n화면 칸: 지금은 안 보임 \(8MB부터 ctx 옆에 payload:25%\/8\.0MB 꼴로 보임\)$/);
   assert.doesNotMatch(on, /주의/);
 
   // Another wrapper around the HUD hides its name from the command; say what that means.
@@ -631,11 +631,18 @@ test("status on a v4 wrapper says where the estimate shows only while it is on",
 
   const off = status(opts).message;
   assert.match(off, /현재 세션: 1\.0MB \/ 32MB \(3%\)$/m);
-  assert.doesNotMatch(off, /PL 칸|부터 표시/);
+  assert.doesNotMatch(off, /화면 칸/);
   turnOn(c);
   const on = status(opts).message;
-  assert.match(on, /현재 세션: 1\.0MB \/ 32MB \(3%\), PL 칸에 늘 표시/);
+  // an answer told the user "PL:0.1M/32M": status has the segment as the screen does
+  assert.match(on, /현재 세션: 1\.0MB \/ 32MB \(3%\)\n화면 칸: PL:1\.0M \(늘 보임\. 한도는 칸에 나오지 않음\)$/);
   assert.doesNotMatch(on, /8MB부터/);
+});
+
+test("status on an older wrapper gives the segment itself from 8MB on", () => {
+  const { c, opts } = withSession(HUD, 9);
+  turnOn(c);
+  assert.match(status(opts).message, /현재 세션: 9\.0MB \/ 32MB \(28%\)\n화면 칸: payload:28%\/9\.0MB$/);
 });
 
 test("status names no display spot while the module copy is missing, v4 or older wrapper", () => {
@@ -646,7 +653,7 @@ test("status names no display spot while the module copy is missing, v4 or older
     const msg = status(opts).message;
     assert.match(msg, /모듈 사본이 없어 표시되지 않음/);
     assert.match(msg, /현재 세션: 1\.0MB \/ 32MB \(3%\)$/m);
-    assert.doesNotMatch(msg, /PL 칸|부터 표시/);
+    assert.doesNotMatch(msg, /화면 칸/);
   }
 });
 

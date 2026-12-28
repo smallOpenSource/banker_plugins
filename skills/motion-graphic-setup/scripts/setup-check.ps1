@@ -98,11 +98,21 @@ function Test-Skills {
   else { Add-Fails 'hyperframes 스킬셋' "$run skills check" "``$run skills update``" }
 }
 
+# 첫 실행만 보내지 않는다는 hyperframes 의 안내를 "아무것도 보내지 않았다" 로 옮긴 일이 있음. telemetry 명령은 스스로는 보내지 않음
+function Add-UsageNote {
+  $run = $script:Runner
+  Test-Tool 40 $script:RunnerTool "$run telemetry status"
+  $state = if ($script:Code -eq 0) { Get-Match 'Status:.*(?:enabled|disabled)' } else { '' }
+  if ($state -match 'disabled$') { Say note "hyperframes 의 사용 데이터 보내기: 꺼져 있음(``$run telemetry status``)"; return }
+  $state = if ($state) { '지금 켜져 있음' } else { '지금 상태는 읽지 못함' }
+  Say note "hyperframes 의 사용 데이터 보내기: $state. 첫 실행은 보내지 않는다는 안내가 나와도 그 뒤의 명령은 보낼 수 있어, 이번 설치와 확인에서 돌린 명령도 보냈을 수 있음. 끄는 명령: ``$run telemetry disable``(환경 변수 ``HYPERFRAMES_NO_TELEMETRY=1`` 로도 꺼짐)"
+}
+
 Test-Node
 Test-Ff 'ffmpeg' 'HYPERFRAMES_FFMPEG_PATH'
 Test-Ff 'ffprobe' 'HYPERFRAMES_FFPROBE_PATH'
 Test-Hyperframes
-if ($script:Runner) { Test-Doctor; Test-Skills }
+if ($script:Runner) { Test-Doctor; Test-Skills; Add-UsageNote }
 else { Say no 'hyperframes 진단(doctor)과 스킬셋: hyperframes 가 없어 확인하지 못함. 위의 명령 뒤에 칠 명령: `hyperframes skills update`, 이어서 `hyperframes doctor`' }
 Test-Tool 30 'git' 'git --version'
 if ($script:Code -eq 0) { Add-Works (Get-Match 'git version \S+') 'git --version' } else { Add-Fails 'git' 'git --version' '`winget install --id Git.Git -e`' }
