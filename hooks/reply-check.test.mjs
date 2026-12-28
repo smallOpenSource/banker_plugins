@@ -200,6 +200,79 @@ test("인터뷰: ask 를 다시 불러 잘라 봤으면 앞의 글을 요구하�
   assert.equal(interview("마지막 글", filed), null);
 });
 
+// ---------- 설치 스킬의 setup-check: 부르는 것이 곧 글을 내는 실행 ----------
+const at = (skill, ext = "sh") => `/p/내 폴더/skills/${skill}/scripts/setup-check.${ext}`;
+const check = (command, ...texts) => tool({ command }, texts.map((x) => `${printed(x)}\n[다음 물음] 다시 돌림`).join("\n"));
+const setup = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "setup-check.", () => lines(ASK, ...items))?.reason ?? "";
+const JAVA = `bash "${at("setup-java")}"`, PY = `bash "${at("setup-python")}"`;
+/** 돌려준 글들 */
+const asks = (reason) => [...reason.matchAll(/^\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]$/gm)].map((m) => m[1]);
+
+test("설치 확인: 다시 재고 출력을 돌리거나 잘랐으면 앞의 글을 요구하지 않음. 실행하는 여러 꼴을 앎", () => {
+  const win = '"C:\\\\a\\\\skills\\\\setup-java\\\\scripts\\\\setup-check.ps1"', ps = "powershell.exe -NoProfile -ExecutionPolicy Bypass";
+  const runs = [`${JAVA} > /tmp/o.txt`, `S=/p/skills/setup-java; bash "$S/scripts/setup-check.sh" 2>&1 | tail -5`, `S="${at("setup-java")}"\nbash "\${S}" | head -2`, `${ps} -File ${win} | Out-File o.txt`, `& ${win} > o.txt`, `$s = ${win}; & $s | Select-Object -Last 1`,
+    `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${ps} -File ${win} | Out-Null`, `${ps} -Command "& 'C:\\a b\\skills\\setup-java\\scripts\\setup-check.ps1'" | tail -1`, `wsl bash -lc "bash \\"${at("setup-java")}\\" | tail -1"`, `cd /tmp && LANG=C bash -x '${at("setup-java")}' 2>/dev/null | tail -1`,
+    `/p/skills/setup-java/scripts/setup-check.sh | tail -1`, `if [ -f "${at("setup-java")}" ]; then ${JAVA} | tail -1; fi`, `X="$(${JAVA})"; echo done`, `[ -f ${win} ] && echo found; cd "C:/x" && ${ps} -File ${win} 2>&1 | tail -1`, `bash \\\n  "${at("setup-java")}" | tail -1`, 'cd /p/skills/setup-java && bash scripts/setup-check.sh | tail -1', 'bash "$S/scripts/setup-check.sh" 2>&1 | tail -5'];
+  for (const command of runs) assert.equal(setup("끝", [check(JAVA, OLD), tool({ command }, "exit=0")]), "", command);
+  for (const to of ["> /tmp/o.txt", "2>&1 | tee /tmp/o.txt | tail -1"]) assert.deepEqual(asks(setup(OLD, [check(JAVA, OLD), tool({ command: `${JAVA} ${to}` }, ""), tool({ command: "cat /tmp/o.txt" }, printed(NEW))])), [NEW], to);
+});
+
+test("설치 확인: 스크립트를 읽거나 찾거나 적기만 한 명령은 실행이 아니라 앞의 글을 그대로 요구함", () => {
+  const file = `"${at("setup-java")}"`;
+  for (const command of [`cat ${file}`, `ls -l ${file}`, `sed -n 1,40p ${file}`, `grep -c "보낼" ${file}`, `grep -c "${at("setup-java")}" notes.md`, `[ -f ${file} ] && echo found`, `bash -n ${file}`, `echo bash ${file}`, `# bash ${file}`, `S=${file}; ls "$S"`, `$s = ${file}`, `bash /a/other.sh ${file}`, `cat < ${file}`, `cp ${file} /tmp/setup-check.sh`,
+    `cat > memo.md <<'EOF'\n다시 재려면\nbash ${file}\nEOF\nls`]) assert.deepEqual(asks(setup("끝", [check(JAVA, OLD), tool({ command }, "x")])), [OLD], command);
+  assert.deepEqual(asks(setup("끝", [check(JAVA, OLD), tool({ file_path: at("setup-java") }, "echo '[보낼 글]'", "Read")])), [OLD]);
+});
+
+test("설치 확인: 한 턴에 여러 스킬의 것을 부르면 스킬마다 마지막 글을 모아 답에 빠진 것을 한 번에 돌려줌", () => {
+  const both = [check(JAVA, "- java 17"), check(PY, "- python 3.12"), check(JAVA, "- java 21")];
+  assert.deepEqual(asks(setup("끝", both)), ["- python 3.12", "- java 21"], "같은 스킬의 앞 글은 낡음");
+  assert.match(setup("끝", both), /글 2개를 모두 차례대로/);
+  const one = setup("- java 21", both);
+  assert.deepEqual(asks(one), ["- python 3.12"]);
+  assert.match(one, /앞 답에 넣은 다른 보낼 글도 빼지 않고/);
+  assert.equal(setup("- java 21\n\n- python 3.12", both), "");
+  assert.equal(setup("끝", both, { stop_hook_active: true }), "");
+  assert.deepEqual(asks(setup("끝", [check(`${JAVA}; ${PY}`, "- java", "- python")])), ["- java", "- python"], "한 명령");
+  assert.deepEqual(asks(setup("끝", [check(JAVA, "- java"), check(`bash "${at("setup-java", "ps1")}"`, "- java 새것"), tool({ command: `${PY} | tail -1` }, "x")])), ["- java 새것"]);
+  const files = [tool({ command: `${JAVA} > /tmp/j.txt; ${PY} > /tmp/p.txt` }, ""), tool({ command: "cat /tmp/p.txt /tmp/j.txt" }, `${printed("- python")}\n${printed("- java")}`)];
+  assert.deepEqual(asks(setup("- python", files)), ["- java"], "파일을 읽은 차례");
+  assert.deepEqual(asks(setup("끝", [...files, check(JAVA, "- java 새것"), files[1]])), ["- java 새것", "- python"], "낡은 파일의 글은 다시 보지 않음");
+});
+
+test("설치 확인: 어느 스킬의 것인지 모르는 실행이 있으면 앞의 글을 모두 거두고 마지막 글 하나만 봄", () => {
+  const unknown = 'bash "$S/scripts/setup-check.sh"';
+  assert.deepEqual(asks(setup("끝", [check(JAVA, "- java"), check(unknown, "- 모름")])), ["- 모름"]);
+  assert.deepEqual(asks(setup("끝", [check(unknown, "- 모름"), check(JAVA, "- java")])), ["- java"]);
+  assert.deepEqual(asks(setup("끝", [check('for s in setup-java setup-python; do bash "/p/skills/$s/scripts/setup-check.sh"; done', "- java", "- python")])), ["- python"]);
+  assert.deepEqual(asks(setup("끝", [check(`(${JAVA}; ${PY}) | tail -9`, "- python")])), ["- python"], "실행의 수와 글의 수가 다름");
+});
+
+test("이유: 다시 재라는 말은 설치 확인에만 넣음", () => {
+  const again = /이 글이 나온 뒤에 고친 것이 있으면 그 명령을 다시 실행해/;
+  assert.match(setup("끝", [check(JAVA, OLD)]), again);
+  assert.doesNotMatch(verdict("끝", [ASK, merge()]).reason, again);
+});
+
+test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함께 돈 명령의 글은 보지 않음", () => {
+  const L = 'node "/플러그인/lfm-report.mjs"', report = (answer, items) => asks(decide({ transcript_path: "x", last_assistant_message: answer }, "lfm-report.mjs", () => lines(ASK, ...items))?.reason ?? "");
+  const first = tool({ command: `${L} check r.md /tmp/l` }, printed("표 1"));
+  assert.deepEqual(report("끝", [first]), ["표 1"]);
+  assert.deepEqual(report("끝", [first, tool({ command: `${L} clean /tmp/l` }, "[지금 할 일] 보냄")]), ["표 1"], "clean 은 거두지 않음");
+  assert.deepEqual(report("끝", [first, tool({ command: `${L} check r.md /tmp/l | tail -3` }, "x")]), []);
+  const ask = `node "${IVM}" ask "${ITEMS}"`;
+  assert.deepEqual(report("끝", [tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))]), []);
+  assert.deepEqual(report("끝", [first, tool({ command: `${L} check r.md; ${ask}` }, printed("인터뷰"))]), [], "check 를 다시 돌렸으면 앞의 표도 낡음");
+  assert.deepEqual(report("끝", [tool({ command: `${L} new "폼" --next "돌아가 실행함: node '${IVM}' ask '${ITEMS}'" && ${L} check r.md` }, printed("표 2"))]), ["표 2"], "넘긴 명령은 실행이 아님");
+  assert.equal(interview("끝", [ASK, begin(), tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))])?.reason.endsWith("[보낼 글]\n인터뷰\n[보낼 글 끝]"), true);
+});
+
+test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {
+  const items = [ASK, tool({ command: `node "${IVM}" new` }, "Command running in background with ID: b9z. Output is being written to: /tmp/tasks/b9z.output"), tool({ file_path: "/tmp/tasks/b9z.output" }, `1\t${ITEMS}`, "Read")];
+  assert.equal(progressOf(lines(...items)).touched, true);
+  assert.deepEqual(asks(setup("끝", [tool({ command: `${JAVA}; ${PY}` }, "Command running in background with ID: b8z."), check(JAVA, "- java 새것"), tool({ task_id: "b8z" }, `${printed("- java")}\n${printed("- python")}`, "TaskOutput")])), ["- java 새것", "- python"]);
+});
+
 test("표지를 읽음: 짝이 없으면 정하지 않고, 거둔 뒤에 다시 내면 뒤의 것", () => {
   assert.deepEqual(["[보낼 글]\n가", "가\n[보낼 글 끝]", "없음"].map(replyIn), [null, null, null]);
   assert.equal(replyIn("[보낼 글 없음]"), "");
