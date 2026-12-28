@@ -12,6 +12,7 @@
 //
 // 검증자의 답은 vote-1.md, vote-2.md, vote-3.md 에 그대로 두고 표는 여기서 센다. "확인 못함" 은 반증으로 센다.
 // "확인 못함" 만으로 떨어진 주장은 폐기가 아니라 "확인하지 못한 것" 에 싣는다. 근거 대목은 받은 원문과 글자로 대조한다.
+// 요약은 살아남은 주장의 글 그대로다. finish.json 에는 번호와 차례만 적어, 검증자가 보지 않은 문장이 확신을 달고 나가지 않는다.
 // 표는 주장과 근거의 지문으로 이름 지은 폴더에 있어, 검증 뒤에 주장을 고치면 세지 않는다. 되돌리면 다시 센다.
 // 종료 코드: 0 보고서나 못 한다는 글을 냄(vote 와 fetch 는 받음), 1 아직 할 일이 있음, 2 인자가 잘못되거나 파일을 읽거나 쓰지 못함.
 import crypto from 'node:crypto';
@@ -31,6 +32,8 @@ const ENGINE = /^(?:(?:www|m|html|lite|search|[a-z]{2})\.)?(?:google\.[a-z.]+|bi
 const UNREAD = /검색 (?:결과|요약)(?:에만|에서만|만)|원문[^.]{0,8}(?:미확인|확인하지 못|열지 못|못 열)/;
 // 자료가 있는 줄 알면서 열지 않았다는 말. 본문이 잘린 것과 받은 오류는 들지 않는다
 const UNOPENED = /검색 (?:결과|요약)(?:(?:에|에서|로|으로)?만|에 따르면)|검색 요약의 |원문[^.]{0,12}(?:미확인|확인하지 (?:못|않))|(?:열지|열어 ?보지|열람하지)(?:는|도)? ?(?:않|못)|미열람|\b(?:not|never) open(?:ed)?\b|\bsearch (?:snippet|summary|result)s? only\b|\bonly (?:in|from|seen in) (?:the )?search\b/i;
+// 표 수와 검증자가 한 일을 옮긴 말. 틀리게 옮긴 세션이 있어 스크립트가 센 것만 싣는다
+const TALLIES = [/검증자|\bverifiers?\b/i, /(?<![\d.])(?:[0-3]|한|두|세) ?표(?![준면시본기현범류결식정지적])|(?:유지|반증|확인 ?못함) ?[0-3](?![\d.%]| ?[가-힣])|\bC-\d+\b[^.\n]{0,20}(?<!\d)[0-3]:[0-3](?!\d)/];
 const ASKS = 3; // 열어 보라고 되돌려 보내는 횟수의 끝
 
 // 다른 주장을 가리키는 말. 그 주장이 폐기되면 읽는 사람이 뜻을 알 수 없다
@@ -143,15 +146,25 @@ function pageProblems(page, i) {
 
 function summaryProblems(data, kept) {
   if (!kept.length) return [];
-  const ids = kept.map((c) => text(c.id));
-  if (!list(data.summary).length) return ['"summary" 가 비었음'];
-  const answer = list(data.answer).filter((id) => ids.includes(id));
-  const first = !answer.length || list(data.summary[0].claims).some((id) => answer.includes(id)) ? [] : [`summary 첫 줄은 질문의 직접 답(${answer.join(', ')})이어야 함`];
-  return first.concat(list(data.summary).flatMap((s, i) => {
-    const refs = list(s?.claims);
-    if (text(s?.text) && refs.length && refs.every((r) => ids.includes(r))) return [];
-    return [`summary ${i + 1}번째: 뒷받침하는 살아남은 주장의 번호("claims")가 없거나 살아남지 않은 번호임. 뒷받침이 없으면 줄을 뺌`];
+  const ids = kept.map((c) => text(c.id)), summary = list(data.summary), answer = list(data.answer).filter((id) => ids.includes(id));
+  if (!summary.length) return ['"summary" 가 비었음'];
+  const first = !answer.length || answer.includes(summary[0]) ? [] : [`summary 첫 번호는 질문의 직접 답(${answer.join(', ')})이어야 함`];
+  return first.concat(summary.flatMap((id, i) => {
+    if (typeof id !== 'string') return [`summary ${i + 1}번째: 문장을 적지 않고 주장의 번호만 적음(예: "${ids[0]}"). 글은 스크립트가 주장 그대로 냄. 주장에 없는 말은 요약에 넣지 못함`];
+    if (!ids.includes(id)) return [`summary ${i + 1}번째: 살아남은 주장의 번호가 아님: ${short(id)}`];
+    return summary.indexOf(id) === i ? [] : [`summary ${i + 1}번째: 번호가 겹침: ${id}`];
   }));
+}
+
+// 자유 글에 옮긴 표 수나 검증자 이야기. 질문이나 주장이 그 낱말을 다루는 주제(블록체인의 검증자 등)면 보지 않는다
+function tallyProblems(data) {
+  const topic = [data.question, ...data.claims.map((c) => c.claim)].map(text).join('\n'), looks = TALLIES.filter((re) => !re.test(topic));
+  const notes = ['missed', 'conflicts', 'assumptions'].flatMap((k) => list(data[k]).map((s, i) => [`${k} ${i + 1}번째`, text(s)]));
+  const asides = list(data.unverified).map((u, i) => [`unverified ${i + 1}번째`, `${text(u.text)} ${text(u.why)}`]);
+  return [...notes, ...asides, ['search', text(data.search)], ['method', text(data.method).replace(/^독립 검증자 3명|^독립 검증 아님.*/, '')]].flatMap(([at, s]) => {
+    const said = looks.map((re) => re.exec(s)?.[0]).find(Boolean);
+    return said ? [`${at}: 표 수나 검증자가 한 일을 적음("${said}"). 표와 검증자의 까닭은 스크립트가 센 대로 보고서에 실리므로 뺌. 엇갈리는 내용은 번호(C-n), 주소, 그 쪽에서 읽은 것으로만 적음`] : [];
+  });
 }
 
 // 보고서에 그대로 나가는 글에, 연 쪽 목록에 없는 주소가 있으면 알린다
@@ -181,14 +194,14 @@ export function reviewClaims(data) {
 
 // 표를 센 뒤의 마무리 자료(finish.json 을 합친 것)
 export function reviewFinish(data) {
-  if (!objects(data.summary)) return ['"summary" 의 줄이 { } 꼴이 아님'];
   const kept = data.claims.filter((c) => !isDropped(c));
   return [
     ...kept.flatMap((c) => levelProblems(data, c).map((p) => `${text(c.id)}: ${p}`)),
     ...summaryProblems(data, kept),
+    ...tallyProblems(data),
     ...(METHOD.test(text(data.method)) ? [] : ['"method" 가 "독립 검증자 3명" 이나 "독립 검증 아님, <검증자를 띄울 수 없던 까닭>" 이 아님']),
     ...(SEARCH.test(text(data.search)) ? [] : ['"search" 가 "됨" 이 아니고, "일부 못 함" 이나 "못 함" 뒤에 도구가 낸 결과도 없음']),
-    ...strayProblems(data, [...list(data.summary), ...list(data.missed), ...list(data.conflicts), ...list(data.assumptions), data.search, mastersOf(data)].map((x) => x?.text ?? x)),
+    ...strayProblems(data, [...list(data.missed), ...list(data.conflicts), ...list(data.assumptions), data.search, mastersOf(data)].map((x) => x?.text ?? x)),
   ];
 }
 
@@ -289,7 +302,7 @@ const cell = (v) => text(v).replace(/\|/g, '\\|');
 const mastersOf = (data) => (Array.isArray(data.masters) ? data.masters.join('\n') : typeof data.masters === 'string' ? data.masters : '').trim();
 const urls = (claim) => [...new Set(list(claim.sources).map((s) => text(s.url)))].join(', ');
 const score = (claim) => { const v = votesOf(claim); const n = unsureCount(claim); return `${v.keep}:${v.refute}${n ? `(확인 못함 ${n})` : ''}`; };
-const unsure = (data) => data.claims.flatMap((c) => c.votes.filter((v) => v.verdict === UNSURE).map((v) => `${text(c.id)}(검증자 ${v.by}: ${v.why})`));
+const whyOf = (claims, verdict) => claims.flatMap((c) => c.votes.filter((v) => v.verdict === verdict).map((v) => `${text(c.id)}(검증자 ${v.by}: ${v.why})`));
 const solo = (data) => /^독립 검증 아님/.test(text(data.method));
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${'---|'.repeat(head.length)}`, ...rows.map((r) => `| ${r.map(cell).join(' | ')} |`)];
 const orNone = (items, why) => (items.length ? items.join('. ') : why);
@@ -313,10 +326,10 @@ function matchLine(data) {
   return [`- 근거 대목과 받은 원문의 대조: 같음 ${all.length - not.length}곳, 대조하지 못함 ${not.length}곳${not.length ? `: ${not.map((s) => `${s.id} ${s.url} (${s.why})`).join('. ')}` : ''}`];
 }
 
+// 모델은 어느 주장을 어떤 차례로 쓸지만 정한다. 글은 검증자가 본 주장 그대로다
 function summaryLines(data, kept) {
   if (!kept.length) return ['- 살아남은 주장이 없어 질문에 답하지 못함 (확신: 없음)'];
-  const levelOf = (id) => LEVELS.indexOf(text(kept.find((c) => text(c.id) === id).confidence));
-  return data.summary.map((s) => `- ${text(s.text)} (확신: ${LEVELS[Math.min(...s.claims.map(levelOf))]}, ${s.claims.join(', ')})`);
+  return data.summary.map((id) => kept.find((c) => text(c.id) === id)).map((c) => `- ${text(c.claim)} (확신: ${text(c.confidence)}, ${text(c.id)})`);
 }
 
 export function render(data) {
@@ -346,7 +359,8 @@ export function render(data) {
     ...matchLine(data),
     ...(soleHost(kept) ? [`- 살아남은 주장의 출처가 한 곳뿐임: ${soleHost(kept)}. 다른 곳의 자료로는 확인하지 못함`] : []),
     ...(data.unopened ? [`- 열지 않은 자료가 위의 글에 ${data.unopened}건 남음. 열어 보라고 ${ASKS}번 알렸으나 열지 않음`] : []),
-    ...(unsure(data).length ? [`- 확인 못함이라 반증으로 센 표: ${unsure(data).join('. ')}`] : []),
+    ...(whyOf(data.claims, UNSURE).length ? [`- 확인 못함이라 반증으로 센 표: ${whyOf(data.claims, UNSURE).join('. ')}`] : []),
+    ...(whyOf(kept, '반증').length ? [`- 살아남은 주장에 나온 반증 표: ${whyOf(kept, '반증').join('. ')}`] : []),
     ...list(data.absent).map((a) => `- 답을 받지 못한 검증자 ${a.verifier}: ${text(a.why)}`),
     `- 웹 검색: ${text(data.search)}`,
     `- 조사 못 한 각도와 열지 못한 자료: ${orNone([...texts(data.missed), ...failed], '없음. 적은 각도와 연 쪽을 모두 읽음')}`,
@@ -362,7 +376,7 @@ const CLAIMS_SHAPE = `{
   "question": "<질문>",
   "answer": ["C-1"],
   "claims": [
-    { "id": "C-1", "claim": "<반증할 수 있는 주장 하나. answer 의 주장은 질문의 직접 답(기본값과 조건)>",
+    { "id": "C-1", "claim": "<반증할 수 있는 주장 하나. answer 의 주장은 질문의 직접 답(기본값과 조건). 이 글이 그대로 요약이 됨>",
       "sources": [{ "url": "https://docs.example/api", "quote": "<그 쪽 원문의 글자 그대로>" }] }
   ],
   "unverified": [{ "text": "<확인하지 못한 주장>", "why": "<예: 연 쪽이 잘려 그 대목이 없음. 검색에서만 본 자료는 먼저 엶>" }],
@@ -425,9 +439,9 @@ function absentOf(finish) {
 }
 
 function finishShape(data, votes) {
-  const kept = data.claims.filter((c) => !isDropped(c));
+  const kept = data.claims.filter((c) => !isDropped(c)), first = kept.find((c) => list(data.answer).includes(text(c.id))) ?? kept[0];
   return JSON.stringify({
-    summary: kept.length ? [{ text: '<질문의 답이나 핵심 발견. 모두 3~5개>', claims: [text(kept[0].id)] }] : [],
+    summary: first ? [text(first.id)] : [],
     confidence: Object.fromEntries(kept.map((c) => [text(c.id), `<${limitOf(data, c)[0]} 까지>`])),
     method: '<독립 검증자 3명 | 독립 검증 아님, 띄울 수 없던 까닭>', search: '<됨 | 일부 못 함. 도구가 낸 결과 | 못 함. 도구가 낸 결과>',
     missed: [], conflicts: votes.map((id) => `${id}: <연 주소> 에는 <그 쪽에서 읽은 것이나 받은 오류>`), assumptions: [], ...(data.absent.length ? { absent: data.absent } : {}),
@@ -447,8 +461,10 @@ function merge(data, votes, finish) {
 function askForFinish(whole, problems, left, { file, end, again }) {
   const all = [...(fs.existsSync(end) ? problems : []), ...left.map((l) => l.say)], wrong = all.length ? `\n마무리에 고칠 것 ${all.length}개:\n${listOf(all)}` : '';
   const open = left.length ? `먼저 열지 않은 자료를 엶: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 ${file} 의 "pages" 에도 적음("pages" 만 고치면 표는 그대로임).\n` : '';
+  const judged = new Set(whole.claims.flatMap((c) => c.votes.filter((v) => v.verdict !== UNSURE).flatMap((v) => v.urls.map(bare)))); // 본문을 못 읽은 표의 쪽은 뺌
+  const theirs = [...whole.opened].filter(([url]) => judged.has(url) && !wasRead(pageOf(whole, url))).map(([url, by]) => `${url} (검증자 ${[...by].join(', ')})`);
   return todo(`표를 셈(유지:반증. ${UNSURE} 은 반증으로 셈. 그것만으로 떨어진 주장은 "확인하지 못한 것" 에 실림):\n${whole.claims.map(tally).join('\n') || '- 검증할 주장이 없음'}${wrong}`,
-    `${open}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n표에 나온 반대 자료는 "conflicts" 에 적음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
+    `${open}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않음.\n` : ''}표에 나온 반대 자료는 "conflicts" 에 번호, 주소, 읽은 것으로 적음. 표 수와 검증자가 한 일은 스크립트가 실으므로 적지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
 }
 
 // 근거 대목마다 받은 원문과 견준다. 원문을 받으라는 말은 주소마다 한 번만 하고, 그래도 없으면 대조하지 못했다고 적는다
@@ -526,7 +542,7 @@ function close(whole, dir, at) {
   if (problems.length || ask.length) return askForFinish(whole, problems, ask, at);
   const report = render({ ...whole, unopened: left.length + unopenedClaims(dir, whole).length });
   fs.writeFileSync(at.out, `${report}\n`);
-  console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐`);
+  console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐`);
   return 0;
 }
 

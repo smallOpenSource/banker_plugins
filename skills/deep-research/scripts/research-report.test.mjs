@@ -34,7 +34,7 @@ const research = () => ({
   ],
 });
 const finish = () => ({
-  summary: [{ text: "옵션을 주면 다시 시도함", claims: ["C-1", "C-2"] }],
+  summary: ["C-1", "C-2"],
   confidence: { "C-1": "높음", "C-2": "보통" },
   method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [],
 });
@@ -77,7 +77,7 @@ test("보고서: 절의 순서, 확신 순, 폐기는 표로 정함, 검증자�
   const out = render(whole());
   assert.deepEqual(out.match(/^## .+$/gm), ["요약", "살아남은 주장", "폐기된 주장", "확인하지 못한 것", "출처 목록", "한계"].map((s) => `## ${s}`));
   for (const line of [
-    "- 옵션을 주면 다시 시도함 (확신: 보통, C-1, C-2)",
+    "## 요약\n- a | b 에서 다시 시도함 (확신: 높음, C-1)\n- 기본값은 0 (확신: 보통, C-2)\n\n",
     `| C-1 | a \\| b 에서 다시 시도함 | 높음 | 3:0 | ${DOC}#rm, ${SRC} |\n| C-2 | 기본값은 0 | 보통 | 2:1(확인 못함 1) | ${DOC} |\n\n근거 대목(쪽의 원문):\n- C-1 ${DOC}#rm: will retry\n- C-1 ${SRC}: while (maxRetries >= 0)\n- C-2 ${DOC}: Default: 0\n\n## 폐기된 주장`,
     `| C-3 | 늘 성공함 | 1:2 | 문서에 없음 / 실패 사례 있음 | ${DOC} |`,
     "- Node 24 는 다름: 연 쪽이 잘려 그 대목이 없음",
@@ -140,7 +140,7 @@ test("빠지거나 어긋난 것마다 까닭을 찍음", () => {
     [(d) => { d.unverified[0].why = "https://other.example/x 를 열지 않음"; }, /"pages" 에 없는 주소가 글에 있음/],
   ]) assert.match(claimsWrong(fn), want);
   for (const [fn, want] of [
-    [(d) => { delete d.claims[0].confidence; }, /"confidence" 가 높음, 보통, 낮음/], [(d) => { d.summary[0].claims = ["C-3"]; }, /summary 1번째/], [(d) => { d.summary = []; }, /"summary" 가 비었음/],
+    [(d) => { delete d.claims[0].confidence; }, /"confidence" 가 높음, 보통, 낮음/], [(d) => { d.summary[1] = "C-3"; }, /summary 2번째: 살아남은 주장의 번호가 아님: C-3/], [(d) => { d.summary[1] = "C-1"; }, /summary 2번째: 번호가 겹침/], [(d) => { d.summary = []; }, /"summary" 가 비었음/],
     [(d) => { d.method = "워크플로 deep-research"; }, /"method" 가/], [(d) => { d.method = "독립 검증 아님"; }, /"method" 가/], [(d) => { d.search = "일부 못 함"; }, /"search" 가/],
     [(d) => { d.conflicts = ["https://other.example/x 는 다름"]; }, /"pages" 에 없는 주소가 글에 있음/],
   ]) assert.match(finishWrong(fn), want);
@@ -172,7 +172,7 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     assert.deepEqual(run("vote", join(round(), "vote-3.md")), { status: 0, out: "받음\n", err: "" });
     step(/답 파일이 없는 검증자: 2\n/);
     writeFileSync(join(round(), "vote-2.md"), Buffer.from(`\uFEFF${ANSWERS[1]}`, "utf16le"));
-    const counted = step(/- C-2 2:1\(확인 못함 1\)\n[^]*검증자 3 확인 못함: 본문 잘림[^]*- C-3 1:2 폐기[^]*finish\.json[^]*"C-1": "<높음 까지>"/);
+    const counted = step(/- C-2 2:1\(확인 못함 1\)\n[^]*검증자 3 확인 못함: 본문 잘림[^]*- C-3 1:2 폐기[^]*finish\.json[^]*주장의 번호만 읽을 차례로[^]*\n[^\n]*검증자가 열어 판정한 쪽: https:\/\/docs\.example\/issue\/1 \(검증자 3\)\. [^\n]*적지 않음\.\n[^]*"summary": \[\n {4}"C-1"\n[^]*"C-1": "<높음 까지>"/);
     assert.ok(!counted.includes('"C-3": "<'), "폐기된 주장의 확신은 묻지 않음");
     put("finish.json", { ...finish(), method: "" });
     step(/마무리에 고칠 것 1개:\n- "method"/);
@@ -226,9 +226,9 @@ test("주장이 없으면 검증자 없이 마무리로 가고, 잘못된 인자
 test("질문의 직접 답: 번호가 있어야 하고, 요약의 첫 줄이며, 떨어지면 그 사실부터 알림", () => {
   for (const answer of [undefined, [], ["C-9"], "C-1"]) assert.match(claimsWrong((d) => { d.answer = answer; if (Array.isArray(answer) && !answer.length) d.unverified = []; }), /"answer" 에 질문의 직접 답/, String(answer));
   assert.equal(claimsWrong((d) => { d.answer = []; }), "", "못 읽었다고 unverified 에 적었으면 비워 둠");
-  assert.match(finishWrong((d) => { d.summary[0].claims = ["C-2"]; }), /summary 첫 줄은 질문의 직접 답\(C-1\)이어야 함/);
+  assert.match(finishWrong((d) => { d.summary = ["C-2", "C-1"]; }), /summary 첫 번호는 질문의 직접 답\(C-1\)이어야 함/);
   const first = (fn) => /## 요약\n([^\n]*)/.exec(render(whole(fn)))[1];
-  assert.match(first(() => {}), /^- 옵션을 주면 다시 시도함/);
+  assert.match(first(() => {}), /^- a \| b 에서 다시 시도함/);
   assert.match(first((d) => { d.answer = ["C-3"]; }), /^- 질문의 직접 답으로 본 주장이 반증됨\(C-3\): 늘 성공함/);
   assert.match(first((d) => { d.answer = []; }), /^- 질문의 직접 답을 확인하지 못함\. 까닭은 아래/);
 });
@@ -236,10 +236,10 @@ test("질문의 직접 답: 번호가 있어야 하고, 요약의 첫 줄이며,
 test("확인 못함만으로 떨어진 주장은 폐기가 아니라 확인하지 못한 것에 실림. 반증이 섞이면 폐기", () => {
   // 2026-12-28 Windows 세션: 기본값을 말한 C-5 가 유지 1, 확인 못함 2 로 떨어졌는데 요약이 알리지 않음
   const answers = [ANSWERS[0], ANSWERS[1].replace("C-2 | 유지 | 소스와 같음", "C-2 | 확인 못함 | 그 절이 잘림"), ANSWERS[2]];
-  const lost = (fn) => { const d = whole(fn, answers); d.answer = ["C-2"]; d.summary = [{ text: "다시 시도함", claims: ["C-1"] }]; return d; };
+  const lost = (fn) => { const d = whole(fn, answers); d.answer = ["C-2"]; d.summary = ["C-1"]; return d; };
   assert.deepEqual(reviewFinish(lost()), []);
   const out = render(lost());
-  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 본문에서 읽지 못함[^\n]*\n- 다시 시도함/);
+  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 본문에서 읽지 못함[^\n]*\n- a \| b 에서 다시 시도함/);
   assert.match(out, /## 확인하지 못한 것\n- C-2 기본값은 0: 반증된 것은 아니나[^\n]*유지:반증 1:2\(확인 못함 2\)[^\n]*그 절이 잘림[^\n]*본문 잘림/);
   assert.doesNotMatch(/## 폐기된 주장\n([^]*?)\n\n/.exec(out)[1], /C-2/);
   const mixed = render(lost((d) => { d.claims[0].votes[1].verdict = "반증"; }));
@@ -271,6 +271,33 @@ test("검증자를 기다리는 방법: 그 런타임의 말만 내고, 가릴 �
     votes([ANSWERS[0], "모름", ANSWERS[2]]);
     assert.match(check(codex), /답을 다시 받음[^]*\n기다리기: 이 턴에서 wait_agent /);
   });
+});
+
+// ---------- 검증자가 보지 않은 글 ----------
+
+test("요약: 모델은 번호와 차례만 정하고, 문장을 적을 칸이 없음", () => {
+  // 2026-12-28 Rocky 8 세션: 두 주장에 없는 말이 요약에 들어가 "보통" 을 달고 나갔고, 그 말은 거짓이었음
+  const wrote = finishWrong((d) => { d.summary = ["C-1", { text: "Windows 에서만 달라지는 것은 대기 방식(밀리초 단위 Sleep)이다.", claims: ["C-1", "C-2"] }]; });
+  assert.match(wrote, /^summary 2번째: 문장을 적지 않고 주장의 번호만 적음\(예: "C-\d"\)[^\n]*$/);
+  const d = whole((x) => { x.summary = ["C-1"]; });
+  assert.deepEqual(reviewFinish(d), []);
+  assert.equal(/## 요약\n([^]*?)\n\n/.exec(render(d))[1], `- ${research().claims[1].claim} (확신: 높음, C-1)`);
+});
+
+test("표 수와 검증자가 한 일: 글에 옮기면 돌려보내고, 보고서에는 스크립트가 센 것만 나감", () => {
+  const said = (s, key = "conflicts") => finishWrong((d) => { d[key] = [s]; });
+  // 앞의 네 줄은 2026-12-28 세션들이 적은 글. 첫 줄의 실제 표는 유지 1, 반증 1, 확인 못함 1 이었음
+  for (const bad of ["C-3(이슈 보고): 검증자 1표 유지, 2표 반증, 1표 확인 못함. 반증 2표로 폐기됨", "Node 20 소스의 재시도 경로는 검증자 두 명이 열어 확인했으나 엇갈림", "C-3은 검증자 1명이 유지, 2명이 반증했다", "주장은 반증 1표로 유지됨", "C-3 은 1:2 로 떨어짐", "C-3: 유지 1, 반증 2"]) {
+    for (const key of ["conflicts", "missed", "assumptions"]) assert.match(said(bad, key), new RegExp(`^${key} 1번째: 표 수나 검증자가 한 일을 적음[^\\n]*$`), bad);
+  }
+  assert.match(finishWrong((d) => { d.unverified[0].why = "검증자 2명이 읽지 못함"; }), /^unverified 1번째: /);
+  assert.match(finishWrong((d) => { d.method = "독립 검증자 3명. 2표 이상이 유지"; }), /^method: /);
+  for (const ok of ["C-1: 문서는 recursive 일 때만이라 하고 소스는 확인하지 않음", "표 2 의 값과 본문이 다름", "두 표준이 다르게 정함", "목표 3 표본 20개", "동작을 유지 2년 뒤 바꿈", "비율은 2:1 임", "12:30 에 잰 값"]) assert.equal(said(ok), "", ok);
+  assert.equal(finishWrong((d) => { d.method = "독립 검증 아님, 검증자를 띄울 수 없음"; d.confidence = {}; for (const c of d.claims) c.confidence = "보통"; }), "");
+  assert.equal(finishWrong((d) => { d.question = "이더리움 검증자는 몇 명인가"; d.conflicts = ["검증자 수가 두 자료에서 다름"]; }), "", "검증자가 물음의 주제임");
+  const out = render(whole((d) => { d.claims[0].votes[2] = { ...d.claims[0].votes[2], verdict: "반증", why: "판마다 다름" }; }));
+  assert.match(out, /\n- 살아남은 주장에 나온 반증 표: C-2\(검증자 3: 판마다 다름\)\n/);
+  assert.doesNotMatch(render(whole()), /살아남은 주장에 나온 반증 표/);
 });
 
 // ---------- 원문과 대조 ----------
@@ -486,7 +513,7 @@ const ONE_SIDED_VOTES = [
   `C-1 | 유지 | 문서 본문(fs.rmSync 절)에서 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 재시도와 maxRetries 기본 0, 플랫폼 한정 없음을 확인. 단서: 검색 요약의 GitHub 이슈 보고(Node 22 와 24 동기 rmSync 가 Windows 에서 재시도 없이 바로 실패)는 열어 보지 않아 실제 동작 차이는 확인 못함 | ${FS}\n${HELD}`,
 ];
 const ONE_SIDED_FINISH = {
-  summary: [{ text: "fs.rmSync 는 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 오류에서 재시도한다.", claims: ["C-1"] }],
+  summary: ["C-1"],
   confidence: { "C-1": "보통", "C-2": "보통", "C-3": "보통" }, method: "독립 검증자 3명", search: "됨",
   missed: ["Windows 에서 실제로 재시도가 동작하는지 보여 주는 이슈와 PR 원문은 열지 않음. 검색 요약에만 있는 Node 22, 24 보고를 확인하지 못함", "Node 버전별 차이는 조사하지 않음"],
   conflicts: ["검색 요약의 보고: Node 22.23.5 에서 maxRetries 10, retryDelay 100 을 줘도 rmSync 가 1ms 만에 EBUSY 로 실패함(fs/promises rm 은 성공). 원문 미확인", "검색 요약의 보고: Node 24 에서 Windows 실패 시 시도마다 100ms 씩 잠들어 총 700ms 가 걸림. 원문 미확인"],

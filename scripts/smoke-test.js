@@ -2280,6 +2280,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
     ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*\|$/m, /알림을 기다리거나 멈춘다/],
     ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
+    // the summary goes out with a confidence mark, so it holds only sentences the verifiers saw; vote counts come from the script
+    ['skills/deep-research/SKILL.md', /^\| `summary` \|[^\n]*주장의 번호[^\n]*문장은 적지 않는다[^\n]*\n\| `missed`, `conflicts`, `assumptions` \|[^\n]*표 수와 검증자가 한 일은 적지 않는다/m, /"summary": \[\{/],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록/]),
     // Seven edits went in, the report said six, and the user agreed to change the original on that number.
@@ -2309,6 +2311,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
+    ['skills/refresh-readme/SKILL.md', /\*\*주장 재대조\*\*[^\n]*README 를 고친 뒤에[^]*손으로 적은 것[^\n]*재대조가 아니다[^]*이름은 엔트리포인트 소스를 다시 읽어 뽑고[^]*### 6\.[^]*실제로 돌린 명령과 그 출력[^\n]*"다시 보지 않음"/],
     ['skills/refresh-readme/SKILL.md', /\*\*Unknown\*\*[^\n]*README 의 그 문장은 지우거나 바꾸지 않고/],
     // a task with no dates was put in as a group (heading) row to get past check
     ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
