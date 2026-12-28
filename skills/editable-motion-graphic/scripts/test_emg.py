@@ -15,6 +15,7 @@ python -B test_emg.py --watch         자동으로 다룰 수 없는 브라우�
 """
 
 import ast
+import atexit
 import contextlib
 import copy
 import functools
@@ -145,6 +146,15 @@ HERE = pathlib.Path(__file__).resolve().parent
 SKILL = HERE.parent
 ASSETS = SKILL / "assets"
 TMP = os.environ.get("EMG_TEST_TMP") or None
+
+
+@atexit.register
+def sweep():
+    """시험이 만든 프로젝트는 지워졌으므로, 그 확인 폴더도 지운다."""
+    for folder in pathlib.Path(tempfile.gettempdir()).glob(emg.CHECK_DIR + "*"):
+        owner = emg._read_json(folder / emg.CHECK_MARK).get("project")
+        if owner and not pathlib.Path(owner).exists():
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def start(root):
@@ -3699,10 +3709,13 @@ class Result(Cutting, unittest.TestCase):
             self.assertEqual((next(iter(report)), report["number"]), ("number", number))
             form = (root / "cache/check.md").read_text("utf-8")
             self.assertIn(f"\nAPPROVE, 결과 {number}, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: ", form)
-            for word in ("<폴더>", "<S>", "<결과 번호>", "```"):
+            for word in ("<폴더>", "<확인 폴더>", "<S>", "<결과 번호>", "```"):
                 self.assertNotIn(word, form)
             place = root.resolve().as_posix()
-            self.assertIn(f'serve.mjs" "{place}/out" --state "<임시 폴더>/play.json"', form)
+            room = json.loads((root / "cache/check-dir.json").read_text("utf-8"))["dir"]
+            room = pathlib.Path(room).as_posix()
+            self.assertIn(f'serve.mjs" "{place}/out" --state "{room}/play.json"', form)
+            self.assertIn(f'serve.mjs" "{room}/no-film" --state "{room}/still.json"', form)
             self.assertTrue(pathlib.Path(re.search(r'node "(.+?serve\.mjs)"', form)[1]).is_file())
             return number, report["output"]
 
@@ -3719,44 +3732,101 @@ class Result(Cutting, unittest.TestCase):
             self.assertIn("결과 번호가 없음. 채워 넣지 말고 새 에이전트", head)
             self.assertNotIn(second, head)
 
+    @staticmethod
+    def said(word, of, unseen="없음", servers="띄움 2 끔 2", codes=None):
+        """확인 에이전트의 마지막 줄."""
+        play, still = codes or [emg._seen_code(of, k) for k in ("play", "still")]
+        return f"{word}, 결과 {of}, 재생 확인 {play}, 대체 확인 {still}, 못 본 항목: {unseen}, 서버: {servers}"
+
+    def test_unseen_pictures(self):
+        """emg: 그림 속의 확인 번호가 없거나 다르면 못 본 항목이 없다는 승인을 받지 않고, 맞는 번호를 말하지 않음"""
+        root = self.small()
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        play, still = (emg._seen_code(of, k) for k in ("play", "still"))
+        # 2026-12-28 세션: 대체 그림을 "해당 없음" 이라 하고도 못 본 항목이 없다고 함
+        for line, lost in (
+            (f"APPROVE, 결과 {of}, 못 본 항목: 없음, 서버: 띄움 1 끔 1", "재생, 대체"),
+            (self.said("APPROVE", of, codes=(play, "없음")), "대체"),
+            (self.said("APPROVE", of, codes=(play, play)), "대체"),
+            (self.said("APPROVE", of, codes=(still, still)), "재생"),
+        ):
+            with self.subTest(line):
+                code, text = inside("report", root, "--verdict", line)
+                head = text.splitlines()[0]
+                self.assertEqual(code, 1)
+                self.assertIn(f"미완료: 못 본 항목이 없다면서 {lost} 확인 번호가 없거나 다름", head)
+                self.assertFalse({play, still} & set(re.findall(r"\d+", head)))
+        line = self.said("APPROVE", of, "3. 재생", codes=("없음", still))
+        code, text = inside("report", root, "--verdict", line)
+        self.assertEqual(code, 0)
+        self.assertIn("못 본 항목이 있어 완료는 아님", text.splitlines()[0])
+
+    def test_check_folder(self):
+        """emg: 확인 폴더는 build 가 TMPDIR 안에 만들고, 다음 build 와 완료 보고가 지움. 남의 폴더는 지우지 않음"""
+        # 2026-12-28 세션: 에이전트가 /tmp 를 직접 골라 macOS 의 샌드박스에 막힘
+        root = self.small()
+        place = root.parent / "임시 자리"
+        place.mkdir()
+        mark = root / "cache/check-dir.json"
+
+        def room():
+            text = self.built(root)
+            number = re.search(r"비어 있음\. 결과 (\w{8}) ", text)[1]
+            folder = pathlib.Path(json.loads(mark.read_text("utf-8"))["dir"])
+            self.assertEqual(folder.parent, place.resolve())
+            return folder, number
+
+        with mock.patch.dict(os.environ, {"TMPDIR": str(place)}), mock.patch.object(tempfile, "tempdir", None):
+            first, _ = room()
+            names = sorted(p.name for p in (first / "no-film").iterdir())
+            self.assertEqual(names, sorted([*emg.MEDIA[1:], *emg.PAGE_FILES, "report.json"]))
+            second, number = room()
+            self.assertEqual([p.name for p in place.iterdir()], [second.name])
+            copied = json.loads((second / "no-film/report.json").read_text("utf-8"))
+            self.assertEqual(copied["number"], number)
+            codes = [emg._seen_code(number, k) for k in ("play", "still")]
+            line = "APPROVE, 결과 {}, 재생 확인 {}, 대체 확인 {}, 못 본 항목: 없음, 서버: 띄움 2 끔 {}"
+            self.assertEqual(inside("report", root, "--verdict", "REJECT")[0], 1)
+            inside("report", root, "--verdict", line.format(number, *codes, 1))
+            self.assertTrue(second.is_dir(), "새 에이전트가 다시 쓴다")
+            code, text = inside("report", root, "--verdict", line.format(number, *codes, 2))
+            self.assertEqual((code, second.exists()), (0, False), text)
+            other = place / "emg-check-other"
+            other.mkdir()
+            for owner in (None, {"project": str(root.parent)}):
+                if owner:
+                    (other / mark.name).write_text(json.dumps(owner), "utf-8")
+                mark.write_text(json.dumps({"dir": str(other)}), "utf-8")
+                room()
+                self.assertTrue(other.is_dir())
+
     def test_report_needs_a_verdict(self):
         """emg: 지금 결과를 본 APPROVE 를 받아야 보고가 완성되고, 글자를 고치면 앞 판정은 쓰지 못함"""
-        root = self.small()
+        root, said = self.small(), self.said
 
         def number():
             return re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
 
-        def said(word, of, unseen="없음", servers="띄움 2 끔 2", codes=None):
-            play, still = codes or [emg._seen_code(of, k) for k in ("play", "still")]
-            return f"{word}, 결과 {of}, 재생 확인 {play}, 대체 확인 {still}, 못 본 항목: {unseen}, 서버: {servers}"
-
         self.assertIn("build 를 다시 돌릴 것", inside("report", root)[1])
         first = number()
-        play, still = (emg._seen_code(first, k) for k in ("play", "still"))
         for line, why in (
             ("", "판정을 받지 않음"),
             (f"보류(APPROVE, REJECT 미결정), 결과 {first}", "하나로 나오지 않음"),
             (said("REJECT", first), "REJECT 임"),
             (said("APPROVE", "00000000"), "앞의 결과를 본 판정"),
-            # 2026-12-28 세션: 대체 그림을 "해당 없음" 이라 하고도 못 본 항목이 없다고 함
-            (f"APPROVE, 결과 {first}, 못 본 항목: 없음, 서버: 띄움 1 끔 1", "재생, 대체 확인 번호가 없거나"),
-            (said("APPROVE", first, codes=(play, "없음")), "못 본 항목이 없다면서 대체 확인 번호가"),
-            (said("APPROVE", first, codes=(play, play)), "못 본 항목이 없다면서 대체 확인 번호가"),
-            (said("APPROVE", first, codes=(still, still)), "못 본 항목이 없다면서 재생 확인 번호가"),
         ):
             with self.subTest(line):
                 code, text = inside("report", root, "--verdict", line)
                 self.assertEqual(code, 1)
                 self.assertRegex(text, rf"^editable-motion-graphic 미완료: [^\n]*{why}")
                 self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
-                self.assertFalse({play, still} & set(re.findall(r"\d+", text.splitlines()[0])))
         code, text = inside("report", root, "--verdict", said("APPROVE", first))
         self.assertEqual(code, 0)
         self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
         self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
         self.assertEqual(text.splitlines()[-1], "- 확인 판정: " + said("APPROVE", first))
         for line, why in (
-            (said("APPROVE", first, "3. 재생", codes=("없음", still)), "못 본 항목이 있어 완료는 아님"),
+            (said("APPROVE", first, "3. 재생"), "못 본 항목이 있어 완료는 아님"),
             (said("APPROVE", first, servers="띄움 2 끔 1"), "서버를 모두 껐는지"),
         ):
             code, text = inside("report", root, "--verdict", line)

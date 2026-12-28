@@ -87,6 +87,8 @@ CHECK_LEFT = (
 LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
+CHECK_DIR = "emg-check-"  # 확인 에이전트가 쓰는 시스템 임시 폴더의 이름 앞
+CHECK_MARK = "check-dir.json"  # cache/ 에는 그 폴더의 자리, 그 폴더에는 어느 프로젝트의 것인지
 SEEN_ALL = r"못 본 항목: *없음"
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
@@ -1459,10 +1461,46 @@ def _write_number(project, report, number):
         text = json.dumps({"number": number, **rest}, ensure_ascii=False, indent=1)
         _write(project.out / "report.json", text)
     form = re.search(r"```text\n(.*?)```", CHECK_FORM.read_text("utf-8"), re.S)[1]
-    known = {"폴더": project.root, "S": HERE.parent}
+    room = _new_check_dir(project)
+    known = {"폴더": project.root, "확인 폴더": room, "S": HERE.parent}
     for word, path in known.items():
         form = form.replace(f"<{word}>", path.as_posix())
     _write(project.cache / "check.md", form.replace("<결과 번호>", number))
+
+
+def _new_check_dir(project):
+    """확인 에이전트가 쓸 폴더. 에이전트가 /tmp 를 직접 고르면 샌드박스가 막을 수 있어 여기서 TMPDIR 을 따라 만든다."""
+    _drop_check_dir(project.root)
+    room = pathlib.Path(tempfile.mkdtemp(prefix=CHECK_DIR)).resolve()
+    _write(room / CHECK_MARK, json.dumps({"project": str(project.root)}))
+    _write(project.cache / CHECK_MARK, json.dumps({"dir": str(room)}))
+    (room / "no-film").mkdir()
+    for name in (*MEDIA[1:], *PAGE_FILES, "report.json"):
+        shutil.copyfile(project.out / name, room / "no-film" / name)
+    return room
+
+
+def _drop_check_dir(root):
+    """앞의 확인용 폴더를 지운다. 이 프로젝트가 만든 것이라는 표가 안에 있을 때만."""
+    saved = _read_json(root / "cache" / CHECK_MARK) or {}
+    room = pathlib.Path(saved.get("dir", ""))
+    owner = _read_json(room / CHECK_MARK) or {}
+    if not room.name.startswith(CHECK_DIR) or owner.get("project") != str(root):
+        return
+    for state in (s for s in ("play.json", "still.json") if (room / s).is_file()):
+        _stop_server(room / state)
+    shutil.rmtree(room, ignore_errors=True)
+
+
+def _stop_server(state):
+    """확인하다 끊겨 남은 서버를 끈다. 끄지 못해도 요청이 없으면 스스로 꺼진다."""
+    node = shutil.which("node")
+    if node:
+        args = [node, str(HERE / "serve.mjs"), "--stop", "--state", str(state)]
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            # Windows 에서 콘솔 창을 띄우지 않는다
+            quiet = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.run(args, capture_output=True, timeout=30, creationflags=quiet)
 
 
 def _result_number(out):
@@ -1483,6 +1521,8 @@ def report(folder, verdict):
     print(f"- 확인 판정: {verdict or '받지 않음'}")
     if why:
         print(CHECK_LEFT)
+    elif not lost:
+        _drop_check_dir(root)
     return 1 if why else 0
 
 

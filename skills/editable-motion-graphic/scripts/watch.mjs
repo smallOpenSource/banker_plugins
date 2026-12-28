@@ -8,7 +8,7 @@
 // 계정이 잠길 수 있다. chrome-headless-shell 이 없을 때만 전체판을 cdp.mjs 의 답을 써 둔 프로필로 한 번 띄운다.
 // 종료 0: 끝까지 봄. 1: 보지 못함. 2: 인자가 틀림. 3: 브라우저가 없음.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +129,8 @@ async function main([url, flag, folder]) {
   const browser = headlessShell() || findBrowser();
   if (!browser) { console.error('chrome-headless-shell 이 없음. 재생을 보지 못함. 다른 브라우저를 스스로 띄우지 않음'); return 3; }
   mkdirSync(folder, { recursive: true });
+  const old = path.join(folder, 'sheet.png');
+  if (existsSync(old)) unlinkSync(old); // 이번 재생이 실패하면 앞의 그림을 이번 것으로 읽는다
   console.log((await watch(url, path.resolve(folder), browser)).join('\n'));
   return 0;
 }

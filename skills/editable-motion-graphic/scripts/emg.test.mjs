@@ -100,28 +100,36 @@ for (const { group, name } of rows) {
 test("emg.test: 확인용 서버는 띄운 명령이 끝나도 남고, 적힌 명령으로 꺼짐", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "emg 확인 ")), out = join(root, "out"), state = join(root, "play.json"), page = join(out, "index.html");
   const lines = [...readFileSync(join(HERE, "..", "references", "check.md"), "utf8").matchAll(/^ +node "<S>\/scripts\/(serve\.mjs)"(.*)$/gm)].map(([, file, rest]) =>
-    [join(HERE, file), ...rest.match(/"[^"]*"|\S+/g).map((a) => a.replaceAll('"', "").replace("<임시 폴더>", root).replace("<폴더>", root))]);
-  assert.equal(lines.length, 2, "띄우는 줄과 끄는 줄");
+    [join(HERE, file), ...rest.match(/"[^"]*"|\S+/g).map((a) => a.replaceAll('"', "").replace("<확인 폴더>", root).replace("<폴더>", root))]);
+  assert.equal(lines.length, 4, "재생과 대체를 띄우는 줄과 끄는 줄");
   // spawnSync 는 명령이 끝나야 돌아오므로, 뒤에 답하는 서버는 그 명령보다 오래 산 것
-  const [start, stop] = lines.map((args) => () => spawnSync(process.execPath, args, { encoding: "utf8", timeout: 60_000, windowsHide: true }));
-  t.after(() => { stop(); unlinkSync(page); rmdirSync(out); rmdirSync(root); });
+  const [start, startStill, stop, stopStill] = lines.map((args) => () => spawnSync(process.execPath, args, { encoding: "utf8", timeout: 60_000, windowsHide: true }));
+  t.after(() => { stop(); stopStill(); return removeTree(root); });
   mkdirSync(out);
+  mkdirSync(join(root, "no-film"));
   writeFileSync(page, "<!doctype html>확인");
+  writeFileSync(join(root, "no-film", "index.html"), "<!doctype html>대체");
   const up = start(), url = /^PREVIEW (http:\S+)$/m.exec(up.stdout)?.[1];
   assert.ok(up.status === 0 && url, up.stdout + up.stderr);
   assert.equal(await (await fetch(url)).text(), "<!doctype html>확인");
   assert.match(stop().stdout, /^STOP stopped$/m);
   await assert.rejects(fetch(url));
   assert.ok(!existsSync(state));
+  const still = /^PREVIEW (http:\S+)$/m.exec(startStill().stdout)?.[1];
+  assert.equal(await (await fetch(still)).text(), "<!doctype html>대체");
+  assert.match(stopStill().stdout, /^STOP stopped$/m);
 });
 
 // ---- 재생 확인 ----
 
 test("emg.test: 확인하는 에이전트는 브라우저를 고르지 않고 watch.mjs 로 봄", () => {
   const form = /```text\n([^]*?)```/.exec(readFileSync(join(HERE, "..", "references", "check.md"), "utf8"))[1];
-  assert.match(form, /node "<S>\/scripts\/watch\.mjs" "<PREVIEW 의 주소>" --shots "<임시 폴더>\/play"/);
+  assert.match(form, /node "<S>\/scripts\/watch\.mjs" "<PREVIEW 의 주소>" --shots "<확인 폴더>\/play"/);
+  // 자리를 고르게 하면 /tmp 를 직접 적어 샌드박스에 막힌다
+  assert.match(form, /다른 폴더를 만들거나 고르지 않고/);
+  assert.doesNotMatch(form, /<임시 폴더>|mktemp/);
   assert.match(form, /브라우저를 직접 띄우거나 띄우는 코드를 짜지 않는다[^\n]*계정이 잠길 수 있다/);
-  assert.match(form, /4\. 대체 그림: 3에서 영상이 잘 재생됐어도 늘 한다[^\n]*둘째 명령에 그 주소와 --shots "<임시 폴더>\/still"/);
+  assert.match(form, /4\. 대체 그림: 3에서 영상이 잘 재생됐어도 늘 한다[^]*serve\.mjs" "<확인 폴더>\/no-film" --state "<확인 폴더>\/still\.json"\n[^\n]*--shots "<확인 폴더>\/still"/);
   assert.doesNotMatch(form, /Firefox|Chromium 계열/);
   assert.match(form, /\nAPPROVE, 결과 <결과 번호>, 재생 확인 <네 자리>, 대체 확인 <네 자리>, 못 본 항목: /);
   // 본 세션이 틀을 옮겨 적으면 문장이 빠지고 번호를 다른 값으로 채운다. 넘길 글은 파일을 읽으라는 두 줄뿐이다
