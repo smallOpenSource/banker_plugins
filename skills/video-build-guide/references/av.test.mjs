@@ -17,6 +17,7 @@ import { FF, SIZE, TEXT, avg, between, chip, cmap12, db, fakeFfmpeg, ffmpeg, fir
 import { findBlacks, findCuts, findFlashes, findJumps, findStills, rate, readPicture, sheetFrames, soundState } from './measure.mjs';
 import { joinFilters, level, placeOf, planned, settle, target } from './merge.mjs';
 import { copies, ducking, fades } from './mix.mjs';
+import { reportLines } from './report.mjs';
 import { placeNew, save } from './store.mjs';
 import { laid, readEdits, sized } from './timeline.mjs';
 
@@ -284,6 +285,50 @@ test('구간의 장 수: 원본의 끝에서 시작해 멈추는 구간은 마�
   const s = (more) => sized({ id: 'a', start: 7.99, ...more }, { seen: { frames: 192, fps: 24 } }, 24);
   assert.deepEqual([s({ hold: 1 })].map((x) => [x.from, x.to, x.frames, x.held]), [[191, 192, 25, 24]]);
   assert.throws(() => s({}), { code: 2, message: /한 장보다 짧음/ });
+});
+
+/** 조각들을 이어 보낼 글을 만듦. own 은 원본의 [장 수, 초당 장 수]. */
+const sentOf = (items, { length = 8, silent = false, own = [96, 24], clips = [] } = {}) => {
+  const source = { sound: true, seen: { frames: own[0], fps: own[1] } };
+  const got = laid(items.map((s) => sized({ use: 1, sound: 'keep', ...s }, source, 24)), 24);
+  return reportLines({ file: '/영상/out/a-1.mp4', kit: { fps: 24, length, clips }, ...got, silent, values: { size: '720x1280', fps: 24, lufs: -16.1, peak: -5.2 } });
+};
+
+test('보낼 글: 구간의 완성본 시각과 잘라 낸 시간을 셈해 적음', () => {
+  // 실제로 틀리게 답한 편집: 4초 조각 둘, 뒤의 것은 0~3초만 씀
+  const clips = [{ id: 'slide-right', name: '조각 1: 왼쪽에서 오른쪽으로' }, { id: 'fall-down', name: '조각 2: 위에서\n아래로' }];
+  assert.deepEqual(sentOf([{ id: 'slide', slot: 'slide-right' }, { id: 'drop', slot: 'fall-down', start: 0, end: 3 }], { clips }).slice(0, 9), [
+    '완성본: /영상/out/a-1.mp4',
+    '길이: 7.00초',
+    '크기: 720x1280, 초당 24장',
+    '구간(완성본의 시각):',
+    '- slide: 0.00초 ~ 4.00초, "조각 1: 왼쪽에서 오른쪽으로" 1판',
+    '- drop: 4.00초 ~ 7.00초(영상의 끝), "조각 2: 위에서 아래로" 1판',
+    '잘라 낸 시간(받은 조각의 시각): "조각 2: 위에서 아래로" 1판의 3.00초 ~ 4.00초(완성본 7.00초, drop 의 끝)',
+    '소리: 있음(전체 크기 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP)',
+    '계획한 길이: 8초보다 1.00초 짧음',
+  ]);
+});
+
+test('보낼 글: 나눈 조각, 겹침, 빠르기, 멈춤, 소리 뺀 구간', () => {
+  const split = sentOf([{ id: 'x', slot: 'a', start: 1, end: 2 }, { id: 'y', slot: 'a', start: 3 }], { length: 2, own: [120, 30] });
+  assert.equal(split.find((l) => /^잘라 낸/.test(l)), '잘라 낸 시간(받은 조각의 시각): "a" 1판의 0.00초 ~ 1.00초(완성본 0.00초, x 의 시작) / "a" 1판의 2.00초 ~ 3.00초(완성본 1.00초, x 의 끝)');
+  assert.ok(split.includes('계획한 길이: 2초와 같음'));
+  const mixed = sentOf([{ id: 'x', slot: 'a', speed: 2, fade: 0.5 }, { id: 'y', slot: 'b', hold: 1, sound: 'mute' }], { length: 5 });
+  assert.deepEqual(mixed.slice(4, 7), ['- x: 0.00초 ~ 2.00초, "a" 1판, 빠르기 2배', '- y: 1.50초 ~ 6.50초(영상의 끝), "b" 1판, 앞 구간과 0.50초 겹침, 끝 1.00초는 멈춘 그림, 조각의 소리 없음', '잘라 낸 시간: 없음. 쓴 조각은 모두 처음부터 끝까지 들어감']);
+  assert.ok(mixed.includes('계획한 길이: 5초보다 1.50초 김'));
+  const quiet = sentOf([{ id: 'x', slot: 'a', sound: 'mute' }], { silent: true });
+  assert.ok(quiet.includes('소리: 없음') && !quiet.join().includes('조각의 소리 없음'));
+});
+
+test('보낼 글: 구간이 몇이든 10~15줄이고 하나도 빠지지 않음', () => {
+  for (const n of [1, 2, 5, 6, 11, 40]) {
+    const lines = sentOf(Array.from({ length: n }, (_, i) => ({ id: `s${i}`, slot: `c${i}` })));
+    assert.ok(lines.length >= 10 && lines.length <= 15, `${n}: ${lines.length}`);
+    for (let i = 0; i < n; i += 1) assert.ok(lines.join('\n').includes(`s${i}: ${(i * 4).toFixed(2)}초 ~ `), `${n} 가운데 ${i}`);
+    assert.match(lines.at(-2), /AI 로 만들었다고 밝혀/);
+    assert.match(lines.at(-1), /모릅니다\. 처음부터 끝까지 직접 보고 들어/);
+  }
 });
 
 test('구간 밖의 글자와 덮기', () => {
@@ -1200,6 +1245,8 @@ ffmpegTest('merge: hold, fade, 컷, mute 가 든 정상 완성본은 걸림 0. �
   const r = merged(p.dir);
   assert.equal(r.code, 1);
   assert.match(r.last.hits.join(), /한 장만 튀는 화면/);
+  assert.deepEqual([good, r].map((x) => /\[보낼 글\]\n/.test(x.out)), [true, false], '걸림이 있으면 보낼 글을 내지 않음');
+  assert.match(r.last.next, /merge 를 다시 돌림/);
   const told = run(['inspect', '--dir', p.dir, '--slot', 'bad']).last.items[0].hits[0];
   assert.ok(told.includes(JSON.stringify(patchOf(20, 24))), told);
   p.write({ segments: [...segments, { id: 'bad', slot: 'bad', use: 1, cover: [patchOf(20, 24)] }] });
@@ -1274,7 +1321,9 @@ ffmpegTest('merge: 해설이나 음악 칸의 파일에 소리가 없으면 2 �
 ffmpegTest('merge: 모두 mute 여도 되고, 빠진 판과 빈 목록과 받지 않는 자리는 2', (t) => {
   const p = project(t, { a: {} }, { length: 2 });
   p.write({ segments: [{ id: 'a', slot: 'a', use: 1, sound: 'mute' }] });
-  assert.equal(merged(p.dir).code, 0);
+  const quiet = merged(p.dir);
+  assert.equal(quiet.code, 0);
+  assert.match(quiet.out, /\n소리: 없음\n/);
   assert.equal(run(['merge', '--dir', p.dir, '--out', path.join(p.dir, 'upload/final/9.mp4')]).code, 2);
   const kept = fs.readFileSync(path.join(p.dir, 'edits.json'), 'utf8');
   assert.match(run(['merge', '--dir', p.dir, '--out', path.join(p.dir, 'edits.mp4')]).last.reason, /이미 있는 파일은 덮지 않음: .*edits\.json/);
