@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { compare, keep, toText } from "./page-text.mjs";
-import { parseVotes, render, reviewClaims, reviewFinish } from "./research-report.mjs";
+import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "research-report.mjs");
@@ -76,7 +76,7 @@ test("보고서: 절의 순서, 확신 순, 폐기는 표로 정함, 검증자�
   assert.deepEqual(out.match(/^## .+$/gm), ["요약", "살아남은 주장", "폐기된 주장", "확인하지 못한 것", "출처 목록", "한계"].map((s) => `## ${s}`));
   for (const line of [
     "- 옵션을 주면 다시 시도함 (확신: 보통, C-1, C-2)",
-    `| C-1 | a \\| b 에서 다시 시도함 | 높음 | 3:0 | will retry / while (maxRetries >= 0) | ${DOC}#rm, ${SRC} |\n| C-2 | 기본값은 0 | 보통 | 2:1(확인 못함 1) | Default: 0 | ${DOC} |`,
+    `| C-1 | a \\| b 에서 다시 시도함 | 높음 | 3:0 | ${DOC}#rm, ${SRC} |\n| C-2 | 기본값은 0 | 보통 | 2:1(확인 못함 1) | ${DOC} |\n\n근거 대목(쪽의 원문):\n- C-1 ${DOC}#rm: will retry\n- C-1 ${SRC}: while (maxRetries >= 0)\n- C-2 ${DOC}: Default: 0\n\n## 폐기된 주장`,
     `| C-3 | 늘 성공함 | 1:2 | 문서에 없음 / 실패 사례 있음 | ${DOC} |`,
     "- Node 24 는 다름: 검색 요약에서만 봄",
     `## 출처 목록\n- 문서: ${DOC}\n- 소스: ${SRC}\n- 검증에서만 연 쪽(검증자 3): https://docs.example/issue/1\n\n## 한계\n- 검증 방법: 독립 검증자 3명\n- 근거 대목과 받은 원문의 대조: 같음 4곳, 대조하지 못함 0곳\n- 확인 못함이라 반증으로 센 표: C-2(검증자 3: 본문 잘림)\n- 웹 검색: 됨`,
@@ -317,7 +317,7 @@ test("원문에 없는 대목은 검증 앞에서 돌려보내고, 받지 못한
     votes(ANSWERS);
     put("finish.json", finish());
     const { out } = check();
-    assert.match(out, /will retry \/ while \(maxRetries >= 0\) \(원문과 대조하지 못함\) \|/);
+    assert.match(out, /: will retry\n- C-1 https:\/\/code\.example\/main\/fs\.c \(원문과 대조하지 못함\): while \(maxRetries >= 0\)\n/);
     assert.match(out, /- 근거 대목과 받은 원문의 대조: 같음 3곳, 대조하지 못함 1곳: C-1 https:\/\/code\.example\/main\/fs\.c \(원문을 받지 않음\)\n/);
   });
 });
@@ -344,6 +344,52 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
     });
     for (const args of [[], ["x"], ["x", "file:///etc/hosts"], ["x", site, "--find"]]) assert.equal(go(...args).status, 2, args.join(" "));
   } finally { server.kill(); }
+});
+
+test("근거 대목의 코드는 글자 그대로 한 줄로 나감", () => {
+  const out = render(whole((d) => { d.claims[1].sources[0].quote = "a ||\n  b"; }));
+  assert.match(out, /\n- C-1 [^\n]*#rm: a \|\| b\n/);
+});
+
+test("offline: 해 본 것만 받아 고정된 글을 내고, 볼 자료를 적을 칸이 없음", () => {
+  const off = (cause, ...tried) => ({ cause, tried });
+  const none = off("도구 없음", { tool: "WebSearch", error: "No matching deferred tools found" }, { tool: "WebFetch" });
+  const down = (n) => ({ tool: "curl", url: `https://h${n}.example/lib/fs.js`, error: `curl: (6) Could not resolve host: h${n}.example` });
+  const answered = { tool: "WebFetch", url: "https://a.example/", error: "HTTP 404" };
+  assert.equal(renderOffline(none), "웹 조사 불가: Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음\n- 해 본 것:\n  - `WebSearch`: No matching deferred tools found\n  - `WebFetch`: 이 세션의 도구 목록에 없음\n- 다시 하려면: `WebSearch` 와 `WebFetch` 를 켠 뒤 같은 요청을 다시 보냄\n- 읽은 자료가 없어 질문에는 답하지 않음");
+  assert.match(renderOffline(off("연결 안 됨", down(1), down(2), down(3))), /^웹 조사 불가: `curl` h1\.example: curl: \(6\) Could not resolve host: h1\.example\n(?![^]*lib\/fs\.js)/, "주소는 호스트만 냄");
+  const env = [process.env.CODEX_THREAD_ID, process.env.CLAUDECODE];
+  const set = (codex, claude) => { for (const [k, v] of [["CODEX_THREAD_ID", codex], ["CLAUDECODE", claude]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  try {
+    set(undefined, "1");
+    for (const d of [none, off("연결 안 됨", down(1), down(2), down(3)), off("승인 거절", { tool: "curl", error: "denied" }), off("읽은 쪽 없음", answered, ...[1, 2, 3, 4, 5].map(down)),
+      off("연결 안 됨", down(1), down(2), { ...down(3), error: "Received HTTP code 403 from proxy after CONNECT" })]) assert.deepEqual(reviewOffline(d), [], JSON.stringify(d));
+    for (const [d, want] of [
+      [{ ...none, look: "lib/fs.js" }, /없는 칸을 적음: look\. 볼 자료나/], [off("도구 없음", { ...none.tried[0], next: "libuv" }, none.tried[1]), /없는 칸을 적음: next/],
+      [off("다른 까닭", down(1)), /"cause" 가/], [off("연결 안 됨"), /해 본 것이 없거나/], [off("승인 거절", { tool: "curl 로 봄", error: "x".repeat(301), url: "nodejs.org" }), /도구 이름 하나가[^]*주소가 아님[^]*오류 한 줄/],
+      [off("승인 거절", { tool: "curl" }), /오류 한 줄/], [off("도구 없음", none.tried[0]), /한 줄을 적음: WebFetch/],
+      [off("연결 안 됨", down(1), down(1), down(2)), /호스트 3곳을 열어 봐야 함\(지금 2곳\)/], [off("연결 안 됨", down(1), down(2), down(3), answered), /망이 되는 것임/], [off("읽은 쪽 없음", answered, down(1)), /6곳/],
+    ]) assert.match(reviewOffline(d).join("\n"), want);
+    set("t", undefined);
+    assert.match(reviewOffline(none).join("\n"), /Codex 에 웹 도구가 없는 것은 끝낼 까닭이 아님/);
+  } finally { set(...env); }
+});
+
+test("offline 명령: 파일이 없으면 꼴을 알리고, 맞으면 [보낼 글] 을 냄", () => {
+  session(({ made, dir, put }) => {
+    const file = join(dir, "offline.json"), go = () => run("offline", file);
+    assert.ok(made.out.includes(`offline "${file}"`), made.out);
+    assert.equal(go().status, 1);
+    assert.match(go().out, NOT_YET);
+    put("offline.json", { cause: "승인 거절", tried: [] });
+    assert.equal(go().status, 1);
+    put("offline.json", { cause: "승인 거절", tried: [{ tool: "WebFetch", url: "https://a.example/x", error: "Permission denied" }] });
+    const { status, out } = go();
+    assert.equal(status, 0);
+    assert.match(out, /^\[보낼 글\]\n웹 조사 불가: `WebFetch` a\.example: Permission denied\n[^]*\n\[보낼 글 끝\]\n[^\n]*볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음\n$/);
+    put("offline.json", "[");
+    assert.equal(go().status, 2);
+  });
 });
 
 test("SKILL.md 의 예 둘은 검사를 지나고, 적은 절 이름이 보고서와 같음", () => {
