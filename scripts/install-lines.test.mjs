@@ -846,10 +846,12 @@ test("설치 스킬의 훅은 스크립트와 스킬 글을 읽기만 한 결과
   }
 });
 
-test("설치 스킬 여럿을 한 턴에 부르면 훅은 마지막 글만 한 번 요구하고, configure 가 낸 줄은 요구하지 않음", () => {
-  const turn = [checkRun("setup-java", "- java 21"), checkRun("setup-sandbox", "- bwrap 0.4"), ['bash "/p/skills/setup-sandbox/scripts/configure.sh" claude', "답에 그대로 옮길 줄: 켬\n[마지막 답] 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 넣음\n"]];
+test("설치 스킬 여럿을 한 턴에 부르면 훅은 스킬마다 마지막 글을 한 번에 요구하고, configure 가 낸 줄은 요구하지 않음", () => {
+  const turn = [checkRun("setup-java", "- java 17"), checkRun("setup-java", "- java 21"), checkRun("setup-sandbox", "- bwrap 0.4"), ['bash "/p/skills/setup-sandbox/scripts/configure.sh" claude', "답에 그대로 옮길 줄: 켬\n[마지막 답] 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 넣음\n"]];
   const reason = stopped("끝", turn);
-  assert.ok(reason.includes("\n- bwrap 0.4\n") && !reason.includes("java 21") && !reason.includes("켬"), reason);
+  assert.ok(["\n- java 21\n", "\n- bwrap 0.4\n"].every((x) => reason.includes(x)) && !reason.includes("java 17") && !reason.includes("켬"), reason);
+  const rest = stopped("- bwrap 0.4", turn);
+  assert.ok(rest.includes("\n- java 21\n") && !rest.includes("- bwrap 0.4"), "답에 빠진 것만");
   assert.match(reason, /더할 말은 그 아래에/);
   assert.equal(stopped("- java 21\n\n- bwrap 0.4\n켬", turn), "");
   assert.equal(stopped("끝", turn, { stop_hook_active: true }), "", "다섯 훅이 되풀이해 막지 않음");
