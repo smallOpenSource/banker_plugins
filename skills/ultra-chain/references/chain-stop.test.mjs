@@ -92,6 +92,37 @@ test("not held: a run that is done, stopped or failed", () => {
   }
 });
 
+/** The text of chain-final.mjs for this run. */
+const finalOf = (c) => {
+  assert.equal(run("./chain-final.mjs", [c.dir], { cwd: c.repo }).status, 0);
+  return readFileSync(join(c.dir, "final.md"), "utf8").trim();
+};
+const stoppedRun = () => {
+  const c = chain();
+  pass(c, ["preflight", "stopped", { reason: "까닭" }]);
+  return c;
+};
+
+// The run of 2026-12-29 on Windows read a part of the text and wrote its own answer.
+test("a run that ended: its last answer is the finished text, asked for twice at most", () => {
+  const own = { last_assistant_message: "구현은 되어 있지만 멈췄습니다." };
+  const c = stoppedRun();
+  assert.match(stopAt(c, own).reason, /마지막 답이 아직 아님.*chain-final\.mjs.*final\.md.*첫 줄부터 글자 그대로.*지금 1번째/, "not made yet");
+  const text = finalOf(c);
+  assert.equal(stopAt(c, { last_assistant_message: text }), null);
+  assert.equal(stopAt(c, own), null, "given: what comes later is another matter");
+  const cut = stoppedRun();
+  const [first] = finalOf(cut).split("\n");
+  assert.match(stopAt(cut, { last_assistant_message: `${first}\n\n요약` }).reason, /지금 1번째/, "the first line alone is not the text");
+  assert.match(stopAt(cut, { last_assistant_message: `덧붙임\n${finalOf(cut)}` }).reason, /지금 2번째/);
+  assert.equal(stopAt(cut, own), null, "asked for often enough");
+  const old = chain();
+  pass(old, ["preflight", "stopped", { reason: "까닭", t: new Date(Date.now() - 3600_000).toISOString() }]);
+  assert.equal(stopAt(old, own), null, "an end of an hour ago");
+  assert.equal(stopAt(stoppedRun()), null, "a Claude Code that does not hand over the answer");
+  assert.equal(stopAt(stoppedRun(), own, { BANKER_NO_CHAIN_CONTINUE: "1" }), null);
+});
+
 test("five stops with nothing new let the turn end; a new record begins the count again", () => {
   const c = chain();
   for (let i = 1; i <= 5; i++) assert.match(stopAt(c, { stop_hook_active: i > 1 }).reason, new RegExp(`${i}/5\\)$`));
@@ -223,7 +254,8 @@ test("both hooks, --auto: the chain alone holds the turn, and its answer is the 
     assert.equal(interview, "", "nothing asked for beside the chain's next step");
   }
   pass(c, ["interview", "stopped", { reason: "까닭" }]);
-  assert.deepEqual(bothAt(c, [["new", NEW, MIN]]), ["", ""], "the run of 2026-12-28: the STOPPED answer goes out");
+  const text = finalOf(c);
+  assert.deepEqual(bothAt(c, [["new", NEW, MIN]], text), ["", ""], "the run of 2026-12-28: the STOPPED answer goes out");
   assert.deepEqual(bothAt(c, [["new", NEW, MIN], [`ask "${ITEMS}"`, ASKED, 0]]), ["", ""], "`ask` run after the stop");
 });
 
@@ -237,7 +269,7 @@ test("both hooks, a chain that asks: the interview's questions go out as they ar
   assert.ok(interview.endsWith("[보낼 글]\n질문 1\n[보낼 글 끝]"), interview);
   assert.deepEqual(bothAt(c, asked, "질문 1"), ["", ""]);
   pass(c, ["interview", "stopped", { reason: "사용자가 멈춤" }]);
-  assert.deepEqual(bothAt(c, asked), ["", ""]);
+  assert.deepEqual(bothAt(c, asked, finalOf(c)), ["", ""]);
 });
 
 test("both hooks: an interview begun after the chain ended, or in another session, is held as ever", () => {
@@ -260,7 +292,8 @@ test("both hooks, lfm called by the chain: its text never pushes out the chain's
       for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, "질문 1", LFM), ["", ""], "the question is the answer");
     }
     pass(c, ["interview", "stopped", { reason: "까닭" }]);
-    for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, undefined, LFM), ["", ""], `stopped, auto ${auto}`);
+    const text = finalOf(c);
+    for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, text, LFM), ["", ""], `stopped, auto ${auto}`);
     const later = [...forgot, ["new 다른 일", "/tmp/banker-lfm-x2", -MIN], forgot[1]];
     assert.ok(bothAt(c, later, undefined, LFM)[1].endsWith(`[보낼 글]\n${TABLE}\n[보낼 글 끝]`), "called by the user after the chain ended");
   }

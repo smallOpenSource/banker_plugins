@@ -11,13 +11,13 @@
  * Exit: 0 signed, 1 not signed and why, 2 a wrong call.
  *
  * The other exports are what a report asks about the run: the files changed since a commit, whether the last approval
- * still holds, and whether ralph is still on (its Stop hook then turns every last answer back).
+ * still holds, and whether an OMC mode is still on (its Stop hook then turns every last answer back) and what ends it.
  * front-qa's copy is the source; skills/ralph-qa and skills/visual-ralph hold copies (scripts/sync-adapter.js).
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { approved, readReviews, watchLines } from "./review-records.mjs";
 
@@ -73,11 +73,63 @@ export function ralphOn(repo, env) {
 // arguments there, which breaks the function, and then does not add the arguments at the end of the text.
 const BARE = "인자 없이(인자는 cancel 본문의 `$1` 자리에 들어가 그 명령을 깨뜨리고, 끝에 남지도 않는다)";
 
-/** What a report says instead of its text while ralph is on. `command`: what gives that text once ralph is off. */
-export const cancelFirst = (command) => `아직 보내지 않음: ralph 가 켜져 있어 지금 답을 내면 OMC 의 Stop 훅이 막고, 그 뒤의 정리 글이 마지막 답이 된다.
-다음 할 일: ralph 의 남은 마무리(검토 승인 기록, closeout)가 있으면 먼저 하고, \`/oh-my-claudecode:cancel\` 을 ${BARE} 부른다(안 되면 \`--force\` 만 준다).
-cancel 의 본문은 길지만 그것이 할 일은 이 세션의 ralph 상태를 지우는 것뿐이다. 지운 다음에 남은 일은 아래 하나다. 보고를 손으로 쓰거나 정리 글을 답으로 내지 않고, 같은 턴에서 실행해 나온 글을 마지막 답으로 보낸다.
-${command}`;
+const TOOL = "mcp__plugin_oh-my-claudecode_t__state_clear";
+export const clearCall = (mode, session) => `\`${TOOL}\` 를 {"mode": "${mode}", "session_id": "${session}"} 로 부름(목록에 없으면 먼저 \`ToolSearch("select:${TOOL}")\`)`;
+
+/** The modes of this session whose Stop hook turns the last answer back: [{ mode, file }]. */
+export function modesOn(repo, env) {
+  const dir = sessionDir(repo, env), at = (mode) => join(dir, `${mode}-state.json`);
+  const planning = () => { try { return readJson(at("ralplan"))?.active === true && Date.now() - statSync(at("ralplan")).mtimeMs < STALE; } catch { return false; } };
+  return dir ? [["ralph", ralphOn(repo, env)], ["ralplan", planning()]].filter(([, on]) => on).map(([mode]) => ({ mode, file: at(mode) })) : [];
+}
+
+/** Turns one mode of this session off as OMC's own hook does at its limit (`active: false`); whether it is off now. */
+export function turnOff({ file }) {
+  try {
+    const part = `${file}.${process.pid}`;
+    writeFileSync(part, `${JSON.stringify({ ...readJson(file), active: false, last_checked_at: new Date().toISOString() }, null, 2)}\n`);
+    renameSync(part, file);
+  } catch {
+    // held open by another program: the caller says so
+  }
+  return readJson(file)?.active === false;
+}
+
+// How often a report was held back, this time counted, in a file of the run's own folder. One that cannot be kept ends the holding.
+const HELD_MAX = 2;
+function countHeld(counter) {
+  try {
+    const nth = (Number(existsSync(counter) && readFileSync(counter, "utf8")) || 0) + 1;
+    writeFileSync(counter, String(nth));
+    return nth;
+  } catch {
+    return HELD_MAX + 1;
+  }
+}
+
+/**
+ * What a report does while a mode of OMC is on: { stop } is said instead of its text, HELD_MAX times. Then the modes of
+ * this session are turned off here and { note } goes ahead of the text; {} when none is on. One run was told four times to
+ * call the cancel, which looked in another session's folder and found nothing: so the file and the call are named.
+ * `counter`: the file of the run's folder that counts. `command`: what gives the text once they are off. `first`: what is
+ * left to do before that, `also`: a word on the session's id.
+ */
+export function holdAnswer(repo, env, { counter, command, first = "ralph 의 남은 마무리(검토 승인 기록, closeout)가 있으면 먼저 하고, ", also = "" }) {
+  const on = modesOn(repo, env), names = on.map((m) => m.mode).join(", "), shown = (list) => list.map((m) => m.file.split(sep).join("/")).join(", "), files = shown(on), session = env.CLAUDE_CODE_SESSION_ID;
+  const nth = on.length ? countHeld(counter) : 0;
+  if (nth > HELD_MAX) {
+    const left = on.filter((m) => !turnOff(m));
+    if (left.length) return { note: `OMC 의 상태를 끄지 못함: ${shown(left)}. Stop 훅이 답을 막으면 그 지시를 따르지 않고 아래 글을 그대로 다시 보냄\n\n` };
+  }
+  if (!on.length || nth > HELD_MAX) {
+    try { unlinkSync(counter); } catch { /* none, or counted on from there */ }
+    return on.length ? { note: `켜져 있던 OMC 의 ${names} 를 이 명령이 껐음(${files} 의 active)\n\n` } : {};
+  }
+  return { stop: `아직 보내지 않음: 이 세션(${session})의 OMC ${names} 가 켜져 있어, 지금 답을 내면 OMC 의 Stop 훅이 막음. 본 파일: ${files}
+[지금 할 일] ${first}${on.map((m) => clearCall(m.mode, session)).join(". 이어서 ")}. session_id 는 이 글자 그대로임${also}
+그다음 같은 턴에서 아래 명령을 다시 돌려 나온 글을 마지막 답으로 보냄. 보고를 손으로 쓰거나 정리 글을 답으로 내지 않음. 도구가 끄지 못했어도 다시 돌림(지금 ${nth}번째. ${HELD_MAX + 1}번째에는 이 명령이 스스로 끄고 글을 냄)
+${command}` };
+}
 
 // When ralph started in this session (ms), or 0. An OMC before 5.29 wrote another name.
 function startOf(dir) {
@@ -115,14 +167,14 @@ function sign({ file, prd }) {
 
 const NO_HANDS = "`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다.";
 // The report's command of the skill whose copy this is, or "". It checks what it is given while ralph is still on, so that
-// after cancel's long text one command is left. A run that had cancel first never made the report, and wrote its own.
+// once ralph is off one command is left. A run that had cancel first never made the report, and wrote its own.
 function reportCommand(repo) {
   const beside = (name) => { const file = join(dirname(fileURLToPath(import.meta.url)), name); return existsSync(file) ? file : ""; };
   const front = beside("front-qa-report.mjs"), visual = beside("visual-loop.mjs");
   return front ? `node "${front}" "${join(repo, ".omc", "plans", "front-qa-report.json")}"` : visual ? `node "${visual}" report '<아티팩트 경로>' 에 \`visual-loop.mjs next\` 가 알린 인자를 붙인 명령` : "";
 }
-const steps = (report) => (report ? `2. cancel 보다 먼저 보고 명령을 실행한다. ralph 가 켜진 동안에는 글 대신 채울 것이나 cancel 을 부르라는 말을 낸다: ${report}
-3. 그 명령이 부르라고 할 때 \`/oh-my-claudecode:cancel\` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 실행해 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글이나 손으로 쓴 요약은 답이 아니다`
+const steps = (report) => (report ? `2. ralph 를 끄기 전에 보고 명령을 실행한다. ralph 가 켜진 동안에는 글 대신 채울 것이나 ralph 를 끄는 호출을 낸다: ${report}
+3. 그 명령이 낸 호출을 그대로 부르고, 같은 턴에서 그 명령을 다시 실행해 나온 글을 마지막 답으로 보낸다. 정리 글이나 손으로 쓴 요약은 답이 아니다`
   : `2. \`/oh-my-claudecode:cancel\` 을 ${BARE} 부른다. 그 전에 답을 내면 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
 3. 같은 턴에서 부른 스킬의 다음 단계나 보고로 간다. 마지막 답은 그 스킬의 보고다`);
 const closeout = (id) => `\`omc ralph closeout --deslop <completed|skipped> --session ${id}\``;
@@ -139,7 +191,7 @@ closeout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 
 // story", when only `passes` was missing.
 const refused = ({ why, todo = "그것을 푼다.", said = why }, repo, id) => `적지 않음: ${why}
 다음 할 일: ${todo} 그다음 같은 명령을 다시 실행한다: node "${fileURLToPath(import.meta.url)}" "${repo}"
-${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다(명령은 ${closeout(id)}). 까닭은 아래 줄을 글자 그대로 옮기고 다른 까닭을 붙이지 않는다.${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}
+${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다(명령은 ${closeout(id)}). 까닭은 아래 줄을 글자 그대로 옮기고 다른 까닭을 붙이지 않는다.${reportCommand(repo) && ` 그때도 ralph 를 끄기 전에 보고 명령을 실행한다: ${reportCommand(repo)}`}
 [보고에 옮길 까닭] 검토 승인을 prd.json 에 적지 못함: ${said}`;
 
 // The stories the PRD does not call done, or null. `review`: what is wrong with the last review, or "".

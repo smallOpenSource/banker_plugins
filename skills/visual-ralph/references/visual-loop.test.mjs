@@ -476,15 +476,20 @@ test("a repo that names its values another way, or a run that added few, is not 
   assert.match(run("next").stdout, /색 3가지\(#111111, #222222, #333333\)가 값 그대로[^]*이름을 두는 파일\(src\/theme\.css\)에 맞춰 더하고/);
 });
 
-test("after the 90 the steps end with cancel and then the report, and the report gives no text while ralph is on", (t) => {
+test("after the 90 the steps end with ralph off and then the report, which asks for that twice and then does it itself", (t) => {
   const { dir, run, state } = repoRun(t);
-  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify 까지 함\(둘 다 --session session-1 가 있어야 함\)\. cancel 은 아직 부르지 않음[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*cancel 을 부르라고 하니[^\n]*visual-loop\.mjs' report /);
+  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify 까지 함\(둘 다 --session session-1 가 있어야 함\)\. cancel 은 아직 부르지 않음[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*ralph 를 끄는 호출을 내니[^\n]*visual-loop\.mjs' report /);
   state({ active: true, started_at: new Date().toISOString() });
   const held = run("report", ...DONE, "--out", join(dir, "out.md"));
   assert.equal(held.status, 1);
-  assert.match(held.stdout, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel` 을 인자 없이[^]*\nnode '[^\n]*visual-loop\.mjs' report '[^\n]*' --ralph '[^\n]*--out '[^\n]*out\.md'\n$/, "cancel 뒤에 돌릴 명령이 맨 끝");
+  assert.match(held.stdout, /^아직 보내지 않음: 이 세션\(session-1\)의 OMC ralph 가 켜져 있어[^]*state_clear` 를 \{"mode": "ralph", "session_id": "session-1"\} 로 부름[^]*\nnode '[^\n]*visual-loop\.mjs' report '[^\n]*' --ralph '[^\n]*--out '[^\n]*out\.md'\n$/, "끈 뒤에 돌릴 명령이 맨 끝");
   assert.match(run("report", ...DONE, "--closeout", "can't close").stdout, /바로 앞에 실행한 report 명령을 인자까지 그대로 다시 실행한다\n$/, "따옴표가 든 값은 명령으로 옮기지 않음");
   assert.ok(!held.stdout.includes("[보낼 글]") && !existsSync(join(dir, "report.md")) && !existsSync(join(dir, "out.md")));
+  const forced = run("report", ...DONE);
+  assert.equal(forced.status, 0, forced.stdout);
+  assert.match(forced.stdout, /^켜져 있던 OMC 의 ralph 를 이 명령이 껐음[^]*\[보낼 글\]/);
+  assert.doesNotMatch(sent(forced.stdout.slice(forced.stdout.indexOf("[보낼 글]"))), /이 명령이 껐음/);
+  assert.ok(!existsSync(join(dir, ".cancel-asks")), "다음에는 처음부터 셈");
   rmSync(join(dir, "../../../state"), { recursive: true });
   const r = run("report", ...DONE, "--closeout", "the PRD still has incomplete stories");
   assert.equal(r.status, 1, r.stdout);

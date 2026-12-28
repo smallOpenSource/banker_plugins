@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { modesOn, ralphStep, sessionLine, sessionOf, turnOff } from "./chain-build.mjs";
+import { modesOn, ralphStep, sessionLine, sessionOf } from "./chain-build.mjs";
+import { turnOff } from "./ralph-signoff.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain build 시험-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
