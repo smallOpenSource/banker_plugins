@@ -117,7 +117,17 @@ $marker
 ```
 **Codex/OMX 환경변수** - User-scope 로 저장(예: AOAI 키):
 ```powershell
-[Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', $env:AZURE_OPENAI_API_KEY, 'User')
+$had = [Environment]::GetEnvironmentVariable('AZURE_OPENAI_API_KEY', 'User')   # 값과 길이는 찍지 않는다
+$L = if (-not $env:AZURE_OPENAI_API_KEY) { "적지 않음(이 세션에 값이 없음)" }
+elseif ($had -ceq $env:AZURE_OPENAI_API_KEY) { "이 명령 전에 이미 같은 값이 있어 바꾸지 않음" }
+elseif ($had) { "이 명령 전에 이미 다른 값이 있어 덮지 않음. 덮으면 앞의 값은 되돌릴 수 없음. 덮을지는 사용자가 정함. 덮는 명령: [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', `$env:AZURE_OPENAI_API_KEY, 'User')" }
+else {
+  try {
+    [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', $env:AZURE_OPENAI_API_KEY, 'User')
+    "이번에 저장함(전에는 없음). 되돌리는 명령: [Environment]::SetEnvironmentVariable('AZURE_OPENAI_API_KEY', [NullString]::Value, 'User')"
+  } catch { "저장하지 못함. 오류: $($_.Exception.GetType().Name)" }
+}
+"답에 그대로 옮길 줄: 사용자 환경 변수 AZURE_OPENAI_API_KEY: $L"
 ```
 
 ## 검증 (보고 의무)

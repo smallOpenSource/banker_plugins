@@ -79,6 +79,33 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
   if (!WIN) assert.equal(go({ PATH: home }), "정하지 않음(git 이 PATH 에 없음)");
 });
 
+// 사용자 환경 변수는 $global:user 로 바꿔 끼운다. 진짜 값은 읽지도 쓰지도 않는다
+const KEYS = blocks("## 3. 런타임 배선 적용").find((b) => b.includes("AZURE_OPENAI_API_KEY"));
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) test(`있던 키는 덮지 않고 알리며, 값과 길이를 찍지 않는다(${name})`, { skip: exe ? false : `${name} 이 없음` }, () => {
+  const { home, env } = pwshEnv();
+  after(() => rmSync(home, { recursive: true, force: true }));
+  const block = KEYS.replace("[Environment]::GetEnvironmentVariable('AZURE_OPENAI_API_KEY', 'User')", () => "$global:user")
+    .replace(/^( +)\[Environment\]::SetEnvironmentVariable\('AZURE_OPENAI_API_KEY', (\$env:\w+), 'User'\)$/m, (_, pad, value) => `${pad}if ($global:broken) { throw 'fakeNEW' }; $global:user = ${value}`);
+  assert.equal(block.match(/\$global:user/g).length, 2, "읽고 쓰는 자리 하나씩");
+  const go = (had, now, broken = false) => {
+    const r = run(exe, `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$global:user = ${had ? `'${had}'` : "$null"}; $global:broken = $${broken}\n${block}\n"끝:$($global:user)"`, { ...env, AZURE_OPENAI_API_KEY: now });
+    assert.equal(r.stderr.trim(), "", r.stdout);
+    const [said, last] = r.stdout.trim().split(/\r?\n/), head = "답에 그대로 옮길 줄: 사용자 환경 변수 AZURE_OPENAI_API_KEY: ";
+    assert.ok(said.startsWith(head), r.stdout);
+    assert.doesNotMatch(said, /fake|\d/, "값과 길이를 찍지 않음");
+    return [said.slice(head.length), last.slice(2)];
+  };
+  const [made, saved] = go("", "fakeNEW");
+  assert.match(made, /^이번에 저장함\(전에는 없음\)\. 되돌리는 명령: .*\[NullString\]::Value, 'User'\)$/);
+  assert.equal(saved, "fakeNEW");
+  const [kept, old] = go("fakeOLD", "fakeNEW");
+  assert.match(kept, /^이 명령 전에 이미 다른 값이 있어 덮지 않음\. 덮으면 앞의 값은 되돌릴 수 없음\. .*\$env:AZURE_OPENAI_API_KEY, 'User'\)$/);
+  assert.equal(old, "fakeOLD");
+  assert.deepEqual(go("fakeOLD", "fakeOLD"), ["이 명령 전에 이미 같은 값이 있어 바꾸지 않음", "fakeOLD"]);
+  assert.deepEqual(go("fakeOLD", ""), ["적지 않음(이 세션에 값이 없음)", "fakeOLD"], "빈 값으로 지우지 않음");
+  assert.match(go("", "fakeNEW", true)[0], /^저장하지 못함\. 오류: \w+$/);
+});
+
 test("프로필 폴더가 없어도 만들어 쓰고, 두 번 돌려도 같다(pwsh 7)", { skip: PWSH ? false : "pwsh 가 없음" }, () => writeTwice(PWSH));
 
 test("Windows PowerShell 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 쓴다", { skip: PS51 ? false : "Windows 에서만 돎" }, () => writeTwice(PS51));
