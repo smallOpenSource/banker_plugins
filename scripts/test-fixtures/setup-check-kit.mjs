@@ -1,5 +1,5 @@
 // 설치 스킬의 setup-check.sh 와 setup-check.ps1 을 가짜 도구로 돌리는 틀. 내려받지 않고, 진짜 홈과 레지스트리를 건드리지 않는다.
-// 스크립트는 임시 폴더에 복사하고, 이 PC 의 자리(홈브루, 레지스트리)와 시간 제한만 시험의 것으로 바꿔 끼운다.
+// 스크립트는 임시 폴더에 복사하고, 이 PC 의 자리(홈브루, 응용 프로그램 폴더, 레지스트리)와 시간 제한만 시험의 것으로 바꿔 끼운다.
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -28,7 +28,7 @@ if (a.pdf && existsSync(args.at(-1))) writeFileSync(args.at(-1).replace(/pptx$/,
 process.stdout.write(a.out ?? "");
 if (a.real) process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status;
 else if (a.die) process.kill(process.pid, "SIGKILL");
-else if (a.hang) setInterval(() => {}, 1000);
+else if (a.hang) setTimeout(() => {}, 60_000); // Windows 밖의 pwsh 는 손자까지 끄지 못해, 남아도 스스로 끝남
 else process.exitCode = a.code ?? 0;
 `;
 
@@ -41,11 +41,18 @@ export class Kit {
     for (const d of [this.scripts, this.home, join(this.root, "core"), join(this.root, "tmp"), join(this.root, "work")]) mkdirSync(d);
     writeFileSync(join(this.root, "fake.mjs"), FAKE);
     if (!WIN) for (const n of CORE) { const at = ["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync); if (at) symlinkSync(at, join(this.root, "core", n)); }
-    for (const f of readdirSync(scripts).filter((n) => /\.(?:sh|ps1)$/.test(n))) writeFileSync(join(this.scripts, f), patch(readFileSync(join(scripts, f), "utf8")));
+    for (const f of readdirSync(scripts).filter((n) => /\.(?:sh|ps1)$/.test(n))) writeFileSync(join(this.scripts, f), this.own(f, patch(readFileSync(join(scripts, f), "utf8"))));
     for (const f of readdirSync(scripts).filter((n) => /^sample-/.test(n))) copyFileSync(join(scripts, f), join(this.scripts, f));
     if (!WIN) this.fakeCmd();
   }
   close() { rmSync(this.root, { recursive: true, force: true, maxRetries: 5 }); }
+  /** 이 PC 에 진짜로 깔린 프로그램을 찾지 않게 함. Windows 는 자식 프로세스의 ProgramFiles 를 되돌려 놓으므로 스크립트 안에서 바꿈 */
+  own(name, text) {
+    assert.doesNotMatch(text, /\/Applications\/|\/opt\/homebrew/, `${name}: 진짜 자리가 남음`);
+    if (name !== "setup-check.ps1") return text;
+    const at = (d) => `'${join(this.root, d).replaceAll("'", "''")}'`;
+    return `\ufeff$env:ProgramFiles = ${at("programs")}; $env:LOCALAPPDATA = ${at("local")}\n${text.replace(/^\ufeff/, "")}`;
+  }
   /** Windows 밖의 pwsh 가 cmd 대신 부르는 것 */
   fakeCmd() {
     writeFileSync(join(this.root, "cmd"), '#!/bin/sh\nshift 3\nexec /bin/sh -c "$*"\n');
@@ -69,8 +76,7 @@ export class Kit {
   check(runner, { fresh, now = [], rc = "", env = {} }) {
     const lines = `export PATH="${fresh.join(":")}"\n${rc}\n`;
     for (const f of [".bash_profile", ".zshrc"]) writeFileSync(join(this.home, f), lines);
-    const base = { ...process.env, HOME: this.home, USERPROFILE: this.home, TMPDIR: join(this.root, "tmp"), TEMP: join(this.root, "tmp"), TMP: join(this.root, "tmp"),
-      ProgramFiles: join(this.root, "programs"), LOCALAPPDATA: join(this.root, "local"), ...env };
+    const base = { ...process.env, HOME: this.home, USERPROFILE: this.home, TMPDIR: join(this.root, "tmp"), TEMP: join(this.root, "tmp"), TMP: join(this.root, "tmp"), ...env };
     for (const k of Object.keys(base)) if (/^(?:HYPERFRAMES_|NODE_PATH$|LD_LIBRARY_PATH$|path$)/i.test(k) && !(k in env)) delete base[k];
     const r = runner === "powershell" ? this.powershell(base, fresh, now) : spawnSync(`/bin/bash`, [join(this.scripts, "setup-check.sh")],
       { encoding: "utf8", cwd: join(this.root, "work"), env: { ...base, SHELL: onPath(runner), PATH: [...now, join(this.root, "core")].join(":") } });
@@ -91,7 +97,7 @@ export class Kit {
 /** 이 PC 의 자리와 시간 제한을 시험의 것으로. Windows 밖의 환경 변수 이름은 PATH 만 됨 */
 function patch(text) {
   const own = WIN ? text : text.replace(/\$env:Path\b/g, "$env:PATH").replaceAll("['Path']", "['PATH']");
-  return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replace("/Applications/LibreOffice.app", "/nonexistent")
+  return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replaceAll("/Applications/LibreOffice.app", "/nonexistent")
     .replace("local limit=$1", `local limit=${LIMIT}`).replace("$Limit * 1000", `${LIMIT} * 1000`)
     .replace("[Environment]::GetEnvironmentVariable($Name, 'Machine')", "$null")
     .replace("[Environment]::GetEnvironmentVariable($Name, 'User')", "if ($Name -eq 'Path') { $env:T_FRESH } else { [Environment]::GetEnvironmentVariable(\"T_$Name\") }");
