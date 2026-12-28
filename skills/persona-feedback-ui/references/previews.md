@@ -130,7 +130,7 @@ id 가 없는 요소에 번호만 있으면 새 요소인지 알 수 없다. 거
 ### 그림을 보는 검토 에이전트
 
 - 받는 것: `previews/img/` 의 그림, 현재 그림, 항목의 `problem` 과 `fix`, `previews.json`
-- 쓰는 것: `previews/look.json` 의 `saw`. 그림을 하나씩 열어 보고(Claude Code 는 `Read`, Codex 는 `view_image`) 그 그림에서 보이는 것을 바로 적음. 열지 않은 그림은 비워 둠. 형식은 `contracts.md` 의 "look.json"
+- 쓰는 것: `previews/look.json` 의 `saw` 와 `fix`(고칠 점, 없으면 `없음`). 그림을 하나씩 열어 보고(Claude Code 는 `Read`, Codex 는 `view_image`) 그 그림에서 보이는 것을 바로 적음. 열지 않은 그림은 비워 둠. 형식은 `contracts.md` 의 "look.json"
 - 돌려줄 것: 항목마다 문제 없음 또는 고칠 점
 - 보는 것: 박스가 고친 곳을 가리키는지, 겹침, 잘림, 어색한 간격, 이웃 요소와의 균형, 시안이 없는 까닭이 맞는지
 - 하지 않는 일: 변경 묶음 고치기. 새 개선을 제안하기
@@ -160,7 +160,7 @@ node "<S>/scripts/pf.mjs" preview combine --set recommended --run "<실행 폴�
 | 시안이 없는 항목 | 그 결정의 처리를 `hold`, `no-preview` 로 바꿈 |
 | 합의하지 않은 문구 | `wording-loop.md` |
 
-7. 새로 찍은 모음 시안(`권고대로 승인했을 때의 모습`)과 고친 뒤 다시 찍은 그림을 그림 검토 에이전트가 보고 `previews/look.json` 의 빈 칸을 채운다. 고칠 점은 한 번 반영하고, 고치지 않은 점은 확인 2에 함께 알린다.
+7. 새로 찍은 모음 시안(`권고대로 승인했을 때의 모습`)과 고친 뒤 다시 찍은 그림을 그림 검토 에이전트가 보고 `previews/look.json` 의 빈 칸을 채운다. 고칠 점은 한 번 반영한다. 고치지 않은 점은 `fix` 에 남고 확인 2의 글에 나온다.
    - `look.json` 에 빈 칸이 있으면 확인 2가 열리지 않는다. 에이전트를 띄울 수 없으면 세션이 직접 열어 보고 적는다. 그것도 할 수 없을 때만 `checkpoints.md` 의 `--no-look` 을 쓴다.
    - 묶음을 고쳤으면 `preview check`, `preview build`, `preview candidates`, `preview combine --set recommended` 를 차례로 실행한 뒤 8번으로 간다. 새 후보가 나오면 4번을 다시 한다.
    - 모음 시안은 한 상태에 화면 변경이 둘 이상 겹칠 때만 생긴다. 0장이면 `previews/combination/` 에서 항목이 있는 상태의 그림(예: `S01-a.png`)을 대신 보인다. 교차 조작의 그림 `probe-X01.png` 도 이 폴더에 있다.

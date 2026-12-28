@@ -12,7 +12,7 @@ const FIRST_READ = 4 * 1024 * 1024;
 const names = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const below = (dirs) => dirs.flatMap((dir) => names(dir).map((name) => join(dir, name)));
 
-function claudeRecord(id, env) {
+export function claudeRecord(id, env) {
   const projects = below([join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')]);
   return projects.flatMap((dir) => names(dir).filter((name) => name === `${id}.jsonl`).map((name) => join(dir, name)));
 }

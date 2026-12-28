@@ -3,6 +3,13 @@ name: persona-feedback-ui
 description: "단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현하고 보고서, 개선본, 전후 대조 화면을 만듦. 화면 검토만 하며 기능 요구 수집은 하지 않음. 실제 사용자 조사를 대신하지 않음. 'persona-feedback-ui'/'페르소나 피드백'/'mock 화면 개선'/'화면 UX 검토' 시 사용."
 argument-hint: "<mock.html> [--country <국가판>] [--audience <대상>] [--panel <25~50>] [--viewport <가로x세로>] [--observations <파일>] [--resume <실행 폴더>]"
 license: MIT
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: node
+          args: ["${CLAUDE_PLUGIN_ROOT}/skills/persona-feedback-ui/scripts/run-stop.mjs"]
+          timeout: 30
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -74,6 +81,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 | `modify compose`, `modify check` | 개선본 만들기와 검사 |
 | `compare` | 개선 화면을 캡처하고 시안, 승인 조합, 최종 화면을 비교 |
 | `report`, `mirror`, `reviews`, `finish` | 보고서, 대조 화면, 최종 파일, 마감 |
+| `stop --by <user\|error> --why "<까닭>"` | 사용자가 멈추라고 했거나 고칠 수 없는 오류로 막혔을 때만. 그 밖에는 확인 1과 2 사이, 확인 2 뒤에 턴을 끝내지 않음(Claude Code 는 훅이 되돌림) |
 | `verify-run <실행 폴더>` | 끝난 실행의 검사만 다시. `--run` 을 받지 않음 |
 
 종료 코드: 0 정상, 1 검사 실패나 사람이 할 일이 남음, 2 사용법이나 파일 오류, 3 동봉 코드나 네트워크 오류.
@@ -172,7 +180,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 - 점검하지 못한 조합과 화면, 다시 그린 뒤를 확인하지 못한 상태, `확인 못 함` 으로 나온 것, 지원의 한계
 - 주소의 경로로 화면을 옮기는 mock 이면, `mock.html` 과 `modify.html` 을 웹 서버에 올려 열어야 눌러 볼 수 있다는 사실
 - `single-mockup` 으로 묶은 여러 쪽 파일이면, `mirror.html` 과 `reviews.html` 을 Chrome, Edge, Safari 로 열어야 쪽을 옮길 수 있다는 사실. Firefox 에서는 첫 화면만 보임
-- `결과 보고에 그대로 옮길 줄` 의 모든 줄: 제시본을 열지 못한 사실, 시안 그림을 아무도 보지 않은 사실, 문안 합의를 상한에서 멈춘 사실, `평소와 다른 값`, 합성 의견은 가설이라는 사실, 데이터셋의 이름과 커밋, 출처 표시, 라이선스와 그 주소, 바꾼 것, 원천, `고지`, `주의`
+- `결과 보고에 그대로 옮길 줄` 의 모든 줄: 의견을 쓴 에이전트와 항목에 든 의견의 수(새로 세지 않음), 고치지 않은 그림 검토의 점, 제시본을 열지 못한 사실, 시안 그림을 아무도 보지 않은 사실, 문안 합의를 상한에서 멈춘 사실, `평소와 다른 값`, 합성 의견은 가설이라는 사실, 데이터셋의 이름과 커밋, 출처 표시, 라이선스와 그 주소, 바꾼 것, 원천, `고지`, `주의`
 - 답이 시험용(`test`)이었으면 그 사실
 
 ## 함정

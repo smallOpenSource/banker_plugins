@@ -121,7 +121,7 @@ export function otherWording(files) {
 
 /** Every preview was looked at. The words are made up. */
 export function lookAll(dir) {
-  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { p.saw = `시험용 글 ${i + 1}`; }); });
+  if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: '없음' }); }); });
 }
 
 /** Fills the hashes that `preview combine` and `draft build` write last. */
@@ -147,11 +147,19 @@ export function emptyRun(t) {
   return dir;
 }
 
+/** The files of the agents that wrote the opinions and the verdicts as they are in opinions.json. */
+export function byAgents(dir) {
+  const { opinions } = readJson(join(dir, 'opinions.json'));
+  writeJson(join(dir, 'agents/opinions-01.json'), { opinions: opinions.map(({ id, verdict, verdictReason, ...o }) => o) });
+  writeJson(join(dir, 'agents/verdicts-01.json'), opinions.map(({ id, verdict, verdictReason }) => ({ id, verdict, verdictReason })));
+}
+
 /** The run of the header. `change(files)` edits the documents before they are written. `until: 1` stops before the first answer. */
 export function proposalRun(t, change = () => {}, { until = 2 } = {}) {
   const dir = emptyRun(t), all = files();
   change(all);
   for (const [path, value] of Object.entries(all)) if (typeof value === 'string') writeFileAtomic(join(dir, path), value); else writeJson(join(dir, path), value);
+  if (all['opinions.json']) byAgents(dir);
   if (until === 2) {
     const { rule: r, seed, sha, origin } = all['panel-candidates.json'].candidates[0], approvedPanel = { rule: r, seed, sha, origin }, presentedSha256 = presentedHash(dir, 1);
     openCheckpoint(dir, 1);

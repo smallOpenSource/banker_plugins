@@ -838,9 +838,9 @@ try {
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
-    ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
+    ...['agent-files', 'approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
-      'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
+      'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'turn', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
@@ -2398,6 +2398,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // eight confirmed findings became no item and nobody said why; one opinion rested on a number of digits that the screen does not have
     ['skills/persona-feedback-ui/references/items.md', /`observed` 는 하나도 말없이 빠뜨리지 않는다[^\n]*까닭을 `excluded` 에 번호와 함께 적는다\. 말한 사람이 적다는 것은 까닭이 아니다/],
     ['skills/persona-feedback-ui/references/opinions.md', /opinions assign[^]*표를 손으로 짜거나 고치지 않는다[^]*화면에 없는 정보도 찾는다[^]*1에서 고른 상황이 문장에 드러나야 한다/, /세션이 `assignments\.json` 을 쓴다/],
+    ['skills/persona-feedback-ui/references/opinions.md', /의견 에이전트가 같은 사람으로 한 번만 다시 만들어[^]*의견을 쓰지 않은 검토 에이전트가 판정해[^]*에이전트가 쓴 파일에 없는 의견과 판정은 프로그램이 돌려보낸다/],
     ['skills/persona-feedback-ui/references/opinions.md', /판정표와 그 밑의 전제 규칙[^]*의견의 전제\(자릿수, 업무 규칙 등\)가 화면에 없으면 요소가 보여도 `confirmed` 로 적지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /값마다 골라 보고, 달라진 모습은 상태로 적는다[^]*결과가 없는 화면은 같은 모습이 아니다[^]*`상태로 남기지 않은 값` 이 나오면 상태를 더하거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
