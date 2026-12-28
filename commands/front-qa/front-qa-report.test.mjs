@@ -652,7 +652,8 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
 // 2026-12-28 Windows 의 실제 답: 승인과 게이트까지 끝내고 커밋하지 않은 채 "완료" 라고 했다.
 const ME = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_CONFIG_GLOBAL: join(base, "none"), GIT_CONFIG_NOSYSTEM: "1" };
 const commitLines = (r) => r.out.split("\n").filter((l) => /^git -C "/.test(l));
-const follow = (r) => commitLines(r).map((l) => spawnSync("bash", ["-c", l], { encoding: "utf8", env: ME }).status);
+// 시작과 같은 초의 커밋은 시작 전의 것으로 읽힌다(baseOf). 시험은 둘을 1초 안에 끝내기도 하므로 커밋 시각을 시작 뒤로 정한다.
+const follow = (r) => commitLines(r).map((l) => spawnSync("bash", ["-c", l], { encoding: "utf8", env: { ...ME, GIT_COMMITTER_DATE: at(5) } }).status);
 const uncommitted = (p) => gitIn(p.repo, "-c", "core.quotepath=false", "status", "--porcelain", "-uall", "--", ".", ":(exclude).omc", ":(exclude).omx").split("\n").filter(Boolean);
 
 test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명령을 내고, 그대로 하면 그 파일만 커밋됨", () => {
