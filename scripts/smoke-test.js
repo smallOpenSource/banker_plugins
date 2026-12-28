@@ -2077,7 +2077,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 1\. [^]*^`node [^\n]*shot\.mjs' [^\n]*--viewport [^]*^- Windows 에서는 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^### 2\. [^]*^스샷 명령: <1단계의 명령/m],
     // one run sent its own summary for the report, another stopped at 88 and wrote one by hand without running it
     ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
-    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- 브라우저를 쓸 수 없으면 확인하지 못했다고 적는다/m],
+    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
