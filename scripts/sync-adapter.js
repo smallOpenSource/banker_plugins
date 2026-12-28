@@ -7,6 +7,7 @@
  *   3d-intro-build/references: preview-lib.mjs, serve.mjs, curate.mjs -> motion-graphic-make (local servers, review page)
  *   3d-intro-build/references: preview-lib.mjs, serve.mjs             -> ultra-chain         (local server for the mock and the report)
  *   3d-intro-build/references: preview-lib.mjs                        -> video-build-guide   (local server for the work page)
+ *   3d-intro-build/references: preview-lib.mjs, serve.mjs             -> editable-motion-graphic/scripts (local server for the final check)
  *   3d-intro-build/references: playwright-node.mjs                    -> ultra-chain, single-mockup, build-testbox/scripts (the Node a playwright asks for)
  *   tone-compact/scripts: instruction-toggle.mjs                      -> anti-drm            (rules on and off for Claude Code and Codex)
  *   setup-bypass-permissions/scripts: codex-config.mjs                -> setup-hud/assets (Codex config.toml line edits)
@@ -47,6 +48,7 @@ const MIRRORS = [
   { from: '3d-intro-build/references', to: 'motion-graphic-make/references', files: ['preview-lib.mjs', 'serve.mjs', 'curate.mjs'] },
   { from: '3d-intro-build/references', to: 'ultra-chain/references', files: ['preview-lib.mjs', 'serve.mjs', 'playwright-node.mjs'] },
   { from: '3d-intro-build/references', to: 'video-build-guide/references', files: ['preview-lib.mjs'] },
+  { from: '3d-intro-build/references', to: 'editable-motion-graphic/scripts', files: ['preview-lib.mjs', 'serve.mjs'] },
   { from: '3d-intro-build/references', to: 'single-mockup/references', files: ['playwright-node.mjs'] },
   { from: '3d-intro-build/references', to: 'build-testbox/scripts', files: ['playwright-node.mjs'] },
   { from: 'tone-compact/scripts', to: 'anti-drm/scripts', files: ['instruction-toggle.mjs'] },

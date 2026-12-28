@@ -105,7 +105,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `todo` 가 재실행만 남았다고 하면 그 `--iter` 로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다. 흔들림 행의 모자란 재실행도 같다.
 5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 거부되면 그 종료 줄을 쓰지 않는다.
 6. 보고: 세션만 아는 것을 `<d>/notes.md` 에 적고(아래 "보고서") `node '<R>/uqa-run.mjs' report --dir '<d>'` 를 실행한다. "기록 없음" 으로 남은 칸을 알려 주면 아는 것만 더하고 다시 실행한다.
-7. 정리와 답: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 실행 폴더를 지우고 완성된 글을 다시 낸다. `[보낼 글]` 줄과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 다른 명령은 이 앞에 돌린다.
+7. 정리와 답: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 실행 폴더를 지우고 완성된 글을 다시 낸다. 도구 출력은 사용자에게 보이지 않는다. `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로, 언어도 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 다른 명령은 이 앞에 돌린다.
 
 ```bash
 node '<R>/uqa-run.mjs' init --repo '<저장소>' --gates tests
@@ -141,7 +141,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 | 안전 경계, 소스로 고칠 수 없는 실패 | `ULTRAQA BLOCKED: <까닭>` | `blocked --why '<까닭>'` |
 | 환경 오류 | `ULTRAQA ERROR: <tmux, 포트, 의존성, 멈춘 명령>` | `error --why '<까닭>'` |
 
-- 어느 종료든 6, 7단계로 끝낸다. 종료 줄은 보낼 글의 첫 줄에 들어 있다.
+- COMPLETE, STOPPED, BLOCKED, ERROR 모두 6, 7단계로 끝낸다. 종료 줄은 보낼 글의 첫 줄에 들어 있다.
 
 ## 진행 출력
 

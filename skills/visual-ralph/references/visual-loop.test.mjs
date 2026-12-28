@@ -258,6 +258,58 @@ test("a smaller size of the picture's own shape: the shot of that size is right,
   assert.match(done.stdout, /^visual-ralph: 완료\n/);
 });
 
+test("a picture shot at a scale of 1.25 or 1.5: the shot of its size goes through, and doing what a refusal says always does", (t) => {
+  for (const [viewport, ref] of [["1280x720", [1920, 1080]], ["1536x864", [1920, 1080]], ["960x540", [1920, 1080]], ["1440x960", [1536, 1024]], ["1080x720", [1536, 1024]], ["900x600", [1536, 1024]], ["1280x720", [800, 600]]]) {
+    const [vw, vh] = viewport.split("x").map(Number);
+    const why = rightSize([7, 7], ref, viewport);
+    const scale = Number(/배율 ([\d.]+)\)$/.exec(why)[1]);
+    assert.equal(rightSize([vw * scale, vh * scale], ref, viewport), null, `${viewport}: ${why}`);
+    if (/^\d/.test(why)) assert.ok(why.startsWith(`${vw * scale}x${vh * scale}(`), why);
+  }
+  for (const [viewport, scale] of [["1280x720", "1.5"], ["1536x864", "1.25"]]) {
+    const { home, dir, run, verdict } = setup(t);
+    const goal = join(home, "크게.png");
+    writeFileSync(goal, picture(80, 9, 1920, 1080));
+    assert.equal(run("approve", "--reference", goal, "--viewport", viewport, "--said", `크게.png 와 같게, 화면은 ${viewport} 으로`).status, 0);
+    writeFileSync(join(dir, "shot-1.png"), picture(80, 9, ...viewport.split("x").map(Number)));
+    assert.ok(run("next").stdout.includes(`맞는 크기는 1920x1080(viewport ${viewport}, 배율 ${scale})`));
+    writeFileSync(join(dir, "shot-1.png"), picture(80, 9, 1920, 1080));
+    assert.match(run("next").stdout, /\n다음 할 일: 판정\./);
+    assert.doesNotMatch(readFileSync(join(dir, "diff-1.md"), "utf8"), /크기가 달라|면 전체/);
+    verdict(1, 97);
+    assert.equal(run("next").status, 0);
+    const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(done.stdout, /^visual-ralph: 완료\n/);
+  }
+});
+
+test("a page longer than the viewport is met at the picture's own width and scale, where its pixels lie on the picture's", (t) => {
+  for (const [is, ref] of [[1280, [1280, 3000]], [1600, [1600, 3000]], [1920, [1920, 3000]], [2560, [2560, 6000]], [3840, [3840, 9000]]]) {
+    for (const long of [2900, ref[1]]) assert.equal(rightSize([is, long], ref, "1280x720"), null, `${is}x${long}`);
+    const why = rightSize([is === 1280 ? 2560 : 1280, 3000], ref, "1280x720");
+    assert.equal(why, `너비 ${is}(viewport 1280x720, 배율 ${is / 1280})`);
+  }
+  assert.equal(rightSize([1024, 768], [1536, 1024], "1024x768"), null, "a picture shorter than the viewport at 1.5 is no longer page");
+  for (const [scale, w] of [["1.25", 400], ["1.5", 480], ["2", 640]]) {
+    const { home, dir, run, verdict } = setup(t);
+    const goal = join(home, "긴.png");
+    writeFileSync(goal, picture(80, 9, w, 600));
+    assert.equal(run("approve", "--reference", goal, "--viewport", "320x180", "--said", "긴.png 와 같게, 화면은 320x180 으로").status, 0);
+    writeFileSync(join(dir, "shot-1.png"), picture(60, 9, 320, 600));
+    assert.ok(run("next").stdout.includes(`맞는 크기는 너비 ${w}(viewport 320x180, 배율 ${scale})`));
+    writeFileSync(join(dir, "shot-1.png"), picture(80, 9, w, 560));
+    assert.match(run("next").stdout, /\n다음 할 일: 판정\./);
+    const diff = readFileSync(join(dir, "diff-1.md"), "utf8");
+    assert.match(diff, /다른 화소 0\.00%[^]*승인한 viewport 320x180 에 맞으므로 다시 찍지 않는다/);
+    assert.doesNotMatch(diff, /면 전체|다시 찍어/);
+    verdict(1, 95);
+    assert.equal(run("next").status, 0);
+    const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+    assert.equal(done.status, 0, done.stdout);
+  }
+});
+
 test("the report: every reason it is not done, then the finished lines", (t) => {
   const { dir, approve, run, shot, verdict } = setup(t);
   approve("목표.png 와 같게 160x120 으로");
