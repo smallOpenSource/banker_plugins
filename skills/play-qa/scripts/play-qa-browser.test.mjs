@@ -89,6 +89,24 @@ c.onpointerdown = (e) => { if (!on) on = true; else { down = true; y = e.offsetY
 (function draw() { g.fillStyle = "#16203a"; g.fillRect(0, 0, 360, 640); g.fillStyle = "#e8ecf6"; g.font = "bold 24px sans-serif"; if (!on) g.fillText("Tap to start", 110, 300); else g.fillRect(140, Math.max(0, Math.min(580, y - 30)), 80, 60); requestAnimationFrame(draw); })();
 </script>`;
 
+// 화면을 가득 채운 검은 바탕의 게임. 왼쪽 반을 탭하면 배가 왼쪽으로 가고, 오른쪽 반은 듣지 않음(결함). 그려진 것은 왼쪽과 가운데에만 있음
+const half = `<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}canvas{display:block;touch-action:none}</style><canvas id="c" width="720" height="1280"></canvas><script>
+const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, x = 320;
+c.onpointerdown = (e) => { if (!on) on = true; else if (e.offsetX < 360) x = Math.max(20, x - 60); };
+(function draw() { g.fillStyle = "#000"; g.fillRect(0, 0, 720, 1280); g.fillStyle = "#fff"; g.font = "bold 28px sans-serif"; if (!on) g.fillText("Tap to start", 60, 640); else { g.fillText("SCORE 0", 20, 50); g.fillRect(x, 1100, 80, 40); } requestAnimationFrame(draw); })();
+</script>`;
+
+// 시작하고 7초 뒤에 떨어지던 것이 가만히 있는 배에 닿으면 끝없이 도는 게임
+const crash = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}</style><canvas id="c" width="600" height="700"></canvas><script>
+const g = document.getElementById("c").getContext("2d"); let began = 0; onkeydown = (e) => { if (e.code === "Enter" && !began) began = performance.now(); };
+(function draw() {
+  const t = began ? (performance.now() - began) / 7000 : 0; g.fillStyle = "#e8f4ee"; g.fillRect(0, 0, 600, 700); g.fillStyle = "#123"; g.font = "bold 26px sans-serif";
+  if (!began) g.fillText("Press Enter to start", 160, 300); else { g.fillText("SCORE 0", 20, 36); g.fillRect(250, 620, 100, 30); g.fillRect(290, 60 + t * 540, 20, 20); }
+  if (t >= 1) for (;;);
+  requestAnimationFrame(draw);
+})();
+</script>`;
+
 const run = (...args) => new Promise((done) => {
   const p = spawn(process.execPath, [script, ...args]), out = [];
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
@@ -121,7 +139,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall, "/star": star, "/long": long, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/stuck": stuck, "/tall": tall, "/star": star, "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -199,6 +217,25 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const got = await play("long", `${base}/long`, "phone", { guide: ["Tap to start", "Drag up to move"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [line(1, "start", { tap: [360, 640] }), line(2, "move", { drag: [[90, 900], [90, 500]] })] });
     assert.match(got.log, /2번 줄[^\n]*\n[^\n]*밀렸을 뿐[^\n]*그러나 끌기 [^\n]* 때는 바뀜/);
     assert.match((await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "끌어도 움직이지 않음" } })).text, /고칠 것 1건[^]*2번 줄: do 의 시작 자리가 게임 화면 밖/);
+  });
+
+  test("바탕이 한 색인 게임에서 화면 안을 탭한 결함은 게임 화면 밖이라며 돌려보내지 않음", { timeout: 1_500_000 }, async () => {
+    const line = (n, kind, at) => ({ n, device: "phone", kind, guide: n, do: { tap: at }, expect: "바뀜" });
+    const got = await play("half", `${base}/half`, "phone", { guide: ["Tap to start", "Tap the right side to move right"], skip: [{ guide: "score", why: "이 시험은 이동만 봄" }], rows: [line(1, "start", [360, 640]), line(2, "move", [600, 900])] });
+    assert.equal(got.outs[2].changed, false, got.log);
+    assert.match(got.log, /2번 줄[^\n]*\n[^\n]*그러나 탭 [^\n]* 때는 바뀜/, "다른 자리를 탭하면 배가 왼쪽으로 감");
+    const ok = await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "오른쪽을 탭해도 배가 그대로임" } });
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /실제 결함: 1건/);
+  });
+
+  test("기다리기만 해도 멈추는 게임: 점수 줄과 오래 누르는 줄이 모두 그 결함 하나로 나감", { timeout: 1_500_000 }, async () => {
+    const line = (n, kind, act, more) => ({ n, device: "pc", kind, guide: n, do: act, expect: "바뀜", ...more });
+    const got = await play("crash", `${base}/crash`, "pc", { guide: ["Press Enter to start", "Hold the right arrow key", "상자를 피하면 1점"], rows: [line(1, "start", { key: "Enter", ms: 250 }), line(2, "move", { key: "ArrowRight", ms: 9000 }), line(3, "score", { wait: true }, { at: [15, 10, 160, 40], secs: 12 })] });
+    for (const n of [2, 3]) assert.ok(got.outs[n].idle && got.outs[n].sheets.length === 1, `${n}번 줄\n${got.log}`);
+    const ok = await reported(got, { 1: { verdict: "됨", because: "안내가 사라지고 배와 점수가 나옴" }, 2: { verdict: "결함" }, 3: { verdict: "결함" } });
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /실제 결함: 1건[^]*아무것도 하지 않아도 게임이 멈춤\*\* \(줄 2, 3\)/);
   });
 
   test("폴더로 준 DOM 게임: 휴대폰에서 단추를 탭해 시작하고, 빗나간 탭은 그대로임을 잼", { timeout: 1_500_000 }, async () => {

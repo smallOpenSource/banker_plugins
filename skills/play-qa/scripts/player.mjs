@@ -122,6 +122,13 @@ async function shoot(send, ms) {
     }
   }
 }
+/** 게임 페이지 안에서 돎. 그 자리가 보이는 캔버스 모두의 밖이고, 캔버스를 품은 바탕 말고는 아무것도 없음. 캔버스가 없는 게임은 늘 안 */
+function offCanvas(x, y) {
+  const boxes = [...document.querySelectorAll('canvas')].map((c) => [c, c.getBoundingClientRect()]).filter(([c, b]) => b.width > 1 && b.height > 1 && getComputedStyle(c).visibility !== 'hidden');
+  if (!boxes.length || boxes.some(([, b]) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) return false;
+  const hit = document.elementFromPoint(x, y);
+  return !hit || boxes.some(([c]) => hit.contains(c));
+}
 async function openPage(b, pages, deviceName, url) {
   const device = DEVICES[deviceName], root = (m, p) => b.send(m, p, undefined, REPLY_MS);
   const { browserContextId } = await root('Target.createBrowserContext', {});
@@ -139,6 +146,8 @@ async function openPage(b, pages, deviceName, url) {
     // 페이지가 밀린 자리와, 그 자리로 되돌리기
     scroll: async () => { const v = (await send('Page.getLayoutMetrics')).cssVisualViewport; return [Math.round(v.pageX), Math.round(v.pageY)]; },
     scrollTo: async ([x, y]) => { await send('Runtime.evaluate', { expression: 'window.scrollTo({ left: ' + x + ', top: ' + y + ", behavior: 'instant' })" }); await sleep(150); },
+    /** 그 자리가 게임 화면(캔버스) 밖인지. 답이 없으면 false */
+    outside: ([x, y]) => send('Runtime.evaluate', { expression: '(' + offCanvas + ')(' + x + ', ' + y + ')', returnByValue: true }, 5000).then((r) => r.result.value === true, () => false),
     /** 지금 문서 { url, loaderId }. 답이 없으면 null */
     where: () => send('Page.getFrameTree', {}, 5000).then((r) => r.frameTree.frame, () => null),
     // 브라우저는 답하는데 페이지만 답하지 않음
