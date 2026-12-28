@@ -47,15 +47,16 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   const run = (...args) => { const r = spawnSync(process.execPath, [SCRIPT, ...(args.length ? args : [file])], { encoding: "utf8", env, cwd: base }); return { rc: r.status, out: r.stdout, err: r.stderr }; };
   return { repo, plans, file, run, fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
 }
+// 답이 없는 끝은 [초](끊김), Codex 가 답 없이 마친 끝은 [초, null].
 function claudeSeat(home, session, i, role, start, finals) {
   const file = join(home, "claude/projects/p", session, "subagents", `agent-a${i}.jsonl`);
   const say = (id, s, content) => ({ type: "assistant", timestamp: at(s), message: { id, content } });
-  put(file, jsonl([{ type: "user", timestamp: at(start), message: { content: "검토하라. VERDICT: APPROVE" } }, say("t", start, [{ type: "text", text: "VERDICT: REJECT" }, { type: "tool_use" }]), ...finals.map(([s, text], n) => say(`m${n}`, s, [{ type: "text", text }]))]));
+  put(file, jsonl([{ type: "user", timestamp: at(start), message: { content: "검토하라. VERDICT: APPROVE" } }, say("t", start, [{ type: "text", text: "VERDICT: REJECT" }, { type: "tool_use" }]), ...finals.map(([s, text], n) => say(`m${n}`, s, text ? [{ type: "text", text }] : [{ type: "tool_use" }]))]));
   put(file.replace(".jsonl", ".meta.json"), JSON.stringify({ agentType: `oh-my-claudecode:${role}`, description: `${role} ${i}` }));
 }
 function codexSeat(home, session, i, name, start, finals) {
   const head = { type: "session_meta", timestamp: at(start), payload: { parent_thread_id: session, agent_path: `/root/${name}`, source: { subagent: { thread_spawn: { agent_role: null } } } } };
-  put(join(home, "codex/sessions/2026/12/28", `rollout-${i}.jsonl`), jsonl([head, ...finals.map(([s, text]) => ({ type: "event_msg", timestamp: at(s), payload: { type: "task_complete", last_agent_message: text } }))]));
+  put(join(home, "codex/sessions/2026/12/28", `rollout-${i}.jsonl`), jsonl([head, ...finals.map(([s, text]) => ({ type: "event_msg", timestamp: at(s), payload: text === undefined ? { type: "turn_aborted", reason: "interrupted" } : { type: "task_complete", last_agent_message: text } }))]));
 }
 const filled = () => ({
   spec: "docs/note.md",
@@ -212,6 +213,37 @@ test("Codex 는 이름 붙은 계획 검토자와 ralph 의 끝 줄로 봄", () 
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /실제로 돌린 회차 1\)[^]*아래가 전부임\n- implementation_reviewer_1 의 판정 줄: `VERDICT: APPROVE`\n- ralph 의 끝 줄: `RALPH COMPLETE iter=1`\n/);
   assert.ok(r.out.includes("`.omx/plans/page-plan.md`"));
+});
+
+// 실제 세션의 답. 보고가 이 좌석을 빼고 "구현을 본 검토자는 아래가 전부임" 이라고 적었다.
+const HELD = "Fingerprint 일치 여부를 확인하지 못해 판정은 보류합니다. 지시대로 파일을 수정하지 않았습니다.";
+const reviewed = (r) => /아래가 전부임\n([^]*?)\n\n/.exec(r.out)?.[1].split("\n");
+
+test("Codex: 판정 줄 없이 끝난 구현 검토자도 보고에 남고, 그것이 마지막이면 돌아감", () => {
+  const plan = [["orders_recon", 0, [3, "요구사항을 전달했습니다."]], ["plan_architect_r1", 4, [8, "VERDICT: APPROVE"]], ["plan_critic_r1", 9, [15, "VERDICT: APPROVE"]]];
+  const run = (...more) => project({ codex: true, seats: plan.concat(more) }).fill((d) => { d.ralph = "RALPH COMPLETE iter=1"; });
+  const first = ["implementation_reviewer_1", 30, [40, HELD]], second = ["implementation_reviewer_2", 50, [60, "VERDICT: APPROVE"]];
+  const r = run(first, ["input_qa", 45, [70, "PASS"]], second, ["plan_critic_r2", 80, [90, "VERDICT: APPROVE"]]);
+  assert.equal(r.rc, 0, r.out);
+  assert.deepEqual(reviewed(r), ["- implementation_reviewer_1: 판정 줄 없음(보류)", "- implementation_reviewer_2 의 판정 줄: `VERDICT: APPROVE`", "- ralph 의 끝 줄: `RALPH COMPLETE iter=1`"]);
+  for (const [end, why] of [[[80, HELD], "보류"], [[80, null], "답 없음"], [[80], "답 없음"]]) {
+    const last = run(second, ["orders_reviewer_3", 70, end]);
+    assert.equal(last.rc, 1);
+    assert.deepEqual(wrong(last), [`- reviews: 구현을 본 마지막 판정이 승인이 아님(orders_reviewer_3: "판정 줄 없음(${why})"). 그 단계로 돌아감`]);
+  }
+  const again = run(["implementation_reviewer_1", 30, [40, HELD], [55, "VERDICT: APPROVE"]]);
+  assert.equal(again.rc, 0, again.out);
+  assert.equal(reviewed(again)[0], "- implementation_reviewer_1 의 판정 줄: `VERDICT: APPROVE`", "다시 물어 받은 판정이 그 좌석의 답");
+});
+
+test("Claude Code: 판정 줄 없는 구현 검토자만 남기고, 계획 검토자와 다른 일을 한 좌석은 남기지 않음", () => {
+  const quiet = [["architect", 32, [34, "계획은 대체로 좋음"]], ["critic", 35, [38, HELD]], ["explore", 52, [54, "검토할 파일을 찾음"]], ["executor", 55, [58, "고침"]]];
+  const r = project({ seats: SEATS.slice(0, 5).concat(quiet, [["code-reviewer", 60, [62]], ["critic", 63, [66, HELD]], ["critic", 70, [75, "VERDICT: APPROVE"]]]) }).fill();
+  assert.equal(r.rc, 0, r.out);
+  assert.match(r.out, /실제로 돌린 회차 2\)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE \(참고 1건\)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`/);
+  assert.deepEqual(reviewed(r), ["- code-reviewer 9(code-reviewer): 판정 줄 없음(답 없음)", "- critic 10(critic): 판정 줄 없음(보류)", "- critic 11(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
+  const last = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]]) }).fill();
+  assert.deepEqual(wrong(last), ['- reviews: 구현을 본 마지막 판정이 승인이 아님(critic 6(critic): "판정 줄 없음(보류)"). 그 단계로 돌아감']);
 });
 
 test("앞 실행의 자료와 판정은 쓰지 않음", async () => {
