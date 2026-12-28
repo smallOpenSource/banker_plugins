@@ -332,6 +332,7 @@ banker uninstall        # 제거
 | SessionStart | `gptaku-pypatch` | 설치된 gptaku-core 판의 `hooks/py.sh` 가 Python 3.6 을 고르면 3.8 이상을 고르게 고치고 검증(3.5초 안, `BANKER_NO_GPTAKU_PATCH=1` 로 끔, 되돌리기 `banker gptaku-patch --revert`) |
 | Stop | `chain-stop` | `ultra-chain` 을 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이 세션의 실행이 진행 중인데 턴이 끝나려 하면 막고 다음 할 일을 냄. 사용자의 답을 기다리거나 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_CHAIN_CONTINUE=1` 로 끔 |
 | Stop | `run-stop` | `persona-feedback-ui` 를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 확인 1에 답한 뒤 확인 2까지, 그 뒤 마감까지 턴이 끝나려 하면 막고 다음 단계를 냄. 확인의 답을 기다리거나, 멈춤을 적었거나, 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_PERSONA_CONTINUE=1` 로 끔 |
+| Stop | `reply-check` | `video-build-guide`, `ultra-interview` 와 설치 스킬 5개(`motion-graphic-setup`, `setup-java`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`)를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이번 턴에 스크립트가 낸 보낼 글이 마지막 답에 없으면 한 번 막고 그 글을 돌려줌. `ultra-interview` 는 질문 글 없이 끝내려는 턴도 막음 |
 
 **setup 스킬이 사용자 설정 파일을 패치 (해당 스킬 실행 시)**
 

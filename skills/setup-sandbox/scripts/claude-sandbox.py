@@ -1,5 +1,5 @@
 # Claude Code 의 settings.json 에 sandbox 의 두 키(enabled, failIfUnavailable)만 합침. 다른 설정과 이미 있는 failIfUnavailable 은 그대로 둠.
-# 쓰기: python3 claude-sandbox.py <settings.json 의 절대 경로>   (Python 3.6 부터). 종료 0 켰거나 켜져 있음, 1 쓰지 않음
+# 쓰기: python3 claude-sandbox.py <settings.json 의 절대 경로>   (Python 3.6 부터). 종료 0 켰거나 켜져 있고 다시 읽어 확인함, 1 쓰지 않았거나 확인하지 못함
 # 지금 세션이 다른 macOS 샌드박스 안이면 쓰지 않음. 켜는 순간 이 세션의 Bash 가 모두 종료 71 로 막힘
 import json
 import os
@@ -41,6 +41,15 @@ def write(path, data):
         raise
 
 
+def reread(path, data):
+    """쓴 파일을 다시 읽어 넣은 것과 다르면 그 까닭"""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            return "" if json.dumps(json.load(f)) == json.dumps(data) else "넣은 값과 다름"
+    except (OSError, ValueError) as e:
+        return str(e)
+
+
 def main(path):
     data = {}
     if os.path.exists(path):
@@ -59,8 +68,11 @@ def main(path):
             end("Claude Code sandbox 설정을 쓰지 않음: 이 세션에서 macOS 샌드박스를 띄우지 못함(" + why + "). 켜면 이 세션의 Bash 가 모두 막힘. "
                 "바깥 샌드박스가 없는 터미널에서 칠 명령: python3 " + shlex.quote(os.path.abspath(__file__)) + " " + shlex.quote(path), 1)
         write(path, data)
+    wrong = reread(path, data)
+    if wrong:
+        end("Claude Code sandbox 설정: 확인 실패. 파일을 다시 읽었으나 켜졌다고 볼 수 없음: " + path + " (" + wrong + ")", 1)
     state = "이미 켜져 있어 바꾸지 않음" if box == before else "켬"
-    line = "Claude Code sandbox 설정: " + state + ". 파일: " + path + " (enabled=true, failIfUnavailable=" + json.dumps(box["failIfUnavailable"]) + "). 실제로 격리되는지는 미확인. 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈"
+    line = "Claude Code sandbox 설정: " + state + ". 파일: " + path + " (enabled=true, failIfUnavailable=" + json.dumps(box["failIfUnavailable"]) + "). 파일을 다시 읽어 확인함(JSON 이 맞고 두 값이 들어 있음). 실제로 격리되는지는 미확인(새로 띄운 Claude Code 에서만 알 수 있음). 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈"
     end(line + (". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임" if seatbelt else ""))
 
 

@@ -121,7 +121,13 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     // [마지막 답] 이 센 줄 수
     const lines = none.text.split("\n"), sent = lines.slice(1, lines.indexOf("[보낼 글 끝]"));
     assert.ok(none.text.includes(` 까지 ${sent.length}줄(빈 줄 포함)을 `) && none.text.includes(` 로 시작하는 줄부터 "${sent.at(-1)}" 까지`), none.text);
-    has(run(shell, ALL, { "python3 -c import json*": { out: 'sandbox={"enabled": true}\n' } }).note, /이 확인 때 \{"enabled": true\} .*실제로 격리되는지는 미확인$/);
+    // 켜져 있으면 확인하는 법까지 냄. bwrap 시험으로 알 수 있다고 안내한 세션이 있었다
+    const how = /^Claude Code 샌드박스의 격리를 확인하는 법: .*Claude Code 를 새로 띄워.*`touch ~\/sandbox-probe`.*터미널에서 치는 `bwrap` 이나 `codex sandbox` 로는 알 수 없음$/;
+    const json = (value) => run(shell, ALL, { "python3 -c import json*": { out: `sandbox=${value}\n` } }).note;
+    const on = json('{"enabled": true}');
+    has(on, /이 확인 때 \{"enabled": true\} .*실제로 격리되는지는 미확인$/);
+    has(on, how);
+    for (const off of ["null", '{"enabled": false}']) hasNot(json(off), how);
   });
 }
 

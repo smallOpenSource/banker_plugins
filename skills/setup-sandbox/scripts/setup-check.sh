@@ -109,10 +109,13 @@ check_codex() {
   else see 30 codex "$try" 'Codex 샌드박스 안에서 명령을 돌려 봄' '' "\`$try\`(위의 오류를 고친 뒤)"; fi
 }
 # settings.json 을 읽을 Python 은 3.6 이상이면 됨. python3 이 없는 Rocky 8 에는 dnf 가 쓰는 platform-python 이 있음
+# code.claude.com/docs/en/sandbox-setup 의 "Check that sandboxing works"
+PROBE='Claude Code 샌드박스의 격리를 확인하는 법: 홈이 아닌 프로젝트 폴더에서 Claude Code 를 새로 띄워 수동 승인 모드로 두고, `touch ~/sandbox-probe` 를 돌려 달라고 함. 샌드박스 밖(unsandboxed)에서 다시 돌리겠다는 물음은 거절함. `Read-only file system`(macOS 는 `Operation not permitted`) 오류로 실패하면 격리된 것이고, 파일이 생기면 격리되지 않은 것이니 그 파일을 지움. 터미널에서 치는 `bwrap` 이나 `codex sandbox` 로는 알 수 없음'
 check_claude() {
   if [ ! -f "$BK_JSON" ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 없음: $BK_JSON"; return; fi
   ns_run 20 now "NS_R=; for p in python3 python3.13 python3.12 python3.11 /usr/libexec/platform-python; do \$p -c 'import json' > /dev/null 2>&1 && { \$p -c 'import json, os; print(\"sandbox=\" + json.dumps(json.load(open(os.environ[\"BK_JSON\"], encoding=\"utf-8-sig\")).get(\"sandbox\")))'; NS_R=\$?; break; }; done; [ -n \"\$NS_R\" ] || { echo no-python; NS_R=1; }; (exit \$NS_R)"
   if [ "$CODE" = 0 ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 $(pick '^sandbox=.*' | cut -c9-) (null 은 없음): $BK_JSON. 실제로 격리되는지는 미확인"
+    case "$OUT" in *'"enabled": true'*) say note "$PROBE" ;; esac
   elif [ "$OUT" = no-python ]; then say note "Claude Code 의 sandbox 설정: 미확인. 파일은 있으나 읽을 Python 을 찾지 못함: $BK_JSON"
   elif [ -n "$(pick 'JSONDecodeError|AttributeError')" ]; then say no "Claude Code 의 sandbox 설정: $BK_JSON 의 글이 틀려 읽지 못함(오류: $(printf '%s\n' "$OUT" | tail -n 1)). 칠 명령: 없음(그 줄을 고침)"
   else say note "Claude Code 의 sandbox 설정: 미확인. $BK_JSON 을 읽지 못함($(code), 오류: $(why))"; fi

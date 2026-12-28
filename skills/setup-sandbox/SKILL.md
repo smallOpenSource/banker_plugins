@@ -1,6 +1,12 @@
 ---
 name: setup-sandbox
 description: "OS 를 감지해 에이전트 샌드박스의 공통 기반을 설치. Linux 는 bubblewrap, socat, userns 설정, macOS 는 Seatbelt, Windows 는 AppContainer. rust 와 cargo 도 설치하고 git 의 `safe.directory` 를 설정. 'setup-sandbox'/'샌드박스 설치'/'bubblewrap 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -180,7 +186,8 @@ Claude Code 의 Bash 도구 샌드박스는 `$CLAUDE_CONFIG_DIR/settings.json`(�
 ```bash
 bash "<S>/scripts/configure.sh" claude
 ```
-- 보고에는 이 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 그대로 옮긴다. 설정 파일은 거기 찍힌 절대 경로로만 적는다.
+- 보고에는 이 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 그대로 옮긴다. 설정 파일은 거기 찍힌 절대 경로로만 적는다. 칠 명령의 경로도 찍힌 그대로 두고 `<S>` 같은 자리표시로 바꾸지 않는다.
+- 이 명령이 쓴 파일을 다시 읽어 JSON 과 두 값을 확인하므로, 확인 명령(`python3 -c`, `grep` 등)을 따로 짓지 않는다.
 - 쓴 뒤 Bash 가 `sandbox_apply: Operation not permitted`(종료 71)로 막히면 방금 켠 `sandbox.enabled` 가 방아쇠다. 그렇다는 것과 되돌리는 법(그 파일의 `sandbox.enabled` 를 `false` 로)을 적는다. 막힌 뒤에 부른 명령은 돌지 않은 것이므로 거기서 아무것도 읽어 내지 않는다. 되는 것은 7단계에서 이미 받은 글로 답하고, 언제 잰 것인지 적는다.
 - Python 을 찾지 못했다고 나오면(macOS 는 7단계의 글에 "이미 다른 macOS 샌드박스 안" 이 없을 때만) 파일 도구로 같은 경로의 두 키만 고치고, 고친 절대 경로를 적는다.
 - `enabled`/`failIfUnavailable` 은 확인된 키다. `sandbox` 객체는 이 외에도 `network`·`excludedCommands`·
@@ -201,8 +208,7 @@ bash "<S>/scripts/configure.sh" claude
 - **`tomllib` 때문에 Python 을 깔지 않는다**: 묶음이 없는 Intel Mac 에서 Homebrew 의 `python@3.12` 는
   소스 빌드라 20분 넘게 돌며 PC 를 멈추게 했다(2026-12-28 실측). 6단계는 있는 Python 으로 된다.
 - **config.toml 패치 범위**: `sandbox_mode` 치환은 첫 `[` 헤더 이전(root)만 대상이라 `[profiles.*]`
-  하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode "${CODEX_HOME:-$HOME/.codex}/config.toml"` 로
-  한 번 눈으로 확인하는 습관을 권장한다.
+  하위 override 는 건드리지 않는다.
 - **git safe.directory `'*'` 범위**: 통제된 팀/컨테이너 환경을 전제한다 - 불특정 다중 사용자 공유 서버엔
   과하다.
 - **rustup 은 셸 rc 를 건드린다**: 새 셸을 열거나 `source ~/.cargo/env` 해야 `cargo` 가 바로 잡힌다.
