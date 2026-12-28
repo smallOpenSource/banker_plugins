@@ -2028,6 +2028,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // before the proposal, left the license out of its report, and wrote an effort that no seat had
     ['skills/persona-feedback-ui/SKILL.md', /두 확인에서만 묻고 턴을 끝낸다\. 그 밖에는[^\n]*묻지 않고 같은 턴에서 이어 간다/],
     // a run called a picture of empty boxes 'no broken Korean': Java had no font for it and fc-list showed one
+    // a session said "no soffice" on a machine that has one: the skill text took it for granted and never looked
+    ['skills/arch-diagram/SKILL.md', /`node "<S>\/render-pptx\.mjs" <pptx>` 를 실행함[^]*종료 1: LibreOffice 는 있으나[^\n]*나온 까닭을 적음[^]*종료 3: 찾지 못함\. LibreOffice\(soffice\)가 없다는 말은 이때만 함[^]*`보고할 줄:` 을 보고에 그대로/, /\(soffice 없음\)/],
     ['skills/arch-diagram/SKILL.md', /렌더 전에 `node "<S>\/check-hangul\.mjs" <jar> <puml>`[^]*글꼴을 설치할지 물음[^]*종료 0 이 아니면 그림을 어떻게 보았든 "한글 깨짐 없음" 이라 적지 않음/, /CJK\) → PlantUML PNG 한글 정상/],
     // a Codex run asked at checkpoint 2 and slept for two hours inside the turn instead of ending it
     ['skills/persona-feedback-ui/SKILL.md', /`request_user_input_async`\)면 번호 목록을 마지막 답으로 보내고 턴을 끝냄\. `sleep` 으로 기다리지 않음/, /답을 기다림/],
