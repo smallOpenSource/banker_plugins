@@ -11,7 +11,6 @@ import { preload, run as vbg, temp } from './lab.test.mjs';
 import { viewOf } from './page.mjs';
 import { BASES, PROOF, PROVEN, tellLine } from './proof.mjs';
 import { inputOf, loadSpec, rowFor, rowsFor, serviceNames, tagsIn } from './spec.mjs';
-import { runStatus } from './status.mjs';
 import { save, sniffImage, sniffSound, sniffVideo, tidy, versions } from './store.mjs';
 import { COMMANDS } from './vbg.mjs';
 
@@ -582,7 +581,7 @@ test('add: 칸 이름이 밖을 가리키면 2', async (t) => {
   for (const [slot, change] of BAD) {
     fs.writeFileSync(path.join(dir, 'kit.json'), good);
     rewrite(dir, change);
-    for (const args of [['add', '--slot', slot, '--file', png], ['status'], ['status', '--wait', '1'], ['inspect'], ['inspect', '--slot', slot], ['edit', '--segment', 'a'], ['merge']]) {
+    for (const args of [['add', '--slot', slot, '--file', png], ['status'], ['inspect'], ['inspect', '--slot', slot], ['edit', '--segment', 'a'], ['merge']]) {
       const r = await direct(args[0], '--dir', dir, ...args.slice(1));
       assert.equal(r.code, 2, `${args.join(' ')}: ${r.reason}`);
       assert.match(r.reason, /칸 이름이 맞지 않음.*(images|clips|voices)\[\d\]/, args.join(' '));
@@ -599,10 +598,10 @@ test('add 와 status: 넣은 판, 새로 온 것, 다음 할 일', (t) => {
   fs.writeFileSync(png, PNG);
   assert.equal(run('status', '--dir', dir).last.next, '만들 차례: boat, arrive, story, music');
   assert.equal(run('add', '--dir', dir, '--slot', 'boat', '--file', png).code, 0);
-  const s = run('status', '--dir', dir, '--wait', '1');
+  const s = run('status', '--dir', dir);
   assert.equal(s.code, 0);
   assert.deepEqual([s.last.fresh, s.last.next], [['boat'], '만들 차례: leave, arrive, story, music']);
-  assert.equal(run('status', '--dir', dir, '--wait', '0.002').code, 4);
+  assert.deepEqual([run('status', '--dir', dir).last.fresh, run('status', '--dir', dir).code], [[], 0], '새로 온 것이 없어도 바로 끝남');
   assert.equal(run('add', '--dir', dir, '--slot', '없음', '--file', png).code, 2);
   assert.equal(run('add', '--dir', dir, '--slot', 'leave', '--file', png).code, 2);
 });
@@ -645,7 +644,7 @@ test('status: 실패한 실행 뒤에도 새 파일을 다시 알림', async (t)
   assert.deepEqual(run('status', '--dir', dir).last.fresh, []);
 });
 
-test('status --wait: 지우고 다시 올린 판', async (t) => {
+test('status: 지우고 다시 올린 판', async (t) => {
   const { dir } = look(t, 'muse');
   const [root, seen] = [path.join(dir, 'upload'), path.join(dir, 'out/seen.json')];
   const fresh = async () => (await direct('status', '--dir', dir)).fresh;
@@ -655,32 +654,13 @@ test('status --wait: 지우고 다시 올린 판', async (t) => {
   assert.deepEqual([await fresh(), await fresh()], [['boat'], []]);
   fs.unlinkSync(path.join(root, 'boat/1.png'));
   await put(root, 'boat', 'image', PNG);
-  const again = run('status', '--dir', dir, '--wait', '0.002');
-  assert.deepEqual([again.code, again.last.fresh], [0, ['boat']]);
+  assert.deepEqual(await fresh(), ['boat']);
   await put(root, 'boat', 'image', PNG);
   assert.deepEqual(await fresh(), ['boat']);
   when('1.png', 2000);
   fs.unlinkSync(path.join(root, 'boat/2.png'));
   assert.deepEqual(await fresh(), [], '나중 판을 지워 앞 판이 남은 것은 새로 온 것이 아님');
   for (const [old, want] of [['{"boat":1}', []], ['{"boat":0}', ['boat']], ['{}', ['boat']], ['null', ['boat']], ['{', ['boat']]]) { fs.writeFileSync(seen, old); assert.deepEqual(await fresh(), want, `옛 기록 ${old}`); }
-});
-
-test('status --wait: 도중에 kit.json 이 깨져도 이어감', async (t) => {
-  const { dir } = look(t, 'muse');
-  const kit = path.join(dir, 'kit.json');
-  const good = fs.readFileSync(kit, 'utf8');
-  t.mock.method(console, 'log', () => {});
-  /** 기다리기 시작한 뒤에 그 일을 함. */
-  const during = (minutes, act) => { const wait = runStatus(dir, minutes); setTimeout(act, 200); return wait; };
-  const got = await during('1', () => { fs.writeFileSync(kit, '{'); put(path.join(dir, 'upload'), 'boat', 'image', PNG); });
-  assert.deepEqual([got.code, got.fresh], [0, ['boat']]);
-  hit(got.notes, /kit\.json 을 읽지 못해 앞의 칸 목록을 씀.*바른 JSON/);
-  for (const [bad, re] of [['{', /바른 JSON/], [good.replace('"boat"', '"../boat"'), /칸 이름이 맞지 않음/]]) {
-    fs.writeFileSync(kit, good);
-    await assert.rejects(during('0.015', () => fs.writeFileSync(kit, bad)), (e) => e.code === 2 && re.test(e.message), '시간이 다 되어도 틀리면 그 까닭');
-  }
-  fs.writeFileSync(kit, good);
-  await assert.rejects(during('0.015', () => { fs.writeFileSync(kit, '{'); setTimeout(() => fs.writeFileSync(kit, good), 100); }), { code: 4 }, '고친 뒤에는 앞의 잘못을 말하지 않음');
 });
 
 test('인자: 모르는 것, 값 없는 것은 2. = 로 붙여도 됨', (t) => {

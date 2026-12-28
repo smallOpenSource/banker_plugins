@@ -278,9 +278,9 @@ export function idleMinutes(value) {
   return n;
 }
 
-/** Calls `quit` once `server` has had no request for `minutes`. */
+/** Calls `quit` once `server` has had no request for `minutes`. The timer keeps no closed server's process alive. */
 export function endWhenIdle(server, minutes, quit) {
-  const idle = setTimeout(quit, minutes * 60_000);
+  const idle = setTimeout(quit, minutes * 60_000).unref();
   server.on('request', () => idle.refresh());
 }
 

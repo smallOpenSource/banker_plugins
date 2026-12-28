@@ -6,9 +6,9 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { CODE, Stop, inside, makeDir, real, wrong } from './common.mjs';
+import { CODE, HERE, Stop, inside, makeDir, real, wrong } from './common.mjs';
 import { mergedFile, pageSlots, shownFiles } from './page.mjs';
-import { LOOPBACK, answersPid, decodePath, forgetSelf, hostAllowed, hostWarning, isRunning, listen, portMatches, readState, stopServer, thisMachine, urlFor, writeState } from './preview-lib.mjs';
+import { LOOPBACK, answersPid, decodePath, endWhenIdle, forgetSelf, hostAllowed, hostWarning, idleMinutes, isRunning, launch, listen, portMatches, readState, stopServer, thisMachine, urlFor, writeState } from './preview-lib.mjs';
 import { FILE_NAME, LIMIT, save, tidy } from './store.mjs';
 
 const TYPES = { html: 'text/html; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac' };
@@ -130,6 +130,10 @@ function portOf(asked) {
   return port;
 }
 
+function minutesOf(asked) {
+  try { return idleMinutes(asked); } catch (e) { throw wrong(e.message); }
+}
+
 const STOPPED = { stopped: '서버를 끔', 'no-state': '이 폴더의 서버가 켜져 있지 않음', 'not-running': '이 폴더의 서버가 이미 꺼져 있음' };
 async function stop(dir) {
   const got = await stopServer(stateFile(dir));
@@ -137,19 +141,24 @@ async function stop(dir) {
   throw wrong(`서버를 끄지 못함(${got.reason})`, `Codex 샌드박스면 승인을 청해 다시 끔. 기록된 PID 와 답하는 PID 가 다르면 건드리지 않음. ${stateFile(dir)} 를 봄`);
 }
 
+/** 파일이 오기를 기다리는 명령은 없음. 사용자의 답이 다음 턴을 엶. */
+const tell = (url) => `사용자에게 주소를 주고, 다 올리면 말해 달라고 한 뒤 턴을 끝냄. 답을 받은 턴에 status 를 돌림: ${url}`;
+
 async function already(dir, host, port) {
   if (!(await isRunning(stateFile(dir)))) return null;
   const st = readState(stateFile(dir));
   if (st.host !== host || !portMatches(st, port)) throw wrong(`이 폴더의 서버가 이미 켜져 있음: ${st.url}`, '--stop 으로 끄고 다시 띄움');
-  return { code: CODE.ok, reason: '이미 켜져 있음', next: `사용자에게 주소를 줌: ${st.url}`, url: st.url, port: st.port, pid: st.pid };
+  return { code: CODE.ok, reason: '이미 켜져 있음', next: tell(st.url), url: st.url, port: st.port, pid: st.pid };
 }
 
-/** 신호를 받으면 서버를 닫음. 열린 연결까지 닫는 함수를 돌려줌. */
-function closeOnSignal(server, dir) {
+/** 신호를 받거나 minutes 분 동안 요청이 없으면 서버를 닫음. 열린 연결까지 닫는 함수를 돌려줌. */
+function closeAtEnd(server, dir, minutes) {
   const open = new Set(); // closeAllConnections 는 Node 18.2 부터라 열린 연결을 따로 적어 둠
   server.on('connection', (s) => { open.add(s); s.once('close', () => open.delete(s)); });
   const close = () => { server.close(); for (const s of open) s.destroy(); };
-  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(sig, () => { forgetSelf(stateFile(dir)); close(); });
+  const quit = () => { forgetSelf(stateFile(dir)); close(); };
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(sig, quit);
+  endWhenIdle(server, minutes, quit);
   return close;
 }
 
@@ -161,23 +170,35 @@ export function hostNotice(host) {
 
 const noServer = (e) => new Stop(CODE.input, `서버를 띄우지 못함: ${e.message}`, ['EPERM', 'EACCES'].includes(e.code) ? 'Codex 샌드박스면 승인을 청해 다시 띄움. 아니면 1024 이상의 --port 를 주거나 뺌' : '다른 --port 를 주거나 빼고 다시 띄움');
 
-export async function runServe(dir, a) {
-  if (a.stop) return stop(dir);
-  const [host, port] = [hostOf(a.host), portOf(a.port)];
-  if (!fs.existsSync(path.join(dir, 'index.html'))) throw wrong('작업 페이지(index.html)가 없음', 'page 를 먼저 돌림');
-  const running = await already(dir, host, port);
-  if (running) return running;
+/** 이 프로세스에서 서버를 돌림. 끌 때까지 끝나지 않음. */
+async function serveHere(dir, { host, port, minutes }) {
   await tidy(dir);
   const server = app(dir);
-  const close = closeOnSignal(server, dir);
+  const close = closeAtEnd(server, dir, minutes);
   const got = await listen(server, { host, port }).catch((e) => { throw noServer(e); });
-  const url = urlFor(host, got);
+  const st = { pid: process.pid, port: got, requestedPort: port || got, host, url: urlFor(host, got), dir };
   try {
     makeDir(path.join(dir, 'out'));
-    writeState(stateFile(dir), { pid: process.pid, port: got, requestedPort: port || got, host, url, dir });
+    writeState(stateFile(dir), st);
   } catch (e) { close(); throw e; } // 기록이 없으면 --stop 이 찾지 못하는 서버가 남음
   for (const out of [process.stdout, process.stderr]) out.on('error', () => {}); // 읽던 쪽이 닫혀도 서버는 그대로 돎
-  const warned = hostNotice(host);
+  return st;
+}
+
+/** 서버를 따로 띄우고, 답하기 시작하면 돌아옴. */
+const serveApart = (dir, { host, port, minutes }) => launch(path.join(HERE, 'vbg.mjs'), ['serve', '--dir', dir, '--host', host, '--port', String(port), '--minutes', String(minutes)], stateFile(dir))
+  .catch((e) => { throw wrong(e.message, '까닭에 적힌 명령으로 다시 띄움'); });
+
+export async function runServe(dir, a) {
+  if (a.stop) return stop(dir);
+  const o = { host: hostOf(a.host), port: portOf(a.port), minutes: minutesOf(a.minutes) };
+  if (!fs.existsSync(path.join(dir, 'index.html'))) throw wrong('작업 페이지(index.html)가 없음', 'page 를 먼저 돌림');
+  const running = await already(dir, o.host, o.port);
+  if (running) return running;
+  const { url, port, pid } = await (a.foreground ? serveHere : serveApart)(dir, o);
+  const warned = hostNotice(o.host);
   if (warned) console.error(warned);
-  return { code: CODE.ok, reason: port && port !== got ? `${port} 포트는 쓰는 중이라 ${got} 로 띄움` : '작업 페이지를 띄움. 이 명령은 --stop 할 때까지 돎', next: `사용자에게 주소를 줌: ${url}`, url, port: got, pid: process.pid };
+  const up = o.port && o.port !== port ? `${o.port} 포트는 쓰는 중이라 ${port} 로 띄움` : '작업 페이지를 띄움';
+  const life = a.foreground ? '이 명령은 --stop 할 때까지 돎' : '서버는 따로 돎';
+  return { code: CODE.ok, reason: `${up}. ${life}. 마지막 요청 뒤 ${o.minutes}분에 스스로 꺼짐`, next: tell(url), url, port, pid };
 }
