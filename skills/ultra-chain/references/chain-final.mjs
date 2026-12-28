@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
-import { CANCEL_FIRST, ralphOn } from "./ralph-signoff.mjs";
+import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
@@ -242,7 +242,7 @@ function held(dir) {
   const run = readRun(dir);
   if (run.runtime === "codex" || !run.repo || !ralphOn(run.repo, process.env)) return "";
   const halted = !["done", "running"].includes(summarize(readEvents(dir).events).overall);
-  return `${notYet(dir)}${CANCEL_FIRST}\n${halted ? "멈춘 실행이라 승인 기록과 closeout 은 하지 않고 cancel 만 부른다.\n" : ""}`;
+  return `${notYet(dir)}${halted ? "멈춘 실행이라 승인 기록과 closeout 은 하지 않고 cancel 만 부른다.\n" : ""}${cancelFirst(finalCommand(dir))}\n`;
 }
 
 function keep(file, text) {

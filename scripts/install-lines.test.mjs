@@ -268,7 +268,7 @@ test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
 });
 
 // 스킬에서 mac 이 brew 로 까는 줄. 묶음이 없으면(Intel Mac) 소스부터 빌드하므로 먼저 --dry-run 의 예고를 본다
-const BREW = [["docs-setup", "graphviz"], ["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg"], ["3d-intro-setup", "ffmpeg"], ["setup-java", "openjdk@21"], ["setup-tmux", "tmux"], ["setup-python", "python@3.11"]];
+const BREW = [["motion-graphic-setup", "node"], ["motion-graphic-setup", "ffmpeg"], ["3d-intro-setup", "ffmpeg"], ["setup-java", "openjdk@21"], ["setup-tmux", "tmux"], ["setup-python", "python@3.11"]];
 const brewLine = (skill, name) => read(`skills/${skill}/SKILL.md`).match(/brew install --dry-run [^\n`]*/g)?.find((l) => l.endsWith(`|| brew install ${name}`)) || "";
 
 test("brew 로 까는 줄은 묶음이 있으면 바로 깔고, 소스 빌드가 예고되면 목록만 찍고 깔지 않음", { skip: process.platform === "win32" && "macOS 의 bash 블록" }, (t) => {
@@ -314,10 +314,10 @@ test("예고를 보지 않는 brew install 이 없고, 묶음이 없을 때의 �
 test("docs-setup 의 plantuml 래퍼는 dot 이 없을 때만 Smetana 로 그리게 함", { skip: process.platform === "win32" && "bash 래퍼" }, (t) => {
   const dir = mkdtempSync(join(tmpdir(), "banker-plantuml-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const body = readFileSync(join(ROOT, "skills/docs-setup/SKILL.md"), "utf8").match(/cat > ~\/bin\/plantuml <<'EOF'\n([\s\S]*?)\nEOF\n/)[1];
+  const body = readFileSync(join(ROOT, "skills/docs-setup/scripts/unix-setup.sh"), "utf8").match(/cat <<'EOF'\n([\s\S]*?)\nEOF\n/)[1];
   // 이 PC 에 깔린 dot 이 결과를 바꾸지 않게 정해 둔 자리는 임시 폴더로 돌림
-  const wrapper = body.replace(/ \/(?:opt|usr)\/\S*\/dot\b/g, (m) => ` ${dir}${m.trim()}`);
-  assert.equal(wrapper.split(dir).length, 5);
+  const wrapper = body.replace(/ \/(?:opt|usr)\/\S*\/(?:dot|openjdk\/bin\/java)\b/g, (m) => ` ${dir}${m.trim()}`);
+  assert.equal(wrapper.split(dir).length, 7);
   const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, `#!/bin/bash\n${text}\n`); chmodSync(path, 0o755); };
   put(join(dir, "bin/java"), 'printf "%s|" "$@"');
   const run = (env = {}) => spawnSync("/bin/bash", ["--norc", "-c", wrapper, "plantuml", "-tpng", "a b.puml"], { encoding: "utf8", env: { HOME: "/h", PATH: join(dir, "bin"), ...env } }).stdout;
@@ -328,6 +328,10 @@ test("docs-setup 의 plantuml 래퍼는 dot 이 없을 때만 Smetana 로 그리
   assert.equal(run({ PATH: `${join(dir, "bin")}:${join(dir, "own")}` }), plain);
   put(join(dir, "opt/homebrew/bin/dot"), "");
   assert.equal(run(), plain);
+  // PATH 에 java 가 있으면 그것을, 없으면 Homebrew 의 openjdk 를 부름
+  put(join(dir, "opt/homebrew/opt/openjdk/bin/java"), "echo keg");
+  assert.equal(run(), plain);
+  assert.equal(run({ PATH: join(dir, "own") }), "keg\n");
 });
 
 test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 설정에 NODE_PATH 를 넣게 하지 않음", () => {

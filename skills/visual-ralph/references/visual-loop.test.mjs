@@ -475,11 +475,12 @@ test("a repo that names its values another way, or a run that added few, is not 
 
 test("after the 90 the steps end with cancel and then the report, and the report gives no text while ralph is on", (t) => {
   const { dir, run, state } = repoRun(t);
-  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify, cancel[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*visual-loop\.mjs' report /);
+  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify 까지 함\. cancel 은 아직 부르지 않음[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*cancel 을 부르라고 하니[^\n]*visual-loop\.mjs' report /);
   state({ active: true, started_at: new Date().toISOString() });
   const held = run("report", ...DONE, "--out", join(dir, "out.md"));
   assert.equal(held.status, 1);
-  assert.match(held.stdout, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`/);
+  assert.match(held.stdout, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel` 을 인자 없이[^]*\nnode '[^\n]*visual-loop\.mjs' report '[^\n]*' --ralph '[^\n]*--out '[^\n]*out\.md'\n$/, "cancel 뒤에 돌릴 명령이 맨 끝");
+  assert.match(run("report", ...DONE, "--closeout", "can't close").stdout, /바로 앞에 실행한 report 명령을 인자까지 그대로 다시 실행한다\n$/, "따옴표가 든 값은 명령으로 옮기지 않음");
   assert.ok(!held.stdout.includes("[보낼 글]") && !existsSync(join(dir, "report.md")) && !existsSync(join(dir, "out.md")));
   rmSync(join(dir, "../../../state"), { recursive: true });
   const r = run("report", ...DONE, "--closeout", "the PRD still has incomplete stories");
