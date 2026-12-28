@@ -164,7 +164,7 @@ test("a plan under review does not stop without ralph-qa's report, or the reason
   assert.deepEqual(readEvents(dir).events.map((e) => [e.status, e.stopBack]), [["note", true]], "the send-back alone");
   assert.equal(appendEvent(dir, stop, new Date(), { none: "지움" }).declared.none, "지움");
   const unagreed = runAt(FIRST);
-  assert.throws(() => appendEvent(unagreed, stop), (e) => /아직 기록하지 않았습니다/.test(e.message) && !/--report/.test(e.message), "--auto: sent back once, not for a report");
+  for (let i = 0; i < 2; i++) assert.throws(() => appendEvent(unagreed, stop), (e) => /아직 기록하지 않았습니다/.test(e.message) && !/--report/.test(e.message), "--auto: sent back, not for a report");
   assert.equal(appendEvent(unagreed, stop).status, "stopped", "ralplan that did not agree has no such report");
 });
 

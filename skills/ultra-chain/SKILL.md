@@ -106,7 +106,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지 |
 | 하위 에이전트 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부름. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 모두 끝날 때까지 다시 부름. 끝나도 세션을 다시 부르지 않으므로 그 전에 턴을 끝내지 않음 |
 | 오래 도는 명령 | Bash `run_in_background`(끝나면 알림이 옴), 멈출 때 `TaskStop` | `exec_command` 를 `tty: true` 로 띄우고 같은 턴에서 끝날 때까지 `write_stdin` 으로 출력을 받음(끝나도 알림이 오지 않음). 멈출 때 그 세션에 `write_stdin` 으로 Ctrl-C(`\u0003`). `tty` 없이 띄운 작업은 PID 로 멈춤 |
-| 켜진 모드 확인과 끄기 | `state_list_active`, `/oh-my-claudecode:cancel` | `omx state list-active --json`, `$cancel` |
+| 켜진 모드 확인과 끄기 | `state_list_active`, `/oh-my-claudecode:cancel`. 상태 도구의 `session_id` 는 `$CLAUDE_CODE_SESSION_ID` 의 값(실행 번호가 아님) | `omx state list-active --json`, `$cancel` |
 | 이어 하기 메모 | OMC 작업 노트에 덧붙이기(`notepad_write_working`). 우선 노트는 통째로 바뀌므로 쓰지 않음 | `.omx/notepad.md` 에 한 줄 덧붙이기 |
 | 실행 기록 기본 폴더 | `.omc/ultra-chain/` | `.omx/ultra-chain/` |
 
@@ -397,7 +397,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 빌드와 린트도 성공 때 조용한 꼴을 쓴다. 예: `vite build --logLevel error`(파일 크기 줄이 나오지 않는다)
      - 이 머신이 Windows 면 POSIX 꼴(`grep`)이 돌지 않는다. PowerShell 의 `Select-String -NotMatch` 같은 같은 뜻의 꼴을 쓴다
    - ralph 를 부른 직후 `state_read` 로 ralph 상태를 읽고, 이 세션의 `prd.json`(`.omc/state/sessions/<id>/prd.json`, `OMC_STATE_DIR` 이 있으면 그 아래)이 있는지 본다. ralph 상태를 만드는 것은 프롬프트의 `ralph` 키워드 훅과, Skill(ralph) 호출 뒤의 PostToolUse 훅 `post-tool-verifier.mjs` 다(OMC 5.8.4~5.29.1 에서 확인). 둘 다 이 세션의 `prd.json` 은 만들지 않으니 늘 이 연쇄가 쓴다. 변경이 작아도 코드를 고치기 전에 쓴다. 저장소의 `.omc/prd.json` 에 `stories` 칸만 있으면 OMC 가 만든 처음 틀이고 PRD 가 아니다. 0.34.0 이하의 banker `omc-patch` 가 적용된 OMC 는 그 PostToolUse 훅이 빠져 있어, Skill 로만 불렀으면 상태도 없다. `--critic=critic` 은 훅에는 읽히지 않는다(ralph 스킬 본문은 읽는다).
-     - 지금 세션 id 는 `.omc/state/sessions/*/session-started.json` 가운데 `cwd` 가 이 저장소이고 `started_at` 이 가장 늦은 파일의 `session_id` 다. 같은 저장소에 세션이 둘 이상 떠 있어 가리기 어려우면 사용자에게 묻는다.
+     - 지금 세션 id 는 `handoff` 에 적힌 `session_id`(Bash 의 `$CLAUDE_CODE_SESSION_ID`)다. 실행 폴더의 번호는 세션 id 가 아니다.
      - `state_write` 는 상태 파일을 통째로 바꾼다. 고칠 때는 읽은 상태의 칸을 모두 두고 한 칸만 바꿔 통째로 쓴다. `session_id` 는 도구 인자와 `state` 안에 둘 다 넣는다. 본문의 `session_id` 가 다르면 Stop 훅이 루프를 잇지 않는다.
      - 상태가 있는데 `critic_mode` 가 `critic` 이 아니면 그 칸만 `critic` 으로 바꿔 쓴다. 5.7.1 의 Stop 훅은 이 칸을 읽지 않으니 기록용이다. 실제 검토자는 아래 3 에서 ralph 보고로 확인한다.
      - 상태가 없으면 OMC 의 `RalphLoopState` 칸으로 쓴다: `active: true`, `iteration: 1`, `max_iterations: 10`, `started_at`(지금 ISO 시각), `prompt`(ralph 에 넘긴 인자를 500자 안으로), `session_id`, `project_path`(저장소 루트), `prd_mode: true`, `critic_mode: "critic"`. OMC 판이 바뀌었으면 그 판의 `src/hooks/ralph/loop.ts` 를 따른다.
@@ -405,7 +405,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - OMC 의 내부 모듈(`dist/` 아래)을 불러 PRD 나 상태를 만들지 않는다. 판이 다른 내부 API 를 부르게 된다. 이 확인과 고친 것을 `build` 의 `note` 에 적는다.
 3. ralph 가 끝까지 가게 둔다(검토자 승인, deslop, 회귀 확인). Claude Code 의 끝맺음은 이 차례다.
    - **승인 기록**: 검토자가 승인하면 `node "<S>/references/ralph-signoff.mjs" "<저장소>"`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다.
-   - **closeout, verify, cancel**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`, `/oh-my-claudecode:cancel` 을 한다. 승인 기록이나 closeout 이 거부하고 풀 수 없으면 거부한 줄을 `build` 의 `note` 에 `checklist` 의 `{"item": "ralph closeout 거부", "why": "<거부한 줄>"}` 로 적고 다음으로 간다.
+   - **closeout, verify, cancel**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`, `/oh-my-claudecode:cancel` 을 한다. cancel 이 부르는 상태 도구에도 `handoff` 의 `session_id` 를 준다. 승인 기록이나 closeout 이 거부하고 풀 수 없으면 거부한 줄을 `build` 의 `note` 에 `checklist` 의 `{"item": "ralph closeout 거부", "why": "<거부한 줄>"}` 로 적고 다음으로 간다.
    - cancel 은 구현 단계의 끝이지 연쇄의 끝이 아니다. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 이어 간다. ralph 가 아직 도는 동안 6단계를 시작하지 않는다.
 
    끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
@@ -542,7 +542,7 @@ node "<S>/references/chain-final.mjs" "<run>"
 - 이 명령이 기록에서 최종 보고를 완성해 낸다: `headline` 과 사람이 볼 것의 수, 단계 표, 3단계와 6단계의 ralph-qa 선언 블록(좌석, 게이트 블록, 판정 줄, 반복 수), 시험 표, 사람이 볼 것, 미검증과 남은 일, 바꾼 것, 보고서 주소와 서버를 끄는 명령, 다음 선택지. 기록에 없는 것은 "기록 없음" 으로 적는다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다.** 줄이거나 다시 쓰거나 덧붙이지 않는다. 손으로 쓴 요약은 이 스킬의 최종 보고가 아니다. 출력이 잘렸으면 `<run>/final.md` 를 끝까지 읽는다.
 - 출력이 `[다음 차례]` 로 시작하면 끝나지 않은 단계가 있다. 그 일을 먼저 한다.
-- 종료 1 로 `아직 보내지 않음` 이 나오면 ralph 가 켜져 있다. 그대로 답을 내면 OMC 의 Stop 훅이 막는다. 그 글대로 `/oh-my-claudecode:cancel` 까지 하고, 같은 턴에서 이 명령을 다시 돌린다. cancel 의 정리 글은 답으로 내지 않는다.
+- 종료 1 로 `아직 보내지 않음` 이 나오면 ralph 나 ralplan 이 켜져 있다. 그대로 답을 내면 OMC 의 Stop 훅이 막는다. 출력에 적힌 호출을 그대로 부르고, 같은 턴에서 이 명령을 다시 돌린다. 세 번째에는 이 명령이 스스로 끄고 글을 낸다.
 - 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 같은 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다.
 - 스크립트는 기록에 있는 것만 안다. 기록만 한 비차단 지적처럼 사용자가 알아야 하는데 아직 기록에 없는 것은 `share` 의 끝을 기록할 때 `checklist` 로 넣는다. 보내기 전에 빠진 것을 알았으면 글에 덧붙이지 않고 `note` 의 `checklist` 로 넣은 뒤 다시 돌린다.
 - 선언 블록은 `--report` 로 넣은 원문에서 옮겨진다. `게이트(관측)` 부터 `연언항` 까지는 마지막 `gate` 가 낸 글(`<g>/gate-block.md`)이라 줄이거나 다시 쓰지 않는다. 반복 수는 `반복: <돈 횟수>/<--max, 주지 않았으면 5>` 다.
@@ -590,9 +590,9 @@ node "<S>/references/chain-final.mjs" "<run>"
 - 6단계: ralph-qa `INCONCLUSIVE` 나 한도 소진.
 - 사용자가 멈추라고 하면 켜진 모드를 끄고(런타임 대응 표) `stopped` 와 이유를 기록한다.
 
-조사 하나가 실패한 것(예: `lfm` 의 검사 미통과)은 여기에 들지 않는다. 못 한 조사로 적고 이어 간다. `--auto` 에서 단계가 남겨야 할 것을 남기지 않고 `stopped` 나 `failed` 를 적으면 기록 스크립트가 한 번 돌려보내니 출력의 `[지금 할 일]` 을 한다. 3, 5, 6단계의 검토에 회차가 남았을 때도 돌려보낸다. 검토자끼리 의견이 다른 것은 멈출 까닭이 아니다. 그래도 위의 조건이면 같은 명령을 다시 돌린다.
+조사 하나가 실패한 것(예: `lfm` 의 검사 미통과)은 여기에 들지 않는다. 못 한 조사로 적고 이어 간다. `--auto` 에서 단계가 남겨야 할 것을 남기지 않고 `stopped` 나 `failed` 를 적으면 기록 스크립트가 돌려보내니 출력의 `[지금 할 일]` 을 한다. 3, 5, 6단계의 검토에 회차가 남았을 때도 돌려보낸다. 이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니다. 검토자끼리 의견이 다른 것은 멈출 까닭이 아니다. 그래도 위의 조건이면 같은 명령을 다시 돌린다.
 
-멈출 때는 `stopped` 나 `failed` 와 `reason` 을 기록하고, 켜진 ralph 를 cancel 로 끈 뒤 최종 보고의 명령을 돌려 그 글을 마지막 답으로 보낸다(8단계 보고서도 이 명령이 만듦). 이때 `trace` 는 기록하지 않는다. 기록하면 멈춘 실행이 다시 진행 중으로 보인다. `--auto` 면 묻는 대신 이렇게 멈춘다. 끝내지 못한 단계는 통과로 적지 않는다.
+멈출 때는 `stopped` 나 `failed` 와 `reason` 을 기록하고, 최종 보고의 명령을 돌려(켜진 ralph 를 끄는 호출은 그 출력이 냄) 그 글을 마지막 답으로 보낸다(8단계 보고서도 이 명령이 만듦). 이때 `trace` 는 기록하지 않는다. 기록하면 멈춘 실행이 다시 진행 중으로 보인다. `--auto` 면 묻는 대신 이렇게 멈춘다. 끝내지 못한 단계는 통과로 적지 않는다.
 
 STOPPED 뒤에는 한 줄 수정을 포함해 어떤 파일도 고치지 않는다. 사용자가 새로 지시할 때까지 보고만 한다. 이 스킬의 어떤 문구("한 줄 수정은 `ralph`" 안내 포함)도 멈춘 뒤의 수정을 허락하지 않는다. 8단계 보고서와 실행 기록 쓰기는 예외다.
 

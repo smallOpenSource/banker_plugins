@@ -146,10 +146,12 @@ test("a ralph already called is gone on with, not called again", () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(join(state, "ralph-state.json"), JSON.stringify({ active: true, started_at: new Date().toISOString(), project_path: c.dir }));
   const { reason } = stopAt(c);
-  assert.match(reason, /켜져 있는 ralph 를 다시 부르지 않고 이어 함\. ralph 의 prd\.json 이 .*ralph-signoff\.mjs" .*05-prd\.json.*critic 좌석은 그 뒤에 띄움/);
+  assert.match(reason, /ralph 는 이미 불렀으니 다시 부르지 않음\. 코드를 더 고치기 전에 파일 도구로 `[^`]*\/prd\.json` 을 씀/);
   assert.doesNotMatch(reason, /Skill\("oh-my-claudecode:ralph"\)/);
   pass(c, ["build", "note", { verdict: { by: "ralph-reviewer", result: "APPROVE" } }]);
-  assert.match(stopAt(c).reason, /지금 할 일 하나: 켜져 있는 ralph 를 먼저 closeout, verify, cancel 로 끝내고\(5단계 3\) 5단계의 critic 좌석 3개/);
+  assert.match(stopAt(c).reason, new RegExp(`ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음[^\n]*state_clear\` 를 \\{"mode": "ralph", "session_id": "${ME}"\\}`));
+  writeFileSync(join(state, "ralph-state.json"), JSON.stringify({ active: false }));
+  assert.match(stopAt(c).reason, /5단계의 critic 좌석 3개를 새로 띄워/);
 });
 
 test("the run written last is the session's: an older one left open does not hold it", () => {
