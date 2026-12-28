@@ -1,4 +1,5 @@
 // report.mjs - 잰 값을 말로 옮기고, 모델이 적은 판정을 잰 값과 그림의 CODE 에 견줘 본 뒤 보고 글을 냄
+import path from 'node:path';
 import { LOOKS, VERDICTS, actName, filled, list, playsIn, shortName, unreadParts, wayName } from './plan.mjs';
 import { DEVICES, kindOf } from './player.mjs';
 import { START_SHARE, controlId, filmLength, freezes, hungIn, idleHangs, judge, lookId, touchesOf, waysOf } from './work.mjs';
@@ -165,6 +166,55 @@ function readCodes(r, o) {
   return digits(r.code) === o.code || (o.sheets.length > 0 && o.sheets.every((s) => groups.indexOf(s.code) >= 0));
 }
 const open = (r) => r.verdict === VERDICTS[2];
+
+// 앞 촬영을 보고 적은 값: 스크립트가 줄마다 보여 준 그림의 이름(state.shown)과, 칸마다 적은 글과 그때의 그림(state.wrote)을 적어 두고 견줌
+const REASKS = 2; // 같은 촬영에서 다시 적으라고 돌려보내는 수
+const filmOf = (o) => (o.sheets.length ? path.basename(o.sheets[0].file) : '');
+/** 줄에 적은 칸들. [[이름, 글]]. saw 는 장마다 하나 */
+function notesOf(r) {
+  const saw = r.saw && typeof r.saw === 'object' ? Object.entries(r.saw).map(([f, v]) => ['saw.' + f, v]) : [];
+  return ['before', 'after', 'because', 'frame', 'again'].map((k) => [k, r[k]]).concat(saw).map(([k, v]) => [k, String(v ?? '').replace(/\s+/g, ' ').trim()]).filter(([, text]) => text);
+}
+/** 새로 적은 칸에 그때 보여 준 그림의 이름을 붙임. 글이 그대로인 칸은 처음 본 그림을 지킴. 다시 찍기 전에 부름 */
+export function noteWritten(plan, state) {
+  const shown = (state.shown ||= {}), wrote = (state.wrote ||= {});
+  for (const r of plan.rows.filter((x) => shown[x.n])) {
+    const o = outcome(r, plan, state), film = o.sheets.length && readCodes(r, o) ? filmOf(o) : shown[r.n], was = (wrote[r.n] ||= {});
+    for (const [k, text] of notesOf(r)) if (!was[k] || was[k].text !== text) was[k] = { text, film };
+  }
+}
+/** outcome 에 worn(앞 촬영을 보고 적은 그대로라 근거로 쓰지 못하는 칸의 이름)과 basis(보고에 적을 근거)를 더함 */
+export function freshen(o, state) {
+  const r = o.row, film = filmOf(o), was = (state.wrote || {})[r.n] || {};
+  if (!film) return { ...o, worn: [], basis: r.because };
+  const old = new Set(notesOf(r).filter(([k, text]) => was[k] && was[k].text === text && was[k].film !== film).map(([k]) => k));
+  const now = (k) => (filled(r[k]) && r[k].trim().length >= 6 && !old.has(k) ? r[k] : ''), again = now('again'), told = [now('because'), again].filter(Boolean).join(' ');
+  // 스크립트가 짚지 않은 장도 받되, 새로 적은 글이 그 번호를 말해야 함
+  const backed = told && (list(o.main.events).some((e) => e.frame === r.frame) || new RegExp('(?<!\\d)' + r.frame + '(?!\\d)').test(told));
+  const worn = [
+    ['before, after', old.has('before') && old.has('after') && !told],
+    ['because', old.has('because') && !again],
+    ['frame', old.has('frame') && r.kind === 'score' && r.verdict === '결함' && !backed],
+    ['saw', open(r) && !again && touched(o).some((t) => old.has('saw.' + t.frame))]
+  ].filter(([, hit]) => hit).map(([name]) => name);
+  return { ...o, worn: worn.length && old.has('again') ? worn.concat('again') : worn, basis: (old.has('because') && again) || r.because || again };
+}
+export const wornHint = (o) => '이 줄은 다시 찍었는데, 앞 촬영의 그림을 보고 적은 그대로인 칸: ' + o.worn.join(', ') + '. 지금 그림을 열어 그 칸과 verdict 를 다시 적음. 다시 보아도 같으면 "again": "<지금 그림에서 다시 본 것' + (o.worn.includes('frame') ? '과 그 장 번호' : '') + '>" 을 새로 적음';
+/** 거듭 돌려보내도 다시 적지 않은 줄은 옛 판정을 쓰지 않고 확인하지 못함 으로 끝냄 */
+export function lapse(o, state) {
+  const asked = (state.asked || {})[o.row.n];
+  if (!o.worn.length || !asked || asked.film !== filmOf(o) || asked.times < REASKS) return o;
+  Object.assign(o.row, { verdict: VERDICTS[2], before: '', after: '', frame: undefined, saw: {}, because: '다시 찍은 뒤 지금 그림을 보고 적은 판정이 없음' });
+  return { ...o, basis: o.row.because, lapsed: true };
+}
+/** 보여 준 그림과, 다시 적으라고 돌려보낸 수를 적어 둠. asked 는 이번에 돌려보낸 줄 */
+export function noteShown(outs, state, asked = []) {
+  for (const o of outs.filter(filmOf)) (state.shown ||= {})[o.row.n] = filmOf(o);
+  for (const o of asked) {
+    const was = (state.asked ||= {})[o.row.n], film = filmOf(o);
+    state.asked[o.row.n] = { film, times: was && was.film === film ? was.times + 1 : 1 };
+  }
+}
 const NOWHERE = 'about:blank'; // 게임을 열기 앞의 빈 페이지. 뒤로 가기로 돌아간 것이라 단추의 결함이 아님
 const MORE = '두 번 다 그대로로 쟀고 안내에 있는 조작이면 결함 임. 자리를 잘못 짚은 것이면 more 에 다른 자리를 더하고 run 을 다시 실행함';
 const written = (v) => filled(String(v ?? ''));
@@ -175,6 +225,7 @@ function miscounted(r, o) {
 }
 /** 한 줄에서 고칠 것 하나. 없으면 빈 글 */
 export function verdictProblem(o) {
+  if (o.lapsed) return '';
   const r = o.row, tried = new Set(o.tried).size, pictures = '그림 ' + o.sheets.length + '장을 ';
   if (o.blocked) return tried >= 3 || o.failed ? '' : '게임에 들어가지 못함. 화면을 보고 enter.' + r.device + ' 에 되는 시작 조작을 적음';
   if (o.error) {
@@ -188,6 +239,7 @@ export function verdictProblem(o) {
     [seen && !readCodes(r, o), 'code 가 그림에 적힌 CODE 와 다름. ' + pictures + '차례로 열어 모두 적음'],
     [VERDICTS.indexOf(r.verdict) < 0, 'verdict 는 ' + VERDICTS.join(', ') + ' 가운데 하나'],
     [!written(r.before) || !written(r.after), 'before 와 after 에 그림에서 본 자리나 값을 적음'],
+    [list(o.worn).length, list(o.worn).length ? wornHint(o) : ''],
     [miscounted(r, o), 'before 와 after 에 적은 "' + miscounted(r, o) + '" 가 스크립트가 해 본 횟수와 다름. 횟수를 지우고 그림에서 본 자리나 값만 적음(횟수는 잰 것 칸에 나감)'],
     [o.froze && r.verdict === '됨' && !(o.changed && reason(r)), (o.idle ? '그대로 두어도' : '조작 뒤') + ' 게임이 멈췄음. 됨 이 아니라 결함'],
     [o.hung && !o.froze && r.verdict !== VERDICTS[2] && !reason(r), '한 판에서 게임이 멈췄으나 다시 하니 멈추지 않음. 그림에서 본 근거를 because 에 적음'],
@@ -225,6 +277,7 @@ function doubtWords(o) {
 // ---------- 보고 글 ----------
 
 const shown = (v) => (written(v) ? cell(v) : '-');
+const basisOf = (o) => o.basis ?? o.row.because;
 const nameOf = (d) => DEVICES[d].name;
 const enterWords = (o, state) => wayName((state.enter[o.row.device] || {}).acts, o.row.device);
 const sameGuide = (row) => row.kind + ' ' + (row.guide || row.expect) + (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
@@ -245,7 +298,7 @@ function bugText(group, i, plan, state) {
     o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + wayName(x.row.do, x.row.device)).join(' / ')];
   return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - 되풀이할 순서: ' + steps.map((s, k) => k + 1 + ') ' + s).join(' '),
     '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(r.before), '   - 뒤 그림: ' + shown(r.after), '   - 잰 것: ' + measuredWords(o)]
-    .concat(filled(r.because) ? ['   - 근거: ' + cell(r.because)] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
+    .concat(filled(basisOf(o)) ? ['   - 근거: ' + cell(basisOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
 }
 function tableOf(outs) {
   const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), wayName(o.row.do, o.row.device), o.row.expect, shown(o.row.before), shown(o.row.after), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
@@ -257,7 +310,7 @@ function unread(plan) {
 }
 function limitsOf(outs, plan, state) {
   const open = outs.filter((o) => o.blocked || o.row.verdict === VERDICTS[2]);
-  return open.map((o) => '- ' + o.row.n + '번 줄 확인하지 못함: ' + (o.blocked ? '게임에 들어가지 못함' + (o.why ? '(' + cell(o.why) + ')' : '') : cell(o.row.because)) + touched(o).map((t) => '. ' + t.frame + '번 장: ' + cell(o.row.saw[t.frame])).join('') + (o.main && o.main.way.play && o.main.runs.length ? '. 잰 것: ' + cell(measuredWords(o)) : '') + '. 해 본 방법: ' + ([...new Set(o.tried)].map(cell).join(', ') || '없음'))
+  return open.map((o) => '- ' + o.row.n + '번 줄 확인하지 못함: ' + (o.blocked ? '게임에 들어가지 못함' + (o.why ? '(' + cell(o.why) + ')' : '') : cell(basisOf(o))) + touched(o).filter((t) => o.row.saw && o.row.saw[t.frame]).map((t) => '. ' + t.frame + '번 장: ' + cell(o.row.saw[t.frame])).join('') + (o.main && o.main.way.play && o.main.runs.length ? '. 잰 것: ' + cell(measuredWords(o)) : '') + '. 해 본 방법: ' + ([...new Set(o.tried)].map(cell).join(', ') || '없음'))
     .concat(unread(plan))
     .concat(plan.skip.filter((s) => s && filled(s.why)).map((s) => '- 해 보지 않음: ' + (s.guide === 'score' ? '점수나 목숨' : '안내 "' + cell(plan.guide[s.guide - 1]) + '"') + ' (' + cell(s.why) + ')'),
       '- 브라우저에서 흉내 낸 화면과 입력으로 봤음(' + Object.keys(state.devices).map((d) => nameOf(d) + ' ' + DEVICES[d].width + 'x' + DEVICES[d].height).join(', ') + '). 실제 기기에서는 다를 수 있음',
