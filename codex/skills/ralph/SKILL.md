@@ -144,12 +144,18 @@ node '<T>/gate-evidence.mjs' run --dir '<g>' --id tests --cmd 'npm test' --timeo
    - 커밋과 `git add` 도 지문을 바꾼다. 커밋은 `done` 뒤에 한다. 여러 단계로 나눈 일의 앞 단계 커밋만 슬롭 점검 기록 전에 한다
    - 호출자가 시킨 값 바꾸기(시험 수 하한 등)도 슬롭 점검 기록 전에 끝낸다. 승인 뒤에 바꾸면 게이트와 검토를 다시 받는다
 3. 슬롭 점검(`--no-deslop` 이면 건너뜀): 시작 HEAD 뒤에 바뀐 파일만 본다
-   - 대상: `git diff --name-only <시작 HEAD>` 와 추적하지 않는 새 파일
-   - 볼 것: 죽은 코드, 쓰지 않는 import, 디버그 출력, 코드를 되풀이하는 주석, 복사한 중복, 쓸모없는 방어 코드, 한 번만 쓰는 추상화
-   - 고친 뒤 기록한다. 기록 뒤에 파일을 고치면 점검을 다시 기록한다
+   - 대상: 시작 HEAD 뒤의 diff 와 추적하지 않는 새 파일. `diff` 명령이 둘 다 내고 끝 줄에 `seen: <값>` 을 적음
 
    ```bash
-   node '<T>/ralph-state.mjs' deslop --dir '<g>' --cwd '<저장소>' --note '<본 파일 수, 고친 것>'
+   node '<T>/ralph-state.mjs' diff --dir '<g>' --cwd '<저장소>'
+   ```
+
+   - `diff` 는 그것만 부름. 출력을 읽고 판단한 뒤에 `deslop` 을 따로 부름. 고치는 호출이나 `diff` 와 한 스크립트로 묶으면 읽지 않은 것을 점검했다고 적게 됨
+   - 볼 것: 죽은 코드, 쓰지 않는 import, 디버그 출력, 코드를 되풀이하는 주석, 복사한 중복, 쓸모없는 방어 코드, 한 번만 쓰는 추상화
+   - 고친 뒤 기록한다. 파일을 고치면 `seen` 값이 바뀌므로 `diff` 부터 다시 한다. 바뀐 파일이 없어도 `diff` 뒤에 기록한다
+
+   ```bash
+   node '<T>/ralph-state.mjs' deslop --dir '<g>' --cwd '<저장소>' --seen '<diff 의 seen 값>' --note '<본 파일 수, 고친 것>'
    ```
 
 4. 게이트: 게이트마다 `run --iter <k>` 를 돌린다
