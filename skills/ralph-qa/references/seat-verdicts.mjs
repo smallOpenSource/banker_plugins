@@ -24,6 +24,7 @@ import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
 
 export const VERDICTS_KIND = "ralph-qa-verdicts";
 const FILE = "verdicts.md";
+export const recordOf = (dir) => join(dir, FILE);
 const ANSWERS = "answers.md";
 const DEFAULT_MAX = 5;
 const FIXED = "fixed";

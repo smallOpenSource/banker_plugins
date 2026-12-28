@@ -14,10 +14,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
-import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
+import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
-import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
+import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
@@ -350,6 +350,12 @@ export function nextStep(o, ctx, dir) {
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
   if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
   return goOn(o, ctx, dir, t, { run, flags, outside });
+}
+
+// How many rounds of the record <v> no report tells of: none once report.md was written after the last verdict.
+export function untold(dir) {
+  const [record, told] = [recordOf(dir), join(dir, FILE)].map((p) => lstatOr(p)?.mtimeMs);
+  return record === undefined || told >= record ? 0 : new Set(readRecord(dir).values.map((v) => v.iter)).size;
 }
 
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could

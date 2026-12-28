@@ -18,6 +18,7 @@
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
  *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
+ *                     removes it once a report tells of its rounds (else the stop `not-reported`; --force drops them)
  *   node seat-run.mjs report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [--reason <token> ...]
  *                     [--external <cli>=<model> ...] [--probe, --choice, --sent, --model, --strength, --reported, --scenarios,
  *                     --cleaned, --plan <file> ..., --plan-by, --author-tests, --framing-broken, --same-issue '<text>', --user-decides '<why>'] [--blockers <n>]
@@ -40,7 +41,7 @@ import { POLICY, cleanSeat, policyIntact, strayEnvFiles, sweepBase } from "./gem
 import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
 import { verdictLines } from "./seat-answers.mjs";
-import { nextStep, report as reportHead } from "./seat-report.mjs";
+import { nextStep, report as reportHead, untold } from "./seat-report.mjs";
 import { VERDICTS_KIND, numberOf, commandLine, priorOf, unjudged, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
@@ -49,7 +50,7 @@ import { removeFile, removeTree } from "./remove-tree.mjs";
 // The stops a command may end with, as `stop` in its JSON; the skill's table of what to do holds the same set.
 export const STOP_CODES = ["index-missing", "no-diff", "list", "binary-diff", "range-source", "range-link", "range-outside", "file", "markers",
   "spec", "not-a-repo", "base-invalid", "git-failed", "git-timeout", "scan", "too-large", "sent", "sent-mark", "sandboxed", "base-not-private",
-  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict", "not-over"];
+  "base-not-writable", "inside-repo", "busy", "not-prepared", "not-a-run-folder", "split", "cleanup-left", "seat-verdict", "not-over", "not-reported"];
 const EXIT_OF = { scan: 1, "too-large": 4, busy: 5 };
 
 const DAY_MS = 86400 * 1000;
@@ -482,8 +483,30 @@ const noVerdict = (ctx) => ({
   next: ["아래 init 을 부르고 그 출력의 next 대로 좌석을 띄운다. 좌석을 정말 띄울 수 없거나 prepare 가 풀 수 없는 까닭으로 멈췄을 때만 report --runtime <claude 나 codex> --no-gates '<까닭>' 이 내는 INCONCLUSIVE 글과 그 까닭으로 끝낸다", commandLine("init", [], ctx.platform)],
 });
 
+// What the last `verdicts` said to do next: it knew the payload folder, the repo and the no-gate reason.
+function lastNext(v, ctx) {
+  try {
+    return JSON.parse(readFileSync(join(v, "result-verdicts.md"), "utf8")).next;
+  } catch {
+    return nextStep({}, ctx, v);
+  }
+}
+
+// The record <v> goes once a report tells of its rounds. A run once removed it after three rounds, began a new one, and
+// reported the last 3 of its 7 as all there were.
+function cleanupRecord(o, ctx) {
+  const { d } = runFolder(o.dir, ctx, [VERDICTS_KIND]);
+  const rounds = untold(d);
+  if (rounds && !o.force) {
+    const message = `ralph-qa: 판정 기록을 지우지 않았다. 반복 ${rounds}회의 판정이 있는데 그것을 담은 보고가 없다. 지우면 보고가 돈 횟수를 잃는다. 새 기록으로 다시 시작하지 않고 next 대로 이 기록을 이어 쓴다(이미 부른 명령은 건너뛴다). 사용자가 이 실행을 버리라고 했을 때만 같은 명령에 --force 를 더한다`;
+    return [{ ok: false, stop: "not-reported", message, next: lastNext(d, ctx) }, 3, d];
+  }
+  const dropped = rounds ? { message: `ralph-qa: 보고하지 않은 반복 ${rounds}회의 판정 기록을 버렸다. 마지막 답에 이 횟수와 버린 까닭을 적는다. 다시 돌면 report 의 횟수에 이 반복은 들지 않는다` } : {};
+  return [{ ok: true, ...removeRunFolder(d, ctx, [VERDICTS_KIND]), ...dropped }, 0, null];
+}
+
 async function cleanup(o, ctx) {
-  if (basename(resolve(o.dir)).startsWith(`${VERDICTS_KIND}.`)) return [{ ok: true, ...removeRunFolder(o.dir, ctx, [VERDICTS_KIND]) }, 0, null];
+  if (basename(resolve(o.dir)).startsWith(`${VERDICTS_KIND}.`)) return cleanupRecord(o, ctx);
   const { d, o: out } = runPair(o.dir, ctx);
   const pid = o.force ? null : liveLock(d, ctx.now());
   if (pid) throw new Stop("busy", `이 폴더의 send 가 아직 돈다(pid ${pid}). 끝난 뒤 다시 한다`);
@@ -914,7 +937,7 @@ function record(o, ctx) {
 
 const COMMANDS = { init, untracked: listUntracked, prepare, check, send, cleanup, put, verdicts: record, report: reportHead };
 
-// The JSON on stdout and in <d>/result-<command>.md (not for cleanup: the folder is gone).
+// The JSON on stdout and in <d>/result-<command>.md (not for a cleanup that removed the folder).
 function report(ctx, command, dir, result, code, name = command) {
   const json = resultJson(command, result);
   ctx.stdout.write(json);
