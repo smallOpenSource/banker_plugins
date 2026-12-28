@@ -72,7 +72,7 @@ test('checkpoint 2 takes no answer that came before the proposal was opened and 
   for (const value of [{ answer: 'approved', answeredBy: 'user' }, { answer: 'changed', answeredBy: 'user', changes: [] }]) {
     const r = await give(value, early);
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /온 사용자의 말이 없음[^]*할 일: [^]*답을 기다림/);
+    assert.match(r.out, /온 사용자의 말이 없음[^]*할 일: [^]*'물을 것' 을 물음[^]*\n물은 뒤: [^\n]*턴을 끝냄/);
   }
   assert.deepEqual([existsSync(join(dir, 'approval-2.json')), readRun(dir).checkpoints[1].closedAt, readRun(dir).checkpoints[1].inputFollowUps], [false, '', 0]);
   change(dir, 'checkpoint-2/manifest.json', (m) => { m.opened.at = new Date(shown + 5000).toISOString(); });

@@ -348,10 +348,10 @@ function resumeRun(runDir, mock, stdout) {
   const next = nextPhase(runDir), finished = PHASES.slice(0, next ? PHASES.indexOf(next.name) : undefined).filter((p) => run.phases[p]?.status === 'done');
   const lines = [`실행 폴더: ${runDir}`, '재개: 입력 해시 일치', `끝난 단계: ${finished.map((p) => `${p}${madeBy(runDir, p)}`).join(', ') || '없음'}`];
   const answered = (c) => { const file = join(runDir, `approval-${c.n}.json`); return existsSync(file) && readJson(file).answer; };
-  for (const c of run.checkpoints) lines.push(`확인 ${c.n}: ${c.closedAt ? '답을 받음' : '답을 기다림'}`);
+  for (const c of run.checkpoints) lines.push(`확인 ${c.n}: ${c.closedAt ? '답을 받음' : '아직 답을 받지 않음'}`);
   const n = NEEDS_ANSWER[next?.name], waiting = checkpointOf(run, n), stopped = run.checkpoints.find((c) => c.closedAt && answered(c) === 'stopped');
   if (stopped) lines.push(`멈춘 까닭: 확인 ${stopped.n} 에서 사용자가 중단함. 이 실행은 더 진행하지 않음`);
-  else if (n && !waiting?.closedAt) lines.push(`다음 단계: 확인 ${n}(${waiting ? '답을 기다림' : '열지 않음'})`, `다음 명령: ${n === 2 && !waiting ? 'draft open, ' : ''}checkpoint open ${n}`);
+  else if (n && !waiting?.closedAt) lines.push(`다음 단계: 확인 ${n}(${waiting ? '아직 답을 받지 않음' : '열지 않음'})`, `다음 명령: ${n === 2 && !waiting ? 'draft open, ' : ''}checkpoint open ${n}`);
   else if (next) {
     const p = run.phases[next.name];
     lines.push(`다음 단계: ${next.name}(${next.reason})`);

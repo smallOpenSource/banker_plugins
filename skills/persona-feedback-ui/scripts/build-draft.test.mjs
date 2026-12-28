@@ -38,7 +38,7 @@ test('draft build writes the page, its pictures and a manifest that checkpoint 2
   for (const i of manifest.images) assert.equal(sha256(readFileSync(join(dir, 'checkpoint-2', i.file))), i.sha256);
   assert.equal(readRun(dir).phases.proposal.status, 'done');
   assert.deepEqual(draftProblems(dir), []);
-  assert.match((await ok(pf(dir, 'checkpoint', 'open', '2'))).out, /확인 2: 처음 보임\. 답을 기다림/);
+  assert.match((await ok(pf(dir, 'checkpoint', 'open', '2'))).out, /확인 2: 처음 보임\. 아직 답을 받지 않음/);
   assert.equal(existsSync(join(dir, 'out')), false);
 });
 

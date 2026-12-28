@@ -436,7 +436,7 @@ test('start --resume names the next phase and refuses a changed or different inp
   rs.openCheckpoint(dir, 1);
   const r = await start(root, { resume: dir }, ['my notes.html']);
   assert.equal(r.code, 0);
-  assert.match(r.out, /확인 1: 답을 기다림\n다음 단계: scout\(대기\)/);
+  assert.match(r.out, /확인 1: 아직 답을 받지 않음\n다음 단계: scout\(대기\)/);
   assert.equal(rs.readRun(dir).checkpoints.length, 1);
   writeFileSync(join(root, 'other.html'), 'other');
   await assert.rejects(start(root, { resume: dir }, ['other.html']), { exitCode: 1 });
@@ -501,7 +501,7 @@ test('start --resume names an unanswered checkpoint before the phase that needs 
     done(phase);
     assert.equal(await next(), `확인 ${n}(열지 않음)`);
     rs.openCheckpoint(dir, n);
-    assert.equal(await next(), `확인 ${n}(답을 기다림)`);
+    assert.equal(await next(), `확인 ${n}(아직 답을 받지 않음)`);
     rs.closeCheckpoint(dir, n);
     assert.equal(await next(), `${phase}(대기)`);
   }
