@@ -130,10 +130,10 @@ const NAMES = { agent: '하위 에이전트가 찾음', session: '하위 에이�
 /** Which findings became items, and which did not and why. Every opinion is in one of the counts. */
 function itemLines(opinions, { items, excluded = [] }) {
   const used = new Set(items.flatMap(sourcesIn)), left = opinions.filter((o) => !used.has(o.id)), silent = new Set(left.filter((o) => o.stance === 'no-issue').map((o) => o.id)), told = new Set(excluded.flatMap((x) => x.sources));
-  const kind = (id) => (/^U/.test(id) ? '받은 관찰' : /:/.test(id) ? '화면 조사에서 본 것' : VERDICT[opinions.find((o) => o.id === id)?.verdict] ?? '판정 없음');
+  const named = (id) => (/^U/.test(id) ? `${id}(받은 관찰)` : /:/.test(id) ? `${id.split(':')[0]} 화면 조사에서 본 것` : `${id}(${VERDICT[opinions.find((o) => o.id === id)?.verdict] ?? '판정 없음'})`);
   const reasons = [...excluded.map((x) => ({ ids: x.sources.filter((id) => !silent.has(id)), why: x.why })), ...left.filter((o) => !silent.has(o.id) && !told.has(o.id)).map((o) => ({ ids: [o.id], why: o.verdictReason || '까닭을 적지 않음' }))];
   return [`항목의 근거가 된 의견 ${opinions.length - left.length}건, 지적했으나 항목으로 만들지 않은 의견 ${left.length - silent.size}건, 지적 없음 ${silent.size}건`,
-    ...reasons.filter((x) => x.ids.length).map((x) => `  항목으로 만들지 않음: ${x.ids.map((id) => `${id}(${kind(id)})`).join(', ')}. ${x.why}`)];
+    ...reasons.filter((x) => x.ids.length).map((x) => `  항목으로 만들지 않음: ${[...new Set(x.ids.map(named))].join(', ')}. ${x.why}`)];
 }
 
 /** What the session did and did not do, from the files of the run. For checkpoint 2 and the last message, to be copied as they are. */
