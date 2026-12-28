@@ -81,17 +81,39 @@ export function searchedWords(env) {
   return files.length ? Array.from(new Set(files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').flatMap(searchedIn)))) : null;
 }
 
-// [{ url, result, ok }]. 기록을 찾지 못하면 null. mark 는 인터뷰 폴더의 이름이고, 그 이름이 처음 나온 줄부터 봄
-export function openedPages(env, mark) {
-  const files = filesOf(env), pages = new Map(), asked = new Map();
-  if (!files.length) return null;
+// 줄들에서 연 쪽을 셈. parts 는 줄의 배열들
+function pagesIn(parts) {
+  const pages = new Map(), asked = new Map();
   const add = (raw, result, ok = false) => {
     const url = clean(String(raw)), had = pages.get(url);
     if (url && !(had && (had.ok || result === null))) pages.set(url, { url, result: result || UNKNOWN, ok });
   };
-  files.forEach((file, i) => {
-    const lines = fs.readFileSync(file, 'utf8').split('\n'), at = i || !mark ? -1 : lines.findIndex((l) => l.indexOf(mark) >= 0);
-    lines.slice(Math.max(at, 0)).forEach((line) => readRow(line, asked, add));
-  });
+  parts.forEach((lines) => lines.forEach((line) => readRow(line, asked, add)));
   return Array.from(pages.values());
+}
+const linesOf = (file) => fs.readFileSync(file, 'utf8').split('\n');
+
+// [{ url, result, ok }]. 기록을 찾지 못하면 null. mark 는 인터뷰 폴더의 이름이고, 그 이름이 처음 나온 줄부터 봄
+export function openedPages(env, mark) {
+  const files = filesOf(env);
+  if (!files.length) return null;
+  return pagesIn(files.map((file, i) => {
+    const lines = linesOf(file), at = i || !mark ? -1 : lines.findIndex((l) => l.indexOf(mark) >= 0);
+    return lines.slice(Math.max(at, 0));
+  }));
+}
+
+// lfm 을 하는 동안 연 쪽만. lfm 의 임시 폴더 이름이 처음 나온 줄부터 그 폴더를 지운 줄(없으면 이름이 마지막으로 나온 줄)까지.
+// 하위 에이전트의 기록은 그 사이 시각의 줄만 봄. 기록을 찾지 못하면 null, lfm 을 하지 않았으면 빈 배열
+export function lfmPages(env) {
+  const files = filesOf(env);
+  if (!files.length) return null;
+  const [main, ...subs] = files.map(linesOf), time = (line) => Date.parse(parsed(line).timestamp);
+  const spans = Array.from(new Set(main.join('\n').match(/banker-lfm-[A-Za-z0-9]{6}/g) || [])).map((name) => {
+    const at = main.flatMap((l, i) => (l.indexOf(name) >= 0 ? [i] : [])), gone = at.find((i) => main[i].indexOf('임시 폴더를 지움') >= 0);
+    return main.slice(at[0], (gone === undefined ? at[at.length - 1] : gone) + 1);
+  });
+  const times = spans.map((lines) => lines.map(time).filter((t) => t > 0)).filter((t) => t.length);
+  const during = (line) => { const t = time(line); return times.some((all) => t >= all[0] && t <= all[all.length - 1]); };
+  return pagesIn(spans.concat(subs.map((lines) => (times.length ? lines.filter(during) : []))));
 }

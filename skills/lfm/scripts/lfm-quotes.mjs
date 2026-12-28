@@ -29,7 +29,7 @@ const listOf = (items) => items.map((p) => `- ${p}`).join('\n');
 
 // 구절의 가장 긴 조각이 있는 자리 [시작, 끝]. 글자와 숫자만 견주어 꾸밈과 줄바꿈을 넘는다
 function placeOf(page, quote) {
-  const want = quote.split(/\.{3,}|\u2026|["\u201d]\s+["\u201c]/).map(letters).sort((a, b) => b.length - a.length)[0];
+  const want = quote.split(/\.{3,}|\u2026|["\u201d]\s*[\s/]\s*["\u201c]/).map(letters).sort((a, b) => b.length - a.length)[0];
   const at = [];
   let flat = '';
   for (const m of page.matchAll(/[\p{L}\p{N}]/gu)) for (const c of m[0].toLowerCase()) { flat += c; for (let i = 0; i < c.length; i += 1) at.push(m.index); }

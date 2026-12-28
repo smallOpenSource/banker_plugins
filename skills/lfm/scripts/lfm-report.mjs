@@ -414,12 +414,12 @@ const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${
 function lastLine(name, passed, next, dir) {
   const end = command('clean', dir);
   const first = { clean: '', fetch: `읽은 것으로 lfm 의 절차를 이어 감. 끝나면 ${end} 을 실행한 뒤 ` }[name]
-    ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 몇 번 뒤에는 남은 것을 한계에 적은 글이 나오므로 그때까지 되풀이함. 그만두면 ${end} 을 실행한 뒤 `);
+    ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 돌려보낸 것은 실패가 아니라 남은 차례임. 몇 번 안에 끝나고 못 고친 것은 한계에 적은 글이 나오므로 그만두지 않음. 그 글이 나온 뒤에 할 일: `);
   return `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${first}${next}`;
 }
 
-function heldBack(dir, why, text) {
-  note(dir, { why });
+function heldBack(dir, why, again, text) {
+  note(dir, { why, again });
   console.log(text);
   return 1;
 }
@@ -436,10 +436,10 @@ function check(file, dir, full) {
   const again = `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}`;
   const result = review(text, asked, { opened: () => [...(home ? fetched(home) : []), ...(openedPages(process.env, home && path.basename(home)) ?? [])], searches: () => searchedWords(process.env) ?? [] });
   if (result.problems.length && sendBack(dirs, 'form')) {
-    return heldBack(home, `고칠 것 ${result.problems.length}개`, `고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
+    return heldBack(home, `고칠 것 ${result.problems.length}개`, again, `고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
   }
   const quotes = reviewQuotes(dirs, evidenceRows(result.tables), { fetch: command('fetch', home), again });
-  if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], quotes.todo);
+  if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo);
   const left = [...result.doubts.map((name) => ({ name })), ...result.problems.map((p) => ({ line: why(p) })), ...quotes.left];
   const filled = withLeft(noteUnmatched(fill(text, result.table), quotes.unmatched), left);
   if (filled !== raw) fs.writeFileSync(file, filled);
@@ -483,11 +483,25 @@ function removeTree(dir) {
   fs.rmdirSync(dir);
 }
 
-// 검사를 지난 적이 없을 때 글 대신 내는 것. 폴더를 지우기 전에 읽는다
-function notDone(dir) {
+// 연 주소와 결과. 세션 기록과 fetch 의 기록을 합친다
+function pagesOf(dir) {
   const pages = new Map((openedPages(process.env, path.basename(dir)) ?? []).map((p) => [p.url, p]));
   for (const p of fetched(dir)) pages.set(p.url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//'), { result: p.result, ok: p.result === '본문을 받음' });
-  const why = readStart(dir).why, read = [...pages.values()].some((p) => p.ok);
+  return pages;
+}
+
+// 부른 스킬이 있는데 검사가 처음 묻는 것에 답하지 않고 그만둔 세션이 있었다. 본문을 받은 쪽이 있으면 한 번은 지우지 않고 돌려보낸다
+function tooEarly(dir) {
+  const { next, sent, why, again, held } = readStart(dir), read = next && !sent && again && !held ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
+  if (!read) return false;
+  note(dir, { held: true });
+  console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음\n\n[다음 할 일] 앞의 check 가 청한 것을 하고 실행함: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함`);
+  return true;
+}
+
+// 검사를 지난 적이 없을 때 글 대신 내는 것. 폴더를 지우기 전에 읽는다
+function notDone(dir) {
+  const pages = pagesOf(dir), why = readStart(dir).why, read = [...pages.values()].some((p) => p.ok);
   const reason = why ? `검사를 마치지 못함(${why})` : pages.size && !read ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
   return [`전문가 작업 방식 조사 못 함: ${reason}`,
     ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');
@@ -513,6 +527,7 @@ function clean(dir, result) {
   // 결과 파일은 알리지 않는다. 링크를 거친 경로로 받아도 알아보게 이름으로도 본다
   const own = result ? [path.relative(cwd, real(result)).split(path.sep)[0], path.basename(result)] : [];
   const added = fs.existsSync(cwd) ? shown(cwd).filter((n) => !names.includes(n) && !own.includes(n)) : [];
+  if (tooEarly(dir)) return 1;
   const after = afterClean(dir, result);
   let left = '';
   try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함. 답 끝에 이 경로를 적음: ${dir} (${e.message})`; }
@@ -544,7 +559,7 @@ function main([name, ...rest]) {
     console.error(`lfm-report: ${e.message}`);
   }
   const next = name === 'new' ? '' : before || nextIn(dir);
-  if (next) console.log(lastLine(name, code === 0, next, dir));
+  if (next) console.log(lastLine(name === 'clean' && readStart(dir)?.held ? 'check' : name, code === 0, next, dir));
   return code ?? 2;
 }
 
