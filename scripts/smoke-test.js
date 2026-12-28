@@ -1762,6 +1762,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     .filter((l) => /\bcurl -/.test(l) && BIG.test(l)).map((l) => [f, l]));
   const noStall = bigLines.filter(([, l]) => !/--speed-limit 1000 --speed-time 30/.test(l) || /--max-time/.test(l)).map(([f, l]) => `${f}: ${l.trim().slice(0, 60)}`);
   const docsSetup = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'SKILL.md'), 'utf8');
+  const docsUnix = fs.readFileSync(path.join(root, 'skills', 'docs-setup', 'scripts', 'unix-setup.sh'), 'utf8');   // the document runs it for Linux and macOS
   // The upstream tarball of LibreOffice is unpacked and its RPMs taken out in the block that got it: a sentence after a
   // block is no step a shell keeps $T for (the next block is a new shell). The block prints the folder, and the sentence
   // after it removes that path on its own: codex exec rejects a whole command that has rm -rf in it.
@@ -1771,9 +1772,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     return ls.some((l) => /tar -xzf "\$T\/lo\.tar\.gz" -C "\$T"/.test(l)) && ls.some((l) => /echo "임시 폴더: \$T"/.test(l)) && !ls.some((l) => /\brm\b/.test(l))
       && !/받은 tarball 은 `\$T` 안에서 풀고/.test(t) && !/^for r in \$SP\/\*\.rpm/m.test(t);
   };
-  ok(fixedTmp.length === 0 && bigLines.length >= 5 && noStall.length === 0
-     && /-o ~\/bin\/plantuml\.jar\.part .*&& mv ~\/bin\/plantuml\.jar\.part ~\/bin\/plantuml\.jar;/s.test(docsSetup)
-     && /따로 지운다: `rm -f ~\/bin\/plantuml\.jar\.part`/.test(docsSetup)
+  ok(fixedTmp.length === 0 && bigLines.length >= 4 && noStall.length === 0
+     && /^bash "<S>\/scripts\/unix-setup\.sh"/m.test(docsSetup) && docsUnix.includes('step curl -fsSL --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$JAR.part" "$JAR_URL" && mv "$JAR.part" "$JAR"; then')
      && loBlockDone(fs.readFileSync(path.join(root, 'skills', 'vertical-pptx-setup', 'SKILL.md'), 'utf8')),
      `airgap-4e: downloads go to a private folder, the large ones use stall detection, plantuml.jar gets its name only when complete, and the LibreOffice tarball is unpacked in the block that got it (fixed /tmp: ${JSON.stringify(fixedTmp)}, large ${bigLines.length}, no stall detection: ${JSON.stringify(noStall)})`);
   // PowerShell: a script saved under a name another user can guess ($PID) in a shared TEMP can be swapped before it runs;
@@ -2093,7 +2093,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-init/SKILL.md', /^1\. First action: Phase 0\.[^\n]*then settle the cost limit \(Claude Code\)[^]*^- \*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^\n]*run-cost\.mjs' start '<repo>'[^\n]*짐작하지 않고 이 명령이 정한다[^]*^### Phase 2 [^]*the line `run-cost\.mjs` printed[^]*^### Phase 4 [^]*run-cost\.mjs' line '<repo>'/m],
     // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
     // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
-    ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],
+    ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*보고 명령\*\*: cancel 보다 먼저[^\n]*\n4\. \*\*cancel\*\*[^\n]*인자 없이 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다\.[^\n]*정리 글은 답으로 내지 않는다\n/m],
     ['skills/all-in-one/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^]*ralph-signoff\.mjs' '<repo>'`[^]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^]*never set `architectVerified` by hand or through OMC's `dist`\s+functions[^]*^### Final report[^]*Stop hook turns the report back:\s+ralph is still on/m],
     ['skills/ultra-init/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^\n]*ralph-signoff\.mjs' '<repo>'`[^\n]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^\n]*never set `architectVerified` by hand or through OMC's `dist` functions[^]*^### Phase 4 [^\n]*\n[^\n]*What cancel says is not the answer[^\n]*send the whole summary again/m],
     ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
@@ -2111,11 +2111,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /^\*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^]*^node "<F>\/run-cost\.mjs" start "<저장소>" --question-tool <yes\|no>$[^]*짐작하지 않고 이 명령이 정한다[^]*^1\. \*\*규칙과 스펙 정독[^]*^3\. [^\n]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m, /credit\/llm\/token 비용 비고려\./],
       // the work was approved and committed, `omc ralph closeout` refused for a flag only its Stop hook sets, and the run ended as unfinished without the table
       [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
-      // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back
-      [f, /^6\. \*\*regression[^]*cancel 이 보고보다 먼저다\. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 완료 보고로 간다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
+      // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back.
+      // Another run called cancel first and, after its long text, wrote the report by hand without the table
+      [f, /^6\. \*\*regression[^]*cancel 을 부르기 전에 아래 완료 보고의 명령으로 자료를 다 채운다[^\n]*인자 없이 부르고, 같은 턴에서 그 명령을 다시 돌려 나온 글을 보낸다\.[^\n]*답이 아니다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
-    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /parity-gate 와 3단계의 `test-floor\.mjs` 를 게이트[^]*`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^\n]*검토자를 부르기 전마다 `node \"<F>\/test-floor\.mjs\"[^\n]*종료 1 이면[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
     ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*<폴더>\/cache\/check\.md 를 읽고[^]*```[^]*결과 번호나 확인 번호\(재생, 대체\)가 없거나 다르면 채워 넣지 않고 새 에이전트를 띄운다[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
     ['skills/editable-motion-graphic/references/check.md', /report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다/],
@@ -2311,9 +2312,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/docs-setup/SKILL.md', /'plantuml -version'[^]*새 터미널에서 \$\{c\}: 종료 \$LASTEXITCODE[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^\n]*환경 스크립트/],
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
-    ['skills/docs-setup/SKILL.md', /^- \*\*Windows\*\* 는 [^\n]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
+    ['skills/docs-setup/SKILL.md', /^## 3\. 설치 \(Windows\)$[^]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
     // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
-    ['skills/docs-setup/SKILL.md', /^chmod \+x ~\/bin\/plantuml\nbash "<S>\/scripts\/path-line\.sh"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
+    ['skills/docs-setup/SKILL.md', /PATH 줄\(`path-line\.sh`\)[^]*^- `보고에 그대로 옮길 줄:`[^\n]*두 번 돌렸으면 앞의 것도 옮긴다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
+    // On macOS the model named a failed brew command without its exit code and left another one out: one script runs the
+    // installs there too, and its lines carry each command, its exit code and the versions of a new terminal.
+    ['skills/docs-setup/SKILL.md', /^bash "<S>\/scripts\/unix-setup\.sh"[^]*여기 든 것을 따로 치지 않는다[^]*`timeout` 을 붙이지 않는다[^]*`새 터미널에서` 줄을 판까지 그대로 옮긴다/m, /^(?:curl|brew install|dnf install) /m],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],

@@ -69,8 +69,15 @@ export function ralphOn(repo, env) {
   return s?.active === true && Date.now() - touched < STALE;
 }
 
-export const CANCEL_FIRST = "아직 보내지 않음: ralph 가 켜져 있어 지금 답을 내면 OMC 의 Stop 훅이 막고, 그 뒤의 정리 글이 마지막 답이 된다.\n"
-  + "다음 할 일: ralph 의 남은 마무리(검토 승인 기록, closeout)를 하고 `/oh-my-claudecode:cancel` 을 부른다(안 되면 `--force`). cancel 의 정리 글은 답으로 내지 않고, 같은 턴에서 이 명령을 그대로 다시 실행해 나온 글을 마지막 답으로 보낸다.";
+// Why cancel gets no arguments: its text holds a shell function with "$1". Claude Code puts the second word of the
+// arguments there, which breaks the function, and then does not add the arguments at the end of the text.
+const BARE = "인자 없이(인자는 cancel 본문의 `$1` 자리에 들어가 그 명령을 깨뜨리고, 끝에 남지도 않는다)";
+
+/** What a report says instead of its text while ralph is on. `command`: what gives that text once ralph is off. */
+export const cancelFirst = (command) => `아직 보내지 않음: ralph 가 켜져 있어 지금 답을 내면 OMC 의 Stop 훅이 막고, 그 뒤의 정리 글이 마지막 답이 된다.
+다음 할 일: ralph 의 남은 마무리(검토 승인 기록, closeout)가 있으면 먼저 하고, \`/oh-my-claudecode:cancel\` 을 ${BARE} 부른다(안 되면 \`--force\` 만 준다).
+cancel 의 본문은 길지만 그것이 할 일은 이 세션의 ralph 상태를 지우는 것뿐이다. 지운 다음에 남은 일은 아래 하나다. 보고를 손으로 쓰거나 정리 글을 답으로 내지 않고, 같은 턴에서 실행해 나온 글을 마지막 답으로 보낸다.
+${command}`;
 
 // When ralph started in this session (ms), or 0. An OMC before 5.29 wrote another name.
 function startOf(dir) {
@@ -99,13 +106,23 @@ function sign({ file, prd }) {
 }
 
 const NO_HANDS = "`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다.";
-const next = (id) => `다음 할 일은 이 차례다.
+// The report's command of the skill whose copy this is, or "". It checks what it is given while ralph is still on, so that
+// after cancel's long text one command is left. A run that had cancel first never made the report, and wrote its own.
+function reportCommand(repo) {
+  const beside = (name) => { const file = join(dirname(fileURLToPath(import.meta.url)), name); return existsSync(file) ? file : ""; };
+  const front = beside("front-qa-report.mjs"), visual = beside("visual-loop.mjs");
+  return front ? `node "${front}" "${join(repo, ".omc", "plans", "front-qa-report.json")}"` : visual ? `node "${visual}" report '<아티팩트 경로>' 에 \`visual-loop.mjs next\` 가 알린 인자를 붙인 명령` : "";
+}
+const steps = (report) => (report ? `2. cancel 보다 먼저 보고 명령을 실행한다. ralph 가 켜진 동안에는 글 대신 채울 것이나 cancel 을 부르라는 말을 낸다: ${report}
+3. 그 명령이 부르라고 할 때 \`/oh-my-claudecode:cancel\` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 실행해 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글이나 손으로 쓴 요약은 답이 아니다`
+  : `2. \`/oh-my-claudecode:cancel\` 을 ${BARE} 부른다. 그 전에 답을 내면 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
+3. 같은 턴에서 부른 스킬의 다음 단계나 보고로 간다. 마지막 답은 그 스킬의 보고다`);
+const next = (id, repo) => `다음 할 일은 이 차례다.
 1. 슬롭 정리가 남았으면 하고 \`omc ralph closeout --deslop <completed|skipped> --session ${id}\`, \`omc ralph verify --session ${id}\`
-2. \`/oh-my-claudecode:cancel\`. 그 전에 답을 내면 Stop 훅이 막는다. cancel 의 정리 글은 답으로 내지 않는다
-3. 같은 턴에서 부른 스킬의 다음 단계나 보고로 간다. 마지막 답은 그 스킬의 보고다
+${steps(reportCommand(repo))}
 closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다. 그 오류 줄을 보고에 적는다(front-qa 는 자료의 closeout 칸, visual-ralph 는 report 의 --closeout). ${NO_HANDS}`;
-const refused = (why) => `적지 않음: ${why}
-다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다.`;
+const refused = (why, repo) => `적지 않음: ${why}
+다음 할 일: 그것을 풀고 같은 명령을 다시 실행한다. ${NO_HANDS} 끝내 풀 수 없으면 그대로 두고, closeout 이 거부한 줄과 이 까닭을 보고에 적는다.${reportCommand(repo) && ` 그때도 cancel 보다 먼저 보고 명령을 실행한다: ${reportCommand(repo)}`}`;
 
 function openStories(prd) {
   const open = prd.userStories.filter((s) => s.passes !== true).map((s) => s.id);
@@ -116,17 +133,17 @@ export function main(argv, env) {
   const repo = argv[0] && resolve(argv[0]), dir = repo ? sessionDir(repo, env) : "", id = env.CLAUDE_CODE_SESSION_ID;
   if (argv.length !== 1 || !dir) return ["사용법: Claude Code 안에서 node ralph-signoff.mjs <저장소>", 2];
   const found = prdOf(repo, dir);
-  if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id)}`, 1];
+  if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id, repo)}`, 1];
   // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
   const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
-  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음"), 1];
+  if (!since) return [refused("이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음", repo), 1];
   const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
-  if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id)}`, 0];
+  if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id, repo)}`, 0];
   const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
   const problem = openStories(found.prd) || lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true));
-  if (problem) return [refused(problem), 1];
+  if (problem) return [refused(problem, repo), 1];
   sign(found);
-  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${next(id)}`, 0];
+  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${next(id, repo)}`, 0];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };

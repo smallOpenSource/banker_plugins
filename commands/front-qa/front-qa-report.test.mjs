@@ -22,6 +22,7 @@ let started = 0;
 const at = (s) => new Date(started + s * 1000).toISOString();
 
 let count = 0;
+const floorIs = (plans, record) => put(join(plans, "test-floor/result.json"), JSON.stringify(record));
 // 실행하기 하루 전의 커밋. 그 뒤에 기준을 복사하고 코드를 고친다.
 function commitOld(repo) {
   const date = new Date(Date.now() - 86400000).toISOString(), env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
@@ -42,6 +43,7 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   put(join(plans, "rules-for-review.md"), "기준\n");
   started = Date.now() + 1000;
   put(join(plans, "page-plan.md"), "계획\n");
+  floorIs(plans, { floor: 8, how: "right", at: started + 1e6 });
   seats.forEach(([role, start, ...finals], i) => (codex ? codexSeat : claudeSeat)(home, session, i, role, start, finals));
   const env = { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), CLAUDE_CODE_SESSION_ID: session, CODEX_THREAD_ID: session };
   const file = join(plans, "front-qa-report.json");
@@ -297,7 +299,7 @@ const STORY = { id: "US-001", acceptanceCriteria: ["표"], passes: true, complet
 const refuses = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
 test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 에 승인을 적음", () => {
   const p = project({ seats: SEATS });
-  refuses(p.signoff(), /PRD 를 읽지 못함[^]*마지막 답은 그 스킬의 보고다/);
+  refuses(p.signoff(), /PRD 를 읽지 못함[^]*cancel 보다 먼저 보고 명령을 실행한다/);
   p.prdIs([STORY, { ...STORY, id: "US-002", passes: false }]);
   refuses(p.signoff(), /끝냈다고 적지 않은 이야기: US-002\./);
   p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: undefined, notes: "둠" }]);
@@ -310,7 +312,7 @@ test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 
     const r = p.signoff();
     assert.equal(r.rc, 0, r.out);
     assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.completionCriteriaRevision, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", "sha256:aa", undefined], ["US-002", true, mark, mark, "둠"]], again);
-    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. `\/oh-my-claudecode:cancel`[^\n]*\n3\.[^\n]*보고다\ncloseout 이 거부해도 멈추거나 미완료로 끝내지 않는다[^\n]*closeout 칸/);
+    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. cancel 보다 먼저[^\n]*\n3\.[^\n]*답이 아니다\ncloseout 이 거부해도 멈추거나 미완료로 끝내지 않는다[^\n]*closeout 칸/);
   }
   assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
 });
@@ -363,11 +365,54 @@ test("ralph 가 켜져 있으면 완료 보고를 내지 않고 cancel 부터 �
   state({ active: true, started_at: now });
   const r = p.fill();
   assert.equal(r.rc, 1);
-  assert.match(r.out, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`[^]*다시 실행해 나온 글을 마지막 답으로/);
+  assert.match(r.out, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`[^]*같은 턴에서 실행해 나온 글을 마지막 답으로/);
   assert.doesNotMatch(r.out, /\[보낼 글\]/);
   for (const off of [{ active: false, started_at: now }, { active: true, started_at: new Date(Date.now() - 3 * 3600e3).toISOString() }]) {
     state(off);
     assert.equal(p.fill().rc, 0);
+  }
+});
+
+test("승인을 적은 뒤의 차례는 보고 자료가 먼저이고, 다 채우면 cancel 뒤에 돌릴 명령을 맨 끝에 냄", () => {
+  const p = project({ seats: SEATS }), command = `node "${SCRIPT}" "${p.file}"`;
+  p.prdIs([STORY]);
+  p.touch("src/New.ts", 90);
+  const signed = p.signoff().out;
+  assert.ok(signed.includes(`\n2. cancel 보다 먼저 보고 명령을 실행한다.`) && signed.includes(`: ${command}\n3. `), signed);
+  assert.match(signed, /\n3\. 그 명령이 부르라고 할 때 `\/oh-my-claudecode:cancel` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 실행해/);
+  p.touch("src/New.ts", 96);
+  assert.ok(p.signoff().out.includes(`그때도 cancel 보다 먼저 보고 명령을 실행한다: ${command}`), "승인을 적지 못했을 때도 같음");
+  p.touch("src/New.ts", 90);
+  put(join(p.state, "ralph-state.json"), JSON.stringify({ active: true, started_at: new Date().toISOString() }));
+  assert.match(p.run().out, /^틀을 썼음/, "ralph 가 켜져 있어도 자료부터 채움");
+  assert.match(p.fill((d) => { d.spec = ""; }).out, /^고칠 것 1개/);
+  const held = p.fill().out;
+  assert.match(held, /`\/oh-my-claudecode:cancel` 을 인자 없이\([^)]*`\$1`[^)]*\) 부른다/, "인자의 둘째 낱말이 cancel 본문의 $1 에 들어감");
+  assert.ok(held.endsWith(`나온 글을 마지막 답으로 보낸다.\n${command}\n`), held);
+});
+
+test("TEST_FLOOR 를 지금 코드로 확인하지 않았거나 낮으면 돌려보내고, 확인할 수 없는 저장소는 막지 않음", () => {
+  const p = project({ seats: SEATS }), gate = join(p.repo, "scripts/parity-gate.sh"), floor = (r) => wrong(r).filter((l) => l.includes("TEST_FLOOR"));
+  floorIs(p.plans, { floor: 8, how: "low", at: started + 1e6 });
+  let r = p.fill();
+  assert.equal(r.rc, 1);
+  assert.match(floor(r)[0], /TEST_FLOOR=8 이 게이트가 세는 시험 수보다 낮음\. 올리고 node "[^"]*test-floor\.mjs" "[^"]*plans" 를 다시 실행한 뒤 검토자에게/);
+  floorIs(p.plans, { floor: 8, how: "right", at: started - 1e6 });
+  assert.match(floor(p.fill())[0], /맞는지 확인하지 않음\(확인한 뒤에 코드나 값이 바뀜\)/);
+  floorIs(p.plans, { floor: 7, how: "right", at: started + 1e6 });
+  assert.match(floor(p.fill())[0], /확인하지 않음\(/, "확인한 뒤에 값이 바뀜");
+  rmSync(join(p.plans, "test-floor"), { recursive: true });
+  assert.match(floor(p.fill())[0], /TEST_FLOOR=8 이 지금 시험 수에 맞는지 확인하지 않음\. node /);
+  floorIs(p.plans, { floor: 8, how: "unknown", why: "까닭", at: started + 1e6 });
+  r = p.fill();
+  assert.equal(r.rc, 0, r.out);
+  assert.match(r.out, /지금 `TEST_FLOOR=8`\(시험 수와 맞는지 확인하지 못함: 까닭\)/);
+  for (const drop of [() => put(gate, "npm test\n"), () => rmSync(gate)]) {
+    drop();
+    rmSync(join(p.plans, "test-floor"), { recursive: true, force: true });
+    r = p.fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.doesNotMatch(r.out, /TEST_FLOOR/);
   }
 });
 
