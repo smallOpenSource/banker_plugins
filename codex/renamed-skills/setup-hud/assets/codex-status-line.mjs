@@ -9,14 +9,17 @@
  * - status: 지금 줄과 그 주인.
  * 쓰기 전 원본을 config.toml.banker-hud.bak 에 둔다. 공통 모듈 codex-config.mjs 는 setup-bypass-permissions 의 같은 사본.
  *
- * 사용: node codex-status-line.mjs <on [--preset focused|minimal]|off|status>
- * 종료: 0 완료 또는 이미 그 상태, 1 거부(파일은 그대로), 2 예기치 못한 오류, 3 이 계정이 쓸 수 없음(샌드박스 등)
+ * - ask: 어느 쪽 상태표시줄인지 묻는 글을 낸다. on 과 off 도 대상이 Codex 라고 한 사용자의 말(--said)이 없으면 이 글만 낸다.
+ *
+ * 사용: node codex-status-line.mjs <on [--preset focused|minimal] --said '<말>'|off --said '<말>'|status|ask [on|off|status]>
+ * 종료: 0 완료 또는 이미 그 상태, 1 거부나 대상의 근거 없음(파일은 그대로), 2 예기치 못한 오류, 3 이 계정이 쓸 수 없음(샌드박스 등)
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { codexConfigFile, definedInline, denied, dropEmptyTable, findKey, readToml, Refused, removeKey, setKey, writeToml } from './codex-config.mjs';
+import { named, question } from './codex-target.mjs';
 
 export const MARK = '# banker:status-line';
 const OMX_MARK = '# omx:managed-status-line';
@@ -67,12 +70,16 @@ export function status({ file = codexConfigFile() } = {}) {
   return { code: 0, msg: now.owner ? `status_line(${now.owner}): ${now.raw.replace(/\s+/g, ' ')}` : 'status_line 없음' };
 }
 
+const VERBS = ['on', 'off', 'status'];
+const valueOf = (argv, flag) => { const at = argv.indexOf(flag); return at < 0 ? undefined : argv[at + 1] ?? ''; };
+
 function run(argv) {
-  const [cmd] = argv;
-  const at = argv.indexOf('--preset');
-  if (cmd === 'on') return turnOn({ preset: at >= 0 ? argv[at + 1] : 'focused' });
-  if (cmd === 'off') return turnOff();
-  return status();
+  const [cmd] = argv, preset = valueOf(argv, '--preset'), tail = preset === undefined ? '' : ` --preset ${preset}`;
+  if (cmd === 'ask') return { code: 0, ask: question(VERBS.includes(argv[1]) ? argv[1] : 'on', tail) };
+  if (cmd !== 'on' && cmd !== 'off') return status();
+  const why = named(valueOf(argv, '--said'));
+  if (why) return { code: 1, ask: `바꾸지 않음: ${why}\n${question(cmd, tail)}` };
+  return cmd === 'on' ? turnOn({ preset }) : turnOff();
 }
 
 function main(argv) {
@@ -82,7 +89,7 @@ function main(argv) {
   } catch (e) {
     r = e instanceof Refused ? { code: 1, msg: `거부: ${e.message}` } : denied(e) ? { code: 3, msg: `쓸 수 없음(${e.code}): ${e.path ?? ''}${e.code === 'EPERM' && process.platform === 'win32' ? '. 다른 프로그램(Codex, 편집기)이 파일을 잡고 있을 수 있음' : ''}` } : { code: 2, msg: `오류: ${e.message}` };
   }
-  console.log(`${r.msg}\n설정 파일: ${codexConfigFile()}`);
+  console.log(r.ask ?? `${r.msg}\n설정 파일: ${codexConfigFile()}`);
   return r.code;
 }
 
