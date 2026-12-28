@@ -9,7 +9,7 @@ import { HERE, Stop, loadKit, makeDir, parseArgs } from './common.mjs';
 import { runInit } from './init.mjs';
 import { preload, run as vbg, temp } from './lab.test.mjs';
 import { viewOf } from './page.mjs';
-import { BASES, PROOF, PROVEN, tellLine } from './proof.mjs';
+import { BASES, PROOF, PROVEN, pageLines } from './proof.mjs';
 import { inputOf, loadSpec, rowFor, rowsFor, serviceNames, tagsIn } from './spec.mjs';
 import { save, sniffImage, sniffSound, sniffVideo, tidy, versions } from './store.mjs';
 import { COMMANDS } from './vbg.mjs';
@@ -346,23 +346,25 @@ test('check: 기준일을 늘 보임', (t) => {
   for (const [day, want] of [['2026-12-31', 0], ['2027-01-01', 1]]) assert.equal(aboutAge(look(t, 'muse', (k, dir) => respec(dir, 'muse', (s) => { for (const r of s.rows) r.proof.ratios.checked = '2026-12-01'; }), Date.parse(day)).notes).length, want, `${day}: 30일까지는 오래된 것이 아님`);
 });
 
-test('page 가 내는 옮겨 적을 줄: 화면을 봐 달라는 말은 늘, 확인하지 못했다는 말은 오늘 확인하지 않은 값만', (t) => {
-  const ASK = '마지막 답에 적을 것: 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.';
+test('page 가 내는 보낼 글: 화면을 봐 달라는 말은 늘, 확인하지 못했다는 말은 오늘 확인하지 않은 값만', (t) => {
+  const ASK = '첫 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.';
   const now = new Date(2026, 11, 27, 9).getTime(); // checked 는 이 PC 의 날짜
-  const line = (name, change = () => {}) => tellLine(look(t, name, (k, dir) => respec(dir, name, (s) => {
+  /** 첫 줄과 페이지의 자리, 끝 줄을 뺀 줄들. */
+  const told = (used) => { const all = pageLines('/영상/index.html', used, now); assert.equal(all[1], '작업 페이지: /영상/index.html'); return all.slice(2, -1); };
+  const line = (name, change = () => {}) => told(look(t, name, (k, dir) => respec(dir, name, (s) => {
     const proofs = [...s.rows.flatMap((r) => Object.values(r.proof)), ...Object.entries(s).flatMap(([k2, v]) => (k2 === 'phrases' ? Object.values(v.proof) : v?.proof ? [v.proof] : []))];
     change(s, proofs);
-  }), now).rep.used, now);
+  }), now).rep.used);
   const today = (s, proofs) => { for (const p of proofs) if (p.checked) p.checked = '2026-12-27'; };
   const ratios = (proof) => (s, proofs) => { today(s, proofs); for (const r of s.rows) if (r.proof.ratios) r.proof.ratios = { ...r.proof.ratios, ...proof }; };
-  assert.equal(line('flow'), `${ASK} Google Flow 규격은 규격 기준일의 값이고 다시 확인하지 못함(기준일 2026-12-26).`);
-  assert.equal(line('flow', today), ASK, '모두 오늘 확인함');
-  assert.equal(line('flow', ratios({ checked: '2026-12-26' })), `${ASK} Google Flow 규격의 비율 값은 규격 기준일의 값이고 다시 확인하지 못함(기준일 2026-12-26).`, '일부만 확인함');
-  for (const checked of [null, '2027-01-31', '어제']) assert.equal(line('flow', ratios({ checked })), `${ASK} Google Flow 규격의 비율 값은 확인한 날을 알 수 없음.`, String(checked));
-  assert.match(line('blank'), /규격의 [^.]*모델[^.]* 값은 확인한 날을 알 수 없음\.$/);
+  assert.deepEqual(line('flow'), [`Google Flow 규격은 규격 기준일의 값이고 다시 확인하지 못함(기준일 2026-12-26).`, ASK]);
+  assert.deepEqual(line('flow', today), [ASK], '모두 오늘 확인함');
+  assert.deepEqual(line('flow', ratios({ checked: '2026-12-26' })), [`Google Flow 규격의 비율 값은 규격 기준일의 값이고 다시 확인하지 못함(기준일 2026-12-26).`, ASK], '일부만 확인함');
+  for (const checked of [null, '2027-01-31', '어제']) assert.deepEqual(line('flow', ratios({ checked })), [`Google Flow 규격의 비율 값은 확인한 날을 알 수 없음.`, ASK], String(checked));
+  assert.match(line('blank')[0], /규격의 [^.]*모델[^.]* 값은 확인한 날을 알 수 없음\.$/);
   const spec = { name: 'x' };
   const keys = [...PROVEN, 'tag', 'tagless', 'language', 'speech', 'text', 'words', 'phrases.noMusic'];
-  const all = tellLine(keys.map((key) => ({ key, spec, proof: undefined })), now);
+  const all = told(keys.map((key) => ({ key, spec, proof: undefined })))[0];
   assert.equal(all.split('규격의 ')[1].split(' 값은')[0].split(', ').filter((x) => x && x !== 'undefined').length, keys.length, all);
 });
 

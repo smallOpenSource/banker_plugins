@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { filmKit, inside, makeDir, real, removeFile, wrong } from './common.mjs';
+import { filmKit, inside, makeDir, printReply, real, removeFile, wrong } from './common.mjs';
 import { RATE, TAGS, part, prepared, soundEnd } from './edit.mjs';
 import { THREADS, alone, ff, inWork, input } from './ffmpeg.mjs';
 import { BRIEF, cutShort, faultNotes, inspectFinal, spans } from './inspect.mjs';
@@ -292,7 +292,7 @@ export async function runMerge(dir, asked) {
     const { next, ...rest } = seen;
     // 걸림이 있으면 건넬 완성본이 아니므로 보낼 글을 내지 않음
     const lines = seen.code ? [] : reportLines({ file: out, kit, ...got, silent: silentOf(got), values: seen.values });
-    if (lines.length) console.log(['[보낼 글]', ...lines, '[보낼 글 끝]'].join('\n'));
+    if (lines.length) printReply(lines);
     // 할 일(next)이 출력의 맨 끝에 오게 둠
     return { ...rest, reason: `${path.basename(out)}: ${seen.reason}`, file: out, notes: [...notes, ...seen.notes], credit: CREDIT, next: lines.length ? sendNext(lines) : next };
   });

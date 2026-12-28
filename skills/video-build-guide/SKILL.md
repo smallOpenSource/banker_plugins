@@ -79,9 +79,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 [prompts.md](references/prompts.md) 를 읽고 `kit.json` 을 채운다. 쓰는 차례는 그림 글, 영상 글, 해설 글, 음악 글이다. 해설을 따로 받으면 영상보다 먼저 받는다. 글자나 자리가 중요한 그림에는 배치 그림(`layout/`)을 그린다.
 
-`check` 의 어긋남을 0 으로 만들고, 알림을 하나씩 판단한다. `page` 와 `serve` 를 돌려 주소를 사용자에게 주고, 다 올리면 말해 달라고 한다.
+`check` 의 어긋남을 0 으로 만들고, 알림을 하나씩 판단한다. `page` 와 `serve` 를 돌린다.
 
-첫 조각을 보내기 전에 사용자에게 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 한다. `page` 출력의 `마지막 답에 적을 것:` 줄을 그 턴의 마지막 답에 그대로 옮긴다. 답을 쓰고 턴을 끝낸다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
+`page` 가 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 그 턴의 마지막 답으로 보내고, 그 아래에 `serve` 의 주소를 적는다. 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라는 말이 들어 있다. 답을 쓰고 턴을 끝낸다. 규격과 다르면 화면이 맞다. `spec/` 의 값을 [services.md](references/services.md) 대로 고치고 `check` 와 `page` 를 다시 돌린다.
 
 ### 4. 받기와 살피기
 
