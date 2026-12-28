@@ -82,4 +82,5 @@ check_pptxgenjs
 check_python
 check_office
 say note "LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다."
+while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why node)   # setup-node 로 깔았어도 까닭을 남김
 finish
