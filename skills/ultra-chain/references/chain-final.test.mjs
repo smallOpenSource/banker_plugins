@@ -60,12 +60,14 @@ async function finalOf(dir) {
 const section = (text, name) => text.split(`\n## ${name}\n`)[1].split("\n## ")[0];
 
 test("a finished chain: the ledger's headline first, a row per stage, both declaration blocks word for word", async () => {
+  const agreed = { stage: "plan", status: "note", verdict: { by: "banker-plan", result: "APPROVE", note: "계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의, prd-due.md, test-spec-due.md", blockers: [] } };
   const dir = runWith(FULL, { files: REPORTS });
   const { code, before, sent, tail } = await finalOf(dir);
   assert.equal(code, 0);
+  assert.match((await finalOf(runWith([...FULL.slice(0, 3), agreed, ...FULL.slice(3)], { files: { ...REPORTS, "03-plan.md": "# 계획\n" } }))).sent, /\n- 계획: `[^`\n]*\/261228-0551-6db2\/03-plan\.md`\. banker 대체 절차\([^\n]*2회차 합의, prd-due\.md, test-spec-due\.md\n/, "the plan's path stands on a line of its own");
   assert.equal(sent.split("\n")[0], "완료(건너뜀: 자료 조사). 사람이 볼 것 1건");
   assert.ok(sent.startsWith(headline(summarize(readEvents(dir).events))));
-  assert.match(sent, /\n- 요청: 마감일 더하기\n- 구현: 마감일을 더함\n- 검토자 수: 3\(기본\)\n/);
+  assert.match(sent, /\n- 요청: 마감일 더하기\n- 계획: 기록 없음\n- 구현: 마감일을 더함\n- 검토자 수: 3\(기본\)\n/);
   STAGES.forEach((s, i) => assert.match(section(sent, "단계"), new RegExp(`\\n\\| ${i} ${s.label} \\| (완료|건너뜀) \\| [^\\n]+ \\|`)));
   assert.match(sent, /\| 1 자료 조사 \| 건너뜀 \| 사용자가 --skip=research 지정 \|/);
   assert.match(sent, /항목 11개 \\\| 미해결 0/, "a bar inside a cell does not open another cell");

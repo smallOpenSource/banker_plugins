@@ -6,10 +6,13 @@
  *
  *   report --dir <v> --runtime claude|codex (--no-gates '<why>' | --gates <g>) [flags, see seat-run.mjs]
  *
+ * A skill that planned and built before it called ralph-qa (all-in-one, ultra-init) sends this text as its own last answer:
+ * --plan puts the plan's files and the cost limit on top, which summaries written by hand left out.
  * With no seat ever started there is no <v>: without --dir the report is the INCONCLUSIVE of zero seats.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { costLine } from "./run-cost.mjs";
 import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
@@ -208,6 +211,28 @@ function named(o, values) {
   for (const [c, n] of pairs(o.split)) if (!seated.has(c) || !/^[1-9]\d?$/.test(n)) throw bad(`--split 은 기록에 있는 외부 좌석의 '<cli>=<부분의 수>' 다: ${`${c}=${n}`.slice(0, 80)}`);
 }
 
+// The lines on top for a skill that has planned: its files, which must be there, and on Claude Code the cost limit of the
+// build. `plan-by` stands before the paths when another way than ralplan made the plan.
+function callerLines(o, env) {
+  if (!o.plan && o["plan-by"]) throw bad("--plan-by 는 --plan 과 함께 준다");
+  if (!o.plan) return [];
+  const gone = o.plan.filter((p) => !isFile(resolve(p)));
+  if (gone.length) throw bad(`--plan 의 파일이 없다: ${gone.join(", ").slice(0, 300)}. 계획 파일의 절대 경로를 준다`);
+  const at = o.plan.map((p) => dirname(resolve(p))).find((d) => /[\\/]\.omc[\\/]plans$/.test(d));
+  const by = (o["plan-by"] || "").replace(/^계획:\s*|[\s,]+$/g, "");
+  return [`계획: ${[by, ...o.plan].filter(Boolean).join(", ")}`, ...(o.runtime === "claude" ? [costLine(at ? dirname(dirname(at)) : process.cwd(), env)] : [])];
+}
+
+// What is still to be given, asked for here while <v> is still there: a run that removed it first could not make the
+// report again.
+function todoOf(o, iters) {
+  const again = "보고를 옮기고 <v> 를 cleanup 하기 전에";
+  if (untested(o, iters)) return `\`저자 시험\` 이 미상이다. ${again} ${TESTED}그리고 다시 부른다`;
+  if (!o.gates) return null;
+  if (!o.cleaned) return `\`정리(관측)\` 이 미상이다. ${again} --cleaned '<게이트 기록 폴더를 누가 어떻게 지우는지>' 를 더해 다시 부른다. <v> 를 지우면 보고를 다시 만들 수 없다`;
+  return !o.plan && o.cleaned.includes("호출자가 지움") ? `all-in-one 이나 ultra-init 이 불렀으면 ${again} --plan '<계획 파일>' 을 파일마다 더해 다시 부른다. 마지막 답의 \`계획:\` 줄이 된다. 다른 스킬이 불렀으면 그대로 둔다` : null;
+}
+
 function noted(kept, t, o, models) {
   const own = kept.filter((a) => a.given === false).map((a) => `반복 ${a.iter} ${a.seat}`);
   const saved = kept.filter((a) => a.saved).map((a) => `반복 ${a.iter} ${a.seat}`);
@@ -307,16 +332,13 @@ export async function report(o, ctx) {
   const { seatLines, countLine, problems } = reportLines(rec);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
-    `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
+    ...callerLines(o, ctx.env), `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
     backbone(o, kept, ctx.env, models), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
     ...[...problems, ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
-  // asked for here, while <v> is still there: a run that removed it first could not make the report again
-  const again = "보고를 옮기고 <v> 를 cleanup 하기 전에";
-  const todo = untested(o, t.iters) ? `\`저자 시험\` 이 미상이다. ${again} ${TESTED}그리고 다시 부른다`
-    : o.gates && !o.cleaned ? `\`정리(관측)\` 이 미상이다. ${again} --cleaned '<게이트 기록 폴더를 누가 어떻게 지우는지>' 를 더해 다시 부른다. <v> 를 지우면 보고를 다시 만들 수 없다` : null;
+  const todo = todoOf(o, t.iters);
   return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null, ...(todo ? { todo } : {}) }, 0, dir];
 }

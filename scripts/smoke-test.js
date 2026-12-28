@@ -2056,14 +2056,13 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the author typed the seats' instructions by hand, cut sentences out, passed on a gist of the last answers and told a seat which decision not to raise again; the report then had no verdict line
     ['skills/ralph-qa/SKILL.md', /^3\. [^\n]*`prompt` 한 줄 글자 그대로다\. 앞뒤에 아무 말도 더하지 않는다\.[^\n]*다시 지적하지 말라는 당부도 더하지 않는다[^]*^4\. [^\n]*`prepare --verdicts '<v>'` 가 그 좌석의 지시 파일에만 원문으로 붙인다[^]*^5\. [^\n]*`<v>\/report\.md`[^\n]*표나 산문이 틀을 대신하지 않는다/m],
     // a run given no --max reported `반복: 3/3`: the template itself says the limit is then 5
-    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /\n *반복: <iterations run>\/<the --max given to ralph-qa, 5 when none was given>\n/, /<iterations run>\/<--max>/]),
     ['skills/ultra-chain/SKILL.md', /`반복: <돈 횟수>\/<--max, 주지 않았으면 5>`/, /<돈 횟수>\/<max>/],
     ['skills/ralph-qa/SKILL.md', /\n {3}판정: [^\n]*\n {3}반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n {3}```[^]*\n판정: APPROVE\(3축\)[^\n]*\n반복: <돈 횟수>\/<--max, 주지 않았으면 5>\n```/],
     // a reviewer approved without opening one gate output file
     ['codex/skills/ralph/SKILL.md', /`evidence` 출력의 `reviewerLines` 는 검토자 지시에 글자 그대로 붙인다[^]*`APPROVE` 를 기록하기 전에 답에 `게이트 출력:` 줄이[^\n]*빠졌거나 다르면 기록하지 않는다/],
     // a final report cut the gate block down to `4/4 통과, verify 일치`: gate now hands back the finished text
     ['skills/ralph-qa/SKILL.md', /좌석 판정을 모두 받은 뒤, 보고를 쓰고 `<g>` 를 지우기 전에 같은 `gate` 를 한 번 더 돌린다[^]*마지막 `gate` 가 낸 글을 그대로 붙인다\. 줄이거나 다시 쓰지 않는다\.[^\n]*`<g>\/gate-block\.md`/, /지문 3f9a…|sha256 9c1e…/],
-    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /text the last\s+`gate` wrote \(`<g>\/gate-block\.md`\): paste them as they are, never shortened or\s+reworded/]),
+    ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /The text of `report`\*\* is pasted character for character, never shortened or\s+reworded/]),
     ['skills/ultra-chain/SKILL.md', /마지막 `gate` 가 낸 글\(`<g>\/gate-block\.md`\)이라 줄이거나 다시 쓰지 않는다/],
     // every seat approved `rm 1` on a test that read the exit code only, or that held one item; an ITERATE was talked into APPROVE inside its own round
     ['skills/ralph-qa/SKILL.md', /시험 근거 문장\(기준마다 단언하는 시험의 `파일:줄`, 틀리게 바꿔도 통과할 시험이면 blocker\)은 출처-독립 좌석과 수용 기준 렌즈의 좌석에/],
@@ -2203,7 +2202,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
     ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
-    ['skills/all-in-one/SKILL.md', /^계획: <plan or prd file path>, <test-spec file path>$/m],
+    // The last summary left out the plan's path and the cost limit, and read a weaker model into the seats' line: `report` writes these lines now
+    ['skills/all-in-one/SKILL.md', /`--plan '<path>'` for each file Stage 1 wrote[^]*`--plan-by`[^]*^### Final report[^]*^<the whole text of ralph-qa's `report`: from 계획: [^]*Add no reading of your own to its lines[^]*시험: 고치기 전 <N>개, 지금 <M>개/m, /^계획: <plan or prd/m],
+    ['skills/ultra-init/SKILL.md', /`--plan '<path>'` for each file Phase 1 wrote[^\n]*`--plan-by`[^]*^### Phase 4 [^]*Right under it goes the whole text of ralph-qa's `report`[^\n]*시험: 고치기 전 <N>개, 지금 <M>개[^]*Add no reading of your own to its lines/m, /what was planned \(plan path\)/],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
     // The closing text of an inner skill became the turn's last answer, and the outer work stopped there (seen in visual-ralph, ultra-chain and all-in-one).
@@ -2219,7 +2220,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 `report` 가 낸 글로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
-    ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
+    ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n<the whole text of ralph-qa's `report`[^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
     ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],
     // OMC's plan skill merges the suggestions that came with an APPROVE into the plan: that is still the approved plan, a plan only revised after ITERATE is not.

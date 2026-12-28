@@ -443,7 +443,10 @@ then gives no text (`not-over`) but the next commands. Fix the blocker and go on
 do not end the run or hand the user the choice. When it has its end word, write its report in its own form
 (step 5 of its `기본 실행 순서`) while `<g>` still exists: its `report` command
 takes `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'`, since
-`<g>` is not removed yet. Read `<g>/evidence.md` now, before the cleanup: it must
+`<g>` is not removed yet, and `--plan '<path>'` for each file Stage 1 wrote (when
+`codex-plan.md` stood in for OMX's ralplan, also `--plan-by` with its `계획:` line
+up to the paths). Read `<g>/evidence.md` now, before the cleanup, and the test
+counts in the `tests` output of iteration 0 and of the last one: it must
 hold, in `seq` order, the iteration-0 records, the `stage-1` and `stage-2` notes, and ralph-qa's records
 (iteration 1 or later); `scenarios` has no iteration 0, and a `<g>` made anew
 after the old one was gone holds only ralph-qa's. If something is missing, do not
@@ -459,11 +462,7 @@ Send it right after the `<g>` cleanup. It starts with this block, filled in:
 
 ```
 <ALL-IN-ONE COMPLETE, or STOPPED(<reason>)>
-계획: <plan or prd file path>, <test-spec file path>
-<ralph-qa's gate block, every line from 게이트(관측): on, or its one 게이트: 선언 없음 line>
-<ralph-qa's verdict line, 판정: ...>
-반복: <iterations run>/<the --max given to ralph-qa, 5 when none was given>
-<Claude Code: the line of node '<RQ>/run-cost.mjs' line '<repo>', 비용 한도: ...>
+<the whole text of ralph-qa's `report`: from 계획: ... to 반복: ... and any 알림: line>
 ```
 
 If this run set a timer all the same, cancel it before the report
@@ -480,15 +479,13 @@ ralph is still on, so call `/oh-my-claudecode:cancel` and send the report again.
   stopped or was skipped (`Stage 2 skipped`). A run that ended early gets this
   block too, never a plain summary. Do **not** claim success if the gate did not
   approve.
-- **`계획:`** holds the paths of the files Stage 1 wrote (one path when it wrote
-  one file). On Codex, when `codex-plan.md` stood in for OMX's ralplan, its own
-  `계획:` line goes here instead; it holds the same two paths.
-- **The gate block and `판정:`** are copied character for character from
-  ralph-qa's report; a sentence such as "QA approved, all tests passed" does not
-  replace them. The lines from `게이트(관측):` to `연언항` are the text the last
-  `gate` wrote (`<g>/gate-block.md`): paste them as they are, never shortened or
-  reworded. When the run stopped before Stage 3, write
-  `판정: 없음(Stage 3 미실행)` in place of both and leave out `반복:`.
+- **The text of `report`** is pasted character for character, never shortened or
+  reworded; a sentence such as "QA approved, all tests passed" does not replace
+  it. Its first line is `계획:`. Add no reading of your own to its lines: the model
+  and strength of the seats are what `백본(선언):` says, and nothing more.
+- **Stopped before Stage 3**, there is no such text: write `계획: <the plan's
+  files, or 없음>`, `판정: 없음(Stage 3 미실행)` and, on Claude Code, the line of
+  `node '<RQ>/run-cost.mjs' line '<repo>'`.
 
 Below the block, briefly and honestly, in Korean (see "Answer language"):
 
@@ -496,7 +493,8 @@ Below the block, briefly and honestly, in Korean (see "Answer language"):
 - **Implementation**: stories/stages completed, every file this run changed (the
   paths in `git status --porcelain -uall`, test files included, and those of any
   commit ralph made), the ralph critic verdict.
-- **QA**: the `--qa` goals, the result of the `<g>` cleanup (removed, or the path
+- **QA**: the `--qa` goals, the tests as `시험: 고치기 전 <N>개, 지금 <M>개` (the
+  total is not the number added), the result of the `<g>` cleanup (removed, or the path
   left and why), the blockers left (STOPPED), and the baseline failures that
   predate the change (the `baseline` gates and ralph's Step-8 list), listed apart.
 - **Unmet / scope-limited / deferred**: state plainly — never paper over a gate
@@ -559,5 +557,5 @@ first to expand it into a spec.
 - [ ] Stage 3: ralph-qa (`--gates=<the --qa goals>`) ended `APPROVE` on
       `observed` gate records (or STOPPED with its verdict line); baseline
       failures reported apart, not fixed
-- [ ] The last message starts with the final report's block: end word, `계획:`,
-      ralph-qa's gate block and `판정:` line as written, `반복:`; unmet items plainly
+- [ ] The last message starts with the end word and the whole text of ralph-qa's
+      `report`, its `계획:` line first; unmet items plainly
