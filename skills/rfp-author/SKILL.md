@@ -41,7 +41,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | [references/vendor-rfp-structure.md](references/vendor-rfp-structure.md) | ★**요건 발의형 벤더 RFP 10절 구조** + 직발주 간이배점(40/30/20/10) + 물량 명시 + 노출 게이트 | 실증 레시피 |
 | [templates/rfp-skeleton.md](templates/rfp-skeleton.md) | 직발주(기본 모드)의 10절 틀. 요구사항표 + 간이배점표 + 검수 표 + 마일스톤 | 템플릿 |
 | [templates/rfp-skeleton-public.md](templates/rfp-skeleton-public.md) | 공공 입찰의 틀. 제안서 작성 요령 + 80/20 배점표 + 입찰 유의사항 | 템플릿 |
-| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음 | 도구 |
+| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음. 〈OPEN〉 의 수와 검수 지적의 처리를 세어 냄 | 도구 |
 | [scripts/md2docx.py](scripts/md2docx.py) | md→docx 변환(한국어 폰트·고정폭 표·페이지번호). pandoc/soffice 부재 환경용 → python-docx | 도구 |
 
 ## 워크플로우 (도구 오케스트레이션)
@@ -75,8 +75,17 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
    - ⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음. "검수 기준을 명시한다" 만 있거나 합격 조건으로 맞고 틀림을 가릴 수 없으면 불합격
    - ⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음. "범위와 권한을 제안한다" 로만 끝나면 불합격
    - ⑩ 업체가 모르는 내부 자료, 작성 지시, 결재나 검토 사정을 가리키는 말이 없음. 출처 열과 〈OPEN〉 안도 봄
+   - 검수하는 쪽에 지적마다 1부터 번호를 매기고(가벼운 것도 셈) 끝에 `지적 <수>건` 을 적으라고 한다. 답을 받으면 지적을 모두 `references/review-findings.json`(내부용, 발송하지 않음)에 적고, 고치면서 채운다. `total` 은 검수 답의 수다. 파일은 UTF-8 로 쓴다.
+     ```json
+     {"total": 2, "items": [
+       {"no": 1, "what": "지적한 내용", "done": true, "before": "없어져야 할 글", "after": "원고에 새로 쓴 글"},
+       {"no": 2, "what": "지적한 내용", "done": false, "why": "반영하지 않은 까닭"}]}
+     ```
+     `before` 와 `after` 는 원고의 글자 그대로 쓰고, 여러 곳이면 배열로 쓴다. 지적한 말이 다른 줄에도 있으면 `before` 에는 그 말만 짧게 적어 남은 곳까지 찾게 한다. 더하기만 했으면 `before` 를, 지우기만 했으면 `after` 를 뺀다. 일부만 고쳤으면 `false` 로 두고 남은 것을 `why` 에 적는다.
    - 하위 에이전트를 부르는 도구가 없거나 부름이 실패한 때만 건너뛴다. 위 이름이 목록에 없는 것은 건너뛸 까닭이 아니다. 그때는 마지막 글에 "별도 검수를 하지 않음" 과 까닭을 적는다. 저자가 직접 한 점검은 검수로 치지 않는다.
 6. **산출물 변환** — 5단계의 검수 답을 받았거나, 부를 도구가 없거나 부름이 실패한 뒤에만 `md2docx.py` 를 돌린다. 5단계의 지적을 고친 원고로 한다. 아래 §산출물.
+   - 변환 직전에 `node "<S>/scripts/vendor-check.mjs" --findings references/review-findings.json <발송본.md>` 를 돌린다(공공 입찰은 `--public` 도. 검수를 하지 못했으면 `--findings` 를 뺌). 지적이 남았다고 나오면 고치거나 `false` 와 까닭으로 바꾸고 다시 돌린다. 원고를 또 고치면 이 명령과 변환을 다시 한다.
+   - 마지막 글과 그 뒤의 답에 적는 〈OPEN〉 의 수와 지적의 처리는 마지막으로 돌린 출력의 "답에 그대로 옮길 줄" 만 글자 그대로 옮긴다. 직접 세거나 다른 명령으로 세지 않는다. `반영 안 함` 이 0건이 아니면 "모두 반영했다" 고 쓰지 않고, 반영하지 않은 지적의 줄도 빠짐없이 옮긴다.
 
 | 작업 | 권장 도구 |
 |---|---|

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { problemsOf } from "./vendor-check.mjs";
+import { findingsOf, openLine, problemsOf } from "./vendor-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
@@ -76,6 +76,57 @@ test("두 틀은 저마다 자기 구성의 절과 검수 표와 배점표 하�
     assert.match(text, mine);
     assert.doesNotMatch(text, other);
   }
+});
+
+test("〈OPEN〉 은 문단과 표의 칸을 모두 센다", () => {
+  assert.equal(openLine("기한 〈OPEN: 발주자 확인〉\r\n\r\n| 화면 | 〈OPEN: 발주자 확인〉 | 〈OPEN〉% |\r\n|---|---|---|\r\n- 근거 〈OPEN: 법무 확인〉"), "〈OPEN〉 표시 4곳(그 가운데 표의 칸 2곳)");
+  assert.equal(openLine("OPEN 소스"), "〈OPEN〉 표시 0곳(그 가운데 표의 칸 0곳)");
+});
+
+test("반영했다고 적은 지적을 원고와 견주고, 맞지 않으면 수를 내지 않는다", () => {
+  const doc = "- 위탁 조항은 〈OPEN: 발주자 확인〉\n- 저작권: 〈OPEN: 법무 확인〉\n| 번호 | ⑤확인 방법 | ⑥산출정보 |\n- 권리를 발주자에게 양도한다. 오픈소스는 따로 적용한다.\n";
+  const check = (...items) => findingsOf({ total: items.length, items: items.map((item, i) => ({ no: i + 1, what: "지적", ...item })) }, doc);
+  const bad = (item) => check(item).bad.join("\n");
+  // 실제 세션에서 남아 있던 두 지적: 네 곳 가운데 한 곳만 바꾼 표시, 손대지 않은 열 순서
+  assert.match(bad({ done: true, before: "〈OPEN: 법무 확인〉", after: "〈OPEN: 발주자 확인〉" }), /검수 지적 1: 고치기 전의 글이 원고에 1곳 남음/);
+  assert.match(bad({ done: true, before: "⑤확인 방법 | ⑥산출정보", after: "⑤산출정보 | ⑥관련" }), /고친 글이 원고에 없음[^]*고치기 전의 글이 원고에 1곳 남음/);
+  assert.match(bad({ done: true, before: "양도한다", after: "양도한다" }), /고치기 전과 뒤가 같음/);
+  assert.match(bad({ done: true }), /있어야 반영을 확인함/);
+  assert.match(bad({ done: false, why: " " }), /까닭\(`why`\)이 없음/);
+  assert.match(bad({ done: "예" }), /true 나 false/);
+  assert.deepEqual(check({ done: true, before: "〈OPEN: 법무 확인〉", after: "〈OPEN: 발주자 확인〉" }).lines, ["검수 지적의 반영: 기록이 원고와 맞지 않아 세지 않음"]);
+  assert.deepEqual(check({ done: true, before: "양도한다.", after: ["양도한다.  오픈소스는 따로 적용한다."] }, { done: true, before: ["착수일 기준"] }, { done: true, after: "오픈소스는" }, { done: false, what: "열 순서", why: "틀의 순서를 지킴" }),
+    { bad: [], lines: ["검수 지적 4건: 반영 3건, 반영 안 함 1건", "반영하지 않은 지적 4: 열 순서 (까닭: 틀의 순서를 지킴)"] });
+});
+
+test("기록에서 빠지거나 겹치거나 범위 밖인 지적 번호를 알린다", () => {
+  const item = (no) => ({ no, what: "지적", done: false, why: "까닭" });
+  assert.deepEqual(findingsOf({ total: 3, items: [item(1), item(1), item(4)] }, "글").bad, ["검수 지적 2: 기록이 없음", "검수 지적 3: 기록이 없음", "검수 지적 1: 번호가 겹치거나 1부터 3 사이가 아님", "검수 지적 4: 번호가 겹치거나 1부터 3 사이가 아님"]);
+  assert.deepEqual(findingsOf({ total: 0, items: [] }, "글"), { bad: [], lines: ["검수 지적 0건: 반영 0건, 반영 안 함 0건"] });
+  assert.throws(() => findingsOf({ items: [] }, "글"), /total/);
+});
+
+test("명령: 검수 지적까지 보고, 답에 옮길 줄을 종료 0 과 1 에서 모두 낸다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
+  try {
+    const at = (name, body) => { const f = join(dir, name); writeFileSync(f, body); return f; };
+    const run = (...args) => { const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" }); return [r.status, r.stdout]; };
+    const doc = at("발송본.md", TABLE + ALL), one = (item) => JSON.stringify({ total: 1, items: [{ no: 1, what: "지적", ...item }] });
+    const done = at("반영.json", `\ufeff${one({ done: true, after: "합의한 질문 묶음으로 시험" })}`), left = at("남음.json", one({ done: true, before: "질의응답 기능" }));
+    let [status, out] = run(doc);
+    assert.equal(status, 0);
+    assert.match(out, /\n답에 그대로 옮길 줄:\n〈OPEN〉 표시 1곳\(그 가운데 표의 칸 1곳\)\n검수 지적의 반영: 확인하지 않음/);
+    [status, out] = run("--findings", done, doc);
+    assert.equal(status, 0);
+    assert.match(out, /검수 지적 1건: 반영 1건, 반영 안 함 0건\n$/);
+    assert.equal(run("--public", "--findings", done, at("공공.md", `${TABLE}\n${chapters(PUBLIC)}`))[0], 0);
+    [status, out] = run("--findings", left, doc);
+    assert.equal(status, 1);
+    assert.match(out, /검수 지적 1: 고치기 전의 글이 원고에 1곳 남음[^]*〈OPEN〉 표시 1곳[^]*맞지 않아 세지 않음\n$/);
+    assert.doesNotMatch(out, /반영 \d+건/);
+    for (const body of ["{", "null", "[]"]) assert.equal(run("--findings", at("깨짐.json", body), doc)[0], 2, body);
+    for (const args of [["--findings", join(dir, "없음.json"), doc], ["--findings", doc], ["--findings", "--public", doc], [doc, doc]]) assert.equal(run(...args)[0], 2, args.join(" "));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("명령: 0 걸린 줄 없음, 1 볼 줄 있음, 2 확인하지 못함", () => {

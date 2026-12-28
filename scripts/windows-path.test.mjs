@@ -95,18 +95,13 @@ test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 �
 const FRESH = {
   "docs-setup": ["python --version", "java -version", "dot -V", "plantuml -version"],
   "setup-java": ["java -version", "javac -version", "where java"],
-  "setup-sandbox": ["cargo --version", "rustc --version", "codex sandbox -- cmd /c echo sandbox-ok"],
   "setup-python": ["python --version", "py -3.11 --version", "pipx --version", "uv --version"],
 };
 // Windows 가 아니면 cmd 를 흉내 내, 부른 명령을 그대로 찍고 준 종료 코드를 남긴다.
 const fakeCmd = (code) => `function cmd { $global:LASTEXITCODE = ${code}; "불림: $($args[1])" }`;
-// 블록이 새 터미널 확인 줄 뒤에 내는 마지막 줄. setup-sandbox 만 있고, 샌드박스를 깔아 준 것으로 읽히지 않게 한다.
-const LAST = {
-  "setup-sandbox": (failed) => `답에 그대로 옮길 줄: Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. 새 터미널 확인에서 실패한 명령: ${failed.join(" ") || "없음"}. 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음`,
-};
 function freshRun(skill, code) {
   const file = join(root, "fresh.ps1"), out = join(root, "fresh.json");
-  writeFileSync(file, ["\ufeff$ErrorActionPreference = 'Stop'", "function codex {}", WIN ? "" : fakeCmd(code), "$path = $env:Path; $here = (Get-Location).Path",
+  writeFileSync(file, ["\ufeff$ErrorActionPreference = 'Stop'", WIN ? "" : fakeCmd(code), "$path = $env:Path; $here = (Get-Location).Path",
     `$said = @(${blockWith(skill, "새 터미널에서 ${c}")})`, "$back = ($env:Path -eq $path) -and ((Get-Location).Path -eq $here)",
     `[IO.File]::WriteAllText(${quote(out)}, (@{ said = $said; back = $back } | ConvertTo-Json))`].join("\n"));
   const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
@@ -118,10 +113,6 @@ for (const [skill, commands] of Object.entries(FRESH)) {
     for (const code of WIN ? [null] : [3, 0]) {
       const { said, back } = freshRun(skill, code);
       assert.equal(back, true, "PATH 와 자리를 되돌림");
-      if (LAST[skill]) {
-        const failed = said.slice(0, -1).filter((line) => !/: 종료 0, /.test(line)).map((line) => `[${line.replace("새 터미널에서 ", "")}]`);
-        assert.equal(said.pop(), LAST[skill](failed));
-      }
       if (WIN) said.forEach((line, i) => assert.match(line, new RegExp(`^새 터미널에서 ${commands[i]}: 종료 -?\\d+, `)));
       else assert.deepEqual(said, commands.map((c) => `새 터미널에서 ${c}: 종료 ${code}, 불림: ${c} 2>&1`));
       assert.equal(said.length, commands.length);

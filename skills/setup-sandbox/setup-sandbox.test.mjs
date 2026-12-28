@@ -1,4 +1,4 @@
-// setup-sandbox 의 설정 블록(Codex, Claude Code)과 검증 블록을 SKILL.md 에서 그대로 뽑아 임시 홈에 돌린다. 내려받지 않는다.
+// setup-sandbox 의 설정 블록(Codex, Claude Code)을 SKILL.md 에서 그대로 뽑아 임시 홈에 돌린다. 내려받지 않는다.
 // 실행: node --test skills/setup-sandbox/setup-sandbox.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -63,7 +63,14 @@ function blockAfter(heading) {
   return SKILL.slice(from).match(/^```bash\n([\s\S]*?)^```$/m)[1];
 }
 const detectLine = SKILL.split("\n").find((l) => l.startsWith('S="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; [ -f '));
-const WRITE = blockAfter("이 블록으로 쓴다."), CHECK = blockAfter("## 검증 (보고 의무)");
+const WRITE = blockAfter("아래로 쓴다.").replaceAll("<S>", fileURLToPath(new URL(".", import.meta.url)).replace(/\/$/, ""));
+// 이 PC 의 진짜 sandbox-exec 대신 부르는 것. body 가 없으면 되는 것으로 답함
+function seatbelt(name, body = "exit 0") {
+  const dir = newDir(name);
+  writeFileSync(join(dir, "sandbox-exec"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return { PATH: `${dir}:${process.env.PATH}` };
+}
+const MAC = ". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임";
 
 function bash(script, home, configDir, extra = {}) {
   const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configDir, ...extra };
@@ -83,41 +90,35 @@ test("Claude Code 설정은 CLAUDE_CONFIG_DIR 의 것을 보고, 비었거나 �
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "settings.json"), `{\n "sandbox": {\n  "mark": "${mode}"\n }\n}\n`);
   }
-  const showBlock = CHECK.slice(CHECK.indexOf('S="${CLAUDE_CONFIG_DIR'));
-  const check = `${CHECK.split("\n")[0]}\n${showBlock}`;
-  for (const [value, mark, dir] of [[moved, "new", moved], [`${moved}/`, "new", `${moved}/`], ["", "old", join(home, ".claude")], [undefined, "old", join(home, ".claude")]]) {
-    assert.match(bash(detectLine, home, value).stdout, new RegExp(`"mark": "${mark}"`), String(value));
-    const out = bash(check, home, value).stdout;
-    assert.ok(out.startsWith(`sandbox = {'mark': '${mark}'}\n종료 0: settings.json 의 sandbox 설정: ${dir}/settings.json\n`), out);
-  }
+  for (const [value, mark] of [[moved, "new"], [`${moved}/`, "new"], ["", "old"], [undefined, "old"]]) assert.match(bash(detectLine, home, value).stdout, new RegExp(`"mark": "${mark}"`), String(value));
   assert.equal(bash(detectLine, home, join(root, "none")).stdout, "", "그 폴더에 없으면 ~/.claude 의 것을 대신 보이지 않음");
 });
 
-test("쓰는 블록은 CLAUDE_CONFIG_DIR 의 settings.json 에 sandbox 의 두 키만 합치고, 쓴 절대 경로를 낸다", NOT_WINDOWS, () => {
+test("쓰는 명령은 CLAUDE_CONFIG_DIR 의 settings.json 에 sandbox 의 두 키만 합치고, 쓴 절대 경로를 낸다", NOT_WINDOWS, () => {
   const home = newDir("write home"), moved = newDir("옮긴 설정"), file = join(moved, "settings.json");
-  const said = (state, path, fail = "false") => `답에 그대로 옮길 줄: Claude Code sandbox 설정: ${state}. 파일: ${path} (enabled=true, failIfUnavailable=${fail}). 실제로 격리되는지는 이 블록이 확인하지 않음\n`;
+  const said = (state, path, fail = "false") => `답에 그대로 옮길 줄: Claude Code sandbox 설정: ${state}. 파일: ${path} (enabled=true, failIfUnavailable=${fail}). 실제로 격리되는지는 미확인. 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈${MAC}\n`, ok = seatbelt("seatbelt ok");
   writeFileSync(file, '\uFEFF{"model": "모델", "sandbox": {"enabled": false, "failIfUnavailable": true, "network": {"a": 1}}, "z": [1]}', { mode: 0o600 });
-  let r = bash(WRITE, home, moved, { LC_ALL: "C" });
+  let r = bash(WRITE, home, moved, { LC_ALL: "C", ...ok });
   assert.equal(r.stdout, said("켬", file, "true"), r.stderr);
   const want = { model: "모델", sandbox: { enabled: true, failIfUnavailable: true, network: { a: 1 } }, z: [1] };
   assert.equal(readFileSync(file, "utf8"), `${JSON.stringify(want, null, 2).replace(/\[\s+1\s+\]/, "[\n    1\n  ]")}\n`);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(existsSync(join(home, ".claude")), false, "기본 폴더를 만들지 않음");
   const before = statSync(file).mtimeMs;
-  assert.equal(bash(WRITE, home, moved).stdout, said("이미 켜져 있어 바꾸지 않음", file, "true"));
+  assert.equal(bash(WRITE, home, moved, ok).stdout, said("이미 켜져 있어 바꾸지 않음", file, "true"));
   assert.equal(statSync(file).mtimeMs, before);
   // 없으면 ~/.claude 에 만들고, 상대 경로도 절대 경로로, 링크는 가리키는 파일에 쓴다
-  assert.equal(bash(WRITE, home, undefined).stdout, said("켬", join(home, ".claude", "settings.json")));
-  assert.equal(bash(WRITE, home, "rel").stdout, said("켬", join(home, "rel", "settings.json")));
+  assert.equal(bash(WRITE, home, undefined, ok).stdout, said("켬", join(home, ".claude", "settings.json")));
+  assert.equal(bash(WRITE, home, "rel", ok).stdout, said("켬", join(home, "rel", "settings.json")));
   const linked = newDir("링크 설정"), real = join(newDir("dotfiles"), "claude.json");
   writeFileSync(real, "{}");
   symlinkSync(real, join(linked, "settings.json"));
-  assert.equal(bash(WRITE, home, linked).stdout, said("켬", real));
+  assert.equal(bash(WRITE, home, linked, ok).stdout, said("켬", real));
   assert.ok(lstatSync(join(linked, "settings.json")).isSymbolicLink());
   assert.deepEqual(readdirSync(moved), ["settings.json"], "임시 파일을 남기지 않음");
 });
 
-test("쓰는 블록은 읽지 못하는 설정을 바꾸지 않고, 까닭과 종료 1 을 낸다", NOT_WINDOWS, () => {
+test("쓰는 명령은 읽지 못하는 설정을 바꾸지 않고, 까닭과 종료 1 을 낸다", NOT_WINDOWS, () => {
   const home = newDir("bad home"), dir = newDir("깨진 설정"), file = join(dir, "settings.json");
   for (const [text, why] of [['{"a": 1,}', /쓰지 못함: /], ["[]", /객체가 아님/], ['{"sandbox": true}', /객체가 아님/]]) {
     writeFileSync(file, text);
@@ -129,31 +130,38 @@ test("쓰는 블록은 읽지 못하는 설정을 바꾸지 않고, 까닭과 �
   }
 });
 
-test("검증 블록은 timeout 이 없는 PC 에서도 codex sandbox 를 돌리고, 실패한 명령과 종료 코드를 끝줄에 모은다", NOT_WINDOWS, () => {
-  const home = newDir("check home"), codexHome = newDir("check home", "codex"), config = newDir("check home", "claude"), bin = newDir("macos bin");
-  writeFileSync(join(codexHome, "config.toml"), 'sandbox_mode = "workspace-write"\n');
-  writeFileSync(join(config, "settings.json"), '{"sandbox": {"enabled": true}}');
-  const real = (name) => spawnSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim();
-  for (const name of ["bash", "grep"]) symlinkSync(real(name), join(bin, name));
-  const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  fake("uname", "echo Darwin");
-  fake("python3", "echo ok");
-  for (const name of ["sandbox-exec", "cargo", "git"]) fake(name, `echo ${name} ok`);
-  fake("codex", 'if [ "$*" = "sandbox -- echo sandbox-ok" ]; then echo "sandbox_apply: Operation not permitted" >&2; exit 71; fi');
-  const run = () => bash(CHECK, home, config, { PATH: bin, CODEX_HOME: codexHome }).stdout;
-  const out = run();
-  assert.match(out, /^sandbox_apply: Operation not permitted\n종료 71: codex sandbox -- echo sandbox-ok$/m);
-  assert.match(out, /^종료 127: rustc --version$/m);
-  assert.doesNotMatch(out, /bwrap|socat|timeout/);
-  const tail = ". 설치하다 실패한 명령도 종료 코드와 오류를 함께 적음";
-  const mac = "Codex 와 Claude Code 의 샌드박스(Seatbelt)는 macOS 에 내장돼 있어 따로 깔 것이 없음. ";
-  const last = (text) => text.trimEnd().split("\n").at(-1);
-  assert.equal(last(out), `답에 그대로 옮길 줄: ${mac}확인에서 실패한 명령: [rustc --version: 종료 127] [codex sandbox -- echo sandbox-ok: 종료 71]${tail}`);
-  fake("rustc", "echo rustc ok");
-  fake("codex", "exit 0");
-  assert.equal(last(run()), `답에 그대로 옮길 줄: ${mac}확인에서 실패한 명령: 없음${tail}`);
-  fake("uname", "echo MINGW64_NT-10.0-19045");
-  assert.equal(last(run()), `답에 그대로 옮길 줄: Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음. Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함. 확인에서 실패한 명령: 없음${tail}`);
-  fake("uname", "echo Linux");
-  assert.match(last(run()), /^답에 그대로 옮길 줄: 확인에서 실패한 명령: \[bwrap --version: 종료 127\] \[socat 있음[^\]]*: 종료 1\] \[bwrap userns [^\]]*: 종료 127\]/);
+test("쓰는 명령은 이 세션이 이미 다른 macOS 샌드박스 안이면 쓰지 않고, 까닭과 밖에서 칠 명령을 낸다", NOT_WINDOWS, () => {
+  const home = newDir("nested home"), dir = newDir("겹친 설정"), file = join(dir, "settings.json");
+  const nested = seatbelt("seatbelt nested", 'echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71');
+  const r = bash(WRITE, home, dir, nested);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^답에 그대로 옮길 줄: Claude Code sandbox 설정을 쓰지 않음: [^\n]*\(종료 71, 오류: sandbox-exec: sandbox_apply: Operation not permitted\)[^\n]*칠 명령: python3 /);
+  assert.equal(existsSync(file), false);
+  // 알려 준 명령을 바깥 샌드박스가 없는 곳에서 치면 켜진다
+  const typed = r.stdout.trim().split("칠 명령: ")[1];
+  assert.match(bash(typed, home, undefined, seatbelt("seatbelt later")).stdout, /sandbox 설정: 켬\. /);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { sandbox: { enabled: true, failIfUnavailable: false } });
+  assert.match(bash(WRITE, home, dir, nested).stdout, /이미 켜져 있어 바꾸지 않음/);
+});
+
+test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄로 낸다", NOT_WINDOWS, () => {
+  const block = blockAfter("## 0. 감지"), home = newDir("detect home"), bin = newDir("detect bin");
+  for (const [name, body] of [["uname", "echo Darwin"], ["cargo", ""]]) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const said = () => /^답에 그대로 옮길 줄: .*$/m.exec(spawnSync("/bin/bash", ["-c", block], { cwd: home, encoding: "utf8", env: { HOME: home, PATH: bin } }).stdout)[0];
+  assert.equal(said(), "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: cargo. 없던 것: rustc codex");
+  writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Linux\n");
+  assert.equal(said(), "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: cargo. 없던 것: bwrap socat rustc codex");
+});
+
+test("Claude Code 배선은 설치, Codex 배선, 검증이 끝난 뒤의 마지막 단계다", () => {
+  const heads = [...SKILL.matchAll(/^## (.*)$/gm)].map((m) => m[1]), at = (re) => heads.findIndex((h) => re.test(h));
+  assert.ok(at(/^4\. .*rust/) < at(/^6\. Codex 배선/) && at(/^6\. /) < at(/^7\. 검증/) && at(/^7\. /) < at(/^8\. Claude Code 배선/), heads.join(" / "));
+  assert.equal(at(/^8\. /) + 1, at(/^함정$/));
+  const last = SKILL.slice(SKILL.indexOf("## 8. "), SKILL.indexOf("## 함정"));
+  assert.match(last, /뒤에서 도는 설치도 없을 때만/);
+  assert.match(last, /종료 71\)로 막히면 방금 켠 `sandbox\.enabled` 가 방아쇠다[^\n]*되돌리는 법/);
+  // 71 로 막혀 돌지 않은 확인에서 "codex 는 설치되어 있지 않다" 를 읽어 낸 세션이 있었다
+  assert.match(SKILL, /확인이 실제로 돌아 없다고 낸 것에만 적는다[^\n]*"미확인"/);
+  assert.match(SKILL, /macOS 에는 `timeout` 명령이 없다/);
+  assert.doesNotMatch(SKILL, /^\s*timeout /m);
 });
