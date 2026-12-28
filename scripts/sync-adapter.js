@@ -32,9 +32,8 @@
  *   deep-research/scripts: page-text.mjs                              -> lfm/scripts         (page fetched with curl, quotes compared with it; tests at the source)
  *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, visual-ralph, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
- *   commands/front-qa: run-cost.mjs (repo root)                        -> the same two folders (the cost limit OMC's ralph asks for; tests at the source)
- *   commands/front-qa: ralph-signoff.mjs, review-records.mjs (repo root) -> skills/ralph-qa/references (called by all-in-one and ultra-init), skills/visual-ralph/references
- *                                                                       (a recorded approval into the PRD of OMC's ralph; tests at the source)
+ *   commands/front-qa: ralph-signoff.mjs, review-records.mjs, run-cost.mjs (repo root) -> skills/ralph-qa/references (called by all-in-one and ultra-init), skills/visual-ralph/references,
+ *                                                                       skills/ultra-chain/references (a recorded approval into the PRD of OMC's ralph, the cost limit it asks for; tests at the source)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
  * Usage:
  *   node scripts/sync-adapter.js          # copy canonical -> mirror (byte-identical)
@@ -90,6 +89,7 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'visual-ralph/references', files: ['remove-tree.mjs'] },
   { from: 'commands/front-qa', to: 'skills/ralph-qa/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   { from: 'commands/front-qa', to: 'skills/visual-ralph/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
+  { from: 'commands/front-qa', to: 'skills/ultra-chain/references', files: ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'], root: true },
   ...REMOVERS.map((name) => ({ from: 'ralph-qa/references', to: `${name}/scripts`, files: ['remove-tree.mjs'] })),
 ];
 const check = process.argv.includes('--check');

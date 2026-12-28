@@ -153,6 +153,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 | 0단계 | 기본 브랜치에서 시작함 | 그 브랜치에서 진행하고 `checklist` 에 적음(커밋하지 않음) |
 | 0단계 | 프로젝트 의존성이 설치돼 있지 않음. 설치 명령을 보이고 묻고, 승인하면 그 명령을 돌림 | 멈춰 보고 |
 | 0단계 | 요청이 작은 수정으로 보임 | 진행하고 `checklist` 에 적음 |
+| 0단계 | Claude Code 에서 ralph 의 비용 한도(금액이나 없음). 다른 물음과 함께 한 번만 | 묻지 않음. 한도 없이 진행하고 `checklist` 에 적음 |
 | 2단계 | 취향 질문(P 항목)과 가정 훑기 | 보수적 가정으로 두고 `checklist` 에 넣음. 보수적인 쪽이 없는 핵심 P 가 남으면 멈춤 |
 | 3단계 | 외부 좌석 모델 고르기(ralph-qa 가 물을 때, 한 번만) | ralph-qa 의 fallback 으로 앉음 |
 | 3단계, 6단계 | 외부 좌석에 보낼 페이로드가 512 KiB 를 넘을 때 ralph-qa 가 묻는 확인 | 보내지 않음(ralph-qa 규칙) |
@@ -238,6 +239,8 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
    - 접속된 박스가 0대면 6단계의 박스 시험을 하지 않는다. `--box` 없이 돌리면 등록된 모든 박스로 가기 때문이다. 이 머신 밖의 대상 OS 는 모두 미검증으로 예약한다.
 7. 브라우저: `node "<S>/references/capture.mjs" --check`. 종료 코드 0 이면 있다. 3 이면 stderr 의 문구로 원인(패키지 없음, playwright 가 요구하는 것보다 낮은 Node, Chromium 실행 실패)을 나눠 사용자에게 알린다. 묻지는 않는다. 설치는 사용자가 고른다: `npm i -g playwright && npx playwright install chromium`(1.64 는 Node 20 이상). Linux 는 먼저 `setup-playwright` 3절의 라이브러리와 글꼴을 설치한다. 글꼴이 없으면 오류 없이 글자만 빠진 그림이 나온다. `setup-playwright` 만으로는 브라우저만 받고 Node 용 패키지가 전역에 없을 수 있다. 없으면 7단계는 기계 대조만 하고 시각 판정을 미검증으로 남긴다.
 8. 요청이 한 줄 수정처럼 작으면 그렇게 말하고 계속할지 묻는다(`--auto` 는 진행).
+   - Claude Code 의 비용 한도: OMC 의 ralph 는 첫 일 전에 비용 한도를 묻는다(5.30.0 부터). 구현 앞에서 멈추지 않게 여기서 한 번만 묻는다: "구현(ralph)에 쓸 비용 한도를 몇 달러로 할까요? 금액이나 없음으로 답해 주십시오." 0단계에 다른 물음이 있으면 함께 묻고, 요청에 금액이 이미 있으면 묻지 않는다. 답은 `preflight` 끝의 `summary` 에 `ralph 비용 한도: <금액이나 없음>` 으로 적는다.
+   - 답할 사용자가 없으면(`--auto`, `claude -p` 처럼 답을 받을 수 없는 세션) 묻지 않고 한도 없이 진행한다. `checklist` 에 `{"item": "ralph 비용 한도 없이 진행", "why": "답할 사용자가 없어 묻지 않음"}` 로 적어 최종 보고에 한 줄로 나오게 한다.
 9. `preflight` 끝을 기록한다. `summary` 에는 해석한 플래그 전부, 런타임, OMC 판(플러그인과 CLI) 또는 OMX 판, `<base>`, 박스별 접속 결과, Playwright 유무, 제외 파일 결과를 적는다. `init` 뒤에 멈추면 `stopped` 와 `reason` 을 기록한다.
 
 `init` 이 거부해 멈추면 기록할 곳이 없으니 대화로만 보고한다.
@@ -375,6 +378,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - `03-plan.md` 경로. 계획은 합의가 끝났으니 다시 계획하지 말고 PRD 이야기로 나눠 구현하라는 말
    - 승인된 목업 경로와 `mock/expected/`. 기대 출력은 수용 시험의 기준이다
    - `02-spec.md` 의 수용 기준
+   - 0단계에서 정한 비용 한도와, 이미 정했으니 다시 묻지 말라는 말. 금액이면 ralph 상태가 켜진 뒤 `omc budget usd <금액>` 을 한 번 돌리고 그 한 줄 결과를 `build` 의 `note` 에 적게 한다. 한도가 걸리지 않으면 구현을 시작하지 않고 사용자에게 알려 묻는다. 없음이면 그 명령을 돌리지 않는다
    - PRD 의 `repoQualityClass`(`prototype`, `production`, `library`)를 저장소 신호(CI, 시험 깊이, 배포 메타데이터)로 정해 넘긴다. ralph 가 사용자에게 묻지 않게 한다
    - 피드백 명령은 기준선을 기록하기 전에 정하고, 성공 때 출력이 일정하며 실패만 이름을 대는 꼴로 쓰게 한다. ralph 의 확인은 출력의 모든 줄을 지문으로 쓰기 때문이다
      - node:test: `FORCE_COLOR=0 NODE_NO_WARNINGS=1 node --test --test-reporter=dot 2>&1 | grep -Ev '^[.X]+$'`. 이 꼴은 출력으로만 판정한다(성공하면 grep 의 종료 코드가 1 이다). 6단계 시험과 박스 명령에는 쓰지 않는다
@@ -388,7 +392,12 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
      - 상태가 없으면 OMC 의 `RalphLoopState` 칸으로 쓴다: `active: true`, `iteration: 1`, `max_iterations: 10`, `started_at`(지금 ISO 시각), `prompt`(ralph 에 넘긴 인자를 500자 안으로), `session_id`, `project_path`(저장소 루트), `prd_mode: true`, `critic_mode: "critic"`. OMC 판이 바뀌었으면 그 판의 `src/hooks/ralph/loop.ts` 를 따른다.
      - `prd.json` 이 없으면 OMC 의 `PRD` 꼴(`src/hooks/ralph/prd.ts`)로 쓴다. 최상위 `project`(저장소 이름), `branchName`(지금 브랜치), `description`(작업 요약), `userStories` 는 빠지면 OMC 가 PRD 전체를 무효로 읽는다. 이야기마다 `id`, `title`, `description`, `acceptanceCriteria`(배열), `priority`(수), `passes: false` 를 넣는다. 위에서 정한 피드백 명령은 `feedbackCommands`, 품질 등급은 `repoQualityClass` 로 같은 파일에 넣는다. 빠지면 `omc ralph verify` 가 package.json 의 스크립트로 대신 돈다.
      - OMC 의 내부 모듈(`dist/` 아래)을 불러 PRD 나 상태를 만들지 않는다. 판이 다른 내부 API 를 부르게 된다. 이 확인과 고친 것을 `build` 의 `note` 에 적는다.
-3. ralph 가 끝까지 가게 둔다(검토자 승인, deslop, 회귀 확인, `/oh-my-claudecode:cancel`). ralph 의 cancel 은 구현 단계의 끝이지 연쇄의 끝이 아니다. ralph 가 아직 도는 동안 6단계를 시작하지 않는다. 끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
+3. ralph 가 끝까지 가게 둔다(검토자 승인, deslop, 회귀 확인). Claude Code 의 끝맺음은 이 차례다.
+   - **승인 기록**: 검토자가 승인하면 `node "<S>/references/ralph-signoff.mjs" "<저장소>"`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다.
+   - **closeout, verify, cancel**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`, `/oh-my-claudecode:cancel` 을 한다. 승인 기록이나 closeout 이 거부하고 풀 수 없으면 거부한 줄을 `build` 의 `note` 에 `checklist` 의 `{"item": "ralph closeout 거부", "why": "<거부한 줄>"}` 로 적고 다음으로 간다.
+   - cancel 은 구현 단계의 끝이지 연쇄의 끝이 아니다. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 이어 간다. ralph 가 아직 도는 동안 6단계를 시작하지 않는다.
+
+   끝나면 `.omc/state/sessions/<id>/prd.json`(`OMC_STATE_DIR` 이 있으면 그 아래)을 `<run>/05-prd.json` 으로 복사한다. ralph 의 반복 한도는 ralph 자신의 것이다. ralph 보고에서 실제로 승인한 검토자가 critic 인지 확인해 기록한다. Skill 경로로 켠 ralph 는 검토자 설정이 architect 로 남을 수 있다. ralph 의 승인은 `build` 에 `note` 하나로 `verdict.by: "ralph-reviewer"` 로 기록한다(좌석 수 검사 대상이 아니다). 이어서 5의 critic 좌석 루프를 돈다.
 4. Codex: banker `$banker-ralph`(플러그인 길 `$banker:ralph`)를 따른다. OMX 의 `$ralph` 는 부르지 않는다(OMX 0.21 이 없앰).
    - 2의 입력 가운데 계획, 목업, 기대 출력, 수용 기준, `handoff` 를 넘긴다. `repoQualityClass`, `prd.json`, `state_read` 는 Claude Code 의 OMC 것이라 넘기지 않는다
    - 게이트: 계획의 로컬 게이트 목록(게이트마다 명령 하나와 시간 제한)을 넘긴다. 2의 피드백 명령 꼴(`grep -Ev` 로 거른 꼴)이 아니라 종료 코드로 판정하는 보통 명령을 쓴다
@@ -521,6 +530,8 @@ node "<S>/references/chain-final.mjs" "<run>"
 - 이 명령이 기록에서 최종 보고를 완성해 낸다: `headline` 과 사람이 볼 것의 수, 단계 표, 3단계와 6단계의 ralph-qa 선언 블록(좌석, 게이트 블록, 판정 줄, 반복 수), 시험 표, 사람이 볼 것, 미검증과 남은 일, 바꾼 것, 보고서 주소와 서버를 끄는 명령, 다음 선택지. 기록에 없는 것은 "기록 없음" 으로 적는다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다.** 줄이거나 다시 쓰거나 덧붙이지 않는다. 손으로 쓴 요약은 이 스킬의 최종 보고가 아니다. 출력이 잘렸으면 `<run>/final.md` 를 끝까지 읽는다.
 - 출력이 `[다음 차례]` 로 시작하면 끝나지 않은 단계가 있다. 그 일을 먼저 한다.
+- 종료 1 로 `아직 보내지 않음` 이 나오면 ralph 가 켜져 있다. 그대로 답을 내면 OMC 의 Stop 훅이 막는다. 그 글대로 `/oh-my-claudecode:cancel` 까지 하고, 같은 턴에서 이 명령을 다시 돌린다. cancel 의 정리 글은 답으로 내지 않는다.
+- 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 같은 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다.
 - 스크립트는 기록에 있는 것만 안다. 기록만 한 비차단 지적처럼 사용자가 알아야 하는데 아직 기록에 없는 것은 `share` 의 끝을 기록할 때 `checklist` 로 넣는다. 보내기 전에 빠진 것을 알았으면 글에 덧붙이지 않고 `note` 의 `checklist` 로 넣은 뒤 다시 돌린다.
 - 선언 블록은 `03-ralph-qa.md` 와 `qa/ralph-qa-r<k>.md` 에서 옮겨진다. 그래서 두 파일에는 ralph-qa 의 `report.md` 를 그대로 복사해 둔다. `게이트(관측)` 부터 `연언항` 까지는 마지막 `gate` 가 낸 글(`<g>/gate-block.md`)이라 줄이거나 다시 쓰지 않는다. 반복 수는 `반복: <돈 횟수>/<--max, 주지 않았으면 5>` 다.
 
@@ -567,7 +578,7 @@ node "<S>/references/chain-final.mjs" "<run>"
 - 6단계: ralph-qa `INCONCLUSIVE` 나 한도 소진.
 - 사용자가 멈추라고 하면 켜진 모드를 끄고(런타임 대응 표) `stopped` 와 이유를 기록한다.
 
-멈출 때는 `stopped` 나 `failed` 와 `reason` 을 기록하고, 최종 보고의 명령을 돌려 그 글을 마지막 답으로 보낸다(8단계 보고서도 이 명령이 만듦). 이때 `trace` 는 기록하지 않는다. 기록하면 멈춘 실행이 다시 진행 중으로 보인다. `--auto` 면 묻는 대신 이렇게 멈춘다. 끝내지 못한 단계는 통과로 적지 않는다.
+멈출 때는 `stopped` 나 `failed` 와 `reason` 을 기록하고, 켜진 ralph 를 cancel 로 끈 뒤 최종 보고의 명령을 돌려 그 글을 마지막 답으로 보낸다(8단계 보고서도 이 명령이 만듦). 이때 `trace` 는 기록하지 않는다. 기록하면 멈춘 실행이 다시 진행 중으로 보인다. `--auto` 면 묻는 대신 이렇게 멈춘다. 끝내지 못한 단계는 통과로 적지 않는다.
 
 STOPPED 뒤에는 한 줄 수정을 포함해 어떤 파일도 고치지 않는다. 사용자가 새로 지시할 때까지 보고만 한다. 이 스킬의 어떤 문구("한 줄 수정은 `ralph`" 안내 포함)도 멈춘 뒤의 수정을 허락하지 않는다. 8단계 보고서와 실행 기록 쓰기는 예외다.
 

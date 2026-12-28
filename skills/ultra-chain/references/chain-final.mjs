@@ -3,17 +3,19 @@
 // then builds the final report from the run folder and git: the headline, the stage table, ralph-qa's declaration
 // blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
-// "기록 없음"; only a run folder that cannot be read stops it.
+// "기록 없음"; only a run folder that cannot be read stops it, and an OMC ralph that is still on: its Stop hook
+// turns the answer back, and the summary of the cancel after it became the last answer.
 //
 //   node chain-final.mjs <run>
 //
-// Exit codes: 0 written, 1 the run folder could not be read, 2 usage.
+// Exit codes: 0 written, 1 the run folder could not be read or ralph is still on, 2 usage.
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
+import { CANCEL_FIRST, ralphOn } from "./ralph-signoff.mjs";
 
 const NONE = "기록 없음";
 const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
@@ -228,6 +230,14 @@ function notYet(dir) {
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
 }
 
+// What to do before the answer while OMC's ralph is on, or "". Codex's ralph keeps no such state.
+function held(dir) {
+  const run = readRun(dir);
+  if (run.runtime === "codex" || !run.repo || !ralphOn(run.repo, process.env)) return "";
+  const halted = !["done", "running"].includes(summarize(readEvents(dir).events).overall);
+  return `${notYet(dir)}${CANCEL_FIRST}\n${halted ? "멈춘 실행이라 승인 기록과 closeout 은 하지 않고 cancel 만 부른다.\n" : ""}`;
+}
+
 function keep(file, text) {
   try {
     writeFileSync(file, `${text}\n`);
@@ -244,6 +254,11 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
   }
   try {
     const dir = resolve(argv[0]);
+    const first = held(dir);
+    if (first) {
+      out.write(first);
+      return 1;
+    }
     const text = await finalText(dir);
     out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
       + "두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음\n");

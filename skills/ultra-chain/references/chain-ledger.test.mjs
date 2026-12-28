@@ -703,7 +703,11 @@ test("a start and show hand back the way back into the chain for the inner skill
   const r = spawnSync(process.execPath, [command[1], "show", command[2]], { encoding: "utf8" });
   assert.equal(JSON.parse(r.stdout).next, showOf(dir).next, "the command it names runs as written");
   const later = runUpTo("mock");
-  assert.doesNotMatch(startOf(later, "build").handoff, /ralph 를 부르지 않고/);
+  const build = startOf(later, "build").handoff;
+  assert.doesNotMatch(build, /ralph 를 부르지 않고/);
+  const [, signoff] = /`node "([^"]+ralph-signoff\.mjs)" "[^"]+"` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다\. cancel 의 정리 글은 답으로 내지 않는다/.exec(build);
+  assert.ok(existsSync(signoff), "the sign-off it names is there");
+  assert.doesNotMatch(handoffLine(later, { runtime: "codex" }, "build"), /ralph-signoff|cancel/);
   assert.ok(!("handoff" in startOf(runUpTo("plan"), "mock")), "no inner skill in the mock stage");
 });
 
