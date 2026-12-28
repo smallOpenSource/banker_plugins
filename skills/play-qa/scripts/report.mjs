@@ -77,6 +77,20 @@ function pressedWords(d) {
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
 }
+/** 스크립트가 잰 것으로 채우는 앞뒤 칸 [앞, 뒤]. 빈 글이면 모델이 그림을 보고 적는 칸 */
+export function cellsOf(o) {
+  const none = ['', ''], { row, main } = o, j = main && main.j, start = row.kind === 'start';
+  if (o.blocked || o.error || o.hung || o.left || o.changed === null) return none;
+  if (row.kind === 'score') return o.changed ? ['0번 장부터 ' + (main.changes[0] - 1) + '번 장까지 숫자가 그대로', main.changes.length + '번 바뀜(' + main.changes.join(', ') + '번 장)'] : none;
+  if (!j) return none;
+  if (!j.changed) return j.veiled ? none : start ? ['처음 화면', '처음 화면 그대로'] : ['조작하기 전', '조작하기 전과 같음'];
+  const went = start || j.moved.some((m) => !m) ? [] : [...new Set(j.moved.map(toward))], ways = new Set(went.map((w) => w.replace(/\d+/g, '')));
+  return start ? ['처음 화면', ''] : ways.size === 1 && went[0] !== '제자리' ? ['조작하기 전 자리', went.join(' / ') + ' 옮겨 감'] : none;
+}
+/** 보고에 나갈 앞뒤 칸 */
+const cells = (o) => cellsOf(o).map((v, i) => v || o.row[['before', 'after'][i]]);
+/** 모델이 적어야 하는 앞뒤 칸의 이름 */
+export const ownCells = (o) => ['before', 'after'].filter((k, i) => !cellsOf(o)[i]);
 const placeOf = (b) => '[' + [b.x, b.y, b.w, b.h].join(', ') + ']';
 /** 놀아 본 판의 수와 시간, 그동안 닿은 듯한 장의 수. 놀아 보기가 아니면 빈 글 */
 function played({ way, runs }) {
@@ -106,7 +120,7 @@ const pointsAtBug = (o) => o.row.kind === 'score' && !o.blocked && !o.error && o
 const touched = (o) => (pointsAtBug(o) ? touchesOf(o.main.events) : []);
 function touchHint(list) {
   const all = list.map((t) => t.frame + '번 장 (' + t.x + ', ' + t.y + ')' + (t.lit ? '(닿은 것의 색이나 꼴도 바로 그때 바뀜)' : '')).join(', ');
-  return '잰 것은 결함을 가리킴: 점수 자리가 내내 그대로인데 움직이던 것이 다른 것에 닿는 자리에서 사라짐: ' + all + '. 확대 그림에서 분홍 표시는 사라지기 바로 앞의 자리, 주황 표시는 그것이 이어 갔을 자리. 장 사이가 0.2초라 닿는 순간은 찍히지 않을 수 있으니, 주황 표시가 받는 것에 걸치고 다음 장에 없으면 닿은 것임. 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호';
+  return '잰 것은 결함을 가리킴: 점수 자리가 내내 그대로인데 움직이던 것이 다른 것에 닿는 자리에서 사라짐: ' + all + '. 확대 그림에서 분홍 표시는 사라지기 바로 앞의 자리, 주황 표시는 그것이 이어 갔을 자리. 장 사이가 0.2초라 닿는 순간은 찍히지 않을 수 있으니, 주황 표시가 받는 것에 걸치고 다음 장에 없으면 닿은 것임. 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 짚은 장에 그것이 아직 보이면 사라진 것도 닿은 것도 아님';
 }
 export const bugHint = (o) => (astray(o) ? astrayHint(o) : touched(o).length ? touchHint(touched(o)) : pointsAtBug(o) ? (o.main.way.play ? '결함일 수 있음(조작한 것이 자리를 옮긴 것뿐이면 아님)' : '잰 것은 결함을 가리킴') + ': 점수 자리가 내내 그대로인데 ' + framesOf(o.main.events) + '번 장에서 무엇이 닿거나 사라짐. 확대 그림 한 장에서 그 장만 보고, 안내가 말한 대상이면 verdict 는 결함, frame 은 그 장 번호. 그 그림의 위쪽 띠에 숫자가 온전히 보이지 않으면 at 을 고치고 run 을 다시 실행함' : '');
 
@@ -150,8 +164,8 @@ function scoreProblem(r, o) {
   const framed = Number.isInteger(r.frame) && r.frame >= 0 && r.frame < frames;
   return firstOf([
     [o.ways.some((d) => d.blank), '점수 자리(at)에 글자가 없음. play 그림의 눈금으로 at 을 고치고 run 을 다시 실행함'],
-    [bad && r.at && (!numberIn(r.before) || !numberIn(r.after)), '그림의 위쪽 띠에서 읽은 숫자를 before 와 after 에 그대로 적음(목숨이 그림이면 센 수). 띠에 숫자가 보이지 않으면 결함이 아니라 자리를 잘못 짚은 것이니 at 을 고치고 run 을 다시 실행함'],
-    [bad && r.at && numberIn(r.before) !== numberIn(r.after) && !why, 'before 의 숫자와 after 의 숫자가 다름. 숫자가 바뀌었는데도 결함이면 무엇이 안내와 다른지 because 에 적음'],
+    [bad && r.at && !o.changed && (!numberIn(r.before) || !numberIn(r.after)), '그림의 위쪽 띠에서 읽은 숫자를 before 와 after 에 그대로 적음(목숨이 그림이면 센 수). 띠에 숫자가 보이지 않으면 결함이 아니라 자리를 잘못 짚은 것이니 at 을 고치고 run 을 다시 실행함'],
+    [bad && r.at && !o.changed && numberIn(r.before) !== numberIn(r.after) && !why, 'before 의 숫자와 after 의 숫자가 다름. 숫자가 바뀌었는데도 결함이면 무엇이 안내와 다른지 because 에 적음'],
     [r.verdict === '됨' && o.changed === false, '점수 자리가 내내 그대로라 됨 이 아님. 행동이 된 장이 있으면 결함, 없으면 more 에 다른 방법을 더함'],
     [o.changed === null && !o.main.way.at && !why, '이기고 지는 것은 그림으로만 봄. 게임이 끝났거나 끝났어야 할 장의 번호와 거기서 본 것을 because 에 적음'],
     [o.changed === null && !why, '점수 자리를 잴 수 없었음. 그림에서 읽은 값을 because 에 적음'],
@@ -191,8 +205,8 @@ export function freshen(o, state) {
   const now = (k) => (filled(r[k]) && r[k].trim().length >= 6 && !old.has(k) ? r[k] : ''), again = now('again'), told = [now('because'), again].filter(Boolean).join(' ');
   // 스크립트가 짚지 않은 장도 받되, 새로 적은 글이 그 번호를 말해야 함
   const backed = told && (list(o.main.events).some((e) => e.frame === r.frame) || new RegExp('(?<!\\d)' + r.frame + '(?!\\d)').test(told));
-  const worn = [
-    ['before, after', old.has('before') && old.has('after') && !told],
+  const mine = ownCells(o), worn = [
+    [mine.join(', '), mine.length > 0 && mine.every((k) => old.has(k)) && !told],
     ['because', old.has('because') && !again],
     ['frame', old.has('frame') && r.kind === 'score' && r.verdict === '결함' && !backed],
     ['saw', open(r) && !again && touched(o).some((t) => old.has('saw.' + t.frame))]
@@ -241,9 +255,9 @@ function playsHint(r, o) {
 }
 /** 앞뒤 그림의 칸에 적은 "3번 모두" 가 스크립트가 해 본 횟수와 다르거나, 놀아 본 판의 수나 시간이 다르면 그 글. "3번 줄", "3번 장", "3번 다시" 는 횟수로 보지 않음 */
 function miscounted(r, o) {
-  const [text, n] = /(\d+)\s*[번회]\s*(?:모두|다(?![가-힣]))/.exec(r.before + ' / ' + r.after) || [];
+  const mine = ownCells(o).map((k) => r[k]), [text, n] = /(\d+)\s*[번회]\s*(?:모두|다(?![가-힣]))/.exec(mine.join(' / ')) || [];
   if (text && wrongPlays({ plays: Number(n) }, o)) return text;
-  return (playsSaid(r.before).concat(playsSaid(r.after)).find((s) => wrongPlays(s, o)) || { text: '' }).text;
+  return (mine.flatMap(playsSaid).find((s) => wrongPlays(s, o)) || { text: '' }).text;
 }
 /** 한 줄에서 고칠 것 하나. 없으면 빈 글 */
 export function verdictProblem(o) {
@@ -257,10 +271,10 @@ export function verdictProblem(o) {
   if (o.misplaced) return 'do 의 시작 자리가 게임 화면 밖이라 게임에 닿지 않았음. ' + o.misplaced + ' 때는 바뀜. do 를 게임 화면 안의 자리로 고치고(안내가 말한 쪽은 그대로 둠) run 을 다시 실행함';
   const seen = o.sheets.length > 0; // 그림을 만들지 못한 줄에는 CODE 를 묻지 않음
   return firstOf([
-    [(seen && !written(r.code)) || !written(r.verdict), pictures + '열고 code, before, after, verdict 를 적음'],
+    [(seen && !written(r.code)) || !written(r.verdict), pictures + '열고 ' + ['code', ...ownCells(o), 'verdict'].join(', ') + ' 를 적음'],
     [seen && !readCodes(r, o), 'code 가 그림에 적힌 CODE 와 다름. ' + pictures + '차례로 열어 모두 적음'],
     [VERDICTS.indexOf(r.verdict) < 0, 'verdict 는 ' + VERDICTS.join(', ') + ' 가운데 하나'],
-    [!written(r.before) || !written(r.after), 'before 와 after 에 그림에서 본 자리나 값을 적음'],
+    [ownCells(o).some((k) => !written(r[k])), ownCells(o).join(' 와 ') + ' 에 그림에서 본 자리나 값을 적음'],
     [list(o.worn).length, list(o.worn).length ? wornHint(o) : ''],
     [miscounted(r, o), 'before 와 after 에 적은 "' + miscounted(r, o) + '" 가 스크립트가 해 본 횟수나 시간과 다름. 그 말을 지우고 그림에서 본 자리나 값만 적음(횟수와 시간은 잰 것 칸에 나감)'],
     [playsHint(r, o), playsHint(r, o)],
@@ -326,11 +340,11 @@ function bugText(group, i, plan, state) {
   const steps = ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)),
     o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + wayName(x.row.do, x.row.device)).join(' / ')];
   return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - 되풀이할 순서: ' + steps.map((s, k) => k + 1 + ') ' + s).join(' '),
-    '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(r.before), '   - 뒤 그림: ' + shown(r.after), '   - 잰 것: ' + measuredWords(o)]
+    '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(cells(o)[0]), '   - 뒤 그림: ' + shown(cells(o)[1]), '   - 잰 것: ' + measuredWords(o)]
     .concat(filled(basisOf(o)) ? ['   - 근거: ' + cell(basisOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
 }
 function tableOf(outs) {
-  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), wayName(o.row.do, o.row.device), o.row.expect, shown(o.row.before), shown(o.row.after), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
+  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), wayName(o.row.do, o.row.device), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
   return ['| 줄 | 기기 | 한 것 | 기대 | 앞 그림 | 뒤 그림 | 잰 것 | 판정 |', '|---|---|---|---|---|---|---|---|', ...rows.map((r) => '| ' + r.map(cell).join(' | ') + ' |')];
 }
 function unread(plan) {

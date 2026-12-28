@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { biggest, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
+import { biggest, boardOf, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { OPEN_SIDE, sheetSize } from "./lens.mjs";
 import { DEVICES, keyOf, leftFor } from "./player.mjs";
-import { freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { cellsOf, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
-import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
+import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, touchesOf, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -63,6 +63,21 @@ test("이어 찍은 그림: 움직이던 것이 받는 것에 닿는 자리에�
   const [quietly] = film(false);
   assert.deepEqual([film(false).length, quietly.frame, quietly.lit], [1, 12, false], "받는 것이 번쩍이지 않아도 짚음");
   assert.ok(Math.abs(quietly.to[1] - quietly.y - 16) < 2, "이어 갔을 자리");
+});
+
+// 2026-12-28 Rocky 8 세션의 100번 장(받침이 비켜 간 빈자리를 별이 지나감)과 26번 장(별이 놀이판 아래 끝에 잘려 나감)을 닿아 사라진 것으로 짚음
+test("이어 찍은 그림: 받침이 비켜 간 자리를 지나는 별, 놀이판 아래로 나가는 별, 뛰어 옮긴 받침은 닿은 것이 아니고, 옮겨 간 받침에 받힌 별은 짚음", () => {
+  const board = [40, 20, 160, 200, [60, 70, 90]], GREEN = [160, 240, 190];
+  // 받침(x)은 100 이 제자리. 별은 y 24 에서 한 장에 16 씩 내려와 받침 높이(190)를 10번 장에 지나고 12번 장에 아래 끝에 걸림
+  const film = (pad, stars) => Array.from({ length: 30 }, (x, i) => picture([board, ...stars(i), [pad(i), 190, 40, 10, stars(i).lit ? GREEN : BLUE], [0, 220, 240, 20, BG]]));
+  const star = (x, from, last) => (i) => (i >= from && i <= last ? [[x, 24 + (i - from) * 16, 10, 10, GOLD]] : []), touched = (frames) => happenings(frames, { x: 0, y: 0, w: 10, h: 10 }).filter((e) => e.touch);
+  assert.equal(boardOf(film(() => 100, () => [])[0]).h, 200);
+  const aside = (i) => (i < 9 || i > 16 ? 100 : i === 9 ? 138 : 160), jump = (i) => (i === 7 ? 60 : i === 8 ? 155 : 100);
+  assert.deepEqual(touched(film(aside, star(130, 0, 12))), [], "빈자리를 지나 아래로 나감");
+  assert.deepEqual(touched(film((i) => (i < 6 ? 100 - i * 8 : 60), star(150, 1, 13))), [], "비켜 선 받침의 높이를 지나 아래로 나감");
+  assert.deepEqual(touched(film(jump, star(180, 0, 12))), [], "받침이 뛰어 옮김");
+  const caught = (flash) => film(aside, (i) => Object.assign(star(165, 0, 9)(i), { lit: flash && i === 10 }));
+  for (const flash of [true, false]) assert.deepEqual(touched(caught(flash)).map((e) => [e.frame, Math.round(e.x)]), [[10, 170]], `옮겨 간 받침에 받힘, 번쩍임 ${flash}`);
 });
 
 test("점수 자리를 잘못 짚은 것: 별이 지나갈 뿐인 자리는 빈 자리이고, 닿은 때에 바뀌어 남은 자리를 찾아 줌", () => {
@@ -198,7 +213,7 @@ test("기기를 줄이려면 그 기기 하나를 말한 사용자의 말이 있
 
 // ---------- 판정 ----------
 const seen = (changed, more = {}) => ({ way: { name: "ㄱ", kind: "move" }, j: { changed, moved: [], runs: 2, hits: changed ? 2 : 0, share: 0.1, where: { x: 1, y: 1, w: 9, h: 9 }, ...more }, tried: [] });
-const pressed = (row, changed, more) => ({ row: { n: 1, device: "pc", kind: "move", do: { key: "ArrowLeft" }, code: "123", before: "가운데", after: "왼쪽", verdict: "됨", ...row }, code: "123", sheets: [{ file: "a.jpg", code: "123" }], ways: [seen(changed, more)], tried: ["ㄱ"], changed });
+const pressed = (row, changed, more) => ({ main: seen(changed, more), row: { n: 1, device: "pc", kind: "move", do: { key: "ArrowLeft" }, code: "123", before: "가운데", after: "왼쪽", verdict: "됨", ...row }, code: "123", sheets: [{ file: "a.jpg", code: "123" }], ways: [seen(changed, more)], tried: ["ㄱ"], changed });
 test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
   const no = (...a) => verdictProblem(pressed(...a));
   assert.equal(no({}, true), "");
@@ -217,9 +232,25 @@ test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
   assert.equal(verdictProblem({ ...pressed({ verdict: "확인하지 못함", because: "조준이 안 맞음" }, false), tried: ["ㄱ", "ㄴ", "ㄷ"] }), "");
   assert.match(measuredWords(pressed({}, true, { moved: [{ dx: -80, dy: 1 }] })), /옮겨 간 쪽: 왼쪽 80 화소/);
 });
+// 2026-12-28 macOS 세션: 연 그림에는 점수가 2 까지만 있는데 "점수 3" 이라고 적음. 다른 세션은 가운데 있는 받침을 왼쪽에 있다고 적음
+test("앞뒤 칸: 바뀐 숫자, 옮겨 간 거리, 그대로인 줄은 잰 것으로 채우고 모델이 적은 값을 쓰지 않음. 가르지 못한 것은 모델이 적음", () => {
+  const score = watched({ verdict: "됨", at: [1, 1, 9, 9], code: "1", before: "점수 0", after: "점수 3" }, { changes: [8, 13, 30] }), went = (...dx) => ({ moved: dx.map((v) => ({ dx: v, dy: 0 })) });
+  assert.deepEqual(cellsOf(score), ["0번 장부터 7번 장까지 숫자가 그대로", "3번 바뀜(8, 13, 30번 장)"]);
+  assert.deepEqual(cellsOf(pressed({}, true, went(-144, -140))), ["조작하기 전 자리", "왼쪽 144 화소 / 왼쪽 140 화소 옮겨 감"]);
+  assert.deepEqual(cellsOf(pressed({}, true, went(-144, -144)))[1], "왼쪽 144 화소 옮겨 감");
+  assert.deepEqual(cellsOf(pressed({ verdict: "결함" }, false)), ["조작하기 전", "조작하기 전과 같음"]);
+  assert.deepEqual([cellsOf(pressed({ kind: "start" }, false)), cellsOf(pressed({ kind: "start" }, true))], [["처음 화면", "처음 화면 그대로"], ["처음 화면", ""]]);
+  for (const [o, why] of [[pressed({}, true, went(-144, 60)), "판마다 다른 쪽"], [pressed({}, true), "거리를 재지 못함"], [pressed({}, false, { veiled: true }), "가렸을 수 있음"], [pressed({}, null), "가르지 못함"], [watched({ verdict: "결함" }, {}), "그대로인 점수의 숫자"], [{ ...pressed({}, true, went(-9)), left: "http://x/" }, "떠난 줄"]]) assert.deepEqual(cellsOf(o), ["", ""], why);
+  const bare = { before: undefined, after: undefined };
+  assert.equal(verdictProblem(pressed({ ...bare, key: 1 }, true, went(-144, -144))), "", "채운 칸은 묻지 않음");
+  assert.match(verdictProblem(pressed({ ...bare, kind: "start" }, true)), /^after 에 /);
+  const state = { target: "x", devices: { pc: {} }, enter: {}, errors: [] }, text = reportText([score], plan([], [score.row]), state, "dir").join("\n");
+  assert.match(text, /\| 0번 장부터 7번 장까지 숫자가 그대로 \| 3번 바뀜\(8, 13, 30번 장\) \|/);
+  assert.doesNotMatch(text, /점수 3/);
+});
 // 2026-12-28 세션: 두 번 하고 다른 방법 세 가지를 해 본 줄의 뒤 그림에 "타이틀 그대로(3번 모두)" 라고 적음
 test("앞뒤 그림의 칸에 적은 횟수가 해 본 횟수와 다르면 돌려보내고, 줄이나 장의 번호는 횟수로 보지 않음", () => {
-  const no = (after, more) => verdictProblem({ ...pressed({ after, verdict: "결함" }, false), ...more });
+  const no = (after, more) => verdictProblem({ ...pressed({ kind: "start", after, verdict: "결함", because: "안내와 다른 화면" }, true), ...more });
   for (const after of ["타이틀 그대로(3번 모두)", "3회 다 그대로", "그대로. 5번 다."]) assert.match(no(after), /횟수나 시간과 다름. 그 말을 지우고/, after);
   for (const after of ["타이틀 그대로(2번 모두)", "3번 줄과 같음", "3번 다시 봐도 그대로", "점수 3", "12번 장 모두 그대로"]) assert.equal(no(after), "", after);
   assert.equal(no("3번 모두 멈춤", { hung: 3, froze: true }), "", "멈춘 판의 수");
@@ -272,9 +303,10 @@ test("점수 줄: 그대로인 점수는 됨 이 아니고, 결함은 그 행동
   assert.equal(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것", more: [{ play: true }] }, { events }), "");
   const touch = (frame, lit) => ({ frame, x: 238, y: 837, to: [238, 877], touch: true, lit, how: "닿는 자리에서 사라짐" }), met = { ...three, events: [...events, touch(20, false), touch(36, true), touch(50, true)] };
   const unsure = { more: [{ play: true }], verdict: "확인하지 못함", because: "11번, 36번, 50번 장에 닿는 장면이 찍히지 않음" };
-  assert.match(no(unsure, met), /점수 자리가 내내 그대로인데[^]*36번 장 \(238, 837\)[^]*"saw": \{"36": [^]*"50": /, "장 번호를 뭉뚱그려 적은 것으로는 받지 않음");
-  assert.match(no({ ...unsure, saw: { 36: "별이 받침 옆으로 지나감" } }, met), /"saw": \{"50": /);
-  assert.equal(no({ ...unsure, saw: { 36: "별이 받침 옆으로 지나감", 50: "다른 별과 겹쳐 보임" } }, met), "");
+  assert.match(no(unsure, met), /점수 자리가 내내 그대로인데[^]*20번 장 \(238, 837\), 36번 장 \(238, 837\)[^]*"saw": \{"20": [^]*"36": [^]*"50": /, "장 번호를 뭉뚱그려 적은 것으로는 받지 않음");
+  assert.match(no({ ...unsure, saw: { 20: "별이 아래 끝으로 나감", 36: "별이 받침 옆으로 지나감" } }, met), /"saw": \{"50": /);
+  assert.equal(no({ ...unsure, saw: { 20: "별이 아래 끝으로 나감", 36: "별이 받침 옆으로 지나감", 50: "다른 별과 겹쳐 보임" } }, met), "");
+  assert.deepEqual([[20, 36, 50], [36, 50, 60]].map((all, i) => touchesOf([...all, 70].map((f) => touch(f, i ? f === 70 : false))).map((t) => t.frame)), [[20, 36, 50], [36, 50, 70]], "번쩍인 장을 먼저 고르고, 나머지 장도 버리지 않음");
   assert.equal(no({ verdict: "결함", frame: 36 }, met), "");
 });
 
