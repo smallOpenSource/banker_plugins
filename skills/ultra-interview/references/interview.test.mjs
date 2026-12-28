@@ -99,6 +99,26 @@ function answered(d) {
   return next;
 }
 
+test('앞머리의 Stop 훅: 플러그인의 reply-check.mjs 를 이 도구의 이름으로 부름', () => {
+  assert.match(SKILL.split('\n---\n')[0], /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs interview\.mjs'\n          timeout: 10$/);
+});
+
+// 훅은 이 글들의 첫머리로 글을 내지 않은 것을 앎
+test('글 없이 끝낸 턴을 막는 훅이 new 와 돌려보낸 출력을 알아봄', async () => {
+  const { progressOf } = await import(new URL('../../../hooks/reply-check.mjs', import.meta.url));
+  const seen = (command, r) => progressOf([
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: r.out + r.err }] } }].map((x) => JSON.stringify(x)).join('\n'));
+  const started = run('new'), at = started.out.trim();
+  assert.ok(seen('node interview.mjs new', started).open.endsWith(' ask "' + at + '"'));
+  fs.writeFileSync(at, JSON.stringify({ items: [{ n: 1, kind: 'E', text: '가' }] }));
+  const back = run('ask', at);
+  assert.equal(back.code, 1);
+  assert.ok(back.out.includes(seen('node interview.mjs ask', back).open) && seen('node interview.mjs ask', back).open);
+  fs.readdirSync(path.dirname(at)).forEach((f) => fs.unlinkSync(path.join(path.dirname(at), f)));
+  fs.rmdirSync(path.dirname(at));
+});
+
 test('SKILL.md 의 예로 forms.md 의 두 틀이 그대로 나오고, 같은 글을 파일로도 씀', () => {
   const file = draftFile(example), asked = run('ask', file);
   assert.equal(asked.code, 0, asked.out + asked.err);
