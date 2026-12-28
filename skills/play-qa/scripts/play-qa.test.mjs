@@ -234,8 +234,8 @@ test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
 });
 // 2026-12-28 macOS 세션: 연 그림에는 점수가 2 까지만 있는데 "점수 3" 이라고 적음. 다른 세션은 가운데 있는 받침을 왼쪽에 있다고 적음
 test("앞뒤 칸: 바뀐 숫자, 옮겨 간 거리, 그대로인 줄은 잰 것으로 채우고 모델이 적은 값을 쓰지 않음. 가르지 못한 것은 모델이 적음", () => {
-  const score = watched({ verdict: "됨", at: [1, 1, 9, 9], code: "1", before: "점수 0", after: "점수 3" }, { changes: [8, 13, 30] }), went = (...dx) => ({ moved: dx.map((v) => ({ dx: v, dy: 0 })) });
-  assert.deepEqual(cellsOf(score), ["0번 장부터 7번 장까지 숫자가 그대로", "3번 바뀜(8, 13, 30번 장)"]);
+  const score = watched({ verdict: "됨", at: [1, 1, 9, 9], code: "1", before: "점수 0", after: "점수 3" }, { changes: [8, 13, 30], held: 5 }), went = (...dx) => ({ moved: dx.map((v) => ({ dx: v, dy: 0 })) });
+  assert.deepEqual(cellsOf(score), ["0번 장부터 5번 장까지 숫자가 그대로", "3번 바뀜(바뀐 숫자가 보인 장 8, 13, 30)"], "별이 숫자를 가린 6, 7번 장은 그대로라고 하지 않음");
   assert.deepEqual(cellsOf(pressed({}, true, went(-144, -140))), ["조작하기 전 자리", "왼쪽 144 화소 / 왼쪽 140 화소 옮겨 감"]);
   assert.deepEqual(cellsOf(pressed({}, true, went(-144, -144)))[1], "왼쪽 144 화소 옮겨 감");
   assert.deepEqual(cellsOf(pressed({ verdict: "결함" }, false)), ["조작하기 전", "조작하기 전과 같음"]);
@@ -245,7 +245,7 @@ test("앞뒤 칸: 바뀐 숫자, 옮겨 간 거리, 그대로인 줄은 잰 것�
   assert.equal(verdictProblem(pressed({ ...bare, key: 1 }, true, went(-144, -144))), "", "채운 칸은 묻지 않음");
   assert.match(verdictProblem(pressed({ ...bare, kind: "start" }, true)), /^after 에 /);
   const state = { target: "x", devices: { pc: {} }, enter: {}, errors: [] }, text = reportText([score], plan([], [score.row]), state, "dir").join("\n");
-  assert.match(text, /\| 0번 장부터 7번 장까지 숫자가 그대로 \| 3번 바뀜\(8, 13, 30번 장\) \|/);
+  assert.match(text, /\| 0번 장부터 5번 장까지 숫자가 그대로 \| 3번 바뀜\(바뀐 숫자가 보인 장 8, 13, 30\) \|/);
   assert.doesNotMatch(text, /점수 3/);
 });
 // 2026-12-28 세션: 두 번 하고 다른 방법 세 가지를 해 본 줄의 뒤 그림에 "타이틀 그대로(3번 모두)" 라고 적음
@@ -284,8 +284,8 @@ test("다시 재어 갈리는 줄은 바뀜 도 그대로 도 아니고, 근거�
   assert.match(verdictProblem(torn), /잴 때마다 갈렸음/);
   assert.match(measuredWords(torn), /ㄴ 때는 잴 때마다 달라 가르지 못함/);
 });
-const watched = (row, { changes = [], events = [], tried = ["ㄱ"], blank = false, other = [] }) => {
-  const d = { other, way: { name: "ㄱ" }, runs: [{ every: 200, events }], shown: { every: 200, events }, changes, events, frames: 60, blank, noisy: false, sheets: [] };
+const watched = (row, { changes = [], events = [], tried = ["ㄱ"], blank = false, other = [], held = 0 }) => {
+  const d = { other, way: { name: "ㄱ" }, runs: [{ every: 200, events }], shown: { every: 200, events, score: { held } }, changes, events, frames: 60, blank, noisy: false, sheets: [] };
   return { row: { n: 1, device: "pc", kind: "score", do: { wait: true }, code: "1", before: "0", after: "0", ...row }, code: "1", sheets: [], ways: [d], main: d, tried, changed: changes.length > 0 };
 };
 test("점수 줄: 그대로인 점수는 됨 이 아니고, 결함은 그 행동이 된 장이 있어야 하고, 살펴볼 장을 두고 확인하지 못함 이라 하지 못함", () => {

@@ -81,7 +81,7 @@ function pressedWords(d) {
 export function cellsOf(o) {
   const none = ['', ''], { row, main } = o, j = main && main.j, start = row.kind === 'start';
   if (o.blocked || o.error || o.hung || o.left || o.changed === null) return none;
-  if (row.kind === 'score') return o.changed ? ['0번 장부터 ' + (main.changes[0] - 1) + '번 장까지 숫자가 그대로', main.changes.length + '번 바뀜(' + main.changes.join(', ') + '번 장)'] : none;
+  if (row.kind === 'score') return o.changed ? ['0번 장부터 ' + main.shown.score.held + '번 장까지 숫자가 그대로', main.changes.length + '번 바뀜(바뀐 숫자가 보인 장 ' + main.changes.join(', ') + ')'] : none;
   if (!j) return none;
   if (!j.changed) return j.veiled ? none : start ? ['처음 화면', '처음 화면 그대로'] : ['조작하기 전', '조작하기 전과 같음'];
   const went = start || j.moved.some((m) => !m) ? [] : [...new Set(j.moved.map(toward))], ways = new Set(went.map((w) => w.replace(/\d+/g, '')));
