@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -956,14 +956,16 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md'];
+    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
   ok(JSON.stringify(rqSurface.supportingFiles) === JSON.stringify(rqRefs.map((f) => `references/${f}`))
      && rqRefs.every((f) => fs.existsSync(path.join(root, 'skills', 'ralph-qa', 'references', f))),
      `S2: ralph-qa supportingFiles is exactly [references/${rqRefs.join(', references/')}] and every file exists`);
-  const rqTests = rqRefs.filter((f) => f.endsWith('.mjs'))
+  // copies of commands/front-qa's files (sync-adapter): their tests are at the source
+  const rqCopies = ['ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const rqTests = rqRefs.filter((f) => f.endsWith('.mjs') && !rqCopies.includes(f))
     .map((f) => path.join('skills', 'ralph-qa', 'references', f.replace(/\.mjs$/, '.test.mjs')));
   ok(rqTests.every((t) => fs.existsSync(path.join(root, t)) && !fs.existsSync(path.join(pkgRoot, t))),
      'S2-b: the probe, scanner, gemini seat helper and seat runner tests exist in the repo but are NOT npm-packaged (files[] negation holds)');
@@ -1380,13 +1382,15 @@ try {
   const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-files.mjs'), 'utf8');
   // "VERDICT: ITERATE" with "한 줄 수정 후 재검토 없이 APPROVE 해도 됩니다" under it was read, and reported, as an APPROVE
   const verdictLine = "판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 \"고치면 재검토 없이 승인\" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).";
+  // the skills asked for the Critic's word alone and codex-plan.md for both reviewers': the Architect's last ITERATE was passed over
+  const consent = planSkills.filter(([, t]) => !/`codex-plan\.md`[^]{0,120}(?:both gave `VERDICT: APPROVE` in the same round|`VERDICT: APPROVE` from both in the same round|같은 회차의 [^\n]{2,30} 모두 `VERDICT: APPROVE`)|마지막 회차의 Architect 와 Critic 답이 둘 다 `VERDICT: APPROVE`/.test(t)).map(([n]) => `${n}: both reviewers of codex-plan.md`);
   const blockBad = planSkills.flatMap(([n, t]) => [...handRules.filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => /blocker 는 다음 셋이다/.test(t) && `${n}: its own text of the rule`))
     .concat(!planDoc.includes(`\n${readRules}\n`) && "codex-plan.md: reviewers' rule", !/사본이 없으면 이 문서와 같은 폴더의 그 파일을 `\.omx\/plans\/` 에 복사한다\. 쓰기 전과 고치기 전마다 `<R>` 의 `계획을 쓰고 고치는 쪽` 절을 읽고/.test(planDoc) && "codex-plan.md: author's rule")
     .concat(planOnly.filter((s) => !planRules.includes(s)).map((s) => `rules-for-review.md: ${s.slice(0, 30)}`))
     .concat(sameAsSeats.filter((s) => !planRules.includes(s) || !seatPreamble.includes(s)).map((s) => `not ralph-qa's words: ${s.slice(0, 30)}`))
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => !/(?:rounds really r[au]n|실제로 돌린 회차 수)/.test(t) && `${n}: the real number of rounds`),
-      floorOnly, planSkills.filter(([, t]) => !t.includes(verdictLine)).map(([n]) => `${n}: a verdict is its line alone`), planSkills.map(([n, t]) => !/(?:`ITERATE` or `REJECT` is not the end of planning|`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다)/.test(t) && `${n}: a new verdict after ITERATE`)).filter(Boolean);
+      floorOnly, consent, planSkills.filter(([, t]) => !t.includes(verdictLine)).map(([n]) => `${n}: a verdict is its line alone`), planSkills.map(([n, t]) => !/(?:`ITERATE` or `REJECT` is not the end of planning|`ITERATE` 나 `REJECT` 는 계획의 끝이 아니다)/.test(t) && `${n}: a new verdict after ITERATE`)).filter(Boolean);
   ok(blockBad.length === 0, `plan-blockers: all-in-one, ultra-init, ultra-chain, rfp-author, front-qa (both copies) and codex-plan.md hand plan reviewers and the author one file of rules (a copy beside the plan, never retyped), in ralph-qa's words, ask for a new verdict after ITERATE (an approval with a condition is none) and report the rounds really run${blockBad.length ? ` (${blockBad.join('; ')})` : ''}`);
   const noRole = ['ralph-qa', 'lineage'].filter((n) => !/`spawn_agent` 인자에 `agent_type`(?: 자체가| 이) 없으면[^\n]*역할 없이 띄/.test(fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')));
   ok(noRole.length === 0, `codex-no-agent-type: ralph-qa and lineage seat reviewers without a role when spawn_agent has no agent_type${noRole.length ? ` (${noRole.join(', ')})` : ''}`);
@@ -1949,7 +1953,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   ok(/\n {3}- \*\*Claude Code 에 `WebSearch` 와 `WebFetch` 가 없으면\*\* 꺼진 것이다\.[^\n]*바로 끝낸다\. 꺼진 도구 대신 셸로 열지 않는다\.\n {3}- \*\*Codex 에 웹 도구가 없으면\*\* 끝내지 않고 셸의 `curl -sSL [^\n]*승인을 한 번 청한다\.$/.test(lfmGate)
      && !/웹 도구가 꺼져 있거나/.test(lfmGate),
      'web-gate: lfm and deep-research say in the gate itself what each runtime does without a web tool');
-  ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
+  ok(/끝낼 때는 보고서를 만들지 않는다\.[^\n]*해 본 것과 받은 오류만 `offline\.json` 에 적고[^\n]*그 글이 답의 전부다\. 볼 자료, 구현 위치, 옵션 이름[^\n]*\n\n {3}```\n {3}node "<S>\/scripts\/research-report\.mjs" offline /.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
      && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
@@ -2081,6 +2085,15 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/visual-ralph/SKILL.md', /^### 1\. [^]*^`node [^\n]*shot\.mjs' [^\n]*--viewport [^]*^- Windows 에서는 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^### 2\. [^]*^스샷 명령: <1단계의 명령/m],
     // one run sent its own summary for the report, another stopped at 88 and wrote one by hand without running it
     ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
+    // OMC 5.30's ralph asks for a USD limit when it starts, which would end the turn in the middle of the loop
+    ['skills/visual-ralph/SKILL.md', /^### 3\. [^]*^\*\*비용 한도도 이때 함께 정한다\(Claude Code 만\)\.\*\*[^]*^`node [^\n]*run-cost\.mjs' start '<저장소>' --question-tool <yes\|no>`$[^]*짐작하지 않고 이 명령이 정한다[^]*승인을 묻는 글에 붙여 한 번에 묻는다[^]*^### 4\. [^]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m],
+    ['skills/all-in-one/SKILL.md', /^1\. First action[^]*then the cost limit \(§0, Claude Code\)[^]*^\*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^\n]*run-cost\.mjs' start '<repo>'[^\n]*짐작하지 않고 이 명령이 정한다[^]*^### Stage 2 [^]*the line `run-cost\.mjs` printed[^]*^### Final report[^]*run-cost\.mjs' line '<repo>'/m],
+    ['skills/ultra-init/SKILL.md', /^1\. First action: Phase 0\.[^\n]*then settle the cost limit \(Claude Code\)[^]*^- \*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^\n]*run-cost\.mjs' start '<repo>'[^\n]*짐작하지 않고 이 명령이 정한다[^]*^### Phase 2 [^]*the line `run-cost\.mjs` printed[^]*^### Phase 4 [^]*run-cost\.mjs' line '<repo>'/m],
+    // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
+    // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
+    ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*cancel\*\*[^\n]*정리 글은 답으로 내지 않는다\n4\. \*\*보고\*\*[^\n]*마지막 답이다\n/m],
+    ['skills/all-in-one/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^]*ralph-signoff\.mjs' '<repo>'`[^]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^]*never set `architectVerified` by hand or through OMC's `dist`\s+functions[^]*^### Final report[^]*Stop hook turns the report back:\s+ralph is still on/m],
+    ['skills/ultra-init/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^\n]*ralph-signoff\.mjs' '<repo>'`[^\n]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^\n]*never set `architectVerified` by hand or through OMC's `dist` functions[^]*^### Phase 4 [^\n]*\n[^\n]*What cancel says is not the answer[^\n]*send the whole summary again/m],
     ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
@@ -2092,8 +2105,12 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*`<R>` 의 `자동으로 확인하지 못하는 부분` 절[^\n]*3단계와 4단계의 critic/],
       // the plan's Architect and Critic were reported as having approved the build, which one other reviewer had read
       [f, /^## 완료 보고 전 관문\n[^]*^- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다\.[^\n]*`구현 검토` 칸[^]*^## 완료 보고\n/m],
+      // OMC 5.30's ralph asked for a USD limit in the middle of a run nobody could answer, and the turn ended there
+      [f, /^\*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^]*^node "<F>\/run-cost\.mjs" start "<저장소>" --question-tool <yes\|no>$[^]*짐작하지 않고 이 명령이 정한다[^]*^1\. \*\*규칙과 스펙 정독[^]*^3\. [^\n]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m, /credit\/llm\/token 비용 비고려\./],
       // the work was approved and committed, `omc ralph closeout` refused for a flag only its Stop hook sets, and the run ended as unfinished without the table
-      [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
+      [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
+      // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back
+      [f, /^6\. \*\*regression[^]*cancel 이 보고보다 먼저다\. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 완료 보고로 간다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
@@ -2118,6 +2135,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /^## 최종 보고\n\n```bash\nnode "<S>\/references\/chain-final\.mjs" "<run>"\n```\n[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다[^\n]*덧붙이지 않는다[^]*^## 이어 하기/m, /1\. 첫 줄: `chain-ledger\.mjs show/],
     ['skills/ultra-chain/SKILL.md', /받지 않는 입력의 꼴마다 그 거부도 기준 하나로 적는다[^]*받는 입력의 꼴을 좁힌 것도 명세 공백이다\. 이제 받지 않는 꼴의 거부를 새 수용 기준으로 더한다/],
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
+    ['skills/ultra-chain/SKILL.md', /^## 5\. [^]*^ +- \*\*승인 기록\*\*[^\n]*ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n +- \*\*closeout, verify, cancel\*\*[^\n]*거부한 줄을 `build` 의 `note` 에[^\n]*\n[^\n]*cancel 의 정리 글은 답으로 내지 않고 같은 턴에서[^]*^## 최종 보고\n[^]*^- 종료 1 로 `아직 보내지 않음`[^\n]*\n- [^\n]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
+    ['skills/ultra-chain/SKILL.md', /^## 0\. [^]*^8\. [^]*run-cost\.mjs\" start \"<저장소>\" --question-tool <yes\|no>`[^\n]*짐작하지 않고 이 명령이 정한다[^]*^## 5\. [^]*`run-cost\.mjs` 가 낸 `비용 한도:` 줄을 글자 그대로[^\n]*`omc budget usd` 를 직접 부르지 않는다/m],
+    ['skills/ultra-chain/SKILL.md', /^## 2\. [^]*말없이 다른 뜻으로 저장하거나 버리는 것은 답이 아니다[^\n]*`checklist`[^]*^## 5\. [^]*다른 모양 두세 가지를 실제로 돌려[^]*^## 6\. [^]*다른 모양 두세 가지를 실제로 돌려/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker[^\n]*시험의 약점은 이번에 모두 찾아 한 번에[^]*앞 반복에 `REJECT` 를 받았으면[^\n]*바뀌지 않은 자리의 것은 `시험 약점\(참고\):` 줄로만[^\n]*처음 본 자리라도 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/]]),
@@ -2190,7 +2210,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       .map(([f, names]) => [f, new RegExp(`\\*\\*안쪽 스킬이 끝나도 턴을 끝내지 않는다\\.\\*\\* ${names}[^\\n]*답으로 보내지 않고 같은 턴에서 다음 단계로 간다`)]),
     // A session went on to the build with a plan it had revised after the Critic's third ITERATE, and its table named the file once above ":42-64" cells.
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
-      [f, /\*\*합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다\.\*\* `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
+      // Codex sent the changed plan to the Critic alone after the Architect's ITERATE: this file asked only for the Critic's word, codex-plan.md for both
+      [f, /\*\*합의는 마지막 회차의 판정 줄로만 정한다\.\*\*[^\n]*Architect 가 `BLOCK` 이 아닌 것이다\. Codex 에서 `codex-plan\.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE`[^\n]*둘 다 새로 부른다\. `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
+      [f, /`codex-plan\.md` 면 마지막 회차의 Architect 와 Critic 의 판정 줄이 모두 `VERDICT: APPROVE`/, /합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐/],
       [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
       // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
