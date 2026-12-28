@@ -315,10 +315,58 @@ test("멈춤은 그대로 둔 판이 멈추지 않을 때만 결함: 점수 줄�
   const by = after([{ ok: true }]);
   assert.equal(nextWork(by.p, by.state).name, "1번 줄의 그림");
   assert.equal(by.out.froze, true);
-  const self = after([{ ok: false, error: "그대로 두기만 해도 게임이 멈춤" }, { ok: false, error: "그대로 두기만 해도 게임이 멈춤" }]);
-  assert.equal(nextWork(self.p, self.state), null);
-  assert.match(self.out.error, /그대로 두기만 해도/);
-  assert.match(verdictProblem({ ...self.out, retried: true }), /재지 못한 줄임/);
+  const lost = after([broke, broke]);
+  assert.equal(nextWork(lost.p, lost.state), null);
+  assert.match(verdictProblem({ ...lost.out, retried: true }), /재지 못한 줄임\(no reply\)/, "그대로 둔 판이 답하지 않은 것은 멈춘 것이 아님");
+});
+
+test("그대로 두어도 게임이 멈추면 그것이 결함. 줄과 기기가 여럿이어도 한 건이고, 한 번만 멈춘 것과 답이 없는 것은 아님", () => {
+  const wait = { ...base, kind: "score", do: { wait: true }, at: [1, 1, 9, 9], verdict: "결함", because: undefined }, press = { ...base, n: 2, verdict: "결함" }, still = (row, runs, controls) => {
+    const { p, state } = made(row, [runs]), [way] = waysOf(row, p, state);
+    Object.assign(state, { controls: { [controlId(way)]: controls }, sheets: {} });
+    for (const d of ["PC", "휴대폰"]) { assert.equal(nextWork(p, state).name, `${d}의 게임 화면`); nextWork(p, state).put({ ok: true, acts: [] }); }
+    return { p, state, next: nextWork(p, state)?.name, out: outcome(row, p, state) };
+  };
+  const waited = still(wait, [froze, froze], []), pressed = still(press, [], [froze, froze]), scored = still({ ...wait, do: { key: "KeyZ" } }, [froze, froze], [froze]);
+  for (const { next, out } of [waited, pressed, scored]) {
+    assert.equal(next, `${out.row.n}번 줄의 그림`);
+    assert.equal(verdictProblem(out), "");
+    assert.match(verdictProblem({ ...out, row: { ...out.row, verdict: "됨" } }), /그대로 두어도 게임이 멈췄음/);
+  }
+  const text = reportText([waited.out, pressed.out, { ...pressed.out, row: { ...press, n: 3, device: "phone" } }], waited.p, waited.state, "dir").join("\n");
+  assert.match(text, /실제 결함: 1건\n1\. \*\*PC, 휴대폰: 아무것도 하지 않아도 게임이 멈춤\*\* \(줄 1, 2, 3\)[^]*아무것도 하지 않고 12초쯤 둠[^]*아무것도 넣지 않아도 게임이 멈춰/);
+  assert.ok(still(wait, [froze], []).out.error, "한 번만 멈춤");
+  assert.ok(still(wait, [broke, broke], []).out.error, "답이 없음");
+});
+
+// 40x25 칸. 저절로 떨어지는 것(dust)의 자리와 배(ship)를 칸으로
+const cells = (...at) => Array.from({ length: 1000 }, (_, i) => (at.some(([x, y]) => (i % 40) - x >= 0 && (i % 40) - x < 3 && Math.floor(i / 40) - y >= 0 && Math.floor(i / 40) - y < 3) ? "1" : "0")).join("");
+const wideShot = (on) => ({ ...shot(on), cols: 40, rows: 25 }), ship = [30, 20], spot = (i) => [(i % 6) * 6, Math.floor(i / 6) * 5];
+/** 판마다의 그림을 주고 다 잰 뒤의 판정과 찍은 판의 수 */
+function measured(control, run) {
+  const { p, state } = made(base, [[]]), [way] = waysOf(base, p, state), id = controlId(way);
+  Object.assign(state, { runs: {}, controls: {}, sheets: {} });
+  for (const d of ["PC", "휴대폰"]) nextWork(p, state).put({ ok: true, acts: [], play: { x: 0, y: 0, w: 9, h: 9 } });
+  for (let i = 0; i < 30 && nextWork(p, state).name === "1번 줄"; i++) {
+    const controls = (state.controls[id] || []).length, runs = (state.runs[way.id] || []).length, got = {};
+    nextWork(p, state).put(got);
+    Object.assign(got, wideShot(state.controls[id].length > controls ? control(controls) : run(runs)));
+  }
+  return { ...judge(way, state), runs: state.runs[way.id].length, controls: state.controls[id].length };
+}
+test("떨어지는 것이 판마다 다른 게임: 몇 판에서 우연히 겹친 자리는 바뀐 것도 갈린 것도 아님. 다섯 판에서 되풀이된 것만 바뀜", () => {
+  const dust = (i) => cells(spot(i)), hit = (...n) => (i) => (n.includes(i) ? cells(spot(20), spot(10 + i)) : cells(spot(10 + i)));
+  for (const same of [[0, 1], [0, 2], [0, 1, 2]]) assert.equal(measured(dust, hit(...same)).changed, false, `겹친 판 ${same}`);
+  const moves = measured(dust, (i) => cells(ship, spot(10 + i)));
+  assert.deepEqual([moves.changed, moves.runs, moves.controls], [true, 5, 8]);
+  const once = measured(dust, (i) => (i === 2 ? cells(spot(12)) : cells(ship, spot(10 + i))));
+  assert.deepEqual([once.changed, once.split, once.hits], [null, true, 4]);
+  for (const first of [0, 1]) assert.equal(measured((i) => (i === first ? cells() : cells(spot(i), spot(i + 6))), hit(0, 1)).changed, false, `대조 ${first} 에만 떨어지는 것이 없음`);
+});
+test("늘 같은 게임은 두 판과 대조 두 판으로 끝나고, 저절로 바뀌는 것이 있을 때만 대조를 더 찍음", () => {
+  const still = measured(() => cells(), () => cells(ship)), moving = measured(() => cells(spot(3)), () => cells(ship, spot(3)));
+  assert.deepEqual([still.changed, still.runs, still.controls], [true, 2, 2]);
+  assert.deepEqual([moving.changed, moving.runs, moving.controls], [true, 2, 4]);
 });
 
 test("조작 뒤 다른 주소로 옮겨 간 줄은 결함으로 세지 않음. 제 주소를 고친 것과 다시 연 것은 옮겨 간 것이 아님", () => {
@@ -333,16 +381,17 @@ test("조작 뒤 다른 주소로 옮겨 간 줄은 결함으로 세지 않음. 
 });
 
 test("놀이판 밖을 짚어 그대로인 줄은 안에서 된 자리로 do 를 고치게 함", () => {
-  const drag = (from) => { const row = { ...base, device: "phone", do: { drag: [[from, 900], [550, 900]] }, verdict: "결함", because: "오른쪽으로 끌어도 그대로임" }, { p, state } = made(row, [[shot(quiet), shot(quiet)]]);
-    state.enter.phone.play = { x: 180, y: 320, w: 360, h: 640 };
+  const drag = (from, outside) => { const row = { ...base, device: "phone", do: { drag: [[from, 900], [550, 900]] }, verdict: "결함", because: "오른쪽으로 끌어도 그대로임" }, { p, state } = made(row, [[{ ...shot(quiet), outside }, { ...shot(quiet), outside }]]);
+    state.enter.phone.play = { x: 240, y: 330, w: 200, h: 600 }; // 그려진 것만 감싼 상자. 밖인지는 이것으로 보지 않음
     state.probes[waysOf(row, p, state)[0].id] = { ok: true, tried: [{ name: "끌기 (360, 640)에서 (536, 640)까지", changed: true }] };
     return verdictProblem(outcome(row, p, state)); };
-  assert.match(drag(150), /게임 화면 밖[^]*끌기 \(360, 640\)[^]*do 를/);
-  assert.equal(drag(200), "", "안을 짚었으면 까닭을 적은 결함을 받음");
+  assert.match(drag(150, true), /게임 화면 밖[^]*끌기 \(360, 640\)[^]*do 를/);
+  assert.equal(drag(200, false), "", "안을 짚었으면 까닭을 적은 결함을 받음");
 });
 
 test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 다른 자리를 해 보고, 안에서 되면 do 를 고치게 함. 어디서 끌어도 그대로면 결함", () => {
-  const slid = { ...shot(quiet), scrolled: 385 }, pull = (from, changed) => {
+  const pull = (from, changed) => {
+    const slid = { ...shot(quiet), scrolled: 385, outside: from < 180 };
     const row = { ...base, device: "phone", do: { drag: [[from, 900], [from, 500]] }, verdict: "결함" }, { p, state } = made(row, [[slid, slid]]), [way] = waysOf(row, p, state);
     for (const d of ["PC", "휴대폰"]) { assert.equal(nextWork(p, state).name, `${d}의 게임 화면`); nextWork(p, state).put({ ok: true, acts: [], play: { x: 180, y: 320, w: 360, h: 640 } }); }
     assert.equal(nextWork(p, state)?.name, "1번 줄의 다른 자리");
