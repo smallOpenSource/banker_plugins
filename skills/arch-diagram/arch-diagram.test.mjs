@@ -9,7 +9,9 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findPython, needPython } from "../../scripts/test-fixtures/find-python.mjs";
 import { decodePng } from "../presentation-graphic-gen/scripts/png.mjs";
+import { pptxgen } from "../presentation-graphic-gen/scripts/vendor.mjs";
 import { fontsOf, main } from "./check-hangul.mjs";
+import { main as render, placesToLook } from "./render-pptx.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), TEMPLATE = join(HERE, "build_pptx_template.py");
 const python = findPython("import pptx", "python-pptx");
@@ -251,4 +253,91 @@ test("SKILL.md 의 PlantUML 명령: 문법검사가 맞고 틀림을 가리고, 
     for (let k = 0; k < data.length; k += 4) if (want.every((v, c) => Math.abs(v - data[k + c]) <= 1)) n++;
     assert.ok(n > 1000, `${color}: ${n} 픽셀`);
   }
+});
+
+// ---------- render-pptx.mjs ----------
+
+/** 슬라이드 n 장이 든 것처럼 보이는 파일. 가짜 LibreOffice 는 내용을 읽지 않는다 */
+function deck(name, n = 1) {
+  const file = join(dir, name);
+  writeFileSync(file, Array.from({ length: n }, (x, i) => `PK ppt/slides/slide${i + 1}.xml PK ppt/slides/slide${i + 1}.xml`).join(" "));
+  return file;
+}
+/** 받은 인자를 적고, body 를 하는 가짜 LibreOffice. [명령, 인자…] */
+function fakeOffice(name, body) {
+  const file = join(dir, `${name}.mjs`);
+  writeFileSync(file, `import fs from "node:fs"; import path from "node:path";
+const args = process.argv.slice(2), out = args[args.indexOf("--outdir") + 1], png = path.join(out, path.basename(args[args.length - 1]).replace(/\\.pptx$/, ".png"));
+fs.writeFileSync(${JSON.stringify(join(dir, `${name}.args.json`))}, JSON.stringify(args));
+const paint = () => fs.writeFileSync(png, Buffer.from("89504e470d0a1a0a00", "hex"));
+${body}`);
+  return [process.execPath, file];
+}
+async function rendered(file, options) {
+  const lines = [], code = await render([file], { say: (l) => lines.push(l), ...options }), text = lines.join("\n");
+  return { code, text, said: lines.filter((l) => l.startsWith("보고할 줄: ")) };
+}
+
+test("render-pptx.mjs: 바꾸면 새 임시 폴더의 PNG 와 보고할 줄을 내고, 옆의 PNG 는 그대로 둔다", async () => {
+  const file = deck("주문 서비스.pptx", 2), beside = join(dir, "주문 서비스.png");
+  writeFileSync(beside, "PlantUML 의 그림");
+  const r = await rendered(file, { offices: [fakeOffice("good", "paint();")] }), png = /^그림: (.+)$/m.exec(r.text)[1];
+  assert.deepEqual([r.code, r.said.length, readFileSync(beside, "utf8")], [0, 1, "PlantUML 의 그림"], r.text);
+  assert.ok(existsSync(png) && dirname(png) !== dir, png);
+  assert.match(r.said[0], /PNG 로 바꿔 눈으로 확인함\. 슬라이드 2장 가운데 첫 장만 봄/);
+  const args = JSON.parse(readFileSync(join(dir, "good.args.json"), "utf8")), profile = args.find((a) => a.startsWith("-env:UserInstallation=file:///"));
+  assert.ok(profile && args.includes("--convert-to"), "떠 있는 LibreOffice 와 프로파일을 나누지 않음");
+  assert.ok(!existsSync(dirname(fileURLToPath(profile.split("=")[1]))), "프로파일은 지움");
+  rmSync(dirname(png), { recursive: true, force: true });
+});
+
+test("render-pptx.mjs: 바꾸지 못하면 없다고 하지 않고 까닭을 적으며, 다음 LibreOffice 로 넘어간다", async () => {
+  const file = deck("fail.pptx"), broken = fakeOffice("broken", 'console.error("Error: source file could not be loaded");'), dead = fakeOffice("dead", "process.exit(81);"), gone = [join(dir, "없는-soffice")];
+  const r = await rendered(file, { offices: [broken, dead, gone] });
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.said[0], /LibreOffice 는 있으나[^]*종료 0 인데 PNG 가 없음\. 출력: Error: source file could not be loaded[^]*종료 코드 81[^]*실행하지 못함/);
+  assert.doesNotMatch(r.text, /찾지 못해/);
+  const next = await rendered(file, { offices: [dead, fakeOffice("second", "paint();")] });
+  assert.equal(next.code, 0, next.text);
+  rmSync(dirname(/^그림: (.+)$/m.exec(next.text)[1]), { recursive: true, force: true });
+  const slow = await rendered(file, { offices: [fakeOffice("slow", "setTimeout(() => {}, 60000);")], wait: 1500 });
+  assert.equal(slow.code, 1);
+  assert.match(slow.said[0], /초 안에 끝나지 않음/);
+});
+
+test("render-pptx.mjs: 찾지 못했을 때만 없다고 하고 찾아본 자리를 적는다. PPTX 가 아닌 것은 종료 2", async () => {
+  const none = await rendered(deck("none.pptx"), { places: { onPath: [join(dir, "soffice")], usual: ["/어디에도/없는/soffice"] } });
+  assert.equal(none.code, 3);
+  assert.match(none.text, /찾아본 자리: PATH 의 soffice 와 libreoffice, \/어디에도\/없는\/soffice/);
+  assert.match(none.said[0], /찾지 못해 PPTX 를 그림으로 보지 못함/);
+  writeFileSync(join(dir, "note.pptx"), "글");
+  assert.deepEqual([(await rendered(join(dir, "note.pptx"))).code, (await rendered(join(dir, "없음.pptx"))).code, await render([], { say() {} })], [2, 2, 2]);
+});
+
+test("render-pptx.mjs: PATH 와 OS 마다 다른 기본 설치 자리를 모두 본다", () => {
+  const list = (d) => { if (d !== "/opt") throw new Error("ENOENT"); return ["libreoffice7.6", "libreoffice24.8", "other"]; };
+  const linux = placesToLook({ platform: "linux", env: { PATH: "/usr/bin::상대" }, home: "/home/a", list });
+  assert.deepEqual(linux.onPath, ["/usr/bin/soffice", "/usr/bin/libreoffice"]);
+  for (const f of ["/usr/lib64/libreoffice/program/soffice", "/opt/libreoffice24.8/program/soffice", "/home/a/.local/lo-distro/usr/lib64/libreoffice/program/soffice"]) assert.ok(linux.usual.includes(f), f);
+  assert.ok(placesToLook({ platform: "darwin", env: {}, home: "/Users/a", list }).usual.includes("/Applications/LibreOffice.app/Contents/MacOS/soffice"));
+  const win = placesToLook({ platform: "win32", env: { Path: "C:\\Tools;D:\\bin", ProgramFiles: "C:\\Program Files", LOCALAPPDATA: "C:\\Users\\가\\AppData\\Local" }, home: "C:\\Users\\가", list });
+  assert.equal(win.onPath[0], "C:\\Tools\\soffice.com");
+  assert.deepEqual(win.usual, ["C:\\Program Files\\LibreOffice\\program\\soffice.com", "C:\\Users\\가\\AppData\\Local\\Programs\\LibreOffice\\program\\soffice.com"]);
+});
+
+const OFFICE = (() => { const { onPath, usual } = placesToLook(); return [...onPath, ...usual].some((f) => existsSync(f)); })();
+test("render-pptx.mjs: 실제 LibreOffice 로 덱을 바꾸면 도형의 색이 보인다", async (t) => {
+  if (!OFFICE) return void t.skip("LibreOffice 가 없음");
+  const { PptxGenJS } = pptxgen(), made = new PptxGenJS(), file = join(dir, "실제 구성도.pptx"); // python-pptx 가 없는 PC 에서도 돌게 빌더를 쓰지 않는다
+  made.addSlide().addShape("rect", { x: 1, y: 1, w: 3, h: 2, fill: { color: "2E7D32" } });
+  writeFileSync(file, await made.write({ outputType: "nodebuffer" }));
+  const r = await rendered(file);
+  assert.equal(r.code, 0, r.text);
+  const png = /^그림: (.+)$/m.exec(r.text)[1], bytes = readFileSync(png);
+  assert.ok(bytes.readUInt32BE(16) >= 640 && bytes.readUInt32BE(20) >= 360, `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`);
+  const data = pixels(bytes), want = [0x2e, 0x7d, 0x32];
+  let n = 0;
+  for (let k = 0; k < data.length; k += 4) if (want.every((v, c) => Math.abs(v - data[k + c]) <= 2)) n++;
+  assert.ok(n > 5000, `도형의 색 ${n} 픽셀`);
+  rmSync(dirname(png), { recursive: true, force: true });
 });

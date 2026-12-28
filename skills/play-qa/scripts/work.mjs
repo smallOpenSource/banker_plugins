@@ -232,7 +232,7 @@ async function watchOnce(ctx, way) {
   const keys = await load(ctx.bw, 'watch', got.shots), seen = await ctx.bw.ask('lookAtWatch', keys, way.at);
   const out = { ok: true, ...seen, scrolled: got.scrolled, left: got.left, frames: got.shots.length, every: Math.round(got.times[got.times.length - 1] / (got.shots.length - 1)) };
   // 볼 그림은 첫 판과, 앞 판보다 볼 것이 더 있는 판(점수가 바뀜 > 닿은 장이 있음 > 살펴볼 장이 있음 > 아무 일도 없음)
-  const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 3 : r.events.some((e) => e.touch) ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
+  const before = good(ctx.state.runs[way.id]), gain = (r) => (r.score.changes.length ? 4 : list(r.score.other).length ? 3 : r.events.some((e) => e.touch) ? 2 : r.events.length ? 1 : 0), needed = !before.length || gain(seen) > Math.max(...before.map(gain));
   if (needed) out.sheets = await watchSheets(ctx, way, keys, seen, before.length);
   await ctx.bw.ask('drop', 'watch');
   return out;
@@ -264,6 +264,10 @@ function touchCells(touches, cells, device) {
       .map((i) => ({ ...cells[i], crop, hot: i === frame, marks: i === frame - 1 ? [{ cross: [x, y] }, { cross: to, color: '#ff7a00' }] : [] }));
   });
 }
+/** 점수 자리가 아닌데 닿은 때에 바뀌어 남은 곳의 앞과 뒤 */
+function otherCells(other, cells, device) {
+  return list(other).flatMap((b) => [b.held, b.frame].map((i) => ({ ...cells[i], label: i + ' OTHER PLACE', part: null, crop: pad(b, 30, device), marks: [{ box: b }] })));
+}
 /** 꼭 볼 그림 한 장(must)과, 필요할 때만 보는 이어 찍은 장 모두 */
 async function watchSheets(ctx, way, keys, seen, round) {
   const crop = pad((await ctx.bw.ask('firstLook', keys[0])).play, 4, way.device), [x, y, w, h] = list(way.at), part = way.at && pad({ x, y, w, h }, 6, way.device), wide = crop.w > crop.h;
@@ -272,12 +276,12 @@ async function watchSheets(ctx, way, keys, seen, round) {
   for (let i = 0; i < cells.length; i += many) {
     out.push(await sheet(ctx, name + '-' + (out.length + 1), { title: 'frames ' + i + '-' + (Math.min(cells.length, i + many) - 1), across: wide ? 4 : 8, w: wide ? 330 : 165, h: wide ? 200 : 280, strip, cells: cells.slice(i, i + many) }));
   }
-  const touches = seen.score.changes.length || !part ? [] : touchesOf(seen.events);
-  if (touches.length) return [{ ...await sheet(ctx, name + '-look', { title: 'touch? frame ' + touches.map((t) => t.frame).join(', '), across: 4, w: 300, h: 300, strip: 70, cells: touchCells(touches, cells, way.device) }), must: true }, ...out];
+  const others = otherCells(seen.score.other, cells, way.device), touches = seen.score.changes.length || !part ? [] : touchesOf(seen.events);
+  if (touches.length) return [{ ...await sheet(ctx, name + '-look', { title: 'touch? frame ' + touches.map((t) => t.frame).join(', '), across: 4, w: 300, h: 300, strip: 70, cells: touchCells(touches, cells, way.device).concat(others) }), must: true }, ...out];
   const near = !part ? [] : [...new Set(seen.score.changes.slice(0, 2).concat(seen.events.map((e) => e.frame)))].slice(0, 4).sort((a, b) => a - b);
   if (near.length) {
     const close = near.flatMap((f) => [f - 1, f, f + 1, f + 3].map((i) => Math.min(keys.length - 1, i))).map((i) => ({ ...cells[i], hot: near.indexOf(i) >= 0, marks: hot.has(i) && hot.get(i).x ? [{ cross: [hot.get(i).x, hot.get(i).y] }] : [] }));
-    return [{ ...await sheet(ctx, name + '-look', { title: 'close look', across: 4, w: wide ? 400 : 260, h: wide ? 250 : 400, strip: 70, cells: close }), must: true }, ...out];
+    return [{ ...await sheet(ctx, name + '-look', { title: 'close look', across: 4, w: wide ? 400 : 260, h: wide ? 250 : 400, strip: 70, cells: close.concat(others) }), must: true }, ...out];
   }
   if (out.length === 1) return [{ ...out[0], must: true }];
   const step = (cells.length - 1) / (many - 1), some = [...new Set(Array.from({ length: many }, (x, i) => Math.round(i * step)))].map((i) => cells[i]);

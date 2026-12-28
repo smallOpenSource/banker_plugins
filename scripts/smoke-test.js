@@ -2028,6 +2028,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // before the proposal, left the license out of its report, and wrote an effort that no seat had
     ['skills/persona-feedback-ui/SKILL.md', /두 확인에서만 묻고 턴을 끝낸다\. 그 밖에는[^\n]*묻지 않고 같은 턴에서 이어 간다/],
     // a run called a picture of empty boxes 'no broken Korean': Java had no font for it and fc-list showed one
+    // a session said "no soffice" on a machine that has one: the skill text took it for granted and never looked
+    ['skills/arch-diagram/SKILL.md', /`node "<S>\/render-pptx\.mjs" <pptx>` 를 실행함[^]*종료 1: LibreOffice 는 있으나[^\n]*나온 까닭을 적음[^]*종료 3: 찾지 못함\. LibreOffice\(soffice\)가 없다는 말은 이때만 함[^]*`보고할 줄:` 을 보고에 그대로/, /\(soffice 없음\)/],
     ['skills/arch-diagram/SKILL.md', /렌더 전에 `node "<S>\/check-hangul\.mjs" <jar> <puml>`[^]*글꼴을 설치할지 물음[^]*종료 0 이 아니면 그림을 어떻게 보았든 "한글 깨짐 없음" 이라 적지 않음/, /CJK\) → PlantUML PNG 한글 정상/],
     // a Codex run asked at checkpoint 2 and slept for two hours inside the turn instead of ending it
     ['skills/persona-feedback-ui/SKILL.md', /`request_user_input_async`\)면 번호 목록을 마지막 답으로 보내고 턴을 끝냄\. `sleep` 으로 기다리지 않음/, /답을 기다림/],
@@ -2300,6 +2302,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/play-qa/SKILL.md', /^\*\*시작:\*\*[^\n]*`scripts\/play-qa\.mjs` 가 한다\. 브라우저를 다루는 스크립트를 따로 짜서 대신하지 않는다[^]*play-qa\.mjs" open [^]*play-qa\.mjs" run [^]*play-qa\.mjs" report [^]*열지 않은 그림의 값을 짐작해 적지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 그대로 답으로 보낸다/m],
     ['skills/play-qa/SKILL.md', /`report` 가 `\[보낼 글\]` 을 냈을 때만 답한다[^]*--because "<사용자의 말 원문>"[^]*다른 키와 다른 입력은 저마다 줄이다/],
     ['skills/play-qa/SKILL.md', /자리를 맞추는 조작도 해 보기 전에 한계로 넘기지 않는다[^]*규칙은 `skip` 으로 넘길 수 없다[^]*`score` 는 `\{"play": true\}` 로 놀아 본 뒤에만 받는다/],
+    ['skills/play-qa/SKILL.md', /띠에서 직접 읽은 숫자를 적는다\. 띠에 숫자가 없으면 결함이 아니라 `at` 을 잘못 짚은 것이다/],
     ['skills/play-qa/SKILL.md', /`확인하지 못함`: 방법 셋을 해 봤는데[^\n]*\n[^\n]*번쩍이거나[^\n]*사라진 장을 찾아 그 앞뒤의 숫자를 견준다[^\n]*숫자가 그대로면 결함/],
     // the intro sentence was rewritten and a claim dropped without a row in the drift table, in three sessions out of three
     ['skills/refresh-readme/SKILL.md', /\*\*표 대조\*\*[^\n]*마지막으로 고친 뒤[^\n]*`git diff -U0 -- README\.md`[^\n]*`-` 줄마다[^]*### 6\.[^]*지운 줄 <n>개, 표에 없는 줄 0개/],
