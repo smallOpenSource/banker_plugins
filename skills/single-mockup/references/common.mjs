@@ -1,4 +1,4 @@
-// common.mjs - 도구들이 함께 쓰는 모듈(JSON 쓰기, 결과와 실패의 JSON 한 줄, 쓰기 보호, 응답 표 확인, 인코딩, CSS 읽기, 런타임 불러오기). CLI 없음
+// common.mjs - 도구들이 함께 쓰는 모듈(JSON 쓰기, 결과와 실패의 JSON 한 줄, 쓰기 보호, 장부 읽기, 응답 표 확인, 인코딩, CSS 읽기, 런타임 불러오기). CLI 없음
 // Node 내장 모듈만 씀(ESM)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -105,6 +105,41 @@ export function outputConflict(outs, inputs, site) {
     seen.push(out);
   }
   return null;
+}
+
+// ---------- 장부 ----------
+
+function parseRow(line) {
+  try { const r = JSON.parse(line); return isObject(r) ? r : null; } catch (e) { return null; }
+}
+// 장부의 줄 모두(rows)와 JSON 객체가 아니라 건너뛴 줄의 번호(broken). 읽을 수 없으면 예외
+export function readLedger(file) {
+  const rows = [];
+  const broken = [];
+  fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const r = parseRow(line);
+    if (r) rows.push(r);
+    else broken.push(i + 1);
+  });
+  return { rows, broken };
+}
+export function isAmendment(r) { return /^기준 개정/.test(r.item) || r.before !== undefined || r.after !== undefined; }
+const QUESTIONS = ['A1', 'A2', 'A3', 'A4'];
+const UNASKED = /^(물을 수 없는 실행|묻지 말라는 요청): *\S/;
+// 묻지 않아도 되는 두 경우의 까닭을 적은 줄인지
+export function isUnasked(r) { return UNASKED.test(String(r.evidence || '').trim()); }
+// 장부에 답이 없는 1묶음 질문. 같은 질문은 마지막 줄만 봄. 묻지 않고 권장값으로 정한 줄(provisional)은 그 까닭이 있을 때만 답으로 침
+export function unansweredIn(file) {
+  let rows = [];
+  try { rows = readLedger(file).rows; } catch (e) { /* 장부가 없으면 답도 없음 */ }
+  const got = {};
+  rows.forEach((r) => {
+    const m = /^A[1-4](?!\d)/.exec(r.item);
+    const why = String(r.evidence || '').trim();
+    if (m) got[m[0]] = (r.status === 'done' && why !== '') || (r.status === 'provisional' && isUnasked(r));
+  });
+  return QUESTIONS.filter((q) => !got[q]);
 }
 
 // ---------- 응답 표 ----------

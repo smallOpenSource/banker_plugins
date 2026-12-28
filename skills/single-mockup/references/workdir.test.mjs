@@ -1,7 +1,6 @@
-// workdir.mjs 시험(node:test): 가짜 토큰, 장부 읽기, sha256 대조. 자식 프로세스로 돌리고 임시 폴더는 os.tmpdir() 아래에만 만듦
+// workdir.mjs 시험(node:test): 가짜 토큰, 장부 읽기. 자식 프로세스로 돌리고 임시 폴더는 os.tmpdir() 아래에만 만듦
 import test from 'node:test';
 import assert from 'node:assert';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,31 +97,6 @@ test('ledger: 같은 단계와 항목은 마지막 줄만 내고, --todo 는 fai
   assert.strictEqual(run('ledger', at('none.jsonl')).status, 2);
 });
 
-test('sha256: 목록의 파일을 목록이 있는 폴더에서 찾아 대조. 한 바이트만 달라도, 파일이 없어도 종료 1', (t) => {
-  const at = folder(t);
-  const bytes = Buffer.from('<!DOCTYPE html>목업\n');
-  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
-  const html = at('화면 목업.html', bytes);
-  const good = run('sha256', at('handoff.sha256', hash + '  화면 목업.html\n'));
-  assert.deepStrictEqual([good.status, good.json.checked, good.json.failed], [0, 1, []], good.stderr);
-  // Windows 도구가 쓴 꼴: BOM, 대문자, *, CRLF
-  assert.strictEqual(run('sha256', at('win.sha256', '\uFEFF' + hash.toUpperCase() + ' *화면 목업.html\r\n')).status, 0);
-  bytes[bytes.length - 1] ^= 1;
-  fs.writeFileSync(html, bytes);
-  const bad = run('sha256', at('handoff.sha256'));
-  assert.deepStrictEqual([bad.status, bad.json.ok, bad.json.failed], [1, false, ['화면 목업.html']]);
-  fs.rmSync(html);
-  const gone = run('sha256', at('handoff.sha256'));
-  assert.deepStrictEqual([gone.status, gone.json.failed], [1, ['화면 목업.html']]);
-});
-
-test('sha256: 읽을 수 없는 목록, 빈 목록, 꼴이 틀린 줄은 통과가 아니라 종료 2', (t) => {
-  const at = folder(t);
-  assert.strictEqual(run('sha256', at('none')).status, 2);
-  assert.strictEqual(run('sha256', at('empty', '\n')).status, 2);
-  assert.strictEqual(run('sha256', at('short', 'abc  a.html\n')).status, 2);
-});
-
 test('ledger --amendments: 기준 개정 줄만 판정 말(status) 없이 --out 파일에 씀. 검토자가 저자의 결론을 읽지 않게 함', (t) => {
   const at = folder(t);
   const amend = { before: '5000', after: '8000', reason: '까닭', at: '2026-01-05 10:00' };
@@ -146,7 +120,7 @@ test('ledger --amendments: 기준 개정 줄만 판정 말(status) 없이 --out 
 });
 
 test('모르는 명령, 모르는 옵션, 값 없는 옵션은 종료 2 와 사용법. --help 는 종료 0', () => {
-  [[], ['none'], ['ledger'], ['ledger', 'a', 'b'], ['sha256', 'a', '--todo'], ['token', '--key']].forEach((args) => {
+  [[], ['none'], ['ledger'], ['ledger', 'a', 'b'], ['ledger', 'a', '--none'], ['sha256', 'a'], ['token', '--key']].forEach((args) => {
     const r = run(...args);
     assert.deepStrictEqual([r.status, r.json.exit], [2, 2], args.join(' '));
     assert.match(r.stderr, /쓰기: node workdir\.mjs/);

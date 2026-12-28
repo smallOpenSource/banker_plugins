@@ -185,6 +185,32 @@ function codexAgents(env) {
 // new id. `since`: the records written to after that time (ms).
 export const agentsOf = (env, scope = {}) => [...claudeAgents(env, scope), ...codexAgents(env)];
 
+const toolInputs = (r) => (r.type === "assistant" && Array.isArray(r.message?.content) ? r.message.content.filter((c) => c.type === "tool_use").map((c) => JSON.stringify(c.input)) : []);
+
+function claudeFinals(all) {
+  const list = claudeTurns(all);
+  const talk = all.filter((r) => r.message && (r.type === "assistant" || r.type === "user"));
+  const told = all.filter((r) => r.type === "user" && r.message).map((r) => textOf(r.message.content)).filter((x) => x.trim());
+  return { told, spoken: true, finals: list.filter((t) => !t.tool && t.text.trim()).map(({ key, text }) => ({ key, text })), calls: all.flatMap(toolInputs),
+    unfinished: !list.length || list[list.length - 1].tool || talk[talk.length - 1].type === "user" };
+}
+
+function codexFinals(all) {
+  const at = (type) => all.reduce((n, r, i) => (r.payload?.type === type ? i : n), -1);
+  return { told: [], spoken: false, finals: all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message).map((r) => ({ key: r.payload.turn_id, text: r.payload.last_agent_message })),
+    calls: all.map(callOf).filter(Boolean), unfinished: at("task_complete") < 0 || at("task_started") > at("task_complete") };
+}
+
+// Every final answer the record of `ref` holds, oldest first, for a caller that ties an answer to its round by the
+// answer's own words (single-mockup's handoff.mjs): { told (what the agent was told), spoken (false for Codex, whose
+// record keeps that encrypted), finals: [{ key, text }], calls (the inputs of its tool calls, as JSON text), unfinished,
+// at (when the record was last written, ms) }, or null when no record has that name.
+export function finalsOf(ref, env) {
+  const claude = claudeFile(ref, env);
+  const file = claude || codexFile(ref, env);
+  return file && { ...(claude ? claudeFinals : codexFinals)(rows(file)), at: statSync(file).mtimeMs };
+}
+
 // Whether `ref` names no record: a saved file, or nothing.
 export const unrecorded = (ref, env) => !ref || !(claudeFile(ref, env) || codexFile(ref, env));
 

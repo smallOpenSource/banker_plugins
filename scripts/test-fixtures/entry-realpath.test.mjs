@@ -116,6 +116,7 @@ const CASES = {
   "skills/setup-persona-feedback/scripts/persona-source.mjs": {},
   "skills/single-mockup/references/build-single.mjs": HELP,
   "skills/single-mockup/references/check-single.mjs": HELP,
+  "skills/single-mockup/references/handoff.mjs": HELP,
   "skills/single-mockup/references/har-to-mock.mjs": HELP,
   "skills/single-mockup/references/workdir.mjs": HELP,
   "skills/smart-compact/scripts/claude-gate-run.mjs": {},

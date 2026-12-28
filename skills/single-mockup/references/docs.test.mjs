@@ -13,7 +13,7 @@ import { found, needBrowser } from '../../../scripts/test-fixtures/find-browser.
 import { pwshEnv } from '../../../scripts/test-fixtures/pwsh-env.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TOOLS = ['har-to-mock', 'build-single', 'check-single', 'workdir'];
+const TOOLS = ['har-to-mock', 'build-single', 'check-single', 'workdir', 'handoff'];
 const read = (name) => fs.readFileSync(path.join(here, name), 'utf8');
 // 이름(SKILL.md, gates.md ...)에서 글로
 const DOCS = Object.fromEntries([['SKILL.md', read('../SKILL.md')]].concat(
@@ -58,7 +58,7 @@ test('문서 속 옵션이 모두 도구의 --help 에 있음', () => {
   assert.ok(checked > 40, String(checked));
 });
 
-test('도구 4개의 --help 에 종료 0, 1, 2 의 뜻을 적은 줄이 하나씩 있고, build-single 은 --wrap, --external 의 뜻도 적음', () => {
+test('도구 5개의 --help 에 종료 0, 1, 2 의 뜻을 적은 줄이 하나씩 있고, build-single 은 --wrap, --external 의 뜻도 적음', () => {
   TOOLS.forEach((t) => {
     const exits = helpText[t].split('\n').filter((l) => l.startsWith('종료:'));
     assert.strictEqual(exits.length, 1, t);
@@ -156,15 +156,17 @@ test('첫 답은 1묶음 질문: 맨 앞의 실행 순서와 확인 지점 표�
   assert.match(order, /질문 도구가 없다는 것만으로는 물을 수 없는 실행이 아님/);
   assert.match(rows(DOCS['SKILL.md'], '1묶음 답')[0], /시험 빌드만[^|]*본 빌드[^|]*만들지 않음/);
   // 물을 수 없는 실행의 장부 꼴은 도구가 받는 것과 같은 글
-  const forms = [...read('build-single.mjs').match(/UNASKED = \/\^\(([^)]*)\)/)[1].split('|')];
+  const forms = [...read('common.mjs').match(/UNASKED = \/\^\(([^)]*)\)/)[1].split('|')];
   assert.strictEqual(forms.length, 2);
   forms.forEach((f) => assert.ok(section(DOCS['ledger.md'], '## 2.').includes('`' + f + ': '), f));
 });
 
-test('최종 보고는 좌석마다의 마지막 판정을 표로 적고 몇 명 가운데 몇 명으로 줄이지 않음', () => {
-  assert.match(step(7), /^ *\| 좌석 \| 마지막 판정[^\n]*\|$/m);
-  assert.match(step(7), /`VERDICT:`[^\n]*그대로/);
-  assert.match(step(7), /"3명 중 2명" 처럼 세어 줄이지 않음/);
+test('넘김은 handoff.mjs 가 시키는 대로 하고, 판정과 sha256 목록과 최종 보고를 손으로 쓰지 않음', () => {
+  assert.match(commandsOf(7).join(), /^node "<R>\/handoff\.mjs" "<작업 폴더>" --site "<사이트>"$/);
+  assert.match(step(7), /판정은 명령이 하위 에이전트의 기록에서 읽음[^\n]*손으로 만들지 않음/);
+  assert.match(step(7), /사이의 줄을 그대로 마지막 답으로 보냄/);
+  assert.match(rows(DOCS['SKILL.md'], '좌석 기다리기')[0], /`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*세션을 다시 부르지 않음/);
+  assert.match(rows(DOCS['SKILL.md'], '질문 기다리기')[0], /도구가 없으면[^|]*턴을 끝냄/);
 });
 
 test('단위 시험 명령마다 시험 파일 조건과 시험 수 조건이 같은 항목에 있음', () => {
@@ -224,8 +226,7 @@ test('검토자는 장부와 재개 파일을 읽지도 쓰지도 않고, 저자
 
 test('고친 뒤에는 같은 검토자에게 이어 보내고, 결과 파일은 손으로 고치지 않음', () => {
   assert.match(section(DOCS['gates.md'], '## 3. 검토 방식'), /파일을 고친 뒤에도[^\n]*`SendMessage`[^\n]*`followup_task`[^\n]*`send_input`/);
-  assert.match(step(7), /3명의 지적을 모두 받은 뒤 한 번에 고침[^\n]*새로 띄우지 않음/);
-  assert.match(step(7), /보고 JSON\(`build\.json`, `check\.json`, `compare\.json`\)은 손으로 고치지 않음/);
+  assert.match(step(7), /고친 뒤에는 명령이 같은 좌석에 이어 보낼 줄을 냄[^\n]*보고 JSON\(`build\.json`, `check\.json`, `compare\.json`\)은 손으로 고치지 않고/);
 });
 
 test('실기기 확인은 4단계에서 요청하고 7단계는 결과 또는 미확인만 적음', () => {
@@ -421,7 +422,7 @@ function inlineOption(name) {
   assert.ok(m, 'SKILL.md 에 ' + name + ' 문장이 없음');
   return ' ' + m[1];
 }
-// 데모 사본과 작업 폴더. run 은 문서의 명령을 셸로 돌리고 종료 0 을 확인, json 은 out/ 의 보고를 읽음
+// 데모 사본과 작업 폴더. run 은 문서의 명령을 셸로 돌리고 종료 코드(exit, 기본 0)를 확인, json 은 out/ 의 보고를 읽음
 function demoRun(t, values) {
   const dir = workDir(t);
   const work = path.join(dir, '작업 폴더');
@@ -434,12 +435,12 @@ function demoRun(t, values) {
     '<API 접두사>': 'api', '<선택자>': 'main, h1, p', '<브라우저 저장소 키>': 'token' }, values);
   fs.writeFileSync(path.join(work, 'empty.list'), '# 상태 없음\n');
   fs.writeFileSync(path.join(work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
-  const run = (cmd, extra) => {
+  const run = (cmd, extra, exit = 0) => {
     assert.doesNotMatch(cmd, /--redact|--forbid/);
     const line = fill(cmd + (extra || ''), all);
     const r = spawnSync(line, { shell: true, encoding: 'utf8', timeout: 300000,
       env: shellEnv({ SINGLE_MOCKUP_PLAYWRIGHT: found.pw, SINGLE_MOCKUP_CHROMIUM: found.cr }) });
-    assert.strictEqual(r.status, 0, line + '\n' + r.stderr);
+    assert.strictEqual(r.status, exit, line + '\n' + r.stderr);
     return JSON.parse(r.stdout.trim().split('\n').pop());
   };
   return { work, run, json: (name) => JSON.parse(fs.readFileSync(path.join(work, 'out', name), 'utf8')) };
@@ -464,8 +465,10 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   const compare = d.json('compare.json');
   assert.deepStrictEqual([compare.browser.editProbe, compare.browser.apiMissesNotAllowed, compare.browser.origStorageSeeded], ['changed', 0, 1]);
   assert.deepStrictEqual([check.fileSha256, compare.fileSha256], [d.json('build.json').outSha256, d.json('build.json').outSha256]);
-  fs.writeFileSync(path.join(d.work, 'out', 'handoff.sha256'), compare.fileSha256 + '  데모 목업.html\n');
-  assert.strictEqual(d.run(commandsOf(7)[0]).checked, 1);
+  // 7단계: 진짜 보고로 관문을 지나 좌석을 부르는 데까지. 좌석의 답은 handoff.test.mjs 가 봄
+  fs.appendFileSync(path.join(d.work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
+  fs.writeFileSync(path.join(d.work, 'out', 'handoff.md'), '안내\n');
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /^좌석 3개/);
 });
 
 test('응답 표가 없는 길의 3, 5단계 명령도 데모 정적 사이트에서 종료 0', (t) => {
