@@ -2339,6 +2339,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
+    ['skills/lfm/SKILL.md', /^- `--next "<할 일>"`:[^\n]*`new` 에 글자 그대로 넘긴다[^\n]*답을 보내지 않고 같은 턴에서 마지막 줄의 일을 한다/m],
+    ['skills/ultra-chain/SKILL.md', /`lfm` 을 요청의 분야로 부른다\. 인자는 `show` 의 `now` 에 적힌 그대로다\([^\n]*--out <run>\/01-masters\.md --next "[^\n]*답을 보내지 않고 그 일을 한다/],
+    ['skills/rfp-author/SKILL.md', /^0\. [^\n]*①은 `--next "[^"\n]*expert-practices\.md 에 적고, 분야 ②로 lfm 을 부름"`, ②는 `--next "[^"\n]*expert-practices\.md 에 더하고, 1단계를 시작함"`[^\n]*답을 보내지 않고 그 일을 한다/m],
+    ['skills/ultra-interview/SKILL.md', /`lfm` 을 부른다[^\n]*`--next "\.\.\."` 를 그대로 준다/],
     ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
     // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
     ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],

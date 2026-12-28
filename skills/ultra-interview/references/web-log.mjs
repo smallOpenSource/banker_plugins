@@ -11,6 +11,7 @@ const ADDRESS = /https?:\/\/[^\s"'`\\<>(){}[\]|]+/g;
 const FETCHED = /\[(받음|받지 못함)\] (https?:\/\/[^\s"\\]+?)(?: \(\d+자|: ([^"\\]{1,80}))/g;
 // 셸이나 코드로 쪽을 받는 명령. 받은 결과는 기록만으로 알 수 없음
 const REQUESTS = /\bcurl\b|\bfetch\(|Invoke-WebRequest|\biwr\b|urlopen|requests\.get/i;
+const SEARCH = /[?&](?:q|query|search_query)=/;
 const UNKNOWN = '받은 결과를 기록에서 읽지 못함';
 
 const listDir = (dir) => { try { return fs.readdirSync(dir); } catch (e) { return []; } };
@@ -61,6 +62,21 @@ function readRow(line, asked, add) {
   if (action.type === 'open_page' && action.url) add(action.url, null);
   calls(row).filter((text) => REQUESTS.test(text)).forEach((text) => (text.match(ADDRESS) || []).forEach((url) => add(url, null)));
   for (const [, how, url, why] of line.matchAll(FETCHED)) add(url, how === '받음' ? '본문을 받음' : (why || '받지 못함').trim(), how === '받음');
+}
+
+// 검색 도구에 준 말과, 셸이나 코드로 연 검색 주소의 검색어. 주소를 코드로 만든 때를 보려고 그 명령의 글도 함께 둠
+function searchedIn(line) {
+  if (!/query|[?&]q=/.test(line)) return [];
+  const row = parsed(line), action = (row.payload && row.payload.action) || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+  const tools = parts.filter((c) => c.type === 'tool_use' && c.input && /search/i.test(c.name) && c.name !== 'ToolSearch').map((c) => c.input.query);
+  const typed = calls(row).filter((text) => REQUESTS.test(text) && SEARCH.test(text));
+  const urls = typed.flatMap((text) => text.match(ADDRESS) || []).flatMap((url) => { const asked = new URLSearchParams(url.split('?')[1] || ''); return ['q', 'query', 'search_query'].map((k) => asked.get(k)); });
+  return tools.concat(action.type === 'search' ? [action.query].concat(action.queries) : [], urls, typed).filter((s) => typeof s === 'string' && /[\p{L}\p{N}]/u.test(s));
+}
+// 이 대화에서 실제로 검색한 글들. 기록을 찾지 못하면 null
+export function searchedWords(env) {
+  const files = filesOf(env);
+  return files.length ? Array.from(new Set(files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').flatMap(searchedIn)))) : null;
 }
 
 // [{ url, result, ok }]. 기록을 찾지 못하면 null. mark 는 인터뷰 폴더의 이름이고, 그 이름이 처음 나온 줄부터 봄
