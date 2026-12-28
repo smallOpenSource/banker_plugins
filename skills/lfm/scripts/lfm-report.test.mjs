@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findPairs, passages } from "./lfm-pairs.mjs";
+import { findPairs, findWords, otherWords, passages } from "./lfm-pairs.mjs";
 import { fill, review, twoIn } from "./lfm-report.mjs";
 import { keep } from "./page-text.mjs";
 
@@ -37,7 +37,7 @@ const GOOD = `# 전문가 작업 방식: DB 이관
 |---|---|
 | 리허설 | 복제본에서 먼저 시험 |
 | 나눠 옮기기 | 네 단계 이관 |
-| 되돌리기 | 자료 못 찾음(GitHub, GitLab 의 이관 문서) |
+| 되돌리기 | 자료 못 찾음(찾은 말: rollback, revert, undo the switch) |
 
 ## 고른 그룹
 | 그룹 | 선정 근거 | 출처 URL |
@@ -99,7 +99,7 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
   assert.ok(text.includes("| GitHub | 자료 없음 | 자료 없음 | 자료 없음 | 있음 | 자료 없음 | 자료 없음 |"));
   assert.ok(text.includes("| GitLab | 자료 없음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |"));
   assert.ok(text.includes("| Stripe | 있음 | 자료 없음 | 자료 없음 | 자료 없음 | 자료 없음 | 있음 |"));
-  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "");
+  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "").replace("; 받은 글이 없어 세지 못함)", ")");
   assert.equal(rest(text), rest(GOOD));
   assert.equal(run("check", file).stdout, r.stdout);
   assert.equal(readFileSync(file, "utf8"), text);
@@ -108,7 +108,7 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
 test("답에 전제, 그룹, 판정 건수, 적용 항목 표 전체, 한계가 들어감. --full 은 파일 전체", () => inDir((file) => {
   writeFileSync(file, GOOD);
   const out = sent(run("check", file).stdout);
-  for (const s of ["전체는 " + file, "- 적용 대상 전제: 5명, 사내(가정)", "GitHub https://a.example/gh, GitLab", "- 판정: 적용 1, 조정 1, 제외 0", "- 자료 못 찾은 방법: 되돌리기(GitHub, GitLab 의 이관 문서)", "GitHub(작업 순서, 역할과 결정, 품질 기준, 도구와 형식, 실패와 대응)", "| M-1 | ", "| M-2 | ", "- 웹 검색: 됨", "다른 글"]) assert.ok(out.includes(s), s);
+  for (const s of ["전체는 " + file, "- 적용 대상 전제: 5명, 사내(가정)", "GitHub https://a.example/gh, GitLab", "- 판정: 적용 1, 조정 1, 제외 0", "- 자료 못 찾은 방법: 되돌리기(찾은 말: rollback, revert, undo the switch; 받은 글이 없어 세지 못함)", "GitHub(작업 순서, 역할과 결정, 품질 기준, 도구와 형식, 실패와 대응)", "| M-1 | ", "| M-2 | ", "- 웹 검색: 됨", "다른 글"]) assert.ok(out.includes(s), s);
   assert.equal(sent(run("check", file, "--full").stdout).trim(), readFileSync(file, "utf8").trim());
 }));
 
@@ -172,10 +172,15 @@ test("표 안에 남은 깨진 행 조각은 걸리고, 표 밖의 글은 괜찮
   assert.equal(problems("- 웹 검색: 됨", "- 웹 검색: 됨\n- 명령은 a |"), "");
 });
 
-test("중심 방법: 빈 칸과 표에 없는 이름은 걸리고, 못 찾음에 본 곳을 적으면 지남", () => {
+test("중심 방법: 빈 칸과 표에 없는 이름은 걸리고, 못 찾음에 다른 영어 말을 셋 넘게 적으면 지남", () => {
   const cell = "| 나눠 옮기기 | 네 단계 이관 |";
   for (const bad of ["", "자료 못 찾음", "자료 못 찾음()", "단계를 나눔"]) assert.match(problems(cell, `| 나눠 옮기기 | ${bad} |`), /분야의 중심 방법 2번째 줄: "찾은 관행" 칸이/, bad);
-  for (const ok of ["자료 못 찾음(https://a.example/gh)", "지연 급증", "네 단계 이관, 복제본에서 먼저 시험"]) assert.equal(problems(cell, `| 나눠 옮기기 | ${ok} |`), "", ok);
+  for (const ok of ["자료 못 찾음(찾은 말: chunked copy, in phases, step by step)", "지연 급증", "네 단계 이관, 복제본에서 먼저 시험"]) assert.equal(problems(cell, `| 나눠 옮기기 | ${ok} |`), "", ok);
+  for (const few of ["https://a.example/gh", "세 그룹 본문에서 확인 안 됨", "찾은 말: 나눠서, 조금씩, 단계별로", "찾은 말: chunk", "찾은 말: chunk copy, copy in chunks, chunked copying"]) assert.match(problems(cell, `| 나눠 옮기기 | 자료 못 찾음(${few}) |`), /^분야의 중심 방법 2번째 줄: "자료 못 찾음" 에 찾은 말이 모자람\. [^\n]*$/, few);
+  const denied = (line) => review(swap(cell, "| 검토 | 자료 못 찾음(찾은 말: second reader, approval, sign-off) |").replace("- 웹 검색: 됨", `- 웹 검색: 됨\n${line}`)).problems.join("\n");
+  assert.match(denied("- 검토는 세 그룹의 글에서 확인하지 못함"), /^한계: "자료 못 찾음" 인 방법을 본문에 없다거나/);
+  for (const ok of ["- 겹치는 관행 없음: 검토와 검증, 두 그룹의 글이 같은 일을 말하지 않음", "- 모델 지식(미확인): 검토는 자료 없이 적음", "- 검토에 쓸 사람을 정함"]) assert.equal(denied(ok), "", ok);
+  assert.match(problems(cell, "| 나눠 옮기기(chunked copy) | 자료 못 찾음(찾은 말: chunked copy, chunk, in phases, batches) |"), /찾은 말이 모자람/, "방법의 이름에 든 말은 세지 않음");
   assert.match(review(GOOD.replace(/^\| (?:리허설|나눠 옮기기|되돌리기) .*\n/gm, "")).problems.join("\n"), /분야의 중심 방법: 줄이 없음/);
   assert.match(review(GOOD.replace(/## 분야의 중심 방법[^]*?(?=## 고른)/, "")).problems.join("\n"), /절이 없음: 분야의 중심 방법/);
 });
@@ -206,11 +211,11 @@ test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처�
     assert.match(run("check", file, first).stdout, /줄이 없음: 이중 쓰기/);
     const r = run("check", file, again);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(<본 곳>\)" 으로 둠/);
+    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(찾은 말: <[^>]*>\)" 으로 둠/);
     const other = join(dirname(file), "other.md");
     writeFileSync(other, GOOD);
     assert.doesNotMatch(run("check", other, again).stdout, /조사 전에 적은 방법/, "다른 결과 파일은 상관없음");
-    writeFileSync(file, swap("| 되돌리기 | 자료", "| 이중 쓰기 | 자료 못 찾음(https://a.example/gh) |\n| 되돌리기 | 자료"));
+    writeFileSync(file, swap("| 되돌리기 | 자료", "| 이중 쓰기 | 자료 못 찾음(찾은 말: dual write, shadow write, both databases) |\n| 되돌리기 | 자료"));
     assert.doesNotMatch(run("check", file, again).stdout, /조사 전에 적은 방법/, "못 찾았다고 적으면 지남");
     const mark = JSON.parse(readFileSync(join(first, ".start.json"), "utf8"));
     writeFileSync(join(first, ".start.json"), JSON.stringify({ ...mark, at: mark.at - 2 * 24 * 60 * 60 * 1000 }));
@@ -734,7 +739,7 @@ function oneStuck(dir, check) {
 function onlyTheStuckIsGone(text, file) {
   assert.match(text, /\n- 확인하지 못해 뺀 것: 잔여량 확인 \(GitLab\): 구절이 이 관행을 말하는지 가리지 못함(?:\n|$)/);
   assert.match(text, /\| M-1 \| 유형부터 설정 \| 적용 \| 1단계 \|\n\| M-2 \| 제출 전에 입력 확인 \| 적용 \| 2단계 \|\n/, "남은 항목의 번호를 다시 매김");
-  assert.doesNotMatch(text, /M-3|조사 못 함|확인 못 함\)|0건|걸린 채 남은 것/);
+  assert.doesNotMatch(text, /M-3|조사 못 함|확인 못 함\)|0건인데|걸린 채 남은 것/);
   const kept = readFileSync(file, "utf8");
   assert.doesNotMatch(kept, /\| 잔여량 확인 \|/);
   assert.match(kept, /\| 리허설 \| 자료 못 찾음\(찾은 구절을 확인하지 못해 뺌\) \|/);
@@ -937,7 +942,7 @@ function readAll(dir, check) {
   sheet(dir, idsIn(out).map((i) => (new RegExp(`^${i} \\| 공통 관행 [^\\n]*GitLab`, "m").test(out) ? [i, "we", "두 표의 읽기 결과", "After we verified that everything matched up", "같음"] : plainRow(i))));
   return out;
 }
-const dropCommon = (text) => text.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("| 리허설 | 읽기와 복제 결과를 비교 |", "| 리허설 | 자료 못 찾음(GitHub, GitLab) |").replace(/^\| M-1 .*\n/m, "").replace("| M-2 |", "| M-1 |");
+const dropCommon = (text) => text.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("| 리허설 | 읽기와 복제 결과를 비교 |", "| 리허설 | 자료 못 찾음(찾은 말: rehearsal, dry run, practice migration) |").replace(/^\| M-1 .*\n/m, "").replace("| M-2 |", "| M-1 |");
 
 test("이름만 바뀐 줄은 앞의 읽음을 다시 쓰고 이름만 물음. 이름을 끝없이 바꿔도 끝남", () => withPages(MATCHED, ({ dir, file, check }) => {
   readAll(dir, check);
@@ -1000,7 +1005,7 @@ test("칸의 잘못을 고치지 않고 줄을 지워도 알아채고, 끝내 �
   oneStuck(dir, check);
   assert.match(check().stdout, /고칠 것 1개/);
   edit(/^\| 잔여량 확인 .*\n/m.exec(HOLIDAY)[0], "");
-  edit("| 리허설 | 잔여량 확인 |", "| 리허설 | 자료 못 찾음(GitLab) |");
+  edit("| 리허설 | 잔여량 확인 |", "| 리허설 | 자료 못 찾음(찾은 말: rehearsal, dry run, practice migration) |");
   edit("| M-1 | 잔여량 확인 | 적용 | 신청 화면에 보임 |\n| M-2 | 유형부터 설정 | 적용 | 1단계 |\n| M-3 |", "| M-1 | 유형부터 설정 | 적용 | 1단계 |\n| M-2 |");
   assert.match(check().stdout, /^앞에서 뜻을 "같음" 으로 가린 1줄이 표에서 사라짐/);
   let r = check();
@@ -1318,6 +1323,115 @@ test("억지로 묶지 못함: 넓은 이름의 일을 말하는 낱말이 두 �
   assert.doesNotMatch(readFileSync(file, "utf8"), /^\| 두 쪽을 함께 갱신/m);
   assert.match(sent(r.stdout), /공통 관행이 될 만한 짝 1개를 견주지 못함/);
 }, TRIAL.pages));
+
+// ---------- 못 찾았다는 방법 ----------
+
+// 2026-12-28 Windows 의 Claude Code 세션: 백필을 "세 그룹 본문에서 확인 안 됨" 이라고 적었으나 받은 본문 셋에 모두 있었음. 방법과 칸의 글은 그 결과의 것이고 원문은 그 구절의 둘레임
+const GH = "https://gh.example/gh-ost", FERRY = "https://ferry.example/overview", DOCDB = "https://stripe.example/docdb";
+const LACK = {
+  text: zero([["GitHub", GH], ["Shopify", FERRY], ["Stripe", DOCDB]], ["검토와 검증, 하나는 복제본의 표를, 하나는 스냅숏을 견줌", "작업 순서, 하나는 쓰기를 멈추고 하나는 경로를 바꿈"],
+    [["복제본에서 이관을 시험", "검토와 검증", "GitHub", "Build your trust in gh-ost by testing it on replicas."],
+      ["전환 때 원본 쓰기를 멈춤", "작업 순서", "Shopify", "Ghostferry mandates that you stop writes to the dataset you are copying at a stage of execution called cutover."],
+      ["스냅숏으로 정합성 검사", "검토와 검증", "Stripe", "we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots"]])
+    .replace("\n## 고른 그룹", () => "| 이중 쓰기(dual write) | 자료 못 찾음(세 그룹 본문에서 이중 쓰기 관행 확인 안 됨) |\n| 백필(batch backfill) | 자료 못 찾음(세 그룹 본문에서 배치 백필 관행 확인 안 됨) |\n\n## 고른 그룹")
+    .replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- \"자료 못 찾음\" 관행(이중 쓰기, 백필)은 세 그룹의 본문에서 확인하지 못함"),
+  pages: {
+    [GH]: `${PAD}\n\nAll existing online-schema-change tools operate in similar manner: they create a ghost table in the likeness of your original table, migrate that table while empty, slowly and incrementally copy data from your original table to the ghost table, meanwhile propagating ongoing changes to the ghost table.\n\nBuild your trust in gh-ost by testing it on replicas. ${PAD}`,
+    [FERRY]: `${PAD}\n\nGhostferry mandates that you stop writes to the dataset you are copying at a stage of execution called cutover.\n\nThe data iterator works by reading each table in pagination-key order in batches. ${PAD}`,
+    [DOCDB]: `${PAD}\n\nStep 2: Bulk data import\n\nWe use a snapshot of the chunks at time T to load the data into the target shards.\n\nAfter the replication syncs between the source and target shard, we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots. ${PAD}`,
+  },
+};
+const DENIED = /본문에서[^\n]*(?:확인 안 됨|확인하지 못함)|본문에 없/, FILL = "backfill, copy data, bulk import, reading in batches", DUAL = "double write, shadow write, both databases";
+const wordy = (text, back = FILL) => text.replace(/자료 못 찾음\(세 그룹 본문에서 이중[^)]*\)/, `자료 못 찾음(찾은 말: ${DUAL})`).replace(/자료 못 찾음\(세 그룹 본문에서 배치[^)]*\)/, `자료 못 찾음(찾은 말: ${back})`).replace(/^- "자료 못 찾음" 관행.*\n/m, "");
+const hitsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (\S+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
+const LOOK = /^"자료 못 찾음" 이라고 적은 방법을 부르는 말이 받은 글에 있음\./, WORK_OF = { GitHub: "incrementally copy data", Shopify: "reading each table", Stripe: "Bulk data import" };
+
+test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말을 적게 하고, 그 말이 든 받은 글의 줄을 그룹마다 보임", () => withPages(LACK.text, ({ dir, file, check }) => {
+  const form = check();
+  assert.equal(form.status, 1);
+  assert.match(form.stdout, /^고칠 것 2개[^\n]*\n- 분야의 중심 방법 2, 3번째 줄: "자료 못 찾음" 에 찾은 말이 모자람\.[^\n]*\n- 한계: "자료 못 찾음" 인 방법을 본문에 없다거나 확인하지 못했다고 적은 줄이 있음\./);
+  writeFileSync(file, wordy(LACK.text, "backfill, copy data, in batches, bulk import"));
+  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 분야의 중심 방법 3번째 줄: [^\n]*지금 센 말: 3번째 줄 "copy data", "bulk import"\. 방법의 이름이나 앞의 말에 든 낱말뿐인 것은 세지 않음/);
+  writeFileSync(file, wordy(LACK.text));
+  const r = check(), hits = hitsIn(r.stdout);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, LOOK);
+  assert.deepEqual(hits.map((h) => h.group).sort(), ["GitHub", "Shopify", "Stripe"], r.stdout);
+  for (const h of hits) assert.ok(h.quote.includes(WORK_OF[h.group]), h.quote);
+  assert.match(r.stdout, /구절: Step 2: Bulk data import\n {2}다음 줄: We use a snapshot/);
+  assert.doesNotMatch(r.stdout, /방법 "이중 쓰기|보낼 글/);
+  // 걸린 말을 지워도 계속 찾음
+  writeFileSync(file, wordy(LACK.text, "backfill, historical load, seed the table, catch-up job"));
+  assert.deepEqual(hitsIn(check().stdout).map((h) => h.id), hits.map((h) => h.id));
+  // 그 방법을 말한다고 적으면 공통 관행에 넣을 줄을 보임
+  hits.forEach((h) => more(dir, [h.id, WORK_OF[h.group], "같음"]));
+  const take = check().stdout;
+  assert.match(take, /^받은 글이 말한다고 적은 방법 1개가 아직 "자료 못 찾음" 으로 남음[^]*"공통 관행" 표에 넣을 줄:/);
+  const rows = take.match(/^\| <이름> .*$/gm);
+  assert.equal(rows.length, 3);
+  const name = "기존 행을 나눠 복사", made = rows.map((l) => l.replace("<이름>", name).replace("<관점>", "작업 순서").replace("<반대 근거>", "찾지 않음(시간이 모자람)"));
+  writeFileSync(file, wordy(LACK.text).replace(/^\| 백필.*$/m, `| 백필(batch backfill) | ${name} |`).replace(/^- 겹치는 관행 없음: 작업 순서.*\n/m, "")
+    .replace("\n## 그룹 고유 관행", () => `\n| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${made.join("\n")}\n\n## 그룹 고유 관행`)
+    .replace("\n\n## 한계", () => `\n| M-4 | ${name} | 적용 | 넣음 |\n\n## 한계`));
+  readRows(dir, check().stdout);
+  let ask = check().stdout;
+  more(dir, [idsIn(ask)[0], ...[...ask.matchAll(/^ {2}\d번 (\S+?):/gm)].map((m) => WORK_OF[m[1]]), "같음"]);
+  ask = checkApart(dir, check);
+  assert.equal(ask.status, 0, ask.stdout);
+  const answer = sent(ask.stdout);
+  assert.match(answer, /\n- 자료 못 찾은 방법: 이중 쓰기\(dual write\)\(찾은 말: dual write, double write, shadow write, both databases; 받은 글 3곳에서 0건\)\n/);
+  assert.match(answer, /\| M-4 \| 기존 행을 나눠 복사 \| 적용 \|/);
+  assert.doesNotMatch(answer, DENIED);
+}, LACK.pages));
+
+test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 본 줄의 수만 적음. 되풀이해도 같음", () => withPages(wordy(LACK.text), ({ dir, file, check }) => {
+  const hits = hitsIn(check().stdout), said = (i, ...cells) => { more(dir, [hits[i].id, ...cells]); return check().stdout; };
+  assert.match(said(0, "데이터를 옮김", "다름"), /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6}: "데이터를 옮김" 이 구절에 없음/);
+  assert.match(said(0, "다름"), /칸이 둘\(구절의 낱말, 같음이나 다름\)이 아님/);
+  hits.forEach((h) => more(dir, [h.id, WORK_OF[h.group], "다름"]));
+  const r = toPairs(dir, check);
+  assert.match(r.stdout, ASKS);
+  pairsIn(r.stdout).forEach((p) => more(dir, differ(p)));
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), /백필\(batch backfill\)\(찾은 말: batch backfill, backfill, copy data, bulk import, reading in batches; 받은 글 3곳에서 3줄이 나왔고 읽은 3줄은 다른 일로 봄\)/);
+  assert.doesNotMatch(sent(done.stdout), /걸린 채 남은 것/);
+  const text = readFileSync(file, "utf8");
+  assert.equal(sent(check().stdout), sent(done.stdout));
+  assert.equal(readFileSync(file, "utf8"), text);
+}, LACK.pages));
+
+test("가리지 않고 되풀이해도 끝나고, 못 가린 줄의 주소가 한계에 남으며 본문에 없다는 말은 나가지 않음", () => {
+  for (const [text, fact] of [[wordy(LACK.text), /받은 글 3곳에서 3줄이 나왔으나 같은 일인지 다 가리지 못함\)/], [LACK.text, /이중 쓰기\(dual write\)\(찾은 말: dual write; 받은 글 3곳에서 0건\)/]]) {
+    withPages(text, ({ dir, check }) => {
+      let r = check(), times = 1;
+      for (; r.status === 1 && times < 30; times += 1) {
+        if (/ \| (?:그룹 고유|공통) 관행 \| /.test(r.stdout)) readRows(dir, r.stdout);
+        pairsIn(r.stdout).forEach((p) => more(dir, differ(p)));
+        r = check();
+      }
+      assert.ok(r.status === 0 && times <= 15, `${times}\n${r.stdout}`);
+      const answer = sent(r.stdout);
+      assert.match(answer, fact);
+      assert.doesNotMatch(answer, DENIED);
+      if (text !== LACK.text) assert.match(answer, /- 검사에서 걸린 채 남은 것: 백필\(batch backfill\): 찾은 말이 든 줄 3개가 이 방법을 말하는지 가리지 못함\(https:/);
+      assert.equal(sent(check().stdout), answer, "되풀이해도 같음");
+    }, LACK.pages);
+  }
+});
+
+test("받은 글에서 말을 찾음: 끝바꿈과 붙임표를 넘고, 낱말이 한 줄에 모두 있어야 하며, 긴 덩이도 버리지 않음", () => {
+  const find = (text, ...words) => findWords([{ group: "A", url: "https://a.example/1", text }], words);
+  for (const [line, word] of [["Rows are copied in small batches overnight.", "batch copy"], ["We back-fill the new column later.", "backfill"], ["Swapping the tables takes one lock.", "table swap"], ["먼저 직원끼리 써 봅니다.", "직원끼리"]]) assert.equal(find(line, word).total, 1, word);
+  assert.equal(find("We copy rows. Each batch is logged for review.", "batch copy").total, 0);
+  assert.equal(find("The category page lists every product.", "cat").total, 0);
+  assert.equal(find(`${"word ".repeat(400)}bulk import ${"word ".repeat(400)}`, "bulk import").total, 1);
+  assert.equal(find("We copy data in bulk.\n\nWe copy data in bulk.", "copy data").total, 1, "같은 글이 두 번 있으면 한 번만 셈");
+  const many = findWords(["1", "2", "3"].map((n) => ({ group: n, url: `https://a.example/${n}`, text: Array.from({ length: 9 }, (_, i) => `Line ${n}${i} says copy data again.`).join("\n\n") })), ["copy data"]);
+  assert.equal(many.total, 27);
+  assert.deepEqual([many.hits.length, new Set(many.hits.slice(0, 3).map((h) => h.group)).size], [5, 3], "쪽마다 하나씩 먼저");
+  assert.deepEqual(otherWords("백필(batch backfill)", ["backfill", "batches", "copy data", "data copy", "bulk import"]), ["copy data", "bulk import"]);
+});
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
