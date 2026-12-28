@@ -286,6 +286,14 @@ JS 가 꺼졌거나, 저장된 이름이 목록 밖이거나, `<html>` 에 `data
    - 2 이면 인자를 고쳐 다시 돌린다.
 2. 실제 화면.
    - 브라우저로 페이지를 열고 테마를 바꿔 본다. 라이트와 다크를 둘 다 본다.
+   - 이 세션에 브라우저 도구가 있거나 프로젝트에 브라우저 시험이 있으면 그것으로 본다. 없으면 이 명령을 쓴다. 이미 깔린 브라우저를 스스로 찾고 아무것도 내려받지 않는다.
+     `node <스킬>/scripts/shot.mjs <주소나 html 파일> <나올 그림.png> --viewport 1280x800 --do "<JS>" --reload --do "<JS>"`
+     - `--do` 와 `--reload` 는 준 차례로 한 브라우저에서 돌고, 값과 그림을 낸다. 그림은 열어서 본다. JS 안은 작은따옴표를 쓴다.
+     - 고르기: `var p = document.getElementById('theme-pick'); p.value = '<슬러그>'; p.dispatchEvent(new Event('change')); document.documentElement.dataset.theme`
+     - 모드 버튼: `document.getElementById('theme-mode').click(); document.documentElement.dataset.mode`
+     - `--dark-via media` 의 다크는 `--dark` 를 준다.
+     - 종료 3 이면 브라우저가 없거나 뜨지 않은 것이다. Codex 샌드박스에서는 같은 명령을 `sandbox_permissions: "require_escalated"` 로 다시 청한다.
+   - 🔴 Windows 에서 `chrome.exe`, `msedge.exe` 를 직접 띄우지 않는다. 전체판 Chrome, Edge 는 새 프로필로 뜰 때마다 빈 암호 로그온을 시도해, 되풀이하면 사용자의 계정이 잠긴다.
    - 🔴 마크업에 속성이 있다는 것과 그 속성을 읽는 코드가 돌았다는 것은 다른 사실이다. JS 가 하는 일은 JS 를 돌려서 잰다.
    - 고르개로 테마를 고른 뒤 `document.documentElement.dataset.theme` 이 바뀌었는지 읽는다.
    - 다크는 고르개의 모드 버튼으로 본다. 고르개가 없으면 OS 다크 설정이나 브라우저 개발 도구의 색 구성 흉내로 본다.
