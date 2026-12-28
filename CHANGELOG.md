@@ -530,6 +530,7 @@
 - `visual-ralph`: 보고를 손으로 다시 써서 없는 보고 파일이나 하지 않은 일을 말하던 것. 이제 `report` 가 보낼 글을 표지로 감싸 내고 아티팩트 폴더의 `report.md` 에도 남긴다. 점수가 모자라 멈출 때 쓸 명령은 `next` 가 알린다. 앞 스샷의 판정이 없으면 뒤 스샷은 재지 않고, 판정 전에 다음 스샷을 찍었으면 보고에 적는다.
 - `/banker:front-qa`: Codex 의 대체 계획 절차에서 Architect 가 막은 계획을 고친 뒤 Critic 에게만 다시 보이고 "둘 다 승인" 이라며 구현하던 것. 이제 같은 회차의 두 판정이 모두 `APPROVE` 여야 합의이고, 보고 스크립트가 검토자의 기록으로 확인해 막는다. OMC 5.30 의 Architect 가 내는 `architectStatus: CLEAR`, `WATCH`, `BLOCK` 줄도 읽는다. 전에는 보고에 "판정 줄 없음" 이라고 적었다.
 - `all-in-one`, `ultra-init`, `rfp-author`: Codex 의 대체 계획 절차는 두 검토자의 승인을 요구하는데, 스킬의 글은 Critic 의 승인만으로 합의라고 하던 것. 이제 같은 회차의 Architect 와 Critic 이 모두 `APPROVE` 여야 하고, `ralplan` 에서도 Architect 가 `BLOCK` 이면 합의가 아니다.
+- `/banker:front-qa`: Claude Code 의 OMC 5.30 에서, 계획에 합의한 뒤 `ralph` 가 USD 비용 한도를 묻고 턴을 끝내 구현하지 않던 것. 이제 시작할 때 한 번만 묻고, `claude -p` 처럼 답할 사용자가 없는 실행이면 묻지 않고 한도 없이 진행한다. 금액을 답하면 `omc budget usd` 로 건다. 5.30.0 배포본처럼 그 명령이 없는 `omc` 에서는 부르지 않고(부르면 Claude 가 새로 뜬다) 걸지 못했다고 알린다. 정한 것은 보고의 `비용 한도` 줄에 나온다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

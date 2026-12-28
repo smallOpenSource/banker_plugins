@@ -15,6 +15,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { fileURLToPath } from "node:url";
 import { CANCEL_FIRST, RULES, baseOf, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
 import { approved, blocked, readReviews } from "./review-records.mjs";
+import { costLine } from "./run-cost.mjs";
 
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
@@ -216,11 +217,11 @@ function gitLine(repo) {
   return commit ? `브랜치 ${code(ask("rev-parse", "--abbrev-ref", "HEAD"))}, 마지막 커밋 ${code(commit)}, 커밋하지 않은 변경 ${changed ? `${changed}개` : NONE}` : "";
 }
 
-function headLines({ items, stopped, rest, repo }) {
+function headLines({ items, stopped, rest, repo, cost }) {
   const met = items.filter((x) => x.status === MET), open = met.filter((x) => x.open).length;
   const count = `스펙 항목 ${items.length}개 가운데 ${met.length}개 충족${open ? `(그중 ${open}개는 일부를 자동 시험으로 확인하지 못함)` : ""}`;
   return [stopped ? `미완료: ${stopped}` : met.length === items.length ? `완료: ${count}` : `일부 미충족: ${count}`, "",
-    ...[rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo), "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
+    ...[rest.spec && `스펙 ${code(rest.spec)}`, gitLine(repo), cost, "push 와 머지는 사용자가 정할 일로 남김"].filter(Boolean).map((l) => `- ${l}`)];
 }
 
 function itemLines(items) {
@@ -298,7 +299,7 @@ function readData(file) {
 
 function build({ data, repo, dir, since, reviews, codex }) {
   const base = baseOf(repo, text(data.base), since), book = notebook(repo, base), items = readItems(data, book), stopped = text(data.stopped);
-  const run = { repo, base, items, stopped, reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
+  const run = { repo, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
   const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex);
   return { ...run, plan, after, wrong: book.wrong, seen: book.seen };
 }

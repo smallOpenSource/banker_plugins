@@ -98,6 +98,7 @@ test("다 채우면 기록의 판정과 회차를 넣은 글을 내고, 할 일�
   assert.match(r.out, LAST);
   const sent = /^\[보낼 글\]\n([^]*)\n\[보낼 글 끝\]$/m.exec(r.out)[1];
   assert.match(sent, /^완료: 스펙 항목 2개 가운데 2개 충족\(그중 1개는 일부를 자동 시험으로 확인하지 못함\)\n/);
+  assert.match(sent, /^- 비용 한도: 사용자의 답 없이 한도 없이 진행함\n- push 와/m, "한도는 모델이 적지 않고 run-cost.mjs 의 기록에서 읽음");
   for (const line of ["| 1. 표 | 충족 | `src/Page.ts:3-4` |", "| 2. 검색 | 충족(일부 자동 확인 못 함) | `src/Page.ts:5` |",
     "## 계획 검토(실제로 돌린 회차 2)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE (참고 1건)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`\n- 계획 파일: `.omc/plans/page-plan.md`",
     "의 `src/Page.ts:2`), 레퍼런스 최신이 위 (`reference/old.mjs:2`). 스펙에 없어 레퍼런스를 기준으로 봄. 정렬을 더함 (`src/Page.ts:4`)\n- 견줬고 스펙에 없는 차이가 없던 것: ",
@@ -218,6 +219,7 @@ test("Codex 는 이름 붙은 계획 검토자와 ralph 의 끝 줄로 봄", () 
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /실제로 돌린 회차 1\)[^]*아래가 전부임\n- implementation_reviewer_1 의 판정 줄: `VERDICT: APPROVE`\n- ralph 의 끝 줄: `RALPH COMPLETE iter=1`\n/);
   assert.ok(r.out.includes("`.omx/plans/page-plan.md`"));
+  assert.doesNotMatch(r.out, /비용 한도/, "Codex 의 ralph 에는 없음");
 });
 
 // 실제 세션. Architect 가 막은 3회차 뒤에 계획을 고쳐 Critic 에게만 다시 보이고 "둘 다 승인" 이라며 구현했다.

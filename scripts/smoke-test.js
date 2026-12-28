@@ -2094,6 +2094,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*`<R>` 의 `자동으로 확인하지 못하는 부분` 절[^\n]*3단계와 4단계의 critic/],
       // the plan's Architect and Critic were reported as having approved the build, which one other reviewer had read
       [f, /^## 완료 보고 전 관문\n[^]*^- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다\.[^\n]*`구현 검토` 칸[^]*^## 완료 보고\n/m],
+      // OMC 5.30's ralph asked for a USD limit in the middle of a run nobody could answer, and the turn ended there
+      [f, /^\*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^]*^node "<F>\/run-cost\.mjs" start "<저장소>" --question-tool <yes\|no>$[^]*짐작하지 않고 이 명령이 정한다[^]*^1\. \*\*규칙과 스펙 정독[^]*^3\. [^\n]*`run-cost\.mjs` 가 낸 줄을 글자 그대로 붙인다/m, /credit\/llm\/token 비용 비고려\./],
       // the work was approved and committed, `omc ralph closeout` refused for a flag only its Stop hook sets, and the run ended as unfinished without the table
       [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
       // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back

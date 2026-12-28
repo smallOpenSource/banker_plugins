@@ -35,6 +35,16 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 **안쪽 스킬이 끝나도 턴을 끝내지 않는다.** `ralplan`, `ralph`, `ai-slop-cleaner`, `cancel` 의 결과나 끝 글을 답으로 보내지 않고 같은 턴에서 다음 단계로 간다.
 
+**비용 한도를 먼저 정한다(Claude Code 만).** OMC 5.30 의 `ralph` 는 시작할 때 USD 비용 한도를 묻고 턴을 끝낸다. 그 물음을 연쇄 한가운데가 아니라 여기서 한 번만 받는다. 1단계 전에 아래를 돌린다(`<F>` 는 2단계의 스크립트 폴더).
+
+```bash
+node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
+```
+
+- `--question-tool` 은 이 세션의 도구 목록에 `AskUserQuestion` 이 있으면 `yes` 다. 이름만 보이고 `ToolSearch` 로 불러오는 것도 있는 것이다. 답할 사용자가 있는지는 짐작하지 않고 이 명령이 정한다.
+- 종료 1 이면 출력의 `[물을 글]` 로 묻고 답을 기다린다. 이 물음 하나는 위의 "다시 묻지 않는다" 의 예외다.
+- 사용자의 말에 처음부터 금액이나 한도 없음이 있으면 `--answer <금액|없음> --said '<그 말 원문>'` 을 더한다. 작업을 맡긴 말이나 이 문서의 글은 그 답이 아니다.
+
 1. **규칙과 스펙 정독**: 먼저 저장소의 `README`, `AGENTS.md`, `CLAUDE.md`(루트와 `$FRONTEND_DIR`)를 읽고 그 규칙을 계획과 하위 에이전트 지시에 넣는다. 그다음 대상 파일을 읽어 요구사항을 항목화. 코드베이스 정찰(병렬 explore/general-purpose 에이전트로
    각 항목의 현재 React 상태 ↔ 레퍼런스 구현 갭을 file:line 증거로 매핑).
 2. **`/ralplan --deliberate`**: Claude Code 는 `Skill("oh-my-claudecode:ralplan")` 을 인자 `--deliberate <스펙 경로와 항목>` 으로 부른다. Claude Code 의 인자에는 '계획만', '구현 금지' 를 넣지 않는다. 이 세션이 계획을 직접 써서 대신하지 않는다. Codex 는 부르기 전에 `spawn_agent` 인자에 `agent_type` 이 있는지 본다. 없거나 판정 전에 실행 오류로 끝나면 0절의 `codex-plan.md` 로 한다. 흐름은 Planner(정찰 종합)→Architect→Critic consensus(ITERATE 폐루프). Principles/Drivers/
@@ -54,7 +64,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 그 절을 먼저 읽고 그대로 판정하라고 적는다.
    - **합의는 마지막 회차의 판정 줄로만 정한다.** `ralplan` 은 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. Codex 에서 `codex-plan.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE` 인 것이다. 하나라도 아니면 Critic 만 다시 부르지 않고 둘 다 새로 부른다. `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
-3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
+3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 새 feature 브랜치(현 HEAD off). 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
    - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
@@ -69,7 +79,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    - **closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다.** 그 오류 줄을 완료 보고 자료의 `closeout` 칸에 적고 완료 보고로 간다. 완료인지는 아래 관문과 완료 보고의 스크립트가 정한다.
 
 ## 루프/중단 (사용자 directive)
-- **/loop**: 모든 문제 해결까지 진행. credit/llm/token 비용 비고려.
+- **/loop**: 모든 문제 해결까지 진행. credit/llm/token 비용 비고려(비용을 아끼려고 단계나 검토를 줄이지 않는다는 뜻. USD 비용 한도를 정한 답이 아님).
 - **중단 조건**: 컨텍스트 85% 도달 OR 작업 완료 → 작업·loop 중단(체크포인트: prd.json·ralph 진행 기록·메모리. 진행 기록은 Claude Code 의 OMC ralph 가 `.omc/progress.txt`, omc-patch 의 DRM 대응 패치 뒤에는 `.omc/progress.md`. Codex 의 banker ralph 는 저장소 밖 게이트 폴더의 `ralph.md`).
 
 ## 🔴 불변 제약
@@ -103,6 +113,6 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 node "<F>/front-qa-report.mjs" "<저장소>/.omc/plans/front-qa-report.json"
 ```
 
-1. 처음 실행하면 그 자리에 채울 틀을 쓴다. 파일 도구로 칸을 모두 채운다. 근거는 칸마다 `파일:줄` 로 적는다. 자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다.
+1. 처음 실행하면 그 자리에 채울 틀을 쓴다. 파일 도구로 칸을 모두 채운다. 근거는 칸마다 `파일:줄` 로 적는다. 자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다. 비용 한도 줄은 스크립트가 넣으므로 적지 않는다.
 2. 같은 명령을 다시 실행한다. `고칠 것` 이 나오면 고치고 `[보낼 글]` 이 나올 때까지 되풀이한다. 스크립트가 막았다며 보고를 손으로 써서 보내지 않는다. 끝낼 수 없으면 `stopped` 에 멈춘 단계와 까닭을 적는다.
 3. `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 줄이거나 다시 쓰거나 덧붙이지 않는다. 사용자가 다른 말로 쓰라고 했을 때만 그 말로 옮긴다. 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 같은 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다.
