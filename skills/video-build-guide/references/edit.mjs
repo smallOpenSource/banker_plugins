@@ -193,6 +193,9 @@ function hiddenNotes(s, [W, H]) {
   ];
 }
 
+/** 자른 까닭을 묻는 말에 모델이 지어내지 않게, 적지 않았으면 알림. */
+const uncut = (s) => (!s.why && (s.from > 0 || s.to < s.source.seen.frames) ? [`구간 ${s.id}: 조각의 앞이나 뒤를 잘랐는데 까닭(why)이 없음. 적으면 merge 가 사용자에게 보낼 글에 넣음`] : []);
+
 /** 구간이 쓰는 원본을 재고 장 수를 셈함. notes 는 편집과 합치기가 함께 알릴 것. */
 export async function prepared(dir, kit, s) {
   if (s.text?.length) needText();
@@ -202,7 +205,7 @@ export async function prepared(dir, kit, s) {
   const [why] = unfit(source);
   if (why) throw wrong(`${s.slot} ${s.use}판: ${why}`, '다시 받아 올리고 use 를 새 판으로 바꿈');
   const ready = sized(s, source, kit.fps);
-  return { ...ready, path: file, notes: [...ready.notes, ...textNotes(dir, s, kit.size), ...hiddenNotes(ready, kit.size)] };
+  return { ...ready, path: file, notes: [...ready.notes, ...uncut(ready), ...textNotes(dir, s, kit.size), ...hiddenNotes(ready, kit.size)] };
 }
 
 export async function runEdit(dir, id) {

@@ -5,8 +5,8 @@
 ```json
 {
   "segments": [
-    { "id": "open", "slot": "leave", "use": 1, "end": 5.5, "fade": 0.4 },
-    { "id": "close", "slot": "arrive", "use": 2, "start": 0.5 }
+    { "id": "open", "slot": "leave", "use": 1, "end": 5.5, "why": "뒤에서 문이 한 번 더 열림", "fade": 0.4 },
+    { "id": "close", "slot": "arrive", "use": 2, "start": 0.5, "why": "앞에 앞 장면이 남음" }
   ],
   "narration": [{ "slot": "story", "use": 1, "segment": "open", "at": 0.6 }],
   "music": { "slot": "music", "use": 1 },
@@ -28,6 +28,7 @@
 | `id` | 구간의 이름. 겹치지 않음 | |
 | `slot`, `use` | 조각의 칸과 판 번호. 둘 다 꼭 적음 | |
 | `start`, `end` | 쓸 부분의 초. 가장 가까운 장이 시작하는 때로 맞추고, 소리도 거기서 자름 | 원본의 시각 |
+| `why` | 앞이나 뒤를 자른 까닭 한 줄. 사용자에게 보낼 글에 그대로 나감. 자르면 적음 | |
 | `speed` | 0.5~2 배. 소리도 함께 바뀜 | |
 | `hold` | 마지막 장을 더 보여 주는 시간(초). 그동안 조각의 소리는 나지 않음 | |
 | `crop` | 비율이 다를 때 남길 자리 `[가로, 세로]`. 0 은 왼쪽과 위 끝, 0.5 는 가운데, 1 은 오른쪽과 아래 끝을 남김 | 원본 화면 |
