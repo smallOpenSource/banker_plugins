@@ -171,7 +171,7 @@ node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.
 node "<이 스킬 디렉터리 절대경로>/../payload-mon/scripts/payload-mon.mjs" status
 ```
 
-- PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다.
+- PL 칸이 켜졌는지, 모듈이 이 판과 같은지, 이 세션의 크기가 나온다. 칸이 어떻게 보이는지는 `화면 칸:` 줄 그대로 말한다.
 - `주의: statusLine 명령에 ... 보이지 않습니다` 가 없고 래퍼가 있으면 이 래퍼를 쓴다. 그 줄이 있으면 `settings.json` 의 `statusLine.command` 를 본다.
   - `banker-smart-compact/gate.mjs` 를 부르면 smart-compact 가 원래 명령을 감싼 것이다. 설정 폴더의 `banker-smart-compact/config.json` 에서 `previous.command` 가 `omc-hud-custom.mjs` 를 부르면 이 래퍼가 그 안에서 돌아 화면에 나온다. 켜짐으로 답하고, 다시 설치하지 않는다(설치하면 smart-compact 의 래퍼가 빠진다).
   - 그 밖의 명령이면 이 래퍼는 화면에 나오지 않는다.

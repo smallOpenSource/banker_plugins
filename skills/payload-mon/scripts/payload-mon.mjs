@@ -61,7 +61,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CACHE_DIR, clearCache, estimatePayloadBytes, REQUEST_LIMIT_BYTES, SHOW_FROM_BYTES } from "./payload-size.mjs";
+import { CACHE_DIR, clearCache, estimatePayloadBytes, payloadSegment, REQUEST_LIMIT_BYTES, SHOW_FROM_BYTES } from "./payload-size.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
 
 const OPEN = "// >>> payload-mon >>>";
@@ -346,11 +346,13 @@ const lastAnswer = (note) => `\n마지막 답에 적을 것: "켰습니다. Clau
 
 const showsPL = (src) => src !== null && PL_SEGMENT.test(src);
 
-// Where the size shows, named only while it does: the block in place and a
-// module copy to import. "" otherwise, so status never promises a segment.
-function displayWhere(o, src) {
+// The segment as the screen has it for this size, told only while it shows: the block in place and a module
+// copy to import. "" otherwise, so status never promises a segment. The limit is not in the PL segment: an
+// answer read "0.1MB / 32MB" as the look of the segment and told the user "PL:0.1M/32M".
+function onScreen(o, src, bytes) {
   if (src === null || blockEol(src, moduleUrl(o.hudFile)) === "" || copyState(o) === "missing") return "";
-  return showsPL(src) ? "PL 칸에 늘 표시" : `${SHOW_FROM_BYTES / MB}MB부터 표시`;
+  if (showsPL(src)) return `화면 칸: PL:${(bytes / MB).toFixed(1)}M (늘 보임. 한도는 칸에 나오지 않음)`;
+  return `화면 칸: ${payloadSegment(bytes) || `지금은 안 보임 (${SHOW_FROM_BYTES / MB}MB부터 ctx 옆에 ${payloadSegment(SHOW_FROM_BYTES)} 꼴로 보임)`}`;
 }
 
 export function turnOn(opts = {}) {
@@ -419,12 +421,11 @@ export function turnOff(opts = {}) {
 }
 const KEPT_NOTE = "사본 폴더가 링크라 모듈 사본은 지우지 않았습니다(래퍼 v4 의 PL 칸이 계속 보일 수 있음)";
 
-// The estimate for the session that runs this, "" if unknown, ending with where
-// it shows when `where` names it:
-//   "현재 세션: 0.8MB / 32MB (2%), PL 칸에 늘 표시"   (wrapper v4, on)
-//   "현재 세션: 0.8MB / 32MB (2%), 8MB부터 표시"      (older wrappers, on)
-//   "현재 세션: 0.8MB / 32MB (2%)"                    (off, or no module copy)
-function sessionEstimate(o, where) {
+// The estimate for the session that runs this, "" if unknown, and under it what the screen shows (onScreen):
+//   현재 세션: 0.8MB / 32MB (2%)
+//   화면 칸: PL:0.8M (...)              wrapper v4, on
+//   화면 칸: 지금은 안 보임 (...)       older wrappers, on. None when off, or with no module copy
+function sessionEstimate(o, src) {
   if (!o.sessionId || !existsSync(o.projectsDir)) return "";
   const file = `${o.sessionId}.jsonl`;
   const project = readdirSync(o.projectsDir).find((d) => existsSync(join(o.projectsDir, d, file)));
@@ -432,7 +433,7 @@ function sessionEstimate(o, where) {
   try {
     const bytes = estimatePayloadBytes(join(o.projectsDir, project, file), o.cacheDir);
     const pct = Math.floor((bytes / REQUEST_LIMIT_BYTES) * 100);
-    return `현재 세션: ${(bytes / MB).toFixed(1)}MB / 32MB (${pct}%)` + (where ? `, ${where}` : "");
+    return [`현재 세션: ${(bytes / MB).toFixed(1)}MB / 32MB (${pct}%)`, onScreen(o, src, bytes)].filter(Boolean).join("\n");
   } catch {
     return "";
   }
@@ -479,7 +480,7 @@ export function status(opts = {}) {
   if (note) lines.push(note.trim());
   // null when the wrapper is missing or unreadable; describe has already said which.
   const src = readBytes(o.hudFile)?.toString("utf8") ?? null;
-  const estimate = sessionEstimate(o, displayWhere(o, src));
+  const estimate = sessionEstimate(o, src);
   if (estimate) lines.push(estimate);
   return { ok: true, message: lines.join("\n") };
 }
