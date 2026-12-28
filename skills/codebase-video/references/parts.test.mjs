@@ -272,6 +272,48 @@ test('검사: 막는 물체에 딸린 부품과 손에 박혀도 파고듦', rea
   assert.deepEqual(await seen(t, body, move, 'SECONDS = 1\nfrom mathutils import Vector'), ['파고듦 ball > can', '파고듦 pin > man hand R']);
 });
 
+// 2026-12-28 세션의 장면: 반지름 0.22 의 공이 윗면 0.68 의 책상에 z 만큼 떠 구름. 상자와의 짝만 적음
+const ROLL = (z, more = '') => ['desk = P.box((3.5, 1.8, 0.12), m, r=0.035, loc=(0, 0.12, 0.62), name="desk")\nbox = P.box((0.48, 0.48, 0.48), m, r=0.045, loc=(0.72, 0.35, 0.92), name="box")\n'
+  + `S["b"] = P.ball((0.22, 0.22, 0.22), m, nu=32, nv=20, loc=(0.66, -0.6, ${z}), name="ball")\nHERO.extend([S["b"], box])\nP.backdrop(m)\n` + solid('S["b"]', 'box', 0.025) + more,
+'S["b"].location.y = -0.6 + 0.48 * t\nS["b"].rotation_euler[0] = 0.48 * t / 0.22', 'SECONDS = 1\nJUMP = 1'];
+async function facts(t, body, move, head) {
+  const p = openProject(makeProject(tempDir(t), { '01-a': scene(body, move, head) }));
+  const { faults, pairs } = await blender(p, p.shots[0], { do: 'check' });
+  return { faults, pairs };
+}
+
+test('검사: SOLID 에 적지 않아도 주인공이 받침에 파묻히면 걸리고, 맞닿은 것과 적은 짝은 걸리지 않음', real, async (t) => {
+  const sunk = await facts(t, ...ROLL(0.84));
+  assert.deepEqual(sunk.faults.map((f) => `${f.kind} ${f.what}`), ['파고듦 ball > desk(SOLID 에 없음)']);
+  assert.ok(Math.abs(sunk.faults[0].value - 60) < 2, JSON.stringify(sunk.faults));
+  assert.deepEqual(sunk.pairs.solid, ['ball > box']);
+  for (const z of [0.9, 0.897]) {
+    const fine = await facts(t, ...ROLL(z));
+    assert.deepEqual([fine.faults, fine.pairs.near.includes('ball > desk'), fine.pairs.stuck], [[], true, {}], String(z));
+  }
+  const told = await facts(t, ...ROLL(0.84, solid('S["b"]', 'desk', 0.07)));
+  assert.deepEqual([told.faults, told.pairs.near.includes('ball > desk')], [[], false]);
+});
+
+test('검사: 떨어져 박힌 것과 바닥에 빠진 차는 걸리고, 차에 박은 바퀴는 이름만, 한 묶음의 부품은 내지 않음', real, async (t) => {
+  const drop = await facts(t, TABLE + 'S["b"] = P.ball((0.1, 0.1, 0.1), m, name="ball")\nHERO.append(S["b"])', 'S["b"].location.z = max(0.44, 0.9 - 2 * t)', 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual(drop.faults.map((f) => f.what), ['ball > table(SOLID 에 없음)']);
+  // 바퀴는 parent 로 묶지 않고 pose 가 차와 함께 옮기며 돌림. 등은 차에 묶음
+  const car = 'P.backdrop(m)\nS["car"] = P.box((1, 0.5, 0.3), m, name="car")\nHERO.append(S["car"])\nP.ball((0.05, 0.05, 0.05), m, loc=(0.48, 0, 0), parent=S["car"], name="light")\n'
+    + 'for i in (0, 1):\n    S[i] = P.ball((0.15, 0.15, 0.15), m, name=f"wheel {i}")';
+  const go = (z) => `S["car"].location = (0.4 * t, 0, ${z})\nfor i in (0, 1):\n    S[i].location = (0.4 * t - 0.3 + 0.6 * i, 0.25, 0.15)\n    S[i].rotation_euler.y = 0.4 * t / 0.15`;
+  const fine = await facts(t, car, go(0.35), 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual([fine.faults, Object.keys(fine.pairs.stuck)], [[], ['car > wheel 0', 'car > wheel 1']]);
+  const low = await facts(t, car, go(0.1), 'SECONDS = 1\nJUMP = 1');
+  assert.deepEqual(low.faults.map((f) => f.what), ['car > backdrop(SOLID 에 없음)']);
+});
+
+test('검사: 예시 장면은 새 검사에도 걸리지 않음', real, async (t) => {
+  const p = openProject(makeProject(tempDir(t), { '01-main': read('starter', 'shots', '01-main.py') }, { fps: 12 }));
+  const { faults, pairs } = await blender(p, p.shots[0], { do: 'check' });
+  assert.deepEqual([faults, pairs.stuck], [[], {}], JSON.stringify(pairs));
+});
+
 // 냄비에 경첩으로 묶은 뚜껑, 빈 물체에 묶은 서랍, 손에 묶은 펜. 부품은 저마다 제 몸통에 박아 만듦
 const NESTED = PROP + `pot = P.box((0.3, 0.3, 0.2), m, loc=(0, 0, 0.1), name="pot")
 hinge = P.empty(loc=(0, 0.15, 0.1), parent=pot, name="hinge")
