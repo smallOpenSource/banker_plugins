@@ -87,3 +87,47 @@ export function findPairs(rows, pages, read = [], wide = true) {
   const rest = scored(theirs, rarityIn([...mine, ...theirs])).filter(({ a, b, score }) => score > 0 && !first.some((p) => p.includes(a) && p.includes(b)));
   return [...first, ...take(rest, PAIRS - first.length)].map((pair) => pair.map(({ keys, ...d }) => d));
 }
+
+// ---------- 못 찾았다는 방법 ----------
+
+// "세 그룹 본문에서 확인 안 됨" 이라고 적은 방법이 받은 본문 셋에 모두 있던 결과가 있었다. 방법의 이름만 떠올리고 다른 말로는 찾지 않았다.
+// 그래서 그 일을 부르는 다른 말을 여럿 적게 하고, 그 말들을 받은 글에서 스크립트가 찾는다
+const HITS = 5; // 방법 하나에 보이는 줄
+const LINE = 600; // 문장 부호가 없어 이보다 긴 덩이는 줄이나 낱말 자리에서 나눈다. 버리면 0건이라고 잘못 센다
+const FILLER = new Set(['the', 'and', 'for', 'with', 'from', 'into']);
+
+// 낱말의 끝바꿈을 뗀 것. batches 와 batch, copying 과 copies 와 copy 가 같아진다
+const rootOf = (w) => w.replace(/(?<=[a-z]{3})(?:ing|ied|ies|ed|es|s)$/, '').replace(/(?<=[a-z]{2})[ey]$/, '').replace(/([b-df-hj-np-tv-z])\1$/, '$1');
+const rootsOf = (s) => [...new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => (w.length > 2 || /[^a-z]/.test(w)) && !FILLER.has(w)).map(rootOf))];
+
+// words 가운데, 방법의 이름과 앞의 말에 없는 영어 낱말을 보태는 것들. "batch copy" 와 "copy in batches" 는 하나로 센다
+export function otherWords(method, words) {
+  const seen = new Set(rootsOf(method));
+  return words.filter((w) => {
+    const fresh = rootsOf(w).filter((r) => /^[a-z]/.test(r) && !seen.has(r));
+    fresh.forEach((r) => seen.add(r));
+    return fresh.length;
+  });
+}
+
+function linesOf(page) {
+  const items = page.replace(/^[ \t]*(?:[-*+]|\d+[.)]|#+)[ \t]+/gm, '\n\n').split(/(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n/);
+  const cut = (s) => (s.length > LINE ? s.split('\n').flatMap((l) => (l.length > LINE ? l.match(/[^]{1,400}(?:\s|$)|[^]{1,400}/g) : [l])) : [s]);
+  return items.flatMap(cut).map(cleaned).filter((s) => s.split(' ').length >= (/[가-힣]/.test(s) ? 2 : 3));
+}
+
+// 받은 글에서 words 가운데 하나라도 낱말이 모두 든 줄. pages: [{ group, url, text }]
+// { total: 모든 줄의 수, hits: 드문 말이 든 것부터, 쪽마다 하나씩 먼저 [{ group, url, quote, next: 제목 같은 줄이면 그 다음 줄 }] }
+export function findWords(pages, words) {
+  const wants = words.map((w) => ({ roots: rootsOf(w), flat: letters(w) })).filter((w) => w.roots.length), times = wants.map(() => 0), seen = new Set();
+  const all = pages.flatMap(({ group, url, text }) => linesOf(text).flatMap((quote, i, list) => {
+    const flat = letters(quote), roots = new Set(rootsOf(quote));
+    const said = seen.has(flat) ? [] : wants.flatMap((w, k) => (w.roots.every((r) => roots.has(r)) || ((w.flat.length > 5 || /[^a-z\d]/.test(w.flat)) && flat.includes(w.flat)) ? [k] : []));
+    seen.add(flat);
+    said.forEach((k) => { times[k] += 1; });
+    return said.length ? [{ group, url, quote, next: /[.!?。]["\u201d)]?$/.test(quote) ? '' : list[i + 1] ?? '', said }] : [];
+  }));
+  const score = (h) => h.said.reduce((n, k) => n + 1 / times[k], 0), sorted = [...all].sort((a, b) => score(b) - score(a));
+  const first = sorted.filter((h, i) => sorted.findIndex((x) => x.url === h.url) === i);
+  return { total: all.length, hits: [...first, ...sorted.filter((h) => !first.includes(h))].slice(0, HITS).map(({ said, ...h }) => h) };
+}

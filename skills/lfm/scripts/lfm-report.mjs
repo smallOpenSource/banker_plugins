@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetched, fetchInto, foundViews, noteLimits, noNewPairs, noteUnmatched, outLines, reviewQuotes, sameEvidence, sendBack, vanished } from './lfm-quotes.mjs';
+import { otherWords } from './lfm-pairs.mjs';
 import { openedPages, searchedWords } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
@@ -38,6 +39,9 @@ const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--next <부�
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
+const TAKEN_OUT = '자료 못 찾음(찾은 구절을 확인하지 못해 뺌)'; // 스크립트가 줄을 뺀 방법의 칸
+const OTHERS = 3; // 못 찾았다고 하기 전에 찾을 다른 말의 수
+const LACKING = `자료 못 찾음(찾은 말: <그 일을 부르는 다른 영어 말 ${OTHERS}개 이상>)`;
 const REASON = /까닭\s*[:：]\s*(.+)$/;
 const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
@@ -216,15 +220,39 @@ function neverSearched(rows, searches) {
 // 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
 const knownNames = (tables) => [...new Set(Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean))];
 
-// 방법마다 아래 표의 이름이나 "자료 못 찾음(<본 곳>)". asked 는 조사 전에 new 에 적은 방법
+// 자료를 못 찾았다는 방법 [{ method, words, at }]. words 는 칸에 적은 찾은 말이고, 방법의 이름에 든 영어도 함께 찾는다
+function lackingIn(rows) {
+  return rows.flatMap((r, i) => {
+    const method = plain(r['방법'] ?? ''), cell = plain(r['찾은 관행'] ?? ''), said = /찾은 말\s*[:：]([^;]*)/.exec(cell)?.[1] ?? '';
+    if (!method || !NO_SOURCE.test(cell) || cell === TAKEN_OUT) return [];
+    const words = [...(method.match(/[a-z][a-z\d -]*[a-z\d]/gi) ?? []), ...said.split(/[,()"\u201c\u201d]|\s\/\s/)].map((w) => w.trim()).filter((w) => letters(w).length > 1);
+    return [{ method, words: [...new Set(words)], at: i + 1 }];
+  });
+}
+
+// 못 찾은 방법을 "세 그룹 본문에서 확인하지 못함" 이라고 단정한 줄 [절, 줄]. 찾은 말과 건수는 스크립트가 방법 표에 적는다
+function deniedLines(doc) {
+  const lacking = lackingIn(tableOf(doc.sections.get(METHODS) ?? '').rows), lines = ['공통 관행', '한계'].flatMap((s) => (doc.sections.get(s) ?? '').split('\n').filter((l) => /^\s*- /.test(l) && !/^\s*- *(?:모델 지식|뺀 관행|확인하지 못해 뺀 것|(?:읽지 못한|열지 않은) 1차 자료)/.test(l)).map((l) => [s, l]));
+  const names = lacking.map((m) => letters(m.method.split('(')[0])).filter((n) => n.length > 1);
+  return lines.filter(([, l]) => { const said = VIEWS.reduce((t, v) => t.replace(v, ''), l.replace(/겹치는 관행 없음[^:：]*[:：]/, '')); return names.some((n) => letters(said).includes(n)) && /본문|원문|자료|문서|글|구절|근거|그룹/.test(said) && /없|않|못|안 됨/.test(said); });
+}
+const deniedProblems = (doc) => deniedLines(doc).map(([s, l]) => `${s}: "자료 못 찾음" 인 방법을 본문에 없다거나 확인하지 못했다고 적은 줄이 있음. check 가 찾은 말과 건수를 방법 표에 적으므로 이 줄에서 그 말을 지움: ${short(l.trim())}`);
+// 다섯 번 돌려보내도 남은 그런 줄을 뺀 글
+function withoutDenied(text) {
+  const denied = deniedLines(parse(text)).map(([, l]) => l);
+  return denied.length ? text.split('\n').filter((l) => !denied.includes(l.replace(/\r$/, ''))).join('\n') : text;
+}
+
+// 방법마다 아래 표의 이름이나 LACKING. asked 는 조사 전에 new 에 적은 방법
 function methodProblems(rows, known, asked) {
   const listed = rows.map((r) => plain(r['방법'] ?? ''));
   const done = (r, i) => listed[i] && (NOT_FOUND.test(plain(r['찾은 관행'])) || known.some((k) => plain(r['찾은 관행']).includes(k)));
-  const loose = rows.flatMap((r, i) => (done(r, i) ? [] : [i + 1]));
+  const loose = rows.flatMap((r, i) => (done(r, i) ? [] : [i + 1])), few = lackingIn(rows).filter((m) => !loose.includes(m.at)).map((m) => [m.at, otherWords(m.method, m.words)]).filter(([, w]) => w.length < OTHERS);
   return [
     ...(rows.length ? [] : [`${METHODS}: 줄이 없음`]),
-    ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음(<본 곳>)" 으로 둠`),
-    ...(loose.length ? [`${METHODS} ${loose.join(', ')}번째 줄: "찾은 관행" 칸이 아래 표에 있는 이름도, "자료 못 찾음(<본 곳>)" 도 아님. 아래 표의 이름은 구절이 말하는 대로 두고, 이 칸을 그 이름에 글자까지 맞춤. 방법의 이름을 아래 표로 옮기지 않음. 이 방법을 말하는 줄이 없으면 "자료 못 찾음(<본 곳>)". 아래 표의 이름: ${known.map((k) => `"${k}"`).join(', ')}`] : []),
+    ...asked.filter((m) => !listed.includes(plain(m))).map((m) => `${METHODS}: 조사 전에 적은 방법의 줄이 없음: ${m}. 목록을 바꾸지 않고, 못 찾았으면 "${LACKING}" 으로 둠`),
+    ...(loose.length ? [`${METHODS} ${loose.join(', ')}번째 줄: "찾은 관행" 칸이 아래 표에 있는 이름도, "${LACKING}" 도 아님. 아래 표의 이름은 구절이 말하는 대로 두고, 이 칸을 그 이름에 글자까지 맞춤. 방법의 이름을 아래 표로 옮기지 않음. 이 방법을 말하는 줄이 없으면 "${LACKING}". 아래 표의 이름: ${known.map((k) => `"${k}"`).join(', ')}`] : []),
+    ...(few.length ? [`${METHODS} ${few.map(([at]) => at).join(', ')}번째 줄: "자료 못 찾음" 에 찾은 말이 모자람. "${LACKING}" 꼴로 적음. 지금 센 말: ${few.map(([at, w]) => `${at}번째 줄 ${w.length ? w.map((s) => `"${s}"`).join(', ') : '없음'}`).join('; ')}. 방법의 이름이나 앞의 말에 든 낱말뿐인 것은 세지 않음. 받은 글은 방법의 이름을 쓰지 않고 그 일을 풀어 쓸 수 있으므로, 비슷한 이름과 함께 무엇을 어떻게 하는지 풀어 쓴 두세 낱말의 말도 넣음(예: 코드 검토면 pull request approval, second reader, sign-off before merge). check 가 받은 글에서 그 말들을 찾아 건수를 적음`] : []),
   ];
 }
 
@@ -344,6 +372,7 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
     ...reusedSearches(tables['공통 관행'].rows),
     ...neverSearched(tables['공통 관행'].rows, log.searches),
     ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, known, asked) : []),
+    ...deniedProblems(doc),
     ...sharedProblems(tables['계획 적용 항목'].rows, tables['공통 관행'].rows, groups),
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...groundProblems(tables['계획 적용 항목'].rows, known),
@@ -466,7 +495,7 @@ function without(text, out, goneFrom) {
   cut = moveAlone(cut, names.filter((n) => groups(n) === 1));
   const known = knownNames(tablesIn(parse(cut)));
   const lost = (cell) => names.some((n) => plain(cell).includes(n)) && !known.some((k) => plain(cell).includes(k));
-  cut = editRows(cut, METHODS, (r) => (lost(r['찾은 관행']) ? { '찾은 관행': '자료 못 찾음(찾은 구절을 확인하지 못해 뺌)' } : undefined));
+  cut = editRows(cut, METHODS, (r) => (lost(r['찾은 관행']) ? { '찾은 관행': TAKEN_OUT } : undefined));
   cut = editRows(editRows(cut, '계획 적용 항목', (r) => (lost(r['관행']) ? null : undefined)), '계획 적용 항목', (_, i) => ({ 번호: `M-${i + 1}` }));
   const before = cut.split(/\r?\n/).filter((l) => l.startsWith(OUT)).map((l) => l.slice(OUT.length));
   return { text: noteLimits(cut, OUT, [...new Set([...before, ...outLines(out.filter((o) => !same(o)))])]), back };
@@ -557,7 +586,7 @@ function examine(file, dir, full) {
   const judge = (t) => review(t, asked, log, foundViews(dirs)), result = judge(text), rows = evidenceRows(result.tables);
   const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t));
   const groups = result.tables['고른 그룹'].rows.map((r) => ({ group: plain(r['그룹']), url: r['출처 URL'] ?? '' }));
-  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last, groups, twoIn, title: result.doc.title }) };
+  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows) }) };
 }
 
 // 되돌렸으나 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
@@ -570,7 +599,9 @@ function noteUnjudged(text, back) {
 // 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
 function settle({ file, full, raw, text, dirs, judge, rows, goneFrom }, quotes) {
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
-  const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] }, cut = noteUnjudged(whole, back);
+  const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
+  const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
+  const cut = noteUnjudged(editRows(withoutDenied(whole), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)), back);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
   foundViews(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
