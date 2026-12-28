@@ -15,6 +15,14 @@ export const untimed = (why) => why.replace(/ after \d+ (?:ms|milliseconds)\b/g,
 const REQUESTS = /\bcurl\b|\bfetch\(|Invoke-WebRequest|\biwr\b|urlopen|requests\.get/i;
 const SEARCH = /[?&](?:q|query|search_query)=/;
 const UNKNOWN = '받은 결과를 기록에서 읽지 못함';
+// 받은 것을 파일에 두는 명령. 화면에 나온 것만으로는 본문을 받았는지 알 수 없음. 버리는 자리(/dev/null, NUL)는 해당하지 않음
+const TO_FILE = /\s(?:-o|--output|-OutFile)[ =]?\s*(?!\S*(?:\/dev\/null|NUL\b))\S|\s(?:-[a-zA-Z]*O|--remote-name)\b|(?<![-=\d&])>{1,2}\s*(?![&=\s])(?!\S*(?:\/dev\/null|NUL\b|\$null))|\btee\b|Out-File|Set-Content|writeFile|\bopen\(/;
+// 받은 글이 출력에 다 실리지 않은 것. 뒤의 명령이 이어서 읽음
+const ELSEWHERE = /<persisted-output>|running with (?:cell|session) ID/i;
+const WRAPPER = /^(?:Script (?:completed|failed)|Wall time\b.*|Output:|Chunk ID:.*|Process exited .*|Original token count:.*|Warning: truncated output.*|Total output lines:.*|curl: \(\d+\).*)$/gm;
+const BLOCKS = /<!--[^]*?(?:-->|$)|<(head|script|style|header|nav|footer|button|select|noscript|svg)\b[^]*?(?:<\/\1\s*>|$)/gi;
+// 글자 수. 끝까지 온 쪽은 짧아도 본문이지만, 앞부분만 온 쪽에는 메뉴와 알림이 먼저 나옴. 앞부분만 받고 본문을 열었다고 적은 세션이 있음
+const WHOLE_MIN = 20, CUT_MIN = 300, PLAIN_MIN = 10;
 
 const listDir = (dir) => { try { return fs.readdirSync(dir); } catch (e) { return []; } };
 const isFile = (file) => { try { return fs.statSync(file).isFile(); } catch (e) { return false; } };
@@ -81,6 +89,37 @@ export function searchedWords(env) {
   return files.length ? Array.from(new Set(files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').flatMap(searchedIn)))) : null;
 }
 
+// 도구가 낸 글. [{ id, text }]. Claude Code 는 tool_result 의 content, Codex 는 *_output 의 output
+function outputs(row) {
+  const p = row.payload || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+  const flat = (v) => (Array.isArray(v) ? v.map((x) => (x && x.text) || '').join('') : typeof v === 'string' ? parsed(v).output || v : (v && v.output) || '');
+  return parts.filter((c) => c.type === 'tool_result').map((c) => ({ id: c.tool_use_id, text: String(flat(c.content)) }))
+    .concat(p.call_id && p.output !== undefined ? { id: p.call_id, text: String(flat(p.output)) } : []);
+}
+const lettersIn = (s) => (s.match(/\p{L}/gu) || []).length;
+// 명령이 낸 글에 쪽의 본문이 있는가. 가릴 수 없으면 있다고 봄
+export function hasBody(command, out) {
+  const text = out.replace(WRAPPER, '');
+  if (TO_FILE.test(command) || ELSEWHERE.test(out) || (!text.trim() && !/^curl: \(\d+\)/m.test(out))) return true;
+  if (!/<(?:!doctype html|html|head|meta|script|body)\b/i.test(text)) {
+    const headers = /^HTTP\/[\d.]+ \d{3}/m.test(text) ? text.replace(/^(?:HTTP\/|[\w-]+:).*$/gm, '') : text;
+    return lettersIn(headers.replace(/https?:\/\/\S+|\b(?:text|application|image)\/[\w.+-]+|charset=\S+/gi, '')) >= PLAIN_MIN;
+  }
+  const words = text.replace(BLOCKS, ' ').replace(/<[^<>]*(?:>|$)|&#?\w+;/g, ' ');
+  return lettersIn(words) >= (/<\/(?:html|body|main|article)\s*>/i.test(text) ? WHOLE_MIN : CUT_MIN);
+}
+function bodyRow(line, asked, add) {
+  if (!/http|tool_result|output/.test(line)) return;
+  const row = parsed(line), p = row.payload || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+  const sent = parts.filter((c) => c.type === 'tool_use' && c.input).map((c) => [c.id, c.input.command]).concat(p.call_id ? [[p.call_id, p.arguments || p.input]] : []);
+  // 파일을 고치는 글에 든 주소는 연 것이 아님
+  sent.filter(([, text]) => typeof text === 'string' && REQUESTS.test(text) && !/\bapply_patch\b/.test(text)).forEach(([id, text]) => asked.set(id, text));
+  webFetch(row, asked.fetches, (url, result, ok) => { if (ok) add(url, true); });
+  if (p.action && p.action.type === 'open_page' && p.action.url) add(p.action.url, true);
+  outputs(row).filter((o) => asked.has(o.id)).forEach((o) => { const has = hasBody(asked.get(o.id), o.text); (asked.get(o.id).match(ADDRESS) || []).forEach((url) => add(url, has)); });
+  for (const [all, how, url] of line.matchAll(FETCHED)) add(url, how === '받음' && Number((/\((\d+)자/.exec(all) || [])[1]) >= WHOLE_MIN);
+}
+
 // 줄들에서 연 쪽을 셈. parts 는 줄의 배열들
 function pagesIn(parts) {
   const pages = new Map(), asked = new Map();
@@ -96,11 +135,19 @@ const linesOf = (file) => fs.readFileSync(file, 'utf8').split('\n');
 // [{ url, result, ok }]. 기록을 찾지 못하면 null. mark 는 인터뷰 폴더의 이름이고, 그 이름이 처음 나온 줄부터 봄
 export function openedPages(env, mark) {
   const files = filesOf(env);
-  if (!files.length) return null;
-  return pagesIn(files.map((file, i) => {
-    const lines = linesOf(file), at = i || !mark ? -1 : lines.findIndex((l) => l.indexOf(mark) >= 0);
-    return lines.slice(Math.max(at, 0));
-  }));
+  return files.length ? pagesIn(linesSince(files, mark)) : null;
+}
+const linesSince = (files, mark) => files.map((file, i) => {
+  const lines = linesOf(file), at = i || !mark ? -1 : lines.findIndex((l) => l.indexOf(mark) >= 0);
+  return lines.slice(Math.max(at, 0));
+});
+
+// 열었으나 본문을 한 번도 받지 못한 주소(물음표 뒤까지). 머리말이나 응답 코드, 앞부분만 받은 것. 기록을 찾지 못하면 빈 배열
+export function bodilessPages(env, mark) {
+  const seen = new Map(), asked = Object.assign(new Map(), { fetches: new Map() });
+  const add = (raw, has) => { const url = String(raw).replace(/[.,;:]+$/, ''); seen.set(url, has || seen.get(url) === true); };
+  linesSince(filesOf(env), mark).forEach((lines) => lines.forEach((line) => bodyRow(line, asked, add)));
+  return Array.from(seen).filter(([, has]) => !has).map(([url]) => url);
 }
 
 // lfm 을 하는 동안 연 쪽만. lfm 의 임시 폴더 이름이 처음 나온 줄부터 그 폴더를 지운 줄(없으면 이름이 마지막으로 나온 줄)까지.

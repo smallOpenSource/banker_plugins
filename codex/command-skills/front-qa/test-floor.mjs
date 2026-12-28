@@ -11,13 +11,15 @@
  * against TEST_FLOOR and there is nothing to say. The file is not touched: BASH_ENV sets a trap that gives the variable
  * its other value before each command. The answer is kept in <plans>/test-floor for front-qa-report.mjs. A call that does
  * not find the floor too low counts the tests again, by the command --before was given.
+ * A run that is still on the branch the user works from is sent back before the gate is run (run-branch.mjs).
  * In the Codex Linux sandbox `node --test` counts files, not tests: a gate that starts it there is not judged.
- * Exit: 0 right, or nothing to check, 1 too low, 2 a wrong call.
+ * Exit: 0 right, or nothing to check, 1 too low, or no branch of its own yet, 2 a wrong call.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { branchProblem, sendBack } from "./run-branch.mjs";
 import { countBefore, countNow, ownFolder } from "./test-counts.mjs";
 import { FILES_ONLY, pipesLose } from "./test-summary.mjs";
 
@@ -94,7 +96,12 @@ export function main(argv, env, lose = pipesLose) {
   const plans = argv[0] && resolve(argv[0]), [, flag, command] = argv, before = argv.length === 3 && flag === "--before" && command.trim();
   if ((argv.length !== 1 && !before) || basename(plans) !== "plans" || !existsSync(plans)) return ["사용법: node test-floor.mjs <저장소>/.omc/plans [--before '<시험 명령>'] (Codex 는 .omx/plans). 계획 폴더가 있어야 함", 2];
   const repo = dirname(dirname(plans));
-  if (before) return countBefore(repo, plans, before);
+  if (before) {
+    const [said, code] = countBefore(repo, plans, before), problem = code ? "" : branchProblem(plans);
+    return problem ? [`${said}\n${problem}`, 1] : [said, code];
+  }
+  const back = sendBack(plans);
+  if (back) return [`${back}\n그다음 이것을 다시 실행한다: ${commandOf(plans)}`, 1];
   const [text, status] = checkFloor(repo, plans, env, lose), counted = status ? "" : countNow(repo, plans);
   return [counted ? `${text}\n${counted}` : text, status];
 }

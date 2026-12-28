@@ -31,6 +31,7 @@
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  *   make-evidence/scripts: spawn-piped.mjs                            -> build-testbox/scripts, persona-feedback-ui/scripts/lib (output read in the Codex sandbox)
  *   deep-research/scripts: page-text.mjs                              -> lfm/scripts         (page fetched with curl, quotes compared with it; tests at the source)
+ *   deep-research/scripts: page-text.mjs                              -> ultra-interview/references (page fetched with curl as text)
  *   ultra-interview/references: web-log.mjs                           -> lfm/scripts         (pages opened and searches made, read from the session record; tests at the source)
  *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, visual-ralph, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
@@ -88,6 +89,7 @@ const MIRRORS = [
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },
   { from: 'make-evidence/scripts', to: 'persona-feedback-ui/scripts/lib', files: ['spawn-piped.mjs'] },
   { from: 'deep-research/scripts', to: 'lfm/scripts', files: ['page-text.mjs'] },
+  { from: 'deep-research/scripts', to: 'ultra-interview/references', files: ['page-text.mjs'] },
   { from: 'ultra-interview/references', to: 'lfm/scripts', files: ['web-log.mjs'] },
   { from: 'skills/ralph-qa/references', to: 'bin/lib', files: ['remove-tree.mjs'], root: true },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },

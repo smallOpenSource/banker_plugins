@@ -6,11 +6,13 @@
  *
  * front-qa used to hand the addition over in the arguments of the plan skill. A session left it out of every reviewer's
  * instructions, and five rounds blocked on one line no tool of that repository could test. The reviewers do read the file.
+ * It is the first command of every run, so it also notes the branch and gives the command for a new one (run-branch.mjs).
  * Exit: 0 written, 2 a wrong call or a file that cannot be read or written.
  */
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { noteStart } from "./run-branch.mjs";
 
 const AUTHOR = "## 계획을 쓰고 고치는 쪽";
 
@@ -59,7 +61,7 @@ export function main(argv) {
     const text = withFrontQa(readFileSync(from, "utf8"));
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, text);
-    return [`검토 기준을 썼음: ${to}`, 0];
+    return [[`검토 기준을 썼음: ${to}`, noteStart(dirname(to))].filter(Boolean).join("\n"), 0];
   } catch (e) {
     return [`검토 기준을 쓰지 못함: ${e.message}`, 2];
   }

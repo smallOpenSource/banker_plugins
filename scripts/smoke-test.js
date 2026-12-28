@@ -2121,8 +2121,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/editable-motion-graphic/references/check.md', /report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다/],
     // a render approved in chat was left out of decisions.json: --record only took the stage of curate-input.json
     ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
-    // the reply named a wood grain no picture showed, and gave the first frame's estimate (79 s) as the render time (40 s)
-    ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 실제 렌더 시간: `render` 가 찍은 "이번 실행에 걸린 시간" 을 옮김/m, /^- 실제 렌더 시간$/m],
+    // the reply named a wood grain no picture showed, gave the first frame's estimate (79 s) as the render time (40 s), and said pairs that check had looked at were not looked at
+    ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 마지막 `bake` 가 낸 `\[보고에 그대로 붙임\]` 과 `\[붙일 글 끝\]` 사이를 글자 그대로 붙임[^\n]*렌더에 걸린 시간[^\n]*파고듦을 본 짝/m, /^- 실제 렌더 시간|^- 겹침:/m],
     ['skills/codebase-video/references/review.md', /^2\. `plan\.md` 의 알아볼 특징을 하나씩 그림에서 찾아[^\n]*`time` 이 끝 코드 1 로 멈춤$/m],
     // a bare slab passed for a desk after one look, and "no other heavy work is running" was said without a look
     ['skills/codebase-video/SKILL.md', /물건마다, 없으면 다른 물건으로 보이는 부분이나 동작을 한 줄에 하나씩[^]*서로 다른 시안이 3번이 되기 전에는 `time` 이 끝 코드 1[^]*명령으로 본 것이 아니면 다른 무거운 작업이 있다거나 없다고 쓰지 않음/, /다른 무거운 작업이 함께 돌면 그 사실도 알림/],
