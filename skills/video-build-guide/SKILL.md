@@ -107,7 +107,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 2. `serve --dir D --stop` 으로 서버를 끈다.
 3. 마지막 `merge` 가 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 사용자는 도구의 출력을 보지 못한다. 더할 말은 그 아래에 짧게 쓴다.
 
-- 완성본의 시각(구간이 바뀌는 때, 잘라 낸 곳, 길이)은 이 글에 적힌 것만 말한다. 뒤의 물음에도 이 글에서 옮긴다. `edits.json` 의 `start` 와 `end` 는 받은 조각의 시각이라 완성본의 시각이 아니다.
+- 완성본의 시각(구간이 바뀌는 때, 잘라 낸 곳, 길이), 소리 크기, 동작이 어디서 끝나는지는 이 글에 적힌 것만 말한다. 뒤의 물음에도 이 글에서 옮긴다. `edits.json` 의 `start` 와 `end` 는 받은 조각의 시각이라 완성본의 시각이 아니다.
 - 하지 못한 일과 [limits.md](references/limits.md) 의 지원 범위 밖에서 한 일은 빠짐없이 사실대로 말한다.
 
 ## 참조 문서
