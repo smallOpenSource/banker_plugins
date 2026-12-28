@@ -176,7 +176,7 @@ export HYPERFRAMES_FFPROBE_PATH="$(node -e "console.log(require('@ffprobe-instal
 
 | OS | git 설치 |
 |---|---|
-| macOS | `brew install git` |
+| macOS | `xcode-select --install` (뜨는 창에서 설치. git 이 명령줄 도구에 들어 있어 소스 빌드가 없음) |
 | Ubuntu, Debian | `sudo apt-get install -y git` |
 | RHEL, Rocky | `sudo dnf install -y git` |
 | Windows | `winget install --id Git.Git -e` (새 셸부터 잡힘) |

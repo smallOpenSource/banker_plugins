@@ -238,7 +238,7 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   const setup = section(file, "## 3. hyperframes 설치");
   const update = setup.search(/^hf skills update$/m);
   assert.ok(update > 0);
-  for (const line of ["brew install git", "sudo apt-get install -y git", "sudo dnf install -y git", "winget install --id Git.Git -e"]) {
+  for (const line of ["xcode-select --install", "sudo apt-get install -y git", "sudo dnf install -y git", "winget install --id Git.Git -e"]) {
     const at = setup.indexOf(`\`${line}\``);
     assert.ok(at > 0 && at < update, line);
   }

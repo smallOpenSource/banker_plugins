@@ -23,7 +23,8 @@ for t in python3 pip conda java dot; do command -v $t >/dev/null && echo "$t=yes
 (cd ~ && python3 -c "import fitz") 2>/dev/null && echo "pymupdf=yes" || echo "pymupdf=no"
 # 후보 python 스캔 (⚠️ pymupdf/playwright 는 python 3.8+ 필요 — 3.6/3.7 은 휠 없음)
 for v in 3.13 3.12 3.11 3.10 3.9 3.8; do command -v python$v >/dev/null && echo "python$v=$(python$v --version 2>&1)"; done
-ls -d ~/.venvs/*/bin/python ~/miniconda3/envs/*/bin/python /usr/bin/python3* 2>/dev/null
+find ~/.venvs ~/miniconda3/envs -maxdepth 3 -path '*/bin/python' 2>/dev/null
+find /usr/bin -maxdepth 1 -name 'python3*' 2>/dev/null
 conda env list 2>/dev/null
 ```
 

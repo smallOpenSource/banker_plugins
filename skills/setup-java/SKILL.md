@@ -96,11 +96,11 @@ for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bi
 ```zsh
 brew install --dry-run openjdk@21 2>&1 | grep -A 99 'would build from source' || brew install openjdk@21
 ```
-깔렸으면 연결한다:
+깔렸으면 연결한다(sudo 는 `ln` 한 번뿐. `JAVA_HOME` 은 아래 공통 rc 블록이 참조):
 ```zsh
 sudo ln -sfn "$(brew --prefix openjdk@21)/libexec/openjdk.jdk" \
-  /Library/Java/JavaVirtualMachines/openjdk-21.jdk   # 유일한 sudo, 1회성
-export JAVA_HOME="$(brew --prefix openjdk@21)"        # 아래 공통 rc 블록 참고
+  /Library/Java/JavaVirtualMachines/openjdk-21.jdk
+export JAVA_HOME="$(brew --prefix openjdk@21)"
 /usr/libexec/java_home -v 21
 ```
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew --prefix`가 자동 흡수하므로 이 스크립트는 두 아키텍처에 동일 적용.

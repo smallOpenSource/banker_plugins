@@ -566,6 +566,13 @@
 - `/banker:front-qa`, `visual-ralph`, `ultra-chain`: OMC `cancel` 의 긴 글을 읽은 뒤 보고 명령을 돌리지 않고 손으로 쓴 요약으로 끝내던 것. 이제 보고 자료를 `cancel` 앞에서 다 채우고, ralph 가 켜져 있으면 보고 명령이 글 대신 `cancel` 뒤에 돌릴 명령을 맨 끝에 낸다. `cancel` 은 인자 없이 부르게 한다. 인자를 주면 둘째 낱말이 `cancel` 본문의 `$1` 자리에 들어간다.
 - `/banker:front-qa`: 시험을 늘리고 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 를 올리지 않은 채 완료로 보고하던 것. 이제 검토자를 부르기 전에 `test-floor.mjs` 가 값을 하나 높여 게이트를 돌려 보고, 그래도 통과하면 올리게 한다. 완료 보고는 지금 코드로 확인한 기록이 있어야 나온다. 그 줄이 없거나 값과 견주지 않는 게이트는 막지 않는다.
 - `all-in-one`, `ultra-init`: 마지막 답에서 계획 경로나 비용 한도 줄이 빠지고, 세션과 같은 모델의 좌석을 더 약할 수 있다고 풀이하고, 시험의 총수를 늘어난 수로 적던 것. 이제 ralph-qa 의 `report` 가 `--plan` 으로 받은 파일을 확인해 `계획:` 줄과 `비용 한도:` 줄까지 내고, 마지막 답은 그 글을 통째로 옮긴다. 시험 수는 "고치기 전 N개, 지금 M개" 로 적는다. `ultra-chain` 의 최종 보고에도 `계획` 줄이 있다.
+- macOS 의 기본 셸(zsh)에서 깨지던 명령을 고쳤다. zsh 는 맞는 파일이 하나도 없는 `*` 가 있으면 그 명령을 돌리지 않는다.
+  - `docs-setup`: `~/.venvs` 나 `~/miniconda3/envs` 가 없으면 있는 `/usr/bin/python3` 도 후보에 나오지 않았다.
+  - `omc-patch`: 패치된 훅이 없으면 검증 명령이 `no matches found` 로 끝났다.
+  - `audit-web-page`: 배포본 확인 명령이 주소에 `*` 를 넣어 어느 셸에서도 파일을 받지 못했다. 페이지에 적힌 번들 주소를 받는다.
+  - `setup-java`: Homebrew 의 JDK 를 잇는 `sudo ln` 줄의 뒤 주석을 뺐다. 터미널의 zsh 에 붙여 넣으면 주석이 인자가 됐다.
+- `setup-sandbox`: Codex 설정을 고치려고 Python 3.11 이상을 깔지 않는다. 있는 `python3` 로 고치고 `codex mcp list` 가 읽는지로 확인하며, 읽지 못하면 되돌린다. Intel Mac 에서 `brew install python@3.12` 가 20분 넘게 소스를 빌드하던 일이 없다.
+- `motion-graphic-setup`: macOS 의 git 은 Homebrew 로 빌드하지 않고 `xcode-select --install` 로 설치하도록 안내한다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
