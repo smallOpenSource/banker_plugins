@@ -1,12 +1,13 @@
 // interview.mjs 의 시험. 실제 세션에서 되풀이된 초안의 잘못과, 막히면 안 되는 초안을 함께 봄
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { lfmPages, searchedWords } from './web-log.mjs';
+import { bodilessPages, lfmPages, searchedWords } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -650,7 +651,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   fs.rmSync(path.dirname(r.out.trim()), { recursive: true, force: true });
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
-  assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
+  assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*웹 도구가 없으면 node "[^"\n]+" fetch "[^"\n]*items\.json" "<주소>"[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
   assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*006000[^\n]*"\[시행"[^\n]*두 곳 더/);
   // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
   const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
@@ -874,6 +875,78 @@ test('lfm 이 연 쪽은 폴더를 만든 줄부터 지운 줄까지, 하위 에
   assert.equal(lfmPages({}), null);
 });
 
+// 2026-12-28 macOS Codex 세션: "curl ... | head -c 1500" 으로 <head> 만 받고 "양식 구조 안내 페이지 본문을 열어 확인" 이라고 적었는데 그대로 나감
+const FORM = 'https://www.gov.uk/service-manual/design/form-structure', LAW_PAGE = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=%EA%B7%BC%EB%A1%9C&joNo=006000&mode=10';
+const HEAD = '\n\n<!DOCTYPE html>\n<html class="govuk-template" lang="en">\n  <head>\n    <meta charset="utf-8">\n    <title lang="en">Structuring forms - Service Manual - GOV.UK</title>\n    <script src="/assets/lux.js" async="async"></script>\n    <script src="/assets/govuk_publi';
+const ARTICLE = '사용자는 1년간 80퍼센트 이상 출근한 근로자에게 15일의 유급휴가를 주어야 한다. ';
+const curlOf = (url, tail) => 'const r = await tools.exec_command({cmd:"curl -sSL --connect-timeout 10 --max-time 30 \\"' + url + '\\"' + tail + '",max_output_tokens:600});\ntext(r.output);\n';
+// 두 런타임의 기록 꼴로 명령과 나온 글을 적고 fn 을 부름
+function shellLog(runtime, pairs, fn) {
+  const home = fs.mkdtempSync(path.join(ROOT, 'shell-log-')), codex = runtime === 'codex', file = path.join(home, ...(codex ? ['sessions', '2026', '12', '28', 'rollout-x-s1.jsonl'] : ['projects', 'p', 's1.jsonl']));
+  const rows = pairs.flatMap(([url, tail, out], i) => (codex
+    ? [{ payload: { type: 'custom_tool_call', call_id: 'c' + i, input: curlOf(url, tail) } }, { payload: { type: 'custom_tool_call_output', call_id: 'c' + i, output: [{ type: 'input_text', text: 'Script completed\nWall time 0.8 seconds\nOutput:\n' }, { type: 'input_text', text: out }] } }]
+    : [toolRow(i, 'c' + i, 'Bash', { command: 'curl -sSL "' + url + '"' + tail }), resultRow(i, 'c' + i, out)]));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join(''));
+  const env = codex ? { CODEX_HOME: home, CODEX_THREAD_ID: 's1' } : { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's1' }, had = Object.fromEntries(Object.keys(env).map((k) => [k, ENV[k]]));
+  Object.assign(ENV, env);
+  try { return fn(env); } finally { Object.entries(had).forEach(([k, v]) => { if (v === undefined) delete ENV[k]; else ENV[k] = v; }); }
+}
+const formDraft = (result) => ({ items: [I(1), P(10, { was: 'E' })], research: [{ items: [10], opened: [FORM], result }] });
+
+test('머리말만 받은 쪽을 본문을 읽었다고 적으면 받는 명령과 함께 돌려보내고, 못 받았다고 적으면 지남. 두 런타임 모두', () => {
+  for (const runtime of ['codex', 'claude']) {
+    shellLog(runtime, [[FORM, ' | head -c 1500', HEAD]], () => {
+      const said = '양식 구조 안내 페이지 본문을 열어 확인';
+      refused(formDraft(said), /^고칠 것 1건[^\n]*\n- research 의 1번째 줄: https:\/\/www\.gov\.uk\/service-manual\/design\/form-structure 은\(는\) 받은 글에 본문이 없음[^\n]*interview\.mjs" fetch "[^"]*items\.json" "https:\/\/www\.gov\.uk\/[^"]*" --find "<찾을 말>"[^\n]*"본문 확인 못 함\(<받은 것>\)"/);
+      passes(formDraft('본문 확인 못 함(앞부분의 머리말만 받음)'));
+      const file = draftFile(formDraft(said));
+      let r = once(ROOT, 'ask', file), times = 1;
+      for (; r.code === 1 && times < 9; times++) r = once(ROOT, 'ask', file);
+      assert.ok(r.code === 0 && times <= 6, times + r.out);
+      assert.match(body(r.out), /본문을 열어 확인 \(본문 확인 못 함: 받은 글에 본문이 없음\) \|[^]*\n## 확인하지 못한 것\n[^]*form-structure 은\(는\) 받은 글에 본문이 없음/);
+      const e = { items: [E(1, { url: FORM })], research: [{ items: [1], opened: [FORM], result: '본문 확인 못 함' }] };
+      refused(e, /#1 E 인데 연 쪽에서 받은 글에 본문이 없음\. [^\n]*법이 정하는 것은 I 로, 아니면 P 로/);
+    });
+  }
+});
+
+test('본문이 온 쪽은 앞부분만 잘랐어도, 걸러 보았어도, 나중에 다시 받았어도 지남', () => {
+  const full = HEAD + '</script></head><body><main><p>' + ARTICLE + '</p></main></body></html>', cut = HEAD + '</script></head><body><p>' + ARTICLE.repeat(12);
+  const seen = (pairs) => shellLog('codex', pairs, (env) => bodilessPages(env, ''));
+  assert.deepEqual(seen([[LAW_PAGE, ' | head -c 5000', cut]]), []);
+  assert.deepEqual(seen([[FORM, '', full]]), []);
+  assert.deepEqual(seen([[LAW_PAGE, " | rg -o '제23조.*'", '<span class="bl">제23조(민감정보의 처리 제한)\n']]), []);
+  assert.deepEqual(seen([[FORM, ' -o form.html', '']]), [], '파일에 받은 것은 가릴 수 없음');
+  assert.deepEqual(seen([[FORM, ' | head -c 1500', HEAD], [FORM, '', full]]), []);
+  assert.deepEqual(seen([[FORM, ' | head -c 1500', HEAD], ['x', '', '[받음] ' + FORM + ' (900자, 9줄): x']]), []);
+  for (const [tail, out] of [[' -I', 'HTTP/2 200 \r\ncontent-type: text/html; charset=utf-8\r\nserver: x\r\n\r\n'], [' -o /dev/null -w \'%{http_code} %{content_type}\'', '200 text/html; charset=utf-8'], [' | head -c 9000', HEAD + '</script></head><body><nav>' + ARTICLE.repeat(20)],
+    ['', 'curl: (7) Failed to connect to www.gov.uk port 443\n'], ['', '[받지 못함] ' + FORM + ': HTTP 403']]) assert.deepEqual(seen([[FORM, tail, out]]), [FORM], tail + out.slice(0, 40));
+  assert.deepEqual(bodilessPages({}, ''), []);
+});
+
+test('웹 도구로 연 쪽과, 기록이 없거나 웹을 열지 못한 인터뷰는 본문을 가리지 않음', () => {
+  passes(formDraft('본문을 열어 확인'));
+  logged(visit(1, 'w', FORM), [], () => passes(formDraft('본문을 열어 확인')));
+  shellLog('codex', [[FORM, '', 'curl: (6) Could not resolve host: www.gov.uk\n']], () => passes(Object.assign(formDraft('curl: (6) Could not resolve host'), { noWeb: '웹 조사 불가: curl: (6) Could not resolve host' })));
+});
+
+test('fetch 는 쪽을 글로 받아 찾은 말의 둘레를 보이고, 받지 못하면 까닭과 종료 1', async () => {
+  const server = http.createServer((q, s) => { s.writeHead(q.url === '/no' ? 403 : 200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>x</title><script>var a</script></head><body><p>앞</p><p>' + ARTICLE + '</p></body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), base = 'http://127.0.0.1:' + server.address().port, call = (...args) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...args], { cwd: ROOT, env: ENV, encoding: 'utf8' }, (e, out, err) => done({ code: e ? e.code : 0, out, err })));
+  try {
+    const ok = await call(base + '/a', '--find', '유급휴가');
+    assert.equal(ok.code, 0, ok.out + ok.err);
+    assert.match(ok.out, /^\[받음\] http:\/\/127\.0\.0\.1:\d+\/a \(\d+자[^]*사용자는 1년간 80퍼센트/);
+    assert.ok(fs.readdirSync(path.join(dir, 'raw')).length === 1, '항목 파일의 폴더에 둠');
+    const no = await call(base + '/no');
+    assert.equal(no.code, 1);
+    assert.match(no.out, /^\[받지 못함\] [^\n]*: HTTP 403\n[^\n]*승인을 한 번 청함/);
+    for (const args of [[], ['file:///etc/hosts'], [base + '/a', '--find']]) assert.equal((await call(...args)).code, 2, args.join(' '));
+  } finally { server.close(); }
+});
+
 test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {
   const twice = JSON.stringify(withMasters(MASTERS), null, 2).replace(/\n}$/, ',\n  "masters": []\n}');
   refused(twice, /masters 이\(가\) 파일에 두 번 적혀 있어/);
@@ -891,7 +964,7 @@ test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
   const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
   fs.mkdirSync(path.dirname(alone), { recursive: true });
   fs.copyFileSync(TOOL, alone);
-  fs.copyFileSync(path.join(HERE, 'web-log.mjs'), path.join(path.dirname(alone), 'web-log.mjs'));
+  for (const name of ['web-log.mjs', 'page-text.mjs']) fs.copyFileSync(path.join(HERE, name), path.join(path.dirname(alone), name));
   const file = draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'));
   assert.match(onceWith(alone, ROOT, 'ask', file).out, /^꼴은 모두 맞음/);
   const r = onceWith(alone, ROOT, 'ask', file);
