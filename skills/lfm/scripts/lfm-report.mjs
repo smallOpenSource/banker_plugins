@@ -370,6 +370,17 @@ function unreadProblems(body) {
   return bare.map((l) => `한계: 읽거나 열지 못했다는 줄에 연 주소와 받은 응답이 없음. 이번에 열었으면 "- 읽지 못한 1차 자료: <연 주소> (<받은 응답>)", 열지 않았으면 "- 열지 않은 1차 자료: <이름이나 주소>" 로 적음: ${short(l.trim())}`);
 }
 
+// "없음" 과 항목이 함께 있는 한계의 이름들과, 그 "없음" 줄을 뺀 글. "읽지 못한 1차 자료: 없음" 바로 아래에 404 를 받은 주소를 적은 세션이 있었다
+const NONE_LINE = /^\s*- *((?:읽지 못한|열지 않은) 1차 자료) *[:：] *(없음)?/;
+function emptyClaims(text) {
+  const said = text.split('\n').map((l) => NONE_LINE.exec(l)).filter(Boolean), items = new Set(said.filter((m) => !m[2]).map((m) => m[1]));
+  return [...new Set(said.filter((m) => m[2] && items.has(m[1])).map((m) => m[1]))];
+}
+function withoutEmpty(text) {
+  const names = emptyClaims(text);
+  return names.length ? text.split('\n').filter((l) => { const m = NONE_LINE.exec(l); return !(m?.[2] && names.includes(m[1])); }).join('\n') : text;
+}
+
 // 적은 이름이 그 주소의 것인가. 이름의 영문 낱말이 모두 주소에 있고, 그 가운데 하나는 호스트 이름이 아닌 자리에 있어야 한다
 function namesPage(item, url) {
   const words = (item.split('(')[0].toLowerCase().match(/[a-z0-9]{4,}/g) ?? []), { host, pathname } = new URL(url);
@@ -391,7 +402,8 @@ function openedProblems(body, opened) {
 // 글에 있는 웹 주소와, 그 가운데 이 대화에서 본 적이 없는 것 [{ url, near: 비슷한 본 주소 }]. 이 기기의 주소는 뺀다. 본 것을 가릴 수 없으면 빈 배열
 const ADDRESS = /https?:\/\/[^\s"'`\\<>(){}[\]|\u0080-\uffff]+/g, trimmed = (url) => url.replace(/[.,;:!*]+$/, '');
 function unseenIn(text, book) {
-  const urls = book ? [...new Set((text.match(ADDRESS) ?? []).map(trimmed))].filter((u) => /^https?:\/\/[^/]+\.[a-z]/i.test(u)) : [];
+  const whole = (m) => !(m[0].includes('?') && /[\u0080-\uffff]/.test(text[m.index + m[0].length] ?? '')); // 한글 검색어가 잘린 주소는 견줄 수 없다
+  const urls = book ? [...new Set([...text.matchAll(ADDRESS)].filter(whole).map((m) => trimmed(m[0])))].filter((u) => /^https?:\/\/[^/]+\.[a-z]/i.test(u)) : [];
   return urls.filter((u) => !book.has(u)).map((url) => ({ url, near: book.near(url) }));
 }
 // 도메인만 바꿔 적은 주소가 "검색 결과로만 봄" 이라며 답에 나간 세션이 있었다
@@ -446,6 +458,7 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     ...groundProblems(tables['계획 적용 항목'].rows, known, premisesOf(doc.premise)),
     ...limitProblems(doc.sections.get('한계') ?? '', groups, made),
     ...unreadProblems(doc.sections.get('한계') ?? ''),
+    ...emptyClaims(doc.sections.get('한계') ?? '').map((n) => `한계: "${n}" 에 "없음" 과 항목이 함께 있음. 항목이 맞으면 "없음" 줄을 지움`),
     ...openedProblems(doc.sections.get('한계') ?? '', opened),
     ...unseenProblems(text, unseen),
   ].filter(Boolean);
@@ -683,7 +696,7 @@ function settle({ file, full, raw, text, dirs, judge, found, unseen, unsearched,
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
-  const cut = withoutUnseen(noteUnjudged(withPremises(editRows(withoutDenied(unsearched ? saidUnsearched(whole) : whole), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined))), back), unseen);
+  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(unsearched ? saidUnsearched(whole) : whole), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), back), unseen);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
   noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));

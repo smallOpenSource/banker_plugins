@@ -130,17 +130,26 @@ function outputs(row) {
   return parts.filter((c) => c.type === 'tool_result').map((c) => ({ id: c.tool_use_id, text: String(flat(c.content)) }))
     .concat(p.call_id && p.output !== undefined ? { id: p.call_id, text: String(flat(p.output)) } : []);
 }
-// 주소를 견줄 꼴. http 와 https, www, # 과 ? 뒤, 끝의 빗금과 문장 부호, .md 와 .html, GitHub 의 raw 와 api 주소의 차이를 없앰. 한글이 붙은 자리에서 끊음
+// 검색 주소면 그 검색어. 아니면 빈 글
+function queryOf(url) {
+  const asked = SEARCH.test(url) ? new URLSearchParams(url.replace(/^[^?]*\?/, '').replace(/#.*$/, '')) : null;
+  return asked ? (asked.get('q') || asked.get('query') || asked.get('search_query') || '').toLowerCase().trim() : '';
+}
+// 주소를 견줄 꼴. 검색 주소는 검색어까지 봄. http 와 https, www, # 과 ? 뒤, 끝의 빗금과 문장 부호, .md 와 .html, GitHub 의 raw 와 api 주소의 차이를 없앰. 한글이 붙은 자리에서 끊음
 export function addressKey(url) {
   let s = url;
   try { s = decodeURI(url); } catch (e) { /* 깨진 % 는 그대로 둠 */ }
   s = s.replace(/[\u0080-\uffff][^]*$/, '').replace(/[#?][^]*$/, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/[.,;:!*/]+$/, '')
     .replace(/^raw\.githubusercontent\.com\/([^/]+\/[^/]+)\/(?:refs\/(?:heads|tags)\/)?/i, 'github.com/$1/blob/').replace(/^api\.github\.com\/repos\//i, 'github.com/');
   const cut = s.indexOf('/'), host = (cut < 0 ? s : s.slice(0, cut)).toLowerCase();
-  return host + (cut < 0 ? '' : host === 'github.com' ? s.slice(cut) : s.slice(cut).replace(/\.(?:md|html?)$/i, ''));
+  const words = (queryOf(url).match(/[\p{L}\p{N}]+/gu) || []).join(' ');
+  return host + (cut < 0 ? '' : host === 'github.com' ? s.slice(cut) : s.slice(cut).replace(/\.(?:md|html?)$/i, '')) + (words && '?' + words);
 }
 const WRITES = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/;
 const NO_RESULT = /"(?:web_search_call|web_search_end|WebSearch)"/;
+// 파일에 쓰는 글(heredoc, PowerShell 의 here-string)을 뺀 명령. 거기 적은 주소는 본 것이 아님. 쪽을 받는 코드면 그대로 둠
+const WRITTEN = /<<-?\s*\\?(['"]?)(\w+)\\?\1[^]*?(?:\n|\\n)\s*\2\b|@(['"])(?:\r?\n|\\n)[^]*?(?:\n|\\n)\3@/g;
+const unwritten = (text) => text.replace(WRITTEN, (m) => (REQUESTS.test(m) ? m : ' '));
 // 한 기록에서 모델이 본 글. 모델이 쓴 글(결과 파일을 다루거나 고친 명령, lfm 의 검사가 낸 글)은 뺌. 웹 도구의 결과가 기록에 없으면 null
 function textsSeen(lines, own, withAgents) {
   const asked = new Map(), texts = [], waiting = new Set();
@@ -152,11 +161,11 @@ function textsSeen(lines, own, withAgents) {
       const text = JSON.stringify(c.input), skip = WRITES.test(c.name) || (withAgents && /^(?:Agent|Task)$/.test(c.name)) || mine(text);
       asked.set(c.id, skip);
       if (/^Web(?:Search|Fetch)$/.test(c.name)) waiting.add(c.id);
-      if (!skip) texts.push(c.input.url || c.input.command || '');
+      if (!skip) texts.push(c.input.url || unwritten(String(c.input.command || '')));
     });
-    if (p.call_id && (p.arguments || p.input)) { const text = String(p.arguments || p.input); asked.set(p.call_id, mine(text)); if (!mine(text)) texts.push(text); }
+    if (p.call_id && (p.arguments || p.input)) { const text = String(p.arguments || p.input); asked.set(p.call_id, mine(text)); if (!mine(text)) texts.push(unwritten(text)); }
     // Codex 는 한 번에 부른 여러 명령을 하나씩도 적음
-    if (p.item && p.item.type === 'CommandExecution') { const text = [].concat(p.item.command || '').join(' '); if (!mine(text)) texts.push(text, p.item.aggregated_output || ''); }
+    if (p.item && p.item.type === 'CommandExecution') { const text = [].concat(p.item.command || '').join(' '); if (!mine(text)) texts.push(unwritten(text), p.item.aggregated_output || ''); }
     outputs(row).forEach((o) => { waiting.delete(o.id); texts.push(asked.get(o.id) ? Array.from(o.text.matchAll(FETCHED), (m) => m[2]).join(' ') : o.text); });
     texts.push(wordIn(row) || '');
   }
@@ -176,16 +185,20 @@ export function seenAddresses(env, own, more = []) {
     return hosts.has(key.split('/')[0]) && ends.length > 0 && new RegExp('[("\'=](?:\\.{0,2}/)*(?:' + ends.join('|') + ')/?[)"\'#?\\s>]').test(text);
   };
   const near = (url) => {
-    const [host, ...want] = addressKey(url).split('/'), last = (list) => (list[list.length - 1] || '').replace(/\.\w+$/, '');
-    return Array.from(seen, ([key, raw]) => {
-      const [home, ...has] = key.split('/'), both = want.filter((w) => has.indexOf(w) >= 0).length;
+    const wanted = addressKey(url), search = wanted.indexOf('?') >= 0, [host, ...want] = wanted.split(/[/? ]/), last = (list) => (list[list.length - 1] || '').replace(/\.\w+$/, '');
+    return Array.from(seen).filter(([key]) => (key.indexOf('?') >= 0) === search).map(([key, raw]) => {
+      const [home, ...has] = key.split(/[/? ]/), both = want.filter((w) => has.indexOf(w) >= 0).length;
       return { raw, score: want.length && last(want) === last(has) ? 10 + both : home === host ? both : 0 };
     }).filter((n) => n.score).sort((a, b) => b.score - a.score).slice(0, 2).map((n) => n.raw);
   };
   // 연 쪽의 사이트 첫 쪽과 GitHub 저장소의 첫 쪽은 이름을 대는 주소라 본 것으로 침
   const home = (key) => hosts.has(key) || (/^github\.com\/[^/]+\/[^/]+$/.test(key) && Array.from(seen.keys()).some((k) => k.indexOf(key + '/') === 0));
   const bare = (key) => { const at = text.indexOf(key); return at >= 0 && !/[\w-]/.test(text[at + key.length] || ''); }; // 검색 결과는 주소를 http 없이 보이기도 함
-  return { has: (url) => { const key = addressKey(url); return seen.has(key) || home(key) || bare(key) || linked(key, url); }, near };
+  return { has: (url) => {
+    const key = addressKey(url);
+    if (key.indexOf('?') >= 0) return seen.has(key) || text.toLowerCase().indexOf(queryOf(url)) >= 0; // 주소를 코드로 만든 검색은 검색어만 명령에 있음
+    return seen.has(key) || home(key) || bare(key) || linked(key, url);
+  }, near };
 }
 const lettersIn = (s) => (s.match(/\p{L}/gu) || []).length;
 // 명령이 낸 글에 쪽의 본문이 있는가. 가릴 수 없으면 있다고 봄

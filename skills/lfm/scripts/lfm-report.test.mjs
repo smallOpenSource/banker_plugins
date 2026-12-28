@@ -1817,6 +1817,33 @@ test("이번 조사에서 본 적 없는 주소는 비슷한 본 주소와 함�
   flow("", ({ check }) => assert.doesNotMatch(check().stdout, /본 적 없는 주소/, "검색 결과가 기록에 없으면 가리지 않음"));
 });
 
+// 2026-12-28 macOS 의 Codex 세션(210mx)의 한계 줄들
+test("한계의 검색 주소도 Codex 의 셸 기록과 견주고, 없음과 항목이 함께 있으면 걸림. 끝내 고치지 않으면 없음 줄을 지움", () => {
+  const DDG = "https://html.duckduckgo.com/html/?q=site%3Agithub.com%2Fgithub%2Fgh-ost+cutover+documentation", WRONG = DDG.replace("cutover", "cut-over");
+  const limits = `- 웹 검색: 일부 못 함(검색 주소 ${WRONG} 에서 DuckDuckGo anomaly/captcha 본문 응답)\n- 읽지 못한 1차 자료: 없음\n- 읽지 못한 1차 자료: https://docs.gitlab.com/ee/development/database/mitigations.html (HTTP 404)`;
+  withPages(GOOD.replace("- 웹 검색: 됨", () => limits), ({ dir, file, edit }) => {
+    const day = join(dir, "codex", "sessions", "2026", "12", "28"), call = (id, cmd) => ({ payload: { type: "custom_tool_call", call_id: id, name: "exec", input: `const r = await tools.exec_command({cmd:"${cmd}"});` } });
+    mkdirSync(day, { recursive: true });
+    writeFileSync(join(day, "rollout-x-t-1.jsonl"), [call("a", `curl -sSL '${DDG}'`), call("b", "curl -sSL https://docs.gitlab.com/ee/development/database/mitigations.html https://a.example/old https://b.example/x"), call("c", `cat > lfm.md <<'EOF'\\n${WRONG}\\nEOF`)].map((r) => JSON.stringify(r)).join("\n"));
+    const check = () => spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CODEX_HOME: join(dir, "codex"), CODEX_THREAD_ID: "t-1" }, encoding: "utf8" });
+    const { stdout } = check();
+    assert.match(stdout, /\n- 한계: "읽지 못한 1차 자료" 에 "없음" 과 항목이 함께 있음/);
+    assert.ok(stdout.includes(`본 적 없는 주소: ${WRONG} (`) && stdout.includes(`비슷한 것: ${DDG} .`), stdout);
+    edit(WRONG, DDG);
+    writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5 } }));
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /1차 자료: 없음|본 적 없는 주소|함께 있음/);
+    assert.match(sent(done.stdout), /1차 자료: https:\/\/docs\.gitlab\.com[^\n]*404/);
+  });
+  for (const [kind, other] of [["읽지 못한", "열지 않은"], ["열지 않은", "읽지 못한"]]) {
+    const at = (...lines) => problems("- 웹 검색: 됨", ["- 웹 검색: 됨", ...lines].join("\n"));
+    assert.match(at(`- ${kind} 1차 자료: 없음`, `- ${kind} 1차 자료: https://a.example/z (HTTP 403)`), /함께 있음/);
+    assert.doesNotMatch(at(`- ${kind} 1차 자료: 없음`, `- ${other} 1차 자료: https://a.example/z (HTTP 403)`), /함께 있음/);
+  }
+});
+
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
     withPages(text, ({ dir, check }) => {

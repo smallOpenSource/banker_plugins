@@ -1234,6 +1234,8 @@ test('주소를 견줄 꼴: 앵커, 물음표 뒤, 끝의 빗금과 문장 부�
   same('https://Docs.example/a/B', 'http://docs.example/a/B/', 'https://www.docs.example/a/B#part', 'https://docs.example/a/B?utm=1', 'https://docs.example/a/B.', 'https://docs.example/a/B.html', 'https://docs.example/a/B.md', 'https://docs.example/a/B/는');
   same('https://github.com/o/r/blob/main/doc/x.md', 'https://raw.githubusercontent.com/o/r/main/doc/x.md', 'https://raw.githubusercontent.com/o/r/refs/heads/main/doc/x.md');
   same('https://ko.example/wiki/%ED%95%9C%EA%B8%80', 'https://ko.example/wiki/한글');
+  same('https://s.example/html/?q=gh-ost+cutover%20docs&ia=web', 'https://s.example/html?q=%22gh-ost%22+cutover+docs.');
+  assert.notEqual(addressKey('https://s.example/html/?q=gh-ost+cut-over'), addressKey('https://s.example/html/?q=gh-ost+cutover'));
   assert.notEqual(addressKey('https://docs.example/a/b'), addressKey('https://docs.example.jp/a/b'));
   assert.notEqual(addressKey('https://github.com/o/r/blob/main/x.md'), addressKey('https://github.com/o/r/blob/main/x.html'));
 });
@@ -1262,6 +1264,18 @@ test('본 주소: 사용자의 말, 검색 결과, 연 쪽과 그 안의 링크�
     assert.equal(seen.has('https://docs.gitlab.co.jp/ee/development/other.html'), false);
     assert.equal(claude([...rows, uses('7', 'WebSearch', { query: 'no result kept' })]), null, '결과가 기록에 없는 검색이 있으면 가리지 않음');
     assert.equal(seenAddresses({}, 'lfm.md'), null);
+    // 2026-12-28 macOS 의 Codex 세션(210mx): cutover 로 검색하고 한계에는 cut-over 로 적음. 파일에 쓰는 글에 든 주소는 본 것이 아님
+    const DDG = 'https://html.duckduckgo.com/html/?q=site%3Agithub.com%2Fgithub%2Fgh-ost+cutover+documentation', WRONG = DDG.replace('cutover', 'cut-over');
+    const typed = [
+      { type: 'custom_tool_call', call_id: 'a', name: 'exec', input: `const r = await tools.exec_command({cmd:"curl -sSL '${DDG}'"});` }, { type: 'custom_tool_call_output', call_id: 'a', output: [{ type: 'input_text', text: 'Script completed' }] },
+      { type: 'custom_tool_call', call_id: 'b', name: 'exec', input: `tools.exec_command({cmd:"cat > draft.txt <<'EOF'\\n- ${WRONG}\\n- https://made.example/a\\nEOF\\ncurl https://real.example/b"})` },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', `cat > draft.txt <<'EOF'\n- ${WRONG}\n- https://made.example/a\nEOF\ncurl https://real.example/b`], aggregated_output: '' } },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['pwsh', '-c', `@'\nhttps://made.example/a\n'@ | Set-Content draft.txt`], aggregated_output: '' } },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', "python3 - <<'PY'\nurlopen('https://real.example/c')\nPY"], aggregated_output: '' } },
+    ];
+    const found = codex(typed);
+    assert.deepEqual([DDG, WRONG, 'https://made.example/a', 'https://real.example/b', 'https://real.example/c'].map(found.has), [true, false, false, true, true]);
+    assert.deepEqual(found.near(WRONG), [DDG]);
     const shell = [
       { type: 'custom_tool_call', call_id: 'c', name: 'exec', input: 'tools.exec_command({cmd:"node lfm-report.mjs new a"}); tools.exec_command({cmd:"curl https://a.example/one"})' },
       { type: 'item_completed', item: { type: 'CommandExecution', command: ['sh', '-c', 'curl https://b.example/two'], aggregated_output: 'https://b.example/three' } },
