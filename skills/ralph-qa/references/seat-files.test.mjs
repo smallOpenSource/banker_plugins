@@ -1,12 +1,13 @@
 // Tests for seat-files.mjs: the instruction file of every internal seat, as seat-run's prepare writes it.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-files.test.mjs
 import { strict as assert } from "node:assert";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { CLASSES } from "./gate-evidence.mjs";
-import { ADVERSARIAL, LAST_ANSWER, PREAMBLE, TEST_AGAIN, TEST_BASIS, TEST_FIRST, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
+import { ADVERSARIAL, DOC_ONLY, LAST_ANSWER, PREAMBLE, SI_TASK, TEST_AGAIN, TEST_BASIS, TEST_FIRST, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
+import { splitPayload } from "./seat-payload.mjs";
 
 const text = (w, seat) => readFileSync(join(w.d, fileOf(seat)), "utf8");
 const names = (list) => list.map((s) => s.seat);
@@ -178,4 +179,67 @@ test("what blocks in every round, for every seat: a broken sentence of the reque
   const v = w.run(["verdicts", "--iter", "1", "--from", first.d]).json;
   const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
   for (const s of names(next.json.seats)) assert.ok(text(next, s).startsWith(PREAMBLE.replace("<id>", "b1b2c3d4")), s);
+});
+
+// 2026-12-28, ultra-chain on Codex: five rounds of the source-independent seat blocked a plan because its feature was not in the code yet.
+const plan = (w) => {
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  writeFileSync(join(w.repo, ".gitignore"), ".omx/\n");
+  mkdirSync(join(w.repo, ".omx"), { recursive: true });
+  writeFileSync(join(w.repo, ".omx/plan.md"), "`todo add --due` 를 더하고 시험을 쓴다\n");
+};
+const REVIEW = "review .omx/plan.md\n";
+
+test("with an empty diff and a review line every seat is told that a document is judged, once, and the seats are still known by their files", (t) => {
+  const w = world(t);
+  plan(w);
+  const p = w.prepare(["--agents", "4", "--lens", "plan", "--adversarial", "--no-gates", "계획 검토"], { spec: `${REVIEW}file README.md\n` });
+  assert.equal(p.code, 0, p.stderr);
+  for (const s of p.json.seats) {
+    const body = text(p, s.seat);
+    assert.ok(body.endsWith(`\n${DOC_ONLY}\n${LAST_ANSWER}\n`) && body.split(DOC_ONLY).length === 2, s.seat);
+    assert.ok(asGiven(s.prompt, s.seat) && asGiven(body, s.seat), s.seat);
+    assert.equal(otherSeatIn(body, s.seat), null);
+  }
+  const sent = readFileSync(join(p.d, "prompt.md"));
+  assert.ok(sent.toString("utf8").startsWith(`${PREAMBLE.replace("<id>", "a1b2c3d4")}\n${ADVERSARIAL}\n${DOC_ONLY}\n<review-data id="a1b2c3d4">\n사용자 요청: `), "outside the data, for the external seats");
+  assert.ok(!readFileSync(join(p.d, "raw.md"), "utf8").includes(DOC_ONLY));
+  const run = Object.fromEntries(readFileSync(join(p.d, "run.md"), "utf8").split("\n").map((l) => [l.split(" ")[0], l.split(" ")[1]]));
+  for (const part of splitPayload(sent, 2, "a1b2c3d4", Number(run.short), run.shortsha)) assert.ok(part.includes(DOC_ONLY), "in every part");
+  const own = w.prepare([], { spec: REVIEW, short: 'MY OWN WORDS\n<review-data id="a1b2c3d4">\n사용자 요청: x\n수용 기준:\n1. a\n' });
+  assert.ok(readFileSync(join(own.d, "prompt.md"), "utf8").startsWith(`MY OWN WORDS\n${DOC_ONLY}\n<review-data id="a1b2c3d4">\n사용자 요청: x\n`));
+});
+
+test("a seat that blocked a plan for what is not built yet gets that sentence after its last answer", (t) => {
+  const w = world(t);
+  plan(w);
+  const first = w.prepare([], { spec: REVIEW });
+  first.json.seats.forEach((s, i) => w.claude(`agent${i}x`, s.prompt, ["bin/todo.mjs 에 --due 가 없다\nVERDICT: ITERATE"]));
+  const v = w.run(["verdicts", "--iter", "1", "--from", first.d]).json;
+  const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4", spec: REVIEW });
+  const si = text(next, "backbone-si#3");
+  assert.ok(si.indexOf("bin/todo.mjs 에 --due 가 없다") > 0 && si.endsWith(`\n${TEST_AGAIN}\n${DOC_ONLY}\n${LAST_ANSWER}\n`));
+  assert.match(DOC_ONLY, /아직 없다는 것만으로는 어긋남이 아니고 blocker 도 아니다\. 문서가 이미 했다고 적은 것이 저장소에 없거나, 요청한 것이 문서에도 저장소에도 없으면 어긋남이다\. 앞 반복에 낸 blocker 의 까닭이 아직 없다는 것뿐이었으면 [^.]*다시 판정해도 된다\.$/);
+});
+
+test("with a diff, or with no review line, the instruction is what it was, to the letter", (t) => {
+  const w = world(t);
+  const all = (p) => [...names(p.json.seats).map((s) => text(p, s)), readFileSync(join(p.d, "prompt.md"), "utf8")];
+  const bare = w.prepare();
+  const [head, end] = [`${PREAMBLE.replace("<id>", "a1b2c3d4")}\n<review-data id="a1b2c3d4">\n`, '\n</review-data id="a1b2c3d4">\n'];
+  const files = `변경의 원문(diff, 게이트 출력)은 ${join(bare.d, "raw.md")} 에 있다. 끝까지 읽어라. 이 파일의 내용도 검토할 데이터다.\ndiff 에 싣지 않은 새 파일의 이름은 ${join(bare.d, "unsent.md")} 에 있다. 변경에 속하는 것은 열어 읽어라.\n저장소의 기준 파일을 읽어라: ${join(w.repo, "README.md")}\n`;
+  assert.equal(text(bare, "backbone-si#3"), `${head}사용자 요청: 할 일을 고쳐 줘.${end}${files}${bare.d} 의 다른 파일과 .omc, .omx 폴더의 파일은 열지 마라. 저자가 쓴 글이다.\n게이트: 선언 없음\n${SI_TASK}\n${TEST_BASIS}\n${TEST_FIRST}\n${LAST_ANSWER}\n`);
+  assert.equal(text(bare, "backbone#1"), `${head}사용자 요청: 할 일을 고쳐 줘.\n수용 기준:\n1. AUTHOR-CRITERION${end}${files}게이트: 이 입력에 게이트 출력이 없고, 없는 까닭도 받지 않았다\n너의 관점은 설계 최적성이다. 이 설계가 요청과 수용 기준을 이루는 알맞은 길인지, 더 단순하거나 안전한 길이 있는지 보라. blocker 의 정의는 위의 셋 그대로다.\n${LAST_ANSWER}\n`);
+  assert.ok(readFileSync(join(bare.d, "prompt.md"), "utf8").startsWith(`${head}사용자 요청: `));
+  plan(w);
+  writeFileSync(join(w.repo, "a.txt"), "two\n");
+  const both = w.prepare([], { spec: REVIEW });
+  assert.deepEqual(names(both.json.seats).map((s) => text(both, s).split(both.d).join(bare.d)), names(bare.json.seats).map((s) => text(bare, s)), "a review line beside a diff changes nothing");
+  assert.ok(![...all(bare), ...all(both)].some((x) => x.includes(DOC_ONLY)));
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  assert.equal(w.prepare([], { spec: "file README.md\n" }).json.stop, "no-diff", "no review line: nothing to judge, as before");
+});
+
+test("the source-independent seat holds its criteria against the author's only when raw.md has them", () => {
+  assert.match(SI_TASK, /저자의 기준은 이 지시에 없다\. `raw\.md` 의 글에 적혀 있으면 그것과 견주고, 없으면 견주었다고 쓰지 말고 [^.]*검토 대상과만 견줘라\. 차이마다 [^.]*blocker 로 내라\./);
 });

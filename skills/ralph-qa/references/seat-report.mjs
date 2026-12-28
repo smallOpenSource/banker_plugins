@@ -286,6 +286,17 @@ function noted(kept, t, o, models) {
   ].filter(Boolean);
 }
 
+// What a line says of a weak test, or undefined. The marks round the label go (`**시험 약점(참고):** ...`, or one pair round
+// the whole line); a mark that opens the text itself (`a.mjs:1`) stays.
+function weakSpot(line) {
+  const m = /^(?:[\s>+-]|\*\s)*([*`]*)시험 약점\(참고\)([*`]*)\s*[:\uff1a]([*`]+(?=\s))?(\s*)(\S.*?)\s*$/.exec(line);
+  if (!m) return undefined;
+  const [, open, before, after, gap, said] = m, shut = [...open].reverse().join("");
+  if (!open || before || after) return said;
+  if (!gap && said.startsWith(shut)) return said.slice(shut.length);
+  return said.endsWith(shut) ? said.slice(0, -shut.length).trim() : said;
+}
+
 // The weak spots of the tests a later round's seats wrote down as notes (TEST_AGAIN), each once, by the last answer that
 // names it: nothing blocks on them, so the report is the only place left that says so. One no answer of the last round
 // `last` names may be mended since: it says that nobody looked.
@@ -293,7 +304,7 @@ function weakTests(dir, kept, last) {
   const seen = new Map();
   for (const a of kept) {
     for (const l of readFileSync(join(dir, a.file), "utf8").split(/\r?\n/)) {
-      const what = /^[\s>*`-]*시험 약점\(참고\)[\s*`]*[:\uff1a][\s*`]*(\S.*)$/.exec(l)?.[1].trim();
+      const what = weakSpot(l);
       if (what && !(seen.get(what)?.iter > a.iter)) seen.set(what, a);
     }
   }
