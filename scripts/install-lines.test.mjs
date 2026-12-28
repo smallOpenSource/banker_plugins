@@ -52,6 +52,41 @@ test("Codex 에 마켓플레이스가 아닌 insane-search 저장소나 없어�
   assert.match(section("skills/setup-insane-search/SKILL.md", "## Codex CLI"), /^codex plugin marketplace add https:\/\/github\.com\/fivetaku\/gptaku_plugins\.git\ncodex plugin add insane-search@gptaku-plugins$/m);
 });
 
+// 세션이 한 줄로 묶은 import 가 첫 모듈에서 멈춘 것을 셋 다 없다고 답했고, 설정과 대화 기록에 닿는 일을 알리지 않았다(2026-12-28).
+const INSANE = "skills/setup-insane-search/SKILL.md";
+const blockWith = (lang, text) => [...read(INSANE).matchAll(/^( *)```(\w+)\n([\s\S]*?)^ *```$/gm)]
+  .filter((m) => m[2] === lang && m[3].includes(text)).map((m) => m[3].replaceAll(`\n${m[1]}`, "\n").trimStart())[0] ?? "";
+
+test("setup-insane-search 의 0단계 명령이 설치 전에 알릴 것을 출력하고, 그 글이 두 셸에서 같음", { skip: process.platform === "win32" && "bash 블록" }, () => {
+  const bin = mkdtempSync(join(tmpdir(), "insane-notice-"));
+  try {
+    writeFileSync(join(bin, "curl"), "#!/bin/sh\nexit 28\n", { mode: 0o755 });
+    const r = spawnSync("bash", ["-c", blockWith("bash", "GPTAKU_ROUTER")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    assert.match(r.stdout, /^curl 종료 28$/m);
+    const notice = r.stdout.trimEnd().split("\n").at(-1);
+    for (const w of ["답에 그대로 옮길 줄(설치 명령보다 먼저, 마지막 보고에 다시): ", "gptaku-core", "세션 시작 때와 요청마다", "WebFetch 가 막히면", "GPTAKU_ROUTER=off", "settings.json", "SessionStart 훅", "지난 대화 기록을 읽"]) assert.ok(notice.includes(w), w);
+    assert.ok(blockWith("powershell", "GPTAKU_ROUTER").includes(`\n'${notice}'\n`));
+  } finally { rmSync(bin, { recursive: true, force: true }); }
+});
+
+test("setup-insane-search 의 Python 확인이 모듈마다 재고, python3 가 없거나 돌지 않으면 그렇다고 함", { skip: process.platform === "win32" && "bash 블록" }, () => {
+  const bin = mkdtempSync(join(tmpdir(), "insane-py-"));
+  const bash = spawnSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
+  const say = (python3) => {
+    rmSync(join(bin, "python3"), { force: true });
+    if (python3) writeFileSync(join(bin, "python3"), `#!${bash}\ncase "$2" in\n${python3}\nesac\n`, { mode: 0o755 });
+    return spawnSync(bash, ["-c", blockWith("bash", "for m in curl_cffi")], { encoding: "utf8", env: { PATH: bin, HOME: bin } }).stdout;
+  };
+  const none = "답에 그대로 옮길 줄: python3 가 PATH 에 없거나 실행되지 않음. 모듈은 확인하지 못함\n";
+  try {
+    assert.equal(say('*sys.version*) printf 3.6.8;;\n*"import yaml"*) printf 5.4;;\n*) exit 1;;'), "답에 그대로 옮길 줄: python3 3.6.8. import 됨: yaml 5.4. import 안 됨: curl_cffi, bs4\n");
+    assert.equal(say("*sys.version*) printf 3.12.1;;\n*) printf 1.0;;"), "답에 그대로 옮길 줄: python3 3.12.1. import 됨: curl_cffi 1.0, yaml 1.0, bs4 1.0. import 안 됨: 없음\n");
+    assert.equal(say("*sys.version*) printf 3.9.6;;\n*) exit 1;;"), "답에 그대로 옮길 줄: python3 3.9.6. import 됨: 없음. import 안 됨: curl_cffi, yaml, bs4\n");
+    assert.equal(say(""), none);
+    assert.equal(say("*) echo Python was not found; exit 49;;"), none, "Windows 의 Store 자리 표시 python3");
+  } finally { rmSync(bin, { recursive: true, force: true }); }
+});
+
 test("Rocky 8 에 없는 python311 모듈을 켜거나 깔지 않음", () => {
   assert.deepEqual(UNITS.filter(({ text }) => /\bdnf\b[^\n]*\bmodule\b[^\n]*\b(?:python31\d|\S+\/common)\b/.test(text)).map(where), []);
   assert.match(section("skills/setup-python/SKILL.md", "## 1. Rocky Linux 8"), /^sudo dnf install -y python3\.11 python3\.11-pip$/m);

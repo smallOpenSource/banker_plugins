@@ -2366,7 +2366,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
-    ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
+    ['skills/setup-insane-search/SKILL.md', /for m in curl_cffi yaml bs4; do[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],
     // a session fetched web pages in the very command that recorded the preflight start
     ['skills/ultra-chain/SKILL.md', /`preflight` 끝을 기록하기 전에는 1, 2단계의 조사[^\n]*시작하지 않는다/],
     // one command wrote 02-spec.md and the whole plan, and only then recorded the interview's end and the plan's start
