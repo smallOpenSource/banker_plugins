@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { basename, join, win32 } from 'node:path';
+import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { exposures } from './names.mjs';
 import { badge, captionOf, compare, esc, frame, groupsOf, imagesIn, legendOf, list, newPage, opinionLine, pageProblems, pairProblems, partsOf, pieceOf, pngSize, row, table, tellProblems, textsIn, wordingTable } from './report-kit.mjs';
 import { exampleAnswer, presentedHash, requireApproval, unsettled } from './checkpoint.mjs';
@@ -263,7 +264,8 @@ async function build(runDir, { stdout, stderr }) {
   if (problems.length) return tellProblems(problems, stderr);
   const written = ['items.json', 'decisions-2.json', 'copy.json', 'previews.json', 'previews/cross-probes.json', `${FOLDER}/draft.html`];
   finishPhase(runDir, 'proposal', [...written, ...(readdirSync(join(runDir, FOLDER)).includes('img') ? [`${FOLDER}/img`] : [])].filter((f) => existsSync(join(runDir, f))));
-  stdout.write(`제시본: ${draft}\n그림 ${images.length}장, 항목 ${m.items.length}건, 시안 없음 ${m.missing.length}건\n다음: draft open\n`);
+  const left = toLook(lookAt(runDir, PREVIEWS));
+  stdout.write(`제시본: ${draft}\n그림 ${images.length}장, 항목 ${m.items.length}건, 시안 없음 ${m.missing.length}건\n${left ? `시안 ${left}. 그 뒤 고칠 점이 없으면 draft open. 적기 전에는 checkpoint open 2 가 열리지 않음` : '다음: draft open'}\n`);
   return 0;
 }
 

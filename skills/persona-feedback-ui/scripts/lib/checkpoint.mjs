@@ -19,6 +19,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { ChangeError, chooseSets, compareItems, composeSets, documentText, hashSets, mergeStateSteps } from './change-set.mjs';
 import { findSetup, runSetup } from './find-setup.mjs';
+import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
@@ -64,7 +65,7 @@ const SAID = ['answeredBy', 'userText'];
 const APPROVED = ['presentedSha256', 'opened', 'changes', 'approvedItems', 'approvedCombos', 'sameAsRecommended', 'approvedWithoutPreview', 'heldByDependency'];
 /** The hash of what was approved, by whom and in which words: for checkpoint 1 the rule, for checkpoint 2 the answer and its list with the items and decisions. */
 const approvedHash = (runDir, a) => hashJson({ checkpoint: a.checkpoint, ...pick(a, SAID), ...(a.checkpoint === 1 ? { panel: a.approvedPanel ?? null }
-  : { items: itemsShown(runDir), decisions: decisionsShown(runDir, 2), ...pick(a, APPROVED) }) });
+  : { items: itemsShown(runDir), decisions: decisionsShown(runDir, 2), ...pick(a, APPROVED), ...(a.look ? { look: a.look } : {}) }) }); // approvals from before the look have none
 
 const setsOf = (docs) => [...docs.values()].filter((d) => d.kind === 'change-set').map((d) => d.value);
 
@@ -343,7 +344,7 @@ const FOLLOW_UP = { 1: '바꿀 결정과 값을 한 번 더 받음', 2: '바꿀 
 
 async function answerCheckpoint(runDir, n, file, io) {
   assertInputUnchanged(readRun(runDir));
-  const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer) } : {}, unproven = n === 2 ? answeredAfter(runDir, entry, answer, io.env) : '';
+  const entry = openedEntry(runDir, n), answer = readAnswer(file, n), opened = n === 2 ? { opened: openedFor(runDir, answer), look: entry.look ?? countsOf(lookAt(runDir, PREVIEWS)) } : {}, unproven = n === 2 ? answeredAfter(runDir, entry, answer, io.env) : '';
   if (answer.answer === 'changed' && !answer.changes.length) {
     if (entry.inputFollowUps) throw new PfError('바꿀 내용이 다시 비어 있음. 추측하지 않고 저장한 채 멈춤. 재개하면 같은 확인을 이어감');
     countFollowUp(runDir, n);
@@ -379,6 +380,7 @@ function reportOf(n, record, status, answer, previews) {
   say('시안 없이 승인', record.approvedWithoutPreview);
   say('승인 내용 기록이 필요함', record.approvedItems.filter((a) => a.requiredReasons.length).map((a) => `${a.item}(${a.requiredReasons.join(', ')})`));
   if (record.opened === 'path-only') out.push(`${PATH_ONLY}. 그림을 보여 준 뒤 승인받았다고 말하지 않음. 최종 보고에 적음`);
+  if (record.look.unseen) out.push(`${unlooked(record.look)}. 확인했다고 말하지 않음. 최종 보고에 적음`);
   if (unseenSet(record, previews)) out.push('보지 못한 조합: 승인한 조합이 모음 시안과 다름. 최종 보고에 적음');
   return out;
 }
@@ -459,6 +461,14 @@ function readyToOpen(runDir, n) {
   return hash;
 }
 
+const countsOf = ({ pictures, left }) => ({ pictures, unseen: left });
+/** { pictures, unseen } of the previews. Refuses pictures that nobody looked at unless `why` says why nobody can. */
+function lookedAt(runDir, why) {
+  const look = lookAt(runDir, PREVIEWS);
+  if (look.left && !why) throw new PfError(`확인 2를 열지 않음. 시안 ${toLook(look)}. 변경 묶음을 쓰지 않은 검토 에이전트 하나에 맡기고, 띄울 수 없으면 세션이 직접 열어 봄. 그 뒤 checkpoint open 2 를 다시 실행\n그림을 열 수 없는 실행이면 checkpoint open 2 --no-look '<까닭>'. 그러면 확인 2의 글과 최종 보고에 아무도 보지 않은 그림이라고 나옴`);
+  return countsOf(look);
+}
+
 /** Ends the phase of the candidates with the files as they are shown now. After the answer no command could do it. */
 function finishCandidates(runDir) {
   const inputs = hashInputs(runDir, ['screen-plan.json']);
@@ -470,19 +480,20 @@ function finishCandidates(runDir) {
 /** One of the last two lines of `checkpoint open`: an agent acts on what it read last, and that was only the questions. */
 const SHOW_FIRST = "먼저 할 일: 질문 도구를 부르거나 번호 목록으로 묻기 전에, 이 출력의 처음부터 '물을 것' 앞까지를 대화에 그대로 옮겨 보임. 결정마다 권고, 근거, 확신을 보이지 않고 받은 답은 승인이 아님";
 
-async function openAndShow(runDir, n, stdout) {
+async function openAndShow(runDir, n, stdout, noLook) {
   const run = readRun(runDir), entry = run.checkpoints.find((c) => c.n === n);
   assertInputUnchanged(run);
   if (![1, 2].includes(n) || entry?.closedAt || (n === 2 && !run.checkpoints.length)) openCheckpoint(runDir, n); // throws with the reason
-  const hash = readyToOpen(runDir, n);
+  const hash = readyToOpen(runDir, n), look = n === 2 ? { look: lookedAt(runDir, noLook) } : {};
   if (n === 1) finishCandidates(runDir);
   const { resumed } = openCheckpoint(runDir, n);
   updateRun(runDir, (r) => {
     const c = r.checkpoints.find((x) => x.n === n);
+    Object.assign(c, look);
     if (c.presentedSha256 !== hash) Object.assign(c, { presentedSha256: hash, shownAt: new Date().toISOString() });
   });
   const state = !resumed ? '처음 보임. 아직 답을 받지 않음' : entry.presentedSha256 === hash ? '이어감. 보인 내용이 그대로임' : '이어감. 내용이 바뀌어 다시 보임';
-  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST, THEN_END].join('\n')}\n`);
+  stdout.write(`${[`확인 ${n}: ${state}`, ...(n === 1 ? summaryOne(runDir) : summaryTwo(runDir, look.look, noLook)), ...decisionLines(runDir, n), ...questions(runDir, n), SHOW_FIRST, THEN_END].join('\n')}\n`);
   return 0;
 }
 
@@ -503,8 +514,13 @@ const cellsOf = ({ rule, members }) => rule.bands.map(([from, to]) => {
   const here = members.filter((m) => m.age >= from && m.age <= to);
   return `${from}-${to} ${[...new Set(members.map((m) => m.sex))].sort().map((sex) => `${sex} ${here.filter((m) => m.sex === sex).length}명`).join(', ')}`;
 }).join(' / ');
+/** What the program knows of the screens: it replayed them, and what was written down of each picture. */
+function capturedLine(runDir) {
+  const { pictures, left } = lookAt(runDir, SHOTS);
+  return pictures ? [`화면 조사: 화면 계획의 상태를 모두 재생해 캡처함. 캡처 ${pictures}장 가운데 열어 보고 본 것을 적은 그림 ${pictures - left}장`] : [];
+}
 function summaryOne(runDir) {
-  const out = [], none = (list) => list.join(', ') || '없음';
+  const out = capturedLine(runDir), none = (list) => list.join(', ') || '없음';
   for (const c of readable(runDir, 'panel-candidates.json').candidates) {
     const tiers = [...new Set(c.members.map((m) => m.tier))].sort().map((t) => `${t}단계 ${c.members.filter((m) => m.tier === t).length}명`);
     out.push(`후보안 ${c.id}${c.recommended ? '(권고)' : ''}: ${c.rule.country}, ${c.rule.audience}, ${c.rule.size}명, 연령 ${c.rule.bands.map((b) => b.join('-')).join(' / ')}, ${c.rule.workforce ? '직장인만' : '직장인 한정 없음'}`,
@@ -530,11 +546,12 @@ const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 
 
 const WORDINGS = 8;
 const OPENED = { browser: '기본 브라우저로 열었음', 'path-only': '브라우저로 열지 못함. 위 파일을 직접 열거나 checkpoint-2 폴더를 그대로 옮겨 볼 것. 그림은 아직 사용자에게 보이지 못함', 'not-tried': '아직 열지 않음. draft open 을 실행해 보인 뒤 답을 받음' };
-function summaryTwo(runDir) {
+function summaryTwo(runDir, look, noLook) {
   const { items } = readable(runDir, 'items.json'), { decisions } = readable(runDir, 'decisions-2.json'), previews = readable(runDir, 'previews.json'), { opened } = readable(runDir, 'checkpoint-2/manifest.json');
   const targets = targetsOf(decisions), c = previews.combination, out = [], count = (type) => items.filter((x) => x.display.final === type).length;
   const list = (what, lines) => { if (lines.length) out.push(`${what} ${lines.length}건`, ...lines.map((l) => `  ${l}`)); };
   out.push(`제시본: ${join(runDir, 'checkpoint-2', 'draft.html')}`, OPENED[opened.method]);
+  if (look.pictures) out.push(look.unseen ? `${unlooked(look)}. 까닭: ${noLook}` : `시안 그림 ${look.pictures}장을 열어 보고 본 것을 적음(${PREVIEWS})`);
   out.push(`전체 ${items.length}건, 화면 변경 항목 ${count('visual')}건, 문구 변경 항목 ${count('wording')}건, 권고대로 승인하면 구현 ${[...targets.values()].filter((t) => t.defaultAction === 'implement').length}건`);
   const held = (reason) => items.filter((x) => targets.get(x.id).holdReason === reason);
   list('시안 없음', held('no-preview').map((x) => `${x.id} ${x.title}(${NO_PREVIEW[previews.entries.find((e) => e.kind !== 'combined' && e.items[0] === x.id && e.status === 'missing')?.missingReason] ?? '사유 없음'})`));
@@ -611,9 +628,13 @@ const numberOf = (positionals) => {
 };
 export const commands = {
   'checkpoint open': {
-    usage: '<번호> [--run <실행 폴더>]',
-    options: RUN_OPTION,
-    run: async ({ positionals, options, cwd, stdout }) => { const n = numberOf(positionals); return openAndShow(resolveRun({ options, cwd }), n, stdout); },
+    usage: "<번호> [--no-look '<시안 그림을 볼 수 없는 까닭>'] [--run <실행 폴더>]",
+    options: { ...RUN_OPTION, 'no-look': { type: 'string' } },
+    async run({ positionals, options, cwd, stdout }) {
+      const n = numberOf(positionals), noLook = options['no-look'];
+      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(noLook))) throw new PfError('--no-look 은 확인 2에만 쓰고, 까닭을 한 줄로 적음', 2);
+      return openAndShow(resolveRun({ options, cwd }), n, stdout, noLook);
+    },
   },
   'checkpoint answer': {
     usage: '<번호> --answer <답 파일> [--run <실행 폴더>]',

@@ -173,6 +173,8 @@ const phase = obj({ status: oneOf('pending', 'running', 'done', 'failed', 'skipp
   if (p.totalElapsedMs < p.elapsedMs) problem('누적 시간이 이번 실행의 시간보다 짧음');
   if (p.status === 'failed' && !p.note?.trim()) problem('실패한 단계에 사유가 없음');
 });
+// How many previews there were when checkpoint 2 was shown, and how many of them nobody had looked at.
+const look = obj({ pictures: count, unseen: count }, (v, problem) => { if (v.unseen > v.pictures) problem('보지 않은 그림이 모든 그림보다 많음'); });
 const LIMIT_KEYS = ['single', 'combined', 'alternative', 'total', 'comboStates', 'comboProbes', 'singleProbes', 'probesPerItem', 'rewrite', 'minutes', 'comboMinutes', 'finalMinutes', 'missingMin'];
 const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path: text, sha256: sha, bytes: count }),
   base: nullable(obj({ sha256: sha, byteIdentical: bool, transforms: arr(obj({ kind: text, ref: str, sha256: sha })) }, (b, problem) => {
@@ -183,7 +185,7 @@ const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path
   clock: obj({ startAt: time, timezone: text }), randomSeed: text,
   request: obj({ country: nullable(text), audience: nullable(text), panel: nullable(count), observations: arr(obj({ id: text, text, source: str })) }),
   previewLimits: obj({ ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, count])), missingShare: share }),
-  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha), shownAt: opt(time) }, (c, problem) => {
+  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha), shownAt: opt(time), look: opt(look) }, (c, problem) => {
     if (c.closedAt && Date.parse(c.closedAt) < Date.parse(c.openedAt)) problem('답을 받은 시각이 연 시각보다 빠름');
   })),
   phases: map(phase) }, (d, problem) => {
@@ -421,6 +423,7 @@ const approval = doc({ checkpoint: oneOf(1, 2), presentedSha256: sha, approvedSh
   answer: oneOf('approved', 'changed', 'stopped'), changes: arr(obj({ target: text, from: str, to: str, userText: str, confidence: opt(share), confidenceWhy: opt(text) })),
   approvedPanel: opt(obj({ rule: panelRule, seed: text, sha: revision, origin })), // checkpoint 1 only
   opened: opt(OPENED), // how the draft had been shown when the answer came
+  look: opt(look), // absent in the approvals of runs from before it
   approvedItems: opt(arr(obj({ item: itemId, option: text, changesSha256: nullable(sha), appliedBy: oneOf('change-set', 'combo', 'supplement'), previewId: nullable(previewId),
     requiredReasons: arr(oneOf('combo', 'no-preview-option', 'user-instruction')) }, (a, problem) => {
     if (a.appliedBy !== 'supplement' && !a.changesSha256) problem('변경 묶음을 쓰는 항목에 해시가 없음', '.changesSha256');
@@ -428,7 +431,7 @@ const approval = doc({ checkpoint: oneOf(1, 2), presentedSha256: sha, approvedSh
   }))),
   approvedCombos: opt(arr(obj({ items: arr(itemId, 2), changesSha256: sha }))), sameAsRecommended: opt(bool), approvedWithoutPreview: opt(arr(itemId)),
   heldByDependency: opt(arr(obj({ item: itemId, because: itemId }))) }, (d, problem) => {
-  const present = APPROVED_FIELDS.filter((f) => d[f] !== undefined);
+  const present = [...APPROVED_FIELDS, 'look'].filter((f) => d[f] !== undefined);
   if (d.checkpoint === 1 && present.length) problem(`확인 1에는 쓰지 않는 항목: ${present.join(', ')}`);
   if ((d.answer === 'changed') !== d.changes.length > 0) problem('changes 는 일부 변경일 때만, 이때는 반드시 적음', '.changes');
   if (d.checkpoint === 1) return;

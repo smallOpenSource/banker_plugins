@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { sleep } from '../cdp.mjs';
 import { decodePng } from '../png.mjs';
 import { stepText, withBrowser } from './browser-adapter.mjs';
+import { SHOTS, lookAt, toLook } from './look.mjs';
 import { itemElements, readPages } from './preview-compare.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, STYLE_PROPS, validate } from './schema.mjs';
@@ -393,11 +394,14 @@ async function shootCurrent({ runDir, run, stdout, stderr }) {
   if (existsSync(join(runDir, 'out', 'mock.html')) && !readFileSync(join(runDir, 'out', 'mock.html')).equals(html)) throw new PfError('out/mock.html 과 base.html 의 내용이 다름');
   const plan = checked(runDir, 'screen-plan.json', 'screen-plan'), formats = formatsOf(run);
   const inputs = hashInputs(runDir, ['base.html', 'screen-plan.json'], settings(run, formats));
-  return inPhase({ runDir, name: 'current', inputs, stdout, stderr }, async () => {
+  const code = await inPhase({ runDir, name: 'current', inputs, stdout, stderr }, async () => {
     const shot = await shoot({ runDir, dir: 'shots/cur', run, html, file: 'out/mock.html', set: 'current', jobs: jobsOf(run, plan), formats, stdout });
     writeJson(join(runDir, 'elements.json'), shot.elements);
     return { outputs: ['shots/cur', 'elements.json'], metrics: countOf(shot), problems: shot.index.states.filter((s) => s.error).map((s) => `${placeName(s)} 상태에 들어가지 못함. ${s.error}`) };
   });
+  const left = code ? '' : toLook(lookAt(runDir, SHOTS));
+  if (left) stdout.write(`현재 화면 ${left}. 적은 장수가 확인 1에 나옴\n`);
+  return code;
 }
 
 // ---------- shoot aft ----------
