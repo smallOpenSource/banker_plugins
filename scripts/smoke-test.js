@@ -2231,7 +2231,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
       [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
-    ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 `report` 가 낸 글로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
+    ['skills/ralph-qa/SKILL.md', /^5\. `<d>` 만 `cleanup` 으로 지우고 `report` 가 낸 글로 보고를 시작한다\. `<v>` 는 그 글을 옮긴 뒤에 지운다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n<the whole text of ralph-qa's `report`[^]*## Orchestrator rules/, /\n## Final report/],
     // A session revised the plan after the Critic's ITERATE, asked for no second verdict, edited the code itself and ended with a plain English summary.
     ['skills/all-in-one/SKILL.md', /^\*\*Answer language:\*\* [^]*^## Start here\n[^]*^2\. Stage 1[^]*`ITERATE` or `REJECT`[^]*Architect and then the Critic again[^]*^3\. [^]*`gate-evidence\.mjs`[^]*^4\. In the same turn[^]*`ralph`[^]*^5\. In the same turn[^]*`ralph-qa`[^]*^6\. [^]*`ALL-IN-ONE COMPLETE` or\s+`STOPPED\(<reason>\)`[^]*^## 0\. /m],

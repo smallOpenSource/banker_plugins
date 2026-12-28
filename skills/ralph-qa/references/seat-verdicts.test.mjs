@@ -63,6 +63,7 @@ test("the record outlives the payload folder of each iteration, a day too, and g
   utimesSync(v, old, old);
   assert.equal(w.run("cleanup", "--dir", w.run("init").json.dir).code, 0);
   assert.equal(w.run("verdicts", "--dir", v).json.countLine, "반복: 1/3");
+  assert.equal(w.run("report", "--dir", v, "--runtime", "claude", "--no-gates", "x").code, 0);
   assert.deepEqual(w.run("cleanup", "--dir", v).json, { command: "cleanup", ok: true, removed: v });
   assert.deepEqual(w.folders(), []);
 });
