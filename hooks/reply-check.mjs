@@ -24,6 +24,7 @@
  *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
+ *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -314,23 +315,26 @@ const resend = (missing, some, script) => [
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
 
-/** 이번 턴의 마지막 답이 인터뷰가 아니라 그것을 부른 ultra-chain 의 글인지. 인터뷰를 시작한 때는 마지막 new 의 결과이고, 없으면 처음 부른 때. */
-function chainAnswers(input, jsonl) {
-  const rows = jsonl.split('\n').filter((l) => l.includes('interview')).map(parsed).filter((e) => e && !e.isSidechain);
-  const begun = rows.filter((e) => itemsOf(e, 'tool_result').some((c) => STARTED.test(textOf(c.content)))).pop()
-    ?? rows.find((e) => itemsOf(e, 'tool_use').some((c) => askedOf(c.input).includes(INTERVIEW)));
-  return ownsAnswer(input, Date.parse(begun?.timestamp));
+const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
+
+/** 이번 턴의 마지막 답이 script(인터뷰, lfm)가 아니라 그것을 부른 ultra-chain 의 글인지. 시작한 때는 마지막 new 이고, 없으면 처음 부른 때. */
+function chainAnswers(input, script, jsonl) {
+  const rows = jsonl.split('\n').filter((l) => l.includes(script === LFM ? LFM : 'interview')).map(parsed).filter((e) => e && !e.isSidechain);
+  const calls = (e, test) => itemsOf(e, 'tool_use').some((c) => test(askedOf(c.input)));
+  const isNew = script === LFM ? (e) => calls(e, (asked) => LFM_NEW.test(asked)) : (e) => itemsOf(e, 'tool_result').some((c) => STARTED.test(textOf(c.content)));
+  const begun = rows.filter(isNew).pop() ?? rows.find((e) => calls(e, (asked) => asked.includes(script)));
+  return ownsAnswer(input, Date.parse(begun?.timestamp), script === INTERVIEW);
 }
 
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
+  if ((script === INTERVIEW || script === LFM) && chainAnswers(input, script, jsonl)) return '';
   const { replies, shown } = repliesOf(jsonl, script);
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
   if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl);
-  if (chainAnswers(input, jsonl)) return '';
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
   if (replies.length) return state.resent ? '' : missing;
