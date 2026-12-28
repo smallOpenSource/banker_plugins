@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { list, missingRows, narrowProblem, planProblems, readPlan, wayName } from './plan.mjs';
+import { list, missingRows, narrowProblem, planProblems, playsIn, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
 import { bugHint, lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from './report.mjs';
 import { serveGame } from './site.mjs';
@@ -109,7 +109,7 @@ function loadAll(dir) {
 const wrongLines = (dir, wrong) => [NEXT, '고칠 것 ' + wrong.length + '건. ' + path.join(dir, 'plan.json') + ' 를 고치고 같은 명령을 다시 실행함', ...wrong.map((w) => '- ' + w)];
 function rowReport(o) {
   const r = o.row;
-  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
+  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : o.changed === false && playsIn(r) ? ['  볼 것: 놀아 보는 동안 숫자도 그대로이고 닿은 듯한 장도 없음. 그림에서도 찾지 못하면 결함이 아니라 확인하지 못함 이고, because 에 몇 판을 놀았는지 적음'] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
     ...(o.extra && o.extra.length ? ['  이어 찍은 장 모두(열지 않아도 됨): ' + o.extra.map((s) => path.basename(s.file)).join(', ')] : [])];
 }
 function lookReport(plan, state) {
@@ -128,7 +128,7 @@ function afterRun(dir, plan, state, lost) {
   if (lost.starts.length) say('', NEXT, '빠진 시작 줄을 ' + file + ' 의 rows 에 더하고 run 을 다시 실행함. 누를 단추가 따로 있으면 tap 자리를 처음 화면의 눈금으로 고침', rowLines(plan, lost.starts));
   else if (lost.others.length) {
     say('', NEXT, '1. 게임 화면 그림을 열어 게임에 들어갔는지 봄. 아니면 "enter": {"<기기>": [<조작>, ...]} 를 적음. 새로 보이는 안내는 guide 끝에 더함',
-      '2. 빠진 줄을 ' + file + ' 의 rows 에 더함. < > 자리는 게임 화면의 눈금을 읽어 채움. 할 수 없는 줄은 "skip": [{"guide": <번호나 "score">, "why": "<까닭>"}]', rowLines(plan, lost.others), '3. ' + command('run', dir));
+      '2. 빠진 줄을 ' + file + ' 의 rows 에 더함. < > 자리는 게임 화면의 눈금을 읽어 채움. 점수, 목숨, 이기고 지는 줄은 "do": {"play": true} 그대로 두면 스크립트가 놀아 봄. 그 밖에 할 수 없는 줄만 "skip": [{"guide": <번호>, "why": "<까닭>"}]. 화면에 점수도 목숨도 없으면 "guide": "score"', rowLines(plan, lost.others), '3. ' + command('run', dir));
   } else say('', NEXT, '줄마다 "그림:" 에 적힌 그림(모두 ' + outs.reduce((n, o) => n + o.sheets.length, 0) + '장)을 열고 ' + file + ' 의 그 줄에 아래를 적은 뒤 report 를 실행함', VERDICT_HELP, command('report', dir));
   return lost.starts.length || lost.others.length ? 1 : 0;
 }

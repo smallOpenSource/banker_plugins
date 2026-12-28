@@ -51,9 +51,10 @@ export function lookAtRun(keys, endAt, quiet) {
   const moved = quiet && !whole && countOn(only) ? movedBy(frames[0], frames[endAt], only) : null;
   return { cols: first.cols, rows: first.rows, scale, active, last, peak, moved: moved && { dx: Math.round(moved.dx / scale), dy: Math.round(moved.dy / scale) } };
 }
+/** at 이 없으면 숫자는 재지 않음(이기고 지는 조건만 보는 줄) */
 export function lookAtWatch(keys, at) {
-  const scale = scaleOf(keys[0], WATCH_SIDE), box = { x: at[0] - 6, y: at[1] - 6, w: at[2] + 12, h: at[3] + 12 };
-  const score = readings(keys.map((k) => pixels(k, 0, box)));
+  const scale = scaleOf(keys[0], WATCH_SIDE), box = at ? { x: at[0] - 6, y: at[1] - 6, w: at[2] + 12, h: at[3] + 12 } : { x: 0, y: 0, w: 0, h: 0 };
+  const score = !at ? { changes: [], noisy: false, blank: false } : readings(keys.map((k) => pixels(k, 0, box)));
   const found = happenings(keys.map((k) => pixels(k, WATCH_SIDE)), { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale });
   return { score, events: found.map((e) => ({ ...e, x: Math.round(e.x / scale), y: Math.round(e.y / scale), ...(e.to ? { to: e.to.map((v) => Math.round(v / scale)) } : {}) })) };
 }

@@ -33,7 +33,9 @@ else process.exitCode = a.code ?? 0;
 `;
 
 export class Kit {
-  constructor(scripts) {
+  /** after 는 보낼 글 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
+  constructor(scripts, { after = /^$/ } = {}) {
+    this.after = after;
     this.root = mkdtempSync(join(tmpdir(), "banker-setup-check-"));
     this.scripts = join(this.root, "scripts");
     this.home = join(this.root, "home");
@@ -81,7 +83,9 @@ export class Kit {
     const r = runner === "powershell" ? this.powershell(base, fresh, now) : spawnSync(`/bin/bash`, [join(this.scripts, "setup-check.sh")],
       { encoding: "utf8", cwd: join(this.root, "work"), env: { ...base, SHELL: onPath(runner), PATH: [...now, join(this.root, "core")].join(":") } });
     assert.equal(r.status, 0, `${runner}: ${r.stderr}${r.stdout}`);
-    assert.match(r.stdout, /^\[보낼 글\]\r?\n[\s\S]*\n\[보낼 글 끝\]\r?\n$/, r.stderr);
+    const sent = /^\[보낼 글\]\r?\n[\s\S]*\n\[보낼 글 끝\]\r?\n/.exec(r.stdout);
+    assert.ok(sent, r.stderr + r.stdout);
+    assert.match(r.stdout.slice(sent[0].length), this.after);
     assert.deepEqual(readdirSync(join(this.root, "tmp")).filter((n) => n.startsWith("banker-check")), [], "임시 폴더가 남음");
     return parse(r.stdout);
   }

@@ -66,7 +66,7 @@ async function drag(page, points, ms) {
   await pointer(page, 'up', points[legs]);
 }
 const LENGTH = { tap: 250, drag: 700, key: 800, wait: 1000 };
-export const kindOf = (act) => ['tap', 'drag', 'key', 'wait'].find((k) => Object.hasOwn(act, k));
+export const kindOf = (act) => ['tap', 'drag', 'key', 'wait', 'play'].find((k) => Object.hasOwn(act, k));
 export const lengthOf = (act) => act.ms || (typeof act.wait === 'number' ? act.wait : 0) || LENGTH[kindOf(act)];
 export async function perform(page, act) {
   const kind = kindOf(act), ms = lengthOf(act);

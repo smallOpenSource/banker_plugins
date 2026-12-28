@@ -7,11 +7,11 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, happenings, movedBy, playBox, readings, restless, without } from "./measure.mjs";
-import { missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
+import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { keyOf, leftFor } from "./player.mjs";
 import { lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
-import { controlId, judge, lookId, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
+import { PLAYS, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -61,6 +61,12 @@ test("이어 찍은 그림: 움직이던 것이 받는 것에 닿는 자리에�
   const [quietly] = film(false);
   assert.deepEqual([film(false).length, quietly.frame, quietly.lit], [1, 12, false], "받는 것이 번쩍이지 않아도 짚음");
   assert.ok(Math.abs(quietly.to[1] - quietly.y - 16) < 2, "이어 갔을 자리");
+});
+
+test("이어 찍은 그림: 받침을 놓치고 놀이판 아래로 나간 것은 닿은 것도, 화면 안에서 사라진 것도 아님", () => {
+  // 화면(240x240) 가운데의 놀이판(위 20 에서 아래 220). 별이 받침 옆을 지나 놀이판 아래로 나가고, 그 옆에서 받침이 움직임
+  const frames = Array.from({ length: 24 }, (x, i) => picture([[40, 20, 160, 200, [60, 70, 90]], [44 + (i % 4) * 6, 190, 40, 8, BLUE], ...(i > 1 && i < 14 ? [[112, 24 + (i - 2) * 16, 8, 8, GOLD]] : [])]));
+  assert.deepEqual(happenings(frames, { x: 0, y: 0, w: 10, h: 10 }).filter((e) => e.y > 150 && !/제자리/.test(e.how)), []);
 });
 
 const plan = (guide, rows = [], more = {}) => ({ guide, rows, skip: [], looks: [], enter: {}, ...more });
@@ -221,10 +227,10 @@ test("점수 줄: 그대로인 점수는 됨 이 아니고, 결함은 그 행동
   const three = { events, tried: ["ㄱ", "ㄴ", "ㄷ"] };
   assert.match(no({ verdict: "확인하지 못함", because: "잘 모르겠음 셋 다" }, three), /결함을 가리킴[^]*11번 장/);
   assert.match(no({ verdict: "확인하지 못함" }, { events }), /결함을 가리킴/, "방법을 더하라고 하기 전에 볼 장을 알려 줌");
-  assert.match(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것" }, { events }), /셋 이상/);
-  assert.equal(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것" }, three), "");
+  assert.match(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것" }, three), /놀아 본 뒤에만 됨[^]*\{"play": true\}/, "방법이 셋이어도 놀아 보지 않았으면 받지 않음");
+  assert.equal(no({ verdict: "확인하지 못함", because: "11번 장은 배경이 깜빡인 것", more: [{ play: true }] }, { events }), "");
   const touch = (frame, lit) => ({ frame, x: 238, y: 837, to: [238, 877], touch: true, lit, how: "닿는 자리에서 사라짐" }), met = { ...three, events: [...events, touch(20, false), touch(36, true), touch(50, true)] };
-  const unsure = { verdict: "확인하지 못함", because: "11번, 36번, 50번 장에 닿는 장면이 찍히지 않음" };
+  const unsure = { more: [{ play: true }], verdict: "확인하지 못함", because: "11번, 36번, 50번 장에 닿는 장면이 찍히지 않음" };
   assert.match(no(unsure, met), /점수 자리가 내내 그대로인데[^]*36번 장 \(238, 837\)[^]*"saw": \{"36": [^]*"50": /, "장 번호를 뭉뚱그려 적은 것으로는 받지 않음");
   assert.match(no({ ...unsure, saw: { 36: "별이 받침 옆으로 지나감" } }, met), /"saw": \{"50": /);
   assert.equal(no({ ...unsure, saw: { 36: "별이 받침 옆으로 지나감", 50: "다른 별과 겹쳐 보임" } }, met), "");
@@ -248,6 +254,75 @@ test("점수 줄: 꼭 열 그림은 한 장이고, 숫자가 바뀐 것을 본 �
   nextWork(p, state).put({ ok: true, acts: [] });
   assert.equal(nextWork(p, state), null, "남은 방법을 하지 않음");
   assert.equal(reportText([scored], p, state, "dir")[2], '보지 않은 기기: 휴대폰. 사용자의 말로 적은 까닭: "PC 게임이야"');
+});
+
+test("점수, 목숨, 이기고 지는 안내는 건너뛸 수 없고, 놀아 볼 줄을 알려 줌. 숫자의 이름만 있는 글과 다시 하는 법은 규칙이 아님", () => {
+  for (const text of ["별을 받으면 1점", "Lose a life when hit", "적에 닿으면 짐", "모두 깨면 승리", "세 번 놓치면 게임 오버, R 키로 다시 시작", "Reach the flag to win"]) assert.equal(isRule(text), true, text);
+  for (const text of ["점수 0", "BEST SCORE: 12", "♥ 목숨 3", "좌우 키로 움직이기", "길잡이 보이기", "잠시 뒤 사라집니다", "게임 오버 뒤 R 키로 다시 시작", "Press Enter to start", undefined]) assert.equal(isRule(text), false, String(text));
+  const skip = (guide, ...skips) => planProblems(plan(guide, [], { skip: skips }), ["pc"]).join("\n"), why = "정밀 조작은 재기 어려움";
+  assert.match(skip(["방향키로 이동", "별을 받으면 1점"], { guide: 2, why }), /안내 2번 "별을 받으면 1점"[^]*놀아 보기 전에는 넘기지 않음[^]*\{"play": true\}/);
+  assert.match(skip(["별을 받으면 1점"], { guide: "score", why }), /안내 1번/);
+  assert.match(skip(["닿으면 게임 오버"], { guide: 1, why }), /안내 1번/);
+  assert.equal(skip(["방향키로 이동", "점수 0", "닿으면 게임 오버"], { guide: 1, why }, { guide: 2, why }, { guide: "score", why }), "");
+  const [score, end] = missingRows(plan(["별을 받으면 1점", "세 번 놓치면 게임 오버"], [], { noStart: true }), ["pc"]).others.map((w) => w.row);
+  assert.deepEqual([score.do, typeof score.at, end.do, end.at, end.guide], [{ play: true }, "string", { play: true }, undefined, 2]);
+  assert.deepEqual(whats(missingRows(plan(["닿으면 게임 오버"], [{ n: 1, ...end, guide: 1 }], { noStart: true }), ["pc"]).others), ["점수나 목숨을 바꾸는 행동"], "숫자 자리를 보지 않는 줄은 점수를 본 것이 아님");
+  const shape = (row, guide = ["닿으면 게임 오버"]) => planProblems(plan(guide, [{ n: 1, device: "pc", expect: "끝남", guide: 1, ...row }]), ["pc"]).join("\n");
+  assert.equal(shape({ kind: "score", do: { play: true } }), "", "이기고 지는 줄은 숫자 자리가 없어도 됨");
+  assert.match(shape({ kind: "score", do: { play: true } }, ["받으면 1점"]), /숫자 자리/);
+  assert.match(shape({ kind: "move", do: { play: true } }), /가운데 하나/);
+});
+
+test("놀아 보기: 그 기기의 move 줄 조작을 판마다 다르게 되풀이함. 일시정지와 게임을 멈추게 한 것은 빼고, 세 판 동안 그대로일 때만 끝까지 놂", () => {
+  const row = { n: 9, device: "pc", kind: "score", guide: 1, do: { play: true }, at: [10, 10, 80, 30], secs: 10, expect: "받으면 1점" }, move = (n, act, more) => ({ n, device: "pc", kind: "move", guide: 2, do: act, expect: "움직임", ...more });
+  const left = move(1, { key: "ArrowLeft", ms: 800 }), right = move(2, { key: "ArrowRight", ms: 800 }), pause = move(3, { key: "KeyP" }), hang = move(4, { key: "KeyX" }), pull = move(5, { drag: [[400, 700], [600, 700]] }), phone = { ...pull, n: 6, device: "phone" };
+  const p = plan(["받으면 1점", "방향키로 이동, P 키로 일시정지"], [row, left, right, pause, hang, pull, phone], { noStart: true }), box = { x: 400, y: 80, w: 400, h: 640 };
+  const state = { devices: { pc: { play: box } }, enter: { pc: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {} };
+  state.runs[waysOf(hang, p, state)[0].id] = [{ ok: false, hung: true }];
+  const [way] = waysOf(row, p, state), kinds = (acts) => [...new Set(acts.map((a) => a.key || Object.keys(a)[0]))].sort();
+  assert.deepEqual(way.play.controls, [left.do, right.do, pull.do]);
+  assert.match(way.name, /^놀아 보기\(왼쪽 키[^]*오른쪽 키[^]*끌기 되풀이, 10초\)$/);
+  const rounds = Array.from({ length: PLAYS }, (x, i) => playActs(way.play, i)), long = (acts) => acts.reduce((n, a) => n + a.ms, 0);
+  for (const acts of rounds) { assert.deepEqual(kinds(acts), ["ArrowLeft", "ArrowRight", "drag", "wait"]); assert.ok(long(acts) >= 10000 && long(acts) < 13000, String(long(acts))); }
+  assert.deepEqual([rounds[0][0], new Set(rounds.map((r) => JSON.stringify(r))).size], [{ wait: true, ms: 3000 }, PLAYS]);
+  const swept = rounds[0].find((a) => a.drag).drag.map(([x]) => x);
+  assert.ok(Math.min(...swept) < 440 && Math.max(...swept) > 760, "끌기는 놀이판의 끝에서 끝까지 감");
+  assert.deepEqual(kinds(playActs({ controls: [], box, secs: 10 }, 1)), ["tap", "wait"], "move 줄이 없으면 화면 여러 곳을 누름");
+  const only = { ...p, rows: [row] }, [alone] = waysOf(row, only, state), done = (n, changes) => { state.runs[alone.id] = Array.from({ length: n }, () => ({ ok: true, events: [], score: { changes } })); return nextWork(only, { ...state, enter: state.enter }); };
+  state.enter.pc.key = undefined;
+  nextWork(only, state).put({ ok: true, acts: [] });
+  assert.deepEqual([Boolean(done(PLAYS - 1, [])), done(PLAYS, []), done(1, [5])], [true, null, null]);
+});
+
+test("놀아 봐도 받지 못한 줄은 몇 판을 놀았는지와 함께 확인하지 못함 으로 나가고, 닿은 장이 있으면 결함으로 나감", () => {
+  const row = { n: 1, device: "pc", kind: "score", guide: 1, do: { play: true }, at: [10, 10, 80, 30], expect: "받으면 1점", before: "0", after: "0", code: "111" }, p = plan(["받으면 1점"], [row], { noStart: true });
+  const state = { target: "x", devices: { pc: { play: { x: 0, y: 0, w: 900, h: 700 }, drawn: 100 } }, enter: { pc: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, [way] = waysOf(row, p, state);
+  const seen = (events, verdict) => {
+    state.runs[way.id] = [events, [], []].map((e, i) => ({ ok: true, events: e, frames: 100, every: 200, score: { changes: [] }, ...(i ? {} : { sheets: [{ file: "a-look.jpg", code: "111", must: true }] }) }));
+    Object.assign(row, { frame: undefined, because: undefined, ...verdict });
+    const o = outcome(row, p, state), problem = verdictProblem(o);
+    return { problem, text: problem ? "" : reportText([o], p, state, "dir").join("\n") };
+  };
+  const missed = seen([], { verdict: "확인하지 못함", because: "세 판 내내 하나도 받지 못함" });
+  assert.equal(missed.problem, "");
+  assert.match(missed.text, /실제 결함: 0건[^]*1번 줄 확인하지 못함: 세 판 내내[^\n]*잰 것: 3판, 모두 60초를 놀아 봄\. [^\n]*장 0개[^\n]*놀아 보기\(/);
+  assert.match(seen([], { verdict: "결함", frame: 5 }).problem, /찾지 못했으면 결함이 아니라 확인하지 못함/);
+  const touch = [{ frame: 40, x: 300, y: 600, to: [300, 640], touch: true, lit: true, how: "닿는 자리에서 사라짐" }];
+  assert.match(seen(touch, { verdict: "확인하지 못함", because: "정밀 조작이라 재기 어려움" }).problem, /결함을 가리킴[^]*40번 장/);
+  const bug = seen(touch, { verdict: "결함", frame: 40 });
+  assert.equal(bug.problem, "");
+  assert.match(bug.text, /실제 결함: 1건[^]*놀아 보기\([^\n]*40번 장/);
+});
+
+test("이기고 지는 줄은 숫자를 재지 않고, 그림에서 본 끝을 적어야 판정을 받음", () => {
+  const row = { n: 1, device: "pc", kind: "score", guide: 1, do: { play: true }, expect: "닿으면 게임 오버", before: "놂", after: "끝남", code: "111", verdict: "됨" }, p = plan(["닿으면 게임 오버"], [row], { noStart: true });
+  const state = { target: "x", devices: { pc: { play: { x: 0, y: 0, w: 900, h: 700 }, drawn: 100 } }, enter: { pc: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
+  state.runs[waysOf(row, p, state)[0].id] = [{ ok: true, events: [], frames: 100, every: 200, score: { changes: [], noisy: false, blank: false }, sheets: [{ file: "a-look.jpg", code: "111", must: true }] }];
+  assert.match(verdictProblem(outcome(row, p, state)), /끝났어야 할 장의 번호와 거기서 본 것을 because/);
+  row.because = "52번 장부터 GAME OVER 가 보임";
+  assert.equal(verdictProblem(outcome(row, p, state)), "");
+  Object.assign(row, { verdict: "결함", frame: 52, because: "52번 장에서 적에 닿았는데 놀이가 이어짐" });
+  assert.match(reportText([outcome(row, p, state)], p, state, "dir").join("\n"), /실제 결함: 1건[^]*이기고 지는 것이 안내대로 되지 않음/);
 });
 
 // 브라우저 없이 만든 결과: 두 판이 모두 changed 이거나 모두 그대로

@@ -149,11 +149,25 @@ test('check: 장면마다 카메라가 움직였는지 한 줄로 냄. 흠이 �
   fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, '# CAMERA {"turn":20.5,"shift":0.31,"zoom":1.4}'));
   const r = cbv(['check', '--dir', dir], { env });
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^01-a: 카메라 움직이지 않음\n02-b: 카메라 움직임\(처음 장에서 가장 멀 때 방향 20\.5도, 자리 0\.31m, 배율 1\.4배\)\n걸린 것 없음$/m);
+  assert.match(r.out, /^01-a: 카메라 움직이지 않음\n01-a: [^\n]*\n02-b: 카메라 움직임\(처음 장에서 가장 멀 때 방향 20\.5도, 자리 0\.31m, 배율 1\.4배\)\n02-b: [^\n]*\n걸린 것 없음$/m);
   assert.deepEqual(r.last.cameras.map((c) => c.shot), ['01-a', '02-b']);
   fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, '# FAULT'));
   const bad = cbv(['check', '--dir', dir], { env });
   assert.deepEqual([bad.code, bad.last.faults.length, bad.last.cameras[1].camera], [1, 1, '카메라 움직이지 않음']);
+});
+
+// 2026-12-28 세션: 공과 책상의 짝을 적지 않아 60mm 파묻혔는데 "겹침 검사 0건" 이라고 알림
+test('check: 파고듦을 무엇끼리 보았는지 장면마다 한 줄로 냄. 0건이어도 내고, 흠이 있으면 JSON 에도 남음', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  const near = Array.from({ length: 10 }, (_, i) => `ball > p${i}`);
+  fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, `# PAIRS ${JSON.stringify({ solid: ['ball > box'], near, stuck: { 'car > wheel': 12.5 }, open: ['ball > paper'] })}`));
+  const r = cbv(['check', '--dir', dir], { env });
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^01-a: 파고듦을 본 짝: SOLID 에 적은 0개\. 주인공에 닿을 만한 나머지 0개\. 그 밖의 짝은 보지 않음$/m);
+  assert.match(r.out, /^02-b: 파고듦을 본 짝: SOLID 에 적은 1개\(ball > box\)\. 주인공에 닿을 만한 나머지 10개\(ball > p0, [^)]*ball > p7 외 2개\)\. 늘 붙은 채 파고든 것 1개\(car > wheel 12\.5mm\)\. 일부러 박은 부품이 아니면 고침\. 겉면이 열려 재지 못한 것 1개\(ball > paper\)\. 그 밖의 짝은 보지 않음$/m);
+  fs.writeFileSync(path.join(dir, 'shots', '02-b.py'), plain(1, '# FAULT'));
+  assert.match(cbv(['check', '--dir', dir], { env }).last.pairs[1].pairs, /^파고듦을 본 짝: /);
 });
 
 test('check: 걸리면 1 과 목록, 없으면 0. 장면 오류는 1 과 파일, 줄 번호', (t) => {
