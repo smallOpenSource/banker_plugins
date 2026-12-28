@@ -120,4 +120,16 @@ test("PowerShell 파일은 BOM 으로 시작하고, setx 를 주지 않으며, S
   assert.match(part, /^bash "<S>\/scripts\/setup-check\.sh"$/m);
   assert.match(part, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/setup-check\.ps1"$/m);
   assert.match(part, /`setx PATH` 는 주지 않는다/);
+  assert.match(part, /0 이 아닌 코드로 끝난 것만 적고[^\n]*설치 전 확인의 오류[^\n]*설치 실패가 아니다[^\n]*"실패한 설치 없음" 이라고 적는다/);
+});
+
+test("감지 블록은 Windows 에서 sudo 줄을 내지 않고, 다른 OS 에서는 잰 대로 냄", () => {
+  const skill = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n"), lines = skill.split("\n").filter((l) => /echo "sudo=no"/.test(l));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^case "\$\(uname -s\)" in MINGW\*\|MSYS\*\|CYGWIN\*\) ;; \*\) /);
+  if (WIN) return; // bash 가 없는 Windows 가 있어 꼴만 봄
+  for (const [os, code, want] of [["MINGW64_NT-10.0-19045", 1, ""], ["MSYS_NT-10.0", 0, ""], ["Linux", 1, "sudo=no\n"], ["Darwin", 0, "sudo=yes\n"]]) {
+    const r = spawnSync("bash", ["-c", `uname() { echo ${os}; }; sudo() { return ${code}; }\n${lines[0]}`], { encoding: "utf8" });
+    assert.deepEqual([r.stdout, r.status], [want, 0], os);
+  }
 });
