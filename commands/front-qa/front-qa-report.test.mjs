@@ -365,7 +365,13 @@ const STORY = { id: "US-001", acceptanceCriteria: ["표"], passes: true, complet
 const refuses = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
 test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 에 승인을 적음", () => {
   const p = project({ seats: SEATS });
-  refuses(p.signoff(), /PRD 를 읽지 못함[^]*cancel 보다 먼저 보고 명령을 실행한다/);
+  refuses(p.signoff(), /PRD 를 읽지 못함\([^)]*prd\.json\)\n다음 할 일: 승인된 계획의 이야기와[^\n]*passes 는 모두 false[^\n]*검토자에게 승인을 받는다[^]*cancel 보다 먼저 보고 명령을 실행한다/);
+  // OMC 5.29.1 부터 ralph 를 켤 때 만드는 처음 틀(scripts/lib/ralph-startup.mjs)
+  const made = join(p.repo, ".omc", "prd.json");
+  mkdirSync(dirname(made), { recursive: true });
+  writeFileSync(made, JSON.stringify({ project: "Unknown Project", stories: [{ id: "initial-task", acceptanceCriteria: ["Task completed successfully"], passes: true }] }));
+  refuses(p.signoff(), /처음 틀이라 PRD 가 아님\n다음 할 일: 승인된 계획/);
+  rmSync(made);
   p.prdIs([STORY, { ...STORY, id: "US-002", passes: false }]);
   refuses(p.signoff(), /끝냈다고 적지 않은 이야기: US-002\./);
   p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: undefined, notes: "둠" }]);

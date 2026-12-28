@@ -90,6 +90,14 @@ function prdOf(repo, dir) {
   return Array.isArray(prd?.userStories) && prd.userStories.length ? { file, prd } : null;
 }
 
+// Without a PRD there is nothing to sign, and no closeout to go on with. One run built straight from the plan and was
+// told of the closeout here; all it had was the `stories` that OMC 5.29.1 and later puts in .omc/prd.json as a ralph starts.
+function noPrd(repo, dir) {
+  const file = join(dir, "prd.json"), made = join(repo, ".omc", "prd.json"), scaffold = Array.isArray(readJson(made)?.stories) ? `. ${made} 은 OMC 가 만든 처음 틀이라 PRD 가 아님` : "";
+  return { why: `이 세션의 PRD 를 읽지 못함(${file})${scaffold}`, said: "ralph 의 PRD 를 쓰지 않아 승인을 적을 이야기가 없음",
+    todo: `승인된 계획의 이야기와 수용 기준을 그대로 옮겨 ${file} 을 쓴다(project, branchName, description, userStories. 이야기의 passes 는 모두 false). 이야기마다 수용 기준을 지금 코드에서 확인해 확인한 이야기만 true 로 바꾸고, 그 PRD 를 주어 ralph 의 검토자에게 승인을 받는다. 계획에 없는 이야기나 기준을 지어 넣지 않는다.` };
+}
+
 // OMC's mark of the criteria a story was done to. A story that is done but has no mark gets the one of its criteria now.
 function criteriaOf({ acceptanceCriteria = [], criterionAmendments }) {
   return `sha256:${createHash("sha256").update(JSON.stringify({ acceptanceCriteria, criterionAmendments: criterionAmendments || [] })).digest("hex")}`;
@@ -147,7 +155,7 @@ export function main(argv, env) {
   const repo = argv[0] && resolve(argv[0]), dir = repo ? sessionDir(repo, env) : "", id = env.CLAUDE_CODE_SESSION_ID;
   if (argv.length !== 1 || !dir) return ["사용법: Claude Code 안에서 node ralph-signoff.mjs <저장소>", 2];
   const found = prdOf(repo, dir);
-  if (!found) return [`적지 않음: 이 세션의 PRD 를 읽지 못함(${join(dir, "prd.json")})\n${next(id, repo)}`, 1];
+  if (!found) return [refused(noPrd(repo, dir), repo, id), 1];
   // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
   const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
   if (!since) return [refused({ why: "이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음" }, repo, id), 1];

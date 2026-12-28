@@ -230,7 +230,7 @@ function settled(dir, raw, file) {
   const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
   const marks = pass.filter((e) => e.verdict).map((e) => ({ t: Date.parse(e.t), by: e.verdict.by, round: e.round }));
   const refuse = (why, lost) => { throw new UsageError(lost ? `${why}\n${seatsLost(dir, { event, file, pass, ...lost })}` : why); };
-  return settleCritic(event, { before, marks, since: begun ? Date.parse(begun.t) : 0, there: begun?.agentsThere ?? null, env: ownEnv(runtime), refuse });
+  return settleCritic(event, { before, marks, since: begun ? Date.parse(begun.t) : 0, there: begun?.agentsThere ?? null, env: ownEnv(runtime), refuse, nameOf: (id, round) => seatName(runtime === "codex", id, round) });
 }
 
 // What a seat's agent is told first, so that its answer is found by name: Claude Code's prompt line, Codex's task name.
@@ -453,7 +453,7 @@ export function handoffLine(dir, meta, id) {
     ...(id === "plan" && reportDue(dir, meta, id) ? [`회차마다 \`<d>/short.md\` 는 손으로 쓰지 않는다(ralph-qa 의 init 이 쓰라고 해도 같다). 고친 계획을 03-plan.md 로 복사한 뒤 ${roundCommand(dir)} 로 만들고, 출력이 먼저 하라는 것을 한다.`] : []),
     ...(reportDue(dir, meta, id) ? [`ralph-qa 의 report 를 낸 뒤 \`<v>\` 를 지우기 전에 ${reportCommand(dir, id)} 를 돌린다. 보고 파일은 이 명령이 만들므로 손으로 쓰지 않는다.`] : []),
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
-    ...(id === "build" && meta.runtime !== "codex" ? [`검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
+    ...(id === "build" && meta.runtime !== "codex" ? [`변경이 작아도 코드를 고치기 전에 계획의 이야기와 수용 기준으로 이 세션의 prd.json 을 쓴다(ultra-chain 5단계 2. OMC 가 만든 처음 틀은 PRD 가 아니다). 검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
     ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
     ...(meta.auto !== true && meta.runtime !== "codex" ? [`사용자에게 묻고 그 답을 기다리며 턴을 끝낼 때는 먼저 ${waitCommand(dir)} 를 돌린다.`] : []),
     ...(id === "build" ? ["그 승인을 ralph-reviewer 판정으로 기록하면 출력의 now 가 critic 좌석마다 붙일 이름을 낸다. 좌석은 그 뒤에 띄운다."] : []),
@@ -515,7 +515,7 @@ function lfmNow(c) {
 // ralph called and still on: one run called it, left its PRD as it was made, and went on to the critic seats by itself.
 const signoffCommand = (c) => `\`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(c.meta.repo)}"\``;
 const ralphStillOn = (c) => !c.codex && Boolean(c.meta.repo) && ralphOn(c.meta.repo, process.env);
-const ralphNow = (c, again) => `켜져 있는 ralph 를 다시 부르지 않고 이어 함.${again} ralph 의 prd.json 이 계획의 이야기로 나뉘어 있지 않으면 먼저 그렇게 쓰고(5단계 2), 이야기마다 구현과 확인을 마친 뒤 ralph 의 검토자(critic)에게 승인을 받음. `
+const ralphNow = (c, again) => `켜져 있는 ralph 를 다시 부르지 않고 이어 함.${again} ralph 의 prd.json 이 계획의 이야기로 나뉘어 있지 않으면(OMC 가 만든 처음 틀 포함) 먼저 그렇게 쓰고(5단계 2), 이야기마다 구현과 확인을 마친 뒤 ralph 의 검토자(critic)에게 승인을 받음. `
   + `승인하면 ${signoffCommand(c)} 를 돌려 그 출력대로 closeout, verify, cancel 을 하고, prd.json 을 05-prd.json 으로 복사하고, 그 승인을 ralph-reviewer 판정으로 기록함. critic 좌석은 그 뒤에 띄움`;
 
 const NOW = {
@@ -544,12 +544,13 @@ const NOW = {
     if (c.lacks("05-baseline.md")) return "코드를 바꾸기 전에 5단계 1대로 gate-evidence.mjs 의 기준선(--iter 0)을 돌리고 05-baseline.md 를 씀";
     const own = lackOf(c, GATES.build.approvals[0]);
     if (own && ralphStillOn(c)) return ralphNow(c, own.again);
-    if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`);
+    if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`)
+      + (c.codex ? "" : ". 부른 뒤 코드를 고치기 전에 이 세션의 prd.json 을 계획의 이야기로 씀(5단계 2)");
     const seats = lackOf(c, GATES.build.approvals[1]);
     if (!seats) return doneCommand(c);
     const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
     const first = ralphStillOn(c) ? `켜져 있는 ralph 를 먼저 closeout, verify, cancel 로 끝내고(5단계 3) ` : "";
-    return `${first}5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음`;
+    return `${first}5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음. 답을 받으면 고치거나 다음 회차를 띄우기 전에 바로 기록함`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
