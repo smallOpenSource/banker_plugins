@@ -105,13 +105,17 @@ def values(text):
     return out
 
 
+# 저작권 표시와 그 해. 같은 줄의 다른 글은 그대로 견준다
+RIGHTS = r"(?:©|\(c\)|copyright)[^\w가-힣]*(?:©\s*)?(?:\d{4}(?:\s?[-–]\s?\d{4})?년?)?"
+
+
 def unsaid(blocks, said):
     """사용자가 말하지 않은 값(고칠 것)과, 사실을 말하는 듯한 글(견줄 것)."""
     fixes, compare = {}, []
     for b in blocks:
-        text = b["text"]
-        if b["marked"] or "©" in text or re.search(r"copyright", text, re.I):
+        if b["marked"]:
             continue
+        text = re.sub(RIGHTS, "\n", b["text"], flags=re.I).strip()
         new = [(k, v) for k, v in values(text) if not was_said(k, v, said)]
         for k, v in new:
             fixes.setdefault((k, v), text)

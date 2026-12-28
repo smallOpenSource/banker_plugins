@@ -70,6 +70,18 @@ test("결함을 고친 같은 페이지는 종료 0 이고, 본 상태와 못 �
   assert.ok(readdirSync(r.shots).filter((f) => /^[dm]-\d\d-[a-z0-9]+\.png$/.test(f)).length >= 10, "찍은 그림이 남음");
 });
 
+test("[확인 필요] 는 그 줄만 밝힌 것이다. 같은 덩어리의 다른 줄, 긴 문단, 저작권 줄에 섞인 값은 그대로 고칠 것이다", { skip: noBrowser }, () => {
+  const other = '<span class="ph">[확인 필요] 휴무일</span>';
+  const { fixes } = run(`${HEAD}</head><body style="margin:0;background:#fff;color:#111">
+<dl><dt>영업시간</dt><dd>매일 08:00 – 21:00<br>${other}</dd><dt>평일</dt><dd>08:00 – 21:00<br>${other}</dd></dl>
+<div>연중무휴<p>${other}</p>주차 3대, 2층<span style="display:none">${other}</span></div>
+<p style="white-space:pre-line">매주 엽니다\n[확인 필요] 휴무일</p>
+<p>${"천천히 머물다 가세요. ".repeat(60)}월요일은 쉽니다</p><p>화요일에 엽니다</p><p>${other}</p><footer>© 2026 명가커피, 수요일 휴무</footer>
+<dl><dt>목요일</dt><dd>[확인 필요]</dd><dt>금요일</dt><dd>[확인 필요] 영업시간</dd></dl><p>[값 확인 필요] 7,000원</p><p>토요일 <b>[확인 필요]</b></p></body></html>`);
+  const values = [...fixes.matchAll(/\[말하지 않은 값\][^"]*"([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(values.sort(), ["2층", "매일", "매주", "수요일", "연중무휴", "월요일", "평일", "화요일"]);
+});
+
 test("넘침, 콘솔 오류, 없는 파일은 고칠 것. 그림자가 있거나 고르지 않은 배경 위의 글은 눈으로 볼 것. 누를 것 없이 넘어가는 화면도 본다", { skip: noBrowser }, () => {
   const bad = run(`${HEAD}</head><body style="margin:0;background:#fff"><div style="width:700px">가로로 긴 줄</div><img src="none.png" alt="">
 <p id="t" style="color:#222">첫째 말</p><script>setInterval(()=>{const t=document.getElementById("t");t.textContent="둘째 말";t.style.color="#f4f4f4"},2000);null.x</script></body></html>`);
