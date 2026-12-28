@@ -28,6 +28,7 @@ import { compare } from "./png-diff.mjs";
 import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
 import { readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
+import { judgeAnswers, textBefore } from "./session-record.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
 export const PASS = 90;
@@ -88,15 +89,24 @@ function sizeOf(file, given) {
   return `${width}x${height}`;
 }
 
-function approvalText(a) {
-  const quoted = a.said.map((s) => s.split(/\r?\n/).map((l) => `> ${l}`).join("\n")).join("\n>\n");
+// What was asked. Without a question of approve's own the session's record tells whether it had asked in its own words.
+function askedText(a, sent) {
+  if (a.asked) return a.asked.question;
+  if (sent === null) return "approve 가 낸 물음은 없음. 달리 물었는지는 세션 기록에서 확인하지 못함";
+  return sent ? "approve 가 낸 물음은 없음. 승인한 말 바로 앞에 이 세션이 보낸 글은 맨 아래에 있음" : "없음(이 세션이 글을 보내기 전에 사용자가 정함)";
+}
+
+function approvalText(a, sent) {
+  const quote = (s) => s.split(/\r?\n/).map((l) => `> ${l}`).join("\n");
+  const quoted = a.said.map(quote).join("\n>\n");
   return [
     "# 승인 기록", "",
     `- 목표 그림: ${a.reference} (원본 ${a.source}, sha256 ${a.sha256})`,
     `- viewport: ${a.viewport}`,
-    `- 물은 글: ${a.asked ? a.asked.question : "없음(사용자가 먼저 정함)"}`,
+    `- 물은 글: ${askedText(a, sent)}`,
     "- 승인한 말 원문:", "", quoted, "",
     `<!-- visual-loop ${JSON.stringify(a).replace(/[<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)} -->`, "",
+    ...(sent && !a.asked ? ["승인한 말 바로 앞에 이 세션이 보낸 글:", "", quote(sent), ""] : []),
   ].join("\n");
 }
 
@@ -117,7 +127,7 @@ function approve(dir, o) {
   const kept = join(dir, a.reference);
   dropOldShot(dir, a);
   if (resolve(o.reference) !== resolve(kept)) copyFileSync(o.reference, kept);
-  writeFileSync(join(dir, "approval.md"), approvalText(a));
+  writeFileSync(join(dir, "approval.md"), approvalText(a, textBefore(a.said, process.env)));
   if (a.asked) unlinkSync(pending(dir));
   const lines = [`승인을 적음: ${join(dir, "approval.md")}, 목표 ${kept}, ${wordsText(a)}`];
   if (a.reference !== "reference.png") lines.push(`픽셀 비교는 PNG 만 읽음. 스샷에 쓰는 브라우저로 ${kept} 를 열어 ${a.viewport} 로 찍은 PNG 를 ${join(dir, "reference.png")} 로 둠`);
@@ -216,6 +226,22 @@ function skipped(dir, bare, last) {
   return Object.keys(book).filter((n) => book[n].skipped && existsSync(join(dir, `shot-${n}.png`)));
 }
 
+// A verdict that is not what the judge answered is written anew from the answer: a run left out of it that no difference in
+// weight was seen, and nobody could tell that the judge had missed one. Only an answer begun after the shot is about it.
+const PARTS = ["score", "verdict", "category_match", "differences", "suggestions", "reasoning"];
+function restore(dir, shots) {
+  const slashed = (s) => s.replace(/\\/g, "/");
+  const given = shots.map((n) => ({ n, shot: resolve(dir, `shot-${n}.png`), ...readVerdict(dir, n) })).filter(({ ok, v }) => ok && !v.same_as && v.independent !== false);
+  const answers = given.length ? judgeAnswers(process.env, Math.min(...given.map(({ shot }) => changedAt(shot)))) : [];
+  return given.flatMap(({ n, shot, v }) => {
+    const told = answers.filter((a) => a.start >= changedAt(shot) && slashed(a.asked).includes(slashed(shot))).pop()?.v;
+    const off = told ? PARTS.filter((k) => JSON.stringify(told[k]) !== JSON.stringify(v[k])) : [];
+    if (!off.length) return [];
+    writeFileSync(join(dir, `verdict-${n}.json`), `${JSON.stringify(told, null, 2)}\n`);
+    return [`verdict-${n}.json 이 판정 에이전트의 답과 달라(${off.join(", ")}) 그 답 그대로 다시 적음`];
+  });
+}
+
 const sizeIn = (file) => [16, 20].map((at) => readFileSync(file).readUInt32BE(at));
 
 /**
@@ -276,7 +302,7 @@ function state(dir) {
   const shots = shotsIn(dir);
   if (why) return { a, why, shots, carried: [], bare: [] };
   const moved = settle(dir, shots);
-  const carried = [...moved, ...carry(dir, shots)];
+  const carried = [...moved, ...restore(dir, shots), ...carry(dir, shots)];
   writeDiffs(dir, shots, a.viewport);
   const bare = shots.map((n) => ({ n, ...readVerdict(dir, n) })).filter((x) => !x.ok);
   const last = shots.at(-1);
