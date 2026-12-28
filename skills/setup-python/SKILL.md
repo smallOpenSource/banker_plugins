@@ -8,7 +8,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # setup-python: Python 3.11+ 런타임 + pipx·uv 설치
 
 Claude Code·Codex 양쪽의 python 기반 도구가 딛고 서는 **인터프리터 런타임**과 `pipx`·`uv`를 설치한다.
-**경계**: 이 스킬은 런타임 자체만 다룬다. python-pptx·pymupdf 같은 문서 라이브러리는 `docs-setup`이 이 런타임 위에서 담당(별도 venv). 멱등(이미 3.11+ 있으면 skip). 답변은 한글(명령·경로는 영문).
+**경계**: 이 스킬은 런타임 자체만 다룬다. python-pptx·pymupdf 같은 문서 라이브러리는 `docs-setup`이 이 런타임 위에서 담당(별도 venv). 3.11 이상의 Python, `pipx`, `uv` 가운데 이미 도는 것은 다시 깔지 않고 모자란 것만 깐다(0절의 판정). 답변은 한글(명령·경로는 영문).
 
 ## 런타임 배선
 - **Claude Code**: `docs-setup`(python-pptx·pymupdf) 및 `serena`·`mcp-server-git`·`mcp-server-fetch` 등 `uvx` 기반 MCP가 이 위에서 동작. 전부 python 3.8+ 요구.
@@ -18,20 +18,45 @@ Claude Code·Codex 양쪽의 python 기반 도구가 딛고 서는 **인터프�
 ## 0. 감지 (먼저, 추정 금지)
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
-for v in 3.13 3.12 3.11; do command -v python$v >/dev/null && echo "python$v=$(python$v --version 2>&1)"; done
 P=$(command -v python3); V=$(python3 --version 2>&1) && V="$V, $P" || V="없음${P:+(자리는 있으나 실행되지 않음: $P. WindowsApps 의 것이면 스토어 스텁)}"
 echo "답에 그대로 옮길 줄: 설치 전 python3: $V"
-command -v pipx >/dev/null && echo "pipx=$(pipx --version)" || echo "pipx=미설치"
-command -v uv   >/dev/null && echo "uv=$(uv --version)"     || echo "uv=미설치"
+OLD=$PATH; PATH="$PATH:$HOME/.local/bin"; PY=; NO=   # 새 터미널에서만 PATH 에 드는 자리도 봄
+for c in python3.11 python3.12 python3.13 python3.14 python3; do
+  v=$("$c" --version 2>&1) || continue
+  case "$v" in "Python 3."1[1-9]* | "Python 3."[2-9][0-9]*) PY="${PY:+$PY, }${v#Python } ($(command -v "$c"))" ;; esac
+done
+tool() { v=$("$1" --version 2>/dev/null) || return; v=${v#"$1 "}; printf %s "${v%% *} ($(command -v "$1"))"; }
+X=$(tool pipx); U=$(tool uv)
+[ -n "$PY" ] || NO="$NO Python"; [ -n "$X" ] || NO="$NO pipx"; [ -n "$U" ] || NO="$NO uv"
+case "$PY $X $U" in *"($HOME/.local/bin/"*) case ":$OLD:" in *":$HOME/.local/bin:"*) ;; *) NO="$NO PATH" ;; esac ;; esac   # 있으나 이 세션의 PATH 에 없음
+S="Python ${PY:-없음}, pipx ${X:-없음}, uv ${U:-없음}"
+if [ -z "$NO" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음. $S"; else echo "판정: 설치 필요 - 모자란 것만:$NO. $S"; fi
 ```
 ```powershell
 $PSVersionTable.PSVersion
-py -0p 2>$null                                                          # 설치된 버전 목록
 $p = @(Get-Command python3 -CommandType Application -ErrorAction SilentlyContinue)[0].Source; $v = if ($p) { cmd /c 'python3 --version 2>&1' }
 "답에 그대로 옮길 줄: 설치 전 python3: $(if (-not $p) { '없음' } elseif ($LASTEXITCODE -eq 0) { "$v, $p" } elseif ($p -like '*\WindowsApps\*') { "없음(스토어 스텁 $p)" } else { "실행되지 않음(종료 $LASTEXITCODE, $p)" })"
-if (Get-Command pipx -ErrorAction SilentlyContinue) { pipx --version } else { "pipx: 미설치" }
-if (Get-Command uv   -ErrorAction SilentlyContinue) { uv --version }   else { "uv: 미설치" }
+$env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
+$py = @(foreach ($c in 'py -3.11', 'py -3.12', 'py -3.13', 'py -3.14', 'python', 'python3') {
+  $a = @(-split $c); $rest = @($a | Select-Object -Skip 1)
+  if ((Get-Command $a[0] -ErrorAction SilentlyContinue) -and "$(& $a[0] @rest --version 2>&1)" -match '^Python (3\.(\d+)\S*)' -and [int]$Matches[2] -ge 11) { "$($Matches[1]) ($c)" }
+})
+function Find-Tool($n) {
+  foreach ($c in $n, "$HOME\.local\bin\$n.exe") {
+    if ((Get-Command $c -ErrorAction SilentlyContinue) -and "$(& $c --version 2>$null)" -match '\d+(\.\d+)+') { return "$($Matches[0]) ($((Get-Command $c).Source))" }
+  }
+}
+$x = Find-Tool pipx; $u = Find-Tool uv
+$no = @(if (-not $py) { 'Python' }; if (-not $x) { 'pipx' }; if (-not $u) { 'uv' })
+$s = "Python $(if ($py) { $py -join ', ' } else { '없음' }), pipx $(if ($x) { $x } else { '없음' }), uv $(if ($u) { $u } else { '없음' })"
+if ($no) { "판정: 설치 필요 - 모자란 것만: $($no -join ' '). $s" } else { "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음. $s" }
 ```
+- **`판정: 이미 있음` 이면 여기서 끝낸다.** 3.11 이 없고 3.12 나 3.13 이 있어도 같다. rc 파일과 기본 `python3` 을 바꾸지 않고 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리를 보고하고 변경은 "없음" 으로 적는다.
+  - 사용자가 `--version` 을 주었거나 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+- `판정: 설치 필요` 면 `모자란 것만:` 뒤에 적힌 것만 한다. 있는 것은 다시 받지 않는다.
+  - `Python`: 1~5절. 이것이 없으면 1~5절을 건너뛴다.
+  - `pipx`, `uv`: "pipx·uv 공통 설치". 둘 다 없으면 그 절도 건너뛴다.
+  - `PATH` 만: 깐 것이 `~/.local/bin` 에 있으나 이 세션의 PATH 에 없다. 검증 절을 먼저 돌려 새 터미널에서 되면 바꾸지 않고 끝낸다. 안 되면 공통 설치의 bash 블록을 돌린다(있는 것은 받지 않고 rc 에 PATH 만 적음).
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -72,8 +97,9 @@ command -v uv >/dev/null || {
   T=$(mktemp -d); echo "임시 폴더: $T"
   curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
 }
-(cd ~ && uv python install 3.11 && uv tool install pipx --python 3.11)
-uv python find 3.11      # 설치한 python 의 경로
+(cd ~ && uv python install 3.11)                      # 0절이 `Python` 을 모자란 것으로 적었을 때만
+(cd ~ && uv tool install pipx --python '>=3.11')      # 0절이 `pipx` 를 모자란 것으로 적었을 때만
+(cd ~ && uv python find '>=3.11')                     # 쓸 python 의 경로
 ```
 - 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 - PATH 는 공통 설치의 rc 블록으로 남긴다.
@@ -129,20 +155,25 @@ py -3.11 --version
 
 ## pipx·uv 공통 설치 (런타임 확보 후)
 ```bash
-PY=$(command -v python3.11 || command -v python3.12 || command -v python3)
+has() { "$1" --version || "$HOME/.local/bin/$1" --version; } >/dev/null 2>&1   # 이미 도는 것은 다시 받지 않음
+PY=$(command -v python3.11 || command -v python3.12 || command -v python3.13 || command -v python3.14 || command -v python3)
 # pipx: Debian/Ubuntu 는 apt 가 1순위. 신선 Debian12·deadsnakes python3.11·Ubuntu24.04 는 인터프리터에
 #   pip 가 미번들이라 `$PY -m pip` 가 "No module named pip" 로 실패하고 --break-system-packages 로도 안 된다.
 [ -f /etc/os-release ] && . /etc/os-release
+if has pipx; then echo "pipx: 이미 있음"; else
 case "${ID:-}${ID_LIKE:-}" in
   *debian*|*ubuntu*) sudo apt-get install -y pipx ;;                                  # python3-pip 동반, PEP668 무충돌
   *)                 (cd ~ && "$PY" -m pip install --user pipx) \
                        || (cd ~ && "$PY" -m pip install --user pipx --break-system-packages) ;; # RHEL8 은 1절의 python3.11-pip, macOS 는 인터프리터에 든 pip. 홈에서: -m 은 지금 폴더의 모듈을 먼저 불러온다
 esac
 command -v pipx >/dev/null && pipx ensurepath || (cd ~ && "$PY" -m pipx ensurepath)
+fi
 # macOS 대안(Apple 칩만. Intel 은 rust, llvm 까지 소스로 빌드): brew install pipx && pipx ensurepath
 
+if has uv; then echo "uv: 이미 있음"; else
 T=$(mktemp -d); echo "임시 폴더: $T"               # uv: macOS/Linux 공통, 항상 최신 fetch(버전 고정 불필요). 받았을 때만 실행(셸에 바로 넘기면 받기 실패도 종료 0)
 curl -LsSf --connect-timeout 10 --max-time 120 -o "$T/uv-install.sh" https://astral.sh/uv/install.sh && sh "$T/uv-install.sh"
+fi
 
 RC_FILE="$HOME/.bashrc"   # 새 터미널이 읽는 파일. macOS 의 bash 는 셋 가운데 처음 있는 것만 읽으므로 있는 것에 적음
 case "${SHELL:-}:$(uname -s)" in
@@ -159,8 +190,14 @@ source "$RC_FILE"
 command -v python3 >/dev/null && echo "python3(default)=$(python3 --version 2>&1)" || echo "python3=미설치"
 ```
 찍힌 임시 폴더는 위와 같이 따로 지운다(`rm -rf "<찍힌 경로>"`).
+이미 있던 Python 에 pip 이 없어 `No module named pip` 로 멈추면 그 판의 pip 꾸러미(Rocky 의 3.12 는 `python3.12-pip`)를 깔고 다시 돌린다.
+
+Windows 는 두 블록을 따로 돌린다. 먼저 0절이 `pipx` 를 모자란 것으로 적었을 때만. 0절이 3.11 이 아닌 판만 찾았으면 `-3.11` 을 그 판으로 바꾼다.
 ```powershell
 Push-Location ~; py -3.11 -m pip install --user pipx; py -3.11 -m pipx ensurepath; Pop-Location   # 홈에서(지금 폴더의 pip/ 를 실행하지 않게). winget 직후의 python 은 스토어 스텁일 수 있어 py 로 부름
+```
+0절이 `uv` 를 모자란 것으로 적었을 때만.
+```powershell
 $D = Join-Path $env:TEMP ([guid]::NewGuid())     # 예측할 수 없는 새 폴더(공용 TEMP 에서 남이 미리 둔 파일을 실행하지 않게)
 "임시 폴더: $D"
 try {
@@ -190,7 +227,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - 명령마다 셸을 새로 띄워 python, `python3`, pipx, uv 를 잰다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다.
 - 0절이 낸 `설치 전 python3:` 줄을 글의 `설치 뒤 python3:` 줄 옆에 옮긴다. 기본 `python3` 을 바꾸지 않았다는 말은 두 줄의 판과 자리가 같을 때만 적는다. 다르면 이번 설치로 생겼거나 바뀐 것이다.
-- Windows 에서 `python` 이 판을 내지 않으면(스토어 스텁) `python` 대신 `py -3.11` 을 쓰라고 보고한다.
+- Windows 에서 `python` 이 판을 내지 않으면(스토어 스텁) `python` 대신 `py -3.11` 을 쓰라고 보고한다. 3.11 이 없으면 0절이 찾은 판을 적는다.
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 설치 뒤의 상태는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 4-field 보고: 변경(설치한 python 버전·pipx/uv·rc 마커) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(PEP668·권한 문제로 일부 미설치 등, 가짜 성공 금지).
@@ -202,4 +239,4 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - **RHEL8 python3.6 잔존**(`python36` 이 있던 때만): 시스템 기본을 바꾸지 않아도 소비 스킬들이 버전 명시 커맨드로 우회하므로 문제 없음.
 - **pipx vs uv 역할 혼동**: pipx=CLI 도구 격리 설치(`basedpyright`·`ruff` 등), uv=venv/패키지 고속 관리. 상호 대체가 아니라 병행 사용.
 
-ARGUMENTS: [--version <x.y>] (없으면 3.11 자동 설치)
+ARGUMENTS: [--version <x.y>] (없으면 3.11 이상이 없을 때만 3.11 을 설치)

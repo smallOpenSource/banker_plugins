@@ -8,7 +8,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # setup-node: nvm + 현재 Node LTS(22 이상) 런타임 설치
 
 Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js 런타임을 설치한다.
-버전 고정 대신 **현재 LTS**를 설치하는 것이 원칙(2026-07 기준 최소 22 이상). 멱등(이미 있으면 확인만). 답변은 한글.
+22 이상의 `node` 와 `npm` 이 이미 돌면, nvm 으로 깐 것이 아니어도 아무것도 깔지 않고 확인만 한다(0절의 판정). 설치할 때는 버전 고정 대신 **현재 LTS**를 설치하는 것이 원칙(2026-07 기준 최소 22 이상). 답변은 한글.
 
 ## 런타임 배선
 - **Claude Code**: 네이티브 인스톨러 자체는 Node가 불필요하지만, npm 설치 경로(v2.1.198+)는 Node 22+를 요구한다. `context7`·`sequential-thinking`·`playwright` 등 다수 MCP 서버가 `npx -y ...`로 구동되어 Node에 의존한다.
@@ -19,16 +19,29 @@ Claude Code·Codex/OMX 및 다수 npx 기반 MCP 서버가 딛고 서는 Node.js
 ```bash
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 uname -s                                                     # Linux / Darwin
-[ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
-command -v node >/dev/null && echo "node=$(node -v)" || echo "node=미설치"
-command -v npm  >/dev/null && echo "npm=$(npm -v)"
+N=$(node -v 2>/dev/null); M=$(npm -v 2>/dev/null); OK=
+case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; esac   # node 22 이상이고 npm 도 돎
+if [ -n "$OK" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않음. node $N ($(command -v node)), npm $M ($(command -v npm))"
+else
+  [ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
+  echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
+fi
 ```
 ```powershell
 $PSVersionTable.PSVersion
 winget --version
-if (Get-Command node -ErrorAction SilentlyContinue) { node -v } else { "node: 미설치" }
-if (Get-Command nvm  -ErrorAction SilentlyContinue) { nvm version } else { "nvm-windows: 미설치" }
+$n = if (Get-Command node -ErrorAction SilentlyContinue) { node -v 2>$null }
+$m = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd -v 2>$null }   # npm.ps1 은 실행 정책에 막힐 수 있음
+if ("$n" -match '^v(\d+)\.' -and [int]$Matches[1] -ge 22 -and $m) {
+  "판정: 이미 있음 - 아무것도 깔지 않음. node $n ($((Get-Command node).Source)), npm $m ($((Get-Command npm.cmd).Source))"
+} else {
+  if (Get-Command nvm -ErrorAction SilentlyContinue) { "nvm-windows: $(nvm version)" } else { 'nvm-windows: 미설치' }
+  "판정: 설치 필요 - node $(if ($n) { $n } else { '없음' }), npm $(if ($m) { $m } else { '없음' }) (node 22 이상과 npm 이 함께 있어야 함)"
+}
 ```
+- **`판정: 이미 있음` 이면 여기서 끝낸다.** nvm 이 없어도 nvm 과 Node 를 깔지 않고, 기본 버전과 rc 파일을 바꾸지 않는다. 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리를 보고하고 변경은 "없음" 으로 적는다.
+  - 사용자가 `--version` 을 주었거나 nvm 이나 현재 LTS 를 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+- `판정: 설치 필요` 면 아래로 간다. 22 미만의 Node 가 앞서거나(nvm 으로 깐 것도) `npm` 이 없는 때도 여기 든다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -112,7 +125,7 @@ node -v && npm -v || { echo "node 나 npm 이 뜨지 않음. 설치된 것으로
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ## 4. macOS (Apple Silicon / Intel)
-curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 위 "nvm 공통 설치"를 그대로 적용. rc 파일은 블록이 고른다.
+curl은 기본 내장. Apple Silicon/Intel 차이는 Homebrew prefix 정도로 nvm 자체엔 영향 없음. 0절이 `설치 필요` 일 때 위 "nvm 공통 설치"를 그대로 적용. rc 파일은 블록이 고른다.
 - Homebrew의 `nvm` formula도 존재하나 `NVM_DIR` 캐비어트가 있어 **공식 curl 스크립트를 우선** 권장(공식 문서 기준).
 
 ## 5. Windows 10/11

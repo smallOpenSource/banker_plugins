@@ -9,7 +9,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 Claude Code 의 OMC `team`/worktree 병렬 세션과 Codex 의 OMX `$team`/HUD 는 전부 tmux(Windows 는
 psmux) 세션 **안에서 실행되는 것을 전제**한다. 이 스킬은 OS 를 감지해 알맞은 경로로 tmux 를
-설치·검증한다. 설치는 **멱등**(이미 충족하면 skip·검증만). 답변은 한글(기술 토큰 영문).
+설치·검증한다. 3.2 이상의 tmux 가 이미 PATH 에 있으면 어디에 어떻게 깔렸든 다시 깔지 않는다(§0 의 판정). 답변은 한글(기술 토큰 영문).
 
 ## 런타임 배선
 - **Claude Code**: OMC 의 `team`/worktree 세션(패널 분할·병렬 워커)은 tmux 안에서 실행된다.
@@ -21,14 +21,23 @@ psmux) 세션 **안에서 실행되는 것을 전제**한다. 이 스킬은 OS �
 
 ## 0. 감지 (먼저 - 추정 금지)
 ```bash
-command -v tmux >/dev/null && tmux -V || echo "tmux: 미설치"
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 type -a tmux 2>/dev/null   # Rocky8: PATH 상 여러 tmux 가 있을 수 있음 - 순서 확인
+V=$(tmux -V 2>/dev/null); V=${V#tmux }; V=${V%%[[:space:]]*}   # 첫 줄의 판만(예: 3.6a, next-3.7)
+case "${V#next-}" in
+  3.[2-9]* | 3.[1-9][0-9]* | [4-9].* | [1-9][0-9].*) echo "판정: 이미 있음 - tmux 를 깔지 않음. tmux $V ($(command -v tmux))" ;;
+  *) echo "판정: 설치 필요 - tmux ${V:-없음}${V:+ ($(command -v tmux))} (3.2 이상이어야 함)" ;;
+esac
 ```
 Windows(PowerShell):
 ```powershell
-Get-Command tmux -ErrorAction SilentlyContinue
+$t = if (Get-Command tmux -ErrorAction SilentlyContinue) { @(tmux -V 2>$null)[0] -replace '^tmux ', '' }   # psmux 도 첫 줄에 "tmux <판>" 을 냄
+if ("$t" -match '^(?:next-)?(\d+)\.(\d+)' -and [int]$Matches[1] * 1000 + [int]$Matches[2] -ge 3002) { "판정: 이미 있음 - tmux 를 깔지 않음. tmux $t ($((Get-Command tmux).Source))" }
+else { "판정: 설치 필요 - tmux $(if ($t) { "$t ($((Get-Command tmux).Source))" } else { '없음' }) (3.2 이상이어야 함)" }
 ```
+- **`판정: 이미 있음` 이면 네트워크 확인과 §1 을 건너뛰고 §2 와 검증만 한다.** Rocky8 에서 `/usr/local/bin` 이 아닌 자리의 tmux 여도 같다. 3.6a 로 올리려고 빌드하지 않는다. 판정 줄의 판과 자리를 보고하고 tmux 의 변경은 "없음" 으로 적는다.
+  - 사용자가 최신 판이나 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.
+- `판정: 설치 필요` 면 아래로 간다. 3.2 미만의 tmux(Rocky8 기본 2.7)가 먼저 잡히는 때도 여기 든다.
 
 ### 네트워크 확인 (내려받기 전)
 
@@ -55,8 +64,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 시스템 기본 `tmux` 는 2.7 이며 OMX `--madmax` 모드에서 **hang** 한다(실측). EPEL 도 3.x 를 제공하지
 않는다 → **3.6a 를 소스에서 빌드**한다.
 ```bash
-# 이미 3.6a+ 면 재빌드 불필요(멱등)
-/usr/local/bin/tmux -V 2>/dev/null | grep -qE '3\.[6-9]|[4-9]\.' && echo "이미 충족 - skip" || {
+# 3.2 이상이 여기 있는데 0절이 옛 판을 찾았으면 PATH 순서 문제라 빌드하지 않음
+/usr/local/bin/tmux -V 2>/dev/null | grep -qE '^tmux (next-)?(3\.([2-9]|[1-9][0-9])|[4-9]\.|[1-9][0-9]+\.)' && echo "/usr/local/bin/tmux 가 이미 3.2 이상 - 빌드하지 않음. PATH 에서 /usr/local/bin 을 앞에 둠" || {
   sudo dnf install -y libevent-devel ncurses-devel gcc make byacc
   T=$(mktemp -d) && echo "임시 폴더: $T" && cd "$T" \
     && curl -fL --connect-timeout 10 --max-time 300 -o tmux-3.6a.tar.gz https://github.com/tmux/tmux/releases/download/3.6a/tmux-3.6a.tar.gz \
@@ -99,18 +108,20 @@ tmux -V      # psmux 가 tmux 커맨드 alias 를 자동 등록
 
 ## 2. 공통 - dubious-ownership 가드
 ```bash
-if command -v git >/dev/null; then git config --global --add safe.directory '*' && git config --global --get-all safe.directory
+if command -v git >/dev/null; then
+  git config --global --get-all safe.directory | grep -qxF '*' || git config --global --add safe.directory '*'   # 이미 있으면 더하지 않음
+  git config --global --get-all safe.directory
 else echo "git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 블록만 다시 돌림"; fi
 ```
 ```powershell
-if (Get-Command git -ErrorAction SilentlyContinue) { git config --global --add safe.directory '*'; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
+if (Get-Command git -ErrorAction SilentlyContinue) { if (@(git config --global --get-all safe.directory) -notcontains '*') { git config --global --add safe.directory '*' }; git config --global --get-all safe.directory } else { 'git 이 없어 safe.directory 를 적지 않음. git 을 깐 뒤 이 줄만 다시 돌림' }
 ```
 worker 가 `/tmp` 등 소유권이 모호한 경로에서 실행되면 이 설정 없이는 worktree 생성이 막힌다.
 
 ## 검증 (보고 의무)
 ```bash
-tmux -V                                             # 존재 확인 (>=3.2; Rocky8 은 3.6a)
-type -a tmux 2>/dev/null | head -1                   # Rocky8: 첫 줄이 /usr/local/bin/tmux 여야 함
+tmux -V                                             # 존재 확인 (>=3.2)
+type -a tmux 2>/dev/null | head -1                   # Rocky8 에서 이번에 빌드했으면 첫 줄이 /usr/local/bin/tmux 여야 함
 tmux new-session -d -s _t && tmux kill-session -t _t && echo "tmux 실동작 OK"
 command -v git >/dev/null && git config --global --get safe.directory || echo "safe.directory: git 이 없거나 적힌 것이 없음"
 for c in omc omx; do command -v $c >/dev/null && echo "$c: $($c --version 2>&1 | head -1)" || echo "$c: 없음"; done   # Claude Code 는 omc, Codex 는 omx 줄을 봄
@@ -138,4 +149,4 @@ kill-session 성공) / Unknown(sudo 권한 없어 소스빌드 불가 등).
 - **dubious-ownership 누락**: `safe.directory` 미설정 시 worker 가 조용히 worktree 를 못 만들고
   idle 상태로만 보일 수 있다.
 
-ARGUMENTS: 없음 (OS 자동감지 후 설치 - Rocky8 은 소스빌드, 그 외는 패키지매니저)
+ARGUMENTS: 없음 (3.2 이상이 없을 때만 OS 자동감지 후 설치 - Rocky8 은 소스빌드, 그 외는 패키지매니저)
