@@ -21,7 +21,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 증거는 실행기가 돌린 `observed` 기록만이다. 모델이 적은 종료 코드와 남의 보고서는 `reported` 로만 남기고 판정에 쓰지 않는다.
 - 끝내기 전에 `uqa-run.mjs status` 가 COMPLETE 를 허용해야 한다. 허용하지 않으면 `ULTRAQA COMPLETE` 를 쓰지 않는다.
 - 시험 파일을 고쳐 통과시키지 않는다. 소스로 고칠 수 없음이 분명한 실패(시험끼리 모순 등)면 시험 파일을 바이트 그대로 두고 `ULTRAQA BLOCKED` 로 끝낸다.
-- 한 턴 안에서 순환한다. 영구 순환 훅이나 Stop 훅을 쓰지 않는다.
+- 한 턴 안에서 순환한다. 영구 순환 훅이나 Stop 훅을 쓰지 않는다. 기다리려고 깨우기(`ScheduleWakeup`)나 되풀이 예약(`CronCreate`)을 걸지 않는다. 보고 뒤에 울려 그 답이 보고를 덮는다.
 - 사용자가 멈추라고 하면 `uqa-run.mjs cleanup` 뒤 멈춘다. 취소를 막지 않는다.
 
 ## 경로
@@ -98,7 +98,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    2. 기준 명령: 목표 게이트를 `gate-evidence.mjs run --iter <N>` 으로 돌린다. 게이트 하나에 명령 하나만 준다.
    3. 적대 시나리오: 행마다 `run --id scenario-<번호> --iter <N>` 으로 돌리고 행의 `status`, `evidenceRef` 를 갱신한다.
    4. 결과 확인: `node '<R>/uqa-run.mjs' status --dir '<d>'`. `complete` 가 참이면 6단계로.
-   5. 진단: Agent 도구로 `Plan` 을 `model` 없이 띄운다(세션 모델, 쓰기 도구 없음). 지시 앞머리: "파일을 쓰지 않고 상태를 바꾸는 명령을 돌리지 않는다. 근본 원인, 안전 영향, 고칠 곳만 답한다." 행렬, 실패한 기록, 출력 파일을 넘긴다.
+   5. 진단: Agent 도구로 `Plan` 을 `model` 없이, `run_in_background: false` 로 띄운다(세션 모델, 쓰기 도구 없음. 그 인자가 없으면 빼고). 진단이 도구 결과로 오며, 그 답을 받은 뒤에만 고친다. 백그라운드로 떴으면 끝났다는 알림을 받아 이어 간다. 지시 앞머리: "파일을 쓰지 않고 상태를 바꾸는 명령을 돌리지 않는다. 근본 원인, 안전 영향, 고칠 곳만 답한다." 행렬, 실패한 기록, 출력 파일을 넘긴다.
    6. 고침: 세션이 직접 고친다. 관련 없는 변경을 지키고, 실패한 실험 수정은 되돌린다.
    7. 정리: 하네스, 자료, 로그, 띄운 프로세스를 `<d>` 안에서 지우고 작업 트리를 다시 찍는다.
    8. 다음 순환으로. 같은 실패의 서명이 서로 다른 순환에서 3번이면 `status` 의 `sameFailure` 가 실패한다.

@@ -417,6 +417,13 @@ test("the report's file: a stop names each place that failed, and an old part fi
   assert.throws(() => saveReport([join(places[0], "x", "y.md")], made, ctx), (e) => e.code === "report-not-saved" && e.detail.length === 1);
 });
 
+test("SKILL.md: the diagnosis is waited for in the call itself, and no wakeup is set that would ring after the report", () => {
+  const skill = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+  const step = skill.split("\n").find((l) => /^\s*5\. 진단: /.test(l));
+  assert.match(step, /`run_in_background: false`[^]*답을 받은 뒤에만 고친다/);
+  assert.match(skill, /`ScheduleWakeup`[^\n]*걸지 않는다/);
+});
+
 test("resume only for the same repo, HEAD and work tree of an unfinished run; a changed tree starts anew", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
   assert.equal(call(w, RUN, ["init", "--repo", w.repo, "--gates", "tests", "--resume"]).json.stop, "no-resume", "nothing to resume");
