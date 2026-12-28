@@ -1082,6 +1082,8 @@ test("inside a stage `now` moves on with what is there: lfm, the plan's judges, 
   say(dir, "research", "started");
   put(dir, "01-research.md");
   assert.match(nowAt(dir), /`Skill\("banker:lfm"\)`.*--no-questions --out [^ ]+\/01-masters\.md/);
+  // it stands inside double quotes in a shell, so there is none within
+  assert.match(nowAt(dir), /--next "ultra-chain 1단계로 돌아가, [^"]*조사 못 함이면 01-masters\.md 를 그 글로 바꿔 쓴 뒤, [^"]*node '[^'"]+\/chain-ledger\.mjs' show '[^'"]+'" 분야: /);
   writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 | 적용 | 1 |\n");
   assert.match(nowAt(dir), /--stage research --status done --file/);
   const plan = runUpTo("interview", { runtime: "claude" });
