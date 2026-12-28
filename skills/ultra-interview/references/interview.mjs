@@ -221,12 +221,19 @@ function checkDecision(i, auto) {
   return out;
 }
 
-// ask 때 E 나 I 였던 줄이 P 로 닫혔으면 사용자가 그 줄에 한 말이 있어야 함. --auto 의 보수적 가정은 사람의 말이 없음
-function checkMoved(i, assumed) {
+// heard 의 말이 그 줄에 한 답인지. "정한 대로 해 줘" 처럼 통째로 한 말을 번호에 이어 둔 것은 답이 아니라, 그 줄의 글과 겹치는 낱말(앞 두 글자)이 있어야 함
+function answers(r, i) {
+  if (r.items.indexOf(i.n) < 0 || !filled(r.said) || [CONFIRMS_ALL, CLOSES, DELEGATES].some((not) => not.test(r.said))) return false;
+  return r.said.split(/[^\p{L}\p{N}]+/u).some((w) => w.length > 1 && (i.text + ' ' + i.decided).indexOf(w.slice(0, 2)) >= 0);
+}
+// ask 때 E 나 I 였던 줄이 P 로 닫혔으면 사용자가 그 줄에 한 말이 said 나 heard 에 있어야 함. --auto 의 보수적 가정은 사람의 말이 없음.
+// heard 에 이어 둔 답("사내 구글 계정이야")을 보지 않고 되돌리라고 해, 그 답이 마지막 글에서 빠진 세션이 있음
+function checkMoved(i, assumed, heard) {
   if (!isP(i) || !filled(i.how) || i.how === AUTO_HOW || assumed.indexOf(i.n) < 0) return [];
   if (filled(i.said) && !CONFIRMS_ALL.test(i.said)) return [];
-  return ['ask 때 가정이던 줄임. 사용자가 이 줄에 답하거나 고친 말이 없으면 kind 를 E 나 I 로 되돌리고 decided 와 how 를 지움. '
-    + '가정을 통째로 확인한 말("틀린 것 없어")은 맨 위의 confirmed 에 적음. 이 줄에 한 말이 있으면 그 말만 said 에 그대로 옮김'];
+  if (heard.some((r) => answers(r, i))) return [];
+  return ['ask 때 가정이던 줄임. 사용자가 이 줄에 답하거나 고친 말이 있으면 kind 를 P 로 둔 채 그 문장을 said 에 그대로 적음. '
+    + '그런 말이 없을 때만 kind 를 E 나 I 로 되돌리고 decided 와 how 를 지움. 가정을 통째로 확인한 말("틀린 것 없어")은 맨 위의 confirmed 에 적음'];
 }
 
 // ---------- 검사: 조사 표와 견줌 ----------
@@ -238,6 +245,7 @@ function addressKey(s) {
     return u.host + decodeURIComponent(u.pathname + u.search).replace(/\/+$/, '');
   } catch (e) { return s; }
 }
+const pathKey = (s) => addressKey(String(s).replace(/[?#].*$/, '')); // 세션 기록의 주소에는 물음표 뒤가 없음
 function nameOnly(r) {
   const files = r.opened.map(String).filter((s) => !/https?:\/\//.test(s)), found = files.length ? NAME_ONLY.exec(r.result) : null;
   return found ? ['내용을 열지 않은 파일이 든 것으로 보임("' + found[0] + '"). 이름만 본 파일은 지금 열어 읽거나 opened 에서 뺌. ' + files.join(', ') + ' 을(를) 모두 읽었으면 result 를 읽은 내용으로 고쳐 적음'] : [];
@@ -320,12 +328,18 @@ function lawWord(i) {
   const strong = LAW.exec(text), weak = isP(i) ? MAYBE_LAW.exec(text) : null;
   return strong || weak ? { word: (strong || weak)[0], strong: Boolean(strong) } : null;
 }
+// "공휴일" 이 걸리자 그 말만 빼고 다시 내, 공휴일을 일수에서 뺀다는 결정이 확정 글에서 사라진 세션이 있음
+const KEEP_CHOICE = '이 말을 지워서 지나가지 않음. 사람이 고를 것이나 고른 것(예: 공휴일을 일수에서 뺌)은 이 줄의 text 와 decided 에 그대로 두고, 법이 정하는 사실(예: 어느 날이 공휴일인지)만 새 번호의 가정으로 나눔. ';
 function checkLaw(i, d) {
   const found = lawWord(i);
   if (!found) return [];
   const seen = !found.strong || d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
   if (filled(i.notLaw) && seen) return [];
-  return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. 법이 정하면 출처를 열어 E 로(' + KOREAN_LAW + '), 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>"). '
+  const keep = isP(i) ? KEEP_CHOICE : '';
+  if (filled(i.notLaw)) {
+    return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + keep + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')'];
+  }
+  return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있음. ' + keep + '법이 정하면 출처를 열어 E 로(' + KOREAN_LAW + '), 본문을 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>"). '
     + '법이 정하지 않으면 notLaw 에 그렇게 본 까닭을 적' + (found.strong ? '고, research 에 이 번호로 연 자리를 적음' : '음')];
 }
 
@@ -371,14 +385,16 @@ function checkMasters(d, final) {
     .map((r) => 'masters 의 ' + ((r && r.m) || '이름 없는 줄') + ': verdict 는 적용, 조정, 제외 가운데 하나. 반영한 번호를 items 에, 반영한 항목이 없으면 까닭을 note 에 적음'));
 }
 // lfm 이 연 곳. 세션 기록에 lfm 을 하는 동안 연 것으로 나온 주소는 masters 에 없어도, 인터뷰 항목의 조사에 다시 써도 셈.
+// 다만 masters 에 연 곳을 적었으면, 거기 없고 항목의 조사에만 쓴 주소는 세지 않음. lfm 을 하다 연 법령 쪽을 세어 두 곳만 연 lfm 이 지나간 세션이 있음.
 // 기록의 주소에는 물음표 뒤가 없어 빼고 견줌. 기록에 없는 주소는 항목의 조사에도 쓴 것이면 세지 않음(shared). 항목을 조사한 주소를 lfm 이 연 곳이라고 적은 세션이 있음
 function lfmTried(d) {
-  const key = (r) => addressKey(String(r.url).replace(/[?#].*$/, '')), log = lfmPages(process.env), seen = (log || []).map(key);
-  const own = d.research.filter((r) => r.items.length).flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  const key = (r) => pathKey(r.url), log = lfmPages(process.env), seen = (log || []).map(key);
+  const mine = d.research.filter((r) => r.items.length).flatMap((r) => r.opened).map(String), own = mine.map(addressKey), used = mine.map(pathKey);
   const told = isFailed(d.masters) ? list(d.masters.opened).filter(isObject) : [], names = told.map(key);
+  const counts = (p) => names.indexOf(key(p)) < 0 && !(told.length && used.indexOf(key(p)) >= 0);
   const rows = told.filter((r) => seen.indexOf(key(r)) >= 0 || own.indexOf(addressKey(String(r.url))) < 0);
   const glimpsed = rows.filter((r) => SUMMARY_ONLY.test(r.result) && seen.indexOf(key(r)) < 0);
-  return { log, glimpsed, shared: told.filter((r) => rows.indexOf(r) < 0), opened: rows.filter((r) => glimpsed.indexOf(r) < 0).concat((log || []).filter((p) => names.indexOf(key(p)) < 0)) };
+  return { log, glimpsed, shared: told.filter((r) => rows.indexOf(r) < 0), opened: rows.filter((r) => glimpsed.indexOf(r) < 0).concat((log || []).filter(counts)) };
 }
 // lfm 을 부를 수 있는데 조사가 모자라면 그 내용, 아니면 null
 function lfmLack(d) {
@@ -430,7 +446,7 @@ function grouped(found) {
 function checkEach(d, record, o) {
   const assumed = record ? record.assumed : [];
   return d.live.flatMap((i) => checkShape(i)
-    .concat(isP(i) ? checkDecision(i, o.auto) : checkAssumption(i), checkMoved(i, assumed), checkLawFollower(i), checkEvidence(i, d), checkCandidate(i, d), checkLaw(i, d))
+    .concat(isP(i) ? checkDecision(i, o.auto) : checkAssumption(i), checkMoved(i, assumed, d.heard), checkLawFollower(i), checkEvidence(i, d), checkCandidate(i, d), checkLaw(i, d))
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
@@ -466,17 +482,22 @@ const plain = (s) => cell(s.split(/\. (?=\S)/)[0]).replace(/(?<![\w"/.])[a-zA-Z]
 const wrongPart = (d) => (d.wrong.length ? [''].concat(part('확인하지 못한 것', ['검사에서 걸린 채 남은 것임. 여기에 든 번호는 확정이 아님', ''].concat(d.wrong.map((s) => '- ' + plain(s)))).slice(0, -1)) : []);
 const sure = (d, i) => (d.unsure.indexOf(i.n) < 0 ? '' : UNSURE);
 const found = (rows) => rows.map((r) => cell(r.url) + ' ' + cell(r.result)).join(', ');
+// 연 곳의 수. 두 쪽만 열고 "3곳을 채우지 못함" 이라고만 적은 글이 나간 세션이 있어 수를 드러냄
+function countOf(rows) {
+  const pages = new Set(rows.map((r) => addressKey(String(r.url)))).size, sites = openedHosts([{ opened: rows.map((r) => r.url) }]).length;
+  return '연 곳 ' + pages + '곳' + (sites && sites < pages ? '(서로 다른 사이트 ' + sites + '곳)' : '');
+}
 // 조사가 모자란 채 나가는 글에는 그 사실과 연 곳을 언제나 적음
 function lackLines(lack, final) {
   return ['조사를 ' + (lack.why || lack.count ? '마치지 못함' : '하지 않음') + (final ? '' : '. 요구사항을 마치기 전에 더 조사함')].concat(
     lack.why ? '까닭: ' + cell(lack.why).replace(/\.$/, '') : [],
-    lack.count ? '연 곳 ' + lack.count + '곳: ' + found(lack.opened) : [],
+    lack.count ? countOf(lack.opened) + ': ' + found(lack.opened) : [],
     lack.shared.length ? '항목을 조사하며 이미 연 곳: ' + lack.shared.map((r) => cell(r.url)).join(', ') : [],
     lack.glimpsed.length ? '검색 요약만 본 곳: ' + lack.glimpsed.map((r) => cell(r.url)).join(', ') : []);
 }
 // 마지막 글에는 모델이 적은 까닭 대신 세션 기록에서 센 주소와 결과를 적음. 기록이 없는 실행만 적힌 것을 씀
 function lackFacts(d, lack) {
-  const pages = openedPages(process.env, d.mark), own = d.research.flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  const pages = openedPages(process.env, d.mark), own = d.research.flatMap((r) => r.opened).map(pathKey);
   const head = ['조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음'];
   if (!pages) return head.concat(lackLines(lack, true).slice(1), '연 주소는 항목 파일에 적힌 것임. 이 실행은 세션 기록이 없어 확인하지 못함');
   const rest = pages.filter((p) => own.indexOf(addressKey(p.url)) < 0), more = rest.length - PAGES_MAX;
@@ -490,7 +511,7 @@ function noMasters(d, final) {
   if (lack) return (final ? lackFacts(d, lack) : lackLines(lack, false)).map((s) => '- ' + s);
   if (!isFailed(m)) return filled(m) ? ['- ' + cell(m)] : [];
   const told = list(m.opened).filter(isObject), opened = told.length || !canCallLfm(d) ? told : lfmTried(d).opened;
-  return ['- 전문가 작업 방식 조사 못 함: ' + cell(m.failed)].concat(opened.length ? '- 연 곳: ' + found(opened) : []);
+  return ['- 전문가 작업 방식 조사 못 함: ' + cell(m.failed)].concat(opened.length ? '- ' + countOf(opened) + ': ' + found(opened) : []);
 }
 function researchPart(d) {
   const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), emptyOf(r, d).length ? r.result + ' (본문 확인 못 함: 받은 글에 본문이 없음)' : r.result]), lack = noMasters(d);

@@ -122,6 +122,20 @@ test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감
   }
 });
 
+// 2026-12-28 Rocky 8 세션(170r2): "공휴일" 이 걸리자 정한 말에서 "공휴일도 제외" 를 빼고 공휴일의 정의만 새 가정으로 적어, 휴가 일수에서 뺀다는 결정이 사라짐
+test('법이 정할 만한 말이 든 결정을 돌려보낼 때 그 말을 지우지 말고 그 줄에 남기라고 함', () => {
+  const day = (more) => P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?', decided: '주말을 빼고, 공휴일도 사내 목록으로 제외', how: '추천', ...more });
+  const keep = /#2 법이나 규정이[^\n]*이 말을 지워서 지나가지 않음\. [^\n]*이 줄의 text 와 decided 에 그대로 두고, 법이 정하는 사실[^\n]*만 새 번호의 가정으로 나눔/;
+  const first = finish(asked(E(1), P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?' })), [E(1), day()]);
+  assert.equal(first.code, 1);
+  assert.match(first.out, keep);
+  const second = finish(asked(E(1), P(2, { text: '휴가 일수를 셀 때 주말을 빼는가?' })), [E(1), day({ notLaw: '휴가 일수에서 뺄지는 회사가 정함' })]);
+  assert.equal(second.code, 1);
+  assert.match(second.out, keep);
+  assert.match(second.out, /research 에 이 번호로 연 자리가 없음\.[^\n]*그 조사 줄의 items 에 이 번호를 더하고/);
+  assert.doesNotMatch(second.out, /notLaw 에 그렇게 본 까닭을 적/, '이미 적은 것을 다시 적으라고 하지 않음');
+});
+
 test('법이 정할 만한 말을 돌려보낼 때 한국 법의 조문이 오는 주소를 함께 알림', () => {
   refused(draft(E(1), P(2, { text: '탈퇴 회원의 개인정보를 얼마 동안 보관할까?' })), /#2 법이나 규정이[^\n]*E 로\(한국 법이면[^\n]*lsLinkProc\.do\?lsNm=/);
 });
@@ -323,6 +337,20 @@ test('가정이던 줄을 사용자 답변이나 추천으로 바꾸려면 사�
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /^\| 2 \| 로그인 = 구글 계정 \| 로그인은 구글 계정 \| 사용자 답변\("로그인은 지금 쓰는 구글 계정이야"\) \|$/m);
   assert.match(r.out, /P 2 \(사용자 답변 1: #2, 추천 1: #3\)$/m);
+});
+
+// 2026-12-28 Rocky 8 세션(170r2): 답한 말을 heard 에 이어 두었는데 가정으로 되돌리라고 하자, 마지막 글에서 "사내" 가 빠지고 가정으로 셈
+test('가정이던 줄에 답한 말을 heard 에 이었으면 said 가 없어도 그 답이 마지막 글에 남음', () => {
+  const file = asked(E(1), I(2), P(3)), answer = '로그인은 지금 쓰는 사내 구글 계정이야';
+  const end = (said) => finish(file, moved({ decided: '지금 쓰는 사내 구글 계정으로 로그인' }), { replies: [said + '. 나머지는 추천대로 해'], heard: [{ said, items: [2] }, { said: '나머지는 추천대로 해', note: '맡김' }] });
+  const r = end(answer);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^\| 2 \| 로그인 = 구글 계정 \| 지금 쓰는 사내 구글 계정으로 로그인 \| 사용자 답변/m);
+  for (const said of ['가정도 다 읽어 봤어. 틀린 것 없어', '로그인은 네가 알아서 정해 줘', '정한 대로 해 줘']) {
+    const back = end(said);
+    assert.equal(back.code, 1, said);
+    assert.match(back.out, /#2 ask 때 가정이던 줄임\.[^\n]*말이 있으면 kind 를 P 로 둔 채 그 문장을 said 에 그대로 적음\. 그런 말이 없을 때만 kind 를 E 나 I 로 되돌리고/);
+  }
 });
 
 test('둘째 ask 에서 처음 나온 가정도 기억함', () => {
@@ -671,7 +699,7 @@ test('법 본문을 못 읽고 lfm 도 못 마친 조사로 질문을 보냄. �
   const why = { failed: '그룹 6곳이 모두 403', opened: ['a', 'b', 'c'].map((s) => ({ url: `https://${s}.example/how`, result: '403' })) };
   const law = { n: 1, text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', kind: 'I', was: 'E', basis: '본문 확인 못 함. https://law.example/act 에서 시행 중인 조항을 확인' };
   const text = passes({ items: [law, P(2)], research: [{ items: [1], opened: ['https://law.example/act', 'https://copy.example/act'], result: '조문 없음. 사본은 옛 판' }], masters: why });
-  assert.match(text, /^## 조사 [^]*\n\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403\n- 연 곳: https:\/\/a\.example\/how 403, [^\n]*c\.example\/how 403\n\n## 가정 [^]*## 질문 [^]*#2/);
+  assert.match(text, /^## 조사 [^]*\n\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403\n- 연 곳 3곳: https:\/\/a\.example\/how 403, [^\n]*c\.example\/how 403\n\n## 가정 [^]*## 질문 [^]*#2/);
   assert.doesNotMatch(passes(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', verdict: '적용', items: [1] }] })), /전문가 작업 방식/);
 });
 
@@ -695,7 +723,7 @@ test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 가 돌려보내고
 test('못 마친 lfm 은 연 주소 셋과 저마다의 결과가 있어야 지나감', () => {
   passes(withMasters({ failed: '세 곳 모두 404', opened: THREE }));
   const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: { failed: '세 곳 모두 404', opened: THREE } });
-  assert.match(end.out, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 세 곳 모두 404\n- 연 곳: https:\/\/a\.example\/x 404, /);
+  assert.match(end.out, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 세 곳 모두 404\n- 연 곳 3곳\(서로 다른 사이트 2곳\): https:\/\/a\.example\/x 404, /);
   for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /전문가 작업 방식만 모자람/);
   passes(withMasters({ failed: '세 곳 모두 연결 시간 초과', opened: THREE }));
   refused(withMasters({ failed: '', opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
@@ -845,10 +873,22 @@ const lfmRun = (urls) => [resultRow(10, 'new', FOLDER)].concat(urls.flatMap((u, 
 
 test('lfm 이 정말 연 곳은 항목의 조사에 다시 써도 세고, 모자란 사실을 적은 글이 바로 나옴', () => logged(lfmRun(PLACES), [], () => {
   const text = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED));
-  assert.match(text, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 2곳뿐[^\n]*\n- 연 곳: https:\/\/basecamp\.com[^]*\n## 질문 /);
+  assert.match(text, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 2곳뿐[^\n]*\n- 연 곳 3곳: https:\/\/basecamp\.com[^]*\n## 질문 /);
   const bare = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED, { masters: { failed: '검사를 마치지 못함' } }));
-  assert.match(bare, /\n- 연 곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 본문을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
+  assert.match(bare, /\n- 연 곳 3곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 본문을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
 }));
+
+// 2026-12-28 Rocky 8 세션(170r2): lfm 은 두 곳만 열었는데, 그 사이에 항목 때문에 연 법령 쪽까지 세어 돌려보내지 않고 연 곳의 수도 적지 않음
+test('lfm 을 하는 동안 항목 때문에 연 법령 쪽은 세지 않고, 끝에는 연 곳의 수가 글에 나옴', () => {
+  const law = 'https://www.law.go.kr/LSW/lsLinkProc.do', two = ['https://design-system.service.gov.uk/patterns/dates/', 'https://m3.material.io/components/date-pickers'];
+  const file = draftFile(Object.assign(draft(E(1, { url: law + '?lsNm=a&joNo=006000' }), P(2)), {
+    research: [{ items: [1], opened: [law + '?lsNm=a&joNo=006000'], result: '제60조를 읽음' }], masters: { failed: '그룹을 3곳 채우지 못함', opened: two.map((url) => ({ url, result: '읽음' })) }
+  }));
+  const outs = logged(lfmRun(two.concat(law)), [], () => [1, 2, 3, 4].map(() => once(ROOT, 'ask', file))), last = outs.findIndex((r) => r.code === 0);
+  assert.ok(outs.slice(0, last).some((r) => /센 것 2곳[^]*1곳 더/.test(r.out)), '한 곳 더 열라고 돌려보냄');
+  assert.ok(last > 0, outs.map((r) => r.out).join('\n'));
+  assert.match(outs[last].out, /\n- 조사를 마치지 못함[^\n]*\n- 까닭: 그룹을 3곳 채우지 못함\n- 연 곳 2곳: https:\/\/design-system[^\n]*m3\.material\.io[^\n]*\n/);
+});
 
 test('기록에 lfm 이 연 것으로 나오지 않는 주소는 세지 않고, 그래도 끝에는 반드시 보낼 글이 나옴', () => {
   const file = draftFile(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED)), tail = / 그 사실을 적은 글이 나옴\. 사용자에게 묻거나 턴을 끝내지 않음\. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: node "[^\n]*items\.json"\n$/;
