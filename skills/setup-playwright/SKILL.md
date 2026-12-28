@@ -119,7 +119,7 @@ native: `npx playwright install chromium` (headless Chromium 동작, Xvfb 불필
   ```bash
   F=/etc/profile.d/playwright.sh
   # 일반 사용자로 쓸 수 있는지. 폴더가 777 이어도 상위 폴더가 막혀 있으면 들어가지 못함
-  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "$1"; else test -w "$1"; fi; }
+  can() { if [ "$(id -u)" = 0 ]; then runuser -u nobody -- test -w "${1}"; else test -w "${1}"; fi; }
   B=$(unset PLAYWRIGHT_BROWSERS_PATH; [ -r "$F" ] && . "$F" >/dev/null 2>&1; echo "${PLAYWRIGHT_BROWSERS_PATH:-}")   # 전에 정한 자리(예: /app/playwright-browsers)
   [ -n "$B" ] && can "$B" || { B=/opt/playwright-browsers; sudo mkdir -p "$B" && sudo chmod -R 777 "$B"; }
   if can "$B"; then
@@ -184,7 +184,19 @@ npx playwright screenshot about:blank "$S/a.png" && echo "launch OK"            
 (cd ~ && ~/.venvs/playwright/bin/playwright screenshot about:blank "$S/a.png") && echo "launch OK"   # venv
 conda run -n playwright playwright screenshot about:blank "$S/a.png" && echo "launch OK"             # conda
 ```
-Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다.
+Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\pw-check.png"; $LASTEXITCODE` 가 0 이면 뜬 것이다. 판은 `npx --no playwright install --dry-run chromium` 이 낸다(내려받지 않음).
+
+새 터미널에 관한 말은 아래 줄이 새 셸에서 잰 것만 적는다. 뒤의 "새 터미널에서 되나" 에도 그때 다시 돌린다. 재지 않은 셸은 말하지 않는다.
+```bash
+P='npx --no playwright'   # venv: ~/.venvs/playwright/bin/playwright, conda: conda run -n playwright playwright
+S=$(mktemp -d); echo "임시 폴더: $S"; case "${SHELL:-}" in */bash | */zsh) Z=$SHELL ;; *) Z=bash ;; esac
+for o in -lic $([ "$(uname -s)" = Darwin ] || echo -ic); do   # 로그인 셸과, Linux 는 로그인이 아닌 셸도
+  echo "새 셸(${Z##*/} $o)"
+  env -u PLAYWRIGHT_BROWSERS_PATH PATH=/usr/local/bin:/usr/bin:/bin P="$P" S="$S" "$Z" "$o" 'cd ~; echo "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-설정 안 함}"
+    if eval "$P screenshot about:blank \"$S/a.png\""; then echo "launch OK"; else echo "launch 실패, 종료 $?"; fi
+    eval "$P install --dry-run chromium" | grep -iE "^[^ ].*chrom|location:.*chrom"' < /dev/null   # 이 Playwright 가 쓰는 판과 자리. 내려받지 않음
+done
+```
 찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 확인과 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 
 마지막 보고는 이 틀로 쓴다. 이미 있어서 설치하지 않았을 때도 같다.
@@ -194,6 +206,7 @@ Windows PowerShell 에서는 `npx playwright screenshot about:blank "$env:TEMP\p
 지원: <위 확인이 찍은 "지원:" 줄 그대로. 찍히지 않았으면 이 줄을 뺌>
 Evidence: <위 출력>
 검증: <launch OK, 또는 오류와 종료 코드>
+새 터미널: <새 셸마다 찍힌 값, launch 결과, 판>
 Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
 ```
 
@@ -201,5 +214,5 @@ Unknown: <빠진 라이브러리, 관리자에게 요청할 것 등>
 - **RHEL8 `npx playwright install` 경고**: ubuntu24.04 폴백 빌드라 라이브러리 불일치 가능 → dnf 라이브러리(§3) + 별도 브라우저(§2)가 안전.
 - **non-root 라이브러리 벽**: 시스템 `.so` 부재는 user-space로 못 넘기도 함 → 정직히 "관리자 dnf 필요" 보고(가짜 성공 금지).
 - **DISPLAY 미설정**: headless 는 `DISPLAY` 도 Xvfb 도 필요 없다(Rocky 8.10 실측). Linux 에서 화면을 띄우는 headed 실행만 `DISPLAY` 가 없거나 Xvfb 가 죽으면 launch 가 실패한다. 그때 §3 을 본다.
-- **env 미적용**: `/etc/profile.d`·`~/.bashrc` 는 새 셸에만 적용 → 현재 셸엔 `source` 하거나 명령에 인라인 `DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=… ` export.
+- **env 미적용**: `/etc/profile.d`·`~/.bashrc` 는 새 셸에만 적용(RHEL 계열의 기본 `~/.bashrc` 는 `/etc/bashrc` 를 거쳐 `/etc/profile.d` 도 읽으므로 로그인 셸이 아니어도 됨) → 현재 셸엔 `source` 하거나 명령에 인라인 `DISPLAY=:99 PLAYWRIGHT_BROWSERS_PATH=… ` export.
 - **MCP 공유**: `@playwright/mcp` 등은 같은 `PLAYWRIGHT_BROWSERS_PATH` env 면 동일 브라우저를 공유 → 중복 설치 불필요.

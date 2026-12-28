@@ -158,32 +158,111 @@ test("브리지 코드가 바뀌어 고칠 자리가 없거나 둘이면 실패�
 
 // Claude Code 가 Windows 에서 쓰는 Git for Windows 의 bash (System32\bash.exe 는 WSL)
 const BASH = WIN ? [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter(Boolean).map((d) => join(d, "Git", "bin", "bash.exe")).find(existsSync) : "bash";
-// 원본의 자리: scripts/lsp_smoke_test.py 는 PYTHONPATH 의 codex_lsp_bridge 를 불러 --config 를 읽고 --file 을 연다
+// 원본의 자리: scripts/lsp_smoke_test.py 는 PYTHONPATH 의 codex_lsp_bridge 를 불러 --config 를 읽고 --file 을 연다. 파일 글이 곧 출력
 const SMOKE = `import argparse, os
 import codex_lsp_bridge
 a = argparse.ArgumentParser()
 for k in ("--config", "--file"): a.add_argument(k, required=True)
 a.add_argument("--timeout", type=float)
 o = a.parse_args()
-open(o.config, encoding="utf-8").read(), open(o.file, encoding="utf-8").read()
-print("document_symbols: ok list(len=1)\\nhover: ok\\nError: cwd=" + os.path.basename(os.getcwd()))
+open(o.config, encoding="utf-8").read()
+print("language_id=x\\nhover: ok null\\n" + open(o.file, encoding="utf-8").read().replace("CWD", os.path.basename(os.getcwd())))
 `;
+const BRIDGED = `[servers.python]
+command = "basedpyright-langserver"
+file_extensions = ["py"]
 
-test("브리지 확인 명령이 원본의 자리(scripts, src, config)를 쓰고 답 줄과 까닭 줄만 보인다", { skip: BASH ? false : "Git Bash 가 없음" }, (t) => {
-  if (!needPython(t, python)) return;
-  const home = join(root, "smoke"), src = join(home, ".local", "src", "lsp-mcp"), bin = join(home, "bin"), work = join(home, "한글 폴더");
-  bridge("smoke");
+[servers.typescript]
+command = "vtsls${EXT}"
+file_extensions = ["ts", "tsx"]
+
+[servers.spring-boot-properties]
+command = "java"
+args = ["-jar", "/없는 곳/spring-boot-language-server.jar"]
+file_extensions = ["yml"]
+
+[servers.bash]
+command = "bash-language-server${EXT}"
+file_extensions = ["sh", "bash"]
+`;
+const py311 = findPython("import sys; sys.exit(sys.version_info < (3, 11))", "3.11 이상");
+const CHECK = fileURLToPath(new URL("scripts/bridge-check.py", import.meta.url));
+
+/** 검증 절의 브리지 확인. servers 는 깔린 실행 파일, files 는 확인용 파일의 이름과 가짜 브리지가 낼 글 */
+function checkBridge(name, { servers, files = {}, installed = true, run }) {
+  const home = join(root, name), src = join(home, ".local", "src", "lsp-mcp"), work = join(home, "한글 폴더");
+  bridge(name, { config: BRIDGED, servers });
   for (const d of [join(src, "scripts"), work]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(src, "scripts", "lsp_smoke_test.py"), SMOKE);
+  if (installed) writeFileSync(join(src, "scripts", "lsp_smoke_test.py"), SMOKE);
   writeFileSync(join(src, "src", "codex_lsp_bridge", "__init__.py"), "");
-  writeFileSync(join(work, "a.ts"), "let a;\n");
-  writeFileSync(join(bin, "python3.12"), `#!/bin/sh\nexec "${pyBin.replaceAll("\\", "/")}" "$@"\n`);
-  chmodSync(join(bin, "python3.12"), 0o755);
-  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).filter((b) => b.includes("lsp_smoke_test.py"));
+  for (const [f, text] of Object.entries(files)) if (text !== null) writeFileSync(join(work, f), text);
+  const exe = spawnSync(py311.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PATH: [join(home, "bin"), ...(WIN ? [join(process.env.SystemRoot, "System32")] : [])].join(delimiter) };
+  const paths = Object.keys(files).map((f) => join(work, f));
+  const r = run ? run({ home, exe, env, paths }) : spawnSync(exe, ["-B", CHECK, ...paths], { cwd: home, encoding: "utf8", env });
+  const lines = r.stdout.split(/\r?\n/).filter(Boolean), said = lines.map((l) => l.replace("답에 그대로 옮길 줄: ", ""));
+  assert.ok(lines.length && lines.every((l) => l.startsWith("답에 그대로 옮길 줄: ")), r.stdout + r.stderr);
+  return { status: r.status, said, home, work };
+}
+const OK = "document_symbols: ok list(len=1)\n";
+const RUFF = "ruff 는 lsp_bridge 에 연결되지 않음. 바이너리만 있고 브리지 설정의 어느 서버도 부르지 않음";
+const ABSENT = "서버가 없어 lsp_bridge 에 연결되지 않음: ";
+
+// 216ml: ruff 와 bash 만 깐 세션이 run.sh 하나만 돌리고 "두 서버를 연결하는 브리지" 라고 알림
+test("브리지 확인: ruff 와 bash 만 깔면 답한 것은 bash 뿐이고, ruff 와 .py 는 연결되지 않음으로 나옴", (t) => {
+  if (!needPython(t, py311)) return;
+  const servers = ["ruff", "bash-language-server"];
+  const one = checkBridge("bridge-ruff", { servers, files: { "run.sh": OK } });
+  const rest = [`${ABSENT}python(basedpyright-langserver), typescript(vtsls${EXT}), spring-boot-properties(java)`, RUFF];
+  assert.deepEqual([one.status, one.said], [0, ["lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)", ...rest]]);
+  // .py 를 함께 주면 브리지를 돌리지 않고 실패로 끝남
+  const both = checkBridge("bridge-ruff-py", { servers, files: { "app.py": OK, "run.sh": OK } });
+  assert.deepEqual([both.status, both.said], [1, one.said]);
+});
+
+test("브리지 확인: 돌리지 않은 종류는 확인 안 함이고, 파일을 주지 않으면 성공이 아님", (t) => {
+  if (!needPython(t, py311)) return;
+  const r = checkBridge("bridge-none", { servers: ["basedpyright-langserver", "bash-language-server", "java"] });
+  assert.deepEqual([r.status, r.said], [1, [
+    "lsp_bridge python(.py): 확인 안 함. basedpyright-langserver 는 있으나 이 종류의 파일로 돌리지 않음",
+    `lsp_bridge bash(.sh .bash): 확인 안 함. bash-language-server${EXT} 는 있으나 이 종류의 파일로 돌리지 않음`,
+    `${ABSENT}typescript(vtsls${EXT}), spring-boot-properties(spring-boot-language-server.jar)`,
+  ]]);
+});
+
+test("브리지 확인: 오류로 답하거나, 답이 없거나, 맡은 서버나 파일이 없으면 답한 것으로 세지 않음", (t) => {
+  if (!needPython(t, py311)) return;
+  const files = { "app.py": "document_symbols: error LSPError: 못 함\n", "a.TSX": "LSPError: 죽음 cwd=CWD\n", "run.sh": OK, "a.rs": OK, "없음.sh": null };
+  const r = checkBridge("bridge-bad", { servers: ["basedpyright-langserver", "vtsls", "bash-language-server"], files });
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.said.slice(0, 4), [
+    "lsp_bridge python(.py): 브리지로 답하지 않음. app.py 에서 document_symbols: error LSPError: 못 함",
+    "lsp_bridge typescript(.ts .tsx): 브리지로 답하지 않음. a.TSX 에서 LSPError: 죽음 cwd=한글 폴더",
+    "lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)",
+    "a.rs: 이 파일 종류를 맡은 서버가 브리지 설정에 없어 lsp_bridge 에 연결되지 않음",
+  ]);
+  assert.match(r.said[4], /없음\.sh: 파일이 없어 재지 못함$/);
+});
+
+test("브리지 확인: 브리지가 없으면 확인 안 함과 종료 2", (t) => {
+  if (!needPython(t, py311)) return;
+  const r = checkBridge("bridge-gone", { servers: ["ruff"], files: { "run.sh": OK }, installed: false });
+  assert.equal(r.status, 2);
+  assert.match(r.said.join("\n"), /^브리지 연결은 확인 안 함\. .*에 브리지가 없음$/);
+});
+
+test("검증 절의 브리지 확인 블록이 적힌 그대로 돎", { skip: BASH ? false : "Git Bash 가 없음" }, (t) => {
+  if (!needPython(t, py311)) return;
+  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).filter((b) => b.includes("bridge-check.py"));
   assert.equal(blocks.length, 1, "브리지 확인 블록이 하나 있어야 함");
-  const slash = (p) => p.replaceAll("\\", "/"), script = `PATH="$HOME/bin:$PATH"\n${blocks[0].replace("<절대 경로의 파일>", `"${slash(join(work, "a.ts"))}"`)}\n`;
-  const r = spawnSync(BASH, ["-c", script], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: slash(home), USERPROFILE: home, PYTHONIOENCODING: "utf-8" } });
-  assert.equal(r.stdout.replaceAll("\r", ""), "document_symbols: ok list(len=1)\nError: cwd=한글 폴더\n", r.stderr);
+  const slash = (p) => p.replaceAll("\\", "/");
+  const r = checkBridge("bridge-doc", { servers: ["bash-language-server"], files: { "run.sh": OK }, run: ({ home, exe, env, paths }) => {
+    writeFileSync(join(home, "bin", "python3.12"), `#!/bin/sh\nexec "${slash(exe)}" "$@"\n`, { mode: 0o755 });
+    const block = blocks[0].replace("<S>/scripts/bridge-check.py", slash(CHECK)).replace("<절대 경로의 파일들>", paths.map((p) => `"${slash(p)}"`).join(" "));
+    return spawnSync(BASH, ["-c", `PATH="$HOME/bin:$PATH"\n${block}\n`], { cwd: home, encoding: "utf8", env: { ...env, HOME: slash(home), PATH: process.env.PATH } });
+  } });
+  assert.equal(r.status, 0);
+  assert.equal(r.said[0], "lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)");
 });
 
 // 7절의 Codex 설정 블록(heredoc 안쪽)

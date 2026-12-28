@@ -1,6 +1,12 @@
 ---
 name: setup-node
 description: "nvm 과 현재 Node LTS(22 이상)를 설치(Windows 는 winget 이나 nvm-windows). Claude Code 의 npm 설치, Codex 와 OMX, npx 로 도는 MCP 서버의 전제. 'setup-node'/'Node 설치'/'nvm 설치' 또는 `/banker:setup` 시 사용."
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -26,6 +32,8 @@ case "$N" in v2[2-9].*|v[3-9][0-9].*|v[1-9][0-9][0-9].*) [ -z "$M" ] || OK=1 ;; 
 if [ -n "$OK" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않음. node $N ($(command -v node)), npm $M ($(command -v npm))"
 else
   [ -s "$HOME/.nvm/nvm.sh" ] && echo "nvm=설치됨" || echo "nvm=미설치"
+  H=; X=; for t in curl git; do if command -v "$t" >/dev/null; then H="$H $t"; else X="$X $t"; fi; done
+  echo "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것:${H:- 없음}. 없던 것:${X:- 없음}"
   echo "판정: 설치 필요 - node ${N:-없음}, npm ${M:-없음} (node 22 이상과 npm 이 함께 있어야 함)"
 fi
 ```
@@ -69,7 +77,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y curl git
+command -v curl >/dev/null || sudo dnf install -y curl
+command -v git >/dev/null || sudo dnf install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
 ```
 - nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
@@ -79,14 +88,16 @@ command -v curl >/dev/null && command -v git >/dev/null || sudo dnf install -y c
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+command -v curl >/dev/null || sudo apt install -y curl
+command -v git >/dev/null || sudo apt install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
-command -v curl >/dev/null && command -v git >/dev/null || sudo apt install -y curl git
+command -v curl >/dev/null || sudo apt install -y curl
+command -v git >/dev/null || sudo apt install -y git
 /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
 ```
 이후 "nvm 공통 설치" 그대로.
@@ -157,13 +168,20 @@ nvm use <설치된 버전>
 ```
 
 ## 검증 (보고 의무)
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다(이 세션이 띄운 셸은 세션의 PATH 를 물려받아 새 터미널과 다르다). `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 도구의 시간 제한을 600초로 준다.
 ```bash
-node -v      # v22.x.x 이상 기대(현재 LTS)
-npm -v
+bash "<S>/scripts/setup-check.sh"
 ```
-`node -v` 가 판을 찍어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
+```
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. 글에 없는 것은 새 터미널에서 된다거나 안 된다고 적지 않는다.
+- 글의 `node` 줄이 되는 것에 있어야 설치된 것이다. 파일이 있거나 `nvm install` 이 끝난 것만으로는 됐다고 하지 않는다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
+
 `Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
-4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위 출력) / 검증(`node -v` ≥22 확인) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
+4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.
