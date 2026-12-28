@@ -88,11 +88,11 @@ const CURL = ['-sSLg', '--proto', '=http,https', '--proto-redir', '=http,https']
 function download(dir, url) {
   const part = path.join(folder(dir), `${crypto.randomBytes(8).toString('hex')}.part`);
   const args = [...CURL, '--connect-timeout', '10', '--max-time', '30', '--max-filesize', '20000000', '-o', part, '-w', '%{http_code}\n%{content_type}', bare(url)];
-  const r = spawnSync('curl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const r = spawnSync('curl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }), lines = (s) => s.split(/\r?\n/); // Windows 의 curl 은 줄 끝에 CR 도 붙인다
   try {
     if (r.error) return { why: r.error.code === 'ENOENT' ? 'curl 이 없음' : r.error.message };
-    if (r.status !== 0) return { why: r.stderr.trim().split('\n')[0] || `curl 종료 ${r.status}`, unreached: [5, 6, 7, 28, 35].includes(r.status) };
-    const [code, type] = r.stdout.split('\n');
+    if (r.status !== 0) return { why: lines(r.stderr.trim())[0] || `curl 종료 ${r.status}`, unreached: [5, 6, 7, 28, 35].includes(r.status) };
+    const [code, type] = lines(r.stdout);
     if (Number(code) >= 400) return { why: `HTTP ${code}` };
     let text = null;
     try { text = toText(fs.existsSync(part) ? fs.readFileSync(part) : Buffer.alloc(0), type); } catch (e) { return { why: `받은 것을 풀지 못함(${e.code ?? e.message})` }; }
