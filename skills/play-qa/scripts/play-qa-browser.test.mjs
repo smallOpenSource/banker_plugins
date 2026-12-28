@@ -82,6 +82,19 @@ setInterval(() => { if (!on) return; y += 4; if (lit) lit--; if (y > 556 && y < 
 })();
 </script>`;
 
+// 상자가 좌우로 달리며 길에 놓인 동전을 줍는 게임. bad: 주워도 숫자 그대로. far: 동전이 상자가 가지 못하는 위쪽에만 있음
+const coins = ({ bad = false, far = false }) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}canvas{display:block;margin:40px auto}</style><canvas id="c" width="600" height="500"></canvas><script>
+const g = document.getElementById("c").getContext("2d"), held = {}; let on = false, x = 300, n = 0, coins = [60, 180, 420, 540].map((at) => ({ at, back: 0 }));
+onkeydown = (e) => { if (e.code === "Enter") on = true; held[e.code] = true; }; onkeyup = (e) => { held[e.code] = false; };
+setInterval(() => { if (!on) return; x = Math.max(25, Math.min(575, x + (held.ArrowRight ? 6 : 0) - (held.ArrowLeft ? 6 : 0))); for (const c of coins) { if (c.back) c.back--; else if (${!far} && Math.abs(c.at - x) < 30) { c.back = 90; ${bad ? "" : "n += 10;"} } } }, 16);
+(function draw() {
+  g.fillStyle = "#e8f4ee"; g.fillRect(0, 0, 600, 500); g.fillStyle = "#123"; g.font = "bold 26px sans-serif";
+  if (!on) { g.fillText("Press Enter to start", 160, 200); g.fillText("Left and right arrow keys to run", 90, 250); g.fillText("Each coin is worth 10 points", 110, 300); }
+  else { g.fillText("SCORE " + n, 20, 36); g.fillStyle = "#c90"; for (const c of coins) if (!c.back) g.fillRect(c.at - 10, ${far ? 120 : 400}, 20, 20); g.fillStyle = "#247"; g.fillRect(x - 20, 390, 40, 40); }
+  requestAnimationFrame(draw);
+})();
+</script>`;
+
 // 화면보다 긴 페이지에 놓인 게임. 캔버스 밖을 끌면 페이지만 밀리고, 안을 끌면 상자가 따라옴
 const long = `<!doctype html><meta charset="utf-8"><style>body{margin:0;height:1700px;background:#0d1322}canvas{touch-action:none;position:absolute;left:180px;top:320px}</style><canvas id="c" width="360" height="640"></canvas><script>
 const c = document.getElementById("c"), g = c.getContext("2d"); let on = false, y = 300, down = false;
@@ -139,7 +152,7 @@ const PLAN = { guide: ["Tap or press Enter to start", "Arrow keys to move"], ski
 describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/rain": boat({ rain: true }), "/rain-bad": boat({ rain: true, bugs: ["left"] }), "/stuck": stuck, "/tall": tall, "/star": star, "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": boat({ bugs: ["tap", "left", "score"], random: true }), "/rain": boat({ rain: true }), "/rain-bad": boat({ rain: true, bugs: ["left"] }), "/stuck": stuck, "/tall": tall, "/star": star, "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => s.writeHead(pages[q.url] ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(pages[q.url] || ""));
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -223,6 +236,23 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const ok = await reported(got, { ...rows, 5: { verdict: "됨" }, 3: { verdict: "확인하지 못함", because: "게임 밖의 다른 페이지로 가는 링크임" }, 4: { verdict: "결함", frame: touch.frame } });
     assert.equal(ok.code, 0, ok.text);
     assert.match(ok.text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
+  });
+
+  test("놀아 보기: 줍는 게임에서 숫자가 오르면 됨, 주워도 그대로면 결함, 끝내 줍지 못하면 몇 판을 놀았는지와 함께 확인하지 못함", { timeout: 1_500_000 }, async () => {
+    const key = (n, kind, code, guide) => ({ n, device: "pc", kind, guide, do: { key: code, ms: 500 }, expect: "바뀜" });
+    const rows = [key(1, "start", "Enter", 1), key(2, "move", "ArrowLeft", 2), key(3, "move", "ArrowRight", 2), { n: 4, device: "pc", kind: "score", guide: 3, do: { play: true }, at: [355, 48, 170, 40], secs: 12, expect: "동전마다 10점" }], fine = { 1: { verdict: "됨" }, 2: { verdict: "됨" }, 3: { verdict: "됨" } };
+    const got = {};
+    for (const name of ["coin", "coin-bad", "coin-far"]) got[name] = await play(name, `${base}/${name}`, "pc", { guide: ["Press Enter to start", "Left and right arrow keys to run", "Each coin is worth 10 points"], rows: structuredClone(rows) });
+    assert.deepEqual(Object.values(got).map((g) => g.outs[4].changed), [true, false, false], Object.values(got).map((g) => g.log).join("\n"));
+    const ok = await reported(got.coin, { ...fine, 4: { verdict: "됨" } });
+    assert.match(ok.text, /실제 결함: 0건/);
+    const { events } = got["coin-bad"].outs[4].main, coin = events.find((e) => !e.touch && [60, 180, 420, 540].some((at) => Math.abs(e.x - 340 - at) < 25)) || events[0];
+    assert.ok(coin, `동전이 사라진 장을 찾음\n${got["coin-bad"].log}`);
+    assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "됨" } })).text, /4번 줄: 점수 자리가 내내 그대로라 됨 이 아님/);
+    assert.match((await reported(got["coin-bad"], { ...fine, 4: { verdict: "결함", frame: coin.frame } })).text, /실제 결함: 1건[^]*점수나 목숨 숫자가 안내대로 바뀌지 않음/);
+    const seen = got["coin-far"].outs[4].main.events, said = { because: `세 판 모두 동전에 닿지 못함. ${seen.map((e) => e.frame).join(", ")}번 장은 상자가 옮겨 간 것`, saw: Object.fromEntries(seen.map((e) => [e.frame, "상자가 옮겨 간 것이고 동전은 위쪽에 그대로임"])) };
+    const far = await reported(got["coin-far"], { ...fine, 4: { verdict: "확인하지 못함", ...said } });
+    assert.match(far.text, /실제 결함: 0건[^]*4번 줄 확인하지 못함: 세 판 모두[^\n]*3판, 모두 36초를 놀아 봄/);
   });
 
   test("게임 화면 밖에서 끌어 페이지만 밀린 줄은 안에서도 끌어 보고, 멀쩡한 게임의 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {

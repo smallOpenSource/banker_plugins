@@ -154,6 +154,13 @@ export function playBox(img) {
   const w = box.x1 - box.x0 + 1, h = box.y1 - box.y0 + 1;
   return w * h < width * height * 0.08 ? { x: 0, y: 0, w: width, h: height } : { x: box.x0, y: box.y0, w, h };
 }
+/** 바탕과 다른 색으로 꽉 찬 놀이판. 그런 판이 없으면 화면 전체 */
+export function boardOf(img) {
+  const box = playBox(img), whole = { x: 0, y: 0, w: img.width, h: img.height };
+  let n = 0;
+  for (let y = box.y; y < box.y + box.h; y++) for (let x = box.x; x < box.x + box.w; x++) if (colorGap(img.data, (y * img.width + x) * 4, img.data, 0) > 8) n++;
+  return n > box.w * box.h * 0.9 ? box : whole;
+}
 export function isBlank(img) {
   let n = 0;
   for (let p = 0; p < img.width * img.height; p++) if (colorGap(img.data, p * 4, img.data, 0) > 16) n++;
@@ -200,15 +207,14 @@ export function nearest(from, list, reach) {
   const far = (b) => Math.hypot(b.x - from.x, b.y - from.y);
   return list.filter((b) => far(b) <= reach && b.n / from.n > 0.4 && b.n / from.n < 2.5).sort((a, b) => far(a) - far(b))[0] || null;
 }
-/** 화면 끝에 닿기 전에 사라진 것. 앞 장에서 움직이던 쪽으로 이어 봐서 아직 화면 안이어야 함 */
-export function vanished(prev, now, next, size) {
-  const reach = Math.max(size.width, size.height) * 0.25;
+/** 놀이판(board)의 끝에 닿기 전에 사라진 것. 앞 장에서 움직이던 쪽으로 이어 봐서 아직 판 안이어야 함 */
+export function vanished(prev, now, next, board, reach) {
   return now.filter((b) => {
     if (b.still || nearest(b, next, reach)) return false;
     const was = nearest(b, prev.filter((p) => !p.still), reach);
     if (!was || Math.hypot(b.x - was.x, b.y - was.y) < 2) return false;
     const x = 2 * b.x - was.x, y = 2 * b.y - was.y;
-    return x > b.r && y > b.r && x < size.width - b.r && y < size.height - b.r;
+    return x > board.x + b.r && y > board.y + b.r && x < board.x + board.w - b.r && y < board.y + board.h - b.r;
   });
 }
 /** o 가 앞 장의 b 가 step 만큼 더 간 것인지. 장 사이가 고르지 않아 넉넉히 봄 */
@@ -222,6 +228,8 @@ export function reaches(b, step, o) {
   const x = step.x * 1.5, y = step.y * 1.5, t = Math.max(0, Math.min(1, ((o.x - b.x) * x + (o.y - b.y) * y) / (x * x + y * y)));
   return Math.hypot(b.x + x * t - o.x, b.y + y * t - o.y) <= b.r + o.r + 2;
 }
+/** b 가 o 를 이미 지나 멀어지는 중인지. 받침을 놓치고 아래로 나가는 것 */
+export function passed(b, step, o) { return ((o.x - b.x) * step.x + (o.y - b.y) * step.y) / Math.hypot(step.x, step.y) < -b.r; }
 export function overlap(a, b) { return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r; }
 export function alike(a, b) { return a.n / b.n > 0.4 && a.n / b.n < 2.5; }
 /** 늘 있던 것이 자리를 비우거나 번쩍인 자리. 놀이판(box)의 끝에 걸쳐 잘린, 방금까지 움직이던 것은 뺌 */
@@ -244,7 +252,7 @@ export function touches(seen, box) {
       const was = nearest(b, seen[i - 1].filter((p) => !p.still), b.r * 12), step = was && { x: b.x - was.x, y: b.y - was.y };
       if (!step || Math.hypot(step.x, step.y) < 2 || next.some((o) => follows(b, step, o, now))) continue;
       if (empty.some((s) => alike(b, s) && reaches(b, step, s))) continue; // 제자리로 돌아온 것
-      const met = now.concat(next).filter((o) => o !== b && !o.still).concat(homes.filter((h) => !empty.some((s) => overlap(s, h)))).find((o) => reaches(b, step, o));
+      const met = now.concat(next).filter((o) => o !== b && !o.still).concat(homes.filter((h) => !empty.some((s) => overlap(s, h)))).find((o) => reaches(b, step, o) && !passed(b, step, o));
       if (met) out.push({ frame: i + 1, x: b.x, y: b.y, to: [b.x + step.x, b.y + step.y], touch: true, lit: next.some((o) => o.still && overlap(o, met)), how: '움직이던 것이 다른 것에 닿는 자리에서 사라짐' });
     }
   }
@@ -252,7 +260,7 @@ export function touches(seen, box) {
 }
 /** 살펴볼 장. [{ frame, x, y, how }] 자리는 재는 그림의 화소. 닿은 듯한 장에는 touch 와 이어 갔을 자리 to, 닿은 것도 함께 바뀌었으면 lit */
 export function happenings(frames, skip) {
-  const base = usual(frames), size = frames[0];
+  const base = usual(frames), board = boardOf(base), reach = Math.max(base.width, base.height) * 0.25;
   const seen = frames.map((f) => strangers(f, base).filter((b) => !(b.x > skip.x && b.x < skip.x + skip.w && b.y > skip.y && b.y < skip.y + skip.h)));
   const out = touches(seen, playBox(base)), known = (f, b) => out.some((e) => e.touch && e.frame === f && e.x === b.x && e.y === b.y);
   for (let i = 1; i < frames.length; i++) {
@@ -260,7 +268,7 @@ export function happenings(frames, skip) {
       if (!seen[i - 1].some((o) => o.still && Math.hypot(o.x - b.x, o.y - b.y) < b.r + o.r + 4)) out.push({ frame: i, x: b.x, y: b.y, how: '제자리에서 색이나 꼴이 바뀜' });
     }
     if (i < 2 || i + 1 >= frames.length) continue;
-    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], size).filter((v) => !known(i + 1, v))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
+    for (const b of vanished(seen[i - 1], seen[i], seen[i + 1], board, reach).filter((v) => !known(i + 1, v))) out.push({ frame: i + 1, x: b.x, y: b.y, how: '움직이던 것이 화면 안에서 사라짐' });
   }
   return out.sort((a, b) => a.frame - b.frame);
 }
