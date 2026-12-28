@@ -38,7 +38,8 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { clearCall, modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
 import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 

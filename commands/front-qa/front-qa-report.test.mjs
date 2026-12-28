@@ -366,7 +366,7 @@ const STORY = { id: "US-001", acceptanceCriteria: ["표"], passes: true, complet
 const refuses = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
 test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 에 승인을 적음", () => {
   const p = project({ seats: SEATS });
-  refuses(p.signoff(), /PRD 를 읽지 못함\([^)]*prd\.json\)\n다음 할 일: 승인된 계획의 이야기와[^\n]*passes 는 모두 false[^\n]*검토자에게 승인을 받는다[^]*cancel 보다 먼저 보고 명령을 실행한다/);
+  refuses(p.signoff(), /PRD 를 읽지 못함\([^)]*prd\.json\)\n다음 할 일: 승인된 계획의 이야기와[^\n]*passes 는 모두 false[^\n]*검토자에게 승인을 받는다[^]*ralph 를 끄기 전에 보고 명령을 실행한다/);
   // OMC 5.29.1 부터 ralph 를 켤 때 만드는 처음 틀(scripts/lib/ralph-startup.mjs)
   const made = join(p.repo, ".omc", "prd.json");
   mkdirSync(dirname(made), { recursive: true });
@@ -385,7 +385,7 @@ test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 
     const r = p.signoff();
     assert.equal(r.rc, 0, r.out);
     assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.completionCriteriaRevision, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", "sha256:aa", undefined], ["US-002", true, mark, mark, "둠"]], again);
-    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. cancel 보다 먼저[^\n]*\n3\.[^\n]*답이 아니다\ncloseout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 않는다[^\n]*closeout 칸/);
+    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. ralph 를 끄기 전에[^\n]*\n3\.[^\n]*답이 아니다\ncloseout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 않는다[^\n]*closeout 칸/);
   }
   assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
 });
@@ -490,35 +490,52 @@ test("ralph-signoff 는 저장소의 .omc/prd.json 도 찾고, Stop 훅이 받�
   assert.equal(JSON.parse(readFileSync(kept, "utf8")).userStories[0].architectVerified, true);
 });
 
-test("ralph 가 켜져 있으면 완료 보고를 내지 않고 cancel 부터 하게 함", () => {
+test("ralph 가 켜져 있으면 완료 보고 대신 끄는 호출을 두 번까지 내고, 세 번째에는 스스로 끄고 글을 냄", () => {
   const p = project({ seats: SEATS }), state = (s) => put(join(p.state, "ralph-state.json"), JSON.stringify(s)), now = new Date().toISOString();
   state({ active: true, started_at: now });
-  const r = p.fill();
-  assert.equal(r.rc, 1);
-  assert.match(r.out, /^아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`[^]*같은 턴에서 실행해 나온 글을 마지막 답으로/);
-  assert.doesNotMatch(r.out, /\[보낼 글\]/);
+  const file = join(p.state, "ralph-state.json"), other = join(p.state, "../session-2/ralph-state.json"), live = () => JSON.parse(readFileSync(file, "utf8")).active;
+  put(other, JSON.stringify({ active: true, started_at: now }));
+  const held = (r, nth) => {
+    assert.equal(r.rc, 1);
+    assert.match(r.out, /^아직 보내지 않음: 이 세션\(session-1\)의 OMC ralph 가 켜져 있어[^\n]*ralph-state\.json\n[^\n]*closeout\)가 있으면 먼저 하고[^]*같은 턴에서 아래 명령을 다시 돌려/);
+    assert.ok(r.out.includes(`state_clear\` 를 {"mode": "ralph", "session_id": "session-1"} 로 부름`) && r.out.includes(`지금 ${nth}번째`), r.out);
+    assert.doesNotMatch(r.out, /\[보낼 글\]|oh-my-claudecode:cancel/);
+    assert.equal(live(), true);
+  };
+  held(p.fill(), 1);
+  held(p.run(), 2);
+  const last = p.run();
+  assert.equal(last.rc, 0, last.out);
+  assert.match(last.out, /^켜져 있던 OMC 의 ralph 를 이 명령이 껐음[^]*\[보낼 글\]\n(?![^]*이 명령이 껐음)/);
+  assert.equal(live(), false);
+  assert.equal(JSON.parse(readFileSync(other, "utf8")).active, true, "다른 세션의 ralph 는 건드리지 않음");
+  state({ active: true, started_at: now });
+  held(p.run(), 1);
+  state({ active: false });
+  assert.equal(p.run().rc, 0);
+  state({ active: true, started_at: now });
+  held(p.run(), 1);
   for (const off of [{ active: false, started_at: now }, { active: true, started_at: new Date(Date.now() - 3 * 3600e3).toISOString() }]) {
     state(off);
     assert.equal(p.fill().rc, 0);
   }
 });
 
-test("승인을 적은 뒤의 차례는 보고 자료가 먼저이고, 다 채우면 cancel 뒤에 돌릴 명령을 맨 끝에 냄", () => {
+test("승인을 적은 뒤의 차례는 보고 자료가 먼저이고, 다 채우면 ralph 를 끈 뒤에 돌릴 명령을 맨 끝에 냄", () => {
   const p = project({ seats: SEATS }), command = `node "${SCRIPT}" "${p.file}"`;
   p.prdIs([STORY]);
   p.touch("src/New.ts", 90);
   const signed = p.signoff().out;
-  assert.ok(signed.includes(`\n2. cancel 보다 먼저 보고 명령을 실행한다.`) && signed.includes(`: ${command}\n3. `), signed);
-  assert.match(signed, /\n3\. 그 명령이 부르라고 할 때 `\/oh-my-claudecode:cancel` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 실행해/);
+  assert.ok(signed.includes(`\n2. ralph 를 끄기 전에 보고 명령을 실행한다.`) && signed.includes(`: ${command}\n3. `), signed);
+  assert.match(signed, /\n3\. 그 명령이 낸 호출을 그대로 부르고, 같은 턴에서 그 명령을 다시 실행해/);
   p.touch("src/New.ts", 96);
-  assert.ok(p.signoff().out.includes(`그때도 cancel 보다 먼저 보고 명령을 실행한다: ${command}`), "승인을 적지 못했을 때도 같음");
+  assert.ok(p.signoff().out.includes(`그때도 ralph 를 끄기 전에 보고 명령을 실행한다: ${command}`), "승인을 적지 못했을 때도 같음");
   p.touch("src/New.ts", 90);
   put(join(p.state, "ralph-state.json"), JSON.stringify({ active: true, started_at: new Date().toISOString() }));
   assert.match(p.run().out, /^틀을 썼음/, "ralph 가 켜져 있어도 자료부터 채움");
   assert.match(p.fill((d) => { d.spec = ""; }).out, /^고칠 것 1개/);
   const held = p.fill().out;
-  assert.match(held, /`\/oh-my-claudecode:cancel` 을 인자 없이\([^)]*`\$1`[^)]*\) 부른다/, "인자의 둘째 낱말이 cancel 본문의 $1 에 들어감");
-  assert.ok(held.endsWith(`나온 글을 마지막 답으로 보낸다.\n${command}\n`), held);
+  assert.ok(held.endsWith(`스스로 끄고 글을 냄)\n${command}\n`), held);
 });
 
 test("TEST_FLOOR 를 지금 코드로 확인하지 않았거나 낮으면 돌려보내고, 확인할 수 없는 저장소는 막지 않음", () => {
@@ -675,7 +692,7 @@ test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명
   const back = p.fill();
   assert.equal(back.rc, 1);
   assert.match(back.out, /^보낼 글을 내지 않음: 이번 작업의 변경 5개를 커밋하지 않음\n이 커맨드를 부른 것이 로컬 커밋의 승인임\. [^\n]*push 는 하지 않는다\.\n/);
-  assert.doesNotMatch(back.out, /\[보낼 글\]|oh-my-claudecode:cancel|샌드박스/, "cancel 보다 먼저");
+  assert.doesNotMatch(back.out, /\[보낼 글\]|state_clear|샌드박스/, "ralph 를 끄기보다 먼저");
   const [add, commit] = commitLines(back), files = "'scripts/parity-gate.sh' 'src/Gone.ts' 'src/Page.ts' 'src/New.ts' 'src/routes/$id [a].tsx'";
   assert.ok(add.endsWith(` --literal-pathspecs add -- ${files}`), add);
   assert.ok(commit.endsWith(` commit -m 'docs/note.md 구현' -- ${files}`), commit);
@@ -685,7 +702,7 @@ test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명
   assert.deepEqual(follow(back), [0, 0]);
   assert.deepEqual(gitIn(p.repo, "-c", "core.quotepath=false", "show", "--name-only", "--no-renames", "--format=%s", "HEAD").split("\n").filter(Boolean), ["docs/note.md 구현", "scripts/parity-gate.sh", "src/Gone.ts", "src/New.ts", "src/Page.ts", "src/routes/$id [a].tsx"]);
   assert.deepEqual(uncommitted(p), ["M  docs/note.md", "?? .env", "?? coverage/index.html", "?? docs/memo.md", "?? web/.omc/state/x.json"], "사용자가 스테이징한 것은 그대로");
-  assert.match(p.run().out, /oh-my-claudecode:cancel/, "커밋한 뒤에는 승인을 다시 받지 않고 다음으로 감");
+  assert.match(p.run().out, /state_clear/, "커밋한 뒤에는 승인을 다시 받지 않고 다음으로 감");
   rmSync(join(p.state, "ralph-state.json"));
   const done = p.run();
   assert.equal(done.rc, 0, done.out);

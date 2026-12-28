@@ -1,13 +1,11 @@
 // What OMC (Claude Code) holds of this session while the chain runs: its real session id, the one next step of a ralph
 // that is on, and the modes whose Stop hook would turn the last answer back. One run gave OMC's state tools the number of
 // its run folder as the session id: they found nothing, ralph stayed on, and the report never came. Pure Node.
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { ralphOn } from "./ralph-signoff.mjs";
+import { clearCall, modesOn as modesIn, ralphOn } from "./ralph-signoff.mjs";
 import { approved, ralphCalled, readReviews } from "./review-records.mjs";
 
-const STALE = 2 * 60 * 60 * 1000; // as OMC's Stop hook lets go of a state
-const MODES = ["ralph", "ralplan"];
 /** A path as a command line takes it on every system. What is no text is refused on every system: Windows alone broke on it. */
 export function slashed(p) {
   if (typeof p !== "string") throw new TypeError(`경로가 글이 아님: ${p}`);
@@ -27,28 +25,8 @@ const fileOf = (repo, session, name) => slashed(join(repo, ".omc", "state", "ses
 export const sessionLine = (meta, env) => (sessionOf(meta, env)
   ? `OMC 상태 도구(state_write, state_read, state_clear, state_list_active)와 omc 명령의 session_id 는 \`${sessionOf(meta, env)}\` 다. \`${meta.id}\` 는 실행 폴더의 번호이지 세션 번호가 아니다.` : null);
 
-const TOOL = "mcp__plugin_oh-my-claudecode_t__state_clear";
-export const clearCall = (mode, session) => `\`${TOOL}\` 를 {"mode": "${mode}", "session_id": "${session}"} 로 부름(목록에 없으면 먼저 \`ToolSearch("select:${TOOL}")\`)`;
-
-/** The modes still on in this session: [{ mode, file }]. */
-export function modesOn(meta, env = process.env) {
-  const session = sessionOf(meta, env);
-  if (!session || !meta.repo) return [];
-  return MODES.map((mode) => ({ mode, file: fileOf(meta.repo, session, `${mode}-state.json`) }))
-    .filter(({ mode, file }) => (mode === "ralph" ? ralphOn(meta.repo, env) : readJson(file)?.active === true && Date.now() - changedAt(file) < STALE));
-}
-
-/** Turns one mode of this session off as OMC's own hook does at its limit (`active: false`); whether it is off now. */
-export function turnOff({ file }) {
-  try {
-    const part = `${file}.${process.pid}`;
-    writeFileSync(part, `${JSON.stringify({ ...readJson(file), active: false, last_checked_at: new Date().toISOString() }, null, 2)}\n`);
-    renameSync(part, file);
-  } catch {
-    // held open by another program: the caller says so
-  }
-  return readJson(file)?.active === false;
-}
+/** The modes of OMC still on in this session: [{ mode, file }]. */
+export const modesOn = (meta, env = process.env) => (sessionOf(meta, env) && meta.repo ? modesIn(meta.repo, env) : []);
 
 // The stories of this build in the session's PRD, or null: none written yet, one OMC would not read, or an earlier build's.
 function storiesOf(file, since) {

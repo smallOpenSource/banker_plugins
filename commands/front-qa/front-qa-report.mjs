@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RULES, baseOf, cancelFirst, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
+import { RULES, baseOf, changedAt, git, holdAnswer, lastChange, lastProblem } from "./ralph-signoff.mjs";
 import { approved, blocked, ralphCalled, readReviews, watchLines } from "./review-records.mjs";
 import { branchNote, commitDue, commitNotes, commitSteps, leftOver, sendBack } from "./run-branch.mjs";
 import { costLine } from "./run-cost.mjs";
@@ -365,7 +365,7 @@ const asksOf = (file, kind) => Number(nowText(asksFile(file, kind))) || 0;
 
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
-  for (const asks of ["same", "spec", "commit"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
+  for (const asks of ["same", "spec", "commit", "cancel"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
   const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
@@ -416,7 +416,8 @@ export function main(argv, env) {
   const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, commit: asks.commit < COMMIT_ASKS };
   const run = build({ data, repo, dir, since, reviews, codex, patient, called }), [out, rc] = answer(run, file);
   for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["commit", run.due]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
-  return !rc && !codex && ralphOn(repo, env) ? [cancelFirst(again(file)), 1] : [out, rc];
+  const { stop, note = "" } = rc || codex ? {} : holdAnswer(repo, env, { counter: asksFile(file, "cancel"), command: again(file) });
+  return stop ? [stop, 1] : [note + out, rc];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
