@@ -18,7 +18,7 @@ const parsed = (line) => { try { return JSON.parse(line) || {}; } catch { return
 const read = (file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } };
 const rows = (text) => text.split("\n").filter(Boolean).map(parsed);
 const textOf = (content) => (typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n"));
-const plain = (s) => s.replace(/\s+/g, " ").trim();
+export const plain = (s) => s.replace(/\s+/g, " ").trim();
 
 function homes(env) {
   const id = env.CLAUDE_CODE_SESSION_ID;
