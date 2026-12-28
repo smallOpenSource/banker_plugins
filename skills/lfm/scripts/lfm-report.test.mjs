@@ -728,7 +728,7 @@ function onlyTheStuckIsGone(text, file) {
   const kept = readFileSync(file, "utf8");
   assert.doesNotMatch(kept, /\| 잔여량 확인 \|/);
   assert.match(kept, /\| 리허설 \| 자료 못 찾음\(찾은 구절을 확인하지 못해 뺌\) \|/);
-  assert.match(kept, /\| GitLab \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 자료 없음 \|/);
+  assert.match(kept, /\| GitLab \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 찾았으나 뺌 \| 자료 없음 \| 자료 없음 \|/, "본 자료를 없다고 적지 않음");
 }
 
 test("풀리지 않은 줄 하나 때문에 가린 줄까지 버리지 않음: 돌려보내기가 끝나면 그 줄만 빼고 한계에 적음", () => withPages(HOLIDAY, ({ dir, file, check }) => {
@@ -809,6 +809,124 @@ test("공통 관행의 한 그룹이 풀리지 않으면, 가린 줄은 그룹 �
   assert.equal(kept.match(/^\| 복제본에서 먼저 시험 \|/gm).length, 1);
   assert.match(sent(r.stdout), /\| M-1 \| 복제본에서 먼저 시험 \|[^]*- 확인하지 못해 뺀 것: 복제본에서 먼저 시험 \(GitLab\): /);
 }));
+
+// 2026-12-28 macOS Codex 세션: 공통 관행의 이름을 두 번 바꾸는 동안 같은 구절의 뜻을 다시 묻자, 가려 둔 두 줄을 버리고
+// "자료 없음: Stripe(검토와 검증), gh-ost(검토와 검증)" 이라는 답이 나옴. 그 두 줄의 구절을 씀
+const READ = '"Use Scientist to read from both the tables." / "After we verified that everything matched up, we started reading from the new table."';
+const VERIFY = {
+  ...PAGES,
+  "https://a.example/gh": `${PAD}\nYou may use gh-ost to migrate a table on a replica, leaving the replica with two tables you can then compare. Do this often.`,
+  "https://b.example/gl": `${PAD}\nUse Scientist to read from both the tables. Results are compared. After we verified that everything matched up, we started reading from the new table. Locks stay under 100ms. ${PAD}`,
+};
+const MATCHED = GOOD.replace(/복제본에서 먼저 시험/g, "읽기와 복제 결과를 비교").replace('"test on a \\| replica"', '"leaving the replica with two tables you can then compare"').replace('"run on a clone"', () => READ);
+const NONE = "- 겹치는 관행 없음: 검토와 검증, 하나는 복제본의 표를, 하나는 읽기 결과를 견줌";
+// 줄마다 뜻을 적음. 두 줄의 언제와 누가는 구절의 말
+function readAll(dir, check) {
+  const out = check().stdout;
+  sheet(dir, idsIn(out).map((i) => (new RegExp(`^${i} \\| 공통 관행 [^\\n]*GitLab`, "m").test(out) ? [i, "we", "두 표의 읽기 결과", "After we verified that everything matched up", "같음"] : plainRow(i))));
+  return out;
+}
+const dropCommon = (text) => text.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("| 리허설 | 읽기와 복제 결과를 비교 |", "| 리허설 | 자료 못 찾음(GitHub, GitLab) |").replace(/^\| M-1 .*\n/m, "").replace("| M-2 |", "| M-1 |");
+
+test("이름만 바뀐 줄은 앞의 읽음을 다시 쓰고 이름만 물음. 이름을 끝없이 바꿔도 끝남", () => withPages(MATCHED, ({ dir, file, check }) => {
+  readAll(dir, check);
+  assert.match(check().stdout, /^공통 관행 1개의 구절들이[^]*이름과 구절을 그대로 두면 다시 묻지 않음\. 줄을 지우지 않음/);
+  const name = (n) => writeFileSync(file, MATCHED.replaceAll("읽기와 복제 결과를 비교", n).replace('"Use Scientist to read from both the tables." / ', ""));
+  name("옛 표와 새 표의 결과를 비교");
+  const asked = check().stdout, ids = idsIn(asked.slice(0, asked.indexOf("[다음 할 일]")));
+  assert.equal(ids.length, 2);
+  assert.match(asked, /구절: "After we verified[^\n]*\n {2}이 구절은 앞에서 읽음: 누가 we, 무엇을 두 표의 읽기 결과, 언제 After we verified that everything matched up\. 그때의 이름 "읽기와 복제 결과를 비교" 은 "같음"\n[^\n]* [0-9a-f]{6} \| <같음이나 다름>\n/);
+  assert.doesNotMatch(asked, /\n {2}(?:앞|뒤|언제): /, "읽은 구절은 다시 읽게 하지 않음");
+  more(dir, [ids[0], "다름"]);
+  more(dir, [ids[1], "같음"]);
+  assert.match(check().stdout, /적은 줄에 고칠 것 1개:\n[^\n]*앞에서 "같음" 이던 이름 "읽기와 복제 결과를 비교" 으로 되돌리면 다시 묻지 않음/);
+  writeFileSync(file, MATCHED);
+  assert.match(check().stdout, /^공통 관행 1개의 구절들이/, "앞의 이름으로 되돌리면 바로 다음 차례");
+  let r, times = 0;
+  do { name(`결과를 비교 ${times}번`); r = check(); times += 1; } while (r.status === 1 && times < 20);
+  assert.ok(r.status === 0 && times <= 7, `${times}\n${r.stdout}`);
+  const answer = sent(r.stdout);
+  assert.match(answer, /\| M-1 \| 읽기와 복제 결과를 비교(?: \(확인 못 함\))? \| 적용 \|/, "풀리지 않으면 앞에서 가린 이름으로 되돌림");
+  assert.doesNotMatch(answer, /뺀 것|찾았으나 뺌/);
+  assert.match(readFileSync(file, "utf8"), /\| 리허설 \| 읽기와 복제 결과를 비교 \|/);
+}, VERIFY));
+
+test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리게 하고, 되돌리면 다시 묻지 않음. 0건이면 겹치지 않는 까닭이 있어야 함", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
+  readAll(dir, check);
+  check();
+  writeFileSync(file, dropCommon(MATCHED));
+  const gone = check();
+  assert.equal(gone.status, 1);
+  assert.match(gone.stdout, /^앞에서 뜻을 "같음" 으로 가린 2줄이 표에서 사라짐[^]*"그룹 고유 관행" 표에 넣을 줄:\n\| 관행 \| 관점 \| 그룹 \| 출처 URL \| 원문 구절 \|\n[^]*"제외" 로 판정함[^]*"- 뺀 관행: <이름> \(<그룹>\): <까닭>"/);
+  const lines = gone.stdout.match(/^\| 읽기와 복제 결과를 비교 \|.*$/gm);
+  assert.equal(lines.length, 2);
+  writeFileSync(file, MATCHED.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("\n## 품질 기준 후보", () => `${lines.join("\n")}\n\n## 품질 기준 후보`));
+  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: /);
+  edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(readFileSync(file, "utf8"), /\| GitLab \| 자료 없음 \| 자료 없음 \| 있음 \| 있음 \|/);
+}, VERIFY));
+
+test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되돌리고, 판정이 없는 것과 견주지 않은 것을 한계에 적음", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
+  readAll(dir, check);
+  check();
+  writeFileSync(file, dropCommon(MATCHED));
+  let r = check(), times = 1;
+  for (; r.status === 1 && times < 20; times += 1) r = check();
+  assert.ok(r.status === 0 && times <= 8, `${times}\n${r.stdout}`);
+  const own = /## 그룹 고유 관행[^]*?(?=## 품질)/.exec(readFileSync(file, "utf8"))[0], answer = sent(r.stdout);
+  assert.equal(own.match(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|/gm).length, 2);
+  assert.match(answer, /\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitHub\)\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitLab\)\n/);
+  assert.match(answer, /- 검사에서 걸린 채 남은 것: 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음(?:\n|$)/);
+  assert.doesNotMatch(answer, /자료 없음: [^\n]*검토와 검증[^\n]*GitLab|GitLab\([^)]*검토와 검증/);
+  assert.equal(sent(check().stdout), answer, "되풀이해도 같음");
+  edit("| M-1 | 네 단계 이관", "| M-1 | 읽기와 복제 결과를 비교 | 적용 | 전환 전에 견줌 |\n| M-2 | 네 단계 이관");
+  assert.doesNotMatch(sent(check().stdout), /적용 판정이 없는/);
+}, VERIFY));
+
+test("칸의 잘못을 고치지 않고 줄을 지워도 알아채고, 끝내 두지 않으면 본 자료를 없다고 적지 않음", () => withPages(HOLIDAY, ({ dir, file, check, edit }) => {
+  oneStuck(dir, check);
+  assert.match(check().stdout, /고칠 것 1개/);
+  edit(/^\| 잔여량 확인 .*\n/m.exec(HOLIDAY)[0], "");
+  edit("| 리허설 | 잔여량 확인 |", "| 리허설 | 자료 못 찾음(GitLab) |");
+  edit("| M-1 | 잔여량 확인 | 적용 | 신청 화면에 보임 |\n| M-2 | 유형부터 설정 | 적용 | 1단계 |\n| M-3 |", "| M-1 | 유형부터 설정 | 적용 | 1단계 |\n| M-2 |");
+  assert.match(check().stdout, /^앞에서 뜻을 "같음" 으로 가린 1줄이 표에서 사라짐/);
+  let r = check();
+  for (let i = 0; i < 8 && r.status === 1; i += 1) r = check();
+  const answer = sent(r.stdout);
+  assert.match(answer, /찾았으나 뺌\(까닭은 한계\): GitLab\(검토와 검증\)\n/);
+  assert.match(answer, /- 검사에서 걸린 채 남은 것: 잔여량 확인 \(GitLab\): 구절을 찾은 관행인데 표에서 빠짐/);
+  assert.doesNotMatch(readFileSync(file, "utf8"), /^\| 잔여량 확인 \|/m, "가리지 못한 줄은 스크립트가 되돌리지 않음");
+}, LEAVE));
+
+test("까닭을 적거나 다름으로 고친 줄은 뺄 수 있고, 그 관점은 자료 없음이 아니라 찾았으나 뺌임", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
+  const ids = idsIn(readAll(dir, check));
+  check();
+  writeFileSync(file, dropCommon(MATCHED));
+  edit("- 웹 검색: 됨", "- 웹 검색: 됨\n- 뺀 관행: 읽기와 복제 결과를 비교 (GitLab)");
+  assert.match(check().stdout, /가린 2줄이 표에서 사라짐/, "까닭이 없으면 받지 않음");
+  edit("비교 (GitLab)", "비교 (GitLab): 두 표를 함께 쓰는 동안만의 일임\n- 뺀 관행: 읽기와 복제 결과를 비교 (GitHub): 다른 도구의 시험 방법임");
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  const answer = sent(done.stdout);
+  assert.match(answer, /\n- 찾았으나 뺌\(까닭은 한계\): GitHub\(검토와 검증\), GitLab\(검토와 검증\)\n/);
+  assert.doesNotMatch(/^- 자료 없음: .*$/m.exec(answer)[0], /검토와 검증[^S]*Stripe/);
+  for (const [line] of readFileSync(file, "utf8").matchAll(/^- 뺀 관행: .*\n/gm)) edit(line, "");
+  ids.slice(0, 2).forEach((i) => more(dir, [i, "적혀 있지 않음", "단계", "늘", "다름"]));
+  assert.doesNotMatch(check().stdout, /표에서 사라짐/, "다름은 되돌리라고 하지 않음");
+}, VERIFY));
+
+test("한 칸에 글의 말을 여럿 이어 적은 것은 하나씩 견주어 받음", () => withPages(MATCHED, ({ dir, check }) => {
+  const out = check().stdout, of = (group) => new RegExp(`^([0-9a-f]{6}) \\| 공통 관행 [^\\n]*${group}`, "m").exec(out)[1];
+  sheet(dir, idsIn(out).map((i) => (i === of("GitHub") ? [i, "gh-ost / you", "두 표", "늘", "같음"] : i === of("GitLab") ? [i, "Scientist, we", "두 표", "After we verified; started reading", "같음"] : plainRow(i))));
+  const ask = check().stdout;
+  assert.match(ask, /^공통 관행 1개의 구절들이/);
+  more(dir, [idsIn(ask)[0], "two tables, compare", "read from both / verified", "같음"]);
+  assert.equal(check().status, 0);
+  sheet(dir, idsIn(out).map((i) => (i === of("GitHub") ? [i, "gh-ost / 운영자", "두 표", "늘", "같음"] : plainRow(i))));
+  assert.match(check().stdout, /누가\("gh-ost \/ 운영자"\)가 보인 글에 없음/);
+}, VERIFY));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {

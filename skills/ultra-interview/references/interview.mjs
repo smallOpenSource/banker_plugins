@@ -4,12 +4,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lfmPages, openedPages } from './web-log.mjs';
+import { fetchPages } from './page-text.mjs';
+import { bodilessPages, lfmPages, openedPages } from './web-log.mjs';
 
 const USAGE = [
   '쓰기: node interview.mjs <명령>',
   '  new',
   '    새 임시 폴더를 만들고 항목 파일을 쓸 경로를 냄',
+  '  fetch <items.json> <주소>... [--find <말>]',
+  '    쪽을 curl 로 받아 글로 바꿔 항목 파일 옆에 두고, 찾은 말의 둘레를 보임. 받은 쪽이 있으면 0, 없으면 1',
   '  ask <items.json> [--threshold <퍼센트>]',
   '    질문 턴의 글(조사, 가정, 질문, 모호도). 처음 센 번호와 가정으로 보인 번호를 <이름>.first.json 에 적어 둠',
   '  final <items.json> [--threshold <퍼센트>] [--auto] [--nested]',
@@ -32,6 +35,8 @@ const FOLLOWS = /정하는\s*(?:값|바|절차|기준|날|기간)[^\n]{0,6}따/;
 const CONFIRMS_ALL = /틀린\s*(?:것|거|게|곳|데)[^.?!\n]{0,6}없|(?:정정|수정|고칠)[^.?!\n]{0,6}없/;
 // 하지 않은 것이지 해 보고 못 한 것이 아닌 까닭. "연결 시간 초과" 는 해당하지 않음
 const NOT_TRIED = /(?:부르|실행하|호출하|돌리)지\s*(?:않|못|안)|생략|건너[뛰뜀]|시간이?\s*(?:없|걸|부족|모자|오래)/;
+// 본문을 받지 못했다고 스스로 적은 결과
+const ADMITS = /본문(?:을|은|이)?\s*(?:확인(?:하지)?\s*(?:못|안)|없)|(?:본문|글|응답|쪽)[^.]{0,8}받지\s*못|(?:머리말|앞부분|제목|응답 코드)만|\b(?:40\d|410|429|50[0-4])\b(?![자명건개년원일쪽])/;
 // 열지 않고 검색에 나온 글만 본 주소. 연 곳으로 세지 않음
 const SUMMARY_ONLY = /검색\s*(?:결과|요약|제목)[^\n]{0,6}만|열지\s*않/;
 // 원문 구절. 이름표("원문")나 조항 번호만 따옴표에 넣은 것은 구절이 아니라 글자 수를 봄
@@ -65,6 +70,7 @@ const KOREAN_LAW = '한국 법이면 curl 로 조문이 오는 주소를 먼저 
 const LFM_DOC = ['../../lfm/SKILL.md', '../../banker-lfm/SKILL.md'].map((p) => fileURLToPath(new URL(p, import.meta.url))).find((p) => fs.existsSync(p)) || '';
 const LFM_MIN = 3; // lfm 의 웹 관문이 끝내기 전에 여는 가장 적은 자리
 const PAGES_MAX = 8;
+const FOLDER = /^banker-interview-/;
 // 글 하나를 내기 전에 돌려보내는 횟수의 끝. 넘으면 남은 잘못을 글에 드러내고 냄. 고칠 때마다 막힌 세션이 끝내 손으로 쓴 글을 보냄
 const BACK_MAX = 5;
 const UNSURE = ' (확인 못 함)';
@@ -74,10 +80,10 @@ const LFM_WRITE = [
   '- lfm 이 끝나거나 그 검사가 걸려도 답을 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적음',
   '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적음. lfm 이 이번에 실제로 연 주소만 적음'
 ];
-const nextSteps = (command) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
+const nextSteps = (command, fetch) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
   '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음',
   '2. ' + lfmCall(command)
-].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. ' + KOREAN_LAW + '. ' + LOWER,
+].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. 웹 도구가 없으면 ' + fetch + ' "<주소>" --find "<찾을 말>" 로 본문을 글로 받아 읽음. 머리말만 잘라 본 쪽은 읽은 것이 아님. ' + KOREAN_LAW + '. ' + LOWER,
   '4. 이 경로에 항목 파일을 쓰고 ask 를 실행함. E 의 basis 에는 그 쪽에서 가정을 말하는 문장을 “ ” 안에 그대로 옮김(lfm 이 옮긴 구절도 됨)').join('\n');
 
 class UsageError extends Error {}
@@ -126,7 +132,8 @@ function readDraft(file) {
   const items = d.items.map(trimmed);
   return {
     raw: d,
-    mark: /^banker-interview-/.test(path.basename(path.dirname(path.resolve(file)))) ? path.basename(path.dirname(path.resolve(file))) : '',
+    mark: FOLDER.test(path.basename(path.dirname(path.resolve(file)))) ? path.basename(path.dirname(path.resolve(file))) : '',
+    file,
     twice: repeated(file),
     items,
     live: items.filter((i) => !filled(i.removed)),
@@ -235,6 +242,16 @@ function nameOnly(r) {
   const files = r.opened.map(String).filter((s) => !/https?:\/\//.test(s)), found = files.length ? NAME_ONLY.exec(r.result) : null;
   return found ? ['내용을 열지 않은 파일이 든 것으로 보임("' + found[0] + '"). 이름만 본 파일은 지금 열어 읽거나 opened 에서 뺌. ' + files.join(', ') + ' 을(를) 모두 읽었으면 result 를 읽은 내용으로 고쳐 적음'] : [];
 }
+// 연 기록은 있으나 받은 글에 본문이 없는 주소. <head> 만 받고 "본문을 열어 확인" 이라고 적은 세션이 있음
+const isEmpty = (d, url) => d.empty.indexOf(addressKey(String(url))) >= 0;
+const emptyOf = (r, d) => (ADMITS.test(r.result) || CLAIMS_TRIED.test(r.result) ? [] : r.opened.filter((s) => isEmpty(d, s)));
+function checkBodies(d) {
+  const rows = d.research.map((r, at) => ({ at: at + 1, urls: emptyOf(r, d) })).filter((r) => r.urls.length);
+  if (!rows.length) return [];
+  const urls = Array.from(new Set(rows.flatMap((r) => r.urls)));
+  return ['research 의 ' + rows.map((r) => r.at).join(', ') + '번째 줄: ' + urls.join(', ') + ' 은(는) 받은 글에 본문이 없음(응답 코드나 앞부분의 머리말, 메뉴뿐). 지금 본문을 글로 받아 읽음: '
+    + again('fetch', [d.file].concat(urls)) + ' --find "<찾을 말>". 읽은 것으로 result 와 구절을 고침. 받지 못하면 result 에 "본문 확인 못 함(<받은 것>)" 을 적음'];
+}
 function checkResearch(d) {
   const out = [], known = d.items.map((i) => i.n);
   d.research.forEach((r, at) => {
@@ -286,6 +303,7 @@ function checkEvidence(i, d) {
   if (i.kind !== 'E') return [];
   if (!isAddress(i.url || '')) return ['E 인데 url 이 http 로 시작하는 주소 하나가 아님. 본문을 읽은 쪽의 주소를 적음. 없으면 P 로, 법이 정하는 것이면 I 로 바꿈'];
   const opened = d.research.filter((r) => r.items.indexOf(i.n) >= 0).flatMap((r) => r.opened).map((s) => addressKey(String(s)));
+  if (isEmpty(d, i.url)) return ['E 인데 연 쪽에서 받은 글에 본문이 없음. 본문을 받아 구절을 옮기거나, 받지 못하면 법이 정하는 것은 I 로, 아니면 P 로 바꿈'];
   if (opened.indexOf(addressKey(i.url)) >= 0) return [];
   return ['이 번호의 조사 줄에 ' + i.url + ' 가 없음. 열었으면 research 에 적고, 열지 않았으면 지금 엶'];
 }
@@ -416,7 +434,7 @@ function checkEach(d, record, o) {
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
-  return checkNumbers(d, record).concat(record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
+  return checkNumbers(d, record).concat(record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
 }
 
 // ---------- 글 ----------
@@ -475,7 +493,7 @@ function noMasters(d, final) {
   return ['- 전문가 작업 방식 조사 못 함: ' + cell(m.failed)].concat(opened.length ? '- 연 곳: ' + found(opened) : []);
 }
 function researchPart(d) {
-  const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), r.result]), lack = noMasters(d);
+  const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), emptyOf(r, d).length ? r.result + ' (본문 확인 못 함: 받은 글에 본문이 없음)' : r.result]), lack = noMasters(d);
   return part('조사 (질문을 내기 전에 연 것)', [].concat(d.noWeb || [], d.noWeb && rows.length ? '' : [], rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : []))
     .concat(lack.length ? part('전문가 작업 방식', lack) : []);
 }
@@ -679,6 +697,7 @@ function write(asked, argv) {
   const out = sibling(file, '.' + settle(o, asked, record) + '.md');
   forget(sibling(file, '.' + asked + '.md'));
   forget(out);
+  d.empty = d.noWeb ? [] : bodilessPages(process.env, d.mark).map(addressKey);
   const each = checkEach(d, record, o);
   Object.assign(d, { wrong: checkAll(d, record, o, each), unsure: each.map((f) => f.n), unseen: [] });
   if (sendBack(d, record, turn, o, file, again(asked, argv))) {
@@ -695,11 +714,21 @@ function write(asked, argv) {
   saveTurn(file, { told: turn.told, back: 0, compared: false });
   return 0;
 }
+// 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
+function fetchTo(argv) {
+  const at = argv.indexOf('--find'), find = at < 0 ? '' : String(argv[at + 1] || '').trim(), rest = at < 0 ? argv : argv.slice(0, at).concat(argv.slice(at + 2));
+  const [file, ...urls] = rest, odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
+  if (!urls.length || odd || (at >= 0 && !find)) throw new UsageError(odd ? '주소가 아님: ' + odd : 'fetch 는 항목 파일과 주소가 필요함');
+  const home = path.dirname(path.resolve(file)), dir = FOLDER.test(path.basename(home)) ? home : fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-'));
+  const { out, late, got } = fetchPages(dir, Array.from(new Set(urls)), find);
+  say(out.concat(late.length ? '[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ' + again('fetch', [file].concat(late)) : got ? [] : '샌드박스가 네트워크를 막았으면 승인을 한 번 청함. 아니면 같은 내용이 있는 다른 주소를 엶'));
+  return got && !late.length ? 0 : 1;
+}
 function newFolder(argv) {
   if (argv.length) throw new UsageError('new 는 인자를 받지 않음');
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json');
   say([file]);
-  process.stderr.write(nextSteps(again('ask', [file])) + '\n');
+  process.stderr.write(nextSteps(again('ask', [file]), again('fetch', [file])) + '\n');
   return 0;
 }
 
@@ -707,8 +736,9 @@ function main(argv) {
   if (argv.indexOf('--help') >= 0) { say([USAGE]); return 0; }
   try {
     if (argv[0] === 'new') return newFolder(argv.slice(1));
+    if (argv[0] === 'fetch') return fetchTo(argv.slice(1));
     if (argv[0] === 'ask' || argv[0] === 'final') return write(argv[0], argv.slice(1));
-    throw new UsageError((argv[0] ? '알 수 없는 인자: ' + argv[0] + '. ' : '') + '명령은 new, ask, final 가운데 하나');
+    throw new UsageError((argv[0] ? '알 수 없는 인자: ' + argv[0] + '. ' : '') + '명령은 new, fetch, ask, final 가운데 하나');
   } catch (e) {
     process.stderr.write('오류: ' + e.message + '\n' + (e instanceof UsageError ? USAGE + '\n' : ''));
     return 2;
