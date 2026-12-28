@@ -64,7 +64,7 @@ test("setup-insane-search 의 0단계 명령이 설치 전에 알릴 것을 출�
     const r = spawnSync("bash", ["-c", blockWith("bash", "GPTAKU_ROUTER")], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     assert.match(r.stdout, /^curl 종료 28$/m);
     const notice = r.stdout.trimEnd().split("\n").at(-1);
-    for (const w of ["답에 그대로 옮길 줄(설치 명령보다 먼저, 마지막 보고에 다시): ", "gptaku-core", "GPTAKU_ROUTER=off", "settings.json", "SessionStart 훅", "지난 대화 기록을 읽"]) assert.ok(notice.includes(w), w);
+    for (const w of ["답에 그대로 옮길 줄(설치 명령보다 먼저, 마지막 보고에 다시): ", "gptaku-core", "세션 시작 때와 요청마다", "WebFetch 가 막히면", "GPTAKU_ROUTER=off", "settings.json", "SessionStart 훅", "지난 대화 기록을 읽"]) assert.ok(notice.includes(w), w);
     assert.ok(blockWith("powershell", "GPTAKU_ROUTER").includes(`\n'${notice}'\n`));
   } finally { rmSync(bin, { recursive: true, force: true }); }
 });
