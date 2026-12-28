@@ -58,6 +58,7 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['gate-evidence.mjs', 'run-folder.mjs'] },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['gate-evidence.mjs', 'run-folder.mjs'], root: true },
   { from: 'init-dir/scripts', to: 'git-init/scripts', files: ['marker-block.mjs'] },
+  { from: 'motion-graphic-setup/scripts', to: 'vertical-pptx-setup/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
   { from: 'ralph-qa/references', to: 'git-init/scripts', files: ['payload-scan.mjs'] },
   { from: 'init-dir/scripts', to: 'tune-tmux/scripts', files: ['marker-block.mjs'] },
   { from: 'wbs-gen/scripts', to: 'progress-mon/scripts', files: ['wg-dates.mjs', 'wg-plan.mjs', 'wg-html.mjs'] },

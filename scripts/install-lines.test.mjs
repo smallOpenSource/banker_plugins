@@ -357,12 +357,11 @@ test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 �
 
   const file = "skills/vertical-pptx-setup/SKILL.md";
   const check = `node -e "require(process.argv[1] + '/pptxgenjs'); console.log('pptxgenjs ok')" "$(npm root -g)"`;
-  for (const heading of ["## 1. 빌더 설치", "## 4. 검증"]) {
-    const lines = section(file, heading).split("\n");
-    assert.ok(lines.some((l) => l.startsWith(check)) && lines.some((l) => l.startsWith("npm ls -g pptxgenjs --depth=0")), heading);
-  }
+  const lines = section(file, "## 1. 빌더 설치").split("\n");
+  assert.ok(lines.some((l) => l.startsWith(check)) && lines.some((l) => l.startsWith("npm ls -g pptxgenjs --depth=0")));
   assert.match(section(file, "## 1. 빌더 설치"), /`NODE_PATH` 를 걸지 않는다/);
-  assert.match(section(file, "## 4. 검증"), /깔린 정확한 판을 적는다: node\([^\n]*pptxgenjs\([^\n]*LibreOffice\(/);
+  // 판과 표본 덱은 스크립트가 잼(그 스킬의 setup-check.test.mjs 가 봄)
+  assert.match(section(file, "## 4. 검증"), /^bash "<S>\/scripts\/setup-check\.sh"$/m);
 });
 
 test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은 깐 것과 있던 것을 나눠 보고함", () => {
