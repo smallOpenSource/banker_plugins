@@ -33,7 +33,7 @@ else process.exitCode = a.code ?? 0;
 `;
 
 export class Kit {
-  /** after 는 보낼 글 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
+  /** after 는 보낼 글과 [다음 물음] 줄 뒤에 더 나오는 글. 주지 않으면 아무것도 없어야 함 */
   constructor(scripts, { after = /^$/ } = {}) {
     this.after = after;
     this.root = mkdtempSync(join(tmpdir(), "banker-setup-check-"));
@@ -74,25 +74,28 @@ export class Kit {
     return dir;
   }
   ran(dir) { const log = join(dir, "answers.json.log"); return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []; }
-  /** 새 셸이 fresh 폴더만 PATH 에 두는 홈에서 setup-check 를 돌린 글. now 는 이 세션의 PATH 에만 있는 폴더 */
-  check(runner, { fresh, now = [], rc = "", env = {} }) {
+  /** 새 셸이 fresh 폴더만 PATH 에 두는 홈에서 setup-check 를 돌린 글. now 는 이 세션의 PATH 에만 있는 폴더, args 는 스크립트의 인자 */
+  check(runner, { fresh, now = [], rc = "", env = {}, args = [] }) {
     const lines = `export PATH="${fresh.join(":")}"\n${rc}\n`;
     for (const f of [".bash_profile", ".zshrc"]) writeFileSync(join(this.home, f), lines);
     const base = { ...process.env, HOME: this.home, USERPROFILE: this.home, TMPDIR: join(this.root, "tmp"), TEMP: join(this.root, "tmp"), TMP: join(this.root, "tmp"), ...env };
     for (const k of Object.keys(base)) if (/^(?:HYPERFRAMES_|NODE_PATH$|LD_LIBRARY_PATH$|path$)/i.test(k) && !(k in env)) delete base[k];
-    const r = runner === "powershell" ? this.powershell(base, fresh, now) : spawnSync(`/bin/bash`, [join(this.scripts, "setup-check.sh")],
+    const r = runner === "powershell" ? this.powershell(base, fresh, now, args) : spawnSync(`/bin/bash`, [join(this.scripts, "setup-check.sh"), ...args],
       { encoding: "utf8", cwd: join(this.root, "work"), env: { ...base, SHELL: onPath(runner), PATH: [...now, join(this.root, "core")].join(":") } });
     assert.equal(r.status, 0, `${runner}: ${r.stderr}${r.stdout}`);
     const sent = /^\[보낼 글\]\r?\n[\s\S]*\n\[보낼 글 끝\]\r?\n/.exec(r.stdout);
     assert.ok(sent, r.stderr + r.stdout);
-    assert.match(r.stdout.slice(sent[0].length), this.after);
+    const next = /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `([^\n]*)`\r?\n/.exec(r.stdout.slice(sent[0].length));
+    assert.ok(next, r.stdout);
+    assert.ok(next[1].endsWith(`setup-check.${runner === "powershell" ? "ps1" : "sh"}"${args.map((a) => ` ${a}`).join("")}`), next[1]);
+    assert.match(r.stdout.slice(sent[0].length + next[0].length), this.after);
     assert.deepEqual(readdirSync(join(this.root, "tmp")).filter((n) => n.startsWith("banker-check")), [], "임시 폴더가 남음");
     return parse(r.stdout);
   }
-  powershell(base, fresh, now) {
+  powershell(base, fresh, now, args) {
     const { home, env } = pwshEnv(base);
     try {
-      return spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", join(this.scripts, "setup-check.ps1")], { encoding: "utf8", cwd: join(this.root, "work"),
+      return spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", join(this.scripts, "setup-check.ps1"), ...args], { encoding: "utf8", cwd: join(this.root, "work"),
         env: { ...env, HOME: this.home, USERPROFILE: this.home, ComSpec: WIN ? process.env.ComSpec : join(this.root, "cmd"), T_FRESH: fresh.join(delimiter), PATH: [...now, WIN ? join(process.env.SystemRoot, "System32") : join(this.root, "core")].join(delimiter) } });
     } finally { rmSync(home, { recursive: true, force: true, maxRetries: 5 }); }
   }

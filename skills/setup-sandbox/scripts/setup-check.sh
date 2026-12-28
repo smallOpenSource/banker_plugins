@@ -122,3 +122,5 @@ check_toml
 check_codex
 check_claude
 finish
+# 이 스킬만의 마지막 줄. 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
+echo "[적을 때] [보낼 글] 에 없는 것은 새 셸에서 확인했다고 적지 않음"

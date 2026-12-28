@@ -616,6 +616,12 @@
 - `ultra-chain`: critic 좌석의 답을 다 받고도 어느 에이전트가 어느 좌석인지 가르지 못해 구현 단계를 `stopped` 로 끝내던 것. 이제 `chain-ledger.mjs` 가 좌석마다 붙일 이름을 먼저 내고, 이름이 없으면 부른 설명과 지시에 적힌 좌석 번호로 찾는다. 그래도 모르면 에이전트마다 다른 점(설명, 처음 갈라지는 줄, 판정, 끝난 때)과 고친 명령을 보여 많아야 네 번 돌려보낸다.
 - `ultra-chain`: 기대 출력 폴더 안에 OMC 의 훅이 만든 `.omc` 폴더를 승인 뒤에 고친 기대 출력으로 세던 것. 이제 `.omc`, `.omx`, `.git` 폴더는 세지 않는다. 다른 폴더 안의 `.omc` 를 구현 전에 바뀐 제품 코드로 세던 것도 고쳤다.
 - `ultra-chain`: `chain-final.mjs` 가 낸 글을 두고 손으로 쓴 요약을 마지막 답으로 보내던 것. 이제 출력의 끝에 사용자가 이 출력을 보지 못한다는 것과 답의 첫 줄을 적는다.
+- `setup-python`, `/banker:setup`: 설치로 새로 생긴 `python3` 를 재지 않고 설치되어 있지 않다거나 바꾸지 않았다고 답하던 것. 여러 스킬의 명령을 한 덩어리로 다시 쓰면서 확인 줄이 빠졌고, Windows 의 확인에는 `python3` 가 없었다. 이제 설치 전의 `python3` 를 한 줄로 찍고, 설치 뒤에는 `scripts/setup-check.sh`(Windows 는 `.ps1`)가 새 셸에서 `python3` 의 판과 자리, pipx, uv 를 재어 보낼 글을 낸다. Windows 의 스토어 스텁은 없음(스토어 스텁)으로 적는다. `/banker:setup` 은 명령을 묶어 돌려도 각 스킬의 검증 명령을 설치 뒤에 그대로 돌린다.
+- `setup-java`: "새 터미널에서 되는 것" 을 물으면 환경을 비운 셸(`env -i`)의 결과로 스크립트와 `bash -c` 에서 `JAVA_HOME` 이 비어 있다고 답하고, systemd 서비스에 `/etc/environment` 를 권하던 것. 새 터미널을 재는 명령이 Windows 에만 있었다. 이제 동봉한 스크립트가 세 OS 에서 새 터미널의 java, javac, keytool, `JAVA_HOME` 을 재고(Linux 와 macOS 는 거기서 띄운 `bash -c` 까지) 보낼 글을 낸다.
+- `vertical-pptx-setup`: 빌더(pptxgenjs, python-pptx)가 이미 있는지 보지 않고 설치부터 하던 것. 이제 감지가 있는 빌더의 판과 자리를 한 줄로 내고, 하나라도 있으면 깔지 않고 검증으로 간다.
+- `setup-sandbox`: 새 셸에서 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 답하던 것. 확인 스크립트의 끝과 검증 절에 글에 없는 것은 그렇게 적지 말라고 적었다. git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것도 고쳐, git 이 없으면 그렇다고 알리고 넘어간다.
+- `vertical-pptx-setup`, `setup-sandbox`, `setup-python`, `setup-java`: 뒤이어 "새 터미널에서 되나" 를 물으면 다시 재지 않고 앞의 결과를 옮기던 것. 이제 확인 스크립트가 출력의 맨 끝에 같은 명령을 다시 돌리라고 적는다. `vertical-pptx-setup` 은 pptxgenjs 로 충분할 때 없는 python-pptx 를 깔라고 하던 것도 고쳐, 칠 명령이 없다고 적는다. Python 3.9 미만에 깔린 python-pptx 는 빌더가 받지 않으므로 된다고 적지 않는다.
+- `setup-tmux`: git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것. 이제 git 이 없으면 그렇다고 알리고 넘어간다.
 - `deep-research`: 검증자가 보지 않은 요약 문장이 확신 표시를 달고 나가 틀린 말이 답에 들어가던 것. 이제 `finish.json` 의 `summary` 에는 주장의 번호와 차례만 적고, 글은 스크립트가 살아남은 주장 그대로 낸다. 문장이 든 옛 꼴은 돌려보낸다.
 - `deep-research`: 한계에 검증 표 수를 틀리게 옮겨 적던 것. 자유 글의 표 수와 검증자 이야기를 돌려보내고, 살아남은 주장에 나온 반증 표와 그 까닭은 스크립트가 싣는다. 검증자가 연 쪽도 마무리 앞에 알린다.
 - `refresh-readme`: 값을 손으로 적은 명령을 돌리고 재대조했다고 보고하던 것. 고친 뒤 근거 파일을 다시 읽은 명령만 재대조로 치고, 보고에는 돌린 명령과 출력을 적는다. 다시 읽지 않은 것은 "다시 보지 않음" 으로 적는다.

@@ -94,8 +94,6 @@ test("setup-java: 관리자 명령은 시스템 PATH 의 맨 앞에 JDK 21 을 �
 });
 const FRESH = {
   "docs-setup": ["python --version", "java -version", "dot -V", "plantuml -version"],
-  "setup-java": ["java -version", "javac -version", "where java"],
-  "setup-python": ["python --version", "py -3.11 --version", "pipx --version", "uv --version"],
 };
 // Windows 가 아니면 cmd 를 흉내 내, 부른 명령을 그대로 찍고 준 종료 코드를 남긴다.
 const fakeCmd = (code) => `function cmd { $global:LASTEXITCODE = ${code}; "불림: $($args[1])" }`;

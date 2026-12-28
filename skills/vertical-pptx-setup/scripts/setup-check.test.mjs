@@ -2,12 +2,13 @@
 // 실행: node --test skills/vertical-pptx-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPython } from "../../../scripts/test-fixtures/find-python.mjs";
-import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
@@ -68,7 +69,7 @@ for (const shell of RUNNERS) {
     has(python.ok, /pdf-ok/);
     assert.deepEqual(python.no, []);
     const node = kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL))] });
-    has(node.note, /^python-pptx 는 쓸 수 없음\. 빌더는 둘 중 하나면 충분해/);
+    has(node.note, /^python-pptx 는 쓸 수 없음\. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨\. 칠 명령은 없음/);
   });
 
   test(`${shell}: 죽은 확인을 통과로 적지 않고 나머지를 끝까지 잼`, () => {
@@ -101,7 +102,7 @@ for (const shell of RUNNERS) {
 }
 
 test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 찍고 덱을 씀", () => {
-  const { bin: python, skip: missing } = findPython("pass", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
+  const { bin: python, skip: missing } = findPython("import sys; sys.exit(sys.version_info < (3, 9))", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
   assert.ok(python, missing);
   const lib = join(kit.root, "lib"), deck = join(kit.root, "p.pptx"), run = (env) => spawnSync(python, [...(env ? [] : ["-S"]), join(HERE, "sample-deck.py"), deck], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: "", ...env } });
   assert.equal(run().status, 3);
@@ -110,6 +111,10 @@ test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 �
   const good = run({ PYTHONPATH: lib });
   assert.equal(good.stdout.trim(), "python-pptx 9.9", good.stderr);
   assert.equal(readFileSync(deck, "utf8"), "deck");
+  // build_a4p.py 가 받지 않는 판. 낮은 파이썬이 없어 판만 바꿔 돌림
+  const old = join(kit.root, "old.pptx"), code = `import runpy, sys; sys.version_info = (3, 6, 8); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0])`;
+  const low = spawnSync(python, ["-c", code, join(HERE, "sample-deck.py"), old], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: lib } });
+  assert.deepEqual([low.status, low.stdout.trim(), existsSync(old)], [3, "python-pptx needs Python 3.9+ here (this is 3.6)", false], low.stderr);
 });
 
 test("PowerShell 파일은 BOM 으로 시작하고, setx 를 주지 않으며, SKILL.md 4절이 같은 한 줄을 다시 돌리게 함", () => {
@@ -132,4 +137,48 @@ test("감지 블록은 Windows 에서 sudo 줄을 내지 않고, 다른 OS 에�
     const r = spawnSync("bash", ["-c", `uname() { echo ${os}; }; sudo() { return ${code}; }\n${lines[0]}`], { encoding: "utf8" });
     assert.deepEqual([r.stdout, r.status], [want, 0], os);
   }
+});
+
+const SKILL = read("../SKILL.md").replace(/\r\n/g, "\n"), SAID = "답에 그대로 옮길 줄: 설치 전 빌더: ";
+/** 0절에서 이미 깔린 빌더를 찾는 자리만. 셸마다 하나 */
+const builders = (fence) => {
+  const part = SKILL.slice(SKILL.indexOf("## 0. 감지"), SKILL.indexOf("### 네트워크 확인"));
+  const block = [...part.matchAll(new RegExp(`\`\`\`${fence}\\n([\\s\\S]*?)\`\`\``, "g"))].map((m) => m[1]).find((b) => b.includes(SAID));
+  return fence === "bash" ? block.slice(block.indexOf("B=$(")) : block;
+};
+/** 전역, 이 폴더, python 에 빌더가 있고 없는 네 경우와 나와야 할 글 */
+const CASES = [["", false, false, /^없음$/], [GLOBAL, false, false, /^pptxgenjs@4\.0\.1\(전역\)$/], ["", true, false, /^pptxgenjs@4\.0\.1\(이 폴더\)$/], ["", false, true, /^python-pptx@1\.0\.2\(python[\d.]*\)$/], [GLOBAL, true, true, /^pptxgenjs@4\.0\.1\(전역\) pptxgenjs@4\.0\.1\(이 폴더\) python-pptx@1\.0\.2\(python[\d.]*\)$/]];
+function project(name, own) {
+  const dir = join(kit.root, name);
+  mkdirSync(dir);
+  if (own) modules(join(dir, "node_modules"));
+  // npm 이 쓰는 꼴(두 칸 들여쓰기)
+  if (own) writeFileSync(join(dir, "node_modules", "pptxgenjs", "package.json"), JSON.stringify({ name: "pptxgenjs", version: "4.0.1" }, null, 2));
+  return dir;
+}
+test("0절의 bash 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
+  CASES.forEach(([root, own, py, want], i) => {
+    const dir = kit.bin(["npm", ...(py ? ["python3.11"] : [])], { "npm ls -g pptxgenjs --depth=0": { out: root ? "/usr/lib\n└── pptxgenjs@4.0.1\n" : "/usr/lib\n└── (empty)\n", code: root ? 0 : 1 }, "python3.11 -c import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '(python3.11)')": { out: "python-pptx@1.0.2(python3.11)\n" } });
+    // 표준 입력이 소켓이면 bash 가 원격 셸로 보고 ~/.bashrc 를 읽어 PATH 가 바뀜
+    const r = spawnSync("/bin/bash", ["-c", builders("bash")], { cwd: project(`sh${i}`, own), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: kit.home, PATH: `${dir}:${join(kit.root, "core")}` } });
+    assert.ok(r.stdout.startsWith(SAID), r.stdout + r.stderr);
+    assert.match(r.stdout.slice(SAID.length).trim(), want);
+  });
+});
+test("0절의 PowerShell 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: PS ? false : "pwsh 가 없음" }, () => {
+  const { home, env } = pwshEnv(), file = join(kit.root, "builders.ps1");
+  try {
+    CASES.forEach(([root, own, py, want], i) => {
+      // Windows 가 아니면 cmd 와 npm.cmd 가 없어 함수로 흉내 냄
+      const fake = `function Get-Command([string]$Name) { ${py ? "$Name" : "if ($Name -eq 'npm.cmd') { $Name }"} }\nfunction npm.cmd { '${root.replaceAll("'", "''")}' }\nfunction cmd { if ($args[1] -like 'python3 *') { $global:LASTEXITCODE = 0; '1.0.2' } else { $global:LASTEXITCODE = 9009 } }`;
+      writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${builders("powershell")}\n`);
+      const cwd = project(`ps${i}`, own), r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { cwd, encoding: "utf8", env });
+      assert.ok(r.stdout.startsWith(SAID), r.stdout + r.stderr);
+      assert.match(r.stdout.slice(SAID.length).trim(), want);
+      assert.equal(r.stderr, "");
+    });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+test("1절은 이미 되는 빌더가 있으면 깔지 않고 검증으로 가라는 말로 시작함", () => {
+  assert.match(SKILL, /^## 1\. 빌더 설치[^\n]*\n\n\*\*0절의 `설치 전 빌더:` 줄에 하나라도 있으면 아무 빌더도 깔지 않고 4절의 검증으로 간다\.\*\*/m);
 });

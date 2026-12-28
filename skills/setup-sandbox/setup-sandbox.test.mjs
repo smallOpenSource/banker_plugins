@@ -200,6 +200,19 @@ test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄�
   assert.equal(said(), "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: cargo. 없던 것: bwrap socat rustc codex");
 });
 
+test("safe.directory 블록은 git 이 있을 때만 적고, 없으면 없다고 말하고 종료 0 으로 끝남", NOT_WINDOWS, () => {
+  const block = blockAfter("## 5. 폴드인"), home = newDir("git home"), bin = newDir("git bin");
+  assert.ok(readFileSync(new URL("../setup-tmux/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n").includes(block), "setup-tmux 도 같은 블록을 씀");
+  const run = () => spawnSync("/bin/bash", ["-c", block], { cwd: home, encoding: "utf8", env: { HOME: home, PATH: bin } });
+  const none = run();
+  assert.deepEqual([none.status, none.stderr], [0, ""]);
+  assert.match(none.stdout, /^git 이 없어 safe\.directory 를 적지 않음\./);
+  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
+  assert.equal(run().stdout, "config --global --add safe.directory *\nconfig --global --get-all safe.directory\n");
+  assert.match(SKILL, /^if \(Get-Command git -ErrorAction SilentlyContinue\) \{ git config --global --add safe\.directory '\*'; /m);
+  assert.match(SKILL, /`\[보낼 글\]` 에 없는 명령[^\n]*새 셸에서 확인했다고 적지 않는다/);
+});
+
 test("Claude Code 배선은 설치, Codex 배선, 검증이 끝난 뒤의 마지막 단계다", () => {
   const heads = [...SKILL.matchAll(/^## (.*)$/gm)].map((m) => m[1]), at = (re) => heads.findIndex((h) => re.test(h));
   assert.ok(at(/^4\. .*rust/) < at(/^6\. Codex 배선/) && at(/^6\. /) < at(/^7\. 검증/) && at(/^7\. /) < at(/^8\. Claude Code 배선/), heads.join(" / "));

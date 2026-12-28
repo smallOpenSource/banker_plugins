@@ -45,7 +45,7 @@ function Test-Python {
       return
     }
   }
-  if ($script:Builder) { Say note 'python-pptx 는 쓸 수 없음. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨' }
+  if ($script:Builder) { Say note 'python-pptx 는 쓸 수 없음. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨. 칠 명령은 없음(깔 필요가 없음)' }
   else { Say no '덱을 만드는 꾸러미: 되는 것을 찾지 못함(pptxgenjs, python-pptx). 하나면 충분함. 칠 명령: `npm.cmd i -g pptxgenjs@4`' }
 }
 
