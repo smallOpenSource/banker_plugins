@@ -442,6 +442,68 @@ test("observedOf keeps the baseline apart and gateToTest reads a timeout as a fa
   assert.deepEqual([t.status, /시간 초과/.test(t.note)], ["fail", true]);
 });
 
+test("a gate's test counts are read from node:test's own lines, and left out where there are none or the runner lost them", () => {
+  const read = (text, more = {}) => { const { tests, pass, fail, skipped } = gateToTest({ id: "tests", cmd: "x", verdict: "pass", exit: 0, ...more }, { text }, false, "qa/local-r1.md"); return [tests, pass, fail, skipped]; };
+  assert.deepEqual(read("ok 1 - a\n# tests 5\n# suites 0\n# pass 4\n# fail 1\n# cancelled 0\n# skipped 0\n"), [5, 4, 1, 0]);
+  assert.deepEqual(read("\u001B[34mℹ tests 2\u001B[39m\r\nℹ pass 2\r\nℹ fail 0\r\nℹ skipped 0\r\n# tests 3\n# pass 3\n# fail 0\n# skipped 0"), [5, 5, 0, 0], "two runs in one command");
+  for (const [text, more] of [["2 passed\n", {}], ["# tests 2\n", {}], ["# tests 1\n# pass 1\n# fail 0\n", { pipesLost: true }]]) assert.deepEqual(read(text, more), [undefined, undefined, undefined, undefined]);
+});
+
+// The run of 2026-12-29: the gates were run again after a fix (iteration 4) and only the verdict was recorded, so the last
+// answer showed iteration 3, the tree before the fix.
+test("ralph-qa's approval takes the gates it read from evidence.md when the chain left them out", () => {
+  const g = fresh("gates-fill");
+  const dir = runUpTo("build", { runtime: "claude" });
+  writeFileSync(join(dir, "05-baseline.md"), `\`${g}\`\n`);
+  say(dir, "qa", "started");
+  const at = (ms) => new Date(Date.now() + ms).toISOString();
+  const kept = [];
+  const gate = (iter, pass, endedAt) => {
+    const text = `# tests ${pass}\n# pass ${pass}\n# fail 0\n# skipped 0\n`;
+    writeFileSync(join(g, `out-${iter}.txt`), text);
+    kept.push({ kind: "observed", id: "tests", iter, cmd: "node --test", verdict: "pass", exit: 0, endedAt, output: join(g, `out-${iter}.txt`), outputSha256: sha(text) });
+    writeFileSync(join(g, "evidence.md"), kept.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  };
+  const cli = (...args) => { const [out, err] = [sink(), sink()]; return { code: main(args, out, err), err: err.text, json: out.text ? JSON.parse(out.text) : null }; };
+  const verdict = (result, round) => { const file = join(dir, ".event.json"); writeFileSync(file, JSON.stringify({ round, verdict: { by: "ralph-qa", result } })); return cli("event", dir, "--stage", "qa", "--status", "note", "--file", file, "--report", reportAt(reportText(result))); };
+  const local = () => readEvents(dir).events.filter((e) => e.stage === "qa" && e.tests).map((e) => [e.round, e.tests[0].pass]);
+  gate(0, 1, at(-60000));
+  gate(3, 2, at(0));
+  assert.equal(cli("gates", dir, "--file", join(g, "evidence.md"), "--round", "3").code, 0);
+  gate(4, 5, at(5));
+  assert.equal(verdict("ITERATE", 1).code, 0);
+  assert.deepEqual(local(), [[3, 2]], "nothing is filled in for a dissent");
+  while (Date.now() < Date.parse(kept.at(-1).endedAt)) { /* the fill is noted after the gate ended */ }
+  const r = verdict("APPROVE", 2);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(local(), [[3, 2], [4, 5]]);
+  assert.deepEqual(readEvents(dir).events.slice(-2).map((e) => e.verdict?.result ?? "gates"), ["gates", "APPROVE"], "ahead of the verdict that read them");
+  assert.ok(existsSync(join(dir, "qa", "local-r4.md")));
+  assert.equal(verdict("APPROVE", 3).code, 0);
+  assert.equal(local().length, 2, "recorded once");
+});
+
+test("with no gates on record at all the approval is sent back twice with the command, then taken, and a person is told", () => {
+  const dir = runUpTo("build", { runtime: "claude" });
+  say(dir, "qa", "started");
+  const cli = (status, body, ...more) => { const err = sink(); writeFileSync(join(dir, ".event.json"), JSON.stringify(body)); const code = main(["event", dir, "--stage", "qa", "--status", status, "--file", join(dir, ".event.json"), ...more], sink(), err); return [code, err.text]; };
+  const approve = () => cli("note", { round: 1, verdict: { by: "ralph-qa", result: "APPROVE" } }, "--report", reportAt(reportText("APPROVE")));
+  for (const nth of [1, 2]) {
+    const [code, err] = approve();
+    assert.equal(code, 2);
+    assert.match(err, new RegExp(`지금 ${nth}번째\\)\\.\\n\\[지금 할 일\\][^\\n]*gate-evidence\\.mjs" run [^\\n]*--iter 1 [^\\n]*chain-ledger\\.mjs" gates [^\\n]*--round 1`));
+  }
+  assert.deepEqual(approve(), [0, ""]);
+  assert.deepEqual(cli("done", { summary: "끝" }), [0, ""]);
+  const told = () => ledgerChecklist(dir, readEvents(dir).events).filter((c) => /이 머신에서 돌린 시험의 기록이 없음/.test(c.item)).length;
+  assert.equal(told(), 1);
+  const meta = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
+  delete meta.fillsGates;
+  writeFileSync(join(dir, "run.json"), JSON.stringify(meta));
+  say(dir, "qa", "started");
+  assert.deepEqual(approve(), [0, ""], "a run from before is not asked");
+});
+
 test("a ralph-qa end word with its cause keeps the word before the parenthesis as result and the cause in note", () => {
   const e = checkEvent({ stage: "qa", status: "note", round: 3, verdict: { by: "ralph-qa", result: "ITERATE", note: "ITERATE(한도 소진, 원인 gate) 게이트(관측): tests = fail" } });
   assert.equal(e.verdict.result, "ITERATE");

@@ -86,7 +86,7 @@ function leftOver(sum, events, bad) {
   const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}` : "");
   return [
     ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}${why(s)}`),
-    ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result))
+    ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result) && !s.lastVerdict?.onlyOutside)
       .flatMap((s) => (s.lastVerdict?.blockers ?? []).map((b) => `${s.label}의 풀리지 않은 blocker(${s.lastVerdict.by}): ${clip(b, 500)}`)),
     ...testsOf(events).filter((t) => t.status !== "pass").map((t) => `시험 ${t.where}: ${word(t.status)}${t.note ? `. ${clip(t.note, 300)}` : ""}`),
     ...latestVisual(events).filter((v) => v.verdict !== "pass").map((v) => `화면 ${v.name}: ${v.verdict ? word(v.verdict) : `판정 ${NONE}`}`),
