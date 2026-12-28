@@ -298,16 +298,16 @@ test('보낼 글: 구간의 완성본 시각과 잘라 낸 시간을 셈해 적�
   // 실제로 틀리게 답한 편집: 4초 조각 둘, 뒤의 것은 0~3초만 씀
   const clips = [{ id: 'slide-right', name: '조각 1: 왼쪽에서 오른쪽으로' }, { id: 'fall-down', name: '조각 2: 위에서\n아래로' }];
   assert.deepEqual(sentOf([{ id: 'slide', slot: 'slide-right' }, { id: 'drop', slot: 'fall-down', start: 0, end: 3 }], { clips }).slice(0, 11), [
+    '완성본 보고(사용자께 드리는 보고이며, 올릴 글이 아님)',
     '완성본: /영상/out/a-1.mp4',
-    '길이: 7.00초',
-    '크기: 720x1280, 초당 24장',
+    '길이: 7.00초, 크기: 720x1280, 초당 24장',
     '구간(완성본의 시각):',
     '- slide: 0.00초 ~ 4.00초, "조각 1: 왼쪽에서 오른쪽으로" 1판',
     '- drop: 4.00초 ~ 7.00초(영상의 끝), "조각 2: 위에서 아래로" 1판',
     '잘라 낸 시간(받은 조각의 시각): "조각 2: 위에서 아래로" 1판의 3.00초 ~ 4.00초(완성본 7.00초, drop 의 끝)',
     '동작이 끝나기 전에 끝날 수 있음: 완성본 7.00초(drop 의 끝). 조각을 잘라 낸 자리이니 직접 봐 주십시오.',
     '받은 조각의 소리(크기를 맞추기 전): -29.5 LUFS, 가장 큰 순간 -15.7 dBTP("조각 1: 왼쪽에서 오른쪽으로" 1판, "조각 2: 위에서 아래로" 1판)',
-    '완성본의 소리(크기를 맞춘 뒤): 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 음악이나 말소리를 청하지 않은 영상입니다. 조각에 든 소리가 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
+    '완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 -16.1 LUFS, 가장 큰 순간 -5.2 dBTP. 음악이나 말소리를 청하지 않았지만, 받은 조각에 소리가 들어 있어 완성본에서도 들립니다. 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)',
     '계획한 길이: 8초보다 1.00초 짧음',
   ]);
 });
@@ -345,7 +345,7 @@ test('보낼 글: 받은 조각의 소리와 완성본의 소리를 이름을 �
 });
 
 // 2026-12-28 세션: -29.5 LUFS 의 소리를 끄고 "원래 소리가 거의 없었고", 모음 그림만 보고 "이음매가 자연스럽고" 라고 답함
-test('보낼 글: 끈 소리는 잰 값과 함께 구간마다 적고, 원래 소리가 없으면 끈다고 하지 않음. 이음매와 움직임은 확인하지 못했다고 함', () => {
+test('보낼 글: 끈 소리는 잰 값과 함께 구간마다 적고, 원래 소리가 없으면 끈다고 하지 않음. 이음매와 움직임은 재지 못한다고 함', () => {
   const sound = (items, more) => sentOf(items, more).find((l) => /^완성본의 소리/.test(l));
   const [on, off] = [{ id: 'x', slot: 'a' }, { id: 'y', slot: 'b', sound: 'mute' }];
   const told = '. 받은 조각에 있던 소리를 끈 구간: ';
@@ -355,11 +355,13 @@ test('보낼 글: 끈 소리는 잰 값과 함께 구간마다 적고, 원래 �
   assert.ok(!sound([on]).includes(told));
   for (const heard of [null, { lufs: -70, peak: -99, seconds: 4 }]) assert.equal(sound([off], { silent: true, heard }), '완성본의 소리: 없음');
   const lines = sentOf([on, off]);
-  assert.match(lines[lines.length - 1], /정지 그림으로만 보았습니다\. 이음매와 움직임이 자연스러운지[^\n]*확인하지 못했습니다/);
+  assert.match(lines[lines.length - 1], /^도구는 [^\n]*만 잽니다\. 이음매와 움직임이 자연스러운지[^\n]*재지 못합니다/);
+  assert.doesNotMatch(lines.join(), /그림으로만 보았/, '모음 그림을 열었는지는 도구가 모름');
   // 할 일은 JSON 의 한 칸이라 따옴표와 역슬래시가 없어야 그대로 읽힘
   const next = sendNext(lines);
-  assert.ok(next.endsWith(`끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`));
-  assert.equal(JSON.stringify(sendNext(['완성본: C:\\영상\\a.mp4', '끝'])).includes('\\'), false);
+  assert.ok(next.endsWith(`첫 줄은 '${lines[0]}', 끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`));
+  assert.equal(JSON.stringify(next).includes('\\'), false);
+  assert.ok(!next.includes('/영상/'), '첫 줄과 끝 줄에는 경로가 없음');
 });
 
 test('보낼 글: 구간이 몇이든 10~15줄이고 하나도 빠지지 않음', () => {
@@ -368,7 +370,7 @@ test('보낼 글: 구간이 몇이든 10~15줄이고 하나도 빠지지 않음'
     assert.ok(lines.length >= 10 && lines.length <= 15, `${n}: ${lines.length}`);
     for (let i = 0; i < n; i += 1) assert.ok(lines.join('\n').includes(`s${i}: ${(i * 4).toFixed(2)}초 ~ `), `${n} 가운데 ${i}`);
     assert.match(lines.at(-2), /AI 로 만들었다고 밝혀/);
-    assert.match(lines.at(-1), /확인하지 못했습니다\. 처음부터 끝까지 직접 보고 들어/);
+    assert.match(lines.at(-1), /재지 못합니다\. 처음부터 끝까지 직접 보고 들어/);
   }
 });
 

@@ -2,12 +2,13 @@
 // 이 PC 가 붐벼도 맞도록 시간에 기대는 단언은 하지 않음
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { OPEN_SIDE } from "./lens.mjs";
 import { readPlan } from "./plan.mjs";
 import { browserPath } from "./player.mjs";
 import { outcome } from "./report.mjs";
@@ -138,6 +139,12 @@ const run = (...args) => new Promise((done) => {
   for (const s of [p.stdout, p.stderr]) s.on("data", (d) => out.push(d));
   p.on("close", (code) => done({ code, text: Buffer.concat(out).toString("utf8") }));
 });
+/** JPEG 의 너비와 높이 */
+function sizeOf(file) {
+  const b = readFileSync(file);
+  for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+  throw new Error("JPEG 가 아님: " + file);
+}
 async function play(name, target, device, plan) {
   const dir = join(tmp, name), opened = await run("open", target, "--device", device, "--because", device === "pc" ? "PC 게임이야" : "휴대폰 게임이야", "--out", dir);
   assert.equal(opened.code, 0, opened.text);
@@ -145,6 +152,7 @@ async function play(name, target, device, plan) {
   let last;
   for (let i = 0; i < 6; i++) { last = await run("run", dir, "--limit", "240"); if (last.code === 0 || !/남은 일이 있음/.test(last.text)) break; }
   assert.equal(last.code, 0, last.text);
+  for (const f of readdirSync(dir).filter((v) => v.endsWith(".jpg"))) assert.ok(Math.max(...sizeOf(join(dir, f))) <= OPEN_SIDE, `${f}: ${sizeOf(join(dir, f))}`);
   const read = readPlan(join(dir, "plan.json")), state = readState(dir);
   return { dir, plan: read, log: last.text, outs: Object.fromEntries(read.rows.map((r) => [r.n, outcome(r, read, state)])) };
 }

@@ -119,7 +119,7 @@ function playPictures(state) {
   return Object.entries(state.enter).map(([d, e]) => (e.ok ? DEVICES[d].name + '의 게임 화면: ' + e.file + ' (들어간 방법: ' + (wayName(e.acts, d) || '바로 시작') + ')'
     : DEVICES[d].name + '에서 게임에 들어가지 못함: ' + e.tried.join(' / ')));
 }
-const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값',
+const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 둘이면 둘 다 적음', '- before, after: 조작 앞뒤 그림에서 본 자리나 값. 해 본 횟수는 스크립트가 적으므로 쓰지 않음',
   '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음',
   '- looks 의 확대 그림도 열어 그 항목에 code 와 again(확대 그림에서 다시 본 것)을 적음. 다시 보니 멀쩡하면 그 항목을 지움'];
 function afterRun(dir, plan, state, lost) {

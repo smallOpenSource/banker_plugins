@@ -8,10 +8,11 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, busyNear, followsTouch, happenings, isThing, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
-import { keyOf, leftFor } from "./player.mjs";
+import { OPEN_SIDE, sheetSize } from "./lens.mjs";
+import { DEVICES, keyOf, leftFor } from "./player.mjs";
 import { lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
-import { PLAYS, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
+import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -215,6 +216,21 @@ test("판정이 잰 것과 맞지 않으면 돌려보냄", () => {
   assert.match(no({ verdict: "확인하지 못함", because: "조준이 안 맞음" }, false), /방법이 셋 이상/);
   assert.equal(verdictProblem({ ...pressed({ verdict: "확인하지 못함", because: "조준이 안 맞음" }, false), tried: ["ㄱ", "ㄴ", "ㄷ"] }), "");
   assert.match(measuredWords(pressed({}, true, { moved: [{ dx: -80, dy: 1 }] })), /옮겨 간 쪽: 왼쪽 80 화소/);
+});
+// 2026-12-28 세션: 두 번 하고 다른 방법 세 가지를 해 본 줄의 뒤 그림에 "타이틀 그대로(3번 모두)" 라고 적음
+test("앞뒤 그림의 칸에 적은 횟수가 해 본 횟수와 다르면 돌려보내고, 줄이나 장의 번호는 횟수로 보지 않음", () => {
+  const no = (after, more) => verdictProblem({ ...pressed({ after, verdict: "결함" }, false), ...more });
+  for (const after of ["타이틀 그대로(3번 모두)", "3회 다 그대로", "그대로. 5번 다."]) assert.match(no(after), /횟수와 다름. 횟수를 지우고/, after);
+  for (const after of ["타이틀 그대로(2번 모두)", "3번 줄과 같음", "3번 다시 봐도 그대로", "점수 3", "12번 장 모두 그대로"]) assert.equal(no(after), "", after);
+  assert.equal(no("3번 모두 멈춤", { hung: 3, froze: true }), "", "멈춘 판의 수");
+});
+test("모델이 여는 그림의 긴 변은 2000 화소를 넘지 않음", () => {
+  const long = (spec) => { const s = sheetSize(spec); return Math.max(s.width, s.height); }, cells = (n) => Array(n);
+  for (const wide of [true, false]) for (let n = 1; n <= 20; n++) assert.ok(long({ ...closeShape(wide, n), strip: 70, cells: cells(n) }) <= OPEN_SIDE, `${wide} ${n}`);
+  const over = sheetSize({ across: 4, w: 260, h: 400, strip: 70, cells: cells(16) });
+  assert.deepEqual([over.width, over.height, Math.floor(over.height * over.scale)], [1100, 2082, 2000], "칸을 잘못 정해도 줄여서 냄");
+  assert.equal(OPEN_SIDE, 2000);
+  for (const d of Object.values(DEVICES)) assert.ok(Math.max(d.width, d.height) + 44 <= OPEN_SIDE, "눈금 그림");
 });
 test("다시 재어 갈리는 줄은 바뀜 도 그대로 도 아니고, 근거를 적어 확인하지 못함 으로 둘 수 있음", () => {
   const cols = 10, rows = 10, on = (...cells) => Array.from({ length: 100 }, (x, i) => (cells.indexOf(i) >= 0 ? "1" : "0")).join(""), none = on(), hit = on(44, 45, 46), far = on(81, 82, 83);

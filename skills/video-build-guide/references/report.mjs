@@ -1,6 +1,7 @@
 /*
  * 완성본을 건넬 때 사용자에게 보낼 글. 완성본의 시각은 모두 합칠 때 놓은 장 수로 셈함.
  */
+import { replyEnds } from './common.mjs';
 import { rate, soundState } from './measure.mjs';
 
 const MOST = 4; // 구간을 적는 줄의 상한. 넘으면 한 줄에 여럿을 담아 글 전체를 15줄 안에 둠
@@ -93,8 +94,8 @@ function filmSound(kit, segments, silent, { lufs, peak }) {
   if (silent) return `완성본의 소리: 없음${muted}`;
   const asked = kit.music || kit.voices?.length || kit.clips.some((c) => c.say);
   const kept = segments.some((s) => s.sound !== 'mute' && soundState(s.source.heard) !== 'none');
-  const off = !asked && kept ? '. 음악이나 말소리를 청하지 않은 영상입니다. 조각에 든 소리가 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
-  return `완성본의 소리(크기를 맞춘 뒤): 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}${muted}`;
+  const off = !asked && kept ? '. 음악이나 말소리를 청하지 않았지만, 받은 조각에 소리가 들어 있어 완성본에서도 들립니다. 필요 없으면 말씀해 주십시오. 끄고 다시 합칠 수 있습니다(edits.json 의 sound: mute)' : '';
+  return `완성본의 소리: 있음(들림). 크기를 맞춘 뒤 전체 ${lufs} LUFS, 가장 큰 순간 ${peak} dBTP${off}${muted}`;
 }
 
 function planText(length, frames, fps) {
@@ -114,9 +115,9 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
   const fps = rate(kit.fps).value;
   const rows = segments.map((s, i) => segmentText(kit, s, segments[i - 1], { frames, fps, silent }));
   return [
+    '완성본 보고(사용자께 드리는 보고이며, 올릴 글이 아님)',
     `완성본: ${file}`,
-    `길이: ${sec(frames, fps)}`,
-    `크기: ${values.size}, 초당 ${Number(fps.toFixed(3))}장`,
+    `길이: ${sec(frames, fps)}, 크기: ${values.size}, 초당 ${Number(fps.toFixed(3))}장`,
     '구간(완성본의 시각):',
     ...folded(rows, MOST).map((r) => `- ${r}`),
     cutText(kit, segments, fps),
@@ -125,13 +126,10 @@ export function reportLines({ file, kit, segments, frames, silent, values }) {
     filmSound(kit, segments, silent, values),
     planText(kit.length, frames, fps),
     'AI 로 만든 영상입니다. 공개할 때 AI 로 만들었다고 밝혀 주십시오. 다시 압축한 파일이라 서비스가 파일 안에 넣은 출처 정보는 사라졌을 수 있습니다.',
-    '완성본은 잰 값과 정지 그림으로만 보았습니다. 이음매와 움직임이 자연스러운지, 말의 뜻, 어색한 표정, 틀린 숫자는 확인하지 못했습니다. 처음부터 끝까지 직접 보고 들어 주십시오.',
+    '도구는 길이, 크기, 소리 크기, 갑자기 바뀌는 화면만 잽니다. 이음매와 움직임이 자연스러운지, 말의 뜻, 어색한 표정, 틀린 숫자는 재지 못합니다. 처음부터 끝까지 직접 보고 들어 주십시오.',
   ];
 }
 
-/**
- * 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음.
- * 그대로 보내라는 말만으로는 새로 쓴 요약을 보내므로, 맨 끝에서 답의 처음과 끝을 짚음. 첫 줄은 경로라 앞 글자만 적음
- */
+/** 글 뒤에 두는 할 일. 앞에 두면 긴 글을 읽는 사이에 잊음. */
 export const sendNext = (lines) => '모음 그림을 보고, 서비스가 넣은 표시가 잘리거나 가려졌으면 고쳐 다시 만듦. 괜찮으면 serve --dir D --stop 으로 서버를 끄고, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). 더할 말은 그 아래에 한두 줄만. 뒤에 시각, 소리, 잘라 낸 곳을 물어도 이 글의 값만 이름과 함께 옮기고, 글에 없는 시각과 장면은 짐작하지 않음. '
-  + `마지막 답의 첫 줄은 '${lines[0].split(' ')[0]}' 으로 시작하는 줄, 끝 줄은 '${lines[lines.length - 1]}' 이고 그 사이까지 모두 ${lines.length}줄임. 새로 쓴 요약은 마지막 답이 아님`;
+  + replyEnds(lines);

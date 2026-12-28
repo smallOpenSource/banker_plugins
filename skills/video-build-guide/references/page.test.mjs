@@ -29,7 +29,7 @@ function made(t) {
   assert.equal(run('init', '--dir', dir).code, 0);
   const r = run('page', '--dir', dir);
   assert.equal(r.code, 0);
-  assert.match(r.next, /첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 사용자에게 말함/);
+  assert.match(r.next, /\[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄/);
   return dir;
 }
 const editKit = (dir, fn) => { const f = path.join(dir, 'kit.json'); const kit = JSON.parse(fs.readFileSync(f, 'utf8')); fn(kit); fs.writeFileSync(f, JSON.stringify(kit)); };
@@ -55,14 +55,19 @@ async function live(t, dir) {
   return client(server.address().port);
 }
 
-test('page: 옮겨 적을 줄은 JSON 바로 앞에 나오고, 페이지를 만들지 못하면 나오지 않음', (t) => {
+// 2026-12-28 세션: "옮겨 적을 줄" 하나로 냈더니 기준일의 말을 빼고 답함
+test('page: 보낼 글은 JSON 바로 앞에 나오고 할 일의 끝이 첫 줄, 끝 줄, 줄 수를 짚음. 페이지를 만들지 못하면 나오지 않음', (t) => {
   const dir = made(t);
-  const lines = () => { const r = vbg(['page', '--dir', dir]); return { code: r.code, last: r.last, told: r.out.trim().split('\n').slice(0, -1).filter((l) => l.startsWith('마지막 답에 적을 것: ')), before: r.out.trim().split('\n').at(-2) }; };
-  const good = lines();
-  assert.deepEqual([good.code, good.told], [0, [good.before]]);
-  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'next', 'file', 'errors', 'notes']);
+  const good = vbg(['page', '--dir', dir]);
+  const sent = /\n\[보낼 글\]\n([^]*?)\n\[보낼 글 끝\]\n[^\n]*\n$/.exec(good.out)[1].split('\n');
+  assert.equal(good.code, 0);
+  assert.ok(sent.includes(`작업 페이지: ${path.join(dir, 'index.html')}`), sent.join('\n'));
+  assert.ok(sent.some((l) => / 값은 확인한 날을 알 수 없음\.$/.test(l)), sent.join('\n'));
+  assert.deepEqual(Object.keys(good.last), ['code', 'reason', 'file', 'errors', 'notes', 'next']);
+  assert.ok(good.last.next.endsWith(`첫 줄은 '${sent[0]}', 끝 줄은 '${sent.at(-1)}' 이고 그 사이까지 모두 ${sent.length}줄임. 새로 쓴 요약은 마지막 답이 아님`), good.last.next);
   editKit(dir, (k) => { k.clips[0].prompt = ''; });
-  assert.deepEqual([lines().code, lines().told], [1, []]);
+  const bad = vbg(['page', '--dir', dir]);
+  assert.deepEqual([bad.code, bad.out.includes('[보낼 글]')], [1, false]);
 });
 
 test('어긋남이 있으면 페이지를 만들지 않고, --force 면 만듦', (t) => {

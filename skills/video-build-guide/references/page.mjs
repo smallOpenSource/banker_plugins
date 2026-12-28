@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkKit, printReport } from './check.mjs';
-import { CODE, HERE, LAYOUT_LIMIT, layoutFile, loadKit, slotsOf, writeWhole, wrong } from './common.mjs';
-import { tellLine } from './proof.mjs';
+import { CODE, HERE, LAYOUT_LIMIT, layoutFile, loadKit, printReply, replyEnds, slotsOf, writeWhole, wrong } from './common.mjs';
+import { pageLines } from './proof.mjs';
 import { loadSpecs, rowFor, rowsFor, useOf } from './spec.mjs';
 import { latest } from './store.mjs';
 
@@ -111,6 +111,7 @@ export function runPage(dir, force) {
   const file = path.join(dir, 'index.html');
   if (fs.existsSync(file) && !pageSlots(fs.readFileSync(file, 'utf8')).length) throw wrong(`이 도구가 만들지 않은 index.html 은 덮지 않음: ${file}`, '영상 폴더를 따로 만들어 --dir 로 줌');
   writeWhole(file, pageOf(viewOf(dir, kit)));
-  console.log(tellLine(rep.used));
-  return { code: CODE.ok, reason: rep.errors.length ? `어긋남 ${rep.errors.length}건을 둔 채 페이지를 만듦` : '작업 페이지를 만듦', next: 'serve 로 띄우고 주소를 사용자에게 줌. 첫 조각을 보내기 전에 서비스 화면의 길이, 비율, 그림 수 상한을 봐 달라고 사용자에게 말함. 위의 "마지막 답에 적을 것" 줄을 마지막 답에 그대로 옮김', file, ...found };
+  const lines = pageLines(file, rep.used);
+  printReply(lines);
+  return { code: CODE.ok, reason: rep.errors.length ? `어긋남 ${rep.errors.length}건을 둔 채 페이지를 만듦` : '작업 페이지를 만듦', file, ...found, next: `serve 로 띄운 뒤, [보낼 글] 과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄(사용자는 이 출력을 보지 못함). serve 가 낸 주소와 더할 말은 그 아래에 씀. ${replyEnds(lines)}` };
 }
