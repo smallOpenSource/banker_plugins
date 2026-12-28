@@ -10,7 +10,8 @@
  *               range <start> <end> <file>  lines of a tracked or listed file the verdict needs
  *               file <path>               a base or rule file; gate <path> a saved gate output
  *               review <path>             what to review outside the diff (an ignored folder, a file
- *                                         outside the repo); with one, an empty diff is no stop
+ *                                         outside the repo); with one, an empty diff is no stop, and every
+ *                                         seat is told that it judges a document (DOC_ONLY in seat-files.mjs)
  *             A relative path is from the repo root. Blank lines and # lines are skipped.
  * buildPayload writes, removing the last try's first:
  *   prompt.md  short.md, the diff with the listed new files, each part of spec.md under its own
@@ -38,7 +39,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
-import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText } from "./seat-files.mjs";
+import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -558,7 +559,7 @@ function assemble(ctx, spec, tree) {
     throw new Stop("no-diff", "보낼 diff 가 없다", ["무시되는 폴더나 저장소 밖의 검토 대상이면 review 줄을 더한다"]);
   }
   const raw = Buffer.concat([diff, ...spec.filter((u) => u.kind !== "new").map((u) => unitOf(ctx, u))]);
-  return { raw, unsent };
+  return { raw, unsent, docOnly: !diff.length }; // an empty diff got here by a review line alone
 }
 
 // ---- the rule files the author left out: a run whose spec.md held package.json alone was approved by three seats, and
@@ -628,7 +629,7 @@ function seatsFor(o) {
   return seats;
 }
 
-function writeSeats(o, { dir, id, top, short, rules, gated }) {
+function writeSeats(o, { dir, id, top, short, rules, gated, docOnly }) {
   const seats = seatsFor(o);
   const { body, request } = partsOf(short, id);
   if (!request) return { seats: [], siSeat: null, siSeatWhy: SI_WHY };
@@ -636,7 +637,7 @@ function writeSeats(o, { dir, id, top, short, rules, gated }) {
     if (markerCount(Buffer.from(text), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
   }
   for (const { iter, raw } of o.prior?.answers.values() || []) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
-  const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior,
+  const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior, docOnly,
     gateLine: gated ? null : o.noGates ? `게이트: 선언 없음(${o.noGates})` : "게이트: 이 입력에 게이트 출력이 없고, 없는 까닭도 받지 않았다" };
   for (const s of seats) writeFileSync(join(dir, s.file), seatText(s, x), { mode: 0o600 });
   return { seats: seats.map((s) => ({ seat: s.seat, prompt: promptOf(join(dir, s.file), WIN) })), siSeat: join(dir, "si-seat.md") };
@@ -653,20 +654,21 @@ export function buildPayload(o) {
   const { dir, repo, base, id, env = process.env } = o;
   checkId(id);
   for (const f of [...OUTPUTS, ...readdirSync(dir).filter((n) => isSeatFile(n) || /^raw-\d+\.md$/.test(n))]) removeFile(join(dir, f));
-  const short = readShort(dir, id, o.adversarial);
+  const given = readShort(dir, id, o.adversarial);
   const spec = readSpec(readAuthor(dir, "spec.md"));
   const { top, git } = topLevel(repo, env, dir);
   const tree = baseTree(git, base);
   const ctx = { git, top, idx: join(dir, "idx.md") };
   try {
     copyIndex(git, top, ctx.idx);
-    const { raw, unsent } = assemble(ctx, spec, tree);
+    const { raw, unsent, docOnly } = assemble(ctx, spec, tree);
+    const short = docOnly ? withDocOnly(given, id) : given;
     const found = rootRuleFiles(top);
     const rules = missingRuleFiles(ctx, spec, tree, found);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
-    const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate") });
+    const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate"), docOnly });
     writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
     const todo = [rules.length ? ruleFilesTodo(rules) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,

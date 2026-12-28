@@ -105,6 +105,17 @@ test("a weak test an earlier round named and the last one does not is marked as 
   assert.deepEqual(lines, [`알림: 시험 약점(참고), 반복 1 ${INNER[2]}(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음): a.mjs:1 옛것`, `알림: 시험 약점(참고), 반복 2 ${INNER[2]}: b.mjs:2 그대로`]);
 });
 
+test("a weak test keeps its own code marks, however its label is marked", (t) => {
+  const w = world(t);
+  const forms = [["시험 약점(참고): `a.mjs:1` 은 종료 코드만 봄", "`a.mjs:1` 은 종료 코드만 봄"], ["- **시험 약점(참고):** `b.mjs:2` 는 x", "`b.mjs:2` 는 x"], ["`시험 약점(참고)`: `c.mjs:3`", "`c.mjs:3`"], ["> * `시험 약점(참고):` `d.mjs:4`", "`d.mjs:4`"],
+    ["`시험 약점(참고): e.mjs:5 는 x`", "e.mjs:5 는 x"], ["**시험 약점(참고)**\uff1a **f.mjs:6** 은 x", "**f.mjs:6** 은 x"], ["**시험 약점(참고):**g.mjs:7", "g.mjs:7"], ["**`시험 약점(참고)`:** h.mjs:8 의 `x`", "h.mjs:8 의 `x`"], ["시험 약점(참고): i.mjs:9 와 `y`", "i.mjs:9 와 `y`"]];
+  const p = w.prepare();
+  p.json.seats.forEach((s, i) => w.claude(`weak${i}x`, s.prompt, [`${i === 2 ? `${forms.map(([l]) => l).join("\n")}\n` : "답\n"}VERDICT: ${A}`]));
+  const { dir } = w.run(["verdicts", "--iter", "1", "--from", p.d]).json;
+  const said = w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("시험 약점"));
+  assert.deepEqual(said, forms.map(([, what]) => `알림: 시험 약점(참고), 반복 1 ${INNER[2]}: ${what}`));
+});
+
 test("a seat told something other than prepare's line is named, and the source-independent one costs the framing mark", (t) => {
   const w = world(t);
   const text = w.run(["report", "--dir", judged(w, [[A, A, A]], [undefined, undefined, "이 diff 를 보라"]), "--runtime", "claude", "--no-gates", "x"]).json.text.join("\n");
