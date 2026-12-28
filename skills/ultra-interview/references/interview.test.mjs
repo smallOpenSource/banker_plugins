@@ -1545,16 +1545,17 @@ test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 �
   passes(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
 });
 
+// 법령 주소의 꼴을 가짜 서버의 경로에 둠. curl 설정(CURL_HOME)으로 이름을 돌리면, 경로에 한글이 있을 때 Windows 의 curl 이 그것을 읽지 않아 진짜 사이트로 나감
 test('fetch 는 법령 주소에서 조문이 오지 않으면 까닭을 알림', async () => {
-  const server = http.createServer((q, s) => { const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
+  const seen = [], server = http.createServer((q, s) => { seen.push(q.url); const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), port = server.address().port, base = 'http://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
-  for (const name of ['.curlrc', '_curlrc']) fs.writeFileSync(path.join(dir, name), 'connect-to = "www.law.go.kr:80:127.0.0.1:' + port + '"\nnoproxy = "*"\n');
-  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: { ...ENV, CURL_HOME: dir }, encoding: 'utf8' }, (e, out) => done(out)));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), base = 'http://127.0.0.1:' + server.address().port + '/www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
+  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: ENV, encoding: 'utf8' }, (e, out) => done(out)));
   try {
     const out = await call(base + '&joNo=002100&mode=10', base + '&joNo=021000&mode=10', base + '&joNo=099900&mode=10', base + '&mode=10', base + '&joNo=2100&mode=10');
     const why = out.split('\n').filter((l) => l.startsWith('[조문 없음]')).map((l) => l.replace(/^.*mode=10: /, ''));
     assert.deepEqual(why, ['joNo=021000 은 제210조임. 제21조면 joNo=002100 로 엶', '그 이름의 법에 그 조가 없음. joNo 를 빼고 법 전체를 받아 이름과 조를 봄', '그 이름의 법이 없음. 정식 이름을 찾아 다시 엶', 'joNo 는 여섯 자리임(조 네 자리와 가지 번호 두 자리)'], out);
+    assert.equal(seen.length, 5, '모두 가짜 서버로 감');
   } finally { server.close(); }
 });
 
