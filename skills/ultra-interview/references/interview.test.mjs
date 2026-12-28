@@ -16,9 +16,17 @@ after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
 // 저장소 파일을 요구하지 않는 빈 폴더에서 돌림
 const run = (...args) => runIn(ROOT, ...args);
-function runIn(cwd, ...args) {
-  const r = spawnSync(process.execPath, [TOOL, ...args], { encoding: 'utf8', cwd });
+function once(cwd, ...args) {
+  return onceWith(TOOL, cwd, ...args);
+}
+function onceWith(tool, cwd, ...args) {
+  const r = spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', cwd });
   return { code: r.status, out: r.stdout, err: r.stderr };
+}
+// 처음 보는 짝은 한 번 견주라고 돌려보내므로, 그때는 고치지 않고 다시 실행함
+function runIn(cwd, ...args) {
+  const r = once(cwd, ...args);
+  return /^꼴은 모두 맞음/.test(r.out) ? once(cwd, ...args) : r;
 }
 let seq = 0;
 function draftFile(d) {
@@ -30,15 +38,21 @@ function draftFile(d) {
 }
 // masters 를 다루지 않는 시험의 초안에는 lfm 을 마친 줄을 채움. 비운 초안은 { masters: undefined } 로 씀
 const MASTERS = [{ m: 'M-1', practice: '작게 나눠 배포한다', verdict: '제외', note: '한 번만 배포함' }];
+// 사용자의 말을 다루지 않는 시험의 초안에는 답한 말과 그 번호를 채움. 비운 초안은 { replies: undefined } 로 씀
+const HEARD = (items) => {
+  const mine = items.filter((i) => i.how === '사용자 답변').map((i) => i.n);
+  return { replies: ['정한 대로 해 줘. 나머지는 추천대로 해'], heard: [{ said: '정한 대로 해 줘', items: mine, note: mine.length ? undefined : '맡김' }, { said: '나머지는 추천대로 해', note: '맡김' }] };
+};
 function save(file, d) {
-  const full = d && d.items && !('masters' in d) ? Object.assign({ masters: MASTERS }, d) : d;
+  const talk = d && d.items && !('replies' in d) && d.items.some((i) => i.how || i.stuck) ? HEARD(d.items) : {};
+  const full = d && d.items && !('masters' in d) ? Object.assign({ masters: MASTERS }, talk, d) : d && d.items ? Object.assign(talk, d) : d;
   fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(full, null, 2));
 }
-const body = (out) => out.slice(out.indexOf('\n\n') + 2);
+const body = (out) => (/^\[(?:보낼|넘길) 글\]\n([^]*)^\[(?:보낼|넘길) 글 끝\]\n/m.exec(out) || [])[1];
 const ask = (d, ...more) => run('ask', draftFile(d), ...more);
 
 const WEB = { items: [], opened: 'https://example.com/a', result: '읽음' };
-const E = (n, more) => Object.assign({ n, text: '로그인 = OAuth 2.0', kind: 'E', url: 'https://example.com/a', basis: '4.1절' }, more);
+const E = (n, more) => Object.assign({ n, text: '로그인 = OAuth 2.0', kind: 'E', url: 'https://example.com/a', basis: '4.1절 “Sign in with OAuth 2.0.”' }, more);
 const I = (n, more) => Object.assign({ n, text: '로그인 = 구글 계정', kind: 'I', basis: 'README.md' }, more);
 const P = (n, more) => Object.assign({ n, text: '사유 입력이 필수인가?', kind: 'P' }, more);
 const draft = (...items) => ({ items, research: [Object.assign({}, WEB, { items: items.filter((i) => i.kind === 'E').map((i) => i.n) })] });
@@ -64,8 +78,14 @@ function answered(d) {
   Object.assign(at(6), { decided: '무료 등급에서도 이 기능을 연다', how: '사용자 답변' });
   Object.assign(at(7), { decided: '이관 중 서비스를 멈추지 않는다', how: '추천' });
   next.items.push({ n: 8, text: '이관을 맡을 팀은 어디인가?', kind: 'P', decided: '이관은 운영팀이 맡는다', how: '사용자 답변' });
+  next.items.push({ n: 9, text: '첫 판에 통계 화면을 넣는가?', kind: 'P', decided: '통계 화면은 넣지 않는다', how: '사용자 답변' });
+  next.replies = ['답할게. 무료 등급에서도 열어 줘. 이관은 운영팀이 맡아. 첫 판에 통계는 필요 없어. 나머지는 추천대로 정해 줘'];
+  next.heard = [
+    { said: '답할게', note: '인사' }, { said: '무료 등급에서도 열어 줘', items: [6] }, { said: '이관은 운영팀이 맡아', items: [8] },
+    { said: '첫 판에 통계는 필요 없어', items: [9] }, { said: '나머지는 추천대로 정해 줘', note: '맡김' },
+  ];
   next.masters = [
-    { m: 'M-1', practice: '이관 전에 되돌리기를 연습한다', verdict: '적용', items: [7] },
+    { m: 'M-1', practice: '서비스를 멈출 수 있는 한도를 먼저 정한다', verdict: '적용', items: [7] },
     { m: 'M-2', practice: '이관 전담 조직을 둔다', verdict: '제외', note: '운영팀이 한 팀뿐임' },
   ];
   return next;
@@ -83,12 +103,6 @@ test('SKILL.md 의 예로 forms.md 의 두 틀이 그대로 나오고, 같은 �
   assert.equal(run('final', file).out, done.out);
 });
 
-test('질문 턴의 출력은 조사 표에 연 자리만 적으라고 알리고, 그 줄은 보낼 글 밖에 있음', () => {
-  const r = ask(draft(E(1), P(2)));
-  assert.match(r.out, /^\[확인\] 조사 표에는 이번에 실제로 연 자리만 적음: https:\/\/example\.com\/a\. /);
-  assert.doesNotMatch(body(r.out), /\[확인\]|\[보낼 글\]/);
-});
-
 // ---------- 되풀이된 잘못 ----------
 
 test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감', () => {
@@ -97,7 +111,7 @@ test('법이 정할 만한 질문은 까닭과 연 자리가 있어야 지나감
     refused(draft(E(1), P(2, { text, notLaw: '회사가 정함' })), /research 에 이 번호로 연 자리/);
     const d = draft(E(1), P(2, { text, notLaw: '조문에 기간이 없음' }));
     d.research[0].items.push(2);
-    assert.match(passes(d), /#2 .*\[P, 조사에서 답 없음\]/);
+    assert.match(passes(d), /^- \*\*#2\*\* .* \[P, 조사에서 답 없음\]$/m);
   }
 });
 
@@ -149,7 +163,7 @@ test('E 후보였던 항목은 조사 줄이 있어야 P 나 I 로 내려감', (
   refused(draft(E(1), law), /#2 E 후보인데 조사 줄이 없음/);
   const d = draft(E(1), law);
   d.research.push({ items: [2], opened: ['https://example.com/law'], result: '200 이나 조문 없음' });
-  assert.match(passes(d), /\| 2 \| 연차 일수 = [^|]* \| I \| - \| 본문 확인 못 함/);
+  assert.match(passes(d), /\| 2 \| 연차 일수 = [^|]* \| I \| 본문 확인 못 함/);
 });
 
 test('읽지 못한 법에 값을 적거나, 법을 따른다면서 확인 못 했다고 적지 않으면 막음', () => {
@@ -185,7 +199,7 @@ test('웹을 열지 않은 초안은 까닭이 있어야 지나가고, 그 줄�
   refused(d(undefined), /연 웹 주소가 하나도 없음/);
   refused(d('웹 조사 불가: 검색 도구가 없음'), /오류가 아님/);
   refused(d('인터넷이 안 됨'), /가운데 하나여야 함/);
-  assert.match(passes(d('웹 조사 불가: curl: (6) Could not resolve host')), /^조사 \(질문을 내기 전에 연 것\)\n웹 조사 불가: curl: \(6\)[^\n]*\n\n\| 항목 \|/);
+  assert.match(passes(d('웹 조사 불가: curl: (6) Could not resolve host')), /^## 조사 \(질문을 내기 전에 연 것\)\n\n웹 조사 불가: curl: \(6\)[^\n]*\n\n\| 항목 \|/);
   for (const why of ['웹 도구가 꺼짐', '조사 안 함(`--no-research`)']) passes(d(why));
   passes({ items: [P(1)], noWeb: '조사 안 함(`--no-research`)' });
 });
@@ -207,24 +221,24 @@ test('처음에 센 번호가 사라지면 막고, 범위 밖이라고 적으면
   assert.match(gone.out, /처음에 센 #3 이\(가\) 사라짐/);
   const said = finish(file, [E(1), P(2, DONE), P(3, { removed: '통계는 다음 판' }), P(4, { ...DONE, how: '사용자 답변' })]);
   assert.equal(said.code, 0, said.out);
-  assert.match(said.out, /^전체 항목 : 3 {3}\(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 범위 밖\(통계는 다음 판\)\)$/m);
+  assert.match(said.out, /^- 전체 항목: 3 \(처음 3, 루프 중 추가 1: #4, 삭제 1: #3 범위 밖\(통계는 다음 판\)\)$/m);
 });
 
 test('질문을 다시 보내도 처음 번호는 그대로이고, 늘어난 번호가 글에 나옴', () => {
   const file = asked(E(1), P(2));
   save(file, draft(E(1), P(2, DONE), P(3)));
   const again = run('ask', file);
-  assert.match(again.out, /\n정한 것\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]*\| 2 \| 사유 입력이 필수인가\? \| 사유는 선택 입력 \| 추천 \|[^]*\n가정 \(/);
-  assert.match(again.out, /^모호도 1\/3 = 33\.3%[^\n]*\n항목 3개 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
-  assert.match(finish(file, [E(1), P(2, DONE), P(3, DONE)]).out, /^전체 항목 : 3 {3}\(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
+  assert.match(again.out, /\n## 정한 것\n\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]*\| 2 \| 사유 입력이 필수인가\? \| 사유는 선택 입력 \| 추천 \|[^]*\n## 가정 \(/);
+  assert.match(again.out, /^\*\*모호도 1\/3 = 33\.3%\*\*[^\n]*\n\n항목 3개 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
+  assert.match(finish(file, [E(1), P(2, DONE), P(3, DONE)]).out, /^- 전체 항목: 3 \(처음 2, 루프 중 추가 1: #3, 삭제 0\)$/m);
 });
 
 test('가정이 정한 것으로 옮겨가도 내역의 합이 전체와 같음', () => {
   const file = asked(E(1), I(2), I(3), P(4));
   const r = finish(file, [E(1), I(2), P(3, { decided: '로그인은 사내 계정', how: '사용자 답변', said: '로그인은 사내 계정으로 해' }), P(4, DONE)]);
-  assert.match(r.out, /^내역 {6}: E 1 \(URL 첨부\) \/ I 1 \(추론 표시\) \/ P 2 \(사용자 답변 1: #3, 추천 1: #4\)$/m);
-  assert.match(r.out, /^모호도 {4}: 0\/4 = 0\.0%/m);
-  assert.match(r.out, /^판정 {6}: 통과$/m);
+  assert.match(r.out, /^- 내역: E 1 \(URL 첨부\) \/ I 1 \(추론 표시\) \/ P 2 \(사용자 답변 1: #3, 추천 1: #4\)$/m);
+  assert.match(r.out, /^- 모호도: 0\/4 = 0\.0%/m);
+  assert.match(r.out, /^- 판정: 통과$/m);
 });
 
 test('답과 추천이 섞인 방법, 짝이 없는 칸, 가정에 적은 방법을 막음', () => {
@@ -246,9 +260,9 @@ test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막
 test('진전 없이 멈춘 항목은 미달로 냄', () => {
   const r = finish(asked(E(1), P(2)), [E(1), P(2, { stuck: '결정할 사람이 없음' })]);
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^미해결 {4}: 1\n {2}#2 {2}사유 입력이 필수인가\? \(닫히지 않은 까닭: 결정할 사람이 없음\)$/m);
-  assert.match(r.out, /^모호도 {4}: 1\/2 = 50\.0%/m);
-  assert.match(r.out, /^판정 {6}: 미달 \(남은 항목 #2\)$/m);
+  assert.match(r.out, /^- 미해결: 1\n {2}- #2 사유 입력이 필수인가\? \(닫히지 않은 까닭: 결정할 사람이 없음\)$/m);
+  assert.match(r.out, /^- 모호도: 1\/2 = 50\.0%/m);
+  assert.match(r.out, /^- 판정: 미달 \(남은 항목 #2\)$/m);
   assert.match(r.out, /미해결 1: #2\)$/m);
 });
 
@@ -256,10 +270,10 @@ test('임계값: 34개면 미해결 1개까지 통과하고, 바꾼 값은 글�
   const many = (n) => Array.from({ length: n - 1 }, (_, k) => I(k + 2));
   const stuck = P(1, { stuck: '아직 모름' });
   const with34 = finish(asked(P(1), ...many(34)), [stuck, ...many(34)]);
-  assert.match(with34.out, /^판정 {6}: 통과$/m);
-  assert.doesNotMatch(with34.out, /^주의/m);
+  assert.match(with34.out, /^- 판정: 통과$/m);
+  assert.doesNotMatch(with34.out, /^- 주의/m);
   const with33 = finish(asked(P(1), ...many(33)), [stuck, ...many(33)]);
-  assert.match(with33.out, /^주의 {6}: 항목 33개라[^\n]*\n판정 {6}: 미달/m);
+  assert.match(with33.out, /^- 주의: 항목 33개라[^\n]*\n- 판정: 미달/m);
   assert.match(passes(draft(E(1), P(2)), '--threshold', '50'), /임계값 50%, 기본 3% 에서 바꿈\. 미해결 1개까지 통과/);
 });
 
@@ -267,7 +281,7 @@ test('--auto 는 보수적 가정을 받고, 통과가 아니라 사람 확인 �
   const items = [E(1), P(2, { decided: '사유는 필수', how: '보수적 가정' })];
   const file = draftFile({}), r = finish(file, items, {}, '--auto');
   assert.equal(r.code, 0, r.out);
-  assert.match(r.out, /^판정 {6}: 사람 확인 없음/m);
+  assert.match(r.out, /^- 판정: 사람 확인 없음/m);
   assert.match(r.out, /보수적 가정 1: #2\)$/m);
   assert.equal(finish(asked(E(1), P(2)), items).code, 1);
 });
@@ -305,20 +319,30 @@ test('둘째 ask 에서 처음 나온 가정도 기억함', () => {
 
 test('마지막 글의 가정은 확인받았는지를 머리에 적음', () => {
   const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
-  assert.match(finish(file, items).out, /^가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)$/m);
-  assert.match(finish(file, items, { confirmed: '다 읽어 봤어. 틀린 것 없어' }).out, /^가정 \(사용자가 확인함: "다 읽어 봤어\. 틀린 것 없어"\)$/m);
-  assert.match(finish(file, items, {}, '--auto').out, /^가정 \(사람이 확인하지 않음\)$/m);
+  assert.match(finish(file, items).out, /^## 가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)$/m);
+  assert.match(finish(file, items, { confirmed: '다 읽어 봤어. 틀린 것 없어' }).out, /^## 가정 \(사용자가 확인함: "다 읽어 봤어\. 틀린 것 없어"\)$/m);
+  assert.match(finish(file, items, {}, '--auto').out, /^## 가정 \(사람이 확인하지 않음\)$/m);
 });
 
 // ---------- 글을 낸 다음 ----------
 
-const headOf = (out) => out.slice(0, out.indexOf('\n\n'));
+const tailOf = (out) => /^\[(?:보낼|넘길) 글 끝\]\n([^]*)$/m.exec(out)[1];
+const SEND = /\[지금 할 일\] 사용자는 이 출력을 보지 못함\. 두 표지 사이의 줄을 모두 그대로[^\n]*빼거나 바꾸거나 요약하는 줄이 없음\.[^\n]*items\.\w+\.md\n$/;
+
+// 실제 세션(2026-12-28 Windows): 글 앞의 "그대로 보냄" 을 보고도 근거와 URL 열을 빼고 다시 썼다
+test('할 일은 글 뒤에 나오고, 글 앞에는 표지만 있음', () => {
+  const file = asked(E(1), P(2));
+  for (const out of [run('ask', file).out, finish(file, [E(1), P(2, DONE)]).out]) {
+    assert.match(out, /^\[보낼 글\]\n## /);
+    assert.match(tailOf(out), SEND);
+    assert.doesNotMatch(body(out), /\[(?!P\])[^\]\n]*\]/);
+  }
+});
 
 test('final 은 확인이나 마무리 차례에 다시 실행하라고 보낼 글 밖에서 알림', () => {
   const file = asked(E(1), P(2)), r = finish(file, [E(1), P(2, DONE)]);
-  assert.match(headOf(r.out), /^\[다음 차례\] [^\n]*마무리하라고 하면[^\n]*confirmed[^\n]*final[^\n]*다시 실행[^\n]*\n\[보낼 글\] /);
-  assert.ok(headOf(r.out).includes(file));
-  assert.doesNotMatch(body(r.out), /\[다음 차례\]|\[보낼 글\]/);
+  assert.match(tailOf(r.out), /^\[다음 차례\] [^\n]*마무리하라고 하면[^\n]*confirmed[^\n]*final[^\n]*다시 실행[^\n]*\n\[지금 할 일\] /);
+  assert.ok(tailOf(r.out).includes(file));
 });
 
 test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어 가라고 함', () => {
@@ -326,11 +350,11 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
   for (const flags of [['--nested'], ['--auto', '--nested']]) {
     const r = finish(file, items, {}, ...flags);
     assert.equal(r.code, 0, r.out);
-    assert.match(headOf(r.out), /^\[이어 갈 일\] 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*items\.final\.md[^\n]*같은 턴에서[^\n]*다음 단계/);
-    assert.doesNotMatch(r.out, /\[보낼 글\]|\[다음 차례\]/);
+    assert.match(tailOf(r.out), /^\[이어 갈 일\] 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*items\.final\.md[^\n]*같은 턴에서[^\n]*다음 단계[^\n]*\n$/);
+    assert.doesNotMatch(r.out, /\[보낼 글\]|\[다음 차례\]|\[지금 할 일\]/);
     assert.equal(body(r.out), fs.readFileSync(file.replace(/\.json$/, '.final.md'), 'utf8'));
   }
-  assert.match(headOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[보낼 글\] /);
+  assert.match(tailOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[지금 할 일\] /);
   assert.equal(run('ask', file, '--nested').code, 2);
 });
 
@@ -338,11 +362,10 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
 test('확인을 적은 뒤의 final 은 머리와 끝 물음까지 채운 글을 마지막 답으로 냄', () => {
   const file = asked(E(1), P(2), P(3)), items = [E(1), P(2, DONE), P(3, { decided: '팀장', how: '사용자 답변' })];
   const before = finish(file, items), after = finish(file, items, { confirmed: '틀린 것 없어. 마무리해 줘' });
-  assert.match(headOf(after.out), /^\[마지막 답\] [^\n]*이 글이 마지막 답임\.[^\n]*다시 쓰지 않고, 글자 그대로 보낸 뒤 턴을 끝냄\n\[보낼 글\] /);
-  assert.doesNotMatch(headOf(after.out), /\[다음 차례\]/);
-  assert.match(body(after.out), /^요구사항 확정: 전체 3개 \(사용자 답변 1, 추천 1, 확인받은 가정 1, 미해결 0\)\n\n정한 것\n[^]*\n내역 [^\n]*\n\n이 요구사항으로 구현할까요\?\n$/);
-  assert.doesNotMatch(before.out, /\[마지막 답\]|요구사항 확정|구현할까요/);
-  for (const flag of ['--nested', '--auto']) assert.doesNotMatch(finish(file, items, { confirmed: '틀린 것 없어' }, flag).out, /\[마지막 답\]|요구사항 확정|구현할까요/, flag);
+  assert.match(tailOf(after.out), /^\[지금 할 일\] [^\n]*지금 마지막 답으로 보내고 턴을 끝냄\./);
+  assert.match(body(after.out), /^요구사항 확정: 전체 3개 \(사용자 답변 1, 추천 1, 확인받은 가정 1, 미해결 0\)\n\n## 정한 것\n[^]*\n- 내역: [^\n]*\n\n이 요구사항으로 구현할까요\?\n$/);
+  assert.doesNotMatch(before.out, /마지막 답으로|요구사항 확정|구현할까요/);
+  for (const flag of ['--nested', '--auto']) assert.doesNotMatch(finish(file, items, { confirmed: '틀린 것 없어' }, flag).out, /마지막 답으로|요구사항 확정|구현할까요/, flag);
   const open = finish(asked(E(1), P(2)), [E(1), P(2, { stuck: '정할 사람이 없음' })], { confirmed: '틀린 것 없어' });
   assert.match(body(open.out), /^요구사항 미확정: 전체 2개 [^\n]*미해결 1\)\n/);
   assert.doesNotMatch(open.out, /구현할까요/);
@@ -352,7 +375,6 @@ test('전문가 작업 방식의 반영 번호 옆에 그 항목의 글을 내�
   const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)];
   const r = finish(file, items, { masters: [{ m: 'M-1', practice: '오류 요약을 위에 둠', verdict: '적용', items: [1, 2] }] });
   assert.match(r.out, /^- M-1 적용: 오류 요약을 위에 둠 \(반영 #1 "로그인 = OAuth 2\.0", #2 "사유 입력이 필수인가\?"\)$/m);
-  assert.match(headOf(r.out), /^\[확인\] [^\n]*항목 글이 그 관행을 말하는지[^\n]*\n\[다음 차례\] /);
   assert.match(finish(file, items, { masters: [{ m: 'M-1', verdict: '적용', items: [9] }] }).out, /masters 의 M-1: 항목에 없는 번호 9/);
 });
 
@@ -404,10 +426,128 @@ test('연 기록이 없는 곳을 열지 못했다고 적으면 막음', () => {
   passes(lawDraft('본문 확인 못 함. law.go.kr 에서 확인', 'law.go.kr 은 열지 못함. 사본은 옛 판', wiki, 'https://www.law.go.kr/법령/근로기준법'));
 });
 
+// ---------- 근거, 이름만 본 파일, 관행의 반영 ----------
+
+// 2026-12-28 두 세션에서 그대로 나간 칸
+test('E 의 근거에 원문 구절이 없으면 막고, 구절을 옮기거나 종류를 바꾸면 지나감', () => {
+  for (const basis of ['NNG 지침 원문', 'WAI-ARIA APG 원문', '본문에 문장 있음', '4.1절, 인증 요청', '지침 "원문"', '“12조 3항”']) {
+    refused(draft(E(1, { basis }), P(2)), /#1 E 인데 basis 에 원문 구절이 없음\.[^\n]*“<본문의 문장 그대로>”[^\n]*지금 그 쪽을 다시 엶\.[^\n]*P 로[^\n]*I 로 바꾸고/);
+  }
+  for (const basis of ['"Sign in with OAuth 2.0."', '4.1절 “Sign in with OAuth 2.0.”', "'Sign in with OAuth 2.0.'", '60조 「15일의 유급휴가를 주어야 한다」(시행 2026-01-01)']) passes(draft(E(1, { basis }), P(2)));
+  const down = draft(E(1), I(2, { was: 'E', basis: '요청 문장' }), P(3));
+  down.research[0].items.push(2);
+  passes(down);
+});
+
+test('같은 잘못은 번호를 묶어 한 줄로 냄', () => {
+  const r = ask(draft(E(1, { basis: '원문' }), E(2, { basis: '원문' }), P(3)));
+  assert.match(r.out, /^고칠 것 1건[^\n]*\n- #1, #2 E 인데 basis 에/);
+});
+
+test('사용자가 볼 수 없는 결과를 가리키거나, 원문을 옮겼다면서 I 로 적으면 막음', () => {
+  refused(draft(E(1), I(2, { basis: 'GOV.UK 패턴 원문에서 옮김. 구절은 lfm 결과 참조' })), /#2 basis 가 사용자가 볼 수 없는 결과나 임시 파일을 가리킴/);
+  refused(draft(E(1, { basis: '“Sign in with OAuth 2.0.” deep-research 의 결과 파일에 있음' })), /#1 basis 가 사용자가 볼 수 없는/);
+  refused(draft(E(1), I(2, { basis: 'GOV.UK 패턴 원문에서 옮김' })), /#2 원문에서 옮겼다면 I 가 아님/);
+  const d = draft(E(1), P(2));
+  d.research[0].result = '/tmp/banker-lfm-a1B2c3/lfm.md 에 있음';
+  refused(d, /research 의 1번째 줄: result 가 사용자가 볼 수 없는/);
+  for (const basis of ['lfm M-2 조정. 까닭: 80명 규모', '요청 원문', '요청의 원문', '조사 결과 문서에 제한이 없어 추론함', '설정 파일 참고: package.json']) passes(draft(E(1), I(2, { basis })));
+});
+
+test('이름만 본 파일이 든 조사 줄은 막고, 읽은 것을 적으면 지나감', () => {
+  const at = (opened, result) => { const d = draft(E(1), I(2)); d.research.push({ items: [2], opened, result }); return d; };
+  for (const result of ['로그인은 구글. package.json 과 notice.tsx 목록 확인', '이름만 봄', '있는지 존재만 확인', 'app.ts 는 열지 않음']) {
+    refused(at(['README.md', 'src/pages/notice.tsx'], result), /research 의 2번째 줄: 내용을 열지 않은 파일이 든 것으로 보임[^\n]*opened 에서 뺌\.[^\n]*모두 읽었으면 result 를/);
+  }
+  passes(at(['README.md', 'src/pages/notice.tsx'], '로그인은 구글. notice.tsx 는 함수 컴포넌트'));
+  passes(at(['https://example.com/holidays'], '공휴일 목록 확인'));
+});
+
+test('서로 다른 관행이 같은 항목에 반영됐다고 하면 막고, 번호를 나누거나 note 를 적으면 지나감', () => {
+  const m = (n, more) => ({ m: 'M-' + n, practice: '관행 ' + n, verdict: '적용', items: [1], ...more });
+  const of = (...masters) => Object.assign(draft(E(1), I(2), P(3)), { masters });
+  refused(of(m(1), m(5)), /masters 의 M-1, M-5 이\(가\) 모두 #1 에 반영됐다고 함\.[^\n]*새 번호로 더해[^\n]*note 에 까닭/);
+  passes(of(m(1), m(5, { items: [2] })));
+  passes(of(m(1), m(5, { items: undefined, note: '화면 문구는 나중에 정함' })));
+  passes(of(m(1), m(5, { note: '뒤쪽 절이 이 관행을 말함' })));
+});
+
+// ---------- 뜻을 한 번 견줌 ----------
+
+test('처음 보는 짝은 한 번만 견주게 하고, 고친 짝만 다시 보임', () => {
+  const file = draftFile(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', practice: '계정 하나로 로그인', verdict: '적용', items: [1] }] }));
+  const first = once(ROOT, 'ask', file);
+  assert.equal(first.code, 1);
+  assert.match(first.out, /^꼴은 모두 맞음[^\n]*한 번 견줌\n가정과 원문\.[^\n]*\n- #1 "로그인 = OAuth 2\.0" <- 4\.1절 “Sign in with OAuth 2\.0\.”\n관행과 반영한 항목\.[^\n]*\n- M-1 "계정 하나로 로그인" -> #1 "로그인 = OAuth 2\.0"\n\[다음 할 일\] [^\n]*모두 맞으면 고치지 않고\) 다시 실행함/);
+  assert.equal(once(ROOT, 'ask', file).code, 0);
+  assert.equal(once(ROOT, 'ask', file).code, 0);
+  save(file, draft(E(1, { basis: '“Use the authorization code flow.”' }), P(2)));
+  const changed = once(ROOT, 'ask', file);
+  assert.equal(changed.code, 1);
+  assert.match(changed.out, /<- “Use the authorization code flow\.”/);
+  assert.doesNotMatch(changed.out, /관행과 반영한 항목/);
+  assert.equal(once(ROOT, 'ask', file).code, 0);
+});
+
+// ---------- 사용자의 말 ----------
+
+// 2026-12-28 두 세션의 둘째 말. Windows 세션은 통계 문장을 항목에도 답에도 남기지 않았다
+const REPLY = '답할게. 신청은 직원 누구나 하고 승인은 팀장 한 명만 해. 첫 판에 통계는 필요 없어. 여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘';
+const ANSWER = (n, text, decided) => P(n, { text, decided, how: '사용자 답변' });
+const heard = (...rows) => rows.map(([said, to]) => (Array.isArray(to) ? { said, items: to } : { said, note: to }));
+const TALK = [['답할게', '인사'], ['신청은 직원 누구나 하고', [4]], ['승인은 팀장 한 명만 해', [2]], ['여기에 없는 것은 네가 추천하는 대로 정하고 정한 것을 알려 줘', '맡김']];
+const CLOSED = [E(1), ANSWER(2, '승인은 누가 하는가?', '팀장'), P(3, DONE), ANSWER(4, '누가 신청하는가?', '직원 누구나')];
+
+test('사용자의 말에서 빠진 문장을 알리고, 번호를 달면 마지막 글에 남음', () => {
+  const file = asked(E(1), P(2), P(3));
+  const without = finish(file, CLOSED, { replies: [REPLY], heard: heard(...TALK) });
+  assert.equal(without.code, 1);
+  assert.match(without.out, /heard 에 없는 문장 1개: "첫 판에 통계는 필요 없어\."\.[^\n]*새 번호의 항목\(kind P, how "사용자 답변"\)/);
+  const items = CLOSED.concat(ANSWER(5, '첫 판에 통계를 넣는가?', '넣지 않음'));
+  const r = finish(file, items, { replies: [REPLY], heard: heard(...TALK, ['첫 판에 통계는 필요 없어', [5]]) });
+  assert.equal(r.code, 0, r.out);
+  assert.match(body(r.out), /^\| 5 \| 첫 판에 통계를 넣는가\? \| 넣지 않음 \| 사용자 답변 \|$/m);
+  assert.doesNotMatch(body(r.out), /항목으로 옮기지 않은 말|답할게/);
+  const noted = finish(file, CLOSED, { replies: [REPLY], heard: heard(...TALK, ['첫 판에 통계는 필요 없어', '다음 판에서 다시 정함']) });
+  assert.match(body(noted.out), /\n## 항목으로 옮기지 않은 말\n\n- "첫 판에 통계는 필요 없어": 다음 판에서 다시 정함\n/);
+});
+
+test('답을 받은 뒤에는 replies 가 있어야 하고, 묻지 않는 실행과 첫 질문은 요구하지 않음', () => {
+  const file = asked(E(1), P(2)), items = [E(1), P(2, DONE)], none = { replies: undefined };
+  const r = finish(file, items, none);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /replies 가 비어 있음\. 사용자가 답으로 보낸 글 전체를 줄이지 않고 그대로/);
+  assert.equal(run('ask', file).code, 1, 'ask 도 같음');
+  assert.equal(finish(file, items, none, '--auto').code, 0);
+  const sure = asked(E(1), I(2));
+  assert.match(finish(sure, [E(1), I(2)]).out, /replies 가 비어 있음/, '가정만 있어도 사용자의 답을 받은 뒤에 마침');
+  assert.equal(finish(sure, [E(1), I(2)], { confirmed: '틀린 것 없어' }).code, 0);
+});
+
+test('heard 의 틀린 줄과, 말한 적 없는 "사용자 답변" 을 막음', () => {
+  const file = asked(E(1), P(2), P(3)), at = (rows, items = CLOSED) => finish(file, items, { replies: ['승인은 팀장이 해. 신청은 누구나 해'], heard: heard(...rows) }).out;
+  const good = [['승인은 팀장이 해', [2]], ['신청은 누구나 해', [4]]];
+  assert.match(at(good), /^\[보낼 글\]/);
+  assert.match(at(good.concat([['메일로 알려 줘', [3]]])), /"메일로 알려 줘": replies 에 없는 말임/);
+  assert.match(at([good[0], ['신청은 누구나 해', [9]]]), /항목에 없는 번호 9/);
+  assert.match(at([good[0], ['신청은 누구나 해', []]]), /items\(대응하는 번호\)도 note 도 없음/);
+  assert.match(at([good[0], ['신청은 누구나 해', [3, 4]]]), /#3 의 how 가 "추천" 임/);
+  assert.match(at([good[0], ['신청은 누구나 해', '인사']]), /#4 의 how 가 "사용자 답변" 인데 그렇게 답한 문장이 heard 에 없음/);
+});
+
+test('짧은 답도 빠뜨리지 않고, 번호 매긴 답과 확인하는 말에 섞인 새 말도 봄', () => {
+  const file = asked(E(1), P(2)), items = [E(1), ANSWER(2, '사유가 필수인가?', '필수')];
+  assert.match(finish(file, items, { replies: ['2. 예'], heard: [] }).out, /heard 에 없는 문장 1개: "예"/);
+  assert.equal(finish(file, items, { replies: ['2. 예'], heard: heard(['예', [2]]) }).code, 0);
+  const talk = { replies: ['2. 예'], heard: heard(['예', [2]]) };
+  assert.equal(finish(file, items, { ...talk, confirmed: '가정도 다 읽어 봤어. 틀린 것 없으니 이대로 정리해서 마무리해 줘' }).code, 0);
+  assert.match(finish(file, items, { ...talk, confirmed: '틀린 것 없어. 통계는 빼 줘' }).out, /heard 에 없는 문장 1개: "통계는 빼 줘"/);
+});
+
 // ---------- 파일과 인자 ----------
 
 test('표의 칸에 든 | 와 줄바꿈이 표를 깨지 않음', () => {
-  assert.match(passes(draft(E(1), I(2, { text: '값 = a|b', basis: '첫 줄\n둘째 줄' }))), /^\| 2 \| 값 = a\\\|b \| I \| - \| 첫 줄 둘째 줄 \|$/m);
+  assert.match(passes(draft(E(1), I(2, { text: '값 = a|b', basis: '첫 줄\n둘째 줄' }))), /^\| 2 \| 값 = a\\\|b \| I \| 첫 줄 둘째 줄 \|$/m);
 });
 
 // ---------- 조사가 모자랄 때: 멈추지 않고 이어 감 ----------
@@ -435,7 +575,7 @@ test('법 본문을 못 읽고 lfm 도 못 마친 조사로 질문을 보냄. �
   const why = { failed: '그룹 6곳이 모두 403', opened: ['a', 'b', 'c'].map((s) => ({ url: `https://${s}.example/how`, result: '403' })) };
   const law = { n: 1, text: '연차 일수 = 근로기준법의 연차 규칙이 정하는 값을 따름', kind: 'I', was: 'E', basis: '본문 확인 못 함. https://law.example/act 에서 시행 중인 조항을 확인' };
   const text = passes({ items: [law, P(2)], research: [{ items: [1], opened: ['https://law.example/act', 'https://copy.example/act'], result: '조문 없음. 사본은 옛 판' }], masters: why });
-  assert.match(text, /^조사 [^]*\n\n전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403 \(연 곳: https:\/\/a\.example\/how 403, [^\n]*c\.example\/how 403\)\n\n가정 [^]*질문 [^]*#2/);
+  assert.match(text, /^## 조사 [^]*\n\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403\n- 연 곳: https:\/\/a\.example\/how 403, [^\n]*c\.example\/how 403\n\n## 가정 [^]*## 질문 [^]*#2/);
   assert.doesNotMatch(passes(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', verdict: '적용', items: [1] }] })), /전문가 작업 방식/);
 });
 
@@ -459,7 +599,7 @@ test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 와 final 이 모�
 test('못 마친 lfm 은 연 주소 셋과 저마다의 결과가 있어야 지나감', () => {
   passes(withMasters({ failed: '세 곳 모두 404', opened: THREE }));
   const end = finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: { failed: '세 곳 모두 404', opened: THREE } });
-  assert.match(end.out, /\n전문가 작업 방식\n전문가 작업 방식 조사 못 함: 세 곳 모두 404 \(연 곳: https:\/\/a\.example\/x 404, /);
+  assert.match(end.out, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 세 곳 모두 404\n- 연 곳: https:\/\/a\.example\/x 404, /);
   for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /전문가 작업 방식만 모자람/);
   passes(withMasters({ failed: '세 곳 모두 연결 시간 초과', opened: THREE }));
   refused(withMasters({ failed: '', opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
@@ -499,7 +639,7 @@ const SESSION = {
   ],
 };
 const FAILED = { failed: 'lfm 절차 미완료. 웹 검색 1회만 실행하고 그룹별 1차 자료를 열지 못함', opened: [{ url: 'https://www.cflowapps.com/leave-request-approval-workflow-best-practices/', result: '검색 요약만 받음. 본문 대목 미확인' }] };
-const SHORT = /\n전문가 작업 방식: 조사를 마치지 못함 \(연 곳 기록 없음\. 검색 요약만 본 곳: https:\/\/www\.cflowapps\.com\/[^\n]*\)\. 까닭: lfm 절차 미완료\./;
+const SHORT = /\n## 전문가 작업 방식\n\n- 조사를 마치지 못함[^\n]*\n- 까닭: lfm 절차 미완료\.[^\n]*\n- 검색 요약만 본 곳: https:\/\/www\.cflowapps\.com\/[^\n]*\n/;
 
 test('막혀서 손글을 보낸 세션의 초안: 한 번만 돌려보내고, 다시 실행하면 모자란 사실을 적은 글이 나옴', () => {
   for (const masters of [FAILED, [FAILED]]) {
@@ -508,7 +648,7 @@ test('막혀서 손글을 보낸 세션의 초안: 한 번만 돌려보내고, �
     assert.match(first.out, /^항목은 모두 맞고 전문가 작업 방식만 모자람[^\n]*lfm 이 연 곳 0곳[^\n]*\n\[다음 할 일\] lfm 으로 돌아가[^\n]* 3곳 더/);
     assert.equal(second.code, 0, second.out + second.err);
     assert.match(body(second.out), SHORT);
-    assert.match(body(second.out), /요구사항을 마치기 전에 더 조사함\n\n가정 [^]*\n모호도 7\/12 = 58\.3%/);
+    assert.match(body(second.out), /요구사항을 마치기 전에 더 조사함\n[^]*\n\n## 가정 [^]*\n\*\*모호도 7\/12 = 58\.3%/);
   }
 });
 
@@ -525,17 +665,17 @@ test('그 세션을 끝까지: final 도 한 번 돌려보내고, 못 마친 사
   assert.equal(second.code, 0, second.out + second.err);
   assert.match(body(second.out), SHORT);
   assert.doesNotMatch(body(second.out), /마치기 전에 더 조사함/);
-  assert.match(body(second.out), /\n판정 {6}: 통과 \(전문가 작업 방식은 조사를 마치지 못함\)\n/);
-  assert.match(body(end({ confirmed: '틀린 것 없어' }).out), /\n구현 전에 확인할 것: #1, #2, #3 은\(는\) 법의 본문을 확인하지 못함\. 전문가 작업 방식은 조사를 마치지 못함\n/);
+  assert.match(body(second.out), /\n- 판정: 통과 \(전문가 작업 방식은 조사를 마치지 못함\)\n/);
+  assert.match(body(end({ confirmed: '틀린 것 없어' }).out), /\n## 구현 전에 확인할 것\n\n- #1, #2, #3: 법의 본문을 확인하지 못함\n- 전문가 작업 방식: 조사를 마치지 못함\n/);
   const done = body(end({ masters: MASTERS }).out);
-  assert.match(done, /\n판정 {6}: 통과\n/);
+  assert.match(done, /\n- 판정: 통과\n/);
   assert.doesNotMatch(done, /마치지 못함/);
 });
 
 test('조사를 하나도 하지 않은 글에도 그 사실이 남고, 항목이 틀렸으면 돌려보낸 뒤에도 막음', () => {
   const file = draftFile(withMasters(undefined));
   assert.equal(run('ask', file).code, 1);
-  assert.match(body(run('ask', file).out), /\n전문가 작업 방식: 조사를 하지 않음 \(연 곳 기록 없음\)\. 요구사항을 마치기 전에 더 조사함\n/);
+  assert.match(body(run('ask', file).out), /\n## 전문가 작업 방식\n\n- 조사를 하지 않음\. 요구사항을 마치기 전에 더 조사함\n/);
   save(file, Object.assign(draft(E(1), P(2, { text: '연차는 법정 며칠인가?' })), { masters: undefined }));
   const wrong = run('ask', file);
   assert.equal(wrong.code, 1);
@@ -560,8 +700,10 @@ test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
   const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
   fs.mkdirSync(path.dirname(alone), { recursive: true });
   fs.copyFileSync(TOOL, alone);
-  const r = spawnSync(process.execPath, [alone, 'ask', draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'))], { encoding: 'utf8', cwd: ROOT });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const file = draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'));
+  assert.match(onceWith(alone, ROOT, 'ask', file).out, /^꼴은 모두 맞음/);
+  const r = onceWith(alone, ROOT, 'ask', file);
+  assert.equal(r.code, 0, r.out + r.err);
 });
 
 test('조사가 모자라다는 까닭만으로는 지나가지 못함: 연 웹 주소도, 조사 줄도 있어야 함', () => {
