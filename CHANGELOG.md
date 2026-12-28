@@ -200,6 +200,7 @@
   - `setup-python`: 3.11 이상의 Python, `pipx`, `uv` 가운데 없는 것만 깐다. 모두 있으면 셸 설정 파일도 바꾸지 않는다.
   - `setup-tmux`: 3.2 이상이 있으면 자리와 관계없이 깔지 않는다. Rocky 8 에서도 3.6a 로 다시 빌드하지 않는다. `safe.directory` 의 `*` 도 한 번만 적는다.
 - `motion-graphic-setup`, `setup-java`, `setup-node`, `setup-sandbox`, `setup-tmux`: 암호 없이 `sudo` 를 쓸 수 있는데도 안 된다고 보고 시스템 패키지를 깔지 않을 수 있던 것. 이제 감지 명령이 `sudo -n true` 로 재어 `관리자 권한:` 줄을 찍는다.
+- `setup-sandbox`: 설정을 쓴 뒤 확인 명령을 따로 지어 실패하고도 확인했다고 보고하거나, `bwrap` 시험으로 Claude Code 샌드박스의 격리를 확인할 수 있다고 안내하던 것. 이제 설정 스크립트가 쓴 파일을 다시 읽어 확인하고, 맞지 않으면 실패로 끝난다. `setup-check` 는 샌드박스가 켜져 있으면 격리를 확인하는 바른 방법을 알린다.
 - `setup-node`: 검증 명령이 `corepack enable` 로 Node 의 상태를 바꾸던 것. 이제 pnpm 이나 yarn 이 필요하다고 한 때만 하는 선택 단계다.
 - `setup-node`: `libatomic` 이 없는 Linux 에서 설치한 Node 가 뜨지 않던 것(빈 Rocky 8 에서 확인). 이제 설치 전에 `libatomic`(Ubuntu, Debian 은 `libatomic1`)이 있는지 보고, 없으면 설치한다. `sudo` 를 쓸 수 없으면 필요한 명령을 알린다. `node` 와 `npm` 이 실제로 떠야 설치된 것으로 본다.
 - `motion-graphic-make`: hyperframes 에서 없어진 워크플로 `/motion-graphics`, `/general-video` 와 서브에이전트(director, builder)에 일을 맡기라고 적던 것. 이제 `/hyperframes` 스킬에 맡기고, 카테고리마다 그 안의 읽을 문서를 적었다(hyperframes 0.8.216 으로 확인). 계정이나 키를 쓰는 기능은 부르지 않는다고 적었다. 단계마다 받는 승인은 그대로다.

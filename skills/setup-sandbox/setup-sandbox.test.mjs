@@ -136,7 +136,7 @@ function seatbelt(name, body = "exit 0") {
   writeFileSync(join(dir, "sandbox-exec"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return { PATH: `${dir}:${process.env.PATH}` };
 }
-const LAST = "\n[마지막 답] 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 `답에 그대로 옮길 줄:` 뒤의 글을 모두 붙임. 도구가 거절한 명령(거절 글의 첫 줄)과 1단계에서 실패한 설치는 거기 없으니, 0단계부터의 도구 결과를 훑어 있으면 적음. 요약이나 표로 바꾼 글은 마지막 답이 아님\n";
+const LAST = "\n[마지막 답] 확인 명령을 더 치지 않고 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 `답에 그대로 옮길 줄:` 뒤의 글을 모두 붙임. 찍힌 경로는 자리표시로 바꾸지 않음. 도구가 거절한 명령(거절 글의 첫 줄)과 1단계에서 실패한 설치는 거기 없으니, 0단계부터의 도구 결과를 훑어 있으면 적음. 요약이나 표로 바꾼 글은 마지막 답이 아님\n";
 const MAC = ". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임";
 
 function bash(script, home, configDir, extra = {}) {
@@ -163,7 +163,7 @@ test("Claude Code 설정은 CLAUDE_CONFIG_DIR 의 것을 보고, 비었거나 �
 
 test("쓰는 명령은 CLAUDE_CONFIG_DIR 의 settings.json 에 sandbox 의 두 키만 합치고, 쓴 절대 경로를 낸다", NOT_WINDOWS, () => {
   const home = newDir("write home"), moved = newDir("옮긴 설정"), file = join(moved, "settings.json");
-  const said = (state, path, fail = "false") => `답에 그대로 옮길 줄: Claude Code sandbox 설정: ${state}. 파일: ${path} (enabled=true, failIfUnavailable=${fail}). 실제로 격리되는지는 미확인. 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈${MAC}${LAST}`, ok = seatbelt("seatbelt ok");
+  const said = (state, path, fail = "false") => `답에 그대로 옮길 줄: Claude Code sandbox 설정: ${state}. 파일: ${path} (enabled=true, failIfUnavailable=${fail}). 파일을 다시 읽어 확인함(JSON 이 맞고 두 값이 들어 있음). 실제로 격리되는지는 미확인(새로 띄운 Claude Code 에서만 알 수 있음). 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈${MAC}${LAST}`, ok = seatbelt("seatbelt ok");
   writeFileSync(file, '\uFEFF{"model": "모델", "sandbox": {"enabled": false, "failIfUnavailable": true, "network": {"a": 1}}, "z": [1]}', { mode: 0o600 });
   let r = bash(WRITE, home, moved, { LC_ALL: "C", ...ok });
   assert.equal(r.stdout, said("켬", file, "true"), r.stderr);
@@ -194,6 +194,21 @@ test("쓰는 명령은 읽지 못하는 설정을 바꾸지 않고, 까닭과 �
     assert.match(r.stdout, why);
     assert.ok(r.stdout.startsWith("답에 그대로 옮길 줄: ") && r.stdout.includes(file), r.stdout);
     assert.equal(readFileSync(file, "utf8"), text);
+  }
+});
+
+// python3 도 git 도 없는 곳에서 모델이 확인 명령을 지어 실패한 뒤 grep 으로 "JSON 이 유효하다" 고 보고한 세션이 있었다
+test("쓰는 명령은 쓴 파일을 다시 읽어, 풀리지 않거나 값이 다르면 종료 1 로 끝난다", NOT_WINDOWS, (t) => {
+  if (!needPython(t, anyPython)) return;
+  const home = newDir("reread home"), script = join(HERE, "claude-sandbox.py");
+  // 바꿔 넣은 직후에 다른 프로그램이 파일을 망친 것을 흉내 냄
+  const spoil = "import os, runpy, sys\ntext = sys.argv.pop()\nreal = os.replace\ndef replace(a, b):\n    real(a, b)\n    open(b, 'w').write(text)\nos.replace = replace\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n";
+  for (const [text, why] of [["{", /\(Expecting [^\n]*\)\n$/], ['{"sandbox": {"enabled": false}}', /\(넣은 값과 다름\)\n$/]]) {
+    const file = join(home, `${text.length}.json`);
+    const r = spawnSync(realPython(), ["-c", spoil, script, file, text], { encoding: "utf8", env: { ...process.env, ...seatbelt("seatbelt reread") } });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stdout.startsWith(`답에 그대로 옮길 줄: Claude Code sandbox 설정: 확인 실패. 파일을 다시 읽었으나 켜졌다고 볼 수 없음: ${file} (`), r.stdout);
+    assert.match(r.stdout, why);
   }
 });
 
@@ -376,6 +391,9 @@ test("Claude Code 배선은 설치, Codex 배선, 검증이 끝난 뒤의 마지
   assert.equal(at(/^8\. /) + 1, at(/^함정$/));
   const last = SKILL.slice(SKILL.indexOf("## 8. "), SKILL.indexOf("## 함정"));
   assert.match(last, /뒤에서 도는 설치도 없을 때만/);
+  assert.match(last, /다시 읽어 JSON 과 두 값을 확인하므로, 확인 명령[^\n]*따로 짓지 않는다/);
+  assert.match(last, /찍힌 그대로 두고 `<S>` 같은 자리표시로 바꾸지 않는다/);
+  assert.doesNotMatch(SKILL, /눈으로 확인하는 습관/);
   assert.match(last, /종료 71\)로 막히면 방금 켠 `sandbox\.enabled` 가 방아쇠다[^\n]*되돌리는 법/);
   // 71 로 막혀 돌지 않은 확인에서 "codex 는 설치되어 있지 않다" 를 읽어 낸 세션이 있었다
   assert.match(SKILL, /확인이 실제로 돌아 없다고 낸 것에만 적는다[^\n]*"미확인"/);
