@@ -20,6 +20,18 @@ const firstLine = (agent) => (agent.told[0] ?? "").trim().split(/\r?\n/)[0];
 // A Codex thread id (UUID version 7) opens with the time it was made: a `critic_1` of an earlier run in this session is
 // not this run's. Claude Code's records are held to `since` by agentsOf.
 const madeAt = (ref) => (/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(ref) ? Number.parseInt(ref.slice(0, 8) + ref.slice(9, 13), 16) : Infinity);
+
+// A record file's time runs on another clock than Date.now(): on Windows one written after `since` may read some 2 ms
+// earlier. So a loop also takes the records of the CLOCK_SLACK before it, less those that were there when it began
+// (`there`: recentAgents at that moment, kept in the ledger). Codex needs none: its records are held by the id's time.
+const CLOCK_SLACK = 2000;
+export const recentAgents = (env, at) => (READER && env.CLAUDE_CODE_SESSION_ID ? agentsOf(env, { since: at - CLOCK_SLACK }).map((a) => a.ref) : []);
+function agentsSince(since, there, env) {
+  const later = agentsOf(env, { since });
+  if (!there) return later;
+  const known = new Set([...later.map((a) => a.ref), ...there]);
+  return [...later, ...agentsOf(env, { since: since - CLOCK_SLACK }).filter((a) => !known.has(a.ref))];
+}
 // The one seat an agent's task name (Codex) or first prompt line (Claude Code) names, as `critic#<i>`, `critic_<i>` or
 // `critic<i>`; null when it names none or several.
 function seatNamed(agent) {
@@ -104,12 +116,13 @@ function verdictFrom({ note, blockers: typed = [], ...said }, result, done) {
 
 // { event, notes }: the critic record with each seat's verdict, the result and the blockers taken from the answers. An
 // end whose seats do not all approve is kept as a note, so the dissent is on record. `before`: the seats of the critic
-// records so far, each with its `round`, and `now` when it belongs to this pass of the stage. `refuse` throws.
-export function settleCritic(event, { before, since, env, refuse }) {
+// records so far, each with its `round`, and `now` when it belongs to this pass of the stage. `there`: the agents on
+// record when this loop began, null in a run that did not keep them. `refuse` throws.
+export function settleCritic(event, { before, since, there, env, refuse }) {
   if (!READER) refuse("ralph-qa 의 seat-answers.mjs 가 이 스킬 옆에 없어 critic 좌석의 답을 읽지 못한다. 플러그인을 다시 설치한다");
   // A record without a round is of the latest one: an end often repeats the verdict the note before it gave.
   const round = event.round ?? Math.max(1, ...before.filter((s) => s.now).map((s) => s.round ?? 1));
-  const done = settleSeats(event.verdict.seats, before, { env, refuse, round, since, agents: agentsOf(env), recent: agentsOf(env, { since }) });
+  const done = settleSeats(event.verdict.seats, before, { env, refuse, round, since, agents: agentsOf(env), recent: agentsSince(since, there, env) });
   const result = resultOf(done.map((d) => d.seat), event.verdict.result);
   const early = event.status === "done" && result !== "APPROVE";
   const notes = [...done.map((d) => d.note),

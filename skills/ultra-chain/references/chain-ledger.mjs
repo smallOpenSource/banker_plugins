@@ -27,7 +27,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { changedSinceStart, treeState } from "./chain-early.mjs";
-import { settleCritic } from "./critic-seats.mjs";
+import { recentAgents, settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
 // program planted in the folder worked on never runs), or the temp folder when there is no home folder.
@@ -222,8 +222,12 @@ function settled(dir, raw) {
   // of a seat cut off by a compaction is no verdict of the new loop.
   const pass = events.slice(from).filter((e) => e.stage === "build");
   const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
-  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, env: ownEnv(runtime), refuse: (m) => { throw new UsageError(m); } });
+  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, there: begun?.agentsThere ?? null, env: ownEnv(runtime), refuse: (m) => { throw new UsageError(m); } });
 }
+
+// The sub-agents on record when a critic loop begins (the stage's start, or a loop given up): none of this loop's seats.
+const beginsLoop = (e) => e.stage === "build" && (e.status === "started" || (e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE"));
+const loopFacts = (event, meta) => (beginsLoop(event) ? { agentsThere: recentAgents(ownEnv(meta?.runtime), Date.parse(event.t)) } : {});
 
 // Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
 // seat count above.
@@ -745,7 +749,7 @@ export function appendEvent(dir, raw, now = new Date()) {
   checkGate(dir, event, meta);
   checkEarly(dir, event, meta);
   checkMockPages(dir, event);
-  return appendLine(dir, Object.assign(event, endFacts(dir, event)));
+  return appendLine(dir, Object.assign(event, endFacts(dir, event), loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {
