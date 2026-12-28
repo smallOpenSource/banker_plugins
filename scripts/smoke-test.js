@@ -481,7 +481,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-report.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -864,6 +864,7 @@ try {
     path.join('skills', 'remains', 'scripts', 'boxes.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-ledger.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-final.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'claude-update-last.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'apply-hud.test.mjs'),
@@ -2042,6 +2043,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /안쪽 스킬을 부를 때마다 인자 맨 끝에 그 단계 `started` 출력의 `handoff` 를 글자 그대로 붙인다/],
     ['skills/ultra-chain/SKILL.md', /기록 출력을 `\/dev\/null` 로 버리거나 자르지 않는다/],
     ['skills/ultra-chain/SKILL.md', /`handoff` 가 없으면 아직 부를 때가 아니다/],
+    ['skills/ultra-chain/SKILL.md', /^## 최종 보고\n\n```bash\nnode "<S>\/references\/chain-final\.mjs" "<run>"\n```\n[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다[^\n]*덧붙이지 않는다[^]*^## 이어 하기/m, /1\. 첫 줄: `chain-ledger\.mjs show/],
+    ['skills/ultra-chain/SKILL.md', /받지 않는 입력의 꼴마다 그 거부도 기준 하나로 적는다[^]*받는 입력의 꼴을 좁힌 것도 명세 공백이다\. 이제 받지 않는 꼴의 거부를 새 수용 기준으로 더한다/],
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),

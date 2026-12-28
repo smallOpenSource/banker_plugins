@@ -1,0 +1,265 @@
+#!/usr/bin/env node
+// The last answer of /banker:ultra-chain, as finished text. Makes the process page once more (chain-report.mjs),
+// then builds the final report from the run folder and git: the headline, the stage table, ralph-qa's declaration
+// blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
+// goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
+// "기록 없음"; only a run folder that cannot be read stops it.
+//
+//   node chain-final.mjs <run>
+//
+// Exit codes: 0 written, 1 the run folder could not be read, 2 usage.
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nextStep, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
+import { isRunning, readState, siblingState } from "./preview-lib.mjs";
+
+const NONE = "기록 없음";
+const OS_NAME = { linux: "Linux", darwin: "macOS", win32: "Windows" };
+const FILES_MAX = 40;
+
+// One line of at most `max` characters; a cut one says so.
+export function clip(v, max) {
+  const line = String(v ?? "").replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max).trimEnd()} (줄임)` : line;
+}
+const cell = (v) => String(v).replaceAll("|", "\\|");
+const table = (head, rows) => [head, head.map(() => "---"), ...rows].map((r) => `| ${r.map(cell).join(" | ")} |`);
+// The last entry per key, in the order the keys first came.
+const lastBy = (list, key) => [...new Map(list.map((x) => [key(x), x])).values()];
+const word = (status) => STATUS_LABEL[status] ?? status;
+const bullets = (list, none) => (list.length ? list.map((x) => `- ${x}`) : [`- ${none}`]);
+
+// ── stages, tests and what is left ───────────────────────────────────────────
+
+const testsOf = (events) => lastBy(events.flatMap((e) => (e.tests ?? []).map((t) => ({ ...t, round: e.round }))), (t) => t.where);
+const testWord = (t) => `${t.where} ${word(t.status)}${Number.isInteger(t.pass) && Number.isInteger(t.tests) ? ` ${t.pass}/${t.tests}` : ""}`;
+
+function testsText(tests) {
+  if (tests.length <= 3) return tests.map(testWord).join(", ");
+  const count = (s) => tests.filter((t) => t.status === s).length;
+  return `시험 ${tests.length}곳: 통과 ${count("pass")}, 실패 ${count("fail")}, 미검증 ${count("unverified")}`;
+}
+
+function visualText(events) {
+  const views = latestVisual(events);
+  const scores = views.map((v) => v.score).filter(Number.isFinite);
+  return views.length ? `화면 ${views.length}개, 최저 점수 ${scores.length ? Math.min(...scores) : NONE}` : "";
+}
+
+// What stands behind a stage: its verdicts, tests and scores, else its own words, else that nothing was recorded.
+function evidenceOf(stage, events) {
+  const mine = events.filter((e) => e.stage === stage.id);
+  const verdicts = lastBy(mine.filter((e) => e.verdict), (e) => e.verdict.by)
+    .map((e) => `${e.verdict.by} ${e.verdict.result}${e.round ? `(${e.round}회차)` : ""}`);
+  const facts = [...verdicts, testsText(testsOf(mine)), visualText(mine)].filter(Boolean);
+  return facts.join(". ") || clip(stage.summary, 160) || NONE;
+}
+
+const stageTable = (sum, events) => table(["단계", "결과", "근거"],
+  sum.stages.map((s, i) => [`${i} ${s.label}`, word(s.status), evidenceOf(s, events)]));
+
+function machineTable(events) {
+  const rows = testsOf(events).map((t) => [t.where, OS_NAME[t.os] ?? t.os ?? NONE, word(t.status),
+    [t.pass, t.fail, t.skipped].map((n) => n ?? "-").join(" / "), t.round ? `${t.round}회차` : "-", clip(t.note, 120) || "-"]);
+  return rows.length ? table(["위치", "OS", "결과", "통과 / 실패 / 건너뜀", "회차", "비고"], rows) : [`- 시험: ${NONE}`];
+}
+
+// An OS counts as looked at when tests ran on it; comparing output files (compare:) is no such test.
+function untestedOs(events) {
+  const ran = new Set(testsOf(events).filter((t) => t.status !== "unverified" && !t.where.startsWith("compare:")).map((t) => t.os));
+  return Object.keys(OS_NAME).filter((os) => !ran.has(os)).map((os) => OS_NAME[os]);
+}
+
+function leftOver(sum, events, bad) {
+  const os = untestedOs(events);
+  return [
+    ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}`),
+    ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result))
+      .flatMap((s) => (s.lastVerdict?.blockers ?? []).map((b) => `${s.label}의 풀리지 않은 blocker(${s.lastVerdict.by}): ${clip(b, 500)}`)),
+    ...testsOf(events).filter((t) => t.status !== "pass").map((t) => `시험 ${t.where}: ${word(t.status)}${t.note ? `. ${clip(t.note, 300)}` : ""}`),
+    ...latestVisual(events).filter((v) => v.verdict !== "pass").map((v) => `화면 ${v.name}: ${v.verdict ? word(v.verdict) : `판정 ${NONE}`}`),
+    ...(os.length ? [`시험을 돌린 기록이 없는 OS: ${os.join(", ")}`] : []),
+    ...(bad.length ? [`장부에서 읽지 못한 줄: ${bad.join(", ")}`] : []),
+  ];
+}
+
+// ── ralph-qa's declarations ──────────────────────────────────────────────────
+
+const readOr = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
+
+// The last whole block of a report, from its probe line to its round count, word for word.
+export function declarationOf(text) {
+  const lines = String(text ?? "").split(/\r?\n/);
+  const from = lines.map((l) => l.startsWith("프로브(관측):")).lastIndexOf(true);
+  const to = from < 0 ? -1 : lines.findIndex((l, i) => i > from && l.startsWith("반복:"));
+  return to < 0 ? null : lines.slice(from, to + 1).join("\n");
+}
+
+// The report of the highest round.
+function lastQaReport(dir) {
+  const rounds = existsSync(join(dir, "qa")) ? readdirSync(join(dir, "qa")).map((f) => /^ralph-qa-r(\d+)\.md$/.exec(f)?.[1]).filter(Boolean) : [];
+  return `qa/ralph-qa-r${rounds.length ? Math.max(...rounds.map(Number)) : "<k>"}.md`;
+}
+
+function declaration(dir, id, name, events) {
+  const label = STAGES.find((s) => s.id === id).label;
+  const seen = events.filter((e) => e.stage === id && e.verdict?.by === "ralph-qa");
+  const block = declarationOf(readOr(join(dir, name)));
+  const said = /^판정: ([A-Z]+)/m.exec(block ?? "")?.[1];
+  const recorded = seen.at(-1)?.verdict.result;
+  const fence = fenceFor(block ?? "");
+  return [`**${label}** (\`${name}\`)`, "",
+    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${NONE}`]),
+    ...(said && recorded && said !== recorded ? [`- 장부의 마지막 판정은 ${recorded} 로, 이 글의 판정 줄과 다름`] : []),
+    ...seen.filter((e) => e.verdict.note).map((e) => `- ${e.round ? `${e.round}회차 ` : ""}${e.verdict.result}: ${clip(e.verdict.note, 500)}`), ""];
+}
+
+// The first line of 05-baseline.md is the folder of the gate records.
+function gateFolder(dir) {
+  const at = (readOr(join(dir, "05-baseline.md")) ?? "").split(/\r?\n/)[0].replaceAll("`", "").trim();
+  if (!isAbsolute(at)) return NONE;
+  return existsSync(at) ? `남아 있음(${at})` : "남아 있지 않음";
+}
+
+// ── what changed ─────────────────────────────────────────────────────────────
+
+function fileLine(name, root, args) {
+  const out = git(root, ["-c", "core.quotePath=false", ...args]);
+  if (out === null) return `${name}: ${NONE}`;
+  const files = out.split("\n").filter(Boolean);
+  if (!files.length) return `${name}: 없음`;
+  const more = files.length > FILES_MAX ? ` 외 ${files.length - FILES_MAX}개` : "";
+  return `${name} ${files.length}개: ${files.slice(0, FILES_MAX).map((f) => `\`${f}\``).join(", ")}${more}`;
+}
+
+function excludeLine(root) {
+  const at = git(root, ["rev-parse", "--git-path", "info/exclude"]);
+  const lines = ((at && readOr(resolve(root, at))) ?? "").split(/\r?\n/);
+  const put = lines.filter((_, i) => lines[i - 1] === "# banker ultra-chain runs");
+  return `로컬 제외 파일(\`.git/info/exclude\`)에 ultra-chain 이 넣은 줄: ${put.map((l) => `\`${l}\``).join(", ") || "없음"}`;
+}
+
+function changes(run) {
+  const branch = run.repo && existsSync(run.repo) ? git(run.repo, ["rev-parse", "--abbrev-ref", "HEAD"]) : null;
+  if (!branch) return [`- 바꾼 파일과 브랜치: ${NONE}(git 저장소를 읽지 못함)`];
+  const commits = run.baseCommit ? git(run.repo, ["rev-list", "--count", `${run.baseCommit}..HEAD`]) : null;
+  return bullets([
+    fileLine("스테이징한 파일", run.repo, ["diff", "--cached", "--name-only"]),
+    fileLine("스테이징하지 않은 변경", run.repo, ["diff", "--name-only"]),
+    fileLine("git 이 추적하지 않는 파일", run.repo, ["ls-files", "--others", "--exclude-standard"]),
+    `시작한 뒤의 커밋: ${commits === null ? NONE : `${commits}개`}`,
+    `브랜치: ${branch}${run.branch && run.branch !== branch ? `(시작할 때 ${run.branch})` : ""}`,
+    excludeLine(run.repo),
+  ]);
+}
+
+// ── page, preview and what comes next ────────────────────────────────────────
+
+function pageLine(dir) {
+  try {
+    return `과정 보고서: ${writeReport(dir)}`;
+  } catch (e) {
+    return `과정 보고서: 만들지 못함(${e.message})`;
+  }
+}
+
+async function previewLines(dir) {
+  const state = readState(siblingState(dir));
+  const serve = `node "${slashed(fileURLToPath(new URL("./serve.mjs", import.meta.url)))}"`;
+  const run = `"${slashed(dir)}"`;
+  const again = `다시 띄우기: \`${serve} ${run}\``;
+  if (!state?.url) return ["미리보기: 떠 있지 않음", again];
+  return [`미리보기: ${state.url}${(await isRunning(siblingState(dir))) ? "" : " (지금 응답은 확인하지 못함)"}`,
+    `끄기: \`${serve} --stop ${run}\`. 마지막 요청 뒤 12시간에 스스로 꺼짐`, again];
+}
+
+function choices(dir, run, sum) {
+  if (sum.overall === "done") {
+    const talk = run.runtime === "codex" ? "" : ", 대화 기록 HTML(`banker:lineage`, 비용이 큼)";
+    return `다음 행동을 고르십시오: 여기서 끝냄(기본, 로컬에만 둠), 커밋 메시지와 PR 본문 초안 만들기${talk}, 커밋이나 push 나 PR 생성.`;
+  }
+  const skill = run.runtime === "codex" ? "$banker-ultra-chain" : "/banker:ultra-chain";
+  return `다음 행동을 고르십시오: 남은 것을 정해 이어 하기(\`${skill} --run="${slashed(dir)}" --from=${sum.current}\`), 여기서 끝냄.`;
+}
+
+// ── the whole text ───────────────────────────────────────────────────────────
+
+// task.md's first line is the arguments as given, flags included; the task itself follows, or stands in that line.
+function taskLine(dir) {
+  const file = join(dir, "task.md");
+  try {
+    const [args, ...rest] = (existsSync(file) ? readTask(file) : "").split(/\r?\n/);
+    return clip(rest.join(" "), 400) || clip(args, 400) || NONE;
+  } catch (e) {
+    return `${NONE}(${e.message})`;
+  }
+}
+
+export async function finalText(dir) {
+  const run = readRun(dir);
+  const { events, bad } = readEvents(dir);
+  const sum = summarize(events);
+  const page = pageLine(dir);
+  const look = checklistItems([{ checklist: expectedChecklist(dir, events) }, ...events]);
+  const built = sum.stages.find((s) => s.id === "build").summary;
+  return [
+    `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
+    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, "",
+    "## 단계", "", ...stageTable(sum, events), "",
+    "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
+    `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",
+    "## 시험", "", ...machineTable(events), "",
+    "## 사람이 볼 것", "", ...(look.length ? look.map((c, i) => `${i + 1}. ${clip(c.item, 300).replace(/\.$/, "")}. 까닭: ${clip(c.why, 500) || NONE}${c.ref ? ` (\`${c.ref}\`)` : ""}`) : ["- 없음"]), "",
+    "## 미검증과 남은 일", "", ...bullets(leftOver(sum, events, bad), "기록에 남은 것 없음"), "",
+    "## 바꾼 것", "", ...changes(run), "",
+    "## 보고서와 실행 폴더", "", ...bullets([page, ...(await previewLines(dir)), `실행 폴더: ${dir}`]), "",
+    choices(dir, run, sum),
+  ].join("\n");
+}
+
+// ── command line ─────────────────────────────────────────────────────────────
+
+// An unfinished chain is told what comes next, and still gets its text.
+function notYet(dir) {
+  if (summarize(readEvents(dir).events).overall !== "running") return "";
+  return `[다음 차례] 끝나지 않은 단계가 있음. ${nextStep(dir)}\n이어서 할 수 있으면 아래 글을 보내지 않고 그 일을 먼저 함. `
+    + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
+}
+
+function keep(file, text) {
+  try {
+    writeFileSync(file, `${text}\n`);
+    return `같은 글이 ${file} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 끝까지 읽음`;
+  } catch (e) {
+    return `${file} 에는 쓰지 못함(${e.code ?? e.message})`;
+  }
+}
+
+export async function main(argv, out = process.stdout, err = process.stderr) {
+  if (argv.length !== 1 || argv[0].startsWith("--")) {
+    err.write("usage: node chain-final.mjs <run>\n");
+    return 2;
+  }
+  try {
+    const dir = resolve(argv[0]);
+    const text = await finalText(dir);
+    out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
+      + "두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음\n");
+    return 0;
+  } catch (e) {
+    err.write(`chain-final: ${e.message}\n`);
+    return 1;
+  }
+}
+
+// Run as a command, also when reached through a symlinked path: Node resolves
+// symlinks for import.meta.url but not for process.argv[1].
+const invokedDirectly = () => {
+  // a path realpath cannot read is compared as given (resolve): answering false made the command exit 0 doing nothing.
+  const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
+};
+
+if (invokedDirectly()) process.exitCode = await main(process.argv.slice(2));

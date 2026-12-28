@@ -716,7 +716,7 @@ test("with --auto the way back says not to ask but to record a stop; a run witho
   const meta = JSON.parse(readFileSync(file, "utf8"));
   assert.doesNotMatch(handoffLine(dir, meta, "build"), /묻지 않는다/);
   writeFileSync(file, JSON.stringify({ ...meta, auto: true }));
-  assert.match(startOf(dir, "build").handoff, /사용자에게 묻지 않는다\. [^\n]*event "[^"]+" --stage build --status stopped --reason "<까닭>"` 으로 기록하고, 보고서를 만들어/);
+  assert.match(startOf(dir, "build").handoff, /사용자에게 묻지 않는다\. [^\n]*event "[^"]+" --stage build --status stopped --reason "<까닭>"` 으로 기록하고, `node "[^"]+chain-final\.mjs" "[^"]+"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보낸다\./);
   assert.equal(showOf(dir).auto, true);
   delete meta.auto;
   writeFileSync(file, JSON.stringify(meta));
@@ -733,7 +733,7 @@ test("show says what the open stage still lacks, asks for the start of a stage n
   put(dir, "03-plan.md");
   assert.match(showOf(dir).next, /아직 없는 것: 03-ralph-qa\.md, ralph-qa 의 APPROVE 판정$/, "after ralplan the plan stage is not over");
   say(dir, "plan", "stopped", { reason: "결정 필요" });
-  assert.match(showOf(dir).next, /^멈춘 실행: 보고서를 만들고 최종 보고\. 사용자가 이어 하라고 했을 때만 3\/9 합의 계획/);
+  assert.match(showOf(dir).next, /^멈춘 실행: `node "[^"]+chain-final\.mjs" "[^"]+"` 를 돌려 출력의 \[보낼 글\] 을 그대로 마지막 답으로 보냄\. 사용자가 이어 하라고 했을 때만 3\/9 합의 계획/);
   assert.ok(!("handoff" in showOf(dir)));
 });
 
