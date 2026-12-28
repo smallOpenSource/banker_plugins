@@ -811,6 +811,34 @@ test("an older PINNED this account cannot read is named and counted: the URL in 
   }
 });
 
+// 2026-12-28: a session read "패치 필요 0건 / 대상 아님 48건" on a patched OMC as "the tool does not know these hooks".
+test("a patched hook is counted as applied, not as one with nothing to patch; with only the pin gone the result says so", { skip: !HAS_GIT && "git not found" }, () => {
+  const f = fakeHome([{ v: "5.6.1", active: true }]);
+  const check = () => run(f.home, ["--check", "--no-update"]).out;
+  const count = (out) => /^  적용됨 (\d+)건 \/ 패치 필요 (\d+)건.* \/ 대상 아님 (\d+)건$/m.exec(out)?.slice(1).map(Number);
+  const before = count(check());
+  assert.deepEqual(before?.slice(0, 2), [0, 2]);
+  assert.match(check(), /결과: 적용되지 않은 항목이 있습니다\./);
+  assert.match(run(f.home, ["--no-update"]).out, /패치 2건 \/ 실패 0건 \/ 이미 적용됨 0건/);
+  assert.deepEqual(count(check()), [2, 0, before[2]]);
+  assert.match(run(f.home, ["--no-update"]).out, /패치 0건 \/ 실패 0건 \/ 이미 적용됨 2건/);
+  assert.equal(spawnSync("git", ["-C", f.market, "remote", "set-url", "origin", "https://example.invalid/omc.git"]).status, 0);
+  const out = check();
+  assert.match(out, /마켓플레이스 미고정/);
+  assert.match(out, /결과: 훅 패치는 모두 적용됐고 자동 업데이트 차단\(마켓플레이스 고정\)만 남았습니다\. --check 없이 --no-update 로 다시 실행하십시오\./);
+  const hook = join(f.cache, "5.6.1", "scripts", "foo.mjs");
+  writeFileSync(hook, read(`${hook}.omcbak`));
+  assert.deepEqual(count(check()), [1, 1, before[2]]);
+  assert.match(check(), /결과: 적용되지 않은 항목이 있습니다\./, "a hook and the pin left: not only the pin");
+});
+
+// The SKILL's table names each result line of --check in the tool's order.
+test("the SKILL's result table has the pin-only lines before the line for patches left", () => {
+  const skill = read(fileURLToPath(new URL("../SKILL.md", import.meta.url)));
+  const at = ["훅 패치는 모두 적용됐고 자동 업데이트 차단(마켓플레이스 고정)만 남았습니다.", "훅 패치는 모두 적용됐고 고정 기록(PINNED)의 옛 URL 칸만 남았습니다.", "적용되지 않은 항목이 있습니다."].map((l) => skill.indexOf(`| \`${l}\` |`));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
+});
+
 // The SKILL skips the apply when --check says all is applied. An older PINNED's URL must keep --check from saying so,
 // or a machine already patched by an older tool never gets the apply that drops it.
 test("--check names an older PINNED's URL as not applied yet, without its text; the apply drops it and --check then passes", { skip: !HAS_GIT && "git not found" }, () => {
@@ -821,7 +849,7 @@ test("--check names an older PINNED's URL as not applied yet, without its text; 
   assert.equal(c.code, 0, c.out);
   assert.match(c.out, /\[!\] 고정 기록\(PINNED\)에 옛 URL 칸이 남아 있음 \(적용하면 지움\): .*PINNED/);
   assert.match(c.out, /이미 고정됨/);
-  assert.match(c.out, /결과: 적용되지 않은 항목이 있습니다\./);
+  assert.match(c.out, /결과: 훅 패치는 모두 적용됐고 고정 기록\(PINNED\)의 옛 URL 칸만 남았습니다\. --check 없이 --no-update 로 다시 실행하십시오\./);
   assert.ok(!c.out.includes(secret), "the password is not printed");
   assert.equal(read(pinfile), record, "--check writes nothing");
   const a = run(f.home, ["--no-update"]);
