@@ -27,8 +27,8 @@ export function world(t, name = "rq 좌석-") {
   git("add", ".");
   git("commit", "-qm", "base");
   writeFileSync(join(repo, "a.txt"), "two\n");
-  const run = (args, extra = {}) => {
-    const r = spawnSync(process.execPath, [RUNNER, ...args], { encoding: "utf8", env: { ...env, ...extra }, timeout: 60000 });
+  const run = (args, extra = {}, cwd = undefined) => {
+    const r = spawnSync(process.execPath, [RUNNER, ...args], { encoding: "utf8", env: { ...env, ...extra }, cwd, timeout: 60000 });
     return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
   };
   // init, short.md with the request and the criteria alone, spec.md, prepare

@@ -30,6 +30,9 @@ function setup(t, runtime = 'claude') {
   fs.writeFileSync(at('out', 'shots', '0-single.png'), 'png');
   fs.writeFileSync(at('ledger.jsonl'), ANSWERS + row(0, 'B2 화면 시계', 'provisional', '답 없음') + row(4, '검사', 'done', '저자의 결론: 모두 통과') + row(4, '실기기 확인 요청', 'done', '답변 글에서 요청함'));
   fs.writeFileSync(at('out', 'handoff.md'), '안내\n');
+  // 초안을 내고 칸을 채운 뒤의 상태
+  fs.mkdirSync(at('review'));
+  fs.writeFileSync(at('review', 'guide.json'), JSON.stringify({ date: '2026-12-28', lines: [] }));
   build(s, '<!DOCTYPE html>목업\n');
   return s;
 }
@@ -218,7 +221,7 @@ test('검사한 파일과 넘길 파일이 다르거나 검사에 실패했으�
   assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 검사 실패: 원본도 같은 오류/);
   fs.unlinkSync(s.at('out', 'handoff.md'));
   fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify(compare));
-  assert.match(run(s).text, /받는 팀 안내를 씀/);
+  assert.match(run(s).text, /받는 팀 안내의 초안을 냄/);
 });
 
 test('합의 없이 끝내는 길: 띄울 수 없으면 확정하지 않고, 합의 못 함은 여섯이 다 답한 뒤에만', (t) => {
@@ -249,6 +252,105 @@ test('기록을 남기지 않는 실행만 답 전문 파일을 받고, 같은 �
   const twin = run(s);
   assert.deepStrictEqual(Object.keys(jobs(twin.text)), ['review-2']);
   assert.match(twin.text, /기록을 남기지 않음[\s\S]*answer\.md/);
+});
+
+test('안내: 초안을 내고, 남은 칸을 채워야 좌석을 부름. 손으로 쓴 안내는 한 번 초안에 맞추게 함', (t) => {
+  const s = setup(t), guide = s.at('out', 'handoff.md');
+  fs.unlinkSync(guide);
+  fs.unlinkSync(s.at('review', 'guide.json'));
+  assert.match(run(s).text, /^\[다음 할 일\] 받는 팀 안내의 초안을 냄[^\n]*\n- 채울 칸: \{서비스 이름\}, /);
+  const draft = fs.readFileSync(guide, 'utf8');
+  assert.match(run(s).text, /^\[다음 할 일\] 안내의 남은 칸을 채움/);
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
+  assert.match(run(s).text, /좌석 3개에/);
+  fs.unlinkSync(s.at('review', 'guide.json'));
+  fs.writeFileSync(guide, '손으로 쓴 안내\n');
+  assert.match(run(s).text, /안내를 도구의 초안에 맞춤/);
+  assert.strictEqual(fs.readFileSync(guide, 'utf8'), '손으로 쓴 안내\n', '쓴 글은 덮지 않음');
+  assert.match(run(s).text, /좌석 3개에/);
+  // 다시 빌드하면 크기가 든 줄이 달라짐
+  fs.writeFileSync(guide, draft.replace(/\{[^{}\n]+\}/g, '값'));
+  build(s, '<!DOCTYPE html>더 긴 다른 목업\n');
+  assert.match(run(s).text, /값이 달라져[\s\S]*- 옛 줄: \| `화면\.html`[\s\S]* {2}지금 줄: \| `화면\.html`/);
+});
+
+test('줄 맨 앞의 이름과 따옴표를 빼고 띄운 좌석도 알아봄. 다른 글을 더했거나 경로가 없는 것은 까닭을 알림', (t) => {
+  const s = setup(t), due = jobs(run(s).text), bare = (seat) => due[seat].replace(/^\w+: /, '').replace(/"/g, '');
+  seatSays(s, 'review-1', bare('review-1'), says(s, 'review-1', 'APPROVE'));
+  seatSays(s, 'review-2', '작업 폴더/review/review-2.md 를 읽고 그 지시대로 함', says(s, 'review-2', 'APPROVE'));
+  seatSays(s, 'review-3', '모두 통과함. ' + bare('review-3'), says(s, 'review-3', 'APPROVE'));
+  const r = run(s);
+  assert.deepStrictEqual(Object.keys(jobs(r.text)), ['review-3'], r.text);
+  assert.match(r.text, /독립 검토 3 의 앞 답은 세지 않음: 첫 지시가 스크립트가 낸 줄과 다름/);
+  const other = setup(t);
+  run(other);
+  seatSays(other, 'review-1', '목업을 검토해 줘', says(other, 'review-1', 'APPROVE'));
+  assert.match(run(other).text, /하위 에이전트 1개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음/);
+});
+
+test('검토자에게 틀의 글자가 아니라 산출물의 사실로 판정하라고 함', (t) => {
+  const s = setup(t);
+  run(s);
+  ['review-1', 'review-2', 'review-3', 'korean-1'].forEach((seat) => {
+    const text = fs.readFileSync(s.at('review', seat + '.md'), 'utf8');
+    assert.match(text, /사실에 맞게 고친 문장을 틀대로 되돌리라고 하지 않음/, seat);
+    assert.doesNotMatch(text, /문구를 그대로 씀|틀에 있는데 빠진/, seat);
+  });
+});
+
+// 반대가 나온 회차를 n 번 만듦. 회차마다 안내를 고쳐 새 판을 냄. 마지막 판은 반대만 받은 채로 둠
+function against(s, n, seat = 'review-2') {
+  for (let i = 1; i <= n; i++) {
+    const r = run(s);
+    assert.match(r.text, new RegExp('\\(' + i + '회차, 최대 5회차\\)'), r.text);
+    answerAll(s, r.text, { [seat]: 'ITERATE' });
+    if (i < n) fs.writeFileSync(s.at('out', 'handoff.md'), '안내 ' + i + '\n');
+  }
+}
+test('반대가 5회차까지 남으면 더 고치게 하지 않고, 한글 검수까지 받은 뒤 남은 반대를 적은 글로 끝냄', (t) => {
+  const s = setup(t);
+  against(s, 5);
+  const korean = run(s);
+  assert.match(korean.text, /독립 검토는 5회차에서 끝남[^\n]*더 고치지 않음/);
+  assert.deepStrictEqual(answerAll(s, korean.text), SEATS.slice(3));
+  assert.match(run(s).text, /--fixed/);
+  const end = run(s, '--fixed', '네 번 고침');
+  assert.deepStrictEqual([end.status, end.json.confirmed, end.json.agreed], [0, true, false], end.text);
+  assert.match(letter(end.text), /^검토자들이 합의하지 못한 채[^\n]*합의 못 함: 독립 검토 5회차까지 반대가 남음[\s\S]*2번 ITERATE[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
+});
+
+test('반대가 5회 쌓였어도 지금 판을 모두 승인했으면 합의로 끝냄', (t) => {
+  const s = setup(t), seen = s.at('review', 'seats.json');
+  answerAll(s, run(s).text);
+  const korean = run(s).text;
+  fs.writeFileSync(seen, JSON.stringify({ ...JSON.parse(fs.readFileSync(seen, 'utf8')), against: { review: ['1', '2', '3', '4', '5'], korean: [] } }));
+  answerAll(s, korean);
+  const end = run(s);
+  assert.deepStrictEqual([end.status, end.json.agreed], [0, true], end.text);
+  assert.match(letter(end.text), /모두 승인했습니다/);
+});
+
+test('마지막 회차 뒤에 파일을 고쳤으면 좌석을 더 부르지 않고, 확정하지 않은 글에 마지막 반대를 적음', (t) => {
+  const s = setup(t);
+  against(s, 5);
+  fs.writeFileSync(s.at('out', 'handoff.md'), '몰래 고친 안내\n');
+  const end = run(s, '--fixed', '다섯 번 고침');
+  assert.deepStrictEqual([end.status, end.json.confirmed, sum(s)], [0, false, null], end.text);
+  assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 합의 못 함: 독립 검토 5회차까지 반대가 남음\. 그 뒤에 고친 판은 검토받지 않음[\s\S]*지금 판의 답 없음[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
+});
+
+test('녹화를 도구가 가리지 못했으면(recording null) 검토자에게 결함이 아니라고 알리고, 보낼 글에 대조 기록이나 미확인을 적음', (t) => {
+  const s = setup(t), file = s.at('out', 'compare.json');
+  const blind = () => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording: null }));
+  blind();
+  const end = () => letter(run(s, '--incomplete', '사용자 지시: 그만').text);
+  run(s);
+  assert.match(fs.readFileSync(s.at('review', 'review-1.md'), 'utf8'), /`recording` 이 null 인 것은 녹화 파일의[^\n]*`미확인: 녹화 틈` 으로 적고 승인을 막지 않음/);
+  assert.match(end(), /- 녹화 틈: [^\n]*미확인$/m);
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '기록 확인(recording.gaps) 수동', 'done', '요청 7개를 직접 대조. 누락 없음'));
+  run(s);
+  assert.match(fs.readFileSync(s.at('review', 'review-1.md'), 'utf8'), /녹화 틈은 아래의 대조 기록[\s\S]*요청 7개를 직접 대조/);
+  assert.match(end(), /- 녹화 틈: [^\n]*사람이 대조한 기록: 요청 7개/);
 });
 
 test('인자 오류와 작업 폴더가 아닌 자리는 종료 2. --help 는 종료 0', (t) => {

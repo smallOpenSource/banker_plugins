@@ -187,18 +187,29 @@ function cameraLine({ turn, shift, zoom }) {
   return parts.length ? `카메라 움직임(처음 장에서 가장 멀 때 ${parts.join(', ')})` : '카메라 움직이지 않음';
 }
 
+// 파고듦을 무엇끼리 보았는지. 흠이 없다는 말이 어디까지인지 보고가 이 줄을 옮김
+function pairsLine({ solid, near, stuck, open }) {
+  const list = (names) => names.slice(0, 8).join(', ') + (names.length > 8 ? ` 외 ${names.length - 8}개` : '');
+  const parts = [`SOLID 에 적은 ${solid.length}개${solid.length ? `(${list(solid)})` : ''}`, `주인공에 닿을 만한 나머지 ${near.length}개${near.length ? `(${list(near)})` : ''}`];
+  const joints = Object.entries(stuck).map(([what, mm]) => `${what} ${mm}mm`);
+  if (joints.length) parts.push(`늘 붙은 채 파고든 것 ${joints.length}개(${list(joints)}). 일부러 박은 부품이 아니면 고침`);
+  if (open.length) parts.push(`겉면이 열려 재지 못한 것 ${open.length}개(${list(open)})`);
+  return `파고듦을 본 짝: ${parts.join('. ')}. 그 밖의 짝은 보지 않음`;
+}
+
 async function check(o) {
   const p = openProject(o.dir, o.shot);
-  const [faults, cameras] = [[], []];
+  const [faults, cameras, pairs] = [[], [], []];
   for (const shot of p.shots) {
     const got = await blender(p, shot, { do: 'check' }, o);
     got.faults.forEach((f) => { say(`${shot.name}: ${faultLine(f)}`); faults.push({ shot: shot.name, ...f }); });
     cameras.push({ shot: shot.name, camera: cameraLine(got.camera) });
+    pairs.push({ shot: shot.name, pairs: pairsLine(got.pairs) });
   }
-  cameras.forEach((c) => say(`${c.shot}: ${c.camera}`));
-  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults, cameras });
+  cameras.forEach((c, i) => { say(`${c.shot}: ${c.camera}`); say(`${c.shot}: ${pairs[i].pairs}`); });
+  if (faults.length) throw new ToolError(EXIT.bad, `걸린 것 ${faults.length}개`, { faults, cameras, pairs });
   say('걸린 것 없음');
-  return { faults, cameras };
+  return { faults, cameras, pairs };
 }
 
 // ---------- time, render ----------

@@ -2117,7 +2117,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
-    ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*<폴더>\/cache\/check\.md 를 읽고[^]*```[^]*결과 번호가 없거나 다르면 채워 넣지 않고 새 에이전트를 띄운다[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
+    ['skills/editable-motion-graphic/SKILL.md', /같은 답이 나올 것 같아도 미루지 않는다[^]*```text[^]*<폴더>\/cache\/check\.md 를 읽고[^]*```[^]*결과 번호나 확인 번호\(재생, 대체\)가 없거나 다르면 채워 넣지 않고 새 에이전트를 띄운다[^]*`REJECT` 의 까닭이 `check` 의 값과 어긋나면/],
     ['skills/editable-motion-graphic/references/check.md', /report\.json 의 check 를 읽는다[^]*픽셀 형식\(yuv420p\)만으로 판정하지 않는다[^]*바탕색이 비치지 않으면 REJECT 다/],
     // a render approved in chat was left out of decisions.json: --record only took the stage of curate-input.json
     ['skills/motion-graphic-make/SKILL.md', /^4\. \*\*render\*\*[^]*--record <projectDir> --stage render --file "<렌더 파일>" --verdict approve\n[^]*--approved <projectDir> --stage render --file "<렌더 파일>"\n[^]*^7\. \*\*정리\*\*[^\n]*`--approved` 를 다시 돌려 `APPROVED` 를 본 뒤에/m, /대화로 받은 렌더 판정도 `--record` 로 남긴다/],
@@ -2342,6 +2342,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
+    ['skills/lfm/SKILL.md', /^- `--next "<할 일>"`:[^\n]*`new` 에 글자 그대로 넘긴다[^\n]*답을 보내지 않고 같은 턴에서 마지막 줄의 일을 한다/m],
+    ['skills/ultra-chain/SKILL.md', /`lfm` 을 요청의 분야로 부른다\. 인자는 `show` 의 `now` 에 적힌 그대로다\([^\n]*--out <run>\/01-masters\.md --next "[^\n]*답을 보내지 않고 그 일을 한다/],
+    ['skills/rfp-author/SKILL.md', /^0\. [^\n]*①은 `--next "[^"\n]*expert-practices\.md 에 적고, 분야 ②로 lfm 을 부름"`, ②는 `--next "[^"\n]*expert-practices\.md 에 더하고, 1단계를 시작함"`[^\n]*답을 보내지 않고 그 일을 한다/m],
+    ['skills/ultra-interview/SKILL.md', /`lfm` 을 부른다[^\n]*`--next "\.\.\."` 를 그대로 준다/],
     ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
     // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
     ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
@@ -2383,7 +2387,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
     ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*- 걸린 시간은 그 글의 걸린 시간 줄만 옮긴다[^]*- 못 본 항목: 이름과 까닭/, /http\.server/],
-    ['skills/editable-motion-graphic/references/check.md', /열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`STOP stopped` 가 나온 것만 끔으로 센다/, /http\.server/],
+    ['skills/editable-motion-graphic/references/check.md', /열어 보지 않은 것은 못 봄이다[^]*4\. 대체 그림: 3에서 영상이 잘 재생됐어도 늘 한다[^]*5\. 서버 끄기[^]*`STOP stopped` 가 나온 것만 끔으로 센다/, /http\.server/],
     // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
     // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence

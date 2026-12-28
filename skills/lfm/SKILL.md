@@ -1,7 +1,7 @@
 ---
 name: lfm
 description: "learn from master. 어떤 분야의 최고 전문가 그룹이 실제로 일하는 방식을 그들이 공개한 1차 자료로 조사함. 작업 순서, 역할, 품질 기준, 검토 관행, 도구, 흔한 실패와 대응을 정리하고, 계획에 바로 쓸 적용 항목으로 바꿈. 'lfm'/'learn from master'/'전문가 작업 방식'/'대가에게 배우기' 시 사용."
-argument-hint: "<분야나 작업> [--out <파일>] [--no-questions]"
+argument-hint: "<분야나 작업> [--out <파일>] [--no-questions] [--next <할 일>]"
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -44,6 +44,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 첫 인자는 분야나 작업이다(예: `결제 API 설계`, `모바일 앱 출시 QA`, `소프트웨어 외주 RFP`).
 - `--out <파일>`: 전체 결과를 그 파일에 쓰고, 답에는 요약과 적용 항목 표를 싣는다. 다른 스킬이 부를 때 쓴다.
 - `--no-questions`: 사용자에게 묻지 않는다. 분야가 넓으면 스스로 좁히고 그 판단을 결과의 "분야" 줄에 적는다. 다른 스킬이 부를 때는 언제나 이 인자를 준다.
+- `--next "<할 일>"`: 부른 스킬이 `lfm` 뒤에 할 일. "출력" 절의 `new` 에 글자 그대로 넘긴다. 그러면 스크립트가 `[보낼 글]` 대신 `[넘길 글]` 을 내고, 마지막 줄에 그 할 일을 적는다. **검사에 걸리거나 그만둬도 답을 보내지 않고 같은 턴에서 마지막 줄의 일을 한다.**
 
 ## 절차
 
@@ -100,6 +101,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ### 4. 교차 확인
 
 - 두 그룹 이상에서 같은 관행이 보이면 "공통 관행", 한 그룹에만 있으면 "그룹 고유 관행" 이다. 낱말이나 도구가 달라도 같은 일을 하라는 것이면 같은 관행이다. 정말 겹치지 않으면 0건도 맞다. 억지로 묶지 않는다.
+- 공통 관행의 이름은 모든 그룹의 구절이 말하는 일 하나다. 한 그룹은 전환 시점을, 다른 그룹은 짧은 전환을 말하는데 `시점을 통제하고 구간은 짧게` 로 붙이지 않는다. 둘로 나누거나 "그룹 고유 관행" 에 둔다.
 - 공통 관행마다 반대 근거를 한 번 찾는다(그 관행이 실패한 사례, 그 그룹이 나중에 버린 기록). "반대 근거" 칸은 셋 중 하나다: 찾은 내용(URL 과 구절), `찾지 못함(<찾은 검색어나 연 주소>)`, `찾지 않음(<까닭>)`. 검색어는 그 관행으로 실제로 검색한 글자만 적는다. 검색 한 번을 여러 관행에 쓰지 않는다. 검색이 봇 확인 쪽이나 오류를 냈으면 찾은 것이 아니므로 `찾지 않음(<까닭>)` 이다. 그룹 고유 관행은 적용 판정을 하기 전에만 찾는다.
 - 같은 관행인데 그룹마다 숫자가 다르면(예: 변경 크기 상한) 차이를 그 그룹의 URL 과 함께 "반대 근거" 칸에 적고, 판정은 "조정" 을 기본으로 한다.
 - 그 그룹이 나중에 바꾼 관행은 지금 것을 적고 바뀐 시점을 남긴다.
@@ -124,17 +126,17 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 아래 틀을 파일에 쓰면 스크립트가 "관점별 자료" 표를 채우고, 검사하고, 답을 낸다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 
 ```
-node "<S>/scripts/lfm-report.mjs" new "<중심 방법>" "<중심 방법>" ...      # 임시 폴더를 만들어 경로를 냄
+node "<S>/scripts/lfm-report.mjs" new "<중심 방법>" "<중심 방법>" ...      # 임시 폴더를 만들어 경로를 냄. 받은 --next 가 있으면 끝에 --next "<할 일>"
 node "<S>/scripts/lfm-report.mjs" fetch "<임시 폴더>" "<주소>" --find "<찾을 말>"      # 원문을 curl 로 받아 찾은 말의 둘레를 보임
 node "<S>/scripts/lfm-report.mjs" check "<결과 파일>" "<임시 폴더>"      # 답을 냄. --out 이 없으면 끝에 --full 을 붙여 전체를 냄
 node "<S>/scripts/lfm-report.mjs" clean "<임시 폴더>" "<결과 파일>"      # 임시 폴더만 지움
 ```
 
 1. 파일 도구로 결과 파일을 쓴다. `--out` 이 없으면 `<임시 폴더>/lfm.md` 다.
-2. `check` 를 실행한다. 종료 코드 1 이면 답 대신 고칠 것이나 다음 할 일이 나온다(원문 받기, 구절마다 누가 무엇을 언제 하는지 적기). 그대로 하고 `[보낼 글]` 이 나올 때까지 다시 실행한다. 지나가려고 검색어, 까닭, 구절, "같음" 을 지어내지 않는다. 통과하면 스크립트가 결과 파일의 "관점별 자료" 절을 고쳐 쓴다. 파일이 바뀌었다는 알림은 이 때문이고 사용자가 고친 것이 아니다.
+2. `check` 를 실행한다. 종료 코드 1 이면 답 대신 고칠 것이나 다음 할 일이 나온다(원문 받기, 구절마다 누가 무엇을 언제 하는지 적기, 공통 관행의 구절끼리 견주기). 그대로 하고 `[보낼 글]`(`--next` 를 넘겼으면 `[넘길 글]`)이 나올 때까지 다시 실행한다. 몇 번 뒤에는 고치지 못한 것을 한계에 적은 글이 나오므로, 지나가려고 검색어, 까닭, 구절, "같음" 을 지어내거나 적은 "다름" 을 뒤집지 않는다. 통과하면 스크립트가 결과 파일의 "관점별 자료" 절을 고쳐 쓴다. 파일이 바뀌었다는 알림은 이 때문이고 사용자가 고친 것이 아니다.
 3. 나온 글이 잘렸거나 한글이 깨져 보이면 결과 파일을 파일 도구로 읽는다.
-4. `clean` 을 실행한다. "웹 조사 불가" 로 끝낼 때도 한다. 작업 폴더에 새로 생긴 것이 나오면 이번 조사에서 받은 파일만 `rm`(PowerShell 은 `Remove-Item`)으로 지운다. Codex 는 `-f` 나 `-Force` 가 든 명령을 거절하므로 붙이지 않는다. 지우지 못한 것은 답 끝에 경로를 적는다.
-5. `check` 가 낸 글을 `[보낼 글]` 다음 줄부터 `[보낼 글 끝]` 앞까지 글자 그대로 답으로 보낸다. 줄이거나 실행 과정 이야기를 붙이지 않는다. `check` 뒤에 결과 파일을 고쳤으면 `clean` 전에 `check` 를 다시 돌린다.
+4. `clean` 을 실행한다. "웹 조사 불가" 로 끝내거나 검사를 지나지 못하고 그만둘 때도 한다. 그때는 `clean` 이 "조사 못 함" 을 적은 글을 낸다. 작업 폴더에 새로 생긴 것이 나오면 이번 조사에서 받은 파일만 `rm`(PowerShell 은 `Remove-Item`)으로 지운다. Codex 는 `-f` 나 `-Force` 가 든 명령을 거절하므로 붙이지 않는다. 지우지 못한 것은 답 끝에 경로를 적는다.
+5. `check` 가 낸 글을 `[보낼 글]` 다음 줄부터 `[보낼 글 끝]` 앞까지 글자 그대로 답으로 보낸다. `[넘길 글]` 이면 답으로 보내지 않고 마지막 줄의 할 일을 한다. 줄이거나 실행 과정 이야기를 붙이지 않는다. `check` 뒤에 결과 파일을 고쳤으면 `clean` 전에 `check` 를 다시 돌린다.
 
 Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채우고, 그렇게 했다고 적는다. 임시 폴더는 `mktemp -d`(PowerShell 은 `[IO.Path]::GetTempPath()` 아래에 `New-Item -ItemType Directory`)로 만들고, 끝에 `rm -r`(`Remove-Item -Recurse`)로 지운다.
 
@@ -152,7 +154,7 @@ Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채�
 
 ## 분야의 중심 방법
 | 방법 | 찾은 관행 |
-(`new` 에 적은 방법마다 한 줄. 아래 표의 관행 이름을 글자까지 같게 쓰거나 `자료 못 찾음(<본 곳>)`)
+(`new` 에 적은 방법마다 한 줄. 아래 표의 관행 이름을 글자까지 같게 쓰거나 `자료 못 찾음(<본 곳>)`. 아래 표의 이름을 방법의 이름으로 바꾸지 않음)
 
 ## 고른 그룹
 | 그룹 | 선정 근거 | 출처 URL |
@@ -182,7 +184,7 @@ Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채�
 - 그룹 <n>곳뿐(열어 본 곳: <그룹과 결과>). 3곳이 안 될 때만 적는 첫 줄
 - 웹 검색: <됨 | 일부 못 함 | 못 함, 도구가 낸 오류 그대로>
 - 읽지 못한 1차 자료: <이번에 연 주소> (<받은 응답>). 대신 읽은 것은 "다른 글" 이라고 적음
-- 열지 않은 1차 자료: <이름이나 주소>. 검색 결과나 링크로만 본 것도 여기에 적음
+- 열지 않은 1차 자료: <이름이나 주소>. 검색 결과나 링크로만 본 것도 여기에 적음. 이번에 연 주소는 404 여도 적지 않음
 - 모델 지식(미확인)으로만 아는 것
 ```
 
@@ -194,4 +196,4 @@ Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채�
 - 큰 조직의 관행을 작은 작업에 그대로 옮기는 것. 규모 차이는 "조정" 이나 "제외" 로 드러낸다.
 - 공개되지 않은 사내 절차를 짐작해 채우는 것.
 
-ARGUMENTS: <분야나 작업> [--out <파일>] [--no-questions]
+ARGUMENTS: <분야나 작업> [--out <파일>] [--no-questions] [--next <할 일>]

@@ -82,6 +82,7 @@ function readLine(line, got, onFrame) {
   if (word === 'TOTAL') got.total = Number(rest);
   if (word === 'CHECK') got.faults.push(JSON.parse(rest));
   if (word === 'CAMERA') got.camera = JSON.parse(rest);
+  if (word === 'PAIRS') got.pairs = JSON.parse(rest);
   if (word === 'STOP') got.stopped = true;
   if (word === 'DONE') got.done = true;
   if (word === 'FRAME') {
