@@ -234,7 +234,10 @@ then **stops**.
   review (`codex-plan.md` merges none and leaves its approved plan as it is). If
   the scope or approach changes after the `APPROVE` in any other way (your own
   change, or one asked for at `--checkpoint`), the plan is unapproved until a new
-  Critic `APPROVE`.
+  Critic `APPROVE`. Once Stage 3 runs, narrowing the change to what the user asked
+  for, to clear a blocker of ralph-qa, is not such a change: the plan's sentences
+  are the author's, not the request. It needs no new plan review; name in the
+  final report what now differs from the plan.
 - **If `--checkpoint`:** before proceeding, use `AskUserQuestion` (Codex
   `request_user_input`; with no such tool, numbered choices in plain text, then
   wait for the answer) to present the plan and offer *Approve & implement /
@@ -424,7 +427,9 @@ the end. Hand it:
 
 ralph-qa owns the loop: its seats judge, the author fixes, it runs the gates
 again and the same seats judge again, up to its `--max` (5). all-in-one adds no
-cycle of its own. When it has its end word, write its report in its own form
+cycle of its own. `ITERATE` with rounds left is not its end word: its `report`
+then gives no text (`not-over`) but the next commands. Fix the blocker and go on;
+do not end the run or hand the user the choice. When it has its end word, write its report in its own form
 (step 5 of its `기본 실행 순서`) while `<g>` still exists: its `report` command
 takes `--gates '<g>' --cleaned '게이트 기록 폴더는 호출자가 지움(<g>)'`, since
 `<g>` is not removed yet. Read `<g>/evidence.md` now, before the cleanup: it must
@@ -457,7 +462,8 @@ report again, word for word.
 - **First line.** `ALL-IN-ONE COMPLETE` only when ralph-qa's end word (the word
   before any parenthesis) is `APPROVE`, no stage or step was skipped (one a
   flag or this skill tells you to leave out does not count), and every seat judged the final tree. Otherwise `STOPPED`: `ITERATE` (its `--max` spent;
-  `원인 gate` when only the gates held it), `INCONCLUSIVE`, or the stage that
+  `원인 gate` when only the gates held it; `사용자 결정 대기` when only the user
+  can give what a blocker needs), `INCONCLUSIVE`, or the stage that
   stopped or was skipped (`Stage 2 skipped`). A run that ended early gets this
   block too, never a plain summary. Do **not** claim success if the gate did not
   approve.
@@ -521,7 +527,7 @@ first to expand it into a spec.
 - The `omc` CLI check in §0 fails → guide the install/update; do not start.
 - Stage 1 cannot reach consensus → surface best plan, ask the user (don't build).
 - Stage 2 ralph hits a fundamental blocker → stop and report (don't run QA).
-- Stage 3's ralph-qa ends `ITERATE` (its `--max` spent) or `INCONCLUSIVE` →
+- Stage 3's ralph-qa ends `ITERATE` (its `--max` spent, or `사용자 결정 대기`) or `INCONCLUSIVE` →
   report its verdict line and blockers honestly (don't claim success).
 - User says "stop" / "cancel" / "abort" at any point → run
   `/oh-my-claudecode:cancel` and stop.
