@@ -1,6 +1,6 @@
 // plan.mjs - 조작표 파일(plan.json)을 읽어 꼴을 보고, 화면의 안내에 견줘 빠진 줄을 찾음
 import fs from 'node:fs';
-import { readGuide } from './guide.mjs';
+import { isAgain, readGuide, saysEnd } from './guide.mjs';
 import { DEVICES, keyOf, kindOf, lengthOf } from './player.mjs';
 
 const ROW = ['n', 'device', 'kind', 'guide', 'do', 'more', 'prep', 'at', 'secs', 'expect', 'code', 'before', 'after', 'verdict', 'because', 'frame', 'saw'];
@@ -42,6 +42,7 @@ export function actName(act, device) {
   if (kind === 'tap') return (device === 'phone' ? '탭 ' : '클릭 ') + spot(act.tap) + ' ' + ms;
   if (kind === 'key') return (KEY_NAMES[act.key] || act.key + ' 키') + ' ' + ms + ' 누름';
   if (kind === 'drag') return '끌기 ' + act.drag.map(spot).join('에서 ') + '까지 ' + ms;
+  if (kind === 'play') return '놀아 보기';
   return '아무것도 누르지 않고 기다림';
 }
 /** 조작의 이름만. 자리와 시간은 뺌 */
@@ -71,15 +72,18 @@ function insideBox(at, { width, height }) {
   const [x, y, w, h] = list(at);
   return x >= 0 && y >= 0 && w >= 8 && h >= 8 && x + w <= width && y + h <= height;
 }
-function scoreShape(r) {
-  const out = [];
-  if (!insideBox(r.at, DEVICES[r.device])) out.push('at 은 게임 화면 그림의 눈금으로 읽은 숫자 자리 [x, y, 너비, 높이]');
+function scoreShape(r, plan) {
+  const out = [], ends = saysEnd(plan.guide[r.guide - 1] || '');
+  if (!(r.at === undefined && ends) && !insideBox(r.at, DEVICES[r.device])) out.push('at 은 게임 화면 그림의 눈금으로 읽은 숫자 자리 [x, y, 너비, 높이]');
   if (r.secs !== undefined && !(r.secs >= 10 && r.secs <= 30)) out.push('secs 는 10 에서 30');
   return out;
 }
+/** 스크립트가 알아서 노는 방법. 점수 줄에만 적음 */
+export const isPlay = (way) => isObject(way) && way.play === true && Object.keys(way).length === 1;
+export const playsIn = (row) => [row.do, ...list(row.more)].some(isPlay);
 const sameAct = (a, b) => kindOf(a) === kindOf(b) && a.key === b.key;
 function actsShape(r) {
-  const score = r.kind === 'score', acts = [r.do, ...list(r.more)].flatMap((w) => (Array.isArray(w) && score ? w : [w]));
+  const score = r.kind === 'score', acts = [r.do, ...list(r.more)].filter((w) => !(score && isPlay(w))).flatMap((w) => (Array.isArray(w) && score ? w : [w]));
   const out = acts.concat(list(r.prep)).map((a) => actProblem(a, r.device)).filter(Boolean);
   if (out.length) return out;
   if (r.device === 'phone' && acts.some((a) => kindOf(a) === 'key')) out.push('휴대폰에는 키보드가 없음. 키는 device 가 pc 인 줄에 적음');
@@ -97,7 +101,7 @@ function rowProblems(r, i, plan, devices) {
     [devices.indexOf(r.device) < 0, 'device 는 ' + devices.join(', ') + ' 가운데 하나']
   ].filter(([wrong]) => wrong).map(([, text]) => text);
   if (devices.indexOf(r.device) < 0) return out;
-  return out.concat(actsShape(r), r.kind === 'score' ? scoreShape(r) : []);
+  return out.concat(actsShape(r), r.kind === 'score' ? scoreShape(r, plan) : []);
 }
 // 낱말을 놓고 오타인지 따지는 말. 종류를 잘못 적어 결함으로 세는 것을 막는 덧댐
 const SPELLING = /오타|오탈자|맞춤법|철자|띄어쓰기|\btypo|spelling|misspel/i;
@@ -114,6 +118,16 @@ function lookProblems(l, plan, devices) {
     [LOOKS[l.kind] && SPELLING.test(l.saw), '글자를 무엇으로 읽었는지의 문제는 kind 를 글자 내용 으로 적음']
   ].filter(([wrong]) => wrong).map(([, text]) => text);
 }
+// 숫자의 이름만 있는 글("점수 0", "BEST SCORE"). 규칙을 말한 안내가 아님
+const LABEL = /^[^\p{L}\d]*(?:(?:최고|현재|내|남은|best|high|your|my)\s*)?(?:점수|목숨|생명|체력|score|points?|life|lives|hp)[^\p{L}]*$/iu;
+/** 안내가 약속한 규칙(점수, 목숨, 이기고 지는 조건) */
+export const isRule = (text) => filled(text) && !LABEL.test(text) && (SCORE.test(text) || saysEnd(text));
+function skipProblems(plan) {
+  return plan.skip.flatMap((s) => {
+    const n = isObject(s) ? s.guide : 0, at = n === 'score' ? plan.guide.findIndex((t) => isRule(t) && SCORE.test(t)) : isRule(plan.guide[n - 1]) ? n - 1 : -1;
+    return at < 0 ? [] : ['skip 에 적을 수 없음: 안내 ' + (at + 1) + '번 "' + plan.guide[at] + '" 은 점수, 목숨, 이기고 지는 규칙이라 놀아 보기 전에는 넘기지 않음. 자리를 맞추는 조작은 score 줄의 "do": {"play": true} 가 대신 함. skip 에서 지우고 run 을 다시 실행하면 적을 줄을 알려 줌'];
+  });
+}
 export function planProblems(plan, devices) {
   const odd = Object.keys(plan).filter((k) => TOP.indexOf(k) < 0), ns = plan.rows.map((r) => r && r.n), out = [];
   if (odd.length) out.push('모르는 이름 ' + odd.join(', ') + '. 쓸 수 있는 이름: ' + TOP.join(', '));
@@ -126,7 +140,7 @@ export function planProblems(plan, devices) {
   }
   if (plan.settle !== undefined && !(plan.settle >= 0 && plan.settle <= 20000)) out.push('settle 은 0 에서 20000');
   plan.looks.forEach((l, i) => out.push(...lookProblems(l, plan, devices).map((p) => 'looks 의 ' + (i + 1) + '번째: ' + p)));
-  return out.concat(plan.rows.flatMap((r, i) => rowProblems(r, i, plan, devices).map((p) => (r && r.n ? r.n + '번 줄: ' : '') + p)));
+  return out.concat(skipProblems(plan), plan.rows.flatMap((r, i) => rowProblems(r, i, plan, devices).map((p) => (r && r.n ? r.n + '번 줄: ' : '') + p)));
 }
 
 // ---------- 빠진 줄 ----------
@@ -168,9 +182,14 @@ function clauseWants(c, n, devices) {
 function lineWants(plan, devices) {
   return readAll(plan).flatMap(({ n, text, clauses, act }) => {
     const all = clauses.flatMap((c) => clauseWants(c, n, devices)), out = all.filter((w, i) => all.findIndex((x) => x.what === w.what) === i);
-    if (!out.length && act !== 'start' && !clauses.some((c) => c.act === 'start' || maybeStart(c)) && !SCORE.test(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
+    if (!out.length && act !== 'start' && !clauses.some((c) => c.act === 'start' || maybeStart(c)) && !SCORE.test(text) && !saysEnd(text)) out.push({ what: '안내 ' + n + '번 "' + text + '"', ok: (r) => r.guide === n, row: { device: devices[0], kind: 'move', guide: n, do: '<이 안내의 조작>', expect: text } });
     return out.map((w) => ({ ...w, n }));
   });
+}
+/** 줄의 조작이 안내에서 말하는 뜻. { again } 은 일시정지나 다시 시작 */
+export function readAct(row, plan) {
+  const said = readGuide(plan.guide[row.guide - 1] || '').clauses.filter((c) => (row.do.key ? c.keys.indexOf(row.do.key) >= 0 : c.tap && has(row, 'tap')));
+  return { again: isAgain(row.expect) || said.some((c) => c.act === 'again') };
 }
 /** 확실히 읽지 못해 조작표에 요구하지 않은 부분. [{ n, text }]. 줄 전체를 한 줄로 물은 안내와 건너뛴 안내는 뺌 */
 export function unreadParts(plan) {
@@ -179,13 +198,15 @@ export function unreadParts(plan) {
   return readAll(plan).filter((l) => !skipped(l.n) && asked(l)).flatMap((l) => l.clauses.filter((c) => (!c.sure ? true : c.tap && c.act !== 'start' && !tapped(l.n))).map((c) => c.text).concat(l.rest)
     .map((text) => ({ n: l.n, text })));
 }
-/** 점수나 목숨을 말한 안내마다 한 줄. 그런 안내가 하나뿐이거나 없으면 점수 줄 아무것이나 하나 */
+/** 점수나 목숨, 이기고 지는 조건을 말한 안내마다 한 줄. 점수나 목숨을 말한 안내가 없으면 숫자 자리를 보는 줄 아무것이나 하나 */
 function scoreWants(plan, devices) {
-  const lines = plan.guide.map((t, i) => [t, i + 1]).filter(([t]) => SCORE.test(t)), device = devices.indexOf('pc') < 0 ? devices[0] : 'pc';
-  return (lines.length ? lines : [['<무엇을 하면 숫자가 어떻게 바뀌는지>', undefined]]).map(([expect, guide]) => ({
-    n: 'score', guide, what: '점수나 목숨을 바꾸는 행동' + (lines.length > 1 ? '(안내 ' + guide + '번)' : ''), ok: (r) => r.kind === 'score' && (lines.length < 2 || r.guide === guide),
-    row: { device, kind: 'score', guide, do: { wait: true }, at: '<점수 숫자 자리 [x, y, 너비, 높이]>', secs: 12, expect }
+  const device = devices.indexOf('pc') < 0 ? devices[0] : 'pc', row = { device, kind: 'score', do: { play: true } }, at = '<점수 숫자 자리 [x, y, 너비, 높이]>';
+  const lines = plan.guide.map((text, i) => ({ text, n: i + 1, score: SCORE.test(text) })).filter((l) => l.score || saysEnd(l.text)), many = lines.length > 1;
+  const wants = lines.map(({ text, n, score }) => ({
+    n: score ? 'score' : n, guide: n, what: (score ? '점수나 목숨을 바꾸는 행동' : '이기고 지는 조건') + (many || !score ? '(안내 ' + n + '번)' : ''), ok: (r) => r.kind === 'score' && (r.guide === n || (score && !many)),
+    row: { ...row, guide: n, ...(score ? { at } : {}), expect: text }
   }));
+  return lines.some((l) => l.score) ? wants : wants.concat({ n: 'score', what: '점수나 목숨을 바꾸는 행동', ok: (r) => r.kind === 'score' && r.at !== undefined, row: { ...row, guide: undefined, at, expect: '<무엇을 하면 숫자가 어떻게 바뀌는지>' } });
 }
 // 사용자의 말이 기기를 부르는 이름과, 하나로 좁히는 말
 const CALLED = { phone: '(?:휴대폰|핸드폰|스마트폰|폰|모바일|태블릿|smartphone|phone|mobile|tablet)', pc: '(?:pc|피씨|컴퓨터|데스크톱|데스크탑|노트북|desktop|laptop|computer)' };

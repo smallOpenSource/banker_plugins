@@ -5,6 +5,8 @@
 const START = /시작|이어\s*하기|계속\s*하|\bstart|\bbegin|(?<!how\s)\bto\s+play\b|^\W*play\W*$|\bplay\s+(?:now|game)|\bcontinue/i;
 const AGAIN = /(?:다시|새로)\s*(?:시작|하기)|처음부터|재시작|재개|일시\s*(?:정지|중지)|멈춤|\bre-?start\w*|\bresum\w*|\b(?:un)?paus\w*|\bretry|\b(?:start|play)\s+(?:over|again)/gi; // 처음 시작이 아니라 놀이 도중의 조작
 const WHEN = /시작\s*(?:되면|하면|(?:한|된|하기)?\s*(?:뒤|후|전)(?:에|부터)?(?!\S)|\s화면에서)|\b(?:after|when|once|before)\b[^,.;]*?\bstart\w*\b/gi; // 때를 말할 뿐임
+// 이기고 지는 조건. "보이기", "사라집니다" 같은 낱말 속의 글자는 아님
+const ENDS = /(?<![가-힣])(?:이기(?:다|면|고|는|기|려)|이긴|이깁|이겨|이김|진다|집니다|지면|짐(?![가-힣]))|승리|패배|탈락|실패|클리어|(?:게임\s*)오버|끝나|끝난|끝납|끝남|죽는|죽음|죽습|죽어|\bgame\s*over\b|\bwins?\b|\blos(?:e|es|t)\b|\bdies?\b|\bvictory\b|\b(?:stage|level)\s+clear/i;
 const DIR = '(?:왼쪽|오른쪽|좌측|우측|위쪽|아래쪽|좌우|상하|위|아래|좌|우|상|하)', EN = '(?:left|right|up|down)', GLYPH = '[←→↑↓]';
 // 앞의 것이 먼저임. 겹치면 앞의 것만 남음
 const INPUTS = [
@@ -40,6 +42,10 @@ const DIRECTIONS = [['왼쪽', 'ArrowLeft', 'KeyA', /왼|좌|\bleft\b|←/i], ['
   ['위', 'ArrowUp', 'KeyW', /위쪽|위로|위(?=\s*(?:[,/·와]|키|방향|화살표))|상하|\bup\b|↑/i], ['아래', 'ArrowDown', 'KeyS', /아래|상하|\bdown\b|↓/i]];
 
 const words = (text) => text.replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter((w) => w && !FILLER.test(w));
+/** 놀이 도중에 멈추거나 처음으로 돌아가는 말 */
+export const isAgain = (text) => text.search(AGAIN) >= 0;
+/** 이기고 지는 조건을 말한 안내. "게임 오버 뒤 R 로 다시 시작" 처럼 다시 하는 법만 적은 부분은 뺌 */
+export const saysEnd = (text) => text.split(/[,;.!|()\/·\n]|\s{2,}/).some((part) => ENDS.test(part) && !isAgain(part));
 /** 글이 말하는 것: start, again(놀이 도중), other, 없으면 빈 글 */
 function meaning(text) {
   if (!words(text).length) return '';
