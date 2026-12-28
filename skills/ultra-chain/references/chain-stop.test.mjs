@@ -183,3 +183,65 @@ test("SKILL.md hangs the hook on Stop, by a path the plugin fills in", () => {
   const head = readFileSync(at("../SKILL.md"), "utf8").split(/\r?\n---/)[0];
   assert.match(head, /\nhooks:\n {2}Stop:\n {4}- hooks:\n {8}- type: command\n {10}command: node\n {10}args: \["\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/ultra-chain\/references\/chain-stop\.mjs"\]\n {10}timeout: 30$/);
 });
+
+// ── together with the Stop hook of ultra-interview (hooks/reply-check.mjs) ───
+
+const IVM = "/p/skills/ultra-interview/references/interview.mjs";
+const ITEMS = "/tmp/banker-interview-x1/items.json";
+const NEW = `${ITEMS}\n[다음 차례]`;
+const ASKED = "[보낼 글]\n질문 1\n[보낼 글 끝]";
+/** The record of one turn: the user's words, then each call of interview.mjs with its output. `ago`: ms before now. */
+const recordOf = (c, calls) => {
+  const file = join(c.repo, "..", `t ${++seq}.jsonl`);
+  const line = (type, content, ago) => JSON.stringify({ type, timestamp: new Date(Date.now() - ago).toISOString(), message: { role: type, content } });
+  writeFileSync(file, [line("user", "연쇄를 돌려 줘", 9e6), ...calls.flatMap(([name, out, ago], i) => [
+    line("assistant", [{ type: "tool_use", id: `t${i}`, name: "Bash", input: { command: `node "${IVM}" ${name}` } }], ago),
+    line("user", [{ type: "tool_result", tool_use_id: `t${i}`, content: out }], ago)])].join("\n") + "\n");
+  return file;
+};
+/** Both hooks at one stop, as Claude Code runs them: the reasons of [chain-stop, reply-check]. */
+const bothAt = (c, calls, answer = "STOPPED(모호성 제거: 까닭)") => {
+  const payload = { transcript_path: recordOf(c, calls), last_assistant_message: answer };
+  const r = run("../../../hooks/reply-check.mjs", ["interview.mjs"], { cwd: c.repo, input: JSON.stringify({ session_id: ME, cwd: c.repo, prompt_id: "p1", hook_event_name: "Stop", stop_hook_active: false, ...payload }) });
+  assert.deepEqual([r.status, r.stderr], [0, ""]);
+  return [stopAt(c, payload)?.reason ?? "", r.stdout ? JSON.parse(r.stdout).reason : ""];
+};
+const MIN = 60_000;
+const inInterview = (auto) => {
+  const c = upTo(chain({ auto }), "research");
+  assert.equal(ledger(c.repo, ["event", c.dir, "--stage", "interview", "--status", "started"]).code, 0);
+  return c;
+};
+
+test("both hooks, --auto: the chain alone holds the turn, and its answer is the last one once it has stopped", () => {
+  const c = inInterview(true);
+  for (const calls of [[["new", NEW, MIN]], [["new", NEW, MIN], [`ask "${ITEMS}"`, ASKED, 0]]]) {
+    const [chained, interview] = bothAt(c, calls);
+    assert.match(chained, /지금은 2\/9/);
+    assert.equal(interview, "", "nothing asked for beside the chain's next step");
+  }
+  pass(c, ["interview", "stopped", { reason: "까닭" }]);
+  assert.deepEqual(bothAt(c, [["new", NEW, MIN]]), ["", ""], "the run of 2026-12-28: the STOPPED answer goes out");
+  assert.deepEqual(bothAt(c, [["new", NEW, MIN], [`ask "${ITEMS}"`, ASKED, 0]]), ["", ""], "`ask` run after the stop");
+});
+
+test("both hooks, a chain that asks: the interview's questions go out as they are; a chain that ended asks for none", () => {
+  const c = inInterview(false);
+  assert.match(bothAt(c, [["new", NEW, MIN]])[1], /^인터뷰의 글이 아직 나오지 않았습니다\./);
+  assert.equal(ledger(c.repo, ["wait", c.dir, "--ask", "질문 1"]).code, 0);
+  const asked = [["new", NEW, MIN], [`ask "${ITEMS}"`, ASKED, 0]];
+  const [chained, interview] = bothAt(c, asked, "답을 기다립니다");
+  assert.equal(chained, "");
+  assert.ok(interview.endsWith("[보낼 글]\n질문 1\n[보낼 글 끝]"), interview);
+  assert.deepEqual(bothAt(c, asked, "질문 1"), ["", ""]);
+  pass(c, ["interview", "stopped", { reason: "사용자가 멈춤" }]);
+  assert.deepEqual(bothAt(c, asked), ["", ""]);
+});
+
+test("both hooks: an interview begun after the chain ended, or in another session, is held as ever", () => {
+  const c = inInterview(true);
+  pass(c, ["interview", "stopped", { reason: "까닭" }]);
+  assert.match(bothAt(c, [["new", NEW, -MIN]])[1], /^인터뷰의 글이/);
+  const other = chain({ env: { CLAUDE_CODE_SESSION_ID: "another" } });
+  assert.match(bothAt(other, [["new", NEW, MIN]])[1], /^인터뷰의 글이/);
+});
