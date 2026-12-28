@@ -652,7 +652,7 @@ test('같은 시드로 두 번 읽은 명단이 다르면 저장하지 않음', 
 
 test('use 두 개를 함께 실행해도 두 국가가 모두 저장됨', async () => {
   const { Korea } = REGISTRY.editions;
-  const registry = { editions: { Korea, Twin: Korea } };
+  const registry = { ...REGISTRY, editions: { Korea, Twin: Korea } };
   const config = fresh();
   const both = await Promise.all(['Korea', 'Twin'].map((c) => run(['use', c], { config, registry })));
   for (const r of both) assert.equal(r.code, 0, r.text);

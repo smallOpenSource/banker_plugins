@@ -13,7 +13,7 @@ import { CERTIFICATE_HELP, certificatePlan, openGate, proxiesOf, runAgain, trySy
 import { nodeProblem } from './node-version.mjs';
 import { getEdition, isCommit, isNonWorker, isObject, isOrigin, licenseUrlOf, loadRegistry, readJson, readSource, removeFile, sameOrigin, savedEdition, settingsFiles, urlOf, withSplit, writeFile, writeJson } from './registry.mjs';
 import { canonicalJson, checkRule, isPartial, readRules, ruleSha256, shortageText, uuidListSha256, withDefaults } from './sampler.mjs';
-import { nameOf, openSource, usesNetwork } from './source.mjs';
+import { creditLines, nameOf, openSource, usesNetwork, withBundle } from './source.mjs';
 import { FILE_LIMIT, megabytes } from './source-network.mjs';
 import { isUnattended } from './unattended.mjs';
 import { vendorIntact } from './vendor-hash.mjs';
@@ -189,6 +189,23 @@ const NOBODY = new Map([
   [null, '물을 수 있는 실행인지 모름: 정한 국가가 없으면 한 번만 묻고, 답 없이 턴을 끝내게 되면 use Korea --default 를 실행'],
 ]);
 
+// The last lines of `use` and `list`: the credit of each checked edition, for the source its people come from now.
+function tellCredits(ctx, countries) {
+  const source = readSource(ctx);
+  const checked = countries.filter((c) => savedEdition(source, c));
+  for (const country of checked) {
+    const { sha, split, origin } = savedEdition(source, country);
+    try {
+      const edition = withBundle(ctx, { ...withSplit(getEdition(ctx.registry, country), split), sha, origin });
+      for (const line of creditLines(ctx.registry, edition)) ctx.out(line);
+    } catch (e) {
+      if (!(e instanceof SourceError)) throw e;
+      ctx.out(`${country} 의 출처 글을 내지 못함: ${e.message}`);
+    }
+  }
+  if (checked.length) ctx.out('[지금 할 일] 출처를 적거나 알릴 때는 쓰는 국가의 "[출처 글" 과 "[출처 글 끝]" 사이를 글자 그대로 옮김. 다른 원천이나 assets/README.md 의 설명을 섞지 않음. 원천을 바꾸면 list 를 다시 실행해 새 글을 씀');
+}
+
 function list(ctx) {
   const source = readSource(ctx);
   for (const [country, e] of Object.entries(ctx.registry.editions)) {
@@ -198,6 +215,7 @@ function list(ctx) {
     for (const c of [...e.notices, ...e.caveats]) ctx.out(`  - ${c}`);
   }
   checkBundles(ctx, (_, line) => ctx.out(line));
+  tellCredits(ctx, Object.keys(ctx.registry.editions));
   const nobody = source.defaultCountry ? null : NOBODY.get(isUnattended(ctx.env));
   if (nobody) ctx.out(nobody);
   return 0;
@@ -420,7 +438,7 @@ async function use(ctx, [country], { split, update, default: makeDefault, source
 const COMMANDS = {
   doctor: { usage: '', does: 'Node, 동봉 코드, 설정 파일, 브라우저, 원천 세 곳을 확인', options: {}, run: doctor },
   list: { usage: '', does: '국가판과 이 PC 에서 확인한 내용을 보임', options: {}, run: list, offline: true },
-  use: { usage: '<국가> [--split <분할>] [--update] [--default] [--source network|<묶음 번호>]', does: '국가판을 확인하고 원천과 함께 source.json 에 저장. --source 가 없으면 저장한 원천, 등록한 묶음, 네트워크, 동봉 묶음 순. --update 는 새 커밋으로 바꿈', args: 1, needs: '<국가>', options: { split: text, update: flag, default: flag, source: text }, run: use },
+  use: { usage: '<국가> [--split <분할>] [--update] [--default] [--source network|<묶음 번호>]', does: '국가판을 확인하고 원천과 함께 source.json 에 저장. --source 가 없으면 저장한 원천, 등록한 묶음, 네트워크, 동봉 묶음 순. --update 는 새 커밋으로 바꿈', args: 1, needs: '<국가>', options: { split: text, update: flag, default: flag, source: text }, run: use, last: (ctx, [country]) => tellCredits(ctx, [getEdition(ctx.registry, country).country]) },
   occupations: { usage: '<국가> [--find <글>] [--out <파일>]', does: '실제로 있는 직업 값과 인원을 보임. 일부 행만 조회함. --out 은 UTF-8 파일로 씀', args: 1, needs: '<국가>', options: { find: text, out: text }, run: (ctx, [c], o) => occupations(ctx, c, o) },
   plan: { usage: '--rules <파일> --out <파일>', does: '규칙마다 사람을 뽑아 후보안을 씀. 본문은 받지 않음', options: { rules: text, out: text }, required: ['rules', 'out'], run: (ctx, _, o) => plan(ctx, o) },
   fetch: { usage: '--candidates <파일> --id <후보안> --out <폴더>', does: '고른 후보안의 본문을 받아 panel.json 과 private/ 를 씀', options: { candidates: text, id: text, out: text }, required: ['candidates', 'id', 'out'], run: (ctx, _, o) => fetchPanel(ctx, o) },
@@ -534,6 +552,7 @@ export async function main(argv, given = {}) {
     if (!ctx.vendorOk()) throw new SourceError('vendor', '동봉 hyparquet 의 해시가 다름. 스킬을 다시 설치할 것');
     const code = await command.run(ctx, positionals, values);
     ctx.out(transferText(ctx.client.stats));
+    command.last?.(ctx, positionals);
     return code;
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;
