@@ -24,6 +24,9 @@ const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "�
 // `before` was once SAME for what had been the same all along. A run wrote it of a list that had not been sorted, and the
 // report said there was no difference. Now it takes the words of both sides, and equal words are the same.
 const SAME_ASKS = 2; // how often SAME is sent back; after that the report says that the old side was not told
+// How often a sentence that is not in the spec is sent back; after that the report says so in place of "스펙이 정함". A run
+// wrote there that the spec leaves the case of letters open, and the spec had it in so many words.
+const SPEC_ASKS = 2;
 const DONE = "됨", REFUSED = "거부됨", NOT_RUN = "실행하지 않음";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
@@ -31,9 +34,9 @@ const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 export const COMPARED = ["목록의 차례", "거르는 조건과 계산 범위", "글과 표시 꼴", "빈 값과 잘못된 값", "처음 상태와 기본값"];
 
 const FORM = {
-  spec: "<스펙 파일 경로>",
+  spec: "<스펙 파일 경로. 여럿이면 쉼표로 이음. 파일이 아니면 대화의 글>",
   items: [{ item: "<번호와 스펙 항목. 스펙의 항목마다 하나씩>", status: `<${STATUSES.join(" | ")}>`, evidence: ["<파일:줄. 저장소 루트부터. 예: src/pages/login/LoginPage.tsx:42-64>"], why: "<충족이 아닐 때만 까닭>" }],
-  reference: COMPARED.map((what) => ({ what, reference: `<레퍼런스의 동작. 이 화면에 없는 것이면 ${NOT_HERE}>`, before: `<고치기 전 이 저장소의 동작. beforeAt 의 줄을 열어 보고 적음. 레퍼런스와 같은 동작이면 reference 의 글을 글자 그대로 옮김>`, spec: `<스펙이 이것을 따로 정하면 그 문장, 정하지 않거나 나머지는 레퍼런스와 같게 하라는 말뿐이면 ${NONE}>`, now: `<맞춘 방법이나 맞추지 않은 까닭. ${NOT_HERE}이면 그 까닭>`, referenceAt: "<레퍼런스의 파일:줄>", beforeAt: `<고치기 전 커밋의 파일:줄. 그 커밋에 화면 파일이 없었으면 ${NONE}>`, nowAt: "<지금 코드의 파일:줄>" })),
+  reference: COMPARED.map((what) => ({ what, reference: `<레퍼런스의 동작. 이 화면에 없는 것이면 ${NOT_HERE}>`, before: `<고치기 전 이 저장소의 동작. beforeAt 의 줄을 열어 보고 적음. 레퍼런스와 같은 동작이면 reference 의 글을 글자 그대로 옮김>`, spec: `<스펙이 이것을 따로 정하면 스펙 파일의 그 문장을 글자 그대로. 요약하거나 설명을 덧붙이지 않음. 여럿이면 " / " 로 이음. 정하지 않거나 나머지는 레퍼런스와 같게 하라는 말뿐이면 ${NONE}>`, now: `<맞춘 방법이나 맞추지 않은 까닭. ${NOT_HERE}이면 그 까닭>`, referenceAt: "<레퍼런스의 파일:줄>", beforeAt: `<고치기 전 커밋의 파일:줄. 그 커밋에 화면 파일이 없었으면 ${NONE}>`, nowAt: "<지금 코드의 파일:줄>" })),
   dependencies: [{ name: "<이름과 판. 더한 것이 없으면 이 목록을 []>", why: "<까닭>" }],
   unverified: [{ item: `<items 의 item 을 그대로. 어느 항목도 아니면 ${NONE}. 자동 시험으로 못 본 것이 없으면 이 목록을 []>`, what: "<무엇>", why: "<못 한 까닭>", evidence: ["<대신 본 근거 파일:줄>"], check: "<사용자가 확인할 방법 한 문장>" }],
   tests: { gates: [{ command: "<직접 돌린 게이트 명령>", result: "<결과>" }] },
@@ -85,11 +88,31 @@ function linesAt(repo, value, base) {
   return { at: `${base ? relative(repo, file).replace(/\\/g, "/") : pathOf(repo, file)}:${from}${to === from ? "" : `-${to}`}`, said: said.trim().slice(0, 100) };
 }
 
+// The spec's files that `v` names, one or several and maybe among other words: { names, bare }, or null when none of them
+// can be read as text (a spec told in the conversation, a .docx).
+function specOf(repo, v) {
+  const named = list(v).map((x) => text(x).replace(/^`+|`+$/g, "")).flatMap((s) => (nowText(resolve(repo, s)) !== null ? [s] : s.match(/[^\s,;`"'()[\]]+\.[A-Za-z0-9]{1,5}/g) ?? []));
+  const files = [...new Set(named.map((n) => resolve(repo, n)))].map((file) => ({ file, said: nowText(file) })).filter((x) => x.said !== null && !/[\0\uFFFD]/.test(x.said));
+  return files.length ? { names: files.map((x) => pathOf(repo, x.file)).join(", "), bare: files.map((x) => bare(x.said)).join("\n") } : null;
+}
+
+// Text without what a faithful copy may differ in: white space, quotes and the marks of Markdown.
+const bare = (s) => s.normalize("NFC").replace(/[\s`*"'“”‘’|]+/g, "");
+const PARTS = /\r?\n|\s\/\s|;|\.{2,}|…|(?<=[.!?。])\s+/;
+
+/** The sentences of `said` that the spec does not have. A single word is no sentence. */
+function notIn(spec, said) {
+  if (!/\S\s+\S/.test(said) && said.length < 10) return [said];
+  if (spec.bare.includes(bare(said))) return [];
+  const parts = said.split(PARTS).map((p) => p.trim().replace(/^(?:[-+>#*]+\s*)?(?:(?:스펙\s*)?\d+\s*번?\s*[.):]\s*)?/, "").replace(/[\s.,:。]+$/, "")).filter((p) => bare(p));
+  return parts.length ? parts.filter((p) => !spec.bare.includes(bare(p))) : [said];
+}
+
 const oldKey = (at, base) => `${at}(고치기 전 커밋 ${base})`;
 
 /** What is wrong so far, and what each evidence points at. */
-function notebook(repo, base, patient) {
-  const wrong = [], seen = new Map(), lazy = [];
+function notebook(repo, base, patient, spec) {
+  const wrong = [], seen = new Map(), lazy = [], unquoted = [];
   const need = (v, where) => { const s = text(v); if (!s) wrong.push(`${where}: 비어 있음`); return s; };
   // The rows of a list that may be empty. A list that is not there is no answer, so it is not "none".
   const rows = (data, key, make) => {
@@ -120,10 +143,19 @@ function notebook(repo, base, patient) {
   const isLazy = (value, where) => {
     if (value !== SAME) return false;
     lazy.push(where);
-    if (patient) wrong.push(`${where}: "${SAME}" 은 받지 않음. beforeAt 의 줄을 고치기 전 커밋에서 다시 열어 그 코드가 하던 동작을 글로 적음(예: 받은 차례대로 그림). 그 동작이 reference 와 정말 같을 때만 reference 의 글을 글자 그대로 옮김`);
+    if (patient.same) wrong.push(`${where}: "${SAME}" 은 받지 않음. beforeAt 의 줄을 고치기 전 커밋에서 다시 열어 그 코드가 하던 동작을 글로 적음(예: 받은 차례대로 그림). 그 동작이 reference 와 정말 같을 때만 reference 의 글을 글자 그대로 옮김`);
     return true;
   };
-  return { repo, base, wrong, seen, lazy, isLazy, need, rows, evidence, before };
+  // Why what the spec is said to say cannot be held against it, or "".
+  const quote = (value, where) => {
+    if (!spec) return "스펙을 글 파일로 읽지 못해 원문과 견주지 못함";
+    const gone = notIn(spec, value);
+    if (!gone.length) return "";
+    unquoted.push(where);
+    if (patient.spec) wrong.push(`${where}: 스펙 파일(${spec.names})에 없는 글: ${gone.map((g) => `"${g}"`).join(", ")}. 그 파일을 다시 열어 이것을 정한 문장을 글자 그대로 옮김(여럿이면 " / " 로 이음). 요약, 항목 번호만, 설명은 적지 않음. 스펙이 정하지 않으면 ${NONE}`);
+    return `스펙 파일(${spec.names})에 그대로 있지 않은 글임`;
+  };
+  return { repo, base, wrong, seen, lazy, unquoted, isLazy, quote, need, rows, evidence, before };
 }
 
 function readItems(data, book) {
@@ -144,7 +176,8 @@ function readReference(data, book) {
     if (reference === NOT_HERE) return { what, reference, now: book.need(x.now, `${at}.now`) };
     const before = book.need(x.before, `${at}.before`), spec = book.need(x.spec, `${at}.spec`);
     const untold = book.isLazy(before, `${at}.before`), same = before === reference, told = !untold && !same && spec === NONE;
-    return { what, reference, before, spec, untold, same, told, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
+    const doubt = untold || same || told || !spec ? "" : book.quote(text(x.spec) && typeof x.spec === "string" ? x.spec : spec, `${at}.spec`);
+    return { what, reference, before, spec, doubt, untold, same, told, now: told ? book.need(x.now, `${at}.now`) : text(x.now), ...placesOf(x, at, book, told) };
   });
 }
 
@@ -258,8 +291,9 @@ function itemLines(items) {
 }
 
 // What is no difference of its own, with what each side did: the name alone hid a claim that was not true.
-function restLine({ what, reference, before, spec, untold, same, beforeSaid }) {
+function restLine({ what, reference, before, spec, doubt, untold, same, beforeSaid }) {
   if (untold) return `- 고치기 전 동작을 적지 않아 레퍼런스와 같았는지 확인하지 못한 것: ${what}. 레퍼런스는 ${reference}`;
+  if (doubt) return `- 스펙이 정했는지 확인하지 못한 것: ${what}. 스펙의 말로 적은 글은 "${spec}". ${doubt}. 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
   const why = same ? `고치기 전에도 레퍼런스와 같은 동작: ${reference}${beforeSaid ? `. 고치기 전의 그 줄 ${code(beforeSaid)}` : ""}` : `스펙이 정함(${spec || UNTOLD}). 고치기 전 ${before || UNTOLD}, 레퍼런스 ${reference}`;
   return `- 견줬고 스펙에 없는 차이가 없던 것: ${what}. ${why}`;
 }
@@ -269,7 +303,7 @@ function referenceLines(rows, base) {
   const gone = rows.filter((x) => x.reference === NOT_HERE).map((x) => `${x.what}(${x.now})`);
   const seat = (v, none = UNTOLD) => (v ? code(v) : none);
   const lines = told.map((x) => `${x.what}: 고치기 전 ${x.before} (${base ? `커밋 ${code(base)} 의 ` : ""}${seat(x.beforeAt, "그때는 없던 파일")}), 레퍼런스 ${x.reference} (${seat(x.referenceAt)}). 스펙에 없어 레퍼런스를 기준으로 봄. ${x.now} (${seat(x.nowAt)})`);
-  return [...points(lines.length || rows.every((x) => x.reference) ? lines : null),
+  return [...(!lines.length && rest.some((x) => x.doubt) ? [] : points(lines.length || rows.every((x) => x.reference) ? lines : null)),
     ...rest.map(restLine), ...(gone.length ? [`- 이 화면에 해당하지 않는 것: ${gone.join(", ")}`] : [])];
 }
 
@@ -315,13 +349,13 @@ function planFiles(dir, repo, since) {
   return (mine.length ? mine : all.slice(0, 1)).map((x) => relative(repo, join(dir, x.n)).replace(/\\/g, "/")).sort();
 }
 
-// How often this run was sent back for SAME, in a file of its own beside the data.
-const asksFile = (file) => file.replace(/\.json$/, ".same-asks");
-const asksOf = (file) => Number(nowText(asksFile(file))) || 0;
+// How often this run was sent back for SAME ("same") or for a sentence the spec does not have ("spec"), each in a file of its own beside the data.
+const asksFile = (file, kind) => file.replace(/\.json$/, `.${kind}-asks`);
+const asksOf = (file, kind) => Number(nowText(asksFile(file, kind))) || 0;
 
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
-  if (existsSync(asksFile(file))) unlinkSync(asksFile(file));
+  for (const asks of ["same", "spec"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
   const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
@@ -339,14 +373,14 @@ function readData(file) {
 }
 
 function build({ data, repo, dir, since, reviews, codex, patient, called }) {
-  const base = baseOf(repo, text(data.base), since), book = notebook(repo, base, patient), items = readItems(data, book), stopped = text(data.stopped);
+  const base = baseOf(repo, text(data.base), since), book = notebook(repo, base, patient, specOf(repo, data.spec)), items = readItems(data, book), stopped = text(data.stopped);
   const run = { repo, dir, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
   const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex), change = lastChange(repo, base), low = floorProblem(repo, dir, change);
   run.tests.counted = countLine(dir, change);
   const off = stopped ? "" : sendBack(dir);
   if (low) book.wrong.push(low);
   if (off) book.wrong.push(off);
-  return { ...run, plan, after: { ...after, called }, wrong: book.wrong, seen: book.seen, lazy: book.lazy };
+  return { ...run, plan, after: { ...after, called }, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted };
 }
 
 function answer(run, file) {
@@ -363,9 +397,9 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  const repo = dirname(dirname(dir)), asks = asksOf(file), called = codex ? null : ralphCalled({ since, env });
-  const run = build({ data, repo, dir, since, reviews, codex, patient: asks < SAME_ASKS, called }), [out, rc] = answer(run, file);
-  if (rc && run.lazy.length) writeFileSync(asksFile(file), String(asks + 1));
+  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec") }, called = codex ? null : ralphCalled({ since, env });
+  const run = build({ data, repo, dir, since, reviews, codex, patient: { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS }, called }), [out, rc] = answer(run, file);
+  for (const [kind, found] of [["same", run.lazy], ["spec", run.unquoted]]) if (rc && found.length) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
   return !rc && !codex && ralphOn(repo, env) ? [cancelFirst(`node "${fileURLToPath(import.meta.url)}" "${file}"`), 1] : [out, rc];
 }
 
