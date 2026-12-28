@@ -181,16 +181,21 @@ function readPlan(data, book, reviews, files) {
   return plan;
 }
 
+function lastProblem(last) {
+  if (!last) return "reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감";
+  const said = last.held || last.verdict;
+  return said && !approved(said) ? `reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${said}"). 그 단계로 돌아감` : "";
+}
+
 /** The review of the built code: the reviewers the records name, or the file's when there are no records. */
 function readAfter(data, book, reviews, codex) {
-  const found = reviews?.after.map((x) => ({ by: x.label, verdict: x.line })), ralph = codex ? book.need(data.ralph, "ralph") : "";
+  const found = reviews?.after.map((x) => ({ by: x.label, verdict: x.line, held: x.line ? "" : `판정 줄 없음(${x.silent ? "답 없음" : "보류"})` })), ralph = codex ? book.need(data.ralph, "ralph") : "";
   const told = list(data.reviews).map(record).map((x, i) => ({ by: book.need(x.by, `reviews[${i}].by`), verdict: book.need(x.verdict, `reviews[${i}].verdict`) }));
   told.forEach((x, i) => {
     if (found ? !found.some((y) => y.by === x.by && y.verdict === x.verdict) : /^plan_(?:architect|critic)/.test(x.by)) book.wrong.push(`reviews[${i}]: 구현을 검토한 "${x.by}" 의 그 판정이 기록에 없음. 계획을 본 검토자의 판정은 구현 검토가 아님`);
   });
-  const seats = found || told, last = seats[seats.length - 1];
-  if (!last) book.wrong.push("reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감");
-  else if (last.verdict && !approved(last.verdict)) book.wrong.push(`reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${last.verdict}"). 그 단계로 돌아감`);
+  const seats = found || told, problem = lastProblem(seats[seats.length - 1]);
+  if (problem) book.wrong.push(problem);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
   return { seats: seats.length ? seats : null, ralph };
 }
@@ -238,7 +243,7 @@ function referenceLines(rows, base) {
 
 /** Who read the code that was built. The plan's Architect and Critic did not, and are not named here. */
 function reviewLines({ seats, ralph }) {
-  return ["- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`)), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : [])];
+  return ["- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임", ...points(seats && seats.map((x) => x.by && (x.held ? `${x.by}: ${x.held}` : `${x.by} 의 판정 줄: ${code(x.verdict || UNTOLD)}`))), ...(ralph ? [`- ralph 의 끝 줄: ${code(ralph)}`] : [])];
 }
 
 function testLines(tests, repo) {
