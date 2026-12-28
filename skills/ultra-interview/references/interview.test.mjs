@@ -253,9 +253,13 @@ test('답과 추천이 섞인 방법, 짝이 없는 칸, 가정에 적은 방법
   assert.match(finish(file, [E(1, DONE), P(2, DONE)]).out, /#1 가정\(E, I\)에는 decided 와 how 를 적지 않음/);
 });
 
-test('ask 를 거치지 않은 final, 열린 질문, 빠진 전문가 절을 막음', () => {
-  const file = draftFile({});
-  assert.match(finish(file, [E(1), P(2, DONE)]).out, /ask 로 낸 글이 없음/);
+test('ask 를 거치지 않은 final 은 질문 턴의 글로 내고, 열린 질문과 빠진 전문가 절을 막음', () => {
+  const file = draftFile({}), early = finish(file, [E(1), P(2, DONE)]);
+  assert.match(early.out, /^\[보낼 글\][^]*\n## 가정 \(틀린 것만 짚어주세요\)[^]*\[다음 차례\] ask 로 낸 글이 없어 마지막 글 대신 질문 턴의 글을 냈음/);
+  assert.doesNotMatch(early.out, /판정|\[이어 갈 일\]/);
+  assert.ok(fs.existsSync(file.replace(/\.json$/, '.ask.md')) && !fs.existsSync(file.replace(/\.json$/, '.final.md')));
+  assert.match(finish(file, [E(1), P(2, DONE)]).out, /\n- 판정: 통과\n/, '한 번 훑은 뒤에는 마지막 글');
+  assert.match(finish(draftFile({}), [E(1), P(2, DONE)], {}, '--nested').out, /^\[보낼 글\][^]*지금 답으로 보냄/);
   const open = finish(asked(E(1), P(2)), [E(1), P(2)]);
   assert.match(open.out, /#2 아직 열린 질문임/);
   assert.match(finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { masters: undefined }).out, /^\[보낼 글\][^]*전문가 작업 방식은 조사를 마치지 못함/);
@@ -479,11 +483,11 @@ test('서로 다른 관행이 같은 항목에 반영됐다고 하면 막고, �
 
 // ---------- 뜻을 한 번 견줌 ----------
 
-test('처음 보는 짝은 한 번만 견주게 하고, 고친 짝만 다시 보임', () => {
+test('처음 보는 짝은 글 하나에 한 번만 견주게 하고, 다음 글에서는 처음 보는 짝만 보임', () => {
   const file = draftFile(Object.assign(draft(E(1), P(2)), { masters: [{ m: 'M-1', practice: '계정 하나로 로그인', verdict: '적용', items: [1] }] }));
   const first = once(ROOT, 'ask', file);
   assert.equal(first.code, 1);
-  assert.match(first.out, /^꼴은 모두 맞음[^\n]*한 번 견줌\n가정과 원문\.[^\n]*\n- #1 "로그인 = OAuth 2\.0" <- 4\.1절 “Sign in with OAuth 2\.0\.”\n관행과 반영한 항목\.[^\n]*\n- M-1 "계정 하나로 로그인" -> #1 "로그인 = OAuth 2\.0"\n\[다음 할 일\] [^\n]*모두 맞으면 고치지 않고\) 다시 실행함/);
+  assert.match(first.out, /^꼴은 모두 맞음[^\n]*한 번 견줌\. 틀렸다는 판정이 아님\n가정과 원문\.[^\n]*\n- #1 "로그인 = OAuth 2\.0" <- 4\.1절 “Sign in with OAuth 2\.0\.”\n관행과 반영한 항목\.[^\n]*\n- M-1 "계정 하나로 로그인" -> #1 "로그인 = OAuth 2\.0"\n\[다음 할 일\] [^\n]*모두 맞으면 고치지 않고\) 다시 실행함/);
   assert.equal(once(ROOT, 'ask', file).code, 0);
   assert.equal(once(ROOT, 'ask', file).code, 0);
   save(file, draft(E(1, { basis: '“Use the authorization code flow.”' }), P(2)));
@@ -492,6 +496,83 @@ test('처음 보는 짝은 한 번만 견주게 하고, 고친 짝만 다시 보
   assert.match(changed.out, /<- “Use the authorization code flow\.”/);
   assert.doesNotMatch(changed.out, /관행과 반영한 항목/);
   assert.equal(once(ROOT, 'ask', file).code, 0);
+});
+
+// 2026-12-28 Rocky 8 세션: #19 의 글을 고칠 때마다 새 짝이 되어 네 번 막혔고, 첫 답부터 마지막 답까지 손으로 쓴 글이 나갔다
+test('짝을 고친 다음 실행은 글을 냄. 고칠 때마다 새 짝이라며 돌려보내지 않음', () => {
+  const quote = '"so that system operators can disable or degrade that feature quickly in production if needed."';
+  const at = (text) => draft(E(1, { text, basis: quote }), P(2));
+  const file = draftFile(at('기능 플래그로 문제 시 즉시 끌 수 있음'));
+  assert.equal(once(ROOT, 'ask', file).code, 1);
+  save(file, at('문제 시 운영 중 기능을 빠르게 끌 수 있음'));
+  const r = once(ROOT, 'ask', file);
+  assert.equal(r.code, 0, r.out);
+  assert.match(body(r.out), /^\| 1 \| 문제 시 운영 중 기능을 빠르게 끌 수 있음 \| E \| https:[^\n]* "so that system operators [^\n]*" \|$/m, '견주지 않은 짝도 원문이 가정 옆에 보임');
+});
+
+test('견준 뒤에 고친 사용자의 말은 옮긴 항목 옆에 그대로 보임', () => {
+  const file = asked(E(1), P(2)), to = (decided) => Object.assign(draft(E(1), P(2, { decided, how: '사용자 답변' })), { replies: ['사유는 꼭 받아'], heard: [{ said: '사유는 꼭 받아', items: [2] }] });
+  save(file, to('선택'));
+  assert.match(once(ROOT, 'final', file).out, /"사유는 꼭 받아" -> #2 "선택"/);
+  save(file, to('필수'));
+  assert.match(body(once(ROOT, 'final', file).out), /^\| 2 \| 사유 입력이 필수인가\? \| 필수 \| 사용자 답변\("사유는 꼭 받아"\) \|$/m);
+});
+
+// ---------- 돌려보내는 횟수의 끝 ----------
+
+// 고쳐지지 않는 초안을 글이 나올 때까지 다시 실행함
+function until(name, file, change = () => {}) {
+  for (let back = 0; back < 20; back++) {
+    change(back);
+    const r = once(ROOT, name, file);
+    if (r.code !== 1) return Object.assign(r, { back });
+  }
+  return assert.fail('스무 번을 돌려보내도 글이 나오지 않음');
+}
+const BAD = [E(1, { url: '' }), I(2, { text: '직원 80명, 법인 1곳' }), P(3)];
+
+test('잘못이 고쳐지지 않아도 다섯 번 뒤에는 글이 나오고, 남은 잘못과 그 번호가 드러남', () => {
+  const file = draftFile(draft(...BAD)), r = until('ask', file);
+  assert.deepEqual([r.code, r.back], [0, 5], r.out + r.err);
+  assert.match(body(r.out), /^\| 1 \| [^\n]* \| E \(확인 못 함\) \| 4\.1절/m);
+  assert.match(body(r.out), /^\| 2 \| [^\n]* \| I \(확인 못 함\) \|/m);
+  assert.match(body(r.out), /\n## 확인하지 못한 것\n\n[^\n]*확정이 아님\n\n- #1 E 인데 url 이[^\n]*\n- #2 한 줄에 사실이 여럿[^\n]*\n$/);
+  assert.equal(until('ask', file).back, 5, '글을 낸 뒤에는 처음부터 다시 셈');
+});
+
+test('돌려보내기를 다 쓴 마지막 글은 통과로 내지 않고 구현을 묻지 않음', () => {
+  const file = asked(E(1), I(2), P(3));
+  save(file, { ...draft(BAD[0], BAD[1], P(3)), replies: ['틀린 것 없어'], confirmed: '틀린 것 없어', heard: [{ said: '하지 않은 말', items: [77] }] });
+  const r = until('final', file);
+  assert.deepEqual([r.code, r.back], [0, 5], r.out + r.err);
+  assert.match(body(r.out), /^요구사항 미확정: [^]*\n {2}- #3 [^\n]*닫히지 않은 까닭: 적지 않음\)[^]*\n- 판정: 미달 \(남은 항목 #3, 확인하지 못한 것 \d+건\)\n/);
+  assert.match(body(r.out), /\n- 답을 문장마다 옮긴 칸 의 "하지 않은 말"/);
+  assert.doesNotMatch(r.out, /구현할까요|undefined|NaN/);
+  const none = draftFile(draft(E(1, { url: '' }), P(2, { decided: '필수', how: '보수적 가정' })));
+  for (let i = 0; i < 5; i++) assert.equal(once(ROOT, 'final', none, '--auto').code, 1);
+  assert.match(once(ROOT, 'final', none, '--auto').out, /\n- 판정: 미달 \(확인하지 못한 것 1건\)\n/);
+});
+
+test('꼴, 짝, lfm 이 번갈아 걸려도 모두 합쳐 다섯 번을 넘지 않음', () => {
+  const file = draftFile(withMasters(undefined));
+  const r = until('ask', file, (n) => save(file, withMasters(n % 2 ? { failed: '까닭 ' + n } : undefined, { items: [E(1, { text: '로그인 = 방식 ' + n, url: n < 2 ? '' : 'https://example.com/a' }), P(2)] })));
+  assert.deepEqual([r.code, r.back <= 5], [0, true], r.out + r.err);
+});
+
+test('꼴이 크게 틀린 초안도 글을 내다 죽지 않음', () => {
+  for (const more of [
+    { items: [{ n: 1 }, { n: 1, kind: 'X', text: '' }, { kind: 'P', how: 3 }] }, { items: [E(1, { removed: '범위 밖' })] },
+    { masters: [null, '글', { m: 3 }] }, { masters: { failed: 3, opened: [null, 'a', {}] } }, { heard: [{}, '말', { said: 3, items: ['a'] }], replies: ['말. 다른 말'] },
+    { research: [{ items: [9], opened: [3] }, {}], noWeb: '모름' },
+  ]) {
+    for (const [name, ...flags] of [['ask'], ['final', '--auto']]) {
+      const file = draftFile(Object.assign(draft(E(1), P(2)), more));
+      let r;
+      for (let i = 0; i < 6; i++) r = once(ROOT, name, file, ...flags);
+      assert.equal(r.code, 0, name + JSON.stringify(more) + r.out + r.err);
+      assert.doesNotMatch(r.out, /undefined|NaN|\[object/, JSON.stringify(more));
+    }
+  }
 });
 
 // ---------- 사용자의 말 ----------
