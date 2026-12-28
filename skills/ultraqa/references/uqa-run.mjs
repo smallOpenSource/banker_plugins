@@ -8,7 +8,8 @@
  *        path) whose HEAD and work tree fingerprint are still the same
  *   node uqa-run.mjs row --dir <d>            one scenario row (JSON on stdin) into matrix.md, by its id
  *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates; `rerun`
- *        and `todo` when only reruns (a flaky gate's, the flaky-test row's) are left: they go under the same cycle and spend none of the limit
+ *        and `todo` when only reruns (a flaky gate's, the flaky-test row's) are left: they go under the same cycle and spend
+ *        none of the limit; `runs`, the whole command of each rerun wanted, once the gates pass
  *   node uqa-run.mjs finish --dir <d> --end complete|max-cycles|same-failure|blocked|error [--why <text>]
  *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so; then
  *        what to put into notes.md for the report
@@ -21,7 +22,7 @@
  * (report: text; cleanup: JSON, then text); exit 0 done, 1 a check that does not hold, 2 usage or internal error, 3 a stop.
  */
 import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLASSES, gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
 import { Stop, bases, makeRunFolder, removeRunFolder, requireGitTree, runFolder, snapshot } from "./run-folder.mjs";
@@ -180,20 +181,35 @@ function spentCycles(observed, gates, cycle) {
   return cycle - seen.filter((n, i) => i > 0 && rerunCycle(observed, gates, seen[i - 1], n)).length;
 }
 
-// The reruns that are all a run still needs: a flaky gate's and the flaky-test row's. None when anything else is left.
-function rerunsLeft(checks, observed, cycle) {
-  const { gates, matrix } = checks;
-  const others = Object.entries(checks).every(([k, c]) => c.ok || k === "gates" || k === "matrix");
+// The reruns a run wants once nothing in its gates is to be fixed: a flaky gate's, the flaky-test row's, and with no
+// such row its three runs, under a scenario number no record has.
+function rerunsWanted({ gates, matrix }, observed, cycle, names) {
   const flaky = flakyOnly(gates.gates);
-  if (!others || (!gates.ok && !flaky.length) || (!matrix.ok && (!matrix.repeat.length || matrix.missing.length || matrix.bad.length || matrix.open.length))) return [];
+  if (!gates.ok && !flaky.length) return [];
   const again = flaky.map((g) => {
     const { cmd, timeout } = observed.filter((r) => r.id === g.id).pop();
     return { id: g.id, need: g.need, iter: cycle, cmd, timeout };
   });
-  return [...again, ...matrix.repeat.filter((r) => !again.some((g) => g.id === r.id))];
+  const goal = matrix.missing.includes("flaky-test") && goalRuns(observed, names)[0];
+  const next = Math.max(0, ...observed.map((r) => Number(/^scenario-(\d+)$/.exec(r.id)?.[1] || 0))) + 1;
+  const first = goal ? [{ id: `scenario-${next}`, need: FLAKY_RUNS, iter: cycle, cmd: goal.cmd, timeout: goal.timeout }] : [];
+  return [...again, ...matrix.repeat.filter((r) => !again.some((g) => g.id === r.id)), ...first];
 }
 
-const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. 명령과 시간 제한은 \`rerun\` 의 \`cmd\`, \`timeout\` 과 같게 함. ${rerun.filter((g) => g.row).map((g) => `${g.row} 행의 evidenceRef 는 ${g.id} 의 마지막 기록 번호로 둠. `).join("")}그 뒤 status 를 다시 봄` : null);
+// Those reruns when they are all that is left; none when anything else is.
+function rerunsLeft(checks, wanted) {
+  const { matrix } = checks;
+  const others = Object.entries(checks).every(([k, c]) => c.ok || k === "gates" || k === "matrix");
+  return others && (matrix.ok || (matrix.repeat.length && ![matrix.missing, matrix.bad, matrix.open].some((x) => x.length))) ? wanted : [];
+}
+
+// Each as a whole command to run `times` times as it is: the number after --iter is the cycle, never the count of runs.
+const quoted = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+const runsOf = (wanted, d, repo) => wanted.map((r) => ({
+  times: r.need, command: `node ${quoted(join(dirname(fileURLToPath(import.meta.url)), "gate-evidence.mjs"))} run --dir ${quoted(d)} --id ${r.id} --cmd ${quoted(r.cmd)} --timeout ${r.timeout} --iter ${r.iter} --cwd ${quoted(repo)}`,
+}));
+
+const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. \`runs\` 의 \`command\` 를 \`times\` 번 글자 그대로 돌림. ${rerun.filter((g) => g.row).map((g) => `${g.row} 행의 evidenceRef 는 ${g.id} 의 마지막 기록 번호로 둠. `).join("")}그 뒤 status 를 다시 봄` : null);
 
 export function statusOf({ evidence, rows, gates, fingerprint }) {
   const observed = evidence.filter((r) => r.kind === "observed");
@@ -209,8 +225,9 @@ export function statusOf({ evidence, rows, gates, fingerprint }) {
     gates: gateConjunct(evidence, goal, fingerprint, cycle),
   };
   const complete = Object.values(checks).every((c) => c.ok);
-  const rerun = complete ? [] : rerunsLeft(checks, observed, cycle);
-  return { complete, cycle, checks, rerun, todo: todoOf(rerun, cycle), next: nextLine(complete, checks, rerun) };
+  const wanted = complete ? [] : rerunsWanted(checks, observed, cycle, gates);
+  const rerun = rerunsLeft(checks, wanted);
+  return { complete, cycle, checks, wanted, rerun, todo: todoOf(rerun, cycle), next: nextLine(complete, checks, rerun) };
 }
 
 function nextLine(complete, checks, rerun) {
@@ -295,7 +312,7 @@ async function resume(repo, ctx) {
   }
   const st = statusOf({ evidence: readEvidence(d), rows: readMatrix(d), gates: s.gates, fingerprint: snap.fingerprint });
   const { files: _files, ...shown } = s;
-  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, ...shown }, 0];
+  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, runs: runsOf(st.wanted, d, repo), ...shown }, 0];
 }
 
 function row(o, ctx) {
@@ -316,7 +333,8 @@ async function status(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
-  return [{ ok: true, ...st, finished: c.state.finished }, st.complete ? 0 : 1];
+  const { wanted, ...shown } = st;
+  return [{ ok: true, ...shown, runs: runsOf(wanted, d, c.state.repo), finished: c.state.finished }, st.complete ? 0 : 1];
 }
 
 async function finish(o, ctx) {
@@ -324,10 +342,10 @@ async function finish(o, ctx) {
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
   const refused = endAllowed(o.end, st, o.why);
-  if (refused) return [{ ok: false, refused, next: st.next, todo: st.todo, checks: st.checks }, 1];
+  if (refused) return [{ ok: false, refused, next: st.next, todo: st.todo, runs: runsOf(st.wanted, d, c.state.repo), checks: st.checks }, 1];
   const line = END_LINES[o.end](st.checks.maxCycles.spent, String(o.why || "").trim());
   writeState(d, { ...c.state, finished: { end: o.end, line, at: new Date().toISOString() } });
-  return [{ ok: true, line, todo: `${join(d, "notes.md")} 에 아래 notes 의 꼴로 아는 것만 적은 뒤 실행함: ${command("report", d)}`, notes: NOTES }, 0];
+  return [{ ok: true, line, todo: `${join(d, "notes.md")} 에 아래 notes 의 꼴로 아는 것만, 항목마다 한 문장으로 적은 뒤 실행함: ${command("report", d)}`, notes: NOTES }, 0];
 }
 
 const command = (name, d) => `node '${fileURLToPath(import.meta.url)}' ${name} --dir '${d}'`;

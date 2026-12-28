@@ -60,7 +60,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - 목표 게이트의 기록, 실패한 기록, 지난 순환의 기록, 다른 행과 함께 든 기록은 근거가 아니다(`status` 의 `matrix` 가 `bad` 로 셈).
 - `class` 는 아래 9분류의 id, 또는 정상 경로 행의 `normal` 이다. 9분류마다 행이 하나 이상 있거나 까닭 있는 `excluded` 가 있어야 한다.
 - 코드의 행동을 재는 목표(`tests`, `custom`, `interactive`)에서는 `normal`, `malformed-input`, `misleading-output`, `flaky-test` 를 빼지 못한다. 어떤 코드에나 돌려 볼 수 있기 때문이다. "결정적 함수라 흔들리지 않음" 은 뺄 까닭이 아니라 돌려서 보일 것이다. `row` 가 `excluded` 를 거부하고, 행이 없으면 `matrix` 가 실패한다. 목표가 `build`, `lint`, `typecheck` 뿐이면 까닭을 적고 뺄 수 있다. `--custom` 의 명령이 빌드나 정적 검사면 그 게이트 이름을 쓴다.
-- `flaky-test` 행은 같은 작업 트리에서 목표 명령을 글자 그대로 `run --id scenario-<번호> --iter <N>` 으로 3번 돌린 기록을 근거로 든다. 셋의 결과가 같아야 한다. `evidenceRef` 는 그 마지막 번호다. 4번 절차의 게이트 재실행은 이 행을 대신하지 않는다. 고침이 끝나고 목표 게이트가 통과한 뒤에 돌리면 다시 돌리지 않아도 된다. `interactive` 뿐이면 몰기 스크립트 하나를 3번 돌린다.
+- `flaky-test` 행은 같은 작업 트리에서 목표 명령을 글자 그대로 `run --id scenario-<번호> --iter <N>` 으로 3번 돌린 기록을 근거로 든다. 세 번 모두 같은 `--id` 와 같은 `--iter`(지금 순환 번호)다. `--iter` 를 1, 2, 3 으로 올리면 순환을 세 번 쓴 것이 되고 `sameFailure` 가 실패한다. 셋의 결과가 같아야 한다. `evidenceRef` 는 그 마지막 번호다. 4번 절차의 게이트 재실행은 이 행을 대신하지 않는다. 고침이 끝나고 목표 게이트가 통과한 뒤에 돌리면 다시 돌리지 않아도 된다. `interactive` 뿐이면 몰기 스크립트 하나를 3번 돌린다.
 
 | id | 분류 | 예 |
 |---|---|---|
@@ -102,7 +102,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
    6. 고침: 세션이 직접 고친다. 관련 없는 변경을 지키고, 실패한 실험 수정은 되돌린다.
    7. 정리: 하네스, 자료, 로그, 띄운 프로세스를 `<d>` 안에서 지우고 작업 트리를 다시 찍는다.
    8. 다음 순환으로. 같은 실패의 서명이 서로 다른 순환에서 3번이면 `status` 의 `sameFailure` 가 실패한다.
-4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `todo` 가 재실행만 남았다고 하면 그 `--iter` 로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다. 흔들림 행의 모자란 재실행도 같다.
+4. 흔들림: 한 번이라도 실패한 게이트가 통과하면 같은 작업 트리에서 2회 더 돌린다(`gates` 확인이 요구한다). 순환 번호는 올리지 않는다. `status` 의 `runs` 가 돌릴 명령을 완성해 낸다. `command` 를 `times` 번 글자 그대로 돌리고 `status` 를 다시 본다. 5번째 순환에서도 한다. 흔들림 행의 모자란 재실행도 같다.
 5. 종료: `node '<R>/uqa-run.mjs' finish --dir '<d>' --end <종료>`. 거부되면 그 종료 줄을 쓰지 않는다.
 6. 보고: 세션만 아는 것을 `<d>/notes.md` 에 적고(아래 "보고서") `node '<R>/uqa-run.mjs' report --dir '<d>'` 를 실행한다. "기록 없음" 으로 남은 칸을 알려 주면 아는 것만 더하고 다시 실행한다. 사용자에게 하고 싶은 말은 여기에 적는다.
 7. 정리와 답: `node '<R>/uqa-run.mjs' cleanup --dir '<d>'`. 온전한 보고서를 파일로 남기고 실행 폴더를 지운 뒤 짧은 글을 낸다. 도구 출력은 사용자에게 보이지 않는다. `[보낼 글]` 과 `[보낼 글 끝]` 사이의 줄을 모두 그대로, 언어도 그대로 마지막 답으로 보낸다. 더할 말은 그 아래에 한두 줄만 쓴다. 보고서를 쓰지 못하면(종료 3) 실행 폴더가 남고 그 경로가 글에 나온다. 다른 명령은 이 앞에 돌린다.
@@ -110,6 +110,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ```bash
 node '<R>/uqa-run.mjs' init --repo '<저장소>' --gates tests
 node '<R>/gate-evidence.mjs' run --dir '<d>' --id tests --cmd 'npm test' --timeout 600 --iter 1 --cwd '<저장소>'
+for k in 1 2 3; do node '<R>/gate-evidence.mjs' run --dir '<d>' --id scenario-9 --cmd 'npm test' --timeout 600 --iter 1 --cwd '<저장소>'; done   # 흔들림 행. --iter 는 셋 다 순환 번호
 node '<R>/uqa-run.mjs' row --dir '<d>' <<'UQA_ROW'
 {"id":"ADV-1","class":"malformed-input","intent":"깨진 설정 파일","model":"실수한 사용자","command":"node <d>/h1.mjs","expected":"종료 2와 한 줄 오류","status":"pass","evidenceRef":3,"cleanup":"<d>/h1.mjs"}
 UQA_ROW
@@ -141,7 +142,7 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 | 안전 경계, 소스로 고칠 수 없는 실패 | `ULTRAQA BLOCKED: <까닭>` | `blocked --why '<까닭>'` |
 | 환경 오류 | `ULTRAQA ERROR: <tmux, 포트, 의존성, 멈춘 명령>` | `error --why '<까닭>'` |
 
-- COMPLETE, STOPPED, BLOCKED, ERROR 모두 6, 7단계로 끝낸다. 종료 줄은 보낼 글의 첫 줄에 들어 있다.
+- COMPLETE, STOPPED, BLOCKED, ERROR 모두 6, 7단계로 끝낸다. 종료 줄은 보낼 글의 첫 줄에 들어 있다. BLOCKED 와 ERROR 는 행렬이 덜 찼어도 끝낼 수 있다.
 
 ## 진행 출력
 
@@ -170,17 +171,17 @@ node '<R>/uqa-run.mjs' cleanup --dir '<d>'
 
 ## 보고서
 
-보고서는 손으로 쓰지 않는다. `cleanup` 이 기록에서 아래 절의 보고서를 만들어 `~/.cache/ultraqa-reports/<실행 폴더 이름>.md` 에 남긴다(이 계정만 읽음, 저장소 밖). 그곳에 쓰지 못하면 실행 폴더 옆이다. `observed` 와 `reported` 는 다른 절이다. 답에는 그 요약과 파일 경로가 나간다. 세션만 아는 것은 `<d>/notes.md` 에 JSON 으로 짧게 적는다. 모르는 칸은 지어내지 않고 뺀다("기록 없음" 으로 나온다).
+보고서는 손으로 쓰지 않는다. `cleanup` 이 기록에서 아래 절의 보고서를 만들어 `~/.cache/ultraqa-reports/<실행 폴더 이름>.md` 에 남긴다(이 계정만 읽음, 저장소 밖). 그곳에 쓰지 못하면 실행 폴더 옆이다. `observed` 와 `reported` 는 다른 절이다. 답에는 그 요약과 파일 경로가 나간다. 세션만 아는 것은 `<d>/notes.md` 에 JSON 으로, 항목마다 한 문장으로 적는다. 답에는 항목의 첫 문장만 나간다(온전한 글은 보고서에 남는다). 모르는 칸은 지어내지 않고 뺀다("기록 없음" 으로 나온다).
 
 ```json
 {
   "criteria": "<성공 기준과 목표 명령을 찾은 근거>",
-  "boundary": "<적용한 안전 경계>",
-  "diagnosis": ["<실패마다 근본 원인, 사용자 영향, 안전 영향>"],
-  "fixes": ["<바꾼 파일과 까닭, 연결된 시나리오. 되돌린 실험도>"],
-  "risks": ["<남은 위험>"],
-  "decide": ["<사용자가 정하거나 할 일>"],
-  "reported": ["<실행기 없이 손으로 돌린 명령과 그 결과>"]
+  "boundary": "<적용한 안전 경계 한 문장>",
+  "diagnosis": ["<실패마다 한 문장: 근본 원인과 사용자 영향>"],
+  "fixes": ["<고침마다 한 문장: 바꾼 것과 까닭. 되돌린 실험도>"],
+  "risks": ["<위험마다 한 문장>"],
+  "decide": ["<정하거나 할 일마다 한 문장>"],
+  "reported": ["<실행기 없이 손으로 돌린 명령마다 한 문장: 명령과 결과>"]
 }
 ```
 
