@@ -14,6 +14,8 @@ const ASKED = 'raw-asked.json';
 const OPENED = 'raw-opened.tsv'; // fetch 가 연 주소와 받은 결과. 여럿이 함께 돌아 한 줄씩 덧붙인다
 const TOLD = 'told.json'; // { asked: 물은 표시, differs: "다름" 이라고 적은 표시, back: { 검사: 돌려보낸 횟수 }, read: "같음" 으로 가린 줄, cut: 스크립트가 뺀 줄, pairs: 견줄 짝, settled: 새 짝을 더 묻지 않음, shared: 구절끼리 견주게 한 공통 관행의 이름, words: 못 찾았다는 방법마다 찾은 말, early: 그 가운데 처음 적은 것 }
 const BACK_MAX = 5; // 돌려보내기가 끝나지 않으면 글을 손으로 써서 보내므로, 이 뒤에는 풀리지 않은 줄을 빼고 그 사실을 적은 답을 낸다
+export const LOST = '받은 원문에 없는 구절';
+const LOST_MAX = 2; // 원문에 없는 구절을 고치라고 청하는 횟수. 그 뒤에는 그 줄만 빼고 이어 간다
 const SHARED = '공통 관행', OWN = '그룹 고유 관행';
 const AT_ONCE = 15; // 한 번에 보이는 줄. 셸 도구가 긴 출력을 자른다
 const NOTE = '- 원문과 대조하지 못함: ';
@@ -67,12 +69,58 @@ export function optionsNear(page, quote) {
 
 // ---------- 대조 ----------
 
+// 닫는 따옴표 뒤에 붙인 덧말("..." (5.7), "..." 항목 7 https://...)을 뺀 구절. 덧말이 따옴표 안의 글보다 길면 덧말로 보지 않는다
+const NOTED = /^(["\u201c].*["\u201d])((?:\([^()]*\)|[^"\u201c\u201d()])+)$/;
+const isNote = (said, tail) => letters(said).length >= LONG && letters(tail.replace(/https?:\/\/\S+/g, '')).length < letters(said).length;
+function unnoted(quote) {
+  if (!/^["\u201c]/.test(quote)) return quote;
+  return quote.split(/\s*\/\s*(?=["\u201c])/).map((part) => {
+    const [, said, tail] = NOTED.exec(part) ?? [];
+    return said && isNote(said, tail) ? said : part;
+  }).join(' / ');
+}
+
+// 적은 그대로 먼저 견준다. 원문에 따옴표가 든 구절을 덧말로 보고 자르지 않기 위해서다
+function readAs(dir, urls, quote) {
+  const against = (q) => ({ quote: q, got: urls.map((u) => compare(dir, u, q)) }), whole = against(quote);
+  return whole.got.some((g) => g?.same) ? whole : against(unnoted(quote));
+}
+
+// 받은 글에서 lost 와 낱말이 가장 많이 겹치는 글을 글자 그대로. 문장의 수는 lost 와 맞춘다. 낱말의 반도 겹치지 않으면 빈 글
+const wordsIn = (s) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []);
+function nearest(dir, { url, file }, lost) {
+  const page = fs.readFileSync(file, 'utf8').replace(/^[ \t]*>[ \t]?/gm, ''), want = wordsIn(lost), size = Math.min(4, sentences(lost).length);
+  const lines = page.split(/\n(?=[ \t]*(?:[-*+]|\d+[.)])[ \t])/).flatMap(sentences).map((s) => s.replace(/^(?:[-*+]|#+|\d+[.)])\s+/, ''));
+  return lines.map((_, i) => {
+    const text = lines.slice(i, i + size).join(' '), has = wordsIn(text), both = [...want].filter((w) => has.has(w)).length;
+    return { text, both, score: both / (want.size + has.size) };
+  }).filter((n) => n.both > 1 && n.both * 2 >= want.size && n.text.length <= 600).sort((a, b) => b.score - a.score).slice(0, 5).find((n) => compare(dir, url, `"${n.text}"`)?.same)?.text ?? '';
+}
+
+// 원문에 없는 구절마다 바꿔 넣을 글을 보인다. 무엇으로 바꿀지 알려 주지 않자 되풀이해 틀리고 연쇄 전체를 멈춘 세션이 있었다
+function lostText(dir, lost, fetch) {
+  const lines = lost.map((r) => {
+    const near = nearest(dir, r.miss, r.lost);
+    return `- ${r.table}, ${r.name} (${r.group}): "${r.lost.replace(/^["\u201c]|["\u201d]$/g, '')}" ${r.miss.url}\n  ${near ? `바꿔 넣을 글(원문에서 가장 가까운 곳): "${near.replace(/\|/g, '\\|')}"` : '바꿔 넣을 글: 받은 원문에 비슷한 글이 없음'}`;
+  });
+  return [`${LOST} ${lost.length}개\n${lines.join('\n')}`, `결과 파일의 "원문 구절" 칸에서 위의 구절을 "바꿔 넣을 글" 로 글자 그대로 바꿈. 그 글이 관행을 말하지 않거나 비슷한 글이 없으면, 원문에서 맞는 자리를 찾아 옮기거나 줄을 뺌. 찾기: ${fetch} "<주소>" --find "<원문에 있을 짧은 말>"`];
+}
+const askLost = (dir, lost, { fetch, again }) => `${lostText(dir, lost, fetch).join('\n\n[다음 할 일] ')}\n${LOST_MAX}번 청한 뒤에도 원문에 없는 구절은 그 줄만 빼고 나머지로 이어 감\n고친 뒤 실행함: ${again}`;
+// 다른 고칠 것과 함께 보일 글. 한 번에 모두 고치게 한다. 없으면 빈 배열
+export function lostNow(dirs, rows, fetch) {
+  const lost = dirs.length ? matched(dirs[0], rows).filter((r) => r.lost !== undefined) : [];
+  return lost.length ? [lostText(dirs[0], lost, fetch).join('\n  ')] : [];
+}
+
+// 그만두려는 실행이면 구절을 더 고치라고 하지 않는다. 다음 check 가 그 줄만 빼고 이어 간다
+export const passLost = (dir) => tell(dir, { back: { ...toldIn(dir).back, lost: LOST_MAX } });
+
 const markOf = (parts) => crypto.createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 6);
 
 // rows: [{ table, name, group, url, quote }]. 줄마다 같음, 받지 않음, 없음, 대조하지 못한 까닭
 function matched(dir, rows) {
   return rows.map((r) => {
-    const quote = plain(r.quote), urls = urlsIn(r.url), got = urls.map((u) => compare(dir, u, quote)), same = got.findIndex((g) => g?.same);
+    const urls = urlsIn(r.url), { quote, got } = readAs(dir, urls, plain(r.quote)), same = got.findIndex((g) => g?.same);
     const idIn = (table) => markOf([table, r.name, r.group, quote].map(letters)), moved = { [SHARED]: OWN, [OWN]: SHARED }[r.table];
     const row = { ...r, id: idIn(r.table), was: moved && idIn(moved), seen: markOf([r.group, quote].map(letters)), quote, urls, unasked: same < 0 ? urls.filter((u, i) => !got[i]) : [] };
     if (same >= 0) {
@@ -81,8 +129,26 @@ function matched(dir, rows) {
       return { ...row, near: around(page, quote), options: optionsNear(page, quote) };
     }
     const why = got.find((g) => g?.why)?.why ?? (row.unasked.length ? '원문을 받지 않음' : '');
-    return why ? { ...row, why: untimed(why) } : { ...row, lost: got.find((g) => g?.lost).lost };
+    return why ? { ...row, why: untimed(why) } : { ...row, ...missed(urls, got) };
   });
+}
+
+function missed(urls, got) {
+  const at = got.findIndex((g) => g?.lost);
+  return { lost: got[at].lost, miss: { url: urls[at], file: got[at].file } };
+}
+
+// 칸에 따옴표로 옮긴 구절들. 짧은 것은 낱말을 가리키는 따옴표일 수 있어 뺀다
+export const quotesIn = (cell) => [...cell.matchAll(/["\u201c]([^"\u201c\u201d]+)["\u201d]/g)].map((m) => m[1]).filter((q) => letters(q).length >= LONG);
+// 구절마다 주소 가운데 하나의 받은 글에 있는가. 다 있으면 {}, 없는 것이 있으면 { lost, url, near: 가장 가까운 글 }, 가릴 수 없으면 { why, urls }
+export function citedIn(dir, { urls, quotes }) {
+  for (const quote of dir ? quotes : []) {
+    const got = urls.map((u) => compare(dir, u, quote)), blind = urls.filter((u, i) => !got[i]?.lost);
+    if (got.some((g) => g?.same)) continue;
+    if (blind.length) return { why: untimed(got.find((g) => g?.why)?.why ?? '원문을 받지 않음'), urls: blind };
+    if (urls.length) return { lost: quote, url: urls[0], near: urls.map((url, i) => nearest(dir, { url, file: got[i].file }, quote)).find(Boolean) ?? '' };
+  }
+  return {};
 }
 
 // 원문을 받으라는 말은 주소마다 한 번만 한다. 그 뒤로는 대조하지 못했다고 적는다
@@ -462,7 +528,33 @@ function pairing(dirs, rows, { groups, twoIn, title, again, last }) {
   ] };
 }
 
+// ---------- 필자 ----------
+
+// 남이 기고한 글을 사이트 이름의 사람이 썼다고 적은 세션이 둘 있었다. 받은 글의 JSON-LD, "By <이름>" 줄, 머리의 날짜 바로 아래 이름 줄에서 읽는다
+const NAME = "\\p{Lu}[\\p{L}'\u2019-]+(?: \\p{Lu}\\.)?(?: \\p{Lu}[\\p{L}'\u2019-]+){1,2}", ONLY_NAME = new RegExp(`^${NAME}$`, 'u');
+const LINKED = /(?:author"?\s*:\s*\[?\s*\{(?![^{}]*Organization)[^{}]*?|Person"?\s*,?\s*)"?name"?\s*:\s*"([^"\n{}]+)/g;
+const BY = new RegExp(`^(?:(?:[Ww]ritten|[Pp]osted|[Pp]ublished) )?(?:[Bb]y|Author):?(?: (${NAME}(?:(?:,| and|, and| &) ${NAME})*))?(?=$| ?[|,(\u00b7\u2022-]| on )`, 'u');
+const DATED = /^(?=.{6,40}$)(?=.*\b(?:19|20)\d\d\b).*(?:\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d{4}[-./]\d\d?[-./]\d)/i;
+export const namesIn = (s) => s.match(new RegExp(NAME, 'gu')) ?? [];
+export function authorsIn(text) {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean), body = lines.findIndex((l) => l.length > 200), head = body < 0 ? lines : lines.slice(0, body);
+  const by = lines.flatMap((l, i) => { const m = BY.exec(l); return m ? (m[1] ? namesIn(m[1]) : l.length < 14 && ONLY_NAME.test(lines[i + 1] ?? '') ? [lines[i + 1]] : []) : []; });
+  const found = together([...text.matchAll(LINKED)].map((m) => m[1].trim()), by), at = head.findIndex((l) => DATED.test(l));
+  return found.length || at < 0 || !ONLY_NAME.test(head[at + 1] ?? '') ? found : [head[at + 1]];
+}
+export function authorsOf(dirs, url) {
+  const file = dirs.map((d) => compare(d, url, '')?.file).find(Boolean);
+  return file ? authorsIn(fs.readFileSync(file, 'utf8')) : [];
+}
+
 // ---------- 못 찾았다는 방법 ----------
+
+// 받으려고 한 주소인가(실패한 것도 듦)와, 받아 둔 글들
+export const received = (dir, url) => compare(dir, url, '') !== null;
+export function bodiesIn(dirs) {
+  const folders = dirs.map((d) => path.join(d, 'raw')).filter((d) => fs.existsSync(d));
+  return folders.flatMap((d) => fs.readdirSync(d).filter((n) => n.endsWith('.md')).map((n) => fs.readFileSync(path.join(d, n), 'utf8')));
+}
 
 // 이번에 받은 글 모두. 표에 올리지 않은 쪽도 든다
 function bodiesOf(dirs, sources) {
@@ -570,18 +662,18 @@ function seekMethods(dirs, rows, lacking, sources, { again, last, linked = [] })
 // ---------- 밖에서 부르는 것 ----------
 
 // { todo: 답 대신 낼 글, brief: 그 글의 짧은 것. 없으면 todo, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }], out: 끝내 풀리지 않아 뺄 줄 [{ row, why }] }
-// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글
-export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [] }) {
+// last 면 더 돌려보내지 않고 지금까지 가린 것으로 끝낸다. dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다. groups: 고른 그룹 [{ group, url }], twoIn: 이름 하나에 붙은 두 일을 내는 함수, title: 분야의 이름, lacking: 자료를 못 찾았다는 방법, linked: 관행의 이름을 적은 방법. facts: 그 칸에 적을 글. cited: 반대 근거에 옮긴 것 [{ urls, quotes }]
+export function reviewQuotes(dirs, rows, { fetch, again, last = false, groups, twoIn, title, lacking = [], linked = [], cited = [] }) {
   const dir = dirs[0];
   if (!dir) return { ...seekMethods([], [], lacking, [], { again, last }), out: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
-  const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, all), lost = all.filter((r) => r.lost !== undefined);
+  const all = matched(dir, rows), ask = last ? [] : newlyAsked(dir, [...all, ...cited.map((c) => ({ unasked: c.urls.filter((u) => !received(dir, u)) }))]), lost = all.filter((r) => r.lost !== undefined);
   if (ask.length) return { why: '구절을 쪽의 원문과 대조하지 않음', todo: `가져오기 도구는 구절의 앞뒤 문장을 빼고 줄 수 있어, 구절을 쪽의 원문과 대조함\n\n[다음 할 일] 원문을 받음: ${fetch} ${ask.map((u) => `"${u}"`).join(' ')}\n받은 뒤 실행함: ${again}\n샌드박스가 네트워크를 막으면 승인을 한 번 청함. 받지 못한 쪽이 있어도 다시 실행하면 이어 가고, 한계에 "원문과 대조하지 못함" 으로 나옴` };
-  if (lost.length && !last && sendBack(dirs, 'read')) return { todo: `받은 원문에 없는 구절 ${lost.length}개\n${listOf(lost.map((r) => `${r.table}, ${r.name} (${r.group}): "${r.lost.replace(/^["\u201c]|["\u201d]$/g, '')}" ${r.urls[0]}`))}\n\n[다음 할 일] 원문에서 그 자리를 찾아 글자 그대로 옮김(번역과 설명은 구절에서 뺌): ${fetch} "<주소>" --find "<원문에 있을 짧은 말>"\n그 쪽에 없으면 그 글이 있는 쪽을 열어 고치거나 줄을 뺌. 고친 뒤 실행함: ${again}` };
+  if (lost.length && !last && sendBack(dirs, 'lost', LOST_MAX) && sendBack(dirs, 'read')) return { todo: askLost(dir, lost, { fetch, again }) };
   const seek = seekMethods(dirs, all, lacking, [...groups, ...rows], { again, last, linked });
   if (seek.todo) return seek;
   const kept = all.filter((r) => r.lost === undefined), { todo, brief, left, out } = meanings(dirs, kept, again, last, paired(dirs, { twoIn, title }).agreed);
   const pairs = todo ? { todo, brief, left: [] } : pairing(dirs, kept.filter((r) => !out.some((o) => o.row === r)), { groups, twoIn, title, again, last });
-  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, left: [...seek.left, ...left, ...pairs.left], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: all.filter((r) => r.why && !out.some((o) => o.row === r)) };
+  return { todo: pairs.todo, brief: pairs.brief, facts: seek.facts, left: [...seek.left, ...left, ...pairs.left], out: [...lost.map((row) => ({ row, why: '구절이 받은 원문에 없음' })), ...out], unmatched: [...all.filter((r) => r.why && !out.some((o) => o.row === r)), ...cited.map((c) => citedIn(dir, c)).filter((c) => c.why)] };
 }
 
 // 한계 절에서 prefix 로 시작하는 줄을 lines 로 바꾼 글. 절이 없으면 끝에 만든다
@@ -616,10 +708,11 @@ export function fetchInto(dir, args, command) {
   const odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
   if (odd) throw new Error(`주소가 아님: ${odd}`);
   const { out: raw, late, got } = fetchPages(dir, urls, find), out = raw.map((l) => (l.startsWith('[받지 못함]') ? untimed(l) : l));
-  for (const l of out) {
-    const [, how, url, why] = /^\[(받음|받지 못함)\] (\S+?)(?: \(\d+자|: (.*))/.exec(l) ?? [];
+  out.forEach((l, i) => {
+    const [, how, url, why] = /^\[(받음|받지 못함)\] (\S+?)(?: \(\d+자|: (.*))/.exec(l) ?? [], by = how === '받음' ? authorsOf([dir], url).slice(0, 3).join(', ') : '';
     if (url && !/열지 않음$/.test(why ?? '')) fs.appendFileSync(path.join(dir, OPENED), `${url}\t${how === '받음' ? '본문을 받음' : why}\n`);
-  }
+    if (by) out[i] = l.replace(/^(\S+ \S+ \(\d+자, \d+줄)/, (m) => `${m}, 필자: ${by}`);
+  });
   if (late.length) out.push(`[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ${command} ${late.map((u) => `"${u}"`).join(' ')}`);
   return { text: out.join('\n'), code: got && !late.length ? 0 : 1 };
 }

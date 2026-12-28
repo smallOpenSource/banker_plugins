@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { keep } from './page-text.mjs';
-import { bodilessPages, lfmPages, searchedWords } from './web-log.mjs';
+import { addressKey, bodilessPages, lfmPages, searchedWords, seenAddresses } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -1233,6 +1233,65 @@ test('new 는 빈 새 폴더의 경로를 내고, 틀린 인자는 2 로 끝남'
     assert.match(r.err, /쓰기: node interview\.mjs/);
   }
   assert.equal(run('--help').code, 0);
+});
+
+test('주소를 견줄 꼴: 앵커, 물음표 뒤, 끝의 빗금과 문장 부호, http 와 www, .md 와 .html, GitHub 의 raw 주소를 넘음', () => {
+  const same = (...urls) => assert.equal(new Set(urls.map(addressKey)).size, 1, urls.map(addressKey).join('\n'));
+  same('https://Docs.example/a/B', 'http://docs.example/a/B/', 'https://www.docs.example/a/B#part', 'https://docs.example/a/B?utm=1', 'https://docs.example/a/B.', 'https://docs.example/a/B.html', 'https://docs.example/a/B.md', 'https://docs.example/a/B/는');
+  same('https://github.com/o/r/blob/main/doc/x.md', 'https://raw.githubusercontent.com/o/r/main/doc/x.md', 'https://raw.githubusercontent.com/o/r/refs/heads/main/doc/x.md');
+  same('https://ko.example/wiki/%ED%95%9C%EA%B8%80', 'https://ko.example/wiki/한글');
+  same('https://s.example/html/?q=gh-ost+cutover%20docs&ia=web', 'https://s.example/html?q=%22gh-ost%22+cutover+docs.');
+  assert.notEqual(addressKey('https://s.example/html/?q=gh-ost+cut-over'), addressKey('https://s.example/html/?q=gh-ost+cutover'));
+  assert.notEqual(addressKey('https://docs.example/a/b'), addressKey('https://docs.example.jp/a/b'));
+  assert.notEqual(addressKey('https://github.com/o/r/blob/main/x.md'), addressKey('https://github.com/o/r/blob/main/x.html'));
+});
+
+// 2026-12-28 Windows 세션(210w): 검색 결과의 docs.gitlab.co.jp 를 docs.gitlab.com 으로 바꿔 적음
+test('본 주소: 사용자의 말, 검색 결과, 연 쪽과 그 안의 링크만 셈. 결과 파일을 다룬 명령과 검사가 낸 글은 세지 않음', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'seen-')), JP = 'https://docs.gitlab.co.jp/ee/development/migration_style_guide.html', COM = JP.replace('.co.jp', '.com');
+  const uses = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }), gave = (id, content) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+  const claude = (rows) => { fs.mkdirSync(path.join(home, 'projects', 'p'), { recursive: true }); fs.writeFileSync(path.join(home, 'projects', 'p', 's.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n')); return seenAddresses({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }, 'lfm.md', ['See [more](https://raw.example/kept).']); };
+  const codex = (rows) => { const day = path.join(home, 'sessions', '2026', '12', '28'); fs.mkdirSync(day, { recursive: true }); fs.writeFileSync(path.join(day, 'rollout-x-s.jsonl'), rows.map((payload) => JSON.stringify({ payload })).join('\n')); return seenAddresses({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }, 'lfm.md'); };
+  try {
+    const rows = [
+      { type: 'user', message: { content: '이 글도 봐 줘 https://user.example/guide' } },
+      uses('1', 'WebSearch', { query: 'gitlab' }), gave('1', `Links: [{"title":"t","url":"${JP}"}] www.shown.example/docs/page`),
+      uses('2', 'WebFetch', { url: 'https://docs.gitlab.com/development/database/', prompt: 'p' }), gave('2', 'See [style](../deep/links.html) and [root](/development/root/).'),
+      uses('8', 'WebFetch', { url: 'http://old.example/moved', prompt: 'p' }), gave('8', 'REDIRECT DETECTED: The URL redirects to a different host.\nRedirect URL: https://new.example/moved/'),
+      uses('3', 'Write', { file_path: '/w/lfm.md', content: COM }), gave('3', `wrote ${COM}`),
+      uses('4', 'Bash', { command: 'cat /w/lfm.md' }), gave('4', COM),
+      uses('5', 'Bash', { command: 'node lfm-report.mjs check /w/other.md' }), gave('5', COM),
+      uses('6', 'Bash', { command: 'curl -sSL https://html.duckduckgo.com/html/?q=x' }), gave('6', '<a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fblog.example%2Fpost%2Done&amp;rut=1">'),
+    ];
+    const seen = claude(rows);
+    assert.equal(seen.has(COM), false);
+    assert.equal(seen.near(COM)[0], JP);
+    for (const url of ['https://user.example/guide', JP, `${JP}#part`, 'https://docs.gitlab.com/development/database', 'https://docs.gitlab.com/development/deep/links.html', 'https://docs.gitlab.com/development/root', 'https://shown.example/docs/page', 'https://blog.example/post-one', 'https://raw.example/kept', 'https://docs.gitlab.co.jp', 'https://old.example/moved', 'https://new.example/moved']) assert.ok(seen.has(url), url);
+    assert.equal(seen.has('https://docs.gitlab.co.jp/ee/development/other.html'), false);
+    assert.equal(claude([...rows, uses('7', 'WebSearch', { query: 'no result kept' })]), null, '결과가 기록에 없는 검색이 있으면 가리지 않음');
+    assert.equal(seenAddresses({}, 'lfm.md'), null);
+    // 2026-12-28 macOS 의 Codex 세션(210mx): cutover 로 검색하고 한계에는 cut-over 로 적음. 파일에 쓰는 글에 든 주소는 본 것이 아님
+    const DDG = 'https://html.duckduckgo.com/html/?q=site%3Agithub.com%2Fgithub%2Fgh-ost+cutover+documentation', WRONG = DDG.replace('cutover', 'cut-over');
+    const typed = [
+      { type: 'custom_tool_call', call_id: 'a', name: 'exec', input: `const r = await tools.exec_command({cmd:"curl -sSL '${DDG}'"});` }, { type: 'custom_tool_call_output', call_id: 'a', output: [{ type: 'input_text', text: 'Script completed' }] },
+      { type: 'custom_tool_call', call_id: 'b', name: 'exec', input: `tools.exec_command({cmd:"cat > draft.txt <<'EOF'\\n- ${WRONG}\\n- https://made.example/a\\nEOF\\ncurl https://real.example/b"})` },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', `cat > draft.txt <<'EOF'\n- ${WRONG}\n- https://made.example/a\nEOF\ncurl https://real.example/b`], aggregated_output: '' } },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['pwsh', '-c', `@'\nhttps://made.example/a\n'@ | Set-Content draft.txt`], aggregated_output: '' } },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', "python3 - <<'PY'\nurlopen('https://real.example/c')\nPY"], aggregated_output: '' } },
+    ];
+    const found = codex(typed);
+    assert.deepEqual([DDG, WRONG, 'https://made.example/a', 'https://real.example/b', 'https://real.example/c'].map(found.has), [true, false, false, true, true]);
+    assert.deepEqual(found.near(WRONG), [DDG]);
+    const shell = [
+      { type: 'custom_tool_call', call_id: 'c', name: 'exec', input: 'tools.exec_command({cmd:"node lfm-report.mjs new a"}); tools.exec_command({cmd:"curl https://a.example/one"})' },
+      { type: 'item_completed', item: { type: 'CommandExecution', command: ['sh', '-c', 'curl https://b.example/two'], aggregated_output: 'https://b.example/three' } },
+      { type: 'custom_tool_call', call_id: 'd', name: 'apply_patch', input: '*** Begin Patch\n+https://made.example/up' }, { type: 'custom_tool_call_output', call_id: 'd', output: 'apply_patch https://made.example/up' },
+    ];
+    const ran = codex(shell);
+    for (const url of ['https://a.example/one', 'https://b.example/two', 'https://b.example/three']) assert.ok(ran.has(url), url);
+    assert.equal(ran.has('https://made.example/up'), false);
+    assert.equal(codex([...shell, { type: 'web_search_call', action: { type: 'search', query: 'q' } }]), null, 'Codex 의 웹 검색은 결과를 기록에 남기지 않음');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
 // ---------- 스킬이 받는 인자 ----------
