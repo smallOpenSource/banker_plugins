@@ -218,6 +218,115 @@ test("a round is sent back for its seats' agents four times at most, counted fro
   assert.match(c.record(ALL, { round: 2 }).stderr, /이번이 1번째[^]*`critic#1 2회차`/);
 });
 
+// One Windows run asked its seats for three rounds and wrote them down after the last: round 1 took the answers of all
+// three, round 2 was refused, and so was round 3 when the seats had been asked for both again. Its times, first prompt
+// lines and descriptions.
+const wave = (c, n, at, said, line, description) => said.forEach((x, i) => {
+  const id = `aaaa${n}00${i + 1}`;
+  c.claude(id, `${line(i + 1)}\n${SAME}`, [x], { began: iso(at + i * 2), description: description(i + 1) });
+  c.timed(id, T0 + (at + 20) * 1000);
+});
+const first = (c, said = [YES, YES, NO]) => wave(c, 1, 50, said, (i) => `역할: critic 좌석 critic#${i}. 이 파일을 쓰지 마라. 판정 대상: 구현`, (i) => `Critic seat ${i} review of todo due-date implementation`);
+const second = (c, said = [NO, YES, NO]) => wave(c, 2, 119, said, (i) => `역할: critic 좌석 critic#${i}, 2회차. 이 파일을 쓰지 마라. 앞 회차(1회차) 지적: critic#3 이 "시험 없음" 을 냈다`, (i) => `Critic seat ${i} round-2 review`);
+const third = (c, said = [YES, YES, YES]) => wave(c, 3, 165, said, (i) => `역할: critic 좌석 critic#${i}, 3회차. 이 파일을 쓰지 마라. 2회차 blocker: 문구 시험이 없었다`, (i) => `Critic seat ${i} round-3 review`);
+const agentsIn = (r) => r.json?.verdict.seats.map((s) => s.agent);
+
+test("rounds asked one after the other and recorded together afterwards each take the answers of their own number", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  [first, second, third].forEach((ask) => ask(c));
+  for (const [round, result, refs] of [[1, "ITERATE", "111"], [2, "ITERATE", "222"], [3, "APPROVE", "333"]]) {
+    const r = c.record(ALL, { round });
+    assert.deepEqual([r.code, r.json?.verdict.result, agentsIn(r)], [0, result, [...refs].map((n, i) => `aaaa${n}00${i + 1}`)], `round ${round}: ${r.stderr}`);
+  }
+});
+
+test("a round asked for again under its number keeps the dissent of the first time", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  [first, second, third].forEach((ask) => ask(c));
+  assert.equal(c.record(["APPROVE", "APPROVE", "ITERATE"]).code, 0);
+  wave(c, 4, 256, [YES, NO, YES], (i) => `critic#${i} 2회차 (읽기 전용 검토)`, (i) => `critic seat ${i} review`);
+  wave(c, 5, 334, [YES, YES, YES], (i) => `critic#${i} 3회차 (읽기 전용)`, (i) => `critic seat ${i} round 3`);
+  const two = c.record(["APPROVE", "ITERATE", "APPROVE"], { round: 2 });
+  assert.deepEqual([two.json?.verdict.result, verdictsOf(two.json)], ["ITERATE", ["ITERATE", "ITERATE", "ITERATE"]], two.stderr);
+  assert.equal(c.record(ALL, { round: 3 }).json?.verdict.result, "APPROVE");
+});
+
+test("Codex: the round stands in the task name, and one without it that came before the next round is the round before", (t) => {
+  const c = chain(t, "codex");
+  c.lines([START]);
+  const id = (s, i) => `${(T0 + s * 1000).toString(16).padStart(12, "0").replace(/^(.{8})/, "$1-")}-7000-8000-00000000000${i}`;
+  const ask = (s, said, name) => said.forEach((x, i) => c.codex(id(s + i, i + 1), PARENT, `/root/${name(i + 1)}`, [x]));
+  ask(10, [YES, NO, YES], (i) => `critic_${i}`);
+  ask(60, [YES, YES, YES], (i) => `critic_${i}_r2`);
+  assert.deepEqual([c.record(ALL).json?.verdict.result, c.record(ALL, { round: 2 }).json?.verdict.result], ["ITERATE", "APPROVE"]);
+});
+
+test("a new number does not take a dissent away: the round it was given in is recorded first", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  [first, second, third].forEach((ask) => ask(c));
+  const skipped = c.record(ALL, { round: 3 });
+  assert.deepEqual([skipped.code, c.events().length], [2, 1]);
+  assert.match(skipped.stderr, /critic#3 의 1회차 반대\(aaaa1003\)가 아직 장부에 없다[^]*\[지금 할 일\][^\n]*round 1 /);
+  assert.equal(c.record(ALL).json?.verdict.result, "ITERATE");
+  assert.match(c.record(ALL, { round: 3 }).stderr, /critic#1 의 2회차 반대\(aaaa2001\)/);
+
+  // Only one seat was asked in that round, so it cannot be recorded by itself: its dissent counts in this one.
+  const lone = chain(t, "claude");
+  lone.lines([START]);
+  wave(lone, 1, 50, [NO], (i) => `critic#${i} 1회차`, () => "");
+  wave(lone, 2, 100, [YES, YES, YES], (i) => `critic#${i} 2회차`, () => "");
+  assert.equal(lone.record(ALL, { round: 2 }).json?.verdict.result, "ITERATE");
+});
+
+test("an approval given before the seat's dissent of an earlier round does not answer it", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  [first, second, third].forEach((ask) => ask(c));
+  wave(c, 4, 256, [YES, NO, YES], (i) => `critic#${i} 2회차`, () => "");
+  for (const round of [1, 2]) assert.equal(c.record(ALL, { round }).json?.verdict.result, "ITERATE");
+  for (const agents of [{}, { 2: "aaaa3002" }]) {
+    const r = c.record(ALL, { round: 3, agents });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /critic#2: 에이전트 aaaa3002 의 3회차 승인은 그 좌석의 2회차 반대\(aaaa4002\)보다 먼저 시작한 답이다\n\[지금 할 일\][^\n]*, `critic#2 3회차` 이름으로/);
+  }
+  c.claude("aaaa5002", "critic#2 3회차", [YES], { began: iso(334) });
+  c.timed("aaaa5002", T0 + 350000);
+  const r = c.record(ALL, { round: 3 });
+  assert.deepEqual([r.json?.verdict.result, agentsIn(r)], ["APPROVE", ["aaaa3001", "aaaa5002", "aaaa3003"]], r.stderr);
+});
+
+test("a round is not approved while a seat's dissent under a later number is not on record", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  first(c, [YES, YES, YES]);
+  second(c, [YES, NO, YES]);
+  for (const status of ["note", "done"]) {
+    const early = c.record(ALL, { status });
+    assert.deepEqual([early.code, c.events().length], [2, 1], status);
+    assert.match(early.stderr, /critic#2 의 2회차 반대\(aaaa2002\)[^]*\[지금 할 일\][^\n]*round 2 /);
+  }
+  assert.equal(c.record(ALL, { round: 2 }).json?.verdict.result, "ITERATE");
+  third(c);
+  assert.equal(c.record(ALL, { round: 3 }).json?.verdict.result, "APPROVE");
+});
+
+test("a refused answer is named with the round it stands in, and one thing to do", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  first(c);
+  assert.equal(c.record(["APPROVE", "APPROVE", "ITERATE"]).code, 0);
+  const none = c.record(ALL, { round: 2 }).stderr;
+  assert.match(none, /critic#1: 그 답은 이미 다른 회차나 좌석의 판정으로 적혀 있다\(에이전트 aaaa1001 의 답은 1회차 critic#1 에 씀\)/);
+  assert.match(none, /critic#3: [^\n]*aaaa1003 의 답은 1회차 critic#3/);
+  assert.match(none, /\[지금 할 일\] [^\n]*stopped 로 적지 않[^\n]*`critic#1 2회차`, `critic#2 2회차`, `critic#3 2회차`[^\n]*다음 회차를 띄우기 전에 바로 round 2 로 기록함\n$/);
+  third(c);
+  assert.match(c.record(ALL, { round: 2 }).stderr, /이름에 3회차라고 적힌 답은 2회차의 판정이 아니다\n[^]*\[지금 할 일\][^\n]*3회차[^\n]*round 3 /, "the answers that wait for a round are named by its number");
+  assert.equal(c.record(ALL, { round: 3 }).json?.verdict.result, "APPROVE");
+});
+
 test("a seat still at work or without one verdict is refused; a verdict line said twice is one verdict; a lost seat is ERROR in an INCONCLUSIVE round", (t) => {
   const c = chain(t, "codex");
   c.codexSeats([`${NO}\n\nVERDICT: ITERATE`, YES, "괜찮아 보인다"]);

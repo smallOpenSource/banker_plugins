@@ -720,7 +720,8 @@ test("a start and show hand back the way back into the chain for the inner skill
   assert.doesNotMatch(build, /ralph 를 부르지 않고/);
   const [, signoff] = /`node "([^"]+ralph-signoff\.mjs)" "[^"]+"` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다\. cancel 의 정리 글은 답으로 내지 않는다/.exec(build);
   assert.ok(existsSync(signoff), "the sign-off it names is there");
-  assert.doesNotMatch(handoffLine(later, { runtime: "codex" }, "build"), /ralph-signoff|cancel/);
+  assert.match(build, /변경이 작아도 코드를 고치기 전에 계획의 이야기와 수용 기준으로 이 세션의 prd\.json 을 쓴다[^]*검토자가 승인하면/, "the PRD comes before the code");
+  assert.doesNotMatch(handoffLine(later, { runtime: "codex" }, "build"), /ralph-signoff|cancel|prd\.json/);
   assert.ok(!("handoff" in startOf(runUpTo("plan"), "mock")), "no inner skill in the mock stage");
 });
 
@@ -1368,7 +1369,7 @@ test("inside a stage `now` moves on with what is there: lfm, the plan's judges, 
   const build = runUpTo("mock", { runtime: "claude" });
   say(build, "build", "started");
   put(build, "05-baseline.md");
-  assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic/);
+  assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic[^\n]*코드를 고치기 전에 이 세션의 prd\.json 을 계획의 이야기로 씀/);
   say(build, "build", "note", judged("ralph-reviewer"));
   assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워[^\n]*지시의 첫 줄은 글자 그대로 `critic#1 1회차`, `critic#2 1회차`, `critic#3 1회차`/);
   say(build, "build", "note", { round: 1, verdict: { by: "critic", result: "ITERATE", seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: "ITERATE" })) } });
