@@ -253,6 +253,12 @@ function commandSkills(m = manifest()) {
   }));
 }
 
+// The files a command runs (manifest supportingFiles, kept in commands/<name>/), beside its SKILL.md.
+function commandFiles(m = manifest()) {
+  return eligible(m).filter((s) => s.type === 'command').flatMap((s) => (s.supportingFiles || []).map((f) => (
+    { rel: `codex/command-skills/${s.name}/${f}`, data: fs.readFileSync(path.join(root, 'commands', s.name, f)) })));
+}
+
 // Claude name to Codex name, for the skills Codex names apart.
 function renameMap(m = manifest()) {
   return Object.fromEntries(sharedSkills(m).filter((s) => s.codexName).map((s) => [s.name, s.codexName]));
@@ -322,6 +328,7 @@ function pluginText(m = manifest()) {
 function targets(m = manifest()) {
   return [
     ...commandSkills(m).map((s) => ({ rel: path.relative(root, s.file).split(path.sep).join('/'), data: s.text })),
+    ...commandFiles(m),
     ...renamedCopies(m),
     { rel: NAMES_FILE, data: namesText(m) },
     { rel: SKILL_NAMES_FILE, data: skillNamesText(m) },
@@ -329,12 +336,12 @@ function targets(m = manifest()) {
   ];
 }
 
-// The files under codex/renamed-skills/ and the folders in codex/command-skills/ no target writes.
+// The files under codex/renamed-skills/ and codex/command-skills/ no target writes.
 function staleOf(list) {
   const want = new Set(list.map((x) => x.rel));
-  const files = fs.existsSync(path.join(root, RENAMED_DIR)) ? filesUnder(RENAMED_DIR).filter((r) => !want.has(r)) : [];
+  const under = (dir) => (fs.existsSync(path.join(root, dir)) ? filesUnder(dir).filter((r) => !want.has(r)) : []);
   const cmds = skillDirs(CMD_DIR).map((d) => `codex/command-skills/${d}`).filter((d) => !want.has(`${d}/SKILL.md`));
-  return [...files, ...cmds];
+  return [...under(RENAMED_DIR), ...cmds, ...under('codex/command-skills').filter((r) => !cmds.some((d) => r.startsWith(`${d}/`)))];
 }
 
 // The skills the plugin's list gives Codex, by the name Codex shows (the folder name), and where each comes from.

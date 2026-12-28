@@ -106,8 +106,9 @@ try {
   ok(codexOut.includes('copy skills/obsidizer '), 'codex dry-run includes the new 0.6.0 obsidizer skill (target both)');
   ok(!/copy skills\/ultraqa\b/.test(codexOut) && !/banker-ultraqa/.test(codexOut), 'codex dry-run plans no ultraqa (claude-only)');
   ok(!codexOut.includes('copy skills/deep-interview '), 'deep-interview NOT bundled (already native in OMC+OMX)');
-  const cmdCopies = (codexOut.match(/\[dry-run\] copy commands\//g) || []).length;
+  const cmdCopies = (codexOut.match(/\[dry-run\] copy commands\/[^/\s]+\.md /g) || []).length;
   ok(cmdCopies === 2, `codex dry-run plans 2 command prompts (got ${cmdCopies})`);
+  ok(/copy commands\/front-qa\/front-qa-report\.mjs -> \S*banker-front-qa/.test(codexOut), 'codex dry-run puts the script front-qa runs beside its command skill');
   ok(codexOut.includes('copy skills/setup-insane-search '), 'codex dry-run includes setup-insane-search (target both)');
   ok(codexOut.includes('AGENTS.md is NOT modified'), 'codex states AGENTS.md untouched');
 
@@ -148,20 +149,21 @@ try {
   } else {
     const shipSurfaces = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8')).surfaces;
     const shipped = shipSurfaces.flatMap((s) => (s.type === 'command'
-      ? [`commands/${s.name}.md`, `codex/command-skills/${s.name}/SKILL.md`].filter((f) => fs.existsSync(path.join(root, f)))
+      ? [...[`commands/${s.name}.md`, `codex/command-skills/${s.name}/SKILL.md`].filter((f) => fs.existsSync(path.join(root, f))),
+        ...(s.supportingFiles || []).flatMap((f) => [`commands/${s.name}/${f}`, `codex/command-skills/${s.name}/${f}`])]
       : ['SKILL.md', ...(s.supportingFiles || [])].map((f) => `${s.target === 'codex-only' ? 'codex/skills' : 'skills'}/${s.name}/${f}`)));
     const shipLs = cp.spawnSync('git', ['-C', root, 'ls-files', '-z', '--', 'skills', 'codex', 'commands'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const shipTracked = new Set(shipLs.status === 0 ? shipLs.stdout.split('\0').filter(Boolean) : []);
     const shipUntracked = shipped.filter((f) => !shipTracked.has(f));
     // The other way round: every file of a skill that the package ships (package.json files[]: no tests) is in its
     // supportingFiles. omc-patch once shipped four scripts the manifest did not name.
-    const shipNew = cp.spawnSync('git', ['-C', root, 'ls-files', '-z', '-o', '--exclude-standard', '--', 'skills', 'codex/skills'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const shipNew = cp.spawnSync('git', ['-C', root, 'ls-files', '-z', '-o', '--exclude-standard', '--', 'skills', 'codex/skills', 'commands'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const shipNamed = new Set(shipped);
-    const shipSkills = new Set(shipSurfaces.filter((s) => s.type !== 'command').map((s) => `${s.target === 'codex-only' ? 'codex/skills' : 'skills'}/${s.name}/`));
-    const shipMissed = [...shipTracked, ...String(shipNew.stdout).split('\0')].filter((f) => shipSkills.has((/^(?:codex\/)?skills\/[^/]+\//.exec(f) || [''])[0])
+    const shipSkills = new Set(shipSurfaces.map((s) => (s.type === 'command' ? `commands/${s.name}/` : `${s.target === 'codex-only' ? 'codex/skills' : 'skills'}/${s.name}/`)));
+    const shipMissed = [...shipTracked, ...String(shipNew.stdout).split('\0')].filter((f) => shipSkills.has((/^(?:(?:codex\/)?skills|commands)\/[^/]+\//.exec(f) || [''])[0])
       && !/\.test\.(?:mjs|ts)$|(?:^|\/)test_[^/]*\.py$/.test(f) && !shipNamed.has(f) && fs.existsSync(path.join(root, f)));
     ok(shipNew.status === 0 && shipMissed.length === 0,
-       `every packaged file of a skill is in its manifest supportingFiles${shipMissed.length ? ` (missing: ${shipMissed.join(', ')})` : ''}`);
+       `every packaged file of a skill or a command is in its manifest supportingFiles${shipMissed.length ? ` (missing: ${shipMissed.join(', ')})` : ''}`);
     // exit 0: some path is ignored (one `<source>:<line>:<pattern>\t<path>` line each), 1: none, other: git failed
     const shipIgn = shipUntracked.length
       ? cp.spawnSync('git', ['-C', root, 'check-ignore', '-v', '--stdin'], { input: shipUntracked.join('\n') + '\n', encoding: 'utf8' })
@@ -2026,7 +2028,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // round blocked on it. One of them answered in English from start to end: the language rule was one line far down.
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
       [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +자동으로 확인하지 못하는 부분\([^\n]*승인받지 않은 새 패키지[^\n]*blocker 가 아니라 참고다[^\n]*빠뜨린 것과, 확인하지 못하는데 시험이 확인한다고 적은 것은 blocker 다\.\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*3단계와 4단계의 critic/],
-      [f, /^## 완료 보고\n[^]*^ {2}자동 시험으로 확인하지 못한 부분\n {2}- <무엇>[^]*확인했다고 적지 않는다/m],
+      [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
     // the checker took ffprobe's yuv420p for a film without alpha and rejected a good one, and the next build got no verdict because "it would be the same"
@@ -2051,7 +2053,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
-    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/], [f, /^## 완료 보고\n[^]*^ {2}계획 검토\(실제로 돌린 회차 <n>\)\n {2}- Architect 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}- Critic 의 마지막 판정 줄: [^\n]*글자 그대로[^\n]*\n {2}스펙에 없지만 레퍼런스와 달랐던 점\n {2}- [^\n]*\n {2}더한 의존성\n {2}- <이름, 판, 까닭>\n[^]*`ITERATE` 를 "합의" 나 `APPROVE` 로 바꿔 적지 않는다[^]*이제 같아진 것도 적는다/m]]),
+    ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/]]),
     ['skills/setup-stitch/SKILL.md', /연결의 근거가 아니다/, /연결 실패는 정상|✔ Connected 기대|미교체면 연결 실패/],
     ['skills/setup-node/SKILL.md', /`Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다[^\n]*설치 스크립트를 검증했다고 적지 않는다/],
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
@@ -2122,7 +2124,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
       [f, /\*\*합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다\.\*\* `ITERATE`, `REJECT`, `BLOCK` 뒤에는[^\n]*Architect 와 Critic 에게 다시 보인다[^]*\*\*5회 안에 합의하지 못하면\*\* 3단계로 가지 않는다/, /계획에 반영하고, 그 지적을 3단계 critic 의 확인 항목/],
       [f, /^\| 계획 파일과 합의 \|[^\n]*`APPROVE`[^\n]*\| 2단계 \|$/m],
-      [f, /^## 완료 보고\n[^]*^ {2}\| 항목 \| 상태 \| 근거 \|\n {2}\|---\|---\|---\|\n {2}\|[^\n]*`src\/[^`\n]*\.tsx:\d+-\d+`, `src\/[^`\n]*\.ts:\d+` \|$/m],
+      // The model kept leaving things out of a report it wrote itself (evidence without a file name, the order the reference had), so a script checks and writes it.
+      [f, /^## 완료 보고\n\n보고를 손으로 쓰지 않는다\.[^]*^node "<F>\/front-qa-report\.mjs" "<저장소>\/\.omc\/plans\/front-qa-report\.json"$[^]*스크립트가 막았다며 보고를 손으로 써서 보내지 않는다[^]*`\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 마지막 답으로 보낸다/m, /Critic 의 마지막 판정 줄: <|\| 항목 \| 상태 \| 근거 \|/],
     ]),
     ['skills/ralph-qa/SKILL.md', /^5\. `cleanup` 을 부르고 `report` 가 낸 글로 보고를 시작한다\.[^\n]*\n\n {3}```\n(?: {3}[^\n]+\n)+? {3}판정: APPROVE\(모델축 미커버 — 저자 요청\) — 내부 3\/3, 외부 0/m, /\*\*외부 0\*\*[^\n]*\n\n```/],
     ['skills/all-in-one/SKILL.md', /### Final report — the last message[^]{0,200}```\n<ALL-IN-ONE COMPLETE, or STOPPED\(<reason>\)>\n[^]{0,300}판정: \.\.\.>\n반복: [^]*## Orchestrator rules/, /\n## Final report/],
