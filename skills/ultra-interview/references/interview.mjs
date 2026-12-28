@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchPages } from './page-text.mjs';
+import { compare as savedPage, fetchPages } from './page-text.mjs';
 import { bodilessPages, lfmPages, openedPages } from './web-log.mjs';
 
 const USAGE = [
@@ -246,6 +246,28 @@ function addressKey(s) {
   } catch (e) { return s; }
 }
 const pathKey = (s) => addressKey(String(s).replace(/[?#].*$/, '')); // 세션 기록의 주소에는 물음표 뒤가 없음
+// 연 기록과 견줄 때의 주소. www 가 있고 없음, 한글을 %XX 로 적었는지는 가리지 않음
+const visitKey = (s) => pathKey(s).replace(/^www\./, '');
+// 셸 명령에 적은 주소는 기록에서 괄호 앞까지만 읽힘(law.go.kr/법령/근로기준법/(20260101))
+const inLog = (log, s) => [visitKey(s), visitKey(s).replace(/[(){}[\]|'`<>].*$/, '').replace(/\/+$/, '')].some((k) => log.indexOf(k) >= 0);
+// 부른 스킬이 넘긴 조사 파일을 함께 적은 줄은, 그 파일에 있는 주소면 됨
+function handedOver(r, s) {
+  const text = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
+  return r.opened.map(String).filter((f) => !/https?:\/\//.test(f)).map(text).some((t) => (t.match(/https?:\/\/[^\s"'`\\<>)\]|]+/g) || []).some((u) => visitKey(u) === visitKey(s)));
+}
+// 이 줄의 주소 가운데 연 기록이 없는 것. 기록을 읽을 수 없으면(d.visited 가 null) 가리지 않음. fetch 로 받은 쪽은 항목 파일 옆에도 남음
+function unopenedOf(r, d) {
+  return d.visited ? r.opened.map(String).filter((s) => isAddress(s) && !inLog(d.visited, s) && !savedPage(path.dirname(d.file), s, '') && !handedOver(r, s)) : [];
+}
+const openedOf = (r, d) => { const not = unopenedOf(r, d); return r.opened.map(String).filter((s) => not.indexOf(s) < 0); };
+// 열지 않고 검색 결과에서 본 주소가 "연 주소" 칸에 그대로 나간 세션이 있음
+function checkVisits(d) {
+  const rows = d.research.map((r, at) => ({ at: at + 1, urls: unopenedOf(r, d) })).filter((r) => r.urls.length);
+  if (!rows.length) return [];
+  const urls = Array.from(new Set(rows.flatMap((r) => r.urls)));
+  return ['research 의 ' + rows.map((r) => r.at).join(', ') + '번째 줄: ' + urls.join(', ') + ' 은(는) 세션 기록에 연 자취가 없음(검색 결과에 나온 것은 연 것이 아님). 지금 열어 읽고 result 를 고침: '
+    + again('fetch', [d.file].concat(urls)) + ' --find "<찾을 말>". 열리지 않으면 그 결과를 result 에 적음. 열지 않을 것이면 opened 에서 빼고, 연 것이 남지 않은 줄은 줄째 지움. 다른 주소로 열었으면 연 주소로 고침'];
+}
 function nameOnly(r) {
   const files = r.opened.map(String).filter((s) => !/https?:\/\//.test(s)), found = files.length ? NAME_ONLY.exec(r.result) : null;
   return found ? ['내용을 열지 않은 파일이 든 것으로 보임("' + found[0] + '"). 이름만 본 파일은 지금 열어 읽거나 opened 에서 뺌. ' + files.join(', ') + ' 을(를) 모두 읽었으면 result 를 읽은 내용으로 고쳐 적음'] : [];
@@ -450,7 +472,7 @@ function checkEach(d, record, o) {
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
-  return checkNumbers(d, record).concat(record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
+  return checkNumbers(d, record).concat(record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkVisits(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
 }
 
 // ---------- 글 ----------
@@ -514,15 +536,22 @@ function noMasters(d, final) {
   return ['- 전문가 작업 방식 조사 못 함: ' + cell(m.failed)].concat(opened.length ? '- ' + countOf(opened) + ': ' + found(opened) : []);
 }
 function researchPart(d) {
-  const rows = d.research.map((r) => [r.items.join(', ') || '-', r.opened.join(', '), emptyOf(r, d).length ? r.result + ' (본문 확인 못 함: 받은 글에 본문이 없음)' : r.result]), lack = noMasters(d);
+  const notes = (r) => (unopenedOf(r, d).length ? ' (열지 않음: ' + unopenedOf(r, d).join(', ') + ')' : '') + (emptyOf(r, d).length ? ' (본문 확인 못 함: 받은 글에 본문이 없음)' : '');
+  const rows = d.research.map((r) => [r.items.join(', ') || '-', openedOf(r, d).join(', ') || '연 것 없음', cell(r.result) + notes(r)]), lack = noMasters(d);
   return part('조사 (질문을 내기 전에 연 것)', [].concat(d.noWeb || [], d.noWeb && rows.length ? '' : [], rows.length ? table(['항목', '연 주소나 파일', '결과'], rows) : []))
     .concat(lack.length ? part('전문가 작업 방식', lack) : []);
+}
+// 법 항목 때문에 연 것. 주소나 결과가 법을 말하거나, 그 줄의 항목이 모두 법 항목임. 여러 항목을 묶은 줄의 판매사 글이 법의 근거에 "연 곳" 으로 붙은 세션이 있음
+const LAW_PAGE = /(?<!방)법|시행령|시행규칙|조례|고시|조문|제\s*\d+\s*조|law|legis|statut/i;
+function openedForLaw(i, d) {
+  const isLaw = (n) => d.items.some((k) => k.n === n && !isP(k) && LAW_PAGE.test(k.text + ' ' + k.basis));
+  return d.research.filter((r) => r.items.indexOf(i.n) >= 0).map((r) => ({ opened: openedOf(r, d).filter((s) => LAW_PAGE.test(addressKey(s)) || LAW_PAGE.test(r.result) || r.items.every(isLaw)) }));
 }
 // 본문을 확인하지 못한 법이면, 연 곳과 근거에 이름만 적고 열지 않은 곳을 가름
 function basisOf(i, d) {
   if (i.kind !== 'I' || !UNREAD.test(i.basis)) return i.basis;
-  const opened = openedHosts(d.research.filter((r) => r.items.indexOf(i.n) >= 0));
-  const all = opened.concat(openedHosts(d.research));
+  const opened = openedHosts(openedForLaw(i, d));
+  const all = openedHosts(d.research.map((r) => ({ opened: openedOf(r, d) })));
   const not = hostsIn(i.basis).filter((h) => all.indexOf(h) < 0);
   return i.basis.replace(/[.\s]+$/, '') + '. 연 곳: ' + (opened.join(', ') || '없음') + (not.length ? '. 열지 않은 곳: ' + not.join(', ') : '');
 }
@@ -541,7 +570,7 @@ function talkPart(d) {
   return rows.length ? part('항목으로 옮기지 않은 말', rows.map((r) => '- "' + cell(r.said) + '": ' + cell(r.note))) : [];
 }
 function askText(d, m) {
-  const asks = m.open.map((i) => '- **' + ref(i.n) + '** ' + cell(i.text) + (d.research.some((r) => r.items.indexOf(i.n) >= 0) ? ' [P, 조사에서 답 없음]' : ' [P]'));
+  const asks = m.open.map((i) => '- **' + ref(i.n) + '** ' + cell(i.text) + (d.research.some((r) => r.items.indexOf(i.n) >= 0 && openedOf(r, d).length) ? ' [P, 조사에서 답 없음]' : ' [P]'));
   const left = m.allowed ? '미해결 ' + m.allowed + '개까지 통과' : '항목 ' + m.total + '개라 ' + m.threshold + '% 는 미해결 0개를 뜻함';
   return researchPart(d).concat(
     d.live.some((i) => isP(i) && !isOpen(i)) ? decidedPart(d) : [], talkPart(d),
@@ -641,10 +670,15 @@ function refuse(wrong, file, turn, command) {
     '[다음 할 일] ' + file + ' 에서 위의 ' + wrong.length + '건을 고치고 다시 실행함. ' + goOn(soon(turn), command)));
   return true;
 }
-// 알린 것(told)은 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
+// 이 대화에서 연 주소. 앞의 실행에서 연 것으로 본 조사 주소(turn.opened)도 셈. 새 세션에서 이어 가면 그 기록에는 앞에서 연 것이 없음. 기록이 없으면 null
+function visitsOf(d, turn) {
+  const pages = d.noWeb ? null : openedPages(process.env, '');
+  return pages && Array.from(new Set(turn.opened.concat(pages.map((p) => visitKey(p.url)))));
+}
+// 알린 것(told)과 연 것으로 본 주소(opened)는 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
 function readTurn(file) {
   const at = sibling(file, '.told.json'), v = fs.existsSync(at) ? readJson(at, '알린 기록') : {};
-  return { told: list(v.told), back: Number(v.back) || 0, compared: v.compared === true };
+  return { told: list(v.told), opened: list(v.opened), back: Number(v.back) || 0, compared: v.compared === true };
 }
 const saveTurn = (file, turn) => fs.writeFileSync(sibling(file, '.told.json'), JSON.stringify(turn) + '\n');
 // 처음 보는 것만 돌려주고 적어 둠
@@ -719,6 +753,8 @@ function write(asked, argv) {
   forget(sibling(file, '.' + asked + '.md'));
   forget(out);
   d.empty = d.noWeb ? [] : bodilessPages(process.env, d.mark).map(addressKey);
+  d.visited = visitsOf(d, turn);
+  if (d.visited) turn.opened = Array.from(new Set(turn.opened.concat(d.research.flatMap((r) => openedOf(r, d)).filter(isAddress).map(visitKey))));
   const each = checkEach(d, record, o);
   Object.assign(d, { wrong: checkAll(d, record, o, each), unsure: each.map((f) => f.n), unseen: [] });
   if (sendBack(d, record, turn, o, file, again(asked, argv))) {
@@ -732,7 +768,7 @@ function write(asked, argv) {
   const text = isClosing(d, o) ? closing(d, m, body) : body;
   fs.writeFileSync(out, text.join('\n') + '\n');
   say(wrap(d, o, file, out, text));
-  saveTurn(file, { told: turn.told, back: 0, compared: false });
+  saveTurn(file, { told: turn.told, opened: turn.opened, back: 0, compared: false });
   return 0;
 }
 // 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
