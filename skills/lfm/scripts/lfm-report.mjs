@@ -2,7 +2,7 @@
 // lfm 의 결과 파일을 검사하고, "관점별 자료" 표를 아래 표들에서 계산해 채운 뒤, 보낼 답을 낸다. 의존성 없음, Node 16.7 이상.
 //
 //   node lfm-report.mjs new <방법>...              임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
-//   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 줄 아래에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
+//   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 과 "[보낼 글 끝]" 사이에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
@@ -141,6 +141,19 @@ function commonProblems(rows) {
   return [...groupsOf].filter(([, g]) => g.size < 2).map(([p]) => `공통 관행: 그룹이 하나뿐임. 같은 관행이면 이름을 똑같이 쓰고, 아니면 "그룹 고유 관행" 으로 옮김: ${short(p)}`);
 }
 
+// 공통 관행이 0건이면, 둘 이상의 그룹이 줄을 둔 관점마다 견주었다는 말이 있어야 한다. 겹치지 않는 것은 틀린 것이 아니다
+function overlapProblem(body, tables) {
+  if (tables['공통 관행'].rows.length) return '';
+  const rows = Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((view) => ({ view, group: plain(r['그룹'] ?? ''), name: plain(r[EVIDENCE[n].cells[0]] ?? '') }))));
+  const told = [...body.matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1]));
+  const left = VIEWS.flatMap((view) => {
+    const here = rows.filter((r) => r.view === view), groups = [...new Set(here.map((r) => r.group))];
+    if (groups.length < 2 || told.some((t) => t.includes(view) && VIEWS.reduce((s, v) => s.replace(v, ''), t).match(/[\p{L}\p{N}]/u))) return [];
+    return [`  - ${view}: ${groups.map((g) => `${g} ${[...new Set(here.filter((r) => r.group === g).map((r) => `"${r.name}"`))].join(', ')}`).join(' / ')}`];
+  });
+  return left.length ? `공통 관행: 0건인데, 아래 관점은 그룹마다 관행이 있음. 낱말이나 도구가 달라도 같은 일을 하라는 것이면 같은 이름으로 그룹마다 한 줄씩 "공통 관행" 표에 옮김. 정말 다르면 억지로 묶지 말고 그 절에 "- 겹치는 관행 없음: <관점>, <무엇이 다른지>" 를 관점마다 적음\n${left.join('\n')}` : '';
+}
+
 // 검색 한 번을 여러 관행의 반대 근거로 쓴 것. 같은 관행의 여러 줄은 괜찮다
 function reusedSearches(rows) {
   const usedBy = new Map();
@@ -213,6 +226,13 @@ function limitProblems(body, groups) {
   return out;
 }
 
+// 열어 보지도 않은 글을 "열지 못했다" 고 적은 결과가 있었다. 읽지 못했다는 말에는 연 주소와 받은 응답이 있어야 한다
+function unreadProblems(body) {
+  const said = body.split('\n').filter((l) => /(?:읽|열)지 ?못/.test(l) && !/^\s*- *(?:웹 검색|모델 지식|원문과 대조하지 못함|그룹 \d+곳뿐)/.test(l) && !/못한[^.]{0,20}없음/.test(l));
+  const bare = said.filter((l) => !/https?:\/\/[^\s|)>(]+\s*\(\s*[^\s)]/.test(l) && !(hasUrl(l) && /\b[45]\d\d\b/.test(l.replace(/https?:\/\/\S+/g, ''))));
+  return bare.map((l) => `한계: 읽거나 열지 못했다는 줄에 연 주소와 받은 응답이 없음. 이번에 열었으면 "- 읽지 못한 1차 자료: <연 주소> (<받은 응답>)", 열지 않았으면 "- 열지 않은 1차 자료: <이름이나 주소>" 로 적음: ${short(l.trim())}`);
+}
+
 // { problems, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, tables, groups }
 export function review(text, asked = []) {
   const doc = parse(text);
@@ -232,12 +252,14 @@ export function review(text, asked = []) {
     ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`))).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...commonProblems(tables['공통 관행'].rows),
+    overlapProblem(doc.sections.get('공통 관행') ?? '', tables),
     ...reusedSearches(tables['공통 관행'].rows),
     ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, known, asked) : []),
     ...sharedProblems(tables['계획 적용 항목'].rows, tables['공통 관행'].rows, groups),
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...groundProblems(tables['계획 적용 항목'].rows, known),
     ...limitProblems(doc.sections.get('한계') ?? '', groups),
+    ...unreadProblems(doc.sections.get('한계') ?? ''),
   ].filter(Boolean);
   const missing = groups.map((g) => [g, VIEWS.filter((v) => !seen.has(`${g}|${v}`))]).filter(([, v]) => v.length);
   const table = [`| 그룹 | ${VIEWS.join(' | ')} |`, `|${'---|'.repeat(VIEWS.length + 1)}`, ...groups.map((g) => `| ${g} | ${VIEWS.map((v) => (seen.has(`${g}|${v}`) ? '있음' : '자료 없음')).join(' | ')} |`)];
@@ -305,6 +327,10 @@ const evidenceRows = (tables) => Object.keys(EVIDENCE).flatMap((n) => tables[n].
 })));
 const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} "${dir}"`;
 
+// 할 일은 글 뒤, 출력의 맨 끝에 둔다. 앞에만 있을 때 글을 새로 써서 보낸 세션이 있었다
+const SEND = '"[보낼 글]" 과 "[보낼 글 끝]" 사이를 글자 그대로 답으로 보냄. 사용자는 도구의 출력을 보지 못함. 빼거나 바꾸거나 요약하는 줄이 없고, 실행 과정 이야기를 붙이지 않음. 다른 스킬이 불렀으면 이 글로 턴을 끝내지 않고 그 스킬의 다음 단계를 이어 감';
+const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${command('clean', dir)} "${file}" 을 실행한 뒤 ` : ''}${SEND}. 결과 파일을 더 고치면 이 글은 옛 글이므로 먼저 check 를 다시 돌림`;
+
 function check(file, dir, full) {
   const text = fs.readFileSync(file, 'utf8');
   const result = review(text, askedMethods(real(file), dir ?? path.dirname(file)));
@@ -323,7 +349,7 @@ function check(file, dir, full) {
   console.log([
     '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(result.tables), '',
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
-    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, doc: parse(filled) }),
+    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, doc: parse(filled) }), '[보낼 글 끝]', sendAfter(file, home),
   ].join('\n'));
   return 0;
 }
@@ -372,6 +398,7 @@ function clean(dir, result) {
   try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함. 답 끝에 이 경로를 적음: ${dir} (${e.message})`; }
   if (added.length) console.log(`작업 폴더에 새로 생긴 것 ${added.length}개. 이번 조사에서 받거나 만든 파일만 지우고, 아니면 그대로 둠(${cwd})\n${added.map((n) => `- ${n}`).join('\n')}`);
   console.log(left || `임시 폴더를 지움: ${dir}`);
+  if (result) console.log(`[지금 할 일] check 가 낸 ${SEND}`);
   return left || added.length ? 1 : 0;
 }
 

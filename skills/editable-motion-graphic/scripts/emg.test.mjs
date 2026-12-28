@@ -7,12 +7,16 @@
 // 실행: node --test [--test-name-pattern="<이름>"] skills/editable-motion-graphic/scripts/emg.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findBrowser } from "./cdp.mjs";
+import { removeTree } from "./remove-tree.mjs";
+import { startServe } from "./serve.mjs";
+import { headlessShell, watch } from "./watch.mjs";
 
 const SELF = fileURLToPath(import.meta.url), HERE = dirname(SELF);
 const QUICK = new Set(["Cli", "Comp", "Fake", "Hyper", "Result", "Smoke"]);
@@ -109,6 +113,77 @@ test("emg.test: 확인용 서버는 띄운 명령이 끝나도 남고, 적힌 �
   assert.match(stop().stdout, /^STOP stopped$/m);
   await assert.rejects(fetch(url));
   assert.ok(!existsSync(state));
+});
+
+// ---- 재생 확인 ----
+
+test("emg.test: 확인하는 에이전트는 브라우저를 고르지 않고 watch.mjs 로 봄", () => {
+  const form = /```text\n([^]*?)```/.exec(readFileSync(join(HERE, "..", "SKILL.md"), "utf8"))[1];
+  assert.match(form, /node "<S>\/scripts\/watch\.mjs" "<PREVIEW 의 주소>" --shots "<임시 폴더>\/play"/);
+  assert.match(form, /브라우저를 직접 띄우거나 띄우는 코드를 짜지 않는다[^\n]*계정이 잠길 수 있다/);
+  assert.match(form, /4\. 영상을 막았을 때[^\n]*둘째 명령에 그 주소와 --shots "<임시 폴더>\/still"/);
+  assert.doesNotMatch(form, /Firefox|Chromium 계열/);
+});
+
+test("emg.test: 재생 확인은 build 의 chrome-headless-shell 을 고르고 전체판 Chrome 은 고르지 않음", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "emg-home-")), put = (...parts) => {
+    const file = join(home, ...parts);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+    return file;
+  };
+  t.after(() => removeTree(home));
+  const cache = join(home, "pw"), pick = (env = {}, platform = "linux") => headlessShell({ PLAYWRIGHT_BROWSERS_PATH: cache, ...env }, home, platform);
+  assert.equal(pick(), null);
+  const full = put("chrome.exe");
+  put("pw", "chromium-1300", "chrome-linux64", "chrome");
+  assert.equal(pick({ HYPERFRAMES_BROWSER_PATH: full }), null);
+  const played = put("pw", "chromium_headless_shell-1228", "chrome-headless-shell-win64", "chrome-headless-shell.exe");
+  assert.equal(pick({}, "win32"), played);
+  const at = (version) => [".cache", "hyperframes", "chrome", "chrome-headless-shell", version, "chrome-headless-shell-linux64", "chrome-headless-shell"];
+  put(...at("linux-99.0.1.1"));
+  const newest = put(...at("linux-152.0.7977.30"));
+  for (const platform of ["linux", "darwin", "win32"]) assert.equal(pick({}, platform), newest);
+  const given = put("mine", "chrome-headless-shell");
+  assert.equal(pick({ HYPERFRAMES_BROWSER_PATH: given }), given);
+});
+
+// 투명한 바탕에 빨간 네모가 있는 160x100, 2초, VP9 영상. ffmpeg 의 libvpx-vp9 로 만들었다. ffmpeg 가 없는 PC 에서도 시험이 돌게 여기에 둔다
+const FILM = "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";
+/** build 가 내는 것과 같은 꼴의 결과 폴더 */
+function result(folder, film) {
+  const still = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect x="50" y="25" width="50" height="50" fill="blue"/></svg>');
+  const page = /PAGE = """([^]*?)"""/.exec(readFileSync(join(HERE, "emg.py"), "utf8"))[1];
+  for (const name of ["player.js", "player.css"]) copyFileSync(join(HERE, "..", "assets", name), join(folder, name));
+  writeFileSync(join(folder, "index.html"), page.replaceAll("{alt}", "시험").replace("{length:g}", "2").replaceAll("{w}", "160").replaceAll("{h}", "100").replace(/(first|last)\.webp/g, still));
+  if (film) writeFileSync(join(folder, "film.webm"), Buffer.from(FILM, "base64"));
+}
+async function watched(t, film) {
+  const browser = headlessShell() || findBrowser();
+  if (!browser) return lacking(t, "chrome-headless-shell");
+  const root = mkdtempSync(join(tmpdir(), "emg-watch-")), out = join(root, "out"), shots = join(root, "shots");
+  t.after(() => removeTree(root));
+  mkdirSync(out);
+  result(out, film);
+  const server = await startServe(out, { stateFile: join(root, "state.json") });
+  try { return { text: (await watch(server.url, shots, browser)).join("\n"), shots }; } finally { server.server.closeAllConnections(); await server.close(); }
+}
+test("emg.test: 투명 영상을 끝까지 재생하고, 단추로 다시 재생한 그림과 사실을 남김", async (t) => {
+  const got = await watched(t, true);
+  if (!got) return;
+  assert.match(got.text, /^play: waiting [^\n]*playing [^\n]*ended /m, got.text);
+  assert.match(got.text, /^replay: waiting [^\n]*playing [^\n]*ended /m, got.text);
+  assert.match(got.text, /^보인 차례: first, warm, film, last, warm, film, last$/m);
+  assert.match(got.text, /^콘솔 오류: 없음$/m);
+  for (const name of ["play-1", "play-end", "replay-1", "replay-end"]) assert.ok(existsSync(join(got.shots, `${name}.png`)), `${name}\n${got.text}`);
+});
+test("emg.test: 영상이 없으면 fallback 으로 끝나 끝 그림이 보였다고 적음", async (t) => {
+  const got = await watched(t, false);
+  if (!got) return;
+  assert.match(got.text, /^play: waiting [^\n]*fallback\(error\)/m, got.text);
+  assert.match(got.text, /^보인 차례: first, (warm, )?last/m, got.text);
+  assert.match(got.text, /^콘솔 오류: [^\n]*404[^\n]*film\.webm/m);
+  assert.ok(existsSync(join(got.shots, "play-end.png")));
 });
 
 // ---- 이 파일의 시험. 자기를 다시 불러 TAP 을 읽는다 ----

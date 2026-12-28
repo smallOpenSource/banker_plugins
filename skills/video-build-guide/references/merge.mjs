@@ -10,6 +10,7 @@ import { THREADS, alone, ff, inWork, input } from './ffmpeg.mjs';
 import { BRIEF, cutShort, faultNotes, inspectFinal, spans } from './inspect.mjs';
 import { LIMITS, measured, rate, soundState } from './measure.mjs';
 import { Mix, addMusic, fades, master, power } from './mix.mjs';
+import { SEND, reportLines } from './report.mjs';
 import { staleUses, unused, uploadsOf } from './status.mjs';
 import { placeNew, tidy } from './store.mjs';
 import { laid, narrationAt, outDir, readEdits, sourceOf } from './timeline.mjs';
@@ -246,10 +247,13 @@ export function settle(film, info, out, next) {
   }
 }
 
+/** 완성본에 소리가 하나도 없는가. */
+const silentOf = ({ segments, voices, music }) => voices.length === 0 && !music && segments.every((s) => s.sound === 'mute' || !s.source.sound);
+
 /** 완성본 옆에 적을 계획. 다시 잴 때 이것과 견줌. */
-function infoText(kit, edits, { segments, frames, voices, music }, fps) {
-  const silent = voices.length === 0 && !music && segments.every((s) => s.sound === 'mute' || !s.source.sound);
-  const info = { tool: 'video-build-guide', title: kit.title, size: kit.size, fps, frames, length: kit.length, ...edits.output, silent, segments: segments.map((s) => ({ id: s.id, slot: s.slot, use: s.use, from: s.at / fps, seconds: s.frames / fps })), ...planned(segments, fps) };
+function infoText(kit, edits, got, fps) {
+  const { segments, frames } = got;
+  const info = { tool: 'video-build-guide', title: kit.title, size: kit.size, fps, frames, length: kit.length, ...edits.output, silent: silentOf(got), segments: segments.map((s) => ({ id: s.id, slot: s.slot, use: s.use, from: s.at / fps, seconds: s.frames / fps })), ...planned(segments, fps) };
   return `${JSON.stringify(info, null, 2)}\n`;
 }
 
@@ -285,7 +289,10 @@ export async function runMerge(dir, asked) {
     const notes = [...moved, ...warnings(dir, kit, edits, got, rate(kit.fps).value)];
     for (const n of notes) console.log(`알림 ${n}`);
     const seen = await inspectFinal(out, path.join(outDir(dir), 'inspect'));
-    console.log(CREDIT);
-    return { ...seen, reason: `${path.basename(out)}: ${seen.reason}`, next: seen.code ? seen.next : `모음 그림을 보고, 사용자에게 ${out} 을 끝까지 보고 들어 달라고 함`, file: out, notes: [...notes, ...seen.notes], credit: CREDIT };
+    const { next, ...rest } = seen;
+    // 걸림이 있으면 건넬 완성본이 아니므로 보낼 글을 내지 않음
+    if (!seen.code) console.log(['[보낼 글]', ...reportLines({ file: out, kit, ...got, silent: silentOf(got), values: seen.values }), '[보낼 글 끝]'].join('\n'));
+    // 할 일(next)이 출력의 맨 끝에 오게 둠
+    return { ...rest, reason: `${path.basename(out)}: ${seen.reason}`, file: out, notes: [...notes, ...seen.notes], credit: CREDIT, next: seen.code ? next : SEND };
   });
 }
