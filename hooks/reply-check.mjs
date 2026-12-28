@@ -17,7 +17,7 @@
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
  */
-import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,8 +122,11 @@ const invokedDirectly = () => {
   return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
 };
 
-if (invokedDirectly()) {
+async function readStdin() {
   let raw = '';
-  try { raw = readFileSync(0, 'utf8'); } catch { /* 입력 없이 부름 */ }
-  process.stdout.write(run(process.argv[2], raw));
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) raw += chunk;
+  return raw;
 }
+
+if (invokedDirectly()) readStdin().catch(() => '').then((raw) => process.stdout.write(run(process.argv[2], raw)));
