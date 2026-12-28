@@ -195,7 +195,7 @@ node "<이 스킬 디렉터리 절대경로>/references/verifier-probe.mjs" --ru
    - 종료 3 은 멈춤이다(아래 멈춤 표).
    - `missingRuleFiles` 는 저장소 루트의 `README`, 매니페스트, `CLAUDE.md`, `AGENTS.md` 가운데 diff 에도 `spec.md` 에도 없는 파일이다(git 이 무시하는 파일은 뺌). 할 일은 `todo` 에 있다. 실행기는 알리기만 하고 넣지 않는다. 넣으면 외부 좌석의 프로바이더로도 나가기 때문이다.
    - `prompt.md` 는 끝까지 만들었을 때만 생긴다. `raw.md` 는 짧은 부분과 표지를 뺀 원문 부분, `unsent.md` 는 보내지 않은 새 파일이다(내부 좌석의 입력).
-5. `send` 를 백그라운드 작업으로 돌린다(Claude Code 는 `run_in_background`, Codex 는 오래 도는 exec 세션). 끝났다는 알림을 받은 뒤 출력의 `seats` 를 읽는다.
+5. `send` 를 돌리고, 끝난 뒤 출력의 `seats` 를 읽는다. Claude Code 는 `run_in_background` 로 돌려 끝났다는 알림을 받는다. Codex 는 알림이 오지 않으므로 오래 도는 exec 세션으로 돌리고, 같은 턴에서 `write_stdin` 으로 끝날 때까지 출력을 받는다.
    - 플래그로 고른 좌석마다 `--seat <cli>=<모델>` 을 준다. 모델 플래그(`-m`)는 항상 간다. `fallback` 이 `@cli-default` 일 때만 `--seat <cli>=@cli-default` 로 뺀다. gemini 는 `auto`, `pro` 도 그대로 준다. `-m` 이 없으면 설정 모델이 돌아 보고와 실제가 갈린다. `--effort <v>` 는 codex 좌석에만 `-c model_reasoning_effort=<v>` 로 간다.
    - send 는 보내기 직전 고른 모델로 프로브를 다시 불러, MCP 서버와 관리 설정과 저자 계열을 그때의 설정으로 확인한다. 모델은 다시 정하지 않는다.
    - 512 KiB 를 넘는데 사용자가 보내기로 했으면 `--allow-large` 를 준다.
