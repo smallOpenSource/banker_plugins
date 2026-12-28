@@ -16,6 +16,9 @@
  * - 설치 스킬의 setup-check 는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다. 한 턴에 여러 스킬의 것을 부르므로 스킬마다 마지막 글을
  *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지는 글 뒤의 `[다음 물음]` 줄에 든 경로로, 없으면 명령으로 안다. 둘 다 모르는
  *   실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
+ * - setup-check 는 돌리지 않은 때도 한 번 막고 칠 명령을 준다: 부른 설치 스킬의 것을 그 뒤로 한 번도 돌리지 않았거나, 잰 뒤에 사용자가
+ *   새 터미널을 물었는데 다시 재지 않은 턴. 명령을 하나도 돌리지 않은 턴, 뒤에서 도는 일이 있는 턴, 물음으로 끝난 답, 사용자가
+ *   그만두라고 한 때는 막지 않는다. 앞의 것은 한 번 막은 뒤 다시 요구하지 않는다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
  * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
@@ -30,8 +33,8 @@
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
  */
-import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownsAnswer } from '../skills/ultra-chain/references/chain-stop.mjs';
 
@@ -307,6 +310,67 @@ function unfinishedIn(input, state) {
   return unfinished(state.open);
 }
 
+// ---------- 설치 확인을 돌리지 않고 끝냄 ----------
+const UNRUN = '설치 확인 스크립트를 돌리지 않고 끝내려 했습니다.';
+const BASE = /^Base directory for this skill: ([^\n]*?([^\\/\n]+))[\\/]?\s*$/m; // 스킬을 부르면 기록에 남는 첫 줄
+const AGAIN = /^\s*(?:\d+[\t→])?\[다음 물음\][^\n]*`((?:bash|powershell\.exe) [^`\n]*?([^\\/`\n]+)[\\/]+scripts[\\/]+setup-check\.[^`\n]*)`\s*$/gm;
+const NEW_SHELL = /새(?:로)?\s*(?:연|여는|열린|띄운)?\s*(?:터미널|셸|쉘|콘솔)|\bnew (?:terminal|shell)/i;
+
+/** 스킬 폴더의 확인 명령. 그런 스크립트가 없는 스킬이면 ''. */
+function checkIn(dir) {
+  const file = join(dir, 'scripts', process.platform === 'win32' ? 'setup-check.ps1' : 'setup-check.sh');
+  if (!existsSync(file)) return '';
+  return process.platform === 'win32' ? `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${file}"` : `bash "${file}"`;
+}
+
+/** 도구를 부른 것 하나를 셈. 어느 스킬의 것인지 모르는 실행은 모두 돌린 것으로 봄. */
+function countCall(state, input) {
+  if (typeof input?.command !== 'string') return;
+  state.worked = true;
+  for (const { place } of setupRuns(askedOf(input))) {
+    state.ran = true;
+    if (place) state.owed.delete(place); else state.owed.clear();
+  }
+}
+
+/** 사용자 쪽에 남은 줄 하나를 셈: 새 말, 부른 스킬의 글, 이 훅의 말, 도구의 결과. */
+function countWord(state, e) {
+  const text = textOf(e.attachment ? e.attachment.prompt : e.message?.content);
+  if (isNewWord(e)) {
+    if (!text.startsWith('<task-notification>')) Object.assign(state, { word: text, ran: false, worked: false });
+    if (QUIT.test(text)) state.owed.clear();
+  } else if (e.isMeta) {
+    const [, dir, name] = BASE.exec(text) ?? [], command = dir && checkIn(dir);
+    if (command) state.owed.set(name, command);
+    if (text.includes(UNRUN)) state.owed.clear();
+  }
+  for (const c of itemsOf(e, 'tool_result')) for (const [, command, name] of textOf(c.content).matchAll(AGAIN)) state.again.set(name, command);
+}
+
+/** 이번 턴을 끝내기 전에 돌려야 하는 확인 명령들. */
+export function unrunOf(jsonl) {
+  const state = { owed: new Map(), again: new Map(), word: '', ran: false, worked: false };
+  for (const e of jsonl.split('\n').map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) countCall(state, c.input);
+    if (e.type === 'user' || e.type === 'attachment') countWord(state, e);
+  }
+  if (state.worked && state.owed.size) return [...state.owed.values()];
+  return !state.ran && NEW_SHELL.test(state.word) ? [...state.again.values()] : [];
+}
+
+/** 확인을 돌리지 않고 끝내려는 턴이면 막을 이유, 아니면 ''. */
+function unrunIn(input, jsonl) {
+  if (running(input) || /\?\s*$/.test(input.last_assistant_message)) return '';
+  const commands = unrunOf(jsonl);
+  if (!commands.length) return '';
+  return [
+    `${UNRUN} 아래를 이 세션에서 돌리고(도구의 시간 제한은 600초), 나온 ${OPEN} 과 ${CLOSE} 사이의 글을 글자 그대로 마지막 답에 넣습니다. 이미 있어 깔지 않았거나 설치가 실패했어도 돌립니다. 스킬의 검증 절이 끝에 판을 주라고 한 때는 그 판을 붙입니다.`,
+    ...commands.map((command) => `- ${command}`),
+    `스크립트가 돌지 않으면 그 오류와 종료 코드를 적고 "확인하지 못함" 으로 끝냅니다. 아직 깔기 전이라 사용자의 답을 기다리는 중이면 돌리지 않고 앞 답을 그대로 다시 보냅니다. ${KEEP_OTHERS}이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
+}
+
 const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').replace(/\s+/g, ' ').trim();
 
 // 이미 있던 Node 의 판과 자리를 맞게 적은 답이, 이 글에 없다는 까닭으로 "확인하지 않음" 으로 바뀐 세션이 있었다
@@ -342,6 +406,7 @@ function reasonFor(input, script, jsonl) {
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
+  if (script === SETUP) return input.stop_hook_active ? '' : [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
   if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음

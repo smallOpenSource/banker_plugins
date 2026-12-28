@@ -272,6 +272,58 @@ test("이유: 설치 확인은 앞 답에 있던 다른 항목의 결과를 빼�
   assert.match(verdict("끝", [ASK, merge()]).reason, /앞 답에만 있던 필요한 것\(주소, 넣을 글\)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오\. 이 확인이 있었다는 말은 하지 않습니다\.\n/);
 });
 
+// ---------- 설치 확인을 돌리지 않고 끝냄 ----------
+const skillDir = (skill) => join(here, "..", "skills", skill);
+const loaded = (skill) => [tool({ skill: `banker:${skill}` }, `Launching skill: banker:${skill}`, "Skill"), word([{ type: "text", text: `Base directory for this skill: ${skillDir(skill)}\n\n# ${skill}` }], { isMeta: true })];
+const RAN = tool({ command: "node -v" }, "v22.23.3");
+const fedBack = (reason) => word(`Stop hook feedback:\n${reason}`, { isMeta: true });
+/** 이유에 든 확인 명령의 스킬들 */
+const owes = (reason) => [...reason.matchAll(/^- (?:bash|powershell\.exe) .*[\\/]([\w-]+)[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"/gm)].map((m) => m[1]);
+
+// 219wd: setup-node 와 setup-python 을 고른 세션이 확인 스크립트를 둘 다 돌리지 않고 "돌리지 않았습니다" 라고 적음
+test("안 돌림: 부른 설치 스킬의 setup-check 를 한 번도 돌리지 않고 끝내면 칠 명령을 줌", () => {
+  const both = [loaded("setup-node"), loaded("setup-python"), RAN], reason = setup("돌리지 않았습니다.", both);
+  assert.deepEqual(owes(reason), ["setup-node", "setup-python"]);
+  assert.match(reason, /이미 있어 깔지 않았거나 설치가 실패했어도 돌립니다/);
+  assert.match(reason, /스크립트가 돌지 않으면 그 오류와 종료 코드를 적고 "확인하지 못함" 으로 끝냅니다/);
+  // 219md: 하나만 돌렸으면 빠진 글과 돌리지 않은 것을 한 번에
+  const one = setup("끝", [...both, check(`bash "${skillDir("setup-python")}/scripts/setup-check.sh"`, "- python")]);
+  assert.deepEqual([asks(one), owes(one)], [["- python"], ["setup-node"]]);
+  assert.deepEqual(owes(setup("- python", [...both, check(`bash "${skillDir("setup-python")}/scripts/setup-check.sh"`, "- python")])), ["setup-node"]);
+  // 고르는 물음으로 끝난 턴 뒤에 깐 턴
+  assert.deepEqual(owes(setup("끝", [loaded("setup-java"), word("응 깔아 줘"), RAN])), ["setup-java"]);
+});
+
+test("안 돌림: 막지 않음. 이미 막음, 물음, 명령 없는 턴, 뒤에서 도는 일, 그만두라는 말, 확인 스크립트가 없는 스킬, 돌렸으나 오류", () => {
+  const items = [loaded("setup-node"), RAN];
+  assert.notEqual(setup("끝", items), "");
+  assert.equal(setup("끝", items, { stop_hook_active: true }), "");
+  assert.equal(setup("끝", items, { agent_id: "a1" }), "");
+  assert.equal(setup("끝", items, { background_tasks: [{ status: "running" }] }), "");
+  assert.equal(setup("sudo 암호가 필요합니다. 직접 돌리시겠습니까?", items), "");
+  assert.equal(setup("설명", [loaded("setup-node")]), "");
+  assert.equal(setup("끝", [...items, word("그만해"), RAN]), "");
+  assert.equal(setup("끝", [...items, fedBack(setup("끝", items)), word("고마워. 이제 시험 돌려 줘"), RAN]), "", "한 번 막은 뒤에는 다시 요구하지 않음");
+  assert.equal(setup("끝", [loaded("setup-tmux"), RAN]), "");
+  for (const command of [`bash "${skillDir("setup-node")}/scripts/setup-check.sh"`, 'bash "$S/scripts/setup-check.sh"']) assert.equal(setup("돌지 못함", [...items, tool({ command }, "Exit code 1\n실행할 수 없음")]), "", command);
+  assert.equal(verdict("끝", [ASK, ...items]), null, "다른 스크립트의 훅은 보지 않음");
+});
+
+// 219wd motion-graphic-setup: 둘째 턴의 "새 터미널을 열면 되는 것" 에 다시 재지 않고 기억으로 답함
+test("안 돌림: 잰 뒤에 새 터미널을 물었는데 다시 재지 않으면 [다음 물음] 줄의 명령을 줌", () => {
+  const win = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\\a b\\skills\\motion-graphic-setup\\scripts\\setup-check.ps1"', sh = `bash "${at("setup-java")}" 25`;
+  const measured = (command) => tool({ command }, `${printed("- node 24")}\n[다음 물음] 위의 글은 지금 잰 것임. 같은 명령을 그때 다시 돌려 새 글을 보냄: \`${command}\`\n[적을 때] 적힌 것만`);
+  for (const command of [win, sh]) {
+    const again = (text, ...more) => setup("- node 24", [measured(command), word(text), ...more]);
+    assert.ok(again("새 터미널을 열면 되는 것과 그 판을 적어 줘").includes(`\n- ${command}\n`), command);
+    assert.ok(again("새로 연 셸에서도 돼?", RAN).includes(command));
+    assert.equal(again("새 터미널에서 돼?", measured(command)), "", "다시 잼");
+    assert.equal(again("깐 게 뭐야?"), "");
+    assert.equal(setup("- node 24", [measured(command)]), "");
+  }
+  assert.equal(setup("답", [word("새 터미널에서 되나?"), RAN]), "", "잰 적이 없음");
+});
+
 test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함께 돈 명령의 글은 보지 않음", () => {
   const L = 'node "/플러그인/lfm-report.mjs"', report = (answer, items) => asks(decide({ transcript_path: "x", last_assistant_message: answer }, "lfm-report.mjs", () => lines(ASK, ...items))?.reason ?? "");
   const first = tool({ command: `${L} check r.md /tmp/l` }, printed("표 1"));
