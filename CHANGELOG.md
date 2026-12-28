@@ -295,6 +295,8 @@
 - `motion-graphic-make`: 스냅숏을 검토 페이지에 올리지 않고 경로만 보이거나, 대화로 받은 승인을 `--record` 로 남기지 않고 렌더하던 것. 새 `references/gate.mjs` 가 정지 화면을 찍고 검토 페이지에 올리며, 모든 장면의 승인이 있고 그 뒤에 컴포지션이 바뀌지 않았을 때만 렌더를 부른다. 대화로 받은 "모두 승인" 은 한 명령으로 모든 장면에 적힌다.
 - `3d-intro-build`, `motion-graphic-make`, `ultra-chain`: 검토 페이지를 띄우는 `curate.mjs` 와 미리보기를 띄우는 `serve.mjs` 가 끝나지 않아, 앞에서 돌린 세션이 몇십 분씩 멈추거나 시간 제한에 페이지가 함께 꺼지던 것. 이제 서버를 따로 띄우고 주소를 낸 뒤 바로 끝난다. 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다(`--minutes`). `curate.mjs` 에 지금까지의 판정을 바로 내는 `--status` 와, 대화로 받은 "모두 승인" 을 적는 `--approve-all` 을 더했다. 예전처럼 앞에서 돌리려면 `--foreground` 를 붙인다.
 - `video-build-guide`: 작업 페이지를 띄우는 `serve` 와 파일을 기다리는 `status --wait` 가 끝나지 않아 세션이 함께 멈추던 것. 이제 `serve` 는 서버를 따로 띄우고 주소를 낸 뒤 바로 끝나며, 서버는 마지막 요청 뒤 12시간에 스스로 꺼진다(`--minutes`). `status --wait` 는 없앴다. 다 올렸다는 답을 받은 턴에 `status` 를 돌린다. 예전처럼 앞에서 돌리려면 `serve --foreground` 를 쓴다.
+- `editable-motion-graphic`: 확인하는 에이전트가 `python -m http.server` 를 백그라운드로 띄우고 PID 나 Ctrl-C 로 꺼야 해서 서버가 남거나 세션이 멈출 수 있던 것. 이제 `scripts/serve.mjs` 가 서버를 따로 띄우고 바로 끝나며, 같은 명령의 `--stop` 으로 끈다. 남은 서버도 마지막 요청 뒤 12시간에 꺼진다.
+- `editable-motion-graphic`, `video-build-guide`: 질문 도구가 없는 Codex 에서 답을 기다린다며 대기 도구를 돌릴 수 있던 것. 이제 선택지를 글로 보내고 턴을 끝낸다.
 - `editable-motion-graphic`: 정식 렌더 뒤에 다른 에이전트의 판정을 받지 않고, 받지 않았다고만 보고하던 것. 이제 같은 턴에서 묻지 않고 확인하는 에이전트를 띄운다.
 - `persona-feedback-ui`: 긴 `finish` 출력의 가운데에 있던 데이터의 출처와 라이선스가 보고에서 빠지던 것. 이제 출력의 맨 끝에 `결과 보고에 그대로 옮길 줄` 로 나온다.
 - `audit-mock`: 서브앱 사이에서 값이 다른 열거형(`cancelled` 와 `canceled`)을 정당한 상수로 두던 것. 값을 하나씩 견줘 `enum-mismatch` 로 올린다.

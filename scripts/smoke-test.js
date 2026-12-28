@@ -296,6 +296,7 @@ try {
       ['skills/video-gen/vendor/canvaskit/THIRD-PARTY-NOTICES.md', n, 'upstream ICU and FreeType license texts quoted as published; they name their own files']),
     ...['3d-intro-build', 'motion-graphic-make', 'ultra-chain', 'video-build-guide'].map((s) =>
       [`skills/${s}/references/preview-lib.mjs`, '.txt', 'a MIME type the preview server serves; no file is written']),
+    ['skills/editable-motion-graphic/scripts/preview-lib.mjs', '.txt', 'a MIME type the preview server serves; no file is written'],
   ];
   // Every text file under skills/ and commands/, in any letter case (a DRM matches NOTES.TXT too). A file that is
   // not UTF-8 holds no name to read.
@@ -416,11 +417,11 @@ try {
     const b = fs.readFileSync(path.join(root, 'skills', 'motion-graphic-make', 'references', f));
     ok(a.equals(b), `${f} is byte-identical across 3d-intro-build and motion-graphic-make`);
   }
-  // ultra-chain serves its mock and report with the same preview server (same sync script).
-  for (const f of ['preview-lib.mjs', 'serve.mjs']) {
+  // ultra-chain serves its mock and report, and editable-motion-graphic its result, with the same preview server (same sync script).
+  for (const [skill, folder] of [['ultra-chain', 'references'], ['editable-motion-graphic', 'scripts']]) for (const f of ['preview-lib.mjs', 'serve.mjs']) {
     const a = fs.readFileSync(path.join(root, 'skills', '3d-intro-build', 'references', f));
-    const b = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'references', f));
-    ok(a.equals(b), `${f} is byte-identical across 3d-intro-build and ultra-chain`);
+    const b = fs.readFileSync(path.join(root, 'skills', skill, folder, f));
+    ok(a.equals(b), `${f} is byte-identical across 3d-intro-build and ${skill}`);
   }
   ok(['3d-intro-build', 'video-build-guide'].map((s) => fs.readFileSync(path.join(root, 'skills', s, 'references', 'preview-lib.mjs'))).every((b, i, all) => b.equals(all[0])),
      'preview-lib.mjs is byte-identical across 3d-intro-build and video-build-guide');
@@ -2271,7 +2272,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the first look read ~/.claude only and called an installed plugin absent where CLAUDE_CONFIG_DIR moves the folder
     ['skills/update-banker/SKILL.md', /`node -e` 명령이 찍은 값으로만 말한다\. `~\/\.claude` 를 직접 열어 보고 없다고 하지 않는다/, /관측 지점은 `~\/\.claude\/plugins\/installed_plugins\.json`\./],
     // the checker left its servers running, nobody looked at the page without the film, and a second render was called done unseen
-    ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`write_stdin` 으로 Ctrl-C[^]*- 못 본 항목: 이름과 까닭/],
+    ['skills/editable-motion-graphic/SKILL.md', /다시 렌더한 때도 새로 판정받는다\.\n[^]*열어 보지 않은 것은 못 봄이다[^]*4\. 영상을 막았을 때[^]*5\. 서버 끄기[^]*`STOP stopped` 가 나온 것만 끔으로 센다[^]*- 못 본 항목: 이름과 까닭/, /http\.server/],
     // an approved mock page was edited to match what was built, and a review round whose seats were set up again went unreported
     ['skills/ultra-chain/SKILL.md', /다시 짠 회차도 버리지 않는다[^\n]*반복 수에 넣는다[^]*CLI 목업의 출력 자리에는 `mock\/expected\/` 의 표준 출력과 표준 오류만[^]*`mock\/\*\.html` 의 sha256 을 함께 기록한다\. 그 뒤에는 둘 다 고치지 않는다[^\n]*"승인 뒤 목업 고침"[^]*`mocksChanged`/],
     // the plan went into raw.md, the source-independent seat read it, and the report still claimed framing independence

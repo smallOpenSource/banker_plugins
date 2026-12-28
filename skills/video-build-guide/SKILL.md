@@ -25,7 +25,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 |---|---|---|
 | 스킬 디렉터리 `<S>` | 스킬 맨 위 "Base directory for this skill:" 경로 | 이 SKILL.md 의 폴더. 절대 경로로 씀 |
 | 부르기 | `/banker:video-build-guide` | `$banker-video-build-guide`, 플러그인 `$banker:video-build-guide` |
-| 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 평문 선택지 |
+| 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 선택지를 글로 보내고 거기서 턴을 끝냄(sleep 이나 대기 도구로 기다리지 않음) |
 | 그림 보기 | `Read` 로 모음 그림을 엶 | 그림 보기 도구(`view_image`)로 엶 |
 | 영상 폴더 | 어디든 | 작업 폴더 안. 밖이면 샌드박스가 쓰기를 막음 |
 | 페이지 서버 | 앞에서 돌림. 바로 끝남 | 앞에서 돌림. 샌드박스가 포트를 막으므로 띄울 때와 끌 때 처음부터 승인 요청(`sandbox_permissions: "require_escalated"`)으로 돌림 |
