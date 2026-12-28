@@ -1064,13 +1064,64 @@ test("a stop is taken at once: a loop that came to its end, a stage that left ev
   const lost = at("mock", "build");
   say(lost, "build", "note", { verdict: { by: "critic", result: "INCONCLUSIVE" } });
   assert.equal(giveUp(lost, "build"), "");
-  assert.equal(giveUp(at("build", "qa"), "qa", "stopped", judged("ralph-qa", "ITERATE")), "", "ralph-qa's report is its end");
+  assert.equal(giveUp(at("build", "qa"), "qa", "stopped", judged("ralph-qa", "INCONCLUSIVE")), "", "ralph-qa's report is its end");
+  const spent = at("build", "qa");
+  assert.equal(recordOf(spent, "qa", "stopped", { reason: "한도 소진" }, ["--report", reportAt(reportText("ITERATE", { round: 5 }))]).status, "stopped", "5/5");
   const seen = at("qa", "visual");
   say(seen, "visual", "note", { visual: [{ name: "list", verdict: "revise" }] });
   assert.equal(giveUp(seen, "visual"), "");
   const { dir } = initRun({ base: "runs", cwd: fresh("pre"), rand: "6666", auto: true });
   assert.equal(giveUp(dir, "preflight"), "");
   assert.equal(giveUp(at("research", "interview", {}), "interview"), "", "not --auto");
+});
+
+test("--auto: a review with rounds left is not stopped for seats that disagree, whatever report is or is not given", () => {
+  const stopped = (dir, stage, flags, extra = {}) => recordOf(dir, stage, "stopped", { reason: "검토자 의견이 앞 회차와 반대. 사용자 결정 필요", ...extra }, flags);
+  const at = (last, stage, opts = AUTO_RUN) => { const dir = runUpTo(last, opts); say(dir, stage, "started"); return dir; };
+  const plan = (opts) => { const dir = at("interview", "plan", opts); put(dir, "03-plan.md"); say(dir, "plan", "note", judged("banker-plan")); return dir; };
+  const rounds = (dir, n) => writeFileSync(join(dir, ".plan-rounds.json"), JSON.stringify(Array.from({ length: n }, (_, i) => ({ out: `/x/ralph-qa.${i + 1}/short.md` }))));
+  const none = ["--no-report", "보고를 내기 전에 멈춤"];
+
+  // The run that stopped in round 2 of 5: two rounds prepared, no verdict of either on record.
+  const dir = plan();
+  rounds(dir, 2);
+  const told = stopped(dir, "plan", none);
+  assert.equal(told.code, 2);
+  assert.match(told.err, /ralph-qa 검토가 2\/5회차라 아직 끝나지 않았습니다\. 검토자끼리 의견이 다르거나/);
+  assert.match(told.err, /\n정하는 규칙: 명세의 수용 기준이 먼저임\.[^\n]*가장 좁은 안[^\n]*02-spec\.md 의 가정[^\n]*checklist/);
+  const [, script] = /\[지금 할 일\] [^\n]*`node "([^"]+seat-run\.mjs)" verdicts --max 5 --iter <회차> --from "<d>"`[^\n]*1회차 \/x\/ralph-qa\.1, 2회차 \/x\/ralph-qa\.2[^\n]*3회차를 돎\. short\.md 는 `node "[^"]+chain-plan\.mjs"/.exec(told.err);
+  assert.ok(existsSync(script), script);
+  assert.doesNotMatch(told.err, /--no-report/, "not the way out it took");
+  assert.equal(stopped(dir, "plan", none).code, 2);
+  rounds(dir, 3);
+  assert.deepEqual([stopped(dir, "plan", none).code, stopped(dir, "plan", none).code], [2, 2], "a new round is counted anew");
+  assert.equal(showOf(dir).overall, "running");
+  assert.equal(stopped(dir, "plan", none).status, "stopped", "there is an end to it");
+
+  const waiting = reportText("ITERATE", { round: 2 }).replace(/^판정: .*$/m, "판정: ITERATE(사용자 결정 대기) - 검토자끼리 다름");
+  assert.match(stopped(plan(), "plan", ["--report", reportAt(waiting)]).err, /2\/5회차라/, "nor by --user-decides");
+  const three = plan({ ...AUTO_RUN, flags: { max: 2 } });
+  rounds(three, 2);
+  assert.match(stopped(three, "plan", none).err, /보고 원문을 넣습니다[^\n]*verdicts/, "--max=2 is used up: the report is asked for once");
+  assert.equal(stopped(three, "plan", none).status, "stopped");
+
+  for (const [last, stage, by] of [["mock", "build", "critic"], ["build", "qa", "ralph-qa"]]) {
+    const run = at(last, stage);
+    say(run, stage, "note", { round: 1, verdict: { by, result: "ITERATE", ...(by === "critic" ? { seats: [1, 2, 3].map((i) => seat(i, "ITERATE")) } : {}) } });
+    assert.match(stopped(run, stage).err, new RegExp(`${stage} 의 stopped 를 기록하지 않았습니다[^\\n]*${by} 검토가 1/5회차[^]*정하는 규칙`), stage);
+  }
+  const asks = plan({});
+  rounds(asks, 2);
+  assert.equal(stopped(asks, "plan", none).status, "stopped", "a run that asks may end where the user is");
+});
+
+test("--auto: ralph-qa's handoff says how to settle seats that disagree", () => {
+  const dir = runUpTo("interview", AUTO_RUN);
+  say(dir, "plan", "started");
+  assert.doesNotMatch(showOf(dir).handoff, /정하는 규칙/, "ralplan has none of it");
+  put(dir, "03-plan.md");
+  say(dir, "plan", "note", judged("banker-plan"));
+  assert.match(showOf(dir).handoff, /묻거나 멈추지 않고, 한도가 남았으면 정해서 다음 회차를 돈다\. 정하는 규칙:/);
 });
 
 test("a run folder from before the gates is not checked", () => {
