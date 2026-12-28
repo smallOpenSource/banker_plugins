@@ -2065,7 +2065,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /`spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이/],
     ['skills/setup-mcp/SKILL.md', /uv 를 이번에 설치했으면[^\n]*절대 경로/],
     ['skills/play-qa/SKILL.md', /시작 방법 하나가 안 되면 그것도 결함이다\. 다른 방법으로 들어가 나머지 줄을 이어서 하는 일은 스크립트가 한다/],
-    ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| URL \|/m],
+    ['skills/ultra-interview/references/forms.md', /^\| # \| 가정 \| 분류 \| 근거 \|\n[^]*?\| E \| https:[^\n]* “[^\n]*” \|$/m],
     // A session called both skills at once, finished neither, and wrote the questions by hand when `ask` held them back.
     ['skills/ultra-interview/SKILL.md', /^\*\*첫 동작은 `node [^\n]*interview\.mjs" new` 하나다\*\*[^\n]*1부터 하나씩 끝낸다\. `lfm` 과 `deep-research` 를 한꺼번에 부르지 않는다[^]*^2\. `ask` 를 실행한다\.[^\n]*`\[보낼 글\]` 이 나올 때까지 되풀이한다[^\n]*손으로 써서 보내지 않는다/m],
     // A session asked how users sign in with the answer in the README it had not opened.
@@ -2075,10 +2075,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^- 200 이어도 찾는 글이 없는 쪽[^\n]*그 주소의 실패다[^\n]*두 곳 이상 더 연다/m],
     ['skills/ultra-interview/SKILL.md', /^- 한국 법령: `law\.go\.kr` [^\n]*시행일[^\n]*ko\.wikisource\.org\/wiki\/<법령 이름>[^\n]*시행일이 같을 때만 값을 옮기고[^\n]*견주지 못했으면 조항을 찾는 데만 쓰고/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*법이 정하는 것은 본문을 못 읽었어도 질문으로 바꾸지 않는다\.\*\*[^\n]*I 로[^\n]*값을 기억으로 적지 않는다[^\n]*\n {2}- 셈에서는 다른 I 처럼 해결이다/m, /1차 출처를 못 찾았으면 \*\*찾았다고 하지 마라\.\*\* 그 항목은 P 로 내린다/],
-    ['skills/ultra-interview/references/forms.md', /^\| 3 \| [^\n]*정하는 값을 따름 \| I \| - \| 본문 확인 못 함\.[^]*^내역 [^\n]*본문 확인 못 한 법 1: #3/m],
+    ['skills/ultra-interview/references/forms.md', /^\| 3 \| [^\n]*정하는 값을 따름 \| I \| 본문 확인 못 함\.[^]*^- 내역: [^\n]*본문 확인 못 한 법 1: #3/m],
     // The rules were all there and a small model broke them in every session, so a script now checks the draft and writes both messages.
     // Its test keeps forms.md equal to what the script makes of the example in SKILL.md.
-    ['skills/ultra-interview/SKILL.md', /^사용자에게 보낼 글은 손으로 쓰지 않는다[^]*interview\.mjs\" ask [^]*interview\.mjs\" final [^]*^3\. `\[보낼 글\]` 줄 아래를 글자 그대로 답으로 보낸다[^]*^\| `research` \| \*\*이번에 내용을 실제로 연 주소와 파일만\.\*\*/m],
+    ['skills/ultra-interview/SKILL.md', /^사용자에게 보낼 글은 손으로 쓰지 않는다[^]*interview\.mjs\" ask [^]*interview\.mjs\" final [^]*^3\. `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이를 글자 그대로 답으로 보낸다[^]*^\| `research` \| \*\*이번에 내용을 실제로 연 주소와 파일만\.\*\*/m],
     ['skills/ultra-interview/SKILL.md', /코드 파일을 만들거나 고치지 않는다[^]*구현 지시가 아니다[^]*구현할지 묻고 턴을 끝낸다[^]*`ultra-chain`[^\n]*`--nested`[^]*답으로 보내지 않는다[^]*\*\*같은 턴에서\*\* 바로 그 스킬의 다음 단계로 돌아간다/],
     // An unattended chain ended at 2/9: the interview sent its result as the answer and no tool call followed.
     ['skills/ultra-chain/SKILL.md', /^- \*\*안쪽 스킬의 끝은 연쇄의 끝이 아니다\.\*\*[^\n]*그 글로 턴을 끝내지 않는다[^]*^## 2\. [^]*`--nested`[^\n]*ultra-interview 의 끝이지 연쇄의 끝이 아니다[^\n]*`02-spec\.md` 를 쓰고[^\n]*3단계를 시작한다/m],
@@ -2092,11 +2092,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^- \*\*사용자가 고치지 않은 가정은 E 나 I 그대로 둔다\.\*\*[^\n]*`"confirmed"`/m],
     ['skills/ultra-interview/SKILL.md', /^# ultra-interview[^\n]*\n\n\*\*시작:\*\* 이 파일을 끝까지 읽는다\. 출력이 잘렸으면[^]{0,1100}`\$banker-lfm`[^]{0,300}`\$banker-deep-research`[^]{0,300}스킬 목록에도 없을 때만 "없음"/m],
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
-    ['skills/ultra-interview/references/forms.md', /^정한 것\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n가정 \([^\n]*\)\n[^]*\n\n전문가 작업 방식\n[^]*\n\n셈\n전체 항목 /m],
+    ['skills/ultra-interview/references/forms.md', /^## 정한 것\n\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n## 가정 \([^\n]*\)\n[^]*\n\n## 전문가 작업 방식\n[^]*\n\n## 셈\n\n- 전체 항목: /m],
     ['skills/ultra-interview/SKILL.md', /^- 나온 글을 [^\n]*그대로 보낸다\.[^]*^- \*\*사용자가 확인하거나 "이대로 마무리해 줘" 라고 하면\*\*[^]*^ {2}2\. `final` 을 다시 실행한다\.\n {2}3\. 나온 글을 그대로 보낸다\. 요약을 새로 쓰지 않는다/m],
     ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
     ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^- \*\*조사 줄이 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
-    ['skills/ultra-interview/references/forms.md', /^조사 \(질문을 내기 전에 연 것\)\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n가정 \(틀린 것만/m],
+    ['skills/ultra-interview/references/forms.md', /^## 조사 \(질문을 내기 전에 연 것\)\n\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n## 가정 \(틀린 것만/m],
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
     ['skills/single-mockup/SKILL.md', /^\| 서브에이전트 \|[^\n]*단계 검토자를 포함해[^\n]*`fork_turns="none"`\(기본값이 `all`/m],
     ['skills/single-mockup/references/gates.md', /^- 단계 검토자도 저자 대화를 넘기지 않고 띄움\.[^\n]*`fork_turns="none"`/m],
