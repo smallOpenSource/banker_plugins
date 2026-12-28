@@ -1344,7 +1344,7 @@ const LACK = {
 const DENIED = /본문에서[^\n]*(?:확인 안 됨|확인하지 못함)|본문에 없/, FILL = "backfill, copy data, bulk import, reading in batches", DUAL = "double write, shadow write, both databases";
 const wordy = (text, back = FILL) => text.replace(/자료 못 찾음\(세 그룹 본문에서 이중[^)]*\)/, `자료 못 찾음(찾은 말: ${DUAL})`).replace(/자료 못 찾음\(세 그룹 본문에서 배치[^)]*\)/, `자료 못 찾음(찾은 말: ${back})`).replace(/^- "자료 못 찾음" 관행.*\n/m, "");
 const hitsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (\S+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
-const LOOK = /^"자료 못 찾음" 이라고 적은 방법을 부르는 말이 받은 글에 있음\./, WORK_OF = { GitHub: "incrementally copy data", Shopify: "reading each table", Stripe: "Bulk data import" };
+const LOOK = /^"자료 못 찾음" 이라고 적은 적이 있는 방법을 부르는 말이 받은 글에 있음\./, WORK_OF = { GitHub: "incrementally copy data", Shopify: "reading each table", Stripe: "Bulk data import" };
 
 test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말을 적게 하고, 그 말이 든 받은 글의 줄을 그룹마다 보임", () => withPages(LACK.text, ({ dir, file, check }) => {
   const form = check();
@@ -1366,7 +1366,7 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
   // 그 방법을 말한다고 적으면 공통 관행에 넣을 줄을 보임
   hits.forEach((h) => more(dir, [h.id, WORK_OF[h.group], "같음"]));
   const take = check().stdout;
-  assert.match(take, /^받은 글이 말한다고 적은 방법 1개가 아직 "자료 못 찾음" 으로 남음[^]*"공통 관행" 표에 넣을 줄:/);
+  assert.match(take, /^받은 글이 말한다고 적은 방법 1개가 아직 근거 표나 그 방법의 칸에 없음[^]*"공통 관행" 표에 넣을 줄:/);
   const rows = take.match(/^\| <이름> .*$/gm);
   assert.equal(rows.length, 3);
   const name = "기존 행을 나눠 복사", made = rows.map((l) => l.replace("<이름>", name).replace("<관점>", "작업 순서").replace("<반대 근거>", "찾지 않음(시간이 모자람)"));
@@ -1432,6 +1432,138 @@ test("받은 글에서 말을 찾음: 끝바꿈과 붙임표를 넘고, 낱말�
   assert.deepEqual([many.hits.length, new Set(many.hits.slice(0, 3).map((h) => h.group)).size], [5, 3], "쪽마다 하나씩 먼저");
   assert.deepEqual(otherWords("백필(batch backfill)", ["backfill", "batches", "copy data", "data copy", "bulk import"]), ["copy data", "bulk import"]);
 });
+
+// ---------- 하지 않은 검색, 옮긴 관점, 다른 일에 이은 방법 ----------
+
+// 2026-12-28 Rocky 8 의 Claude Code 세션(196r). 표와 칸과 한계의 글은 그 결과의 것이고 원문은 그 구절의 둘레임
+const GLAB = "https://gitlab.example/style", STRONG = "https://gh.example/strong_migrations", ANK = "strong_migrations (ankane)", OST = "GitHub (gh-ost)";
+const BINLOG = "복제 로그로 변경을 잡아 비동기로 적용하고 트리거를 쓰지 않음", PAUSE = "쓰기 중단 시 실제로 쓰기를 멈춰 원래 부하로 되돌림", BACKFILL = "백필은 배치, 속도 제한, 트랜잭션 밖 실행", LIMITED = "데이터 복사 속도를 제한함";
+const IDLE_CELL = "찾지 않음(이번 실행에서 검색 도구를 쓰지 않음, 시간 제약)", IDLE_LINE = "- 웹 검색: 못 함. 이번 실행에서는 검색 도구를 쓰지 않고, 열어 본 주소 세 곳만 근거로 씀";
+const RAILS = {
+  text: zero([["GitLab", GLAB], [OST, GH], [ANK, STRONG]], ["검토와 검증, 하나는 멈춤을, 하나는 검사를 말함", "작업 순서, 하나는 전환을, 하나는 백필을 말함"],
+    [["마이그레이션은 다운타임을 피하도록 작성함", "품질 기준", "GitLab", "Migrations always must be written in such a way to avoid downtime."],
+      [BINLOG, "도구와 형식", OST, "gh-ost uses the binary log stream to capture table changes, and asynchronously applies them onto the ghost table."],
+      [PAUSE, "검토와 검증", OST, "True pause: when gh-ost throttles, it truly ceases writes on master"],
+      [BACKFILL, "작업 순서", ANK, "There are three keys to backfilling safely: batching, throttling, and running it outside a transaction."]])
+    .replace("\n## 고른 그룹", () => "| dual write | 자료 못 찾음(찾은 말: dual write, double writing, write to both tables) |\n\n## 고른 그룹").replace("- 웹 검색: 됨", IDLE_LINE),
+  pages: {
+    [GLAB]: `${PAD}\n\nMigrations always must be written in such a way to avoid downtime. ${PAD}`,
+    [GH]: `${PAD}\n\nInstead, gh-ost uses the binary log stream to capture table changes, and asynchronously applies them onto the ghost table. ${PAD}\n\nTrue pause: when gh-ost throttles, it truly ceases writes on master: no row copies and no ongoing events processing. ${PAD}`,
+    [STRONG]: `${PAD}\n\nCreate a new table\n\nWrite to both tables\n\nBackfill data from the old table to the new table\n\nMove reads from the old table to the new table\n\nThere are three keys to backfilling safely: batching, throttling, and running it outside a transaction.\n\nDown Migrations / Rollbacks\n\nBy default, checks are disabled when migrating down. ${PAD}`,
+  },
+};
+const LATE = "triggers, binary log stream, ghost table", dualCell = (text, cell) => text.replace(/^\| dual write \|.*$/m, () => `| dual write | ${cell} |`);
+// 두 그룹의 구절을 한 이름으로 묶어 공통 관행으로 옮긴 결과
+const joined = (text) => dualCell(text, BINLOG).replace(new RegExp(`^\\| (?:${PAUSE}|${BACKFILL}) \\| [검작].*\\n`, "gm"), "").replace(/^\| M-4 .*\n/m, "").replaceAll(PAUSE, LIMITED).replace(/^- 겹치는 관행 없음: 작업.*\n/m, "")
+  .replace("\n## 그룹 고유 관행", () => `\n| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n| ${LIMITED} | 작업 순서 | ${OST} | ${GH} | "True pause: when gh-ost throttles, it truly ceases writes on master" | ${IDLE_CELL} |\n| ${LIMITED} | 작업 순서 | ${ANK} | ${STRONG} | "There are three keys to backfilling safely: batching, throttling, and running it outside a transaction." | ${IDLE_CELL} |\n\n## 그룹 고유 관행`);
+// 세션 기록을 둔 채 검사함. made: 도구를 부른 [이름, 입력]
+function recorded(dir, file, ...made) {
+  const project = join(dir, "config", "projects", "p");
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(project, "s-1.jsonl"), [["WebFetch", { url: GH, prompt: "p" }], ...made].map(([name, input]) => JSON.stringify({ message: { content: [{ type: "tool_use", id: name, name, input }] } })).join("\n"));
+  return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" });
+}
+// 묻는 것에 모두 답하며 글이 나올 때까지 검사함. 방법의 줄은 hit(구절) 이 낸 칸으로 답함. { r, seen: 나온 글들 }
+function toEnd(dir, check, hit = (q) => [q.split(" ").slice(0, 3).join(" "), "다름"]) {
+  const seen = [];
+  for (let i = 0; i < 25; i += 1) {
+    const r = check(), out = r.stdout;
+    seen.push(out);
+    if (r.status === 0) return { r, seen };
+    hitsAll(out).forEach((h) => more(dir, [h.id, ...hit(h.quote)]));
+    if (/^관행 \d+줄이 글의 뜻과/.test(out)) { readRows(dir, out); [...out.matchAll(/^ {2}뜻은 다시 묻지 않음\.[^\n]*: ([0-9a-f]{6}) \|/gm)].forEach(([, id]) => more(dir, [id, "같음"])); }
+    if (/^공통 관행 1개의 구절들이/.test(out)) more(dir, [idsIn(out)[0], "throttles", "throttling", "같음"]);
+    pairsIn(out).forEach((p) => more(dir, differ(p)));
+  }
+  assert.fail(`끝나지 않음\n${seen.pop()}`);
+}
+const hitsAll = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (.+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
+
+test("검색을 한 번도 하지 않은 조사는 두 번까지 검색을 청하고, 끝내 하지 않으면 스크립트가 하지 않음으로 적음", () => withPages(joined(RAILS.text), ({ dir, file }) => {
+  const first = recorded(dir, file);
+  assert.equal(first.status, 1);
+  assert.match(first.stdout, /^고칠 것 1개[^\n]*\n- 한계: 이 대화의 기록에 웹 검색이 한 번도 없음\. 지금 검색 도구로[^]*실행함: node /);
+  const { r, seen } = toEnd(dir, () => recorded(dir, file)), answer = sent(r.stdout), text = readFileSync(file, "utf8");
+  assert.equal(seen.filter((s) => s.includes("웹 검색이 한 번도 없음")).length, 1, "모두 두 번");
+  assert.match(answer, /\n- 웹 검색: 하지 않음\(이 대화의 기록에 검색한 것이 없음\)(?:\n|$)/);
+  assert.equal(text.match(/\| 찾지 않음\(이 대화에서 검색하지 않음\) \|/g).length, 2);
+  assert.doesNotMatch(text, /못 함\. |시간 제약/);
+  assert.equal(sent(recorded(dir, file).stdout), answer, "되풀이해도 같음");
+}, RAILS.pages));
+
+test("검색했으면 하지 않았다는 줄과 까닭을 고치게 하고, 기록을 볼 수 없으면 막지 않음", () => withPages(joined(RAILS.text), ({ dir, file, check }) => {
+  for (const made of [["WebSearch", { query: "gh-ost incident" }], ["WebFetch", { url: "https://s.example/html/?q=gh-ost+incident", prompt: "p" }]]) {
+    const r = recorded(dir, file, made);
+    assert.match(r.stdout, /^고칠 것 2개[^]*\n- 공통 관행 1, 2번째 줄: 반대 근거를 찾지 않은 까닭이 사실과 다름\.[^]*\n- 한계: "웹 검색" 줄에 검색하지 않았다고 적었는데 이 대화에서 검색한 기록이 있음/);
+  }
+  assert.doesNotMatch(check().stdout, /^고칠 것/, "기록이 없음");
+  const said = (line, made) => review(swap("- 웹 검색: 됨", `- 웹 검색: ${line}`), [], { searches: () => made }).problems.join("\n");
+  for (const ok of ["됨. 검색 결과에서 여러 글을 봤으나 근거로 쓰지 않았다", "됨. 그룹은 검색 결과에서 고르지 않고 주소를 직접 읽음", "일부 못 함, HTTP 429"]) assert.equal(said(ok, ["gh-ost replica test incident"]), "", ok);
+  for (const no of ["일부 못 함. 검색 도구(WebSearch)는 쓰지 않았고 가져오기는 됨", "못 함. 검색은 하지 않고 1차 자료 쪽만 열었음", "이번 실행에서 WebSearch 는 쓰지 않음", "하지 않음"]) {
+    assert.match(said(no, ["gh-ost replica test incident"]), /^한계: "웹 검색" 줄에 검색하지 않았다고/, no);
+    assert.equal(said(no, null), "", no);
+  }
+  assert.match(said("모름", null), /도구가 낸 오류를 적은 줄이 없음/);
+}, RAILS.pages));
+
+test("구절을 다른 관점의 줄로 옮긴 것은 뺀 것이 아니고, 까닭은 한계에 정말 있을 때만 한계에 있다고 함", () => withPages(RAILS.text, ({ dir, file, check, edit }) => {
+  edit("write to both tables", "write to both tables, two stores");
+  toEnd(dir, check);
+  writeFileSync(file, joined(RAILS.text));
+  const { r } = toEnd(dir, check);
+  assert.match(readFileSync(file, "utf8"), /\| GitHub \(gh-ost\) \| 있음 \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 있음 \| 자료 없음 \|/);
+  assert.doesNotMatch(sent(r.stdout), /찾았으나 뺌/);
+  const drop = { group: OST, first: PAUSE, views: ["검토와 검증"] }, end = (line) => review(joined(RAILS.text).replace(IDLE_LINE, `${IDLE_LINE}\n${line}`), [], {}, [drop]);
+  assert.deepEqual([end("").dropped, end("").bare], [[], [[OST, ["검토와 검증"]]]]);
+  assert.deepEqual([end(`- 뺀 관행: ${PAUSE} (${OST}): 도구의 기능 설명임`).dropped, end(`- 뺀 관행: ${BINLOG} (${OST}): 다른 것임`).dropped], [[[OST, ["검토와 검증"]]], []]);
+}, RAILS.pages));
+
+test("찾기 전에 바꾼 말도 찾고, 그 말이 든 줄이 있으면 새로 넣을 줄만 보임. 말을 바꿔 다시 세지 않음", () => withPages(RAILS.text, ({ dir, file, check, edit }) => {
+  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 분야의 중심 방법 2번째 줄: [^\n]*지금 센 말: 2번째 줄 "double writing", "write to both tables"\./);
+  writeFileSync(file, dualCell(RAILS.text, `자료 못 찾음(찾은 말: ${LATE})`));
+  const ask = check().stdout, hits = hitsAll(ask), both = hits.find((h) => h.quote === "Write to both tables");
+  assert.match(ask, LOOK);
+  assert.equal(both?.group, ANK, ask);
+  assert.match(ask, /\n- "다름": 얻는 것이 비슷해도 하는 방식이 다름/);
+  hits.forEach((h) => more(dir, [h.id, h === both ? "Write to both" : "asynchronously applies them", "같음"]));
+  const take = check().stdout;
+  assert.match(take, /방법 "dual write":\n"그룹 고유 관행" 표에 넣을 줄:\n[^\n]*\n\| <이름> \| <관점> \| strong_migrations \(ankane\) \| [^\n]* \| "Write to both tables" \|\n\n/);
+  assert.ok(!take.includes(BINLOG), "이미 표에 있는 다른 일의 이름을 보이지 않음");
+  // 그래도 다른 일의 이름을 방법에 이으면 그대로 지나지 않음
+  writeFileSync(file, dualCell(RAILS.text, BINLOG));
+  assert.match(check().stdout, /방법 "dual write":\n"그룹 고유 관행" 표에 넣을 줄:/);
+  edit(`| dual write | ${BINLOG} |`, "| dual write | 두 표에 함께 씀 |");
+  edit("\n## 품질 기준 후보", `| 두 표에 함께 씀 | 작업 순서 | ${ANK} | ${STRONG} | "Write to both tables" |\n\n## 품질 기준 후보`);
+  assert.match(check().stdout, /^관행 5줄이 글의 뜻과/);
+}, RAILS.pages));
+
+test("꼴이 틀려 돌려보낸 뒤 방법의 칸을 다른 관행의 이름으로 바꿔도, 처음 적은 말이 든 줄을 보임. 모두 다름이면 지남", () => withPages(RAILS.text, ({ dir, file, check }) => {
+  check();
+  writeFileSync(file, dualCell(RAILS.text, BINLOG));
+  const ask = check().stdout;
+  assert.match(ask, LOOK);
+  assert.deepEqual(hitsAll(ask).map((h) => h.quote), ["Write to both tables"]);
+  const { r, seen } = toEnd(dir, check);
+  assert.match(sent(r.stdout), /^전문가 작업 방식/);
+  assert.ok(seen.length <= 4, String(seen.length));
+}, RAILS.pages));
+
+test("근거 표에 넣었다가 다름으로 가린 구절은, 방법이 다시 못 찾음이 되어도 넣으라고 하지 않음", () => withPages(dualCell(RAILS.text, "자료 못 찾음(찾은 말: rollbacks, migrating down, undo it)"), ({ dir, file, check, edit }) => {
+  const roll = hitsAll(check().stdout);
+  assert.ok(roll.some((h) => h.quote === "Down Migrations / Rollbacks"));
+  roll.forEach((h) => more(dir, [h.id, h.quote.split(" ")[0], /Rollbacks/.test(h.quote) ? "같음" : "다름"]));
+  assert.match(check().stdout, /\| <이름> \|[^\n]*"Down Migrations \/ Rollbacks" \|/);
+  const before = readFileSync(file, "utf8"), added = `| 되돌리기 경로를 둠 | 도구와 형식 | ${ANK} | ${STRONG} | "Down Migrations / Rollbacks" |\n`;
+  edit("\n## 품질 기준 후보", `${added}\n## 품질 기준 후보`);
+  writeFileSync(file, dualCell(readFileSync(file, "utf8"), "되돌리기 경로를 둠"));
+  const out = check().stdout, id = idOf(out, "되돌리기 경로를 둠");
+  readRows(dir, out);
+  writeFileSync(join(dir, "read.md"), readFileSync(join(dir, "read.md"), "utf8").replace(new RegExp(`^${id} .*$`, "m"), `${id} | 적혀 있지 않음 | 검사를 끔 | 늘 | 다름`));
+  writeFileSync(file, before);
+  const { r, seen } = toEnd(dir, check);
+  assert.ok(!seen.some((s) => s.includes("| <이름> |")), seen[0]);
+  assert.match(sent(r.stdout), /자료 못 찾은 방법: dual write\(찾은 말: [^)]*; 받은 글 3곳에서 2줄이 나왔고 읽은 2줄은 다른 일로 봄\)/);
+}, RAILS.pages));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
