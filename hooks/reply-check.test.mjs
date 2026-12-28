@@ -148,6 +148,58 @@ test("인터뷰: 표지를 보지 못했어도 옆에 쓰인 글이 답에 있�
   assert.equal(interview("## 조사\n\n모호도 3/9", items), null);
 });
 
+// ---------- 글을 내는 명령을 다시 부름 ----------
+const OLD = "완성본: 동그라미-1.mp4", NEW = "완성본: 동그라미-2.mp4", VBG = 'node "/플러그인/references/vbg.mjs"';
+const vbg = (rest, out = "") => tool({ command: `${VBG} ${rest}` }, out);
+
+test("다시 부름: 출력을 파일로 돌렸으면 앞의 낡은 글을 요구하지 않고, 그 파일을 읽은 결과의 글을 봄", () => {
+  const cut = '","next":"..."}\nexit=0';
+  const ways = [["> /tmp/merge2.txt 2>&1; tail -c 1500 /tmp/merge2.txt", "sed -n '/^\\[보낼 글\\]/,$p' /tmp/merge2.txt"], [">> out.log", "cat ./out.log"], ["1>'/tmp/내 글.txt'", 'cat "/tmp/내 글.txt"'], ["&> /tmp/a.txt", "cat /tmp/a.txt"], ["2>&1 | tee -a /tmp/a.txt | tail -1", "cat /tmp/a.txt"],
+    ['| Out-File -Encoding utf8 -FilePath "C:\\t\\a.txt"', "Get-Content C:\\t\\a.txt"], ["| Tee-Object a.txt | Select-Object -Last 1", "Get-Content a.txt"], ["*> $env:TEMP\\a.txt", "gc $env:TEMP\\a.txt"], ["\\\n  > /tmp/a.txt", "cat /tmp/a.txt"]];
+  for (const [to, read] of ways) {
+    const again = [ASK, merge(OLD), vbg(`merge --dir dot ${to}`, cut)];
+    assert.equal(verdict(NEW, again), null, to);
+    assert.equal(verdict("끝", again), null, `보지 못함: ${to}`);
+    const seen = [...again, tool({ command: read }, printed(NEW))];
+    assert.equal(verdict(NEW, seen), null, read);
+    assert.ok(verdict(OLD, seen)?.reason.includes(`\n${NEW}\n`), read);
+  }
+  const byTool = [ASK, merge(OLD), vbg("merge --dir dot > /tmp/m.txt"), tool({ file_path: "C:\\Temp\\m.txt" }, printed(NEW).split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n"), "Read")];
+  assert.ok(verdict("끝", byTool)?.reason.includes(`\n${NEW}\n`), "읽는 도구, 다른 꼴의 경로");
+  assert.ok(verdict("끝", [ASK, vbg("merge --dir dot > /tmp/m.txt"), tool({ command: "cat /tmp/m.txt" }, printed(NEW))]), "첫 실행부터 파일로");
+});
+
+test("다시 부름: 앞의 실행이 남긴 파일, 이름이 겹치는 다른 파일, 버린 출력과 오류의 자리는 새 글이 아님", () => {
+  const first = vbg("merge --dir dot > /tmp/m1.txt"), readFirst = tool({ command: "cat /tmp/m1.txt" }, printed(OLD));
+  assert.ok(verdict("끝", [ASK, first, merge(NEW), readFirst])?.reason.includes(`\n${NEW}\n`), "새 글을 본 뒤에 옛 파일을 읽음");
+  assert.equal(verdict("끝", [ASK, first, readFirst, vbg("merge --dir dot > /tmp/m2.txt"), readFirst]), null);
+  assert.ok(verdict("끝", [ASK, first, readFirst, vbg("merge --dir dot > /tmp/m1.txt"), tool({ command: "cat /tmp/m1.txt" }, printed(NEW))])?.reason.includes(`\n${NEW}\n`), "같은 파일에 다시 씀");
+  assert.equal(verdict("끝", [ASK, first, tool({ command: "cat /tmp/m1.txt.old /tmp/xm1.txt" }, printed(OLD))]), null);
+  for (const to of ["2> /tmp/m1.txt", "> /dev/null 2>&1", "2>&1", "| Out-File $null"]) assert.equal(verdict("끝", [ASK, vbg(`merge --dir dot ${to}`), readFirst]), null, to);
+});
+
+test("다시 부름: 잘라 본 출력과 뒤에서 도는 실행도 앞의 글을 거둠. 글을 내지 않는 명령은 거두지 않음", () => {
+  const V = 'V="node /a/vbg.mjs"; ';
+  for (const command of [`${VBG} merge --dir dot | tail -1`, `${VBG} page --dir dot | head -3`, `${V}$V edit --segment a; $V merge --dir dot | grep code`, `${V}\${V} merge`, '$v = "C:\\p\\vbg.mjs"; & node $v merge | Select-Object -Last 1']) assert.equal(verdict("끝", [ASK, merge(OLD), tool({ command }, '{"code":0}')]), null, command);
+  const later = [ASK, merge(OLD), vbg("merge --dir dot", "Command running in background with ID: b1x2. Output is being written to: /tmp/tasks/b1x2.output")];
+  assert.equal(verdict("끝", later), null);
+  assert.ok(verdict("끝", [...later, tool({ file_path: "/tmp/tasks/b1x2.output" }, printed(NEW), "Read")])?.reason.includes(`\n${NEW}\n`));
+  const quiet = ["check --dir dot", "serve --dir dot --stop > /tmp/s.txt", "inspect --file out/merge.mp4", "status --dir page", "add --slot a --file merge", "--help"].map((x) => vbg(x, '{"code":0}'));
+  quiet.push(tool({ command: `cat merge.md; ls merge; ${V}$V status` }, "x"), tool({ file_path: "/a/메모.md", content: "node vbg.mjs merge --dir dot" }, "File created", "Write"), tool({ file_path: "/플러그인/references/vbg.mjs" }, "merge", "Read"));
+  for (const x of quiet) assert.ok(verdict("끝", [ASK, merge(OLD), x])?.reason.includes(`\n${OLD}\n`), JSON.stringify(x[0].message.content[0].input));
+});
+
+test("인터뷰: ask 를 다시 불러 잘라 봤으면 앞의 글을 요구하지 않음. 돌려보냈으면 새 명령을 내고, 앞의 글을 보낸 답은 막지 않음. 새 폴더와 쪽 받기는 거두지 않음", () => {
+  const sent = [ASK, begin(), iv("ask", printed("앞의 글"))];
+  assert.equal(interview("끝", [...sent, iv("ask", "[보낼 글]\n새 글")]), null, "head");
+  assert.match(interview("끝", [...sent, refused()])?.reason, /^인터뷰의 글이 아직/);
+  assert.equal(interview("앞의 글", [...sent, refused()]), null);
+  assert.ok(interview("끝", [...sent, iv("fetch", "받음")])?.reason.includes("\n앞의 글\n"));
+  const filed = [...sent, tool({ command: `node "${IVM}" final "${ITEMS}" > /tmp/f.txt 2>&1` }, ""), tool({ command: "cat /tmp/f.txt" }, printed("마지막 글"))];
+  assert.ok(interview("앞의 글", filed)?.reason.includes("\n마지막 글\n"));
+  assert.equal(interview("마지막 글", filed), null);
+});
+
 test("표지를 읽음: 짝이 없으면 정하지 않고, 거둔 뒤에 다시 내면 뒤의 것", () => {
   assert.deepEqual(["[보낼 글]\n가", "가\n[보낼 글 끝]", "없음"].map(replyIn), [null, null, null]);
   assert.equal(replyIn("[보낼 글 없음]"), "");
