@@ -10,12 +10,11 @@
  * --plan puts the plan's files and the cost limit on top, which summaries written by hand left out.
  * With no seat ever started there is no <v>: without --dir the report is the INCONCLUSIVE of zero seats.
  */
-import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { outputText } from "./gate-evidence.mjs";
+import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
-import { Stop, hashFile, isFile, runFolder, snapshot } from "./run-folder.mjs";
+import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
 import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
@@ -205,8 +204,8 @@ export function testCounts(text) {
 function countsOf(r, iter) {
   if (!r) return { why: `반복 ${iter} 의 기록 없음` };
   if (r.timedOut) return { why: "시간 제한으로 끊김" };
-  if (!isFile(r.output)) return { why: "출력 파일 없음" };
-  if (hashFile(createHash, r.output) !== r.outputSha256) return { why: "출력 파일이 기록 뒤에 바뀜" };
+  const state = outputState(r);
+  if (state !== "same") return { why: state === "missing" ? "출력 파일 없음" : "출력 파일이 기록 뒤에 바뀜" };
   const out = outputText(r.output);
   return out.cut ? { why: "출력이 커서 다 읽지 못함" } : testCounts(out.text);
 }

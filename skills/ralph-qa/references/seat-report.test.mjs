@@ -1,7 +1,7 @@
 // Tests for seat-report.mjs: the finished head of the report and the end word of the quorum rules.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -161,6 +161,8 @@ test("the number of tests is read from the outputs of iteration 0 and of the jud
   const base = readFileSync(join(g.dir, "evidence.md"), "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).find((r) => r.iter === 0);
   writeFileSync(base.output, spec(9));
   assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일이 기록 뒤에 바뀜\), 지금 7개/);
+  rmSync(base.output);
+  assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일 없음\), 지금 7개/);
 });
 
 test("each runner's own summary gives its total, and nothing else is taken for one", () => {
