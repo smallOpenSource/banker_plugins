@@ -288,9 +288,6 @@ export function recordMetrics(runDir, name, values) {
 
 // ---------- checkpoints ----------
 
-/** Told by the commands between the checkpoints: runs ended their turn there to ask whether to go on. */
-export const GO_ON = '사용자의 답이 필요한 때는 확인 1과 확인 2뿐임. 진행해도 되는지 묻거나 턴을 끝내지 않고 다음 단계로 이어 감';
-
 const checkpointOf = (run, n) => run.checkpoints.find((c) => c.n === n);
 function openEntry(run, n) {
   const c = checkpointOf(run, n);
@@ -339,6 +336,22 @@ const MADE = {
 };
 function madeBy(runDir, name) {
   try { const [file, say] = MADE[name]; return `(${say(readJson(join(runDir, file)))})`; } catch { return ''; } // no summary is no reason to stop
+}
+
+/**
+ * The last lines of a command after checkpoint 1: the next phase and that nobody is asked before it. Runs ended their
+ * turn there with a summary, or to ask whether the cost is all right. '' where the session has to stop or wait: before
+ * the answer of checkpoint 1, while checkpoint 2 waits, after a stop or a failure, and when every phase is done.
+ */
+export function goOn(runDir) {
+  const run = readRun(runDir), asked = checkpointOf(run, 2), next = nextPhase(runDir);
+  const stopped = [1, 2].some((n) => existsSync(join(runDir, `approval-${n}.json`)) && readJson(join(runDir, `approval-${n}.json`)).answer === 'stopped');
+  if (!checkpointOf(run, 1)?.closedAt || (asked && !asked.closedAt) || stopped || !next || run.phases[next.name].status === 'failed') return '';
+  const at = PHASES.indexOf(next.name), show = !asked && at >= PHASES.indexOf('modify');
+  const where = show ? '다음 단계: 확인 2. 그 단계의 명령: draft open 을 아직 하지 않았으면 먼저 하고, checkpoint open 2'
+    : run.phases[next.name].status === 'running' ? `하던 단계: ${at} ${next.name}` : `다음 단계: ${at} ${next.name}. 그 단계의 명령: ${COMMAND[next.name]}`;
+  const until = asked ? '더 묻는 자리는 없음. finish 를 마치고 결과 보고를 보낼 때까지' : '다음에 묻는 자리는 확인 2. 그 전에는';
+  return `${where}\n묻지 않고 같은 턴에서 이어 감. ${until} 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n`;
 }
 
 function resumeRun(runDir, mock, stdout) {

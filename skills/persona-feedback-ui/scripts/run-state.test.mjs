@@ -481,6 +481,34 @@ test('start --resume tells what is done, why the run stopped and the next comman
   assert.match(stopped, /멈춘 까닭: 확인 1 에서 사용자가 중단함/);
   assert.doesNotMatch(stopped, /다음/);
 });
+test('after checkpoint 1 a command ends with the next phase and where the next question is; where the session waits or stops it says nothing', async (t) => {
+  const { dir } = setup(t), upTo = (from, to) => { for (const p of rs.PHASES.slice(rs.PHASES.indexOf(from), to && rs.PHASES.indexOf(to))) runPhase(dir, p, [], [`${p}.json`]); };
+  const ask = /다음에 묻는 자리는 확인 2\. 그 전에는 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n$/, none = /더 묻는 자리는 없음\. finish 를 마치고 결과 보고를 보낼 때까지 비용/;
+  upTo('prepare', 'panel');
+  assert.equal(rs.goOn(dir), '');
+  rs.openCheckpoint(dir, 1);
+  assert.equal(rs.goOn(dir), '', 'checkpoint 1 waits for its answer');
+  rs.closeCheckpoint(dir, 1);
+  upTo('panel', 'previews');
+  assert.match(rs.goOn(dir), /^다음 단계: 9 previews\. 그 단계의 명령: preview build\n/);
+  assert.match(rs.goOn(dir), ask);
+  rs.beginPhase(dir, 'previews', {});
+  assert.match(rs.goOn(dir), /^하던 단계: 9 previews\n/, 'the command that began it said what is left');
+  rs.failPhase(dir, 'previews', '시간 상한');
+  assert.equal(rs.goOn(dir), '', 'a failure is told as it is');
+  upTo('previews', 'modify');
+  assert.match(rs.goOn(dir), /^다음 단계: 확인 2\.[^\n]*draft open[^\n]*checkpoint open 2\n/);
+  rs.openCheckpoint(dir, 2);
+  assert.equal(rs.goOn(dir), '', 'checkpoint 2 waits for its answer');
+  rs.closeCheckpoint(dir, 2);
+  assert.match(rs.goOn(dir), /^다음 단계: 11 modify\. 그 단계의 명령: modify compose\n/);
+  assert.match(rs.goOn(dir), none);
+  rs.writeJson(join(dir, 'approval-2.json'), { answer: 'stopped' });
+  assert.equal(rs.goOn(dir), '', 'the user stopped the run');
+  rmSync(join(dir, 'approval-2.json'));
+  upTo('modify');
+  assert.equal(rs.goOn(dir), '', 'every phase is done');
+});
 test('every phase has a command that goes on with it', async (t) => {
   const { root, dir } = setup(t);
   for (const n of [1, 2]) { rs.openCheckpoint(dir, n); rs.closeCheckpoint(dir, n); }

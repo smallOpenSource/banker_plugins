@@ -611,9 +611,10 @@ test('checkpoint 1 names who is left out, the numbers by age and sex, and what i
   assert.match(unknown, /제외한 집단: 없음\. 이 국가판에는 비근로자를 가르는 값이 없음/);
 });
 
-test('checkpoint 1 tells how long the measured steps took, and that the others were not measured', async (t) => {
+test('checkpoint 1 tells how long the measured steps took, that the others were not measured, and what the approval costs', async (t) => {
   const { out } = await pf(proposalRun(t, () => {}, { until: 1 }), 'checkpoint', 'open', '1');
-  for (const part of [/시안 제작 5\.8~15\.4분/, /조합 점검 5\.3~16\.3분/, /개선본 구현에서 비교까지 11\.5~18\.7분/, /마감 1\.1~9\.5분/, /에이전트 단계\([^)]*의견[^)]*\)[^\n]*재지 않음/]) assert.match(out, part);
+  for (const part of [/시안 제작 5\.8~15\.4분/, /조합 점검 5\.3~16\.3분/, /개선본 구현에서 비교까지 11\.5~18\.7분/, /마감 1\.1~9\.5분/, /에이전트 단계\([^)]*의견[^)]*\)[^\n]*재지 않음/,
+    /승인 뒤에 드는 비용\.[^\n]*37번[^\n]*\n[^\n]*지금 답함\. 승인하면 확인 2까지 비용이나 진행 여부를 다시 묻지 않음[^]*\n물을 것\n/]) assert.match(out, part);
 });
 
 // ---------- the presented hash and resuming ----------

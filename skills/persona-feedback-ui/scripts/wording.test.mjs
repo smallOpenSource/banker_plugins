@@ -59,7 +59,8 @@ test('extract ends with how to pick the small models of the seats, also when a p
   assert.match(await fine(dir, 'extract'), line);
   assert.match(await fine(dir, 'extract'), new RegExp(`^진행 중인 문안 합의를 이어감: wording${line.source}`));
   round(dir, 1, []);
-  const goOn = '사용자의 답이 필요한 때는 확인 1과 확인 2뿐임. 진행해도 되는지 묻거나 턴을 끝내지 않고 다음 단계로 이어 감\n';
+  updateRun(dir, (r) => { for (const p of ['prepare', 'scout', 'current', 'candidates', 'panel', 'opinions', 'verdicts', 'items']) r.phases[p].status = 'skipped'; }); // so the next phase looks at the wording
+  const goOn = '다음 단계: 9 previews. 그 단계의 명령: preview build\n묻지 않고 같은 턴에서 이어 감. 다음에 묻는 자리는 확인 2. 그 전에는 비용, 시간, 범위, 진행 여부를 묻거나 진행 정리만 보내고 턴을 끝내지 않음\n';
   assert.ok((await fine(dir, 'apply')).endsWith(`\n${goOn}`));
   assert.equal(await fine(dir, 'extract'), `새로 합의할 문안이 없음\n${goOn}`);
 });

@@ -1999,6 +1999,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/references/checkpoints.md', /`sleep` 같은 대기 도구나 되풀이 확인으로 답을 기다리지 않는다/, /답을 기다림|보이고 기다린다/],
     ['skills/persona-feedback-ui/SKILL.md', /제시본을 보인 뒤에 새로 온 말만이다[^\n]*제시본을 연 뒤 다시 묻는다/],
     ['skills/persona-feedback-ui/SKILL.md', /답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다/],
+    // a session ended its turn after the wording to say that the previews cost much, and the run never reached checkpoint 2
+    ['skills/persona-feedback-ui/SKILL.md', /비용은 확인 1의 출력이 알린다\. 진행 정리만 보내고 턴을 끝내지도 않는다[^]*제시본이 아직 없으면 없다고 알리고, 만들지 묻지 않고 같은 턴에서 만들어 연다/],
+    ['skills/persona-feedback-ui/references/previews.md', /\n## 이 파일을 읽은 다음\n[^#]*멈추거나 물을 까닭이 아니다[^#]*$/],
     ['skills/persona-feedback-ui/references/checkpoints.md', /제시본을 열기 전에 온 말은[^\n]*답이 아니다/],
     ['skills/persona-feedback-ui/references/previews.md', /값이 끼는 글은 값 앞뒤의 글을 조각마다 하나씩 적는다/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /`effort` 칸이 없으면[^\n]*`session` 을 적고/],

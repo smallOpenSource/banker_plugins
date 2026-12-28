@@ -79,7 +79,7 @@ test('checkpoint 2 takes no answer that came before the proposal was opened and 
   assert.equal((await give({ answer: 'approved', answeredBy: 'user' }, spoke(shown + 1000))).code, 1, 'shown first and opened later');
   const done = await give({ answer: 'approved', answeredBy: 'user' }, spoke(shown + 6000));
   assert.equal(done.code, 0, done.out);
-  assert.match(done.out, /\n다음: [^\n]*modify compose\n[^\n]*턴을 끝내지 않고 다음 단계로 이어 감\n$/);
+  assert.match(done.out, /\n다음: [^\n]*modify compose\n$/);
   assert.doesNotMatch(done.out, /확인하지 못함/);
 });
 
