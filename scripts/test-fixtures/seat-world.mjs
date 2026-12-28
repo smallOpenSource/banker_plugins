@@ -32,11 +32,11 @@ export function world(t, name = "rq 좌석-") {
     return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
   };
   // init, short.md with the request and the criteria alone, spec.md, prepare
-  const prepare = (extra = [], { id = "a1b2c3d4", spec = "", short = "사용자 요청: 할 일을 고쳐 줘.\n수용 기준:\n1. AUTHOR-CRITERION\n" } = {}) => {
-    const d = run(["init"]).json.dir;
+  const prepare = (extra = [], { id = "a1b2c3d4", spec = "", short = "사용자 요청: 할 일을 고쳐 줘.\n수용 기준:\n1. AUTHOR-CRITERION\n", env: extraEnv = {} } = {}) => {
+    const d = run(["init"], extraEnv).json.dir;
     writeFileSync(join(d, "short.md"), short);
     writeFileSync(join(d, "spec.md"), spec);
-    return { d, ...run(["prepare", "--dir", d, "--repo", repo, "--base", "HEAD", "--id", id, ...extra]) };
+    return { d, ...run(["prepare", "--dir", d, "--repo", repo, "--base", "HEAD", "--id", id, ...extra], extraEnv) };
   };
   // What Claude Code writes for a sub-agent: each block of a message on a line of its own. `asks[i]`: what the author
   // told it before its text i.

@@ -163,12 +163,16 @@ function filesGiven(texts, mtime) {
   return given;
 }
 
+// Every payload folder those texts name, by a seat's file or by any other: a seat given the whole text of its file is
+// told of raw.md there and of no seat file.
+const runsIn = (texts) => new Set(texts.flatMap(({ text }) => text.match(/ralph-qa\.[A-Za-z0-9]+/g) || []));
+
 function claudeAgents(env, { run, since: from = 0 }) {
   if (!run && !env.CLAUDE_CODE_SESSION_ID) return [];
   const files = claudeFolders(env, run ? null : env.CLAUDE_CODE_SESSION_ID).flatMap((dir) => listDir(dir).filter((n) => /^agent-.+\.jsonl$/.test(n)).map((n) => join(dir, n)));
   return files.map((file) => ({ file, mtime: statSync(file).mtimeMs })).filter((f) => f.mtime >= from).map(({ file, mtime }) => {
     const told = rows(file).filter((r) => r.type === "user" && r.message).map((r) => ({ text: textOf(r.message.content), at: Date.parse(r.timestamp) })).filter((x) => x.text.trim());
-    return { file, ref: basename(file, ".jsonl").slice("agent-".length), told: told.map((x) => x.text), given: filesGiven(told, mtime) };
+    return { file, ref: basename(file, ".jsonl").slice("agent-".length), told: told.map((x) => x.text), given: filesGiven(told, mtime), runs: runsIn(told) };
   }).filter((a) => !run || basename(dirname(dirname(a.file))) === env.CLAUDE_CODE_SESSION_ID || a.told.some((x) => x.includes(run)));
 }
 
@@ -176,7 +180,7 @@ function codexAgents(env) {
   if (!env.CODEX_THREAD_ID) return [];
   return codexFiles(env).filter((file) => codexChild(file, env)).map((file) => {
     const opened = rows(file).map((r) => ({ text: callOf(r), at: Date.parse(r.timestamp) }));
-    return { ref: basename(file, ".jsonl").slice(-36), told: [codexChild(file, env)], given: filesGiven(opened, statSync(file).mtimeMs) };
+    return { ref: basename(file, ".jsonl").slice(-36), told: [codexChild(file, env)], given: filesGiven(opened, statSync(file).mtimeMs), runs: runsIn(opened) };
   });
 }
 
@@ -184,6 +188,11 @@ function codexAgents(env) {
 // run's records) the agents of Claude Code's other sessions that were told of it count too: a resumed session has a
 // new id. `since`: the records written to after that time (ms).
 export const agentsOf = (env, scope = {}) => [...claudeAgents(env, scope), ...codexAgents(env)];
+
+// Whether these agents show that the session keeps records of its own. With the ids of both runtimes in the environment
+// (one of them started the other) the agents may be the outer session's: then only one told of the payload folder `run`
+// does.
+export const keepsRecords = (agents, run, env) => (env.CLAUDE_CODE_SESSION_ID && env.CODEX_THREAD_ID ? agents.some((a) => a.runs.has(run)) : agents.length > 0);
 
 // Whether `ref` names no record: a saved file, or nothing.
 export const unrecorded = (ref, env) => !ref || !(claudeFile(ref, env) || codexFile(ref, env));
