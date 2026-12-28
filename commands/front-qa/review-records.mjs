@@ -53,7 +53,8 @@ function claudeSeat(file) {
     t.tool = t.tool || (Array.isArray(r.message.content) && r.message.content.some((c) => c.type === "tool_use"));
     turns.set(r.message.id, Object.assign(t, { at: time(r) }));
   }
-  const seat = { role: String(meta.agentType || "").split(":").pop(), label: meta.description || meta.agentType || "검토", round: null };
+  const role = String(meta.agentType || "").split(":").pop();
+  const seat = { role, label: `${meta.description || "이름 없음"}(${role || "종류 모름"})`, round: null };
   return { ...seat, start: time(all[0]), answers: answersOf(seat, time(all[0]), [...turns.values()].filter((t) => !t.tool && t.text.trim())) };
 }
 

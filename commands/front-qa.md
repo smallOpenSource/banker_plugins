@@ -36,18 +36,17 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
    Options(기각 사유)/pre-mortem/확장 테스트계획(unit·integration·e2e선택·observability)/ADR. 항목을 충돌-안전 순서의
    스테이지로 분해(파일 경합 시 순차, 독립 시 병렬 가능). 계획을 `.omc/plans/`에 저장.
    - **합의하면 같은 턴에서 3단계로 간다.** 부른 계획 스킬이 계획을 `pending approval` 로 두고 멈추라고 해도 그것은 계획 단계의 끝이다. 실행 승인은 위에서 이미 받았다.
-   - **부르기 전에 검토 기준을 계획 폴더에 복사한다.** 아무도 기준을 옮겨 적지 않게 하려는 것이다. `<RQ>` 는 ralph-qa 의 `references` 폴더다(Claude Code `${CLAUDE_PLUGIN_ROOT}/skills/ralph-qa/references`, Codex 는 0절의 `codex-plan.md` 가 있는 폴더). `<R>` 은 사본의 절대 경로 `<저장소>/.omc/plans/rules-for-review.md`(Codex `<저장소>/.omx/plans/rules-for-review.md`)다.
+   - **부르기 전에 검토 기준을 계획 폴더에 쓴다.** 아무도 기준을 옮겨 적지 않게 하려는 것이다. ralph-qa 의 기준에 화면 조작의 시험과 자동으로 확인하지 못하는 부분의 규칙을 더해 쓴다. `<F>` 는 이 커맨드의 스크립트 폴더(Claude Code `${CLAUDE_PLUGIN_ROOT}/commands/front-qa`, Codex 는 이 커맨드 스킬 폴더 `<S>`)다. `<RQ>` 는 ralph-qa 의 `references` 폴더다(Claude Code `${CLAUDE_PLUGIN_ROOT}/skills/ralph-qa/references`, Codex 는 0절의 `codex-plan.md` 가 있는 폴더). `<R>` 은 사본의 절대 경로 `<저장소>/.omc/plans/rules-for-review.md`(Codex `<저장소>/.omx/plans/rules-for-review.md`)다.
      ```bash
-     node -e "const f=require('fs'),p=require('path'),[,a,b]=process.argv;f.mkdirSync(p.dirname(b),{recursive:true});f.copyFileSync(a,b)" "<RQ>/rules-for-review.md" "<R>"
+     node "<F>/review-rules.mjs" "<RQ>/rules-for-review.md" "<R>"
      ```
-   - **인자 끝에 아래 글을 글자 그대로 붙인다.** `<R>` 만 실제 경로로 바꾼다(Codex 의 OMX `$ralplan` 도 같다. `codex-plan.md` 에는 마지막 줄이 없으니 그 줄을 그 계획과 검토자 지시에 더한다). 마지막 줄도 회차마다 Architect 와 Critic 의 지시에 넣는다. 요구에 없으면 `scripts/parity-gate.sh` 는 `TEST_FLOOR` 값만 올린다. 게이트를 다시 쓰거나 검사를 더하는 것은 요청에 없는 동작이라 계획에 넣지 않는다.
+   - **인자 끝에 아래 글을 글자 그대로 붙인다.** `<R>` 만 실제 경로로 바꾼다(Codex 의 OMX `$ralplan` 도 같다). 요구에 없으면 `scripts/parity-gate.sh` 는 `TEST_FLOOR` 값만 올린다. 게이트를 다시 쓰거나 검사를 더하는 것은 요청에 없는 동작이라 계획에 넣지 않는다.
      ```text
      검토자에게(회차마다 Architect 와 Critic 의 지시 맨 앞에 글자 그대로 넣음): 먼저 <R> 를 끝까지 읽고 그 파일의 `검토자` 절로 판정하라. 읽지 못하면 판정하지 말고 읽지 못했다고만 답하라.
      그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.
      계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다.
-     자동으로 확인하지 못하는 부분(<R> 의 (3) 에 있는 `확인할 수 없는 수용 기준` 에 들지 않음): 요구를 구현하는 방법이 있고, 자동으로 확인하려면 승인받지 않은 새 패키지나 저장소에 없는 환경이 필요한 부분은 blocker 가 아니라 참고다. 그 부분은 "자동 시험으로 확인하지 못함" 과 대신 볼 근거(타입 검사, 코드 줄, 있는 도구로 되는 가장 가까운 시험)를 적으면 된다. 있는 도구로 확인할 수 있는데 빠뜨린 것과, 확인하지 못하는데 시험이 확인한다고 적은 것은 blocker 다.
      ```
-   - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 위 마지막 줄대로 적고 이어 간다. 그 줄은 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 글자 그대로 넣는다.
+   - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 그 절을 먼저 읽고 그대로 판정하라고 적는다.
    - **합의는 Critic 의 마지막 판정이 `APPROVE` 인 것뿐이다.** `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
 3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부른다. 새 feature 브랜치(현 HEAD off). 스테이지별:
@@ -85,11 +84,12 @@ argument-hint: "[스펙 파일 경로. 생략하면 docs/note.md]"
 | 홀리스틱 리뷰 판정과 충족표 | critic 하위 에이전트의 APPROVE | 같은 `ralph` 의 검토자 판정 | 4단계 |
 
 - 계획 파일은 폴더를 열어 실제로 있는지 확인한다. 합의하지 못한 계획으로 가자고 사용자가 답했으면 그 답이 `APPROVE` 를 대신하고, 아래 자료의 `plan.agreed` 에 그 답을 적는다.
+- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다. 스테이지와 홀리스틱 리뷰의 판정은 따로 띄운 검토자의 답에서만 오고, 아래 보고의 `구현 검토` 칸에 그 검토자의 이름과 판정 줄로 나온다.
 - 부른 스킬이나 하위 에이전트가 오류로 끝나 채울 수 없으면 완료라고 하지 않는다. 아래 자료의 `stopped` 에 멈춘 단계와 오류를 적어 미완료로 보고한다.
 
 ## 완료 보고
 
-보고를 손으로 쓰지 않는다. 스크립트가 자료 파일을 검사하고, 계획 검토의 회차와 판정 줄을 기록에서 읽어 완성된 글을 낸다. 미완료로 멈출 때도 이것으로 낸다. `<F>` 는 Claude Code `${CLAUDE_PLUGIN_ROOT}/commands/front-qa`, Codex 는 이 커맨드 스킬 폴더(`<S>`)다. Codex 는 `.omc` 를 `.omx` 로 바꾼다.
+보고를 손으로 쓰지 않는다. 스크립트가 자료 파일을 검사하고, 계획 검토와 구현 검토의 판정 줄을 기록에서 읽어 완성된 글을 낸다. 미완료로 멈출 때도 이것으로 낸다. `<F>` 는 2단계의 스크립트 폴더다. Codex 는 `.omc` 를 `.omx` 로 바꾼다.
 
 ```bash
 node "<F>/front-qa-report.mjs" "<저장소>/.omc/plans/front-qa-report.json"

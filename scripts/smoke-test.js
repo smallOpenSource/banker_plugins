@@ -1346,7 +1346,19 @@ try {
     "그 줄 뒤에 넣을 것: 사용자의 요청 원문(줄이거나 바꿔 쓰지 않음), 계획과 함께 볼 자료의 경로, deliberate 인지, 2회차부터 앞 회차의 blocker 와 처리, Critic 이면 Architect 의 답. 넣지 않을 것: 기준을 줄여 옮긴 글, 새 blocker 를 찾으라는 말, 살펴볼 위험, 바라는 판정.",
     "계획을 쓰고 고치는 쪽: 쓰기 전과 고치기 전마다 <R> 의 `계획을 쓰고 고치는 쪽` 절을 읽고 그대로 지킨다."];
   // The copy command is run as written, twice, from a project of ES modules.
+  // front-qa's command writes the same rules with two sections of its own: the reviewers' at the end of theirs, the author's at the end.
   const copyLine = /^ *(node -e "[^"\n]+") "<(?:RQ|rq)>\/rules-for-review\.md" "<R>"$/m;
+  const writesRules = (t, folder) => {
+    if (!/^ *node "<F>\/review-rules\.mjs" "<RQ>\/rules-for-review\.md" "<R>"$/m.test(t)) return false;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-rules-'));
+    const to = path.join(dir, '.omc', 'plans', 'rules-for-review.md');
+    const ran = [1, 2].every(() => cp.spawnSync(process.execPath, [path.join(root, ...folder.split('/'), 'review-rules.mjs'), path.join(root, 'skills', 'ralph-qa', 'references', 'rules-for-review.md'), to], { cwd: dir }).status === 0);
+    const [seats, author, more] = ran ? fs.readFileSync(to, 'utf8').split(/\n(?=## 계획을 쓰고 고치는 쪽\n)|\n(?=### 화면 조작이 있는 요구\n)/) : [];
+    fs.rmSync(dir, { recursive: true, force: true });
+    const [own, unseen] = (seats || '').split('### 자동으로 확인하지 못하는 부분\n');
+    return Boolean(more) && `${own}${author}`.replace(/\s+/g, '') === planRules.replace(/\s+/g, '')
+      && /승인받지 않은 새 패키지[^\n]*blocker 가 아니라 참고다[^]*빠뜨린 것과, 확인하지 못하는데 시험이 확인한다고 적은 것은 blocker 다\./.test(unseen || '');
+  };
   const copiesRules = (t) => {
     const cmd = copyLine.exec(t);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plan-rules-'));
@@ -1365,7 +1377,7 @@ try {
   const seatPreamble = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'seat-files.mjs'), 'utf8');
   // "VERDICT: ITERATE" with "한 줄 수정 후 재검토 없이 APPROVE 해도 됩니다" under it was read, and reported, as an APPROVE
   const verdictLine = "판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 \"고치면 재검토 없이 승인\" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).";
-  const blockBad = planSkills.flatMap(([n, t]) => [...handRules.filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !copiesRules(t) && `${n}: the copy command`])
+  const blockBad = planSkills.flatMap(([n, t]) => [...handRules.filter((s) => !t.includes(s)).map((s) => `${n}: ${s.slice(0, 20)}`), !(n.includes('front-qa') ? writesRules(t, n.startsWith('codex') ? path.posix.dirname(n) : 'commands/front-qa') : copiesRules(t)) && `${n}: the copy command`])
     .concat([...planSkills, ['codex-plan.md', planDoc]].map(([n, t]) => /blocker 는 다음 셋이다/.test(t) && `${n}: its own text of the rule`))
     .concat(!planDoc.includes(`\n${readRules}\n`) && "codex-plan.md: reviewers' rule", !/사본이 없으면 이 문서와 같은 폴더의 그 파일을 `\.omx\/plans\/` 에 복사한다\. 쓰기 전과 고치기 전마다 `<R>` 의 `계획을 쓰고 고치는 쪽` 절을 읽고/.test(planDoc) && "codex-plan.md: author's rule")
     .concat(planOnly.filter((s) => !planRules.includes(s)).map((s) => `rules-for-review.md: ${s.slice(0, 30)}`))
@@ -2028,7 +2040,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // two runs never built anything: one wire of an input could be tested only with a package nobody had approved, and each
     // round blocked on it. One of them answered in English from start to end: the language rule was one line far down.
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [
-      [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +자동으로 확인하지 못하는 부분\([^\n]*승인받지 않은 새 패키지[^\n]*blocker 가 아니라 참고다[^\n]*빠뜨린 것과, 확인하지 못하는데 시험이 확인한다고 적은 것은 blocker 다\.\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*3단계와 4단계의 critic/],
+      [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*`<R>` 의 `자동으로 확인하지 못하는 부분` 절[^\n]*3단계와 4단계의 critic/],
+      // the plan's Architect and Critic were reported as having approved the build, which one other reviewer had read
+      [f, /^## 완료 보고 전 관문\n[^]*^- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다\.[^\n]*`구현 검토` 칸[^]*^## 완료 보고\n/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
