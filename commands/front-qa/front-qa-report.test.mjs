@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { COMPARED } from "./front-qa-report.mjs";
 import { approved, blocked, verdictOf, watchOf } from "./review-records.mjs";
+import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
@@ -429,6 +430,8 @@ test("TEST_FLOOR 를 지금 코드로 확인하지 않았거나 낮으면 돌려
   r = p.fill();
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, /지금 `TEST_FLOOR=8`\(시험 수와 맞는지 확인하지 못함: 까닭\)/);
+  floorIs(p.plans, { floor: 8, how: "unknown", why: FILES_ONLY, at: started + 1e6 });
+  assert.match(p.fill().out, /지금 `TEST_FLOOR=8`\(시험 수와 맞는지 확인하지 못함: [^\n]*파일 수를 냄\. 건너뛴 시험이 있었는지도 알 수 없음\./);
   for (const drop of [() => put(gate, "npm test\n"), () => rmSync(gate)]) {
     drop();
     rmSync(join(p.plans, "test-floor"), { recursive: true, force: true });
