@@ -281,7 +281,7 @@ test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으
     assert.equal(say("v22.23.3", ""), need("v22.23.3", "없음"), "npm 이 없음");
     assert.equal(say("", ""), need("없음", "없음"));
   }
-  assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
+  assert.match(branches(file), /\n- \*\*`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
 });
 
 // 설치 줄이 curl 과 git 을 묶어 깔아, 이미 있던 curl 을 이번에 깔았다고 적은 보고가 있었다
@@ -341,7 +341,7 @@ test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAV
     assert.match(say({ java: null, javac: null }), /^판정: 설치 필요 - java 없음, javac 없음, JAVA_HOME 미설정/, "macOS 의 스텁");
     assert.match(say({}), need);
   }
-  assert.match(branches(JAVA), /\n- \*\*`판정: 이미 있음 - 아무것도 깔지 않음` 이면 여기서 끝낸다\.\*\*[^\n]*\n- \*\*`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면\*\* 1~5절을 하지 않고/);
+  assert.match(branches(JAVA), /\n- \*\*`판정: 이미 있음 - 아무것도 깔지 않음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\*[^\n]*\n- \*\*`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면\*\* 1~5절을 하지 않고/);
 });
 
 test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, 있으면 남는 링크로 고름", { skip: WINDOWS && "bash 블록" }, (t) => {
@@ -375,7 +375,7 @@ test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적
     assert.equal(say(off), `판정: 설치 필요 - 모자란 것만: PATH. ${seen}`);
     assert.equal(say(off, { PATH: "HOME:HOME/.local/bin" }), `${none} ${seen}`);
   }
-  assert.match(branches(PYTHON), /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\*[^\n]*rc 파일과 기본 `python3` 을 바꾸지 않고/);
+  assert.match(branches(PYTHON), /\n- \*\*`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\*[^\n]*rc 파일과 기본 `python3` 을 바꾸지 않고/);
 });
 
 test("setup-python 의 공통 설치가 이미 도는 pipx 와 uv 를 다시 받지 않음", { skip: WINDOWS && "bash 블록" }, (t) => {
@@ -972,6 +972,7 @@ test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조
     assert.match(item("setup-playwright"), /`ultra-ui-qa`·`audit-web-page`·`ultra-chain` 은 PC 에 Chrome 이 있어도 필요/, file);
     assert.doesNotMatch(item("setup-persona-feedback"), /playwright/, file);
     assert.match(text, /모두 없으면 그 전에 setup-playwright 도 실행한다\([^)]*필요한지를 정하는 조건이 아님\)/, file);
-    assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다/m, file);
+    assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다\. 고른 항목마다 한 묶음이고, 이미 있어 깔지 않은 항목도 빼지 않는다\./m, file);
+    assert.match(text, /검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다\. 이미 있어 깔지 않은 항목의 것도 돌린다\./, file);
   }
 });

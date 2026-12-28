@@ -14,7 +14,8 @@
  *   자름) 막지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
  *   글을 내지 않는 명령은 앞의 글을 거두지 않는다.
  * - 설치 스킬의 setup-check 는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다. 한 턴에 여러 스킬의 것을 부르므로 스킬마다 마지막 글을
- *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지 모르는 실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
+ *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지는 글 뒤의 `[다음 물음]` 줄에 든 경로로, 없으면 명령으로 안다. 둘 다 모르는
+ *   실행이 있으면 그 뒤로는 마지막 글 하나만 본다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
  * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
@@ -215,12 +216,16 @@ function* eventsOf(jsonl, script) {
   }
 }
 
+const OWNER = /^[ \t]*(?:\d+[\t→])?\[다음 물음\][^\n]*?[\\/]([^\\/\n]+)[\\/]+scripts[\\/]+setup-check\.\w/m;
+
 /** 결과 하나에서 자리마다 새로 정해진 글 [자리, 글]. 글이 여럿인데 어느 실행의 것인지 가를 수 없으면 자리를 모르는 마지막 글 하나. */
 function placedIn({ text, emits, runs }) {
   const last = replyIn(text), places = new Set(runs.map((x) => x.place));
   if (last === null) return emits ? runs.map((x) => [x.place, '']) : [];
+  const parts = text.split(/^(?=[ \t]*(?:\d+[\t→])?\[보낼 글\]\s*$)/m).filter((x) => replyIn(x) !== null);
+  const each = parts.map(replyIn), owners = parts.map((x) => OWNER.exec(x)?.[1]);
+  if (owners.every(Boolean)) return owners.map((owner, i) => [owner, each[i]]).filter(([owner]) => !runs.some((x) => x.stale && x.place === owner));
   if (places.size === 1) return [[runs[0].place, last]];
-  const each = text.split(/^(?=[ \t]*(?:\d+[\t→])?\[보낼 글\]\s*$)/m).map(replyIn).filter((x) => x !== null);
   if (places.has('') || each.length !== runs.length) return [['', last]];
   return runs.map((x, i) => [x.place, each[i], x.stale]).filter((x) => !x[2]);
 }
@@ -304,6 +309,9 @@ function unfinishedIn(input, state) {
 
 const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').replace(/\s+/g, ' ').trim();
 
+// 이미 있던 Node 의 판과 자리를 맞게 적은 답이, 이 글에 없다는 까닭으로 "확인하지 않음" 으로 바뀐 세션이 있었다
+const KEEP_OTHERS = '앞 답에 있던 다른 항목의 결과(판, 자리, 깐 것, 이미 있던 것, 바꾼 파일)는 이 대화의 도구 출력에 있으면 그 아래에 그대로 다시 적습니다. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다. 빼는 것은 이 글과 어긋나는 말과 도구 출력에 없는 것을 단정한 말뿐입니다. ';
+
 /** 막을 이유. missing 은 답에 빠진 글들, some 은 답에 이미 있는 글도 있는지. */
 const resend = (missing, some, script) => [
   `${UNSENT_REPLY} 아래 두 표지 사이의 글을 처음부터 끝까지 글자 그대로 마지막 답으로 보내고(표지는 뺌`,
@@ -311,7 +319,8 @@ const resend = (missing, some, script) => [
   '더할 말은 그 아래에 씁니다. ',
   some ? '앞 답에 넣은 다른 보낼 글도 빼지 않고 그대로 다시 적습니다. ' : '',
   script === SETUP ? '이 글이 나온 뒤에 고친 것이 있으면 그 명령을 다시 실행해, 새로 나온 글을 대신 보냅니다. ' : '',
-  '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. 이 확인이 있었다는 말은 하지 않습니다.',
+  script === SETUP ? KEEP_OTHERS : '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. ',
+  '이 확인이 있었다는 말은 하지 않습니다.',
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
 

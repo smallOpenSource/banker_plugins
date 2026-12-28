@@ -248,10 +248,28 @@ test("설치 확인: 어느 스킬의 것인지 모르는 실행이 있으면 �
   assert.deepEqual(asks(setup("끝", [check(`(${JAVA}; ${PY}) | tail -9`, "- python")])), ["- python"], "실행의 수와 글의 수가 다름");
 });
 
+test("설치 확인: 명령으로 스킬을 몰라도 글 뒤의 [다음 물음] 줄에 든 경로로 갈라 모두 봄", () => {
+  const LOOP = 'for s in setup-java setup-python; do bash "/p/skills/$s/scripts/setup-check.sh"; done';
+  const owned = (command, ...texts) => tool({ command }, texts.map(([path, x]) => `${printed(x)}\n[다음 물음] 같은 명령을 다시 돌림: \`bash "${path}"\``).join("\n---\n"));
+  const java = [at("setup-java"), "- java"], py = [at("setup-python"), "- python"], win = ["C:\\a b\\skills\\setup-node\\scripts\\setup-check.ps1", "- node"];
+  assert.deepEqual(asks(setup("끝", [owned(LOOP, java, py)])), ["- java", "- python"]);
+  assert.deepEqual(asks(setup("- java", [owned(LOOP, java, py)])), ["- python"]);
+  assert.deepEqual(asks(setup("끝", [owned(JAVA, java), owned('& "$s" -File setup-check.ps1', win), owned('bash "$S/scripts/setup-check.sh"', py)])), ["- java", "- node", "- python"], "다른 스킬의 앞 글을 거두지 않음");
+  assert.deepEqual(asks(setup("끝", [owned(LOOP, java, py), owned(JAVA, [java[0], "- java 새것"])])), ["- python", "- java 새것"], "같은 스킬의 앞 글은 낡음");
+  assert.deepEqual(asks(setup("끝", [owned(LOOP, java, py), tool({ command: `${LOOP} > /tmp/o.txt` }, "")])), [], "다시 재고 출력을 돌림");
+});
+
 test("이유: 다시 재라는 말은 설치 확인에만 넣음", () => {
   const again = /이 글이 나온 뒤에 고친 것이 있으면 그 명령을 다시 실행해/;
   assert.match(setup("끝", [check(JAVA, OLD)]), again);
   assert.doesNotMatch(verdict("끝", [ASK, merge()]).reason, again);
+});
+
+// 219md: 이미 있던 Node 의 판을 맞게 적은 답이, setup-python 의 글만 돌려받고는 "Node 는 확인하지 않았습니다" 로 바뀜
+test("이유: 설치 확인은 앞 답에 있던 다른 항목의 결과를 빼지 말라고 하고, 다른 스크립트의 말은 그대로임", () => {
+  const reason = setup("Node v22.23.3(/usr/local/bin/node) 이미 있음", [tool({ command: "node -v" }, "v22.23.3"), check(PY, "- python")]);
+  assert.match(reason, /다른 항목의 결과[^\n]*도구 출력에 있으면 그 아래에 그대로 다시 적습니다\. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다/);
+  assert.match(verdict("끝", [ASK, merge()]).reason, /앞 답에만 있던 필요한 것\(주소, 넣을 글\)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오\. 이 확인이 있었다는 말은 하지 않습니다\.\n/);
 });
 
 test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함께 돈 명령의 글은 보지 않음", () => {
