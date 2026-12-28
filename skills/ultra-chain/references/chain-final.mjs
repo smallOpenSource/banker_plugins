@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
+import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
 import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 
@@ -92,31 +93,38 @@ function leftOver(sum, events, bad) {
 
 const readOr = (file) => (existsSync(file) ? readFileSync(file, "utf8") : null);
 
-// The last whole block of a report, from its probe line to its round count, word for word.
-export function declarationOf(text) {
-  const lines = String(text ?? "").split(/\r?\n/);
-  const from = lines.map((l) => l.startsWith("프로브(관측):")).lastIndexOf(true);
-  const to = from < 0 ? -1 : lines.findIndex((l, i) => i > from && l.startsWith("반복:"));
-  return to < 0 ? null : lines.slice(from, to + 1).join("\n");
-}
-
 // The report of the highest round.
 function lastQaReport(dir) {
   const rounds = existsSync(join(dir, "qa")) ? readdirSync(join(dir, "qa")).map((f) => /^ralph-qa-r(\d+)\.md$/.exec(f)?.[1]).filter(Boolean) : [];
   return `qa/ralph-qa-r${rounds.length ? Math.max(...rounds.map(Number)) : "<k>"}.md`;
 }
 
-function declaration(dir, id, name, events) {
+// Its verdicts' notes, a verdict recorded twice told once, and no line the block already holds.
+const verdictNotes = (seen, block) => [...new Set(seen.map((e) => [e.verdict, e.round]).filter(([v]) => v.note && !block?.includes(v.note))
+  .map(([v, round]) => `- ${round ? `${round}회차 ` : ""}${v.result}: ${clip(v.note, 500)}`))];
+
+// How the block stands against the ledger's last verdict of that stage.
+function againstLedger(block, last) {
+  const said = resultOf(block);
+  if (!said || !last) return [];
+  if (said !== last.result) return [`- 장부의 마지막 판정은 ${last.result} 로, 이 글의 판정 줄과 다름`];
+  const diffs = seatDiffs(block, last.seats);
+  return diffs.length ? [`- 장부의 좌석 기록과 다름: ${diffs.join(". ")}`] : [];
+}
+
+// The block is the text the ledger kept when it took ralph-qa's report; the file, which anyone may have written since,
+// speaks only for a run that has none.
+function declaration(dir, id, plain, events) {
   const label = STAGES.find((s) => s.id === id).label;
   const seen = events.filter((e) => e.stage === id && e.verdict?.by === "ralph-qa");
-  const block = declarationOf(readOr(join(dir, name)));
-  const said = /^판정: ([A-Z]+)/m.exec(block ?? "")?.[1];
-  const recorded = seen.at(-1)?.verdict.result;
+  const kept = lastDeclared(events, id) ?? { file: plain, text: readOr(join(dir, plain)), plain: true };
+  const block = declarationOf(kept.text);
+  const changed = kept.plain ? null : declaredChange(dir, kept);
   const fence = fenceFor(block ?? "");
-  return [`**${label}** (\`${name}\`)`, "",
-    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${NONE}`]),
-    ...(said && recorded && said !== recorded ? [`- 장부의 마지막 판정은 ${recorded} 로, 이 글의 판정 줄과 다름`] : []),
-    ...seen.filter((e) => e.verdict.note).map((e) => `- ${e.round ? `${e.round}회차 ` : ""}${e.verdict.result}: ${clip(e.verdict.note, 500)}`), ""];
+  return [`**${label}** (\`${kept.file}\`)`, "",
+    ...(block ? [`${fence}text`, block, fence] : [`- ralph-qa 선언 블록: ${kept.none ? `원문 없음(${clip(kept.none, 300)})` : NONE}`]),
+    ...(changed ? [`- \`${kept.file}\` 은 기록 뒤 ${changed}. 위 글은 장부가 기록해 둔 원문임`] : []),
+    ...againstLedger(block, seen.at(-1)?.verdict), ...verdictNotes(seen, block), ""];
 }
 
 // The first line of 05-baseline.md is the folder of the gate records.

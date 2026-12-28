@@ -214,7 +214,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
 - 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. 끝난 단계에 `started` 를 다시 기록하면(`--from`, 7단계 4) 그 단계와 뒤 단계의 `done` 은 무효가 되고, 그 전의 판정과 `visual` 기록은 세지 않는다. 뒤 단계도 차례로 다시 한다. `skipped` 는 `research`, `mock`, `visual` 만 받는다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
 - 모르는 칸이나 틀린 값은 거부되고 종료 코드가 2 다. 메시지대로 고쳐 다시 기록한다. 좌석 수와 판정자 수의 검사는 `run.json` 에 `agents` 가 있는 실행에서만 한다. 그 칸이 없는 옛 실행 폴더는 검사 없이 받는다.
 - 5단계 critic 좌석의 판정은 스크립트가 하위 에이전트의 답에서 읽어 적는다(5단계 5). 그 밖의 좌석과 판정자는 꼴(수, id, 전원 승인)만 검사하고, 실제로 떴는지는 검사하지 못한다. 띄우지 않은 좌석을 적지 않는다.
-- 기록과 별도로, ralph-qa 의 보고 전문은 파일로 남긴다(3단계 `03-ralph-qa.md`, 6단계 `qa/ralph-qa-r<k>.md`). 압축 뒤에도 선언 블록을 옮길 수 있게 하기 위해서다.
+- ralph-qa 의 보고는 `event` 의 `--report "<v>/report.md"` 로 넣는다. 스크립트가 원문을 기록해 두고 그 단계의 파일(3단계 `03-ralph-qa.md`, 6단계 `qa/ralph-qa-r<k>.md`)로 복사하며, `verdict.seats` 를 그 보고대로 적는다. 두 파일은 손으로 쓰거나 고치지 않는다.
 - 보고서는 없는 파일과 폴더를 링크하지 않고 글로 보인다. 그래도 링크가 되도록 실제 파일만 적는다.
 - 기록 명령(`event`, `boxes`)은 출력 JSON 의 `progress` 에 진행 줄을 준다(예: `[ultra-chain] 3/9 합의 계획: ralph-qa ITERATE 2회차`). 기록할 때마다 그 줄을 그대로 대화에 한 줄로 내고, 이어 하기 메모에도 덧붙인다. 진행 줄과 메모를 따로 지어 쓰지 않는다.
 
@@ -311,7 +311,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - Claude Code: 1 에서 지정한 경로, 또는 ralplan 이 보고한 계획 경로다. 둘 다 없으면 이 단계가 시작된 뒤 `.omc/plans/` 에 쓰였고 `pending approval` 표지가 있는 파일을 고른다. 검토 문서(이름이 `-critic.md`, `-architect.md`, `-review.md` 로 끝남)와 `open-questions.md` 는 고르지 않는다. 원본 경로는 `summary` 에 적는다.
    - Codex: 이번에 쓰인 `.omx/plans/prd-*.md` 와 `test-spec-*.md` 를 차례로 붙이고, 원본 경로를 맨 위에 적는다.
 4. ralph-qa 를 `--lens=plan --agents=<agents> --max=<max>` 로 부른다(인자 맨 끝에 `handoff`). 외부 좌석 플래그(`--codex`, `--gemini`, `--opencode`)는 사용자가 준 것만 넘긴다.
-   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다(`prepare` 와 `report` 의 `--no-gates '계획 검토'`). ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 `03-ralph-qa.md` 에 그대로 두고, 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
+   - `--gates` 는 주지 않는다. 구현 전이라 돌릴 대상이 없는 계획 검토이고, 까닭은 `계획 검토` 로 넘긴다(`prepare` 와 `report` 의 `--no-gates '계획 검토'`). ralph-qa 보고의 `게이트: 선언 없음(계획 검토)` 줄은 판정 기록의 `verdict.note` 에도 판정 줄과 함께 적는다. 보고에 그 줄이 없으면 기록하기 전에 ralph-qa 에 그 줄을 다시 받는다.
    - 검증 대상: `03-plan.md`(구현 전이라 `<base>` 대비 diff 가 없으니 원문으로 붙인다). 수용 기준: `02-spec.md` 의 AC 와 deliberate 필수 항목(사전 부검, 확장 시험 계획), 그리고 `01-masters.md` 의 `M-n` 이 모두 `## 전문가 작업 방식 적용` 절에 판정과 함께 있는지(조정과 제외에 이유가 있는지).
    - 모든 회차의 `prepare` 에 `--adversarial` 을 준다. 실행기가 모든 좌석의 지시에 "저자의 주장이 틀렸다는 증거를 먼저 찾는 적대적 검토자로 판정한다" 를 넣는다. 렌즈 배정은 ralph-qa 그대로다. ralph-qa 의 기본 배정에서는 적대적 반증 렌즈가 한 좌석뿐이라, 이 문장이 있어야 검토자 모두가 적대적이다.
    - 출처-독립 검토자에게 줄 "사용자 원 요청" 은 `task.md` 와 `02-spec.md` 의 사용자 답변 원문이다. `short.md` 의 `사용자 요청:` 아래에 적는다.
@@ -320,7 +320,7 @@ ralplan 은 계획 작성자 외에 Architect 와 Critic 두 검토자로 합의
    - 좌석 구성이 틀려 다시 짠 회차도 버리지 않는다. 받은 판정대로(`ITERATE`, 판정이 없으면 `INCONCLUSIVE`) 한 회차로 기록하고 반복 수에 넣는다. 다시 짠 까닭과 앞 좌석의 판정, 지적은 `verdict.note` 와 최종 보고에 적는다. 6단계도 같다.
    - `ITERATE` 면 지적대로 `03-plan.md` 를 고치고 같은 실행에서 다시 판정받는다. 고친 계획이 ralplan 의 합의와 크게 달라졌으면 그 사실을 기록한다.
    - 검토가 명세 공백을 드러내면(명세에 없어 새로 정해야 하는 동작) 사용자에게 묻는다(`--auto` 는 보수적 가정으로 정하고 `checklist` 에 넣는다). 답을 `02-spec.md` 에 새 항목과 새 수용 기준 번호로 덧붙이고, `interview` 에 `note` 로 기록한다. `summary` 는 그 단계의 요약으로 보이므로 "명세 개정: 항목 <번호>, <AC 번호>. 처음 요약: <끝 기록의 summary>" 처럼 처음 요약을 이어 적는다. 이후 단계는 개정된 명세로 판정한다. 검토의 지적을 풀려고 받는 입력의 꼴을 좁힌 것도 명세 공백이다. 이제 받지 않는 꼴의 거부를 새 수용 기준으로 더한다.
-   - 끝나면 보고 전문을 `<run>/03-ralph-qa.md` 로 저장하고 `artifacts` 에 넣는다. 첫 부분은 `report` 가 쓴 `<v>/report.md` 를 복사한다. ralph-qa 의 `cleanup --dir '<v>'` 앞에 한다.
+   - 끝나면 ralph-qa 의 `cleanup --dir '<v>'` 앞에 보고 원문을 넣는다: `node "<S>/references/chain-ledger.mjs" event "<run>" --stage plan --status note --report "<v>/report.md"`. 마지막 회차의 판정을 아직 기록하지 않았으면 그 기록에 `--report` 를 붙인다. `<v>` 를 이미 지웠으면 보고를 다시 짓지 않고 `--no-report "<까닭>"` 을 준다.
 5. 게이트: ralph-qa 판정이 `APPROVE`. ralplan(또는 대체 절차)이 5회 안에 합의하지 못하거나 ralph-qa 가 `INCONCLUSIVE` 나 한도 소진으로 끝나면 멈춘다. 가장 나은 안과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 보이고 둘 중 하나를 고르게 한다: 계획을 고쳐 새로 판정받기(ralplan 이 합의하지 못했으면 ralplan 부터, 아니면 새 ralph-qa), 멈춤. `APPROVE` 없이 다음 단계로 가는 선택지는 없다(`--auto` 는 `stopped` 로 기록하고 보고).
 
 - Codex 의 OMX `ralplan` 은 Critic 이 Architect 의 검토를 받는다. Architect 역할의 모델이 세션 모델과 다를 수 있다. 그 사실을 `note` 에 적는다.
@@ -459,7 +459,7 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
    - `short.md` 의 `수용 기준:` 에 "사용자가 요청의 글대로 칠 만한 다른 모양 두세 가지를 실제로 돌려 보면(임시 데이터 폴더나 임시 HOME) 받거나 오류로 거절하고, 말없이 다른 뜻으로 저장하거나 버리지 않음" 을 한 줄 넣는다. 이것은 좌석이 직접 돌린다
    - 박스 JSON 은 기존대로 입력이다(박스 실행기가 만든 기록). 게이트 연언항에는 넣지 않는다
    - 3단계와 같이 `prepare` 에 `--adversarial` 을 준다
-   - 회차마다 `note` 로 기록하고, 끝나면 보고 전문을 3단계와 같이 `<v>/report.md` 를 지우기 전에 복사해 `<run>/qa/ralph-qa-r<k>.md` 로 저장한다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
+   - 회차마다 `note` 로 기록하고, 끝나면 3단계와 같이 `<v>` 를 지우기 전에 `--stage qa --round <k> --report "<v>/report.md"` 로 보고 원문을 넣는다. `verdict.note` 에는 종결어 전체와 판정 줄, 게이트 블록의 `연언항` 줄을 쓴다. 종결어가 `ITERATE(한도 소진, 원인 gate)` 면 `result` 는 `ITERATE` 이고 `원인 gate` 는 `note` 에 남는다.
    - `ITERATE` 면 고친 뒤 1부터 3까지 다시 하고(새 `<k>`), 같은 실행에서 다시 판정받는다. 끈끈한 반대는 그 검토자의 재판정으로만 풀린다.
 5. 게이트: ralph-qa 판정이 `APPROVE`. `INCONCLUSIVE` 나 한도 소진이면 멈추고 보고한다. 계획의 대상 OS 가운데 확인하지 못한 OS 는 `checklist` 에 하나씩 넣는다.
 
@@ -535,7 +535,7 @@ node "<S>/references/chain-final.mjs" "<run>"
 - 종료 1 로 `아직 보내지 않음` 이 나오면 ralph 가 켜져 있다. 그대로 답을 내면 OMC 의 Stop 훅이 막는다. 그 글대로 `/oh-my-claudecode:cancel` 까지 하고, 같은 턴에서 이 명령을 다시 돌린다. cancel 의 정리 글은 답으로 내지 않는다.
 - 보낸 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 같은 명령을 다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다.
 - 스크립트는 기록에 있는 것만 안다. 기록만 한 비차단 지적처럼 사용자가 알아야 하는데 아직 기록에 없는 것은 `share` 의 끝을 기록할 때 `checklist` 로 넣는다. 보내기 전에 빠진 것을 알았으면 글에 덧붙이지 않고 `note` 의 `checklist` 로 넣은 뒤 다시 돌린다.
-- 선언 블록은 `03-ralph-qa.md` 와 `qa/ralph-qa-r<k>.md` 에서 옮겨진다. 그래서 두 파일에는 ralph-qa 의 `report.md` 를 그대로 복사해 둔다. `게이트(관측)` 부터 `연언항` 까지는 마지막 `gate` 가 낸 글(`<g>/gate-block.md`)이라 줄이거나 다시 쓰지 않는다. 반복 수는 `반복: <돈 횟수>/<--max, 주지 않았으면 5>` 다.
+- 선언 블록은 `--report` 로 넣은 원문에서 옮겨진다. `게이트(관측)` 부터 `연언항` 까지는 마지막 `gate` 가 낸 글(`<g>/gate-block.md`)이라 줄이거나 다시 쓰지 않는다. 반복 수는 `반복: <돈 횟수>/<--max, 주지 않았으면 5>` 다.
 
 ## 이어 하기
 
