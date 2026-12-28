@@ -2,6 +2,12 @@
 name: lfm
 description: "learn from master. 어떤 분야의 최고 전문가 그룹이 실제로 일하는 방식을 그들이 공개한 1차 자료로 조사함. 작업 순서, 역할, 품질 기준, 검토 관행, 도구, 흔한 실패와 대응을 정리하고, 계획에 바로 쓸 적용 항목으로 바꿈. 'lfm'/'learn from master'/'전문가 작업 방식'/'대가에게 배우기' 시 사용."
 argument-hint: "<분야나 작업> [--out <파일>] [--no-questions] [--next <할 일>]"
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs lfm-report.mjs'
+          timeout: 10
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -102,7 +108,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 - 두 그룹 이상에서 같은 관행이 보이면 "공통 관행", 한 그룹에만 있으면 "그룹 고유 관행" 이다. 낱말이나 도구가 달라도 같은 일을 하라는 것이면 같은 관행이다. 이름은 그룹마다 세부대로 지은 것이므로, 도구와 대상과 숫자를 뺀 넓은 이름으로 견준다. 넓히는 것은 모든 구절이 말하는 데까지만이다. 정말 겹치지 않으면 0건도 맞다. 억지로 묶지 않는다.
 - 공통 관행의 이름은 모든 그룹의 구절이 말하는 일 하나다. 한 그룹은 전환 시점을, 다른 그룹은 짧은 전환을 말하는데 `시점을 통제하고 구간은 짧게` 로 붙이지 않는다. 둘로 나누거나 "그룹 고유 관행" 에 둔다.
-- 공통 관행마다 반대 근거를 한 번 찾는다(그 관행이 실패한 사례, 그 그룹이 나중에 버린 기록). "반대 근거" 칸은 셋 중 하나다: 찾은 내용(URL 과 구절), `찾지 못함(<찾은 검색어나 연 주소>)`, `찾지 않음(<까닭>)`. 검색어는 그 관행으로 실제로 검색한 글자만 적는다. 검색 한 번을 여러 관행에 쓰지 않는다. 검색이 봇 확인 쪽이나 오류를 냈으면 찾은 것이 아니므로 `찾지 않음(<까닭>)` 이다. 그룹 고유 관행은 적용 판정을 하기 전에만 찾는다.
+- 공통 관행마다 반대 근거를 한 번 찾는다(그 관행이 실패한 사례, 그 그룹이 나중에 버린 기록). "반대 근거" 칸은 셋 중 하나다: 찾은 내용(URL 과 구절), `찾지 못함(<찾은 검색어나 연 주소>)`, `찾지 않음(<도구가 낸 오류>)`. 검색어는 그 관행으로 실제로 검색한 글자만 적는다. 검색 한 번을 여러 관행에 쓰지 않는다. 검색이 봇 확인 쪽이나 오류를 냈으면 찾은 것이 아니므로 `찾지 않음` 이다. 그룹 고유 관행은 적용 판정을 하기 전에만 찾는다.
 - 같은 관행인데 그룹마다 숫자가 다르면(예: 변경 크기 상한) 차이를 그 그룹의 URL 과 함께 "반대 근거" 칸에 적고, 판정은 "조정" 을 기본으로 한다.
 - 그 그룹이 나중에 바꾼 관행은 지금 것을 적고 바뀐 시점을 남긴다.
 - 출처 없이 알고 있는 내용은 "모델 지식(미확인)" 으로 따로 적고, 적용 항목의 근거로 쓰지 않는다.
@@ -114,7 +120,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | 판정 | 뜻 |
 |---|---|
 | 적용 | 그대로 계획에 넣는다 |
-| 조정 | 규모나 제약에 맞게 줄이거나 바꿔 넣는다. 무엇을 바꿨는지 적고, 끝에 `까닭: <이 작업의 규모나 제약>` 으로 왜 바꿨는지 적는다 |
+| 조정 | 규모나 제약에 맞게 줄이거나 바꿔 넣는다. 무엇을 바꿨는지 적고, 끝에 `까닭(전제 <번호>): <왜>` 로 어느 전제 때문인지 적는다. 번호는 `적용 대상 전제` 를 `;` 로 나눈 차례이고, `check` 가 그 전제의 글로 바꾼다. 맞는 전제가 없으면 그 줄에 더한다 |
 | 제외 | 이 작업에는 맞지 않는다. 이유를 적는다(규모, 비용, 규제, 팀 구성 등) |
 
 - 판정 칸에는 적용, 조정, 제외 가운데 한 낱말만 쓴다. 조건이 붙는 것(예: 특정 DB 엔진일 때만)은 "조정" 으로 하고 조건을 옆 칸에 적는다.
@@ -149,7 +155,7 @@ Node 가 없거나 파일을 쓸 수 없을 때만 표와 답을 손으로 채�
 # 전문가 작업 방식: <분야>
 
 - 분야: <좁힌 분야와 그 이유>
-- 적용 대상 전제: <팀 규모, 조직 형태, 규제, 일정. 가정이면 가정이라고 적음>
+- 적용 대상 전제: <팀 규모>; <조직 형태>; <규제>; <일정>; <이 작업의 제약이나 정해지지 않은 것>. 가정이면 가정이라고 적음
 - 조사 시각: <YYYY-MM-DD>
 
 ## 분야의 중심 방법
