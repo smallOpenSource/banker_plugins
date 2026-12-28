@@ -346,6 +346,41 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
   } finally { server.kill(); }
 });
 
+test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장만 실패했으면 웹 조사 불가로 받지 않음", async () => {
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") r.statusCode = 404; r.end("x".repeat(100000)); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
+    const env = { ...process.env, NO_PROXY: "*", no_proxy: "*", CLAUDECODE: "1" };
+    const dead = (n) => ({ tool: "curl", url: `http://${["localhost", "dead-1.invalid", "dead-2.invalid"][n]}:1/`, error: "curl: (7) Failed to connect" });
+    inFolder((dir) => {
+      const file = join(dir, "offline.json");
+      const go = (cause, ...tried) => { writeFileSync(file, JSON.stringify({ cause, tried })); const r = spawnSync(process.execPath, [script, "offline", file], { encoding: "utf8", env }); return { status: r.status, out: r.stdout + r.stderr }; };
+      for (const [at, code] of [["/doc", 200], ["/gone", 404]]) {
+        const { status, out } = go("연결 안 됨", { ...dead(0), url: `${site}${at}` }, dead(1), dead(2));
+        assert.equal(status, 1, out);
+        assert.match(out, NOT_YET);
+        assert.match(out, new RegExp(`"웹 조사 불가" 가 아님\\. 이 스크립트가 방금 응답을 받음: 127\\.0\\.0\\.1 HTTP ${code}\\. 웹은 열림`));
+        assert.ok(out.includes(`fetch "${join(dir, "research.json")}" "${site}${at}" --find `), out);
+        assert.doesNotMatch(out, /\[보낼 글\]/);
+      }
+      const none = go("연결 안 됨", dead(0), dead(1), dead(2));
+      assert.equal(none.status, 0, none.out);
+      assert.match(none.out, /^\[보낼 글\]\n웹 조사 불가: `curl` localhost: curl: \(7\)/, "정말 연결되지 않으면 그대로 냄");
+      // 2026-12-28 macOS Codex 세션의 오류와, 가득 찬 디스크와 읽기 전용 자리의 오류
+      for (const error of ["curl: (56) Failure writing output to destination, passed 1369 returned 4294967295", "curl: (23) Failed writing body (0 != 1369)", "Warning: Failed to open the file /tmp/x: Permission denied", "write /tmp/x: No space left on device", "tee: /tmp/x: Read-only file system"]) {
+        for (const cause of ["연결 안 됨", "승인 거절"]) {
+          const { status, out } = go(cause, { ...dead(0), error }, dead(1), dead(2));
+          assert.equal(status, 1, error);
+          assert.match(out, /저장하지 못한 오류임: [^\n]*웹은 열림\n[^]*\[다음 할 일\]\n[^\n]* fetch "/, error);
+        }
+      }
+      // 거절된 승인과 네트워크의 권한 오류는 저장 실패가 아니고, 거절된 뒤에는 열어 보지 않는다
+      for (const error of ["Permission denied", "connect EACCES 1.2.3.4:443", "Operation not permitted"]) assert.equal(go("승인 거절", { tool: "curl", url: `${site}/doc`, error }).status, 0, error);
+      assert.equal(go("도구 없음", { tool: "WebSearch" }, { tool: "WebFetch", url: `${site}/doc` }).status, 0, "꺼진 도구는 셸로 돌아가지 않음");
+    });
+  } finally { server.kill(); }
+});
+
 test("근거 대목의 코드는 글자 그대로 한 줄로 나감", () => {
   const out = render(whole((d) => { d.claims[1].sources[0].quote = "a ||\n  b"; }));
   assert.match(out, /\n- C-1 [^\n]*#rm: a \|\| b\n/);
@@ -379,6 +414,7 @@ test("offline 명령: 파일이 없으면 꼴을 알리고, 맞으면 [보낼 �
   session(({ made, dir, put }) => {
     const file = join(dir, "offline.json"), go = () => run("offline", file);
     assert.ok(made.out.includes(`offline "${file}"`), made.out);
+    assert.match(made.out, /셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음[^\n]* fetch "/);
     assert.equal(go().status, 1);
     assert.match(go().out, NOT_YET);
     put("offline.json", { cause: "승인 거절", tried: [] });
