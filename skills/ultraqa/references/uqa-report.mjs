@@ -23,6 +23,7 @@ export const NOTES = {
   boundary: "<적용한 안전 경계 한 문장>",
   diagnosis: ["<실패마다 한 문장: 근본 원인과 사용자 영향>"],
   fixes: ["<고침마다 한 문장: 바꾼 것과 까닭. 되돌린 실험도>"],
+  harness: ["<제품이 아니라 하네스의 잘못이던 실패마다 한 문장: 행 번호와 고친 것>"],
   risks: ["<위험마다 한 문장>"],
   decide: ["<정하거나 할 일마다 한 문장>"],
   reported: ["<실행기 없이 손으로 돌린 명령마다 한 문장: 명령과 결과>"],
@@ -124,9 +125,18 @@ function commandLines(observed, short) {
   });
 }
 
+// A goal gate's record or a scenario's. Any other is a probe of a harness that called the runner on this folder again:
+// it is listed with the commands, never as a failure found.
+const ofGoal = (gates, r) => gates.includes(r.id) || String(r.id).startsWith("scenario-");
+
+// A scenario that failed and then passed on the same tree: the product did not change, its harness was put right or it
+// wavers. One that runs a gate's own command has no harness.
+const healed = (r, observed, gates) => String(r.id).startsWith("scenario-") && !observed.some((x) => gates.includes(x.id) && x.cmd === r.cmd)
+  && observed.some((x) => x.id === r.id && x.seq > r.seq && x.verdict === "pass" && x.fingerprint === r.fingerprint);
+
 // The failures found: one command failing one way is one, whatever run ids and cycles recorded it. A gate's command is
-// named as it is, a scenario's by its row when a row cites it.
-function failuresOf(observed, rows, short) {
+// named as it is, a scenario's by its row when a row cites it. `healed`: no failure of the product, as far as records tell.
+function failuresOf(observed, rows, short, gates) {
   const by = new Map();
   for (const r of observed.filter((x) => x.verdict !== "pass")) {
     const key = `${r.cmd}\0${String(r.signature).slice(String(r.id).length + 1)}`;
@@ -135,10 +145,10 @@ function failuresOf(observed, rows, short) {
   return [...by.values()].map((bad) => {
     const runs = observed.filter((r) => r.cmd === bad[0].cmd), last = runs.at(-1);
     const row = rows.find((r) => runs.some((x) => x.seq === r.evidenceRef));
-    const gate = runs.some((r) => !String(r.id).startsWith("scenario-"));
+    const gate = runs.some((r) => gates.includes(r.id));
     const name = row && !gate ? row.id : code(clip(short(bad[0].cmd)));
     const ids = [...new Set(bad.map((r) => r.id))].join(", ");
-    return { name, line: `${name}(${ids}): ${runsText(bad)}. 마지막 실행 [기록 ${last.seq}] ${last.verdict}` };
+    return { name, healed: bad.every((r) => healed(r, observed, gates)), line: `${name}(${ids}): ${runsText(bad)}. 마지막 실행 [기록 ${last.seq}] ${last.verdict}` };
   });
 }
 
@@ -148,7 +158,7 @@ function namesOf(failures) {
   return [...n].map(([name, count]) => (count > 1 ? `${name} ${count}건` : name));
 }
 
-const rowLine = (r, short) => `| ${[r.id, r.class, r.model, r.intent, r.command, r.expected, r.status, r.status === "excluded" ? r.excludeReason : r.evidenceRef, r.cleanup].map((v) => cell(short(v))).join(" | ")} |`;
+const rowLine = (r, short) => `| ${[r.id, r.class, r.model, r.intent, r.command, r.expected, r.status, r.status === "excluded" ? r.excludeReason : [r.evidenceRef, r.touches].filter(Boolean).join(". 실행하는 저장소 파일: "), r.cleanup].map((v) => cell(short(v))).join(" | ")} |`;
 
 function headLines({ state, st }) {
   if (!state.finished) return ["ULTRAQA 끝 판정 없음: finish 를 거치지 않음"];
@@ -178,15 +188,18 @@ function clip(s) {
   if (cut.split("`").length % 2 === 0) cut = cut.slice(0, cut.lastIndexOf("`")).trimEnd();
   return `${cut} (줄임)`;
 }
-// A note's first sentence, with no full stop: a mark after a Hangul syllable or two other letters ("1. " or "e.g. " ends none).
-const firstOf = (s) => clip((/^.*?(?:[가-힣]|[^\s.]{2})[.!?](?=\s|$)/.exec(s)?.[0] ?? s).replace(/[.\s]+$/, ""));
+// A note's first sentence, with no full stop: a point after a Hangul syllable or two other letters ("1. " or "e.g. " ends
+// none), ! and ? after a Hangul syllable only (an input such as Hello, World! goes on).
+const firstOf = (s) => clip((/^.*?(?:(?:[가-힣]|[^\s.]{2})\.|[가-힣][!?])(?=\s|$)/.exec(s)?.[0] ?? s).replace(/[.\s]+$/, ""));
 const brief = (list, none, max = 2) => (list.length ? list.slice(0, max).map(firstOf).join(". ") + (list.length > max ? ` (${list.length - max}개 더, 보고서에 있음)` : "") : none);
 
-// How each goal gate last went, as the runner recorded it.
+// How each goal gate last went, as the runner recorded it, with the scenarios that ran the same command (the flaky row's).
 function seenLine(gates, observed) {
   const last = gates.map((g) => {
-    const runs = observed.filter((r) => r.id === g), r = runs.at(-1);
-    return r ? `${code(clip(String(r.cmd)))} ${runs.length}번, 마지막 ${resultOf(r)} [기록 ${r.seq}]` : g === "interactive" ? "" : `${g} 돌리지 않음`;
+    const own = observed.filter((r) => r.id === g), cmd = own.at(-1)?.cmd;
+    const runs = observed.filter((r) => r.id === g || (r.cmd === cmd && String(r.id).startsWith("scenario-"))), r = runs.at(-1);
+    const split = runs.length > own.length ? `(게이트 ${own.length}번, 같은 명령의 시나리오 ${runs.length - own.length}번)` : "";
+    return own.length ? `${code(clip(String(cmd)))} ${runs.length}번${split}, 마지막 ${resultOf(r)} [기록 ${r.seq}]` : g === "interactive" ? "" : `${g} 돌리지 않음`;
   }).filter(Boolean);
   return [...last, `실행기 기록 모두 ${observed.length}개`].join(". ");
 }
@@ -195,9 +208,11 @@ function countLine(rows, observed) {
   const ran = new Set(observed.filter((r) => String(r.id).startsWith("scenario-")).map((r) => r.id)).size;
   if (!rows.length) return `행렬에 적은 것 없음. 실행기로 돌린 시나리오 ${ran}개${ran ? "의 기록은 보고서에 있음" : ""}`;
   const n = (s) => rows.filter((r) => r.status === s).length;
-  return `통과 ${n("pass")}, 실패 ${n("fail")}, 막힘 ${n("blocked")}, 돌리지 않음 ${n("excluded")}`;
+  const cited = rows.filter((r) => r.status !== "excluded" && observed.some((x) => x.seq === r.evidenceRef)).length;
+  return `행렬 ${rows.length}행 가운데 기록이 있는 행 ${cited}. 통과 ${n("pass")}, 실패 ${n("fail")}, 막힘 ${n("blocked")}, 돌리지 않음 ${n("excluded")}`;
 }
 
+const MENDED = "저장소를 고치지 않고 통과로 바뀐 것(하네스를 고쳤거나 흔들림)";
 const LIMITS = "- 종료 조건: COMPLETE, 순환 5회, 같은 실패 3회, 안전 경계, 소스로 고칠 수 없는 실패, 환경 오류";
 const TABLE = ["| ID | 분류 | 사용자/공격자 모델 | 시나리오 | 명령/하네스 | 기대 신호 | 상태 | 증거(기록 번호)나 뺀 까닭 | 정리 |", "|---|---|---|---|---|---|---|---|---|"];
 
@@ -210,21 +225,23 @@ function riskLines(rows, notes) {
 export function buildReport({ d, state, evidence, rows, st, files, notes, outside, max }) {
   const short = shortener(d, state.repo);
   const observed = evidence.filter((r) => r.kind === "observed");
-  const failures = failuresOf(observed, rows, short);
+  const all = failuresOf(observed.filter((r) => ofGoal(state.gates, r)), rows, short, state.gates);
+  const failures = all.filter((f) => !f.healed), mended = all.filter((f) => f.healed);
+  const probes = observed.filter((r) => !ofGoal(state.gates, r));
   const diff = changes(state.files, files);
   const told = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.map(short)]));
   const said = [...evidence.filter((r) => r.kind === "reported").map((r) => `${r.id} 순환 ${r.iter}: ${cell(short(r.text))}`), ...told.reported];
-  const wants = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, fixes: !diff || diff.changed.length > 0 };
+  const wants = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, harness: mended.length > 0, fixes: !diff || diff.changed.length > 0 };
   const missing = Object.keys(wants).filter((k) => wants[k] && !told[k].length);
-  const run = { d, state, rows, st, outside, max, short, observed, failures, told, said, tree: treeLines(diff), none: (k) => (wants[k] ? NONE : "없음") };
+  const run = { d, state, rows, st, outside, max, short, observed, failures, mended, probes, told, said, tree: treeLines(diff), none: (k) => (wants[k] ? NONE : "없음") };
   return { short: (last) => shortText(run, last), full: fullText(run), missing };
 }
 
 // What the user reads: each line stands for a section of the file its last line names.
-function shortText({ state, rows, st, outside, observed, failures, told, said, tree, none }, last) {
+function shortText({ state, rows, st, outside, observed, failures, mended, told, said, tree, none }, last) {
   return [
     ...headLines({ state, st }), "",
-    `- 찾은 실패: ${failures.length ? `${failures.length}건(${some(namesOf(failures), 5)})` : "관측한 실패 없음"}`,
+    `- 찾은 실패: ${failures.length ? `${failures.length}건(${some(namesOf(failures), 5)})` : "관측한 실패 없음"}${mended.length ? `. ${MENDED} ${mended.length}건(${some(namesOf(mended), 5)})은 세지 않음` : ""}`,
     `- 진단: ${brief(told.diagnosis, none("diagnosis"))}`,
     `- 고침: ${brief(told.fixes, none("fixes"))}`,
     `- ${tree.brief}`,
@@ -238,7 +255,7 @@ function shortText({ state, rows, st, outside, observed, failures, told, said, t
   ].join("\n");
 }
 
-function fullText({ d, state, rows, st, outside, max, short, observed, failures, told, said, tree, none }) {
+function fullText({ d, state, rows, st, outside, max, short, observed, failures, mended, probes, told, said, tree, none }) {
   const part = (key, label) => (told[key].length ? told[key] : [none(key)]).map((l) => `- ${label}: ${l}`);
   return [
     "# UltraQA 보고서", `- ${code("$REPO")} 는 저장소 ${code(state.repo)}, ${code("$D")} 는 실행 폴더 ${code(d)}`,
@@ -246,7 +263,9 @@ function fullText({ d, state, rows, st, outside, max, short, observed, failures,
     "", "## 시나리오 행렬", ...(rows.length ? [...TABLE, ...rows.map((r) => rowLine(r, short))] : [`- ${NONE}`]),
     "", "## 실행한 명령(관측)", ...orNone(commandLines(observed, short)),
     "", "## 신고(판정에 쓰지 않음)", ...(said.length ? said : ["없음"]).map((l) => `- ${l}`),
-    "", "## 찾은 실패", ...(failures.length ? failures.map((f) => f.line) : ["관측한 실패 없음"]).map((l) => `- ${l}`), ...part("diagnosis", "진단"),
+    "", "## 찾은 실패", ...(failures.length ? failures.map((f) => f.line) : ["관측한 실패 없음"]).map((l) => `- ${l}`),
+    ...mended.map((f) => `- 세지 않음, ${MENDED}: ${f.line}`), ...(mended.length || told.harness.length ? part("harness", "하네스 잔해") : []),
+    ...commandLines(probes, short).map((l) => `- 세지 않음, 목표 게이트도 시나리오도 아닌 기록: ${l}`), ...part("diagnosis", "진단"),
     "", "## 적용한 고침", `- ${tree.fixed}`, ...part("fixes", "고침"),
     "", "## 정리와 되돌림", "- 실행 폴더: 이 보고서를 남긴 뒤 지움. 지우지 못했으면 답에 적음", `- 실행 폴더 밖의 정리 경로(지우지 않음): ${outside.map(code).join(", ") || "없음"}`, `- ${tree.had}`,
     "", "## 남은 위험", ...riskLines(rows, told), "", "## 사용자가 정할 것", ...part("decide", "할 일"), "", "## 기계 판정", ...verdictLines({ state, st, max }),
