@@ -709,7 +709,7 @@ const startOf = (dir, stage) => {
 test("a start and show hand back the way back into the chain for the inner skill's args", () => {
   const dir = runUpTo("interview");
   const { handoff } = startOf(dir, "plan");
-  assert.equal(handoff, `이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`node "${LEDGER}" show "${slash(dir)}"\` 를 돌려 출력의 now 를 이어서 한다. build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다.`);
+  assert.equal(handoff, `이 스킬이 끝나면 그 글로 턴을 끝내지 말고, 같은 턴에서 \`node "${LEDGER}" show "${slash(dir)}"\` 를 돌려 출력의 now 를 이어서 한다. build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다. 사용자에게 묻고 그 답을 기다리며 턴을 끝낼 때는 먼저 \`node "${LEDGER}" wait "${slash(dir)}" --ask "<물은 것>"\` 를 돌린다.`);
   assert.equal(showOf(dir).handoff, handoff, "show gives it again");
   assert.ok(!readFileSync(join(dir, "events.jsonl"), "utf8").includes("handoff"), "the ledger keeps no copy");
   const command = /`node "([^"]+)" show "([^"]+)"`/.exec(handoff);

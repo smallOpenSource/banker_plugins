@@ -2,6 +2,13 @@
 name: ultra-chain
 description: "조사부터 결과 공유까지 한 명령으로 잇는 개발 연쇄. 9단계를 차례로 진행: 자료 조사, 모호성 제거, 검토자 3명 이상의 합의 계획, 목업 승인, 비판 검증 구현. 이어서 실제 OS 테스트박스 시험과 합의 검증, 시각 검토, 과정 시각화, 결과 공유. 사람이 볼 곳은 인터뷰의 취향 질문과 목업 승인으로 줄임. 'ultra-chain'/'울트라 체인'/'조사부터 공유까지'/'전 과정 연쇄' 시 사용. 부르기 전에 고름: 작은 수정은 `ralph`. 불렸으면 작업이 작아 보여도 단계를 모두 밟음."
 argument-hint: "[--agents=N] [--codex[=<model>]] [--gemini[=<model>]] [--opencode[=<provider/model>]] [--boxes=all|none|<이름,...>] [--skip=<단계,...>] [--run=<실행 폴더> --from=<단계>] [--auto] [--max=N] <작업 설명>"
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: node
+          args: ["${CLAUDE_PLUGIN_ROOT}/skills/ultra-chain/references/chain-stop.mjs"]
+          timeout: 30
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -64,6 +71,7 @@ ultra-chain 이 직접 하는 일은 여섯 가지다.
 - 단계는 순서대로 한다. 앞 단계의 게이트를 넘어야 다음 단계로 간다. 두 단계의 루프를 동시에 돌리지 않는다.
 - 다음 단계의 산출물(계획, 목업, 코드, 실제 출력과 그 생성 스크립트)은 앞 단계의 `done`(또는 `skipped`)과 그 단계의 `started` 를 기록한 뒤에 쓴다. 앞 단계의 산출물 쓰기나 끝 기록과 한 명령에 묶지 않는다(예: `02-spec.md` 를 쓰는 명령에서 계획 파일을 함께 쓰지 않는다).
 - **안쪽 스킬의 끝은 연쇄의 끝이 아니다.** deep-research, lfm, ultra-interview, ralplan, ralph, ralph-qa 가 보고를 답으로 내라거나 거기서 멈추라고 해도 그 글로 턴을 끝내지 않는다. 같은 턴에서 `show` 의 `now` 를 보고, 결과를 그 단계의 파일로 쓰고, 끝을 기록하고, 다음 단계를 시작한다. 턴은 사용자의 답을 기다릴 때, `stopped` 를 기록했을 때, 9단계를 마쳤을 때만 끝낸다.
+  - Claude Code 에서는 이 스킬의 Stop 훅(`chain-stop.mjs`)이 그 밖의 끝을 막고 `now` 를 다시 낸다. 물음을 글로 보내고 턴을 끝낼 때는 먼저 `node "<S>/references/chain-ledger.mjs" wait "<run>" --ask "<물은 것>"` 을 돌린다. 사용자가 이 훅을 끄려면 환경 변수 `BANKER_NO_CHAIN_CONTINUE=1` 을 주고 Claude Code 를 연다.
 - 자기 채점하지 않는다. 계획과 결과는 독립 검토자가 판정하고, 시각 판정도 만든 맥락이 아닌 에이전트가 한다.
 - 돌려 보지 않은 것은 통과로 적지 않는다. 미검증으로 적는다.
 - OS 시험은 등록된 테스트박스에서만 한다. 박스가 없거나 접속되지 않으면 그 OS 는 미검증이다. GitHub 러너나 CI 를 돌리려는 push 로 대신하지 않는다.
