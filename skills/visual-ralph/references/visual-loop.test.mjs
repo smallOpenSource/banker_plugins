@@ -258,6 +258,32 @@ test("a smaller size of the picture's own shape: the shot of that size is right,
   assert.match(done.stdout, /^visual-ralph: 완료\n/);
 });
 
+test("a picture shot at a scale of 1.25 or 1.5: the shot of its size goes through, and doing what a refusal says always does", (t) => {
+  for (const [viewport, ref] of [["1280x720", [1920, 1080]], ["1536x864", [1920, 1080]], ["960x540", [1920, 1080]], ["1440x960", [1536, 1024]], ["1080x720", [1536, 1024]], ["900x600", [1536, 1024]], ["1280x720", [800, 600]]]) {
+    const [vw, vh] = viewport.split("x").map(Number);
+    const why = rightSize([7, 7], ref, viewport);
+    const scale = Number(/배율 ([\d.]+)\)$/.exec(why)[1]);
+    assert.equal(rightSize([vw * scale, vh * scale], ref, viewport), null, `${viewport}: ${why}`);
+    if (/^\d/.test(why)) assert.ok(why.startsWith(`${vw * scale}x${vh * scale}(`), why);
+  }
+  for (const [viewport, scale] of [["1280x720", "1.5"], ["1536x864", "1.25"]]) {
+    const { home, dir, run, verdict } = setup(t);
+    const goal = join(home, "크게.png");
+    writeFileSync(goal, picture(80, 9, 1920, 1080));
+    assert.equal(run("approve", "--reference", goal, "--viewport", viewport, "--said", `크게.png 와 같게, 화면은 ${viewport} 으로`).status, 0);
+    writeFileSync(join(dir, "shot-1.png"), picture(80, 9, ...viewport.split("x").map(Number)));
+    assert.ok(run("next").stdout.includes(`맞는 크기는 1920x1080(viewport ${viewport}, 배율 ${scale})`));
+    writeFileSync(join(dir, "shot-1.png"), picture(80, 9, 1920, 1080));
+    assert.match(run("next").stdout, /\n다음 할 일: 판정\./);
+    assert.doesNotMatch(readFileSync(join(dir, "diff-1.md"), "utf8"), /크기가 달라|면 전체/);
+    verdict(1, 97);
+    assert.equal(run("next").status, 0);
+    const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(done.stdout, /^visual-ralph: 완료\n/);
+  }
+});
+
 test("the report: every reason it is not done, then the finished lines", (t) => {
   const { dir, approve, run, shot, verdict } = setup(t);
   approve("목표.png 와 같게 160x120 으로");

@@ -202,14 +202,15 @@ function settle(dir, shots) {
 const sizeIn = (file) => [16, 20].map((at) => readFileSync(file).readUInt32BE(at));
 
 /**
- * What size a shot should have, null when it is right. A reference of the viewport's size (or a whole multiple of it,
- * shot at that scale) is met exactly. Any other is a longer page, or the user chose another size than the picture's,
- * be it one of the same shape (1536x1024 at 1440x960): there the width is the viewport's, at any whole scale.
+ * What size a shot should have, null when it is right. A reference of the viewport's size, or of that size at a scale in
+ * quarters as screens have (1.25, 1.5, 2), is met exactly. Any other is a longer page, or the user chose another size
+ * than the picture's, be it one of the same shape (1536x1024 at 1440x960): there the width is the viewport's, at any
+ * whole scale.
  */
 export function rightSize([w, h], [rw, rh], viewport) {
   const [vw, vh] = viewport.split("x").map(Number);
   const scale = rw / vw;
-  if (Number.isInteger(scale) && rh === vh * scale) return w === rw && h === rh ? null : `${rw}x${rh}(viewport ${viewport}, 배율 ${scale})`;
+  if (scale >= 1 && Number.isInteger(scale * 4) && rh === vh * scale) return w === rw && h === rh ? null : `${rw}x${rh}(viewport ${viewport}, 배율 ${scale})`;
   return w > 0 && w % vw === 0 ? null : `너비 ${vw}(viewport ${viewport}, 배율 1)`;
 }
 
