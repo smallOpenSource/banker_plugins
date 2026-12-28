@@ -185,7 +185,7 @@ const run = doc({ runId: text, title: text, kind: oneOf('ui'), input: obj({ path
   clock: obj({ startAt: time, timezone: text }), randomSeed: text,
   request: obj({ country: nullable(text), audience: nullable(text), panel: nullable(count), observations: arr(obj({ id: text, text, source: str })) }),
   previewLimits: obj({ ...Object.fromEntries(LIMIT_KEYS.map((k) => [k, count])), missingShare: share }),
-  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), presentedSha256: opt(sha), shownAt: opt(time), look: opt(look) }, (c, problem) => {
+  checkpoints: arr(obj({ n: oneOf(1, 2), openedAt: time, closedAt: orEmpty(time), inputFollowUps: oneOf(0, 1), sentBack: opt(bool), presentedSha256: opt(sha), shownAt: opt(time), look: opt(look) }, (c, problem) => {
     if (c.closedAt && Date.parse(c.closedAt) < Date.parse(c.openedAt)) problem('답을 받은 시각이 연 시각보다 빠름');
   })),
   phases: map(phase) }, (d, problem) => {
