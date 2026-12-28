@@ -83,8 +83,9 @@ done
 exec java -jar "$HOME/bin/plantuml.jar" -Playout=smetana "$@"   # dot 이 없으면 jar 에 든 Smetana 로 배치
 EOF
 chmod +x ~/bin/plantuml
-case ":$PATH:" in *":$HOME/bin:"*) echo "PATH: ~/bin 이 이미 PATH 에 있어 ~/.bashrc 를 바꾸지 않음" ;; *) if grep -qsxF 'export PATH="$HOME/bin:$PATH"' ~/.bashrc; then echo "PATH: ~/.bashrc 에 이미 있던 줄이라 바꾸지 않음"; elif echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc; then echo "PATH: ~/.bashrc 에 새 줄을 붙임"; else echo "PATH: ~/.bashrc 에 붙이지 못함"; fi ;; esac   # 다시 돌려도 한 줄
+bash "<S>/scripts/path-line.sh"   # 새 터미널에서 plantuml 이 잡히게 함. 다시 돌려도 한 줄
 ```
+- `path-line.sh` 는 로그인 셸이 읽는 파일에 PATH 줄을 붙이고, 고친 파일을 `PATH:` 줄로 낸다. zsh 는 `~/.zshrc`(`ZDOTDIR` 이 있으면 그 폴더), Linux 의 bash 는 `~/.bashrc`, macOS 의 bash 는 `~/.bash_profile`(없고 `~/.bash_login` 이나 `~/.profile` 이 있으면 그것)이다.
 - 완성본만 `plantuml.jar` 이름을 얻는다. 받다가 끊겨 조각이 남았으면 따로 지운다: `rm -f ~/bin/plantuml.jar.part`. 위 블록에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 그 경로만 보고한다.
 - **graphviz(dot)**: PlantUML 의 컴포넌트류(component, class, state, usecase)가 요구. `dnf install -y graphviz`(root) / mac 은 아래 블록, Windows 는 그 아래 스크립트. 없으면 위 래퍼가 `-Playout=smetana` 로 그림(받을 것 없음. component, class, state, usecase 1.2026.6 실측). jar 를 이 옵션 없이 직접 부르면 종료 0 인데 그림 대신 `Dot executable does not exist` 글만 든 파일이 나옴(정직 안내).
 ```bash
@@ -128,8 +129,8 @@ Windows 는 새 터미널에서도 되는지 따로 본다:
 보고에 빠뜨리지 않을 것:
 - Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다. 줄이거나 합치지 않는다.
 - 그 밖에 친 설치 명령(python, venv, pip 등)은 하나씩 명령과 종료 코드를 적고, 실패했으면 오류의 마지막 줄도 적는다. 다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다.
-- 만들거나 바꾼 것(파일, 폴더, PATH, `~/.bashrc`)은 모두 경로와 함께 변경에 적는다.
-- `PATH:` 로 시작하는 줄은 그대로 옮긴다. 블록을 두 번 돌렸으면 처음 나온 줄이다. 뒤에 `~/.bashrc` 를 다시 읽은 것으로 원래 있었다고 적지 않는다.
+- 만들거나 바꾼 것(파일, 폴더, PATH, `PATH:` 줄에 나온 셸 설정 파일)은 모두 경로와 함께 변경에 적는다.
+- `PATH:` 로 시작하는 줄은 그대로 옮긴다. 블록을 두 번 돌렸으면 처음 나온 줄이다. 뒤에 그 파일을 다시 읽은 것으로 원래 있었다고 적지 않는다.
 - 시스템 `python3` 의 유무와 판은 설치가 끝난 뒤 `command -v python3 && python3 --version` 으로 다시 본 것만 적는다. dnf 의 `python3.11` 은 `python3` 이름도 등록할 수 있어 0절의 값과 달라진다.
 
 4-field 보고(첫 보고부터 한글로 쓴다. 사용자가 다른 언어로 말했으면 그 언어): 변경(설치 항목·venv 경로·env 파일) / Evidence(위 출력) / 검증(import·-version OK) / Unknown(관리자 권한 라이브러리 미설치 등).
@@ -138,6 +139,6 @@ Windows 는 새 터미널에서도 되는지 따로 본다:
 - **system pip 빌드 벽**: RHEL8 등에서 Pillow sdist 빌드 실패 → 최신 pip + venv 로 **wheel** 설치가 안전. 안 되면 dnf dev 헤더 or conda(정직 보고).
 - **python 경로 혼선**: 설치 python 과 소비 스킬 python 이 다르면 `ModuleNotFoundError` → 선택한 `$PY` 명시·재사용.
 - **plantuml java/dot 의존**: java 없으면 렌더 불가, dot 없이 jar 를 직접 부르면 컴포넌트류는 종료 0 인데 오류 글만 든 그림이 나옴(래퍼나 `-Playout=smetana` 로 부르면 됨) → 정직 안내. 종료 코드로 판정하지 않음.
-- **PATH 미적용**: `~/.bashrc` 는 새 셸에만 → 현재 셸엔 `source ~/.bashrc` 또는 절대경로.
+- **PATH 미적용**: 붙인 줄은 새 셸에만 → 현재 셸엔 `PATH:` 줄에 나온 파일을 `source` 하거나 절대경로.
 
 ARGUMENTS: [--python <path>] [--ask] (없으면 자동 감지 — 전용 venv 우선)

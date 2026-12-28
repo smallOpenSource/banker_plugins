@@ -2279,8 +2279,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // On Windows the model put its own winget flags in, left the failed commands and half of what it changed out of the
     // report, and had to make up a wrapper and a Java: one script does it and prints the lines to report.
     ['skills/docs-setup/SKILL.md', /^- \*\*Windows\*\* 는 [^\n]*이 한 줄을 그대로 친다[^]*^node "<S>\/scripts\/windows-setup\.mjs"$[^]*칠 명령을 낸다\. 다른 깃발을 붙여 직접 치거나 JRE 압축본을 받아 풀어 대신하지 않는다[^]*^보고에 빠뜨리지 않을 것:\n- Windows 는 `보고에 그대로 옮길 줄:` 아래의 줄을 모두 그대로 옮긴다[^]*다른 방법으로 성공했어도 실패한 명령을 뺀 채 적지 않는다/m, /^winget install /m],
-    // the session had just put the PATH line into ~/.bashrc, read the file back and said the line was already there; its first answer was in English
-    ['skills/docs-setup/SKILL.md', /"PATH: ~\/\.bashrc 에 새 줄을 붙임"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m],
+    // the line went into ~/.bashrc, which the zsh of macOS never reads; the session had just put it there, read the file back and said the line was already there; its first answer was in English
+    ['skills/docs-setup/SKILL.md', /^chmod \+x ~\/bin\/plantuml\nbash "<S>\/scripts\/path-line\.sh"[^]*^- `PATH:` 로 시작하는 줄은 그대로 옮긴다\.[^\n]*처음 나온 줄이다[^]*^4-field 보고\(첫 보고부터 한글로 쓴다/m, />> ~\/\.bashrc/],
     // a new Windows process gets the Machine PATH before the User PATH, so an old Machine java still wins; the text said the opposite
     ['skills/setup-java/SKILL.md', /'DoNotExpandEnvironmentNames'[^]*'ExpandString'[^]*'where java'[^]*Machine 이 앞이고 User 가 뒤다[^]*관리자 PowerShell 에서 칠 명령[^]*"새 터미널에서 된다" 는 [^\n]*종료 0 [^\n]*에만 적는다[^]*LocalMachine\.OpenSubKey/, /PATH 우선순위가 앞선다|SetEnvironmentVariable\('PATH'/i],
     ['skills/setup-pwsh/SKILL.md', /Get-AppxPackage -Name Microsoft\.WindowsTerminal[^]*0절에서 없던 것의 줄만 부른다[^\n]*업그레이드한다[^]*0x80073d19[^\n]*winget install --id Microsoft\.PowerShell -e --installer-type wix/, /스스로 skip/],

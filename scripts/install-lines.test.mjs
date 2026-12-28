@@ -330,30 +330,6 @@ test("docs-setup 의 plantuml 래퍼는 dot 이 없을 때만 Smetana 로 그리
   assert.equal(run(), plain);
 });
 
-test("docs-setup 은 ~/bin 을 PATH 에 더하는 줄을 ~/.bashrc 에 한 번만 붙임", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
-  const home = mkdtempSync(join(tmpdir(), "banker-bashrc-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const line = read("skills/docs-setup/SKILL.md").match(/^.*>> ~\/\.bashrc.*$/m)[0];
-  const rc = join(home, ".bashrc");
-  const run = (path) => {
-    const r = spawnSync("/bin/bash", ["--norc", "-c", line], { encoding: "utf8", env: { HOME: home, PATH: path } });
-    assert.equal(r.status, 0);
-    return r.stdout;
-  };
-  const add = 'export PATH="$HOME/bin:$PATH"\n';
-  assert.equal(run(`${home}/bin:/usr/bin:/bin`), "PATH: ~/bin 이 이미 PATH 에 있어 ~/.bashrc 를 바꾸지 않음\n");
-  assert.equal(existsSync(rc), false, "PATH 에 이미 있으면 붙이지 않음");
-  assert.equal(run("/usr/bin:/bin"), "PATH: ~/.bashrc 에 새 줄을 붙임\n");
-  assert.equal(run("/usr/bin:/bin"), "PATH: ~/.bashrc 에 이미 있던 줄이라 바꾸지 않음\n");
-  assert.equal(readFileSync(rc, "utf8"), add, "새 셸을 열기 전에 다시 돌려도 한 줄");
-  writeFileSync(rc, `# ${add}`);
-  run(`${home}/bin2:/usr/bin:/bin`);
-  assert.equal(readFileSync(rc, "utf8"), `# ${add}${add}`, "주석이나 비슷한 이름은 있는 것으로 보지 않음");
-  rmSync(rc);
-  mkdirSync(rc);
-  assert.equal(run("/usr/bin:/bin"), "PATH: ~/.bashrc 에 붙이지 못함\n");
-});
-
 test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 설정에 NODE_PATH 를 넣게 하지 않음", () => {
   // 이름만 준 require 는 같은 명령에서 프로젝트에 깔았을 때만 된다
   const bare = ({ text }) => [...text.matchAll(/\bnode (?:-e|-p|--eval|--print) [^\n]*?\brequire\('([^'./][^']*)'\)/g)].some(([, name]) => !isBuiltin(name));
