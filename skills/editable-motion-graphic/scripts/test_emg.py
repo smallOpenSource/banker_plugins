@@ -1569,6 +1569,7 @@ class Cli(unittest.TestCase):
         """emg: 못 본 것을 완료라 하지 않고, 물을 수 없으면 멈출 자리가 있음"""
         skill = documents()["SKILL.md"]
         self.assertEqual(skill.count("못 본 항목은 이름을 적어"), 1)
+        self.assertRegex(section(skill, "절차"), "맨 끝이 `지금 할 일` 이면 아직 마지막 답이 아니다.*사용자에게 묻지 않는다")
         last = section(skill, "절차").strip().split("\n")[-1]
         self.assertRegex(last, "새 프로젝트.*시안.*수정.*build --plan")
         self.assertRegex(section(skill, "런타임"), "request_user_input")
@@ -3757,9 +3758,53 @@ class Result(Cutting, unittest.TestCase):
                 self.assertIn(f"미완료: 못 본 항목이 없다면서 {lost} 확인 번호가 없거나 다름", head)
                 self.assertFalse({play, still} & set(re.findall(r"\d+", head)))
         line = self.said("APPROVE", of, "3. 재생", codes=("없음", still))
-        code, text = inside("report", root, "--verdict", line)
-        self.assertEqual(code, 0)
-        self.assertIn("못 본 항목이 있어 완료는 아님", text.splitlines()[0])
+        for want in (1, 0):  # 한 번 더 받게 하고, 그래도 남으면 그대로 보고한다
+            code, text = inside("report", root, "--verdict", line)
+            self.assertEqual(code, want)
+            self.assertIn("못 본 항목이 있어 완료는 아님", text.splitlines()[0])
+            self.assertEqual(text.splitlines()[-1], emg.ASK["unseen"][2 - want])
+
+    def test_unseen_names(self):
+        """emg: 못 본 항목에 정해진 이름이 아닌 것이 있으면 완료로 받지 않고, 묻지 말고 다시 받게 하며, 그 횟수에 끝이 있음"""
+        root = self.small()
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        # 2026-12-28 Rocky 8 세션의 두 줄. 네 항목을 다 보고도 report.json 의 알파를 다시 재지 않은 것을 못 본 것으로 셈
+        again = "알파 최솟값 직접 재측정"
+        over = "투명 바탕 합성의 직접 판정(알파 수치는 report.json 으로만 확인)"
+        for turn, unseen in enumerate((again, over, again)):
+            code, text = inside("report", root, "--verdict", self.said("APPROVE", of, unseen))
+            head, last = text.splitlines()[0], text.splitlines()[-1]
+            self.assertEqual(code, 1)
+            self.assertIn(f"미완료: 못 본 항목에 정해진 이름이 아닌 것이 있음({unseen.split('(')[0]})", head)
+            self.assertEqual(last, emg.ASK["names"][1 if turn < 2 else 2])
+        code, text = inside("report", root, "--verdict", self.said("APPROVE", of))
+        self.assertEqual((code, text.splitlines()[0]), (0, "editable-motion-graphic 완료"))
+        self.paint(root, alt="다른 글")
+        of = re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+        text = inside("report", root, "--verdict", self.said("APPROVE", of, again))[1]
+        self.assertEqual(text.splitlines()[-1], emg.ASK["names"][1], "새 결과는 처음부터 셈")
+
+    def test_unseen_field(self):
+        """emg: 못 본 항목 칸을 읽는 법. 없음 뒤에 붙은 것과 빠진 칸도 다 봤다는 말로 세지 않음"""
+        for field, want in (
+            ("못 본 항목: 없음, 서버: 띄움 2 끔 2", ([], [])),
+            ("못 본 항목: 없음", ([], [])),
+            ("못 본 항목: 3. 재생(서버가 안 뜸, 두 번), 대체, 서버: 띄움 0 끔 0", (["재생", "대체 그림"], [])),
+            ("못 본 항목: 영상 가운데 장, 첫 그림과 끝 그림", (["가운데 장", "첫 그림과 끝 그림"], [])),
+            ("못 본 항목: 없음, 재생, 서버: 띄움 2 끔 2", (["재생"], [])),
+            ("못 본 항목: 재생, ALPHA_MODE 태그, 서버: 띄움 2 끔 2", (["재생"], ["ALPHA_MODE 태그"])),
+            ("못 본 항목: 재생\nAPPROVE, 못 본 항목: 없음, 서버: 띄움 2 끔 2", (["재생"], [])),
+            ("못 본 항목: , 서버: 띄움 2 끔 2", ([], ["빈 칸"])),
+            ("서버: 띄움 2 끔 2", ([], ["못 본 항목 칸이 없음"])),
+        ):
+            with self.subTest(field):
+                self.assertEqual(emg._unseen(field), want)
+        form = documents()["check.md"]
+        names = ", ".join(dict.fromkeys(emg.ITEMS.values()))
+        self.assertIn(f"못 본 항목에는 이 네 이름만 쓴다: {names}. ", form)
+        for number, name in enumerate(("첫 그림과 끝 그림", "영상 가운데 장", "재생", "대체 그림"), 1):
+            self.assertRegex(form, rf"\n{number}\. {name}[(:]")
+        self.assertIn("알파와 크기는 본 것", form)
 
     def test_check_folder(self):
         """emg: 확인 폴더는 build 가 TMPDIR 안에 만들고, 다음 build 와 완료 보고가 지움. 남의 폴더는 지우지 않음"""
@@ -3825,12 +3870,12 @@ class Result(Cutting, unittest.TestCase):
         self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
         self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
         self.assertEqual(text.splitlines()[-1], "- 확인 판정: " + said("APPROVE", first))
-        for line, why in (
-            (said("APPROVE", first, "3. 재생"), "못 본 항목이 있어 완료는 아님"),
-            (said("APPROVE", first, servers="띄움 2 끔 1"), "서버를 모두 껐는지"),
+        for line, want, why in (
+            (said("APPROVE", first, "3. 재생"), 1, "못 본 항목이 있어 완료는 아님"),
+            (said("APPROVE", first, servers="띄움 2 끔 1"), 0, "서버를 모두 껐는지"),
         ):
             code, text = inside("report", root, "--verdict", line)
-            self.assertEqual(code, 0)
+            self.assertEqual(code, want)
             self.assertRegex(text, rf"^editable-motion-graphic 판정은 APPROVE\. [^\n]*{why}")
         self.assertEqual(number(), first)  # 바뀐 것이 없으면 앞 판정이 그대로 맞는다
         self.paint(root, alt="다른 글")

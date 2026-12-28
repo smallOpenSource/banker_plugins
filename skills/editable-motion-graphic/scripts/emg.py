@@ -89,7 +89,32 @@ MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상�
 CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
 CHECK_DIR = "emg-check-"  # 확인 에이전트가 쓰는 시스템 임시 폴더의 이름 앞
 CHECK_MARK = "check-dir.json"  # cache/ 에는 그 폴더의 자리, 그 폴더에는 어느 프로젝트의 것인지
-SEEN_ALL = r"못 본 항목: *없음"
+# 못 본 항목에 적을 수 있는 이름과 그 다른 꼴. references/check.md 의 1부터 4까지
+ITEMS = {
+    "첫 그림과 끝 그림": "첫 그림과 끝 그림",
+    "가운데 장": "가운데 장",
+    "영상 가운데 장": "가운데 장",
+    "재생": "재생",
+    "대체 그림": "대체 그림",
+    "대체": "대체 그림",
+}
+ASKED = "asked.json"  # 이 결과의 판정을 까닭마다 몇 번 다시 받게 했는지
+# 까닭마다 다시 받는 횟수의 끝, 그 전의 마지막 줄, 끝난 뒤의 마지막 줄
+ASK = {
+    "names": (
+        2,
+        "지금 할 일: 판정한 확인 에이전트에게 이어서 마지막 줄만 다시 받음. 이을 수 없으면 새로 띄움. build 는 다시 하지 않음. "
+        "넘길 글: 'cache/check.md 의 못 본 항목 규칙을 다시 읽고 마지막 줄만 다시 적을 것. 네 항목 가운데 못 본 것이 있으면 그 이름을 적을 것'. "
+        "받은 줄은 고치지 않고 report --verdict 에 줌. 사용자에게 묻지 않음",
+        "- 못 본 항목이 바르게 적힌 판정을 다시 받지 못함. 완료가 아님",
+    ),
+    "unseen": (
+        1,
+        "지금 할 일: 같은 결과로 확인 에이전트를 한 번 더 새로 띄워 처음부터 모두 판정받음. 줄 글은 cache/check.md 에 채워져 있음. build 는 다시 하지 않음. "
+        "받은 줄은 고치지 않고 report --verdict 에 줌. 사용자에게 묻지 않음",
+        "- 판정을 다시 받아도 못 본 항목이 남음. 완료가 아님",
+    ),
+}
 PAGE_FILES = ("player.js", "player.css", "index.html")
 # HyperFrames 는 모르는 글꼴을 Google Fonts 에서 받으면서 화면의 글자를 주소에 싣는다.
 # 닫힌 프록시를 줘서 node 가 밖으로 나가는 길을 막는다. 자기 PC 안의 주소는 그대로 둔다.
@@ -1514,16 +1539,56 @@ def report(folder, verdict):
     saved = _read_json(root / "cache" / LINES)
     if not saved or saved["number"] != _result_number(root / "out"):
         raise Stop(1, "마지막 build 가 낸 결과가 아님. build 를 다시 돌릴 것")
-    why = _verdict_gap(verdict, saved["number"])
+    why, left = _verdict_gap(verdict, saved["number"]), CHECK_LEFT
+    known, odd = _unseen(verdict)
+    if odd and not why:
+        why = f"못 본 항목에 정해진 이름이 아닌 것이 있음({', '.join(odd)})"
+        _, left = _ask_again(root, saved["number"], "names")
     lost = "" if why else _left_unseen(verdict)
     head = f"미완료: {why}" if why else f"판정은 APPROVE. {lost}" if lost else "완료"
     print(f"editable-motion-graphic {head}", *saved["lines"], sep="\n")
     print(f"- 확인 판정: {verdict or '받지 않음'}")
     if why:
-        print(CHECK_LEFT)
-    elif not lost:
+        print(left)
+        return 1
+    if known:
+        again, left = _ask_again(root, saved["number"], "unseen")
+        print(left)
+        return 1 if again else 0
+    if not lost:
         _drop_check_dir(root)
-    return 1 if why else 0
+    return 0
+
+
+def _unseen(verdict):
+    """판정의 못 본 항목을 정해진 이름과 그 밖의 것으로 나눈다. 둘 다 비어야 모두 본 것이다."""
+    fields = re.findall(r"못 본 항목 *: *(.*?)(?:,? *서버 *:|$)", verdict, re.M)
+    if not fields:
+        return [], ["못 본 항목 칸이 없음"]
+    known, odd = [], []
+    for field in fields:
+        # 괄호 안은 까닭이다. 그 안의 쉼표로 나누지 않는다
+        for row in re.sub(r"\([^()]*\)", "", field).split(","):
+            name = re.sub(r"^\d+\. *", "", row.strip(" .*`"))
+            if name in ITEMS:
+                known.append(ITEMS[name])
+            elif name != "없음":
+                odd.append(name or "빈 칸")
+    return known, odd
+
+
+def _ask_again(root, number, kind):
+    """이 결과의 판정을 다시 받게 할지와 report 의 마지막 줄. 결과가 바뀌면 처음부터 센다."""
+    limit, todo, over = ASK[kind]
+    path = root / "cache" / ASKED
+    asked = _read_json(path) or {}
+    if asked.get("number") != number:
+        asked = {"number": number}
+    times = asked.get(kind, 0)
+    if times >= limit:
+        return False, over
+    _write(path, json.dumps({**asked, kind: times + 1}))
+    return True, todo
 
 
 def _verdict_gap(verdict, number):
@@ -1551,7 +1616,7 @@ def _seen_code(number, kind):
 
 def _not_watched(verdict, number):
     """못 본 것이 없다는 판정에서, 그림 속의 확인 번호로 드러난 보지 않은 것."""
-    if not re.search(SEEN_ALL, verdict):
+    if any(_unseen(verdict)):
         return ""
     lost = [
         word
@@ -1567,7 +1632,7 @@ def _not_watched(verdict, number):
 
 def _left_unseen(verdict):
     """승인한 줄에서 아직 완료라 할 수 없는 것."""
-    seen = re.search(SEEN_ALL, verdict)
+    seen = not any(_unseen(verdict))
     servers = re.search(r"띄움 *(\d+) *끔 *(\d+)", verdict)
     closed = servers and servers[1] == servers[2]
     rows = [
