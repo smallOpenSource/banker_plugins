@@ -23,7 +23,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LOST, allWords, authorsOf, bodiesIn, citedIn, fetched, fetchInto, lostNow, namesIn, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, passLost, quotesIn, received, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
 import { otherWords } from './lfm-pairs.mjs';
-import { addressKey, lfmCaller, openedPages, searchesIn, seenAddresses } from './web-log.mjs';
+import { toText } from './page-text.mjs';
+import { NO_RESULTS, addressKey, lfmCaller, openedPages, searchesIn, seenAddresses, withoutResults } from './web-log.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
 const VERDICTS = ['적용', '조정', '제외'];
@@ -36,7 +37,7 @@ const EVIDENCE = {
 };
 const METHODS = '분야의 중심 방법';
 const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--out <파일>] [--no-questions] [--next <부른 스킬의 다음 할 일>] | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
+const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--out <파일>] [--no-questions] [--next <부른 스킬의 다음 할 일>] | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | read <받은 검색 결과 파일> | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
@@ -51,7 +52,9 @@ const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 �
 const GONE_MAX = 2; // 사라진 줄은 이만큼 청한 뒤 스크립트가 되돌린다
 const FOUND = '찾았으나 뺌'; // "관점별 자료" 의 칸. 자료를 보았으므로 "자료 없음" 이 아니다
 const SEARCH_MAX = 2; // 검색을 한 번도 하지 않은 조사에 검색을 청하는 횟수
-const UNSEARCHED = '- 웹 검색: 하지 않음(이 대화의 기록에 검색한 것이 없음)', UNSOUGHT = '찾지 않음(이 대화에서 검색하지 않음)', UNREAD = '찾지 않음(검색 결과를 파일로만 받고 읽지 않음)'; // 그래도 하지 않으면 스크립트가 적는 한계의 줄과 반대 근거의 칸
+const UNSEARCHED = '- 웹 검색: 하지 않음(이 대화의 기록에 검색한 것이 없음)', UNSOUGHT = '찾지 않음(이 대화에서 검색하지 않음)'; // 그래도 하지 않으면 스크립트가 적는 한계의 줄과 반대 근거의 칸
+// "찾지 못함(<검색어>)" 의 검색이 정말로는 어떠했는지와, 끝내 고치지 않으면 스크립트가 적는 칸
+const NOT_SOUGHT = { unread: '찾지 않음(검색 결과를 파일로만 받고 읽지 않음)', blocked: '찾지 않음(검색이 봇 확인 쪽이나 오류를 내 결과를 읽지 못함)', first: '찾지 않음(첫 자료를 찾은 검색뿐이고 반대 근거는 검색하지 않음)', none: '찾지 않음(적은 검색어로 검색한 기록이 없음)' };
 const NO_ADDRESS = '주소 확인 못 함'; // 본 적 없는 주소를 끝내 고치지 않았을 때 그 자리에 적는 말
 const UNCHECKED = '확인하지 못함'; // 끝내 확인하지 못한 반대 근거의 칸. 뒤에 괄호로 까닭
 const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
@@ -275,48 +278,76 @@ function staleProblems(told, rows) {
   return views.map((v) => `공통 관행: 표에 "${v}" 의 관행이 있는데 "- 겹치는 관행 없음: ${v}" 줄이 남음. 그 줄을 지움`);
 }
 
+// 칸에 적은 검색: 검색 주소의 검색어, 주소가 없으면 적은 검색어. 기록에 검색이 하나도 없으면 적은 것은 검색어가 아니다
+function soughtIn(cell, made) {
+  const urls = searched(plain(cell ?? '')), claim = claimIn(cell);
+  return urls.length || !claim || !letters(claim) || made?.length === 0 ? urls : [claim];
+}
 // 검색 한 번을 여러 관행의 반대 근거로 쓴 것. 같은 관행의 여러 줄은 괜찮다
-function reusedSearches(rows) {
+function reusedSearches(rows, made) {
   const usedBy = new Map();
-  for (const r of rows) for (const q of searched(plain(r['반대 근거'] ?? ''))) usedBy.set(q, (usedBy.get(q) ?? new Set()).add(plain(r['관행'] ?? '')));
+  for (const r of rows) for (const q of soughtIn(r['반대 근거'], made)) usedBy.set(q, (usedBy.get(q) ?? new Set()).add(plain(r['관행'] ?? '')));
   return [...usedBy].filter(([, p]) => p.size > 1).map(([q, p]) => `공통 관행: 검색 한 번("${short(q)}")을 관행 ${p.size}개의 반대 근거로 씀. 그 검색으로 찾은 관행에만 두고, 나머지는 관행마다 따로 한 번 검색함`);
 }
 
 // "찾지 못함(<검색어>)" 의 검색어
 const claimIn = (cell) => /^찾지 못함\s*\((?:.*?검색어\s*[:：]?)?\s*(.+?)\s*(?:;|https?:|연 주소|\)?$)/.exec(plain(cell))?.[1];
-// 반대 근거 칸이 이 대화에서 검색한 것과 어긋난 것. made 는 세션 기록에서 읽은 검색어이고, 기록이 없으면(null) 가릴 수 없다. 한 번도 검색하지 않았으면 스크립트가 칸을 고친다.
+// 이 대화의 검색들(web-log 의 searchesIn). counter 가 없으면 본 검색을 모두 반대 근거를 찾은 것으로 본다
+const searchLog = (made, { counter = made ?? [], blocked = [], unread = [] } = {}) => ({ made: made ?? [], counter, blocked, unread });
+// 적은 검색어가 정말로는 어떠했는가: ''(결과를 본 반대 근거 검색), 'unread', 'blocked', 'first', 'none'.
+// 낱말이 모두 들어 있기만 하면 받자, 두 검색의 낱말을 섞어 한 적 없는 검색어를 적은 세션이 있었다. 그래서 이어진 글자로 견주고, 차례만 다른 것은 받는다
+function claimState(claim, log) {
+  const c = letters(claim), sorted = (s) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).sort().join(' ');
+  const has = (list) => list.some((m) => letters(m) && (letters(m).includes(c) || c.includes(letters(m)) || sorted(m) === sorted(claim)));
+  return has(log.counter) ? '' : has(log.made) ? 'first' : has(log.unread.map((u) => u.query)) ? 'unread' : has(log.blocked) ? 'blocked' : 'none';
+}
+const NEW_SEARCH = '그 관행이 실패한 사례를 지금 한 번 검색해 결과를 적음', FAILED_CELL = '"찾지 않음(봇 확인 쪽: <그 쪽의 글>)"';
+// 반대 근거 칸이 이 대화에서 검색한 것과 어긋난 것. 세션 기록이 없으면(made 가 null) 가릴 수 없다. 한 번도 검색하지 않았으면 스크립트가 칸을 고친다.
 // 이중 쓰기의 실패를 검색해 놓고 그 관행에 "검색하지 않음" 이라 적은 세션이 있었다. 어느 검색이 어느 관행의 것인지는 스크립트가 모르므로 검색한 말을 보이고 고르게 한다
-function searchProblems(rows, made, unread) {
-  if (!made?.length) return [];
-  const done = searchedFor(made);
-  const claims = rows.map((r) => claimIn(r['반대 근거'])).filter((c) => c && letters(c));
-  const idle = rows.flatMap((r, i) => (/^찾지 않음/.test(plain(r['반대 근거'])) && !BROKEN.test(r['반대 근거']) && plain(r['반대 근거']) !== UNREAD ? [i + 1] : []));
-  const said = made.filter((m) => m.length < 160 && !/https?:/.test(m)).slice(-8).map((m) => `"${m}"`).join(', ');
-  const show = said && `. 이 대화에서 검색한 말: ${said}`;
-  const saved = [...new Set(claims)].filter((c) => !done(c) && unreadOf(c, unread));
+function idleProblem(rows, log, said) {
+  // 확인 쪽만 온 검색을 옳게 "찾지 않음" 으로 적은 것을 돌려보내자, 본 적 없는 검색으로 "찾지 못함" 이라 고친 세션이 있었다
+  if (!log.counter.length && log.blocked.length) return [];
+  const idle = rows.flatMap((r, i) => (/^찾지 않음/.test(plain(r['반대 근거'])) && !BROKEN.test(r['반대 근거']) && !Object.values(NOT_SOUGHT).includes(plain(r['반대 근거'])) ? [i + 1] : []));
+  const next = said ? '이 가운데 그 관행의 실패를 찾은 검색이 있으면 "찾지 못함(<그 검색어>)" 이나 찾은 내용(URL 과 구절)으로 고치고, 없으면 지금 한 번 검색해 결과를 적음' : NEW_SEARCH;
+  return idle.length ? [`공통 관행 ${idle.join(', ')}번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음. 시간 제한은 없음${said}. ${next}. "찾지 않음" 은 검색 도구가 오류를 냈을 때만 "찾지 않음(<도구가 낸 오류>)" 으로 적음`] : [];
+}
+function searchProblems(rows, made, more) {
+  const log = searchLog(made, more);
+  if (!made || !(made.length || log.blocked.length)) return [];
+  const claims = [...new Set(rows.map((r) => claimIn(r['반대 근거'])).filter((c) => c && letters(c)))];
+  const list = (state) => claims.filter((c) => claimState(c, log) === state), names = (cs) => cs.map((c) => `"${short(c)}"`).join(', ');
+  const said = log.counter.filter((m) => m.length < 160 && !/https?:/.test(m)).slice(-8).map((m) => `"${m}"`).join(', ');
+  const show = said && `. 이 대화에서 검색한 말: ${said}`, unread = list('unread'), blocked = list('blocked'), first = list('first');
   return [
-    ...(saved.length ? [`공통 관행: 검색은 했으나 결과를 읽지 않음: ${saved.map((c) => `"${short(c)}"`).join(', ')}. ${readFirst(new Set(saved.map((c) => unreadOf(c, unread))))}`] : []),
-    ...[...new Set(claims)].filter((c) => !done(c) && !saved.includes(c)).map((c) => `공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "${short(c)}". 실제로 검색한 말을 글자 그대로 적거나, 지금 검색해 결과를 적음${show}`),
-    ...(idle.length ? [`공통 관행 ${idle.join(', ')}번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음. 시간 제한은 없음${show}. 이 가운데 그 관행의 실패를 찾은 검색이 있으면 "찾지 못함(<그 검색어>)" 이나 찾은 내용(URL 과 구절)으로 고치고, 없으면 지금 한 번 검색해 결과를 적음. "찾지 않음" 은 검색 도구가 오류를 냈을 때만 "찾지 않음(<도구가 낸 오류>)" 으로 적음`] : []),
-  ];
+    unread.length && `공통 관행: 검색은 했으나 결과를 읽지 않음: ${names(unread)}. ${readFirst(new Set(unread.map((c) => unreadOf(c, log.unread))))}`,
+    blocked.length && `공통 관행: 검색이 봇 확인 쪽이나 오류를 내 결과가 없었는데 "찾지 못함" 으로 적음: ${names(blocked)}. ${FAILED_CELL} 으로 적음`,
+    first.length && `공통 관행: 첫 자료를 찾은 검색을 반대 근거로 적음: ${names(first)}. 쪽을 하나도 열기 전의 검색이라 이 관행의 실패를 찾은 것이 아님. ${NEW_SEARCH}`,
+    ...list('none').map((c) => `공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "${short(c)}". 실제로 검색한 말을 글자 그대로 적거나, 지금 검색해 결과를 적음${show}`),
+    ...idleProblem(rows, log, show),
+  ].filter(Boolean);
 }
 
-// 그 검색어로 검색했는가. made 는 결과까지 본 검색들
-function searchedFor(made) {
-  const wordsIn = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], all = made.map((m) => [letters(m), new Set(wordsIn(m))]);
-  return (c) => all.some(([m, words]) => m.includes(letters(c)) || letters(c).includes(m) || wordsIn(c).every((w) => words.has(w)));
-}
 // 결과를 파일로만 받고 읽지 않은 검색 가운데 그 검색어의 것. curl 로 받은 파일을 열지 않고 관행 셋에 "찾지 못함" 이라 적은 세션이 있었다
-const unreadOf = (claim, unread) => unread.find((u) => letters(u.query) && (letters(claim).includes(letters(u.query)) || letters(u.query).includes(letters(claim))));
-// 셸이 달라도 같은 명령으로, 태그를 뺀 글만 보인다
-const READ_CODE = "console.log(require('fs').readFileSync(process.argv[1],'utf8').replace(/<(script|style)[^]*?<.\\1>|<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,6000))";
+const unreadOf = (claim, unread) => unread.find((u) => letters(claim).includes(letters(u.query)) || letters(u.query).includes(letters(claim)));
 function readFirst(searches) {
   const [here, gone] = [true, false].map((want) => [...searches].filter((u) => Boolean(u.file && fs.existsSync(u.file)) === want));
   return [
-    ...here.map((u) => `지금 실행해 결과를 읽음: node -e "${READ_CODE}" "${real(u.file)}"`),
+    ...here.map((u) => `지금 실행해 결과를 읽음: ${command('read', real(u.file))}`),
     ...gone.map((u) => `받은 파일이 없으므로 "${short(u.query)}" 를 다시 검색하고, 결과를 파일에 두지 않고 화면으로 읽음`),
-    '읽은 뒤 반대 근거 칸을 결과대로 적음. 봇 확인이나 JavaScript 를 켜라는 쪽이면 "찾지 않음(봇 확인 쪽: <그 쪽의 글>)" 으로 적음',
+    `읽은 뒤 반대 근거 칸을 결과대로 적음. 봇 확인이나 JavaScript 를 켜라는 쪽이면 ${FAILED_CELL} 으로 적음`,
   ].join('. ');
+}
+
+// 파일로 받은 검색 결과를 글과 바깥 주소로 보인다. 결과가 없는 쪽이면 그렇다고 알린다
+function read(file) {
+  const bytes = fs.readFileSync(file), html = bytes.toString('utf8');
+  if (/<html\b/i.test(html) && withoutResults(html)) {
+    console.log(`${NO_RESULTS} 봇 확인이나 JavaScript 를 켜라는 쪽이라 검색 결과가 없음. 이 검색으로는 반대 근거 칸을 ${FAILED_CELL} 으로 적거나, 다른 검색 도구로 다시 찾음`);
+    return 0;
+  }
+  const links = [...html.matchAll(/href="([^"]+)"/g)].map(([, h]) => { const at = /[?&](?:q|url|uddg)=(https?[^&]+)/.exec(h.replace(/&amp;/g, '&')); try { return at ? decodeURIComponent(at[1]) : h; } catch { return h; } });
+  console.log([(toText(bytes, /<html\b/i.test(html) ? 'text/html' : '') ?? '').replace(/\n\s*\n/g, '\n').slice(0, 6000), '', '결과의 주소:', ...[...new Set(links)].filter((h) => /^https?:/.test(h)).slice(0, 20)].join('\n'));
+  return 0;
 }
 
 // 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
@@ -422,6 +453,24 @@ function limitProblems(body, groups, made) {
   return out;
 }
 
+// 표와 받은 원문으로 거짓임을 바로 알 수 있는 한계의 줄. 35973자를 받아 대조한 그룹을 "검색 결과 단편" 이라 하고, 표에 있는 배치 백필을 "표에 없는" 것으로 적은 세션이 있었다
+const BY_SCRIPT = /^\s*- *(?:검사에서 걸린|확인하지 못해 뺀|적용 판정이 없는|뺀 관행)/;
+function glimpsedProblems(lines, tables, got) {
+  const evidence = evidenceRows(tables);
+  const whole = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? '')).map((name) => ({ name: name.replace(/\s*\(.*$/, ''), urls: [...new Set(evidence.filter((e) => e.group === name).map((e) => e.url))] })).filter((g) => letters(g.name) && g.urls.length && g.urls.every(got));
+  return lines.filter((l) => !/^\s*- *(?:열지 않은 1차 자료|웹 검색)/.test(l) && /검색 ?결과의? ?(?:단편|조각|발췌|로만|만으로)/.test(l)).flatMap((l) => whole.filter((g) => l.includes(g.name)).slice(0, 1).map((g) => `한계: 근거의 원문을 모두 받은 그룹을 검색 결과로만 본 것으로 적음: "${short(plain(l))}". ${g.name} 의 근거는 ${g.urls.join(' , ')} 의 받은 글과 대조했음. 이 말을 지움. 그 그룹의 다른 글을 말한 것이면 "- 열지 않은 1차 자료: <그 글의 이름>(검색 결과로만 봄)" 으로 적음`));
+}
+function absentProblems(lines, tables) {
+  const parts = (r) => plain(r['방법'] ?? '').replace(/\([^)]*\)/g, '').split(/[과와] |, |\/| 및 /).map((p) => p.trim()).filter((p) => p.includes(' ') && letters(p).length > 3);
+  const [lacking, found] = [true, false].map((no) => tables[METHODS].rows.filter((r) => NO_SOURCE.test(plain(r['찾은 관행'] ?? '')) === no && !blank(r['찾은 관행'])));
+  const known = found.flatMap((r) => parts(r).filter((p) => !lacking.some((l) => letters(l['방법']).includes(letters(p)))).map((p) => [p, plain(r['찾은 관행'])]));
+  return lines.flatMap((l) => l.split(/[.;]/)).filter((s) => !/사례|실패|반대/.test(s) && /표에 ?(?:[는도] )?없|(?:방법|관행|자료|근거)[을를은는이가]? (?:\S+ )?(?:못 ?찾|찾지 ?못)/.test(s)).flatMap((s) => known.filter(([p]) => letters(s).includes(letters(p))).slice(0, 1).map(([p, cell]) => `한계: 근거 표에 관행이 있는 방법을 없다고 적음: "${p}". 표의 관행: ${cell}. 이 줄에서 그 말을 지움`));
+}
+function falseLimits(body, tables, got) {
+  const lines = body.split('\n').filter((l) => /^\s*- /.test(l) && !BY_SCRIPT.test(l));
+  return [...glimpsedProblems(lines, tables, got), ...absentProblems(lines, tables)];
+}
+
 // 표의 공통 관행은 둘인데 한계와 답에 "공통 관행 3개", "공통 관행 세 가지" 라고 적은 세션이 있었다. 줄이 아니라 서로 다른 이름을 센다
 const COUNTS = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 const NUMBER = `(\\d+|${COUNTS.slice(1).join('|')}) ?(?:개|가지|건)`;
@@ -493,7 +542,7 @@ const tablesIn = (doc) => Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc
 
 // { problems, overlap: 그 가운데 공통 관행이 0건인 까닭이 없다는 것, doubts: 걸린 공통 관행의 이름, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, dropped: 찾았으나 뺀 관점 가운데 까닭이 한계에 있는 것, bare: 없는 것, tables, groups }
 // log: 이 대화에서 연 주소와 검색한 글을 내는 함수들. words: 방법마다 앞에서 적은 말까지 내는 함수. found: 찾았는데 표에 없는 줄
-export function review(text, asked = [], { opened = () => [], searches = () => null, unread = [], words = (_, own) => own, unseen = () => [], closed = () => false, cited = () => ({}), authors = () => [] } = {}, found = []) {
+export function review(text, asked = [], { opened = () => [], searches = () => null, hunt, words = (_, own) => own, unseen = () => [], closed = () => false, cited = () => ({}), authors = () => [], got = () => false } = {}, found = []) {
   const doc = parse(text);
   const tables = tablesIn(doc);
   const groups = tables['고른 그룹'].rows.map((r) => plain(r['그룹'] ?? ''));
@@ -518,8 +567,8 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     overlap,
     ...countProblems(doc, tables['공통 관행'].rows),
     ...staleProblems(told, tables['공통 관행'].rows),
-    ...reusedSearches(tables['공통 관행'].rows),
-    ...searchProblems(tables['공통 관행'].rows, made, unread),
+    ...reusedSearches(tables['공통 관행'].rows, made),
+    ...searchProblems(tables['공통 관행'].rows, made, hunt),
     ...counterDoubts(tables['공통 관행'].rows, { closed, cited }),
     ...authorProblems(tables['고른 그룹'].rows, evidenceRows(tables), authors),
     ...sameQuoteProblems(tables),
@@ -528,7 +577,8 @@ export function review(text, asked = [], { opened = () => [], searches = () => n
     ...sharedProblems(tables['계획 적용 항목'].rows, tables['공통 관행'].rows, groups),
     ...planProblems(tables['계획 적용 항목'].rows, text),
     ...groundProblems(tables['계획 적용 항목'].rows, known, premisesOf(doc.premise)),
-    ...limitProblems(doc.sections.get('한계') ?? '', groups, made),
+    ...limitProblems(doc.sections.get('한계') ?? '', groups, hunt?.blocked.length && !made.length ? null : made),
+    ...falseLimits(doc.sections.get('한계') ?? '', tables, got),
     ...unreadProblems(doc.sections.get('한계') ?? ''),
     ...emptyClaims(doc.sections.get('한계') ?? '').map((n) => `한계: "${n}" 에 "없음" 과 항목이 함께 있음. 항목이 맞으면 "없음" 줄을 지움`),
     ...openedProblems(doc.sections.get('한계') ?? '', opened),
@@ -711,7 +761,7 @@ const sourced = (r) => hasUrl(r.url) && !blank(r.quote);
 const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} "${dir}"`;
 
 // 할 일은 글 뒤, 출력의 맨 끝에 둔다. 앞에만 있을 때 글을 새로 써서 보낸 세션이 있었다
-const SEND = '"[보낼 글]" 과 "[보낼 글 끝]" 사이를 글자 그대로 답으로 보냄. 사용자는 도구의 출력을 보지 못함. 빼거나 바꾸거나 요약하는 줄이 없고, 실행 과정 이야기를 붙이지 않음. 다른 스킬이 불렀으면 이 글로 턴을 끝내지 않고 그 스킬의 다음 단계를 이어 감';
+const SEND = '"[보낼 글]" 과 "[보낼 글 끝]" 사이를 글자 그대로 답으로 보냄. 사용자는 도구의 출력을 보지 못함. 빼거나 바꾸거나 요약하는 줄이 없고, 앞뒤에 보고, 메모, 실행 과정 이야기를 붙이지 않음. 다른 스킬이 불렀으면 이 글로 턴을 끝내지 않고 그 스킬의 다음 단계를 이어 감';
 const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${command('clean', dir)} "${file}" 을 실행한 뒤 ` : ''}${SEND}. 결과 파일을 더 고치면 이 글은 옛 글이므로 먼저 check 를 다시 돌림`;
 
 // 다른 스킬이 부른 lfm 이 검사에 걸리자 그 사정을 답으로 보내고 턴을 끝낸 세션이 있었다. 그래서 할 일을 언제나 마지막 줄에 둔다
@@ -740,17 +790,17 @@ function examine(file, dir, full) {
   const raw = fs.readFileSync(file, 'utf8'), text = withoutLeft(raw), where = dir ?? path.dirname(file), earlier = earlierDirs(real(file), where);
   const asked = askedMethods(real(file), where, earlier), home = [where].find(readStart), dirs = home ? [home, ...earlier] : [];
   const again = `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}`;
-  const { words: made = null, unread = [] } = searchesIn(process.env) ?? {}, book = seenAddresses(process.env, path.basename(file), bodiesIn(dirs)), unseen = (t) => unseenIn(t, book).filter((u) => !dirs.some((d) => received(d, u.url)));
+  const hunt = searchesIn(process.env) ?? undefined, made = hunt?.words ?? null, book = seenAddresses(process.env, path.basename(file), bodiesIn(dirs)), unseen = (t) => unseenIn(t, book).filter((u) => !dirs.some((d) => received(d, u.url)));
   const pages = openedPages(process.env, home && path.basename(home)), opened = [...(home ? fetched(home) : []), ...(pages ?? [])], keys = new Set(opened.map((o) => addressKey(o.url)));
   const closed = (u) => Boolean(book && pages) && !keys.has(addressKey(u)) && !dirs.some((d) => received(d, u)); // 연 것을 가릴 기록이 없으면 막지 않는다
-  const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, unread, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u) };
+  const log = { words: (method, own) => allWords(dirs, method, own), searches: () => made, hunt, unseen, opened: () => opened, closed, cited: (c) => citedIn(home, c), authors: (u) => authorsOf(dirs, u), got: (cell) => (cell.match(/https?:\/\/[^\s|)>]+/g) ?? ['']).every((u) => dirs.some((d) => received(d, u))) };
   const found = (t) => takenOut(dirs, evidenceRows(tablesIn(parse(t))));
   const judge = (t) => review(t, asked, log, found(t)), result = judge(text), rows = evidenceRows(result.tables);
   const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t));
   const groups = result.tables['고른 그룹'].rows.map((r) => ({ group: plain(r['그룹']), url: r['출처 URL'] ?? '' }));
   const linked = result.tables[METHODS].rows.map((r) => ({ method: plain(r['방법']), cell: plain(r['찾은 관행']) })).filter((m) => !NO_SOURCE.test(m.cell));
   const cited = result.tables[SHARED].rows.filter((r) => !counterDoubt(r['반대 근거'], log)).map((r) => citedBy(r['반대 근거'])).filter(Boolean), fetch = command('fetch', home);
-  return { file, full, raw, text, home, dirs, again, judge, log, found, unseen, made, unread, unsearched: made?.length === 0, result, rows, goneFrom, lost: () => lostNow(dirs, rows.filter(sourced), fetch), quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited }) };
+  return { file, full, raw, text, home, dirs, again, judge, log, found, unseen, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, goneFrom, lost: () => lostNow(dirs, rows.filter(sourced), fetch), quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited }) };
 }
 
 // 되돌렸으나 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
@@ -761,30 +811,30 @@ function noteUnjudged(text, back) {
 }
 
 // 끝내 검색하지 않은 조사의 글. 하지 않은 것을 "못 함" 이나 지어낸 까닭으로 적은 결과가 되풀이되어 스크립트가 적는다
-function saidUnsearched(text, unread) {
-  const line = unread.length ? `- 웹 검색: ${UNREAD.replace('찾지', '하지')}` : UNSEARCHED;
-  const cells = editRows(text, SHARED, (r) => (/^찾지 (?:못함|않음)/.test(plain(r['반대 근거'])) && plain(r['반대 근거']) !== UNREAD ? { '반대 근거': UNSOUGHT } : undefined));
+function saidUnsearched(text, { unread }) {
+  const line = unread.length ? `- 웹 검색: ${NOT_SOUGHT.unread.replace('찾지', '하지')}` : UNSEARCHED;
+  const cells = editRows(text, SHARED, (r) => (/^찾지 (?:못함|않음)/.test(plain(r['반대 근거'])) && plain(r['반대 근거']) !== NOT_SOUGHT.unread ? { '반대 근거': UNSOUGHT } : undefined));
   return /^- *웹 검색:/m.test(cells) ? cells.replace(/^- *웹 검색:.*?(?=\r?$)/m, () => line) : noteLimits(cells, line, ['']);
 }
-// 끝내 결과를 읽지 않은 검색으로 "찾지 못함" 이라 적은 칸을 그렇다고 적은 글
-const saidUnread = (text, unread, done) => editRows(text, SHARED, (r) => { const claim = claimIn(r['반대 근거']); return claim && letters(claim) && !done(claim) && unreadOf(claim, unread) ? { '반대 근거': UNREAD } : undefined; });
+// 끝내 고치지 않은 "찾지 못함" 가운데 결과를 본 반대 근거 검색이 없는 칸을 사실대로 적은 글
+const saidNotSought = (text, made, hunt) => editRows(text, SHARED, (r) => { const claim = claimIn(r['반대 근거']), state = claim && letters(claim) && claimState(claim, searchLog(made, hunt)); return state ? { '반대 근거': NOT_SOUGHT[state] } : undefined; });
 
 // 끝내 확인하지 못한 반대 근거를 그렇다고 적은 글
 const saidUnchecked = (text, log) => editRows(text, SHARED, (r) => { const doubt = counterDoubt(r['반대 근거'], log); return doubt && citedBy(r['반대 근거']) ? { '반대 근거': `${UNCHECKED}(${doubt.why.replace(/\|/g, '\\|')})` } : undefined; });
 
 // 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
-function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen, made, unread, unsearched, rows, goneFrom }, quotes) {
-  const text = unread.length ? saidUnread(given, unread, searchedFor(made)) : given;
+function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen, made, hunt, unsearched, rows, goneFrom }, quotes) {
+  const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? saidNotSought(given, made, hunt) : given;
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
-  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, unread) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), back), unseen);
+  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), back), unseen);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
   noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
-  const wiped = unseen(whole).length, unopened = now.tables[SHARED].rows.filter((r) => plain(r['반대 근거']) === UNREAD).length;
-  const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unopened ? [{ line: `공통 관행 ${unopened}줄의 반대 근거: 검색 결과를 파일로만 받고 읽지 않아 찾은 것이 아님` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
+  const wiped = unseen(whole).length, unsought = now.tables[SHARED].rows.filter((r) => Object.values(NOT_SOUGHT).includes(plain(r['반대 근거']))).length;
+  const left = [...(wiped ? [{ line: `이번 조사에서 본 적 없는 주소 ${wiped}개를 지우고 "${NO_ADDRESS}" 으로 적음` }] : []), ...(unsought ? [{ line: `공통 관행 ${unsought}줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침` }] : []), ...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
   const filled = withoutUnseen(withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left), unseen);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
@@ -821,7 +871,7 @@ function check(file, dir, full) {
   if (gone.length && sendBack(dirs, 'gone', GONE_MAX)) return heldBack(home, `뜻을 가린 ${gone.length}줄이 표에서 사라짐`, again, askBack(gone, seen));
   const askForm = (list) => heldBack(home, `고칠 것 ${list.length}개`, again, `고칠 것 ${list.length}개. 고친 뒤 다시 돌림\n${list.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
   const early = [...result.problems.filter((p) => p !== result.overlap), ...sameNamedProblems(dirs, seen.rows)]; // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
-  const look = seen.unsearched && home && sendBack(dirs, 'search', SEARCH_MAX) ? [seen.unread.length ? `한계: 검색은 했으나 결과를 모두 파일로만 받고 읽지 않음. ${readFirst(seen.unread)}` : '한계: 이 대화의 기록에 웹 검색이 한 번도 없음. 지금 검색 도구로 이 분야를 한 번, 공통 관행마다 그 관행이 실패한 사례를 한 번 찾고 "웹 검색" 줄과 반대 근거 칸을 결과대로 적음. 도구가 오류를 내면 그 오류를 그대로 적음'] : [];
+  const look = seen.unsearched && home && sendBack(dirs, 'search', SEARCH_MAX) ? [seen.hunt.unread.length ? `한계: 검색은 했으나 결과를 모두 파일로만 받고 읽지 않음. ${readFirst(seen.hunt.unread)}` : '한계: 이 대화의 기록에 웹 검색이 한 번도 없음. 지금 검색 도구로 이 분야를 한 번, 공통 관행마다 그 관행이 실패한 사례를 한 번 찾고 "웹 검색" 줄과 반대 근거 칸을 결과대로 적음. 도구가 오류를 내면 그 오류를 그대로 적음'] : [];
   if (look.length || (early.length && sendBack(dirs, 'form'))) return askForm([...look, ...early, ...seen.lost()]);
   const quotes = seen.quotes(false);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
@@ -967,7 +1017,7 @@ function clean(dir, result) {
   if (tooEarly(dir)) return 1;
   const after = afterClean(dir, result);
   let left = '';
-  try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함. 답 끝에 이 경로를 적음: ${dir} (${e.message})`; }
+  try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함(${e.message}). 답 끝에 이 한 줄을 적음: 지우지 못한 것: ${dir}`; }
   if (added.length) console.log(`작업 폴더에 새로 생긴 것 ${added.length}개. 이번 조사에서 받거나 만든 파일만 지우고, 아니면 그대로 둠(${cwd})\n${added.map((n) => `- ${n}`).join('\n')}`);
   console.log(left || `임시 폴더를 지움: ${dir}`);
   if (after) console.log(after);
@@ -981,6 +1031,7 @@ function act(name, rest, args) {
   if (args.some((a) => !a.trim())) return undefined; // new 가 실패해 폴더 이름이 빈 것. 그대로 두면 check 가 원문 대조 없이 지난다
   if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
   if (name === 'fetch' && rest.length > 1) return get(...rest);
+  if (name === 'read' && rest.length === 1) return read(rest[0]);
   if (name === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
   return undefined;
 }

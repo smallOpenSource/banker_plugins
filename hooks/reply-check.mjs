@@ -25,6 +25,8 @@
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
+ * - lfm 만 부른 턴이면(명령이나 Skill 로 부른 스킬이 lfm 뿐) 낸 글 말고 다른 글이 더 있어도 막는다. 검사를 지난 글 뒤에 모델이 붙인 "보고"
+ *   절이 그 글의 근거를 없다고 한 세션이 있었다. 지우지 못한 파일을 알리는 줄(`지우지 못한 것: `)은 둔다. 다른 스킬도 부른 턴의 말은 막지 않는다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -315,6 +317,44 @@ const resend = (missing, some, script) => [
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
 
+/** 이번 턴에 부른 스킬이 lfm 뿐인지. 사용자의 명령과 Skill 도구로 부른 것을 봄. */
+function onlyLfm(jsonl) {
+  let called = [];
+  for (const e of jsonl.split('\n').filter((l) => /"user"|"Skill"|queued_command/.test(l)).map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (isNewWord(e)) called = [...textOf(e.attachment ? e.attachment.prompt : e.message?.content).matchAll(/<command-name>\/?([^<]+)</g)].map((m) => m[1].trim());
+    called.push(...itemsOf(e, 'tool_use').filter((c) => c.name === 'Skill').map((c) => String(c.input?.skill)));
+  }
+  return called.length > 0 && called.every((name) => /(?:^|:)lfm$/.test(name));
+}
+
+/** 답에서 낸 글과 지우지 못한 파일의 줄을 뺀 나머지에 글자가 있는지. */
+function hasMore(answer, replies) {
+  const body = plain(answer.replace(/^[ \t]*(?:- )?지우지 못한 것: .*$/gm, '').replace(/^[ \t]*```\w*[ \t]*$/gm, ''));
+  return /[\p{L}\p{N}]/u.test(replies.reduce((rest, reply) => rest.replace(plain(reply), () => ' '), body));
+}
+
+const onlyThis = (first, replies) => [
+  `${first} 아래 두 표지 사이의 글만 처음부터 끝까지 글자 그대로 마지막 답으로 보냅니다(표지는 뺌). 앞뒤에 보고, 메모, 요약, 인사를 붙이지 않습니다. 덧붙인 말은 검사를 거치지 않아 결과와 어긋날 수 있습니다. `,
+  '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. 이 확인이 있었다는 말은 하지 않습니다.',
+  ...replies.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
+].join('');
+
+/** 답에 있는, 다른 분야를 조사해 낸 글. replies 에는 마지막 실행의 것만 있음. 분야는 첫 줄에 있음. */
+function otherTopics(answer, jsonl, replies) {
+  const topic = (text) => plain(text.trim().split('\n')[0]);
+  const given = [...eventsOf(jsonl, LFM)].map((e) => (e.text === undefined ? '' : replyIn(e.text) ?? ''));
+  return [...new Set(given)].filter((x) => plain(x) && plain(answer).includes(plain(x)) && !replies.some((r) => topic(r) === topic(x)));
+}
+
+/** 인터뷰가 아닌 스크립트의 답을 막을 이유, 아니면 ''. missing 은 빠진 글을 보내라는 이유. */
+function unsentIn(answer, script, jsonl, replies, missing) {
+  if (script !== LFM || !replies.length || !onlyLfm(jsonl)) return missing;
+  const all = [...otherTopics(answer, jsonl, replies), ...replies];
+  if (missing) return onlyThis(UNSENT_REPLY, all);
+  return hasMore(answer, all) ? onlyThis('마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.', all) : '';
+}
+
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
 
 /** 이번 턴의 마지막 답이 script(인터뷰, lfm)가 아니라 그것을 부른 ultra-chain 의 글인지. 시작한 때는 마지막 new 이고, 없으면 처음 부른 때. */
@@ -333,7 +373,7 @@ function reasonFor(input, script, jsonl) {
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
-  if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
+  if (script !== INTERVIEW) return input.stop_hook_active ? '' : unsentIn(input.last_assistant_message, script, jsonl, replies, missing);
   const state = progressOf(jsonl);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';

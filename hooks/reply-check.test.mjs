@@ -267,6 +267,32 @@ test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함�
   assert.equal(interview("끝", [ASK, begin(), tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))])?.reason.endsWith("[보낼 글]\n인터뷰\n[보낼 글 끝]"), true);
 });
 
+// 2026-12-28 Rocky 8 과 Windows 의 세션(217r, 217w): 낸 글 뒤에 "보고" 와 "실행 메모" 를 붙였고, 그 가운데 하나는 같은 답의 표와 어긋남
+test("lfm: lfm 만 부른 턴에는 낸 글 앞뒤에 더한 글도 한 번 막음. 다른 스킬도 부른 턴의 말은 막지 않음", () => {
+  const typed = (name) => word(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>DB 이관 --out lfm.md</command-args>`), skill = (name) => tool({ skill: name, args: "DB 이관" }, "Launching skill", "Skill");
+  const REPLY = "전문가 작업 방식: DB 이관\n\n| M-1 | 적용 |\n\n## 한계\n- 웹 검색: 됨", ran = tool({ command: 'node "/플러그인/lfm-report.mjs" check lfm.md /tmp/l' }, printed(REPLY));
+  const stop = (answer, items, more = {}) => decide({ transcript_path: "x", last_assistant_message: answer, ...more }, "lfm-report.mjs", () => lines(...items, ran))?.reason ?? "";
+  const alone = [[typed("banker:lfm")], [word("이관을 조사해 줘"), skill("banker:lfm")]];
+  for (const items of alone) {
+    for (const more of [`${REPLY}\n\n---\n\n**보고**\n- 배치 백필은 근거를 찾지 못했다`, `조사를 마쳤습니다.\n\n${REPLY}`]) {
+      const reason = stop(more, items);
+      assert.match(reason, /^마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다\. [^\n]*글자 그대로/, more);
+      assert.ok(reason.endsWith(`\n\n[보낼 글]\n${REPLY}\n[보낼 글 끝]`), reason);
+      assert.equal(stop(more, items, { stop_hook_active: true }), "", "한 번만");
+    }
+    const lacking = stop(REPLY.replace("\n- 웹 검색: 됨", ""), items);
+    assert.match(lacking, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. [^\n]*앞뒤에 보고, 메모, 요약, 인사를 붙이지 않습니다/, "빠짐");
+    for (const same of [REPLY, `\n  ${REPLY.replace(/\n/g, " \r\n\r\n")}\n`, `${REPLY}\n\n지우지 못한 것: /tmp/a b/x.html`, `\`\`\`markdown\n${REPLY}\n\`\`\`\n\n---`]) assert.equal(stop(same, items), "", same);
+  }
+  // 한 턴에 두 분야를 조사함
+  const OTHER = "전문가 작업 방식: 게임 QA\n\n- 웹 검색: 됨", two = [...alone[0], tool({ command: 'node "/플러그인/lfm-report.mjs" check qa.md /tmp/q' }, printed(OTHER))];
+  assert.equal(stop(`${OTHER}\n\n${REPLY}`, two), "");
+  assert.match(stop(`${OTHER}\n\n${REPLY}\n\n실행 메모: 끝`, two), /다른 글이 더 있습니다[^]*게임 QA[^]*DB 이관/);
+  assert.match(stop(OTHER, two), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다[^]*게임 QA[^]*DB 이관/);
+  const chat = `${REPLY}\n\n이 결과로 계획을 이어 갑니다.`;
+  for (const items of [[typed("banker:ultra-interview"), skill("banker:lfm")], [typed("banker:lfm"), skill("my:plan")], [typed("banker:lfm"), word("한계를 더 풀어 줘")]]) assert.equal(stop(chat, items), "", JSON.stringify(items[0]));
+});
+
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {
   const items = [ASK, tool({ command: `node "${IVM}" new` }, "Command running in background with ID: b9z. Output is being written to: /tmp/tasks/b9z.output"), tool({ file_path: "/tmp/tasks/b9z.output" }, `1\t${ITEMS}`, "Read")];
   assert.equal(progressOf(lines(...items)).touched, true);

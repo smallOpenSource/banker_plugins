@@ -984,6 +984,8 @@ test('파일로 받은 검색은 그 파일을 읽은 명령이 뒤에 있을 �
     const got = seen(rows);
     assert.deepEqual([got.words[0], got.unread], ['five six', []], why);
   }
+  // lfm 의 read 는 이 플러그인의 스크립트이지만 파일을 읽어 보임
+  assert.deepEqual(seen([saved, `node "/h/skills/banker-lfm/scripts/lfm-report.mjs" read "${D}/counter-search.html"`]).unread, []);
   // Claude Code 는 읽기 도구로 읽기도 함
   const project = path.join(home, 'projects', 'p'), use = (name, input) => JSON.stringify({ message: { content: [{ type: 'tool_use', id: name, name, input }] } }), claude = () => searchesIn({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' });
   fs.mkdirSync(project, { recursive: true });
@@ -991,6 +993,39 @@ test('파일로 받은 검색은 그 파일을 읽은 명령이 뒤에 있을 �
   assert.equal(claude().unread.length, 1);
   fs.appendFileSync(path.join(project, 's.jsonl'), '\n' + use('Read', { file_path: `${D}/counter-search.html` }));
   assert.deepEqual([claude().words[0], claude().unread], ['five six', []]);
+});
+
+// 2026-12-28 macOS 의 Codex 세션(217mx): Google 이 JavaScript 확인 쪽만 냈는데 그 검색어가 "찾지 못함" 의 근거가 됨
+test('결과가 보이지 않은 검색은 따로 셈: 확인 쪽, 오류, 앞부분만 받은 것. 쪽을 열기 전의 검색은 반대 근거로 세지 않음', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'blocked-')), day = path.join(home, 'sessions', '2026', '12', '29'), FEW = '<!DOCTYPE html><html lang="ko"><head><title>Google Search</title>';
+  fs.mkdirSync(day, { recursive: true });
+  const JS = FEW + '</head><body><noscript><meta content="0;url=/httpservice/retry/enablejs?sei=1" http-equiv="refresh"></noscript><script>var a;</script></body></html>', DUCK = '<!-- <!DOCTYPE HTML PUBLIC "x"> -->\n<html><body>Unfortunately, bots use DuckDuckGo too.<form action="//duckduckgo.com/anomaly.js?sv=html"></form></body></html>';
+  const FOUND = JS.replace('</body>', '<h3>five six 사고</h3></body>'), PAGE = '<html><body><p>' + '본문 '.repeat(200) + '</p></body></html>';
+  let id = 0;
+  const ran = (cmd, out) => { id += 1; return [{ payload: { type: 'custom_tool_call', call_id: 'c' + id, input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)}});` } }, { payload: { type: 'custom_tool_call_output', call_id: 'c' + id, output: [{ type: 'input_text', text: 'Script completed\nWall time 0.3 seconds\nOutput:\n' }, { type: 'input_text', text: out }] } }]; };
+  const codex = (...rows) => { fs.writeFileSync(path.join(day, 'rollout-x-s.jsonl'), rows.flat().map((r) => JSON.stringify(r)).join('\n')); return searchesIn({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }); };
+  const google = "curl -sSL 'https://www.google.com/search?q=five+six'", opened = ran('curl -sSL https://a.example/how', PAGE), few = (list) => list.filter((w) => !/curl/.test(w));
+  for (const [why, cmd, out, ...rest] of [
+    ['JavaScript 확인', google, JS], ['그림 고르기', "curl -sSL 'https://html.duckduckgo.com/html/?q=five+six'", DUCK], ['앞부분만', google + ' | head -c 90', FEW], ['연결 오류', google, 'curl: (6) Could not resolve host: www.google.com\n'],
+    ['JSON 으로 감싼 출력', google, JSON.stringify({ exit_code: 0, output: JS })], ['다른 쪽과 함께', google + '; curl -sSL https://a.example/x', JS + PAGE],
+    ['파일로 받아 읽음', google + ' -o /w/s.html', '', ran('head -c 5000 /w/s.html', JS)], ['lfm 의 read', google + ' -o /w/s.html', '', ran('node /h/skills/banker-lfm/scripts/lfm-report.mjs read /w/s.html', '[결과 없는 쪽] 봇 확인')]
+  ]) {
+    const got = codex(opened, ran(cmd, out), ...rest);
+    assert.deepEqual([got.words, few(got.blocked), got.unread], [[], ['five six'], []], why);
+  }
+  for (const [why, cmd, out, ...rest] of [['결과가 있음', google, FOUND], ['뽑아낸 글', google + ' | sed -n p', 'https://b.example/y five'], ['빈 출력', google + ' | rg five', ''], ['다시 해서 봄', google, JS, ran(google, FOUND)], ['다른 쪽만 막힘', google + '; curl https://a.example/x', FOUND + JS.replace(/retry\/enablejs/, 'x')], ['받은 양이 잘림', google, 'Process running with session ID 3']]) {
+    const got = codex(opened, ran(cmd, out), ...rest);
+    assert.deepEqual([few(got.counter), few(got.blocked)], [['five six'], []], why);
+  }
+  const early = codex(ran(google, FOUND), opened, ran(google.replace('five', 'seven'), FOUND));
+  assert.deepEqual([few(early.words), few(early.counter)], [['five six', 'seven six'], ['seven six']]);
+  assert.deepEqual(few(codex(ran(google, FOUND)).counter), ['five six'], '연 쪽이 기록에 없으면 가리지 않음');
+  // Claude Code 의 검색 도구가 낸 오류
+  const project = path.join(home, 'projects', 'p'), row = (content) => JSON.stringify({ message: { content: [content] } });
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 's.jsonl'), [row({ type: 'tool_use', id: 'w', name: 'WebSearch', input: { query: 'one two' } }), row({ type: 'tool_result', tool_use_id: 'w', is_error: true, content: 'HTTP 429' })].join('\n'));
+  const claude = searchesIn({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' });
+  assert.deepEqual([claude.words, claude.blocked], [[], ['one two']]);
 });
 
 // 2026-12-28 Windows 세션(156w): lfm 이 연 세 곳을 항목의 조사에도 썼는데 "lfm 이 연 곳 0곳" 으로 돌려보내자, 풀 수 없다고 보고 손으로 쓴 질문을 보내고 턴을 끝냄
