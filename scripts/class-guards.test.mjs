@@ -243,19 +243,24 @@ test("no shell block of the skill docs removes or moves a path held in a variabl
 });
 
 // Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20
-// minutes and stopped the PC from answering. A line that installs a formula first asks --dry-run for "would build from source".
+// minutes and stopped the PC from answering. A skill installs a formula with scripts/brew-bottle.sh, which looks at the
+// forecast and installs in one command. The one-liner before it (`brew install --dry-run X ... || brew install X`) was typed
+// with `;` in place of `||` in two of three sessions, and the source build started (2026-12-28).
 const BREW = /\bbrew install (?!--)/;
-const BREW_FINE = new Map([
-  ["skills/setup-tmux/SKILL.md", "the two lines after the --dry-run block say when the source build is short enough"],
-  ["codex/renamed-skills/setup-tmux/SKILL.md", "copy of setup-tmux"],
-]);
+const BREW_JOINED = /\bbrew install --dry-run\b.*\bbrew install (?!--dry-run)/;
 
 test("no skill doc has a Mac build a Homebrew formula from source without asking first", () => {
   const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
   const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
-    .flatMap((line, i) => (BREW.test(line) && !/--dry-run|Apple/.test(line) ? [{ f, at: `${f}:${i + 1}: ${line.trim()}` }] : [])));
-  assert.deepEqual(hits.filter(({ f }) => !BREW_FINE.has(f)).map(({ at }) => at), []);
-  assert.deepEqual([...BREW_FINE.keys()].filter((f) => !hits.some((h) => h.f === f)), [], "exceptions no longer needed");
+    .flatMap((line, i) => (BREW.test(line) && !/Apple/.test(line) ? [`${f}:${i + 1}: ${line.trim()}`] : [])));
+  assert.deepEqual(hits, []);
+});
+
+test("nothing shipped joins the Homebrew forecast and the install in one line to type", () => {
+  const texts = repoFiles().filter((f) => /^(skills|commands|codex|bin|hooks)\/.*\.(md|sh|ps1|mjs|js|cjs|py|json)$/.test(f) && !/\.test\.|(^|\/)test_/.test(f));
+  assert.deepEqual(texts.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
+    .flatMap((line, i) => (BREW_JOINED.test(line) ? [`${f}:${i + 1}`] : []))), []);
+  for (const joint of ["||", ";", "&&"]) assert.match(`brew install --dry-run tmux 2>&1 | grep -A 99 'would build from source' ${joint} brew install tmux`, BREW_JOINED);
 });
 
 // vertical-pptx-setup was in the README table of what /banker:setup calls, and its own description named the command,

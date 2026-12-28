@@ -8,7 +8,7 @@ DECK="$NS_DIR/a.pptx"
 check_node() {
   ask 30 node 'node -v'
   if [ "$CODE" = 0 ]; then works "node $(pick 'v[0-9]+[0-9.]*')" 'node -v'
-  else fails 'node(필수. verify_a4p.mjs 가 씀)' 'node -v' "$(if [ "$(uname -s)" = Darwin ]; then echo "\`brew install --dry-run node 2>&1 | grep -A 99 'would build from source' || brew install node\`"; else echo '없음(배포판마다 다름). setup-node 스킬을 부름'; fi)"; fi
+  else fails 'node(필수. verify_a4p.mjs 가 씀)' 'node -v' "$(if [ "$(uname -s)" = Darwin ]; then echo "\`bash \"$HERE/brew-bottle.sh\" node\` (종료 3 이면 깔지 않은 것이니 setup-node 스킬을 부름)"; else echo '없음(배포판마다 다름). setup-node 스킬을 부름'; fi)"; fi
 }
 
 # 전역, 없으면 이 폴더의 pptxgenjs 로 표본 덱을 만듦. 되면 BUILDER 를 채우고, 안 되면 까닭을 NODE_WHY 에 둠

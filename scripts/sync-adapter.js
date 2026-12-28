@@ -17,6 +17,7 @@
  *   init-dir/scripts: marker-block.mjs                                -> git-init/scripts    (marked-block editor for AGENTS.md, CLAUDE.md, .gitignore)
  *   ralph-qa/references: payload-scan.mjs                             -> git-init/scripts    (secret scan before the first commit; tests at the source)
  *   motion-graphic-setup/scripts: new-shell.sh, new-shell.ps1         -> vertical-pptx-setup, setup-sandbox, setup-python, setup-java (checks in a new terminal)
+ *   motion-graphic-setup/scripts: brew-bottle.sh                      -> vertical-pptx-setup, setup-python, setup-java, setup-tmux, 3d-intro-setup (brew without a source build)
  *   init-dir/scripts: marker-block.mjs                                -> tune-tmux/scripts   (marked-block editor for tmux and psmux config files)
  *   wbs-gen/scripts: wg-dates.mjs, wg-plan.mjs, wg-html.mjs           -> progress-mon/scripts (WBS plan layout and Gantt grid for the WBS tab)
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> presentation-graphic-gen/scripts (seat consensus loop; tests at the source)
@@ -66,10 +67,12 @@ const MIRRORS = [
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['gate-evidence.mjs', 'run-folder.mjs'] },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['gate-evidence.mjs', 'run-folder.mjs'], root: true },
   { from: 'init-dir/scripts', to: 'git-init/scripts', files: ['marker-block.mjs'] },
-  { from: 'motion-graphic-setup/scripts', to: 'vertical-pptx-setup/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
+  { from: 'motion-graphic-setup/scripts', to: 'vertical-pptx-setup/scripts', files: ['new-shell.sh', 'new-shell.ps1', 'brew-bottle.sh'] },
   { from: 'motion-graphic-setup/scripts', to: 'setup-sandbox/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
-  { from: 'motion-graphic-setup/scripts', to: 'setup-python/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
-  { from: 'motion-graphic-setup/scripts', to: 'setup-java/scripts', files: ['new-shell.sh', 'new-shell.ps1'] },
+  { from: 'motion-graphic-setup/scripts', to: 'setup-python/scripts', files: ['new-shell.sh', 'new-shell.ps1', 'brew-bottle.sh'] },
+  { from: 'motion-graphic-setup/scripts', to: 'setup-java/scripts', files: ['new-shell.sh', 'new-shell.ps1', 'brew-bottle.sh'] },
+  { from: 'motion-graphic-setup/scripts', to: 'setup-tmux/scripts', files: ['brew-bottle.sh'] },
+  { from: 'motion-graphic-setup/scripts', to: '3d-intro-setup/scripts', files: ['brew-bottle.sh'] },
   { from: 'ralph-qa/references', to: 'git-init/scripts', files: ['payload-scan.mjs'] },
   { from: 'init-dir/scripts', to: 'tune-tmux/scripts', files: ['marker-block.mjs'] },
   { from: 'wbs-gen/scripts', to: 'progress-mon/scripts', files: ['wg-dates.mjs', 'wg-plan.mjs', 'wg-html.mjs'] },

@@ -111,9 +111,11 @@ for c in java javac keytool; do sudo update-alternatives --set $c "$JAVA_HOME/bi
 
 ## 4. macOS (Apple Silicon / Intel)
 ```zsh
-brew install --dry-run openjdk@21 2>&1 | grep -A 99 'would build from source' || brew install openjdk@21
+bash "<S>/scripts/brew-bottle.sh" openjdk@21
 ```
-깔렸으면 연결한다(sudo 는 `ln` 한 번뿐. `JAVA_HOME` 은 아래 공통 rc 블록이 참조):
+`<S>` 는 이 스킬 폴더의 절대 경로다. 이 명령이 묶음이 있는지 보고 깔기까지 하므로 `brew install` 을 따로 치지 않는다. 소스로 빌드해야 하면(묶음이 없는 Intel Mac) 깔지 않고 종료 3 으로 끝난다.
+
+종료 0 이면 연결한다(sudo 는 `ln` 한 번뿐. `JAVA_HOME` 은 아래 공통 rc 블록이 참조):
 ```zsh
 sudo ln -sfn "$(brew --prefix openjdk@21)/libexec/openjdk.jdk" \
   /Library/Java/JavaVirtualMachines/openjdk-21.jdk
@@ -122,7 +124,7 @@ export JAVA_HOME="$(brew --prefix openjdk@21)"
 ```
 Apple Silicon(`/opt/homebrew`)·Intel(`/usr/local`) 차이는 `brew --prefix`가 자동 흡수하므로 이 스크립트는 두 아키텍처에 동일 적용.
 
-`would build from source` 목록이 찍히거나 Xcode.app 이 필요하다며 실패하면(묶음이 없는 Intel Mac) 소스로 빌드하지 않는다. 위 연결 대신 Adoptium 의 Temurin 21 pkg 를 깐다(관리자 암호 필요):
+종료 3 이거나 Xcode.app 이 필요하다며 실패하면 소스로 빌드하지 않는다. 위 연결 대신 Adoptium 의 Temurin 21 pkg 를 깐다(관리자 암호 필요):
 ```zsh
 brew install --cask temurin@21 && export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 ```
