@@ -135,6 +135,7 @@ const CASES = {
   "skills/ultra-chain/references/chain-final.mjs": {},
   "skills/ultra-chain/references/chain-ledger.mjs": {},
   "skills/ultra-chain/references/chain-report.mjs": {},
+  "skills/ultra-chain/references/ralph-signoff.mjs": {},
   "skills/ultra-chain/references/serve.mjs": STOP,
   "skills/ultra-interview/references/interview.mjs": {},
   "skills/ultraqa/references/gate-evidence.mjs": {},
