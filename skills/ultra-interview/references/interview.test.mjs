@@ -939,7 +939,7 @@ test('fetch 는 쪽을 글로 받아 찾은 말의 둘레를 보이고, 받지 �
     const ok = await call(base + '/a', '--find', '유급휴가');
     assert.equal(ok.code, 0, ok.out + ok.err);
     assert.match(ok.out, /^\[받음\] http:\/\/127\.0\.0\.1:\d+\/a \(\d+자[^]*사용자는 1년간 80퍼센트/);
-    assert.ok(fs.readdirSync(path.join(dir, 'raw')).length === 1, '항목 파일의 폴더에 둠');
+    assert.equal(fs.readdirSync(path.join(dir, 'raw')).filter((n) => !n.endsWith('.title')).length, 1, '항목 파일의 폴더에 둠');
     const no = await call(base + '/no');
     assert.equal(no.code, 1);
     assert.match(no.out, /^\[받지 못함\] [^\n]*: HTTP 403\n[^\n]*승인을 한 번 청함/);
