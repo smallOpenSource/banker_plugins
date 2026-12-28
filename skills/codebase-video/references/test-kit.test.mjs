@@ -36,8 +36,9 @@ export function cbv(args, { env, tool = path.join(HERE, 'cbv.mjs') } = {}) {
   return { code: r.status, out: r.stdout, err: r.stderr, last: JSON.parse(lines[lines.length - 1]) };
 }
 
-// 시안에서 특징을 다 찾은 장면표
-export const PLAN = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|---|\n| 책상 | 다리 4개 | 있음: 아래쪽 |\n| 공 | 구를 때 도는 점 | 있음: 가운데 |\n| 상자 | 닫힌 뚜껑 | 있음: 오른쪽 |\n';
+// 시안에서 특징을 다 찾고 장면 둘을 적은 장면표
+export const PLAN = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|---|\n| 책상 | 다리 4개 | 있음: 아래쪽 |\n| 공 | 구를 때 도는 점 | 있음: 가운데 |\n| 상자 | 닫힌 뚜껑 | 있음: 오른쪽 |\n'
+  + '\n| 장면 | 초 | 보이는 것 | 움직임 | 카메라 |\n|---|---|---|---|---|\n| 01-a | 1 | 책상과 공 | 구름 | 카메라 움직이지 않음 |\n| 02-b | 0.5 | 상자 | 멈춤 | 카메라 움직이지 않음 |\n';
 
 // 장면마다 시안을 3번 본 기록
 export function seedRounds(dir, shots) {
