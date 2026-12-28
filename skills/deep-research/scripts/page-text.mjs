@@ -155,7 +155,7 @@ export function compare(dir, url, quote) {
   const file = textFile(dir, url), failed = failFile(dir, url);
   if (!fs.existsSync(file)) return fs.existsSync(failed) ? { why: fs.readFileSync(failed, 'utf8') } : null;
   const page = plain(fs.readFileSync(file, 'utf8').replace(/^[ \t]*>[ \t]?/gm, ''));
-  const parts = quote.split(/\s*(?:\.{3,}|\u2026)\s*|["\u201d]\s+["\u201c]/).filter((p) => plain(p).length > 1);
+  const parts = quote.split(/\s*(?:\.{3,}|\u2026)\s*|["\u201d]\s*[\s/]\s*["\u201c]/).filter((p) => plain(p).length > 1);
   const lost = parts.length ? parts.find((p) => !page.includes(plain(p))) : quote;
   if (lost === undefined) return { same: true };
   return page.length < SHORT ? { why: '받은 글이 너무 짧음(스크립트로 채우는 쪽이나 봇 확인 쪽일 수 있음)' } : { lost, file };
