@@ -5,7 +5,7 @@
 // it goes on from the answer to reviews.html. What only `finish` writes is not there yet.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answer, change, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
+import { answer, byAgents, change, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 import { readJson, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { approvalRecords, compose, diff, edit, openSpace, record, rule } from './modify-fixtures.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -32,6 +32,7 @@ function addPanel(dir) {
   removals.forEach((f) => f());
   change(dir, 'panel.json', (v) => { for (const p of v.personas) p.assumptions = [{ field: 'career', value: '5년', reason: '구분용', label: '가정' }]; });
   writeJson(join(dir, 'opinions.json'), { schemaVersion: 1, frozenSha256: '', discarded: [], userObservations: [], opinions: [say(opinions[0], 'S01', '#task-sort', '정렬 단추', '무엇을 기준으로 정렬하는지 모르겠어요', '정렬'), say(opinions[1], 'S04', '#file-query', '검색란', '무엇을 넣어야 찾아지는지 모르겠어요', '검색')] });
+  byAgents(dir);
   writeJson(join(dir, 'assignments.json'), { schemaVersion: 1, rows: [{ personaId: 'P01', screen: 'S01', task: '보기' }, { personaId: 'P02', screen: 'S04', task: '보기' }], uncoveredScreens: [{ screen: 'S05', reason: '두 사람뿐이라 배정하지 못함' }] });
   writeJson(join(dir, 'preflight.json'), PREFLIGHT);
 }

@@ -98,6 +98,6 @@ export function pageLines(file, used, now = Date.now()) {
     `작업 페이지: ${file}`,
     ...specs.flatMap((s) => unsure(s, used.filter((c) => c.spec === s), now)),
     '첫 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.',
-    '조각을 다 받아 작업 페이지에 올리면 말씀해 주십시오.',
+    '조각을 다 받으면 작업 페이지에 올리거나, 받은 파일이 있는 곳을 말씀해 주십시오.',
   ];
 }

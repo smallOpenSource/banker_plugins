@@ -29,7 +29,7 @@ function made(t) {
   assert.equal(run('init', '--dir', dir).code, 0);
   const r = run('page', '--dir', dir);
   assert.equal(r.code, 0);
-  assert.match(r.next, /\[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄/);
+  assert.match(r.next, /띄우지 않았어도 \[보낼 글\] 과 \[보낼 글 끝\] 사이를 글자 그대로 마지막 답으로 보냄/);
   return dir;
 }
 const editKit = (dir, fn) => { const f = path.join(dir, 'kit.json'); const kit = JSON.parse(fs.readFileSync(f, 'utf8')); fn(kit); fs.writeFileSync(f, JSON.stringify(kit)); };
@@ -67,7 +67,9 @@ test('page: 보낼 글은 JSON 바로 앞에 나오고 할 일의 끝이 첫 줄
   assert.ok(good.last.next.endsWith(`첫 줄은 '${sent[0]}', 끝 줄은 '${sent.at(-1)}' 이고 그 사이까지 모두 ${sent.length}줄임. 새로 쓴 요약은 마지막 답이 아님`), good.last.next);
   editKit(dir, (k) => { k.clips[0].prompt = ''; });
   const bad = vbg(['page', '--dir', dir]);
-  assert.deepEqual([bad.code, bad.out.includes('[보낼 글]')], [1, false]);
+  assert.deepEqual([bad.code, bad.out.includes('[보낼 글]'), bad.out.includes('\n[보낼 글 없음]\n')], [1, false, true]);
+  fs.writeFileSync(path.join(dir, 'kit.json'), '{');
+  assert.match(vbg(['page', '--dir', dir]).out, /^\[보낼 글 없음\]\n/, '멈춘 오류');
 });
 
 test('어긋남이 있으면 페이지를 만들지 않고, --force 면 만듦', (t) => {

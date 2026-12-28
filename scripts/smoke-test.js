@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -798,7 +798,7 @@ try {
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
     'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
-    'progress-fallback.mjs'];
+    'progress-fallback.mjs', 'reply-check.mjs'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
   }
@@ -838,9 +838,9 @@ try {
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
-    ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
+    ...['agent-files', 'approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
-      'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'wording']
+      'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'turn', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),
     ...['browser', 'bundle', 'local-server', 'net-env', 'persona-source', 'registry', 'sampler', 'vendor-hash']
       .map((n) => path.join('skills', 'setup-persona-feedback', 'scripts', `${n}.test.mjs`)),
@@ -871,6 +871,7 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-final.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-plan.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-stop.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'claude-update-last.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'apply-hud.test.mjs'),
@@ -2360,7 +2361,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<까닭>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
-    ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
+    ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(찾은 말: <[^>\n]*>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
     ['skills/lfm/SKILL.md', /^- `--next "<할 일>"`:[^\n]*`new` 에 글자 그대로 넘긴다[^\n]*답을 보내지 않고 같은 턴에서 마지막 줄의 일을 한다/m],
     ['skills/ultra-chain/SKILL.md', /`lfm` 을 요청의 분야로 부른다\. 인자는 `show` 의 `now` 에 적힌 그대로다\([^\n]*--out <run>\/01-masters\.md --next "[^\n]*답을 보내지 않고 그 일을 한다/],
     ['skills/rfp-author/SKILL.md', /^0\. [^\n]*①은 `--next "[^"\n]*expert-practices\.md 에 적고, 분야 ②로 lfm 을 부름"`, ②는 `--next "[^"\n]*expert-practices\.md 에 더하고, 1단계를 시작함"`[^\n]*답을 보내지 않고 그 일을 한다/m],
@@ -2397,6 +2398,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // eight confirmed findings became no item and nobody said why; one opinion rested on a number of digits that the screen does not have
     ['skills/persona-feedback-ui/references/items.md', /`observed` 는 하나도 말없이 빠뜨리지 않는다[^\n]*까닭을 `excluded` 에 번호와 함께 적는다\. 말한 사람이 적다는 것은 까닭이 아니다/],
     ['skills/persona-feedback-ui/references/opinions.md', /opinions assign[^]*표를 손으로 짜거나 고치지 않는다[^]*화면에 없는 정보도 찾는다[^]*1에서 고른 상황이 문장에 드러나야 한다/, /세션이 `assignments\.json` 을 쓴다/],
+    ['skills/persona-feedback-ui/references/opinions.md', /의견 에이전트가 같은 사람으로 한 번만 다시 만들어[^]*의견을 쓰지 않은 검토 에이전트가 판정해[^]*에이전트가 쓴 파일에 없는 의견과 판정은 프로그램이 돌려보낸다/],
     ['skills/persona-feedback-ui/references/opinions.md', /판정표와 그 밑의 전제 규칙[^]*의견의 전제\(자릿수, 업무 규칙 등\)가 화면에 없으면 요소가 보여도 `confirmed` 로 적지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /값마다 골라 보고, 달라진 모습은 상태로 적는다[^]*결과가 없는 화면은 같은 모습이 아니다[^]*`상태로 남기지 않은 값` 이 나오면 상태를 더하거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],

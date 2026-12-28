@@ -13,6 +13,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { findBrowser } from '../cdp.mjs';
+import { madeLines } from './agent-files.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { draftProblems } from './build-draft.mjs';
 import { mirrorProblems } from './build-mirror.mjs';
@@ -645,7 +646,7 @@ function tell(results, { stdout, stderr }) {
 function tellSource(runDir, { limits, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
   const unusual = [...[PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
-  const lines = [...unusual, '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  const lines = [...unusual, ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
   stdout.write("답의 첫머리: 아래 '결과 보고에 그대로 옮길 줄' 의 줄을 하나도 빼지 않고 통째로 먼저 붙인 뒤, 나머지 보고를 적음\n");
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
 }

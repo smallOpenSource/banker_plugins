@@ -99,6 +99,26 @@ function answered(d) {
   return next;
 }
 
+test('앞머리의 Stop 훅: 플러그인의 reply-check.mjs 를 이 도구의 이름으로 부름', () => {
+  assert.match(SKILL.split('\n---\n')[0], /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs interview\.mjs'\n          timeout: 10$/);
+});
+
+// 훅은 이 글들의 첫머리로 글을 내지 않은 것을 앎
+test('글 없이 끝낸 턴을 막는 훅이 new 와 돌려보낸 출력을 알아봄', async () => {
+  const { progressOf } = await import(new URL('../../../hooks/reply-check.mjs', import.meta.url));
+  const seen = (command, r) => progressOf([
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: r.out + r.err }] } }].map((x) => JSON.stringify(x)).join('\n'));
+  const started = run('new'), at = started.out.trim();
+  assert.ok(seen('node interview.mjs new', started).open.endsWith(' ask "' + at + '"'));
+  fs.writeFileSync(at, JSON.stringify({ items: [{ n: 1, kind: 'E', text: '가' }] }));
+  const back = run('ask', at);
+  assert.equal(back.code, 1);
+  assert.ok(back.out.includes(seen('node interview.mjs ask', back).open) && seen('node interview.mjs ask', back).open);
+  fs.readdirSync(path.dirname(at)).forEach((f) => fs.unlinkSync(path.join(path.dirname(at), f)));
+  fs.rmdirSync(path.dirname(at));
+});
+
 test('SKILL.md 의 예로 forms.md 의 두 틀이 그대로 나오고, 같은 글을 파일로도 씀', () => {
   const file = draftFile(example), asked = run('ask', file);
   assert.equal(asked.code, 0, asked.out + asked.err);
@@ -922,11 +942,11 @@ test('세션 기록에서 실제로 검색한 글만 읽음. 두 런타임 모�
   const home = fs.mkdtempSync(path.join(ROOT, 'searched-')), day = path.join('sessions', '2026', '12', '28');
   const put = (name, rows) => { const file = path.join(home, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join('')); };
   const use = (name, input) => ({ message: { content: [{ type: 'tool_use', id: name, name, input }] } });
-  put(path.join('projects', 'p', 's.jsonl'), [use('WebSearch', { query: 'one two' }), use('ToolSearch', { query: 'select:WebFetch' }), use('Write', { content: 'curl 뒤의 query: 적기만 한 말' })]);
+  put(path.join('projects', 'p', 's.jsonl'), [use('WebSearch', { query: 'one two' }), use('ToolSearch', { query: 'select:WebFetch' }), use('Write', { content: 'curl 뒤의 query: 적기만 한 말' }), use('WebFetch', { url: 'https://s.example/html/?q=nine+ten', prompt: 'query' }), use('WebFetch', { url: 'https://a.example/how', prompt: 'query' })]);
   put(path.join('projects', 'p', 's', 'subagents', 'a.jsonl'), [use('WebSearch', { query: '셋 넷' })]);
   const curl = "curl -sSL 'https://s.example/search?q=five+six'";
   put(path.join(day, 'rollout-2026-12-28T00-00-00-s.jsonl'), [{ payload: { type: 'custom_tool_call', input: curl } }, { payload: { type: 'web_search_call', action: { type: 'search', query: 'seven', queries: ['seven', 'eight'] } } }]);
-  assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', '셋 넷']);
+  assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', 'nine ten', 'https://s.example/html/?q=nine+ten', '셋 넷']);
   assert.deepEqual(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }), ['five six', curl, 'seven', 'eight']);
   assert.equal(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
 });

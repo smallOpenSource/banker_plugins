@@ -79,7 +79,9 @@ function searchedIn(line) {
   if (!/query|[?&]q=/.test(line)) return [];
   const row = parsed(line), action = (row.payload && row.payload.action) || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
   const tools = parts.filter((c) => c.type === 'tool_use' && c.input && /search/i.test(c.name) && c.name !== 'ToolSearch').map((c) => c.input.query);
-  const typed = calls(row).filter((text) => REQUESTS.test(text) && SEARCH.test(text));
+  // 가져오기 도구로 연 검색 주소도 검색임
+  const visited = parts.filter((c) => c.type === 'tool_use' && c.name === 'WebFetch' && c.input).map((c) => c.input.url).concat(action.type === 'open_page' ? action.url : []).filter((url) => SEARCH.test(url));
+  const typed = calls(row).filter((text) => REQUESTS.test(text) && SEARCH.test(text)).concat(visited);
   const urls = typed.flatMap((text) => text.match(ADDRESS) || []).flatMap((url) => { const asked = new URLSearchParams(url.split('?')[1] || ''); return ['q', 'query', 'search_query'].map((k) => asked.get(k)); });
   return tools.concat(action.type === 'search' ? [action.query].concat(action.queries) : [], urls, typed).filter((s) => typeof s === 'string' && /[\p{L}\p{N}]/u.test(s));
 }

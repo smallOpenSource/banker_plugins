@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+/*
+ * 스킬의 스크립트가 낸 "보낼 글" 이 마지막 답에 있는지 보는 Stop 훅(Claude Code). hooks.json 이 아니라 스킬의 SKILL.md
+ * 앞머리 hooks: 에서 부르므로, 그 스킬을 부른 세션에서만 돈다. 글자 그대로 보내라고 적어도 모델이 새로 써서 할 말이
+ * 빠지거나 거짓이 되는 일이 되풀이돼 둔다.
+ *
+ *   node reply-check.mjs <스크립트 파일 이름>     예: vbg.mjs
+ *
+ * - 스크립트는 한 줄에 표지만 둔다: `[보낼 글]`, 글, `[보낼 글 끝]`. 이번에는 보낼 글이 없다고 할 때는 `[보낼 글 없음]`.
+ *   앞에 낸 글을 거둔다.
+ * - 기록(transcript_path)에서 이번 턴의 도구 결과만 본다. 명령에 <스크립트 파일 이름> 이 든 도구와, 그 명령이 뒤에서 돌 때
+ *   그 결과를 읽은 도구의 것이다. 마지막 글이 마지막 답에 없으면 한 번 막고 그 글을 이유에 넣는다.
+ * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
+ * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
+ *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
+ * - interview.mjs(ultra-interview)는 글을 내지 않고 끝낸 턴도 막는다. 조사가 막혔다는 사정을 답으로 보내고 끝낸 세션이 여섯 번
+ *   있었다. 시작했거나(new) 돌려보낸 뒤 글이 나오지 않았으면 할 일과 명령을 이유에 넣어 한 턴에 세 번까지, 스크립트를 부르지 않은
+ *   뒤 턴에서는 모두 합쳐 한 번만 막는다. 여러 번 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다. 뒤에서 도는
+ *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
+ * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
+ *   (last_assistant_message)에서 읽는다.
+ * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
+ */
+import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TAIL = 32 << 20; // 연 그림이 든 기록은 큼
+const OPEN = '[보낼 글]';
+const CLOSE = '[보낼 글 끝]';
+const NONE = '[보낼 글 없음]';
+const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
+const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
+const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
+
+function readTail(file) {
+  const size = statSync(file).size;
+  const start = Math.max(0, size - TAIL);
+  const buf = Buffer.alloc(size - start);
+  const fd = openSync(file, 'r');
+  try {
+    readSync(fd, buf, 0, buf.length, start);
+  } finally {
+    closeSync(fd);
+  }
+  return buf.toString('utf8');
+}
+
+function parsed(line) {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null; // 잘린 첫 줄이나 아직 덜 쓴 끝 줄
+  }
+}
+
+const itemsOf = (e, type) => (Array.isArray(e.message?.content) ? e.message.content.filter((c) => c?.type === type) : []);
+
+/** 사용자가 새로 한 말인지. 도구 결과, 스킬 글과 훅의 말(isMeta), 줄인 대화의 요약은 아님. 도는 동안 넣은 말은 queued_command 로 남음. */
+function isNewWord(e) {
+  if (e.type === 'attachment') return e.attachment?.type === 'queued_command' && e.attachment.commandMode !== 'task-notification';
+  return e.type === 'user' && !e.isMeta && !e.isCompactSummary && !itemsOf(e, 'tool_result').length;
+}
+
+const textOf = (content) => (typeof content === 'string' ? content : (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'));
+
+/** 도구 결과 하나가 정한 것: 보낼 글, 없음(''), 또는 정한 것이 없음(null). 표지는 줄 하나를 다 차지한 것만. 파일로 읽은 것은 줄 번호를 뗌. */
+export function replyIn(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/^\s*\d+[\t→]/, ''));
+  const marks = lines.map((l) => l.trim());
+  const end = marks.lastIndexOf(CLOSE);
+  if (Math.max(marks.lastIndexOf(NONE), marks.lastIndexOf(HANDED)) > end) return '';
+  const start = end < 0 ? -1 : marks.lastIndexOf(OPEN, end);
+  return start < 0 ? null : lines.slice(start + 1, end).join('\n');
+}
+
+/** 도구에 준 것. lfm 의 --next 에 적어 넘긴 명령은 실행한 것이 아니므로 뺌. */
+const askedOf = (input) => (typeof input?.command === 'string' ? input.command.replace(/--next\s+(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, '') : JSON.stringify(input ?? {}));
+
+/** 사용자 줄 하나에 든, script 를 부른 도구의 결과. 뒤에서 도는 것이면 그 번호를 jobs 에 더함. */
+function* resultsOf(e, calls, jobs) {
+  for (const c of itemsOf(e, 'tool_result').filter((x) => calls.has(x.tool_use_id))) {
+    const text = textOf(c.content);
+    const job = /background[^\n]*\bID: (\w+)/.exec(text);
+    if (job) jobs.add(job[1]);
+    yield { asked: calls.get(c.tool_use_id), text };
+  }
+}
+
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text}. */
+function* eventsOf(jsonl, script) {
+  const calls = new Map(); // script 의 도구 호출
+  const jobs = new Set(); // 뒤에서 도는 script 의 번호. 결과는 뒤에 다른 도구로 읽음
+  const ours = (asked) => asked.includes(script) || [...jobs].some((id) => asked.includes(id));
+  for (const line of jsonl.split('\n')) {
+    const e = parsed(line);
+    if (!e || e.isSidechain) continue;
+    if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
+    if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) if (ours(askedOf(c.input))) calls.set(c.id, askedOf(c.input));
+    if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
+    if (e.type === 'user') yield* resultsOf(e, calls, jobs);
+  }
+}
+
+/** 이번 턴에 script 가 마지막으로 낸 보낼 글. 없으면 ''. */
+export function replyOf(jsonl, script) {
+  let reply = '';
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined) reply = '';
+    if (e.text !== undefined) reply = replyIn(e.text) ?? reply;
+  }
+  return reply;
+}
+
+// ---------- 글을 내지 않고 끝낸 인터뷰 ----------
+const INTERVIEW = 'interview.mjs';
+const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.';
+const BLOCKS = 3;
+const EMITTED = /^\s*(?:\d+[\t→])?\[(?:보낼 글|넘길 글|보낼 글 없음)\]\s*$/m;
+const STARTED = /^\s*(\S.*banker-interview-[^\\/\n]+[\\/]items\.json)\s*$/m; // new 의 첫 줄
+const REFUSED = /^(?:고칠 것 \d+건\. 보낼 글을|꼴은 모두 맞음\. 보낼 글은|항목은 모두 맞고 [^\n]*보낼 글은)/m;
+const GO_ON = /^\[다음 할 일\] /m; // 끝만 잘라 본 출력(tail)
+const COMMAND = /node "[^"\n]*interview\.mjs" (?:ask|final)(?: (?:"[^"\n]*"|--[\w-]+|[\d.]+%?))+/g;
+const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request interrupted)|(?:그만(?:\s*(?:해|하자|할래|두자|둘래|둬))?|멈춰|(?:중단|취소)(?:해|하자)?)\s*(?:줘|주세요|요)?\s*[.!]*\s*$/im;
+
+const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
+
+/** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. */
+function afterRun(state, { asked, text }) {
+  if (EMITTED.test(text)) return { ...state, open: '', past: 0 };
+  const file = STARTED.exec(text)?.[1] ?? state.file;
+  const command = (text.match(COMMAND) ?? []).pop();
+  if (REFUSED.test(text) || (command && GO_ON.test(text))) return { ...state, file, touched: true, open: command ?? commandFor(/\bfinal\b/.test(asked) ? 'final' : 'ask', file) };
+  if (STARTED.test(text)) return { ...state, file, touched: true, open: commandFor('ask', file) };
+  return { ...state, touched: true };
+}
+
+/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
+export function progressOf(jsonl) {
+  const turn = { touched: false, blocks: 0, resent: 0, fed: false };
+  let state = { file: '', open: '', past: 0, ...turn };
+  for (const e of eventsOf(jsonl, INTERVIEW)) {
+    if (e.text !== undefined) state = afterRun(state, e);
+    else if (e.fed !== undefined) {
+      const mine = Number(e.fed.includes(UNFINISHED));
+      state = { ...state, fed: true, blocks: state.blocks + mine, past: state.past + mine, resent: state.resent + Number(e.fed.includes(UNSENT_REPLY)) };
+    } else if (!e.word.startsWith('<task-notification>')) state = { ...state, ...turn, open: QUIT.test(e.word) ? '' : state.open };
+  }
+  return state;
+}
+
+const unfinished = (command) => [
+  `${UNFINISHED} 조사가 모자라거나 lfm 이 막혀도 여기서 끝내지 않고, 어느 쪽으로 할지 사용자에게 묻지 않습니다. 같은 턴에서 아래를 차례로 합니다.`,
+  '1. 명령에 든 항목 파일에 항목을 씁니다(이미 썼으면 둡니다). 못 한 조사는 한 것만 사실대로 적습니다.',
+  '   - lfm 이 결과를 내지 못했으면 "masters": {"failed": "<까닭>", "opened": [{"url": "<lfm 이 연 주소>", "result": "<받은 것>"}]}',
+  '   - 웹이 아예 열리지 않았으면 "noWeb": "웹 조사 불가: <오류 그대로>"',
+  `2. 실행합니다: ${command}`,
+  `3. [다음 할 일] 이 나오면 그대로 하고 다시 실행합니다. 되풀이하면 모자란 것을 적은 글이 반드시 나옵니다. ${OPEN} 이 나오면 그 글을 글자 그대로 마지막 답으로 보냅니다.`,
+  '사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.',
+].join('\n');
+
+/** 글이 파일로는 나왔고 답에도 있는지. 출력이 깨지거나 다른 파일로 돌려져 표지를 못 본 때를 가림. */
+function sentFromFile(command, answer) {
+  const file = /" (?:ask|final) "([^"]+)\.json"/.exec(command)?.[1];
+  return ['ask', 'final'].some((name) => {
+    try { return plain(answer).includes(plain(readFileSync(`${file}.${name}.md`, 'utf8'))); } catch { return false; }
+  });
+}
+
+const running = (input) => (Array.isArray(input.background_tasks) ? input.background_tasks : []).some((t) => t?.status === 'running');
+
+/** 글 없이 끝내려는 인터뷰면 막을 이유, 아니면 ''. */
+function unfinishedIn(input, state) {
+  const allowed = state.touched ? state.blocks < BLOCKS : state.past === 0;
+  if (!state.open || !allowed || running(input) || sentFromFile(state.open, input.last_assistant_message)) return '';
+  return unfinished(state.open);
+}
+
+const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').replace(/\s+/g, ' ').trim();
+
+const resend = (reply) => `${UNSENT_REPLY} 아래 두 표지 사이의 글을 처음부터 끝까지 글자 그대로 마지막 답으로 보내고(표지는 뺌), 더할 말은 그 아래에 씁니다. `
+  + '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. 이 확인이 있었다는 말은 하지 않습니다.\n\n'
+  + `${OPEN}\n${reply}\n${CLOSE}`;
+
+/** 막을 이유, 아니면 ''. */
+function reasonFor(input, script, jsonl) {
+  const reply = replyOf(jsonl, script);
+  const missing = plain(reply) && !plain(input.last_assistant_message).includes(plain(reply)) ? resend(reply) : '';
+  if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
+  const state = progressOf(jsonl);
+  // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
+  if (input.stop_hook_active && !state.fed) return '';
+  if (plain(reply)) return state.resent ? '' : missing;
+  return unfinishedIn(input, state);
+}
+
+/** 막을 출력, 아니면 null. */
+export function decide(input, script, read = readTail) {
+  if (!script || !input || input.agent_id) return null;
+  if (!input.transcript_path || typeof input.last_assistant_message !== 'string') return null;
+  const reason = reasonFor(input, script, read(input.transcript_path));
+  return reason ? { decision: 'block', reason } : null;
+}
+
+const ascii = (json) => json.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/** 훅 입력 글로 낼 출력 줄. 막지 않거나 오류면 ''. */
+export function run(script, raw, read) {
+  try {
+    const out = decide(JSON.parse(raw.replace(/^\uFEFF/, '')), script, read);
+    return out ? `${ascii(JSON.stringify(out))}\n` : '';
+  } catch {
+    return '';
+  }
+}
+
+const invokedDirectly = () => {
+  const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+  return Boolean(process.argv[1]) && ranAs(process.argv[1]) === ranAs(fileURLToPath(import.meta.url));
+};
+
+async function readStdin() {
+  let raw = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) raw += chunk;
+  return raw;
+}
+
+if (invokedDirectly()) readStdin().catch(() => '').then((raw) => process.stdout.write(run(process.argv[2], raw)));

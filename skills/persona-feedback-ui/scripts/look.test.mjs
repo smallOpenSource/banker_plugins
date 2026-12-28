@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { answer, change, emptyRun, lookAll, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
 import { requireApproval } from './lib/checkpoint.mjs';
-import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './lib/look.mjs';
+import { PREVIEWS, SHOTS, fixesOf, lookAt, toLook, unlooked } from './lib/look.mjs';
 import { readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { draftRun } from './report-fixtures.mjs';
@@ -26,7 +26,7 @@ test('checkpoint 2 does not open before every preview has words of its own, and 
   assert.deepEqual([stopped.code, readRun(dir).checkpoints.length], [1, 1]);
   assert.match(stopped.err, /그림 7장 가운데 7장에 본 것을 적지 않음\. 빈 칸: V001, V002, V004, V006, V007, V011, V020\n할 일: [^\n]*Read[^\n]*view_image[^\n]*look\.json 의 saw 에[^\n]*\n[^\n]*--no-look/);
   assert.equal(readJson(join(dir, PREVIEWS)).pictures.length, 7, 'the rows to fill are there');
-  const write = (texts) => change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { p.saw = texts[i] ?? p.saw; }); });
+  const write = (texts) => change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { p.saw = texts[i] ?? p.saw; p.fix = '없음'; }); });
   write(['V001 이상 없음', 'V002: 이상 없음.', '단추가 파랗고 박스가 단추를 가리킴', ' ', '목록의 글이 오른쪽에서 잘림', '초록 단추', '두 단추 사이가 4px 로 좁음']);
   const same = await open2(dir);
   assert.equal(same.code, 1);
@@ -40,6 +40,34 @@ test('checkpoint 2 does not open before every preview has words of its own, and 
   assert.equal(given.code, 0, given.err);
   assert.doesNotMatch(given.out, /보지 않음/);
   assert.equal(requireApproval(dir, 2).look.unseen, 0);
+});
+
+test('checkpoint 2 does not open before the look says what to mend, and tells what was not mended', async (t) => {
+  const dir = proposalRun(t), fix = (id, text) => change(dir, PREVIEWS, (v) => { v.pictures.find((p) => p.id === id).fix = text; });
+  fix('V001', '');
+  change(dir, PREVIEWS, (v) => { delete v.pictures[1].fix; });
+  const stopped = await open2(dir);
+  assert.equal(stopped.code, 1, stopped.out);
+  assert.match(stopped.err, /그림 7장 가운데 2장에 고칠 점을 적지 않음: V001, V002\n할 일: [^\n]*look\.json 의 fix 에는 고칠 점을 적고 없으면 없음 이라고 적음/);
+  fix('V001', '층 고르개의 높이가\n 옆 칸과 어긋남');
+  fix('V002', ' 없음. ');
+  const shown = await open2(dir);
+  assert.equal(shown.code, 0, shown.err);
+  assert.match(shown.out.split('\n물을 것\n')[0], /그림 검토에서 나왔으나 고치지 않은 점 1건\n {4}V001\(S01-1\) 층 고르개의 높이가 옆 칸과 어긋남\n/);
+  // made again: the note is of a picture that is gone
+  writeFileAtomic(join(dir, 'previews/img/V001.png'), 'made again');
+  change(dir, 'previews.json', (v) => { v.entries.find((e) => e.id === 'V001').preview.sha256 = sha256('made again'); });
+  lookAt(dir, PREVIEWS);
+  assert.deepEqual(fixesOf(dir), { left: [], untold: [] });
+});
+
+test('a proposal shown before there was a place for what to mend is shown again, and says so', async (t) => {
+  const dir = proposalRun(t);
+  assert.equal((await open2(dir)).code, 0);
+  change(dir, PREVIEWS, (v) => { for (const p of v.pictures) delete p.fix; });
+  const r = await open2(dir);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /본 것만 적고 고칠 점이 있는지는 적지 않은 시안 그림 7장: V001, /);
 });
 
 test('a preview made again loses its words; the others keep theirs', async (t) => {
