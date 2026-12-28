@@ -15,12 +15,12 @@ const PARENT = "00000000-0000-4000-8000-000000000000";
 const thread = (i, round = 1) => `00000000-0000-4000-8000-0000000000${round}${i}`;
 
 // A run at its open build stage, and `record`: one critic round given to `event` in that runtime's environment.
-function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs")) {
+function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs"), as = null) {
   const w = world(t, "uc 좌석-");
-  const ids = runtime === "codex" ? { CODEX_THREAD_ID: PARENT } : runtime === "claude" ? { CLAUDE_CODE_SESSION_ID: "s1" } : {};
+  const ids = typeof runtime === "object" && runtime ? runtime : runtime === "codex" ? { CODEX_THREAD_ID: PARENT } : runtime === "claude" ? { CLAUDE_CODE_SESSION_ID: "s1" } : {};
   const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, SystemRoot: process.env.SystemRoot || "", ...ids };
   const node = (...args) => spawnSync(process.execPath, [ledger, ...args], { cwd: w.repo, env, encoding: "utf8" });
-  const dir = JSON.parse(node("init", "--base", join(w.dir, "runs")).stdout).dir;
+  const dir = JSON.parse(node("init", "--base", join(w.dir, "runs"), ...(as ? ["--runtime", as] : [])).stdout).dir;
   const lines = (list) => writeFileSync(join(dir, "events.jsonl"), list.map((e) => `${JSON.stringify(e)}\n`).join(""));
   lines([{ t: "2026-12-27T00:00:00.000Z", stage: "build", status: "started" }]);
   const events = () => readFileSync(join(dir, "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
@@ -162,6 +162,22 @@ test("a run that keeps no records names a file with the whole answer, one per se
   assert.match(c.record(ALL, { agents: { ...files, ...bare } }).stderr, /critic#3 의 답 파일이 critic#2 의/);
   assert.equal(c.record(ALL, { agents: files }).json.verdict.result, "ITERATE");
   assert.match(c.record(ALL, { agents: { ...files, 1: save("c1.md", YES) } }).stderr, /ITERATE 로 이미 남아 있고/);
+});
+
+test("a run started from the other runtime's shell counts its own runtime's sub-agents only", (t) => {
+  for (const [runtime, outer] of [["codex", "claude"], ["claude", "codex"]]) {
+    const c = chain(t, { CLAUDE_CODE_SESSION_ID: "s1", CODEX_THREAD_ID: PARENT }, undefined, runtime);
+    for (const i of [1, 2, 3]) {
+      if (outer === "claude") c.claude(`aaaa000${i}`, `critic#${i} 1회차`, [YES]);
+      else c.codex(thread(i), PARENT, `/root/critic_${i}`, [YES]);
+    }
+    assert.match(c.record(ALL).stderr, /critic#1: 하위 에이전트의 기록이 없는 실행/, `${runtime} in ${outer}`);
+    const files = Object.fromEntries([NO, YES, `${YES}.`].map((body, i) => {
+      writeFileSync(join(c.dir, `a${i + 1}.md`), body);
+      return [i + 1, join(c.dir, `a${i + 1}.md`)];
+    }));
+    assert.equal(c.record(ALL, { agents: files }).json?.verdict.result, "ITERATE", `${runtime} in ${outer}`);
+  }
 });
 
 test("a run folder made before this keeps the verdicts as they are typed", (t) => {

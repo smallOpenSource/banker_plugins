@@ -197,11 +197,16 @@ function checkCriticSeats(event, n) {
   }
 }
 
+// The environment without the other runtime's session id. A Codex started from Claude Code's shell inherits
+// CLAUDE_CODE_SESSION_ID (and a Claude Code from Codex's, CODEX_THREAD_ID): the outer session's sub-agents are not this run's.
+const OUTER_ID = { claude: "CODEX_THREAD_ID", codex: "CLAUDE_CODE_SESSION_ID" };
+const ownEnv = (runtime) => Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== OUTER_ID[runtime]));
+
 // The critic round as its seats' answers have it (critic-seats.mjs), before the checks above. Run folders made before
 // that (no `criticAnswers` in run.json) are not checked, so an old run can still be resumed; a record with the wrong
 // seats goes on as it is, for checkCriticSeats to refuse.
 function settled(dir, raw) {
-  const { agents, criticAnswers } = readRun(dir);
+  const { agents, criticAnswers, runtime } = readRun(dir);
   const v = raw.verdict;
   if (!criticAnswers || raw.stage !== "build" || v?.by !== "critic" || !["APPROVE", "ITERATE"].includes(v.result)) return { event: raw, notes: [] };
   const event = checkEvent(raw);
@@ -213,7 +218,7 @@ function settled(dir, raw) {
   // of a seat cut off by a compaction is no verdict of the new loop.
   const pass = events.slice(from).filter((e) => e.stage === "build");
   const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
-  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, env: process.env, refuse: (m) => { throw new UsageError(m); } });
+  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, env: ownEnv(runtime), refuse: (m) => { throw new UsageError(m); } });
 }
 
 // Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
