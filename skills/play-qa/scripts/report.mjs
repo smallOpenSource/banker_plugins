@@ -168,6 +168,11 @@ const open = (r) => r.verdict === VERDICTS[2];
 const NOWHERE = 'about:blank'; // 게임을 열기 앞의 빈 페이지. 뒤로 가기로 돌아간 것이라 단추의 결함이 아님
 const MORE = '두 번 다 그대로로 쟀고 안내에 있는 조작이면 결함 임. 자리를 잘못 짚은 것이면 more 에 다른 자리를 더하고 run 을 다시 실행함';
 const written = (v) => filled(String(v ?? ''));
+/** 앞뒤 그림의 칸에 적은 "3번 모두" 가 스크립트가 해 본 횟수와 다르면 그 글. "3번 줄", "3번 장", "3번 다시" 는 횟수로 보지 않음 */
+function miscounted(r, o) {
+  const [text, n] = /(\d+)\s*[번회]\s*(?:모두|다(?![가-힣]))/.exec(r.before + ' / ' + r.after) || [];
+  return text && ![o.hung, ...o.ways.map((d) => (d.j ? d.j.runs : list(d.runs).length))].includes(Number(n)) ? text : '';
+}
 /** 한 줄에서 고칠 것 하나. 없으면 빈 글 */
 export function verdictProblem(o) {
   const r = o.row, tried = new Set(o.tried).size, pictures = '그림 ' + o.sheets.length + '장을 ';
@@ -183,6 +188,7 @@ export function verdictProblem(o) {
     [seen && !readCodes(r, o), 'code 가 그림에 적힌 CODE 와 다름. ' + pictures + '차례로 열어 모두 적음'],
     [VERDICTS.indexOf(r.verdict) < 0, 'verdict 는 ' + VERDICTS.join(', ') + ' 가운데 하나'],
     [!written(r.before) || !written(r.after), 'before 와 after 에 그림에서 본 자리나 값을 적음'],
+    [miscounted(r, o), 'before 와 after 에 적은 "' + miscounted(r, o) + '" 가 스크립트가 해 본 횟수와 다름. 횟수를 지우고 그림에서 본 자리나 값만 적음(횟수는 잰 것 칸에 나감)'],
     [o.froze && r.verdict === '됨' && !(o.changed && reason(r)), (o.idle ? '그대로 두어도' : '조작 뒤') + ' 게임이 멈췄음. 됨 이 아니라 결함'],
     [o.hung && !o.froze && r.verdict !== VERDICTS[2] && !reason(r), '한 판에서 게임이 멈췄으나 다시 하니 멈추지 않음. 그림에서 본 근거를 because 에 적음'],
     [o.left && r.verdict === '결함' && (o.left === NOWHERE || !reason(r)), '조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 감.' + (o.left === NOWHERE ? '' : ' 안내에 있는 단추가 없는 페이지로 간 것이면 그 화면에서 본 것을 because 에 적음.') + ' 그 밖은 게임의 결함으로 세지 않음. do 의 자리를 고치고 run 을 다시 실행하거나, verdict 를 확인하지 못함 으로 하고 because 에 본 것을 적음'],

@@ -90,8 +90,14 @@ function unsure(spec, cells, now) {
     unknown.length ? `${spec.name} 규격의 ${labels(unknown)} 값은 확인한 날을 알 수 없음.` : null,
   ].filter(Boolean);
 }
-/** 모델이 마지막 답에 그대로 옮길 줄. used 는 항목들이 쓴 값 [{ key, value, proof, spec }]. */
-export function tellLine(used, now = Date.now()) {
+/** 페이지를 만든 뒤 사용자에게 보낼 글. used 는 항목들이 쓴 값 [{ key, value, proof, spec }]. */
+export function pageLines(file, used, now = Date.now()) {
   const specs = [...new Set(used.map((c) => c.spec))];
-  return ['마지막 답에 적을 것: 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.', ...specs.flatMap((s) => unsure(s, used.filter((c) => c.spec === s), now))].join(' ');
+  return [
+    '서비스에 글을 넣기 전에 볼 것',
+    `작업 페이지: ${file}`,
+    ...specs.flatMap((s) => unsure(s, used.filter((c) => c.spec === s), now)),
+    '첫 조각을 보내기 전에 서비스 화면에서 길이, 비율, 그림 수 상한을 봐 주십시오. 규격과 다르면 화면이 맞으니 알려 주십시오.',
+    '조각을 다 받아 작업 페이지에 올리면 말씀해 주십시오.',
+  ];
 }

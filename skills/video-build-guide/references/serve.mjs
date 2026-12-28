@@ -142,7 +142,7 @@ async function stop(dir) {
 }
 
 /** 파일이 오기를 기다리는 명령은 없음. 사용자의 답이 다음 턴을 엶. */
-const tell = (url) => `사용자에게 주소를 주고, 다 올리면 말해 달라고 한 뒤 턴을 끝냄. 답을 받은 턴에 status 를 돌림: ${url}`;
+const tell = (url) => `page 가 낸 [보낼 글] 을 그대로 보내고 그 아래에 이 주소를 적은 뒤 턴을 끝냄. 다 받았다는 답을 받은 턴에 status 를 돌림: ${url}`;
 
 async function already(dir, host, port) {
   if (!(await isRunning(stateFile(dir)))) return null;

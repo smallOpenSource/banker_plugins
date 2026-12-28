@@ -12,7 +12,7 @@
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 뜻을 가린 줄만으로 글을 내고,
-//                                                그런 줄이 없으면 조사 못 함과 연 주소를 냄
+//                                                그런 줄이 없으면 조사 못 함과 연 주소를 냄. 본문을 받은 쪽이 있는데 검사가 남았으면 몇 번은 지우지 않고 남은 것을 보임
 //
 // 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시, 끝내 풀리지 않아 빼는 줄뿐이다. 작업 폴더의 파일은 지우지 않는다.
 // 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
@@ -39,12 +39,13 @@ const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
 const REASON = /까닭\s*[:：]\s*(.+)$/;
-const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더한다. clean 은 이것이 있는 폴더만 지운다
+const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
 const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 없는 것이라 다시 검사해도 지우지 않는다
 const GONE_MAX = 2; // 사라진 줄은 이만큼 청한 뒤 스크립트가 되돌린다
 const FOUND = '찾았으나 뺌'; // "관점별 자료" 의 칸. 자료를 보았으므로 "자료 없음" 이 아니다
 const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
+const IDLE_MAX = 2, HELD_MAX = 4; // 직접 부른 실행의 clean 을 돌려보내는 횟수: check 를 다시 돌리기 전까지, 모두 합쳐
 const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
 
 const plain = (s = '') => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
@@ -275,6 +276,17 @@ function limitProblems(body, groups) {
   return out;
 }
 
+// 표의 공통 관행은 둘인데 한계와 답에 "공통 관행 3개", "공통 관행 세 가지" 라고 적은 세션이 있었다. 줄이 아니라 서로 다른 이름을 센다
+const COUNTS = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
+const NUMBER = `(\\d+|${COUNTS.slice(1).join('|')}) ?(?:개|가지|건)`;
+const COMMON_COUNT = new RegExp(`공통 관행(?:[은는이가을를의])? ?[:：(]? ?(?:모두 |총 )?${NUMBER}(?!도|씩| ?(?:이상|이하|미만|그룹|관점|방법|출처))|(?<!(?:가운데|중) )(?<![\\p{L}\\p{N}])${NUMBER}(?:의)? 공통 관행`, 'gu');
+function countProblems(doc, rows) {
+  const real = new Set(rows.map((r) => plain(r['관행'] ?? ''))).size;
+  const said = ['공통 관행', '계획 적용 항목', '한계'].flatMap((s) => [...plain(doc.sections.get(s)).matchAll(COMMON_COUNT)]);
+  const bad = said.filter(([, a, b]) => (COUNTS.indexOf(a ?? b) > 0 ? COUNTS.indexOf(a ?? b) : Number(a ?? b)) !== real).map(([s]) => `"${s}"`);
+  return bad.length ? [`공통 관행: 글에 적은 수가 표와 다름: ${[...new Set(bad)].join(', ')}, 표에는 서로 다른 이름이 ${real}개. 글의 수를 표에 맞춤. 일부만 말하는 것이면 "공통 관행 ${real}개 가운데 <수>개" 로 적음`] : [];
+}
+
 // 열어 보지도 않은 글을 "열지 못했다" 고 적은 결과가 있었다. 읽지 못했다는 말에는 연 주소와 받은 응답이 있어야 한다
 function unreadProblems(body) {
   const said = body.split('\n').filter((l) => /(?:읽|열)지 ?못/.test(l) && !/^\s*- *(?:웹 검색|모델 지식|원문과 대조하지 못함|그룹 \d+곳뿐)/.test(l) && !/못한[^.]{0,20}없음/.test(l));
@@ -327,6 +339,7 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...common.lines,
     overlap,
+    ...countProblems(doc, tables['공통 관행'].rows),
     ...staleProblems(told, tables['공통 관행'].rows),
     ...reusedSearches(tables['공통 관행'].rows),
     ...neverSearched(tables['공통 관행'].rows, log.searches),
@@ -522,8 +535,9 @@ function lastLine(name, passed, next, dir) {
   return `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${first}${next}`;
 }
 
-function heldBack(dir, why, again, text) {
-  note(dir, { why, again });
+// brief: 그만두려는 clean 이 다시 보일 글. idle: 그 뒤로 check 없이 부른 clean 의 수
+function heldBack(dir, why, again, text, brief = text) {
+  note(dir, { why, again, brief, idle: 0 });
   console.log(text);
   return 1;
 }
@@ -584,7 +598,7 @@ function check(file, dir, full) {
   const early = result.problems.filter((p) => p !== result.overlap); // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
   if (early.length && sendBack(dirs, 'form')) return askForm(early);
   const quotes = seen.quotes(false);
-  if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo);
+  if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
   const done = settle(seen, quotes);
   if (!done) {
@@ -639,12 +653,16 @@ function pagesOf(dir) {
   return pages;
 }
 
-// 부른 스킬이 있는데 검사가 처음 묻는 것에 답하지 않고 그만둔 세션이 있었다. 본문을 받은 쪽이 있으면 한 번은 지우지 않고 돌려보낸다
+// 검사가 묻는 것에 답하지 않고 그만둔 세션이 있었다. 본문을 받은 쪽이 있으면 지우지 않고 돌려보낸다.
+// 부른 스킬이 있으면 한 번. 직접 부른 실행은 check 를 다시 돌리지 않는 동안 두 번까지, 모두 합쳐 네 번까지
 function tooEarly(dir) {
-  const { next, sent, why, again, held } = readStart(dir), read = next && !sent && again && !held ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
+  const { next, sent, why, again, brief, held = 0, idle = 0 } = readStart(dir), hold = !sent && again && (next ? !held : idle < IDLE_MAX && held < HELD_MAX);
+  const read = hold ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
   if (!read) return false;
-  note(dir, { held: true });
-  console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음\n\n[다음 할 일] 앞의 check 가 청한 것을 하고 실행함: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함`);
+  note(dir, { held: held + 1, idle: idle + 1 });
+  console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음${next
+    ? `\n\n[다음 할 일] 앞의 check 가 청한 것을 하고 실행함: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함`
+    : `\n지금 그만두면 아래의 것이 빠진 글이 나감. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함\n\n마지막 check 가 청한 것(이미 했으면 맨 끝의 명령만 실행함):\n${brief}`}`);
   return true;
 }
 
