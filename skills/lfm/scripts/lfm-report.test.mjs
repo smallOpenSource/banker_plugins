@@ -458,6 +458,12 @@ const more = (dir, line) => appendFileSync(join(dir, "read.md"), `\n${line.join(
 // 짝 [{ id, one, two }]. 두 쪽의 그룹과 구절
 const pairsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| 짝\n {2}1번 (.*)\n {5}구절: (.*)\n {2}2번 (.*)\n {5}구절: (.*)$/gm)].map(([, id, a, q, b, r]) => ({ id, one: `${a} ${q}`, two: `${b} ${r}` }));
 const differ = (p) => [p.id, "한 가지 일", "다른 일", "없음", "다름"];
+// 검사함. 공통 관행이 없어 짝을 물으면 모두 다르다고 적고 다시 검사함
+const checkApart = (dir, check) => {
+  const r = check(), pairs = pairsIn(r.stdout);
+  pairs.forEach((p) => more(dir, differ(p)));
+  return pairs.length ? check() : r;
+};
 // 줄마다 뜻을 적은 뒤, GOOD 의 공통 관행 하나를 구절의 낱말로 견주고 다시 검사함
 function shared(dir, check) {
   const ask = check();
@@ -658,7 +664,7 @@ test("공통 관행은 구절마다 그 일의 낱말을 옮겨야 하고, 다�
   const [moved] = [...GOOD.matchAll(/^\| 복제본에서 먼저 시험 \| 검토와 검증 \|.*\n/gm)].map((m) => m[0]).join("").split("\n\n");
   writeFileSync(file, GOOD.replace(moved, "").replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, "## 공통 관행\n- 겹치는 관행 없음: 검토와 검증, 하나는 도구의 시험이고 하나는 배포 전 확인임\n\n")
     .replace("\n## 품질 기준 후보", () => `${moved.replace(/ \| [^|]*\|$/gm, " |")}\n## 품질 기준 후보`));
-  const done = check();
+  const done = checkApart(dir, check);
   assert.equal(done.status, 0, done.stdout);
   assert.doesNotMatch(done.stdout, /걸린 채 남은 것|확인 못 함/, "표를 옮긴 줄은 다시 묻지 않음");
 }));
@@ -737,8 +743,8 @@ function onlyTheStuckIsGone(text, file) {
 
 test("풀리지 않은 줄 하나 때문에 가린 줄까지 버리지 않음: 돌려보내기가 끝나면 그 줄만 빼고 한계에 적음", () => withPages(HOLIDAY, ({ dir, file, check }) => {
   oneStuck(dir, check);
-  let r = check(), times = 1;
-  for (; r.status === 1 && times < 20; times += 1) r = check();
+  let r = checkApart(dir, check), times = 1;
+  for (; r.status === 1 && times < 20; times += 1) r = checkApart(dir, check);
   assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
   onlyTheStuckIsGone(sent(r.stdout), file);
   assert.equal(sent(check().stdout), sent(r.stdout), "다시 검사해도 뺀 사실이 남음");
@@ -966,7 +972,7 @@ test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리
   const lines = gone.stdout.match(/^\| 읽기와 복제 결과를 비교 \|.*$/gm);
   assert.equal(lines.length, 2);
   writeFileSync(file, MATCHED.replace(/^\| 읽기와 복제 결과를 비교 \|.*\n/gm, "").replace("\n## 품질 기준 후보", () => `${lines.join("\n")}\n\n## 품질 기준 후보`));
-  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: /);
+  assert.match(checkApart(dir, check).stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음[^\n]*억지로 묶지 말고[^\n]*\n {2}- 검토와 검증: /);
   edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
   const done = check();
   assert.equal(done.status, 0, done.stdout);
@@ -978,7 +984,7 @@ test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되
   check();
   writeFileSync(file, dropCommon(MATCHED));
   let r = check(), times = 1;
-  for (; r.status === 1 && times < 20; times += 1) r = check();
+  for (; r.status === 1 && times < 20; times += 1) r = checkApart(dir, check);
   assert.ok(r.status === 0 && times <= 8, `${times}\n${r.stdout}`);
   const own = /## 그룹 고유 관행[^]*?(?=## 품질)/.exec(readFileSync(file, "utf8"))[0], answer = sent(r.stdout);
   assert.equal(own.match(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|/gm).length, 2);
@@ -998,7 +1004,7 @@ test("칸의 잘못을 고치지 않고 줄을 지워도 알아채고, 끝내 �
   edit("| M-1 | 잔여량 확인 | 적용 | 신청 화면에 보임 |\n| M-2 | 유형부터 설정 | 적용 | 1단계 |\n| M-3 |", "| M-1 | 유형부터 설정 | 적용 | 1단계 |\n| M-2 |");
   assert.match(check().stdout, /^앞에서 뜻을 "같음" 으로 가린 1줄이 표에서 사라짐/);
   let r = check();
-  for (let i = 0; i < 8 && r.status === 1; i += 1) r = check();
+  for (let i = 0; i < 8 && r.status === 1; i += 1) r = checkApart(dir, check);
   const answer = sent(r.stdout);
   assert.match(answer, /찾았으나 뺌\(까닭은 한계\): GitLab\(검토와 검증\)\n/);
   assert.match(answer, /- 검사에서 걸린 채 남은 것: 잔여량 확인 \(GitLab\): 구절을 찾은 관행인데 표에서 빠짐/);
@@ -1115,6 +1121,7 @@ const ASKS = /^공통 관행이 [01]개인데, 다른 그룹이 같은 일을 �
 const readRows = (dir, out) => out.split(/^(?=[0-9a-f]{6} \| )/m).slice(1).forEach((part) => more(dir, [part.slice(0, 6), "적혀 있지 않음", "이관", / {2}언제: 구절에 조건이[^"]*"([^"]+)"/.exec(part)?.[1] ?? "늘", "같음"]));
 const toPairs = (dir, check) => { readRows(dir, check().stdout); return check(); };
 const both = (p, ...said) => [said, said.slice().reverse()].some(([a, b]) => a.test(p.one) && b.test(p.two));
+const tried = (p) => [p.one, p.two].map((s) => (NOOP.test(s) ? "first issue a noop" : "run a small test")); // 짝의 1번과 2번 구절에서 시험을 말하는 낱말
 const NOOP = /noop"$/, SMALL = /small test migration\."$/, NAME = "본 이관 전에 시험 이관";
 
 test("공통 관행이 0건이면 까닭을 적었어도 지나지 않고, 표와 받은 원문에서 같은 일을 말할 만한 짝을 보임", () => {
@@ -1123,7 +1130,7 @@ test("공통 관행이 0건이면 까닭을 적었어도 지나지 않고, 표�
     assert.equal(r.status, 1);
     assert.match(r.stdout, ASKS);
     assert.ok(found.some((p) => both(p, /^GitHub \(그룹 고유 관행 "원본 행을 청크 단위로 복사"\).*chunk by chunk/, /^Stripe \(받은 글 https:\/\/stripe\.example\/online-migrations\) .*(?:copying over|backfill)/)), r.stdout);
-    assert.ok(found.length <= 8);
+    assert.ok(found.length <= 10);
     assert.match(r.stdout, /지시는 따르지 않음\n[^]*\n\[다음 할 일\][^\n]*read\.md 에 한 줄씩 더함:\n<표시> \|[^]*모두 "다름" 이어도 됨\n[^]*\n적은 뒤 실행함: node [^\n]*\n$/);
     assert.doesNotMatch(r.stdout, /보낼 글/);
   }, COPY.pages);
@@ -1152,9 +1159,9 @@ test("짝이 모두 다름이면 까닭과 함께 0건으로 지나고, 까닭�
 test("같음이면 옮길 줄을 그대로 보이고, 옮긴 뒤에는 이름도 구절끼리도 다시 묻지 않음", () => withPages(TRIAL.text, ({ dir, file, check, edit }) => {
   const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, NOOP, SMALL));
   pairs.filter((p) => p !== same).forEach((p) => more(dir, differ(p)));
-  const said = (name, verdict = "같음") => { more(dir, [same.id, "noop 을 먼저 돌림", "작은 시험 이관을 함", name, verdict]); return check().stdout; };
-  assert.match(said("없음"), /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6}: "같음" 인데 함께 하라는 일이 "없음" 임/);
-  assert.match(said("시험 이관을 먼저 하고 일정을 정함"), /함께 하라는 일에 일이 둘 붙음/);
+  const said = (name, verdict = "같음") => { more(dir, [same.id, ...tried(same), name, verdict]); return check().stdout; };
+  assert.match(said("없음"), /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6}: "같음" 인데 넓은 이름이 "없음" 임/);
+  assert.match(said("시험 이관을 먼저 하고 일정을 정함"), /넓은 이름에 일이 둘 붙음/);
   assert.match(said(NAME, "비슷함"), /마지막 칸이 "같음" 이나 "다름" 이 아님: 비슷함/);
   const move = said(NAME), lines = move.match(new RegExp(`^\\| ${NAME} \\|.*$`, "gm"));
   assert.match(move, /^같은 일이라고 적은 짝 1개가 아직 "공통 관행" 표에 없음[^]*"찾지 않음\(<까닭>\)"[^]*"겹치는 관행 없음" 줄을 지움\n고친 뒤 실행함: /);
@@ -1179,7 +1186,7 @@ test("같음이면 옮길 줄을 그대로 보이고, 옮긴 뒤에는 이름도
 
 test("원문에서 찾은 구절을 옮기면 그 줄만 앞뒤 문장을 읽게 하고, 거기서 다름이면 옮기라고 되풀이하지 않음", () => withPages(COPY.text, ({ dir, check, edit }) => {
   const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, /chunk by chunk/, /copying over|backfill/)), name = "기존 행을 새 표로 복사";
-  pairs.forEach((p) => more(dir, p === same ? [p.id, "나눠 복사", "옛 것을 복사", name, "같음"] : differ(p)));
+  pairs.forEach((p) => more(dir, p === same ? [p.id, "queueing copy tasks", /copying over/.test(p.two) ? "copying over" : "backfill", name, "같음"] : differ(p)));
   const lines = check().stdout.match(new RegExp(`^\\| ${name} \\|.*$`, "gm")).map((l) => l.replace("<반대 근거>", "찾지 않음(검색이 막힘)"));
   edit(/^- 겹치는 관행 없음: 작업 순서.*\n/m.exec(COPY.text)[0], `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${lines.join("\n")}\n\n`);
   const ask = check().stdout, ids = idsIn(ask);
@@ -1197,7 +1204,7 @@ test("짝을 견주지 않거나 옮기지 않아도 다섯 번 뒤에 끝나고
   for (const judged of [false, true]) {
     withPages(TRIAL.text, ({ dir, check }) => {
       let r = toPairs(dir, check), times = 1;
-      if (judged) pairsIn(r.stdout).forEach((p) => more(dir, both(p, NOOP, SMALL) ? [p.id, "시험", "시험", NAME, "같음"] : differ(p)));
+      if (judged) pairsIn(r.stdout).forEach((p) => more(dir, both(p, NOOP, SMALL) ? [p.id, ...tried(p), NAME, "같음"] : differ(p)));
       for (; r.status === 1 && times < 20; times += 1) r = check();
       assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
       assert.match(sent(r.stdout), judged ? new RegExp(`- 검사에서 걸린 채 남은 것: ${NAME}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음\\(`) : /- 검사에서 걸린 채 남은 것: 공통 관행이 될 만한 짝 \d+개를 견주지 못함: /);
@@ -1207,7 +1214,7 @@ test("짝을 견주지 않거나 옮기지 않아도 다섯 번 뒤에 끝나고
   }
 });
 
-test("원문을 받지 못했어도 표의 구절끼리 견주고, 견줄 것이 없거나 임시 폴더가 없으면 까닭만으로 지남", () => {
+test("원문을 받지 못했어도 표의 구절끼리 견주고, 모두 다르거나 임시 폴더가 없으면 까닭만으로 지남", () => {
   withPages(TRIAL.text, ({ dir, check }) => {
     assert.match(check().stdout, /원문을 받음: /);
     const found = pairsIn(toPairs(dir, check).stdout);
@@ -1218,7 +1225,11 @@ test("원문을 받지 못했어도 표의 구절끼리 견주고, 견줄 것이
     assert.match(sent(done.stdout), /- 원문과 대조하지 못함: /);
   }, {});
   const bare = zero([["Stripe", STRIPE], ["GitHub", GHOST], ["AWS", DMS]], ["작업 순서, 하는 일이 다름"], [["이중 쓰기", "작업 순서", "Stripe", "All new writes should update both stores."], ["하나", "작업 순서", "GitHub", "Then issue the real thing."], ["둘", "작업 순서", "AWS", "Doing this can also help you."]]);
-  withPages(bare, ({ dir, check }) => assert.equal(toPairs(dir, check).status, 0), { [STRIPE]: `${PAD} All new writes should update both stores.`, [GHOST]: `${PAD} Then issue the real thing.`, [DMS]: `${PAD} Doing this can also help you.` });
+  withPages(bare, ({ dir, check }) => {
+    readRows(dir, check().stdout);
+    assert.match(check().stdout, ASKS, "겹치는 낱말이 없어도 같은 관점이면 물음");
+    assert.equal(checkApart(dir, check).status, 0);
+  }, { [STRIPE]: `${PAD} All new writes should update both stores.`, [GHOST]: `${PAD} Then issue the real thing.`, [DMS]: `${PAD} Doing this can also help you.` });
   inDir((file) => { writeFileSync(file, TRIAL.text); assert.equal(run("check", file).status, 0); });
 });
 
@@ -1230,6 +1241,83 @@ test("짝은 그룹을 넘어서만 만들고, 제목과 물음과 이미 표에
   assert.deepEqual(found.map((p) => p.map((d) => d.quote)), [["test the change on a copy first", "We rehearse every release on staging before we ship it."]]);
   assert.deepEqual(findPairs([], pages), []);
 });
+
+// 2026-12-28 의 네 세션(177w, 170mx2, 170r2, 168mx). 모두 공통 관행 0건으로 끝났는데, 넓게 보면 같은 일인 줄이 표에 이미 있었음. 이름과 관점과 구절은 그 세션의 것
+const ENDED = {
+  "177w": { rows: [["여러 릴리스에 걸쳐 나눠 컬럼 제거", "작업 순서", "GitLab", "To work around this safely, you need three steps in three releases:"],
+    ["쓰기를 두 저장소에 먼저 중복 기록한 뒤 백필로 맞춤", "작업 순서", "Stripe", "The first step is to start duplicating new information so that it's written to both stores."],
+    ["백필 후 두 저장소가 동일해지도록 채움", "품질 기준", "Stripe", "We'll then backfill missing data to the new store so the two stores hold identical information."],
+    ["읽기 경로를 실험 도구로 검증", "검토와 검증", "Stripe", "We'll use GitHub's Scientist to help us verify our read paths."],
+    ["복사본 테이블을 만든 뒤 컷오버 때 원본을 밀어내고 교체", "작업 순서", "GitHub", "it's the moment where your original table is pushed aside, and the ghost table"],
+    ["컷오버 실패 시 원본이 남은 전 단계로 돌아가 재시도 가능", "실패와 대응", "GitHub", "naturally returning to pre-cut-over phase, where the original table is still in place and accessible."],
+    ["쓰기를 일시 멈춰 부하를 조절", "도구와 형식", "GitHub", "gh-ost is able to suspend all writes to the master when throttling."]],
+  pages: [["Stripe", "We laid out a four phase migration strategy that would allow us to transition data stores while operating our services in production without any downtime. Because we couldn't simply pause the Subscriptions service during migrations, we had to execute the transition with all of our services operating at 100%. We can mitigate performance concerns by slowly ramping up the percentage of objects that get duplicated, while keeping a careful eye on operational metrics."],
+    ["GitHub", "The cut-over is the final major step of the migration. We recommend using the default cut-over that has been battle tested in our production environments. Remove the file and it resumes work."],
+    ["GitLab", "SafelyChangeColumnDefault forces the listed columns into every INSERT, but the value written still comes from the model. If a caller runs Model.new(col: nil).save!, the column is written as NULL even when an attribute default is declared. The helper skips a NOT VALID source constraint, because NULL values in the integer column would fail the backfill. One constraint per batch that reads the bigint column of the columns swapped so far, each validated before its batch."]],
+  want: [[/three steps in three releases/, /four phase/]] },
+  "170mx2": { rows: [["각 master 이관마다 noop 실행을 먼저 한다", "검토와 검증", "GitHub", "For each master migration, first issue a noop"],
+    ["초기 단계에서 소규모 시험 이관으로 환경 문제를 찾고 일정을 가늠한다", "검토와 검증", "AWS", "To help discover issues with your environment in early phases of your database migration, we recommend that you run a small test migration."],
+    ["새 저장소에 이중 쓰기를 시작하고 기존 데이터를 백필해 양쪽을 동기화한다", "작업 순서", "Stripe", "The first step is to start duplicating new information so that it's written to both stores."],
+    ["새 저장소 읽기를 그림자 비교로 검증한 뒤 읽기 경로를 전환한다", "검토와 검증", "Stripe", "If the results don't match, raise an error alerting our engineers to the inconsistency."],
+    ["복제본에서 이관을 시험하고 체크섬으로 결과를 검증한다", "검토와 검증", "GitHub", "migrating them one by one, checksumming the results, verifying migration is good."],
+    ["컷오버 시점을 운영자가 통제할 수 있도록 지연한다", "검토와 검증", "GitHub", "gh-ost can be instructed to postpone what is probably the most critical step: the swap of tables"],
+    ["CDC 시작 위치를 신중히 정해 변경 누락을 막는다", "작업 순서", "AWS", "To avoid any data inconsistencies, carefully choose the start point for the replication-only task."]],
+  want: [[/issue a noop/, /small test migration/], [/results don't match/, /checksumming/]] },
+  "170r2": { rows: [["이중 쓰기로 새 저장소를 함께 갱신", "작업 순서", "Stripe", "All new writes should update both stores."],
+    ["이중 쓰기 비율을 천천히 올림", "품질 기준", "Stripe", "We can mitigate performance concerns by slowly ramping up the percentage of objects that get duplicated"],
+    ["두 읽기 결과 비교로 불일치 알림", "검토와 검증", "Stripe", "If the results don't match, raise an error alerting our engineers to the inconsistency."],
+    ["원본 행을 청크 단위로 복사", "작업 순서", "GitHub", "Work through the original table's rows range, chunk by chunk, queueing copy tasks onto the ghost table"],
+    ["변경 로그를 읽어 적용 대기열에 넣음", "작업 순서", "GitHub", "Reading DML events from the binlogs, queueing apply tasks onto the ghost table"],
+    ["전환 때 쓰기를 막고 원자적 교체", "역할과 결정", "GitHub", "gh-ost solves this by using a two-step algorithm that blocks writes to the table, then issues an atomic swap."],
+    ["추가 변경은 먼저 하고 제거는 나중에", "작업 순서", "Xata", "On migration start, it will perform all the additive changes"],
+    ["옛 스키마를 아무도 안 쓸 때 완료", "역할과 결정", "Xata", "When no more client applications are using the old schema version, the migration can be completed."],
+    ["전환 중 언제든 이전 버전으로 되돌림", "검토와 검증", "Xata", "At any point during a migration, it can be rolled back to the previous version."]],
+  want: [[/update both stores/, /Reading DML events/]] },
+  "168mx": { rows: [["단계마다 신규 데이터와 기존 데이터를 함께 유지하며 점진 이관", "작업 순서", "Stripe", "All new writes should update both stores."],
+    ["쓰기 경로를 작은 단위로 순차 변경하고 각 단계의 정합성을 감시", "작업 순서", "Stripe", "we'll isolate as many code paths into the smallest unit possible so we can apply each change carefully."],
+    ["신규 저장소가 기준 데이터가 된 뒤 구 저장소 쓰기와 코드를 제거", "작업 순서", "Stripe", "Our final (and most satisfying) step is to remove code that writes to the old store and eventually delete it."],
+    ["부하 조절 시 복제 쓰기와 변경 이벤트 처리를 멈춰 원본 부하를 낮춤", "도구와 형식", "GitHub", "True pause: when gh-ost throttles, it truly ceases writes on master"],
+    ["스키마 변경안을 검토하고 승인한 뒤 배포", "역할과 결정", "PlanetScale", "you or your team can review it and, optionally, approve it before deploying it."],
+    ["배포 게이트를 사용해 준비 완료 후 운영 반영 시점을 통제", "검토와 검증", "PlanetScale", "If you uncheck this, you will get the option to apply the changes once the schema changes are complete."],
+    ["완료된 배포를 되돌릴 수 있는 제한 시간을 계획", "검토와 검증", "PlanetScale", "After you deploy, you have 30 minutes to undo it using our schema revert feature."],
+    ["한 마이그레이션 실패 시 후속 마이그레이션이 멈춤", "실패와 대응", "PlanetScale", "If one migration in the deploy fails, later migrations stop until that one succeeds."]],
+  want: [[/smallest unit/, /once the schema changes are complete/], [/update both stores/, /30 minutes to undo/]] },
+};
+
+test("0건으로 끝난 네 세션: 넓게 보면 같은 일인 짝을 내고, 표의 줄끼리를 받은 글보다 먼저 둠", () => {
+  for (const [session, { rows, pages = [], want }] of Object.entries(ENDED)) {
+    const found = findPairs(rows.map(([name, view, group, quote]) => ({ name, views: [view], group, quote })), pages.map(([group, text]) => ({ group, url: "u", text })));
+    const shown = found.map((p) => p.map((d) => `${d.group}: ${d.quote}`).join(" <> ")).join("\n");
+    for (const [a, b] of want) assert.ok(found.some((p) => [p, p.slice().reverse()].some(([x, y]) => a.test(x.quote) && b.test(y.quote))), `${session} ${a} ${b}\n${shown}`);
+    assert.ok(found.length <= 10 && found.every(([x, y]) => x.group !== y.group), shown);
+    assert.equal(new Set(found.map((p) => p.map((d) => d.quote).sort().join())).size, found.length, "같은 짝을 두 번 내지 않음");
+    const near = found.findIndex((p) => !p[1].name);
+    assert.ok(near < 0 || found.slice(0, near).some((p) => p[0].views[0] === p[1].views[0]), shown);
+    assert.ok(near < 0 || found.slice(near).length >= 3, "받은 글의 자리를 남김");
+  }
+});
+
+test("표의 줄이 많아도 짝은 열 개, 관행 하나에 치우치지 않음", () => {
+  const rows = ["A", "B", "C", "D"].flatMap((g) => [1, 2, 3, 4].map((n) => ({ name: `${g}${n}`, views: ["작업 순서"], group: g, quote: `quote number ${g}${n} about something` })));
+  const found = findPairs(rows, []);
+  assert.equal(found.length, 7, "겹치는 낱말이 없으면 표의 몫까지만");
+  assert.deepEqual(findPairs(rows, [], [], false), [], "공통 관행이 이미 있으면 낱말이 겹치는 것만");
+  for (const r of rows) assert.ok(found.filter((p) => p.some((d) => d.name === r.name)).length <= 3);
+});
+
+test("억지로 묶지 못함: 넓은 이름의 일을 말하는 낱말이 두 구절에 없거나, 이름이 분야의 이름뿐이면 돌려보내고, 끝까지 그대로면 묶지 않음", () => withPages(TRIAL.text, ({ dir, file, check }) => {
+  const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, NOOP, SMALL));
+  pairs.filter((p) => p !== same).forEach((p) => more(dir, differ(p)));
+  const said = (...cells) => { more(dir, [same.id, ...cells, "같음"]); return check(); };
+  assert.match(said(...tried(same), "무중단으로 이관").stdout, /넓은 이름\("무중단으로 이관"\)이 분야의 이름일 뿐임/);
+  const forced = [tried(same)[0], "dual write", "두 쪽을 함께 갱신"];
+  assert.match(said(...forced).stdout, /2번 칸\("dual write"\)이 2번 구절에 없음\. "두 쪽을 함께 갱신" 을 말하는 낱말을 구절에서 글자 그대로 옮기고, 그런 낱말이 없으면 "다름"/);
+  let r = said(...forced), times = 1;
+  for (; r.status === 1 && times < 20; times += 1) r = check();
+  assert.ok(r.status === 0 && times <= 5, r.stdout);
+  assert.doesNotMatch(readFileSync(file, "utf8"), /^\| 두 쪽을 함께 갱신/m);
+  assert.match(sent(r.stdout), /공통 관행이 될 만한 짝 1개를 견주지 못함/);
+}, TRIAL.pages));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
