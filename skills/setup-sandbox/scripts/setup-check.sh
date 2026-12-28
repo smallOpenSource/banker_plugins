@@ -84,7 +84,7 @@ toml_by_codex() {
   local try='codex mcp list'
   ask 60 codex "$try"
   if [ "$MODE" = none ]; then say note "Codex 설정 파일의 TOML: 미확인($BK_TOML). 읽어 볼 Python 3.11 이상도 codex 도 찾지 못함"
-  elif [ "$CODE" = 0 ]; then say ok "Codex 가 설정 파일을 읽음: $BK_TOML ($(toml_rows)) (\`$try\`, 종료 0)"
+  elif [ "$CODE" = 0 ]; then works "Codex 가 설정 파일을 읽음: $BK_TOML ($(toml_rows))" "$try"
   else unsure "Codex 설정 파일의 TOML($BK_TOML)" "$try"; fi
 }
 # config.toml 을 Python 3.11 이상의 tomllib 로 읽음

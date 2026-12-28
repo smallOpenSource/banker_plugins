@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-sandbox/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -113,6 +113,19 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     const old = run(shell, without("python3.12"), { "codex mcp list": {} });
     has(old.ok, new RegExp(`^Codex 가 설정 파일을 읽음: ${TOML} \\(sandbox_mode = "workspace-write", network_access = true\\) \\(\`codex mcp list\`, 종료 0\\)$`));
     has(run(shell, without("python3.12"), { "codex mcp list": { out: "Error: bad TOML\n", code: 1 } }).no, /^Codex 설정 파일의 TOML\(.*\): 미확인\. `codex mcp list` 종료 1, 오류: Error: bad TOML/);
+    // codex 가 새 셸의 PATH 에 없으면 새 터미널에서 되는 것으로 적지 않음(같은 글이 codex 는 새 셸에 없다고 하면서 이것만 된다고 했다)
+    const fresh = [kit.bin(without("python3.12", "codex"), GOOD)], codex = kit.bin(["codex"], { ...GOOD, "codex mcp list": {} }), line = /^Codex 가 설정 파일을 읽음: /;
+    const now = kit.check(shell, { fresh, now: [os("Linux"), codex], env });
+    has(now.if, /^Codex 가 설정 파일을 읽음: .* \(`codex mcp list`, 종료 0\)\. 새 터미널에서 명령을 찾지 못하면 칠 명령: /);
+    has(now.if, /^codex 0\.179\.0 /);
+    hasNot(now.ok, /[Cc]odex (?:가|0|샌드박스)/);
+    const cargo = join(kit.home, ".cargo", "bin");
+    mkdirSync(cargo, { recursive: true });
+    copyFileSync(join(codex, "codex"), join(cargo, "codex"));
+    const off = kit.check(shell, { fresh, now: [os("Linux")], env });
+    rmSync(join(kit.home, ".cargo"), { recursive: true });
+    has(off.no, /^Codex 가 설정 파일을 읽음: .*깔려 있으나 PATH 에 없어 전체 경로 .*\/\.cargo\/bin\/codex 로만 됨/);
+    hasNot([...off.ok, ...off.if], line);
     const none = run(shell, without("python3.12", "python3", "codex"));
     has(none.note, /^Codex 설정 파일의 TOML: 미확인\(.*Python 3\.11 이상도 codex 도 찾지 못함$/);
     // Rocky 8 은 platform-python 으로 읽고, 그것도 없으면 안 되는 것이 아니라 미확인임
