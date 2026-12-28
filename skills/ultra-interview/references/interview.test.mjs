@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { searchedWords } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -796,6 +797,19 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
       assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
     } finally { delete ENV[name]; }
   });
+});
+
+test('세션 기록에서 실제로 검색한 글만 읽음. 두 런타임 모두', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'searched-')), day = path.join('sessions', '2026', '12', '28');
+  const put = (name, rows) => { const file = path.join(home, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join('')); };
+  const use = (name, input) => ({ message: { content: [{ type: 'tool_use', id: name, name, input }] } });
+  put(path.join('projects', 'p', 's.jsonl'), [use('WebSearch', { query: 'one two' }), use('ToolSearch', { query: 'select:WebFetch' }), use('Write', { content: 'curl 뒤의 query: 적기만 한 말' })]);
+  put(path.join('projects', 'p', 's', 'subagents', 'a.jsonl'), [use('WebSearch', { query: '셋 넷' })]);
+  const curl = "curl -sSL 'https://s.example/search?q=five+six'";
+  put(path.join(day, 'rollout-2026-12-28T00-00-00-s.jsonl'), [{ payload: { type: 'custom_tool_call', input: curl } }, { payload: { type: 'web_search_call', action: { type: 'search', query: 'seven', queries: ['seven', 'eight'] } } }]);
+  assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', '셋 넷']);
+  assert.deepEqual(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }), ['five six', curl, 'seven', 'eight']);
+  assert.equal(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
 });
 
 test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {
