@@ -13,6 +13,9 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ## 시작 (Start here)
 Once this skill is invoked, run its phases in order even when the work looks small. Do not switch to another skill or go straight to editing files. The user accepted the cost by choosing this command: "too small for consensus, ralph or ralph-qa" is no reason to leave one out. Writing the plan yourself, coding without `ralph`, or running the tests yourself in place of `ralph-qa` is a skipped phase.
+
+**banker 의 `node` 명령은 하나씩 따로 부른다(Claude Code).** 파일 보기나 다른 명령과 한 호출에 묶지 않는다. `.omc` 폴더를 적은 명령이 함께 있으면 OMC 의 훅이 그 호출을 막는다(`[EFFECT GUARD]`). 막히면 이 문서나 스크립트가 적은 그 명령만 그대로 한 번 다시 부른다. 이 명령들은 훅이 지키는 `.omc/state/effects` 에 쓰지 않는다. 그래도 막히면 훅의 글을 보이고 멈춘다. 훅의 상태 파일을 만들거나 훅을 끄지 않는다.
+
 1. First action: Phase 0. Read the brief and the flags, then run the tool check for this runtime (`omc ralph verify --help` on Claude Code, `omx --version` on Codex), then settle the cost limit (Claude Code).
 2. Before Phase 1, put the five rows below on the task list, one item each, with the evidence in the item's text (Claude Code `TaskCreate`, or `TodoWrite` where it is missing; Codex `update_plan`). In a session with none of these tools, write the same five rows in a progress message (not the final one) and go on. That is no reason to stop, no item left out and nothing to report: the list only keeps the order, and the evidence is the files and command output the rows name.
 

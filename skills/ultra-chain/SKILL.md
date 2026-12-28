@@ -17,6 +17,7 @@ node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime cl
 ```
 
 - Codex 는 `--base .omx/ultra-chain --runtime codex` 다.
+- **banker 의 `node` 명령은 하나씩 따로 부른다(Claude Code).** 파일 보기나 다른 명령과 한 호출에 묶지 않는다. `.omc` 폴더를 적은 명령이 함께 있으면 OMC 의 훅이 그 호출을 막는다(`[EFFECT GUARD]`). 막히면 이 문서나 스크립트가 적은 그 명령만 그대로 한 번 다시 부른다. 이 명령들은 훅이 지키는 `.omc/state/effects` 에 쓰지 않는다. 그래도 막히면 훅의 글을 보이고 멈춘다. 훅의 상태 파일을 만들거나 훅을 끄지 않는다.
 - 받은 플래그 가운데 `--auto`, `--skip=<단계,...>`, `--agents N` 은 이 줄 끝에 그대로 붙인다. 인자에 `--run` 이 있으면 이 명령 대신 "이어 하기" 절부터 한다.
 - 출력은 `now` 로 끝난다. 지금 할 일 하나다. 그것을 하고 기록하면, 그 기록의 출력이 다음 `now` 를 준다. 이 연쇄는 `now` 를 끝까지 따라가는 것이다.
 

@@ -22,6 +22,8 @@ Once this skill is invoked, run its stages in order even when the task looks
 small. Do not switch to another skill or go straight to editing files: "When
 NOT to use" is for choosing before the invocation.
 
+**banker 의 `node` 명령은 하나씩 따로 부른다(Claude Code).** 파일 보기나 다른 명령과 한 호출에 묶지 않는다. `.omc` 폴더를 적은 명령이 함께 있으면 OMC 의 훅이 그 호출을 막는다(`[EFFECT GUARD]`). 막히면 이 문서나 스크립트가 적은 그 명령만 그대로 한 번 다시 부른다. 이 명령들은 훅이 지키는 `.omc/state/effects` 에 쓰지 않는다. 그래도 막히면 훅의 글을 보이고 멈춘다. 훅의 상태 파일을 만들거나 훅을 끄지 않는다.
+
 1. First action: the §0 check for this runtime (`omc ralph verify --help` on
    Claude Code, `omx --version` on Codex), then the cost limit (§0, Claude Code).
 2. Stage 1: invoke `ralplan` (Codex: §0 says which planning procedure and which
