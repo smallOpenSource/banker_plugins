@@ -2,12 +2,13 @@
 // Run: node --test commands/front-qa/test-floor.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { floorOf } from "./test-floor.mjs";
+import { floorNote, floorOf, main } from "./test-floor.mjs";
+import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./test-floor.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "test-floor-"));
@@ -70,5 +71,49 @@ test("확인 기록은 git 이 보지 못해 Codex ralph 의 게이트 기록을
 
 test("잘못 부르면 아무것도 돌리지 않음", () => {
   const p = project(null);
-  for (const args of [[p.repo], [join(p.repo, "없는/plans")], [p.plans, "더"]]) assert.equal(p.run(...args).rc, 2);
+  for (const args of [[p.repo], [join(p.repo, "없는/plans")], [p.plans, "더"], [p.plans, "--before"], [p.plans, "--before", " "], [p.plans, "--after", "npm test"]]) assert.equal(p.run(...args).rc, 2);
+});
+
+test("시험 수는 고치기 전과 고친 뒤에 같은 명령의 출력에서 읽음", async () => {
+  const p = project(null), git = (...args) => assert.equal(spawnSync("git", ["-C", p.repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { env: { ...process.env, GIT_AUTHOR_DATE: "2026-01-02T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-02T00:00:00Z" } }).status, 0);
+  // a pipe of Node's loses this in the Codex Linux sandbox, so it says its count to files only; the line stdout leaves open is not joined to it
+  put(join(p.repo, "count.mjs"), 'import { fstatSync, readFileSync } from "node:fs";\nconst n = readFileSync("tests.txt", "utf8").trim().split("\\n").length;\nprocess.stdout.write("도는 중");\nif (fstatSync(1).isFile() && fstatSync(2).isFile()) console.error(`# tests ${n}\\n# pass ${n}`);\n');
+  const file = join(p.plans, "test-floor/counts.json"), before = (cmd = "node count.mjs") => p.run(p.plans, "--before", cmd), kept = () => JSON.parse(readFileSync(file, "utf8"));
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-q", "--no-verify", "-m", "앞");
+  assert.match(before().out, /검토 기준\(rules-for-review\.md\)을 먼저 씀/);
+  assert.ok(!existsSync(file));
+  assert.doesNotMatch(p.run().out, /시험 수/, "받은 명령이 없으면 세지 않음");
+  await new Promise((done) => { setTimeout(done, 30); });
+  put(join(p.plans, "rules-for-review.md"), "기준\n");
+  assert.match(before("node -e 0").out, /고치기 전 시험 수: 읽지 못함\(출력에서 시험 수를 적은 요약을 찾지 못함\)/);
+  assert.match(before().out, /^고치기 전 시험 수: 5개\(node count\.mjs\)/, "고치기 전이면 다른 명령으로 다시 셀 수 있음");
+  await new Promise((done) => { setTimeout(done, 30); });
+  put(join(p.repo, "tests.txt"), "a\n".repeat(7));
+  assert.match(before().out, /이미 셈: 5개/);
+  assert.match(p.run().out, /TEST_FLOOR=<수> 줄이 없음[^\n]*\n지금 시험 수: 7개\(node count\.mjs\)/, "게이트가 없어도 셈");
+  assert.deepEqual([kept().before.counts, kept().now.counts], [[5], [7]]);
+  assert.deepEqual(readdirSync(dirname(file)).sort(), [".gitignore", "counts.json"], "시험 출력은 남지 않음");
+  rmSync(file);
+  assert.match(before().out, /고치기 전 시험 수: 읽지 못함\(코드를 고친 뒤에 처음 셈: tests\.txt\)/, "작업 도중의 수를 고치기 전의 수로 적지 않음");
+  assert.match(p.run().out, /지금 시험 수: 7개/);
+});
+
+test("Codex 의 Linux 샌드박스에서 node --test 로 세는 게이트는 맞다고도 낮다고도 하지 않음", { skip }, () => {
+  const HEAD_NODE = "TEST_FLOOR=1\n", run = (gate, lost, script = "node --test") => {
+    const p = project(HEAD_NODE + gate);
+    put(join(p.repo, "package.json"), JSON.stringify({ scripts: { test: script } }));
+    put(join(p.repo, "a.test.mjs"), 'import { test } from "node:test";\ntest("a", () => {});\ntest("b", () => {});\n');
+    return { ...p, said: main([p.plans], { ...process.env, NODE_TEST_CONTEXT: undefined }, () => lost) };
+  };
+  const compared = '[ "$n" -ge "$TEST_FLOOR" ]\n', counted = (cmd) => `n=$(${cmd} | sed -n 's/^.* tests \\([0-9]*\\)$/\\1/p')\n${compared}`;
+  for (const cmd of ["node --test", "npm test"]) {
+    const { said: [text, status], plans, repo, record } = run(counted(cmd), true);
+    assert.equal(status, 0, text);
+    assert.ok(text.includes(`확인하지 못함: ${FILES_ONLY}. 막지 않음. 명령: node "`) && text.endsWith("TEST_FLOOR 를 이 샌드박스에서 나온 수로 바꾸지 않음"), text);
+    assert.deepEqual([record().how, floorNote(repo, plans)], ["unknown", FILES_ONLY]);
+  }
+  assert.equal(run(counted("node --test"), false).said[1], 1, "그 샌드박스가 아니면 전처럼 낮은 값을 찾음");
+  assert.equal(run(`n=$(node -e 'console.log(2)')\n${compared}`, true).said[1], 1, "다른 것으로 세면 그 안에서도 찾음");
 });

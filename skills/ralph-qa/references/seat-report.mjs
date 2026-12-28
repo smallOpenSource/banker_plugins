@@ -18,6 +18,7 @@ import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
 import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, reportLines } from "./seat-verdicts.mjs";
+import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
 const PAD = " ".repeat(12);
@@ -180,36 +181,14 @@ const testedLine = (o, iters) => (o["author-tests"] || iters > 1 ? [`저자 시�
 // A run once reported the 7 tests of the middle of its work as the number before it, which was 1: the numbers come from
 // the outputs on record, and one that cannot be read there is said to be unread.
 
-const sum = (list) => list.reduce((n, x) => n + Number(x), 0);
-const PYTEST = "(?:passed|failed|skipped|xfailed|xpassed|deselected|warnings?|errors?)";
-// Each runner's summary and the total it states. null: the summary states none (tests that pytest could not collect).
-const SUMMARIES = [
-  [/^(\S{1,4}[ \t])tests (\d+)\r?\n(?:\1suites \d+\r?\n)?\1pass[ \t]+\d/gm, (m) => Number(m[2])], // node:test, TAP
-  [/^Tests:[ \t]+(?:\d+ [a-z]+, )*(\d+) total[ \t]*\r?$/gm, (m) => Number(m[1])], // Jest
-  [/^[ \t]*Tests[ \t]{2,}\d+ [a-z][^\n]*\((\d+)\)[ \t]*\r?$/gm, (m) => Number(m[1])], // Vitest
-  [new RegExp(`^(?:=+ )?(\\d+ ${PYTEST}(?:, \\d+ ${PYTEST})*|no tests ran) in \\d[\\d.]*s\\b`, "gm"),
-    (m) => (/ errors?\b/.test(m[1]) ? null : sum([...m[1].matchAll(/(\d+) (?:passed|failed|skipped|xfailed|xpassed)/g)].map((x) => x[1])))],
-  [/^Ran (\d+) tests? in [\d.]+s\r?$/gm, (m) => Number(m[1])], // unittest
-  [/^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;/gm, (m) => sum(m.slice(1, 4))], // cargo
-];
-
-// { counts } or { why } of one output text. Several summaries (workspaces, cargo) are several counts.
-export function testCounts(text) {
-  const plain = String(text).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
-  const counts = SUMMARIES.flatMap(([re, total]) => [...plain.matchAll(re)].map(total));
-  if (!counts.length) return { why: "출력에서 시험 수를 적은 요약을 찾지 못함" };
-  return counts.includes(null) ? { why: "읽지 못한 시험 파일이 있어 요약에 전체 수가 없음" } : { counts };
-}
-
 function countsOf(r, iter) {
   if (!r) return { why: `반복 ${iter} 의 기록 없음` };
   if (r.timedOut) return { why: "시간 제한으로 끊김" };
   const state = outputState(r);
   if (state !== "same") return { why: state === "missing" ? "출력 파일 없음" : "출력 파일이 기록 뒤에 바뀜" };
   const out = outputText(r.output);
-  return out.cut ? { why: "출력이 커서 다 읽지 못함" } : testCounts(out.text);
+  return out.cut ? { why: "출력이 커서 다 읽지 못함" } : testCounts(out.text, r.pipesLost === true);
 }
-const countText = ({ counts, why }) => (why ? `읽지 못함(${why})` : `${sum(counts)}개${counts.length > 1 ? `(요약 ${counts.length}개의 합: ${counts.join(", ")})` : ""}`);
 
 // The line for the gate `tests`: its first record of iteration 0 (the baseline, as the gate check takes it) and its last
 // one of the iteration that was judged.

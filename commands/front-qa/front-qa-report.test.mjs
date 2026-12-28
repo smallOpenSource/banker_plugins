@@ -23,6 +23,7 @@ const at = (s) => new Date(started + s * 1000).toISOString();
 
 let count = 0;
 const floorIs = (plans, record) => put(join(plans, "test-floor/result.json"), JSON.stringify(record));
+const countsAre = (plans, before, now) => put(join(plans, "test-floor/counts.json"), JSON.stringify({ command: "npm test", before, now }));
 // 실행하기 하루 전의 커밋. 그 뒤에 기준을 복사하고 코드를 고친다.
 function commitOld(repo) {
   const date = new Date(Date.now() - 86400000).toISOString(), env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
@@ -44,6 +45,7 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   started = Date.now() + 1000;
   put(join(plans, "page-plan.md"), "계획\n");
   floorIs(plans, { floor: 8, how: "right", at: started + 1e6 });
+  countsAre(plans, { at: started, counts: [2] }, { at: started + 1e6, counts: [8] });
   seats.forEach(([role, start, ...finals], i) => (codex ? codexSeat : claudeSeat)(home, session, i, role, start, finals));
   const env = { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), CLAUDE_CODE_SESSION_ID: session, CODEX_THREAD_ID: session };
   const file = join(plans, "front-qa-report.json");
@@ -70,7 +72,7 @@ const filled = () => ({
   items: [{ item: "1. 표", status: "충족", evidence: ["src/Page.ts:3-4"] }, { item: "2. 검색", status: "충족", evidence: ["src/Page.ts:5"] }],
   reference: COMPARED.map((what, i) => (i ? { what, reference: "같은 글", before: "같은 글", spec: "없음", referenceAt: "reference/old.mjs:1", beforeAt: "src/Page.ts:1" }
     : { what, reference: "최신이 위", before: "받은 차례", spec: "없음", now: "정렬을 더함", referenceAt: "reference/old.mjs:2", beforeAt: "src/Page.ts:2", nowAt: "src/Page.ts:4" })),
-  dependencies: [], unverified: [], tests: { before: "2", after: 8, gates: [{ command: "npm test", result: "pass 8" }] }, left: [], closeout: { result: "됨" },
+  dependencies: [], unverified: [], tests: { gates: [{ command: "npm test", result: "pass 8" }] }, left: [], closeout: { result: "됨" },
 });
 // 두 회차. 회차마다 둘을 함께 띄워 critic 이 먼저 시작하기도 하고, 구현 뒤에 critic 둘이 더 본다.
 const SEATS = [["architect", 0, [5, "ARCHITECT VERDICT: NOT APPROVE. blocker 1건"]], ["critic", 1, [9, "**VERDICT: ITERATE**\n\n판정 근거: APPROVE 가 아님"]],
@@ -87,7 +89,7 @@ test("처음에는 틀을 쓰고, 틀 그대로는 글을 내지 않음", () => 
   const again = p.run();
   assert.equal(again.rc, 1);
   assert.doesNotMatch(again.out, /\[보낼 글\]\n/);
-  for (const field of ["spec", "items[0].item", "reference[0](목록의 차례).before", "dependencies[0].name", "unverified[0].what", "tests.before", "left[0]"]) assert.ok(again.out.includes(`- ${field}: 비어 있음`), field);
+  for (const field of ["spec", "items[0].item", "reference[0](목록의 차례).before", "dependencies[0].name", "unverified[0].what", "tests.gates[0].command", "left[0]"]) assert.ok(again.out.includes(`- ${field}: 비어 있음`), field);
   assert.deepEqual(JSON.parse(readFileSync(p.file, "utf8")), form, "채우던 자료를 덮지 않음");
 });
 
@@ -105,7 +107,7 @@ test("다 채우면 기록의 판정과 회차를 넣은 글을 내고, 할 일�
     "## 계획 검토(실제로 돌린 회차 2)\n- Architect 의 마지막 판정 줄: `ARCHITECT VERDICT: APPROVE (참고 1건)`\n- Critic 의 마지막 판정 줄: `CRITIC VERDICT: APPROVE`\n- 계획 파일: `.omc/plans/page-plan.md`",
     "의 `src/Page.ts:2`), 레퍼런스 최신이 위 (`reference/old.mjs:2`). 스펙에 없어 레퍼런스를 기준으로 봄. 정렬을 더함 (`src/Page.ts:4`)\n- 견줬고 스펙에 없는 차이가 없던 것: ",
     "## 더한 의존성\n- a@1: a|b", "- 타이핑: DOM 이 없음. 대신 본 근거 `src/Page.ts:5`. 확인할 방법: 입력해 봄",
-    "- 시험 수: 2개에서 8개, 지금 `TEST_FLOOR=8`\n- `npm test`: pass 8\n",
+    "- 시험 수: 고치기 전 2개, 지금 8개(`npm test` 의 출력에서 읽음), 지금 `TEST_FLOOR=8`\n- `npm test`: pass 8\n",
     "## 구현 검토\n- 계획 검토의 Architect 와 Critic 은 계획만 봄. 구현을 본 검토자는 아래가 전부임\n- critic 5(critic) 의 판정 줄: `VERDICT: ITERATE`\n- critic 5(critic) 의 판정 줄: `VERDICT: APPROVE`\n- critic 6(critic) 의 판정 줄: `VERDICT: APPROVE`\n\n", "## 남은 것\n- 없음"]) assert.ok(sent.includes(line), line);
   assert.match(sent, /## 스펙에 없지만 레퍼런스와 달랐던 점\n- 목록의 차례: 고치기 전 받은 차례 \(커밋 `[0-9a-f]{12}` 의 /);
   assert.match(r.out, /\n- src\/Page\.ts:2\(고치기 전 커밋 [0-9a-f]{12}\) \| const rows = got;\n/);
@@ -488,6 +490,18 @@ test("홀리스틱 리뷰의 critic 이 따로 없으면 돌려보내고, ralph 
     assert.equal(r.rc, 0, r.out);
     assert.equal(told.test(r.out), says, `${s} ${skill}`);
   }
+});
+
+test("시험 수는 자료의 말이 아니라 센 기록에서 읽고, 없거나 낡았으면 까닭을 적음", () => {
+  const p = project({ seats: SEATS }), line = () => { const r = p.fill((d) => Object.assign(d.tests, { before: "7", after: "9" })); assert.equal(r.rc, 0, r.out); return /^- 시험 수: (.*), 지금 `TEST_FLOOR/m.exec(r.out)[1]; };
+  assert.equal(line(), "고치기 전 2개, 지금 8개(`npm test` 의 출력에서 읽음)");
+  countsAre(p.plans, { at: started, why: "까닭" }, undefined);
+  assert.equal(line(), "고치기 전 읽지 못함(까닭), 지금 읽지 못함(고친 뒤에 세지 않음)(`npm test` 의 출력에서 읽음)");
+  countsAre(p.plans, { at: started, counts: [1, 1] }, { at: started + 1000, counts: [8] });
+  p.touch("src/Page.ts", 50);
+  assert.equal(line(), "고치기 전 2개(요약 2개의 합: 1, 1), 지금 읽지 못함(센 뒤에 바뀐 파일이 있음: src/Page.ts)(`npm test` 의 출력에서 읽음)");
+  countsAre(p.plans, { at: started - 9e6, counts: [2] }, { at: started + 1e6, counts: [8] });
+  assert.equal(line(), "읽지 못함(고치기 전에 세지 않음)", "앞 실행의 기록은 쓰지 않음");
 });
 
 test("앞 실행의 자료와 판정은 쓰지 않음", async () => {

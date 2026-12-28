@@ -8,7 +8,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { exhausted } from "./gate-evidence.mjs";
-import { endOf, tally, testCounts } from "./seat-report.mjs";
+import { endOf, tally } from "./seat-report.mjs";
+import { FILES_ONLY } from "./test-summary.mjs";
 
 const INNER = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
 const CODEX = "external:codex(critic)";
@@ -158,27 +159,19 @@ test("the number of tests is read from the outputs of iteration 0 and of the jud
   assert.equal(line(), `시험: 고치기 전 1개, 지금 읽지 못함(출력에서 시험 수를 적은 요약을 찾지 못함)${from(3)}`);
   suite(4, `${spec(3)}\n${spec(4)}`, `${cmd} all`);
   assert.equal(line(), `시험: 고치기 전 1개, 지금 7개(요약 2개의 합: 3, 4)${from(4)}. 두 반복의 명령이 다름`);
-  const base = readFileSync(join(g.dir, "evidence.md"), "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).find((r) => r.iter === 0);
+  const file = join(g.dir, "evidence.md"), kept = readFileSync(file, "utf8"), records = kept.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
+  assert.ok(records.every((r) => typeof r.pipesLost === "boolean"), "run notes whether node --test could count there");
+  const rewrite = (change) => writeFileSync(file, records.map((r) => `${JSON.stringify({ ...r, ...change(r) })}\n`).join(""));
+  rewrite((r) => ({ pipesLost: r.iter === 0 }));
+  assert.equal(line(), `시험: 고치기 전 읽지 못함(${FILES_ONLY}), 지금 7개(요약 2개의 합: 3, 4)${from(4)}. 두 반복의 명령이 다름`);
+  rewrite(() => ({ pipesLost: undefined }));
+  assert.match(line(), /^시험: 고치기 전 1개, 지금 7개/, "a record of an older version is read as before");
+  writeFileSync(file, kept);
+  const base = records.find((r) => r.iter === 0);
   writeFileSync(base.output, spec(9));
   assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일이 기록 뒤에 바뀜\), 지금 7개/);
   rmSync(base.output);
   assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일 없음\), 지금 7개/);
-});
-
-test("each runner's own summary gives its total, and nothing else is taken for one", () => {
-  for (const [text, counts] of [
-    ["ℹ tests 12\nℹ suites 2\nℹ pass 11\nℹ fail 1", [12]],
-    ["\x1b[34mℹ tests 3\x1b[39m\r\n\x1b[34mℹ suites 0\x1b[39m\r\n\x1b[34mℹ pass 3\x1b[39m\r\n", [3]],
-    ["# tests 5\n# pass 5\n# fail 0", [5]],
-    ["Test Suites: 2 passed, 2 total\nTests:       1 failed, 2 skipped, 8 passed, 11 total\n", [11]],
-    [" Test Files  2 passed (2)\n      Tests  1 failed | 8 passed (9)\n", [9]],
-    ["==== 1 failed, 4 passed, 2 skipped, 1 xfailed, 3 warnings in 0.12s ====", [8]],
-    ["2 passed, 1 deselected in 0.01s\n", [2]], ["==== no tests ran in 0.01s ====", [0]],
-    ["Ran 6 tests in 0.003s\n\nOK\n", [6]],
-    ["test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 1 passed; 1 failed; 0 ignored;", [4, 2]],
-  ]) assert.deepEqual(testCounts(text), { counts }, text);
-  for (const text of ["", "....", "tests 12", "ℹ tests 12", "we ran tests 5 times\nall pass 5", "ok  \texample.com/x\t0.01s", "  5 passing (3ms)"]) assert.match(testCounts(text).why, /요약을 찾지 못함/, text);
-  assert.match(testCounts("==== 3 passed, 1 error in 0.10s ====").why, /전체 수가 없음/);
 });
 
 test("a placeholder left as it stood stops the report, with the command to call when the folder is known", (t) => {

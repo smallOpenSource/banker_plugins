@@ -6,7 +6,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -372,18 +372,19 @@ function rawArgs(rest) {
   }
   return args.filter(Boolean);
 }
-// The stdio written in the call, else in an options object it names (the nearest one above it), else null.
-function stdioOf(args, before) {
+// The option written in the call, else in an options object it names (the nearest one above it), else null.
+function optionOf(key, args, before) {
   const own = args.slice(1).join(", ");
-  const at = (s) => s.match(/\bstdio\b\s*(?::\s*([^]*))?/);
-  if (at(own)) return at(own)[1] ?? "stdio";
+  const at = (s) => s.match(new RegExp(`\\b${key}\\b\\s*(?::\\s*([^]*))?`));
+  if (at(own)) return at(own)[1] ?? key;
   for (const [, name] of own.replace(/(["'`])(?:\\[^]|(?!\1)[^\\])*\1/g, "").matchAll(/(?<!\w|(?<!\.\.)\.)([A-Za-z_]\w*)\b(?!\s*[(:.])/g)) {
     const made = [...before.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=\\s*\\{`, "g"))].pop();
     const found = made && at(rawArgs(before.slice(made.index + made[0].length)).join(", "));
-    if (found) return found[1] ?? "stdio";
+    if (found) return found[1] ?? key;
   }
   return null;
 }
+const stdioOf = (args, before) => optionOf("stdio", args, before);
 // The asynchronous starts a file takes from child_process under their own names, or calls as cp.spawn and the like.
 const ASYNC = ["spawn", "fork", "execFile", "exec"];
 const TAKES_ASYNC = /(?:import\s*\{([^}]*)\}\s*from|const\s*\{([^}]*)\}\s*=\s*(?:await\s+import|require)\()\s*["'](?:node:)?child_process["']/g;
@@ -428,20 +429,27 @@ function nodePipes(name, stdio, args, before) {
 }
 const NODE_PROGRAM = /^(?:process\.execPath|process\.argv\[0\]|process\.argv0|node|realOr\(process\.execPath\)|["'`](?:node|npm|npx)(?![\w-]).*)$/;
 const runsNode = (program, before) => NODE_PROGRAM.test(program) || (NAME.test(program) && NODE_PROGRAM.test(valueOf(program, before) ?? ""));
-// Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, piped) for a sync
-// one, "<program>: async".
+// A shell hands its pipes on to what the command starts. A command not written out there may be npm test (front-qa's
+// count of the tests read nothing inside the sandbox).
+const WRITTEN = /^(?:(["'])(?:\\[^]|(?!\1)[^\\])*\1|`(?:\\[^]|(?!\$\{)[^`\\])*`)$/;
+function shellRunsAny(name, args, before) {
+  if (name !== "execSync" && !/^(?!false\b|undefined\b|null\b)/.test(optionOf("shell", args, before) ?? "false")) return false;
+  return !WRITTEN.test(args[0]) && !(NAME.test(args[0]) && WRITTEN.test(valueOf(args[0], before) ?? ""));
+}
+// Each start the sandbox breaks: "<program>: stdin" (a pipe) or "<program>: output" (a node program's, or a shell's with
+// any command, piped) for a sync one, "<program>: async".
 function pipedStarts(text) {
   if (!/child_process/.test(text) && !STARTERS.some((s) => text.includes(s))) return [];
   const code = codeLines(text).join("\n");
   const hits = (withoutTakenStarters(code).match(STARTER_VALUE) ?? []).map((name) => `${name} as a value: stdin`);
   hits.push(...asyncStarts(code));
-  for (const m of code.matchAll(/\b(?:spawnSync|execFileSync|execSync)\s*\(/g)) {
+  for (const m of code.matchAll(/\b(spawnSync|execFileSync|execSync)\s*\(/g)) {
     const args = rawArgs(code.slice(m.index + m[0].length));
     const before = code.slice(0, m.index);
     const [stdin, stdout, stderr] = pipesOf(stdioOf(args, before), before);
     const program = args[0].split("\n")[0].slice(0, 60);
     if (stdin) hits.push(`${program}: stdin`);
-    if ((stdout || stderr) && runsNode(program, before)) hits.push(`${program}: output`);
+    if ((stdout || stderr) && (runsNode(program, before) || shellRunsAny(m[1], args, before))) hits.push(`${program}: output`);
   }
   return hits;
 }
@@ -458,6 +466,12 @@ const PIPED_FOR = [
     "skills/presentation-graphic-gen/scripts/pptx-anim-com.mjs: ps: stdin",
     "skills/presentation-graphic-gen/scripts/pptx.mjs: ps: stdin",
     "skills/transfer-string/scripts/transfer-string.mjs: spawnSync as a value: stdin", // PyManager's list
+    'skills/motion-sites/scripts/motion-sites.mjs: [cmd, ...args].join(" "): output',
+    'skills/ralph-qa/references/verifier-probe.mjs: viaCmd ? `"${exe}"` : exe: output',
+    ...["codex/command-skills/front-qa", "commands/front-qa", ...["ralph-qa", "ultra-chain", "visual-ralph"].map((s) => `skills/${s}/references`)].map((d) => `${d}/run-cost.mjs: ["omc", ...args].join(" "): output`),
+  ]],
+  ["both commands are written there: npm.cmd on Windows, elsewhere npm writes to the shell's own pipe", [
+    String.raw`skills/vertical-pptx/build_a4p.js: win ? 'npm.cmd root -g' : 'r=$(npm root -g) && printf "%s\\n: output`,
   ]],
   ["only where /proc has no answer (macOS)", [
     "codex/skills/teamwork/scripts/teamwork.mjs: ps: stdin",
@@ -505,6 +519,8 @@ const PIPED_FOR = [
     "skills/omc-patch/scripts/probe-pm.mjs: process.execPath: output",
   ]],
   ["spawnPiped's question whether this is that sandbox", [
+    ...["commands/front-qa/test-summary", "codex/command-skills/front-qa/test-summary", "skills/ralph-qa/references/test-summary",
+      "skills/ralph-qa/references/gate-evidence", "skills/ultraqa/references/gate-evidence", "codex/skills/ralph/scripts/gate-evidence"].map((f) => `${f}.mjs: "/bin/sh": stdin`),
     ...["make-evidence/scripts", "build-testbox/scripts", "persona-feedback-ui/scripts/lib"].map((d) => `skills/${d}/spawn-piped.mjs: "/bin/sh": stdin`),
     'skills/init-dir/templates/scripts/lib/service.mjs: "/bin/sh": stdin',
     'skills/init-dir/templates/tests/run.mjs: "/bin/sh": stdin',
@@ -556,6 +572,10 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
     ['spawnSync(process.argv[0], [f], { stdio: ["ignore", "pipe", "pipe"] });', "process.argv[0]: output"],
     ['const exe = process.execPath;\nspawnSync(exe, [f], { stdio: ["ignore", "pipe", "pipe"] });', "exe: output"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore", "ignore", "pipe"] });', "process.execPath: output"],
+    ['spawnSync(command, { cwd: repo, shell: true, stdio: ["ignore", "pipe", "pipe"] });', "command: output"],
+    ['const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });', "exe: output"],
+    ['const o = { shell: true, stdio: ["ignore", "pipe", "ignore"] };\nspawnSync(`${tool} test`, o);', "`${tool} test`: output"],
+    ['execSync(command, { stdio: ["ignore", "pipe", "pipe"] });', "command: output"],
     ['spawnSync(process.execPath, [f], { stdio: ["ignore"] });', "process.execPath: output"],
     ['const io = ["pipe", "pipe", "pipe"];\nspawnSync(exe, args, { stdio: io, timeout: 5 });', "exe: stdin"],
     ['const stdio = "pipe";\nspawnSync(exe, args, { stdio });', "exe: stdin"],
@@ -574,7 +594,8 @@ test("the sandbox guard's patterns catch the shapes they are for", () => {
   ]) assert.deepEqual(pipedStarts(line), want, line);
   for (const line of ['import { spawn, spawnSync } from "node:child_process";', "// spawnSync(exe, args) keeps a pipe", 'spawnSync("git", args, { stdio: ["ignore", "pipe", "pipe"] });',
     'spawnSync(exe, args, { cwd, stdio: "inherit" });', 'spawnSync(process.execPath, [f], { stdio: "ignore" });', "spawnSync(process.execPath, [f], { stdio: [fd, out, err] });",
-    'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: true });',
+    'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, o);', 'const o = { cwd, stdio: ["ignore", "pipe", "pipe"] };\nspawnSync(exe, args, { ...o, shell: false });',
+    'spawnSync(command, { shell: true, stdio: ["ignore", out, err] });', 'const line = "git status";\nspawnSync(line, { shell: true, stdio: ["ignore", "pipe", "pipe"] });',
     'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: ["ignore", fd, fd] });', 'import { spawn } from "node:child_process";\nspawn(cmd, args, { stdio: "ignore", detached: true });',
     'import { spawn } from "node:child_process";\nspawn(browser, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });', 'import { fork } from "node:child_process";\nfork(file, args, { stdio: ["ignore", "ignore", "ignore", "ipc"] });',
     'import { spawnSync } from "node:child_process";\nconst m = /a/.exec(text); exec(bin, ["-V"]);', 'import { spawnPiped } from "./spawn-piped.mjs";\nspawnPiped(cmd, args, { cwd }, done);',
@@ -617,4 +638,16 @@ test("the effect guard's shapes: the call that was blocked, and the same command
   for (const c of ['ls -la .omc; RQ="/r"; node "$RQ/run-cost.mjs" start "/p"', "node a.mjs /p/x.png; ls .omc/a/ .omc/state 2>&1", "node -e 1; grep -rn x . --exclude-dir=.omc", "node a.mjs 'C:\\p\\.omc\\state\\effects\\x.json'"]) assert.ok(namesOmc(c), c);
   for (const c of ["node '/r/run-cost.mjs' start '/p' --question-tool yes", "node a.mjs '/p/.omc/plans/a.json'", "node a.mjs init --base .omc/ultra-chain", "ls -la .omc"]) assert.ok(!namesOmc(c), c);
   assert.deepEqual(commandsIn("a `node x` b\n```bash\nls .omc\nnode y\n```\n```js\nnode z\n```\n"), ["ls .omc\nnode y", "node x"]);
+});
+
+// Only the files a surface lists in codex/manifest.json go into its Codex copy. A new file that a listed one imports was
+// once left out of the list: every test ran beside the source and passed, and the copy could not have started.
+test("every file a listed supporting file imports from its own folder is in the manifest's list too", () => {
+  const { surfaces } = JSON.parse(readFileSync(join(ROOT, "codex/manifest.json"), "utf8"));
+  const missing = surfaces.filter((s) => s.supportingFiles).flatMap(({ name, supportingFiles }) => supportingFiles.filter((f) => /\.m?js$/.test(f)).flatMap((f) => {
+    const text = readFileSync(["commands", "skills", "codex/skills"].map((d) => join(ROOT, d, name, f)).find((x) => existsSync(x)), "utf8");
+    return [...text.matchAll(/^(?:import|export)\b(?:[^;"'(]*?\bfrom)?\s*["'](\.\.?\/[^"']+)["']/gm)].map((m) => posix.join(posix.dirname(f), m[1]))
+      .filter((x) => !supportingFiles.some((l) => l === x || x.startsWith(`${l.replace(/\/$/, "")}/`))).map((x) => `${name}: ${f} imports ${x}`);
+  }));
+  assert.deepEqual(missing, []);
 });
