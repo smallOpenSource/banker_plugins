@@ -82,8 +82,8 @@ const saidOf = ({ stance, selector, text }) => hashJson([stance, selector, text]
 /**
  * How many people of a screen may name the same element as a problem. Counted, not compared by words: in recorded runs
  * the people who all named one button used words less alike (0.67) than two in a good run did (0.88). It is not a share
- * of the people: 5 of 22 said that a number had no hint, and 5 that a list was empty. In 26 recorded runs three are
- * asked again at the median, all by one agent.
+ * of the people: 5 of 22 said that a number had no hint, and 5 that a list was empty. In 27 recorded runs this asks
+ * for 0 to 3 opinions again in most, and for 7 at most.
  */
 const sameMax = (people) => Math.max(2, Math.min(people - 1, 3));
 
