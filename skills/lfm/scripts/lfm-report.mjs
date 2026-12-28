@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allWords, fetched, fetchInto, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, reviewQuotes, sameEvidence, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
+import { allWords, fetched, fetchInto, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { openedPages, searchedWords } from './web-log.mjs';
 
@@ -219,10 +219,10 @@ function neverSearched(rows, made) {
     .map((c) => `공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "${short(c)}". 지금 검색해 결과를 읽거나 "찾지 않음(<까닭>)" 으로 적음`) : [];
 }
 
-// 검색을 하지 않은 까닭으로 시간이나 도구를 든 것. 이 조사에는 시간 제한이 없고, 도구를 썼는지는 기록에 있다
+// 찾지 않은 까닭으로 시간이나, 검색하지 않았다는 것을 든 것. 이 조사에는 시간 제한이 없고, 도구를 썼는지는 기록에 있다
 function idleReasons(rows, made) {
-  const bad = rows.flatMap((r, i) => (made?.length && /^찾지 않음\s*\(.*(?:시간(?! ?초과)|(?:도구|WebSearch)[^)]{0,8}(?:쓰|사용하)지 않)/.test(plain(r['반대 근거'])) ? [i + 1] : []));
-  return bad.length ? [`공통 관행 ${bad.join(', ')}번째 줄: 반대 근거를 찾지 않은 까닭이 사실과 다름. 시간 제한은 없고 이 대화에서 검색 도구를 썼음. 그 관행이 실패한 사례를 한 번 검색해 결과를 적음`] : [];
+  const bad = rows.flatMap((r, i) => (made?.length && /^찾지 않음\s*\(.*(?:시간(?! ?초과)|(?:도구|WebSearch)[^)]{0,8}(?:쓰|사용하)지 않|검색[은을]? ?(?:하지 않|생략))/.test(plain(r['반대 근거'])) ? [i + 1] : []));
+  return bad.length ? [`공통 관행 ${bad.join(', ')}번째 줄: 반대 근거를 찾지 않은 까닭으로 시간이나 검색하지 않았다는 것을 적음. 시간 제한은 없고 이 대화에서 검색 도구를 썼음. 그 관행이 실패한 사례를 한 번 검색해 결과를 적음`] : [];
 }
 
 // 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
@@ -631,10 +631,16 @@ function settle({ file, full, raw, text, dirs, judge, found, unsearched, rows, g
   if (back.length) noNewPairs(dirs);
   noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
   const now = judge(cut);
-  const left = [...now.doubts.map((name) => ({ name })), ...now.problems.map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
+  const left = [...now.doubts.map((name) => ({ name })), ...[...now.problems, ...sameNamedProblems(dirs, evidenceRows(now.tables))].map((p) => ({ line: why(p) })), ...quotes.left, ...goneFrom(cut).map((r) => ({ line: `${r.first} (${r.group}): 구절을 찾은 관행인데 표에서 빠짐` }))];
   const filled = withLeft(noteUnmatched(fill(cut, now.table), quotes.unmatched), left);
   if (filled !== raw) fs.writeFileSync(file, filled);
   return { tables: now.tables, body: full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...now, ...review(filled, undefined, undefined, found(filled)) }) };
+}
+
+// 그룹마다 따로 둔 같은 이름의 줄을 "공통 관행" 표로 옮기라는 글
+function sameNamedProblems(dirs, rows) {
+  return sameNamed(dirs, rows).map((s) => [`${OWN} ${s.rows.map((r) => r.at + 1).join(', ')}번째 줄: 이름이 같은 관행이 다른 그룹에도 있음: "${s.name}". 여러 그룹이 하는 같은 일은 공통 관행이므로 이 줄들을 "${OWN}" 에서 지우고 "${SHARED}" 표에 아래를 넣음. "<반대 근거>" 는 그 관행이 실패한 사례를 한 번 검색해 채움. 그 관점의 "겹치는 관행 없음" 줄은 지움. 구절이 서로 다른 일을 말할 때만, 옮기지 않고 이름을 구절대로 다르게 고침`,
+    ...[Object.fromEntries(colsOf(SHARED).map((c) => [c, c])), ...s.rows.map((r) => ({ ...r.raw, '반대 근거': '<반대 근거>' }))].map((r) => `  ${lineOf(colsOf(SHARED), r)}`)].join('\n'));
 }
 
 // 표에서 사라진 줄을 되돌리라는 글
@@ -652,7 +658,7 @@ function check(file, dir, full) {
   const seen = examine(file, dir, full), { result, home, dirs, again } = seen, gone = seen.goneFrom(seen.text);
   if (gone.length && sendBack(dirs, 'gone', GONE_MAX)) return heldBack(home, `뜻을 가린 ${gone.length}줄이 표에서 사라짐`, again, askBack(gone, seen));
   const askForm = (list) => heldBack(home, `고칠 것 ${list.length}개`, again, `고칠 것 ${list.length}개. 고친 뒤 다시 돌림\n${list.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
-  const early = result.problems.filter((p) => p !== result.overlap); // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
+  const early = [...result.problems.filter((p) => p !== result.overlap), ...sameNamedProblems(dirs, seen.rows)]; // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
   const look = seen.unsearched && home && sendBack(dirs, 'search', SEARCH_MAX) ? ['한계: 이 대화의 기록에 웹 검색이 한 번도 없음. 지금 검색 도구로 이 분야를 한 번, 공통 관행마다 그 관행이 실패한 사례를 한 번 찾고 "웹 검색" 줄과 반대 근거 칸을 결과대로 적음. 도구가 오류를 내면 그 오류를 그대로 적음'] : [];
   if (look.length || (early.length && sendBack(dirs, 'form'))) return askForm([...look, ...early]);
   const quotes = seen.quotes(false);

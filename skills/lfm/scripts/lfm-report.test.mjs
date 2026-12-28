@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPairs, findWords, otherWords, passages } from "./lfm-pairs.mjs";
+import { sameNamed } from "./lfm-quotes.mjs";
 import { fill, review, twoIn } from "./lfm-report.mjs";
 import { keep } from "./page-text.mjs";
 
@@ -1494,7 +1495,7 @@ test("검색을 한 번도 하지 않은 조사는 두 번까지 검색을 청�
 test("검색했으면 하지 않았다는 줄과 까닭을 고치게 하고, 기록을 볼 수 없으면 막지 않음", () => withPages(joined(RAILS.text), ({ dir, file, check }) => {
   for (const made of [["WebSearch", { query: "gh-ost incident" }], ["WebFetch", { url: "https://s.example/html/?q=gh-ost+incident", prompt: "p" }]]) {
     const r = recorded(dir, file, made);
-    assert.match(r.stdout, /^고칠 것 2개[^]*\n- 공통 관행 1, 2번째 줄: 반대 근거를 찾지 않은 까닭이 사실과 다름\.[^]*\n- 한계: "웹 검색" 줄에 검색하지 않았다고 적었는데 이 대화에서 검색한 기록이 있음/);
+    assert.match(r.stdout, /^고칠 것 2개[^]*\n- 공통 관행 1, 2번째 줄: 반대 근거를 찾지 않은 까닭으로 시간이나 검색하지 않았다는 것을 적음\.[^]*\n- 한계: "웹 검색" 줄에 검색하지 않았다고 적었는데 이 대화에서 검색한 기록이 있음/);
   }
   assert.doesNotMatch(check().stdout, /^고칠 것/, "기록이 없음");
   const said = (line, made) => review(swap("- 웹 검색: 됨", `- 웹 검색: ${line}`), [], { searches: () => made }).problems.join("\n");
@@ -1503,6 +1504,9 @@ test("검색했으면 하지 않았다는 줄과 까닭을 고치게 하고, 기
     assert.match(said(no, ["gh-ost replica test incident"]), /^한계: "웹 검색" 줄에 검색하지 않았다고/, no);
     assert.equal(said(no, null), "", no);
   }
+  const cell = (why) => review(swap("찾지 못함(gh-ost replica test incident)", `찾지 않음(${why})`), [], { searches: () => ["zero downtime"] }).problems.length;
+  for (const no of ["이번 실행에서 반대 근거 검색을 하지 않음", "이번 실행에서 검색 생략", "시간 제약", "WebSearch 를 쓰지 않음"]) assert.equal(cell(no), 1, no);
+  for (const ok of ["검색이 봇 확인 쪽을 냄", "검색 도구가 시간 초과 오류를 냄"]) assert.equal(cell(ok), 0, ok);
   assert.match(said("모름", null), /도구가 낸 오류를 적은 줄이 없음/);
 }, RAILS.pages));
 
@@ -1564,6 +1568,51 @@ test("근거 표에 넣었다가 다름으로 가린 구절은, 방법이 다시
   assert.ok(!seen.some((s) => s.includes("| <이름> |")), seen[0]);
   assert.match(sent(r.stdout), /자료 못 찾은 방법: dual write\(찾은 말: [^)]*; 받은 글 3곳에서 2줄이 나왔고 읽은 2줄은 다른 일로 봄\)/);
 }, RAILS.pages));
+
+// 2026-12-28 Windows 의 Claude Code 세션(196w): 공통 관행이 이미 둘이라 짝을 묻지 않았고, 이름까지 같은 두 그룹의 줄이 "그룹 고유 관행" 으로 나감
+const LAG = "복제 지연이 임계값을 넘으면 복사를 멈춘다", PERC = "Percona Toolkit 유지 조직", GHT = "GitHub gh-ost 팀", STR = "Stripe 엔지니어링", PT = "https://percona.example/ptosc", THR = "https://gh.example/throttle";
+const NEWT = "원본을 바로 바꾸지 않고 새 구조에서 옮긴다", SWAP = "전환은 원자적 이름 교체로 한다";
+const NAMED = {
+  text: zero([[PERC, PT], [GHT, THR], [STR, STRIPE]], [], [[LAG, "품질 기준", PERC, "Pause the data copy until all replicas’ lag is less than this value."], [LAG, "품질 기준", GHT, "any controlled replica lagging more than this value will cause throttling to kick in."],
+    ["쓰기는 기존 저장소와 새 저장소 모두에 한다", "작업 순서", STR, "All new writes should update both stores."]]).replace(/^\| M-2 .*\n/m, "").replace("| M-3 |", "| M-2 |")
+    .replace("\n## 그룹 고유 관행", () => `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${[[NEWT, "작업 순서", PERC, PT, "works by creating an empty copy of the table to alter"], [NEWT, "작업 순서", STR, STRIPE, "We begin the migration by creating a new database table."],
+      [SWAP, "검토와 검증", GHT, THR, "the tables are swapped atomically"], [SWAP, "검토와 검증", PERC, PT, "it uses an atomic RENAME TABLE operation"]].map(([n, v, g, u, q]) => `| ${n} | ${v} | ${g} | ${u} | "${q}" | 찾지 않음(검색이 오류를 냄) |`).join("\n")}\n\n## 그룹 고유 관행`),
+  pages: { [STRIPE]: STRIPE_PAGE, [PT]: `${PAD}\n\nThe tool works by creating an empty copy of the table to alter.\n\nPause the data copy until all replicas’ lag is less than this value.\n\nThen it uses an atomic RENAME TABLE operation to rename both. ${PAD}`,
+    [THR]: `${PAD}\n\nThis means any controlled replica lagging more than this value will cause throttling to kick in.\n\nHere the tables are swapped atomically. ${PAD}` },
+};
+
+test("이름이 같고 그룹이 다른 줄이 그룹 고유 관행에 있으면, 공통 관행이 이미 둘이어도 옮길 줄을 보임", () => withPages(NAMED.text, ({ dir, file, check, edit }) => {
+  const r = check(), lines = r.stdout.match(new RegExp(`^ {2}\\| ${LAG} \\|.*$`, "gm"));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^고칠 것 1개[^\n]*\n- 그룹 고유 관행 1, 2번째 줄: 이름이 같은 관행이 다른 그룹에도 있음: "복제 지연이/);
+  assert.deepEqual(lines.map((l) => [l.split(" | ")[3], l.endsWith('" | <반대 근거> |')]), [[PERC, true], [GHT, true]]);
+  for (const l of NAMED.text.match(new RegExp(`^\\| ${LAG} \\|.*\\n`, "gm"))) edit(l, "");
+  edit("\n\n## 그룹 고유 관행", `\n${lines.map((l) => l.trim().replace("<반대 근거>", "찾지 않음(검색이 오류를 냄)")).join("\n")}\n\n## 그룹 고유 관행`);
+  readRows(dir, check().stdout);
+  const ask = check().stdout, id = idOf(ask, LAG);
+  assert.match(ask, /^공통 관행 3개의 구절들이/);
+  // 견주어 다르다고 적고 이름을 둔 채 되돌려 놓으면 다시 옮기라고 하지 않음
+  idsIn(ask).filter((i) => i !== id).forEach((i) => more(dir, [i, ...(i === idOf(ask, NEWT) ? ["creating an empty copy", "creating a new"] : ["swapped atomically", "atomic RENAME"]), "같음"]));
+  more(dir, [id, "Pause", "throttling", "다름"]);
+  writeFileSync(file, NAMED.text);
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.doesNotMatch(sent(done.stdout), /이름이 같은 관행/);
+}, NAMED.pages));
+
+test("같은 이름의 줄을 끝내 옮기지 않아도 끝나고, 그 사실이 한계에 남음. 공통 관행 표에 이미 있는 이름이면 그 줄만 보임", () => withPages(NAMED.text, ({ dir, check, edit }) => {
+  let r = check(), times = 1;
+  for (; r.status === 1 && times < 20; times += 1) {
+    if (/^관행 \d+줄이/.test(r.stdout)) readRows(dir, r.stdout);
+    r = check();
+  }
+  assert.ok(r.status === 0 && times <= 14, String(times));
+  assert.match(sent(r.stdout), /- 검사에서 걸린 채 남은 것: 그룹 고유 관행 1, 2번째 줄: 이름이 같은 관행이 다른 그룹에도 있음: "복제 지연이 임계값을 넘으면 복사를 멈춘다"\n/);
+  assert.equal(sent(check().stdout), sent(r.stdout));
+  const rows = [["공통 관행", "GitLab"], ["공통 관행", "GitHub"], ["그룹 고유 관행", "Stripe"], ["그룹 고유 관행", "GitLab"]].map(([table, group]) => ({ table, group, first: "먼저 시험" }));
+  assert.deepEqual(sameNamed([], rows).map((s) => s.rows), [[rows[2]]]);
+  assert.deepEqual(sameNamed([], rows.slice(3)), []);
+}, NAMED.pages));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
