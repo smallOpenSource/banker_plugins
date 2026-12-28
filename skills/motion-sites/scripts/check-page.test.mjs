@@ -15,6 +15,7 @@ const CLI = fileURLToPath(new URL("./motion-sites.mjs", import.meta.url));
 const SCRIPT = join(dirname(CLI), "check-page.py");
 const base = mkdtempSync(join(tmpdir(), "motion-check-"));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+const TEMP = { TMPDIR: base, TEMP: base, TMP: base }; // 돌려보낸 횟수를 적는 파일도 이 안에
 let n = 0;
 const fresh = () => {
   const d = join(base, `쪽 ${n++}`);
@@ -32,7 +33,7 @@ const SAID = "가게 이름은 모퉁이커피, 성수동에 있고 아침 8시�
 function run(html, more = ["--said", SAID], env = {}) {
   const dir = fresh(), page = join(dir, "index.html"), shots = join(dir, "그림");
   writeFileSync(page, html);
-  const r = spawnSync(process.execPath, [CLI, "check", page, "--out", shots, ...more], { encoding: "utf8", env: { ...process.env, MOTION_SITES_PYTHON: py?.bin ?? "", ...env } });
+  const r = spawnSync(process.execPath, [CLI, "check", page, "--out", shots, ...more], { encoding: "utf8", env: { ...process.env, ...TEMP, MOTION_SITES_PYTHON: py?.bin ?? "", ...env } });
   const part = (from, to) => (r.stdout.split(`\n${from} `)[1] ?? r.stdout.split(`${from} `)[1] ?? "").split(`\n${to} `)[0];
   return { status: r.status, out: r.stdout, err: r.stderr, fixes: part("고칠 것", "눈으로 볼 것"), looks: part("눈으로 볼 것", "사용자가 말한 것인지"), shots };
 }
@@ -60,15 +61,16 @@ test("실제 세션이 낸 결함: 다음 슬라이드의 묻힌 글, 덮인 맨
   assert.match(r.fixes, /\[말하지 않은 값\] 영업 요일 "매일"/);
   assert.match(r.fixes, /\[말하지 않은 값\] 값 "6,000원"/);
   assert.doesNotMatch(r.fixes, /\[말하지 않은 값\][^\n]*(?:5,000원|08:00|21:00)/, "사용자가 말한 값");
+  assert.match(r.fixes, /\[말하지 않은 위치\] 10번째 줄 "모퉁이", "창가": "성수동 모퉁이에서 문을 여는 커피 가게입니다\./);
   assert.match(r.out, /^- 본 상태\(모바일 390x844\): 2개\(첫 화면, "다음 메뉴" 1번 누름\)/m);
 });
 
 test("결함을 고친 같은 페이지는 종료 0 이고, 본 상태와 못 본 상태 줄을 낸다. 본문이 고정한 첫 화면을 덮는 것은 결함이 아니다", { skip: noBrowser }, () => {
-  const r = run(page({ slide2: "#3a2a40", header: "background:#1c120c;", footer: "position:relative;z-index:1;", facts: "<p>라떼 5,000원</p><dl><dt>평일</dt><dd>[확인 필요]</dd></dl>" }));
+  const r = run(page({ slide2: "#3a2a40", header: "background:#1c120c;", footer: "position:relative;z-index:1;", facts: "<p>라떼 5,000원</p><dl><dt>평일</dt><dd>[확인 필요]</dd></dl>" }), ["--said", SAID, "--said", "골목 모퉁이에 있고 창가 자리도 있어"]);
   assert.equal(r.status, 0, r.out + r.err);
-  assert.match(r.out, /답에 그대로 옮길 줄\n- 본 상태\(데스크톱 1440x900\): 2개\(첫 화면, "다음 메뉴" 1번 누름\)[^\n]*\n- 본 상태\(노트북 1280x800\): 첫 화면만[^\n]*\n- 본 상태\(태블릿 1024x768\): 첫 화면만[^\n]*\n- 본 상태\(모바일 390x844\): 2개[^\n]*\n- 못 본 상태: /);
+  assert.match(r.out, /답에 그대로 옮길 줄\n자동 검사 결과\n- 본 상태\(데스크톱 1440x900\): 2개\(첫 화면, "다음 메뉴" 1번 누름\)[^\n]*\n- 본 상태\(노트북 1280x800\): 첫 화면만[^\n]*\n- 본 상태\(태블릿 1024x768\): 첫 화면만[^\n]*\n- 본 상태\(모바일 390x844\): 2개[^\n]*\n- 못 본 상태: /);
   assert.match(r.out, /\n- 제가 지어 넣은 글 \d+줄\([^\n]*"성수동 모퉁이에서 문을 여는 커피 가게입니다\. 천천히 머물다 가세요\. 창가 자리는 오후에 가장 밝습니다\."/, "사실인지 가르지 않고 말하지 않은 글줄을 모두 답에 옮기게 함");
-  assert.match(r.out, /\n\n\[지금 할 일\] 1\. 지어 넣은 글을 한 줄씩 읽음[^\n]*사용자는 이 출력을 보지 못함\. [^\n]*7줄을 글자 그대로 답에 넣음[^\n]*\n$/, "할 일이 출력의 맨 끝");
+  assert.match(r.out, /\n\n\[지금 할 일\] 1\. 지어 넣은 글을 한 줄씩 읽음[^\n]*사용자는 이 출력을 보지 못함\. 답에 옮긴 글의 첫 줄은 "자동 검사 결과", 끝 줄은 "- 그림: [^\n]*" 이고 그 사이까지 모두 9줄임[^\n]*\n$/, "할 일이 출력의 맨 끝");
   assert.ok(readdirSync(r.shots).filter((f) => /^[dntm]-\d\d-[a-z0-9]+\.png$/.test(f)).length >= 10, "찍은 그림이 남음");
 });
 
@@ -152,6 +154,60 @@ print(json.dumps([m["made"](d["blocks"], d["said"]), m["invented"]([], Path(sys.
   assert.equal(none, "- 제가 지어 넣은 글: 없음");
   assert.match(many, /지어 넣은 글 42줄\([^)]*\): "1째 줄",[^]*"40째 줄"\. 나머지 2줄은 [^\n]*written\.md$/);
   assert.match(readFileSync(join(dir, "written.md"), "utf8"), /^- 1째 줄\n[^]*- 42째 줄\n$/);
+});
+
+/** check-page.py 의 함수를 불러 값을 받는다. code 는 m(함수들), d(data) 로 out 을 만드는 파이썬 */
+function python(code, data) {
+  const head = "import contextlib,io,json,runpy,sys\nfrom pathlib import Path\nfrom types import SimpleNamespace as N\nm=runpy.run_path(sys.argv[1]); d=json.loads(sys.argv[2])\n";
+  const r = spawnSync(any.bin, ["-c", `${head}${code}\nprint(json.dumps(out))`, SCRIPT, JSON.stringify(data)], { encoding: "utf8", env: { ...process.env, ...TEMP, PYTHONIOENCODING: "utf-8" } });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+const texts = (list) => list.map((text) => ({ text, marked: /확인 필요/.test(text), label: false }));
+
+test("위치 말은 가게 이름을 걷어 내고 본다. 이름만 쓴 페이지와 사용자가 말한 위치는 걸리지 않고, 비유와 이름을 줄인 말은 견줄 글로만", { skip: noPython }, () => {
+  const look = (lines, said, found = ["모퉁이커피", "모퉁이커피 — 성수동 커피 가게"]) => {
+    const [names, fixes, compare] = python('b=d["blocks"]; n=m["shop_names"](d["found"],b,d["said"]); out=[n,*m["places"](b,d["said"],n)]', { blocks: texts(lines), said, found });
+    return { names, fixes: Object.fromEntries(fixes), compare };
+  };
+  const SEEN = ["모퉁이에서 여는 아침", "성수동 모퉁이에서 아침을 여는 커피 가게입니다."]; // 실제 세션이 낸 줄
+  const only = ["모퉁이커피 — 성수동 커피 가게", "모퉁이커피에서 만나요", "모퉁이 커피는 8시에 엽니다", "© 모퉁이커피"];
+  assert.deepEqual(look([...only, ...SEEN], SAID).fixes, { [SEEN[0]]: ["모퉁이"], [SEEN[1]]: ["모퉁이"] });
+  assert.deepEqual(look(only, SAID), { names: ["모퉁이커피"], fixes: {}, compare: [] }, "이름만 쓴 페이지");
+  const told = look([...only, ...SEEN, "골목길을 따라 오세요"], `${SAID}. 골목 모퉁이에 있어`);
+  assert.deepEqual([told.fixes, told.compare], [{}, []], "사용자가 말한 위치");
+  const facts = look(["익숙한 골목에서", "창가 자리와 콘센트", "성수역 앞", "3번 출구에서 5분", "[확인 필요] 골목 안쪽", "이 지역 앞날", "커피는 역시 향"], SAID);
+  assert.deepEqual(facts.fixes, { "익숙한 골목에서": ["골목"], "창가 자리와 콘센트": ["창가", "콘센트"], "성수역 앞": ["역 앞"], "3번 출구에서 5분": ["3번 출구"] });
+  const soft = ["바쁜 하루의 모퉁이에서 쉬어 가세요", "모퉁이 라떼", "COFFEE AT THE CORNER", "햇살이 드는 테이블", "골목카페"];
+  assert.deepEqual(look(soft, SAID), { names: ["모퉁이커피"], fixes: {}, compare: soft });
+  assert.deepEqual(look(["하루의", "모퉁이에"], SAID).fixes, {}, "줄이 나뉜 비유");
+  // 이름이 위치 낱말 그 자체인 가게, 이름에 빈칸이 있는 가게, 이름을 말하지 않은 사용자
+  assert.deepEqual(look(["골목", "골목에서 만나요"], "가게 이름은 골목, 성수동에 있어", ["골목"]), { names: ["골목"], fixes: {}, compare: ["골목에서 만나요"] });
+  assert.deepEqual(look(["모퉁이 커피에서", "모퉁이에서"], "모퉁이 커피 랜딩 페이지", ["모퉁이 커피"]).fixes, { "모퉁이에서": ["모퉁이"] });
+  assert.deepEqual(look(["골목 다방", "창가에 앉아"], "커피 가게 랜딩 페이지", ["골목 다방"]).fixes, { "창가에 앉아": ["창가"] });
+});
+
+test("위치 말의 줄 번호는 그 글만 있는 자리를 먼저 찾고, 태그로 나뉜 글도 찾는다", { skip: noPython }, () => {
+  const source = "<p>성수동 모퉁이에서 쉬세요</p>\n<h2>\n모퉁이에서</h2>\n<p>성수동 <b>골목에서</b>\n만나요</p><meta content=\"창가에서\">";
+  assert.deepEqual(python('out=[m["line_of"](t,w,d) for t,w in [("모퉁이에서","모퉁이"),("성수동 골목에서 만나요","골목"),("창가에서","창가"),("옥상에서","옥상")]]', source), [3, 4, 5, null]);
+});
+
+test("위치 말로는 두 번까지만 돌려보내고, 그 뒤에는 답에 옮길 줄로 드러낸다. 사용자의 말이 늘면 새로 센다", { skip: noPython }, () => {
+  const code = `blocks=d["blocks"]; view=lambda: N(names=["모퉁이커피"],blocks=blocks,fixes={},looks={},errors=[],broken=[],away=[],unseen=[],states={"a":"첫 화면"},shots=1,tag="d",size="데스크톱 1440x900",label="데스크톱")
+out=[]
+for said in d["said"]:
+    f=io.StringIO()
+    with contextlib.redirect_stdout(f): code=m["report"]([view()],said,Path(d["dir"]),"file:///a.html","<h2>모퉁이에서 여는 아침</h2>")
+    out.append([code,f.getvalue()])`;
+  const runs = python(code, { blocks: texts(["모퉁이에서 여는 아침"]), dir: fresh(), said: [SAID, SAID, SAID, SAID, `${SAID}. 메뉴는 두 개`] });
+  assert.deepEqual(runs.map((r) => r[0]), [1, 1, 0, 0, 1]);
+  assert.match(runs[0][1], /고칠 것 1건\n +1\. \[말하지 않은 위치\] 1번째 줄 "모퉁이": "모퉁이에서 여는 아침"\n/);
+  for (const [, text] of runs) {
+    const copy = text.split("답에 그대로 옮길 줄\n")[1].split("\n\n[지금 할 일]")[0].split("\n");
+    assert.ok(copy.includes('- 지어 넣은 위치 말 1건(말씀하신 적 없는 위치나 시설이니 가게와 다르면 알려 주십시오): 1번째 줄 "모퉁이": "모퉁이에서 여는 아침"'), text);
+    assert.ok(text.includes(`첫 줄은 "${copy[0]}", 끝 줄은 "${copy.at(-1)}" 이고 그 사이까지 모두 ${copy.length}줄임`), text);
+    assert.match(text, /줄임\. 묶거나[^\n]*\n$/, "출력의 맨 끝");
+  }
 });
 
 test("사용자가 말한 값은 적은 꼴이 달라도 알아보고, 말하지 않은 값만 낸다", { skip: noPython }, () => {
