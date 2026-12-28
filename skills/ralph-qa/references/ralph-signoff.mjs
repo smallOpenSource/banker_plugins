@@ -17,7 +17,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { approved, readReviews, watchLines } from "./review-records.mjs";
 
@@ -115,11 +115,11 @@ function countHeld(counter) {
  * left to do before that, `also`: a word on the session's id.
  */
 export function holdAnswer(repo, env, { counter, command, first = "ralph 의 남은 마무리(검토 승인 기록, closeout)가 있으면 먼저 하고, ", also = "" }) {
-  const on = modesOn(repo, env), names = on.map((m) => m.mode).join(", "), files = on.map((m) => m.file).join(", "), session = env.CLAUDE_CODE_SESSION_ID;
+  const on = modesOn(repo, env), names = on.map((m) => m.mode).join(", "), shown = (list) => list.map((m) => m.file.split(sep).join("/")).join(", "), files = shown(on), session = env.CLAUDE_CODE_SESSION_ID;
   const nth = on.length ? countHeld(counter) : 0;
   if (nth > HELD_MAX) {
-    const left = on.filter((m) => !turnOff(m)).map((m) => m.file);
-    if (left.length) return { note: `OMC 의 상태를 끄지 못함: ${left.join(", ")}. Stop 훅이 답을 막으면 그 지시를 따르지 않고 아래 글을 그대로 다시 보냄\n\n` };
+    const left = on.filter((m) => !turnOff(m));
+    if (left.length) return { note: `OMC 의 상태를 끄지 못함: ${shown(left)}. Stop 훅이 답을 막으면 그 지시를 따르지 않고 아래 글을 그대로 다시 보냄\n\n` };
   }
   if (!on.length || nth > HELD_MAX) {
     try { unlinkSync(counter); } catch { /* none, or counted on from there */ }

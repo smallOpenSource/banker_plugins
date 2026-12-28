@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { NO_GIT_BASH, gitBash } from "../../scripts/test-fixtures/git-bash.mjs";
 import { COMPARED } from "./front-qa-report.mjs";
+import { holdAnswer } from "./ralph-signoff.mjs";
 import { approved, blocked, verdictOf, watchOf } from "./review-records.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
@@ -519,6 +520,16 @@ test("ralph 가 켜져 있으면 완료 보고 대신 끄는 호출을 두 번�
     state(off);
     assert.equal(p.fill().rc, 0);
   }
+});
+
+test("상태 파일을 끄지 못하면 그 사실을 대고 글은 냄", () => {
+  const p = project({ seats: SEATS }), file = join(p.state, "ralph-state.json"), counter = join(p.repo, "asks");
+  put(file, JSON.stringify({ active: true, started_at: new Date().toISOString() }));
+  put(join(`${file}.${process.pid}`, "x"), "막음");
+  const ask = () => holdAnswer(p.repo, { CLAUDE_CODE_SESSION_ID: "session-1" }, { counter, command: "node report" });
+  assert.ok(ask().stop && ask().stop);
+  assert.match(ask().note, /^OMC 의 상태를 끄지 못함: [^\\\n]*\/ralph-state\.json\. Stop 훅이 답을 막으면/);
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).active, true);
 });
 
 test("승인을 적은 뒤의 차례는 보고 자료가 먼저이고, 다 채우면 ralph 를 끈 뒤에 돌릴 명령을 맨 끝에 냄", () => {
