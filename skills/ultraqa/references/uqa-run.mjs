@@ -10,18 +10,21 @@
  *   node uqa-run.mjs status --dir <d>         same-failure, max-cycles, matrix-incomplete, stale-evidence, gates; `rerun`
  *        and `todo` when only reruns (a flaky gate's, the flaky-test row's) are left: they go under the same cycle and spend none of the limit
  *   node uqa-run.mjs finish --dir <d> --end complete|max-cycles|same-failure|blocked|error [--why <text>]
- *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so
- *   node uqa-run.mjs report --dir <d>         the report skeleton (markdown): observed and reported apart
- *   node uqa-run.mjs cleanup --dir <d>        that run folder alone; paths the matrix names outside it are reported only
+ *        the end line; complete only when status allows it, max-cycles and same-failure only when status says so; then
+ *        what to put into notes.md for the report
+ *   node uqa-run.mjs report --dir <d>         the finished report (uqa-report.mjs), its gaps named before it
+ *   node uqa-run.mjs cleanup --dir <d>        that run folder alone; paths the matrix names outside it are reported only.
+ *        After the JSON the same report once more, to be sent as it is: the folder it was made from is gone
  *
  * The gate commands run through gate-evidence.mjs (`run --iter <cycle>`), in the same folder. Out: JSON on stdout
- * (report: markdown); exit 0 done, 1 a check that does not hold, 2 usage or internal error, 3 a stop.
+ * (report: text; cleanup: JSON, then text); exit 0 done, 1 a check that does not hold, 2 usage or internal error, 3 a stop.
  */
 import { readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLASSES, gateConjunct, readEvidence, repeatedFailures } from "./gate-evidence.mjs";
 import { Stop, bases, makeRunFolder, removeRunFolder, requireGitTree, runFolder, snapshot } from "./run-folder.mjs";
+import { NOTES, buildReport, readNotes, treeFiles } from "./uqa-report.mjs";
 
 const KIND = ["ultraqa"];
 export const MAX_CYCLES = 5;
@@ -239,7 +242,7 @@ async function current(d, ctx) {
   const state = readState(d);
   const evidence = readEvidence(d);
   const snap = await snapshot(state.repo, ctx.env);
-  return { state, evidence, rows: readMatrix(d), fingerprint: snap.fingerprint, head: snap.head };
+  return { state, evidence, rows: readMatrix(d), fingerprint: snap.fingerprint, head: snap.head, snap };
 }
 
 async function init(o, ctx) {
@@ -251,7 +254,7 @@ async function init(o, ctx) {
   const snap = await snapshot(repo, ctx.env);
   const { dir } = makeRunFolder(ctx, "ultraqa");
   const state = { repo, gates, head: snap.head, fingerprint: snap.fingerprint, startedAt: new Date().toISOString(), finished: null };
-  writeState(dir, state);
+  writeState(dir, { ...state, files: treeFiles(snap, snap.head, ctx.env) }); // the report tells the run's changes from those that were there
   writeFileSync(join(dir, "matrix.md"), "", { mode: 0o600 });
   return [{ ok: true, dir, resumed: false, ...state }, 0];
 }
@@ -290,7 +293,8 @@ async function resume(repo, ctx) {
     throw new Stop("no-resume", `HEAD 나 작업 트리가 그 실행이 마지막에 본 것과 다르다. 새로 시작한다: ${d}`);
   }
   const st = statusOf({ evidence: readEvidence(d), rows: readMatrix(d), gates: s.gates, fingerprint: snap.fingerprint });
-  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, ...s }, 0];
+  const { files: _files, ...shown } = s;
+  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, ...shown }, 0];
 }
 
 function row(o, ctx) {
@@ -322,42 +326,45 @@ async function finish(o, ctx) {
   if (refused) return [{ ok: false, refused, next: st.next, todo: st.todo, checks: st.checks }, 1];
   const line = END_LINES[o.end](st.checks.maxCycles.spent, String(o.why || "").trim());
   writeState(d, { ...c.state, finished: { end: o.end, line, at: new Date().toISOString() } });
-  return [{ ok: true, line }, 0];
+  return [{ ok: true, line, todo: `${join(d, "notes.md")} 에 아래 notes 의 꼴로 아는 것만 적은 뒤 실행함: ${command("report", d)}`, notes: NOTES }, 0];
 }
 
-const cell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").slice(0, 200);
+const command = (name, d) => `node '${fileURLToPath(import.meta.url)}' ${name} --dir '${d}'`;
+const outsideOf = (d, rows) => rows.map((r) => r.cleanup).filter((p) => typeof p === "string" && p.trim() && !resolve(d, p).startsWith(d + sep));
 
-// The report skeleton: the parts the program knows are filled, the rest the model writes. Observed and reported apart.
-export function reportOf({ state, evidence, rows, st }) {
-  const observed = evidence.filter((r) => r.kind === "observed");
-  const reported = evidence.filter((r) => r.kind === "reported");
-  return [
-    "# UltraQA 보고서", "", "## 목표와 성공 기준", `- 목표 게이트: ${state.gates.join(", ")}`, "- 성공 기준: (모델이 씀)", "- 종료 조건: COMPLETE, 순환 5회, 같은 실패 3회, 안전 경계, 소스로 고칠 수 없는 실패, 환경 오류",
-    "- 적용한 안전 경계: (모델이 씀)", "", "## 시나리오 행렬",
-    "| ID | 분류 | 사용자/공격자 모델 | 시나리오 | 명령/하네스 | 기대 신호 | 상태 | 증거(기록 번호) | 정리 |", "|---|---|---|---|---|---|---|---|---|",
-    ...rows.map((r) => `| ${[r.id, r.class, r.model, r.intent, r.command, r.expected, r.status, r.evidenceRef ?? cell(r.excludeReason), r.cleanup].map(cell).join(" | ")} |`),
-    "", "## 실행한 명령(관측)", ...observed.map((r) => `- [${r.exit ?? r.signal ?? "-"}] \`${cell(r.cmd)}\` 순환 ${r.iter}, ${r.secs}s/${r.timeout}s, ${r.verdict}${r.why ? `(${r.why})` : ""}, 출력 sha256 ${String(r.outputSha256).slice(0, 12)}`),
-    "", "## 신고(판정에 쓰지 않음)", ...(reported.length ? reported.map((r) => `- ${r.id} 순환 ${r.iter}: ${cell(r.text)}`) : ["- 없음"]),
-    "", "## 찾은 실패", "- (모델이 씀: 시나리오 ID, 실패 신호, 근본 원인, 사용자 영향, 안전 영향)", "", "## 적용한 고침", "- (모델이 씀: 바꾼 파일, 까닭, 연결된 시나리오, 회귀 증거)",
-    "", "## 정리와 되돌림", "- (cleanup 결과와 작업 트리 전후)", "", "## 남은 위험", ...rows.filter((r) => r.status !== "pass").map((r) => `- ${r.id}: ${r.status} ${cell(r.excludeReason)}`),
-    "", "## 기계 판정", `- 순환 ${st.checks.maxCycles.spent}/${MAX_CYCLES}, COMPLETE ${st.complete ? "허용" : "거부"}${st.next ? `, 다음 줄: ${st.next}` : ""}`, ...(st.todo ? [`- ${st.todo}`] : []),
-    ...Object.entries(st.checks).map(([k, c]) => `- ${k}: ${c.ok ? "통과" : "실패"}`), "",
-  ].join("\n");
+async function reportFor(d, ctx) {
+  const c = await current(d, ctx);
+  const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
+  const { notes, problem } = readNotes(d);
+  const built = buildReport({ ...c, d, st, notes, files: treeFiles(c.snap, c.state.head, ctx.env), outside: outsideOf(d, c.rows), max: MAX_CYCLES });
+  return { ...built, problem, finished: Boolean(c.state.finished) };
 }
 
 async function report(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
-  const c = await current(d, ctx);
-  const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
-  return [{ markdown: reportOf({ ...c, st }) }, 0];
+  const { render, missing, problem, finished } = await reportFor(d, ctx);
+  const gaps = missing.length ? `"기록 없음" 으로 남은 칸: ${missing.join(", ")}. 아는 것이 있으면 ${join(d, "notes.md")} 에 아래 꼴로 더하고 report 를 다시 실행함\n${JSON.stringify(Object.fromEntries(missing.map((k) => [k, NOTES[k]])))}` : null;
+  const lines = [problem, finished ? null : "아직 finish 를 거치지 않음. 끝낼 것이면 finish 를 먼저 실행함", gaps,
+    `다음: ${command("cleanup", d)}\ncleanup 이 정리 결과까지 채운 같은 글을 다시 냄. 답은 그 글로 보냄`];
+  return [{ text: `${lines.filter(Boolean).join("\n")}\n\n[보낼 글]\n${render(`아직 있음 \`${d}\``)}\n[보낼 글 끝]\n` }, 0];
 }
 
-// The run folder alone. A path a row's cleanup names outside it is reported, never removed.
-function cleanup(o, ctx) {
+const SEND = "[보낼 글] 이 줄과 [보낼 글 끝] 사이를 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. 실행 폴더를 지웠으므로 빠진 것은 사용자가 볼 수 없음";
+const sendText = (made, folder) => (made.render ? { text: `\n${SEND}\n\n${made.render(folder)}\n\n[보낼 글 끝]\n` } : { noReport: made.why });
+
+// The run folder alone. A path a row's cleanup names outside it is reported, never removed. The report is made before
+// the folder goes; a run it cannot be made for is still removed.
+async function cleanup(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
-  const outside = readMatrix(d).map((r) => r.cleanup).filter((p) => typeof p === "string" && p.trim() && !resolve(d, p).startsWith(d + sep));
-  const done = removeRunFolder(d, ctx, KIND);
-  return [{ ok: true, ...done, outside }, 0];
+  const outside = outsideOf(d, readMatrix(d));
+  const made = await reportFor(d, ctx).catch((e) => ({ why: `보고 글을 만들지 못함: ${e.message}` }));
+  try {
+    const done = removeRunFolder(d, ctx, KIND);
+    return [{ ok: true, ...done, outside, ...sendText(made, `지움 \`${d}\``) }, 0];
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e;
+    return [{ ...stopJson(e), outside, ...sendText(made, `다 지우지 못함 ${e.detail.map((x) => `\`${x}\``).join(", ")}`) }, 3];
+  }
 }
 
 const FLAGS = { init: ["repo", "gates", "resume!"], row: ["dir"], status: ["dir"], finish: ["dir", "end", "why"], report: ["dir"], cleanup: ["dir"] };
@@ -404,7 +411,8 @@ export async function main(argv, io = {}) {
   try {
     const { command, o } = parseArgs(argv);
     const [result, code] = await COMMANDS[command](o, ctx);
-    out.write(command === "report" ? result.markdown : `${JSON.stringify({ command, ...result }, null, 2)}\n`);
+    const { text = "", ...json } = result;
+    out.write((Object.keys(json).length ? `${JSON.stringify({ command, ...json }, null, 2)}\n` : "") + text);
     return code;
   } catch (e) {
     return failure(e, out, io.stderr || process.stderr);
