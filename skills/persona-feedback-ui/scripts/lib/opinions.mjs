@@ -1,12 +1,108 @@
-// opinions.mjs: pf.mjs opinions check and items check. The contracts and the rules between them are in schema.mjs; here
-// is what the two steps of a run ask for on top: who was asked about what, one new attempt for a wrong opinion, no
-// names in what the agents wrote, frozen opinions before items. A check that passes closes its phases.
-import { commands as contract, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
+// opinions.mjs: pf.mjs opinions assign, opinions check and items check. The contracts and the rules between them are in
+// schema.mjs; here is what the two steps of a run ask for on top: who was asked about what, one new attempt for a wrong
+// opinion, not everybody about the same element, no names in what the agents wrote, frozen opinions before items. A check
+// that passes closes its phases.
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { commands as contract, groupBy, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
 import { exposures } from './names.mjs';
-import { beginPhase, canSkip, finishPhase, hashInputs, readRun, resolveRun } from './run-state.mjs';
+import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 
 const valueOf = (docs, path) => docs.get(path)?.value;
 const MISSED = ['route-mismatch', 'not-found'];
+
+// ---------- pf.mjs opinions assign ----------
+
+// A long list counts as this many elements at most: its rows are alike.
+const ELEMENTS_MAX = 20;
+/** How many elements each screen shows that no screen before it has. What lies under a dialog belongs to the first screen. */
+function weigh(runDir, screens) {
+  const seen = new Set();
+  return screens.map(({ id }) => {
+    const file = join(runDir, 'agents/screens', `${id}.json`);
+    if (!existsSync(file)) throw new PfError(`화면 파일이 없음: ${file}. panel fetch 를 먼저 끝냄`);
+    const own = readJson(file).elements.filter((e) => !e.box && !seen.has(e.selector));
+    for (const e of own) seen.add(e.selector);
+    return Math.min(ELEMENTS_MAX, Math.max(1, own.length));
+  });
+}
+
+// Somebody young, somebody old and somebody between them see each screen when there are people enough.
+const AGES = 3;
+/** One seat for each task, by priority. Each seat left goes to the screen with the most elements for the people it has. */
+function seatsOf(screens, weights, people) {
+  const wanted = screens.map((s) => Math.max(AGES, s.tasks.length)), roomy = wanted.reduce((a, b) => a + b, 0) <= people;
+  let left = people;
+  const seats = screens.map((s, i) => { const n = Math.min(left, roomy ? wanted[i] : s.tasks.length); left -= n; return n; });
+  const need = (i) => (seats[i] ? weights[i] / (2 * seats[i] + 1) : 0);
+  for (; left > 0; left--) seats[seats.reduce((best, _, i) => (need(i) > need(best) ? i : best), 0)]++;
+  return seats;
+}
+
+/** The table: the seats of each screen lie evenly over the people from young to old, so no screen gets one age only. */
+function assign(personas, screens, weights) {
+  const seats = seatsOf(screens, weights, personas.length), byAge = [...personas].sort((a, b) => a.facts.age - b.facts.age || (a.id < b.id ? -1 : 1));
+  const places = screens.flatMap((s, i) => Array.from({ length: seats[i] }, (_, k) => ({ i, k, at: (k + 0.5) / seats[i] }))).sort((a, b) => a.at - b.at || a.i - b.i);
+  const rows = places.map(({ i, k }, n) => ({ i, personaId: byAge[n].id, screen: screens[i].id, task: screens[i].tasks[k % screens[i].tasks.length] })).sort((a, b) => a.i - b.i);
+  const uncoveredScreens = screens.flatMap((s, i) => (seats[i] < s.tasks.length ? [{ screen: s.id, reason: `인원 ${personas.length}명이 모자라 배정하지 못한 과업: ${s.tasks.slice(seats[i]).join(', ')}` }] : []));
+  return { schemaVersion: 1, rows: rows.map(({ i, ...row }) => row), uncoveredScreens };
+}
+
+/** Whether opinions were already given for the table that is there. */
+function answered(runDir) {
+  const has = (f) => existsSync(join(runDir, f));
+  return has('assignments.json') && (has('opinions.json') || (has('agents') && readdirSync(join(runDir, 'agents')).some((f) => /^opinions-.*\.json$/.test(f))));
+}
+
+function assignCommand(c) {
+  const runDir = resolveRun(c), file = join(runDir, 'assignments.json');
+  if (!existsSync(join(runDir, 'panel.json'))) throw new PfError('panel.json 이 없음. panel fetch 를 먼저 끝냄');
+  if (answered(runDir)) {
+    c.stdout.write(`이 배정표로 받은 의견이 있어 그대로 둠: ${file}\n`);
+    return 0;
+  }
+  const { personas } = readJson(join(runDir, 'panel.json')), screens = readJson(join(runDir, 'screen-plan.json')).screens.sort((a, b) => a.priority - b.priority);
+  const weights = weigh(runDir, screens), table = assign(personas, screens, weights);
+  writeJson(file, table);
+  const lines = screens.map((s, i) => {
+    const ages = table.rows.filter((r) => r.screen === s.id).map((r) => personas.find((p) => p.id === r.personaId).facts.age);
+    return ages.length ? `  ${s.id} ${s.title}: ${ages.length}명(${Math.min(...ages)}~${Math.max(...ages)}세)` : `  ${s.id} ${s.title}: 배정 없음`;
+  });
+  c.stdout.write(`배정표: ${file}\n${lines.join('\n')}\n배정표에 적힌 차례대로 의견 에이전트에 맡김\n`);
+  return 0;
+}
+
+// ---------- pf.mjs opinions check, items check ----------
+
+const ASKED = 'agents/asked-again.json';
+const saidOf = ({ stance, selector, text }) => hashJson([stance, selector, text]);
+/**
+ * How many people of a screen may name the same element as a problem. Counted, not compared by words: in recorded runs
+ * the people who all named one button used words less alike (0.67) than two in a good run did (0.88). The most in a good
+ * run was 3 of 5 and 4 of 20, in the bad one 5 of 5 and 7 of 10.
+ */
+const sameMax = (people) => Math.max(2, Math.min(people - 1, Math.max(3, Math.ceil(people / 3))));
+
+/**
+ * The opinions beyond sameMax, to be asked for again: { problems, kept }. Everybody is asked again once at most, which
+ * ASKED records with what was said then. Another answer is kept, whatever it names, and `kept` tells of it.
+ */
+function repeated(runDir, docs) {
+  const { rows } = valueOf(docs, 'assignments.json'), { opinions, frozenSha256 } = valueOf(docs, 'opinions.json'), out = { problems: [], kept: [] };
+  if (frozenSha256) return out;
+  const file = join(runDir, ASKED), asked = existsSync(file) ? readJson(file) : {}, again = { ...asked };
+  const open = (o) => o.attempt === 1 && (!asked[o.personaId] || asked[o.personaId] === saidOf(o));
+  for (const [where, all] of groupBy(opinions.filter((o) => o.stance === 'issue' && o.selector), (o) => `${o.screen} ${o.selector}`)) {
+    const max = sameMax(new Set(rows.filter((r) => r.screen === all[0].screen).map((r) => r.personaId)).size);
+    // those who were asked and have not answered yet come last, so the same people are named until they do
+    const back = all.filter(open).sort((a, b) => Boolean(asked[a.personaId]) - Boolean(asked[b.personaId])).slice(max);
+    for (const o of back) again[o.personaId] = saidOf(o);
+    if (back.length) out.problems.push(`${where}: ${all.length}명이 지적함. ${max}명까지만 둠. 다시 받을 사람: ${back.map((o) => `${o.personaId}(${o.id})`).join(', ')}. 그 사람의 상황에서 그 화면의 다른 곳이나 빠진 정보를 보고, 새로 볼 것이 없으면 no-issue 로 적음`);
+    else if (all.length > max) out.kept.push(`${where}: ${all.length}명이 지적함. 이미 다시 받았으므로 그대로 둠`);
+  }
+  if (out.problems.length) writeJson(file, again);
+  return out;
+}
 
 /** Problems of the assignments and opinions. `freeze` also asks that a wrong opinion was made again once. */
 export function opinionProblems(docs, { freeze = false } = {}) {
@@ -62,18 +158,19 @@ const quiet = { write() {} };
 const sound = (docs, files) => files.every((f) => { const d = docs.get(f); return d?.value !== undefined && !validate(d.kind, d.value).length; });
 /** The contract check of schema.mjs, then the problems of this file, then the phases. With `reads`, the files that `more`
  *  needs, both kinds of problems are named at once. */
-function check(name, { more, scanned, phases, reads = null }) {
+function check(name, { more, scanned, phases, reads = null, tell = () => [] }) {
   return async (c) => {
     const first = await contract[name].run({ ...c, options: { ...c.options, freeze: false }, stdout: quiet });
     if (first && !reads) return first;
     const runDir = resolveRun(c), docs = loadRun(runDir);
     if (first && !sound(docs, reads)) return first;
-    const problems = [...more(docs, c.options), ...exposures(runDir, scanned)];
+    const problems = [...more(docs, c.options, runDir), ...exposures(runDir, scanned)];
     if (problems.length) {
       c.stderr.write(`${problems.map((p) => `실패: ${p}`).join('\n')}\n검사 실패 ${problems.length}건\n`);
       return 1;
     }
     if (first) return first;
+    for (const line of tell(docs, runDir)) c.stdout.write(`알림: ${line}\n`);
     const code = await contract[name].run(c); // reports, and freezes when asked
     if (!code) for (const p of phases(c.options)) closePhase(runDir, ...p);
     return code;
@@ -82,10 +179,11 @@ function check(name, { more, scanned, phases, reads = null }) {
 
 const WRITTEN = ['assignments.json', 'opinions.json'];
 export const commands = {
+  'opinions assign': { usage: '[--run <실행 폴더>]', options: { run: { type: 'string' } }, run: assignCommand },
   'opinions check': {
     ...contract['opinions check'],
     run: check('opinions check', {
-      more: (docs, { freeze }) => opinionProblems(docs, { freeze }), scanned: ['panel.json', ...WRITTEN],
+      more: (docs, { freeze }, runDir) => [...opinionProblems(docs, { freeze }), ...repeated(runDir, docs).problems], tell: (docs, runDir) => repeated(runDir, docs).kept, scanned: ['panel.json', ...WRITTEN],
       phases: ({ freeze }) => [['opinions', ['panel.json', 'screen-plan.json', 'elements.json'], WRITTEN], ...(freeze ? [['verdicts', WRITTEN, ['opinions.json']]] : [])],
     }),
   },

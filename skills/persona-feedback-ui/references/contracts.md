@@ -219,8 +219,8 @@
   "uncoveredScreens": [] }
 ```
 
-- `task` 는 `screen-plan.json` 의 그 화면 `tasks` 와 글자가 같다.
-- 사람이 모자라 배정하지 못한 화면은 `uncoveredScreens` 에 `{ "screen", "reason" }` 으로 적는다.
+- `opinions assign` 이 쓴다. `task` 는 `screen-plan.json` 의 그 화면 `tasks` 와 글자가 같다.
+- 사람이 모자라 과업을 다 배정하지 못한 화면은 `uncoveredScreens` 에 `{ "screen", "reason" }` 으로 적는다.
 
 ## 5, 6단계: opinions.json
 
@@ -228,10 +228,10 @@
 { "schemaVersion": 1, "frozenSha256": "",
   "opinions": [
     { "id": "O01", "personaId": "P01", "synthetic": true, "stance": "no-issue", "screen": "S01", "state": "a",
-      "selector": "", "objectLabel": "", "shotRef": "S01:a", "text": "시간이랑 가격이 한 줄에 있어서 고르기 쉬워요",
+      "selector": "", "objectLabel": "", "shotRef": "S01:a", "text": "점심시간에 잠깐 보는데 시간이랑 가격이 한 줄이라 고르기 쉬워요",
       "evidence": { "kind": "text", "value": "" }, "verdict": "screen-wide", "verdictReason": "화면 전체에 대한 의견", "attempt": 1 },
     { "id": "O02", "personaId": "P02", "synthetic": true, "stance": "issue", "screen": "S02", "state": "error",
-      "selector": "#page > p", "objectLabel": "오류 안내", "shotRef": "S02:error", "text": "뭐가 틀렸다는 건지 몰라서 이름부터 다시 봤어요",
+      "selector": "#page > p", "objectLabel": "오류 안내", "shotRef": "S02:error", "text": "손주 것을 넣는데 뭐가 틀렸다는 건지 몰라 이름부터 다시 봤어요",
       "evidence": { "kind": "text", "value": "형식이 올바르지 않습니다" }, "verdict": "confirmed", "verdictReason": "", "attempt": 1 }],
   "discarded": [],
   "userObservations": [{ "id": "U01", "text": "생년월일을 어떻게 쓰는지 묻는 전화가 많음", "source": "" }] }

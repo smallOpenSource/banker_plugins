@@ -1,6 +1,8 @@
-// opinions check and items check: the rules on top of the contracts, freezing, names, and the phases they close.
+// opinions assign, opinions check and items check: who is asked about what, the rules on top of the contracts, freezing,
+// names, and the phases they close.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashJson, readJson, readRun, updateRun, writeJson } from './lib/run-state.mjs';
 import { change, item, pf, proposalRun } from './checkpoint-fixtures.mjs';
@@ -135,4 +137,98 @@ test('three candidates for a question pass, and a changed item is recorded again
   writeJson(join(dir, 'items.json'), items);
   assert.equal((await pf(dir, 'items', 'check')).code, 0);
   assert.notEqual(readRun(dir).phases.items.outputs['items.json'], before);
+});
+
+// ---------- opinions assign ----------
+
+const two = (n) => String(n).padStart(2, '0');
+/** A run with `ages.length` people and one screen for each { tasks, elements }. A name of an element is its selector. */
+function peopleRun(t, ages, screens) {
+  return proposalRun(t, (f) => {
+    open(f);
+    const [p] = f['panel.json'].personas, [s] = f['screen-plan.json'].screens;
+    f['panel.json'].personas = ages.map((age, n) => ({ ...structuredClone(p), id: `P${two(n + 1)}`, uuid: `u${n + 1}`, rawRef: `private/P${two(n + 1)}.json`, facts: { ...p.facts, age } }));
+    f['screen-plan.json'].screens = screens.map(({ tasks }, n) => ({ ...structuredClone(s), id: `S${two(n + 1)}`, title: `화면 ${n + 1}`, priority: n + 1, tasks }));
+    screens.forEach(({ elements }, n) => { f[`agents/screens/S${two(n + 1)}.json`] = { elements: [{ selector: '#frame', box: true }, ...elements.map((selector) => ({ selector }))] }; });
+    delete f['assignments.json'];
+    delete f['opinions.json'];
+  });
+}
+const names = (letter, n) => Array.from({ length: n }, (_, i) => `#${letter}${i}`);
+const tableOf = (dir) => readJson(join(dir, 'assignments.json'));
+const onScreen = (dir, id) => tableOf(dir).rows.filter((r) => r.screen === id);
+
+test('opinions assign gives a screen with few elements few people, and every screen young and old ones', async (t) => {
+  // the people of a panel are numbered from young to old; what lies under the dialog of S02 is not counted again
+  const ages = Array.from({ length: 25 }, (_, n) => 20 + 2 * n), list = names('a', 16);
+  const dir = peopleRun(t, ages, [{ tasks: ['찾기'], elements: list }, { tasks: ['예약'], elements: [...list, ...names('b', 7)] }, { tasks: ['확인'], elements: names('c', 3) }]);
+  const r = await pf(dir, 'opinions', 'assign');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(['S01', 'S02', 'S03'].map((id) => onScreen(dir, id).length), [15, 7, 3]);
+  assert.equal(new Set(tableOf(dir).rows.map((x) => x.personaId)).size, 25);
+  assert.deepEqual(tableOf(dir).uncoveredScreens, []);
+  for (const id of ['S01', 'S02', 'S03']) {
+    const of = onScreen(dir, id).map((x) => ages[Number(x.personaId.slice(1)) - 1]);
+    assert.ok(Math.min(...of) < 40 && Math.max(...of) >= 58, `${id} ${of}`);
+  }
+  assert.match(r.out, /S03 화면 3: 3명\(\d+~\d+세\)/);
+  const first = JSON.stringify(tableOf(dir));
+  assert.equal((await pf(dir, 'opinions', 'assign')).code, 0);
+  assert.equal(JSON.stringify(tableOf(dir)), first);
+});
+test('opinions assign asks somebody about each task, and names the tasks left when there are too few people', async (t) => {
+  const dir = peopleRun(t, [20, 40, 60], [{ tasks: ['가', '나'], elements: names('a', 1) }, { tasks: ['다'], elements: names('b', 30) }]);
+  assert.equal((await pf(dir, 'opinions', 'assign')).code, 0);
+  assert.deepEqual(tableOf(dir).rows.map((r) => r.task).sort(), ['가', '나', '다']);
+  const few = peopleRun(t, [20, 40], [{ tasks: ['가'], elements: names('a', 1) }, { tasks: ['나', '다'], elements: names('b', 1) }, { tasks: ['라'], elements: [] }]);
+  assert.equal((await pf(few, 'opinions', 'assign')).code, 0);
+  assert.deepEqual(tableOf(few).rows.map((r) => r.task).sort(), ['가', '나']);
+  assert.deepEqual(tableOf(few).uncoveredScreens, [{ screen: 'S02', reason: '인원 2명이 모자라 배정하지 못한 과업: 다' }, { screen: 'S03', reason: '인원 2명이 모자라 배정하지 못한 과업: 라' }]);
+});
+test('opinions assign keeps a table that opinions were given for, and needs the files of panel fetch', async (t) => {
+  const dir = proposalRun(t, open), before = JSON.stringify(tableOf(dir)), r = await pf(dir, 'opinions', 'assign');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /받은 의견이 있어 그대로 둠/);
+  assert.equal(JSON.stringify(tableOf(dir)), before);
+  const bare = peopleRun(t, [20], [{ tasks: ['가'], elements: [] }]);
+  rmSync(join(bare, 'agents'), { recursive: true });
+  assert.match((await pf(bare, 'opinions', 'assign')).err, /S01\.json\. panel fetch 를 먼저 끝냄/);
+});
+
+// ---------- the same element again and again ----------
+
+const TEXTS = ['퇴근길이라 급한데 어디로 가는지 모르겠어요', '손주와 함께 쓰는데 뜻이 헷갈려요', '점심에 잠깐 보는데 무슨 말인지 몰라요', '야간 근무 뒤라 어디인지 안 보여요', '거래처에 보내야 하는데 끝난 건지 모르겠어요'];
+/** `people` people on S01; those in `on` name `#save` as a problem, the others nothing. */
+const crowded = (people, on) => (f) => {
+  open(f);
+  const [p] = f['panel.json'].personas, [o] = f['opinions.json'].opinions, ids = Array.from({ length: people }, (_, n) => two(n + 1));
+  f['panel.json'].personas = ids.map((n) => ({ ...structuredClone(p), id: `P${n}`, uuid: `u${n}`, rawRef: `private/P${n}.json` }));
+  for (const n of ids.slice(2)) f[`private/P${n}.json`] = { ...f['private/P01.json'], id: `P${n}`, uuid: `u${n}` };
+  f['private/names.json'].people = ids.map((n) => ({ id: `P${n}`, names: [n === '02' ? '이다온' : '김나래'] }));
+  f['assignments.json'].rows = ids.map((n, i) => ({ personaId: `P${n}`, screen: 'S01', task: ['저장', '조회'][i % 2] }));
+  f['opinions.json'].opinions = ids.map((n, i) => ({ ...structuredClone(o), id: `O${n}`, personaId: `P${n}`, selector: '#save', verdict: '', ...(i < on ? { stance: 'issue', text: TEXTS[i % 5] + (i > 4 ? ` ${i}` : '') } : { stance: 'no-issue', text: '막히는 곳 없음' }) }));
+};
+test('opinions check sends back who is too many on one element, and leaves the most that a good run had', async (t) => {
+  for (const [people, on, back] of [[2, 2, null], [3, 3, 'P03\\(O03\\)'], [5, 3, null], [5, 5, 'P04\\(O04\\), P05\\(O05\\)'], [10, 4, null], [10, 7, 'P05\\(O05\\), P06\\(O06\\), P07\\(O07\\)'], [20, 4, null]]) {
+    const dir = proposalRun(t, crowded(people, on)), r = await pf(dir, 'opinions', 'check');
+    assert.equal(r.code, back ? 1 : 0, `${on} of ${people}: ${r.err}`);
+    if (back) assert.match(r.err, new RegExp(`S01 #save: ${on}명이 지적함\\..*다시 받을 사람: ${back}\\. .*no-issue 로 적음`));
+  }
+});
+test('nobody is asked again twice: the same people are named until they answer, and any other answer is kept', async (t) => {
+  const dir = proposalRun(t, crowded(5, 5)), say = (n, more) => change(dir, 'opinions.json', (v) => { Object.assign(v.opinions[n], more); });
+  const first = (await pf(dir, 'opinions', 'check')).err;
+  assert.equal((await pf(dir, 'opinions', 'check')).err, first);
+  say(3, { text: '주말에만 오는데 다음에 뭘 할지 안 나와요' }); // still about the same element
+  assert.match((await pf(dir, 'opinions', 'check', '--freeze')).err, /다시 받을 사람: P05\(O05\)\. /);
+  say(4, { stance: 'no-issue', text: '더 볼 곳 없음' });
+  const r = await pf(dir, 'opinions', 'check');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /알림: S01 #save: 4명이 지적함\. 이미 다시 받았으므로 그대로 둠/);
+  assert.equal(readRun(dir).phases.opinions.status, 'done');
+});
+test('opinions that are frozen are not sent back', async (t) => {
+  const dir = proposalRun(t, (f) => { crowded(5, 5)(f); const o = f['opinions.json']; for (const x of o.opinions) x.verdict = 'confirmed'; o.frozenSha256 = hashJson(o.opinions); });
+  const r = await pf(dir, 'opinions', 'check');
+  assert.equal(r.code, 0, r.err);
 });

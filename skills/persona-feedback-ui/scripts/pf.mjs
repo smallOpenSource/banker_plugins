@@ -36,6 +36,7 @@ export const COMMANDS = {
   'shoot aft': 'capture.mjs',
   'panel candidates': 'panel.mjs',
   'panel fetch': 'panel.mjs',
+  'opinions assign': 'opinions.mjs',
   'opinions check': 'opinions.mjs',
   'items check': 'opinions.mjs',
   'wording extract': 'wording.mjs',

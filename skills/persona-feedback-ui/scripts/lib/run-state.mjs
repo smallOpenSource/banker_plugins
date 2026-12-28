@@ -326,7 +326,7 @@ export function closeCheckpoint(runDir, n) {
 const NEEDS_ANSWER = { panel: 1, modify: 2 };
 const STATUS_TEXT = { pending: '대기', running: '중단됨', failed: '실패' };
 // The command that goes on with a phase.
-const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
+const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions assign 을 아직 하지 않았으면 먼저 하고, 의견을 모은 뒤 opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
   previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', reviews: 'reviews', finish: 'finish' };
 // What a finished phase made, in a few words for a session that did not see it.
 const MADE = {
