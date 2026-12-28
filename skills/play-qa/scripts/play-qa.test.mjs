@@ -9,9 +9,9 @@ import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, happenings, movedBy, playBox, readings, restless, without } from "./measure.mjs";
 import { missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { keyOf, leftFor } from "./player.mjs";
-import { measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
+import { lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
-import { controlId, judge, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
+import { controlId, judge, lookId, nextWork, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), tmp = mkdtempSync(join(tmpdir(), "play-qa-test-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -486,6 +486,50 @@ test("게임에 들어가는 도중 브라우저가 죽으면 들어갈 방법�
   let runs = 0;
   while (nextWork(p, state) || retryFailed(outs(), p, state)) { assert.ok(runs++ < 10, "끝없이 되풀이하지 않음"); await go(); }
   assert.match(reportText([outs()[1]], p, state, "dir").join("\n"), /2번 줄 확인하지 못함: 게임에 들어가지 못함\([^)]*the browser exited/);
+});
+
+// 멀쩡한 게임의 "움직임" 을 "음직임" 으로 잘못 읽고 결함 1건을 낸 실제 세션의 꼴
+const typo = { device: "pc", saw: "제목 화면 안내 글자 '음직임'은 '움직임'의 오타로 보임(그림에 적힌 글자 그대로)" };
+test("화면에서 본 것은 종류와 자리를 적어야 하고, 오타를 결함으로 세는 종류로 적으면 돌려보냄", () => {
+  const wrong = (look, rows = []) => planProblems(plan(["안내"], rows, { looks: [look] }), ["pc"]).join("\n"), full = { ...typo, screen: "title", kind: "글자 내용", at: [500, 420, 280, 30] };
+  assert.match(wrong(typo), /looks 의 1번째: kind 는 깨짐, [^\n]*글자 내용[^]*screen 은[^]*at 은/);
+  assert.equal(wrong(full), "");
+  for (const kind of ["깨짐", "그 밖"]) assert.match(wrong({ ...full, kind }), /kind 를 글자 내용 으로/, kind);
+  assert.equal(wrong({ ...full, kind: "깨짐", saw: "안내 글자가 네모로 나옴" }), "");
+  assert.match(wrong({ ...full, at: [1200, 10, 200, 30] }), /at 은/);
+  assert.match(wrong({ ...full, screen: 1 }, [{ ...base, kind: "score", at: [1, 1, 9, 9] }]), /screen 은/, "점수 줄에는 원본 그림이 없음");
+  assert.equal(wrong({ ...full, screen: 1 }, [base]), "");
+  assert.match(wrong({ ...full, sceen: "play" }), /모르는 칸 sceen/);
+});
+test("글자 내용은 결함으로 세지 않고 확인할 것으로 적음. 깨짐, 겹침, 빈 그림은 확대 그림으로 다시 본 뒤에 결함으로 셈", () => {
+  const look = (kind, saw, more) => ({ device: "pc", screen: "title", kind, at: [500, 420, 280, 30], saw, code: "777", again: "다시 봐도 같음", ...more });
+  const report = (looks, made = true) => {
+    const { p, state } = made0(looks);
+    if (made) for (const l of looks) state.looks[lookId(l)] = { ok: true, sheets: [{ file: "look.jpg", code: "777" }] };
+    return { text: reportText([], p, state, "dir").join("\n"), problems: looks.map((l) => lookProblem(lookOutcome(l, state))) };
+  };
+  const made0 = (looks) => { const { p, state } = made(base, [[]]); return { p: { ...p, looks }, state: { ...state, looks: {} } }; };
+  const misread = report([look("글자 내용", typo.saw)]);
+  assert.match(misread.text, /^## play-qa 결과: 실제 결함 0건\n[^]*\n실제 결함: 0건\n\n### 확인할 것\(결함으로 세지 않음\)\n- \*\*PC: 글자 내용\*\* [^\n]*음직임[^\n]*잘못 읽었을 수 있어[^\n]*직접 확인함/);
+  assert.deepEqual(misread.problems, [""]);
+  const real = report([look("깨짐", "안내가 네모로 나옴"), look("겹침", "점수와 목숨이 겹침"), look("빈 그림", "배 자리가 비어 있음"), look("글자 내용", typo.saw)]);
+  assert.match(real.text, /실제 결함: 3건\n1\. \*\*PC: 깨짐\*\* [^]*2\. \*\*PC: 겹침\*\*[^]*3\. \*\*PC: 빈 그림\*\*[^]*### 확인할 것/);
+  assert.match(report([look("깨짐", "안내가 네모로 나옴", { again: undefined })]).problems[0], /확대 그림을 열고 code 와 again/);
+  assert.match(report([look("깨짐", "안내가 네모로 나옴", { code: "778" })]).problems[0], /CODE 와 다름/);
+  assert.match(report([look("깨짐", "안내가 네모로 나옴")], false).text, /실제 결함: 0건\n\n### 확인할 것[^]*확대 그림을 만들지 못해/, "다시 보지 못한 것은 세지 않음");
+});
+test("화면에서 본 것이 있으면 확대 그림을 만드는 일이 남고, 자리를 고치면 다시 만듦", () => {
+  const { p, state } = made(base, [[shot(lit), shot(lit)]]), first = { ...typo, screen: "title", kind: "글자 내용", at: [500, 420, 280, 30] };
+  Object.assign(state, { enter: {} });
+  for (const d of ["PC", "휴대폰"]) { assert.equal(nextWork(p, state).name, `${d}의 게임 화면`); nextWork(p, state).put({ ok: true, acts: [] }); }
+  assert.equal(nextWork(p, state), null);
+  p.looks = [first];
+  assert.equal(nextWork(p, state).name, "looks 의 1번째 확대 그림");
+  nextWork(p, state).put({ ok: true, sheets: [{ file: "look.jpg", code: "777" }] });
+  assert.equal(nextWork({ ...p, looks: [{ ...first, code: "777", again: "움직임으로 읽힘" }] }, state), null, "판정을 적은 것으로는 다시 만들지 않음");
+  p.looks = [{ ...first, at: [500, 360, 280, 30] }];
+  for (const i of [1, 2]) { assert.ok(nextWork(p, state), `${i}번째`); nextWork(p, state).put(broke); }
+  assert.equal(nextWork(p, state), null, "두 번 만들지 못하면 그만둠");
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {

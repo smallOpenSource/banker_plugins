@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { readPlan } from "./plan.mjs";
 import { browserPath } from "./player.mjs";
 import { outcome } from "./report.mjs";
-import { readState } from "./work.mjs";
+import { lookId, readState } from "./work.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "play-qa.mjs"), tmp = mkdtempSync(join(tmpdir(), "play-qa-browser-"));
 const NONE = !browserPath() && "Chrome, Edge, Chromium 이 없음";
@@ -240,6 +240,18 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const ok = await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "오른쪽을 탭해도 배가 그대로임" } });
     assert.equal(ok.code, 0, ok.text);
     assert.match(ok.text, /실제 결함: 1건/);
+  });
+
+  test("화면에서 본 것은 처음 화면, 게임 화면, 줄의 화면에서 그 자리를 크게 잘라 다시 보게 함. 글자 내용은 결함으로 세지 않음", { timeout: 1_500_000 }, async () => {
+    const look = (screen, kind, at, saw) => ({ device: "phone", screen, kind, at, saw }), looks = [look("title", "글자 내용", [50, 610, 200, 45], "안내의 글자가 오타로 보임"), look("play", "겹침", [15, 20, 150, 45], "점수가 겹침"), look(1, "잘림", [310, 1090, 100, 60], "배가 잘림")];
+    const got = await play("looks", `${base}/half`, "phone", { guide: ["Tap to start"], skip: [{ guide: "score", why: "이 시험은 화면만 봄" }], rows: [{ n: 1, device: "phone", kind: "start", guide: 1, do: { tap: [360, 640] }, expect: "바뀜" }], looks });
+    assert.equal(got.log.match(/확대 그림: [^\n]*look-[0-9a-f]+\.jpg/g).length, 3, got.log);
+    const made = readState(got.dir).looks, code = (l) => made[lookId(l)].sheets[0].code, rows = { 1: { verdict: "됨" } };
+    assert.match((await reported(got, rows)).text, /고칠 것 3건[^]*looks 의 1번째: 확대 그림을 열고 code 와 again/);
+    got.plan.looks = looks.map((l) => ({ ...l, code: code(l), again: "다시 봐도 같음" }));
+    const ok = await reported(got, rows);
+    assert.equal(ok.code, 0, ok.text);
+    assert.match(ok.text, /실제 결함: 2건\n1\. \*\*휴대폰: 겹침\*\*[^]*2\. \*\*휴대폰: 잘림\*\*[^]*### 확인할 것[^]*글자 내용\*\* 안내의 글자가 오타로 보임/);
   });
 
   test("기다리기만 해도 멈추는 게임: 점수 줄과 오래 누르는 줄이 모두 그 결함 하나로 나감", { timeout: 1_500_000 }, async () => {
