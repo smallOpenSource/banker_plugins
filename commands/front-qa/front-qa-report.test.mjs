@@ -1,8 +1,8 @@
-// Tests for front-qa-report.mjs and review-records.mjs: the form, what a report is refused for, the verdicts read from
+// Tests for front-qa-report.mjs, review-records.mjs and ralph-signoff.mjs: the form, what a report is refused for, the verdicts read from
 // each runtime's records, and the finished text. Run: node --test commands/front-qa/front-qa-report.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -11,6 +11,7 @@ import { COMPARED } from "./front-qa-report.mjs";
 import { approved, verdictOf } from "./review-records.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
+const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "front-qa-report-"));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -45,7 +46,11 @@ function project({ codex = false, seats = [], session = "session-1", git = true 
   const env = { ...process.env, CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), CLAUDE_CODE_SESSION_ID: session, CODEX_THREAD_ID: session };
   const file = join(plans, "front-qa-report.json");
   const run = (...args) => { const r = spawnSync(process.execPath, [SCRIPT, ...(args.length ? args : [file])], { encoding: "utf8", env, cwd: base }); return { rc: r.status, out: r.stdout, err: r.stderr }; };
-  return { repo, plans, file, run, fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
+  // 파일이 검토자의 시각으로 `s` 초에 바뀐 것으로 함
+  const touch = (name, s) => utimesSync(join(repo, name), new Date(at(s)), new Date(at(s)));
+  const prd = join(repo, ".omc/state/sessions", session, "prd.json"), prdIs = (stories) => put(prd, JSON.stringify({ project: "p", userStories: stories }));
+  const signoff = (more = {}) => { const r = spawnSync(process.execPath, [SIGNOFF, repo], { encoding: "utf8", env: { ...env, ...more }, cwd: base }); return { rc: r.status, out: r.stdout + r.stderr, stories: existsSync(prd) ? JSON.parse(readFileSync(prd, "utf8")).userStories : null }; };
+  return { repo, plans, file, run, touch, prdIs, signoff, fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
 }
 // 답이 없는 끝은 [초](끊김), Codex 가 답 없이 마친 끝은 [초, null].
 function claudeSeat(home, session, i, role, start, finals) {
@@ -244,6 +249,61 @@ test("Claude Code: 판정 줄 없는 구현 검토자만 남기고, 계획 검�
   assert.deepEqual(reviewed(r), ["- code-reviewer 9(code-reviewer): 판정 줄 없음(답 없음)", "- critic 10(critic): 판정 줄 없음(보류)", "- critic 11(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
   const last = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]]) }).fill();
   assert.deepEqual(wrong(last), ['- reviews: 구현을 본 마지막 판정이 승인이 아님(critic 6(critic): "판정 줄 없음(보류)"). 그 단계로 돌아감']);
+});
+
+test("승인 뒤에 코드가 바뀌었으면 다시 검토받고, 추적하지 않는 파일은 세지 않음", () => {
+  const p = project({ seats: SEATS });
+  p.touch("src/Page.ts", 94);
+  assert.equal(p.fill().rc, 0);
+  p.touch("src/New.ts", 200);
+  assert.equal(p.fill().rc, 0, "게이트가 남긴 파일일 수 있음");
+  p.touch("src/Page.ts", 96);
+  assert.deepEqual(wrong(p.fill()), ["- reviews: 마지막 승인(critic 6(critic)) 뒤에 바뀐 파일이 있음: src/Page.ts. 4단계의 critic 에게 지금 코드를 다시 보임"]);
+  rmSync(join(p.repo, "src/Page.ts"));
+  p.touch("src", 97);
+  assert.ok(wrong(p.fill()).some((l) => l.includes("바뀐 파일이 있음: src/Page.ts")), "지운 것도 바뀐 것");
+});
+
+const STORY = { id: "US-001", acceptanceCriteria: ["표"], passes: true, completionCriteriaRevision: "sha256:aa", architectVerified: false };
+test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 에 승인을 적음", () => {
+  const p = project({ seats: SEATS }), no = (r, why) => { assert.equal(r.rc, 1, r.out); assert.match(r.out, why); assert.equal(r.stories?.some((s) => s.architectVerified) ?? false, false); };
+  no(p.signoff(), /PRD 를 읽지 못함[^]*완료 보고로 간다/);
+  p.prdIs([STORY, { ...STORY, id: "US-002", passes: false }, { ...STORY, id: "US-003", completionCriteriaRevision: undefined }]);
+  no(p.signoff(), /끝냈다고 적지 않은 이야기[^\n]*: US-002, US-003\n/);
+  p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: "sha256:bb", notes: "둠" }]);
+  p.touch("src/New.ts", 96);
+  no(p.signoff(), /뒤에 바뀐 파일이 있음: src\/New\.ts\. 4단계의 critic[^]*손으로 적지 않는다/);
+  p.touch("src/New.ts", 90);
+  for (const again of [false, true]) {
+    const r = p.signoff();
+    assert.equal(r.rc, 0, r.out);
+    assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", undefined], ["US-002", true, "sha256:bb", "둠"]], again);
+    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n다음 할 일: `omc ralph closeout --deslop completed --session session-1`[^\n]*미완료로 끝내지 않는다[^\n]*closeout 칸/);
+  }
+  assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
+});
+
+test("ralph-signoff 는 구현을 본 승인이 없으면 적지 않음", () => {
+  for (const [more, why] of [[[], /구현을 본 검토자가 없음/], [[["critic", 60, [70, "VERDICT: REJECT"]]], /승인이 아님\(critic 5\(critic\): "VERDICT: REJECT"\)/], [[["critic", 60, [70, "VERDICT: APPROVE"]], ["critic", 80, [90, HELD]]], /승인이 아님\(critic 6\(critic\): "판정 줄 없음"\)/]]) {
+    const p = project({ seats: SEATS.slice(0, 5).concat(more) });
+    p.prdIs([STORY]);
+    const r = p.signoff();
+    assert.equal(r.rc, 1);
+    assert.match(r.out, why);
+    assert.equal(r.stories[0].architectVerified, false);
+  }
+});
+
+test("closeout 이 거부해도 충족표가 든 완료 보고를 내고, 거부는 알림 한 줄로 적음", () => {
+  const p = project({ seats: SEATS }), refused = "omc ralph closeout: the PRD still has incomplete stories";
+  p.run();
+  assert.ok("closeout" in JSON.parse(readFileSync(p.file, "utf8")));
+  assert.doesNotMatch(p.fill((d) => { d.closeout = "<틀 그대로>"; }).out, /알림:/);
+  const r = p.fill((d) => { d.closeout = refused; });
+  assert.equal(r.rc, 0, r.out);
+  assert.match(r.out, /\[보낼 글\]\n완료: 스펙 항목 2개 가운데 2개 충족/);
+  assert.ok(r.out.includes("| 1. 표 | 충족 | `src/Page.ts:3-4` |"));
+  assert.deepEqual(reviewed(r).filter((l) => l.includes("알림")), [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 거부됨(\`${refused}\`). 위 판정은 그것과 따로 검토자의 기록에서 읽음`]);
 });
 
 test("앞 실행의 자료와 판정은 쓰지 않음", async () => {

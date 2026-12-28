@@ -1935,10 +1935,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   const drSkill = fs.readFileSync(path.join(root, 'skills', 'deep-research', 'SKILL.md'), 'utf8');
   const ucSkill = fs.readFileSync(path.join(root, 'skills', 'ultra-chain', 'SKILL.md'), 'utf8');
   // An HTTP answer (404, a bot check) is that address failing, not the network: lfm ended a session after one of each.
-  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 4).join('\n') || '';
+  const webGate = (t) => /^1\. \*\*웹 관문\.\*\*[^\n]*본문을 읽은 쪽이 하나라도 있으면 지난다[^\n]*\n(?: {3}- [^\n]*\n)+/m.exec(t)?.[0].split('\n').slice(1, 6).join('\n') || '';
   const lfmGate = webGate(fs.readFileSync(path.join(root, 'skills', 'lfm', 'SKILL.md'), 'utf8'));
   ok(/응답이 온 실패는 그 주소의 실패다\.\*\* 404, 403[^]*서로 다른 호스트 3곳[^]*3곳이 모두 연결되지 않으면 끝낸다[^]*승인이 거절됐으면 3곳을 열지 않고 바로 끝낸다/.test(lfmGate) && webGate(drSkill) === lfmGate,
      'web-gate: lfm and deep-research give up only when three hosts do not connect, not on a 404 or a bot check, and say so in the same words');
+  // A Codex session with no web tool read "a tool that is off: stop, no shell" in the gate and never reached the curl line far below.
+  ok(/\n {3}- \*\*Claude Code 에 `WebSearch` 와 `WebFetch` 가 없으면\*\* 꺼진 것이다\.[^\n]*바로 끝낸다\. 꺼진 도구 대신 셸로 열지 않는다\.\n {3}- \*\*Codex 에 웹 도구가 없으면\*\* 끝내지 않고 셸의 `curl -sSL [^\n]*승인을 한 번 청한다\.$/.test(lfmGate)
+     && !/웹 도구가 꺼져 있거나/.test(lfmGate),
+     'web-gate: lfm and deep-research say in the gate itself what each runtime does without a web tool');
   ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
      && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
@@ -2001,7 +2005,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     // the RFP a vendor got only said "state acceptance criteria per deliverable", asked for a feature with no result to check, and named the memo, the author's order and the pending approval
     ['skills/rfp-author/SKILL.md', /발송본에는 쓰지 않고 대화와 내부 자료에만 적는다[^]*\n5\. [^]*vendor-check\.mjs" <발송본\.md>`[^]*⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음[^]*⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음[^]*⑩ [^\n]*출처 열과 〈OPEN〉 안도 봄[^]*\n6\. /],
-    ['skills/rfp-author/templates/rfp-skeleton.md', /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/],
+    ...['rfp-skeleton', 'rfp-skeleton-public'].map((k) => [`skills/rfp-author/templates/${k}.md`, /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/]),
+    // the only template had the public-bid chapters, so an RFP for a direct order came out with no technical and no non-functional chapter
+    ['skills/rfp-author/SKILL.md', /틀과 배점표는 발주 방식으로 함께 하나만 고른다: 직발주\(기본 모드\)는 `templates\/rfp-skeleton\.md`[^\n]*공공 입찰은 `templates\/rfp-skeleton-public\.md`[^]*\n3\. [^\n]*2단계에서 고른 틀을 채우고[^]*\n5\. [^]*공공 입찰을 골랐을 때만 파일 앞에 `--public`/],
     ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
     // the second screen's report gave a status for /events that no output of that screen held; the harness did not print the page's own requests, and the hand-written probe filtered and cleared them
     ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],
@@ -2064,6 +2070,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a run read the viewport from the picture, wrote that down as the approval and built; shots went without a verdict; the
     // score stopped at 84 on the judges' guesses at sizes. visual-loop.mjs decides all three.
     ['skills/visual-ralph/SKILL.md', /^2\. \*\*판정\*\*: `visual-loop\.mjs next` 가 종료 0[^]*^### 3\. [^]*그림 크기에서 읽은 viewport 는 승인이 아니다[^]*visual-loop\.mjs' approve [^\n]*--said '<사용자 말 원문>'`$[^]*^- 종료 1 은 아직 승인이 아니다[^\n]*답으로 보내고 \*\*멈춘다\*\*[^]*^승인 전: 구현 시작 금지[^]*^### 4\. [^\n]*\n[^\n]*하위 에이전트에 구현을 맡기기 직전에 [^\n]*visual-loop\.mjs' next [^\n]*`승인 확인:` 일 때만 맡긴다[^]*^1\. [^\n]*번호가 붙은 스샷은 모두 판정을 받는다[^\n]*`before\.png`[^\n]*`next` 를 돌린다[^]*^4\. [^\n]*판정자의 말보다 측정값이 먼저다[^]*^`node [^\n]*visual-loop\.mjs' report [^]*^ralph "승인된[^\n]*\n고치기 전에 [^\n]*visual-loop\.mjs next [^\n]*아무것도 고치지 말고/m, /그 말을 승인으로 기록하고 진행한다/],
+    // the text said where a browser is and not how to start it: each run wrote its own way, and a full Chrome started per picture locks a Windows account
+    ['skills/visual-ralph/SKILL.md', /^### 1\. [^]*^`node [^\n]*shot\.mjs' [^\n]*--viewport [^]*^- Windows 에서는 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^### 2\. [^]*^스샷 명령: <1단계의 명령/m],
+    // one run sent its own summary for the report, another stopped at 88 and wrote one by hand without running it
+    ['skills/visual-ralph/SKILL.md', /^미완료로 끝낼 수 있는 때는[^\n]*손으로 쓰지 않고[^\n]*`report` 를 돌려[^]*^보고는 이 명령이 낸 `\[보낼 글\]` 과 `\[보낼 글 끝\]` 사이의 글을 모두 그대로[^\n]*점수가 모자라 멈출 때도 같다/m],
+    ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- 브라우저를 쓸 수 없으면 확인하지 못했다고 적는다/m],
     ['skills/all-in-one/SKILL.md', /^## Start here$[^]*\*\*Set no timer to wait for an agent\*\*, in any stage[^]*^## 0\. [^]*^### Final report[^]*cancel it before the report\s+\(`ScheduleWakeup` with `stop: true`, `CronDelete`\)[^]*send the whole text of the final\s+report again, word for word/m],
     // a run spent ten iterations on reruns of a flaky gate, then committed before done and lost its APPROVE
     ['skills/ultraqa/SKILL.md', /^4\. 흔들림: [^\n]*순환 번호는 올리지 않는다[^\n]*5번째 순환에서도 한다[^]*\| 5번째 순환까지 미달\. 흔들림 재실행만 남았으면 해당하지 않음 \|/m],
@@ -2074,6 +2085,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /```text\n +검토자에게\([^\n]*\n +그 줄 뒤에 넣을 것: [^\n]*\n +계획을 쓰고 고치는 쪽: [^\n]*\n +```\n[^\n]*승인을 물으려고 멈추지 않는다[^\n]*`<R>` 의 `자동으로 확인하지 못하는 부분` 절[^\n]*3단계와 4단계의 critic/],
       // the plan's Architect and Critic were reported as having approved the build, which one other reviewer had read
       [f, /^## 완료 보고 전 관문\n[^]*^- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다\.[^\n]*`구현 검토` 칸[^]*^## 완료 보고\n/m],
+      // the work was approved and committed, `omc ralph closeout` refused for a flag only its Stop hook sets, and the run ended as unfinished without the table
+      [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
@@ -2134,7 +2147,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-interview/SKILL.md', /^- \*\*가정에는 E 와 I 만 넣는다\.\*\*/m, /추천으로 정했음을 내역에/],
     ['skills/ultra-interview/references/forms.md', /^## 정한 것\n\n\| # \| 물음 \| 정한 내용 \| 정한 방법 \|\n[^]{0,200}\| 추천 \|\n[^]*\n\n## 가정 \([^\n]*\)\n[^]*\n\n## 전문가 작업 방식\n[^]*\n\n## 셈\n\n- 전체 항목: /m],
     ['skills/ultra-interview/SKILL.md', /^- 나온 글을 [^\n]*그대로 보낸다\.[^]*^- \*\*사용자가 확인하거나 "이대로 마무리해 줘" 라고 하면\*\*[^]*^ {2}2\. `final` 을 다시 실행한다\.\n {2}3\. 나온 글을 그대로 보낸다\. 요약을 새로 쓰지 않는다/m],
-    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다/, /검색 수단이 런타임에 없으면/],
+    ['skills/ultra-interview/SKILL.md', /검색 도구가 없으면 셸의 `curl -sSL[^\n]*조사하지 못한 까닭이 아니다[^]*Claude Code 의 웹 도구가 꺼져 있을 때만\(Codex 에 웹 도구가 없는 것은 해당하지 않음[^\n]*"웹 조사 불가: <오류>"/, /검색 수단이 런타임에 없으면|웹 도구가 꺼져 있거나/],
     ['skills/ultra-interview/SKILL.md', /^\*\*질문보다 조사가 먼저다\.\*\*[^]*^- 항목마다 E, I, P 후보를 적는다[^]*^- \*\*조사 줄이 질문을 보내도 되는지 정한다\.\*\*[^\n]*1단계로 돌아가 연다/m],
     ['skills/ultra-interview/references/forms.md', /^## 조사 \(질문을 내기 전에 연 것\)\n\n\| 항목 \| 연 주소나 파일 \| 결과 \|[^]*\n\n## 가정 \(틀린 것만/m],
     ['skills/rfp-author/SKILL.md', /`Skill\("banker:lfm"\)`, Codex `\$banker-lfm`[^\n]*도구 목록에 없다는 까닭으로 없다고 적지 않는다/],
@@ -2291,7 +2304,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
     // and the table that check filled in was reported as the user's edit
     ['skills/lfm/SKILL.md', /^- \*\*쪽을 열기 전에 중심 방법을 적는다\.\*\*[^\n]*`new` 에 준다[^]*^중심 방법마다 [^\n]*`자료 못 찾음\(<본 곳>\)`[^]*lfm-report\.mjs" new "<중심 방법>"[^]*^## 분야의 중심 방법\n\| 방법 \| 찾은 관행 \|/m],
-    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 줄 아래부터 글자 그대로 답으로 보낸다/],
+    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
+    // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
+    ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
     ['codex/skills/graceful-pause/SKILL.md', /^1\. [^\n]*아직 돌고 있을 수 있다[^\n]*끝난 것을 확인한 것만[^]*^ {3}- 마지막 줄: `다음 지시를 기다립니다\.`$/m],
     ['skills/setup-insane-search/SKILL.md', /import curl_cffi, yaml, bs4[^]*Python 3\.10 이상에만 설치된다[^]*`setup-python` 으로 3\.11 이상/],

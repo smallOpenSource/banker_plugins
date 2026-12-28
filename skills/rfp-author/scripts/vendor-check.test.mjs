@@ -1,4 +1,4 @@
-// vendor-check.mjs: 발송본에 남은 내부 말과 빈 검수 표를 잡고, 비슷한 정상 말은 잡지 않는지 본다. 배포에는 들지 않는다.
+// vendor-check.mjs: 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 잡고, 비슷한 정상 말은 잡지 않는지 본다. 배포에는 들지 않는다.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,13 @@ import { problemsOf } from "./vendor-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
-const whys = (text) => problemsOf(`${text}\n\n${TABLE}`).map((p) => p.why);
+// references/vendor-rfp-structure.md §1 의 10절
+const DIRECT = ["프로젝트 개요", "요구 기능 (Scope)", "기술 요구사항", "보안 요구사항", "비기능 요구사항", "납품 범위", "일정 및 예산", "제안 평가 기준", "계약 조건", "행정 사항"];
+const PUBLIC = ["사업 개요", "과업 내용 (To-Be)", "제안서 작성 요령", "제안서 평가", "입찰 유의사항 / 계약 조건", "산출물 및 추진일정", "하자보수 / 유지관리", "보안 및 규제 준수", "별첨"];
+const chapters = (names) => names.map((name, i) => `## ${i + 1}. ${name}\n`).join("\n");
+const missing = (text, kind) => problemsOf(text, kind).flatMap((p) => /^"(.+)" 절이 없음/.exec(p.why)?.[1] ?? []);
+const ALL = `\n${chapters(DIRECT)}`; // 줄 번호가 밀리지 않게 본문 뒤에 붙임
+const whys = (text) => problemsOf(`${text}\n\n${TABLE}${ALL}`).map((p) => p.why);
 
 test("실제 세션의 발송본에 남았던 내부 말을 줄마다 잡는다", () => {
   for (const line of [
@@ -32,25 +38,55 @@ test("비슷하지만 요건인 말은 잡지 않는다", () => {
 });
 
 test("검수 표가 없거나, 산출물이 없거나, 칸이 비면 잡는다", () => {
-  assert.match(problemsOf("- 검수: 산출물별 검수 기준을 명시하고 단계별 검수를 수행한다.")[0].why, /표가 없음/);
-  assert.match(problemsOf("| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n")[0].why, /하나도 없음/);
-  const found = problemsOf(`${TABLE}| 운영 문서 | 문서대로 설치 | - |\n| 소스 코드 | | 오류 0건 |\n`);
+  assert.match(problemsOf(`- 검수: 산출물별 검수 기준을 명시하고 단계별 검수를 수행한다.\n${ALL}`)[0].why, /표가 없음/);
+  assert.match(problemsOf("| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n" + ALL)[0].why, /하나도 없음/);
+  const found = problemsOf(`${TABLE}| 운영 문서 | 문서대로 설치 | - |\n| 소스 코드 | | 오류 0건 |\n${ALL}`);
   assert.deepEqual(found.map((p) => [p.line, p.why]), [[4, "검수 표의 빈 칸: 합격 조건"], [5, "검수 표의 빈 칸: 검수 방법"]]);
-  assert.deepEqual(problemsOf(`| **산출물** | 단계 | **검수 방법** | **합격 조건** |\r\n|---|---|---|---|\r\n| 소스 | M1 | 빌드 | 오류 0건 |\r\n`), []);
+  assert.deepEqual(problemsOf(`| **산출물** | 단계 | **검수 방법** | **합격 조건** |\r\n|---|---|---|---|\r\n| 소스 | M1 | 빌드 | 오류 0건 |\r\n${ALL}`), []);
 });
 
-test("골격의 검수 표를 그대로 두면 채우지 않은 자리로 잡힌다", () => {
-  const found = problemsOf(readFileSync(new URL("../templates/rfp-skeleton.md", import.meta.url), "utf8"));
-  assert.ok(found.some((p) => /채우지 않은 자리/.test(p.why)));
-  assert.ok(!found.some((p) => /표가 없음|하나도 없음/.test(p.why)), "골격에 검수 표가 있어야 한다");
+test("기본 모드의 10절에서 빠진 절의 이름을 낸다", () => {
+  assert.deepEqual(missing(ALL), []);
+  DIRECT.forEach((name, i) => assert.deepEqual(missing(chapters(DIRECT.filter((_, j) => j !== i))), [name.replace(" (Scope)", "")]));
+  // 기본 모드의 요청에 공공 입찰의 틀을 따라 쓴 세션의 절
+  assert.deepEqual(missing(chapters(["사업 개요", "목적 및 배경", "요구 기능 범위 (Scope)", "제안서 작성 요령", "제안 평가", "입찰 유의사항", "계약 조건", "일정 및 마일스톤 (6개월)", "보안 및 규제 준수", "유지관리 및 이관", "행정 사항"])), ["기술 요구사항", "비기능 요구사항", "납품 범위"]);
+});
+
+test("이름이 조금 다른 절은 있는 것으로 보고, 합친 절과 하위 제목과 코드펜스는 그렇게 보지 않는다", () => {
+  // 10절을 갖춘 세션들의 제목
+  assert.deepEqual(missing(`# 사내 챗봇 구축 용역 제안요청서\n${chapters(["사업 개요", "구축 범위 및 기능 요구사항", "기술 및 연계 요구사항", "보안 및 개인정보 요구사항", "성능·품질·운영 요구사항", "산출물 및 인도", "추진 일정 및 가격 제안", "제안서 평가 기준", "검수 및 계약 조건", "제안서 제출 및 제공 자료"])}`), []);
+  const without = (name) => chapters(DIRECT.filter((d) => d !== name));
+  assert.deepEqual(missing(without("비기능 요구사항").replace("보안 요구사항", "보안 및 비기능 요구사항")), ["비기능 요구사항"]);
+  for (const line of ["### 비기능 요구사항", "## 3.4 비기능 요구사항", "```md\n## 5. 비기능 요구사항\n```", "비기능 요구사항은 협의한다."]) assert.deepEqual(missing(`${without("비기능 요구사항")}\n${line}\n`), ["비기능 요구사항"], line);
+  assert.deepEqual(missing(`# 기술 포털 제안요청서\n${without("기술 요구사항")}`), ["기술 요구사항"], "문서 제목은 절이 아니다");
+  assert.deepEqual(missing(DIRECT.map((d) => `# ${d}\n`).join("")), [], "`#` 로 쓴 절도 본다");
+});
+
+test("공공 입찰은 그 구성의 절을 본다", () => {
+  assert.deepEqual(missing(chapters(PUBLIC), "public"), []);
+  assert.deepEqual(missing(chapters(PUBLIC.filter((d) => d !== "제안서 작성 요령")), "public"), ["제안서 작성 요령"]);
+  assert.ok(missing(chapters(PUBLIC)).includes("비기능 요구사항"), "기본 모드로는 통과하지 않는다");
+});
+
+test("두 틀은 저마다 자기 구성의 절과 검수 표와 배점표 하나를 갖고, 그대로 두면 채우지 않은 자리로 잡힌다", () => {
+  for (const [file, kind, mine, other] of [["rfp-skeleton.md", "direct", /^\| 보안 \| \*\*30\*\* \|/m, /기술능력평가/], ["rfp-skeleton-public.md", "public", /^\| 기술능력평가 \| \*\*80\*\* \|/m, /^\| 보안 \| \*\*30/m]]) {
+    const text = readFileSync(new URL(`../templates/${file}`, import.meta.url), "utf8"), found = problemsOf(text, kind);
+    assert.ok(found.some((p) => /채우지 않은 자리/.test(p.why)), file);
+    assert.deepEqual(found.filter((p) => /없음/.test(p.why)), [], file);
+    assert.match(text, mine);
+    assert.doesNotMatch(text, other);
+  }
 });
 
 test("명령: 0 걸린 줄 없음, 1 볼 줄 있음, 2 확인하지 못함", () => {
   const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
   try {
-    const run = (name, body) => { const f = join(dir, name); if (body !== undefined) writeFileSync(f, body); return spawnSync(process.execPath, [SCRIPT, f], { encoding: "utf8" }); };
-    assert.equal(run("맞음.md", TABLE).status, 0);
-    const bad = run("남음.md", `예산 (결재 전)\n\n${TABLE}`);
+    const run = (name, body, ...options) => { const f = join(dir, name); if (body !== undefined) writeFileSync(f, body); return spawnSync(process.execPath, [SCRIPT, ...options, f], { encoding: "utf8" }); };
+    assert.equal(run("맞음.md", TABLE + ALL).status, 0);
+    assert.equal(run("공공.md", `${TABLE}\n${chapters(PUBLIC)}`, "--public").status, 0);
+    assert.match(run("절.md", TABLE + ALL.replace("## 3. 기술 요구사항", "")).stdout, /^문서: "기술 요구사항" 절이 없음/m);
+    assert.equal(run("맞음.md", undefined, "--publc").status, 2, "모르는 옵션을 파일로 읽지 않는다");
+    const bad = run("남음.md", `예산 (결재 전)\n\n${TABLE}${ALL}`);
     assert.equal(bad.status, 1);
     assert.match(bad.stdout, /^1행: 발주자의 결재 사정 "결재 전" \| 예산 \(결재 전\)$/m);
     assert.equal(run("없음.md").status, 2);

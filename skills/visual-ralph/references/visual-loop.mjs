@@ -6,13 +6,14 @@
  *   node visual-loop.mjs approve <dir> --reference <picture> [--viewport 800x600] --said <the user's words>... [--made]
  *   node visual-loop.mjs next <dir>
  *   node visual-loop.mjs report <dir> [--ralph <text> --reviewer approved|rejected|none] [--checks <text> --checks-exit <code>|none]
- *   any of them: --out <file.md>  the same text in a UTF-8 file
+ *   any of them: --out <file.md>  the same text in a UTF-8 file. Without it report writes <dir>/report.md
  *
  * <dir> is the run's artifact folder: reference.png, approval.md, shot-<n>.png, diff-<n>.md, verdict-<n>.json (n from
  * 1). --said takes the words as they are, or an .md file that holds them. --made: the picture was generated or
  * captured in this run, so the user has not seen it and is always asked. What the words mean is for the session to read;
  * approve only sees to what it cannot skip: the size is in the user's words, or the question went out and words came back.
- * A verdict holds for the very shot and reference it was given for (judged.json).
+ * A verdict holds for the very shot and reference it was given for (judged.json). A shot is measured only when every one
+ * before it has its verdict: a run went on editing by the numbers alone.
  * Exit 0 done (approved, the last shot has its 90, the report is complete), 1 something is left, 2 a usage error or a
  * file it cannot read, 3 (next) nothing is approved: nobody builds, no subagent either.
  */
@@ -193,10 +194,20 @@ function settle(dir, shots) {
       renameSync(file, join(dir, `verdict-${n}.old.json`));
       lines.push(`verdict-${n}.json 은 지금의 ${was.shot === now.shot ? "reference.png" : `shot-${n}.png`} 를 본 판정이 아니라 verdict-${n}.old.json 으로 옮김`);
     }
-    book[n] = now;
+    const same = was && was.shot === now.shot && was.reference === now.reference;
+    book[n] = same ? was : { ...now, ...(was && was.reference !== now.reference && { again: true }) };
   }
   writeFileSync(bookOf(dir), `${JSON.stringify(book, null, 2)}\n`);
   return lines;
+}
+
+// The shots that had no verdict when a later one was there: the screen was changed again before anyone judged it. Those of
+// another reference (again) wait for a second verdict and are not meant.
+function skipped(dir, bare, last) {
+  const book = JSON.parse(readFileSync(bookOf(dir), "utf8"));
+  for (const { n } of bare) if (n < last && !book[n].again) book[n].skipped = true;
+  writeFileSync(bookOf(dir), `${JSON.stringify(book, null, 2)}\n`);
+  return Object.keys(book).filter((n) => book[n].skipped && existsSync(join(dir, `shot-${n}.png`)));
 }
 
 const sizeIn = (file) => [16, 20].map((at) => readFileSync(file).readUInt32BE(at));
@@ -235,13 +246,22 @@ function carry(dir, shots) {
   return lines;
 }
 
+// The first line of the measurements while there is no verdict: a run read them right after its shot and edited.
+const EARLY = (n) => `판정 전임. 판정 에이전트만 읽음. verdict-${n}.json 을 저장하기 전에는 화면 코드를 고치지 않음\n`;
+function measured(dir, n) {
+  const file = join(dir, `diff-${n}.md`);
+  return existsSync(file) ? readFileSync(file, "utf8").replace(EARLY(n), "").trim() : `재지 않음(앞 스샷의 판정이 없음)`;
+}
+
 function writeDiffs(dir, shots, viewport) {
   const ref = join(dir, "reference.png");
   for (const n of shots) {
     const [file, shot] = [join(dir, `diff-${n}.md`), join(dir, `shot-${n}.png`)];
-    if (n !== shots.at(-1) && existsSync(file) && readVerdict(dir, n).ok) continue;
+    const judged = readVerdict(dir, n).ok;
+    if (n !== shots.at(-1) && judged && existsSync(file) && !readFileSync(file, "utf8").startsWith(EARLY(n))) continue;
     const said = rightSize(sizeIn(shot), sizeIn(ref), viewport) ? undefined : `스샷은 승인한 viewport ${viewport} 에 맞으므로 다시 찍지 않는다. 크기의 차이도 남은 차이다`;
-    writeFileSync(file, `${compare(ref, shot, said).join("\n")}\n`);
+    writeFileSync(file, `${judged ? "" : EARLY(n)}${compare(ref, shot, said).join("\n")}\n`);
+    if (!judged) return;
   }
 }
 
@@ -250,13 +270,13 @@ function state(dir) {
   const shots = shotsIn(dir);
   if (why) return { a, why, shots, carried: [], bare: [] };
   const moved = settle(dir, shots);
-  writeDiffs(dir, shots, a.viewport);
   const carried = [...moved, ...carry(dir, shots)];
+  writeDiffs(dir, shots, a.viewport);
   const bare = shots.map((n) => ({ n, ...readVerdict(dir, n) })).filter((x) => !x.ok);
   const last = shots.at(-1);
   if (!last) return { a, shots, carried, bare };
   const [is, right] = [sizeIn(join(dir, `shot-${last}.png`)), rightSize(sizeIn(join(dir, `shot-${last}.png`)), sizeIn(join(dir, "reference.png")), a.viewport)];
-  return { a, shots, carried, bare, last, v: readVerdict(dir, last).v, size: right && `shot-${last}.png 의 크기가 ${is.join("x")} 임. 맞는 크기는 ${right}` };
+  return { a, shots, carried, bare, last, skipped: skipped(dir, bare, last), v: readVerdict(dir, last).v, size: right && `shot-${last}.png 의 크기가 ${is.join("x")} 임. 맞는 크기는 ${right}` };
 }
 
 // The judge's whole instruction. What this session saw or hopes for is not in it.
@@ -271,14 +291,19 @@ export function judgeText(dir, n) {
   ];
 }
 
+// A run that stopped at 88 never ran report and wrote by hand that it had tidied what it had not. It read the first three
+// lines of next, so this one stands second.
+const reportOf = (dir) => `node '${fileURLToPath(import.meta.url)}' report '${dir}'`;
+const stopText = (dir) => `멈춤 조건에 걸려 여기서 멈추면 보고를 손으로 쓰지 말고 이 명령이 낸 글을 보냄: ${reportOf(dir)} (ralph 의 검토나 시험을 했으면 --ralph, --reviewer, --checks, --checks-exit 를 더함)`;
+
 const bullets = (list) => (list.length ? list.map((d) => `- ${d}`) : ["- 없음"]);
 
 function editLines(dir, { last, v }) {
   return [
-    `다음 할 일: 편집. shot-${last}.png 는 ${v.score}점(${PASS} 미만)`,
+    `다음 할 일: 편집. shot-${last}.png 는 ${v.score}점(${PASS} 미만)`, stopText(dir),
     "아래 측정값대로 고침. 순서는 면 색, 면과 테두리, 글자 크기, 글자 자리. 판정자의 말이 측정값과 어긋나면 측정값을 따름",
     "글은 '옮길 값' 이나 '곱할 값' 이 있을 때만 그 값을 씀. '가르지 못함' 이나 '맞지 않음' 인 글은 코드의 font-size, letter-spacing, 글꼴을 보고 까닭을 정하고, 0px 인 쪽 끝은 옮기지 않음. 크기를 고친 글의 자리는 다음 측정값으로 맞춤",
-    "", readFileSync(join(dir, `diff-${last}.md`), "utf8").trim(), "",
+    "", measured(dir, last), "",
     "판정자가 적은 차이(측정값에 없는 것만 더 고침):", ...bullets(v.differences), "",
     `고친 뒤 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
   ];
@@ -295,13 +320,13 @@ function next(dir) {
   if (s.why) return { code: 3, lines: [`다음 할 일: 승인(3단계). ${s.why}`, "승인 전에는 구현도 ralph 도 하지 않고 하위 에이전트에도 맡기지 않음"] };
   const done = (code, lines) => ({ code, lines: [`승인 확인: 목표 ${s.a.reference}, ${wordsText(s.a)}`, ...s.carried, ...lines] });
   if (!s.shots.length) return done(1, ["다음 할 일: ralph 로 구현하고 shot-1.png 를 찍음(4단계). 고치기 전에 찍는 화면은 번호 없이 before.png"]);
-  if (s.size) return done(1, [`다음 할 일: 다시 찍기. ${s.size}`, `같은 이름 shot-${s.last}.png 로 다시 찍고 next 를 다시 돌림. 판정은 그 뒤에 받음`]);
+  if (s.size) return done(1, [`다음 할 일: 다시 찍기. ${s.size}`, `같은 이름 shot-${s.last}.png 로 다시 찍고 next 를 다시 돌림. 판정은 그 뒤에 받음`, stopText(dir)]);
   if (s.bare.length) {
     const { n } = s.bare[0];
-    return done(1, [`다음 할 일: 판정. 판정이 없는 스샷 ${s.bare.map((x) => `shot-${x.n}.png(verdict-${x.n}.json ${x.why})`).join(", ")}`, `판정 에이전트를 띄워 아래 지시를 그대로 주고, 받은 JSON 을 ${join(dir, `verdict-${n}.json`)} 에 저장한 뒤 next 를 다시 돌림`, "", ...judgeText(dir, n)]);
+    return done(1, [`다음 할 일: 판정. 판정이 없는 스샷 ${s.bare.map((x) => `shot-${x.n}.png(verdict-${x.n}.json ${x.why})`).join(", ")}`, `판정 에이전트를 띄워 아래 지시를 그대로 주고, 받은 JSON 을 ${join(dir, `verdict-${n}.json`)} 에 저장한 뒤 next 를 다시 돌림. 그 전에는 화면 코드를 고치지 않고, 뒤의 스샷은 재지 않음`, stopText(dir), "", ...judgeText(dir, n)]);
   }
   if (s.v.score < PASS) return done(1, editLines(dir, s));
-  return done(0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, `다음 할 일: ralph 의 검토와 슬롭 정리. 화면 코드가 바뀌었으면 shot-${s.last + 1}.png 를 찍고 next 를 다시 돌림. 다 끝나면 report`]);
+  return done(0, [`판정 끝: shot-${s.last}.png 가 ${s.v.score}점`, `다음 할 일: ralph 의 검토와 슬롭 정리. 화면 코드가 바뀌었으면 shot-${s.last + 1}.png 를 찍고 next 를 다시 돌림. 다 끝나면 이 명령이 낸 글을 그대로 보냄: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`]);
 }
 
 // --- the report
@@ -340,21 +365,29 @@ const madeLines = (o) => [
 ];
 
 function report(dir, o) {
-  const s = state(dir);
+  mkdirSync(dir, { recursive: true });
+  const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const why = left(s, o);
-  const rest = s.last ? [readFileSync(join(dir, `diff-${s.last}.md`), "utf8").trim(), "판정자가 적은 차이:", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
+  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이:", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
   return {
-    code: why.length ? 1 : 0,
+    code: why.length ? 1 : 0, file,
     lines: [
       `visual-ralph: ${why.length ? "미완료" : "완료"}`,
       ...(why.length ? [`미완료 까닭: ${why.join(". ")}`] : []),
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
       verdictLine(dir, s),
+      ...(s.skipped?.length ? [`판정을 받기 전에 다음 스샷을 찍은 것: ${s.skipped.map((n) => `shot-${n}.png`).join(", ")}`] : []),
       ...madeLines(o),
       "남은 차이:", ...rest,
+      `이 보고의 파일: ${file}`,
     ],
   };
 }
+
+// The text to send and, last, what to do with it: one run sent its own summary in English, and named a report file that was not there.
+const SEND = "사용자는 이 출력을 보지 못함. 두 표지 사이의 글을 모두 그대로, 언어도 그대로 마지막 답으로 보냄. 빼거나 바꾸거나 요약하지 않음. 더할 말은 그 아래에 한두 줄만 쓰고, 바꾼 것을 말하려면 git diff 로 본 것만 적음. 보낸 뒤에 알림이나 예약이 다시 부르면 같은 글을 다시 보냄";
+const GO_ON = "부를 수 있는데 부르지 않은 것이 남았으면 보내지 않고 그것부터 함. 멈춤 조건에 걸려 여기서 멈추면 아래대로 보내고, 멈춘 까닭과 사용자가 정할 것을 그 한두 줄에 적음. ";
+const sendText = (text, code) => `[보낼 글]\n${text}[보낼 글 끝]\n지금 할 일: ${code ? GO_ON : ""}${SEND}\n`;
 
 // --- the command line
 
@@ -390,10 +423,10 @@ function main(argv) {
   if (argv.includes("--help")) return process.stdout.write(`${USAGE}\n`), 0;
   try {
     const { cmd, dir, o } = parse(argv);
-    const { code, lines } = RUN[cmd](dir, o);
+    const { code, lines, file = o.out } = RUN[cmd](dir, o);
     const text = `${lines.join("\n")}\n`;
-    if (o.out) writeFileSync(o.out, text);
-    process.stdout.write(text);
+    if (file) writeFileSync(file, text);
+    process.stdout.write(cmd === "report" ? sendText(text, code) : text);
     return code;
   } catch (e) {
     process.stderr.write(`${e instanceof Bad ? "" : "visual-loop: "}${e.message}\n`);

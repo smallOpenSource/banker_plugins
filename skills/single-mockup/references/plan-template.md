@@ -121,7 +121,7 @@
 | 4 검사 | `check.json` | `check-single.mjs --browser on --ready`(`--clock` 없음) | 종료 0. 관문 1, 2, 3, 4, 5. 통과 직후 실기기 확인 요청(관문 11) | 브라우저 없음은 "미확인" 으로 보고 |
 | 5 원본 폴더판 비교 | `compare.json` | `check-single.mjs --ready --compare-dir --compare-serve --clock --edit-probe auto --perf` | 종료 0. 관문 3, 4, 6, 7. `diffOverOwnLimit` 빈 목록 | 크기와 속도 미달은 실패로 보고 |
 | 6 안내 | `handoff.md` | 없음 | 안내 틀의 `{ }` 칸이 남지 않음 | |
-| 7 넘김 | `handoff.sha256`, 최종 보고 | 검토 3명, 한글 검수 3명, `workdir.mjs` 의 `sha256` | 관문 9, 11, 12 | |
+| 7 넘김 | `handoff.sha256`, 최종 보고 | `handoff.mjs`(검토 3명, 한글 검수 3명) | 관문 9, 11, 12 | |
 
 - 페이지 수, 상태 수, 크기는 실측으로 확정
 - 단계 경계마다 `budget.md` 표와 `RESUME.md` 를 갱신

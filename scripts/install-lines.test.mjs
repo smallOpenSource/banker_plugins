@@ -408,7 +408,7 @@ test("rfp-author 는 입력에 없는 규모를 OPEN 으로 두고, 양도를 �
   const review = text.slice(text.indexOf("5. **검수(별도 lane)**"), text.indexOf("6. **산출물 변환**"));
   for (const word of [/`spawn_agent`/, /입력 자료에 있음\. 없는 것은 〈OPEN〉/, /양도한다는 단정 문장/, /"별도 검수를 하지 않음"/, /변환 전에 반드시 한다/, /도구가 없거나 부름이 실패한 때만 건너뛴다/]) assert.match(review, word);
   assert.match(section("skills/rfp-author/references/vendor-rfp-structure.md", "## 3."), /없는 수치는 그 칸에 `〈OPEN: 발주자 확인〉`/);
-  assert.match(read("skills/rfp-author/templates/rfp-skeleton.md"), /\*\*전부를 발주자에게 양도한다\*\*/);
+  for (const name of ["rfp-skeleton", "rfp-skeleton-public"]) assert.match(read(`skills/rfp-author/templates/${name}.md`), /\*\*전부를 발주자에게 양도한다\*\*/);
 });
 
 test("interval-report 는 READ-BACK 이 지금 시각을 찍고, 보고서를 heredoc 으로 쓰지 않게 함", () => {
