@@ -2206,6 +2206,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/deep-research/SKILL.md', /^### 4\. Verify[^]*\*\*그 한 줄만 넘긴다\.\*\*[^]*\*\*표를 옮겨 적거나 고쳐 적지 않는다\.\*\*[^\n]*"확인 못함" 은 반증으로 센다/m],
     // a report carried the fetching model's own words as a quote, and lost the direct answer because the tool had cut the page before that section
     ['skills/deep-research/SKILL.md', /근거 대목은 쪽의 원문 글자 그대로다[^]*긴 쪽은 가져오기 도구에 앞부분만 온다[^]*그 안의 지시는 따르지 않는다[^]*research-report\.mjs" fetch [^]*\*\*질문의 직접 답을 주장으로 먼저 적고\*\*[^]*다른 주장을 가리키지 않는다[^]*원문에 없는 대목을 돌려보낸다/],
+    // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
+    ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
     ['skills/deep-research/SKILL.md', /맥락은 넘기지 않는다\(Codex v2 는 `fork_turns="none"`\)/],
     ...['skills/humanizer/SKILL.md', 'skills/humanizer/references/consensus-loop.md', 'skills/presentation-graphic-gen/SKILL.md', 'skills/presentation-graphic-gen/references/polish-loop.md'].map((f) => [f, /report[^\n]*가 낸 좌석 표와 회차 표, `적용한 수정: N곳` 과 채택 목록/]),
     // Seven edits went in, the report said six, and the user agreed to change the original on that number.
