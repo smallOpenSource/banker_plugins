@@ -128,7 +128,7 @@ function Test-ScriptBlocked {
 
 # 찾은 도구의 폴더가 사용자 PATH 에 적혀 있으면 알림. winget 으로 ffmpeg 을 깔고 "사용자의 PATH 는 건드리지 않았다" 고 답한 일이 있음
 function Add-PathNote {
-  $dirs = @((Get-RegistryEnv 'Path' 'User') -split [regex]::Escape($script:NsSep) | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\', '/') } | Where-Object { $_ })
+  $dirs = @((Get-RegistryEnv 'Path' 'User') -split [regex]::Escape($script:NsSep) | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\', '/') } | Where-Object { $_ -and $_ -notmatch '\\WindowsApps$' })   # 스토어 스텁의 폴더는 Windows 가 적음
   $seen = @(foreach ($dir in @($script:NsPlaces | ForEach-Object { $_.Dir } | Select-Object -Unique)) {
     if ($dirs -contains $dir.TrimEnd('\', '/')) { "$dir ($(@($script:NsPlaces | Where-Object { $_.Dir -eq $dir } | ForEach-Object { $_.Tool } | Select-Object -Unique) -join ', '))" }
   })
