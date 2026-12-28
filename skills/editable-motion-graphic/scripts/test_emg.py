@@ -1564,7 +1564,12 @@ class Cli(unittest.TestCase):
         self.assertRegex(section(skill, "런타임"), "request_user_input")
         self.assertIn("`run_in_background: false`", section(skill, "절차"))
         self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
-        self.assertRegex(section(skill, "보고"), "`보고에 옮길 줄` .*그대로")
+        self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로")
+        self.assertRegex(section(skill, "런타임"), "확인하는 에이전트 .*`general-purpose`.*읽기만 하는 유형은 쓰지 않음")
+        line = re.search(r"\n +(APPROVE, 결과 .*)\n", section(skill, "절차"))[1]
+        line = re.sub("<build[^>]*>", "0a1b2c3d", line).replace("<이름. 없으면 없음>", "없음")
+        line = line.replace("<수>", "2")
+        self.assertEqual(emg._verdict_gap(line, "0a1b2c3d") + emg._left_unseen(line), "")
         for name in ("motion-graphic-make", "codebase-video", "video-gen", "video-build-guide"):
             self.assertIn(f"| `{name}` |", section(skill, "언제 쓰나"))
 
@@ -3635,7 +3640,7 @@ class Result(Cutting, unittest.TestCase):
         text = self.built(root)
         self.assertIn("바꾼 파일: player.js", text)
         self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
-        self.assertIn("보고에 옮길 줄", emg.CHECK_LEFT)
+        self.assertIn("report --verdict", emg.CHECK_LEFT)
 
     def test_lines_for_the_report(self):
         """emg: 보고에 옮길 줄이 build 마다 다 있고, 대체 글만 고쳐도 앞서 그린 장 수가 남음"""
@@ -3649,6 +3654,7 @@ class Result(Cutting, unittest.TestCase):
         root = self.small()
         self.paint(root, stillScale=1.5)
         first = lines(self.built(root))
+        self.assertRegex(first.pop("확인 판정"), r"^비어 있음\. 결과 [0-9a-f]{8} 를 본 판정이 필요함$")
         size = (root / "out/film.webm").stat().st_size
         self.assertEqual(first["결과 폴더"], str((root / "out").resolve()))
         self.assertEqual(
@@ -3665,9 +3671,54 @@ class Result(Cutting, unittest.TestCase):
             text = self.built(root)
             self.assertIn(word, text)
             again = lines(text)
+            self.assertRegex(again.pop("확인 판정"), "^비어 있음")
             now = again.pop("이번 build 에서 새로 그린 장")
             self.assertRegex(now, r"^입체 층 0장, 정지 그림 0장\. ")
             self.assertEqual(again, kept)
+
+    def test_report_needs_a_verdict(self):
+        """emg: 지금 결과를 본 APPROVE 를 받아야 보고가 완성되고, 글자를 고치면 앞 판정은 쓰지 못함"""
+        root = self.small()
+
+        def number():
+            return re.search(r"비어 있음\. 결과 (\w{8}) ", self.built(root))[1]
+
+        def said(word, of, unseen="없음", servers="띄움 2 끔 2"):
+            return f"{word}, 결과 {of}, 못 본 항목: {unseen}, 서버: {servers}"
+
+        self.assertIn("build 를 다시 돌릴 것", inside("report", root)[1])
+        first = number()
+        for line, why in (
+            ("", "판정을 받지 않음"),
+            (f"보류(APPROVE, REJECT 미결정), 결과 {first}", "하나로 나오지 않음"),
+            (said("REJECT", first), "REJECT 임"),
+            (said("APPROVE", "00000000"), "앞의 결과를 본 판정"),
+        ):
+            with self.subTest(line):
+                code, text = inside("report", root, "--verdict", line)
+                self.assertEqual(code, 1)
+                self.assertRegex(text, rf"^editable-motion-graphic 미완료: [^\n]*{why}")
+                self.assertEqual(text.splitlines()[-1], emg.CHECK_LEFT)
+        code, text = inside("report", root, "--verdict", said("APPROVE", first))
+        self.assertEqual(code, 0)
+        self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
+        self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
+        self.assertEqual(text.splitlines()[-1], "- 확인 판정: " + said("APPROVE", first))
+        for line, why in (
+            (said("APPROVE", first, "3. 재생"), "못 본 항목이 있어 완료는 아님"),
+            (said("APPROVE", first, servers="띄움 2 끔 1"), "서버를 모두 껐는지"),
+        ):
+            code, text = inside("report", root, "--verdict", line)
+            self.assertEqual(code, 0)
+            self.assertRegex(text, rf"^editable-motion-graphic 판정은 APPROVE\. [^\n]*{why}")
+        self.assertEqual(number(), first)  # 바뀐 것이 없으면 앞 판정이 그대로 맞는다
+        self.paint(root, alt="다른 글")
+        self.assertNotEqual(number(), first)
+        code, text = inside("report", root, "--verdict", said("APPROVE", first))
+        self.assertEqual(code, 1)
+        self.assertIn("앞의 결과를 본 판정", text)
+        (root / "out/index.html").write_text("손으로 고침", "utf-8")
+        self.assertEqual(inside("report", root)[0], 1)
 
     def test_check_values(self):
         """emg: 확인 에이전트에게 넘길 잰 값. 알파 없는 영상은 결과로 내지 않음"""
