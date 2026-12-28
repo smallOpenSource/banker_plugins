@@ -7,7 +7,7 @@
 // 실행: node --test [--test-name-pattern="<이름>"] skills/editable-motion-graphic/scripts/emg.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -90,6 +90,26 @@ for (const { group, name } of rows) {
     else assert.equal(row.result, "ok", row.why);
   });
 }
+
+// ---- SKILL.md 의 틀에 적힌 확인용 서버 ----
+
+test("emg.test: 확인용 서버는 띄운 명령이 끝나도 남고, 적힌 명령으로 꺼짐", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "emg 확인 ")), out = join(root, "out"), state = join(root, "play.json"), page = join(out, "index.html");
+  const lines = [...readFileSync(join(HERE, "..", "SKILL.md"), "utf8").matchAll(/^ +node "<S>\/scripts\/(serve\.mjs)"(.*)$/gm)].map(([, file, rest]) =>
+    [join(HERE, file), ...rest.match(/"[^"]*"|\S+/g).map((a) => a.replaceAll('"', "").replace("<임시 폴더>", root).replace("<폴더>", root))]);
+  assert.equal(lines.length, 2, "띄우는 줄과 끄는 줄");
+  // spawnSync 는 명령이 끝나야 돌아오므로, 뒤에 답하는 서버는 그 명령보다 오래 산 것
+  const [start, stop] = lines.map((args) => () => spawnSync(process.execPath, args, { encoding: "utf8", timeout: 60_000, windowsHide: true }));
+  t.after(() => { stop(); unlinkSync(page); rmdirSync(out); rmdirSync(root); });
+  mkdirSync(out);
+  writeFileSync(page, "<!doctype html>확인");
+  const up = start(), url = /^PREVIEW (http:\S+)$/m.exec(up.stdout)?.[1];
+  assert.ok(up.status === 0 && url, up.stdout + up.stderr);
+  assert.equal(await (await fetch(url)).text(), "<!doctype html>확인");
+  assert.match(stop().stdout, /^STOP stopped$/m);
+  await assert.rejects(fetch(url));
+  assert.ok(!existsSync(state));
+});
 
 // ---- 이 파일의 시험. 자기를 다시 불러 TAP 을 읽는다 ----
 

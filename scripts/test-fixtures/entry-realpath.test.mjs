@@ -51,6 +51,7 @@ const CASES = {
   "skills/build-testbox/scripts/testbox.mjs": {},
   "skills/codebase-video/references/cbv.mjs": {},
   "skills/deep-research/scripts/research-report.mjs": {},
+  "skills/editable-motion-graphic/scripts/serve.mjs": STOP,
   "skills/git-init/scripts/git-init.mjs": {},
   "skills/git-init/scripts/payload-scan.mjs": {},
   "skills/humanizer/scripts/apply-fix.mjs": {},

@@ -1505,9 +1505,9 @@ class Cli(unittest.TestCase):
             (HERE / f).read_text("utf-8")
             for f in ("emg.py", "emg_tools.py", "emg_smoke.py")
         )
-        # 명령 묶음은 다른 프로그램의 것이고, 뒤의 셋은 npm, pip, http.server 의 것
+        # 명령 묶음은 다른 프로그램의 것이고, others 는 npm 의 것
         prose = re.sub(r"```text.*?```", "", text, flags=re.S)
-        others = {"--prefix", "--ignore-scripts", "--directory", "--bind"}
+        others = {"--prefix", "--ignore-scripts"}
         for flag in set(re.findall(r"(?<![\w-])--[a-z-]+", prose)) - others:
             self.assertIn(flag, code, flag)
         for name in re.findall(r"\b(?:EMG|BANKER|HYPERFRAMES)_[A-Z_]+", text):

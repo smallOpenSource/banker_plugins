@@ -57,7 +57,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 |---|---|---|
 | 스킬 폴더 `<S>` | 스킬 맨 위 "Base directory for this skill:" 경로 | 이 SKILL.md 의 폴더. 절대경로로 씀 |
 | 부르기 | `/banker:editable-motion-graphic` | `$banker-editable-motion-graphic`, 플러그인 `$banker:editable-motion-graphic` |
-| 관문의 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 선택지를 글로 보이고 답을 기다림 |
+| 관문의 질문 | `AskUserQuestion` | `request_user_input`. 없으면 번호 붙인 선택지를 글로 보내고 거기서 턴을 끝냄(sleep 이나 대기 도구로 기다리지 않음) |
 | 긴 렌더 | Bash 도구의 `run_in_background` | 백그라운드 명령 |
 | 샌드박스 | 기본은 없음 | `doctor` 는 됨. HTML 화면이 있는 `draft`, `build`, `doctor --smoke` 와 확인용 서버는 막힘. 처음부터 샌드박스 밖 실행을 승인받아 돌림. 프로젝트 폴더는 작업 폴더 안에 둠 |
 | 확인하는 에이전트 | `Agent` 의 `general-purpose` 유형. 임시 폴더에 쓰고 서버를 띄워야 하므로 `Plan`, `Explore` 처럼 읽기만 하는 유형은 쓰지 않음 | `spawn_agent` 를 역할 없이 |
@@ -109,7 +109,8 @@ Python 3.11 부터 3.15 까지만 받는다. 아래 차례로 `<후보>` 를 넣
 |---|---|---|
 | Blender 4.5 이상 6.0 미만. 돌려 본 판은 4.5, 5.2, 5.3 | 입체 층 | `build` 는 층이 최신이면 화면 수정과 합성을 계속. 그 밖은 종료 3 |
 | HyperFrames 0.8.216 | HTML 화면 | 화면이 모두 PNG 면 필요 없음. `build` 는 렌더한 그림이 최신이면 계속. 그 밖은 Blender 를 부르기 전에 종료 3 |
-| Node, chrome-headless-shell, ffprobe | HyperFrames 가 HTML 화면을 그릴 때 씀 | HyperFrames 와 같음 |
+| Node | 확인용 서버(`scripts/serve.mjs`). HyperFrames 도 씀 | 확인하는 에이전트가 재생을 보지 못함. HTML 화면은 HyperFrames 와 같음 |
+| chrome-headless-shell, ffprobe | HyperFrames 가 HTML 화면을 그릴 때 씀 | HyperFrames 와 같음 |
 | ffmpeg 4.4 이상(`libvpx-vp9`) | 투명 영상. HTML 화면을 그릴 때도 | 렌더 전에 종료 3. 불투명 영상으로 바꾸지 않음 |
 | Python 3.11 부터 3.15, Pillow, numpy | 명령과 합성 | 종료 3. 위의 "파이썬 고르기" 로 다른 파이썬을 찾음 |
 
@@ -140,7 +141,7 @@ Blender 의 판
 - Node 는 PATH 의 것이 아니라 HyperFrames 를 실제로 돌리는 것을 본다.
 - `motion-graphic-setup` 스킬이 `ffmpeg-static` 으로 받은 ffmpeg 를 쓰려면 그 실행 파일의 경로를 `EMG_FFMPEG` 에도 준다. `ffmpeg-static` 에는 ffprobe 가 없으므로 HTML 화면을 쓰면 ffprobe 의 경로를 `EMG_FFPROBE` 로 준다.
 - Pillow 와 numpy 는 `doctor` 가 보이는 명령 그대로 설치한다. 지금 도는 파이썬에 넣는 명령이다. pip 를 막은 파이썬이면 venv 를 만드는 명령이 나온다. 인터넷이 없으면 다른 PC 에서 받은 wheel 의 폴더를 `--no-index --find-links <폴더>` 로 준다.
-- Blender 는 사용자가 설치한다. 설치 방법을 알리고 기다린다.
+- Blender 는 사용자가 설치한다. 설치 방법을 알리고 턴을 끝낸다.
 
 ## 절차
 
@@ -166,26 +167,26 @@ Blender 의 판
 
      ```text
      파일을 고치지 않고 판정만 한다. 계획: <전할 말, 물건, 화면, 시각표>
-     임시 폴더: <프로젝트 밖의 새 폴더>. 복사본과 찍은 그림은 여기에만 둔다.
+     임시 폴더: <프로젝트 밖의 새 폴더>. 없으면 먼저 만든다. 복사본과 찍은 그림은 여기에만 둔다.
      먼저 <폴더>/out/report.json 의 check 를 읽는다. build 가 영상과 그림을 풀어 잰 값이다. 그림 크기는 거기 적힌 것이 계획이다.
      투명도는 그 알파 값과 3에서 바탕에 겹쳐 본 그림으로 판정한다. ffprobe 의 픽셀 형식(yuv420p)만으로 판정하지 않는다.
      check 가 없거나, 알파 최솟값이 8 을 넘거나, ALPHA_MODE 가 1 이 아니거나, 바탕색이 비치지 않으면 REJECT 다.
      항목마다 "봄: <본 것>" 이나 "못 봄: <까닭>" 을 적는다. 열어 보지 않은 것은 못 봄이다.
      1. 첫 그림과 끝 그림(<폴더>/out/first.webp, last.webp): 계획과 같은가. 얹은 물건이 받침에 파고들거나 뜨지 않았는가
      2. 영상 가운데 장(<폴더>/cache/middle.png): 1과 같은 것을 본다
-     3. 재생: 서버를 백그라운드로 띄우고 http://127.0.0.1:8123/ 을 Chromium 계열이나 Firefox 로 연다. 끝까지 재생되는가. 배경에 네모난 자국이 없는가.
+     3. 재생: 아래 명령으로 서버를 띄운다. 주소를 `PREVIEW` 줄에 내고 바로 끝나며 서버는 따로 돈다. 턴을 끝내지 말고 그 주소를 Chromium 계열이나 Firefox 로 연다. 끝까지 재생되는가. 배경에 네모난 자국이 없는가.
         페이지 바탕을 진한 색으로 바꿔(document.body.style.background) 재생하는 동안에도 물건 둘레로 그 색이 비치는가
-        <파이썬> -m http.server 8123 --bind 127.0.0.1 --directory "<폴더>/out"
-        포트가 쓰이고 있으면 다른 수를 준다
-     4. 영상을 막았을 때: out/ 에서 film.webm 만 빼고 임시 폴더로 복사해 3처럼 연다. 첫 그림에서 끝 그림으로 바뀌는가
-     5. 서버 끄기: 판정을 내기 전에 띄운 서버를 모두 끄고, 주소가 열리지 않는 것을 본다. <서버 끄는 법>
+        node "<S>/scripts/serve.mjs" "<폴더>/out" --state "<임시 폴더>/play.json"
+        Codex 면 띄우기와 끄기를 처음부터 승인 요청(sandbox_permissions: "require_escalated")으로 돌린다
+     4. 영상을 막았을 때: out/ 에서 film.webm 만 빼고 임시 폴더로 복사해, 3의 명령에서 폴더를 그 복사본으로, play.json 을 still.json 으로 바꿔 띄워 연다. 첫 그림에서 끝 그림으로 바뀌는가
+     5. 서버 끄기: 판정을 내기 전에 띄운 서버마다 그 --state 파일로 끈다. `STOP stopped` 가 나온 것만 끔으로 센다.
+        node "<S>/scripts/serve.mjs" --stop --state "<임시 폴더>/play.json"
      마지막 줄은 이 꼴로 쓴다. APPROVE 와 REJECT 가운데 하나만 쓴다.
      APPROVE, 결과 <build 가 낸 결과의 번호>, 못 본 항목: <이름. 없으면 없음>, 서버: 띄움 <수> 끔 <수>
      ```
 
-   - `<서버 끄는 법>`: Claude Code 는 띄울 때 적어 둔 PID 만 끝낸다. Codex 는 서버를 `tty: true` 로 띄우고 그 exec 세션에 `write_stdin` 으로 Ctrl-C(`\u0003`)를 보낸다.
    - 받은 마지막 줄을 고치지 않고 `report --verdict` 에 준다. 판정을 내지 않았거나 쓰기가 막혀 못 봤다고 하면 위 유형으로 한 번 다시 띄운다. 다른 세션에서 받으라고 하고 끝내지 않는다.
-   - 이 서버는 `Range` 요청에 답하지 않으므로 Safari 의 재생을 이것으로 판정하지 않는다.
+   - Safari 에서는 시험하지 않았으므로 Safari 의 재생을 이것으로 판정하지 않는다.
    - `REJECT` 의 까닭이 `check` 의 값과 어긋나면 사용자에게 흠으로 옮기지 않는다. 어긋나는 까닭과 그 값을 적어 새 에이전트에게 다시 판정받는다. 스스로 승인으로 바꾸지 않는다.
    - 답에 빠진 항목은 못 본 것이다. 못 본 항목이 있어도 나머지는 에이전트의 판정을 받는다. 못 본 항목은 이름을 적어 따로 보고하고, 완료라 하지 않는다. 에이전트 도구가 없어 띄울 수 없을 때도 같다.
 7. **넣기**. 요청이 있을 때만 `out/` 의 결과를 사이트로 옮긴다. 배포는 하지 않는다.
