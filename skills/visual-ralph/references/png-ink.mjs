@@ -12,9 +12,14 @@ import { TOL, apart, high, wide } from "./png-box.mjs";
 // Measured with one browser, six fonts of 13 to 30px on two grounds, half a pixel of place apart: the same weight and size
 // stays in 0.97 to 1.03. 500 against 400 is 1.12 to 1.28 (11 pairs of 1,696 are not told), 700 is 1.16 and more, 300 is
 // 0.75 and less. Of 37,226 pairs 1px apart in size 73 are told as another weight, nearly all 13px against 14px.
+// Another spacing alone (0.5 to 1.5px, 72,560 pairs) leaves the ink in 0.98 to 1.02. So where the ink goes one way and the
+// width the other, 1.08 and 0.92 take no size or spacing alone for a weight; both changed at once do, 3,496 of 55,836 pairs
+// with 1px of spacing or more instead of 2,545. Of 500 one size smaller than 400 they tell 84% instead of 20%.
 const THICK = 1.15;
 const THIN = 0.85;
+const [MORE, LESS] = [1.08, 0.92];
 const SAME_WIDTH = 0.02;
+const SAME_INK = 0.03;
 const [TILE_W, TILE_H] = [48, 16]; // a tile this large holds a few letters
 const CROSS = 8; // four strokes in a row of the tile: a checkbox has two, three with its tick, and is the same on every OS
 
@@ -35,19 +40,23 @@ function ink(img, box, base, color) {
 }
 
 /**
- * What to say of the strokes of a line (a: the reference, b: the shot; each { box, base, ink }), or "". Both the ink and
- * the ink for its box have to say so: a larger size alone has more ink, and a wider spacing alone less for its box.
+ * What to say of the strokes of a line (a: the reference, b: the shot; each { box, base, ink }): { told, text }. Both the
+ * ink and the ink for its box have to say so: a larger size alone has more ink, and a wider spacing alone less for its box.
  * Lines of one width are of one size, and the thicker strokes themselves make the box 1px higher: a button of 600 against
  * 400 had 1.22 times the ink, 1.14 for its box, and nothing was said. The width alone would take 376 sizes for a weight.
+ * Where the width went the other way than the ink, less ink will do: 600 of 17px against 400 of 18px had 1.13 times the ink
+ * in 0.95 of the width, and the report guessed from the judge's eye that it was thinner. What does not say so is told as a
+ * number, so that a guess stands beside it.
  */
 export function strokeText(ref, shot, a, b) {
-  if (Math.abs(high(a.box) - high(b.box)) > 1) return "";
+  if (Math.abs(high(a.box) - high(b.box)) > 1) return { told: false, text: "" };
   const more = ink(shot, b.box, b.base, b.ink) / ink(ref, a.box, a.base, a.ink);
   const wider = wide(b.box) / wide(a.box);
   const dense = more / (wider * (Math.abs(wider - 1) <= SAME_WIDTH ? 1 : high(b.box) / high(a.box)));
-  const [low, top] = [Math.min(more, dense), Math.max(more, dense)];
-  if (low < THICK && top > THIN) return "";
-  return `. 획의 양이 목표의 약 ${(low >= THICK ? low : top).toFixed(1)}배라 굵기가 다를 수 있음(결과가 더 ${low >= THICK ? "굵음" : "가늚"})`;
+  const thick = dense >= THICK && more >= (wider < 1 - SAME_WIDTH ? MORE : THICK);
+  const thin = dense <= THIN && more <= (wider > 1 + SAME_WIDTH ? LESS : THIN);
+  if (thick || thin) return { told: true, text: `. 획의 양이 목표의 약 ${more.toFixed(1)}배(글 상자에 견주면 ${dense.toFixed(1)}배)라 굵기가 다를 수 있음(결과가 더 ${thick ? "굵음" : "가늚"})` };
+  return { told: false, text: Math.abs(more - 1) > SAME_INK ? `. 획의 양은 목표의 약 ${more.toFixed(2)}배(글 상자에 견주면 ${dense.toFixed(2)}배)라 굵기가 다른지는 말하지 못함` : "" };
 }
 
 /** Whether two lines of one size have the same pixels, wherever each stands. One as narrow as an icon tells nothing. */
