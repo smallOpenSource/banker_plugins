@@ -20,6 +20,8 @@
  *   있었다. 시작했거나(new) 돌려보낸 뒤 글이 나오지 않았으면 할 일과 명령을 이유에 넣어 한 턴에 세 번까지, 스크립트를 부르지 않은
  *   뒤 턴에서는 모두 합쳐 한 번만 막는다. 여러 번 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다. 뒤에서 도는
  *   일이 있거나 사용자가 그만두라고 했으면 막지 않는다. `[넘길 글]`(다른 스킬이 부른 때)은 글이 나온 것이고 답으로 보내지 않는다.
+ * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
+ *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  * - 도구 결과는 마지막 답을 청하기 전에 기록에 쓰이므로 기다리지 않는다. 마지막 답은 늦게 쓰일 수 있어 기록이 아니라 훅 입력
  *   (last_assistant_message)에서 읽는다.
  * - 출력은 ASCII JSON 한 줄이다(한글은 \uXXXX): Windows PowerShell 은 자기 코드 페이지로 글을 다시 쓸 수 있다.
@@ -27,6 +29,7 @@
 import { closeSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ownsAnswer } from '../skills/ultra-chain/references/chain-stop.mjs';
 
 const TAIL = 32 << 20; // 연 그림이 든 기록은 큼
 const OPEN = '[보낼 글]';
@@ -130,7 +133,7 @@ function callsOf(script) {
   };
 }
 
-/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits}. */
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, at}. */
 function* eventsOf(jsonl, script) {
   const calls = callsOf(script);
   for (const line of jsonl.split('\n')) {
@@ -139,7 +142,7 @@ function* eventsOf(jsonl, script) {
     if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
     if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) calls.add(c.id, c.input);
     if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
-    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean);
+    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean).map((r) => ({ ...r, at: Date.parse(e.timestamp) }));
   }
 }
 
@@ -171,7 +174,8 @@ const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request inter
 const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
 
 /** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. */
-function afterRun(state, { asked, text }) {
+function afterRun(before, { asked, text, at }) {
+  const state = STARTED.test(text) || before.begun === null ? { ...before, begun: at } : before;
   if (EMITTED.test(text)) return { ...state, open: '', past: 0 };
   const file = STARTED.exec(text)?.[1] ?? state.file;
   const command = (text.match(COMMAND) ?? []).pop();
@@ -180,10 +184,10 @@ function afterRun(state, { asked, text }) {
   return { ...state, touched: true };
 }
 
-/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
+/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. begun 은 시작한 때. fed 는 이번 턴에 어느 훅이든 막았는지. */
 export function progressOf(jsonl) {
   const turn = { touched: false, blocks: 0, resent: 0, fed: false };
-  let state = { file: '', open: '', past: 0, ...turn };
+  let state = { file: '', open: '', past: 0, begun: null, ...turn };
   for (const e of eventsOf(jsonl, INTERVIEW)) {
     if (e.text !== undefined) state = afterRun(state, e);
     else if (e.fed !== undefined) {
@@ -234,6 +238,7 @@ function reasonFor(input, script, jsonl) {
   const missing = plain(reply) && !answered(reply) ? resend(reply) : '';
   if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl);
+  if (ownsAnswer(input, state.begun)) return '';
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
   if (plain(reply)) return state.resent ? '' : missing;

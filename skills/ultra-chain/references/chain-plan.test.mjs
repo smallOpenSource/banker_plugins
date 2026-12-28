@@ -159,7 +159,9 @@ test("a plan under review does not stop without ralph-qa's report, or the reason
   assert.throws(() => appendEvent(dir, stop), (e) => e instanceof UsageError && /--report "<v>\/report\.md"[^\n]*--no-report/.test(e.message));
   assert.equal(readEvents(dir).events.length, 0);
   assert.equal(appendEvent(dir, stop, new Date(), { none: "지움" }).declared.none, "지움");
-  assert.equal(appendEvent(runAt(FIRST), stop).status, "stopped", "ralplan that did not agree has no such report");
+  const unagreed = runAt(FIRST);
+  assert.throws(() => appendEvent(unagreed, stop), (e) => /아직 기록하지 않았습니다/.test(e.message) && !/--report/.test(e.message), "--auto: sent back once, not for a report");
+  assert.equal(appendEvent(unagreed, stop).status, "stopped", "ralplan that did not agree has no such report");
 });
 
 test("the command line: 0 written, 2 something to settle or a usage error", () => {
