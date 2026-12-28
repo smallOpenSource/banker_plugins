@@ -24,12 +24,12 @@ function chunk(kind, body) {
   sum.writeUInt32BE(~c >>> 0);
   return Buffer.concat([len, data, sum]);
 }
-// A page with one bar `long` wide. `level`: another file with the same pixels. `w`: how wide the page is.
-function picture(long, level = 9, w = W) {
-  const raw = Buffer.alloc((w * 3 + 1) * H);
-  for (let y = 0; y < H; y += 1) for (let x = 0; x < w; x += 1) raw.writeUIntBE(y >= 40 && y < 60 && x >= 20 && x < 20 + long ? 0x2f6b4f : 0xf3ead8, y * (w * 3 + 1) + 1 + x * 3, 3);
+// A page with one bar `long` wide. `level`: another file with the same pixels. `w`, `h`: the size of the page.
+function picture(long, level = 9, w = W, h = H) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) raw.writeUIntBE(y >= 40 && y < 60 && x >= 20 && x < 20 + long ? 0x2f6b4f : 0xf3ead8, y * (w * 3 + 1) + 1 + x * 3, 3);
   const head = Buffer.alloc(13);
-  head.writeUInt32BE(w); head.writeUInt32BE(H, 4); head[8] = 8; head[9] = 2;
+  head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
   return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level })), chunk("IEND", Buffer.alloc(0))]);
 }
 
@@ -232,6 +232,30 @@ test("a shot of the wrong size is taken again before anyone judges it; the user'
   const diff = readFileSync(join(dir, "diff-1.md"), "utf8");
   assert.match(diff, /승인한 viewport 80x120 에 맞으므로 다시 찍지 않는다/);
   assert.doesNotMatch(diff, /다시 찍어/);
+});
+
+test("a smaller size of the picture's own shape: the shot of that size is right, and a shot of the picture's size is not", (t) => {
+  for (const [vw, vh] of [[1440, 960], [1080, 720], [900, 600]]) {
+    assert.equal(rightSize([vw, vh], [1536, 1024], `${vw}x${vh}`), null, `${vw}x${vh}`);
+    assert.match(rightSize([1536, 1024], [1536, 1024], `${vw}x${vh}`), new RegExp(`^너비 ${vw}\\(`));
+  }
+  assert.equal(rightSize([1280, 720], [1286, 724], "1280x720"), null);
+  const { home, dir, run, verdict } = setup(t);
+  const goal = join(home, "크게.png");
+  writeFileSync(goal, picture(80, 9, 1536, 1024));
+  assert.equal(run("approve", "--reference", goal, "--viewport", "1440x960", "--said", "크게.png 와 같게, 화면은 1440x960 으로").status, 0);
+  writeFileSync(join(dir, "shot-1.png"), picture(80, 9, 1440, 960));
+  assert.match(run("next").stdout, /\n다음 할 일: 판정\. 판정이 없는 스샷 shot-1\.png/);
+  const diff = readFileSync(join(dir, "diff-1.md"), "utf8");
+  assert.match(diff, /목표 reference\.png 1536x1024, 결과 shot-1\.png 1440x960\.[^]*승인한 viewport 1440x960 에 맞으므로 다시 찍지 않는다/);
+  assert.doesNotMatch(diff, /다시 찍어/);
+  verdict(1, 93);
+  const next = run("next");
+  assert.equal(next.status, 0, next.stdout);
+  assert.doesNotMatch(next.stdout, /다시 찍기/);
+  const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(done.stdout, /^visual-ralph: 완료\n/);
 });
 
 test("the report: every reason it is not done, then the finished lines", (t) => {
