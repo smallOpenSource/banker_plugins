@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
@@ -218,7 +218,7 @@ export async function finalText(dir) {
   const { events, bad } = readEvents(dir);
   const sum = summarize(events);
   const page = pageLine(dir);
-  const look = checklistItems([{ checklist: expectedChecklist(dir, events) }, ...events]);
+  const look = checklistItems([{ checklist: ledgerChecklist(dir, events) }, ...events]);
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",

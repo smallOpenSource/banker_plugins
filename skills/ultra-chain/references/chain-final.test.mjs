@@ -159,6 +159,16 @@ test("what changed comes from git: staged, unstaged and new files, commits, bran
   assert.match((await finalOf(dir)).sent, /- 게이트 기록 폴더: 남아 있지 않음\n/);
 });
 
+test("a research stage that ended without lfm's results is put before a person, in the last answer and on the page", async () => {
+  const short = { places: 0, said: "lfm 생략", backs: 2 };
+  const events = [FULL[0], { stage: "research", status: "note", lfmBack: 1 }, { stage: "research", status: "note", lfmBack: 2 }, { stage: "research", status: "done", summary: "조사 끝", lfmShort: short }, ...FULL.slice(2)];
+  const dir = runWith(events, { files: { ...REPORTS, "01-masters.md": "lfm 생략\n" } });
+  const { sent } = await finalOf(dir);
+  assert.equal(sent.split("\n")[0], "완료. 사람이 볼 것 2건");
+  assert.match(section(sent, "사람이 볼 것"), /^\n1\. 전문가 작업 방식 조사를 마치지 못함\. 까닭: 2번 돌려보냈으나 [^\n]*적힌 주소는 0곳임\. lfm 을 불렀는지는 장부가 확인하지 못함\. 파일의 첫 줄: lfm 생략 \(`01-masters\.md`\)\n/);
+  assert.match(readFileSync(join(dir, "index.html"), "utf8"), /전문가 작업 방식 조사를 마치지 못함/);
+});
+
 test("a preview on record gives its address and the command that ends it", async () => {
   const dir = runWith(FULL);
   writeFileSync(siblingState(dir), JSON.stringify({ url: "http://localhost:1/", port: 1, pid: 2, host: "127.0.0.1" }));
