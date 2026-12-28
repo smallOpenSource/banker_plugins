@@ -475,7 +475,7 @@ test("a repo that names its values another way, or a run that added few, is not 
 
 test("after the 90 the steps end with cancel and then the report, and the report gives no text while ralph is on", (t) => {
   const { dir, run, state } = repoRun(t);
-  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify 까지 함\. cancel 은 아직 부르지 않음[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*cancel 을 부르라고 하니[^\n]*visual-loop\.mjs' report /);
+  assert.match(run("next").stdout, /다음 할 일은 이 차례다[^\n]*\n1\. ralph 의 검토자[^\n]*\n2\. [^\n]*ralph-signoff\.mjs' '[^\n]*closeout, verify 까지 함\(둘 다 --session session-1 가 있어야 함\)\. cancel 은 아직 부르지 않음[^\n]*dist 함수로 채우지 않고[^\n]*\n3\. [^\n]*마지막 답[^\n]*cancel 을 부르라고 하니[^\n]*visual-loop\.mjs' report /);
   state({ active: true, started_at: new Date().toISOString() });
   const held = run("report", ...DONE, "--out", join(dir, "out.md"));
   assert.equal(held.status, 1);
@@ -484,11 +484,35 @@ test("after the 90 the steps end with cancel and then the report, and the report
   assert.ok(!held.stdout.includes("[보낼 글]") && !existsSync(join(dir, "report.md")) && !existsSync(join(dir, "out.md")));
   rmSync(join(dir, "../../../state"), { recursive: true });
   const r = run("report", ...DONE, "--closeout", "the PRD still has incomplete stories");
-  assert.equal(r.status, 0, r.stdout);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(sent(r.stdout), /^visual-ralph: 미완료\(ralph 의 마무리 기록이 거부됨\)\n미완료 까닭: ralph 의 마무리 기록\(closeout\)이 거부됨\n/);
+  assert.match(sent(run("report", ...DONE).stdout), /^visual-ralph: 완료\n/);
   assert.match(sent(r.stdout), /\nralph closeout: 거부됨\. the PRD still has incomplete stories\n/);
   assert.match(r.stdout, /Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보냄\n$/);
   assert.match(sent(r.stdout), /\n비용 한도: 사용자의 답 없이 한도 없이 진행함\n/, "run-cost.mjs 의 기록에서 읽음");
   const codex = repoRun(t, { folder: ".omx" });
   assert.match(codex.run("next").stdout, /\n2\. ralph 를 그 절차대로 끝맺음\n/);
   assert.doesNotMatch(codex.run("report", ...DONE).stdout, /비용 한도/, "Codex 의 ralph 에는 없음");
+});
+
+test("ralph's reviewer is told that the approved picture is no ground to reject, and what it wants looked after is in the report", (t) => {
+  const { home, dir, run } = repoRun(t);
+  const out = run("next").stdout;
+  assert.match(out, /\n1\. [^\n]*\[검토자에게 줄 글\] 을 그대로 넣음\. 거절하면 고치고 다시 받음\. [^\n]*`oh-my-claudecode:ai-slop-cleaner`[^\n]*바꾼 것이 적다는 것은 건너뛸 까닭이 아니고/);
+  assert.match(out, /\n\[검토자에게 줄 글\]\n목표 그림 [^\n]*reference\.png 은 사용자가 승인한 것이다\. 그 그림에 있는 색, 크기, 배치는 거절 까닭이 아니다\.[^\n]*'남길 것: <한 줄>'[^\n]*\n코드의 결함, 못 미친 수용 기준,[^\n]*그대로 거절한다\.\n[^\n]*'VERDICT: APPROVE' 나 'VERDICT: REJECT'[^\n]*\n$/);
+  const config = join(home, ".claude-test"), seats = join(config, "projects/p/session-1/subagents"), at = (s) => new Date(Date.now() + s * 1000).toISOString();
+  const seat = (n, s, text) => {
+    mkdirSync(seats, { recursive: true });
+    writeFileSync(join(seats, `agent-${n}.meta.json`), JSON.stringify({ agentType: "oh-my-claudecode:architect", description: `검토 ${n}` }));
+    writeFileSync(join(seats, `agent-${n}.jsonl`), [{ type: "user", timestamp: at(s), message: { content: "검토" } }, { type: "assistant", timestamp: at(s + 1), message: { id: `m${n}`, content: [{ type: "text", text }] } }].map((r) => JSON.stringify(r)).join("\n"));
+  };
+  const report = () => sent(spawnSync(process.execPath, [SCRIPT, "report", dir, ...DONE], { encoding: "utf8", env: { ...process.env, CLAUDE_CODE_SESSION_ID: "session-1", CLAUDE_CONFIG_DIR: config } }).stdout);
+  assert.doesNotMatch(report(), /남은 것:/);
+  seat(1, 5, "남길 것: 앞 검토의 것\nVERDICT: REJECT");
+  seat(2, 10, "남길 것: .tag 의 명도비 3.3:1\n\nVERDICT: APPROVE\narchitectStatus: WATCH (명도비)");
+  assert.match(report(), /^visual-ralph: 완료\n[^]*\n남은 것: 검토자가 지켜볼 것으로 남김\(검토 2\(architect\)\): architectStatus: WATCH \(명도비\)\n남은 것: [^\n]*: \.tag 의 명도비 3\.3:1\n남은 차이:/);
+  assert.doesNotMatch(report(), /앞 검토의 것/);
+  const codex = repoRun(t, { folder: ".omx" }).run("next").stdout;
+  assert.match(codex, /슬롭 정리는 ralph 의 절차대로 함[^]*\[검토자에게 줄 글\]/);
+  assert.doesNotMatch(codex, /oh-my-claudecode/);
 });

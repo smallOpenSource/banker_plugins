@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { COMPARED } from "./front-qa-report.mjs";
-import { approved, blocked, verdictOf } from "./review-records.mjs";
+import { approved, blocked, verdictOf, watchOf } from "./review-records.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
@@ -304,7 +304,7 @@ test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 
   refuses(p.signoff(), /끝냈다고 적지 않은 이야기: US-002\./);
   p.prdIs([STORY, { ...STORY, id: "US-002", completionCriteriaRevision: undefined, notes: "둠" }]);
   p.touch("src/New.ts", 96);
-  refuses(p.signoff(), /뒤에 바뀐 파일이 있음: src\/New\.ts\. 검토자에게[^]*손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다[^]*closeout 이 거부한 줄과 이 까닭을 보고에/);
+  refuses(p.signoff(), /뒤에 바뀐 파일이 있음: src\/New\.ts\. 검토자에게[^]*손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다[^]*closeout 이 거부한 줄과 이 까닭을 보고에[^\n]*closeout --deslop <completed\|skipped> --session session-1/);
   p.touch("src/New.ts", 90);
   // OMC 5.30.0 의 getStoryGoverningCriteriaRevision 이 이 기준에 낸 값
   const mark = "sha256:811756606ef1a19cdf1edc7e2dc61e8d5c60938b515a92f867466709c189b4aa";
@@ -312,7 +312,7 @@ test("ralph-signoff 는 지금 코드를 본 승인 기록이 있을 때만 PRD 
     const r = p.signoff();
     assert.equal(r.rc, 0, r.out);
     assert.deepEqual(r.stories.map((s) => [s.id, s.architectVerified, s.completionCriteriaRevision, s.architectVerificationCriteriaRevision, s.notes]), [["US-001", true, "sha256:aa", "sha256:aa", undefined], ["US-002", true, mark, mark, "둠"]], again);
-    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. cancel 보다 먼저[^\n]*\n3\.[^\n]*답이 아니다\ncloseout 이 거부해도 멈추거나 미완료로 끝내지 않는다[^\n]*closeout 칸/);
+    assert.match(r.out, /US-001, US-002\. 근거: critic 6\(critic\) 의 판정 줄 "VERDICT: APPROVE"\n[^]*1\.[^\n]*closeout --deslop <completed\|skipped> --session session-1[^\n]*\n2\. cancel 보다 먼저[^\n]*\n3\.[^\n]*답이 아니다\ncloseout 이 거부해도 멈추지 않고, 미완료인지 스스로 정하지 않는다[^\n]*closeout 칸/);
   }
   assert.equal(p.signoff({ CLAUDE_CODE_SESSION_ID: "" }).rc, 2);
 });
@@ -322,6 +322,26 @@ test("ralph-signoff 는 구현을 본 승인이 없으면 적지 않음", () => 
     const p = project({ seats: SEATS.slice(0, 5).concat(more) });
     p.prdIs([STORY]);
     refuses(p.signoff(), why);
+  }
+});
+
+// 2026-12-28 Rocky 8 의 실제 답: 승인하고, 거절할 것은 아니나 지켜볼 것을 상태 줄에 적음
+const WATCHED = "APPROVED\n\nAll four criteria hold.\n\narchitectStatus: WATCH (the verdict-5 note is not an acceptance failure, but should be tracked)";
+test("APPROVED 와 함께 온 WATCH 는 승인으로 적고, 지켜볼 것은 보고의 남은 것에 옮김", () => {
+  const line = "검토자가 지켜볼 것으로 남김(architect 5(architect)): architectStatus: WATCH (the verdict-5 note is not an acceptance failure, but should be tracked)";
+  const p = project({ seats: SEATS.slice(0, 5).concat([["architect", 80, [95, WATCHED]]]) });
+  p.prdIs([STORY]);
+  const signed = p.signoff();
+  assert.equal(signed.rc, 0, signed.out);
+  assert.equal(signed.stories[0].architectVerified, true);
+  assert.ok(signed.out.includes(`판정 줄 "APPROVED"\n${line}\n보고 명령이 남은 것에 옮기므로`), signed.out);
+  const r = p.fill();
+  assert.equal(r.rc, 0, r.out);
+  assert.ok(r.out.split("## 남은 것\n")[1].includes(`- ${line}\n`), r.out);
+  for (const said of ["모두 맞음\n\narchitectStatus: WATCH", "REJECTED\n\narchitectStatus: WATCH", "APPROVED\n\narchitectStatus: BLOCK", "- APPROVED: 기준 1\n기준 2 는 모자람\n\narchitectStatus: WATCH", "APPROVED\n\nREJECTED\n\narchitectStatus: WATCH"]) {
+    const q = project({ seats: SEATS.slice(0, 5).concat([["architect", 80, [95, said]]]) });
+    q.prdIs([STORY]);
+    refuses(q.signoff(), /구현을 본 마지막 판정이 승인이 아님/);
   }
 });
 
@@ -456,6 +476,9 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
   assert.equal(verdictOf("`architectStatus: CLEAR | WATCH | BLOCK` 으로 끝내라"), null, "지시를 옮긴 줄은 판정이 아님");
   assert.equal(verdictOf("**architectStatus: WATCH**\n\n까닭"), "**architectStatus: WATCH**");
   assert.equal(verdictOf("architectStatus: CLEAR\nVERDICT: ITERATE"), "VERDICT: ITERATE");
+  assert.equal(verdictOf(WATCHED), "APPROVED");
+  assert.equal(verdictOf("REJECTED\n\n까닭"), "REJECTED");
+  assert.deepEqual(watchOf("**남길 것:** 명도비 3.3:1\n- 남길 것: 없음\n남길 것:\n남길 것이 있음\nVERDICT: APPROVE\narchitectStatus: CLEAR"), ["명도비 3.3:1"]);
   assert.equal(verdictOf("VERDICT: APPROVE\narchitectStatus: BLOCK"), "architectStatus: BLOCK", "막음이 이김");
   assert.deepEqual(["architectStatus: BLOCK", "VERDICT: BLOCK", "**BLOCK**", "architectStatus: WATCH", null].map(blocked), [true, true, true, false, false]);
   for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false], ["`architectStatus: CLEAR`", true], ["architectStatus: WATCH", false], ["architectStatus: BLOCK", false]]) assert.equal(approved(line), ok, String(line));

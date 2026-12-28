@@ -568,6 +568,8 @@
 - `/banker:front-qa`: 시험을 늘리고 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 를 올리지 않은 채 완료로 보고하던 것. 이제 검토자를 부르기 전에 `test-floor.mjs` 가 값을 하나 높여 게이트를 돌려 보고, 그래도 통과하면 올리게 한다. 완료 보고는 지금 코드로 확인한 기록이 있어야 나온다. 그 줄이 없거나 값과 견주지 않는 게이트는 막지 않는다.
 - `all-in-one`, `ultra-init`: 마지막 답에서 계획 경로나 비용 한도 줄이 빠지고, 세션과 같은 모델의 좌석을 더 약할 수 있다고 풀이하고, 시험의 총수를 늘어난 수로 적던 것. 이제 ralph-qa 의 `report` 가 `--plan` 으로 받은 파일을 확인해 `계획:` 줄과 `비용 한도:` 줄까지 내고, 마지막 답은 그 글을 통째로 옮긴다. 시험 수는 "고치기 전 N개, 지금 M개" 로 적는다. `ultra-chain` 의 최종 보고에도 `계획` 줄이 있다.
 - `ultra-init`, `all-in-one`, `ultra-chain`, `visual-ralph`, `ralph-qa`, `/banker:front-qa`: `.omc` 폴더를 보는 명령과 banker 의 `node` 명령을 한 호출에 묶었다가 OMC 의 훅(`[EFFECT GUARD]`)에 막혀 첫 단계에서 멈추던 것. 이제 banker 의 `node` 명령을 하나씩 따로 부르고, 막히면 그 명령만 한 번 다시 부른다. 그래도 막히면 멈춘다. 훅을 끄거나 훅의 상태 파일을 만들지 않는다.
+- `visual-ralph`, `ralph-qa`, `/banker:front-qa`, `ultra-chain`, `all-in-one`, `ultra-init`: OMC 의 Architect 가 `APPROVED` 라고 답하면서 `architectStatus: WATCH`(막지 않고 지켜볼 것)를 함께 적으면 승인으로 세지 않아 closeout 이 거부되던 것. 이제 승인으로 적고, 지켜볼 것은 보고의 남은 것에 옮긴다. `WATCH` 만 있거나 `BLOCK`, `REJECTED` 이면 전처럼 승인이 아니다.
+- `visual-ralph`: ralph 의 closeout 이 거부됐는데 보고의 첫 줄이 `완료` 이던 것. 이제 `미완료(ralph 의 마무리 기록이 거부됨)` 이다. 사용자가 승인한 목표 그림의 색을 까닭으로 검토자가 거절해 끝내지 못하던 것도 막는다. 검토자에게 줄 글을 `next` 가 내고, 그 그림에서 온 접근성 염려는 거절 대신 보고의 남은 것에 적는다. 바꾼 것이 적다며 슬롭 정리를 건너뛰지 않게 했다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

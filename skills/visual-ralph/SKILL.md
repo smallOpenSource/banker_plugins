@@ -127,7 +127,7 @@ ralph 의 검토자를 비롯한 하위 에이전트가 끝나면 알림이 온�
 1. 기록된 viewport/state 로 1단계의 명령으로 스샷을 찍어 아티팩트 경로의 `shot-<n>.png` 에 둔다. `<n>` 은 1부터 하나씩 올리고, 번호가 붙은 스샷은 모두 판정을 받는다. 고치기 전 화면은 번호 없이 `before.png` 로 둔다. 판정은 그 스샷과 레퍼런스에만 맞으므로, 판정받은 번호를 덮어쓰면 판정이 없어진다. 찍은 뒤 4단계의 `next` 를 돌린다. `diff-<n>.md`(6단계)를 쓰고 다음 할 일을 낸다. 출력을 버리거나 앞줄만 잘라 읽지 않는다. 앞 스샷의 판정이 없으면 뒤 스샷은 재지 않는다
 2. 아래 판정 에이전트를 띄워 `next` 가 낸 지시를 그대로 준다. `visual-verdict` 스킬을 부르거나 이 세션이 판정 JSON 을 답으로 쓰지 않는다. 그 답에서 턴이 끝나 작업이 멈춘다
 3. 받은 JSON 을 고치지 않고 `verdict-<n>.json` 에 저장하고, 같은 턴에서 `next` 를 다시 돌린다
-4. 종료 1 이면 `next` 가 낸 측정값대로 고치고 1로 돌아간다. 판정자의 말보다 측정값이 먼저다. 종료 0(90 이상)이면 ralph 의 검토와 정리로 넘어간다
+4. 종료 1 이면 `next` 가 낸 측정값대로 고치고 1로 돌아간다. 판정자의 말보다 측정값이 먼저다. 종료 0(90 이상)이면 ralph 의 검토와 정리로 넘어가고, 검토자 지시에 `next` 가 낸 `[검토자에게 줄 글]` 을 그대로 넣는다
 5. 검토나 정리가 화면 코드를 바꿨으면 1~4 를 한 번 더 한다. 화소가 판정받은 스샷과 똑같으면 `next` 가 그 판정을 근거와 함께 이어 적으므로 새로 받지 않는다
 
 판정 에이전트
@@ -161,7 +161,7 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 `next` 가 종료 0 이고 검토자가 승인한 뒤의 차례는 하나다. 답은 끝에 한 번만 낸다. Codex 는 1~3 대신 banker `ralph` 의 끝맺음을 따른다.
 
 1. **승인 기록**: `node '<S>/references/ralph-signoff.mjs' '<저장소>'`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다
-2. **closeout**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`. 거부되면 거부한 줄을 아래 `report` 의 `--closeout` 에 적고 다음으로 간다
+2. **closeout**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`(둘 다 `--session <세션 번호>` 까지). 거부되면 거부한 줄을 아래 `report` 의 `--closeout` 에 적고 다음으로 간다
 3. **보고 명령**: cancel 보다 먼저 아래 `report` 를 돌린다. ralph 가 켜져 있으면 글 대신 cancel 을 부르라고 낸다. 켜진 채 답을 내면 OMC 의 Stop 훅이 막는다
 4. **cancel**: `/oh-my-claudecode:cancel` 을 인자 없이 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다. cancel 의 정리 글은 답으로 내지 않는다
 
@@ -171,7 +171,7 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 
 `node '<S>/references/visual-loop.mjs' report '<아티팩트 경로>' --ralph '<검토자와 판정, 슬롭 정리에서 한 것>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드>`
 
-모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다. closeout 이 거부했으면 `--closeout '<거부한 줄>'` 을 더한다.
+모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다. closeout 이 거부했으면 `--closeout '<거부한 줄>'` 을 더한다. 그러면 첫 줄이 `미완료(ralph 의 마무리 기록이 거부됨)` 이 된다.
 
 ## 핸드오프 템플릿
 ```text
@@ -186,7 +186,7 @@ Route/표면: <route 또는 컴포넌트>
 스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
 스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 같은 next 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
 수용 기준: next 가 종료 0(마지막 shot 의 verdict 가 score ≥ 90). JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
-검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, visual-loop.mjs report 를 차례로 한다. cancel 은 report 가 부르라고 할 때 인자 없이 부르고, 같은 턴에서 report 를 다시 돌려 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글로 끝내지 않는다.
+검토자 지시에는 next 가 종료 0 일 때 낸 [검토자에게 줄 글] 을 그대로 넣는다. 검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, visual-loop.mjs report 를 차례로 한다. cancel 은 report 가 부르라고 할 때 인자 없이 부르고, 같은 턴에서 report 를 다시 돌려 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글로 끝내지 않는다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.
 완료 전 build/lint/test 실행.
 명시 요청 없인 방향전환 금지.

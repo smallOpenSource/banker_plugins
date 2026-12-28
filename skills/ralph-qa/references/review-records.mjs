@@ -7,8 +7,8 @@
  *
  *   readReviews({ codex, since, env, planned })  { rounds, architect, critic, own, unseen, after, lines, stories }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
- *     after the plan as { label, line, silent, at }. A reviewer of the code that never gave a verdict line is there too, with
- *     line null, and silent when it left no answer at all. `since` (ms) leaves out an earlier run of the same session.
+ *     after the plan as { label, line, silent, at, watch }. A reviewer of the code that never gave a verdict line is there too, with
+ *     line null, and silent when it left no answer at all. `watch`: what its answer lets pass but wants looked after. `since` (ms) leaves out an earlier run of the same session.
  *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
  *     `own`: the plan was reviewed by Codex's own procedure (ralph-qa's codex-plan.md, which names its seats), whose consent is both
  *     reviewers'. `unseen`: there, no round has the approval of both, so what the Critic approved the Architect did not.
@@ -21,7 +21,10 @@ import { join } from "node:path";
 const VERDICT = /^[\s>*_#`[-]*(?:[A-Z]+\s+)?VERDICT\b[\s*_`]*:/;
 // How OMC's Architect ends a review since 5.30. A line that names all three is its instructions, not an answer.
 const STATUS = /^[\s>*_#`[-]*architectStatus[\s*_`]*:[\s*_`]*(?:CLEAR|WATCH|BLOCK)\b(?![\s`]*\|)/;
-const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
+const BARE = /^[\s>#-]*[*_`[]*(?:APPROVED?|OKAY|ITERATE|REJECT(?:ED)?|REVISE|BLOCK)\b[\]*_`]*\s*(?:$|[-:.])/;
+// An approval on a line of its own. As an item of a list it may be of one criterion.
+const GRANT = /^[\s>#]*[*_`[]*APPROVED?\b[\]*_`]*\s*(?:$|[-:.])/;
+const WATCH = /architectStatus[\s*_`]*:[\s*_`]*WATCH\b/, LATER = /^[\s>*_#`\d.)-]*남길 것[\s*_`]*:[\s*_`]*/;
 // What a seat that reviews is called. A role that says nothing about the work leaves it to the seat's name.
 const REVIEWER = /review|critic|architect|verif|검토|검증/i, ANY_ROLE = /^(?:general-purpose|claude|default)?$/;
 // What OMC's Stop hook has an Architect say of one story. OMC reads it and marks that story itself.
@@ -30,17 +33,29 @@ const DAYS = 3;
 const HEAD_BYTES = 1024 * 1024;
 
 const word = (line) => String(line ?? "").replace(/^.*?(?:VERDICT|architectStatus)[\s*_`]*:/, "");
-// WATCH lets the work go on but asks to look again, so it is no approval of finished code.
+// OMC's Architect: WATCH is "proceed, but the listed concerns must be tracked", BLOCK stops. By itself WATCH approves nothing;
+// beside an approval it takes nothing from it, and its concerns go into the report (watchOf).
 export const approved = (line) => /^[\s*_`[]*(?:APPROVED?|OKAY|CLEAR)\b/.test(word(line));
 export const blocked = (line) => /^[\s*_`[]*BLOCK\b/.test(word(line));
 
-// The last verdict line of an answer, word for word. A line inside a code fence is quoted text.
+// A line inside a code fence is quoted text.
+const linesOf = (text) => String(text).replace(/^ {0,3}(`{3,}|~{3,})[^]*?^ {0,3}\1[^\n]*$/gm, "").split(/\r?\n/);
+
+// The last verdict line of an answer, word for word.
 export function verdictOf(text) {
-  const lines = String(text).replace(/^ {0,3}(`{3,}|~{3,})[^]*?^ {0,3}\1[^\n]*$/gm, "").split(/\r?\n/);
-  const last = (re) => lines.filter((l) => re.test(l)).pop();
-  const status = last(STATUS);
-  return (blocked(status) ? status : last(VERDICT) ?? status ?? last(BARE))?.trim() ?? null;
+  const lines = linesOf(text), last = (re) => lines.filter((l) => re.test(l)).pop();
+  const status = last(STATUS), bare = last(BARE);
+  return (blocked(status) ? status : last(VERDICT) ?? (GRANT.test(bare ?? "") ? bare : status ?? bare))?.trim() ?? null;
 }
+
+// What an answer lets pass but wants looked after: its WATCH line, and the lines it was asked to start with "남길 것:".
+export function watchOf(text) {
+  const lines = linesOf(text), status = lines.filter((l) => STATUS.test(l)).pop() ?? "";
+  return (WATCH.test(status) ? [status.trim()] : []).concat(lines.filter((l) => LATER.test(l)).map((l) => l.replace(LATER, "").trim()).filter((l) => !/^(?:없음[.\s]*)?$/.test(l)));
+}
+
+/** The same as lines of a report. `last`: the last of `after`. */
+export const watchLines = (last) => (last?.watch ?? []).map((w) => `검토자가 지켜볼 것으로 남김(${last.label}): ${w}`);
 
 const listDir = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const parsed = (line) => { try { return JSON.parse(line) || {}; } catch { return {}; } };
@@ -51,7 +66,7 @@ const time = (row) => Date.parse(row?.timestamp) || 0;
 function answersOf(seat, start, finals) {
   let from = start;
   return finals.map(({ at, text }) => {
-    const one = { ...seat, start: from, at, line: verdictOf(text) };
+    const one = { ...seat, start: from, at, line: verdictOf(text), watch: watchOf(text) };
     from = at;
     return one;
   }).filter((x) => x.line);
@@ -165,6 +180,6 @@ export function readReviews({ codex, since = 0, env, planned = true }) {
   const both = (n) => ["architect", "critic"].every((role) => approved(last(role, own.filter((a) => a.round === n))));
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"), own: own.length > 0, unseen: own.length > 0 && !own.some((a) => both(a.round)),
     after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at)
-      .map(({ label, line, at, silent = false }) => ({ label, line, at, silent })),
+      .map(({ label, line, at, silent = false, watch = [] }) => ({ label, line, at, silent, watch })),
     lines: answers.map(({ role, line }) => ({ role, line })), stories: seats.flatMap((s) => s.stories) };
 }
