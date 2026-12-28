@@ -71,7 +71,7 @@ function pressedWords(d) {
   if (j.changed === null) return '화면 거의 모두가 저절로 바뀌어 조작의 결과를 기계가 가를 수 없음';
   if (!j.changed) {
     const torn = d.tried.filter((t) => t.changed === null), same = d.tried.filter((t) => t.changed === false).length;
-    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + but + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '');
+    return j.runs + '번 다 조작 앞뒤가 그대로' + (j.hits ? '(' + j.hits + '번 바뀐 것은 같은 자리에서 되풀이되지 않음)' : '') + (same ? '. 다른 방법 ' + same + '가지도 그대로' : '') + but + (torn.length ? '. ' + torn[0].name + ' 때는 잴 때마다 달라 가르지 못함' : '') + (j.random ? '. 저절로 움직이는 것이 가렸을 수 있음' : '');
   }
   const w = j.where, where = j.share > 0.5 ? '화면이 거의 모두 바뀜' : '조작한 때만 (' + w.x + ', ' + w.y + ') 에서 ' + w.w + 'x' + w.h + ' 자리가 바뀜';
   return where + '(' + j.hits + '/' + j.runs + '번)' + (moved.length ? '. 옮겨 간 쪽: ' + moved.join(' / ') : '') + (j.random ? '. 저절로 움직이는 것이 판마다 달라 그림으로 한 번 더 봄' : '');
@@ -112,10 +112,14 @@ function wrongWay(o) {
   return moved.every((m) => { const along = want[0] ? m.dx * want[0] : m.dy * want[1], side = want[0] ? Math.abs(m.dy) : Math.abs(m.dx); return along < -4 && -along > side; });
 }
 // [걸린 때, 할 말] 의 차례. 처음 걸린 것 하나만 말함
+// 떨어지는 것이 조작한 것의 자리까지 지나가면, 움직였어도 저절로 바뀐 자리로 보아 그대로로 잼
+const COVERED = '조작 앞뒤가 그대로로 쟀으나, 저절로 움직이는 것이 판마다 달라 가렸을 수 있음. 그림에서 조작한 것의 자리를 견줘, 안내대로 바뀌었으면 됨, 아니면 결함 으로 하고 본 자리를 because 에 적음';
 const firstOf = (rules) => (rules.find(([hit]) => hit) || [false, ''])[1];
 function pressedProblem(r, o) {
   const good = r.verdict === '됨', bad = r.verdict === '결함', why = reason(r), more = o.ways.slice(1).some((d) => pressSeen(d)), other = more || o.ways.some((d) => d.tried.some((t) => t.changed));
+  const covered = o.changed === false && o.ways[0].j.random;
   return firstOf([
+    [covered && (good || bad), why ? '' : COVERED],
     [good && o.changed === false && more, 'do 는 그대로이고 more 만 바뀌어 됨 이 아님. do 가 안내대로면 결함. do 의 자리를 잘못 짚었으면 do 를 고치고 run 을 다시 실행함'],
     [good && o.changed === false, '조작 앞뒤가 그대로라 됨 이 아님. 결함 이거나, 방법을 more 에 더해 다시 해 봄'],
     [good && !why && wrongWay(o), '키와 반대쪽으로 움직인 것으로 잼. 그림을 다시 보고, 그래도 됨 이면 because 에 까닭을 적음'],
@@ -146,6 +150,7 @@ function readCodes(r, o) {
   return digits(r.code) === o.code || (o.sheets.length > 0 && o.sheets.every((s) => groups.indexOf(s.code) >= 0));
 }
 const open = (r) => r.verdict === VERDICTS[2];
+const NOWHERE = 'about:blank'; // 게임을 열기 앞의 빈 페이지. 뒤로 가기로 돌아간 것이라 단추의 결함이 아님
 const MORE = { score: '숫자를 바꾸는 행동이 되게 more 에 다른 방법을 더하고 run 을 다시 실행함', press: '두 번 다 그대로로 쟀고 안내에 있는 조작이면 결함 임. 자리를 잘못 짚은 것이면 more 에 다른 자리를 더하고 run 을 다시 실행함' };
 const written = (v) => filled(String(v ?? ''));
 /** 한 줄에서 고칠 것 하나. 없으면 빈 글 */
@@ -165,7 +170,7 @@ export function verdictProblem(o) {
     [!written(r.before) || !written(r.after), 'before 와 after 에 그림에서 본 자리나 값을 적음'],
     [o.froze && r.verdict === '됨' && !(o.changed && reason(r)), (o.idle ? '그대로 두어도' : '조작 뒤') + ' 게임이 멈췄음. 됨 이 아니라 결함'],
     [o.hung && !o.froze && r.verdict !== VERDICTS[2] && !reason(r), '한 판에서 게임이 멈췄으나 다시 하니 멈추지 않음. 그림에서 본 근거를 because 에 적음'],
-    [o.left && r.verdict === '결함', '조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 가 게임의 결함으로 세지 않음. do 의 자리를 고치고 run 을 다시 실행하거나, verdict 를 확인하지 못함 으로 하고 because 에 본 것을 적음'],
+    [o.left && r.verdict === '결함' && (o.left === NOWHERE || !reason(r)), '조작 뒤 게임의 주소를 떠나 ' + o.left + ' 로 옮겨 감.' + (o.left === NOWHERE ? '' : ' 안내에 있는 단추가 없는 페이지로 간 것이면 그 화면에서 본 것을 because 에 적음.') + ' 그 밖은 게임의 결함으로 세지 않음. do 의 자리를 고치고 run 을 다시 실행하거나, verdict 를 확인하지 못함 으로 하고 because 에 본 것을 적음'],
     [o.left && !reason(r), '조작 뒤 ' + o.left + ' 로 옮겨 감. 그곳이 게임의 화면인지 because 에 적음'],
     [open(r) && unsaid(r, o).length, bugHint(o) + '. 아니면 "saw": {' + unsaid(r, o).map((f) => '"' + f + '": "<' + f + '번 장과 그 앞뒤에서 사라진 것과 주황 표시 자리에 있는 것>"').join(', ') + '} 를 장마다 적음'],
     [open(r) && bugHint(o) && !touched(o).length && !namesFrame(r, o.main.events), bugHint(o) + '. 아니면 그 장 번호와 거기서 본 것을 because 에 적음'],

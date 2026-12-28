@@ -352,7 +352,8 @@ function measured(control, run) {
     nextWork(p, state).put(got);
     Object.assign(got, wideShot(state.controls[id].length > controls ? control(controls) : run(runs)));
   }
-  return { ...judge(way, state), runs: state.runs[way.id].length, controls: state.controls[id].length };
+  const say = (verdict, because, row = base) => verdictProblem({ ...outcome({ ...row, verdict, because }, p, state), code: "100, 101", sheets: [] });
+  return { ...judge(way, state), runs: state.runs[way.id].length, controls: state.controls[id].length, say, words: measuredWords(outcome(base, p, state)) };
 }
 test("떨어지는 것이 판마다 다른 게임: 몇 판에서 우연히 겹친 자리는 바뀐 것도 갈린 것도 아님. 다섯 판에서 되풀이된 것만 바뀜", () => {
   const dust = (i) => cells(spot(i)), hit = (...n) => (i) => (n.includes(i) ? cells(spot(20), spot(10 + i)) : cells(spot(10 + i)));
@@ -362,6 +363,27 @@ test("떨어지는 것이 판마다 다른 게임: 몇 판에서 우연히 겹�
   const once = measured(dust, (i) => (i === 2 ? cells(spot(12)) : cells(ship, spot(10 + i))));
   assert.deepEqual([once.changed, once.split, once.hits], [null, true, 4]);
   for (const first of [0, 1]) assert.equal(measured((i) => (i === first ? cells() : cells(spot(i), spot(i + 6))), hit(0, 1)).changed, false, `대조 ${first} 에만 떨어지는 것이 없음`);
+});
+test("떨어지는 것이 배의 자리를 지나 바닥까지 가는 게임: 그대로로 쟀어도 까닭을 적은 됨 과 결함 만 받음. 늘 같은 게임에서는 까닭을 적어도 됨 이 아님", () => {
+  const fall = (x) => Array.from({ length: 7 }, (_, i) => [x, 2 + i * 3]), column = (n) => 13 + [0, 7, 3, 10, 5][n % 5], sail = [[17, 20], [21, 20]];
+  const moved = measured((i) => cells(...fall(column(i))), (i) => cells(...fall(column(i + 2)), ...sail));
+  assert.deepEqual([moved.changed, moved.random], [false, true], "배가 갔는데 별이 지나는 자리라 가려짐");
+  assert.match(moved.words, /조작 앞뒤가 그대로[^/]*저절로 움직이는 것이 가렸을 수 있음/);
+  for (const verdict of ["됨", "결함"]) {
+    assert.match(moved.say(verdict), /그대로로 쟀으나, 저절로 움직이는 것이[^]*because/, verdict);
+    assert.equal(moved.say(verdict, "두 판 모두 배가 가운데에서 오른쪽 끝으로 감"), "", verdict);
+  }
+  const still = measured(() => cells(...fall(17)), () => cells(...fall(17)));
+  assert.deepEqual([still.changed, still.random], [false, false]);
+  assert.match(still.say("됨", "두 판 모두 배가 가운데에서 오른쪽 끝으로 감"), /그대로라 됨 이 아님/);
+  assert.equal(still.say("결함"), "");
+  assert.doesNotMatch(still.words, /가렸을/);
+});
+test("무작위 게임에서 more 만 바뀐 줄도 까닭을 적으면 됨 을 받음", () => {
+  const more = (random) => (because) => { const o = pressed({ because }, false, { random }); return verdictProblem({ ...o, ways: [o.ways[0], seen(true, { random })] }); };
+  assert.match(more(true)(), /가렸을 수 있음/);
+  assert.equal(more(true)("짧게 눌러도 배가 오른쪽으로 감"), "");
+  assert.match(more(false)("짧게 눌러도 배가 오른쪽으로 감"), /more 만 바뀌어 됨 이 아님/);
 });
 test("늘 같은 게임은 두 판과 대조 두 판으로 끝나고, 저절로 바뀌는 것이 있을 때만 대조를 더 찍음", () => {
   const still = measured(() => cells(), () => cells(ship)), moving = measured(() => cells(spot(3)), () => cells(ship, spot(3)));
@@ -377,6 +399,9 @@ test("조작 뒤 다른 주소로 옮겨 간 줄은 결함으로 세지 않음. 
   assert.match(say("결함", "화면이 하얗게 비었음"), /주소를 떠나 about:blank [^]*결함으로 세지 않음/);
   assert.match(say("됨"), /because/);
   assert.equal(say("확인하지 못함", "게임이 아니라 빈 화면으로 감"), "");
+  const lost = { ...shot(lit), left: "http://h/level2.html" }, button = judged({}, [[lost, lost]]);
+  assert.match(button("결함"), /주소를 떠나 http:\/\/h\/level2\.html [^]*없는 페이지로 간 것이면[^]*because/);
+  assert.equal(button("결함", "안내의 다음 판 단추인데 404 Not Found 만 나옴"), "", "없는 페이지로 가는 단추는 까닭을 적으면 결함");
   assert.match(measuredWords(made(base, [[gone, gone]]).out), /주소를 떠나 about:blank 로 옮겨 감/);
 });
 
