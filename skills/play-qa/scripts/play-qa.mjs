@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { list, missingRows, narrowProblem, planProblems, playsIn, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
-import { bugHint, lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from './report.mjs';
+import { bugHint, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem, wornHint } from './report.mjs';
 import { serveGame } from './site.mjs';
 import { nextWork, readState, retryFailed, workOn, writeState } from './work.mjs';
 
@@ -109,7 +109,7 @@ function loadAll(dir) {
 const wrongLines = (dir, wrong) => [NEXT, '고칠 것 ' + wrong.length + '건. ' + path.join(dir, 'plan.json') + ' 를 고치고 같은 명령을 다시 실행함', ...wrong.map((w) => '- ' + w)];
 function rowReport(o) {
   const r = o.row;
-  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : o.changed === false && playsIn(r) ? ['  볼 것: 놀아 보는 동안 숫자도 그대로이고 닿은 듯한 장도 없음. 그림에서도 찾지 못하면 결함이 아니라 확인하지 못함 이고, because 에 몇 판을 놀았는지 적음'] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
+  return [r.n + '번 줄 | ' + DEVICES[r.device].name + ' | ' + [r.do, ...list(r.more)].map((w) => wayName(w, r.device)).join(' / ') + ' | 기대: ' + r.expect, '  잰 것: ' + measuredWords(o), ...(bugHint(o) ? ['  볼 것: ' + bugHint(o)] : o.changed === false && playsIn(r) ? ['  볼 것: 놀아 보는 동안 숫자도 그대로이고 닿은 듯한 장도 없음. 그림에서도 찾지 못하면 결함이 아니라 확인하지 못함 이고, because 에 몇 판을 놀았는지 적음'] : []), ...(o.worn.length ? ['  다시 적을 것: ' + wornHint(o)] : []), ...o.sheets.map((s) => '  그림: ' + s.file),
     ...(o.extra && o.extra.length ? ['  이어 찍은 장 모두(열지 않아도 됨): ' + o.extra.map((s) => path.basename(s.file)).join(', ')] : [])];
 }
 function lookReport(plan, state) {
@@ -123,7 +123,9 @@ const VERDICT_HELP = ['- code: 그림 오른쪽 위의 CODE 숫자. 그림이 �
   '- verdict: 됨, 결함, 확인하지 못함 가운데 하나. 잰 것과 다르게 보면 because 에 근거를 적음', '- score 줄이 결함이면 frame 에 행동이 된 장의 번호를 적음. 닿은 듯한 장이 있는데 확인하지 못함 이면 saw 에 그 장마다 본 것을 적음',
   '- looks 의 확대 그림도 열어 그 항목에 code 와 again(확대 그림에서 다시 본 것)을 적음. 다시 보니 멀쩡하면 그 항목을 지움'];
 function afterRun(dir, plan, state, lost) {
-  const file = path.join(dir, 'plan.json'), outs = plan.rows.map((r) => outcome(r, plan, state));
+  const file = path.join(dir, 'plan.json'), outs = plan.rows.map((r) => freshen(outcome(r, plan, state), state));
+  noteShown(outs, state);
+  writeState(dir, state);
   say(...outs.map(rowReport), ...lookReport(plan, state), ...playPictures(state));
   if (lost.starts.length) say('', NEXT, '빠진 시작 줄을 ' + file + ' 의 rows 에 더하고 run 을 다시 실행함. 누를 단추가 따로 있으면 tap 자리를 처음 화면의 눈금으로 고침', rowLines(plan, lost.starts));
   else if (lost.others.length) {
@@ -136,6 +138,8 @@ async function run(argv) {
   const began = Date.now(), o = readArgs(argv, ['limit']), dir = path.resolve(o.rest[0]), limit = (o.limit === undefined ? LIMIT : numberOf(o.limit, 30, 3600, '--limit')) * 1000;
   const { plan, state, wrong, lost } = loadAll(dir);
   if (wrong.length) { say(wrongLines(dir, wrong)); return 1; }
+  noteWritten(plan, state);
+  writeState(dir, state); // 다시 찍기 전에 적어 둠
   if (nextWork(plan, state) || retryFailed(plan.rows.map((r) => outcome(r, plan, state)), plan, state)) {
     const site = await serveGame(state.target);
     let bw, done;
@@ -154,10 +158,14 @@ function report(argv) {
   const dir = path.resolve(readArgs(argv, []).rest[0]), { plan, state, wrong, lost } = loadAll(dir), out = path.join(dir, 'report.md');
   if (fs.existsSync(out)) fs.unlinkSync(out);
   if (wrong.length) { say(wrongLines(dir, wrong)); return 1; }
+  noteWritten(plan, state);
+  writeState(dir, state);
   const missing = lost.starts.concat(lost.others);
   if (missing.length) { say(NEXT, '빠진 줄이 있어 보고 글을 내지 않음. plan.json 에 더하고 run 을 실행함', rowLines(plan, missing)); return 1; }
   if (nextWork(plan, state)) { say(NEXT, '아직 해 보지 않은 일이 있음. ' + command('run', dir)); return 1; }
-  const outs = plan.rows.map((r) => outcome(r, plan, state)), bad = outs.map((o) => [o, verdictProblem(o)]).filter(([, p]) => p);
+  const outs = plan.rows.map((r) => lapse(freshen(outcome(r, plan, state), state), state)), bad = outs.map((o) => [o, verdictProblem(o)]).filter(([, p]) => p);
+  noteShown(outs, state, bad.filter(([o, p]) => o.worn.length && p === wornHint(o)).map(([o]) => o));
+  writeState(dir, state);
   const pictures = (o) => o.sheets.map((s) => '\n    그림: ' + s.file).join(''), looks = plan.looks.map((l) => lookOutcome(l, state)).map((o, i) => [o, lookProblem(o), i + 1]).filter(([, p]) => p);
   const all = bad.map(([o, p]) => o.row.n + '번 줄: ' + p + pictures(o)).concat(looks.map(([o, p, i]) => 'looks 의 ' + i + '번째: ' + p + pictures(o)));
   if (all.length) { say(wrongLines(dir, all)); return 1; }

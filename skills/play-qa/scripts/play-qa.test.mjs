@@ -1,7 +1,7 @@
 // 브라우저 없이 보는 시험: 화소로 재기, 빠진 줄 찾기, 조작표의 꼴, 판정 거절, 명령의 종료 코드
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -10,7 +10,7 @@ import { biggest, changedCells, drawnCells, busyNear, followsTouch, happenings, 
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { OPEN_SIDE, sheetSize } from "./lens.mjs";
 import { DEVICES, keyOf, leftFor } from "./player.mjs";
-import { lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
+import { freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, closeShape, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
@@ -669,6 +669,136 @@ test("화면에서 본 것이 있으면 확대 그림을 만드는 일이 남고
   p.looks = [{ ...first, at: [500, 360, 280, 30] }];
   for (const i of [1, 2]) { assert.ok(nextWork(p, state), `${i}번째`); nextWork(p, state).put(broke); }
   assert.equal(nextWork(p, state), null, "두 번 만들지 못하면 그만둠");
+});
+
+// 2026-12-28 세션: 첫 촬영의 42번 장을 보고 frame 과 because 를 적은 뒤 다른 줄을 더해 다시 찍었는데, code 만 새 숫자로 고친 것이 통과해 열지 않은 장이 보고에 실림
+/** 이미 다 찍은 것처럼 만든 작업 폴더. 조작이 바뀐 방법은 touch 의 장에서 닿은 새 촬영이 됨. run 과 report 는 진짜 명령 */
+function folder(name, { more = [] } = {}) {
+  const dir = join(tmp, name), file = (n) => join(dir, n), score = { n: 1, device: "pc", kind: "score", guide: 1, do: { play: true }, at: [10, 10, 80, 30], expect: "받으면 1점" }, left = { n: 2, device: "pc", kind: "move", do: { key: "KeyZ" }, expect: "쏨" };
+  const p = plan(["받으면 1점"], [score, left, ...more], { noStart: true }), play = { x: 0, y: 0, w: 900, h: 700 };
+  mkdirSync(dir);
+  writeFileSync(file("state.json"), JSON.stringify({ target: "x", devices: { pc: { play, drawn: 100, boot: 0 } }, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }));
+  let codes = 200;
+  const state = () => JSON.parse(readFileSync(file("state.json"), "utf8")), command = (what) => spawnSync(process.execPath, [join(here, "play-qa.mjs"), what, dir], { encoding: "utf8", env: { ...process.env, CHROME: join(tmp, "no-browser") } });
+  const film = (frame) => {
+    const s = state(), touch = [{ frame, x: 300, y: 600, to: [300, 640], touch: true, lit: true, how: "닿는 자리에서 사라짐" }];
+    while (/게임 화면/.test(nextWork(p, s)?.name)) nextWork(p, s).put({ ok: true, acts: [], play, file: "play.jpg" });
+    for (const row of p.rows) for (const w of waysOf(row, p, s)) {
+      if (s.runs[w.id]) continue;
+      const sheets = [{ file: join(dir, `${row.kind}-${w.id}-look.jpg`), code: String(codes++), must: true }];
+      s.controls[controlId(w)] = [shot(quiet), shot(quiet)];
+      s.runs[w.id] = row.kind === "score" ? [0, 1, 2].map((i) => ({ ok: true, events: touch, frames: 110, every: 200, score: { changes: [] }, ...(i ? {} : { sheets }) })) : [shot(lit), shot(lit)];
+      if (row.kind !== "score") s.sheets[w.id] = { ok: true, sheets };
+    }
+    writeFileSync(file("state.json"), JSON.stringify(s));
+  };
+  const save = () => writeFileSync(file("plan.json"), JSON.stringify(p)), code = (row) => outcome(row, p, state()).code;
+  const run = (frame) => { film(frame); save(); return command("run"); }, report = () => { save(); return command("report"); };
+  /** 조작표를 고친 뒤의 run: 스크립트가 고친 표를 먼저 읽고 그다음 찍음 */
+  const rerun = (frame) => { save(); command("run"); return run(frame); };
+  return { p, score, left, run, rerun, report, code, state };
+}
+const BUG = { verdict: "결함", frame: 42, before: "0", after: "0", because: "42번 장에서 별이 받침에 닿아 사라졌는데 점수가 그대로임" }, FINE = { verdict: "됨", before: "가운데", after: "왼쪽" };
+/** 점수 줄을 42번 장으로 판정한 뒤, 놀 때 쓸 조작이 늘어 7번 장에서 닿는 새 촬영이 된 폴더 */
+function refilmed(name) {
+  const f = folder(name);
+  assert.equal(f.run(42).status, 0);
+  Object.assign(f.score, BUG);
+  Object.assign(f.left, FINE, { code: f.code(f.left) });
+  f.p.rows.push({ n: 3, device: "pc", kind: "move", do: { key: "KeyX" }, expect: "막음" });
+  const again = f.rerun(7);
+  for (const row of f.p.rows) row.code = f.code(row);
+  Object.assign(f.p.rows[2], FINE);
+  return { ...f, again };
+}
+test("다시 찍은 점수 줄: 앞 촬영을 보고 적은 장 번호와 까닭은 code 만 고쳐서는 통과하지 못하고, 지금 그림을 보고 다시 적으면 통과함", () => {
+  const f = refilmed("stale"), bad = f.report();
+  assert.match(f.again.stdout, /1번 줄[^]*다시 적을 것: [^\n]*앞 촬영[^\n]*because, frame/, "run 이 먼저 알려 줌");
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stdout, /고칠 것 1건[^]*- 1번 줄: [^\n]*앞 촬영[^\n]*because, frame[^\n]*"again"/);
+  Object.assign(f.score, { before: "점수 0", after: "점수 0" });
+  assert.equal(f.report().status, 1, "숫자만 고쳐 적은 것");
+  Object.assign(f.score, { frame: 7, because: "7번 장에서 별이 받침에 닿아 사라짐" });
+  const good = f.report();
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /7번 장\(시작하고 약 1\.4초 뒤\)/);
+  assert.doesNotMatch(good.stdout, /42번 장/);
+});
+test("다시 찍은 줄: 까닭만 새로 적고 옛 장 번호를 남기면 돌려보냄. 지금 촬영에서도 그 장이면 번호를 적어 통과함", () => {
+  const f = refilmed("frame");
+  f.score.because = "별이 받침에 닿아 사라졌는데 점수가 그대로임";
+  const bad = f.report();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /1번 줄: [^\n]*그대로인 칸: frame\./);
+  f.score.again = "지금 그림의 42번 장에서도 별이 닿아 사라지고 점수가 0임";
+  const good = f.report();
+  assert.equal(good.status, 0, good.stdout);
+});
+test("다시 찍은 줄: 다시 보아도 같으면 again 으로 통과하고 보고의 근거는 그 글. 앞 촬영에서 적은 again 은 쓰지 못함", () => {
+  const f = refilmed("again");
+  Object.assign(f.score, { again: "지금 그림의 42번 장에서도 별이 닿아 사라짐" });
+  const good = f.report();
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /근거: 지금 그림의 42번 장에서도/);
+  assert.doesNotMatch(good.stdout, /근거: 42번 장에서 별이/);
+  f.p.rows.push({ n: 4, device: "pc", kind: "move", do: { key: "KeyC" }, expect: "숨음", ...FINE });
+  f.rerun(9);
+  for (const row of f.p.rows) row.code = f.code(row);
+  const old = f.report();
+  assert.equal(old.status, 1);
+  assert.match(old.stdout, /1번 줄: [^\n]*because, frame, again/);
+});
+test("다시 찍은 누르기 줄: 앞뒤 그림의 글이 옛 촬영의 것이면 돌려보냄. 다시 찍지 않은 줄은 묻지 않음", () => {
+  const f = folder("press");
+  f.run(42);
+  Object.assign(f.score, BUG, { code: f.code(f.score) });
+  Object.assign(f.left, FINE, { code: f.code(f.left) });
+  assert.equal(f.report().status, 0);
+  f.left.do = { key: "KeyZ", ms: 900 };
+  f.rerun(42);
+  for (const row of f.p.rows) row.code = f.code(row);
+  Object.assign(f.score, { because: "42번 장에서 별이 닿았는데 점수가 0에 머묾" });
+  const bad = f.report();
+  assert.equal(bad.status, 1, bad.stdout);
+  assert.match(bad.stdout, /고칠 것 1건[^]*- 2번 줄: [^\n]*그대로인 칸: before, after\./);
+  f.left.after = "왼쪽 끝";
+  assert.equal(f.report().status, 0, "한 칸이라도 지금 그림을 보고 고쳐 적은 것");
+  Object.assign(f.left, FINE, { because: "지금 그림에서도 막대가 왼쪽 끝에 붙음" });
+  const told = f.report();
+  assert.equal(told.status, 0, told.stdout + told.stderr);
+});
+test("촬영이 그대로면 run 과 report 를 몇 번 해도 묻지 않음. 다른 방법을 더하거나 스크립트가 짚지 않은 장을 고른 것도", () => {
+  const f = folder("same");
+  f.run(7);
+  Object.assign(f.score, BUG, { code: f.code(f.score) }); // 스크립트가 짚은 장은 7번뿐임
+  Object.assign(f.left, FINE, { code: f.code(f.left) });
+  for (const what of [f.report, () => f.rerun(7), f.report]) assert.equal(what().status, 0);
+  f.left.more = [{ key: "KeyZ", ms: 900 }];
+  f.rerun(7);
+  f.left.code = f.code(f.left);
+  const got = f.report();
+  assert.equal(got.status, 0, got.stdout);
+  assert.match(got.stdout, /42번 장\(시작하고/);
+});
+test("게임에 들어가지 못한 줄은 까닭이 적혀 있어도 앞 촬영과 견주지 않음", () => {
+  const { p, state, out } = made({ ...base, verdict: "됨", because: "총알이 나감" }, [[shot(lit), shot(lit)]]);
+  noteShown([out], state);
+  noteWritten(p, state);
+  p.noStart = false;
+  state.enter.pc = { ok: false, tried: ["ㄱ", "ㄴ", "ㄷ"] };
+  noteWritten(p, state);
+  const shut = freshen(outcome(p.rows[0], p, state), state);
+  assert.deepEqual([shut.blocked, shut.worn, verdictProblem(lapse(shut, state))], [true, [], ""]);
+});
+test("다시 찍은 줄을 두 번 돌려보내도 다시 적지 않으면 옛 판정을 쓰지 않고 확인하지 못함 으로 끝냄", () => {
+  const f = refilmed("lapse");
+  for (const i of [1, 2]) assert.equal(f.report().status, 1, `${i}번째`);
+  const last = f.report();
+  assert.equal(last.status, 0, last.stdout);
+  assert.match(last.stdout, /실제 결함 0건[^]*\| 1 \|[^\n]*\| - \| - \|[^\n]*확인하지 못함[^]*1번 줄 확인하지 못함: 다시 찍은 뒤/);
+  assert.doesNotMatch(last.stdout, /42번 장|undefined/);
+  Object.assign(f.score, { frame: 7, because: "7번 장에서 별이 받침에 닿아 사라짐" });
+  assert.match(f.report().stdout, /실제 결함 1건/, "그 뒤에라도 다시 적으면 받음");
 });
 
 test("명령: 인자 오류와 없는 폴더는 2, 브라우저가 없으면 3", () => {
