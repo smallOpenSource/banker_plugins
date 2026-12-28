@@ -9,7 +9,7 @@ import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/s
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
-const kit = new Kit(HERE);
+const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"(?: 8)?`\r?\n$/ });
 after(() => kit.close());
 const NAMES = ["java", "javac", "keytool"];
 const answers = (v) => ({ "java -version": { out: `openjdk version "${v}" 2026-10-20\nOpenJDK Runtime Environment\n` }, "javac -version": { out: `javac ${v}\n` }, "keytool -version": { out: `keytool ${v}\n` } });

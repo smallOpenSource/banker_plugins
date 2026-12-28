@@ -180,7 +180,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 - 명령마다 셸을 새로 띄워 java, javac, keytool 의 판과 자리, `JAVA_HOME` 을 잰다. Linux 와 macOS 는 그 셸이 띄운 `bash -c` 에서도 잰다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
-- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 글에 없는 것은 새 터미널에서 된다거나 안 된다고 적지 않는다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. 글에 없는 것은 새 터미널에서 된다거나 안 된다고 적지 않는다.
 - 새 터미널에서 띄운 스크립트와 `bash -c` 는 export 한 `JAVA_HOME` 을 물려받는다. 환경을 비운 `env -i ... bash -c` 의 결과를 새 터미널에서 안 되는 것으로 적지 않는다.
 - systemd 서비스에는 `/etc/environment` 가 아니라 유닛의 `Environment=JAVA_HOME=...` 를 안내한다.
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.

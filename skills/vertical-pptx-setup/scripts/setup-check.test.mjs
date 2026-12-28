@@ -12,7 +12,7 @@ import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE);
+const kit = new Kit(HERE, { after: /^\[다음 물음\] [^\n]*뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: `[^\n]*[\\/]scripts[\\/]setup-check\.(?:sh|ps1)"`\r?\n$/ });
 after(() => kit.close());
 const OPTIONAL = /^LibreOffice 는 선택이다\. 없어도 덱을 만들고 verify_a4p\.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다\.$/;
 
@@ -69,7 +69,7 @@ for (const shell of RUNNERS) {
     has(python.ok, /pdf-ok/);
     assert.deepEqual(python.no, []);
     const node = kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL))] });
-    has(node.note, /^python-pptx 는 쓸 수 없음\. 빌더는 둘 중 하나면 충분해/);
+    has(node.note, /^python-pptx 는 쓸 수 없음\. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨\. 칠 명령은 없음/);
   });
 
   test(`${shell}: 죽은 확인을 통과로 적지 않고 나머지를 끝까지 잼`, () => {

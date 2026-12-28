@@ -606,6 +606,7 @@
 - `setup-java`: "새 터미널에서 되는 것" 을 물으면 환경을 비운 셸(`env -i`)의 결과로 스크립트와 `bash -c` 에서 `JAVA_HOME` 이 비어 있다고 답하고, systemd 서비스에 `/etc/environment` 를 권하던 것. 새 터미널을 재는 명령이 Windows 에만 있었다. 이제 동봉한 스크립트가 세 OS 에서 새 터미널의 java, javac, keytool, `JAVA_HOME` 을 재고(Linux 와 macOS 는 거기서 띄운 `bash -c` 까지) 보낼 글을 낸다.
 - `vertical-pptx-setup`: 빌더(pptxgenjs, python-pptx)가 이미 있는지 보지 않고 설치부터 하던 것. 이제 감지가 있는 빌더의 판과 자리를 한 줄로 내고, 하나라도 있으면 깔지 않고 검증으로 간다.
 - `setup-sandbox`: 새 셸에서 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 답하던 것. 확인 스크립트의 끝과 검증 절에 글에 없는 것은 그렇게 적지 말라고 적었다. git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것도 고쳐, git 이 없으면 그렇다고 알리고 넘어간다.
+- `vertical-pptx-setup`, `setup-sandbox`, `setup-python`, `setup-java`: 뒤이어 "새 터미널에서 되나" 를 물으면 다시 재지 않고 앞의 결과를 옮기던 것. 이제 확인 스크립트가 출력의 맨 끝에 같은 명령을 다시 돌리라고 적는다. `vertical-pptx-setup` 은 pptxgenjs 로 충분할 때 없는 python-pptx 를 깔라고 하던 것도 고쳐, 칠 명령이 없다고 적는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

@@ -35,10 +35,11 @@ Test-Git
 Test-Codex
 Say note 'Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음'
 Say note 'Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함'
-# Write-Result 가 출력 인코딩을 되돌리므로, 아래 한 줄까지 UTF-8 로 쓰고 여기서 되돌림
+# Write-Result 가 출력 인코딩을 되돌리므로, 아래 두 줄까지 UTF-8 로 쓰고 여기서 되돌림
 $old = $script:NsOldEncoding
 $script:NsOldEncoding = New-Object Text.UTF8Encoding $false
 Write-Result
+[Console]::Out.WriteLine("[다음 물음] 위의 글은 지금 잰 것임. `"새 터미널에서 되나`" 같은 뒤의 물음에는 이 글을 기억으로 옮기지 말고 같은 명령을 그때 다시 돌려 새 글을 보냄: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"``")
 # 이 스킬만의 마지막 줄. 재지 않은 것을 새 셸에서 확인했다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
 [Console]::Out.WriteLine('[적을 때] [보낼 글] 에 없는 것은 새 셸에서 확인했다고 적지 않음')
 try { [Console]::OutputEncoding = $old } catch { }
