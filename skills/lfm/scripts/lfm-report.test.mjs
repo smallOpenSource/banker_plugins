@@ -1,18 +1,28 @@
 // lfm-report.mjs: "관점별 자료" 표를 아래 표에서 계산하고, 어긋난 줄이 있으면 답을 내지 않음
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { fill, review } from "./lfm-report.mjs";
+import { fill, review, twoIn } from "./lfm-report.mjs";
 import { keep } from "./page-text.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
-const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: "utf8" });
+// 시험을 돌리는 세션의 기록을 읽지 않게 함
+const ENV = { ...process.env };
+delete ENV.CLAUDE_CODE_SESSION_ID;
+delete ENV.CODEX_THREAD_ID;
+const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, env: ENV, encoding: "utf8" });
 const run = (...args) => runIn(undefined, ...args);
+// new 가 만든 폴더. new 가 실패하면 경로가 비고, 그 경로로 쓰는 시험이 현재 폴더에 파일을 남기므로 여기서 멈춤
+const newDir = (r) => {
+  const dir = r.stdout.trim();
+  assert.ok(r.status === 0 && isAbsolute(dir) && existsSync(dir), `new 가 폴더를 만들지 못함: ${r.stderr}`);
+  return dir;
+};
 
 // 관점 표는 일부러 틀림: GitHub 의 품질 기준은 아래 표에 줄이 없음
 const GOOD = `# 전문가 작업 방식: DB 이관
@@ -171,7 +181,7 @@ test("중심 방법: 빈 칸과 표에 없는 이름은 걸리고, 못 찾음에
 
 test("new 에 적은 중심 방법이 결과에서 빠지면 check 가 알림", () => inDir((file) => {
   assert.equal(run("new").status, 2, "방법 없이는 만들지 않음");
-  const dir = run("new", "리허설", "되돌리기", "이중 쓰기").stdout.trim();
+  const dir = newDir(run("new", "리허설", "되돌리기", "이중 쓰기"));
   try {
     writeFileSync(file, GOOD);
     assert.equal(run("check", file).status, 0);
@@ -187,8 +197,8 @@ test("new 에 적은 중심 방법이 결과에서 빠지면 check 가 알림", 
 
 test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처음 목록을 지킴", () => inDir((file) => {
   writeFileSync(file, GOOD);
-  const first = run("new", "리허설", "이중 쓰기").stdout.trim();
-  const again = run("new", "리허설").stdout.trim();
+  const first = newDir(run("new", "리허설", "이중 쓰기"));
+  const again = newDir(run("new", "리허설"));
   try {
     assert.doesNotMatch(run("check", file, again).stdout, /조사 전에 적은 방법/, "앞의 폴더로 아직 검사하지 않았으면 매이지 않음");
     writeFileSync(file, GOOD);
@@ -257,14 +267,88 @@ test("보낼 글은 표지 사이에 있고, 할 일은 출력의 맨 끝에 옴
   });
   withPages(GOOD, ({ dir, file, check }) => {
     sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
-    const done = check();
+    const done = shared(dir, check);
     assert.equal(done.status, 0, done.stdout);
     assert.ok(done.stdout.slice(done.stdout.indexOf("[지금 할 일]")).includes(` clean "${dir}" "${file}" 을 실행한 뒤 `), done.stdout);
     assert.match(run("clean", dir, file).stdout, /임시 폴더를 지움[^\n]*\n\[지금 할 일\] check 가 낸 "\[보낼 글\]" 과[^\n]*글자 그대로 답으로 보냄[^\n]*\n$/);
   });
-  const none = run("new", "리허설").stdout.trim();
+  const none = newDir(run("new", "리허설"));
   assert.doesNotMatch(run("clean", none).stdout, /보낼 글/, "결과 없이 끝낼 때는 보낼 글이 없음");
 });
+
+test("폴더나 파일 이름이 비면 쓰는 법을 알리고, 현재 폴더에 아무것도 쓰지 않음", () => inDir((file) => {
+  writeFileSync(file, GOOD);
+  const cwd = join(dirname(file), "cwd");
+  mkdirSync(cwd);
+  for (const args of [["check", file, ""], ["check", "", ""], ["fetch", "", "https://a.example/gh"], ["clean", ""], ["clean", "", file], ["new", ""]]) {
+    const r = runIn(cwd, ...args);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /^쓰기: node lfm-report\.mjs/, args.join(" "));
+  }
+  assert.deepEqual(readdirSync(cwd), []);
+  assert.equal(readFileSync(file, "utf8"), GOOD);
+}));
+
+// 2026-12-28 Rocky 8 세션: ultra-interview 가 부른 lfm 이 검사에 걸리자 clean 을 부르고, 그 사정을 답으로 보내고 턴을 끝냄
+const NEXT = "masters 에 적고 실행함: node '/a b/interview.mjs' ask '/t/items.json'";
+const lastOf = (out) => out.trimEnd().split("\n").pop();
+const goesOn = (r) => {
+  const line = lastOf(r.stdout);
+  assert.match(line, /^이 글로 답하거나 턴을 끝내지 않음\. 지금 할 일: /, r.stdout + r.stderr);
+  assert.ok(line.endsWith(NEXT), line);
+  assert.doesNotMatch(r.stdout, /\[보낼 글\]|답으로 보냄/);
+  return line;
+};
+
+test("부른 스킬이 있으면 걸린 check 와 그 뒤 clean 의 마지막 줄이 그 스킬의 다음 할 일이고, 조사 못 함과 연 주소를 넘김", () => {
+  withPages(GOOD, ({ dir, file, check, edit }) => {
+    writeFileSync(join(dir, "raw-opened.tsv"), "https://a.example/gh?token=abc\t본문을 받음\nhttps://b.example/gl\tHTTP 403\n");
+    edit("| M-2 |", "| M-3 |");
+    const form = check();
+    assert.equal(form.status, 1);
+    assert.ok(goesOn(form).includes(` clean "${dir}" 을 실행한 뒤 `));
+    edit("| M-3 |", "| M-2 |");
+    const read = check();
+    assert.match(read.stdout, /^관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음/);
+    goesOn(read);
+    goesOn(run("fetch", dir, "주소가 아님"));
+    const done = run("clean", dir, file);
+    goesOn(done);
+    assert.match(done.stdout, /\n\[넘길 글\]\n전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음\)\n- https:\/\/a\.example\/gh: 본문을 받음\n- https:\/\/b\.example\/gl: HTTP 403\n\[넘길 글 끝\]\n/);
+    assert.ok(!existsSync(dir));
+  }, PAGES, "--next", NEXT);
+});
+
+test("부른 스킬이 있으면 지난 check 는 넘길 글을 내고, check 와 clean 의 마지막 줄이 다음 할 일임", () => withPages(GOOD, ({ dir, file, check }) => {
+  sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+  const done = shared(dir, check);
+  assert.equal(done.status, 0, done.stdout);
+  assert.ok(goesOn(done).includes(`지금 할 일: node "${script}" clean "${dir}" 을 실행한 뒤 `));
+  assert.match(done.stdout, /\n\[넘길 글\]\n[^]*\| M-1 \|[^]*\n\[넘길 글 끝\]\n/);
+  const end = run("clean", dir, file);
+  assert.ok(goesOn(end).endsWith(`지금 할 일: ${NEXT}`));
+  assert.doesNotMatch(end.stdout, /조사 못 함/);
+}, PAGES, "--next", NEXT));
+
+test("--next 는 어디에 두어도 되고, 방법으로 세지 않고, 같은 결과 파일의 새 폴더가 물려받음. 값이 없으면 만들지 않음", () => inDir((file) => {
+  for (const bad of [["리허설", "--next"], ["--next", NEXT], ["리허설", "--다음", NEXT]]) assert.equal(run("new", ...bad).status, 2, bad.join(" "));
+  const first = newDir(run("new", "--next", NEXT, "이중 쓰기")), again = newDir(run("new", "이중 쓰기"));
+  try {
+    writeFileSync(file, GOOD);
+    const r = run("check", file, first);
+    assert.match(r.stdout, /줄이 없음: 이중 쓰기\. /);
+    goesOn(r);
+    goesOn(run("check", file, again));
+    goesOn(run("clean", again));
+  } finally { run("clean", first); run("clean", again); }
+}));
+
+test("혼자 부른 lfm: 글이 나온 적이 없으면 clean 이 그것을 보내라고 하지 않고 조사 못 함을 알리게 함", () => withPages(GOOD, ({ dir, file, check }) => {
+  assert.doesNotMatch(check().stdout, /지금 할 일/);
+  const { stdout } = run("clean", dir, file);
+  assert.match(sent(stdout), /^전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(/);
+  assert.match(lastOf(stdout), /^\[지금 할 일\] check 가 글을 낸 적이 없어 조사 못 함을 알림\. "\[보낼 글\]"/);
+}));
 
 // 공통 관행의 두 줄을 그룹 고유 관행으로 옮긴 결과. more 는 "공통 관행" 절에 쓸 글
 const apart = (more = "", view = "검토와 검증") => GOOD.replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, () => `## 공통 관행\n${more}\n\n`)
@@ -304,7 +388,7 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
   const sub = join(work, "작업");
   mkdirSync(sub);
   writeFileSync(join(sub, "README.md"), "x");
-  const made = runIn(sub, "new", "리허설").stdout.trim();
+  const made = newDir(runIn(sub, "new", "리허설"));
   mkdirSync(join(made, "pdf"));
   writeFileSync(join(made, "pdf", "쪽.html"), "x");
   writeFileSync(join(sub, "lfm.md"), "x");
@@ -313,7 +397,7 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
   assert.ok(!existsSync(made));
   assert.equal(runIn(sub, "clean", made, "lfm.md").status, 0, "두 번 돌려도 됨");
 
-  const again = runIn(sub, "new", "리허설").stdout.trim();
+  const again = newDir(runIn(sub, "new", "리허설"));
   writeFileSync(join(sub, "lfm-src-0.txt"), "x");
   mkdirSync(join(sub, "out"));
   writeFileSync(join(sub, "out", "m.md"), "x");
@@ -352,8 +436,8 @@ const PERCONA = GOOD.replace("| Stripe | 이관 글 공개", "| Percona | 도구
 
 ## 계획 적용 항목`);
 // new 로 만든 폴더에 원문을 두고, 표시는 출력에서 읽음
-function withPages(text, fn, pages = PAGES) {
-  const dir = run("new", "리허설").stdout.trim(), file = join(dir, "lfm.md");
+function withPages(text, fn, pages = PAGES, ...more) {
+  const dir = newDir(run("new", "리허설", ...more)), file = join(dir, "lfm.md");
   try {
     for (const [url, body] of Object.entries(pages)) keep(dir, url, body);
     writeFileSync(file, text);
@@ -363,6 +447,14 @@ function withPages(text, fn, pages = PAGES) {
 const idOf = (out, name) => new RegExp(`^([0-9a-f]{6}) \\| [^|]+ \\| ${name}`, "m").exec(out)?.[1];
 const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]);
 const sheet = (dir, lines) => writeFileSync(join(dir, "read.md"), lines.map((l) => l.join(" | ")).join("\n"));
+const more = (dir, line) => appendFileSync(join(dir, "read.md"), `\n${line.join(" | ")}`);
+// 줄마다 뜻을 적은 뒤, GOOD 의 공통 관행 하나를 구절의 낱말로 견주고 다시 검사함
+function shared(dir, check) {
+  const ask = check();
+  assert.match(ask.stdout, /^공통 관행 1개의 구절들이 같은 일을 말하는지 아직 견주지 않음[^]*무엇을 /);
+  more(dir, [idsIn(ask.stdout)[0], "test on a", "run on a", "같음"]);
+  return check();
+}
 
 test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지 적기 전에는 답을 내지 않음", () => withPages(PERCONA, ({ dir, check, edit }) => {
   const first = check();
@@ -395,7 +487,7 @@ test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지
   const again = check().stdout, fresh = idsIn(again);
   assert.equal(fresh.length, 2, "이름을 고친 줄만 다시 물음");
   sheet(dir, [...rest, trigger, [fresh[0], "gh-ost", "gh-ost 자신의 쓰기", "when throttling", "같음"], [fresh[1], "the tool", "원본", "If there are any errors", "같음"]]);
-  const done = check();
+  const done = shared(dir, check);
   assert.equal(done.status, 0, done.stdout + done.stderr);
   assert.doesNotMatch(sent(done.stdout), /대조하지 못함|[0-9a-f]{6} \|/, "모두 대조했으면 보낼 글은 전과 같음");
 }));
@@ -414,7 +506,7 @@ test("받은 원문에 없는 구절은 돌려보내고, 원문을 못 받은 �
     const next = check().stdout;
     assert.match(next, /앞뒤 문장을 보지 못함\(원문을 받지 않음\)/);
     sheet(dir, idsIn(next).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
-    const done = check();
+    const done = shared(dir, check);
     assert.equal(done.status, 0, done.stdout);
     const line = "- 원문과 대조하지 못함: https://c.example/st (원문을 받지 않음)";
     assert.ok(sent(done.stdout).trimEnd().endsWith(line), done.stdout);
@@ -433,12 +525,157 @@ test("fetch: 연결되지 않으면 종료 1 이고, check 는 까닭을 한계�
     assert.equal(got.status, 1, got.stdout + got.stderr);
     assert.equal(got.stdout.match(/\[받지 못함\]/g).length, 3);
     sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
-    const done = check();
+    const done = shared(dir, check);
     assert.equal(done.status, 0, done.stdout);
     assert.match(sent(done.stdout), /- 원문과 대조하지 못함: http:\/\/127\.0\.0\.1:1\/gh, [^\n]*\(curl[^\n]*\)$/m);
   }, {});
   inDir((file) => assert.equal(run("fetch", dirname(file), "https://a.example/").status, 2, "new 가 만들지 않은 폴더에는 받지 않음"));
   withPages(GOOD, ({ dir }) => { for (const args of [[], ["file:///etc/hosts"], ["https://a.example/", "--find"]]) assert.equal(run("fetch", dir, ...args).status, 2, args.join(" ")); }, {});
+});
+
+// Windows 의 curl 8 이 낸 글. 주소마다 시간이 달라 같은 까닭이 한 줄로 묶이지 않음. curl 대신 이 글을 내므로 OS 와 curl 의 판에 기대지 않음
+test("fetch: 오류 글의 걸린 시간과 받은 양은 빼고, 같은 까닭의 주소를 한 줄로 묶음", () => withPages(GOOD, ({ dir, check }) => {
+  const urls = ["https://a.example/gh", "https://b.example/gl", "https://c.example/st"], fake = join(dir, "fake-curl.cjs");
+  writeFileSync(fake, `const cp = require("node:child_process"), real = cp.spawnSync; let n = 0;
+cp.spawnSync = (name, ...rest) => (name === "curl" ? { status: 28, stdout: "", stderr: ["curl: (28) Operation timed out after 2311 milliseconds with 0 bytes received", "curl: (28) Operation timed out after 30002 ms with 12 out of 345 bytes received", "curl: (28) Operation timed out"][n++] + "\\n" } : real(name, ...rest));
+require("node:module").syncBuiltinESMExports();`);
+  check();
+  const got = spawnSync(process.execPath, ["-r", fake, script, "fetch", dir, ...urls], { env: ENV, encoding: "utf8" });
+  assert.equal(got.stdout, urls.map((u) => `[받지 못함] ${u}: curl: (28) Operation timed out\n`).join(""), got.stderr);
+  const next = check().stdout;
+  assert.doesNotMatch(next, /2311|30002|bytes/);
+  sheet(dir, idsIn(next).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+  const done = shared(dir, check);
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), /^- 원문과 대조하지 못함: https:\/\/a\.example\/gh, https:\/\/b\.example\/gl, https:\/\/c\.example\/st \(curl: \(28\) Operation timed out\)$/m);
+}, {}));
+
+// ---------- 공통 관행, 뒤집은 판정, 연 것과 검색한 것, 끝 ----------
+
+test("공통 관행의 이름 하나에 일이 둘 붙으면 걸리고, 한 가지 일은 지남", () => {
+  // 실제 세션들(2026-12-26~28)의 이름
+  for (const two of ["컷오버 시점을 운영자가 통제하고 구간은 짧게", "듀얼 라이트와 데이터 검증", "단계적 전환과 되돌리기", "단계적 트래픽 전환 및 롤백", "확장 후 축소: 새 구조를 먼저 추가하고, 옛 구조 제거는 다음 배포 이후로 나눔"]) assert.equal(twoIn(two)?.length, 2, two);
+  for (const one of ["읽기 전환 전에 결과를 대조하고 검증", "호환 단계를 나눠 배포(expand-contract)", "성공 확인 뒤에만 옛 구조 제거", "원본과 대상 데이터 비교", "부하와 복제 지연을 보고 작업을 늦춤", "한 번에 옮기지 않고 묶음으로 나눔", "읽기와 쓰기 분리", "사전 검증과 점진적 복제를 거친 뒤 컷오버한다"]) assert.equal(twoIn(one), null, one);
+  const named = (n) => review(GOOD.replace(/복제본에서 먼저 시험/g, n)).problems.join("\n");
+  assert.match(named("컷오버 시점을 운영자가 통제하고 구간은 짧게"), /^공통 관행: 이름 하나에 일이 둘 붙음: "컷오버 시점을 운영자가 통제하고" \/ "구간은 짧게"\.[^\n]*"그룹 고유 관행" 으로 옮김\. 공통 관행은 0건도 맞음$/);
+  assert.equal(named("읽기 전환 전에 결과를 대조하고 검증"), "");
+  assert.equal(problems("| 네 단계 이관 | 작업 순서 |", "| 네 단계 이관 | 작업 순서 |"), "", "그룹 고유 관행의 이름은 보지 않음");
+});
+
+test("중심 방법이 표와 다르면 표의 이름은 두고 칸을 맞추라고 알림", () => {
+  const said = review(GOOD.replace("| 리허설 | 복제본에서 먼저 시험 |", "| 리허설 | 먼저 해 봄 |").replace("| 나눠 옮기기 | 네 단계 이관 |", "| 나눠 옮기기 | 나눔 |")).problems;
+  assert.equal(said.length, 1);
+  assert.match(said[0], /중심 방법 1, 2번째 줄:[^\n]*아래 표의 이름은 구절이 말하는 대로 두고, 이 칸을 그 이름에[^\n]*방법의 이름을 아래 표로 옮기지 않음[^\n]*"네 단계 이관"/);
+});
+
+test("이번에 연 것을 열지 않았다고 적으면 걸림", () => {
+  const opened = [{ url: "https://docs.example.com/manual/renameCollection/", result: "본문을 받음" }, { url: "https://gitlab.example/doc/avoiding_downtime", result: "본문을 받음" }];
+  const said = (items) => review(swap("- 웹 검색: 됨", `- 웹 검색: 됨\n- 열지 않은 1차 자료: ${items}`), [], { opened: () => opened, searches: () => [] }).problems;
+  for (const bad of ["https://docs.example.com/manual/renameCollection", "Example 공식 renameCollection 문서(잠금, 커서 중심이라 쓰지 않음)", "Shopify Engineering URL(404)", "GitHub 글, 403 으로 막힘"]) {
+    assert.equal(said(bad).length, 1, bad);
+    assert.match(said(bad)[0], /^한계: "열지 않은 1차 자료" 에 이번에 연 것이 있음: [^\n]*읽지 못한 1차 자료: <연 주소> \(<받은 응답>\)/, bad);
+  }
+  assert.equal(said("Example 공식 renameCollection 문서(잠금; 커서); Shopify Engineering URL(404); GitLab 핸드북").length, 2, "항목마다 봄");
+  for (const ok of ["없음", "GitLab 다중 DB 핸드북 쪽(검색 결과에서만 확인)", "gh-ost README 의 잠금 절", "https://docs.example.com/other", "마이그레이션 책(430쪽)", "GitLab migration style guide"]) assert.deepEqual(said(ok), [], ok);
+});
+
+test("반대 근거: 읽지 못한 검색과, 이 대화에서 하지 않은 검색어는 걸림. 기록이 없으면 가리지 않음", () => {
+  const cell = "찾지 못함(gh-ost replica test incident)";
+  const said = (counter, ...made) => review(swap(cell, counter), [], { opened: () => [], searches: () => made }).problems.join("\n");
+  assert.match(said("찾지 못함(검색어: replica failure; Google 검색이 자동 확인 페이지를 반환해 본문을 읽지 못함)"), /공통 관행 1번째 줄: "찾지 못함" 인데 찾은 결과를 읽지 못했다고 함/);
+  assert.match(said("찾지 못함(검색어: replica failure)", "zero downtime migration"), /^공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "replica failure"\. 지금 검색해/);
+  for (const made of [["Replica  failure"], ["gh-ost replica failure 2026"], ["curl 'https://s.example/?q=replica failure'"], []]) assert.equal(said("찾지 못함(검색어: replica failure)", ...made), "", made.join());
+  assert.equal(said("찾지 않음(검색이 봇 확인 쪽을 냄)", "zero downtime"), "");
+});
+
+test("check 가 세션 기록과 fetch 의 기록을 읽어 연 것과 검색한 것을 가림", () => inDir((file) => {
+  const config = join(dirname(file), "config"), project = join(config, "projects", "p");
+  mkdirSync(project, { recursive: true });
+  const row = (name, input) => JSON.stringify({ message: { content: [{ type: "tool_use", id: name, name, input }] } });
+  writeFileSync(join(project, "s-1.jsonl"), [row("WebSearch", { query: "zero downtime migration" }), row("ToolSearch", { query: "select:WebFetch" })].join("\n"));
+  const dir = newDir(run("new", "리허설"));
+  try {
+    assert.equal(run("fetch", dir, "http://127.0.0.1:1/old-guide").status, 1);
+    writeFileSync(file, swap("찾지 못함(gh-ost replica test incident)", "찾지 못함(검색어: replica failure)").replace("- 웹 검색: 됨", "- 웹 검색: 됨\n- 열지 않은 1차 자료: http://127.0.0.1:1/old-guide"));
+    const r = spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_SESSION_ID: "s-1" }, encoding: "utf8" });
+    assert.match(r.stdout, /^고칠 것 2개[^]*검색한 기록이 없음: "replica failure"[^]*이번에 연 것이 있음: http:\/\/127\.0\.0\.1:1\/old-guide \(http:\/\/127\.0\.0\.1:1\/old-guide, curl/);
+    assert.match(r.stdout, /\n\n\[다음 할 일\] 답을 보낼 때가 아님\. [^\n]* 실행함: node "[^"]+" check "[^"]+" "[^"]+"\n$/);
+  } finally { run("clean", dir); }
+}));
+
+const plainRow = (i) => [i, "적혀 있지 않음", "단계", "늘", "같음"];
+
+test("다름이라고 적은 줄은 이름과 구절이 그대로면 같음으로 바꿔도 돌아오고, 새 폴더에서도 이어짐", () => inDir((file) => {
+  const dirs = [newDir(run("new", "리허설"))];
+  const check = (dir) => run("check", file, dir).stdout;
+  try {
+    for (const [url, body] of Object.entries(PAGES)) keep(dirs[0], url, body);
+    writeFileSync(file, GOOD);
+    const first = check(dirs[0]), id = idOf(first, "네 단계"), rows = idsIn(first).map(plainRow);
+    sheet(dirs[0], rows.map((r) => (r[0] === id ? [...r.slice(0, 4), "다름"] : r)));
+    assert.match(check(dirs[0]), /네 단계 이관\): 글과 다르다고 적은 줄임/);
+    sheet(dirs[0], rows);
+    assert.match(check(dirs[0]), /적은 줄에 고칠 것 1개:\n[^\n]*네 단계 이관\): 앞에서 "다름" 이라고 적은 것인데 이름도 구절도 그대로임/);
+    dirs.push(newDir(run("new", "리허설")));
+    for (const [url, body] of Object.entries(PAGES)) keep(dirs[1], url, body);
+    sheet(dirs[1], rows);
+    assert.match(check(dirs[1]), /네 단계 이관\): 앞에서 "다름"/);
+    writeFileSync(file, GOOD.replace(/네 단계 이관/g, "단계를 넷으로 나눔"));
+    const renamed = check(dirs[1]);
+    assert.deepEqual(idsIn(renamed).length, 1);
+    more(dirs[1], plainRow(idsIn(renamed)[0]));
+    assert.match(check(dirs[1]), /^공통 관행 1개의 구절들이/, "이름을 고치면 지남");
+  } finally { dirs.forEach((d) => run("clean", d)); }
+}));
+
+test("공통 관행은 구절마다 그 일의 낱말을 옮겨야 하고, 다르면 그룹 고유 관행으로 옮겨 0건으로 지남", () => withPages(GOOD, ({ dir, file, check }) => {
+  sheet(dir, idsIn(check().stdout).map(plainRow));
+  const ask = check().stdout, id = idsIn(ask)[0];
+  assert.match(ask, /\| 공통 관행 \| 복제본에서 먼저 시험\n {2}1번 GitHub: 누가 [^\n]*무엇을 단계[^\n]*\n {5}구절: "test on a \| replica"\n {2}2번 GitLab: /);
+  assert.match(ask, /공통 관행은 0건도 맞음\. 억지로 묶지 않음/);
+  more(dir, [id, "replica", "stale", "같음"]);
+  assert.match(check().stdout, /2번 칸\("stale"\)이 2번 구절에 없음/);
+  more(dir, [id, "replica", "없음", "다름"]);
+  assert.match(check().stdout, /그룹마다 다른 일이라고 적은 관행임\. 줄들을 "그룹 고유 관행" 으로 옮기거나/);
+  more(dir, [id, "replica", "clone", "같음"]);
+  assert.match(check().stdout, /앞에서 "다름" 이라고 적은 것인데/);
+  const [moved] = [...GOOD.matchAll(/^\| 복제본에서 먼저 시험 \| 검토와 검증 \|.*\n/gm)].map((m) => m[0]).join("").split("\n\n");
+  writeFileSync(file, GOOD.replace(moved, "").replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, "## 공통 관행\n- 겹치는 관행 없음: 검토와 검증, 하나는 도구의 시험이고 하나는 배포 전 확인임\n\n")
+    .replace("\n## 품질 기준 후보", () => `${moved.replace(/ \| [^|]*\|$/gm, " |")}\n## 품질 기준 후보`));
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.doesNotMatch(done.stdout, /걸린 채 남은 것|확인 못 함/, "표를 옮긴 줄은 다시 묻지 않음");
+}));
+
+test("고치지 않고 되풀이하면 열 번 안에 끝나고, 남은 것이 한계와 적용 항목에 드러남. 고치면 지워짐", () => {
+  const two = "시험을 먼저 하고 짧게 전환";
+  withPages(GOOD.replace(/복제본에서 먼저 시험/g, two), ({ dir, file, check }) => {
+    const outs = [];
+    do { outs.push(check()); } while (outs[outs.length - 1].status === 1 && outs.length < 20);
+    assert.equal(outs.filter((o) => /^고칠 것/.test(o.stdout)).length, 5);
+    assert.ok(outs.length <= 12, String(outs.length));
+    const answer = sent(outs[outs.length - 1].stdout);
+    for (const s of [`| M-1 | ${two} (확인 못 함) | 적용 |`, "이 가운데 2줄은 근거를 확인하지 못함", `- 검사에서 걸린 채 남은 것: 공통 관행: 이름 하나에 일이 둘 붙음: "시험을 먼저 하고" / "짧게 전환"\n`, `- 검사에서 걸린 채 남은 것: ${two} (GitHub, GitLab): 구절이 이 관행을 말하는지 가리지 못함`]) assert.ok(answer.includes(s), s + "\n" + answer);
+    assert.equal(check().stdout, outs[outs.length - 1].stdout, "되풀이해도 표시와 줄이 늘지 않음");
+    writeFileSync(file, readFileSync(file, "utf8").replaceAll(two, "복제본에서 먼저 시험"));
+    sheet(dir, idsIn(check().stdout).concat(idsIn(outs.find((o) => /^관행/.test(o.stdout)).stdout)).map(plainRow));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /걸린 채 남은 것|확인 못 함/);
+  });
+});
+
+test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
+  for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
+    withPages(text, ({ dir, check }) => {
+      writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5, read: 5 } }));
+      let r = check();
+      for (let i = 0; i < 4 && r.status === 1; i += 1) r = check();
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.match(sent(r.stdout), /- 검사에서 걸린 채 남은 것: /);
+      assert.doesNotMatch(sent(r.stdout), /undefined|NaN/);
+    });
+  }
 });
 
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {

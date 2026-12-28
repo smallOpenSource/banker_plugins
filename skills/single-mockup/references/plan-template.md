@@ -100,7 +100,7 @@
 | 경로 | 내용 |
 |---|---|
 | `<작업 폴더>/out/<이름>.html` | 단일 파일. 받는 팀에 넘김 |
-| `<작업 폴더>/out/handoff.md` | 받는 팀 안내. [handoff-template.md](handoff-template.md) 가로줄 아래 |
+| `<작업 폴더>/out/handoff.md` | 받는 팀 안내. `handoff.mjs` 가 [handoff-template.md](handoff-template.md) 로 낸 초안의 칸을 채움 |
 | `<작업 폴더>/out/handoff.sha256` | 단일 파일의 sha256 한 줄. 받는 팀에 넘김 |
 | `<작업 폴더>/out/build.json`, `check.json`, `compare.json` | 빌드, 검사, 비교 보고. 넘기지 않음 |
 | `<작업 폴더>/mock.json` | 응답 표. 단일 파일 안에 들어감 |

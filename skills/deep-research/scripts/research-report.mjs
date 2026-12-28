@@ -4,7 +4,8 @@
 //   node research-report.mjs new             임시 폴더를 만들고, 주장을 쓸 research.json 의 경로와 꼴을 냄
 //   node research-report.mjs check <파일>     주장, 검증자의 표, 마무리(finish.json)를 차례로 봄. 모두 되면 "[보낼 글]" 과 "[보낼 글 끝]" 사이에
 //                                            보고서를 내고, 옆의 report.md 에도 씀
-//   node research-report.mjs offline <파일>   웹 조사를 못 할 때의 글을 냄. 파일(offline.json)에는 해 본 것과 받은 오류만 적음. 다시 하는 방법은 고정된 말임
+//   node research-report.mjs offline <파일>   웹 조사를 못 할 때의 글을 냄. 파일(offline.json)에는 해 본 것과 받은 오류만 적음. 다시 하는 방법은 고정된 말임.
+//                                            연결되지 않았다고 적었으면 그 주소들을 직접 열어 보고, 응답이 오면 받지 않음
 //   node research-report.mjs vote <표 파일>   검증자가 자기 답의 꼴을 스스로 봄
 //   node research-report.mjs fetch <research.json 이나 표 파일> <주소>... [--find <찾을 말>]
 //                                            쪽의 원문을 curl 로 받아 그 파일 옆 raw 폴더에 글로 두고, 찾은 말의 둘레를 보임
@@ -18,7 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compare, fetchPages } from './page-text.mjs';
+import { answerOf, compare, fetchPages } from './page-text.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -361,7 +362,7 @@ const listOf = (problems) => problems.map((p) => `- ${p}`).join('\n');
 
 function start() {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-research-')), 'research.json');
-  todo('', `검색하고 쪽을 열어(SKILL.md 의 1~3단계), 읽은 대목이 있는 주장을 ${file} 에 아래 꼴로 적은 뒤 실행함: ${command('check', file)}\n쪽이 잘려 필요한 절이 오지 않았거나 원문의 글자가 필요하면 받아서 찾음: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n본문을 읽은 쪽이 하나도 없어 끝낼 때는(SKILL.md 의 웹 관문) 대신 실행함: ${command('offline', path.join(path.dirname(file), 'offline.json'))}\n${CLAIMS_SHAPE}`);
+  todo('', `검색하고 쪽을 열어(SKILL.md 의 1~3단계), 읽은 대목이 있는 주장을 ${file} 에 아래 꼴로 적은 뒤 실행함: ${command('check', file)}\n셸로 쪽을 열 때는 curl 을 직접 쓰지 않고 이것으로 받음(여러 주소를 한 번에 줄 수 있고, 저장할 자리는 스크립트가 정함): ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n웹 도구의 답이 잘려 필요한 절이 오지 않았거나 원문의 글자가 필요할 때도 같은 명령임.\n본문을 읽은 쪽이 하나도 없어 끝낼 때는(SKILL.md 의 웹 관문) 대신 실행함: ${command('offline', path.join(path.dirname(file), 'offline.json'))}\n${CLAIMS_SHAPE}`);
   return 0;
 }
 
@@ -491,6 +492,9 @@ const OFFLINE_SHAPE = `{
 }`;
 const GOT_ANSWER = /(?:HTTP|error|status|code)[^\d\n]{0,10}[45]\d\d\b/i; // 404, 403 같은 응답. 프록시가 막은 것은 아래에서 뺀다
 
+// 받은 것을 저장하지 못한 오류. 데이터가 왔으므로 웹은 열린 것이다. 네트워크의 권한 오류(connect EACCES 등)는 들지 않는다
+const NOT_SAVED = /fail(?:ure|ed) (?:writing|to (?:write|open|create))|error writing|write error|returned error on write|can't open .*file|no space left|disk (?:is )?full|quota exceeded|read-only file system|\b(?:ENOSPC|EROFS|EDQUOT)\b/i;
+
 function triedProblems(t, i, cause) {
   const at = `tried ${i + 1}번째`, error = text(t.error), other = Object.keys(t).filter((k) => !['tool', 'url', 'error'].includes(k));
   return [
@@ -524,10 +528,34 @@ export function reviewOffline(data) {
   return wrong.length ? wrong : gateProblems(text(data.cause), tried);
 }
 
-export function renderOffline(data) {
+export function renderOffline(data, blind = '') {
   const lines = [...new Set(data.tried.map((t) => `\`${text(t.tool)}\`${t.url ? ` ${parsed(text(t.url)).hostname}` : ''}: ${text(t.error) || '이 세션의 도구 목록에 없음'}`))];
   const why = text(data.cause) === '도구 없음' ? 'Claude Code 의 `WebSearch` 와 `WebFetch` 가 이 세션에 없음' : lines[0];
-  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
+  return [`웹 조사 불가: ${why}`, '- 해 본 것:', ...lines.map((l) => `  - ${l}`), `- 다시 하려면: ${AGAIN[text(data.cause)]}`, ...(blind ? [`- 확인하지 못함: 위의 오류는 도구가 낸 것이고, 스크립트가 직접 열어 보지는 못함(${blind}). 웹이 정말 막혔는지는 미확인`] : []), '- 읽은 자료가 없어 질문에는 답하지 않음'].join('\n');
+}
+
+// 적힌 주소를 호스트마다 하나씩 직접 열어 본다. 하나라도 응답이 오면 그친다. { got } 응답이 온 주소, { blind } 하나도 재지 못한 까닭
+function openAgain(tried) {
+  const byHost = new Map(tried.map((t) => text(t.url)).filter(Boolean).map((u) => [new URL(u).hostname, u])), end = Date.now() + 60000;
+  let blind = '', measured = 0;
+  for (const url of byHost.values()) {
+    if (Date.now() > end) break;
+    const { code, why } = answerOf(url);
+    if (code) return { got: { url, code } };
+    if (why) blind = why; else measured += 1;
+  }
+  return measured ? {} : { blind };
+}
+
+// 연결되지 않았거나 읽지 못했다는 것이 사실이 아니면 { why, urls }. 모델이 옮긴 오류만 믿지 않고 직접 열어 본다
+// 꺼진 도구와 거절된 승인은 셸로 돌아가지 않으므로 열어 보지 않는다. 직접 재지 못했으면 { blind }
+function openAfterAll(cause, tried) {
+  if (cause === '도구 없음') return {};
+  const unsaved = tried.filter((t) => NOT_SAVED.test(text(t.error)));
+  if (unsaved.length) return { why: `받은 것을 저장하지 못한 오류임: "${short(text(unsaved[0].error))}". 데이터는 왔으므로 웹은 열림`, urls: unsaved.map((t) => text(t.url)).filter(Boolean) };
+  if (cause !== '연결 안 됨') return {};
+  const { got, blind } = openAgain(tried);
+  return got ? { why: `이 스크립트가 방금 응답을 받음: ${new URL(got.url).hostname} HTTP ${got.code}. 웹은 열림`, urls: [got.url] } : { blind };
 }
 
 function offline(file) {
@@ -535,7 +563,12 @@ function offline(file) {
   if (!fs.existsSync(file)) return todo('', `해 본 것과 받은 오류만 ${file} 에 아래 꼴로 적은 뒤 실행함: ${again}\n하지 않은 것과 받지 않은 오류는 적지 않음.\n${OFFLINE_SHAPE}`);
   const data = read(file), wrong = reviewOffline(data);
   if (wrong.length) return todo(`고칠 것 ${wrong.length}개:\n${listOf(wrong)}`, `위의 것을 한 뒤 ${file} 를 아래 꼴로 고쳐 실행함: ${again}\n${OFFLINE_SHAPE}`);
-  console.log(`[보낼 글]\n${renderOffline(data)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
+  const open = openAfterAll(text(data.cause), data.tried);
+  if (open.why) {
+    const pages = [...new Set(open.urls)].filter((u) => !isSearchPage(new URL(u))), research = path.join(path.dirname(path.resolve(file)), 'research.json');
+    return todo(`"웹 조사 불가" 가 아님. ${open.why}`, `쪽을 이 명령으로 받아 조사를 이어 감: ${command('fetch', research)} ${(pages.length ? pages : ['<공식 문서나 원본 저장소의 주소>']).map((u) => `"${u}"`).join(' ')} --find "<찾을 말>"\n읽은 대목이 있으면 주장을 ${research} 에 적고 실행함: ${command('check', research)}\n서로 다른 호스트 6곳을 이렇게 열어도 본문을 읽은 쪽이 없을 때만, 그 명령이 낸 오류로 ${file} 를 고치고 "cause" 를 "읽은 쪽 없음" 으로 적어 다시 실행함: ${again}`);
+  }
+  console.log(`[보낼 글]\n${renderOffline(data, open.blind)}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음`);
   return 0;
 }
 

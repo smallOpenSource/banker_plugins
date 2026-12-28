@@ -1,4 +1,4 @@
-// handoff.mjs - 7단계 넘김. 다시 돌릴 때마다 지금 상태를 보고 다음 할 일 하나를 내거나, 넘길 파일을 확정하고 보낼 글을 냄
+// handoff.mjs - 6단계 안내 초안과 7단계 넘김. 다시 돌릴 때마다 지금 상태를 보고 다음 할 일 하나를 내거나, 넘길 파일을 확정하고 보낼 글을 냄
 // 좌석(독립 검토 3, 한글 검수 3)의 지시는 여기서 만들고, 판정은 런타임이 남긴 하위 에이전트 기록에서 읽음. 저자가 적은 판정은 받지 않음
 // Node 내장 모듈만 씀(ESM). 기록을 읽는 일은 ralph-qa 스킬의 seat-answers.mjs 가 함
 import crypto from 'node:crypto';
@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isAmendment, isObject, isUnasked, printResult, readLedger, reportFailure, unansweredIn, writeJson } from './common.mjs';
+import { draftGuide, guideText, openSlots, staleLines } from './guide.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READER = ['ralph-qa', 'banker-ralph-qa'].map((name) => path.join(HERE, '..', '..', name, 'references', 'seat-answers.mjs')).find((f) => fs.existsSync(f));
@@ -33,7 +34,10 @@ const OPENS = new RegExp('[\\\\/]' + BANNED + '|(?:\\b(?:cat|type|head|tail|less
 const SKIPS = new RegExp('(?:(?:!|-not)\\s+-i?(?:name|path)\\s+|--exclude(?:=|\\s+)|!)[\\\\"\'*./]*' + BANNED, 'gi');
 const LEADING = /VERDICT|APPROVE|ITERATE|ledger\.jsonl|RESUME\.md/;
 // 검토자가 장부 대신 받아야 관문 3, 5, 11 을 판정할 수 있는 줄
-const RECORDS = /실기기|첫 화면|녹화 (틈|범위)|시계/;
+const GAPS = /녹화 (틈|범위)|recording/;
+const RECORDS = new RegExp('실기기|첫 화면|시계|' + GAPS.source);
+// 반대가 나온 회차의 상한. 닿으면 좌석을 더 부르지 않고 합의하지 못했다고 적어 끝냄
+const ROUNDS = 5;
 const STALLED = 20 * 60 * 1000;
 
 class UsageError extends Error {}
@@ -102,6 +106,36 @@ function proofGap(w) {
   if (!w.compare.ok) return ['5단계 비교의 실패를 고침(out/compare.json)', again];
   return w.compare.browser.compare ? null : ['5단계 비교를 돌림(--compare-dir). out/compare.json 이 원본과 견준 보고가 아님'];
 }
+// 앞서 낸 초안의 줄을 review/guide.json 에 모아 둠. 다시 빌드한 뒤 안내에 남은 옛 줄을 이것으로 찾음
+function draftFor(w) {
+  const file = path.join(w.dir, 'review', 'guide.json'), kept = readJson(file), draft = draftGuide(w, kept ? kept.date : undefined);
+  const seen = kept ? kept.lines : [];
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeJson(file, { date: draft.date, lines: seen.concat(draft.lines.filter((l) => l.text && !seen.some((s) => s.text === l.text))) });
+  return { draft, seen, first: !kept };
+}
+function slotLines(draft, text) {
+  const slots = openSlots(draft, text);
+  return slots.length ? ['- 채울 칸: ' + slots.join(', '), '- 채우는 법은 handoff-template.md 의 "작성자가 채우는 칸". 해당이 없는 칸이면 그 줄을 지움'].concat(draft.hints.map((h) => '- ' + h)) : [];
+}
+// 안내의 초안을 내고, 값이 달라진 줄과 남은 칸을 알림
+function requireGuide(w) {
+  const { draft, seen, first } = draftFor(w), out = w.out('handoff.md');
+  if (!w.guide) {
+    fs.writeFileSync(out, guideText(draft));
+    throw new Todo('받는 팀 안내의 초안을 냄. 남은 칸만 채움: ' + out, slotLines(draft, guideText(draft)).concat('- 나머지 줄은 보고의 값으로 고른 것임. 틀을 보고 다시 쓰지 않음'));
+  }
+  const text = w.guide.toString('utf8');
+  if (first) {
+    const at = path.join(w.dir, 'review', 'guide-draft.md');
+    fs.writeFileSync(at, guideText(draft));
+    throw new Todo('안내를 도구의 초안에 맞춤. 초안: ' + at, ['- 초안을 out/handoff.md 로 옮기고 칸을 채움. 지금 안내에서 이 서비스만의 문장은 옮겨 적음'].concat(slotLines(draft, guideText(draft))));
+  }
+  const stale = staleLines(draft, seen, text);
+  if (stale.length) throw new Todo('빌드나 검사의 값이 달라져 안내의 줄을 바꿈: ' + out, stale.flatMap((s) => ['- 옛 줄: ' + s.old].concat(s.now.length ? s.now.map((t) => '  지금 줄: ' + t) : ['  지금은 해당이 없음. 줄을 지움'])));
+  const left = slotLines(draft, text);
+  if (left.length) throw new Todo('안내의 남은 칸을 채움: ' + out, left);
+}
 function requireReady(w) {
   const missing = unansweredIn(w.ledger);
   if (missing.length) {
@@ -111,7 +145,7 @@ function requireReady(w) {
   }
   const gap = proofGap(w);
   if (gap && !w.o.incomplete) throw new Todo(gap[0], gap.slice(1).map((s) => '- ' + s));
-  if (!w.guide && !w.o.incomplete) throw new Todo('받는 팀 안내를 씀(6단계). out/handoff.md 가 없음');
+  if (!w.o.incomplete) requireGuide(w);
   const leading = LEADING.exec(w.evidence);
   if (leading) throw new Todo('근거 글에서 판정이나 장부를 말하는 줄을 지움: ' + w.evidenceFile, ['- 근거 파일 경로와 명령만 남김. 걸린 말: ' + leading[0]]);
   return gap;
@@ -134,6 +168,12 @@ function shotsOf(w) {
   const first = all.filter((f) => /^\d+-(single|original-1)\.png$/.test(f));
   return (first.length ? first : all).slice(0, 12).map((f) => path.join(dir, f));
 }
+// 응답 표를 줬는데 비교 보고의 recording 이 null 인 것. 녹화 파일로는 도구가 연 문서를 가리지 못함
+const blindRecording = (w) => ran(w.compare) && w.compare.mockRoutes > 0 && w.compare.recording === null;
+function gapRecord(w) {
+  const rows = readLedger(w.ledger).rows.filter((r) => GAPS.test(r.item) && r.evidence);
+  return rows.length ? one(rows[rows.length - 1].evidence) : null;
+}
 // 장부에서 검토자에게 줄 줄. 판정 말(status)은 뺌
 function recordsOf(w) {
   const rows = readLedger(w.ledger).rows;
@@ -147,23 +187,28 @@ function ending(rev) {
     '- 마지막 두 줄은 아래 꼴 그대로. 코드 블록에 넣지 않음. 판정 줄은 답에 한 번만 씀', '', '대상: ' + rev, 'VERDICT: <APPROVE 또는 ITERATE>', '',
     '이 파일을 다시 읽으라는 말을 받았으면 파일이 바뀐 것임. 앞에서 낸 지적이 고쳐졌는지와 바뀐 곳에 새로 생긴 결함을 보고, 위의 꼴로 새로 답함. 바뀌지 않은 곳에서 새로 찾은 것은 기준을 실제로 어긴 것만 지적으로 냄.', ''];
 }
+// 안내의 문장을 무엇으로 판정하는지. 사실에 맞게 고친 줄을 틀대로 되돌리게 하면 합의가 끝나지 않음
+const GUIDE_RULE = ['- 안내 문서의 줄은 도구가 보고의 값으로 고르고 채운 것임. 이 파일에 해당이 없는 줄은 도구가 뺌',
+  '- 안내 문서는 틀이 아니라 산출물의 사실로 판정함. 틀과 글자가 다르거나 틀의 줄이 없다는 까닭만으로 지적하지 않음. 사실에 맞게 고친 문장을 틀대로 되돌리라고 하지 않음'];
 function reviewText(w, [, label, view]) {
   const files = [w.out(w.name), w.out('handoff.md'), w.out('build.json'), w.out('check.json')].concat(ran(w.check) ? [w.out('compare.json')] : [], [path.join(w.dir, 'mock.json')].filter((f) => fs.existsSync(f)));
   const site = w.o.site ? ['- 원본 사이트(읽기만): ' + path.resolve(w.o.site)] : [];
   const records = recordsOf(w);
   return [fixedRules(w), '', '# ' + label, '', '- 너는 이 단일 HTML 목업을 만들지 않은 독립 검토자임. 아래 파일과 스스로 돌린 명령으로만 판정함',
     '- 맡은 관점: ' + view, '- 파일을 고치지 않음. 이 폴더(review)의 다른 파일은 열지 않음', '', '## 볼 것',
-    ...files.map((f) => '- ' + f), ...site, '- 기준: ' + path.join(HERE, 'gates.md') + ' 의 1절과 2절. 안내 문서의 기준은 ' + path.join(HERE, 'handoff-template.md'),
+    ...files.map((f) => '- ' + f), ...site, '- 기준: ' + path.join(HERE, 'gates.md') + ' 의 1절과 2절. 안내 문서의 기준은 단일 파일과 보고 JSON 의 사실임',
     '- 스크린샷은 이미지 보기 도구로 하나씩 열어 눈으로 봄. 원본과 단일 파일을 견주고, 둘 다 오류 화면이 아닌지 봄', ...shotsOf(w).map((f) => '  - ' + f),
-    '', '## 판정에 쓰는 것', '- 명령 종료 코드와 보고 JSON 의 값. 단일 파일은 크니 통째로 읽지 않고 찾아 읽음',
+    '', '## 판정에 쓰는 것', '- 명령 종료 코드와 보고 JSON 의 값. 단일 파일은 크니 통째로 읽지 않고 찾아 읽음', ...GUIDE_RULE,
+    ...(blindRecording(w) ? ['- `compare.json` 의 `recording` 이 null 인 것은 녹화 파일의 요청에 자원 종류와 Accept 머리가 없어 도구가 연 문서를 가리지 못한 것임. 비교를 다시 돌려도 같으므로 결함으로 지적하지 않음. '
+      + (gapRecord(w) ? '녹화 틈은 아래의 대조 기록과 응답 표로 봄' : '`미확인: 녹화 틈` 으로 적고 승인을 막지 않음')] : []),
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음', '- 사용자만 풀 수 있는 것(실기기 확인, 견줄 그림이 없는 라이브 첫 화면)은 `미확인: <무엇>` 으로 적고 승인을 막지 않음',
     ...(records.length ? ['- 관문 표가 장부에서 보라고 한 기록과 기준 개정', ...records.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
     ...(w.evidence ? ['', '## 지적에 붙은 근거', '아래 파일과 명령을 직접 확인함.', '', w.evidence] : []), '', ...ending(w.revs.review)].join('\n');
 }
 function koreanText(w, [, label]) {
   return [fixedRules(w), '', '# ' + label, '', '- 너는 받는 팀 안내 문서의 한글 검수자임. 이 글을 처음 읽는 디자인 담당자의 눈으로 봄', '- 파일을 고치지 않음. 이 폴더(review)의 다른 파일은 열지 않음', '',
-    '## 볼 것', '- ' + w.out('handoff.md'), '- 틀과 작성 규칙: ' + path.join(HERE, 'handoff-template.md'), '',
-    '## 지적할 것', '- 뜻이 둘로 읽히거나 앞뒤가 어긋나는 문장', '- 맞춤법과 비문, 번역투, 합쇼체가 아닌 문장', '- 받는 팀이 모르는 말: 단계와 관문 번호, 도구 이름, 작업 경로, 채우지 않은 `{ }` 칸', '- 틀에 있는데 빠진 절과 문구',
+    '## 볼 것', '- ' + w.out('handoff.md'), '- 쓰지 않는 말: ' + path.join(HERE, 'handoff-template.md') + ' 의 머리 부분', ...GUIDE_RULE, '',
+    '## 지적할 것', '- 뜻이 둘로 읽히거나 앞뒤가 어긋나는 문장', '- 맞춤법과 비문, 번역투, 합쇼체가 아닌 문장', '- 받는 팀이 모르는 말: 단계와 관문 번호, 도구 이름, 작업 경로, 채우지 않은 `{ }` 칸',
     '- 뜻이 통하는 문장을 취향으로 바꾸자는 것은 `제안:` 으로 적고 ITERATE 의 까닭으로 삼지 않음',
     ...(w.evidence ? ['', '## 지적에 붙은 근거', '', w.evidence] : []), '', ...ending(w.revs.korean)].join('\n');
 }
@@ -175,11 +220,18 @@ function writeSeatFiles(w) {
 
 // ---------- 좌석의 답 ----------
 
-const slashed = (text) => one(text).replace(/[\\/]+/g, '/').replace(/[`*]/g, '');
+const slashed = (text) => one(text).replace(/[\\/]+/g, '/').replace(/[`*"']/g, '');
+// 첫 지시가 이 좌석의 것인지. 줄 맨 앞의 이름을 빼고 보내도 지시 파일의 경로로 알아봄
+const isFor = (w, seat, told) => told.includes(nameOf(w, seat)) || slashed(told).includes(slashed(path.basename(w.dir)) + '/review/' + seat + '.md');
+// 첫 지시가 스크립트가 낸 줄인지. 이름은 없어도 되고, 경로는 앞쪽 폴더를 줄여 적어도 됨
+function isLine(w, seat, told) {
+  const said = slashed(told).replace(nameOf(w, seat) + ': ', ''), whole = slashed(lineOf(w, seat)).replace(nameOf(w, seat) + ': ', '');
+  return whole.endsWith(said) && said.includes('review/' + seat + '.md');
+}
 // 이 에이전트의 답을 세지 않는 까닭 또는 null
 function flawOf(w, seat, record) {
   if (record.calls.some((c) => OPENS.test(c.replace(SKIPS, '')))) return '장부, RESUME.md, 앞 답 가운데 하나를 엶';
-  if (record.spoken && slashed(record.told[0] || '') !== slashed(lineOf(w, seat))) return '첫 지시가 스크립트가 낸 줄과 다름';
+  if (record.spoken && !isLine(w, seat, record.told[0] || '')) return '첫 지시가 스크립트가 낸 줄과 다름';
   if (record.spoken && record.told.slice(1).some((t) => LEADING.test(t))) return '이어 보낸 글에 판정이나 장부가 있음';
   if (record.finals.length && !record.calls.some((c) => c.includes(seat + '.md'))) return '지시 파일을 열지 않음';
   return null;
@@ -190,6 +242,7 @@ function verdictOf(tools, text) {
   const body = text.split(/\r?\n/).filter((l) => l.trim() && !/^\s*(대상: *[0-9a-f]+|VERDICT: \w+)\s*$/.test(l));
   return said.length === 1 && body.length ? said[0] : null;
 }
+const revIn = (text) => ([...text.matchAll(/대상: *`?([0-9a-f]{12})/g)].pop() || [])[1];
 function seatAnswers(w, tools, seat, rev, refs) {
   const tried = refs.map((ref) => ({ ref, record: tools.finalsOf(ref, process.env) })).filter((x) => x.record)
     .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record) }));
@@ -217,18 +270,22 @@ function readSeats(w, tools) {
   const kept = keepsRecords(tools, process.env);
   // 좌석은 이 폴더에서 처음 돌린 뒤에 뜸. 이 세션의 기록에서 찾고, 찾은 id 를 남겨 세션이 바뀌어도 이어 읽음
   const file = path.join(w.dir, 'review', 'seats.json');
-  const known = Object.assign({ since: Date.now(), refs: {} }, readJson(file));
+  const known = Object.assign({ since: Date.now(), refs: {}, against: {} }, readJson(file));
   const agents = kept ? tools.agentsOf(process.env, { since: known.since }) : [];
   const taken = [];
   const seats = REVIEW.concat(KOREAN).map(([seat, label]) => {
     const group = seat.split('-')[0];
-    const own = agents.filter((a) => (a.told[0] || '').includes(nameOf(w, seat))).map((a) => a.ref);
+    const own = agents.filter((a) => isFor(w, seat, a.told[0] || '')).map((a) => a.ref);
     const refs = [...new Set((known.refs[seat] || []).concat(own, w.o.seats[seat] || []))];
     const found = kept ? seatAnswers(w, tools, seat, w.revs[group], refs) : savedAnswer(w, tools, seat, w.revs[group], taken);
     return Object.assign({ seat, label, group }, found);
   });
-  if (kept) writeJson(file, { since: known.since, refs: Object.fromEntries(seats.map((s) => [s.seat, s.refs])) });
-  return { kept, seats };
+  // 반대가 나온 판. 이 수가 회차임. 같은 판을 여러 좌석이 반대해도 한 번으로 셈
+  const against = Object.fromEntries(['review', 'korean'].map((g) => [g, [...new Set((known.against[g] || []).concat(seats.filter((s) => s.group === g).flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE').map((f) => revIn(f.text))).filter(Boolean)))]]));
+  writeJson(file, { since: known.since, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against });
+  // 좌석을 띄운 뒤 뜬 에이전트인데 어느 좌석의 것도 아닌 것
+  const strays = kept && !process.env.CODEX_THREAD_ID ? agents.filter((a) => !seats.some((s) => s.refs.includes(a.ref))).length : 0;
+  return { kept, seats, strays, rounds: { review: against.review.length, korean: against.korean.length } };
 }
 
 // ---------- 다음 할 일 ----------
@@ -245,7 +302,7 @@ function runtimes() {
   if (process.env.CODEX_THREAD_ID) return ['codex'];
   return process.env.CLAUDE_CODE_SESSION_ID ? ['claude'] : ['claude', 'codex'];
 }
-function callSeats(w, group, kept) {
+function callSeats(w, group, { kept, strays, rounds }, notes) {
   const waiting = group.filter((s) => !s.answer);
   if (!waiting.length) return;
   const due = waiting.filter((s) => !s.working);
@@ -254,8 +311,10 @@ function callSeats(w, group, kept) {
   const jobs = due.flatMap((s) => (s.flaws.length ? ['- ' + s.label + ' 의 앞 답은 세지 않음: ' + s.flaws[s.flaws.length - 1]] : [])
     .concat(s.finals.length ? ['- ' + s.label + ' 의 앞 답은 이 판의 판정이 아님: 파일이 바뀌었거나, `대상: ' + w.revs[s.group] + '` 줄과 판정 줄 하나와 근거 가운데 빠진 것이 있음'] : [])
     .concat('- ' + s.label + (s.ref ? '. 이어 보냄(받는 에이전트 ' + s.ref + ')' : '. 새로 띄움'), '  ' + lineOf(w, s.seat)));
-  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄. 사용자에게 묻지 않고 바로 함', ['- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로를 더하면 그 답은 세지 않음']
-    .concat(jobs, names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
+  const round = rounds[due[0].group] + 1;
+  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', ['- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로를 더하면 그 답은 세지 않음']
+    .concat(notes, jobs, strays && waiting.every((s) => !s.refs || !s.refs.length) ? ['- 앞서 띄운 하위 에이전트 ' + strays + '개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음'] : [], names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
+      '- 답을 받으면 파일을 고치기 전에 이 명령을 먼저 다시 돌림. 고칠 것과 남은 회차를 명령이 냄',
       kept ? [] : ['- 이 실행은 하위 에이전트 기록을 남기지 않음. 받은 답 전문을 글자 그대로 저장함: ' + path.join(w.dir, 'review', '<review-1 같은 좌석>.answer.md')],
       '- 하위 에이전트 도구가 이 세션에 없거나 오류를 냈을 때만: --incomplete "띄울 수 없음: <받은 오류 글>" 을 더해 다시 돌림'));
 }
@@ -264,13 +323,13 @@ function points(text) {
   const all = text.split(/\r?\n/).map((l) => l.replace(/^[\s*-]+/, '').replace(/\*\*/g, '')).filter((l) => /^지적\s*\d*\s*:/.test(l) && !/^지적\s*\d*\s*:\s*없음/.test(l));
   return all.map((l) => one(l.replace(/^[^:]*:/, '')));
 }
-function fixPoints(w, group) {
+function fixPoints(w, group, round) {
   const no = against(group);
   if (!no.length || w.o.incomplete) return;
-  throw new Todo('반대한 좌석의 지적을 한 번에 고침. 답 전문: ' + path.join(w.dir, 'seat-answers.md'),
+  throw new Todo('반대한 좌석의 지적을 한 번에 고침(' + round + '회차, 최대 ' + ROUNDS + '회차). 답 전문: ' + path.join(w.dir, 'seat-answers.md'),
     no.flatMap((s) => ['- ' + s.label].concat((points(s.answer.text).length ? points(s.answer.text) : ['답 전문을 봄']).map((p) => '  - ' + cut(p, 300)))).concat([
       '- 안내 문서는 바로 고침. 단일 파일과 보고 JSON 은 손으로 고치지 않고 입력이나 옵션을 고쳐 3단계부터 다시 함. 고치면 같은 좌석이 새 판을 다시 판정함',
-      '- 지적이 틀렸으면 그것을 보일 파일 경로와 명령만 적음: ' + w.evidenceFile,
+      '- 지적이 단일 파일이나 보고의 사실과 다르면 안내를 바꾸지 않음. 지적이 틀렸으면 그것을 보일 파일 경로와 명령만 적음: ' + w.evidenceFile,
       '- 고칠 수 없는 지적만 남았으면: --incomplete "합의 못 함: <고치지 않은 까닭>" 을 더해 다시 돌림']));
 }
 function keepAnswers(w, seats) {
@@ -278,9 +337,17 @@ function keepAnswers(w, seats) {
   if (text) fs.writeFileSync(path.join(w.dir, 'seat-answers.md'), '# 좌석의 답 전문. 검토자에게 주지 않음\n\n' + text);
 }
 // 합의까지 남은 일이 있으면 던짐. 끝낼 까닭이 띄울 수 없음, 사용자 지시, 검사 실패면 좌석을 더 부르지 않음
-function settle(w, { kept, seats }) {
+function settle(w, read) {
+  const { seats, rounds } = read;
   if (/^(띄울 수 없음|사용자 지시|검사 실패)/.test(w.o.incomplete || '')) return;
-  ['review', 'korean'].map((g) => seats.filter((s) => s.group === g)).forEach((group) => { callSeats(w, group, kept); fixPoints(w, group); });
+  for (const [g, label] of [['review', '독립 검토'], ['korean', '한글 검수']]) {
+    const group = seats.filter((s) => s.group === g), over = rounds[g] >= ROUNDS && !group.every((s) => s.answer && s.answer.verdict === 'APPROVE');
+    if (over && !w.o.incomplete) w.o.incomplete = '합의 못 함: ' + label + ' ' + ROUNDS + '회차까지 반대가 남음';
+    // 마지막 회차 뒤에 파일을 고쳤으면 더 묻지 않음. 고친 판은 검토받지 않은 것이라 확정하지 않음
+    if (over && group.some((s) => !s.answer)) { w.o.incomplete += '. 그 뒤에 고친 판은 검토받지 않음'; break; }
+    callSeats(w, group, read, g === 'korean' && /^합의 못 함: 독립 검토/.test(w.o.incomplete || '') ? ['- 독립 검토는 ' + ROUNDS + '회차에서 끝남. 남은 반대는 보낼 글에 적힘. 단일 파일과 안내를 더 고치지 않음'] : []);
+    fixPoints(w, group, rounds[g]);
+  }
   const before = seats.flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE' && f !== s.answer));
   if (before.length && !w.o.fixed) throw new Todo('같은 명령에 --fixed "<검토에서 나온 지적과 고친 것을 한두 문장으로>" 를 더해 다시 돌림', ['- 앞 지적은 seat-answers.md 에 있음: ' + path.join(w.dir, 'seat-answers.md')]);
 }
@@ -301,7 +368,7 @@ function compareLine(c) {
   return '- 원본과 비교: 화면 차이 최대 ' + num(c.maxDiffRatio) + '(한도를 넘은 화면 ' + (c.diffOverOwnLimit || []).length + '), 디자인 편집 시험 ' + c.editProbe + ', 첫 로드 ' + num(c.firstLoadMs) + 'ms, 메모리 ' + num(c.heapMB) + 'MB' + (over.length ? '. ' + over.join(', ') : '');
 }
 function verdictLine(seats) {
-  const say = (s) => (s.answer ? s.answer.verdict : '답 없음');
+  const say = (s) => (s.answer ? s.answer.verdict : s.finals.some((f) => f.verdict) ? '지금 판의 답 없음' : '답 없음');
   const groups = [['독립 검토', 'review'], ['한글 검수', 'korean']].map(([label, g]) => {
     const own = seats.filter((s) => s.group === g);
     return label + ' ' + (new Set(own.map(say)).size === 1 ? own.length + '명 모두 ' + say(own[0]) : own.map((s) => s.label.slice(-1) + '번 ' + say(s)).join(', '));
@@ -317,9 +384,12 @@ function noteLines(w, seats) {
   const [unasked, advised] = [chosen(true), chosen(false)];
   const undone = rows.filter((r) => r.status === 'fail' || r.status === 'redo' || /미확인/.test(r.evidence || '')).map((r) => one(r.item) + '(' + cut(one(r.evidence || ''), 100) + ')');
   const warned = ((w.build && w.build.warnings) || []).map((x) => (isObject(x) ? x.code : x));
-  const open = seats.flatMap((s) => (s.answer ? points(s.answer.text).map((p) => s.label + ': ' + cut(p, 160)) : []));
+  // 반대한 좌석의 것을 앞에. 지금 판의 답이 없으면 마지막 반대를 적어 반대가 숨지 않게 함
+  const lastSaid = (s) => s.answer || s.finals.filter((f) => f.verdict === 'ITERATE').pop();
+  const open = seats.filter(lastSaid).sort((a, b) => (lastSaid(a).verdict === 'APPROVE') - (lastSaid(b).verdict === 'APPROVE')).flatMap((s) => points(lastSaid(s).text).map((p) => s.label + ': ' + cut(p, 160)));
   const few = (list, n) => list.slice(0, n).join(', ') + (list.length > n ? ' 외 ' + (list.length - n) + '건' : '');
-  return [open.length && '- 남은 지적: ' + few(open, 3), unasked.length && '- 묻지 않고 정함: ' + few(unasked, 8), advised.length && '- 권장값으로 정함: ' + few(advised, 8),
+  const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 가리지 못함. ' + (gapRecord(w) ? '사람이 대조한 기록: ' + cut(gapRecord(w), 160) : '미확인');
+  return [open.length && '- 남은 지적: ' + few(open, 3) + (open.length > 3 ? '. 전문: `' + path.join(w.dir, 'seat-answers.md') + '`' : ''), blind, unasked.length && '- 묻지 않고 정함: ' + few(unasked, 8), advised.length && '- 권장값으로 정함: ' + few(advised, 8),
     undone.length && '- 하지 못한 것: ' + few(undone, 3), warned.length && '- 빌드 경고: ' + few([...new Set(warned)], 5)].filter(Boolean);
 }
 function headline(w, gap, seats) {
@@ -347,7 +417,7 @@ function send(w, gap, seats) {
     w.o.fixed ? ['- 검토에서 고친 것: ' + cut(one(w.o.fixed), 400)] : [], noteLines(w, seats), '- 실기기 확인: ' + device);
   process.stdout.write(['[보낼 글]'].concat(text, '[보낼 글 끝]',
     '사용자는 이 출력을 보지 못함. 두 표지 사이의 줄을 모두 그대로 마지막 답으로 보냄. 줄이거나 표로 바꾸지 않음. 더할 말은 그 아래에 한두 줄만').join('\n') + '\n');
-  return { exit: 0, confirmed: sure, sha256: w.sha };
+  return { exit: 0, confirmed: sure, agreed: sure && !against(seats).length, sha256: w.sha };
 }
 
 async function next(argv) {

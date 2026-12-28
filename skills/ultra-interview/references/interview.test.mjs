@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { searchedWords } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -646,6 +647,9 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
+  // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
+  const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
+  assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
   assert.match(r.err, /Skill\("banker:lfm"\)[^\n]*\$banker-lfm[^\n]*\n[^\n]*턴을 끝내지 않음[^\n]*\n[^\n]*\{"failed": "<까닭>", "opened": /);
 });
 
@@ -771,7 +775,7 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
   const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), file = path.join(dir, 'items.json');
   const use = (id, url) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'WebFetch', input: { url } }] } });
   const got = (id, code) => ({ type: 'user', toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
-  const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403';
+  const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403\n[받지 못함] https://d.example/how: curl: (7) Failed to connect to d.example port 443 after 2311 ms: Could not connect to server';
   const saved = {
     CLAUDE_CODE_SESSION_ID: [path.join('claude', 'projects', 'p', 'session-1.jsonl'), [use('t0', 'https://before.example/x'), got('t0', 200), { type: 'user', message: { content: dir } },
       use('t1', 'https://example.com/a'), got('t1', 200), use('t2', 'https://a.example/how'), got('t2', 404), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: lfm }] } }]],
@@ -790,12 +794,25 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
       const end = run('final', file), text = body(end.out);
       assert.equal(end.code, 0, end.out + end.err);
       const first = name === 'CODEX_THREAD_ID' ? '받은 결과를 기록에서 읽지 못함' : 'HTTP 404';
-      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 3곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
-        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403)\n'), text);
+      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
+        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
       assert.doesNotMatch(text, /충분히 조사함|before\.example|비밀|google/);
       assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
     } finally { delete ENV[name]; }
   });
+});
+
+test('세션 기록에서 실제로 검색한 글만 읽음. 두 런타임 모두', () => {
+  const home = fs.mkdtempSync(path.join(ROOT, 'searched-')), day = path.join('sessions', '2026', '12', '28');
+  const put = (name, rows) => { const file = path.join(home, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, rows.map((r) => JSON.stringify(r) + '\n').join('')); };
+  const use = (name, input) => ({ message: { content: [{ type: 'tool_use', id: name, name, input }] } });
+  put(path.join('projects', 'p', 's.jsonl'), [use('WebSearch', { query: 'one two' }), use('ToolSearch', { query: 'select:WebFetch' }), use('Write', { content: 'curl 뒤의 query: 적기만 한 말' })]);
+  put(path.join('projects', 'p', 's', 'subagents', 'a.jsonl'), [use('WebSearch', { query: '셋 넷' })]);
+  const curl = "curl -sSL 'https://s.example/search?q=five+six'";
+  put(path.join(day, 'rollout-2026-12-28T00-00-00-s.jsonl'), [{ payload: { type: 'custom_tool_call', input: curl } }, { payload: { type: 'web_search_call', action: { type: 'search', query: 'seven', queries: ['seven', 'eight'] } } }]);
+  assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', '셋 넷']);
+  assert.deepEqual(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }), ['five six', curl, 'seven', 'eight']);
+  assert.equal(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
 });
 
 test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {

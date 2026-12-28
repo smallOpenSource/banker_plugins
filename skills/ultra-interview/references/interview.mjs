@@ -66,14 +66,15 @@ const PAGES_MAX = 8;
 // 글 하나를 내기 전에 돌려보내는 횟수의 끝. 넘으면 남은 잘못을 글에 드러내고 냄. 고칠 때마다 막힌 세션이 끝내 손으로 쓴 글을 보냄
 const BACK_MAX = 5;
 const UNSURE = ' (확인 못 함)';
-const LFM_CALL = 'lfm 을 부름: Claude Code 는 Skill("banker:lfm"), Codex 는 $banker-lfm(플러그인 설치는 $banker:lfm). 인자는 --no-questions 와 요청의 분야. 이 이름으로 열리지 않으면 ' + (LFM_DOC || 'lfm 의 SKILL.md') + ' 를 읽고 이 세션이 그 절차를 함. 다른 스킬과 한꺼번에 부르지 않고, lfm 의 스크립트가 보낼 글을 낼 때까지 그 절차만 함';
+// lfm 의 스크립트가 마지막 줄에 이 할 일을 냄. lfm 의 검사가 걸린 사정을 답으로 보내고 턴을 끝낸 세션이 있음. 셸의 큰따옴표 안에 들어가므로 작은따옴표만 씀
+const lfmCall = (command) => 'lfm 을 부름: Claude Code 는 Skill("banker:lfm"), Codex 는 $banker-lfm(플러그인 설치는 $banker:lfm). 인자는 요청의 분야 --no-questions --next "ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고, 남은 항목의 1차 출처를 연 뒤 실행함: ' + command.replace(/"/g, "'") + '". 이 이름으로 열리지 않으면 ' + (LFM_DOC || 'lfm 의 SKILL.md') + ' 를 읽고 이 세션이 그 절차를 함. 다른 스킬과 한꺼번에 부르지 않고, lfm 의 clean 까지 그 절차만 함';
 const LFM_WRITE = [
   '- lfm 이 끝나거나 그 검사가 걸려도 답을 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적음',
   '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적음. lfm 이 이번에 실제로 연 주소만 적음'
 ];
-const NEXT = ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
+const nextSteps = (command) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
   '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음',
-  '2. ' + LFM_CALL
+  '2. ' + lfmCall(command)
 ].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. ' + LOWER,
   '4. 이 경로에 항목 파일을 쓰고 ask 를 실행함. E 의 basis 에는 그 쪽에서 가정을 말하는 문장을 “ ” 안에 그대로 옮김(lfm 이 옮긴 구절도 됨)').join('\n');
 
@@ -637,7 +638,7 @@ function askMore(lack, command, nth) {
   if (!nth) return false;
   const begun = lack.count || lack.glimpsed.length;
   say([nth > 1 ? '앞의 안내 뒤에 masters 가 그대로임. 다시 실행하는 것으로는 조사가 되지 않음. 지금 아래 할 일을 함' : '', '항목은 모두 맞고 전문가 작업 방식만 모자람. 보낼 글은 아직 내지 않았음(lfm 이 연 곳 ' + lack.count + '곳, ' + LFM_MIN + '곳부터. 인터뷰 항목을 조사한 주소와 검색 요약만 본 주소는 세지 않음)',
-    '[다음 할 일] ' + (begun ? 'lfm 으로 돌아가 다른 그룹이 직접 공개한 글을 ' + Math.max(1, LFM_MIN - lack.count) + '곳 더 열어 읽음. 주소를 지어내지 않음' : LFM_CALL)
+    '[다음 할 일] ' + (begun ? 'lfm 으로 돌아가 다른 그룹이 직접 공개한 글을 ' + Math.max(1, LFM_MIN - lack.count) + '곳 더 열어 읽음. 주소를 지어내지 않음' : lfmCall(command))
   ].filter(Boolean).concat(LFM_WRITE, '- 적은 뒤 다시 실행함. 조사를 마치지 못했어도 그 사실을 적은 글이 나오므로 손으로 쓰지 않음: ' + command));
   return true;
 }
@@ -680,8 +681,9 @@ function write(asked, argv) {
 }
 function newFolder(argv) {
   if (argv.length) throw new UsageError('new 는 인자를 받지 않음');
-  say([path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json')]);
-  process.stderr.write(NEXT + '\n');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json');
+  say([file]);
+  process.stderr.write(nextSteps(again('ask', [file])) + '\n');
   return 0;
 }
 

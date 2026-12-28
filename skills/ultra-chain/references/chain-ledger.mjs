@@ -399,11 +399,15 @@ function preflightNow(c) {
   return `0단계의 남은 점검을 마치고${limit}, 결과를 .event.json 의 summary 에 적어 ${doneCommand(c)}`;
 }
 
+// lfm's own script prints this line last, whether its check passed or not. Only single quotes: it stands inside double quotes in a
+// shell. A table that failed the check may still lie at --out, and the ledger would take its M-n rows, so it is replaced first.
+const afterLfm = ({ dir }) => `ultra-chain 1단계로 돌아가, 넘길 글이 조사 못 함이면 01-masters.md 를 그 글로 바꿔 쓴 뒤, 실행해 출력의 now 를 이어서 함: node '${slashed(fileURLToPath(import.meta.url))}' show '${slashed(resolve(dir))}'`;
+
 const NOW = {
   preflight: preflightNow,
   research: (c) => {
     if (c.lacks("01-research.md")) return withArgs(c, bankerCall(c, "deep-research"), "공개 웹에 물을 좁힌 질문(저장소 코드와 내부 이름은 넣지 않음). 추가 질문 금지. 전문가 작업 방식은 lfm 이 맡음.");
-    return c.missing.length ? withArgs(c, bankerCall(c, "lfm"), `--no-questions --out ${slashed(resolve(c.dir))}/01-masters.md 분야: 요청의 분야.`) : doneCommand(c);
+    return c.missing.length ? withArgs(c, bankerCall(c, "lfm"), `--no-questions --out ${slashed(resolve(c.dir))}/01-masters.md --next "${afterLfm(c)}" 분야: 요청의 분야.`) : doneCommand(c);
   },
   interview: (c) => (c.lacks("02-spec.md")
     ? withArgs(c, bankerCall(c, "ultra-interview"), `${c.meta.auto ? "--auto " : ""}--nested 요청 원문과 ${slashed(resolve(c.dir))} 의 01-research.md, 01-masters.md 경로(있는 것만).`) : doneCommand(c)),
