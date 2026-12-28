@@ -1005,6 +1005,18 @@ test("what a file manager leaves in the folder is no expected file; any other do
   assert.deepEqual(toVisual(dir).expectedChanged, [{ path: "mock/expected/.env.stdout", how: "더해짐" }]);
 });
 
+test("the state folders of OMC, OMX and git are no expected output, not even when an older record of the approval names them", () => {
+  const { dir } = approvedRun();
+  for (const name of [".omc", ".omx", ".git"]) {
+    mkdirSync(join(dir, "mock", "expected", name, "state"), { recursive: true });
+    expectedFile(dir, `${name}/state/agent-replay-1.jsonl`, "{}");
+  }
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map((e) => `${JSON.stringify(e.expected ? { ...e, expected: { ...e.expected, "mock/expected/.omc/state/old.jsonl": "0" } } : e)}\n`).join(""));
+  assert.deepEqual(toVisual(dir).expectedChanged, []);
+  assert.deepEqual(items(dir), []);
+});
+
 test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {
   const { dir } = approvedRun();
   const log = join(dir, "events.jsonl");
@@ -1163,7 +1175,14 @@ test("inside a stage `now` moves on with what is there: lfm, the plan's judges, 
   put(build, "05-baseline.md");
   assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic/);
   say(build, "build", "note", judged("ralph-reviewer"));
-  assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워/);
+  assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워[^\n]*지시의 첫 줄은 글자 그대로 `critic#1 1회차`, `critic#2 1회차`, `critic#3 1회차`/);
+  say(build, "build", "note", { round: 1, verdict: { by: "critic", result: "ITERATE", seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: "ITERATE" })) } });
+  assert.match(nowAt(build), /`critic#1 2회차`/);
+  const codex = runUpTo("mock", { runtime: "codex" });
+  say(codex, "build", "started");
+  put(codex, "05-baseline.md");
+  say(codex, "build", "note", judged("ralph-reviewer"));
+  assert.match(nowAt(codex), /`task_name` 은 글자 그대로 `critic_1_r1`, `critic_2_r1`, `critic_3_r1`/);
   say(build, "build", "stopped", { reason: "x" });
   assert.match(nowAt(build), /^멈춘 실행: /);
 });
@@ -1183,6 +1202,14 @@ test("product code changed before the build is named, the build does not start o
   const dir = runUpTo("mock", { cwd, base: ".omc/ultra-chain" });
   mkdirSync(join(cwd, ".omc", "plans"), { recursive: true });
   writeFileSync(join(cwd, ".omc", "plans", "p.md"), "plan\n");
+  mkdirSync(join(cwd, "docs", ".omc", "state"), { recursive: true });
+  writeFileSync(join(cwd, "docs", "a.md"), "a\n");
+  gitIn(cwd, ["add", "docs/a.md"]);
+  gitIn(cwd, ["commit", "-q", "-m", "docs"]);
+  writeFileSync(join(cwd, "docs", ".omc", "state", "agent-replay-1.jsonl"), "{}\n");
+  assert.doesNotMatch(showOf(dir).now, /\.omc\/(?!ultra-chain)/, "a state folder inside another folder is no early change");
+  gitIn(cwd, ["reset", "-q", "--hard", "HEAD~1"]);
+  rmSync(join(cwd, "docs"), { recursive: true, force: true });
   assert.match(showOf(dir).now, /지금 할 일 하나: /, "the user's file and the state folder are no early change");
 
   writeFileSync(join(cwd, "a.txt"), "early\n");

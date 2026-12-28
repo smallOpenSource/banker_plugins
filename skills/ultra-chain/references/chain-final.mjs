@@ -275,7 +275,7 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
     }
     const text = await finalText(dir);
     out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
-      + "두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음\n");
+      + `[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 답의 첫 줄은 "${text.split("\n")[0]}" 이고, 새로 쓴 요약은 마지막 답이 아님. 줄이거나 다시 쓰거나 덧붙이지 않음\n`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);

@@ -82,7 +82,8 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   assert.doesNotMatch(before, /다음 차례/);
   assert.match(before, /final\.md 에 있음/);
   assert.equal(readFileSync(join(dir, "final.md"), "utf8"), `${sent}\n`);
-  assert.match(tail, /글자 그대로 마지막 답으로 보냄/);
+  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n$/);
+  assert.ok(tail.includes(`답의 첫 줄은 "${sent.split("\n")[0]}"`));
   assert.match(readFileSync(join(dir, "index.html"), "utf8"), /<h1>ultra-chain 과정<\/h1>/, "the page is made again");
 });
 

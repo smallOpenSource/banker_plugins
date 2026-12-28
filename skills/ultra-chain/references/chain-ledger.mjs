@@ -19,14 +19,15 @@
 // at most; then it ends with that fact in the last answer. The build does not start while product files changed since
 // `init` have no reason on the checklist: chain-early.mjs. The visual stage also does not end while a mock page
 // changed after its approval has no reason on the checklist. A critic round of the build stage takes its seats' verdicts
-// from their sub-agents' own answers: critic-seats.mjs).
+// from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
+// times at most, with what to do next).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { changedSinceStart, treeState } from "./chain-early.mjs";
+import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { settleCritic } from "./critic-seats.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -208,8 +209,8 @@ const ownEnv = (runtime) => Object.fromEntries(Object.entries(process.env).filte
 
 // The critic round as its seats' answers have it (critic-seats.mjs), before the checks above. Run folders made before
 // that (no `criticAnswers` in run.json) are not checked, so an old run can still be resumed; a record with the wrong
-// seats goes on as it is, for checkCriticSeats to refuse.
-function settled(dir, raw) {
+// seats goes on as it is, for checkCriticSeats to refuse. `file`: the --file it came in.
+function settled(dir, raw, file) {
   const { agents, criticAnswers, runtime } = readRun(dir);
   const v = raw.verdict;
   if (!criticAnswers || raw.stage !== "build" || v?.by !== "critic" || !["APPROVE", "ITERATE"].includes(v.result)) return { event: raw, notes: [] };
@@ -222,7 +223,38 @@ function settled(dir, raw) {
   // of a seat cut off by a compaction is no verdict of the new loop.
   const pass = events.slice(from).filter((e) => e.stage === "build");
   const begun = pass.filter((e) => e.verdict?.by === "critic" && e.verdict.result === "INCONCLUSIVE").at(-1) ?? pass[0];
-  return settleCritic(event, { before, since: begun ? Date.parse(begun.t) : 0, env: ownEnv(runtime), refuse: (m) => { throw new UsageError(m); } });
+  const marks = pass.filter((e) => e.verdict).map((e) => ({ t: Date.parse(e.t), by: e.verdict.by, round: e.round }));
+  const refuse = (why, lost) => { throw new UsageError(lost ? `${why}\n${seatsLost(dir, { event, file, pass, ...lost })}` : why); };
+  return settleCritic(event, { before, marks, since: begun ? Date.parse(begun.t) : 0, env: ownEnv(runtime), refuse });
+}
+
+// What a seat's agent is told first, so that its answer is found by name: Claude Code's prompt line, Codex's task name.
+const seatName = (codex, id, round) => (codex ? `\`${id.replace("#", "_")}_r${round}\`` : `\`${id} ${round}회차\``);
+const NAMED_BY = { true: "`task_name` 은 글자 그대로", false: "지시의 첫 줄은 글자 그대로" };
+const isCritic = (e) => e.verdict?.by === "critic";
+
+// A round refused because a seat's agent is not to be told is sent back SEAT_BACKS times at most; each is a line of the
+// ledger (`seatBack`), counted from the last round on record. One run got the ids of seven agents whose prompts opened
+// alike, could not choose, and ended the build it had finished as `stopped`.
+const SEAT_BACKS = 4;
+const candidate = (k) => `- ${k.ref}(${oneLine(k.line, 160)})${k.description ? ` 설명 "${oneLine(k.description, 80)}",` : ""} ${k.working ? "아직 끝나지 않음" : `${k.verdict ? `VERDICT: ${k.verdict}` : "판정 줄 없음"}, 끝난 때 ${new Date(k.at).toISOString()}`}`;
+const oneLine = (s, max) => s.replace(CONTROL, "").replace(/\s+/g, " ").trim().slice(0, max);
+
+function seatsLost(dir, { event, file, pass, open, free }) {
+  const codex = readRun(dir).runtime === "codex";
+  const round = event.round ?? Math.max(1, ...pass.filter(isCritic).map((e) => e.round ?? 1));
+  const n = pass.slice(pass.map(isCritic).lastIndexOf(true) + 1).filter((e) => e.seatBack).length + 1;
+  const list = `이번 build 에서 시작했고 아직 좌석이 정해지지 않은 에이전트:\n${free.slice(0, 20).map(candidate).join("\n") || "- 없음"}`;
+  const again = `${ledgerCommand(dir, "build", event.status)}${event.round ? ` --round ${event.round}` : ""}${file ? ` --file "${slashed(resolve(file))}"` : ""}\``;
+  if (n > SEAT_BACKS) {
+    return `${list}\n[지금 할 일] 이 까닭으로 ${SEAT_BACKS}번 돌려보냈으므로 더 고르지 않음. 파일의 verdict.result 를 INCONCLUSIVE 로, ${open.map((s) => s.id).join(", ")} 의 verdict 를 ERROR 로 바꾸고(agent 는 뺌) ${again} 를 돌린 뒤, 그 까닭으로 build 의 stopped 를 기록함`;
+  }
+  if (pass.length) appendLine(dir, { t: new Date().toISOString(), stage: "build", status: "note", seatBack: n });
+  const only = open.length === 1 && free.length === 1 ? free[0].ref : "<위의 id>";
+  return `${list}\n[지금 할 일] 구현은 끝난 것이 아니고 멈출 까닭도 아님. build 를 stopped 로 적지 않고 이 판정을 다시 기록함(이 까닭으로 돌려보내는 것은 많아야 ${SEAT_BACKS}번이고 이번이 ${n}번째)\n`
+    + `1. 위에 그 좌석이 있으면 파일의 verdict.seats 에서 그 좌석의 줄을 바꿈: ${open.map((s) => JSON.stringify({ id: s.id, verdict: s.verdict, agent: only })).join(", ")}. ITERATE 로 답한 좌석을 빼지 않음. ralph 의 검토자로 띄운 에이전트는 좌석이 아님\n`
+    + `2. 없으면 그 좌석만 띄워 답을 받음. ${NAMED_BY[codex]} ${open.map((s) => seatName(codex, s.id, round)).join(", ")}\n`
+    + `3. 다시 기록함: ${again}`;
 }
 
 // Stage 5 verdicts come from the critic seat loop or ralph's own reviewer only; any other `by` would slip past the
@@ -389,6 +421,7 @@ export function handoffLine(dir, meta, id) {
     ...(early ? ["build 의 started 를 기록하기 전에는 ralph 를 부르지 않고 제품 코드를 고치지 않는다."] : []),
     ...(id === "build" && meta.runtime !== "codex" ? [`검토자가 승인하면 \`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(meta.repo ?? ".")}"\` 를 돌리고 그 출력대로 closeout, verify, cancel 을 한다. cancel 의 정리 글은 답으로 내지 않는다.`] : []),
     ...(meta.auto === true ? [`사용자에게 묻지 않는다. 보수적 가정으로 정할 수 없는 결정이 필요하면 \`${ledger} event ${run} --stage ${id} --status stopped --reason "<까닭>"\` 으로 기록하고, ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보낸다.`] : []),
+    ...(id === "build" ? ["그 승인을 ralph-reviewer 판정으로 기록하면 출력의 now 가 critic 좌석마다 붙일 이름을 낸다. 좌석은 그 뒤에 띄운다."] : []),
   ].join(" ");
 }
 
@@ -457,7 +490,9 @@ const NOW = {
     const own = lackOf(c, GATES.build.approvals[0]);
     if (own) return withArgs(c, c.codex ? `${bankerCall(c, "ralph")}${own.again}` : `\`Skill("oh-my-claudecode:ralph")\` 을 부름.${own.again}`, `${c.codex ? "" : "--critic=critic 과 "}5단계의 목록(03-plan.md, 목업, 02-spec.md 의 수용 기준${c.codex ? "" : ", run-cost.mjs 가 낸 비용 한도 줄"}).`);
     const seats = lackOf(c, GATES.build.approvals[1]);
-    return seats ? `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again}` : doneCommand(c);
+    if (!seats) return doneCommand(c);
+    const round = Math.max(0, ...c.mine.filter(isCritic).map((e) => e.round ?? 1)) + 1;
+    return `5단계의 critic 좌석 ${c.agents}개를 새로 띄워 판정받음.${seats.again} 좌석마다 ${NAMED_BY[c.codex]} ${seatIds("critic", c.agents).map((id) => seatName(c.codex, id, round)).join(", ")}. 이 이름으로 답을 찾음`;
   },
   qa: (c) => {
     const judged = lackOf(c, GATES.qa.approvals[0]);
@@ -556,7 +591,7 @@ function expectedHashes(dir, rel = EXPECTED_DIR) {
   return readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((d) => {
     if (FOLDER_LITTER.includes(d.name.toLowerCase())) return [];
     const path = `${rel}/${d.name}`;
-    if (d.isDirectory()) return expectedHashes(dir, path);
+    if (d.isDirectory()) return inStateFolder(d.name) ? [] : expectedHashes(dir, path);
     const hash = hashOf(join(dir, path));
     return hash ? [[path, hash]] : [];
   });
@@ -576,8 +611,10 @@ function sinceApproval(events, { key }) {
 
 function changedSince(approved, dir, { hashes }) {
   const now = new Map(hashes(dir));
+  // An approval recorded before these folders were left out names files of theirs.
+  const kept = [...approved.keys()].filter((path) => !inStateFolder(path));
   const how = (path) => (!now.has(path) ? "지워짐" : approved.has(path) ? "바뀜" : "더해짐");
-  return [...new Set([...approved.keys(), ...now.keys()])].filter((path) => approved.get(path) !== now.get(path)).map((path) => ({ path, how: how(path) }));
+  return [...new Set([...kept, ...now.keys()])].filter((path) => approved.get(path) !== now.get(path)).map((path) => ({ path, how: how(path) }));
 }
 
 const reasonsIn = (events, { item }) => new Map(events.flatMap((e) => e.checklist ?? [])
@@ -1071,8 +1108,8 @@ function keepBranch(dir) {
   if (branch && (branch !== meta.branch || baseCommit !== meta.baseCommit)) writeFileSync(join(dir, "run.json"), `${JSON.stringify({ ...meta, baseCommit, branch }, null, 1)}\n`);
 }
 
-const record = (dir, raw) => {
-  const { event, notes } = settled(dir, raw);
+const record = (dir, raw, file) => {
+  const { event, notes } = settled(dir, raw, file);
   const e = appendEvent(dir, event);
   if (e.stage === "preflight" && e.status === "done") keepBranch(dir);
   const order = orderLine(e);
@@ -1087,7 +1124,7 @@ const COMMANDS = {
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     return { ...made, now: nowLine(made.dir) };
   },
-  event: (o) => record(runDir(o), eventFrom(o)),
+  event: (o) => record(runDir(o), eventFrom(o), o.file),
   boxes: (o) => {
     const dir = runDir(o);
     if (!o.file) throw new UsageError("--file <boxes.mjs run 출력 JSON> 이 필요합니다");
