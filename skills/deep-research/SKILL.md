@@ -57,7 +57,7 @@ node "<S>/scripts/research-report.mjs" new
 
 | 항목 | Claude Code | Codex |
 |---|---|---|
-| 검색과 열기 | `WebSearch`, `WebFetch` | 웹 검색 도구. 없으면 관문 1 의 `curl`. 샌드박스가 아래 `fetch` 명령을 막아도 승인을 한 번 청함 |
+| 검색과 열기 | `WebSearch`, `WebFetch` | 웹 검색 도구. 없으면 쪽은 3단계의 `fetch` 명령으로 받고(저장할 자리를 스크립트가 정함), 검색 주소만 관문 1 의 `curl` 로 연다. 받은 것을 저장하지 못한 오류는 연결 실패가 아니다. 샌드박스가 `fetch` 명령을 막아도 승인을 한 번 청함 |
 | 하위 에이전트 | `Agent`(이름이 `Task` 인 판도 있음), `general-purpose`, `model` 없이 | `spawn_agent` 를 `agent_type`, `model`, `reasoning_effort` 없이(세션 것을 물려받음). v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음 |
 | 기다리기 | 한 메시지에서 모두 `run_in_background: false` 로 띄움(그 인자가 없으면 뺌). 답이 도구 결과로 와서 턴이 끝나지 않음. 백그라운드로 떴을 때만 `검증자의 답을 기다리는 중` 한 줄로 차례를 끝내고, 끝났다는 알림을 받아 이어 감 | 띄운 턴에서 `wait_agent` 를 `timeout_ms` 3600000 으로 부름. 하나만 소식이 와도, 시간이 다 돼도 돌아오므로 모두 끝날 때까지 다시 부름. 그 전에는 "기다리는 중" 이라는 글도 답으로 보내지 않음. 턴이 끝나면 `codex exec` 는 하위 에이전트도 함께 끝내 조사가 사라짐 |
 
