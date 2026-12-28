@@ -8,7 +8,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 # arch-diagram — PlantUML + PPTX 아키텍처 다이어그램 산출
 
 시스템 아키텍처/계층 구성도를 **코드 산출물**(PlantUML 소스 + PNG 렌더 + 편집가능 PowerPoint)로 만든다.
-self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 빌더 템플릿).
+self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 빌더 템플릿) + `check-hangul.mjs`(PNG 의 한글 확인).
 
 ## When to use
 - "아키텍처 다이어그램", "구성도", "시스템 계층도", "plantuml", "pptx 다이어그램", "아키텍처 그림"을 만들/고칠 때
@@ -17,14 +17,19 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
 ## 환경 / 사전요구 (예시 — 대상 박스에 맞게)
 - PlantUML jar: `tools/plantuml-epl-*.jar` + `java`(예: 21) + **graphviz `dot`**(component/description 레이아웃 필수. 없으면 종료 0 인데 PNG 에 `Dot executable does not exist` 글만 나옴. 그때는 렌더 명령에 `-Playout=smetana` 를 더하면 dot 없이 그려짐, 1.2026.6 실측). jar 는 `docs-setup` 이 `~/bin/plantuml.jar` 에 둠
 - **python-pptx** (`python3`)
-- **CJK 폰트**(예: Noto Sans CJK) → PlantUML PNG 한글 정상
+- **한글 글꼴**(예: Noto Sans CJK KR): Java 가 그릴 수 있어야 PNG 의 한글이 나옴. `fc-list` 에 있어도 안 그려질 수 있고, 없는 이름은 Java 가 말없이 바꿈. 워크플로우 4의 `check-hangul.mjs` 로만 판단. 글꼴 설치는 사용자에게 먼저 물음
 - ⚠️ **libreoffice/soffice 없으면** → pptx 픽셀 렌더 불가(구조검증만)
 
 ## 워크플로우
 1. **토폴로지 확정 (코드 실측, 넘겨짚기 금지)**: 노드·엣지를 FE 설정(예: `config.json`의 apiBaseUrl/llmBaseUrl)·BE 설정(예: `application-*.yml`의 DB/캐시)·라우팅 코드(예: LLM→외부 호출) 등 file:LINE으로 확인. 코드에 없는 외부 인프라(GPU·생성형AI플랫폼 등)는 사용자 확인 + "미검증" 표기.
 2. **PlantUML 작성** → `output/architecture/<name>.puml`. **인라인 색상**(`rectangle "Frontend\n:8080" as FE #E1F5FF`). 좌→우 트리는 `left to right direction`. shape 의미: `rectangle`(서비스)·`database`(DB 실린더)·`node`(HW/GPU 큐브)·`cloud`(외부 플랫폼).
 3. **문법검사**: `java -jar tools/plantuml-epl-*.jar -checkonly <puml>` (exit 0). 실패 시 `cat <puml> | java -jar <jar> -syntax`로 **오류 라인 특정**(출력의 줄 번호는 0부터 세므로 1을 더함, 1.2026.6 실측).
-4. **PNG 렌더 + 육안검사(필수)**: `java -jar <jar> -tpng <puml>`. PNG 는 `<puml>` 옆에 생김. `-o <폴더>` 는 지금 폴더가 아니라 `<puml>` 의 폴더 기준이라 쓰지 않음(`output/architecture/output/architecture/` 가 생김). 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
+4. **한글 확인 -> PNG 렌더 -> 육안검사(모두 필수)**: 렌더 전에 `node "<S>/check-hangul.mjs" <jar> <puml>`(`<S>` 는 이 SKILL.md 의 폴더). 글꼴 지정을 바꿀 때마다 다시 실행.
+   - 종료 0: 렌더로 감.
+   - 종료 1: 한글이 네모로 나옴. 출력에 쓸 수 있는 글꼴이 있으면 `<puml>` 의 글꼴 지정을 그것으로 바꾸고 다시 확인. 없으면 깨진다고 알리고 글꼴을 설치할지 물음. 설치하지 않으면 PNG 의 한글이 깨졌다고 보고.
+   - 종료 2: 확인하지 못함. "한글 확인 못 함" 으로 보고.
+   - 종료 0 이 아니면 그림을 어떻게 보았든 "한글 깨짐 없음" 이라 적지 않음.
+   - 렌더: `java -jar <jar> -charset UTF-8 -tpng <puml>`. PNG 는 `<puml>` 옆에 생김. `-o <폴더>` 는 지금 폴더가 아니라 `<puml>` 의 폴더 기준이라 쓰지 않음(`output/architecture/output/architecture/` 가 생김). 출력명 = `@startuml <name>` → 원하는 파일명으로 `mv`. Read(이미지)로 **직접 육안확인**(한글 tofu·레이아웃·shape).
 5. **편집가능 PPTX 빌드**: `build_pptx_template.py` 복사·수정(NODES/EDGES/OUT/TITLE) → `python3` 실행 → `output/architecture/<name>.pptx`. 네이티브 도형이라 PowerPoint에서 이동/편집 가능.
 6. **PPTX 구조검증**(soffice 없음): 재오픈해 슬라이드 수·커넥터(`p:cxnSp`)·화살촉(`a:tailEnd`)·경계이탈 0·노드 텍스트 확인. **픽셀 렌더는 "Unknown" 명시**(시각은 동일 토폴로지 PNG로 대체).
 7. **배치 + 커밋**: 산출물(puml/png/pptx) → `output/architecture/`. 커밋은 **`git add <명시경로>` → `git diff --cached --stat` 검토 → commit**(인덱스 전체가 커밋되므로 pre-staged 혼입 방지). push는 사용자 "push" 시.
@@ -37,7 +42,7 @@ self-contained: 이 `SKILL.md` + `build_pptx_template.py`(데이터 주도 pptx 
 - **pptx 픽셀 렌더 불가**(soffice 없음): 구조검증으로 대체, 시각은 PlantUML PNG로.
 
 ## verify-before-claim (DoD)
-"완료" 전 4-field: ① 변경 파일(git diff --stat) ② Evidence(checkonly exit 0 / PNG 육안 / pptx 구조검증 커넥터·화살촉 수) ③ 검증 layer ④ Unknown(pptx 픽셀렌더·외부 인프라 미검증). ⏳ 0일 때만 "완료".
+"완료" 전 4-field: ① 변경 파일(git diff --stat) ② Evidence(checkonly exit 0 / `check-hangul.mjs` 의 종료 코드와 출력 줄 / PNG 육안 / pptx 구조검증 커넥터·화살촉 수) ③ 검증 layer ④ Unknown(종료 0 이 아닌 한글 확인·pptx 픽셀렌더·외부 인프라 미검증). ⏳ 0일 때만 "완료".
 
 ## 참고
 - 빌더 템플릿: `build_pptx_template.py`(이 디렉터리) — 데이터 주도(NODES/EDGES), 화살표 자동 라우팅(parent right-center → child left-center)
