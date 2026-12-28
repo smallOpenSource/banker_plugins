@@ -9,6 +9,7 @@ import { approvedFix, countLine, countsOf, coverageProblems, reportLines, report
 import { hashPath, readJson, readRun, sha256, updateRun, writeJson } from './lib/run-state.mjs';
 import { checkRun, groupBy } from './lib/schema.mjs';
 import { approvalRecords, approve, compose, diff, edit, openSpace, recommendOther, record, rule } from './modify-fixtures.mjs';
+import { removeFile } from './remove-tree.mjs';
 
 const SLOW = { timeout: 300000 }, RESULT = 'preview-compare.json', REVIEW = 'modify/compare-review.json', LATE = 'div[data-id="t2"] > span:nth-of-type(3)';
 const AFTER = '.form { max-width: 460px; }', LAST = '.drawer .close { float: right; }';
@@ -109,8 +110,9 @@ describe('the comparison in a real run', { skip: SKIP, concurrency: 3 }, () => {
     assert.equal(alone.code, 1, 'no file of an agent has it');
     assert.match(alone.err, /recheck\.json 은 프로그램이 만드니 쓰지 않음/);
     // an answer without its reason is named, not a crash
-    rechecked(dir, { evidence: undefined });
+    const answers = rechecked(dir, { evidence: undefined });
     assert.match((await pf(dir, 'compare')).err, /agents\/recheck-[0-9a-f]{8}\.json .*evidence/);
+    removeFile(answers);
     const brief = readFileSync(/읽고 적힌 대로 함: (.*)/.exec(alone.err)[1], 'utf8');
     for (const x of read(dir, 'modify/recheck-input.json').items) for (const part of [`### ${x.item}\n`, x.order, ...x.fix, ...x.pictures.flat().map((f) => join(dir, f))]) assert.ok(brief.includes(part), part);
     const r = await finished(dir);
