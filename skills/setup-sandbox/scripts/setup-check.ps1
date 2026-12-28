@@ -35,10 +35,17 @@ Test-Git
 Test-Codex
 Say note 'Codex 샌드박스(AppContainer)는 Windows 에 내장돼 있어 따로 깔 것이 없음'
 Say note 'Claude Code 샌드박스는 네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함'
-# Write-Result 가 출력 인코딩을 되돌리므로, 아래 한 줄까지 UTF-8 로 쓰고 여기서 되돌림
+# Write-Result 가 출력 인코딩을 되돌리므로, 아래 두 줄까지 UTF-8 로 쓰고 여기서 되돌림
 $old = $script:NsOldEncoding
 $script:NsOldEncoding = New-Object Text.UTF8Encoding $false
-Write-Result
-# 이 스킬만의 마지막 줄. 재지 않은 것을 새 셸에서 확인했다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
+$console = [Console]::Out
+$all = New-Object IO.StringWriter
+[Console]::SetOut($all)
+try { Write-Result } finally { [Console]::SetOut($console) }
+[Console]::Out.Write($all.ToString())
+# 이 스킬만의 마지막 두 줄. 재지 않은 것을 새 셸에서 확인했다고 적은 일과, 보낼 글 대신 영어 요약을 보낸 일이 있어, 지시를 출력의 맨 끝에 둠
 [Console]::Out.WriteLine('[적을 때] [보낼 글] 에 없는 것은 새 셸에서 확인했다고 적지 않음')
+$lines = $all.ToString() -split '\r?\n'
+$sent = $lines[1..([Array]::IndexOf($lines, '[보낼 글 끝]') - 1)]
+[Console]::Out.WriteLine("[마지막 답] 한국어로 답하고, `"$(($sent[0] -split ',')[0])`" 로 시작하는 줄부터 `"$($sent[-1])`" 까지 $($sent.Count)줄(빈 줄 포함)을 글자 그대로 넣음. 덧붙일 것은 그 아래에 둠. 요약이나 표로 바꾼 글은 마지막 답이 아님")
 try { [Console]::OutputEncoding = $old } catch { }

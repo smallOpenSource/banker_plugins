@@ -70,8 +70,8 @@ check_rust() {
 }
 check_git() {
   ask 20 git 'git config --global --get-all safe.directory'
-  if [ "$CODE" = 1 ] && [ -z "$OUT" ]; then say no "git safe.directory: 등록된 것이 없음(\`git config --global --get-all safe.directory\`, 종료 1). 모든 폴더를 등록하는 명령: \`git config --global --add safe.directory '*'\`"
-  else see 20 git 'git config --global --get-all safe.directory' "git safe.directory $(printf '%s' "$OUT" | tr '\n' ' ')" '' '없음(git 을 먼저 깖)'; fi
+  if [ "$MODE" != none ] && [ "$CODE" = 1 ] && [ -z "$OUT" ]; then say no "git safe.directory: 등록된 것이 없음(\`git config --global --get-all safe.directory\`, 종료 1). 모든 폴더를 등록하는 명령: \`git config --global --add safe.directory '*'\`"
+  else see 20 git 'git config --global --get-all safe.directory' "git safe.directory${OUT:+ $(printf '%s' "$OUT" | tr '\n' ' ')}" '' '없음(git 을 먼저 깖)'; fi
 }
 
 # 최상위의 sandbox_mode 와 [sandbox_workspace_write] 의 network_access 줄
@@ -83,7 +83,7 @@ toml_rows() {
 toml_by_codex() {
   local try='codex mcp list'
   ask 60 codex "$try"
-  if [ "$MODE" = none ]; then say no "Codex 설정 파일의 TOML: 미확인($BK_TOML). 읽어 볼 Python 3.11 이상도 codex 도 찾지 못함"
+  if [ "$MODE" = none ]; then say note "Codex 설정 파일의 TOML: 미확인($BK_TOML). 읽어 볼 Python 3.11 이상도 codex 도 찾지 못함"
   elif [ "$CODE" = 0 ]; then say ok "Codex 가 설정 파일을 읽음: $BK_TOML ($(toml_rows)) (\`$try\`, 종료 0)"
   else unsure "Codex 설정 파일의 TOML($BK_TOML)" "$try"; fi
 }
@@ -108,11 +108,14 @@ check_codex() {
   if [ "$CODE" != 0 ] && nested; then apart 'Codex 샌드박스' "$try"
   else see 30 codex "$try" 'Codex 샌드박스 안에서 명령을 돌려 봄' '' "\`$try\`(위의 오류를 고친 뒤)"; fi
 }
+# settings.json 을 읽을 Python 은 3.6 이상이면 됨. python3 이 없는 Rocky 8 에는 dnf 가 쓰는 platform-python 이 있음
 check_claude() {
-  ns_run 20 now "python3 -c 'import json, os; print(\"sandbox=\" + json.dumps(json.load(open(os.environ[\"BK_JSON\"], encoding=\"utf-8-sig\")).get(\"sandbox\")))'"
-  if [ ! -f "$BK_JSON" ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 없음: $BK_JSON"
-  elif [ "$CODE" = 0 ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 $(pick '^sandbox=.*' | cut -c9-) (null 은 없음): $BK_JSON. 실제로 격리되는지는 미확인"
-  else say no "Claude Code 의 sandbox 설정: 미확인. $BK_JSON 을 읽지 못함($(code), 오류: $(why)). 칠 명령: 없음(파일을 열어 봄)"; fi
+  if [ ! -f "$BK_JSON" ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 없음: $BK_JSON"; return; fi
+  ns_run 20 now "NS_R=; for p in python3 python3.13 python3.12 python3.11 /usr/libexec/platform-python; do \$p -c 'import json' > /dev/null 2>&1 && { \$p -c 'import json, os; print(\"sandbox=\" + json.dumps(json.load(open(os.environ[\"BK_JSON\"], encoding=\"utf-8-sig\")).get(\"sandbox\")))'; NS_R=\$?; break; }; done; [ -n \"\$NS_R\" ] || { echo no-python; NS_R=1; }; (exit \$NS_R)"
+  if [ "$CODE" = 0 ]; then say note "Claude Code 의 sandbox 설정은 이 확인 때 $(pick '^sandbox=.*' | cut -c9-) (null 은 없음): $BK_JSON. 실제로 격리되는지는 미확인"
+  elif [ "$OUT" = no-python ]; then say note "Claude Code 의 sandbox 설정: 미확인. 파일은 있으나 읽을 Python 을 찾지 못함: $BK_JSON"
+  elif [ -n "$(pick 'JSONDecodeError|AttributeError')" ]; then say no "Claude Code 의 sandbox 설정: $BK_JSON 의 글이 틀려 읽지 못함(오류: $(printf '%s\n' "$OUT" | tail -n 1)). 칠 명령: 없음(그 줄을 고침)"
+  else say note "Claude Code 의 sandbox 설정: 미확인. $BK_JSON 을 읽지 못함($(code), 오류: $(why))"; fi
 }
 
 case "$OS" in Linux) check_linux ;; Darwin) check_macos ;; esac
@@ -121,6 +124,9 @@ check_git
 check_toml
 check_codex
 check_claude
-finish
-# 이 스킬만의 마지막 줄. 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
+finish > "$NS_DIR/all"
+cat "$NS_DIR/all"
+# 이 스킬만의 마지막 두 줄. 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 적은 일과, 보낼 글 대신 영어 요약을 보낸 일이 있어, 지시를 출력의 맨 끝에 둠
 echo "[적을 때] [보낼 글] 에 없는 것은 새 셸에서 확인했다고 적지 않음"
+sed -n '/^\[보낼 글\]$/,/^\[보낼 글 끝\]$/p' "$NS_DIR/all" | sed '1d;$d' > "$NS_DIR/sent"
+echo "[마지막 답] 한국어로 답하고, \"$(head -n 1 "$NS_DIR/sent" | cut -d, -f1)\" 로 시작하는 줄부터 \"$(tail -n 1 "$NS_DIR/sent")\" 까지 $(grep -c '' "$NS_DIR/sent")줄(빈 줄 포함)을 글자 그대로 넣음. 덧붙일 것은 그 아래에 둠. 요약이나 표로 바꾼 글은 마지막 답이 아님"

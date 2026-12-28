@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-sandbox/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtur
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE, { after: /^\[적을 때\] \[보낼 글\] 에 없는 것은 새 셸에서 확인했다고 적지 않음\r?\n$/ });
+const kit = new Kit(HERE, { after: /^\[적을 때\] \[보낼 글\] 에 없는 것은 새 셸에서 확인했다고 적지 않음\r?\n\[마지막 답\] 한국어로 답하고, "새 터미널 확인: [\d-]+ [\d:]+" 로 시작하는 줄부터 "- 이미 열려 있던 터미널은 [^"\n]*" 까지 \d+줄\(빈 줄 포함\)을 글자 그대로 넣음\.[^\n]*\r?\n$/ });
 after(() => kit.close());
 
 const CODEX = join(kit.root, "코덱스"), CLAUDE = join(kit.root, "클로드"), TOML = join(CODEX, "config.toml"), JSON_FILE = join(CLAUDE, "settings.json");
@@ -43,7 +43,8 @@ for (const shell of RUNNERS) {
   });
 
   test(`${shell}: 끝까지 돌지 못한 확인은 미확인, 찾아보고 없는 것만 찾지 못함으로 적음`, () => {
-    const out = run(shell, without("rustc", "codex"), { "cargo --version": { hang: true } });
+    const out = run(shell, without("rustc", "codex", "git"), { "cargo --version": { hang: true } });
+    has(out.no, /^git safe\.directory: 명령을 찾지 못함\. 칠 명령: 없음\(git 을 먼저 깖\)$/); // git 이 없는데 등록된 것이 없다고 적지 않음
     has(out.no, /^cargo: 미확인\. `cargo --version` \d+초 안에 끝나지 않아 멈춤.*다시 볼 명령: `cargo --version`$/);
     has(out.no, /^rustc: 명령을 찾지 못함\. 칠 명령: `/);
     has(out.note, /^codex 명령을 .*PATH 에서 찾지 못함\. Codex 샌드박스는 돌려 보지 않음$/);
@@ -113,8 +114,13 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(old.ok, new RegExp(`^Codex 가 설정 파일을 읽음: ${TOML} \\(sandbox_mode = "workspace-write", network_access = true\\) \\(\`codex mcp list\`, 종료 0\\)$`));
     has(run(shell, without("python3.12"), { "codex mcp list": { out: "Error: bad TOML\n", code: 1 } }).no, /^Codex 설정 파일의 TOML\(.*\): 미확인\. `codex mcp list` 종료 1, 오류: Error: bad TOML/);
     const none = run(shell, without("python3.12", "python3", "codex"));
-    has(none.no, /^Codex 설정 파일의 TOML: 미확인\(.*Python 3\.11 이상도 codex 도 찾지 못함$/);
-    has(none.no, /^Claude Code 의 sandbox 설정: 미확인\. .*읽지 못함\(종료 127/);
+    has(none.note, /^Codex 설정 파일의 TOML: 미확인\(.*Python 3\.11 이상도 codex 도 찾지 못함$/);
+    // Rocky 8 은 platform-python 으로 읽고, 그것도 없으면 안 되는 것이 아니라 미확인임
+    has(none.note, existsSync("/usr/libexec/platform-python") ? /^Claude Code 의 sandbox 설정은 이 확인 때 null / : /^Claude Code 의 sandbox 설정: 미확인\. 파일은 있으나 읽을 Python 을 찾지 못함: /);
+    hasNot(none.no, /설정/);
+    // [마지막 답] 이 센 줄 수
+    const lines = none.text.split("\n"), sent = lines.slice(1, lines.indexOf("[보낼 글 끝]"));
+    assert.ok(none.text.includes(` 까지 ${sent.length}줄(빈 줄 포함)을 `) && none.text.includes(` 로 시작하는 줄부터 "${sent.at(-1)}" 까지`), none.text);
     has(run(shell, ALL, { "python3 -c import json*": { out: 'sandbox={"enabled": true}\n' } }).note, /이 확인 때 \{"enabled": true\} .*실제로 격리되는지는 미확인$/);
   });
 }
@@ -146,7 +152,7 @@ test("config.toml 을 진짜 Python 으로 읽어, 틀린 TOML 은 오류를 적
   writeFileSync(JSON_FILE, "{,}");
   const bad = seen();
   has(bad.no, /^Codex 설정 파일의 TOML 이 틀림: .*오류: tomllib\.TOMLDecodeError/);
-  has(bad.no, /^Claude Code 의 sandbox 설정: 미확인\. /);
+  has(bad.no, /^Claude Code 의 sandbox 설정: .*settings\.json 의 글이 틀려 읽지 못함\(오류: json\.decoder\.JSONDecodeError: /);
 });
 
 test("SKILL.md 7단계는 같은 한 줄을 다시 돌리고 보낼 글을 그대로 보내게 하며, 스크립트의 꼴이 맞음", () => {
