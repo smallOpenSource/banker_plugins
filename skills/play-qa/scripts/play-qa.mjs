@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { list, missingRows, narrowProblem, planProblems, playsIn, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
-import { bugHint, lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from './report.mjs';
+import { bugHint, lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from './report.mjs';
 import { serveGame } from './site.mjs';
 import { nextWork, readState, retryFailed, workOn, writeState } from './work.mjs';
 
@@ -163,7 +163,7 @@ function report(argv) {
   if (all.length) { say(wrongLines(dir, all)); return 1; }
   const text = reportText(outs, plan, state, dir);
   fs.writeFileSync(out, text.join('\n') + '\n');
-  say('[보낼 글] 이 줄과 [보낼 글 끝] 사이를 그대로 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out, '', text, '', '[보낼 글 끝]');
+  say(sendLines(text, out));
   return 0;
 }
 
