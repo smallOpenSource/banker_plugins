@@ -500,7 +500,8 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
     assert.equal(body(r.out), fs.readFileSync(file.replace(/\.json$/, '.final.md'), 'utf8'));
   }
   assert.match(tailOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[지금 할 일\] /);
-  assert.equal(run('ask', file, '--nested').code, 2);
+  const more = run('ask', file, '--nested');
+  assert.match(more.out, /^\[보낼 글\]\n[^]*\n\[다음 차례\] [^\n]* final "[^"\n]*items\.json" --nested\n\[지금 할 일\] [^\n]*지금 답으로 보냄/, '질문은 부른 스킬이 있어도 사용자에게 보냄');
 });
 
 // 실제 세션(2026-12-28): final 을 다시 돌려 받은 글 대신 요약을 새로 써, 셈과 추천 표시가 사라졌다
@@ -1225,12 +1226,89 @@ test('new 는 빈 새 폴더의 경로를 내고, 틀린 인자는 2 로 끝남'
   assert.equal(path.basename(at), 'items.json');
   assert.deepEqual(fs.readdirSync(path.dirname(at)), []);
   fs.rmdirSync(path.dirname(at));
-  for (const args of [[], ['go'], ['ask'], ['ask', 'a', 'b'], ['ask', 'a', '--auto'], ['final', 'a', '--threshold', 'x'], ['final', 'a', '--threshold'], ['new', 'x']]) {
+  for (const args of [[], ['go'], ['ask'], ['ask', 'a', 'b'], ['ask', 'a', '--atuo'], ['final', 'a', '--threshold', 'x'], ['final', 'a', '--threshold'], ['new', 'x']]) {
     const r = run(...args);
     assert.equal(r.code, 2, args.join(' '));
     assert.match(r.err, /쓰기: node interview\.mjs/);
   }
   assert.equal(run('--help').code, 0);
+});
+
+// ---------- 스킬이 받는 인자 ----------
+
+// 2026-12-29: ultra-chain 이 넘긴 --auto --nested 를 new 에 붙이자 종료 2 와 쓰기만 나옴
+const freshFolder = (r) => { assert.equal(r.code, 0, r.err); return r.out.trim(); };
+const AUTO_DRAFT = draft(E(1), P(2)), AUTO_DONE = draft(E(1), P(2, { decided: '사유는 필수', how: '보수적 가정' }));
+
+test('SKILL.md 의 ARGUMENTS 와 스크립트가 받는 인자가 같고, new 와 ask 와 final 이 모두 받음', () => {
+  const flagsIn = (text) => Array.from(new Set(text.match(/--[a-z][a-z-]*/g))).sort();
+  const told = flagsIn(/^ARGUMENTS: .*$/m.exec(SKILL)[0]), usage = run('--help').out;
+  assert.ok(told.length >= 4, told.join(' '));
+  assert.deepEqual(flagsIn(/^인자: [^]*?(?=^종료)/m.exec(usage)[0]), told, '쓰기');
+  assert.deepEqual(flagsIn(/받는 인자: ([^\n]*?)\n/.exec(run('new', '--none').err)[1]), told, '스크립트');
+  for (const flag of told) {
+    const words = flag === '--threshold' ? [flag, '5'] : [flag];
+    fs.rmSync(path.dirname(freshFolder(run('new', ...words))), { recursive: true, force: true });
+    for (const name of ['ask', 'final']) { const r = run(name, draftFile(AUTO_DRAFT), ...words); assert.ok(r.code < 2 && !r.err, name + ' ' + flag + r.err); }
+  }
+});
+
+test('new 가 받은 인자는 다음 명령에 다시 나오고, 인자를 빼고 부른 ask 와 final 도 이어 씀', () => {
+  const r = run('new', '--threshold=50%', '--nested'), file = freshFolder(r);
+  assert.match(r.err, /^\[받은 인자\] --threshold 50 --nested\./);
+  assert.ok(r.err.includes("' ask '" + file + "' --threshold 50 --nested"), r.err);
+  save(file, AUTO_DRAFT);
+  const sent = run('ask', file);
+  assert.match(body(sent.out), /임계값 50%, 기본 3% 에서 바꿈/);
+  assert.match(sent.out, /\n\[다음 차례\] [^\n]* final "[^"\n]*items\.json" --threshold 50 --nested\n/);
+  assert.match(finish(file, [E(1), P(2, DONE)]).out, /^\[넘길 글\]\n[^]*임계값 50%/);
+  assert.match(run('ask', file, '--threshold', '4').out, /임계값 4%/, '새로 준 값이 앞섬');
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('--auto 를 받은 ask 는 검사를 그대로 하고, 질문을 보내는 대신 final 로 감. 사용자가 답한 뒤에는 이어 쓰지 않음', async () => {
+  const { progressOf } = await import(new URL('../../../hooks/reply-check.mjs', import.meta.url));
+  const r = run('new', '--auto', '--nested'), file = freshFolder(r);
+  assert.match(r.err, /final 의 글까지 냄[^]*\n4\. [^\n]*ask 대신 final 을 --auto 로/);
+  save(file, { ...AUTO_DRAFT, research: [] });
+  assert.match(run('ask', file).out, /^고칠 것 /, '조사 없는 E 는 --auto 여도 돌려보냄');
+  save(file, { ...AUTO_DRAFT, masters: undefined });
+  assert.match(run('ask', file).out, /전문가 작업 방식만 모자람|masters/, 'lfm 을 빠뜨린 것도 돌려보냄');
+  save(file, AUTO_DRAFT);
+  const next = run('ask', file);
+  assert.equal(next.code, 1);
+  assert.doesNotMatch(next.out, /\[보낼 글\]|\[지금 할 일\]/);
+  assert.match(next.out, /\n\[다음 할 일\] #2 에 보수적인 쪽을[^\n]* final "[^"\n]*items\.json" --auto --nested\n$/);
+  const log = [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'node interview.mjs ask' } }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: next.out }] } }];
+  assert.match(progressOf(log.map((x) => JSON.stringify(x)).join('\n')).open, / final "[^"]*" --auto --nested$/, '여기서 턴을 끝내면 훅이 막음');
+  save(file, AUTO_DONE);
+  assert.match(run('final', file).out, /^\[넘길 글\]\n[^]*\n- 판정: 사람 확인 없음/);
+  save(file, { ...draft(E(1), P(2, { decided: '사유는 필수', how: '사용자 답변' })), replies: ['사유는 필수로 해'], heard: [{ said: '사유는 필수로 해', items: [2] }] });
+  assert.match(run('final', file).out, /\n- 판정: 통과/);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('--no-research 는 noWeb 에 적으라고 알릴 뿐 조사나 검사를 건너뛰게 하지 않음', () => {
+  const r = run('new', '--no-research'), file = freshFolder(r);
+  assert.match(r.err, /\n1\. [^\n]*README[^\n]*\n2\. [^\n]*noWeb 에 "조사 안 함\(`--no-research`\)"/);
+  assert.doesNotMatch(r.err, /Skill\("banker:lfm"\)|\n3\./);
+  save(file, { items: [P(1)] });
+  assert.match(run('ask', file).out, /^고칠 것 [^]*--no-research 를 받았으면 noWeb 에/);
+  save(file, { items: [E(1), P(2)], research: [], noWeb: '조사 안 함(`--no-research`)' });
+  assert.match(run('ask', file).out, /^고칠 것 [^]*#1 /, '연 자리가 없는 E 는 그대로 돌려보냄');
+  save(file, { items: [P(1)], noWeb: '조사 안 함(`--no-research`)' });
+  assert.equal(run('ask', file).code, 0);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('틀린 인자는 까닭과, 그것만 고친 명령을 냄', () => {
+  const todo = (...args) => { const r = run(...args); assert.equal(r.code, 2); return r.err.split('\n').slice(-2)[0]; };
+  for (const bad of [['--threshold', '100'], ['--threshold=높게'], ['--threshold', ''], ['--threshold']]) {
+    assert.match(todo('ask', 'a.json', '--auto', ...bad), /^\[지금 할 일\] [^\n]*기본 3% 로[^\n]*사용자에게 알림: node "[^"\n]+" ask "a\.json" --auto$/, bad.join(' '));
+  }
+  assert.match(todo('new', '--nested', '--quick'), /^\[지금 할 일\] [^\n]*그것만 빼고[^\n]* new --nested$/);
+  assert.match(todo('new', '휴가 신청 화면', '--threshold', '5'), / new --threshold 5$/);
+  assert.match(todo('final', '--auto'), / final "<항목 파일>" --auto$/);
 });
 
 // ---------- 사용자가 하지 않은 말 ----------
