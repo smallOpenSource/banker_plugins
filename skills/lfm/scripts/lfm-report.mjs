@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // lfm 의 결과 파일을 검사하고, "관점별 자료" 표를 아래 표들에서 계산해 채운 뒤, 보낼 답을 낸다. 의존성 없음, Node 16.7 이상.
 //
-//   node lfm-report.mjs new <방법>... [--next <할 일>]  임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
+//   node lfm-report.mjs new <방법>... [--out <파일>] [--no-questions] [--next <할 일>]  임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
+//                                                스킬이 받는 인자를 모두 받음. --out 은 check 가 결과 파일과 견줌
 //                                                --next 는 부른 스킬이 lfm 뒤에 할 일. 그 뒤로 check, fetch, clean 의 마지막 줄이 그 일이고, 보낼 글은 넘길 글로 나옴
 //   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 과 "[보낼 글 끝]" 사이에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
@@ -35,7 +36,7 @@ const EVIDENCE = {
 };
 const METHODS = '분야의 중심 방법';
 const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--next <부른 스킬의 다음 할 일>] | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
+const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--out <파일>] [--no-questions] [--next <부른 스킬의 다음 할 일>] | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
@@ -44,7 +45,7 @@ const OTHERS = 3; // 못 찾았다고 하기 전에 찾을 다른 말의 수
 const LACKING = `자료 못 찾음(찾은 말: <그 일을 부르는 다른 영어 말 ${OTHERS}개 이상>)`;
 const REASON = /까닭\s*(?:\(\s*전제((?:[^()]|\([^()]*\))*)\))?\s*[:：]\s*(.+)$/; // 1 은 고른 전제의 번호나 그 글, 2 는 까닭
 const BROKEN = /오류|에러|봇|로봇|차단|막[힘혀혔]|거[절부]|한도|시간 ?초과|캡차|captcha|error|block|denied|limit|timeout|\b[45]\d\d\b/i; // 검색해도 결과를 읽지 못한 까닭
-const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
+const START = '.start.json'; // new 가 { cwd, names, methods, next, out } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
 const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 없는 것이라 다시 검사해도 지우지 않는다
 const GONE_MAX = 2; // 사라진 줄은 이만큼 청한 뒤 스크립트가 되돌린다
@@ -781,8 +782,17 @@ function askBack(gone, { file, text, again }) {
     `고친 뒤 실행함: ${again}`].join('\n');
 }
 
+// new 가 받은 --out 이 아닌 파일로 검사하면 한 번 알린다. 부른 스킬은 그 파일을 읽는다
+function askOut(file, home, dirs) {
+  const out = home && readStart(home).out;
+  if (!out || real(out) === real(file) || !sendBack(dirs, 'out', 1)) return 0;
+  const again = `${command('check', out)} "${home}"`;
+  return heldBack(home, '결과 파일이 --out 의 파일이 아님', again, `결과 파일이 받은 --out 과 다름: ${file}\n\n[다음 할 일] 결과를 ${out} 에 쓰고 실행함: ${again}`);
+}
+
 function check(file, dir, full) {
   const seen = examine(file, dir, full), { result, home, dirs, again } = seen, gone = seen.goneFrom(seen.text);
+  if (askOut(file, home, dirs)) return 1;
   if (gone.length && sendBack(dirs, 'gone', GONE_MAX)) return heldBack(home, `뜻을 가린 ${gone.length}줄이 표에서 사라짐`, again, askBack(gone, seen));
   const askForm = (list) => heldBack(home, `고칠 것 ${list.length}개`, again, `고칠 것 ${list.length}개. 고친 뒤 다시 돌림\n${list.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
   const early = [...result.problems.filter((p) => p !== result.overlap), ...sameNamedProblems(dirs, seen.rows)]; // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
@@ -817,16 +827,44 @@ function get(dir, ...args) {
 
 const shown = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.'));
 
+// new 가 받는 스킬의 인자와 그 값의 꼴. 값을 받지 않는 것은 빈 글. SKILL.md 의 argument-hint 와 같아야 한다.
+// 스킬이 받는다고 적은 --out 과 --no-questions 를 붙이자 쓰는 법만 내고 거부하던 때가 있었다
+export const NEW_OPTIONS = { out: '<파일>', 'no-questions': '', next: '<할 일>' };
+
+// { methods, given: { out, next, 'no-questions' }, bad: 까닭들 }. 고칠 수 있는 자리에는 맞는 꼴을 넣어 둔다
+function readNew(args) {
+  const rest = [...args], methods = [], given = {}, bad = [];
+  while (rest.length) {
+    const arg = rest.shift(), [, key, joined] = /^--([^=\s]*)(?:=([^]*))?$/.exec(arg) ?? [], want = NEW_OPTIONS[key];
+    if (key === undefined) { if (arg.trim()) methods.push(arg); continue; }
+    if (want === undefined) { bad.push(`모르는 인자 ${arg}. 받는 인자: ${Object.entries(NEW_OPTIONS).map(([k, v]) => `--${k}${v && ` "${v}"`}`).join(', ')}`); continue; }
+    if (!want) { given[key] = true; if (joined !== undefined) bad.push(`--${key} 에는 값을 주지 않음(받은 값 ${joined})`); continue; }
+    const value = (joined ?? (rest[0]?.startsWith('--') ? '' : rest.shift() ?? '')).replace(/\s+/g, ' ').trim();
+    given[key] = value || want;
+    if (!value) bad.push(`--${key} 에 값이 없음. 맞는 꼴: --${key} "${want}"`);
+  }
+  if (!methods.length) bad.push('조사할 중심 방법이 없음');
+  if (given.out && fs.existsSync(given.out) && fs.statSync(given.out).isDirectory()) { bad.push(`--out 이 파일이 아니라 폴더임: ${given.out}`); given.out = `${given.out.replace(/[\\/]+$/, '')}/lfm.md`; }
+  return { methods, given, bad };
+}
+function fixedNew({ methods, given, bad }) {
+  const words = [...(methods.length ? methods : ['<중심 방법>', '<중심 방법>']), ...Object.entries(given).flatMap(([k, v]) => (v === true ? [`--${k}`] : [`--${k}`, v]))];
+  return `${bad.join('\n')}\n[지금 할 일] 멈추지 않고 고쳐 다시 실행함: node "${path.resolve(process.argv[1])}" new ${words.map((w) => (/^--[a-z-]+$/.test(w) ? w : `"${w.replace(/"/g, "'")}"`)).join(' ')}`;
+}
+
 function start(args) {
-  const at = args.indexOf('--next'), next = at < 0 ? '' : (args[at + 1] ?? '--').replace(/\s+/g, ' ').trim();
-  const methods = args.filter((a, i) => a.trim() && (at < 0 || (i !== at && i !== at + 1)));
-  if (!methods.length || [...methods, next].some((a) => a.startsWith('--'))) return undefined;
+  if (!args.some((a) => a.trim())) return undefined;
+  const read = readNew(args), { methods, given } = read, next = given.next ?? '', out = given.out && path.resolve(given.out);
+  if (read.bad.length) throw new Error(fixedNew(read));
   // 받지 않은 --next 를 지어내, 보낼 글이 넘길 글로 나온 세션이 있었다. 반대로 부른 스킬이 --next 를 빠뜨리면 그 스킬의 답을 lfm 의 글로 끝내게 된다
   const by = lfmCaller(process.env), then = by === 'user' ? '' : next || (by && `${by} 의 다음 단계를 이어 감`);
   if (next && !then) console.error('--next 를 쓰지 않음: 다른 스킬이 아니라 사용자가 lfm 을 직접 불렀고 --next 를 주지 않았음. check 가 낸 글을 그대로 답으로 보냄');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
-  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods, next: then }));
+  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods, next: then, out }));
   console.log(dir);
+  // 첫 출력은 경로뿐이어야 하므로 받은 인자는 표준 오류로 다시 보인다
+  if (out) console.error(`--out 을 받음: 결과를 ${out} 에 쓰고 그 파일로 check 를 실행함`);
+  if (given['no-questions']) console.error('--no-questions 를 받음: 사용자에게 묻지 않고, 분야를 좁힌 까닭은 "분야" 줄에, 전제는 "(가정)" 으로 적음');
   return 0;
 }
 

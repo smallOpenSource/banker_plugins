@@ -1,18 +1,18 @@
 // lfm-report.mjs: "관점별 자료" 표를 아래 표에서 계산하고, 어긋난 줄이 있으면 답을 내지 않음
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPairs, findWords, otherWords, passages } from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
-import { fill, review, twoIn } from "./lfm-report.mjs";
+import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
 import { keep } from "./page-text.mjs";
 
-const { authorsIn, sameNamed } = quotes;
+const { authorsIn, sameNamed } = quotes, { fill, review, twoIn } = report;
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
 // 시험을 돌리는 세션의 기록을 읽지 않게 함
@@ -1932,6 +1932,43 @@ test("반대 근거의 주소는 연 것이어야 하고 구절이 받은 글에
   for (const cell of ["찾지 못함(gh-ost clone incident)", "찾지 않음(HTTP 403)", 'https://b.example/x — “clone was stale for days” 복제본이 낡음', 'https://s.example/?q=clone "clone was stale for days"']) assert.deepEqual(said(cell, { closed: () => cell.includes("s.example") }), [], cell);
   assert.match(said("확인하지 못함").join(), /2번째 줄: 앞에서 확인하지 못함/, "모델이 스스로 적어도 지나가지 않음");
 });
+
+test("new 는 SKILL.md 에 적힌 인자를 모두 받아 다시 보이고, 틀리면 까닭과 고친 명령을 냄. --out 이 아닌 파일로 검사하면 한 번 알림", () => inDir((file) => {
+  const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n"), section = /\n## 인자\n([^]*?)\n## /.exec(skill)[1];
+  const named = (s) => [...s.matchAll(/--([a-z-]+)/g)].map((m) => m[1]).sort();
+  const takes = Object.keys(report.NEW_OPTIONS ?? {}).sort();
+  assert.deepEqual(named(/^argument-hint: (.*)$/m.exec(skill)[1]), takes, "앞머리와 스크립트가 같음");
+  assert.deepEqual(named([...section.matchAll(/^- `(--[^`]*)`/gm)].map((m) => m[1]).join(" ")), takes, "인자 절과 스크립트가 같음");
+  assert.deepEqual(named(/^ARGUMENTS: (.*)$/m.exec(skill)[1]), takes);
+
+  const cwd = dirname(file), out = join(realpathSync(cwd), "run", "01-masters.md");
+  // ultra-chain 과 ultra-interview 가 넘기는 꼴
+  for (const args of [["리허설", "--no-questions", "--out", "run/01-masters.md", "--next", NEXT], ["--no-questions", `--next=${NEXT}`, "--out=run/01-masters.md", "리허설"]]) {
+    const r = runIn(cwd, "new", ...args), dir = newDir(r), start = JSON.parse(readFileSync(join(dir, ".start.json"), "utf8"));
+    try {
+      assert.deepEqual([start.methods, start.next, realpathSync(cwd) + start.out.slice(start.cwd.length)], [["리허설"], NEXT, out]);
+      assert.match(r.stderr, /--out 을 받음: [^\n]*01-masters\.md [^\n]*\n--no-questions 를 받음: /);
+      writeFileSync(file, GOOD);
+      const first = run("check", file, dir);
+      assert.equal(first.status, 1);
+      assert.match(first.stdout, /^결과 파일이 받은 --out 과 다름: [^\n]*\n\n\[다음 할 일\] 결과를 [^\n]*01-masters\.md 에 쓰고 실행함: node "[^"]+" check "[^"]*01-masters\.md" "/);
+      assert.doesNotMatch(run("check", file, dir).stdout, /--out/, "한 번만 알림");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  for (const [args, why, fixed] of [
+    [["리허설", "--out"], '--out 에 값이 없음. 맞는 꼴: --out "<파일>"', 'new "리허설" --out "<파일>"'],
+    [["리허설", "--out", "--no-questions"], "--out 에 값이 없음", 'new "리허설" --out "<파일>" --no-questions'],
+    [["리허설", "--out", cwd], "파일이 아니라 폴더임", `new "리허설" --out "${cwd}/lfm.md"`],
+    [["리허설", "--no-questions=yes"], "값을 주지 않음(받은 값 yes)", 'new "리허설" --no-questions'],
+    [["리허설", "--quiet", "--out", "a.md"], '모르는 인자 --quiet. 받는 인자: --out "<파일>", --no-questions, --next "<할 일>"', 'new "리허설" --out "a.md"'],
+    [["--out", "a.md"], "중심 방법이 없음", 'new "<중심 방법>" "<중심 방법>" --out "a.md"'],
+  ]) {
+    const r = runIn(cwd, "new", ...args);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.equal(r.stdout, "", "거부하면 폴더를 만들지 않음");
+    assert.ok(r.stderr.includes(why) && r.stderr.trimEnd().endsWith(fixed), r.stderr);
+  }
+}));
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
