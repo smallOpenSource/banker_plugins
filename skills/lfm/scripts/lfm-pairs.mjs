@@ -1,0 +1,67 @@
+// 공통 관행이 거의 없을 때, 한 그룹의 관행과 같은 일을 말할 만한 다른 그룹의 구절을 표와 받은 원문에서 찾는다. 의존성 없음, Node 16.7 이상.
+// 같은지는 정하지 않는다. "겹치는 관행 없음" 이라는 까닭만 적고 지나간 결과 둘에서, 시험 실행을 먼저 하라는 두 그룹의 구절이 다른 낱말로 적혀 있었다.
+// 그래서 낱말 말고 일의 종류로 견준다. 이름은 한글이고 구절은 영어라 두 언어의 낱말을 함께 둔다. 분야의 낱말은 넣지 않는다.
+const WORK = [
+  /\b(?:test(?:s|ed|ing)?|trial|try|no-?op|dry[- ]runs?|rehears\w+|pilot\w*|proof of concept|prototyp\w+|experiment\w*|simulat\w+|staging|sandbox\w*|drills?)\b|시험|리허설|예행|테스트|실험|시범|모의/i,
+  /\b(?:verif\w+|validat\w+|check(?:s|ed|ing|sum\w*)?|compar\w+|match(?:es|ed|ing)?|confirm\w*|reconcil\w+|inspect\w*|audit\w*|(?:in)?consisten\w+)\b|검증|확인|비교|대조|점검|검사|일치/i,
+  /\b(?:cop(?:y|ies|ied|ying)|backfill\w*|duplicat\w+|replicat\w+|transfer\w*|import\w*)\b|복사|백필|복제|적재|옮/i,
+  /\b(?:chunk\w*|batch\w*|increment\w+|gradual\w*|ramp\w*|percentage|canar\w+|phase[sd]?|slowly|staged?|small\w*|one by one|partial\w*|roll(?:ing|ed)?[- ]?out|subset)\b|청크|배치|점진|단계|천천히|나눠|나누|작게|소규모|비율|조금씩|일부/i,
+  /\b(?:roll(?:s|ed|ing)?[- ]?back\w*|revert\w*|undo|abort\w*|restor\w+|fall ?back|back(?:ing)? out)\b|롤백|되돌|복구|복원|원복/i,
+  /\b(?:remov\w+|delet\w+|drop(?:s|ped|ping)?|retir\w+|deprecat\w+|clean(?:s|ed|ing)?[- ]?up|decommission\w*)\b|제거|삭제|정리|폐기/i,
+  /\b(?:monitor\w*|alert\w*|metrics?|dashboard\w*|observ\w+|measur\w+|track\w*|benchmark\w*)\b|모니터|관측|관찰|알림|지표|측정|감시/i,
+  /\b(?:review\w*|approv\w+|sign[- ]?off|feedback|critique\w*|peers?)\b|검토|리뷰|승인|의견/i,
+  /\b(?:own(?:s|er|ers|ership)|responsib\w+|accountab\w+|decid\w+|decisions?|assign\w*)\b|담당|책임|결정|맡/i,
+  /\b(?:document(?:s|ed|ing)?|written|templates?|checklists?|rfcs?|proposals?|specs?|specification\w*|runbooks?|playbooks?)\b|문서|양식|템플릿|체크리스트|제안서|명세/i,
+  /\b(?:throttl\w+|paus\w+|postpon\w+|delay\w*|suspend\w*|rate[- ]limit\w*|back(?:s|ing)? off)\b|늦추|늦춤|멈추|멈춤|멈춘|미루|미룸|지연한|속도/i,
+  /\b(?:dual\w*|parallel|simultaneous\w*|side by side|in sync)\b|이중|동시|양쪽|병행/i,
+  /\b(?:automat\w+|scripts?|pipeline\w*|continuous\w*)\b|자동|스크립트|파이프라인/i,
+  /\b(?:post-?mortems?|incidents?|blameless\w*|retrospectiv\w+|lessons?|root causes?)\b|사후|회고|사고|교훈/i,
+  /\b(?:cut[- ]?over|swap\w*|switch\w*|promot\w+|failover)\b|컷오버|교체/i,
+  /\b(?:plan(?:s|ned|ning)?|estimat\w+|schedul\w+|time ?lines?|scop(?:e|es|ing))\b|계획|일정|추정|범위/i,
+  /\b(?:encrypt\w*|permissions?|access control|least privilege|secrets?|credential\w*|authenti\w+|authoriz\w+)\b|암호|권한|인증|비밀/i,
+  /\b(?:users?|customers?|stakeholders?|interview\w*|survey\w*|usability)\b|사용자|고객|인터뷰|설문/i,
+];
+const COMMON = new Set('that this with from your will have when they them then than into also more most each such only some been being were what which while where there their these those after before about over under other using used uses make makes made need needs must should could would does very just like same many much even once here because between through during first every'.split(' '));
+const ORDERS = /^(?:first|always|never|then|finally|use|run|make|do|keep|build|try|test|write|ask|check|start|you|each|every|all|for each)\b|\b(?:should|must|need to|recommend\w*|we|before)\b|(?:한다|하십시오|하세요|합니다)[.]?$/i;
+const PAIRS = 8, PER_ROW = 3, PER_GROUP = 2; // 한 번에 견줄 짝, 관행 하나에, 그 가운데 한 그룹에서
+
+const letters = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const cleaned = (s) => s.replace(/\[([^\]]*)\]\([^()\s]*\)/g, '$1').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+const isPassage = (s) => s.length <= 400 && !/[:?]$/.test(s) && s.split(' ').length >= (/[가-힣]/.test(s) ? 4 : 6);
+
+// 쪽에서 구절로 옮길 만한 문장. 목록의 줄은 저마다 한 문장으로 본다
+export function passages(page) {
+  const items = page.replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, '\n\n');
+  return [...new Set(items.split(/(?<=[.!?。]["\u201d)]?)\s+|\n\s*\n/).map(cleaned).filter(isPassage))];
+}
+
+const wordsIn = (s) => new Set((s.toLowerCase().match(/[a-z][a-z-]{3,}/g) ?? []).filter((w) => !COMMON.has(w)).map((w) => w.replace(/(?:ing|ies|ed|es|s)$/, '')));
+const marked = (d) => ({ ...d, keys: [...WORK.flatMap((w, i) => (w.test(`${d.name ?? ''} ${d.quote}`) ? [i] : [])), ...wordsIn(d.quote)] });
+
+// 드문 것이 겹칠수록 높다. 일의 종류가 하나도 겹치지 않으면 0
+function closeness(a, b, rarity) {
+  const both = a.keys.filter((k) => b.keys.includes(k)), kinds = (d) => d.keys.filter(Number.isInteger).length;
+  if (!both.some(Number.isInteger)) return 0;
+  const sum = both.reduce((n, k) => n + rarity(k) * (Number.isInteger(k) ? 1 : 0.35), 0);
+  return (sum / Math.sqrt((1 + kinds(a)) * (1 + kinds(b)))) * (ORDERS.test(b.quote) ? 1.25 : 1) * (b.name ? 1.25 : 1);
+}
+
+// rows: 표의 줄 [{ name, group, quote, ... }], pages: [{ group, url, text }]. read: 이미 읽어 다시 내지 않을 구절
+// 가까운 것부터 [[표의 줄, 다른 그룹의 줄이나 { group, url, quote }]]
+export function findPairs(rows, pages, read = []) {
+  const quoted = rows.map((r) => letters(r.quote)), old = [...quoted, ...read.map(letters)].filter(Boolean);
+  const fresh = (quote) => { const q = letters(quote); return !old.some((r) => r.includes(q) || q.includes(r)); };
+  const mine = rows.filter((r, i) => quoted.indexOf(quoted[i]) === i).map(marked);
+  const theirs = pages.flatMap(({ group, url, text }) => passages(text).filter(fresh).map((quote) => marked({ group, url, quote })));
+  const all = [...mine, ...theirs], seen = new Map();
+  for (const d of all) for (const k of d.keys) seen.set(k, (seen.get(k) ?? 0) + 1);
+  const has = (name, group) => rows.some((r) => r.name === name && r.group === group); // 이미 같은 이름으로 묶인 그룹
+  const rarity = (k) => Math.log((all.length + 1) / (seen.get(k) + 0.5));
+  const scored = mine.flatMap((a, i) => [...mine.slice(i + 1), ...theirs].filter((b) => b.group !== a.group && !has(a.name, b.group)).map((b) => ({ a, b, score: closeness(a, b, rarity) })));
+  const out = [];
+  for (const { a, b } of scored.filter((p) => p.score > 0).sort((x, y) => y.score - x.score)) {
+    const near = out.filter((p) => p.includes(a));
+    if (out.length < PAIRS && near.length < PER_ROW && near.filter((p) => p[1].group === b.group).length < PER_GROUP && out.filter((p) => p.includes(b)).length < PER_ROW) out.push([a, b]);
+  }
+  return out.map((pair) => pair.map(({ keys, ...d }) => d));
+}

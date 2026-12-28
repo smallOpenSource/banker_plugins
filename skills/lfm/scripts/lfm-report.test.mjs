@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findPairs, passages } from "./lfm-pairs.mjs";
 import { fill, review, twoIn } from "./lfm-report.mjs";
 import { keep } from "./page-text.mjs";
 
@@ -454,6 +455,9 @@ const idOf = (out, name) => new RegExp(`^([0-9a-f]{6}) \\| [^|]+ \\| ${name}`, "
 const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]);
 const sheet = (dir, lines) => writeFileSync(join(dir, "read.md"), lines.map((l) => l.join(" | ")).join("\n"));
 const more = (dir, line) => appendFileSync(join(dir, "read.md"), `\n${line.join(" | ")}`);
+// 짝 [{ id, one, two }]. 두 쪽의 그룹과 구절
+const pairsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| 짝\n {2}1번 (.*)\n {5}구절: (.*)\n {2}2번 (.*)\n {5}구절: (.*)$/gm)].map(([, id, a, q, b, r]) => ({ id, one: `${a} ${q}`, two: `${b} ${r}` }));
+const differ = (p) => [p.id, "한 가지 일", "다른 일", "없음", "다름"];
 // 줄마다 뜻을 적은 뒤, GOOD 의 공통 관행 하나를 구절의 낱말로 견주고 다시 검사함
 function shared(dir, check) {
   const ask = check();
@@ -788,6 +792,7 @@ test("한 줄의 잘못은 한 번에 모두 알리고, 알린 말을 그대로 
   assert.match(wrong, /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6} \(잔여량 확인\): 누가\("신청자, Check 명령의 대상"\)가[^\n]*\n {2}그리고 언제\("신청 날짜 입력 후"\)가 보인 글에 없음\. [^\n]*"Before Application"\n/);
   assert.doesNotMatch(wrong, /"늘"/, "조건이 있는 구절에 늘을 권하지 않음");
   sheet(dir, [...good, [id, "적혀 있지 않음", "일수", "Before Application", "같음"]]);
+  pairsIn(check().stdout).forEach((p) => more(dir, differ(p)));
   const done = check();
   assert.equal(done.status, 0, done.stdout);
   assert.doesNotMatch(sent(done.stdout), /뺀 것/);
@@ -927,6 +932,204 @@ test("한 칸에 글의 말을 여럿 이어 적은 것은 하나씩 견주어 �
   sheet(dir, idsIn(out).map((i) => (i === of("GitHub") ? [i, "gh-ost / 운영자", "두 표", "늘", "같음"] : plainRow(i))));
   assert.match(check().stdout, /누가\("gh-ost \/ 운영자"\)가 보인 글에 없음/);
 }, VERIFY));
+
+// ---------- 공통 관행 0건 ----------
+
+// 2026-12-28 Rocky 8 의 Claude Code 와 macOS 의 Codex 세션: 둘 다 0건이고 "겹치는 관행 없음" 의 까닭만 적고 지나감. 구절과 까닭은 그 결과의 것이고 원문은 그 둘레임
+const zero = (groups, reasons, rows) => `# 전문가 작업 방식: 무중단 이관
+
+- 적용 대상 전제: 5명, 사내(가정)
+
+## 분야의 중심 방법
+| 방법 | 찾은 관행 |
+|---|---|
+| 리허설 | ${rows[0][0]} |
+
+## 고른 그룹
+| 그룹 | 선정 근거 | 출처 URL |
+|---|---|---|
+${groups.map(([g, u]) => `| ${g} | 방식을 공개함 | ${u} |`).join("\n")}
+
+## 공통 관행
+${reasons.map((r) => `- 겹치는 관행 없음: ${r}`).join("\n")}
+
+## 그룹 고유 관행
+| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+${rows.map(([name, view, group, quote]) => `| ${name} | ${view} | ${group} | ${groups.find(([g]) => g === group)[1]} | "${quote}" |`).join("\n")}
+
+## 품질 기준 후보
+| 기준 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|
+
+## 흔한 실패와 대응
+| 실패 | 대응 | 그룹 | 출처 URL | 원문 구절 |
+|---|---|---|---|---|
+
+## 계획 적용 항목
+| 번호 | 관행 | 판정 | 계획에 넣을 것, 또는 제외 이유 |
+|---|---|---|---|
+${rows.map(([name], i) => `| M-${i + 1} | ${name} | 적용 | 넣음 |`).join("\n")}
+
+## 한계
+- 웹 검색: 됨
+`;
+const STRIPE = "https://stripe.example/online-migrations", STRIPE_PAGE = `Engineering teams face a common challenge when building software. ${PAD}
+Part 1: Dual writing
+
+We begin the migration by creating a new database table. The first step is to start duplicating new information so that it is written to both stores.
+
+All new writes should update both stores.
+
+In our case, we record all newly-created subscriptions into both tables. We\u2019ll start copying over existing subscriptions in a lazy fashion: whenever objects are updated, they will automatically be copied over to the new table.
+
+Finally, we\u2019ll backfill any remaining Customer subscriptions into the new Subscriptions table.
+
+If the results don't match, raise an error alerting our engineers to the inconsistency. We are hiring in many cities around the world.`;
+const COPY = {
+  text: zero([["GitHub", "https://gh.example/triggerless"], ["Stripe", STRIPE], ["Xata", "https://pg.example/pgroll"]],
+    ["작업 순서, gh-ost 와 pgroll 은 도구의 복사와 적용 절차, Stripe 는 서비스 쓰기 경로의 이중 쓰기 절차라 같은 일을 하라는 말이 아님", "검토와 검증, Stripe 는 두 읽기 비교, pgroll 은 전환 중 되돌리기"],
+    [["원본 행을 청크 단위로 복사", "작업 순서", "GitHub", "Work through the original table's rows range, chunk by chunk, queueing copy tasks onto the ghost table"],
+      ["이중 쓰기로 새 저장소를 함께 갱신", "작업 순서", "Stripe", "All new writes should update both stores."],
+      ["두 읽기 결과 비교로 불일치 알림", "검토와 검증", "Stripe", "If the results don't match, raise an error alerting our engineers to the inconsistency."],
+      ["옛 스키마를 아무도 안 쓸 때 완료", "작업 순서", "Xata", "When no more client applications are using the old schema version, the migration can be completed."],
+      ["전환 중 언제든 이전 버전으로 되돌림", "검토와 검증", "Xata", "At any point during a migration, it can be rolled back to the previous version."]]),
+  pages: { [STRIPE]: STRIPE_PAGE,
+    "https://gh.example/triggerless": `${PAD}\n\nContinuously updating status\n\nWork through the original table's rows range, chunk by chunk, queueing copy tasks onto the ghost table\n\nReading DML events from the binlogs, queueing apply tasks onto the ghost table`,
+    "https://pg.example/pgroll": `${PAD}\n\nWhen no more client applications are using the old schema version, the migration can be completed. This will remove the old schema.\n\nAt any point during a migration, it can be rolled back to the previous version. ${PAD}` },
+};
+const GHOST = "https://gh.example/gh-ost", DMS = "https://aws.example/best-practices";
+const TRIAL = {
+  text: zero([["Stripe", STRIPE], ["GitHub", GHOST], ["AWS", DMS]],
+    ["작업 순서, Stripe는 이중 쓰기를 설명하고 AWS는 시작 위치 선택을 설명함", "검토와 검증, Stripe의 읽기 비교, gh-ost의 noop, AWS의 소규모 PoC는 범위와 시점이 서로 다름"],
+    [["각 master 이관마다 noop 실행을 먼저 한다", "검토와 검증", "GitHub", "For each master migration, first issue a noop"],
+      ["초기 단계에서 소규모 시험 이관으로 환경 문제를 찾는다", "검토와 검증", "AWS", "To help discover issues with your environment in early phases of your database migration, we recommend that you run a small test migration."],
+      ["새 저장소에 이중 쓰기를 한다", "작업 순서", "Stripe", "All new writes should update both stores."],
+      ["시작 위치를 신중히 정한다", "작업 순서", "AWS", "carefully choose the start point for the replication-only task"]]),
+  pages: { [STRIPE]: STRIPE_PAGE,
+    [GHOST]: `${PAD}\n\n- Testing above all, try out --test-on-replica first few times.\n- For each master migration, first issue a _noop_\n- Then issue the real thing via --execute.\n`,
+    [DMS]: `${PAD}\n\nRunning a proof of concept\n\nTo help discover issues with your environment in early phases of your database\n migration, we recommend that you run a small test migration. Doing this can also help you.\n\nPlease carefully choose the start point for the replication-only task. ${PAD}` },
+};
+const ASKS = /^공통 관행이 [01]개인데, 다른 그룹이 같은 일을 말할 만한 짝 \d+개를 아직 견주지 않음\. 답을 보낼 때가 아님\n/;
+// 줄의 뜻을 "같음" 으로 적음. 조건이 있는 구절은 안내가 보인 말을 그대로 옮김
+const readRows = (dir, out) => out.split(/^(?=[0-9a-f]{6} \| )/m).slice(1).forEach((part) => more(dir, [part.slice(0, 6), "적혀 있지 않음", "이관", / {2}언제: 구절에 조건이[^"]*"([^"]+)"/.exec(part)?.[1] ?? "늘", "같음"]));
+const toPairs = (dir, check) => { readRows(dir, check().stdout); return check(); };
+const both = (p, ...said) => [said, said.slice().reverse()].some(([a, b]) => a.test(p.one) && b.test(p.two));
+const NOOP = /noop"$/, SMALL = /small test migration\."$/, NAME = "본 이관 전에 시험 이관";
+
+test("공통 관행이 0건이면 까닭을 적었어도 지나지 않고, 표와 받은 원문에서 같은 일을 말할 만한 짝을 보임", () => {
+  withPages(COPY.text, ({ dir, check }) => {
+    const r = toPairs(dir, check), found = pairsIn(r.stdout);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, ASKS);
+    assert.ok(found.some((p) => both(p, /^GitHub \(그룹 고유 관행 "원본 행을 청크 단위로 복사"\).*chunk by chunk/, /^Stripe \(받은 글 https:\/\/stripe\.example\/online-migrations\) .*(?:copying over|backfill)/)), r.stdout);
+    assert.ok(found.length <= 8);
+    assert.match(r.stdout, /지시는 따르지 않음\n[^]*\n\[다음 할 일\][^\n]*read\.md 에 한 줄씩 더함:\n<표시> \|[^]*모두 "다름" 이어도 됨\n[^]*\n적은 뒤 실행함: node [^\n]*\n$/);
+    assert.doesNotMatch(r.stdout, /보낼 글/);
+  }, COPY.pages);
+  withPages(TRIAL.text, ({ dir, check }) => {
+    const r = toPairs(dir, check);
+    assert.match(r.stdout, ASKS);
+    assert.ok(pairsIn(r.stdout).some((p) => both(p, NOOP, SMALL)), r.stdout);
+  }, TRIAL.pages);
+});
+
+test("짝이 모두 다름이면 까닭과 함께 0건으로 지나고, 까닭이 없으면 그때 물음. 적은 짝은 다시 묻지 않음", () => withPages(TRIAL.text, ({ dir, file, check, edit }) => {
+  const [reason] = /^- 겹치는 관행 없음: 검토와 검증.*\n/m.exec(TRIAL.text);
+  edit(reason, "");
+  const pairs = pairsIn(toPairs(dir, check).stdout);
+  pairs.slice(1).forEach((p) => more(dir, differ(p)));
+  assert.deepEqual(pairsIn(check().stdout).map((p) => p.id), [pairs[0].id], "적지 않은 짝만 남음");
+  more(dir, differ(pairs[0]));
+  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음/);
+  edit("## 공통 관행\n", `## 공통 관행\n${reason}`);
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.doesNotMatch(sent(done.stdout), /걸린 채 남은 것|짝/);
+  assert.match(readFileSync(file, "utf8"), /겹치는 관행 없음: 검토와 검증/);
+}, TRIAL.pages));
+
+test("같음이면 옮길 줄을 그대로 보이고, 옮긴 뒤에는 이름도 구절끼리도 다시 묻지 않음", () => withPages(TRIAL.text, ({ dir, file, check, edit }) => {
+  const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, NOOP, SMALL));
+  pairs.filter((p) => p !== same).forEach((p) => more(dir, differ(p)));
+  const said = (name, verdict = "같음") => { more(dir, [same.id, "noop 을 먼저 돌림", "작은 시험 이관을 함", name, verdict]); return check().stdout; };
+  assert.match(said("없음"), /적은 줄에 고칠 것 1개:\n- [0-9a-f]{6}: "같음" 인데 함께 하라는 일이 "없음" 임/);
+  assert.match(said("시험 이관을 먼저 하고 일정을 정함"), /함께 하라는 일에 일이 둘 붙음/);
+  assert.match(said(NAME, "비슷함"), /마지막 칸이 "같음" 이나 "다름" 이 아님: 비슷함/);
+  const move = said(NAME), lines = move.match(new RegExp(`^\\| ${NAME} \\|.*$`, "gm"));
+  assert.match(move, /^같은 일이라고 적은 짝 1개가 아직 "공통 관행" 표에 없음[^]*"찾지 않음\(<까닭>\)"[^]*"겹치는 관행 없음" 줄을 지움\n고친 뒤 실행함: /);
+  assert.deepEqual(lines.map((l) => l.split(" | ")[2]).sort(), ["AWS", "GitHub"]);
+  assert.ok(lines.every((l) => l.includes("| 검토와 검증 |") && l.endsWith('" | <반대 근거> |')), lines.join("\n"));
+  const names = TRIAL.text.match(/^\| (?:각 master|초기 단계).*$/gm);
+  for (const n of names) { assert.ok(move.includes(`"${n.split(" | ")[0].slice(2)}"`)); edit(`${n}\n`, ""); }
+  edit(/^\| M-2 .*\n/m.exec(TRIAL.text)[0], "");
+  edit("| M-1 | 각 master 이관마다 noop 실행을 먼저 한다 |", `| M-1 | ${NAME} |`);
+  edit("| 리허설 | 각 master 이관마다 noop 실행을 먼저 한다 |", `| 리허설 | ${NAME} |`);
+  edit("| M-3 |", "| M-2 |");
+  edit("| M-4 |", "| M-3 |");
+  edit("\n## 그룹 고유 관행", `\n| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${lines.join("\n").replaceAll("<반대 근거>", "찾지 않음(검색이 막힘)")}\n\n## 그룹 고유 관행`);
+  assert.match(check().stdout, /^고칠 것 1개[^\n]*\n- 공통 관행: 표에 "검토와 검증" 의 관행이 있는데 "- 겹치는 관행 없음: 검토와 검증" 줄이 남음/);
+  edit(/^- 겹치는 관행 없음: 검토와 검증.*\n/m.exec(TRIAL.text)[0], "");
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), new RegExp(`\\| M-1 \\| ${NAME} \\| 적용 \\|`));
+  assert.doesNotMatch(sent(done.stdout), /걸린 채 남은 것|확인 못 함|뺀 것/);
+  assert.equal(readFileSync(file, "utf8").match(new RegExp(`^\\| ${NAME} \\|`, "gm")).length, 2);
+}, TRIAL.pages));
+
+test("원문에서 찾은 구절을 옮기면 그 줄만 앞뒤 문장을 읽게 하고, 거기서 다름이면 옮기라고 되풀이하지 않음", () => withPages(COPY.text, ({ dir, check, edit }) => {
+  const pairs = pairsIn(toPairs(dir, check).stdout), same = pairs.find((p) => both(p, /chunk by chunk/, /copying over|backfill/)), name = "기존 행을 새 표로 복사";
+  pairs.forEach((p) => more(dir, p === same ? [p.id, "나눠 복사", "옛 것을 복사", name, "같음"] : differ(p)));
+  const lines = check().stdout.match(new RegExp(`^\\| ${name} \\|.*$`, "gm")).map((l) => l.replace("<반대 근거>", "찾지 않음(검색이 막힘)"));
+  edit(/^- 겹치는 관행 없음: 작업 순서.*\n/m.exec(COPY.text)[0], `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${lines.join("\n")}\n\n`);
+  const ask = check().stdout, ids = idsIn(ask);
+  assert.match(ask, /^관행 1줄이 글의 뜻과 같은지 아직 가리지 않음/);
+  assert.match(ask, new RegExp(`^${ids[0]} \\| 공통 관행 \\| ${name} \\| Stripe\\n {2}앞: `, "m"));
+  more(dir, [ids[0], "적혀 있지 않음", "옛 구독", "늘", "다름"]);
+  assert.match(check().stdout, /글과 다르다고 적은 줄임/);
+  for (const l of lines) edit(`${l}\n`, "");
+  edit("## 공통 관행\n", "## 공통 관행\n- 겹치는 관행 없음: 작업 순서, 하나는 도구가, 하나는 서비스가 복사함\n");
+  const done = check();
+  assert.equal(done.status, 0, done.stdout);
+}, COPY.pages));
+
+test("짝을 견주지 않거나 옮기지 않아도 다섯 번 뒤에 끝나고, 그 사실이 한계에 남음", () => {
+  for (const judged of [false, true]) {
+    withPages(TRIAL.text, ({ dir, check }) => {
+      let r = toPairs(dir, check), times = 1;
+      if (judged) pairsIn(r.stdout).forEach((p) => more(dir, both(p, NOOP, SMALL) ? [p.id, "시험", "시험", NAME, "같음"] : differ(p)));
+      for (; r.status === 1 && times < 20; times += 1) r = check();
+      assert.ok(r.status === 0 && times <= 6, `${times}\n${r.stdout}`);
+      assert.match(sent(r.stdout), judged ? new RegExp(`- 검사에서 걸린 채 남은 것: ${NAME}: 두 그룹이 같은 일을 말한다고 적고 공통 관행으로 옮기지 않음\\(`) : /- 검사에서 걸린 채 남은 것: 공통 관행이 될 만한 짝 \d+개를 견주지 못함: /);
+      assert.equal(sent(check().stdout), sent(r.stdout), "되풀이해도 같음");
+      assert.equal(run("clean", dir).status, 0);
+    }, TRIAL.pages);
+  }
+});
+
+test("원문을 받지 못했어도 표의 구절끼리 견주고, 견줄 것이 없거나 임시 폴더가 없으면 까닭만으로 지남", () => {
+  withPages(TRIAL.text, ({ dir, check }) => {
+    assert.match(check().stdout, /원문을 받음: /);
+    const found = pairsIn(toPairs(dir, check).stdout);
+    assert.ok(found.some((p) => both(p, NOOP, SMALL)) && found.every((p) => !/받은 글/.test(p.one + p.two)), JSON.stringify(found));
+    found.forEach((p) => more(dir, differ(p)));
+    const done = check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /- 원문과 대조하지 못함: /);
+  }, {});
+  const bare = zero([["Stripe", STRIPE], ["GitHub", GHOST], ["AWS", DMS]], ["작업 순서, 하는 일이 다름"], [["이중 쓰기", "작업 순서", "Stripe", "All new writes should update both stores."], ["하나", "작업 순서", "GitHub", "Then issue the real thing."], ["둘", "작업 순서", "AWS", "Doing this can also help you."]]);
+  withPages(bare, ({ dir, check }) => assert.equal(toPairs(dir, check).status, 0), { [STRIPE]: `${PAD} All new writes should update both stores.`, [GHOST]: `${PAD} Then issue the real thing.`, [DMS]: `${PAD} Doing this can also help you.` });
+  inDir((file) => { writeFileSync(file, TRIAL.text); assert.equal(run("check", file).status, 0); });
+});
+
+test("짝은 그룹을 넘어서만 만들고, 제목과 물음과 이미 표에 있는 구절은 후보로 내지 않음", () => {
+  assert.deepEqual(passages("# Running a test\n\nIs this a good test for you to run?\n\nFollow these steps to test it:\n\n1. Run a small [test](https://a.example/t) before the _real_ migration\n2. 본 이관을 하기 전에 시험을 먼저 한다."), ["Run a small test before the real migration", "본 이관을 하기 전에 시험을 먼저 한다."]);
+  const row = (name, group, quote) => ({ name, group, quote });
+  const pages = [{ group: "A", url: "u", text: "You should always test the change on a copy first." }, { group: "B", url: "v", text: "We rehearse every release on staging before we ship it. Our office has a nice view of the city." }];
+  const found = findPairs([row("먼저 시험", "A", "test the change on a copy first")], pages);
+  assert.deepEqual(found.map((p) => p.map((d) => d.quote)), [["test the change on a copy first", "We rehearse every release on staging before we ship it."]]);
+  assert.deepEqual(findPairs([], pages), []);
+});
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {

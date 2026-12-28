@@ -7,7 +7,8 @@
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //                                                뜻을 가린 줄이 표에서 사라지면 되돌리게 하고, 두 번 뒤에는 스크립트가 되돌림
-//                                                꼴과 구절마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
+//                                                공통 관행이 거의 없으면 다른 그룹이 같은 일을 말할 만한 구절을 찾아 짝으로 보이고 같은지 적게 함(lfm-pairs.mjs)
+//                                                꼴과 구절과 짝마다 다섯 번까지 돌려보냄. 그 뒤에는 풀리지 않은 줄을 빼고, 뺀 것과 남은 것을 한계에 적은 답을 냄
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 뜻을 가린 줄만으로 글을 내고,
@@ -179,16 +180,21 @@ function commonProblems(rows) {
 
 // 공통 관행이 0건이면, 둘 이상의 그룹이 줄을 둔 관점마다 견주었다는 말이 있어야 한다. 겹치지 않는 것은 틀린 것이 아니다.
 // 줄을 빼서 0건이 된 때도 같다. 봐주었더니 견주지 않은 사실이 답에 드러나지 않은 세션이 있었다
-function overlapProblem(body, tables) {
+function overlapProblem(told, tables) {
   if (tables['공통 관행'].rows.length) return '';
   const rows = Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((view) => ({ view, group: plain(r['그룹'] ?? ''), name: plain(r[EVIDENCE[n].cells[0]] ?? '') }))));
-  const told = [...body.matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1]));
   const left = VIEWS.flatMap((view) => {
     const here = rows.filter((r) => r.view === view), groups = [...new Set(here.map((r) => r.group))];
     if (groups.length < 2 || told.some((t) => t.includes(view) && VIEWS.reduce((s, v) => s.replace(v, ''), t).match(/[\p{L}\p{N}]/u))) return [];
     return [`  - ${view}: ${groups.map((g) => `${g} ${[...new Set(here.filter((r) => r.group === g).map((r) => `"${r.name}"`))].join(', ')}`).join(' / ')}`];
   });
   return left.length ? `공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음. 아래 관점은 그룹마다 관행이 있음. 낱말이나 도구가 달라도 같은 일을 하라는 것이면 같은 이름으로 그룹마다 한 줄씩 "공통 관행" 표에 옮김. 정말 다르면 억지로 묶지 말고 그 절에 "- 겹치는 관행 없음: <관점>, <무엇이 다른지>" 를 관점마다 적음\n${left.join('\n')}` : '';
+}
+
+// 표에 관행이 있는 관점인데 겹치는 것이 없다고 적은 줄
+function staleProblems(told, rows) {
+  const views = VIEWS.filter((v) => rows.some((r) => viewsOf('공통 관행', r).includes(v)) && told.some((t) => t.startsWith(v)));
+  return views.map((v) => `공통 관행: 표에 "${v}" 의 관행이 있는데 "- 겹치는 관행 없음: ${v}" 줄이 남음. 그 줄을 지움`);
 }
 
 // 검색 한 번을 여러 관행의 반대 근거로 쓴 것. 같은 관행의 여러 줄은 괜찮다
@@ -296,7 +302,7 @@ function openedProblems(body, opened) {
 
 const tablesIn = (doc) => Object.fromEntries(SECTIONS.map((s) => [s, tableOf(doc.sections.get(s) ?? '')]));
 
-// { problems, doubts: 걸린 공통 관행의 이름, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, dropped: 찾았으나 뺀 관점, tables, groups }
+// { problems, overlap: 그 가운데 공통 관행이 0건인 까닭이 없다는 것, doubts: 걸린 공통 관행의 이름, table: "관점별 자료" 표, missing: 그룹마다 자료 없는 관점, dropped: 찾았으나 뺀 관점, tables, groups }
 // log: 이 대화에서 연 주소와 검색한 글을 내는 함수들. found: 줄은 없어도 찾은 적이 있는 "그룹|관점"
 export function review(text, asked = [], log = { opened: () => [], searches: () => [] }, found = []) {
   const doc = parse(text);
@@ -308,6 +314,7 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
   const cut = (doc.sections.get('한계') ?? '').split('\n').filter((l) => l.startsWith(OUT) || /^\s*- *뺀 관행/.test(l)).join('\n');
   const seen = new Set(names.flatMap((n) => tables[n].rows.flatMap((r) => viewsOf(n, r).map((v) => `${plain(r['그룹'] ?? '')}|${v}`))));
   const common = commonProblems(tables['공통 관행'].rows);
+  const told = [...(doc.sections.get('공통 관행') ?? '').matchAll(/^- *겹치는 관행 없음 *: *(.+)$/gm)].map((m) => plain(m[1])), overlap = overlapProblem(told, tables);
   const problems = [
     !doc.title && '첫 줄이 "# 전문가 작업 방식: <분야>" 가 아님',
     !doc.premise && '"- 적용 대상 전제:" 줄이 없음',
@@ -319,7 +326,8 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
     ...groups.filter((g) => !VIEWS.some((v) => seen.has(`${g}|${v}`)) && !cut.includes(g)).map((g) => `고른 그룹인데 아래 표에 줄이 없음: ${g}`),
     ...names.flatMap((n) => tableProblems(n, tables[n].rows, groups)),
     ...common.lines,
-    overlapProblem(doc.sections.get('공통 관행') ?? '', tables),
+    overlap,
+    ...staleProblems(told, tables['공통 관행'].rows),
     ...reusedSearches(tables['공통 관행'].rows),
     ...neverSearched(tables['공통 관행'].rows, log.searches),
     ...(doc.sections.has(METHODS) ? methodProblems(tables[METHODS].rows, known, asked) : []),
@@ -333,7 +341,7 @@ export function review(text, asked = [], log = { opened: () => [], searches: () 
   const state = (g, v) => (seen.has(`${g}|${v}`) ? '있음' : found.includes(`${g}|${v}`) ? FOUND : '자료 없음');
   const viewsIn = (said) => groups.map((g) => [g, VIEWS.filter((v) => state(g, v) === said)]).filter(([, v]) => v.length);
   const table = [`| 그룹 | ${VIEWS.join(' | ')} |`, `|${'---|'.repeat(VIEWS.length + 1)}`, ...groups.map((g) => `| ${g} | ${VIEWS.map((v) => state(g, v)).join(' | ')} |`)];
-  return { doc, tables, problems, doubts: common.names, table, missing: viewsIn('자료 없음'), dropped: viewsIn(FOUND) };
+  return { doc, tables, problems, overlap, doubts: common.names, table, missing: viewsIn('자료 없음'), dropped: viewsIn(FOUND) };
 }
 
 // "관점별 자료" 절의 본문을 table 로 바꾼 글. 절이 없으면 "고른 그룹" 다음에 넣는다. 다른 글과 줄 끝은 그대로 둔다.
@@ -534,7 +542,8 @@ function examine(file, dir, full) {
   const log = { opened: () => [...(home ? fetched(home) : []), ...(openedPages(process.env, home && path.basename(home)) ?? [])], searches: () => searchedWords(process.env) ?? [] };
   const judge = (t) => review(t, asked, log, foundViews(dirs)), result = judge(text), rows = evidenceRows(result.tables);
   const goneFrom = (t) => vanished(dirs, evidenceRows(tablesIn(parse(t))), limitsIn(t));
-  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last }) };
+  const groups = result.tables['고른 그룹'].rows.map((r) => ({ group: plain(r['그룹']), url: r['출처 URL'] ?? '' }));
+  return { file, full, raw, text, home, dirs, again, judge, result, rows, goneFrom, quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch: command('fetch', home), again, last, groups, twoIn }) };
 }
 
 // 되돌렸으나 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
@@ -571,11 +580,12 @@ function askBack(gone, { file, text, again }) {
 function check(file, dir, full) {
   const seen = examine(file, dir, full), { result, home, dirs, again } = seen, gone = seen.goneFrom(seen.text);
   if (gone.length && sendBack(dirs, 'gone', GONE_MAX)) return heldBack(home, `뜻을 가린 ${gone.length}줄이 표에서 사라짐`, again, askBack(gone, seen));
-  if (result.problems.length && sendBack(dirs, 'form')) {
-    return heldBack(home, `고칠 것 ${result.problems.length}개`, again, `고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
-  }
+  const askForm = (list) => heldBack(home, `고칠 것 ${list.length}개`, again, `고칠 것 ${list.length}개. 고친 뒤 다시 돌림\n${list.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
+  const early = result.problems.filter((p) => p !== result.overlap); // 겹치지 않는 까닭은 짝을 견준 뒤에 묻는다
+  if (early.length && sendBack(dirs, 'form')) return askForm(early);
   const quotes = seen.quotes(false);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo);
+  if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
   const done = settle(seen, quotes);
   if (!done) {
     note(home, { why: '뜻을 가린 관행이 하나도 없음' });
