@@ -313,6 +313,11 @@ def section(text, title):
     return hit[2]
 
 
+def short_screen():
+    """authoring.md 에 실은, 글자 한 줄만 있는 화면."""
+    return re.search(r"```html\n(<!doctype html>.*?)```", documents()["authoring.md"], re.S)[1]
+
+
 def imports(path):
     """파일이 가져오는 모듈의 이름."""
     found = set()
@@ -1575,7 +1580,8 @@ class Cli(unittest.TestCase):
         self.assertRegex(section(skill, "런타임"), "request_user_input")
         self.assertIn("`run_in_background: false`", section(skill, "절차"))
         self.assertRegex(section(skill, "절차"), "화면의 글자를 바꾸면 .*`alt`")
-        self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로")
+        self.assertRegex(section(skill, "보고"), "`report <폴더> --verdict .*전부를 마지막 답에 그대로.*`마지막 답:` 줄만")
+        self.assertTrue(emg.COPY.startswith("마지막 답:"))
         self.assertRegex(section(skill, "런타임"), "확인하는 에이전트 .*`general-purpose`.*읽기만 하는 유형은 쓰지 않음")
         line = re.search(r"\n(APPROVE, 결과 .*)\n", documents()["check.md"])[1]
         line = line.replace("<결과 번호>", "0a1b2c3d").replace("<이름. 없으면 없음>", "없음")
@@ -1585,6 +1591,18 @@ class Cli(unittest.TestCase):
         self.assertEqual(emg._verdict_gap(line, "0a1b2c3d") + emg._left_unseen(line), "")
         for name in ("motion-graphic-make", "codebase-video", "video-gen", "video-build-guide"):
             self.assertIn(f"| `{name}` |", section(skill, "언제 쓰나"))
+
+    def test_words_on_a_panel_are_html(self):
+        """emg: 글자가 있는 판은 움직이지 않아도 HTML 로 쓰게 하고, 글에 실은 본보기가 화면 검사를 통과함"""
+        docs = documents()
+        for name in ("SKILL.md", "authoring.md"):
+            self.assertIn("받은 사진이나 화면을 그대로 비출 때만", docs[name])
+            self.assertNotRegex(docs[name], "움직이지 않(으면|는 화면은) .*(png|PNG)")
+        self.assertRegex(section(docs["SKILL.md"], "절차"), "판에 비칠 화면\\. 글자가 있으면 움직이지 않아도 HTML")
+        (self.root / "screens/main/index.html").write_text(short_screen(), "utf-8")
+        self.assertEqual(emg.load_config(self.root)["screens"]["main"]["size"], [1280, 800])
+        self.edit(fps=4)  # 한 장보다 짧은 화면
+        self.assertEqual(emg.Project(self.root).screen_times("main", [0, 1.5]), [0, 0])
 
     def test_links_in_the_documents(self):
         """emg: 문서가 가리키는 참조 파일과 절이 있고, 참조 파일은 모두 SKILL.md 에서 갈 수 있음"""
@@ -3762,7 +3780,8 @@ class Result(Cutting, unittest.TestCase):
             code, text = inside("report", root, "--verdict", line)
             self.assertEqual(code, want)
             self.assertIn("못 본 항목이 있어 완료는 아님", text.splitlines()[0])
-            self.assertEqual(text.splitlines()[-1], emg.ASK["unseen"][2 - want])
+            told = [emg.ASK["unseen"][1]] if want else [emg.ASK["unseen"][2], emg.COPY]
+            self.assertEqual(text.splitlines()[-len(told) :], told)
 
     def test_unseen_names(self):
         """emg: 못 본 항목에 정해진 이름이 아닌 것이 있으면 완료로 받지 않고, 묻지 말고 다시 받게 하며, 그 횟수에 끝이 있음"""
@@ -3773,10 +3792,11 @@ class Result(Cutting, unittest.TestCase):
         over = "투명 바탕 합성의 직접 판정(알파 수치는 report.json 으로만 확인)"
         for turn, unseen in enumerate((again, over, again)):
             code, text = inside("report", root, "--verdict", self.said("APPROVE", of, unseen))
-            head, last = text.splitlines()[0], text.splitlines()[-1]
+            head = text.splitlines()[0]
+            told = [emg.ASK["names"][1]] if turn < 2 else [emg.ASK["names"][2], emg.COPY]
             self.assertEqual(code, 1)
             self.assertIn(f"미완료: 못 본 항목에 정해진 이름이 아닌 것이 있음({unseen.split('(')[0]})", head)
-            self.assertEqual(last, emg.ASK["names"][1 if turn < 2 else 2])
+            self.assertEqual(text.splitlines()[-len(told) :], told)
         code, text = inside("report", root, "--verdict", self.said("APPROVE", of))
         self.assertEqual((code, text.splitlines()[0]), (0, "editable-motion-graphic 완료"))
         self.paint(root, alt="다른 글")
@@ -3869,7 +3889,8 @@ class Result(Cutting, unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(text.splitlines()[0], "editable-motion-graphic 완료")
         self.assertRegex(text, r"\n- 영상: \d+바이트, 0\.5초[^\n]*\n- 이번 build 에서 새로 그린 장: ")
-        self.assertEqual(text.splitlines()[-1], "- 확인 판정: " + said("APPROVE", first))
+        # 2026-12-28 Rocky 8 세션: 완료 뒤에 할 일이 적혀 있지 않아 줄을 골라 표현을 바꿔 답함
+        self.assertEqual(text.splitlines()[-2:], ["- 확인 판정: " + said("APPROVE", first), emg.COPY])
         for line, want, why in (
             (said("APPROVE", first, "3. 재생"), 1, "못 본 항목이 있어 완료는 아님"),
             (said("APPROVE", first, servers="띄움 2 끔 1"), 0, "서버를 모두 껐는지"),
@@ -4182,6 +4203,21 @@ class Hyper(unittest.TestCase):
         with env(EMG_HYPERFRAMES=none, EMG_FFPROBE=none):
             for command_ in ("draft", "build"):
                 self.runs(0, command_, self.root)
+
+    def test_picture_has_no_words_to_edit(self):
+        """emg: 화면이 PNG 면 draft 와 build 가 글자를 고칠 원본이 없다고 알리되 막지 않고, HTML 이면 말하지 않음"""
+        told = "화면 main: screens/main.png 은 그림이라 나중에 글자를 고칠 원본이 없음"
+        steps = (("draft",), ("build",), ("build", "--plan"))
+        for step in steps:
+            self.assertNotIn("고칠 원본", self.runs(0, step[0], self.root, *step[1:]))
+        Image.new("RGB", (64, 40), "#ffffff").save(self.root / "screens/main.png")
+        self.edit(screens={"main": {"src": "screens/main.png"}})
+        for step in steps:
+            text = self.runs(0, step[0], self.root, *step[1:])
+            self.assertIn(told, text)
+            self.assertIn("받은 사진이나 화면이면 그대로 둠", text)
+            self.assertNotRegex(text, "(?m)^- 알림: .*원본")
+        self.assertRegex(text, "screens/main/index.html 로 다시 씀.*5절에 본보기")
 
     def test_relative_paths(self):
         """emg: 상대 경로의 EMG 변수"""
@@ -4637,6 +4673,20 @@ class Page(unittest.TestCase):
                     self.assertIn(address, text)
             server.shutdown()
         self.assertEqual(asked, [])
+
+    def test_short_screen(self):
+        """화면: 글에 실은 글자 한 줄짜리 본보기가 draft 와 build 에서 그대로 나옴"""
+        root = self.copy("short", made=False)
+        (root / "screens/main/index.html").write_text(short_screen(), "utf-8")
+        for command_ in ("draft", "build"):
+            code, text = cli(command_, root)
+            self.assertEqual(code, 0, text)
+        picture = pixels(next((root / "cache/screens").rglob("*.png")))
+        self.assertEqual(picture.shape[:2], (800, 1280))
+        dark = np.argwhere(picture[..., :3].max(axis=2) < 90)
+        self.assertGreater(len(dark), 20_000)
+        middle = (dark.min(axis=0) + dark.max(axis=0)) / 2
+        np.testing.assert_allclose(middle, (400, 640), atol=25)
 
     def test_font_name_with_a_space(self):
         """HyperFrames 가 미리 싣지 못하는 글꼴 주소도 브라우저가 읽으면 잘못이 아니다."""
