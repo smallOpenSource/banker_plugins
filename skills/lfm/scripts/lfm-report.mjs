@@ -526,6 +526,7 @@ function clean(dir, result) {
 function act(name, rest, args) {
   const flags = args.some((a) => a.startsWith('--'));
   if (name === 'new') return start(args);
+  if (args.some((a) => !a.trim())) return undefined; // new 가 실패해 폴더 이름이 빈 것. 그대로 두면 check 가 원문 대조 없이 지난다
   if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
   if (name === 'fetch' && rest.length > 1) return get(...rest);
   if (name === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
