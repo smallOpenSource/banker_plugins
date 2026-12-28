@@ -270,6 +270,67 @@ test("보낼 글은 표지 사이에 있고, 할 일은 출력의 맨 끝에 옴
   assert.doesNotMatch(run("clean", none).stdout, /보낼 글/, "결과 없이 끝낼 때는 보낼 글이 없음");
 });
 
+// 2026-12-28 Rocky 8 세션: ultra-interview 가 부른 lfm 이 검사에 걸리자 clean 을 부르고, 그 사정을 답으로 보내고 턴을 끝냄
+const NEXT = "masters 에 적고 실행함: node '/a b/interview.mjs' ask '/t/items.json'";
+const lastOf = (out) => out.trimEnd().split("\n").pop();
+const goesOn = (r) => {
+  const line = lastOf(r.stdout);
+  assert.match(line, /^이 글로 답하거나 턴을 끝내지 않음\. 지금 할 일: /, r.stdout + r.stderr);
+  assert.ok(line.endsWith(NEXT), line);
+  assert.doesNotMatch(r.stdout, /\[보낼 글\]|답으로 보냄/);
+  return line;
+};
+
+test("부른 스킬이 있으면 걸린 check 와 그 뒤 clean 의 마지막 줄이 그 스킬의 다음 할 일이고, 조사 못 함과 연 주소를 넘김", () => {
+  withPages(GOOD, ({ dir, file, check, edit }) => {
+    writeFileSync(join(dir, "raw-opened.tsv"), "https://a.example/gh?token=abc\t본문을 받음\nhttps://b.example/gl\tHTTP 403\n");
+    edit("| M-2 |", "| M-3 |");
+    const form = check();
+    assert.equal(form.status, 1);
+    assert.ok(goesOn(form).includes(` clean "${dir}" 을 실행한 뒤 `));
+    edit("| M-3 |", "| M-2 |");
+    const read = check();
+    assert.match(read.stdout, /^관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음/);
+    goesOn(read);
+    goesOn(run("fetch", dir, "주소가 아님"));
+    const done = run("clean", dir, file);
+    goesOn(done);
+    assert.match(done.stdout, /\n\[넘길 글\]\n전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음\)\n- https:\/\/a\.example\/gh: 본문을 받음\n- https:\/\/b\.example\/gl: HTTP 403\n\[넘길 글 끝\]\n/);
+    assert.ok(!existsSync(dir));
+  }, PAGES, "--next", NEXT);
+});
+
+test("부른 스킬이 있으면 지난 check 는 넘길 글을 내고, check 와 clean 의 마지막 줄이 다음 할 일임", () => withPages(GOOD, ({ dir, file, check }) => {
+  sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+  const done = shared(dir, check);
+  assert.equal(done.status, 0, done.stdout);
+  assert.ok(goesOn(done).includes(`지금 할 일: node "${script}" clean "${dir}" 을 실행한 뒤 `));
+  assert.match(done.stdout, /\n\[넘길 글\]\n[^]*\| M-1 \|[^]*\n\[넘길 글 끝\]\n/);
+  const end = run("clean", dir, file);
+  assert.ok(goesOn(end).endsWith(`지금 할 일: ${NEXT}`));
+  assert.doesNotMatch(end.stdout, /조사 못 함/);
+}, PAGES, "--next", NEXT));
+
+test("--next 는 어디에 두어도 되고, 방법으로 세지 않고, 같은 결과 파일의 새 폴더가 물려받음. 값이 없으면 만들지 않음", () => inDir((file) => {
+  for (const bad of [["리허설", "--next"], ["--next", NEXT], ["리허설", "--다음", NEXT]]) assert.equal(run("new", ...bad).status, 2, bad.join(" "));
+  const first = run("new", "--next", NEXT, "이중 쓰기").stdout.trim(), again = run("new", "이중 쓰기").stdout.trim();
+  try {
+    writeFileSync(file, GOOD);
+    const r = run("check", file, first);
+    assert.match(r.stdout, /줄이 없음: 이중 쓰기\. /);
+    goesOn(r);
+    goesOn(run("check", file, again));
+    goesOn(run("clean", again));
+  } finally { run("clean", first); run("clean", again); }
+}));
+
+test("혼자 부른 lfm: 글이 나온 적이 없으면 clean 이 그것을 보내라고 하지 않고 조사 못 함을 알리게 함", () => withPages(GOOD, ({ dir, file, check }) => {
+  assert.doesNotMatch(check().stdout, /지금 할 일/);
+  const { stdout } = run("clean", dir, file);
+  assert.match(sent(stdout), /^전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(/);
+  assert.match(lastOf(stdout), /^\[지금 할 일\] check 가 글을 낸 적이 없어 조사 못 함을 알림\. "\[보낼 글\]"/);
+}));
+
 // 공통 관행의 두 줄을 그룹 고유 관행으로 옮긴 결과. more 는 "공통 관행" 절에 쓸 글
 const apart = (more = "", view = "검토와 검증") => GOOD.replace(/## 공통 관행\n[^]*?(?=## 그룹 고유)/, () => `## 공통 관행\n${more}\n\n`)
   .replace("\n## 품질 기준 후보", () => `| 복제본에서 먼저 시험 | 검토와 검증 | GitHub | https://a.example/gh | "test on a replica" |\n| 클론에서 돌려 봄 | ${view} | GitLab | https://b.example/gl | "run on a clone" |\n\n## 품질 기준 후보`);
@@ -356,8 +417,8 @@ const PERCONA = GOOD.replace("| Stripe | 이관 글 공개", "| Percona | 도구
 
 ## 계획 적용 항목`);
 // new 로 만든 폴더에 원문을 두고, 표시는 출력에서 읽음
-function withPages(text, fn, pages = PAGES) {
-  const dir = run("new", "리허설").stdout.trim(), file = join(dir, "lfm.md");
+function withPages(text, fn, pages = PAGES, ...more) {
+  const dir = run("new", "리허설", ...more).stdout.trim(), file = join(dir, "lfm.md");
   try {
     for (const [url, body] of Object.entries(pages)) keep(dir, url, body);
     writeFileSync(file, text);

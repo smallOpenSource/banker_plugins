@@ -647,6 +647,9 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
+  // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
+  const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
+  assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
   assert.match(r.err, /Skill\("banker:lfm"\)[^\n]*\$banker-lfm[^\n]*\n[^\n]*턴을 끝내지 않음[^\n]*\n[^\n]*\{"failed": "<까닭>", "opened": /);
 });
 

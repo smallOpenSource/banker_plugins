@@ -217,13 +217,13 @@ function meanings(dirs, rows, again) {
 
 // ---------- 밖에서 부르는 것 ----------
 
-// { todo: 답 대신 낼 글, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }] }
+// { todo: 답 대신 낼 글, why: 그 까닭. 없으면 글의 첫 문장, unmatched: 대조하지 못한 줄, left: 끝내 고치지 못한 것 [{ name, line }] }
 // dirs 의 첫째는 new 가 만든 폴더이고, 없으면 대조하지 않는다
 export function reviewQuotes(dirs, rows, { fetch, again }) {
   const dir = dirs[0];
   if (!dir) return { todo: '', left: [], unmatched: rows.map((r) => ({ urls: urlsIn(r.url), why: '임시 폴더를 받지 않음' })) };
   const all = matched(dir, rows), ask = newlyAsked(dir, all), lost = all.filter((r) => r.lost !== undefined);
-  if (ask.length) return { todo: `가져오기 도구는 구절의 앞뒤 문장을 빼고 줄 수 있어, 구절을 쪽의 원문과 대조함\n\n[다음 할 일] 원문을 받음: ${fetch} ${ask.map((u) => `"${u}"`).join(' ')}\n받은 뒤 실행함: ${again}\n샌드박스가 네트워크를 막으면 승인을 한 번 청함. 받지 못한 쪽이 있어도 다시 실행하면 이어 가고, 한계에 "원문과 대조하지 못함" 으로 나옴` };
+  if (ask.length) return { why: '구절을 쪽의 원문과 대조하지 않음', todo: `가져오기 도구는 구절의 앞뒤 문장을 빼고 줄 수 있어, 구절을 쪽의 원문과 대조함\n\n[다음 할 일] 원문을 받음: ${fetch} ${ask.map((u) => `"${u}"`).join(' ')}\n받은 뒤 실행함: ${again}\n샌드박스가 네트워크를 막으면 승인을 한 번 청함. 받지 못한 쪽이 있어도 다시 실행하면 이어 가고, 한계에 "원문과 대조하지 못함" 으로 나옴` };
   if (lost.length && sendBack(dirs, 'read')) return { todo: `받은 원문에 없는 구절 ${lost.length}개\n${listOf(lost.map((r) => `${r.table}, ${r.name} (${r.group}): "${r.lost.replace(/^["\u201c]|["\u201d]$/g, '')}" ${r.urls[0]}`))}\n\n[다음 할 일] 원문에서 그 자리를 찾아 글자 그대로 옮김(번역과 설명은 구절에서 뺌): ${fetch} "<주소>" --find "<원문에 있을 짧은 말>"\n그 쪽에 없으면 그 글이 있는 쪽을 열어 고치거나 줄을 뺌. 고친 뒤 실행함: ${again}` };
   const { todo, left } = meanings(dirs, all.filter((r) => r.lost === undefined), again);
   return { todo, left: [...leftOver(lost, () => '구절이 받은 원문에 없음'), ...left], unmatched: all.filter((r) => r.why) };

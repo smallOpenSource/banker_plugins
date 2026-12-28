@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // lfm 의 결과 파일을 검사하고, "관점별 자료" 표를 아래 표들에서 계산해 채운 뒤, 보낼 답을 낸다. 의존성 없음, Node 16.7 이상.
 //
-//   node lfm-report.mjs new <방법>...              임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
+//   node lfm-report.mjs new <방법>... [--next <할 일>]  임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
+//                                                --next 는 부른 스킬이 lfm 뒤에 할 일. 그 뒤로 check, fetch, clean 의 마지막 줄이 그 일이고, 보낼 글은 넘길 글로 나옴
 //   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 과 "[보낼 글 끝]" 사이에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
 //                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //                                                꼴과 구절마다 다섯 번까지 돌려보냄. 그 뒤에는 남은 것을 한계에 적은 채 답을 냄
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
 //   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
-//   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림
+//   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림. check 가 글을 낸 적이 없으면 조사 못 함과 연 주소를 냄
 //
 // 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못했거나 고치지 못한 것이 있을 때 한계의 줄과 적용 항목의 표시뿐이다. 작업 폴더의 파일은 지우지 않는다.
 // 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
@@ -30,12 +31,12 @@ const EVIDENCE = {
 };
 const METHODS = '분야의 중심 방법';
 const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
+const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... [--next <부른 스킬의 다음 할 일>] | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
 const REASON = /까닭\s*[:：]\s*(.+)$/;
-const START = '.start.json'; // new 가 { cwd, names, methods } 를 적고 check 가 file 을 더한다. clean 은 이것이 있는 폴더만 지운다
+const START = '.start.json'; // new 가 { cwd, names, methods, next } 를 적고 check 가 file 과 결과(sent 나 why)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
 const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
 
@@ -382,6 +383,8 @@ function pairs(tables) {
 }
 
 const readStart = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, START), 'utf8')); } catch { return null; } };
+const note = (dir, more) => { const own = readStart(dir); if (own) fs.writeFileSync(path.join(dir, START), JSON.stringify({ ...own, ...more })); };
+const nextIn = (dir) => readStart(dir)?.next ?? '';
 
 // 같은 결과 파일로 검사한 다른 new 폴더들. 고칠 것이 나온 뒤 new 를 다시 불러 목록을 결과에 맞춘 세션이 있었다
 function earlierDirs(file, dir) {
@@ -394,7 +397,7 @@ function earlierDirs(file, dir) {
 // 이 결과 파일로 검사했다고 폴더에 적고, 앞의 목록까지 합친 방법을 냄
 function askedMethods(file, dir, earlier) {
   const own = readStart(dir);
-  if (own) fs.writeFileSync(path.join(dir, START), JSON.stringify({ ...own, file, at: own.at ?? Date.now() }));
+  note(dir, { file, at: own?.at ?? Date.now(), next: own?.next || earlier.map(nextIn).find(Boolean) });
   return [...new Set([...earlier.flatMap((d) => readStart(d).methods ?? []), ...(own?.methods ?? [])])];
 }
 
@@ -407,27 +410,43 @@ const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} 
 const SEND = '"[보낼 글]" 과 "[보낼 글 끝]" 사이를 글자 그대로 답으로 보냄. 사용자는 도구의 출력을 보지 못함. 빼거나 바꾸거나 요약하는 줄이 없고, 실행 과정 이야기를 붙이지 않음. 다른 스킬이 불렀으면 이 글로 턴을 끝내지 않고 그 스킬의 다음 단계를 이어 감';
 const sendAfter = (file, dir) => `[지금 할 일] ${dir && readStart(dir) ? `${command('clean', dir)} "${file}" 을 실행한 뒤 ` : ''}${SEND}. 결과 파일을 더 고치면 이 글은 옛 글이므로 먼저 check 를 다시 돌림`;
 
+// 다른 스킬이 부른 lfm 이 검사에 걸리자 그 사정을 답으로 보내고 턴을 끝낸 세션이 있었다. 그래서 할 일을 언제나 마지막 줄에 둔다
+function lastLine(name, passed, next, dir) {
+  const end = command('clean', dir);
+  const first = { clean: '', fetch: `읽은 것으로 lfm 의 절차를 이어 감. 끝나면 ${end} 을 실행한 뒤 ` }[name]
+    ?? (passed ? `${end} 을 실행한 뒤 ` : `위의 [다음 할 일]. 몇 번 뒤에는 남은 것을 한계에 적은 글이 나오므로 그때까지 되풀이함. 그만두면 ${end} 을 실행한 뒤 `);
+  return `이 글로 답하거나 턴을 끝내지 않음. 지금 할 일: ${first}${next}`;
+}
+
+function heldBack(dir, why, text) {
+  note(dir, { why });
+  console.log(text);
+  return 1;
+}
+
+// 검사를 지난 글. 부른 스킬이 있으면 답이 아니라 그 스킬의 재료다
+function handOver(file, dir, body) {
+  note(dir, { sent: true });
+  return nextIn(dir) ? ['[넘길 글]', body, '[넘길 글 끝]'] : ['[보낼 글]', body, '[보낼 글 끝]', sendAfter(file, dir)];
+}
+
 function check(file, dir, full) {
   const raw = fs.readFileSync(file, 'utf8'), text = withoutLeft(raw), where = dir ?? path.dirname(file), earlier = earlierDirs(real(file), where);
   const asked = askedMethods(real(file), where, earlier), home = [where].find(readStart), dirs = home ? [home, ...earlier] : [];
   const again = `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}`;
   const result = review(text, asked, { opened: () => [...(home ? fetched(home) : []), ...(openedPages(process.env, home && path.basename(home)) ?? [])], searches: () => searchedWords(process.env) ?? [] });
   if (result.problems.length && sendBack(dirs, 'form')) {
-    console.log(`고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
-    return 1;
+    return heldBack(home, `고칠 것 ${result.problems.length}개`, `고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}\n\n[다음 할 일] 답을 보낼 때가 아님. ${file} 에서 위의 것을 고친 뒤 실행함: ${again}`);
   }
   const quotes = reviewQuotes(dirs, evidenceRows(result.tables), { fetch: command('fetch', home), again });
-  if (quotes.todo) {
-    console.log(quotes.todo);
-    return 1;
-  }
+  if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], quotes.todo);
   const left = [...result.doubts.map((name) => ({ name })), ...result.problems.map((p) => ({ line: why(p) })), ...quotes.left];
   const filled = withLeft(noteUnmatched(fill(text, result.table), quotes.unmatched), left);
   if (filled !== raw) fs.writeFileSync(file, filled);
   console.log([
     '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(result.tables), '',
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
-    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, ...review(filled) }), '[보낼 글 끝]', sendAfter(file, home),
+    ...handOver(file, home, full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, ...review(filled) })),
   ].join('\n'));
   return 0;
 }
@@ -444,9 +463,12 @@ function get(dir, ...args) {
 
 const shown = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith('.'));
 
-function start(methods) {
+function start(args) {
+  const at = args.indexOf('--next'), next = at < 0 ? '' : (args[at + 1] ?? '--').replace(/\s+/g, ' ').trim();
+  const methods = args.filter((a, i) => a.trim() && (at < 0 || (i !== at && i !== at + 1)));
+  if (!methods.length || [...methods, next].some((a) => a.startsWith('--'))) return undefined;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
-  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods }));
+  fs.writeFileSync(path.join(dir, START), JSON.stringify({ cwd: process.cwd(), names: shown(process.cwd()), methods, next }));
   console.log(dir);
   return 0;
 }
@@ -461,6 +483,25 @@ function removeTree(dir) {
   fs.rmdirSync(dir);
 }
 
+// 검사를 지난 적이 없을 때 글 대신 내는 것. 폴더를 지우기 전에 읽는다
+function notDone(dir) {
+  const pages = new Map((openedPages(process.env, path.basename(dir)) ?? []).map((p) => [p.url, p]));
+  for (const p of fetched(dir)) pages.set(p.url.replace(/[?#].*$/, '').replace(/\/\/[^/@]*@/, '//'), { result: p.result, ok: p.result === '본문을 받음' });
+  const why = readStart(dir).why, read = [...pages.values()].some((p) => p.ok);
+  const reason = why ? `검사를 마치지 못함(${why})` : pages.size && !read ? '연 쪽에서 본문을 받지 못함' : '결과를 검사한 기록이 없음';
+  return [`전문가 작업 방식 조사 못 함: ${reason}`,
+    ...(pages.size ? [...pages].map(([url, p]) => `- ${url}: ${p.result}`) : ['- 연 주소의 기록을 보지 못함. 이번에 실제로 연 주소와 받은 결과만 적음'])].join('\n');
+}
+
+// clean 뒤에 낼 말. 나온 적이 없는 [보낼 글] 을 보내라고 하지 않는다
+function afterClean(dir, result) {
+  const { sent, next, why } = readStart(dir);
+  const web = why ? '' : '웹 관문에서 끝냈으면 첫 줄을 "웹 조사 불가: <도구가 낸 오류 그대로>" 로 바꿈. ';
+  if (next) return sent ? '' : `[넘길 글]\n${notDone(dir)}\n[넘길 글 끝]${web && `\n${web.trim()}`}`;
+  if (!result) return '';
+  return sent ? `[지금 할 일] check 가 낸 ${SEND}` : `[보낼 글]\n${notDone(dir)}\n[보낼 글 끝]\n[지금 할 일] check 가 글을 낸 적이 없어 조사 못 함을 알림. ${web}${SEND}`;
+}
+
 function clean(dir, result) {
   if (!fs.existsSync(dir)) {
     console.log(`이미 없음: ${dir}`);
@@ -472,28 +513,38 @@ function clean(dir, result) {
   // 결과 파일은 알리지 않는다. 링크를 거친 경로로 받아도 알아보게 이름으로도 본다
   const own = result ? [path.relative(cwd, real(result)).split(path.sep)[0], path.basename(result)] : [];
   const added = fs.existsSync(cwd) ? shown(cwd).filter((n) => !names.includes(n) && !own.includes(n)) : [];
+  const after = afterClean(dir, result);
   let left = '';
   try { removeTree(dir); } catch (e) { left = `임시 폴더를 지우지 못함. 답 끝에 이 경로를 적음: ${dir} (${e.message})`; }
   if (added.length) console.log(`작업 폴더에 새로 생긴 것 ${added.length}개. 이번 조사에서 받거나 만든 파일만 지우고, 아니면 그대로 둠(${cwd})\n${added.map((n) => `- ${n}`).join('\n')}`);
   console.log(left || `임시 폴더를 지움: ${dir}`);
-  if (result) console.log(`[지금 할 일] check 가 낸 ${SEND}`);
+  if (after) console.log(after);
   return left || added.length ? 1 : 0;
 }
 
-function main(argv) {
-  const [name, ...rest] = argv;
-  const args = rest.filter((a) => a !== '--full');
+// 종료 코드. 인자가 틀리면 undefined
+function act(name, rest, args) {
   const flags = args.some((a) => a.startsWith('--'));
+  if (name === 'new') return start(args);
+  if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
+  if (name === 'fetch' && rest.length > 1) return get(...rest);
+  if (name === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
+  return undefined;
+}
+
+function main([name, ...rest]) {
+  const args = rest.filter((a) => a !== '--full'), dir = name === 'check' ? args[1] ?? path.dirname(args[0] ?? '') : args[0];
+  const before = nextIn(dir); // clean 은 폴더를 지우고, check 는 앞의 폴더에서 물려받는다
+  let code;
   try {
-    if (name === 'new' && args.some((a) => a.trim()) && !flags) return start(args.filter((a) => a.trim()));
-    if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
-    if (name === 'fetch' && rest.length > 1) return get(...rest);
-    if (name === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
-    console.error(USAGE);
+    code = act(name, rest, args);
+    if (code === undefined) console.error(USAGE);
   } catch (e) {
     console.error(`lfm-report: ${e.message}`);
   }
-  return 2;
+  const next = name === 'new' ? '' : before || nextIn(dir);
+  if (next) console.log(lastLine(name, code === 0, next, dir));
+  return code ?? 2;
 }
 
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
