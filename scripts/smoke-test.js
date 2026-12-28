@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -866,6 +866,7 @@ try {
     path.join('bin', 'lib', 'gptaku-pypatch.test.mjs'),
     path.join('skills', 'remains', 'scripts', 'boxes.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-ledger.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'critic-seats.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-report.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-final.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
@@ -1201,12 +1202,13 @@ try {
   const ucFlags = (ucDoc.split('\n## 플래그\n')[1] || '').split(/\n## /)[0];
   ok(/`<agents>`/.test(ucStage(5)) && /critic#1/.test(ucStage(5)) && /`verdict\.by: "ralph-reviewer"`/.test(ucStage(5))
      && /`INCONCLUSIVE` 로 기록하고 멈춘다/.test(ucStage(5)) && /`INCONCLUSIVE` 이거나 `<max>` 회 안에 전원 승인하지 않으면 멈추고/.test(ucStage(5))
+     && /한 회차에서 처음 반대한 답이 그 좌석의 그 회차 판정이다/.test(ucStage(5)) && /`critic#<i> <k>회차`, Codex 는 `task_name` `critic_<i>_r<k>`/.test(ucStage(5))
      && /`<agents>`/.test(ucStage(7)) && /judge#1/.test(ucStage(7)) && /`judges`/.test(ucStage(7)) && /최솟값/.test(ucStage(7))
      && /미지정 시 3/.test(ucFlags) && /`agentsSource: "default"`/.test(ucFlags) && /5단계 critic 좌석 루프\(두 런타임\)의 최대 회차/.test(ucFlags)
      && /init --base \.omc\/ultra-chain --runtime claude --agents N --exclude\n/.test(ucDoc) && /init --base \.omc\/ultra-chain --runtime claude --exclude\n/.test(ucDoc)
      && !/--agents <agents>/.test(ucDoc) && /init 명령에는 쓰지 않는다/.test(ucDoc)
      && /`ralph-reviewer`\)은 5단계 게이트가 아니다/.test(ucDoc) && !/Codex critic 루프/.test(ucDoc),
-     'uc-agents: ultra-chain stages 5 and 7 use <agents> critic seats and judges, stage 5 records ralph\'s approval as ralph-reviewer and stops on INCONCLUSIVE, the flags say the default 3 is recorded in run.json, and init passes --agents only when the user gave it');
+     'uc-agents: ultra-chain stages 5 and 7 use <agents> critic seats and judges, stage 5 records ralph\'s approval as ralph-reviewer keeps a seat\'s first dissent of a round and names the seats for the ledger, and stops on INCONCLUSIVE, the flags say the default 3 is recorded in run.json, and init passes --agents only when the user gave it');
   // Plan 18 S12, 19.10 U6: all-in-one and ultra-init end with banker ralph-qa on both runtimes: the --qa goals go as
   // --gates over an iteration-0 baseline the runner took before the build; no OMX ultraqa and no verify cycle of their own.
   const s12Docs = ['all-in-one', 'ultra-init'].map((n) => [n, fs.readFileSync(path.join(root, 'skills', n, 'SKILL.md'), 'utf8')]);

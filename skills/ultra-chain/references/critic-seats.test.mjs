@@ -1,0 +1,187 @@
+// The critic round of ultra-chain's build stage as the command line records it, over the records Claude Code and Codex
+// keep of a sub-agent (scripts/test-fixtures/seat-world.mjs). Nothing here starts a model.
+import { test } from "node:test";
+import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const NO = "VERDICT: ITERATE\n1. 제목 뒤의 둘째 옵션을 거부하지 않는다";
+const YES = "VERDICT: APPROVE\n기준마다 시험이 있다";
+const PARENT = "00000000-0000-4000-8000-000000000000";
+const thread = (i, round = 1) => `00000000-0000-4000-8000-0000000000${round}${i}`;
+
+// A run at its open build stage, and `record`: one critic round given to `event` in that runtime's environment.
+function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs")) {
+  const w = world(t, "uc 좌석-");
+  const ids = runtime === "codex" ? { CODEX_THREAD_ID: PARENT } : runtime === "claude" ? { CLAUDE_CODE_SESSION_ID: "s1" } : {};
+  const env = { PATH: process.env.PATH, HOME: w.home, USERPROFILE: w.home, SystemRoot: process.env.SystemRoot || "", ...ids };
+  const node = (...args) => spawnSync(process.execPath, [ledger, ...args], { cwd: w.repo, env, encoding: "utf8" });
+  const dir = JSON.parse(node("init", "--base", join(w.dir, "runs")).stdout).dir;
+  const lines = (list) => writeFileSync(join(dir, "events.jsonl"), list.map((e) => `${JSON.stringify(e)}\n`).join(""));
+  lines([{ t: "2026-12-27T00:00:00.000Z", stage: "build", status: "started" }]);
+  const events = () => readFileSync(join(dir, "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const record = (verdicts, { round = 1, status = "note", result, agents = {}, ...rest } = {}) => {
+    const seats = verdicts.map((verdict, i) => ({ id: `critic#${i + 1}`, verdict, ...(agents[i + 1] ? { agent: agents[i + 1] } : {}) }));
+    const file = join(dir, ".event.json");
+    writeFileSync(file, JSON.stringify({ stage: "build", status, ...(round ? { round } : {}), verdict: { by: "critic", result: result ?? (verdicts.every((v) => v === "APPROVE") ? "APPROVE" : "ITERATE"), seats, ...rest } }));
+    const r = node("event", dir, "--file", file);
+    return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
+  };
+  const codex = (texts, { round = 1, name = (i) => `critic_${i}_r${round}` } = {}) => texts.forEach((said, i) => w.codex(thread(i + 1, round), PARENT, `/root/${name(i + 1)}`, [said].flat()));
+  return { ...w, dir, events, lines, record, codexSeats: codex };
+}
+const ALL = ["APPROVE", "APPROVE", "APPROVE"];
+const verdictsOf = (e) => e.verdict.seats.map((s) => s.verdict);
+
+test("a seat's dissent stays the round's verdict when the author asks again inside the round and records the approval as the stage's end", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([[NO, YES], YES, YES], { name: (i) => `critic_${i}` });
+  const r = c.record(ALL, { status: "done", note: "3/3 승인" });
+  assert.equal(r.code, 0, r.stderr);
+  const kept = c.events().at(-1);
+  assert.deepEqual([kept.status, kept.round, kept.verdict.result, ...verdictsOf(kept)], ["note", 1, "ITERATE", "ITERATE", "APPROVE", "APPROVE"]);
+  assert.deepEqual(kept.verdict.blockers, ["critic#1: 1. 제목 뒤의 둘째 옵션을 거부하지 않는다"]);
+  assert.equal(kept.verdict.note, undefined, "the author's word of an approval does not stay");
+  assert.match(r.json.seatNotes.join("\n"), /critic#1 의 1회차 판정은 답에서 읽은 ITERATE[^]*done 은 적지 않고[^]*round 2 로/);
+  assert.match(r.json.next, /critic 의 APPROVE 판정/);
+
+  assert.equal(c.record(ALL).json.verdict.result, "ITERATE", "the same round again says the same");
+  const next = c.record(ALL, { round: 2 });
+  assert.deepEqual([next.code, c.events().length], [2, 3], "the argued approval is no verdict of round 2");
+  assert.match(next.stderr, /critic#1: 그 답은 이미 다른 회차나 좌석의 판정/);
+
+  c.codexSeats([YES, YES, YES], { round: 2 });
+  const fixed = c.record(ALL, { round: 2 });
+  assert.deepEqual([fixed.code, fixed.json?.verdict.result, fixed.json?.seatNotes], [0, "APPROVE", undefined], fixed.stderr);
+});
+
+test("the next round may come from the same agent, and an end without a round repeats the latest one", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([NO, YES, YES]);
+  assert.equal(c.record(["ITERATE", "APPROVE", "APPROVE"], { blockers: ["critic#1: 옵션 중복"] }).code, 0);
+  assert.deepEqual(c.events().at(-1).verdict.blockers, ["critic#1: 옵션 중복"], "a blocker the author wrote is not doubled");
+  c.codexSeats([[NO, YES], [YES, YES], [YES, YES]]);
+  assert.equal(c.record(ALL, { round: 2 }).json.verdict.result, "APPROVE");
+  const end = c.record(ALL, { round: null });
+  assert.deepEqual([end.code, end.json?.round, end.json?.verdict.result], [0, 2, "APPROVE"], end.stderr);
+});
+
+test("a second agent in the same round does not take a dissent back, whether both are found by name or one is given by hand", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([NO, YES, YES]);
+  w2(c, 4, "critic_1b");
+  assert.equal(c.record(ALL).json.verdict.result, "ITERATE");
+  w2(c, 5, "again");
+  const r = c.record(ALL, { agents: { 1: thread(5) } });
+  assert.equal(r.json?.verdict.result ?? "refused", "ITERATE", r.stderr);
+});
+function w2(c, i, name) {
+  c.codex(thread(i), PARENT, `/root/${name}`, [YES]);
+}
+
+test("a recorded dissent stays when the round is given again with other agents only", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([NO, YES, YES], { name: (i) => `seat_${"abc"[i - 1]}` });
+  const by = { 1: thread(1), 2: thread(2), 3: thread(3) };
+  assert.equal(c.record(ALL, { agents: by }).json.verdict.result, "ITERATE");
+  w2(c, 4, "seat_d");
+  const r = c.record(ALL, { agents: { ...by, 1: thread(4) } });
+  assert.deepEqual([r.code, c.events().length], [2, 2]);
+  assert.match(r.stderr, /critic#1 의 1회차 판정은 ITERATE 로 이미 남아 있고[^]*round 를 다음 번호로/);
+  assert.equal(c.record(ALL, { round: 2, agents: { ...by, 1: thread(4) } }).code, 2, "seats 2 and 3 have no answer of round 2 yet");
+});
+
+test("where the session has its sub-agents on record, a verdict typed by hand or an answer saved as a file is refused, with the agents to choose from", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([YES, YES, YES], { name: (i) => (i === 3 ? "critic_scope" : `critic_${i}`) });
+  const made = join(c.dir, "answer.md");
+  writeFileSync(made, YES);
+  for (const agents of [{}, { 3: made }, { 3: "nobody" }]) {
+    const r = c.record(ALL, { agents });
+    assert.deepEqual([r.code, c.events().length], [2, 1], JSON.stringify(agents));
+    assert.match(r.stderr, new RegExp(`critic#3 의 하위 에이전트를 기록에서 찾지 못했다[^]*${thread(3)}\\(/root/critic_scope\\)`));
+  }
+  const twice = c.record(ALL, { agents: { 3: thread(1) } });
+  assert.match(twice.stderr, /critic#3: 그 답은 이미 다른 회차나 좌석의 판정/, "one answer is not two seats' verdict");
+  assert.equal(c.record(ALL, { agents: { 3: "critic_scope" } }).json.verdict.result, "APPROVE");
+});
+
+test("Claude Code: the first prompt line names the seat; a line that names several does not", (t) => {
+  const c = chain(t, "claude");
+  c.claude("aaaa0001", "critic#1 1회차\n파일을 쓰지 않는다. critic#2 의 목록은 보지 않는다", [NO, YES], { asks: [null, "정말 그런가"] });
+  c.claude("aaaa0002", "critic#2 1회차\n파일을 쓰지 않는다", [YES]);
+  c.claude("aaaa0003", "critic#1..critic#3 가운데 critic#3", [YES]);
+  const r = c.record(ALL);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /critic#3 의 하위 에이전트를[^]*aaaa0003\(critic#1\.\.critic#3 가운데 critic#3\)/);
+  const given = c.record(ALL, { agents: { 3: "aaaa0003" } });
+  assert.deepEqual([given.json?.verdict.result, given.json?.verdict.seats[0].agent], ["ITERATE", "aaaa0001"], given.stderr);
+});
+
+test("a seat still at work or without one verdict is refused; a verdict line said twice is one verdict; a lost seat is ERROR in an INCONCLUSIVE round", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([`${NO}\n\nVERDICT: ITERATE`, YES, "괜찮아 보인다"]);
+  assert.match(c.record(ALL).stderr, /critic#3: 답에 단독 판정 줄[^]*판정 줄만 한 번 다시 묻는다/);
+  c.codex(thread(3), PARENT, "/root/critic_3_r1", ["괜찮아 보인다"], { working: true });
+  assert.match(c.record(ALL).stderr, /critic#3: 좌석이 아직 끝나지 않았다/);
+  assert.equal(c.events().length, 1);
+  const lost = c.record(["ITERATE", "APPROVE", "ERROR"], { result: "INCONCLUSIVE" });
+  assert.deepEqual([lost.code, lost.json?.verdict.result], [0, "INCONCLUSIVE"], lost.stderr);
+  c.codexSeats([`${NO}\n\nVERDICT: ITERATE`, YES, YES], { round: 2 });
+  assert.equal(c.record(["APPROVE", "APPROVE", "APPROVE"], { round: 2 }).json.verdict.result, "ITERATE");
+});
+
+test("answers from before this pass of the stage, or from a loop given up, are not this loop's", (t) => {
+  const c = chain(t, "claude");
+  c.claude("aaaa0001", "critic#1 1회차", [NO]);
+  for (const i of [2, 3]) c.claude(`aaaa000${i}`, `critic#${i} 1회차`, [YES]);
+  const later = new Date(Date.now() + 60000).toISOString();
+  c.lines([{ t: "2026-12-27T00:00:00.000Z", stage: "build", status: "started" }, { t: later, stage: "build", status: "note", round: 1, verdict: { by: "critic", result: "INCONCLUSIVE" } }]);
+  assert.match(c.record(ALL, { round: 2 }).stderr, /critic#1 의 하위 에이전트를 기록에서 찾지 못했다/);
+  const x = chain(t, "codex");
+  const old = `${(Date.parse("2026-12-26T00:00:00Z")).toString(16).padStart(12, "0").replace(/^(.{8})/, "$1-")}-7000-8000-000000000001`;
+  x.codex(old, PARENT, "/root/critic_1", [NO]);
+  x.codexSeats([YES, YES, YES]);
+  assert.equal(x.record(ALL).json.verdict.result, "APPROVE");
+});
+
+test("a run that keeps no records names a file with the whole answer, one per seat and round", (t) => {
+  const c = chain(t, null);
+  assert.match(c.record(ALL).stderr, /critic#1: 하위 에이전트의 기록이 없는 실행[^]*답 전문을 파일 도구로/);
+  const save = (name, body) => {
+    writeFileSync(join(c.dir, name), body);
+    return join(c.dir, name);
+  };
+  const files = { 1: save("a1.md", NO), 2: save("a2.md", YES), 3: save("a3.md", YES) };
+  assert.match(c.record(ALL, { agents: { ...files, 3: files[2] } }).stderr, /critic#3 의 답 파일이 critic#2 의/);
+  const bare = { 2: save("b2.md", "VERDICT: APPROVE\n"), 3: save("b3.md", "VERDICT: APPROVE\n") };
+  assert.match(c.record(ALL, { agents: { ...files, ...bare } }).stderr, /critic#3 의 답 파일이 critic#2 의/);
+  assert.equal(c.record(ALL, { agents: files }).json.verdict.result, "ITERATE");
+  assert.match(c.record(ALL, { agents: { ...files, 1: save("c1.md", YES) } }).stderr, /ITERATE 로 이미 남아 있고/);
+});
+
+test("a run folder made before this keeps the verdicts as they are typed", (t) => {
+  const c = chain(t, "codex");
+  c.codexSeats([NO, YES, YES]);
+  const file = join(c.dir, "run.json");
+  const { criticAnswers, ...meta } = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(criticAnswers, true);
+  writeFileSync(file, JSON.stringify(meta));
+  assert.deepEqual(c.record(ALL).json.verdict, { by: "critic", result: "APPROVE", seats: ["1", "2", "3"].map((i) => ({ id: `critic#${i}`, verdict: "APPROVE" })) });
+});
+
+test("an npm install for Codex finds ralph-qa under its banker- name; without it a critic round is refused and other records are not", (t) => {
+  const root = world(t).dir;
+  const skill = join(root, "banker-ultra-chain", "references");
+  mkdirSync(join(root, "banker-ultra-chain"));
+  cpSync(HERE, skill, { recursive: true });
+  const alone = chain(t, "codex", join(skill, "chain-ledger.mjs"));
+  alone.codexSeats([NO, YES, YES]);
+  assert.match(alone.record(ALL).stderr, /ralph-qa 의 seat-answers\.mjs 가 이 스킬 옆에 없어/);
+  cpSync(join(HERE, "..", "..", "ralph-qa", "references"), join(root, "banker-ralph-qa", "references"), { recursive: true });
+  assert.equal(alone.record(ALL).json.verdict.result, "ITERATE");
+});
