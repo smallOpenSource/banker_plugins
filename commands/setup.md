@@ -59,10 +59,10 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
    - **setup-stitch** — Stitch(디자인 생성) MCP 프록시 등록(macOS, Linux 는 프록시 스크립트, Windows 는 WSL2 권장. API key 필요).
 
    **의존성 라이브러리 (브라우저, 문서, 페르소나)**
-   - **setup-playwright** — Playwright + 브라우저 + Xvfb(RHEL8/Rocky8 폴백). (`ultra-ui-qa`·`audit-web-page`·`play-qa`·`ultra-chain` 의존성)
+   - **setup-playwright** — Playwright + 브라우저 + Xvfb(RHEL8/Rocky8 폴백). (`ultra-ui-qa`·`audit-web-page`·`ultra-chain` 은 PC 에 Chrome 이 있어도 필요. `play-qa` 는 Chrome, Edge, Chromium 이 모두 없을 때만)
    - **docs-setup** — arch-diagram·pdf-vision-extract 의존성(python-pptx·pymupdf·plantuml). (의존: python)
    - **vertical-pptx-setup** — `vertical-pptx` 의존성(pptxgenjs, python-pptx)과 시각 검증용 LibreOffice(선택). (의존: node. python 은 python-pptx 를 쓸 때만)
-   - **setup-persona-feedback** — 합성 페르소나 데이터와 브라우저를 확인하고 기본 국가판을 저장(패키지와 토큰 없음). (`persona-feedback-ui` 의존성. 의존: node. playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만)
+   - **setup-persona-feedback** — 합성 페르소나 데이터와 브라우저를 확인하고 기본 국가판을 저장(패키지와 토큰 없음). (`persona-feedback-ui` 의존성. 의존: node. 브라우저는 PC 의 Chrome, Edge, Chromium 을 씀)
 
    **의존성 라이브러리 (영상)**
    - **motion-graphic-setup** — hyperframes(무료 모션 그래픽 CLI) 전제조건(Node≥22 + ffmpeg + git → `npx hyperframes`). (`motion-graphic-make` 의존성)
@@ -76,12 +76,11 @@ banker 플러그인이 제공하는 설치 스킬들을 **multi-select**로 골�
      - 입력하면 그 스킬이 위험 경고를 보여 주고 한 번 더 확인받는다. 되돌리기는 `off`.
 
 2. **실행**: 선택된 각 항목을 호출한다(미선택은 건드리지 않음). 단 `setup-bypass-permissions` 는 호출하지 않는다(위 권한 항목의 안내만). Claude Code는 `Skill("banker:<name>")`, **Codex 런타임에선 설치된 `banker-<name>` 스킬(플러그인 설치면 `banker:<name>`)을 적용**한다(예: `Skill("banker:setup-node")`).
-   - **의존 순서 강제**: 뒤 계층을 고르면 전제 스킬을 먼저 실행한다 — `setup-lsp` 전에 setup-node·setup-python·setup-java; `setup-mcp` 전에 setup-node·setup-python; `docs-setup` 전에 setup-python; `vertical-pptx-setup` 전에 setup-node; `setup-persona-feedback` 전에 setup-node. setup-playwright 는 Chrome, Edge, Chromium 이 모두 없을 때만 그 앞에 실행한다. 이미 설치돼 있으면 각 스킬이 감지해 skip(멱등).
+   - **의존 순서 강제**: 뒤 계층을 고르면 전제 스킬을 먼저 실행한다 — `setup-lsp` 전에 setup-node·setup-python·setup-java; `setup-mcp` 전에 setup-node·setup-python; `docs-setup` 전에 setup-python; `vertical-pptx-setup` 전에 setup-node; `setup-persona-feedback` 전에 setup-node. `setup-persona-feedback` 을 골랐는데 Chrome, Edge, Chromium 이 모두 없으면 그 전에 setup-playwright 도 실행한다(이 두 항목의 순서일 뿐, setup-playwright 가 필요한지를 정하는 조건이 아님). 이미 설치돼 있으면 각 스킬이 감지해 skip(멱등).
    - 각 스킬이 OS를 감지해 알맞은 절차로 설치하고 끝에 검증한다. 한 항목이 실패해도 정직히 보고하고 다음 항목 진행.
    - 여러 스킬의 설치 명령을 한 덩어리로 묶어 돌려도, 각 스킬의 검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다. 다시 쓰거나 줄을 빼지 않는다. 설치 전의 감지 출력은 설치 뒤의 상태가 아니다.
 
-3. **마무리 보고(한글)**: 항목과 딸린 OS 패키지마다 이번에 깐 것, 이미 있던 것, 못 깐 것(명령과 오류 첫 줄)으로 나눠 적는다. 검증 결과와 **재시작/reload 필요 여부**도 적는다. 명령 출력에서 보지 않은 상태는 적지 않는다.
-   - 스킬의 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글과 `[보낼 글]` 은 글자 그대로 옮긴다.
+3. **마무리 보고(한글)**: 스킬의 명령이 낸 `[보낼 글]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다. 줄이거나 표로 바꾸지 않는다. 그 아래에 항목과 딸린 OS 패키지마다 이번에 깐 것, 이미 있던 것, 못 깐 것(명령과 오류 첫 줄)으로 나눠 적는다. 검증 결과와 **재시작/reload 필요 여부**도 적는다. 명령 출력에서 보지 않은 상태는 적지 않는다.
    - `setup-python` 을 돌렸으면 `설치 전 python3:` 줄과 `설치 뒤 python3:` 줄을 나란히 적는다. 꾸러미가 `python3` 이름을 새로 등록할 수 있어, 두 줄의 판과 자리가 같을 때만 바꾸지 않았다고 적는다. 설치 뒤의 줄이 없으면 `setup-python` 의 검증 절을 먼저 돌린다.
    - 플러그인 설치(insane-search)는 `/reload-plugins`(Claude) 또는 재시작 후 반영(Codex는 재시작).
    - MCP 추가(stitch)는 세션 갱신 후 연결 확인 — Claude `claude mcp list`, Codex `codex mcp list`.

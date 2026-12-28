@@ -854,3 +854,13 @@ test("설치 스킬 여럿을 한 턴에 부르면 훅은 마지막 글만 한 �
   assert.equal(stopped("- java 21\n\n- bwrap 0.4\n켬", turn), "");
   assert.equal(stopped("끝", turn, { stop_hook_active: true }), "", "다섯 훅이 되풀이해 막지 않음");
 });
+
+test("setup 의 목록은 순서의 조건을 setup-playwright 가 필요한 조건으로 읽히게 하지 않고, 보고는 스크립트가 낸 글을 먼저 붙이게 함", () => {
+  for (const file of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
+    const text = read(file), item = (name) => text.split("\n").find((l) => l.includes(`- **${name}** `));
+    assert.match(item("setup-playwright"), /`ultra-ui-qa`·`audit-web-page`·`ultra-chain` 은 PC 에 Chrome 이 있어도 필요/, file);
+    assert.doesNotMatch(item("setup-persona-feedback"), /playwright/, file);
+    assert.match(text, /모두 없으면 그 전에 setup-playwright 도 실행한다\([^)]*필요한지를 정하는 조건이 아님\)/, file);
+    assert.match(text, /^3\. \*\*마무리 보고\(한글\)\*\*: [^\n]*`\[보낼 글\]` 과 `답에 그대로 옮길 줄:` 뒤의 글을 스킬마다 글자 그대로 먼저 붙인다/m, file);
+  }
+});
