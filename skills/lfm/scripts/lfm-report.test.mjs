@@ -7,11 +7,12 @@ import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPairs, findWords, otherWords, passages } from "./lfm-pairs.mjs";
-import { sameNamed } from "./lfm-quotes.mjs";
+import * as quotes from "./lfm-quotes.mjs";
 import { fill, review, twoIn } from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
 import { keep } from "./page-text.mjs";
 
+const { authorsIn, sameNamed } = quotes;
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
 // 시험을 돌리는 세션의 기록을 읽지 않게 함
@@ -435,8 +436,10 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
 // ---------- 구절의 뜻 ----------
 
 const PAD = "Filler text about nothing in particular. ".repeat(20);
+const STALE = { "https://b.example/x": `The clone was stale. ${PAD}` }; // GOOD 의 반대 근거
 // 2026-12-28 Rocky 8 세션의 세 구절. 둘레의 문장은 판정이 말한 뜻대로 적음
 const PAGES = {
+  ...STALE,
   "https://a.example/gh": `${PAD}\ntest on a | replica\nThe tool issues its own writes to the ghost table. Throttling therefore needs no help from your app.\ngh-ost is able to suspend all writes to the master when throttling. Your app keeps writing.`,
   "https://b.example/gl": `${PAD}\nWe run on a clone. Locks stay under 100ms. ${PAD}`,
   "https://c.example/st": `${PAD}\nIt has four steps. Then lag spiked. ${PAD}`,
@@ -455,7 +458,7 @@ const PERCONA = GOOD.replace("| Stripe | 이관 글 공개", "| Percona | 도구
 function withPages(text, fn, pages = PAGES, ...more) {
   const dir = newDir(run("new", "리허설", ...more)), file = join(dir, "lfm.md");
   try {
-    for (const [url, body] of Object.entries(pages)) keep(dir, url, body);
+    for (const [url, body] of Object.entries({ ...STALE, ...pages })) keep(dir, url, body);
     writeFileSync(file, text);
     return fn({ dir, file, check: () => run("check", file, dir), edit: (a, b) => { const t = readFileSync(file, "utf8"); assert.ok(t.includes(a), a); writeFileSync(file, t.replace(a, () => b)); } });
   } finally { rmSync(dir, { recursive: true, force: true }); } // clean 은 검사가 남은 폴더를 지우지 않을 수 있음
@@ -1842,6 +1845,92 @@ test("한계의 검색 주소도 Codex 의 셸 기록과 견주고, 없음과 �
     assert.match(at(`- ${kind} 1차 자료: 없음`, `- ${kind} 1차 자료: https://a.example/z (HTTP 403)`), /함께 있음/);
     assert.doesNotMatch(at(`- ${kind} 1차 자료: 없음`, `- ${other} 1차 자료: https://a.example/z (HTTP 403)`), /함께 있음/);
   }
+});
+
+// 2026-12-28 Rocky 8 세션(210r2). 쪽의 필자는 Danilo Sato 인데 사이트의 이름으로 그룹을 세움. 저장한 세션 50개 가운데 10개가 이 쪽을 그렇게 적음
+const PARALLEL = "https://martinfowler.com/bliki/ParallelChange.html";
+const SATO = `<html><title>Parallel Change</title><body><p>Mastodon</p><p>BGG</p><h1>Parallel Change</h1><p class = 'date'>13 May 2014</p><p class = 'name'><a href = 'http://www.dtsato.com/' rel = 'author'>Danilo Sato</a></p><p>evolutionary design</p><p>${PAD}</p><p>In the expand phase you augment the interface to support both the old and the new versions.</p></body></html>`;
+test("쪽에 적힌 필자를 fetch 가 보이고, 사람 이름으로 세운 그룹이 그 필자와 다르면 보낼 글 전에 돌려보냄", () => {
+  const text = GOOD.replace("| Stripe | 이관 글 공개 | https://c.example/st |", `| Martin Fowler | 병행 변경 패턴을 정리해 널리 인용됨. 개인 글이라 근거가 약함 | ${PARALLEL} |`).replaceAll("| Stripe | https://c.example/st |", `| Martin Fowler | ${PARALLEL} |`)
+    .replace('"four steps"', '"In the expand phase you augment the interface"').replace('"lag spiked"', '"support both the old and the new versions"').replaceAll("| Stripe |", "| Martin Fowler |");
+  withPages(text, ({ dir, file, check }) => {
+    const fake = join(dir, "fake-curl.cjs");
+    writeFileSync(join(dir, "page.html"), SATO);
+    writeFileSync(fake, `const cp = require("child_process"), real = cp.spawnSync;
+cp.spawnSync = (name, args, o) => { if (name !== "curl") return real(name, args, o); require("fs").copyFileSync(${JSON.stringify(join(dir, "page.html"))}, args[args.indexOf("-o") + 1]); return { status: 0, stdout: "200\\ntext/html; charset=utf-8", stderr: "" }; };
+require("module").syncBuiltinESMExports();`);
+    const got = spawnSync(process.execPath, ["-r", fake, script, "fetch", dir, PARALLEL], { env: ENV, encoding: "utf8" });
+    assert.match(got.stdout, /^\[받음\] https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html \(\d+자, \d+줄, 필자: Danilo Sato, 제목: Parallel Change\): /, got.stderr);
+    assert.match(readFileSync(join(dir, "raw-opened.tsv"), "utf8"), /ParallelChange\.html\t본문을 받음\n$/);
+    const back = check();
+    assert.equal(back.status, 1);
+    assert.match(back.stdout, /^고칠 것 1개\. [^\n]*\n- 고른 그룹: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임\(https:\/\/martinfowler\.com\/bliki\/ParallelChange\.html\)\. /);
+    writeFileSync(file, text.replaceAll("Martin Fowler", "Danilo Sato"));
+    assert.doesNotMatch(check().stdout, /필자/, "이름을 고치면 다시 묻지 않음");
+    writeFileSync(file, text);
+    writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5 } }));
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /- 검사에서 걸린 채 남은 것: 고른 그룹: "Martin Fowler" 의 글로 적은 쪽의 필자는 Danilo Sato 임/, "끝내 고치지 않으면 답에 드러남");
+  });
+});
+
+test("필자는 JSON-LD, By 줄, 머리의 날짜 아래 이름 줄에서만 읽고, 조직 그룹과 필자를 모르는 쪽은 막지 않음", () => {
+  assert.deepEqual(authorsIn('x\n{"@type":"BlogPosting","author":[{"@type":"Person\nname":"Jacqueline Xu\nurl":"https://github.com/x"}]}'), ["Jacqueline Xu"]);
+  assert.deepEqual(authorsIn('{"author":{"@type":"Organization\nname":"GitLab"}}'), []);
+  assert.deepEqual(authorsIn("Title\nby Paarth Madan\nPublished on Sep 24, 2021"), ["Paarth Madan"]);
+  assert.deepEqual(authorsIn("Title\nWritten by\nShlomi Noach\n@shlomi-noach"), ["Shlomi Noach"]);
+  assert.deepEqual(authorsIn("Title\nBy Kent Beck and Martin Fowler"), ["Kent Beck", "Martin Fowler"]);
+  for (const none of ["By use case\nAgentic commerce", "By Default Hash keys will be strings", `${PAD}\n2023-10-18\nDeveloper Tooling`, "Parallel Change\n13 May 2014\nevolutionary design", ""]) assert.deepEqual(authorsIn(none), [], none);
+  const said = (group, url, by, reason = "이관 글 공개") => review(GOOD.replace("| Stripe | 이관 글 공개 | https://c.example/st |", `| ${group} | ${reason} | ${url} |`).replaceAll("| Stripe |", `| ${group} |`), [], { authors: (u) => (u === url ? by : []) }).problems.filter((p) => p.includes("필자"));
+  for (const group of ["Martin Fowler", "Martin Fowler (ThoughtWorks)", "ThoughtWorks (Martin Fowler 글)"]) assert.equal(said(group, PARALLEL, ["Danilo Sato"]).length, 1, group);
+  for (const [group, url, by, reason] of [
+    ["Martin Fowler", PARALLEL, []], ["Martin Fowler", PARALLEL, ["Martin Fowler"]], ["Martin Fowler", PARALLEL, ["Pramod Sadalage", "Martin J. Fowler"]], ["Danilo Sato (martinfowler.com)", PARALLEL, ["Danilo Sato"]], ["martinfowler.com", PARALLEL, ["Danilo Sato"]],
+    ["GitHub", "https://github.blog/x", ["Shlomi Noach"]], ["Stripe Engineering", "https://stripe.com/blog/online-migrations", ["Jacqueline Xu"]], ["Google Cloud", "https://cloud.google.com/blog/x", ["Jane Doe"]], ["Netflix Technology Blog", "https://medium.com/x", ["Jane Doe"]],
+    ["Red Hat", "https://www.redhat.com/en/blog/x", ["Jane Doe"], "조직, 필자 Jane Doe"],
+  ]) assert.deepEqual(said(group, url, by, reason), [], group);
+});
+
+// 같은 세션의 반대 근거. 이슈는 검색 결과의 제목만 봤고, 받은 문서에는 PT-2531 이 없음
+const ISSUE = "https://github.com/github/gh-ost/issues/799", GUIDE = "https://d.example/pt";
+const TITLE_ONLY = `${ISSUE} — 컷오버가 락 대기 타임아웃으로 반복 실패(제목 "ERROR Timeout while waiting for events up to lock"). 교체 단계의 락 경합 위험`;
+const NO_QUOTE = `${GUIDE} 같은 출처: 복제 지연 확인이 버전에 따라 막힐 수 있음(PT-2531 류 보고). 지연 확인 경로를 먼저 시험할 것`;
+test("반대 근거의 주소는 연 것이어야 하고 구절이 받은 글에 있어야 함. 한 번에 모두 보이고, 끝내 고치지 않은 칸만 확인하지 못함으로 적음", () => {
+  const row = (type, part) => JSON.stringify({ type, message: { content: [part] } });
+  const text = GOOD.replace("찾지 못함(gh-ost replica test incident)", () => TITLE_ONLY).replace('https://b.example/x "clone was stale"', () => NO_QUOTE);
+  withPages(text, ({ dir, file, edit, check }) => {
+    const project = join(dir, "config", "projects", "p"), env = { ...ENV, CLAUDE_CONFIG_DIR: join(dir, "config"), CLAUDE_CODE_SESSION_ID: "s-1" };
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "s-1.jsonl"), [row("assistant", { type: "tool_use", id: "0", name: "Bash", input: { command: `echo ${dir}` } }), row("assistant", { type: "tool_use", id: "1", name: "WebSearch", input: { query: "gh-ost replica test incident" } }),
+      row("user", { type: "tool_result", tool_use_id: "1", content: `Links: [{"title":"ERROR Timeout while waiting for events up to lock","url":"${ISSUE}"},{"url":"${GUIDE}"},{"url":"https://a.example/old"}]` })].join("\n"));
+    const logged = () => spawnSync(process.execPath, [script, "check", file, dir], { env, encoding: "utf8" });
+    const first = logged().stdout;
+    assert.match(first, /^고칠 것 1개\. [^\n]*\n- 공통 관행 1, 2번째 줄: 반대 근거를 확인하지 못함\n {2}1번째 줄: 이번에 열지 않은 주소: https:\/\/github\.com\/github\/gh-ost\/issues\/799\n {2}2번째 줄: 원문 구절 없이 적음: https:\/\/d\.example\/pt\n/);
+    assert.doesNotMatch(check().stdout, /열지 않은 주소/, "기록을 볼 수 없으면 열지 않았다고 하지 않음");
+    edit(NO_QUOTE, `${GUIDE} "the tool will not work if any triggers exist (PT-2531)"`);
+    edit('"four steps"', '"five big steps"');
+    const second = logged().stdout;
+    assert.match(second, /\n {2}2번째 줄: 받은 원문에 없는 구절: "the tool will not work if any triggers [^\n]*https:\/\/d\.example\/pt\n {4}원문에서 가장 가까운 곳: "The use of triggers means that the tool will not work if any triggers are already defined on the table\."/);
+    assert.match(second, /^고칠 것 2개[^]*\n- 받은 원문에 없는 구절 1개\n[^]*네 단계 이관 \(Stripe\): "five big steps"/, "근거 표의 없는 구절도 같은 글에 나옴");
+    edit('"five big steps"', '"four steps"');
+    writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5 } }));
+    sheet(dir, idsIn(logged().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, logged);
+    assert.equal(done.status, 0, done.stdout);
+    const now = readFileSync(file, "utf8");
+    assert.match(now, /"test on a \\\| replica" \| 확인하지 못함\(이번에 열지 않은 주소: https:\/\/github\.com\/github\/gh-ost\/issues\/799\) \|\n/);
+    assert.match(now, /"run on a clone" \| 확인하지 못함\(받은 원문에 없는 구절: [^\n]*https:\/\/d\.example\/pt\) \|\n/);
+    assert.match(sent(done.stdout), /- 검사에서 걸린 채 남은 것: 공통 관행 1, 2번째 줄: 반대 근거를 확인하지 못함$/m);
+    assert.equal(logged().stdout, done.stdout, "다시 검사해도 같음");
+  });
+  withPages(GOOD.replace("https://b.example/x", "https://b.example/unread"), ({ check }) => {
+    assert.match(check().stdout, /원문을 받음: [^\n]*"https:\/\/b\.example\/unread"\n/, "반대 근거의 쪽도 함께 받게 함");
+    assert.doesNotMatch(check().stdout, /원문을 받음|반대 근거를 확인/, "받지 못한 쪽은 한 번만 청하고 막지 않음");
+  });
+  const said = (cell, log) => review(swap('https://b.example/x "clone was stale"', cell), [], log).problems.filter((p) => p.includes("반대 근거"));
+  for (const cell of ["찾지 못함(gh-ost clone incident)", "찾지 않음(HTTP 403)", 'https://b.example/x — “clone was stale for days” 복제본이 낡음', 'https://s.example/?q=clone "clone was stale for days"']) assert.deepEqual(said(cell, { closed: () => cell.includes("s.example") }), [], cell);
+  assert.match(said("확인하지 못함").join(), /2번째 줄: 앞에서 확인하지 못함/, "모델이 스스로 적어도 지나가지 않음");
 });
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
