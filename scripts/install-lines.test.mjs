@@ -390,12 +390,19 @@ test("전역으로 깐 모듈은 전역 폴더의 경로로 확인하고, 셸 �
 test("setup-python 은 없는 python3 를 3.6 이라고 적지 않고, setup 은 깐 것과 있던 것을 나눠 보고함", () => {
   const file = "skills/setup-python/SKILL.md";
   assert.doesNotMatch(read(file), /RHEL8 기본 `python3`/);
-  assert.match(section(file, "## 1. Rocky Linux 8"), /`python3=미설치` 였으면 3\.6 은 없다/);
+  assert.match(section(file, "## 1. Rocky Linux 8"), /`설치 전 python3: 없음` 이었으면 3\.6 은 없다/);
   // 설치만 돌려도 기본 python3 의 판이 찍힘
   const seen = /^command -v python3 [^\n]*\|\| echo "python3=미설치"(?: +#[^\n]*)?$/m;
-  for (const part of ["## 1. Rocky Linux 8", "## 검증"]) assert.match(section(file, part), seen, part);
+  assert.match(section(file, "## 1. Rocky Linux 8"), seen);
+  // 설치 전은 0절의 줄이, 설치 뒤는 스크립트가 냄(그 스킬의 setup-check.test.mjs 가 봄)
+  assert.match(section(file, "## 0. 감지"), /^echo "답에 그대로 옮길 줄: 설치 전 python3: \$V"$/m);
   assert.match(UNITS.find((u) => u.file === file && u.text.includes('source "$RC_FILE"')).text.split('source "$RC_FILE"')[1], seen);
-  for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
+  for (const setup of ["commands/setup.md", "codex/command-skills/setup/SKILL.md"]) {
+    assert.match(read(setup), /이번에 깐 것, 이미 있던 것, 못 깐 것/, setup);
+    // 2026-12-28 Rocky 8 세션: 명령을 묶어 다시 쓰면서 확인 줄이 빠지고, 새로 생긴 python3 을 없다고 답함
+    assert.match(read(setup), /한 덩어리로 묶어 돌려도, 각 스킬의 검증 절에 있는 명령은 설치가 모두 끝난 뒤 적힌 그대로 돌린다/, setup);
+    assert.match(read(setup), /`설치 전 python3:` 줄과 `설치 뒤 python3:` 줄을 나란히[^\n]*두 줄의 판과 자리가 같을 때만[^\n]*설치 뒤의 줄이 없으면 `setup-python` 의 검증 절을 먼저 돌린다/, setup);
+  }
 });
 
 test("motion-graphic-make 는 정지 화면과 계획을 검증 주체에게 넘기고, 화면, 실제 길이, 계획 일치가 없는 APPROVE 를 받지 않음", () => {

@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-python'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',
@@ -2326,7 +2326,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // `rustc --version` was reported as working though it never ran, and the refused download command was in neither answer
     ['skills/setup-sandbox/SKILL.md', /winget install --id Rustlang\.Rustup -e[^]*글에 없는 것을 된다고 적지 않는다[^]*거절되거나 실패한 명령은 다른 방법으로 성공했어도 [^\n]*오류/],
     // right after winget, `python` is still the Store stub (exit 9009), so `python -m pip` installed nothing
-    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*'python --version', 'py -3\.11 --version'[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
+    ['skills/setup-python/SKILL.md', /py -3\.11 -m pip install --user pipx; py -3\.11 -m pipx ensurepath[^]*-File "<S>\/scripts\/setup-check\.ps1"[^]*`python` 이 판을 내지 않으면[^\n]*`py -3\.11` 을 쓰라고/, /[ ;]python -m pip/],
     // the report paired CVE and GHSA numbers crosswise: no command had read a pair, they were matched by order
     ['skills/audit-security/SKILL.md', /CVE 와 GHSA 의 짝은 도구 JSON 의 같은 항목에서만 읽는다[^\n]*`aliases`[^\n]*나열 순서나 기억으로 짝짓지 않는다[^\n]*한쪽만 적는다/],
     // --hand-off came out under [RESUME] and [RESUME-HANDOFF], and "do 2 and 3 later" became a constraint that stopped the next session from doing them
