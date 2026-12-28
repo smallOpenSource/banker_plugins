@@ -2,7 +2,7 @@
 // each runtime's records, and the finished text. Run: node --test commands/front-qa/front-qa-report.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -13,6 +13,8 @@ import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
+const START = fileURLToPath(new URL("./review-rules.mjs", import.meta.url));
+const RULES = fileURLToPath(new URL("../../skills/ralph-qa/references/rules-for-review.md", import.meta.url));
 const base = mkdtempSync(join(tmpdir(), "front-qa-report-"));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
@@ -34,17 +36,30 @@ function commitOld(repo) {
     assert.equal(r.status, 0, r.stderr);
   }
 }
-/** 화면 하나가 든 저장소. 검토자는 [역할, 시작 초, [끝 초, 답]...] 이고, 런타임이 남기는 꼴로 기록한다. */
-function project({ codex = false, seats = [], session = "session-1", git = true } = {}) {
+const gitIn = (repo, ...args) => { const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+/** 화면 하나가 든 저장소. 검토자는 [역할, 시작 초, [끝 초, 답]...] 이고, 런타임이 남기는 꼴로 기록한다.
+ *  `before`: 실행하기 전의 저장소를 만지는 함수. 주면 실제 첫 명령으로 시작하고 새 브랜치에서 고친다. */
+function project({ codex = false, seats = [], session = "session-1", git = true, before = null, branch = true } = {}) {
   const home = join(base, `p${count++}`), repo = join(home, "저장소"), plans = join(repo, codex ? ".omx" : ".omc", "plans");
   put(join(repo, "src/Page.ts"), "import x;\nconst rows = got;\n");
   put(join(repo, "docs/note.md"), NOTE);
+  if (before) {
+    put(join(repo, "reference/old.mjs"), "const a = 1;\nrows.sort(newest);\n");
+    put(join(repo, "scripts/parity-gate.sh"), "TEST_FLOOR=2\n");
+    put(join(repo, "src/Gone.ts"), "지울 것\n");
+  }
   if (git) commitOld(repo);
+  if (before) {
+    before(repo);
+    const r = spawnSync(process.execPath, [START, RULES, join(plans, "rules-for-review.md")], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    if (branch) gitIn(repo, "checkout", "-q", "-b", "work");
+  }
   put(join(repo, "src/New.ts"), "const page = 1;\n");
   put(join(repo, "src/Page.ts"), "import x;\n\nconst sum = 1;\nconst rows = sort();\nonChange();\n");
   put(join(repo, "reference/old.mjs"), "const a = 1;\nrows.sort(newest);\n");
   put(join(repo, "scripts/parity-gate.sh"), "TEST_FLOOR=8\n");
-  put(join(plans, "rules-for-review.md"), "기준\n");
+  if (!before) put(join(plans, "rules-for-review.md"), "기준\n");
   started = Date.now() + 1000;
   put(join(plans, "page-plan.md"), "계획\n");
   floorIs(plans, { floor: 8, how: "right", at: started + 1e6 });
@@ -626,4 +641,92 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
   assert.equal(verdictOf("VERDICT: APPROVE\narchitectStatus: BLOCK"), "architectStatus: BLOCK", "막음이 이김");
   assert.deepEqual(["architectStatus: BLOCK", "VERDICT: BLOCK", "**BLOCK**", "architectStatus: WATCH", null].map(blocked), [true, true, true, false, false]);
   for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false], ["`architectStatus: CLEAR`", true], ["architectStatus: WATCH", false], ["architectStatus: BLOCK", false]]) assert.equal(approved(line), ok, String(line));
+});
+
+// 2026-12-28 Windows 의 실제 답: 승인과 게이트까지 끝내고 커밋하지 않은 채 "완료" 라고 했다.
+const ME = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_CONFIG_GLOBAL: join(base, "none"), GIT_CONFIG_NOSYSTEM: "1" };
+const commitLines = (r) => r.out.split("\n").filter((l) => /^git -C "/.test(l));
+const follow = (r) => commitLines(r).map((l) => spawnSync("bash", ["-c", l], { encoding: "utf8", env: ME }).status);
+const uncommitted = (p) => gitIn(p.repo, "-c", "core.quotepath=false", "status", "--porcelain", "-uall", "--", ".", ":(exclude).omc", ":(exclude).omx").split("\n").filter(Boolean);
+
+test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명령을 내고, 그대로 하면 그 파일만 커밋됨", () => {
+  const p = project({ seats: SEATS, before: (repo) => {
+    put(join(repo, "docs/memo.md"), "사용자의 메모\n");
+    put(join(repo, "docs/note.md"), `${NOTE}\r\n사용자가 고침\r\n`);
+    gitIn(repo, "add", "docs/note.md");
+  } });
+  put(join(p.repo, "src/routes/$id [a].tsx"), "x\n");
+  put(join(p.repo, "coverage/index.html"), "게이트가 쓴 것\n");
+  put(join(p.repo, "web/.omc/state/x.json"), "{}");
+  put(join(p.repo, ".env"), "KEY=1\n");
+  rmSync(join(p.repo, "src/Gone.ts"));
+  put(join(p.plans, "page-plan.md"), "새 파일 `src/New.ts`, src/routes/$id [a].tsx 를 만들고 .env 를 읽음\n");
+  put(join(p.state, "ralph-state.json"), JSON.stringify({ active: true, started_at: new Date().toISOString() }));
+  assert.match(p.fill((d) => { d.spec = ""; }).out, /^고칠 것 1개/, "다른 것을 다 고친 뒤에 커밋하게 함");
+  const back = p.fill();
+  assert.equal(back.rc, 1);
+  assert.match(back.out, /^보낼 글을 내지 않음: 이번 작업의 변경 5개를 커밋하지 않음\n이 커맨드를 부른 것이 로컬 커밋의 승인임\. [^\n]*push 는 하지 않는다\.\n/);
+  assert.doesNotMatch(back.out, /\[보낼 글\]|oh-my-claudecode:cancel|샌드박스/, "cancel 보다 먼저");
+  const [add, commit] = commitLines(back), files = "'scripts/parity-gate.sh' 'src/Gone.ts' 'src/Page.ts' 'src/New.ts' 'src/routes/$id [a].tsx'";
+  assert.ok(add.endsWith(` --literal-pathspecs add -- ${files}`), add);
+  assert.ok(commit.endsWith(` commit -m 'docs/note.md 구현' -- ${files}`), commit);
+  assert.ok(back.out.includes(`\n그다음 이것을 다시 실행한다: node "${SCRIPT}" "${p.file}"\n`));
+  assert.match(back.out, /시작 전부터 있던 사용자의 변경이라 넣지 않음: `docs\/note\.md`, `docs\/memo\.md`\n/);
+  assert.match(back.out, /가리지 못한 새 파일[^\n]*: `\.env`, `coverage\/index\.html`\n/);
+  assert.deepEqual(follow(back), [0, 0]);
+  assert.deepEqual(gitIn(p.repo, "-c", "core.quotepath=false", "show", "--name-only", "--no-renames", "--format=%s", "HEAD").split("\n").filter(Boolean), ["docs/note.md 구현", "scripts/parity-gate.sh", "src/Gone.ts", "src/New.ts", "src/Page.ts", "src/routes/$id [a].tsx"]);
+  assert.deepEqual(uncommitted(p), ["M  docs/note.md", "?? .env", "?? coverage/index.html", "?? docs/memo.md", "?? web/.omc/state/x.json"], "사용자가 스테이징한 것은 그대로");
+  assert.match(p.run().out, /oh-my-claudecode:cancel/, "커밋한 뒤에는 승인을 다시 받지 않고 다음으로 감");
+  rmSync(join(p.state, "ralph-state.json"));
+  const done = p.run();
+  assert.equal(done.rc, 0, done.out);
+  assert.match(done.out, /\[보낼 글\]\n완료: [^\n]*\n\n- 알림: 이번 작업의 것인지 가리지 못한 새 파일 2개를 커밋하지 않음: `\.env`, `coverage\/index\.html`\n[^]*커밋하지 않은 변경 4개\(그중 2개는 시작 전부터 있던 것\)\n/);
+});
+
+test("커밋이 끝내 안 되면 두 번 돌려보낸 뒤 보고의 머리에 적음", () => {
+  const p = project({ seats: SEATS, before: () => {} });
+  put(join(p.repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(p.repo, ".git/hooks/pre-commit"), 0o755);
+  put(join(p.plans, "page-plan.md"), "src/New.ts 를 만듦\n");
+  for (let i = 0; i < 2; i += 1) {
+    const r = p.fill();
+    assert.equal(r.rc, 1, r.out);
+    assert.match(r.out, /`--no-verify` 로 훅을 건너뛰지 않는다\n- 사용자가 이 작업을 커밋하지 말라고 직접 말했을 때만/);
+    assert.deepEqual(follow(r), [0, 1]);
+  }
+  const last = p.fill((d) => { d.left = ["커밋 훅이 거부함"]; });
+  assert.equal(last.rc, 0, last.out);
+  assert.match(last.out, /\[보낼 글\]\n완료: [^\n]*\n\n- 알림: 이번 작업의 변경 3개를 커밋하지 않음: `scripts\/parity-gate\.sh`, `src\/New\.ts`, `src\/Page\.ts`\n[^]*## 남은 것\n- 커밋 훅이 거부함/);
+  assert.equal(p.run().rc, 0, "다시 불러도 같은 글");
+});
+
+test("사용자의 앞선 변경과 섞인 파일은 커밋하게 하지 않고, 보고의 머리에 적음", () => {
+  const p = project({ seats: SEATS, before: (repo) => { put(join(repo, "src/Page.ts"), "사용자가 고치던 것\n"); } });
+  put(join(p.plans, "page-plan.md"), "src/New.ts 를 만듦\n");
+  const back = p.fill();
+  assert.match(back.out, /한 파일에 섞여 넣지 않음\. 보고가 적음: `src\/Page\.ts`\n/);
+  assert.ok(commitLines(back).every((l) => l.endsWith(" -- 'scripts/parity-gate.sh' 'src/New.ts'")), back.out);
+  assert.deepEqual(follow(back), [0, 0]);
+  const done = p.run();
+  assert.equal(done.rc, 0, done.out);
+  assert.match(done.out, /\n- 알림: 시작 전의 사용자 변경과 섞인 파일 1개를 커밋하지 않음: `src\/Page\.ts`\n/);
+});
+
+test("미완료 보고, 아직 사용자의 브랜치에 있는 실행, 끝나지 않은 Codex 의 ralph 에는 커밋을 시키지 않음", () => {
+  const p = project({ seats: SEATS, before: () => {} }), stopped = p.fill((d) => { d.stopped = "3단계: 오류"; });
+  assert.equal(stopped.rc, 0, stopped.out);
+  assert.match(stopped.out, /\[보낼 글\]\n미완료: 3단계: 오류\n\n- 스펙 /);
+  const q = project({ seats: SEATS, before: () => {}, branch: false });
+  gitIn(q.repo, "branch", "-M", "main");
+  put(join(q.plans, "test-floor/branch.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(q.plans, "test-floor/branch.json"), "utf8")), branch: "main", shared: true, sent: 3 }));
+  const kept = q.fill();
+  assert.equal(kept.rc, 0, kept.out);
+  assert.equal(kept.out.match(/커밋하지 않은 채로 있음|커밋하지 않음/g).length, 1, "같은 사실을 두 번 적지 않음");
+  const seats = [["plan_architect_r1", 0, [15, "VERDICT: APPROVE"]], ["plan_critic_r1", 16, [20, "VERDICT: APPROVE"]], ["implementation_reviewer_1", 30, [40, "VERDICT: APPROVE"]]];
+  const x = project({ codex: true, seats, before: () => {} });
+  assert.deepEqual(wrong(x.fill()), ["- ralph: 비어 있음"]);
+  const due = x.fill((d) => { d.ralph = "RALPH COMPLETE iter=1"; });
+  assert.match(due.out, /^보낼 글을 내지 않음: 이번 작업의 변경 [^]*샌드박스 밖 실행 승인/);
+  assert.deepEqual(follow(due), [0, 0]);
+  assert.equal(x.run().rc, 0);
 });
