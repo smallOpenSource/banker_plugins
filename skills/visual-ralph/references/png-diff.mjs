@@ -26,6 +26,7 @@ const WIDE = 0.25; // of the picture: a place this wide holds many things, and o
 const PAD = 3;
 const SAME_COLOR = 8;
 const SOLID = 6; // pixels of the very same color that a stroke needs for its color to be read
+const INKS = 4; // text colors one place may have; what more colors than these leave over is a fringe
 
 // The picture as one 24-bit number per pixel; what shows through a transparent pixel is white, as in a browser.
 function flat(file) {
@@ -106,15 +107,51 @@ function joined(cells, first, cw, ch) {
   return box;
 }
 
-// One side of a place: its ground (`ground` when the other side has told where it is), the color furthest from it, how
+const channels = (c) => [c >> 16, (c >> 8) & 255, c & 255];
+const furthest = (colors, base) => {
+  const reach = colors.reduce((m, [c]) => Math.max(m, apart(c, base)), 0);
+  return colors.find(([c]) => apart(c, base) >= reach * 0.9);
+};
+
+// Whether the pixels are no mixes of the ground with a few text colors: Windows smooths letters for each channel apart
+// (ClearType), so an edge has colors that are in neither.
+function fringed(colors, base) {
+  const ground = channels(base);
+  const off = (c) => channels(c).map((v, i) => v - ground[i]);
+  const drawn = colors.filter(([c]) => apart(c, base) > TOL);
+  let left = drawn;
+  for (let k = 0; k < INKS && left.length; k += 1) {
+    const to = off(furthest(left, base)[0]);
+    const size = to.reduce((s, v) => s + v * v, 0);
+    left = left.filter(([c]) => {
+      const by = off(c);
+      const share = by.reduce((s, v, i) => s + v * to[i], 0) / size;
+      return by.some((v, i) => Math.abs(v - share * to[i]) > SAME_COLOR);
+    });
+  }
+  const sum = (list) => list.reduce((s, [, n]) => s + n, 0);
+  return sum(left) > sum(drawn) * 0.1;
+}
+
+// The color of the letters and how many pixels have it. A fringe color can be more common than the letters' own, which
+// is the one that has gone furthest from the ground in every channel.
+function inkOf(colors, base) {
+  const [ink, solid] = furthest(colors, base);
+  if (!fringed(colors, base)) return { ink, solid, fringe: false };
+  const ends = channels(base).map((v, i) => colors.reduce((m, [c]) => (Math.abs(channels(c)[i] - v) > Math.abs(m - v) ? channels(c)[i] : m), v));
+  const own = ends.reduce((c, v) => c * 256 + v, 0);
+  return { ink: own, solid: colors.find(([c]) => c === own)?.[1] || 0, fringe: true };
+}
+
+// One side of a place: its ground (`ground` when the other side has told where it is), the color of its letters, how
 // many pixels have that very color, where the drawing stands, and how often a row crosses it (letters do so often).
 function side(img, box, w, h, ground = null) {
   const [x0, y0, x1, y1] = [Math.max(box.x0 - PAD, 0), Math.max(box.y0 - PAD, 0), Math.min(box.x1 + PAD, w - 1), Math.min(box.y1 + PAD, h - 1)];
   const all = [];
   for (let y = y0; y <= y1; y += 1) for (let x = x0; x <= x1; x += 1) all.push(img.at(x, y));
-  const base = ground ?? counted(all)[0][0];
+  const colors = counted(all);
+  const base = ground ?? colors[0][0];
   const reach = all.reduce((m, c) => Math.max(m, apart(c, base)), 0);
-  const [ink, solid] = counted(all.filter((c) => apart(c, base) >= reach * 0.9))[0];
   const drawn = { x0: x1, y0: y1, x1: x0, y1: y0 };
   let [cross, rows] = [0, 0];
   for (let y = y0, i = 0; y <= y1; y += 1) {
@@ -128,7 +165,7 @@ function side(img, box, w, h, ground = null) {
     if (here) rows += 1;
     cross += here;
   }
-  return { base, ink, solid, drawn, reach, cross: rows ? cross / rows : 0, blank: reach <= TOL };
+  return { base, ...inkOf(colors, base), drawn, reach, cross: rows ? cross / rows : 0, blank: reach <= TOL };
 }
 
 // What a place's differing pixels are on each side, as [reference, shot], the most common pair first.
@@ -148,6 +185,10 @@ function shapeText(ref, shot, box, colors, together = false) {
 }
 
 function inkText(a, b) {
+  // Fringed letters too thin for a pixel of their own color: only their furthest channels agreeing with the other side tells.
+  const thin = [a, b].filter((s) => s.fringe && s.solid < SOLID);
+  if (thin.length && !(a.ink === b.ink && Math.max(a.solid, b.solid) >= SOLID)) return "글자색은 화소마다 색이 갈려(ClearType 같은 글자 번짐) 가르지 못함";
+  if (thin.length) return `글자색 같음(${hex(a.ink)})`;
   if (a.solid < SOLID || b.solid < SOLID) return `글자색은 획이 가늘어 가르지 못함(가장 진한 화소 목표 ${hex(a.ink)}, 결과 ${hex(b.ink)})`;
   const both = `목표 ${hex(a.ink)}, 결과 ${hex(b.ink)}`;
   if (a.ink === b.ink) return `글자색 같음(${hex(a.ink)})`;
