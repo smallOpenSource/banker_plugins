@@ -409,3 +409,62 @@ test("an approval waits while another agent with the same seat file is at work; 
   w.claude("seat0000", json.seats[0].prompt, ["blocker\nVERDICT: ITERATE"]);
   assert.match(w.run(from).json.seatLines[0], /backbone#1\(plan\) ITERATE,/);
 });
+
+// A run called init, read nothing of what comes next, fixed what it saw itself, removed the empty folder and ended.
+test("init ends with what to write and a prepare command that runs as it is, for the repo it is called in", (t) => {
+  const w = world(t);
+  const j = w.run(["init"], CLAUDE, w.repo).json;
+  assert.equal(Object.keys(j).pop(), "next");
+  for (const has of [join(j.dir, "short.md"), join(j.dir, "spec.md"), "좌석을 띄운다", "--verdicts"]) assert.ok(j.next[0].includes(has), has);
+  writeFileSync(join(j.dir, "short.md"), "사용자 요청: 할 일을 고쳐 줘.\n수용 기준:\n1. a\n");
+  writeFileSync(join(j.dir, "spec.md"), "");
+  const p = recall(w, j.next[1], CLAUDE);
+  assert.equal(p.code, 0, p.stderr);
+  assert.equal(p.json.seats.length, 3);
+  assert.match(readFileSync(p.json.raw, "utf8"), /^\+two$/m, "the change of that repo");
+  const again = w.run(["init"], CLAUDE, w.repo).json;
+  assert.notEqual(/--id (\S+)/.exec(again.next[1])[1], /--id (\S+)/.exec(j.next[1])[1], "a new id each round");
+  assert.match(w.run(["init"], CLAUDE, w.dir).json.next[1], / --repo '<저장소>' /, "no repo here: none is made up");
+});
+
+test("cleanup of a folder no seat has judged from says that the skill does not end so, and what to call; it stops nothing", (t) => {
+  const w = world(t);
+  const cleanup = (d, env = CLAUDE) => {
+    const r = w.run(["cleanup", "--dir", d], env);
+    assert.deepEqual([r.code, r.json.ok, existsSync(d)], [0, true, false], r.stderr);
+    return r;
+  };
+  const told = (d) => {
+    const r = cleanup(d);
+    assert.match(r.json.message, /좌석이 판정한 것이 없다\. 이 스킬은 좌석의 판정 없이 끝나지 않는다/);
+    assert.ok(r.stderr.includes(r.json.message));
+    assert.match(r.json.next[0], /INCONCLUSIVE/, "a run that can seat nobody still ends");
+    assert.ok(existsSync(recall(w, r.json.next[1], CLAUDE).json.dir), "the command starts it again");
+  };
+  told(w.run(["init"], CLAUDE).json.dir);
+  told(w.prepare([], { env: CLAUDE }).d);
+});
+
+test("cleanup says nothing of it once a seat has judged, for another session's folder, or for an older gate folder", (t) => {
+  const w = world(t);
+  const quiet = (d, why) => {
+    const r = w.run(["cleanup", "--dir", d], CLAUDE);
+    assert.deepEqual([r.code, r.json.message, r.json.next, existsSync(d)], [0, undefined, undefined, false], why);
+  };
+  const old = w.prepare([], { env: { CLAUDE_CODE_SESSION_ID: "gone" } }).d;
+  quiet(old, "a run cut short");
+  const gates = w.run(["init"], CLAUDE).json.dir;
+  writeFileSync(join(gates, "evidence.md"), "{}\n");
+  quiet(gates, "a gate folder of an older version");
+  const p = w.prepare([], { env: CLAUDE });
+  p.json.seats.forEach((s, i) => w.claude(`seat000${i}`, s.prompt, ["a\nVERDICT: ITERATE"]));
+  const v = recall(w, p.json.next[1], CLAUDE).json.dir;
+  w.run(["cleanup", "--dir", v], CLAUDE);
+  quiet(p.d, "judged by --from, the record gone first");
+  const saved = w.prepare([], { env: CLAUDE });
+  const seats = saved.json.seats.flatMap((s) => ["--seat", `${s.seat}=ERROR`]);
+  assert.equal(w.run(["verdicts", "--iter", "1", ...seats], CLAUDE).code, 0);
+  quiet(saved.d, "a round given up seat by seat, no --from");
+  const next = w.run(["init"], CLAUDE).json.dir;
+  assert.ok(w.run(["cleanup", "--dir", next], CLAUDE).json.message, "that record is older than this folder");
+});
