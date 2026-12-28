@@ -6,7 +6,9 @@ import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./chain-ledger.mjs";
 
-const STATE_FOLDERS = [".omc/", ".omx/"];
+// Such a folder also stands inside others: OMC's hooks make one wherever a sub-agent's working folder is.
+const STATE_FOLDERS = [".omc", ".omx", ".git"];
+export const inStateFolder = (path) => path.split("/").some((part) => STATE_FOLDERS.includes(part));
 
 function stateOf(file) {
   try {
@@ -24,7 +26,7 @@ export function treeState(repo, commit) {
   const changed = git(repo, commit ? ["diff", "--name-only", "--no-renames", "-z", commit, "--"] : ["ls-files", "-z"]);
   const added = git(repo, ["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z"]);
   if (changed === null || added === null) return null;
-  const paths = [...new Set(`${changed}\0${added}`.split("\0"))].filter((p) => p && !STATE_FOLDERS.some((f) => p.startsWith(f)));
+  const paths = [...new Set(`${changed}\0${added}`.split("\0"))].filter((p) => p && !inStateFolder(p));
   return { commit, files: Object.fromEntries(paths.map((p) => [p, stateOf(join(repo, p))])) };
 }
 

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
@@ -23,7 +23,9 @@ function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs"), as = null) {
   const dir = JSON.parse(node("init", "--base", join(w.dir, "runs"), ...(as ? ["--runtime", as] : [])).stdout).dir;
   const lines = (list) => writeFileSync(join(dir, "events.jsonl"), list.map((e) => `${JSON.stringify(e)}\n`).join(""));
   lines([{ t: "2026-12-27T00:00:00.000Z", stage: "build", status: "started" }]);
-  const events = () => readFileSync(join(dir, "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const rows = () => readFileSync(join(dir, "events.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  // A refused round leaves a line that counts it (`seatBack`) and no verdict.
+  const events = () => rows().filter((e) => !e.seatBack);
   const record = (verdicts, { round = 1, status = "note", result, agents = {}, ...rest } = {}) => {
     const seats = verdicts.map((verdict, i) => ({ id: `critic#${i + 1}`, verdict, ...(agents[i + 1] ? { agent: agents[i + 1] } : {}) }));
     const file = join(dir, ".event.json");
@@ -32,7 +34,7 @@ function chain(t, runtime, ledger = join(HERE, "chain-ledger.mjs"), as = null) {
     return { code: r.status, stderr: r.stderr, json: r.stdout ? JSON.parse(r.stdout) : null };
   };
   const codex = (texts, { round = 1, name = (i) => `critic_${i}_r${round}` } = {}) => texts.forEach((said, i) => w.codex(thread(i + 1, round), PARENT, `/root/${name(i + 1)}`, [said].flat()));
-  return { ...w, dir, events, lines, record, codexSeats: codex };
+  return { ...w, dir, events, lines, node, record, codexSeats: codex };
 }
 const ALL = ["APPROVE", "APPROVE", "APPROVE"];
 const verdictsOf = (e) => e.verdict.seats.map((s) => s.verdict);
@@ -120,6 +122,113 @@ test("Claude Code: the first prompt line names the seat; a line that names sever
   assert.match(r.stderr, /critic#3 의 하위 에이전트를[^]*aaaa0003\(critic#1\.\.critic#3 가운데 critic#3\)/);
   const given = c.record(ALL, { agents: { 3: "aaaa0003" } });
   assert.deepEqual([given.json?.verdict.result, given.json?.verdict.seats[0].agent], ["ITERATE", "aaaa0001"], given.stderr);
+});
+
+// Prompts that open with the same sentence, as one run gave them to its seats, its planners and ralph's reviewer.
+const SAME = "파일을 쓰지 마라. 먼저 C:/p/.omc/ultra-chain/r/rules-for-review.md 를 끝까지 읽고 판정하라";
+const T0 = Date.parse("2026-12-28T07:18:50.000Z");
+const iso = (s) => new Date(T0 + s * 1000).toISOString();
+const START = { t: iso(0), stage: "build", status: "started" };
+const RALPH = { t: iso(5), stage: "build", status: "note", verdict: { by: "ralph-reviewer", result: "APPROVE" } };
+// An agent of Claude Code that began `s` seconds after the build did, its record last written ten seconds on.
+function agent(c, id, s, role, said, more = {}) {
+  c.claude(id, `${SAME}\n\n${role}\n출력: 단독 줄 VERDICT`, [said].flat(), { began: iso(s), ...more });
+  const end = new Date(T0 + (s + 10) * 1000);
+  utimesSync(join(c.home, ".claude", "projects", "-p", "s1", "subagents", `agent-${id}.jsonl`), end, end);
+}
+const planners = (c) => {
+  agent(c, "aaaa1001", -200, "역할: Architect. 계획의 구조", "architectStatus: CLEAR", { description: "Architect review of plan" });
+  agent(c, "aaaa1002", -100, "역할: Critic, 2회차. 계획", YES, { description: "Critic round 2 review" });
+};
+
+test("seats whose prompts open alike are told apart by the number they were described with; the one left is asked for with what tells it apart, and the stage is not to stop", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  planners(c);
+  agent(c, "aaaa2001", 13, "역할: Critic, 구현 검토. 저장소", YES, { description: "Critic review of implementation" });
+  agent(c, "aaaa2002", 47, "역할: 구현 검토자 2 (적대적 반증)", YES, { description: "Critic seat 2 of build review" });
+  agent(c, "aaaa2003", 48, "역할: 구현 검토자 3 (수용 기준 렌즈)", NO);
+  const r = c.record(["APPROVE", "APPROVE", "ITERATE"]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /critic#1 의 하위 에이전트를 기록에서 찾지 못했다\. /, "2 and 3 are found by their numbers");
+  assert.match(r.stderr, /\n- aaaa2001\(역할: Critic, 구현 검토\. 저장소\) 설명 "Critic review of implementation", VERDICT: APPROVE, 끝난 때 2026-12-28T07:19:13\.000Z\n/);
+  assert.doesNotMatch(r.stderr, /aaaa100|aaaa2002|aaaa2003/, "neither the plan's agents nor the seats already found");
+  assert.match(r.stderr, /\[지금 할 일\][^\n]*build 를 stopped 로 적지 않고[^\n]*1번째\)\n1\. [^\n]*\{"id":"critic#1","verdict":"APPROVE","agent":"aaaa2001"\}[^\n]*\n2\. [^\n]*`critic#1 1회차`\n3\. 다시 기록함: `node "[^"]+" event "[^"]+" --stage build --status note --round 1 --file "[^"]+"`\n$/);
+
+  const file = join(c.dir, ".event.json");
+  const body = JSON.parse(readFileSync(file, "utf8"));
+  body.verdict.seats[0] = JSON.parse(/\{"id"[^}]*\}/.exec(r.stderr)[0]);
+  writeFileSync(file, JSON.stringify(body));
+  const again = [.../3\. 다시 기록함: `(.*)`/.exec(r.stderr)[1].matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).slice(2);
+  const fixed = c.node(...again);
+  assert.equal(fixed.status, 0, fixed.stderr);
+  assert.deepEqual(JSON.parse(fixed.stdout).verdict.seats.map((s) => [s.agent, s.verdict]), [["aaaa2001", "APPROVE"], ["aaaa2002", "APPROVE"], ["aaaa2003", "ITERATE"]]);
+});
+
+test("the end that repeats a round keeps the agents the round was recorded with", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  [1, 2, 3].forEach((i) => agent(c, `aaaa200${i}`, 10 + i, `역할: ${"가나다"[i - 1]}`, YES));
+  assert.equal(c.record(ALL, { agents: { 1: "aaaa2001", 2: "aaaa2002", 3: "aaaa2003" } }).code, 0);
+  c.lines([...c.events(), RALPH]);
+  const missing = c.record(ALL, { status: "done" });
+  assert.doesNotMatch(missing.stderr, /찾지 못했다/);
+});
+
+test("nameless seats are placed only when count and verdicts leave nothing to guess and ralph's reviewer is on record", (t) => {
+  const seats = (said, more = []) => {
+    const c = chain(t, "claude");
+    planners(c);
+    agent(c, "aaaa3000", 2, "역할: 검토. ralph 의 결과", YES, { description: "Critic review" });
+    said.forEach((x, i) => agent(c, `aaaa300${i + 1}`, 10 + i, `역할: ${"가나다라"[i]}`, x));
+    c.lines([START, ...more]);
+    return c;
+  };
+  const ok = seats([YES, NO, YES], [RALPH]).record(["ITERATE", "APPROVE", "APPROVE"]);
+  assert.deepEqual([ok.code, ...(ok.json?.verdict.seats.map((s) => s.agent) ?? [])], [0, "aaaa3002", "aaaa3001", "aaaa3003"], ok.stderr);
+  assert.match(ok.json.seatNotes.join("\n"), /critic#1 은 이름이 없어[^\n]*aaaa3002/);
+  for (const [why, c, typed] of [
+    ["no verdict of ralph's reviewer: one of them may be it", seats([YES, YES, YES]), ALL],
+    ["the verdicts differ from what was written", seats([YES, NO, YES], [RALPH]), ALL],
+    ["one agent too many", seats([YES, YES, YES, YES], [RALPH]), ALL],
+    ["one too few", seats([YES, YES], [RALPH]), ALL],
+    ["two dissents cannot be told apart", seats([NO, NO, YES], [RALPH]), ["ITERATE", "ITERATE", "APPROVE"]],
+    ["a round of its own agents: those of round 1 are not round 2's", seats([YES, YES, YES], [RALPH, { t: iso(60), stage: "build", status: "note", round: 1, verdict: { by: "critic", result: "INCONCLUSIVE" } }]), ALL],
+  ]) assert.match(c.record(typed, { round: 2 }).stderr, /찾지 못했다/, why);
+});
+
+test("a count or a round in the description is no seat's number, and two numbers name none", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  agent(c, "aaaa4001", 10, "역할: 검토자 3명 가운데 하나", YES, { description: "critic 2회차" });
+  agent(c, "aaaa4002", 11, "역할: 검토자 2", YES, { description: "Critic seat 1" });
+  assert.match(c.record(ALL).stderr, /critic#1 의 [^\n]*\(critic#2, critic#3 도 찾지 못함\)/);
+});
+
+test("a round is sent back for its seats' agents four times at most, counted from the last round on record; then it is INCONCLUSIVE and the stage stops", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  agent(c, "aaaa2001", 13, "역할: 하나", YES);
+  for (const n of [1, 2, 3, 4]) assert.match(c.record(ALL).stderr, new RegExp(`많아야 4번이고 이번이 ${n}번째`));
+  const last = c.record(ALL).stderr;
+  assert.match(last, /4번 돌려보냈으므로[^\n]*INCONCLUSIVE 로, critic#1, critic#2, critic#3 의 verdict 를 ERROR 로[^\n]*stopped 를 기록함\n$/);
+  assert.doesNotMatch(last, /다시 기록함/);
+  assert.equal(c.record(["ERROR", "ERROR", "ERROR"], { result: "INCONCLUSIVE" }).code, 0);
+  assert.match(c.record(ALL, { round: 2 }).stderr, /이번이 1번째[^]*`critic#1 2회차`/);
+});
+
+test("a record whose file time stands a little before the stage's start is this pass's; one from well before is not", (t) => {
+  const c = chain(t, "claude");
+  c.lines([START]);
+  const write = (i, ms) => {
+    c.claude(`aaaa000${i}`, `critic#${i} 1회차`, [YES]);
+    utimesSync(join(c.home, ".claude", "projects", "-p", "s1", "subagents", `agent-aaaa000${i}.jsonl`), new Date(T0 + ms), new Date(T0 + ms));
+  };
+  [1, 2, 3].forEach((i) => write(i, -3));
+  assert.equal(c.record(ALL).code, 0);
+  c.lines([START]);
+  write(1, -5000);
+  assert.match(c.record(ALL).stderr, /critic#1 의 하위 에이전트를 기록에서 찾지 못했다/);
 });
 
 test("a seat still at work or without one verdict is refused; a verdict line said twice is one verdict; a lost seat is ERROR in an INCONCLUSIVE round", (t) => {
