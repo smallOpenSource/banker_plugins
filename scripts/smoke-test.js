@@ -2005,6 +2005,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     // the RFP a vendor got only said "state acceptance criteria per deliverable", asked for a feature with no result to check, and named the memo, the author's order and the pending approval
     ['skills/rfp-author/SKILL.md', /발송본에는 쓰지 않고 대화와 내부 자료에만 적는다[^]*\n5\. [^]*vendor-check\.mjs" <발송본\.md>`[^]*⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음[^]*⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음[^]*⑩ [^\n]*출처 열과 〈OPEN〉 안도 봄[^]*\n6\. /],
+    ['skills/rfp-author/SKILL.md', /\n5\. [^]*지적마다 1부터 번호를 매기고[^]*"done": false, "why"[^]*\n6\. [^]*변환 직전에 `node "<S>\/scripts\/vendor-check\.mjs" --findings [^]*"답에 그대로 옮길 줄" 만 글자 그대로 옮긴다[^]*"모두 반영했다" 고 쓰지 않고/],
     ...['rfp-skeleton', 'rfp-skeleton-public'].map((k) => [`skills/rfp-author/templates/${k}.md`, /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/]),
     // the only template had the public-bid chapters, so an RFP for a direct order came out with no technical and no non-functional chapter
     ['skills/rfp-author/SKILL.md', /틀과 배점표는 발주 방식으로 함께 하나만 고른다: 직발주\(기본 모드\)는 `templates\/rfp-skeleton\.md`[^\n]*공공 입찰은 `templates\/rfp-skeleton-public\.md`[^]*\n3\. [^\n]*2단계에서 고른 틀을 채우고[^]*\n5\. [^]*공공 입찰을 골랐을 때만 파일 앞에 `--public`/],
