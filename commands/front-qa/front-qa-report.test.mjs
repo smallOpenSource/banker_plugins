@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { NO_GIT_BASH, gitBash } from "../../scripts/test-fixtures/git-bash.mjs";
 import { COMPARED } from "./front-qa-report.mjs";
 import { approved, blocked, verdictOf, watchOf } from "./review-records.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
@@ -651,12 +652,13 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
 
 // 2026-12-28 Windows 의 실제 답: 승인과 게이트까지 끝내고 커밋하지 않은 채 "완료" 라고 했다.
 const ME = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_CONFIG_GLOBAL: join(base, "none"), GIT_CONFIG_NOSYSTEM: "1" };
+const BASH = gitBash(), skip = BASH ? false : NO_GIT_BASH;
 const commitLines = (r) => r.out.split("\n").filter((l) => /^git -C "/.test(l));
 // 시작과 같은 초의 커밋은 시작 전의 것으로 읽힌다(baseOf). 시험은 둘을 1초 안에 끝내기도 하므로 커밋 시각을 시작 뒤로 정한다.
-const follow = (r) => commitLines(r).map((l) => spawnSync("bash", ["-c", l], { encoding: "utf8", env: { ...ME, GIT_COMMITTER_DATE: at(5) } }).status);
+const follow = (r) => commitLines(r).map((l) => spawnSync(BASH, ["-c", l], { encoding: "utf8", env: { ...ME, GIT_COMMITTER_DATE: at(5) } }).status);
 const uncommitted = (p) => gitIn(p.repo, "-c", "core.quotepath=false", "status", "--porcelain", "-uall", "--", ".", ":(exclude).omc", ":(exclude).omx").split("\n").filter(Boolean);
 
-test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명령을 내고, 그대로 하면 그 파일만 커밋됨", () => {
+test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명령을 내고, 그대로 하면 그 파일만 커밋됨", { skip }, () => {
   const p = project({ seats: SEATS, before: (repo) => {
     put(join(repo, "docs/memo.md"), "사용자의 메모\n");
     put(join(repo, "docs/note.md"), `${NOTE}\r\n사용자가 고침\r\n`);
@@ -690,7 +692,7 @@ test("다 했는데 커밋하지 않았으면 이번 작업의 파일만 댄 명
   assert.match(done.out, /\[보낼 글\]\n완료: [^\n]*\n\n- 알림: 이번 작업의 것인지 가리지 못한 새 파일 2개를 커밋하지 않음: `\.env`, `coverage\/index\.html`\n[^]*커밋하지 않은 변경 4개\(그중 2개는 시작 전부터 있던 것\)\n/);
 });
 
-test("커밋이 끝내 안 되면 두 번 돌려보낸 뒤 보고의 머리에 적음", () => {
+test("커밋이 끝내 안 되면 두 번 돌려보낸 뒤 보고의 머리에 적음", { skip }, () => {
   const p = project({ seats: SEATS, before: () => {} });
   put(join(p.repo, ".git/hooks/pre-commit"), "#!/bin/sh\nexit 1\n");
   chmodSync(join(p.repo, ".git/hooks/pre-commit"), 0o755);
@@ -707,7 +709,7 @@ test("커밋이 끝내 안 되면 두 번 돌려보낸 뒤 보고의 머리에 �
   assert.equal(p.run().rc, 0, "다시 불러도 같은 글");
 });
 
-test("사용자의 앞선 변경과 섞인 파일은 커밋하게 하지 않고, 보고의 머리에 적음", () => {
+test("사용자의 앞선 변경과 섞인 파일은 커밋하게 하지 않고, 보고의 머리에 적음", { skip }, () => {
   const p = project({ seats: SEATS, before: (repo) => { put(join(repo, "src/Page.ts"), "사용자가 고치던 것\n"); } });
   put(join(p.plans, "page-plan.md"), "src/New.ts 를 만듦\n");
   const back = p.fill();
@@ -719,7 +721,7 @@ test("사용자의 앞선 변경과 섞인 파일은 커밋하게 하지 않고,
   assert.match(done.out, /\n- 알림: 시작 전의 사용자 변경과 섞인 파일 1개를 커밋하지 않음: `src\/Page\.ts`\n/);
 });
 
-test("미완료 보고, 아직 사용자의 브랜치에 있는 실행, 끝나지 않은 Codex 의 ralph 에는 커밋을 시키지 않음", () => {
+test("미완료 보고, 아직 사용자의 브랜치에 있는 실행, 끝나지 않은 Codex 의 ralph 에는 커밋을 시키지 않음", { skip }, () => {
   const p = project({ seats: SEATS, before: () => {} }), stopped = p.fill((d) => { d.stopped = "3단계: 오류"; });
   assert.equal(stopped.rc, 0, stopped.out);
   assert.match(stopped.out, /\[보낼 글\]\n미완료: 3단계: 오류\n\n- 스펙 /);
