@@ -27,6 +27,24 @@ const USAGE = `사용법(Claude Code 안에서): node run-cost.mjs start <저장
        node run-cost.mjs line <저장소>`;
 const FREE = /^(?:없음|한도 ?없음|none|0)$/i, USD = /^\$?(\d+(?:\.\d+)?) ?(?:USD|달러)?$/i;
 
+// Words for "no limit". A session handed over "끝까지 진행해 줘", said of the whole task, as the answer 없음, and the report
+// called that the user's answer. Words these miss are still quoted in the report, as an answer in which none were found.
+const NONE_SAID = [
+  /^["'“]?(?:없음|없어요?|없다|없습니다|없이(?: 해 ?줘| 진행)?|상관 ?없(?:음|어요?|습니다|이)|none|0|\$0|0 ?(?:usd|달러|불|원))["'”]?[\s.!]*$/,
+  /(?:한도|상한|제한|예산|비용|금액|돈|리밋|limit|budget)[^.!?\n\d]{0,12}?(?:없|불필요|상관 ?안|무관|신경 ?(?:쓰지|안)|무시|해제|풀어|빼|안 ?(?:둬|두|걸|정|잡)|(?:두|걸|정하|잡|설정하|넣|하)지 ?(?:마|말|않)|필요하지 ?않)/,
+  /무제한|무한정|무한도|얼마든지|얼마가 ?(?:들|나오|나와)(?:든|건|더라도|어도|도)/,
+  /\b(?:no|without|zero)\s+(?:(?:a|an|any|the|set|hard|cost|usd|dollar|spend(?:ing)?|money|price|budget)\s+){0,3}(?:limits?|caps?|budget|ceiling|maximum)\b/,
+  /\b(?:unlimited|uncapped|limitless|unrestricted)\b|\bwhatever it (?:costs|takes)\b/,
+  /\b(?:don't|do not|no need to|needn't)\s+(?:(?:set|put|use|add|apply|need|want|have|a|an|any|the|cost|usd|spending)\s+){0,4}(?:limit|cap|budget)\b/,
+  /\b(?:cost|money|price|budget)\s+(?:does not|doesn't|is no|is not|isn't)\s+(?:matter|object|(?:an? )?(?:issue|concern|problem))/,
+];
+const NOT_WITHOUT = /없(?:이|이는|으면|는 ?건|는 ?것은?)[^.!?\n]{0,6}(?:안 ?(?:돼|되|됩)|하지 ?(?:마|말)|곤란)|\b(?:don't|do not|never)\b[^.!?\n]{0,20}\bwithout\b/;
+const plain = (said) => said.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim();
+const saysNone = (said) => NONE_SAID.some((re) => re.test(plain(said))) && !NOT_WITHOUT.test(plain(said));
+const hasNumber = (said, usd) => (said.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(?:\.\d+)?/g) ?? []).some((n) => Number(n) === usd);
+// The amounts of money in the words, the lowest first. A number alone is one only when it is the whole answer.
+const amountsIn = (said) => [...plain(said).matchAll(/^\$?(\d+(?:\.\d+)?)$|\$ ?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?) ?(?:usd|달러|불|dollars?|bucks)/g)].map((m) => Number(m[1] ?? m[2] ?? m[3])).filter((n) => n > 0).sort((a, b) => a - b);
+
 const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
 const recordFile = (repo) => join(repo, ".omc", "plans", "run-cost.json");
 
@@ -55,20 +73,27 @@ function ralphAsks(env) {
   return !files.length || files.some((f) => readFileSync(f, "utf8").includes("<Run_Cost_Limit>"));
 }
 
+// `loose`: the words do not have the amount the session handed over with them.
+function usdLine({ usd, said, set: done, why = "걸지 않음", loose }) {
+  if (loose) return `구현 단계에 ${usd} USD 를 ${done ? "OMC 에 걺" : `OMC 에 걸지 못하고 한도 없이 진행함(${why})`}. 사용자의 답("${said}")에 그 숫자는 없음`;
+  return done ? `사용자의 답("${said}")대로 구현 단계에 ${usd} USD 를 OMC 에 걺` : `사용자가 ${usd} USD 로 답했으나("${said}") OMC 에 걸지 못하고 한도 없이 진행함(${why})`;
+}
+
 /** The report's line on the limit of this session's run. `since` (ms): a run that goes on over sessions takes what was settled after it began. */
 export function costLine(repo, env, since = Infinity) {
   const r = readJson(recordFile(repo)), mine = r?.session === env.CLAUDE_CODE_SESSION_ID || Date.parse(r?.at) >= since ? r : null;
   const why = {
     free: `사용자의 답("${mine?.said}")대로 한도 없이 진행함`, auto: "묻지 말라는 --auto 라 묻지 않고 한도 없이 진행함",
     nobody: "답할 사용자가 없는 실행이라 묻지 않고 한도 없이 진행함", absent: "이 OMC 에는 한도가 없어 묻지 않음",
-    usd: mine?.set ? `사용자의 답("${mine.said}")대로 구현 단계에 ${mine.usd} USD 를 OMC 에 걺` : `사용자가 ${mine?.usd} USD 로 답했으나("${mine?.said}") OMC 에 걸지 못하고 한도 없이 진행함(${mine?.why || "걸지 않음"})`,
+    unsaid: `물었으나 답("${mine?.said}")에서 금액이나 한도가 없다는 말을 찾지 못해 한도 없이 진행함`, usd: mine && usdLine(mine),
   }[mine?.how];
   return `비용 한도: ${why || "사용자의 답 없이 한도 없이 진행함"}`;
 }
 
 const forRalph = (r, repo) => ({
-  usd: `비용 한도: 사용자가 이 실행에 ${r.usd} USD 로 이미 답했다. Run_Cost_Limit 의 물음을 다시 묻지 않는다. 상태 파일이 켜진 뒤 첫 작업 전에 \`node "${SELF}" set "${repo}"\` 를 돌린다. \`omc budget usd\` 를 직접 부르지 않는다(그 명령이 없는 판은 Claude 를 새로 띄운다). 한도에 닿아 도구가 막히면 새 작업을 하지 않고 \`/oh-my-claudecode:cancel\` 을 부른 뒤, 부른 스킬의 보고에 한도에 닿아 멈췄다고 적는다.`,
+  usd: `비용 한도: ${r.loose ? `이 실행의 한도는 ${r.usd} USD 로 정해져 있다` : `사용자가 이 실행에 ${r.usd} USD 로 이미 답했다`}. Run_Cost_Limit 의 물음을 다시 묻지 않는다. 상태 파일이 켜진 뒤 첫 작업 전에 \`node "${SELF}" set "${repo}"\` 를 돌린다. \`omc budget usd\` 를 직접 부르지 않는다(그 명령이 없는 판은 Claude 를 새로 띄운다). 한도에 닿아 도구가 막히면 새 작업을 하지 않고 \`/oh-my-claudecode:cancel\` 을 부른 뒤, 부른 스킬의 보고에 한도에 닿아 멈췄다고 적는다.`,
   free: "비용 한도: 사용자가 이 실행은 한도 없이 하라고 이미 답했다. Run_Cost_Limit 의 물음을 다시 묻지 않는다.",
+  unsaid: "비용 한도: 이미 물었고, 사용자의 답에서 금액을 찾지 못해 이 실행은 한도 없이 진행한다. Run_Cost_Limit 의 물음을 다시 묻지 않는다.",
   auto: "비용 한도: 사용자가 묻지 말라고 한 실행이다(no user can answer). Run_Cost_Limit 의 물음을 건너뛰고 한도 없이 진행한다.",
   nobody: "비용 한도: 답할 사용자가 없는 실행이다(headless run, no user can answer). Run_Cost_Limit 의 물음을 건너뛰고 한도 없이 진행한다.",
   absent: "",
@@ -84,7 +109,7 @@ function settled(repo, env, found) {
 
 const NO_COMMAND = "깔린 `omc` 에 한도를 거는 명령(`omc budget usd`)이 없음";
 function question(repo, env, o) {
-  save(repo, { session: env.CLAUDE_CODE_SESSION_ID, how: "asked" });
+  save(repo, { session: env.CLAUDE_CODE_SESSION_ID, how: "asked", ...(o.answer ? { usd: o.answer, said: o.said } : {}) });
   const can = canSet(repo, env);
   const text = o.answer
     ? `비용 한도로 ${o.answer} USD 를 말씀하셨지만("${o.said}"), 지금 깔린 \`omc\` 에는 한도를 거는 명령이 없어 그 금액에서 저절로 멈추지 않습니다. 저절로 멈추는 한도 없이 진행할까요, 여기서 멈출까요?`
@@ -98,16 +123,28 @@ ${o.answer ? "진행하라는 답이면" : "답을 받으면"}: node "${SELF}" s
 
 const nobody = (env, o) => o["question-tool"] === "no" && /^sdk-/.test(env.CLAUDE_CODE_ENTRYPOINT || "");
 
+const lastOf = (repo, env) => { const r = readJson(recordFile(repo)); return r?.session === env.CLAUDE_CODE_SESSION_ID ? r : null; };
+
 // An amount this `omc` cannot hold, given before any question, is asked about once: the user has not been told.
 function amount(repo, env, o) {
-  const usd = Number(USD.exec(o.answer)[1]), last = readJson(recordFile(repo));
-  if (canSet(repo, env)) return settled(repo, env, { how: "usd", usd, said: o.said });
-  const told = last?.session === env.CLAUDE_CODE_SESSION_ID && ["asked", "usd"].includes(last.how);
-  return told || o.auto || nobody(env, o) ? settled(repo, env, { how: "usd", usd, said: o.said, why: NO_COMMAND }) : question(repo, env, { ...o, answer: usd });
+  const usd = Number(USD.exec(o.answer)[1]), last = lastOf(repo, env), before = last?.usd === usd && !last.loose; // the user named it, then was asked again
+  const found = { how: "usd", usd, said: o.said, ...(before || hasNumber(o.said, usd) ? {} : { loose: true }) };
+  if (canSet(repo, env)) return settled(repo, env, found);
+  const told = ["asked", "usd"].includes(last?.how);
+  return told || o.auto || nobody(env, o) ? settled(repo, env, { ...found, why: NO_COMMAND }) : question(repo, env, { ...o, answer: found.loose ? undefined : usd });
+}
+
+// 없음 is the user's answer only when their words say it. An amount in the words, or one they were just told cannot be held,
+// is not dropped. Words with neither: a user who was asked is not asked again, any other call goes on as one without --answer.
+function unlimited(repo, env, o) {
+  if (saysNone(o.said)) return settled(repo, env, { how: "free", said: o.said });
+  const last = lastOf(repo, env), asked = ["asked", "unsaid"].includes(last?.how), usd = amountsIn(o.said)[0] ?? (asked ? last.usd : undefined);
+  if (usd) return amount(repo, env, { ...o, answer: String(usd) });
+  return asked ? settled(repo, env, { how: "unsaid", said: o.said }) : start(repo, env, { ...o, answer: undefined, said: undefined });
 }
 
 function start(repo, env, o) {
-  if (o.answer) return FREE.test(o.answer) ? settled(repo, env, { how: "free", said: o.said }) : amount(repo, env, o);
+  if (o.answer) return FREE.test(o.answer) ? unlimited(repo, env, o) : amount(repo, env, o);
   if (o.auto) return settled(repo, env, { how: "auto" });
   if (!ralphAsks(env) && !canSet(repo, env)) return settled(repo, env, { how: "absent" });
   return nobody(env, o) ? settled(repo, env, { how: "nobody" }) : question(repo, env, o);
