@@ -504,6 +504,7 @@
 - `/banker:front-qa`: 저장소에 있는 도구로 시험할 수 없는 화면 조작 한 줄 때문에 계획이 5회 모두 막혀 구현하지 못하던 것. 이제 `review-rules.mjs` 가 검토 기준 파일에 이런 부분은 막지 않고 확인하지 못했다고 적는다는 규칙과, 새 패키지 없이 입력 처리를 시험하는 방법을 넣는다.
 - `/banker:front-qa`: 구현 검토자가 판정을 보류하거나 답 없이 끝나면 완료 보고가 그 검토자를 빼고 "구현을 본 검토자는 아래가 전부임" 이라고 적던 것. 이제 `판정 줄 없음(보류)` 나 `판정 줄 없음(답 없음)` 으로 보인다. 그런 검토자가 마지막이면 완료 보고를 내지 않고 그 단계로 돌아가며, 뒤에 다른 검토자가 승인했으면 통과한다.
 - `/banker:front-qa`: 구현과 검토 승인이 모두 끝났는데 `omc ralph closeout` 이 거부하면 충족표도 없이 미완료로 끝나거나, 모델이 `architectVerified` 를 손으로 `true` 로 적던 것. 이제 `ralph-signoff.mjs` 가 구현을 본 마지막 검토자의 승인 기록이 있고 그 뒤 코드가 바뀌지 않았을 때만 적는다. closeout 이 그래도 거부하면 완료 보고에 알림 한 줄로 남기고 보고는 그대로 낸다.
+- `ultra-init`: `all-in-one` 과 같은 까닭으로 `ralph` 를 끝맺는 차례를 정했다. 승인 기록, closeout, `cancel`, 요약 차례이고 마지막 답은 요약이다.
 - `all-in-one`: `omc ralph closeout` 이 거부하면 승인을 손으로 채우거나 멈추던 것. 이제 `ralph-signoff.mjs` 로 검토자의 승인 기록만 옮기고, 거부된 줄은 마지막 보고에 적는다. `cancel` 의 정리 글로 끝내지 않는다.
 - `visual-ralph`: 보고를 낸 뒤 OMC 의 Stop 훅이 막아 `cancel` 의 정리 글이 마지막 답이 되던 것, `omc ralph closeout` 이 거부하자 OMC 의 안쪽 함수를 불러 승인을 스스로 적던 것, 색과 간격이 값 그대로 남아도 완료로 끝나던 것.
   - 끝의 차례를 승인 기록(`ralph-signoff.mjs`), closeout, `cancel`, 보고로 정했다. `ralph` 가 켜져 있으면 `report` 가 보낼 글을 내지 않는다. closeout 이 거부하면 그 줄을 `--closeout` 으로 보고에 싣는다.
