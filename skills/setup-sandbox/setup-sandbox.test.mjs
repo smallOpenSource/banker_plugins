@@ -220,16 +220,26 @@ test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄�
   assert.equal(said(), "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: cargo. 없던 것: bwrap socat rustc codex");
 });
 
-test("setup-tmux 의 safe.directory 블록은 git 이 있을 때만 적고, 없으면 없다고 말하고 종료 0 으로 끝남", NOT_WINDOWS, () => {
+test("setup-tmux 의 safe.directory 블록은 git 이 있을 때 * 를 한 번만 적고, 없으면 없다고 말하고 종료 0 으로 끝남", NOT_WINDOWS, () => {
   const tmux = readFileSync(new URL("../setup-tmux/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n"), home = newDir("git home"), bin = newDir("git bin");
   const block = tmux.slice(tmux.indexOf("## 2. ")).match(/^```bash\n([\s\S]*?)^```$/m)[1];
   const go = () => spawnSync("/bin/bash", ["-c", block], { cwd: home, encoding: "utf8", env: { HOME: home, PATH: bin } });
   const none = go();
   assert.deepEqual([none.status, none.stderr], [0, ""]);
   assert.match(none.stdout, /^git 이 없어 safe\.directory 를 적지 않음\./);
-  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$*"\n', { mode: 0o755 });
-  assert.equal(go().stdout, "config --global --add safe.directory *\nconfig --global --get-all safe.directory\n");
-  assert.match(tmux, /^if \(Get-Command git -ErrorAction SilentlyContinue\) \{ git config --global --add safe\.directory '\*'; /m);
+  // 적힌 값은 safe 파일에, 부른 명령은 log 에 남긴다. 진짜 git 처럼 적힌 것이 없으면 --get-all 은 종료 1
+  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$*" >> "$HOME/log"\ncase "$*" in *--get-all*) /bin/cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n', { mode: 0o755 });
+  symlinkSync(["/bin/grep", "/usr/bin/grep"].find(existsSync), join(bin, "grep"));
+  const adds = () => readFileSync(join(home, "log"), "utf8").split("\n").filter((l) => l.includes("--add"));
+  for (const again of [0, 1]) {
+    const r = go();
+    assert.deepEqual([r.status, r.stdout, r.stderr, adds()], [0, "*\n", "", ["config --global --add safe.directory *"]], `${again + 1}번째`);
+  }
+  // * 가 아닌 폴더만 적혀 있으면 더하고, 있던 것은 남긴다
+  writeFileSync(join(home, "safe"), "/srv/*\n");
+  assert.equal(go().stdout, "/srv/*\n*\n");
+  assert.equal(adds().length, 2);
+  assert.ok(tmux.includes("\nif (Get-Command git -ErrorAction SilentlyContinue) { if (@(git config --global --get-all safe.directory) -notcontains '*') { git config --global --add safe.directory '*' }; git config --global --get-all safe.directory } else { 'git 이 없어 "));
 });
 
 // configure 를 가짜 도구만 있는 PATH 로 돌린다. git 은 받은 값을 파일에 적고, python 은 진짜를 부른다.
