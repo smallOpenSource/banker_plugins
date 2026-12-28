@@ -206,6 +206,13 @@ function costOf(run, events) {
   return run.runtime !== "codex" && run.repo && built ? [`- ${costLine(run.repo, process.env, Date.parse(run.createdAt))}`] : [];
 }
 
+// The agreed plan, and how it was agreed on: once ralph-qa has judged the stage, the table shows verdicts alone.
+function planLine(dir, events) {
+  const note = events.filter((e) => e.stage === "plan" && ["ralplan", "banker-plan"].includes(e.verdict?.by)).at(-1)?.verdict.note;
+  const file = join(dir, "03-plan.md");
+  return `- 계획: ${existsSync(file) ? `\`${slashed(file)}\`` : NONE}${note ? `. ${clip(note.replace(/^계획:\s*/, ""), 400)}` : ""}`;
+}
+
 export async function finalText(dir) {
   const run = readRun(dir);
   const { events, bad } = readEvents(dir);
@@ -215,7 +222,7 @@ export async function finalText(dir) {
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
-    `- 요청: ${taskLine(dir)}`, `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
+    `- 요청: ${taskLine(dir)}`, planLine(dir, events), `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
     "## 단계", "", ...stageTable(sum, events), "",
     "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
     `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",

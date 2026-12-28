@@ -1,7 +1,7 @@
 // Tests for seat-report.mjs: the finished head of the report and the end word of the quorum rules.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -133,7 +133,7 @@ test("external seats and gates: the contract's lines from the flags and the gate
   assert.match(block[block.length - 1], /연언항 = 참$/);
   assert.match(w.run(args.slice(0, -2)).json.todo, /--cleaned [^\n]*다시 부른다[^\n]*<v> 를 지우면 보고를 다시 만들 수 없다/, "asked for while <v> is still there");
   const made = w.run(args).json;
-  assert.equal(made.todo, undefined);
+  assert.match(made.todo, /^all-in-one 이나 ultra-init 이 불렀으면 [^\n]*cleanup 하기 전에 --plan '<계획 파일>'[^\n]*다른 스킬이 불렀으면 그대로 둔다$/, "a caller's gate folder and no plan");
   const text = made.text;
   assert.deepEqual(text.slice(0, 4), ["프로브(관측): runtime=claude codex=ask(a|b)", "선택(관측): codex → gpt-5.6-sol (사용자 선택)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol, 분할 2)", "            — authorFamily=gpt(runtime)"]);
   assert.equal(text[5], "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0");
@@ -141,6 +141,22 @@ test("external seats and gates: the contract's lines from the flags and the gate
     "판정: APPROVE(3축) — 내부 3/3, 외부 1/1, 미해소 blocker 0, ERROR 0, 좌석 상실 0", "반복: 1/5"]);
   g.gate(2, "git no-such-command");
   assert.equal(w.run(args).json.end, "ITERATE");
+});
+
+test("a caller's plan and its cost limit stand on top of the text, and a plan that is not there stops the report", (t) => {
+  const w = world(t), v = judged(w, [[A, A, A]]), plans = join(w.dir, "p 1", ".omc", "plans"), at = (name) => join(plans, name);
+  mkdirSync(plans, { recursive: true });
+  for (const name of ["prd-a.md", "test-spec-a.md"]) writeFileSync(at(name), "계획\n");
+  writeFileSync(at("run-cost.json"), JSON.stringify({ session: "s1", how: "free", said: "한도 없이" }));
+  const report = (runtime, ...flags) => w.run(["report", "--dir", v, "--runtime", runtime, "--no-gates", "x", ...flags], { CLAUDE_CODE_SESSION_ID: "s1" }).json;
+  const bare = report("claude").text, both = ["--plan", at("prd-a.md"), "--plan", at("test-spec-a.md")];
+  assert.deepEqual(report("claude", ...both).text, [`계획: ${at("prd-a.md")}, ${at("test-spec-a.md")}`, '비용 한도: 사용자의 답("한도 없이")대로 한도 없이 진행함', ...bare]);
+  const codex = report("codex", ...both, "--plan-by", "계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의,");
+  assert.equal(codex.text[0], `계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`);
+  assert.match(codex.text[1], /^프로브\(관측\)/, "Codex's ralph asks for no limit");
+  assert.equal(readFileSync(codex.file, "utf8"), `${codex.text.join("\n")}\n`);
+  assert.match(report("claude", "--plan", at("gone.md")).message, /--plan 의 파일이 없다: [^\n]*gone\.md/);
+  assert.equal(report("claude", "--plan-by", "x").stop, "seat-verdict");
 });
 
 test("a gate text of a tree that has changed since stops the report until the gate is run again", (t) => {

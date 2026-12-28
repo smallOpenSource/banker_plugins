@@ -565,6 +565,7 @@
 - `docs-setup`: Linux 와 macOS 에서 실패한 설치 명령의 종료 코드와 오류를 보고에서 빠뜨리고, 새 터미널의 판을 물어도 판 없이 답하던 것. 이제 `scripts/unix-setup.sh` 가 venv, 라이브러리, java, graphviz, PlantUML, PATH 를 한 번에 하고, 친 명령과 종료 코드, 오류의 마지막 줄, 새로 띄운 셸에서 잰 판을 보고할 줄로 낸다. Intel Mac 에서는 깔리지 않는 `openjdk` 대신 처음부터 `temurin` 을 깔고, 비밀번호가 있어야 하는 것은 묻지 않고 칠 명령을 알린다. Homebrew 의 `openjdk` 만 있는 Apple 칩 Mac 에서도 `~/bin/plantuml` 이 java 를 찾는다.
 - `/banker:front-qa`, `visual-ralph`, `ultra-chain`: OMC `cancel` 의 긴 글을 읽은 뒤 보고 명령을 돌리지 않고 손으로 쓴 요약으로 끝내던 것. 이제 보고 자료를 `cancel` 앞에서 다 채우고, ralph 가 켜져 있으면 보고 명령이 글 대신 `cancel` 뒤에 돌릴 명령을 맨 끝에 낸다. `cancel` 은 인자 없이 부르게 한다. 인자를 주면 둘째 낱말이 `cancel` 본문의 `$1` 자리에 들어간다.
 - `/banker:front-qa`: 시험을 늘리고 `scripts/parity-gate.sh` 의 `TEST_FLOOR` 를 올리지 않은 채 완료로 보고하던 것. 이제 검토자를 부르기 전에 `test-floor.mjs` 가 값을 하나 높여 게이트를 돌려 보고, 그래도 통과하면 올리게 한다. 완료 보고는 지금 코드로 확인한 기록이 있어야 나온다. 그 줄이 없거나 값과 견주지 않는 게이트는 막지 않는다.
+- `all-in-one`, `ultra-init`: 마지막 답에서 계획 경로나 비용 한도 줄이 빠지고, 세션과 같은 모델의 좌석을 더 약할 수 있다고 풀이하고, 시험의 총수를 늘어난 수로 적던 것. 이제 ralph-qa 의 `report` 가 `--plan` 으로 받은 파일을 확인해 `계획:` 줄과 `비용 한도:` 줄까지 내고, 마지막 답은 그 글을 통째로 옮긴다. 시험 수는 "고치기 전 N개, 지금 M개" 로 적는다. `ultra-chain` 의 최종 보고에도 `계획` 줄이 있다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
