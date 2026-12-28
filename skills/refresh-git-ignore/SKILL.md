@@ -46,7 +46,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ### 4. 검증 (보고 의무)
 - 후보 패턴이 의도대로: `git check-ignore -v <artifact>` = 매치
-- ★**안전 가드**: `git check-ignore -q <의도적-tracked>` 가 **전부 not-ignored**여야 함(추적 중인 `.env*`·인증서·대표 tracked 서브트리 파일 1~2건) — 하나라도 ignored면 패턴 과광역 → 즉시 정정
+- ★**안전 가드**: `git check-ignore -q --no-index -- <의도적-tracked>` 가 **전부 not-ignored**여야 함(추적 중인 `.env*`·인증서·대표 tracked 서브트리 파일 1~2건) — 하나라도 ignored면 패턴 과광역 → 즉시 정정. `git check-ignore -v --no-index` 가 이번에 넣은 줄이 아닌 기존 규칙을 가리키면 그 규칙은 두고 리포트에 적음
+  - `--no-index` 가 없으면 추적 파일은 패턴에 걸려도 늘 종료 1(not-ignored)이라 가드의 근거가 못 됨
 - `git status` 미추적 카운트 감소(해당 아티팩트만; 동시 세션 churn으로 총수 변동은 무시)
 - tracked 파일이 새로 ignored 상태로 바뀌지 않음(`git status` M 목록 불변)
 - 중복이라고 적거나 줄을 빼라고 권하려면 위 `grep -nxF` 가 같은 패턴을 두 줄 이상 낸 출력을 붙임. `git diff` 의 `+` 줄은 HEAD 에 없던 줄이지 중복이 아님
@@ -60,7 +61,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 - **의도적 tracked 시크릿/인증서**: 일부 repo는 `.env*`(시크릿 포함)·`*.pem`을 **git-tracked**로 운영(private repo). `*.env*` 광역 패턴은 이걸 잡아 **추적 깨짐** → 확인 없이 금지.
 - **ignore ≠ untrack**: 이미 tracked인 파일은 `.gitignore`에 추가해도 계속 추적됨(추적 해제는 `git rm --cached`=destructive, 이 스킬 범위 밖).
 - **동시 세션 churn**: 미추적 총수는 다른 세션이 파일 생성/삭제로 실시간 변동 — "내 패턴이 잡은 아티팩트만" 기준으로 검증(총수 delta 신뢰 금지).
-- **`git check-ignore` exit code**: 매치=0, 무매치=1 → `&&` 체인에서 무매치가 silent 중단 유발. 가드 루프는 `if git check-ignore -q … ; then BAD; else OK; fi` 형태로.
+- **`git check-ignore` exit code**: 매치=0, 무매치=1 → `&&` 체인에서 무매치가 silent 중단 유발. 가드 루프는 `if git check-ignore -q --no-index -- … ; then BAD; else OK; fi` 형태로.
 
 ## 원칙
 verify-before-claim · Unknown은 정직하게 표기 · 옵션엔 추천+확신도 동반.

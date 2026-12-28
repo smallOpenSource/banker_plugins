@@ -573,6 +573,9 @@
 - `all-in-one`, `ultra-init`: 마지막 답에서 계획 경로나 비용 한도 줄이 빠지고, 세션과 같은 모델의 좌석을 더 약할 수 있다고 풀이하고, 시험의 총수를 늘어난 수로 적던 것. 이제 ralph-qa 의 `report` 가 `--plan` 으로 받은 파일을 확인해 `계획:` 줄과 `비용 한도:` 줄까지 내고, 마지막 답은 그 글을 통째로 옮긴다. 시험 수는 "고치기 전 N개, 지금 M개" 로 적는다. `ultra-chain` 의 최종 보고에도 `계획` 줄이 있다.
 - `persona-feedback-ui`: 화면에서 확인한 지적 여덟 건이 항목도 되지 않고 까닭도 남지 않던 것, 화면에 없는 "여섯 자리" 를 전제로 한 의견을 확인됨으로 적던 것, 층을 골라 빈 화면을 보고도 상태로 남기지 않던 것. 이제 `items check` 가 항목에도 `excluded` 에도 없는 지적을 번호와 글로 한 번에 알리고, 만들지 않은 까닭은 01 보고서의 "항목으로 만들지 않은 지적" 에 보인다. `preflight` 는 골라 보니 화면이 달라졌는데 어느 상태에도 없는 값을 보이는 요소의 수와 함께 알린다. 옛 판이 항목까지 마친 실행은 그대로 이어진다.
 - `/banker:setup` 과 설치 스킬 16개(`3d-intro-setup`, `audit-security`, `motion-graphic-setup`, `setup-harness-factory`, `setup-insane-search`, `setup-java`, `setup-lsp`, `setup-mcp`, `setup-node`, `setup-omc`, `setup-persona-feedback`, `setup-playwright`, `setup-python`, `setup-sandbox`, `setup-tmux`, `vertical-pptx-setup`): `curl` 이 없는 PC(새 Debian 의 최소 설치)를 오프라인으로 읽을 수 있던 것. 이제 네트워크 확인의 종료 127 은 `curl` 이 없는 것이라고 적어, 깔고 다시 보거나 확인하지 못했다고 보고한다.
+- `remains`: 해시 두 개를 거꾸로 읽어 기준점 뒤의 커밋이 1개인데 0개라고 적던 것. 이제 기준점, HEAD, 커밋 수를 이름과 함께 내는 명령 하나를 돌리고, 그 출력을 확인 범위에 그대로 옮긴다.
+- `refresh-git-ignore`: 추적 중인 파일이 새 규칙에 걸리는지 보는 확인이 언제나 "걸리지 않음" 으로 나오던 것. 이제 `git check-ignore` 를 `--no-index` 로 부른다.
+- `git-init`: `run` 이 `.gitignore` 의 백업을 만들었는데 만들지 않았다고 보고하던 것. 이제 `run` 이 백업을 만들었는지와 그 경로를 따로 한 줄로 내고, 보고는 그 줄을 그대로 옮긴다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

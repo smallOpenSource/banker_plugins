@@ -22,6 +22,13 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 - 대상은 현재 저장소다(`git rev-parse --show-toplevel`). 저장소가 아니면 현재 폴더와 이번 대화의 작업만 본다.
 - 기준점은 인자로 준 커밋이다. 없으면 마지막 태그(`git describe --tags --abbrev=0`), 그것도 없으면 기본 브랜치와의 merge-base 를 쓴다.
+- 기준점을 정하면 `<기준점>` 두 곳을 바꿔 아래 한 줄을 그대로 실행한다(bash 와 PowerShell 모두). 기준점, HEAD, 커밋 수를 이름과 함께 내므로 해시를 따로 읽어 맞추지 않는다.
+
+  ```
+  echo "기준점 <기준점>: $(git rev-parse --short '<기준점>^{commit}')"; echo "HEAD: $(git rev-parse --short HEAD)"; echo "기준점 뒤 커밋: $(git rev-list --count '<기준점>..HEAD')개"
+  ```
+
+  - 커밋이 하나뿐이고 태그가 없으면 `<기준점>` 은 `HEAD` 다(0개). 저장소가 아니거나 커밋이 없으면 실행하지 않고, 확인 범위에 "기준점 없음" 과 까닭을 적는다.
 - 기준점 이후의 커밋, 커밋하지 않은 변경, push 하지 않은 커밋을 모두 범위에 넣는다.
 
 ## 2. 남은 항목 모으기 (읽기만)
@@ -140,7 +147,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 ## 6. 출력
 
 1. 첫 줄: 종류별 남은 항목 수와 가장 심각한 항목. 수는 표를 다 쓴 뒤 종류 칸의 행을 세어 적는다.
-2. 확인 범위: 기준점, 돌린 시험과 결과(이 머신과 박스별 통과, 실패, 건너뜀), 확인하지 못한 OS.
+2. 확인 범위: 1절 명령이 낸 세 줄(글자 그대로. 해시나 커밋 수를 풀어 쓰지 않음), 돌린 시험과 결과(이 머신과 박스별 통과, 실패, 건너뜀), 확인하지 못한 OS.
 3. 표:
 
 | # | 항목 | 종류 | 심각도 | 근거 | 확인한 곳 | 다음 조치 |
