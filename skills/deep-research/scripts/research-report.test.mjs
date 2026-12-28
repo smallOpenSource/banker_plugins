@@ -24,7 +24,7 @@ const research = () => ({
     { id: "C-1", claim: "a | b 에서 다시 시도함", sources: [{ url: `${DOC}#rm`, quote: "will retry" }, { url: SRC, quote: "while (maxRetries >= 0)" }] },
     { id: "C-3", claim: "늘 성공함", sources: [{ url: DOC, quote: "always" }] },
   ],
-  unverified: [{ text: "Node 24 는 다름", why: "검색 요약에서만 봄" }],
+  unverified: [{ text: "Node 24 는 다름", why: "연 쪽이 잘려 그 대목이 없음" }],
   pages: [
     { url: DOC, title: "문서", read: "잘려서 그 대목이 없음" },
     { url: DOC, title: "문서", primary: true, read: true },
@@ -41,6 +41,8 @@ const finish = () => ({
 // 받은 원문. 대목이 모두 들어 있다
 const PAGES = { [DOC]: "**Default:** `0`. It will retry and always wins.", [SRC]: "while (maxRetries >= 0) {" };
 const pages = (dir) => { for (const [url, body] of Object.entries(PAGES)) keep(dir, url, body); };
+// 아무도 열지 않은 쪽이 없는 값. 셋째 검증자의 표가 없는 시험에 씀
+const opened = () => { const d = research(); d.pages.pop(); return d; };
 // 검증자 셋의 답. 셋째는 이슈를 열었고 C-2 는 읽지 못했다.
 const ANSWERS = [
   `C-1 | 유지 | 문서에 있음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
@@ -78,7 +80,7 @@ test("보고서: 절의 순서, 확신 순, 폐기는 표로 정함, 검증자�
     "- 옵션을 주면 다시 시도함 (확신: 보통, C-1, C-2)",
     `| C-1 | a \\| b 에서 다시 시도함 | 높음 | 3:0 | ${DOC}#rm, ${SRC} |\n| C-2 | 기본값은 0 | 보통 | 2:1(확인 못함 1) | ${DOC} |\n\n근거 대목(쪽의 원문):\n- C-1 ${DOC}#rm: will retry\n- C-1 ${SRC}: while (maxRetries >= 0)\n- C-2 ${DOC}: Default: 0\n\n## 폐기된 주장`,
     `| C-3 | 늘 성공함 | 1:2 | 문서에 없음 / 실패 사례 있음 | ${DOC} |`,
-    "- Node 24 는 다름: 검색 요약에서만 봄",
+    "- Node 24 는 다름: 연 쪽이 잘려 그 대목이 없음",
     `## 출처 목록\n- 문서: ${DOC}\n- 소스: ${SRC}\n- 검증에서만 연 쪽(검증자 3): https://docs.example/issue/1\n\n## 한계\n- 검증 방법: 독립 검증자 3명\n- 근거 대목과 받은 원문의 대조: 같음 4곳, 대조하지 못함 0곳\n- 확인 못함이라 반증으로 센 표: C-2(검증자 3: 본문 잘림)\n- 웹 검색: 됨`,
     "- 조사 못 한 각도와 열지 못한 자료: 옛 판의 동작. https://docs.example/old (404)\n- 미해결 불확실성: 없음.",
   ]) assert.ok(out.includes(line), `${line}\n---\n${out}`);
@@ -193,7 +195,7 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
 
 test("답이 없는 검증자는 한둘만 적을 수 있고 확신이 낮음까지임. 받은 표는 적었어도 셈", () => {
   session(({ dir, put, check, votes }) => {
-    put("research.json", research());
+    put("research.json", opened());
     pages(dir);
     check();
     const absent = (...ns) => ns.map((verifier) => ({ verifier, why: "두 번 띄웠으나 답 없음" }));
@@ -209,7 +211,7 @@ test("답이 없는 검증자는 한둘만 적을 수 있고 확신이 낮음까
 
 test("주장이 없으면 검증자 없이 마무리로 가고, 잘못된 인자와 JSON 은 종료 2", () => {
   session(({ put, check }) => {
-    put("research.json", { ...research(), claims: [] });
+    put("research.json", { ...opened(), claims: [] });
     assert.match(check().out, /검증할 주장이 없음[^]*finish\.json/);
     put("finish.json", { ...finish(), summary: [], confidence: {} });
     assert.match(check().out, /## 요약\n- 살아남은 주장이 없어 질문에 답하지 못함[^]*## 살아남은 주장\n없음\./);
@@ -443,6 +445,121 @@ test("offline 명령: 파일이 없으면 꼴을 알리고, 맞으면 [보낼 �
     assert.match(out, /^\[보낼 글\]\n웹 조사 불가: `WebFetch` a\.example: Permission denied\n[^]*\n\[보낼 글 끝\]\n[^\n]*볼 자료, 구현 위치, 옵션 이름, 결론, 권장을 붙이지 않음\n$/);
     put("offline.json", "[");
     assert.equal(go().status, 2);
+  });
+});
+
+// ---------- 열지 않은 자료 ----------
+
+// 2026-12-28 Rocky 8 세션의 값 그대로. 세션도 검증자 셋도 공식 문서 한 쪽만 열고, 검색에 나온 반대 보고는 열지 않은 채 끝냄
+const FS = "https://nodejs.org/api/fs.html", ISSUE = "https://github.com/digitopvn/clarkcant/issues/626";
+const FS_TEXT = "maxRetries <integer> If an EBUSY, EMFILE, ENFILE, ENOTEMPTY, or\nEPERM error is encountered, Node.js will retry the operation with a linear\nbackoff wait of retryDelay milliseconds longer on each try. This option\nrepresents the number of retries. This option is ignored if the recursive\noption is not true. Default: 0.\nretryDelay <integer> The amount of time in milliseconds to wait between\nretries. This option is ignored if the recursive option is not true.\nDefault: 100.";
+const ISSUE_TEXT = `${"filler ".repeat(200)} production cleanup uses rmSync with maxRetries, which never retries on Windows`;
+const oneSided = () => ({
+  question: "Node.js 의 rmSync 가 Windows 에서 잠긴 파일을 다시 시도하는지",
+  answer: ["C-1"],
+  claims: [
+    { id: "C-1", claim: "fs.rmSync 는 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 오류에서 재시도하지만, 기본 maxRetries 가 0 이라 옵션을 주지 않으면 재시도하지 않는다. 플랫폼을 Windows 로 한정하지 않는다.", sources: [{ url: FS, quote: "If an EBUSY, EMFILE, ENFILE, ENOTEMPTY, or ... EPERM error is encountered, Node.js will retry the operation with a linear backoff wait of retryDelay milliseconds longer on each try. ... Default: 0." }] },
+    { id: "C-2", claim: "재시도 대기 시간 retryDelay 의 기본값은 100ms 이고, 재시도 간격은 시도마다 선형으로 늘어난다.", sources: [{ url: FS, quote: "retryDelay <integer> The amount of time in milliseconds to wait between ... Default: 100." }] },
+    { id: "C-3", claim: "재시도 옵션 maxRetries 와 retryDelay 는 recursive: true 일 때만 적용되며, 그렇지 않으면 무시된다.", sources: [{ url: FS, quote: "This option is ignored if the recursive ... option is not true." }] },
+  ],
+  unverified: [
+    { text: "Node 22.23.5 에서 rmSync 가 maxRetries 와 retryDelay 를 줘도 1ms 만에 EBUSY 로 실패한다는 보고가 있다.", why: "검색 결과 요약에서만 봄. 원문 이슈를 열지 않음" },
+    { text: "Node 24 에서 Windows 실패 시 시도마다 100ms 씩 잠들어 총 700ms 가 걸린다는 보고가 있다.", why: "검색 결과 요약에서만 봄. 원문 PR 을 열지 않음" },
+  ],
+  pages: [{ url: FS, title: "File system (Node.js docs)", primary: true, read: true }],
+});
+const HELD = `C-2 | 유지 | 본문에서 retryDelay 기본값 100ms 와 "linear backoff ... longer on each try" 문구 확인 | ${FS}\nC-3 | 유지 | 본문에서 maxRetries, retryDelay 모두 "ignored if the recursive option is not true" 문구 확인 | ${FS}\n`;
+const ONE_SIDED_VOTES = [
+  `C-1 | 유지 | 원문에 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 재시도와 maxRetries 기본값 0이 적혀 있고, 오류 목록과 기본값에 Windows 한정 문구가 없음 | ${FS}\n${HELD}`,
+  `C-1 | 유지 | 공식 문서 fs.html 의 rm, rmSync 절에 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 재시도와 maxRetries 기본값 0 이 그대로 있고, 플랫폼 한정 문구는 없음 | ${FS}\nC-2 | 유지 | 같은 절에 retryDelay 기본값 100 과 시도마다 retryDelay 만큼 늘어나는 선형 대기가 적혀 있음. 단서: 검색 요약에 따르면 POSIX 구현은 초 단위로 내림되어 짧은 대기가 사실상 0 이 될 수 있다는 이슈(nodejs/node #68605)가 있으나 문서 주장 자체는 반증되지 않음 | ${FS}\nC-3 | 유지 | rm, rmdir, rmSync 절 모두 maxRetries 와 retryDelay 설명에 "This option is ignored if the recursive option is not true" 가 적혀 있음 | ${FS}\n`,
+  `C-1 | 유지 | 문서 본문(fs.rmSync 절)에서 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 재시도와 maxRetries 기본 0, 플랫폼 한정 없음을 확인. 단서: 검색 요약의 GitHub 이슈 보고(Node 22 와 24 동기 rmSync 가 Windows 에서 재시도 없이 바로 실패)는 열어 보지 않아 실제 동작 차이는 확인 못함 | ${FS}\n${HELD}`,
+];
+const ONE_SIDED_FINISH = {
+  summary: [{ text: "fs.rmSync 는 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 오류에서 재시도한다.", claims: ["C-1"] }],
+  confidence: { "C-1": "보통", "C-2": "보통", "C-3": "보통" }, method: "독립 검증자 3명", search: "됨",
+  missed: ["Windows 에서 실제로 재시도가 동작하는지 보여 주는 이슈와 PR 원문은 열지 않음. 검색 요약에만 있는 Node 22, 24 보고를 확인하지 못함", "Node 버전별 차이는 조사하지 않음"],
+  conflicts: ["검색 요약의 보고: Node 22.23.5 에서 maxRetries 10, retryDelay 100 을 줘도 rmSync 가 1ms 만에 EBUSY 로 실패함(fs/promises rm 은 성공). 원문 미확인", "검색 요약의 보고: Node 24 에서 Windows 실패 시 시도마다 100ms 씩 잠들어 총 700ms 가 걸림. 원문 미확인"],
+  assumptions: [],
+};
+// fetch 가 받지 못한 자취
+const failed = (dir, url, why) => { const file = keep(dir, url, "x"); writeFileSync(file.replace(/md$/, "failed"), why); rmSync(file); };
+const ALL_ASKED = /검증자 3명을 한꺼번에/;
+
+test("한 곳에만 기댄 주장과 열지 않은 자료는 검증자를 띄우기 전에 돌려보내고, 열어 읽은 것을 써야 지나감", () => {
+  assert.deepEqual(reviewClaims(oneSided()), []);
+  session(({ dir, file, put, check }) => {
+    keep(dir, FS, FS_TEXT);
+    const step = (change, want) => { const d = oneSided(); change(d); put("research.json", d); const r = check(); assert.equal(r.status, 1, r.out + r.err); assert.match(r.out, NOT_YET); assert.match(r.out, want); return r.out; };
+    const first = step(() => {}, /- 주장이 모두 한 곳\(nodejs\.org\)의 쪽에만 기댐[^\n]*\n- unverified 1번째: 열지 않은 자료임: "Node 22[^\n]*\n- unverified 2번째: /);
+    assert.ok(first.includes(`fetch "${file}" "<주소>"`) && !ALL_ASKED.test(first), first);
+    keep(dir, ISSUE, ISSUE_TEXT);
+    step((d) => { d.unverified = []; d.pages.push({ url: ISSUE, title: "이슈", read: true }); }, /읽었다고 적은 다른 곳의 쪽을 쓰지 않음: https:\/\/github\.com[^\n]*\n\n/);
+    const used = step((d) => {
+      d.unverified = [];
+      d.pages.push({ url: ISSUE, title: "이슈", read: true });
+      d.claims.push({ id: "C-4", claim: "Windows 의 rmSync 는 maxRetries 를 줘도 다시 시도하지 않는다는 보고가 있다", sources: [{ url: ISSUE, quote: "rmSync with maxRetries, which never retries on Windows" }] });
+      d.answer = ["C-4"];
+    }, ALL_ASKED);
+    assert.doesNotMatch(used, /열지 않은 자료/);
+  });
+});
+
+test("다른 곳을 열었으나 쓸 것이 없거나 받지 못했으면 그 자취로 지나감. 말만 바꾼 것은 지나가지 못함", () => {
+  const tried = (use) => session(({ dir, put, check }) => { keep(dir, FS, FS_TEXT); const d = oneSided(); d.unverified = []; use(d, dir); put("research.json", d); use.out = check().out; }) ?? use.out;
+  const other = (d, url, read) => d.pages.push({ url, title: "x", read });
+  assert.match(tried((d, dir) => { keep(dir, ISSUE, ISSUE_TEXT); other(d, ISSUE, "Windows 이야기가 없음"); }), ALL_ASKED);
+  assert.match(tried((d) => other(d, ISSUE, "Windows 이야기가 없음")), /연 자취가 없음/);
+  assert.match(tried((d, dir) => { failed(dir, ISSUE, "HTTP 403"); other(d, ISSUE, "403"); }), /연 자취가 없음/, "받지 못한 쪽 하나로는 모자람");
+  assert.match(tried((d, dir) => { for (const u of [ISSUE, SRC]) { failed(dir, u, "HTTP 403"); other(d, u, "403"); } }), ALL_ASKED);
+  const both = (why) => (d, dir) => { for (const u of [ISSUE, SRC]) { failed(dir, u, "HTTP 403"); other(d, u, "403"); } d.unverified = [{ text: "Windows 에서는 다름", why }]; };
+  assert.match(tried(both(`원문을 열지 못함. ${ISSUE} HTTP 403`)), ALL_ASKED);
+  assert.match(tried(both("원문을 열지 못함")), /unverified 1번째: 열지 않은 자료임/, "주소와 받은 자취가 없음");
+  assert.match(tried(both("승인이 거절돼 열지 못함")), ALL_ASKED, "거절된 승인을 다시 청하게 하지 않음");
+});
+
+test("검증자: 열지 않은 자료를 단서로 단 유지는 받지 않고, 확인 못함은 받음", () => {
+  const ids = ["C-1", "C-2", "C-3"], problems = (raw) => parseVotes(raw, ids).problems.join("\n");
+  assert.equal(problems(ONE_SIDED_VOTES[0]), "");
+  assert.match(problems(ONE_SIDED_VOTES[1]), /^C-2: 열지 않은 자료를 단서로 달고 "유지" 라고 함[^\n]*$/);
+  assert.match(problems(ONE_SIDED_VOTES[2]), /^C-1: 열지 않은 자료를 단서로 달고 "유지" 라고 함[^\n]*확인 못함[^\n]*$/);
+  assert.equal(problems(ONE_SIDED_VOTES[2].replace("C-1 | 유지", "C-1 | 확인 못함")), "");
+  for (const why of ["검색 결과에 반례가 없음", "이슈 626 을 열어 읽었으나 Windows 이야기가 아님", "본문이 잘려 다시 받아 읽음"]) assert.equal(problems(`C-1 | 유지 | ${why} | ${FS}\n${HELD}`), "", why);
+  session(({ dir, put, round, check }) => {
+    pages(dir);
+    put("research.json", research());
+    check();
+    assert.match(readFileSync(join(round(), "ask-1.md"), "utf8"), /반대되는 자료를 찾았으면[^\n]*열어 읽은 뒤 판정한다[^\n]*\n[^\n]*찾은 반대 자료를 열지 못했으면 "확인 못함"[^\n]*열지 않은 자료를 단서로 달고 "유지" 라고 하지 않는다/);
+  });
+});
+
+test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝에서는 남은 것을 보고서가 알림", () => {
+  const start = ({ dir, put, check, votes }) => {
+    keep(dir, FS, FS_TEXT);
+    keep(dir, ISSUE, ISSUE_TEXT);
+    put("research.json", { ...oneSided(), unverified: [], pages: [...oneSided().pages, { url: ISSUE, title: "이슈", read: "Windows 이야기가 없음" }] });
+    assert.match(check().out, ALL_ASKED);
+    votes([ONE_SIDED_VOTES[0], ONE_SIDED_VOTES[0], ONE_SIDED_VOTES[2].replace("C-1 | 유지", "C-1 | 확인 못함")]);
+  };
+  session((s) => {
+    start(s);
+    assert.match(s.check().out, /- C-1: 검증자 3 의 까닭에 열지 않은 자료가 있음[^]*먼저 열지 않은 자료를 엶: node [^\n]* fetch [^]*"C-1: <연 주소> 에는 </);
+    s.put("finish.json", ONE_SIDED_FINISH);
+    const { status, out } = s.check();
+    assert.equal(status, 1);
+    assert.match(out, /마무리에 고칠 것 4개:\n- missed 1번째: [^\n]*\n- conflicts 1번째: [^\n]*\n- conflicts 2번째: [^\n]*\n- C-1: 검증자 3 /);
+    s.put("finish.json", { ...ONE_SIDED_FINISH, missed: ["Node 버전별 차이는 조사하지 않음"], conflicts: [`C-1: ${ISSUE} 에는 Windows 에서 다시 시도하지 않는다고 적힘`] });
+    const done = s.check();
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
+    assert.doesNotMatch(done.out, /열지 않은 자료가 위의 글에/);
+  });
+  session((s) => {
+    start(s);
+    s.put("finish.json", ONE_SIDED_FINISH);
+    for (const n of [1, 2, 3]) assert.equal(s.check().status, 1, `${n}번째`);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /- 열지 않은 자료가 위의 글에 4건 남음\. 열어 보라고 3번 알렸으나 열지 않음\n/);
   });
 });
 
