@@ -12,7 +12,9 @@
  *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
  *     `own`: the plan was reviewed by Codex's own procedure (ralph-qa's codex-plan.md, which names its seats), whose consent is both
  *     reviewers'. `unseen`: there, no round has the approval of both, so what the Critic approved the Architect did not.
+ *     `critics`: how many Critics approved the code, each a sub-agent of its own.
  *     `stories`: the stories an Architect approved one by one for OMC's Stop hook; that is no verdict on the whole code.
+ *   ralphCalled({ since, env })  whether the session called OMC's ralph since then (Claude Code), or null when its record cannot be read
  */
 import { closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
@@ -181,5 +183,15 @@ export function readReviews({ codex, since = 0, env, planned = true }) {
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"), own: own.length > 0, unseen: own.length > 0 && !own.some((a) => both(a.round)),
     after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at)
       .map(({ label, line, at, silent = false, watch = [] }) => ({ label, line, at, silent, watch })),
+    critics: seats.filter((s) => s.role === "critic" && approved(s.answers.filter((a) => !plan.includes(a)).pop()?.line)).length,
     lines: answers.map(({ role, line }) => ({ role, line })), stories: seats.flatMap((s) => s.stories) };
+}
+
+const callsRalph = (c) => c.type === "tool_use" && c.name === "Skill" && /^(?:[\w-]+:)?ralph$/.test(c.input?.skill ?? "");
+export function ralphCalled({ since, env }) {
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  if (!/^[\w-]{4,100}$/.test(id || "")) return null;
+  const root = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  const said = listDir(root).flatMap((p) => rows(join(root, p, `${id}.jsonl`)));
+  return said.length ? said.some((r) => time(r) >= since && Array.isArray(r.message?.content) && r.message.content.some(callsRalph)) : null;
 }
