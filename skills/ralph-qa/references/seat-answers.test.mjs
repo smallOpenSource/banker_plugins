@@ -416,6 +416,8 @@ test("init ends with what to write and a prepare command that runs as it is, for
   const j = w.run(["init"], CLAUDE, w.repo).json;
   assert.equal(Object.keys(j).pop(), "next");
   for (const has of [join(j.dir, "short.md"), join(j.dir, "spec.md"), "좌석을 띄운다", "--verdicts"]) assert.ok(j.next[0].includes(has), has);
+  // A skill that has a command for short.md is told to use it; a direct call reads the same step as before after "아니면".
+  assert.ok(j.next[0].startsWith(`부른 스킬이 short.md 를 만드는 명령을 주었으면 그 명령으로 만들고 손으로 쓰지 않는다. 아니면 지금 ${join(j.dir, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. `));
   writeFileSync(join(j.dir, "short.md"), "사용자 요청: 할 일을 고쳐 줘.\n수용 기준:\n1. a\n");
   writeFileSync(join(j.dir, "spec.md"), "");
   const p = recall(w, j.next[1], CLAUDE);

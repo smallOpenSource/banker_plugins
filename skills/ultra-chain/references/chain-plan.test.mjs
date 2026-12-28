@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UsageError, appendEvent, handoffLine, initRun, ledgerChecklist, readEvents, readRun } from "./chain-ledger.mjs";
 import { criteriaOf, leftBehind, main, planRound, shortText } from "./chain-plan.mjs";
-import { headOf, partsOf } from "../../ralph-qa/references/seat-files.mjs";
+import { headOf, partsOf, seatText } from "../../ralph-qa/references/seat-files.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain-plan-test-")));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -69,6 +69,32 @@ test("the sentences that sank rounds 2 and 5 are shown before the seats are call
   const four = [specOf(TITLE, ROW.title), planOf(RULE.title, RISK.title)];
   assert.deepEqual(left(four, [specOf(REFUSE, ROW.title), planOf(RULE.refuse, RISK.title)], ["AC-5"]).sort(), ["p:7", "s:3"]);
   assert.deepEqual(left(four, [specOf(REFUSE, ROW.refuse), planOf(RULE.refuse, RISK.plain)], ["AC-5"]), [], "nothing left once all four agree");
+});
+
+test("a spec amended after a review: the next round's seats get the new criteria and what they were, the source-independent seat neither", () => {
+  const dir = runAt(FIRST);
+  const [one, two, three] = [seats(), seats(), seats()];
+  planRound(dir, { out: one });
+  assert.doesNotMatch(readFileSync(one, "utf8"), /앞 회차/, "nothing to compare in the first round");
+  put(dir, { "02-spec.md": FIRST["02-spec.md"].replace(REFUSE, `${REFUSE}, 자료 파일 불변\n- AC-7: \`--due=값\` 은 거부`) });
+  assert.equal(planRound(dir, { out: two, why: { "AC-5": "자료 파일을 확인할 말이 없었음" }, read: true }).ok, true);
+  const parts = partsOf(headOf("x1") + readFileSync(two, "utf8"), "x1");
+  const seat = (view) => seatText({ seat: view === "si" ? "backbone-si#3" : "backbone#1", view }, { dir: tmp, id: "x1", top: tmp, rules: [], authorFiles: [], gateLine: null, prior: null, ...parts });
+  assert.ok(seat("criteria").includes(`\n${REFUSE}, 자료 파일 불변\n- AC-7: \`--due=값\` 은 거부\n`), "the amended text");
+  assert.ok(seat("criteria").includes(`\n앞 회차와 달라진 기준:\n- AC-5 고침. 앞 회차의 글: ${REFUSE.slice(2)}\n- AC-7 새로 더함\n`), "and what changed");
+  assert.doesNotMatch(seat("criteria"), /확인할 말이 없었음/, "the author's reason stays out");
+  assert.doesNotMatch(seat("si"), /AC-5|달라진 기준/);
+  planRound(dir, { out: three });
+  assert.doesNotMatch(readFileSync(three, "utf8"), /앞 회차/, "unchanged since: nothing told again");
+});
+
+test("a fix that goes against a settled criterion is seen: the plan alone turned, and a line with every round's output", () => {
+  const dir = runAt(FIRST);
+  assert.match(planRound(dir, { out: seats() }).text, /\n판정이 오면 계획을 고치기 전에, 그 고침이 02-spec\.md 의 수용 기준과 어긋나는지 지적마다 봄\.[^\n]*계획에 적음$/);
+  put(dir, { "03-plan.md": planOf(RULE.title, RISK.plain) });
+  assert.match(planRound(dir, { out: seats() }).text, /\n- 02-spec\.md:7 - AC-5: --due 뒤 값이 없으면 거부/, "the criterion the plan now breaks");
+  put(dir, { "02-spec.md": specOf(TITLE, ROW.title) });
+  assert.match(planRound(dir, { out: seats(), why: { "AC-5": "좌석의 지적" }, read: true }).text, /\(이미 한 번 고친 기준: AC-5\)$/);
 });
 
 test("a round is held until the old sentences are read and the change of a criterion has its reason", () => {
