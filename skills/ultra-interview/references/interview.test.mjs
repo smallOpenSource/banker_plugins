@@ -775,7 +775,7 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
   const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), file = path.join(dir, 'items.json');
   const use = (id, url) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'WebFetch', input: { url } }] } });
   const got = (id, code) => ({ type: 'user', toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
-  const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403';
+  const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403\n[받지 못함] https://d.example/how: curl: (7) Failed to connect to d.example port 443 after 2311 ms: Could not connect to server';
   const saved = {
     CLAUDE_CODE_SESSION_ID: [path.join('claude', 'projects', 'p', 'session-1.jsonl'), [use('t0', 'https://before.example/x'), got('t0', 200), { type: 'user', message: { content: dir } },
       use('t1', 'https://example.com/a'), got('t1', 200), use('t2', 'https://a.example/how'), got('t2', 404), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: lfm }] } }]],
@@ -794,8 +794,8 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
       const end = run('final', file), text = body(end.out);
       assert.equal(end.code, 0, end.out + end.err);
       const first = name === 'CODEX_THREAD_ID' ? '받은 결과를 기록에서 읽지 못함' : 'HTTP 404';
-      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 3곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
-        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403)\n'), text);
+      assert.ok(text.includes('\n- 조사는 마치지 못함. 이 요구사항에 반영한 전문가 작업 방식은 없음\n- 항목 조사에 쓴 주소 밖에 연 곳 4곳 가운데 본문을 받은 곳 1곳: https://a.example/how (' + first
+        + '), https://b.example/how (본문을 받음), https://c.example/how (HTTP 403), https://d.example/how (curl: (7) Failed to connect to d.example port 443: Could not connect to server)\n'), text);
       assert.doesNotMatch(text, /충분히 조사함|before\.example|비밀|google/);
       assert.match(text, /^요구사항 확정[^]*이 요구사항으로 구현할까요\?\n$/);
     } finally { delete ENV[name]; }

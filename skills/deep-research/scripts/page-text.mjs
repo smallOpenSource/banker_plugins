@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
@@ -82,9 +83,11 @@ function fail(dir, url, why) {
 
 // ---------- 받기 ----------
 
+const CURL = ['-sSLg', '--proto', '=http,https', '--proto-redir', '=http,https'];
+
 function download(dir, url) {
   const part = path.join(folder(dir), `${crypto.randomBytes(8).toString('hex')}.part`);
-  const args = ['-sSLg', '--proto', '=http,https', '--proto-redir', '=http,https', '--connect-timeout', '10', '--max-time', '30', '--max-filesize', '20000000', '-o', part, '-w', '%{http_code}\n%{content_type}', bare(url)];
+  const args = [...CURL, '--connect-timeout', '10', '--max-time', '30', '--max-filesize', '20000000', '-o', part, '-w', '%{http_code}\n%{content_type}', bare(url)];
   const r = spawnSync('curl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   try {
     if (r.error) return { why: r.error.code === 'ENOENT' ? 'curl 이 없음' : r.error.message };
@@ -95,6 +98,17 @@ function download(dir, url) {
     try { text = toText(fs.existsSync(part) ? fs.readFileSync(part) : Buffer.alloc(0), type); } catch (e) { return { why: `받은 것을 풀지 못함(${e.code ?? e.message})` }; }
     return text === null ? { why: 'PDF 나 이진 파일이라 글로 읽지 못함' } : { text };
   } finally { remove(part); }
+}
+
+// 주소에서 응답이 오는지만 본다. { code } 는 HTTP 상태, { code: 0 } 은 열어 봤으나 응답 없음, { why } 는 재지 못함
+// 본문은 버리고 상태만 읽으므로, 저장할 자리가 막혔거나 받다가 시간이 다 돼도 응답이 온 것을 안다
+// curl 이 상태를 찍었을 때만 잰 것이다. 띄우지 못했거나(샌드박스, curl 없음) 출력이 사라진 것을 응답 없음으로 읽지 않는다
+export function answerOf(url) {
+  const args = [...CURL, '--connect-timeout', '5', '--max-time', '10', '-o', os.devNull, '-w', '%{http_code}', bare(url)];
+  const r = spawnSync('curl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }), code = /^\d{3}$/.exec((r.stdout ?? '').trim())?.[0];
+  if (Number(code)) return { code: Number(code) };
+  if (code && ![0, 1, 2, 3, 4, 27, null].includes(r.status)) return { code: 0 };
+  return { why: r.error?.code === 'ENOENT' ? 'curl 이 없음' : `curl 이 상태를 내지 않음(${r.error?.code ?? `종료 ${r.status}`})` };
 }
 
 // 찾은 말이 있는 줄과 그 아래. 목차에도 같은 말이 있으므로 자리를 모두 알린다
