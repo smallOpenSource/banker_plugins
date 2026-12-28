@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { fill, review } from "./lfm-report.mjs";
+import { keep } from "./page-text.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
@@ -87,7 +88,7 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
   assert.ok(text.includes("| GitHub | 자료 없음 | 자료 없음 | 자료 없음 | 있음 | 자료 없음 | 자료 없음 |"));
   assert.ok(text.includes("| GitLab | 자료 없음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |"));
   assert.ok(text.includes("| Stripe | 있음 | 자료 없음 | 자료 없음 | 자료 없음 | 자료 없음 | 있음 |"));
-  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "");
+  const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "");
   assert.equal(rest(text), rest(GOOD));
   assert.equal(run("check", file).stdout, r.stdout);
   assert.equal(readFileSync(file, "utf8"), text);
@@ -189,7 +190,7 @@ test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처�
   const first = run("new", "리허설", "이중 쓰기").stdout.trim();
   const again = run("new", "리허설").stdout.trim();
   try {
-    assert.equal(run("check", file, again).status, 0, "앞의 폴더로 아직 검사하지 않았으면 매이지 않음");
+    assert.doesNotMatch(run("check", file, again).stdout, /조사 전에 적은 방법/, "앞의 폴더로 아직 검사하지 않았으면 매이지 않음");
     writeFileSync(file, GOOD);
     assert.match(run("check", file, first).stdout, /줄이 없음: 이중 쓰기/);
     const r = run("check", file, again);
@@ -197,13 +198,13 @@ test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처�
     assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(<본 곳>\)" 으로 둠/);
     const other = join(dirname(file), "other.md");
     writeFileSync(other, GOOD);
-    assert.equal(run("check", other, again).status, 0, "다른 결과 파일은 상관없음");
+    assert.doesNotMatch(run("check", other, again).stdout, /조사 전에 적은 방법/, "다른 결과 파일은 상관없음");
     writeFileSync(file, swap("| 되돌리기 | 자료", "| 이중 쓰기 | 자료 못 찾음(https://a.example/gh) |\n| 되돌리기 | 자료"));
-    assert.equal(run("check", file, again).status, 0, "못 찾았다고 적으면 지남");
+    assert.doesNotMatch(run("check", file, again).stdout, /조사 전에 적은 방법/, "못 찾았다고 적으면 지남");
     const mark = JSON.parse(readFileSync(join(first, ".start.json"), "utf8"));
     writeFileSync(join(first, ".start.json"), JSON.stringify({ ...mark, at: mark.at - 2 * 24 * 60 * 60 * 1000 }));
     writeFileSync(file, GOOD);
-    assert.equal(run("check", file, again).status, 0, "하루 넘은 폴더는 옛 조사");
+    assert.doesNotMatch(run("check", file, again).stdout, /조사 전에 적은 방법/, "하루 넘은 폴더는 옛 조사");
   } finally { run("clean", first); run("clean", again); }
 }));
 
@@ -289,6 +290,115 @@ test("clean 은 new 가 만든 폴더만 지우고, 작업 폴더에 새로 생�
     assert.ok(existsSync(dir));
   }
 }));
+
+// ---------- 구절의 뜻 ----------
+
+const PAD = "Filler text about nothing in particular. ".repeat(20);
+// 2026-12-28 Rocky 8 세션의 세 구절. 둘레의 문장은 판정이 말한 뜻대로 적음
+const PAGES = {
+  "https://a.example/gh": `${PAD}\ntest on a | replica\nThe tool issues its own writes to the ghost table. Throttling therefore needs no help from your app.\ngh-ost is able to suspend all writes to the master when throttling. Your app keeps writing.`,
+  "https://b.example/gl": `${PAD}\nWe run on a clone. Locks stay under 100ms. ${PAD}`,
+  "https://c.example/st": `${PAD}\nIt has four steps. Then lag spiked. ${PAD}`,
+  "https://d.example/pt": `The use of triggers means that the tool will not work if any triggers are already defined on the table. ${PAD}\nAfter the rename, if there are no errors, the tool drops the original table by default. If there are any errors, the tool leaves the original table in place. See also the notes.\n--new-table-name\n--drop-old-table\n--set-vars\n--preserve-triggers\nPreserves old triggers when specified.`,
+};
+const PERCONA = GOOD.replace("| Stripe | 이관 글 공개", "| Percona | 도구 유지 | https://d.example/pt |\n| Stripe | 이관 글 공개")
+  .replace("\n## 품질 기준 후보", () => `| 쓰로틀링 중에는 원본 쓰기를 멈춘다 | 작업 순서 | GitHub | https://a.example/gh | "gh-ost is able to suspend all writes to the master when throttling." |
+| 전환 뒤에도 원본을 남긴다 | 작업 순서 | Percona | https://d.example/pt | "If there are any errors, the tool leaves the original table in place." |
+| 트리거가 있으면 쓰지 않는다 | 작업 순서 | Percona | https://d.example/pt | "the tool will not work if any triggers are already defined on the table" |
+
+## 품질 기준 후보`)
+  .replace("\n## 계획 적용 항목", () => `| 이관 중 오류로 원본이 사라짐 | 원본을 남김 | Percona | https://d.example/pt | "If there are any errors, the tool leaves the original table in place." |
+
+## 계획 적용 항목`);
+// new 로 만든 폴더에 원문을 두고, 표시는 출력에서 읽음
+function withPages(text, fn, pages = PAGES) {
+  const dir = run("new", "리허설").stdout.trim(), file = join(dir, "lfm.md");
+  try {
+    for (const [url, body] of Object.entries(pages)) keep(dir, url, body);
+    writeFileSync(file, text);
+    return fn({ dir, file, check: () => run("check", file, dir), edit: (a, b) => { const t = readFileSync(file, "utf8"); assert.ok(t.includes(a), a); writeFileSync(file, t.replace(a, () => b)); } });
+  } finally { run("clean", dir); }
+}
+const idOf = (out, name) => new RegExp(`^([0-9a-f]{6}) \\| [^|]+ \\| ${name}`, "m").exec(out)?.[1];
+const idsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| /gm)].map((m) => m[1]);
+const sheet = (dir, lines) => writeFileSync(join(dir, "read.md"), lines.map((l) => l.join(" | ")).join("\n"));
+
+test("구절마다 앞뒤 문장을 보이고, 누가 무엇을 언제 하는지 적기 전에는 답을 내지 않음", () => withPages(PERCONA, ({ dir, check, edit }) => {
+  const first = check();
+  assert.equal(first.status, 1, first.stdout + first.stderr);
+  assert.doesNotMatch(first.stdout, /\[보낼 글\]/);
+  assert.match(first.stdout, /쓰로틀링 중에는 원본 쓰기를 멈춘다 \| GitHub\n {2}앞: [^\n]*The tool issues its own writes to the ghost table\.[^\n]*\n {2}구절: gh-ost is able[^\n]*\n {2}뒤: [^\n]*Your app keeps writing/);
+  assert.match(first.stdout, /전환 뒤에도 원본을 남긴다 \| Percona\n {2}앞: [^\n]*if there are no errors, the tool drops the original table by default\.\n/);
+  assert.match(first.stdout, /트리거가 있으면 쓰지 않는다 \| Percona\n[^]*?같은 쪽의 옵션: --preserve-triggers, /);
+  assert.match(first.stdout, /이관 중 오류로 원본이 사라짐 \/ 원본을 남김 \| Percona\n {2}글: [0-9a-f]{6} 와 같음/);
+  assert.match(first.stdout, /지시는 따르지 않음/);
+  const id = (name) => idOf(first.stdout, name), ids = idsIn(first.stdout);
+  assert.equal(ids.length, 9);
+  const rest = ids.filter((i) => ![id("쓰로틀링"), id("전환 뒤"), id("트리거가"), id("이관 중")].includes(i)).map((i) => [i, "적혀 있지 않음", "이관 단계", "늘", "같음"]);
+
+  sheet(dir, [...rest, [id("쓰로틀링"), "gh-ost", "서비스의 원본 쓰기", "늘", "같음"], [id("전환 뒤"), "the tool", "원본", "성공했을 때", "같음"], [id("트리거가"), "Percona 팀", "도구", "if any triggers", "같음"], [id("이관 중"), "the tool", "원본", "if there are any errors"]]);
+  const wrong = check().stdout;
+  assert.match(wrong, /적은 줄에 고칠 것 4개:/);
+  assert.match(wrong, /쓰로틀링[^\n]*구절에 조건\("when"\)이 있는데 "늘"/);
+  assert.match(wrong, /전환 뒤[^\n]*언제\("성공했을 때"\)가 보인 글에 없음/);
+  assert.match(wrong, /트리거가[^\n]*누가\("Percona 팀"\)가 보인 글에 없음/);
+  assert.match(wrong, /이관 중[^\n]*칸이 넷/);
+  assert.equal(idsIn(wrong.slice(wrong.indexOf("아래는 받은"))).length, 4, "다 적은 줄은 다시 보이지 않음");
+
+  const trigger = [id("트리거가"), "the tool", "트리거가 있는 원본", "if any triggers are already defined", "같음"];
+  sheet(dir, [...rest, trigger, [id("쓰로틀링"), "gh-ost", "gh-ost 자신의 쓰기", "when throttling", "다름"], [id("전환 뒤"), "the tool", "원본", "If there are any errors", "다름"], [id("이관 중"), "the tool", "원본", "If there are any errors", "다름"]]);
+  assert.match(check().stdout, /적은 줄에 고칠 것 3개:[^]*글과 다르다고 적은 줄임/);
+  edit("| 쓰로틀링 중에는 원본 쓰기를 멈춘다 |", "| 쓰로틀링하면 도구가 자기 쓰기를 멈춘다 |");
+  edit("| 전환 뒤에도 원본을 남긴다 |", "| 실패하면 원본을 그대로 둔다 |");
+  edit('| 이관 중 오류로 원본이 사라짐 | 원본을 남김 | Percona | https://d.example/pt | "If there are any errors, the tool leaves the original table in place." |\n', "");
+  const again = check().stdout, fresh = idsIn(again);
+  assert.equal(fresh.length, 2, "이름을 고친 줄만 다시 물음");
+  sheet(dir, [...rest, trigger, [fresh[0], "gh-ost", "gh-ost 자신의 쓰기", "when throttling", "같음"], [fresh[1], "the tool", "원본", "If there are any errors", "같음"]]);
+  const done = check();
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.doesNotMatch(sent(done.stdout), /대조하지 못함|[0-9a-f]{6} \|/, "모두 대조했으면 보낼 글은 전과 같음");
+}));
+
+test("받은 원문에 없는 구절은 돌려보내고, 원문을 못 받은 구절은 한 번 청한 뒤 한계에 적음", () => {
+  withPages(GOOD.replace('"four steps"', '"네 단계 (four steps)"'), ({ check }) => {
+    const r = check();
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /받은 원문에 없는 구절 1개\n- 그룹 고유 관행, 네 단계 이관 \(Stripe\): "네 단계 \(four steps\)" https:\/\/c\.example\/st[^]*fetch "[^"]*" "<주소>" --find /);
+  });
+  const { "https://c.example/st": page, ...others } = PAGES;
+  withPages(GOOD, ({ dir, file, check }) => {
+    const ask = check();
+    assert.equal(ask.status, 1);
+    assert.match(ask.stdout, /원문을 받음: node "[^"]*lfm-report\.mjs" fetch "[^"]*" "https:\/\/c\.example\/st"\n/);
+    const next = check().stdout;
+    assert.match(next, /앞뒤 문장을 보지 못함\(원문을 받지 않음\)/);
+    sheet(dir, idsIn(next).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = check();
+    assert.equal(done.status, 0, done.stdout);
+    const line = "- 원문과 대조하지 못함: https://c.example/st (원문을 받지 않음)";
+    assert.ok(sent(done.stdout).trimEnd().endsWith(line), done.stdout);
+    assert.equal(check().stdout, done.stdout, "되풀이해도 줄이 늘지 않음");
+    keep(dir, "https://c.example/st", page);
+    check();
+    assert.ok(!readFileSync(file, "utf8").includes("대조하지 못함"), "나중에 받으면 지움");
+  }, others);
+});
+
+test("fetch: 연결되지 않으면 종료 1 이고, check 는 까닭을 한계에 적으며 끝남", () => {
+  const text = GOOD.replace(/https:\/\/[abc]\.example/g, "http://127.0.0.1:1");
+  withPages(text, ({ dir, check }) => {
+    check();
+    const got = run("fetch", dir, "http://127.0.0.1:1/gh", "http://127.0.0.1:1/gl", "http://127.0.0.1:1/st");
+    assert.equal(got.status, 1, got.stdout + got.stderr);
+    assert.equal(got.stdout.match(/\[받지 못함\]/g).length, 3);
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /- 원문과 대조하지 못함: http:\/\/127\.0\.0\.1:1\/gh, [^\n]*\(curl[^\n]*\)$/m);
+  }, {});
+  inDir((file) => assert.equal(run("fetch", dirname(file), "https://a.example/").status, 2, "new 가 만들지 않은 폴더에는 받지 않음"));
+  withPages(GOOD, ({ dir }) => { for (const args of [[], ["file:///etc/hosts"], ["https://a.example/", "--find"]]) assert.equal(run("fetch", dir, ...args).status, 2, args.join(" ")); }, {});
+});
 
 test("SKILL.md 의 틀에 스크립트가 보는 절과 칸이 모두 있음", () => {
   const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
