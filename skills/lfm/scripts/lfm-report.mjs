@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allWords, fetched, fetchInto, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
+import { LOST, allWords, fetched, fetchInto, noteCut, noteLimits, noNewPairs, noteUnmatched, outLines, passLost, reviewQuotes, sameEvidence, sameNamed, sendBack, takenOut, vanished } from './lfm-quotes.mjs';
 import { otherWords } from './lfm-pairs.mjs';
 import { lfmCaller, openedPages, searchedWords } from './web-log.mjs';
 
@@ -763,8 +763,10 @@ function tooEarly(dir) {
   const read = hold ? [...pagesOf(dir).values()].filter((p) => p.ok).length : 0;
   if (!read) return false;
   note(dir, { held: held + 1, idle: idle + 1 });
+  const lost = next && why.startsWith(LOST);
+  if (lost) passLost(dir);
   console.log(`폴더를 아직 지우지 않음. 검사가 남아 있음(${why}). 본문을 받은 쪽이 ${read}곳 있어 결과를 낼 수 있음${next
-    ? `\n\n[다음 할 일] 앞의 check 가 청한 것을 하고 실행함: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함`
+    ? `\n\n[다음 할 일] ${lost ? '구절은 더 고치지 않아도 됨. 원문에 없는 구절의 줄만 빼고 이어 가므로 그대로 실행함' : '앞의 check 가 청한 것을 하고 실행함'}: ${again}\n정말 이어 갈 수 없을 때만 clean 을 한 번 더 실행함. 그러면 가린 것이나 "조사 못 함" 이 넘길 글로 나오고, 부른 스킬은 그것으로 이어 감. 부른 스킬까지 멈추지 않음`
     : `\n지금 그만두면 아래의 것이 빠진 글이 나감. 도구가 막혀 더 할 수 없을 때만 clean 을 다시 실행함\n\n마지막 check 가 청한 것(이미 했으면 맨 끝의 명령만 실행함):\n${brief}`}`);
   return true;
 }

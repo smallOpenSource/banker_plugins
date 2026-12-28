@@ -1721,6 +1721,69 @@ test("다른 스킬이 부른 lfm: --next 를 넘겼든 빠뜨렸든 넘길 글�
   assert.ok(other.out.trimEnd().endsWith(LOOP), "모르는 스킬이 불렀으면 준 대로 둠");
 });
 
+// 2026-12-28 Windows 세션(207w): 따옴표 뒤에 "(항목 7)" 을 붙인 구절이 원문대로 고쳐도 두 번 걸리고 clean 도 거절되어, 부른 연쇄가 통째로 멈춤. 구절과 원문의 줄바꿈은 그 세션의 것
+const SEMVER = "https://a.example/gh", RFC = "https://b.example/gl";
+const SPECS = {
+  ...PAGES,
+  [SEMVER]: `${PAD}\ntest on a | replica\n\nMINOR version when you add functionality in a backward compatible\nmanner\n\n7. Minor version Y (x.Y.z | x > 0) MUST be incremented if new, backward\ncompatible functionality is introduced to the public API. It MAY include patch level changes.\n\nA "pre-release" version (alpha) is a version that may be unstable.\n`,
+  [RFC]: `${PAD}\nWe run on a clone. Locks stay under 100ms.\n\n> The grammar element date-mday represents the day number within the\n> current month. The maximum value varies based on the month and year\n> as follows:\n\n- Pick one\n- Store dates | times in UTC and convert them on display\n`,
+};
+const MINOR = '"MUST be incremented if new, backward compatible functionality is introduced to the public API."', MDAY = '"The grammar element date-mday represents the day number within the current month."', MAXIMUM = '"The maximum value varies based on the month and year as follows:"';
+const cited = (...rows) => GOOD.replace("\n## 품질 기준 후보", () => `${rows.map(([name, group, url, quote]) => `| ${name} | 품질 기준 | ${group} | ${url} | ${quote} |\n`).join("")}\n## 품질 기준 후보`);
+const LOST_ONE = /^받은 원문에 없는 구절 1개\n/;
+
+test("닫는 따옴표 뒤에 붙인 덧말은 구절로 보지 않고, 따옴표가 든 구절은 자르지 않음", () => {
+  const text = cited(["마이너를 올림", "GitHub", SEMVER, `${MINOR} (항목 7)`], ["날짜 문법을 따름", "GitLab", RFC, `${MDAY} (5.7) / ${MAXIMUM} (5.7, "month")`], ["달마다 상한을 둠", "GitLab", RFC, `${MAXIMUM} RFC 3339 5.7 ${RFC}`], ["시험판을 나눔", "GitHub", SEMVER, '"pre-release" version (alpha) is a version that may be unstable']);
+  withPages(text, ({ check }) => {
+    const { stdout } = check();
+    assert.match(stdout, /^관행 \d+줄이 글의 뜻과/);
+    assert.match(stdout, /마이너를 올림[^]*?구절: MUST be incremented[^\n]*public API\.\n[^]*?It MAY include/, "앞뒤 문장을 찾음");
+    assert.doesNotMatch(stdout, /항목 7|RFC 3339 5\.7/);
+    assert.match(stdout, /시험판을 나눔[^]*?구절: pre-release" version \(alpha\) is a version that may be unstable/);
+  }, SPECS);
+  for (const quote of ['"pre-release" version (alpha) must never be shipped to any customer', '"MUST be incremented if new, breaking functionality is introduced" (항목 7)']) {
+    withPages(cited(["마이너를 올림", "GitHub", SEMVER, quote]), ({ check }) => assert.match(check().stdout, LOST_ONE, quote), SPECS);
+  }
+});
+
+test("원문에 없는 구절에는 바꿔 넣을 글을 보이고, 그대로 바꾸면 지남", () => withPages(cited(["달마다 상한을 둠", "GitLab", RFC, '"The maximum value depends on the month and year" (5.7)'], ["시각은 UTC 로 둠", "GitLab", RFC, '"Store all dates in UTC and convert on display"'], ["번역만 적음", "GitLab", RFC, '"달과 해에 따라 최댓값이 다르다"']), ({ check, edit }) => {
+  const { stdout } = check(), near = [...stdout.matchAll(/바꿔 넣을 글\(원문에서 가장 가까운 곳\): (".*")$/gm)].map((m) => m[1]);
+  assert.match(stdout, /^받은 원문에 없는 구절 3개\n/);
+  assert.deepEqual(near, [MAXIMUM, '"Store dates \\| times in UTC and convert them on display"']);
+  assert.match(stdout, /"달과 해에 따라 최댓값이 다르다" [^\n]*\n {2}바꿔 넣을 글: 받은 원문에 비슷한 글이 없음\n/);
+  edit('"The maximum value depends on the month and year"', near[0]);
+  edit('"Store all dates in UTC and convert on display"', near[1]);
+  assert.match(check().stdout, /^받은 원문에 없는 구절 1개\n[^\n]*번역만 적음/);
+}, SPECS));
+
+test("원문에 없는 구절은 두 번만 청하고, 그 줄만 빼고 글을 냄", () => withPages(cited(["지어낸 관행", "GitHub", SEMVER, '"Always bump every version on Friday"']), ({ dir, file, check }) => {
+  assert.match(check().stdout, LOST_ONE);
+  assert.match(check().stdout, LOST_ONE);
+  const next = check();
+  assert.match(next.stdout, /^관행 \d+줄이 글의 뜻과/);
+  assert.doesNotMatch(next.stdout, /지어낸 관행/);
+  readRows(dir, next.stdout);
+  const done = shared(dir, check);
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(sent(done.stdout), /확인하지 못해 뺀 것: 지어낸 관행[^\n]*구절이 받은 원문에 없음/);
+  assert.match(readFileSync(file, "utf8"), /\| 네 단계 이관 \| 작업 순서 \| Stripe/);
+}));
+
+test("부른 스킬이 있고 구절만 걸린 채 clean 을 부르면, 다음 check 가 그 줄만 빼고 이어 가고 다시 clean 하면 조사 못 함을 넘김", () => {
+  for (const goOn of [true, false]) withPages(cited(["지어낸 관행", "GitHub", SEMVER, '"Always bump every version on Friday"']), ({ dir, file, check }) => {
+    reached(dir);
+    assert.match(check().stdout, LOST_ONE);
+    const held = run("clean", dir, file);
+    assert.equal(held.status, 1);
+    assert.match(held.stdout, /\[다음 할 일\] 구절은 더 고치지 않아도 됨\.[^\n]*그대로 실행함: node "[^\n]* check "[^]*부른 스킬까지 멈추지 않음\n/);
+    if (goOn) return assert.match(check().stdout, /^관행 \d+줄이 글의 뜻과/);
+    const end = run("clean", dir, file);
+    assert.equal(end.status, 0);
+    assert.match(end.stdout, /\[넘길 글\]\n전문가 작업 방식 조사 못 함: [^]*\[넘길 글 끝\]/);
+    return goesOn(end);
+  }, SPECS, "--next", NEXT);
+});
+
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
     withPages(text, ({ dir, check }) => {
