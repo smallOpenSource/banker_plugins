@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findPython } from "../../../scripts/test-fixtures/find-python.mjs";
 import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -91,8 +92,8 @@ for (const shell of RUNNERS) {
 }
 
 test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 찍고 덱을 씀", () => {
-  const python = (WIN ? ["python", "py"] : ["python3", "python"]).find((p) => spawnSync(p, ["-c", ""]).status === 0);
-  assert.ok(python, "Python 이 있어야 함");
+  const { bin: python, skip: missing } = findPython("pass", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
+  assert.ok(python, missing);
   const lib = join(kit.root, "lib"), deck = join(kit.root, "p.pptx"), run = (env) => spawnSync(python, [...(env ? [] : ["-S"]), join(HERE, "sample-deck.py"), deck], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: "", ...env } });
   assert.equal(run().status, 3);
   mkdirSync(join(lib, "pptx"), { recursive: true });
