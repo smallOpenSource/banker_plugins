@@ -1,4 +1,4 @@
-// Tests for png-diff.mjs, png-box.mjs and png-line.mjs: what the judges missed (a text color, a bar's end) and the numbers of the next
+// Tests for png-diff.mjs, png-box.mjs, png-line.mjs and png-ink.mjs: what the judges missed (a text color, a bar's end) and the numbers of the next
 // edit come out of the pixels.
 // Run from the repo root: node --test skills/visual-ralph/references/png-diff.test.mjs
 import { strict as assert } from "node:assert";
@@ -56,7 +56,7 @@ test("a text color and a bar's end that differ are told with both colors and the
   const r = compared(t, png(page()), png(page({ ink: 0x222222, round: true })));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /면이나 테두리의 모양이 다른 자리[^\n]* 1곳:\n- 116,20 4x4 \/ 116,32 4x4: [^\n]*#2f6b4f 면 전체 20,20 100x16 는 같음\. 오른쪽 위, 오른쪽 아래 모서리 반지름 목표 0px, 결과 약 [\d.]+px\n/);
-  assert.match(r.stdout, /글자로 보이는 다른 자리[^\n]* 1곳:\n- 30,70 56x18: 글자색이 다름: 목표 #3a2c1e, 결과 #222222\. 그려진 자리 목표 30,70 56x18, 결과 30,70 56x18\. 크기 맞음\. 옮길 값 가로 0px, 세로 0px\n/);
+  assert.match(r.stdout, /글자로 보이는 다른 자리[^\n]* 1곳:\n- 30,70 56x18: 글자색이 다름: 목표 #3a2c1e, 결과 #222222\. 자리와 크기 맞음\n/);
   assert.equal(readFileSync(join(r.dir, "diff-1.md"), "utf8"), r.stdout);
 });
 
@@ -209,6 +209,40 @@ test("letters smoothed for each channel apart: a fringe color is not told as the
   assert.match(told(plain(0x3a2c1e), clear(0x4a3a2a)), /글자색이 다름: 목표 #3a2c1e, 결과 #4a3a2a/);
   assert.match(told(plain(0x3a2c1e), clear(0x2050c0, { whole: 0 })), /글자색은 화소마다 색이 갈려[^.]* 가르지 못함\./, "no pixel of their own color");
   assert.doesNotMatch(told(plain(0x3a2c1e), clear(0x2050c0, { second: 0xc02020 })), /글자색이 (?:조금 )?다름/, "two colors in a fringe");
+});
+
+// Words of upright strokes with a smoothed edge: [x, y, width of a stroke, width of the word, ink].
+const words = (...list) => (x, y) => {
+  for (const [x0, y0, thick, w = 96, ink = 0x333333] of list) {
+    if (y < y0 || y >= y0 + 14 || x < x0 || x >= x0 + w) continue;
+    const at = (x - x0) % 8;
+    return at < thick ? ink : at === thick ? mix(ink, 0xffffff, 0.4) : 0xffffff;
+  }
+  return 0xffffff;
+};
+const KEPT = [24, 80, 2, 144]; // the very same letters in both pictures
+const letters = (t, a, b) => compared(t, png(a), png(b)).stdout.split("\n글자로 보이는 다른 자리")[1];
+
+test("letters of one size and place with thicker or thinner strokes are told first, when other letters are the very same", (t) => {
+  const moved = (dx) => [30 + dx, 50, 2, 184];
+  const bold = letters(t, words([30, 10, 2], moved(0), KEPT), words([30, 10, 3], moved(3), KEPT));
+  assert.match(bold, /^[^\n]* 2곳:\n- 3\d,10 [^\n]*글자색 같음\(#333333\)[^\n]*\. 획의 양이 목표의 약 1\.4배라 굵기가 다를 수 있음\(결과가 더 굵음\)\n- 30,50 (?![^\n]*획의 양)/);
+  assert.doesNotMatch(bold, /견주지 않음/);
+  assert.match(letters(t, words([30, 10, 3], KEPT), words([30, 10, 2], KEPT)), /획의 양이 목표의 약 0\.7배라 굵기가 다를 수 있음\(결과가 더 가늚\)/);
+});
+
+// Regular letters of macOS have up to 1.46 times the ink of the same ones of Linux. A checkbox is drawn alike on both.
+test("no weight is told where no letters are the very same in both: another font or OS, though a checkbox is", (t) => {
+  const check = (under) => box(26, 80, 20, 20, [9, 9], 2, GREEN, under);
+  const text = letters(t, check(words([30, 10, 2])), check(words([30, 10, 3])));
+  assert.doesNotMatch(text, /굵기가 다를 수/);
+  assert.match(text, /가르지 못한다\. 두 그림에 똑같이 그려진 글자가 없어[^\n]*획의 양도 견주지 않음\n/);
+});
+
+test("the same weight in another place, color or word length is not told as another weight; words that fit come as one line", (t) => {
+  for (const other of [[33, 12, 2], [30, 10, 2, 104], [30, 10, 2, 96, 0x883333]]) assert.doesNotMatch(letters(t, words([30, 10, 2], KEPT), words(other, KEPT)), /굵기가 다를 수|견주지 않음/, String(other));
+  const red = (ink) => words([30, 10, 2, 96, ink], [30, 50, 2, 96, ink], KEPT);
+  assert.match(letters(t, red(0x333333), red(0x883333)), / 1곳:\n- 30,10 \S+ \/ 30,50 \S+: 글자색이 다름: 목표 #333333, 결과 #883333\. 자리와 크기 맞음\n/);
 });
 
 test("letters: one factor when both sides agree, the move alone when they do not, none for a dot, a label and a tag together", () => {
