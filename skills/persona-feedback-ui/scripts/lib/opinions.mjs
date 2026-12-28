@@ -1,7 +1,7 @@
 // opinions.mjs: pf.mjs opinions check and items check. The contracts and the rules between them are in schema.mjs; here
 // is what the two steps of a run ask for on top: who was asked about what, one new attempt for a wrong opinion, no
 // names in what the agents wrote, frozen opinions before items. A check that passes closes its phases.
-import { commands as contract, loadRun } from './schema.mjs';
+import { commands as contract, loadRun, sourcesIn, sourcesOf, validate } from './schema.mjs';
 import { exposures } from './names.mjs';
 import { beginPhase, canSkip, finishPhase, hashInputs, readRun, resolveRun } from './run-state.mjs';
 
@@ -32,9 +32,18 @@ export function opinionProblems(docs, { freeze = false } = {}) {
   return out;
 }
 
+/** The findings that neither an item nor a reason in `excluded` speaks of, all in one problem. */
+function droppedFindings(docs) {
+  const [run, plan, opinions, { items, excluded }] = ['run.json', 'screen-plan.json', 'opinions.json', 'items.json'].map((f) => valueOf(docs, f));
+  if (!excluded && run.phases.items.status === 'done') return []; // an older version closed the step before there was such a list
+  const told = new Set([...items.flatMap(sourcesIn), ...(excluded ?? []).flatMap((x) => x.sources)]);
+  const lost = [...sourcesOf(plan, opinions)].filter(([id, s]) => s.finding && !told.has(id));
+  return lost.length ? [`항목에도 excluded 에도 없는 지적 ${lost.length}건. 같은 문제의 항목에 번호를 넣거나 항목을 만들고, 만들지 않으면 items.json 의 excluded 에 번호와 까닭을 적음\n${lost.map(([id, s]) => `  ${id}\t${s.text}`).join('\n')}`] : [];
+}
+
 const ASK_CANDIDATES = 3;
 export function itemProblems(docs) {
-  const out = [];
+  const out = droppedFindings(docs);
   if (!valueOf(docs, 'opinions.json').frozenSha256) out.push('의견을 동결하지 않음. opinions check --freeze 를 먼저 실행');
   const asked = valueOf(docs, 'decisions-2.json').decisions.filter((d) => d.askCandidate).length;
   if (asked > ASK_CANDIDATES) out.push(`질문 후보는 ${ASK_CANDIDATES}개까지임: ${asked}개`);
@@ -50,17 +59,21 @@ function closePhase(runDir, name, inputs, outputs) {
 }
 
 const quiet = { write() {} };
-/** The contract check of schema.mjs, then the problems of this file, then the phases. */
-function check(name, { more, scanned, phases }) {
+const sound = (docs, files) => files.every((f) => { const d = docs.get(f); return d?.value !== undefined && !validate(d.kind, d.value).length; });
+/** The contract check of schema.mjs, then the problems of this file, then the phases. With `reads`, the files that `more`
+ *  needs, both kinds of problems are named at once. */
+function check(name, { more, scanned, phases, reads = null }) {
   return async (c) => {
     const first = await contract[name].run({ ...c, options: { ...c.options, freeze: false }, stdout: quiet });
-    if (first) return first;
+    if (first && !reads) return first;
     const runDir = resolveRun(c), docs = loadRun(runDir);
+    if (first && !sound(docs, reads)) return first;
     const problems = [...more(docs, c.options), ...exposures(runDir, scanned)];
     if (problems.length) {
       c.stderr.write(`${problems.map((p) => `실패: ${p}`).join('\n')}\n검사 실패 ${problems.length}건\n`);
       return 1;
     }
+    if (first) return first;
     const code = await contract[name].run(c); // reports, and freezes when asked
     if (!code) for (const p of phases(c.options)) closePhase(runDir, ...p);
     return code;
@@ -78,6 +91,6 @@ export const commands = {
   },
   'items check': {
     ...contract['items check'],
-    run: check('items check', { more: itemProblems, scanned: ['items.json', 'decisions-2.json'], phases: () => [['items', ['opinions.json', 'elements.json', 'screen-plan.json'], ['items.json', 'decisions-2.json']]] }),
+    run: check('items check', { more: itemProblems, reads: ['run.json', 'screen-plan.json', 'opinions.json', 'items.json', 'decisions-2.json'], scanned: ['items.json', 'decisions-2.json'], phases: () => [['items', ['opinions.json', 'elements.json', 'screen-plan.json'], ['items.json', 'decisions-2.json']]] }),
   },
 };

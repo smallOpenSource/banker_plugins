@@ -67,6 +67,7 @@ function extend(files) {
   files['opinions.json'].userObservations = [{ id: 'U01', text: '저장 뒤 아무 안내가 없었다는 전달', source: 'notes.md' }];
   const { items } = files['items.json'];
   items[1].opinions = ['O02'];
+  files['items.json'].excluded = [];
   items[1].selectors = ['#list'];
   items[3].userObservations = ['U01'];
   const previews = files['previews.json'];

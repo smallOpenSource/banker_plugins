@@ -11,7 +11,7 @@ import { sleep } from '../cdp.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { imageFormat, leaveMouse, replay } from './capture.mjs';
 import { documentText } from './change-set.mjs';
-import { choiceLines, unchosen } from './choices.mjs';
+import { choiceLines, unchosen, unkept } from './choices.mjs';
 import { headTags, injectShim, jsonText } from './html-inject.mjs';
 import { attributesOf, fileBeside, inlineAssets } from './inline-assets.mjs';
 import { base64Runs, withoutBase64 } from './names.mjs';
@@ -804,11 +804,15 @@ function sameFiles(runDir, run) {
     && !beside(readJson(join(runDir, 'preflight.json')).external).some((e) => e.result === 'missing' && existsSync(join(root, e.ref)));
 }
 
-/** Lines about the values that the search did not choose and that neither the plan nor coverage.json speaks of. */
-function unchosenLines(runDir, plan) {
+/** Lines about the values that the search did not choose, or chose and left out of the plan, when coverage.json does not speak of them. */
+function choiceProblems(runDir, plan) {
   const path = join(runDir, 'explore.json');
   if (!existsSync(path)) return [];
-  return choiceLines(unchosen(readJson(path), { unpressed: readJson(join(runDir, 'coverage.json')).unpressed, steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) }));
+  const session = readJson(path), told = { unpressed: readJson(join(runDir, 'coverage.json')).unpressed, steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) };
+  const left = choiceLines(unchosen(session, told)), lost = choiceLines(unkept(session, told), '상태로 남기지 않은 값');
+  return [...left, ...(left.length ? ['조사에서 고르지 않은 값이 있음. explore 로 하나씩 골라 보고 달라진 모습을 상태로 더함'] : []),
+    ...lost, ...(lost.length ? ['골라 보니 화면이 달라졌는데 어느 상태에도 없는 값이 있음. 상태로 더함. 보이는 것이 다른 값보다 적으면 결과가 없는 화면인지 다시 봄'] : []),
+    ...(left.length || lost.length ? ['볼 필요가 없거나 이미 남긴 상태와 같은 모습이면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행'] : [])];
 }
 
 const VERDICTS = { supported: '지원', limited: '제한 지원', unsupported: '지원하지 않음' };
@@ -832,9 +836,9 @@ export const commands = {
         plan = readJson(join(runDir, 'screen-plan.json'));
         const lost = plan.screens.find((s) => !run.viewports.some((v) => v.id === s.viewport));
         if (lost) throw new PfError(`${lost.id} 의 뷰포트가 run.json 에 없음: ${lost.viewport}`);
-        const left = unchosenLines(runDir, plan);
+        const left = choiceProblems(runDir, plan);
         if (left.length) {
-          stderr.write(`${left.join('\n')}\n조사에서 고르지 않은 값이 있음. explore 로 하나씩 골라 보고 달라진 모습을 상태로 더함. 볼 필요가 없으면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행\n`);
+          stderr.write(`${left.join('\n')}\n`);
           return 1;
         }
       }
