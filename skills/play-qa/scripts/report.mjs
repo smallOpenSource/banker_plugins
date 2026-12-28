@@ -268,3 +268,9 @@ export function reportText(outs, plan, state, dir) {
     '실제 결함: ' + n + '건', ...bugs.flatMap((g, i) => bugText(g, i, plan, state)), ...looks, '', ...(doubts.length ? ['### 확인할 것(결함으로 세지 않음)', ...doubts.map(doubtWords), ''] : []),
     '### 콘솔', ...(state.errors.length ? state.errors.map((e) => '- ' + cell(e)) : ['오류 없음']), '', '### 한계와 사용자 몫', ...limitsOf(outs, plan, state), '- 그림: ' + dir];
 }
+/** report 가 내는 출력. 할 일은 맨 끝에 둠: 앞에 두었더니 긴 표를 읽는 사이에 잊고, 머리말을 붙이고 칸을 빼고 다시 써서 답한 세션이 있음 */
+export function sendLines(text, file) {
+  const fix = text[0].endsWith(' 0건') ? '' : '게임까지 고칠 요청이면 SKILL.md 의 수정 루프를 먼저 함. ';
+  return ['같은 글이 ' + file + ' 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음', '', '[보낼 글]', ...text, '[보낼 글 끝]',
+    '[지금 할 일] ' + fix + '사용자는 이 출력을 보지 못함. 두 표지 사이의 글만 글자 그대로, 표의 칸(잰 것 포함)과 줄도 모두 그대로 마지막 답으로 보냄. 답의 첫 줄은 "## play-qa 결과" 로 시작하고, 그 앞뒤에 머리말, 참고, 요약을 포함해 아무 글도 쓰지 않음'];
+}

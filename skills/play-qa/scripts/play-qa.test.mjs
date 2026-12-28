@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { biggest, changedCells, drawnCells, followsTouch, happenings, movedBy, placesOf, playBox, readings, restless, without } from "./measure.mjs";
 import { isRule, missingRows, narrowProblem, planProblems, readPlan, unreadParts } from "./plan.mjs";
 import { keyOf, leftFor } from "./player.mjs";
-import { lookOutcome, lookProblem, measuredWords, outcome, reportText, verdictProblem } from "./report.mjs";
+import { lookOutcome, lookProblem, measuredWords, outcome, reportText, sendLines, verdictProblem } from "./report.mjs";
 import { fileOf } from "./site.mjs";
 import { PLAYS, controlId, judge, lookId, nextWork, playActs, probeVerdicts, retryFailed, waysOf, workOn } from "./work.mjs";
 
@@ -316,6 +316,18 @@ test("놀아 보기: 그 기기의 move 줄 조작을 판마다 다르게 되풀
   state.enter.pc.key = undefined;
   nextWork(only, state).put({ ok: true, acts: [] });
   assert.deepEqual([Boolean(done(PLAYS - 1, [])), done(PLAYS, []), done(1, [5])], [true, null, null]);
+});
+
+test("report 의 출력은 보낼 글 뒤, 맨 마지막 줄에 할 일을 적음. 앞에는 두지 않고, 파일 안내는 한 곳에만 둠", () => {
+  const state = { target: "x", devices: {}, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] }, text = reportText([], plan([], []), state, "dir");
+  const out = sendLines(text, "dir/report.md"), all = out.join("\n"), from = out.indexOf("[보낼 글]"), to = out.indexOf("[보낼 글 끝]");
+  assert.deepEqual(out.slice(from + 1, to), text, "두 표지 사이는 보고 글 그대로");
+  assert.equal(to, out.length - 2, "보낼 글 뒤에는 할 일 한 줄만");
+  assert.match(out.at(-1), /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로[^\n]*잰 것[^\n]*첫 줄은 "## play-qa 결과" 로 시작[^\n]*아무 글도 쓰지 않음$/);
+  assert.ok(text[0].startsWith("## play-qa 결과"));
+  assert.doesNotMatch(out.slice(0, from + 1).join("\n"), /답으로 보냄/);
+  assert.equal(all.split("report.md").length, 2);
+  assert.match(sendLines(["## play-qa 결과: 실제 결함 10건"], "f").at(-1), /고칠 요청이면 SKILL\.md 의 수정 루프를 먼저 함/);
 });
 
 test("놀아 봐도 받지 못한 줄은 몇 판을 놀았는지와 함께 확인하지 못함 으로 나가고, 닿은 장이 있으면 결함으로 나감", () => {

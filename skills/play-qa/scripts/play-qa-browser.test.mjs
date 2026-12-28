@@ -181,7 +181,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.match(wrong.text, /1번 줄: [^\n]*because[^]*2번 줄: code 가/);
     const ok = await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "됨", code: got.outs[2].code }, 3: { verdict: "됨" }, 4: { verdict: "됨" } });
     assert.equal(ok.code, 0, ok.text);
-    assert.match(ok.text, /\[보낼 글\][^]*보지 않은 기기: 휴대폰[^]*실제 결함: 0건[^]*\[보낼 글 끝\]\s*$/);
+    assert.match(ok.text, /\[보낼 글\][^]*보지 않은 기기: 휴대폰[^]*실제 결함: 0건[^]*\[보낼 글 끝\]\n\[지금 할 일\] [^\n]*아무 글도 쓰지 않음\s*$/);
     assert.equal(got.outs[4].sheets.length, 1, "점수 줄에서 꼭 열 그림은 한 장");
     assert.match(wrong.text, /^\[다음 차례\] 아직 답을 내지 않음/);
   });
