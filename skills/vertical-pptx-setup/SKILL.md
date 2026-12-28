@@ -28,7 +28,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 ```bash
 uname -sm                                             # OS + 아키텍처
-sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) sudo -n true 2>/dev/null && echo "sudo=yes" || echo "sudo=no";; esac   # Windows 에서는 재지 않음
 command -v node >/dev/null && node -v || echo "node=없음"
 # PATH, 없으면 이 스킬이 까는 자리(2절)와 macOS, Windows(Git Bash)의 기본 자리
 SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-distro/usr/lib64/libreoffice/program" "$HOME/.local/lo-upstream/opt" \
@@ -38,6 +38,8 @@ echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
 for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
 ```
+
+Windows 에서는 권한을 재지 않는다. 관리자 권한이 있다거나 없다고 적지 않는다.
 
 `soffice` 가 `~/.local/lo-distro` 아래에서 나오면 2-b 의 `LD_LIBRARY_PATH` 도 걸어야 돈다(없으면 `libgpgmepp.so.6: cannot open shared object file` 로 종료 127).
 
@@ -286,7 +288,8 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 
 - 명령마다 셸을 새로 띄워 node, pptxgenjs, python-pptx, LibreOffice 를 잰다. 빌더로 표본 덱을 만들고 그것을 PDF 로 바꿔 본다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다. 만든 파일은 스스로 지운다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. LibreOffice 가 선택이라는 줄도 그대로 둔다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
-- 그 아래에 덧붙인다: 이번에 깐 것과 **고른 설치 경로, 그 이유**(예: root 가 없어 홈 프리픽스로 감), 이번에 실패한 설치 명령과 그 종료 코드와 오류, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 그 아래에 덧붙인다: 이번에 깐 것과 **고른 설치 경로, 그 이유**(예: root 가 없어 홈 프리픽스로 감), 실패한 설치, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 실패한 설치에는 이번에 실제로 돌린 설치 명령 가운데 0 이 아닌 코드로 끝난 것만 적고, 그 종료 코드와 오류를 붙인다. 설치 전 확인의 오류(예: `npm ls -g pptxgenjs` 의 `ENOENT`)는 설치 실패가 아니다. 그런 설치 명령이 없으면 "실패한 설치 없음" 이라고 적는다.
 - 글에 없는 것을 된다고 적지 않는다. `판만 확인, PDF 변환 미확인` 이면 LibreOffice 를 된다고 적지 않는다. 하나라도 안 되면 "모두 통과" 라고 적지 않는다.
 - PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다. LibreOffice 는 PATH 에 넣을 필요가 없다.
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.

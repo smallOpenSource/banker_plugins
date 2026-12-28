@@ -2005,7 +2005,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
     // the RFP a vendor got only said "state acceptance criteria per deliverable", asked for a feature with no result to check, and named the memo, the author's order and the pending approval
     ['skills/rfp-author/SKILL.md', /발송본에는 쓰지 않고 대화와 내부 자료에만 적는다[^]*\n5\. [^]*vendor-check\.mjs" <발송본\.md>`[^]*⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음[^]*⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음[^]*⑩ [^\n]*출처 열과 〈OPEN〉 안도 봄[^]*\n6\. /],
-    ['skills/rfp-author/templates/rfp-skeleton.md', /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/],
+    ...['rfp-skeleton', 'rfp-skeleton-public'].map((k) => [`skills/rfp-author/templates/${k}.md`, /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/]),
+    // the only template had the public-bid chapters, so an RFP for a direct order came out with no technical and no non-functional chapter
+    ['skills/rfp-author/SKILL.md', /틀과 배점표는 발주 방식으로 함께 하나만 고른다: 직발주\(기본 모드\)는 `templates\/rfp-skeleton\.md`[^\n]*공공 입찰은 `templates\/rfp-skeleton-public\.md`[^]*\n3\. [^\n]*2단계에서 고른 틀을 채우고[^]*\n5\. [^]*공공 입찰을 골랐을 때만 파일 앞에 `--public`/],
     ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
     // the second screen's report gave a status for /events that no output of that screen held; the harness did not print the page's own requests, and the hand-written probe filtered and cleared them
     ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],
