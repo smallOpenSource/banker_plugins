@@ -2203,8 +2203,11 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/lfm/SKILL.md', /^## 흔한 실패와 대응\n\|[^\n]*\n\([^\n]*"자료 없음" 줄을 두지 않는다/m],
     ...['공통 관행', '그룹 고유 관행', '품질 기준 후보', '흔한 실패와 대응'].map((h) => ['skills/lfm/SKILL.md', new RegExp(`^## ${h}\\n\\|[^\\n]*\\| 출처 URL \\| 원문 구절 \\|`, 'm')]),
     // The last summary left out the plan's path and the cost limit, and read a weaker model into the seats' line: `report` writes these lines now
-    ['skills/all-in-one/SKILL.md', /`--plan '<path>'` for each file Stage 1 wrote[^]*`--plan-by`[^]*^### Final report[^]*^<the whole text of ralph-qa's `report`: from 계획: [^]*Add no reading of your own to its lines[^]*시험: 고치기 전 <N>개, 지금 <M>개/m, /^계획: <plan or prd/m],
-    ['skills/ultra-init/SKILL.md', /`--plan '<path>'` for each file Phase 1 wrote[^\n]*`--plan-by`[^]*^### Phase 4 [^]*Right under it goes the whole text of ralph-qa's `report`[^\n]*시험: 고치기 전 <N>개, 지금 <M>개[^]*Add no reading of your own to its lines/m, /what was planned \(plan path\)/],
+    ['skills/all-in-one/SKILL.md', /`--plan '<path>'` for each file Stage 1 wrote[^]*`--plan-by`[^]*^### Final report[^]*^<the whole text of ralph-qa's `report`: from 계획: [^]*Add no reading of your own to its lines/m, /^계획: <plan or prd/m],
+    // the last answer gave 7 as the number of tests before the work, which was 1, and named a file for differences that were not in it
+    ['skills/all-in-one/SKILL.md', /read the plan file again\s+beside the final tree[^]*only after reading that file again[^]*the `시험:` line of the block:\s+count none yourself/, /시험: 고치기 전 <N>개|test\s+counts in/],
+    ['skills/ultra-init/SKILL.md', /read the plan file again beside the final tree[^]*The number of tests is its `시험:` line: count none yourself/, /시험: 고치기 전 <N>개|test counts in/],
+    ['skills/ultra-init/SKILL.md', /`--plan '<path>'` for each file Phase 1 wrote[^\n]*`--plan-by`[^]*^### Phase 4 [^]*Right under it goes the whole text of ralph-qa's `report`[^]*Add no reading of your own to its lines/m, /what was planned \(plan path\)/],
     ['skills/ralph-qa/references/codex-plan.md', /`계획: banker 대체 절차[^`\n]*<prd 파일 경로>, <test-spec 파일 경로>`/],
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /이 커맨드를 부른 것이 로컬 구현, 새 브랜치, 커밋의 승인이다\(push, 머지, 배포는 아님\)/], [f, /\*\*합의하면 같은 턴에서 3단계로 간다\.\*\*/], [f, /\*\*5회 안에 합의하지 못하면\*\*/]]),
     // The closing text of an inner skill became the turn's last answer, and the outer work stopped there (seen in visual-ralph, ultra-chain and all-in-one).
