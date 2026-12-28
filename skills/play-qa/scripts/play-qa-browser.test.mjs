@@ -16,7 +16,7 @@ import { readState } from "./work.mjs";
 const script = join(dirname(fileURLToPath(import.meta.url)), "play-qa.mjs"), tmp = mkdtempSync(join(tmpdir(), "play-qa-browser-"));
 const NONE = !browserPath() && "Chrome, Edge, Chromium 이 없음";
 
-// 배가 떨어지는 상자를 받는 게임. bugs: tap(누르기로 시작 안 됨), left(왼쪽 키 무시), score(받아도 숫자 그대로). random: 상자의 자리가 판마다 다름. rain: 배의 높이를 지나 바닥까지 촘촘히 떨어지는 별
+// 배가 떨어지는 상자를 받는 게임. bugs: tap(누르기로 시작 안 됨), left(왼쪽 키 무시), score(받아도 숫자 그대로). random: 상자의 자리가 판마다 다름. rain: 배가 갈 수 있는 너비 모두에서 배의 높이를 지나 바닥까지 떨어지는 별
 const boat = ({ bugs = [], random = false, rain = false }) => `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}canvas{display:block;margin:40px auto;touch-action:none}</style><canvas id="c" width="500" height="600"></canvas><script>
 const c = document.getElementById("c"), g = c.getContext("2d"), held = {}, start = () => { on = true; };
 let on = false, x = 250, n = 0, count = 0, boxes = [], lit = 0;
@@ -29,7 +29,7 @@ setInterval(() => {
   ${bugs.includes("left") ? "" : "if (held.ArrowLeft) x = Math.max(40, x - 5);"}
   if (held.ArrowRight) x = Math.min(460, x + 5);
   if (n % 90 === 1) boxes.push({ x: 250, y: 60 });
-  if (${random || rain} && n % ${rain ? 10 : 25} === 1) boxes.push({ x: 60 + Math.random() * 380, y: 60, dust: true });
+  if (${random || rain} && n % ${rain ? 20 : 25} === 1) boxes.push({ x: ${rain ? "Math.random() * 500" : "60 + Math.random() * 380"}, y: 60, dust: true });
   for (const b of boxes) b.y += 4;
   boxes = boxes.filter((b) => { if (!b.dust && b.y > 520 && Math.abs(b.x - x) < 50) { lit = 20; ${bugs.includes("score") ? "" : "count++;"} return false; } return b.y < (b.dust ? ${rain ? 620 : 480} : 620); });
   if (lit) lit--;
@@ -175,7 +175,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   test("별이 배의 자리를 지나 바닥까지 떨어지는 게임: 움직인 배를 그대로로 재도, 그림에서 본 자리를 적으면 됨 으로 받아 결함 0건. 정말 움직이지 않으면 결함 1건", { timeout: 1_500_000 }, async () => {
     const seen = {};
     for (const name of ["rain", "rain-bad"]) {
-      const got = seen[name] = await play(name, `${base}/${name}`, "pc", { ...PLAN, skip: [...PLAN.skip, { guide: "score", why: "이 시험은 이동만 봄" }], rows: ROWS.slice(1, 3) });
+      const got = seen[name] = await play(name, `${base}/${name}`, "pc", { guide: ["Press Enter to start", "Arrow keys to move"], skip: [...PLAN.skip, { guide: "score", why: "이 시험은 이동만 봄" }], rows: ROWS.slice(1, 3) });
       assert.deepEqual([got.outs[3].changed, got.outs[3].ways[0].j.random], [false, true], got.log);
       assert.match(got.log, /3번 줄[^\n]*\n[^\n]*저절로 움직이는 것이 가렸을 수 있음/);
       for (const verdict of ["됨", "결함"]) assert.match((await reported(got, { 2: { verdict: "됨" }, 3: { verdict } })).text, /고칠 것 1건[^]*3번 줄: [^\n]*가렸을 수 있음[^\n]*because/);
