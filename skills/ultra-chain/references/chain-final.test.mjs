@@ -183,6 +183,7 @@ test("OMC's ralph still on: no report yet, the cancel first; a run that stopped 
       const r = await text(dir);
       assert.equal(r.code, 1);
       assert.match(r.text, /아직 보내지 않음: ralph 가 켜져 있어[^]*`\/oh-my-claudecode:cancel`/);
+      assert.match(r.text, /cancel` 을 인자 없이[^]*\n`node "[^"]*chain-final\.mjs" "[^"]*"`\n$/, "cancel 뒤에 돌릴 명령이 맨 끝");
       assert.equal(/승인 기록과 closeout 은 하지 않고 cancel 만 부른다/.test(r.text), halted);
       assert.doesNotMatch(r.text, /\[보낼 글\]/);
       assert.ok(!existsSync(join(dir, "final.md")));
