@@ -4,7 +4,8 @@
  * payload and its checks, the seats with their read-only guards and time limit, and the cleanup. The skill gives it
  * paths and choices; no seat command or git chain is put together by hand.
  *
- *   node seat-run.mjs init                                         the payload folder <d> and the answer folder <o>
+ *   node seat-run.mjs init                                         the payload folder <d> and the answer folder <o>,
+ *                     and `next`: what to write there and the prepare command for it
  *   node seat-run.mjs untracked --repo <repo> [--folder <folder>]  the new files git does not track, by exact name
  *   node seat-run.mjs prepare --dir <d> --repo <repo> --base <base|auto> --id <id>   short.md + spec.md -> prompt.md
  *                     and the instruction file of every internal seat (seat-files.mjs): [--agents <n>] [--lens critic|plan|both]
@@ -12,7 +13,8 @@
  *   node seat-run.mjs check --dir <d>                              prompt.md again, after the author masked it
  *   node seat-run.mjs send --dir <d> --runtime claude|codex --seat <cli>=<model|@cli-default> ...
  *                     [--effort <v>] [--allow-large] [--split <cli>=<n>] [--limit <s>] [--dry-run]
- *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>
+ *   node seat-run.mjs cleanup --dir <d> [--force]                  the seat records, old runs' folders, <d> and <o>;
+ *                     `message` and `next` when no seat has judged from <d>
  *   node seat-run.mjs put --dir <d> --name short.md|spec.md        writes the file from standard input
  *   node seat-run.mjs verdicts [--dir <v>] [--max <n>] [--iter <k> --from <d> --answer '<seat>=<agent id>' ... --seat '<seat>=<verdict>' ...]
  *                     the seats' verdicts and answers, kept in a folder <v> of the whole run (seat-verdicts.mjs); cleanup --dir <v>
@@ -39,7 +41,7 @@ import { scan } from "./payload-scan.mjs";
 import { MAX_BYTES, Stop, buildPayload, checkPayload, gitAt, markerCount, readRun, splitPayload, untracked } from "./seat-payload.mjs";
 import { verdictLines } from "./seat-answers.mjs";
 import { nextStep, report as reportHead } from "./seat-report.mjs";
-import { VERDICTS_KIND, numberOf, commandLine, priorOf, verdicts } from "./seat-verdicts.mjs";
+import { VERDICTS_KIND, numberOf, commandLine, priorOf, unjudged, verdicts } from "./seat-verdicts.mjs";
 import { cmdLine, runLimited, stopAll, which } from "./seat-spawn.mjs";
 import { CLI_DEFAULT, probe as localProbe, safeModel } from "./verifier-probe.mjs";
 import { removeFile, removeTree } from "./remove-tree.mjs";
@@ -154,13 +156,31 @@ function insideRepo(ctx, dir) {
   }
 }
 
+// The top of the repo the command is called in, or null: the author fills it in then.
+function repoHere(ctx, d) {
+  try {
+    const r = gitAt(process.cwd(), ctx.env, d)(["rev-parse", "--show-toplevel"], { ok: [0, 128] });
+    return r.status === 0 ? String(r.stdout).replace(/\r?\n$/, "") || null : null;
+  } catch {
+    return null;
+  }
+}
+
+// What comes after init: a run that was told nothing here fixed what it saw itself, removed the empty folder and ended
+// with no seat. The id is the folder's own random part, new in every round.
+function afterInit(ctx, d) {
+  const command = commandLine("prepare", [["dir", d], ["repo", repoHere(ctx, d) || "<저장소>"], ["base", "auto"], ["id", basename(d).split(".")[1]], ["no-gates", "<까닭>"]], ctx.platform);
+  return [`지금 ${join(d, "short.md")} 에 '사용자 요청:' 으로 시작해 요청 문장을 그대로 쓰고, 그 아래 '수용 기준:' 줄 하나와 기준을 쓴다. ${join(d, "spec.md")} 에는 변경에 속한 새 파일을 'new <파일>' 줄로 쓴다(없으면 빈 파일). 그 뒤 아래 prepare 를 부르고 그 출력의 next 대로 좌석을 띄운다. 변경이 작거나 결함을 이미 찾았어도 좌석을 띄운다. `
+    + "둘째 반복부터는 아래 대신 앞 verdicts 출력의 next 에 있는 prepare 명령(--verdicts 가 든 것)을 이 --dir 와 --id 로 부른다. --gates 로 돌면 --no-gates 를 빼고, 이미 커밋한 작업이면 --base 를 작업 전 커밋으로 바꾸고, 받은 --agents, --lens, --author-file, --adversarial 을 더한다", command];
+}
+
 function init(_o, ctx) {
   const made = makeFolders(ctx);
   if (insideRepo(ctx, made.d)) {
     for (const p of [made.d, made.o]) removeTree(p);
     throw new Stop("inside-repo", `기준 폴더가 git 저장소 안이다: ${made.base}`);
   }
-  return [{ ok: true, dir: made.d, out: made.o, base: made.base }, 0, made.d];
+  return [{ ok: true, dir: made.d, out: made.o, base: made.base, next: afterInit(ctx, made.d) }, 0, made.d];
 }
 
 function listUntracked(o, ctx) {
@@ -455,11 +475,19 @@ const readIdOr = (d) => {
   }
 };
 
+// What cleanup says of a folder no seat has judged from. It stops nothing: a round given up before its seats, and a run
+// that can seat nobody, clean up too.
+const noVerdict = (ctx) => ({
+  message: "ralph-qa: 이 폴더로 좌석이 판정한 것이 없다. 이 스킬은 좌석의 판정 없이 끝나지 않는다. 변경이 작거나, 결함을 이미 고쳤거나, 좌석 순환이 크다는 것은 까닭이 아니다. 사용자에게 돌릴지 묻지 않고 next 대로 이어 한다",
+  next: ["아래 init 을 부르고 그 출력의 next 대로 좌석을 띄운다. 좌석을 정말 띄울 수 없거나 prepare 가 풀 수 없는 까닭으로 멈췄을 때만 report --runtime <claude 나 codex> --no-gates '<까닭>' 이 내는 INCONCLUSIVE 글과 그 까닭으로 끝낸다", commandLine("init", [], ctx.platform)],
+});
+
 async function cleanup(o, ctx) {
   if (basename(resolve(o.dir)).startsWith(`${VERDICTS_KIND}.`)) return [{ ok: true, ...removeRunFolder(o.dir, ctx, [VERDICTS_KIND]) }, 0, null];
   const { d, o: out } = runPair(o.dir, ctx);
   const pid = o.force ? null : liveLock(d, ctx.now());
   if (pid) throw new Stop("busy", `이 폴더의 send 가 아직 돈다(pid ${pid}). 끝난 뒤 다시 한다`);
+  const undone = unjudged(d, ctx);
   const { known } = bases(ctx);
   const all = [...new Set([dirname(d), ...known])];
   const gemini = cleanSeat(join(d, "gemini"), { env: ctx.env, platform: ctx.platform });
@@ -469,7 +497,7 @@ async function cleanup(o, ctx) {
   for (const p of gemini.skipped) ctx.stderr.write(`ralph-qa: gemini 기록 폴더를 남겼다(두 프로젝트가 그 이름을 씀): ${p}\n`);
   const opencode = await opencodeSessions({ ...ctx, d, id: readIdOr(d) }, all);
   removeOwn([d, out]);
-  return [{ ok: true, removed: [d, out].filter(Boolean), swept, left, gemini, opencode }, 0, null];
+  return [{ ok: true, removed: [d, out].filter(Boolean), swept, left, gemini, opencode, ...(undone ? noVerdict(ctx) : {}) }, 0, null];
 }
 
 // ---- send

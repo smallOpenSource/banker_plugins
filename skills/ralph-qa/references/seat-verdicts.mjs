@@ -17,7 +17,7 @@
 import { appendFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Stop, bases, isFile, listDir, makeRunFolder, norm, runFolder } from "./run-folder.mjs";
+import { Stop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, runFolder } from "./run-folder.mjs";
 import { agentsOf, bare, findAnswer, keepsRecords, unrecorded } from "./seat-answers.mjs";
 import { fileOf, rawOf } from "./seat-files.mjs";
 import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
@@ -233,6 +233,15 @@ function preparedHere(o, ctx) {
   };
   const own = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n))).filter(mine);
   return own.reduce((n, d) => (!n || madeAt(d) > madeAt(n) ? d : n), null);
+}
+
+// Whether no seat has judged from the payload folder `d`: neither `--from <d>` nor a record written since it was made
+// (--answer and --seat name no folder). Not asked of another session's folder, nor of a gate folder an older version made.
+export function unjudged(d, ctx) {
+  const run = runIn(d);
+  if (run?.record || (run && run.session !== sessionOf(ctx.env)) || isFile(join(d, "evidence.md"))) return false;
+  const records = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => n.startsWith(`${VERDICTS_KIND}.`)).map((n) => join(base, n, FILE)));
+  return !records.some((file) => lstatOr(file)?.mtimeMs >= madeAt(d));
 }
 
 // A session that has its sub-agents on record takes no answer from a file: the call comes back as the one that reads
