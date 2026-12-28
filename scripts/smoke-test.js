@@ -836,6 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
+    path.join('skills', 'motion-graphic-setup', 'scripts', 'setup-check.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'modify', 'names', 'no-overlay', 'opinions',

@@ -235,30 +235,20 @@ hyperframes browser path     # 끝이 chrome-headless-shell.exe 여야 함
 - Windows 실측(2026-12-25, 같은 PC 와 SSH 세션, hyperframes 가 받은 `chrome-headless-shell`): `snapshot` 은 2초에서 4초 만에 종료 0 으로 PNG 3장을 냈고 4625 는 늘지 않았다.
 
 ## 4. 검증 (보고 의무)
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않으므로 오프라인에서도 돌린다. 몇 분 걸릴 수 있어 도구의 시간 제한을 600초로 준다.
 ```bash
-node -v                                                    # v22.x.x 이상 기대
-command -v ffmpeg >/dev/null && ffmpeg -version | head -1 || echo "시스템 ffmpeg 없음 — ffmpeg-static 폴백 확인"
-[ "$(uname -s)" = Linux ] && { fc-list ':charset=ac00' file 2>/dev/null | grep -q . && echo "한글 글꼴 있음" || echo "fontconfig 나 한글 글꼴 없음(3절의 Linux 줄로 설치). 글자가 안 그려져도 오류가 나지 않음"; }
-hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyperframes "$@"; fi; }
-D=$(hf doctor); R=$?; echo "$D"; echo "doctor 종료 $R"      # 진단(node, ffmpeg). 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
-hf skills check; echo "skills check 종료 $?"                 # 스킬셋 확인
-V=$(printf '%s\n' "${D:-}" | sed -n 's/.*Version  *\([0-9][0-9A-Za-z.-]*\).*/@\1/p' | head -1)
-command -v hyperframes >/dev/null && echo "hyperframes=전역 명령 있음" || echo "답에 그대로 옮길 줄: 전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: npm i -g hyperframes$V"
+bash "<S>/scripts/setup-check.sh"
 ```
-Windows PowerShell 에서는 아래 네 줄이 위의 `hf` 부터를 대신한다.
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 ```powershell
-$G = Get-Command hyperframes -ErrorAction SilentlyContinue
-$D = if ($G) { hyperframes doctor } else { npx hyperframes doctor }; $D; "doctor 종료 $LASTEXITCODE"   # 전역 설치가 없고 오프라인이면 이 줄과 다음 줄을 뺀다
-if ($G) { hyperframes skills check } else { npx hyperframes skills check }; "skills check 종료 $LASTEXITCODE"
-if ($G) { 'hyperframes=전역 명령 있음' } else { $V = if ("$D" -match 'Version\s+(\d[\w.-]*)') { '@' + $Matches[1] }; '답에 그대로 옮길 줄: 전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: npm i -g hyperframes' + $V }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
-- 전역 설치가 없고 0단계 확인이 오프라인이면 진단을 부르지 않는다. Unknown 에 "오프라인이라 hyperframes 진단을 하지 못함" 으로 적는다.
-- `skills check` 가 `fetch failed` 와 종료 1 이면 GitHub 에 닿지 못한 것이다. 스킬셋을 "없음" 이 아니라 "확인하지 못함" 으로 적는다.
-- 전역 명령이 없으면 hyperframes 를 "설치했다" 고 적지 않는다. 블록이 낸 `답에 그대로 옮길 줄:` 뒤의 글을 적는다.
-- 깔린 도구의 판을 보고에 적는다: node(`node -v`), ffmpeg(`-version` 첫 줄), hyperframes(`doctor` 의 `Version` 줄), 브라우저(`doctor` 의 `Chrome` 줄 경로에 든 판).
-
-4-field 보고: 변경(설치 경로·판·ffmpeg 확보 방식) / Evidence(위 출력) / 검증(`node -v`≥22 + `hyperframes doctor` 통과 + `skills check` 종료 0) / Unknown(권한·네트워크 제약으로 시스템 ffmpeg 불가 등, 가짜 성공 금지).
-블록이 `답에 그대로 옮길 줄:` 을 냈으면 그 뒤의 글을 Unknown 첫 줄에 그대로 옮긴다. 무엇이 되고 안 되는지 뒤에 다시 물어도 그 답에 그대로 옮긴다.
+- 명령마다 셸을 새로 띄워 node, ffmpeg, ffprobe, hyperframes, `doctor`, `skills check`, git, 한글 글꼴(Linux)을 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
+- 그 아래에 덧붙인다: 이번에 바꾼 것과 고른 설치 경로, 이번에 실패한 설치 명령과 그 종료 코드와 오류, 확인하지 않은 것(예: 실제 렌더). 물음에 답할 때는 물은 것만 덧붙인다.
+- 글에 없는 것을 된다고 적지 않는다. 전역 명령이 없다고 나오면 hyperframes 를 "설치했다" 고 적지 않는다.
+- PATH 를 고치는 명령은 글에 나온 줄만 준다. `setx PATH` 는 주지 않는다. 사용자의 PATH 를 덮거나 1024자에서 자른다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면(예: 정책이 `.ps1` 을 막음) 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 ## 함정
 - **RHEL8/Rocky8 dnf 모듈 nodejs 버전**: AppStream 스트림이 22 미만일 수 있음(사전 `dnf module list nodejs` 확인) → NodeSource 저장소 또는 `setup-node`(nvm) 로 위임.

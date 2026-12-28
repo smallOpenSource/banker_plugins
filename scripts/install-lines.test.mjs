@@ -153,13 +153,14 @@ test("브라우저 라이브러리를 까는 줄에 fontconfig 와 한글 글꼴
 });
 
 test("headless shell 을 마련하는 두 스킬의 검증 절이 Linux 의 한글 글꼴을 봄", () => {
-  for (const file of ["skills/motion-graphic-setup/SKILL.md", "skills/setup-playwright/SKILL.md"]) {
-    const check = section(file, "## 4. 검증");
-    assert.match(check, /^\[ "\$\(uname -s\)" = Linux \] && \{ fc-list ':charset=ac00' file 2>\/dev\/null \| grep -q \. && echo "[^"]+" \|\| echo "[^"]+"; \}/m, file);
-    // 마지막 줄이면 macOS 와 Windows 에서 블록이 늘 종료 1 이고, Linux 에서는 앞 명령의 실패를 가린다
-    const last = unitsOf(check).find((unit) => unit.includes("fc-list")).trim().split("\n").at(-1);
-    assert.doesNotMatch(last, /fc-list/, file);
-  }
+  // motion-graphic-setup 은 4절이 부르는 스크립트가 본다(setup-check.test.mjs 가 돌려 봄)
+  assert.match(read("skills/motion-graphic-setup/scripts/setup-check.sh"), /\[ "\$\(uname -s\)" = Linux \] \|\| return 0\n[^\n]*"fc-list ':charset=ac00' file"/);
+  const file = "skills/setup-playwright/SKILL.md";
+  const check = section(file, "## 4. 검증");
+  assert.match(check, /^\[ "\$\(uname -s\)" = Linux \] && \{ fc-list ':charset=ac00' file 2>\/dev\/null \| grep -q \. && echo "[^"]+" \|\| echo "[^"]+"; \}/m, file);
+  // 마지막 줄이면 macOS 와 Windows 에서 블록이 늘 종료 1 이고, Linux 에서는 앞 명령의 실패를 가린다
+  const last = unitsOf(check).find((unit) => unit.includes("fc-list")).trim().split("\n").at(-1);
+  assert.doesNotMatch(last, /fc-list/, file);
 });
 
 // 없는 이름으로 바꿔 돌린다. 이 PC 에 Xvfb 가 떠 있어도 답이 같다.
@@ -243,18 +244,12 @@ test("motion-graphic-setup 은 사용자 폴더에 프로젝트를 만들지 않
   }
 
   const check = section(file, "## 4. 검증");
-  assert.match(check, /^hf\(\) \{ if command -v hyperframes >\/dev\/null; then hyperframes "\$@"; else npx hyperframes "\$@"; fi; \}$/m);
-  assert.match(check, /^D=\$\(hf doctor\); R=\$\?; echo "\$D"; echo "doctor 종료 \$R"/m);
-  assert.match(check, /^hf skills check; echo "skills check 종료 \$\?"/m);
-  assert.match(check, /판을 보고에 적는다: node\([^\n]*ffmpeg\([^\n]*hyperframes\(/);
-  // npx 로만 쓴 것을 설치했다고 보고하지 않게 함
-  assert.match(check, /^command -v hyperframes >\/dev\/null && echo "[^"\n]*" \|\| echo "답에 그대로 옮길 줄: 전역 설치 없이[^"\n]*오프라인이면[^"\n]*npm i -g hyperframes\$V"$/m);
-  assert.match(check, /^if \(\$G\) \{ '[^'\n]*' \} else \{[^\n]*'답에 그대로 옮길 줄: 전역 설치 없이[^'\n]*오프라인이면[^'\n]*npm i -g hyperframes' \+ \$V \}$/m);
+  // 확인은 스크립트가 하고 글까지 완성해 냄(무엇을 재는지는 그 스킬의 setup-check.test.mjs 가 봄)
+  assert.match(check, /^bash "<S>\/scripts\/setup-check\.sh"$/m);
   // Claude Code 가 macOS 의 bash 3.2 에서 백틱이 든 명령을 거절한다
   assert.doesNotMatch(check.match(/^```bash\n([\s\S]*?)^```$/m)[1], /`/);
+  // npx 로만 쓴 것을 설치했다고 보고하지 않게 함
   assert.match(check, /"설치했다" 고 적지 않는다/);
-  // 4-field 보고 틀 뒤의 고정 줄로 두어 보고에서 빠지지 않게 함
-  assert.match(check, /^4-field 보고:[^\n]*\n블록이 `답에 그대로 옮길 줄:` 을 냈으면[^\n]*Unknown 첫 줄에 그대로 옮긴다/m);
 });
 
 test("hyperframes 에서 없어진 스킬에 일을 맡기지 않음", () => {
