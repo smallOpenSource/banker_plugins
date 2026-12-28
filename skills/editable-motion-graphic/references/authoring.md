@@ -17,7 +17,8 @@
 <프로젝트>/
   project.json              값
   scene.py                  물건과 움직임
-  screens/<이름>/index.html  판에 비치는 화면. 움직이지 않으면 screens/<이름>.png
+  screens/<이름>/index.html  판에 비치는 화면. 글자가 있으면 움직이지 않아도 이것
+  screens/<이름>.png         받은 사진이나 화면을 그대로 비출 때만
   ref/                      장면이 읽는 그림. 본뜰 그림과 재질 그림. 없어도 됨
   cache/                    렌더한 그림. 지우면 다시 만듦
   out/                      결과
@@ -128,7 +129,31 @@ def pose(s, t, p):
 
 ## 5. 화면
 
-움직이지 않는 화면은 PNG 한 장이면 된다. 움직이는 화면은 HTML 로 쓴다.
+화면은 HTML 로 쓴다. 움직이지 않아도, 글자 한 줄뿐이어도 같다.
+글자를 PNG 로 그려 넣지 않는다. 나중에 글자를 고칠 원본이 남지 않는다. PNG 는 받은 사진이나 화면을 그대로 비출 때만 쓴다.
+
+글자 한 줄만 있는 판은 예제의 `screens/main/index.html` 을 아래로 바꾼다. 글꼴 파일은 지우지 않는다. 움직이지 않으므로 스크립트가 없고 길이도 짧다.
+
+```html
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "Screen"; src: url("NotoSansKR-Bold.woff2"); }
+  body { margin: 0; }
+  #root { display: grid; place-items: center; width: 1280px; height: 800px;
+    background: #f4f6f9; color: #1d2433; font: 220px "Screen", sans-serif; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="0.1" data-width="1280"
+  data-height="800">출고 완료</div>
+</body>
+</html>
+```
+
+움직이는 화면은 시각을 받아 그린다.
 
 ```html
 <div id="root" data-composition-id="main" data-start="0" data-duration="3"

@@ -50,7 +50,7 @@ macOS 에는 `timeout` 명령이 없다(종료 127). 명령 앞에 붙이지 않
 curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https://sh.rustup.rs   # rust, cargo(4단계)
 ```
 
-- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
+- `curl -sSI` 는 머리만 받는다(본문을 받지 않음). 닿지 못하면 종료 코드가 0 이 아니다(HTTP 상태와 관계없음). 종료 127 은 `curl` 이 없는 것이라 오프라인이 아니다. OS 꾸러미 관리자로 깔고 다시 보거나, 깔 수 없으면 "curl 이 없어 확인하지 못함" 으로 적는다. `curl` 은 `HTTPS_PROXY` 를 따른다. 확인 줄은 `--ssl-no-revoke` 를 준다. Windows 의 Git Bash curl 도 Schannel 이라, 폐지 목록 서버에 닿지 못하는 망에서 폐지 확인이 실패하면 종료 60 이다(Windows 박스 실측). 다른 curl 은 이 깃발을 받고 무시한다(macOS curl 8.7.1, Rocky 8.10 curl 7.61.1 실측).
 - Windows PowerShell 에서는 같은 주소를 `curl.exe --ssl-no-revoke -sSI -o NUL --connect-timeout 5 --max-time 10 <주소>` 로 보고 `$LASTEXITCODE` 가 0 인지 본다(PowerShell 5.1 의 `curl` 은 `Invoke-WebRequest` 별칭이다). `curl.exe` 는 Windows 시스템 프록시를 따르지 않고 `HTTPS_PROXY` 만 따른다. `--ssl-no-revoke` 는 폐지 목록 서버에 닿지 못하는 망에서 Schannel 의 폐지 확인 실패를 오프라인으로 읽지 않게 한다. 닿는지만 보고 받은 내용은 쓰지 않으므로 이 확인에만 준다. `curl.exe` 가 없으면 `$LASTEXITCODE` 에 앞 명령의 값이 남으므로 `Get-Command curl.exe -ErrorAction SilentlyContinue` 로 먼저 보고, 없으면 확인하지 못한 것으로 적는다.
 - 사내 미러만 열린 망이면 확인 주소를 그 미러로 바꿔 본다.
 - OS 패키지 관리자(dnf, apt, brew, winget)의 단계는 자기 설정의 미러를 쓰므로 이 확인과 관계없이 시도하고, 실패하면 그 단계를 실패로 보고한다.
@@ -141,24 +141,24 @@ git config --global --get-all safe.directory
 등록하는 편을 고려).
 
 ## 6. Codex 배선
-`tomllib` 는 Python **3.11+** 표준 라이브러리다 - RHEL8/Rocky8 등은 기본 `python3` 가 3.6 인 경우가
-흔하므로(예: `docs-setup` 이 다루는 것과 같은 함정) 먼저 3.11+ 인터프리터를 고른다:
-```bash
-PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
-(cd ~ && "$PY" -c "import tomllib") 2>/dev/null || echo "⚠ tomllib 없음 - Python 3.11+ 설치 후 재시도(setup-python 참고)"   # 홈에서: -c, -m, 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-```
-그 `$PY` 로 패치한다. `sandbox_mode` 치환은 **첫 `[` 테이블 헤더 이전(root 영역)만** 대상으로 삼아
+**있는 `python3` 를 쓰고 새로 깔지 않는다.** 고친 TOML 은 3.11 이상이면 표준 라이브러리 `tomllib` 로,
+그보다 낮으면(macOS 기본 3.9, RHEL8 기본 3.6) `codex mcp list` 가 읽는지로 확인한다. `python3` 이 하나도 없을 때만 setup-python 스킬로 깐다. `sandbox_mode` 치환은 **첫 `[` 테이블 헤더 이전(root 영역)만** 대상으로 삼아
 `[profiles.*]` 하위의 같은 이름 override(예: 프로필별 `read-only` 강제)를 절대 건드리지 않는다(멱등):
 ```bash
-(cd ~ && "$PY" <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
-import os, re
+PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3)"
+(cd ~ && "$PY" - <<'EOF'   # 홈에서: 표준 입력 스크립트는 지금 폴더의 모듈을 먼저 불러온다
+import os, re, shutil, subprocess, sys
 from pathlib import Path
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    tomllib = None   # Python 3.11 미만. 아래에서 codex 로 확인
 
 CFG = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 CFG.parent.mkdir(parents=True, exist_ok=True)
 text = CFG.read_text(encoding="utf-8") if CFG.exists() else ""
-if text:
+old = text
+if tomllib:
     tomllib.loads(text)  # 사전 검증
 
 # root 영역 = 첫 '[' 테이블 헤더 이전까지만 - [profiles.*] 하위 동명 키는 손대지 않는다
@@ -175,9 +175,22 @@ text = head + tail
 if "[sandbox_workspace_write]" not in text:
     text += '\n[sandbox_workspace_write]\nnetwork_access = true\n'
 
-tomllib.loads(text)  # 패치 후 재검증
+if tomllib:
+    tomllib.loads(text)  # 패치 후 재검증
 CFG.write_text(text, encoding="utf-8")
-print("✓ sandbox_mode=workspace-write, network_access=true:", CFG)
+how = "tomllib 로 확인함"
+if not tomllib:
+    codex, how = shutil.which("codex"), "TOML 은 미확인: codex 를 돌리지 못함"
+    try:
+        r = subprocess.run([codex, "mcp", "list"], env=dict(os.environ, CODEX_HOME=str(CFG.parent)), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60) if codex else None
+    except (OSError, subprocess.TimeoutExpired):
+        r = None
+    if r and r.returncode not in (0, 126, 127):
+        CFG.write_text(old, encoding="utf-8")
+        sys.exit("codex mcp list 종료 %d. 원래 글로 되돌림: %s\n%s" % (r.returncode, CFG, r.stdout.decode("utf-8", "replace")[-600:]))
+    if r and r.returncode == 0:
+        how = "codex mcp list 종료 0"
+print("✓ sandbox_mode=workspace-write, network_access=true (%s): %s" % (how, CFG))
 EOF
 )
 ```
@@ -234,8 +247,8 @@ python3 "<S>/scripts/claude-sandbox.py" "$S"
   된다** - 둘을 같은 것으로 안내하지 않는다.
 - **socat 누락**: bwrap 만 있고 socat 이 없으면 Claude 샌드박스의 네트워크 프록시 릴레이가 동작하지
   않을 수 있다(socat 이 그 릴레이를 담당).
-- **tomllib 는 Python 3.11+ 전용**: RHEL8/Rocky8 기본 `python3`(3.6)로 그대로 돌리면
-  `ModuleNotFoundError` - 위 `$PY` 선택 스니펫을 반드시 거친다.
+- **`tomllib` 때문에 Python 을 깔지 않는다**: 묶음이 없는 Intel Mac 에서 Homebrew 의 `python@3.12` 는
+  소스 빌드라 20분 넘게 돌며 PC 를 멈추게 했다(2026-12-28 실측). 6단계는 있는 `python3` 로 된다.
 - **config.toml 패치 범위**: `sandbox_mode` 치환은 첫 `[` 헤더 이전(root)만 대상이라 `[profiles.*]`
   하위 override 는 건드리지 않는다 - 그래도 패치 후 `grep -n sandbox_mode "${CODEX_HOME:-$HOME/.codex}/config.toml"` 로
   한 번 눈으로 확인하는 습관을 권장한다.

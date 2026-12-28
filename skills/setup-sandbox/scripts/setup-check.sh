@@ -74,7 +74,20 @@ check_git() {
   else see 20 git 'git config --global --get-all safe.directory' "git safe.directory $(printf '%s' "$OUT" | tr '\n' ' ')" '' '없음(git 을 먼저 깖)'; fi
 }
 
-# config.toml 을 Python 3.11 이상의 tomllib 로 읽음. 그런 Python 이 없으면 종료 3
+# 최상위의 sandbox_mode 와 [sandbox_workspace_write] 의 network_access 줄
+toml_rows() {
+  { sed -n '/^[[:space:]]*\[/q; /^sandbox_mode[[:space:]]*=/p' "$BK_TOML"
+    sed -n '/^\[sandbox_workspace_write\]/,/^\[/ { /^network_access[[:space:]]*=/p; }' "$BK_TOML"; } | tr '\n' ',' | sed -e 's/,$//' -e 's/,/, /g'
+}
+# Python 3.11 이상이 없을 때 config.toml 을 Codex 가 읽는지 봄
+toml_by_codex() {
+  local try='codex mcp list'
+  ask 60 codex "$try"
+  if [ "$MODE" = none ]; then say no "Codex 설정 파일의 TOML: 미확인($BK_TOML). 읽어 볼 Python 3.11 이상도 codex 도 찾지 못함"
+  elif [ "$CODE" = 0 ]; then say ok "Codex 가 설정 파일을 읽음: $BK_TOML ($(toml_rows)) (\`$try\`, 종료 0)"
+  else unsure "Codex 설정 파일의 TOML($BK_TOML)" "$try"; fi
+}
+# config.toml 을 Python 3.11 이상의 tomllib 로 읽음
 check_toml() {
   local mode
   if [ ! -f "$BK_TOML" ]; then say note "Codex 설정 파일이 이 확인 때 없음: $BK_TOML"; return; fi
@@ -83,7 +96,7 @@ check_toml() {
     [ -n "$OUT" ] && break
   done
   if [ -n "$(pick '^sandbox_mode=.*')" ]; then say ok "Codex 설정 파일의 TOML 이 맞음: $BK_TOML ($(pick '^sandbox_mode=.*'))"
-  elif [ -z "$OUT" ]; then say no "Codex 설정 파일의 TOML: 미확인($BK_TOML). Python 3.11 이상을 찾지 못함. setup-python 스킬로 깐 뒤 이 확인을 다시 돌림"
+  elif [ -z "$OUT" ]; then toml_by_codex
   else say no "Codex 설정 파일의 TOML 이 틀림: $BK_TOML, 오류: $(printf '%s\n' "$OUT" | tail -n 1). 칠 명령: 없음(그 줄을 고침)"; fi
 }
 check_codex() {

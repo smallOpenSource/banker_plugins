@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { searchedWords } from './web-log.mjs';
+import { lfmPages, searchedWords } from './web-log.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.join(HERE, 'interview.mjs');
@@ -677,7 +677,7 @@ const THREE = lfmAt('https://a.example/x', 'https://b.example/x', 'https://b.exa
 const withMasters = (masters, more) => Object.assign(draft(E(1), P(2)), { masters }, more);
 
 test('웹이 되면 lfm 을 부르지 않은 masters 를 ask 가 돌려보내고, 묻지 않는 final 도 한 번 돌려보냄', () => {
-  const steps = /\n\[다음 할 일\] lfm 을 부름[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만[^]*그 사실을 적은 글이 나오므로 손으로 쓰지 않음: node /;
+  const steps = /\n\[다음 할 일\] lfm 을 부름[^]*Skill\("banker:lfm"\)[^]*\$banker:lfm[^]*lfm[\\/]SKILL\.md[^]*턴을 끝내지 않음[^]*\{"failed": [^]*실제로 연 주소만[^]*그 사실을 적은 글이 나옴\. 사용자에게 묻거나 턴을 끝내지 않음\.[^\n]*손으로 쓰지 않음: node /;
   for (const masters of [undefined, '', [], '전문가 작업 방식 조사 못 함: 이번 턴에서 lfm 을 부르지 않음', '전문가 작업 방식 조사 못 함: 그룹 6곳이 모두 403']) {
     refused(withMasters(masters), steps);
     const auto = run('final', draftFile(withMasters(masters, { items: [E(1), I(2)] })), '--auto');
@@ -693,15 +693,15 @@ test('못 마친 lfm 은 연 주소 셋과 저마다의 결과가 있어야 지�
   for (const why of ['lfm 을 부르지 않음', '시간이 부족함', '조사를 생략함', '이번에는 lfm 을 실행하지 않음', '건너뜀']) refused(withMasters({ failed: why, opened: THREE }), /전문가 작업 방식만 모자람/);
   passes(withMasters({ failed: '세 곳 모두 연결 시간 초과', opened: THREE }));
   refused(withMasters({ failed: '', opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
-  refused(withMasters({ failed: '모두 404' }), /lfm 이 연 곳 0곳/);
-  refused(withMasters({ failed: '모두 404', opened: THREE.slice(1).concat(THREE[1]) }), /lfm 이 연 곳 2곳[^]*lfm 으로 돌아가[^\n]* 1곳 더 열어 읽음\. 주소를 지어내지 않음/);
+  refused(withMasters({ failed: '모두 404' }), /lfm 이 연 곳으로 센 것 0곳/);
+  refused(withMasters({ failed: '모두 404', opened: THREE.slice(1).concat(THREE[1]) }), /lfm 이 연 곳으로 센 것 2곳[^]*lfm 으로 돌아가[^\n]* 1곳 더 열어 읽음\. 주소를 지어내지 않음/);
   refused(withMasters({ failed: '모두 404', opened: [{ url: '검색 결과', result: '없음' }].concat(THREE) }), /opened 는 줄마다/);
   refused(withMasters({ failed: '모두 404', opened: [{ url: 'https://d.example' }].concat(THREE) }), /opened 는 줄마다/);
 });
 
 test('인터뷰 항목을 조사한 주소는 lfm 이 연 자리로 세지 않음', () => {
   const research = [LAWS, { items: [1], opened: 'https://example.com/a', result: '읽음' }];
-  refused(withMasters({ failed: '모두 404', opened: lfmAt('https://law.example/act', 'https://copy.example/act/', 'https://a.example/x') }, { research }), /lfm 이 연 곳 1곳/);
+  refused(withMasters({ failed: '모두 404', opened: lfmAt('https://law.example/act', 'https://copy.example/act/', 'https://a.example/x') }, { research }), /lfm 이 연 곳으로 센 것 1곳[^\n]*2곳은 인터뷰 항목의 조사에도 쓴 주소이고, 이 실행에는 세션 기록이 없어 lfm 이 연 것인지 가릴 수 없어 세지 않음/);
 });
 
 // ---------- 조사가 모자라도 스크립트의 글이 나와, 손으로 쓴 글로 새지 않음 ----------
@@ -736,7 +736,7 @@ test('막혀서 손글을 보낸 세션의 초안: 두 번까지 돌려보내고
     const file = draftFile(Object.assign({}, SESSION, { masters })), first = run('ask', file), same = run('ask', file), second = run('ask', file);
     assert.deepEqual([first.code, same.code], [1, 1]);
     assert.match(same.out, /^앞의 안내 뒤에 masters 가 그대로임[^]*\n\[다음 할 일\] lfm 으로 돌아가/);
-    assert.match(first.out, /^항목은 모두 맞고 전문가 작업 방식만 모자람[^\n]*lfm 이 연 곳 0곳[^\n]*\n\[다음 할 일\] lfm 으로 돌아가[^\n]* 3곳 더/);
+    assert.match(first.out, /^항목은 모두 맞고 전문가 작업 방식만 모자람[^\n]*lfm 이 연 곳으로 센 것 0곳[^\n]*\n\[다음 할 일\] lfm 으로 돌아가[^\n]* 3곳 더/);
     assert.equal(second.code, 0, second.out + second.err);
     assert.match(body(second.out), SHORT);
     assert.match(body(second.out), /요구사항을 마치기 전에 더 조사함\n[^]*\n\n## 가정 [^]*\n\*\*모호도 7\/12 = 58\.3%/);
@@ -813,6 +813,60 @@ test('세션 기록에서 실제로 검색한 글만 읽음. 두 런타임 모�
   assert.deepEqual(searchedWords({ CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's' }), ['one two', '셋 넷']);
   assert.deepEqual(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 's' }), ['five six', curl, 'seven', 'eight']);
   assert.equal(searchedWords({ CODEX_HOME: home, CODEX_THREAD_ID: 'none' }), null);
+});
+
+// 2026-12-28 Windows 세션(156w): lfm 이 연 세 곳을 항목의 조사에도 썼는데 "lfm 이 연 곳 0곳" 으로 돌려보내자, 풀 수 없다고 보고 손으로 쓴 질문을 보내고 턴을 끝냄
+const PLACES = ['https://basecamp.com/handbook/benefits-and-perks', 'https://www.leavebalance.com/blog/how-to-track-employee-leave/', 'https://ko.wikisource.org/wiki/근로기준법'];
+const LFM_ENDED = {
+  research: PLACES.map((url) => ({ items: [1], opened: [url], result: '읽음' })),
+  masters: [{ failed: '그룹 2곳뿐이라 공통 관행을 세우지 못함. 검사도 관행 대조까지 끝내지 못함', opened: PLACES.map((url) => ({ url, result: '읽음' })) }]
+};
+const at = (s) => new Date(Date.UTC(2026, 11, 28, 6, 0, s)).toISOString();
+const toolRow = (sec, id, name, input) => ({ timestamp: at(sec), message: { content: [{ type: 'tool_use', id, name, input }] } });
+const resultRow = (sec, id, content, code) => ({ timestamp: at(sec), toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+const visit = (sec, id, url, code = 200) => [toolRow(sec, id, 'WebFetch', { url }), resultRow(sec, id, 'x', code)];
+function logged(rows, sub, fn) {
+  const home = fs.mkdtempSync(path.join(ROOT, 'lfm-log-')), base = path.join(home, 'projects', 'p');
+  const put = (file, list) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, list.map((r) => JSON.stringify(r) + '\n').join('')); };
+  put(path.join(base, 's1.jsonl'), rows);
+  put(path.join(base, 's1', 'subagents', 'a.jsonl'), sub);
+  const env = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: 's1' }, had = Object.fromEntries(Object.keys(env).map((k) => [k, ENV[k]]));
+  Object.assign(ENV, env);
+  try { return fn(env); } finally { Object.entries(had).forEach(([k, v]) => { if (v === undefined) delete ENV[k]; else ENV[k] = v; }); }
+}
+const FOLDER = 'C:\\tmp\\banker-lfm-B0rLHx';
+const lfmRun = (urls) => [resultRow(10, 'new', FOLDER)].concat(urls.flatMap((u, i) => visit(11 + i, 'f' + i, u)), resultRow(20, 'clean', '임시 폴더를 지움: ' + FOLDER));
+
+test('lfm 이 정말 연 곳은 항목의 조사에 다시 써도 세고, 모자란 사실을 적은 글이 바로 나옴', () => logged(lfmRun(PLACES), [], () => {
+  const text = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED));
+  assert.match(text, /\n## 전문가 작업 방식\n\n- 전문가 작업 방식 조사 못 함: 그룹 2곳뿐[^\n]*\n- 연 곳: https:\/\/basecamp\.com[^]*\n## 질문 /);
+  const bare = passes(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED, { masters: { failed: '검사를 마치지 못함' } }));
+  assert.match(bare, /\n- 연 곳: https:\/\/basecamp\.com\/handbook\/benefits-and-perks 본문을 받음, /, 'opened 를 빠뜨려도 기록에서 채움');
+}));
+
+test('기록에 lfm 이 연 것으로 나오지 않는 주소는 세지 않고, 그래도 끝에는 반드시 보낼 글이 나옴', () => {
+  const file = draftFile(Object.assign(draft(E(1, { url: PLACES[0] }), P(2)), LFM_ENDED)), tail = / 그 사실을 적은 글이 나옴\. 사용자에게 묻거나 턴을 끝내지 않음\. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: node "[^\n]*items\.json"\n$/;
+  const outs = logged(lfmRun([]).concat(PLACES.flatMap((u, i) => visit(30 + i, 'late' + i, u))), PLACES.flatMap((u, i) => visit(40 + i, 'sub' + i, u)), () => [1, 2, 3, 4].map(() => once(ROOT, 'ask', file)));
+  assert.deepEqual(outs.map((r) => r.code), [1, 1, 1, 0], outs.map((r) => r.out).join('\n'));
+  outs.slice(0, 3).forEach((r) => assert.match(r.out, tail));
+  assert.match(outs[1].out, /센 것 0곳[^\n]*3곳은 인터뷰 항목의 조사에도 쓴 주소이고, 세션 기록에 lfm 을 하는 동안 연 것으로 나오지 않아 세지 않음/);
+  assert.match(outs[1].out, /그대로면 한 번 더 돌려보낸 뒤에 그 사실을/);
+  assert.match(outs[2].out, /조사가 모자라도 다음 실행에서는 그 사실을/);
+  assert.match(outs[3].out, /^\[보낼 글\]\n[^]*\n- 조사를 마치지 못함[^]*\n- 항목을 조사하며 이미 연 곳: https:\/\/basecamp/);
+});
+
+test('돌려보내는 글이 말한 횟수 안에 보낼 글이 나옴. 꼴이 틀린 채여도 같음', () => {
+  const file = draftFile(draft(E(1, { url: '' }), P(2)));
+  for (let left = 4; left >= 0; left--) assert.ok(once(ROOT, 'ask', file).out.includes(left ? `많아야 ${left}번 더 돌려보낸 뒤에는 그 사실을 적은 글이 나옴` : '다음 실행에서는 그 사실을 적은 글이 나옴'), String(left));
+  assert.equal(once(ROOT, 'ask', file).code, 0);
+});
+
+test('lfm 이 연 쪽은 폴더를 만든 줄부터 지운 줄까지, 하위 에이전트는 그 사이 시각만 셈', () => {
+  const rows = visit(1, 'a', 'https://before.example/').concat(lfmRun(['https://in.example/a']), visit(30, 'z', 'https://after.example/'));
+  const sub = visit(5, 's0', 'https://sub-before.example/').concat(visit(15, 's1', 'https://sub-in.example/', 404), visit(25, 's2', 'https://sub-after.example/'));
+  logged(rows, sub, (env) => assert.deepEqual(lfmPages(env).map((p) => [p.url, p.ok]), [['https://in.example/a', true], ['https://sub-in.example/', false]]));
+  logged(visit(1, 'a', 'https://a.example/'), sub, (env) => assert.deepEqual(lfmPages(env), []));
+  assert.equal(lfmPages({}), null);
 });
 
 test('masters 를 두 번 적었거나 M-n 줄과 failed 를 섞은 파일은 그 까닭을 알림', () => {

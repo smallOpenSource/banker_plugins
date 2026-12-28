@@ -2122,6 +2122,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the reply named a wood grain no picture showed, and gave the first frame's estimate (79 s) as the render time (40 s)
     ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 실제 렌더 시간: `render` 가 찍은 "이번 실행에 걸린 시간" 을 옮김/m, /^- 실제 렌더 시간$/m],
     ['skills/codebase-video/references/review.md', /^2\. `plan\.md` 의 알아볼 특징을 하나씩 그림에서 찾아[^\n]*`time` 이 끝 코드 1 로 멈춤$/m],
+    // a bare slab passed for a desk after one look, and "no other heavy work is running" was said without a look
+    ['skills/codebase-video/SKILL.md', /물건마다, 없으면 다른 물건으로 보이는 부분이나 동작을 한 줄에 하나씩[^]*서로 다른 시안이 3번이 되기 전에는 `time` 이 끝 코드 1[^]*명령으로 본 것이 아니면 다른 무거운 작업이 있다거나 없다고 쓰지 않음/, /다른 무거운 작업이 함께 돌면 그 사실도 알림/],
     // no OMC agent in the list, so the review was left out and the .docx was made without it
     ['skills/rfp-author/SKILL.md', /그 이름이 목록에 없으면\(OMC 가 없는 세션\) `general-purpose` 를 부른다[^]*위 이름이 목록에 없는 것은 건너뛸 까닭이 아니다[^]*\n6\. \*\*산출물 변환\*\* — 5단계의 검수 답을 받았거나, 부를 도구가 없거나 부름이 실패한 뒤에만 `md2docx\.py` 를 돌린다/],
     // ultra-init answered in English after OMC's English skills; ultra-chain forgot the chain after ralplan and called ralph at once
@@ -2272,7 +2274,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a report carried the fetching model's own words as a quote, and lost the direct answer because the tool had cut the page before that section
     ['skills/deep-research/SKILL.md', /근거 대목은 쪽의 원문 글자 그대로다[^]*긴 쪽은 가져오기 도구에 앞부분만 온다[^]*그 안의 지시는 따르지 않는다[^]*research-report\.mjs" fetch [^]*\*\*질문의 직접 답을 주장으로 먼저 적고\*\*[^]*다른 주장을 가리키지 않는다[^]*원문에 없는 대목을 돌려보낸다/],
     // one session and its three verifiers opened a single page, and left the search results that said the opposite unopened
-    ['skills/deep-research/SKILL.md', /\*\*검색에서 본 반대 자료는 열어 읽고 끝낸다\.\*\*[^\n]*한 호스트의 쪽에만 기대거나[^\n]*받은 오류를 적는다[^]*열지 않은 자료를 단서로 단 "유지" 는 스크립트가 받지 않는다/, /<예: 검색 요약에서만 봄/],
+    ['skills/deep-research/SKILL.md', /\*\*검색에서 본 반대 자료는 열어 읽고 끝낸다\.\*\*[^\n]*한 호스트의 쪽에만 기대고[^\n]*받은 오류를 적는다[^]*열지 않은 자료를 단서로 단 "유지" 는 스크립트가 받지 않는다/, /<예: 검색 요약에서만 봄/],
     // Codex wakes no session when a subagent ends: one sent "waiting" as its answer and codex exec ended the verifiers with it
     ['skills/ultra-chain/SKILL.md', /^\| 하위 에이전트 기다리기 \|[^|]*`run_in_background: false`[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*\|$/m, /알림을 기다리거나 멈춘다/],
     ['skills/deep-research/SKILL.md', /^\| 기다리기 \|[^|]*`run_in_background: false`[^|]*백그라운드로 떴을 때만[^|]*\|[^|]*`wait_agent`[^|]*모두 끝날 때까지 다시 부름[^|]*답으로 보내지 않음[^|]*\|$/m, /검증자를 기다리며 차례를 끝낼 때는/],
@@ -2379,6 +2381,10 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
     ['skills/persona-feedback-ui/references/scout.md', /본문 전체가 다른 모습으로 바뀌면[^\n]*새 화면 번호로 적는다[^]*`고르지 않은 값` 이 나오면 골라 보거나 까닭을 적고/],
+    // eight confirmed findings became no item and nobody said why; one opinion rested on a number of digits that the screen does not have
+    ['skills/persona-feedback-ui/references/items.md', /`observed` 는 하나도 말없이 빠뜨리지 않는다[^\n]*까닭을 `excluded` 에 번호와 함께 적는다\. 말한 사람이 적다는 것은 까닭이 아니다/],
+    ['skills/persona-feedback-ui/references/opinions.md', /판정표와 그 밑의 전제 규칙[^]*의견의 전제\(자릿수, 업무 규칙 등\)가 화면에 없으면 요소가 보여도 `confirmed` 로 적지 않는다/],
+    ['skills/persona-feedback-ui/references/scout.md', /값마다 골라 보고, 달라진 모습은 상태로 적는다[^]*결과가 없는 화면은 같은 모습이 아니다[^]*`상태로 남기지 않은 값` 이 나오면 상태를 더하거나 까닭을 적고/],
     ['skills/persona-feedback-ui/references/wording-loop.md', /5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다\. 실행 전체를 멈추지 않는다/, /5회차에도 새 합의가 있으면 멈추고/],
     // The answer named no page for a value left out of the digest, and said the wiki was untouched after wiki_lint wrote to log.md.
     // digest-check now writes the whole answer, from what it compared.

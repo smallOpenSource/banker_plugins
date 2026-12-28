@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { removeProfile } from './lib/browser-adapter.mjs';
-import { choiceLines, noteChoices, unchosen } from './lib/choices.mjs';
+import { choiceLines, noteChoices, noteShown, unchosen, unkept } from './lib/choices.mjs';
 import { createRun, writeJson } from './lib/run-state.mjs';
 import { main } from './pf.mjs';
 
@@ -30,6 +30,32 @@ test('the same field in each row of a table is one, and a tab is chosen by a pre
   noteChoices(session, [field('#t-새', '', ['새 글 2', '지난 글', '보관'], '새 글 2', at)], '#t-보관');
   assert.deepEqual(left(session), [['#t-새', ['지난 글']]]);
   assert.deepEqual(left(session, { steps: [{ do: 'click', selector: '#t-지난 글' }] }), []);
+});
+
+test('a value that changed the screen needs a state or a line in coverage.json, the first value and one that changed nothing do not', () => {
+  const session = { choices: {} }, floors = (now) => [field('#floor', '층', ['모든 층', '2층', '4층'], now)];
+  const choose = (from, to, changed, shown) => { noteChoices(session, floors(from)); noteChoices(session, floors(to)); noteShown(session, floors(from), floors(to), { pressed: '#floor', by: '#floor', changed, shown }); };
+  const lost = (told) => unkept(session, told).map((c) => c.left);
+  choose('모든 층', '2층', ['#floor'], 9);
+  assert.deepEqual(lost(), []);
+  choose('2층', '4층', ['#floor', '#seats'], 3);
+  choose('4층', '모든 층', ['#seats'], 9);
+  assert.deepEqual(lost(), [['4층(보이는 것 3개)']]);
+  assert.deepEqual(lost({ steps: [{ do: 'fill', selector: '#floor', value: '4층' }] }), []);
+  assert.deepEqual(lost({ steps: [{ do: 'click', selector: '#floor' }] }), [['4층(보이는 것 3개)']]); // a press on the select chooses nothing
+  assert.deepEqual(lost({ unpressed: [{ selector: '#floor', reason: '같은 틀' }] }), []);
+  assert.deepEqual(choiceLines(unkept(session), '상태로 남기지 않은 값'), ['상태로 남기지 않은 값\t층\t#floor\t4층(보이는 것 3개)']);
+  for (const v of session.choices['#floor 층'].values) delete v.start;
+  assert.deepEqual([lost(), unkept({})], [[], []]); // explore.json of an older version
+});
+
+test('a tab counts as kept by a press on it or on its label', () => {
+  const session = { choices: {} }, tabs = (now) => [field('#t-새', '', ['새', '보관'], now, (l) => `#t-${l}`)];
+  noteChoices(session, tabs('새'));
+  noteChoices(session, tabs('보관'), '#t-보관');
+  noteShown(session, tabs('새'), tabs('보관'), { pressed: '#t-보관', by: 'label.old', changed: ['#list'], shown: 4 });
+  assert.deepEqual(unkept(session).map((c) => c.left), [['보관(보이는 것 4개)']]);
+  for (const selector of ['#t-보관', 'label.old']) assert.deepEqual(unkept(session, { steps: [{ do: 'click', selector }] }), []);
 });
 
 test('a field with very many values, and very many fields, stay short in the file and on the screen', () => {
@@ -90,6 +116,19 @@ describe('in the browser', { skip: SKIP }, () => {
     const good = await pf('preflight');
     assert.equal(good.code, 0, good.err);
     assert.doesNotMatch(good.out, /본문이 하나도/); // a filtered list is a state of its screen
+  });
+
+  test('preflight asks for the state of a value that left the list empty, once, with what was not chosen', LONG, async () => {
+    await pf('explore', 'open');
+    const act = await pf('explore', 'act', 'fill', '--selector', '#floor', '--value', '4');
+    assert.equal(act.code, 0, act.err);
+    plan({ S01: { a: [] } }, ['#year']);
+    const stopped = await pf('preflight');
+    assert.equal(stopped.code, 1);
+    assert.match(stopped.err, /고르지 않은 값\t[^\n]*#window\t안쪽\n[^\n]*explore 로 하나씩 골라 보고[^\n]*\n상태로 남기지 않은 값\t층\t#floor\t4층\(보이는 것 \d+개\)\n[^\n]*결과가 없는 화면인지 다시 봄\n[^\n]*까닭을 적은 뒤 다시 실행\n$/);
+    plan({ S01: { a: [], none: [{ do: 'fill', selector: '#floor', value: '4' }] } }, ['#year', '#window']);
+    const good = await pf('preflight');
+    assert.equal(good.code, 0, good.err);
   });
 
   test('preflight names a state that shows nothing of the only screen, and is quiet once it has a number of its own', LONG, async () => {

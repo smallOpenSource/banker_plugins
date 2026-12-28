@@ -82,7 +82,8 @@ test("a finished chain: the ledger's headline first, a row per stage, both decla
   assert.doesNotMatch(before, /다음 차례/);
   assert.match(before, /final\.md 에 있음/);
   assert.equal(readFileSync(join(dir, "final.md"), "utf8"), `${sent}\n`);
-  assert.match(tail, /글자 그대로 마지막 답으로 보냄/);
+  assert.match(tail, /^\[지금 할 일\] 사용자는 이 출력을 보지 못함[^\n]*글자 그대로 마지막 답으로 보냄[^\n]*\n$/);
+  assert.ok(tail.includes(`답의 첫 줄은 "${sent.split("\n")[0]}"`));
   assert.match(readFileSync(join(dir, "index.html"), "utf8"), /<h1>ultra-chain 과정<\/h1>/, "the page is made again");
 });
 
@@ -157,6 +158,16 @@ test("what changed comes from git: staged, unstaged and new files, commits, bran
   assert.ok(sent.includes(`- 게이트 기록 폴더: 남아 있음(${gates})\n`));
   rmSync(gates, { recursive: true });
   assert.match((await finalOf(dir)).sent, /- 게이트 기록 폴더: 남아 있지 않음\n/);
+});
+
+test("a research stage that ended without lfm's results is put before a person, in the last answer and on the page", async () => {
+  const short = { places: 0, said: "lfm 생략", backs: 2 };
+  const events = [FULL[0], { stage: "research", status: "note", lfmBack: 1 }, { stage: "research", status: "note", lfmBack: 2 }, { stage: "research", status: "done", summary: "조사 끝", lfmShort: short }, ...FULL.slice(2)];
+  const dir = runWith(events, { files: { ...REPORTS, "01-masters.md": "lfm 생략\n" } });
+  const { sent } = await finalOf(dir);
+  assert.equal(sent.split("\n")[0], "완료. 사람이 볼 것 2건");
+  assert.match(section(sent, "사람이 볼 것"), /^\n1\. 전문가 작업 방식 조사를 마치지 못함\. 까닭: 2번 돌려보냈으나 [^\n]*적힌 주소는 0곳임\. lfm 을 불렀는지는 장부가 확인하지 못함\. 파일의 첫 줄: lfm 생략 \(`01-masters\.md`\)\n/);
+  assert.match(readFileSync(join(dir, "index.html"), "utf8"), /전문가 작업 방식 조사를 마치지 못함/);
 });
 
 test("a preview on record gives its address and the command that ends it", async () => {

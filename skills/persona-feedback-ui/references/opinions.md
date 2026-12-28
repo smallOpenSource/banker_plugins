@@ -81,7 +81,7 @@ node "<S>/scripts/pf.mjs" opinions check --run "<실행 폴더>"
 의견을 쓰지 않은 검토 에이전트가 의견마다 화면과 대조한다.
 
 - 한 에이전트에 의견 15건까지 맡긴다. 같은 화면의 의견은 한 에이전트에 모은다.
-- 받는 것: 맡은 의견, 그 화면의 그림과 `agents/screens/<화면>.json`, 아래 판정표. 다른 화면에 있는지 찾을 때 볼 나머지 화면 파일의 경로
+- 받는 것: 맡은 의견, 그 화면의 그림과 `agents/screens/<화면>.json`, 아래 판정표와 그 밑의 전제 규칙. 다른 화면에 있는지 찾을 때 볼 나머지 화면 파일의 경로
 - 쓰는 것: `agents/verdicts-<번호>.json`. 의견 번호, `verdict`, `verdictReason` 만
 - 하지 않는 일: 의견의 글 고치기. 의견이 옳은지 판단하기. 화면에 있는지만 본다
 
@@ -91,6 +91,8 @@ node "<S>/scripts/pf.mjs" opinions check --run "<실행 폴더>"
 | `screen-wide` | 한 요소가 아니라 화면 전체에 대한 의견 |
 | `route-mismatch` | 내용은 있으나 다른 화면이나 상태에 있음 |
 | `not-found` | 화면에서 찾지 못함 |
+
+의견의 전제(자릿수, 업무 규칙 등)가 화면에 없으면 요소가 보여도 `confirmed` 로 적지 않는다. `not-found` 로 적고 `verdictReason` 에 화면에 없는 전제를 적는다. 예: 자릿수 안내가 없는데 "여섯 자리를 넣기엔 칸이 짧다".
 
 1. 세션이 판정을 `opinions.json` 에 옮긴다. `route-mismatch`, `not-found` 에는 까닭을 적는다.
 2. 이 두 판정의 의견은 같은 사람으로 한 번만 다시 만든다. 원문은 같은 번호로 `discarded` 에 옮기고 새 의견의 `attempt` 를 2로 적는다.

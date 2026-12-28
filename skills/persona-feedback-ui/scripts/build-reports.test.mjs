@@ -71,6 +71,16 @@ test('report writes both pages from the answers, the pictures and the comparison
   assert.match(limitsOf(pages[F01]), /시안과 같음 5건, 의도한 차이 0건, 시안과 다름 0건/);
 });
 
+test('a finding that became no item stands in 01 with its reason, and nothing is said when there is none', async (t) => {
+  const dir = await reported(t, { before: (f) => { f['screen-plan.json'].screens[0].observed = ['저장한 시각이 없음']; f['items.json'].items[1].opinions = ['O01']; f['items.json'].items[3].userObservations = []; f['items.json'].excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 <화면> 에서 알 수 없음' }]; } });
+  const good = pagesOf(dir), part = between(good[F01], '<h2 id="excluded">', '<h2 id="');
+  assert.match(textOf(part), /항목으로 만들지 않은 지적 .*합성 02 .*실제 사용자 관찰 U01: 저장 뒤 아무 안내가 없었다는 전달 S01 조사 기록: 저장한 시각이 없음 업무 규칙을 &lt;화면&gt; 에서 알 수 없음/);
+  assert.match(good[F01], /<a href="#excluded">항목으로 만들지 않은 지적<\/a>/);
+  assert.match(without(dir, good, '업무 규칙을 &lt;화면&gt; 에서'), /01 항목으로 만들지 않은 지적이나 그 이유가 없음/);
+  change(dir, 'items.json', (v) => { delete v.excluded; }); // a run of an older version
+  assert.equal(readMaterial(dir).excluded.length, 0);
+});
+
 test('the table of opinions has every column, the settings as assumptions and the opinions word by word', async (t) => {
   const dir = await reported(t), html = pagesOf(dir)[F02], whole = between(html, '<table id="opinions">', '</table>');
   assert.match(whole, /<caption>6개 합성 검토 시나리오 - 실제 사용자 자료가 아님<\/caption>/);

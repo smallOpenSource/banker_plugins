@@ -52,7 +52,10 @@ step() {
 
 # 내려받는 원천에 닿는지. $1 은 net-check.sh 가 내는 줄의 앞머리, 닿지 않으면 그 줄이 WHY
 reach() {
-  [ -n "$NET" ] || NET=$(bash "$HERE/net-check.sh" 2>&1)
+  if [ -z "$NET" ]; then
+    has curl || [ "$MAC" = yes ] || pkg curl "사용자가 할 것" curl "curl ca-certificates"   # 최소 설치의 Linux 에는 없음
+    NET=$(bash "$HERE/net-check.sh" 2>&1)
+  fi
   WHY=$(printf '%s\n' "$NET" | grep "^$1")
   case $WHY in *': 닿음') return 0 ;; esac
   [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" = 1 ] && WHY="${WHY}, Codex sandbox 가 네트워크를 막음"
@@ -64,13 +67,14 @@ pkg() {
   local what=$1 kind=$2 tool names as=
   if has dnf; then tool=dnf names=$3; elif has apt-get; then tool=apt-get names=$4; else
     HOW="이 OS 의 꾸러미 관리자로 ${what} 설치"
-    note "$kind" "dnf 와 apt-get 이 없어 ${what} 를 설치하지 않음. 할 일: ${HOW}"
+    note "$kind" "dnf 와 apt-get 이 없어 설치하지 않음: ${what}. 할 일: ${HOW}"
     return 1
   fi
   HOW="sudo ${tool} install -y ${names}"
+  [ "$tool" = dnf ] || HOW="sudo apt-get update && ${HOW}"
   if [ "$(id -u)" != 0 ]; then
     if ! sudo -n true >/dev/null 2>&1; then
-      note "$kind" "관리자 권한이 없어 ${what} 를 설치하지 않음. 칠 명령: ${HOW}"
+      note "$kind" "관리자 권한이 없어 설치하지 않음: ${what}. 칠 명령: ${HOW}"
       return 1
     fi
     as="sudo -n"
@@ -93,22 +97,28 @@ libs() {
   "$PY" -W ignore -c 'import sys, pptx, fitz; print("python-pptx %s, pymupdf %s, Python %s" % (pptx.__version__, fitz.VersionBind, sys.version.split()[0]))' </dev/null 2>/dev/null
 }
 
+need_base() {
+  find_base && return 0
+  if [ "$MAC" = no ]; then pkg "python" "사용자가 할 것" python3.11 "python3 python3-venv" || return 1; fi
+  find_base && return 0
+  note "사용자가 할 것" "python 3.8 이상이 없어 venv 를 만들지 못함. setup-python 스킬로 깐 뒤 다시 실행"
+  return 1
+}
+
 make_venv() {
   "$PY" -c '' </dev/null >/dev/null 2>&1 && return 0
-  if ! find_base; then
-    if [ "$MAC" = no ]; then pkg "python" "사용자가 할 것" python3.11 "python3 python3-venv" || return 1; fi
-    if ! find_base; then
-      note "사용자가 할 것" "python 3.8 이상이 없어 venv 를 만들지 못함. setup-python 스킬로 깐 뒤 다시 실행"
-      return 1
-    fi
-  fi
-  step "$BASE" -m venv "$VENV"
+  need_base && step "$BASE" -m venv "$VENV"
 }
 
 python_part() {
   local had
   if had=$(libs); then note "그대로 둠" "이미 있음: ${had} (${PY})"; return; fi
-  if ! reach "pip 색인"; then note 실패 "python-pptx, pymupdf 를 설치하지 않음. ${WHY}"; return; fi
+  if ! reach "pip 색인"; then
+    note 실패 "python-pptx, pymupdf 를 설치하지 않음. ${WHY}"
+    # curl 을 깔 권한이 없으면 python 도 사용자가 깖. 칠 명령을 한 번에 모두 냄
+    has curl || [ "$PY" != "$VENV/bin/python" ] || need_base
+    return
+  fi
   if [ "$PY" = "$VENV/bin/python" ]; then
     make_venv || return
     step "$PY" -m pip install -U pip   # 최신 pip 이면 wheel 로 깔려 빌드가 없음
@@ -234,7 +244,8 @@ check_terminal() {
   while IFS='|' read -r _ cmd code text; do
     seen=yes
     if [ "$code" != 0 ]; then
-      [ "$code" = 127 ] && text="없음"
+      # plantuml 은 있는데 java 가 없어도 127 이라 나온 글을 그대로 둠
+      [ "$code" = 127 ] && [ "$cmd" != "plantuml -version" ] && text="없음"
       case $cmd in
         dot*) text="${text}. 그림은 ~/bin/plantuml 이 Smetana 로 그림${DOT_HOW:+. dot 이 꼭 필요하면 칠 명령: ${DOT_HOW}}" ;;
         java*) text="${text}${JAVA_HOW:+. 칠 명령: ${JAVA_HOW}}" ;;
