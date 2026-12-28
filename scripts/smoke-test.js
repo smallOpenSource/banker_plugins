@@ -1967,6 +1967,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // three seats and the author approved a change without opening the README that held the repo's rules
     ['skills/ralph-qa/SKILL.md', /출력에 `todo` 가 있으면 좌석을 띄우기 전에 그대로 한다[^]*`backbone#1`[^\n]*`README`, 매니페스트\(`package\.json` 등\), `CLAUDE\.md`, `AGENTS\.md` 의 경로[^]*`backbone-si#3`[^\n]*기준 파일의 경로[^]*\*\*규칙 파일\*\*: 저장소의 `README`/],
     // an RFP cited Article 50 (the task review committee) as the ground for sorting requirements, with no OPEN mark; the answer then said legal was reviewing a clause the memo never named
+    // the RFP a vendor got only said "state acceptance criteria per deliverable", asked for a feature with no result to check, and named the memo, the author's order and the pending approval
+    ['skills/rfp-author/SKILL.md', /발송본에는 쓰지 않고 대화와 내부 자료에만 적는다[^]*\n5\. [^]*vendor-check\.mjs" <발송본\.md>`[^]*⑧ 산출물마다 검수 방법과 합격 조건이 표에 있음[^]*⑨ 요구사항마다 되어야 할 결과와 확인 방법이 있음[^]*⑩ [^\n]*출처 열과 〈OPEN〉 안도 봄[^]*\n6\. /],
+    ['skills/rfp-author/templates/rfp-skeleton.md', /④상세설명\(되어야 할 결과\) \| ⑤확인 방법 \|[^]*\n\| 산출물 \| 검수 방법 \| 합격 조건 \|\n/, /⑦출처|deliverable별 명시/],
     ['skills/rfp-author/SKILL.md', /\*\*제44조\*\*는 요구사항 명확화와 공개, \*\*제50조\*\*는 과업심의위원회다[^]*인용하는 자리마다 〈OPEN: 적용 여부와 조문 법무 확인〉[^]*누가 무엇을 검토 중인지도 자료에 적힌 것만 적는다[^]*입력 자료와 `references\/` 의 경로[^]*③ 인용 추적성: 조문 번호마다 references 의 조문 제목과 문장 내용이 맞는지/, /\(제44조\/제50조\) 인용/],
     // the second screen's report gave a status for /events that no output of that screen held; the harness did not print the page's own requests, and the hand-written probe filtered and cleared them
     ['skills/audit-web-page/SKILL.md', /하니스가 돌 때마다 끝에 `== 이 화면의 요청 ==`[^]*주소로 거르거나 중간에 비우지 않는다[^]*## 산출\/보고[^]*그 화면의 출력에 찍힌 것만 적는다\.\*\* 찍히지 않은 요청의 상태는 적지 않는다/],

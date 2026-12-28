@@ -99,6 +99,7 @@ const CASES = {
   "skills/ralph-qa/references/seat-run.mjs": {},
   "skills/ralph-qa/references/verifier-probe.mjs": { args: ["--runtime=claude"] }, // no CLI flag: starts no codex
   "skills/remains/scripts/boxes.mjs": {},
+  "skills/rfp-author/scripts/vendor-check.mjs": {},
   "skills/setup-bypass-permissions/scripts/bypass-permissions.mjs": {},
   "skills/setup-bypass-permissions/scripts/codex-bypass.mjs": {},
   "skills/setup-hud/assets/codex-status-line.mjs": {},
