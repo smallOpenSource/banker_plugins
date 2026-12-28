@@ -159,6 +159,30 @@ test('세션이 바뀌어도 앞 세션의 좌석이 낸 답을 읽음', (t) => 
   assert.deepStrictEqual(jobs(run(s).text), jobs(korean));
 });
 
+test('기록의 시각이 처음 돌린 때보다 조금 이르게 적혀도 답을 셈', (t) => {
+  const s = setup(t);
+  answerAll(s, run(s).text);
+  const { since } = JSON.parse(fs.readFileSync(s.at('review', 'seats.json'), 'utf8'));
+  const dir = path.join(s.root, 'claude', 'projects', 'p', 'this-session', 'subagents');
+  // Windows 가 가끔 이렇게 적음
+  fs.readdirSync(dir).forEach((n) => fs.utimesSync(path.join(dir, n), (since - 20) / 1000, (since - 20) / 1000));
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+});
+
+for (const runtime of ['claude', 'codex']) {
+  test(runtime + ': 같은 폴더의 앞 실행이 방금 남긴 좌석의 답은 이번 것으로 세지 않음', (t) => {
+    const s = setup(t, runtime);
+    answerAll(s, run(s).text);
+    fs.rmSync(s.at('review', 'seats.json'));
+    const first = run(s);
+    assert.deepStrictEqual(Object.keys(jobs(first.text)), SEATS.slice(0, 3));
+    assert.doesNotMatch(first.text, /이어 보냄\(|좌석으로 세지 못함/);
+    assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(0, 3));
+    Object.entries(jobs(first.text)).forEach(([seat, line]) => seatSays(s, seat, line, says(s, seat, 'APPROVE'), { id: 'n' + seat.replace('-', '') }));
+    assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+  });
+}
+
 test('지적이 틀렸으면 근거 글이 새 판이 되고, 근거 글에 판정이나 장부가 있으면 받지 않음', (t) => {
   const s = setup(t);
   answerAll(s, run(s).text, { 'review-1': 'ITERATE' });

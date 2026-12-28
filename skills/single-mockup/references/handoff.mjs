@@ -266,12 +266,18 @@ function savedAnswer(w, tools, seat, rev, taken) {
 }
 const keepsRecords = (tools, env) => Boolean(env.CLAUDE_CODE_SESSION_ID) || Boolean(env.CODEX_THREAD_ID && !tools.unrecorded(env.CODEX_THREAD_ID, env));
 
+// 기록 파일의 시각은 Date.now() 와 눈금이 달라 뒤에 쓴 것도 조금 이르게 적힘(Windows 에서 2ms 안팎)
+const CLOCK_SLACK = 2000;
 function readSeats(w, tools) {
   const kept = keepsRecords(tools, process.env);
   // 좌석은 이 폴더에서 처음 돌린 뒤에 뜸. 이 세션의 기록에서 찾고, 찾은 id 를 남겨 세션이 바뀌어도 이어 읽음
   const file = path.join(w.dir, 'review', 'seats.json');
-  const known = Object.assign({ since: Date.now(), refs: {}, against: {} }, readJson(file));
-  const agents = kept ? tools.agentsOf(process.env, { since: known.since }) : [];
+  const saved = readJson(file);
+  const known = Object.assign({ since: Date.now(), before: [], refs: {}, against: {} }, saved);
+  const found = kept ? tools.agentsOf(process.env, { since: known.since - CLOCK_SLACK }) : [];
+  // 처음 돌릴 때 이미 있던 에이전트는 이번 좌석이 아님(같은 폴더에서 한 앞 실행의 좌석 포함)
+  if (!saved) known.before = found.map((a) => a.ref);
+  const agents = found.filter((a) => !known.before.includes(a.ref));
   const taken = [];
   const seats = REVIEW.concat(KOREAN).map(([seat, label]) => {
     const group = seat.split('-')[0];
@@ -282,7 +288,7 @@ function readSeats(w, tools) {
   });
   // 반대가 나온 판. 이 수가 회차임. 같은 판을 여러 좌석이 반대해도 한 번으로 셈
   const against = Object.fromEntries(['review', 'korean'].map((g) => [g, [...new Set((known.against[g] || []).concat(seats.filter((s) => s.group === g).flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE').map((f) => revIn(f.text))).filter(Boolean)))]]));
-  writeJson(file, { since: known.since, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against });
+  writeJson(file, { since: known.since, before: known.before, refs: kept ? Object.fromEntries(seats.map((s) => [s.seat, s.refs])) : known.refs, against });
   // 좌석을 띄운 뒤 뜬 에이전트인데 어느 좌석의 것도 아닌 것
   const strays = kept && !process.env.CODEX_THREAD_ID ? agents.filter((a) => !seats.some((s) => s.refs.includes(a.ref))).length : 0;
   return { kept, seats, strays, rounds: { review: against.review.length, korean: against.korean.length } };
