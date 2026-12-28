@@ -4,15 +4,18 @@
 //   node lfm-report.mjs new <방법>...              임시 폴더를 만들어 경로를 냄. 받은 글과 --out 없는 결과를 둠. 조사할 중심 방법의 이름을 적어 둠
 //   node lfm-report.mjs check <결과 파일> [임시 폴더]  검사함. 통과하면 표를 채우고, "[보낼 글]" 줄 아래에 답을 냄(전제, 그룹, 계획 적용 항목, 한계)
 //                                                임시 폴더를 주면 new 에 적은 방법이 모두 있는지도 봄. 새 폴더로 바꿔도 앞의 목록을 지킴
+//                                                임시 폴더가 있으면 구절을 받은 원문과 대조하고, 앞뒤 문장을 보여 누가 무엇을 언제 하는지 적게 함(lfm-quotes.mjs)
 //   ... --full                                   답으로 결과 전체를 냄(--out 이 없을 때)
+//   node lfm-report.mjs fetch <임시 폴더> <주소>... [--find <말>]  쪽의 원문을 curl 로 임시 폴더에 받고, 찾은 말의 둘레를 보임
 //   node lfm-report.mjs clean <임시 폴더> [결과 파일]  new 가 만든 폴더만 지우고, 작업 폴더에 새로 생긴 것을 알림
 //
-// 결과 파일에서 고치는 자리는 "관점별 자료" 절뿐이다. 작업 폴더의 파일은 지우지 않는다.
+// 결과 파일에서 고치는 자리는 "관점별 자료" 절과, 대조하지 못한 구절이 있을 때 한계의 한 줄뿐이다. 작업 폴더의 파일은 지우지 않는다.
 // 종료 코드: 0 됨, 1 고치거나 치울 것이 있음, 2 인자나 파일이 잘못됨.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fetchInto, noteUnmatched, reviewQuotes } from './lfm-quotes.mjs';
 
 const VIEWS = ['작업 순서', '역할과 결정', '품질 기준', '검토와 검증', '도구와 형식', '실패와 대응'];
 const VERDICTS = ['적용', '조정', '제외'];
@@ -25,7 +28,7 @@ const EVIDENCE = {
 };
 const METHODS = '분야의 중심 방법';
 const SECTIONS = [METHODS, '고른 그룹', ...Object.keys(EVIDENCE), '계획 적용 항목', '한계'];
-const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... | check <결과 파일> [임시 폴더] [--full] | clean <임시 폴더> [결과 파일]';
+const USAGE = '쓰기: node lfm-report.mjs new <중심 방법>... | check <결과 파일> [임시 폴더] [--full] | fetch <임시 폴더> <주소>... [--find <말>] | clean <임시 폴더> [결과 파일]';
 const PREFIX = 'banker-lfm-';
 const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
@@ -297,6 +300,11 @@ function askedMethods(file, dir) {
   return [...new Set([...earlierMethods(file, dir), ...(own?.methods ?? [])])];
 }
 
+const evidenceRows = (tables) => Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.map((r) => ({
+  table: n, name: EVIDENCE[n].cells.slice(0, n === '흔한 실패와 대응' ? 2 : 1).map((c) => plain(r[c])).join(' / '), group: plain(r['그룹']), url: r['출처 URL'], quote: r['원문 구절'],
+})));
+const command = (name, dir) => `node "${path.resolve(process.argv[1])}" ${name} "${dir}"`;
+
 function check(file, dir, full) {
   const text = fs.readFileSync(file, 'utf8');
   const result = review(text, askedMethods(real(file), dir ?? path.dirname(file)));
@@ -304,14 +312,28 @@ function check(file, dir, full) {
     console.log(`고칠 것 ${result.problems.length}개. 고친 뒤 다시 돌림\n${result.problems.map((p) => `- ${p}`).join('\n')}`);
     return 1;
   }
-  const filled = fill(text, result.table);
+  const home = [dir ?? path.dirname(file)].find(readStart);
+  const quotes = reviewQuotes(home, evidenceRows(result.tables), { fetch: command('fetch', home), again: `${command('check', file)}${dir ? ` "${dir}"` : ''}${full ? ' --full' : ''}` });
+  if (quotes.todo) {
+    console.log(quotes.todo);
+    return 1;
+  }
+  const filled = noteUnmatched(fill(text, result.table), quotes.unmatched);
   if (filled !== text) fs.writeFileSync(file, filled);
   console.log([
     '구절만 읽어서 왼쪽 관행이 나오는지 한 번 견줌. 나오지 않는 줄은 빼고 check 를 다시 돌림. 사람 이름을 적었으면 그 글에 적힌 필자인지도 봄', ...pairs(result.tables), '',
     `"관점별 자료" 절은 이 스크립트가 채움. 파일이 바뀌었다는 알림이 떠도 사용자가 고친 것이 아님: ${file}`, '',
-    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, result),
+    '[보낼 글]', full ? filled.replace(/^\uFEFF/, '').trim() : answer(file, { ...result, doc: parse(filled) }),
   ].join('\n'));
   return 0;
+}
+
+function get(dir, ...args) {
+  if (!readStart(dir)) throw new Error(`new 가 만든 폴더가 아님: ${dir}`);
+  const got = fetchInto(dir, args, command('fetch', dir));
+  if (!got) throw new Error(USAGE);
+  console.log(got.text);
+  return got.code;
 }
 
 // ---------- 임시 폴더 ----------
@@ -354,13 +376,14 @@ function clean(dir, result) {
 }
 
 function main(argv) {
-  const [command, ...rest] = argv;
+  const [name, ...rest] = argv;
   const args = rest.filter((a) => a !== '--full');
   const flags = args.some((a) => a.startsWith('--'));
   try {
-    if (command === 'new' && args.some((a) => a.trim()) && !flags) return start(args.filter((a) => a.trim()));
-    if (command === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
-    if (command === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
+    if (name === 'new' && args.some((a) => a.trim()) && !flags) return start(args.filter((a) => a.trim()));
+    if (name === 'check' && [1, 2].includes(args.length) && !flags) return check(...args.concat(undefined).slice(0, 2), rest.includes('--full'));
+    if (name === 'fetch' && rest.length > 1) return get(...rest);
+    if (name === 'clean' && [1, 2].includes(rest.length) && !flags) return clean(...rest);
     console.error(USAGE);
   } catch (e) {
     console.error(`lfm-report: ${e.message}`);

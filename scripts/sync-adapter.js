@@ -27,6 +27,7 @@
  *   humanizer/scripts: consensus.mjs, apply-fix.mjs                   -> persona-feedback-ui/scripts (seat consensus loop; tests at the source)
  *   video-gen/scripts: mp4-color.mjs                                  -> presentation-graphic-gen/scripts (how the bundled encoder made the colors)
  *   make-evidence/scripts: spawn-piped.mjs                            -> build-testbox/scripts, persona-feedback-ui/scripts/lib (output read in the Codex sandbox)
+ *   deep-research/scripts: page-text.mjs                              -> lfm/scripts         (page fetched with curl, quotes compared with it; tests at the source)
  *   ralph-qa/references: remove-tree.mjs                              -> bin/lib, codex/skills/ralph/scripts, ultraqa, single-mockup, and scripts/ of the
  *                                                                       REMOVERS below (fs.rmSync without its crash on Windows)
  * A pair without a root is under skills/; one with `root: true` names repo-root paths.
@@ -72,6 +73,7 @@ const MIRRORS = [
   { from: 'video-gen/scripts', to: 'presentation-graphic-gen/scripts', files: ['mp4-color.mjs'] },
   { from: 'make-evidence/scripts', to: 'build-testbox/scripts', files: ['spawn-piped.mjs'] },
   { from: 'make-evidence/scripts', to: 'persona-feedback-ui/scripts/lib', files: ['spawn-piped.mjs'] },
+  { from: 'deep-research/scripts', to: 'lfm/scripts', files: ['page-text.mjs'] },
   { from: 'skills/ralph-qa/references', to: 'bin/lib', files: ['remove-tree.mjs'], root: true },
   { from: 'skills/ralph-qa/references', to: 'codex/skills/ralph/scripts', files: ['remove-tree.mjs'], root: true },
   { from: 'ralph-qa/references', to: 'ultraqa/references', files: ['remove-tree.mjs'] },

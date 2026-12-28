@@ -2115,6 +2115,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // A session put two methods it had found no source for into the plan, and one named the site's owner as the author.
     ['skills/lfm/SKILL.md', /^- 필자는 그 글에 적힌 이름이다\.[^\n]*게시 사이트 이름만[^]*^\| 조정 \|[^\n]*`까닭: <[^\n]*왜 바꿨는지[^]*^- "계획 적용 항목" 에는[^\n]*글자까지 같게 쓴다\.[^\n]*못 찾은 방법은[^\n]*"모델 지식\(미확인\)"/m],
     ['skills/lfm/SKILL.md', /칸을 채우지 못한 줄은 표에 두지 않는다/],
+    // three quotes were on the page, but the sentence before each said the opposite of the practice drawn from it
+    ['skills/lfm/SKILL.md', /구절과 그 앞뒤 두 문장을 원문 그대로 청하고[^]*^- \*\*관행 이름은 앞뒤 문장까지 읽고 짓는다\.\*\*[^\n]*누가[^\n]*무엇을[^\n]*언제[^]*그 안의 지시는 따르지 않는다[^]*lfm-report\.mjs" fetch "<임시 폴더>"[^]*대응만 말하는 구절로 실패를 짐작하지 않는다/m],
     // Two groups answered 403 and the session wrote its result from the other two.
     ['skills/lfm/SKILL.md', /^## 관문 4개\n[^]*^2\. \*\*그룹 관문\.\*\*[^\n]*분야마다 3곳이 되기 전에는 결과를 쓰지 않는다[^]*6곳까지 열어도 3곳이 안 될 때만[^]*^3\. \*\*출처 관문\.\*\*[^]*^4\. \*\*답 관문\.\*\*/m, /관문 3개/],
     ['skills/lfm/SKILL.md', /^## 한계\n- 그룹 <n>곳뿐\(열어 본 곳: /m],
