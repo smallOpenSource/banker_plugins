@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findingsOf, openLine, problemsOf } from "./vendor-check.mjs";
+import { budgetLine, findingsOf, openLine, privacyLine, problemsOf } from "./vendor-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
@@ -83,6 +83,38 @@ test("〈OPEN〉 은 문단과 표의 칸을 모두 센다", () => {
   assert.equal(openLine("OPEN 소스"), "〈OPEN〉 표시 0곳(그 가운데 표의 칸 0곳)");
 });
 
+test("금액이 없는 예산은 원고의 말을 그대로 보이고, 발주자가 정할 것을 알린다", () => {
+  // 앞의 것은 세션들의 원고에 있던 줄, 뒤의 것은 보여 줄 말
+  for (const [line, shown] of [
+    ["- 사업 기간: 6개월 · 예산: 제안받음 (가격과 세부 일정은 제안사가 제시한다)", "예산: 제안받음 (가격과 세부 일정은 제안사가 제시한다)"],
+    ["- 사업 기간: 6개월. 예산은 제안받는다.", "예산은 제안받는다"],
+    ["| 예산 | 〈OPEN: 예산 결재 전. 제안사 가격 제시 후 확정〉 |", "예산 | 〈OPEN: 예산 결재 전. 제안사 가격 제시 후 확정〉"],
+    ["**예산:** 미확정. 제안사는 제안 금액과 산출 내역을 제출한다.  ", "예산: 미확정"],
+    ["- 예산 상한 및 재원: 협의\r\n- 사업 예산: 추후 협의", "사업 예산: 추후 협의"],
+    ["- 예산: 〈OPEN: 3억 원 안팎〉. 가격은 1,000원 단위로 낸다.", "예산: 〈OPEN: 3억 원 안팎〉"],
+    ["### 7.2 예산\n\n- 가격은 제안사가 제시한다.", "예산: 가격은 제안사가 제시한다"],
+  ]) assert.equal(budgetLine(line), `예산: 원고에 "${shown}"라고 적혀 있고 정해진 금액은 없습니다. 업체에 금액을 밝힐지와 상한을 얼마로 할지를 보내기 전에 발주자가 정해야 합니다.`, line);
+});
+
+test("예산이 아닌 글은 예산으로 읽지 않는다", () => {
+  for (const line of ["", "## 7. 일정 및 예산", "- 예산 및 비용 지급 조건", "| 가격 | 20 | 제안 가격 |", "- 최근 3년 안에 사업비 3억 원 이상을 수행한 실적", "| 단계 | 사업비 | 비고 |\n|---|---|---|\n| M1 | 30% | - |"])
+    assert.match(budgetLine(line), /^예산: 원고에서 예산을 적은 글을 찾지 못했습니다\. .+정해야 합니다\.$/, line);
+});
+
+test("금액이 있는 예산은 그 금액을 보이고, 공공 입찰은 공고에 맞춰 말한다", () => {
+  for (const line of ["예산: 3억 5천만 원(부가세 포함, 구축 3억 · 운영 5천만)", "추정가격: 318,181,818원", "예산: ₩350,000,000", "사업비는 3.5억 이내로 한다", "예산: 금 삼억 원", "예산 3억 원 이내", "| 사업 예산 | 350백만 원 |"])
+    assert.equal(budgetLine(`- 예산: 제안받음\n${line}`), `예산: 원고에 "${line.replace(/^\| | \|$/g, "")}"라고 적혀 있습니다. 입력 자료에 있는 금액인지, 업체에 밝혀도 되는지 보내기 전에 발주자가 확인해야 합니다.`, line);
+  assert.match(budgetLine("예산: 3억 원\n\n## 7\n예산: 5억 원"), /"예산: 3억 원", "예산: 5억 원"/, "서로 다른 금액은 모두 보인다");
+  assert.equal(budgetLine("- 예산: 3억 원 · 계약방식: 협상에 의한 계약", "public"), '예산: 원고에 "예산: 3억 원"라고 적혀 있습니다. 입력 자료에 있는 금액인지, 공고에 적을 금액과 같은지 공고하기 전에 발주자가 확인해야 합니다.');
+  assert.match(budgetLine("- 예산: 제안", "public"), /정해진 금액은 없습니다\. 사업 금액을 적을지와 얼마로 적을지를 공고하기 전에 발주자가 정해야 합니다\.$/);
+});
+
+test("개인정보 처리 위탁은 〈OPEN〉 으로 남음, 적혀 있음, 없음을 가른다", () => {
+  assert.match(privacyLine("- 개인정보를 기록한다.\n- 개인정보 처리 조항: 〈OPEN: 발주자 확인〉\n- 위탁 조건: 개인정보 재위탁 금지"), /원고 2행에 〈OPEN〉 으로 남은 것이 있습니다\..+정해야 합니다\.$/);
+  assert.match(privacyLine("- 위탁 조건: 개인정보 재위탁 금지"), /원고 1행에 적혀 있습니다\./);
+  assert.match(privacyLine("- 개인정보 포함 여부: 〈OPEN〉"), /찾지 못했습니다\./);
+});
+
 test("반영했다고 적은 지적을 원고와 견주고, 맞지 않으면 수를 내지 않는다", () => {
   const doc = "- 위탁 조항은 〈OPEN: 발주자 확인〉\n- 저작권: 〈OPEN: 법무 확인〉\n| 번호 | ⑤확인 방법 | ⑥산출정보 |\n- 권리를 발주자에게 양도한다. 오픈소스는 따로 적용한다.\n";
   const check = (...items) => findingsOf({ total: items.length, items: items.map((item, i) => ({ no: i + 1, what: "지적", ...item })) }, doc);
@@ -115,7 +147,7 @@ test("명령: 검수 지적까지 보고, 답에 옮길 줄을 종료 0 과 1 �
     const done = at("반영.json", `\ufeff${one({ done: true, after: "합의한 질문 묶음으로 시험" })}`), left = at("남음.json", one({ done: true, before: "질의응답 기능" }));
     let [status, out] = run(doc);
     assert.equal(status, 0);
-    assert.match(out, /\n답에 그대로 옮길 줄:\n〈OPEN〉 표시 1곳\(그 가운데 표의 칸 1곳\)\n검수 지적의 반영: 확인하지 않음/);
+    assert.match(out, /\n답에 그대로 옮길 줄:\n〈OPEN〉 표시 1곳\(그 가운데 표의 칸 1곳\)\n예산: .+ 보내기 전에 발주자가 .+\n개인정보 처리 위탁: .+\n검수 지적의 반영: 확인하지 않음/);
     [status, out] = run("--findings", done, doc);
     assert.equal(status, 0);
     assert.match(out, /검수 지적 1건: 반영 1건, 반영 안 함 0건\n$/);
@@ -134,7 +166,9 @@ test("명령: 0 걸린 줄 없음, 1 볼 줄 있음, 2 확인하지 못함", () 
   try {
     const run = (name, body, ...options) => { const f = join(dir, name); if (body !== undefined) writeFileSync(f, body); return spawnSync(process.execPath, [SCRIPT, ...options, f], { encoding: "utf8" }); };
     assert.equal(run("맞음.md", TABLE + ALL).status, 0);
-    assert.equal(run("공공.md", `${TABLE}\n${chapters(PUBLIC)}`, "--public").status, 0);
+    const open = run("공공.md", `${TABLE}\n${chapters(PUBLIC)}`, "--public");
+    assert.equal(open.status, 0);
+    assert.match(open.stdout, /^예산: .+ 공고하기 전에 발주자가 .+$/m);
     assert.match(run("절.md", TABLE + ALL.replace("## 3. 기술 요구사항", "")).stdout, /^문서: "기술 요구사항" 절이 없음/m);
     assert.equal(run("맞음.md", undefined, "--publc").status, 2, "모르는 옵션을 파일로 읽지 않는다");
     const bad = run("남음.md", `예산 (결재 전)\n\n${TABLE}${ALL}`);
