@@ -190,19 +190,19 @@ const IVM = "/p/skills/ultra-interview/references/interview.mjs";
 const ITEMS = "/tmp/banker-interview-x1/items.json";
 const NEW = `${ITEMS}\n[다음 차례]`;
 const ASKED = "[보낼 글]\n질문 1\n[보낼 글 끝]";
-/** The record of one turn: the user's words, then each call of interview.mjs with its output. `ago`: ms before now. */
-const recordOf = (c, calls) => {
+/** The record of one turn: the user's words, then each call of the script with its output. `ago`: ms before now. */
+const recordOf = (c, calls, script = IVM) => {
   const file = join(c.repo, "..", `t ${++seq}.jsonl`);
   const line = (type, content, ago) => JSON.stringify({ type, timestamp: new Date(Date.now() - ago).toISOString(), message: { role: type, content } });
   writeFileSync(file, [line("user", "연쇄를 돌려 줘", 9e6), ...calls.flatMap(([name, out, ago], i) => [
-    line("assistant", [{ type: "tool_use", id: `t${i}`, name: "Bash", input: { command: `node "${IVM}" ${name}` } }], ago),
+    line("assistant", [{ type: "tool_use", id: `t${i}`, name: "Bash", input: { command: `node "${script}" ${name}` } }], ago),
     line("user", [{ type: "tool_result", tool_use_id: `t${i}`, content: out }], ago)])].join("\n") + "\n");
   return file;
 };
 /** Both hooks at one stop, as Claude Code runs them: the reasons of [chain-stop, reply-check]. */
-const bothAt = (c, calls, answer = "STOPPED(모호성 제거: 까닭)") => {
-  const payload = { transcript_path: recordOf(c, calls), last_assistant_message: answer };
-  const r = run("../../../hooks/reply-check.mjs", ["interview.mjs"], { cwd: c.repo, input: JSON.stringify({ session_id: ME, cwd: c.repo, prompt_id: "p1", hook_event_name: "Stop", stop_hook_active: false, ...payload }) });
+const bothAt = (c, calls, answer = "STOPPED(모호성 제거: 까닭)", script = IVM) => {
+  const payload = { transcript_path: recordOf(c, calls, script), last_assistant_message: answer };
+  const r = run("../../../hooks/reply-check.mjs", [script.split("/").pop()], { cwd: c.repo, input: JSON.stringify({ session_id: ME, cwd: c.repo, prompt_id: "p1", hook_event_name: "Stop", stop_hook_active: false, ...payload }) });
   assert.deepEqual([r.status, r.stderr], [0, ""]);
   return [stopAt(c, payload)?.reason ?? "", r.stdout ? JSON.parse(r.stdout).reason : ""];
 };
@@ -244,4 +244,23 @@ test("both hooks: an interview begun after the chain ended, or in another sessio
   assert.match(bothAt(c, [["new", NEW, -MIN]])[1], /^인터뷰의 글이/);
   const other = chain({ env: { CLAUDE_CODE_SESSION_ID: "another" } });
   assert.match(bothAt(other, [["new", NEW, MIN]])[1], /^인터뷰의 글이/);
+});
+
+test("both hooks, lfm called by the chain: its text never pushes out the chain's answer, handed over (--next) or not", () => {
+  const LFM = "/p/skills/lfm/scripts/lfm-report.mjs", TABLE = "그룹 3곳";
+  const handed = [["new 예약 --next \"다음 일\"", "/tmp/banker-lfm-x1", MIN], ["check 01-masters.md /tmp/banker-lfm-x1", `[넘길 글]\n${TABLE}\n[넘길 글 끝]\n[지금 할 일] 다음 일`, 0]];
+  const forgot = [["new 예약", "/tmp/banker-lfm-x1", MIN], ["check 01-masters.md /tmp/banker-lfm-x1", `[보낼 글]\n${TABLE}\n[보낼 글 끝]`, 0]];
+  for (const auto of [true, false]) {
+    const c = inInterview(auto);
+    for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, undefined, LFM).map(Boolean), [true, false], `going on, auto ${auto}`);
+    if (!auto) {
+      assert.equal(ledger(c.repo, ["wait", c.dir, "--ask", "질문 1"]).code, 0);
+      for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, "질문 1", LFM), ["", ""], "the question is the answer");
+    }
+    pass(c, ["interview", "stopped", { reason: "까닭" }]);
+    for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, undefined, LFM), ["", ""], `stopped, auto ${auto}`);
+    const later = [...forgot, ["new 다른 일", "/tmp/banker-lfm-x2", -MIN], forgot[1]];
+    assert.ok(bothAt(c, later, undefined, LFM)[1].endsWith(`[보낼 글]\n${TABLE}\n[보낼 글 끝]`), "called by the user after the chain ended");
+  }
+  assert.ok(bothAt({ repo: repoAt() }, forgot, undefined, LFM)[1].includes(TABLE), "no chain");
 });
