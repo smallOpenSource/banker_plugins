@@ -139,7 +139,7 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   const run = (value) => spawnSync("/bin/bash", ["--norc", "-c", block], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: "/bin/bash", JAVA_HOME: value } });
   const rc = (value) => `# 내 설정\nexport JAVA_HOME="/mine"\n\n### BANKER_JAVA_BEGIN ###\nexport JAVA_HOME="${value}"\nexport PATH="$JAVA_HOME/bin:$PATH"\n### BANKER_JAVA_END ###\n`;
   writeFileSync(real, '# 내 설정\nexport JAVA_HOME="/mine"\n');
-  assert.match(run("/usr/lib/jvm/gone").stdout, /JDK 가 아님/);
+  assert.match(run("/usr/lib/jvm/gone").stdout, /^답에 그대로 옮길 줄: [^\n]*적지 않음\(JAVA_HOME 이 JDK 가 아님/);
   assert.equal(readFileSync(real, "utf8"), '# 내 설정\nexport JAVA_HOME="/mine"\n', "JDK 가 아닌 값은 적지 않음");
   for (let i = 0; i < 2; i++) {
     run(jdk);
@@ -149,6 +149,51 @@ test("setup-java 는 판이 바뀌어도 남는 JAVA_HOME 을 적고, 다시 돌
   run(jdk);
   assert.equal(readFileSync(real, "utf8"), `${rc(jdk)}alias ll='ls -l'\n`, "블록 안의 값만 고치고 링크와 나머지는 그대로");
 });
+
+// 블록이 어느 쪽이었는지 찍지 않으면, 이번에 더하고도 이미 있던 것이라고 보고한다(setup-tmux 의 safe.directory 에서 실제로 있었음, 2026-12-29)
+const RC_CASES = {
+  "setup-node": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "nvm 을 읽는 블록"], "setup-python": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "~/.local/bin 을 PATH 에 넣는 블록"],
+  "setup-java": [/^RC_FILE=[\s\S]*?^printf [^\n]*$/m, "JAVA_HOME="], "setup-playwright": [/^export PLAYWRIGHT_BROWSERS_PATH=[\s\S]*?^printf [^\n]*$/m, "PLAYWRIGHT_BROWSERS_PATH 줄"],
+};
+for (const [name, [cut, what]] of Object.entries(RC_CASES)) for (const sh of ["/bin/bash", "/bin/zsh"]) {
+  test(`${name}(${sh}): 셸 설정 파일에 더했는지, 전부터 있었는지, 쓰지 못했는지를 나눠 냄`, { skip: process.platform === "win32" ? "bash 블록" : !existsSync(sh) && `${sh} 가 없음` }, (t) => {
+    const script = cut.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8"))[0];
+    const home = mkdtempSync(join(tmpdir(), "banker rc-")), rc = join(home, ".bashrc");
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    for (const f of [".nvm/nvm.sh", "jdk/bin/javac", "jdk2/bin/javac"]) { mkdirSync(dirname(join(home, f)), { recursive: true }); writeFileSync(join(home, f), "#!/bin/sh\n", { mode: 0o755 }); }
+    writeFileSync(join(home, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+    const go = (jdk = "jdk") => {
+      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", script], { encoding: "utf8", env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, SHELL: "/bin/bash", JAVA_HOME: join(home, jdk) } });
+      const said = r.stdout.trimEnd().split("\n");
+      assert.deepEqual([r.status, said.length], [0, 1], r.stdout + r.stderr);
+      assert.ok(said[0].startsWith(`답에 그대로 옮길 줄: ${rc}: `), said[0]);
+      return said[0].slice(`답에 그대로 옮길 줄: ${rc}: `.length);
+    };
+    const first = go(), once = readFileSync(rc, "utf8");
+    assert.ok(first.startsWith("이번에 ") && first.includes(what) && first.includes("더함. 되돌리려면 "), first);
+    assert.match(go(), /^이 명령 전에 이미 .*바꾸지 않음$/);
+    assert.equal(readFileSync(rc, "utf8"), once, "두 번 더하지 않음");
+    if (name === "setup-java") {
+      assert.equal(go("jdk2"), `전부터 있던 블록의 JAVA_HOME 값만 "${join(home, "jdk2")}" 로 고침. 앞의 값: "${join(home, "jdk")}"`);
+      assert.equal(go("none"), `적지 않음(JAVA_HOME 이 JDK 가 아님: '${join(home, "none")}')`);
+      writeFileSync(rc, "### BANKER_JAVA_BEGIN ###\n### BANKER_JAVA_END ###\n");
+      assert.match(go(), /^전부터 있던 블록의 JAVA_HOME 을 고치지 못함\(앞의 값: 없음\)$/);
+    }
+    if (name === "setup-playwright") {
+      const own = `export A=secret PLAYWRIGHT_BROWSERS_PATH="/srv/own"; export B=secret\n`;
+      writeFileSync(rc, own);
+      const other = go();
+      assert.equal(other, `이 명령 전에 이미 다른 자리(/srv/own)가 적혀 있어 바꾸지 않음. 새 터미널은 그 자리를 보고, 이번에 받는 자리는 ${home}/.cache/ms-playwright`);
+      assert.equal(readFileSync(rc, "utf8"), own);
+      for (const same of [`'${home}/.cache/ms-playwright'`, '"${HOME}/.cache/ms-playwright"   # 내 자리', "~/.cache/ms-playwright"]) { writeFileSync(rc, `export PLAYWRIGHT_BROWSERS_PATH=${same}\n`); assert.match(go(), /^이 명령 전에 이미 같은 자리/, same); }
+      writeFileSync(rc, "# PLAYWRIGHT_BROWSERS_PATH=/old\n");
+      assert.match(go(), /^이번에 /, "주석은 적힌 자리가 아님");
+    }
+    if (name === "setup-node") { rmSync(join(home, ".nvm"), { recursive: true }); assert.equal(go(), "적지 않음(nvm 이 깔리지 않음)"); mkdirSync(join(home, ".nvm")); writeFileSync(join(home, ".nvm/nvm.sh"), "\n"); }
+    rmSync(rc); mkdirSync(rc); // 쓸 수 없는 자리
+    assert.match(go(), /쓰지 못함\(오류는 이 명령 출력의 앞줄\)$/);
+  });
+}
 
 test("설정 파일은 셸과 OS 를 보고 고르고, 세 스킬이 같은 줄을 씀", { skip: process.platform === "win32" && "bash 블록" }, (t) => {
   const pick = (name) => /^RC_FILE=[^\n]*\ncase [\s\S]*?\nesac$/m.exec(readFileSync(join(ROOT, `skills/${name}/SKILL.md`), "utf8").replace(/\r\n/g, "\n"))?.[0];

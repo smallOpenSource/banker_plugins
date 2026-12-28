@@ -202,6 +202,7 @@
 - `motion-graphic-setup`, `setup-java`, `setup-node`, `setup-sandbox`, `setup-tmux`: 암호 없이 `sudo` 를 쓸 수 있는데도 안 된다고 보고 시스템 패키지를 깔지 않을 수 있던 것. 이제 감지 명령이 `sudo -n true` 로 재어 `관리자 권한:` 줄을 찍는다.
 - `setup-sandbox`: 설정을 쓴 뒤 확인 명령을 따로 지어 실패하고도 확인했다고 보고하거나, `bwrap` 시험으로 Claude Code 샌드박스의 격리를 확인할 수 있다고 안내하던 것. 이제 설정 스크립트가 쓴 파일을 다시 읽어 확인하고, 맞지 않으면 실패로 끝난다. `setup-check` 는 샌드박스가 켜져 있으면 격리를 확인하는 바른 방법을 알린다.
 - `motion-graphic-setup`, `setup-java`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`: 글자 그대로 보내라고 적어도 모델이 확인 결과를 새로 써서, 오프라인이면 되지 않을 수 있다는 알림을 빼거나 재지 않은 것을 안 되는 것으로 적던 것. 이제 Claude Code 에서 `setup-check` 가 낸 보낼 글이 마지막 답에 없으면 Stop 훅(`hooks/reply-check.mjs`)이 한 번 막고 그 글을 돌려준다. 스킬을 부른 세션에서만 돌고, `claude --resume` 으로 이으면 스킬을 다시 부른 뒤부터 돈다.
+- `setup-node`, `setup-python`, `setup-java`, `setup-playwright`, `setup-lsp`, `setup-pwsh`, `3d-intro-setup`: 설정을 바꾸는 명령이 이번에 더함, 전부터 있었음, 값만 고침, 하지 못함을 나눠 찍는다. 전에는 찍지 않아 보고에서 뒤바뀔 수 있었다. `core.autocrlf` 와 Windows 의 사용자 `JAVA_HOME` 은 덮기 전의 값과 되돌리는 명령도 찍는다. `setup-playwright` 는 다른 브라우저 자리가 적혀 있으면 그 자리를 알린다.
 - `setup-tmux`: `safe.directory` 의 `*` 를 이번에 더하고도 이미 있던 설정이라 더하지 않았다고 보고하던 것. 이제 명령이 전부터 있었음, 이번에 더함(되돌리는 명령 포함), 더하지 못함을 나눠 찍는다.
 - `/banker:setup`: `setup-playwright` 를 Chrome, Edge, Chromium 이 모두 없을 때만 필요하다고 설명하던 것. `ultra-ui-qa`, `audit-web-page`, `ultra-chain` 은 Chrome 이 있어도 이 항목이 필요하다. 마무리 보고는 설치 스킬이 낸 글을 먼저 그대로 붙인다.
 - `setup-node`: 검증 명령이 `corepack enable` 로 Node 의 상태를 바꾸던 것. 이제 pnpm 이나 yarn 이 필요하다고 한 때만 하는 선택 단계다.

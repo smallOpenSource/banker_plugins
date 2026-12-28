@@ -66,8 +66,31 @@ test("Spring 서버가 보는 executeCommand 를 브리지가 알리고, 두 번
   assert.equal(first.status, 0, first.stderr + first.stdout);
   const once = b.read();
   assert.match(once.client, /"configuration": True,\n {20}"executeCommand": \{"dynamicRegistration": False\},\n {16}\},/);
-  assert.equal(b.run().status, 0);
+  const second = b.run(), did = (r, word) => assert.equal(r.stdout.split(/\r?\n/).filter((l) => l.startsWith("답에 그대로 옮길 줄: ") && l.endsWith(`: ${word}`)).length, 2, r.stdout);
+  assert.equal(second.status, 0);
   assert.deepEqual(b.read(), once);
+  did(first, "이번에 고침");
+  did(second, "바꾼 것 없음");
+});
+
+// 이번에 더했는지 전부터 있었는지를 찍지 않으면 보고에서 뒤바뀐다
+for (const sh of ["bash", "/bin/zsh"]) test(`Java, Spring 서버 등록(${sh})은 이번에 더했는지, 전부터 있었는지, 쓰지 못했는지를 나눠 냄`, { skip: WIN ? "chmod 와 가짜 홈이 POSIX 것" : sh !== "bash" && !existsSync(sh) && "zsh 가 없음(macOS 박스에서 돎)" }, () => {
+  const block = [...SKILL.matchAll(/```bash\n([\s\S]*?)\n```/g)].map((m) => m[1]).find((b) => b.includes("cp -n config/default.toml"));
+  const name = `append-${sh.split("/").pop()}`, home = join(root, name), file = join(home, ".local", "src", "lsp-mcp", "config", "default.toml");
+  const b = bridge(name);
+  const go = () => {
+    const r = spawnSync(sh, ["-c", block], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } });
+    const said = r.stdout.split("\n").filter((l) => l.startsWith("답에 그대로 옮길 줄: "));
+    assert.equal(said.length, 1, r.stdout + r.stderr);
+    return said[0].replace(`답에 그대로 옮길 줄: ${file}: `, "");
+  };
+  assert.match(go(), /^이번에 \[servers\.java\] 와 .*더함\. 되돌리려면 /);
+  const once = b.read().config;
+  assert.ok(once.includes(`"${home}/.local/spring-boot-ls/`), once);
+  assert.equal(go(), "이 명령 전에 이미 [servers.java] 가 있어 바꾸지 않음");
+  assert.equal(b.read().config, once);
+  rmSync(file); mkdirSync(file);
+  assert.match(go(), /^두 절을 쓰지 못함/);
 });
 
 test("스킬이 깐 vtsls 로 바꾸고, 없던 bash 서버를 더한다", (t) => {
@@ -188,7 +211,7 @@ test("브리지 등록은 CODEX_HOME 이 있으면 그 폴더의, 없으면 ~/.c
     for (let i = 0; i < 2; i += 1) {
       const r = spawnSync(pyBin, ["-"], { cwd: home, input: registerScript(), encoding: "utf8", env });
       assert.equal(r.status, 0, r.stderr);
-      assert.ok(r.stdout.includes(join(codex, "config.toml")), r.stdout);
+      assert.equal(r.stdout.trimEnd(), `답에 그대로 옮길 줄: patched: ${join(codex, "config.toml")}: ${i ? "이 명령 전에 이미 같은 [mcp_servers.lsp_bridge] 가 있어 바꾸지 않음" : "이번에 [mcp_servers.lsp_bridge] 를 더함. 되돌리려면 그 절을 지움"}`);
       const text = readFileSync(join(codex, "config.toml"), "utf8").replace(/\r\n/g, "\n");
       assert.equal(text, `${kept}\n${registered(home.replaceAll("\\", "/"), WIN ? ".exe" : "")}`, `${i + 1}번째`);
     }
@@ -208,6 +231,7 @@ test("브리지 등록은 Windows 의 홈(C:\\Users\\...)에서도 슬래시 경
   for (let i = 0; i < 2; i += 1) {
     const r = spawnSync(pyBin, ["-"], { cwd: root, input, encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8", CODEX_HOME: codex } });
     assert.equal(r.status, 0, r.stderr);
+    if (!i) assert.match(r.stdout, /전부터 있던 \[mcp_servers\.lsp_bridge\] 를 새 값으로 바꿈/);
     assert.equal(readFileSync(file, "utf8").replace(/\r\n/g, "\n"), `${registered("C:/Users/a b", ".exe")}\n[mcp_servers.other]\ncommand = "x"\n`, `${i + 1}번째`);
   }
 });
