@@ -2083,7 +2083,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       // the plan's Architect and Critic were reported as having approved the build, which one other reviewer had read
       [f, /^## 완료 보고 전 관문\n[^]*^- Architect 와 Critic 의 계획 판정은 구현의 승인이 아니다\.[^\n]*`구현 검토` 칸[^]*^## 완료 보고\n/m],
       // the work was approved and committed, `omc ralph closeout` refused for a flag only its Stop hook sets, and the run ended as unfinished without the table
-      [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
+      [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
+      // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back
+      [f, /^6\. \*\*regression[^]*cancel 이 보고보다 먼저다\. cancel 의 정리 글은 답으로 내지 않고 같은 턴에서 완료 보고로 간다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),

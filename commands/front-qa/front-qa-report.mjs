@@ -10,13 +10,12 @@
  * [보낼 글 끝]. A run that cannot be finished says why in `stopped` and gets a report that lists what is missing.
  * Exit: 0 a report, 1 something to fill in or fix, 2 a wrong call.
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CANCEL_FIRST, RULES, baseOf, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
 import { approved, readReviews } from "./review-records.mjs";
 
-export const RULES = "rules-for-review.md";
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
 // What a screen and its reference differ in without the spec saying so. A report that was asked only for "differences"
@@ -58,31 +57,7 @@ function pathOf(repo, file) {
   return (ways[0] || file).replace(/\\/g, "/");
 }
 
-// git's answer in the repo, or null. No stdin: the Codex sandbox on Linux gives a child none it can read.
-function git(repo, ...args) {
-  const r = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "ignore"] });
-  return r.status === 0 ? r.stdout : null;
-}
 const oldText = (repo, base, file) => git(repo, "cat-file", "blob", `${base}:./${relative(repo, resolve(repo, file)).replace(/\\/g, "/")}`);
-
-// The commit the run started from: the last one before the review rules were copied (step 2), unless the file names it.
-export function baseOf(repo, told, since) {
-  const commit = told ? git(repo, "rev-parse", "--verify", "--quiet", `${told}^{commit}`) : since && git(repo, "rev-list", "-1", `--before=${Math.floor(since / 1000)}`, "HEAD");
-  return commit?.trim().slice(0, 12) || null;
-}
-
-/**
- * The newest change to a file of the run, from the commit `base` to the work tree: { file, at (ms) } or null. A file that
- * is gone has the time of its folder. `fresh` adds the files git does not track yet; a gate may write such files too.
- */
-export function lastChange(repo, base, fresh = false) {
-  if (!base) return null;
-  const names = (...args) => (git(repo, ...args) || "").split("\0").filter(Boolean);
-  const files = names("diff", "--name-only", "--relative", "-z", base).filter((f) => !/^\.om[cx]\//.test(f))
-    .concat(fresh ? names("ls-files", "--others", "--exclude-standard", "-z").filter((f) => !/^\.[^/]+\//.test(f)) : []);
-  const timeOf = (path) => (existsSync(path) ? statSync(path).mtimeMs : timeOf(dirname(path)));
-  return files.map((file) => ({ file, at: timeOf(join(repo, file)) })).sort((a, b) => b.at - a.at)[0] || null;
-}
 
 function nowText(file) {
   try { return statSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch { return null; }
@@ -196,14 +171,6 @@ function readPlan(data, book, reviews, files) {
   return plan;
 }
 
-// What is wrong with the last answer of the code's reviewers, or "". An approval is of the code as it was then.
-export function lastProblem(last, change) {
-  if (!last) return "reviews: 구현을 본 검토자가 없음. 3, 4단계로 돌아감";
-  const said = last.held || last.verdict;
-  if (said && !approved(said)) return `reviews: 구현을 본 마지막 판정이 승인이 아님(${last.by}: "${said}"). 그 단계로 돌아감`;
-  return change && change.at > last.at ? `reviews: 마지막 승인(${last.by}) 뒤에 바뀐 파일이 있음: ${change.file}. 4단계의 critic 에게 지금 코드를 다시 보임` : "";
-}
-
 /** The review of the built code: the reviewers the records name, or the file's when there are no records. */
 function readAfter(data, book, reviews, codex) {
   const found = reviews?.after.map((x) => ({ by: x.label, verdict: x.line, at: x.at, held: x.line ? "" : `판정 줄 없음(${x.silent ? "답 없음" : "보류"})` })), ralph = codex ? book.need(data.ralph, "ralph") : "";
@@ -213,7 +180,7 @@ function readAfter(data, book, reviews, codex) {
   });
   // Codex's ralph holds its approval to the code itself. A verdict told by the file has no time.
   const seats = found || told, problem = lastProblem(seats[seats.length - 1], codex ? null : lastChange(book.repo, book.base));
-  if (problem) book.wrong.push(problem);
+  if (problem) book.wrong.push(`reviews: ${problem}`);
   if (ralph && !ralph.startsWith("RALPH COMPLETE")) book.wrong.push("ralph: `RALPH COMPLETE` 로 시작하는 줄이 아님");
   return { seats: seats.length ? seats : null, ralph, closeout: codex ? "" : text(data.closeout) };
 }
@@ -293,8 +260,6 @@ function render(run) {
 
 // ---- the command
 
-export const changedAt = (file) => { try { const s = statSync(file); return Math.max(s.ctimeMs, s.mtimeMs); } catch { return 0; } };
-
 // The plan files of this run: written after the review rules were copied beside them (step 2), else the newest one.
 function planFiles(dir, repo, since) {
   const all = readdirSync(dir).filter((n) => n.endsWith(".md") && n !== RULES && !n.startsWith("front-qa-report")).map((n) => ({ n, at: changedAt(join(dir, n)) })).sort((a, b) => b.at - a.at);
@@ -341,7 +306,8 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  return answer(build({ data, repo: dirname(dirname(dir)), dir, since, reviews, codex }), file);
+  const repo = dirname(dirname(dir)), [out, rc] = answer(build({ data, repo, dir, since, reviews, codex }), file);
+  return !rc && !codex && ralphOn(repo, env) ? [CANCEL_FIRST, 1] : [out, rc];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
