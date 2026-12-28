@@ -469,7 +469,11 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   assert.deepStrictEqual([compare.browser.editProbe, compare.browser.apiMissesNotAllowed, compare.browser.origStorageSeeded], ['changed', 0, 1]);
   assert.deepStrictEqual([check.fileSha256, compare.fileSha256], [d.json('build.json').outSha256, d.json('build.json').outSha256]);
   // 7단계: 진짜 보고로 관문을 지나 좌석을 부르는 데까지. 좌석의 답은 handoff.test.mjs 가 봄
-  fs.appendFileSync(path.join(d.work, 'ledger.jsonl'), blocks(DOCS['ledger.md'], 'jsonl').join(''));
+  // 장부 예시에는 실패한 줄이 하나 있음. 지금 상태를 적어야 지나감
+  const ledger = path.join(d.work, 'ledger.jsonl');
+  fs.appendFileSync(ledger, blocks(DOCS['ledger.md'], 'jsonl').join(''));
+  assert.match(d.run(commandsOf(7)[0], '', 1).next, /실패로 남은 항목의 지금 상태/);
+  fs.appendFileSync(ledger, JSON.stringify({ step: 4, item: '관문 2(놓친 파일 0)', status: 'done', evidence: 'out/check.json browser.missedFiles 0' }) + '\n');
   assert.match(d.run(commandsOf(7)[0], '', 1).next, /초안을 냄/);
   const guide = path.join(d.work, 'out', 'handoff.md');
   const draft = fs.readFileSync(guide, 'utf8');

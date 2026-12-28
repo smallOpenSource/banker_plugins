@@ -12,6 +12,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
 import { Stop, isFile, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
@@ -175,7 +176,53 @@ function rerunOf(block) {
 const untested = (o, iters) => !o.gates && iters > 1 && !o["author-tests"];
 const testedLine = (o, iters) => (o["author-tests"] || iters > 1 ? [`저자 시험(신고, 게이트 증거 아님): ${o["author-tests"] || "미상"}`] : []);
 
-// The gate lines: the text the last `gate` wrote, as it is, with the three lines under it, or the no-gate line.
+// ---- the number of tests, before and now
+// A run once reported the 7 tests of the middle of its work as the number before it, which was 1: the numbers come from
+// the outputs on record, and one that cannot be read there is said to be unread.
+
+const sum = (list) => list.reduce((n, x) => n + Number(x), 0);
+const PYTEST = "(?:passed|failed|skipped|xfailed|xpassed|deselected|warnings?|errors?)";
+// Each runner's summary and the total it states. null: the summary states none (tests that pytest could not collect).
+const SUMMARIES = [
+  [/^(\S{1,4}[ \t])tests (\d+)\r?\n(?:\1suites \d+\r?\n)?\1pass[ \t]+\d/gm, (m) => Number(m[2])], // node:test, TAP
+  [/^Tests:[ \t]+(?:\d+ [a-z]+, )*(\d+) total[ \t]*\r?$/gm, (m) => Number(m[1])], // Jest
+  [/^[ \t]*Tests[ \t]{2,}\d+ [a-z][^\n]*\((\d+)\)[ \t]*\r?$/gm, (m) => Number(m[1])], // Vitest
+  [new RegExp(`^(?:=+ )?(\\d+ ${PYTEST}(?:, \\d+ ${PYTEST})*|no tests ran) in \\d[\\d.]*s\\b`, "gm"),
+    (m) => (/ errors?\b/.test(m[1]) ? null : sum([...m[1].matchAll(/(\d+) (?:passed|failed|skipped|xfailed|xpassed)/g)].map((x) => x[1])))],
+  [/^Ran (\d+) tests? in [\d.]+s\r?$/gm, (m) => Number(m[1])], // unittest
+  [/^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored;/gm, (m) => sum(m.slice(1, 4))], // cargo
+];
+
+// { counts } or { why } of one output text. Several summaries (workspaces, cargo) are several counts.
+export function testCounts(text) {
+  const plain = String(text).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+  const counts = SUMMARIES.flatMap(([re, total]) => [...plain.matchAll(re)].map(total));
+  if (!counts.length) return { why: "출력에서 시험 수를 적은 요약을 찾지 못함" };
+  return counts.includes(null) ? { why: "읽지 못한 시험 파일이 있어 요약에 전체 수가 없음" } : { counts };
+}
+
+function countsOf(r, iter) {
+  if (!r) return { why: `반복 ${iter} 의 기록 없음` };
+  if (r.timedOut) return { why: "시간 제한으로 끊김" };
+  const state = outputState(r);
+  if (state !== "same") return { why: state === "missing" ? "출력 파일 없음" : "출력 파일이 기록 뒤에 바뀜" };
+  const out = outputText(r.output);
+  return out.cut ? { why: "출력이 커서 다 읽지 못함" } : testCounts(out.text);
+}
+const countText = ({ counts, why }) => (why ? `읽지 못함(${why})` : `${sum(counts)}개${counts.length > 1 ? `(요약 ${counts.length}개의 합: ${counts.join(", ")})` : ""}`);
+
+// The line for the gate `tests`: its first record of iteration 0 (the baseline, as the gate check takes it) and its last
+// one of the iteration that was judged.
+function testsLine(d, iter) {
+  const file = join(d, "evidence.md");
+  const runs = (isFile(file) ? rows(file) : []).filter((r) => r.kind === "observed" && r.id === "tests");
+  if (!runs.length) return "시험: tests 게이트의 기록이 없어 수를 읽지 않음";
+  const [base, last] = [runs.find((r) => r.iter === 0), runs.filter((r) => r.iter === iter).pop()];
+  const other = base && last && base.cmd !== last.cmd ? ". 두 반복의 명령이 다름" : "";
+  return `시험: 고치기 전 ${countText(countsOf(base, 0))}, 지금 ${countText(countsOf(last, iter))} — tests 게이트의 반복 0, ${iter} 출력에서 읽음${other}`;
+}
+
+// The gate lines: the text the last `gate` wrote, as it is, with the four lines under it, or the no-gate line.
 async function gateLines(o, ctx, iters) {
   if (!o.gates) return { lines: [`게이트: 선언 없음(${o["no-gates"]})`, ...testedLine(o, iters)], ok: null, rerun: null };
   const { d } = runFolder(o.gates, ctx, ["ralph-qa-gates", "ralph-qa"]);
@@ -185,7 +232,21 @@ async function gateLines(o, ctx, iters) {
   const ok = block.some((l) => /^\s*연언항 = 참$/.test(l));
   const rerun = ok ? null : rerunOf(block);
   if (ok || rerun) await sameTree(d, block, ctx);
-  return { ok, rerun, lines: [...block, `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
+  return { ok, rerun, lines: [...block, testsLine(d, Number(/반복 (\d+),/.exec(block[0])?.[1])), `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
+}
+
+// A name in angle brackets that a skill's text left to be filled in. A run once sent `<g>` as it stood, and its last
+// answer said so. `List<T>` in a reason is none.
+const HOLE = /(?<![\p{L}\p{N}_])<\p{L}[^<>=/]*>/gu;
+function unfilled(o, ctx) {
+  const holes = Object.entries(o).filter(([, v]) => [v].flat().some((x) => String(x).match(HOLE)));
+  if (!holes.length) return;
+  const known = new Map([["<g>", o.gates], ["<v>", o.dir]].filter(([, p]) => p && !String(p).match(HOLE)).map(([k, p]) => [k, ctx.platform === "win32" ? p.replace(/\\/g, "/") : p]));
+  const fill = (v) => String(v).replace(HOLE, (h) => known.get(h) ?? h);
+  const flags = Object.entries(o).flatMap(([k, v]) => [v].flat().map((x) => [k, fill(x)]));
+  const left = [...new Set(flags.flatMap(([, v]) => v.match(HOLE) || []))];
+  const what = `채우지 않은 자리표시가 있다: ${holes.map(([k, v]) => `--${k} 의 ${[...new Set([v].flat().join(" ").match(HOLE))].join(", ")}`).join(". ")}`.slice(0, 400);
+  throw bad(left.length ? `${what}. ${left.join(", ").slice(0, 200)} 자리에 실제 값을 넣어 다시 부른다. 자리표시가 아니라 글이면 꺾쇠를 빼고 적는다` : `${what}. 이 명령으로 다시 부른다: ${commandLine("report", flags, ctx.platform)}`);
 }
 
 function checked(o) {
@@ -317,6 +378,7 @@ const waits = (o, end) => (end.end === "ITERATE" && o["user-decides"] && !end.re
   ? { end: "ITERATE(사용자 결정 대기)", why: [o["user-decides"]], next: ["사용자의 답을 받은 뒤 다시 부른다. 통과가 아니다"] } : end);
 
 export async function report(o, ctx) {
+  unfilled(o, ctx);
   const reasons = checked(o);
   const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
   const rec = dir ? readRecord(dir) : { max: numberOf("max", o.max) ?? 5, values: [], unread: 0 };

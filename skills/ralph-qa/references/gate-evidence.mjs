@@ -488,17 +488,16 @@ function writeBlock(d, block) {
   }
 }
 
-function checkedOutputs(evidence) {
-  return evidence.filter((r) => r.kind === "observed").map((r) => {
-    let now = null;
-    try {
-      now = hashFile(createHash, r.output);
-    } catch {
-      /* gone */
-    }
-    return { seq: r.seq, id: r.id, output: r.output, state: now === null ? "missing" : now === r.outputSha256 ? "same" : "changed" };
-  });
+// Whether the output a record names is still the one it was made from: same, changed or missing.
+export function outputState(r) {
+  try {
+    return hashFile(createHash, r.output) === r.outputSha256 ? "same" : "changed";
+  } catch {
+    return "missing";
+  }
 }
+
+const checkedOutputs = (evidence) => evidence.filter((r) => r.kind === "observed").map((r) => ({ seq: r.seq, id: r.id, output: r.output, state: outputState(r) }));
 
 function verify(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KINDS);

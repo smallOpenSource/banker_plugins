@@ -1,14 +1,14 @@
 // Tests for seat-report.mjs: the finished head of the report and the end word of the quorum rules.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { exhausted } from "./gate-evidence.mjs";
-import { endOf, tally } from "./seat-report.mjs";
+import { endOf, tally, testCounts } from "./seat-report.mjs";
 
 const INNER = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
 const CODEX = "external:codex(critic)";
@@ -126,7 +126,7 @@ test("external seats and gates: the contract's lines from the flags and the gate
   w.run(["verdicts", "--dir", v, "--iter", "1", "--seat", `${CODEX}=APPROVE`]);
   const g = gates(w);
   const args = ["report", "--dir", v, "--runtime", "codex", "--gates", g.dir, "--external", "codex=gpt-5.6-sol", "--split", "codex=2", "--probe", "runtime=claude codex=ask(a|b)", "--choice", "codex → gpt-5.6-sol (사용자 선택)",
-    "--sent", "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0", "--cleaned", "게이트 기록 폴더는 호출자가 지움(<g>)"];
+    "--sent", "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0", "--cleaned", `게이트 기록 폴더는 호출자가 지움(${g.dir})`];
   assert.equal(w.run(args).json.stop, "seat-verdict", "no gate text yet");
   g.gate(1);
   const block = readFileSync(join(g.dir, "gate-block.md"), "utf8").trimEnd().split("\n");
@@ -137,10 +137,63 @@ test("external seats and gates: the contract's lines from the flags and the gate
   const text = made.text;
   assert.deepEqual(text.slice(0, 4), ["프로브(관측): runtime=claude codex=ask(a|b)", "선택(관측): codex → gpt-5.6-sol (사용자 선택)", "좌석(선언): 내부 3 (출처-독립 1 포함) / 외부 1 = codex(gpt-5.6-sol, 분할 2)", "            — authorFamily=gpt(runtime)"]);
   assert.equal(text[5], "외부 전송(선언): codex 는 config.toml 의 프로바이더, 페이로드 10B, 비밀 검사 0건, 보내지 않은 새 파일 0");
-  assert.deepEqual(text.slice(8), [...block, "게이트(신고): 없음", "시나리오 커버리지(선언): 미상", "정리(관측): 게이트 기록 폴더는 호출자가 지움(<g>)",
+  assert.deepEqual(text.slice(8), [...block, "시험: 고치기 전 읽지 못함(반복 0 의 기록 없음), 지금 읽지 못함(출력에서 시험 수를 적은 요약을 찾지 못함) — tests 게이트의 반복 0, 1 출력에서 읽음", "게이트(신고): 없음", "시나리오 커버리지(선언): 미상", `정리(관측): 게이트 기록 폴더는 호출자가 지움(${g.dir})`,
     "판정: APPROVE(3축) — 내부 3/3, 외부 1/1, 미해소 blocker 0, ERROR 0, 좌석 상실 0", "반복: 1/5"]);
   g.gate(2, "git no-such-command");
   assert.equal(w.run(args).json.end, "ITERATE");
+});
+
+test("the number of tests is read from the outputs of iteration 0 and of the judged one, never one between, or said to be unread", (t) => {
+  const w = world(t), v = judged(w, [[A, I, A], [A, A, A]]), g = gates(w);
+  const script = join(w.base, "suite.mjs"), cmd = `node "${script.replace(/\\/g, "/")}"`;
+  const suite = (k, text, command = cmd) => { writeFileSync(script, `console.log(${JSON.stringify(text)});\n`); return g.gate(k, command); };
+  const spec = (n) => `ℹ tests ${n}\nℹ suites 0\nℹ pass ${n}\nℹ fail 0`;
+  const line = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json.text.find((l) => l.startsWith("시험:"));
+  const from = (k) => ` — tests 게이트의 반복 0, ${k} 출력에서 읽음`;
+  suite(0, spec(1));
+  suite(1, spec(7));
+  suite(2, spec(12));
+  assert.equal(line(), `시험: 고치기 전 1개, 지금 12개${from(2)}`);
+  suite(3, "ok");
+  assert.equal(line(), `시험: 고치기 전 1개, 지금 읽지 못함(출력에서 시험 수를 적은 요약을 찾지 못함)${from(3)}`);
+  suite(4, `${spec(3)}\n${spec(4)}`, `${cmd} all`);
+  assert.equal(line(), `시험: 고치기 전 1개, 지금 7개(요약 2개의 합: 3, 4)${from(4)}. 두 반복의 명령이 다름`);
+  const base = readFileSync(join(g.dir, "evidence.md"), "utf8").split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l)).find((r) => r.iter === 0);
+  writeFileSync(base.output, spec(9));
+  assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일이 기록 뒤에 바뀜\), 지금 7개/);
+  rmSync(base.output);
+  assert.match(line(), /^시험: 고치기 전 읽지 못함\(출력 파일 없음\), 지금 7개/);
+});
+
+test("each runner's own summary gives its total, and nothing else is taken for one", () => {
+  for (const [text, counts] of [
+    ["ℹ tests 12\nℹ suites 2\nℹ pass 11\nℹ fail 1", [12]],
+    ["\x1b[34mℹ tests 3\x1b[39m\r\n\x1b[34mℹ suites 0\x1b[39m\r\n\x1b[34mℹ pass 3\x1b[39m\r\n", [3]],
+    ["# tests 5\n# pass 5\n# fail 0", [5]],
+    ["Test Suites: 2 passed, 2 total\nTests:       1 failed, 2 skipped, 8 passed, 11 total\n", [11]],
+    [" Test Files  2 passed (2)\n      Tests  1 failed | 8 passed (9)\n", [9]],
+    ["==== 1 failed, 4 passed, 2 skipped, 1 xfailed, 3 warnings in 0.12s ====", [8]],
+    ["2 passed, 1 deselected in 0.01s\n", [2]], ["==== no tests ran in 0.01s ====", [0]],
+    ["Ran 6 tests in 0.003s\n\nOK\n", [6]],
+    ["test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\ntest result: FAILED. 1 passed; 1 failed; 0 ignored;", [4, 2]],
+  ]) assert.deepEqual(testCounts(text), { counts }, text);
+  for (const text of ["", "....", "tests 12", "ℹ tests 12", "we ran tests 5 times\nall pass 5", "ok  \texample.com/x\t0.01s", "  5 passing (3ms)"]) assert.match(testCounts(text).why, /요약을 찾지 못함/, text);
+  assert.match(testCounts("==== 3 passed, 1 error in 0.10s ====").why, /전체 수가 없음/);
+});
+
+test("a placeholder left as it stood stops the report, with the command to call when the folder is known", (t) => {
+  const w = world(t), v = judged(w, [[A, A, A]]), g = gates(w);
+  g.gate(1);
+  const report = (...flags) => w.run(["report", "--dir", v, "--runtime", "claude", ...flags]).json;
+  const slash = (p) => p.replace(/\\/g, "/");
+  const left = report("--gates", g.dir, "--cleaned", "게이트 기록 폴더는 호출자가 지움(<g>)");
+  assert.equal(left.stop, "seat-verdict");
+  assert.match(left.message, /--cleaned 의 <g>\. 이 명령으로 다시 부른다: node /);
+  assert.ok(slash(left.message).endsWith(`--cleaned '게이트 기록 폴더는 호출자가 지움(${slash(g.dir)})'`), left.message);
+  assert.match(report("--gates", g.dir, "--cleaned", "<게이트 기록 폴더의 정리>").message, /<게이트 기록 폴더의 정리> 자리에 실제 값을 넣어 다시 부른다/);
+  assert.match(report("--no-gates", "<까닭>").message, /--no-gates 의 <까닭>/);
+  assert.match(report("--gates", "<g>").message, /--gates 의 <g>\. <g> 자리에 실제 값을/);
+  assert.match(report("--no-gates", "Map<K> 의 타입만 고침, 3 < 5").end, /^APPROVE/, "no placeholder");
 });
 
 test("a caller's plan and its cost limit stand on top of the text, and a plan that is not there stops the report", (t) => {
