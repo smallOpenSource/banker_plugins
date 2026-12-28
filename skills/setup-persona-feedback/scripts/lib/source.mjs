@@ -23,9 +23,10 @@ export function nameOf({ kind, bundleSha256 }, edition) {
   return `${kind === 'attached' ? `동봉 ${edition.name}판` : '등록한'} 묶음 ${idOf(bundleSha256)}`;
 }
 
-const commas = (s) => String(s).replace(/\d{4,}/g, (n) => Number(n).toLocaleString('en-US'));
+// 묶음의 changes 는 만든 쪽이 쓴 글이라 연도, 시드, 커밋이 들어 있을 수 있다. 행과 명 앞의 수에만 넣는다
+const commas = (s) => s.replace(/\b\d{4,}(?=[행명])/g, (n) => Number(n).toLocaleString('en-US'));
 function usedText({ origin, bundle, split, name }) {
-  if (origin.kind === 'network') return `공개 데이터셋 전체 ${commas(origin.totalRows)}행(분할 ${split})에서 필요한 행과 열만 네트워크로 읽어 씀`;
+  if (origin.kind === 'network') return `공개 데이터셋 전체 ${commas(`${origin.totalRows}행`)}(분할 ${split})에서 필요한 행과 열만 네트워크로 읽어 씀`;
   return `${origin.kind === 'attached' ? `스킬에 든 ${name}판` : '다른 PC 에서 만들어 등록한'} 묶음 ${bundle.id}, 분할 ${split}. ${commas(bundle.changes)}`;
 }
 
