@@ -194,6 +194,40 @@ test("nvm 으로 Node 를 깔기 전에 libatomic 을 보고, 끝에 node 를 �
   assert.deepEqual(others.filter(({ text }) => !/setup-node[^\n]*libatomic/.test(text)).map(where), []);
 });
 
+// 22 이상의 node 와 npm 이 있는데 nvm 이 없다고 nvm 과 새 LTS 를 깔아 기본 버전과 rc 파일을 바꾼 세션이 있었다(2026-12-28).
+test("setup-node 의 감지가 node 22 이상과 npm 이 돌면 깔지 않음으로, 아니면 설치 필요로 판정함", (t) => {
+  const win = process.platform === "win32";
+  const file = "skills/setup-node/SKILL.md";
+  const detect = section(file, "## 0. 감지");
+  const block = new RegExp(`\`\`\`${win ? "powershell" : "bash"}\\n([\\s\\S]*?)\`\`\``).exec(detect)[1];
+  const dir = mkdtempSync(join(tmpdir(), "banker-node-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let made = 0;
+  const judge = (sh, node, npm) => {
+    const home = join(dir, `h${++made}`);
+    mkdirSync(home);
+    for (const [name, says] of [["node", node], ["npm", npm]]) {
+      if (says) writeFileSync(join(home, win ? `${name}.cmd` : name), win ? `@echo ${says}\r\n` : `#!/bin/sh\necho ${says}\n`, { mode: 0o755 });
+    }
+    if (!win) writeFileSync(join(home, "uname"), "#!/bin/sh\necho Darwin\n", { mode: 0o755 });
+    const SYS = `${process.env.SystemRoot}\\System32`;
+    const r = win
+      ? spawnSync(`${SYS}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${block}`, "utf16le").toString("base64")], { encoding: "utf8", env: { ...process.env, Path: `${home};${SYS}`, PATH: `${home};${SYS}` } })
+      : spawnSync(sh, [...(sh.endsWith("zsh") ? ["-f"] : ["--norc"]), "-c", block], { encoding: "utf8", env: { HOME: home, PATH: home } });
+    const last = r.stdout.trim().split(/\r?\n/).at(-1);
+    return last.replaceAll(`${home}${win ? "\\" : "/"}`, "").replaceAll(".cmd", "");
+  };
+  const need = (node, npm) => `판정: 설치 필요 - node ${node}, npm ${npm} (node 22 이상과 npm 이 함께 있어야 함)`;
+  for (const sh of win ? [""] : ["/bin/bash", "/bin/zsh"].filter(existsSync)) {
+    for (const v of ["v22.23.3", "v26.15.1", "v100.0.0"]) assert.equal(judge(sh, v, "10.9.9"), `판정: 이미 있음 - 아무것도 깔지 않음. node ${v} (node), npm 10.9.9 (npm)`);
+    for (const v of ["v21.7.3", "v18.20.8", "v8.17.0", "v2.5.0"]) assert.equal(judge(sh, v, "10.9.9"), need(v, "10.9.9"));
+    assert.equal(judge(sh, "v22.23.3", ""), need("v22.23.3", "없음"), "npm 이 없음");
+    assert.equal(judge(sh, "", ""), need("없음", "없음"));
+  }
+  // 판정 뒤의 갈래가 네트워크 확인보다 앞에 있음
+  assert.match(read(file).split("### 네트워크 확인")[0], /\n- \*\*`판정: 이미 있음` 이면 여기서 끝낸다\.\*\* nvm 이 없어도[^\n]*rc 파일을 바꾸지 않는다/);
+});
+
 test("nodejs 의 22 스트림을 켜는 블록은 npm 이 없으면 따로 깖", () => {
   const units = UNITS.filter(({ text }) => /\bdnf module enable [^\n]*\bnodejs:\d+/.test(text));
   assert.ok(units.length >= 1);
