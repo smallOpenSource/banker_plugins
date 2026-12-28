@@ -1953,7 +1953,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
   ok(/\n {3}- \*\*Claude Code 에 `WebSearch` 와 `WebFetch` 가 없으면\*\* 꺼진 것이다\.[^\n]*바로 끝낸다\. 꺼진 도구 대신 셸로 열지 않는다\.\n {3}- \*\*Codex 에 웹 도구가 없으면\*\* 끝내지 않고 셸의 `curl -sSL [^\n]*승인을 한 번 청한다\.$/.test(lfmGate)
      && !/웹 도구가 꺼져 있거나/.test(lfmGate),
      'web-gate: lfm and deep-research say in the gate itself what each runtime does without a web tool');
-  ok(/끝낼 때는 보고서를 만들지 않는다\. 답은 아래 틀이 전부다/.test(drSkill)
+  ok(/끝낼 때는 보고서를 만들지 않는다\.[^\n]*해 본 것과 받은 오류만 `offline\.json` 에 적고[^\n]*그 글이 답의 전부다\. 볼 자료, 구현 위치, 옵션 이름[^\n]*\n\n {3}```\n {3}node "<S>\/scripts\/research-report\.mjs" offline /.test(drSkill)
      && /`skipped` 와 그 이유\(`웹 조사 불가: <오류>` 줄 그대로\)/.test(ucSkill) && /주장이 0개면 게이트를 지나지 않은 것이다/.test(ucSkill)
      && /서로 다른 호스트 3곳이 모두 연결되지 않거나[^\n]*"웹 조사 불가: <오류>" 로 적고 E 후보를 P 로 내린다\(법이 정하는 것은 "규제 정보 접근 규칙" 의 예외\)/.test(fs.readFileSync(path.join(root, 'skills', 'ultra-interview', 'SKILL.md'), 'utf8')),
      'airgap-8: deep-research ends as "웹 조사 불가" when every web tool fails, and ultra-chain records the step as skipped');
