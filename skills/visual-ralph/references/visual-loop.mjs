@@ -28,7 +28,7 @@ import { compare } from "./png-diff.mjs";
 import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
 import { readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
-import { judgeAnswers, textBefore } from "./session-record.mjs";
+import { judgeAnswers, plain, textBefore } from "./session-record.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
 export const PASS = 90;
@@ -89,9 +89,10 @@ function sizeOf(file, given) {
   return `${width}x${height}`;
 }
 
-// What was asked. Without a question of approve's own the session's record tells whether it had asked in its own words.
+// What was asked. The session's record tells whether it had asked in its own words, without approve's question or in its place.
+const reworded = (a, sent) => Boolean(sent) && !(a.asked && plain(sent).includes(plain(a.asked.question)));
 function askedText(a, sent) {
-  if (a.asked) return a.asked.question;
+  if (a.asked) return `${a.asked.question}${reworded(a, sent) ? " (approve 가 낸 문장. 이 세션이 실제로 보낸 글은 이와 달라 맨 아래에 있음)" : ""}`;
   if (sent === null) return "approve 가 낸 물음은 없음. 달리 물었는지는 세션 기록에서 확인하지 못함";
   return sent ? "approve 가 낸 물음은 없음. 승인한 말 바로 앞에 이 세션이 보낸 글은 맨 아래에 있음" : "없음(이 세션이 글을 보내기 전에 사용자가 정함)";
 }
@@ -106,7 +107,7 @@ function approvalText(a, sent) {
     `- 물은 글: ${askedText(a, sent)}`,
     "- 승인한 말 원문:", "", quoted, "",
     `<!-- visual-loop ${JSON.stringify(a).replace(/[<>]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)} -->`, "",
-    ...(sent && !a.asked ? ["승인한 말 바로 앞에 이 세션이 보낸 글:", "", quote(sent), ""] : []),
+    ...(reworded(a, sent) ? ["승인한 말 바로 앞에 이 세션이 보낸 글:", "", quote(sent), ""] : []),
   ].join("\n");
 }
 
@@ -318,7 +319,7 @@ export function judgeText(dir, n) {
     "파일을 쓰거나 명령을 실행하지 않는다. 아래 세 파일을 직접 열어 보고(그림은 Read 나 view_image) JSON 하나만 답한다.",
     `레퍼런스: ${at("reference.png")}`, `스샷: ${at(`shot-${n}.png`)}`, `측정값: ${at(`diff-${n}.md`)}`,
     "스샷이 레퍼런스와 얼마나 같은지 배치, 간격, 글자, 색, 위계로 본다. 색, 크기, 자리, 끝 모양은 눈으로 같다고 하지 말고 측정값으로 말한다. 측정값에 없는 수를 어림해 적지 않는다.",
-    "글자 굵기는 측정값에 말이 없어도 눈으로 견준다. 제목, 본문, 단추 등 글자 자리마다 두 그림의 획을 견줘 한쪽이 더 굵거나 가늘면 differences 에 적는다.",
+    "글자 굵기는 측정값에 말이 없어도 눈으로 견준다. 제목, 본문, 단추 등 글자 자리마다 두 그림의 획을 견줘 한쪽이 더 굵거나 가늘면 differences 에 적는다. 측정값에 획의 양이 적힌 글자는 그 수를 함께 적고, 그 수와 어긋나는 쪽으로 어림하지 않는다.",
     `score 는 0~100 정수. verdict 는 pass(${PASS} 이상), revise, fail 중 하나. differences 는 차이, suggestions 는 그 차이마다 고칠 것.`,
     '{"score": 0, "verdict": "revise", "category_match": false, "differences": ["..."], "suggestions": ["..."], "reasoning": "..."}',
   ];
@@ -485,7 +486,7 @@ function report(dir, o) {
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
   const why = left(s, o, bare);
-  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이:", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
+  const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
   return {
     code: why.length ? 1 : 0, file,
     lines: [

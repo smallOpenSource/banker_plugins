@@ -235,26 +235,28 @@ test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄�
   assert.equal(said(), "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: cargo. 없던 것: bwrap socat rustc codex");
 });
 
-test("setup-tmux 의 safe.directory 블록은 git 이 있을 때 * 를 한 번만 적고, 없으면 없다고 말하고 종료 0 으로 끝남", NOT_WINDOWS, () => {
-  const tmux = readFileSync(new URL("../setup-tmux/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n"), home = newDir("git home"), bin = newDir("git bin");
-  const block = tmux.slice(tmux.indexOf("## 2. ")).match(/^```bash\n([\s\S]*?)^```$/m)[1];
-  const go = () => spawnSync("/bin/bash", ["-c", block], { cwd: home, encoding: "utf8", env: { HOME: home, PATH: bin } });
-  const none = go();
-  assert.deepEqual([none.status, none.stderr], [0, ""]);
-  assert.match(none.stdout, /^git 이 없어 safe\.directory 를 적지 않음\./);
-  // 적힌 값은 safe 파일에, 부른 명령은 log 에 남긴다. 진짜 git 처럼 적힌 것이 없으면 --get-all 은 종료 1
-  writeFileSync(join(bin, "git"), '#!/bin/sh\necho "$*" >> "$HOME/log"\ncase "$*" in *--get-all*) /bin/cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n', { mode: 0o755 });
-  symlinkSync(["/bin/grep", "/usr/bin/grep"].find(existsSync), join(bin, "grep"));
-  const adds = () => readFileSync(join(home, "log"), "utf8").split("\n").filter((l) => l.includes("--add"));
-  for (const again of [0, 1]) {
-    const r = go();
-    assert.deepEqual([r.status, r.stdout, r.stderr, adds()], [0, "*\n", "", ["config --global --add safe.directory *"]], `${again + 1}번째`);
-  }
-  // * 가 아닌 폴더만 적혀 있으면 더하고, 있던 것은 남긴다
-  writeFileSync(join(home, "safe"), "/srv/*\n");
-  assert.equal(go().stdout, "/srv/*\n*\n");
-  assert.equal(adds().length, 2);
-  assert.ok(tmux.includes("\nif (Get-Command git -ErrorAction SilentlyContinue) { if (@(git config --global --get-all safe.directory) -notcontains '*') { git config --global --add safe.directory '*' }; git config --global --get-all safe.directory } else { 'git 이 없어 "));
+// 블록이 어느 쪽이었는지 찍지 않아, 이번에 더하고도 "이미 있던 설정이라 더하지 않았다" 고 보고한 세션이 있었다
+const TMUX_GIT = readFileSync(new URL("../setup-tmux/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n").split("\n## ").find((s) => s.startsWith("2. "));
+const tmuxBlock = (lang) => TMUX_GIT.match(new RegExp(`^\`\`\`${lang}\\n([\\s\\S]*?)^\`\`\`$`, "m"))[1];
+const GIT_SHELLS = [["bash", "/bin/bash", ["-c", tmuxBlock("bash")]], ["zsh", ["/bin/zsh", "/usr/bin/zsh"].find(existsSync), ["-c", tmuxBlock("bash")]], ["powershell", PS, ["-NoProfile", "-NonInteractive", "-Command", tmuxBlock("powershell")]]];
+for (const [name, bin, args] of GIT_SHELLS) test(`${name}: setup-tmux 의 safe.directory 블록은 전부터 있었는지, 이번에 더했는지, 더하지 못했는지를 나눠 냄`, { skip: !bin ? `${name} 이 없음` : name === "bash" && NOT_WINDOWS.skip }, (t) => {
+  const dir = newDir(`tmux git ${name}`), file = join(dir, "gitconfig"), { home, env } = pwshEnv({ ...process.env, GIT_CONFIG_GLOBAL: file });
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const all = () => spawnSync("git", ["config", "--global", "--get-all", "safe.directory"], { encoding: "utf8", env }).stdout;
+  const go = (more = {}) => { const r = spawnSync(bin, args, { cwd: dir, encoding: "utf8", env: { ...env, ...more } }); assert.deepEqual([r.status, r.stderr], [0, ""], r.stdout); return /^답에 그대로 옮길 줄: git safe\.directory: ([^\r\n]*)\r?\n$/.exec(r.stdout)?.[1] ?? r.stdout; };
+  writeFileSync(file, "[safe]\n\tdirectory = /srv/*\n");
+  writeFileSync(`${file}.lock`, "");
+  assert.match(go(), /^'\*' 를 더하지 못함\. 오류: .*could not lock config file/);
+  rmSync(`${file}.lock`);
+  const added = go();
+  assert.match(added, /^이번에 '\*'\(모든 폴더를 믿음\)를 전역 설정에 더함\. 되돌리는 명령: git config /);
+  assert.equal(all(), "/srv/*\n*\n", "있던 값은 남김");
+  assert.equal(go(), "이 명령 전에 이미 '*'(모든 폴더)가 있어 바꾸지 않음");
+  assert.equal(all(), "/srv/*\n*\n", "두 번 더하지 않음");
+  const undo = added.split("되돌리는 명령: ")[1];
+  assert.equal(spawnSync(bin, [...args.slice(0, -1), undo], { encoding: "utf8", env }).status, 0, undo);
+  assert.equal(all(), "/srv/*\n", "이번에 더한 것만 되돌림");
+  if (process.platform !== "win32") assert.match(go({ PATH: newDir("no git at all") }), /^적지 않음\(git 이 PATH 에 없음\)/);
 });
 
 // configure 를 가짜 도구만 있는 PATH 로 돌린다. git 은 받은 값을 파일에 적고, python 은 진짜를 부른다.

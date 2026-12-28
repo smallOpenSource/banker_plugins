@@ -99,6 +99,13 @@ export function takeReport(dir, event, { report, none }, events, refuse) {
   return { event: { ...event, ...(event.round ? {} : { round }), ...verdictBy(event, last, block, refuse), artifacts, declared }, body: text };
 }
 
+// How far ralph-qa's own loop went, by the last report among these records: { used, max }, or null.
+export function countOf(mine) {
+  const block = declarationOf(mine.filter((e) => e.declared?.text).at(-1)?.declared.text);
+  const [, used, max] = /^반복: (\d+)\/(\d+)/m.exec(block ?? "") ?? [];
+  return used ? { used: Number(used), max: Number(max) } : null;
+}
+
 export const lastDeclared = (events, stage) => events.filter((e) => e.stage === stage && e.declared).at(-1)?.declared ?? null;
 
 // Whether the stage's records hold the report of their last ralph-qa verdict. A verdict recorded again (the note, then

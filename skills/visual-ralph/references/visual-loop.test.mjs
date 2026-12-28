@@ -149,7 +149,7 @@ test("shot, verdict, edit: each next names the one thing to do, with the judge's
   assert.match(judge.stdout, /판정이 없는 스샷 shot-1\.png\(verdict-1\.json 없음\)/);
   for (const f of ["reference.png", "shot-1.png", "diff-1.md"]) assert.ok(judge.stdout.includes(join(dir, f)) && existsSync(join(dir, f)), f);
   assert.match(judge.stdout, /\n\{"score": 0, "verdict": "revise"/);
-  assert.match(judge.stdout, /\n글자 굵기는 측정값에 말이 없어도 눈으로 견준다\.[^\n]*글자 자리마다[^\n]*differences 에 적는다\.\n/);
+  assert.match(judge.stdout, /\n글자 굵기는 측정값에 말이 없어도 눈으로 견준다\.[^\n]*글자 자리마다[^\n]*differences 에 적는다\. 측정값에 획의 양이 적힌 글자는 그 수를 함께 적고[^\n]*\n/);
   verdict(1, 84);
   const edit = run("next");
   assert.equal(edit.status, 1);
@@ -337,7 +337,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이:\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*git diff 로 본 것만[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -547,6 +547,20 @@ test("a question the session asked in its own words is not called none, and with
   recorded(t, home, [["user", "다른 말"]]);
   approve(YES);
   assert.match(text(), /- 물은 글: approve 가 낸 물음은 없음\. 달리 물었는지는 세션 기록에서 확인하지 못함\n/);
+});
+
+test("approve's question that went out in other words is recorded with what was sent, and alone when it went out as it was", (t) => {
+  const { home, dir, approve } = setup(t);
+  const text = () => readFileSync(join(dir, "approval.md"), "utf8");
+  const question = approve(FIRST).stdout.trim().split("\n").at(-1);
+  recorded(t, home, [["user", FIRST], ["assistant", "확인할 것: 160x120 으로 할까요?"], ["user", "응, 그렇게 해"]]);
+  assert.equal(approve(FIRST, "응, 그렇게 해").status, 0);
+  assert.ok(text().includes(`- 물은 글: ${question} (approve 가 낸 문장. 이 세션이 실제로 보낸 글은 이와 달라 맨 아래에 있음)\n`), text());
+  assert.match(text(), /이 세션이 보낸 글:\n\n> 확인할 것: 160x120 으로 할까요\?\n$/);
+  approve(FIRST);
+  recorded(t, home, [["user", FIRST], ["assistant", `그림: 목표.png\n\n${question}`], ["user", "응, 그렇게 해"]]);
+  approve(FIRST, "응, 그렇게 해");
+  assert.ok(text().includes(`- 물은 글: ${question}\n`) && !text().includes("이 세션이 보낸 글"), text());
 });
 
 test("a verdict that was shortened on its way into the file is written anew from the judge's answer", (t) => {

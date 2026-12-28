@@ -148,28 +148,32 @@ FLUX.2-pro(대체 이미지 생성)는 **opt-in**: 필요 없으면 완전히 �
 키 파일은 먼저 비공개로 만든다(이미 있으면 그대로 둔다). `echo >>` 로 새 파일을 만들면 0644 로 남는다.
 홈 키 파일(아래 fallback)이 이미 있으면 프로젝트 파일을 만들지 않는다. 빈 프로젝트 파일이 먼저 읽혀 홈의 키가 가려진다.
 ```bash
-if [ -L .env.3d-intro.local ]; then echo ".env.3d-intro.local 이 링크라 쓰지 않음(persistCreds 도 쓰지 않는다). 그 링크를 지울지는 사람이 정한다. 홈 키 파일이 있으면 그것을 쓴다"; else [ -e ~/.config/banker/3d-intro/env ] || (umask 077 && touch .env.3d-intro.local); fi
+if [ -L .env.3d-intro.local ]; then echo "답에 그대로 옮길 줄: .env.3d-intro.local 이 링크라 쓰지 않음(persistCreds 도 쓰지 않는다). 그 링크를 지울지는 사람이 정한다. 홈 키 파일이 있으면 그것을 쓴다"; elif [ -e ~/.config/banker/3d-intro/env ]; then echo "답에 그대로 옮길 줄: 프로젝트 키 파일: 홈 키 파일이 이미 있어 만들지 않음"; elif [ -e .env.3d-intro.local ]; then echo "답에 그대로 옮길 줄: 프로젝트 키 파일 $PWD/.env.3d-intro.local: 이 명령 전에 이미 있어 그대로 둠"; elif (umask 077 && touch .env.3d-intro.local); then echo "답에 그대로 옮길 줄: 프로젝트 키 파일 $PWD/.env.3d-intro.local: 이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)"; else echo "답에 그대로 옮길 줄: 프로젝트 키 파일: 만들지 못함(오류는 이 명령 출력의 앞줄)"; fi
 ls -l .env.3d-intro.local ~/.config/banker/3d-intro/env 2>/dev/null || true   # 있는 파일이 -rw------- 면 된다
 ```
 여러 프로젝트에서 재사용하려면 프로젝트 파일 대신 홈 폴더 fallback 을 쓴다. `resolveCreds` 가 project-local 다음으로 찾는 경로다.
 ```bash
-mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (umask 077 && touch ~/.config/banker/3d-intro/env)
+K=~/.config/banker/3d-intro/env; if [ -e "$K" ]; then L="이 명령 전에 이미 있어 내용을 그대로 둠"; else L="이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)"; fi
+mkdir -p ~/.config/banker/3d-intro && chmod 700 ~/.config/banker/3d-intro && (umask 077 && touch "$K") || L="준비하지 못함(오류는 이 명령 출력의 앞줄)"
+printf '%s\n' "답에 그대로 옮길 줄: 홈 키 파일 $K: $L"
 ```
 그 프로젝트의 `.gitignore` 에 `.env.3d-intro.local*` 줄이 있는지 확인하고 없으면 추가한다. 키 파일과, 쓰다가 강제로 끊기면 남는 키 사본(`.env.3d-intro.local.<16자리 hex>.tmp`)을 함께 무시한다. `.env.3d-intro.local`, `.env.*.local` 줄은 그 사본을 무시하지 못한다. 마지막 줄에 줄 끝이 없으면 먼저 줄을 바꾼다. 그대로 붙이면 마지막 줄의 규칙(예: `.env`)이 깨진다. `.gitignore` 가 링크면 쓰지 않는다(저장소가 심은 링크로 그 저장소의 `.git/config` 같은 파일에 줄이 붙지 않게):
 ```bash
-if [ -L .gitignore ]; then echo ".gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; else grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null || { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; fi
+if [ -L .gitignore ]; then echo "답에 그대로 옮길 줄: .gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다"; elif grep -qxF '.env.3d-intro.local*' .gitignore 2>/dev/null; then echo "답에 그대로 옮길 줄: .gitignore: 이 명령 전에 이미 .env.3d-intro.local* 줄이 있어 바꾸지 않음"; elif { [ -s .gitignore ] && [ -n "$(tail -c 1 .gitignore)" ] && echo; echo '.env.3d-intro.local*'; } >> .gitignore; then echo "답에 그대로 옮길 줄: .gitignore: 이번에 .env.3d-intro.local* 줄을 더함. 되돌리려면 그 줄을 지움"; else echo "답에 그대로 옮길 줄: .gitignore: 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
 ```
 
 **Windows PowerShell 에서는** 위 세 블록 대신 아래 둘을 쓴다. PowerShell 5.1 의 `>>` 는 UTF-16 으로 써서 `.gitignore` 와 키 파일을 깨뜨린다. 이 절의 `node -e` 블록은 PowerShell 에서도 그대로 돈다(모드 (b) 끝의 대비용 `rm -f` 만 `Remove-Item -Force` 로 바꾼다).
 ```powershell
 $K = "$env:USERPROFILE\.config\banker\3d-intro\env"
-node -e "const fs = require('fs'); fs.mkdirSync(require('path').dirname(process.argv[1]), { recursive: true }); fs.closeSync(fs.openSync(process.argv[1], 'a'))" $K
+node -e "const fs = require('fs'), k = process.argv[1], had = fs.existsSync(k), say = (s) => console.log('답에 그대로 옮길 줄: 홈 키 파일 ' + k + ': ' + s)
+try { fs.mkdirSync(require('path').dirname(k), { recursive: true }); fs.closeSync(fs.openSync(k, 'a')); say(had ? '이 명령 전에 이미 있어 내용을 그대로 둠' : '이번에 빈 파일로 만듦. 되돌리려면 그 파일을 지움(적은 키도 함께 지워짐)') } catch (e) { say('준비하지 못함. 오류: ' + e.message); process.exit(1) }" $K
 icacls $K   # 이 계정, SYSTEM, Administrators 만 보이면 된다
 ```
 ```powershell
-node -e "const fs = require('fs'), f = '.gitignore', rule = '.env.3d-intro.local*'; let st = null; try { st = fs.lstatSync(f) } catch {}
-if (st && st.isSymbolicLink()) { console.log('.gitignore 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다'); process.exit(0) }
-const t = st ? fs.readFileSync(f, 'latin1') : ''; if (!t.split(/\r?\n/).includes(rule)) fs.appendFileSync(f, (t && !t.endsWith('\n') ? '\n' : '') + rule + '\n')"
+node -e "const fs = require('fs'), f = '.gitignore', rule = '.env.3d-intro.local*', say = (s) => console.log('답에 그대로 옮길 줄: .gitignore' + s); let st = null; try { st = fs.lstatSync(f) } catch {}
+if (st && st.isSymbolicLink()) { say(' 가 링크라 쓰지 않음. 가리키는 파일이 맞는지 보고 손으로 더한다'); process.exit(0) }
+try { const t = st ? fs.readFileSync(f, 'latin1') : ''; if (t.split(/\r?\n/).includes(rule)) say(': 이 명령 전에 이미 ' + rule + ' 줄이 있어 바꾸지 않음')
+else { fs.appendFileSync(f, (t && !t.endsWith('\n') ? '\n' : '') + rule + '\n'); say(': 이번에 ' + rule + ' 줄을 더함. 되돌리려면 그 줄을 지움') } } catch (e) { say(': 쓰지 못함. 오류: ' + e.message); process.exit(1) }"
 ```
 Windows 에는 0600 이 없다(Git Bash 의 `ls -l` 은 `-rw-r--r--` 로 보인다). 새 파일은 폴더의 권한을 물려받으므로, 다른 계정도 읽는 폴더의 프로젝트에서는 프로젝트 키 파일 대신 홈 키 파일을 쓴다.
 

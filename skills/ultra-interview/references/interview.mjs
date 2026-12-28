@@ -1,38 +1,54 @@
 // interview.mjs - 인터뷰 항목 파일(JSON)을 검사하고, 사용자에게 보낼 글을 셈까지 채워 냄
 // Node 내장 모듈만 씀(ESM). 결과는 항목 파일 옆에 UTF-8 로도 씀. PowerShell 5.1 의 > 는 UTF-16 으로 씀
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compare as savedPage, fetchPages } from './page-text.mjs';
+import { failedFetches, userWords } from './session-log.mjs';
 import { bodilessPages, lfmPages, openedPages } from './web-log.mjs';
 
 const USAGE = [
   '쓰기: node interview.mjs <명령>',
-  '  new',
+  '  new [인자]',
   '    새 임시 폴더를 만들고 항목 파일을 쓸 경로를 냄',
   '  fetch <items.json> <주소>... [--find <말>]',
   '    쪽을 curl 로 받아 글로 바꿔 항목 파일 옆에 두고, 찾은 말의 둘레를 보임. 받은 쪽이 있으면 0, 없으면 1',
-  '  ask <items.json> [--threshold <퍼센트>]',
+  '  ask <items.json> [인자]',
   '    질문 턴의 글(조사, 가정, 질문, 모호도). 처음 센 번호와 가정으로 보인 번호를 <이름>.first.json 에 적어 둠',
-  '  final <items.json> [--threshold <퍼센트>] [--auto] [--nested]',
-  '    마지막 글(정한 것, 가정, 전문가 작업 방식, 셈). --auto 는 사람에게 묻지 말라는 지시를 받은 때만.',
-  '    --nested 는 다른 스킬이 부른 때. 글을 답으로 보내지 않고 이어 가라고 알림',
+  '  final <items.json> [인자]',
+  '    마지막 글(정한 것, 가정, 전문가 작업 방식, 셈)',
+  '인자: new 나 ask 에 준 것은 뒤의 ask 와 final 이 이어 씀',
+  '  --threshold <퍼센트>  모호도의 임계값. 0 이상 100 미만, 기본 3',
+  '  --no-research  웹 조사를 하지 말라는 지시를 받은 때만. noWeb 에 그렇게 적음',
+  '  --auto  사람에게 묻지 말라는 지시를 받은 때만. ask 는 질문의 글 대신 final 로 가라고 알림',
+  '  --nested  다른 스킬이 부른 때. final 의 글을 답으로 보내지 않고 이어 가라고 알림',
   '종료: 0 보낼 글을 냄, 1 [다음 할 일]이 있어 글을 내지 않음(고칠 것, 처음 보는 짝을 한 번 견주기, lfm 의 조사가 모자람. 글 하나에 모두 합쳐 다섯 번까지), 2 인자 오류, 파일을 읽거나 쓰지 못함'
 ].join('\n');
 const TOP = ['items', 'research', 'noWeb', 'masters', 'confirmed', 'replies', 'heard'];
 const FIELDS = ['n', 'text', 'kind', 'was', 'url', 'basis', 'decided', 'how', 'said', 'stuck', 'removed', 'notLaw', 'oneFact', 'hasAnswer'];
 const HOW = ['사용자 답변', '추천'];
 const AUTO_HOW = '보수적 가정';
+const SWITCHES = ['no-research', 'auto', 'nested'];
+const NO_RESEARCH = '조사 안 함(`--no-research`)';
 const VERDICTS = ['적용', '조정', '제외'];
 // 법이 기간이나 날을 정하는 일이 잦은 말. 넘어가려면 까닭과 연 자리가 모두 필요함
 const LAW = /(?:보관|보존|파기|삭제)[^?]{0,20}(?:기간|기한|얼마|며칠|몇|언제|시점|\d+\s*(?:년|개월|일))|(?:얼마나|얼마\s*동안|언제|며칠|몇\s*(?:년|개월|달|일))[^?]{0,20}(?:보관|보존|파기)|공휴일|휴일|법정|법령|시행령/;
 // 법이 정할 수도 있는 말. 까닭만 적으면 넘어감
 const MAYBE_LAW = /최소|최대|한도|상한|하한|의무|규정|법적|개인정보|세금|세율|환불|연차[^?]{0,12}(?:며칠|몇\s*일|발생|부여|가산)/;
+// 법이 정하는 기간을 묻는 말. 화면과 기능의 일(며칠 치를 보여 줄지, 휴지통을 언제 비울지)은 사람이 고름
+const TERM = /(?:보관|보존|파기|삭제)[^?]{0,20}?(?:기간|기한|시점|얼마|며칠|몇|언제)|(?:얼마나|얼마\s*동안|언제|며칠|몇\s*(?:년|개월|달|일))[^?]{0,20}(?:보관|보존|파기)/;
+const FEATURE = /화면|보여|보이|보일|표시|노출|목록|조회|휴지통|임시|초안|캐시|되돌|복구/;
 const UNREAD = /본문(?:을|은)?\s*확인(?:하지)?\s*못/;
 const FOLLOWS = /정하는\s*(?:값|바|절차|기준|날|기간)[^\n]{0,6}따/;
 // 가정을 통째로 확인한 말. 어느 줄에 답한 말이 아님
 const CONFIRMS_ALL = /틀린\s*(?:것|거|게|곳|데)[^.?!\n]{0,6}없|(?:정정|수정|고칠)[^.?!\n]{0,6}없/;
+// 확인하지 못했다는 것은 법이 정하지 않는다는 까닭이 아님
+const UNCHECKED = /(?:확인|찾|읽|열)(?:하)?지\s*못|본문[^.]{0,8}받지\s*못|(?:아직|조문|본문)[^.]{0,12}(?:열|읽)지\s*않|못\s*찾|미확인|확인(?:이)?\s*(?:안|못)\s*(?:됨|함)/;
+// 조문이 하위 법령에 맡긴 대목. 법 본문만 읽고 "법에 없음" 이라 한 세션이 둘 있음
+const HANDED_DOWN = /(대통령령|총리령|[가-힣]+부령)으로\s*정하는/;
+const LOWER_UNREAD = /(?:하위\s*법령|시행령|시행규칙)[^.\n]{0,20}(?:(?:확인|찾|읽|열|받)(?:하)?지\s*못|확인\s*못)/;
 // 하지 않은 것이지 해 보고 못 한 것이 아닌 까닭. "연결 시간 초과" 는 해당하지 않음
 const NOT_TRIED = /(?:부르|실행하|호출하|돌리)지\s*(?:않|못|안)|생략|건너[뛰뜀]|시간이?\s*(?:없|걸|부족|모자|오래)/;
 // 본문을 받지 못했다고 스스로 적은 결과
@@ -66,7 +82,7 @@ const OPEN_END = /\?(?:\s|$)|미정|TBD|정해야|(?:확인|결정|검토)\s*필
 const GO_ON = '조사가 모자라도 인터뷰를 멈추거나 더 조사할지 사용자에게 묻지 않음. 같은 턴에서 ask 의 글까지 냄';
 const LOWER = '1차 출처에서 답을 못 읽은 항목은 다른 자리를 두 곳 더 엶. 그래도 없으면 연 자리와 결과를 research 에 적고 내림(was "E"): 법이 정하면 I 로 "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름"(basis "본문 확인 못 함. <확인할 자리>"), 아니면 P';
 // law.go.kr/법령/<이름> 은 조문 없이 200 을 주어, 법을 근거로 한 가정을 하나도 내지 못한 세션이 있음. 이 주소는 2026-12-28 에 curl 로 열어 조문이 오는 것을 봄
-const KOREAN_LAW = '한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=<법령 이름>&joNo=<조 네 자리와 가지 번호 두 자리>&mode=10"(제60조는 006000, 제28조의2 는 002802). 받은 글에 "[시행" 과 그 조의 제목이 있어야 조문임';
+const KOREAN_LAW = '한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=<법령 이름>&joNo=<조 네 자리와 가지 번호 두 자리>&mode=10"(제7조는 000700, 제43조는 004300, 제28조의2 는 002802. joNo 를 빼면 법 전체가 옴). 받은 글에 "[시행" 과 그 조의 제목이 있어야 조문임';
 const LFM_DOC = ['../../lfm/SKILL.md', '../../banker-lfm/SKILL.md'].map((p) => fileURLToPath(new URL(p, import.meta.url))).find((p) => fs.existsSync(p)) || '';
 const LFM_MIN = 3; // lfm 의 웹 관문이 끝내기 전에 여는 가장 적은 자리
 const PAGES_MAX = 8;
@@ -80,13 +96,20 @@ const LFM_WRITE = [
   '- lfm 이 끝나거나 그 검사가 걸려도 답을 보내거나 턴을 끝내지 않음. 같은 턴에서 M-n 마다 {"m", "practice", "verdict", "items"} 를 masters 에 적음',
   '- lfm 이 정한 만큼(분야마다 그룹 6곳) 열고도 결과를 내지 못했으면 masters 에 {"failed": "<까닭>", "opened": [{"url": "<연 주소>", "result": "<받은 것>"}]} 를 적음. lfm 이 이번에 실제로 연 주소만 적음'
 ];
-const nextSteps = (command, fetch) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + GO_ON,
-  '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음',
+const REPO_FIRST = '1. 지금 폴더의 README 와 설정 파일을 먼저 엶. 거기 적힌 것(기술, 로그인 방식)은 I 로 적고 묻지 않음. 연 파일은 research 에 적음';
+const nextSteps = (command, fetch, auto) => ['[다음 차례] 아래를 1부터 하나씩 함(--no-research 면 2 와 3 은 건너뜀). ' + (auto ? GO_ON.replace('ask 의', 'final 의') : GO_ON),
+  REPO_FIRST,
   '2. ' + lfmCall(command)
 ].concat(LFM_WRITE.map((s) => '   ' + s), '3. 항목의 1차 출처를 엶. deep-research 는 lfm 을 끝낸 뒤에만 부름. 웹 도구가 없으면 ' + fetch + ' "<주소>" --find "<찾을 말>" 로 본문을 글로 받아 읽음. 머리말만 잘라 본 쪽은 읽은 것이 아님. ' + KOREAN_LAW + '. ' + LOWER,
-  '4. 이 경로에 항목 파일을 쓰고 ask 를 실행함. E 의 basis 에는 그 쪽에서 가정을 말하는 문장을 “ ” 안에 그대로 옮김(lfm 이 옮긴 구절도 됨)').join('\n');
+  '4. 이 경로에 항목 파일을 쓰고 ' + (auto ? 'ask 대신 final 을 --auto 로 실행함(사람에게 묻지 말라는 지시를 받음)' : 'ask 를 실행함') + '. E 의 basis 에는 그 쪽에서 가정을 말하는 문장을 “ ” 안에 그대로 옮김(lfm 이 옮긴 구절도 됨)').join('\n');
 
-class UsageError extends Error {}
+const offlineSteps = (command) => ['[다음 차례] 아래를 1부터 하나씩 함. --no-research 를 받아 웹 조사와 lfm 은 하지 않음', REPO_FIRST,
+  '2. 이 경로에 항목 파일을 쓰고 아래 명령을 실행함. noWeb 에 "' + NO_RESEARCH + '" 을 적음. 웹에서 답을 찾았을 항목은 P 로, 법이 정하는 것은 I 로 적음: ' + command].join('\n');
+
+// todo 는 거부한 뒤에 그대로 돌릴 명령. 까닭과 쓰기만 내자 거기서 멈춘 세션이 있음
+class UsageError extends Error {
+  constructor(message, todo) { super(message); this.todo = todo; }
+}
 
 // ---------- 읽기 ----------
 
@@ -176,6 +199,7 @@ function manyFacts(text) {
   if (parts.slice(0, -1).some((s) => /(?:다|함|됨|음|하고|하며|이고|이며)$/.test(s))) return '쉼표로 이은 문장';
   if (bare.split(/\s\+\s/).length > 2) return '+ 로 이은 것';
   if (/(?:다|함|됨|음)\.\s+\S|;\s*\S/.test(bare)) return '문장 둘';
+  if (bare.split(/\s=\s/).length > 2) return '"=" 이 둘';
   return /(?:(?<!제외|포함)하고|되고|이고|하며|되며|이며)\s/.test(bare) ? '"-고", "-며" 로 이은 문장' : '';
 }
 function checkAssumption(i) {
@@ -247,6 +271,14 @@ function addressKey(s) {
   } catch (e) { return s; }
 }
 const pathKey = (s) => addressKey(String(s).replace(/[?#].*$/, '')); // 세션 기록의 주소에는 물음표 뒤가 없음
+// 퍼센트 인코딩한 한글만 풀어 짧게 적음. 긴 것을 옮겨 적다 깨진 주소(%EA%B근로기준법)가 나간 세션이 있음. 빈칸, &, # 처럼 풀면 주소가 끊기거나 뜻이 바뀌는 글자와 풀리지 않는 것은 그대로 둠
+function hangulRun(run) {
+  try { decodeURIComponent(run); } catch (e) { return run; }
+  return run.replace(/%E[A-D]%[89AB][0-9A-F]%[89AB][0-9A-F]/gi, (one) => { const c = decodeURIComponent(one); return /^[가-힣]$/.test(c) ? c : one; });
+}
+const shortUrls = (text) => text.replace(/https?:\/\/\S+/g, (url) => url.replace(/(?:%[0-9A-F]{2})+/gi, hangulRun));
+// 받아 둔 글은 주소의 글자로 찾으므로, 한글을 푼 꼴과 풀지 않은 꼴을 모두 봄
+const spellings = (url) => Array.from(new Set([String(url), shortUrls(String(url)), String(url).replace(/[가-힣]+/g, encodeURIComponent)]));
 // 연 기록과 견줄 때의 주소. www 가 있고 없음, 한글을 %XX 로 적었는지는 가리지 않음
 const visitKey = (s) => pathKey(s).replace(/^www\./, '');
 // 셸 명령에 적은 주소는 기록에서 괄호 앞까지만 읽힘(law.go.kr/법령/근로기준법/(20260101))
@@ -256,9 +288,10 @@ function handedOver(r, s) {
   const text = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return ''; } };
   return r.opened.map(String).filter((f) => !/https?:\/\//.test(f)).map(text).some((t) => (t.match(/https?:\/\/[^\s"'`\\<>)\]|]+/g) || []).some((u) => visitKey(u) === visitKey(s)));
 }
+const isSaved = (d, url) => spellings(url).some((s) => Boolean(savedPage(path.dirname(d.file), s, '')));
 // 이 줄의 주소 가운데 연 기록이 없는 것. 기록을 읽을 수 없으면(d.visited 가 null) 가리지 않음. fetch 로 받은 쪽은 항목 파일 옆에도 남음
 function unopenedOf(r, d) {
-  return d.visited ? r.opened.map(String).filter((s) => isAddress(s) && !inLog(d.visited, s) && !savedPage(path.dirname(d.file), s, '') && !handedOver(r, s)) : [];
+  return d.visited ? r.opened.map(String).filter((s) => isAddress(s) && !inLog(d.visited, s) && !isSaved(d, s) && !handedOver(r, s)) : [];
 }
 const openedOf = (r, d) => { const not = unopenedOf(r, d); return r.opened.map(String).filter((s) => not.indexOf(s) < 0); };
 // 열지 않고 검색 결과에서 본 주소가 "연 주소" 칸에 그대로 나간 세션이 있음
@@ -273,14 +306,17 @@ function nameOnly(r) {
   const files = r.opened.map(String).filter((s) => !/https?:\/\//.test(s)), found = files.length ? NAME_ONLY.exec(r.result) : null;
   return found ? ['내용을 열지 않은 파일이 든 것으로 보임("' + found[0] + '"). 이름만 본 파일은 지금 열어 읽거나 opened 에서 뺌. ' + files.join(', ') + ' 을(를) 모두 읽었으면 result 를 읽은 내용으로 고쳐 적음'] : [];
 }
-// 연 기록은 있으나 받은 글에 본문이 없는 주소. <head> 만 받고 "본문을 열어 확인" 이라고 적은 세션이 있음
+// 연 기록은 있으나 받은 글에 본문이 없는 주소. <head> 만 받고 "본문을 열어 확인" 이라고 적은 세션이 있음.
+// 받지 못했다고 적었어도 fetch 로 받아 본 주소만 지나감. 머리말만 잘라 보고 "JS 렌더링이라 못 받음" 이라 한 쪽을 다른 세션은 fetch 로 받음
 const isEmpty = (d, url) => d.empty.indexOf(addressKey(String(url))) >= 0;
-const emptyOf = (r, d) => (ADMITS.test(r.result) || CLAIMS_TRIED.test(r.result) ? [] : r.opened.filter((s) => isEmpty(d, s)));
+const admits = (r) => ADMITS.test(r.result) || CLAIMS_TRIED.test(r.result);
+const wasFetched = (d, url) => d.failed.indexOf(addressKey(String(url))) >= 0 || isSaved(d, url);
+const emptyOf = (r, d) => r.opened.filter((s) => isEmpty(d, s) && !(admits(r) && wasFetched(d, s)));
 function checkBodies(d) {
   const rows = d.research.map((r, at) => ({ at: at + 1, urls: emptyOf(r, d) })).filter((r) => r.urls.length);
   if (!rows.length) return [];
   const urls = Array.from(new Set(rows.flatMap((r) => r.urls)));
-  return ['research 의 ' + rows.map((r) => r.at).join(', ') + '번째 줄: ' + urls.join(', ') + ' 은(는) 받은 글에 본문이 없음(응답 코드나 앞부분의 머리말, 메뉴뿐). 지금 본문을 글로 받아 읽음: '
+  return ['research 의 ' + rows.map((r) => r.at).join(', ') + '번째 줄: ' + urls.join(', ') + ' 은(는) 받은 글에 본문이 없음(응답 코드나 앞부분의 머리말, 메뉴뿐). 못 받았다고 적는 것은 fetch 로 받아 본 뒤에만 됨. 지금 본문을 글로 받아 읽음: '
     + again('fetch', [d.file].concat(urls)) + ' --find "<찾을 말>". 읽은 것으로 result 와 구절을 고침. 받지 못하면 result 에 "본문 확인 못 함(<받은 것>)" 을 적음'];
 }
 function checkResearch(d) {
@@ -321,9 +357,10 @@ function checkClaims(d) {
   const say = (where, hosts) => (hosts.length ? [where + hosts.join(', ') + ' 을(를) 열지 못했다고 적었으나 연 기록이 없음. 열어 봤으면 그 주소를 opened 에 적고, 아니면 지금 열거나 "열지 않음" 으로 적음'] : []);
   return d.research.flatMap((r, at) => say('research 의 ' + (at + 1) + '번째 줄: ', wrong(r.result))).concat(d.live.flatMap((i) => say('#' + i.n + ' ', wrong(i.basis))));
 }
-function checkNoWeb(d) {
+function checkNoWeb(d, o) {
   if (!d.noWeb) {
     if (d.research.some((r) => r.opened.some((s) => isAddress(String(s))))) return [];
+    if (o['no-research']) return ['--no-research 를 받았으면 noWeb 에 "' + NO_RESEARCH + '" 을 적음'];
     return ['조사에 연 웹 주소가 하나도 없음. 웹을 열고 research 에 적음. 열지 못했으면 noWeb 에 "웹 조사 불가: <오류 그대로>"'];
   }
   if (/검색\s*(?:도구|수단)\S*\s*없/.test(d.noWeb)) return ['noWeb: "검색 도구가 없음" 은 오류가 아님. 셸의 curl 로 열어 봄'];
@@ -357,17 +394,102 @@ const pasted = (i, more) => JSON.stringify(Object.assign(Object.fromEntries(FIEL
 const KEEP = '이 말을 지우지 않음(지우면 다시 돌려보냄). ';
 const WHY_NOT_LAW = '<법이 정하지 않고 사람이 고를 일이라고 본 까닭>';
 function keepChoice(i, d, strong) {
-  const row = d.research.findIndex((r) => openedOf(r, d).some((s) => LAW_PAGE.test(addressKey(s)))) + 1;
-  const link = !strong ? '. 이것만 하면 됨' : row ? '. 그리고 그 법을 읽은 research 줄(예: ' + row + '번째 줄)의 items 에 ' + i.n + ' 을(를) 더함'
+  const word = mainWord(i), laws = d.research.filter((r) => isLawRow(r, d)), row = d.research.indexOf(laws.find((r) => speaksOf(r, word, d)) || laws[0]) + 1;
+  const link = !strong ? '. 이것만 하면 됨' : row ? '. 그리고 ' + (topicOf(word).loose ? '그 법을' : '"' + topicWord(word) + '" 에 관해') + ' 읽은 research 줄(예: ' + row + '번째 줄)의 items 에 ' + i.n + ' 을(를) 더하고, 그것에 관해 읽은 것을 result 에 적음'
     : '. 그리고 그 법을 연 줄을 research 에 더함: {"items": [' + i.n + '], "opened": ["<연 주소>"], "result": "<읽은 것>"}';
   return KEEP + '사람이 고를 것이면 이 줄을 이렇게 바꿈: ' + pasted(i, { notLaw: WHY_NOT_LAW }) + link
     + '. 법이 정하는 사실(예: 어느 날이 공휴일인지)은 새 번호의 가정으로 따로 적음. ';
 }
+// fetch 가 받아 둔 글. 받은 적이 없으면 빈 글. 파일 이름은 page-text.mjs 의 nameOf 와 같음. 조문 하나는 짧아 compare 로는 자리를 알 수 없음
+function savedText(d, url) {
+  const name = (s) => crypto.createHash('sha256').update(s.replace(/#.*$/, '').replace(/\/$/, '')).digest('hex').slice(0, 12);
+  const read = (s) => { try { return fs.readFileSync(path.join(path.dirname(d.file), 'raw', name(s) + '.md'), 'utf8'); } catch (e) { return ''; } };
+  return spellings(url).map(read).find(Boolean) || '';
+}
+const rowsOf = (i, d) => d.research.filter((r) => r.items.indexOf(i.n) >= 0);
+const isLawRow = (r, d) => openedOf(r, d).some((s) => LAW_PAGE.test(addressKey(s)));
+// 그 줄이 그 말에 관해 읽은 것인지. 받아 둔 조문에 그 말이 없으면, 법 전체를 받은 때만 "없음" 이라는 결과를 믿음
+function speaksOf(r, word, d) {
+  const topic = topicOf(word), texts = r.opened.map((s) => savedText(d, s));
+  if (topic.loose || texts.some((t) => topic.has.test(t))) return true;
+  return topic.has.test(r.result) && (!texts.every(Boolean) || texts.some((t) => (t.match(/제\d+조(?:의\d+)?\(/g) || []).length > 5));
+}
+// 조문이 오는 주소로 청했는데 조문이 오지 않은 까닭. 제21조를 021000(제210조)으로 적어 제목만 받고 "본문을 받지 못함" 이라 한 세션이 있음. 법 이름의 띄어쓰기는 달라도 됨(2026-12-29 에 열어 봄)
+function noArticle(url) {
+  const no = (/law\.go\.kr\/.*[?&]joNo=(\d+)/.exec(url) || [])[1], jo = no ? Number(no.slice(0, 4)) : 0;
+  if (no && no.length !== 6) return 'joNo 는 여섯 자리임(조 네 자리와 가지 번호 두 자리)';
+  if (jo >= 10 && jo % 10 === 0) return 'joNo=' + no + ' 은 제' + jo + '조임. 제' + jo / 10 + '조면 joNo=' + String(jo / 10).padStart(4, '0') + no.slice(4) + ' 로 엶';
+  return no ? '그 이름의 법에 그 조가 없음. joNo 를 빼고 법 전체를 받아 이름과 조를 봄' : '그 이름의 법이 없음. 정식 이름을 찾아 다시 엶';
+}
+const isArticleUrl = (url) => /law\.go\.kr\/LSW\/lsLinkProc\.do\?/i.test(url);
+// 물음 하나가 법이 정하는 기간만 묻는지
+function asksTerm(i) {
+  const m = TERM.exec(String(i.text)), rest = m ? i.text.slice(m.index + m[0].length) : '';
+  return Boolean(m) && !FEATURE.test(i.text) && !/^\s*(?:과|와|및|이랑|하고|[,/·])|,|\?\s*\S/.test(rest);
+}
+// 그 줄이 그 기간에 관해 받아 읽은 것인지. 하위 법령만 열지 못한 줄은 읽은 것임
+function readsTerm(r, word, d) {
+  const told = String(r.result).replace(LOWER_UNREAD, ''), partly = r.opened.length > 1 && /읽[음었]|정하지\s*않/.test(told);
+  if (!r.opened.some((s) => isAddress(String(s))) || (admits({ result: told }) && !partly)) return false;
+  return !isLawRow(r, d) || speaksOf(r, word, d);
+}
+// 조문을 읽지 못한 채 묻거나 스스로 정한 기간. 사용자가 정한 것과, 웹을 열지 못한 채 까닭을 적은 것은 아님
+function unreadTerm(i, d) {
+  if (!isP(i) || i.how === HOW[0] || !filled(i.text) || !asksTerm(i) || d.heard.some((r) => answers(r, i))) return false;
+  if (d.noWeb) return !filled(i.notLaw) || UNCHECKED.test(i.notLaw);
+  return !rowsOf(i, d).some((r) => readsTerm(r, TERM.exec(i.text)[0], d));
+}
+function sayUnread(i, d) {
+  const urls = rowsOf(i, d).flatMap((r) => r.opened).map(String), url = urls.find((s) => isArticleUrl(s) && !/\[시행/.test(savedText(d, s)));
+  return '조문을 받아 읽은 것이 없어, 법이 정하지 않는다고 할 수 없음. ' + (url ? noArticle(url) + '. 어느 조인지 모르면 법 전체에서 찾음: ' + again('fetch', [d.file, url.replace(/&joNo=\d*/, '')]) + ' --find "보존". ' : '')
+    + '그 기록이 생기는 일(고용, 거래, 세금)을 다루는 법에 서류 보존 조문이 따로 있을 수 있으니 그것도 엶(' + KOREAN_LAW + '). 끝내 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>")';
+}
+// 돌려보내기를 다 쓰고도 읽지 못했으면 묻지 않고, 법을 따르는 가정으로 옮겨 냄. 값을 묻자 "3년 보관" 을 추천으로 정한 세션이 있음
+function followLaw(d, only) {
+  const rows = d.live.filter((i) => only(i) && unreadTerm(i, d));
+  rows.forEach((i) => {
+    const subject = (/^.*?(?:보관|보존|파기|삭제)[^?]{0,20}?(?:기간|기한|시점)/.exec(i.text) || [])[0] || '"' + i.text.replace(/[?\s]+$/, '') + '"';
+    const dropped = filled(i.decided) ? '. 적혀 있던 "' + i.decided + '" 은(는) 법을 보고 정한 값이 아니라 쓰지 않음' : '';
+    const why = rowsOf(i, d).length ? '연 자리에서 조문을 읽지 못해' : '이것을 정하는 조문을 열지 않아';
+    ['decided', 'how', 'said', 'stuck', 'notLaw'].forEach((k) => { delete i[k]; });
+    Object.assign(i, { kind: 'I', text: subject + ' = 법령이 정하는 값을 따름(정한 법이 없으면 사람이 정함)', basis: '본문 확인 못 함. ' + why + ' 묻지 않고 가정으로 옮김. 그 기록을 다루는 법에서 보존 기간을 확인' + dropped, oneFact: '법을 따름', hasAnswer: '법을 따름' });
+  });
+  return rows.map((i) => i.n);
+}
+// 까닭(notLaw)을 적은 항목에 이은 조사가 그 까닭을 받치는지. 연차 조문을 읽은 줄에 보존 기간의 번호만 더해 지나간 세션이 있음
+function checkLawRows(i, d) {
+  const word = mainWord(i), rows = rowsOf(i, d);
+  if (!d.noWeb && rows.length && rows.every((r) => isLawRow(r, d) && !admits(r) && !speaksOf(r, word, d))) {
+    return ['이 번호에 이은 research 줄에 "' + topicWord(word) + '" 에 관해 읽은 것이 없음. 번호만 더하는 것은 조사가 아님. 그것을 정하는 조문을 열어 읽고(' + KOREAN_LAW + ') 그 줄을 이 번호로 적음. 이미 읽었으면 그것에 관해 읽은 것을 result 에 적음'];
+  }
+  if (unreadTerm(i, d)) return [sayUnread(i, d)];
+  const handed = handedDown(word, d), told = (r) => LOWER_UNREAD.test(r.result) || (r.opened.map((s) => addressKey(String(s))).join(' ') + ' ' + r.result).indexOf(handed.kind) >= 0;
+  if (!handed || rows.some(told)) return [];
+  const url = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent(handed.lower) + '&mode=10';
+  return ['읽은 조문이 "' + handed.word + '" 을(를) 하위 법령에 맡김: “' + cell(handed.said).slice(0, 200) + '”. ' + handed.lower + ' 에서 그 대목을 읽음: ' + again('fetch', [d.file, url]) + ' --find "' + handed.word
+    + '". 거기서 정하면 출처를 그 조문으로 해 E 로 고침. 정하지 않으면 읽은 것을, 열지 못했으면 "하위 법령을 확인하지 못함" 을 이 번호의 research 줄 result 에 적음'];
+}
+// 받아 둔 조문 가운데 그 말을 하위 법령이 정한다고 한 항. 개인정보처럼 넓은 말과 꾸미는 말은 보지 않음
+function handedDown(word, d) {
+  const topic = topicOf(word);
+  // "공휴일을 뺄지" 는 사람이 고르고, 어느 날이 공휴일인지는 다른 줄의 가정에 이미 적은 것
+  if (topic.loose || topic.wide || (topic.act && d.live.some((i) => !isP(i) && topic.has.test(i.text)))) return null;
+  for (const url of d.research.flatMap((r) => r.opened).map(String).filter((s) => LAW_PAGE.test(addressKey(s)))) {
+    const said = savedText(d, url).split(/\n|(?=[①-⑳])/).find((s) => topic.has.test(s) && HANDED_DOWN.test(s));
+    const law = (/(?:lsNm=|법령\/)([^&/?#(]+)/.exec(addressKey(url)) || [])[1], kind = said && (HANDED_DOWN.exec(said)[1] === '대통령령' ? '시행령' : '시행규칙');
+    if (law && said) return { word: topic.has.exec(said)[0], said: said.trim(), kind, lower: law.replace(/\+/g, ' ').replace(/\s*(?:시행령|시행규칙)$/, '') + ' ' + kind };
+  }
+  return null;
+}
 function checkLaw(i, d) {
   const found = lawWord(i);
   if (!found) return [];
-  const seen = !found.strong || d.noWeb || d.research.some((r) => r.items.indexOf(i.n) >= 0);
-  if (filled(i.notLaw) && seen) return [];
+  const seen = !found.strong || d.noWeb || rowsOf(i, d).length > 0;
+  if (filled(i.notLaw) && UNCHECKED.test(i.notLaw) && rowsOf(i, d).length && unreadTerm(i, d)) return ['notLaw 의 "' + cell(i.notLaw) + '": ' + sayUnread(i, d)];
+  if (filled(i.notLaw) && UNCHECKED.test(i.notLaw)) {
+    return ['notLaw 의 "' + cell(i.notLaw) + '": 확인하지 못했다는 것은 법이 정하지 않는다는 까닭이 아님. "' + topicWord(found.word) + '" 을(를) 정하는 조문을 열어 읽고(' + KOREAN_LAW + ') 읽은 것으로 고침. 끝내 못 읽었으면 I 로 적음(text "<항목> = <법령 이름>의 <규칙>이 정하는 값을 따름", basis "본문 확인 못 함. <확인할 자리>")'];
+  }
+  if (filled(i.notLaw) && seen) return found.strong ? checkLawRows(i, d) : [];
   if (filled(i.notLaw)) {
     return ['법이나 규정이 정할 수 있는 말("' + found.word + '")이 있는데 research 에 이 번호로 연 자리가 없음. ' + KEEP + '그 법을 이미 열었으면 그 조사 줄의 items 에 이 번호를 더하고, 아니면 지금 열어 적음(' + KOREAN_LAW + ')'];
   }
@@ -381,12 +503,13 @@ function checkLaw(i, d) {
 // ---------- 검사: 돌려보낸 말이 지워졌는가 ----------
 
 // 뜻이 같은 낱말의 묶음. act 가 있으면 가정(E, I)은 그 말을 어떻게 할지도 말해야 함("공휴일 = 규정이 정하는 날" 은 뺄지를 정하지 않음).
-// loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨
+// loose 는 꾸미는 말이라, 그 줄이 가정으로 바뀌어 답이 적히면 없어도 됨. wide 는 그 법의 거의 모든 조문에 나오는 말
 const TOPICS = [
-  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/ }, { has: /보관|보존|파기|삭제/ }, { has: /개인정보/ }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
+  { has: /공휴일|휴일|쉬는\s*날/, act: /빼|뺄|뺀|뺌|제외|포함|차감|산입/ }, { has: /보관|보존|파기|삭제/ }, { has: /개인정보/, wide: true }, { has: /세금|세율/ }, { has: /환불/ }, { has: /연차/ },
   { has: /최소|최대|한도|상한|하한|제한|이상|이하|이내/, loose: true }, { has: /(?<!방)법|규정|시행령|의무/, loose: true }
 ];
 const topicOf = (word) => TOPICS.find((t) => t.has.test(word)) || { has: new RegExp(word.replace(/[^\p{L}\p{N}\s]/gu, '.')) };
+const topicWord = (word) => (topicOf(word).has.exec(word) || [word])[0];
 const stems = (s) => String(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1).map((w) => w.slice(0, 2).toLowerCase());
 const wordsOf = (i) => [i.text, i.decided].filter(filled).join(' ');
 // 낱말의 절반이 넘게 남아 있으면 말을 바꿔 적은 것으로 봄
@@ -413,13 +536,14 @@ const STAYS = {
   row: (k, d) => d.items.some((i) => i.n === k.n || letters(i.text) === letters(k.item.text)),
   // 본문을 못 읽은 법은 값을 적지 않고 "... 을 따름" 으로 바꾸라고 하므로, 그렇게 바꾼 것은 지운 것이 아님
   part: (k, d) => d.items.some((i) => (i.n === k.n && (filled(i.removed) || (!isP(i) && /따름/.test(i.text)))) || stillSaid(k.word, wordsOf(i))),
-  said: (k, d) => stillSaid(k.word, d.replies.concat(d.confirmed || '').join(' ')),
+  // 사용자가 하지 않은 말은 지우는 것이 고친 것임
+  said: (k, d) => !isSpoken(k.word, d) || stillSaid(k.word, d.replies.concat(d.confirmed || '').join(' ')),
   practice: (k, d) => !hasRows(d) || list(d.masters).some((r) => isObject(r) && r.m === k.word)
 };
 const OUT = '요청 범위 밖이면 그 말이 든 줄에 "removed": "<까닭>" 을 적음';
 function lostSay(k, d) {
   const now = d.items.find((i) => i.n === k.n), closed = now && filled(now.decided) ? { decided: '<"' + k.word + '" 까지 정한 내용>', how: now.how } : {};
-  if (k.type === 'said') return 'replies 에서 사용자의 말 "' + k.word + '" 이(가) 사라짐. 사용자가 보낸 글을 그대로 되살리고 heard 에 이음';
+  if (k.type === 'said') return 'replies 에서 사용자의 말 "' + k.word + '" 이(가) 사라짐. ' + (d.words ? '사용자가 보낸 글을 그대로 되살리고 heard 에 이음' : '사용자가 보낸 글에 있던 문장이면 그대로 되살리고 heard 에 이음. 없던 문장이면 되살리지 않고 replies 를 사용자가 보낸 글 전체로 바꿔 적음');
   if (k.type === 'practice') return 'masters 에서 ' + k.word + ' 이(가) 사라짐. 줄을 되살리고, 쓰지 않으면 verdict "제외" 와 까닭(note)을 적음';
   if (k.type === 'row') return '#' + k.n + ' 이(가) 사라짐: "' + cell(k.item.text) + '". 줄을 되살려 고침. 요청 범위 밖이면 removed 에 까닭을 적음';
   if (k.type === 'part') return '#' + k.n + ' 의 "' + cell(k.word) + '" 이(가) 어느 줄에도 없음. 지우지 않고 새 번호로 나눠 적음. ' + OUT;
@@ -441,7 +565,8 @@ function caught(d, each) {
   return rows.map((i) => ({ type: 'row', n: i.n, word: '', item: lean(i) })).concat(
     rows.filter((i) => checkLaw(i, d).length).map((i) => ({ type: 'law', n: i.n, word: mainWord(i), item: lean(i) })),
     rows.filter(many).flatMap((i) => pieces(i.text).map((word) => ({ type: 'part', n: i.n, word, item: lean(i) }))),
-    sentences(d).filter((s) => d.heard.length && !isHeard(s, d.heard)).map((word) => ({ type: 'said', word })),
+    // 기록이 없으면 confirmed 의 문장이 사용자의 글인지 알 수 없어 기억하지 않음
+    (d.words ? spoken(d) : d.replies.flatMap(split)).filter((s) => d.heard.length && !isHeard(s, d.heard)).map((word) => ({ type: 'said', word })),
     checkMasters(d, true).length ? bad.map((r) => ({ type: 'practice', word: r.m })) : []);
 }
 const keptKey = (k) => [k.type, k.n, k.type === 'law' ? String(topicOf(k.word).has) : k.word].join(' ');
@@ -477,10 +602,22 @@ function checkNumbers(d, record) {
 }
 // 웹을 열지 못했거나 조사를 껐거나 lfm 이 없으면 부를 수 없으므로 까닭 한 문장으로 지나감
 const canCallLfm = (d) => !d.noWeb && Boolean(LFM_DOC);
+// failed 의 "본문을 읽은 그룹은 OWASP 1곳뿐" 이 말하는 수. 수를 말하지 않으면 null. 뒤에 더 연 곳을 opened 에만 더해 한 글 안에서 어긋난 세션이 있음
+const READ_BODY = /본문[^.\n]{0,6}(?:받|읽|확인)|읽음|읽었/;
+const COUNTS = { 한: 1, 두: 2, 세: 3, 네: 4 };
+function saidRead(why) {
+  const only = /(?:본문|읽|받)[^.\n]*?(\d+|[한두세네])\s*(?:곳|그룹|군데)\s*(?:뿐|만|밖에)|(?:^|[^\d])(\d+|[한두세네])\s*(?:곳|그룹|군데)\s*만\s*(?:본문|읽|받)/.exec(why), n = only && (only[1] || only[2]);
+  if (n) return COUNTS[n] || Number(n);
+  return /(?:하나도|한\s*(?:곳|그룹|군데)도)[^.\n]{0,20}(?:못|없)/.test(why) ? 0 : null;
+}
 const isFailed = (m) => isObject(m) && ('failed' in m || 'opened' in m);
 const hasRows = (d) => !isFailed(d.masters) && !filled(d.masters) && list(d.masters).length > 0;
 function checkFailedLfm(d) {
   if (!filled(d.masters.failed)) return ['masters 의 failed(결과를 내지 못한 까닭)가 비어 있음'];
+  const claimed = saidRead(d.masters.failed), read = list(d.masters.opened).filter((r) => isObject(r) && isAddress(r.url || '') && READ_BODY.test(r.result) && !ADMITS.test(r.result)), sites = openedHosts([{ opened: read.map((r) => r.url) }]).length;
+  if (claimed !== null && claimed < sites) {
+    return ['masters 의 failed 는 본문을 읽은 곳이 ' + claimed + '곳이라 하고 opened 에는 본문을 받은 사이트가 ' + sites + '곳임(' + read.map((r) => r.url).join(', ') + '). failed 의 수를 opened 에 맞게 고침'];
+  }
   if (!canCallLfm(d) || list(d.masters.opened).every((r) => isObject(r) && isAddress(r.url || '') && filled(r.result))) return [];
   return ['masters 의 opened 는 줄마다 {"url": "<lfm 이 연 주소 하나>", "result": "<받은 것>"}'];
 }
@@ -526,6 +663,32 @@ function lfmLack(d) {
 
 const split = (s) => String(s).split(/(?<=[.!?。])\s+|\n+/).map((t) => t.trim()).filter((t) => /\p{L}/u.test(t));
 const sentences = (d) => d.replies.flatMap(split).concat(split(d.confirmed || '').filter((s) => !CONFIRMS_ALL.test(s) && !CLOSES.test(s.replace(/[.!?。]+$/, ''))));
+// 세션 기록에 있는 사용자의 말인지. 앞의 실행에서 확인한 말(d.spoken)도 셈. 새 세션에서 이어 가면 그 기록에는 앞의 답이 없음. 기록이 없으면 가리지 않음
+const plainWord = (s) => letters(String(s).normalize('NFC'));
+const isSpoken = (s, d) => !d.words || [d.words.join(' ')].concat(d.spoken).some((w) => plainWord(w).indexOf(plainWord(s)) >= 0);
+const spoken = (d) => sentences(d).filter((s) => isSpoken(s, d));
+// 바꿔 쓴 말("가정 전부 읽음")이 사용자의 말로 확정 글에 실린 세션이 있음
+function unspoken(d) {
+  const from = (where, text) => split(text || '').filter((s) => !isSpoken(s, d)).map((s) => where + ' "' + s + '"');
+  return d.replies.flatMap((s) => from('replies', s)).concat(from('confirmed', d.confirmed), d.live.filter(isP).flatMap((i) => from('#' + i.n + ' 의 said', i.said)));
+}
+function checkSpoken(d) {
+  const made = unspoken(d);
+  return made.length ? ['사용자가 하지 않은 말이 사용자의 말로 적혀 있음(세션 기록에 없음): ' + made.join(', ') + '. 바꿔 쓰거나 줄이지 말고 사용자가 보낸 글을 그대로 옮김. 마지막으로 보낸 글: "' + cell(d.words[d.words.length - 1]).slice(0, 600) + '"'] : [];
+}
+// 끝까지 고치지 않은 말은 사용자의 말로 싣지 않음
+function dropUnspoken(d) {
+  const made = (text) => split(text || '').some((s) => !isSpoken(s, d));
+  if (made(d.confirmed)) d.confirmed = '';
+  d.items.filter((i) => made(i.said)).forEach((i) => { i.said = ''; });
+  d.heard = d.heard.filter((r) => !made(r.said));
+}
+// 사용자가 가정을 통째로 확인했는데 confirmed 가 비어 "확인했다는 말은 없음" 이라고 적은 글이 나간 세션이 있음
+function adoptConfirm(d, o) {
+  if (!o.final || o.auto || filled(d.confirmed)) return;
+  const said = d.replies.concat(d.words ? d.words.slice(-1) : []).flatMap(split).filter((s) => CONFIRMS_ALL.test(s) && !/없으면/.test(s) && isSpoken(s, d));
+  d.confirmed = Array.from(new Set(said)).join(' ');
+}
 // 한 문장을 여러 조각으로 나눠 적어도 되고, 여러 문장을 한 줄에 적어도 됨
 function isHeard(sentence, heard) {
   const whole = letters(sentence);
@@ -551,7 +714,7 @@ function checkHeard(d, record, o) {
   }
   const all = letters(d.replies.concat(d.confirmed || '').join(''));
   const unsaid = answered ? closed.filter((i) => i.how === HOW[0] && !filled(i.said) && !d.heard.some((r) => r.items.indexOf(i.n) >= 0)).map((i) => i.n) : [];
-  return d.heard.flatMap((r) => checkHeardRow(r, d, all)).concat(missing(sentences(d).filter((s) => !isHeard(s, d.heard))),
+  return d.heard.flatMap((r) => checkHeardRow(r, d, all)).concat(missing(spoken(d).filter((s) => !isHeard(s, d.heard))),
     unsaid.length ? [refs(unsaid) + ' 의 how 가 "사용자 답변" 인데 그렇게 답한 문장이 heard 에 없음. 그 문장의 items 에 번호를 더하거나, 사용자가 말하지 않았으면 how 를 "추천" 으로 바꿈'] : []);
 }
 function checkFinal(d) {
@@ -568,7 +731,7 @@ function checkEach(d, record, o) {
     .map((s) => ({ n: i.n, say: s })));
 }
 function checkAll(d, record, o, each) {
-  return checkNumbers(d, record).concat(d.lost.filter((k) => !(k.type === 'row' && record && record.first.indexOf(k.n) >= 0)).map((k) => lostSay(k, d)), record ? [] : checkRepo(d), checkNoWeb(d), checkResearch(d), checkVisits(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
+  return checkNumbers(d, record).concat(d.lost.filter((k) => !(k.type === 'row' && record && record.first.indexOf(k.n) >= 0)).map((k) => lostSay(k, d)), record ? [] : checkRepo(d), checkNoWeb(d, o), checkResearch(d), checkVisits(d), checkBodies(d), checkClaims(d), grouped(each), checkMasters(d, o.final), checkSpoken(d), checkHeard(d, record, o), o.final ? checkFinal(d) : []);
 }
 
 // ---------- 글 ----------
@@ -655,18 +818,31 @@ function assumptionPart(title, d) {
   const rows = d.live.filter((i) => !isP(i)).map((i) => [i.n, i.text, cell(i.kind) + sure(d, i), (i.kind === 'E' && i.url ? i.url + ' ' : '') + cell(basisOf(i, d))]);
   return part(title, rows.length ? table(['#', '가정', '분류', '근거'], rows) : ['없음']);
 }
+// 하위 법령을 열지 못한 채 정한 법 항목. 법이 정한 값이 있을 수 있음을 사용자에게 드러냄
+const lowerUnread = (i, d) => isP(i) && filled(i.notLaw) && lawWord(i) !== null && rowsOf(i, d).some((r) => LOWER_UNREAD.test(r.result));
 function decidedPart(d) {
   // 견주기를 거치지 않은 말은 옮긴 항목 옆에 그대로 보여, 틀리게 옮긴 것을 사용자가 알아보게 함
   const said = (i) => (filled(i.said) ? i.said : d.unseen.filter((r) => r.items.indexOf(i.n) >= 0).map((r) => r.said).join(', '));
-  const rows = d.live.filter((i) => isP(i) && !isOpen(i)).map((i) => [i.n, i.text, i.decided, i.how + (said(i) ? '("' + said(i) + '")' : '') + sure(d, i)]);
+  const rows = d.live.filter((i) => isP(i) && !isOpen(i)).map((i) => [i.n, i.text, i.decided, i.how + (lowerUnread(i, d) ? ' (하위 법령은 확인하지 못함)' : '') + (said(i) ? '("' + said(i) + '")' : '') + sure(d, i)]);
   return part('정한 것', rows.length ? table(['#', '물음', '정한 내용', '정한 방법'], rows) : ['없음']);
 }
 function talkPart(d) {
   const rows = d.heard.filter((r) => !r.items.length && EMPTY_TALK.indexOf(String(r.note).trim()) < 0);
   return rows.length ? part('항목으로 옮기지 않은 말', rows.map((r) => '- "' + cell(r.said) + '": ' + cell(r.note))) : [];
 }
+// 물음에 이은 조사 줄이 그 물음을 조사한 것인지. 입력칸 지침의 제목만 받은 줄을 결재선과 반차의 번호에 이어 "조사에서 답 없음" 이 붙은 세션이 있음.
+// 주소 하나를 열어 본문을 받지 못했거나, 결과의 낱말이 물음과 하나도 겹치지 않으면 아님. 답이 없었다고 적은 줄은 그대로 믿음
+function looksInto(r, i, d) {
+  if (admits(r) && r.opened.length === 1) return false;
+  const said = stems(r.result), asked = stems(i.text);
+  return /없[음었다]|않/.test(r.result) || said.length < 3 || said.some((w) => asked.indexOf(w) >= 0) || r.opened.some((s) => { const page = savedText(d, s).toLowerCase(); return asked.some((w) => page.indexOf(w) >= 0); });
+}
+function askMark(i, d) {
+  const rows = rowsOf(i, d).filter((r) => openedOf(r, d).length);
+  return !rows.length ? ' [P]' : rows.some((r) => looksInto(r, i, d)) ? ' [P, 조사에서 답 없음]' : ' [P, 조사하지 않음]';
+}
 function askText(d, m) {
-  const asks = m.open.map((i) => '- **' + ref(i.n) + '** ' + cell(i.text) + (d.research.some((r) => r.items.indexOf(i.n) >= 0 && openedOf(r, d).length) ? ' [P, 조사에서 답 없음]' : ' [P]'));
+  const asks = m.open.map((i) => '- **' + ref(i.n) + '** ' + cell(i.text) + askMark(i, d));
   const left = m.allowed ? '미해결 ' + m.allowed + '개까지 통과' : '항목 ' + m.total + '개라 ' + m.threshold + '% 는 미해결 0개를 뜻함';
   return researchPart(d).concat(
     d.live.some((i) => isP(i) && !isOpen(i)) ? decidedPart(d) : [], talkPart(d),
@@ -705,7 +881,8 @@ function closing(d, m, text) {
   const unread = d.live.filter((i) => i.kind === 'I' && UNREAD.test(i.basis)).map((i) => i.n);
   const head = (isPassed(m) ? '요구사항 확정' : '요구사항 미확정') + ': 전체 ' + m.total + '개 (' + HOW.map((how) => how + ' ' + count((i) => isP(i) && i.how === how)).join(', ')
     + ', 확인받은 가정 ' + count((i) => !isP(i)) + ', 미해결 ' + m.open.length + ')';
-  const left = (unread.length ? ['- ' + refs(unread) + ': 법의 본문을 확인하지 못함'] : []).concat(lfmLack(d) ? '- 전문가 작업 방식: 조사를 마치지 못함' : []);
+  const lower = d.live.filter((i) => lowerUnread(i, d)).map((i) => i.n);
+  const left = (unread.length ? ['- ' + refs(unread) + ': 법의 본문을 확인하지 못함'] : []).concat(lower.length ? '- ' + refs(lower) + ': 하위 법령을 확인하지 못함' : [], lfmLack(d) ? '- 전문가 작업 방식: 조사를 마치지 못함' : []);
   return [head, ''].concat(text, left.length ? ['', '## 구현 전에 확인할 것', ''].concat(left) : [], isPassed(m) ? ['', '이 요구사항으로 구현할까요?'] : []);
 }
 function finalText(d, m, auto) {
@@ -723,32 +900,58 @@ function finalText(d, m, auto) {
 
 // ---------- 명령 ----------
 
-function readArgs(argv, flags) {
-  const o = { threshold: 3, files: [] };
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--threshold') o.threshold = Number(argv[++i] === undefined ? NaN : argv[i].replace(/%$/, ''));
-    else if (flags.indexOf(argv[i]) >= 0) o[argv[i].slice(2)] = true;
-    else if (argv[i].slice(0, 2) === '--') throw new UsageError('알 수 없는 인자: ' + argv[i]);
-    else o.files.push(argv[i]);
+// 받은 인자(given)를 명령에 붙이는 꼴
+const flagWords = (given) => (given.threshold === undefined ? [] : ['--threshold', String(given.threshold)]).concat(SWITCHES.filter((k) => given[k]).map((k) => '--' + k));
+function parseArgs(argv) {
+  const o = { given: {}, files: [], unknown: [] }, rest = argv.slice();
+  while (rest.length) {
+    const arg = rest.shift(), [, key, value] = /^--([^=]+)(?:=([^]*))?$/.exec(arg) || [];
+    if (!key) o.files.push(arg);
+    else if (SWITCHES.indexOf(key) >= 0) o.given[key] = value !== 'false';
+    else if (key !== 'threshold') o.unknown.push(arg);
+    else {
+      const text = value !== undefined ? value : rest[0] === undefined || /^--/.test(rest[0]) ? '' : rest.shift();
+      if (/^\d+(?:\.\d+)?%?$/.test(text) && parseFloat(text) < 100) o.given.threshold = parseFloat(text);
+      else o.odd = text || '없음';
+    }
   }
-  if (!(o.threshold >= 0 && o.threshold < 100)) throw new UsageError('--threshold 는 0 이상 100 미만의 수');
-  if (o.files.length !== 1) throw new UsageError('항목 파일 하나가 필요함');
   return o;
+}
+// 틀린 인자는 까닭과 함께, 그것만 고친 명령을 냄
+function readArgs(name, argv) {
+  const o = parseArgs(argv), files = name === 'new' ? [] : o.files.length === 1 ? o.files : ['<항목 파일>'], fixed = ': ' + again(name, files.concat(flagWords(o.given)));
+  if (o.odd) throw new UsageError('--threshold 는 0 이상 100 미만의 수(예: --threshold 5). 받은 값: ' + o.odd, '잘못 옮긴 값이면 이 명령의 끝에 --threshold <수> 를 바로 적어 실행함. 사용자가 준 값 그대로면 기본 3% 로 이대로 실행하고 그 사실을 사용자에게 알림' + fixed);
+  if (o.unknown.length) throw new UsageError('알 수 없는 인자: ' + o.unknown.join(' ') + '. 받는 인자: ' + ['threshold'].concat(SWITCHES).map((k) => '--' + k).join(', '), '받는 인자를 잘못 적은 것이면 고치고, 아니면 그것만 빼고 다시 실행함' + fixed);
+  if (name === 'new' && o.files.length) throw new UsageError('new 는 요청의 글이나 경로를 받지 않음: ' + o.files.join(' '), '그것을 빼고 다시 실행함' + fixed);
+  if (name !== 'new' && o.files.length !== 1) throw new UsageError('항목 파일 하나가 필요함', 'new 가 낸 경로를 넣어 다시 실행함' + fixed);
+  return o;
+}
+const keepFlags = (file, given) => { if (flagWords(given).length) fs.writeFileSync(sibling(file, '.flags.json'), JSON.stringify(given) + '\n'); };
+// 앞 단계가 받은 인자를 이어 씀. 사용자가 답해 보수적 가정이 남지 않았으면 앞서 받은 --auto(묻지 말라는 지시)는 쓰지 않음
+function recall(o, asked, d) {
+  const at = sibling(o.files[0], '.flags.json'), saved = fs.existsSync(at) ? readJson(at, '받은 인자') : {};
+  const talked = (d.replies.some(filled) || filled(d.confirmed)) && !d.live.some((i) => i.how === AUTO_HOW), now = Object.assign({}, saved, talked ? { auto: false } : {}, o.given);
+  if (asked === 'ask') keepFlags(o.files[0], Object.assign({}, saved, o.given));
+  return Object.assign(o, { threshold: 3 }, now, { given: now });
 }
 function say(lines) { process.stdout.write(lines.join('\n') + '\n'); }
 // 앞서 통과한 글이 남아 있으면 고치지 않은 옛 글을 보낼 수 있어 먼저 지움
 function forget(file) { try { fs.unlinkSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 
+// 스크립트가 옮긴 줄. 항목 파일은 고치지 않으므로, 다음 차례에 값을 지어 정하지 않게 알림
+const movedNote = (d) => (d.moved.length ? ['[알림] ' + refs(d.moved) + ': 법이 정하는 기간인데 조문을 읽지 못해, 묻지 않고 법을 따르는 가정으로 옮겨 냈음. 다음 실행도 그렇게 냄. 조문을 받아 읽었거나 사용자가 값을 말했을 때만 그 줄을 고침'] : []);
 // 할 일은 글 뒤에 둠. 앞에 두면 긴 글을 읽는 사이에 잊고 줄여 다시 쓴 세션이 있음.
 // 안쪽 스킬이 글을 답으로 보내고 턴을 끝내면 부른 스킬이 거기서 멈춤
 function wrap(d, o, file, out, text) {
   const goOn = '이 글을 답으로 보내고 턴을 끝내지 않음. 글은 ' + out + ' 에 있음. 부른 스킬이 정한 파일이 있으면 거기로 옮기고, 같은 턴에서 바로 그 스킬의 다음 단계를 시작함';
-  if (o.nested) return ['[넘길 글]'].concat(text, '[넘길 글 끝]', '[이어 갈 일] ' + goOn);
+  if (o.nested) return ['[넘길 글]'].concat(text, '[넘길 글 끝]', movedNote(d), '[이어 갈 일] ' + goOn);
   const send = '사용자는 이 출력을 보지 못함. 두 표지 사이의 줄을 모두 그대로, 표의 칸과 주소와 언어도 그대로 지금 ' + (isClosing(d, o) ? '마지막 답으로 보내고 턴을 끝냄' : '답으로 보냄')
     + '. 빼거나 바꾸거나 요약하는 줄이 없음. 더할 말은 그 아래에 한두 줄만. 한글이 깨져 보이면 이 파일을 파일 도구로 읽음: ' + out;
-  const next = o.early ? ['[다음 차례] ask 로 낸 글이 없어 마지막 글 대신 질문 턴의 글을 냈음. 사용자가 가정을 훑고 답한 뒤에 final 을 실행함'] : o.auto ? ['[이어 갈 일] 다른 스킬이 불렀으면 ' + goOn]
+  const words = flagWords(o.given), later = words.length ? ': ' + again('final', [file].concat(words)) : '';
+  const next = o.early ? ['[다음 차례] ask 로 낸 글이 없어 마지막 글 대신 질문 턴의 글을 냈음. 사용자가 가정을 훑고 답한 뒤에 final 을 실행함' + later]
+    : !o.final && later ? ['[다음 차례] 사용자가 답하면 반영하고, 열린 질문이 없으면 받은 인자대로 실행함' + later] : o.auto ? ['[이어 갈 일] 다른 스킬이 불렀으면 ' + goOn]
     : o.final && !isClosing(d, o) ? ['[다음 차례] 사용자가 확인하거나 마무리하라고 하면 그 말을 ' + file + ' 의 confirmed 에 적고, 이 final 명령을 다시 실행해 나온 글을 보냄. 요약을 새로 쓰지 않음'] : [];
-  return ['[보낼 글]'].concat(text, '[보낼 글 끝]', next, '[지금 할 일] ' + send);
+  return ['[보낼 글]'].concat(text, '[보낼 글 끝]', movedNote(d), next, '[지금 할 일] ' + send);
 }
 function remember(d, record, file) {
   const assumed = (record ? record.assumed : []).concat(d.live.filter((i) => !isP(i)).map((i) => i.n));
@@ -773,10 +976,10 @@ function visitsOf(d, turn) {
   const pages = d.noWeb ? null : openedPages(process.env, '');
   return pages && Array.from(new Set(turn.opened.concat(pages.map((p) => visitKey(p.url)))));
 }
-// 알린 것(told), 연 것으로 본 주소(opened), 돌려보낸 말(kept)은 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
+// 알린 것(told), 연 것으로 본 주소(opened), 돌려보낸 말(kept), 법을 따르는 가정으로 옮긴 번호(moved), 기록에서 확인한 사용자의 말(spoken)은 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
 function readTurn(file) {
   const at = sibling(file, '.told.json'), v = fs.existsSync(at) ? readJson(at, '알린 기록') : {};
-  return { told: list(v.told), opened: list(v.opened), kept: list(v.kept), back: Number(v.back) || 0, compared: v.compared === true };
+  return { told: list(v.told), opened: list(v.opened), kept: list(v.kept), moved: list(v.moved), spoken: list(v.spoken), back: Number(v.back) || 0, compared: v.compared === true };
 }
 const saveTurn = (file, turn) => fs.writeFileSync(sibling(file, '.told.json'), JSON.stringify(turn) + '\n');
 // 처음 보는 것만 돌려주고 적어 둠
@@ -841,37 +1044,63 @@ function sendBack(d, record, turn, o, file, command) {
 function settle(o, asked, record) {
   o.early = asked === 'final' && !record && !o.auto;
   o.final = asked === 'final' && !o.early;
-  o.nested = Boolean(o.nested) && !o.early;
+  o.nested = Boolean(o.nested) && o.final;
   return o.final ? 'final' : 'ask';
 }
+function inspect(d, record, o) {
+  const each = checkEach(d, record, o);
+  Object.assign(d, { wrong: checkAll(d, record, o, each), unsure: each.map((f) => f.n), unseen: [] });
+  return each;
+}
+function render(d, o, record) {
+  const m = measure(d, record, o.threshold), body = o.final ? finalText(d, m, o.auto) : askText(d, m);
+  return (isClosing(d, o) ? closing(d, m, body) : body).map(shortUrls);
+}
+// 묻지 말라는 지시를 받은 ask. 검사는 똑같이 하고, 질문을 보내는 대신 마지막 글로 감
+function skipAsking(d, o, file) {
+  const open = d.live.filter(isOpen).map((i) => i.n);
+  say(['--auto(사람에게 묻지 말라는 지시)를 받아 질문의 글은 내지 않음',
+    '[다음 할 일] ' + (open.length ? refs(open) + ' 에 보수적인 쪽을 decided 에, "' + AUTO_HOW + '" 을 how 에 적음(보수적인 쪽이 없으면 stuck 에 까닭). 그다음 ' : '') + '실행함. 사용자에게 묻거나 턴을 끝내지 않음: ' + again('final', [file].concat(flagWords(o.given)))]);
+  return 1;
+}
 function write(asked, argv) {
-  const o = readArgs(argv, asked === 'final' ? ['--auto', '--nested'] : []), file = o.files[0];
+  const o = readArgs(asked, argv), file = o.files[0];
   const d = readDraft(file), record = readFirst(file), turn = readTurn(file);
+  recall(o, asked, d);
   const out = sibling(file, '.' + settle(o, asked, record) + '.md');
   forget(sibling(file, '.' + asked + '.md'));
   forget(out);
   d.empty = d.noWeb ? [] : bodilessPages(process.env, d.mark).map(addressKey);
-  d.visited = visitsOf(d, turn);
+  Object.assign(d, { failed: failedFetches(process.env).map(addressKey), visited: visitsOf(d, turn), words: userWords(process.env), spoken: turn.spoken });
+  if (d.words) turn.spoken = Array.from(new Set(turn.spoken.concat(d.replies.concat(d.confirmed || '').flatMap(split).filter((s) => isSpoken(s, d)))));
+  adoptConfirm(d, o);
   if (d.visited) turn.opened = Array.from(new Set(turn.opened.concat(d.research.flatMap((r) => openedOf(r, d)).filter(isAddress).map(visitKey))));
+  d.moved = followLaw(d, (i) => turn.moved.indexOf(i.n) >= 0);
   // 조사할 자리를 열지 않고 was 만 지우는 것도 지운 것임
   d.items.filter((i) => i.kind !== 'E' && !i.was && turn.kept.some((k) => k.type === 'row' && k.n === i.n && k.item.was === 'E')).forEach((i) => { i.was = 'E'; });
   d.lost = lostWords(turn, d);
-  const each = checkEach(d, record, o);
-  Object.assign(d, { wrong: checkAll(d, record, o, each), unsure: each.map((f) => f.n), unseen: [] });
-  keepWords(turn, d, each);
-  if (sendBack(d, record, turn, o, file, again(asked, argv))) {
+  keepWords(turn, d, inspect(d, record, o));
+  if (sendBack(d, record, turn, o, file, again(asked, [file].concat(flagWords(o.given))))) {
     saveTurn(file, Object.assign(turn, { back: turn.back + 1 }));
     return 1;
   }
+  const late = followLaw(d, () => true);
+  if (late.length) inspect(d, record, o);
+  d.moved = d.moved.concat(late);
+  turn.moved = Array.from(new Set(turn.moved.concat(late)));
+  dropUnspoken(d);
+  adoptConfirm(d, o);
   d.unseen = d.heard.filter((r) => turn.told.indexOf(heardPair(d, r)) < 0);
   if (!o.final) remember(d, record, file);
   reopen(d);
-  const m = measure(d, record, o.threshold);
-  const body = o.final ? finalText(d, m, o.auto) : askText(d, m);
-  const text = isClosing(d, o) ? closing(d, m, body) : body;
+  if (!o.final && o.auto) {
+    saveTurn(file, Object.assign(turn, { back: 0, compared: false }));
+    return skipAsking(d, o, file);
+  }
+  const text = render(d, o, record);
   fs.writeFileSync(out, text.join('\n') + '\n');
   say(wrap(d, o, file, out, text));
-  saveTurn(file, { told: turn.told, opened: turn.opened, kept: turn.kept, back: 0, compared: false });
+  saveTurn(file, Object.assign(turn, { back: 0, compared: false }));
   return 0;
 }
 // 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
@@ -880,15 +1109,18 @@ function fetchTo(argv) {
   const [file, ...urls] = rest, odd = urls.find((u) => !/^https?:\/\/[^\s/]/.test(u));
   if (!urls.length || odd || (at >= 0 && !find)) throw new UsageError(odd ? '주소가 아님: ' + odd : 'fetch 는 항목 파일과 주소가 필요함');
   const home = path.dirname(path.resolve(file)), dir = FOLDER.test(path.basename(home)) ? home : fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-'));
-  const { out, late, got } = fetchPages(dir, Array.from(new Set(urls)), find);
-  say(out.concat(late.length ? '[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ' + again('fetch', [file].concat(late)) : got ? [] : '샌드박스가 네트워크를 막았으면 승인을 한 번 청함. 아니면 같은 내용이 있는 다른 주소를 엶'));
+  const { out, late, got } = fetchPages(dir, Array.from(new Set(urls)), find), text = (url) => savedText({ file: path.join(dir, 'items.json') }, url);
+  const blank = urls.filter((url) => isArticleUrl(url) && late.indexOf(url) < 0 && (/\s/.test(url) || (text(url) && !/\[시행/.test(text(url)))));
+  say(out.concat(blank.map((url) => '[조문 없음] ' + url + ': ' + (/\s/.test(url) ? '주소의 빈칸을 지우거나 %20 으로 적음' : noArticle(url))), late.length ? '[다음 할 일] 시간이 다 되어 남은 주소를 이어서 받음: ' + again('fetch', [file].concat(late)) : got ? [] : '샌드박스가 네트워크를 막았으면 승인을 한 번 청함. 아니면 같은 내용이 있는 다른 주소를 엶'));
   return got && !late.length ? 0 : 1;
 }
 function newFolder(argv) {
-  if (argv.length) throw new UsageError('new 는 인자를 받지 않음');
+  const { given } = readArgs('new', argv), words = flagWords(given);
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'banker-interview-')), 'items.json');
+  keepFlags(file, given);
   say([file]);
-  process.stderr.write(nextSteps(again('ask', [file]), again('fetch', [file])) + '\n');
+  const command = again(given.auto ? 'final' : 'ask', [file].concat(words));
+  process.stderr.write((words.length ? '[받은 인자] ' + words.join(' ') + '. 뒤의 ask 와 final 이 이어 씀\n' : '') + (given['no-research'] ? offlineSteps(command) : nextSteps(command, again('fetch', [file]), given.auto)) + '\n');
   return 0;
 }
 
@@ -900,7 +1132,7 @@ function main(argv) {
     if (argv[0] === 'ask' || argv[0] === 'final') return write(argv[0], argv.slice(1));
     throw new UsageError((argv[0] ? '알 수 없는 인자: ' + argv[0] + '. ' : '') + '명령은 new, fetch, ask, final 가운데 하나');
   } catch (e) {
-    process.stderr.write('오류: ' + e.message + '\n' + (e instanceof UsageError ? USAGE + '\n' : ''));
+    process.stderr.write('오류: ' + e.message + '\n' + (e instanceof UsageError ? USAGE + '\n' + (e.todo ? '[지금 할 일] ' + e.todo + '\n' : '') : ''));
     return 2;
   }
 }

@@ -166,7 +166,7 @@ const holiday = (row, ...more) => Object.assign(draft(), {
 });
 const P19 = (more) => P(19, { text: ASKED_19, ...more }), WEEKEND = P(19, { text: '주말은 신청 일수에서 뺄 것인가?' });
 const LOST_19 = /- #19 의 "공휴일" 을\(를\) 정하는 줄이 없음\. 앞의 글은 "주말과 공휴일은 신청 일수에서 뺄 것인가\?"\. [^\n]*이 줄로 되돌림: (\{"n":19,[^\n]*?\})\. 요청 범위 밖이면/;
-const linked = (d) => { d.research[0].items.push(19); return d; };
+const linked = (d) => { d.research[0].items.push(19); d.research[0].result += '. 공휴일을 뺄지는 이 조문에 없음'; return d; };
 function told19() {
   const file = draftFile(holiday(P19())), r = run('ask', file);
   assert.equal(r.code, 1);
@@ -500,7 +500,8 @@ test('다른 스킬이 부른 final 은 보내지 말고 같은 턴에서 이어
     assert.equal(body(r.out), fs.readFileSync(file.replace(/\.json$/, '.final.md'), 'utf8'));
   }
   assert.match(tailOf(finish(file, items, {}, '--auto').out), /^\[이어 갈 일\] 다른 스킬이 불렀으면 이 글을 답으로 보내고 턴을 끝내지 않음\.[^\n]*\n\[지금 할 일\] /);
-  assert.equal(run('ask', file, '--nested').code, 2);
+  const more = run('ask', file, '--nested');
+  assert.match(more.out, /^\[보낼 글\]\n[^]*\n\[다음 차례\] [^\n]* final "[^"\n]*items\.json" --nested\n\[지금 할 일\] [^\n]*지금 답으로 보냄/, '질문은 부른 스킬이 있어도 사용자에게 보냄');
 });
 
 // 실제 세션(2026-12-28): final 을 다시 돌려 받은 글 대신 요약을 새로 써, 셈과 추천 표시가 사라졌다
@@ -782,7 +783,7 @@ test('new 는 표준 출력에 경로만 내고, 조사가 모자라도 멈추�
   assert.match(r.err, /멈추거나 더 조사할지 사용자에게 묻지 않음/);
   assert.match(r.err, /지금 폴더의 README 와 설정 파일을 먼저 엶\.[^\n]*묻지 않음/);
   assert.match(r.err, /\n1\. [^\n]*README[^]*\n2\. lfm 을 부름[^\n]*한꺼번에 부르지 않고[^]*\n3\. 항목의 1차 출처를 엶\. deep-research 는 lfm 을 끝낸 뒤에만[^\n]*웹 도구가 없으면 node "[^"\n]+" fetch "[^"\n]*items\.json" "<주소>"[^\n]*두 곳 더[^\n]*법이 정하면 I[^\n]*아니면 P\n4\. [^\n]*ask/);
-  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*006000[^\n]*"\[시행"[^\n]*두 곳 더/);
+  assert.match(r.err, /\n3\. [^\n]*한국 법이면 curl 로 조문이 오는 주소를 먼저 엶: "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=<법령 이름>&joNo=[^"\n]*&mode=10"[^\n]*004300[^\n]*"\[시행"[^\n]*두 곳 더/);
   // 셸의 큰따옴표 안에 그대로 들어가야 하므로 안쪽은 작은따옴표
   const next = /--no-questions --next "([^"\n]*)"\. 이 이름으로/.exec(r.err)[1];
   assert.ok(next.startsWith('ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고') && next.endsWith("interview.mjs' ask '" + r.out.trim() + "'"), next);
@@ -913,7 +914,7 @@ test('마지막 글은 세션 기록에서 센 주소와 결과를 적고, 모�
   const got = (id, code) => ({ type: 'user', toolUseResult: { code }, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x' }] } });
   const lfm = '[받음] https://b.example/how (900자, 9줄): x\n[받지 못함] https://c.example/how?key=비밀: HTTP 403\n[받지 못함] https://d.example/how: curl: (7) Failed to connect to d.example port 443 after 2311 ms: Could not connect to server';
   const saved = {
-    CLAUDE_CODE_SESSION_ID: [path.join('claude', 'projects', 'p', 'session-1.jsonl'), [use('t0', 'https://before.example/x'), got('t0', 200), { type: 'user', message: { content: dir } },
+    CLAUDE_CODE_SESSION_ID: [path.join('claude', 'projects', 'p', 'session-1.jsonl'), [use('t0', 'https://before.example/x'), got('t0', 200), { type: 'user', message: { content: dir + ' 정한 대로 해 줘. 나머지는 추천대로 해. 틀린 것 없어' } },
       use('t1', 'https://example.com/a'), got('t1', 200), use('t2', 'https://a.example/how'), got('t2', 404), { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: lfm }] } }]],
     CODEX_THREAD_ID: [path.join('codex', 'sessions', '2026', '12', '28', 'rollout-2026-12-28T00-00-00-session-1.jsonl'), [{ payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'node interview.mjs ask ' + dir }) } },
       { payload: { type: 'function_call', arguments: JSON.stringify({ cmd: 'curl -sL https://a.example/how; curl "https://www.google.com/search?q=x"' }) } }, { payload: { type: 'custom_tool_call_output', output: [{ type: 'input_text', text: JSON.stringify({ output: lfm }) }] } }]]
@@ -1036,12 +1037,14 @@ function shellLog(runtime, pairs, fn) {
 }
 const formDraft = (result) => ({ items: [I(1), P(10, { was: 'E' })], research: [{ items: [10], opened: [FORM], result }] });
 
-test('머리말만 받은 쪽을 본문을 읽었다고 적으면 받는 명령과 함께 돌려보내고, 못 받았다고 적으면 지남. 두 런타임 모두', () => {
+test('머리말만 받은 쪽은 본문을 읽었다고 적어도, 못 받았다고 적어도 받는 명령과 함께 돌려보냄. fetch 로도 못 받았으면 지남. 두 런타임 모두', () => {
   for (const runtime of ['codex', 'claude']) {
     shellLog(runtime, [[FORM, ' | head -c 1500', HEAD]], () => {
       const said = '양식 구조 안내 페이지 본문을 열어 확인';
       refused(formDraft(said), /^고칠 것 1건[^\n]*\n- research 의 1번째 줄: https:\/\/www\.gov\.uk\/service-manual\/design\/form-structure 은\(는\) 받은 글에 본문이 없음[^\n]*interview\.mjs" fetch "[^"]*items\.json" "https:\/\/www\.gov\.uk\/[^"]*" --find "<찾을 말>"[^\n]*"본문 확인 못 함\(<받은 것>\)"/);
-      passes(formDraft('본문 확인 못 함(앞부분의 머리말만 받음)'));
+      for (const admitted of ['본문 확인 못 함(앞부분의 머리말만 받음)', 'JS 렌더링 페이지라 조문 본문을 받지 못함']) {
+        refused(formDraft(admitted), /^고칠 것 1건[^\n]*\n- research 의 1번째 줄: [^\n]*form-structure 은\(는\) 받은 글에 본문이 없음[^\n]*fetch 로 받아 본 뒤에만 됨[^\n]*interview\.mjs" fetch /);
+      }
       const file = draftFile(formDraft(said));
       let r = once(ROOT, 'ask', file), times = 1;
       for (; r.code === 1 && times < 9; times++) r = once(ROOT, 'ask', file);
@@ -1050,6 +1053,8 @@ test('머리말만 받은 쪽을 본문을 읽었다고 적으면 받는 명령�
       const e = { items: [E(1, { url: FORM })], research: [{ items: [1], opened: [FORM], result: '본문 확인 못 함' }] };
       refused(e, /#1 E 인데 연 쪽에서 받은 글에 본문이 없음\. [^\n]*법이 정하는 것은 I 로, 아니면 P 로/);
     });
+    for (const out of ['[받지 못함] ' + FORM + ': HTTP 403\n', 'curl: (28) Connection timed out after 10001 milliseconds\n']) shellLog(runtime, [[FORM, ' | head -c 1500', HEAD], [FORM, '', out]], () => passes(formDraft('본문을 받지 못함')));
+    shellLog(runtime, [[FORM, ' | head -c 1500', HEAD + '\ncurl: (23) Failed writing body']], () => refused(formDraft('본문을 받지 못함'), /받은 글에 본문이 없음/));
   }
 });
 
@@ -1133,7 +1138,7 @@ test('도구와 셸로 연 주소는 두 런타임 모두 열린 것으로 세�
   for (const [name, rows, url] of WAYS) recorded(rows, () => {
     const got = /404|막힘|못 함/.test(name) ? '열지 못함' : '답은 없음', r = ask(oneRow(url, got));
     assert.equal(r.code, 0, name + '\n' + r.out);
-    assert.ok(r.out.includes('| 2 | ' + url + ' | ' + got + ' |'), name);
+    assert.ok(r.out.includes('| 2 | ' + decodeURI(url) + ' | ' + got + ' |'), name);
     refused(oneRow('https://other.example/a'), /https:\/\/other\.example\/a 은\(는\) 세션 기록에 연 자취가 없음/);
   });
   logged(SEARCH_LOG, visit(7, 's', KO), () => passes(oneRow(KO)));
@@ -1186,7 +1191,7 @@ test('lfm 이 함께 설치돼 있지 않으면 막지 않음', () => {
   const alone = path.join(ROOT, 'alone', 'references', 'interview.mjs');
   fs.mkdirSync(path.dirname(alone), { recursive: true });
   fs.copyFileSync(TOOL, alone);
-  for (const name of ['web-log.mjs', 'page-text.mjs']) fs.copyFileSync(path.join(HERE, name), path.join(path.dirname(alone), name));
+  for (const name of ['web-log.mjs', 'page-text.mjs', 'session-log.mjs']) fs.copyFileSync(path.join(HERE, name), path.join(path.dirname(alone), name));
   const file = draftFile(withMasters('전문가 작업 방식 조사 못 함: lfm 스킬이 없음'));
   assert.match(onceWith(alone, ROOT, 'ask', file).out, /^꼴은 모두 맞음/);
   const r = onceWith(alone, ROOT, 'ask', file);
@@ -1221,7 +1226,7 @@ test('new 는 빈 새 폴더의 경로를 내고, 틀린 인자는 2 로 끝남'
   assert.equal(path.basename(at), 'items.json');
   assert.deepEqual(fs.readdirSync(path.dirname(at)), []);
   fs.rmdirSync(path.dirname(at));
-  for (const args of [[], ['go'], ['ask'], ['ask', 'a', 'b'], ['ask', 'a', '--auto'], ['final', 'a', '--threshold', 'x'], ['final', 'a', '--threshold'], ['new', 'x']]) {
+  for (const args of [[], ['go'], ['ask'], ['ask', 'a', 'b'], ['ask', 'a', '--atuo'], ['final', 'a', '--threshold', 'x'], ['final', 'a', '--threshold'], ['new', 'x']]) {
     const r = run(...args);
     assert.equal(r.code, 2, args.join(' '));
     assert.match(r.err, /쓰기: node interview\.mjs/);
@@ -1286,4 +1291,300 @@ test('본 주소: 사용자의 말, 검색 결과, 연 쪽과 그 안의 링크�
     assert.equal(ran.has('https://made.example/up'), false);
     assert.equal(codex([...shell, { type: 'web_search_call', action: { type: 'search', query: 'q' } }]), null, 'Codex 의 웹 검색은 결과를 기록에 남기지 않음');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+// ---------- 스킬이 받는 인자 ----------
+
+// 2026-12-29: ultra-chain 이 넘긴 --auto --nested 를 new 에 붙이자 종료 2 와 쓰기만 나옴
+const freshFolder = (r) => { assert.equal(r.code, 0, r.err); return r.out.trim(); };
+const AUTO_DRAFT = draft(E(1), P(2)), AUTO_DONE = draft(E(1), P(2, { decided: '사유는 필수', how: '보수적 가정' }));
+
+test('SKILL.md 의 ARGUMENTS 와 스크립트가 받는 인자가 같고, new 와 ask 와 final 이 모두 받음', () => {
+  const flagsIn = (text) => Array.from(new Set(text.match(/--[a-z][a-z-]*/g))).sort();
+  const told = flagsIn(/^ARGUMENTS: .*$/m.exec(SKILL)[0]), usage = run('--help').out;
+  assert.ok(told.length >= 4, told.join(' '));
+  assert.deepEqual(flagsIn(/^인자: [^]*?(?=^종료)/m.exec(usage)[0]), told, '쓰기');
+  assert.deepEqual(flagsIn(/받는 인자: ([^\n]*?)\n/.exec(run('new', '--none').err)[1]), told, '스크립트');
+  for (const flag of told) {
+    const words = flag === '--threshold' ? [flag, '5'] : [flag];
+    fs.rmSync(path.dirname(freshFolder(run('new', ...words))), { recursive: true, force: true });
+    for (const name of ['ask', 'final']) { const r = run(name, draftFile(AUTO_DRAFT), ...words); assert.ok(r.code < 2 && !r.err, name + ' ' + flag + r.err); }
+  }
+});
+
+test('new 가 받은 인자는 다음 명령에 다시 나오고, 인자를 빼고 부른 ask 와 final 도 이어 씀', () => {
+  const r = run('new', '--threshold=50%', '--nested'), file = freshFolder(r);
+  assert.match(r.err, /^\[받은 인자\] --threshold 50 --nested\./);
+  assert.ok(r.err.includes("' ask '" + file + "' --threshold 50 --nested"), r.err);
+  save(file, AUTO_DRAFT);
+  const sent = run('ask', file);
+  assert.match(body(sent.out), /임계값 50%, 기본 3% 에서 바꿈/);
+  assert.match(sent.out, /\n\[다음 차례\] [^\n]* final "[^"\n]*items\.json" --threshold 50 --nested\n/);
+  assert.match(finish(file, [E(1), P(2, DONE)]).out, /^\[넘길 글\]\n[^]*임계값 50%/);
+  assert.match(run('ask', file, '--threshold', '4').out, /임계값 4%/, '새로 준 값이 앞섬');
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('--auto 를 받은 ask 는 검사를 그대로 하고, 질문을 보내는 대신 final 로 감. 사용자가 답한 뒤에는 이어 쓰지 않음', async () => {
+  const { progressOf } = await import(new URL('../../../hooks/reply-check.mjs', import.meta.url));
+  const r = run('new', '--auto', '--nested'), file = freshFolder(r);
+  assert.match(r.err, /final 의 글까지 냄[^]*\n4\. [^\n]*ask 대신 final 을 --auto 로/);
+  save(file, { ...AUTO_DRAFT, research: [] });
+  assert.match(run('ask', file).out, /^고칠 것 /, '조사 없는 E 는 --auto 여도 돌려보냄');
+  save(file, { ...AUTO_DRAFT, masters: undefined });
+  assert.match(run('ask', file).out, /전문가 작업 방식만 모자람|masters/, 'lfm 을 빠뜨린 것도 돌려보냄');
+  save(file, AUTO_DRAFT);
+  const next = run('ask', file);
+  assert.equal(next.code, 1);
+  assert.doesNotMatch(next.out, /\[보낼 글\]|\[지금 할 일\]/);
+  assert.match(next.out, /\n\[다음 할 일\] #2 에 보수적인 쪽을[^\n]* final "[^"\n]*items\.json" --auto --nested\n$/);
+  const log = [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'node interview.mjs ask' } }] } }, { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: next.out }] } }];
+  assert.match(progressOf(log.map((x) => JSON.stringify(x)).join('\n')).open, / final "[^"]*" --auto --nested$/, '여기서 턴을 끝내면 훅이 막음');
+  save(file, AUTO_DONE);
+  assert.match(run('final', file).out, /^\[넘길 글\]\n[^]*\n- 판정: 사람 확인 없음/);
+  save(file, { ...draft(E(1), P(2, { decided: '사유는 필수', how: '사용자 답변' })), replies: ['사유는 필수로 해'], heard: [{ said: '사유는 필수로 해', items: [2] }] });
+  assert.match(run('final', file).out, /\n- 판정: 통과/);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('--no-research 는 noWeb 에 적으라고 알릴 뿐 조사나 검사를 건너뛰게 하지 않음', () => {
+  const r = run('new', '--no-research'), file = freshFolder(r);
+  assert.match(r.err, /\n1\. [^\n]*README[^\n]*\n2\. [^\n]*noWeb 에 "조사 안 함\(`--no-research`\)"/);
+  assert.doesNotMatch(r.err, /Skill\("banker:lfm"\)|\n3\./);
+  save(file, { items: [P(1)] });
+  assert.match(run('ask', file).out, /^고칠 것 [^]*--no-research 를 받았으면 noWeb 에/);
+  save(file, { items: [E(1), P(2)], research: [], noWeb: '조사 안 함(`--no-research`)' });
+  assert.match(run('ask', file).out, /^고칠 것 [^]*#1 /, '연 자리가 없는 E 는 그대로 돌려보냄');
+  save(file, { items: [P(1)], noWeb: '조사 안 함(`--no-research`)' });
+  assert.equal(run('ask', file).code, 0);
+  fs.rmSync(path.dirname(file), { recursive: true, force: true });
+});
+
+test('틀린 인자는 까닭과, 그것만 고친 명령을 냄', () => {
+  const todo = (...args) => { const r = run(...args); assert.equal(r.code, 2); return r.err.split('\n').slice(-2)[0]; };
+  for (const bad of [['--threshold', '100'], ['--threshold=높게'], ['--threshold', ''], ['--threshold']]) {
+    assert.match(todo('ask', 'a.json', '--auto', ...bad), /^\[지금 할 일\] [^\n]*기본 3% 로[^\n]*사용자에게 알림: node "[^"\n]+" ask "a\.json" --auto$/, bad.join(' '));
+  }
+  assert.match(todo('new', '--nested', '--quick'), /^\[지금 할 일\] [^\n]*그것만 빼고[^\n]* new --nested$/);
+  assert.match(todo('new', '휴가 신청 화면', '--threshold', '5'), / new --threshold 5$/);
+  assert.match(todo('final', '--auto'), / final "<항목 파일>" --auto$/);
+});
+
+// ---------- 사용자가 하지 않은 말 ----------
+
+// 2026-12-28 Rocky 8 세션(198r): 확인한 말을 "가정 전부 읽음" 으로 바꿔 쓰고, 지우자 "그대로 되살리라" 는 안내를 따라 replies 에 넣음. 마지막 글은 "확인했다는 말은 없음" 이라고 나감
+const SPOKEN = '사유는 선택으로 해. 첫 판에 통계는 필요 없어', WRAP_UP = '가정도 다 읽어 봤어. 틀린 것 없으니 이대로 정리해서 마무리해 줘', MADE = '가정 전부 읽음. 틀린 것 없음(사용자 확인)';
+const claudeSaid = (content, more) => ({ type: 'user', message: { content }, ...more }), codexSaid = (text) => ({ payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+const TALKS = { claude: [claudeSaid(SPOKEN), claudeSaid([{ type: 'text', text: WRAP_UP }])], codex: [codexSaid('<environment_context>\n가정 전부 읽음\n</environment_context>'), codexSaid(SPOKEN), codexSaid(WRAP_UP)] };
+const NO_WEB = { noWeb: '조사 안 함(`--no-research`)', research: [] };
+const talked = (more) => ({ ...draft(I(1), P(2, { ...DONE, how: '사용자 답변', said: '사유는 선택으로 해' }), P(3, { text: '첫 판에 통계를 넣는가?', decided: '넣지 않음', how: '사용자 답변' })), replies: [SPOKEN],
+  heard: [{ said: '사유는 선택으로 해', items: [2] }, { said: '첫 판에 통계는 필요 없어', items: [3] }], ...NO_WEB, ...more });
+const answeredFile = () => { const file = draftFile({ items: [I(1), P(2), P(3, { text: '첫 판에 통계를 넣는가?' })], ...NO_WEB }); assert.equal(run('ask', file).code, 0); return (d, name = 'final') => resend(file, d, name); };
+
+test('기록에 없는 문장은 사용자의 말로 세지 않고, 되살리라고도 하지 않음. 두 런타임 모두', () => {
+  for (const rows of Object.values(TALKS)) {
+    const send = answeredFile();
+    recorded(rows, () => {
+      const back = send(talked({ confirmed: MADE }));
+      assert.equal(back.code, 1);
+      assert.match(back.out, /사용자가 하지 않은 말이 사용자의 말로 적혀 있음[^\n]*confirmed "가정 전부 읽음\."[^\n]*바꿔 쓰거나 줄이지 말고[^\n]*마지막으로 보낸 글: "가정도 다 읽어 봤어\. 틀린 것 없으니 이대로 정리해서 마무리해 줘"/);
+      assert.doesNotMatch(back.out, /heard 에 없는 문장|사라짐/);
+      const gone = send(talked());
+      assert.equal(gone.code, 0, gone.out);
+      assert.match(body(gone.out), /^요구사항 확정[^]*## 가정 \(사용자가 확인함: "틀린 것 없으니 이대로 정리해서 마무리해 줘"\)/, '지우면 기록의 확인을 씀');
+      assert.match(body(send(talked({ confirmed: WRAP_UP })).out), /사용자가 확인함: "가정도 다 읽어 봤어\. 틀린 것 없으니/);
+    });
+  }
+});
+
+test('끝까지 고치지 않은 말은 글에 사용자의 말로 실리지 않음', () => recorded(TALKS.claude, () => {
+  const send = answeredFile(), wrong = talked({ confirmed: MADE, replies: [SPOKEN + '. 연차는 회계연도로 해'] });
+  wrong.items[1].said = '사유는 안 받아도 됨';
+  wrong.heard.push({ said: '연차는 회계연도로 해', note: '새 결정' });
+  const outs = [1, 2, 3, 4, 5, 6].map(() => send(wrong)), sent = outs.findIndex((r) => r.code === 0), text = body(outs[sent].out);
+  assert.ok(sent === 5, sent + outs[5].out);
+  assert.match(outs[0].out, /replies "연차는 회계연도로 해", confirmed "가정 전부 읽음\."[^\n]*#2 의 said "사유는 안 받아도 됨"/);
+  assert.match(text, /사용자가 확인함: "틀린 것 없으니[^]*## 확인하지 못한 것\n[^]*사용자가 하지 않은 말이/);
+  assert.doesNotMatch(text.split('## 확인하지 못한 것')[0], /전부 읽음|회계연도|안 받아도/);
+}));
+
+test('묻는 도구로 받은 답, 도는 동안 넣은 말, 앞 세션에서 확인한 말은 사용자의 말이고, 훅과 도구의 글은 아님', () => {
+  const said = [[{ type: 'attachment', attachment: { type: 'queued_command', prompt: SPOKEN } }],
+    [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'q', name: 'AskUserQuestion', input: {} }] } }, claudeSaid([{ type: 'tool_result', tool_use_id: 'q', content: '답: "사유"="사유는 선택으로 해", "통계"="첫 판에 통계는 필요 없어"' }]), claudeSaid('응')],
+    [claudeSaid('<command-name>/banker:ultra-interview</command-name>\n<command-args>' + SPOKEN + '</command-args>')]];
+  for (const rows of said) { const send = answeredFile(); recorded(rows, () => assert.equal(send(talked()).code, 0)); }
+  for (const rows of [[claudeSaid(SPOKEN, { isMeta: true })], [claudeSaid([{ type: 'tool_result', tool_use_id: 'x', content: SPOKEN }])], [claudeSaid(SPOKEN, { isSidechain: true })]]) {
+    const send = answeredFile();
+    recorded(rows.concat(claudeSaid('응')), () => assert.match(send(talked()).out, /사용자가 하지 않은 말이/));
+  }
+  const send = answeredFile();
+  recorded(TALKS.claude, () => assert.equal(send(talked()).code, 0));
+  recorded([claudeSaid('이어서 해')], () => assert.equal(send(talked()).code, 0, '새 세션의 기록에는 앞의 답이 없음'));
+});
+
+test('기록이 없으면 지운 확인을 되살리라고 하지 않고, replies 에 확인한 말이 있으면 확인으로 셈', () => {
+  const send = answeredFile();
+  assert.match(send(talked({ confirmed: MADE })).out, /heard 에 없는 문장 1개: "가정 전부 읽음\."/);
+  const end = send(talked());
+  assert.equal(end.code, 0, end.out);
+  assert.match(body(end.out), /가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)/);
+  assert.match(body(send(talked({ replies: [SPOKEN, '틀린 것 없어'], heard: talked().heard.concat({ said: '틀린 것 없어', note: '마무리' }) })).out), /사용자가 확인함: "틀린 것 없어"/);
+  assert.doesNotMatch(body(send(talked({ replies: [SPOKEN, '틀린 것 없으면 넘어가'], heard: talked().heard.concat({ said: '틀린 것 없으면 넘어가', note: '맡김' }) })).out), /사용자가 확인함/);
+});
+
+// ---------- 법이 정한 것을 "법에 없음" 이라 하지 않음 ----------
+
+const LAW_URL = (name, jo) => 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent(name) + (jo ? '&joNo=' + jo : '') + '&mode=10';
+const KEEPING = '제42조(계약 서류의 보존) 사용자는 근로자 명부와 대통령령으로 정하는 근로계약에 관한 중요한 서류를 3년간 보존하여야 한다.', DAY_OFF = '제55조(휴일)\n② 사용자는 근로자에게 대통령령으로 정하는 휴일을 유급으로 보장하여야 한다.';
+const PERIOD = { text: '휴가 신청 기록의 보관 기간은?', notLaw: '제42조는 계약 서류만 정해 사내 정책으로 봄' };
+function lawAsk(item, rows, pages = {}, more = []) {
+  const file = draftFile({ items: [I(1), P(2, item)].concat(more), research: rows.map(([url, result]) => ({ items: [2].concat(more.map((i) => i.n)), opened: [url], result })) });
+  Object.entries(pages).forEach(([url, text]) => keep(path.dirname(file), url, text));
+  return run('ask', file);
+}
+
+test('읽은 조문이 하위 법령에 맡겼으면 그것을 열거나 확인하지 못했다고 적어야 "법에 없음" 이 됨', () => {
+  const act = LAW_URL('근로기준법'), read = '제42조는 계약 서류를 3년 보존. 휴가 기록은 명시 없음', back = lawAsk(PERIOD, [[act, read]], { [act]: KEEPING });
+  assert.equal(back.code, 1);
+  assert.match(back.out, /#2 읽은 조문이 "보존" 을\(를\) 하위 법령에 맡김: “제42조[^\n]*근로기준법 시행령 에서[^\n]*fetch "[^"]*items\.json" "https:\/\/www\.law\.go\.kr\/LSW\/lsLinkProc\.do\?lsNm=[^"]*&mode=10" --find "보존"/);
+  const opened = lawAsk(PERIOD, [[act, read], [LAW_URL('근로기준법 시행령'), '제22조의 보존 대상 서류를 읽음']], { [act]: KEEPING });
+  assert.equal(opened.code, 0, opened.out);
+  for (const admitted of ['하위 법령을 확인하지 못함', '시행령은 본문 확인 못 함']) assert.equal(lawAsk(PERIOD, [[act, read + '. ' + admitted]], { [act]: KEEPING }).code, 0);
+  assert.equal(lawAsk(PERIOD, [[act, read]], { [act]: '제42조(계약 서류의 보존) 사용자는 서류를 3년간 보존하여야 한다.' }).code, 0, '맡기지 않은 조문');
+  const rule = LAW_URL('산업안전보건법 시행령'), ministry = lawAsk(PERIOD, [[rule, '보존을 읽음']], { [rule]: '제1조 고용노동부령으로 정하는 서류를 보존한다.' });
+  assert.match(ministry.out, /산업안전보건법 시행규칙 에서/);
+});
+
+test('공휴일을 뺄지는 사람이 고르므로, 어느 날이 공휴일인지를 다른 줄에 적었으면 지남', () => {
+  const act = LAW_URL('근로기준법', '005500'), item = { text: '공휴일을 휴가 일수에서 빼는가?', notLaw: '뺄지는 회사가 고름' };
+  assert.match(lawAsk(item, [[act, '제55조를 읽음']], { [act]: DAY_OFF }).out, /"휴일" 을\(를\) 하위 법령에 맡김/);
+  const day = I(3, { text: '공휴일 = 근로기준법의 휴일 규칙이 정하는 값을 따름', basis: '본문 확인 못 함. 시행령에서 확인' });
+  const split = lawAsk(item, [[act, '제55조를 읽음']], { [act]: DAY_OFF }, [day]);
+  assert.equal(split.code, 0, split.out);
+});
+
+test('확인하지 못했다는 말은 법이 정하지 않는 까닭이 아니고, 무관한 조문의 줄에 번호만 더한 것은 조사가 아님', () => {
+  for (const notLaw of ['보존 기간은 운영 선택이며 근거 조문을 확인하지 못함', '법에서 정하는지 확인 못 함', '근거를 찾지 못했음']) {
+    refused(draft(E(1), P(2, { ...PERIOD, notLaw })), /#2 notLaw 의 "[^"]*": 확인하지 못했다는 것은 법이 정하지 않는다는 까닭이 아님/);
+  }
+  const leave = LAW_URL('근로기준법', '006000'), text = '제60조(연차 유급휴가) ' + ARTICLE;
+  assert.match(lawAsk(PERIOD, [[leave, '제60조 본문을 읽음']]).out, /#2 이 번호에 이은 research 줄에 "보관" 에 관해 읽은 것이 없음/);
+  assert.match(lawAsk(PERIOD, [[leave, '보존 기간은 조문에 없음']], { [leave]: text }).out, /번호만 더하는 것은 조사가 아님/, '받은 조문이 다른 것을 정함');
+  const whole = [1, 2, 3, 4, 5, 6].map((n) => '제' + n + '조(가) 나').join('\n');
+  assert.equal(lawAsk(PERIOD, [[leave, '보존 기간은 법 전체에 없음']], { [leave]: whole }).code, 0);
+});
+
+test('하위 법령을 확인하지 못한 채 정한 항목은 마지막 글에 그 사실이 남음', () => {
+  const file = asked(I(1), P(2)), act = LAW_URL('근로기준법');
+  keep(path.dirname(file), act, KEEPING);
+  const done = { items: [I(1), P(2, { ...PERIOD, decided: '3년 보관', how: '추천' })], research: [{ items: [2], opened: [act], result: '제42조를 읽음. 하위 법령을 확인하지 못함' }], confirmed: '틀린 것 없어' };
+  assert.match(body(resend(file, done, 'final').out), /\| 3년 보관 \| 추천 \(하위 법령은 확인하지 못함\) \|[^]*## 구현 전에 확인할 것\n\n- #2: 하위 법령을 확인하지 못함\n/);
+});
+
+// ---------- 조문을 읽지 못한 보관 기간 ----------
+
+// 2026-12-28 Rocky 8 세션(212r): 제21조를 joNo=021000(제210조)으로 열어 제목만 받고, 보관 기간을 사용자에게 물은 뒤 "3년 보관" 을 추천으로 정함
+const WRONG_NO = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=개인정보보호법&joNo=021000&mode=10';
+const KEEP_ASK = { text: '신청 기록의 보관 기간은 얼마로 할지?', notLaw: '제21조를 열었으나 본문을 받지 못함. 사내 기록 정책으로 고르는 일이라 보고 사람에게 물음' };
+const termDraft = (item, result = '조문 본문을 받지 못함(사이트 제목만 옴). 보관 기간은 확인 못 함', opened = [WRONG_NO]) => ({ items: [I(1), P(2, item)], research: [{ items: [2], opened, result }] });
+/** 고치지 않고 글이 나올 때까지 다시 실행함 */
+function untilSent(file, name = 'ask', ...more) {
+  for (let i = 0; i < 6; i++) { const r = once(ROOT, name, file, ...more); if (r.code === 0) return r; }
+  return assert.fail('글이 나오지 않음');
+}
+
+test('조문을 받지 못한 보관 기간은 조 번호의 잘못과 찾는 길을 알려 돌려보냄', () => {
+  for (const notLaw of [KEEP_ASK.notLaw, '사내 기록 정책으로 고름', '정하는 조문을 아직 열지 않았음']) {
+    refused(termDraft({ ...KEEP_ASK, notLaw }), /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*joNo=021000 은 제210조임\. 제21조면 joNo=002100 로 엶\.[^\n]*fetch "[^"]*" "[^"]*lsNm=개인정보보호법&mode=10" --find "보존"[^\n]*서류 보존 조문이 따로/);
+  }
+  const act = LAW_URL('근로기준법', '006000'), file = draftFile(termDraft(KEEP_ASK, '제60조는 휴가의 조문임. 보존 기간의 조문은 확인 못 함', [act]));
+  keep(path.dirname(file), act, '[시행 2026. 1. 1.] 제60조(연차 유급휴가) 사용자는 유급휴가를 주어야 한다.');
+  const out = runIn(ROOT, 'ask', file).out;
+  assert.match(out, /#2 [^\n]*조문을 받아 읽은 것이 없어[^\n]*서류 보존 조문이 따로/);
+  assert.doesNotMatch(out, /joNo=006000 은/, '제대로 온 조문에는 조 번호의 잘못을 말하지 않음');
+});
+
+test('끝내 읽지 못한 보관 기간은 묻지 않고 법을 따르는 가정으로 옮겨 내고, 다음 차례에 추천으로 정해도 그대로 둠', () => {
+  const file = draftFile(termDraft(KEEP_ASK)), sent = untilSent(file), row = /^\| 2 \| 신청 기록의 보관 기간 = 법령이 정하는 값을 따름\(정한 법이 없으면 사람이 정함\) \| I \| 본문 확인 못 함\. 연 자리에서 조문을 읽지 못해 묻지 않고 가정으로 옮김\.[^\n]*연 곳: law\.go\.kr[^\n]*\|$/m;
+  assert.match(body(sent.out), row);
+  assert.doesNotMatch(body(sent.out), /\*\*#2\*\*|확인하지 못한 것|\(확인 못 함\)/);
+  assert.match(sent.out, /\[보낼 글 끝\]\n\[알림\] #2: 법이 정하는 기간인데/);
+  const next = (item, more) => { save(file, { ...termDraft({ ...KEEP_ASK, ...item }), replies: ['틀린 것 없어'], heard: [{ said: '틀린 것 없어', note: '마무리' }], confirmed: '틀린 것 없어', ...more }); return runIn(ROOT, 'final', file); };
+  const closed = next({ decided: '3년 보관. 법무 확인 후 조정', how: '추천' });
+  assert.equal(closed.code, 0, closed.out);
+  assert.match(body(closed.out), /\| I \| [^\n]*적혀 있던 "3년 보관\. 법무 확인 후 조정" 은\(는\) 법을 보고 정한 값이 아니라 쓰지 않음/);
+  assert.match(body(closed.out), /## 정한 것\n\n없음\n[^]*본문 확인 못 한 법 1: #2[^]*## 구현 전에 확인할 것\n\n- #2: 법의 본문을 확인하지 못함/);
+  const said = next({ decided: '3년 보관', how: '사용자 답변', said: '보관은 3년으로 해' }, { replies: ['보관은 3년으로 해. 틀린 것 없어'], heard: [{ said: '보관은 3년으로 해', items: [2] }, { said: '틀린 것 없어', note: '마무리' }] });
+  assert.match(body(said.out), /^\| 2 \| [^\n]* \| 3년 보관 \| 사용자 답변/m, '사용자가 정한 값');
+});
+
+test('사람이 고를 것과, 조문을 읽고 법이 정하지 않는다고 본 것은 옮기지 않음', () => {
+  const stays = (d) => { const r = untilSent(draftFile(d)); assert.match(body(r.out), /^- \*\*#2\*\* /m, r.out); assert.doesNotMatch(r.out, /\[알림\]/); };
+  for (const text of ['공휴일을 휴가 일수에서 뺄지?', '지난 신청을 며칠 동안 화면에 보여 준 뒤 삭제할지?', '휴지통의 보관 기간은 며칠로 할지?', '기록의 보관 기간과 삭제 담당자는?', '사유 입력이 필수인가?']) stays(termDraft({ text, notLaw: '회사가 고름' }));
+  const act = LAW_URL('근로기준법', '004200'), read = termDraft(PERIOD, '제42조를 읽음. 보존 대상에 휴가 신청 기록이 없음', [act]), file = draftFile(read);
+  keep(path.dirname(file), act, '제42조(계약 서류의 보존) 사용자는 서류를 3년간 보존하여야 한다.');
+  assert.match(body(runIn(ROOT, 'ask', file).out), /^- \*\*#2\*\* /m);
+  passes(termDraft(PERIOD, '제42조를 읽음. 보존 기간은 있으나 휴가 기록은 없음. 하위 법령을 확인하지 못함', [act]));
+});
+
+test('fetch 는 법령 주소에서 조문이 오지 않으면 까닭을 알림', async () => {
+  const server = http.createServer((q, s) => { const has = /joNo=002100/.test(q.url); s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); s.end('<html><head><title>조문정보</title></head><body><p>조문정보</p>' + (has ? '<p>[시행 2026. 9. 11.]</p><p>제21조(파기) 가</p>' : '') + '</body></html>'); });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const dir = fs.mkdtempSync(path.join(ROOT, 'banker-interview-')), port = server.address().port, base = 'http://www.law.go.kr/LSW/lsLinkProc.do?lsNm=' + encodeURIComponent('개인정보보호법');
+  for (const name of ['.curlrc', '_curlrc']) fs.writeFileSync(path.join(dir, name), 'connect-to = "www.law.go.kr:80:127.0.0.1:' + port + '"\nnoproxy = "*"\n');
+  const call = (...urls) => new Promise((done) => execFile(process.execPath, [TOOL, 'fetch', path.join(dir, 'items.json'), ...urls], { cwd: ROOT, env: { ...ENV, CURL_HOME: dir }, encoding: 'utf8' }, (e, out) => done(out)));
+  try {
+    const out = await call(base + '&joNo=002100&mode=10', base + '&joNo=021000&mode=10', base + '&joNo=099900&mode=10', base + '&mode=10', base + '&joNo=2100&mode=10');
+    const why = out.split('\n').filter((l) => l.startsWith('[조문 없음]')).map((l) => l.replace(/^.*mode=10: /, ''));
+    assert.deepEqual(why, ['joNo=021000 은 제210조임. 제21조면 joNo=002100 로 엶', '그 이름의 법에 그 조가 없음. joNo 를 빼고 법 전체를 받아 이름과 조를 봄', '그 이름의 법이 없음. 정식 이름을 찾아 다시 엶', 'joNo 는 여섯 자리임(조 네 자리와 가지 번호 두 자리)'], out);
+  } finally { server.close(); }
+});
+
+// ---------- 보낼 글의 주소 ----------
+
+// 2026-12-28 macOS Codex 세션(212mx): 스크립트가 낸 긴 주소를 %EA%B근로기준법 으로 옮겨 적어 열리지 않음
+test('보낼 글의 주소는 퍼센트 인코딩한 한글만 풀고, 풀면 주소가 끊기거나 뜻이 바뀌는 글자와 풀리지 않는 것은 그대로 둠', () => {
+  const act = LAW_URL('근로기준법', '006000'), short = 'https://www.law.go.kr/LSW/lsLinkProc.do?lsNm=근로기준법&joNo=006000&mode=10';
+  const odd = [['https://a.example/%EA%B0%80%20%EB%82%98%26%23%3F%25%7C%E3%80%80', 'https://a.example/가%20나%26%23%3F%25%7C%E3%80%80'], ['https://a.example/%EA%B7%BC%EB%A1', 'https://a.example/%EA%B7%BC%EB%A1'], ['https://a.example/' + encodeURIComponent('가'.normalize('NFD')), null], ['https://a.example/%25EA%25B0%2580', null], ['https://a.example/%ea%b0%80', 'https://a.example/가']];
+  const law = E(2, { text: '연차 일수 = 15일', url: act, basis: '제60조 “' + ARTICLE.slice(0, 40) + '”' }), masters = { failed: '두 곳만 받음', opened: [{ url: LAW_URL('산업안전보건법'), result: '본문을 읽음' }, { url: 'https://b.example/x', result: '연결 끊김' }, { url: 'https://c.example/x', result: '연결 끊김' }] };
+  const d = { items: [I(1), law, P(3)], research: [{ items: [2], opened: [act], result: '제60조를 읽음' }].concat(odd.map(([url]) => ({ items: [3], opened: [url], result: '답은 없음' }))), masters };
+  const file = draftFile(d), sent = runIn(ROOT, 'ask', file), text = body(sent.out);
+  assert.equal(sent.code, 0, sent.out);
+  assert.equal(text.split(short).length - 1, 2, '조사와 가정의 표');
+  assert.match(text, /lsNm=산업안전보건법&mode=10 본문을 읽음/, '전문가 작업 방식');
+  for (const [url, to] of odd) assert.ok(text.includes('| 3 | ' + (to || url) + ' |'), url);
+  assert.equal(fs.readFileSync(path.join(path.dirname(file), 'items.ask.md'), 'utf8'), text, '훅이 견주는 글과 파일이 같음');
+});
+
+test('보낼 글에서 푼 주소를 항목 파일에 옮겨도 받아 둔 쪽과 연 기록을 그대로 찾음', () => {
+  const act = LAW_URL('근로기준법'), short = decodeURI(act);
+  for (const [kept, told] of [[act, short], [short, act]]) assert.match(lawAsk(PERIOD, [[told, '제42조를 읽음']], { [kept]: KEEPING }).out, /"보존" 을\(를\) 하위 법령에 맡김/, told);
+  logged(SEARCH_LOG, [], () => {
+    const file = draftFile(oneRow(short));
+    keep(path.dirname(file), act, ARTICLE);
+    assert.equal(runIn(ROOT, 'ask', file).code, 0);
+    refused(oneRow('https://other.example/a'), /연 자취가 없음/);
+  });
+});
+
+// ---------- 조사 표시, 한 줄의 사실, 어긋난 수 ----------
+
+test('그 물음을 조사하지 않은 줄에는 "조사에서 답 없음" 을 붙이지 않음', () => {
+  const mark = (result) => /^- \*\*#2\*\* .* (\[P[^\]]*\])$/m.exec(passes({ items: [I(1), P(2, { text: '결재선은 몇 단계인가?' })], research: [{ items: [2], opened: ['https://m3.material.io/components/text-fields/guidelines'], result }] }))[1];
+  assert.equal(mark('JS 페이지라 제목만 받음. 본문 미확인'), '[P, 조사하지 않음]');
+  assert.equal(mark('입력칸의 상태와 도움말 배치 지침을 읽음'), '[P, 조사하지 않음]');
+  assert.equal(mark('결재 단계를 다룬 지침을 읽음'), '[P, 조사에서 답 없음]');
+  assert.equal(mark('사내 정책이라 공개 자료에 없음'), '[P, 조사에서 답 없음]');
+});
+
+test('"=" 이 둘인 줄은 사실 둘로 보고, 하나인 줄과 괄호 안의 것은 그대로 둠', () => {
+  refused(draft(E(1), I(2, { text: '적용 법인 = 한국 법인 1곳, 화면 언어 = 한국어', basis: '요청 문장 “한국 법인 하나”' })), /#2 한 줄에 사실이 여럿으로 보임\("=" 이 둘\)/);
+  passes(draft(E(1), I(2, { text: '로그인 = 구글 계정, 신청자 식별은 그 계정 (키 = 메일 주소)' })));
+});
+
+test('masters 의 failed 가 말하는 곳 수가 opened 보다 적으면 돌려보냄', () => {
+  const opened = [['https://a.example/x', 'JS 페이지, 제목만 받음'], ['https://b.example/x', '본문 받음: "x"'], ['https://c.example/x', '본문 받음: "y"'], ['https://d.example/x', '본문을 읽음']].map(([url, result]) => ({ url, result }));
+  for (const failed of ['분야마다 3곳의 본문을 얻지 못함. 본문을 읽은 그룹은 OWASP 1곳뿐', '그룹 한 곳만 읽음', '하나도 받지 못함']) refused(withMasters({ failed, opened }), /본문을 읽은 곳이 [01]곳이라 하고 opened 에는 본문을 받은 사이트가 3곳임/);
+  passes(withMasters({ failed: '분야마다 3곳의 본문을 얻지 못함', opened }));
+  passes(withMasters({ failed: 'GOV.UK 한 곳만 읽음', opened: opened.slice(0, 2).concat({ url: 'https://e.example/', result: '연결 끊김' }) }));
 });

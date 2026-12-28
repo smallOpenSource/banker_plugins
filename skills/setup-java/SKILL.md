@@ -140,18 +140,21 @@ brew install --cask temurin@21 && export JAVA_HOME="$(/usr/libexec/java_home -v 
 winget install --id Microsoft.OpenJDK.21 -e
 & {
   $ErrorActionPreference = 'Stop'
+  trap { "답에 그대로 옮길 줄: 사용자 PATH 와 JAVA_HOME: 끝까지 하지 못함. 오류: $_"; break }
   $jdk = (Get-ChildItem "$env:ProgramFiles\Microsoft\jdk-21*" -Directory | Select-Object -First 1).FullName
   if (-not $jdk) { throw "jdk-21 폴더가 없음: $env:ProgramFiles\Microsoft" }
   $dir = "$jdk\bin"
   $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
   $old = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')   # %...% 를 풀지 않은 값. 그대로 두고 더하기만 함
   $now = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::ExpandEnvironmentVariables($old)
-  if (($now -split ';' | ForEach-Object { $_.Trim('"').TrimEnd('\') }) -contains $dir) { "이미 PATH 에 있음: $dir" } else {
+  if (($now -split ';' | ForEach-Object { $_.Trim('"').TrimEnd('\') }) -contains $dir) { "답에 그대로 옮길 줄: 이 명령 전에 이미 PATH 에 있음: $dir" } else {
     $key.SetValue('Path', (($dir, $old.TrimEnd(';') | Where-Object { $_ }) -join ';'), 'ExpandString')
-    "사용자 PATH 에 더함: $dir"
+    "답에 그대로 옮길 줄: 이번에 사용자 PATH 에 더함: $dir"
   }
   $key.Close()
+  $had = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
   [Environment]::SetEnvironmentVariable('JAVA_HOME', $jdk, 'User')   # 떠 있는 탐색기도 이때 PATH 를 다시 읽음
+  "답에 그대로 옮길 줄: 사용자 JAVA_HOME: " + $(if ($had -eq $jdk) { "이 명령 전에 이미 $had 이라 그대로 둠" } elseif ($had) { "$had 에서 $jdk 로 바꿈. 되돌리는 명령: [Environment]::SetEnvironmentVariable('JAVA_HOME', '$had', 'User')" } else { "이번에 $jdk 로 정함(전에는 없음). 되돌리는 명령: [Environment]::SetEnvironmentVariable('JAVA_HOME', [NullString]::Value, 'User')" })
 }
 ```
 - 새 터미널의 PATH 는 Machine 이 앞이고 User 가 뒤다. Machine 에 구버전(Java 8 등)이 있으면 User 에 더해도 구버전이 먼저 잡힌다.
@@ -185,7 +188,14 @@ export JAVA_HOME; echo "맞출 JAVA_HOME: $JAVA_HOME"
 ```
 ```powershell
 $jh = java -XshowSettings:properties -version 2>&1 | ForEach-Object { if ("$_" -match '^\s*java\.home = (.+?)\s*$') { $Matches[1] } }
-if ($jh -and (Get-Command "$jh\bin\javac" -ErrorAction SilentlyContinue)) { [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'User'); "사용자 JAVA_HOME: $jh" } else { "JDK 가 아니라 적지 않음: $jh" }
+$L = if (-not ($jh -and (Get-Command "$jh\bin\javac" -ErrorAction SilentlyContinue))) { "JDK 가 아니라 적지 않음: $jh" } else {
+  try {
+    $had = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+    [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'User')
+    $(if ($had -eq $jh) { "이 명령 전에 이미 $had 이라 그대로 둠" } elseif ($had) { "$had 에서 $jh 로 바꿈. 되돌리는 명령: [Environment]::SetEnvironmentVariable('JAVA_HOME', '$had', 'User')" } else { "이번에 $jh 로 정함(전에는 없음). 되돌리는 명령: [Environment]::SetEnvironmentVariable('JAVA_HOME', [NullString]::Value, 'User')" })
+  } catch { "$jh 를 적지 못함. 오류: $_" }
+}
+"답에 그대로 옮길 줄: 사용자 JAVA_HOME: $L"
 ```
 그 뒤 검증 절로 간다. `java` 의 메이저가 21 이 아니면 그 수를 끝에 준다.
 
@@ -197,17 +207,22 @@ case "${SHELL:-}:$(uname -s)" in
   */zsh:* | :Darwin) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;;
   *:Darwin) RC_FILE="$HOME/.bash_profile"; for F in .profile .bash_login .bash_profile; do [ ! -r "$HOME/$F" ] || RC_FILE="$HOME/$F"; done ;;
 esac
-if [ ! -x "$JAVA_HOME/bin/javac" ]; then echo "JAVA_HOME 이 JDK 가 아님: '$JAVA_HOME'. rc 에 적지 않음"
+if [ ! -x "$JAVA_HOME/bin/javac" ]; then L="적지 않음(JAVA_HOME 이 JDK 가 아님: '$JAVA_HOME')"
 elif grep -q '### BANKER_JAVA_BEGIN ###' "$RC_FILE" 2>/dev/null; then   # 있던 블록은 JAVA_HOME 값만 고침
-  NEW=$(sed "/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s|^export JAVA_HOME=.*|export JAVA_HOME=\"$JAVA_HOME\"|" "$RC_FILE") && [ -n "$NEW" ] && printf '%s\n' "$NEW" > "$RC_FILE"
-else cat >> "$RC_FILE" <<EOF
+  OLD=$(sed -n '/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s/^export JAVA_HOME=//p' "$RC_FILE")
+  if [ "$OLD" = "\"$JAVA_HOME\"" ]; then L="이 명령 전에 이미 JAVA_HOME=$OLD 블록이 있어 바꾸지 않음"
+  elif [ -n "$OLD" ] && NEW=$(sed "/### BANKER_JAVA_BEGIN ###/,/### BANKER_JAVA_END ###/s|^export JAVA_HOME=.*|export JAVA_HOME=\"$JAVA_HOME\"|" "$RC_FILE") && [ -n "$NEW" ] && printf '%s\n' "$NEW" > "$RC_FILE"; then L="전부터 있던 블록의 JAVA_HOME 값만 \"$JAVA_HOME\" 로 고침. 앞의 값: $OLD"
+  else L="전부터 있던 블록의 JAVA_HOME 을 고치지 못함(앞의 값: ${OLD:-없음})"; fi
+elif cat >> "$RC_FILE" <<EOF
 
 ### BANKER_JAVA_BEGIN ###
 export JAVA_HOME="$JAVA_HOME"
 export PATH="\$JAVA_HOME/bin:\$PATH"
 ### BANKER_JAVA_END ###
 EOF
-fi
+then L="이번에 JAVA_HOME=$JAVA_HOME 블록을 더함. 되돌리려면 그 파일에서 BANKER_JAVA_BEGIN 줄부터 BANKER_JAVA_END 줄까지 지움"
+else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 source "$RC_FILE"
 ```
 

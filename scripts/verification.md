@@ -41,6 +41,7 @@
 | hooks/progress.mjs |  |  |  |  |  |
 | hooks/ralph-continue-codex.mjs |  |  |  |  |  |
 | hooks/register.mjs | 명령 등록(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
+| hooks/reply-check.mjs |  |  |  |  |  |
 | hooks/retired-notify.mjs | 없앤 플러그인 알림(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/run.cjs |  |  |  |  |  |
 | hooks/stop-codex.mjs |  |  |  |  |  |

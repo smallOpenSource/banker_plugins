@@ -71,7 +71,7 @@ test("a run that keeps no record gives the answer as a file, and the first answe
   assert.match(again.problems.join("\n"), /다른 판정을 다시 적었다: ITERATE, APPROVE/);
   assert.match(kept(v, "answer-1-backbone-1.md"), /ITERATE/);
   assert.equal(add(w, 1, file, { dir: v, seat: "external:codex(critic)" }).json.stop, "seat-verdict", "internal seats only");
-  assert.equal(w.run(["cleanup", "--dir", v]).code, 0);
+  assert.equal(w.run(["cleanup", "--dir", v, "--force"]).code, 0);
   assert.ok(!existsSync(v));
 });
 
@@ -461,7 +461,7 @@ test("cleanup says nothing of it once a seat has judged, for another session's f
   const p = w.prepare([], { env: CLAUDE });
   p.json.seats.forEach((s, i) => w.claude(`seat000${i}`, s.prompt, ["a\nVERDICT: ITERATE"]));
   const v = recall(w, p.json.next[1], CLAUDE).json.dir;
-  w.run(["cleanup", "--dir", v], CLAUDE);
+  w.run(["cleanup", "--dir", v, "--force"], CLAUDE);
   quiet(p.d, "judged by --from, the record gone first");
   const saved = w.prepare([], { env: CLAUDE });
   const seats = saved.json.seats.flatMap((s) => ["--seat", `${s.seat}=ERROR`]);

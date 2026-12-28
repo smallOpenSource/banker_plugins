@@ -77,7 +77,13 @@ printf 'url = "%s/"\n' "$H" | curl --ssl-no-revoke -K - -sSI -o /dev/null --conn
 # Linux non-root 예
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
 case "${SHELL:-}" in */zsh) RC_FILE="${ZDOTDIR:-$HOME}/.zshrc" ;; *) RC_FILE="$HOME/.bashrc" ;; esac
-grep -q PLAYWRIGHT_BROWSERS_PATH "$RC_FILE" 2>/dev/null || echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> "$RC_FILE"
+O=$(sed -nE "s/^[^#]*PLAYWRIGHT_BROWSERS_PATH=(\"([^\"]*)\"|'([^']*)'|([^ ;]*)).*/\2\3\4/p" "$RC_FILE" 2>/dev/null | tail -1)   # 전부터 적힌 자리
+case "$O" in
+  "") if echo 'export PLAYWRIGHT_BROWSERS_PATH=$HOME/.cache/ms-playwright' >> "$RC_FILE"; then L="이번에 PLAYWRIGHT_BROWSERS_PATH 줄을 더함. 되돌리려면 그 줄을 지움"; else L="쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi ;;
+  '$HOME/.cache/ms-playwright' | '${HOME}/.cache/ms-playwright' | '~/.cache/ms-playwright' | "$PLAYWRIGHT_BROWSERS_PATH") L="이 명령 전에 이미 같은 자리($O)가 적혀 있어 바꾸지 않음" ;;
+  *) L="이 명령 전에 이미 다른 자리($O)가 적혀 있어 바꾸지 않음. 새 터미널은 그 자리를 보고, 이번에 받는 자리는 $PLAYWRIGHT_BROWSERS_PATH" ;;
+esac
+printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 ```
 
 ## 2. 브라우저 설치 (Node vs Python · conda 없으면 venv)
