@@ -623,11 +623,11 @@ test('time: plan.md 의 특징을 시안에서 찾았다고 적기 전에는 그
   for (const [from, to] of [['있음: 아래쪽', '없음'], ['있음: 아래쪽', ''], ['있음: 아래쪽', '있음'], ['있음: 아래쪽', '있음:']]) {
     fs.writeFileSync(plan, PLAN.replace(from, to));
     const r = time();
-    assert.deepEqual([r.code, r.last.unseen], [1, ['갈색 책상']], to);
+    assert.deepEqual([r.code, r.last.unseen], [1, ['책상: 다리 4개']], to);
   }
   const still = cbv(['still', '--dir', dir, '--shot', '1'], { env });
-  assert.match(still.out, /특징을 하나씩 찾아[^\n]*\n- 갈색 책상 {2}\(지금 적힌 것: 있음:\)\n- 주황 공 /);
-  for (const text of [PLAN.replace(/\| 파란.*\n/, ''), '- 알아볼 특징: 갈색 책상, 주황 공, 파란 상자\n', fs.readFileSync(path.join(HERE, 'starter', 'plan.md'), 'utf8')]) {
+  assert.match(still.out, /특징을 하나씩 찾아[^\n]*\n- 책상: 다리 4개 {2}\(지금 적힌 것: 있음:\)\n- 공: 구를 때 도는 점 /);
+  for (const text of [PLAN.replace(/\| 상자.*\n/, ''), PLAN.replace('닫힌 뚜껑', ''), '- 알아볼 특징: 갈색 책상, 주황 공, 파란 상자\n', fs.readFileSync(path.join(HERE, 'starter', 'plan.md'), 'utf8')]) {
     fs.writeFileSync(plan, text);
     assert.match(time().err, /특징이 3개 이상/);
   }
@@ -636,6 +636,39 @@ test('time: plan.md 의 특징을 시안에서 찾았다고 적기 전에는 그
   assert.ok(!fs.existsSync(path.join(dir, 'out', 'frames')), '그린 장이 없음');
   fs.writeFileSync(plan, '# 장면표\r\n\r\n' + PLAN.replace(/\n/g, '\r\n') + '\r\n| 장면 | 초 |\r\n|---|---|\r\n| 01-a | 1 |\r\n');
   assert.equal(time().code, 0, '줄 끝이 CRLF 이고 뒤에 다른 표가 있어도 됨');
+});
+
+// 2026-12-28 세션: 다리 없는 판을 "나무 책상" 이라 하고, 특징은 시안을 한 번 그린 뒤 그림에 있는 것만 적음
+test('still: 물건마다 알아볼 특징을 plan.md 에 적기 전에는 그리지 않고 1', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  fs.copyFileSync(path.join(HERE, 'starter', 'plan.md'), path.join(dir, 'plan.md'));
+  const r = cbv(['still', '--dir', dir], { env });
+  assert.equal(r.code, 1);
+  assert.match(r.err, /\| 물건 \| 알아볼 특징 \|[^\n]*3개 이상[^\n]*물건마다/);
+  assert.deepEqual(readLog(env), [], '블렌더를 부르지 않음');
+});
+
+test('time: 장면마다 서로 다른 시안을 3번 보기 전에는 그리지 않고 1. 같은 그림은 다시 세지 않고, 채운 횟수는 줄지 않음', (t) => {
+  const root = tempDir(t);
+  const [env, dir] = [fakePrograms(root), two(root)];
+  fs.rmSync(path.join(dir, 'out'), { recursive: true });
+  const time = () => { const r = cbv(['time', '--dir', dir], { env }); return [r.code, r.last.short]; };
+  const still = (...args) => { const r = cbv(['still', '--dir', dir, ...args], { env }); assert.equal(r.code, 0, r.err); return r.out; };
+  const both = (a, b) => [1, [{ shot: '01-a', rounds: a }, { shot: '02-b', rounds: b }]];
+  assert.deepEqual(time(), both(0, 0));
+  still();
+  assert.match(still(), /01-a: 시안 검토 1회\. 3회부터 time 이 됨\n02-b: 시안 검토 1회/);
+  assert.deepEqual(time(), both(1, 1), '같은 그림');
+  still('--zoom', '0.5,0.5,3');
+  fs.appendFileSync(path.join(dir, 'shots', '01-a.py'), '# 고침\n');
+  still('--shot', '1');
+  assert.deepEqual(time(), [1, [{ shot: '02-b', rounds: 2 }]]);
+  assert.ok(!fs.existsSync(path.join(dir, 'out', 'frames')), '그린 장이 없음');
+  still('--shot', '2', '--at', '0.25');
+  assert.deepEqual(time(), [0, undefined]);
+  fs.appendFileSync(path.join(dir, 'shots', '02-b.py'), '# 사용자가 고쳐 달라 함\n');
+  assert.equal(cbv(['time', '--dir', dir, '--fresh'], { env }).code, 0);
 });
 
 // 2026-12-27 세션: 첫 장 뒤의 "남은 시간 약 79초" 를 실제 렌더 시간으로 보고함. 실제는 약 40초
@@ -955,6 +988,7 @@ test('파일 오류는 2 와 JSON 줄', (t) => {
   fs.writeFileSync(file, 'x');
   const none = path.join(root, '없는 폴더');
   const blocked = makeProject(path.join(root, 'v'), { '01-a': plain(1) });
+  fs.rmSync(path.join(blocked, 'out'), { recursive: true });
   fs.writeFileSync(path.join(blocked, 'out'), 'x');
   for (const [args, more] of [[['init', '--dir', file]], [['init', '--dir', path.join(file, '안')]], [['render', '--dir', blocked]], [['still', '--dir', blocked]],
     [['doctor', '--smoke'], { TMPDIR: none, TEMP: none, TMP: none }]]) {

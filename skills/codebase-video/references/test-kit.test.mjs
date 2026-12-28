@@ -37,15 +37,22 @@ export function cbv(args, { env, tool = path.join(HERE, 'cbv.mjs') } = {}) {
 }
 
 // 시안에서 특징을 다 찾은 장면표
-export const PLAN = '| 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|\n| 갈색 책상 | 있음: 아래쪽 |\n| 주황 공 | 있음: 가운데 |\n| 파란 상자 | 있음: 오른쪽 |\n';
+export const PLAN = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |\n|---|---|---|\n| 책상 | 다리 4개 | 있음: 아래쪽 |\n| 공 | 구를 때 도는 점 | 있음: 가운데 |\n| 상자 | 닫힌 뚜껑 | 있음: 오른쪽 |\n';
 
-// 영상 폴더. shots: { '01-a': '파이썬' }
+// 장면마다 시안을 3번 본 기록
+export function seedRounds(dir, shots) {
+  fs.mkdirSync(path.join(dir, 'out', 'still'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'out', 'still', 'rounds.json'), JSON.stringify(Object.fromEntries(shots.map((n) => [n, ['a', 'b', 'c']]))));
+}
+
+// 시안 검토까지 마친 영상 폴더. shots: { '01-a': '파이썬' }
 export function makeProject(dir, shots, video = {}) {
   fs.mkdirSync(path.join(dir, 'shots'), { recursive: true });
   fs.cpSync(path.join(HERE, 'kit'), path.join(dir, 'kit'), { recursive: true, filter: (f) => !/__pycache__/.test(f) });
   for (const [name, text] of Object.entries(shots)) fs.writeFileSync(path.join(dir, 'shots', name + '.py'), text);
   fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify({ size: [192, 108], fps: 8, samples: 2, color: 'Standard', ...video }));
   fs.writeFileSync(path.join(dir, 'plan.md'), PLAN);
+  if (Object.keys(shots).length) seedRounds(dir, Object.keys(shots));
   return dir;
 }
 

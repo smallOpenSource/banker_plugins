@@ -2122,6 +2122,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // the reply named a wood grain no picture showed, and gave the first frame's estimate (79 s) as the render time (40 s)
     ['skills/codebase-video/SKILL.md', /`plan\.md` 에 `있음` 으로 적은 것만 말함[^]*^- 실제 렌더 시간: `render` 가 찍은 "이번 실행에 걸린 시간" 을 옮김/m, /^- 실제 렌더 시간$/m],
     ['skills/codebase-video/references/review.md', /^2\. `plan\.md` 의 알아볼 특징을 하나씩 그림에서 찾아[^\n]*`time` 이 끝 코드 1 로 멈춤$/m],
+    // a bare slab passed for a desk after one look, and "no other heavy work is running" was said without a look
+    ['skills/codebase-video/SKILL.md', /물건마다, 없으면 다른 물건으로 보이는 부분이나 동작을 한 줄에 하나씩[^]*서로 다른 시안이 3번이 되기 전에는 `time` 이 끝 코드 1[^]*명령으로 본 것이 아니면 다른 무거운 작업이 있다거나 없다고 쓰지 않음/, /다른 무거운 작업이 함께 돌면 그 사실도 알림/],
     // no OMC agent in the list, so the review was left out and the .docx was made without it
     ['skills/rfp-author/SKILL.md', /그 이름이 목록에 없으면\(OMC 가 없는 세션\) `general-purpose` 를 부른다[^]*위 이름이 목록에 없는 것은 건너뛸 까닭이 아니다[^]*\n6\. \*\*산출물 변환\*\* — 5단계의 검수 답을 받았거나, 부를 도구가 없거나 부름이 실패한 뒤에만 `md2docx\.py` 를 돌린다/],
     // ultra-init answered in English after OMC's English skills; ultra-chain forgot the chain after ralplan and called ralph at once
