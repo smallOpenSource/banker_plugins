@@ -127,6 +127,11 @@ test('사용자 확인 전에는 본 렌더를 부르지 않는다는 규칙이 
 });
 
 // Windows 의 Node 24.13.0 까지는 한글 경로에서 앞의 것은 프로세스를 죽이거나 아무것도 지우지 않고, 뒤의 것은 엉뚱한 자리를 읽음
+test('파고듦: 받치는 면의 짝을 적으라는 말이 3단계에, 본 짝을 옮기라는 말이 보고에 있음', () => {
+  const steps = section(SKILL, '절차');
+  assert.match(steps, /받치는 면[^\n]*`SOLID` 에 적음[^]*"파고듦을 본 짝" 줄을 읽음[^]*### 4단계[^]*### 6단계[^]*^- 겹침: [^\n]*그대로 옮김\. "겹침 0건" 이라고만 쓰지 않음/m);
+});
+
 test('실행 코드에 fs.rmSync 와 fs.cpSync 가 없음', () => {
   const code = fs.readdirSync(HERE).filter((n) => n.endsWith('.mjs') && !n.endsWith('.test.mjs'));
   assert.ok(code.length >= 5, code.join());
