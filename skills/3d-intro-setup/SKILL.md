@@ -301,7 +301,7 @@ node -e "
   if (dep.soon) console.log('안내: Sora 모델이 ' + until + ' 에 퇴역 예정(' + dep.daysLeft + '일 남음) -- 그 뒤에는 WAN 키나 새 Sora 배포가 필요');
   const soraOk = dep.state === 'deployed' || (dep.state === 'retired' && wan.length > 0);
   const pass = sora.status === 200 && soraOk && img.status === 400 && wan.every((w) => w.authOk);
-  console.log(pass ? 'PREFLIGHT PASS -- \$0 과금' : 'PREFLIGHT FAIL');
+  console.log(pass ? 'PREFLIGHT PASS -- 과금 0달러' : 'PREFLIGHT FAIL');
   console.log('source:', c._source, '| Sora key', redact(c.AZURE_SORA_API_KEY), '| Image key', redact(c.AZURE_IMAGE_API_KEY));
   process.exitCode = pass ? 0 : 1;   // fetch 바로 뒤의 process.exit 는 Windows 의 Node 를 비정상 종료시킬 수 있음
 })();

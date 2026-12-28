@@ -17,7 +17,7 @@ import { madeLines } from './agent-files.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { draftProblems } from './build-draft.mjs';
 import { mirrorProblems } from './build-mirror.mjs';
-import { FILES, SERVE, reportProblems } from './build-reports.mjs';
+import { FILES, TEST_ANSWER, reportProblems } from './build-reports.mjs';
 import { DOCUMENTS, reviewsProblems } from './build-reviews.mjs';
 import { doSteps } from './capture.mjs';
 import { PATH_ONLY, presentedHash, refuseStopped, requireApproval, unseenSet } from './checkpoint.mjs';
@@ -640,14 +640,32 @@ function tell(results, { stdout, stderr }) {
   stdout.write(`검사 ${results.length}개: 통과 ${count('passed')}, 실패 ${count('failed')}, 실행 못 함 ${count('not-run')}${count('unchecked') ? `, 확인 못 함 ${count('unchecked')}` : ''}\n`);
 }
 
+/** The limits of 01 that are copied as they are. Of the clicks that were checked, only when not all did what was expected. */
+const WHOLE = /^(?:보지 못한 조합: |시안과 비교한 결과: |확인한 화면 폭: |원본 문서의 제한: (?!대조 화면에서 다르게)|mock\.html 과 modify\.html 은 주소의 |확인 조작 (\d+)개 가운데 (?!\1개))/;
+const UNCHECKED = '조합 미점검';
+/** The lists of 01 that are copied as a count with the places. */
+const COUNTED = ['새로 더한 요소인지 있던 요소인지 확인 못 함', '남은 픽셀 점검이 약한 상태', '도달하지 못한 화면', '누르지 않은 요소'];
+/** `<title> 3건: S01, S04`: the screen or the item of each line, or the name before the reason where there is none. */
+function counted(title, lines) {
+  const places = lines.map((l) => l.split(': ')[0]).map((l) => /\bS\d{2,}(?:-\d+)?/.exec(l)?.[0] ?? l);
+  return lines.length ? [`${title} ${lines.length}건: ${[...new Set(places)].join(', ')}`] : [];
+}
+/** What was not seen or not checked, for the lines to copy: { whole, short }. `whole` are lines of 01 word for word. */
+function openEnds(runDir, { limits }, lists) {
+  const said = [PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)], entries = (title) => limits.filter((l) => l.startsWith(`${title}: `)).map((l) => l.slice(title.length + 2));
+  const more = [['대조 화면에서 다르게 보이거나 열리지 않는 상태', read(runDir, 'preflight.json').srcdocParity?.mismatchedStates ?? []], ...COUNTED.map((title) => [title, entries(title)])];
+  return { whole: [...said.filter((l) => limits.includes(l)), ...limits.filter((l) => WHOLE.test(l))], short: [...lists, ...more].flatMap(([title, lines]) => counted(title, lines)) };
+}
+
 /**
- * The end of the last message: what a session that read only the end or the start of the long message left out. First what
- * was not as usual, then what the license asks for, the license last.
+ * The end of the last message: what a session that read only the end or the start of the long message left out, and what
+ * the Stop hook holds the answer to. First what was not as usual or not checked, then what the license asks for, the
+ * license last. A session told none of the places that no check had looked at while they stood only further up.
  */
-function tellSource(runDir, { limits, signals }, stdout) {
+function tellSource(runDir, { open, signals }, stdout) {
   const [dataset, credit, license, ...more] = existsSync(join(runDir, 'panel.json')) ? sourceLines(read(runDir, 'panel.json').source) : [];
-  const unusual = [...[PATH_ONLY, unlooked(read(runDir, 'approval-2.json').look), cappedLine(runDir)].filter((l) => limits.includes(l)), ...(signals.length ? [`평소와 다른 값: ${signals.join(', ')}`] : [])];
-  const lines = [...unusual, ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
+  const odd = signals.filter((l) => !l.startsWith(`${UNCHECKED} `)); // that count is among the open ends, with the places
+  const lines = [...open, ...(odd.length ? [`평소와 다른 값: ${odd.join(', ')}`] : []), ...madeLines(runDir), '합성 의견은 가설이고 실제 사용자 조사가 아님', ...more, ...[dataset, credit, license].filter(Boolean)];
   noteToSend(runDir, 'finish', lines.join('\n'));
   stdout.write("답의 첫머리: 아래 '결과 보고에 그대로 옮길 줄' 의 줄을 하나도 빼지 않고 통째로 먼저 붙인 뒤, 나머지 보고를 적음\n");
   stdout.write(`결과 보고에 그대로 옮길 줄\n${lines.map((l) => `  ${l}\n`).join('')}`);
@@ -659,10 +677,7 @@ function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
   const list = (title, lines, count = lines.length) => { if (lines.length) stdout.write(`${title} ${count}건\n${lines.map((l) => `  ${l}\n`).join('')}`); };
   const { screens } = read(runDir, 'screen-plan.json'), items = itemsOf(runDir), titled = (id) => `${id} ${items.find((x) => x.id === id)?.title ?? ''}`.trim();
   const named = (l) => l.replace(/\b(S\d{2,}):([\w-]+)/g, (all, s, key) => { const caption = screens.find((x) => x.id === s)?.states.find((x) => x.key === key)?.caption; return caption ? `${s} ${caption}` : all; });
-  if (c.testAnswer) stdout.write('시험용 응답으로 진행한 실행. 사용자가 승인한 결과가 아님\n');
   stdout.write(`결과 파일\n  모두 한 파일로 봄: ${join(runDir, 'out', 'reviews.html')}\n${DOCUMENTS.map((d) => `  ${d.name}: ${join(runDir, 'out', d.file)}\n`).join('')}`);
-  const served = read(runDir, 'preflight.json').routing === 'history-path';
-  if (served) stdout.write(`  mock.html 과 modify.html 은 주소의 경로로 화면을 옮김. ${SERVE}\n`);
   for (const [status, some] of groupBy(items, (x) => x.status)) list(`${status} 항목`, some.map((x) => `${x.id} ${x.title}${x.why ? `. ${x.why}` : ''}`));
   const differ = items.filter((x) => x.differs), wanted = differ.filter((x) => x.differs.startsWith('의도한 차이')), shown = [...differ.filter((x) => !wanted.includes(x)), ...wanted.slice(0, SHOWN)];
   list('시안과 다른 점이 있는 항목', shown.map((x) => `${x.id} ${x.differs}`), differ.length);
@@ -670,13 +685,14 @@ function tellClosing(runDir, { closing: c, checks, signals }, stdout) {
   list('승인 뒤 더한 보완', items.flatMap((x) => x.added.map((l) => `${x.id} ${l}`)));
   list('시안 없이 승인한 항목', c.withoutPreview.map(titled));
   const screenOf = (l) => l.replace(/^S\d{2,}/, (id) => `${id} ${screens.find((x) => x.id === id)?.title ?? ''}`.trim()), [unfollowed, unseen] = [checks.filter((r) => r.name === LIVE), checks.filter((r) => r.name !== LIVE)].map(uncheckedIn);
-  list('조합 미점검', c.unchecked.slice(0, c.unchecked.length - unseen.length - unfollowed.length).map(named));
-  list('대조 화면에서 좌우가 함께 움직이는지 확인 못 함. 화면', unfollowed.map(screenOf));
-  list('다시 그린 뒤를 확인하지 못한 상태', unseen.map((l) => named(l).replace(/(같은 동작을 다시 할 수 없음)\..*$/s, '$1'))); // report.json has the step too
-  list('한계', c.limits.filter((l) => !served || !l.includes(SERVE))); // told beside the files
+  const lists = [[UNCHECKED, c.unchecked.slice(0, c.unchecked.length - unseen.length - unfollowed.length)], ['대조 화면에서 좌우가 함께 움직이는지 확인 못 함. 화면', unfollowed], ['다시 그린 뒤를 확인하지 못한 상태', unseen]];
+  const words = [named, screenOf, (l) => named(l).replace(/(같은 동작을 다시 할 수 없음)\..*$/s, '$1')]; // report.json has the step too
+  lists.forEach(([title, lines], i) => list(title, lines.map(words[i])));
+  const left = groupBy(items.filter((x) => /미해소|일부 해소/.test(x.status)), (x) => x.status), { whole, short } = openEnds(runDir, c, [...[...left].map(([status, some]) => [`${status} 항목`, some.map((x) => x.id)]), ...lists]);
+  list('한계', c.limits.filter((l) => !whole.includes(l) && !l.startsWith(`${UNCHECKED}: `))); // told below, and above
   const timed = c.steps.filter((s) => s.totalElapsedMs);
   if (timed.length) stdout.write(`단계별 시간: ${timed.map((s) => `${s.name} ${Math.round(s.totalElapsedMs / 6000) / 10}분`).join(', ')}\n`);
-  tellSource(runDir, { limits: c.limits, signals }, stdout);
+  tellSource(runDir, { open: [...(c.testAnswer ? [TEST_ANSWER] : []), ...whole, ...short], signals }, stdout);
 }
 
 async function finish(runDir, io) {

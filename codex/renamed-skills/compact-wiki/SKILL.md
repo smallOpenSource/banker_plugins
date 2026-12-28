@@ -97,9 +97,9 @@ omx wiki wiki_delete --input '{"page":"<slug>"}' --json
   본문은 작은따옴표 here-string 에 넣는다. 여는 `@'` 는 줄 끝에, 닫는 `'@` 는 줄 맨 앞에 둔다. 큰따옴표 문자열은 PowerShell 이 백틱과 `$` 를 풀어 본문이 깨진 채 저장된다.
   ```powershell
   function Arg([string]$s) {
-    $a = [regex]::Replace($s, '(?<!\\)((?:\\\\)*)\\"', '$1\u0022')
+    $a = [regex]::Replace($s, '(?<!\\)((?:\\\\)*)\\"', '${1}\u0022')
     $a = [regex]::Replace($a, '[^\x21-\x7E]|[%&|<>^!]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
-    $a -replace '(\\*)"', '$1$1\"'
+    $a -replace '(\\*)"', '${1}${1}\"'
   }
   $body = @'
   <본문>

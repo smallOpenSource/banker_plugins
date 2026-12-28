@@ -31,7 +31,7 @@ for c in python3.11 python3.12 python3.13 python3.14 python3; do
   v=$("$c" --version 2>&1) || continue
   case "$v" in "Python 3."1[1-9]* | "Python 3."[2-9][0-9]*) PY="${PY:+$PY, }${v#Python } ($(command -v "$c"))" ;; esac
 done
-tool() { v=$("$1" --version 2>/dev/null) || return; v=${v#"$1 "}; printf %s "${v%% *} ($(command -v "$1"))"; }
+tool() { v=$("${1}" --version 2>/dev/null) || return; v=${v#"${1} "}; printf %s "${v%% *} ($(command -v "${1}"))"; }
 X=$(tool pipx); U=$(tool uv)
 [ -n "$PY" ] || NO="$NO Python"; [ -n "$X" ] || NO="$NO pipx"; [ -n "$U" ] || NO="$NO uv"
 case "$PY $X $U" in *"($HOME/.local/bin/"*) case ":$OLD:" in *":$HOME/.local/bin:"*) ;; *) NO="$NO PATH" ;; esac ;; esac   # 있으나 이 세션의 PATH 에 없음
@@ -158,11 +158,11 @@ bash "<S>/scripts/brew-bottle.sh" python@3.11
 winget install --id Python.Python.3.11 -e
 py -3.11 --version
 ```
-> ⚠️ **MS Store 실행 별칭**: PATH에 winget 설치본보다 `WindowsApps` 스텁이 먼저 걸리면 `python`/`python3`가 스토어로 튄다 → 설정 > 앱 > 고급 앱 설정 > 앱 실행 별칭에서 `python.exe`/`python3.exe` 끄기.
+> ⚠️ **MS Store 실행 별칭**: PATH에 winget 설치본보다 `WindowsApps` 스텁이 먼저 걸리면 `python`/`python3`가 스토어로 튄다 → 설정 > 앱 > 고급 앱 설정 > 앱 실행 별칭에서 `python.exe`/`python3.exe` 끄기. python.org 설치본(winget 포함)에는 `python3.exe` 가 없어, 별칭을 꺼도 `python3` 명령은 생기지 않는다. `py -3.11` 로 부른다.
 
 ## pipx·uv 공통 설치 (런타임 확보 후)
 ```bash
-has() { "$1" --version || "$HOME/.local/bin/$1" --version; } >/dev/null 2>&1   # 이미 도는 것은 다시 받지 않음
+has() { "${1}" --version || "$HOME/.local/bin/${1}" --version; } >/dev/null 2>&1   # 이미 도는 것은 다시 받지 않음
 PY=$(command -v python3.11 || command -v python3.12 || command -v python3.13 || command -v python3.14 || command -v python3)
 # pipx: Debian/Ubuntu 는 apt 가 1순위. 신선 Debian12·deadsnakes python3.11·Ubuntu24.04 는 인터프리터에
 #   pip 가 미번들이라 `$PY -m pip` 가 "No module named pip" 로 실패하고 --break-system-packages 로도 안 된다.
@@ -235,7 +235,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```
 
-- 명령마다 셸을 새로 띄워 python, `python3`, pipx, uv 를 잰다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
+- 명령마다 셸을 새로 띄워 python, `python3`, pipx, uv 와 pip 의 색인 설정을 잰다. 사내 미러가 있는지는 이 글의 `설치 뒤 pip 설정:` 줄대로만 적는다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다.
 - 0절이 낸 `설치 전 python3:` 줄을 글의 `설치 뒤 python3:` 줄 옆에 옮긴다. 기본 `python3` 을 바꾸지 않았다는 말은 두 줄의 판과 자리가 같을 때만 적는다. 다르면 이번 설치로 생겼거나 바뀐 것이다.
 - Windows 에서 `python` 이 판을 내지 않으면(스토어 스텁) `python` 대신 `py -3.11` 을 쓰라고 보고한다. 3.11 이 없으면 0절이 찾은 판을 적는다.

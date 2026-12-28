@@ -25,7 +25,7 @@ const TITLES = [['현재 화면'], ['개선 화면']];
 const EVIDENCE = '가상 시나리오. 실제 발언, 관찰, 표본 아님';
 const COLUMNS = ['번호', '페르소나와 가상 설정', '화면과 경로', '대상 객체', '의견', '관련 캡처', '근거'];
 const captionOf = (n) => `${n}개 합성 검토 시나리오 - 실제 사용자 자료가 아님`;
-const TEST_ANSWER = '시험용 응답으로 진행한 실행. 사용자가 승인한 결과가 아님';
+export const TEST_ANSWER = '시험용 응답으로 진행한 실행. 사용자가 승인한 결과가 아님';
 const ALWAYS = ['career', 'digital_literacy', 'device', 'task_condition'];
 const STATUS = { proposed: '제안', approved: '승인', deferred: '보류', rejected: '하지 않음', implemented: '구현', unresolved: '미해소' };
 const SOLVED = { resolved: '해소', partly: '일부 해소', unresolved: '해소하지 못함' };
@@ -576,7 +576,7 @@ function unpressedName(m, x) {
   const nodes = m.pages.cur.get(`${s.id}:${state.key}`), { tag } = nodes.find(stands).e.dom, all = nodes.filter((n) => own(n) || (n.e.visible && n.e.dom.tag === tag && [n.e.text, n.e.attrs['aria-label']].includes(name)));
   return `${name}(${state.caption}, 같은 이름 ${all.length}개 가운데 ${all.findIndex(stands) + 1}번째)`;
 }
-export const SERVE = '파일로 바로 열면 눌러도 화면이 바뀌지 않으므로 웹 서버에 올려 열어야 함';
+const SERVE = '파일로 바로 열면 눌러도 화면이 바뀌지 않으므로 웹 서버에 올려 열어야 함';
 const byPath = (m) => m.preflight?.routing === 'history-path';
 /** What was not looked at when the approved items were put together. */
 function uncheckedLines(m, words) {

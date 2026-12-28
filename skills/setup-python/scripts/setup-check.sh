@@ -36,11 +36,22 @@ check_tool() {
   if [ "$CODE" = 0 ]; then works "$1 $(pick '[0-9]+(\.[0-9]+)+')" "$1 --version"; else fails "$1" "$1 --version" "$AGAIN"; fi
 }
 
+# 설치 전 연결 확인 때는 pip 이 없어 설정을 읽지 못했을 수 있어, 깔고 난 뒤에 다시 읽음. 주소는 토큰이 들 수 있어 호스트만 적음
+check_index() {
+  local set
+  ns_run 60 new '{ pip config list || pip3 config list || python3.13 -m pip config list || python3.12 -m pip config list || python3.11 -m pip config list || python3 -m pip config list; } 2> /dev/null'
+  if [ "$CODE" != 0 ]; then say note "설치 뒤 pip 설정: 읽지 못함($(code)). 사내 미러를 정해 두었는지 알 수 없음"; return; fi
+  set=$(printf '%s\n' "$OUT" | sed -nE "/^[^=]*index-url='/{ s#^([^=]*)='[^:']*://([^']*@)?([^/?']*).*#\1(\3)#; s#=.*#()#; p; }" | tr '\n' ' ')
+  if [ -n "$set" ]; then say note "설치 뒤 pip 설정: 색인을 따로 정함. ${set}(\`pip config list\`, 종료 0)"
+  else say note '설치 뒤 pip 설정: index-url 없음(정해 둔 미러 없음) (`pip config list`, 종료 0)'; fi
+}
+
 NS_MORE="$HOME/.local/bin"
 check_versioned
 check_default
 [ -n "$FOUND" ] || say no "Python 3.11 이상: 되는 것을 찾지 못함. 칠 명령: $AGAIN"
 check_tool pipx
 check_tool uv
+check_index
 while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why python@3.11)   # uv 로 깔았어도 까닭을 남김
 finish
