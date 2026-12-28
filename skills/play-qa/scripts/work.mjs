@@ -2,7 +2,7 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { biggest, both, countOn, restless, spread, without } from './measure.mjs';
+import { CELL, biggest, both, countOn, restless, spread, without } from './measure.mjs';
 import { sleep } from './cdp.mjs';
 import { list, wayName } from './plan.mjs';
 import { DEVICES, film, kindOf, lengthOf, load, perform, withGame } from './player.mjs';
@@ -13,6 +13,7 @@ export const START_SHARE = 0.03; // 시작으로 볼 만큼 바뀐 칸의 몫(�
 const DEATHS = 3;         // 같은 일을 하다 브라우저가 이만큼 죽으면 그 일의 실패로 셈
 const DEAD = /the browser (exited|was closed)/;
 const RANDOM_RUNS = 5, RANDOM_CONTROLS = 8; // 무작위 게임에서 겹친 변화가 우연인지 보려고 찍는 조작한 판과 그대로 둔 판의 수
+const COVERED = 0.85;     // 저절로 바뀌는 칸이 놀이판을 이만큼 덮으면 조작한 것도 가렸을 수 있음. 배를 제대로 잰 게임은 0.8 까지, 놓친 게임은 0.91 부터였음
 const TRIES = 2;          // 한 일이 오류로 끝났을 때 다시 해 보는 수
 
 const hash = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 10);
@@ -76,6 +77,17 @@ function agreed(only, random, cols, rows) {
   const every = repeated(only, n, cols, rows), whole = on(every), but = !whole && n > 3 ? repeated(only, n - 1, cols, rows) : '', split = on(but);
   return { shared: whole ? every : split ? but : '', hits: whole ? n : split ? n - 1 : some, split, more: n > 1 && n < RANDOM_RUNS && on(repeated(only, n < 4 ? 2 : n - 1, cols, rows)) };
 }
+/** 저절로 바뀌는 칸(quiet)이 놀이판(play, 화면 화소)을 덮은 몫 */
+export function coverOf(quiet, play, { cols, scale }) {
+  const size = CELL / scale, inside = (v, low, len) => v >= low && v < low + len;
+  const board = Array.from(quiet).filter((v, i) => inside((i % cols + 0.5) * size, play.x, play.w) && inside((Math.floor(i / cols) + 0.5) * size, play.y, play.h));
+  return board.length ? board.filter((v) => v === '1').length / board.length : 0;
+}
+/** 저절로 움직이는 것이 조작한 것을 가렸을 수 있는지. 판마다 다르거나, 놀이판을 거의 다 덮어 판마다 다른지도 가를 수 없는 때 */
+function mayHide(way, state, quiet, run, random) {
+  const play = (way.kind !== 'start' && state.enter[way.device]?.play) || state.devices[way.device].play;
+  return random || Boolean(play) && coverOf(quiet, play, run) >= COVERED;
+}
 /** 방법 하나의 결과. { changed: true | false | null, where, moved, why } null 은 기계가 가를 수 없음(split 이면 판마다 갈림) */
 export function judge(way, state) {
   const runs = good(state.runs[way.id]), controls = good(state.controls[controlId(way)]);
@@ -83,7 +95,7 @@ export function judge(way, state) {
   const { shared, hits, split, more } = agreed(runs.map((r) => without(r.active, quiet)), random, cols, rows), where = shared && biggest(shared, cols, rows);
   const box = where && { x: Math.round(where.x / scale), y: Math.round(where.y / scale), w: Math.round(where.w / scale), h: Math.round(where.h / scale) };
   const all = state.devices[way.device].drawn, share = Math.min(1, countOn(shared) / all), last = runs.filter((r) => countOn(without(r.last, quiet)) / all >= START_SHARE).length;
-  const out = { runs: runs.length, hits, share, more, stirs: countOn(quiet) > 0, stays: last * 2 > runs.length, rests: runs.filter((r) => countOn(without(r.last, quiet)) > 0).length * 2 > runs.length, where: box, random, moved: runs.map((r) => r.moved) };
+  const out = { runs: runs.length, hits, share, more, stirs: countOn(quiet) > 0, stays: last * 2 > runs.length, rests: runs.filter((r) => countOn(without(r.last, quiet)) > 0).length * 2 > runs.length, where: box, random, veiled: mayHide(way, state, quiet, runs[0], random), moved: runs.map((r) => r.moved) };
   if (countOn(quiet) > quiet.length * 0.4 && !box) return { ...out, changed: null };
   if (!box && runs.some((r) => r.scrolled)) return { ...out, changed: null, scrolled: Math.max(...runs.map((r) => r.scrolled || 0)) }; // 페이지만 밀림
   if (split) return { ...out, changed: null, split: true }; // 같은 조작인데 판마다 갈림
