@@ -603,6 +603,9 @@
 - `ultra-chain`: 파일 시각이 실제보다 몇 ms 이르게 적히는 Windows 에서 critic 좌석의 답을 앞 실행의 것으로 볼 수 있던 것.
 - `ultra-chain`: `chain-final.mjs` 가 낸 글을 두고 손으로 쓴 요약을 마지막 답으로 보내던 것. 이제 출력의 끝에 사용자가 이 출력을 보지 못한다는 것과 답의 첫 줄을 적는다.
 - `setup-python`, `/banker:setup`: 설치로 새로 생긴 `python3` 를 재지 않고 설치되어 있지 않다거나 바꾸지 않았다고 답하던 것. 여러 스킬의 명령을 한 덩어리로 다시 쓰면서 확인 줄이 빠졌고, Windows 의 확인에는 `python3` 가 없었다. 이제 설치 전의 `python3` 를 한 줄로 찍고, 설치 뒤에는 `scripts/setup-check.sh`(Windows 는 `.ps1`)가 새 셸에서 `python3` 의 판과 자리, pipx, uv 를 재어 보낼 글을 낸다. Windows 의 스토어 스텁은 없음(스토어 스텁)으로 적는다. `/banker:setup` 은 명령을 묶어 돌려도 각 스킬의 검증 명령을 설치 뒤에 그대로 돌린다.
+- `setup-java`: "새 터미널에서 되는 것" 을 물으면 환경을 비운 셸(`env -i`)의 결과로 스크립트와 `bash -c` 에서 `JAVA_HOME` 이 비어 있다고 답하고, systemd 서비스에 `/etc/environment` 를 권하던 것. 새 터미널을 재는 명령이 Windows 에만 있었다. 이제 동봉한 스크립트가 세 OS 에서 새 터미널의 java, javac, keytool, `JAVA_HOME` 을 재고(Linux 와 macOS 는 거기서 띄운 `bash -c` 까지) 보낼 글을 낸다.
+- `vertical-pptx-setup`: 빌더(pptxgenjs, python-pptx)가 이미 있는지 보지 않고 설치부터 하던 것. 이제 감지가 있는 빌더의 판과 자리를 한 줄로 내고, 하나라도 있으면 깔지 않고 검증으로 간다.
+- `setup-sandbox`: 새 셸에서 재지 않은 python3, pipx, uv 를 새 셸에서 확인했다고 답하던 것. 확인 스크립트의 끝과 검증 절에 글에 없는 것은 그렇게 적지 말라고 적었다. git 이 없는 PC 에서 `safe.directory` 명령이 실패로 끝나던 것도 고쳐, git 이 없으면 그렇다고 알리고 넘어간다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

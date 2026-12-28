@@ -37,6 +37,32 @@ SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-
 echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
 for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
+# 이미 깔린 빌더(전역, 이 폴더, python 3.9 이상). 하나라도 있으면 1절을 건너뜀
+B=$( { (cd ~ && npm ls -g pptxgenjs --depth=0) | grep -o 'pptxgenjs@[0-9][^ ]*' | sed 's/$/(전역)/'
+  sed -n 's/^ *"version": *"\([^"]*\)".*/pptxgenjs@\1(이 폴더)/p' node_modules/pptxgenjs/package.json
+  for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3 python; do (cd ~ && $p -c "import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '($p)')") && break; done; } 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+echo "답에 그대로 옮길 줄: 설치 전 빌더: ${B:-없음}"
+```
+
+Windows PowerShell 은 빌더를 이것으로 본다:
+
+```powershell
+$env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
+$g = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd root -g }
+$b = @(
+  foreach ($r in @("$g", '전역'), @("$((Get-Location).ProviderPath)/node_modules", '이 폴더')) {
+    $f = "$($r[0])/pptxgenjs/package.json"
+    if ($r[0] -and (Test-Path -LiteralPath $f)) { "pptxgenjs@$((Get-Content -Raw -Encoding UTF8 -LiteralPath $f | ConvertFrom-Json).version)($($r[1]))" }
+  }
+  Push-Location $HOME
+  foreach ($p in 'python', 'python3', 'py') {
+    if (-not (Get-Command $p -ErrorAction SilentlyContinue)) { continue }
+    $v = cmd /c "$p -c `"import sys, pptx; assert sys.version_info >= (3, 9); print(pptx.__version__)`" 2>nul"
+    if ($LASTEXITCODE -eq 0 -and $v) { "python-pptx@$v($p)"; break }
+  }
+  Pop-Location
+)
+"답에 그대로 옮길 줄: 설치 전 빌더: $(if ($b) { $b -join ' ' } else { '없음' })"
 ```
 
 Windows 에서는 권한을 재지 않는다. 관리자 권한이 있다거나 없다고 적지 않는다.
@@ -85,6 +111,8 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - curl 은 닿는데 npm 만 인증서 오류(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED_CERT_IN_CHAIN`, `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`)로 실패하면 망은 열려 있고 npm 이 사내 인증서를 믿지 않는 것이다(npm 은 OS 인증서 저장소를 쓰지 않는다). '인증서 문제로 설치하지 않음' 으로 보고하고 `NODE_EXTRA_CA_CERTS=<사내 CA 파일>` 을 안내한다. Node 24 는 `NODE_OPTIONS=--use-system-ca` 도 된다.
 
 ## 1. 빌더 설치 (둘 중 하나면 충분하다)
+
+**0절의 `설치 전 빌더:` 줄에 하나라도 있으면 아무 빌더도 깔지 않고 4절의 검증으로 간다.** 깔거나 올리지 않는다. 4절이 그 빌더로 표본 덱을 만들지 못했을 때만 이 절로 돌아온다. LibreOffice 는 따로 본다(2절).
 
 **node 경로(권장).** `fontFace` 하나로 한글 3슬롯(`a:latin`·`a:ea`·`a:cs`)이 전부 채워져 한글 깨짐 위험이 구조적으로 낮다.
 

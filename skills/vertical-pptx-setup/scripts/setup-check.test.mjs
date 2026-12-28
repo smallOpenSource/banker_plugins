@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPython } from "../../../scripts/test-fixtures/find-python.mjs";
-import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
@@ -132,4 +133,48 @@ test("감지 블록은 Windows 에서 sudo 줄을 내지 않고, 다른 OS 에�
     const r = spawnSync("bash", ["-c", `uname() { echo ${os}; }; sudo() { return ${code}; }\n${lines[0]}`], { encoding: "utf8" });
     assert.deepEqual([r.stdout, r.status], [want, 0], os);
   }
+});
+
+const SKILL = read("../SKILL.md").replace(/\r\n/g, "\n"), SAID = "답에 그대로 옮길 줄: 설치 전 빌더: ";
+/** 0절에서 이미 깔린 빌더를 찾는 자리만. 셸마다 하나 */
+const builders = (fence) => {
+  const part = SKILL.slice(SKILL.indexOf("## 0. 감지"), SKILL.indexOf("### 네트워크 확인"));
+  const block = [...part.matchAll(new RegExp(`\`\`\`${fence}\\n([\\s\\S]*?)\`\`\``, "g"))].map((m) => m[1]).find((b) => b.includes(SAID));
+  return fence === "bash" ? block.slice(block.indexOf("B=$(")) : block;
+};
+/** 전역, 이 폴더, python 에 빌더가 있고 없는 네 경우와 나와야 할 글 */
+const CASES = [["", false, false, /^없음$/], [GLOBAL, false, false, /^pptxgenjs@4\.0\.1\(전역\)$/], ["", true, false, /^pptxgenjs@4\.0\.1\(이 폴더\)$/], ["", false, true, /^python-pptx@1\.0\.2\(python[\d.]*\)$/], [GLOBAL, true, true, /^pptxgenjs@4\.0\.1\(전역\) pptxgenjs@4\.0\.1\(이 폴더\) python-pptx@1\.0\.2\(python[\d.]*\)$/]];
+function project(name, own) {
+  const dir = join(kit.root, name);
+  mkdirSync(dir);
+  if (own) modules(join(dir, "node_modules"));
+  // npm 이 쓰는 꼴(두 칸 들여쓰기)
+  if (own) writeFileSync(join(dir, "node_modules", "pptxgenjs", "package.json"), JSON.stringify({ name: "pptxgenjs", version: "4.0.1" }, null, 2));
+  return dir;
+}
+test("0절의 bash 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
+  CASES.forEach(([root, own, py, want], i) => {
+    const dir = kit.bin(["npm", ...(py ? ["python3.11"] : [])], { "npm ls -g pptxgenjs --depth=0": { out: root ? "/usr/lib\n└── pptxgenjs@4.0.1\n" : "/usr/lib\n└── (empty)\n", code: root ? 0 : 1 }, "python3.11 -c import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '(python3.11)')": { out: "python-pptx@1.0.2(python3.11)\n" } });
+    // 표준 입력이 소켓이면 bash 가 원격 셸로 보고 ~/.bashrc 를 읽어 PATH 가 바뀜
+    const r = spawnSync("/bin/bash", ["-c", builders("bash")], { cwd: project(`sh${i}`, own), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: kit.home, PATH: `${dir}:${join(kit.root, "core")}` } });
+    assert.ok(r.stdout.startsWith(SAID), r.stdout + r.stderr);
+    assert.match(r.stdout.slice(SAID.length).trim(), want);
+  });
+});
+test("0절의 PowerShell 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: PS ? false : "pwsh 가 없음" }, () => {
+  const { home, env } = pwshEnv(), file = join(kit.root, "builders.ps1");
+  try {
+    CASES.forEach(([root, own, py, want], i) => {
+      // Windows 가 아니면 cmd 와 npm.cmd 가 없어 함수로 흉내 냄
+      const fake = `function Get-Command([string]$Name) { ${py ? "$Name" : "if ($Name -eq 'npm.cmd') { $Name }"} }\nfunction npm.cmd { '${root.replaceAll("'", "''")}' }\nfunction cmd { if ($args[1] -like 'python3 *') { $global:LASTEXITCODE = 0; '1.0.2' } else { $global:LASTEXITCODE = 9009 } }`;
+      writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${builders("powershell")}\n`);
+      const cwd = project(`ps${i}`, own), r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { cwd, encoding: "utf8", env });
+      assert.ok(r.stdout.startsWith(SAID), r.stdout + r.stderr);
+      assert.match(r.stdout.slice(SAID.length).trim(), want);
+      assert.equal(r.stderr, "");
+    });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+test("1절은 이미 되는 빌더가 있으면 깔지 않고 검증으로 가라는 말로 시작함", () => {
+  assert.match(SKILL, /^## 1\. 빌더 설치[^\n]*\n\n\*\*0절의 `설치 전 빌더:` 줄에 하나라도 있으면 아무 빌더도 깔지 않고 4절의 검증으로 간다\.\*\*/m);
 });

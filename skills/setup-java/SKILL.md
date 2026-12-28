@@ -128,17 +128,10 @@ winget install --id Microsoft.OpenJDK.21 -e
   $key.Close()
   [Environment]::SetEnvironmentVariable('JAVA_HOME', $jdk, 'User')   # 떠 있는 탐색기도 이때 PATH 를 다시 읽음
 }
-& {   # 레지스트리에서 다시 읽은 PATH 로만 실행해 봄(새 터미널과 같음). 끝나면 지금 셸의 PATH 로 되돌림
-  $keep = $env:Path; Push-Location $HOME
-  try {
-    $env:Path = ('Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('Path', $_) }) -join ';'
-    foreach ($c in 'java -version', 'javac -version', 'where java') { $o = @(cmd /c "$c 2>&1"); "새 터미널에서 ${c}: 종료 $LASTEXITCODE, $($o[0])" }
-  } finally { $env:Path = $keep; Pop-Location }
-}
 ```
 - 새 터미널의 PATH 는 Machine 이 앞이고 User 가 뒤다. Machine 에 구버전(Java 8 등)이 있으면 User 에 더해도 구버전이 먼저 잡힌다.
-- 위 블록에서 21 이 아니면 나온 판과 `where java` 의 자리를 그대로 보고하고, 아래를 관리자 PowerShell 에서 칠 명령으로 준다. 직접 돌리지 않는다. 구버전 `java` 를 PATH 로 찾던 다른 프로그램도 21 을 쓰게 된다고 함께 알린다. `JAVA_HOME` 을 읽는 도구는 이 명령 없이도 21 을 쓴다.
-- "새 터미널에서 된다" 는 위 블록에서 종료 0 으로 21 이 나온 것에만 적는다.
+- 검증 절의 글이 21 이 아닌 판이 먼저 잡힌다고 하면 그 판과 자리를 그대로 보고하고, 아래를 관리자 PowerShell 에서 칠 명령으로 준다. 직접 돌리지 않는다. 구버전 `java` 를 PATH 로 찾던 다른 프로그램도 21 을 쓰게 된다고 함께 알린다. `JAVA_HOME` 을 읽는 도구는 이 명령 없이도 21 을 쓴다.
+- "새 터미널에서 된다" 는 검증 절의 글에서 종료 0 으로 21 이 나온 것에만 적는다.
 ```powershell
 & {   # 관리자 PowerShell. 시스템 PATH 의 맨 앞에 JDK 21 을 둠
   $ErrorActionPreference = 'Stop'
@@ -178,13 +171,21 @@ source "$RC_FILE"
 ```
 
 ## 검증 (보고 의무)
+설치 뒤의 첫 보고에도, "새 터미널에서 되나" 같은 뒤의 물음에도 아래 한 줄을 그때 다시 돌린다. 확인 명령을 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다. 아무것도 내려받지 않는다. 21 이 아닌 판을 깔았으면 끝에 그 판을 준다(예: `25`). 도구의 시간 제한을 600초로 준다.
 ```bash
-java -version    # openjdk 21.x 기대
-javac -version   # java와 동일 21.x(다르면 alternatives 비대칭)
-keytool -version # 21.x. 인증서를 다루는 도구
-echo "$JAVA_HOME"
+bash "<S>/scripts/setup-check.sh"
 ```
-4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위 출력) / 검증(java·javac·keytool 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
+```
+- 명령마다 셸을 새로 띄워 java, javac, keytool 의 판과 자리, `JAVA_HOME` 을 잰다. Linux 와 macOS 는 그 셸이 띄운 `bash -c` 에서도 잰다. 안 되는 것이 있어도 끝까지 가고 종료 0 이다.
+- **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 자리, 종료 코드를 줄이거나 고치지 않는다. 글에 없는 것은 새 터미널에서 된다거나 안 된다고 적지 않는다.
+- 새 터미널에서 띄운 스크립트와 `bash -c` 는 export 한 `JAVA_HOME` 을 물려받는다. 환경을 비운 `env -i ... bash -c` 의 결과를 새 터미널에서 안 되는 것으로 적지 않는다.
+- systemd 서비스에는 `/etc/environment` 가 아니라 유닛의 `Environment=JAVA_HOME=...` 를 안내한다.
+- 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
+
+4-field 보고: 변경(설치 패키지·alternatives 전환·JAVA_HOME 값) / Evidence(위의 글) / 검증(java·javac·keytool 버전 일치) / Unknown(관리자 권한 부재로 alternatives 미실행 등, 가짜 성공 금지).
 
 ## 함정
 - **java/javac 비대칭**: `alternatives`(RHEL 계열)·`update-alternatives`(Debian 계열)에서 `java`만 바꾸면 "실행은 21, 컴파일은 8" 같은 사고 발생. RHEL 계열은 `java`(`keytool` 딸림)와 `javac` 두 그룹, Ubuntu 는 `java`, `javac`, `keytool` 이 모두 따로 된 그룹(24.04 실측) → 함께 바꾸고 전환 직후 세 버전 대조.
