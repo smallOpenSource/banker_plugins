@@ -239,7 +239,7 @@ test("every gate record the judgement used is held to its own folder, not the la
   const v = judged(w, [[A, A, A]]);
   const g = gates(w);
   const copy = join(w.dir, "copy");
-  assert.equal(spawnSync("git", ["worktree", "add", "-q", "--detach", copy], { cwd: w.repo }).status, 0);
+  assert.equal(w.git("worktree", "add", "-q", "--detach", copy).status, 0);
   writeFileSync(join(copy, "a.txt"), "two\n");
   const run = (id, cwd, iter) => g.call(["run", "--dir", g.dir, "--id", id, "--cmd", "git --version", "--timeout", "30", "--iter", iter], cwd);
   const report = () => w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir]).json;
