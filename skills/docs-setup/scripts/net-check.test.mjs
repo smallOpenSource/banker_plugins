@@ -51,6 +51,11 @@ test("pip 이 없으면 그렇다고 하고 pypi.org 를 보며, 주소의 사�
   assert.doesNotMatch(secret.args + secret.out + secret.err, /t0ken|g\.example/);
 });
 
+test("curl 이 없으면 닿지 않았다고 하지 않고 확인하지 못했다고 하며 1 로 끝남", { skip }, (t) => {
+  const r = pc(t, { pip: "" }, { pypi: 127, github: 127 })();   // 셸이 없는 명령에 내는 코드
+  assert.deepEqual([r.code, r.out], [1, "pip 색인(python-pptx, pymupdf): 확인하지 못함(curl 없음)\ngithub.com(plantuml.jar): 확인하지 못함(curl 없음)\n"]);
+});
+
 test("닿지 않은 곳과 curl 의 종료 코드를 내고 1 로 끝나며, Codex sandbox 는 첫 줄에 알림", { skip }, (t) => {
   const r = pc(t, { pip: "" }, { pypi: 60 })();
   assert.deepEqual([r.code, r.out], [1, "pip 색인(python-pptx, pymupdf): 닿지 않음(curl 종료 60)\ngithub.com(plantuml.jar): 닿음\n"]);

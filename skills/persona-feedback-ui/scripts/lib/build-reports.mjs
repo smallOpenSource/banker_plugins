@@ -15,7 +15,7 @@ import { ASSUMPTION, WORDING_KIND, badge, compare, dataUrl, esc, frame, groupsOf
 import { markKinds } from './no-overlay.mjs';
 import { itemElements, readPages } from './preview-compare.mjs';
 import { PfError, assertInputUnchanged, beginPhase, canSkip, finishPhase, hashInputs, hashJson, hashPath, readRun, resolveRun, sha256, titleOf, writeFileAtomic } from './run-state.mjs';
-import { DOC_ITEM, QUALITY_REASONS, checkRun, groupBy, loadRun } from './schema.mjs';
+import { DOC_ITEM, QUALITY_REASONS, checkRun, groupBy, loadRun, sourcesOf } from './schema.mjs';
 import { cappedLine, openWording } from './wording.mjs';
 
 export const FILES = { proposals: '01-uiux-improvement.html', feedback: '02-persona-feedback.html' };
@@ -151,6 +151,8 @@ export function readMaterial(runDir) {
   const probes = new Map([...docs.values()].flatMap(({ kind, value }) => (['change-set', 'cross-probes'].includes(kind) ? value.probes.map((p) => [p.id, p.why]) : [])));
   Object.assign(m, wordsOf({ items, opinions, screens, elements, probes, entries, docs: [...docs.values()] }), { probeWhy: (id) => m.plain(probes.get(id) ?? '확인 조작') });
   for (const x of items) if (x.other) x.name = m.plain(x.name, x.screen); // an option may be worded with a selector, a title is not
+  const sources = sourcesOf(plan, of('opinions.json'));
+  m.excluded = (of('items.json').excluded ?? []).map((x) => ({ ...x, sources: x.sources.map((id) => ({ id, ...sources.get(id) })) }));
   m.unseen = unseenSet(approval, of('previews.json'));
   m.capped = cappedLine(runDir);
   m.texts = changedTexts(m);
@@ -624,6 +626,12 @@ function documentTable(m) {
   return `${was === now ? '' : table(['위치', '바꾸기 전', '바꾼 뒤'], [row(['문서 제목', esc(was) || '없음', now ? `${esc(now)}${m.copy.some((c) => c.example && c.item === DOC_ITEM && now.includes(c.text)) ? ` ${badge('예시 값')}` : ''}` : '없앰'])])}${other && `<h3>어느 항목의 변경인지 정하지 못한 글</h3>${other}`}`;
 }
 
+/** The findings that became no item, each beside the reason. */
+function excludedTable(m) {
+  const sourceLine = (s) => (s.opinion ? opinionLine(s.opinion, `${F02}#syn-${s.id}`) : `${s.screen ? `${s.screen} 조사 기록` : `실제 사용자 관찰 ${s.id}`}: ${esc(s.screen ? m.plain(s.text, s.screen) : s.text)}`);
+  return m.excluded.length ? table(['지적', '항목으로 만들지 않은 이유'], m.excluded.map((x) => row([list(x.sources.map(sourceLine)), esc(m.plain(x.why, x.sources[0].screen))]))) : '';
+}
+
 function proposals(m) {
   const page = newPage(), done = m.items.filter((x) => x.approved), open = m.items.filter((x) => !x.approved), counts = countsOf(m);
   const cards = groupsOf(m.plan).map((g) => [g.name, done.filter((x) => g.screens.some((s) => s.id === x.screen))]).filter(([, list]) => list.length);
@@ -632,6 +640,7 @@ function proposals(m) {
     ['list', '항목 목록', table(['항목', '항목명', '화면', '상태', '관련 의견'], m.items.map((x) => row([itemLink(x), esc(x.name), `<a href="${F02}#ps-${x.screen}">${x.screen}</a>`, `${STATUS[x.status.status]}${partlyDone(x) ? '. 일부 해소' : ''}`, x.opinions.map((id) => `<a class="syn" href="${F02}#syn-${id}">${syntheticNo(id)}</a>`).join(' ') || '없음'])))],
     ['items', '개선 항목', done.length ? cards.map(([name, xs]) => `<h3>${esc(name)}</h3>${xs.map((x) => itemCard(m, page, x)).join('')}`).join('') : '<p>승인한 항목이 없음</p>'],
     ['open', '구현하지 않은 항목', open.length ? table(['항목', '항목명', '문제', '제안', '상태와 이유'], open.map((x) => `<tr id="item-${x.id}">${[`<span class="idb">${x.id}</span>`, esc(x.title), ...[x.problem, x.fix].map((texts) => list(texts.map((t) => esc(m.plain(t, x.screen))))), `${whyNot(m, x)}${otherwise(m, x) && `<br>${otherwise(m, x)}`}`].map((c) => `<td>${c}</td>`).join('')}</tr>`)) : ''],
+    ['excluded', '항목으로 만들지 않은 지적', excludedTable(m)],
     ['document', '문서 전체에 적용한 변경', documentTable(m)],
     ['limits', '한계', limitsOf(m)],
   ];
@@ -747,6 +756,7 @@ function proposalProblems(m, { markup }) {
   for (const [name, text] of [['머리글', `<b>${counts.lead}</b>`], ['핵심 사실', `<li>${counts.facts}</li>`]]) need(markup, text, `${name}의 건수가 항목의 상태와 다름`);
   need(markup, list(factsOf(m)), '핵심 사실에 빠지거나 바뀐 내용이 있음');
   need(markup, documentTable(m), '문서 전체의 바뀐 글이 없음');
+  need(markup, excludedTable(m), '항목으로 만들지 않은 지적이나 그 이유가 없음');
   for (const x of m.items) {
     if (!x.approved) {
       const r = pieceOf(markup, `<tr id="item-${x.id}">`, '</tr>');

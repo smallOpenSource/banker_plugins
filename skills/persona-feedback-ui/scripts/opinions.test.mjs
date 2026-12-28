@@ -92,6 +92,41 @@ for (const [name, edit, expected] of [
     assert.equal(readRun(dir).phases.items.status, 'pending');
   });
 }
+const seen = (f) => { f['screen-plan.json'].screens[0].observed = ['저장한 시각이 없음', '글씨가 흐림']; f['opinions.json'].userObservations = [{ id: 'U01', text: '전화가 많음', source: '' }]; };
+test('items check names every finding without an item or a reason at once, together with the other problems', async (t) => {
+  const dir = proposalRun(t, (f) => { seen(f); delete f['items.json'].excluded; f['items.json'].items[2].wording[0].before = '없는 값'; }), r = await pf(dir, 'items', 'check');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.err, /before 가 화면의 값과 다름[^]*지적 4건\. .*excluded 에 번호와 까닭을 적음\n {2}O02\t무엇을 저장하는지 모르겠음\n {2}U01\t전화가 많음\n {2}S01:observed1\t저장한 시각이 없음\n {2}S01:observed2\t글씨가 흐림\n/);
+  assert.doesNotMatch(r.err, /O01\t/);
+  change(dir, 'items.json', (v) => { v.items[2].wording[0].before = '저장'; v.items[0].observed = ['S01:observed2']; v.excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 화면에서 알 수 없음' }]; });
+  const good = await pf(dir, 'items', 'check');
+  assert.equal(good.code, 0, good.err);
+});
+test('an opinion without a problem, or not found on the screen, needs no reason; one about the whole screen does', async (t) => {
+  for (const [more, code] of [[{ stance: 'no-issue' }, 0], [{ verdict: 'not-found', verdictReason: '여섯 자리라는 전제가 화면에 없음' }, 0], [{ verdict: 'screen-wide' }, 1]]) {
+    const dir = proposalRun(t, (f) => { const o = f['opinions.json']; Object.assign(o.opinions[1], more); o.frozenSha256 = hashJson(o.opinions); f['items.json'].excluded = []; }), r = await pf(dir, 'items', 'check');
+    assert.equal(r.code, code, r.err);
+  }
+});
+test('a run of an older version, which closed the step without the list, goes on', async (t) => {
+  const dir = proposalRun(t, (f) => { seen(f); delete f['items.json'].excluded; });
+  updateRun(dir, (r) => { r.phases.items.status = 'done'; });
+  assert.equal((await pf(dir, 'items', 'check')).code, 0);
+});
+for (const [name, edit, expected] of [
+  ['a number that is not there', (v) => { v.excluded.push({ sources: ['O09', 'S01:observed1'], why: 'x' }); }, /의견이나 관찰이 없음: O09\n[^]*의견이나 관찰이 없음: S01:observed1/],
+  ['a finding of an item', (v) => { v.excluded.push({ sources: ['O01'], why: 'x' }); }, /항목에 넣었는데 excluded 에도 있음: O01/],
+  ['the same finding twice', (v) => { v.excluded.push({ sources: ['O02'], why: 'x' }); }, /excluded 의 번호 중복: O02/],
+  ['no reason', (v) => { v.excluded[0].why = ''; }, /excluded\[0\]\.why: 빈 값이 아닌/],
+  ['an observation that an item made up', (v) => { v.items[0].observed = ['S01:observed3']; }, /S01-1 의 observed 가 없음: S01:observed3/],
+  ['an opinion among the observations of the search', (v) => { v.items[0].observed = ['O02']; }, /observed\[0\]: S01:observed1 형식/],
+]) {
+  test(`items check refuses a list with ${name}`, async (t) => {
+    const r = await pf(proposalRun(t, (f) => edit(f['items.json'])), 'items', 'check');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.err, expected);
+  });
+}
 test('three candidates for a question pass, and a changed item is recorded again', async (t) => {
   const dir = proposalRun(t, (f) => { for (const d of f['decisions-2.json'].decisions.slice(0, 3)) d.askCandidate = true; });
   assert.equal((await pf(dir, 'items', 'check')).code, 0);

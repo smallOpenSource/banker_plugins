@@ -39,15 +39,15 @@ export function world(t, name = "rq 좌석-") {
     return { d, ...run(["prepare", "--dir", d, "--repo", repo, "--base", "HEAD", "--id", id, ...extra], extraEnv) };
   };
   // What Claude Code writes for a sub-agent: each block of a message on a line of its own. `asks[i]`: what the author
-  // told it before its text i.
-  const claude = (id, prompt, texts, { type = "Plan", model = "claude-haiku-5-5", working = false, named = false, asks = [] } = {}) => {
+  // told it before its text i. `began`: the time of its first row (ISO); `description`: what the author called it.
+  const claude = (id, prompt, texts, { type = "Plan", model = "claude-haiku-5-5", working = false, named = false, asks = [], began, description } = {}) => {
     const folder = join(home, ".claude", "projects", "-p", "s1", "subagents");
     mkdirSync(folder, { recursive: true });
     const said = (n, content) => line({ type: "assistant", effort: "low", message: { id: `${id}-m${n}`, model, role: "assistant", content: [content] } });
-    const rows = [line({ type: "user", message: { role: "user", content: prompt } }), said(0, { type: "text", text: "먼저 파일을 읽는다" }), said(0, { type: "tool_use", name: "Read" }),
+    const rows = [line({ type: "user", timestamp: began, message: { role: "user", content: prompt } }), said(0, { type: "text", text: "먼저 파일을 읽는다" }), said(0, { type: "tool_use", name: "Read" }),
       ...texts.flatMap((x, i) => [...(asks[i] ? [line({ type: "user", message: { role: "user", content: asks[i] } })] : []), said(i + 1, { type: "thinking", thinking: "t" }), said(i + 1, { type: "text", text: x })]), ...(working ? [said(99, { type: "tool_use", name: "Read" })] : [])];
     writeFileSync(join(folder, `agent-${id}.jsonl`), rows.join(""));
-    writeFileSync(join(folder, `agent-${id}.meta.json`), JSON.stringify({ agentType: type, modelNotNamed: !named }));
+    writeFileSync(join(folder, `agent-${id}.meta.json`), JSON.stringify({ agentType: type, description, modelNotNamed: !named }));
     return id;
   };
   // What Codex writes for a spawned agent: one rollout, a task_complete for each task it was given. `opened[i]`: the

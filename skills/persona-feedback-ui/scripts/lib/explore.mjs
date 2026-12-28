@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stepText, withBrowser } from './browser-adapter.mjs';
 import { doSteps, measure } from './capture.mjs';
-import { choiceLines, choicesOn, noteChoices, unchosen } from './choices.mjs';
+import { choiceLines, choicesOn, noteChoices, noteShown, unchosen } from './choices.mjs';
 import { PfError, assertInputUnchanged, readJson, readRun, resolveRun, sha256, writeJson } from './run-state.mjs';
 import { serve } from './static-server.mjs';
 
@@ -89,12 +89,12 @@ const notices = (page) => [
   ...page.requests.filter((r) => r.blocked).map((r) => `막은 외부 요청(${r.type}): ${r.url}`)];
 
 const ATTRS = { value: '값', checked: '선택', selected: '선택', 'aria-expanded': '펼침', 'aria-pressed': '눌림', placeholder: '안내', title: '설명', 'aria-label': '이름' };
+const plain = (e) => e.text || (e.role && e.role !== 'list'); // boxes without text or role say little
 /** The visible elements before and after a step as lines: what appeared, what went away, what changed. */
 export function changesBetween(before, after) {
   const mapOf = (m) => new Map(m.items.filter((e) => e.visible).map((e) => [e.selector, e]));
   const old = mapOf(before), now = mapOf(after), lines = [];
   const show = (e) => `${e.role ?? e.dom.tag}\t${e.text || e.attrs['aria-label'] || e.attrs.placeholder || '(글자 없음)'}\t${e.selector}`;
-  const plain = (e) => e.text || (e.role && e.role !== 'list'); // boxes without text or role say little
   for (const [s, e] of now) if (!old.has(s) && plain(e)) lines.push(`나타남\t${show(e)}`);
   for (const [s, e] of old) if (!now.has(s) && plain(e)) lines.push(`사라짐\t${show(e)}`);
   for (const [s, e] of now) {
@@ -149,12 +149,14 @@ export const commands = {
     await onScreen(runDir, session, async (page) => {
       const before = await measure(page), from = await place(page), old = notices(page);
       const list = await look(page, session, from);
-      noteChoices(session, await choicesOn(page));
+      const offered = await choicesOn(page);
+      noteChoices(session, offered);
       // the given selector may be written in another way than the one the snapshot shows
-      const own = step.selector ? await page.run((s) => { try { const el = document.querySelector(s); __pf.used = el; return el && { selector: __pf.selectorOf(el), password: __pf.isPassword(el) }; } catch { return null; } }, step.selector) : null;
+      const own = step.selector ? await page.run((s) => { try { const el = document.querySelector(s); __pf.used = el; return el && { selector: __pf.selectorOf(el), field: __pf.selectorOf((el.localName === 'label' && el.control) || el), password: __pf.isPassword(el) }; } catch { return null; } }, step.selector) : null;
       const still = await page.step(step);
-      const to = await place(page), changes = changesBetween(before, await measure(page));
-      noteChoices(session, await choicesOn(page), own?.selector);
+      const to = await place(page), after = await measure(page), changes = changesBetween(before, after), offers = await choicesOn(page);
+      noteChoices(session, offers, own?.selector);
+      if (['click', 'tap', 'fill'].includes(step.do)) noteShown(session, offered, offers, { pressed: own?.field, by: step.selector, changed: changes.map((l) => l.split('\t').at(-1)), shown: after.items.filter((e) => e.visible && plain(e)).length });
       const used = list.find((e) => e.selector === own?.selector);
       if (used && ['click', 'tap', 'fill', 'press'].includes(step.do)) {
         used.entry.pressed = true;

@@ -84,6 +84,7 @@ CHECK_LEFT = (
     "지금 할 일: 확인 에이전트를 새로 띄워 이 결과의 판정을 받음. 줄 글은 cache/check.md 에 채워져 있음. 글자만 고쳤어도, 앞 판정이 REJECT 였어도 새로 받음. "
     "그 마지막 줄을 report --verdict 에 주면 마지막 답에 적을 글이 완성됨. 판정을 받기 전에는 완료가 아님(SKILL.md 절차 6)"
 )
+COPY = "마지막 답: 이 줄을 뺀 위의 글 전부를 첫 줄부터 그대로 적음. 표로 바꾸거나 골라 쓰지 않음. 덧붙일 말은 그 아래에 적음"
 LINES = "report-lines.json"  # 마지막 build 의 보고에 옮길 줄과 그 결과의 번호
 MIDDLE = "middle.png"  # 영상의 가운데 장. middle.json 에 어느 영상의 것인지 적는다
 CHECK_FORM = HERE.parent / "references" / "check.md"  # 확인 에이전트에게 줄 글의 틀
@@ -806,7 +807,7 @@ class Project:
     def screen_times(self, name, times):
         """영상의 시각마다 그 화면의 시각. 화면의 끝을 지나면 마지막 그림의 것."""
         s = self.cfg["screens"][name]
-        end = duration(self.root / s["src"]) - 1 / self.cfg["fps"]
+        end = max(0, duration(self.root / s["src"]) - 1 / self.cfg["fps"])
         return [round(min(max(t - s["start"], 0), end), 3) for t in times]
 
     def screen_at(self, t):
@@ -1163,6 +1164,13 @@ def layer_secs(plan):
 def tell_notes(project):
     for note in project.notes:
         print("알림:", note)
+    for name, s in project.cfg["screens"].items():
+        if s["src"].lower().endswith(".png"):
+            print(
+                f"화면 {name}: {s['src']} 은 그림이라 나중에 글자를 고칠 원본이 없음. 글자를 그려 넣은 것이면 "
+                f"screens/{name}/index.html 로 다시 씀(references/authoring.md 5절에 본보기). "
+                "받은 사진이나 화면이면 그대로 둠"
+            )
 
 
 # ---- draft ----
@@ -1548,16 +1556,18 @@ def report(folder, verdict):
     head = f"미완료: {why}" if why else f"판정은 APPROVE. {lost}" if lost else "완료"
     print(f"editable-motion-graphic {head}", *saved["lines"], sep="\n")
     print(f"- 확인 판정: {verdict or '받지 않음'}")
-    if why:
-        print(left)
-        return 1
-    if known:
+    again = bool(why)
+    if known and not why:
         again, left = _ask_again(root, saved["number"], "unseen")
+    elif not why:
+        left = ""
+    if left:
         print(left)
-        return 1 if again else 0
-    if not lost:
+    if not left.startswith("지금 할 일"):
+        print(COPY)
+    if not why and not lost:
         _drop_check_dir(root)
-    return 0
+    return 1 if again else 0
 
 
 def _unseen(verdict):

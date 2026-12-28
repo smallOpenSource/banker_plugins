@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bakeAll, verify } from './bake.mjs';
-import { EXIT, GUIDE, ToolError, ending, halt, makeDir, needProgram, numbers, parseArgs, realPath, run, say, threadCount, writeJson } from './common.mjs';
+import { EXIT, GUIDE, ToolError, ending, halt, makeDir, needProgram, numbers, parseArgs, readJson, realPath, run, say, threadCount, writeJson } from './common.mjs';
 import { pickBlender } from './find-blender.mjs';
 import { bake, cropText, evenly, grab, inspect, sheet } from './media.mjs';
 import { CHANGED, DEFAULTS, HERE, blender, blenderOf, claim, dropFrames, fingerprint, frameDir, frameName, missingFrames, openProject, readState, standing, wholeFrames, writeState } from './project.mjs';
@@ -121,28 +121,51 @@ function init(o) {
 
 // ---------- 알아볼 특징 ----------
 
-// plan.md 의 "알아볼 특징" 표. 둘째 칸은 시안에서 찾은 결과
+const TABLE = '| 물건 | 알아볼 특징 | 시안에서 찾은 것 |';
+const ROUNDS = 3;
+
+// plan.md 의 특징 표. 셋째 칸은 시안에서 찾은 결과
 function features(p) {
   const file = path.join(p.root, 'plan.md');
   const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split(/\r?\n/) : [];
-  const at = lines.findIndex((l) => /^\|\s*알아볼 특징\s*\|/.test(l));
+  const at = lines.findIndex((l) => /^\|\s*물건\s*\|\s*알아볼 특징\s*\|/.test(l));
   const rows = at < 0 ? [] : lines.slice(at + 2);
   const end = rows.findIndex((l) => !l.startsWith('|'));
-  return rows.slice(0, end < 0 ? rows.length : end).map((l) => l.split('|').map((c) => c.trim())).filter((c) => c[1]).map(([, name, seen]) => ({ name, seen: seen || '' }));
+  return rows.slice(0, end < 0 ? rows.length : end).map((l) => l.split('|').map((c) => c.trim())).filter((c) => c[1] && c[2]).map(([, thing, part, seen]) => ({ name: `${thing}: ${part}`, seen: seen || '' }));
+}
+// 그리기 전에 물건마다 알아보게 하는 부분을 정하게 함. 그린 뒤에 적으면 그림에 있는 것만 적게 됨
+function planned(p) {
+  const list = features(p);
+  if (list.length < 3) throw new ToolError(EXIT.bad, `plan.md 의 "${TABLE}" 표에 특징이 3개 이상 있어야 함. 화면에 나오는 물건마다, 없으면 다른 물건으로 보이는 부분을 한 줄에 하나씩 적고 장면에 만듦. 색만 적지 않음`);
+  return list;
 }
 
 // 그림에 없는 특징을 사용자에게 있다고 말하지 않도록, 사용자에게 보이기 전에 하나씩 찾게 함
-function askFeatures(p) {
-  const list = features(p);
-  if (!list.length) return;
-  say('위 그림에서 plan.md 의 특징을 하나씩 찾아 표의 둘째 칸을 다시 적음. 보이면 "있음: 보이는 자리", 안 보이면 "없음"');
+function askFeatures(list) {
+  say('위 그림에서 plan.md 의 특징을 하나씩 찾아 표의 셋째 칸을 다시 적음. 보이면 "있음: 보이는 자리", 안 보이면 "없음"');
   list.forEach((f) => say(`- ${f.name}  (지금 적힌 것: ${f.seen || '빈칸'})`));
 }
 function needFeatures(p) {
-  const list = features(p);
-  if (list.length < 3) throw new ToolError(EXIT.bad, 'plan.md 의 "| 알아볼 특징 | 시안에서 찾은 것 |" 표에 특징이 3개 이상 있어야 함');
-  const unseen = list.filter((f) => !/^있음\s*[:(,-]?\s*[^\s:(,-]/.test(f.seen)).map((f) => f.name);
-  if (unseen.length) throw new ToolError(EXIT.bad, `시안에서 찾지 못한 특징: ${unseen.join(', ')}. 모음 그림을 열어 보이면 plan.md 의 그 줄에 "있음: 보이는 자리" 를 적음. 안 보이면 장면을 고치거나 그림에 있는 특징으로 바꿈`, { unseen });
+  const unseen = planned(p).filter((f) => !/^있음\s*[:(,-]?\s*[^\s:(,-]/.test(f.seen)).map((f) => f.name);
+  if (unseen.length) throw new ToolError(EXIT.bad, `시안에서 찾지 못한 특징: ${unseen.join(', ')}. 모음 그림을 열어 보이면 plan.md 의 그 줄에 "있음: 보이는 자리" 를 적음. 안 보이면 그 부분이 보이게 장면을 고침`, { unseen });
+}
+
+// ---------- 시안 검토 횟수 ----------
+
+// 장면마다 서로 다른 시안을 몇 번 그렸는지. 장면도 시각도 자리도 같은 그림은 한 번으로 셈
+const roundsFile = (p) => path.join(p.out, 'still', 'rounds.json');
+const readRounds = (p) => readJson(roundsFile(p)) || {};
+function addRounds(p, views) {
+  const all = readRounds(p);
+  for (const { shot, view } of views) all[shot] = [...new Set([...(all[shot] || []), view])];
+  writeJson(roundsFile(p), all);
+  views.forEach(({ shot }) => say(`${shot}: 시안 검토 ${all[shot].length}회. ${ROUNDS}회부터 time 이 됨`));
+}
+// 횟수는 줄지 않으므로, 막혀도 그림을 몇 번 더 보면 끝남
+function needRounds(p) {
+  const all = readRounds(p);
+  const short = p.shots.map((s) => ({ shot: s.name, rounds: (all[s.name] || []).length })).filter((s) => s.rounds < ROUNDS);
+  if (short.length) throw new ToolError(EXIT.bad, `시안 검토가 모자람: ${short.map((s) => `${s.shot} ${s.rounds}/${ROUNDS}회`).join(', ')}. 흠을 고쳐 still 을 다시 부르거나, 흠이 없으면 --zoom 으로 물건을 하나씩 키워 봄. 같은 그림을 다시 그린 것은 세지 않음`, { short });
 }
 
 // ---------- still, check ----------
@@ -161,7 +184,9 @@ function readZoom(o) {
 async function still(o) {
   const p = openProject(o.dir, o.shot);
   const zoom = readZoom(o);
-  const made = [];
+  const list = planned(p);
+  const { version } = await blenderOf(p);
+  const [made, views] = [[], []];
   for (const shot of p.shots) {
     const { total } = await blender(p, shot, { do: 'count' }, o);
     const frames = stillFrames(o, total, p.video.fps);
@@ -174,8 +199,10 @@ async function still(o) {
     const at = frames.map((f) => Number((f / p.video.fps).toFixed(2)));
     say(`${out}  (왼쪽 위부터 ${at.join(', ')}초)`);
     made.push({ shot: shot.name, file: out, at });
+    views.push({ shot: shot.name, view: [fingerprint(p, shot, version), frames, zoom || ''].join(' ') });
   }
-  askFeatures(p);
+  askFeatures(list);
+  addRounds(p, views);
   return { sheets: made };
 }
 
@@ -255,6 +282,7 @@ const drawInto = (p, x, frames, o, limit, onFrame) => blender(p, x.shot, { do: '
 async function time(o) {
   const p = openProject(o.dir);
   needFeatures(p);
+  needRounds(p);
   const free = await claim(p);
   try { return await probe(p, o); } finally { free(); }
 }
@@ -272,7 +300,7 @@ async function probe(p, o) {
     left += each * (need.length - picks.length);
     say(`${x.shot.name}: ${x.total}장, 한 장 약 ${each.toFixed(1)}초`);
   }
-  say(`남은 렌더 시간 약 ${clock(left)}`);
+  say(`남은 렌더 시간 약 ${clock(left)}. 지금 부하로 잰 값. 다른 작업이 도는지는 이 명령이 보지 않음`);
   return { seconds: Math.round(left) };
 }
 

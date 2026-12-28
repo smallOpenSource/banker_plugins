@@ -348,6 +348,17 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
   } finally { server.kill(); }
 });
 
+test("fetch: curl 이 줄 끝에 CR 을 붙여도 상태와 까닭에 남지 않음", () => {
+  if (process.platform === "win32") return; // Windows 는 위의 시험이 진짜 curl.exe 로 봄
+  inFolder((dir) => {
+    const go = (said) => { writeFileSync(join(dir, "curl"), `#!/bin/sh\n${said}\n`, { mode: 0o755 }); return spawnSync(process.execPath, [script, "fetch", join(dir, "research.json"), DOC], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }).stdout; };
+    for (const [said, why] of [["printf '404\\r\\ntext/html\\r\\n'", "HTTP 404"], ["printf 'curl: (6) Could not resolve host: x\\r\\ncurl: more\\r\\n' >&2; exit 6", "curl: (6) Could not resolve host: x"]]) {
+      assert.ok(go(said).startsWith(`[받지 못함] ${DOC}: ${why}\n`), said);
+      assert.deepEqual(compare(dir, DOC, "x"), { why });
+    }
+  });
+});
+
 test("offline: 연결되지 않았다는 주소에서 응답이 오거나 저장만 실패했으면 웹 조사 불가로 받지 않음", async () => {
   const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") r.statusCode = 404; r.end("x".repeat(100000)); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
   try {
@@ -504,12 +515,53 @@ test("한 곳에만 기댄 주장과 열지 않은 자료는 검증자를 띄우
   });
 });
 
+// 2026-12-28 macOS Codex 세션의 값 그대로. 검색 한 번이 실패한 뒤 다시 찾지 않고, 받아 둔 소스는 쓰지 않은 채 "없음" 으로 끝냄
+test("검색 도구가 없는 세션: 읽고 쓰지 않은 쪽을 돌려보내고, 검색할 명령을 완성해 알림", () => {
+  const RIMRAF = "https://raw.githubusercontent.com/nodejs/node/main/lib/internal/fs/rimraf.js";
+  const codex = () => ({
+    question: "Node.js의 fs.rmSync는 Windows에서 잠긴 파일을 다시 시도하는가?",
+    answer: ["C-1"],
+    claims: [{ id: "C-1", claim: "fs.rmSync는 기본 설정으로 재시도하지 않는다. 재귀 삭제(recursive: true)를 켜고 maxRetries를 1 이상 지정한 경우에만 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 오류를 재시도한다.", sources: [
+      { url: FS, quote: "maxRetries <integer> If an EBUSY, EMFILE, ENFILE, ENOTEMPTY, or\nEPERM error is encountered, Node.js will retry the operation with a linear\nbackoff wait of retryDelay milliseconds longer on each try. This option\nrepresents the number of retries. This option is ignored if the recursive\noption is not true. Default: 0." },
+      { url: FS, quote: "recursive <boolean> If true, perform a recursive removal. In\nrecursive mode operations are retried on failure. Default: false." }] }],
+    unverified: [],
+    pages: [{ url: FS, title: "File system | Node.js v26 documentation", primary: true, read: true }, { url: RIMRAF, title: "Node.js internal rimraf implementation", primary: true, read: true }],
+    search: "일부 못 함. Google 검색 요청이 curl의 출력 쓰기 오류로 종료됨",
+  });
+  session(({ made, dir, file, put, round, check }) => {
+    keep(dir, FS, `${FS_TEXT}\nrecursive <boolean> If true, perform a recursive removal. In\nrecursive mode operations are retried on failure. Default: false.`);
+    keep(dir, RIMRAF, `${LONG} if (retryErrorCodes.has(err.code) && retries < options.maxRetries) {`);
+    const command = (at) => `fetch "${at}" "https://api.github.com/search/issues?per_page=10&q=<검색어>" --find "comments_url"`;
+    assert.ok(made.out.includes(command(file)), made.out);
+    put("research.json", codex());
+    const first = check();
+    assert.equal(first.status, 1);
+    assert.match(first.out, /읽었다고 적은 다른 곳의 쪽을 쓰지 않음: https:\/\/raw\.githubusercontent\.com/);
+    assert.ok(first.out.includes(command(file)) && !ALL_ASKED.test(first.out), first.out);
+    const excused = codex();
+    excused.pages[1].read = "비동기 rm 의 구현이라 rmSync 이야기가 없음";
+    put("research.json", excused);
+    assert.match(check().out, /지금 1곳/, "까닭만 적어서는 지나가지 못함");
+    keep(dir, ISSUE, ISSUE_TEXT);
+    const found = codex();
+    found.pages[1].read = excused.pages[1].read;
+    found.pages.push({ url: ISSUE, title: "이슈", read: true });
+    found.claims.push({ id: "C-2", claim: "Windows 의 rmSync 는 maxRetries 를 줘도 다시 시도하지 않는다는 보고가 있다", sources: [{ url: ISSUE, quote: "rmSync with maxRetries, which never retries on Windows" }] });
+    put("research.json", found);
+    assert.match(check().out, ALL_ASKED);
+    const vote = join(round(), "vote-3.md");
+    assert.ok(readFileSync(join(round(), "ask-3.md"), "utf8").includes(command(vote)), "검증자도 같은 길을 앎");
+  });
+});
+
 test("다른 곳을 열었으나 쓸 것이 없거나 받지 못했으면 그 자취로 지나감. 말만 바꾼 것은 지나가지 못함", () => {
   const tried = (use) => session(({ dir, put, check }) => { keep(dir, FS, FS_TEXT); const d = oneSided(); d.unverified = []; use(d, dir); put("research.json", d); use.out = check().out; }) ?? use.out;
   const other = (d, url, read) => d.pages.push({ url, title: "x", read });
-  assert.match(tried((d, dir) => { keep(dir, ISSUE, ISSUE_TEXT); other(d, ISSUE, "Windows 이야기가 없음"); }), ALL_ASKED);
-  assert.match(tried((d) => other(d, ISSUE, "Windows 이야기가 없음")), /연 자취가 없음/);
-  assert.match(tried((d, dir) => { failed(dir, ISSUE, "HTTP 403"); other(d, ISSUE, "403"); }), /연 자취가 없음/, "받지 못한 쪽 하나로는 모자람");
+  const opened = (...urls) => (d, dir) => { for (const u of urls) { keep(dir, u, ISSUE_TEXT); other(d, u, "Windows 이야기가 없음"); } };
+  assert.match(tried(opened(ISSUE, SRC)), ALL_ASKED);
+  assert.match(tried(opened(ISSUE)), /2곳은 열어 봐야 함\(지금 1곳/);
+  assert.match(tried(opened(ISSUE, "https://api.github.com/search/issues?q=rmSync")), /지금 1곳/, "검색 결과 쪽은 세지 않음");
+  assert.match(tried((d) => { for (const u of [ISSUE, SRC]) other(d, u, "Windows 이야기가 없음"); }), /지금 0곳/, "열었다는 말뿐임");
   assert.match(tried((d, dir) => { for (const u of [ISSUE, SRC]) { failed(dir, u, "HTTP 403"); other(d, u, "403"); } }), ALL_ASKED);
   const both = (why) => (d, dir) => { for (const u of [ISSUE, SRC]) { failed(dir, u, "HTTP 403"); other(d, u, "403"); } d.unverified = [{ text: "Windows 에서는 다름", why }]; };
   assert.match(tried(both(`원문을 열지 못함. ${ISSUE} HTTP 403`)), ALL_ASKED);
@@ -536,7 +588,8 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
   const start = ({ dir, put, check, votes }) => {
     keep(dir, FS, FS_TEXT);
     keep(dir, ISSUE, ISSUE_TEXT);
-    put("research.json", { ...oneSided(), unverified: [], pages: [...oneSided().pages, { url: ISSUE, title: "이슈", read: "Windows 이야기가 없음" }] });
+    keep(dir, SRC, ISSUE_TEXT);
+    put("research.json", { ...oneSided(), unverified: [], pages: [...oneSided().pages, { url: ISSUE, title: "이슈", read: "Windows 이야기가 없음" }, { url: SRC, title: "소스", read: "rmSync 이야기가 없음" }] });
     assert.match(check().out, ALL_ASKED);
     votes([ONE_SIDED_VOTES[0], ONE_SIDED_VOTES[0], ONE_SIDED_VOTES[2].replace("C-1 | 유지", "C-1 | 확인 못함")]);
   };

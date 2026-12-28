@@ -266,9 +266,12 @@
   { "id": "S02-3", "screen": "S02", "state": "a", "title": "이름과 생년월일의 순서", "opinions": ["O02"], "userObservations": [],
     "selectors": ["#name", "#birth"], "problem": ["틀린 칸이 아래에 있는데 이름부터 다시 봄"], "fix": ["생년월일을 먼저 받음"],
     "decisionId": "D03", "irreversible": false, "dependsOn": [],
-    "display": { "declared": "visual", "final": null, "reason": "", "promoted": false }, "wording": [] }] }
+    "display": { "declared": "visual", "final": null, "reason": "", "promoted": false }, "wording": [] }],
+  "excluded": [{ "sources": ["S01:observed1"], "why": "남은 자리가 없는 강좌도 상세 화면은 볼 수 있어야 하므로 그대로 둠" }] }
 ```
 
+- `excluded` 에는 항목으로 만들지 않은 지적의 번호와 까닭을 적는다. 까닭이 같으면 번호를 한 줄에 모은다. 없으면 `[]` 다.
+- `observed` 의 번호는 화면과 순서다. `S01:observed1` 은 `screen-plan.json` 의 S01 에 적은 첫 번째 글이다. 항목에 넣을 때는 그 항목에 `"observed": ["S01:observed1"]` 을 더한다.
 - `display.declared` 만 적는다. `final`, `reason`, `promoted` 는 `preview build` 가 채운다.
 - `wording` 의 `kind`: `text`, `placeholder`, `aria-label`, `title`, `alt`.
 - `before` 는 `elements.json` 의 값 그대로다. 없던 속성은 `null` 이다. `text` 에는 `null` 을 쓰지 못한다.

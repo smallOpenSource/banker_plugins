@@ -136,6 +136,128 @@ test("no command in the skill docs hides a failed command behind a pipe that alw
   assert.ok(!DEAD_FALLBACK.test("x --help | grep -q y || echo none"));
 });
 
+// The Bash tool runs commands in the user's own shell, which is zsh on a Mac (and Codex there uses /bin/zsh -lc). zsh ends
+// a whole command line when an unquoted pattern matches no file ("no matches found"), so docs-setup listed no Python at all
+// on a Mac without ~/.venvs. The other shapes are bash only: zsh has pipestatus from 1, no ${!x} or ${x^^}, another read -p,
+// and keeps status and path for itself. A .sh file that is run with `bash <file>` may use all of them.
+const FENCED = /^[ \t]*(?:> ?)?(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^[ \t]*(?:> ?)?\1[ \t]*$/gm;
+const COMMAND = /^(?:[A-Z_]+=\S* )*(?:node|npm|npx|git|curl|cd|sudo|brew|python3?|uvx?|ls|rm|cp|mv|cat|echo|export|find|grep|sed|awk|chmod|mkdir|tmux|docker|claude|codex|om[cx]|command|which|\[|for|if|kill|open|tar|unzip|java|jq|gh)\s/;
+const blank = (s) => s.replace(/[^\n]/g, "_");
+// { at, text }: the shell blocks of a doc, and the commands quoted in its sentences
+function shellTexts(doc) {
+  const out = [];
+  const prose = doc.replace(FENCED, (whole, _fence, lang, body, start) => {
+    const at = doc.slice(0, start).split("\n").length + 1;
+    if (/^(?:bash|sh|zsh|shell|console)$/.test(lang) || (!lang && body.split("\n").some((l) => COMMAND.test(l.trim())))) out.push({ at, text: body });
+    return blank(whole);
+  });
+  prose.split("\n").forEach((line, i) => {
+    for (const m of line.matchAll(/(`+)(.+?)\1(?!`)/g)) if (COMMAND.test(m[2].trim())) out.push({ at: i + 1, text: m[2].trim() });
+  });
+  return out;
+}
+// The same text without heredoc bodies, single quotes and comments, and without double quotes too: a pattern is live only bare.
+const HEREDOC = /(<<-?[ \t]*(["']?)(\w+)\2[^\n]*\n)([\s\S]*?)(^[ \t]*\3[ \t]*$)/gm;
+const live = (text) => text.replace(HEREDOC, (_all, head, _q, _tag, body, end) => head + blank(body) + end)
+  .replace(/\\[^\n]|"(?:\\[\s\S]|[^"\\])*"|'[^']*'|(^|[\s;])#[^\n]*/gm, (s, before) => (s[0] === '"' ? s : blank(s).replace(/^_/, before === undefined ? "_" : before || "_")));
+const bare = (text) => live(text).replace(/"(?:\\[\s\S]|[^"\\])*"/g, blank);
+const BASH_ONLY = /PIPESTATUS|BASH_\w+|\$\{!\w|\$\{\w+(?:\^|,)|\bread\s+-\w*[pa]|\b(?:mapfile|readarray|shopt)\b|\b(?:declare|local|typeset)\s+-A|(?:^|[\s;(])(?:status|path)=|\s=[a-z]\w*/;
+// a word with * or ? or [..] in it. Not live as a file pattern: a case arm, the right side of a test, ${x#pat}, arithmetic, a <placeholder>
+const GLOB = /(?:^|[\s=(])(?!\[|\$\(\()[^\s;|&()<>]*(?:[*?]|\w\[[^\]\s]+\])[^\s;|&()<>]*/;
+const NOT_FILES = /<[^<>\n;|&]+>|\$\{[^}]*\}|\$\(\([^\n]*?\)\)|\[\[[^\n]*?\]\]|\$[?*]|(?:^|\bin\b|;;)[^\n()]*\)(?=\s|$)/gm;
+function zshBreaks(text) {
+  const plain = live(text).split("\n"), files = bare(text).replace(NOT_FILES, blank).split("\n");
+  return text.split("\n").flatMap((line, i) => (BASH_ONLY.test(plain[i]) || GLOB.test(files[i]) ? [{ i, line: line.trim() }] : []));
+}
+// Left as they are, with the reason. An entry no longer needed fails the test: take it out.
+const ZSH_FINE = new Map([
+  ["pathToFileURL(process.argv[1])", "JavaScript in double quotes, inside a $(...) that is itself in double quotes"],
+  ["-name '*.omcbak')\" ] || for b in \"$R\"/scripts/*.omcbak;", "runs only after find on the same line has seen such a file"],
+  ["java -jar tools/plantuml-epl-*.jar", "without the jar both shells fail; with it both run"],
+  ["ls -d skills/*/", "an example whose count is 0 in both shells when nothing matches"],
+]);
+
+test("no shell command in the skill docs breaks in zsh, the shell of a Mac", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  const needed = new Set();
+  let seen = 0;
+  const hits = docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n")).flatMap(({ at, text }) => {
+    seen += 1;
+    return zshBreaks(text).filter(({ line }) => {
+      const why = [...ZSH_FINE.keys()].find((k) => line.includes(k));
+      if (why) needed.add(why);
+      return !why;
+    }).map(({ i, line }) => `${f}:${at + i}: ${line}`);
+  }));
+  assert.ok(seen > 600, `found ${seen} shell texts`);
+  assert.deepEqual(hits, []);
+  assert.deepEqual([...ZSH_FINE.keys()].filter((k) => !needed.has(k)), [], "exceptions no longer needed");
+});
+
+test("the zsh guard's patterns catch the shapes they are for, in a block and in a sentence", () => {
+  const caught = (text) => zshBreaks(text).length > 0;
+  for (const text of ["ls -d ~/.venvs/*/bin/python /usr/bin/python3* 2>/dev/null", 'for b in "$R"/scripts/*.omcbak; do echo "$b"; done', "curl -ks https://x.test/a?b=1", "curl -ks <url>/assets/index-*.js", "pip install pkg[extra]",
+    'echo "exit=${PIPESTATUS[0]}"', 'echo "${!name}"', 'echo "${x^^}"', 'read -p "계속? " ans', "declare -A seen", "status=$?", "path=/tmp/x", "echo ok\nrm -f *.log"]) assert.ok(caught(text), text);
+  for (const text of ["find . -name '*.log' -delete", 'case "$x" in *debian*) echo d ;; esac', "case x in\n  a|*b)  echo d \\\n    ;;\nesac", '[[ "$x" == *y ]] && echo y', 'echo "$? * ${x%.*}"', "echo $((2 * 3)) $?",
+    "ls   # 예: *.log", "cat <<'EOF'\n*.log ${!x}\nEOF", 'if [ -n "$x" ]; then echo a; fi', "rc=$?; echo $rc"]) assert.ok(!caught(text), text);
+  const doc = "글\n\n   ```bash\n   ls *.a\n   ```\n그리고 `ls *.b` 와 `*.c` 파일, ``ls *.d``\n```powershell\nls *.e\n```\n";
+  assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
+});
+
+// A value that differs by OS, told only in a comment, is run as written: on a Mac a session wrote its PATH lines to ~/.bashrc,
+// which zsh never reads, because "# macOS는 $HOME/.zshrc" stood beside the assignment. The code chooses the value: case, if.
+// Also the install lines of two package managers in one block with no condition, and a start-up file named without looking at the shell.
+const OS_WORD = /(?:macOS|\bMac\b|Darwin|Linux|Windows|Ubuntu|Debian|RHEL|Rocky|Fedora)/;
+const OS_VALUE = new RegExp(`\\S.*\\s#.*${OS_WORD.source}\\s?(?:은|는|이면|에서는|에선|:)?\\s+["'\`]?(?:\\$|~|%|[A-Z]:|\\/\\w)`);
+const FIXED_RC = />>\s*["']?(?:~|\$HOME|\$\{HOME\})\/\.(?:bashrc|zshrc|bash_profile|profile)\b/;
+const RC_CHOSEN = /^RC_FILE="\$HOME\/\.bashrc"[^\n]*\ncase "\$\{SHELL:-\}/m;
+function osByComment(text) {
+  const lines = text.split("\n").map((l) => l.trim());
+  const managers = ["dnf", "apt"].every((m) => lines.some((l) => new RegExp(`^(?:sudo )?${m}(?:-get)? (?:-y )?install`).test(l)));
+  const hits = lines.filter((l) => OS_VALUE.test(l) || FIXED_RC.test(l));
+  if (managers) hits.push(`dnf and apt in one block: ${lines.find((l) => /\bdnf\b/.test(l))}`);
+  if (/^RC_FILE="\$HOME\/\.\w+"/m.test(text) && !RC_CHOSEN.test(text)) hits.push("RC_FILE without a look at $SHELL");
+  return hits;
+}
+
+test("no shell command in the skill docs leaves the value of another OS to a comment", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .flatMap(({ at, text }) => osByComment(text).map((line) => `${f}:${at}: ${line}`))), []);
+  for (const text of ['RC_FILE="$HOME/.bashrc"    # macOS는 $HOME/.zshrc', "D=/opt/x   # Windows: C:\\x", "echo 'export A=1' >> ~/.bashrc",
+    "sudo dnf install -y a     # RHEL/Rocky\nsudo apt-get install -y a # Debian"]) assert.ok(osByComment(text).length > 0, text);
+  for (const text of ["curl -sSI https://x.test   # RHEL, Rocky 의 저장소", "tmux -V   # Rocky8 은 3.6a", "if command -v dnf >/dev/null; then sudo dnf install -y a\nelse sudo apt-get install -y a; fi",
+    'RC_FILE="$HOME/.bashrc"   # 새 터미널\ncase "${SHELL:-}:$(uname -s)" in *) ;; esac']) assert.deepEqual(osByComment(text), [], text);
+});
+
+// In a repository that has OMC effect records its hook refuses to remove or move a path it cannot read, so an install block
+// with `mv "$T/new" ...` never ran there. The path is written out (the skill has it printed first), or the file is copied.
+const UNREAD_MOVE = /(?:^|[;&|({]|\b(?:then|do|else))\s*(?:sudo )?(?:rm|rmdir|unlink|mv)\s[^;&|\n]*\$(?!(?:HOME|PWD)\b|\{(?:HOME|PWD)\})/m;
+
+test("no shell block of the skill docs removes or moves a path held in a variable, which OMC's effect guard refuses", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.deepEqual(docs.flatMap((f) => shellTexts(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))
+    .filter(({ text }) => UNREAD_MOVE.test(live(text))).map(({ at, text }) => `${f}:${at}: ${UNREAD_MOVE.exec(live(text))[0].trim()}`)), []);
+  for (const text of ['tar -x && mv "$T/new" ~/.local/x', 'rm -rf "$T"', '[ -e a ] || { mv a "${T}/old"; }']) assert.ok(UNREAD_MOVE.test(live(text)), text);
+  for (const text of ['rm -rf "<찍힌 경로>"', "mv new ~/.local/x", 'install -m 755 "$T/a" ~/.local/bin/', 'rm -f "$HOME/a"', 'echo "rm $T"', "git rm $F"]) assert.ok(!UNREAD_MOVE.test(live(text)), text);
+});
+
+// Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20
+// minutes and stopped the PC from answering. A line that installs a formula first asks --dry-run for "would build from source".
+const BREW = /\bbrew install (?!--)/;
+const BREW_FINE = new Map([
+  ["skills/setup-tmux/SKILL.md", "the two lines after the --dry-run block say when the source build is short enough"],
+  ["codex/renamed-skills/setup-tmux/SKILL.md", "copy of setup-tmux"],
+]);
+
+test("no skill doc has a Mac build a Homebrew formula from source without asking first", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  const hits = docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n")
+    .flatMap((line, i) => (BREW.test(line) && !/--dry-run|Apple/.test(line) ? [{ f, at: `${f}:${i + 1}: ${line.trim()}` }] : [])));
+  assert.deepEqual(hits.filter(({ f }) => !BREW_FINE.has(f)).map(({ at }) => at), []);
+  assert.deepEqual([...BREW_FINE.keys()].filter((f) => !hits.some((h) => h.f === f)), [], "exceptions no longer needed");
+});
+
 // vertical-pptx-setup was in the README table of what /banker:setup calls, and its own description named the command,
 // while the list of the command did not have it.
 test("a skill the README or its own description puts under /banker:setup is in the list of that command", () => {

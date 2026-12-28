@@ -34,21 +34,23 @@ case "$*" in
   "install --cask temurin") touch "$ROOT/java" ;;
   "install openjdk") [ -z "$BREW_FAIL" ] || { printf '%s\\n' 'openjdk: The arm64 architecture is required for this software.' 'Error: Unsatisfied requirements failed this build.' '' 'https://github.com/orgs/Homebrew/discussions' >&2; exit 1; }; touch "$ROOT/java" ;;
 esac`;
+const APT = `case "$*" in *python3-venv*) cp "$ROOT/python" "$ROOT/tools/python3" ;; *ca-certificates*) cp "$ROOT/curl" "$ROOT/tools/curl" ;; *default-jre*) touch "$ROOT/java" ;; *graphviz*) cp "$ROOT/dot" "$ROOT/tools/dot" ;; esac`;
 const DNF = `case "$*" in *java*) touch "$ROOT/java" ;; *graphviz*) cp "$ROOT/dot" "$ROOT/tools/dot" ;; *python3.11*) cp "$ROOT/python" "$ROOT/tools/python3.11" ;; esac`;
 
 /** 가짜 프로그램만 있는 PC. fakes 는 그 가운데 있는 것, 값이 null 이면 없음 */
-function pc(t, { os = "Linux", arch = "x86_64", uid = 0, sudo = false, shell = "bash", ...fakes } = {}) {
+function pc(t, { os = "Linux", arch = "x86_64", uid = 0, sudo = false, shell = "bash", apt = false, ...fakes } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "banker-unix-"))), home = join(root, "home"), tools = join(root, "tools"), log = join(root, "log");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const d of [home, tools]) mkdirSync(d);
   const put = (file, body) => { writeFileSync(file, `#!/bin/bash\nROOT="${root}"\nPATH="$PATH:/usr/bin:/bin"\n${body}\n`); chmodSync(file, 0o755); };
   for (const name of REAL) symlinkSync(at(name), join(tools, name));
   put(join(root, "python"), PYTHON);
+  put(join(root, "curl"), CURL);
   put(join(root, "dot"), "echo 'dot - graphviz version 12.2.1' >&2");
   const logged = (name, body) => `echo "${name} $*" >> "${log}"\n${body}`;
   const all = { uname: `[ "$1" = -m ] && echo ${arch} || echo ${os}`, id: `[ "$1" = -un ] && echo me || echo ${uid}`, python3: PYTHON, java: JAVA, curl: CURL,
     sudo: logged("sudo", sudo ? 'while [ "${1#-}" != "$1" ]; do shift; done; [ "$1" = true ] || exec "$@"' : "echo 'sudo: a password is required' >&2; exit 1"),
-    ...(os === "Linux" ? { dnf: logged("dnf", DNF) } : { brew: logged("brew", BREW) }), ...fakes };
+    ...(apt ? { "apt-get": logged("apt-get", APT) } : os === "Linux" ? { dnf: logged("dnf", DNF) } : { brew: logged("brew", BREW) }), ...fakes };
   for (const [name, body] of Object.entries(all)) if (body !== null) put(join(tools, name), body);
   // 새 터미널이 읽는 설정 파일. 이 PC 의 프로그램이 아니라 가짜가 잡히게 함
   for (const rc of [".bashrc", ".bash_profile", ".zshrc"]) writeFileSync(join(home, rc), `export PATH="${tools}"\n`);
@@ -99,8 +101,8 @@ test("비밀번호가 있어야 하는 것은 하지 않고 사용자가 칠 명
   const linux = pc(t, { uid: 1000 }).run();
   assert.equal(linux.code, 1);
   assert.doesNotMatch(linux.did, /^dnf/m);
-  has(linux, "- 사용자가 할 것: 관리자 권한이 없어 java 를 설치하지 않음. 칠 명령: sudo dnf install -y java-21-openjdk");
-  has(linux, "- 하지 않음: 관리자 권한이 없어 graphviz(dot) 를 설치하지 않음. 칠 명령: sudo dnf install -y graphviz");
+  has(linux, "- 사용자가 할 것: 관리자 권한이 없어 설치하지 않음: java. 칠 명령: sudo dnf install -y java-21-openjdk");
+  has(linux, "- 하지 않음: 관리자 권한이 없어 설치하지 않음: graphviz(dot). 칠 명령: sudo dnf install -y graphviz");
 });
 
 test("Linux: python 이 없으면 dnf 로 깔고, 비밀번호 없는 sudo 는 -n 으로만 부름", { skip }, (t) => {
@@ -108,6 +110,20 @@ test("Linux: python 이 없으면 dnf 로 깔고, 비밀번호 없는 sudo 는 -
   assert.equal(r.code, 0, r.lines.join("\n"));
   for (const p of ["python3.11", "java-21-openjdk", "graphviz"]) has(r, `- 변경: sudo -n dnf install -y ${p} (종료 0)`);
   assert.doesNotMatch(r.did, /^sudo (?!-)/m);
+});
+
+test("새 Debian: curl 과 python 이 없으면 apt-get 으로 먼저 깔고, 권한이 없으면 칠 명령을 한 번에 모두 내며, 오프라인이라 하지 않음", { skip }, (t) => {
+  const r = pc(t, { apt: true, curl: null, python3: null }).run();
+  assert.equal(r.code, 0, r.lines.join("\n"));
+  assert.equal(r.did, ["update", "install -y curl ca-certificates", "install -y python3 python3-venv", "install -y default-jre", "install -y graphviz"].map((a) => `apt-get ${a}\n`).join(""));
+  const user = pc(t, { apt: true, curl: null, python3: null, uid: 1000 }).run();
+  assert.equal(user.code, 1);
+  assert.doesNotMatch(user.did, /^apt-get/m);
+  for (const p of ["curl ca-certificates", "python3 python3-venv", "default-jre", "graphviz"]) {
+    assert.ok(user.lines.some((l) => l.endsWith(`칠 명령: sudo apt-get update && sudo apt-get install -y ${p}`)), p);
+  }
+  has(user, "- 실패: plantuml.jar 를 받지 않음. github.com(plantuml.jar): 확인하지 못함(curl 없음)");
+  assert.doesNotMatch(user.lines.join("\n"), /닿지 않음|종료 127\)/);
 });
 
 test("닿지 않는 망에서는 받지 않고 까닭을 적으며, 이미 있는 것은 그대로 둠", { skip }, (t) => {

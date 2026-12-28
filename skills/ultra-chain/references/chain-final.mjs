@@ -12,7 +12,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, expectedChecklist, fenceFor, finalCommand, git, headline, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
+import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { cancelFirst, ralphOn } from "./ralph-signoff.mjs";
@@ -218,7 +218,7 @@ export async function finalText(dir) {
   const { events, bad } = readEvents(dir);
   const sum = summarize(events);
   const page = pageLine(dir);
-  const look = checklistItems([{ checklist: expectedChecklist(dir, events) }, ...events]);
+  const look = checklistItems([{ checklist: ledgerChecklist(dir, events) }, ...events]);
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
@@ -275,7 +275,7 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
     }
     const text = await finalText(dir);
     out.write(`${notYet(dir)}${keep(join(dir, "final.md"), text)}\n\n[보낼 글]\n${text}\n[보낼 글 끝]\n`
-      + "두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 줄이거나 다시 쓰거나 덧붙이지 않음\n");
+      + `[지금 할 일] 사용자는 이 출력을 보지 못함. 두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 마지막 답으로 보냄. 답의 첫 줄은 "${text.split("\n")[0]}" 이고, 새로 쓴 요약은 마지막 답이 아님. 줄이거나 다시 쓰거나 덧붙이지 않음\n`);
     return 0;
   } catch (e) {
     err.write(`chain-final: ${e.message}\n`);

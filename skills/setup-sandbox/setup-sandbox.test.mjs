@@ -24,10 +24,10 @@ function patchScript() {
   return found[0];
 }
 
-function run(home, codexHome) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codexHome };
+function run(home, codexHome, extra = {}, bin = python.bin) {
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codexHome, ...extra };
   if (!codexHome) delete env.CODEX_HOME;
-  return spawnSync(python.bin, ["-"], { cwd: home, input: patchScript(), encoding: "utf8", env });
+  return spawnSync(bin, ["-"], { cwd: home, input: patchScript(), encoding: "utf8", env });
 }
 
 const read = (p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
@@ -53,6 +53,53 @@ test("CODEX_HOME 이 없으면 ~/.codex/config.toml 을 고친다", (t) => {
   const r = run(home);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(read(join(home, ".codex", "config.toml")), AFTER);
+});
+
+// Python 3.11 미만처럼 tomllib 가 없는 Python 과, 부른 것을 적는 가짜 codex
+function oldPython(name, codexBody) {
+  const dir = join(root, name), log = join(dir, "called");
+  mkdirSync(join(dir, "lib"), { recursive: true });
+  mkdirSync(join(dir, "home"));
+  writeFileSync(join(dir, "lib", "tomllib.py"), 'raise ImportError("no tomllib")\n');
+  if (codexBody) writeFileSync(join(dir, "codex"), `#!/bin/sh\necho "$* $CODEX_HOME" >> "${log}"\n${codexBody}\n`, { mode: 0o755 });
+  const file = join(dir, "home", "config.toml");
+  writeFileSync(file, BEFORE);
+  const env = { PYTHONPATH: join(dir, "lib"), PATH: codexBody ? `${dir}:/usr/bin:/bin` : dir };
+  const bin = spawnSync(anyPython.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
+  return { file, log, go: () => run(join(dir, "home"), join(dir, "home"), env, bin) };
+}
+const anyPython = findPython("import re", "3");
+const FAKE = { skip: process.platform === "win32" && "가짜 codex 가 sh 스크립트" };
+
+test("tomllib 가 없으면 아무것도 깔지 않고, codex 가 읽는지로 확인한다", FAKE, (t) => {
+  if (!needPython(t, anyPython)) return;
+  const good = oldPython("old-good", "exit 0"), r = good.go();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /network_access=true \(codex mcp list 종료 0\)/);
+  assert.equal(read(good.file), AFTER);
+  assert.equal(read(good.log), `mcp list ${join(root, "old-good", "home")}\n`);
+});
+
+test("tomllib 가 없고 codex 가 설정을 읽지 못하면 원래 글로 되돌리고 오류를 낸다", FAKE, (t) => {
+  if (!needPython(t, anyPython)) return;
+  const bad = oldPython("old-bad", "echo 'Error: invalid TOML' >&2; exit 1"), r = bad.go();
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /codex mcp list 종료 1\. 원래 글로 되돌림: [^\n]*\nError: invalid TOML/);
+  assert.equal(read(bad.file), BEFORE);
+});
+
+test("tomllib 도 codex 도 없으면 확인했다고 하지 않는다", FAKE, (t) => {
+  if (!needPython(t, anyPython)) return;
+  const none = oldPython("old-none", ""), r = none.go();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /TOML 은 미확인: codex 를 돌리지 못함/);
+  assert.equal(read(none.file), AFTER);
+});
+
+test("6단계는 있는 python3 를 쓰고 Python 을 깔라고 하지 않는다", () => {
+  const part = SKILL.slice(SKILL.indexOf("## 6. "), SKILL.indexOf("## 7. "));
+  assert.match(part, /있는 `python3` 를 쓰고 새로 깔지 않는다/);
+  assert.doesNotMatch(part, /설치 후 재시도|brew install/);
 });
 
 // 제목 다음의 첫 bash 블록을 SKILL.md 에서 그대로 뽑아 돌린다. 리눅스와 macOS 의 스킬이라 bash 가 있다.

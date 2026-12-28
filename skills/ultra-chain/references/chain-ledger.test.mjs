@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  EARLY_ITEM, EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, main, markUnverified, observedOf,
+  EARLY_ITEM, EXPECTED_ITEM, MOCK_ITEM, RUN_FOLDERS, STAGE_IDS, UsageError, appendEvent, boxesToTests, checkEvent, decodeText, expectedChecklist, gateToTest, handoffLine, initRun, ledgerChecklist, main, markUnverified, observedOf,
   orderLine, progressLine, readEvents, runId, runPath, summarize,
 } from "./chain-ledger.mjs";
 import { makeRunFolder } from "../../ralph-qa/references/run-folder.mjs";
@@ -749,14 +749,78 @@ test("the research stage ends only with lfm's rows, a closed web, or the places 
   assert.throws(end, /없는 것: 01-masters\.md$/);
   const opened = (n) => Array.from({ length: n }, (_, i) => `- https://g${i}.example/how, 403`).join("\n");
   for (const text of ["전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n", "lfm 생략\n", `전문가 작업 방식 조사 못 함: 모두 403\n${opened(2)}\n${opened(2)}\n`]) {
-    masters(text);
-    assert.throws(end, /lfm 을 부르지 않았으면 지금 부름/);
+    const other = runUpTo("preflight");
+    say(other, "research", "started");
+    put(other, "01-research.md");
+    writeFileSync(join(other, "01-masters.md"), text);
+    assert.throws(() => say(other, "research", "done"), /lfm 을 부르지 않았으면 지금 부름/);
   }
   for (const text of [`전문가 작업 방식 조사 못 함: 모두 403\n${opened(3)}\n`, "전문가 작업 방식 조사 못 함: 웹 조사 불가: getaddrinfo ENOTFOUND\n", "| M-1 | 작게 나눠 배포 | 적용 | 2단계 |\n"]) {
     masters(text);
     end();
+    assert.ok(!("lfmShort" in readEvents(dir).events.at(-1)), "nothing is short");
     say(dir, "research", "started");
   }
+});
+
+// A research stage whose 01-masters.md holds no result of lfm.
+const shortResearch = (text) => {
+  const dir = runUpTo("preflight", { runtime: "claude" });
+  say(dir, "research", "started");
+  put(dir, "01-research.md");
+  writeFileSync(join(dir, "01-masters.md"), text);
+  return dir;
+};
+const researchEnd = (dir) => {
+  const [out, err] = [sink(), sink()];
+  return { code: main(["event", dir, "--stage", "research", "--status", "done", "--summary", "조사 끝"], out, err), out: out.text, err: err.text };
+};
+
+test("lfm's missing results send the research stage back twice at most, and then it ends with that fact for a person", () => {
+  const dir = shortResearch("전문가 작업 방식 조사 못 함: lfm 을 부르지 않음\n- https://a.example/x, 403\n");
+  for (const n of [1, 2]) {
+    const { code, err } = researchEnd(dir);
+    assert.equal(code, 2);
+    assert.match(err, /handoff: 이 스킬이 끝나면 [^]*지금 할 일 하나: `Skill\("banker:lfm"\)` 을 부름/);
+    assert.match(err, new RegExp(`많아야 2번이고 이번이 ${n}번째임\\. [^\\n]*"사람이 볼 것" 에 적고 단계를 끝냄\\. lfm 이 끝나면 실행: \`node "[^"]+chain-ledger\\.mjs" show "[^"]+"\`\\n$`), "the count and the command stand last");
+  }
+  assert.equal(researchEnd(dir).code, 0);
+  const { events } = readEvents(dir);
+  assert.deepEqual(events.at(-1).lfmShort, { places: 1, said: "전문가 작업 방식 조사 못 함: lfm 을 부르지 않음", backs: 2 });
+  assert.deepEqual(ledgerChecklist(dir, events), [{ item: "전문가 작업 방식 조사를 마치지 못함", ref: "01-masters.md",
+    why: "2번 돌려보냈으나 적용 항목(M-n)이 없고 적힌 주소는 1곳임. lfm 을 불렀는지는 장부가 확인하지 못함. 파일의 첫 줄: 전문가 작업 방식 조사 못 함: lfm 을 부르지 않음" }]);
+  assert.equal(showOf(dir).current, "interview", "the chain goes on");
+  // the stage done again with lfm's rows is no longer short, and a new pass counts from the start
+  say(dir, "research", "started");
+  assert.match(showOf(dir).now, /이번이 1번째임/);
+  writeFileSync(join(dir, "01-masters.md"), "| M-1 | 작게 | 적용 | 1 |\n");
+  assert.equal(researchEnd(dir).code, 0);
+  assert.deepEqual(ledgerChecklist(dir, readEvents(dir).events), []);
+});
+
+test("a resume goes on counting: every show that sends back to lfm counts, and then `now` is the end of the stage", () => {
+  const dir = shortResearch("lfm 생략\n");
+  // a process of its own each time, as after a compaction
+  const shown = () => JSON.parse(spawnSync(process.execPath, [LEDGER, "show", dir], { encoding: "utf8" }).stdout).now;
+  assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 1번째임/);
+  assert.match(shown(), /`Skill\("banker:lfm"\)`[^]*이번이 2번째임/);
+  const last = shown();
+  assert.match(last, /지금 할 일 하나: lfm 을 더 부르지 않음\. [^]*summary 에는 실제로 한 것만 적고 `node "[^"]+" event "[^"]+" --stage research --status done --file "[^"]+"`$/);
+  assert.equal(shown(), last);
+  assert.equal(readEvents(dir).events.filter((e) => e.lfmBack).length, 2);
+  assert.equal(researchEnd(dir).code, 0);
+});
+
+test("the count is lfm's alone: nothing else the stage lacks uses it up, and an event file cannot set it", () => {
+  const dir = shortResearch("lfm 생략\n");
+  writeFileSync(join(dir, "01-research.md"), "");
+  for (let i = 0; i < 3; i++) {
+    showOf(dir);
+    assert.match(researchEnd(dir).err, /없는 것: 01-research\.md, 01-masters\.md 의 M-n 줄[^\n]*\n$/);
+  }
+  assert.ok(!readEvents(dir).events.some((e) => e.lfmBack));
+  assert.throws(() => say(dir, "research", "note", { lfmBack: 2 }), /모르는 항목 lfmBack/);
+  assert.throws(() => say(dir, "research", "note", { lfmShort: null }), /모르는 항목 lfmShort/);
 });
 
 test("init hands back one to-do line per stage with what it calls and leaves", () => {
@@ -941,6 +1005,18 @@ test("what a file manager leaves in the folder is no expected file; any other do
   assert.deepEqual(toVisual(dir).expectedChanged, [{ path: "mock/expected/.env.stdout", how: "더해짐" }]);
 });
 
+test("the state folders of OMC, OMX and git are no expected output, not even when an older record of the approval names them", () => {
+  const { dir } = approvedRun();
+  for (const name of [".omc", ".omx", ".git"]) {
+    mkdirSync(join(dir, "mock", "expected", name, "state"), { recursive: true });
+    expectedFile(dir, `${name}/state/agent-replay-1.jsonl`, "{}");
+  }
+  const log = join(dir, "events.jsonl");
+  writeFileSync(log, readEvents(dir).events.map((e) => `${JSON.stringify(e.expected ? { ...e, expected: { ...e.expected, "mock/expected/.omc/state/old.jsonl": "0" } } : e)}\n`).join(""));
+  assert.deepEqual(toVisual(dir).expectedChanged, []);
+  assert.deepEqual(items(dir), []);
+});
+
 test("a run whose mock ended without the hashes is not compared, and an event cannot carry its own", () => {
   const { dir } = approvedRun();
   const log = join(dir, "events.jsonl");
@@ -1099,7 +1175,14 @@ test("inside a stage `now` moves on with what is there: lfm, the plan's judges, 
   put(build, "05-baseline.md");
   assert.match(nowAt(build), /`Skill\("oh-my-claudecode:ralph"\)` 을 부름\. 인자: --critic=critic/);
   say(build, "build", "note", judged("ralph-reviewer"));
-  assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워/);
+  assert.match(nowAt(build), /critic 좌석 3개를 새로 띄워[^\n]*지시의 첫 줄은 글자 그대로 `critic#1 1회차`, `critic#2 1회차`, `critic#3 1회차`/);
+  say(build, "build", "note", { round: 1, verdict: { by: "critic", result: "ITERATE", seats: [1, 2, 3].map((i) => ({ id: `critic#${i}`, verdict: "ITERATE" })) } });
+  assert.match(nowAt(build), /`critic#1 2회차`/);
+  const codex = runUpTo("mock", { runtime: "codex" });
+  say(codex, "build", "started");
+  put(codex, "05-baseline.md");
+  say(codex, "build", "note", judged("ralph-reviewer"));
+  assert.match(nowAt(codex), /`task_name` 은 글자 그대로 `critic_1_r1`, `critic_2_r1`, `critic_3_r1`/);
   say(build, "build", "stopped", { reason: "x" });
   assert.match(nowAt(build), /^멈춘 실행: /);
 });
@@ -1119,6 +1202,14 @@ test("product code changed before the build is named, the build does not start o
   const dir = runUpTo("mock", { cwd, base: ".omc/ultra-chain" });
   mkdirSync(join(cwd, ".omc", "plans"), { recursive: true });
   writeFileSync(join(cwd, ".omc", "plans", "p.md"), "plan\n");
+  mkdirSync(join(cwd, "docs", ".omc", "state"), { recursive: true });
+  writeFileSync(join(cwd, "docs", "a.md"), "a\n");
+  gitIn(cwd, ["add", "docs/a.md"]);
+  gitIn(cwd, ["commit", "-q", "-m", "docs"]);
+  writeFileSync(join(cwd, "docs", ".omc", "state", "agent-replay-1.jsonl"), "{}\n");
+  assert.doesNotMatch(showOf(dir).now, /\.omc\/(?!ultra-chain)/, "a state folder inside another folder is no early change");
+  gitIn(cwd, ["reset", "-q", "--hard", "HEAD~1"]);
+  rmSync(join(cwd, "docs"), { recursive: true, force: true });
   assert.match(showOf(dir).now, /지금 할 일 하나: /, "the user's file and the state folder are no early change");
 
   writeFileSync(join(cwd, "a.txt"), "early\n");

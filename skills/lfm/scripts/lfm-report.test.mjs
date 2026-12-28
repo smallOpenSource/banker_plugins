@@ -306,12 +306,18 @@ test("부른 스킬이 있으면 걸린 check 와 그 뒤 clean 의 마지막 �
     edit("| M-2 |", "| M-3 |");
     const form = check();
     assert.equal(form.status, 1);
-    assert.ok(goesOn(form).includes(` clean "${dir}" 을 실행한 뒤 `));
+    assert.match(goesOn(form), /실패가 아니라 남은 차례임\.[^\n]*그만두지 않음\./);
     edit("| M-3 |", "| M-2 |");
     const read = check();
     assert.match(read.stdout, /^관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음/);
     goesOn(read);
     goesOn(run("fetch", dir, "주소가 아님"));
+    // 2026-12-28 Windows 세션(156w): 처음 묻는 뜻 가리기에 답하지 않고 clean 을 불러, 읽은 관행이 모두 버려짐
+    const early = run("clean", dir, file);
+    assert.equal(early.status, 1);
+    assert.match(early.stdout, /^폴더를 아직 지우지 않음\. 검사가 남아 있음\(관행 \d+줄이[^\n]*본문을 받은 쪽이 1곳[^]*\n\[다음 할 일\] [^\n]*실행함: node "[^\n]* check "/);
+    assert.match(goesOn(early), /그만두지 않음/);
+    assert.ok(existsSync(file));
     const done = run("clean", dir, file);
     goesOn(done);
     assert.match(done.stdout, /\n\[넘길 글\]\n전문가 작업 방식 조사 못 함: 검사를 마치지 못함\(관행 \d+줄이 글의 뜻과 같은지 아직 가리지 않음\)\n- https:\/\/a\.example\/gh: 본문을 받음\n- https:\/\/b\.example\/gl: HTTP 403\n\[넘길 글 끝\]\n/);
@@ -531,6 +537,12 @@ test("fetch: 연결되지 않으면 종료 1 이고, check 는 까닭을 한계�
   }, {});
   inDir((file) => assert.equal(run("fetch", dirname(file), "https://a.example/").status, 2, "new 가 만들지 않은 폴더에는 받지 않음"));
   withPages(GOOD, ({ dir }) => { for (const args of [[], ["file:///etc/hosts"], ["https://a.example/", "--find"]]) assert.equal(run("fetch", dir, ...args).status, 2, args.join(" ")); }, {});
+});
+
+test("한 쪽의 두 대목을 \" / \" 로 이은 구절은 대목마다 원문과 견줌. 원문에 없는 대목은 그대로 걸림", () => {
+  const two = (a, b) => GOOD.replace('"four steps"', () => `"${a}" / "${b}"`);
+  withPages(two("four steps", "lag spiked"), ({ check }) => assert.doesNotMatch(check().stdout, /받은 원문에 없는 구절/));
+  withPages(two("four steps", "five steps"), ({ check }) => assert.match(check().stdout, /^받은 원문에 없는 구절 1개\n[^\n]*"five steps/));
 });
 
 // Windows 의 curl 8 이 낸 글. 주소마다 시간이 달라 같은 까닭이 한 줄로 묶이지 않음. curl 대신 이 글을 내므로 OS 와 curl 의 판에 기대지 않음

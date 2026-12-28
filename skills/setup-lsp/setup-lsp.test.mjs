@@ -268,14 +268,16 @@ function jdtls(name, { before = () => {}, download = true, failNew = false } = {
   const tool = (file, body) => writeFileSync(join(bin, file), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   writeFileSync(join(src, "bin", "jdtls"), "새 판");
   assert.equal(spawnSync("tar", ["-czf", join(dir, "j.tgz"), "-C", src, "bin"]).status, 0);
-  const block = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.includes("jdtls.tar.gz"));
+  const blocks = [...SKILL.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]), block = blocks.find((b) => b.includes("jdtls.tar.gz")), swap = blocks.find((b) => b.includes("mv new "));
   tool("curl", download ? `while [ "$1" != -o ]; do shift; done; cp '${join(dir, "j.tgz")}' "$2"` : "exit 22");
   tool("sha256sum", `echo ${/grep -q ([0-9a-f]{64})/.exec(block)[1]}`);
-  if (failNew) tool("mv", 'case "$1" in */new) echo "mv: 못 옮김" >&2; exit 1;; esac; exec /bin/mv "$@"');
+  if (failNew) tool("mv", 'case "$1" in new) echo "mv: 못 옮김" >&2; exit 1;; esac; exec /bin/mv "$@"');
   before(at);
-  const r = spawnSync("bash", ["-c", block], { encoding: "utf8", env: { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` } });
-  const made = /임시 폴더: (.+)/.exec(r.stdout)[1], file = join(at, "bin", "jdtls");
-  return { failed: r.stdout.includes("✗ jdtls 를 깔지 못함"), now: existsSync(file) ? readFileSync(file, "utf8") : null, left: readdirSync(made).sort(), made };
+  const bash = (script) => spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` } }).stdout;
+  const got = bash(block), made = /임시 폴더: (.+)/.exec(got)[1], file = join(at, "bin", "jdtls");
+  // 받지 못했어도 둘째 블록까지 돌린 경우를 함께 봄. 두 번 돌려도 자리가 그대로여야 함
+  const out = got + bash(swap.replace("<찍힌 경로>", made)); bash(swap.replace("<찍힌 경로>", made));
+  return { failed: out.includes("✗ jdtls 를 깔지 못함"), now: existsSync(file) ? readFileSync(file, "utf8") : null, left: readdirSync(made).sort(), made };
 }
 const old = (at) => { mkdirSync(join(at, "bin"), { recursive: true }); writeFileSync(join(at, "bin", "jdtls"), "옛 판"); };
 const POSIX = { skip: WIN && "POSIX 셸의 블록(Linux, macOS 에서 돎)" };

@@ -657,6 +657,7 @@ function savePreviews(ctx, { entries, conflicts = [], combination = null }) {
   writeJson(join(ctx.runDir, 'previews.json'), inContract('previews', doc));
   return doc;
 }
+const saveItems = (ctx) => writeJson(join(ctx.runDir, 'items.json'), inContract('items', { ...ctx.docs.get('items.json').value, items: ctx.items }));
 function saveDecisions(ctx, decisions) {
   ctx.decisions = decisions;
   writeJson(join(ctx.runDir, 'decisions-2.json'), inContract('decisions', { ...ctx.docs.get('decisions-2.json').value, decisions }));
@@ -730,7 +731,7 @@ async function build({ runDir, stdout, stderr }) {
   work.pending = pending.map(({ item, option, reason }) => ({ item, option, reason }));
   save();
 
-  writeJson(join(runDir, 'items.json'), inContract('items', { schemaVersion: 1, items: ctx.items }));
+  saveItems(ctx);
   const settled = plan.singles.filter((j) => work.results[slot(j)]?.final && work.results[slot(j)].status !== 'wording' && !pending.some((p) => slot(p) === slot(j)));
   const entries = [...settled.map((j) => entryOf(ctx, work, j, 'single')), ...plan.alternatives.filter((j) => j.set && ['ready', 'missing'].includes(work.results[slot(j)]?.status)).map((j) => entryOf(ctx, work, j, 'alternative'))];
   ctx.decisions = settleActions({ items: ctx.items, decisions: ctx.decisions, entries });
@@ -1131,7 +1132,7 @@ async function present(ctx, { r, before, html, sets, options, conflicts, rounds,
       if (work.results[slot(j)].status === 'wording') { x.display = { ...work.results[slot(j)].display }; continue; } // build had no time to see that
       entries.push(entryOf(ctx, work, j, 'single'));
     }
-    writeJson(join(ctx.runDir, 'items.json'), inContract('items', { schemaVersion: 1, items: ctx.items }));
+    saveItems(ctx);
   });
   writeJson(join(ctx.runDir, WORK), work);
   const lost = entries.filter((e) => e.status === 'missing' && options.get(e.items[0]) === e.option);
