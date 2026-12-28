@@ -816,11 +816,23 @@ test('the Codex plugin frontmatter has no OMC but the two kept skills, which say
   }
 });
 
+test('a command\'s supporting files go beside its command skill, byte for byte', () => {
+  const m = JSON.parse(readFileSync(join(ROOT, 'codex', 'manifest.json'), 'utf8'));
+  const wants = m.surfaces.filter((s) => s.type === 'command').flatMap((s) => s.supportingFiles.map((f) => [s.name, f]));
+  assert.ok(wants.some(([n, f]) => n === 'front-qa' && f === 'front-qa-report.mjs'));
+  for (const [name, f] of wants) {
+    const made = targets().find((x) => x.rel === `codex/command-skills/${name}/${f}`);
+    assert.ok(made?.data.equals(readFileSync(join(ROOT, 'commands', name, f))), `${name}/${f}`);
+  }
+  const without = targets().filter((x) => !x.rel.endsWith('/front-qa-report.mjs'));
+  assert.deepEqual(staleOf(without), ['codex/command-skills/front-qa/front-qa-report.mjs'], 'a file dropped from the manifest is stale');
+});
+
 // Plan S11 B7: a sentence that says what a renamed skill installs is written for Codex as a whole. A name swap alone
 // made the Codex front-qa and setup send the OMX install skill to install OMC.
 test('the command skills say the Codex install skill installs OMX, and every Codex phrase still occurs in a command', () => {
   const { CODEX_PHRASES } = require('../bin/lib/command-skill.cjs');
-  const commands = readdirSync(join(ROOT, 'commands')).map((f) => readFileSync(join(ROOT, 'commands', f), 'utf8')).join('\n');
+  const commands = readdirSync(join(ROOT, 'commands')).filter((f) => f.endsWith('.md')).map((f) => readFileSync(join(ROOT, 'commands', f), 'utf8')).join('\n');
   for (const [from] of CODEX_PHRASES) assert.ok(commands.includes(from), `no command says: ${from}`);
   for (const name of ['front-qa', 'setup']) {
     const text = readFileSync(join(ROOT, 'codex', 'command-skills', name, 'SKILL.md'), 'utf8');

@@ -620,6 +620,10 @@ test('setup --codex and uninstall --codex take out only what banker installed, a
   for (const n of retired) { assert.ok(line.includes(`banker-${n}`), n); assert.ok(!has(`skills/banker-${n}`), n); }
   assert.doesNotMatch(fs.readFileSync(path.join(home, 'skills', 'banker-lineage', 'SKILL.md'), 'utf8'), /old lineage/);
   assert.doesNotMatch(run(['setup', '--codex'], dir, env).out, /no longer has/, 'a second run has none left');
+  for (const s of manifest.surfaces.filter((x) => x.type === 'command')) for (const f of s.supportingFiles) {
+    const own = fs.readFileSync(fileURLToPath(new URL(`../commands/${s.name}/${f}`, import.meta.url)));
+    assert.ok(own.equals(fs.readFileSync(path.join(home, 'skills', `banker-${s.name}`, f))), `the command skill ${s.name} brings ${f}`);
+  }
 
   const gone = run(['uninstall', '--codex'], dir, env).out;
   mine();
