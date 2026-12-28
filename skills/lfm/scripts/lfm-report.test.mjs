@@ -1970,6 +1970,42 @@ test("new 는 SKILL.md 에 적힌 인자를 모두 받아 다시 보이고, 틀�
   }
 }));
 
+// 2026-12-29 Rocky 8 의 Codex 세션(215rx): 반대 근거의 검색을 -o 로 저장만 하고 열지 않은 채 "찾지 못함" 이라 적음
+test("검색 결과를 파일로만 받고 읽지 않았으면 그 파일을 읽는 명령을 내고, 끝내 읽지 않으면 찾은 것이 아니라고 적음", () => {
+  withPages(GOOD, ({ dir, file }) => {
+    const day = join(dir, "codex", "sessions", "2026", "12", "29"), kept = join(dir, "counter-search.html"), log = [];
+    mkdirSync(day, { recursive: true });
+    const run = (cmd) => log.push(JSON.stringify({ payload: { type: "custom_tool_call", call_id: "c", name: "exec", input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)}});` } }));
+    const check = () => { writeFileSync(join(day, "rollout-x-t-1.jsonl"), log.join("\n")); return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CODEX_HOME: join(dir, "codex"), CODEX_THREAD_ID: "t-1" }, encoding: "utf8" }); };
+    const fresh = () => writeFileSync(join(dir, "told.json"), "{}"), search = (q, to) => `curl -sSL "https://www.google.com/search?q=${q}" ${to}`;
+    run("curl -sSL https://a.example/old https://b.example/x");
+    run(search("gh-ost+replica+test+incident", `-o "${kept}"`));
+    assert.match(check().stdout, /\n- 한계: 검색은 했으나 결과를 모두 파일로만 받고 읽지 않음\. 받은 파일이 없으므로 "gh-ost replica test incident" 를 다시 검색하고/);
+    // 읽은 검색이 하나도 없이 끝남
+    const before = readFileSync(file, "utf8"), end = () => { writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5, search: 2 } })); sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"])); return shared(dir, check); };
+    assert.match(sent(end().stdout), /\n- 웹 검색: 하지 않음\(검색 결과를 파일로만 받고 읽지 않음\)(?:\n|$)/);
+    writeFileSync(file, before);
+    writeFileSync(kept, "<html><script>var a = 1;</script><h3>gh-ost 사고</h3> 원인</html>");
+    run(search("zero+downtime", "| head -c 2000"));
+    fresh();
+    const { stdout } = check(), [, code, read] = /지금 실행해 결과를 읽음: node -e "([^"]+)" "([^"]+)"\. 읽은 뒤/.exec(stdout) ?? [];
+    assert.match(stdout, /\n- 공통 관행: 검색은 했으나 결과를 읽지 않음: "gh-ost replica test incident"\. /);
+    assert.doesNotMatch(stdout, /검색한 기록이 없음|한 번도 없음/);
+    assert.equal(spawnSync(process.execPath, ["-e", code, read], { encoding: "utf8" }).stdout.trim(), "gh-ost 사고 원인");
+    // 끝내 읽지 않음
+    const done = end(), text = readFileSync(file, "utf8");
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(text, /\| 찾지 않음\(검색 결과를 파일로만 받고 읽지 않음\) \|/);
+    assert.match(sent(done.stdout), /공통 관행 1줄의 반대 근거: 검색 결과를 파일로만 받고 읽지 않아 찾은 것이 아님/);
+    assert.equal(sent(check().stdout), sent(done.stdout), "되풀이해도 같음");
+    // 알려 준 명령으로 읽음
+    writeFileSync(file, before);
+    fresh();
+    run(`node -e "${code}" "${read}"`);
+    assert.doesNotMatch(check().stdout, /읽지 않음/);
+  });
+});
+
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
     withPages(text, ({ dir, check }) => {

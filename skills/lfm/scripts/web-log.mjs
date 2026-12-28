@@ -74,21 +74,90 @@ function readRow(line, asked, add) {
   for (const [, how, url, why] of line.matchAll(FETCHED)) add(url, how === '받음' ? '본문을 받음' : untimed(why || '받지 못함').slice(0, 80).trim(), how === '받음');
 }
 
-// 검색 도구에 준 말과, 셸이나 코드로 연 검색 주소의 검색어. 주소를 코드로 만든 때를 보려고 그 명령의 글도 함께 둠
-function searchedIn(line) {
+// ---------- 파일로 받은 검색 ----------
+
+// 명령의 글을 명령 하나씩으로 나누는 자리. 한 번에 부른 여러 명령(exec_command, 배열)도 나눔
+const CUT = /&&|\|\||[;\n|]|\],|(?=\bexec_command\b)|(?<=^|[\s"'`(])(?=(?:curl(?:\.exe)?|iwr|Invoke-WebRequest)\s)/i;
+const SAVED = /(?:\s-[a-zA-Z]*o[ =]\s*|\s--output[ =]\s*|\s-[Oo]ut[Ff]ile[ :]\s*|(?<![-=\d&>])>{1,2}\s*(?!&))(?:"([^"]*)"|'([^']*)'|([^\s"'`,)\]}]+))/g;
+const SAVING = /(?:\s-[a-zA-Z]*o[ =]?|--output[ =]|-OutFile[ :]?|>)\s*["']?$/i;
+const NOWHERE = /^(?:\/dev\/null|NUL|\$null)$/i;
+// 파일이 있는지나 크기만 보는 명령. 이것 뒤에 적힌 파일은 읽은 것이 아님
+const LOOKS = /(?:^|["'`([])\s*(?:(?:if|then|do|else|!)\s+)*(?:wc|ls|stat|rm|du|test|touch|mkdir|chmod|\[|Test-Path|Remove-Item|Get-Item|Get-ChildItem|New-Item)\s[^]*$/i;
+const READS = /\b(?:cat|head|tail|less|sed|awk|rg|grep|xargs|find|readdir\w*|listdir|scandir|iterdir|r?glob|walk|Get-Content|gc|python3?|node|bash|sh|ruby|perl)\b/i;
+const OURS = /[\\/]skills[\\/][^\n]*\.m?js\b/; // 이 플러그인의 스크립트. 폴더를 받아도 거기 둔 검색 결과는 읽지 않음
+const WILD = /(?:[^\s"'`,(){}*$]|\*|\$\{?\w+\}?|\{[^\s{}]*\})+/g;
+const PATCH = /\bapply_patch\b|\*\*\* Begin Patch/;
+const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 기록에는 명령이 JSON 이나 코드의 글로 들어 있음. 그 역슬래시를 풂
+const unescaped = (text) => text.replace(/\\([^])/g, (_, c) => (c === 'n' ? '\n' : c));
+const placeOf = (file) => { const at = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')); return { dir: file.slice(0, Math.max(at, 0)).replace(/\\/g, '/'), base: file.slice(at + 1) }; };
+// 두 폴더가 다른 곳임이 분명한가. 상대 경로나 변수가 들면 가릴 수 없음
+const apart = (a, b) => Boolean(a && b) && !/[$*{]|^\.\.?$/.test(a + b) && !a.endsWith(b.replace(/^\.\//, '')) && !b.endsWith(a.replace(/^\.\//, ''));
+
+// 묶음이나 변수로 적은 이름(*.html, {a,b}.html, $f.html)이 그 파일을 가리키는가. 변수면 그 자리의 말이 같은 글에 있어야 함
+function wildHit(token, before, text, { dir, base }) {
+  const at = placeOf(token);
+  if (!/[*{$]/.test(at.base) || apart(at.dir, dir) || (/^\*+$/.test(at.base) && !at.dir && !READS.test(before)) || !/[\p{L}\p{N}*]/u.test(at.base.replace(/\$\{?\w+\}?/g, ''))) return false;
+  const shape = at.base.split(/(\*|\$\{?\w+\}?|\{[^{}]*\})/).map((s, i) => (i % 2 === 0 ? literal(s) : s === '*' ? '.*' : s.indexOf(',') > 0 ? '(?:' + s.slice(1, -1).split(',').map(literal).join('|') + ')' : '(.+)')).join('');
+  const m = new RegExp('^' + shape + '$').exec(base);
+  return Boolean(m) && m.slice(1).every((v) => new RegExp('(?<![\\w.-])' + literal(v) + '(?![\\w-])').test(text));
+}
+// 나눈 명령 하나가 그 파일이나 그 폴더를 읽는가
+function partReads(part, text, place) {
+  if (OURS.test(part)) return false;
+  const used = (at) => { const before = part.slice(0, at); return !LOOKS.test(before) && !SAVING.test(before); };
+  const named = Array.from(part.matchAll(new RegExp('([^\\s"\'`,()=]*)(?<![\\w.-])' + literal(place.base) + '(?![\\w-])', 'g')));
+  const folder = new RegExp('(?<![\\w./\\\\-])' + (literal(place.dir).replace(/\//g, '[\\\\/]') || '\\.') + '[\\\\/]?(?=["\'`\\s)]|$)(?!["\'`]\\s*\\+)', 'g'); // 뒤에 이름을 이어 붙이면 그 이름으로 가림
+  if (named.some((m) => used(m.index) && !apart(placeOf(m[1]).dir, place.dir))) return true;
+  if (PATCH.test(text)) return false; // 고치는 글의 * 와 폴더는 읽는 것이 아님
+  return Array.from(part.matchAll(WILD)).some((m) => /[*{$]/.test(m[0]) && wildHit(m[0], part.slice(0, m.index), text, place) && used(m.index))
+    || (READS.test(text) && Array.from(part.matchAll(folder)).some((m) => used(m.index)));
+}
+// 이름을 코드로 이어 붙여 읽는가('/tmp/a-' + n + '.html' 과 'search')
+const joined = (text, stem) => Array.from(stem, (_, k) => k).some((k) => new RegExp('["\'`]' + literal(stem.slice(k)) + '["\'`]').test(text) && (k ? new RegExp(literal(stem.slice(0, k)) + '["\'`]').test(text) : /["'`]\.\w+["'`]/.test(text)));
+function readsFile(text, file) {
+  const place = placeOf(file), parts = text.split(CUT), rest = parts.filter((p) => !OURS.test(p)).join('\n');
+  return parts.some((part) => partReads(part, rest, place)) || joined(rest, place.base.replace(/\.\w+$/, ''));
+}
+// 검색 결과를 파일에만 둔 명령. [{ at, query, file, rest }]. rest 는 같은 글에서 그 뒤에 한 일. 검색어나 파일 이름을 코드로 만들어 가릴 수 없으면 싣지 않음
+function savedSearches(parts) {
+  return parts.flatMap((part, at) => {
+    const queries = (part.match(ADDRESS) || []).filter((u) => SEARCH.test(u)).flatMap(queriesOf), files = Array.from(part.matchAll(SAVED), (m) => m[1] || m[2] || m[3] || '-');
+    if (!queries.length || !files.length || files.some((f) => f === '-' || (!NOWHERE.test(f) && /[$`{}%*()+]|^$/.test(placeOf(f).base)))) return [];
+    return queries.map((query) => ({ at, query, file: files[0], rest: parts.slice(at + 1).join('\n') }));
+  });
+}
+
+const queriesOf = (url) => { const asked = new URLSearchParams(url.split('?')[1] || ''); return ['q', 'query', 'search_query'].map((k) => asked.get(k)).filter((s) => s && /[\p{L}\p{N}]/u.test(s)); };
+// 검색 도구에 준 말과, 셸이나 코드로 연 검색 주소의 검색어. 주소를 코드로 만든 때를 보려고 그 명령의 글도 함께 둠. unread(글, 검색) 은 파일로 받고 읽지 않은 검색인가
+function searchedIn(line, unread) {
   if (!/query|[?&]q=/.test(line)) return [];
   const row = parsed(line), action = (row.payload && row.payload.action) || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
   const tools = parts.filter((c) => c.type === 'tool_use' && c.input && /search/i.test(c.name) && c.name !== 'ToolSearch').map((c) => c.input.query);
   // 가져오기 도구로 연 검색 주소도 검색임
   const visited = parts.filter((c) => c.type === 'tool_use' && c.name === 'WebFetch' && c.input).map((c) => c.input.url).concat(action.type === 'open_page' ? action.url : []).filter((url) => SEARCH.test(url));
-  const typed = calls(row).filter((text) => REQUESTS.test(text) && SEARCH.test(text)).concat(visited);
-  const urls = typed.flatMap((text) => text.match(ADDRESS) || []).flatMap((url) => { const asked = new URLSearchParams(url.split('?')[1] || ''); return ['q', 'query', 'search_query'].map((k) => asked.get(k)); });
+  const isSearch = (text) => REQUESTS.test(text) && SEARCH.test(text);
+  const typed = calls(row).filter(isSearch).map((text) => {
+    const pieces = unescaped(text).split(CUT).filter(Boolean), left = new Set(savedSearches(pieces).filter(unread).map((s) => s.at));
+    return left.size ? pieces.filter((_, i) => !left.has(i)).join('\n') : text;
+  }).filter(isSearch).concat(visited);
+  const urls = typed.flatMap((text) => text.match(ADDRESS) || []).flatMap(queriesOf);
   return tools.concat(action.type === 'search' ? [action.query].concat(action.queries) : [], urls, typed).filter((s) => typeof s === 'string' && /[\p{L}\p{N}]/u.test(s));
 }
-// 이 대화에서 실제로 검색한 글들. 기록을 찾지 못하면 null
-export function searchedWords(env) {
-  const files = filesOf(env);
-  return files.length ? Array.from(new Set(files.flatMap((file) => fs.readFileSync(file, 'utf8').split('\n').flatMap(searchedIn)))) : null;
+// 이 대화에서 결과까지 본 검색(words)과, 결과를 파일에만 두고 읽지 않은 검색(unread, [{ query, file }]. 버렸으면 file 은 빈 글). 기록을 찾지 못하면 null
+export function searchesIn(env) {
+  const files = filesOf(env).map(linesOf), unread = new Map();
+  const textsOf = (lines) => lines.filter((l) => /tool_use|_call"/.test(l)).flatMap((l) => calls(parsed(l))).map(unescaped);
+  const words = files.flatMap((lines, n) => lines.flatMap((line, at) => {
+    const later = () => files.flatMap((other, k) => textsOf(k === n ? other.slice(at + 1) : other));
+    return searchedIn(line, ({ query, file, rest }) => {
+      if (!NOWHERE.test(file) && [rest].concat(later()).some((text) => readsFile(text, file))) return false;
+      unread.set(query, { query, file: NOWHERE.test(file) ? '' : file });
+      return true;
+    });
+  }));
+  words.forEach((w) => unread.delete(w));
+  return files.length ? { words: Array.from(new Set(words)), unread: Array.from(unread.values()) } : null;
 }
 
 // 사용자가 한 말(명령이면 그 이름과 인자까지). 도구 결과, 훅과 스킬의 글, 알림은 null
