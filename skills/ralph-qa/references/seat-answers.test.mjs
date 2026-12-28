@@ -95,6 +95,35 @@ test("a seat the author argued with inside its round keeps its first dissent, in
   assert.equal(kept(v, "answer-2-backbone-1.md"), "아직 죽는다\nVERDICT: ITERATE");
 });
 
+test("an answer that opens and ends with the same verdict line has that verdict, and a later APPROVE of the round does not lift it", (t) => {
+  const w = world(t);
+  const twice = "VERDICT: ITERATE\n\n1. [todo.mjs](/p/todo.mjs:28): 끝 줄바꿈이 붙은 날짜를 받는다. blocker 다.\n\nVERDICT: ITERATE";
+  const yes = "VERDICT: APPROVE\n\n1. blocker 없음.\n\nVERDICT: APPROVE";
+  const [parent, mine] = ["01a2b773-2ad5-70c1-b03c-3e90d548c02c", "01a2b773-b1ef-7543-809a-075ba9361898"];
+  w.claude("twice001", "p", [twice, yes], { asks: [null, "다시 보라"] });
+  w.codex(mine, parent, "/root/plan", [twice, yes]);
+  for (const ref of ["twice001", mine]) {
+    const r = add(w, 1, ref).json;
+    assert.match(r.seatLines[0], /backbone#1\(plan\) ITERATE\}$/, ref);
+    assert.match(r.problems.join("\n"), /판정을 여러 번 낸 좌석/, ref);
+    assert.equal(kept(r.dir, "answer-1-backbone-1.md"), twice, ref);
+  }
+  const file = join(w.dir, "twice.md");
+  writeFileSync(file, twice);
+  assert.match(add(w, 1, file).json.seatLines[0], /ITERATE\}$/, "a saved answer too");
+});
+
+test("an answer with two different verdicts still has none: it is asked again, and the one line that comes back counts", (t) => {
+  const w = world(t);
+  const mixed = "VERDICT: ITERATE\n고치면 된다\nVERDICT: APPROVE";
+  w.claude("mixed001", "p", [mixed]);
+  const r = add(w, 1, "mixed001");
+  assert.deepEqual([r.code, r.json.stop], [3, "seat-verdict"]);
+  assert.match(r.json.message, /판정 줄이 2개다\. 그 좌석에 판정 줄만 한 번 다시 묻고/);
+  w.claude("mixed001", "p", [mixed, "VERDICT: ITERATE"], { asks: [null, "판정 줄만 다시"] });
+  assert.match(add(w, 1, "mixed001").json.seatLines[0], /ITERATE\}$/);
+});
+
 test("ids given the wrong way round stop: the seat was told, or opened, another seat's file", (t) => {
   const w = world(t);
   const [, two, si] = w.prepare().json.seats;
@@ -276,7 +305,7 @@ test("foreground Plan seats whose results show no id: from prepare to the report
   assert.deepEqual([none.code, none.json.stop], [3, "seat-verdict"]);
   assert.match(none.json.message, /그대로 부를 명령:\nnode [^\n]* verdicts --max 5 --iter 1 --from '[^']+'$/);
   const first = recall(w, one.json.next[1], env).json;
-  assert.match(first.next[0], /blocker 만 고치고 다음 반복\(2\)을 돈다\. 코드나 시험을 고쳤으면 prepare 앞에 [^\n]*시험 명령을 시간 제한을 두고 한 번 돌린다[^\n]*spec\.md 에 review <경로> 줄로/);
+  assert.match(first.next[0], /blocker 만 고치고 다음 반복\(2\)을 돈다\. [^\n]*코드나 시험을 고쳤으면 prepare 앞에 [^\n]*시험 명령을 시간 제한을 두고 한 번 돌린다[^\n]*spec\.md 에 review <경로> 줄로/);
   assert.deepEqual(first.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
   assert.ok(first.next[3].includes(`--base 'HEAD' --id '<새 id>' --verdicts '${first.dir.replace(/\\/g, "/")}' --no-gates "문서 '검토'"`), first.next[3]);
   assert.equal(recall(w, first.next[1], env).code, 0);

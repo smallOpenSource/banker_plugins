@@ -1,7 +1,7 @@
 // Tests for seat-report.mjs: the finished head of the report and the end word of the quorum rules.
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
@@ -53,6 +53,7 @@ function judged(w, rounds, prompts = null) {
 
 test("a run with no external flag: the whole template, in its order, on stdout and in report.md", (t) => {
   const w = world(t);
+  w.session("claude-haiku-5-5");
   const v = judged(w, [[A, I, I], [A, A, A]]);
   const r = w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "문서 검토"]);
   assert.equal(r.code, 0, r.stderr);
@@ -63,7 +64,7 @@ test("a run with no external flag: the whole template, in its order, on stdout a
     "            반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}",
     "            반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}",
     "외부 전송(선언): 없음",
-    "백본(선언): type=Plan · model=claude-haiku-5-5(상속) · strength=세션 상속(low)",
+    "백본(선언): type=Plan · model=claude-haiku-5-5(상속) · strength=세션 상속(low) · 세션 모델과 같음(정족수에 셈)",
     "독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜",
     "게이트: 선언 없음(문서 검토)",
     "저자 시험(신고, 게이트 증거 아님): 미상",
@@ -207,7 +208,9 @@ test("the report reads from the gate text whether only reruns are left, and the 
   g.gate(1);
   const left = report();
   assert.equal(left.end, "ITERATE");
-  assert.match(left.text.join("\n"), /\n판정: ITERATE — [^\n]*\n {6}다음 행동: 반복 1 안에서 [^\n]*tests 2회/);
+  assert.deepEqual([left.stop, left.text], ["not-over", undefined]);
+  assert.match(left.next.join("\n"), /^반복 1 안에서 [^\n]*tests 2회/);
+  assert.equal(w.run(["report", "--dir", v, "--runtime", "claude", "--gates", g.dir, "--user-decides", "x"]).json.stop, "not-over", "reruns are the author's to do");
   both();
   assert.equal(report().end, SPENT, "a declared gate that never ran is no rerun");
   lint("git no-such-command");
@@ -215,12 +218,12 @@ test("the report reads from the gate text whether only reruns are left, and the 
   assert.equal(report().end, SPENT, "one gate waits for reruns, another fails");
   for (let i = 0; i < 3; i += 1) lint("git --version");
   both();
-  assert.match(report().text.join("\n"), /tests 2회/);
+  assert.match(report().next.join("\n"), /tests 2회/);
   writeFileSync(join(w.repo, "a.txt"), "three\n");
   assert.match(String(report().message), /마지막 gate 뒤에 작업 트리가 바뀌었다/, "reruns are for the tree the seats judged");
   writeFileSync(join(w.repo, "a.txt"), "two\n");
   g.gate(1);
-  assert.match(report().text.join("\n"), /tests 1회/);
+  assert.match(report().next.join("\n"), /tests 1회/);
   g.gate(1);
   assert.match(report().end, /^APPROVE/);
 });
@@ -244,7 +247,7 @@ test("--unproven lifts one external dissent of one iteration, and nothing else",
   for (const flags of [["--unproven", INNER[1]], ["--unproven", `1=${INNER[1]}`], ["--unproven", CODEX], ["--unproven", `2=${CODEX}`], ["--unproven", "1=external:gemini(critic)"], ["--not-session", CODEX], ["--not-session", "backbone#9(plan)"], ["--split", "gemini=2"], ["--split", "codex=x"]]) {
     assert.equal(report(...flags).stop, "seat-verdict", flags.join(" "));
   }
-  assert.match(report("--unproven", `1=${CODEX}`).text.join("\n"), /\n판정: ITERATE — 내부 2\/3, 외부 0\/1, 미해소 blocker 1 이상\(backbone#2\(critic\)\)/);
+  assert.match(report("--unproven", `1=${CODEX}`, "--user-decides", "권한").text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 권한 — 내부 2\/3, 외부 0\/1, 미해소 blocker 1 이상\(backbone#2\(critic\)\)/);
 });
 
 test("--blockers 0 is a count, and one below the record's own is not used", (t) => {
@@ -253,7 +256,66 @@ test("--blockers 0 is a count, and one below the record's own is not used", (t) 
   assert.match(run([[A, A, A]]).json.end, /^APPROVE/);
   const low = run([[A, I, A]]).json;
   assert.equal(low.end, "ITERATE");
-  assert.match(low.text.join("\n"), /알림: --blockers 0 가 풀지 않은 좌석의 수\(1\)보다 작아 쓰지 않았다/);
+  assert.match(low.notes.join("\n"), /--blockers 0 가 풀지 않은 좌석의 수\(1\)보다 작아 쓰지 않았다/);
+});
+
+test("ITERATE with rounds left gives no report but the way on; what only the user can give ends it, and is no pass", (t) => {
+  const w = world(t);
+  const v = judged(w, [[A, A, I], [A, A, I]]);
+  const call = (...flags) => w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "x", "--author-tests", "npm test, 종료 0", ...flags]);
+  const r = call();
+  assert.deepEqual([r.code, r.json.ok, r.json.stop, r.json.end, r.json.text, existsSync(join(v, "report.md"))], [3, false, "not-over", "ITERATE", undefined, false]);
+  assert.match(r.json.message, /반복 2\/5\)[^]*backbone-si#3\(critic\)[^]*사용자에게 고르게 하지 않고[^]*요청대로 좁혀 푼다\. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다[^]*--user-decides/);
+  assert.match(r.json.next[0], /다음 반복\(3\)을 돈다/);
+  assert.deepEqual(r.json.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
+  const text = call("--user-decides", "운영 DB 접근 권한이 필요함").json;
+  assert.equal(text.end, "ITERATE(사용자 결정 대기)");
+  assert.match(text.text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 운영 DB 접근 권한이 필요함 — 내부 2\/3[^\n]*\n {6}다음 행동: [^\n]*통과가 아니다\n/);
+  assert.match(w.run(["report", "--dir", judged(w, [[A, A, A]]), "--runtime", "claude", "--no-gates", "x", "--user-decides", "y"]).json.end, /^APPROVE/);
+});
+
+test("the seats' models are held to the session's own by the records: the same one counts whatever the environment says", (t) => {
+  const w = world(t);
+  const env = { CLAUDE_CODE_SUBAGENT_MODEL: "claude-haiku-5-5" };
+  const report = (dir, runtime, ...flags) => w.run(["report", "--dir", dir, "--runtime", runtime, "--no-gates", "x", ...flags], env).json;
+  const line = (r) => r.text.find((l) => l.startsWith("백본(선언)"));
+  const round = (refs) => w.run(["verdicts", "--iter", "1", ...refs.flatMap((ref, i) => ["--answer", `${INNER[i]}=${ref}`])]).json;
+  const claude = (models) => round(models.map((model, i) => w.claude(`model${i}x`, "p", ["답\nVERDICT: APPROVE"], { model })));
+  const H = "claude-haiku-5-5";
+  const unread = report(claude([H, H, H]).dir, "claude");
+  assert.match(line(unread), /확인하지 못함: backbone#1\(plan\), /);
+  assert.match(unread.end, /^APPROVE/, "not known: the rule as it was");
+  assert.equal(report(claude([H, H, H]).dir, "claude", "--not-session", INNER[0]).end, "INCONCLUSIVE");
+  w.session(H);
+  const same = claude([H, H, H]).dir;
+  assert.equal(line(report(same, "claude")), "백본(선언): type=Plan · model=claude-haiku-5-5 · strength=세션 상속(low) · CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5 · 세션 모델과 같음(정족수에 셈)");
+  const told = report(same, "claude", "--not-session", INNER[0]);
+  assert.match(told.end, /^APPROVE/);
+  assert.match(told.text.join("\n"), /알림: --not-session backbone#1\(plan\) 는 쓰지 않았다/);
+  w.session("claude-opus-5-6");
+  const other = claude([H, "claude-opus-5-6", "claude-opus-5-6"]);
+  assert.match(other.next[0], /backbone#1\(plan\)[^\n]*세션 모델 좌석이 3 미만이다/);
+  const r = report(other.dir, "claude");
+  assert.equal(r.end, "INCONCLUSIVE");
+  assert.match(line(r), / · 세션 모델\(claude-opus-5-6\)과 다름\(정족수에서 뺌\): backbone#1\(plan\) claude-haiku-5-5$/);
+  assert.match(r.text.join("\n"), /\n판정: INCONCLUSIVE — 세션 모델 좌석 2\(3 미만\) — 내부 2\/2\(세션 모델 좌석만 셈, 내부 전체 3\)/);
+});
+
+test("a Codex seat whose role is held to another model is told from the parent thread's own", (t) => {
+  const w = world(t);
+  const id = (n) => `01a2b773-${n}ad5-70c1-b03c-3e90d548c02c`;
+  w.codex(id(1), null, null, ["끝"], { model: "gpt-6.1-sol" });
+  const seats = ["gpt-6.1-sol", "gpt-6.1-sol", "gpt-6.1-sol", "gpt-6-luna"].map((model, i) => { w.codex(id(i + 2), id(1), `/root/s${i}`, ["답\nVERDICT: APPROVE"], { model }); return id(i + 2); });
+  const end = (refs) => {
+    const v = w.run(["verdicts", "--iter", "1", ...refs.flatMap((ref, i) => ["--answer", `${INNER[i]}=${ref}`])], { CODEX_THREAD_ID: id(1) }).json.dir;
+    return w.run(["report", "--dir", v, "--runtime", "codex", "--no-gates", "x"]).json;
+  };
+  const same = end(seats.slice(0, 3));
+  assert.match(same.end, /^APPROVE/);
+  assert.match(same.text.join("\n"), /세션 모델과 같음\(정족수에 셈\)\n/);
+  const role = end(seats.slice(1));
+  assert.equal(role.end, "INCONCLUSIVE");
+  assert.match(role.text.join("\n"), /세션 모델\(gpt-6\.1-sol\)과 다름\(정족수에서 뺌\): backbone-si#3\(critic\) gpt-6-luna\n/);
 });
 
 test("no seat could start: a report without a record; flags that do not fit stop", (t) => {

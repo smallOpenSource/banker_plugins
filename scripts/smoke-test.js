@@ -2053,6 +2053,9 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면[^\n]*같은 반복 안에서는 그 좌석에 반박이나 재확인을 보내지 않는다[^]*^### 4\. 반영과 종료$[^]*같은 반복 안에서 반박, 해명, 재확인을 보내지 않는다[^]*사용자 요청 문장이 그대로 들어가고[^\n]*스스로 판정한다\. 저자의 결론[^\n]*주지 않는다[^]*^## 보고 계약/m],
     // a fix grew past the README, each round found faults in what it had added (5 rounds, INCONCLUSIVE), and a wakeup set to wait for the seats rang after the report and covered it
     ['skills/ralph-qa/SKILL.md', /^4\. `APPROVE` 가 아니면 blocker 만, 어긴 문장이 요구하는 데까지만 고치고[^]*^### 4\. 반영과 종료$[^]*문서에 없는 동작을 고침에 더하지 않는다[^\n]*`저자가 정할 사항` 에 적는다[^]*blocker 로 낸 것을 저자가 참고로 낮추지 않는다[^]*^## 보고 계약/m, /이 좌석이 보고한 차이는 blocker 로 취급한다/],
+    ['skills/ralph-qa/SKILL.md', /그 설정이 있다는 것만으로 세션 모델 좌석이 아니라고 보지 않는다\. `report` 가 [^\n]*기록에서 읽어 견준다[^\n]*판정 줄을 바꾸지 않는다/, /띄우기 전에 셸에서 그 env 를 본다/],
+    ['skills/ralph-qa/SKILL.md', /^4\. [^\n]*한도가 남은 `ITERATE` 는 끝이 아니다[^]*^5\. [^\n]*`not-over` 로 멈추고[^]*^### 4\. 반영과 종료$[^]*변경을 요청대로 좁혀 푼다\. 저자가 쓴 계획의 문장은 요청이 아니다[^]*참고로 낮추지 않는다[^]*^## 보고 계약/m],
+    ['skills/all-in-one/SKILL.md', /`ITERATE` with rounds left is not its end word[^]*do not end the run or hand the user the choice/],
     ['skills/ralph-qa/SKILL.md', /깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^5\. [^\n]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/motion-graphic-make/SKILL.md', /^6\. \*\*독립 검증\*\*[^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 보고$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],
     ['skills/visual-ralph/SKILL.md', /^### 4\. [^]*깨우기\(`ScheduleWakeup`\)나 되풀이 예약\(`CronCreate`\)을 걸지 않는다[^]*^## 완료 체크리스트$[^]*보고 전에 거둔다\(`ScheduleWakeup` 의 `stop: true`, `CronDelete`\)[^\n]*마지막 보고의 글 전체를 그대로 다시 낸다/m],

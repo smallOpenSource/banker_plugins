@@ -30,6 +30,18 @@ const bad = (message) => new Stop("seat-verdict", message);
 const inner = (seat) => seat.startsWith("backbone");
 const cliOf = (seat) => /^external:([a-z]+)/.exec(seat)[1];
 
+// The internal seats of the last round by the model their records show beside the session's own.
+function modelsOf(kept, iter) {
+  const by = { same: [], other: [], unread: [] };
+  for (const a of kept) if (a.iter === iter) by[!a.model || !a.sessionModel ? "unread" : a.model === a.sessionModel ? "same" : "other"].push(a);
+  return by;
+}
+// The seats that do not count for the quorum: those the records show on another model, and those the author names where
+// the records show nothing. A run once took a set CLAUDE_CODE_SUBAGENT_MODEL for another model, though it was the same,
+// and turned its APPROVE into INCONCLUSIVE.
+const foreignOf = (models, told = []) => [...models.other.map((a) => a.seat), ...told.filter((s) => !models.same.some((a) => a.seat === s))];
+const lastRound = (rec) => rec.values.reduce((n, v) => (v.iter <= rec.max ? Math.max(n, v.iter) : n), 0);
+
 // The record as one map of seat -> verdict per iteration; the first value of a seat in an iteration is its verdict.
 function roundsOf(values) {
   const last = values.reduce((n, v) => Math.max(n, v.iter), 0);
@@ -73,14 +85,14 @@ const approveWord = (t, reasons) => {
   return `APPROVE(모델축 미커버 — ${reasons.some((r) => BY_ENVIRONMENT.includes(r)) ? "환경" : "저자 요청"})`;
 };
 
-// { end, why, next }: the end word by the 정족수 block. `gateOk` is null without --gates; `rerun` is rerunOf().
+// { end, why, next, rerun }: the end word by the 정족수 block. `gateOk` is null without --gates; `rerun` is rerunOf().
 export function endOf(t, { max, gateOk = null, rerun = null, reasons = ["no-flag"], again = null }) {
   const stops = stopsOf(t, { max, again });
   if (stops.length) return { end: "INCONCLUSIVE", why: stops.map(([w]) => w), next: [...new Set(stops.map(([, n]) => NEXT[n]))] };
   const quorum = t.sessionYes * 2 > t.session.length && !t.blockers && !t.errors;
   if (quorum && gateOk !== false) return { end: approveWord(t, reasons), why: [], next: [] };
   // nothing to fix, only passes still to be counted: the iteration is not over, so neither the limit nor a new one
-  if (quorum && rerun) return { end: "ITERATE", why: [], next: [`반복 ${rerun.iter} 안에서 같은 --iter 로 run 을 더 돌린다(${rerun.gates.join(", ")}). 그 뒤 gate 와 report 를 다시 부른다. 새 반복이 아니고 한도에 세지 않는다. 이 보고로 끝내지 않는다`] };
+  if (quorum && rerun) return { end: "ITERATE", rerun: true, why: [], next: [`반복 ${rerun.iter} 안에서 같은 --iter 로 run 을 더 돌린다(${rerun.gates.join(", ")}). 그 뒤 gate 와 report 를 다시 부른다. 새 반복이 아니고 한도에 세지 않는다. 이 보고로 끝내지 않는다`] };
   // blockers left at the limit are INCONCLUSIVE above, as gate-evidence.mjs's exhausted() says
   if (t.iters >= max) return { end: quorum ? "ITERATE(한도 소진, 원인 gate)" : "ITERATE(한도 소진)", why: [], next: [] };
   return { end: "ITERATE", why: [], next: [`반복 ${t.iters + 1} 을 돈다(한도 ${max}). 이 보고로 끝내지 않는다`] };
@@ -107,13 +119,21 @@ function seatText(t, o, reasons) {
 }
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].join(" / ");
-function backbone(o, kept, env) {
+function modelText({ same, other, unread }) {
+  if (!same.length && !other.length && !unread.length) return "";
+  if (!other.length && !unread.length) return " · 세션 모델과 같음(정족수에 셈)";
+  return [other.length ? ` · 세션 모델(${uniq(other.map((a) => a.sessionModel))})과 다름(정족수에서 뺌): ${other.map((a) => `${a.seat} ${a.model}`).join(", ")}` : "",
+    unread.length ? ` · 세션 모델과 같은지 확인하지 못함: ${unread.map((a) => a.seat).join(", ")}` : ""].join("");
+}
+
+function backbone(o, kept, env, models) {
   const type = uniq(kept.map((a) => a.type)) || (o.runtime === "codex" ? "역할 없음(spawn_agent)" : "Plan");
   const model = uniq(kept.map((a) => a.model)) || o.model || "미상";
   const strength = uniq(kept.map((a) => a.strength)) || o.strength || "미상";
   const passed = kept.length && kept.every((a) => a.inherited);
   const set = env.CLAUDE_CODE_SUBAGENT_MODEL && o.runtime === "claude" ? ` · CLAUDE_CODE_SUBAGENT_MODEL=${env.CLAUDE_CODE_SUBAGENT_MODEL}` : "";
-  return `백본(선언): type=${type} · model=${model}${passed && !set ? "(상속)" : "(상속 여부 미상)"} · strength=${passed ? `세션 상속(${strength})` : strength}${set}`;
+  const how = passed && !set ? "(상속)" : models.same.length && !models.other.length && !models.unread.length ? "" : "(상속 여부 미상)";
+  return `백본(선언): type=${type} · model=${model}${how} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
 }
 
 function axes(t, o, kept) {
@@ -188,12 +208,13 @@ function named(o, values) {
   for (const [c, n] of pairs(o.split)) if (!seated.has(c) || !/^[1-9]\d?$/.test(n)) throw bad(`--split 은 기록에 있는 외부 좌석의 '<cli>=<부분의 수>' 다: ${`${c}=${n}`.slice(0, 80)}`);
 }
 
-function noted(kept, t, o) {
+function noted(kept, t, o, models) {
   const own = kept.filter((a) => a.given === false).map((a) => `반복 ${a.iter} ${a.seat}`);
   const saved = kept.filter((a) => a.saved).map((a) => `반복 ${a.iter} ${a.seat}`);
   return [
     ...answerNotes(kept),
     o.blockers !== undefined && Number(o.blockers) < t.open.length ? `--blockers ${o.blockers} 가 풀지 않은 좌석의 수(${t.open.length})보다 작아 쓰지 않았다` : null,
+    ...(o["not-session"] || []).filter((s) => models.same.some((a) => a.seat === s)).map((s) => `--not-session ${s} 는 쓰지 않았다. 기록의 모델이 세션 모델과 같다`),
     own.length ? `prepare 가 낸 한 줄이 아닌 지시를 받은 좌석: ${own.join(", ")}` : null,
     saved.length ? `답을 저자가 저장한 파일로 받은 좌석(하위 에이전트 기록 없음): ${saved.join(", ")}` : null,
     t.outer.length === 0 || t.exact || !t.open.some((s) => !inner(s)) ? null : "외부 좌석의 반대가 실증 필터를 못 넘으면 --unproven '<반복>=<좌석>' 으로 준다",
@@ -229,21 +250,46 @@ function runtimeIn(env) {
 const RETEST = "코드나 시험을 고쳤으면 prepare 앞에 저장소의 문서나 매니페스트에 적힌 시험 명령을 시간 제한을 두고 한 번 돌린다(--gates 면 대신 게이트를 다시 돌린다). 떨어지면 고치고, 고칠 수 없으면 그 출력을 새 <d> 의 author-tests.md 로 저장해 spec.md 에 review <경로> 줄로 넣는다";
 const TESTED = "report 에 --author-tests '<마지막으로 돌린 시험 명령과 종료 코드, 또는 돌리지 않은 까닭>' 을 더한다. ";
 
+const SCOPE = "요청 범위를 넘었다는 blocker 는 변경을 요청대로 좁혀 푼다. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다. 계획과 달라진 점은 보고에 적는다";
+
+// The next round: a text, then the commands in their order.
+function goOn(o, ctx, dir, t, { run, flags, outside = "" }) {
+  const call = (command, list) => commandLine(command, list, ctx.platform);
+  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${SCOPE}. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다`,
+    call("cleanup", [["dir", o.from || "<d>"]]), call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
+}
+
 // What to call after `verdicts`, by the record it leaves: a text, then the commands in their order.
 export function nextStep(o, ctx, dir) {
   const rec = readRecord(dir);
-  const t = tally(rec.values.filter((v) => v.iter <= rec.max));
+  const foreign = foreignOf(modelsOf(readAnswers(dir), lastRound(rec)));
+  const t = tally(rec.values.filter((v) => v.iter <= rec.max), { foreign });
   const run = o.from ? readRun(o.from) : {};
   const { flags, rest } = gateFlag(run.nogates);
   const call = (command, list) => commandLine(command, list, ctx.platform);
   const ending = [call("cleanup", [["dir", o.from || "<d>"]]), call("report", [["dir", dir], ["runtime", runtimeIn(ctx.env)], ...flags]) + rest, call("cleanup", [["dir", dir]])];
   const last = `${t.iters > 1 ? `--gates 가 아니면 ${TESTED}` : ""}report 의 글을 보고에 옮긴 뒤 마지막 명령을 부른다`;
+  if (foreign.length && t.session.length < 3) return [`세션 모델과 다른 모델로 돈 좌석(${foreign.join(", ")})을 빼면 세션 모델 좌석이 3 미만이다. 차례로 부른다. ${last}`, ...ending];
   if (t.lost.length || t.session.length < 3) return [`problems 의 좌석에 답이 있으면 같은 --iter 로 마저 적는다. 끝내 없으면 차례로 부른다. ${last}`, ...ending];
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
   if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
-  return [`${outside}blocker 만 고치고 다음 반복(${t.iters + 1})을 돈다. ${RETEST}. 차례로 부른다. 새 <d> 에 short.md 와 spec.md 를 쓴 뒤 prepare 를 부르고, 앞에서 준 --agents, --lens, --author-file, --adversarial 을 같게 준다`,
-    ending[0], call("init", []), call("prepare", [["dir", "<새 d>"], ["repo", run.repo || "<저장소>"], ["base", run.base || "<기준>"], ["id", "<새 id>"], ["verdicts", dir], ...flags])];
+  return goOn(o, ctx, dir, t, { run, flags, outside });
 }
+
+// A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
+// have fixed by keeping to the request. Only what the user alone can give ends it here, with the reason in the verdict.
+function notOver(o, ctx, dir, t, end, notes, max) {
+  const left = t.blockers ? `미해소 blocker 가 있다(${t.open.join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
+  const { flags } = gateFlag(o["no-gates"]);
+  const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, flags });
+  const message = end.rerun ? "아직 끝나지 않았다. 보고를 내지 않는다. next 대로 게이트를 더 돌린다"
+    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다`;
+  return [{ ok: false, stop: "not-over", end: end.end, message, next, notes }, 3, dir];
+}
+
+// The end the user's own part gives a run with rounds left; it passes no gate.
+const waits = (o, end) => (end.end === "ITERATE" && o["user-decides"] && !end.rerun
+  ? { end: "ITERATE(사용자 결정 대기)", why: [o["user-decides"]], next: ["사용자의 답을 받은 뒤 다시 부른다. 통과가 아니다"] } : end);
 
 export async function report(o, ctx) {
   const reasons = checked(o);
@@ -252,17 +298,20 @@ export async function report(o, ctx) {
   const kept = dir ? readAnswers(dir) : [];
   named(o, rec.values);
   // the limit ends the loop: an iteration past it changes no end word
-  const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: o["not-session"], blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
+  const models = modelsOf(kept, lastRound(rec));
+  const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: foreignOf(models, o["not-session"]), blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
   const gate = await gateLines(o, ctx, t.iters);
-  const end = endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] });
+  const end = waits(o, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] }));
+  const notes = noted(kept, t, o, models);
+  if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, notes, rec.max);
   const { seatLines, countLine, problems } = reportLines(rec);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
     `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
-    backbone(o, kept, ctx.env), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...noted(kept, t, o), ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
+    backbone(o, kept, ctx.env, models), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
+    ...[...problems, ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   // asked for here, while <v> is still there: a run that removed it first could not make the report again
