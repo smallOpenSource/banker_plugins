@@ -47,6 +47,7 @@ const CASES = {
   "skills/3d-intro-build/references/verify-intro.mjs": {},
   "skills/anti-drm/scripts/anti-drm.mjs": {},
   "skills/append_wiki/wiki.mjs": {},
+  "skills/arch-diagram/check-hangul.mjs": {},
   "skills/build-testbox/scripts/browser-cell.mjs": {},
   "skills/build-testbox/scripts/testbox.mjs": {},
   "skills/codebase-video/references/cbv.mjs": {},
