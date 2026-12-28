@@ -109,9 +109,9 @@ test("md2docx.py: 본문과 제목 모두 고른 한글 글꼴을 네 자리에 
   for (const style of ["Normal", "Title", "heading 1", "heading 2", "heading 3", "heading 4", "heading 5"]) assert.deepEqual(fonts[style], want, style);
 });
 
-test("md2docx.py: 스킬의 rfp-skeleton.md 가 마크다운 기호를 남기지 않고 모든 표 행과 함께 변환된다", (t) => {
+for (const name of ["rfp-skeleton.md", "rfp-skeleton-public.md"]) test(`md2docx.py: 스킬의 ${name} 가 마크다운 기호를 남기지 않고 모든 표 행과 함께 변환된다`, (t) => {
   if (!needPython(t, python)) return;
-  const md = readFileSync(join(HERE, "..", "templates", "rfp-skeleton.md"), "utf8"), d = convert("골격", md);
+  const md = readFileSync(join(HERE, "..", "templates", name), "utf8"), d = convert("골격", md);
   const rows = md.split(/\r?\n/).filter((l) => l.startsWith("|") && !/^[|\s:-]+$/.test(l));
   assert.equal(tables(d).reduce((n, x) => n + x.rows.length, 0), rows.length);
   const text = [...lines(d).map(([, s]) => s), ...tables(d).flatMap((x) => x.rows.flat())];
