@@ -25,7 +25,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
-import { CANCEL_FIRST, baseOf, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
+import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 import { hardcoded } from "./style-tokens.mjs";
 
@@ -337,8 +337,8 @@ function endLines(dir, last) {
   return [
     "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
     `1. ralph 의 검토자에게 지금 코드를 보이고 슬롭 정리. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
-    codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify, cancel 까지 함. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
-    `3. 같은 턴에서 이 명령을 돌려 나온 글을 마지막 답으로 보냄: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
+    codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함. cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
+    `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 cancel 을 부르라고 하니, 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
   ];
 }
 
@@ -420,9 +420,15 @@ const madeLines = (dir, o) => [
   ...(codex(dir) ? [] : [costLine(repoOf(dir), process.env)]),
 ];
 
+// The report command as it was called, for after cancel. A quote or a line break in a value would not come through a shell.
+function sameReport(dir, o) {
+  const given = Object.entries(o);
+  return given.some(([, v]) => /['\r\n]/.test(v)) ? "바로 앞에 실행한 report 명령을 인자까지 그대로 다시 실행한다" : [reportOf(dir), ...given.map(([k, v]) => `--${k} '${v}'`)].join(" ");
+}
+
 function report(dir, o) {
   mkdirSync(dir, { recursive: true });
-  if (!codex(dir) && ralphOn(repoOf(dir), process.env)) return { code: 1, file: null, held: true, lines: [CANCEL_FIRST] };
+  if (!codex(dir) && ralphOn(repoOf(dir), process.env)) return { code: 1, file: null, held: true, lines: [cancelFirst(sameReport(dir, o))] };
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
   const why = left(s, o, bare);

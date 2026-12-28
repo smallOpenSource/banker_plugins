@@ -13,9 +13,10 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANCEL_FIRST, RULES, baseOf, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
+import { RULES, baseOf, cancelFirst, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
 import { approved, blocked, readReviews } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
+import { floorNote, floorOf, floorProblem } from "./test-floor.mjs";
 
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
@@ -244,10 +245,9 @@ function reviewLines({ seats, ralph, closeout }) {
     ...(closeout ? [`- 알림: OMC ralph 의 끝맺음 기록(closeout)은 거부됨(${code(closeout)}). 위 판정은 그것과 따로 검토자의 기록에서 읽음`] : [])];
 }
 
-function testLines(tests, repo) {
-  let floor;
-  try { floor = /^TEST_FLOOR=(\d+)/m.exec(readFileSync(join(repo, "scripts", "parity-gate.sh"), "utf8"))?.[1]; } catch { /* no such gate here */ }
-  return [`- 시험 수: ${tests.before && tests.after ? `${tests.before}개에서 ${tests.after}개` : UNTOLD}${floor ? `, 지금 ${code(`TEST_FLOOR=${floor}`)}` : ""}`,
+function testLines(tests, repo, dir) {
+  const floor = floorOf(repo), note = floorNote(repo, dir);
+  return [`- 시험 수: ${tests.before && tests.after ? `${tests.before}개에서 ${tests.after}개` : UNTOLD}${floor === null ? "" : `, 지금 ${code(`TEST_FLOOR=${floor}`)}${note ? `(시험 수와 맞는지 확인하지 못함: ${note})` : ""}`}`,
     ...tests.gates.filter((g) => g.command).map((g) => `- ${code(g.command)}: ${g.result || UNTOLD}`)];
 }
 
@@ -259,14 +259,14 @@ function missing(wrong) {
 }
 
 function render(run) {
-  const { items, reference, rest, unverified, plan, tests, after, wrong, stopped, repo, base } = run;
+  const { items, reference, rest, unverified, plan, tests, after, wrong, stopped, repo, base, dir } = run;
   const open = unverified?.map((x) => x.what && `${x.what}: ${x.why}. 대신 본 근거 ${at(x.evidence) || NONE}. 확인할 방법: ${x.check}`);
   return [...headLines(run), "", "## 스펙 항목", "", ...itemLines(items),
     "", `## 계획 검토(실제로 돌린 회차 ${plan.rounds || UNTOLD})`, `- Architect 의 마지막 판정 줄: ${plan.architect ? code(plan.architect) : UNTOLD}`, `- Critic 의 마지막 판정 줄: ${plan.critic ? code(plan.critic) : UNTOLD}`,
     ...(plan.agreed ? [`- 합의하지 못한 계획으로 가기로 한 사용자의 답: ${plan.agreed}`] : []), `- 계획 파일: ${plan.files.map(code).join(", ") || NONE}`,
     "", "## 스펙에 없지만 레퍼런스와 달랐던 점", ...referenceLines(reference, base),
     "", "## 더한 의존성", ...points(rest.dependencies), "", "## 자동 시험으로 확인하지 못한 부분", ...points(open),
-    "", "## 구현 검토", ...reviewLines(after), "", "## 시험과 게이트", ...testLines(tests, repo), "", "## 남은 것", ...points(rest.left),
+    "", "## 구현 검토", ...reviewLines(after), "", "## 시험과 게이트", ...testLines(tests, repo, dir), "", "## 남은 것", ...points(rest.left),
     ...(stopped && wrong.length ? ["", "## 채우지 못한 것", ...points(missing(wrong))] : [])].join("\n");
 }
 
@@ -299,8 +299,9 @@ function readData(file) {
 
 function build({ data, repo, dir, since, reviews, codex }) {
   const base = baseOf(repo, text(data.base), since), book = notebook(repo, base), items = readItems(data, book), stopped = text(data.stopped);
-  const run = { repo, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
-  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex);
+  const run = { repo, dir, base, items, stopped, cost: codex ? "" : costLine(repo, process.env), reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
+  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex), low = floorProblem(repo, dir, lastChange(repo, base));
+  if (low) book.wrong.push(low);
   return { ...run, plan, after, wrong: book.wrong, seen: book.seen };
 }
 
@@ -319,7 +320,7 @@ export function main(argv, env) {
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
   const repo = dirname(dirname(dir)), [out, rc] = answer(build({ data, repo, dir, since, reviews, codex }), file);
-  return !rc && !codex && ralphOn(repo, env) ? [CANCEL_FIRST, 1] : [out, rc];
+  return !rc && !codex && ralphOn(repo, env) ? [cancelFirst(`node "${fileURLToPath(import.meta.url)}" "${file}"`), 1] : [out, rc];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
