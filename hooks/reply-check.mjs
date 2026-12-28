@@ -133,7 +133,7 @@ function callsOf(script) {
   };
 }
 
-/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits, at}. */
+/** 기록에서 차례대로: 사용자의 새 말 {word}, Stop 훅이 막은 이유 {fed}, script 를 부른 도구의 결과 {asked, text, emits}. */
 function* eventsOf(jsonl, script) {
   const calls = callsOf(script);
   for (const line of jsonl.split('\n')) {
@@ -142,7 +142,7 @@ function* eventsOf(jsonl, script) {
     if (isNewWord(e)) yield { word: textOf(e.attachment ? e.attachment.prompt : e.message?.content) };
     if (e.type === 'assistant') for (const c of itemsOf(e, 'tool_use')) calls.add(c.id, c.input);
     if (e.isMeta && textOf(e.message?.content).startsWith(FED)) yield { fed: textOf(e.message.content) };
-    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean).map((r) => ({ ...r, at: Date.parse(e.timestamp) }));
+    if (e.type === 'user') yield* itemsOf(e, 'tool_result').map((c) => calls.result(c.tool_use_id, textOf(c.content))).filter(Boolean);
   }
 }
 
@@ -174,8 +174,7 @@ const QUIT = /^\s*(?:그만|멈춰|중단|취소|stop\b|cancel\b|\[Request inter
 const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
 
 /** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. */
-function afterRun(before, { asked, text, at }) {
-  const state = STARTED.test(text) || before.begun === null ? { ...before, begun: at } : before;
+function afterRun(state, { asked, text }) {
   if (EMITTED.test(text)) return { ...state, open: '', past: 0 };
   const file = STARTED.exec(text)?.[1] ?? state.file;
   const command = (text.match(COMMAND) ?? []).pop();
@@ -184,10 +183,10 @@ function afterRun(before, { asked, text, at }) {
   return { ...state, touched: true };
 }
 
-/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. begun 은 시작한 때. fed 는 이번 턴에 어느 훅이든 막았는지. */
+/** 인터뷰가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
 export function progressOf(jsonl) {
   const turn = { touched: false, blocks: 0, resent: 0, fed: false };
-  let state = { file: '', open: '', past: 0, begun: null, ...turn };
+  let state = { file: '', open: '', past: 0, ...turn };
   for (const e of eventsOf(jsonl, INTERVIEW)) {
     if (e.text !== undefined) state = afterRun(state, e);
     else if (e.fed !== undefined) {
@@ -231,6 +230,14 @@ const resend = (reply) => `${UNSENT_REPLY} 아래 두 표지 사이의 글을 �
   + '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. 이 확인이 있었다는 말은 하지 않습니다.\n\n'
   + `${OPEN}\n${reply}\n${CLOSE}`;
 
+/** 이번 턴의 마지막 답이 인터뷰가 아니라 그것을 부른 ultra-chain 의 글인지. 인터뷰를 시작한 때는 마지막 new 의 결과이고, 없으면 처음 부른 때. */
+function chainAnswers(input, jsonl) {
+  const rows = jsonl.split('\n').filter((l) => l.includes('interview')).map(parsed).filter((e) => e && !e.isSidechain);
+  const begun = rows.filter((e) => itemsOf(e, 'tool_result').some((c) => STARTED.test(textOf(c.content)))).pop()
+    ?? rows.find((e) => itemsOf(e, 'tool_use').some((c) => askedOf(c.input).includes(INTERVIEW)));
+  return ownsAnswer(input, Date.parse(begun?.timestamp));
+}
+
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
   const { reply, shown } = repliesOf(jsonl, script);
@@ -238,7 +245,7 @@ function reasonFor(input, script, jsonl) {
   const missing = plain(reply) && !answered(reply) ? resend(reply) : '';
   if (script !== INTERVIEW) return input.stop_hook_active ? '' : missing;
   const state = progressOf(jsonl);
-  if (ownsAnswer(input, state.begun)) return '';
+  if (chainAnswers(input, jsonl)) return '';
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';
   if (plain(reply)) return state.resent ? '' : missing;
