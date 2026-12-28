@@ -51,6 +51,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
      ```bash
      node "<F>/review-rules.mjs" "<RQ>/rules-for-review.md" "<R>"
      ```
+   - **그 출력이 새 브랜치의 명령을 내면 바로 실행한다.** 이 작업의 커밋은 그 브랜치에만 한다. 이미 쓰던 브랜치에 커밋했으면 `reset` 이나 force 로 되돌리지 않는다. 보고의 스크립트가 그대로 적는다.
    - **바로 이어, 코드를 고치기 전에 시험 수를 센다.** `<시험 명령>` 은 저장소의 시험을 모두 돌리는 명령(예: `npm test`)이다. 3단계의 `test-floor.mjs` 가 같은 명령으로 고친 뒤의 수를 세고, 완료 보고는 두 수를 그 출력에서 읽는다. 시험 수를 손으로 세어 적지 않는다.
      ```bash
      node "<F>/test-floor.mjs" "<저장소>/.omc/plans" --before '<시험 명령>'
@@ -64,7 +65,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
    - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 그 절을 먼저 읽고 그대로 판정하라고 적는다.
    - **합의는 마지막 회차의 판정 줄로만 정한다.** `ralplan` 은 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. Codex 에서 `codex-plan.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE` 인 것이다. 하나라도 아니면 Critic 만 다시 부르지 않고 둘 다 새로 부른다. `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
-3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 "`cancel` 은 6단계의 보고 명령이 부르라고 할 때만 부른다" 와 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 새 feature 브랜치(현 HEAD off). 스테이지별:
+3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 "`cancel` 은 6단계의 보고 명령이 부르라고 할 때만 부른다" 와 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 2단계에서 만든 브랜치에서 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
    - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
