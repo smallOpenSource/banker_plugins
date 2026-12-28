@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { COMPARED } from "./front-qa-report.mjs";
-import { approved, verdictOf } from "./review-records.mjs";
+import { approved, blocked, verdictOf } from "./review-records.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
@@ -220,6 +220,33 @@ test("Codex 는 이름 붙은 계획 검토자와 ralph 의 끝 줄로 봄", () 
   assert.ok(r.out.includes("`.omx/plans/page-plan.md`"));
 });
 
+// 실제 세션. Architect 가 막은 3회차 뒤에 계획을 고쳐 Critic 에게만 다시 보이고 "둘 다 승인" 이라며 구현했다.
+test("Codex 의 대체 절차는 같은 회차의 Architect 와 Critic 이 모두 승인해야 합의", () => {
+  const codex = (...plan) => { const p = project({ codex: true, seats: [...plan, ["implementation_reviewer_1", 90, [95, "VERDICT: APPROVE"]]] }); return (plan) => p.fill((d) => Object.assign(d, { ralph: "RALPH COMPLETE iter=1", plan })); };
+  const a = (n, line) => [`plan_architect_r${n}`, n * 20, [n * 20 + 5, `VERDICT: ${line}`]], c = (n, line) => [`plan_critic_r${n}`, n * 20 + 6, [n * 20 + 9, `VERDICT: ${line}`]];
+  const alone = codex(a(1, "APPROVE"), c(1, "ITERATE"), a(2, "ITERATE"), c(2, "ITERATE"), c(3, "APPROVE"));
+  assert.match(wrong(alone())[0], /^- Architect 의 마지막 판정이 승인이 아님\("VERDICT: ITERATE"\)\. codex-plan\.md 의 합의는 Architect 와 Critic 이 모두 APPROVE 인 것\. 2단계로 돌아가/);
+  assert.equal(wrong(alone({ architect: "VERDICT: APPROVE" })).length, 1, "앞 회차의 승인을 적어도 마지막 판정으로 봄");
+  assert.match(alone({ agreed: "그대로 진행해 주세요" }).out, /마지막 판정 줄: `VERDICT: ITERATE`[^]*사용자의 답: 그대로 진행해 주세요/);
+  assert.match(wrong(codex(a(1, "APPROVE"), c(1, "ITERATE"), c(2, "APPROVE"))())[0], /^- Architect 와 Critic 이 모두 승인한 회차가 없음\./);
+  assert.match(wrong(codex(a(1, "APPROVE"), c(1, "ITERATE"))())[0], /^- Critic 의 마지막 판정이 승인이 아님/);
+  assert.equal(codex(a(1, "ITERATE"), c(1, "ITERATE"), a(2, "APPROVE"), c(2, "APPROVE"))().rc, 0);
+  const untold = project({ codex: true }), told = (architect) => untold.fill((d) => Object.assign(d, { ralph: "RALPH COMPLETE iter=1", plan: { rounds: 2, architect, critic: "VERDICT: APPROVE" }, reviews: [{ by: "reviewer", verdict: "VERDICT: APPROVE" }] }));
+  assert.match(wrong(told("VERDICT: ITERATE"))[0], /^- Architect 의 마지막 판정이 승인이 아님/, "기록이 없어도 자료의 판정으로 막음");
+  assert.equal(told("VERDICT: APPROVE").rc, 0);
+});
+
+// 실제 세션. OMC 5.30 의 Architect 는 이 줄로만 판정해, 보고에 "판정 줄 없음" 이라고 적혔다.
+test("OMC 의 Architect 가 낸 architectStatus 줄을 읽고, BLOCK 이면 합의가 아님", () => {
+  const seats = (status) => [["architect", 0, [5, `좋음\n\narchitectStatus: ${status}`]], ["critic", 1, [9, "VERDICT: APPROVE"]], ...SEATS.slice(4)];
+  for (const status of ["CLEAR", "WATCH"]) {
+    const r = project({ seats: seats(status) }).fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.ok(r.out.includes(`- Architect 의 마지막 판정 줄: \`architectStatus: ${status}\``), r.out);
+  }
+  assert.deepEqual(wrong(project({ seats: seats("BLOCK") }).fill()), ['- Architect 의 마지막 판정이 막음임("architectStatus: BLOCK"). 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문']);
+});
+
 // 실제 세션의 답. 보고가 이 좌석을 빼고 "구현을 본 검토자는 아래가 전부임" 이라고 적었다.
 const HELD = "Fingerprint 일치 여부를 확인하지 못해 판정은 보류합니다. 지시대로 파일을 수정하지 않았습니다.";
 const reviewed = (r) => /아래가 전부임\n([^]*?)\n\n/.exec(r.out)?.[1].split("\n");
@@ -379,5 +406,10 @@ test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄�
   assert.equal(verdictOf("VERDICT: ITERATE\n```\nVERDICT: APPROVE\n```\n**Verdict Justification:** APPROVE"), "VERDICT: ITERATE");
   assert.equal(verdictOf("**[OKAY]**\n\n까닭"), "**[OKAY]**");
   assert.equal(verdictOf("승인합니다"), null);
-  for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false]]) assert.equal(approved(line), ok, String(line));
+  assert.equal(verdictOf("`architectStatus: CLEAR | WATCH | BLOCK` 으로 끝내라"), null, "지시를 옮긴 줄은 판정이 아님");
+  assert.equal(verdictOf("**architectStatus: WATCH**\n\n까닭"), "**architectStatus: WATCH**");
+  assert.equal(verdictOf("architectStatus: CLEAR\nVERDICT: ITERATE"), "VERDICT: ITERATE");
+  assert.equal(verdictOf("VERDICT: APPROVE\narchitectStatus: BLOCK"), "architectStatus: BLOCK", "막음이 이김");
+  assert.deepEqual(["architectStatus: BLOCK", "VERDICT: BLOCK", "**BLOCK**", "architectStatus: WATCH", null].map(blocked), [true, true, true, false, false]);
+  for (const [line, ok] of [["CRITIC VERDICT: APPROVE", true], ["**VERDICT: APPROVE (참고 2건)**", true], ["**[OKAY]**", true], ["ARCHITECT VERDICT: NOT APPROVE", false], ["VERDICT: REVISE (ITERATE)", false], [null, false], ["`architectStatus: CLEAR`", true], ["architectStatus: WATCH", false], ["architectStatus: BLOCK", false]]) assert.equal(approved(line), ok, String(line));
 });

@@ -14,7 +14,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CANCEL_FIRST, RULES, baseOf, changedAt, git, lastChange, lastProblem, ralphOn } from "./ralph-signoff.mjs";
-import { approved, readReviews } from "./review-records.mjs";
+import { approved, blocked, readReviews } from "./review-records.mjs";
 
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 const STATUSES = [MET, "미충족", "범위 한정", "후속 분리"];
@@ -36,7 +36,7 @@ const PLAN_FORM = { rounds: "<Critic 의 판정까지 받은 회차 수>", archi
 const REVIEW_FORM = [{ by: "<구현을 검토시킨 하위 에이전트의 이름>", verdict: "<그 답의 판정 줄 그대로>" }];
 const CLOSEOUT_FORM = "<`omc ralph closeout` 이 끝내 거부했을 때만 그 오류 줄 그대로>";
 const RALPH_FORM = "<ralph 가 낸 RALPH COMPLETE 줄 그대로>";
-const AGREED_FORM = "<합의하지 못한 계획으로 가자고 사용자가 답했을 때만 그 답>";
+const AGREED_FORM = "<합의하지 못한 계획으로 가자고 사용자가 답했을 때만 그 답의 원문. 이 세션의 판단이나 처음 시킨 말은 답이 아님>";
 
 // ---- the file
 
@@ -156,18 +156,29 @@ function readTests(data, book) {
     gates: gates.map((g, i) => ({ command: book.need(g.command, `tests.gates[${i}].command`), result: book.need(g.result, `tests.gates[${i}].result`) })) };
 }
 
+// Why the plan is not agreed on, or "". OMC and OMX: the Critic approved and the Architect did not block. Codex's own
+// procedure: both approved the same round. A run sent the plan it had changed for the Architect to the Critic alone,
+// and told the user that both had approved.
+function planProblem({ architect, critic, own, unseen }) {
+  if (critic && !approved(critic)) return `Critic 의 마지막 판정이 승인이 아님("${critic}")`;
+  if (own && architect && !approved(architect)) return `Architect 의 마지막 판정이 승인이 아님("${architect}"). codex-plan.md 의 합의는 Architect 와 Critic 이 모두 APPROVE 인 것`;
+  if (unseen) return "Architect 와 Critic 이 모두 승인한 회차가 없음. codex-plan.md 의 합의는 같은 회차에서 둘 다 APPROVE 인 것";
+  return blocked(architect) ? `Architect 의 마지막 판정이 막음임("${architect}")` : "";
+}
+
 /** The plan's review: from the records when they can be read, and what the file says only when it is in them. */
-function readPlan(data, book, reviews, files) {
+function readPlan(data, book, reviews, files, codex) {
   const told = record(data.plan), agreed = text(told.agreed);
   const line = (role) => {
     const said = text(told[role]);
     if (!reviews) return book.need(told[role], `plan.${role}`);
     if (said && !reviews.lines.some((x) => x.role === role && x.line === said)) book.wrong.push(`plan.${role}: 기록에 없는 판정 줄. 기록의 것은 "${reviews[role] ?? "판정 줄 없음"}"`);
-    return said || reviews[role] || "판정 줄 없음";
+    return (!reviews.own && said) || reviews[role] || "판정 줄 없음";
   };
   const plan = { rounds: reviews ? String(reviews.rounds) : book.need(told.rounds, "plan.rounds"), architect: line("architect"), critic: line("critic"), agreed, files };
   if (!files.length) book.wrong.push("계획 파일이 없음. 2단계로 돌아감");
-  if (plan.critic && !approved(plan.critic) && !agreed) book.wrong.push(`Critic 의 마지막 판정이 승인이 아님("${plan.critic}"). 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답`);
+  const { own, unseen } = reviews ?? { own: codex && /VERDICT/.test(plan.architect), unseen: false }, problem = planProblem({ ...plan, own, unseen });
+  if (problem && !agreed) book.wrong.push(`${problem}. 2단계로 돌아가 다시 판정받음. 그대로 가자고 사용자가 답했으면 plan.agreed 에 그 답의 원문`);
   return plan;
 }
 
@@ -288,7 +299,7 @@ function readData(file) {
 function build({ data, repo, dir, since, reviews, codex }) {
   const base = baseOf(repo, text(data.base), since), book = notebook(repo, base), items = readItems(data, book), stopped = text(data.stopped);
   const run = { repo, base, items, stopped, reference: readReference(data, book), unverified: readUnverified(data, book, items), rest: readRest(data, book), tests: readTests(data, book) };
-  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since)), after = readAfter(data, book, reviews, codex);
+  const plan = readPlan(data, book, reviews, planFiles(dir, repo, since), codex), after = readAfter(data, book, reviews, codex);
   return { ...run, plan, after, wrong: book.wrong, seen: book.seen };
 }
 
