@@ -216,7 +216,7 @@ test("같은 결과 파일이면 new 를 다시 불러 목록을 바꿔도 처�
     assert.match(run("check", file, first).stdout, /줄이 없음: 이중 쓰기/);
     const r = run("check", file, again);
     assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(찾은 말: <영어 이름>, <[^>]*>\)" 으로 둠/);
+    assert.match(r.stdout, /^고칠 것 1개[^]*조사 전에 적은 방법의 줄이 없음: 이중 쓰기\. 목록을 바꾸지 않고, 못 찾았으면 "자료 못 찾음\(찾은 말: <[^>]*>\)" 으로 둠/);
     const other = join(dirname(file), "other.md");
     writeFileSync(other, GOOD);
     assert.doesNotMatch(run("check", other, again).stdout, /조사 전에 적은 방법/, "다른 결과 파일은 상관없음");
