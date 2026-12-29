@@ -100,7 +100,7 @@ test("an approval.md nobody approved, or another reference.png, is no approval",
   assert.match(run("next").stdout, /reference\.png 가 승인한 그림이 아님/);
   writeFileSync(join(dir, "approval.md"), `승인 원문: ${FIRST}\nviewport: 160x120 (그림 크기에서 읽음)\n`);
   assert.match(run("next").stdout, /approve 가 쓰지 않음/);
-  assert.equal(run("report", "--ralph", "APPROVE", "--checks", "ok").status, 1);
+  assert.equal(run("report", "--ralph", "쓰이지 않는 규칙 없음", "--checks", "ok").status, 1);
 });
 
 // Codex on Windows wrote this approval.md itself, said "the image and the size the user gave are recorded as the approval",
@@ -125,7 +125,7 @@ test("the picture's pixel size is not a viewport the user gave: not in approval.
   const gate = run("next");
   assert.equal(gate.status, 3);
   assert.match(gate.stdout, /^다음 할 일: 승인\(3단계\)\. approval\.md 를 approve 가 쓰지 않음\n[^\n]*하위 에이전트에도 맡기지 않음/);
-  const report = run("report", "--ralph", "reviewer-1 승인", "--checks", "npm test 통과");
+  const report = run("report", "--ralph", "쓰이지 않는 규칙 없음", "--checks", "npm test 통과");
   assert.equal(report.status, 1);
   assert.match(report.stdout, /^\[보낼 글\]\nvisual-ralph: 미완료\n미완료 까닭: 승인: [^]*\n승인: 없음\n/);
 });
@@ -185,7 +185,7 @@ test("a verdict holds for the shot and the reference it was given for: another p
   verdict(1, 95);
   assert.equal(run("next").status, 0);
   shot(1, 10);
-  const report = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+  const report = run("report", "--ralph", "쓰이지 않는 규칙 없음", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
   assert.equal(report.status, 1);
   assert.match(report.stdout, /까닭: verdict-1\.json 없음\n/);
   assert.match(readFileSync(join(dir, "diff-1.md"), "utf8"), /결과 20,40 10x20/, "measured again");
@@ -257,7 +257,7 @@ test("a smaller size of the picture's own shape: the shot of that size is right,
   const next = run("next");
   assert.equal(next.status, 0, next.stdout);
   assert.doesNotMatch(next.stdout, /다시 찍기/);
-  const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+  const done = run("report", "--ralph", "쓰이지 않는 규칙 없음", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
   assert.equal(done.status, 0, done.stdout);
   assert.match(done.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n/);
 });
@@ -282,7 +282,7 @@ test("a picture shot at a scale of 1.25 or 1.5: the shot of its size goes throug
     assert.doesNotMatch(readFileSync(join(dir, "diff-1.md"), "utf8"), /크기가 달라|면 전체/);
     verdict(1, 97);
     assert.equal(run("next").status, 0);
-    const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+    const done = run("report", "--ralph", "쓰이지 않는 규칙 없음", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
     assert.equal(done.status, 0, done.stdout);
     assert.match(done.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n/);
   }
@@ -309,7 +309,7 @@ test("a page longer than the viewport is met at the picture's own width and scal
     assert.doesNotMatch(diff, /면 전체|다시 찍어/);
     verdict(1, 95);
     assert.equal(run("next").status, 0);
-    const done = run("report", "--ralph", "APPROVE", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
+    const done = run("report", "--ralph", "쓰이지 않는 규칙 없음", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0");
     assert.equal(done.status, 0, done.stdout);
   }
 });
@@ -323,11 +323,11 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   verdict(2, 88, { independent: false });
   const open = run("report");
   assert.equal(open.status, 1);
-  assert.match(open.stdout, /^\[보낼 글\]\nvisual-ralph: 미완료\n미완료 까닭: verdict-1\.json JSON 이 아님\. 마지막 점수 88 이 90 미만\. ralph [^\n]*없음\. 빌드와 시험[^\n]*없음\n/);
+  assert.match(open.stdout, /^\[보낼 글\]\nvisual-ralph: 미완료\n미완료 까닭: verdict-1\.json JSON 이 아님\. 마지막 점수 88 이 90 미만\. ralph 의 슬롭 정리\(--ralph\)가 없음\. ralph 검토자의 승인이 없음\(--reviewer 없음\)\. 빌드와 시험[^\n]*없음\n/);
   verdict(1, 70);
   verdict(2, 95, { independent: false });
   const out = join(dir, "..", "report.md");
-  const said = ["--ralph", "검토 architect APPROVE, 슬롭 정리 1건", "--checks", "npm test 1 통과"];
+  const said = ["--ralph", "중복 규칙 1건을 지움. index.html 만 봄.", "--checks", "npm test 1 통과"];
   for (const [more, why] of [[[], /검토자의 승인이 없음\(--reviewer 없음\)\. 빌드와 시험이 통과하지 않음\(--checks-exit 없음\)/], [["--reviewer", "none", "--checks-exit", "0"], /승인이 없음\(--reviewer none\)\n/], [["--reviewer", "approved", "--checks-exit", "3"], /까닭: 빌드와 시험이 통과하지 않음\(--checks-exit 3\)\n/]]) {
     const no = run("report", ...said, ...more);
     assert.equal(no.status, 1, more.join(" "));
@@ -337,7 +337,7 @@ test("the report: every reason it is not done, then the finished lines", (t) => 
   const r = run("report", ...said, "--reviewer", "approved", "--checks-exit", "0", "--out", out);
   assert.equal(r.status, 0, r.stdout);
   assert.equal(readFileSync(out, "utf8"), sent(r.stdout));
-  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph: 검토 architect APPROVE[^\n]* \(검토자 approved\)\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*앞이나 뒤에 바꾼 것의 설명[^\n]*덧붙이지 않음[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
+  assert.match(r.stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n승인: [^\n]*approval\.md, viewport 160x120, 사용자 말 "[^\n]*"\n판정: [^\n]*verdict-2\.json, score 95, 스샷 shot-2\.png, 독립 판정 아님\. 점수 흐름 70, 95\n판정을 받기 전에 다음 스샷을 찍은 것: shot-1\.png\nralph 의 슬롭 정리: 중복 규칙 1건을 지움\. index\.html 만 봄\.\nralph 의 검토: 검토 기록을 읽지 못함\([^\n]*\)\. 이 실행이 적은 판정은 approved\n빌드와 시험: npm test 1 통과 \(종료 코드 0\)\n비용 한도: [^\n]*\n색과 간격의 이름: 재지 못함[^\n]*\n남은 차이:\n픽셀 비교\(관측\)[^]*판정자가 적은 차이\(눈으로 본 것이 섞임\. 위의 잰 값과 어긋나면 잰 값이 맞음\):\n- 막대가 짧음\n이 보고의 파일: [^\n]*report\.md\n\[보낼 글 끝\]\n지금 할 일: 사용자는 이 출력을 보지 못함[^\n]*그대로, 언어도 그대로[^\n]*앞이나 뒤에 바꾼 것의 설명[^\n]*덧붙이지 않음[^\n]*\n마지막 답의 첫 줄은 "visual-ralph: 완료", 끝 줄은 "이 보고의 파일: [^\n]*report\.md" 이고 그 사이까지 모두 \d+줄임[^\n]*\n$/);
 });
 
 // One run named a report file that was not there; another stopped at 88 without report and wrote its own.
@@ -438,7 +438,7 @@ body { margin: 0; padding-top: 48px; background: var(--page); color: var(--ink);
 .row { gap: 16px; margin-bottom: 10px; }
 </style>
 `;
-const DONE = ["--ralph", "승인", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0"];
+const DONE = ["--ralph", "쓰이지 않는 규칙 없음", "--reviewer", "approved", "--checks", "npm test", "--checks-exit", "0"];
 
 test("colors and spacing left as bare values are the next thing to do after the 90, until they have names or a reason is written", (t) => {
   const { home, dir, run, put } = repoRun(t);
@@ -589,6 +589,63 @@ test("ralph's reviewer is told that the approved picture is no ground to reject,
   const codex = repoRun(t, { folder: ".omx" }).run("next").stdout;
   assert.match(codex, /슬롭 정리는 ralph 의 절차대로 함[^]*\[검토자에게 줄 글\]/);
   assert.doesNotMatch(codex, /oh-my-claudecode/);
+});
+
+// The record of the reviewers a run started, as either runtime keeps it: [name, role, seconds from now, answers...].
+function reviewed(home, codex, seats) {
+  const root = join(home, codex ? ".codex-test" : ".claude-test"), at = (s) => new Date(Date.now() + s * 1000).toISOString();
+  const dir = join(root, codex ? "sessions/2026/12/30" : "projects/p/session-1/subagents");
+  rmSync(root, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  seats.forEach(([name, role, s, ...answers], i) => {
+    const rows = codex
+      ? [{ type: "session_meta", timestamp: at(s), payload: { id: `t${i}`, parent_thread_id: "main-1", agent_path: `/root/${name}` } }, ...answers.map((text, k) => ({ type: "event_msg", timestamp: at(s + 1 + k), payload: { type: "task_complete", last_agent_message: text } }))]
+      : [{ type: "user", timestamp: at(s), message: { content: "검토" } }, ...answers.map((text, k) => ({ type: "assistant", timestamp: at(s + 1 + k), message: { id: `m${i}-${k}`, content: [{ type: "text", text }] } }))];
+    if (!codex) writeFileSync(join(dir, `agent-${i}.meta.json`), JSON.stringify({ agentType: role, description: name }));
+    writeFileSync(join(dir, `${codex ? "rollout" : "agent"}-${i}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n"));
+  });
+  return codex ? { CODEX_HOME: root, CODEX_THREAD_ID: "main-1" } : { CLAUDE_CONFIG_DIR: root, CLAUDE_CODE_SESSION_ID: "session-1" };
+}
+
+// A run was sent back twice and told of one rejection and an approval it had not been given.
+for (const codex of [false, true]) test(`the reviews in the report are the ones in the record, not the ones the run tells of: ${codex ? "Codex" : "Claude Code"}`, (t) => {
+  const { home, dir } = repoRun(t, codex ? { folder: ".omx" } : {}), role = "oh-my-claudecode:architect", name = (n) => (codex ? `${n}` : `${n}(architect)`);
+  const report = (seats, ...more) => {
+    const r = spawnSync(process.execPath, [SCRIPT, "report", dir, ...DONE, ...more], { encoding: "utf8", env: { ...process.env, ...reviewed(home, codex, seats) } });
+    return { ...r, text: sent(r.stdout.slice(r.stdout.indexOf("[보낼 글]"))) };
+  };
+  const three = [["review_1", role, 5, "VERDICT: REJECT"], ["review_2", role, 10, "까닭\n\nVERDICT: REJECT"], ["review_3", role, 15, "VERDICT: APPROVE"]];
+  const told = report(three, "--ralph", "Architect 검토 2회(첫 회 REJECT, 수정 후 재검토 APPROVE). 슬롭 정리: index.html 에서 고칠 것 없음. closeout deslop completed");
+  assert.equal(told.status, 0, told.stdout);
+  assert.ok(told.text.includes(`\nralph 의 슬롭 정리: 슬롭 정리: index.html 에서 고칠 것 없음. closeout deslop completed\n레퍼런스 승인 뒤의 검토(런타임 기록의 판정 줄, 시간 순):\n1. ${name("review_1")}: VERDICT: REJECT\n2. ${name("review_2")}: VERDICT: REJECT\n3. ${name("review_3")}: VERDICT: APPROVE\n빌드와`), told.text);
+  assert.match(told.stdout, /^--ralph 에서 검토의 회차나 판정을 말한 문장은 뺐음[^\n]*다시 돌림\n\[보낼 글\]/);
+  const only = report(three, "--ralph", "architect 2차 검토에서 승인");
+  assert.equal(only.status, 0);
+  assert.match(only.text, /\nralph 의 슬롭 정리: 적은 말이 검토의 회차나 판정이라 싣지 않음\n/);
+  assert.match(report(three).stdout, /^\[보낼 글\]\nvisual-ralph: 완료\n/, "nothing left out, nothing said of it");
+  const same = report([["reviewer", role, 5, "VERDICT: REJECT", "VERDICT: APPROVE"]]);
+  assert.ok(same.status === 0 && same.text.includes(`\n1. ${name("reviewer")}: VERDICT: REJECT\n2. ${name("reviewer")}: VERDICT: APPROVE\n`), same.text);
+});
+
+for (const codex of [false, true]) test(`an approval against the last verdict line is not done, and what the record cannot tell holds nothing up: ${codex ? "Codex" : "Claude Code"}`, (t) => {
+  const { home, dir } = repoRun(t, codex ? { folder: ".omx" } : {}), role = "oh-my-claudecode:architect";
+  const report = (...seats) => {
+    const r = spawnSync(process.execPath, [SCRIPT, "report", dir, ...DONE], { encoding: "utf8", env: { ...process.env, ...reviewed(home, codex, seats) } });
+    return [r.status, sent(r.stdout)];
+  };
+  for (const line of ["VERDICT: REJECT", "**REJECT**", "architectStatus: BLOCK (간격 2건만 고치면 승인 가능)", "판정: REJECT"]) {
+    const [code, text] = report(["reviewer_1", role, 5, "VERDICT: APPROVE"], ["reviewer_2", role, 10, line]);
+    assert.equal(code, 1, text);
+    assert.ok(text.startsWith("visual-ralph: 미완료\n미완료 까닭: 검토자의 마지막 판정 줄이 승인이 아니라 --reviewer approved 와 어긋남(reviewer_2"), text);
+  }
+  assert.equal(report(["reviewer", role, 5, "VERDICT: REJECT"])[0], 1);
+  for (const line of ["VERDICT: APPROVE (앞 판정: REJECT 는 풀림)", "**APPROVE**", "> APPROVED", "architectStatus: CLEAR", "architectStatus: WATCH (명도비)", "최종 판정: APPROVE"]) assert.equal(report(["reviewer", role, 5, line])[0], 0, line);
+  const [none, text] = report();
+  assert.ok(none === 0 && /\nralph 의 검토: 검토 기록을 읽지 못함\([^\n]*\)\. 이 실행이 적은 판정은 approved\n/.test(text), text);
+  const [mute, said] = report(["reviewer", role, 5, "VERDICT: APPROVE"], ["code_review", role, 10, "살펴봤음"]);
+  assert.ok(mute === 0 && /\n2\. code_review[^\n]*: 판정 줄 없음\n/.test(said), said);
+  const [other, seen] = report(["ralph_reviewer", role, 5, "VERDICT: APPROVE"], ["slop_check", "oh-my-claudecode:code-reviewer", 10, "VERDICT: REJECT"]);
+  assert.ok(other === 0 && /\n남은 것: 마지막 판정 줄이 승인이 아님\(slop_check[^\n]*: VERDICT: REJECT\)\. [^\n]*가리지 못함\n/.test(seen), seen);
 });
 
 // The record Claude Code keeps of a session, in a config folder of its own: [type, text or rows of a sub-agent].
