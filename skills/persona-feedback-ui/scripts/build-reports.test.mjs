@@ -982,7 +982,7 @@ test('report asks for the slides of a screen that has none, and leaves no page',
   await rm(join(dir, 'briefing/S02.json'));
   const r = await pf(dir, 'report');
   assert.deepEqual([r.code, existsSync(join(dir, 'out', F01)), existsSync(join(dir, 'out', F02))], [1, false, false]);
-  assert.match(r.err, /장이 없는 화면: S02\. briefing\/S02\.json 을 쓰고 briefing shoot 를 실행한 뒤 이어감/);
+  assert.match(r.err, /장이 없는 화면: S02\. briefing\/S02\.json 을 references\/briefing\.md 대로 쓰고, briefing shoot 와 장의 검토를 마친 뒤 이어감/);
 });
 
 test('report refuses unknown arguments, a run without an answer and a run without comparison', async (t) => {
