@@ -34,10 +34,11 @@ const OUT = 'out/presentational.html', INDEX = 'shots/briefing/index.json', PAGE
 
 // ---------- the two reports ----------
 
-/** A report as its parts: `head`, what stands above the first heading, and the text below each heading by the id of the heading. */
+/** A report as its parts: `head`, what stands above the first heading, `names`, the headings by their ids, and the text below each heading by its id. */
 function reportOf(runDir, file) {
   const { markup } = partsOf(readFileSync(join(runDir, 'out', file), 'utf8')), [body] = markup.slice(markup.indexOf('</h1>') + 5).split('<p class="note"><a href="#top">'), [above, ...rest] = body.split('<h2 id="');
   return { test: above.includes(TEST_ANSWER), head: above.replace(/<nav[^]*?<\/nav>|<div class="legend"[^]*?<\/div>/g, '').replace(`<p class="warn"><b>${TEST_ANSWER}</b></p>`, ''), // the page has the mark of a test, and no numbers in its pictures
+    names: Object.fromEntries(rest.map((s) => [s.slice(0, s.indexOf('"')), textOf(s.slice(s.indexOf('>') + 1, s.indexOf('</h2>')))])),
     ...Object.fromEntries(rest.map((s) => [s.slice(0, s.indexOf('"')), s.slice(s.indexOf('</h2>') + 5)])) };
 }
 const reportsOf = (runDir) => [FILES.proposals, FILES.feedback].map((f) => reportOf(runDir, f));
@@ -54,9 +55,11 @@ function toldOf(feedback, id) {
   const [person, seen, object, text, , evidence] = cellsOf(pieceOf(feedback.all, `<tr id="syn-${id}">`, '</tr>')), own = `<li data-opinion="${id}">`, at = ['screens', 'wide', 'unplaced'].find((k) => feedback[k]?.includes(own));
   return { person, seen, object, text, evidence, note: /<span class="note">([^]*?)<\/span>/.exec(pieceOf(feedback[at], own, '</li>'))[1], heading: at === 'screens' ? '' : feedback[at].slice(0, feedback[at].indexOf(own)).split('<p class="note">').at(-1).split('</p>')[0] };
 }
-/** The parts of the reports that belong to no slide: [{ title, html }]. */
+const PLACED = [['facts', 'list', 'items', 'open', 'excluded', 'document', 'limits'], ['observations', 'summary', 'screens', 'wide', 'unplaced', 'all', 'limits']];
+/** The parts of the reports that belong to no slide: [{ title, html }]. A part that this file does not know is one of them. */
 const recordOf = (improve, feedback) => [['두 문서의 표시', `${improve.head}${feedback.head}<p>${pieceOf(feedback.all, '<caption>', '</caption>').slice(9)}</p>`], ['핵심 사실', improve.facts], ['실제 사용자 관찰', feedback.observations], ['구현하지 않은 항목', improve.open], ['항목으로 만들지 않은 지적', improve.excluded],
-  ['문서 전체에 적용한 변경', improve.document], ['개선제안의 한계', improve.limits], ['페르소나 피드백의 한계', feedback.limits]].filter(([, html]) => html).map(([title, html]) => ({ title, html }));
+  ['문서 전체에 적용한 변경', improve.document], ['개선제안의 한계', improve.limits], ['페르소나 피드백의 한계', feedback.limits],
+  ...[improve, feedback].flatMap((report, i) => Object.entries(report.names).filter(([id]) => !PLACED[i].includes(id)).map(([id, title]) => [title, report[id]]))].filter(([, html]) => html).map(([title, html]) => ({ title, html }));
 
 /** The address of a screen that a window can open: the fragment, when there is nothing else. static-server.mjs puts folders before the address of a single-mockup file, whose other pages have no fragment of their own. */
 const placeIn = (route) => route.replace(/^\/(?:_pf\/)*/, '');
@@ -224,9 +227,9 @@ export function briefingProblems(runDir, html = fromOut(runDir)) {
   }
 
   // everything else that the reports say
-  for (const { title, html: said } of recordOf(improve, feedback)) need(same(said, record.find((r) => r.title === title)?.html), `검토 기록의 ${title}: 글이 보고서와 다름`);
+  for (const { title, html: said } of recordOf(improve, feedback)) need(record.some((r) => r.title === title && same(said, r.html)), `검토 기록의 ${title}: 글이 보고서와 다름`);
   const have = tight([...linesOf(written), ...groups.map((g) => g.name), ...screens.map((s) => `${s.id} ${data.screens[s.id]?.title}`), ...slides.flatMap((s) => [s.caption, s.opinion?.text ?? '', s.opinion?.unplaced ?? ''])].join('\n'));
-  for (const [i, { test, head, list, summary, ...sections }] of reports.entries())
+  for (const [i, { test, names, head, list, summary, ...sections }] of reports.entries())
     for (const line of new Set(linesOf(withoutState([head, ...Object.values(sections)].join('')).replace(SEEN_ELSEWHERE, '')))) need(have.includes(tight(line)), `0${i + 1} 의 글이 없음: ${line.slice(0, 120)}`);
   return out;
 }
@@ -242,6 +245,9 @@ function pictureProblems(runDir, wanted, taken) {
   return wanted.map((s) => taken.get(s.name)).filter((t) => hashPath(join(runDir, t.file)) !== t.sha256).map((t) => `그림이 없거나 찍은 뒤 바뀜: ${t.file}. briefing shoot 를 다시 실행`);
 }
 
+/** What to do when the page just made says other things than the reports. No slide can mend that. */
+const MISREAD = '보고서와 다르거나 보고서에서 읽지 못한 글은 장을 고쳐서 풀리지 않음. report 와 mirror 를 다시 실행하고 briefing build 를 다시 실행해도 같으면 이 스킬의 결함이니 그 글을 사용자에게 그대로 알림';
+
 function assemble(runDir, { stdout, stderr }) {
   const open = openWording(runDir);
   if (open.length) return tellProblems(open, stderr);
@@ -253,7 +259,11 @@ function assemble(runDir, { stdout, stderr }) {
   if (canSkip(runDir, 'briefing', inputs).skip) { stdout.write('입력과 출력이 그대로라 브리핑을 다시 만들지 않음\n'); return 0; }
   beginPhase(runDir, 'briefing', inputs);
   const html = briefingPage(runDir, data, new Map(wanted.map((s) => [s.name, taken.get(s.name)]))), problems = briefingProblems(runDir, html);
-  if (problems.length) return tellProblems(problems, stderr);
+  if (problems.length) {
+    const code = tellProblems(problems, stderr);
+    if (problems.some((p) => /보고서(?:와 다름|로는|의 경로와)|0[12] 의 글이 없음|읽지 못함|자세히에 없는 글/.test(p))) stderr.write(`${MISREAD}\n`);
+    return code;
+  }
   writeFileAtomic(join(runDir, OUT), html);
   const exposed = exposures(runDir, [OUT], { originals: true });
   if (exposed.length) return tellProblems(exposed, stderr);

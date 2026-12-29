@@ -151,6 +151,41 @@ describe('the briefing in a browser', { skip: SKIP, timeout: 600000 }, () => {
     clean(r);
   }));
 
+  test('on a narrow page the keys scroll to the words below before they move on, and the others move at once', () => briefing(async (r) => {
+    const top = () => r.page.run(() => document.scrollingElement.scrollTop);
+    await r.page.press('PageDown');
+    await r.until(async () => await top() > 0, 'the page scrolls');
+    assert.equal(await r.count(), '2 / 10');
+    await r.page.run(() => scrollTo(0, document.scrollingElement.scrollHeight));
+    await r.page.press('PageDown');
+    assert.deepEqual([await r.count(), await top()], ['3 / 10', 0]);
+    await r.page.press('ArrowUp');
+    assert.equal(await r.count(), '2 / 10', 'nothing is above');
+    await r.page.press('ArrowRight');
+    assert.equal(await r.count(), '3 / 10');
+  }, { hash: '#2', viewport: { ...WIDE, w: 800, h: 600 } }));
+
+  test('a window that the keyboard opened gives its button back, and one that the mouse opened does not', () => briefing(async (r) => {
+    const focused = () => r.page.run(() => document.activeElement.id || document.activeElement.tagName), shut = () => r.until(() => r.page.run(() => !document.querySelector('dialog[open]')), 'the window is closed');
+    for (const id of ['record', 'toc']) {
+      await r.page.run((name) => document.getElementById(name).focus(), id);
+      await r.page.press('Enter');
+      await r.page.press('Escape');
+      await shut();
+      assert.equal(await focused(), id);
+      await r.page.click(`#${id}`);
+      await r.page.press('Escape');
+      await shut();
+      await r.until(async () => await focused() === 'BODY', 'the space bar goes to the next slide');
+    }
+  }));
+
+  test('the button for the whole screen is there only where the browser can do it', async () => {
+    const hidden = (r) => r.page.run(() => document.getElementById('full').hidden);
+    await briefing(async (r) => assert.equal(await hidden(r), !await r.page.run(() => document.fullscreenEnabled)));
+    await briefing(async (r) => { assert.equal(await hidden(r), true); assert.equal(await r.count(), '1 / 10'); clean(r); }, { page: html.replace('<script>', '<script>Object.defineProperty(Document.prototype, "fullscreenEnabled", { value: undefined });') });
+  });
+
   test('the window opens at the screen of the slide, also when it is opened again as soon as it is closed', async () => {
     const again = (r) => r.page.run(async () => { const press = () => document.querySelector('[data-page="mock"]').click(); press(); document.getElementById('live').close(); press(); await new Promise((f) => { setTimeout(f, 300); }); return document.querySelectorAll('#live .frame iframe').length; });
     await briefing(async (r) => {

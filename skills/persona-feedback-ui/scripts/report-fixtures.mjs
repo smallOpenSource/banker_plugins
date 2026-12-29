@@ -113,7 +113,7 @@ export function shootBriefing(dir) {
   writeJson(join(dir, 'shots/briefing/index.json'), { schemaVersion: 1, source: data.source, shots: shotsOf(data).map(({ name, input, viewport, targets }, i) => {
     const file = `shots/briefing/${input.slice(0, 12)}.png`, bytes = png([i * 9, 90, 90], { x: 0, y: 0, w: 4, h: 4 }, { w: 4, h: 4 });
     put(dir, file, bytes);
-    return { name, file, sha256: sha256(bytes), input, viewport: viewport.id, top: 10 * i, height: 400, boxes: Object.fromEntries(targets.flat().map((s) => [s, Object.values(boxes[s])])) };
+    return { name, file, sha256: sha256(bytes), input, viewport: viewport.id, width: viewport.w, dpr: viewport.dpr, top: 10 * i, height: 400, boxes: Object.fromEntries(targets.flat().map((s) => [s, Object.values(boxes[s])])) };
   }) });
 }
 

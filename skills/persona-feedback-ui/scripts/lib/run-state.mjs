@@ -99,7 +99,12 @@ export const titleOf = (html) => (/<title[^>]*>([^<]*)/i.exec(html)?.[1] ?? '').
   return code && code <= 0x10ffff ? String.fromCodePoint(code) : all;
 }).trim();
 
-export const readRun = (runDir) => readJson(join(runDir, 'run.json'));
+/** run.json of a run. One that an earlier version made lacks a phase of now, and cannot go on. */
+export function readRun(runDir) {
+  const run = readJson(join(runDir, 'run.json')), lacks = run.phases ? PHASES.filter((name) => !run.phases[name]) : [];
+  if (lacks.length) throw new PfError(`앞선 판으로 만든 실행 폴더라 이어 갈 수 없음. 그때 없던 단계: ${lacks.join(', ')}. 이 폴더는 그대로 두고 start <목업.html> 로 새로 시작`, 2);
+  return run;
+}
 
 /** The run folder of a command: --run <dir>, or cwd when it holds run.json. */
 export function resolveRun({ options = {}, cwd }) {

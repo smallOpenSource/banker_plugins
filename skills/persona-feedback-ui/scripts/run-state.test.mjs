@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRun, validate } from './lib/schema.mjs';
 import * as rs from './lib/run-state.mjs';
 import { ENTRY_ENV } from '../../../scripts/test-fixtures/node-version.mjs';
-import { COMMANDS } from './pf.mjs';
+import { COMMANDS, main } from './pf.mjs';
 
 // chmod does not stop root, and on Windows it does not stop writing into a folder.
 const NO_LOCK = (process.platform === 'win32' || process.getuid() === 0) && 'a folder cannot be made read-only here (Windows or root)';
@@ -422,6 +422,20 @@ test('start refuses bad arguments and creates no run folder', async (t) => {
   for (const observations of ['cp949.txt', 'utf16.txt', 'ascii16.txt']) await refuse({ observations }, ['a.html'], /UTF-8 이 아닌 관찰 파일: .*UTF-8 로 다시 저장/);
   await refuse({ resume: '.' }, [], /실행 폴더가 아님/);
   assert.equal(existsSync(join(root, 'persona-feedback')), false);
+});
+test('a run folder of an earlier version stops with the reason and what to do, and no command changes it', async (t) => {
+  const { root, dir } = setup(t), file = join(dir, 'run.json'), old = rs.readJson(file), said = /앞선 판으로 만든 실행 폴더라 이어 갈 수 없음\. 그때 없던 단계: briefing\. 이 폴더는 그대로 두고 start <목업\.html> 로 새로 시작/;
+  delete old.phases.briefing;
+  rs.writeJson(file, old);
+  const was = readFileSync(file, 'utf8');
+  for (const work of [rs.goOn, rs.nextPhase, (d) => rs.updateRun(d, () => {})]) assert.throws(() => work(dir), { exitCode: 2, message: said });
+  for (const argv of [['start', '--resume', dir], ['reviews', '--run', dir], ['briefing', 'build', '--run', dir]]) {
+    let err = '';
+    const code = await main(argv, { cwd: root, stdout: { write() {} }, stderr: { write: (s) => { err += s; } } });
+    assert.equal(code, 2, argv[0]);
+    assert.match(err, said, argv[0]);
+  }
+  assert.equal(readFileSync(file, 'utf8'), was);
 });
 test('start --resume refuses other arguments even for a real run folder', async (t) => {
   const { root, dir } = setup(t);

@@ -155,6 +155,10 @@
 
   // ---------- the window ----------
 
+  let byMouse = false; // whether the mouse was used last. The space bar would then press the button that opened a window; the keyboard goes on from that button
+  addEventListener('click', (e) => { byMouse = e.detail > 0; }, true);
+  const leave = () => { if (byMouse) document.activeElement?.blur(); };
+
   const live = $('live'), frame = live.querySelector('.frame');
   const BAR = (() => { const e = el('div'); e.style.cssText = 'position:absolute;visibility:hidden;width:100px;height:100px;overflow:scroll'; document.body.append(e); const n = 100 - e.clientWidth; e.remove(); return n; })();
   /** Draws the screen at its own width and makes it smaller to fit, so that a wide layout stays as it is. */
@@ -180,7 +184,7 @@
   live.addEventListener('close', () => {
     if (live.open) return; // it comes late, and the window may be open again
     frame.replaceChildren();
-    document.activeElement?.blur(); // or the space bar would press the button that opened the window
+    leave();
   });
   live.addEventListener('click', (e) => { if (e.target === live) live.close(); });
   $('liveClose').onclick = () => live.close();
@@ -191,8 +195,8 @@
 
   const sheet = $('sheet'), text = sheet.querySelector('.text'), block = (html) => { const e = el('div'); e.innerHTML = html; return e; };
   function openSheet(name, ...nodes) { $('sheetName').textContent = name; text.replaceChildren(...nodes); sheet.showModal(); text.scrollTop = 0; text.focus({ focusVisible: false }); }
-  /** A line of a list that leads to slide i. */
-  function lineTo(i, ...nodes) { const li = el('li'), b = el('button'); b.type = 'button'; b.append(...nodes); b.onclick = () => { sheet.close(); show(i); }; li.append(b); return li; }
+  /** A line of a list that leads to slide i. The keys go on from the slide, not from the button that opened the list. */
+  function lineTo(i, ...nodes) { const li = el('li'), b = el('button'); b.type = 'button'; b.append(...nodes); b.onclick = () => { byMouse = true; sheet.close(); show(i); }; li.append(b); return li; }
   function openDetail(s) {
     const { title: name, note } = screens[s.screen], nodes = [], told = s.items.filter((id) => details.items[id]);
     if (s.opinion) nodes.push(el('h2', '', `의견 ${s.opinion.id}`), el('p', 'pq', s.opinion.text), block(details.opinions[s.opinion.id]));
@@ -221,7 +225,7 @@
   $('toc').onclick = openContents;
   $('record').onclick = openRecord;
   $('sheetClose').onclick = () => sheet.close();
-  sheet.addEventListener('close', () => document.activeElement?.blur());
+  sheet.addEventListener('close', leave);
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
   // ---------- moving ----------
@@ -230,13 +234,21 @@
   $('prev').onclick = () => show(at - 1);
   $('next').onclick = () => show(at + 1);
   $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+  $('full').hidden = !document.fullscreenEnabled;
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? '전체 화면 끝내기' : '전체 화면'; });
   const MOVE = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 };
+  const UP_DOWN = ['ArrowDown', 'PageDown', ' ', 'ArrowUp', 'PageUp'];
+  /** Whether a narrow page, whose words stand below the screens, has more to show that way. */
+  function scrolls(way) { const { scrollTop, scrollHeight } = document.scrollingElement; return innerWidth <= 860 && (way > 0 ? scrollTop + innerHeight < scrollHeight - 1 : scrollTop > 1); }
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return;
     if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a')) return; // it presses the button that has the focus
-    if (e.key in MOVE) { e.preventDefault(); show(at + (e.key === ' ' && e.shiftKey ? -1 : MOVE[e.key])); }
-    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); show(e.key === 'Home' ? 0 : slides.length - 1); }
+    if (e.key in MOVE) {
+      const way = e.key === ' ' && e.shiftKey ? -1 : MOVE[e.key];
+      if (UP_DOWN.includes(e.key) && scrolls(way)) return; // the browser scrolls
+      e.preventDefault();
+      show(at + way);
+    } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); show(e.key === 'Home' ? 0 : slides.length - 1); }
   });
   addEventListener('click', (e) => { if (e.detail && !document.querySelector('dialog[open]')) document.activeElement?.blur(); }); // after the mouse, the space bar and Enter go to the next slide
   addEventListener('hashchange', () => { if (ALONE.test(location.hash)) location.reload(); else show(fromAddress()); });

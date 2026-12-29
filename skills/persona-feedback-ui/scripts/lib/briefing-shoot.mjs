@@ -105,10 +105,10 @@ async function takeAll(runDir, { run, format }, todo, keep) {
 
 /** One side of a slide for the one who looks at it: the picture, and its size and the boxes in pixels of the picture. */
 function pictureOf(data, slide, side, made) {
-  const shot = shotOf(data, slide, side), { file, sha256: sha, top, height, boxes } = made.get(shot?.name) ?? {};
+  const shot = shotOf(data, slide, side), { file, sha256: sha, width, dpr, top, height, boxes } = made.get(shot?.name) ?? {};
   if (!shot) return null;
-  const { w, dpr } = shot.viewport, pixels = (list) => list.map((n) => Math.round(n * dpr));
-  return { file, sha256: sha, size: pixels([w, height]), boxes: Object.fromEntries(slide[side].flat().map((s) => { const [x, y, bw, bh] = boxes[s]; return [s, pixels([x, y - top, bw, bh])]; })) };
+  const pixels = (list) => list.map((n) => Math.round(n * dpr));
+  return { file, sha256: sha, size: pixels([width, height]), boxes: Object.fromEntries(slide[side].flat().map((s) => { const [x, y, bw, bh] = boxes[s]; return [s, pixels([x, y - top, bw, bh])]; })) };
 }
 /** Makes the rows of the slides to look at, and says what comes next. */
 function tellLook(runDir, data, taken, stdout) {
@@ -125,16 +125,19 @@ async function shoot(runDir, { screens, stdout, stderr }) {
   const data = readBriefing(runDir, { screens }), shots = shotsOf(data), known = existsSync(join(runDir, INDEX)) ? readJson(join(runDir, INDEX)).shots : [];
   const made = new Map(known.filter((s) => hashPath(join(runDir, s.file)) === s.sha256).map(({ name, ...rest }) => [rest.input, rest]));
   const wanted = new Map(shots.map((s) => [s.input, s])), todo = [...wanted.values()].filter((s) => !made.has(s.input));
+  /** The record of what is there. Until every picture is taken the older lines stay, so that the next run finds their pictures. */
+  const record = (whole) => {
+    const taken = shots.filter((s) => made.has(s.input)).map((s) => ({ name: s.name, ...made.get(s.input) })), names = new Set(taken.map((s) => s.name));
+    return { taken, index: { schemaVersion: 1, source: data.source, shots: [...taken, ...known.filter((s) => !names.has(s.name) && (!whole || (screens && !screens.includes(s.name.split('-')[1]))))] } };
+  };
   const failed = todo.length ? await takeAll(runDir, data, todo, ({ input, viewport }, { bytes, ...place }) => {
     const file = `${DIR}/${input.slice(0, 12)}.${data.format}`;
     writeFileAtomic(join(runDir, file), bytes);
-    made.set(input, { file, sha256: sha256(bytes), input, viewport: viewport.id, ...place });
+    made.set(input, { file, sha256: sha256(bytes), input, viewport: viewport.id, width: viewport.w, dpr: viewport.dpr, ...place });
+    writeJson(join(runDir, INDEX), record(false).index); // a run that is cut off keeps what it has taken
   }) : new Map();
 
-  const taken = shots.filter((s) => made.has(s.input)).map((s) => ({ name: s.name, ...made.get(s.input) })), names = new Set(taken.map((s) => s.name));
-  // After a failure the older lines stay, so that the next run finds their pictures.
-  const others = known.filter((s) => !names.has(s.name) && (failed.size || (screens && !screens.includes(s.name.split('-')[1]))));
-  const index = { schemaVersion: 1, source: data.source, shots: [...taken, ...others] }, wrong = validate('briefing-shots', index);
+  const { taken, index } = record(!failed.size), wrong = validate('briefing-shots', index);
   if (wrong.length) throw new PfError(`${INDEX} 이 계약에 맞지 않음. ${wrong.slice(0, 5).join(', ')}`);
   writeJson(join(runDir, INDEX), index);
   const files = new Set(index.shots.map((s) => s.file.slice(DIR.length + 1)));

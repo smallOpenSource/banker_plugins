@@ -211,6 +211,19 @@ describe('the pictures of a briefing', { skip: SKIP }, () => {
     slides(dir, (list) => { list.length -= 2; for (const s of list) if (['gone', 'late'].includes(s.state)) s.cur = [['#task-sort']]; else if (s.state === 'veil') s.cur = s.aft = []; });
     assert.deepEqual(await again(), ['aft-S01-veil', 'cur-S01-gone', 'aft-S01-plain'], 'cur-S01-veil and cur-S01-late still have theirs');
   });
+  test('each picture is in the record as soon as it is taken, and a run that was cut off goes on from there', SLOW, async () => {
+    const all = Object.keys(records(dir)).sort();
+    for (const f of readdirSync(join(dir, DIR))) removeFile(join(dir, DIR, f));
+    let early = null, busy = true;
+    const work = shoot(dir).finally(() => { busy = false; });
+    while (busy && !early) { if (existsSync(join(dir, INDEX))) early = read(dir, INDEX); await new Promise((f) => { setTimeout(f, 10); }); }
+    assert.equal((await work).code, 0);
+    assert.ok(early?.shots.length > 0 && early.shots.length < all.length, `${early?.shots.length} of ${all.length}`);
+    assert.deepEqual(validate('briefing-shots', early), []);
+    assert.deepEqual(Object.keys(records(dir)).sort(), all);
+    writeJson(join(dir, INDEX), early);
+    assert.deepEqual((await again()).sort(), all.filter((name) => !early.shots.some((s) => s.name === name)));
+  });
   test('--screens leaves the pictures of the other screens as they are', SLOW, async () => {
     const was = records(dir);
     slides(dir, (list) => { list.find((s) => s.state === 'gone').cur = [['#task-clear']]; });

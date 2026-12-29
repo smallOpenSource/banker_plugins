@@ -101,7 +101,7 @@ function sample() {
       pixelChecks: [{ screen: 'S01', state: 'a', changedShare: 0.01, excludedShare: 0.02, unexplained: 0 }], removedRecords: [], skipped: [] },
     'recheck.json': { schemaVersion: 1, checks: [{ item: 'S01-1', order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: '문구 확인' }] },
     'briefing/S01.json': { schemaVersion: 1, slides: [slide('a', { items: ['S01-1'] }), spoken('O01'), spoken('O02'), slide('b')] },
-    'shots/briefing/index.json': { schemaVersion: 1, source: { cur: BASE, aft: MODIFY }, shots: [{ name: 'cur-S01-a', file: `shots/briefing/${H('in').slice(0, 12)}.webp`, sha256: H('picture'), input: H('in'), viewport: 'desktop', top: 0, height: 900, boxes: { '#save': [40, 120, 96, 32.5] } }] },
+    'shots/briefing/index.json': { schemaVersion: 1, source: { cur: BASE, aft: MODIFY }, shots: [{ name: 'cur-S01-a', file: `shots/briefing/${H('in').slice(0, 12)}.webp`, sha256: H('picture'), input: H('in'), viewport: 'desktop', width: 1440, dpr: 2, top: 0, height: 900, boxes: { '#save': [40, 120, 96, 32.5] } }] },
   };
 }
 const KINDS = { 'previews/changes/': 'change-set', 'previews/elements/': 'elements', 'previews/cross-probes': 'cross-probes', 'modify/supplements/': 'supplement', 'modify/approved-check': 'approved-check',
@@ -269,7 +269,7 @@ const FAILS = {
     ['모르는 aftBy', (d) => { d.slides[0].aftBy = 'x'; }, /aftBy: 1번째 장/], ['선택자 없는 클릭', (d) => { d.slides[0].curSteps = [{ do: 'click' }]; }, /curSteps\[0\]: 1번째 장\. click/], ['장의 모르는 칸', (d) => { d.slides[0].note = ''; }, /note: 1번째 장\. 계약에 없는/]],
   'briefing-shots': [
     ['다른 폴더의 그림', (d) => { d.shots[0].file = 'shots/cur/S01-a.webp'; }, /file/], ['입력 해시와 다른 파일 이름', (d) => { d.shots[0].input = H('other'); }, /파일 이름이 입력 해시와 다름/], ['모르는 이름', (d) => { d.shots[0].name = 'S01-a'; }, /name/],
-    ['값이 셋인 상자', (d) => { d.shots[0].boxes['#save'].pop(); }, /boxes\.#save/], ['높이가 없는 그림', (d) => { d.shots[0].height = 0; }, /height/], ['문서의 해시 없음', (d) => { delete d.source.aft; }, /source\.aft/]],
+    ['값이 셋인 상자', (d) => { d.shots[0].boxes['#save'].pop(); }, /boxes\.#save/], ['높이가 없는 그림', (d) => { d.shots[0].height = 0; }, /height/], ['폭이 없는 그림', (d) => { delete d.shots[0].width; }, /width/], ['배율이 없는 그림', (d) => { delete d.shots[0].dpr; }, /dpr/], ['문서의 해시 없음', (d) => { delete d.source.aft; }, /source\.aft/]],
 };
 
 test('every contract has a passing document and a failing change', () => {

@@ -2,7 +2,7 @@
 // fails, and what stops the command. No browser is needed: the pictures and their record are written by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { briefingProblems } from './lib/build-briefing.mjs';
 import { dataOf } from './lib/build-mirror.mjs';
@@ -129,6 +129,29 @@ test('E1: findings that became no item stand in the record, and an opinion among
     assert.match(briefingProblems(dir, changed(html, (d) => { d.record = d.record.filter((r) => r.title !== record.title); })).join('\n'), /^검토 기록의 항목으로 만들지 않은 지적: 글이 보고서와 다름/m);
     if (sources.includes('O02')) assert.match(briefingProblems(dir, changed(html, (d) => { d.details.opinions.O02 = d.details.opinions.O02.replace(/<h4>항목으로 만들지 않은 이유[^]*/, ''); })).join('\n'), /^의견 O02: 자세히에 없는 글: 업무 규칙을/m);
   }
+});
+test('a part of a report that the briefing does not know stands in the record under its own heading, in both reports', async (t) => {
+  const { dir } = await built(t), put2 = (name, text) => { const f = join(dir, 'out', FILES[name]); writeFileSync(f, readFileSync(f, 'utf8').replace('<h2 id="limits">', () => `<h2 id="later">뒤에 생긴 &lt;절&gt;</h2>${text}<h2 id="limits">`)); };
+  put2('proposals', '<ul><li>01 에 새로 생긴 글</li></ul>');
+  put2('feedback', '<p>02 에 새로 생긴 글</p>');
+  await ok(build(dir));
+  const html = readFileSync(join(dir, OUT), 'utf8'), record = dataOf(html).record.filter((r) => r.title === '뒤에 생긴 <절>');
+  assert.deepEqual(record.map((r) => textOf(r.html)), ['01 에 새로 생긴 글', '02 에 새로 생긴 글']);
+  assert.match(briefingProblems(dir, changed(html, (d) => { d.record = d.record.filter((r) => !r.html.includes('02 에')); })).join('\n'), /^검토 기록의 뒤에 생긴 <절>: 글이 보고서와 다름[^]*^02 의 글이 없음: 02 에 새로 생긴 글/m);
+});
+test('words of a report that no slide can mend are told as that, with what to do', async (t) => {
+  const { dir } = await built(t), f = join(dir, 'out', FILES.feedback), was = readFileSync(f, 'utf8'), told = /보고서에서 읽지 못한 글은 장을 고쳐서 풀리지 않음\. report 와 mirror 를 다시 실행/;
+  writeFileSync(f, was.replace('<h2 id="summary">', () => '<h2 id="summary">').replace(/(<h2 id="screens">[^]*?<h3>)/, (all) => all.replace('<h3>', '<p>묶음 앞의 글</p><h3>')));
+  assert.notEqual(readFileSync(f, 'utf8'), was);
+  const r = await build(dir);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /실패: 02 의 글이 없음: 묶음 앞의 글\n/);
+  assert.match(r.err, told);
+  writeFileSync(f, was);
+  change(dir, S1, (d) => { d.slides[1].opinion = d.slides[2].opinion; });
+  const own = await build(dir);
+  assert.equal(own.code, 1);
+  assert.doesNotMatch(own.err, told, 'a slide that has to be mended');
 });
 test('E4: an opinion without a place says why, in the words of the report', async (t) => {
   const { dir, slide: at } = await built(t), feedback = report(dir, 'feedback');

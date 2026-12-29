@@ -585,7 +585,7 @@ const slides = (v, at, out) => {
 const briefing = doc({ slides });
 // Places are CSS pixels from the top left of the document. A box is [x, y, w, h].
 const briefingShots = doc({ source: obj({ cur: sha, aft: sha }), shots: arr(obj({ name: matching(/^(cur|aft)-S\d{2,}-\S+$/, 'cur-S01-a 형식이어야 함'), file: matching(/^shots\/briefing\/[0-9a-f]{12}\.(webp|png)$/, 'shots/briefing/ 안의 그림이어야 함'), sha256: sha, input: sha,
-  viewport: text, top: size, height: type((v) => v > 0, '0보다 커야 함'), boxes: map(type((v) => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite), '[x, y, w, h] 여야 함')) }, (s, problem) => {
+  viewport: text, width: size, dpr: size, top: size, height: type((v) => v > 0, '0보다 커야 함'), boxes: map(type((v) => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite), '[x, y, w, h] 여야 함')) }, (s, problem) => {
   if (s.file.slice(15, 27) !== s.input.slice(0, 12)) problem('파일 이름이 입력 해시와 다름', '.file');
 })) }, (d, problem) => uniqueBy(d.shots, (s) => s.name, problem, '그림 이름'));
 
