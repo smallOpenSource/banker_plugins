@@ -461,6 +461,25 @@ test("없음 for a reason is a flag not given; words that hold it are kept", (t)
   assert.ok(gated("정리할 것 없음").text.includes("정리(관측): 정리할 것 없음"));
 });
 
+test("--same-issue is taken only from the third round on record; before it the way on is the next round", (t) => {
+  const w = world(t);
+  const report = (dir, ...flags) => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x", "--same-issue", "a.mjs:1 빈 입력", ...flags]).json;
+  const refused = (k) => `--same-issue 를 받지 않았다. 같은 이슈가 서로 다른 반복 3번에 나왔을 때만 쓰는데 판정이 기록된 반복은 ${k}회다`;
+  for (const rounds of [[[A, A, I]], [[A, A, I], [A, A, I]]]) {
+    const k = rounds.length, r = report(judged(w, rounds));
+    assert.deepEqual([r.stop, r.end, r.text], ["not-over", "ITERATE", undefined]);
+    assert.ok(r.message.includes(`(반복 ${k}/5). ${refused(k)}. `), r.message);
+    assert.match(r.next[0], new RegExp(`다음 반복\\(${k + 1}\\)을 돈다`));
+    assert.deepEqual(r.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
+  }
+  const third = report(judged(w, [[A, A, I], [A, A, I], [A, A, I]]));
+  assert.equal(third.end, "INCONCLUSIVE");
+  assert.match(third.text.join("\n"), /\n판정: INCONCLUSIVE — 같은 이슈 3번\(a\.mjs:1 빈 입력\) — /);
+  const passed = report(judged(w, [[A, A, A]]));
+  assert.match(passed.end, /^APPROVE/);
+  assert.ok(passed.text.includes(`알림: ${refused(1)}`), "said in the report too");
+});
+
 test("--no-gates beside gates run in the same repo is sent back once, then told in the report", (t) => {
   const w = world(t);
   const report = (dir, ...flags) => w.run(["report", "--dir", dir, "--runtime", "claude", ...(flags.length ? flags : ["--no-gates", "문서 검토"])]).json;

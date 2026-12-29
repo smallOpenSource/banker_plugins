@@ -312,6 +312,12 @@ function todoOf(o, iters) {
   return !o.plan && o.cleaned.includes("호출자가 지움") ? `all-in-one 이나 ultra-init 이 불렀으면 ${again} --plan '<계획 파일>' 을 파일마다 더해 다시 부른다. 마지막 답의 \`계획:\` 줄이 된다. 다른 스킬이 불렀으면 그대로 둔다` : null;
 }
 
+// The same issue in three rounds needs three rounds on record: given after the first one it ended a run with rounds left.
+function tooSoon(o, rec) {
+  const rounds = new Set(rec.values.map((v) => v.iter)).size;
+  return o["same-issue"] && rounds < 3 ? `--same-issue 를 받지 않았다. 같은 이슈가 서로 다른 반복 3번에 나왔을 때만 쓰는데 판정이 기록된 반복은 ${rounds}회다` : null;
+}
+
 function noted(kept, t, o, models) {
   const own = kept.filter((a) => a.given === false).map((a) => `반복 ${a.iter} ${a.seat}`);
   const saved = kept.filter((a) => a.saved).map((a) => `반복 ${a.iter} ${a.seat}`);
@@ -430,13 +436,13 @@ export function untold(dir) {
 
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
 // have fixed by keeping to the request. Only what the user alone can give ends it here, with the reason in the verdict.
-function notOver(o, ctx, dir, t, end, notes, max) {
+function notOver(o, ctx, dir, t, end, { notes, max, soon }) {
   const answer = new Map(readAnswers(dir).map((a) => [a.seat, `${a.seat} 의 답 ${join(dir, a.file)}`]));
   const left = t.blockers ? `미해소 blocker 가 있다(${t.open.map((s) => answer.get(s) || s).join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
   const { flags } = gateFlag(o["no-gates"]);
   const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, flags });
   const message = end.rerun ? "아직 끝나지 않았다. 보고를 내지 않는다. next 대로 게이트를 더 돌린다"
-    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다${o["user-decides"] ? `. 받은 까닭("${o["user-decides"]}")은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만 쓴다. 모두 고칠 수 없으면 같은 명령을 그대로 다시 부른다` : ""}`;
+    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${soon ? `${soon}. ` : ""}${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다${o["user-decides"] ? `. 받은 까닭("${o["user-decides"]}")은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만 쓴다. 모두 고칠 수 없으면 같은 명령을 그대로 다시 부른다` : ""}`;
   return [{ ok: false, stop: "not-over", end: end.end, message, next, notes }, 3, dir];
 }
 
@@ -457,9 +463,10 @@ export async function report(given, ctx) {
   const models = modelsOf(kept, lastRound(rec));
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: foreignOf(models, o["not-session"]), blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
   const gate = await gateLines(o, ctx, t.iters);
-  const end = waits(o, dir, t.iters, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] }));
-  const notes = noted(kept, t, o, models);
-  if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, notes, rec.max);
+  const soon = tooSoon(o, rec);
+  const end = waits(o, dir, t.iters, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: soon ? null : o["same-issue"] }));
+  const notes = [soon, ...noted(kept, t, o, models)].filter(Boolean);
+  if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, { notes, max: rec.max, soon });
   const last = rec.values.reduce((n, v) => Math.max(n, v.iter), 0);
   const beside = besideGates(o, ctx, dir, last);
   const { seatLines, countLine, problems } = reportLines(rec);
