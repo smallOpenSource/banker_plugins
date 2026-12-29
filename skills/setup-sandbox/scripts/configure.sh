@@ -1,12 +1,82 @@
 #!/usr/bin/env bash
-# rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 rustup 이 고친 셸 설정 파일마다 한 줄 더).
-# 쓰기: bash configure.sh <rust|git|codex|claude>...   (PowerShell 은 configure.ps1). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
+# Linux 의 커널 설정(userns, apparmor)을 모자랄 때만 바꾸고, rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 rustup 이 고친 셸 설정 파일마다 한 줄 더).
+# 쓰기: bash configure.sh <userns|apparmor|rust|git|codex|claude>...   (PowerShell 은 configure.ps1, userns 와 apparmor 는 없음). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/rc-lines.sh"
 export PYTHON_MANAGER_AUTOMATIC_INSTALL=false   # Windows 의 py 가 없는 판을 내려받지 않게
 
 say() { printf '답에 그대로 옮길 줄: %s\n' "$1"; }
 last() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1; }
+
+# 샌드박스가 쓸 커널 설정. 지금 값이 모자랄 때만 올리고, 바꾼 것은 되돌리는 명령까지 찍음
+CONF="/etc/sysctl.d/99-userns.conf"
+NL='
+'
+# enough <키> <바라는 값> <값>. 사용자 네임스페이스 수는 더 커도 됨
+enough() {
+  case "$3" in '' | *[!0-9]*) return 1 ;; esac
+  case "$1" in user.max_user_namespaces) [ "$3" -ge "$2" ] ;; *) [ "$3" = "$2" ] ;; esac
+}
+read_conf() { [ ! -e "$CONF" ] || cat "$CONF" 2> /dev/null || $ADMIN cat "$CONF" 2> /dev/null; }
+# 그 파일에 적힌 값. 같은 키가 여럿이면 뒤의 것이 이김
+conf_value() { read_conf | sed -n "s/^[[:space:]]*-\{0,1\}${1//./\\.}[[:space:]]*=[[:space:]]*\([^[:space:]]*\)[[:space:]]*\$/\1/p" | tail -n 1; }
+
+# kernel_key <키> <바라는 값>: 결과를 KEPT, GONE, UNREAD, DID, FAILED 에 더함
+kernel_key() {
+  local key=$1 want=$2 at="/proc/sys/${1//.//}" old listed out code
+  if [ ! -e "$at" ]; then GONE="$GONE, \`$key\`"; return; fi
+  old=$(cat "$at" 2> /dev/null)
+  case "$old" in '' | *[!0-9]*) UNREAD="$UNREAD, \`$key\`"; return ;; esac
+  if enough "$key" "$want" "$old"; then KEPT="$KEPT, \`$key\` 는 $old"; return; fi
+  listed=$(conf_value "$key")
+  if enough "$key" "$want" "$listed"; then want=$listed; else ADD="$ADD$key=$want$NL"; fi
+  out=$($ADMIN sysctl -w "$key=$want" 2>&1); code=$?
+  if [ "$(cat "$at" 2> /dev/null)" = "$want" ]; then
+    case "$want" in 1) want="1 로" ;; *) want="$want 으로" ;; esac
+    DID="$DID, \`$key\` 를 $old 에서 $want" UNDO="$UNDO $key=$old"
+  else
+    ADD=${ADD%"$key=$want$NL"}
+    FAILED="$FAILED, \`$key\` 는 그대로 $old(\`${ADMIN}sysctl -w $key=$want\`, 종료 $code, 오류: $(last "$out"))"
+  fi
+}
+
+# 올린 값을 파일 끝에 더함. 있던 줄은 덮지 않음. 적은 결과는 NOTE, 파일을 되돌리는 명령은 UNDO_FILE
+kernel_save() {
+  local lead="" made="" out code line lines="" cut=""
+  if [ -z "$ADD" ]; then NOTE="$CONF(이미 적혀 있어 바꾸지 않음)"; return 0; fi
+  [ -e "$CONF" ] || made=1
+  [ -z "$(read_conf | tail -c 1)" ] || lead=$NL
+  while IFS= read -r line; do
+    lines="$lines && echo '$line' | ${ADMIN}tee -a $CONF" cut="$cut -e '/^${line//./\\.}\$/d'"
+  done <<< "${ADD%"$NL"}"
+  [ -z "$lead" ] || lines=" && echo | ${ADMIN}tee -a $CONF$lines"
+  out=$(printf '%s%s' "$lead" "$ADD" | $ADMIN tee -a "$CONF" 2>&1 > /dev/null); code=$?
+  if [ "$code" != 0 ]; then
+    NOTE="$CONF 에 적지 못함(종료 $code, 오류: $(last "$out")). 다시 시작하면 사라짐. 적을 명령: \`${lines# && }\`"
+    return 1
+  fi
+  if [ -n "$made" ]; then NOTE="$CONF(이번에 만듦)" UNDO_FILE="${ADMIN}rm $CONF; "
+  else NOTE="$CONF(이번에 줄을 더함. 있던 줄은 그대로임)" UNDO_FILE="${ADMIN}sed -i$cut $CONF; "; fi
+}
+
+# do_kernel <단계> <키=값>...
+do_kernel() {
+  local step=$1 kv kept="" bad=0 ADMIN="sudo " KEPT="" GONE="" UNREAD="" DID="" FAILED="" ADD="" UNDO="" UNDO_FILE="" NOTE=""
+  shift
+  if [ "$(uname -s)" != Linux ]; then say "커널 설정: 바꾸지 않음(Linux 가 아님)"; return 0; fi
+  if ! command -v sudo > /dev/null 2>&1 && [ "$(id -u)" = 0 ]; then ADMIN=""; fi
+  for kv in "$@"; do kernel_key "${kv%%=*}" "${kv#*=}"; done
+  [ -z "$KEPT" ] || kept=". 지금 값으로 됨: ${KEPT#, }"
+  [ -z "$GONE" ] || kept="$kept. 이 커널에 없는 키: ${GONE#, }"
+  [ -z "$UNREAD" ] || { kept="$kept. 지금 값을 읽지 못한 키: ${UNREAD#, }"; bad=1; }
+  [ -z "$kept" ] || say "커널 설정: 바꾸지 않음$kept"
+  if [ -n "$DID" ]; then
+    kernel_save || bad=1
+    say "커널 설정: 바꿈: ${DID#, }. 파일: $NOTE. 되돌리는 명령: \`$UNDO_FILE${ADMIN}sysctl -w$UNDO\`"
+  fi
+  [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
+  return $bad
+}
 
 RUST_TMP="" RUST_PID="" RUST_ON=""
 # 도는 설치를 끄고 임시 폴더를 지움. 남았으면 1
@@ -123,16 +193,18 @@ do_claude() {
   run_python "Claude Code sandbox 설정" claude-sandbox.py "$file"
 }
 
-[ $# -gt 0 ] || { echo "쓰기: bash configure.sh <rust|git|codex|claude>..." >&2; exit 2; }
+[ $# -gt 0 ] || { echo "쓰기: bash configure.sh <userns|apparmor|rust|git|codex|claude>..." >&2; exit 2; }
 failed=0
 for step in "$@"; do
   case "$step" in
+    userns) do_kernel userns user.max_user_namespaces=15000 kernel.unprivileged_userns_clone=1 || failed=1 ;;
+    apparmor) do_kernel apparmor kernel.apparmor_restrict_unprivileged_userns=0 || failed=1 ;;
     rust) do_rust || failed=1 ;;
     git) do_git || failed=1 ;;
     codex) run_python "Codex sandbox 설정" codex-sandbox.py || failed=1 ;;
     claude) do_claude || failed=1
       echo "[마지막 답] 확인 명령을 더 치지 않고 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 \`답에 그대로 옮길 줄:\` 뒤의 글을 모두 붙임. 찍힌 경로는 자리표시로 바꾸지 않음. 도구가 거절한 명령(거절 글의 첫 줄)과 1단계에서 실패한 설치는 거기 없으니, 0단계부터의 도구 결과를 훑어 있으면 적음. 요약이나 표로 바꾼 글은 마지막 답이 아님" ;;
-    *) echo "모르는 단계: $step (rust, git, codex, claude 가운데 줌)" >&2; exit 2 ;;
+    *) echo "모르는 단계: $step (userns, apparmor, rust, git, codex, claude 가운데 줌)" >&2; exit 2 ;;
   esac
 done
 exit $failed
