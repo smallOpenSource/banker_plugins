@@ -48,7 +48,7 @@ const TAKEN_OUT = '자료 못 찾음(찾은 구절을 확인하지 못해 뺌)';
 const OTHERS = 3; // 못 찾았다고 하기 전에 찾을 다른 말의 수
 const LACKING = `자료 못 찾음(찾은 말: <영어 이름과 그 일을 부르는 다른 영어 말. 모두 ${OTHERS}개 이상>)`;
 const REASON = /까닭\s*(?:\(\s*전제((?:[^()]|\([^()]*\))*)\))?\s*[:：]\s*(.+)$/; // 1 은 고른 전제의 번호나 그 글, 2 는 까닭
-const BROKEN = /오류|에러|봇|로봇|차단|막[힘혀혔]|거[절부]|한도|시간 ?초과|캡차|captcha|error|block|denied|limit|timeout|\b[45]\d\d\b/i; // 검색해도 결과를 읽지 못한 까닭
+const BROKEN = /오류|확인 ?(?:쪽|페이지|화면)|에러|봇|로봇|차단|막[힘혀혔]|거[절부]|한도|시간 ?초과|캡차|captcha|error|block|denied|limit|timeout|\b[45]\d\d\b/i; // 검색해도 결과를 읽지 못한 까닭
 const START = '.start.json'; // new 가 { cwd, names, methods, next, out } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle, unfetched)를 더한다. clean 은 이것이 있는 폴더만 지운다
 const LEFT = '- 검사에서 걸린 채 남은 것: ', UNSURE = ' (확인 못 함)'; // 앞은 한계의 줄, 뒤는 적용 항목의 표시
 const OUT = '- 확인하지 못해 뺀 것: '; // 한계의 줄. 표에 더는 없는 것이라 다시 검사해도 지우지 않는다
@@ -301,7 +301,7 @@ function reusedSearches(rows, made) {
 // "찾지 못함(<검색어>)" 의 검색어
 const claimIn = (cell) => /^찾지 못함\s*\((?:.*?검색어\s*[:：]?)?\s*(.+?)\s*(?:;|https?:|연 주소|\)?$)/.exec(plain(cell))?.[1];
 // 이 대화의 검색들(web-log 의 searchesIn). counter 가 없으면 본 검색을 모두 반대 근거를 찾은 것으로 본다
-const searchLog = (made, { counter = made ?? [], blocked = [], unread = [] } = {}) => ({ made: made ?? [], counter, blocked, unread });
+const searchLog = (made, { counter = made ?? [], vague = [], blocked = [], unread = [] } = {}) => ({ made: made ?? [], counter, sure: counter.filter((m) => !vague.includes(m)), blocked, unread });
 // 실패나 문제를 찾는 검색인가. 하지 않은 검색어를 돌려보내자, 자료를 찾은 일반 검색어로 바꿔 적고 "실패 사례를 검색했으나 찾지 못함" 이라 한 세션이 있었다
 const AGAINST = /\b(?:fail|issue|bug|problem|trouble|limit|outage|incident|disaster|post-?mortem|drawback|disadvantage|downside|pitfall|risk|caveat|gotcha|mistake|lesson|wrong|broke|crash|error|corrupt|inconsisten|data loss|lost|abandon|deprecat|critici|adverse|harmful|danger|regret|stopped|mov(?:ed|ing) away|anti-?pattern|why not|challenge)|실패|문제|한계|사고|장애|단점|버그|이슈|위험|부작용|포기|폐기|(?<!무)중단|비판|교훈|손실|불일치|오류|함정|반대/i;
 const seeks = (query) => AGAINST.test(query.replace(/--fail[\w-]*/g, '')), isQuery = (m) => m.length < 160 && !/https?:/.test(m); // 셸로 한 검색은 그 명령의 글도 기록에 있음
@@ -325,17 +325,18 @@ const NEW_SEARCH = '그 관행이 실패한 사례를 지금 한 번 검색해 �
 // 이중 쓰기의 실패를 검색해 놓고 그 관행에 "검색하지 않음" 이라 적은 세션이 있었다. 어느 검색이 어느 관행의 것인지는 스크립트가 모르므로 검색한 말을 보이고 고르게 한다
 function idleProblem(rows, log, said) {
   // 확인 쪽만 온 검색을 옳게 "찾지 않음" 으로 적은 것을 돌려보내자, 본 적 없는 검색으로 "찾지 못함" 이라 고친 세션이 있었다
-  if (!log.counter.some(seeks) && log.blocked.length) return [];
-  const idle = rows.flatMap((r, i) => (/^찾지 않음/.test(plain(r['반대 근거'])) && !BROKEN.test(r['반대 근거']) && !Object.values(NOT_SOUGHT).includes(plain(r['반대 근거'])) ? [i + 1] : []));
+  if (!log.sure.some(seeks) && log.blocked.length) return [];
+  const unsure = !log.sure.some(seeks) && log.counter.some(seeks); // 결과를 보았는지 기록으로 가릴 수 없는 검색뿐이면, 결과가 없었다는 까닭을 그대로 받는다
+  const idle = rows.flatMap((r, i) => (/^찾지 않음/.test(plain(r['반대 근거'])) && !(unsure && /결과/.test(r['반대 근거'])) && !BROKEN.test(r['반대 근거']) && !Object.values(NOT_SOUGHT).includes(plain(r['반대 근거'])) ? [i + 1] : []));
   const next = said ? '이 가운데 그 관행의 실패를 찾은 검색이 있으면 "찾지 못함(<그 검색어>)" 이나 찾은 내용(URL 과 구절)으로 고치고, 없으면 지금 한 번 검색해 결과를 적음' : NEW_SEARCH;
-  return idle.length ? [`공통 관행 ${idle.join(', ')}번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음. 시간 제한은 없음${said}. ${next}. "찾지 않음" 은 검색 도구가 오류를 냈을 때만 "찾지 않음(<도구가 낸 오류>)" 으로 적음`] : [];
+  return idle.length ? [`공통 관행 ${idle.join(', ')}번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음. 시간 제한은 없음${said}. ${next}. "찾지 않음" 은 검색 도구가 오류를 냈거나 결과 대신 확인 쪽만 왔을 때만 적음: "찾지 않음(<도구가 낸 오류>)", ${FAILED_CELL}`] : [];
 }
 function searchProblems(rows, made, more) {
   const log = searchLog(made, more);
   if (!made || !(made.length || log.blocked.length)) return [];
   const claims = [...new Set(rows.map((r) => claimIn(r['반대 근거'])).filter((c) => c && letters(c)))];
   const list = (state) => claims.filter((c) => claimState(c, log) === state), names = (cs) => cs.map((c) => `"${short(c)}"`).join(', ');
-  const said = log.counter.filter((m) => isQuery(m) && seeks(m)).slice(-8).map((m) => `"${m}"`).join(', ');
+  const said = log.sure.filter((m) => isQuery(m) && seeks(m)).slice(-8).map((m) => `"${m}"`).join(', ');
   const show = said && `. 이 대화에서 검색한 말: ${said}`, unread = list('unread'), blocked = list('blocked'), first = list('first'), plainly = list('plain');
   return [
     unread.length && `공통 관행: 검색은 했으나 결과를 읽지 않음: ${names(unread)}. ${readFirst(new Set(unread.map((c) => unreadOf(c, log.unread))))}`,

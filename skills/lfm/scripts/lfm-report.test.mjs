@@ -1989,6 +1989,12 @@ test("반대 근거와 한계: 실패나 문제를 찾은 말이 든 검색만 �
   for (const ok of ["Debezium snapshot pitfalls", "why we abandoned dual writes", "이중 쓰기 장애 회고", "gh-ost postmortem", "CREATE INDEX CONCURRENTLY invalid index lock risk", "throttling adverse result"]) assert.equal(said(`찾지 못함(${ok})`, ok), "", ok);
   const shell = `curl --fail -sSL "https://s.example/?q=x" ${docs}`;
   assert.match(said(`찾지 못함(${docs})`, shell), /^공통 관행: 자료를 찾은 검색을/, "명령의 --fail 은 검색한 말이 아님");
+  // 251mx: 결과를 보았는지 가릴 수 없는 검색뿐이면 결과가 없었다는 칸을 받고, 고치라고 할 때는 확인 쪽을 받은 때의 칸도 보임
+  const vague = { words: ["c issue"], counter: ["c issue"], vague: ["c issue"] };
+  for (const cell of ["찾지 않음(검색 쪽에 읽을 결과가 없었음)", "찾지 않음(확인 페이지)", "찾지 못함(c issue)"]) assert.equal(said(cell, vague), "", cell);
+  assert.match(said("찾지 않음(시간 제약)", vague), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*시간 제한은 없음\. 그 관행이 실패한 사례를 지금 한 번 검색해/);
+  assert.equal(said("찾지 않음(확인 페이지)", { words: ["c issue"], counter: ["c issue"], blocked: ["e f"] }), "");
+  assert.match(said("찾지 않음(범위 밖)", { words: ["c issue"], counter: ["c issue"] }), /결과 대신 확인 쪽만 왔을 때만 적음: "찾지 않음\(<도구가 낸 오류>\)", "찾지 않음\(봇 확인 쪽: <그 쪽의 글>\)"$/);
   assert.equal(said(`찾지 못함(${other})`, `curl "https://s.example/?q=" ${other}`), "");
   const limit = (line, made, hunt) => review(swap("- 웹 검색: 됨", `- 웹 검색: 됨\n- ${line}`), [], { searches: () => made, hunt }).problems.filter((p) => /^한계: 실패 사례를/.test(p)), own = ["gh-ost replica test incident"];
   const line = "열지 않은 1차 자료: GitLab 의 롤백 절차(글에 없음), Stripe 의 실패 사례(검색했으나 찾지 못함)";

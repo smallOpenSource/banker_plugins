@@ -1044,6 +1044,21 @@ test('결과가 보이지 않은 검색은 따로 셈: 확인 쪽, 오류, 앞�
     const got = codex(opened, ran(both, cutOut(head, tail)));
     assert.deepEqual([few(got.counter), few(got.blocked)], blocked ? [[], ['five six', 'seven six']] : [['five six', 'seven six'], []], why);
   }
+  // 2026-12-29 macOS 의 Codex 세션(251mx): 코드 실행이 확인 쪽을 받고 "결과 없음" 이라는 제 글만 내, 검색 일곱이 모두 본 것으로 세어짐. 안에서 돈 명령의 원래 출력은 따로 적혀 있음
+  const code = (queries, pages, said) => {
+    const [call, out] = ran('curl -sSL https://www.google.com/search?q=${encodeURIComponent(q)}', said);
+    call.payload.input = `const qs=${JSON.stringify(queries)}; ` + call.payload.input;
+    return [call].concat(queries.slice(0, pages.length).map((q, k) => ({ payload: { type: 'item_completed', item: { type: 'CommandExecution', command: ['/bin/zsh', '-lc', `curl -sSL 'https://www.google.com/search?q=${encodeURIComponent(q)}'`], aggregated_output: pages[k] } } })), out);
+  };
+  const two = ['five six', 'seven six'], none = 'five six: Search page received; no usable results\nseven six: Search page received; no usable results', plainly = (list) => two.filter((q) => list.some((w) => w.includes(q)));
+  for (const [why, pages, out, seen, blocked] of [['모두 확인 쪽', [JS, JS], none, [], two], ['하나만 확인 쪽', [FOUND, JS], 'https://b.example/y five', ['five six'], ['seven six']], ['모두 결과', [FOUND, FOUND], 'https://b.example/y five', two, []], ['가운데가 잘린 원래 출력', [JS.replace('var a;', 'a'.repeat(70000)), JS], 'https://b.example/y five', ['five six'], ['seven six']]]) {
+    const got = codex(opened, code(two, pages, out));
+    assert.deepEqual([plainly(got.counter), plainly(got.blocked), got.vague.length], [seen, blocked, 0], why);
+  }
+  // 원래 출력이 없으면 보았다고도 못 보았다고도 단정하지 않음
+  const vague = codex(opened, code(two, [], none));
+  assert.deepEqual([plainly(vague.counter), plainly(vague.vague), vague.blocked], [two, two, []]);
+  assert.deepEqual(few(codex(opened, ran(google + ' | sed -n p', 'https://b.example/y five')).vague), []);
   const early = codex(ran(google, FOUND), opened, ran(google.replace('five', 'seven'), FOUND));
   assert.deepEqual([few(early.words), few(early.counter)], [['five six', 'seven six'], ['seven six']]);
   assert.deepEqual(few(codex(ran(google, FOUND)).counter), ['five six'], '연 쪽이 기록에 없으면 가리지 않음');
@@ -1750,21 +1765,6 @@ test('법 전체를 받아 읽으면 하위 법령까지 잇고, 다 읽은 뒤�
   passes({ items: [I(1), P(2, { ...PERIOD, notLaw: '회사가 정할 일로 봄' })], noWeb: '웹 조사 불가: 연결 시간 초과' });
 });
 
-// 2026-12-28 Windows 세션(228w): 인용에서 빠진 '1년 미만 또는 출근율 80% 미만' 을 견준 뒤 가정에서 지워, 조건 없이 "1개월 개근 시 1일" 만 남음
-test('원문이 말하는 조건이 인용에 빠졌으면 원문을 보이고, 가정에서 지우면 한 번만 돌려보냄', () => {
-  const quote = '제60조 제2항 “1개월 개근 시 1일의 유급휴가를 주어야 한다.”', wide = '제60조 제2항 “계속하여 근로한 기간이 1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다.”';
-  const leave = (text, basis = quote, ...more) => ({ items: [P(1), E(2, { text, basis, url: LEAVE_LAW })].concat(more), research: [{ items: [2], opened: [LEAVE_LAW], result: '제60조를 읽음' }] });
-  const full = '입사 1년 미만 또는 출근율 80% 미만자는 1개월 개근 시 1일', cut = '1개월 개근 시 1일 발생';
-  const shown = (pages = LEAVE_TEXT) => { const file = draftFile(leave(full)); if (pages) keep(path.dirname(file), LEAVE_LAW, pages); return [file, once(ROOT, 'ask', file).out]; };
-  const next = (file, d) => { save(file, d); return once(ROOT, 'ask', file); };
-  const [file, pair] = shown();
-  assert.match(pair, /^가정과 원문\. 원문이 말하는 대상과 조건은 지우지 않고, [^\n]*인용을 그 대목까지 넓힘/m);
-  assert.match(pair, /^- #2 [^\n]*\(인용에 빠진 말 [^\n]*"미만"[^\n]*"80"[^\n]* 이\(가\) 받은 원문에 있음: “② 사용자는 계속하여 근로한 기간이 1년 미만인/m);
-  const back = next(file, leave(cut));
-  assert.equal(back.code, 1);
-  assert.match(back.out, /- #2 에서 원문에도 있는 말 "미만"[^\n]*"80"[^\n]* 이\(가\) 사라짐\. 앞의 글은 "입사 1년 미만/);
-  assert.equal(once(ROOT, 'ask', file).code, 0, '한 번만 알림');
-  assert.equal(next(shown()[0], leave(full, wide)).code, 0, '인용을 넓힘');
 // 2026-12-29 Rocky 8 세션(251r): "보존 기간은 몇 년인지" 가 걸리자 번호를 바꾸고 "제42조의 3년 보존 대상으로 볼지" 로 다시 물어, 시행령 제22조가 정하는 것을 법에 없다고 적음
 const DECREE = '제22조(보존 대상 서류 등) ①법 제42조에서 "대통령령으로 정하는 근로계약에 관한 중요한 서류"란 다음 각 호의 서류를 말한다. <개정 2021.3.30>\n\n 1. 근로계약서\n\n 6. 휴가에 관한 서류\n\n 7. 삭제 <2014.12.9>\n\n제27조(임금대장) 1. 법 제43조제1항 단서에 따른 금액';
 test('보존을 묻는 문장을 바꿔도 법 검사를 이어 받고, 받아 둔 시행령이 정하면 옮길 줄을 보임', () => {
@@ -1808,6 +1808,21 @@ test('보존이라는 말이 들어도 화면의 일이거나 앞에서 걸린 �
   for (const text of ['임시 저장한 신청서를 보존할지?', '오류가 난 뒤 입력값을 화면에 보존할지?', '첨부 파일의 원본도 보존할지?']) passes(draft(E(1), P(2, { text })));
 });
 
+// 2026-12-28 Windows 세션(228w): 인용에서 빠진 '1년 미만 또는 출근율 80% 미만' 을 견준 뒤 가정에서 지워, 조건 없이 "1개월 개근 시 1일" 만 남음
+test('원문이 말하는 조건이 인용에 빠졌으면 원문을 보이고, 가정에서 지우면 한 번만 돌려보냄', () => {
+  const quote = '제60조 제2항 “1개월 개근 시 1일의 유급휴가를 주어야 한다.”', wide = '제60조 제2항 “계속하여 근로한 기간이 1년 미만인 근로자 또는 1년간 80퍼센트 미만 출근한 근로자에게 1개월 개근 시 1일의 유급휴가를 주어야 한다.”';
+  const leave = (text, basis = quote, ...more) => ({ items: [P(1), E(2, { text, basis, url: LEAVE_LAW })].concat(more), research: [{ items: [2], opened: [LEAVE_LAW], result: '제60조를 읽음' }] });
+  const full = '입사 1년 미만 또는 출근율 80% 미만자는 1개월 개근 시 1일', cut = '1개월 개근 시 1일 발생';
+  const shown = (pages = LEAVE_TEXT) => { const file = draftFile(leave(full)); if (pages) keep(path.dirname(file), LEAVE_LAW, pages); return [file, once(ROOT, 'ask', file).out]; };
+  const next = (file, d) => { save(file, d); return once(ROOT, 'ask', file); };
+  const [file, pair] = shown();
+  assert.match(pair, /^가정과 원문\. 원문이 말하는 대상과 조건은 지우지 않고, [^\n]*인용을 그 대목까지 넓힘/m);
+  assert.match(pair, /^- #2 [^\n]*\(인용에 빠진 말 [^\n]*"미만"[^\n]*"80"[^\n]* 이\(가\) 받은 원문에 있음: “② 사용자는 계속하여 근로한 기간이 1년 미만인/m);
+  const back = next(file, leave(cut));
+  assert.equal(back.code, 1);
+  assert.match(back.out, /- #2 에서 원문에도 있는 말 "미만"[^\n]*"80"[^\n]* 이\(가\) 사라짐\. 앞의 글은 "입사 1년 미만/);
+  assert.equal(once(ROOT, 'ask', file).code, 0, '한 번만 알림');
+  assert.equal(next(shown()[0], leave(full, wide)).code, 0, '인용을 넓힘');
   assert.equal(next(shown()[0], leave(cut, quote, E(3, { text: '이 규칙의 대상 = 1년 미만 근로자 또는 출근율 80% 미만인 근로자', basis: wide, url: LEAVE_LAW }))).out.includes('사라짐'), false, '새 번호로 옮김');
   const [plain, bare] = shown('');
   assert.doesNotMatch(bare, /받은 원문에 있음/);
