@@ -678,15 +678,59 @@ test("rfp-author 가 deep-research 를 부른 턴: 낸 글은 rfp-author 의 것
 
 const HANDED_OFF = "단일 HTML 과 넘길 파일을 만들었습니다.\n- 빌드 경고: design-small(디자인 CSS 1,039바이트)", RETOLD = "단일 HTML 을 만들었습니다. 디자인 CSS가 420바이트뿐이라 튜닝할 곳이 적습니다.";
 const mockup = byScript("handoff.mjs"), HO = "/플러그인/skills/single-mockup/references/handoff.mjs";
-test("single-mockup: 명령 이름 없이 낸 글이 답에 없으면 막음. 할 일만 나왔거나 읽기만 한 명령은 막지 않음", () => {
+test("single-mockup: 명령 이름 없이 낸 글이 답에 없으면 막음. 읽기만 한 명령은 막지 않음", () => {
   assert.equal(frontOf("single-mockup"), frontOf("lfm").replace("lfm-report.mjs", "handoff.mjs"));
   const todo = "[다음 할 일] 좌석 3개에 한 메시지에서 모두 보냄", hand = (out, command = `node "${HO}" "/일/mockup" --site "/일/web"`) => tool({ command }, out);
   for (const command of [undefined, `H=${HO}; node "$H" "/일/mockup"`, `$h = "${HO}"; & node $h "/일/mockup"`]) {
     assert.match(mockup(RETOLD, [ASK, hand(todo, command), hand(printed(HANDED_OFF), command)]), /보낼 글이 없습니다[^]*design-small\(디자인 CSS 1,039바이트\)/, command);
-    assert.equal(mockup("좌석의 답을 기다리는 중", [ASK, hand(printed(HANDED_OFF), command), hand(todo, command)]), "", "다시 돌려 할 일이 나왔으면 앞의 글은 낡은 것");
+    assert.doesNotMatch(mockup("좌석의 답을 기다리는 중", [ASK, hand(printed(HANDED_OFF), command), hand(todo, command)]), /design-small/, "다시 돌려 할 일이 나왔으면 앞의 글은 낡은 것");
   }
   assert.match(mockup(RETOLD, [ASK, hand(printed(HANDED_OFF)), hand("쓰는 법", `node "${HO}" --help`), hand("const fs", `cat "${HO}"`)]), /보낼 글이 없습니다/, "글을 내지 않는 명령은 앞의 글을 거두지 않음");
   assert.equal(mockup(`${HANDED_OFF}\n\n덧붙임`, [ASK, hand(printed(HANDED_OFF))]), "");
+});
+
+// 2026-12-28 Windows 의 세션(235w)의 마지막 출력과 답에서 옮김: 앞만 잘라 봄. 회차가 늘자 "수렴하지 않아 멈춘다" 며 물음
+const TODO = "[다음 할 일] 좌석 3개에 한 메시지에서 모두 보냄(3회차, 최대 5회차). 사용자에게 묻지 않고 바로 함\n- 독립 검토 1. 이어 보냄(받는 에이전트 aa21)\n- 새로 띄움은 Agent 도구";
+const HALTED = "넘김 검토가 수렴하지 않아 여기서 멈추고 확인을 구합니다.\n\n1. 검토를 계속 돌립니다.\n2. 지금 초안을 넘김으로 확정합니다.\n\n어느 쪽으로 갈지 알려 주세요.";
+const step = (out = `exit=1\n${TODO}`, command = `cd "C:/일/mockup" && node "${HO}" "C:/일/mockup" --site "C:/일/web" > tmp/h18.log 2>&1; head -c 1500 tmp/h18.log`) => tool({ command }, out);
+const resumed = (id) => tool({ to: id, message: "review-1.md 를 읽고 그 지시대로 함" }, `{"success":true,"message":"Resuming agent ${id}","resumedAgentId":"${id}"}`, "SendMessage");
+const ended = (id) => word(`<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>`);
+test("single-mockup: 할 일을 받은 채 끝내면 그 할 일과 앞에서 돌린 명령을 주며 한 턴에 세 번까지 막음", () => {
+  const reason = mockup(HALTED, [ASK, step()]), own = join(here, "..", "skills", "single-mockup", "references", "handoff.mjs"), active = { stop_hook_active: true };
+  assert.match(reason, /^single-mockup 의 넘김이 아직 끝나지 않았습니다\. [^\n]*묶음마다 5회에 닿으면 명령이 스스로 끝내고/);
+  assert.ok(reason.includes(`실행합니다: node "${own}" "C:/일/mockup" --site "C:/일/web"\n`), reason);
+  assert.ok(reason.endsWith(`\n마지막으로 청한 것:\n${TODO}`), reason);
+  const commands = [[`R=/스킬; node "$R/handoff.mjs" "mockup" --site "web" --fixed "두 곳을 고침"; echo "EXIT=$?"`, '"mockup" --site "web" --fixed "두 곳을 고침"'], [`H=${HO}; node "$H" '/일/내 목업' 2>&1 | tail -1`, "'/일/내 목업'"], [`node "${HO}" "/일/m" \\\n  --site "/일/web"`, '"/일/m" --site "/일/web"']];
+  for (const [command, given] of commands) assert.ok(mockup(HALTED, [ASK, step(TODO, command)]).includes(`handoff.mjs" ${given}\n`), command);
+  assert.ok(mockup(HALTED, [ASK, step('{"tool":"handoff","ok":false,"exit":1,"ms":82,"next":"좌석 3개에"}')]), "끝만 잘라 본 출력");
+  const readLater = [ASK, step("exit=1", `node "${HO}" "/일/m" > h.txt; echo "exit=$?"`), tool({ file_path: "/일/h.txt" }, TODO.split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n"), "Read")];
+  assert.ok(mockup(HALTED, readLater).includes('handoff.mjs" "/일/m"\n'), "파일로 돌린 출력을 읽음");
+  const told = blockedBy(reason);
+  assert.ok(mockup(HALTED, [ASK, step(), told, step(), told], active));
+  assert.equal(mockup(HALTED, [ASK, step(), told, step(), told, step(), told], active), "", "세 번까지");
+  assert.equal(mockup(HALTED, [ASK, step()], active), "", "막은 기록이 없어 셀 수 없음");
+  const sent = [ASK, step(), told, step(printed(HANDED_OFF))], again = mockup(RETOLD, sent, active);
+  assert.match(again, /보낼 글이 없습니다/, "막은 뒤에 나온 글을 보내지 않음");
+  assert.equal(mockup(HANDED_OFF, sent, active), "");
+});
+
+test("single-mockup: 할 일을 받은 채 끝내도 막지 않음. 좌석이 도는 중, 끝났다는 알림이 오기 전, 1묶음 질문, 그만두라는 말, 명령을 돌리지 않은 턴", () => {
+  const WAITS = "좌석 두 곳에 다시 보냈습니다. 답을 기다리는 중입니다.", both = [ASK, step(), resumed("aa21"), resumed("a633")];
+  assert.equal(mockup(WAITS, [ASK, step()], { background_tasks: [{ id: "aa21", type: "subagent", status: "running" }] }), "");
+  assert.equal(mockup(WAITS, both), "", "background_tasks 는 알림보다 먼저 빔");
+  assert.equal(mockup(WAITS, [...both, ended("aa21")]), "", "하나는 아직");
+  assert.ok(mockup(HALTED, [...both, ended("aa21"), ended("a633")]), "모두 끝남");
+  assert.ok(mockup(HALTED, [...both, ended("aa21"), { type: "attachment", attachment: { type: "queued_command", commandMode: "task-notification", prompt: ended("a633").message.content } }]), "도는 동안 온 알림");
+  assert.equal(mockup(WAITS, [ASK, step(), tool({ prompt: "x" }, "Async agent launched successfully. (internal)\nagentId: ab12 (use SendMessage)", "Agent")]), "");
+  const job = (command) => ({ background_tasks: [{ id: "b1", type: "shell", status: "running", command }] });
+  assert.equal(mockup(WAITS, [ASK, step()], job(`node "/스킬/check-single.mjs" "/일/out/a.html"`)), "");
+  assert.ok(mockup(HALTED, [ASK, step()], job("python3 -m http.server 8000")), "원본 서버는 기다리는 일이 아님");
+  assert.equal(mockup("A1. 동작 범위는?", [ASK, step(), step("[다음 할 일] 사용자에게 1묶음 질문을 냄(questions.md). 답이 장부에 없음: A1")]), "");
+  for (const said of ["그만해", "여기서 중단해 줘."]) assert.equal(mockup("멈췄습니다.", [ASK, step(), word(said)]), "", said);
+  assert.equal(mockup("그 파일은 out 에 있습니다.", [ASK, step(), word("파일은 어디 있어?")]), "", "명령을 돌리지 않은 뒤 턴");
+  assert.equal(mockup("1묶음 질문입니다.", [ASK, tool({ command: `sed -n 1,9p "${HO}"` }, "// handoff.mjs - 다시 돌릴 때마다 [다음 할 일] 을 냄")]), "");
+  assert.equal(mockup("넘김을 마치지 못했습니다.", [ASK, step(), step(printed("넘김을 마치지 못했습니다."))]), "", "합의 없이 끝낸 글");
+  assert.equal(mockup(HALTED, [ASK, step()], { agent_id: "a1" }), "");
 });
 
 test("지어낸 글: 새 글을 못 보고 앞의 글을 고쳐 보고처럼 보내면 한 번 막고, 자르지 않고 다시 돌리게 함", () => {

@@ -3,6 +3,12 @@ name: ultra-init
 description: "아이디어나 대략적인 요구, 새 프로젝트를 한 번의 지시로 받아 계획, 구현, QA 통과까지 자율 실행. `ralplan`, `ralph`, 두 런타임 모두 `ralph-qa` 의 독립 QA 게이트를 차례로 씀. 'ultra-init'/'알아서 만들어'/'핸즈오프 빌드'/'idea to passing' 시 사용."
 argument-hint: "[--short|--deliberate] [--gated] [--qa tests,build,lint,typecheck,scenarios] [--critic=architect|critic|codex] <브리프 / 만들 것>"
 level: 4
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/stage-check.mjs" ultra-init'
+          timeout: 20
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -34,7 +40,7 @@ Once this skill is invoked, run its phases in order even when the work looks sma
    ralph: 구현이 끝나면 턴을 끝내지 말고 같은 턴에서 ultra-init 의 Phase 3(`ralph-qa`)으로 간다. 사용자에게 보이는 글은 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말).
    ralph-qa: 판정이 나오면 그 보고로 턴을 끝내지 말고 같은 턴에서 ultra-init 의 Phase 4(정리와 요약)로 간다. 사용자에게 보이는 글은 한국어로 쓴다(사용자가 다른 말로 쓰라고 했으면 그 말).
    ```
-5. If you end with any item left out, the first line of the final message is `STOPPED(<item> 건너뜀)`. Do not write it up as finished.
+5. If you end with any item left out, the first line of the final message is `STOPPED(<item> 건너뜀)`. Do not write it up as finished. On Claude Code this skill's Stop hook sends such an end back with the next step while one is left (`[지금 할 일]`): do that step, whatever the last answer said.
 
 ## 한 줄 요약
 거친 브리프 하나를 받아 **계획 → 영속 실행 → QA**까지 멈추지 않고 끝내는, OMC 스킬을 묶은 단일 진입점.

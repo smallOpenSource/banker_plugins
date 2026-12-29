@@ -53,11 +53,11 @@ function countStop({ dir, turn }, events, step) {
   return next;
 }
 
-function reasonFor(dir, meta, stage, count, { text, offers }) {
+function reasonFor(dir, meta, stage, count, { text, offers, open }) {
   return [`ultra-chain 실행이 아직 끝나지 않았으니 턴을 끝내지 않고 이어 함. ${text}.`,
     ...(["plan", "build"].includes(stage) ? ["OMC 의 Stop 훅이 ralplan 이나 ralph 를 이으라고 했으면 그 지시가 먼저임."] : []),
     ...(meta.auto ? [] : [`사용자의 답을 기다리는 것이면 답을 대신 정하지 말고 ${waitCommand(dir)} 를 돌린 뒤 같은 물음을 마지막 글로 다시 보냄.`]),
-    ...(offers ? [] : [`사용자가 그만두라고 했거나 SKILL.md 의 "멈추는 조건" 이면 ${stopCommand(dir, stage)} 로 기록하고 ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 보냄.`]),
+    ...(offers ? [] : [`${open ? "사용자가 이 실행 중에 그만두라고 했을 때만" : '사용자가 그만두라고 했거나 SKILL.md 의 "멈추는 조건" 이면'} ${stopCommand(dir, stage)} 로 기록하고 ${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 보냄.`]),
     `(새 기록 없이 멈추려 한 횟수 ${count}/${LIMIT})`].join(" ");
 }
 

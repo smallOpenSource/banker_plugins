@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { findBrowser } from "./cdp.mjs";
 import { removeTree } from "./remove-tree.mjs";
 import { startServe } from "./serve.mjs";
-import { headlessShell, seenCode, watch } from "./watch.mjs";
+import { headlessShell, nodeProblem, seenCode, watch } from "./watch.mjs";
 
 const SELF = fileURLToPath(import.meta.url), HERE = dirname(SELF);
 const QUICK = new Set(["Cli", "Comp", "Fake", "Hyper", "Result", "Smoke"]);
@@ -145,6 +145,11 @@ test("emg.test: 확인 번호의 셈이 emg.py 와 같고, 결과와 본 것마�
   const done = call(python, ["-c", `import hashlib\n${code}\nprint(*[_seen_code(n, k) for n in ("0a1b2c3d", "ffffffff", "00000000") for k in ("play", "still")])`]);
   assert.deepEqual(done.stdout.trim().split(" "), own, done.stderr);
   assert.ok(new Set(own).size === 6 && own.every((c) => /^\d{4}$/.test(c)), own.join(" "));
+});
+
+test("emg.test: 재생 확인은 브라우저와 확인 번호를 찾지 못하는 낮은 Node 를 그 까닭으로 막음", () => {
+  for (const low of ["16.7.0", "18.16.1"]) assert.match(nodeProblem(low), new RegExp(`18\\.17 이상[^]*${low}`));
+  for (const fine of ["18.17.0", "20.0.0", process.versions.node]) assert.equal(nodeProblem(fine), "");
 });
 
 test("emg.test: 재생 확인은 build 의 chrome-headless-shell 을 고르고 전체판 Chrome 은 고르지 않음", (t) => {

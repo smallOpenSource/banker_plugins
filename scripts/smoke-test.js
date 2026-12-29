@@ -798,7 +798,7 @@ try {
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
     'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
-    'progress-fallback.mjs', 'reply-check.mjs', 'with-node.sh'];
+    'progress-fallback.mjs', 'reply-check.mjs', 'stage-check.mjs', 'with-node.sh'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
   }
@@ -884,7 +884,7 @@ try {
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'bypass-permissions.test.mjs'),
     path.join('skills', 'setup-bypass-permissions', 'scripts', 'fallbacks.test.mjs'),
     path.join('hooks', 'graceful-pause.test.mjs'), path.join('hooks', 'graceful-pause.engine.test.ts'),
-    path.join('hooks', 'progress.test.mjs'), path.join('hooks', 'progress.engine.test.ts'), path.join('hooks', 'register.test.mjs'),
+    path.join('hooks', 'progress.test.mjs'), path.join('hooks', 'progress.engine.test.ts'), path.join('hooks', 'register.test.mjs'), path.join('hooks', 'stage-check.test.mjs'),
     // lineage.py is Python; its test is test_lineage.py (not *.test.mjs). files[] excludes
     // it via `!**/test_*.py`. pkgRoot IS the installed tarball Codex copies from, so this one
     // assertion covers BOTH runtimes: a leaked test would ship to Claude and Codex alike.
@@ -1481,19 +1481,14 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      && pairs(ocPlan.args).includes('--agent ralph-qa-review-a1b2c3d4') && !(ocPlan.args || []).includes('-f')
      && JSON.stringify(gmPolicy) === JSON.stringify(['[[rule]]', 'toolName = "*"', 'decision = "deny"', 'priority = 100']),
      'S25-c: the runner\'s plans carry every guard of the device table (codex\'s five --disable and its -c set with each MCP server off, gemini\'s policy, env and flags, opencode\'s env, per-run agent and its check) and the shipped gemini policy is deny-all');
-  const tooNew = [[/Object\.hasOwn\(/, 'Object.hasOwn'], [/\bstructuredClone\(/, 'structuredClone'], [/\.findLast(?:Index)?\(/, 'findLast'],
-    [/AbortSignal\.timeout\(/, 'AbortSignal.timeout'], [/\bcause:/, 'Error cause'], [/\.toSorted\(|\.toReversed\(|\.toSpliced\(/, 'change-array-by-copy']];
-  const newHits = runnerFiles.flatMap((f, i) => tooNew.filter(([re]) => re.test(runnerSrc[i])).map(([, what]) => `${f}: ${what}`));
-  // The CLI and the hooks run on any Node the engines floor lets in, and a hook swallows the error: counting stopped silently.
-  const everyNode = ['bin', 'bin/lib', 'hooks'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => /\.[mc]?js$/.test(f) && !/\.test\.mjs$/.test(f)).map((f) => `${d}/${f}`));
-  const hookHits = everyNode.flatMap((f) => [...tooNew, [/(?:^|[^.\w])fetch\(/, 'fetch']].filter(([re]) => re.test(fs.readFileSync(path.join(root, f), 'utf8'))).map(([, what]) => `${f}: ${what}`));
-  ok(everyNode.length > 20 && hookHits.length === 0, `S25-d2: bin/ and hooks/ use no API newer than Node 16.7${hookHits.length ? ` (${hookHits.join('; ')})` : ''}`);
-  ok(newHits.length === 0, `S25-d: the runner uses no API newer than Node 16.7, package.json's engines floor${newHits.length ? ` (${newHits.join('; ')})` : ''}`);
+  // Every shipped script runs on the engines floor of package.json, or stands in node-floor.js with the place that stops an older Node.
+  const nodeFloor = require('./node-floor.js'), floorHits = nodeFloor.problems(root);
+  ok(floorHits.length === 0, `S25-d: no shipped script uses an API newer than Node 16.7, but for the rows of scripts/node-floor.js, whose Node checks are all in place${floorHits.length ? ` (${floorHits.join('; ')})` : ''}`);
   // The entries of the two persona skills say "Node 22" on an older Node, so an older Node has to be able to load them.
   const pfEntries = [['setup-persona-feedback', 'persona-source.mjs'], ['persona-feedback-ui', 'pf.mjs'], ['setup-persona-feedback', 'lib/node-version.mjs']].map(([d, f]) => `skills/${d}/scripts/${f}`);
   const pfHits = pfEntries.flatMap((f) => {
     const src = fs.readFileSync(path.join(root, f), 'utf8');
-    const late = [...tooNew, [/(?:^|[^.\w])fetch\(/m, 'fetch'], [/^import [^;]*\bparseArgs\b/m, 'a static import of parseArgs']].filter(([re]) => re.test(src)).map(([, what]) => what);
+    const late = nodeFloor.newer(src).map((h) => h.what);
     const imports = [...src.matchAll(/^(?:import|export)\s(?:[^;'"]*\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => m[1]).filter((m) => !m.startsWith('node:') && !m.endsWith('/node-version.mjs'));
     return [...late, ...imports.map((m) => `a static import of ${m}`)].map((what) => `${f}: ${what}`);
   });

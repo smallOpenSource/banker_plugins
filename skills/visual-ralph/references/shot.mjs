@@ -67,14 +67,16 @@ const TAKES = {
   },
 };
 
+const isOption = (a) => Object.prototype.hasOwnProperty.call(TAKES, a);
+
 export function parse(argv) {
   const [o, places] = [{ steps: [], wait: 300, dark: false }, []];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--dark") o.dark = true;
     else if (a === "--reload") o.steps.push(null);
-    else if (Object.hasOwn(TAKES, a) && argv[i + 1] !== undefined) TAKES[a](o, argv[i += 1]);
-    else if (a.startsWith("--")) throw new Bad(`${Object.hasOwn(TAKES, a) ? "값이 없음" : "모르는 옵션"}: ${a}\n${USAGE}`);
+    else if (isOption(a) && argv[i + 1] !== undefined) TAKES[a](o, argv[i += 1]);
+    else if (a.startsWith("--")) throw new Bad(`${isOption(a) ? "값이 없음" : "모르는 옵션"}: ${a}\n${USAGE}`);
     else places.push(a);
   }
   if (places.length !== 2 || !o.width) throw new Bad(USAGE);

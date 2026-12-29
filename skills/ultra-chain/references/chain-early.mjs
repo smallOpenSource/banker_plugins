@@ -36,5 +36,5 @@ export function changedSinceStart(repo, tree) {
   if (!now) return [];
   const paths = [...new Set([...Object.keys(tree.files), ...Object.keys(now.files)])].filter((p) => tree.files[p] !== now.files[p]);
   const known = (p) => tree.commit && git(repo, ["cat-file", "-e", `${tree.commit}:${p}`]) !== null;
-  return paths.map((path) => ({ path, was: Object.hasOwn(tree.files, path) ? "dirty" : known(path) ? "clean" : "new" }));
+  return paths.map((path) => ({ path, was: Object.prototype.hasOwnProperty.call(tree.files, path) ? "dirty" : known(path) ? "clean" : "new" }));
 }

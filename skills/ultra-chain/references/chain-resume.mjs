@@ -9,11 +9,17 @@ import { basename, dirname, join } from "node:path";
 
 const DAYS = 3;
 const ID = /^[\w-]{4,100}$/;
-const TOLD = /"Skill"|SKILL\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"/;
+const TOLD = /"Skill"|SKILL\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|"Agent"|"Task"|spawn_agent|(?:research-report|gate-evidence)\.mjs/;
 // The script that begins each skill, and the path it prints on a line of its own.
 const BEGINS = { "codex-plan": /codex-plan\.md/, "ultra-interview": /interview\.mjs["']?\s+new\b/, lfm: /lfm-report\.mjs["']?\s+new\b/, "ralph-qa": /seat-run\.mjs["']?\s+init\b/ };
 const SEATS = /seat-run\.mjs["']?\s+(?:init|prepare|verdicts|report)\b/;
 const ITEMS = /^(?:\w+=)?["']?(\S.*[\\/]banker-interview-\w+[\\/]items\.json)["']?\s*$/gm;
+// A run of a script that fell over, a page that could not be reached, and what the runtime itself puts in the user's place.
+const BROKE = /^오류: (?!.*올바른 JSON 이 아님)|Cannot find module|SyntaxError:|EACCES|EPERM|EROFS|ENOSPC/m;
+const SPOKE = /\[(?:다음 할 일|다음 차례|지금 할 일|넘길 글|보낼 글)\]|고칠 것 \d+[건개]|항목은 모두 맞고/;
+const SCRIPTS = /(?:interview|research-report|lfm-report)\.mjs["']?\s+(?:new|ask|final|check|clean|offline)\b/;
+const CUT_OFF = /curl: \(\d+\)|\[받지 못함\]|ENOTFOUND|EAI_AGAIN|ECONN\w+|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/;
+const INSERTED = /^\s*(?:$|<(?!command-)[a-z][\w-]*>|# AGENTS\.md)/i;
 const FOLDER = /^(?:\w+=)?["']?(\S.*[\\/]banker-lfm-\w+)["']?\s*$/gm;
 
 const listDir = (dir) => { try { return readdirSync(dir); } catch { return []; } };
@@ -36,14 +42,24 @@ function claudeRecords({ CLAUDE_CODE_SESSION_ID: id, CLAUDE_CONFIG_DIR }) {
 function claudeRow(row) {
   const parts = !row.isSidechain && Array.isArray(row.message?.content) ? row.message.content : [];
   const outs = parts.filter((c) => c.type === "tool_result");
-  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? "") })),
+  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? ""), agent: /^(?:Agent|Task)$/.test(c.name) })),
     outs: outs.map((c) => ({ id: c.tool_use_id, text: textOf(c.content) })),
     search: parts.some((c) => c.name === "WebSearch") || outs.some((c) => Array.isArray(c.content) && c.content.some((r) => r?.tool_name === "WebSearch"))
       || (row.attachment?.type === "deferred_tools_delta" && (row.attachment.addedNames ?? []).includes("WebSearch")) };
 }
+// Whether the row is the user's own word: typed, sent while a turn ran, or a tool call turned down.
+function claudeSaid({ isSidechain, isMeta, isCompactSummary, type, attachment, message }) {
+  if (isSidechain || isMeta || isCompactSummary) return false;
+  if (attachment?.type === "queued_command") return attachment.commandMode !== "task-notification";
+  if (type !== "user") return false;
+  const results = Array.isArray(message?.content) ? message.content.filter((c) => c.type === "tool_result") : [];
+  return results.length ? results.some((c) => /^The user doesn't want to/.test(textOf(c.content))) : !INSERTED.test(textOf(message?.content));
+}
+const codexSaid = ({ payload: p = {} }) => p.type === "message" && p.role === "user" && [p.content].flat().some((c) => !INSERTED.test(textOf([c])));
 function codexRow({ payload: p = {} }) {
   const sent = [p.arguments, p.input].filter((x) => typeof x === "string").map((text) => ({ id: p.call_id, skill: "", text: text.replace(/\\(["\\])/g, "$1") }));
   const out = p.output === undefined ? [] : [{ id: p.call_id, text: typeof p.output === "string" ? parsed(p.output).output ?? p.output : textOf(p.output) }];
+  if (p.name === "spawn_agent") sent.push({ id: p.call_id, skill: "", text: "", agent: true });
   return { calls: sent, outs: out, search: p.type === "web_search_call" };
 }
 
@@ -61,17 +77,23 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
 /**
  * What this session has called since `since` (ms), or null when its record cannot be read: { called(name), items, lfm, search,
  * next }. `items`: the item file of the last interview, `lfm`: the folder of the last lfm, `search`: a search tool is known to
- * be there, `next`: the commands ralph-qa's script gave with its last output, `reported`: that was its report.
+ * be there, `next`: the commands ralph-qa's script gave with its last output, `reported`: that was its report, `said`: the user
+ * said something, `broke`: a script of the interview or the research fell over the last time, `cutOff`: a page could not be reached,
+ * `noWeb`: a script put down that the web is shut, `whole`: the record goes back to `since`, `agents`: a sub-agent was started,
+ * `gates`: a gate was run, `skills`: the names the runtime listed, or null.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : codex ? codexRecords(env) : claudeRecords(env));
   if (!rows) return null;
-  const read = rows.map((row) => ({ at: Date.parse(row.timestamp) || 0, ...(codex ? codexRow(row) : claudeRow(row)) })), mine = read.filter((r) => r.at >= since);
+  const read = rows.map((row) => ({ at: Date.parse(row.timestamp) || 0, said: codex ? codexSaid(row) : claudeSaid(row), ...(codex ? codexRow(row) : claudeRow(row)) })), mine = read.filter((r) => r.at >= since);
   const [calls, outs] = [mine.flatMap((r) => r.calls), mine.flatMap((r) => r.outs)];
   const saidBy = (re) => { const ids = new Set(calls.filter((c) => re.test(c.text)).map((c) => c.id)); return outs.filter((o) => ids.has(o.id)).map((o) => o.text); };
   const called = (name) => calls.some((c) => c.skill.replace(/^.*:/, "").replace(/^banker-/, "") === name || BEGINS[name]?.test(c.text)
     || (codex && new RegExp(`[\\\\/](?:banker-)?${name}[\\\\/]SKILL\\.md`).test(c.text)));
-  return { called, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy) };
+  const ran = saidBy(SCRIPTS), last = ran.at(-1) ?? "", listed = rows.filter((r) => r.attachment?.type === "skill_listing").flatMap((r) => r.attachment.names ?? []);
+  return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), noWeb: ran.some((t) => /웹 조사 불가: \S/.test(t)),
+    whole: read.some((r) => r.at > 0 && r.at <= since), agents: calls.some((c) => c.agent), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
+    skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy) };
 }
 
 // How far ralph-qa's script has come. Its output may be cut or stand among others: only a whole object is read.
@@ -122,7 +144,41 @@ export function researchWays(hand, { lfm, file, done }) {
     without: `\`${file}\` 을 "전문가 작업 방식 조사 못 함: ${unfinished(left)}" 한 줄과, lfm 이 실제로 연 주소마다 받은 결과 한 줄씩으로 바꿔 씀. 그다음 ${done}` });
 }
 
-const lfmDue = (hand, items) => !hand.called("lfm") && !Object(readJson(beside(items, ".flags.json")))["no-research"];
+// The web is shut by the words interview.mjs takes for it.
+const SHUT = /^(?:웹 조사 불가: \S|웹 도구가 꺼짐)/;
+const lfmDue = (hand, items) => !hand.called("lfm") && !Object(readJson(beside(items, ".flags.json")))["no-research"] && !SHUT.test(readJson(items).noWeb ?? "");
+// The results of lfm are in the item file. "Not done", written with no page and no lfm called, is none.
+function hasMasters(hand, items) {
+  const { masters } = readJson(items);
+  if (!Object.keys(Object(masters)).length) return false;
+  return hand.called("lfm") || [masters].flat().some((r) => typeof r !== "object" || !("failed" in Object(r)) || [r.opened ?? []].flat().length > 0);
+}
+
+/** Nothing on record gives a cause to stop: the record reaches back to the start, no word of the user, no script that fell over. */
+export const freeHand = (hand) => Boolean(hand) && hand.whole && !hand.said && !hand.broke;
+/**
+ * Whether the interview of an --auto run can still go on: interview.mjs sends one text back BACKS times at most and then gives
+ * it with what is missing said, so nothing but these ends it early: the web out of reach and noted so, an open question with no
+ * safe side (`stuck`), and what `freeHand` asks. A run called no lfm, asked three times to stop, and was let.
+ */
+export function interviewOpen(hand) {
+  const { noWeb = "", items } = hand.items ? readJson(hand.items) : {};
+  return !(hand.cutOff && SHUT.test(noWeb)) && ![items ?? []].flat().some((i) => typeof i?.stuck === "string" && i.stuck.trim());
+}
+const BACKS = 5; // BACK_MAX of interview.mjs
+const untilText = (items, end, spec) => {
+  const left = Math.max(0, BACKS - (Number(readJson(beside(items, ".told.json")).back) || 0));
+  return `${end} 을 "[넘길 글]" 이 나올 때까지 돌림(${left ? `많아야 ${left}번 더 돌려보냄` : "더 돌려보내지 않음"}. 그 뒤에는 못 한 것을 드러낸 글을 냄). 그 글로 ${spec}`;
+};
+
+// The ways on for an interview whose lfm has not been called: the call, the same work by its own file, and the item file
+// that says it was not done.
+function dueWays(items, end, { lfm, spec, callLfm }) {
+  const [doc, next] = [join(dirname(dirname(lfm)), "SKILL.md").replaceAll("\\", "/"), end.slice(1, -1).replaceAll('"', "'")];
+  return [`다음 차례는 lfm 임. ${callLfm(next)}`,
+    `lfm 을 아직 한 번도 부르지 않았음. 저장소 안의 작은 기능이라는 것, 사용자가 정하지 않았다는 것은 까닭이 아님. 스킬로 열리지 않으면 \`${doc}\` 를 읽고 그 절차를 함. 첫 명령: \`node "${lfm}" new "<조사할 방법>" --no-questions --next "masters 를 적고 실행함: ${next}"\``,
+    `lfm 을 두고 이어 감. \`${items}\` 의 masters 에 {"failed": "lfm 을 부르지 않아 전문가 작업 방식을 조사하지 않음", "opened": []} 를 적음. 하지 않은 조사를 한 것으로 적지 않음. 남은 항목을 마저 쓴 뒤 ${untilText(items, end, spec)}`];
+}
 // What the interview has already put out for these items, and what to do with it, or null.
 function toldWays(items, { auto, spec, final }) {
   const isNew = (made) => changedAt(made) > 0 && changedAt(made) >= changedAt(items), [made, asked] = [beside(items, ".final.md"), beside(items, ".ask.md")];
@@ -137,7 +193,7 @@ function itemsWays(items, end, spec) {
       `조사를 더 넓히지 않고 지금까지 읽은 것으로 \`${items}\` 을 쓴 뒤 ${end} 을 돌림. ${unsure}`];
   }
   return [`마지막 출력이 청한 것을 \`${items}\` 에서 고치고 ${end} 을 다시 돌림. 나온 글로 ${spec}`,
-    `\`${items}\` 에서 지금 고칠 수 있는 것만 고치고 ${end} 을 다시 돌림. 이 명령은 글 하나에 많아야 다섯 번까지만 돌려보내고, 그 뒤에는 못 고친 것을 드러낸 글을 냄. ${unsure}`];
+    `\`${items}\` 에서 지금 고칠 수 있는 것만 고치고 ${untilText(items, end, spec)}. ${unsure}`];
 }
 
 /**
@@ -150,12 +206,12 @@ export function interviewWays(hand, { interview, lfm, auto, spec, masters, callL
   const end = scriptIn(interview, auto ? "final" : "ask", items, ...flags);
   const told = toldWays(items, { auto, spec, final: scriptIn(interview, "final", items, ...flags) });
   if (told) return [begun + told];
-  const left = openLfm(hand), written = Object.keys(Object(readJson(items).masters)).length > 0;
+  const left = openLfm(hand), written = hasMasters(hand, items);
   const rest = `남은 항목을 마저 쓴 뒤 ${end} 을 돌림. 확인하지 못한 조사는 못 한 조사로 적음`;
   if (left && !written) {
     return lfmWays(left, hand, lfm, { given: `그 글에 M-n 줄이 있으면 그 줄을, "조사 못 함" 이면 ${FAILED("<그 글의 까닭>")} 를 \`${items}\` 의 masters 에 적음. ${rest}`,
       without: `\`${items}\` 의 masters 에 ${FAILED(unfinished(left))} 를 적음. ${rest}` }).map((way) => begun + way);
   }
-  if (!written && !masters && lfmDue(hand, items)) return [`${begun}다음 차례는 lfm 임. ${callLfm(end.slice(1, -1))}`];
+  if (!written && !masters && lfmDue(hand, items)) return dueWays(items, end, { lfm, spec, callLfm }).map((way) => begun + way);
   return itemsWays(items, end, spec).map((way) => begun + way);
 }

@@ -3,6 +3,12 @@ name: all-in-one
 description: "코딩 작업을 한 명령으로 계획부터 QA 통과까지 엄격하게 진행. `ralplan` 으로 합의 계획, `ralph` 로 검증 구현을 하고, 두 런타임 모두 `ralph-qa` 의 독립 검토자 3명 이상과 실행기가 돌린 게이트 증거로 마무리. 'all-in-one'/'all in one' 시 사용. 부르기 전에 고름: 한 줄 수정은 `ralph`, 아이디어 확장은 `autopilot`. 불렸으면 작업이 작아 보여도 단계를 모두 밟음."
 argument-hint: "[--short] [--checkpoint] [--critic=critic|architect|codex] [--qa=tests,build,lint,typecheck,scenarios] [--codex[=<model>]] [--gemini[=<model>]] [--opencode[=<provider/model>]] [--no-deslop] <task description>"
 level: 4
+hooks:
+  Stop:
+    - hooks:
+        - type: command
+          command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/stage-check.mjs" all-in-one'
+          timeout: 20
 ---
 
 If the Korean in this file looks garbled, read this file again with `Get-Content -Encoding UTF8` before you go on. Windows PowerShell: read UTF-8 text files (this skill's and most of the user's) with `Get-Content -Encoding UTF8` and write them with your file tool. The defaults of `Get-Content`, `Set-Content` and `>` break Korean text in them. A user's file that comes out garbled that way is likely in the system code page (CP949 on Korean Windows): read it with `-Encoding Default`. PowerShell here can report any failing exit code as 1. When a step below depends on the exit code, end the command with `; exit $LASTEXITCODE`. That is the code of the last native command only, so run such a command on its own.
@@ -61,8 +67,13 @@ covers the report.
 
 **This session's own edit is not Stage 2.** Product files (tests included) change
 only inside `ralph` and inside ralph-qa's fix loop. If you changed one before
-`ralph` was invoked, Stage 2 was skipped, however small the change: end with
-`STOPPED(Stage 2 skipped)`.
+`ralph` was invoked, leave it as it is (the user's own changes may be in the same
+tree: no `git stash`, `git reset` or `git checkout`) and go back to the first step
+left, Stage 1 included. Tell ralplan and ralph which files are such a draft, and
+take the baseline from a clean copy of HEAD ("Before Stage 2"). A run that ends
+without `ralph`, however small the change, is `STOPPED(Stage 2 skipped)`. On
+Claude Code this skill's Stop hook sends such an end back with the next step
+(`[지금 할 일]`): do that step, whatever the last answer said.
 
 ## 0. Prerequisite: OMC 5 with a matching `omc` CLI (check first)
 
