@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { CLASSES } from "./gate-evidence.mjs";
-import { ADVERSARIAL, CITED, DOC_ONLY, LAST_ANSWER, PREAMBLE, READING, SI_TASK, TEST_AGAIN, TEST_BASIS, TEST_FIRST, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
+import { ADVERSARIAL, ASKED, ASKED_HOW, CITED, DOC_ONLY, LAST_ANSWER, PREAMBLE, READING, SI_TASK, TEST_AGAIN, TEST_BASIS, TEST_FIRST, asGiven, fileOf, layout, otherSeatIn, promptOf } from "./seat-files.mjs";
 import { splitPayload } from "./seat-payload.mjs";
 
 const text = (w, seat) => readFileSync(join(w.d, fileOf(seat)), "utf8");
@@ -170,7 +170,7 @@ test("a seat whose last round kept no diff gets the first round's rule: it canno
 test("what blocks in every round, for every seat: a broken sentence of the request or the rules, data loss, a crash", (t) => {
   assert.match(PREAMBLE, /\(1\) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것\.[^]*\(2\) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤/);
   assert.match(PREAMBLE, /\(1\)과 \(2\)는 몇 번째 반복에서 처음 보아도 blocker 다\./);
-  assert.match(PREAMBLE, /두 문장이 부딪쳐 함께 지킬 수 없는 자리에서 한쪽을 지켰으면, \(2\)가 아닌 한 참고다\./, "a conflict excuses no data loss");
+  assert.match(PREAMBLE, /부딪쳐 함께 지킬 수 없는 자리에서 한쪽을 지켰으면 blocker 로 내지 않고 [^.]*`두 기준이 부딪침\. 사용자가 정할 것: <이쪽> 또는 <저쪽>` 이라고 적는다\. 데이터 손실, 보안 문제, 크래시나 멈춤, 게이트 실패, 실패를 통과로 보이는 출력은 이 두 경우에도 blocker 다\./, "a conflict excuses no data loss");
   // A to-do CLI ended INCONCLUSIVE after 5 rounds: each blocked on one more value put into todo.json by hand (the greatest safe integer as an id).
   assert.match(PREAMBLE, /이 프로그램만 읽고 쓰는 자료 파일에 이 프로그램이\(앞 판도 포함\) 스스로 쓰지 않는 값을 손으로 넣었을 때만 나는 결과는, \(1\)이든 \(2\)든 [^.]*그런 파일\(예: 깨진 파일\)을 말할 때만 blocker 이고, 그 밖은 참고다\./);
   assert.match(PREAMBLE, /보안 문제, 그 뒤의 정상 명령 한 번으로 이미 있던 자료의 전체나 대부분을 말없이 잃는 때, 밖에서 받는 입력\(가져오기, 업로드, 네트워크, 다른 프로그램이 쓰는 파일, 사람이 고치라고 둔 설정 파일\)에는 이 예외를 쓰지 않는다\./);
@@ -182,6 +182,39 @@ test("what blocks in every round, for every seat: a broken sentence of the reque
   const v = w.run(["verdicts", "--iter", "1", "--from", first.d]).json;
   const next = w.prepare(["--verdicts", v.dir], { id: "b1b2c3d4" });
   for (const s of names(next.json.seats)) assert.ok(text(next, s).startsWith(PREAMBLE.replace("<id>", "b1b2c3d4")), s);
+});
+
+// 2026-12-28, ralph-qa on Codex: "영문은 소문자로 바꾼다" in the README and "기존 동작을 깨뜨리지 않는다" in the criteria. Round 4: a
+// seat blocked on ΟΣ being lowered. The author lowered A-Z alone. Round 5: that seat and the one beside it, which had
+// approved, blocked on ΟΣ no longer being lowered, and the run ended INCONCLUSIVE.
+test("a change that a sentence or an earlier blocker asked for is no broken behaviour, and every seat but the source-independent one sees who asked", (t) => {
+  assert.match(PREAMBLE, /요청하지 않았는데 전에 되던 동작이 깨진 것[^]*사용자 요청, 수용 기준, 저장소 문서의 문장이나 앞 반복의 blocker 가 요구한 대로 바뀐 동작은 전과 달라도 깨진 것이 아니라 참고다\. 어느 것도 요구하지 않았는데 전에 되던 동작이 깨졌으면 \(2\)다\./, "a change nobody asked for still blocks");
+  assert.match(PREAMBLE, /기준의 두 문장이, 또는 기준의 문장과 앞 반복의 blocker\(어느 좌석이 냈든\)가, 또는 그런 blocker 둘이 부딪쳐/);
+  const w = world(t);
+  const slug = (body) => writeFileSync(join(w.repo, "a.txt"), body);
+  slug("s.toLowerCase()\n");
+  let v = null;
+  const round = (k, answers) => {
+    const p = w.prepare(v ? ["--verdicts", v] : [], { id: `a1b2c3d${k}` });
+    assert.equal(p.code, 0, p.stderr);
+    if (answers) p.json.seats.forEach((s, i) => w.claude(`it${k}seat${i}`, s.prompt, [answers[i]]));
+    if (answers) v = w.run(["verdicts", ...(v ? ["--dir", v] : []), "--iter", String(k), "--from", p.d]).json.dir;
+    return p;
+  };
+  const first = round(1, ["설계는 알맞다\nVERDICT: APPROVE", "README 의 `영문은 소문자로 바꾼다` 를 어긴다. ΟΣ 도 바뀐다\nVERDICT: ITERATE", "SI-OWN 빈 입력\nVERDICT: REJECT"]);
+  assert.ok(!existsSync(join(first.d, ASKED)) && !names(first.json.seats).some((s) => text(first, s).includes(ASKED)), "nothing was asked for yet");
+  slug("s.replace(/[A-Z]/g, lower)\n");
+  const second = round(2, ["아직 좋다\nVERDICT: APPROVE", "풀렸다\nVERDICT: APPROVE", "풀렸다\nVERDICT: APPROVE"]);
+  const third = round(3);
+  for (const [p, id] of [[second, "a1b2c3d2"], [third, "a1b2c3d3"]]) {
+    const [design, adversary, si] = names(p.json.seats).map((s) => text(p, s));
+    for (const s of [design, adversary]) assert.ok(s.includes(`\n${join(p.d, ASKED)} 를 끝까지 읽어라. ${ASKED_HOW}\n`));
+    assert.ok(!si.includes(ASKED) && !si.includes("ΟΣ"), "another seat's answer was made with the author's criteria");
+    assert.match(si, /의 다른 파일과 \.omc, \.omx 폴더의 파일은 열지 마라/);
+    assert.ok(!design.includes("ΟΣ"), "its own last answer is still the only one in its instruction");
+    assert.equal(readFileSync(join(p.d, ASKED), "utf8"), [`반복 1 backbone#2(critic) ITERATE`, `<review-data id="${id}">`, "README 의 `영문은 소문자로 바꾼다` 를 어긴다. ΟΣ 도 바뀐다", "VERDICT: ITERATE", `</review-data id="${id}">`,
+      "반복 1 backbone-si#3(critic) REJECT", `<review-data id="${id}">`, "SI-OWN 빈 입력", "VERDICT: REJECT", `</review-data id="${id}">`, ""].join("\n"), "an earlier round's demand stays after its seat approved; an approval is none");
+  }
 });
 
 // 2026-12-28, ultra-chain on Codex: five rounds of the source-independent seat blocked a plan because its feature was not in the code yet.
