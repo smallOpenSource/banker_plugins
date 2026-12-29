@@ -2,7 +2,7 @@
 // 실행: node --test skills/vertical-pptx-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -69,7 +69,37 @@ for (const shell of RUNNERS) {
     has(python.ok, /pdf-ok/);
     assert.deepEqual(python.no, []);
     const node = kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL))] });
-    has(node.note, /^python-pptx 는 쓸 수 없음\. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨\. 칠 명령은 없음/);
+    has(node.note, /^python-pptx 는 쓸 수 없음\. 까닭: python.* 명령을 찾지 못함\. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨\. 칠 명령은 없음/);
+  });
+
+  // 까닭 없이 "쓸 수 없음" 만 냈더니, 3.9.6 이 있는 Mac 에서 모델이 "Python 3.9 이상을 찾지 못함" 이라고 지어 적은 일이 있음
+  const py = shell === "powershell" ? "python" : "python3";
+  const WHY = [
+    ["pptx 모듈이 없음", { out: "@py none 3.9.6 ModuleNotFoundError: No module named 'pptx'\n", code: 3 }, `${py}(Python 3.9.6)에 pptx 모듈이 없음`],
+    ["모듈은 있는데 덱을 만들지 못함", { out: "@py deck 3.11.2 ImportError: cannot import name 'Container'\n", code: 1 }, `${py}(Python 3.11.2)에 pptx 모듈은 있으나 표본 덱을 만들지 못함(오류: ImportError: cannot import name 'Container')`],
+    ["낮은 판만 있음", { out: "@py low 3.6.8\n", code: 3 }, `${py}(Python 3.6.8)의 판이 3.9 미만`],
+    ["python 이 없음", null, shell === "powershell" ? "python, python3, py 명령을 찾지 못함" : "python3 과 python3.9~3.13 명령을 찾지 못함"],
+    ["명령은 있으나 돌지 않음", { out: "xcode-select: error: no developer tools\n", code: 1 }, `${py} 이름의 명령은 있으나 Python 이 돌지 않아 판을 모름(종료 1, 오류: xcode-select: error: no developer tools)`],
+    ["끝나지 않아 재지 못함", { hang: true }, shell === "powershell" ? "python 이름의 Python 은 재지 못함(60초 안에 끝나지 않아 멈춤)" : "python3 부터는 재지 못함(8초 안에 끝나지 않아 멈춤)"],
+  ];
+  for (const [name, answer, why] of WHY) test(`${shell}: python-pptx 를 못 쓰는 까닭을 잰 대로 적음: ${name}`, () => {
+    const run = (root) => kit.check(shell, { fresh: [kit.bin(["node", "npm", ...(answer ? [py] : [])], { ...tools(root), [`${py} *`]: answer })] });
+    const one = run(GLOBAL).note.find((l) => l.startsWith("python-pptx 는")), none = run(EMPTY).no.find((l) => l.startsWith("덱을 만드는"));
+    assert.ok(one?.startsWith(`python-pptx 는 쓸 수 없음. 까닭: ${why}. 빌더는 `), one);
+    assert.ok(none?.includes(`. python-pptx: ${why}. 하나면 충분함. 칠 명령: `), none);
+    assert.ok(none.startsWith(`덱을 만드는 꾸러미: 되는 것을 찾지 못함. pptxgenjs: ${EMPTY} 에 없음, ${join(kit.root, "work", "node_modules")} 에 없음. `), none);
+  });
+
+  test(`${shell}: 3.9 이상이 있으면 낮은 판은 까닭으로 적지 않음`, () => {
+    const [low, high] = shell === "powershell" ? ["python", "python3"] : ["python3", "python3.12"];
+    const out = kit.check(shell, { fresh: [kit.bin(["node", "npm", low, high], { ...tools(GLOBAL), [`${low} *`]: { out: "@py low 3.6.8\n", code: 3 }, [`${high} *`]: { out: "@py none 3.12.1 ModuleNotFoundError: No module named 'pptx'\n", code: 3 } })] });
+    has(out.note, new RegExp(`^python-pptx 는 쓸 수 없음\\. 까닭: ${high}\\(Python 3\\.12\\.1\\)에 pptx 모듈이 없음\\. 빌더는`));
+  });
+
+  if (shell === "powershell") test("powershell: Microsoft Store 의 스텁은 Python 이 있다고 적지 않음", () => {
+    const at = join(kit.root, "WindowsApps");
+    cpSync(kit.bin(["python"], { "python *": { out: "Python was not found; run without arguments to install from the Microsoft Store\n", code: 49 } }), at, { recursive: true });
+    has(kit.check(shell, { fresh: [kit.bin(["node", "npm"], tools(GLOBAL)), at] }).note, /^python-pptx 는 쓸 수 없음\. 까닭: python 이름은 Microsoft Store 의 스텁뿐임\([^)]*WindowsApps[^)]*\)\. 빌더는/);
   });
 
   test(`${shell}: 죽은 확인을 통과로 적지 않고 나머지를 끝까지 잼`, () => {
@@ -111,20 +141,31 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: n
   hasNot(kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } }).note, /brew 로 깔지 않음/);
 });
 
-test("sample-deck.py 는 python-pptx 가 없으면 종료 3, 있으면 판을 찍고 덱을 씀", () => {
+test("sample-deck.py 는 덱을 쓰고 판을 찍거나, 못 쓰는 까닭과 Python 의 판을 한 줄로 냄", () => {
   const { bin: python, skip: missing } = findPython("import sys; sys.exit(sys.version_info < (3, 9))", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
   assert.ok(python, missing);
   const lib = join(kit.root, "lib"), deck = join(kit.root, "p.pptx"), run = (env) => spawnSync(python, [...(env ? [] : ["-S"]), join(HERE, "sample-deck.py"), deck], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: "", ...env } });
-  assert.equal(run().status, 3);
+  const none = run();
+  assert.equal(none.status, 3);
+  assert.match(none.stdout, /^@py none 3\.\d+\.\d+ ModuleNotFoundError: No module named 'pptx'\r?\n$/, none.stderr);
   mkdirSync(join(lib, "pptx"), { recursive: true });
   writeFileSync(join(lib, "pptx", "__init__.py"), "__version__ = '9.9'\nclass T: pass\nclass S:\n    def __init__(self): self.shapes = T(); self.shapes.title = T()\nclass L:\n    def add_slide(self, layout): return S()\nclass Presentation:\n    slide_layouts = [0]\n    slides = L()\n    def save(self, path): open(path, 'w').write('deck')\n");
   const good = run({ PYTHONPATH: lib });
   assert.equal(good.stdout.trim(), "python-pptx 9.9", good.stderr);
   assert.equal(readFileSync(deck, "utf8"), "deck");
+  // 모듈은 있으나 불러오지 못하거나(딸린 꾸러미가 없음) 덱을 쓰지 못한 것은 "모듈이 없음" 이 아님
+  for (const [dir, body, want] of [["lib-lxml", "import banker_no_lxml\n", "ModuleNotFoundError: No module named 'banker_no_lxml'"], ["lib-save", "def Presentation(): raise ValueError('깨진\\n틀')\n", "ValueError: "]]) {
+    mkdirSync(join(kit.root, dir, "pptx"), { recursive: true });
+    writeFileSync(join(kit.root, dir, "pptx", "__init__.py"), body);
+    const r = run({ PYTHONPATH: join(kit.root, dir) });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stdout, /^@py deck 3\.\d+\.\d+ [^\n]+\n$/);
+    assert.ok(r.stdout.includes(want), r.stdout);
+  }
   // build_a4p.py 가 받지 않는 판. 낮은 파이썬이 없어 판만 바꿔 돌림
-  const old = join(kit.root, "old.pptx"), code = `import runpy, sys; sys.version_info = (3, 6, 8); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0])`;
+  const old = join(kit.root, "old.pptx"), code = `import runpy, sys; sys.version_info = (3, 6, 8, "final", 0); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0])`;
   const low = spawnSync(python, ["-c", code, join(HERE, "sample-deck.py"), old], { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: lib } });
-  assert.deepEqual([low.status, low.stdout.trim(), existsSync(old)], [3, "python-pptx needs Python 3.9+ here (this is 3.6)", false], low.stderr);
+  assert.deepEqual([low.status, low.stdout.trim(), existsSync(old)], [3, "@py low 3.6.8", false], low.stderr);
 });
 
 test("PowerShell 파일은 BOM 으로 시작하고, setx 를 주지 않으며, SKILL.md 4절이 같은 한 줄을 다시 돌리게 함", () => {
@@ -166,6 +207,12 @@ function project(name, own) {
   if (own) writeFileSync(join(dir, "node_modules", "pptxgenjs", "package.json"), JSON.stringify({ name: "pptxgenjs", version: "4.0.1" }, null, 2));
   return dir;
 }
+test("0절의 bash 블록은 이름만으로 부르는 python3 의 판도 냄", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
+  const line = SKILL.split("\n").filter((l) => /^for p in python3\.13 .*\$p -V/.test(l)), dir = kit.bin(["python3"], { "python3 -V": { out: "Python 3.9.6\n" } });
+  assert.equal(line.length, 1);
+  const r = spawnSync("/bin/bash", ["-c", line[0]], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: kit.home, PATH: `${dir}:${join(kit.root, "core")}` } });
+  assert.equal(r.stdout, "python3: Python 3.9.6\n", r.stderr);
+});
 test("0절의 bash 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
   CASES.forEach(([root, own, py, want], i) => {
     const dir = kit.bin(["npm", ...(py ? ["python3.11"] : [])], { "npm ls -g pptxgenjs --depth=0": { out: root ? "/usr/lib\n└── pptxgenjs@4.0.1\n" : "/usr/lib\n└── (empty)\n", code: root ? 0 : 1 }, "python3.11 -c import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '(python3.11)')": { out: "python-pptx@1.0.2(python3.11)\n" } });
@@ -186,11 +233,13 @@ test("0절의 PowerShell 블록은 이미 깔린 빌더를 한 줄로 냄", { sk
   try {
     CASES.forEach(([root, own, py, want], i) => {
       // Windows 가 아니면 cmd 와 npm.cmd 가 없어 함수로 흉내 냄
-      const fake = `function Get-Command([string]$Name) { ${py ? "$Name" : "if ($Name -eq 'npm.cmd') { $Name }"} }\nfunction npm.cmd { '${root.replaceAll("'", "''")}' }\nfunction cmd { if ($args[1] -like 'python3 *') { $global:LASTEXITCODE = 0; '1.0.2' } else { $global:LASTEXITCODE = 9009 } }`;
+      const fake = `function Get-Command([string]$Name) { ${py ? "$Name" : "if ($Name -eq 'npm.cmd') { $Name }"} }\nfunction npm.cmd { '${root.replaceAll("'", "''")}' }\nfunction cmd { if ($args[1] -like '* -V 2>&1') { 'Python 3.9.6' } elseif ($args[1] -like 'python3 *') { $global:LASTEXITCODE = 0; '1.0.2' } else { $global:LASTEXITCODE = 9009 } }`;
       writeFileSync(file, `\ufeff[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${fake}\n${builders("powershell")}\n`);
       const cwd = project(`ps${i}`, own), r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { cwd, encoding: "utf8", env });
-      assert.ok(r.stdout.startsWith(SAID), r.stdout + r.stderr);
-      assert.match(r.stdout.slice(SAID.length).trim(), want);
+      const [said, ...pythons] = r.stdout.trim().split(/\r?\n/).reverse();
+      assert.ok(said.startsWith(SAID), r.stdout + r.stderr);
+      assert.match(said.slice(SAID.length), want);
+      assert.deepEqual(pythons.reverse(), py ? ["python", "python3", "py"].map((p) => `${p}: Python 3.9.6`) : []);
       assert.equal(r.stderr, "");
     });
   } finally { rmSync(home, { recursive: true, force: true }); }

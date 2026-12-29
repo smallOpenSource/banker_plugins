@@ -42,7 +42,7 @@ SOFFICE=$(command -v soffice || command -v libreoffice || find "$HOME/.local/lo-
   \( -name soffice -o -name soffice.com \) 2>/dev/null | head -1)
 echo "soffice=${SOFFICE:-없음}"
 command -v dnf apt-get brew winget 2>/dev/null | tr '\n' ' '
-for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "python$v ok"; done
+for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3 python py; do command -v $p >/dev/null && echo "$p: $(PYTHON_MANAGER_AUTOMATIC_INSTALL=false $p -V 2>&1 | head -1)"; done
 # 이미 깔린 빌더(전역, 이 폴더, python 3.9 이상). 하나라도 있으면 1절을 건너뜀
 B=$( { (cd ~ && npm ls -g pptxgenjs --depth=0) | grep -o 'pptxgenjs@[0-9][^ ]*' | sed 's/$/(전역)/'
   sed -n 's/^ *"version": *"\([^"]*\)".*/pptxgenjs@\1(이 폴더)/p' node_modules/pptxgenjs/package.json
@@ -54,6 +54,7 @@ Windows PowerShell 은 빌더를 이것으로 본다:
 
 ```powershell
 $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
+foreach ($p in 'python', 'python3', 'py') { if (Get-Command $p -ErrorAction SilentlyContinue) { "${p}: $(cmd /c "$p -V 2>&1")" } }
 $g = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { npm.cmd root -g }
 $b = @(
   foreach ($r in @("$g", '전역'), @("$((Get-Location).ProviderPath)/node_modules", '이 폴더')) {
