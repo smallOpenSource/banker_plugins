@@ -65,7 +65,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
    - **시험에만 필요한 새 패키지는 승인을 물으려고 멈추지 않는다.** 있는 도구로 되는 시험을 먼저 찾아 계획에 넣고, 그래도 남는 부분은 `<R>` 의 `자동으로 확인하지 못하는 부분` 절대로 적고 이어 간다. 3단계와 4단계의 critic(Codex 는 `ralph` 의 검토자) 지시에도 `<R>` 의 `검토자` 절(그 절과 `TEST_FLOOR` 상향 절이 들어 있음)을 먼저 읽고 그대로 판정하라고 적는다.
    - **합의는 마지막 회차의 판정 줄로만 정한다.** `ralplan` 은 Critic 이 `APPROVE` 이고 Architect 가 `BLOCK` 이 아닌 것이다. Codex 에서 `codex-plan.md` 로 계획했으면 같은 회차의 Architect 와 Critic 이 모두 `VERDICT: APPROVE` 인 것이다. 하나라도 아니면 Critic 만 다시 부르지 않고 둘 다 새로 부른다. `ITERATE`, `REJECT`, `BLOCK` 뒤에는 계획을 고쳐 Architect 와 Critic 에게 다시 보인다. 남은 지적이 문서 수준이어도 고치기만 하고 3단계로 가지 않는다. `ITERATE` 나 `REJECT` 는 계획의 끝이 아니다. 검토자의 blocker 를 스스로 참고로 낮추지 않는다. 판정은 검토자의 판정 줄로만 읽는다. 그 줄이 `APPROVE` 가 아니면 "고치면 재검토 없이 승인" 같은 말이 붙어 있어도 승인이 아니다. 그런 답을 받으면 고친 뒤 그 검토자에게 고친 곳을 다시 보여 `APPROVE` 판정 줄을 받는다(`codex-plan.md` 로 계획했으면 그 절차의 새 회차로 받는다).
    - **5회 안에 합의하지 못하면** 3단계로 가지 않는다. 가장 나은 계획과 남은 지적, 실제로 돌린 회차 수(한도가 아님)를 한국어로 보이고 그대로 갈지 묻는다. 물을 수 없으면 미완료로 보고한다.
-3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 "`cancel` 은 6단계의 보고 명령이 부르라고 할 때만 부른다" 와 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 2단계에서 만든 브랜치에서 스테이지별:
+3. **`/ralph --critic=critic`**: Claude Code 는 `Skill("oh-my-claudecode:ralph")` 를 인자 `--critic=critic <계획 파일 경로>` 로 부르고, 인자 끝에 "`cancel` 은 부르지 않는다. ralph 는 6단계의 보고 명령이 낸 호출로 끈다" 와 `run-cost.mjs` 가 낸 줄을 글자 그대로 붙인다. 2단계에서 만든 브랜치에서 스테이지별:
    - executor(opus) 위임 구현 + 테스트 작성/수정.
    - 🔴 **orchestrator fresh 재검증**(executor 완료보고 신뢰 금지 — 과거 오보고 사례): typecheck + 관련/전체 vitest.
    - critic(opus) APPROVE까지 ITERATE. Claude Code 는 `Agent(subagent_type="oh-my-claudecode:critic", model="opus")` 로 부른다. 이 세션이 스스로 검토한 것은 critic 판정이 아니다.
@@ -76,7 +76,7 @@ node "<F>/run-cost.mjs" start "<저장소>" --question-tool <yes|no>
 5. **필수 deslop(Step7.5)**: `ai-slop-cleaner` 변경 파일 범위. dead-code/중복/과추상/장황주석만(맥락 주석 보존). 무변경이면 무변경. 고친 것이 있으면 4단계의 critic 에게 다시 보인다. 승인은 그때 본 코드의 승인이다.
 6. **regression(Step7.6)** 과 끝맺음. Codex 는 `ralph` 의 `done` 까지가 이 단계다. Claude Code 는 로컬 커밋 뒤에 아래 차례로 한다.
    - `node "<F>/ralph-signoff.mjs" "<저장소>"` 를 실행한다. `omc ralph closeout` 은 이야기마다 `architectVerified` 를 요구하는데, OMC 는 그것을 Stop 훅이 따로 띄우게 한 검토로만 세워 3단계와 4단계의 critic 승인을 세지 않는다. 이 스크립트는 구현을 본 마지막 검토자의 `APPROVE` 가 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 그 승인을 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다.
-   - 출력의 `다음 할 일` 대로 `closeout`, `verify` 를 하고, cancel 을 부르기 전에 아래 완료 보고의 명령으로 자료를 다 채운다. ralph 가 켜져 있으면 그 명령이 글 대신 cancel 을 부르라고 낸다(켜진 채 답을 내면 OMC 의 Stop 훅이 막는다). 그때 `/oh-my-claudecode:cancel` 을 인자 없이 부르고, 같은 턴에서 그 명령을 다시 돌려 나온 글을 보낸다. cancel 의 정리 글이나 손으로 쓴 요약은 답이 아니다.
+   - 출력의 `다음 할 일` 대로 `closeout`, `verify` 를 하고, ralph 를 끄기 전에 아래 완료 보고의 명령으로 자료를 다 채운다. ralph 가 켜져 있으면 그 명령이 글 대신 ralph 를 끄는 호출을 낸다(켜진 채 답을 내면 OMC 의 Stop 훅이 막는다). 그 호출을 그대로 부르고, 같은 턴에서 그 명령을 다시 돌려 나온 글을 보낸다. 세 번째에는 이 명령이 스스로 끄고 글을 낸다. 정리 글이나 손으로 쓴 요약은 답이 아니다.
    - **closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다.** 그 결과와 오류 줄을 완료 보고 자료의 `closeout` 칸에 적고 완료 보고로 간다. 돌리지 않았으면 거부가 아니라 `실행하지 않음` 이다. 완료인지는 아래 관문과 완료 보고의 스크립트가 정한다.
 
 ## 루프/중단 (사용자 directive)

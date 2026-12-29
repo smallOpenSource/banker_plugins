@@ -7,6 +7,8 @@ import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
+import { ledgerChecklist } from "./chain-ledger.mjs";
+import { pointsOf } from "./critic-seats.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const NO = "VERDICT: ITERATE\n1. 제목 뒤의 둘째 옵션을 거부하지 않는다";
@@ -435,4 +437,75 @@ test("an npm install for Codex finds ralph-qa under its banker- name; without it
   assert.match(alone.record(ALL).stderr, /ralph-qa 의 seat-answers\.mjs 가 이 스킬 옆에 없어/);
   cpSync(join(HERE, "..", "..", "ralph-qa", "references"), join(root, "banker-ralph-qa", "references"), { recursive: true });
   assert.equal(alone.record(ALL).json.verdict.result, "ITERATE");
+});
+
+// The answers of the run of 2026-12-29 that went on to eight rounds of five: each seat's verdict and the point it stood on.
+// A principle of the plan ("틀린 입력은 저장 전에 거절한다") stood against AC-2 ("--due 없이 add 하면 지금과 같다").
+const REPLAY = [
+  [["ITERATE", "AC-5 is not covered by a test."], ["ITERATE", "**AC-5 has no test.**"], ["ITERATE", "**AC-5 증거 없음.**"]],
+  [["ITERATE", "`--due=2026-03-15` 가 조용히 제목으로 저장된다."], ["APPROVE", "`--due=2026-03-15` 를 제목으로 저장하는 것은 계획의 보수적 가정이다."], ["APPROVE", "`--due=2026-03-15` 는 제목 낱말로 저장된다. 계획이 고른 해석이 맞다."]],
+  [["ITERATE", "**기준 AC-3 과 계획 원칙 (1) 위반: `--due` 에 가까운 오타 옵션이 말없이 제목으로 저장된다.**"], ["APPROVE", "`--DUE` 가 제목이 된다. 명세에 없는 입력 형태라 blocker 로 보지 않는다."], ["ITERATE", "(기준: 계획 원칙 1) `--du`, `--DUE` 를 그대로 제목에 넣는다."]],
+  [["ITERATE", "**`--` 로 시작하는 제목을 거절하게 한 것은 요청 범위 밖의 동작 변경이다.**"], ["ITERATE", "`--` 로 시작하는 알 수 없는 낱말을 거절한다. AC-2 를 어긴다."], ["ITERATE", "원본은 `add --foo 우유` 를 저장했지만 지금은 거절한다. AC-2 를 어긴다."]],
+  [["ITERATE", "**`/^--du/i` 분기: HEAD 에서 저장되던 제목이 거절된다.** AC-2"], ["ITERATE", "AC-2 위반: `todo add --duck 오리` 가 거절된다."], ["ITERATE", "**기존 동작 회귀: `--du` 로 시작하는 제목이 거절된다.**"]],
+  [["ITERATE", "**AC-2 위반: `--due` 없이 add 해도 일부 입력이 거절된다.**"], ["APPROVE", "모든 기준에 시험이 있다."], ["APPROVE", "옵션이 앞에 있어도 같은 결과다."]],
+];
+const YET = [START, { ...RALPH, t: iso(5) }];
+function replayed(t, rounds, more = []) {
+  const c = chain(t, "claude", undefined, "claude");
+  writeFileSync(join(c.dir, "05-baseline.md"), "x\n");
+  c.lines([...more, ...YET]);
+  const answer = ([verdict, point], i, k, mark = "") => agentNamed(c, `aaaa${k}00${i + 1}`, 20 * k + i, `critic#${i + 1} ${k}회차`, `VERDICT: ${verdict}\n\n### 고칠 목록\n\n1. ${mark}${point}\n   - 재현: \`add 우유 --Due 2026-03-15\``);
+  const round = (seats, k) => {
+    seats.forEach((s, i) => answer(s, i, k, s[2] && `[${s[2]}] `));
+    return c.record(seats.map(([v]) => v), { round: k });
+  };
+  return { c, last: rounds.map((seats, i) => round(seats, i + 1)).at(-1), round };
+}
+function agentNamed(c, id, s, name, said) {
+  c.claude(id, `${name}\n파일을 쓰지 않는다`, [said], { began: iso(s) });
+  c.timed(id, T0 + (s + 10) * 1000);
+}
+
+test("replay: five rounds without an approval of all end with one thing to do, the stop, and no word of a sixth", (t) => {
+  const { c, last, round } = replayed(t, REPLAY.slice(0, 5));
+  assert.equal(last.code, 0, last.stderr);
+  assert.deepEqual([last.json.verdict.result, c.events().at(-1).onlyOutside], ["ITERATE", undefined], "a point without a mark is held for a breach");
+  assert.match(last.json.seatNotes.join("\n"), /5회차가 마지막이다\. 좌석을 다시 띄우지 않고 출력의 now 를 한다/);
+  assert.doesNotMatch(JSON.stringify(last.json), /round 6|6회차/);
+  assert.match(last.json.now, /critic 검토가 최대 5회차를 다 씀[^\n]*--stage build --status stopped --reason/);
+  const sixth = round(REPLAY[5], 6);
+  assert.deepEqual([sixth.code, c.events().filter((e) => e.verdict?.by === "critic").length], [2, 5]);
+  assert.match(sixth.stderr, /critic 의 6회차를 기록하지 않았습니다\.\n\[지금 할 일\][^\n]*--status stopped/);
+});
+
+const marked = (...marks) => REPLAY[4].map(([v, point], i) => [v, point, marks[i]]);
+test("replay: with every point of the last round marked as outside, the build ends and a person gets the points; one breach among them stops it", (t) => {
+  const { c, last } = replayed(t, [...REPLAY.slice(0, 4), marked("밖", "밖", "밖")], ["preflight", "research", "interview", "plan", "mock"].map((stage) => ({ t: iso(-900), stage, status: "done" })));
+  assert.equal(last.code, 0, last.stderr);
+  assert.deepEqual([last.json.verdict.result, last.json.onlyOutside, last.json.outside], ["ITERATE", true, undefined], "the seats' word stays as it was given");
+  assert.match(last.json.now, /남은 반대는 모두 \[밖\][^\n]*코드도 더 고치지 않음[^\n]*critic 판정은 다시 넣지 않고 [^\n]*--stage build --status done/);
+  assert.doesNotMatch(last.json.now, /stopped --reason/);
+  const end = c.record(["ITERATE", "ITERATE", "ITERATE"], { status: "done", round: 5 });
+  assert.deepEqual([end.code, end.json?.status, end.json?.verdict], [0, "done", undefined], end.stderr);
+  const look = ledgerChecklist(c.dir, c.events());
+  assert.match(look[0].why, /^5회차에 critic#1, critic#2, critic#3 이 반대함/);
+  assert.deepEqual(look.slice(1, 4).map((x) => x.why.slice(0, 13)), ["critic#1 5회차:", "critic#2 5회차:", "critic#3 5회차:"]);
+
+  for (const breach of ["AC-2", "요청", "동작", ""]) {
+    const other = replayed(t, [...REPLAY.slice(0, 4), marked("밖", breach, "밖")]);
+    assert.match(other.last.json.now, /--status stopped --reason/, breach || "no mark");
+  }
+  const early = replayed(t, [REPLAY[0], marked("밖", "밖", "밖")]).last;
+  assert.match(early.json.now, /`critic#1 3회차`/, "rounds are left: the seats judge again");
+  assert.match(early.json.seatNotes.join("\n"), /\[밖\] 표지가 붙은 것은 고치지 않는다/);
+});
+
+test("the marks of an answer: beside a number, in bold, a list of several; a line that says there is none is none", () => {
+  const of = (text) => { const { outside, beyond } = pointsOf(text); return [outside.length, beyond]; };
+  assert.deepEqual(of("VERDICT: ITERATE\n1. **[밖] 규칙**: 더 촘촘히\n- [밖] 이름"), [2, true]);
+  assert.deepEqual(of("1. [밖] 가\n2. `--due` 를 잃음"), [1, false], "a numbered point with no mark");
+  assert.deepEqual(of("1. [밖] 가\n2. [AC-2, AC-3] 나"), [1, false]);
+  assert.deepEqual(of("1. [밖] 가\n   1. 재현한 명령"), [1, true], "a number inside a point is part of it");
+  assert.deepEqual(of("[밖] 없음.\nVERDICT: ITERATE"), [0, false]);
+  assert.deepEqual(of("표지 [밖] 은 붙이지 않았다"), [0, false]);
 });

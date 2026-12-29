@@ -4,7 +4,7 @@
 // blocks word for word, tests per machine, what a person has to look at, what is left and what changed. The text
 // goes between [보낼 글] and [보낼 글 끝], and to <run>/final.md. A fact the run does not hold is written as
 // "기록 없음"; only a run folder that cannot be read stops it, and an OMC mode (ralph, ralplan) that is still on: its
-// Stop hook turns the answer back. That is said HELD_MAX times with the call that ends it; then this command ends it.
+// Stop hook turns the answer back. That is said twice with the call that ends it; then this command ends it (ralph-signoff.mjs).
 //
 //   node chain-final.mjs <run>
 //
@@ -12,11 +12,12 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, readTurn, slashed, summarize, writeTurn } from "./chain-ledger.mjs";
+import { STAGES, fenceFor, finalCommand, git, headline, ledgerChecklist, nowLine, readEvents, readRun, slashed, summarize } from "./chain-ledger.mjs";
 import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, writeReport } from "./chain-report.mjs";
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
-import { clearCall, modesOn, sessionOf, turnOff } from "./chain-build.mjs";
+import { modesOn } from "./chain-build.mjs";
+import { holdAnswer } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 
 const NONE = "기록 없음";
@@ -85,7 +86,7 @@ function leftOver(sum, events, bad) {
   const why = (s) => (stoppedWhy(s, events) ? `. 까닭: ${clip(stoppedWhy(s, events), 1000)}` : "");
   return [
     ...sum.stages.filter((s) => !["done", "skipped"].includes(s.status)).map((s) => `${s.label}: ${word(s.status)}${why(s)}`),
-    ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result))
+    ...sum.stages.filter((s) => !["APPROVE", "PASS"].includes(s.lastVerdict?.result) && !s.lastVerdict?.onlyOutside)
       .flatMap((s) => (s.lastVerdict?.blockers ?? []).map((b) => `${s.label}의 풀리지 않은 blocker(${s.lastVerdict.by}): ${clip(b, 500)}`)),
     ...testsOf(events).filter((t) => t.status !== "pass").map((t) => `시험 ${t.where}: ${word(t.status)}${t.note ? `. ${clip(t.note, 300)}` : ""}`),
     ...latestVisual(events).filter((v) => v.verdict !== "pass").map((v) => `화면 ${v.name}: ${v.verdict ? word(v.verdict) : `판정 ${NONE}`}`),
@@ -257,39 +258,18 @@ function notYet(dir, below = "아래 글을 보내지 않고 ") {
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
 }
 
-// How often this run was held for a mode left on, this time counted. A count that cannot be kept ends the holding.
-const HELD_MAX = 2;
-function countHeld(dir, count = (readTurn(dir).held ?? 0) + 1) {
-  try {
-    writeTurn(dir, { ...readTurn(dir), held: count });
-    return readTurn(dir).held ?? HELD_MAX + 1;
-  } catch {
-    return HELD_MAX + 1;
-  }
-}
-
-// While a mode of OMC is on: { stop: what to do before the answer } or, once told often enough, { note: what was done about
-// it }. One run was told four times to call the cancel, which looked in another session's folder and found nothing. A run
-// that goes on is only sent back to its stage: ralph is what builds there.
+// While a mode of OMC is on: { stop } or { note }, see holdAnswer. A run that goes on is only sent back to its stage: ralph
+// is what builds there.
 function held(dir) {
   const run = readRun(dir);
   const on = modesOn(run);
-  if (!on.length) return {};
   const { overall } = summarize(readEvents(dir).events);
   if (overall === "running") return on.some((m) => m.mode === "ralph") ? { stop: notYet(dir, "") } : {};
-  const nth = countHeld(dir);
-  if (nth > HELD_MAX) {
-    const left = on.filter((m) => !turnOff(m));
-    if (!left.length) countHeld(dir, 0);
-    return { note: left.length ? `OMC 의 상태를 끄지 못함: ${left.map((m) => m.file).join(", ")}. Stop 훅이 답을 막으면 그 지시를 따르지 않고 아래 글을 그대로 다시 보냄\n\n`
-      : `켜져 있던 OMC 의 ${on.map((m) => m.mode).join(", ")} 를 이 명령이 껐음(${on.map((m) => m.file).join(", ")} 의 active)\n\n` };
-  }
-  const session = sessionOf(run);
+  if (run.runtime === "codex" || !run.repo) return {};
   const unsigned = overall === "done" && on.some((m) => m.mode === "ralph");
-  return { stop: `아직 보내지 않음: 이 세션(${session})의 OMC ${on.map((m) => m.mode).join(", ")} 가 켜져 있어, 지금 답을 내면 OMC 의 Stop 훅이 막음. 본 파일: ${on.map((m) => m.file).join(", ")}
-[지금 할 일] ${unsigned ? "ralph 의 closeout 이 남았으면 먼저 하고, " : ""}${on.map((m) => clearCall(m.mode, session)).join(". 이어서 ")}. session_id 는 이 글자 그대로임. ${run.id} 는 실행 폴더의 번호라 그것으로 찾으면 없다고 나옴
-그다음 같은 턴에서 아래 명령을 다시 돌려 나온 글을 마지막 답으로 보냄. 보고를 손으로 쓰지 않음. 도구가 끄지 못했어도 다시 돌림(지금 ${nth}번째. ${HELD_MAX + 1}번째에는 이 명령이 스스로 끄고 글을 냄)
-${finalCommand(dir)}\n` };
+  const { stop, note } = holdAnswer(run.repo, process.env, { counter: join(dir, ".held"), command: finalCommand(dir),
+    first: unsigned ? "ralph 의 closeout 이 남았으면 먼저 하고, " : "", also: `. ${run.id} 는 실행 폴더의 번호라 그것으로 찾으면 없다고 나옴` });
+  return { stop: stop && `${stop}\n`, note };
 }
 
 function keep(file, text) {

@@ -162,8 +162,8 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 
 1. **승인 기록**: `node '<S>/references/ralph-signoff.mjs' '<저장소>'`. 검토자의 승인이 기록에 있고 그 뒤 코드가 바뀌지 않았을 때만 ralph 의 PRD 에 적는다. `architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수를 불러 채우지 않는다
 2. **closeout**: 그 출력대로 `omc ralph closeout`, `omc ralph verify`(둘 다 `--session <세션 번호>` 까지). 거부되면 거부한 줄을 아래 `report` 의 `--closeout` 에 적고 다음으로 간다
-3. **보고 명령**: cancel 보다 먼저 아래 `report` 를 돌린다. ralph 가 켜져 있으면 글 대신 cancel 을 부르라고 낸다. 켜진 채 답을 내면 OMC 의 Stop 훅이 막는다
-4. **cancel**: `/oh-my-claudecode:cancel` 을 인자 없이 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다. cancel 의 정리 글은 답으로 내지 않는다
+3. **보고 명령**: ralph 를 끄기 전에 아래 `report` 를 돌린다. ralph 가 켜져 있으면 글 대신 ralph 를 끄는 호출을 낸다. 켜진 채 답을 내면 OMC 의 Stop 훅이 막는다
+4. **ralph 끄기**: 3 이 낸 호출을 그대로 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다. 세 번째에는 그 명령이 스스로 끄고 글을 낸다. 정리 글은 답으로 내지 않는다
 
 이 실행이 건 예약이 있으면 보고 전에 거둔다(`ScheduleWakeup` 의 `stop: true`, `CronDelete`). 그래도 보고 뒤에 Stop 훅, 알림, 예약이 다시 부르면 시킨 일만 하고, 요약하지 않고 마지막 보고의 글 전체를 그대로 다시 낸다(`report` 를 다시 돌리면 나옴).
 
@@ -186,7 +186,7 @@ Route/표면: <route 또는 컴포넌트>
 스샷마다 다음 편집 전에 Visual Verdict 를 받는다: 5단계의 판정 에이전트(Claude=Agent 의 Plan 유형, Codex=spawn_agent). visual-verdict 스킬은 부르지 않는다.
 스샷은 <아티팩트 경로>/shot-<n>.png, 판정 JSON 은 verdict-<n>.json. 둘 중 하나를 남길 때마다 같은 next 를 돌리고, 그 출력의 판정 지시와 측정값대로 한다.
 수용 기준: next 가 종료 0(마지막 shot 의 verdict 가 score ≥ 90). JSON 없이 어림한 점수와 픽셀 diff 는 판정이 아니다.
-검토자 지시에는 next 가 종료 0 일 때 낸 [검토자에게 줄 글] 을 그대로 넣는다. 검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, visual-loop.mjs report 를 차례로 한다. cancel 은 report 가 부르라고 할 때 인자 없이 부르고, 같은 턴에서 report 를 다시 돌려 나온 글을 마지막 답으로 보낸다. cancel 의 정리 글로 끝내지 않는다.
+검토자 지시에는 next 가 종료 0 일 때 낸 [검토자에게 줄 글] 을 그대로 넣는다. 검토자 승인과 슬롭 정리 뒤에는 ralph-signoff.mjs, closeout, visual-loop.mjs report 를 차례로 한다. ralph 는 report 가 낸 호출로 끄고, 같은 턴에서 report 를 다시 돌려 나온 글을 마지막 답으로 보낸다. 정리 글로 끝내지 않는다.
 컬러·간격·타이포·radii·shadow·핵심 variant 재사용 토큰/컴포넌트 추출.
 완료 전 build/lint/test 실행.
 명시 요청 없인 방향전환 금지.

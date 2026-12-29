@@ -248,6 +248,25 @@ function settleSeat(seat, others, held, ctx) {
   return { seat: { ...typed, ...facts }, text, note: again || now.verdict !== seat.verdict ? `${seat.id} 의 ${ctx.round}회차 판정은 답에서 읽은 ${now.verdict} 다${again ? "(같은 회차에 낸 답이 여럿이면 처음 반대한 답을 쓴다)" : ""}` : null };
 }
 
+// Where a point of an answer stands, by the mark its numbered line opens with (chain-ledger.mjs, JUDGE_BY): a criterion,
+// the request, a behaviour that worked before, or [밖]. A dissent is `beyond` only when every point of it is marked [밖]:
+// one with no mark, or with a numbered line that has none, is held for a breach.
+const POINT = /^[\s>*_#`-]*(\d+[.)]\s*)?[*_`]*(?:\[(AC-[^\]\n]{1,60}|요청|동작|밖)\][*_`:]*[ \t]*)?(.*)$/;
+const NOTHING = /^(?:없음|없다|해당 없음)?[.\s]*$/;
+export function pointsOf(text) {
+  const points = text.split(/\r?\n/).map((line) => ({ nested: /^\s{2,}/.test(line), m: POINT.exec(line) }))
+    .filter(({ nested, m }) => (m[2] ? !NOTHING.test(m[3]) : m[1] && !nested)).map(({ m }) => ({ mark: m[2] ?? null, text: m[3].replace(/\*\*/g, "").trim() }));
+  const outside = points.filter((p) => p.mark === "밖").map((p) => p.text.slice(0, 300));
+  return { outside, beyond: outside.length > 0 && outside.length === points.length };
+}
+const OUTSIDE_MAX = 20;
+function pointFacts(done) {
+  const read = done.filter((d) => d.text).map((d) => ({ id: d.seat.id, no: dissents(d.seat.verdict), ...pointsOf(d.text) }));
+  const outside = read.flatMap((r) => r.outside.map((text) => ({ seat: r.id, text }))).slice(0, OUTSIDE_MAX);
+  const against = read.filter((r) => r.no);
+  return { ...(outside.length ? { outside } : {}), ...(against.length && against.every((r) => r.beyond) ? { onlyOutside: true } : {}) };
+}
+
 const resultOf = (seats, given) => (seats.some((s) => dissents(s.verdict)) ? "ITERATE" : seats.every((s) => s.verdict === "APPROVE") ? "APPROVE" : given);
 const blockerOf = ({ seat, text }) => `${seat.id}: ${text.replace(/^VERDICT: .*$/gm, "").trim().slice(0, 900) || "답에 까닭이 없음"}`;
 
@@ -271,13 +290,17 @@ function verdictFrom({ note, blockers: typed = [], ...said }, result, done) {
   return { ...said, ...(note && result === said.result ? { note } : {}), result, seats: done.map((d) => d.seat), ...(blockers.length ? { blockers } : {}) };
 }
 
-// { event, notes }: the critic record with each seat's verdict, the result and the blockers taken from the answers. An
+// What the round's record is followed by. No next round is spoken of after the last: one run went on to eight of five.
+const nextRound = (round, last) => (last ? `${round}회차가 마지막이다. 좌석을 다시 띄우지 않고 출력의 now 를 한다`
+  : `같은 회차에 반박하거나 다시 묻지 않는다. blockers 를 고친 뒤([밖] 표지가 붙은 것은 고치지 않는다. 장부가 사람이 볼 것에 넣는다) round ${round + 1} 로 좌석을 다시 띄우고, 답을 받으면 다음 회차를 띄우기 전에 바로 기록한다. 사실과 다른 지적은 고치지 않고, 확인한 명령과 출력을 그 좌석의 ${round + 1}회차 지시에 준다`);
+
+// { event, notes, facts }: the critic record with each seat's verdict, the result and the blockers taken from the answers. An
 // end whose seats do not all approve is kept as a note, so the dissent is on record. `before`: the seats of the critic
 // records so far, each with its `round`, and `now` when it belongs to this pass of the stage. `marks`: the verdicts of
 // this pass, { t, by, round }. `there`: the agents on record when this loop began, null in a run that did not keep
-// them. `nameOf`: what a seat's agent of a round is to be called. `refuse` throws; for seats without an agent it is
+// them. `nameOf`: what a seat's agent of a round is to be called. `isLast`: whether a round is the last one allowed. `refuse` throws; for seats without an agent it is
 // given them (`open`) and the agents to choose from (`free`).
-export function settleCritic(event, { before, marks, since, there, env, refuse, nameOf }) {
+export function settleCritic(event, { before, marks, since, there, env, refuse, nameOf, isLast = () => false }) {
   if (!READER) refuse("ralph-qa 의 seat-answers.mjs 가 이 스킬 옆에 없어 critic 좌석의 답을 읽지 못한다. 플러그인을 다시 설치한다");
   // A record without a round is of the latest one: an end often repeats the verdict the note before it gave.
   const round = event.round ?? Math.max(1, ...before.filter((s) => s.now).map((s) => s.round ?? 1));
@@ -290,7 +313,7 @@ export function settleCritic(event, { before, marks, since, there, env, refuse, 
   const early = event.status === "done" && result !== "APPROVE";
   const notes = [...placedNotes, ...done.map((d) => d.note),
     early && `build 의 done 은 적지 않고 ${round}회차 판정만 note 로 적었다`,
-    result === "ITERATE" && `같은 회차에 반박하거나 다시 묻지 않는다. blockers 를 고친 뒤 round ${round + 1} 로 좌석을 다시 띄우고, 답을 받으면 다음 회차를 띄우기 전에 바로 기록한다. 사실과 다른 지적은 고치지 않고, 확인한 명령과 출력을 그 좌석의 ${round + 1}회차 지시에 준다`].filter(Boolean);
+    result === "ITERATE" && nextRound(round, isLast(round))].filter(Boolean);
   const summary = result === event.verdict.result ? {} : { summary: `critic 좌석 ${round}회차 ${result}(좌석의 답에서 읽음)` };
-  return { event: { ...event, round, ...summary, status: early ? "note" : event.status, verdict: verdictFrom(event.verdict, result, done) }, notes };
+  return { event: { ...event, round, ...summary, status: early ? "note" : event.status, verdict: verdictFrom(event.verdict, result, done) }, notes, facts: pointFacts(done) };
 }

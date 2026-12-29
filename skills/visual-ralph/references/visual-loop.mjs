@@ -25,7 +25,7 @@ import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodePng, diffPng } from "./png.mjs";
 import { compare } from "./png-diff.mjs";
-import { baseOf, cancelFirst, changedAt, git, ralphOn } from "./ralph-signoff.mjs";
+import { baseOf, changedAt, git, holdAnswer } from "./ralph-signoff.mjs";
 import { readReviews, watchLines } from "./review-records.mjs";
 import { costLine } from "./run-cost.mjs";
 import { judgeAnswers, plain, textBefore } from "./session-record.mjs";
@@ -378,7 +378,7 @@ function endLines(dir, last) {
     "다음 할 일은 이 차례다. 답은 마지막에 한 번만 냄",
     `1. ralph 의 검토자에게 지금 코드를 보임. 지시에 맨 아래의 [검토자에게 줄 글] 을 그대로 넣음. 거절하면 고치고 다시 받음. ${codex(dir) ? "슬롭 정리는 ralph 의 절차대로 함" : DESLOP}. 화면 코드가 바뀌었으면 shot-${last + 1}.png 를 찍고 next 를 다시 돌림`,
     codex(dir) ? "2. ralph 를 그 절차대로 끝맺음" : `2. 승인을 PRD 에 적음: node '${signoff}' '${repoOf(dir)}' . 그 출력대로 closeout, verify 까지 함(둘 다 --session ${id} 가 있어야 함). cancel 은 아직 부르지 않음. 거부되면 손으로나 OMC 의 dist 함수로 채우지 않고 3 의 --closeout 에 거부한 줄을 적음`,
-    `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 cancel 을 부르라고 하니, 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
+    `3. 이 명령을 돌려 나온 글을 마지막 답으로 보냄${codex(dir) ? "" : ". ralph 가 켜져 있으면 글 대신 ralph 를 끄는 호출을 내니, 그대로 부른 뒤 같은 턴에서 같은 명령을 다시 돌림"}: ${reportOf(dir)} --ralph '<검토와 슬롭 정리>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드|none>`,
     "", "[검토자에게 줄 글]", ...reviewerText(dir),
   ];
 }
@@ -468,7 +468,7 @@ function watchedIn(dir) {
   return since ? watchLines(readReviews({ codex: codex(dir), since, env: process.env, planned: false })?.after.at(-1)) : [];
 }
 
-// The report command as it was called, for after cancel. A quote or a line break in a value would not come through a shell.
+// The report command as it was called, for after ralph is off. A quote or a line break in a value would not come through a shell.
 function sameReport(dir, o) {
   const given = Object.entries(o);
   return given.some(([, v]) => /['\r\n]/.test(v)) ? "바로 앞에 실행한 report 명령을 인자까지 그대로 다시 실행한다" : [reportOf(dir), ...given.map(([k, v]) => `--${k} '${v}'`)].join(" ");
@@ -482,13 +482,14 @@ function headLines(why, o) {
 
 function report(dir, o) {
   mkdirSync(dir, { recursive: true });
-  if (!codex(dir) && ralphOn(repoOf(dir), process.env)) return { code: 1, file: null, held: true, lines: [cancelFirst(sameReport(dir, o))] };
+  const { stop, note } = codex(dir) ? {} : holdAnswer(repoOf(dir), process.env, { counter: join(dir, ".cancel-asks"), command: sameReport(dir, o) });
+  if (stop) return { code: 1, file: null, held: true, lines: [stop] };
   const [s, file] = [state(dir), o.out || join(dir, "report.md")];
   const bare = s.last ? bareValues(dir) : null;
   const why = left(s, o, bare);
   const rest = s.last ? [measured(dir, s.last), "판정자가 적은 차이(눈으로 본 것이 섞임. 위의 잰 값과 어긋나면 잰 값이 맞음):", ...bullets(s.v?.differences ?? [])] : ["재지 못함"];
   return {
-    code: why.length ? 1 : 0, file,
+    code: why.length ? 1 : 0, file, note,
     lines: [
       ...headLines(why, o),
       s.a ? `승인: ${join(dir, "reference.png")}, ${join(dir, "approval.md")}, ${wordsText(s.a)}` : "승인: 없음",
@@ -547,10 +548,10 @@ function main(argv) {
   if (argv.includes("--help")) return process.stdout.write(`${USAGE}\n`), 0;
   try {
     const { cmd, dir, o } = parse(argv);
-    const { code, lines, file = o.out, held } = RUN[cmd](dir, o);
+    const { code, lines, file = o.out, held, note = "" } = RUN[cmd](dir, o);
     const text = `${lines.join("\n")}\n`;
     if (file) writeFileSync(file, text);
-    process.stdout.write(cmd === "report" && !held ? sendText(text, code) : text);
+    process.stdout.write(cmd === "report" && !held ? note + sendText(text, code) : text);
     return code;
   } catch (e) {
     process.stderr.write(`${e instanceof Bad ? "" : "visual-loop: "}${e.message}\n`);

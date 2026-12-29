@@ -617,9 +617,12 @@ test("반대 근거: 읽지 못한 검색과, 이 대화에서 하지 않은 검
   const cell = "찾지 못함(gh-ost replica test incident)";
   const said = (counter, ...made) => review(swap(cell, counter), [], { opened: () => [], searches: () => made }).problems.join("\n");
   assert.match(said("찾지 못함(검색어: replica failure; Google 검색이 자동 확인 페이지를 반환해 본문을 읽지 못함)"), /공통 관행 1번째 줄: "찾지 못함" 인데 찾은 결과를 읽지 못했다고 함/);
-  assert.match(said("찾지 못함(검색어: replica failure)", "zero downtime migration"), /^공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "replica failure"\. 실제로 검색한 말을 글자 그대로 적거나, 지금 검색해 결과를 적음\. 이 대화에서 검색한 말: "zero downtime migration"$/);
+  assert.match(said("찾지 못함(검색어: replica failure)", "zero downtime migration"), /^공통 관행: 반대 근거에 적은 검색어를 이 대화에서 검색한 기록이 없음: "replica failure"\. [^\n]*없으면 지금 이 말로 검색해 결과를 적음$/, "자료를 찾은 검색을 바꿔 적을 말로 보이지 않음");
+  assert.match(said("찾지 못함(검색어: replica failure)", "zero downtime migration", "replica lag problem"), /지금 이 말로 검색해 결과를 적음\. 이 대화에서 검색한 말: "replica lag problem"$/);
   assert.match(said("찾지 못함(replica failure)", "zero downtime migration"), /검색한 기록이 없음: "replica failure"/, "검색어라는 말이 없어도 봄");
-  assert.equal(said("찾지 못함(failure of replica)", "replica failure postmortem of 2026"), "", "낱말의 차례만 다름");
+  assert.equal(said("찾지 못함(failure of replica)", "replica of failure"), "", "낱말의 차례만 다름");
+  // 2026-12-28 Windows 세션(217w): 한 적 없는 검색어를 적었는데 낱말이 모두 다른 검색에 들어 있어 지나감
+  assert.match(said("찾지 못함(검색어: dual write migration data inconsistency; 1차 사례 없음)", "dual write database migration data inconsistency problems"), /검색한 기록이 없음: "dual write migration data inconsistency"[^\n]*검색한 말: "dual write database migration data inconsistency problems"/);
   for (const made of [["Replica  failure"], ["gh-ost replica failure 2026"], ["curl 'https://s.example/?q=replica failure'"], []]) assert.equal(said("찾지 못함(검색어: replica failure)", ...made), "", made.join());
   assert.equal(said("찾지 않음(검색이 봇 확인 쪽을 냄)", "zero downtime"), "");
 });
@@ -1656,9 +1659,71 @@ test("까닭의 전제 번호를 그 전제의 글로 바꿔 답에 넣고, 되�
 test("검색을 했으면 찾지 않음을 돌려보내며 검색한 말을 보이고, 검색 도구의 오류일 때만 받음", () => {
   const made = ["gh-ost online schema migration", "dual write migration why dual writes fail", "curl https://s.example/?q=x"];
   const said = (cell, list = made) => review(swap("찾지 못함(gh-ost replica test incident)", cell), [], { searches: () => list }).problems.join("\n");
-  assert.match(said("찾지 않음(이번 조사의 반대 근거 검색은 전환 검증과 로그 복제 항목에 한정함)"), /^공통 관행 1번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음\.[^\n]*검색한 말: "gh-ost online schema migration", "dual write migration why dual writes fail"\. 이 가운데[^\n]*$/);
+  assert.match(said("찾지 않음(이번 조사의 반대 근거 검색은 전환 검증과 로그 복제 항목에 한정함)"), /^공통 관행 1번째 줄: 검색을 했는데 반대 근거를 "찾지 않음" 으로 적음\.[^\n]*검색한 말: "dual write migration why dual writes fail"\. 이 가운데[^\n]*$/);
   for (const ok of ["찾지 못함(dual write migration why dual writes fail)", "찾지 않음(검색 도구가 HTTP 429 를 냄)"]) assert.equal(said(ok), "", ok);
   assert.equal(said("찾지 않음(범위 밖)", null), "", "기록을 볼 수 없음");
+});
+
+// 2026-12-28 세션 셋(217mx, 217w, 217r): 확인 쪽만 온 검색을 옳게 적은 칸이 돌려보내져 거짓이 되고, 첫 자료 찾기 검색과 한 번의 검색이 여러 관행의 반대 근거가 됨
+test("반대 근거의 검색은 결과를 보았고 쪽을 연 뒤에 한 것만 셈. 확인 쪽을 받아 찾지 않음으로 적은 칸은 돌려보내지 않음", () => {
+  const said = (cell, hunt, made = hunt.words ?? []) => review(swap("찾지 못함(gh-ost replica test incident)", cell), [], { searches: () => made, hunt: { words: [], counter: [], blocked: [], unread: [], ...hunt } }).problems.join("\n");
+  const first = { words: ["zero downtime blog"], blocked: ["replica incident"] };
+  for (const hunt of [{ blocked: ["zero downtime"] }, first]) assert.equal(said("찾지 않음(Google이 JavaScript 확인 페이지를 반환함)", hunt), "");
+  assert.match(said("찾지 않음(범위 밖)", { words: ["a b", "c issue"], counter: ["c issue"], blocked: ["e f"] }), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*검색한 말: "c issue"\. 이 가운데/);
+  assert.match(said("찾지 않음(범위 밖)", { words: ["zero downtime blog"] }), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*시간 제한은 없음\. 그 관행이 실패한 사례를 지금 한 번 검색해/, "첫 자료를 찾은 검색을 보이지 않음");
+  assert.match(said("찾지 못함(replica incident)", first), /^공통 관행: 검색이 봇 확인 쪽이나 오류를 내 결과가 없었는데 "찾지 못함" 으로 적음: "replica incident"\. "찾지 않음\(봇 확인 쪽: [^\n]*$/);
+  assert.match(said("찾지 못함(검색어: zero downtime blog; 1차 사례 없음)", first), /^공통 관행: 첫 자료를 찾은 검색을 반대 근거로 적음: "zero downtime blog"\. [^\n]*지금 한 번 검색해 결과를 적음\([^)]*\)$/);
+  const one = "| run on a clone | 검토와 검증 | GitHub | https://a.example/new | \"test on a replica\" | 찾지 못함(gh-ost replica test incident) |\n";
+  const twice = GOOD.replace("\n## 그룹 고유 관행", () => `${one}${one.replace("GitHub", "GitLab")}\n## 그룹 고유 관행`), reused = (made) => review(twice, [], { searches: () => made }).problems.filter((p) => /검색 한 번\(/.test(p)).length;
+  assert.deepEqual([reused(["gh-ost replica test incident"]), reused(null), reused([])], [1, 1, 0], "주소 없이 검색어만 적은 칸");
+});
+
+// 2026-12-28 Rocky 8 의 세션(220r): 하지 않은 검색어를 돌려보내자 문서를 찾은 검색어로 바꿔 적고, 한계와 답에 "실패 사례(검색했으나 찾지 못함)" 라고 함
+test("반대 근거와 한계: 실패나 문제를 찾은 말이 든 검색만 반대 근거의 검색으로 받고, 없으면 칠 검색어를 냄", () => {
+  const docs = "Debezium documentation snapshot streaming change data capture initial snapshot incremental", other = "gh-ost cut-over failure issue";
+  const said = (cell, ...made) => review(swap("찾지 못함(gh-ost replica test incident)", cell), [], { searches: () => made }).problems.join("\n");
+  assert.match(said(`찾지 못함(검색어: ${docs})`, docs, other), /^공통 관행: 자료를 찾은 검색을 반대 근거로 적음: "Debezium documentation [^\n]*검색함?[^\n]*: "Debezium snapshot streaming change data failure problem issue"$/);
+  assert.match(said("찾지 못함(무중단 이관 방법)", "무중단 이관 방법"), /: "무중단 이관 방법 실패 문제 사고"$/, "무중단은 중단이 아님");
+  for (const ok of ["Debezium snapshot pitfalls", "why we abandoned dual writes", "이중 쓰기 장애 회고", "gh-ost postmortem", "CREATE INDEX CONCURRENTLY invalid index lock risk", "throttling adverse result"]) assert.equal(said(`찾지 못함(${ok})`, ok), "", ok);
+  const shell = `curl --fail -sSL "https://s.example/?q=x" ${docs}`;
+  assert.match(said(`찾지 못함(${docs})`, shell), /^공통 관행: 자료를 찾은 검색을/, "명령의 --fail 은 검색한 말이 아님");
+  assert.equal(said(`찾지 못함(${other})`, `curl "https://s.example/?q=" ${other}`), "");
+  const limit = (line, made, hunt) => review(swap("- 웹 검색: 됨", `- 웹 검색: 됨\n- ${line}`), [], { searches: () => made, hunt }).problems.filter((p) => /^한계: 실패 사례를/.test(p)), own = ["gh-ost replica test incident"];
+  const line = "열지 않은 1차 자료: GitLab 의 롤백 절차(글에 없음), Stripe 의 실패 사례(검색했으나 찾지 못함)";
+  assert.match(limit(line, own).join("\n"), /^한계: 실패 사례를 검색했다고 적었으나 이 대화에 그런 검색이 없음: "Stripe 의 실패 사례\(검색했으나 찾지 못함\)"\. 지금 "Stripe failure problem issue" 를 검색해 [^\n]*"검색하지 않음" 으로 고침$/);
+  assert.equal(limit(line, [...own, "Stripe online migrations overview"]).length, 1, "그 그룹의 자료만 찾음");
+  for (const made of [[...own, "Stripe migration incident"], null]) assert.deepEqual(limit(line, made), []);
+  assert.deepEqual(limit(line, own, { words: own, counter: own, blocked: ["stripe outage"], unread: [] }), [], "결과가 막힌 검색도 한 것임");
+  assert.equal(limit("반대 사례는 검색했으나 없음", ["zero downtime guide"]).length, 1, "그룹을 말하지 않음");
+  assert.deepEqual(limit("반대 사례는 검색했으나 없음", own), []);
+  for (const ok of ["Stripe 의 실패 사례는 검색하지 않음", "Stripe 의 다른 글을 검색했으나 열지 않음", "검사에서 걸린 채 남은 것: Stripe 의 실패 사례를 검색했다고 적음"]) assert.deepEqual(limit(ok, own), [], ok);
+});
+
+// 2026-12-28 Windows 의 세션(220w)
+test("자료가 없다는 말만 적은 줄은 지우라고 하고, 그 말을 관행의 이름으로 보이지 않음. 찾은 말은 검색 결과가 아니라고 함", () => {
+  const quality = "| 잠금 100ms 이하 | GitLab | https://b.example/gl | \"under 100ms\" |", find = (text) => review(text).problems;
+  for (const empty of ["| 자료 못 찾음: 수치 기준은 세 그룹 본문에 없음 | - | - | - |", "| 수치 기준 없음 | | | |"]) {
+    const got = find(swap(quality, empty)).filter((p) => p.startsWith("품질 기준 후보"));
+    assert.equal(got.length, 1, got.join("\n"));
+    assert.match(got[0], /^품질 기준 후보 1번째 줄: 자료가 없다는 말만 적은 줄임\. 이 줄을 지움\./);
+    const names = find(swap(quality, empty).replace("| 나눠 옮기기 | 네 단계 이관 |", "| 나눠 옮기기 | 있음 |")).find((p) => /아래 표의 이름: /.test(p));
+    assert.ok(names.includes('"네 단계 이관"') && !/수치 기준/.test(names), names);
+  }
+  assert.deepEqual(find(swap(`${quality}\n`, "")).filter((p) => p.startsWith("품질 기준 후보")), [], "머리만 있는 표");
+  assert.deepEqual(find(swap("잠금 100ms 이하", "잠금 없음")), [], "이름에 없음이 든 진짜 기준");
+  assert.match(find(swap("찾은 말: rollback, revert, undo the switch", "찾은 말: rollback")).join("\n"), /찾은 말은 웹 검색의 결과가 아니라 그 일을 부르는 다른 영어 말이므로, 따로 검색하지 않고 아는 대로 적음/);
+});
+
+test("한계: 원문을 받은 그룹을 검색 결과로만 보았다고 하거나, 표에 있는 방법을 표에 없다고 한 줄을 돌려보냄", () => {
+  const with_ = (line, got = () => true) => review(RAILS.text.replace(IDLE_LINE, () => `${IDLE_LINE}\n${line}`), [], { got }).problems.filter((p) => /검색 결과로만 본 것으로|없다고 적음/.test(p));
+  const glimpse = "- GitHub 의 원문 구절은 검색 결과 단편이라 세부 확인이 더 필요함";
+  assert.match(with_(glimpse).join("\n"), /^한계: 근거의 원문을 모두 받은 그룹을 검색 결과로만 본 것으로 적음: "[^\n]*GitHub 의 근거는 https:[^\n]*이 말을 지움/);
+  assert.deepEqual(with_(glimpse, () => false), [], "받은 원문이 없음");
+  const method = RAILS.text.replace(/^\| dual write \|/m, "| 배치 백필과 재개 |").replace(IDLE_LINE, () => `${IDLE_LINE}\n- 모델 지식(미확인): 단계 분리, 배치 백필 방식 등 위 표에 없는 일반 관행`);
+  const absent = (cell) => review(method.replace(/^(\| 배치 백필과 재개 \|).*$/m, (_, head) => `${head} ${cell} |`), []).problems.filter((p) => /없다고 적음/.test(p));
+  assert.match(absent(BINLOG).join("\n"), /^한계: 근거 표에 관행이 있는 방법을 없다고 적음: "배치 백필"\. 표의 관행: /);
+  assert.deepEqual(absent("자료 못 찾음(찾은 말: backfill, batch copy, chunked copy)"), [], "정말 못 찾은 방법");
+  for (const ok of ["- 열지 않은 1차 자료: GitHub 의 복제 글(검색 결과로만 봄)", "- 검사에서 걸린 채 남은 것: GitHub 를 검색 결과로만 본 것", "- 배치 백필의 실패 사례를 1차 자료에서 찾지 못함", "- 검색 결과로 나온 2차 글은 근거로 쓰지 않음"]) assert.deepEqual(with_(ok), [], ok);
 });
 
 // ---------- 답을 보는 Stop 훅과, lfm 을 부른 쪽 ----------
@@ -1969,6 +2034,50 @@ test("new 는 SKILL.md 에 적힌 인자를 모두 받아 다시 보이고, 틀�
     assert.ok(r.stderr.includes(why) && r.stderr.trimEnd().endsWith(fixed), r.stderr);
   }
 }));
+
+// 2026-12-29 Rocky 8 의 Codex 세션(215rx): 반대 근거의 검색을 -o 로 저장만 하고 열지 않은 채 "찾지 못함" 이라 적음
+test("검색 결과를 파일로만 받고 읽지 않았으면 그 파일을 읽는 명령을 내고, 끝내 읽지 않으면 찾은 것이 아니라고 적음", () => {
+  withPages(GOOD, ({ dir, file }) => {
+    const day = join(dir, "codex", "sessions", "2026", "12", "29"), kept = join(dir, "counter-search.html"), log = [];
+    mkdirSync(day, { recursive: true });
+    const run = (cmd) => log.push(JSON.stringify({ payload: { type: "custom_tool_call", call_id: `c${log.length}`, name: "exec", input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)}});` } }));
+    const check = () => { writeFileSync(join(day, "rollout-x-t-1.jsonl"), log.join("\n")); return spawnSync(process.execPath, [script, "check", file, dir], { env: { ...ENV, CODEX_HOME: join(dir, "codex"), CODEX_THREAD_ID: "t-1" }, encoding: "utf8" }); };
+    const fresh = () => writeFileSync(join(dir, "told.json"), "{}"), search = (q, to) => `curl -sSL "https://www.google.com/search?q=${q}" ${to}`;
+    run("curl -sSL https://a.example/old https://b.example/x");
+    run(search("gh-ost+replica+test+incident", `-o "${kept}"`));
+    assert.match(check().stdout, /\n- 한계: 검색은 했으나 결과를 모두 파일로만 받고 읽지 않음\. 받은 파일이 없으므로 "gh-ost replica test incident" 를 다시 검색하고/);
+    // 읽은 검색이 하나도 없이 끝남
+    const before = readFileSync(file, "utf8"), end = () => { writeFileSync(join(dir, "told.json"), JSON.stringify({ back: { form: 5, search: 2 } })); sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"])); return shared(dir, check); };
+    assert.match(sent(end().stdout), /\n- 웹 검색: 하지 않음\(검색 결과를 파일로만 받고 읽지 않음\)(?:\n|$)/);
+    writeFileSync(file, before);
+    writeFileSync(kept, `<html><script>var a = 1;</script><h3><a href="/url?q=https%3A%2F%2Fa.example%2Fx&amp;sa=U">gh-ost 사고</a></h3> 원인</html>`);
+    run(search("zero+downtime", "| head -c 2000"));
+    fresh();
+    const { stdout } = check(), [, tool, read] = /지금 실행해 결과를 읽음: node "([^"]+)" read "([^"]+)"\. 읽은 뒤/.exec(stdout) ?? [];
+    assert.match(stdout, /\n- 공통 관행: 검색은 했으나 결과를 읽지 않음: "gh-ost replica test incident"\. /);
+    assert.doesNotMatch(stdout, /검색한 기록이 없음|한 번도 없음/);
+    const reading = () => spawnSync(process.execPath, [tool, "read", read], { encoding: "utf8" }).stdout;
+    assert.equal(reading(), "\ngh-ost 사고\n 원인\n\n결과의 주소:\nhttps://a.example/x\n");
+    // 끝내 읽지 않음
+    const done = end(), text = readFileSync(file, "utf8");
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(text, /\| 찾지 않음\(검색 결과를 파일로만 받고 읽지 않음\) \|/);
+    assert.match(sent(done.stdout), /공통 관행 1줄의 반대 근거: "찾지 못함" 이라 적었으나 결과를 본 반대 근거 검색이 없어 "찾지 않음" 으로 고침/);
+    assert.equal(sent(check().stdout), sent(done.stdout), "되풀이해도 같음");
+    // 알려 준 명령으로 읽음
+    writeFileSync(file, before);
+    fresh();
+    const at = "node /h/skills/banker-lfm/scripts/lfm-report.mjs read";
+    run(`${at} "${read}"`);
+    assert.doesNotMatch(check().stdout, /읽지 않음/);
+    // 읽어 보니 확인 쪽이면 "찾지 않음" 으로 적게 하고, 그렇게 적으면 지남
+    writeFileSync(kept, '<html><noscript><meta content="0;url=/httpservice/retry/enablejs?sei=1"></noscript></html>');
+    assert.match(reading(), /^\[결과 없는 쪽\] /);
+    log.push(JSON.stringify({ payload: { type: "custom_tool_call_output", call_id: `c${log.length - 1}`, output: [{ type: "input_text", text: reading() }] } }));
+    fresh();
+    assert.match(check().stdout, /\n- 공통 관행: 검색이 봇 확인 쪽이나 오류를 내 결과가 없었는데 "찾지 못함" 으로 적음: "gh-ost replica test incident"\. "찾지 않음\(봇 확인 쪽: /);
+  });
+});
 
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {

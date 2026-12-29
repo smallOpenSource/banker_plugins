@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -872,6 +872,8 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-final.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-plan.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-build.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-spec.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-compare.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-stop.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'capture.test.mjs'),
     path.join('skills', 'setup-hud', 'scripts', 'claude-update-last.test.mjs'),
@@ -1346,7 +1348,7 @@ try {
   // hands reviewers its path. A one-person CLI spent four more rounds on a lock nobody had asked for: hence `rare`.
   const planRules = fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', 'rules-for-review.md'), 'utf8');
   const rare = "동시 실행, 쓰는 도중의 전원 끊김, 디스크가 참 같은 사정은 요청이나 저장소 문서나 이미 있는 코드가 그 사정을 다룰 때, 또는 그 사정이 보통 일어나는 제품(여러 사용자가 함께 쓰는 서비스 등)일 때만 blocker 이고, 그 밖은 참고다.";
-  const planOnly = ["(이 계획대로 구현했을 때로 본다)", "(3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획.", "요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다.",
+  const planOnly = ["기준의 차례는 사용자 요청, 수용 기준, 계획의 원칙이다. 앞의 것과 부딪치는 원칙은 그 원칙을 고치라고 낸다.", "(이 계획대로 구현했을 때로 본다)", "(3) 이 지시가 따로 blocker 로 내라고 한 것: 확인할 수 없는 수용 기준, 같은 규칙을 두 대목이 다르게 말하는 것처럼 구현할 수 없는 모순, deliberate 인데 없거나 부실한 사전 부검과 넓힌 시험 계획.", "요청에 없는 기능, 더 촘촘한 규칙, 취향이 참고다. 문장을 보통 둘 이상으로 읽을 수 있고 계획이 그 하나를 지키면 참고다.",
     "\n## 계획을 쓰고 고치는 쪽\n\n요청에 없는 동작이나 경계를 계획에 더하지 않는다. blocker 만, 어긴 문장이 요구하는 데까지만 고친다. 문장이 정하지 않은 것은 가장 단순한 해석을 고르고 가정에 적는다. 앞서 더한 것이 blocker 가 됐으면 맞추기보다 빼는 것을 먼저 본다. 요청에 없는 동작을 담은 참고는 합치지 않는다.\n"];
   const sameAsSeats = ["blocker 는 다음 셋이다.", "(1) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것. 그 문장을 그대로 옮기고, 어기는 입력(문서나 계획이면 그 자리)과 그때의 결과를 적는다.", "(2) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤, 요청하지 않았는데 전에 되던 동작이 깨진 것", `입력이나 자리와 그때의 결과를 적는다. ${rare}`, "(3) 이 지시가 따로 blocker 로 내라고 한 것", "그 밖의 지적은 `참고` 로 적고 판정에 넣지 않는다.", "blocker 가 하나라도 있으면 `APPROVE` 가 아니고, 하나도 없으면 `APPROVE` 다.", "앞에서 이미 본 자리에 새 blocker 를 내면 그때 보이지 않은 까닭을 한 문장 적는다(놓쳤으면 놓쳤다고 적는다)."];
   const readRules = "먼저 <R> 를 끝까지 읽고 그 파일의 `검토자` 절로 판정하라. 읽지 못하면 판정하지 말고 읽지 못했다고만 답하라.";
@@ -2097,7 +2099,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-init/SKILL.md', /^1\. First action: Phase 0\.[^\n]*then settle the cost limit \(Claude Code\)[^]*^- \*\*비용 한도를 먼저 정한다\(Claude Code 만\)\.\*\*[^\n]*run-cost\.mjs' start '<repo>'[^\n]*짐작하지 않고 이 명령이 정한다[^]*^### Phase 2 [^]*the line `run-cost\.mjs` printed[^]*^### Phase 4 [^]*run-cost\.mjs' line '<repo>'/m],
     // report was sent with ralph still on: the Stop hook turned it back and cancel's own summary became the last answer. closeout had
     // refused, and the run called OMC's markStoryArchitectVerified itself. The colors and the spacing stayed bare values.
-    ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*보고 명령\*\*: cancel 보다 먼저[^\n]*\n4\. \*\*cancel\*\*[^\n]*인자 없이 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다\.[^\n]*정리 글은 답으로 내지 않는다\n/m],
+    ['skills/visual-ralph/SKILL.md', /^### 7\. [^]*종료 1 로 할 일을 낸다[^]*^### 끝의 차례$[^]*^1\. [^\n]*ralph-signoff\.mjs' '<저장소>'`[^\n]*`dist` 함수를 불러 채우지 않는다\n2\. \*\*closeout\*\*[^\n]*`--closeout` 에 적고[^\n]*\n3\. \*\*보고 명령\*\*: ralph 를 끄기 전에[^\n]*\n4\. \*\*ralph 끄기\*\*: 3 이 낸 호출을 그대로 부르고, 같은 턴에서 3 의 명령을 다시 돌려 나온 글이 마지막 답이다\.[^\n]*정리 글은 답으로 내지 않는다\n/m],
     ['skills/all-in-one/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^]*ralph-signoff\.mjs' '<repo>'`[^]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^]*never set `architectVerified` by hand or through OMC's `dist`\s+functions[^]*^### Final report[^]*Stop hook turns the report back:\s+ralph is still on/m],
     ['skills/ultra-init/SKILL.md', /^- \*\*Close ralph in this order \(Claude Code\)\.\*\*[^\n]*ralph-signoff\.mjs' '<repo>'`[^\n]*closeout, `omc ralph verify`, `\/oh-my-claudecode:cancel`\.[^\n]*never set `architectVerified` by hand or through OMC's `dist` functions[^]*^### Phase 4 [^\n]*\n[^\n]*What cancel says is not the answer[^\n]*send the whole summary again/m],
     ['skills/theme-selection/SKILL.md', /^2\. 실제 화면\.$[^]*^ {5}`node [^\n]*shot\.mjs [^\n]*--viewport [^]*Windows 에서 `chrome\.exe`, `msedge\.exe` 를 직접 띄우지 않는다[^]*^ {3}- "브라우저가 없음" 은 `shot\.mjs` 가 종료 3 을 냈을 때만 적는다\.[^\n]*뒤의 답에도[^\n]*돌려 본 것을 시도하지 못했다고 적지 않고, 통과로도 적지 않는다\.$/m],
@@ -2118,7 +2120,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
       [f, /^6\. \*\*regression[^]*^ +- `node "<F>\/ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n[^]*^ +- \*\*closeout 이 거부해도 멈추거나 미완료로 끝내지 않는다\.\*\*[^\n]*`closeout` 칸/m],
       // cancel's own summary became the last answer: ralph was still on when the report went out, and the Stop hook turned it back.
       // Another run called cancel first and, after its long text, wrote the report by hand without the table
-      [f, /^6\. \*\*regression[^]*cancel 을 부르기 전에 아래 완료 보고의 명령으로 자료를 다 채운다[^\n]*인자 없이 부르고, 같은 턴에서 그 명령을 다시 돌려 나온 글을 보낸다\.[^\n]*답이 아니다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
+      [f, /^6\. \*\*regression[^]*ralph 를 끄기 전에 아래 완료 보고의 명령으로 자료를 다 채운다[^\n]*그 호출을 그대로 부르고, 같은 턴에서 그 명령을 다시 돌려 나온 글을 보낸다\.[^\n]*답이 아니다[^]*^## 완료 보고\n[^]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
       [f, /^## 완료 보고\n[^]*자동 시험으로 확인하지 못한 부분은 계획에 적은 것과 검토자가 참고로 낸 것을 모두 옮기고, 확인했다고 적지 않는다/m],
       [f, /^# [^\n]*\n[^]{0,700}^\*\*답변 언어:\*\* 사용자에게 보이는 글은 모두 한국어로[^\n]*멈춤 보고, 완료 보고[^\n]*\n[^]*^## 0\. /m]]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].map((f) => [f, /parity-gate 와 3단계의 `test-floor\.mjs` 를 게이트[^]*`scripts\/parity-gate\.sh:TEST_FLOOR` 실측 상향은 critic 검토 전에 한다[^\n]*검토자를 부르기 전마다 `node \"<F>\/test-floor\.mjs\"[^\n]*종료 1 이면[^]*로컬 커밋은 승인 뒤에[^\n]*`RALPH COMPLETE` 를 낸 뒤/, /로컬 커밋 \+ `scripts\/parity-gate/]),
@@ -2147,7 +2149,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /`--auto` 를 받았으면 두 명령 모두 `--auto` 를 붙인다/],
     ['skills/ultra-chain/SKILL.md', /^## 5\. [^]*^ +- \*\*승인 기록\*\*[^\n]*ralph-signoff\.mjs" "<저장소>"`[^\n]*`architectVerified` 를 손으로 적거나 OMC 의 `dist` 함수로 채우지 않는다\.\n +- \*\*closeout, verify, cancel\*\*[^\n]*거부한 줄을 `build` 의 `note` 에[^\n]*\n[^\n]*cancel 의 정리 글은 답으로 내지 않고 같은 턴에서[^]*^## 최종 보고\n[^]*^- 종료 1 로 `아직 보내지 않음`[^\n]*\n- [^\n]*Stop 훅, 알림, 예약이 다시 부르면[^\n]*다시 돌려 나온 글 전체를 마지막 답으로 다시 보낸다/m],
     ['skills/ultra-chain/SKILL.md', /^## 0\. [^]*^8\. [^]*run-cost\.mjs\" start \"<저장소>\" --question-tool <yes\|no>`[^\n]*짐작하지 않고 이 명령이 정한다[^]*^## 5\. [^]*`run-cost\.mjs` 가 낸 `비용 한도:` 줄을 글자 그대로[^\n]*`omc budget usd` 를 직접 부르지 않는다/m],
-    ['skills/ultra-chain/SKILL.md', /^## 2\. [^]*말없이 다른 뜻으로 저장하거나 버리는 것은 답이 아니다[^\n]*`checklist`[^]*^## 5\. [^]*다른 모양 두세 가지를 실제로 돌려[^]*^## 6\. [^]*다른 모양 두세 가지를 실제로 돌려/m],
+    ['skills/ultra-chain/SKILL.md', /^## 2\. [^]*말없이 다른 뜻으로 저장하거나 버리는 것은 답이 아니다[^\n]*`checklist`[^]*^## 5\. [^]*`now` 가 따옴표로 준 판정 기준의 말 그대로[^]*`\[밖\]`\(요청과 수용 기준 밖\)은 고치지 않는다[^]*^## 6\. [^]*다른 모양 두세 가지를 실제로 돌려[^\n]*기준의 차례는 사용자 요청, 수용 기준, 계획의 원칙이고[^]*^## 7\. [^]*저장한 stdout, stderr 파일에서 읽어 넣고 스크립트에 글자로 적지 않는다/m],
     ['codex/skills/ralph/SKILL.md', /- 검토자 지시:[^\n]*수용 기준마다 충족 여부와 그 결과를 단언하는 시험의 `파일:줄`[^\n]*틀리게 바꿔도 통과할 시험이면 blocker[^\n]*시험의 약점은 이번에 모두 찾아 한 번에[^]*앞 반복에 `REJECT` 를 받았으면[^\n]*바뀌지 않은 자리의 것은 `시험 약점\(참고\):` 줄로만[^\n]*처음 본 자리라도 blocker/],
     ...['all-in-one', 'ultra-init'].map((k) => [`skills/${k}/SKILL.md`, /every file this run changed \(the\s+paths in `git status --porcelain -uall`, test files included/]),
     ...['commands/front-qa.md', 'codex/command-skills/front-qa/SKILL.md'].flatMap((f) => [[f, /먼저 저장소의 `README`, `AGENTS\.md`, `CLAUDE\.md`/], [f, /새 패키지는 사용자 승인 없이 설치하지 않는다/]]),
@@ -2357,7 +2359,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // "(queue-retry 와 동일)", two facts in one item and a skipped wiki_lint went out in three sessions; one command now prints them all
     ['skills/summary-wiki/SKILL.md', /### 0\.[^]*node "<S>\/scripts\/digest-check\.mjs"[^]*### 4\.[^]*digest-check\.mjs" docs\/wiki-digest\.md --before [^]*`다시 볼 항목`[^\n]*짐작[^]*`\[보낼 글\]` 줄 아래를 글자 그대로 보낸다/, /64자\. 파일명에서|^node -e /m],
     // lfm: a session left 12 fetched pages in the user's folder and did not say so
-    ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*경로를 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
+    ['skills/lfm/SKILL.md', /^조사 수단:\n- 받은 글을 파일로 둘 때는[^\n]*임시 폴더 안에만[^\n]*`--out` 파일만 남긴다[^]*lfm-report\.mjs" clean "<임시 폴더>"[^]*^4\. `clean` 을 실행한다[^\n]*`-f` 나 `-Force`[^\n]*`지우지 못한 것: <경로>` 한 줄로 적는다\.\n5\. `check` 가 낸 글을/m, /rm -r?f/],
     // lfm: a session wrote "있음" for views no table row backed, and "찾지 못함" for searches it never ran
     ['skills/lfm/SKILL.md', /`찾지 못함\(<찾은 검색어나 연 주소>\)`, `찾지 않음\(<도구가 낸 오류>\)`[^]*node "<S>\/scripts\/lfm-report\.mjs" check [^]*글자 그대로 답으로 보낸다[^]*^## 관점별 자료\n\(비워 둠[^]*^- 웹 검색: </m, /찾지 못했으면 "찾지 못함"|^답의 틀/m],
     // lfm: a session on one tool's manual never looked for the field's own methods, a search it never ran was named as evidence,
@@ -2367,7 +2369,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /`lfm` 을 요청의 분야로 부른다\. 인자는 `show` 의 `now` 에 적힌 그대로다\([^\n]*--out <run>\/01-masters\.md --next "[^\n]*답을 보내지 않고 그 일을 한다/],
     ['skills/rfp-author/SKILL.md', /^0\. [^\n]*①은 `--next "[^"\n]*expert-practices\.md 에 적고, 분야 ②로 lfm 을 부름"`, ②는 `--next "[^"\n]*expert-practices\.md 에 더하고, 1단계를 시작함"`[^\n]*답을 보내지 않고 그 일을 한다/m],
     ['skills/ultra-interview/SKILL.md', /`lfm` 을 부른다[^\n]*`--next "\.\.\."` 를 그대로 준다/],
-    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
+    ['skills/lfm/SKILL.md', /검색어에는 `failure`[^\n]*칸에는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
     // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
     ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
