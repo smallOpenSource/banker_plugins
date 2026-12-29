@@ -299,3 +299,14 @@ test("both hooks, lfm called by the chain: its text never pushes out the chain's
   }
   assert.ok(bothAt({ repo: repoAt() }, forgot, undefined, LFM)[1].includes(TABLE), "no chain");
 });
+
+test("two runs of one session: a held turn leaves the newer one chosen, for the time of the last write stays a time", () => {
+  const old = upTo(chain(), "preflight");
+  const { json } = ledger(old.repo, ["init", "--base", ".omc/ultra-chain", "--runtime", "claude", "--exclude", "--auto"]);
+  const late = upTo({ repo: old.repo, dir: json.dir }, "mock");
+  assert.equal(ledger(old.repo, ["event", late.dir, "--stage", "build", "--status", "started"]).code, 0);
+  for (const _ of [1, 2, 3]) {
+    assert.match(stopAt(old).reason, /지금은 5\/9 구현\./);
+    assert.equal(typeof JSON.parse(readFileSync(join(late.dir, ".turn.json"), "utf8")).at, "number");
+  }
+});

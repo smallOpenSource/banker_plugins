@@ -1,15 +1,17 @@
 /**
  * seat-seen: what the seats of a round were shown, for `report` to tell what it cannot tell from the verdicts.
  * prepare writes it into <d>/seen.md, `verdicts --from <d>` keeps it as <v>/seen-<iteration>.md:
- *   author  the author's own text that got into raw.md, which the source-independent seat reads
+ *   author  the author's own text that got into raw.md, which the source-independent seat reads: plans, the files the
+ *           author wrote in this session, `reported` lines
  *   tree    the work tree then: every file that differs from the commit, and the review files, each with its hash
  *
  * A gate record holds the author's word too: a run listed evidence.md in spec.md, and "Architect와 Critic 모두 VERDICT:
  * APPROVE" out of its `reported` lines reached that seat, while the report said 프레이밍 ✅. Another run fixed a file
- * after its last verdict and ran the gate again: its report showed 20 tests where the seats had seen 19.
+ * after its last verdict and ran the gate again: its report showed 20 tests where the seats had seen 19. A third
+ * answered a blocker with a note of its own in the temp folder, `review <the note>`, and its report said 프레이밍 ✅.
  */
 import { readFileSync, readlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { isFile, lstatOr } from "./run-folder.mjs";
 
 export const SEEN = "seen.md";
@@ -38,12 +40,36 @@ export function withoutNotes(buf) {
 // Where the skills that call ralph-qa keep the plan and what they made of the request.
 const AUTHOR = /(?:^|\/)\.om[cx]\/(?:plans\/.+|ultra-chain\/[^/]+\/0[1235]-[^/]+)\.md$/i;
 
-// The author's text in `raw`: plan files among the diff's names and the parts of spec.md, and `reported` lines a diff
-// carries. In a diff of such files alone, or with none, they are what is judged.
-export function authorIn(spec, names, raw) {
-  const parts = spec.filter((u) => u.kind !== "new").map((u) => u.path.replace(/\\/g, "/"));
-  const plans = names.some((n) => !AUTHOR.test(n)) ? [...names, ...parts].filter((n) => AUTHOR.test(n)) : [];
-  return [...new Set([...plans, ...(linesOf(raw).some(isNote) ? ["게이트 기록의 reported 줄"] : [])])].map((n) => n.replace(/[\r\n]/g, " "));
+const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc|org)$/i;
+// The runner's and the gate's own files, and the output of the author's tests, which the skill sends as a `review` line.
+const RECORD = /^(?:evidence|author-tests|gate-block|gate-[a-z0-9-]+-\d+-\d+)\.md$/;
+// OMC's and OMX's folders in the repo, but not what an ultra-chain run keeps beside the author's text: the request, the
+// rules for reviewers, and its folders of mockups and outputs.
+const TOOL_FOLDER = /^\.om[cx]\/(?!ultra-chain\/[^/]+\/(?:task\.md$|rules-for-review\.md$|.+\/))/i;
+
+// Names a `review` or `file` part that is a document written since the session began (`start`, ms), when it is outside
+// the repo or in a tool's folder there; null for any other. One the user's `request` (in lower case) names is the user's
+// or the work asked for. With `start` not known (null) none is named. `relOf`: a path under a folder, or null.
+export const writtenBy = ({ top, request, start, relOf }) => ({ kind, path }) => {
+  const full = resolve(top, path);
+  const [name, rel] = [basename(full), relOf(top, full)];
+  if (!["review", "file"].includes(kind) || !DOCUMENT.test(name) || RECORD.test(name) || (rel && !TOOL_FOLDER.test(rel))) return null;
+  if (request.includes(name.toLowerCase())) return null;
+  return start !== null && lstatOr(full)?.mtimeMs >= start ? rel || name : null;
+};
+
+// The parts of spec.md that are the author's text: plans, and what `written` names. In a diff of plans alone, or with
+// none, they are what is judged.
+export function authorParts(spec, names, written = () => null) {
+  if (!names.some((n) => !AUTHOR.test(n))) return [];
+  const nameOf = (u) => (AUTHOR.test(u.path.replace(/\\/g, "/")) ? u.path.replace(/\\/g, "/") : written(u));
+  return [...new Set(spec.filter((u) => u.kind !== "new").map(nameOf).filter(Boolean))];
+}
+
+// The author's text in `raw`: `parts` (authorParts), plan files in the diff, and `reported` lines a diff carries.
+export function authorIn(parts, names, raw) {
+  const plans = names.some((n) => !AUTHOR.test(n)) ? names.filter((n) => AUTHOR.test(n)) : [];
+  return [...new Set([...plans, ...parts, ...(linesOf(raw).some(isNote) ? ["게이트 기록의 reported 줄"] : [])])].map((n) => n.replace(/[\r\n]/g, " "));
 }
 
 export const authorTodo = (author) => `출처-독립 좌석이 읽는 raw.md 에 저자의 글이 있다: ${author.join(", ")}. spec.md 에 적은 것이면 그 줄을 빼고 경로를 --author-file 로 준 뒤 prepare 를 다시 한다. diff 에 저절로 든 것이면 그대로 둔다. report 가 프레이밍 축을 ⬜ 로 적는다`;

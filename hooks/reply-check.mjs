@@ -30,6 +30,11 @@
  * - lfm-report.mjs(lfm)도 같은 횟수로 막는다. 검사가 두 번 돌려보내자 "통과하지 못했다" 는 답으로 끝낸 세션이 있었다. 마지막 검사가
  *   청한 것과 명령은 new 가 만든 폴더의 기록(.start.json)에서 읽는다. 폴더가 없거나(clean 이 지움), 다른 스킬이 불렀거나(--next),
  *   이번 턴에 다른 스킬도 불렀거나, 글이 이미 나왔으면 막지 않는다. 검사를 한 번도 받지 않은 때는 "웹 조사 불가" 와 물음으로 끝낸 답, 스크립트를 부르지 않은 뒤 턴도 둔다.
+ * - research-report.mjs(deep-research)도 lfm 과 같은 횟수로, 같은 까닭으로 막는다. 조사만 하고 "검증 절차를 거치지 않았다" 고 스스로 적은 답으로 끝낸
+ *   세션이 있었다. 할 일은 기록에 남은 마지막 check 나 offline 의 출력에서 읽는다. 이 대화에서 스스로 불린 deep-research 만 보므로 다른 스킬이 부른 턴에는
+ *   낸 글도 요구하지 않는다. 검증자가 뒤에서 도는 동안, 폴더가 없거나 거기 report.md 가 있는 때, 스크립트를 부르지 않은 뒤 턴(돌려보낸 채가 아니면)도 둔다.
+ *   물음으로 끝난 답은 돌려보낸 채일 때만 막는다. check 전의 물음은 범위를 묻는 것일 수 있어 두므로, 손으로 쓴 결론 뒤에 물음을 붙인 답도 그때는 지나간다(한계).
+ *   손으로 쓴 "웹 조사 불가" 는 한 번만 막는다. offline 이 정말 막혔는지 재지만, 파일을 쓸 수 없는 세션은 손으로 쓸 수밖에 없다.
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
  *   연쇄가 부른 lfm 이 --next 없이 돌아 `[보낼 글]` 을 냈을 때도 같다. lfm 은 묻지 않으므로 --auto 가 아니어도 요구하지 않는다.
@@ -41,7 +46,7 @@
  * - vendor-check.mjs(rfp-author)도 그 스킬을 부른 턴에서는 낸 글만 보내게 한 번 막는다. 글은 "고쳐졌는지는 재지 않았다" 고 했는데 "지적은 모두
  *   반영했고 다시 읽어 확인했다" 고 덧붙인 세션이 있었다. 뒤 턴의 물음에 답하며 붙인 말과, 다른 스킬(VENDOR_OWN 밖)도 부른 턴의 말은 막지 않는다.
  * - handoff.mjs(single-mockup)는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다(--help 는 빼고). 글이 나오지 않은 턴은 막지 않는다.
- * - 글을 못 보고 만든 보고도 한 번 막고, 자르지 않고 다시 돌리라고 한다(설치 스킬, 인터뷰, lfm, visual-ralph, play-qa 는 빼고). merge 를 tail 로 잘라 새 글을
+ * - 글을 못 보고 만든 보고도 한 번 막고, 자르지 않고 다시 돌리라고 한다(설치 스킬, 인터뷰, lfm, deep-research, visual-ralph, play-qa 는 빼고). merge 를 tail 로 잘라 새 글을
  *   못 보고는 앞의 글을 고쳐 `[보낼 글]` 로 감싸 보낸 세션이 있었다. 표지로 감싼 글이 도구의 출력(이번 턴에 다시 불렀으면 이번 턴의 것)에 없거나,
  *   이번 턴에 다시 불러 글을 보지 못했는데 답에 앞의 글의 첫 줄이 있는 때다. 이번 턴에 본 낡은 글을 그대로 보낸 것은 막지 않는다.
  * - play-qa.mjs(play-qa)는 이번 턴에 돌린 게임 폴더의 기록(state.json, plan.json, report.md)을 본다. report 가 돌려보낸 뒤나 run 만 하고
@@ -62,9 +67,10 @@ const CLOSE = '[보낼 글 끝]';
 const NONE = '[보낼 글 없음]';
 const HANDED = '[넘길 글]'; // 부른 스킬에 넘긴 글. 답으로 보내지 않음. 앞만 잘라 본 출력(head)도 있어 여는 표지를 봄
 const SETUP = 'setup-check.'; // 부르는 것 자체가 글을 냄
-const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
+const EMITTERS = { 'vbg.mjs': 'page|merge', 'interview.mjs': 'ask|final', 'lfm-report.mjs': 'check', 'research-report.mjs': 'check|offline', 'visual-loop.mjs': 'report', 'vendor-check.mjs': 'final', 'play-qa.mjs': 'report' }; // 스크립트마다 보낼 글을 내는 명령
 const INTERVIEW = 'interview.mjs';
 const LFM = 'lfm-report.mjs';
+const RESEARCH = 'research-report.mjs';
 const VISUAL = 'visual-loop.mjs';
 const PLAY = 'play-qa.mjs';
 const VENDOR = 'vendor-check.mjs';
@@ -275,8 +281,8 @@ export function repliesOf(jsonl, script) {
 }
 export const replyOf = (jsonl, script) => repliesOf(jsonl, script).replies.pop() ?? '';
 
-// ---------- 글을 내지 않고 끝낸 인터뷰와 lfm ----------
-const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.';
+// ---------- 글을 내지 않고 끝낸 인터뷰, lfm, deep-research ----------
+const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.', RESEARCH_UNFINISHED = 'deep-research 의 보고서가 아직 나오지 않았습니다.';
 const BLOCKS = 3;
 const EMITTED = /^\s*(?:\d+[\t→])?\[(?:보낼 글|넘길 글|보낼 글 없음)\]\s*$/m;
 const STARTED = /^\s*(\S.*banker-interview-[^\\/\n]+[\\/]items\.json)\s*$/m; // new 의 첫 줄
@@ -300,6 +306,14 @@ const KINDS = {
     first: (asked, dir) => lfmCommand('check', join(dir, 'lfm.md'), dir),
     reason: unfinishedLfm,
   },
+  [RESEARCH]: {
+    mark: RESEARCH_UNFINISHED,
+    started: /주장을 ([^\n]+?banker-research-\w+[\\/]research\.json) 에 /,
+    refused: /^(?:아직 답을 보낼 때가 아님\.[^\n]*|\[다음 할 일\])\s*\n(?!\s*(?:\[다음 할 일\]\s*)?검색하고 쪽을 열어)/m, // new 도 같은 꼴로 냄
+    command: /node "[^"\n]*research-report\.mjs" check "[^"\n]*"/g,
+    first: (asked, file) => (/\boffline\b/.test(asked) ? researchCommand('offline', join(dirname(file), 'offline.json')) : researchCommand('check', file)),
+    reason: unfinishedResearch,
+  },
 };
 
 const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
@@ -310,16 +324,16 @@ function refusalIn(text, kind) {
   return kind.refused.test(text) || (command && GO_ON.test(text)) ? command : null;
 }
 
-/** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. refused 는 돌려보낸 채인지, mute 는 묻지 말라고 받았는지. */
+/** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. refused 는 돌려보낸 채인지, brief 는 그 출력, mute 는 묻지 말라고 받았는지. */
 function afterRun(state, { asked, text, emits }, kind) {
   if (EMITTED.test(text) || kind.ended?.test(text)) return { ...state, open: '', refused: false, past: 0 };
   const begun = kind.started.exec(text)?.[1], file = begun ?? state.file, command = refusalIn(text, kind);
-  if (command !== null) return { ...state, file, touched: true, refused: true, open: command || kind.first(asked, file) };
+  if (command !== null) return { ...state, file, touched: true, refused: true, brief: text, open: command || kind.first(asked, file) };
   if (begun) return { ...state, file, touched: true, refused: false, open: kind.first('', file), mute: asked.includes('--no-questions') };
   return { ...state, touched: true, refused: state.refused && !emits }; // 글을 내는 명령이 돌려보낸 표시를 남기지 않음
 }
 
-/** 인터뷰나 lfm 이 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
+/** 인터뷰, lfm, deep-research 가 어디까지 왔는지. blocks, resent 는 이번 턴에, past 는 글을 낸 뒤로 이 훅이 막은 횟수. fed 는 이번 턴에 어느 훅이든 막았는지. */
 export function progressOf(jsonl, script = INTERVIEW) {
   const turn = { touched: false, blocks: 0, resent: 0, fed: false };
   const kind = KINDS[script];
@@ -387,7 +401,32 @@ function unfinishedReport(start, given, dir) {
   ].join('\n');
 }
 
-/** 글 없이 끝내려는 인터뷰나 lfm 이면 막을 이유, 아니면 ''. */
+const researchCommand = (name, file) => `node "${fileURLToPath(new URL(`../skills/deep-research/scripts/${RESEARCH}`, import.meta.url))}" ${name} "${file}"`;
+
+function unfinishedResearch(answer, state, jsonl) {
+  // 돌려보낸 것이 없으면 스크립트를 부르지 않은 뒤 턴, 물음, 한 번 막은 뒤에도 손으로 쓴 "웹 조사 불가"(파일을 쓰지 못하는 세션)는 둠
+  if (!state.refused && (!state.touched || ASKING.test(answer) || (state.blocks && NO_WEB.test(answer)))) return '';
+  if (!researchCalls(jsonl).alone) return '';
+  const dir = dirname(resolve(dirname(state.file), / "([^"]*)"$/.exec(state.open)[1])); // 폴더로 가서 파일 이름만 준 명령도 있음
+  if (!existsSync(dir) || existsSync(join(dir, 'report.md'))) return ''; // 이어 갈 수 없거나, 출력은 못 봤어도 보고서는 나옴
+  return unfinishedStudy(state, dir);
+}
+
+/** dir 은 new 가 만든 폴더, state.brief 는 마지막으로 돌려보낸 출력. */
+function unfinishedStudy(state, dir) {
+  return [
+    `${RESEARCH_UNFINISHED} 조사한 것을 손으로 정리한 답은 검증을 거치지 않아 이 스킬의 결과가 아니고, 그렇다고 적는 것도 검증을 대신하지 못합니다. 그만두거나, 이어 갈지 사용자에게 묻지 않고, 같은 턴에서 아래를 차례로 합니다.`,
+    state.refused ? '1. 맨 아래의 "마지막으로 청한 것" 을 합니다(이미 했으면 둡니다).' : `1. 못 한 조사를 마저 하고, 읽은 대목이 있는 주장을 ${join(dir, 'research.json')} 에 new 가 보인 꼴로 씁니다(이미 썼으면 둡니다).`,
+    `2. 실행합니다: ${state.open}`,
+    `3. [다음 할 일] 이 나오면 실패가 아니라 남은 차례이니 그대로 하고(검증자 3명 띄우기도 여기서 나옵니다) 다시 실행합니다. ${OPEN} 이 나오면 그 글을 글자 그대로 마지막 답으로 보냅니다.`,
+    `본문을 읽은 쪽이 하나도 없을 때만 2번 대신 실행합니다: ${researchCommand('offline', join(dir, 'offline.json'))}`,
+    '파일을 쓸 수 없거나 명령이 막혀 둘 다 할 수 없을 때만, 받은 오류를 적고 SKILL.md 가 그때 쓰라고 한 틀로 손으로 씁니다.',
+    '검증자가 뒤에서 도는 중이면 "검증자의 답을 기다리는 중" 한 줄로 끝냅니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.',
+    ...(state.refused ? [`\n마지막으로 청한 것:\n${state.brief.slice(Math.max(0, state.brief.lastIndexOf('아직 답을 보낼 때가 아님.')))}`] : []),
+  ].join('\n');
+}
+
+/** 글 없이 끝내려는 인터뷰, lfm, deep-research 면 막을 이유, 아니면 ''. */
 function unfinishedIn(input, script, state, jsonl) {
   const allowed = state.touched ? state.blocks < BLOCKS : state.past === 0;
   if (!state.open || !allowed || running(input)) return '';
@@ -477,6 +516,7 @@ const resend = (missing, some, script) => [
 ].join('');
 
 const isLfm = (called) => /(?:^|:)lfm$/.test(called.name);
+const isResearch = (called) => /(?:^|:)deep-research$/.test(called.name);
 const isVisual = (called) => /(?:^|:)visual-ralph$/.test(called.name);
 const isVendor = (called) => /(?:^|:)rfp-author$/.test(called.name);
 const VENDOR_OWN = /(?:^|:)(?:rfp-author|lfm|ralplan|plan|omc-plan|team|autoresearch|deep-research|research|verify|cancel)$/;
@@ -509,6 +549,9 @@ function lfmCalls(jsonl, isMine = isLfm, isOwn = isMine) {
   return { only: called.length > 0 && called.every(isOwn), alone: direct && called.every(isOwn) };
 }
 
+/** deep-research 의 것. 검증자가 끝났다는 알림은 새 턴이 아니므로 뺌. */
+const researchCalls = (jsonl) => lfmCalls(jsonl.split('\n').filter((l) => !l.includes('<task-notification>')).join('\n'), isResearch);
+
 /** 답에서 낸 글과 지우지 못한 파일의 줄을 뺀 나머지에 글자가 있는지. */
 function hasMore(answer, replies) {
   const body = plain(answer.replace(/^[ \t]*(?:- )?지우지 못한 것: .*$/gm, '').replace(/^[ \t]*```\w*[ \t]*$/gm, ''));
@@ -529,9 +572,9 @@ const onlyThis = (first, replies, script = LFM) => [
 ].join('');
 
 /** 답에 있는, 다른 분야를 조사해 낸 글. replies 에는 마지막 실행의 것만 있음. 분야는 첫 줄에 있음. */
-function otherTopics(answer, jsonl, replies) {
+function otherTopics(answer, script, jsonl, replies) {
   const topic = (text) => plain(text.trim().split('\n')[0]);
-  const given = [...eventsOf(jsonl, LFM)].map((e) => (e.text === undefined ? '' : replyIn(e.text) ?? ''));
+  const given = [...eventsOf(jsonl, script)].map((e) => (e.text === undefined ? '' : replyIn(e.text) ?? ''));
   return [...new Set(given)].filter((x) => plain(x) && plain(answer).includes(plain(x)) && !replies.some((r) => topic(r) === topic(x)));
 }
 
@@ -539,8 +582,10 @@ function otherTopics(answer, jsonl, replies) {
 function unsentIn(answer, script, jsonl, replies, missing) {
   // 웹이 막혀 끝냈으면 clean 이 낸 글의 첫 줄을 오류로 바꾸게 하므로 글자가 다름
   if (script === LFM && NO_WEB.test(answer) && replies.every((x) => /^\s*전문가 작업 방식 조사 못 함: (?!검사를 마치지 못함)/.test(x))) return '';
-  if (script !== LFM || !lfmCalls(jsonl).only) return missing;
-  const all = [...otherTopics(answer, jsonl, replies), ...replies];
+  const { only, alone } = script === RESEARCH ? researchCalls(jsonl) : lfmCalls(jsonl);
+  if (script === RESEARCH && !alone) return ''; // 부른 스킬이 제 글로 끝냄
+  if (script === INTERVIEW || !only) return missing;
+  const all = [...otherTopics(answer, script, jsonl, replies), ...replies];
   if (missing) return onlyThis(UNSENT_REPLY, all);
   return hasMore(answer, all) ? onlyThis(EXTRA_REPLY, all) : '';
 }
@@ -729,7 +774,7 @@ function vendorMore(input, jsonl, replies) {
   return hasMore(answer, replies) && !sentBack(input, VENDOR, jsonl) ? onlyThis(EXTRA_REPLY, replies, VENDOR) : '';
 }
 
-/** 인터뷰, lfm, visual-ralph, play-qa 가 아닌 스크립트의 답을 막을 이유, 아니면 ''. */
+/** 인터뷰, lfm, deep-research, visual-ralph, play-qa 가 아닌 스크립트의 답을 막을 이유, 아니면 ''. */
 function plainIn(input, script, jsonl, { replies, unsent, missing }) {
   const strict = script === VENDOR && replies.length > 0 && isVendorTurn(jsonl);
   if (strict && !missing) return vendorMore(input, jsonl, replies);

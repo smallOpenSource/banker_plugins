@@ -175,6 +175,12 @@ test("0절의 bash 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: WI
     assert.match(r.stdout.slice(SAID.length).trim(), want);
   });
 });
+test("0절의 bash 블록은 Windows 의 Git Bash 에서 py 로만 부르는 python-pptx 도 냄", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
+  const dir = kit.bin(["py"], { "py -c import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '(py)')": { out: "python-pptx@1.0.2(py)\n" } });
+  const r = spawnSync("/bin/bash", ["-c", builders("bash")], { cwd: project("sh-py", false), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: kit.home, PATH: `${dir}:${join(kit.root, "core")}` } });
+  assert.equal(r.stdout, `${SAID}python-pptx@1.0.2(py)\n`, r.stderr);
+  assert.match(builders("bash"), /PYTHON_MANAGER_AUTOMATIC_INSTALL=false \$p -c/, "py 가 없는 판을 내려받지 않음");
+});
 test("0절의 PowerShell 블록은 이미 깔린 빌더를 한 줄로 냄", { skip: PS ? false : "pwsh 가 없음" }, () => {
   const { home, env } = pwshEnv(), file = join(kit.root, "builders.ps1");
   try {

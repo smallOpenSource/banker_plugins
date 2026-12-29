@@ -6,6 +6,21 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 export PYTHON_MANAGER_AUTOMATIC_INSTALL=false   # Windows 의 py 가 없는 판을 내려받지 않게
 
 say() { printf '답에 그대로 옮길 줄: %s\n' "$1"; }
+# 이 스킬이 바꾼 것의 기록(단계, 대상, 때, 한 일, 되돌리는 법을 탭으로 나눈 줄). 다시 돌렸을 때 앞서 이 스킬이 바꾼 것인지 아는 근거. 두 파이썬도 같은 파일을 씀(sandbox_record.py)
+RECORD="${XDG_CONFIG_HOME:-$HOME/.config}/banker/setup-sandbox.tsv"
+NEW="이 스킬이 바꾼 기록은 없음"
+# 남기지 못해도 이미 바꾼 뒤이므로 실패로 보지 않음
+record() { { mkdir -p "${RECORD%/*}" && printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$(date '+%Y-%m-%d %H:%M')" "$3" "$4" >> "$RECORD"; } 2> /dev/null || :; }
+# recall <단계> <대상>: 마지막 기록을 WHEN, WHAT, BACK 에 둠. 없으면 1
+recall() {
+  local step target when what back
+  WHEN=""
+  [ -r "$RECORD" ] || return 1
+  while IFS=$'\t' read -r step target when what back; do
+    if [ "$step" = "$1" ] && [ "$target" = "$2" ] && [ -n "$back" ]; then WHEN=$when WHAT=$what BACK=$back; fi
+  done < "$RECORD"
+  [ -n "$WHEN" ]
+}
 last() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1; }
 
 # 샌드박스가 쓸 커널 설정. 지금 값이 모자랄 때만 올리고, 바꾼 것은 되돌리는 명령까지 찍음
@@ -23,19 +38,30 @@ read_conf() { [ ! -e "$CONF" ] || cat "$CONF" 2> /dev/null || $ADMIN cat "$CONF"
 # 그 파일에 적힌 값. 같은 키가 여럿이면 뒤의 것이 이김
 conf_value() { read_conf | sed -n "s/^[[:space:]]*-\{0,1\}${1//./\\.}[[:space:]]*=[[:space:]]*\([^[:space:]]*\)[[:space:]]*\$/\1/p" | tail -n 1; }
 
+# 충분한 키의 지금 값이 앞서 이 스킬이 올린 값이면 그때의 되돌리는 명령을 AGAIN 에 더함
+kernel_again() {
+  local how
+  recall kernel "$1" || return 0
+  case "$WHAT" in *" 에서 $2 "*) ;; *) return 0 ;; esac
+  how="그것을 되돌리는 명령: \`$BACK\`"
+  case "$AGAIN" in *"$how"*) how="바로 앞의 명령이 이것도 되돌림" ;; esac
+  AGAIN="$AGAIN. 앞서 이 스킬이 바꾼 것: $WHAT(바꾼 때: $WHEN). $how"
+}
+
 # kernel_key <키> <바라는 값>: 결과를 KEPT, GONE, UNREAD, DID, FAILED 에 더함
 kernel_key() {
   local key=$1 want=$2 at="/proc/sys/${1//.//}" old listed out code
   if [ ! -e "$at" ]; then GONE="$GONE, \`$key\`"; return; fi
   old=$(cat "$at" 2> /dev/null)
   case "$old" in '' | *[!0-9]*) UNREAD="$UNREAD, \`$key\`"; return ;; esac
-  if enough "$key" "$want" "$old"; then KEPT="$KEPT, \`$key\` 는 $old"; return; fi
+  if enough "$key" "$want" "$old"; then KEPT="$KEPT, \`$key\` 는 $old"; kernel_again "$key" "$old"; return; fi
   listed=$(conf_value "$key")
   if enough "$key" "$want" "$listed"; then want=$listed; else ADD="$ADD$key=$want$NL"; fi
   out=$($ADMIN sysctl -w "$key=$want" 2>&1); code=$?
   if [ "$(cat "$at" 2> /dev/null)" = "$want" ]; then
     case "$want" in 1) want="1 로" ;; *) want="$want 으로" ;; esac
-    DID="$DID, \`$key\` 를 $old 에서 $want" UNDO="$UNDO $key=$old"
+    want="\`$key\` 를 $old 에서 $want"
+    DID="$DID, $want" UNDO="$UNDO $key=$old" KEYS="$KEYS$key $want$NL"
   else
     ADD=${ADD%"$key=$want$NL"}
     FAILED="$FAILED, \`$key\` 는 그대로 $old(\`${ADMIN}sysctl -w $key=$want\`, 종료 $code, 오류: $(last "$out"))"
@@ -57,13 +83,14 @@ kernel_save() {
     NOTE="$CONF 에 적지 못함(종료 $code, 오류: $(last "$out")). 다시 시작하면 사라짐. 적을 명령: \`${lines# && }\`"
     return 1
   fi
-  if [ -n "$made" ]; then NOTE="$CONF(이번에 만듦)" UNDO_FILE="${ADMIN}rm $CONF; "
-  else NOTE="$CONF(이번에 줄을 더함. 있던 줄은 그대로임)" UNDO_FILE="${ADMIN}sed -i$cut $CONF; "; fi
+  NOTE="$CONF(이번에 줄을 더함. 있던 줄은 그대로임)" UNDO_FILE="${ADMIN}sed -i$cut $CONF; "
+  # 만든 파일도 뒤에 다른 줄이 더해졌을 수 있어, 비었을 때만 지움
+  [ -z "$made" ] || NOTE="$CONF(이번에 만듦)" UNDO_FILE="$UNDO_FILE[ -s $CONF ] || ${ADMIN}rm $CONF; "
 }
 
 # do_kernel <단계> <키=값>...
 do_kernel() {
-  local step=$1 kv kept="" bad=0 ADMIN KEPT="" GONE="" UNREAD="" DID="" FAILED="" ADD="" UNDO="" UNDO_FILE="" NOTE=""
+  local step=$1 kv kept="" bad=0 ADMIN KEPT="" GONE="" UNREAD="" DID="" FAILED="" ADD="" UNDO="" UNDO_FILE="" NOTE="" AGAIN="" KEYS=""
   shift
   if [ "$(uname -s)" != Linux ]; then say "커널 설정: 바꾸지 않음(Linux 가 아님)"; return 0; fi
   admin
@@ -72,13 +99,15 @@ do_kernel() {
   [ -z "$GONE" ] || kept="$kept. 이 커널에 없는 키: ${GONE#, }"
   [ -z "$UNREAD" ] || { kept="$kept. 지금 값을 읽지 못한 키: ${UNREAD#, }"; bad=1; }
   # 나머지 키는 바꾼 줄이나 바꾸지 못한 줄에 이어 적음. 따로 "바꾸지 않음" 이라고 내면 서로 어긋나 보임
-  if [ -z "$DID$FAILED" ]; then say "커널 설정: 바꾸지 않음$kept"; return $bad; fi
+  if [ -z "$DID$FAILED" ]; then say "커널 설정: ${AGAIN:+이번에는 }바꾸지 않음$kept$AGAIN"; return $bad; fi
   if [ -n "$DID" ]; then
     kernel_save || bad=1
-    say "커널 설정: 바꿈: ${DID#, }. 파일: $NOTE$kept. 되돌리는 명령: \`$UNDO_FILE${ADMIN}sysctl -w$UNDO\`"
-    kept=""
+    UNDO="$UNDO_FILE${ADMIN}sysctl -w$UNDO"
+    say "커널 설정: 바꿈: ${DID#, }. 파일: $NOTE$kept. 되돌리는 명령: \`$UNDO\`$AGAIN"
+    while read -r kv kept; do record kernel "$kv" "$kept" "$UNDO"; done <<< "${KEYS%"$NL"}"
+    kept="" AGAIN=""
   fi
-  [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함$kept. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
+  [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함$kept$AGAIN. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
   return $bad
 }
 
@@ -106,13 +135,18 @@ other_profiles() {
 
 # profile_make <파일>: 만들어 커널에 올림. 올리지 못하면 만든 파일을 지움
 profile_make() {
-  local out code what="만들지 못함(\`${ADMIN}tee $1\`"
+  local out code undo what="만들지 못함(\`${ADMIN}tee $1\`"
   out=$(printf '%s\n' "$PROFILE_TEXT" | $ADMIN tee "$1" 2>&1 > /dev/null); code=$?
   if [ "$code" = 0 ]; then
     what="커널에 올리지 못함(\`${ADMIN}apparmor_parser -r $1\`"
     out=$($ADMIN apparmor_parser -r "$1" 2>&1); code=$?
   fi
-  if [ "$code" = 0 ]; then say "AppArmor 프로필: 만들어 커널에 올림: $1(bwrap 에만 userns 를 허용함). 되돌리는 명령: \`${ADMIN}apparmor_parser -R $1; ${ADMIN}rm $1\`"; return 0; fi
+  if [ "$code" = 0 ]; then
+    undo="${ADMIN}apparmor_parser -R $1; ${ADMIN}rm $1"
+    say "AppArmor 프로필: 만들어 커널에 올림: $1(bwrap 에만 userns 를 허용함). 되돌리는 명령: \`$undo\`"
+    record profile "$1" "만들어 커널에 올림" "$undo"
+    return 0
+  fi
   what="$what, 종료 $code, 오류: $(last "$out"))"
   [ ! -e "$1" ] || $ADMIN rm "$1" 2> /dev/null
   if [ -e "$1" ]; then what="$what. 만든 파일이 남음. 지울 명령: \`${ADMIN}rm $1\`"; else what="$what. 남은 파일 없음"; fi
@@ -134,7 +168,7 @@ profile_needed() {
 }
 
 do_profile() {
-  local file="$PROFILES/bwrap" ADMIN OTHERS="" clash=""
+  local file="$PROFILES/bwrap" ADMIN OTHERS="" clash="" state
   profile_needed || return $(($? - 1))
   admin
   other_profiles
@@ -144,7 +178,9 @@ do_profile() {
     say "AppArmor 프로필: 만들지 않음. $clash. bwrap 이 그래도 막히면 어느 프로필을 쓸지는 사용자가 정함"
   elif [ "$(read_any "$file")" = "$PROFILE_TEXT" ]; then
     [ -z "$clash" ] || clash=". 그러나 $clash. 하나만 남길지는 사용자가 정함. 이 파일을 내리고 다른 것을 다시 올리는 명령: \`${ADMIN}apparmor_parser -R $file; ${ADMIN}rm $file; ${ADMIN}apparmor_parser -r${OTHERS//,/}\`"
-    say "AppArmor 프로필: 같은 글로 이미 있어 바꾸지 않음: $file. bwrap 이 그래도 막히면 커널에 다시 올릴 명령: \`${ADMIN}apparmor_parser -r $file\`$clash"
+    state="같은 글로 이미 있어 바꾸지 않음($NEW): $file"
+    ! recall profile "$file" || state="앞서 이 스킬이 $WHAT: $file(올린 때: $WHEN). 이번에는 바꾸지 않음. 되돌리는 명령: \`$BACK\`"
+    say "AppArmor 프로필: $state. bwrap 이 그래도 막히면 커널에 다시 올릴 명령: \`${ADMIN}apparmor_parser -r $file\`$clash"
   else
     say "AppArmor 프로필: 다른 글로 이미 있어 그대로 둠: $file${clash:+. $clash}. bwrap 이 그래도 막히면 그 파일을 고칠지는 사용자가 정함"
   fi
@@ -217,17 +253,22 @@ do_rust() {
 }
 
 do_git() {
-  local out code
+  local out code undo="git config --global --unset-all safe.directory '^[*]\$'"
   if ! command -v git > /dev/null 2>&1; then
     say "git safe.directory: 적지 않음(git 이 PATH 에 없음). git 을 깐 뒤 칠 명령: \`bash \"$HERE/configure.sh\" git\`"
     return 0
   fi
   if git config --global --get-all safe.directory 2> /dev/null | grep -qxF '*'; then
-    say "git safe.directory: 이미 모든 폴더(*)가 등록돼 있어 바꾸지 않음"
+    if recall git safe.directory; then say "git safe.directory: 앞서 이 스킬이 $WHAT(등록한 때: $WHEN). 이번에는 바꾸지 않음. 되돌리는 명령: \`$BACK\`"
+    else say "git safe.directory: 이미 모든 폴더(*)가 등록돼 있어 바꾸지 않음($NEW)"; fi
     return 0
   fi
   out=$(git config --global --add safe.directory '*' 2>&1); code=$?
-  if [ "$code" = 0 ]; then say "git safe.directory: 모든 폴더(*)를 등록함(\`git config --global --add safe.directory '*'\`, 종료 0)"; return 0; fi
+  if [ "$code" = 0 ]; then
+    say "git safe.directory: 모든 폴더(*)를 등록함(\`git config --global --add safe.directory '*'\`, 종료 0). 되돌리는 명령: \`$undo\`"
+    record git safe.directory "모든 폴더(*)를 등록함" "$undo"
+    return 0
+  fi
   say "git safe.directory: 적지 못함(\`git config --global --add safe.directory '*'\`, 종료 $code, 오류: $(last "$out"))"
   return 1
 }

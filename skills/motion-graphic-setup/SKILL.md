@@ -205,6 +205,8 @@ export HYPERFRAMES_FFPROBE_PATH="$(node -e "console.log(require('@ffprobe-instal
 | Windows | `winget install --id Git.Git -e` (새 셸부터 잡힘) |
 
 git 을 설치할 수 없으면 `skills update` 를 부르지 않고 "git 이 없어 스킬셋을 설치하지 않음" 으로 보고한다.
+
+전역 설치가 없으면 어느 단계에서나 `npx hyperframes <명령>` 으로만 부르고 `@latest` 나 판을 붙이지 않는다. npx 는 적은 글마다 따로 깔아 두어, `hyperframes@latest` 로 받은 것은 `npx hyperframes` 가 쓰지 못하고 다시 깐다(`motion-graphic-make` 도 판 없이 부른다).
 ```bash
 hf() { if command -v hyperframes >/dev/null; then hyperframes "$@"; else npx hyperframes "$@"; fi; }   # 전역 설치가 있으면 그것을 부른다
 hf skills update

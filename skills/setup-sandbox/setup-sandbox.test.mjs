@@ -16,12 +16,13 @@ const root = mkdtempSync(join(tmpdir(), "banker-setup-sandbox-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 const SKILL = readFileSync(fileURLToPath(new URL("SKILL.md", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+const DATE = /\d{4}-\d\d-\d\d \d\d:\d\d/;
 const BEFORE = 'model = "m"\nsandbox_mode = "read-only"\n\n[profiles.safe]\nsandbox_mode = "read-only"\n';
 const AFTER = 'model = "m"\nsandbox_mode = "workspace-write"\n\n[profiles.safe]\nsandbox_mode = "read-only"\n\n[sandbox_workspace_write]\nnetwork_access = true\n';
 
 const HERE = fileURLToPath(new URL("scripts/", import.meta.url));
 function run(home, codexHome, extra = {}, bin = python.bin) {
-  const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codexHome, ...extra };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, PYTHONIOENCODING: "utf-8", CODEX_HOME: codexHome, XDG_CONFIG_HOME: "", ...extra };
   if (!codexHome) delete env.CODEX_HOME;
   return spawnSync(bin, [join(HERE, "codex-sandbox.py")], { cwd: home, encoding: "utf8", env });
 }
@@ -33,10 +34,11 @@ test("CODEX_HOME 이 있으면 그 폴더의 config.toml 만 고치고, 두 번 
   const home = join(root, "with"), codex = join(root, "코덱스 홈");
   for (const d of [home, codex]) mkdirSync(d, { recursive: true });
   writeFileSync(join(codex, "config.toml"), BEFORE);
-  for (const state of ['적음(앞의 sandbox_mode: "read-only")', "이미 적혀 있어 바꾸지 않음"]) {
+  for (const state of ['적음(앞의 sandbox_mode: "read-only")', '앞서 이 스킬이 적음(앞의 sandbox_mode: "read-only"). 적은 때: DATE. 이번에는 바꾸지 않음']) {
     const r = run(home, codex, { LC_ALL: "C" });
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(r.stdout.startsWith(`답에 그대로 옮길 줄: Codex sandbox 설정: ${state}. 파일: ${join(codex, "config.toml")} (sandbox_mode=workspace-write, network_access=true). 확인: tomllib 로 읽음, Python 3.`), r.stdout);
+    assert.ok(r.stdout.replace(DATE, "DATE").startsWith(`답에 그대로 옮길 줄: Codex sandbox 설정: ${state}. 파일: ${join(codex, "config.toml")} (sandbox_mode=workspace-write, network_access=true). 확인: tomllib 로 읽음, Python 3.`), r.stdout);
+    assert.match(r.stdout, /, Python 3\.\d+\. 되돌리려면 이 파일에서 첫 표 앞의 `sandbox_mode` 를 `"read-only"` 로 바꿈, `\[sandbox_workspace_write\]` 표\(network_access\)를 지움\r?\n$/);
     assert.equal(read(join(codex, "config.toml")), AFTER);
   }
   assert.equal(existsSync(join(home, ".codex")), false, "기본 폴더를 만들지 않음");
@@ -60,9 +62,12 @@ test("비어 있거나 없던 config.toml 도 두 번 돌려 같고, 이미 있�
     assert.equal(run(home).status, 0);
     assert.equal(read(file), 'sandbox_mode = "workspace-write"\n\n[sandbox_workspace_write]\nnetwork_access = true\n');
   }
+  assert.match(run(home).stdout, /앞서 이 스킬이 적음\(앞의 sandbox_mode: 없음\)\. [^\n]*\. 되돌리려면 이 파일에서 첫 표 앞의 `sandbox_mode = "workspace-write"` 줄을 지움, `\[sandbox_workspace_write\]` 표/);
+  rmSync(join(home, ".config"), { recursive: true });
   const own = 'sandbox_mode = "workspace-write"\n\n[sandbox_workspace_write]\nnetwork_access = false\n';
   writeFileSync(file, own);
-  assert.match(run(home).stdout, /이미 적혀 있어 바꾸지 않음\..*network_access=false\)/);
+  assert.match(run(home).stdout, /이미 적혀 있어 바꾸지 않음\(이 스킬이 바꾼 기록은 없음\)\..*network_access=false\)[^\n]*Python 3\.\d+\r?\n$/, "사용자가 적은 것은 이 스킬이 적었다고 하지 않음");
+  assert.equal(existsSync(join(home, ".config")), false, "바꾼 것이 없으면 기록하지 않음");
   assert.equal(read(file), own);
   writeFileSync(file, "a = \n");
   const bad = run(home);
@@ -140,7 +145,7 @@ const LAST = "\n[마지막 답] 확인 명령을 더 치지 않고 이제 한국
 const MAC = ". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임";
 
 function bash(script, home, configDir, extra = {}) {
-  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configDir, ...extra };
+  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configDir, XDG_CONFIG_HOME: "", ...extra };
   if (configDir === undefined) delete env.CLAUDE_CONFIG_DIR;
   return spawnSync("bash", ["-c", script], { cwd: home, encoding: "utf8", env });
 }
@@ -166,23 +171,29 @@ test("쓰는 명령은 CLAUDE_CONFIG_DIR 의 settings.json 에 sandbox 의 두 �
   const said = (state, path, fail = "false") => `답에 그대로 옮길 줄: Claude Code sandbox 설정: ${state}. 파일: ${path} (enabled=true, failIfUnavailable=${fail}). 파일을 다시 읽어 확인함(JSON 이 맞고 두 값이 들어 있음). 실제로 격리되는지는 미확인(새로 띄운 Claude Code 에서만 알 수 있음). 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈${MAC}${LAST}`, ok = seatbelt("seatbelt ok");
   writeFileSync(file, '\uFEFF{"model": "모델", "sandbox": {"enabled": false, "failIfUnavailable": true, "network": {"a": 1}}, "z": [1]}', { mode: 0o600 });
   let r = bash(WRITE, home, moved, { LC_ALL: "C", ...ok });
-  assert.equal(r.stdout, said("켬", file, "true"), r.stderr);
+  assert.equal(r.stdout, said("켬(앞의 sandbox.enabled: false)", file, "true"), r.stderr);
   const want = { model: "모델", sandbox: { enabled: true, failIfUnavailable: true, network: { a: 1 } }, z: [1] };
   assert.equal(readFileSync(file, "utf8"), `${JSON.stringify(want, null, 2).replace(/\[\s+1\s+\]/, "[\n    1\n  ]")}\n`);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(existsSync(join(home, ".claude")), false, "기본 폴더를 만들지 않음");
   const before = statSync(file).mtimeMs;
-  assert.equal(bash(WRITE, home, moved, ok).stdout, said("이미 켜져 있어 바꾸지 않음", file, "true"));
+  assert.equal(bash(WRITE, home, moved, ok).stdout.replace(DATE, "DATE"), said("앞서 이 스킬이 켬(앞의 sandbox.enabled: false). 적은 때: DATE. 이번에는 바꾸지 않음", file, "true"));
   assert.equal(statSync(file).mtimeMs, before);
   // 없으면 ~/.claude 에 만들고, 상대 경로도 절대 경로로, 링크는 가리키는 파일에 쓴다
-  assert.equal(bash(WRITE, home, undefined, ok).stdout, said("켬", join(home, ".claude", "settings.json")));
-  assert.equal(bash(WRITE, home, "rel", ok).stdout, said("켬", join(home, "rel", "settings.json")));
+  assert.equal(bash(WRITE, home, undefined, ok).stdout, said("켬(앞의 sandbox.enabled: 없음)", join(home, ".claude", "settings.json")));
+  assert.equal(bash(WRITE, home, "rel", ok).stdout, said("켬(앞의 sandbox.enabled: 없음)", join(home, "rel", "settings.json")));
   const linked = newDir("링크 설정"), real = join(newDir("dotfiles"), "claude.json");
   writeFileSync(real, "{}");
   symlinkSync(real, join(linked, "settings.json"));
-  assert.equal(bash(WRITE, home, linked, ok).stdout, said("켬", real));
+  assert.equal(bash(WRITE, home, linked, ok).stdout, said("켬(앞의 sandbox.enabled: 없음)", real));
   assert.ok(lstatSync(join(linked, "settings.json")).isSymbolicLink());
   assert.deepEqual(readdirSync(moved), ["settings.json"], "임시 파일을 남기지 않음");
+  // 사용자가 스스로 켠 것은 이 스킬이 켰다고 하지 않고, 켜져 있던 것에 더한 것은 더한 것만 말함
+  const own = newDir("내가 켠 설정"), at = join(own, "settings.json");
+  writeFileSync(at, '{"sandbox": {"enabled": true, "failIfUnavailable": false}}');
+  assert.equal(bash(WRITE, home, own, ok).stdout, said("이미 켜져 있어 바꾸지 않음(이 스킬이 바꾼 기록은 없음)", at));
+  writeFileSync(at, '{"sandbox": {"enabled": true}}');
+  assert.match(bash(WRITE, home, own, ok).stdout, /: failIfUnavailable 만 더함\(sandbox\.enabled 는 이미 true\)\. [^\n]*되돌리려면 이 파일의 sandbox\.failIfUnavailable 을 지움/);
 });
 
 test("쓰는 명령은 읽지 못하는 설정을 바꾸지 않고, 까닭과 종료 1 을 낸다", NOT_WINDOWS, () => {
@@ -205,7 +216,7 @@ test("쓰는 명령은 쓴 파일을 다시 읽어, 풀리지 않거나 값이 �
   const spoil = "import os, runpy, sys\ntext = sys.argv.pop()\nreal = os.replace\ndef replace(a, b):\n    real(a, b)\n    open(b, 'w').write(text)\nos.replace = replace\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n";
   for (const [text, why] of [["{", /\(Expecting [^\n]*\)\n$/], ['{"sandbox": {"enabled": false}}', /\(넣은 값과 다름\)\n$/]]) {
     const file = join(home, `${text.length}.json`);
-    const r = spawnSync(realPython(), ["-c", spoil, script, file, text], { encoding: "utf8", env: { ...process.env, ...seatbelt("seatbelt reread") } });
+    const r = spawnSync(realPython(), ["-c", spoil, script, file, text], { encoding: "utf8", env: { ...process.env, HOME: home, XDG_CONFIG_HOME: "", ...seatbelt("seatbelt reread") } });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.ok(r.stdout.startsWith(`답에 그대로 옮길 줄: Claude Code sandbox 설정: 확인 실패. 파일을 다시 읽었으나 켜졌다고 볼 수 없음: ${file} (`), r.stdout);
     assert.match(r.stdout, why);
@@ -221,9 +232,9 @@ test("쓰는 명령은 이 세션이 이미 다른 macOS 샌드박스 안이면 
   assert.equal(existsSync(file), false);
   // 알려 준 명령을 바깥 샌드박스가 없는 곳에서 치면 켜진다
   const typed = r.stdout.split("\n")[0].split("칠 명령: ")[1];
-  assert.match(bash(typed, home, undefined, seatbelt("seatbelt later")).stdout, /sandbox 설정: 켬\. /);
+  assert.match(bash(typed, home, undefined, seatbelt("seatbelt later")).stdout, /sandbox 설정: 켬\(앞의 sandbox\.enabled: 없음\)\. /);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { sandbox: { enabled: true, failIfUnavailable: false } });
-  assert.match(bash(WRITE, home, dir, nested).stdout, /이미 켜져 있어 바꾸지 않음/);
+  assert.match(bash(WRITE, home, dir, nested).stdout, /앞서 이 스킬이 켬[^\n]*이번에는 바꾸지 않음/);
 });
 
 test("감지 블록은 설치 전에 있던 것과 없던 것을 완성된 줄로 낸다", NOT_WINDOWS, () => {
@@ -265,11 +276,11 @@ const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
 function configure(shell, name, steps, { tools = {}, env = {}, script = join(HERE, "configure.sh") } = {}) {
   const home = newDir(`${name} ${shell}`, "home"), bin = newDir(`${name} ${shell}`, "bin");
-  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod", "awk"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod", "awk", "date"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries(tools)) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const { home: ps, env: base } = shell === "powershell" ? pwshEnv() : { env: {} };
   const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [script]];
-  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
+  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", XDG_CONFIG_HOME: "", ...env } }) }; }
   finally { if (ps) rmSync(ps, { recursive: true, force: true }); }
 }
 for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까닭을 적고 넘어가며, 있는 것과 실패한 것을 완성된 줄로 냄`, { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" }, (t) => {
@@ -281,8 +292,13 @@ for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까�
   assert.match(read(join(none.home, ".codex", "config.toml")), /^sandbox_mode = "workspace-write"$/m);
   // 두 번 돌려도 한 번만 등록함
   const git = { tools: { git: FAKE_GIT } }, first = configure(shell, "git", ["git"], git), again = configure(shell, "git", ["git"], git);
-  assert.match(first.stdout, /모든 폴더\(\*\)를 등록함\(`git config --global --add safe\.directory '\*'`, 종료 0\)\n$/);
-  assert.match(again.stdout, /이미 모든 폴더\(\*\)가 등록돼 있어 바꾸지 않음\n$/);
+  assert.match(first.stdout, /모든 폴더\(\*\)를 등록함\(`git config --global --add safe\.directory '\*'`, 종료 0\)\. 되돌리는 명령: `git config --global --unset-all safe\.directory '\^\[\*\]\$'`\n$/);
+  assert.match(again.stdout, /: 앞서 이 스킬이 모든 폴더\(\*\)를 등록함\(등록한 때: \d{4}-\d\d-\d\d \d\d:\d\d\)\. 이번에는 바꾸지 않음\. 되돌리는 명령: `git config [^`]*'\^\[\*\]\$'`\n$/);
+  // 사용자가 스스로 등록한 것과, 기록을 남기지 못하는 홈
+  const own = configure(shell, "own git", ["git"], { tools: { git: FAKE_GIT.replace('cat "$HOME/safe" 2>/dev/null || exit 1', "echo '*'") } });
+  assert.match(own.stdout, /이미 모든 폴더\(\*\)가 등록돼 있어 바꾸지 않음\(이 스킬이 바꾼 기록은 없음\)\n$/);
+  const locked = configure(shell, "locked", ["git", "codex"], { tools: { git: FAKE_GIT, python3 }, env: { XDG_CONFIG_HOME: "/dev/null" } });
+  assert.deepEqual([locked.status, locked.stderr], [0, ""], locked.stdout);
   assert.equal(readFileSync(join(again.home, "safe"), "utf8"), "*\n");
   // 앞 단계가 실패해도 뒤 단계를 하고, 종료 1 과 그 까닭을 냄
   const bad = configure(shell, "bad git", ["git", "codex"], { tools: { git: FAKE_GIT, python3 }, env: { GIT_FAIL: "1" } });
@@ -416,7 +432,7 @@ function linuxBox(values, text, { tools = {}, env = {} } = {}) {
   const dir = newDir(`userns-${++boxes}`), bin = newDir(`userns-${boxes}`, "bin"), scripts = newDir(`userns-${boxes}`, "scripts"), etc = newDir(`userns-${boxes}`, "etc"), armor = newDir(`userns-${boxes}`, "apparmor.d"), file = join(etc, "99-userns.conf");
   for (const [key, value] of Object.entries(values)) { const at = join(dir, "proc", ...key.split(".")); mkdirSync(join(at, ".."), { recursive: true }); writeFileSync(at, `${value}\n`); }
   if (text !== undefined) writeFileSync(file, text);
-  for (const n of ["bash", "sh", "dirname", "grep", "sed", "tail", "cat", "head", "rm", "tr", "tee"]) if (!tools[n] && !USERNS_TOOLS[n]) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  for (const n of ["bash", "sh", "dirname", "grep", "sed", "tail", "cat", "head", "rm", "tr", "tee", "mkdir", "date"]) if (!tools[n] && !USERNS_TOOLS[n]) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries({ ...USERNS_TOOLS, ...tools })) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const own = (s) => s.replaceAll("/etc/sysctl.d/", `${etc}/`).replaceAll("/etc/apparmor.d", armor).replaceAll("/proc/sys/", `${dir}/proc/`).replaceAll("<S>/scripts", scripts);
   for (const f of ["configure.sh", "rc-lines.sh"]) writeFileSync(join(scripts, f), own(read(join(HERE, f))));
@@ -449,11 +465,12 @@ test("bash: userns 단계는 앞 값, 새 값, 파일과 되돌리는 명령을 
   ]) {
     const box = linuxBox({ [MAX]: old }, text), r = box.go("/bin/bash", STEP);
     assert.deepEqual([r.status, r.stderr, box.now()[MAX], box.conf()], [0, "", "15000", wrote], r.stdout);
-    const undoes = `${text === undefined ? `sudo rm ${box.file}; ` : wrote === text ? "" : `sudo sed -i -e '/^user\\.max_user_namespaces=15000$/d' ${box.file}; `}sudo sysctl -w ${MAX}=${old}`;
+    const undoes = `${wrote === text ? "" : `sudo sed -i -e '/^user\\.max_user_namespaces=15000$/d' ${box.file}; `}${text === undefined ? `[ -s ${box.file} ] || sudo rm ${box.file}; ` : ""}sudo sysctl -w ${MAX}=${old}`;
     assert.equal(r.stdout, `${LINE}바꿈: \`${MAX}\` 를 ${old} 에서 15000 으로. 파일: ${box.file}(${text === undefined ? "이번에 만듦" : wrote === text ? "이미 적혀 있어 바꾸지 않음" : "이번에 줄을 더함. 있던 줄은 그대로임"}). 이 커널에 없는 키: \`${CLONE}\`. 되돌리는 명령: \`${undoes}\`\n`);
-    assert.match(box.go("/bin/bash", STEP).stdout, /바꾸지 않음\. 지금 값으로 됨: [^\n]* 는 15000\. [^\n]*\n$/);
+    const twice = box.go("/bin/bash", STEP).stdout;
+    assert.equal(twice.replace(DATE, "DATE"), `${LINE}이번에는 바꾸지 않음. 지금 값으로 됨: \`${MAX}\` 는 15000. 이 커널에 없는 키: \`${CLONE}\`. 앞서 이 스킬이 바꾼 것: \`${MAX}\` 를 ${old} 에서 15000 으로(바꾼 때: DATE). 그것을 되돌리는 명령: \`${undoes}\`\n`);
     assert.equal(box.conf(), wrote, "두 번 돌려도 같음");
-    const undo = box.go("/bin/bash", undoOf(r.stdout));
+    const undo = box.go("/bin/bash", undoOf(twice));
     assert.deepEqual([undo.status, undo.stderr, box.now()[MAX], box.conf()], [0, "", String(old), text ?? null], undoOf(r.stdout));
   }
 });
@@ -487,12 +504,18 @@ test("bash: userns 단계는 파일에 적힌 더 큰 값을 살리고, 두 키�
   assert.deepEqual([r.status, big.now()[MAX], big.conf()], [0, "28633", `${MAX}=100\n${MAX} = 28633\n`], r.stdout);
   const both = linuxBox({ [MAX]: 0, [CLONE]: 0 }, "vm.swappiness=10\n"), out = both.go("/bin/bash", STEP).stdout;
   assert.match(out, /를 0 에서 15000 으로, `[^`]+` 를 0 에서 1 로\. 파일: /);
+  assert.match(both.go("/bin/bash", STEP).stdout, /앞서 이 스킬이 바꾼 것: `user[^\n]*되돌리는 명령: `[^`]+`\. 앞서 이 스킬이 바꾼 것: `kernel[^`]*` 를 0 에서 1 로\(바꾼 때: [^)]*\)\. 바로 앞의 명령이 이것도 되돌림\n$/);
   assert.equal(both.go("/bin/bash", undoOf(out)).status, 0);
+  // 되돌린 뒤 사용자가 다른 값으로 올렸으면 이 스킬이 올린 값이라고 하지 않음
+  writeFileSync(join(both.scripts, "../proc/user/max_user_namespaces"), "63922\n");
+  assert.doesNotMatch(both.go("/bin/bash", STEP).stdout, /앞서 이 스킬이 바꾼 것: `user/);
+  assert.equal(both.go("/bin/bash", undoOf(both.go("/bin/bash", STEP).stdout)).status, 0);
+  writeFileSync(join(both.scripts, "../proc/user/max_user_namespaces"), "0\n");
   assert.deepEqual([both.now(), both.conf()], [{ [MAX]: "0", [CLONE]: "0" }, "vm.swappiness=10\n"], out);
   const root = linuxBox({ [MAX]: 0, [CLONE]: 1 }, undefined, { tools: { id: "#!/bin/sh\necho 0\n" } });
   rmSync(join(root.scripts, "../bin/sudo"));
   const alone = root.go("/bin/bash", STEP);
-  assert.deepEqual([alone.status, root.now()[MAX], undoOf(alone.stdout)], [0, "15000", `rm ${root.file}; sysctl -w ${MAX}=0`], alone.stdout);
+  assert.deepEqual([alone.status, root.now()[MAX], undoOf(alone.stdout)], [0, "15000", `sed -i -e '/^user\\.max_user_namespaces=15000$/d' ${root.file}; [ -s ${root.file} ] || rm ${root.file}; sysctl -w ${MAX}=0`], alone.stdout);
 });
 
 test("bash: apparmor 단계는 막고 있을 때만 풀고, 앞 단계가 적은 줄을 남김", FAKE_SH, () => {
@@ -504,6 +527,10 @@ test("bash: apparmor 단계는 막고 있을 때만 풀고, 앞 단계가 적은
   assert.deepEqual([box.now(), box.conf()], [{ [MAX]: "15000", [ARMOR]: "0" }, `${MAX}=15000\n${ARMOR}=0\n`], r.stdout + r.stderr);
   assert.equal(box.go("/bin/bash", undoOf(r.stdout)).status, 0);
   assert.deepEqual([box.now(), box.conf()], [{ [MAX]: "15000", [ARMOR]: "1" }, `${MAX}=15000\n`]);
+  // userns 가 만든 파일에 apparmor 가 줄을 더한 뒤 userns 만 되돌려도 그 줄은 남음
+  assert.equal(box.go("/bin/bash", step).status, 0);
+  assert.equal(box.go("/bin/bash", undoOf(box.go("/bin/bash", STEP).stdout)).status, 0);
+  assert.deepEqual([box.now(), box.conf()], [{ [MAX]: "0", [ARMOR]: "0" }, `${ARMOR}=0\n`]);
   const off = linuxBox({ [ARMOR]: 0 });
   assert.deepEqual([off.go("/bin/bash", step).stdout, off.ran()], [`${LINE}바꾸지 않음. 지금 값으로 됨: \`${ARMOR}\` 는 0\n`, ""]);
 });
@@ -519,7 +546,7 @@ test("bash: bwrap-profile 단계는 막을 때만 프로필을 만들고, 되돌
   assert.equal(readFileSync(file, "utf8"), `${text}\n`);
   assert.match(box.ran(), /\napparmor_parser -r [^\n]*\n$/);
   const before = box.ran(), again = box.go("/bin/bash", PROFILE);
-  assert.ok(again.status === 0 && again.stdout.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${file}. `), again.stdout);
+  assert.ok(again.status === 0 && again.stdout.replace(DATE, "DATE").startsWith(`${MADE}앞서 이 스킬이 만들어 커널에 올림: ${file}(올린 때: DATE). 이번에는 바꾸지 않음. 되돌리는 명령: \`${undoOf(r.stdout)}\`. `), again.stdout);
   assert.equal(box.ran(), before, "다시 돌리면 관리자 명령을 치지 않음");
   assert.equal(box.go("/bin/bash", undoOf(r.stdout)).status, 0);
   assert.deepEqual([readdirSync(box.armor), box.ran().split("\n").slice(-2)[0]], [[], `sudo rm ${file}`]);
@@ -541,7 +568,7 @@ test("bash: bwrap-profile 단계는 있던 프로필을 덮거나 겹치지 않�
     writeFileSync(join(box.armor, "bwrap"), `${OURS.exec(read(join(HERE, "configure.sh")))[1]}\n`);
     const both = box.go("/bin/bash", PROFILE).stdout, bwrap = join(box.armor, "bwrap");
     // 두 파일의 프로필 이름이 같으면 내릴 때 함께 내려가므로 남길 것을 다시 올림
-    assert.ok(both.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${bwrap}. `) && both.endsWith(`명령: \`sudo apparmor_parser -R ${bwrap}; sudo rm ${bwrap}; sudo apparmor_parser -r ${other}\`\n`), both);
+    assert.ok(both.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음(이 스킬이 바꾼 기록은 없음): ${bwrap}. `) && both.endsWith(`명령: \`sudo apparmor_parser -R ${bwrap}; sudo rm ${bwrap}; sudo apparmor_parser -r ${other}\`\n`), both);
   }
   // 붙지 않는 것: 규칙 줄, 주석, 다른 실행 파일, 꺼 둔 것, 꾸러미가 남긴 사본, 하위 폴더
   const free = linuxBox({ [ARMOR]: 1 }), attach = "profile x /usr/bin/bwrap {\n}\n";
@@ -579,7 +606,7 @@ test("4단계는 스크립트 한 줄로 깔고, 답에는 거절된 명령을 �
 test("python3 이 없는 Rocky 8 에서는 platform-python 으로 Codex 와 Claude Code 설정을 적음", { skip: !existsSync("/usr/libexec/platform-python") && "platform-python 은 RHEL 계열에만 있음" }, () => {
   const r = configure("bash", "rocky", ["codex", "claude"]);
   assert.deepEqual([r.status, r.stderr], [0, ""], r.stdout);
-  assert.match(r.stdout, /Codex sandbox 설정: 적음[^\n]*확인: TOML 은 미확인\(codex 를 찾지 못함\), Python 3\.\d+\n답에 그대로 옮길 줄: Claude Code sandbox 설정: 켬\. /);
+  assert.match(r.stdout, /Codex sandbox 설정: 적음[^\n]*확인: TOML 은 미확인\(codex 를 찾지 못함\), Python 3\.\d+\. 되돌리려면 [^\n]*\n답에 그대로 옮길 줄: Claude Code sandbox 설정: 켬\(앞의 sandbox\.enabled: 없음\)\. /);
   assert.deepEqual(JSON.parse(readFileSync(join(r.home, ".claude", "settings.json"), "utf8")), { sandbox: { enabled: true, failIfUnavailable: false } });
 });
 

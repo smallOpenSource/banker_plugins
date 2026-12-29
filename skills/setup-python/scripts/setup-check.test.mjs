@@ -86,10 +86,11 @@ test("powershell: 스토어 스텁은 없음(스토어 스텁)으로 적고, pyt
   assert.deepEqual(out.no, []);
 });
 
-/** SKILL.md 0절에서 설치 전 python3 을 찍는 줄. 셸마다 하나 */
+/** 0절(PowerShell 은 0절이 부르는 detect.ps1)에서 설치 전 python3 을 찍는 줄. 셸마다 하나 */
 const before = (fence) => {
   const part = SKILL.slice(SKILL.indexOf("## 0. 감지"), SKILL.indexOf("### 네트워크 확인"));
-  const block = new RegExp(`\`\`\`${fence}\\n([\\s\\S]*?)\`\`\``).exec(part)[1].split("\n"), at = block.findIndex((l) => l.includes("설치 전 python3:"));
+  const text = fence === "powershell" ? readFileSync(join(HERE, "detect.ps1"), "utf8").replace(/\r\n/g, "\n") : new RegExp(`\`\`\`${fence}\\n([\\s\\S]*?)\`\`\``).exec(part)[1];
+  const block = text.split("\n"), at = block.findIndex((l) => l.includes("설치 전 python3:"));
   return block.slice(at - 1, at + 1).join("\n");
 };
 const SAID = "답에 그대로 옮길 줄: 설치 전 python3: ";

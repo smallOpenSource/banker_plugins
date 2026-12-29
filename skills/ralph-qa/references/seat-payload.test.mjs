@@ -16,9 +16,10 @@ const WIN = process.platform === "win32";
 const SKIP = spawnSync("git", ["--version"], { encoding: "utf8" }).status === 0 ? false : "no git";
 
 // The user's git config (an excludes file, attributes, hooks, a default branch) stays out of the repos:
-// no GIT_* from this process, a temp home and XDG_CONFIG_HOME, no system config.
+// no GIT_* from this process, a temp home and XDG_CONFIG_HOME, no system config. No id of the session the tests run in:
+// the files they write would be that session's author's.
 function isolated(home) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|XDG_CONFIG_HOME$|HOME$|USERPROFILE$)/i.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GIT_|XDG_CONFIG_HOME$|HOME$|USERPROFILE$|CLAUDE_CODE_SESSION_ID$|CODEX_THREAD_ID$)/i.test(k)));
   return {
     ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t",
@@ -1048,7 +1049,8 @@ test("the author's `reported` lines of a gate record go out under no word and no
 test("a plan file of the author's in raw.md is named, from spec.md or the diff; a plan that is itself judged is not", { skip: SKIP }, (t) => {
   const ctx = repo(t);
   const author = (spec) => {
-    const r = prep(ctx, { spec });
+    const first = prep(ctx, { spec });
+    const r = first.stop === "author-text" ? prep(ctx, { spec }) : first;
     assert.equal(r.stop, undefined, r.message);
     const list = JSON.parse(readFileSync(join(ctx.d, "seen.md"), "utf8")).author;
     assert.equal(/raw\.md 에 저자의 글이 있다/.test(r.todo || ""), list.length > 0);

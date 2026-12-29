@@ -654,9 +654,25 @@ export async function start(ctx, config, opts, io, deps) {
   if (opts.host !== undefined && !privateIPv4(opts.host)) throw new UsageError(hostRefusal(opts.host));
   const lock = await takeStartLock(ctx.dataDir);
   try {
-    return await startLocked(ctx, config, opts, io, deps);
+    const code = await startLocked(ctx, config, opts, io, deps);
+    if (code === 0) await reportInit(ctx, io);
+    return code;
   } finally {
     giveBackLock(lock);
+  }
+}
+
+// init 이 state.json 에 initReport 를 남겼으면 보고할 줄을 한 번 내고 지운다. 여기서 실패해도 서버는 떠 있으므로 종료 코드는 그대로.
+async function reportInit(ctx, io) {
+  const file = path.join(ctx.dataDir, 'state.json');
+  try {
+    const { initReport: due, ...rest } = JSON.parse(noBom(readRegular(file)));
+    if (due !== true) return;
+    const check = await import('./pm-check.mjs');
+    for (const l of check.initReport(ctx)) io.out(l);
+    await writeAtomic(file, JSON.stringify(rest, null, 2) + '\n');
+  } catch (e) {
+    io.err(`알림: init 보고 줄을 내지 못함(${e.message}). check 로 확인`);
   }
 }
 

@@ -20,5 +20,5 @@
     { "kind": "milestone", "wbs": "M1", "task": "착수", "date": "10/19" },
     { "kind": "milestone", "wbs": "M2", "task": "내보내기 완료", "date": "11/06" }
   ],
-  "notes": [{ "heading": "[미확정]", "lines": ["알림(A5)은 일정 없음. 범위가 정해지면 행을 더함"] }]
+  "notes": [{ "heading": "[미확정]", "lines": ["알림(A5)은 일정 없음. 범위가 정해지면 행을 더함", "우선순위는 예시 값(가정)"] }]
 }

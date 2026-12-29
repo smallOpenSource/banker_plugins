@@ -485,6 +485,120 @@ test("lfm: 막지 않음. 뒤에서 도는 일, 그만두라는 말, 하위 에�
   assert.equal(lfmStop(items), "", "폴더가 없음");
 });
 
+// ---------- 보고서를 내지 않고 끝낸 deep-research ----------
+// 2026-12-29 Rocky 8 의 세션(228r): new 뒤에 쪽 둘만 읽고 "3표 독립 검증과 보고서 생성 절차를 거치지 않았다" 고 적은 답으로 끝냄
+const RSC = join(here, "..", "skills", "deep-research", "scripts", "research-report.mjs"), BY_HAND = "**결론: 재시도는 한다.**\n\n- 이 실행은 3표 독립 검증과 보고서 생성 절차를 거치지 않았다. 정식 보고서가 필요하면 말해 달라.";
+const ASKED = word("<command-message>banker:deep-research</command-message>\n<command-name>/banker:deep-research</command-name>\n<command-args>rmSync 가 다시 시도하는지</command-args>");
+const STUDY = "# rmSync 가 다시 시도하는지\n\n## 요약\n- 기본값은 0\n\n## 한계\n- 웹 검색: 됨", outOf = (item) => item[1].message.content[0].content;
+const rsc = (name, at) => `node "${RSC}" ${name} "${at}"`;
+const researchStop = (items, more = {}, answer = BY_HAND) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "research-report.mjs", () => lines(...items))?.reason ?? "";
+/** 진짜 스크립트로 조사 하나를 엶. 웹을 여는 데까지 가지 않는 것만 부름 */
+function research() {
+  const home = mkdtempSync(join(tmp, "리서치 ")), env = { ...process.env, CLAUDECODE: "1", CODEX_THREAD_ID: undefined, TMPDIR: home, TMP: home, TEMP: home };
+  const call = (name, at) => { const r = spawnSync(process.execPath, [RSC, name, ...(at ? [at] : [])], { cwd: home, encoding: "utf8", env }); return tool({ command: `${at ? rsc(name, at) : `node "${RSC}" ${name}`}; echo "exit=$?"` }, `${r.stdout}${r.stderr}exit=${r.status}`); };
+  const begun = call("new"), file = / check "([^"\n]+)"/.exec(outOf(begun))[1], none = join(dirname(file), "offline.json");
+  const put = (at, data) => { writeFileSync(at, JSON.stringify(data)); return at; };
+  return { dir: dirname(file), file, none, begun, check: () => call("check", put(file, { question: "q", claims: [{ id: "C-1", claim: "" }] })), offline: (data) => call("offline", put(none, data)) };
+}
+const agent = (nth) => tool({ prompt: `ask-${nth}.md 를 끝까지 읽고 적힌 대로 한다.` }, "Async agent launched", "Agent"), NOTE = word("<task-notification>\n<task-id>a1</task-id>\n</task-notification>");
+
+test("deep-research: 시작만 했거나 check 와 offline 이 돌려보낸 채 끝내면 막고, 칠 명령과 마지막으로 청한 것을 냄", () => {
+  const { file, none, begun, check, offline } = research(), second = (reason) => /\n2\. 실행합니다: ([^\n]+)\n/.exec(reason)?.[1];
+  const fetched = tool({ command: `${rsc("fetch", file)} "https://a.example/x" --find "maxRetries" | head -60` }, "[받음] https://a.example/x (10자, 1줄): /r/x.md");
+  for (const items of [[ASKED, begun], [ASKED, begun, fetched], [word("조사해 줘"), skill("banker:deep-research"), begun]]) {
+    const reason = researchStop(items);
+    assert.match(reason, /^deep-research 의 보고서가 아직 나오지 않았습니다\. /);
+    assert.equal(second(reason), rsc("check", file));
+    assert.ok(reason.includes(`주장을 ${file} 에`) && reason.includes(`실행합니다: ${rsc("offline", none)}\n`), reason);
+    assert.doesNotMatch(reason, /마지막으로 청한 것/);
+  }
+  const sent = check(), reason = researchStop([ASKED, begun, sent]);
+  assert.match(outOf(sent), /^아직 답을 보낼 때가 아님\.[^\n]*\n주장 자료에 고칠 것/);
+  assert.equal(second(reason), rsc("check", file));
+  assert.ok(reason.endsWith(`\n\n마지막으로 청한 것:\n${outOf(sent)}`), reason);
+  assert.match(researchStop([ASKED, begun, tool({ command: `${rsc("check", file)} | tail -3` }, outOf(sent).split("\n").slice(-4).join("\n"))]), /마지막으로 청한 것/, "끝만 잘라 봄");
+  assert.equal(second(researchStop([ASKED, begun, offline({ cause: "모름" })])), rsc("offline", none));
+  assert.ok(researchStop([ASKED, begun, tool({ command: `cd "${dirname(file)}" && ${rsc("check", "research.json")}` }, outOf(sent).split(file).join("research.json"))]).includes(`실행합니다: ${rsc("offline", none)}\n`), "파일 이름만 줌");
+  const open = tool({ command: rsc("offline", none) }, `아직 답을 보낼 때가 아님. 다음 할 일을 함.\n"웹 조사 불가" 가 아님. 웹은 열림\n\n[다음 할 일]\n주장을 ${file} 에 적고 실행함: ${rsc("check", file)}\n6곳을 열어도 없을 때만 다시 실행함: ${rsc("offline", none)}`);
+  assert.equal(second(researchStop([ASKED, begun, open], {}, "웹 조사 불가: 막힘")), rsc("check", file), "웹이 열렸으면 조사를 이어 감");
+});
+
+test("deep-research: 한 턴에 세 번까지, 스크립트를 부르지 않은 뒤 턴에서는 돌려보낸 채일 때 한 번만. 손으로 쓴 웹 조사 불가도 한 번만 막음", () => {
+  const { begun, check } = research(), items = [ASKED, begun, check()], told = blockedBy(researchStop(items)), active = { stop_hook_active: true };
+  assert.ok(researchStop([...items, told, told], active));
+  assert.equal(researchStop([...items, told, told, told], active), "");
+  assert.equal(researchStop(items, active), "", "훅이 막은 기록이 없음");
+  assert.ok(researchStop([...items, word("계속해 줘")]));
+  assert.equal(researchStop([...items, told, word("다른 것부터 하자")]), "");
+  assert.equal(researchStop([ASKED, begun, word("고마워. 이제 README 를 고쳐 줘")]), "", "check 를 부르지 않은 채 넘어간 뒤 턴");
+  const NO = "웹 조사 불가: WebSearch 가 없음\n- 해 본 것: ToolSearch";
+  assert.match(researchStop([ASKED, begun], {}, NO), / offline "/);
+  assert.equal(researchStop([ASKED, begun, told], active, NO), "", "파일을 쓰지 못하는 세션");
+  assert.ok(researchStop([...items, told], active, NO), "돌려보낸 채임");
+});
+
+test("deep-research: 막지 않음. 뒤에서 도는 검증자, 검증자 안, 다른 스킬이 부름, 그만두라는 말, 물음, offline 의 글, 나온 보고서, 없는 폴더", () => {
+  const { dir, file, begun, check, offline } = research(), items = [ASKED, begun, check()], WAIT = "검증자의 답을 기다리는 중";
+  const flying = [...items, agent(1), agent(2), agent(3)], tasks = (status) => ({ background_tasks: [{ id: "a1", status }] });
+  assert.equal(researchStop(flying, tasks("running"), WAIT), "");
+  assert.equal(researchStop([...flying, NOTE], tasks("running"), WAIT), "", "하나만 끝남");
+  assert.ok(researchStop([...flying, NOTE], tasks("completed"), WAIT), "모두 끝났는데 check 를 하지 않음");
+  const vote = tool({ command: rsc("vote", join(dir, "verify-1", "vote-1.md")) }, "고칠 것 1개. 답 파일을 고치고 같은 명령을 다시 실행함\n- C-1: 까닭이 비었음");
+  assert.equal(researchStop([...items, vote], { agent_id: "a1" }, "C-1 | 유지 | 읽음 | https://a.example"), "", "검증자 안");
+  assert.equal(researchStop([ASKED, vote]), "", "vote 는 시작이 아님");
+  for (const said of ["그만해", "stop", "[Request interrupted by user]"]) assert.equal(researchStop([...items, word(said)]), "", said);
+  for (const asked of ["어느 판을 볼까요?", "어느 판을 볼까요?\n\n- 24\n- 22"]) assert.equal(researchStop([ASKED, begun], {}, asked), "", asked);
+  const passed = tool({ command: rsc("check", file) }, printed(STUDY));
+  for (const before of [[typed("banker:ultra-interview"), skill("banker:deep-research")], [word("정해 줘"), skill("my:plan"), skill("banker:deep-research")], [typed("banker:ultra-chain"), word("네"), skill("banker:deep-research")]]) {
+    assert.equal(researchStop([...before, begun, check()]), "", JSON.stringify(before[0]));
+    assert.equal(researchStop([...before, begun, passed], {}, "계획: 재시도를 직접 둠"), "", "부른 스킬이 제 글로 끝냄");
+  }
+  assert.equal(researchStop([...items, typed("banker:remains")]), "", "뒤 턴의 다른 스킬");
+  assert.equal(researchStop([ASKED]), "", "시작하지 않음");
+  const none = offline({ cause: "도구 없음", tried: [{ tool: "WebSearch" }, { tool: "WebFetch" }] }), said = replyIn(outOf(none));
+  assert.match(said, /^웹 조사 불가: /);
+  assert.equal(researchStop([ASKED, begun, none], {}, said), "");
+  assert.match(researchStop([ASKED, begun, none]), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다/);
+  writeFileSync(join(dir, "report.md"), STUDY);
+  assert.equal(researchStop(items), "", "출력은 못 봤어도 보고서는 나옴");
+  rmSync(dir, { recursive: true });
+  assert.equal(researchStop(items), "", "폴더가 없음");
+});
+
+test("deep-research: 물음으로 끝난 답은 check 나 offline 이 돌려보낸 채일 때만 막음", () => {
+  const { begun, check, offline } = research(), back = check(), OFFER = `${BY_HAND}\n\n정식 보고서를 만들까요?`, active = { stop_hook_active: true };
+  for (const answer of [OFFER, "어느 판을 볼까요?\n\n- 24\n- 22"]) {
+    assert.equal(researchStop([ASKED, begun], {}, answer), "", "돌려보내기 전");
+    for (const refused of [back, offline({ cause: "모름" })]) assert.match(researchStop([ASKED, begun, refused], {}, answer), /마지막으로 청한 것/);
+  }
+  const items = [ASKED, begun, back], told = blockedBy(researchStop(items, {}, OFFER));
+  assert.ok(researchStop([...items, told, told], active, OFFER));
+  assert.equal(researchStop([...items, told, told, told], active, OFFER), "", "세 번까지");
+  assert.equal(researchStop(items, { background_tasks: [{ id: "a1", status: "running" }] }, OFFER), "", "검증자가 도는 중");
+});
+
+test("deep-research: 낸 보고서가 답에 없거나 다른 글이 더 있으면 한 번 막음. 사용자가 따로 청한 뒤 턴의 말은 둠", () => {
+  const { file, begun, check } = research(), passed = tool({ command: rsc("check", file) }, printed(STUDY)), active = { stop_hook_active: true };
+  for (const items of [[ASKED, begun, passed], [ASKED, begun, check(), agent(1), NOTE, passed]]) {
+    assert.equal(researchStop(items, {}, STUDY), "");
+    const missing = researchStop(items), extra = researchStop(items, {}, `${STUDY}\n\n## 참고\n- 직접 재현해 보는 것이 가장 확실하다.`);
+    assert.match(missing, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. /);
+    assert.match(extra, /^마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다\. /);
+    for (const reason of [missing, extra]) {
+      assert.ok(reason.endsWith(`\n\n[보낼 글]\n${STUDY}\n[보낼 글 끝]`), reason);
+      assert.equal(researchStop([...items, blockedBy(reason)], active), "", "한 번만");
+    }
+  }
+  const later = [ASKED, begun, passed, word("한계를 더 풀어서 다시 내 줘"), passed];
+  assert.equal(researchStop(later, {}, `${STUDY}\n\n한계는 이런 뜻입니다.`), "");
+  assert.match(researchStop(later), /보낼 글이 없습니다/);
+});
+
+test("deep-research: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
+  const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+  assert.equal(front("deep-research"), front("lfm").replace("lfm-report.mjs", "research-report.mjs"));
+});
+
 // visual-ralph 가 보고 뒤에 덧붙인 말이 보고와 어긋난 세션이 있었다
 const VISUAL_REPORT = "visual-ralph: 완료\n판정: score 96\n이 보고의 파일: /p/report.md", ADDED = "색과 간격을 `:root` 변수로 옮겼고, 값은 바꾸지 않았습니다.";
 const typed = (name, args = "") => word(`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`);
@@ -552,6 +666,14 @@ test("rfp-author: 막지 않음. 글만 보냄, 뒤 턴의 물음에 답하며 �
   assert.equal(vendor(more, [RFP, final(), word("검수에서 뭐가 나왔지?"), final()]), "");
   assert.equal(vendor(more, [RFP, final(), skill("banker:make-evidence")]), "");
   assert.equal(vendor(more, [typed("banker:all-in-one"), skill("banker:rfp-author"), final()]), "");
+});
+
+test("rfp-author 가 deep-research 를 부른 턴: 낸 글은 rfp-author 의 것만 요구하고, 덧붙인 말은 그대로 막음", () => {
+  const study = tool({ command: 'node "/플러그인/skills/deep-research/scripts/research-report.mjs" check "/t/banker-research-a1/research.json"' }, printed("조사 보고서\n- 사실 하나"));
+  const said = [RFP, skill("banker:deep-research"), study, final()], research = byScript("research-report.mjs");
+  assert.equal(research(CHECKED, said), "");
+  assert.equal(vendor(CHECKED, said), "");
+  assert.match(vendor(`${CHECKED}\n\n${BOAST}`, said), /다른 글이 더/);
 });
 
 const HANDED_OFF = "단일 HTML 과 넘길 파일을 만들었습니다.\n- 빌드 경고: design-small(디자인 CSS 1,039바이트)", RETOLD = "단일 HTML 을 만들었습니다. 디자인 CSS가 420바이트뿐이라 튜닝할 곳이 적습니다.";
