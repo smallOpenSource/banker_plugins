@@ -7,11 +7,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { leftOut, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
 import { parseVotes, render, renderOffline, reviewClaims, reviewFinish, reviewOffline } from "./research-report.mjs";
 
 for (const k of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[k]; // 시험을 돌리는 세션의 기록이 섞이지 않게
-const { neverRead } = await import("./open-log.mjs");
+const { neverRead, noteOpened } = await import("./open-log.mjs");
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "research-report.mjs");
 const run = (...args) => { const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" }); return { status: r.status, out: r.stdout, err: r.stderr }; };
@@ -771,11 +772,12 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     const { status, out } = s.check();
     assert.equal(status, 1);
     assert.match(out, /마무리에 고칠 것 4개:\n- missed 1번째: [^\n]*\n- conflicts 1번째: [^\n]*\n- conflicts 2번째: [^\n]*\n- C-1: 검증자 3 /);
+    noteOpened(s.dir, `[받음] ${ISSUE} (900자`); // 알린 뒤에 염
     s.put("finish.json", { ...ONE_SIDED_FINISH, missed: ["Node 버전별 차이는 조사하지 않음"], conflicts: [`C-1: ${ISSUE} 에는 Windows 에서 다시 시도하지 않는다고 적힘`] });
     const done = s.check();
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
-    assert.doesNotMatch(done.out, /열지 않은 자료가 위의 글에/);
+    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|적은 것에서 빠짐/);
   });
   session((s) => {
     start(s);
@@ -785,9 +787,64 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     }
     const { status, out } = s.check();
     assert.equal(status, 0, out);
-    assert.match(out, /- 열지 않은 자료가 위의 글에 4건 남음\. 열어 보라고 알렸으나 열지 않음\n/);
+    assert.match(out, /- 열지 않은 자료가 이 보고서에 4건 있음\. 열어 보라고 알렸으나 열지 않음\n/);
   });
 });
+
+// 2026-12-29 Windows 세션(255w)의 값. 열어 보라고 하자 두 자료를 목록에서 지우고 "missed" 를 비워, 보고서가 "모두 읽음" 이라고 했다
+const BUDGET = "Node 24.21 이후에는 rmSync 가 Windows EPERM 에서 재시도 예산을 지킨다", SPREAD = "Node 버전별 Windows 재시도 동작 차이 전체", PULL = "https://api.github.com/repos/nodejs/node/pulls/64698";
+const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임";
+function dropping(s, between) {
+  const d = opened(), left = { text: "PR 64698 과 64017 이 실제로 병합돼 현재 릴리스에 들어갔는지", why: "PR 상태 필드를 확인하지 않음" }, go = (env = {}) => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env: { ...process.env, ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
+  pages(s.dir);
+  s.put("research.json", { ...d, unverified: [{ text: BUDGET, why: "검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음" }, { text: SPREAD, why: "릴리스 노트나 changelog 를 열지 않음. 제3자 PR 과 이슈 기록만 확인" }, left] });
+  assert.match(go().out, /- unverified 1번째: 열지 않은 자료임: "Node 24\.21[^\n]*\n- unverified 2번째: /);
+  const env = between(s) ?? {};
+  s.put("research.json", { ...d, unverified: [{ ...left, why: "PR 64698 의 상태(병합 여부)는 이 실행에서 확인하지 않음" }] });
+  assert.match(go(env).out, ALL_ASKED);
+  s.votes([ANSWERS[0], ANSWERS[1], ANSWERS[2].replace(/C-1 \|[^\n]*/, `C-1 | 유지 | ${MERGED} | ${PULL}`)]);
+  const asked = go(env).out;
+  s.put("finish.json", { ...finish(), missed: [] });
+  const done = go(env);
+  assert.equal(done.status, 0, done.out);
+  return { asked, out: done.out, line: missedLine(done.out) };
+}
+// 이 세션과 하위 에이전트의 기록. 여는 도구는 WebFetch
+function visited(s, own, sub) {
+  const home = join(s.dir, "claude"), at = join(home, "projects", "p", "s1", "subagents"), said = (content) => JSON.stringify({ message: { content } });
+  const log = (urls) => [said([{ type: "text", text: s.file }]), ...urls.flatMap((url, i) => [said([{ type: "tool_use", id: `t${i}`, name: "WebFetch", input: { url } }]), JSON.stringify({ message: { content: [{ type: "tool_result", tool_use_id: `t${i}` }] }, toolUseResult: { code: 200 } })])].join("\n");
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(home, "projects", "p", "s1.jsonl"), log(own));
+  writeFileSync(join(at, "one.jsonl"), log(sub));
+  return { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: "s1" };
+}
+test("열어 보라고 한 자료를 열지 않고 지우면 보고서가 다시 싣고 건수에 셈. 새로 연 쪽이 있으면 싣지 않음", () => {
+  for (const between of [() => {}, (s) => visited(s, [], [PULL]), (s) => noteOpened(s.dir, "[받음] https://en.wikipedia.org/w/api.php?srsearch=x (900자")]) session((s) => {
+    const { out, line } = dropping(s, between);
+    assert.ok(line.startsWith(`- 조사 못 한 각도와 열지 못한 자료: ${BUDGET} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐. ${SPREAD} (릴리스 노트나`), line);
+    assert.match(out, /\n- 열지 않은 자료가 이 보고서에 2건 있음\./);
+  });
+  for (const between of [(s) => noteOpened(s.dir, "[받지 못함] https://nodejs.org/changelog: HTTP 404"), (s) => visited(s, ["https://nodejs.org/changelog"], [])]) session((s) => {
+    const { out, line } = dropping(s, between);
+    assert.doesNotMatch(out, /적은 것에서 빠짐|이 보고서에 \d건/);
+    assert.ok(!line.includes(BUDGET), line);
+  });
+});
+test("열지 않은 자료가 보고서에 남았으면 모두 읽었다고 하지 않음. 주장으로 옮긴 것과 말만 다듬은 것은 다시 싣지 않음", () => {
+  const kept = [{ text: BUDGET, why: "열지 않음", opens: [] }, { text: SPREAD, why: "", opens: [] }], texts = (said) => leftOut(kept, said, []).map((g) => g.text);
+  assert.deepEqual(texts([]), [BUDGET, SPREAD]);
+  assert.deepEqual(texts(["Node 24.21 이후 Windows 에서 rmSync 재시도가 고쳐졌다는 주장", "Node 버전별 Windows 재시도 동작의 전체 정리(릴리스 노트 미확인)"]), []);
+  assert.deepEqual(texts([BUDGET.replace("24.21", "22.23"), "옵션을 주지 않으면 rmSync 는 Windows 에서 다시 시도하지 않는다"]), [BUDGET, SPREAD]);
+  assert.deepEqual(leftOut([{ text: "PR 의 병합 여부", why: `열지 않음 ${PULL}`, opens: [] }], [], ["nodejs.org/x"]).length, 1, "주소를 적었으면 그 주소를 열어야 함");
+  const out = render(whole((d) => { d.missed = []; d.pages = d.pages.filter((p) => p.read === true); d.unopened = 1; }));
+  assert.doesNotMatch(out, /모두 읽음/);
+});
+test("확인하지 못했다고 적은 PR 을 검증자가 열었으면 마무리에서 알리고, 보고서의 그 줄에 검증자의 말을 붙임", () => session((s) => {
+  const { asked, out } = dropping(s, () => {});
+  assert.ok(asked.includes(`확인하지 못했다고 적었으나 검증자가 연 것이 있음`) && asked.includes(`검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}`), asked);
+  assert.ok(out.includes(`확인하지 않음. 검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}\n`), out);
+  assert.equal(seenByVoters({ text: "Node 24 의 동작", why: "본문이 잘림" }, [{ by: 1, why: "Node 24 이야기", urls: [PULL] }]).length, 0);
+}));
 
 // ---------- 빠진 기본값 ----------
 

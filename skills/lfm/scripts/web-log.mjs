@@ -462,6 +462,8 @@ export function openedPages(env, mark) {
   const files = filesOf(env);
   return files.length ? pagesIn(linesSince(files, mark)) : null;
 }
+// 하위 에이전트의 것을 뺀, 이 세션이 스스로 연 쪽. 꼴은 openedPages 와 같음. 기록을 찾지 못하면 빈 배열
+export const ownPages = (env, mark) => pagesIn(linesSince(filesOf(env).slice(0, 1), mark));
 // { why: 받은 것(검색 포함)을 저장하지 못한 까닭 하나. 없으면 빈 글, fetched: fetch 로 받아 본 적이 있음 }
 export function unsavedIn(env, mark) {
   const asked = new Map();

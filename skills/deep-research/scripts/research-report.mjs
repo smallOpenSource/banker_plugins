@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matters, untold } from './default-values.mjs';
+import { leftOut, opensOf, remember, seenByVoters } from './left-out.mjs';
 import { BODY, fetched, isSearchPage, neverRead, noteOpened, parsed } from './open-log.mjs';
 import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
 import { webFetched } from './web-log.mjs';
@@ -337,6 +338,9 @@ const failedPages = (data) => data.pages.filter((p) => !wasRead(pageOf(data, tex
 // 검증자가 열어 판정한 쪽. 본문을 못 읽은 표의 쪽은 뺌
 const judgedPages = (data) => new Set(data.claims.flatMap((c) => c.votes.filter((v) => v.verdict !== UNSURE).flatMap((v) => v.urls.map(bare))));
 
+// 확인하지 못했다고 적은 PR 이나 이슈를 검증자가 열어 적은 말을 그 줄 뒤에 붙인다
+const voterLines = (data, u) => seenByVoters(u, data.claims.flatMap((c) => c.votes)).map((v) => ` 검증자 ${v.by} 의 말(같은 번호의 쪽을 엶): ${v.why}`).join('.');
+
 const defaultLine = (m) => `${m.name} 의 기본값 ${m.value}. 원문 "${m.quote}" ${m.url}`;
 
 export function render(data) {
@@ -345,7 +349,7 @@ export function render(data) {
   const used = new Set(data.claims.flatMap((c) => list(c.sources).map((s) => pageOf(data, text(s.url)))));
   const failed = [...failedPages(data).map((p) => `${text(p.title) ? `${text(p.title)} ` : ''}${text(p.url)} (${text(p.read)})`), ...list(data.unread)];
   const masters = mastersOf(data);
-  const texts = (v) => list(v).map(text).filter(Boolean);
+  const texts = (v) => list(v).map(text).filter(Boolean), gone = list(data.gone).map((g) => `${g.text}${g.why ? ` (${g.why})` : ''}: 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐`);
   return [
     `# ${text(data.question)}`,
     ...(solo(data) ? ['', `**${text(data.method)}.** 표는 이 세션이 스스로 매긴 것임`] : []),
@@ -356,7 +360,7 @@ export function render(data) {
     ...(dropped.length ? table(['번호', '주장', '유지:반증', '반증한 까닭', '출처 URL'], dropped.map((c) => [c.id, c.claim, score(c), votesOf(c).why.join(' / ') || '까닭을 받지 못함', urls(c) || '없음'])) : ['없음. 반증돼 떨어진 주장이 없음']),
     '', '## 확인하지 못한 것',
     ...unread.map((c) => `- ${text(c.id)} ${text(c.claim)}: 반증된 것은 아니나 검증에서 확인하지 못함(유지:반증 ${score(c)}). ${votesOf(c).why.join(' / ')} ${urls(c)}`),
-    ...data.unverified.map((u) => `- ${text(u.text)}: ${text(u.why)}`),
+    ...data.unverified.map((u) => `- ${text(u.text)}: ${text(u.why)}${voterLines(data, u) && `.${voterLines(data, u)}`}`),
     ...(unread.length || data.unverified.length ? [] : ['없음. 근거를 읽지 못한 주장을 따로 남기지 않음']),
     ...(masters ? ['', '## 전문가 작업 방식', masters] : []),
     '', '## 출처 목록', ...(used.size ? [...used].map((p) => `- ${text(p.title) ? `${text(p.title)}: ` : ''}${text(p.url)}`) : ['없음. 주장에 쓴 쪽이 없음']),
@@ -366,12 +370,12 @@ export function render(data) {
     ...matchLine(data),
     ...(soleHost(kept) ? [`- 살아남은 주장의 출처가 한 곳뿐임: ${soleHost(kept)}. 다른 곳의 자료로는 확인하지 못함`] : []),
     ...list(data.defaults).map((m) => `- 쪽에 적혀 있으나 살아남은 주장에는 없는 기본값(검증자의 표를 받지 않음): ${defaultLine(m)}`),
-    ...(data.unopened ? [`- 열지 않은 자료가 위의 글에 ${data.unopened}건 남음. 열어 보라고 알렸으나 열지 않음`] : []),
+    ...(data.unopened ? [`- 열지 않은 자료가 이 보고서에 ${data.unopened}건 있음. 열어 보라고 알렸으나 열지 않음`] : []),
     ...(whyOf(data.claims, UNSURE).length ? [`- 확인 못함이라 반증으로 센 표: ${whyOf(data.claims, UNSURE).join('. ')}`] : []),
     ...(whyOf(kept, '반증').length ? [`- 살아남은 주장에 나온 반증 표: ${whyOf(kept, '반증').join('. ')}`] : []),
     ...list(data.absent).map((a) => `- 답을 받지 못한 검증자 ${a.verifier}: ${text(a.why)}`),
     `- 웹 검색: ${text(data.search)}`,
-    `- 조사 못 한 각도와 열지 못한 자료: ${orNone([...texts(data.missed), ...failed], '없음. 적은 각도와 연 쪽을 모두 읽음')}`,
+    `- 조사 못 한 각도와 열지 못한 자료: ${orNone([...texts(data.missed), ...gone, ...failed], data.unopened ? '이 줄에 따로 적은 것은 없음. 열지 않은 자료는 위에 있음' : '없음. 적은 각도와 연 쪽을 모두 읽음')}`,
     `- 미해결 불확실성: ${orNone(texts(data.conflicts), '없음. 엇갈리는 증거를 적지 않음')}`,
     ...texts(data.assumptions).map((a) => `- 가정: ${a}`),
     ...list(data.filled).map((s) => `- 이 세션이 적지 않아 스크립트가 정함: ${s}`),
@@ -470,10 +474,10 @@ function merge(data, votes, finish) {
 function askForFinish(whole, problems, left, { file, end, again }) {
   const all = [...(fs.existsSync(end) ? problems : []), ...left.map((l) => l.say)], wrong = all.length ? `\n마무리에 고칠 것 ${all.length}개:\n${listOf(all)}` : '';
   const open = left.length ? `먼저 열지 않은 자료를 엶: ${command('fetch', file)} "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 ${file} 의 "pages" 에도 적음("pages" 만 고치면 표는 그대로임).\n` : '';
-  const judged = judgedPages(whole);
+  const judged = judgedPages(whole), known = whole.unverified.filter((u) => voterLines(whole, u)).map((u) => `- "${short(text(u.text))}" (${short(text(u.why))}).${voterLines(whole, u)}`);
   const theirs = [...whole.opened].filter(([url]) => judged.has(url) && !wasRead(pageOf(whole, url))).map(([url, by]) => `${url} (검증자 ${[...by].join(', ')})`);
   return todo(`표를 셈(유지:반증. ${UNSURE} 은 반증으로 셈. 그것만으로 떨어진 주장은 "확인하지 못한 것" 에 실림):\n${whole.claims.map(tally).join('\n') || '- 검증할 주장이 없음'}${wrong}`,
-    `${open}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않음.\n` : ''}표에 나온 반대 자료는 "conflicts" 에 번호, 주소, 읽은 것으로 적음. 표 수와 검증자가 한 일은 스크립트가 실으므로 적지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
+    `${open}${end} 에 아래 꼴로 적은 뒤 실행함: ${again}\n"summary" 에는 살아남은 주장의 번호만 읽을 차례로 적음(직접 답부터, 3~5개). 글은 스크립트가 주장 그대로 냄.\n${known.length ? `확인하지 못했다고 적었으나 검증자가 연 것이 있음. 검증자의 말로 확인되면 ${file} 의 "unverified" 에서 빼거나 고쳐 적음(표는 그대로임):\n${known.join('\n')}\n` : ''}${theirs.length ? `이 세션은 읽지 않았으나 검증자가 열어 판정한 쪽: ${theirs.join(', ')}. 한계에 이 쪽을 아무도 열지 않은 것처럼 적지 않음.\n` : ''}표에 나온 반대 자료는 "conflicts" 에 번호, 주소, 읽은 것으로 적음. 표 수와 검증자가 한 일은 스크립트가 실으므로 적지 않음. 확신 "높음" 은 서로 독립인 출처가 둘 이상일 때만임.\n${finishShape(whole, [...new Set(left.map((l) => l.id).filter(Boolean))])}`);
 }
 
 // 근거 대목마다 받은 원문과 견준다. 원문을 받으라는 말은 주소마다 한 번만 하고, 그래도 없으면 대조하지 못했다고 적는다
@@ -599,13 +603,23 @@ function aloneProblems(dir, data) {
   return [`주장이 모두 한 곳(${host})의 쪽에만 기댐. 독립된 다른 곳의 쪽을 fetch 로 2곳은 열어 봐야 함(지금 ${got}곳. 검색 결과 쪽은 세지 않음). 물음의 답과 반대되는 보고(이슈, 소스, 실측)부터 엶`];
 }
 
-const unopenedClaims = (dir, data) => list(data.unverified).flatMap((u, i) => (stillUnopened(dir, u.why) ? [`unverified ${i + 1}번째: 열지 않은 자료임: "${short(text(u.text))}" (${short(text(u.why))})`] : []));
+const unopenedClaims = (dir, data) => list(data.unverified).flatMap((u, i) => (stillUnopened(dir, u.why) ? [{ text: text(u.text), why: text(u.why), say: `unverified ${i + 1}번째: 열지 않은 자료임: "${short(text(u.text))}" (${short(text(u.why))})` }] : []));
+
+// 이 조사가 시작된 뒤로 이 세션이 연 쪽
+const opensIn = (dir) => { const mark = path.basename(dir); return opensOf(dir, mark.startsWith(PREFIX) ? process.env : {}, mark); };
+// 돌려보낸 자료를 폴더에 남긴다. 열지 않고 지우면 보고서가 다시 싣는다
+function noteItems(dir, left) {
+  const items = left.filter((l) => l.text).map((l) => ({ text: l.text, why: l.why ?? '' })), asked = askedIn(dir);
+  if (items.length) noteAsked(dir, { ...asked, items: remember(list(asked.items), items, opensIn(dir)) });
+}
+const goneFrom = (dir, data) => leftOut(list(askedIn(dir).items), [...data.claims.map((c) => c.claim), ...data.unverified.map((u) => u.text), ...list(data.missed), ...list(data.conflicts)].map(text), opensIn(dir));
 
 // 검증자를 띄우기 전에 묻는다. 뒤에 주장을 더하면 표를 다시 받아야 한다
 function askToOpen(dir, data, file, again) {
-  const left = [...aloneProblems(dir, data), ...unopenedClaims(dir, data)];
+  const left = [...aloneProblems(dir, data).map((say) => ({ say })), ...unopenedClaims(dir, data)];
   if (!left.length || !mayAsk(dir, 'claims')) return 0;
-  return todo(`아직 열지 않은 자료가 있음:\n${listOf(left)}`, `그 주소를 열어 읽음. 주소가 없으면 물음의 답과 반대되는 말로 한 번 더 검색해 고름: ${command('fetch', file)} "<주소>" "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 모두 "pages" 에 적고, 읽어서 주장이 된 것은 "unverified" 에서 뺌.\n${file} 를 고친 뒤 실행함: ${again}`);
+  noteItems(dir, left);
+  return todo(`아직 열지 않은 자료가 있음:\n${listOf(left.map((l) => l.say))}`, `그 주소를 열어 읽음. 주소가 없으면 물음의 답과 반대되는 말로 한 번 더 검색해 고름: ${command('fetch', file)} "<주소>" "<주소>" --find "<찾을 말>"\n${searchLine(file)}\n${AFTER_OPEN}\n연 쪽은 모두 "pages" 에 적고, 읽어서 주장이 된 것은 "unverified" 에서 뺌.\n${file} 를 고친 뒤 실행함: ${again}`);
 }
 
 // 마무리 글, 연 쪽의 목록, 검증자의 까닭에 남은 것. 검증자의 까닭은 고칠 수 없으므로 연 결과를 그 주장의 번호와 함께 적었는지 본다
@@ -613,7 +627,7 @@ function leftUnopened(dir, data) {
   const notes = [...list(data.missed), ...list(data.conflicts)].map(text);
   const told = (id) => notes.some((n) => new RegExp(`\\b${id}\\b`).test(n) && urlsIn(n).some((u) => compare(dir, u, '')));
   return [
-    ...['missed', 'conflicts'].flatMap((k) => list(data[k]).flatMap((s, i) => (stillUnopened(dir, s) ? [{ say: `${k} ${i + 1}번째: 열지 않은 자료가 글에 남음: "${short(text(s))}"` }] : []))),
+    ...['missed', 'conflicts'].flatMap((k) => list(data[k]).flatMap((s, i) => (stillUnopened(dir, s) ? [{ text: text(s), say: `${k} ${i + 1}번째: 열지 않은 자료가 글에 남음: "${short(text(s))}"` }] : []))),
     ...list(data.pages).filter((p) => !data.opened.has(bare(text(p.url))) && stillUnopened(dir, `${text(p.read)} ${text(p.url)}`)).map((p) => ({ say: `pages: 열지 않은 쪽임: ${short(text(p.url))} (${text(p.read)})` })),
     ...data.claims.flatMap((c) => c.votes.filter((v) => stillUnopened(dir, v.why) && !told(text(c.id))).map((v) => ({ id: text(c.id), say: `${text(c.id)}: 검증자 ${v.by} 의 까닭에 열지 않은 자료가 있음(${short(v.why)}). 그 쪽을 열고 "conflicts" 에 번호, 주소, 읽은 것을 적음` }))),
   ];
@@ -656,8 +670,10 @@ function unreadIn(dir, data) {
 // 표를 센 뒤: 마무리를 보고, 모두 되면 보고서를 낸다
 function close(whole, dir, at) {
   const problems = reviewFinish(whole), left = leftUnopened(dir, whole), ask = left.length && mayAsk(dir, 'finish') ? left : [];
+  noteItems(dir, ask);
   if ((problems.length && mayAsk(dir, 'close', FIXES)) || ask.length) return askForFinish(whole, problems, ask, at);
-  const report = render({ ...(problems.length ? fillFinish(whole) : whole), unread: unreadIn(dir, whole), unopened: left.length + unopenedClaims(dir, whole).length, defaults: missingDefaults(dir, whole, whole.claims.filter((c) => !isDropped(c))).missing });
+  const gone = goneFrom(dir, whole);
+  const report = render({ ...(problems.length ? fillFinish(whole) : whole), gone, unread: unreadIn(dir, whole), unopened: left.length + unopenedClaims(dir, whole).length + gone.length, defaults: missingDefaults(dir, whole, whole.claims.filter((c) => !isDropped(c))).missing });
   fs.writeFileSync(at.out, `${report}\n`);
   console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
