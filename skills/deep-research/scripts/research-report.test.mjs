@@ -705,6 +705,65 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
   });
 });
 
+// ---------- 빠진 기본값 ----------
+
+// 2026-12-28 Rocky 8 세션(223r)의 값. fetch 로 "Default: 0." 을 받아 놓고, 마지막 글 어디에도 maxRetries 의 기본값을 적지 않음
+const FS22 = "https://nodejs.org/docs/latest-v22.x/api/fs.html", BUG = "https://github.com/nodejs/node/issues/64016";
+const FS22_TEXT = "The maxBusyTries option is renamed to maxRetries, and its default is 0. The emfileWait option has been removed.\n\nfs.rmSync(path[, options])\n\nmaxRetries <integer> If an EBUSY, EMFILE, ENFILE, ENOTEMPTY, or\nEPERM error is encountered, Node.js will retry the operation with a linear\nbackoff wait of retryDelay milliseconds longer on each try. This option\nrepresents the number of retries. This option is ignored if the recursive\noption is not true. Default: 0.\n\nrecursive <boolean> If true, perform a recursive directory removal. In\nrecursive mode operations are retried on failure. Default: false.\n\nretryDelay <integer> The amount of time in milliseconds to wait between\nretries. This option is ignored if the recursive option is not true.\nDefault: 100.\n";
+const BUG_TEXT = `${LONG} rmSync retry backoff is not applied on Windows, it fails within 1 to 30 ms`;
+const noDefault = () => ({
+  question: "Windows 에서 fs.rmSync 가 잠긴 파일을 다시 시도하는가",
+  answer: ["C-3"],
+  claims: [
+    { id: "C-1", claim: "Node.js 22 공식 문서는 fs.rmSync 의 maxRetries 에 대해 EBUSY, EMFILE, ENFILE, ENOTEMPTY, EPERM 오류 시 retryDelay 간격으로 재시도한다고 적고 있으며, 이 재시도는 recursive 옵션이 true 일 때만 적용된다고 명시한다.", sources: [{ url: FS22, quote: "This option is ignored if the recursive option is not true." }] },
+    { id: "C-3", claim: "Node.js 에서 fs.rmSync 는 recursive: true 일 때 잠긴 파일을 재시도하도록 문서화되어 있었지만, Windows 에서는 재시도 간격이 실제로 적용되지 않는 버그가 보고되었다.", sources: [{ url: BUG, quote: "rmSync retry backoff is not applied on Windows" }] },
+  ],
+  unverified: [],
+  pages: [{ url: FS22, title: "File system", primary: true, read: true }, { url: BUG, title: "이슈", primary: true, read: true }],
+});
+const DEFAULT_CLAIM = { id: "C-4", claim: "옵션 없이 부른 fs.rmSync 는 잠긴 파일을 다시 시도하지 않는다. maxRetries 의 기본값이 0 이다.", sources: [{ url: FS22, quote: "option is not true. Default: 0." }] };
+const DEFAULT_GONE = /받은 쪽에 적힌 기본값이 주장에 없음/;
+const start22 = ({ dir, put }, data) => { keep(dir, FS22, FS22_TEXT); keep(dir, BUG, BUG_TEXT); put("research.json", data); };
+const votes22 = (verdict4) => ["C-1", "C-3", ...(verdict4 ? ["C-4"] : [])].map((id) => `${id} | ${id === "C-4" ? verdict4 : "유지"} | 봄 | ${FS22}`).join("\n");
+const finish22 = (ids) => ({ summary: ids, confidence: Object.fromEntries(ids.map((id) => [id, "보통"])), method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [] });
+
+test("받은 쪽에 적힌 기본값이 주장에 없으면 검증 앞에서 원문을 보이며 두 번까지 돌려보내고, 그래도 없으면 보고서가 알림", () => {
+  session((s) => {
+    start22(s, noDefault());
+    for (const n of [1, 2]) {
+      const { status, out } = s.check();
+      assert.equal(status, 1);
+      assert.match(out, NOT_YET);
+      assert.match(out, DEFAULT_GONE, `${n}번째`);
+      assert.ok(out.includes(`- C-1 의 maxRetries 의 기본값 0. 원문 "maxRetries <integer> If an EBUSY, `) && out.includes(`option is not true. Default: 0" ${FS22}\n`), out);
+      assert.doesNotMatch(out, /recursive 의 기본값/, "true 일 때만이라고 적은 것은 묻지 않음");
+      assert.doesNotMatch(out, ALL_ASKED);
+    }
+    assert.match(s.check().out, ALL_ASKED, "끝이 있음");
+    s.votes([votes22(), votes22(), votes22()]);
+    s.put("finish.json", finish22(["C-3", "C-1"]));
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /## 한계\n[^]*\n- 쪽에 적혀 있으나 살아남은 주장에는 없는 기본값\(검증자의 표를 받지 않음\): maxRetries 의 기본값 0\. 원문 "maxRetries <integer> [^\n]* Default: 0" https:\/\/nodejs\.org\/docs\/latest-v22\.x\/api\/fs\.html\n/);
+  });
+});
+
+test("돌려보낸 글의 원문을 근거 대목으로 옮기면 지나가고, 그 주장이 검증에서 떨어지면 보고서의 한계에 원문이 남음", () => {
+  for (const [verdict, told] of [["유지", true], ["반증", false]]) session((s) => {
+    start22(s, noDefault());
+    const quote = /maxRetries 의 기본값 0\. 원문 "([^\n]*)" https/.exec(s.check().out)[1], d = noDefault();
+    d.claims.push({ ...DEFAULT_CLAIM, sources: [{ url: FS22, quote }] });
+    d.answer = ["C-4", "C-3"];
+    s.put("research.json", d);
+    assert.match(s.check().out, ALL_ASKED);
+    s.votes([1, 2, 3].map(() => votes22(verdict)));
+    s.put("finish.json", finish22(told ? ["C-4", "C-3", "C-1"] : ["C-3", "C-1"]));
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.equal(/살아남은 주장에는 없는 기본값[^\n]*: maxRetries 의 기본값 0/.test(out), !told, out);
+  });
+});
+
 test("SKILL.md 의 예 둘은 검사를 지나고, 적은 절 이름이 보고서와 같음", () => {
   const skill = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   const [claims, end] = [...skill.matchAll(/```json\n([^]*?)```/g)].map((m) => JSON.parse(m[1]));

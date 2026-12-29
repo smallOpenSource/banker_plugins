@@ -8,6 +8,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCheck, density, densityLine, wbsLine } from './pm-check.mjs';
+import { loadConfig } from './pm-config.mjs';
+import { renderTab } from './pm-render.mjs';
 import { layout as wbsLayout } from './wg-plan.mjs';
 
 const T = { timeout: 60000 };
@@ -65,6 +67,39 @@ test('변형 check-overlap, check-auto: 기대 출력과 같은 줄', T, () => {
   // 같은 행의 가운데 상자를 건너뛰는 연결: 자동 배치는 그 상자를 돌아가므로 WARN 없음
   const au = check(data({ 'arch.json': read('variants/check-auto/arch.json') }));
   assert.deepEqual(au, ['check: FAIL 0, WARN 0', NO_GAP]);
+});
+
+// 세션 기록 2026-12-29: kind api 연결이 없는데 범례가 "주황 굵은 선" 을 말했고, 계획에 없는 우선순위를 가정이라고 적지 않음
+test('구성도 범례가 그려지지 않는 선을 말하면 WARN 이고 화면에 그 줄이 없음. 선이 그려지면 그대로', T, () => {
+  const legend = ['주 흐름(주황 굵은 선): A, B 차례', '회색 실선은 실행과 호출, 점선은 파일', '점선 테두리 영역은 외부', '주황 칩은 예정, 주황 선택지는 없음'];
+  const arch = (edges) => ({
+    legend,
+    zones: [{ id: 'z', label: '영역' }],
+    nodes: ['a', 'b', 'c'].map((id) => ({ id, zone: 'z', label: id, detail: '설명' })),
+    edges,
+  });
+  const at = (edges) => {
+    const ctx = data({ 'arch.json': arch(edges) });
+    const warns = only(check(ctx), / legend\[/).map((l) => l.replace(/\. 화면에.*/, ''));
+    const h = renderTab(ctx, loadConfig(ctx).config, 'arch', Date.now());
+    const shown = legend.map((t) => h.includes(`<li>${t}</li>`));
+    return { warns, shown, head: ['주황 굵은 선', '회색 실선은', '점선은 파일과', '점선 상자'].map((t) => h.split('<svg')[0].includes(t)) };
+  };
+  const [api, control, dat] = [{ from: 'a', to: 'b', kind: 'api' }, { from: 'b', to: 'c' }, { from: 'a', to: 'c', kind: 'data' }];
+  assert.deepEqual(at([control, dat]), { warns: ['WARN arch.json legend[0] 그려지지 않는 선: 주황 선'], shown: [false, true, true, true], head: [false, true, true, false] });
+  assert.deepEqual(at([api, control, dat]), { warns: [], shown: [true, true, true, true], head: [true, true, true, false] });
+  assert.deepEqual(at([{ ...control }]).warns, ['WARN arch.json legend[0] 그려지지 않는 선: 주황 선', 'WARN arch.json legend[1] 그려지지 않는 선: 점선']);
+  // 색을 따로 준 연결이 있으면 범례가 말하는 색이 그 선일 수 있어 가리지 않음
+  assert.deepEqual(at([{ ...control, color: '#ff9800' }, dat]).warns, []);
+});
+
+test('WBS 우선순위: notes 가 근거나 가정을 말하지 않으면 WARN. 칸이 없거나 - 이거나 작업이 아니면 알리지 않음', T, () => {
+  const wbs = (priority, lines) => ({ title: 't', start: '2026-12-08', end: '2026-12-11', rows: [{ kind: 'constraint', wbs: 'C', task: 'c', priority: '선행', date: '12/08' }, { kind: 'task', wbs: '1', task: 'x', owner: 'o', priority, start: '12/08', end: '12/09' }], notes: [{ heading: '[가정·변경]', lines }] });
+  const at = (...a) => only(check(data({ 'wbs.json': wbs(...a) })), /우선순위|FAIL [^0]/);
+  const got = at('필수', ['공휴일 미확인']);
+  assert.equal(got.length, 1);
+  assert.match(got[0], /^WARN wbs\.json rows\[1\]\.priority 우선순위의 근거가 없음: 필수\(작업 1개\)\. /);
+  for (const ok of [['필수', ['우선순위는 docs/plan.md:5 의 값']], ['필수', ['우선순위 필수는 가정']], [undefined, []], ['-', []]]) assert.deepEqual(at(...ok), [], JSON.stringify(ok));
 });
 
 test('형식: JSON 아님, 필수 키, status 값, 색, 수, 정규식 컴파일', T, () => {

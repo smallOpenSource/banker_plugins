@@ -3,7 +3,8 @@
 //
 //   node research-report.mjs new             임시 폴더를 만들고, 주장을 쓸 research.json 의 경로와 꼴을 냄
 //   node research-report.mjs check <파일>     주장, 검증자의 표, 마무리(finish.json)를 차례로 봄. 모두 되면 "[보낼 글]" 과 "[보낼 글 끝]" 사이에
-//                                            보고서를 내고, 옆의 report.md 에도 씀. 주장이 한 호스트에만 기대거나 열지 않은 자료가 글에 남으면 열어 보게 함
+//                                            보고서를 내고, 옆의 report.md 에도 씀. 주장이 한 호스트에만 기대거나 열지 않은 자료가 글에 남으면 열어 보게 함.
+//                                            받은 쪽에 적힌 옵션의 기본값이 주장에 없으면 그 원문을 보이고 적게 함
 //   node research-report.mjs offline <파일>   웹 조사를 못 할 때의 글을 냄. 파일(offline.json)에는 해 본 것과 받은 오류만 적음. 다시 하는 방법은 고정된 말임.
 //                                            연결되지 않았다고 적었으면 그 주소들을 직접 열어 보고, 응답이 오면 받지 않음
 //   node research-report.mjs vote <표 파일>   검증자가 자기 답의 꼴을 스스로 봄
@@ -20,7 +21,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { answerOf, compare, fetchPages, titleFor } from './page-text.mjs';
+import { matters, untold } from './default-values.mjs';
+import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
 
 const USAGE = '쓰기: node research-report.mjs new | check <research.json> | offline <offline.json> | vote <표 파일> | fetch <파일> <주소>... [--find <찾을 말>]';
 const LEVELS = ['낮음', '보통', '높음'];
@@ -35,6 +37,7 @@ const UNOPENED = /검색 (?:결과|요약)(?:(?:에|에서|로|으로)?만|에 �
 // 표 수와 검증자가 한 일을 옮긴 말. 틀리게 옮긴 세션이 있어 스크립트가 센 것만 싣는다
 const TALLIES = [/검증자|\bverifiers?\b/i, /(?<![\d.])(?:[0-3]|한|두|세) ?표(?![준면시본기현범류결식정지적])|(?:유지|반증|확인 ?못함) ?[0-3](?![\d.%]| ?[가-힣])|\bC-\d+\b[^.\n]{0,20}(?<!\d)[0-3]:[0-3](?!\d)/];
 const ASKS = 3; // 열어 보라고 되돌려 보내는 횟수의 끝
+const DEFAULT_ASKS = 2; // 빠진 기본값을 적으라고 되돌려 보내는 횟수의 끝
 
 // 다른 주장을 가리키는 말. 그 주장이 폐기되면 읽는 사람이 뜻을 알 수 없다
 const REFERS = /(?:^|[\s(])(?:위|아래|앞|앞선)(?:의|에서|에)?\s*(?:목록|주장|표|항목|오류|내용|말한|적은)|(?:^|[\s(])(?:위와|앞과|상기|전술)|(?:^|[\s(])다른 주장|도\s+같은\s+(?:\S+\s+)?(?:목록|오류|이유|방식|조건|동작)|\bthe above\b/i;
@@ -335,6 +338,8 @@ function summaryLines(data, kept) {
   return data.summary.map((id) => kept.find((c) => text(c.id) === id)).map((c) => `- ${text(c.claim)} (확신: ${text(c.confidence)}, ${text(c.id)})`);
 }
 
+const defaultLine = (m) => `${m.name} 의 기본값 ${m.value}. 원문 "${m.quote}" ${m.url}`;
+
 export function render(data) {
   const kept = data.claims.filter((c) => !isDropped(c)).sort((a, b) => LEVELS.indexOf(text(b.confidence)) - LEVELS.indexOf(text(a.confidence)));
   const dropped = data.claims.filter((c) => isDropped(c) && !isUnsure(c)), unread = data.claims.filter(isUnsure);
@@ -361,6 +366,7 @@ export function render(data) {
     `- 검증 방법: ${text(data.method)}`,
     ...matchLine(data),
     ...(soleHost(kept) ? [`- 살아남은 주장의 출처가 한 곳뿐임: ${soleHost(kept)}. 다른 곳의 자료로는 확인하지 못함`] : []),
+    ...list(data.defaults).map((m) => `- 쪽에 적혀 있으나 살아남은 주장에는 없는 기본값(검증자의 표를 받지 않음): ${defaultLine(m)}`),
     ...(data.unopened ? [`- 열지 않은 자료가 위의 글에 ${data.unopened}건 남음. 열어 보라고 ${ASKS}번 알렸으나 열지 않음`] : []),
     ...(whyOf(data.claims, UNSURE).length ? [`- 확인 못함이라 반증으로 센 표: ${whyOf(data.claims, UNSURE).join('. ')}`] : []),
     ...(whyOf(kept, '반증').length ? [`- 살아남은 주장에 나온 반증 표: ${whyOf(kept, '반증').join('. ')}`] : []),
@@ -509,10 +515,10 @@ function stillUnopened(dir, s) {
 }
 
 // 되돌려 보낸 횟수를 폴더에 적는다. 끝에 이르면 더 보내지 않고, 보고서가 남은 것을 알린다
-function mayAsk(dir, stage) {
+function mayAsk(dir, stage, most = ASKS) {
   const note = path.join(dir, 'open-asked.json'), asked = fs.existsSync(note) ? read(note) : {}, n = Number(asked[stage]) || 0;
-  if (n < ASKS) fs.writeFileSync(note, JSON.stringify({ ...asked, [stage]: n + 1 }));
-  return n < ASKS;
+  if (n < most) fs.writeFileSync(note, JSON.stringify({ ...asked, [stage]: n + 1 }));
+  return n < most;
 }
 
 // 주장이 한 곳에만 기대면, 다른 곳의 쪽 둘을 fetch 로 열어 본 자취(받음이나 받지 못함)가 있어야 한다. 검색 결과 쪽은 세지 않는다
@@ -551,11 +557,30 @@ function wholeText(report) {
   return `마지막 답의 첫 줄은 "${short(lines[0])}", 끝 줄은 "${short(lines[lines.length - 1])}" 이고 그 사이까지 모두 ${lines.length}줄임. 백틱, 따옴표, 높임말, 빈 줄을 넣거나 문장을 나눈 글은 마지막 답이 아님`;
 }
 
+// ---------- 빠진 기본값 ----------
+
+// 읽은 쪽의 받은 글에는 기본값이 적혀 있는데 어느 주장도 말하지 않은 옵션. claims 는 검증 앞에서는 모두, 뒤에서는 살아남은 것
+function missingDefaults(dir, data, claims) {
+  const read = list(data.pages).filter(wasRead).map((p) => bare(text(p.url)));
+  const views = claims.map((c) => ({ id: text(c.id), claim: text(c.claim), answer: list(data.answer).includes(text(c.id)), urls: list(c.sources).map((s) => bare(text(s.url))) }));
+  const missing = untold(views, [...new Set(read)].map((url) => ({ url, text: textOf(dir, url) })));
+  return { missing, ask: matters(missing, views) };
+}
+
+// 문서에서 "Default: 0." 을 받아 놓고 옵션 없이 부른 때의 답을 빠뜨린 세션이 되풀이됐다. 표를 받기 시작한 뒤에는 묻지 않고 보고서의 한계에 싣는다
+function askForDefaults(dir, data, file, again) {
+  if (fs.readdirSync(dir).some((n) => n.startsWith('verify-'))) return 0;
+  const { missing, ask } = missingDefaults(dir, data, list(data.claims));
+  if (!ask || !mayAsk(dir, 'defaults', DEFAULT_ASKS)) return 0;
+  return todo(`받은 쪽에 적힌 기본값이 주장에 없음. 옵션을 주지 않은 때의 동작이 답에서 빠짐:\n${listOf(missing.map((m) => `${m.id} 의 ${defaultLine(m)}`))}`,
+    `옵션을 주지 않으면 어떻게 되는지를 그 이름과 기본값을 넣어 주장 하나로 더하고, 그 번호를 "answer" 에도 적음. "sources" 에는 위의 주소와 원문을 글자 그대로 옮김.\n${file} 를 고친 뒤 실행함: ${again}`);
+}
+
 // 표를 센 뒤: 마무리를 보고, 모두 되면 보고서를 낸다
 function close(whole, dir, at) {
   const problems = reviewFinish(whole), left = leftUnopened(dir, whole), ask = left.length && mayAsk(dir, 'finish') ? left : [];
   if (problems.length || ask.length) return askForFinish(whole, problems, ask, at);
-  const report = render({ ...whole, unopened: left.length + unopenedClaims(dir, whole).length });
+  const report = render({ ...whole, unopened: left.length + unopenedClaims(dir, whole).length, defaults: missingDefaults(dir, whole, whole.claims.filter((c) => !isDropped(c))).missing });
   fs.writeFileSync(at.out, `${report}\n`);
   console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
@@ -569,7 +594,7 @@ function check(file) {
   if (wrong.length) return todo(`주장 자료에 고칠 것 ${wrong.length}개:\n${listOf(wrong)}`, `${file} 를 고친 뒤 실행함: ${again}`);
   const quotes = matchQuotes(data, dir);
   if (quotes.ask.length || quotes.wrong.length) return askForSources(quotes, file, again);
-  if (askToOpen(dir, data, file, again)) return 1;
+  if (askToOpen(dir, data, file, again) || askForDefaults(dir, data, file, again)) return 1;
   putTitles(data, dir);
   const finish = fs.existsSync(end) ? read(end) : {};
   let votes = new Map();

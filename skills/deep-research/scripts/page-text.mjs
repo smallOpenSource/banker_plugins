@@ -182,6 +182,9 @@ export function fetchPages(dir, urls, find) {
 // 원문과 옮긴 글의 꾸밈(공백, 따옴표, 마크다운 표시, 링크 주소)만 지운다. 부호와 글자는 남긴다
 const plain = (s) => entities(s).normalize('NFC').replace(/\]\([^()\s]*\)/g, '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\s\u200b\ufeff`*_"'\u2018\u2019\u201c\u201d[\]|#\\]/g, '');
 
+// 받아 둔 쪽의 글. 받은 적이 없으면 빈 글
+export const textOf = (dir, url) => (fs.existsSync(textFile(dir, url)) ? fs.readFileSync(textFile(dir, url), 'utf8') : '');
+
 // 받은 글과 대목을 견준다. { same: true }, { lost: <원문에 없는 조각> }, { why: <대조하지 못한 까닭> }, 받은 적이 없으면 null
 export function compare(dir, url, quote) {
   const file = textFile(dir, url), failed = failFile(dir, url);
