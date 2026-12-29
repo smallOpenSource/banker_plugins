@@ -897,7 +897,7 @@ test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_B
 });
 
 // /app 이 없고 umask 가 077 이면 sudo mkdir -p 가 /app 을 root 만 들어가는 폴더로 만들어, 그 안의 777 폴더에도 설치하지 못했다.
-test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform !== "linux" && "RHEL 8 에서만 치는 블록(stat -c 는 GNU 의 것)" }, () => {
+test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform === "win32" && "RHEL 8 의 bash 블록" }, () => {
   const text = readFileSync(join(ROOT, "skills/setup-playwright/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   const block = /```bash\n( {2}F=\/etc\/profile\.d\/playwright\.sh\n[^]*?)\n {2}# X11/.exec(text)[1];
   const root = process.getuid() === 0;
@@ -907,6 +907,8 @@ test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸
   const file = join(etc, "playwright.sh"), fresh = join(opt, "playwright-browsers"), old = mk("app", "playwright-browsers");
   if (root) chownSync(dir, 65534, 65534);
   writeFileSync(join(bin, "sudo"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  // 블록은 RHEL 8 의 GNU stat 을 부름. macOS 의 stat 에는 -c 가 없어 같은 값을 내는 것으로 바꿈
+  if (process.platform === "darwin") writeFileSync(join(bin, "stat"), '#!/bin/sh\n[ "$1 $2" = "-c %a" ] && exec /usr/bin/stat -f %Lp "$3"\nexit 9\n', { mode: 0o755 });
   const script = block.replaceAll("/etc/profile.d/", `${etc}/`).replaceAll("/opt/", `${opt}/`);
   assert.ok(!/(?<![\w}])\/(?:etc|opt)\//.test(script.replaceAll(dir, "T")), "진짜 /etc, /opt 는 건드리지 않음");
   const run = () => {
