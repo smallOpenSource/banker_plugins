@@ -363,6 +363,20 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
   });
 }
 
+// 5.1 은 Windows 의 오류 글 끝에 붙은 줄바꿈을 그대로 줘, 답에 옮길 줄이 둘로 갈라졌다
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) test("오류 글에 줄바꿈이 있어도 답에 옮길 줄은 하나임(" + name + ")", { skip: exe ? false : name + " 이 없음" }, () => {
+  const fail = 'throw [IO.IOException]"못 씀.`r`n 까닭`r`n"', want = /오류: 못 씀\. 까닭$/;
+  const g = new GitBash(exe);
+  mkdirSync(g.dir);
+  g.text = swap(g.text, "[IO.File]::Move($new, $File)", fail);
+  const bash = g.go(); // 두 줄이면 여기서 실패함
+  assert.equal(bash.status, 1);
+  assert.match(bash.said, want);
+  const p = new Profile(exe), r = p.go({ text: swap(swap(p.text, FROM_PWSH, "$file = $env:T_PROFILE"), "[IO.File]::WriteAllText($File, $new.Text, $utf8)", fail) });
+  assert.deepEqual([r.status, r.lines.length], [1, 1], r.lines.join("\n"));
+  assert.match(r.did, want);
+});
+
 test("SKILL.md 는 Git Bash 경로를 스크립트 한 줄로만 쓰게 하고, Windows Terminal 이 실패했을 때 적을 줄을 정해 둠", () => {
   assert.equal(blocks("## 3. 런타임 배선 적용")[0].trim(), '[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/git-bash-path.ps1"');
   assert.doesNotMatch(SKILL, /```json/);

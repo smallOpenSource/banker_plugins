@@ -151,7 +151,7 @@ if (-not [IO.Directory]::Exists($dir) -and -not (Get-Command claude -CommandType
     while ($why.InnerException) { $why = $why.InnerException }
     $said = if ($why -is [Text.DecoderFallbackException]) { '고치지 않고 그대로 둠. UTF-8 이 아님. 사용자가 UTF-8 로 저장한 뒤 이 명령만 다시 돌림' }
       elseif ($why -is [FormatException]) { "고치지 않고 그대로 둠. $($why.Message). 사용자가 고친 뒤 이 명령만 다시 돌림" }
-      else { "쓰지 못함. 오류: $($why.Message)" }
+      else { "쓰지 못함. 오류: $(($why.Message -replace '\s+', ' ').Trim())" }   # 5.1 의 오류 글은 줄바꿈으로 끝나기도 함
   }
 }
 "답에 그대로 옮길 줄: Claude Code 의 Git Bash 경로(${file}): $said"
