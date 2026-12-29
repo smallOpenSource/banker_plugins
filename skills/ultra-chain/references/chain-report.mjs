@@ -148,10 +148,15 @@ function renderVisual(events, ctx) {
 // two views stay two entries; a bare repeat (no ref, no reason) of an item that has more adds nothing.
 const checkKey = (c) => (c.ref ? `ref:${c.ref}` : `why:${c.why ?? ""}`);
 
+// That no box was used is one fact, in other words each time the stage is done again: the last one stands.
+const noBoxes = (c) => /박스/.test(c.item) && `${c.item} ${c.why ?? ""}`.includes("--boxes=none");
+
 export function checklistItems(events) {
   const groups = new Map();
+  const last = events.flatMap((e) => e.checklist ?? []).filter(noBoxes).at(-1);
   for (const e of events) {
     for (const c of e.checklist ?? []) {
+      if (noBoxes(c) && c !== last) continue;
       const g = groups.get(c.item) ?? new Map();
       if (!g.has(checkKey(c))) g.set(checkKey(c), c);
       groups.set(c.item, g);

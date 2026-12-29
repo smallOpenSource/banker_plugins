@@ -101,7 +101,7 @@ test('서비스 문서: 근거 없는 말을 남기지 않고, 다시 볼 주소
 
 test('앞머리의 Stop 훅: 플러그인의 reply-check.mjs 를 이 도구의 이름으로 부름', () => {
   const head = docs['SKILL.md'].split('\n---\n')[0];
-  assert.match(head, /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs vbg\.mjs'\n          timeout: 10$/);
+  assert.match(head, /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/run\.cjs" "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reply-check\.mjs" vbg\.mjs'\n          timeout: 10$/);
   assert.ok(fs.existsSync(path.join(HERE, 'vbg.mjs')));
 });
 

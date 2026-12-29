@@ -113,6 +113,9 @@ test("checklist items without a ref stay apart when their reasons differ, and me
     { item: "목업 없음", why: "home" }, { item: "목업 없음", why: "settings" }, { item: "목업 없음", why: "home" }, { item: "목업 없음" }] };
   assert.deepEqual(checklistItems([ev]).map((c) => c.why), ["home", "settings"]);
   assert.equal(checklistItems([{ ...ev, checklist: [{ item: "x" }, { item: "x" }] }]).length, 1);
+  // the stage done again tells the same in other words; a box that did not answer is another fact
+  const boxes = [{ item: "OS 박스 시험 미실행(--boxes=none)", why: "a", ref: "boxes" }, { item: "박스 win 접속 실패", why: "b", ref: "boxes" }, { item: "OS 박스 시험 안 함", why: "--boxes=none 이라 다른 OS 는 미검증", ref: "boxes" }];
+  assert.deepEqual(checklistItems(boxes.map((c) => ({ checklist: [c] }))).map((c) => c.why), ["b", "--boxes=none 이라 다른 OS 는 미검증"]);
 });
 
 test("the page links only files the run folder holds; a folder, a missing file or a note stays words", () => {

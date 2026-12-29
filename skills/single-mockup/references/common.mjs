@@ -145,6 +145,10 @@ export function unansweredIn(file) {
   return QUESTIONS.filter((q) => !got[q]);
 }
 
+// 까닭 칸에 적어도 까닭이 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 까닭임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+export const isReason = (v) => !NOTHING.test(String(v ?? '').trim().replace(/[\s.!]+$/, ''));
+
 // ---------- 응답 표 ----------
 
 export function isObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }

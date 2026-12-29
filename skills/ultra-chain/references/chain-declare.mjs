@@ -6,6 +6,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 // The stages ralph-qa judges, and where each one's report stands in the run folder.
+// "없음" where a reason belongs says that there is none.
+export const NOTHING = /^[\s"'`([]*(없음|없다|없습니다|해당 ?(사항 ?)?없음|none|no|nothing|n\/?a|null|undefined|false|-+)[\s"'`)\].]*$/i;
 export const REPORT_FILE = { plan: "03-ralph-qa.md", qa: "qa/ralph-qa-r<k>.md" };
 const REPORT_MAX = 200_000;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
@@ -91,7 +93,7 @@ export function takeReport(dir, event, { report, none }, events, refuse) {
   const artifacts = [...(event.artifacts ?? []).filter((a) => a.path !== file), { label: "ralph-qa 보고", path: file }];
   if (report === undefined) {
     const why = String(none).replace(/\s+/g, " ").trim().slice(0, 500);
-    if (!why) refuse("--no-report 에는 원문을 넣지 못한 까닭이 있어야 합니다");
+    if (!why || NOTHING.test(why)) refuse("--no-report 에는 원문을 넣지 못한 까닭이 있어야 합니다");
     const result = event.verdict?.result ?? last?.verdict.result ?? null;
     return { event: { ...event, artifacts, declared: { file, round, result, none: why } }, body: `ralph-qa 보고 원문 없음: ${why}\n` };
   }

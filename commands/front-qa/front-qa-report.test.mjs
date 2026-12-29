@@ -2,7 +2,7 @@
 // each runtime's records, and the finished text. Run: node --test commands/front-qa/front-qa-report.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -17,11 +17,11 @@ const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
 const SIGNOFF = fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url));
 const START = fileURLToPath(new URL("./review-rules.mjs", import.meta.url));
 const RULES = fileURLToPath(new URL("../../skills/ralph-qa/references/rules-for-review.md", import.meta.url));
-const base = mkdtempSync(join(tmpdir(), "front-qa-report-"));
+const base = realpathSync(mkdtempSync(join(tmpdir(), "front-qa-report-")));
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
 const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join("\n");
-const LAST = /다음 할 일: 사용자는 이 출력을 보지 못한다\. \[보낼 글\] 과 \[보낼 글 끝\] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다\.[^\n]*\n$/;
+const LAST = /다음 할 일: 사용자는 이 출력을 보지 못한다\. \[보낼 글\] 과 \[보낼 글 끝\] 사이를 첫 줄부터 끝 줄까지 글자 그대로 마지막 답으로 보낸다\.[^\n]*\n마지막 답의 첫 줄은 "[^\n]*", 끝 줄은 "[^\n]*" 이고 그 사이까지 모두 \d+줄이다\.[^\n]*통과했다는 말[^\n]*\n$/;
 // 검토자의 시각은 그 저장소의 기준 파일을 쓴 뒤부터 센다. 시험을 읽을 때 한 번 정하면 느린 PC 에서 기준 파일이 더 늦어진다.
 let started = 0;
 const at = (s) => new Date(started + s * 1000).toISOString();
@@ -74,7 +74,10 @@ function project({ codex = false, seats = [], session = "session-1", git = true,
   const touch = (name, s) => utimesSync(join(repo, name), new Date(at(s)), new Date(at(s)));
   const prd = join(repo, ".omc/state/sessions", session, "prd.json"), prdIs = (stories) => put(prd, JSON.stringify({ project: "p", userStories: stories }));
   const signoff = (more = {}) => { const r = spawnSync(process.execPath, [SIGNOFF, repo], { encoding: "utf8", env: { ...env, ...more }, cwd: base }); return { rc: r.status, out: r.stdout + r.stderr, stories: existsSync(prd) ? JSON.parse(readFileSync(prd, "utf8")).userStories : null }; };
-  return { repo, plans, file, run, touch, prdIs, signoff, state: dirname(prd), fill: (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); } };
+  const fill = (change) => { const d = filled(); change?.(d); put(file, JSON.stringify(d)); return run(); };
+  // 멈춘 까닭을 적은 자료는 한 번 돌려보낸 뒤의 출력
+  const halt = (stopped, change) => { const first = fill((d) => { change?.(d); d.stopped = stopped; }); assert.equal(first.rc, 1, first.out); return { ...run(), first }; };
+  return { repo, plans, file, run, touch, prdIs, signoff, state: dirname(prd), fill, halt };
 }
 // 답이 없는 끝은 [초](끊김), Codex 가 답 없이 마친 끝은 [초, null].
 function claudeSeat(home, session, i, role, start, finals) {
@@ -147,6 +150,47 @@ test("근거는 파일:줄 이고 그 파일과 줄이 있어야 함", () => {
   assert.ok(whole.out.includes("| 2. 검색 | 충족 | `src/Page.ts:5` |"), "절대 경로는 저장소부터의 경로로 적음");
 });
 
+test("한 칸에 여러 줄, 여러 파일, 괄호 안의 설명을 적은 근거를 읽음", () => {
+  const p = project({ seats: SEATS }), rowOf = (value) => p.fill((d) => { d.items[1].evidence = [value]; });
+  for (const [value, shown] of [["src/Page.ts:3, 5", "`src/Page.ts:3,5`"], ["src/Page.ts:1,3-4 와 5", "`src/Page.ts:1,3-4,5`"], ["src/Page.ts:3-4 (정렬(최신순)을 더함)", "`src/Page.ts:3-4`"],
+    ["src/Page.ts:4(정렬), 5 (입력); reference/old.mjs:2", "`src/Page.ts:4`, `src/Page.ts:5`, `reference/old.mjs:2`"], ["`src/Page.ts:4` 와 `reference/old.mjs:2`", "`src/Page.ts:4`, `reference/old.mjs:2`"]]) {
+    const r = rowOf(value);
+    assert.equal(r.rc, 0, `${value}\n${r.out}`);
+    assert.ok(r.out.includes(`| 2. 검색 | 충족 | ${shown} |`), `${value}\n${r.out}`);
+  }
+  assert.match(rowOf("src/Page.ts:3, 5").out, /^- src\/Page\.ts:3 \| const sum = 1;\n- src\/Page\.ts:5 \| onChange\(\);$/m, "줄마다 무엇이 있는지 보임");
+  for (const [value, why] of [["src/Page.ts:3, 9", "없는 줄(9). 그 파일은 5줄"], ["src/Page.ts:3,2", "빈 줄(2)"], ["src/Page.ts:4 정렬", "꼴이 아님. 줄이 여럿이면 쉼표로 잇고, 설명은 줄 번호 뒤의 괄호 안에만 적음"], ["src/Page.ts:4, src/Gone.ts:1", "없는 파일이거나 폴더임"]]) {
+    assert.ok(wrong(rowOf(value))[0].startsWith(`- items[1].evidence[0] ${value}: `) && wrong(rowOf(value))[0].includes(why), rowOf(value).out);
+  }
+  const r = p.fill((d) => { Object.assign(d.reference[0], { referenceAt: "reference/old.mjs:1, 2", beforeAt: "src/Page.ts:1-2 (고치기 전 커밋)", nowAt: "src/Page.ts:4; src/New.ts:1" }); });
+  assert.equal(r.rc, 0, r.out);
+  assert.match(r.out, /의 `src\/Page\.ts:1-2`\), 레퍼런스 최신이 위 \(`reference\/old\.mjs:1,2`\)\. [^\n]*정렬을 더함 \(`src\/Page\.ts:4`, `src\/New\.ts:1`\)/);
+});
+
+test("멈추지 않았다는 말은 멈춘 까닭이 아니고, 진짜 까닭도 한 번은 고칠 것을 돌려보냄", () => {
+  const bad = (d) => { d.items[1].evidence = ["src/Page.ts:9"]; };
+  for (const said of ["없음", "없음.", "해당 없음", "-", "none", "N/A", "멈추지 않음", "끝까지 완료", "멈춘 단계와 까닭 없음", null, false]) {
+    const p = project({ seats: SEATS }), ask = () => p.fill((d) => { bad(d); d.stopped = said; });
+    for (let i = 0; i < 3; i += 1) assert.match(ask().out, /^고칠 것 1개\. 보낼 글을 내지 않음\n- items\[1\]\.evidence\[0\] src\/Page\.ts:9: 없는 줄/, `${said}`);
+    assert.match(p.fill((d) => { d.stopped = said; }).out, /\[보낼 글\]\n완료: /, `${said}`);
+  }
+  const p = project({ seats: SEATS }), r = p.halt("4단계: critic 이 오류로 끝남", bad);
+  assert.match(r.first.out, /^고칠 것 1개\. [^]*돌려보내는 것은 1번뿐/);
+  assert.equal(r.rc, 0, r.out);
+  assert.ok(r.out.includes("| 2. 검색 | 충족 | `src/Page.ts:9`(적었으나 확인하지 못함: 없는 줄. 그 파일은 5줄) |"), r.out);
+  const q = project({ seats: SEATS }).halt("3단계: 오류", (d) => { d.unverified = [{ item: "2. 검색", what: "타이핑", why: "DOM 이 없음", evidence: ["src/Page.ts:5 이하"], check: "입력해 봄" }]; });
+  assert.match(q.out, /대신 본 근거 `src\/Page\.ts:5 이하`\(적었으나 확인하지 못함: `파일:줄`/, "적은 근거를 없음으로 바꾸지 않음");
+});
+
+test("없음이라고 적은 까닭과 사용자의 답은 예외가 되지 않음", () => {
+  const p = project({ seats: SEATS });
+  assert.deepEqual(wrong(p.fill((d) => { d.items[0] = { item: "1. 표", status: "범위 한정", evidence: [], why: "없음" }; })), ['- items[0].why: "없음" 은 까닭이 아님']);
+  const split = project({ seats: SEATS.slice(0, 2).concat(SEATS.slice(5)) });
+  const first = wrong(split.fill());
+  assert.match(first.join("\n"), /Critic 의 마지막 판정이 승인이 아님/);
+  for (const agreed of ["없음", "사용자의 답 없음", "N/A"]) assert.deepEqual(wrong(split.fill((d) => { d.plan = { agreed }; })), first, agreed);
+});
+
 test("견줄 항목은 하나도 뺄 수 없고, 다르지 않은 것은 차이로 적지 않으며, 스펙의 문장을 든 차이는 그 문장과 함께 보임", () => {
   const p = project({ seats: SEATS });
   assert.deepEqual(wrong(p.fill((d) => { d.reference.shift(); })), ['- reference: "목록의 차례" 줄이 빠짐']);
@@ -184,6 +228,7 @@ test("스펙이 정했다는 글은 스펙 파일의 문장이어야 하고, 두
     assert.match(last.out, /달랐던 점\n- 목록의 차례: 고치기 전 받은 차례 \(/, "차이로 보임");
     assert.ok(specLine(last).endsWith(`레퍼런스 최신이 위 (\`reference/old.mjs:2\`). 스펙이 정했다고 보지 않음. 스펙의 말로 적은 글: "${spec}"(스펙 파일(docs/note.md)에 그대로 있지 않음). 정렬을 더함 (\`src/Page.ts:4\`)`), specLine(last));
   }
+  say(MADE_UP, { stopped: "3단계: 오류" });
   assert.match(say(MADE_UP, { stopped: "3단계: 오류" }).out, /달랐던 점\n- 목록의 차례: [^\n]*스펙이 정했다고 보지 않음/, "미완료 보고도 같음");
 });
 
@@ -271,6 +316,9 @@ test("끝내지 못했으면 모자란 것을 적은 미완료 보고를 내고,
   p.run();
   const form = JSON.parse(readFileSync(p.file, "utf8"));
   put(p.file, JSON.stringify({ ...form, stopped: "2단계: critic 이 오류로 끝남" }));
+  const held = p.run();
+  assert.equal(held.rc, 1);
+  assert.match(held.out, /^고칠 것 \d+개\. 보낼 글을 내지 않음\n[^]*\n다음 할 일: stopped 에 적은 "2단계: critic 이 오류로 끝남" 때문에 못 하는 것만 그대로 두고, 나머지는 지금 고친다/);
   const r = p.run();
   assert.equal(r.rc, 0, r.out);
   assert.match(r.out, LAST);
@@ -617,7 +665,7 @@ test("홀리스틱 리뷰의 critic 이 따로 없으면 돌려보내고, ralph 
   const one = SEATS.slice(0, 5).concat([["critic", 60, [70, "VERDICT: ITERATE"], [80, "VERDICT: APPROVE"]]]), why = /^- reviews: 구현을 승인한 critic 이 기록에 1명임\. [^\n]*4단계의 홀리스틱 리뷰는 따로 띄운 critic 이어야 함/;
   const p = project({ seats: one });
   assert.match(wrong(p.fill()).join("\n"), why);
-  assert.match(p.fill((d) => { d.stopped = "4단계: critic 이 오류로 끝남"; }).out, /미완료: 4단계[^]*## 채우지 못한 것\n- 구현 검토: 1칸/);
+  assert.match(p.halt("4단계: critic 이 오류로 끝남").out, /미완료: 4단계[^]*## 채우지 못한 것\n- 구현 검토: 1칸/);
   assert.match(wrong(project({ seats: one.concat([["critic", 81, [83, "VERDICT: ITERATE"]], ["architect", 84, [86, "VERDICT: APPROVE"]]]) }).fill()).join("\n"), why, "승인하지 않은 critic 과 다른 역할은 세지 않음");
   const q = project({ seats: SEATS }), main = join(dirname(q.repo), "claude/projects/p/session-1.jsonl"), told = /- 알림: 3단계의 `ralph` 를 부른 기록이 없음/;
   const calls = (s, skill) => put(main, jsonl([{ type: "user", timestamp: at(0), message: { content: "ralph 를 불러라" } }, { type: "assistant", timestamp: at(s), message: { content: [{ type: "tool_use", name: "Skill", input: { skill } }] } }]));
@@ -750,7 +798,8 @@ test("사용자의 앞선 변경과 섞인 파일은 커밋하게 하지 않고,
 });
 
 test("미완료 보고, 아직 사용자의 브랜치에 있는 실행, 끝나지 않은 Codex 의 ralph 에는 커밋을 시키지 않음", { skip }, () => {
-  const p = project({ seats: SEATS, before: () => {} }), stopped = p.fill((d) => { d.stopped = "3단계: 오류"; });
+  const p = project({ seats: SEATS, before: () => {} }), stopped = p.halt("3단계: 오류");
+  assert.match(stopped.first.out, /^빠진 것이 없는데 멈춘 까닭이 적혀 있음\.[^]*stopped 를 빈 글 "" 로 바꾼다/);
   assert.equal(stopped.rc, 0, stopped.out);
   assert.match(stopped.out, /\[보낼 글\]\n미완료: 3단계: 오류\n\n- 스펙 /);
   const q = project({ seats: SEATS, before: () => {}, branch: false });

@@ -13,7 +13,7 @@ export const PS = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerSh
 /** 이 PC 에서 시험할 수 있는 것: Windows 는 PowerShell 5.1, 다른 OS 는 bash 와 (있으면) zsh, pwsh */
 export const RUNNERS = WIN ? ["powershell"] : ["bash", onPath("zsh") && "zsh", PS && "powershell"].filter(Boolean);
 const LIMIT = 8;
-const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "find", "perl", "setsid"];
+const CORE = ["sh", "bash", "env", "mktemp", "uname", "sed", "tail", "head", "tr", "sleep", "rm", "grep", "cut", "date", "ls", "cat", "cp", "dirname", "awk", "find", "perl", "setsid"];
 
 // 가짜 도구. answers 의 열쇠는 `이름 인자...`(끝이 * 이면 앞부분만 견줌), 값은 { out, code, hang, die, real, deck, pdf }
 // real 은 진짜 Node 로 돌림, deck 은 마지막 인자에 덱을 씀, pdf 는 마지막 인자의 덱 옆에 PDF 를 씀
@@ -114,8 +114,7 @@ function patch(text) {
   const own = WIN ? text : text.replace(/\$env:Path\b/g, "$env:PATH").replaceAll("['Path']", "['PATH']");
   return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replaceAll("/Applications/LibreOffice.app", "/nonexistent")
     .replace("local limit=$1", `local limit=${LIMIT}`).replace("$Limit * 1000", `${LIMIT} * 1000`)
-    .replace("[Environment]::GetEnvironmentVariable($Name, 'Machine')", "$null")
-    .replace("[Environment]::GetEnvironmentVariable($Name, 'User')", "if ($Name -eq 'Path') { $env:T_FRESH } else { [Environment]::GetEnvironmentVariable(\"T_$Name\") }");
+    .replace("return [Environment]::GetEnvironmentVariable($Name, $Scope)", "if ($Scope -eq 'Machine') { return $env:T_MACHINE }; if ($Name -eq 'Path') { return $env:T_FRESH }; return [Environment]::GetEnvironmentVariable(\"T_$Name\")");
 }
 
 const HEADS = { ok: "새 터미널에서 되는 것", if: "이 세션의 PATH 에는 있으나", no: "안 되는 것", note: "알아 둘 것" };

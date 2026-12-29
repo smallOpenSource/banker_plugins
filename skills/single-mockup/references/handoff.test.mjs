@@ -265,6 +265,11 @@ test('합의 없이 끝내는 길: 띄울 수 없으면 확정하지 않고, 합
   assert.deepStrictEqual([end.status, end.json.confirmed], [0, true], end.text);
   assert.match(letter(end.text), /^검토자들이 합의하지 못한 채[\s\S]*1번 APPROVE, 2번 APPROVE, 3번 ITERATE[\s\S]*남은 지적: 독립 검토 3: 안내 2절/);
   assert.strictEqual(run(s, '--incomplete', '검토는 다음에').status, 2);
+  for (const none of ['합의 못 함: 없음', '띄울 수 없음: -', '사용자 지시: N/A', '검사 실패: 해당 없음']) {
+    const r = run(s, '--incomplete', none);
+    assert.strictEqual(r.status, 2, none);
+    assert.match(r.text + r.stderr + JSON.stringify(r.json), /에 까닭이 없음\. 콜론 뒤에/, none);
+  }
 });
 
 test('기록을 남기지 않는 실행만 답 전문 파일을 받고, 같은 글을 두 좌석의 답으로 쓰지 않음', (t) => {

@@ -602,6 +602,13 @@ test("harness.py: pick 은 똑같은 이름, 하나뿐인 부분 일치 순서�
   for (const args of ['"주"', '"닫기"', '"없음"']) assert.throws(() => got(args), /하나로 정해지지 않음/);
 });
 
+test("harness.py: mark 는 까닭 칸의 \"없음\" 류를 까닭으로 받지 않는다", (t) => {
+  if (!needPython(t, plain)) return;
+  const mark = (why) => call(`mark(dict(kind="버튼", no=1, name="저장", status=TODO, why=""), SKIPPED, ${JSON.stringify(why)})`);
+  for (const why of ["", "없음", "해당 없음", "-", "none", "N/A", "없음."]) assert.throws(() => mark(why), /판정이나 까닭이 없음/, why);
+  assert.equal(call(`bool(NOTHING.match("시험용 자료가 없음"))`), false);
+});
+
 test("harness.py: 확인함이 아닌 항목이 있거나 목록이 비거나 한도를 넘으면 verdict 는 통과가 아니다", (t) => {
   if (!needPython(t, plain)) return;
   const codes = (pass, states, late = "False") => call(`verdict([{"pass": ${pass}}], [dict(status=s) for s in [${states}]], ${late})[0]`);

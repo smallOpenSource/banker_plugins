@@ -23,6 +23,9 @@ export const DECISION_SLOTS = [
 export const arr = (v) => (Array.isArray(v) ? v : []);
 export const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 export const str = (v) => typeof v === 'string' && v.trim().length > 0;
+// 사유 칸에 적어도 사유가 아닌 말("없음", "-", "N/A"). 빈 칸과 같게 봄. 뜻이 있는 글("상태 파일이 없음")은 사유임
+const NOTHING = /^(?:(?:해당(?: ?사항)?[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isReason = (v) => !NOTHING.test(String(v ?? '').trim().replace(/[\s.!]+$/, ''));
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k); // Object.hasOwn 은 Node 16.7 에 없음
 export const isGap = (v) => Boolean(obj(v)) && own(v, 'gap');
 // json 경로 조각(['decisions', 0, 'scaling']) 을 글(decisions[0].scaling)로.
@@ -33,6 +36,7 @@ const jp = (parts) => parts.reduce((a, k) => (typeof k === 'number' ? `${a}[${k}
 // 칸 꼴: 빈 문자열이 아닌 글, 글(빈 값 허용), 배열, 객체.
 const KIND = {
   str: [str, '빈 문자열이 아닌 문자열이 아님'],
+  why: [(v) => str(v) && isReason(v), '사유가 아님(비었거나 "없음" 뿐). 무엇이 없어 못 했는지 적음(예: 증명할 시험 기록이 없음)'],
   text: [(v) => typeof v === 'string', '문자열이 아님'],
   arr: [Array.isArray, '배열이 아님'],
   obj: [(v) => Boolean(obj(v)), '객체가 아님'],
@@ -68,8 +72,8 @@ function want(S, o, key, parts, kind, optional = false) {
 const fields = (S, o, parts, list) => list.forEach(([k, kind, optional]) => want(S, o, k, parts, kind, optional));
 
 function gapOk(S, v, parts) {
-  if (str(v.gap)) return true;
-  S.bad([...parts, 'gap'], 'gap 에 사유 없음');
+  if (str(v.gap) && isReason(v.gap)) return true;
+  S.bad([...parts, 'gap'], `gap 에 사유 없음${str(v.gap) ? `(적은 값: "${v.gap.trim()}"). 무엇이 없어 비웠는지 적음(예: 확장 논거 기록 없음)` : ''}`);
   return false;
 }
 
@@ -135,7 +139,7 @@ function each(S, list, parts, check) {
 function moduleItem(S, x, p) {
   const unverified = x.status === 'unverified';
   if (x.status !== undefined && !['verified', 'unverified'].includes(x.status)) S.bad([...p, 'status'], `verified, unverified 가운데 하나가 아님: ${x.status}`);
-  fields(S, x, p, [['id', 'str'], ['module', 'str'], ['result', 'str', unverified], ['why', 'str', !unverified]]);
+  fields(S, x, p, [['id', 'str'], ['module', 'str'], ['result', 'str', unverified], ['why', unverified ? 'why' : 'str', !unverified]]);
   if (str(x.id) && S.ids.has(x.id)) S.bad([...p, 'id'], `모듈 id 겹침: ${x.id}`);
   if (str(x.id)) S.ids.add(x.id);
   refList(S, x, 'evidence', p, unverified);
@@ -160,7 +164,7 @@ function proof(S, v, parts) {
       if (Array.isArray(x.proofs)) S.claims.push({ parts: [...p, 'proofs'], n: x.proofs.length, msg: `증거 없음: 확인된 구현 증명이 없음(FAIL, WARN 없이 확인된 참조 0개). ${FEATURE_WAY}` });
     });
   }
-  if (want(S, v, 'notImplemented', parts, 'arr')) each(S, v.notImplemented, [...parts, 'notImplemented'], (x, p) => fields(S, x, p, [['feature', 'str'], ['why', 'str']]));
+  if (want(S, v, 'notImplemented', parts, 'arr')) each(S, v.notImplemented, [...parts, 'notImplemented'], (x, p) => fields(S, x, p, [['feature', 'str'], ['why', 'why']]));
 }
 
 function project(S, p) {
@@ -176,7 +180,7 @@ function project(S, p) {
 function options(S, d, parts) {
   if (!want(S, d, 'options', parts, 'arr')) return;
   each(S, d.options, [...parts, 'options'], (x, p) => fields(S, x, p, [['name', 'str'], ['pros', 'text'], ['cons', 'text']]));
-  if (d.options.length < 2 && !str(d.rejected)) S.bad([...parts, 'options'], `선택지 ${d.options.length}개. 2개 미만이면 rejected(다른 선택지를 버린 사유) 필요`);
+  if (d.options.length < 2 && !(str(d.rejected) && isReason(d.rejected))) S.bad([...parts, 'options'], `선택지 ${d.options.length}개. 2개 미만이면 rejected(다른 선택지를 버린 사유) 필요`);
 }
 
 function tradeoffs(S, v, parts) {

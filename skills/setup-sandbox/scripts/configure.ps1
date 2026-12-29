@@ -1,4 +1,4 @@
-﻿# rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄.
+﻿# rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 바뀐 사용자 PATH 한 줄 더).
 # 쓰기: powershell.exe -NoProfile -ExecutionPolicy Bypass -File configure.ps1 <rust|git|codex|claude>...   (bash, zsh 는 configure.sh). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
 $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
 $script:Failed = 0
@@ -53,6 +53,8 @@ function Say-Rust([string]$What, [string]$Cargo) {
   Say "rust: $What. $version, $second (폴더: $dir)"
 }
 
+function Get-UserPath { return "$([Environment]::GetEnvironmentVariable('Path', 'User'))" -split ';' | Where-Object { $_ } }
+
 function Set-Rust {
   $run = 'winget install --id Rustlang.Rustup -e'
   $base = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
@@ -62,7 +64,10 @@ function Set-Rust {
   if ($cargo) { Say-Rust '이미 있어 깔지 않음' $cargo; return }
   $script:Failed = 1
   if (-not (Test-Here 'winget')) { Say 'rust: 깔지 않음(winget 이 PATH 에 없음). https://rustup.rs 의 rustup-init.exe 를 받아 실행해야 함'; return }
+  $before = @(Get-UserPath)
   Invoke-Timed $limit 'winget' $run.Substring(7)
+  $added = @(Get-UserPath | Where-Object { $_ -notin $before })   # rustup 이 스스로 더함
+  if ($added) { Say "사용자 PATH: 이번에 더해진 자리: $($added -join ', '). 되돌리려면 이 자리를 지움" }
   $code = if ($script:Code -is [string]) { $script:Code } else { "종료 $($script:Code)" }
   $net = if ($env:CODEX_SANDBOX_NETWORK_DISABLED -eq '1') { '. 오프라인이 아니라 Codex sandbox 가 네트워크를 막음' }
   if ($script:Code -ne 0) { Say "rust: 깔지 못함(``$run``, $code, 마지막 출력: $(Get-Last))$net. 다시 칠 명령: ``$run``"; return }

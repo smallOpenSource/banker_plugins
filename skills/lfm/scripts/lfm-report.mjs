@@ -43,7 +43,7 @@ const NOT_FOUND = /^자료 못 찾음\s*\(\s*[^\s)]/;
 const NO_SOURCE = /^자료 못 찾음/;
 const TAKEN_OUT = '자료 못 찾음(찾은 구절을 확인하지 못해 뺌)'; // 스크립트가 줄을 뺀 방법의 칸
 const OTHERS = 3; // 못 찾았다고 하기 전에 찾을 다른 말의 수
-const LACKING = `자료 못 찾음(찾은 말: <그 일을 부르는 다른 영어 말 ${OTHERS}개 이상>)`;
+const LACKING = `자료 못 찾음(찾은 말: <영어 이름과 그 일을 부르는 다른 영어 말. 모두 ${OTHERS}개 이상>)`;
 const REASON = /까닭\s*(?:\(\s*전제((?:[^()]|\([^()]*\))*)\))?\s*[:：]\s*(.+)$/; // 1 은 고른 전제의 번호나 그 글, 2 는 까닭
 const BROKEN = /오류|에러|봇|로봇|차단|막[힘혀혔]|거[절부]|한도|시간 ?초과|캡차|captcha|error|block|denied|limit|timeout|\b[45]\d\d\b/i; // 검색해도 결과를 읽지 못한 까닭
 const START = '.start.json'; // new 가 { cwd, names, methods, next, out } 를 적고 check 가 file 과 결과(sent 나 why)를 더하고, clean 이 돌려보낸 횟수(held, idle)를 더한다. clean 은 이것이 있는 폴더만 지운다
@@ -368,12 +368,14 @@ function read(file) {
 // 근거 표 넷의 첫 칸(관행, 기준, 실패)에 있는 이름
 const knownNames = (tables) => [...new Set(Object.keys(EVIDENCE).flatMap((n) => tables[n].rows.filter((r) => !isEmptyRow(n, r)).map((r) => plain(r[EVIDENCE[n].cells[0]] ?? ''))).filter(Boolean))];
 
-// 자료를 못 찾았다는 방법 [{ method, words, at }]. words 는 칸에 적은 찾은 말이고, 방법의 이름에 든 영어도 함께 찾는다
+// 자료를 못 찾았다는 방법 [{ method, words, at }]. words 는 칸에 적은 찾은 말이고, 방법의 이름에 든 영어도 함께 찾는다.
+// 괄호 뒤에 덧붙인 설명과 옮겨 적은 문장은 찾은 말이 아니다. 그것까지 나눠 "GitLab 은" 을 찾은 말로 낸 결과가 있었다
+const SAID = /찾은 말\s*[:：]((?:[^;()]|\([^()]*\))*)/, WORDS_MAX = 6;
 function lackingIn(rows) {
   return rows.flatMap((r, i) => {
-    const method = plain(r['방법'] ?? ''), cell = plain(r['찾은 관행'] ?? ''), said = /찾은 말\s*[:：]([^;]*)/.exec(cell)?.[1] ?? '';
+    const method = plain(r['방법'] ?? ''), cell = plain(r['찾은 관행'] ?? ''), said = SAID.exec(cell)?.[1] ?? '';
     if (!method || !NO_SOURCE.test(cell) || cell === TAKEN_OUT) return [];
-    const words = [...(method.match(/[a-z][a-z\d -]*[a-z\d]/gi) ?? []), ...said.split(/[,()"\u201c\u201d]|\s\/\s/)].map((w) => w.trim()).filter((w) => letters(w).length > 1);
+    const words = [...(method.match(/[a-z][a-z\d -]*[a-z\d]/gi) ?? []), ...said.split(/[,()"\u201c\u201d]|\s\/\s/)].map((w) => w.trim()).filter((w) => letters(w).length > 1 && w.split(/\s+/).length <= WORDS_MAX);
     return [{ method, words: [...new Set(words)], at: i + 1 }];
   });
 }
@@ -850,9 +852,18 @@ const saidNotSought = (text, made, hunt) => editRows(text, SHARED, (r) => { cons
 // 끝내 확인하지 못한 반대 근거를 그렇다고 적은 글
 const saidUnchecked = (text, log) => editRows(text, SHARED, (r) => { const doubt = counterDoubt(r['반대 근거'], log); return doubt && citedBy(r['반대 근거']) ? { '반대 근거': `${UNCHECKED}(${doubt.why.replace(/\|/g, '\\|')})` } : undefined; });
 
+// 한계에 적은 검색 횟수가 기록의 검색어 수와 다르면 그 횟수를 뺀 글. "두 번" 이라 적은 뒤 검사가 청해 한 번 더 검색한 세션이 있었다.
+// 기록에는 lfm 앞에서 한 검색도 있어, 센 수를 대신 적지 않는다
+const TIMES = `(\\d+|${COUNTS.slice(1).join('|')}) ?(?:번|회|차례)`, SEARCHED = new RegExp(`(검색[은을]?) ?${TIMES}(?!째|도)|(?<![\\p{L}\\p{N}])${TIMES}(?:의)? (?=검색)`, 'gu');
+function withoutCounts(text, { words, blocked, unread }) {
+  const real = new Set([...words, ...blocked, ...unread.map((u) => u.query)].filter(isQuery)).size;
+  const fixed = (m, head = '', a, b) => ((COUNTS.indexOf(a ?? b) > 0 ? COUNTS.indexOf(a ?? b) : Number(a ?? b)) === real ? m : head);
+  return text.split(/(?=^## )/m).map((part) => (inSection(part, '한계') ? part.replace(SEARCHED, fixed) : part)).join('');
+}
+
 // 검사를 끝낸 글과 그 표들. 결과 파일도 그렇게 고친다. 뜻을 가린 관행이 하나도 없으면 null 이고 파일을 그대로 둔다
 function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen, made, hunt, unsearched, rows, goneFrom }, quotes) {
-  const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? saidNotSought(given, made, hunt) : given;
+  const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? withoutCounts(saidNotSought(given, made, hunt), hunt) : given;
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);

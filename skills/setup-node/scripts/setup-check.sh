@@ -2,6 +2,7 @@
 # 새로 연 터미널과 거기서 띄운 bash -c 에서 node, npm, nvm 이 되는지 재고 [보낼 글] 을 냄. 아무것도 깔거나 내려받지 않음.
 # 쓰기: bash setup-check.sh   (Windows 는 setup-check.ps1). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
 . "$(dirname "$0")/new-shell.sh"
+. "$(dirname "$0")/rc-lines.sh"
 NVM=${NVM_DIR:-$HOME/.nvm}
 unset NVM_DIR NVM_BIN NVM_INC   # 이 세션의 값이 새 셸로 새지 않게
 FIX='없음(OS 마다 다름). setup-node 스킬의 설치 절을 다시 함'
@@ -52,4 +53,5 @@ check_npm() {
 check_nvm
 check_node
 check_npm
+rc_note "nvm 을 읽는" '^export NVM_DIR=[^=;&|]*$|^(\[[^]]*\] && )?(\\?\.|source) "[^"=;&|]*/(nvm\.sh|bash_completion)"' "nvm 의 설치나 이 스킬이"
 finish

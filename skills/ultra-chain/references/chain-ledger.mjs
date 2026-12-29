@@ -16,6 +16,8 @@
 //                               (ralph-qa's gate-evidence.mjs records of iteration <k>; observed only)
 //   node chain-ledger.mjs compare <run>
 //                               (mock/expected against actual/, written to visual/compare-r<k>.md: chain-compare.mjs)
+//   node chain-ledger.mjs frame <run>
+//                               (actual/<view>.html, the mock's page with the real output in it: chain-frame.mjs)
 //   node chain-ledger.mjs wait <run> --ask <the question>
 //                               (before a turn that ends on a question to the user: chain-stop.mjs then lets it end)
 //   node chain-ledger.mjs show <run>
@@ -28,7 +30,8 @@
 // changed after its approval has no reason on the checklist. The interview is sent back twice at most for a spec that does
 // not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
-// times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back once).
+// times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back once. A stage
+// skipped without the user's --skip is sent back twice at most; then the run ends as STOPPED, not as done).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -36,11 +39,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
-import { REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
+import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
+import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
 import { DECIDED, SPEC_FORM, specChecklist, specGap, specLines } from "./chain-spec.mjs";
 
 // The folder programs start in: the home folder (Windows looks for a program in the working folder first, so a
@@ -170,7 +174,7 @@ function checkVerdict(v) {
 // Validates one event and returns its cleaned copy (paths normalized, control characters removed).
 export function checkEvent(raw) {
   const event = checkFields(raw, EVENT_FIELDS, "event", [...EVENT_LISTS, "verdict"]);
-  if (NEEDS_REASON.has(event.status) && !event.reason) throw new UsageError(`event.reason: status 가 ${event.status} 이면 이유가 있어야 합니다`);
+  if (NEEDS_REASON.has(event.status) && (!event.reason || NOTHING.test(event.reason))) throw new UsageError(`event.reason: status 가 ${event.status} 이면 이유가 있어야 합니다`);
   for (const key of EVENT_LISTS) {
     if (raw[key] !== undefined) event[key] = checkList(raw[key], RECORDS[key], key);
   }
@@ -449,22 +453,69 @@ function openLine(dir, id, events) {
   return `${stageNo(id)}: ${GATES[id].calls}. 아직 없는 것: ${missingOf(dir, id, events).join(", ") || (again ? "이 단계를 다시 한 뒤의 done 기록" : "done 기록")}`;
 }
 
+function checkOrder(dir, { stage, status }, events) {
+  const open = summarize(events).stages.slice(0, STAGE_IDS.indexOf(stage)).find((s) => !FINISHED.has(s.status));
+  if (open) throw new UsageError(`앞 단계가 끝나지 않아 ${stage} 의 ${status} 를 기록할 수 없습니다. 먼저 할 것은 ${openLine(dir, open.id, events)}\n[지금 할 일] ${nowLine(dir)}`);
+}
+
 // Run folders made before the gates (no `gated` in run.json) are not checked, so an old run can still be resumed.
 function checkGate(dir, event, meta) {
   if (!meta?.gated || !["started", "done", "skipped"].includes(event.status)) return;
-  if (event.status === "skipped") {
-    if (CAN_SKIP.includes(event.stage)) return;
-    throw new UsageError(`${event.stage} 는 건너뛸 수 없는 단계입니다(건너뛸 수 있는 단계: ${CAN_SKIP.join(", ")}). 하지 않을 거면 --status stopped 와 --reason 으로 멈추십시오`);
-  }
+  if (event.status === "skipped") return checkSkip(dir, event, meta);
   const { events } = readEvents(dir);
-  const open = summarize(events).stages.slice(0, STAGE_IDS.indexOf(event.stage)).filter((s) => !FINISHED.has(s.status));
-  if (open.length) throw new UsageError(`앞 단계가 끝나지 않아 ${event.stage} 의 ${event.status} 를 기록할 수 없습니다. 먼저 할 것은 ${openLine(dir, open[0].id, events)}`);
+  checkOrder(dir, event, events);
   const missing = event.status === "done" ? missingOf(dir, event.stage, events, [event]) : [];
   if (!missing.length) return;
-  const back = onlyLfm(missing) ? `. handoff: ${handoffLine(dir, meta, event.stage)} ${stageNow(dir, event.stage, meta, events)}` : "";
-  if (back) countBack(dir, events);
-  throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${back}`);
+  // What this record itself brings is not asked for again.
+  const now = stageNow(dir, event.stage, meta, [...events, { ...event, status: "note" }]);
+  const lfm = onlyLfm(missing);
+  if (lfm) countBack(dir, events);
+  throw new UsageError(`${event.stage} 의 done 을 기록할 수 없습니다. 없는 것: ${missing.join(", ")}${lfm ? `. handoff: ${handoffLine(dir, meta, event.stage)}` : ""}\n[지금 할 일] ${now}`);
 }
+
+// A stage the user did not ask to leave out: one run found "visual 기록" missing, wrote the stage down as skipped since a
+// CLI has no screen, and ended as 완료 with no picture taken. Taken at once are the user's own --skip, a closed web for the
+// research (stage 1), and, where the user is there to be asked, their words. Any other is sent back SKIP_BACKS times in
+// a run; then it is taken with `unasked`, and the run does not end as 완료 (headline, skipChecklist).
+const SKIP_BACKS = 2;
+const NO_WEB = /웹 조사 불가: (?!<오류>)\S|웹 도구가 꺼짐/;
+const USER_SAID = /사용자 말: ["“'](?!<)[^"”']*[^\s"”'][^"”']*["”']/;
+// The user's --skip: as init got it, and as it stands in the first line of task.md (the arguments as given), since some
+// runs left it out of init.
+function skipsOf(dir, meta) {
+  const [args] = hasFile(dir, "task.md") ? decodeText(readFileSync(join(dir, "task.md"))).split(/\r?\n/) : [""];
+  return [...new Set([...(meta.skip ?? []), ...[...args.matchAll(/--skip[= ]([a-z]+(?: ?, ?[a-z]+)*)/g)].flatMap((m) => m[1].split(/ ?, ?/)).filter((s) => CAN_SKIP.includes(s))])];
+}
+function maySkip(dir, { stage, reason = "", summary = "" }, meta) {
+  const said = `${reason}\n${summary}`;
+  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && USER_SAID.test(said))) return true;
+  return stage === "research" && NO_WEB.test(`${said}\n${hasFile(dir, "01-research.md") ? readFileSync(join(dir, "01-research.md"), "utf8") : ""}`);
+}
+const skipBacks = (events, stage) => events.filter((e) => e.stage === stage && e.skipBack).length;
+const SKIP_WAYS = {
+  research: '웹 조사를 정말 할 수 없었으면 까닭에 "웹 조사 불가: <오류>" 를 그대로 적음',
+  visual: '브라우저나 판정자가 없어도 건너뜀이 아니라 보기마다 verdict "unverified" 와 까닭으로 적고 done 으로 끝냄',
+};
+function checkSkip(dir, event, meta) {
+  const { stage } = event;
+  if (!CAN_SKIP.includes(stage)) throw new UsageError(`${stage} 는 건너뛸 수 없는 단계입니다(건너뛸 수 있는 단계: ${CAN_SKIP.join(", ")}). 하지 않을 거면 --status stopped 와 --reason 으로 멈추십시오`);
+  if (maySkip(dir, event, meta)) return;
+  const { events } = readEvents(dir);
+  checkOrder(dir, event, events);
+  const nth = skipBacks(events, stage) + 1;
+  if (nth > SKIP_BACKS) return;
+  const now = nowLine(dir);
+  if (summarize(events).current === "research" && onlyLfm(missingOf(dir, "research", events))) countBack(dir, events);
+  appendLine(dir, { t: new Date().toISOString(), stage, status: "note", skipBack: nth });
+  throw new UsageError(`${stage} 의 skipped 를 기록하지 않았습니다. 사용자가 --skip 으로 빼라고 한 단계가 아닙니다(받은 --skip: ${skipsOf(dir, meta).join(", ") || "없음"}). `
+    + "작은 작업이라는 것, CLI 라는 것, 기계 대조가 같다는 것은 건너뛸 까닭이 아닙니다.\n"
+    + `[지금 할 일] ${now}\n`
+    + `${[SKIP_WAYS[stage], meta.auto === true ? "" : '사용자가 이 단계를 빼라고 했으면 까닭에 사용자 말: "<그 말 그대로>" 를 적음'].filter(Boolean).map((s) => `${s}. `).join("")}`
+    + `이 까닭으로 돌려보내는 것은 많아야 ${SKIP_BACKS}번입니다(지금 ${nth}번째). 그 뒤에는 받지만 실행은 완료가 아니라 STOPPED 로 끝납니다`);
+}
+const skipFacts = (dir, event, meta) => (meta?.gated && event.status === "skipped" && !maySkip(dir, event, meta) ? { unasked: true } : {});
+const skipChecklist = (events) => summarize(events).stages.filter((s) => s.unasked)
+  .map((s) => ({ item: `사용자가 빼라고 하지 않은 단계를 건너뜀: ${s.label}`, why: `${skipBacks(events, s.id)}번 돌려보냈으나 하지 않음. 적은 까닭: ${oneLine(s.unasked, 300)}` }));
 
 // The interview's end waits for a spec of the form (chain-spec.mjs), SPEC_BACKS times at most. Then it is taken as it is,
 // and what is missing or stands elsewhere goes before a person.
@@ -732,8 +783,9 @@ function lfmNow(c) {
 // The build of a ralph already called, one step at a time (chain-build.mjs): one run called it, left its PRD as it was made
 // and went on to the critic seats by itself; another was told all the steps at once and did none.
 const signoffCommand = (c) => `\`node "${slashed(fileURLToPath(new URL("./ralph-signoff.mjs", import.meta.url)))}" "${slashed(c.meta.repo ?? ".")}"\``;
-const compareCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" compare "${slashed(resolve(dir))}"\``;
-const showCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" show "${slashed(resolve(dir))}"\``;
+const thisCommand = (name, dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" ${name} "${slashed(resolve(dir))}"\``;
+const compareCommand = (dir) => thisCommand("compare", dir);
+const showCommand = (dir) => thisCommand("show", dir);
 function ralphNow(c) {
   const begun = c.mine.find((e) => e.status === "started"); // the first: a resume starts the stage again
   const step = begun && ralphStep(c.meta, Date.parse(begun.t), { run: slashed(resolve(c.dir)), signoff: signoffCommand(c), note: ledgerCommand(c.dir, "build", "note") });
@@ -756,6 +808,39 @@ function gateRun(dir, meta, round) {
   const gates = gatesAt(dir) || "<g>";
   return `\`node "${scriptOf("ralph-qa", "gate-evidence.mjs")}" run --dir "${gates}" --id <게이트> --cmd "<명령>" --timeout <초> --iter ${round} --cwd "${slashed(meta.repo ?? "<저장소>")}"\` 를 돌린 뒤 `
     + `\`node "${slashed(fileURLToPath(import.meta.url))}" gates "${slashed(resolve(dir))}" --file "${gates}/evidence.md" --round ${round}\` 로 기록함`;
+}
+
+// The pictures and the judges, one step at a time: told as "캡처, 판정자 3명" the step had no command to run.
+const captureCommand = (dir, frames, others) => {
+  const run = slashed(resolve(dir));
+  const pair = (view, real) => `mock-${view}="${run}/mock/${view}.html" actual-${view}="${real}"`;
+  return `\`node "${slashed(fileURLToPath(new URL("./capture.mjs", import.meta.url)))}" --out "${run}/visual" --viewport 1280x800 --full `
+    + `${[...frames.map((v) => pair(v, `${run}/actual/${v}.html`)), ...others.map((v) => pair(v, "<실제 URL 또는 파일>"))].join(" ")}\``;
+};
+const viewRecord = (view, more) => JSON.stringify({ name: view, mock: `visual/mock-${view}.png`, actual: `visual/actual-${view}.png`, ...more });
+const takenSince = (file, since) => existsSync(file) && statSync(file).mtimeMs >= since;
+
+function visualNow(c) {
+  const [run, views] = [slashed(resolve(c.dir)), viewsOf(c.dir)];
+  if (!views.length) return `7단계 2대로 실제 결과만 찍고(목업의 보기가 없음), 보기마다 visual 에 {"name": "<보기>", "actual": "visual/actual-<보기>.png", "verdict": "unverified", "note": "목업 없음"} 을 적어 ${doneCommand(c)}`;
+  const failed = c.mine.filter((e) => e.tests?.some(isCompare)).at(-1)?.tests.filter((t) => t.status === "fail") ?? [];
+  const differs = failed.length ? `대조에 DIFF 가 있음(${failed[0].log}). 결함이면 고친 뒤 ${ledgerCommand(c.dir, "qa", "started")}\` 부터 다시 하고(7단계 4), 의도한 차이면 checklist 에 적고 이어 함. ` : "";
+  const since = Date.parse(c.mine[0]?.t ?? 0);
+  if (!views.every((v) => ["mock", "actual"].every((k) => takenSince(join(c.dir, "visual", `${k}-${v}.png`), since)))) return `${differs}${pictureNow(c, since)}`;
+  return `${differs}구현에 관여하지 않은 새 판정자 ${c.agents}명(${seatIds("judge", c.agents).join(", ")})을 띄움. 저마다 모든 보기를 한 번에 봄: ${views.map((v) => `${v}(${run}/visual/mock-${v}.png, ${run}/visual/actual-${v}.png)`).join(", ")}. `
+    + "지시에는 파일을 쓰지 말 것, 보기마다의 수용 기준(02-spec.md), 7단계 3의 출력 꼴과 잘림 규칙을 넣음. "
+    + `답을 모아 ${run}/.event.json 에 {"visual": [${viewRecord(views[0], { score: "<최솟값>", verdict: "<pass|revise|fail>", judges: [{ id: "judge#1", score: "<점수>", verdict: "<판정>" }] })}]} 꼴로 보기마다 적고(점수는 숫자, judges 는 ${c.agents}명 모두) `
+    + `${ledgerCommand(c.dir, "visual", "note")} --file "${run}/.event.json"\` 로 기록함. 판정자를 띄울 수 없으면 verdict 를 "unverified" 로, note 에 까닭을 적음`;
+}
+
+function pictureNow(c, since) {
+  const { frames, others } = framesOf(c.dir, toCompare(c.dir), decodeText);
+  const names = frames.map((f) => f.view);
+  if (names.some((v) => !takenSince(join(c.dir, "actual", `${v}.html`), since))) {
+    return `${thisCommand("frame", c.dir)} 를 돌림. 실제 출력(actual/)을 목업과 같은 HTML 틀에 담아 actual/<보기>.html 을 만듦(${names.join(", ")}). 손으로 만들지 않음. 출력의 now 가 그다음 일(캡처, 판정자 ${c.agents}명)을 냄`;
+  }
+  return `${captureCommand(c.dir, names, others)} 를 돌려 목업과 실제를 찍음${others.length ? `. ${others.join(", ")} 의 실제 자리에는 실제 URL(앱을 시험 데이터로 띄움)이나 실제 결과를 담은 HTML 의 경로를 넣음` : ""}. `
+    + `종료 코드 3 이면(브라우저 없음) 찍지 않고 .event.json 의 visual 에 보기마다 {"name": "<보기>", "verdict": "unverified", "note": "<stderr 의 까닭>"} 을 적어 ${doneCommand(c)}. 찍었으면 ${showCommand(c.dir)} 로 다음 하나(판정자 ${c.agents}명)를 받음`;
 }
 
 const NOW = {
@@ -805,7 +890,7 @@ const NOW = {
   },
   visual: (c) => {
     if (c.lacks(COMPARE_LACK)) return `7단계 1대로 실제 출력을 \`${slashed(resolve(c.dir))}/actual/\` 에 mock/expected/ 와 같은 이름으로 만들고 ${compareCommand(c.dir)} 를 돌림. 대조 기록은 이 명령이 만드니 손으로 쓰지 않음. 출력의 now 가 그다음 일(캡처, 판정자)을 냄`;
-    return c.missing.length ? `7단계대로 ${c.mine.some((e) => e.tests?.some(isCompare)) ? "" : "기계 대조, "}캡처, 판정자 ${c.agents}명` : doneCommand(c);
+    return c.missing.length ? visualNow(c) : doneCommand(c);
   },
   trace: (c) => `\`node "${slashed(fileURLToPath(new URL("./chain-report.mjs", import.meta.url)))}" "${slashed(resolve(c.dir))}"\` 를 돌리고 ${doneCommand(c)}`,
   share: (c) => `9단계대로 미리보기 서버를 띄우고 ${doneCommand(c)}`,
@@ -853,7 +938,7 @@ function stageNow(dir, id, meta, events) {
     mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}${id === "preflight" ? "" : flagsNote(meta, id)}`;
 }
 
-const beginNow = (dir, id, meta) => `지금 할 일 하나: ${meta.skip?.includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
+const beginNow = (dir, id, meta) => `지금 할 일 하나: ${skipsOf(dir, meta).includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
 
 export function nowLine(dir) {
   const meta = readRun(dir);
@@ -875,6 +960,8 @@ export function nowLine(dir) {
 export function headline({ overall, current, stages }) {
   const labels = (list) => list.map((s) => s.label).join(", ");
   const skipped = stages.filter((s) => s.status === "skipped");
+  const unasked = skipped.filter((s) => s.unasked);
+  if (overall === "done" && unasked.length) return `STOPPED(${labels(unasked)} 건너뜀)`;
   if (overall === "done") return skipped.length ? `완료(건너뜀: ${labels(skipped)})` : "완료";
   const at = stages.find((s) => s.id === current);
   if (overall !== "running") return `STOPPED(${at.label}: ${String(at.summary).replace(/\s+/g, " ").slice(0, 200)})`;
@@ -1030,7 +1117,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1201,7 +1288,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
   }
-  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), loopFacts(event, meta)));
+  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {
@@ -1261,7 +1348,7 @@ function stageSummary(stage, events) {
   const numbered = mine.filter((e) => e.round).map((e) => e.round);
   return { id: stage.id, label: stage.label, status: last ? last.status : "pending", ...stageTimes(mine, last),
     rounds: new Set(numbered).size, maxRound: numbered.length ? Math.max(...numbered) : 0, events: mine.length,
-    summary: lastWords(mine), lastVerdict: lastVerdict(mine) };
+    summary: lastWords(mine), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}) };
 }
 
 const FINISHED = new Set(["done", "skipped"]);
@@ -1616,7 +1703,7 @@ function runDir(o) {
 // unverified with --why from the start, since the ledger only appends.
 export function markUnverified(tests, names, why) {
   if (names === undefined) return tests;
-  if (!why) throw new UsageError("--unverified 에는 --why <이유> 가 함께 필요합니다");
+  if (!why || NOTHING.test(why)) throw new UsageError("--unverified 에는 --why <이유> 가 함께 필요합니다");
   const wanted = new Set(String(names).split(",").map((x) => x.trim()).filter(Boolean));
   const known = new Set(tests.map((t) => t.where.replace(/^box:/, "")));
   const unknown = [...wanted].filter((n) => !known.has(n));
@@ -1721,6 +1808,14 @@ const COMMANDS = {
     const summary = `기대 출력 대조 ${whole.files}개: 같음 ${whole.same}, 다름 ${whole.files - whole.same}`;
     return { lines, ...record(dir, { stage: "visual", status: "note", summary, tests, ...(qa ? { round: qa } : {}) }) };
   },
+  // Made anew each time: after a fix the output differs.
+  frame: (o) => {
+    const dir = runDir(o);
+    const { frames, others, notShown } = framesOf(dir, toCompare(dir), decodeText);
+    if (!frames.length) throw new UsageError(`mock/ 의 어느 쪽에도 mock/expected/ 의 글이 그대로 있지 않아 만들 것이 없습니다.\n[지금 할 일] ${nowLine(dir)}`);
+    writeFrames(dir, frames);
+    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, now: nowLine(dir) };
+  },
   wait: (o) => {
     const dir = runDir(o);
     const ask = oneLine(o.ask ?? "", 300);
@@ -1752,7 +1847,7 @@ export function main(argv, out = process.stdout, err = process.stderr) {
   try {
     const o = argv[0] === "init" ? { _: ["init"], argv: argv.slice(1) } : parseArgs(argv);
     const run = COMMANDS[o._[0]];
-    if (!run) throw new UsageError("명령은 init, event, boxes, gates, compare, wait, show 중 하나입니다");
+    if (!run) throw new UsageError("명령은 init, event, boxes, gates, compare, frame, wait, show 중 하나입니다");
     out.write(`${JSON.stringify(run(o), null, 1)}\n`);
     return 0;
   } catch (e) {

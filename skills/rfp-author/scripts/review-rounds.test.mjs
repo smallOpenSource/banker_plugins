@@ -152,7 +152,7 @@ test("Stop 훅은 줄인 답을 돌려보내고, 다시 돌린 뒤에는 새 글
   assert.ok(blocked("〈OPEN〉 2곳입니다. 11건을 지적했고 10건을 고쳤습니다.", word, use("a", cmd, old)));
   assert.ok(!blocked(`${replyIn(now)}\n\n덧붙임`, word, use("a", cmd, old), use("b", cmd, now)));
   assert.ok(blocked(replyIn(old), word, use("a", cmd, old), use("b", cmd, now)));
-  assert.match(readFileSync(new URL("../SKILL.md", import.meta.url), "utf8").split(/\r?\n---\r?\n/)[0], /hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs vendor-check\.mjs'/);
+  assert.match(readFileSync(new URL("../SKILL.md", import.meta.url), "utf8").split(/\r?\n---\r?\n/)[0], /node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/run\.cjs" "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reply-check\.mjs" vendor-check\.mjs'/);
   // 다시 돌린 출력을 파일로 돌리면 앞의 낡은 글을 요구하지 않는다
   assert.ok(!blocked("답", word, use("a", cmd, old), use("b", `${cmd} > 출력.txt`, "")));
 }));

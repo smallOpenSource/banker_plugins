@@ -121,6 +121,30 @@ test("a listed ignored file stops with list before prompt.md is written", { skip
   assert.equal(r.prompt, null);
 });
 
+test("a new line for a file the diff already holds is taken and noted: staged, forced in, or tracked and changed", { skip: SKIP }, (t) => {
+  const ctx = repo(t);
+  put(ctx, "same.txt", "same\n");
+  git(ctx, "add", "same.txt");
+  git(ctx, "commit", "-qm", "same");
+  put(ctx, "a.txt", "two\n");
+  put(ctx, "test/new.test.mjs", "staged\n");
+  put(ctx, "debug.log", "forced\n");
+  put(ctx, "plain.mjs", "new\n");
+  git(ctx, "add", "test/new.test.mjs");
+  git(ctx, "add", "-f", "debug.log");
+  const r = prep(ctx, { spec: "new test/new.test.mjs\nnew plain.mjs\nnew a.txt\nnew debug.log\n" });
+  assert.equal(r.stop, undefined, r.detail);
+  for (const f of ["test/new.test.mjs", "plain.mjs", "a.txt", "debug.log"]) assert.equal(r.prompt.split(`+++ b/${f}`).length, 2, f);
+  assert.equal(r.note, "이미 추적해 diff 에 실린 파일이라 new 줄이 없어도 된다: test/new.test.mjs, a.txt, debug.log");
+  assert.deepEqual(r.unsent, []);
+  assert.equal(git(ctx, "diff", "--cached", "--name-only").trim(), "debug.log\ntest/new.test.mjs", "the staging is as it was");
+  assert.ok(!("note" in prep(ctx, { spec: "new plain.mjs\n" })));
+  const same = prep(ctx, { spec: "new same.txt\n" });
+  assert.equal(same.stop, "list");
+  assert.match(same.detail, /same\.txt: 추적하는 파일이고 기준과 같아 diff 에 없다/);
+  assert.equal(prep(ctx, { spec: "new test\n" }).stop, "list", "a folder of staged files is still a folder");
+});
+
 test("a listed path is read as written, not as a glob", { skip: SKIP }, (t) => {
   const ctx = repo(t);
   put(ctx, "a[1].txt", "bracket\n");
