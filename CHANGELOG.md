@@ -112,6 +112,7 @@
 - `front-qa`, `visual-ralph`, `ralph-qa`, `ultra-chain`: 검토자가 "남길 것" 을 다음 줄의 목록이나 제목 아래에 적으면 보고에서 빠지고, `front-qa` 는 "남은 것: 없음" 으로 알리던 것. 이제 그 목록을 옮기고, 읽지 못하면 그 답의 기록 파일을 적는다.
 - `rfp-author`: 검수자가 "전달했습니다" 라고만 쓰거나 번호 없이 지적을 적으면 "별도 검수: 지적 0건" 으로 알리던 것. 이제 검수자가 0건이라고 말한 때만 0건으로 적는다. 세지 못한 답은 정한 꼴로 두 번까지 다시 받고, 끝내 못 받으면 지적 수를 읽지 못했다고 적는다.
 - `make-evidence`: 판정기가 `ORACLE constraint: FAIL c2` 처럼 꼴을 조금 다르게 적은 줄을 말없이 버려, 기준선이 `fail=0` 이 되고 잡은 버그가 `missed` 로 나오던 것. 이제 뜻이 분명한 꼴은 읽는다. 읽지 못한 `ORACLE` 줄이 있으면 그 줄을 보이고, 기준선의 수를 내지 않고 버그는 `undecidable(unread-line)` 로 둔다.
+- `ultraqa`: 손으로 돌린 명령을 적는 `reported` 칸을 빼먹으면 보고서에 "신고: 없음" 으로 나오던 것. 이제 "기록 없음" 으로 나오고 `report` 가 그 칸을 알린다. `[]` 로 적은 때만 "없음" 이다.
 - `ralph-qa`, `ultraqa`, Codex `ralph`: 게이트 실행기를 Ctrl-C 나 중지 신호로 끊어도 시험 명령이 계속 돌던 것. 이제 그 자식까지 끝내고 종료 130, 143, 129 로 끝난다.
 - `update-banker`: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 을 따르지 않던 것, 정상 설치를 어긋난 것으로 세던 것, Windows 에서 dry-run 의 수가 0 으로 나오던 것.
 - `video-gen`, `presentation-graphic-gen`: MP4 의 색이 원래 색과 다르게 보이던 것. 화면 색을 BT.709 로 바꾸고 파일에 그 표시를 넣는다.

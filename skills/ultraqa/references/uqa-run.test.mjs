@@ -389,14 +389,15 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   r = call(w, RUN, ["finish", "--dir", d, "--end", "complete"]);
   assert.deepEqual([r.code, r.json.line], [0, "ULTRAQA COMPLETE: Goal met after 2 cycles"], r.stdout);
   assert.match(r.json.todo, /notes\.md[^]* report --dir /, "finish says what the report still wants");
-  assert.match(call(w, RUN, ["report", "--dir", d]).stdout, /^"기록 없음" 으로 남은 칸: criteria, boundary, risks, fixes\./, "gaps are named and stop nothing");
+  assert.match(call(w, RUN, ["report", "--dir", d]).stdout, /^"기록 없음" 으로 남은 칸: criteria, boundary, risks, fixes, reported\.[^\n]*reported 를 \[\] 로 적음\n/, "gaps are named and stop nothing");
   r = call(w, RUN, ["cleanup", "--dir", d]);
   assert.equal(r.code, 0);
   assert.ok(!existsSync(d));
   assert.equal(sent(r).split("\n")[0], "ULTRAQA COMPLETE: Goal met after 2 cycles");
   assert.ok(sent(r).split("\n").length <= 15, sent(r));
-  assert.match(sent(r), /\n- 시나리오: 행렬 10행 가운데 기록이 있는 행 9\. 통과 9, 실패 0, 막힘 0, 돌리지 않음 1\n- 관측[^\n]* 8번\(게이트 2번, 같은 명령의 시나리오 6번\), 마지막 pass\(종료 0\) \[기록 \d+\]\. 실행기 기록 모두 \d+개\n- 신고[^\n]*: 없음\n[^]*\n- 사용자가 정할 것: 없음\n/);
+  assert.match(sent(r), /\n- 시나리오: 행렬 10행 가운데 기록이 있는 행 9\. 통과 9, 실패 0, 막힘 0, 돌리지 않음 1\n- 관측[^\n]* 8번\(게이트 2번, 같은 명령의 시나리오 6번\), 마지막 pass\(종료 0\) \[기록 \d+\]\. 실행기 기록 모두 \d+개\n- 신고[^\n]*: 기록 없음\n[^]*\n- 사용자가 정할 것: 없음\n/);
   const md = readFileSync(r.json.report, "utf8");
+  assert.match(md, /\n## 신고\(판정에 쓰지 않음\)\n- 기록 없음\n/);
   assert.ok(md.includes("## 실행한 명령(관측)") && md.includes("## 신고(판정에 쓰지 않음)") && md.includes("| ADV-2 | repeated-interruption |"), md);
   assert.match(md, /종료 조건: .*소스로 고칠 수 없는 실패/, "the report names every end the skill allows");
 });
@@ -417,11 +418,19 @@ test("the report: records and notes in their own sections, the run's changes apa
   writeFileSync(join(w.repo, "a.mjs"), "2\n");
   writeFileSync(join(w.repo, "new.txt"), "x\n");
   const last = run("scenario-1", 2, 0);
-  call(w, GATE, ["note", "--dir", d, "--id", "tests", "--iter", "2", "--text", "손으로 돌린 npm test"]);
   call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "N1", class: "normal", command: `node ${join(d, "h.mjs")}`, status: "pass", evidenceRef: last }));
   call(w, RUN, ["row", "--dir", d], JSON.stringify({ id: "S1", class: "stale-state", status: "excluded", evidenceRef: 9, excludeReason: "상태 파일 없음" }));
+  const saidOf = (notes) => {
+    writeFileSync(join(d, "notes.md"), JSON.stringify(notes));
+    const { stdout } = call(w, RUN, ["report", "--dir", d]);
+    return [/\n- 신고[^\n]*?: ([^\n]*)/.exec(stdout)[1], /남은 칸: [^\n]*?reported/.test(stdout)];
+  };
+  for (const reported of [undefined, null, "", ["<실행기 없이 손으로 돌린 명령마다 한 문장: 명령과 결과>"]]) assert.deepEqual(saidOf({ risks: "x", reported }), ["기록 없음", true], `a "reported" of ${JSON.stringify(reported)} says nothing, not that there was none`);
+  assert.deepEqual(saidOf({ reported: [] }), ["없음", false], "[] says there was none");
   writeFileSync(join(d, "notes.md"), "{ broken");
   const broken = call(w, RUN, ["report", "--dir", d]);
+  call(w, GATE, ["note", "--dir", d, "--id", "tests", "--iter", "2", "--text", "손으로 돌린 npm test"]);
+  assert.deepEqual(saidOf({ risks: "x" }), ["tests 순환 2: 손으로 돌린 npm test", false], "what the records report is shown");
   assert.match(broken.stdout, /notes\.md 를 JSON 으로 읽지 못함[^]*finish 를 먼저 실행[^]*\[초안\]\nULTRAQA 끝 판정 없음/);
   writeFileSync(join(d, "notes.md"), JSON.stringify({ criteria: "모두 통과", diagnosis: ["a.mjs 의 값이 틀림"], risks: "<남은 위험>", reported: ["정리 뒤 git status"] }));
   const empty = call(w, RUN, ["finish", "--dir", d, "--end", "blocked", "--why", "없음"]);
