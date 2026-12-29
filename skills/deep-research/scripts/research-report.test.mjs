@@ -519,8 +519,7 @@ test("WebFetch 로만 열다 실패한 주소도 세션 기록에서 적고, 다
   assert.equal(missedLine(r.stdout), `- 조사 못 한 각도와 열지 못한 자료: ${at}/lost (HTTP 404). ${at}/verifier (HTTP 403)\n`);
 }));
 
-test("fetch: curl 이 줄 끝에 CR 을 붙여도 상태와 까닭에 남지 않음", () => {
-  if (process.platform === "win32") return; // Windows 는 위의 시험이 진짜 curl.exe 로 봄
+test("fetch: curl 이 줄 끝에 CR 을 붙여도 상태와 까닭에 남지 않음", { skip: process.platform === "win32" && "Windows 는 위의 시험이 진짜 curl.exe 로 봄" }, () => {
   inFolder((dir) => {
     const go = (said) => { writeFileSync(join(dir, "curl"), `#!/bin/sh\n${said}\n`, { mode: 0o755 }); return spawnSync(process.execPath, [script, "fetch", join(dir, "research.json"), DOC], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }).stdout; };
     for (const [said, why] of [["printf '404\\r\\ntext/html\\r\\n'", "HTTP 404"], ["printf 'curl: (6) Could not resolve host: x\\r\\ncurl: more\\r\\n' >&2; exit 6", "curl: (6) Could not resolve host: x"]]) {

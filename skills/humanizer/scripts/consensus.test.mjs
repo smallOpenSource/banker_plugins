@@ -346,12 +346,12 @@ test("a Korean particle right after a closing single quote ('AI 티'를) still c
   assert.equal(protectedChange(text, at("rock'n'roll 과"), "rock'n'roll 과", "rock'n'roll 와"), '', 'apostrophes between Latin letters');
 });
 
-test('merge drops an edit of a file that is a link (apply-fix would skip it)', () => {
+test('merge drops an edit of a file that is a link (apply-fix would skip it)', (t) => {
   const { dir, round } = work('merge-link');
   try {
     symlinkSync(join(dir, 'text.md'), join(dir, 'alias.md'));
   } catch (e) {
-    if (process.platform === 'win32' && e.code === 'EPERM') return; // Windows without the right to make links
+    if (process.platform === 'win32' && e.code === 'EPERM') return t.skip('Windows without the right to make links');
     throw e;
   }
   for (const [s, m] of [['p1', 'claude-sonnet-5-5'], ['p2', 'claude-haiku-5-5'], ['p3', 'claude-sonnet-5-5']]) put(round, s, reply([{ ...EDIT, file: 'alias.md' }], m));
