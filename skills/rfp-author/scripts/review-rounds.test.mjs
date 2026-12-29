@@ -24,6 +24,14 @@ const ANSWER = [
 ].join("\n\n");
 const FIXED = DOC.replace("이중화 구성을 포함한다", "구성을 제안사가 제시한다").replace("기대 답과 비교", "정답 비율 〈OPEN: 발주자 확인〉% 이상").replace("리포트 확인", "시험 전부 통과").replace("사용권은 별도 명시한다.", "사용권은 기간 제한 없이 준다.");
 
+// 2026-12-29 Codex 세션에서 0건으로 세어진 답 넷. 지적은 send_message 로 보냈거나 번호 없는 목록으로 적었다
+const UNREAD = [
+  "검수 결과와 지적 후보를 상위 에이전트에 전달했습니다. 원고와 자료는 수정하지 않았습니다.",
+  "검수에서 확인한 결함은 다음과 같습니다.\n\n- §7 일정표의 “착수 후 1개월 이내”, “2~3개월차”는 입력 자료에 근거가 없습니다.\n- §2.5, QUR-001, §9 성능·품질 검수 행의 합격 조건은 현재 문안만으로 합격 여부를 판단할 수 없습니다.\n- §6의 “편집 가능한 형식” 납품 조건은 §9 검수표에 확인 방법과 합격 조건이 없습니다.\n- §10의 “적용 여부와 조문 발주자 확정”은 업체에 공개하면 안 되는 내부 확정 지시입니다.",
+  "검수 결과를 부모 에이전트에게 전달했습니다. 현행 소프트웨어 진흥법 근거 누락과 설정 예시의 기밀 누출 관련 지적은 취소했고, 나머지 지적을 검토용으로 보냈습니다.",
+  "검수에서 확인한 지적을 전달했습니다. 파일은 수정하지 않았습니다.",
+];
+
 const named = (answer, doc) => findingsIn(answer).items.map((f) => placesOf(f, doc).map((p) => p.name));
 
 test("지적의 원문에서 자리를 절, 요구사항 번호, 줄, 인용한 말로 뽑는다", () => {
@@ -37,6 +45,12 @@ test("지적의 원문에서 자리를 절, 요구사항 번호, 줄, 인용한 
   assert.deepEqual(named("1. 검토 사정이 드러남(4, 10~11행)\n2. lines 22, 26-27: vague\n3. §9, 42행: 기준이 없다\n4. 표 1행의 기준이 없다(25행)\n지적 4건", DOC), [["4행", "10~11행"], ["22행", "26~27행"], ["42행"], ["25행"]], "줄 번호를 여럿 적으면 모두 자리다");
   assert.deepEqual([findingsIn("지적 0건"), findingsIn("1. 가\n2. 나").total], [{ total: 0, items: [] }, 2]);
   assert.deepEqual([findingsIn("1. 가\n지적 3건").total, findingsIn("1. 가\n지적 3건").items.length], [3, 1], "답이 적은 수를 줄이지 않는다");
+});
+
+test("세지 못한 답은 0건이 아니다. 0건은 답이 정한 꼴로 그렇게 말한 때만이다", () => {
+  const total = (answer) => findingsIn(answer).total;
+  for (const answer of [...UNREAD, "", "지적 4건을 전달했습니다.", "- §7 근거 없음\n- §9 합격 조건 없음\n\n지적 2건", "기밀 지적 0건이고 나머지 지적은 전달했습니다.", "## 보안\n지적 없음\n## 일정\n- §7 근거 없음", "- 보안: 지적 없음"]) assert.equal(total(answer), null, answer);
+  for (const answer of ["지적 0건", "검수를 마쳤습니다.\n\n**지적 0건**", "총 지적 사항: 0건", "지적 0건입니다.", "지적 없음", "원고를 끝까지 읽었습니다.\n지적 사항 없습니다."]) assert.equal(total(answer), 0, answer);
 });
 
 test("자리의 글이 바뀌었는지 잰다. 다른 자리의 고침이나 제목만 바꾼 것은 바뀐 것이 아니다", () => {
@@ -76,7 +90,7 @@ function session(runtime, body) {
   writeFileSync(memo, "메모\n");
   mkdirSync(join(dir, "references"));
   writeFileSync(join(dir, "references", "expert-practices.md"), "# 0단계의 결과\n");
-  try { body({ dir, doc, run, agent, own, review, round, fill }); } finally { rmSync(dir, { recursive: true, force: true }); }
+  try { body({ dir, doc, memo, run, agent, own, review, round, fill }); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 for (const runtime of ["claude", "codex"]) {
@@ -111,6 +125,44 @@ for (const runtime of ["claude", "codex"]) {
     assert.match(replyIn(run("final", doc).out), /지적 2 「[^」]+」: 그대로인 자리 SFR-001/);
   }));
 }
+
+const ASK = /^.*request-\w+\.md 를 끝까지 읽고 그대로 하라\. 앞의 답은 지적을 셀 수 없었다\..*$/gm;
+for (const runtime of ["claude", "codex"]) {
+  test(`${runtime}: 지적을 세지 못한 답은 0건으로 지나가지 않고, 두 번까지 다시 받는다`, () => session(runtime, ({ doc, memo, run, agent, review, round, fill }) => {
+    const told = review(), asked = (r) => { assert.doesNotMatch(r.out, /지적 0건/); return (r.out.match(ASK) ?? []).length; };
+    agent(told, UNREAD[0]);
+    for (const [name, status] of [["findings", 2], ["final", 1]]) { const r = run(name, doc); assert.deepEqual([r.status, asked(r)], [status, 1], r.out); }
+    assert.ok(!existsSync(join(round(), "findings.json")));
+    const held = run("review", doc, memo);
+    assert.deepEqual([held.status, asked(held), readdirSync(dirname(round())).filter((n) => n.startsWith("review-")).length], [2, 1, 1], "앞 답을 읽기 전에는 새로 맡기지 않음");
+    assert.match(replyIn(run("final", doc).out), /별도 검수: 지적 수를 읽지 못함\. [^\n]*답 1개가[^\n]*지적이 없다는 뜻이 아니고, 지적한 자리가 바뀌었는지도 재지 못했습니다/);
+    agent(told, UNREAD[1], 2);
+    assert.equal(asked(run("findings", doc)), 1);
+    // 끝내 받지 못하면 더 묻지 않고, 보낼 글에 그렇게 적는다
+    agent(told, UNREAD[3], 3);
+    const last = run("findings", doc), end = run("final", doc);
+    assert.deepEqual([last.status, asked(last), end.status, asked(end)], [2, 0, 0, 0], end.out);
+    assert.match(last.out, /더 묻지 않음\. 0건이 아니므로 [^\n]*answer\.md 를 읽고/);
+    assert.match(replyIn(end.out), /지적 수를 읽지 못함\. [^\n]*답 3개가/);
+    assert.ok(UNREAD.filter((_, i) => i !== 2).every((a) => readFileSync(join(round(), "answer.md"), "utf8").includes(a)), "세지 못한 답도 원문을 모두 남김");
+    // 다시 받은 답은 다른 에이전트의 것이어도 그것으로 재고, 고치지 않은 자리를 알린다
+    agent(told, ANSWER, 4);
+    assert.match(run("findings", doc).out, /^지적 3건\. 원문/m);
+    fill((i) => { i.done = true; });
+    const now = run("final", doc);
+    assert.equal(now.status, 1);
+    assert.match(replyIn(now.out), /별도 검수: 지적 3건\. [^\n]*\n- 이보다 먼저 온 답 3개는 지적을 셀 수 없어 견주지 않았습니다\.\r?\n- 지적 1 [^\n]*그대로인 자리 ECR-001/);
+  }));
+}
+
+test("기록이 없는 실행도 세지 못한 답 파일을 0건으로 세지 않고, 다른 답을 받을 때마다 한 번으로 센다", () => session("none", ({ dir, doc, run, review }) => {
+  review();
+  const file = join(dir, "답.md"), give = (text) => { writeFileSync(file, text); const r = run("findings", doc, "--answer", file); return [r.status, (r.out.match(ASK) ?? []).length]; };
+  assert.deepEqual([give(UNREAD[0]), give(UNREAD[0]), give(UNREAD[1]), give(UNREAD[2])], [[2, 1], [2, 1], [2, 1], [2, 0]]);
+  assert.match(replyIn(run("final", doc).out), /지적 수를 읽지 못함\. [^\n]*답 3개가/);
+  assert.deepEqual(give("지적 0건"), [0, 0]);
+  assert.match(replyIn(run("final", doc).out), /별도 검수: 지적 0건\./);
+}));
 
 for (const runtime of ["claude", "codex"]) {
   test(`${runtime}: 2단계의 계획을 검토한 기록이 없으면 그렇게 적고, 있으면 적지 않는다`, () => session(runtime, ({ dir, doc, run, agent, own }) => {

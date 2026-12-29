@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { briefOf, findingsIn, isSame, placesOf, totalIn } from "./review-places.mjs";
+import { briefOf, findingsIn, isSame, placesOf } from "./review-places.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url)), REFS = join(HERE, "..", "references");
 // 하위 에이전트의 기록을 읽는 것은 ralph-qa 의 것을 쓴다(Codex npm 설치는 폴더 이름이 banker-ralph-qa)
@@ -32,7 +32,7 @@ export function openRound({ doc, kind, inputs, left }) {
   return { dir, request };
 }
 
-/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, inputs, ref? }]. */
+/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, inputs, ref?, skipped?, unread? }]. ref 는 답을 센 에이전트, skipped 는 그 답보다 먼저 온 답의 수, unread 는 지적을 세지 못한 답의 수. */
 export function roundsOf(doc) {
   const root = join(dirname(resolve(doc)), "references");
   const dirs = existsSync(root) ? readdirSync(root).filter((n) => /^review-[0-9a-f]{8}$/.test(n)).map((n) => join(root, n)) : [];
@@ -62,18 +62,41 @@ export function planReview(doc, env = process.env) {
   return seats.sessionStart(env) === null || plansNear(dirname(resolve(doc))) ? "모름" : "없음";
 }
 
-/** 검수 답: { text, from: "기록"|"파일", more }, { running: true }, 못 찾았으면 null. 첫 답을 쓰고, 뒤에 더 받은 답은 more 로 센다. */
+const ASKS = 2; // 세지 못한 답을 다시 묻는 횟수의 끝
+const counted = (text) => findingsIn(text).total !== null;
+const note = ({ dir, ...round }, more) => writeJson(join(dir, "round.json"), { ...round, ...more });
+
+/** 지적을 세지 못한 답 unread 개: { unread, ask }. ask 는 다시 받을 때 줄 글이고, 물을 만큼 물었으면 null. */
+function unreadOf(round, unread) {
+  if (unread !== round.unread) note(round, { unread });
+  const ask = `${join(round.dir, `request-${round.id}.md`)} 를 끝까지 읽고 그대로 하라. 앞의 답은 지적을 셀 수 없었다. 이미 검수했으면 다시 검수하지 말고, 찾은 지적의 전문을 그 파일의 "답의 꼴" 대로 마지막 글에 적어라.`;
+  return { unread, ask: unread > ASKS ? null : ask };
+}
+
+/** 기록이 없는 실행의 답. 세지 못한 것과 다른 글을 받을 때마다 한 번으로 센다. */
+function savedAnswer(round, given) {
+  const saved = join(round.dir, "answer.md"), old = existsSync(saved) ? readUtf8(saved) : null, text = given ? readUtf8(given) : old;
+  if (text === null) return null;
+  if (text !== old) writeFileSync(saved, text);
+  return counted(text) ? { text, from: "파일", more: 0, skipped: round.unread ?? 0 } : unreadOf(round, (round.unread ?? 0) + (text !== old || !round.unread ? 1 : 0));
+}
+
+/**
+ * 검수 답: { text, from: "기록"|"파일", more, skipped }, { unread, ask } 지적을 세지 못함, { running: true }, 못 찾았으면 null.
+ * 지적을 셀 수 있는 첫 답을 쓰고, 뒤에 더 받은 답은 more 로, 앞의 세지 못한 답은 skipped 로 센다.
+ */
 export function answerOf(round, given, env = process.env) {
   const records = recordsOf(round, env), saved = join(round.dir, "answer.md");
-  const finals = records.flatMap((r) => r.finals.map((f) => ({ ref: r.ref, text: f.text }))), first = finals.find((f) => totalIn(f.text) !== null) ?? finals[0];
-  if (first) {
-    writeFileSync(saved, first.text);
-    if (!round.ref) writeJson(join(round.dir, "round.json"), { id: round.id, doc: round.doc, at: round.at, inputs: round.inputs, ref: first.ref });
-    return { text: first.text, from: "기록", more: finals.length - 1 };
+  const finals = records.flatMap((r) => r.finals.map((f) => ({ ref: r.ref, text: f.text }))), at = finals.findIndex((f) => counted(f.text));
+  if (at >= 0) {
+    writeFileSync(saved, finals[at].text);
+    if (!round.ref) note(round, { ref: finals[at].ref, skipped: at });
+    return { text: finals[at].text, from: "기록", more: finals.length - 1 - at, skipped: round.skipped ?? at };
   }
-  if (records.length) return { running: true };
-  if (given) writeFileSync(saved, readUtf8(given));
-  return existsSync(saved) ? { text: readUtf8(saved), from: "파일", more: 0 } : null;
+  if (records.some((r) => r.unfinished || !r.finals.length)) return { running: true };
+  if (!finals.length) return savedAnswer(round, given);
+  writeFileSync(saved, finals.map((f) => f.text).join("\n\n---\n\n"));
+  return unreadOf(round, finals.length);
 }
 
 /** 지적마다 자리와 처리: [{ no, brief, places: [{ name, same }], item }]. item 은 저자가 findings.json 에 적은 것. */
