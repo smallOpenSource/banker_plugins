@@ -578,6 +578,25 @@ function surveyRecording(hars, merged, opts, dropped) {
   return { documents: documentList(docs, apis), gaps, startedByReload };
 }
 
+const isHtml = (entry) => /^text\/html|xhtml/i.test(entry.response.content.mimeType || headerOf(entry.response.headers, "content-type"));
+
+// 문서를 가릴 수 없는 녹화의 HTML 응답과 API 요청을 시각 순으로. 넘김의 검토자에게 저자의 말 대신 줌. API 의 skipped 는 응답 표에 넣지 않은 까닭.
+// 머리와 본문은 넣지 않음. 문서의 query 도 뺌(로그인하고 돌아온 주소에는 인증 코드가 있음)
+function requestList(entries, opts) {
+  const origins = pickOrigins(entries, opts);
+  const keys = loadRedactKeys(opts);
+  const startMs = firstStartMs(entries);
+  return entries.map((entry) => {
+    const url = new URL(entry.request.url);
+    const reason = skipReason(entry, url, origins, opts);
+    if (["websocket", "otherOrigin", "preflight"].includes(reason) || (reason === "static" && !isHtml(entry))) return null;
+    const query = reason === "static" ? "" : normalizeQuery(url.search, keys, { n: 0 });
+    const request = entry.request.method.toUpperCase() + " " + url.pathname + (query ? "?" + query : "");
+    const seen = { t: startOf(entry) - startMs, kind: reason === "static" ? "html" : "api", request, status: statusOf(entry) };
+    return reason && reason !== "static" ? Object.assign(seen, { skipped: reason }) : seen;
+  }).filter(Boolean).sort((a, b) => a.t - b.t);
+}
+
 function readHar(file) {
   let text;
   try {
@@ -685,6 +704,7 @@ function run(argv, t0) {
   if (byWorker) table.skipped.serviceWorker = byWorker;
   const survey = surveyRecording(hars, merged, opts, dropped);
   if (survey) table.source.recording = survey;
+  else if (table.routes.length) table.source.requests = requestList(merged.log.entries, opts);
   const why = refusal(table, survey, opts);
   const summary = { tool: "har-to-mock", ok: !why, exit: why ? 1 : 0 };
   if (!why) writeJson(opts.out, table);

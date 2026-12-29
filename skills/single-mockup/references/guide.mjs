@@ -20,7 +20,7 @@ const inAddress = (p) => p.replace(/[%&+#?\s]/g, encodeURIComponent);
 
 // ---------- 단일 파일에서 읽는 것 ----------
 
-function readSingle(html) {
+export function readSingle(html) {
   const text = html.toString('utf8');
   const head = text.slice(0, text.indexOf('<script data-role="mock-runtime">'));
   const config = /<script type="application\/json" id="mock-config">([\s\S]*?)<\/script>/.exec(text);

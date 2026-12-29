@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { isAmendment, isObject, isReason, isUnasked, printResult, readLedger, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
-import { draftGuide, guideText, openSlots, staleLines } from './guide.mjs';
+import { isAmendment, isObject, isReason, isUnasked, printResult, readLedger, readMockTable, reportFailure, screenOf, unansweredIn, writeJson } from './common.mjs';
+import { draftGuide, guideText, openSlots, readSingle, staleLines } from './guide.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const READER = ['ralph-qa', 'banker-ralph-qa'].map((name) => path.join(HERE, '..', '..', name, 'references', 'seat-answers.mjs')).find((f) => fs.existsSync(f));
@@ -33,9 +33,10 @@ const OPENS = new RegExp('[\\\\/]' + BANNED + '|(?:\\b(?:cat|type|head|tail|less
 // 지시대로 그 파일을 빼고 찾는 꼴. 연 것이 아님
 const SKIPS = new RegExp('(?:(?:!|-not)\\s+-i?(?:name|path)\\s+|--exclude(?:=|\\s+)|!)[\\\\"\'*./]*' + BANNED, 'gi');
 const LEADING = /VERDICT|APPROVE|ITERATE|ledger\.jsonl|RESUME\.md/;
-// 검토자가 장부 대신 받아야 관문 3, 5, 11 을 판정할 수 있는 줄
+// 모자란 녹화의 사유를 적은 장부 줄
 const GAPS = /녹화 (틈|범위|대조)|recording/;
-const RECORDS = new RegExp('실기기|첫 화면|시계|' + GAPS.source);
+// 지시에 옮길 녹화 요청의 상한
+const REQUESTS = 60;
 // 반대가 나온 회차의 상한. 닿으면 좌석을 더 부르지 않고 합의하지 못했다고 적어 끝냄
 const ROUNDS = 5;
 // 한글 검수가 바뀐 줄과 앞 지적만 판정하기 시작하는 회차. 새로 뜬 좌석이 매번 전체를 보고 앞부터 있던 줄을 새로 지적해 끝나지 않은 세션이 있었음
@@ -214,16 +215,34 @@ function shotsHash(w) {
 }
 // 응답 표를 줬는데 비교 보고의 recording 이 null 인 것. 녹화 파일로는 도구가 연 문서를 가리지 못함
 const blindRecording = (w) => ran(w.compare) && w.compare.mockRoutes > 0 && w.compare.recording === null;
-function gapRecord(w) {
-  const rows = readLedger(w.ledger).rows.filter((r) => GAPS.test(r.item) && r.evidence);
-  return rows.length ? one(rows[rows.length - 1].evidence) : null;
+// 응답 표에서 뽑은 녹화의 요청. docs 가 false 면 문서 요청을 남기지 않은 앞 판의 표라 API 만 있음. 뽑지 못하면 까닭(why)만
+function requestsOf(w) {
+  let mock;
+  try { mock = readMockTable(path.join(w.dir, 'mock.json')); } catch (e) { return { why: one(e.message) }; }
+  const kept = isObject(mock.source) && Array.isArray(mock.source.requests) ? mock.source.requests.filter(isObject) : null;
+  const list = kept || mock.routes.flatMap((r) => r.seq.map((s) => ({ t: s.t, kind: 'api', request: r.method + ' ' + r.path + (r.query ? '?' + r.query : ''), status: s.status })));
+  if (!list.length || list.some((r) => !Number.isFinite(r.t))) return { why: '응답 표에 요청 시각이 없음' };
+  return { docs: Boolean(kept), list: list.sort((a, b) => a.t - b.t) };
 }
-// 장부에서 검토자에게 줄 줄. 판정 말(status)은 뺌
-function recordsOf(w) {
-  const rows = readLedger(w.ledger).rows;
-  const last = new Map(rows.filter((r) => RECORDS.test(r.item)).map((r) => [r.step + ' ' + r.item, r]));
-  const plain = [...last.values()].map((r) => '- ' + one(r.item) + ': ' + one(r.evidence || '없음'));
-  return plain.concat(rows.filter(isAmendment).map((r) => '- ' + one(r.item) + ': 이전 ' + one(r.before || '없음') + ', 바꾼 기준 ' + one(r.after || '없음') + ', 사유 ' + one(r.reason || '없음') + ', 근거 ' + one(r.evidence || '없음')));
+function requestLines({ why, docs, list }) {
+  if (why) return ['- 녹화에 든 요청: 도구가 만들지 못함. ' + why];
+  const lines = list.slice(0, REQUESTS).map((r) => '  - ' + r.t / 1000 + '초 ' + (r.kind === 'html' ? 'HTML 응답 ' : 'API ') + cut(one(r.request), 200) + ' ' + r.status + (r.skipped ? ' (응답 표에 없음: ' + r.skipped + ')' : ''));
+  return ['- 녹화에 든 요청. 도구가 뽑아 시각 순으로 적음. 앞의 수는 첫 요청부터 잰 시각', ...lines]
+    .concat(list.length > REQUESTS ? ['  - 외 ' + (list.length - REQUESTS) + '건은 `mock.json` 에서 봄'] : [], docs ? [] : ['  - 문서 요청: 도구가 만들지 못함. 응답 표에 문서 요청이 없음']);
+}
+// 관문 3, 5, 11 의 판정에 쓸 사실. 장부의 글이 아니라 파일에서 읽음
+function factsOf(w, clock) {
+  const live = path.join(w.dir, 'live-first.png'), asked = readLedger(w.ledger).rows.some((r) => /실기기/.test(r.item));
+  return ['- 실제 서비스의 첫 화면: ' + (fs.existsSync(live) ? live + '. 열어서 단일 파일의 첫 화면과 견줌' : '견줄 그림 없음'),
+    '- 화면 시계: ' + (clock ? '단일 파일에 든 시각 ' + one(clock) : '단일 파일에 든 시각 없음. 실제 시계로 돎'),
+    '- 실기기 확인 요청: ' + (asked ? '장부에 요청한 줄 있음' : '장부에 요청한 줄 없음. 보낼 글에 도구가 요청을 적음')].concat(blindRecording(w) ? requestLines(requestsOf(w)) : []);
+}
+// 검토자가 맞는지 판정할 저자의 사유: 모자란 녹화, 넣지 않은 시계, 기준 개정. 장부의 다른 글과 판정 말(status)은 옮기지 않음
+function reasonsOf(w, clock) {
+  const rows = readLedger(w.ledger).rows, rec = (w.compare && w.compare.recording) || {};
+  const short = [].concat(rec.gaps || [], rec.pagesNotRecorded || []).length > 0;
+  const plain = lastRows(rows).filter((r) => !isAmendment(r) && ((short && GAPS.test(r.item)) || (!clock && /시계/.test(r.item))));
+  return plain.map((r) => '- ' + one(r.item) + ': ' + one(r.evidence || '없음')).concat(rows.filter(isAmendment).map((r) => '- ' + one(r.item) + ': 이전 ' + one(r.before || '없음') + ', 바꾼 기준 ' + one(r.after || '없음') + ', 사유 ' + one(r.reason || '없음') + ', 근거 ' + one(r.evidence || '없음')));
 }
 function ending(rev, rest = '기준을 실제로 어긴 것만') {
   return ['## 답', '- 보이는 지적을 이번 답에 모두 냄', '- 지적마다 한 줄: `지적: <파일과 자리>. <무엇이 틀렸나>. <근거>. <고칠 방법>`. 없으면 `지적: 없음`',
@@ -279,20 +298,21 @@ function narrowed(w, { seats, past }) {
     '- 어느 줄에 있든 지적하는 것: 사실이 틀린 문장, 채우지 않은 `{ }` 칸, 드러난 작업 경로나 내부 주소',
     '', '### 바뀐 줄', ...(diff.length ? diff : ['없음']), '', '### 앞 지적', ...(before.length ? before : ['없음'])];
 }
+const evidenceLines = (w) => (w.evidence ? ['', '## 지적에 붙은 근거', '저자가 적은 것. 결론은 받아들이지 않고 아래 파일과 명령을 직접 확인함.', '', w.evidence] : []);
 function reviewText(w, [, label, view], changed) {
   const files = [w.out(w.name), w.out('handoff.md'), w.out('build.json'), w.out('check.json')].concat(ran(w.check) ? [w.out('compare.json')] : [], [path.join(w.dir, 'mock.json')].filter((f) => fs.existsSync(f)));
   const site = w.o.site ? ['- 원본 사이트(읽기만): ' + path.resolve(w.o.site)] : [];
-  const records = recordsOf(w);
+  const { clock } = readSingle(w.html).cfg, reasons = reasonsOf(w, clock);
   return [fixedRules(w), '', '# ' + label, '', '- 너는 이 단일 HTML 목업을 만들지 않은 독립 검토자임. 아래 파일과 스스로 돌린 명령으로만 판정함',
     '- 맡은 관점: ' + view, '- 파일을 고치지 않음. 이 폴더(review)에서는 받은 지시 파일만 엶', '', '## 볼 것',
     ...files.map((f) => '- ' + f), ...site, '- 기준: ' + path.join(HERE, 'gates.md') + ' 의 1절과 2절. 안내 문서의 기준은 단일 파일과 보고 JSON 의 사실임',
     '- 스크린샷은 이미지 보기 도구로 하나씩 열어 눈으로 봄. 원본과 단일 파일을 견주고, 둘 다 오류 화면이 아닌지 봄', ...shotsOf(w).map((f) => '  - ' + f),
     '', '## 판정에 쓰는 것', '- 명령 종료 코드와 보고 JSON 의 값. 단일 파일은 크니 통째로 읽지 않고 찾아 읽음', ...GUIDE_RULE,
     ...(blindRecording(w) ? ['- `compare.json` 의 `recording` 이 null 인 것은 녹화 파일의 요청에 자원 종류와 Accept 머리가 없어 도구가 연 문서를 가리지 못한 것임. 비교를 다시 돌려도 같으므로 결함으로 지적하지 않음. '
-      + (gapRecord(w) ? '녹화 틈은 아래의 대조 기록과 응답 표로 봄' : '`미확인: 녹화 틈` 으로 적고 승인을 막지 않음')] : []),
+      + '녹화 틈은 아래의 요청 목록과 응답 표로 직접 봄. 그것으로 가릴 수 없는 것은 `미확인: 녹화 틈` 으로 적고 승인을 막지 않음'] : []),
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음', '- 사용자만 풀 수 있는 것(실기기 확인, 견줄 그림이 없는 라이브 첫 화면)은 `미확인: <무엇>` 으로 적고 승인을 막지 않음',
-    ...(records.length ? ['- 관문 표가 장부에서 보라고 한 기록과 기준 개정', ...records.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '아래 파일과 명령을 직접 확인함.', '', w.evidence] : []), ...changed, '', ...ending(w.revs.review)].join('\n');
+    ...factsOf(w, clock), ...(reasons.length ? ['- 저자가 적은 사유와 기준 개정. 근거로 쓰지 않고 맞는지 직접 확인함', ...reasons.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
+    ...evidenceLines(w), ...changed, '', ...ending(w.revs.review)].join('\n');
 }
 function koreanText(w, [, label], changed, narrow) {
   return [fixedRules(w), '', '# ' + label, '', '- 너는 받는 팀 안내 문서의 한글 검수자임. 이 글을 처음 읽는 디자인 담당자의 눈으로 봄', '- 파일을 고치지 않음. 이 폴더(review)에서는 받은 지시 파일만 엶', '',
@@ -300,7 +320,7 @@ function koreanText(w, [, label], changed, narrow) {
     '## 지적할 것', '- 뜻이 둘로 읽히거나 앞뒤가 어긋나는 문장', '- 맞춤법과 비문, 번역투, 합쇼체가 아닌 문장', '- 받는 팀이 모르는 말: 단계와 관문 번호, 도구 이름, 작업 경로, 채우지 않은 `{ }` 칸',
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음',
     '- 뜻이 통하는 문장을 취향으로 바꾸자는 것은 `제안:` 으로 적고 ITERATE 의 까닭으로 삼지 않음',
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '', w.evidence] : []), ...changed, '', ...ending(w.revs.korean, narrow ? '위의 "어느 줄에 있든 지적하는 것" 만' : undefined)].join('\n');
+    ...evidenceLines(w), ...changed, '', ...ending(w.revs.korean, narrow ? '위의 "어느 줄에 있든 지적하는 것" 만' : undefined)].join('\n');
 }
 function writeSeatFiles(w, read) {
   keepVersion(w);
@@ -553,6 +573,10 @@ function eyeLines(w, seats) {
 // 미확인이라고 적은 부분만. "미확인 없음", "미확인 0건" 은 뺌
 const unknownIn = (r) => String(r.evidence || '').split(/\r?\n|;\s*|\.\s+/).filter((c) => /미확인/.test(c.replace(/미확인(인|한)?\s*(것|항목|화면)?(은|는|이|가)?\s*(0(?!\d)|없음)/g, ''))).map((c) => one(c).replace(/\.$/, '')).join('. ');
 const sizeOf = (x) => (typeof x.bytes !== 'number' ? '' : '(' + (x.code === 'design-small' ? '디자인 CSS ' : '') + num(x.bytes) + '바이트)');
+function countWords({ docs, list }) {
+  const n = (kind) => list.filter((r) => (r.kind === 'html') === (kind === 'html')).length;
+  return list ? '녹화에 든 요청은 ' + (docs ? 'HTML 응답 ' + n('html') + '건, ' : '') + 'API ' + n('api') + '건. ' : '';
+}
 // 장부에서 사용자에게 알릴 줄. 7단계 줄은 이 도구가 아는 것이라 뺌
 function noteLines(w, seats) {
   const rows = lastRows(readLedger(w.ledger).rows).filter((r) => r.step !== 7 && !/실기기/.test(r.item));
@@ -565,7 +589,7 @@ function noteLines(w, seats) {
   const said = seats.map((s) => ({ s, x: standing(w, s) })).filter(({ x }) => x && (x.now || x.verdict === 'ITERATE')).sort((a, b) => (a.x.verdict === 'APPROVE') - (b.x.verdict === 'APPROVE'));
   const [open, unseen] = [true, false].map((now) => said.filter(({ x }) => x.now === now).flatMap(({ s, x }) => points(x.text).map((p) => s.label + ': ' + cut(p, 160))));
   const left = (name, all) => all.length && '- ' + name + ': ' + few(all, 3) + (all.length > 3 ? '. 전문: `' + path.join(w.dir, 'seat-answers.md') + '`' : '');
-  const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 가리지 못함. ' + (gapRecord(w) ? '사람이 대조한 기록: ' + cut(gapRecord(w), 160) : '미확인');
+  const blind = blindRecording(w) && '- 녹화 틈: 녹화 파일로는 도구가 연 문서를 가리지 못함. ' + countWords(requestsOf(w)) + '빠진 요청이 있는지는 미확인';
   return [left('남은 지적', open), left('마지막 반대의 지적(그 뒤에 고친 판은 검토받지 않음)', unseen), blind, unasked.length && '- 묻지 않고 정함: ' + few(unasked, 8), advised.length && '- 권장값으로 정함: ' + few(advised, 8),
     undone.length && '- 하지 못한 것: ' + few(undone, 3), unknown.length && '- 미확인: ' + few(unknown, 3), warned.length && '- 빌드 경고: ' + few([...new Set(warned)], 5)].filter(Boolean);
 }
