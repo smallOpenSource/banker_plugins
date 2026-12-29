@@ -5,6 +5,7 @@
 $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
 $script:Builder = ''
 $script:NodeWhy = @()
+$script:Tried = $false
 $deck = Join-Path $script:NsDir 'a.pptx'
 $pyDeck = Join-Path $script:NsDir 'py.pptx'
 function Test-Made([string]$File) { return [IO.File]::Exists($File) -and (New-Object IO.FileInfo $File).Length -gt 0 }
@@ -91,7 +92,20 @@ function Test-Office {
   $profileUrl = ([uri](Join-Path $script:NsDir 'profile')).AbsoluteUri
   Invoke-New 120 'new' "`"$office`" `"-env:UserInstallation=$profileUrl`" --headless --convert-to pdf --outdir `"$($script:NsDir)`" `"$deck`""
   if ((Test-Made (Join-Path $script:NsDir 'a.pdf'))) { Say ok "$text. 표본 덱을 PDF 로 바꿈(pdf-ok)" }
-  else { Say no "${text}: 판만 확인, PDF 변환 미확인. PDF 가 나오지 않음($(Get-CodeText), 오류: $(Get-Why)). 직접 볼 명령: (PowerShell 에서) ``& `"$office`" --headless --convert-to pdf <덱.pptx>``" }
+  else { Say no "${text}: 판만 확인, PDF 변환 미확인. PDF 가 나오지 않음($(Get-CodeText), 오류: $(Get-Why)). 새 격리 프로필로 바꿔 본 결과임. 직접 볼 명령: (PowerShell 에서) ``& `"$office`" --headless --convert-to pdf <덱.pptx>``"; $script:Tried = $true }
+}
+
+# 글을 받아 두고, Write-Result 가 임시 폴더를 지웠는지 본 대로 "알아 둘 것" 의 끝에 넣음. 지우지 않은 폴더를 지웠다고 답한 일이 있음
+function Send-Result {
+  $console = [Console]::Out
+  $all = New-Object IO.StringWriter
+  [Console]::SetOut($all)
+  try { Write-Result } finally { [Console]::SetOut($console) }
+  $gone = if ([IO.Directory]::Exists($script:NsDir)) { "지우지 못함. 남은 경로: $($script:NsDir). 칠 명령: (PowerShell 에서) ``Remove-Item -Recurse -Force -LiteralPath '$($script:NsDir -replace "'", "''")'``" } else { '지움(지운 뒤 없는 것을 봄)' }
+  foreach ($line in ($all.ToString().TrimEnd() -split '\r?\n')) {
+    if ($line -eq '[보낼 글 끝]') { [Console]::Out.WriteLine("- 이 확인이 쓴 임시 폴더(표본 덱, 격리 프로필): $gone") }
+    [Console]::Out.WriteLine($line)
+  }
 }
 
 Test-Node
@@ -100,4 +114,11 @@ Test-Python
 Test-Office
 if (Test-ScriptBlocked) { Say note '이 PC 의 PowerShell 은 스크립트를 막아 `npm` 이 실행 정책 오류로 끝남. PowerShell 에서는 `npm.cmd` 로 치거나 cmd 에서 침' }
 Say note 'LibreOffice 는 선택이다. 없어도 덱을 만들고 verify_a4p.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다.'
-Write-Result
+# Write-Result 가 출력 인코딩을 되돌리므로, 끝줄까지 UTF-8 로 쓰고 여기서 되돌림
+$old = $script:NsOldEncoding
+$script:NsOldEncoding = New-Object Text.UTF8Encoding $false
+Send-Result
+# 이 스킬만의 마지막 줄. 변환이 안 되자 명령을 짜서 두 번 더 해 보고, 그때 만든 폴더를 지우지 않고 지웠다고 적은 일이 있어, 지시를 출력의 맨 끝에 둠
+if ($script:Tried) { [Console]::Out.WriteLine('[적을 때] PDF 변환은 위에 적은 대로 이미 새 격리 프로필로 해 봤음. 덱을 만들거나 변환 명령을 짜서 다시 해 보지 않고 위의 글로 보고함') }
+[Console]::Out.WriteLine('[적을 때] 지웠다는 말은 그 경로를 지운 명령이 종료 0 인 것만 적고, 따로 만든 임시 폴더가 남았으면 그 경로를 적음')
+try { [Console]::OutputEncoding = $old } catch { }

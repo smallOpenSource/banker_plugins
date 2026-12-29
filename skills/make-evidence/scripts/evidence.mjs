@@ -121,7 +121,7 @@ function cmdWorktree(a) {
 
 async function cmdBug(a) {
   const r = await runBug({ wt: resolve(need(a, "worktree")), name: need(a, "name"), kind: a.kind, baseline: a.baseline && resolve(a.baseline), timeoutS: seconds(a.timeout, 300), argv: a.rest, shell: !!a.shell });
-  say([`bug: log=${r.log}${r.patch ? ` patch=${r.patch}` : ""}`, ...r.toRepo.map((p) => `WARN 링크한 폴더가 원래 트리를 가리킴: ${p}`), ...r.metrics.map((m) => `METRIC ${m}`)]);
+  say([`bug: log=${r.log}${r.patch ? ` patch=${r.patch}` : ""}`, ...r.toRepo.map((p) => `WARN 링크한 폴더가 원래 트리를 가리킴: ${p}`), ...r.unread.map((l) => `WARN 읽지 못한 판정 줄: ${l}`), ...r.metrics.map((m) => `METRIC ${m}`)]);
   return r.unchanged ? 0 : 1;
 }
 

@@ -1,0 +1,160 @@
+// What the last answer says of the build, from what was recorded instead of from memory. One report said "ralph was not
+// called" of a run whose ralph had approved it later, and "no baseline from before the change" beside the gates that had
+// run before it: both were the model's own words, written early or taken from the baseline of `omc ralph verify`.
+//   buildFacts    at the build's end: whether ralph was called, what had changed before it, and when the gates of stage 5 ran
+//   settled       the events with the entries of the build those facts have overtaken written again
+//   settledWords  a stage's words without a sentence that denies a baseline the runner took before the change
+// The events themselves stay as they were written. What cannot be told is null, and then nothing is said. Pure Node.
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { changedSinceStart } from "./chain-early.mjs";
+import { sessionFiles } from "./chain-resume.mjs";
+
+const PATCHED = /\*\*\* (?:Add|Update|Delete) File: (.+?)(?=(?<!\\)\\[nr]|[\r\n"'`]|$)/g;
+const EDITS = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/;
+// Without a Skill tool the skill is followed from its file.
+const READ_RALPH = /[\\/](?:banker-)?ralph[\\/]+SKILL\.md/;
+export const slashes = (p) => { const s = String(p).replace(/\\+/g, "/"); return /^[a-z]:/i.test(s) ? s.toLowerCase() : s; };
+const time = (t) => Date.parse(t) || 0;
+const parsed = (line) => { try { return JSON.parse(line) || {}; } catch { return {}; } };
+
+// One row as { edits: [{ path, id }], ralph, failed: [id] }.
+function claudeRow(row) {
+  const parts = Array.isArray(row.message?.content) ? row.message.content : [];
+  const calls = parts.filter((c) => c?.type === "tool_use");
+  return { edits: calls.filter((c) => EDITS.test(c.name)).map((c) => ({ id: c.id, path: slashes(c.input?.file_path ?? c.input?.notebook_path ?? "") })),
+    ralph: calls.some((c) => (c.name === "Skill" ? /^(?:[\w-]+:)?ralph$/.test(c.input?.skill ?? "") : READ_RALPH.test(JSON.stringify(c.input ?? ""))))
+      || /<command-name>\/(?:[\w-]+:)?ralph</.test(typeof row.message?.content === "string" ? row.message.content : ""),
+    failed: parts.filter((c) => c?.type === "tool_result" && c.is_error).map((c) => c.tool_use_id) };
+}
+export const codexEdits = (text) => [...text.matchAll(PATCHED)].map((m) => slashes(m[1].trim()));
+function codexRow({ payload }) {
+  const text = [payload?.input, payload?.arguments].filter((x) => typeof x === "string").join("\n");
+  return { edits: codexEdits(text).map((path) => ({ path })), failed: [],
+    ralph: /ralph-state\.mjs[\\"']*\s+start\b/.test(text) || READ_RALPH.test(text) };
+}
+
+// This session's own edits and its first call of ralph since `since`. `whole`: the record goes back that far.
+function sessionOf(since, codex, env) {
+  try {
+    const rows = sessionFiles(codex, env).flatMap((f) => readFileSync(f, "utf8").split("\n")).filter((l) => l.trim()).map(parsed);
+    const read = rows.map((r) => ({ at: time(r.timestamp), ...(codex ? codexRow(r) : claudeRow(r)) }));
+    const mine = read.filter((r) => r.at >= since), failed = new Set(mine.flatMap((r) => r.failed));
+    return { whole: read.some((r) => r.at > 0 && r.at <= since), ralphAt: mine.find((r) => r.ralph)?.at ?? null,
+      edits: mine.flatMap((r) => r.edits.filter((e) => !failed.has(e.id)).map((e) => ({ at: r.at, path: e.path }))) };
+  } catch {
+    return { whole: false, ralphAt: null, edits: [] };
+  }
+}
+
+// When each product file that differs from the start was first seen changed: by an edit of the session, or by its own time.
+function touchedFiles(meta, since, edits) {
+  const root = slashes(meta.repo).replace(/\/$/, "");
+  const own = (file) => { try { return [lstatSync(file).mtimeMs].filter((t) => t >= since); } catch { return []; } };
+  return changedSinceStart(meta.repo, meta.tree).map(({ path }) => {
+    const full = slashes(`${root}/${path}`);
+    const by = edits.filter((e) => e.path === full || (path.endsWith("/") && e.path.startsWith(full))).map((e) => e.at);
+    return { path, edited: by.length ? Math.min(...by) : null, at: Math.min(Infinity, ...by, ...own(join(meta.repo, path))) };
+  }).filter((f) => f.at < Infinity);
+}
+
+// `early`: every gate has a record of iteration 0 that ended before the first change.
+function baselineOf(records, first, whole) {
+  const base = records.filter((r) => r.kind === "observed" && r.iter === 0 && typeof r.id === "string" && time(r.endedAt));
+  if (!base.length) return null;
+  const ids = [...new Set(base.map((r) => r.id))], before = base.filter((r) => time(r.endedAt) <= first);
+  const early = ids.every((id) => before.some((r) => r.id === id));
+  const shown = early ? before : base;
+  return { early: early && !whole ? null : early, gates: ids.map((id) => ({ id, verdict: shown.filter((r) => r.id === id).at(-1).verdict })) };
+}
+
+/** The facts of a build that ends now: { called, direct: [path], all, byHand, baseline }, or null. `records`: the lines of evidence.md. */
+export function buildFacts(meta, events, records, env = process.env) {
+  const since = time(events.find((e) => e.stage === "build" && e.status === "started")?.t);
+  if (!since || !meta.repo || !meta.tree) return null;
+  const { whole, ralphAt, edits } = sessionOf(since, meta.runtime === "codex", env);
+  const files = touchedFiles(meta, since, edits), direct = files.filter((f) => ralphAt !== null && f.at < ralphAt);
+  return { called: whole ? ralphAt !== null : null, direct: whole ? direct.map((f) => f.path).slice(0, 20) : [], all: direct.length === files.length,
+    byHand: direct.some((f) => f.edited !== null && f.edited < ralphAt), baseline: baselineOf(records, Math.min(Infinity, ...files.map((f) => f.at)), whole) };
+}
+
+const factsIn = (events) => events.filter((e) => e.stage === "build" && e.built);
+// A build done again in another session cannot tell the order any more: what the first one could tell stands.
+const baselineIn = (events) => {
+  const all = factsIn(events).map((e) => e.built.baseline).filter(Boolean);
+  return all.filter((b) => b.early !== null).at(-1) ?? all.at(-1) ?? null;
+};
+
+// ── ralph ────────────────────────────────────────────────────────────────────
+
+const plain = (s) => String(s ?? "").replace(/[`"'*]/g, "").replace(/(?:[\w-]+:|\/|\$)(?=ralph\b)/g, "");
+const NOT_CALLED = /(?<![\w-])ralph(?![\w-])(?:\s*(?:스킬|루프))?\s*(?:(?:을|를|은|는|도)\s*)?(?:따로\s*|직접\s*)?(?:(?:부르|호출하|거치|쓰|돌리|사용하)지\s*(?:않|못)|(?:의\s*)?(?:호출|단계)?\s*(?:을|를)?\s*(?:미호출|생략)|없이)/i;
+const BY_HAND = /직접\s*(?:구현|작성|고침|고쳤|수정)/;
+const deniesRalph = (c) => NOT_CALLED.test(plain(c.item)) || (BY_HAND.test(c.item) && NOT_CALLED.test(plain(c.why)));
+const APPROVED = "완료 검토는 ralph 의 검토자가 승인함";
+const isApproval = (e) => e.stage === "build" && e.verdict?.by === "ralph-reviewer" && e.verdict.result === "APPROVE";
+const sentences = (s) => String(s ?? "").split(/(?<=[.。])\s+/).filter((x) => x.trim());
+const joined = (parts) => parts.filter(Boolean).map((p) => p.trim().replace(/\.$/, "")).join(". ");
+const others = (why) => sentences(why).filter((s) => !/ralph(?![\w-])/i.test(s)).join(" ");
+
+// The entry the facts themselves make, or null when ralph was called before anything changed or nothing is known.
+function ralphEntry(built, approved, whys) {
+  if (built?.called === false) {
+    return { item: "ralph 를 부르지 않고 구현함", ref: "events.jsonl", why: joined(["세션 기록에 ralph 를 부른 자리가 없음",
+      approved ? "장부의 ralph-reviewer 승인은 세션이 적은 것이고 ralph 에서 나온 것이 아님" : "", whys.length ? `세션이 적은 까닭: ${whys.join(". ")}` : ""]) };
+  }
+  if (!built?.called || !built.direct.length) return null;
+  const how = built.byHand ? `구현${built.all ? "은" : " 일부는"} 세션이 직접 했고` : "ralph 를 부르기 전에 제품 파일이 바뀌었고";
+  return { item: `${how}, ${approved ? APPROVED : "ralph 검토자의 승인 기록은 없음"}`, ref: built.direct[0],
+    why: joined([`ralph 를 부르기 전에 바뀐 파일: ${built.direct.join(", ")}`, ...whys.map(others)]) };
+}
+
+/** The events as the report shows them: entries of the build that say ralph was not called, or that there is no baseline, as the facts now stand. */
+export function settled(events) {
+  const at = events.map((e) => e.stage === "build" && e.built && e.built.called !== null).lastIndexOf(true);
+  const approvedAt = events.map(isApproval).lastIndexOf(true), early = baselineIn(events)?.early === true;
+  const stale = (e) => (e.stage === "build" ? (e.checklist ?? []).filter(deniesRalph) : []);
+  const fact = ralphEntry(events[at]?.built, approvedAt >= 0, [...new Set(events.flatMap(stale).map((c) => c.why).filter(Boolean))]);
+  const again = (c) => ({ ...c, item: `구현은 세션이 직접 했고, ${APPROVED}`, why: joined([others(c.why), "처음에는 ralph 를 부르지 않았다고 적었고, 그 뒤에 ralph-reviewer 의 승인이 기록됨"]) });
+  return events.map((e, i) => {
+    if (e.stage !== "build" || !(e.checklist?.length || (fact && i === at))) return e;
+    const kept = (e.checklist ?? []).flatMap((c) => {
+      if (deniesRalph(c)) return fact ? [] : [approvedAt > i ? again(c) : c];
+      if (!early) return [c];
+      const item = trimmed(c.item);
+      return item ? [{ ...c, item, ...(c.why ? { why: trimmed(c.why) } : {}) }] : [];
+    });
+    return { ...e, checklist: fact && i === at ? [fact, ...kept] : kept };
+  });
+}
+
+// ── baseline ─────────────────────────────────────────────────────────────────
+
+// "기준선은 구현 뒤에 기록되어 ...", "구현 전후 회귀 비교는 하지 못함". What names the baseline of ralph alone, and denies no comparison, is true.
+const LATE = /(?:기준선|baseline)(?:\s*기록)?\s*(?:은|는|이|가|을|를|도)?\s*(?:구현|변경|수정)\s*(?:뒤|후|이후)(?:에야|에)?\s*(?:기록|적|잼|잰|측정|만들|돌|돎|씀)/i;
+const NO_COMPARE = /(?:기준선|baseline|(?:구현|변경|수정)\s*전후)[^.]*비교[^.]*(?:못|불가|없)/i;
+const OF_RALPH = /ralph|write-baseline|feedback-baseline/i;
+const denies = (s) => NO_COMPARE.test(s) || (LATE.test(s) && !OF_RALPH.test(s));
+
+// The text without its sentences that deny the baseline; of a sentence with more in it only that part goes.
+function trimmed(text) {
+  if (!denies(String(text ?? ""))) return text;
+  return sentences(text).map((s) => {
+    if (!denies(s)) return s;
+    const left = s.split(/(?<=[,;])\s+/).filter((part) => !denies(part)).join(" ").trim().replace(/[,;]$/, "");
+    return left && !/[.。]$/.test(left) ? `${left}.` : left;
+  }).filter(Boolean).join(" ");
+}
+
+/** A stage's words, without what the baseline of the gates proves wrong. */
+export const settledWords = (text, events) => (text && baselineIn(events)?.early === true ? trimmed(text) : text);
+
+const VERDICT = { pass: "통과", fail: "실패", timeout: "시간 초과" };
+const WHEN = { true: "구현 전에 돌림", false: "첫 변경 뒤에 돌아 구현 전 상태가 아님", null: "구현 전에 돌았는지는 확인하지 못함" };
+/** The line of the last answer on the baseline, or none when the runner kept no record of it. */
+export function baselineLine(events, codex) {
+  const base = baselineIn(events);
+  if (!base) return [];
+  return [`- 기준선: 5단계 게이트(\`05-baseline.md\`)를 ${WHEN[base.early]}. ${base.gates.map((g) => `${g.id} ${VERDICT[g.verdict] ?? g.verdict}`).join(", ")}`
+    + `${codex ? "" : ". `omc ralph verify` 의 기준선은 이것과 다른 기록임"}`];
+}

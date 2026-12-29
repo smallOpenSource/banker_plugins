@@ -387,15 +387,15 @@ const outsideOf = (d, rows) => rows.map((r) => r.cleanup).filter((p) => typeof p
 async function reportFor(d, ctx) {
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
-  const { notes, problem } = readNotes(d);
-  const built = buildReport({ ...c, d, st, notes, files: treeFiles(c.snap, c.state.head, ctx.env), outside: outsideOf(d, c.rows), max: MAX_CYCLES });
+  const { notes, problem, saidNone } = readNotes(d);
+  const built = buildReport({ ...c, d, st, notes, saidNone, files: treeFiles(c.snap, c.state.head, ctx.env), outside: outsideOf(d, c.rows), max: MAX_CYCLES });
   return { ...built, problem, finished: Boolean(c.state.finished) };
 }
 
 async function report(o, ctx) {
   const { d } = runFolder(o.dir, ctx, KIND);
-  const { short, missing, problem, finished } = await reportFor(d, ctx);
-  const gaps = missing.length ? `"기록 없음" 으로 남은 칸: ${missing.join(", ")}. 아는 것이 있으면 ${join(d, "notes.md")} 에 아래 꼴로 더하고 report 를 다시 실행함\n${JSON.stringify(Object.fromEntries(missing.map((k) => [k, NOTES[k]])))}` : null;
+  const { short, missing, blank, problem, finished } = await reportFor(d, ctx);
+  const gaps = missing.length ? `"기록 없음" 으로 남은 칸: ${missing.join(", ")}. 아는 것이 있으면 ${join(d, "notes.md")} 에 아래 꼴로 더하고 report 를 다시 실행함${blank.length ? `. 적을 것이 없었으면 [] 로 적는 칸: ${blank.join(", ")}` : ""}\n${JSON.stringify(Object.fromEntries(missing.map((k) => [k, NOTES[k]])))}` : null;
   const lines = [problem, finished ? null : "아직 finish 를 거치지 않음. 끝낼 것이면 finish 를 먼저 실행함", gaps].filter(Boolean);
   const draft = short("온전한 보고서: cleanup 이 파일로 남기고 경로를 적음");
   return [{ text: `${lines.map((l) => `${l}\n`).join("")}\n[초안]\n${draft}\n[초안 끝]\n다음: 아직 보내지 않고 ${command("cleanup", d)} 를 실행함. 보낼 글은 그 명령이 냄\n` }, 0];

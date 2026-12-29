@@ -5,9 +5,10 @@
  * the keys of NOTES); a key it left out reads "기록 없음" and stops nothing.
  *
  *   treeFiles(snap, base, env)        { path: { hash, untracked } } of what differs from the commit `base`, or null
- *   readNotes(d)                      { notes, problem }: notes.md as lists of lines; an unreadable file is no notes
- *   buildReport(run)                  { short(lastLine), full, missing }: the text to send, the whole report, and the
- *                                     NOTES keys it wants and lacks
+ *   readNotes(d)                      { notes, problem, saidNone }: notes.md as lists of lines; an unreadable file is
+ *                                     no notes. saidNone: the keys it gives as [], so there was none
+ *   buildReport(run)                  { short(lastLine), full, missing, blank }: the text to send, the whole report, the
+ *                                     NOTES keys it wants and lacks, and those of them that [] answers
  *   reportPlaces(d, ctx)              the files the report of run folder d may be in, the first the one to use
  *   savedReport(places)               { file, short } of a report an earlier cleanup saved, or null
  *   saveReport(places, made, ctx)     { file, short }, or a stop naming why it could not be written
@@ -79,7 +80,7 @@ export function readNotes(d) {
   if (!text.trim()) return { notes: empty, problem: null };
   try {
     const got = JSON.parse(text.replace(/^\uFEFF/, "").replace(/^\s*```\w*\r?\n([\s\S]*?)\r?\n```\s*$/, "$1"));
-    return { notes: Object.fromEntries(Object.keys(NOTES).map((k) => [k, linesOf(got?.[k])])), problem: null };
+    return { notes: Object.fromEntries(Object.keys(NOTES).map((k) => [k, linesOf(got?.[k])])), problem: null, saidNone: Object.keys(NOTES).filter((k) => Array.isArray(got?.[k]) && !got[k].some(asLine)) };
   } catch (e) {
     return { notes: empty, problem: `notes.md 를 JSON 으로 읽지 못함: ${e.message.split("\n")[0]}` };
   }
@@ -222,7 +223,7 @@ function riskLines(rows, notes) {
   return [...orNone([...notes.risks, ...open]), ...(left.length ? [`- 돌리지 않은 시나리오: ${left.join(", ")}(까닭은 행렬)`] : [])];
 }
 
-export function buildReport({ d, state, evidence, rows, st, files, notes, outside, max }) {
+export function buildReport({ d, state, evidence, rows, st, files, notes, saidNone = [], outside, max }) {
   const short = shortener(d, state.repo);
   const observed = evidence.filter((r) => r.kind === "observed");
   const all = failuresOf(observed.filter((r) => ofGoal(state.gates, r)), rows, short, state.gates);
@@ -231,10 +232,14 @@ export function buildReport({ d, state, evidence, rows, st, files, notes, outsid
   const diff = changes(state.files, files);
   const told = Object.fromEntries(Object.entries(notes).map(([k, l]) => [k, l.map(short)]));
   const said = [...evidence.filter((r) => r.kind === "reported").map((r) => `${r.id} 순환 ${r.iter}: ${cell(short(r.text))}`), ...told.reported];
-  const wants = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, harness: mended.length > 0, fixes: !diff || diff.changed.length > 0 };
+  // must: the records call for a line. may: they cannot show there was none, so only [] in notes.md says it. A key in
+  // neither reads "없음" by the records alone: no failure seen, or one tree from the first run to now.
+  const must = { criteria: true, boundary: true, risks: true, decide: state.finished?.end !== "complete", diagnosis: failures.length > 0, harness: mended.length > 0, fixes: !diff || diff.changed.length + diff.lost.length > 0, reported: false };
+  const may = { decide: true, fixes: new Set(observed.map((r) => r.fingerprint)).size > 1, reported: !said.length };
+  const wants = Object.fromEntries(Object.keys(must).map((k) => [k, must[k] || (may[k] === true && !saidNone.includes(k))]));
   const missing = Object.keys(wants).filter((k) => wants[k] && !told[k].length);
   const run = { d, state, rows, st, outside, max, short, observed, failures, mended, probes, told, said, tree: treeLines(diff), none: (k) => (wants[k] ? NONE : "없음") };
-  return { short: (last) => shortText(run, last), full: fullText(run), missing };
+  return { short: (last) => shortText(run, last), full: fullText(run), missing, blank: missing.filter((k) => !must[k]) };
 }
 
 // What the user reads: each line stands for a section of the file its last line names.
@@ -247,7 +252,7 @@ function shortText({ state, rows, st, outside, observed, failures, mended, told,
     `- ${tree.brief}`,
     `- 시나리오: ${countLine(rows, observed)}`,
     `- 관측(실행기가 잰 것): ${seenLine(state.gates, observed)}`,
-    `- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): ${brief(said, "없음")}`,
+    `- 신고(실행기를 거치지 않은 말. 판정에 쓰지 않음): ${brief(said, none("reported"))}`,
     `- 남은 위험: ${brief(told.risks, none("risks"))}`,
     `- 사용자가 정할 것: ${brief(told.decide, none("decide"))}`,
     ...(outside.length ? [`- 지우지 않은 정리 경로: ${some(outside.map(code), 5)}`] : []),
@@ -262,7 +267,7 @@ function fullText({ d, state, rows, st, outside, max, short, observed, failures,
     "", "## 목표와 성공 기준", `- 목표 게이트: ${state.gates.join(", ")}`, ...part("criteria", "성공 기준"), LIMITS, ...part("boundary", "적용한 안전 경계"),
     "", "## 시나리오 행렬", ...(rows.length ? [...TABLE, ...rows.map((r) => rowLine(r, short))] : [`- ${NONE}`]),
     "", "## 실행한 명령(관측)", ...orNone(commandLines(observed, short)),
-    "", "## 신고(판정에 쓰지 않음)", ...(said.length ? said : ["없음"]).map((l) => `- ${l}`),
+    "", "## 신고(판정에 쓰지 않음)", ...(said.length ? said : [none("reported")]).map((l) => `- ${l}`),
     "", "## 찾은 실패", ...(failures.length ? failures.map((f) => f.line) : ["관측한 실패 없음"]).map((l) => `- ${l}`),
     ...mended.map((f) => `- 세지 않음, ${MENDED}: ${f.line}`), ...(mended.length || told.harness.length ? part("harness", "하네스 잔해") : []),
     ...commandLines(probes, short).map((l) => `- 세지 않음, 목표 게이트도 시나리오도 아닌 기록: ${l}`), ...part("diagnosis", "진단"),

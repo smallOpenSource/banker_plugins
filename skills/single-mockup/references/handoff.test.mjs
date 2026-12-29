@@ -458,7 +458,34 @@ test('마지막 회차 뒤에 파일을 고쳤으면 좌석을 더 부르지 않
   fs.writeFileSync(s.at('out', 'handoff.md'), '몰래 고친 안내\n');
   const end = run(s, '--fixed', '다섯 번 고침');
   assert.deepStrictEqual([end.status, end.json.confirmed, sum(s)], [0, false, null], end.text);
-  assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 합의 못 함: 독립 검토 5회차까지 반대가 남음\. 그 뒤에 고친 판은 검토받지 않음[\s\S]*지금 판의 답 없음[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
+  assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 합의 못 함: 독립 검토 5회차까지 반대가 남음\. 그 뒤에 고친 판은 검토받지 않음[\s\S]*1번 APPROVE\(안내를 고치기 전 판의 답\), 2번 ITERATE\(안내를 고치기 전 판의 답\)[\s\S]*- 마지막 반대의 지적\(그 뒤에 고친 판은 검토받지 않음\): 독립 검토 2: 안내 2절/);
+  assert.doesNotMatch(letter(end.text), /- 남은 지적/);
+});
+
+// 2026-12-29 Windows 의 세션(241w): 독립 검토 셋이 그림을 모두 열고 승인했는데, 그 뒤 안내의 글만 고치자 눈으로 안 봤다고 하고 풀린 지적을 남은 것으로 냄
+test('안내의 글만 바뀐 판에서는 앞 판의 판정과 그림을 연 기록을 쓰고, 뒤에 승인한 지적은 남은 것으로 내지 않음. 그림이나 단일 파일이 바뀌면 세지 않음', (t) => {
+  const told = (change) => {
+    const s = setup(t);
+    PAIRS.forEach((f) => fs.writeFileSync(s.at('out', 'shots', f), f));
+    const due = jobs(run(s).text);
+    Object.keys(due).forEach((seat) => seatSays(s, seat, due[seat], says(s, seat, seat === 'review-1' ? 'ITERATE' : 'APPROVE', seat === 'review-1' ? '지적: 주소가 드러남' : undefined), { views: PAIRS }));
+    run(s);
+    guideOf(s, '주소를 뺀 안내\n');
+    approveAll(s);
+    against(s, 5, 'korean-2');
+    guideOf(s, '다섯 번 고친 안내\n');
+    change(s);
+    return letter(run(s, '--fixed', '문장을 고침', '--incomplete', '사용자 지시: 여기까지 해 주세요').text);
+  };
+  const same = told(() => {});
+  assert.match(same, /검토 판정: 독립 검토 3명 모두 APPROVE\(안내를 고치기 전 판의 답\)\. 한글 검수 1번 APPROVE/);
+  assert.match(same, /눈으로 견준 화면: index\.html, about\.html$/m);
+  assert.doesNotMatch(same, /눈으로 안 본|주소가 드러남|- 남은 지적/);
+  assert.match(same, /마지막 반대의 지적[^\n]*: 한글 검수 2: 안내 2절/);
+  assert.match(told((s) => fs.writeFileSync(s.at('out', 'shots', '1-original-1.png'), '다시 찍은 그림')), /눈으로 안 본 화면\(미확인\): index\.html, about\.html/);
+  const rebuilt = told((s) => build(s, '<!DOCTYPE html>고친 목업\n'));
+  assert.match(rebuilt, /독립 검토 3명 모두 APPROVE\(앞 빌드의 답\)/);
+  assert.match(rebuilt, /눈으로 안 본 화면\(미확인\): index\.html, about\.html/);
 });
 
 // 2026-12-28 Windows 세션(235w): 한글 검수가 문장을 하나 고칠 때마다 이미 승인한 독립 검토 3명을 다시 불러, 독립 검토를 18번 부르고도 끝나지 않음
@@ -517,6 +544,37 @@ test('다시 보는 좌석에게 앞에서 답한 판과 다른 줄만 보임. �
   build(s, '<!DOCTYPE html>다른 목업\n');
   run(s);
   assert.doesNotMatch(told('review-2'), /다른 줄/, '단일 파일이 바뀜');
+});
+
+test('한글 검수는 3회차부터 바뀐 줄과 앞 지적만 판정하게 함. 새로 뜬 좌석에도 같은 지시를 주고, 다른 줄을 가릴 수 없으면 전체를 보게 함', (t) => {
+  const s = setup(t), told = (seat) => fs.readFileSync(s.at('review', seat + '.md'), 'utf8');
+  const objects = (note) => { const due = jobs(run(s).text); assert.deepStrictEqual(Object.keys(due), SEATS.slice(3)); SEATS.slice(3).forEach((seat) => seatSays(s, seat, due[seat], says(s, seat, seat === 'korean-1' ? 'ITERATE' : 'APPROVE', seat === 'korean-1' ? note : '지적: 없음\n제안: 다른 말'), { id: 'new' + s.n })); };
+  guideOf(s, '여는 법\n첫 글\n고치는 법\n');
+  approveAll(s);
+  objects('지적: 첫 글. 뜻이 둘로 읽힘');
+  guideOf(s, '여는 법\n둘째 글\n고치는 법\n');
+  run(s);
+  assert.doesNotMatch(told('korean-1'), /이번에 판정할 것/, '2회차까지는 전체');
+  objects('지적: 둘째 글. ledger.jsonl 이 드러나 ITERATE');
+  run(s);
+  assert.doesNotMatch(told('korean-3'), /이번에 판정할 것/, '이 판의 반대는 이 판의 지시를 바꾸지 않음');
+  guideOf(s, '여는 법\n셋째 글\n고치는 법\n');
+  assert.match(run(s).text, /\(3회차, 최대 5회차\)/);
+  for (const seat of SEATS.slice(3)) {
+    const text = told(seat), part = /## 이번에 판정할 것\(3회차\)\n([\s\S]*?)\n\n## 답/.exec(text)[1];
+    assert.match(part, /처음 보는 좌석도 전체가 아니라[\s\S]*바뀌지 않은 줄에서 새로 찾은 것은 `제안:`[\s\S]*어느 줄에 있든 지적하는 것: 사실이 틀린 문장, 채우지 않은 `\{ \}` 칸, 드러난 작업 경로나 내부 주소/);
+    assert.ok(part.endsWith('### 바뀐 줄\n앞 판: 둘째 글\n지금: 셋째 글\n\n### 앞 지적\n- 둘째 글. (뺌) 이 드러나 (뺌)'), part);
+    assert.doesNotMatch(text, /이 좌석으로 답한 적이 없으면 전체를 봄|기준을 실제로 어긴 것만/);
+    assert.match(text, /바뀌지 않은 곳에서 새로 찾은 것은 위의 "어느 줄에 있든 지적하는 것" 만 지적으로 냄/);
+  }
+  assert.doesNotMatch(told('review-1'), /이번에 판정할 것/);
+  guideOf(s, '고치는 법\n셋째 글\n여는 법\n');
+  run(s);
+  assert.doesNotMatch(told('korean-1'), /이번에 판정할 것/, '차례가 바뀜');
+  guideOf(s, '여는 법\n둘째 글\n고치는 법\n');
+  fs.writeFileSync(s.at('review', 'evidence.md'), 'out/compare.json 의 browser.detail[0]');
+  run(s);
+  assert.match(told('korean-1'), /### 바뀐 줄\n없음\n\n### 앞 지적\n- 둘째 글/, '근거만 더한 판');
 });
 
 test('한글 검수가 마지막 회차에 닿은 뒤 안내를 고쳤으면 독립 검토를 더 부르지 않고 끝냄. 고치지 않았으면 독립 검토까지 받아 확정함', (t) => {

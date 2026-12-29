@@ -70,7 +70,7 @@ Codex(`"modelCheck": "none"` 을 꼭 넣는다):
    - 한 회차는 한 번만 집계한다. `round.json` 이 있으면 `tally` 가 종료 2 로 거부한다.
    - 적용에서 `from` 이 정확히 한 번 나오지 않으면 SKIP 과 까닭이 나온다. SKIP 은 결정 목록에 들어가지 않아 다음 회차에 다시 볼 수 있다.
 5. 기록: `tally` 가 `$R/round.json`(좌석별 모델과 노력, 좌석이 밝힌 모델, 후보별 표와 결정, 적용 수, SKIP, 새 합의 수)과 `$P/decided.json` 을 쓴다. 새 합의 수는 실제로 적용한 수다(채택했으나 SKIP 된 것은 세지 않음).
-   - 답에 JSON 배열이 없거나, `MODEL:` 줄이 고른 모델과 다른 계열인(`"modelCheck": "none"` 이면 보지 않음) 좌석은 세지 않는다. 센 좌석이 3개보다 적으면 `merge`, `tally` 가 종료 1 과 다시 띄울 좌석을 낸다. 그 좌석만 같은 모델과 노력으로 다시 띄운다.
+   - 답에 JSON 배열이 없거나, `MODEL:` 줄이 고른 모델과 다른 계열인(`"modelCheck": "none"` 이면 보지 않음) 좌석, 표를 빠뜨렸거나 읽을 수 없게 낸 투표 좌석(`unreadable votes`)은 세지 않는다. 센 좌석이 3개보다 적으면 `merge`, `tally` 가 종료 1 과 다시 띄울 좌석을 낸다. 그 좌석만 같은 모델과 노력으로 다시 띄운다.
    - 다시 띄운 좌석도 `reply names <다른 모델>` 로 빠지면 이 PC 의 설정이 하위 에이전트의 모델을 정한 것이다(`CLAUDE_CODE_SUBAGENT_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` 등). 더 띄우지 않는다. `seats.json` 에서 그 모델로 적은 제안, 투표 좌석의 `model` 을 좌석이 밝힌 모델로 고치고 같은 명령을 다시 돌린다. 바꾼 것은 보고에 적는다.
    - 다음 회차의 좌석에게 `$P/decided.json` 을 읽게 해 결정한 항목을 다시 제안하지 않게 한다.
 

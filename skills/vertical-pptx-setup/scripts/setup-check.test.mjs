@@ -12,7 +12,9 @@ import { pwshEnv } from "../../../scripts/test-fixtures/pwsh-env.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
-const kit = new Kit(HERE);
+const kit = new Kit(HERE, { after: /^(?:\[적을 때\] [^\r\n]*\r?\n)+$/ });
+const RETRY = /^\[적을 때\] PDF 변환은 [^\n]*이미 새 격리 프로필로 해 봤음\. [^\n]*다시 해 보지 않고/m, WIPED = /^\[적을 때\] 지웠다는 말은 그 경로를 지운 명령이 종료 0 인 것만 적고, [^\n]*남았으면 그 경로를 적음\r?\n$/m;
+const GONE = /^이 확인이 쓴 임시 폴더\(표본 덱, 격리 프로필\): 지움\(지운 뒤 없는 것을 봄\)$/;
 after(() => kit.close());
 const OPTIONAL = /^LibreOffice 는 선택이다\. 없어도 덱을 만들고 verify_a4p\.mjs 로 검증할 수 있고, PDF 와 그림으로 보는 확인만 못 한다\.$/;
 
@@ -48,12 +50,21 @@ for (const shell of RUNNERS) {
     has(out.ok, /^LibreOffice 26\.2\.1\.2 .*pdf-ok\)$/);
     assert.deepEqual([out.if, out.no], [[], []]);
     has(out.note, OPTIONAL);
+    // 임시 폴더가 정말 없는지는 kit.check 가 봄. 글에는 스크립트가 본 결과가 있고, 변환이 됐으면 다시 하지 말라는 줄은 없음
+    assert.match(out.note.at(-1), GONE);
+    assert.match(out.text, WIPED);
+    assert.doesNotMatch(out.text, RETRY);
   });
 
   test(`${shell}: 판만 답하고 PDF 를 내지 않는 soffice 는 된다고 적지 않음`, () => {
-    const out = kit.check(shell, { fresh: [kit.bin(["node", "npm", "soffice"], { ...tools(GLOBAL), "soffice -env*": { out: "Error: source file could not be loaded\n", code: 1 } })] });
-    has(out.no, /^LibreOffice 26\.2\.1\.2 .*판만 확인, PDF 변환 미확인\. PDF 가 나오지 않음\(종료 1, 오류: Error: source file could not be loaded\)/);
+    const dir = kit.bin(["node", "npm", "soffice"], { ...tools(GLOBAL), "soffice -env*": { out: "Error: source file could not be loaded\n", code: 1 } }), out = kit.check(shell, { fresh: [dir] });
+    has(out.no, /^LibreOffice 26\.2\.1\.2 .*판만 확인, PDF 변환 미확인\. PDF 가 나오지 않음\(종료 1, 오류: Error: source file could not be loaded\)\. 새 격리 프로필로 바꿔 본 결과임\. 직접 볼 명령: /);
     hasNot(out.ok, /LibreOffice/);
+    // 모델이 변환을 두 번 더 짜서 돌리고 지우지 않은 폴더를 지웠다고 적은 일이 있음. 지시는 보낼 글 밖, 출력의 끝에 둠
+    if (WIN || shell !== "powershell") assert.equal(kit.ran(dir).filter((l) => l.startsWith("soffice -env")).length, 1);
+    assert.match(out.text.slice(out.text.indexOf("[보낼 글 끝]")), RETRY);
+    assert.match(out.text, WIPED);
+    assert.match(out.note.at(-1), GONE);
   });
 
   test(`${shell}: 빌더가 없으면 칠 명령을, 하나만 있으면 충분하다고 적고 LibreOffice 는 선택이라고 적음`, () => {
@@ -141,6 +152,24 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${shell}: n
   hasNot(kit.check(shell, { fresh, env: { XDG_CACHE_HOME: cache } }).note, /brew 로 깔지 않음/);
 });
 
+// 진짜로 못 지우는 폴더는 root 로 돌면 지워지므로, 글을 내는 함수만 떼어 지우기가 안 되는 셸에서 돌림
+const LEFT = /^\[보낼 글\]\n알아 둘 것\n- 앞줄\n- 이 확인이 쓴 임시 폴더\(표본 덱, 격리 프로필\): 지우지 못함\. 남은 경로: (.+)\. 칠 명령: (.+)\n\[보낼 글 끝\]\n\[다음 물음\] 다시\n$/;
+test("setup-check.sh 는 임시 폴더가 남으면 지웠다고 적지 않고 경로와 지울 명령을 적음", { skip: WIN ? "bash 가 없는 Windows 가 있음" : false }, () => {
+  const code = /\nsend_result\(\) \{[\s\S]*?\n\}\n/.exec(read("setup-check.sh"))[0], dir = join(kit.root, "left sh");
+  mkdirSync(dir);
+  const r = spawnSync("/bin/bash", ["-c", `rm() { return 1; }; sleep() { :; }; finish() { printf '%s\\n' '[보낼 글]' '알아 둘 것' '- 앞줄' '[보낼 글 끝]' '[다음 물음] 다시'; }; NS_DIR=$1\n${code}\nsend_result`, "x", dir], { encoding: "utf8" });
+  assert.deepEqual(LEFT.exec(r.stdout)?.slice(1), [dir, `\`rm -rf "${dir}"\``], r.stdout + r.stderr);
+});
+test("setup-check.ps1 도 임시 폴더가 남으면 지웠다고 적지 않고 경로와 지울 명령을 적음", { skip: PS ? false : "pwsh 가 없음" }, () => {
+  const code = /\r?\nfunction Send-Result \{[\s\S]*?\n\}\r?\n/.exec(read("setup-check.ps1"))[0], dir = join(kit.root, "left ps"), file = join(kit.root, "left.ps1"), { home, env } = pwshEnv();
+  mkdirSync(dir);
+  writeFileSync(file, `\ufeff[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false\n$script:NsDir = '${dir.replaceAll("'", "''")}'\nfunction Write-Result { '[보낼 글]', '알아 둘 것', '- 앞줄', '[보낼 글 끝]', '[다음 물음] 다시' | ForEach-Object { [Console]::Out.WriteLine($_) } }\n${code}\nSend-Result\n`);
+  try {
+    const r = spawnSync(PS, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
+    assert.deepEqual(LEFT.exec(r.stdout.replaceAll("\r", ""))?.slice(1), [dir, `(PowerShell 에서) \`Remove-Item -Recurse -Force -LiteralPath '${dir.replaceAll("'", "''")}'\``], r.stdout + r.stderr);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("sample-deck.py 는 덱을 쓰고 판을 찍거나, 못 쓰는 까닭과 Python 의 판을 한 줄로 냄", () => {
   const { bin: python, skip: missing } = findPython("import sys; sys.exit(sys.version_info < (3, 9))", "sample-deck.py", ["py"]); // A4P_PYTHON 이 먼저. 없으면 건너뛰지 않고 실패
   assert.ok(python, missing);
@@ -176,6 +205,10 @@ test("PowerShell 파일은 BOM 으로 시작하고, setx 를 주지 않으며, S
   assert.match(part, /^bash "<S>\/scripts\/setup-check\.sh"$/m);
   assert.match(part, /powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/setup-check\.ps1"$/m);
   assert.match(part, /`setx PATH` 는 주지 않는다/);
+  assert.match(part, /PDF 변환이 안 됐어도 덱을 만들어 다시 바꿔 보지 않는다/);
+  assert.match(part, /`\[다음 물음\]`, `\[적을 때\]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다/);
+  assert.match(part, /지웠다는 말은 그 경로를 지운 명령이 종료 0 일 때만 적고, 남은 것은 경로를 적는다/);
+  assert.match(skill, /^## 3\. PDF 렌더 확인[^\n]*\n\n이 절은 사용자가 준 덱을 PDF 로 볼 때만 쓴다\./m);
   assert.match(part, /0 이 아닌 코드로 끝난 것만 적고[^\n]*설치 전 확인의 오류[^\n]*설치 실패가 아니다[^\n]*"실패한 설치 없음" 이라고 적는다/);
 });
 

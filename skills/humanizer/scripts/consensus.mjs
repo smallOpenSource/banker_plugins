@@ -25,9 +25,11 @@
 // writes nothing. A round already tallied (round.json) is not tallied again.
 // A seat whose reply has no JSON array, or whose MODEL line names another model family than seats.json, is not
 // counted (with "modelCheck": "none" in seats.json the MODEL line is only recorded: Codex sub-agents name the parent's
-// model). Fewer than three counted proposers or voters stops the round: run those seats again.
+// model). Nor is a voter with a vote that cannot be read (ballotOf): it is run again twice at most (asked.json keeps
+// count), then counts with the votes that can be read, and a candidate that hangs on the others is deferred, not
+// rejected. Fewer than three counted proposers or voters stops the round: run those seats again.
 // Exit codes: 0 done, 1 too few counted seats, 2 usage or file error.
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -249,22 +251,47 @@ export function mergeProposals(replies, { root, decided = [] }) {
 
 // ---------- tally ----------
 
-function ballotsFor(replies) {
-  return replies.filter((r) => r.counted).map((r) => {
-    const byId = new Map();
-    for (const b of r.items) if (b && Number.isInteger(b.id) && !byId.has(b.id)) byId.set(b.id, b);
-    return byId;
-  });
+const VOTES = ['accept', 'reject', 'abstain'];
+const RERUNS = 2; // how often a voter is run again for votes that cannot be read
+const idOf = (id) => (typeof id === 'string' && /^\s*\d+\s*$/.test(id) ? Number(id) : id);
+const voteOf = (vote) => (typeof vote === 'string' ? vote.trim().toLowerCase().replace(/^approve$/, 'accept') : vote);
+
+/** A voter's reply as { votes, unread }: votes maps a candidate's id to its vote ("1" is 1, "Accept" and "approve" are accept), unread
+ * says what cannot be read. That is no abstention: three accepts under an id as text once came out as a rejection. */
+export function ballotOf(items, candidates) {
+  const votes = new Map(), unread = [];
+  for (const { id } of candidates) {
+    const mine = items.filter((b) => idOf(b?.id) === id).map((b) => ({ ...b, vote: voteOf(b.vote) })), said = [...new Set(mine.map((b) => b.vote))];
+    if (said.length === 1 && VOTES.includes(said[0])) votes.set(id, mine[0]);
+    else unread.push(said.length ? `candidate ${id} has vote ${said.map(show).join(' and ')}` : `candidate ${id} has no vote`);
+  }
+  for (const b of items) if (!candidates.some((c) => c.id === idOf(b?.id))) unread.push(`id ${show(b?.id)} is no candidate`);
+  return { votes, unread };
 }
 
-/** Votes on one candidate: { accept, reject, abstain, to_final }. */
+/** The voters' replies, with a seat not counted while it has a vote that cannot be read and may be run again. */
+function readBallots(roundDir, replies, candidates) {
+  const file = join(roundDir, 'asked.json'), asked = readJson(file, {});
+  const out = replies.map((r) => {
+    const unread = r.counted ? ballotOf(r.items, candidates).unread : [];
+    if (!unread.length) return r;
+    // the same reply is read by the dry run and by the tally after it: one written again has another time
+    const at = statSync(join(roundDir, `${r.seat}.md`)).mtimeMs, times = (asked[r.seat] ??= []);
+    if (!times.includes(at)) times.push(at);
+    const note = `unreadable votes: ${unread.slice(0, 5).join(', ')}${unread.length > 5 ? ` and ${unread.length - 5} more` : ''}`;
+    return times.length > RERUNS ? { ...r, note, unread: unread.length } : { ...r, counted: false, note };
+  });
+  if (Object.keys(asked).length) writeJson(file, asked);
+  return out;
+}
+
+/** Votes on one candidate: { accept, reject, abstain, to_final }, and unread when a vote on it cannot be read. */
 export function votesOn(c, ballots) {
   const v = { accept: 0, reject: 0, abstain: 0 };
   const pref = new Map(c.to.map((t) => [t, 0]));
-  for (const byId of ballots) {
-    const b = byId.get(c.id);
-    const vote = b?.vote === 'accept' || b?.vote === 'reject' ? b.vote : 'abstain';
-    v[vote]++;
+  for (const { votes } of ballots) {
+    const b = votes.get(c.id), vote = b?.vote ?? 'unread';
+    v[vote] = (v[vote] ?? 0) + 1;
     if (vote === 'accept' && pref.has(b.preferredTo)) pref.set(b.preferredTo, pref.get(b.preferredTo) + 1);
   }
   let best = c.to[0];
@@ -290,12 +317,13 @@ export function resolveOverlaps(decided, root) {
 
 /** Decides each candidate from the counted voters' ballots. */
 export function decide(candidates, voterReplies, root) {
-  const ballots = ballotsFor(voterReplies);
+  const ballots = voterReplies.filter((r) => r.counted).map((r) => ballotOf(r.items, candidates));
   const need = Math.max(2, Math.floor(ballots.length / 2) + 1);
   const out = candidates.map((c) => {
     const { to_final, ...votes } = votesOn(c, ballots);
-    const accepted = votes.accept >= need;
-    return { id: c.id, file: c.file, from: c.from, to: c.to, kind: c.kind, votes, decision: accepted ? 'accepted' : 'rejected', to_final: accepted ? to_final : '', note: '' };
+    const accepted = votes.accept >= need, open = !accepted && votes.accept + (votes.unread ?? 0) >= need;
+    return { id: c.id, file: c.file, from: c.from, to: c.to, kind: c.kind, votes, decision: accepted ? 'accepted' : open ? 'deferred' : 'rejected', to_final: accepted ? to_final : '',
+      note: open ? `${votes.unread} of its votes cannot be read` : '' };
   });
   resolveOverlaps(out, root);
   return { decisions: out, need };
@@ -375,7 +403,7 @@ export function runTally(roundDir, { root, decidedFile, apply = false, dryRun = 
   if (!dryRun && existsSync(join(roundDir, 'round.json'))) throw fail(`${roundDir} is tallied already (round.json); a second tally would apply nothing and overwrite the record`, 2);
   const merged = readJson(join(roundDir, 'candidates.json'));
   // A round without candidates needs no vote: it is the zero round that ends the loop.
-  const replies = merged.candidates.length ? readReplies(roundDir, seats.voters, seats.modelCheck) : [];
+  const replies = merged.candidates.length ? readBallots(roundDir, readReplies(roundDir, seats.voters, seats.modelCheck), merged.candidates) : [];
   if (merged.candidates.length) needSeats(replies, 'voters');
   const { decisions, need } = decide(merged.candidates, replies, root);
   exclude(decisions, out);
@@ -384,7 +412,7 @@ export function runTally(roundDir, { root, decidedFile, apply = false, dryRun = 
   // with --apply only the edits that went in count: a round whose accepted edits all SKIP is no new consensus
   const newConsensus = apply ? step.applied : decisions.filter((d) => d.decision === 'accepted').length;
   const record = { round, scope: merged.scope, need, proposers: merged.proposers, voters, candidates: decisions, dropped: merged.dropped, applied: step.applied, skipped: step.skipped, newConsensus };
-  const lines = voters.filter((v) => !v.counted).map((v) => `voter ${v.seat} not counted: ${v.note}`);
+  const lines = voters.filter((v) => !v.counted || v.unread).map((v) => `voter ${v.seat} ${v.counted ? 'counted, not run again' : 'not counted'}: ${v.note}`);
   for (const d of decisions) lines.push(`${d.decision.toUpperCase()} ${d.id} ${d.file}: ${show(d.from)} (${d.votes.accept} accept, ${d.votes.reject} reject${d.note ? `; ${d.note}` : ''})`);
   const how = decisions.length ? `need ${need} of ${voters.filter((v) => v.counted).length} votes` : 'no candidate, no vote';
   lines.push(...step.lines, `round ${round}: ${newConsensus} new consensus (${how})${dryRun ? ', dry run: nothing written' : ''}`);
@@ -439,7 +467,7 @@ export function runReport(workDir) {
   const rounds = names.filter((n) => existsSync(join(workDir, n, 'round.json'))).map((n) => readJson(join(workDir, n, 'round.json')));
   if (!rounds.length) throw fail(`no tallied round (round-NN/round.json) in ${workDir}`, 2);
   const seats = rounds.flatMap((r) => [...r.proposers.map((s) => [s, '제안']), ...r.voters.map((s) => [s, '투표'])]
-    .map(([s, role]) => [r.round, s.seat, role, s.model, s.effort, s.reported || '밝히지 않음', s.counted ? '셈' : `세지 않음(${s.note})`]));
+    .map(([s, role]) => [r.round, s.seat, role, s.model, s.effort, s.reported || '밝히지 않음', s.counted ? (s.unread ? `셈(읽지 못한 표 ${s.unread}개: ${s.note})` : '셈') : `세지 않음(${s.note})`]));
   const counts = rounds.map((r) => {
     const n = (d) => r.candidates.filter((c) => c.decision === d).length;
     return [r.round, r.proposers.reduce((a, p) => a + p.items, 0), r.dropped.length, r.dropped.filter((d) => /protected text|code fence|quote block/.test(d.reason)).length,

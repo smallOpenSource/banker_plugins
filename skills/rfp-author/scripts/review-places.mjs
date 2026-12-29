@@ -4,10 +4,13 @@ const flat = (text) => text.normalize("NFC").replace(/\s+/g, " ").trim();
 const LOOSE = 5; // 이보다 많은 줄에 있는 말은 그것만으로 자리를 가리지 못함
 
 /** 검수 답이 적은 지적의 수. 적지 않았으면 null. 줄 하나를 다 차지한 것을 먼저 본다. */
-export function totalIn(answer) {
-  const alone = [...answer.matchAll(/^[\s*#>_-]*(?:총\s*)?지적\s*(?:사항\s*)?[::]?\s*(\d+)\s*건[\s*_.]*$/gm)];
-  const last = alone.pop() ?? [...answer.matchAll(/지적\s*(\d+)\s*건/g)].pop();
-  return last ? Number(last[1]) : null;
+function totalIn(answer) {
+  const alone = [...answer.matchAll(/^[\s*#>_-]*(?:총\s*)?지적\s*(?:사항\s*)?[::]?\s*(\d+)\s*건(?:입니다)?[\s*_.]*$/gm)].pop();
+  if (alone) return Number(alone[1]);
+  // 글 속의 "기밀 지적 0건" 은 한 항목의 말일 수 있어, 0 은 줄 하나를 다 차지한 것만 받는다. "지적 없음" 은 목록이 없는 답의 것만
+  const inline = Number([...answer.matchAll(/지적\s*(\d+)\s*건/g)].pop()?.[1] ?? 0);
+  if (inline) return inline;
+  return /^[\s*#>_]*지적\s*(?:사항\s*)?(?:없음|없습니다)[\s*_.]*$/m.test(answer) && !/^\s*(?:[-*+•|]|\d+[.)])\s*\S/m.test(answer) ? 0 : null;
 }
 
 const NUMBERED = /^[\s*#>|-]*(?:no\.?\s*|지적\s*|finding\s*)?\[?(\d{1,3})\]?\s*(?:\*\*)?\s*(?:[.):|]|번(?=[\s.:])|$)/i;
@@ -24,12 +27,15 @@ function numberedRuns(answer) {
   return runs.map((run) => run.map((text, i) => ({ no: i + 1, ...splitFinding(text.replace(NUMBERED, "").trim(), /\|\s*$/.test(NUMBERED.exec(text)[0])) })));
 }
 
-/** 검수 답의 지적: { total, items: [{ no, where, rest }] }. total 은 답이 적은 수이고, 적지 않았으면 가른 수. */
+/**
+ * 검수 답의 지적: { total, items: [{ no, where, rest }] }. total 은 답이 적은 수이고, 적지 않았으면 가른 수. 세지 못했으면 null.
+ * "전달했습니다" 라고만 쓴 답과 번호 없는 목록을 0건으로 세어, 검수에서 나온 것이 없다고 알린 세션이 있다. 0 은 답이 그렇게 말한 때만이다.
+ */
 export function findingsIn(answer) {
   const runs = numberedRuns(answer), told = totalIn(answer);
   if (told === 0) return { total: 0, items: [] };
   const items = runs.find((r) => r.length === told) ?? runs.sort((a, b) => b.length - a.length)[0] ?? [];
-  return { total: told ?? items.length, items: items.slice(0, told ?? items.length) };
+  return items.length ? { total: told ?? items.length, items: items.slice(0, told ?? items.length) } : { total: null, items: [] };
 }
 
 const PLACE_LABEL = /(?:^|[\s*(])(?:자리|위치|대상|location|where)\*{0,2}\s*(?:[::]|(?=\())\*{0,2}/i;

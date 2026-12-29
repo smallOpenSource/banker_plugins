@@ -1,12 +1,12 @@
 // consensus.test.mjs: merge, tally and the protected-text guard of the consensus loop. Run: node --test scripts/consensus.test.mjs
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { decide, findArray, largeChange, modelMismatch, parseArgs, parseReply, protectedChange, readSeats, run } from './consensus.mjs';
+import { ballotOf, decide, findArray, largeChange, modelMismatch, parseArgs, parseReply, protectedChange, readSeats, run } from './consensus.mjs';
 
 const TMP = mkdtempSync(join(tmpdir(), 'humanizer-consensus-test-'));
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -116,7 +116,7 @@ test('decide: two of three accept; the preferred to with most accept votes wins,
   const vs = [
     voter('v1', [{ id: 1, vote: 'accept', preferredTo: '사용자한테' }, { id: 2, vote: 'accept' }]),
     voter('v2', [{ id: 1, vote: 'accept', preferredTo: '사용자한테' }, { id: 2, vote: 'reject' }]),
-    voter('v3', [{ id: 1, vote: 'reject' }]),
+    voter('v3', [{ id: 1, vote: 'reject' }, { id: 2, vote: 'abstain' }]),
   ];
   const { decisions, need } = decide(cs, vs, join(TMP, 'nowhere'));
   assert.equal(need, 2);
@@ -129,6 +129,52 @@ test('decide: two of three accept; the preferred to with most accept votes wins,
   const five = decide(candidates([{ from: 'a', to: ['b'] }]), ['1', '2', '3', '4', '5'].map((n, i) => voter(`v${n}`, [{ id: 1, vote: i < 2 ? 'accept' : 'reject' }])), TMP);
   assert.equal(five.need, 3);
   assert.equal(five.decisions[0].decision, 'rejected', 'two of five is no majority');
+});
+
+test('a vote whose meaning is plain is read; one that cannot be read is named and is no abstention', () => {
+  const cs = candidates([{ from: 'a', to: ['b'] }, { from: 'c', to: ['d'] }]);
+  const plain = ballotOf([{ id: '1', vote: 'Accept' }, { id: ' 2 ', vote: ' REJECT\n' }], cs);
+  assert.deepEqual([[...plain.votes].map(([id, b]) => [id, b.vote]), plain.unread], [[[1, 'accept'], [2, 'reject']], []]);
+  assert.deepEqual(ballotOf([{ id: 1, vote: 'Abstain' }, { id: 2, vote: 'accept' }, { id: 2, vote: 'accept' }], cs).unread, []);
+  const approved = ballotOf([{ id: 1, vote: 'approve' }, { id: 2, vote: ' Approve' }], cs);
+  assert.deepEqual([[...approved.votes].map(([id, b]) => [id, b.vote]), approved.unread], [[[1, 'accept'], [2, 'accept']], []]);
+  const three = [1, 2, 3].map((n) => voter(`v${n}`, [{ id: '1', vote: 'Accept' }, { id: '2', vote: 'reject' }]));
+  assert.deepEqual(decide(cs, three, TMP).decisions.map((d) => d.decision), ['accepted', 'rejected'], 'three accepts under an id as text were a rejection');
+  for (const [items, why] of [
+    [[{ id: 1, vote: 'accept' }], /^candidate 2 has no vote$/],
+    [[{ id: 1, vote: 'approve it' }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "approve it"$/],
+    [[{ id: 1 }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "undefined"$/],
+    [[{ id: 1, vote: 'accept' }, { id: 1, vote: 'reject' }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "accept" and "reject"$/],
+    [[{ id: 1, vote: 'accept' }, { id: 2, vote: 'reject' }, { id: 7, vote: 'accept' }, null], /^id "7" is no candidate, id "undefined" is no candidate$/],
+    [[{ id: '1번', vote: 'accept' }, { id: 2, vote: 'reject' }], /^candidate 1 has no vote, id "1번" is no candidate$/],
+  ]) assert.match(ballotOf(items, cs).unread.join(', '), why);
+});
+
+test('a voter with an unreadable vote is run again twice at most; then what hangs on it is deferred, not rejected', () => {
+  const { dir, round } = work('unread');
+  for (const [s, m] of [['p1', 'claude-sonnet-5-5'], ['p2', 'claude-haiku-5-5'], ['p3', 'claude-sonnet-5-5']]) put(round, s, reply([EDIT, { ...EDIT, from: '설치는', to: '설치 명령은' }], m));
+  run(['merge', round, '--root', dir]);
+  const vote = (seat, model, items, sec) => { put(round, seat, reply(items, model)); utimesSync(join(round, `${seat}.md`), sec, sec); };
+  const tally = (...more) => spawnSync(process.execPath, [CLI, 'tally', round, '--root', dir, '--apply', ...more], { encoding: 'utf8' });
+  vote('v1', 'claude-sonnet-5-5', [{ id: 1, vote: 'accept' }, { id: 2, vote: 'reject' }], 1000);
+  vote('v2', 'claude-haiku-5-5', [{ id: 1, vote: 'reject' }, { id: 2, vote: 'reject' }], 1000);
+  for (const sec of [1000, 2000]) {
+    vote('v3', 'claude-sonnet-5-5', [{ id: 1, vote: 'yes' }], sec);
+    for (const more of [['--dry-run'], [], []]) {
+      const r = tally(...more);
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /2 counted voters, three needed; run these seats again:\n {2}v3: unreadable votes: candidate 1 has vote "yes", candidate 2 has no vote\n/);
+    }
+  }
+  assert.equal(existsSync(join(round, 'round.json')), false);
+  vote('v3', 'claude-sonnet-5-5', [{ id: 1, vote: 'yes' }], 3000);
+  assert.equal(tally('--dry-run').status, 0);
+  const last = tally();
+  assert.match(last.stdout, /^voter v3 counted, not run again: unreadable votes: /m);
+  assert.match(last.stdout, /^DEFERRED 1 .*1 accept, 1 reject; 1 of its votes cannot be read\)$/m);
+  assert.match(last.stdout, /^REJECTED 2 /m);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'decided.json'), 'utf8')).map((d) => d.from), ['설치는'], 'the deferred one may be proposed again');
+  assert.match(run(['report', dir]).join('\n'), /\| 1 \| v3 \| 투표 \|.*\| 셈\(읽지 못한 표 2개: unreadable votes: candidate 1 has vote "yes"/);
 });
 
 test('tally --apply writes the record, applies the accepted edit, and the next merge drops what was decided', () => {

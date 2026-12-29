@@ -38,6 +38,9 @@ function claudeRecords({ CLAUDE_CODE_SESSION_ID: id, CLAUDE_CONFIG_DIR }) {
   return ID.test(id ?? "") ? listDir(root).map((p) => join(root, p, `${id}.jsonl`)).filter(existsSync).slice(0, 1) : [];
 }
 
+/** The record files of this session, none when there is none. */
+export const sessionFiles = (codex, env) => (codex ? codexRecords(env) : claudeRecords(env));
+
 // The calls of one row and what came back: { calls: [{ id, skill, text }], outs: [{ id, text }], search }
 function claudeRow(row) {
   const parts = !row.isSidechain && Array.isArray(row.message?.content) ? row.message.content : [];
@@ -83,7 +86,7 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * `gates`: a gate was run, `skills`: the names the runtime listed, or null.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
-  const rows = rowsOf(file && existsSync(file) ? [file] : codex ? codexRecords(env) : claudeRecords(env));
+  const rows = rowsOf(file && existsSync(file) ? [file] : sessionFiles(codex, env));
   if (!rows) return null;
   const read = rows.map((row) => ({ at: Date.parse(row.timestamp) || 0, said: codex ? codexSaid(row) : claudeSaid(row), ...(codex ? codexRow(row) : claudeRow(row)) })), mine = read.filter((r) => r.at >= since);
   const [calls, outs] = [mine.flatMap((r) => r.calls), mine.flatMap((r) => r.outs)];

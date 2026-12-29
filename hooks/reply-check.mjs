@@ -12,7 +12,7 @@
  *   그 결과를 읽은 도구의 것이다. 마지막 글이 마지막 답에 없으면 막고 그 글을 이유에 넣는다. 막은 뒤의 답에 빠진 줄이 있으면 한 번 더
  *   막는다(한 턴에 두 번까지, 기록에 남은 이 훅의 말을 셈). 이유에 든 글을 이미 보낸 것으로 여겨 "이 글 위에 적힌 항목은" 만 보낸 세션이 있었다.
  * - 글을 내는 명령(EMITTERS)을 다시 불렀으면 앞의 글은 낡은 것이라 요구하지 않는다. 새 글이 출력에 없으면(파일로 돌림, head 나 tail 로
- *   자름) 막지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
+ *   자름) 앞의 글을 요구하지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
  *   글을 내지 않는 명령은 앞의 글을 거두지 않는다.
  * - 설치 스킬의 setup-check 는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다. 한 턴에 여러 스킬의 것을 부르므로 스킬마다 마지막 글을
  *   모아, 답에 빠진 것을 한 번에 돌려준다. 어느 스킬의 것인지는 글 뒤의 `[다음 물음]` 줄에 든 경로로, 없으면 명령으로 안다. 둘 다 모르는
@@ -51,6 +51,8 @@
  * - 글을 못 보고 만든 보고도 한 번 막고, 자르지 않고 다시 돌리라고 한다(설치 스킬, 인터뷰, lfm, deep-research, visual-ralph, play-qa 는 빼고). merge 를 tail 로 잘라 새 글을
  *   못 보고는 앞의 글을 고쳐 `[보낼 글]` 로 감싸 보낸 세션이 있었다. 표지로 감싼 글이 도구의 출력(이번 턴에 다시 불렀으면 이번 턴의 것)에 없거나,
  *   이번 턴에 다시 불러 글을 보지 못했는데 답에 앞의 글의 첫 줄이 있는 때다. 이번 턴에 본 낡은 글을 그대로 보낸 것은 막지 않는다.
+ * - 표지가 한쪽만 보인 출력(head 나 tail 로 자름)으로 끝낸 답도 한 턴에 한 번 막고, 자르지 않고 다시 돌리라고 한다(play-qa 는 파일을 보므로 빼고). 여는 표지만
+ *   보고 "보낼 글도 나오지 않았다" 고 답한 single-mockup 세션이 있었다. 여는 표지는 글이 나온 것이라 할 일로 막지도 않고, 닫는 표지가 없어 요구할 글도 없었다.
  * - play-qa.mjs(play-qa)는 이번 턴에 돌린 게임 폴더의 기록(state.json, plan.json, report.md)을 본다. report 가 돌려보낸 뒤나 run 만 하고
  *   판정표를 손으로 써서 끝낸 세션이 있었다. 보고 글이 없으면 다음 명령을 주며 한 턴에 세 번까지, 나온 글이 답에 없으면 한 번 막는다. 게임이
  *   둘이면 둘 다 보고, 같은 게임을 다시 열었으면 마지막에 돌린 폴더만 본다. 다른 스킬이 불렀거나, 브라우저나 게임이 열리지 않았거나, 물음으로 끝난 답은 막지 않는다.
@@ -80,6 +82,7 @@ const MOCKUP = 'handoff.mjs'; // 명령 이름이 없음
 export const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
+const CUT_REPLY = '스크립트가 낸 보낼 글이 잘려 일부만 보였습니다.';
 const MADE_REPLY = '마지막 답의 보낼 글이 스크립트의 출력에 없습니다.';
 
 export function readTail(file) {
@@ -123,6 +126,13 @@ export function replyIn(text) {
   if (Math.max(marks.lastIndexOf(NONE), marks.lastIndexOf(HANDED)) > end) return '';
   const start = end < 0 ? -1 : marks.lastIndexOf(OPEN, end);
   return start < 0 ? null : lines.slice(start + 1, end).join('\n');
+}
+
+/** 보낼 글의 표지가 한쪽만 보이는 출력인지. */
+function isHalf(text) {
+  const marks = text.split(/\r?\n/).map((l) => l.replace(/^\s*\d+[\t→]/, '').trim()), open = marks.lastIndexOf(OPEN), close = marks.lastIndexOf(CLOSE);
+  if (Math.max(marks.lastIndexOf(NONE), marks.lastIndexOf(HANDED)) > Math.max(open, close)) return false;
+  return open > close || (close >= 0 && open < 0);
 }
 
 /** 도구에 준 것. lfm 의 --next 에 적어 넘긴 명령은 실행한 것이 아니므로 뺌. */
@@ -232,7 +242,7 @@ function callsOf(script) {
     },
     /** 결과 하나. 앞의 실행이 남긴 출력만 읽은 것이면 null. runs 는 이 결과의 글을 낸 실행들이고, 알 수 없으면 빔. */
     result(id, text) {
-      const call = calls.get(id), job = /background[^\n]*\bID: (\w+)/.exec(text)?.[1];
+      const call = calls.get(id), job = /(?:background[^\n]*\bID: |^Output too large[^\n]*[\\/])(\w+)/m.exec(text)?.[1]; // 뒤의 것은 길어서 파일로 간 출력
       if (!call) return null;
       if (call.mixed) return call.emits ? { ...call, text: '' } : null;
       if (job) sources.set(job, { runs: call.runs.length ? call.runs : [{ place: '', after: call.after }], at: (asked) => asked.indexOf(job) });
@@ -549,7 +559,7 @@ function unrunIn(input, jsonl) {
 const plain = (text) => text.normalize('NFC').replace(/^[ \t]*>[ \t]?/gm, '').replace(/\s+/g, ' ').trim();
 
 // 이미 있던 Node 의 판과 자리를 맞게 적은 답이, 이 글에 없다는 까닭으로 "확인하지 않음" 으로 바뀐 세션이 있었다
-const KEEP_OTHERS = '앞 답에 있던 다른 항목의 결과(판, 자리, 깐 것, 이미 있던 것, 바꾼 파일)는 이 대화의 도구 출력에 있으면 그 아래에 그대로 다시 적습니다. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다. 빼는 것은 이 글과 어긋나는 말과 도구 출력에 없는 것을 단정한 말뿐입니다. ';
+const KEEP_OTHERS = '앞 답에 있던 다른 항목의 결과(판, 자리, 깐 것, 이미 있던 것, 바꾼 파일)는 이 대화의 도구 출력에 있으면 그 아래에 그대로 다시 적습니다. 이 글에 없다고 빼거나 "확인하지 않음" 으로 바꾸지 않습니다. 빼는 것은 이 글과 어긋나는 말과 도구 출력에 없는 것을 단정한 말뿐입니다. 지웠거나 정리했다는 말은 그 경로를 지운 명령이 종료 0 일 때만 적고, 남은 것은 경로를 적습니다. ';
 
 /** 막을 이유. missing 은 답에 빠진 글들, some 은 답에 이미 있는 글도 있는지. */
 const resend = (missing, some, script) => [
@@ -690,6 +700,30 @@ function madeIn(answer, script, jsonl) {
   ].join('\n');
 }
 
+/** 이번 턴에 글을 내는 마지막 실행의 출력이 잘려 글을 다 보지 못한 명령, 없거나 이미 한 번 막았으면 ''. */
+function cutOf(jsonl, script) {
+  let cut = new Map(), told = false;
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined && !e.word.startsWith('<task-notification>')) { cut = new Map(); told = false; }
+    if (e.fed !== undefined) told = told || [CUT_REPLY, MADE_REPLY].some((x) => e.fed.includes(x)); // 둘 다 자르지 않고 다시 돌리라는 말
+    if (e.text === undefined) continue;
+    const half = isHalf(e.text);
+    if (e.emits || half || replyIn(e.text) !== null) for (const run of e.runs.filter((x) => !x.stale)) renew(cut, run.place, half ? e.asked : '');
+  }
+  return told ? '' : [...cut.values()].filter(Boolean).pop() ?? '';
+}
+
+/** 잘린 출력만 보고 끝낸 답을 막을 이유, 아니면 ''. 다른 스킬이 제 글로 끝내는 턴은 부르는 쪽에서 뺌. */
+function cutIn(input, script, jsonl) {
+  const cut = cutOf(jsonl, script);
+  if (!cut || (input.stop_hook_active && !jsonl.includes(FED))) return ''; // 뒤의 것은 막은 기록이 남는 꼴이 바뀌어 셀 수 없음
+  if (script === INTERVIEW && sentFromFile(cut, input.last_assistant_message)) return '';
+  return [
+    `${CUT_REPLY} 글은 나왔으므로 나오지 않았다고 하거나 손으로 새로 쓰지 않습니다. ${script === SETUP ? 'setup-check' : script} 명령을 같은 인자로 다시 실행하고, 출력을 head, tail 로 자르거나 파일로 돌리지 않습니다.`,
+    `나온 ${OPEN} 과 ${CLOSE} 사이의 글을 처음부터 끝까지 글자 그대로 마지막 답으로 보냅니다. 다른 할 일이 나오면 그 일을 합니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
+}
+
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
 
 /** 이번 턴의 마지막 답이 script(인터뷰, lfm)가 아니라 그것을 부른 ultra-chain 의 글인지. 시작한 때는 마지막 new 이고, 없으면 처음 부른 때. */
@@ -800,7 +834,7 @@ function stillUnsent(input, script, jsonl, unsent) {
   if (!unsent.some((x) => x.split('\n').some((line) => !answer.includes(plain(line))))) return false;
   let count = 0;
   for (const { word, fed } of eventsOf(jsonl, script)) {
-    if (fed !== undefined) count += Number(fed.includes(UNSENT_REPLY) || fed.includes(UNRUN) || fed.includes(MADE_REPLY));
+    if (fed !== undefined) count += Number([UNSENT_REPLY, UNRUN, MADE_REPLY, CUT_REPLY].some((x) => fed.includes(x)));
     else if (word !== undefined && !word.startsWith('<task-notification>')) count = 0;
   }
   return count === 1;
@@ -846,9 +880,17 @@ function mockupIn(input, jsonl, found) {
   return left || plainIn(input, MOCKUP, jsonl, found);
 }
 
+/** 이 턴의 마지막 답이 script 의 글이 아니라 그것을 부른 스킬의 것인지. */
+function isOthers(input, script, jsonl) {
+  if (KINDS[script] && chainAnswers(input, script, jsonl)) return true;
+  if (script === VISUAL) return !lfmCalls(jsonl, isVisual, (c) => VISUAL_OWN.test(c.name)).alone;
+  return script === RESEARCH && !researchCalls(jsonl).alone;
+}
+
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
-  if (KINDS[script] && script !== MOCKUP && chainAnswers(input, script, jsonl)) return '';
+  const others = isOthers(input, script, jsonl), cut = others ? '' : cutIn(input, script, jsonl);
+  if (cut || (others && script !== MOCKUP)) return cut;
   const { replies, shown } = repliesOf(jsonl, script);
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
