@@ -147,13 +147,20 @@ export function removeWorktree(wt) {
 
 // ---- oracle lines and the verdict -----------------------------------------------------------------------------
 
-const ORACLE_LINE = /^ORACLE (constraint|objective|permission) (PASS|FAIL|ERROR)\s+(\S+)/;
+// What may stand before ORACLE: pytest's file name and progress dots, a list or quote mark, emphasis.
+const ORACLE_LEAD = /^(?:\S+\.py(?:::\S+)?\s+)?[.FEsxX]*(?:(?:[-*+>]|\d+[.)])\s+)*[*`]*(?=ORACLE\b)/i;
+const ORACLE_LINE = /^ORACLE[\s:|]+(constraint|objective|permission)(?:[\s:|]|-\s)+(PASS|FAIL|ERROR)(?:ED)?(?:[\s:|]|-\s)+(?=\S*[\p{L}\p{N}])(\S+)/iu;
+const ANSI = /\x1b\[[\d;]*m/g;
 
+// A line that starts with ORACLE and whose kind, verdict or case name is not plain goes to unread: counted as
+// nothing, it would make a FAIL look like none.
 export function oracleResults(text) {
-  const r = Object.fromEntries(KINDS.map((k) => [k, { pass: new Set(), fail: new Set(), error: new Set() }]));
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(ORACLE_LINE);
-    if (m) r[m[1]][m[2].toLowerCase()].add(m[3]);
+  const r = { ...Object.fromEntries(KINDS.map((k) => [k, { pass: new Set(), fail: new Set(), error: new Set() }])), unread: [] };
+  for (const raw of text.split(/\r?\n/)) {
+    const whole = raw.replace(ANSI, "").trim(), line = whole.replace(ORACLE_LEAD, "");
+    const m = line.match(ORACLE_LINE);
+    if (m) r[m[1].toLowerCase()][m[2].toLowerCase()].add(m[3].replace(/[:,;|*`]+$/, ""));
+    else if (/^ORACLE\b/.test(line)) r.unread.push(whole);
   }
   return r;
 }
@@ -168,6 +175,7 @@ export function judge(text, kind, baseText, timedOut) {
   const collateral = KINDS.filter((k) => k !== kind).reduce((n, k) => n + [...cur[k].fail].filter((c) => !base[k].fail.has(c)).length, 0);
   const undecided = (reason) => ({ result: "undecidable", reason, collateral });
   if (timedOut) return undecided("timeout");
+  if (cur.unread.length || base.unread.length) return undecided("unread-line");
   if (KINDS.some((k) => cur[k].error.size)) return undecided("oracle-error");
   if (!base[kind].pass.size) return undecided("baseline-no-pass");
   if (!sameSet(casesOf(cur), casesOf(base))) return undecided("cases-differ");
@@ -203,6 +211,7 @@ function verdictMetrics(name, kind, run, text, baseText, linked) {
   const m = [`bug.${name}.exit=${run.exit}`];
   if (name === "baseline") {
     const r = oracleResults(text);
+    if (r.unread.length) return [...m, `baseline.unread=${r.unread.length}`]; // no count: the unread line may be a FAIL
     for (const k of KINDS) m.push(`baseline.${k}.pass=${r[k].pass.size}`, `baseline.${k}.fail=${r[k].fail.size}`, `baseline.${k}.error=${r[k].error.size}`);
     return m;
   }
@@ -228,9 +237,10 @@ async function bugBody({ wt, name, kind, baseText, timeoutS, argv, shell }) {
   if (patch) writeFileSync(patch, diff);
   const run = await runLogged({ log: join(logs, `verify-bug-${name}-{ts}.log`), argv, cwd: wt, timeoutS, shell });
   if (run.lossy) throw new Error(`판정하지 않음: ${run.lossy}. 샌드박스 밖에서 다시 돌림(로그: ${run.file})`);
-  const metrics = verdictMetrics(name, kind, run, readFileSync(run.file, "utf8"), baseText, before.linked);
+  const text = readFileSync(run.file, "utf8");
+  const metrics = verdictMetrics(name, kind, run, text, baseText, before.linked);
   metrics.push(`bug.${name}.oracle_sha=${oracleSha(wt)}`, `bug.${name}.links_to_repo=${before.linked.toRepo.length}`);
-  return { top, links, run, patch, metrics, before };
+  return { top, links, run, patch, metrics, before, unread: [...new Set([baseText, text].flatMap((t) => oracleResults(t).unread))] };
 }
 
 export async function runBug({ wt, name, kind, baseline, timeoutS = 300, argv, shell = false }) {
@@ -246,5 +256,5 @@ export async function runBug({ wt, name, kind, baseline, timeoutS = 300, argv, s
   const linkedSame = linkedPrints(r.top, r.links).key === r.before.linked.key;
   r.metrics.push(`bug.${name}.tree_unchanged=${treeSame ? "yes" : "no"}`, `bug.${name}.links_unchanged=${linkedSame ? "yes" : "no"}`);
   writeFileSync(r.run.file, `${readFileSync(r.run.file, "utf8")}${r.metrics.map((m) => `METRIC ${m}`).join("\n")}\n`);
-  return { log: r.run.file, patch: r.patch, metrics: r.metrics, unchanged: treeSame && linkedSame, toRepo: r.before.linked.toRepo };
+  return { log: r.run.file, patch: r.patch, metrics: r.metrics, unchanged: treeSame && linkedSame, toRepo: r.before.linked.toRepo, unread: r.unread };
 }

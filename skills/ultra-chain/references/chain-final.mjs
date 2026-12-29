@@ -17,6 +17,7 @@ import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, write
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
 import { modesOn } from "./chain-build.mjs";
+import { baselineLine } from "./chain-facts.mjs";
 import { finishRalph, openRalph, stopRalph } from "./chain-ralph.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
@@ -237,7 +238,7 @@ export async function finalText(dir) {
   const built = sum.stages.find((s) => s.id === "build").summary;
   return [
     `${headline(sum)}. 사람이 볼 것 ${look.length}건`, "",
-    `- 요청: ${taskLine(dir)}`, planLine(dir, events), `- 구현: ${clip(built, 400) || NONE}`, `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
+    `- 요청: ${taskLine(dir)}`, planLine(dir, events), `- 구현: ${clip(built, 400) || NONE}`, ...baselineLine(events, run.runtime === "codex"), `- 검토자 수: ${agentsText(run)}`, ...costOf(run, events), "",
     "## 단계", "", ...stageTable(sum, events), "",
     "## 검증 선언", "", ...declaration(dir, "plan", "03-ralph-qa.md", events), ...declaration(dir, "qa", lastQaReport(dir), events),
     `- 게이트 기록 폴더: ${gateFolder(dir)}`, "",

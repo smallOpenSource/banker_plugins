@@ -7,8 +7,8 @@
  *
  *   readReviews({ codex, since, env, planned })  { rounds, architect, critic, own, unseen, after, lines, stories }, or null when nothing can be read:
  *     the plan's last verdict line of each reviewer, the rounds that ended with a Critic's verdict, and the verdicts
- *     after the plan as { label, line, silent, at, watch }. A reviewer of the code that never gave a verdict line is there too, with
- *     line null, and silent when it left no answer at all. `watch`: what its answer lets pass but wants looked after. `since` (ms) leaves out an earlier run of the same session.
+ *     after the plan as { label, line, silent, at, watch, lost }. A reviewer of the code that never gave a verdict line is there too, with
+ *     line null, and silent when it left no answer at all. `watch`: what its answer lets pass but wants looked after. `lost`: the record of an answer whose `남길 것` cannot be read. `since` (ms) leaves out an earlier run of the same session.
  *     With `planned: false` nobody since then reviewed a plan (OMC's ralph starts after it), so everyone is in `after`.
  *     `own`: the plan was reviewed by Codex's own procedure (ralph-qa's codex-plan.md, which names its seats), whose consent is both
  *     reviewers'. `unseen`: there, no round has the approval of both, so what the Critic approved the Architect did not.
@@ -33,7 +33,11 @@ const GRANT = /^[\s>#]*[*_`[]*APPROVED?\b[\]*_`]*\s*(?:$|[-:.])/;
 const KOREAN = "(?:VERDICT\\s+|최종\\s*)?판정[\\s*_`]*:[\\s*_`]*";
 const KO_GRANT = new RegExp(`^[\\s>#]*[*_\`[]*${KOREAN}APPROVED?[\\s*_\`.\\]]*(?:\\(blocker (?:0건?|없음)\\)[\\s*_\`.]*)?$`);
 const KO_DENY = new RegExp(`^[\\s>*_#\`[-]*${KOREAN}(?:ITERATE|REJECT(?:ED)?|REVISE|BLOCK(?:ED)?|NOT\\s+APPROVED?)\\b(?![\\s*_\`]*(?:[|/\\d]|없|가? ?아[니님]))`);
-const WATCH = /architectStatus[\s*_`]*:[\s*_`]*WATCH\b/, LATER = /^[\s>*_#`\d.)-]*남길 것[\s*_`]*:[\s*_`]*/;
+const WATCH = /architectStatus[\s*_`]*:[\s*_`]*WATCH\b/;
+// What an answer leaves for later: `남길 것: <text>` on a line, or the label alone or in a heading with a list below it.
+const LATER = /남길 것[\s*_`]*:[\s*_`]*(.*)$/, LATER_FIRST = /^[\s>*_#`\d.)-]*남길 것/, LATER_ALONE = /^[\s>*_#`\d.)-]*남길 것[\s*_`]*(?:\([^)]*\))?[\s*_`:]*$/;
+const HEADING = /^\s*(?:#{1,6}\s|\*\*[^*]+\*\*:?\s*$)/, ITEM = /^([\s>]*)(?:[-*+•]|\d+[.)])\s+(.*)$/, NOTHING = /^[\s*_`]*(?:(?:해당 )?없음|없습니다|none)?[\s*_`.]*$/i;
+const NO_LATER = /남길 것[은이도]?[\s*_`:]*(?:없|0건)/;
 // What a seat that reviews is called. A role that says nothing about the work leaves it to the seat's name.
 const REVIEWER = /review|critic|architect|verif|검토|검증/i, ANY_ROLE = /^(?:general-purpose|claude|default)?$/;
 // What OMC's Stop hook has an Architect say of one story. OMC reads it and marks that story itself.
@@ -60,14 +64,45 @@ export function verdictOf(text) {
   return (blocked(status) ? status : last(VERDICT) ?? kept)?.trim() ?? null;
 }
 
-// What an answer lets pass but wants looked after: its WATCH line, and the lines it was asked to start with "남길 것:".
+// The list below a label, up to a line that is no part of it; null when the label is followed by something else.
+// Under a label that is an item itself, only the items inside it.
+function listBelow(label, rest) {
+  const own = ITEM.exec(label)?.[1].length ?? -1, items = [];
+  let base = null;
+  for (const line of rest) {
+    if (!line.trim()) continue;
+    const [, pad, said] = ITEM.exec(line) ?? [], indent = pad?.length ?? /^\s*/.exec(line)[0].length;
+    if (base !== null && indent > base) { items[items.length - 1] += ` ${(said ?? line).trim()}`; continue; }
+    if (said === undefined || indent <= own || indent < (base ?? 0)) return items.length ? items : NOTHING.test(line) ? [] : null;
+    base ??= indent;
+    items.push(said);
+  }
+  return items.length ? items : null;
+}
+
+/** What an answer leaves for later: { items, lost }. lost: it speaks of `남길 것`, and nothing of that can be read. */
+export function laterOf(text) {
+  const lines = linesOf(text), found = lines.flatMap((line, i) => {
+    const said = LATER.exec(line)?.[1].trim();
+    if (said?.startsWith("<")) return []; // the form it was asked for, quoted
+    if (said) return [LATER_FIRST.test(line) ? said : line.replace(ITEM, "$2").trim()];
+    if (NO_LATER.test(line)) return [[]];
+    return LATER_ALONE.test(line) || said === "" || (HEADING.test(line) && line.includes("남길 것")) ? [listBelow(line, lines.slice(i + 1))] : [];
+  });
+  const items = [...new Set(found.flat().filter((x) => x !== null).map((x) => (LATER_FIRST.test(x) ? x.replace(LATER, "$1") : x).trim()))].filter((x) => !NOTHING.test(x));
+  const spoken = lines.some((l) => l.includes("남길 것") && !/남길 것: *</.test(l));
+  return { items, lost: !items.length && (found.includes(null) || (!found.length && spoken)) };
+}
+
+// What an answer lets pass but wants looked after: its WATCH line, and what it leaves for later.
 export function watchOf(text) {
-  const lines = linesOf(text), status = lines.filter((l) => STATUS.test(l)).pop() ?? "";
-  return (WATCH.test(status) ? [status.trim()] : []).concat(lines.filter((l) => LATER.test(l)).map((l) => l.replace(LATER, "").trim()).filter((l) => !/^(?:없음[.\s]*)?$/.test(l)));
+  const status = linesOf(text).filter((l) => STATUS.test(l)).pop() ?? "";
+  return (WATCH.test(status) ? [status.trim()] : []).concat(laterOf(text).items);
 }
 
 /** The same as lines of a report. `last`: the last of `after`. */
-export const watchLines = (last) => (last?.watch ?? []).map((w) => `검토자가 지켜볼 것으로 남김(${last.label}): ${w}`);
+export const watchLines = (last) => (last?.watch ?? []).map((w) => `검토자가 지켜볼 것으로 남김(${last.label}): ${w}`)
+  .concat(last?.lost ? [`검토자의 남길 것을 읽지 못함(${last.label}): ${last.lost}`] : []);
 
 const listDir = (dir) => { try { return readdirSync(dir); } catch { return []; } };
 const parsed = (line) => { try { return JSON.parse(line) || {}; } catch { return {}; } };
@@ -75,10 +110,10 @@ const rows = (file) => { try { return readFileSync(file, "utf8").split("\n").fil
 const time = (row) => Date.parse(row?.timestamp) || 0;
 
 // A reviewer that was asked again has several answers: each with a verdict line is one entry.
-function answersOf(seat, start, finals) {
+function answersOf({ file, ...seat }, start, finals) {
   let from = start;
   return finals.map(({ at, text }) => {
-    const one = { ...seat, start: from, at, line: verdictOf(text), watch: watchOf(text) };
+    const one = { ...seat, start: from, at, line: verdictOf(text), watch: watchOf(text), lost: laterOf(text).lost ? file : null };
     from = at;
     return one;
   }).filter((x) => x.line);
@@ -89,6 +124,7 @@ function seatOf(seat, all, finals) {
   const start = time(all[0]), answers = answersOf(seat, start, finals), last = finals[finals.length - 1];
   const at = last ? last.at : all.reduce((max, r) => Math.max(max, time(r)), start);
   const stories = finals.flatMap(({ text }) => [...text.matchAll(STORY_TAG)].map((m) => m[1]));
+  delete seat.file;
   return { ...seat, start, answers, stories, held: answers.length || stories.length ? null : { ...seat, start, at, line: null, silent: !last } };
 }
 
@@ -104,7 +140,7 @@ function claudeSeat(file) {
     turns.set(r.message.id, Object.assign(t, { at: time(r) }));
   }
   const role = String(meta.agentType || "").split(":").pop();
-  const seat = { role, label: `${meta.description || "이름 없음"}(${role || "종류 모름"})`, round: null };
+  const seat = { role, label: `${meta.description || "이름 없음"}(${role || "종류 모름"})`, round: null, file };
   return seatOf(seat, all, [...turns.values()].filter((t) => !t.tool && t.text.trim()));
 }
 
@@ -133,7 +169,7 @@ function codexSeat(file, head) {
   const all = rows(file), spawned = head.source?.subagent?.thread_spawn || {};
   const label = String(head.agent_path || spawned.agent_path || "검토").replace(/^\/root\//, "");
   const plan = /^plan_(architect|critic)_r(\d+)/.exec(label);
-  const seat = { role: plan?.[1] || head.agent_role || spawned.agent_role || "", label, round: plan ? Number(plan[2]) : null };
+  const seat = { role: plan?.[1] || head.agent_role || spawned.agent_role || "", label, round: plan ? Number(plan[2]) : null, file };
   const finals = all.filter((r) => r.payload?.type === "task_complete" && r.payload.last_agent_message).map((r) => ({ at: time(r), text: r.payload.last_agent_message }));
   return seatOf(seat, all, finals);
 }
@@ -192,7 +228,7 @@ export function readReviews({ codex, since = 0, env, planned = true }) {
   const both = (n) => ["architect", "critic"].every((role) => approved(last(role, own.filter((a) => a.round === n))));
   return { rounds: roundsOf(plan), architect: last("architect"), critic: last("critic"), own: own.length > 0, unseen: own.length > 0 && !own.some((a) => both(a.round)),
     after: answers.filter((a) => !plan.includes(a) && a.role !== "executor").concat(heldOf(seats, answers, planned ? end : null)).sort((a, b) => a.at - b.at)
-      .map(({ label, line, at, silent = false, watch = [] }) => ({ label, line, at, silent, watch })),
+      .map(({ label, line, at, silent = false, watch = [], lost = null }) => ({ label, line, at, silent, watch, lost })),
     critics: seats.filter((s) => s.role === "critic" && approved(s.answers.filter((a) => !plan.includes(a)).pop()?.line)).length,
     lines: answers.map(({ role, line }) => ({ role, line })), stories: seats.flatMap((s) => s.stories) };
 }

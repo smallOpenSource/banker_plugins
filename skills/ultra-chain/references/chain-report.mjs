@@ -11,6 +11,7 @@ import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { STAGES, ledgerChecklist, readEvents, readRun, runPath, summarize } from "./chain-ledger.mjs";
+import { settled } from "./chain-facts.mjs";
 
 export const STATUS_LABEL = {
   pending: "대기", started: "진행 중", done: "완료", failed: "실패", skipped: "건너뜀", stopped: "멈춤", note: "기록",
@@ -151,7 +152,8 @@ const checkKey = (c) => (c.ref ? `ref:${c.ref}` : `why:${c.why ?? ""}`);
 // That no box was used is one fact, in other words each time the stage is done again: the last one stands.
 const noBoxes = (c) => /박스/.test(c.item) && `${c.item} ${c.why ?? ""}`.includes("--boxes=none");
 
-export function checklistItems(events) {
+export function checklistItems(recorded) {
+  const events = settled(recorded);
   const groups = new Map();
   const last = events.flatMap((e) => e.checklist ?? []).filter(noBoxes).at(-1);
   for (const e of events) {

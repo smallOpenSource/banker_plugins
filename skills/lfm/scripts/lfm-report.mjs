@@ -61,7 +61,7 @@ const NOT_SOUGHT = { unread: '찾지 않음(검색 결과를 파일로만 받고
 const NO_ADDRESS = '주소 확인 못 함'; // 본 적 없는 주소를 끝내 고치지 않았을 때 그 자리에 적는 말
 const UNCHECKED = '확인하지 못함'; // 끝내 확인하지 못한 반대 근거의 칸. 뒤에 괄호로 까닭
 const SOLE_MAX = 2; // 받쳐 주는 구절 없이 "X 에만 있다" 고 단정했거나 누구의 쓰기인지 뺀 적용 항목을 고치라고 청하는 횟수
-const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌린 관행인데 적용 항목에 아직 없는 것
+const UNJUDGED = '- 적용 판정이 없는 관행: '; // 한계의 줄. 스크립트가 되돌렸거나 더하라고 한 관행인데 적용 항목에 아직 없는 것
 const IDLE_MAX = 2, HELD_MAX = 4; // 직접 부른 실행의 clean 을 돌려보내는 횟수: check 를 다시 돌리기 전까지, 모두 합쳐
 const FETCH_MAX = 2; // 응답이 온 쪽이 있는데 fetch 로 받지 않고 그만둔 clean 을 돌려보내는 횟수
 const KEEP_MS = 24 * 60 * 60 * 1000; // 이보다 오래된 폴더는 끝내지 못한 옛 조사로 본다
@@ -839,7 +839,24 @@ function examine(file, dir, full) {
   return { file, full, raw, text, home, dirs, again, judge, log, found, unseen, unread, made, hunt, unsearched: made?.length === 0 && !hunt.blocked.length, result, rows, goneFrom, lost: () => lostNow(dirs, rows.filter(sourced), fetch), quotes: (last) => reviewQuotes(dirs, rows.filter(sourced), { fetch, again, last, groups, twoIn, title: result.doc.title, lacking: lackingIn(result.tables[METHODS].rows), linked, cited }) };
 }
 
-// 되돌렸으나 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
+// 두 이름이 같은 관행을 말하는가. 낱말의 앞 두 글자가 짧은 쪽의 반 넘게 겹치면 같다고 본다
+function alike(a, b) {
+  const [one, two] = [a, b].map((s) => new Set((s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.slice(0, 2)))), both = [...one].filter((w) => two.has(w)).length;
+  return both > 1 && both * 2 >= Math.min(one.size, two.size);
+}
+// "공통 관행" 표에 있는데 적용 항목에 줄이 없는 관행 [{ first, group }]. out: 표에서 곧 빠질 줄들
+// 이름이 조금 다른 줄, 같은 구절의 관행과 합친 줄, 칸에 그 이름을 적은 줄이 있으면 있는 것으로 본다. 다른 관행의 이름을 그대로 적은 줄은 그 관행의 것이다
+export function unplanned(tables, out = []) {
+  const same = (a, b) => a.first === b.first && a.group === b.group && a.quote === b.quote, rows = evidenceRows(tables).filter((r) => r.first && !out.some((o) => same(o, r)));
+  const names = new Set(rows.map((r) => letters(r.first))), plan = tables['계획 적용 항목'].rows.map((r) => ({ name: plain(r['관행'] ?? ''), all: letters(plain(Object.values(r).join(' '))) })).filter((p) => letters(p.name));
+  const has = (name) => plan.some((p) => p.all.includes(letters(name)) || (!names.has(letters(p.name)) && (letters(name).includes(letters(p.name)) || alike(name, p.name))));
+  const merged = (r) => rows.some((x) => letters(plain(x.quote)) && letters(plain(x.quote)) === letters(plain(r.quote)) && has(x.first));
+  const left = new Map();
+  for (const r of rows.filter((x) => x.table === SHARED)) left.set(r.first, [...(left.get(r.first) ?? []), r]);
+  return [...left].filter(([first, list]) => !has(first) && !list.some(merged)).map(([first, list]) => ({ first, group: [...new Set(list.map((r) => r.group.replace(/[()]/g, ' ').trim()))].join(', ') }));
+}
+
+// 적용 항목에 없는 관행을 한계에 적은 글. 앞서 적은 것도 항목이 생겼으면 지운다
 function noteUnjudged(text, back) {
   const plan = tablesIn(parse(text))['계획 적용 항목'].rows.map((r) => plain(r['관행'])), before = text.split(/\r?\n/).filter((l) => l.startsWith(UNJUDGED)).map((l) => l.slice(UNJUDGED.length));
   const all = [...new Set([...before, ...back.map((r) => `${r.first} (${r.group})`)])];
@@ -890,8 +907,9 @@ function settle({ file, full, raw, text: given, dirs, judge, log, found, unseen,
   const text = made && (made.length || hunt.blocked.length || hunt.unread.length) ? withoutCounts(saidNotSought(given, made, hunt), hunt) : given;
   const out = [...rows.filter((r) => !sourced(r)).map((row) => ({ row, why: '출처 URL 이나 원문 구절이 없음' })), ...quotes.out];
   const { text: whole, back } = out.length || goneFrom(text).length ? without(text, out, goneFrom) : { text, back: [] };
+  const bare = unplanned(tablesIn(parse(whole))).filter((r) => !back.some((b) => b.first === r.first));
   const fact = (r) => (NO_SOURCE.test(plain(r['찾은 관행'])) ? quotes.facts.get(plain(r['방법'])) : undefined);
-  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), back), unseen);
+  const cut = withoutUnseen(noteUnjudged(withoutEmpty(withPremises(editRows(withoutDenied(saidUnchecked(unsearched ? saidUnsearched(whole, hunt) : whole, log)), METHODS, (r) => (fact(r) ? { '찾은 관행': fact(r) } : undefined)))), [...back, ...bare]), unseen);
   if (out.length === rows.length && !back.length) return null;
   if (back.length) noNewPairs(dirs);
   noteCut(dirs, quotes.out.filter((o) => o.row.lost === undefined).map((o) => o.row));
@@ -928,8 +946,17 @@ function askOut(file, home, dirs) {
   return heldBack(home, '결과 파일이 --out 의 파일이 아님', again, `결과 파일이 받은 --out 과 다름: ${file}\n\n[다음 할 일] 결과를 ${out} 에 쓰고 실행함: ${again}`);
 }
 
-// 적용 항목의 말이 읽은 구절보다 더 나간 것을 고치게 한다
-function askPlan({ file, result: { tables }, home, dirs, again }) {
+const askRows = (list, count, file, again) => `"${SHARED}" 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 ${list.length}개 있음. 답을 보낼 때가 아님
+${list.map((r) => `- "${r.first}"`).join('\n')}
+
+[다음 할 일] ${file} 의 "계획 적용 항목" 에 관행마다 한 줄을 더함. 판정은 적용, 조정, 제외 가운데 하나이고, 이 작업에 맞지 않으면 "제외" 와 그 이유를 적음. 있던 줄은 그대로 둠
+${list.map((r, i) => `| M-${count + i + 1} | ${r.first.replace(/\|/g, '\\|')} | <판정> | <계획에 넣을 것, 또는 제외 이유> |`).join('\n')}
+고친 뒤 실행함: ${again}`;
+
+// 적용 항목에 빠진 관행을 더하고, 읽은 구절보다 더 나간 말을 고치게 한다
+function askPlan({ file, text, result: { tables }, home, dirs, again }, out) {
+  const noted = text.split(/\r?\n/).filter((l) => l.startsWith(UNJUDGED)), bare = unplanned(tables, out.map((o) => o.row)).filter((r) => !noted.some((l) => l.includes(r.first)));
+  if (bare.length && sendBack(dirs, 'plan', 1)) return heldBack(home, `적용 항목에 줄이 없는 공통 관행 ${bare.length}개`, again, askRows(bare, tables['계획 적용 항목'].rows.length, file, again));
   const sole = soleIn(tables, dirs), owner = ownerlessIn(tables, dirs);
   if (sole.length && sendBack(dirs, 'sole', SOLE_MAX)) return heldBack(home, `받쳐 주는 구절이 없는 단정 ${sole.length}개`, again, askSole(sole, file, again));
   if (owner.length && sendBack(dirs, 'owner', 1) && sendBack(dirs, 'sole', SOLE_MAX)) return heldBack(home, `누구의 쓰기인지 적지 않은 적용 항목 ${owner.length}개`, again, askOwner(owner, file, again));
@@ -947,7 +974,7 @@ function check(file, dir, full) {
   const quotes = seen.quotes(false);
   if (quotes.todo) return heldBack(home, quotes.why ?? quotes.todo.split('\n')[0].split('. ')[0], again, quotes.todo, quotes.brief);
   if (result.overlap && sendBack(dirs, 'form')) return askForm([result.overlap]);
-  if (home && askPlan(seen)) return 1;
+  if (home && askPlan(seen, quotes.out)) return 1;
   const done = settle(seen, quotes);
   if (!done) {
     note(home, { why: '뜻을 가린 관행이 하나도 없음' });

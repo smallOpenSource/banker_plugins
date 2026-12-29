@@ -42,6 +42,7 @@ import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
 import { sessionStart } from "./seat-answers.mjs";
+import { citedLines } from "./seat-cited.mjs";
 import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
 import { SEEN, authorIn, authorParts, authorTodo, treeOf, withoutNotes, writtenBy } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
@@ -674,8 +675,9 @@ function writeSeats(o, { dir, id, top, short, rules, gated, docOnly }) {
   const seats = seatsFor(o);
   const { body, request } = partsOf(short, id);
   if (!request) return { seats: [], siSeat: null, siSeatWhy: SI_WHY };
-  for (const [seat, { text }] of o.prior?.answers || []) {
-    if (markerCount(Buffer.from(text), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
+  for (const [seat, answer] of o.prior?.answers || []) {
+    answer.cited = answer.verdict === "APPROVE" ? null : citedLines(answer.text, top, repoRel);
+    if (markerCount(Buffer.from(`${answer.text}\n${answer.cited || ""}`), id)) throw new Stop("markers", `${seat} 의 앞 반복 답에 이번 id 의 표지가 있다. 새 id 로 prepare 를 다시 한다`);
   }
   for (const { iter, raw } of o.prior?.answers.values() || []) if (raw) writeFileSync(join(dir, rawOf(iter)), readFileSync(raw), { mode: 0o600 });
   const x = { dir, id, top, rules, body, request, adversarial: o.adversarial, authorFiles: authorPaths(top, o.authorFiles || []), prior: o.prior, docOnly,
