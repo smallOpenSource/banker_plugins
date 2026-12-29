@@ -263,7 +263,7 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
 // 그 셸이 말하는 진짜 $PROFILE 의 자리. 아무것도 쓰지 않음
 const placeOf = (p) => p.go({ text: swap(p.text, FROM_PWSH, FROM_PWSH + "\n$file; exit 0") }).lines[0];
 const missing = [!PWSH && "pwsh 7", !PS51 && "Windows PowerShell 5.1"].filter((x) => x).join(", ");
-test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: missing && missing + " 이 없음" }, () => {
+test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: missing ? missing + " 이 없음" : false }, () => {
   const p = new Profile(PS51), five = placeOf(p); // 자리는 홈 아래라 한 홈에서 견줌
   p.exe = PWSH;
   const seven = placeOf(p);
