@@ -484,7 +484,7 @@ try {
   ok(installed.includes('banker-trouble-shooting'), 'new trouble-shooting installed as banker-trouble-shooting');
   // ultra-chain runs its ledger, report, capture and preview server from the skill's own folder, so the Codex copy needs them.
   ok(installed.includes('banker-ultra-chain'), 'new ultra-chain installed as banker-ultra-chain');
-  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-resume.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-frame.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
+  const ucFiles = ['chain-ledger.mjs', 'chain-early.mjs', 'chain-declare.mjs', 'chain-plan.mjs', 'chain-build.mjs', 'chain-ralph.mjs', 'chain-resume.mjs', 'chain-spec.mjs', 'chain-compare.mjs', 'chain-frame.mjs', 'chain-stop.mjs', 'critic-seats.mjs', 'chain-report.mjs', 'chain-final.mjs', 'capture.mjs', 'serve.mjs', 'preview-lib.mjs', 'playwright-node.mjs', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs'];
   ok(ucFiles.every((f) => fs.existsSync(path.join(instDir, 'banker-ultra-chain', 'references', f))),
      `banker-ultra-chain carries references/${ucFiles.join(' + references/')} into the Codex install`);
   // progress-mon runs scripts/progress-mon.mjs from the skill's own folder and reads its references and fixture; the
@@ -872,6 +872,7 @@ try {
     path.join('skills', 'ultra-chain', 'references', 'chain-final.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-plan.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-build.test.mjs'),
+    path.join('skills', 'ultra-chain', 'references', 'chain-ralph.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-resume.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-spec.test.mjs'),
     path.join('skills', 'ultra-chain', 'references', 'chain-compare.test.mjs'),
