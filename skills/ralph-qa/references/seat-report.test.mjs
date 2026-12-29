@@ -331,11 +331,12 @@ test("every gate record the judgement used is held to its own folder, not the la
 });
 
 test("a quorum that waits only for reruns of a gate that failed once: the same iteration, never the limit or a new one", () => {
-  const rerun = { iter: "2", gates: ["tests 2회"] };
+  const rerun = { iter: "2", gates: ["tests 2회"], commands: ["node x"] };
   for (const max of [5, 2]) {
     const r = endOf(tally(values([A, I, A], [A, A, A])), { max, gateOk: false, rerun });
     assert.equal(r.end, "ITERATE", `max ${max}`);
-    assert.match(r.next.join(), /^반복 2 안에서 .*tests 2회/);
+    assert.match(r.next[0], /^반복 2 안에서 .*tests 2회/);
+    assert.deepEqual(r.next.slice(1), rerun.commands);
     assert.doesNotMatch(r.next.join(), /반복 3/);
   }
   assert.equal(end([[A, I, A]], { max: 1, gateOk: false, rerun }), "INCONCLUSIVE", "a blocker is no rerun's to lift");
@@ -365,13 +366,24 @@ test("the report reads from the gate text whether only reruns are left, and the 
   assert.equal(report().end, SPENT, "one gate waits for reruns, another fails");
   for (let i = 0; i < 3; i += 1) lint("git --version");
   both();
-  assert.match(report().next.join("\n"), /tests 2회/);
+  const steps = report().next;
+  assert.match(steps[0], /tests 2회/);
+  const slash = (p) => `'${p.replace(/\\/g, "/")}'`;
+  const seq = JSON.parse(readFileSync(join(g.dir, "evidence.md"), "utf8").split("\n").filter((l) => l.includes('"id":"tests"')).pop()).seq;
+  assert.deepEqual(steps.slice(1), [
+    `node ${slash(GATE)} run --dir ${slash(g.dir)} --id 'tests' --again ${seq} --iter 1 --cwd ${slash(w.repo)}`,
+    `node ${slash(GATE)} gate --dir ${slash(g.dir)} --gates 'tests,lint' --iter 1 --cwd ${slash(w.repo)}`,
+  ], "the command by its record, never its text; then the gate check of them all");
   writeFileSync(join(w.repo, "a.txt"), "three\n");
   assert.match(String(report().message), /마지막 gate 뒤에 작업 트리가 바뀌었다/, "reruns are for the tree the seats judged");
   writeFileSync(join(w.repo, "a.txt"), "two\n");
-  g.gate(1);
+  // g.call puts --cwd on by itself
+  const call = (line) => g.call(line.match(/'[^']*'|\S+/g).slice(2, -2).map((x) => x.replace(/^'|'$/g, "")));
+  const again = call(steps[1]);
+  assert.deepEqual([again.cmd, again.verdict, call(steps[2]).ok], ["git --version", "pass", false]);
   assert.match(report().next.join("\n"), /tests 1회/);
-  g.gate(1);
+  call(steps[1]);
+  assert.equal(call(steps[2]).ok, true, "the commands as they stand end the reruns");
   assert.match(report().end, /^APPROVE/);
 });
 
