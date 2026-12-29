@@ -124,8 +124,7 @@ check_claude() {
 
 case "$OS" in Linux) check_linux ;; Darwin) check_macos ;; esac
 check_rust
-RC=$(rc_like '^(\.|source) "[^"=;&|]*cargo/env(\.fish)?"$')
-[ -z "$RC" ] || say note "cargo 를 PATH 에 넣는 셸 설정 파일의 줄: $RC. rustup 의 설치가 더했을 수 있음. 되돌리려면 이것을 모두 지움"
+rc_note "cargo 를 PATH 에 넣는" '^(\.|source) "[^"=;&|]*cargo/env(\.fish)?"$' "rustup 의 설치가"
 check_git
 check_toml
 check_codex

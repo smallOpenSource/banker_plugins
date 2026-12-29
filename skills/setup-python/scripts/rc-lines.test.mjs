@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-python/scripts/rc-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -16,6 +16,7 @@ const root = mkdtempSync(join(tmpdir(), "banker rc lines-"));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 const SHELLS = WIN ? [] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
 const SECRET = "export TOKEN=s3cret\n", SAID = "답에 그대로 옮길 줄: ", UNDO = ". 되돌리려면 이 파일에서 이것을 모두 지움";
+const UNREAD = "셸 설정 파일: 설치가 더한 줄이 있는지 재지 못함(오류는 이 명령 출력의 앞줄). 바뀐 것이 없다는 뜻이 아님. ~/.profile, ~/.bashrc, ~/.zshrc 등을 직접 봐야 함";
 // 진짜 sudo, dnf, python, node 에 닿지 않게, 이 도구들만 든 폴더를 PATH 로 씀
 const CORE = join(root, "core");
 mkdirSync(CORE);
@@ -50,7 +51,14 @@ for (const sh of SHELLS) {
   });
   test(`${sh}: 있던 줄이 고쳐졌거나 앞의 것을 저장하지 못했으면 내용을 내지 않음`, () => {
     assert.deepEqual(compare(sh, { ".bashrc": SECRET.trimEnd() }, "printf '. x\\n' >> ~/.bashrc"), ["~/.bashrc: 이번에 있던 줄 1개가 고쳐지거나 없어지고 1개가 더해짐(비밀이 들 수 있어 내용은 적지 않음)"]);
-    assert.deepEqual(run(sh, newHome({ ".bashrc": SECRET }), `. "${LIB}"; rc_added`).said, []);
+    assert.deepEqual(run(sh, newHome({ ".bashrc": SECRET }), `. "${LIB}"; rc_added`).said, [UNREAD]);
+  });
+  // macOS 의 awk 가 견주는 프로그램을 읽지 못해, 더해진 줄이 있는데도 아무 말이 없었다(2026-12-29)
+  test(`${sh}: awk 가 실패하면 조용히 넘어가지 않고 재지 못했다고 냄`, () => {
+    const awk = realpathSync(join(CORE, "awk")), add = "echo '. x' >> ~/.bashrc";
+    for (const [name, body] of [["늘 실패", "exit 2"], ["견줄 때만 실패", `case "$*" in *@now*) exit 2 ;; esac\nexec ${awk} "$@"`]])
+      assert.deepEqual(compare(sh, { ".bashrc": SECRET, "bin/awk": `#!/bin/sh\n${body}\n` }, add), [UNREAD], name);
+    assert.deepEqual(compare(sh, { ".bashrc": SECRET }, `${add}; printf '#!/bin/sh\\nexit 2\\n' > ~/awk; chmod +x ~/awk; PATH=~:$PATH`), [UNREAD], "설치 뒤에만 실패");
   });
 
   // 실제 세션이 ensurepath 와 설치 스크립트가 더한 줄을 빼고 "마커 사이 줄을 지우면 되돌려진다" 고 보고했다(2026-12-29)
@@ -93,6 +101,8 @@ for (const [skill, [one, two, what, mark, inner]] of Object.entries(LINES)) for 
     assert.match(line, /되돌리려면 이것을 모두 지움$/);
     assert.doesNotMatch(out.text, /s3cret/);
     hasNot(seen("").note, /셸 설정 파일의 줄/);
+    const broken = kit.check(shell, { fresh: [kit.bin([], {})], now: [kit.bin(["awk"], { "awk *": { code: 2 } })], rc: one });
+    has(broken.note, new RegExp(`^${what.replaceAll(".", "\\.")} 셸 설정 파일의 줄: 재지 못함\\. 없다는 뜻이 아님`));
   } finally { kit.close(); }
 });
 

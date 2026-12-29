@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-sandbox/setup-sandbox.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -263,12 +263,12 @@ for (const [name, bin, args] of GIT_SHELLS) test(`${name}: setup-tmux 의 safe.d
 const SHELLS = [process.platform !== "win32" && "bash", PS && "powershell"].filter(Boolean);
 const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
-function configure(shell, name, steps, { tools = {}, env = {}, timeout } = {}) {
+function configure(shell, name, steps, { tools = {}, env = {}, timeout, script = join(HERE, "configure.sh") } = {}) {
   const home = newDir(`${name} ${shell}`, "home"), bin = newDir(`${name} ${shell}`, "bin");
   for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod", "awk"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries(tools)) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const { home: ps, env: base } = shell === "powershell" ? pwshEnv() : { env: {} };
-  const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [join(HERE, "configure.sh")]];
+  const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [script]];
   try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", timeout, env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
   finally { if (ps) rmSync(ps, { recursive: true, force: true }); }
 }
@@ -302,7 +302,13 @@ const CARGO = 'mkdir -p "$HOME/.cargo/bin"; for t in cargo rustc; do printf \'#!
 const HANG = 'echo "info: downloading component rust-std"; sleep 60 & echo $! > "$HOME/child"; wait';
 const fakeCurl = (body) => `#!/bin/sh\necho "$*" >> "$HOME/curls"\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done\n[ "$url" != "$BAD_URL" ] || { echo "curl: (28) Connection timed out after 10001 milliseconds" >&2; exit 28; }\n[ "$out" = /dev/null ] || cat > "$out" <<'END'\n${body}\nEND\n`;
 const FAKE_SH = { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" };
-const gone = (home) => { const pid = Number(readFileSync(join(home, "child"), "utf8")); try { return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { try { process.kill(pid, 0); return false; } catch { return true; } } };
+const dead = (pid) => { try { return /^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { try { process.kill(pid, 0); return false; } catch { return true; } } };
+/** 설치의 자식이 꺼졌는지. 끄는 신호를 받고 사라지기까지의 잠깐은 기다림(자식은 60초를 자므로 스스로 끝난 것이 아님) */
+function gone(home) {
+  const pid = Number(readFileSync(join(home, "child"), "utf8"));
+  for (let n = 0; n < 20 && !dead(pid); n++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  return dead(pid);
+}
 function rust(name, body, { tools, env, ...rest } = {}) {
   const TMPDIR = newDir(`${name} tmp`), r = configure("bash", name, ["rust"], { tools: { curl: fakeCurl(body), ...tools }, env: { TMPDIR, ...env }, ...rest });
   return { ...r, left: readdirSync(TMPDIR) };
@@ -347,6 +353,14 @@ test("bash: rust 단계는 받지 못하거나 깔지 못하면 까닭과 다시
   const cut = rust("cut", HANG, { timeout: 3000 });
   assert.deepEqual(cut.left, []);
   assert.ok(gone(cut.home));
+  // 설치를 띄우고 그 번호를 적기 전에 끊긴 때. 설치가 자식의 번호를 적은 뒤에 끊음
+  const dir = newDir("cut early scripts"), source = readFileSync(join(HERE, "configure.sh"), "utf8"), at = "  RUST_PID=$!; set +m;";
+  assert.ok(source.includes(at));
+  writeFileSync(join(dir, "configure.sh"), source.replace(at, () => `  while [ ! -s "$HOME/child" ]; do sleep 0.1; done; kill -TERM $$\n${at}`));
+  copyFileSync(join(HERE, "rc-lines.sh"), join(dir, "rc-lines.sh"));
+  const early = rust("cut early", HANG, { script: join(dir, "configure.sh") });
+  assert.deepEqual([early.status, early.left], [130, []], early.stderr);
+  assert.ok(gone(early.home), "번호를 적기 전에 끊겨도 설치를 끔");
 });
 
 test("bash: rust 단계는 임시 폴더를 지우지 못하면 그 경로를, curl 이 없으면 그것을 냄", FAKE_SH, () => {

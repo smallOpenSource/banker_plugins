@@ -54,7 +54,6 @@ check_default
 check_tool pipx
 check_tool uv
 check_index
-RC=$(rc_like '^export PATH=[^=;&|]*/\.local/bin[^=;&|]*$|^(\.|source) "?[^"=;&|]*/\.local/bin/env(\.fish)?"?$')
-[ -z "$RC" ] || say note "~/.local/bin 을 PATH 에 넣는 셸 설정 파일의 줄: $RC. pipx, uv 의 설치나 이 스킬이 더했을 수 있음. 되돌리려면 이것을 모두 지움"
+rc_note "~/.local/bin 을 PATH 에 넣는" '^export PATH=[^=;&|]*/\.local/bin[^=;&|]*$|^(\.|source) "?[^"=;&|]*/\.local/bin/env(\.fish)?"?$' "pipx, uv 의 설치나 이 스킬이"
 while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why python@3.11)   # uv 로 깔았어도 까닭을 남김
 finish

@@ -53,6 +53,5 @@ check_npm() {
 check_nvm
 check_node
 check_npm
-RC=$(rc_like '^export NVM_DIR=[^=;&|]*$|^(\[[^]]*\] && )?(\\?\.|source) "[^"=;&|]*/(nvm\.sh|bash_completion)"')
-[ -z "$RC" ] || say note "nvm 을 읽는 셸 설정 파일의 줄: $RC. nvm 의 설치나 이 스킬이 더했을 수 있음. 되돌리려면 이것을 모두 지움"
+rc_note "nvm 을 읽는" '^export NVM_DIR=[^=;&|]*$|^(\[[^]]*\] && )?(\\?\.|source) "[^"=;&|]*/(nvm\.sh|bash_completion)"' "nvm 의 설치나 이 스킬이"
 finish

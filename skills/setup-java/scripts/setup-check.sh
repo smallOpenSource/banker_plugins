@@ -42,8 +42,7 @@ check_tool java 'version '
 check_tool javac 'javac '
 check_tool keytool 'keytool '
 check_home
-RC=$(rc_like '^export JAVA_HOME=[^=;&|]*$')
-[ -z "$RC" ] || say note "JAVA_HOME 을 정하는 셸 설정 파일의 줄: $RC. 이 스킬이 더했을 수 있음. 되돌리려면 이것을 모두 지움"
+rc_note "JAVA_HOME 을 정하는" '^export JAVA_HOME=[^=;&|]*$' "이 스킬이"
 say note "cron 이나 서비스처럼 터미널에서 띄우지 않는 프로그램은 $NS_RC 를 읽지 않음. 여기서 재지 않음"
 [ "$(uname -s)" = Linux ] && say note 'systemd 서비스에는 유닛의 [Service] 에 `Environment=JAVA_HOME=<위의 JAVA_HOME>` 을 적음. systemd 는 /etc/environment 를 서비스에 넣지 않음'
 while IFS= read -r line; do say note "$line"; done < <(bash "$(dirname "$0")/brew-bottle.sh" --why "openjdk@$WANT")   # Temurin 으로 깔았어도 까닭을 남김
