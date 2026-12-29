@@ -961,7 +961,7 @@ try {
   const rqSurface = JSON.parse(fs.readFileSync(path.join(root, 'codex', 'manifest.json'), 'utf8'))
     .surfaces.find((s) => s.name === 'ralph-qa');
   const rqRefs = ['verifier-probe.mjs', 'payload-scan.mjs', 'gemini-read-only.toml', 'gemini-seat.mjs', 'seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs',
-    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'];
+    'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'seat-seen.mjs', 'run-folder.mjs', 'gate-evidence.mjs', 'remove-tree.mjs', 'codex-plan.md', 'rules-for-review.md', 'ralph-signoff.mjs', 'review-records.mjs', 'run-cost.mjs', 'test-summary.mjs'];
   const probeRel = path.join('skills', 'ralph-qa', 'references', 'verifier-probe.mjs');
   const probeSrc = fs.readFileSync(path.join(root, probeRel), 'utf8');
 
@@ -1163,7 +1163,7 @@ try {
   // and reads: these lock that the doc calls the runner, holds its stop and result sets, keeps the decisions, and builds
   // no seat command or git chain by hand.
   const rqRef = (f) => fs.readFileSync(path.join(root, 'skills', 'ralph-qa', 'references', f), 'utf8');
-  const runnerFiles = ['seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs', 'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs'];
+  const runnerFiles = ['seat-run.mjs', 'seat-payload.mjs', 'seat-spawn.mjs', 'seat-verdicts.mjs', 'seat-files.mjs', 'seat-answers.mjs', 'seat-report.mjs', 'seat-seen.mjs'];
   const runnerSrc = runnerFiles.map(rqRef);
   // Plan 19.5: the gate evidence ralph-qa absorbed from ultraqa. The runner runs the gate (observed), a model's word is
   // reported only, the quorum conjunct is the pure gateConjunct, the nine classes go to the lens-3 seat alone, and the

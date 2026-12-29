@@ -17,6 +17,7 @@ import { costLine } from "./run-cost.mjs";
 import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun } from "./seat-payload.mjs";
+import { readSeen } from "./seat-seen.mjs";
 import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
@@ -141,9 +142,13 @@ function backbone(o, kept, env, models) {
   return `백본(선언): type=${type} · model=${model}${how} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
 }
 
-function axes(t, o, kept) {
+// The rounds whose raw.md, which the source-independent seat reads, held text of the author's.
+const authorRead = (dir, iters) => Array.from({ length: dir ? iters : 0 }, (_, i) => [i + 1, readSeen(dir, i + 1)?.author || []])
+  .filter(([, a]) => a.length).map(([k, a]) => `반복 ${k} 의 raw.md 에 저자의 글이 실림: ${a.slice(0, 3).join(", ")}${a.length > 3 ? ` 외 ${a.length - 3}개` : ""}`);
+
+function axes(t, o, kept, read) {
   const own = kept.filter((a) => a.seat.startsWith("backbone-si#") && a.given === false).map((a) => a.seat);
-  const why = o["framing-broken"] || (own.length ? `${uniq(own)} 의 지시가 prepare 의 것이 아님` : t.seats.some((s) => s.startsWith("backbone-si#")) ? null : "출처-독립 좌석 없음");
+  const why = o["framing-broken"] || (own.length ? `${uniq(own)} 의 지시가 prepare 의 것이 아님` : read.length ? read.join(". ") : t.seats.some((s) => s.startsWith("backbone-si#")) ? null : "출처-독립 좌석 없음");
   return `독립성 축: 컨텍스트 ◐ / 프레이밍 ${why ? `⬜(${why})` : "✅"} / 모델 ${t.outer.length ? "✅" : "⬜"}`;
 }
 
@@ -396,7 +401,7 @@ export async function report(o, ctx) {
     ...callerLines(o, ctx.env), `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
-    backbone(o, kept, ctx.env, models), axes(t, o, kept), ...gate.lines, ...verdictText(t, end), countLine,
+    backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...gate.lines, ...verdictText(t, end), countLine,
     ...[...problems, ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });

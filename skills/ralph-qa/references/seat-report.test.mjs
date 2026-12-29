@@ -132,6 +132,23 @@ function gates(w) {
   return { dir, call, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
 }
 
+test("the author's plan in raw.md costs the framing mark by itself, whichever round it was in", (t) => {
+  const w = world(t);
+  mkdirSync(join(w.repo, ".omx", "plans"), { recursive: true });
+  writeFileSync(join(w.repo, ".omx", "plans", "prd-a.md"), "plan\n");
+  const round = (k, spec, dir) => {
+    const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}`, spec });
+    p.json.seats.forEach((s, i) => w.claude(`it${k}seat${i}`, s.prompt, [`답\nVERDICT: ${A}`]));
+    return w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k), "--from", p.d]).json.dir;
+  };
+  const axis = (dir) => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.find((l) => l.startsWith("독립성 축"));
+  const dir = round(1, "file README.md\n");
+  assert.match(axis(dir), /프레이밍 ✅/);
+  round(2, "file .omx/plans/prd-a.md\n", dir);
+  round(3, "", dir);
+  assert.match(axis(dir), /프레이밍 ⬜\(반복 2 의 raw\.md 에 저자의 글이 실림: \.omx\/plans\/prd-a\.md\) \//);
+});
+
 test("external seats and gates: the contract's lines from the flags and the gate block as it was written", (t) => {
   const w = world(t);
   const v = judged(w, [[A, A, A]]);
