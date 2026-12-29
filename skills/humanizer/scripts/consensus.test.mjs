@@ -136,11 +136,13 @@ test('a vote whose meaning is plain is read; one that cannot be read is named an
   const plain = ballotOf([{ id: '1', vote: 'Accept' }, { id: ' 2 ', vote: ' REJECT\n' }], cs);
   assert.deepEqual([[...plain.votes].map(([id, b]) => [id, b.vote]), plain.unread], [[[1, 'accept'], [2, 'reject']], []]);
   assert.deepEqual(ballotOf([{ id: 1, vote: 'Abstain' }, { id: 2, vote: 'accept' }, { id: 2, vote: 'accept' }], cs).unread, []);
+  const approved = ballotOf([{ id: 1, vote: 'approve' }, { id: 2, vote: ' Approve' }], cs);
+  assert.deepEqual([[...approved.votes].map(([id, b]) => [id, b.vote]), approved.unread], [[[1, 'accept'], [2, 'accept']], []]);
   const three = [1, 2, 3].map((n) => voter(`v${n}`, [{ id: '1', vote: 'Accept' }, { id: '2', vote: 'reject' }]));
   assert.deepEqual(decide(cs, three, TMP).decisions.map((d) => d.decision), ['accepted', 'rejected'], 'three accepts under an id as text were a rejection');
   for (const [items, why] of [
     [[{ id: 1, vote: 'accept' }], /^candidate 2 has no vote$/],
-    [[{ id: 1, vote: 'approve' }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "approve"$/],
+    [[{ id: 1, vote: 'approve it' }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "approve it"$/],
     [[{ id: 1 }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "undefined"$/],
     [[{ id: 1, vote: 'accept' }, { id: 1, vote: 'reject' }, { id: 2, vote: 'reject' }], /^candidate 1 has vote "accept" and "reject"$/],
     [[{ id: 1, vote: 'accept' }, { id: 2, vote: 'reject' }, { id: 7, vote: 'accept' }, null], /^id "7" is no candidate, id "undefined" is no candidate$/],

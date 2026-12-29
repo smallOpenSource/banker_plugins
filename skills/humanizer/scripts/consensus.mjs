@@ -254,9 +254,9 @@ export function mergeProposals(replies, { root, decided = [] }) {
 const VOTES = ['accept', 'reject', 'abstain'];
 const RERUNS = 2; // how often a voter is run again for votes that cannot be read
 const idOf = (id) => (typeof id === 'string' && /^\s*\d+\s*$/.test(id) ? Number(id) : id);
-const voteOf = (vote) => (typeof vote === 'string' ? vote.trim().toLowerCase() : vote);
+const voteOf = (vote) => (typeof vote === 'string' ? vote.trim().toLowerCase().replace(/^approve$/, 'accept') : vote);
 
-/** A voter's reply as { votes, unread }: votes maps a candidate's id to its vote ("1" is 1, "Accept" is accept), unread
+/** A voter's reply as { votes, unread }: votes maps a candidate's id to its vote ("1" is 1, "Accept" and "approve" are accept), unread
  * says what cannot be read. That is no abstention: three accepts under an id as text once came out as a rejection. */
 export function ballotOf(items, candidates) {
   const votes = new Map(), unread = [];
