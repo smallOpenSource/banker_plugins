@@ -10,11 +10,11 @@
  * --plan puts the plan's files and the cost limit on top, which summaries written by hand left out.
  * With no seat ever started there is no <v>: without --dir the report is the INCONCLUSIVE of zero seats.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
-import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
+import { Stop, bases, isFile, listDir, lstatOr, norm, realOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
 import { readRun, topLevel } from "./seat-payload.mjs";
 import { changedSince, readSeen } from "./seat-seen.mjs";
@@ -22,6 +22,7 @@ import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRec
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
+const ASKED = "asked.md";
 const PAD = " ".repeat(12);
 const BY_AUTHOR = ["no-flag", "self-family", "self-runtime", "model-declined"];
 const BY_ENVIRONMENT = ["runtime-unknown", "cli-absent", "no-independent-model", "no-default-model", "cli-call-failed"];
@@ -253,7 +254,17 @@ function unfilled(o, ctx) {
   throw bad(left.length ? `${what}. ${left.join(", ").slice(0, 200)} 자리에 실제 값을 넣어 다시 부른다. 자리표시가 아니라 글이면 꺾쇠를 빼고 적는다` : `${what}. 이 명령으로 다시 부른다: ${commandLine("report", flags, ctx.platform)}`);
 }
 
-function checked(o) {
+// A value that says there is nothing to put there ("없음", "-", "N/A"), whole: "정리할 것 없음" and "해당 없음(계획 검토)" are
+// words of their own. The words are front-qa-report.mjs's. Given for a reason it passed for one: --no-gates "없음" made a
+// report without gates and --user-decides "없음" ended a run with rounds left.
+const NOTHING = /^[\s"'`([]*(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?(?:사항 ?)?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|undefined|nothing|false|[-\u2013\u2014]*)[\s"'`)\].!]*$/i;
+const nothing = (v) => typeof v === "string" && NOTHING.test(v);
+// The flags such a value is taken out of. The others show it as it is, or a check of their own refuses it.
+const NEEDS_WORDS = ["no-gates", "user-decides", "cleaned", "author-tests", "framing-broken", "same-issue", "plan-by", "probe", "sent"];
+const filled = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !NEEDS_WORDS.includes(k) || !nothing(v)));
+
+function checked(o, given) {
+  if (!o.gates && given["no-gates"] !== undefined && !o["no-gates"]) throw bad(`--no-gates 의 "${given["no-gates"]}" 는 까닭이 아니다. 게이트를 돌렸으면 --gates '<게이트 기록 폴더>' 로 부르고, 돌리지 않았으면 그 까닭(예: 문서 검토, 사용자가 --gates 를 주지 않음)을 적는다`);
   if (!["claude", "codex"].includes(o.runtime)) throw bad(`--runtime 은 claude 나 codex 다: ${String(o.runtime).slice(0, 40)}`);
   if (Boolean(o.gates) === Boolean(o["no-gates"])) throw bad("--gates <게이트 기록 폴더> 나 --no-gates '<까닭>' 가운데 하나를 준다");
   if (o.gates && o["author-tests"]) throw bad("--author-tests 는 --no-gates 와 함께 준다. --gates 면 게이트 기록이 그 자리를 맡는다");
@@ -339,9 +350,40 @@ function weakTests(dir, kept, last) {
   return [...seen].map(([what, a]) => `시험 약점(참고), 반복 ${a.iter} ${a.seat}${a.iter < last ? "(마지막 반복의 답에 없음. 고쳐졌는지 확인하지 않음)" : ""}: ${what}`);
 }
 
+// Whether the run <v> has been sent back for `what` before; the first time writes it down.
+function askedBefore(dir, what) {
+  const file = join(dir, ASKED);
+  if (isFile(file) && readFileSync(file, "utf8").split("\n").includes(what)) return true;
+  appendFileSync(file, `${what}\n`, { mode: 0o600 });
+  return false;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// The gate folders with a run in the judged repo within a day, each with the last result of every gate. Without gates the
+// report shows none of them, a failure neither.
+function gatesOnRecord(dir, iter, ctx) {
+  const repo = readSeen(dir, iter)?.tree?.repo;
+  if (!repo) return [];
+  const top = norm(ctx, realOr(repo));
+  const here = (r) => r.kind === "observed" && `${norm(ctx, realOr(String(r.cwd)))}${sep}`.startsWith(`${top}${sep}`) && Date.now() - Date.parse(r.startedAt) < DAY_MS;
+  const folders = bases(ctx).known.flatMap((base) => listDir(base).filter((n) => /^ralph-qa-gates\.[A-Za-z0-9]+$/.test(n)).map((n) => join(base, n)));
+  return folders.map((d) => ({ d, runs: isFile(join(d, "evidence.md")) ? rows(join(d, "evidence.md")).filter(here) : [] })).filter((x) => x.runs.length)
+    .map(({ d, runs }) => ({ d, last: [...new Map(runs.map((r) => [r.id, r])).values()].map((r) => `${r.id} 반복 ${r.iter} ${r.verdict}`).join(", ") }));
+}
+
+// --no-gates beside gates on record is sent back once: the caller may have run them for something else. The report then says
+// that they are there. A run with no seat has nothing to pass.
+function besideGates(o, ctx, dir, iter) {
+  const found = o.gates || !dir || !iter ? [] : gatesOnRecord(dir, iter, ctx);
+  if (!found.length) return null;
+  const shown = found.map((x) => `${x.d}(${x.last})`).join(", ");
+  if (!askedBefore(dir, "no-gates")) throw bad(`--no-gates 라고 했는데 이 저장소에서 하루 안에 게이트를 돌린 기록이 있다: ${shown}. 이 검토의 게이트면 --no-gates 를 빼고 --gates '<그 폴더>' --cleaned '<그 폴더의 정리>' 로 부른다. 떨어진 게이트가 있으면 고치고 게이트를 다시 돌린다. 다른 일의 기록이면 같은 명령을 그대로 다시 부른다`);
+  return `이 저장소에서 게이트를 돌린 기록이 있으나 이 보고에 쓰지 않음(--no-gates): ${found.map((x) => `${basename(x.d)}(${x.last})`).join(", ")}`;
+}
+
 // The gate flag of the report: the no-gate reason prepare was given for <d>, or what the author fills in.
 function gateFlag(why) {
-  if (why && !(why.includes("'") && /["$`\\]/.test(why))) return { flags: [["no-gates", why]], rest: "" };
+  if (why && !nothing(why) && !(why.includes("'") && /["$`\\]/.test(why))) return { flags: [["no-gates", why]], rest: "" };
   return { flags: [], rest: " (--no-gates '<까닭>' 이나 --gates '<g>' --cleaned '<게이트 기록 폴더의 정리>' 를 더한다)" };
 }
 
@@ -389,21 +431,24 @@ export function untold(dir) {
 // A round that ends in ITERATE with rounds left is no end: a run once stopped at 2/5 and handed the user a blocker it could
 // have fixed by keeping to the request. Only what the user alone can give ends it here, with the reason in the verdict.
 function notOver(o, ctx, dir, t, end, notes, max) {
-  const left = t.blockers ? `미해소 blocker 가 있다(${t.open.join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
+  const answer = new Map(readAnswers(dir).map((a) => [a.seat, `${a.seat} 의 답 ${join(dir, a.file)}`]));
+  const left = t.blockers ? `미해소 blocker 가 있다(${t.open.map((s) => answer.get(s) || s).join(", ") || t.blockers})` : "정족수의 항이 모두 참이 아니다";
   const { flags } = gateFlag(o["no-gates"]);
   const next = end.rerun ? end.next : goOn(o, ctx, dir, t, { run: {}, flags });
   const message = end.rerun ? "아직 끝나지 않았다. 보고를 내지 않는다. next 대로 게이트를 더 돌린다"
-    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다`;
+    : `아직 끝나지 않았다(반복 ${t.iters}/${max}). ${left}. 보고를 내지 않는다. 여기서 끝내거나 사용자에게 고르게 하지 않고 next 대로 고쳐 다음 반복을 돈다. ${SCOPE}. 사용자만 줄 수 있는 것(승인, 권한, 자료, 서로 부딪치는 요청의 결정)이 없으면 풀 수 없는 blocker 가 남았을 때만 같은 명령에 --user-decides '<까닭>' 을 더해 끝낸다${o["user-decides"] ? `. 받은 까닭("${o["user-decides"]}")은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만 쓴다. 모두 고칠 수 없으면 같은 명령을 그대로 다시 부른다` : ""}`;
   return [{ ok: false, stop: "not-over", end: end.end, message, next, notes }, 3, dir];
 }
 
-// The end the user's own part gives a run with rounds left; it passes no gate.
-const waits = (o, end) => (end.end === "ITERATE" && o["user-decides"] && !end.rerun
+// The end the user's own part gives a run with rounds left; it passes no gate. Only once this round has been sent back with
+// its blockers (notOver): what the author can mend is not the user's to decide.
+const waits = (o, dir, iter, end) => (end.end === "ITERATE" && !end.rerun && askedBefore(dir, `not-over ${iter}`) && o["user-decides"]
   ? { end: "ITERATE(사용자 결정 대기)", why: [o["user-decides"]], next: ["사용자의 답을 받은 뒤 다시 부른다. 통과가 아니다"] } : end);
 
-export async function report(o, ctx) {
-  unfilled(o, ctx);
-  const reasons = checked(o);
+export async function report(given, ctx) {
+  unfilled(given, ctx);
+  const o = filled(given);
+  const reasons = checked(o, given);
   const dir = o.dir ? runFolder(o.dir, ctx, [VERDICTS_KIND]).d : null;
   const rec = dir ? readRecord(dir) : { max: numberOf("max", o.max) ?? 5, values: [], unread: 0 };
   const kept = dir ? readAnswers(dir) : [];
@@ -412,18 +457,20 @@ export async function report(o, ctx) {
   const models = modelsOf(kept, lastRound(rec));
   const t = tally(rec.values.filter((v) => v.iter <= rec.max), { weak: o.unproven, foreign: foreignOf(models, o["not-session"]), blockers: numberOf("blockers", o.blockers, 0) ?? 0 });
   const gate = await gateLines(o, ctx, t.iters);
-  const end = waits(o, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] }));
+  const end = waits(o, dir, t.iters, endOf(t, { max: rec.max, gateOk: gate.ok, rerun: gate.rerun, reasons, again: o["same-issue"] }));
   const notes = noted(kept, t, o, models);
   if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, notes, rec.max);
+  const last = rec.values.reduce((n, v) => Math.max(n, v.iter), 0);
+  const beside = besideGates(o, ctx, dir, last);
   const { seatLines, countLine, problems } = reportLines(rec);
-  const held = heldToSeats(dir, rec.values.reduce((n, v) => Math.max(n, v.iter), 0), gate.lines, ctx.env);
+  const held = heldToSeats(dir, last, gate.lines, ctx.env);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
     ...callerLines(o, ctx.env), `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
     backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...held.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...(held.note ? [held.note] : []), ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
+    ...[...problems, ...[held.note, beside].filter(Boolean), ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   const todo = todoOf(o, t.iters);
