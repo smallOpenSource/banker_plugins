@@ -92,6 +92,23 @@ setInterval(() => { i++; put("a", "현재가 " + (900 + i * 7).toLocaleString("e
   "/traffic": `<script>new EventSource("/events"); fetch("/ok"); fetch("/ok"); fetch("/none?token=secret-1&page=2"); fetch("/favicon.ico"); fetch("/session");
 for (const n of [1, 2, 3, 4]) console.error("오류 " + n);</script>`,
   "/revoked": `<button>내려받기</button><script>document.querySelector("button").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["1"])); a.download = "표.csv"; URL.revokeObjectURL(a.href); a.click(); };</script>`, // 누르기 전에 주소를 지워 누구에게나 취소됨
+  // 막대의 이름표가 날인 그림. 다시 그리면 옛 글자는 지워지고, 단추를 누르면 값이 바뀐다
+  "/days": `<section><h2>날마다 들어온 수</h2><canvas id="d" width="600" height="120"></canvas></section><canvas id="none" width="90" height="60" aria-label="창고별"></canvas><button onclick="draw(5)">더하기</button>
+<script>const c = document.getElementById("d"), g = c.getContext("2d");
+function draw(more) { g.clearRect(0, 0, 600, 120); [12, 30, 22].forEach((n, i) => { g.fillStyle = "#2f6fed"; g.fillRect(i * 100, 90 - n, 60, n); g.fillStyle = "#111"; g.fillText((i + 1) + "일 " + (n + more), i * 100, 110); }); }
+draw(0); draw(1);</script>`,
+  "/pictures": `<svg width="200" height="80" aria-label="주별 매출"><rect width="20" height="80" fill="red"/><text x="30" y="20">1주</text><text x="30" y="60"><tspan>2주</tspan></text></svg>
+<svg width="60" height="60" aria-label="선 그림"><rect width="20" height="60" fill="red"/></svg><img src="/pic.svg" alt="사진" width="50" height="50"><img src="/pic.svg" alt="다른 사진" width="50" height="50">
+<canvas id="sized" width="100" height="60"></canvas><canvas id="covered" width="100" height="60"></canvas><canvas id="pasted" width="100" height="60"></canvas><canvas id="long" width="100" height="60"></canvas>
+<script>const two = (id) => document.getElementById(id).getContext("2d"), put = (g, x, at = 30) => { g.fillStyle = "#222222"; g.fillText(x, 5, at); };
+let g = two("sized"); put(g, "옛 크기"); g.canvas.width = 100; put(g, "새 크기", 50);
+g = two("covered"); put(g, "덮인 글"); g.fillStyle = "#ffffff"; g.fillRect(0, 0, 100, 60); put(g, "위의 글", 50); g.globalAlpha = 0; put(g, "안 보이는 글", 20);
+g = two("pasted"); put(g, "바로 쓴 글"); g.drawImage(document.getElementById("covered"), 50, 0, 20, 20);
+g = two("long"); put(g, "가".repeat(50), 0); for (let i = 1; i < 40; i++) put(g, "값 " + i, i * 2);</script>`,
+  // 감싼 함수의 이름, 인자 수, 글, 던지는 오류, 글로 바꾸는 횟수가 그대로인지 화면이 스스로 견준다
+  "/native": `<canvas id="c" width="100" height="60"></canvas><p id="n"></p><script>const p = CanvasRenderingContext2D.prototype, g = document.getElementById("c").getContext("2d");
+let times = 0, thrown = ""; g.fillText({ toString() { times++; return "글"; } }, 5, 30); try { g.fillText("글"); } catch (e) { thrown = e.name; }
+document.getElementById("n").textContent = [p.fillText.name, p.fillText.length, /native code/.test(p.fillText), Object.keys(p).includes("fillText"), times, thrown, Object.keys(window).length === Reflect.ownKeys(window).filter((k) => Object.getOwnPropertyDescriptor(window, k).enumerable && typeof k === "string").length].join(" ");</script>`,
   "/icon": `<script>fetch("/favicon.ico")</script>`,
   "/logo": `<img src="/logo.png">`,
   "/broken": "서버 오류 화면",
@@ -253,6 +270,38 @@ test("harness.py: 그대로 돌리면 목록만 나오고, 빈 그림을 알리�
   assert.match(out, /그림 1 그린 그림 — 아직 눈으로 보지 않음/);
   assert.match(out, /그림 2 빈 그림 — 한 가지 색뿐이라 비어 보임/, "테두리와 둥근 모서리는 빼고 본다");
   assert.ok(existsSync(join(shots, "image-1.png")) && existsSync(join(shots, "image-2.png")));
+});
+
+const lineOf = (out, head) => out.split("\n").filter((l) => l.startsWith(`- ${head}`)).join("\n");
+
+test("harness.py: 그림에 적힌 글자를 옮길 줄로 낸다. 다시 그리기 앞의 글자는 빼고, 다시 찍으면 그때의 글자다", async (t) => {
+  if (!needPython(t, python)) return;
+  const [first, again] = await Promise.all([run("/days"), run("/days", `${acts(["버튼", "더하기"])}\nshoot(page, items[0])`)]);
+  assert.equal(lineOf(first.out, "그림 1"), `- 그림 1 d (제목 "날마다 들어온 수"): 적힌 글자 "1일 13", "2일 31", "3일 23". ${join(first.shots, "image-1.png")}`, first.out);
+  assert.equal(lineOf(first.out, "그림 2"), "- 그림 2 창고별: 한 가지 색뿐이라 비어 보임. 2d 로 그린 기록이 없어 글자를 모으지 못함");
+  assert.match(first.out, /거기 없는 단위나 기간\(월, 원, 건 등\)을 붙이지 않음/);
+  assert.match(lineOf(again.out, "그림 1"), /적힌 글자 "1일 17", "2일 35", "3일 27"\. /, again.out);
+});
+
+test("harness.py: svg 의 글자도 내고, 모으지 못한 그림은 까닭을 적으며, 긴 글과 많은 글은 자른다", async (t) => {
+  if (!needPython(t, python)) return;
+  const [{ out }, webgl] = await Promise.all([run("/pictures"), run("/webgl")]);
+  assert.match(lineOf(out, "그림 1"), /^- 그림 1 주별 매출: 적힌 글자 "1주", "2주"\. /, out);
+  assert.equal(lineOf(out, "그림 2"), "- 그림 2 선 그림: 글자로 적힌 것이 없음(선으로 그린 글자는 모으지 못함)");
+  assert.equal(lineOf(out, "그림 3"), "- 그림 3 사진, 그림 4 다른 사진: 그림 파일이라 글자를 모으지 못함");
+  assert.match(lineOf(out, "그림 5"), /sized: 적힌 글자 "새 크기"\. /);
+  assert.match(lineOf(out, "그림 6"), /covered: 적힌 글자 "위의 글"\. /);
+  assert.match(lineOf(out, "그림 7"), /pasted: 적힌 글자 "바로 쓴 글"\. 모으지 못한 글자가 있을 수 있음\(옮겨 붙인 그림 등\)\. /);
+  assert.match(lineOf(out, "그림 8"), /long: 적힌 글자 "가{30}\.\.\.", "값 1", [^\n]*"값 23" 외 16개 이상\. /);
+  assert.match(webgl.out, /- 그림 1 c: webgl 로 그려 글자를 모으지 못함\n/, webgl.out);
+});
+
+test("harness.py: 글자를 모으려고 감싼 함수가 화면에는 원래 것과 같고, 콘솔 오류를 더하지 않는다", async (t) => {
+  if (!needPython(t, python)) return;
+  const { out } = await run("/native", 'print("화면의 글", page.inner_text("#n"))');
+  assert.match(out, /화면의 글 fillText 3 true true 1 TypeError true\n/, out);
+  assert.match(out, /== 이 화면의 콘솔 오류 0 ==/);
+  assert.match(lineOf(out, "그림 1"), /모으지 못한 글자가 있을 수 있음/);
 });
 
 test("harness.py: act 는 증거만 적고, 판정은 mark 가 적는다. 모두 확인함일 때만 통과다", async (t) => {
