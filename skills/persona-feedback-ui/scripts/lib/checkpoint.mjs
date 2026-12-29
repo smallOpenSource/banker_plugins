@@ -27,7 +27,7 @@ import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { COUNTED, HELD, NOT_COUNTED, numberedAnswer, picksOf, pointsAt, recommendedOf, targetsOf } from './picks.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, filledIn, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
 import { noteToSend } from './to-send.mjs';
@@ -703,7 +703,7 @@ export const commands = {
     options: { ...RUN_OPTION, 'no-look': { type: 'string' } },
     async run({ positionals, options, cwd, stdout }) {
       const n = numberOf(positionals), noLook = options['no-look'];
-      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(noLook))) throw new PfError('--no-look 은 확인 2에만 쓰고, 까닭을 한 줄로 적음', 2);
+      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(filledIn(noLook)))) throw new PfError("--no-look 은 확인 2에만 쓰고, 이 실행이 그림을 열 수 없는 까닭을 한 줄로 적음. '없음' 은 까닭이 아님. checkpoint open 2 --no-look '<까닭>' 을 다시 실행. 그림을 열 수 있으면 열어 보고 look.json 에 적은 뒤 checkpoint open 2", 2);
       return openAndShow(resolveRun({ options, cwd }), n, stdout, noLook);
     },
   },

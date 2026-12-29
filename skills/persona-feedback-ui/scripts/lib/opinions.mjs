@@ -9,7 +9,7 @@ import { crowdedAgent, notWritten, noteWriters, unmerged } from './agent-files.m
 import { againBriefs, handOver, opinionBriefs } from './briefs.mjs';
 import { countedVoices } from './counted-voices.mjs';
 import { exposures } from './names.mjs';
-import { PfError, beginPhase, canSkip, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
+import { PfError, beginPhase, canSkip, filledIn, finishPhase, hashInputs, hashJson, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 
 const valueOf = (docs, path) => docs.get(path)?.value;
 const MISSED = ['route-mismatch', 'not-found'];
@@ -128,7 +128,7 @@ function askAgain(docs, { freeze }, runDir) {
 /** Problems of the assignments and opinions. `freeze` also asks that a wrong opinion was made again once. */
 export function opinionProblems(docs, { freeze = false } = {}) {
   const [run, plan, { rows, uncoveredScreens }, given] = ['run.json', 'screen-plan.json', 'assignments.json', 'opinions.json'].map((f) => valueOf(docs, f));
-  const { opinions, discarded, userObservations } = given, out = [];
+  const { opinions, discarded, userObservations, frozenSha256 } = given, out = [];
   for (const s of plan.screens) {
     const asked = rows.filter((r) => r.screen === s.id).map((r) => r.task);
     for (const task of new Set(asked)) if (!s.tasks.includes(task)) out.push(`배정표에 화면의 과업이 아닌 글이 있음: ${s.id} ${task}`);
@@ -143,7 +143,10 @@ export function opinionProblems(docs, { freeze = false } = {}) {
     if (dropped !== o.attempt - 1) out.push(`${o.id} 은 ${o.attempt}번째 의견인데 버린 원문의 기록이 ${dropped}건임`);
     if (freeze && missed(o)) out.push(`화면과 맞지 않는 의견을 한 번 다시 만들지 않음: ${o.id}`);
   }
-  for (const d of discarded) if (!opinions.some((o) => o.id === d.id)) out.push(`버린 원문의 의견이 없음: ${d.id}`);
+  for (const d of discarded) {
+    if (!opinions.some((o) => o.id === d.id)) out.push(`버린 원문의 의견이 없음: ${d.id}`);
+    if (!frozenSha256 && !filledIn(d.reason)) out.push(`첫 의견을 버린 까닭이 없음: ${d.id}. opinions.json 의 discarded 에 화면과 무엇이 맞지 않았는지, 어느 의견과 같았는지를 reason 으로 적고 opinions check 를 다시 실행`);
+  }
   for (const u of run.request.observations) if (!userObservations.some((x) => x.id === u.id && x.text === u.text)) out.push(`받은 관찰이 빠지거나 바뀜: ${u.id}`);
   return out;
 }

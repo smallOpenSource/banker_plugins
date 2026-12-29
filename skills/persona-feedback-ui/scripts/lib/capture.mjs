@@ -12,7 +12,7 @@ import { decodePng } from '../png.mjs';
 import { stepText, withBrowser } from './browser-adapter.mjs';
 import { SHOTS, lookAt, toLook } from './look.mjs';
 import { itemElements, readPages } from './preview-compare.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, filledIn, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { DOC_ITEM, STYLE_PROPS, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { removeTree } from '../remove-tree.mjs';
@@ -509,10 +509,10 @@ async function shootImproved({ runDir, run, stdout, stderr }) {
       const fresh = s.error || !before ? [] : s.errors.filter((e) => !(before.errors ?? []).includes(e));
       if (fresh.length) problems.push(`${placeName(j)} 에 새 콘솔 오류 ${fresh.length}건. ${fresh[0]}`);
       if (j.entry) continue;
-      const kept = !s.error && !old.has(placeName(j)), given = entry?.reason.startsWith(AUTO) ? '' : entry?.reason.trim() ?? '';
+      const kept = !s.error && !old.has(placeName(j)), given = entry?.reason.startsWith(AUTO) ? '' : filledIn(entry?.reason);
       const originalReplay = kept ? 'ok' : !s.error && given ? 'intended-change' : 'regression';
       const why = kept ? '' : s.error ?? old.get(placeName(j)), reason = given || (why && AUTO + why);
-      if (originalReplay === 'regression' && !s.error) problems.push(`${placeName(j)} 의 원래 동작이 이유 없이 실패함. ${why}. 의도한 변경이면 after-plan.json 의 reason 을 새로 적음`);
+      if (originalReplay === 'regression' && !s.error) problems.push(`${placeName(j)} 의 원래 동작이 이유 없이 실패함. ${why}. 의도한 변경이면 after-plan.json 의 reason 에 무엇을 왜 바꿔 그 동작이 달라졌는지 적고 shoot aft 를 다시 실행. '없음' 은 까닭이 아님`);
       if (entry) Object.assign(entry, { originalReplay, reason });
       else after.states.push({ screen: j.screen, key: j.key, origin: 'existing', aftSteps: [], aftReady: null, reason, item: null, originalReplay });
     }

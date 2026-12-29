@@ -41,6 +41,7 @@ for (const [name, edit, expected, freeze] of [
   }, /O01 이 배정하지 않은 화면을 말함: P01 S01/],
   ['a second attempt without the first text', (f) => { again(f); f['opinions.json'].discarded = []; }, /2번째 의견인데 버린 원문의 기록이 0건/],
   ['two dropped texts for one attempt', (f) => { again(f); f['opinions.json'].discarded.push({ id: 'O01', text: '또', reason: 'x' }); }, /기록이 2건/],
+  ...['없음', '-', '해당 없음', 'none'].map((none) => [`a dropped text with "${none}" as the reason`, (f) => { open(f); again(f); f['opinions.json'].discarded[0].reason = none; }, /버린 까닭이 없음: O01\. [^\n]*reason 으로 적고 opinions check 를 다시 실행/]),
   ['a dropped text of nobody', (f) => { f['opinions.json'].discarded = [{ id: 'O09', text: 'x', reason: 'x' }]; }, /의견이 없음: O09/],
   ['two opinions with the same words', (f) => { const [a, b] = f['opinions.json'].opinions; b.text = `${a.text} `; }, /O02 의 글이 O01 의 글과 같음\. P02 의 의견을 다시 받음/],
   ['a wrong opinion that was not made again', (f) => Object.assign(f['opinions.json'].opinions[0], { verdict: 'not-found', verdictReason: '없는 문구' }), /한 번 다시 만들지 않음: O01/, true],

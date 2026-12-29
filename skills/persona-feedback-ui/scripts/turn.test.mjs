@@ -107,7 +107,7 @@ test('every command of a run notes the session, also one that fails, and only in
 
 test('stop is taken when the user spoke or a command failed, and lasts until the next command', async (t) => {
   const dir = working(t), stop = (...more) => pf(dir, 'stop', ...more);
-  for (const args of [[], ['--by', 'user'], ['--by', 'me', '--why', 'x'], ['--by', 'user', '--why', ' '], ['--by', 'error', '--why', '가\n나']]) assert.equal((await stop(...args)).code, 2, args.join(' '));
+  for (const args of [[], ['--by', 'user'], ['--by', 'me', '--why', 'x'], ['--by', 'user', '--why', ' '], ['--by', 'error', '--why', '없음'], ['--by', 'error', '--why', '가\n나']]) assert.equal((await stop(...args)).code, 2, args.join(' '));
   await asSession(t, [], async () => {
     assert.match((await stop('--by', 'user', '--why', '오래 걸림')).err, /답 뒤에 사용자가 한 말이 없음/);
     assert.match((await stop('--by', 'error', '--why', '오래 걸림')).err, /마지막 명령은 실패하지 않음/);
