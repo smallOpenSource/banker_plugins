@@ -880,6 +880,10 @@
 - `persona-feedback-ui`: 브리핑의 "그대로 둠" 장인데 두 화면의 상자 안 글자가 다른 것. 이제 `briefing shoot` 가 상자 안 글자를 기록하고, 다른데 장의 글에 새 글자가 없으면 `briefing build` 까지 멈추고 두 글자를 보인다.
 - `persona-feedback-ui`: 다른 항목이 함께 고친 의견이 보고서와 브리핑에 "고치지 않음" 으로 나오던 것. 이제 `items.json` 의 `excluded` 에 함께 고치는 항목의 번호(`coveredBy`)를 적게 하고, 번호가 있으면 `items check` 가 그 항목에 의견을 넣으라고 돌려보낸다.
 - `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
+- `setup-pwsh`: Codex 가 Claude Desktop 의 폴더(`%APPDATA%\Claude`)에 `settings.json` 을 만들고 Claude Code 의 Git Bash 경로를 설정했다고 한 것. 이제 `scripts/git-bash-path.ps1` 이 Claude Code 가 읽는 자리에 그 키만 더하고 다시 읽어 확인한다. 이미 있는 다른 값과 깨진 JSON 은 바꾸지 않고 알린다. Windows Terminal 이 깔리지 않았을 때 답에 적을 줄도 정했다.
+- `setup-lsp`: Claude Code 와 Codex 가 다 있는 PC 에서 Codex 브리지를 하지 않고 할지 묻던 것과, 보지 않은 서버를 없다고 적던 것. 이제 `scripts/detect.sh`, `detect.ps1` 이 있는 것, 없는 것, 할 일을 모두 낸다.
+- `setup-harness-factory`: Agent Teams 를 켤 때 고칠 `settings.json` 의 자리가 적혀 있지 않던 것. 이제 자리를 적는다.
+- 설치 확인 훅: 답을 다시 쓰게 한 뒤 앞 답의 사용자가 할 일(`/reload-plugins` 등)과 남은 것이 사라지던 것. 이제 그것도 다시 적게 한다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
