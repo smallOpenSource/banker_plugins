@@ -1097,6 +1097,22 @@ test("구현 앞에서는 설명이 무엇이든 Architect 와 Critic 의 답을
   assert.match(not.out, /마지막 판정이 승인이 아님\("VERDICT: ITERATE"\)\n기록에서 본 검토자:\n- Critic review of ralplan orders plan\(critic\): VERDICT: ITERATE\n[^]*description="Architect review of plan round 3"[^]*description="Critic review of plan round 3"/);
 });
 
+// 같은 커밋의 두 세션. ORDERS(macOS)는 막혔고 PASSED(Rocky 8)는 지나갔다. 설명은 낱말의 차례만 달랐고, 가른 것은 Architect 의 판정 줄이었다.
+const PASSED = [["architect", 0, [63, "architectStatus: CLEAR"], "Architect review of orders plan"], ["critic", 2, [115, "VERDICT: ITERATE"], "Critic review of orders plan"],
+  ["architect", 163, [204, "architectStatus: BLOCK"], "Architect review round 2"], ["critic", 166, [230, "VERDICT: ITERATE"], "Critic review round 2"],
+  ["architect", 249, [279, "architectStatus: CLEAR"], "Architect review round 3"], ["critic", 252, [301, "VERDICT: APPROVE"], "Critic review round 3"]];
+const swapped = (d) => (/ round \d review$/.test(d) ? d.replace(/(round \d) review$/, "review $1") : d.replace(/review (round \d)$/, "$1 review"));
+test("두 세션의 기록은 설명의 낱말 차례를 서로 바꿔도 3회차의 합의로 읽음", () => {
+  for (const seats of [ORDERS, PASSED]) for (const name of [(d) => d, swapped]) {
+    const p = claudeRun([...seats.map(([role, start, final, d]) => [role, start, final, name(d)]), ["critic", 427, [474, "VERDICT: APPROVE"], "Critic stage verdict on implementation"], ["critic", 505, [636, "VERDICT: APPROVE"], "Holistic critic review of spec and parity"]], 400), r = p.fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.match(planSays(r), /^\(실제로 돌린 회차 3\)\n/);
+    assert.deepEqual(reviewed(r), ["- Critic stage verdict on implementation(critic) 의 판정 줄: `VERDICT: APPROVE`", "- Holistic critic review of spec and parity(critic) 의 판정 줄: `VERDICT: APPROVE`"]);
+    const before = unbuilt(claudeRun(seats.map(([role, start, final, d]) => [role, start, final, name(d)]))).gate();
+    assert.deepEqual([before.rc, before.out.split("\n")[0]], [0, "계획 합의 확인: 실제로 돌린 회차 3"], before.out);
+  }
+});
+
 test("구현 뒤에는 plan 이라 하지 않은 Critic 을 구현 검토로 두고, 이름 없는 계획 회차도 그대로 셈", () => {
   for (const more of [[], [["executor", 290, [295, "끝"], "Implement orders page"]]]) for (const gate of [false, true]) {
     const p = claudeRun([...ORDERS, ...more, ...CRITICS]);
