@@ -16,6 +16,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 사용자가 프론트엔드 UI를 **주관적 서술이 아니라 측정된 반복**으로 구현/리스타일하려 할 때 쓴다:
 승인된 레퍼런스(생성 이미지 / 정적 이미지 / 라이브 URL 파생)를 타깃으로 삼아 `ralph` 가 구현하고,
 **Visual Verdict** 점수가 이터레이션을 이끈다. (OMX `visual-ralph` 를 banker 로 이식 — 양 런타임 제공.)
+답변은 한글(기술 토큰, 경로, 명령은 영문).
 
 이건 **오케스트레이션 스킬**이다. 기존 스킬을 조합할 뿐, 자체 런타임 명령·의존·앱 가정을 더하지 않는다.
 첫 동작은 워크플로 1(repo 증거 읽기)이다. 작은 수정이어도 차례로 밟고, 3단계 승인 전에는 제품 코드를 고치지 않는다.
@@ -175,9 +176,9 @@ radii·shadow/elevation·핵심 컴포넌트 variant/state. 기존 토큰/컴포
 
 보고는 이 명령이 낸 `[보낼 글]` 과 `[보낼 글 끝]` 사이의 글을 모두 그대로, 언어도 그대로 보낸다. 점수가 모자라 멈출 때도 같다. 첫 줄의 `완료` 나 `미완료` 를 고치지 않고, 요약이나 바꾼 것의 목록으로 바꿔 쓰지 않는다. 그 앞이나 뒤에 아무것도 덧붙이지 않는다. 멈춘 까닭과 사용자가 정할 것은 `--stopped '<그 말>'` 을 더해 이 명령을 다시 돌려 글 안에 넣는다. 같은 글이 아티팩트 경로의 `report.md` 에 남는다.
 
-`node '<S>/references/visual-loop.mjs' report '<아티팩트 경로>' --ralph '<검토자와 판정, 슬롭 정리에서 한 것>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드>`
+`node '<S>/references/visual-loop.mjs' report '<아티팩트 경로>' --ralph '<슬롭 정리에서 한 것>' --reviewer <approved|rejected|none> --checks '<명령과 결과>' --checks-exit <종료 코드>`
 
-모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다. closeout 이 거부했으면 `--closeout '<거부한 줄>'` 을 더한다. 그러면 첫 줄이 `미완료(ralph 의 마무리 기록이 거부됨)` 이 된다.
+모두 실제 출력이 있을 때만 준다. 없으면 빼고, 그러면 `미완료` 와 까닭이 적힌다. `--ralph` 에 검토의 회차나 판정을 적지 않는다. 검토자마다의 판정 줄은 `report` 가 런타임 기록에서 옮기고, `--reviewer` 에는 마지막 검토자의 판정을 준다. 명령이 여럿이면 0 이 아닌 코드를 준다. 저장소에 돌릴 빌드와 시험이 없으면 `--checks` 에 그렇게 적고 `--checks-exit none` 을 준다. closeout 이 거부했으면 `--closeout '<거부한 줄>'` 을 더한다. 그러면 첫 줄이 `미완료(ralph 의 마무리 기록이 거부됨)` 이 된다.
 
 ## 핸드오프 템플릿
 ```text
