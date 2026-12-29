@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ownerless, soleClaims, unbacked } from "./lfm-claims.mjs";
 import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
@@ -21,7 +21,10 @@ const ENV = { ...process.env };
 delete ENV.CLAUDE_CODE_SESSION_ID;
 delete ENV.CODEX_THREAD_ID;
 const runIn = (cwd, ...args) => spawnSync(process.execPath, [script, ...args], { cwd, env: ENV, encoding: "utf8" });
-const run = (...args) => runIn(undefined, ...args);
+// clean 은 new 를 부른 폴더에 새로 생긴 파일을 알리고 종료 1. 저장소 폴더에서 부르면 함께 도는 다른 시험의 파일에 걸림
+const WORK = mkdtempSync(join(tmpdir(), "lfm-work-"));
+after(() => rmSync(WORK, { recursive: true, force: true }));
+const run = (...args) => runIn(WORK, ...args);
 // new 가 만든 폴더. new 가 실패하면 경로가 비고, 그 경로로 쓰는 시험이 현재 폴더에 파일을 남기므로 여기서 멈춤
 const newDir = (r) => {
   const dir = r.stdout.trim();
