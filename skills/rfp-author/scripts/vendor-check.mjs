@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // vendor-check.mjs: 업체에 보낼 제안요청서(.md)를 보고, 검수를 맡기고, 마지막 답을 낸다. 공공 입찰이면 어느 명령에든 --public 을 더함.
+// 명령 이름은 첫 인자여야 한다. Stop 훅(hooks/reply-check.mjs)이 스크립트 바로 뒤의 낱말로 final 을 안다.
 //   node vendor-check.mjs <발송본.md>
-//     절이 다 있는지, 내부 말이 남았는지, 검수 표가 채워졌는지 본다
+//     도중의 점검. 절이 다 있는지, 내부 말이 남았는지, 검수 표가 채워졌는지 본다. 보낼 글의 표지는 내지 않음
 //   node vendor-check.mjs review <발송본.md> [<입력 자료>...]
 //     검수 때의 원고 사본과 검수 요청 파일을 남기고, 하위 에이전트에게 줄 글을 낸다(review-rounds.mjs)
 //   node vendor-check.mjs findings <발송본.md> [--answer <답 파일>]
 //     검수 답을 하위 에이전트의 기록에서 읽어 지적마다의 자리와, 처리를 적을 findings.json 을 낸다. --answer 는 기록이 없는 실행에서만 씀
 //   node vendor-check.mjs final <발송본.md> [--file <변환본>] [--skipped "<단계>: <까닭>"]... [--no-review "<까닭>"] [--decisions <정할 것.md>]
+//     --file, --skipped, --no-review 는 references/vendor-check.json 에 남아, 다시 돌릴 때 적지 않아도 된다(--skipped 없음 은 지움)
 //     사용자에게 보낼 글을 [보낼 글] 과 [보낼 글 끝] 사이에 낸다. 〈OPEN〉 은 발주자만 볼 목록 파일(기본은 원고 옆 references/open-items.md)로도
 //     쓴다. 이 스크립트가 쓴 파일만 덮어씀
 //   findings.json 의 지적마다: "done" 고쳤으면 true, "why" false 인 까닭, "kept" 그대로 둔 자리마다의 까닭(모두 같으면 글 하나로),
@@ -16,6 +18,7 @@
 import { existsSync, fstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cellsOf, decisionLines, flat } from "./open-items.mjs";
 import { answerOf, openRound, readUtf8, reviewed, roundsOf, writeFindings } from "./review-rounds.mjs";
 
 const RULES = [
@@ -49,7 +52,6 @@ function innerSections(lines, kind) {
 }
 const ACCEPTANCE = ["산출물", "검수 방법", "합격 조건"];
 
-const cellsOf = (line) => (/^\s*\|/.test(line) ? line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.replace(/\*\*/g, "").trim()) : null);
 const isBlank = (cell) => !cell || /^[-—\s]+$/.test(cell);
 
 /** 검수 표가 없거나 칸이 빈 곳: [{ line, why, text }]. line 0 은 문서 전체. */
@@ -92,64 +94,6 @@ export function problemsOf(markdown, kind = "direct") {
   const lines = markdown.split(/\r?\n/);
   const words = lines.flatMap((text, i) => RULES.flatMap(([re, why]) => { const hit = re.exec(text); return hit ? [{ line: i + 1, why: `${why} "${hit[0].trim()}"`, text }] : []; }));
   return [...chapterProblems(lines, CHAPTERS[kind]), ...words, ...innerSections(lines, kind), ...acceptanceProblems(lines)];
-}
-
-/** 〈OPEN〉 표시의 수를 적은 줄. 표의 칸도 센다. */
-export function openLine(markdown) {
-  const count = (lines) => lines.reduce((n, l) => n + (l.match(/〈\s*OPEN/g) ?? []).length, 0), lines = markdown.split(/\r?\n/);
-  return `〈OPEN〉 표시 ${count(lines)}곳(그 가운데 표의 칸 ${count(lines.filter(cellsOf))}곳)`;
-}
-
-const flat = (text) => text.replace(/\s+/g, " ").trim();
-
-/** 글 한 토막에서 〈OPEN〉 이 가리키는 것의 이름. 뻔한 "발주자 확인" 은 빼고 〈OPEN〉 안의 말을 덧붙인다. */
-function openName(before, inner) {
-  const label = flat((/^([^:]{1,40}):/.exec(before)?.[1] ?? before).replace(/[〈(]*$/, "").replace(/(?<=[가-힣])[은는]$/, ""));
-  const what = flat(inner).replace(/\s*(?:발주[자사]\s*)?(?:확인|확정)$/, ""), more = what && `(${what})`;
-  return `${label.length > 40 ? `${label.slice(0, 40)}...` : label}${more}` || "이름 없는 자리";
-}
-
-/** 표의 한 줄에서 정할 것의 이름들. head 는 그 표의 머리. */
-function openCells(cells, head) {
-  const id = cells.findIndex((c) => /^[A-Z]{2,4}-\d+$/.test(c)), at = id >= 0 ? id + 1 : /^\d*$/.test(cells[0]) ? 1 : 0;
-  const own = /〈/.test(cells[at] ?? "") && id >= 0 ? "" : flat((cells[at] ?? "").replace(/〈[^〉]*〉/g, "")); // 번호 옆이 긴 요구사항 글이면 번호만
-  const name = `${id >= 0 ? cells[id] : ""} ${own}`.trim();
-  return cells.flatMap((c, i) => (/〈\s*OPEN/.test(c) ? [`${name}(${(head[i] ?? "").replace(/^[①-⑳]|\(.*\)$/g, "") || "값"})`.replace("(비고)", "")] : []));
-}
-
-/** 원고에 〈OPEN〉 으로 남은 것: [{ line, section, name }]. */
-export function openItems(markdown) {
-  const lines = markdown.split(/\r?\n/);
-  let section = "머리글", head = [];
-  return lines.flatMap((text, i) => {
-    const cells = cellsOf(text), title = /^ {0,3}##?\s+(.+)$/.exec(text)?.[1];
-    if (title) section = flat(title.replace(/〈[^〉]*〉/g, ""));
-    if (cells && /^\s*\|[\s:|-]+$/.test(lines[i + 1] ?? "")) head = cells;
-    if (!/〈\s*OPEN/.test(text) || /〈\s*OPEN\s*〉\s*(?:표시|항목|은 발주)/.test(text)) return []; // 표지의 뜻을 풀이한 줄은 정할 것이 아님
-    if (cells) return openCells(cells, head).map((name) => ({ line: i + 1, section, name }));
-    // 〈OPEN〉 안의 점에서 끊지 않게 번호로 바꿔 두고, 항목과 문장으로 나눔
-    const inners = [], plain = text.replace(/^[\s>#*-]+|\*\*/g, "").replace(/〈\s*OPEN[:\s]*([^〉]*)〉/g, (_, inner) => `\u0001${inners.push(inner) - 1}\u0001`);
-    const parts = plain.split(/\s·\s|\.\s+/);
-    return parts.flatMap((part, n) => {
-      const hit = /^([^\u0001]*)\u0001(\d+)\u0001/.exec(part);
-      return hit ? [{ line: i + 1, section, name: openName(flat(hit[1]) || (parts[n - 1] ?? "").replace(/\u0001\d+\u0001/g, ""), inners[hit[2]]) }] : [];
-    });
-  });
-}
-
-const DECISIONS = "<!-- vendor-check.mjs 가 만든 파일. 다시 돌리면 새로 쓰므로 손으로 고치지 않음 -->";
-/** 정할 것의 목록을 답에 옮길 줄로. 발주자만 볼 파일에도 쓰고 그 절대 경로를 적는다. */
-export function decisionLines(markdown, file, doc, extra = []) {
-  const items = openItems(markdown), sections = [...new Set(items.map((i) => i.section))];
-  const list = sections.map((s) => `- ${s}: ${[...new Set(items.filter((i) => i.section === s).map((i) => i.name))].join(", ")}`);
-  const head = items.length ? "보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 것):" : "보내기 전에 정할 것: 원고에 〈OPEN〉 으로 남은 것이 없음";
-  const path = resolve(file);
-  if (path === resolve(doc)) throw new Error("발송본과 같은 파일에는 쓰지 않음");
-  if (existsSync(path) && !readUtf8(path).startsWith(DECISIONS)) throw new Error(`이 스크립트가 만든 파일이 아니라 덮어쓰지 않음: ${path}`);
-  const rows = items.map((i) => `- ${i.section} (${i.line}행): ${i.name}`);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${[DECISIONS, "# 보내기 전에 정할 것", "", "발주자만 봄. 업체에 보내지 않음.", `원고: ${resolve(doc)}`, "", ...extra.map((e) => `- ${e}`), ...rows].join("\n")}\n`);
-  return [head, ...list, `정할 것의 목록 파일(발주자만 봄, 업체에 보내지 않음): ${path}`];
 }
 
 // 예산을 적은 글: 이름표 뒤에 `:`, 표의 다음 칸, "은/는" 이 오거나 금액이 바로 온다. 첫 문장까지만 읽고, 괄호와 〈OPEN〉 안에서는 끊지 않는다.
@@ -256,9 +200,21 @@ export function reviewReport(options, markdown) {
 }
 
 const STEPS = { 0: "전문가 작업 방식 조사", 1: "과업내용 추출", 2: "구조와 배점의 합의 검토", 3: "절별로 나눠 쓰기", 4: "미검증 항목의 추가 조사" };
+const NOT_DONE = "<!-- vendor-check.mjs 가 적은 파일. 조사하면 이 파일을 조사 결과로 바꿈 -->";
+/** 0단계의 결과 파일이 없으면 까닭을 받아 그 자리에 적는다. 받지 못했으면 고칠 것 하나. */
+function researchLeft(entries, file) {
+  const path = join(dirname(resolve(file)), "references", "expert-practices.md"), why = entries.map((e) => /^\s*0\s*(?:단계)?\s*[::=]\s*(\S.*)$/.exec(e)?.[1]).find(Boolean);
+  const text = existsSync(path) ? readUtf8(path) : NOT_DONE, failed = /전문가 작업 방식 조사 못 함:\s*(\S.*)/.exec(text)?.[1];
+  if (!text.startsWith(NOT_DONE)) return { bad: [], lines: failed && !why ? [`- ${STEPS[0]}: 하지 못함(까닭: ${flat(failed)})`] : [] };
+  if (!why) return { bad: [`0단계의 결과 ${path} 가 없음. 조사했으면 결과를 적고, 하지 않았으면 \`--skipped "0: <실제 까닭>"\``], lines: [`- ${STEPS[0]}: 한 기록이 없음(까닭: 적지 않음)`] };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${NOT_DONE}\n${STEPS[0]}를 하지 않음. 까닭: ${flat(why)}\n`);
+  return { bad: [], lines: [] };
+}
+
 /** 건너뛴 단계: { bad, lines }. 웹 조사는 0단계와 4단계에만 있어, 다른 단계의 까닭이 되지 못한다. */
-export function skippedReport(entries) {
-  const bad = [], lines = [];
+export function skippedReport(entries, file) {
+  const { bad, lines } = file ? researchLeft(entries, file) : { bad: [], lines: [] };
   for (const entry of entries) {
     const [, no, why] = /^\s*(\d)\s*(?:단계)?\s*[::=]\s*(\S.*)$/.exec(entry) ?? [], name = STEPS[no], wrong = /[123]/.test(no) && /웹|인터넷|\bweb\b/i.test(why);
     if (!name) { bad.push(`--skipped "${entry}": "<0에서 4까지의 단계>: <까닭>" 꼴이 아님`); continue; }
@@ -279,12 +235,13 @@ function fileReport({ file, sent }) {
 }
 
 const COMMANDS = ["review", "findings", "final"];
-const VALUED = { "--decisions": "decisions", "--answer": "answer", "--file": "sent", "--no-review": "noReview", "--skipped": "skipped" };
+const VALUED = { "--decisions": "decisions", "--answer": "answer", "--file": "sent", "--no-review": "noReview", "--skipped": "skipped", "--findings": "old" };
 /** { command, kind, file, inputs, ... }. 모르는 옵션이나 남는 인자가 있으면 null. */
 function optionsOf(args) {
   const left = [...args], options = { command: COMMANDS.includes(left[0]) ? left.shift() : "check", kind: "direct", skipped: [], inputs: [] };
   while (left.length) if (!takeOption(options, left)) return null;
   options.file = options.inputs.shift();
+  if (options.old && options.command !== "check") return null; // 옛 꼴은 명령 없이 부를 때만
   return options.file && (options.command === "review" || !options.inputs.length) ? options : null;
 }
 /** 앞의 인자 하나를 options 에 넣는다. 모르는 옵션이거나 값이 없으면 false. */
@@ -297,10 +254,13 @@ function takeOption(options, left) {
   return true;
 }
 
+const callOf = (args) => `node ${[fileURLToPath(import.meta.url), ...args].map((a) => (/^[\w-]+$/.test(a) ? a : `"${a}"`)).join(" ")}`;
 const problemText = ({ line, why, text }) => `${line ? `${line}행` : "문서"}: ${why}${text ? ` | ${text.trim().slice(0, 100)}` : ""}`;
 
-function check({ kind }, markdown, say) {
+function check({ kind, file, decisions, old }, markdown, say) {
   const found = problemsOf(markdown, kind);
+  if (decisions) decisionLines(markdown, decisions, file).forEach((line) => say(line));
+  if (old) say("`--findings` 는 보지 않음. 지적의 처리는 `findings` 가 만든 파일에 적고 `final` 이 봄");
   found.forEach((p) => say(problemText(p)));
   say(found.length ? `${found.length}건. 고치거나 지운다. 그 말이 사업의 요건 자체라서 업체가 봐도 되면 둔다. 둔 줄은 \`review\` 가 검수하는 쪽에 넘긴다` : "걸린 줄 없음. 합격 조건과 요구사항의 내용은 검수에서 읽고 판정");
   return found.length ? 1 : 0;
@@ -330,20 +290,33 @@ function send(text, say) {
   try { if (process.env.CLAUDECODE && say === console.log && target(1) !== target(2)) console.error(text); } catch { /* 닫힌 출력 */ }
 }
 
-function final(options, markdown, say) {
-  const { kind, file } = options, state = [budgetLine(markdown, kind), privacyLine(markdown)];
-  const parts = [fileReport(options), reviewReport(options, markdown), skippedReport(options.skipped)], found = problemsOf(markdown, kind).map(problemText);
+const savedIn = (path) => { try { return JSON.parse(readUtf8(path)) ?? {}; } catch { return {}; } }; // 없거나 깨졌으면 처음부터
+/** 앞에 돌린 final 의 --file, --skipped, --no-review 를 이어 쓴다. 뒤의 턴에서 빼고 돌려도 같은 사실이 나오게 한다. 검수를 새로 맡겼으면 앞의 --no-review 는 버린다. */
+function remembered(options) {
+  const path = join(dirname(resolve(options.file)), "references", "vendor-check.json"), doc = resolve(options.file), all = savedIn(path), old = all[doc] ?? {}, rounds = roundsOf(options.file).length;
+  const stepOf = (entry) => flat(entry)[0], given = options.skipped, kept = given.some((e) => flat(e) === "없음") ? [] : (old.skipped ?? []).filter((e) => !given.some((g) => stepOf(g) === stepOf(e)));
+  const now = { sent: options.sent ? resolve(options.sent) : old.sent, noReview: options.noReview ?? (old.rounds === rounds ? old.noReview : undefined), rounds, skipped: [...kept, ...given.filter((e) => flat(e) !== "없음")].sort() };
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify({ ...all, [doc]: now }, null, 1)}\n`);
+  return { ...options, ...now };
+}
+
+function final(given, markdown, say) {
+  const options = remembered(given), { kind, file } = options, state = [budgetLine(markdown, kind), privacyLine(markdown)];
+  const parts = [fileReport(options), reviewReport(options, markdown), skippedReport(options.skipped, file)], found = problemsOf(markdown, kind).map(problemText);
   const decisions = decisionLines(markdown, options.decisions ?? join(dirname(resolve(file)), "references", "open-items.md"), file, state), bad = [...found, ...parts.flatMap((p) => p.bad)];
   bad.forEach((line) => say(line));
   if (bad.length) say(`${bad.length}건. 고칠 수 있는 것은 고치고(원고를 고치면 다시 변환) 다시 돌린다. 사실과 다르게 적어 지나가지 않는다. 두 번 다시 돌려도 남은 것은 그대로 두고 아래 글을 보낸다`);
   const [sent, checked, skipped] = parts.map((p) => p.lines);
-  send(["[보낼 글]", ...sent, "", openLine(markdown), ...decisions, "", ...state, "", ...checked, ...(skipped.length ? ["", ...skipped] : []), "[보낼 글 끝]"].join("\n"), say);
+  send(["[보낼 글]", ...sent, "", ...decisions, "", ...state, "", ...checked, ...(skipped.length ? ["", ...skipped] : []), "[보낼 글 끝]"].join("\n"), say);
   say("[지금 할 일] 표지 사이의 글을 줄이거나 고치지 않고 답의 처음에 그대로 넣는다. 코드 블록에 넣지 않는다. 더할 말은 그 아래에 짧게 쓰고, 지적을 모두 고쳤다거나 이 글에 없는 건너뛴 단계의 까닭을 적지 않는다");
+  say(`[다음 물음] 뒤의 턴에서 보낼 파일, 정할 것, 검수, 건너뛴 단계를 물으면 간추려 새로 쓰지 않고 이 명령을 다시 돌려 나온 글로 답한다: ${callOf(["final", ...(kind === "public" ? ["--public"] : []), resolve(file)])}`);
   return bad.length ? 1 : 0;
 }
 
 export function main(args, say = console.log) {
-  const options = optionsOf(args);
+  const options = optionsOf(args), late = args.find((a, i) => i > 0 && COMMANDS.includes(a));
+  if (late && !COMMANDS.includes(args[0]) && !existsSync(late)) { say(`명령 이름은 첫 인자여야 함. 이렇게 다시 돌림: ${callOf([late, ...args.filter((a) => a !== late)])}`); return 2; }
   if (!options) { say("사용법: node vendor-check.mjs [review|findings|final] [--public] <발송본.md> ... (이 파일의 머리말에 명령마다의 인자가 있음)"); return 2; }
   let markdown;
   try { markdown = readUtf8(options.file); } catch (e) { say(`확인하지 못함(UTF-8 마크다운만 읽음): ${e.message}`); return 2; }

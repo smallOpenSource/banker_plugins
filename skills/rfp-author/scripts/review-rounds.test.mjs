@@ -69,6 +69,8 @@ function session(runtime, body) {
   const fill = (change) => { const f = join(round(), "findings.json"), all = JSON.parse(readFileSync(f, "utf8").replace(/^\ufeff/, "")); all.items.forEach(change); writeFileSync(f, `\ufeff${JSON.stringify(all)}`); };
   writeFileSync(doc, `\ufeff${DOC}`);
   writeFileSync(memo, "메모\n");
+  mkdirSync(join(dir, "references"));
+  writeFileSync(join(dir, "references", "expert-practices.md"), "# 0단계의 결과\n");
   try { body({ dir, doc, run, agent, review, round, fill }); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

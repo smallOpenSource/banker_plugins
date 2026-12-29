@@ -6,7 +6,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { budgetLine, decisionLines, judge, openItems, openLine, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
+import { decisionLines, openItems } from "./open-items.mjs";
+import { budgetLine, judge, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
@@ -83,23 +84,49 @@ test("두 틀은 저마다 자기 구성의 절과 검수 표와 배점표 하�
   }
 });
 
-test("〈OPEN〉 은 문단과 표의 칸을 모두 센다", () => {
-  assert.equal(openLine("기한 〈OPEN: 발주자 확인〉\r\n\r\n| 화면 | 〈OPEN: 발주자 확인〉 | 〈OPEN〉% |\r\n|---|---|---|\r\n- 근거 〈OPEN: 법무 확인〉"), "〈OPEN〉 표시 4곳(그 가운데 표의 칸 2곳)");
-  assert.equal(openLine("OPEN 소스"), "〈OPEN〉 표시 0곳(그 가운데 표의 칸 0곳)");
+const labels = (text) => openItems(text).map((i) => [i.name, i.note, i.owner].filter(Boolean).join(" | "));
+
+test("정할 것의 이름은 줄의 머리말이 아니라 비어 있는 것 자체다", () => {
+  // 앞의 넷이 220ax 세션에서 "사업 기간" 으로 나오던 꼴. 나머지도 세션들의 원고에 있던 줄
+  for (const [line, ...want] of [
+    ["- 사업 기간: 6개월(착수일: 〈OPEN: 발주자 확인〉)", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월 (착수일 〈OPEN: 발주자 확인〉)", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월, 착수일은 〈OPEN: 발주자 확인〉", "착수일 | 사업 기간"],
+    ["- 사업 기간: 6개월 〈OPEN: 착수일 발주자 확인〉", "사업 기간 | 착수일"],
+    ["- 발주자: 〈OPEN: 발주자 명칭 확인〉", "발주자 명칭"],
+    ["- 하자보수: 검수 후 〈OPEN: 발주자 확인〉개월. 대응 시간은 제안받는다.", "하자보수 | 검수 후 몇 개월"],
+    ["- 품질: 정확도를 잰다. 목표 수치는 〈OPEN: 발주자 확인〉.", "목표 수치 | 품질"],
+    ["- 감사와 로그: 사용 기록을 남기고 보관 기간은 〈OPEN: 발주자 확인〉.", "보관 기간 | 감사와 로그"],
+    ["- 개인정보: 처리 위탁은 법의 기준을 따른다. 〈OPEN: 적용 여부와 조문 법무 확인〉", "적용 여부와 조문 | 개인정보"],
+    ["- 〈OPEN: 발주자 확인〉 (개인 업무 조회의 포함 여부)", "개인 업무 조회의 포함 여부"],
+    ["- 개인별 인사 정보 조회(예: 개인 휴가 잔여일 조회)의 포함 여부 〈OPEN: 발주자 확인〉", "개인별 인사 정보 조회(예: 개인 휴가 잔여일 조회)의 포함 여부"],
+    ["- 갱신 주기: 문서는 〈OPEN: 발주자 확인〉, 인사 데이터는 〈OPEN: 발주자 확인〉", "문서 | 갱신 주기", "인사 데이터 | 갱신 주기"],
+    ["〈OPEN: 발주자 확인〉 은 발주 전 발주자가 확정할 항목이다."],
+  ]) assert.deepEqual(labels(line), want, line);
+});
+
+test("표에서는 줄의 요구사항이나 산출물의 이름을 함께 낸다", () => {
+  const row = (head, cells) => labels(`| ${head.join(" | ")} |\n|${"---|".repeat(head.length)}\n| ${cells.join(" | ")} |`), O = "〈OPEN: 발주자 확인〉";
+  assert.deepEqual(row(["번호", "명칭", "검수"], ["SFR-002", "근거 표시", `답 샘플(수는 ${O})마다 합격선 ${O} 이상`]), ["답 샘플 수 | SFR-002", "합격선 | SFR-002"]);
+  assert.deepEqual(row(["산출물", "합격 조건"], ["보안점검", `등급 기준(${O})에 따른 취약점 0건, 차단 비율 ${O} 이상`]), ["등급 기준 | 보안점검", "차단 비율 | 보안점검"]);
+  assert.deepEqual(row(["단계", "지급"], ["M1 설계", O]), ["M1 설계 | 지급"]);
+  assert.deepEqual(labels(`| 항목 | 내용 |\n|---|---|\n| 고유번호 | MHR-001 |\n| 상세설명 | 지원 기간은 ${O}이다. |`), ["지원 기간 | MHR-001"]);
 });
 
 test("〈OPEN〉 마다 절과 이름을 뽑고, 발주자만 볼 파일에 써서 그 경로를 낸다", () => {
-  assert.deepEqual(openItems("〈OPEN〉 표시는 발주자가 확정할 항목이다.\n| 번호 | 요구사항 |\n|---|---|\n| SFR-004 | 권한을 지킨다. 체계는 〈OPEN: 발주자 확인〉이다. |").map((i) => i.name), ["SFR-004(요구사항)"]);
+  assert.deepEqual(openItems("〈OPEN〉 표시는 발주자가 확정할 항목이다.\n| 번호 | 요구사항 |\n|---|---|\n| SFR-004 | 권한을 지킨다. 체계는 〈OPEN: 발주자 확인〉이다. |").map((i) => i.name), ["체계"]);
   const doc = "# RFP\n## 1. 개요\n- 사업명: 챗봇 · 발주자: 〈OPEN: 발주자 확인〉\n- 위탁 조건은 〈OPEN: 적용 여부와 조문 발주자 확정〉이다. 표본 비율은 〈OPEN〉으로 둔다.\n- 비밀유지, 손해배상. 〈OPEN: 발주자 확정〉\n\n## 5. 품질\n| ①분류 | ②고유번호 | ③명칭 | ④상세설명(되어야 할 결과) |\n|---|---|---|---|\n| PER | PER-001 | 성능 | 〈OPEN: 발주자 확인〉초 |\n\n| 항목 | 규모 | 비고 |\n|---|---|---|\n| 화면 수 | 12 | 〈OPEN〉 |\n";
-  assert.deepEqual(openItems(doc).map((i) => [i.line, i.section, i.name]), [[3, "1. 개요", "발주자"], [4, "1. 개요", "위탁 조건(적용 여부와 조문)"], [4, "1. 개요", "표본 비율"], [5, "1. 개요", "비밀유지, 손해배상"], [10, "5. 품질", "PER-001 성능(상세설명)"], [14, "5. 품질", "화면 수"]]);
+  assert.deepEqual(openItems(doc).map((i) => [i.line, i.section, i.name, i.note]), [[3, "1. 개요", "발주자", ""], [4, "1. 개요", "위탁 조건", "적용 여부와 조문"], [4, "1. 개요", "표본 비율", ""], [5, "1. 개요", "비밀유지, 손해배상", ""], [10, "5. 품질", "PER-001 성능", "상세설명"], [14, "5. 품질", "화면 수", ""]]);
   const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
   try {
-    const file = join(dir, "references", "open-items.md"), rfp = join(dir, "발송본.md"), want = ["보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 것):", "- 1. 개요: 발주자, 위탁 조건(적용 여부와 조문), 표본 비율, 비밀유지, 손해배상", "- 5. 품질: PER-001 성능(상세설명), 화면 수"];
-    for (let i = 0; i < 2; i += 1) assert.deepEqual(decisionLines(doc, file, rfp, ["예산: 정함"]), [...want, `정할 것의 목록 파일(발주자만 봄, 업체에 보내지 않음): ${file}`]);
+    const file = join(dir, "references", "open-items.md"), rfp = join(dir, "발송본.md"), want = ["보내기 전에 정할 것(원고에 〈OPEN〉 으로 남은 6곳):", "- 1. 개요: 발주자 / 위탁 조건(적용 여부와 조문) / 표본 비율 / 비밀유지, 손해배상", "- 5. 품질: PER-001 성능(상세설명) / 화면 수"];
+    for (let i = 0; i < 2; i += 1) assert.deepEqual(decisionLines(doc, file, rfp, ["예산: 정함"]), [...want, `줄 번호가 있는 목록(발주자만 봄, 업체에 보내지 않음): ${file}`]);
     const text = readFileSync(file, "utf8");
     assert.match(text, /발주자만 봄\. 업체에 보내지 않음\.\n원고: [^\n]*발송본\.md\n\n- 예산: 정함\n- 1\. 개요 \(3행\): 발주자\n/);
     assert.equal(text.match(/^- /gm).length, 7);
     assert.deepEqual(decisionLines("글", file, rfp)[0], "보내기 전에 정할 것: 원고에 〈OPEN〉 으로 남은 것이 없음");
+    const same = [1, 2, 3, 4, 5, 6].map((n) => `| M${n} | 착수일은 〈OPEN〉 |`).join("\n"), few = "| SFR-004 | 합격선은 〈OPEN〉 |\n| SER-003 | 합격선은 〈OPEN〉 |";
+    assert.equal(decisionLines(`## 7. 일정\n${same}\n${few}`, file, rfp)[1], "- 7. 일정: 착수일(6곳) / 합격선(SFR-004, SER-003)", "이름이 같은 것은 한 번만 적음");
     // 원고와 사람이 쓴 파일은 덮어쓰지 않음
     writeFileSync(rfp, doc);
     const run = (to) => spawnSync(process.execPath, [SCRIPT, "final", rfp, "--decisions", to], { encoding: "utf8" }), mine = join(dir, "내 메모.md");
@@ -174,6 +201,57 @@ test("웹 조사를 빼 달라는 말은 웹 조사가 아닌 단계의 까닭�
   assert.equal(no.bad.length, 3);
   assert.deepEqual(no.lines, ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 까닭을 확인하지 못함"]);
   assert.deepEqual(skippedReport([]).lines, []);
+});
+
+test("final 에 준 사실은 남아, 뒤의 턴에서 빼고 돌려도 같은 글이 나온다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
+  try {
+    const rfp = join(dir, "발송본.md"), docx = join(dir, "발송본.docx"), research = join(dir, "references", "expert-practices.md");
+    writeFileSync(rfp, TABLE + ALL);
+    writeFileSync(docx, "x");
+    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    const sent = (r) => /\[보낼 글\]\r?\n([^]*)\[보낼 글 끝\]/.exec(r.stdout)[1];
+    // 0단계의 결과도 까닭도 없으면 걸린 줄로 알리고, 글에도 그대로 적음
+    const bare = run("final", rfp, "--file", docx, "--no-review", "맡길 도구가 없음");
+    assert.equal(bare.status, 1, bare.stdout);
+    assert.match(bare.stdout, /^0단계의 결과 .+ 가 없음/m);
+    assert.match(sent(bare), /- 전문가 작업 방식 조사: 한 기록이 없음\(까닭: 적지 않음\)/);
+    const full = run("final", rfp, "--skipped", "0: 사용자가 웹 조사를 빼 달라고 함", "--skipped", "3: 절이 짧음");
+    assert.equal(full.status, 0, full.stdout);
+    assert.match(readFileSync(research, "utf8"), /하지 않음\. 까닭: 사용자가 웹 조사를 빼 달라고 함/);
+    const again = /^\[다음 물음\].*: node "([^"]+)" final "([^"]+)"\r?$/m.exec(full.stdout);
+    assert.deepEqual(again?.slice(1), [SCRIPT, rfp]);
+    assert.equal(sent(run("final", again[2])), sent(full));
+    for (const part of [docx, "맡길 도구가 없음", "사용자가 웹 조사를", "절이 짧음"]) assert.ok(sent(full).includes(part), part);
+    // 단계 하나의 까닭을 바꿔도 다른 단계의 까닭은 남음
+    const changed = sent(run("final", rfp, "--skipped", "3: 절이 셋뿐임"));
+    assert.ok(changed.includes("절이 셋뿐임") && !changed.includes("절이 짧음") && changed.includes("사용자가 웹 조사를"), changed);
+    // 스크립트가 적은 까닭은 조사 결과가 아니라서, 까닭을 지우면 다시 걸림. 실제 결과는 건드리지 않음
+    assert.equal(run("final", rfp, "--skipped", "없음").status, 1);
+    writeFileSync(research, "# 전문가 작업 방식\n결과\n");
+    assert.equal(run("final", rfp).status, 0);
+    assert.equal(readFileSync(research, "utf8"), "# 전문가 작업 방식\n결과\n");
+    writeFileSync(research, "전문가 작업 방식 조사 못 함: 호스트 3곳이 모두 연결되지 않음\n");
+    assert.match(sent(run("final", rfp)), /- 전문가 작업 방식 조사: 하지 못함\(까닭: 호스트 3곳이 모두 연결되지 않음\)/);
+    writeFileSync(join(dir, "references", "vendor-check.json"), "{");
+    assert.equal(run("final", rfp).status, 1, "깨진 기록은 없는 것으로 봄");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("명령 이름은 첫 인자일 때만 받고, 옛 꼴의 호출은 표지 없는 도중의 점검으로 남는다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vendor-check-"));
+  try {
+    const rfp = join(dir, "발송본.md"), list = join(dir, "정할 것.md"), run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+    writeFileSync(rfp, TABLE + ALL);
+    const late = run("--public", "final", rfp);
+    assert.equal(late.status, 2);
+    assert.ok(late.stdout.includes(`node "${SCRIPT}" final "--public" "${rfp}"`) || late.stdout.includes(`node "${SCRIPT}" final --public "${rfp}"`), late.stdout);
+    const old = run("--findings", join(dir, "없는.json"), "--decisions", list, rfp);
+    assert.equal(old.status, 0, old.stdout);
+    assert.match(old.stdout, /보내기 전에 정할 것[^]*`--findings` 는 보지 않음[^]*걸린 줄 없음/);
+    assert.doesNotMatch(old.stdout, /\[보낼 글/);
+    assert.ok(existsSync(list));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("명령: 0 걸린 줄 없음, 1 볼 줄 있음, 2 확인하지 못함", () => {

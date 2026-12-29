@@ -13,7 +13,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 # rfp-author — 외주 제안요청서(RFP) 저작 (요건 발의형 기본)
 
-**시작**: 새 RFP 는 아래 "워크플로우" 0단계(`lfm` 조사)부터 차례로 밟는다. 작은 사업이어도 원고를 바로 쓰지 않는다. 사용자가 웹 조사를 빼 달라고 했으면 0단계에는 그 사실만 적고 1단계로 간다. 그 말로 빠지는 것은 0단계와 4단계뿐이다. 2단계와 3단계는 웹 조사가 아니다. 기존 초안의 검증만 맡았으면 5단계부터 한다.
+**시작**: 새 RFP 는 아래 "워크플로우" 0단계(`lfm` 조사)부터 차례로 밟는다. 작은 사업이어도 원고를 바로 쓰지 않는다. 사용자가 웹 조사를 빼 달라고 했으면 0단계를 하지 않고 1단계로 간다(그 사실은 6단계의 `--skipped` 가 적음). 그 말로 빠지는 것은 0단계와 4단계뿐이다. 2단계와 3단계는 웹 조사가 아니다. 기존 초안의 검증만 맡았으면 5단계부터 한다.
 
 특정 소프트웨어 프로젝트를 외부 IT 기업에 외주하는 RFP를, 검증한 **하이브리드 골격**(한국 공공/금융 제안요청서 + 국제 SW외주 모범사례 + AI/LLM 특수요건)으로 저작한다.
 이 skill은 **self-contained 번들**(`SKILL.md` + `references/` + `templates/` + `scripts/`) — 검증 지식·템플릿·변환 스크립트를 함께 들고 다닌다.
@@ -47,7 +47,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 | [references/vendor-rfp-structure.md](references/vendor-rfp-structure.md) | ★**요건 발의형 벤더 RFP 10절 구조** + 직발주 간이배점(40/30/20/10) + 물량 명시 + 노출 게이트 | 실증 레시피 |
 | [templates/rfp-skeleton.md](templates/rfp-skeleton.md) | 직발주(기본 모드)의 10절 틀. 요구사항표 + 간이배점표 + 검수 표 + 마일스톤 | 템플릿 |
 | [templates/rfp-skeleton-public.md](templates/rfp-skeleton-public.md) | 공공 입찰의 틀. 제안서 작성 요령 + 80/20 배점표 + 입찰 유의사항 | 템플릿 |
-| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음. 검수를 맡길 요청 파일을 만들고, 지적한 자리가 바뀌었는지 재어 마지막 답을 냄(`review-rounds.mjs`, `review-places.mjs` 를 씀) | 도구 |
+| [scripts/vendor-check.mjs](scripts/vendor-check.mjs) | 발송본에 빠진 절, 남은 내부 말, 빈 검수 표를 찾음. 검수를 맡길 요청 파일을 만들고, 지적한 자리가 바뀌었는지 재어 마지막 답을 냄(`open-items.mjs`, `review-rounds.mjs`, `review-places.mjs` 를 씀) | 도구 |
 | [references/review-request.md](references/review-request.md) | 검수하는 에이전트가 볼 것과 답의 꼴 | 템플릿 |
 | [scripts/md2docx.py](scripts/md2docx.py) | md→docx 변환(한국어 폰트·고정폭 표·페이지번호). pandoc/soffice 부재 환경용 → python-docx | 도구 |
 
@@ -74,15 +74,15 @@ RFP 저작은 **저작 lane과 검수 lane을 분리**(자기승인 금지). 권
 3. **섹션 병렬 작성** — 5+ 섹션이면 `team`(워커별 절 담당), 소규모는 agent `oh-my-claudecode:writer`. 각 절은 2단계에서 고른 틀을 채우고 `references/`를 인용. 틀의 절은 이름과 차례를 지켜 모두 두고, 합치거나 빼지 않는다.
 4. **미검증 보강** — OPEN 항목(특히 망분리/PIPA/보안성심의/secure-coding)은 `autoresearch`/`deep-research`(0단계의 `lfm` 처럼 `banker` 이름으로 부른다) 또는 agent `document-specialist`로 **추가 리서치 후** SER에 반영. 미보강 시 〈OPEN〉 유지.
 5. **검수(별도 lane)** — 변환 전에 반드시 한다. 이 스킬이 하위 에이전트를 명시해 요청하는 단계다. 저자가 아닌 에이전트에게 맡긴다. Claude Code 는 agent `oh-my-claudecode:critic` 또는 `verify`, 그 이름이 목록에 없으면(OMC 가 없는 세션) `general-purpose` 를 부른다. Codex 는 `spawn_agent`(`agent_type` 과 `model` 없이. v2 는 `fork_turns="none"`, v1 은 `fork_context` 를 주지 않음).
-   - 넘기기 전과 지적을 고친 뒤마다 `node "<S>/scripts/vendor-check.mjs" <발송본.md>` 를 돌린다(`<S>` 는 이 스킬 폴더. 2단계에서 공공 입찰을 골랐을 때만 파일 앞에 `--public`. 아래 명령도 같다). 빠진 절도 알린다. 1 이면 나온 줄을 고친 뒤 다시 돌린다. 업체가 봐도 되는 줄은 둔다. 2 는 확인하지 못한 것이다.
+   - 넘기기 전과 지적을 고친 뒤마다 `node "<S>/scripts/vendor-check.mjs" <발송본.md>` 를 돌린다(`<S>` 는 이 스킬 폴더. 2단계에서 공공 입찰을 골랐을 때만 파일 앞에 `--public`. 아래 명령도 같고, 명령 이름은 늘 첫 인자임: `final --public <발송본.md>`). 빠진 절도 알린다. 1 이면 나온 줄을 고친 뒤 다시 돌린다. 업체가 봐도 되는 줄은 둔다. 2 는 확인하지 못한 것이다.
    - `node "<S>/scripts/vendor-check.mjs" review <발송본.md> <입력 자료>...` 를 돌리고, 나온 한 줄만 글자 그대로 하위 에이전트에게 준다. 볼 것과 답의 꼴은 그 줄이 가리키는 요청 파일에 있다([references/review-request.md](references/review-request.md) 가 틀). 볼 것, 바라는 판정, 원고의 사정을 덧붙이지 않는다. 답을 기다린 뒤 원고를 고친다.
    - 답을 받으면 `node "<S>/scripts/vendor-check.mjs" findings <발송본.md>` 를 돌린다. 답의 원문을 하위 에이전트의 기록에서 읽어 지적마다의 자리를 내고, 처리를 적을 `findings.json` 을 만든다. 지적을 옮겨 적거나 줄이지 않는다.
    - 지적마다 나온 자리를 모두 보고 고친 뒤 `findings.json` 에 적는다. 고쳤으면 `"done": true`, 따르지 않았거나 일부만 고쳤으면 `"done": false` 와 `"why"` 에 까닭과 남은 것. 고쳤지만 글을 그대로 둔 자리가 있으면 `"kept"` 의 그 자리에 까닭(예: 다른 자리에서 풀었음)을 적는다. 자리를 가리지 못한 지적은 `"before"` 와 `"after"` 에 원고의 글자 그대로 적는다. 빼라는 글을 두고 제목만 바꾼 것은 고친 것이 아니다.
    - 하위 에이전트를 부르는 도구가 없거나 부름이 실패한 때만 건너뛴다. 위 이름이 목록에 없는 것은 건너뛸 까닭이 아니다. 그때는 6단계의 명령에 `--no-review "<까닭>"` 을 준다. 저자가 직접 한 점검은 검수로 치지 않는다.
 6. **산출물 변환** — 5단계의 검수 답을 받았거나, 부를 도구가 없거나 부름이 실패한 뒤에만 `md2docx.py` 를 돌린다. 5단계의 지적을 고친 원고로 한다. 아래 §산출물.
-   - 변환한 뒤 `node "<S>/scripts/vendor-check.mjs" final <발송본.md> --file <변환본>` 을 돌린다(변환하지 못했으면 `--file` 을 뺌). 건너뛴 단계가 있으면 단계마다 `--skipped "<단계 번호>: <실제 까닭>"` 을 더한다. 출력을 파일이나 `head`, `tail` 로 돌리지 않는다. 검수 때와 글이 같은 자리가 나오면 고치거나 까닭을 적고, 원고를 고쳤으면 변환부터 다시 한다.
+   - 변환한 뒤 `node "<S>/scripts/vendor-check.mjs" final <발송본.md> --file <변환본>` 을 돌린다(변환하지 못했으면 `--file` 을 뺌). 건너뛴 단계가 있으면 단계마다 `--skipped "<단계 번호>: <실제 까닭>"` 을 더한다. 이 값들은 남으므로 다시 돌릴 때는 바뀐 것만 준다. 출력을 파일이나 `head`, `tail` 로 돌리지 않는다. 검수 때와 글이 같은 자리가 나오면 고치거나 까닭을 적고, 원고를 고쳤으면 변환부터 다시 한다.
    - 출력의 `[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 마지막 답으로 보낸다. 줄이거나 코드 블록에 넣지 않는다. 더할 말은 그 아래에 짧게 쓴다. 그 글은 지적한 자리의 글이 바뀌었는지만 잰 것이므로 "모두 반영했다", "고쳤다" 고 덧붙이지 않는다.
-   - 이어진 질문에 답하다가 원고가 바뀌었거나 〈OPEN〉, 정할 것, 지적의 처리를 다시 말할 때도 이 명령을 다시 돌려 그 글로 답한다. 직접 세지 않는다.
+   - 뒤의 턴에서 보낼 파일, 정할 것, 지적의 처리를 묻거나 원고가 바뀌었으면 출력의 `[다음 물음]` 에 있는 명령을 다시 돌려 나온 글로 답한다. 간추려 새로 쓰면 정할 것이 빠진다.
 
 | 작업 | 권장 도구 |
 |---|---|
