@@ -112,8 +112,8 @@ export function branchNote(plans) {
 
 // Never named in a command: what usually holds secrets.
 const SECRET = /(?:^|\/)\.env(?!\.(?:example|sample|template)$)(?:\.[^/]*)?$|\.(?:pem|key|p12|pfx)$/i;
-// Whether `text` names the file, by its whole path or by the end of it from a folder on ("pages/Page.tsx").
-function names(text, path) {
+/** Whether `text` names the file, by its whole path or by the end of it from a folder on ("pages/Page.tsx"). */
+export function names(text, path) {
   const parts = path.split("/"), ends = parts.slice(0, Math.max(1, parts.length - 1)).map((_, i) => parts.slice(i).join("/"));
   return ends.some((end) => new RegExp(`(?<![\\w-])${end.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}(?![\\w-]|\\.\\w)`, "u").test(text));
 }
