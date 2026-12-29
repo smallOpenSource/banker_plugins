@@ -17,6 +17,7 @@ import { STATUS_LABEL, agentsText, checklistItems, latestVisual, readTask, write
 import { isRunning, readState, siblingState } from "./preview-lib.mjs";
 import { declarationOf, declaredChange, lastDeclared, resultOf, seatDiffs } from "./chain-declare.mjs";
 import { modesOn } from "./chain-build.mjs";
+import { finishRalph, openRalph, stopRalph } from "./chain-ralph.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
 import { costLine } from "./run-cost.mjs";
 
@@ -258,12 +259,20 @@ function notYet(dir, below = "아래 글을 보내지 않고 ") {
     + `여기서 멈춰야 하면 그 단계의 stopped 를 까닭과 함께 기록하고 ${finalCommand(dir)} 를 다시 돌림\n\n`;
 }
 
+// The banker ralph of Codex is still open: its Stop hook would go on after the text, and what follows would stand as the last answer.
+function notSent(dir, open, overall) {
+  const left = ["running", "done"].includes(overall) ? finishRalph(open) : stopRalph(open), next = notYet(dir, "");
+  return `아직 보내지 않음: 지금 답을 내면 banker ralph 의 Stop 훅이 턴을 잇고, 그 뒤의 글이 마지막 답이 됨\n`
+    + `${next.includes(left) ? "" : `[지금 할 일] ${left}\n`}${next || `그다음 같은 턴에서 ${finalCommand(dir)} 를 다시 돌려 나온 글을 마지막 답으로 보냄\n`}`;
+}
+
 // While a mode of OMC is on: { stop } or { note }, see holdAnswer. A run that goes on is only sent back to its stage: ralph
 // is what builds there.
 function held(dir) {
   const run = readRun(dir);
-  const on = modesOn(run);
+  const on = modesOn(run), open = openRalph(run);
   const { overall } = summarize(readEvents(dir).events);
+  if (open) return { stop: notSent(dir, open, overall) };
   if (overall === "running") return on.some((m) => m.mode === "ralph") ? { stop: notYet(dir, "") } : {};
   if (run.runtime === "codex" || !run.repo) return {};
   const unsigned = overall === "done" && on.some((m) => m.mode === "ralph");
