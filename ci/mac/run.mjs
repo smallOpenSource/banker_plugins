@@ -1,5 +1,5 @@
 // GitHub 의 Mac 러너에서 영상 스킬 셋을 단계로 나눠 돌림. 단계 하나가 실패해도 끝까지 감. 통과인지는 judge.mjs 가 따로 정함
-// 쓰기: node run.mjs <blender|vbg|safari|fast> [--only 단계,...]
+// 쓰기: node run.mjs <blender|vbg|safari|office|fast> [--only 단계,...]
 //   받음: MAC_OUT(결과 폴더), MAC_FFMPEG, MAC_FFMPEG_TEXT, MAC_BLENDER(깐 블렌더의 판), PY311, PY315, NODE26, MAC_TOOLS. 도구는 provision.sh 가 깖
 // 결과: $MAC_OUT/results.jsonl(첫 줄은 러너와 Node, 다음은 단계마다 한 줄), <단계>.log, <단계>.tap, 만든 그림과 영상
 import { spawn, spawnSync } from 'node:child_process';
@@ -67,6 +67,7 @@ const LISTS = {
     flow('vbg'), page('chromium'), page('firefox'),
   ],
   safari: () => [{ name: 'safari', env: {}, args: (c) => [path.join(HERE, 'safari.mjs'), path.join(REPO, SKILL.vbg, 'references'), c.work, c.out] }],
+  office: () => [{ name: 'office', env: {}, program: '/bin/bash', args: (c) => [path.join(HERE, 'office.sh'), path.join(REPO, 'skills/vertical-pptx-setup'), c.work] }],
   fast: () => {
     const files = fastFiles(), env = fastEnv(), at = (c) => ['--test-reporter=tap', `--test-reporter-destination=${c.out}.tap`];
     return [
@@ -119,7 +120,7 @@ async function runStep(root, step) {
 }
 
 async function main([kind, flag, picked]) {
-  if (!Object.hasOwn(LISTS, kind ?? '') || !MAC_OUT || (flag && !(flag === '--only' && picked))) { console.error('쓰기: MAC_OUT=<폴더> node run.mjs <blender|vbg|safari|fast> [--only 단계,...]'); return 2; }
+  if (!Object.hasOwn(LISTS, kind ?? '') || !MAC_OUT || (flag && !(flag === '--only' && picked))) { console.error('쓰기: MAC_OUT=<폴더> node run.mjs <blender|vbg|safari|office|fast> [--only 단계,...]'); return 2; }
   const only = picked?.split(','), list = LISTS[kind]().filter((s) => !only || only.includes(s.name));
   const root = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'mac-')), results = path.join(folder(MAC_OUT), 'results.jsonl');
   fs.writeFileSync(results, `${JSON.stringify({ kind, arch: process.arch, os: os.release(), node: process.versions.node })}\n`);

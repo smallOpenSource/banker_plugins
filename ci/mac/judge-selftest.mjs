@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'judge-'));
 const EXPECT = JSON.parse(fs.readFileSync(path.join(HERE, 'expect.json'), 'utf8'));
 const ALLOW = fs.readFileSync(path.join(HERE, 'skip-allow.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t'));
-const JOBS = [['blender', 'arm64', '5.3.1'], ['vbg-arm64', 'arm64'], ['vbg-x64', 'x64'], ['safari', 'arm64'], ['fast', 'arm64']];
+const JOBS = [['blender', 'arm64', '5.3.1'], ['vbg-arm64', 'arm64'], ['vbg-x64', 'x64'], ['safari', 'arm64'], ['fast', 'arm64'], ['office', 'arm64']];
 const FILES = ['a.test.mjs', 'b/c.test.mjs'], tapName = (n) => n.replace(/[\\#]/g, '\\$&');
 
 function goodTap(step, want) {

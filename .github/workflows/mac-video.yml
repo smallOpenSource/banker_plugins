@@ -39,6 +39,7 @@ jobs:
         include:
           - { job: blender, os: macos-15, arch: arm64, blender: 5.2.6 }
           - { job: vbg, os: macos-15, arch: arm64 }
+          - { job: office, os: macos-15, arch: arm64 }
           - { job: safari, os: macos-26, arch: arm64 }
           - { job: vbg, os: macos-26, arch: arm64 }
     env:
@@ -91,6 +92,7 @@ jobs:
             blender) list="ffmpeg hyperframes emg-python";;
             vbg) list="ffmpeg pages";;
             safari) list=ffmpeg;;
+            office) list=office;;
             fast) list=fast;;
           esac
           if [ -n "$MAC_BLENDER" ]; then bash ci/mac/provision.sh blender "$MAC_BLENDER"; fi

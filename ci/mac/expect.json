@@ -5,6 +5,7 @@
     "vbg-arm64": ["find-vbg", "vbg-unit-text", "vbg-unit-plain", "vbg-unit-hangul", "vbg-flow", "vbg-page-chromium", "vbg-page-firefox"],
     "vbg-x64": ["find-vbg", "vbg-unit-text", "vbg-unit-hangul", "vbg-flow", "vbg-page-chromium", "vbg-page-firefox"],
     "safari": ["safari"],
+    "office": ["office"],
     "fast": ["fast", "omc-short", "smoke"]
   },
   "steps": {
@@ -26,6 +27,7 @@
     "vbg-page-chromium": { "ok": 25, "end": "PAGE-PASS chromium" },
     "vbg-page-firefox": { "ok": 25, "end": "PAGE-PASS firefox" },
     "safari": { "ok": 13, "end": "SAFARI-PASS" },
+    "office": { "ok": 4, "end": "OFFICE-PASS" },
     "fast": { "files": true },
     "omc-short": {},
     "smoke": { "ok": null, "end": "ALL PASS" }

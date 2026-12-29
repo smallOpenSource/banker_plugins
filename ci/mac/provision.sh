@@ -116,6 +116,12 @@ pages() { # 작업 페이지를 열 브라우저
   note playwright "$PW" "npm. 브라우저: $(ls "$BROWSERS" | tr '\n' ' ')"
 }
 
+office() { # vertical-pptx-setup 의 macOS 절 그대로
+  brew install --cask libreoffice || die libreoffice
+  zsh -lic 'npm i -g pptxgenjs@4' || die pptxgenjs # 새 터미널의 npm 에 깖. 확인 스크립트가 새 터미널에서 찾음
+  note libreoffice "$(/Applications/LibreOffice.app/Contents/MacOS/soffice --version)" "brew --cask"
+}
+
 fast() { # 저장소의 빠른 묶음이 도구가 없어 건너뛰지 않게 함. 판은 박스 시험과 같음
   WITH_WEBKIT=1 pages pptxgenjs@4.0.1
   npm i --prefix "$MAC_TOOLS/omx" --ignore-scripts --no-audit --no-fund oh-my-codex@0.22.11
@@ -146,6 +152,7 @@ case ${1:-} in
   hyperframes) hyperframes_;;
   emg-python) emg_python;;
   pages) pages;;
+  office) office;;
   fast) fast;;
   *) die "모르는 이름: ${1:-}";;
 esac
