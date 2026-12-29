@@ -16,8 +16,8 @@ import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
 import { Stop, isFile, lstatOr, runFolder, snapshot } from "./run-folder.mjs";
 import { rows } from "./seat-answers.mjs";
-import { readRun } from "./seat-payload.mjs";
-import { readSeen } from "./seat-seen.mjs";
+import { readRun, topLevel } from "./seat-payload.mjs";
+import { changedSince, readSeen } from "./seat-seen.mjs";
 import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRecord, recordOf, reportLines } from "./seat-verdicts.mjs";
 import { countText, testCounts } from "./test-summary.mjs";
 
@@ -219,6 +219,26 @@ async function gateLines(o, ctx, iters) {
   return { ok, rerun, lines: [...block, testsLine(d, Number(/반복 (\d+),/.exec(block[0])?.[1])), `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
 }
 
+// What has changed since the seats of the round `iter` were given the work: the names, or null when nothing on record tells.
+function unseen(dir, iter, env) {
+  const tree = readSeen(dir, iter)?.tree;
+  try {
+    return tree ? changedSince(tree, topLevel(tree.repo, env, dir)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The gate lines and, under them, what the seats did not see. The gate's own `(판정 시점과 같음)` speaks of the tree the last
+// `gate` ran on; a file changed after the last verdict, with the gate run again, would read as judged.
+function heldToSeats(dir, iter, lines, env) {
+  const names = dir && iter ? unseen(dir, iter, env) : [];
+  if (!names) return { lines, note: `반복 ${iter} 의 좌석이 본 작업 트리의 기록이 없거나 저장소를 읽지 못해(기록은 verdicts --from 이 남김) 그 뒤에 바뀐 파일이 있는지 확인하지 못함` };
+  if (!names.length) return { lines, note: null };
+  const shown = names.slice(0, 5).map((n) => n.replace(/[\r\n]/g, " ")).join(", ") + (names.length > 5 ? ` 외 ${names.length - 5}개` : "");
+  return { lines: [...lines.map((l) => l.replace("(판정 시점과 같음)", "(마지막 gate 때와 같음, 좌석이 본 것과 다름)")), `좌석이 보지 않은 변경 있음: ${shown} — 반복 ${iter} 의 좌석이 입력을 받은 뒤 바뀜`], note: null };
+}
+
 // A name in angle brackets that a skill's text left to be filled in. A run once sent `<g>` as it stood, and its last
 // answer said so. `List<T>` in a reason is none.
 const HOLE = /(?<![\p{L}\p{N}_])<\p{L}[^<>=/]*>/gu;
@@ -356,7 +376,7 @@ export function nextStep(o, ctx, dir) {
   if (foreign.length && t.session.length < 3) return [`세션 모델과 다른 모델로 돈 좌석(${foreign.join(", ")})을 빼면 세션 모델 좌석이 3 미만이다. 차례로 부른다. ${last}`, ...ending];
   if (t.lost.length || t.session.length < 3) return [`problems 의 좌석에 답이 있으면 같은 --iter 로 마저 적는다. 끝내 없으면 차례로 부른다. ${last}`, ...ending];
   const outside = t.outer.length ? "" : "외부 좌석을 앉혔으면 그 판정을 먼저 --seat 로 적는다. ";
-  if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 차례로 부른다. ${last}`, ...ending];
+  if (endOf(t, { max: rec.max }).end !== "ITERATE") return [`${outside}고칠 것이 없거나 한도다. 파일을 더 고치지 않고 남은 blocker 는 보고에 적는다. 차례로 부른다. ${last}`, ...ending];
   return goOn(o, ctx, dir, t, { run, flags, outside });
 }
 
@@ -396,13 +416,14 @@ export async function report(o, ctx) {
   const notes = noted(kept, t, o, models);
   if (end.end === "ITERATE") return notOver(o, ctx, dir, t, end, notes, rec.max);
   const { seatLines, countLine, problems } = reportLines(rec);
+  const held = heldToSeats(dir, rec.values.reduce((n, v) => Math.max(n, v.iter), 0), gate.lines, ctx.env);
   const asked = t.outer.length || reasons.some((r) => r !== "no-flag");
   const text = [
     ...callerLines(o, ctx.env), `프로브(관측): ${o.probe || (asked ? "미상" : "미실행 (외부 플래그 없음)")}`, `선택(관측): ${o.choice || "없음"}`,
     ...seatText(t, o, reasons), ...seatLines,
     `외부 전송(선언): ${(o.sent || "").replace(/^외부 전송\(선언\): /, "") || (t.outer.length ? "미상" : "없음")}`,
-    backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...gate.lines, ...verdictText(t, end), countLine,
-    ...[...problems, ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
+    backbone(o, kept, ctx.env, models), axes(t, o, kept, authorRead(dir, t.iters)), ...held.lines, ...verdictText(t, end), countLine,
+    ...[...problems, ...(held.note ? [held.note] : []), ...notes, ...(dir ? weakTests(dir, kept, t.iters) : [])].map((p) => `알림: ${p}`),
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   const todo = todoOf(o, t.iters);

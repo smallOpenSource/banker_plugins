@@ -47,7 +47,7 @@ function judged(w, rounds, prompts = null) {
   rounds.forEach((r, k) => {
     const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}` }).json;
     const ids = r.map((v, i) => w.claude(`it${k}seat${i}`, prompts?.[i] ?? p.seats[i].prompt, [`답\nVERDICT: ${v}`]));
-    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), ...ids.flatMap((id, i) => ["--answer", `${INNER[i]}=${id}`])]).json.dir;
+    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), "--from", p.dir, ...ids.flatMap((id, i) => ["--answer", `${INNER[i]}=${id}`])]).json.dir;
   });
   return dir;
 }
@@ -131,6 +131,54 @@ function gates(w) {
   const judge = (k) => call(["gate", "--dir", dir, "--gates", "tests", "--iter", String(k)]);
   return { dir, call, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
 }
+
+// A run that had spent --max fixed one more file and ran the gate again: its report said (판정 시점과 같음) of a tree no seat had seen.
+test("a file changed after the last verdict is named, and the gate line no longer says it is the judged tree", (t) => {
+  const w = world(t);
+  const g = gates(w);
+  const v = judged(w, [[A, A, A]]);
+  g.gate(1);
+  const report = (...more) => w.run(["report", "--dir", v, "--runtime", "claude", ...(more.length ? more : ["--gates", g.dir, "--cleaned", "x"])]).json.text;
+  const told = (text) => text.filter((l) => l.includes("좌석이 보지 않은 변경"));
+  const same = report();
+  assert.deepEqual(told(same), []);
+  assert.ok(same.some((l) => l.endsWith("(판정 시점과 같음)")));
+  // a commit of what the seats saw, and what OMX writes for itself, are no change
+  mkdirSync(join(w.repo, ".omx", "state"), { recursive: true });
+  writeFileSync(join(w.repo, ".omx", "state", "s.json"), "{}\n");
+  w.git("commit", "-qam", "work");
+  assert.deepEqual(told(report("--no-gates", "x")), []);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  writeFileSync(join(w.repo, "새 파일.txt"), "new\n");
+  g.gate(2);
+  const line = "좌석이 보지 않은 변경 있음: a.txt, 새 파일.txt — 반복 1 의 좌석이 입력을 받은 뒤 바뀜";
+  const text = report();
+  assert.deepEqual(told(text), [line]);
+  assert.equal(text.indexOf(line), text.findIndex((l) => l.startsWith("판정: APPROVE")) - 1, "right before the end word, an APPROVE too");
+  assert.ok(text.some((l) => l.startsWith("게이트(관측): 반복 2,") && l.endsWith("(마지막 gate 때와 같음, 좌석이 본 것과 다름)")));
+  assert.ok(!text.some((l) => l.includes("판정 시점과 같음")));
+  assert.deepEqual(told(report("--no-gates", "x")), [line], "without gates too");
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  rmSync(join(w.repo, "새 파일.txt"));
+  assert.deepEqual(told(report("--no-gates", "x")), ["좌석이 보지 않은 변경 있음: a.txt — 반복 1 의 좌석이 입력을 받은 뒤 바뀜"], "taken back to before the work");
+  rmSync(join(v, "seen-1.md"));
+  const none = report("--no-gates", "x");
+  assert.deepEqual([told(none), none[none.length - 1]], [[], "알림: 반복 1 의 좌석이 본 작업 트리의 기록이 없거나 저장소를 읽지 못해(기록은 verdicts --from 이 남김) 그 뒤에 바뀐 파일이 있는지 확인하지 못함"]);
+});
+
+test("a file under review outside the diff is held too, and an output of the run that went with its folder is not", (t) => {
+  const w = world(t);
+  const [doc, out] = ["doc.md", "out.md"].map((n) => join(w.dir, n));
+  for (const f of [doc, out]) writeFileSync(f, "x\n");
+  const p = w.prepare([], { spec: `review ${doc}\nreview ${out}\n` });
+  p.json.seats.forEach((s, i) => w.claude(`doc${i}`, s.prompt, [`답\nVERDICT: ${A}`]));
+  const { dir } = w.run(["verdicts", "--iter", "1", "--from", p.d]).json;
+  rmSync(out);
+  const told = () => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("좌석이 보지 않은 변경"));
+  assert.deepEqual(told(), []);
+  writeFileSync(doc, "y\n");
+  assert.deepEqual(told(), [`좌석이 보지 않은 변경 있음: ${doc} — 반복 1 의 좌석이 입력을 받은 뒤 바뀜`]);
+});
 
 test("the author's plan in raw.md costs the framing mark by itself, whichever round it was in", (t) => {
   const w = world(t);

@@ -41,7 +41,7 @@ import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
 import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
-import { SEEN, authorIn, authorTodo, withoutNotes } from "./seat-seen.mjs";
+import { SEEN, authorIn, authorTodo, treeOf, withoutNotes } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -306,7 +306,7 @@ function ownGitDir(git, top) {
 
 // The repo's top and a git on it. git from the top must find the repo git found from --repo: core.worktree pointing
 // elsewhere would have it find another repo there (or none).
-function topLevel(repo, env, cwd) {
+export function topLevel(repo, env, cwd) {
   const first = gitAt(repo, env, cwd);
   const r = first(["rev-parse", "--show-toplevel", "--absolute-git-dir"], { ok: [0, 128] });
   if (r.status !== 0) throw new Stop("not-a-repo", `git 저장소가 아니다: ${repo}`, [firstLine(r.stderr)]);
@@ -626,6 +626,15 @@ function authorPaths(top, list) {
   });
 }
 
+// The work tree the seats are to judge, for the report; null when it cannot be read, which stops nothing.
+function treeNow(ctx, spec) {
+  try {
+    return treeOf({ ...ctx, index: ctx.idx }, baseTree(ctx.git, "auto"), spec.filter((u) => u.kind === "review").map((u) => u.path));
+  } catch {
+    return null;
+  }
+}
+
 // A seat of the last iteration that this layout has no place for would be a lost seat.
 function seatsFor(o) {
   const seats = layout(o.agents ?? MIN_AGENTS, o.lens || "both");
@@ -676,7 +685,7 @@ export function buildPayload(o) {
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
     const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate"), docOnly });
-    writeOutputs(dir, { prompt, raw, unsent, seen: { author }, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
+    writeOutputs(dir, { prompt, raw, unsent, seen: { author, tree: treeNow(ctx, spec) }, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
     const todo = [rules.length ? ruleFilesTodo(rules) : null, author.length ? authorTodo(author) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
       ...seats, missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
