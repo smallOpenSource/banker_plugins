@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ownerless, soleClaims, unbacked } from "./lfm-claims.mjs";
-import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
+import * as claims from "./lfm-claims.mjs";
+import * as pairing from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
 import { keep } from "./page-text.mjs";
 
-const { authorsIn, sameNamed } = quotes, { fill, review, twoIn } = report;
+const { authorsIn, sameNamed } = quotes, { fill, review, twoIn } = report, { ownerless, soleClaims, unbacked } = claims, { findPairs, findTitles, findWords, otherWords, passages, underTitle } = pairing;
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, "lfm-report.mjs");
 // 시험을 돌리는 세션의 기록을 읽지 않게 함
@@ -103,9 +103,9 @@ test("관점 표를 아래 표에서 다시 계산하고, 그 절 말고는 그�
   const r = run("check", file);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const text = readFileSync(file, "utf8");
-  assert.ok(text.includes("| GitHub | 자료 없음 | 자료 없음 | 자료 없음 | 있음 | 자료 없음 | 자료 없음 |"));
-  assert.ok(text.includes("| GitLab | 자료 없음 | 자료 없음 | 있음 | 있음 | 자료 없음 | 자료 없음 |"));
-  assert.ok(text.includes("| Stripe | 있음 | 자료 없음 | 자료 없음 | 자료 없음 | 자료 없음 | 있음 |"));
+  assert.ok(text.includes("| GitHub | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
+  assert.ok(text.includes("| GitLab | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 |"));
+  assert.ok(text.includes("| Stripe | 있음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 옮긴 구절 없음 | 있음 |"));
   const rest = (t) => t.replace(/## 관점별 자료[^]*?(?=## 공통)/, "").replace(/^- 원문과 대조하지 못함: [^\n]*\(임시 폴더를 받지 않음\)\n/m, "").replace("; 받은 글이 없어 세지 못함)", ")");
   assert.equal(rest(text), rest(GOOD).replace("까닭(전제 1):", "까닭(전제: 5명):"));
   assert.equal(run("check", file).stdout, r.stdout);
@@ -762,7 +762,7 @@ function onlyTheStuckIsGone(text, file) {
   const kept = readFileSync(file, "utf8");
   assert.doesNotMatch(kept, /\| 잔여량 확인 \|/);
   assert.match(kept, /\| 리허설 \| 자료 못 찾음\(찾은 구절을 확인하지 못해 뺌\) \|/);
-  assert.match(kept, /\| GitLab \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 찾았으나 뺌 \| 자료 없음 \| 자료 없음 \|/, "본 자료를 없다고 적지 않음");
+  assert.match(kept, /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 찾았으나 뺌 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \|/, "본 자료를 없다고 적지 않음");
 }
 
 test("풀리지 않은 줄 하나 때문에 가린 줄까지 버리지 않음: 돌려보내기가 끝나면 그 줄만 빼고 한계에 적음", () => withPages(HOLIDAY, ({ dir, file, check }) => {
@@ -1001,7 +1001,7 @@ test("뜻을 가린 줄이 표에서 사라지면 넣을 줄을 보여 되돌리
   edit("\n## 그룹 고유 관행", `${NONE}\n\n## 그룹 고유 관행`);
   const done = check();
   assert.equal(done.status, 0, done.stdout);
-  assert.match(readFileSync(file, "utf8"), /\| GitLab \| 자료 없음 \| 자료 없음 \| 있음 \| 있음 \|/);
+  assert.match(readFileSync(file, "utf8"), /\| GitLab \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 있음 \|/);
 }, VERIFY));
 
 test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되돌리고, 판정이 없는 것과 견주지 않은 것을 한계에 적음", () => withPages(MATCHED, ({ dir, file, check, edit }) => {
@@ -1015,7 +1015,7 @@ test("사라진 줄을 되돌리지 않으면 두 번 뒤에 스크립트가 되
   assert.equal(own.match(/^\| 읽기와 복제 결과를 비교 \| 검토와 검증 \|/gm).length, 2);
   assert.match(answer, /\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitHub\)\n- 적용 판정이 없는 관행: 읽기와 복제 결과를 비교 \(GitLab\)\n/);
   assert.match(answer, /- 검사에서 걸린 채 남은 것: 공통 관행: 0건인데 겹치는 것이 정말 없는지 적지 않음(?:\n|$)/);
-  assert.doesNotMatch(answer, /자료 없음: [^\n]*검토와 검증[^\n]*GitLab|GitLab\([^)]*검토와 검증/);
+  assert.doesNotMatch(answer, /옮긴 구절이 없는 [^\n]*검토와 검증[^\n]*GitLab|GitLab\([^)]*검토와 검증/);
   assert.equal(sent(check().stdout), answer, "되풀이해도 같음");
   edit("| M-1 | 네 단계 이관", "| M-1 | 읽기와 복제 결과를 비교 | 적용 | 전환 전에 견줌 |\n| M-2 | 네 단계 이관");
   assert.doesNotMatch(sent(check().stdout), /적용 판정이 없는/);
@@ -1047,7 +1047,7 @@ test("까닭을 적거나 다름으로 고친 줄은 뺄 수 있고, 그 관점�
   assert.equal(done.status, 0, done.stdout);
   const answer = sent(done.stdout);
   assert.match(answer, /\n- 찾았으나 뺌\(까닭은 한계\): GitHub\(검토와 검증\), GitLab\(검토와 검증\)\n/);
-  assert.doesNotMatch(/^- 자료 없음: .*$/m.exec(answer)[0], /검토와 검증[^S]*Stripe/);
+  assert.doesNotMatch(/^- 표에 옮긴 구절이 없는 관점\(그 글에 없다는 뜻이 아님\): .*$/m.exec(answer)[0], /검토와 검증[^S]*Stripe/);
   for (const [line] of readFileSync(file, "utf8").matchAll(/^- 뺀 관행: .*\n/gm)) edit(line, "");
   ids.slice(0, 2).forEach((i) => more(dir, [i, "적혀 있지 않음", "단계", "늘", "다름"]));
   assert.doesNotMatch(check().stdout, /표에서 사라짐/, "다름은 되돌리라고 하지 않음");
@@ -1207,6 +1207,43 @@ test("같음이면 옮길 줄을 그대로 보이고, 옮긴 뒤에는 이름도
   assert.match(sent(done.stdout), new RegExp(`\\| M-1 \\| ${NAME} \\| 적용 \\|`));
   assert.doesNotMatch(sent(done.stdout), /걸린 채 남은 것|확인 못 함|뺀 것/);
   assert.equal(readFileSync(file, "utf8").match(new RegExp(`^\\| ${NAME} \\|`, "gm")).length, 2);
+}, TRIAL.pages));
+
+// 255r(Rocky 8, Claude Code)과 255mx(macOS, Codex): 이름은 맞고 구절만 잘못 옮긴 공통 관행을 버린 뒤, 연 글에 있는 것을 "겹치는 관행 없음", "PlanetScale 에만 있음", "자료 없음" 이라 답함. 구절은 그 글들의 것
+const REPLACES = "Finally, at the right time, they replace your original table with the ghost table.", MOVES_AWAY = "When the copy is complete, it moves away the original table and replaces it with the new one.", TAILS_LOG = "It intercepts changes to table data by tailing the binary logs.";
+const HOLDS_OFF = "When it is safer to make the change, you can click a button to swap the tables, so you can hold off on the cutover.", POSTPONES = "Optionally, the user may request to postpone the migration's completion until an explicit COMPLETE command is given.";
+
+test("짝을 낼 때 원본을 바꿔치기하는 문장과 전환을 미루는 문장을 다른 그룹의 받은 글에서 찾음", () => {
+  const found = (row, text) => findPairs([row], [{ group: "B", url: "u", text: `${PAD} Before cut-over takes place, replication is stopped. ${text} You switched accounts on another tab or window. ${PAD}` }], [], true).map((p) => p[1].quote);
+  assert.ok(found({ name: "그림자 테이블에 복사한 뒤 원본과 교체", group: "A", quote: MOVES_AWAY, views: ["작업 순서"] }, REPLACES).includes(REPLACES));
+  assert.ok(found({ name: "컷오버를 보류하고 사람이 시점을 결정", group: "A", quote: HOLDS_OFF, views: ["역할과 결정"] }, POSTPONES).includes(POSTPONES));
+});
+
+test("공통 관행의 구절이 다른 일을 말한다고 적으면, 줄을 빼기 전에 그 그룹의 받은 글에서 그 일을 말하는 문장을 보임", () => {
+  const GH = "https://github.example/gh-ost", PT = "https://percona.example/pt-osc", name = "복사한 뒤 원본과 교체", line = (g, u, q) => `| ${name} | 작업 순서 | ${g} | ${u} | "${q}" | 찾지 않음(검색이 막힘) |`;
+  const text = zero([["GitHub", GH], ["Percona", PT], ["Stripe", STRIPE]], ["빈"], [["새 저장소에 이중 쓰기를 한다", "작업 순서", "Stripe", "All new writes should update both stores."]])
+    .replace("- 겹치는 관행 없음: 빈", `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${line("GitHub", GH, TAILS_LOG)}\n${line("Percona", PT, MOVES_AWAY)}`);
+  withPages(text, ({ dir, check }) => {
+    const ask = check().stdout, id = idsIn(ask).find((i) => ask.includes(`${i} | 공통 관행 | ${name} | GitHub`));
+    more(dir, [id, "적혀 있지 않음", "로그를 읽음", "늘", "다름"]);
+    const again = check().stdout;
+    assert.match(again, /글과 다르다고 적은 줄임[^\n]*\n {2}줄을 빼기 전에 봄\. 이 그룹의 받은 글에서 "복사한 뒤 원본과 교체" 을 말할 만한 다른 문장[^\n]*\n {4}"Finally, at the right time, they replace your original table with the ghost table\." https:/);
+  }, { [GH]: `${PAD} ${TAILS_LOG} ${PAD} ${REPLACES} ${PAD}`, [PT]: `${PAD} ${MOVES_AWAY} ${PAD}`, [STRIPE]: `${PAD} All new writes should update both stores. ${PAD}` });
+});
+
+test("겹치는 것이 없다는 말과 한 그룹에만 있다는 말은 옮긴 구절을 견준 만큼으로 바꿔 적음. 다시 검사해도 같음", () => withPages(TRIAL.text.replace(/^- 겹치는 관행 없음: 검토와 검증.*$/m, "- 겹치는 관행 없음: 검토와 검증, 시험을 명시한 자료는 AWS에만 있음.\n- 겹치는 관행 없음: 되돌리기. Stripe 만 말함").replace(/^## 한계\n/m, '## 한계\n- 일치 기준은 Stripe 한 그룹에서만 찾음\n- 읽지 못한 1차 자료: https://a.example/x (301). 대신 읽은 것은 "다른 글" 이라고 적음\n'), ({ dir, file, check }) => {
+  pairsIn(toPairs(dir, check).stdout).forEach((p) => more(dir, differ(p)));
+  const done = check(), text = readFileSync(file, "utf8");
+  assert.equal(done.status, 0, done.stdout);
+  assert.match(text, /^- 겹치는 관행 없음: 검토와 검증, 표에 옮긴 구절끼리만 견줌\([^()]*AWS \d개[^()]*\)\. 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음$/m);
+  assert.doesNotMatch(text, /에만 있음|Stripe 만 말함|되돌리기\./);
+  for (const t of [text, sent(done.stdout)]) {
+    assert.match(t, /^- 일치 기준은 Stripe 한 그룹에서만 찾음 \(표에 옮긴 구절에서 본 것까지만임\)$/m);
+    assert.doesNotMatch(t, /다른 글" 이라고 적음|자료 없음/);
+  }
+  assert.match(sent(done.stdout), /^- 표에 옮긴 구절이 없는 관점\(그 글에 없다는 뜻이 아님\): /m);
+  check();
+  assert.equal(readFileSync(file, "utf8"), text);
 }, TRIAL.pages));
 
 test("원문에서 찾은 구절을 옮기면 그 줄만 앞뒤 문장을 읽게 하고, 거기서 다름이면 옮기라고 되풀이하지 않음", () => withPages(COPY.text, ({ dir, file, check, edit }) => {
@@ -1867,7 +1904,7 @@ test("구절을 다른 관점의 줄로 옮긴 것은 뺀 것이 아니고, 까�
   toEnd(dir, check);
   writeFileSync(file, joined(RAILS.text));
   const { r } = toEnd(dir, check);
-  assert.match(readFileSync(file, "utf8"), /\| GitHub \(gh-ost\) \| 있음 \| 자료 없음 \| 자료 없음 \| 자료 없음 \| 있음 \| 자료 없음 \|/);
+  assert.match(readFileSync(file, "utf8"), /\| GitHub \(gh-ost\) \| 있음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 옮긴 구절 없음 \| 있음 \| 옮긴 구절 없음 \|/);
   assert.doesNotMatch(sent(r.stdout), /찾았으나 뺌/);
   const drop = { group: OST, first: PAUSE, views: ["검토와 검증"] }, end = (line) => review(joined(RAILS.text).replace(IDLE_LINE, `${IDLE_LINE}\n${line}`), [], {}, [drop]);
   assert.deepEqual([end("").dropped, end("").bare], [[], [[OST, ["검토와 검증"]]]]);
