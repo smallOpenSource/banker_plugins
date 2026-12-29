@@ -52,6 +52,7 @@
 | hooks/update-checkin.mjs | 가짜 서버로 보내기와 실패(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/update-fetch.mjs | 가짜 서버에서 새 판 읽기와 실패(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
 | hooks/update-notify.mjs | 새 판 알림과 끔(시험 실행기로 돌림) | 0d54ea1 | macOS, Windows, Rocky 8 | Node 22.23, Node 24.19 | `~/.cache/banker-release/logs/2026-12-24-gate-0.35.0/` |
+| hooks/with-node.sh |  |  |  |  |  |
 | skills/3d-intro-build |  |  |  |  |  |
 | skills/3d-intro-setup |  |  |  |  |  |
 | skills/all-in-one |  |  |  |  |  |
