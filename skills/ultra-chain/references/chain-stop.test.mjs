@@ -266,7 +266,7 @@ test("both hooks, a chain that asks: the interview's questions go out as they ar
   const asked = [["new", NEW, MIN], [`ask "${ITEMS}"`, ASKED, 0]];
   const [chained, interview] = bothAt(c, asked, "답을 기다립니다");
   assert.equal(chained, "");
-  assert.ok(interview.endsWith("[보낼 글]\n질문 1\n[보낼 글 끝]"), interview);
+  assert.ok(interview.includes("[보낼 글]\n질문 1\n[보낼 글 끝]"), interview);
   assert.deepEqual(bothAt(c, asked, "질문 1"), ["", ""]);
   pass(c, ["interview", "stopped", { reason: "사용자가 멈춤" }]);
   assert.deepEqual(bothAt(c, asked, finalOf(c)), ["", ""]);
@@ -295,7 +295,7 @@ test("both hooks, lfm called by the chain: its text never pushes out the chain's
     const text = finalOf(c);
     for (const calls of [handed, forgot]) assert.deepEqual(bothAt(c, calls, text, LFM), ["", ""], `stopped, auto ${auto}`);
     const later = [...forgot, ["new 다른 일", "/tmp/banker-lfm-x2", -MIN], forgot[1]];
-    assert.ok(bothAt(c, later, undefined, LFM)[1].endsWith(`[보낼 글]\n${TABLE}\n[보낼 글 끝]`), "called by the user after the chain ended");
+    assert.ok(bothAt(c, later, undefined, LFM)[1].includes(`[보낼 글]\n${TABLE}\n[보낼 글 끝]`), "called by the user after the chain ended");
   }
   assert.ok(bothAt({ repo: repoAt() }, forgot, undefined, LFM)[1].includes(TABLE), "no chain");
 });

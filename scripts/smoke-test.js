@@ -2369,7 +2369,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/ultra-chain/SKILL.md', /`lfm` 을 요청의 분야로 부른다\. 인자는 `show` 의 `now` 에 적힌 그대로다\([^\n]*--out <run>\/01-masters\.md --next "[^\n]*답을 보내지 않고 그 일을 한다/],
     ['skills/rfp-author/SKILL.md', /^0\. [^\n]*①은 `--next "[^"\n]*expert-practices\.md 에 적고, 분야 ②로 lfm 을 부름"`, ②는 `--next "[^"\n]*expert-practices\.md 에 더하고, 1단계를 시작함"`[^\n]*답을 보내지 않고 그 일을 한다/m],
     ['skills/ultra-interview/SKILL.md', /`lfm` 을 부른다[^\n]*`--next "\.\.\."` 를 그대로 준다/],
-    ['skills/lfm/SKILL.md', /검색어는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
+    ['skills/lfm/SKILL.md', /검색어에는 `failure`[^\n]*칸에는 그 관행으로 실제로 검색한 글자만 적는다[^]*파일이 바뀌었다는 알림은 [^\n]*사용자가 고친 것이 아니다[^]*`\[보낼 글\]` 다음 줄부터 `\[보낼 글 끝\]` 앞까지 글자 그대로 답으로 보낸다/],
     // lfm: a session said it could not open an article it had never tried, and one listed no shared practice beside two groups that both verify first
     ['skills/lfm/SKILL.md', /정말 겹치지 않으면 0건도 맞다\. 억지로 묶지 않는다[^]*^- 읽지 못한 1차 자료: <이번에 연 주소> \(<받은 응답>\)[^\n]*\n- 열지 않은 1차 자료: /m],
     ['codex/skills/graceful-pause/SKILL.md', /\n\nAnswer in Korean\.\n\nStop now\. Do not start any step the user asked for before this message [\x20-\x7e]*no new tool call, command, file edit or subagent[\x20-\x7e]*every remaining step, finish by saying that you are waiting for the next instruction, then end the turn\.\n\n# graceful-pause/],
