@@ -882,6 +882,7 @@
 - `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
 - `setup-pwsh`: Codex 가 Claude Desktop 의 폴더(`%APPDATA%\Claude`)에 `settings.json` 을 만들고 Claude Code 의 Git Bash 경로를 설정했다고 한 것. 이제 `scripts/git-bash-path.ps1` 이 Claude Code 가 읽는 자리에 그 키만 더하고 다시 읽어 확인한다. 이미 있는 다른 값과 깨진 JSON 은 바꾸지 않고 알린다. Windows Terminal 이 깔리지 않았을 때 답에 적을 줄도 정했다.
 - `setup-lsp`: Claude Code 와 Codex 가 다 있는 PC 에서 Codex 브리지를 하지 않고 할지 묻던 것과, 보지 않은 서버를 없다고 적던 것. 이제 `scripts/detect.sh`, `detect.ps1` 이 있는 것, 없는 것, 할 일을 모두 낸다.
+- `setup-lsp`: "ruff 와 bash 서버만" 처럼 서버 이름으로 말했는데 같은 언어의 다른 서버(basedpyright)까지 깔던 것. 이제 이름으로 말하면 그 서버만, 언어로 말하면 그 언어의 서버를 모두 깐다. `ruff` 만 깔아 `.py` 가 Codex 브리지에 닿지 않으면 더 깔지 않고, 그렇다는 것과 원하면 칠 명령을 알린다.
 - `setup-harness-factory`: Agent Teams 를 켤 때 고칠 `settings.json` 의 자리가 적혀 있지 않던 것. 이제 자리를 적는다.
 - 설치 확인 훅: 답을 다시 쓰게 한 뒤 앞 답의 사용자가 할 일(`/reload-plugins` 등)과 남은 것이 사라지던 것. 이제 그것도 다시 적게 한다.
 

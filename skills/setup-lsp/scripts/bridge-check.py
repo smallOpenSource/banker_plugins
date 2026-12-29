@@ -112,6 +112,18 @@ def check(file, servers):
     return name, ok
 
 
+def unconnected(tool, absent):
+    """깔려 있으나 브리지가 부르지 않는 실행 파일의 줄"""
+    if tool == "ruff" and absent.get("python", "").startswith("basedpyright"):
+        # 이 자리에 할 일이 없으면 모델이 고르지 않은 basedpyright 를 빠진 것으로 보고 더 깔았다
+        by = "uv tool" if which("uv") and not which("pipx") else "pipx"
+        return (
+            "ruff 는 lsp_bridge 에 연결되지 않아 .py 는 브리지로 쓰지 못함. 브리지는 .py 에 basedpyright 를 부르는데 깔려 있지 않음. "
+            f"원하면 사용자가 칠 명령: {by} install basedpyright"
+        )
+    return f"{tool} 는 lsp_bridge 에 연결되지 않음. 바이너리만 있고 브리지 설정의 어느 서버도 부르지 않음"
+
+
 def report_rest(servers, tried):
     """돌리지 않은 종류, 서버가 없는 종류, 브리지가 부르지 않는 실행 파일"""
     absent = {n: missing(s) for n, s in servers.items() if missing(s)}
@@ -128,9 +140,7 @@ def report_rest(servers, tried):
     called = {Path(s["command"]).name.lower().split(".")[0] for s in servers.values()}
     for tool in INSTALLED:
         if which(tool) and tool not in called:
-            say(
-                f"{tool} 는 lsp_bridge 에 연결되지 않음. 바이너리만 있고 브리지 설정의 어느 서버도 부르지 않음"
-            )
+            say(unconnected(tool, absent))
 
 
 def main(files):

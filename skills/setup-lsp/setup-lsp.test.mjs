@@ -206,6 +206,7 @@ function checkBridge(name, { servers, files = {}, installed = true, run }) {
 }
 const OK = "document_symbols: ok list(len=1)\n";
 const RUFF = "ruff 는 lsp_bridge 에 연결되지 않음. 바이너리만 있고 브리지 설정의 어느 서버도 부르지 않음";
+const RUFF_ONLY = (by) => `ruff 는 lsp_bridge 에 연결되지 않아 .py 는 브리지로 쓰지 못함. 브리지는 .py 에 basedpyright 를 부르는데 깔려 있지 않음. 원하면 사용자가 칠 명령: ${by} install basedpyright`;
 const ABSENT = "서버가 없어 lsp_bridge 에 연결되지 않음: ";
 
 // 216ml: ruff 와 bash 만 깐 세션이 run.sh 하나만 돌리고 "두 서버를 연결하는 브리지" 라고 알림
@@ -213,11 +214,14 @@ test("브리지 확인: ruff 와 bash 만 깔면 답한 것은 bash 뿐이고, r
   if (!needPython(t, py311)) return;
   const servers = ["ruff", "bash-language-server"];
   const one = checkBridge("bridge-ruff", { servers, files: { "run.sh": OK } });
-  const rest = [`${ABSENT}python(basedpyright-langserver), typescript(vtsls${EXT}), spring-boot-properties(java)`, RUFF];
+  const rest = [`${ABSENT}python(basedpyright-langserver), typescript(vtsls${EXT}), spring-boot-properties(java)`, RUFF_ONLY("pipx")];
   assert.deepEqual([one.status, one.said], [0, ["lsp_bridge bash(.sh .bash): 브리지로 답함. run.sh 에서 document_symbols: ok list(len=1)", ...rest]]);
   // .py 를 함께 주면 브리지를 돌리지 않고 실패로 끝남
   const both = checkBridge("bridge-ruff-py", { servers, files: { "app.py": OK, "run.sh": OK } });
   assert.deepEqual([both.status, both.said], [1, one.said]);
+  // 263mx: 고르지 않은 basedpyright 를 빠진 것으로 보고 깔았다. 칠 명령은 그 PC 에 있는 도구의 것
+  assert.equal(checkBridge("bridge-ruff-uv", { servers: [...servers, "uv"] }).said.at(-1), RUFF_ONLY("uv tool"));
+  assert.equal(checkBridge("bridge-ruff-both", { servers: [...servers, "basedpyright-langserver"] }).said.at(-1), RUFF);
 });
 
 test("브리지 확인: 돌리지 않은 종류는 확인 안 함이고, 파일을 주지 않으면 성공이 아님", (t) => {
@@ -358,13 +362,13 @@ for (const [kind, skip] of Object.entries(SKIPS)) {
   test(`감지(${kind}): 있는 것과 없는 것을 빠짐없이 내고, 런타임에 맞는 할 일을 냄`, { skip }, (t) => {
     const says = (tools, before = () => {}) => { const d = detector(t, kind, tools); before(d.home); const r = d.go(d.home); assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split(/\r?\n/); };
     const both = says({ claude: "", codex: "", npm: "11.0.1", ruff: "", jdtls: "" }, (home) => { const d = join(home, ".local", "spring-boot-ls", "language-server"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "spring-boot-language-server.jar"), ""); });
-    for (const line of ["runtime: claude(OMC)", "runtime: codex(OMX)", "npm=11.0.1", "pipx 없음. 먼저 setup-python", "java 없음. 먼저 setup-java"]) assert.ok(both.includes(line), line + "\n" + both.join("\n"));
+    for (const line of ["runtime: claude(OMC)", "runtime: codex(OMX)", "npm=11.0.1", "pipx 없음. ruff, basedpyright, 브리지를 깔 때만 먼저 setup-python", "java 없음. jdtls, Spring Boot LS 를 깔 때만 먼저 setup-java"]) assert.ok(both.includes(line), line + "\n" + both.join("\n"));
     assert.deepEqual(both.slice(-3), [
       "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: ruff, jdtls, Spring Boot LS. PATH 에 없던 것: vtsls, bash-language-server, basedpyright-langserver, codex-lsp-bridge(Spring Boot LS 는 ~/.local/spring-boot-ls 를 봄)",
-      "할 일: 1~5절, 6절과 7-Codex(브리지를 깔고 등록), 7-Claude, 검증까지 이 차례로 모두",
+      "할 일: 1~5절(2절에서 고른 서버와 거기 필요한 것만), 6절과 7-Codex(브리지를 깔고 등록), 7-Claude, 검증까지 이 차례로 모두",
       "브리지도 이 스킬의 일이라 할지 답에서 묻지 않고 함(도구의 승인 창은 그대로 따름). 사용자가 브리지를 빼라고 직접 말했을 때만 뺌"]);
-    assert.equal(says({ claude: "" }).at(-1), "할 일: 1~5절, 7-Claude, 검증까지 이 차례로 모두");
-    assert.equal(says({ codex: "" }).at(-2), "할 일: 1~5절, 6절과 7-Codex(브리지를 깔고 등록), 검증까지 이 차례로 모두");
+    assert.equal(says({ claude: "" }).at(-1), "할 일: 1~5절(2절에서 고른 서버와 거기 필요한 것만), 7-Claude, 검증까지 이 차례로 모두");
+    assert.equal(says({ codex: "" }).at(-2), "할 일: 1~5절(2절에서 고른 서버와 거기 필요한 것만), 6절과 7-Codex(브리지를 깔고 등록), 검증까지 이 차례로 모두");
     assert.match(says({}).at(-1), /^할 일: claude 와 codex 를 PATH 에서 찾지 못함\./);
   });
 }
@@ -501,10 +505,19 @@ for (const [kind, skip] of SERVER_KINDS) {
   });
 }
 
+// 263mx: "ruff 와 bash 서버" 만 말했는데 basedpyright 까지 깔았다. 블록이 언어의 서버를 한꺼번에 깔았음
+test("설치 절은 서버마다 줄을 나누고, 이름으로 고른 서버를 언어로 넓히지 않음", () => {
+  const block = (head) => /```bash\n([\s\S]*?)```/.exec(SKILL.slice(SKILL.indexOf(head)))[1].trim().split("\n").map((l) => l.replace(/\s+#.*/, ""));
+  assert.deepEqual(block("## 3. npm 서버"), ["bash-language-server", "@vtsls/language-server", "vscode-langservers-extracted"].map((p) => `npm install -g ${p}`));
+  assert.deepEqual(block("## 4. pipx 서버"), ["pipx install ruff", "pipx install basedpyright"]);
+  assert.match(SKILL, /^\| 서버 이름[^\n]*\| 말한 그 서버만\./m);
+  assert.doesNotMatch(SKILL, /언어를 고른 것이다/);
+});
+
 test("검증 절이 서버 확인을 두 셸의 명령으로 적고, 보는 서버가 스킬이 까는 다섯과 같음", () => {
   const part = SKILL.split("\n## ").find((s) => s.startsWith("검증"));
-  assert.match(part, /^bash "<S>\/scripts\/server-check\.sh"/m);
-  assert.match(part, /```powershell\n\[Console\]::OutputEncoding = \[Text\.Encoding\]::UTF8; powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/server-check\.ps1"\n```/);
+  assert.match(part, /^bash "<S>\/scripts\/server-check\.sh" <고른 서버들>/m);
+  assert.match(part, /```powershell\n\[Console\]::OutputEncoding = \[Text\.Encoding\]::UTF8; powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/server-check\.ps1" <고른 서버들>\n```/);
   assert.doesNotMatch(SKILL, /lsp_ok/);
   const [sh, ps1] = SERVER_CHECK.map((f) => readFileSync(f, "utf8"));
   const names = ["vtsls", "bash-language-server", "basedpyright-langserver", "ruff", "jdtls"];
