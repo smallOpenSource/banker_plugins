@@ -1,12 +1,14 @@
 ﻿# 새로 연 터미널에서 docs-setup 이 깐 것이 되는지 재고 [보낼 글] 을 냄. windows-setup.mjs 가 남긴 줄(변경, 실패, 사용자가 할 것)도 넣음. 아무것도 깔거나 내려받지 않음.
-# 쓰기: powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup-check.ps1 [python 의 전체 경로, 기본은 banker-docs venv]   (bash, zsh 는 setup-check.sh). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
+# 쓰기: powershell.exe -NoProfile -ExecutionPolicy Bypass -File setup-check.ps1 [python 의 전체 경로. 거기에 라이브러리가 없으면 banker-docs venv 를 봄]   (bash, zsh 는 setup-check.sh). 끝까지 쟀으면 안 되는 것이 있어도 종료 0
 # plantuml 은 종료 코드로 판정하지 않음. dot 이 없으면 -version 은 그림이 되어도 16 이고, 그림은 오류 글만 들어도 0 임(1.2026.6 실측). 그린 그림에 넣은 이름이 있는지 봄
-$python = if ($args.Count) { [string]$args[0] } else { '' }
+$rest = @($args | Where-Object { $_ -ne '--python' })
+$python = if ($rest.Count) { [string]$rest[0] } else { '' }
 . (Join-Path $PSScriptRoot 'new-shell.ps1')
 
 $env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # python 이 없는 판을 내려받지 않게
 $script:Venv = [IO.Path]::GetFullPath("$env:USERPROFILE/.venvs/banker-docs")
-$script:Py = if ($python) { [IO.Path]::GetFullPath($python) } else { [IO.Path]::GetFullPath("$($script:Venv)/Scripts/python.exe") }
+$script:Own = [IO.Path]::GetFullPath("$($script:Venv)/Scripts/python.exe")
+$script:Py = if ($python) { [IO.Path]::GetFullPath($python) } else { $script:Own }
 $script:NsMore = @([IO.Path]::GetFullPath("$env:USERPROFILE/bin"))
 $script:NsNames += 'GRAPHVIZ_DOT', 'JAVA_HOME'
 $script:Setup = "(관리자 PowerShell 에서) ``node `"$(Join-Path $PSScriptRoot 'windows-setup.mjs')`"``"
@@ -14,15 +16,27 @@ $script:Dot = ''
 $script:Drawn = ''
 function Read-Made([string]$File) { try { return [IO.File]::ReadAllText($File) } catch { return '' } }
 
-# 소비 스킬이 쓸 python 과 두 라이브러리
+# 소비 스킬이 쓸 python 과 두 라이브러리. 받은 것에 없으면 banker-docs venv 를 봄. 칠 명령은 venv 에 까는 것만 줌
 function Test-Python {
-  $what = "python-pptx, pymupdf($($script:Py))"
-  $pip = "``& `"$($script:Py)`" -m pip install -U python-pptx pymupdf``"
-  if (-not [IO.File]::Exists($script:Py)) { Say no "${what}: 이 python 이 없음. 칠 명령: (PowerShell 에서) ``python -m venv `"$($script:Venv)`"``, 그다음 $pip"; return }
+  $tried = ''
+  $base = 'python'
+  if ($script:Py -ne $script:Own -and [IO.File]::Exists($script:Py)) { $base = "& `"$($script:Py)`"" }
   $script:Mode = 'new'
-  Invoke-New 60 'new' "`"$($script:Py)`" -W ignore -c `"import sys, pptx, fitz; print('python-pptx ' + pptx.__version__ + ', pymupdf ' + fitz.VersionBind + ', Python ' + sys.version.split()[0])`""
-  if ($script:Code -eq 0) { Add-Works "$(Get-Match 'python-pptx \d.*'). arch-diagram 과 pdf-vision-extract 가 쓸 python: $($script:Py)" 'import pptx, fitz' }
-  else { Add-Fails $what 'import pptx, fitz' "(PowerShell 에서) $pip" }
+  foreach ($py in @($script:Py, $script:Own | Select-Object -Unique)) {
+    if (-not [IO.File]::Exists($py)) { continue }
+    $tried = $py
+    Invoke-New 60 'new' "`"$py`" -W ignore -c `"import sys, pptx, fitz; print('python-pptx ' + pptx.__version__ + ', pymupdf ' + fitz.VersionBind + ', Python ' + sys.version.split()[0])`""
+    if ($script:Code -eq 0) {
+      $script:Py = $py
+      Add-Works "$(Get-Match 'python-pptx \d.*'). arch-diagram 과 pdf-vision-extract 가 쓸 python: $py" 'import pptx, fitz'
+      return
+    }
+  }
+  $script:Py = $script:Own
+  $fix = "``& `"$($script:Own)`" -m pip install -U python-pptx pymupdf``"
+  if (-not [IO.File]::Exists($script:Own)) { $fix = "``$base -m venv `"$($script:Venv)`"``, 그다음 $fix" }
+  if ($tried) { Add-Fails "python-pptx, pymupdf($tried)" 'import pptx, fitz' "(PowerShell 에서) $fix" }
+  else { Say no "python-pptx, pymupdf($($script:Own)): 이 python 이 없음. 칠 명령: (PowerShell 에서) $fix" }
 }
 
 function Test-Java {
