@@ -4239,6 +4239,28 @@ class TestCacheFileNames(_ReviewCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(seen[0].endswith(".md"), seen[0])
 
+    def test_detect_secrets_sends_nothing(self):
+        """Its command line verifies by default, sending each key it finds to that key's service."""
+        import importlib.util
+        from unittest import mock
+
+        if importlib.util.find_spec("detect_secrets") is None:
+            self.skipTest("detect-secrets is not installed")
+        import requests
+        from detect_secrets.settings import default_settings, get_settings
+
+        with default_settings():
+            self.assertEqual([f for f in get_settings().filters if "verif" in f], [])
+        key = "sk_" + "live_" + "Z9x" * 8  # the shape of a Stripe key, no real one
+        with mock.patch.object(
+            requests.sessions.Session,
+            "request",
+            side_effect=requests.exceptions.ConnectionError,
+        ) as sent:
+            held, counts = ["pay " + key + " end"], {}
+            L._scan_detected(held, lambda pat, repl, text: pat.sub(repl, text), counts)
+        self.assertEqual((held[0], sent.call_count), ("pay [REDACTED:ds] end", 0))
+
     def test_detect_secrets_finds_the_same_in_md_as_in_txt(self):
         import importlib.util
 

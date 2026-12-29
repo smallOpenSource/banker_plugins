@@ -765,6 +765,18 @@ test("the scripts that take a reason hold one list of the words that are no reas
   for (const s of ["외부 요청 없음을 확인", "상태 파일이 없음", "답 없음", "점수가 없는 게임", "no server", "x"]) assert.ok(!word.test(s), s);
 });
 
+// detect-secrets verifies by default: it sends each key it finds to that key's service, and drops a key the service
+// refuses. audit-security ran it that way under "egress 0" until 0.35.0.
+const DS_RUN = /detect-secrets(?:-hook\b|["'`]?[\s,[]+(?:-C\s+\S+\s+)?["'`]?scan\b)/, DS_LOCAL = /--no-verify(?![\w-])/;
+test("every detect-secrets command in the repository turns verification off", () => {
+  const files = repoFiles().filter((f) => /\.(md|m?js|cjs|py|sh|ps1|ya?ml|json|toml|cmd|html)$/.test(f) && f !== "CHANGELOG.md" && f !== "scripts/class-guards.test.mjs");
+  const runs = files.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (DS_RUN.test(l) ? [{ at: `${f}:${i + 1}: ${l.trim().slice(0, 160)}`, local: DS_LOCAL.test(l) }] : [])));
+  assert.ok(runs.some((r) => r.at.startsWith("skills/audit-security/SKILL.md:")), "the command audit-security runs was not found");
+  assert.deepEqual(runs.filter((r) => !r.local).map((r) => r.at), []);
+  for (const l of ["(cd $ROOT && detect-secrets scan)", 'detect-secrets -C "$ROOT" scan', 'spawnSync("detect-secrets", ["scan"])', "detect-secrets-hook --baseline b", "detect-secrets scan --no-verify-x"]) assert.ok(DS_RUN.test(l) && !DS_LOCAL.test(l), l);
+  for (const l of ["pip install 'detect-secrets>=1.5'", "detect-secrets scans a temp file"]) assert.ok(!DS_RUN.test(l), l);
+});
+
 // A test left out where its shell or tool is missing leaves no name behind, so nobody sees that no box ran it: the pwsh
 // tests were missing on Linux and macOS that way. It stays in the list and is skipped with a reason (lacks() in
 // setup-check-kit.mjs, t.skip()).
