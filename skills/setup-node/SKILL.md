@@ -145,7 +145,7 @@ printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
 rc_added
 [ ! -s "$HOME/.nvm/nvm.sh" ] || . "$HOME/.nvm/nvm.sh"   # rc 파일을 읽지 않음. Ubuntu 의 .bashrc 는 대화형 셸이 아니면 앞에서 끝나 nvm 이 잡히지 않음
 
-nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
+nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치. `incompatible with nvm` 경고와 종료 11 은 실패가 아님(함정 절). `--delete-prefix` 를 치지 않고 다음 줄로 감
 nvm alias default 'lts/*'
 node -v && npm -v || { echo "node 나 npm 이 뜨지 않음. 설치된 것으로 보지 않는다(오류에 libatomic.so.1 이 있으면 1~3절의 libatomic 줄부터)"; false; }
 ```
@@ -173,7 +173,7 @@ nvm use <설치된 버전>
 ## 선택: corepack (사용자가 pnpm 이나 yarn 이 필요하다고 한 때만)
 켰으면 보고의 변경에 적는다. nvm 을 읽지 않은 셸에서는 시스템 Node 가 바뀐다.
 ```bash
-. "$HOME/.nvm/nvm.sh" && { command -v corepack >/dev/null || npm install -g corepack; } && corepack enable && corepack --version   # Node 판에 따라 corepack 이 들어 있지 않음
+. "$HOME/.nvm/nvm.sh"; case "$(command -v node)" in "$HOME"/.nvm/*) { command -v corepack >/dev/null || npm install -g corepack; } && corepack enable && corepack --version ;; *) echo "nvm 의 Node 가 아니어서 켜지 않음"; false ;; esac   # Node 판에 따라 corepack 이 들어 있지 않음
 ```
 
 ## 검증 (보고 의무)
@@ -194,6 +194,11 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.
+- **`~/.npmrc` 의 `prefix`**: nvm 은 `prefix` 나 `globalconfig` 줄을 보면 `incompatible with nvm` 경고를 내고 종료 11 로 끝나지만, Node 는 이미 바뀌어 있다(nvm 0.40.3 실측). 실패로 보지 않는다.
+  - **경고가 권하는 `nvm use --delete-prefix` 를 치지 않는다.** 사용자의 `~/.npmrc` 에서 그 줄과 주석을 영구히 지우고, 전에 깐 전역 명령을 PATH 에서 잃게 한다. 이 셸만의 일이 아니다.
+  - `. "$HOME/.nvm/nvm.sh"` 와 `nvm install` 뒤는 `&&` 가 아니라 `;` 나 새 줄로 잇는다. `nvm alias default 'lts/*'` 까지 하면 새 터미널도 nvm 의 Node 를 쓰고, `npm install -g` 는 사용자의 `prefix` 에 그대로 깐다. 터미널을 열 때마다 그 경고가 나온다고 보고에 적는다.
+  - 경고가 `NPM_CONFIG_PREFIX` 나 `PREFIX` 환경 변수를 말하면 nvm 이 Node 를 되돌려 놓는다. 그 셸에서 `PATH="$(dirname "$(nvm which default 2>/dev/null)"):$PATH"` 를 친다. 새 터미널에도 쓰려면 셸 설정 파일의 nvm 줄 아래에 같은 줄이 있어야 한다. 더했으면 보고에 적는다.
+  - 사용자가 지우라고 한 때만 지운다. 먼저 `grep -E '^(prefix|globalconfig)' ~/.npmrc` 로 그 줄만 보고(파일 전체는 토큰이 있을 수 있어 출력하지 않음), 그 줄과 되돌리는 명령 `npm config set prefix '<전의 값>' --location=user` 를 보고에 적는다.
 - **Windows PATH 충돌**: winget Node와 nvm-windows 동시 설치 금지(위 참조).
 - **EL8 glibc 2.28**: 향후 Node 메이저가 최저 glibc 요구치를 올리면 prebuilt 설치 실패 가능(사전 `ldd --version` 확인).
 - **버전 기준 재확인**: "22 이상"은 2026-07 시점 기준선. `nvm install --lts`는 항상 그 시점 현재 LTS를 설치하므로 자연히 충족되지만, 특정 메이저 고정이 필요하면 `--version` 인자 사용.
