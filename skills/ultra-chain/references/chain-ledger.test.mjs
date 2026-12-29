@@ -1723,12 +1723,12 @@ const runNow = (now) => {
   assert.equal(r.status, 0, `${command}\n${r.stderr}`);
   return JSON.parse(r.stdout);
 };
-const lastKey = (json) => Object.keys(json).at(-1);
+const firstKey = (json) => Object.keys(json)[0];
 
-test("init is the whole first step: it checks the folder, records the preflight's start and ends with one thing to do", { skip: !hasGit }, () => {
+test("init is the whole first step: it checks the folder, records the preflight's start and begins with one thing to do", { skip: !hasGit }, () => {
   const { cwd, begin } = chainRepo("first");
   const { json, meta } = begin();
-  assert.equal(lastKey(json), "now");
+  assert.equal(firstKey(json), "now");
   assert.match(json.now, /^지금은 0\/9 사전 점검\. 작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침\. 지금 할 일 하나: 파일 도구로 `[^`]+\/task\.md` 를 씀/);
   assert.deepEqual(readEvents(json.dir).events.map((e) => [e.stage, e.status]), [["preflight", "started"]]);
   assert.deepEqual(meta.tree, { commit: meta.baseCommit, files: {} });
@@ -1844,7 +1844,7 @@ test("the commands `now` gives run as written, and --skip turns a stage's start 
   const steps = [];
   for (let i = 0; i < 3; i++) {
     const json = runNow(now);
-    assert.equal(lastKey(json), "now");
+    assert.equal(firstKey(json), "now");
     steps.push(`${json.stage} ${json.status}`);
     now = json.now;
   }

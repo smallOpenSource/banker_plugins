@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modesOn, ralphStep, sessionLine, sessionOf } from "./chain-build.mjs";
+import { baselineLine, buildFacts } from "./chain-facts.mjs";
 import { main as signOff, turnOff } from "./ralph-signoff.mjs";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "chain build 시험-")));
@@ -166,4 +167,113 @@ test("--auto: a build is not stopped before its reviewer; each step is sent back
   back("이 턴에서 끝내지 못함", /`Agent` 로 subagent_type `oh-my-claudecode:critic`/, 1);
   back("다른 말로 같은 까닭", /`Agent`/, 2);
   assert.equal(stop("검토자를 띄우는 도구가 없음").code, 0, "there is an end to it");
+});
+
+// A chain in its build stage over a real repository. `gate(iter, cwd)` runs the gate runner of ralph-qa; `edit` is the session's own Write.
+const GATES = fileURLToPath(new URL("../../ralph-qa/references/gate-evidence.mjs", import.meta.url));
+function chain({ base = true } = {}) {
+  const s = session(), env = { ...CLEAN, ...s.env, HOME: s.repo, USERPROFILE: s.repo, XDG_CACHE_HOME: join(dirname(s.repo), "cache"), GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args) => spawnSync("git", ["-C", s.repo, "-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env, encoding: "utf8" });
+  const node = (...args) => spawnSync(process.execPath, args, { cwd: s.repo, encoding: "utf8", env });
+  git("init", "-q");
+  writeFileSync(join(s.repo, ".gitignore"), ".omc/\n.cache/\n");
+  writeFileSync(join(s.repo, "a.txt"), "one\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+  const rows = [{ timestamp: new Date(Date.now() - 60000).toISOString(), type: "x" }];
+  const log = (name, input) => {
+    rows.push({ timestamp: new Date().toISOString(), type: "assistant", message: { id: `m${rows.length}`, content: [{ type: "tool_use", id: `t${rows.length}`, name, input }] } });
+    put(join(s.env.CLAUDE_CONFIG_DIR, "projects", "-p", `${ME}.jsonl`), rows.map(line).join(""));
+  };
+  const made = node(LEDGER, "init", "--base", ".omc/ultra-chain", "--runtime", "claude", "--exclude", "--auto");
+  assert.equal(made.status, 0, made.stderr);
+  const { dir } = JSON.parse(made.stdout), at = new Date().toISOString();
+  writeFileSync(join(dir, "events.jsonl"), ["preflight", "research", "interview", "plan", "mock"].map((stage) => line({ t: at, stage, status: "done" })).join(""));
+  log("Read", { file_path: "x" });
+  const g = JSON.parse(node(GATES, "init", "--cwd", s.repo).stdout).dir;
+  const gate = (cwd = s.repo) => { const r = node(GATES, "run", "--dir", g, "--id", "tests", "--cmd", "git --version", "--timeout", "60", "--iter", "0", "--cwd", cwd); assert.equal(r.status, 0, r.stderr); };
+  if (base) gate();
+  const started = node(LEDGER, "event", dir, "--stage", "build", "--status", "started").stdout;
+  return { ...s, dir, g, git, gate, started, node, baseline: () => writeFileSync(join(dir, "05-baseline.md"), `${g}\n`),
+    edit: (name = "a.txt") => { writeFileSync(join(s.repo, name), "two\n"); log("Write", { file_path: join(s.repo, name), content: "two" }); },
+    ralph: () => { log("Skill", { skill: "oh-my-claudecode:ralph" }); s.ralph(); }, now: () => JSON.parse(node(LEDGER, "show", dir).stdout).now,
+    stop: (reason) => { const r = node(LEDGER, "event", dir, "--stage", "build", "--status", "stopped", "--reason", reason); return { code: r.status, err: r.stderr }; } };
+}
+const bytes = (text, n) => Buffer.from(text).subarray(0, n).toString("utf8");
+const LATE = "구현을 ralph 기준선 전에 이미 써서 omc ralph verify --write-baseline 이 변경을 기준선으로 잡음";
+const HAS = /구현 전 기준선은 05-baseline\.md 에 이미 있음\(반복 0: tests 통과\)/;
+const RECORD = new RegExp(`지금 트리에서 \`omc ralph verify --write-baseline --session ${ME}\` 를 한 번 기록하고 이어 감`);
+const NOT_A_CAUSE = /ralph 의 기준선을 구현 뒤에 잡게 된다는 것은 멈출 까닭도 사용자가 정할 일도 아니라/;
+
+// The run of 2026-12-28 on Windows: the output of `started` cut at 300 bytes, the code written without ralph, and then three
+// stops because ralph's baseline would hold the change.
+test("code written before ralph: `now` names ralph in its first 300 bytes, and a stop for the baseline is answered with the one there is", () => {
+  const c = chain();
+  assert.match(bytes(c.started, 300), /"now": "지금은 5\/9 구현\. 제품 코드를 고치기 전에 기준선을 재고 ralph 를 부름\./);
+  c.baseline();
+  assert.match(bytes(c.now(), 300), /제품 코드를 고치기 전에 ralph 를 부름\./);
+  assert.doesNotMatch(c.now(), /write-baseline/, "nothing changed yet");
+  c.edit();
+  assert.match(c.now(), /^지금은 5\/9 구현\. 이미 고친 코드는 그대로 두고 ralph 를 부름\./);
+  const first = c.stop("ralph 를 쓰지 않고 직접 구현함");
+  assert.equal(first.code, 2);
+  assert.match(first.err, /`Skill\("oh-my-claudecode:ralph"\)` 을 부름/);
+  for (const re of [HAS, RECORD, /이번 변경의 실패이니, 먼저 고치고 기록함/]) assert.match(first.err, re);
+  assert.doesNotMatch(first.err, NOT_A_CAUSE, "the reason named no baseline");
+  c.ralph();
+  assert.doesNotMatch(c.now(), /그대로 두고 ralph 를 부름/, "called already");
+  let backs = 0;
+  for (let r = c.stop(LATE); r.code === 2; r = c.stop(LATE)) {
+    for (const re of [NOT_A_CAUSE, HAS, RECORD, /코드는 그대로 두고\(되돌리기, git stash, git reset 금지\)/]) assert.match(r.err, re);
+    assert.doesNotMatch(r.err, /worktree add/);
+    assert.ok(++backs < 10, "there is an end to it");
+  }
+  assert.ok(backs >= 2);
+});
+
+test("once ralph has its baseline, or its reviewer has approved, nothing more is said of it", () => {
+  const c = chain();
+  c.baseline();
+  c.edit();
+  c.ralph();
+  assert.match(c.now(), RECORD);
+  put(join(c.state, "feedback-baseline.json"), {});
+  assert.doesNotMatch(c.now(), /write-baseline/);
+  assert.doesNotMatch(c.stop(LATE).err, NOT_A_CAUSE);
+});
+
+test("a baseline that is missing or came after the change is not called one: a clean copy of the first commit is measured, and then it stands", () => {
+  const none = chain({ base: false });
+  none.edit();
+  const { commit } = JSON.parse(readFileSync(join(none.dir, "run.json"), "utf8")).tree;
+  assert.match(none.now(), new RegExp(`코드를 이미 고쳤으니 지금 트리에서 기준선을 재지 않음\\.[^\n]* worktree add --detach "<임시>" ${commit}`));
+  assert.doesNotMatch(none.now(), /--iter 0 --cwd "[^<]/, "not on the tree that holds the change");
+  none.baseline();
+  assert.match(none.now(), /구현 전 기준선\(반복 0 기록\)이 없음\. 먼저 저장소 밖 임시 폴더에/);
+  const late = chain({ base: false });
+  late.edit();
+  late.gate();
+  late.baseline();
+  assert.match(late.now(), /반복 0 은 구현 뒤에 돌아 구현 전 기준선이 아님\. 먼저 저장소 밖 임시 폴더에/);
+  assert.doesNotMatch(late.now(), HAS);
+  late.edit("b.txt");
+  assert.match(late.now(), /구현 뒤에 돌아/, "the tree went on changing: still late");
+  const copy = join(dirname(late.repo), "copy");
+  assert.equal(late.git("worktree", "add", "-q", "--detach", copy, "HEAD").status, 0);
+  late.gate(copy);
+  assert.match(late.now(), /반복 0 은 저장소 밖 폴더에서 잰 것임\(tests 통과\)\. 그 폴더가 시작 커밋의 깨끗한 사본이면 그것이 구현 전 기준선임/);
+  assert.match(late.now(), RECORD);
+  assert.doesNotMatch(late.now(), /worktree add/, "not asked for again");
+  const read = (file) => readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const built = buildFacts(JSON.parse(readFileSync(join(late.dir, "run.json"), "utf8")), read(join(late.dir, "events.jsonl")), read(join(late.g, "evidence.md")), late.env);
+  assert.match(baselineLine([{ stage: "build", built }], false)[0], /첫 변경 뒤에 저장소가 아닌 다른 폴더에서 돌림/, "nor does the report call it the late one");
+});
+
+test("a change that keeps an old file time is seen by the fingerprint: the baseline run on it is late", () => {
+  const c = chain({ base: false });
+  writeFileSync(join(c.repo, "a.txt"), "two\n");
+  utimesSync(join(c.repo, "a.txt"), 1e9, 1e9);
+  c.gate();
+  c.baseline();
+  assert.match(c.now(), /구현 뒤에 돌아 구현 전 기준선이 아님/);
 });

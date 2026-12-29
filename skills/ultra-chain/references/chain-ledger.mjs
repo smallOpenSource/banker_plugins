@@ -48,9 +48,9 @@ import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
 import { freeHand, interviewOpen, interviewWays, planLeft, readHand, researchWays, seatCalls, workMark } from "./chain-resume.mjs";
-import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
+import { draftText, modesOn, ralphBaselined, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { beginRalph, finishRalph, openRalph } from "./chain-ralph.mjs";
-import { buildFacts, settledWords } from "./chain-facts.mjs";
+import { baselineStands, buildFacts, settledWords } from "./chain-facts.mjs";
 import { saidSo, skipsIn, unsaid, userWords } from "./chain-said.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
@@ -773,6 +773,7 @@ const planRoundNow = (dir, used, max) => {
 };
 const NO_REASON = (stage) => (["research", "interview"].includes(stage) ? "조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다"
   : "이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니라, 이 턴에서 이어 할 일입니다");
+const NO_BASELINE = "ralph 의 기준선을 구현 뒤에 잡게 된다는 것은 멈출 까닭도 사용자가 정할 일도 아니라, 아래의 차례로 이 턴에서 이어 할 일입니다";
 const CAUSE = "--auto 는 비용이나 진행 방식을 묻지 않고 끝까지 하라는 사용자의 선택입니다. 합의 없음이나 한도 소진은 부른 뒤에만 까닭이 됩니다. 부른 스킬이나 명령이 오류를 냈으면 그 오류를 까닭으로 적어 같은 명령을 다시 돌립니다";
 const CAN_GO = "이 단계는 끝까지 갈 수 있어 멈춤을 받지 않고 돌려보냅니다";
 const GO_ON = {
@@ -794,7 +795,7 @@ function checkGivenUp(dir, event, meta) {
   if (!back) return;
   if (begun && !back.open && onlyLfm(back.missing)) countBack(dir, events);
   sendBack(dir, stage, { at: step.mark, ...at });
-  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
+  throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${step.drafted && /기준선|baseline/i.test(event.reason ?? "") ? NO_BASELINE : NO_REASON(stage)}.\n`
     + `[지금 할 일] ${step.text}\n${back.open ? goOnText(stage, back.nth, step.uncalled) : `${back.idle ? `${IDLE_NOTE(back.idle)}.` : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째).`} 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
@@ -863,7 +864,8 @@ const reportCommand = (dir, id, round) => `${ledgerCommand(dir, id, "note")}${id
 // ── the one thing to do now ──────────────────────────────────────────────────
 
 // Three sessions of six read the rules, saw that the task was small and went on to edit the code: a list of stages is
-// easy to pass over. So every output ends with `now`: one action, with its command or skill call filled in.
+// easy to pass over. So every output begins with `now`: one action, with its command or skill call filled in. It was the last key until a run
+// cut the output short and never saw it.
 const ledgerCommand = (dir, id, status) => `\`node "${slashed(fileURLToPath(import.meta.url))}" event "${slashed(resolve(dir))}" --stage ${id} --status ${status}`;
 export const stopCommand = (dir, id) => `${ledgerCommand(dir, id, "stopped")} --reason "<까닭>"\``;
 export const waitCommand = (dir) => `\`node "${slashed(fileURLToPath(import.meta.url))}" wait "${slashed(resolve(dir))}" --ask "<물은 것>"\``;
@@ -1023,8 +1025,18 @@ function pictureNow(c, since) {
 
 // The skill of a stage: called, or gone on with once it has been called.
 const rulesCommand = (c) => `\`node -e "const f=require('fs'),p=require('path'),[,a,b]=process.argv;f.mkdirSync(p.dirname(b),{recursive:true});f.copyFileSync(a,b)" "${scriptOf("ralph-qa", "rules-for-review.md")}" "${inRun(c, "rules-for-review.md")}"\``;
+const gateScript = () => `node "${scriptOf("ralph-qa", "gate-evidence.mjs")}"`;
+// Files the build changed since the run began. The tree the run began from is what a baseline taken late is measured on.
+const changedIn = (c) => (c.meta.repo && c.meta.tree && c.mine.some((e) => e.status === "started") ? changedSinceStart(c.meta.repo, c.meta.tree).map((f) => f.path) : []);
+function cleanCopy(c, gates) {
+  const { repo, tree } = c.meta;
+  if (!tree.commit) return `모든 실패를 이번 변경의 것으로 보고 ${inRun(c, "05-baseline.md")} 에 그렇게 적음(시작할 때 커밋이 없어 깨끗한 사본을 만들 수 없음)`;
+  return `저장소 밖 임시 폴더에 \`git -C "${slashed(repo)}" worktree add --detach "<임시>" ${tree.commit}\` 로 시작 커밋의 깨끗한 사본을 만들고(의존성은 링크하거나 설치), 계획의 게이트마다 `
+    + `\`${gateScript()} run --dir "${gates}" --id <게이트> --cmd "<명령>" --timeout <초> --iter 0 --cwd "<임시>"\` 를 돌려 ${inRun(c, "05-baseline.md")} 를 그 결과로 씀(첫 줄은 --dir 의 폴더). 끝나면 만든 사본만 \`git worktree remove --force "<임시>"\` 로 지움`;
+}
 const baselineNow = (c) => {
-  const [script, repo] = [`node "${scriptOf("ralph-qa", "gate-evidence.mjs")}"`, slashed(c.meta.repo ?? "<저장소>")];
+  const [script, repo] = [gateScript(), slashed(c.meta.repo ?? "<저장소>")];
+  if (c.changed().length) return `코드를 이미 고쳤으니 지금 트리에서 기준선을 재지 않음. 코드는 그대로 둠(되돌리기, git stash, git reset 금지). \`${script} init --cwd "${repo}"\` 를 돌리고, ${cleanCopy(c, "<init 이 낸 dir>")}`;
   return `코드를 바꾸기 전에 기준선(--iter 0)을 돌림(5단계 1). \`${script} init --cwd "${repo}"\` 를 돌리고, 계획의 게이트마다 \`${script} run --dir "<init 이 낸 dir>" --id <게이트> --cmd "<명령>" --timeout <초> --iter 0 --cwd "${repo}"\` 를 돌린 뒤 \`${inRun(c, "05-baseline.md")}\` 를 씀(첫 줄은 그 dir)`;
 };
 function agreeNow(c, agreed) {
@@ -1044,6 +1056,27 @@ function ralphLeft({ dir, meta }) {
   if (open) return `${finishRalph(open)}. ${next}`;
   if (!modesOn(meta).some((m) => m.mode === "ralph")) return null;
   return `ralph 의 승인은 기록했는데 ralph 가 아직 켜져 있음. closeout, verify 가 남았으면 ${signoffCommand({ meta })} 의 출력대로 하고 ralph 를 끔: ${clearCall("ralph", sessionOf(meta))}. ${next}`;
+}
+// The fingerprint gate-evidence.mjs keeps with each run, of the tree as it is now, or null.
+function printNow(repo) {
+  try {
+    return JSON.parse(spawnSync(process.execPath, [scriptOf("ralph-qa", "gate-evidence.mjs"), "fingerprint", "--cwd", repo], { encoding: "utf8", windowsHide: true }).stdout).fingerprint ?? null;
+  } catch {
+    return null;
+  }
+}
+const ralphBegun = (c) => Boolean(c.hand()?.called("ralph") || ralphNow(c));
+const ralphDue = (c) => c.id === "build" && Boolean(lackOf(c, GATES.build.approvals[0]));
+// Ahead of all else in `now`: one run cut the output at 300 bytes, saw no word of ralph and wrote the code by itself.
+const ralphFirst = (c) => (ralphDue(c) && !ralphBegun(c) ? `${c.changed().length ? "이미 고친 코드는 그대로 두고" : "제품 코드를 고치기 전에"} ${c.lacks("05-baseline.md") ? "기준선을 재고 " : ""}ralph 를 부름. ` : "");
+// Code written before ralph took its baseline: how to go on (chain-build.mjs), or "".
+function draftOf(c) {
+  if (!ralphDue(c) || c.codex || c.lacks("05-baseline.md")) return "";
+  const begun = c.mine.find((e) => e.status === "started"), files = c.changed();
+  if (!files.length || (ralphBaselined(c.meta, Date.parse(begun.t)) ?? ralphBegun(c))) return "";
+  const gates = gatesAt(c.dir), kept = join(gates || c.dir, "evidence.md");
+  const stands = baselineStands(c.meta, c.events, gates && existsSync(kept) ? evidenceLines(decodeText(readFileSync(kept))) : [], printNow(c.meta.repo));
+  return draftText(stands, { files, copy: cleanCopy(c, gates || "<05-baseline.md 첫 줄의 폴더>"), note: ledgerCommand(c.dir, "build", "note") }, sessionOf(c.meta));
 }
 function buildNow(c, own) {
   const step = ralphNow(c);
@@ -1230,12 +1263,12 @@ function waysOf(dir, id, meta, events, record) {
   const missing = missingOf(dir, id, events), codex = meta.runtime === "codex";
   const begun = sinceHalt(id, events).find((e) => e.status === "started") ?? events.filter((e) => e.stage !== id && e.status !== "note").at(-1);
   const since = Date.parse(begun?.t ?? 0) || 0;
-  let hand;
+  let hand, changed;
   const c = { dir, id, meta, events, missing, codex, since, agents: meta.agents ?? AGENTS_DEFAULT, mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id),
-    lacks: (file) => missing.includes(file), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
+    lacks: (file) => missing.includes(file), changed: () => (changed ??= changedIn(c)), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
   const ways = [NOW[id](c)].flat(), open = goesOn(c), uncalled = open ? uncalledIn(c) : [];
   if (open && !GO_ON[id]) ways.push(`${uncalledText(uncalled)}. 작업이 작다는 것, 비용, 어려울 것이라는 짐작은 까닭이 아님. ${ways[0]}. 오류가 나면 받은 글을 그대로 까닭에 적음`);
-  return { ways, open, uncalled, seen: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
+  return { ways, open, uncalled, seen: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id), before: () => ralphFirst(c), draft: () => draftOf(c) };
 }
 
 // A run that stands still is not told the same again: five times the same words ended a chain without its headline. Counted are
@@ -1262,12 +1295,12 @@ const stopText = (dir, id) => `여기서 멈춤을 기록함. ${stopCommand(dir,
 // Past the last way, that one and the one before it take turns: the same words in a row were read as nothing new.
 const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[ways.length - 1 - ((nth - ways.length + 1) % 2)] ?? ways[0]}. ${AGAIN}`);
 /** One step in words: { text, mark, open: the stage can go on to its end, uncalled: what it still needs and never called, spent: no turn is held after this one, offers: the stage whose stop the ledger takes now, or null, seen: the session's record }. `refused`: a stop is being sent back. */
-function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [], seen = () => null }, refused = false, first = "지금") {
+function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false, uncalled = [], seen = () => null, before = () => "", draft = () => "" }, refused = false, first = "지금") {
   const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
   if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, uncalled, offers: id, over: true, seen };
-  const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2];
-  const way = last ? `${ways[1] ?? ways[0]}${flags}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + flags;
-  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, uncalled, spent: stood.over, offers: last ? id : null, seen };
+  const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2], drafted = draft(), more = `${drafted}${flags}`;
+  const way = last ? `${ways[1] ?? ways[0]}${more}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + more;
+  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, uncalled, spent: stood.over, offers: last ? id : null, seen, before: before(), drafted: Boolean(drafted) };
 }
 const nextOf = (nth, ways, open) => (open ? nth + 1 : Math.min(nth + 1, ways.length > 2 ? 3 : 2));
 const stageStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, waysOf(dir, id, meta, events, record), refused);
@@ -1276,7 +1309,7 @@ const stageNow = (dir, id, meta, events) => stageStep(dir, id, meta, events).tex
 const beginNow = (dir, id, meta) => (skipsOf(dir, meta).includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``);
 
 // A stage not begun yet has called nothing either: the stop of one is judged by the same needs.
-const beginStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, { ...waysOf(dir, id, meta, events, record), ways: [beginNow(dir, id, meta)], lead: () => "", flags: "" }, refused);
+const beginStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, { ...waysOf(dir, id, meta, events, record), ways: [beginNow(dir, id, meta)], lead: () => "", flags: "", before: () => "", draft: () => "" }, refused);
 
 /** Where the run stands: { text (`now`), mark, offers, over }. The one place that words it, for the ledger and for chain-stop.mjs. */
 export function standing(dir, { record } = {}) {
@@ -1287,7 +1320,7 @@ export function standing(dir, { record } = {}) {
   const early = earlyChanges(dir, events);
   const auto = ({ open }) => (meta.auto === true ? `--auto 라 묻거나 비용을 까닭으로 멈추지 않고 이 턴에서 다음 단계까지 이어 함${open ? "" : "(멈추려면 stopped 와 까닭을 기록하고 chain-final.mjs 를 돌림)"}. ` : "");
   const at = `지금은 ${stageNo(current)}. `;
-  const told = (step, rule = "") => ({ ...step, text: `${at}${step.over ? "" : `${auto(step)}${rule}`}${step.text}` });
+  const told = (step, rule = "") => ({ ...step, text: `${at}${step.over ? "" : `${step.before ?? ""}${auto(step)}${rule}`}${step.text}` });
   if (early.length) return told(stepOf(dir, current, meta, events, { ways: [`${earlyLine(early, meta.tree)}. 그다음 ${showCommand(dir)}`] }, false, "먼저"));
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
   if (stages.find((s) => s.id === current).status !== "started") {
@@ -2152,7 +2185,7 @@ const record = (dir, raw, file, given) => {
   // The plan's agreement changes the way back: the next inner skill is ralph-qa.
   const agreed = e.stage === "plan" && GATES.plan.approvals[0].includes(e.verdict?.by) && e.verdict.result === "APPROVE" && e.status === "note";
   const handoff = e.status === "started" || agreed ? handoffLine(dir, readRun(dir), e.stage) : null;
-  return { ...e, ...(declared ? { reportFile: declared.file } : {}), progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}), now: nowLine(dir) };
+  return { now: nowLine(dir), ...e, ...(declared ? { reportFile: declared.file } : {}), progress: progressLine(e), ...(notes.length ? { seatNotes: notes } : {}), ...(order ? { order } : {}), next: nextStep(dir), ...(handoff ? { handoff } : {}) };
 };
 
 const COMMANDS = {
@@ -2165,7 +2198,7 @@ const COMMANDS = {
     appendEvent(made.dir, { stage: "preflight", status: "started" });
     bindSession(made.dir);
     const { id: run, ...rest } = made;
-    return { run, ...rest, now: nowLine(made.dir) };
+    return { now: nowLine(made.dir), run, ...rest };
   },
   event: (o) => {
     const dir = runDir(o);
@@ -2204,7 +2237,7 @@ const COMMANDS = {
     const whole = { name: "mock/expected", files: lines.length, same: cases.reduce((n, c) => n + c.same, 0) };
     const tests = (cases.length > RECORDS.tests.max ? [whole] : cases).map((c) => ({ where: `compare:${c.name}`.slice(0, 100), os: hostOs(), status: c.same === c.files ? "pass" : "fail", tests: c.files, pass: c.same, fail: c.files - c.same, log }));
     const summary = `기대 출력 대조 ${whole.files}개: 같음 ${whole.same}, 다름 ${whole.files - whole.same}`;
-    return { lines, ...record(dir, { stage: "visual", status: "note", summary, tests, ...(qa ? { round: qa } : {}) }) };
+    return { ...record(dir, { stage: "visual", status: "note", summary, tests, ...(qa ? { round: qa } : {}) }), lines };
   },
   // Made anew each time: after a fix the output differs.
   frame: (o) => {
@@ -2212,7 +2245,7 @@ const COMMANDS = {
     const { frames, others, notShown, hidden, extra } = framesOf(dir, toCompare(dir), decodeText);
     if (!frames.length) throw new UsageError(`mock/ 의 어느 쪽에도 mock/expected/ 의 글이 그대로 있지 않아 만들 것이 없습니다.\n[지금 할 일] ${nowLine(dir)}`);
     writeFrames(dir, frames);
-    return { frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, extra, now: gapNow(dir, { extra, hidden }) ?? nowLine(dir) };
+    return { now: gapNow(dir, { extra, hidden }) ?? nowLine(dir), frames: frames.map(({ view, shown, changed }) => ({ page: `actual/${view}.html`, shown, changed })), others, notShown, extra };
   },
   wait: (o) => {
     const dir = runDir(o);
@@ -2224,7 +2257,7 @@ const COMMANDS = {
     checkMock(dir, current);
     const event = appendLine(dir, { t: new Date().toISOString(), stage: current, status: "note", wait: ask });
     bindSession(dir);
-    return { ...event, now: "같은 물음을 마지막 글로 보내고 턴을 끝냄. 답을 받으면 show 의 now 를 이어서 함" };
+    return { now: "같은 물음을 마지막 글로 보내고 턴을 끝냄. 답을 받으면 show 의 now 를 이어서 함", ...event };
   },
   // show is the first command of a resume and after an inner skill's end, so it says what comes next. It also re-makes the stage folders an older run may lack.
   show: (o) => {
@@ -2236,7 +2269,7 @@ const COMMANDS = {
     const sum = summarize(events);
     const open = sum.overall === "running" && sum.stages.some((s) => s.id === sum.current && s.status === "started");
     const handoff = open ? handoffLine(dir, meta, sum.current) : null;
-    const shown = { run: id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad, now: nowLine(dir) };
+    const shown = { now: nowLine(dir), run: id, dir, agents, agentsSource, auto, headline: headline(sum), next: nextStep(dir), ...(handoff ? { handoff } : {}), ...sum, bad };
     if (open && sum.current === "research" && onlyLfm(missingOf(dir, "research", events))) countBack(dir, events);
     return shown;
   },

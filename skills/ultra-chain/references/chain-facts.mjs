@@ -2,6 +2,7 @@
 // called" of a run whose ralph had approved it later, and "no baseline from before the change" beside the gates that had
 // run before it: both were the model's own words, written early or taken from the baseline of `omc ralph verify`.
 //   buildFacts    at the build's end: whether ralph was called, what had changed before it, and when the gates of stage 5 ran
+//   baselineStands  the same of the baseline while the build still goes on
 //   settled       the events with the entries of the build those facts have overtaken written again
 //   settledWords  a stage's words without a sentence that denies a baseline the runner took before the change
 // The events themselves stay as they were written. What cannot be told is null, and then nothing is said. Pure Node.
@@ -58,6 +59,7 @@ function touchedFiles(meta, since, edits) {
   }).filter((f) => f.at < Infinity);
 }
 
+const lastOf = (records) => [...new Map(records.map((r) => [r.id, r])).values()];
 const real = (p) => { try { return slashes(realpathSync.native(p)); } catch { return slashes(p); } };
 // `early`: every gate has a record of iteration 0 that ended before the first change. `apart`: they ran after it, in another
 // folder than the repository: one run took its baseline from HEAD in a worktree, which no time can tell from a late one.
@@ -67,7 +69,8 @@ function baselineOf(records, { first, whole, repo }) {
   const ids = [...new Set(base.map((r) => r.id))], before = base.filter((r) => time(r.endedAt) <= first);
   const early = ids.every((id) => before.some((r) => r.id === id));
   const shown = early ? before : base;
-  const apart = !early && shown.every((r) => typeof r.cwd === "string" && !`${real(r.cwd)}/`.startsWith(`${real(repo)}/`));
+  // The last run of a gate is the one ralph-qa compares with: a clean copy measured after a late run takes its place.
+  const apart = !early && lastOf(shown).every((r) => typeof r.cwd === "string" && !`${real(r.cwd)}/`.startsWith(`${real(repo)}/`));
   return { early: apart || (early && !whole) ? null : early, ...(apart ? { apart } : {}), gates: ids.map((id) => ({ id, verdict: shown.filter((r) => r.id === id).at(-1).verdict })) };
 }
 
@@ -82,6 +85,23 @@ export function buildFacts(meta, events, records, env = process.env) {
   const files = touchedFiles(meta, since, edits), direct = files.filter((f) => ralphAt !== null && f.at < ralphAt);
   return { called: whole ? ralphAt !== null : null, direct: whole ? direct.map((f) => f.path).slice(0, 20) : [], all: direct.length === files.length,
     byHand: direct.some((f) => f.edited !== null && f.edited < ralphAt), baseline: baselineOf(records, { first: Math.min(Infinity, ...files.map((f) => f.at)), whole, repo: meta.repo }) };
+}
+
+/**
+ * How the baseline of stage 5 stands while the build goes on: { how, gates }. `how`: "early" (run before the first change, on a tree
+ * that is not the one there now), "late", "apart" (in another folder, after it), "unknown" or "none". `print`: the fingerprint of
+ * the tree now, or null.
+ */
+export function baselineStands(meta, events, records, print, env = process.env) {
+  const base = buildFacts(meta, events, records, env)?.baseline;
+  if (!base) return { how: "none", gates: [] };
+  const prints = lastOf(records.filter((r) => r.kind === "observed" && r.iter === 0 && typeof r.id === "string")).map((r) => r.fingerprint);
+  const how = () => {
+    if (base.apart) return "apart";
+    if (base.early === false || (print && prints.includes(print))) return "late";
+    return base.early && print && prints.every(Boolean) ? "early" : "unknown";
+  };
+  return { how: how(), gates: base.gates };
 }
 
 const factsIn = (events) => events.filter((e) => e.stage === "build" && e.built);
@@ -157,10 +177,12 @@ export const settledWords = (text, events) => (text && baselineIn(events)?.early
 
 const VERDICT = { pass: "통과", fail: "실패", timeout: "시간 초과" };
 const WHEN = { true: "구현 전에 돌림", false: "첫 변경 뒤에 돌아 구현 전 상태가 아님", null: "구현 전에 돌았는지는 확인하지 못함" };
+/** Each gate with what the baseline said of it. */
+export const gateWords = (gates) => gates.map((g) => `${g.id} ${VERDICT[g.verdict] ?? g.verdict}`).join(", ");
 /** The line of the last answer on the baseline, or none when the runner kept no record of it. */
 export function baselineLine(events, codex) {
   const base = baselineIn(events);
   if (!base) return [];
-  return [`- 기준선: 5단계 게이트(\`05-baseline.md\`)를 ${base.apart ? "첫 변경 뒤에 저장소가 아닌 다른 폴더에서 돌림(그 폴더가 구현 전 상태였는지는 확인하지 못함)" : WHEN[base.early]}. ${base.gates.map((g) => `${g.id} ${VERDICT[g.verdict] ?? g.verdict}`).join(", ")}`
+  return [`- 기준선: 5단계 게이트(\`05-baseline.md\`)를 ${base.apart ? "첫 변경 뒤에 저장소가 아닌 다른 폴더에서 돌림(그 폴더가 구현 전 상태였는지는 확인하지 못함)" : WHEN[base.early]}. ${gateWords(base.gates)}`
     + `${codex ? "" : ". `omc ralph verify` 의 기준선은 이것과 다른 기록임"}`];
 }

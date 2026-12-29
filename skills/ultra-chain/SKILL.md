@@ -26,7 +26,7 @@ node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime cl
 - Codex 는 `--base .omx/ultra-chain --runtime codex` 다.
 - **banker 의 `node` 명령은 하나씩 따로 부른다(Claude Code).** 파일 보기나 다른 명령과 한 호출에 묶지 않는다. `.omc` 폴더를 적은 명령이 함께 있으면 OMC 의 훅이 그 호출을 막는다(`[EFFECT GUARD]`). 막히면 이 문서나 스크립트가 적은 그 명령만 그대로 한 번 다시 부른다. 이 명령들은 훅이 지키는 `.omc/state/effects` 에 쓰지 않는다. 그래도 막히면 훅의 글을 보이고 멈춘다. 훅의 상태 파일을 만들거나 훅을 끄지 않는다.
 - 받은 플래그는 모두 이 줄 끝에 그대로 붙인다(작업 설명은 붙이지 않음). 사용자가 주지 않은 플래그나 단계는 더하지 않는다. 더하면 이 명령이 세션 기록의 사용자 말과 대조해 돌려보내고, 맞는 호출을 낸다. 뒤 단계의 플래그(`--boxes`, `--max`, 외부 좌석)도 실행 기록에 남아 그 단계의 `now` 에 다시 나온다. 인자에 `--run` 이 있으면 이 명령 대신 "이어 하기" 절부터 한다.
-- 출력은 `now` 로 끝난다. 지금 할 일 하나다. 그것을 하고 기록하면, 그 기록의 출력이 다음 `now` 를 준다. 이 연쇄는 `now` 를 끝까지 따라가는 것이다.
+- 출력은 `now` 로 시작한다. 지금 할 일 하나다. 그것을 하고 기록하면, 그 기록의 출력이 다음 `now` 를 준다. 이 연쇄는 `now` 를 끝까지 따라가는 것이다.
 
 이 스킬이 불렸으면 작업이 작아 보여도 0단계부터 차례로 밟는다. 다른 스킬로 바꾸거나 코드를 바로 고치지 않는다. 작아 보이는 작업을 계속할지는 0단계 8에서 정한다.
 비용은 사용자가 이 명령을 고르며 이미 받아들였다(0단계 8의 USD 한도 물음에 답한 것은 아니다). "작은 작업이라 합의와 검토가 더 비싸다" 는 건너뛸 까닭이 아니다. 계획을 직접 쓰거나, `ralph` 없이 구현하거나, 검토자 한 명으로 대신해도 그 단계를 건너뛴 것이다.
@@ -558,7 +558,7 @@ node "<S>/references/chain-final.mjs" "<run>"
 압축(compaction)이나 중단 뒤에는 다음 순서로 잇는다.
 
 1. 이 스킬을 다시 부른다: `--run=<실행 폴더> --from=<단계>`(Claude Code `Skill("banker:ultra-chain")`, Codex `$banker-ultra-chain`, 플러그인 설치면 `$banker:ultra-chain`). 지시와 `<S>` 를 되찾기 위해서다. 실행 폴더는 이어 하기 메모나 압축 요약에서 찾는다.
-2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), `next`(그 단계에 남은 일), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 맨 끝의 `now` 가 지금 할 일이다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
+2. `node "<S>/references/chain-ledger.mjs" show "<run>"` 로 `current`(다시 시작할 단계), `next`(그 단계에 남은 일), 단계별 `lastVerdict`(마지막 판정과 blocker), `maxRound` 를 본다. 맨 앞의 `now` 가 지금 할 일이다. 멈추거나 실패한 실행은 그 단계가 `current` 다. 원래 플래그는 `task.md` 첫 줄과 `preflight` 기록에 있다.
 3. 끊길 때 돌던 작업(박스 시험, 검토 좌석, 서버)이 끝났는지 확인한다. 끝나지 않았으면 런타임 대응 표의 "하위 에이전트 기다리기" 와 "오래 도는 명령" 대로 끝날 때까지 기다리거나 멈춘다. 끊기기 전 실행의 늦은 판정은 쓰지 않는다.
 4. 돌던 ralph-qa 실행은 되살리지 않는다. 좌석과 끈끈한 반대는 한 실행 안에서만 유지되기 때문이다.
    - 끊긴 실행을 `note` 로 `INCONCLUSIVE`(압축으로 좌석 상실)로 기록한다. 이 기록의 `verdict.blockers` 에 앞 판정의 blocker 를 좌석 id 와 함께 그대로 옮겨 적는다. 그래야 다시 압축돼도 `show` 의 `lastVerdict` 에서 되찾는다.
@@ -572,7 +572,7 @@ node "<S>/references/chain-final.mjs" "<run>"
    - `05-baseline.md` 는 다시 쓰지 않는다. 이미 바뀐 트리로 쓰면 이번 변경이 만든 실패가 기존 실패로 바뀐다. 반복 0 게이트 기록도 다시 돌리지 않는다. `<g>` 는 `05-baseline.md` 첫 줄에서 되찾는다.
    - 이 판보다 먼저 시작한 실행 폴더에는 기준선이 `05-baseline.txt` 로 있다. `05-baseline.md` 가 없으면 그 파일을 기준선으로 쓴다.
    - 같은 세션에서 ralph 가 아직 켜져 있으면 다시 부르지 않고 끝나기를 기다린다.
-   - 새 세션에서 ralph 를 다시 부르면 ralph 는 지금 트리로 기준선을 다시 기록한다. 이 사실을 `build` 의 `note` 에 적고, 새 실패의 판정은 `05-baseline.md` 기준으로 한다.
+   - 새 세션에서 ralph 를 다시 부르거나 ralph 를 부르기 전에 코드를 고쳤으면 ralph 는 지금 트리로 기준선을 기록한다. 멈출 까닭이 아니다. 이 사실을 `build` 의 `note` 에 적고, 새 실패의 판정은 `05-baseline.md` 기준으로 한다.
 
 ## 플래그
 
