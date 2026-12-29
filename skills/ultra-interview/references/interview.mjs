@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compare as savedPage, fetchPages } from './page-text.mjs';
 import { droppedLfm, failedFetches, userWords } from './session-log.mjs';
-import { NOT_SAVED, bodilessPages, lfmPages, openedPages, searchesIn, unsavedIn } from './web-log.mjs';
+import { bodilessPages, lfmPages, lossOf, lossSay, openedPages, resultOf, searchesIn, unsavedIn } from './web-log.mjs';
 
 const USAGE = [
   '쓰기: node interview.mjs <명령>',
@@ -380,7 +380,7 @@ const sayUnasked = (o) => 'noWeb: 조사하지 않았다고 적었으나 그러�
 // "웹 조사 불가" 의 까닭이 받은 것을 저장하지 못한 것이면 그 글. fetch 로도 열어 본 뒤면 그 오류를 받음
 function unsavedWhy(d) {
   const { why, fetched } = unsavedIn(process.env, d.mark);
-  return fetched ? '' : NOT_SAVED.test(d.noWeb) ? d.noWeb.replace(/^웹 조사 불가:\s*/, '') : why;
+  return fetched ? '' : lossOf(resultOf(d.noWeb.replace(/^웹 조사 불가:\s*/, ''))) || why;
 }
 function checkNoWeb(d, o) {
   if (d.unasked) return [sayUnasked(o)];
@@ -391,7 +391,7 @@ function checkNoWeb(d, o) {
   }
   if (/검색\s*(?:도구|수단)\S*\s*없/.test(d.noWeb)) return ['noWeb: "검색 도구가 없음" 은 오류가 아님. 셸의 curl 로 열어 봄'];
   const lost = /^웹 조사 불가/.test(d.noWeb) ? unsavedWhy(d) : '';
-  if (lost) return ['noWeb: 연결 실패가 아니라 저장 실패임("' + lost + '"). 데이터는 왔으므로 웹은 열림. 쪽을 이 명령으로 받아(저장할 자리는 스크립트가 정함) research 에 적고 noWeb 을 지움: ' + again('fetch', [d.file]) + ' "<주소>" --find "<찾을 말>"'];
+  if (lost) return ['noWeb: ' + lossSay(lost) + '. 쪽을 이 명령으로 받아(저장할 자리는 스크립트가 정함) research 에 적고 noWeb 을 지움: ' + again('fetch', [d.file]) + ' "<주소>" --find "<찾을 말>"'];
   if (/^(?:웹 조사 불가: \S|웹 도구가 꺼짐|조사 안 함\(`?--no-research`?\))/.test(d.noWeb)) return [];
   return ['noWeb 은 "웹 조사 불가: <오류 그대로>", "웹 도구가 꺼짐"' + (o['no-research'] ? ', "' + NO_RESEARCH + '"' : '') + ' 가운데 하나여야 함'];
 }

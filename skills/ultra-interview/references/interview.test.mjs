@@ -1171,7 +1171,7 @@ test('웹 도구로 연 쪽과, 기록이 없거나 웹을 열지 못한 인터�
 // 2026-12-28 macOS 의 Codex 세션(222mx): 샌드박스가 /tmp 쓰기를 막았는데, 받은 쪽을 "받은 결과를 기록에서 읽지 못함" 으로 적고 조사를 끝냄
 test('받은 것을 저장하지 못한 것과 연결하지 못한 것을 기록에서 가림. 셸과 curl 의 판이 달라도', () => {
   const A = 'https://a.example/how', B = 'https://b.example/x', Q = 'https://www.google.com/search?q=five+six', PASSED = 'curl: (56) Failure writing output to destination, passed 1369 returned 4294967295\n';
-  const lost = (why) => '받은 것을 저장하지 못함(' + why + ')', WRITING = 'curl: (56) Failure writing output to destination', NO_HOST = 'curl: (6) Could not resolve host: b.example', unknown = '받은 결과를 기록에서 읽지 못함';
+  const lost = (why) => '받은 것을 저장하지 못함(' + why + ')', unmade = (why) => '파일에 쓰지 못함(' + why + ')', WRITING = 'curl: (56) Failure writing output to destination', NO_HOST = 'curl: (6) Could not resolve host: b.example', unknown = '받은 결과를 기록에서 읽지 못함';
   const read = (cmd, out) => shellLog('codex', [], (env) => {
     const file = path.join(env.CODEX_HOME, 'sessions', '2026', '12', '29', 'rollout-x-' + env.CODEX_THREAD_ID + '.jsonl');
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1180,9 +1180,22 @@ test('받은 것을 저장하지 못한 것과 연결하지 못한 것을 기록
   });
   const one = (cmd, out) => read(cmd, out).pages[0], get = (url, to) => 'curl -sSL "' + url + '" -o ' + to;
   for (const [out, why] of [[PASSED, WRITING], ['curl: (23) Failed writing body (0 != 1369)\n', 'curl: (23) Failed writing body (0 != 1369)'], ['curl: (23) Failure writing output to destination\r\n', 'curl: (23) Failure writing output to destination'],
-    ['curl.exe : curl: (23) client returned ERROR on write, 0 bytes\r\nAt line:1 char:1\r\n', 'curl: (23) client returned ERROR on write, 0 bytes'], ['zsh: operation not permitted: /tmp/x\n', 'zsh: operation not permitted: /tmp/x'], [JSON.stringify({ output: '\n' + PASSED }), WRITING],
-    ['bash: line 1: /tmp/x: Permission denied\n', 'bash: line 1: /tmp/x: Permission denied'], ['Process exited with code 23\n', 'curl 종료 23']]) assert.deepEqual(one(get(A, '/tmp/x'), out), [lost(why), true], out);
-  assert.deepEqual(one('python3 -c "from urllib.request import urlopen; open(\'/tmp/x\', \'wb\').write(urlopen(\'' + A + '\').read())"', "Traceback (most recent call last):\nPermissionError: [Errno 1] Operation not permitted: '/tmp/x'\n"), [lost("PermissionError: [Errno 1] Operation not permitted: '/tmp/x'"), true]);
+    ['curl.exe : curl: (23) client returned ERROR on write, 0 bytes\r\nAt line:1 char:1\r\n', 'curl: (23) client returned ERROR on write, 0 bytes'], ['curl.exe : curl: (23) client returned ERROR on write of 92 bytes\r\n', 'curl: (23) client returned ERROR on write of 92 bytes'], [JSON.stringify({ output: '\n' + PASSED }), WRITING],
+    ['Process exited with code 23\n', 'curl 종료 23']]) assert.deepEqual(one(get(A, '/tmp/x'), out), [lost(why), true], out);
+  assert.deepEqual(one('python3 -c "from urllib.request import urlopen; open(\'/tmp/x\', \'wb\').write(urlopen(\'' + A + '\').read())"', "Traceback (most recent call last):\nPermissionError: [Errno 1] Operation not permitted: '/tmp/x'\n"), [unmade("PermissionError: [Errno 1] Operation not permitted: '/tmp/x'"), false]);
+  // 셸이 넘겨쓰는 파일을 만들지 못함: curl 은 돌지 않았으므로 응답이 왔다고 하지 않음. macOS 의 zsh 와 bash, PowerShell 5.1 에서 잰 글
+  const into = (to) => 'curl -sSL ' + A + ' > ' + to, NONE = 'C:\\bk-none-dir\\x.html', HEREDOC = "zsh:1: can't create temp file for here document: operation not permitted";
+  for (const [cmd, line] of [[into('/System/bk-no'), 'zsh:1: operation not permitted: /System/bk-no'], [into('/System/bk-no'), '/bin/bash: /System/bk-no: Operation not permitted'], [into('"$D/a b.html"'), 'bash: line 2: /none/a b.html: No such file or directory'],
+    [into('/none/x.html') + '; echo', 'zsh:1: no such file or directory: /none/x.html'], ['f=/none/y; ' + into('"$f"'), 'bash: /none/y: No such file or directory'], [into('/none/x'), 'sh: 1: cannot create /none/x: Directory nonexistent'], [into('"C:\\Windows"'), "out-file : 'C:\\Windows' 경로에 대한 액세스가 거부되었습니다."],
+    [into('"' + NONE + '"'), "out-file : '" + NONE + "' 경로의 일부를 찾을 수 없습니다."], ['iwr ' + A + ' -OutFile ' + NONE, "Invoke-WebRequest : Could not find a part of the path '" + NONE + "'."], ["python3 - <<'PY'\nfrom urllib.request import urlopen\nprint(urlopen('" + A + "').read())\nPY", HEREDOC]]) {
+    assert.deepEqual(one(cmd, line + '\n'), [unmade(line), false], line);
+    assert.deepEqual(one(cmd, JSON.stringify({ exit_code: 1, output: line + '\n' })), [unmade(line), false], 'JSON ' + line);
+  }
+  // 같은 글이 없는 명령, 실행할 수 없는 스크립트, 다른 명령의 파일에 붙은 것
+  for (const [cmd, line] of [[into('/tmp/x') + '; /none/tool', 'zsh:1: no such file or directory: /none/tool'], [into('/tmp/x') + '; ./get.sh', 'bash: ./get.sh: Permission denied'], [into('/tmp/x') + '; echo 1 > /none/y', 'bash: /none/y: No such file or directory'], [into('/tmp/x') + '; cat <<E\n1\nE', HEREDOC],
+    [into('/tmp/x') + '; cat /none/y', 'cat: /none/y: No such file or directory'], [into('x.html') + '; gc ' + NONE, "Get-Content : '" + NONE + "' 경로의 일부를 찾을 수 없습니다."]]) assert.deepEqual(one(cmd, line + '\n'), [unknown, false], line);
+  // curl 이 낸 것이 있으면 그것이 까닭
+  assert.equal(read(into('/none/x') + '; ' + get(B, '/tmp/b'), 'zsh:1: no such file or directory: /none/x\n' + PASSED).why, lost(WRITING));
   // 저장 실패가 아닌 것
   for (const [cmd, out, want] of [['curl -sSL ' + A + ' | head -c 90', '글 curl\ncurl: (23) Failed writing body (0 != 1369)\n', [unknown, true]], [get(A, '/tmp/x'), 'curl: (56) Recv failure: Connection reset by peer\n', ['curl: (56) Recv failure: Connection reset by peer', false]],
     [get(A, '/tmp/x'), 'curl: (6) Could not resolve host: a.example\n', ['curl: (6) Could not resolve host: a.example', false]], [get(A, '/tmp/x'), '', [unknown, true]], ['curl -sL ' + A, '', [unknown, false]], ['curl -sSL ' + A, 'exec_command failed: rejected by user', [unknown, false]],
@@ -1197,12 +1210,13 @@ test('받은 것을 저장하지 못한 것과 연결하지 못한 것을 기록
 
 test('저장하지 못한 것을 "웹 조사 불가" 로 적으면 fetch 명령과 함께 돌려보내고, 연결하지 못한 것은 지나감', () => {
   const said = (why) => Object.assign(formDraft(why), { noWeb: '웹 조사 불가: ' + why }), WRITING = 'curl: (56) Failure writing output to destination, passed 1369 returned 4294967295', DEAD = 'curl: (6) Could not resolve host: www.gov.uk';
-  const back = /- noWeb: 연결 실패가 아니라 저장 실패임\([^\n]*웹은 열림[^\n]*interview\.mjs" fetch "[^"]*items\.json" "<주소>"/;
+  const back = /- noWeb: 연결 실패가 아니라 받은 것을 저장하지 못함\(curl: [^\n]*데이터는 왔으므로 웹은 열림[^\n]*interview\.mjs" fetch "[^"]*items\.json" "<주소>"/;
   refused(said(WRITING), back);
   for (const runtime of ['codex', 'claude']) {
     shellLog(runtime, [[FORM, ' -o /tmp/x', WRITING + '\n'], ['https://b.example/x', '', DEAD + '\n']], () => refused(said(DEAD), back));
     shellLog(runtime, [[FORM, ' -o /tmp/x', WRITING + '\n'], [FORM, '', '[받지 못함] ' + FORM + ': ' + DEAD + '\n']], () => passes(said(DEAD)));
     shellLog(runtime, [[FORM, ' -o /tmp/x', DEAD + '\n']], () => passes(said(DEAD)));
+    shellLog(runtime, [[FORM, ' > /System/bk-no', 'zsh:1: operation not permitted: /System/bk-no\n']], () => refused(said('zsh:1: operation not permitted: /System/bk-no'), /- noWeb: 연결 실패가 아니라 파일에 쓰지 못함\(zsh:1: [^\n]*bk-no\)\. 웹이 열렸는지는 이 오류로 알 수 없음\. 쪽을 [^\n]* fetch /));
   }
 });
 
