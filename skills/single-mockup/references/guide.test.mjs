@@ -39,11 +39,11 @@ test('작은 목업: 그림과 글꼴이 있다거나 큰 파일이라거나 몇
   assert.doesNotMatch(text, /큰 파일|몇 초|--mock-asset|@font-face|로그인|바깥 사이트|화면 안 주소|둘 다 고치십시오|견본 데이터|한 줄씩|\{\?|undefined|null/);
   assert.match(text, /첫 화면이 1초 안에 열렸습니다/);
   assert.match(text, /같습니다\. 이 파일에서는 비어 있습니다\. 자료 블록은 고치지 마세요/);
-  assert.match(text, /주소 끝에 `\?__mp=about\.html` 처럼 페이지 이름이 붙습니다/);
-  assert.match(text, /^\| `about\.html`\(도움말\) \| [^\n]*`\?__mp=about\.html` 을 붙입니다 \|$/m);
-  assert.match(text, /^\| `a\.css` \| `index\.html`, `about\.html` \| \{`a\.css` 가 꾸미는 것\} \|$/m);
-  assert.match(text, /오늘 날짜는 202\d-\d\d-\d\d \d\d:\d\d에서 시작해 흐릅니다/);
-  assert.deepStrictEqual(openSlots(draft, text), ['{서비스 이름}', '{받는 팀 브라우저}', '{`a.css` 가 꾸미는 것}', '{`b.css` 가 꾸미는 것}', '{받는 곳}', '{돌려받는 방법}', '{그 밖에 원본과 다른 곳}']);
+  assert.match(text, /주소 끝에 `\?__mp=about\.html`처럼 페이지 이름이 붙습니다/);
+  assert.match(text, /^\| `about\.html`\(도움말\) \| [^\n]*`\?__mp=about\.html`을 붙입니다 \|$/m);
+  assert.match(text, /^\| `a\.css` \| `index\.html`, `about\.html` \| \{`a\.css`가 꾸미는 것\} \|$/m);
+  assert.match(text, /날짜와 시각은 202\d-\d\d-\d\d \d\d:\d\d부터 흐릅니다/);
+  assert.deepStrictEqual(openSlots(draft, text), ['{서비스 이름}', '{받는 팀 브라우저}', '{`a.css`가 꾸미는 것}', '{`b.css`가 꾸미는 것}', '{받는 곳}', '{돌려받는 방법}', '{그 밖에 원본과 다른 곳}']);
   assert.strictEqual((text.match(/^### /gm) || []).length, 8);
 });
 
@@ -55,8 +55,8 @@ test('든 것이 있으면 그 줄이 나옴: 그림, 글꼴, 같은 규칙, 저
   t.after(() => fs.rmSync(storage, { force: true }));
   const compare = seen({ firstLoadMs: 3400, detail: [{ page: 'index.html', hash: '#/report' }] });
   const { text } = made(t, files, { args: ['--storage', storage, '--external', 'keep-links'], compare });
-  [/그림, 글꼴, 화면 데이터가 들어/, /약 3초 만에 열렸습니다/, /이 파일의 그림 변수: `--mock-asset-img-x-png`/, /`@font-face`\)는 그림과 글꼴 자료 블록에/, /같은 규칙이 `a\.css` 와 `b\.css` 에 모두 있습니다\(예: `\.btn`\)/,
-    /\| 로그인 \| 로그인한 상태로 열립니다 \|$/m, /`token` 를 지운 뒤/, /\| 바깥 사이트 링크 \| 인터넷이 될 때만 열립니다 \|/, /맨 위에서 1단계 이상 안쪽 폴더\(예: `C:\\목업`\)/, /열립니다\. 옮길 폴더도 1단계/, /`목업\.html\?__mp=index\.html#\/report`/]
+  [/그림, 글꼴, 화면 데이터가 들어/, /약 3초 만에 열렸습니다/, /이 파일의 그림 변수: `--mock-asset-img-x-png`/, /`@font-face`\)는 그림과 글꼴 자료 블록에/, /같은 규칙이 `a\.css`와 `b\.css`에 모두 있습니다\(예: `\.btn`\)/,
+    /\| 로그인 \| 로그인한 상태로 열립니다 \|$/m, /`token` 값을 지운 뒤/, /\| 바깥 사이트 링크 \| 인터넷이 될 때만 열립니다 \|/, /맨 위에서 1단계 이상 안쪽 폴더\(예: `C:\\목업`\)/, /열립니다\. 옮길 폴더도 1단계/, /`목업\.html\?__mp=index\.html#\/report`/]
     .forEach((re) => assert.match(text, re));
   assert.doesNotMatch(text, /비어 있습니다/);
 });
@@ -96,11 +96,29 @@ test('틀의 문장: 블록의 수와 이름, 글꼴을 정한 규칙, 조회 �
   assert.match(one, /\| 받아 둔 적 없는 조회 \| 오류나 빈칸으로 보이거나, 조건과 다른 데이터가 보일 수 있습니다\. 확인할/);
 });
 
+// 2026-12-29 Codex 세션(251rx)의 한글 검수가 회차마다 지적한 것. 받는 팀에게 나가는 글이라 코드 뒤에서도 조사를 붙임
+test('초안의 모든 줄에서 조사를 앞말에 붙여 씀', (t) => {
+  const storage = path.join(fs.realpathSync(os.tmpdir()), 'guide-josa-' + process.pid + '.json');
+  fs.writeFileSync(storage, '{"local":{"token":"x"}}');
+  t.after(() => fs.rmSync(storage, { force: true }));
+  const rich = { ...PLAIN, 'index.html': page('첫', ['a.css'], '<img src="img/x.png"><a href="https://example.com/">밖</a>'), 'sub/p.html': page('하위', ['../b.css']), 'img/x.png': PNG, 'f.woff2': PNG,
+    'a.css': '@font-face { font-family: F; src: url(f.woff2) } .btn { color: red } h1 { background: url(img/x.png) }', 'b.css': '.btn { color: red }' };
+  const lists = { nearest: [{ asked: 'GET /api/orders?d=1', answered: 'GET /api/orders' }] }, allowed = [{ kind: 'api', value: 'GET /api/x', reason: '없음', items: ['GET /api/x'] }];
+  const drafts = [made(t, PLAIN), made(t, rich, { args: ['--storage', storage, '--external', 'keep-links'], compare: seen({ firstLoadMs: 3400, detail: [{ page: 'index.html', hash: '#/report' }], lists, allowed }), mock: { ...TABLE, routes: TABLE.routes.concat({ ...TABLE.routes[0], method: 'POST', query: 'a=1' }) } }),
+    made(t, { 'index.html': page('하나', ['css/one.css']), 'css/one.css': 'h1 { font-size: 20px }' }, { compare: null }), made(t, { 'index.html': page('하나', []) }, { mock: null, ledger: '{"step":0,"item":"A3 API 응답 출처","status":"done","evidence":"답: 앱 자체 가짜 API"}\n' })];
+  const JOSA = /[`)}"'\dA-Za-z] (?:의|를|을|은|는|이|가|에|에서|에게|에는|에서는|에도|로|으로|와|과|도|만|까지|까지가|부터|처럼|라면|이면|이나|입니다)(?=[\s.,|)]|$)/;
+  drafts.forEach(({ text }) => assert.deepStrictEqual(text.split('\n').filter((l) => JOSA.test(l)), []));
+  // 어느 초안에도 나오지 않은 틀의 줄이 없는지. 새 줄도 위의 검사를 거치게 함
+  const seenAt = new Set(drafts.flatMap((d) => d.draft.lines.map((l) => l.at)));
+  const all = fs.readFileSync(new URL('handoff-template.md', import.meta.url), 'utf8').split(/\r?\n/);
+  assert.deepStrictEqual(all.filter((l, at) => at > all.indexOf('---') + 1 && !seenAt.has(at)), []);
+});
+
 test('응답 표가 없는 길, 페이지 하나, 디자인 블록 없는 사이트', (t) => {
   const one = { 'index.html': page('하나', [], '<p>글</p>') };
   const { text } = made(t, one, { mock: null, ledger: '{"step":0,"item":"A3 API 응답 출처","status":"done","evidence":"답: 앱 자체 가짜 API"}\n' });
   assert.match(text, /페이지 1개가 들어 있습니다/);
-  assert.match(text, /앱에 들어 있는 견본 데이터입니다\n- 화면의 오늘 날짜는 PC 의 오늘입니다/);
+  assert.match(text, /앱에 들어 있는 견본 데이터입니다\n- 화면의 날짜와 시각은 PC의 날짜와 시각을 따릅니다/);
   assert.match(text, /이 파일은 페이지가 하나입니다/);
   assert.doesNotMatch(text, /실제 화면에서 받아 둔|다른 페이지로 가면|디자인 블록 안|`data-role="mock-assets"`|고치는 법입니다/);
   assert.match(text, /### 4\. [^\n]*\n\n- 이 파일에는 고칠 디자인 블록이 없습니다\n\n### 5\. [^\n]*\n\n- 이 파일에는 고칠 디자인 블록이 없습니다\n\n### 6\. /);
