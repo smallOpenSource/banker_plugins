@@ -251,6 +251,22 @@ describe('the briefing in a browser', { skip: SKIP, timeout: 600000 }, () => {
     await briefing(async (r) => assert.ok(await r.seen(TEST_ANSWER, '#left') && await r.seen('실제 사용자 관찰: 늦은 일이', '#left')), { page: changed((d) => { d.testAnswer = TEST_ANSWER; d.slides.unshift(d.slides[8]); }) });
   });
 
+  test('many or long observations and reasons leave the two screens their room, and nothing lies under the buttons', async () => {
+    const many = Array.from({ length: 15 }, (_, i) => `관찰 ${i + 1}. 늦은 일이 어디 있는지 모르겠다`), long = [1, 2, 3].map((n) => `긴 관찰 ${n}. ${'늦은 일이 목록의 어디에 있는지 한참 찾다가 그만두었다고 함. '.repeat(12)}`);
+    const place = () => { const rect = (s) => document.querySelector(s).getBoundingClientRect(), left = document.getElementById('left'), foot = rect('footer').top; left.scrollTop = left.scrollHeight; return { view: rect('.view').height, inside: rect('#left').bottom <= foot + 1 && rect('#right').bottom <= foot + 1, end: left.lastElementChild.getBoundingClientRect().bottom <= rect('#left').bottom + 1, wide: left.scrollWidth <= left.clientWidth }; };
+    for (const observations of [many, long]) for (const h of [900, 700]) for (const first of [0, 7]) await briefing(async (r) => {
+      const at = await r.page.run(place), about = JSON.stringify([observations.length, h, first, at]);
+      assert.ok(at.view >= h * .3 && at.inside && at.end && at.wide, about);
+      assert.ok(await r.seen(`실제 사용자 관찰 ${observations.length}건 가운데 2건. 모두 검토 기록에 있음`, '#left'), about);
+      clean(r);
+    }, { page: changed((d) => { d.observations = observations.map((text, i) => ({ id: `U${i + 1}`, text })); d.slides.unshift(d.slides[first]); }), viewport: { ...WIDE, h } });
+    await briefing(async (r) => {
+      await r.go(5);
+      const at = await r.page.run(() => { const right = document.getElementById('right'), rect = (s) => document.querySelector(s).getBoundingClientRect(); right.scrollTop = right.scrollHeight; return [rect('.view').height >= innerHeight * .3, rect('#right').bottom <= rect('footer').top + 1, rect('#right .body').bottom <= rect('#right').bottom + 1]; });
+      assert.deepEqual(at, [true, true, true]);
+    }, { page: changed((d) => { d.slides[4].reasons = Array.from({ length: 14 }, (_, i) => `개선 ${i + 1}: 필요한 승인 기록이 없어 만들지 못함`); }), viewport: { ...WIDE, h: 700 } });
+  });
+
   test('E10: the layout follows the screen of each slide, and so does the size of the window', () => briefing(async (r) => {
     const look = () => r.page.run(() => { const [a, b] = [...document.querySelectorAll('.view')].map((v) => v.getBoundingClientRect()), l = document.getElementById('left').getBoundingClientRect(), i = document.querySelector('.view img.on').getBoundingClientRect(); return { phone: document.body.classList.contains('phone'), tall: a.height > a.width, beside: l.right <= a.left + 1, below: l.top >= a.bottom - 1, fits: Math.abs(a.width - 4 - i.width) < 2, same: a.width === b.width }; });
     const wide = { phone: false, tall: false, beside: false, below: true, fits: true, same: true }, phone = { phone: true, tall: true, beside: true, below: false, fits: true, same: true };

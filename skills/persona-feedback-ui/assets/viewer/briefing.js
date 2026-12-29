@@ -100,6 +100,7 @@
       } else if (side === 'cur') $('left').style.setProperty('--tail', said ? `${clamp((said[0] + said[2] / 2 - x) * scale, 34, v.clientWidth - 34)}px` : '');
     });
   }
+  const FIRST = 2; // more observations of real users would take the room of the two screens; the record has all of them
   /** What the slide says about the current screen: an opinion, or how the screen is. The first slide tells of the run too. */
   function leftOf(s, i) {
     const bubble = el('div', 'bubble'), who = el('p', 'who'), rest = el('div', 'plain');
@@ -108,7 +109,7 @@
       bubble.append(el('blockquote', '', s.opinion.text), who);
       if (s.opinion.unplaced) rest.append(el('p', 'seen', s.opinion.unplaced));
     } else rest.append(el('p', 'head', s.now));
-    if (i === 0) rest.append(...(testAnswer ? [el('p', 'seen test', testAnswer)] : []), ...observations.map((o) => el('p', 'seen', `실제 사용자 관찰: ${o.text}`)));
+    if (i === 0) rest.append(...(testAnswer ? [el('p', 'seen test', testAnswer)] : []), ...observations.slice(0, FIRST).map((o) => el('p', 'seen told', `실제 사용자 관찰: ${o.text}`)), ...(observations.length > FIRST ? [el('p', 'seen', `실제 사용자 관찰 ${observations.length}건 가운데 ${FIRST}건. 모두 검토 기록에 있음`)] : []));
     return [...(s.opinion ? [bubble] : []), ...(rest.firstChild ? [rest] : [])];
   }
   function rightOf(s) {
@@ -147,9 +148,9 @@
     $('prev').disabled = i === 0;
     $('next').disabled = i === slides.length - 1;
     if (innerWidth <= 860) scrollTo(0, 0);
-    history.replaceState(null, '', `${location.href.split('#')[0]}#${i + 1}`); // about:srcdoc#5 in reviews.html
     fit();
     aim(s);
+    try { history.replaceState(null, '', `${location.href.split('#')[0]}#${i + 1}`); } catch { /* a browser that counts these calls refuses some; the slide is there */ } // about:srcdoc#5 in reviews.html
   }
 
   // ---------- the window ----------

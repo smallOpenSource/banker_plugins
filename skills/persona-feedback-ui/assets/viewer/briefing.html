@@ -35,7 +35,8 @@ main { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax
 @keyframes mark { from { opacity: 0; } }
 .none { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 20px; text-align: center; color: var(--soft); }
 .still, .still * { transition: none !important; animation: none !important; }
-.say { min-height: 164px; padding: 18px 0 8px; }
+/* long words scroll here and leave room for the two screens */
+.say { min-height: 164px; max-height: 46vh; padding: 18px 0 8px; overflow: hidden auto; }
 /* an opinion is a speech bubble; its tail follows the place on the screen above */
 .bubble { position: relative; padding: 14px 22px 13px; background: var(--paper); border-radius: 14px; }
 .bubble::before { content: ""; position: absolute; left: var(--tail, 60px); top: -13px; border: 14px solid transparent; border-top: 0; border-bottom-color: var(--paper); translate: -50%; }
@@ -50,6 +51,7 @@ blockquote, .head { margin: 0; font-size: 26px; line-height: 1.38; font-weight: 
 .seen { margin: 10px 0 0; color: var(--soft); font-size: 16px; }
 .why { margin: 0 0 5px; color: var(--soft); font-size: 16px; }
 .plain > .seen:first-child { margin-top: 0; }
+.told { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .test { color: var(--now); font-weight: 700; }
 .body { margin: 7px 0 0; font-size: 18px; color: #33414d; text-wrap: pretty; }
 footer { display: flex; align-items: center; gap: 22px; padding: 10px 28px 16px; }
@@ -100,9 +102,9 @@ dialog::backdrop { background: rgba(23, 33, 43, .62); }
 /* two phones stand side by side in the middle with the words beside them; the bubble follows the height of its place */
 .phone main { grid-template-columns: minmax(0, 1fr) var(--pane, 420px) var(--pane, 420px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 24px; }
 .phone #left { grid-area: 1 / 1; } .phone .pane.now { grid-area: 1 / 2; } .phone .pane.new { grid-area: 1 / 3; } .phone #right { grid-area: 1 / 4; }
-.phone .say { min-height: 0; padding: calc(34px + var(--drop, 0px)) 0 0; overflow: hidden auto; }
+.phone .say { min-height: 0; max-height: none; padding: calc(34px + var(--drop, 0px)) 0 0; }
 .phone .bubble::before { left: auto; right: -13px; top: var(--tail, 40px); border: 14px solid transparent; border-right: 0; border-left-color: var(--paper); translate: 0 -50%; }
-.phone #left { overflow: visible; }
+.phone #left { margin-right: -14px; padding-right: 14px; } /* room for the tail, which a box that scrolls would cut */
 @media (max-height: 820px) {
   header { padding: 8px 20px 6px; } h1 { font-size: 19px; }
   main { padding: 0 20px; gap: 0 16px; } footer { padding: 4px 20px 10px; }
@@ -112,8 +114,8 @@ dialog::backdrop { background: rgba(23, 33, 43, .62); }
 @media (max-width: 860px) {
   body:not(.full) { overflow: auto; height: auto; min-height: 100%; }
   header { flex-wrap: wrap; gap: 2px 12px; padding: 10px 14px; } header .doc { margin-left: 0; width: 100%; }
-  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 0 14px; } .view { height: 44vh; } .say { min-height: 0; } .new.pane { order: 3; } #right { order: 4; }
-  .phone main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .phone main > * { grid-area: auto !important; } .phone .now.pane { order: 1; } .phone #left { order: 2; } .phone .say { padding-top: 14px; } .phone .bubble::before { left: 60px; right: auto; top: -13px; border: 14px solid transparent; border-top: 0; border-bottom-color: var(--paper); translate: -50%; } .text { padding: 14px 16px; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 0 14px; } .view { height: 44vh; } .say { min-height: 0; max-height: none; } .new.pane { order: 3; } #right { order: 4; }
+  .phone main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .phone main > * { grid-area: auto !important; } .phone .now.pane { order: 1; } .phone #left { order: 2; margin-right: 0; padding-right: 0; } .phone .say { padding-top: 14px; } .phone .bubble::before { left: 60px; right: auto; top: -13px; border: 14px solid transparent; border-top: 0; border-bottom-color: var(--paper); translate: -50%; } .text { padding: 14px 16px; }
   footer { position: sticky; bottom: 0; padding: 8px 14px; gap: 10px; background: var(--ground); } nav { display: none; } .count { margin: 0 auto; } #full { display: none; } .go, #next { min-width: 96px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
