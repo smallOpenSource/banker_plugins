@@ -119,13 +119,16 @@ function streakOf(r, observed, cycle, goals) {
   return streak.includes(cited) ? streak : [];
 }
 
+// The command of a record to run again: named by its gate and number, never written out (a shell may change it).
+const sameAs = (r) => ({ cmd: r.cmd, timeout: r.timeout, again: `${r.id}:${r.seq}` });
+
 // The runs the flaky-test class still needs: one row whose streak is long enough, with the goal's own command, is enough.
 function repeatsLeft(rows, observed, cycle, goals) {
   const left = rows.map((r) => {
     const streak = streakOf(r, observed, cycle, goals);
     const own = !goals.length || goals.some((g) => g.cmd === streak[0].cmd);
-    const { cmd, timeout } = own ? streak[0] : goals[0];
-    return { row: r.id, id: streak[0].id, need: Math.max(0, FLAKY_RUNS - (own ? streak.length : 0)), iter: cycle, cmd, timeout };
+    const from = own ? streak[0] : goals[0];
+    return { row: r.id, id: streak[0].id, need: Math.max(0, FLAKY_RUNS - (own ? streak.length : 0)), iter: cycle, ...sameAs(from) };
   }).sort((a, b) => a.need - b.need);
   return left.slice(0, 1).filter((x) => x.need > 0);
 }
@@ -194,13 +197,10 @@ function spentCycles(observed, gates, cycle) {
 function rerunsWanted({ gates, matrix }, observed, cycle, names) {
   const flaky = flakyOnly(gates.gates);
   if (!gates.ok && !flaky.length) return [];
-  const again = flaky.map((g) => {
-    const { cmd, timeout } = observed.filter((r) => r.id === g.id).pop();
-    return { id: g.id, need: g.need, iter: cycle, cmd, timeout };
-  });
+  const again = flaky.map((g) => ({ id: g.id, need: g.need, iter: cycle, ...sameAs(observed.filter((r) => r.id === g.id).pop()) }));
   const goal = matrix.missing.includes("flaky-test") && goalRuns(observed, names)[0];
   const next = Math.max(0, ...observed.map((r) => Number(/^scenario-(\d+)$/.exec(r.id)?.[1] || 0))) + 1;
-  const first = goal ? [{ id: `scenario-${next}`, need: FLAKY_RUNS, iter: cycle, cmd: goal.cmd, timeout: goal.timeout }] : [];
+  const first = goal ? [{ id: `scenario-${next}`, need: FLAKY_RUNS, iter: cycle, ...sameAs(goal) }] : [];
   return [...again, ...matrix.repeat.filter((r) => !again.some((g) => g.id === r.id)), ...first];
 }
 
@@ -212,9 +212,14 @@ function rerunsLeft(checks, wanted) {
 }
 
 // Each as a whole command to run `times` times as it is: the number after --iter is the cycle, never the count of runs.
-const quoted = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
-const runsOf = (wanted, d, repo) => wanted.map((r) => ({
-  times: r.need, command: `node ${quoted(join(dirname(fileURLToPath(import.meta.url)), "gate-evidence.mjs"))} run --dir ${quoted(d)} --id ${r.id} --cmd ${quoted(r.cmd)} --timeout ${r.timeout} --iter ${r.iter} --cwd ${quoted(repo)}`,
+// On Windows the shell is Git Bash or PowerShell, and a path is written as both read it: with /, and with a ' in it in "".
+function quoted(p, platform = process.platform) {
+  if (platform !== "win32") return `'${p.replaceAll("'", "'\\''")}'`;
+  const path = p.replaceAll("\\", "/");
+  return path.includes("'") ? `"${path}"` : `'${path}'`;
+}
+export const runsOf = (wanted, d, repo, platform) => wanted.map((r) => ({
+  times: r.need, command: `node ${quoted(join(dirname(fileURLToPath(import.meta.url)), "gate-evidence.mjs"), platform)} run --dir ${quoted(d, platform)} --id ${r.id} --again ${r.again} --iter ${r.iter} --cwd ${quoted(repo, platform)}`,
 }));
 
 const todoOf = (rerun, cycle) => (rerun.length ? `고칠 것이 없고 흔들림 재실행만 남음. 순환 번호를 올리지 않고 같은 작업 트리에서 \`gate-evidence.mjs run\` 을 \`--iter ${cycle}\` 로 더 돌림: ${rerun.map((g) => `${g.id} ${g.need}번`).join(", ")}. \`runs\` 의 \`command\` 를 \`times\` 번 글자 그대로 돌림. ${rerun.filter((g) => g.row).map((g) => `${g.row} 행의 evidenceRef 는 ${g.id} 의 마지막 기록 번호로 둠. `).join("")}그 뒤 status 를 다시 봄` : null);
@@ -322,7 +327,7 @@ async function resume(repo, ctx) {
   }
   const st = statusOf({ evidence: readEvidence(d), rows: readMatrix(d), gates: s.gates, fingerprint: snap.fingerprint });
   const { files: _files, ...shown } = s;
-  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, runs: runsOf(st.wanted, d, repo), ...shown }, 0];
+  return [{ ok: true, dir: d, resumed: true, cycle: st.cycle, nextCycle: st.rerun.length ? st.cycle : st.cycle + 1, todo: st.todo, runs: runsOf(st.wanted, d, repo, ctx.platform), ...shown }, 0];
 }
 
 // Whether a passed row's run left the repo alone: its record's command and harness name nothing of it, nor does `touches`.
@@ -361,7 +366,7 @@ async function status(o, ctx) {
   const c = await current(d, ctx);
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
   const { wanted, ...shown } = st;
-  return [{ ok: true, ...shown, runs: runsOf(wanted, d, c.state.repo), finished: c.state.finished }, st.complete ? 0 : 1];
+  return [{ ok: true, ...shown, runs: runsOf(wanted, d, c.state.repo, ctx.platform), finished: c.state.finished }, st.complete ? 0 : 1];
 }
 
 async function finish(o, ctx) {
@@ -370,13 +375,13 @@ async function finish(o, ctx) {
   const st = statusOf({ evidence: c.evidence, rows: c.rows, gates: c.state.gates, fingerprint: c.fingerprint });
   const refused = endAllowed(o.end, st, o.why);
   const again = END_RULES[o.end] === needsWhy ? `무엇에 막혔는지(본 오류나 모순과 그 자리)를 적어 다시 실행함: ${command("finish", d)} --end ${o.end} --why '<까닭>'` : st.todo;
-  if (refused) return [{ ok: false, refused, next: st.next, todo: again, runs: runsOf(st.wanted, d, c.state.repo), checks: st.checks }, 1];
+  if (refused) return [{ ok: false, refused, next: st.next, todo: again, runs: runsOf(st.wanted, d, c.state.repo, ctx.platform), checks: st.checks }, 1];
   const line = END_LINES[o.end](st.checks.maxCycles.spent, String(o.why || "").trim());
   writeState(d, { ...c.state, finished: { end: o.end, line, at: new Date().toISOString() } });
   return [{ ok: true, line, todo: `${join(d, "notes.md")} 에 아래 notes 의 꼴로 아는 것만, 항목마다 한 문장으로 적은 뒤 실행함: ${command("report", d)}`, notes: NOTES }, 0];
 }
 
-const command = (name, d) => `node '${fileURLToPath(import.meta.url)}' ${name} --dir '${d}'`;
+const command = (name, d) => `node ${quoted(fileURLToPath(import.meta.url))} ${name} --dir ${quoted(d)}`;
 const outsideOf = (d, rows) => rows.map((r) => r.cleanup).filter((p) => typeof p === "string" && p.trim() && !resolve(d, p).startsWith(d + sep));
 
 async function reportFor(d, ctx) {

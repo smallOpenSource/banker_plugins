@@ -10,8 +10,9 @@
  *        each iteration; seat-run's day rule never takes it (another name, another marker). init and run stop with
  *        not-a-git-tree when the repo (--cwd) is no git work tree: its fingerprint would see no change.
  *   node gate-evidence.mjs cleanup --dir <g>     that gate folder alone, once the run has its end word
- *   node gate-evidence.mjs run --dir <d> --id <id> (--cmd <command> --timeout <s> | --again <seq>) [--iter <n>] [--cwd <repo>]
- *        --again takes the command and the limit of that gate's record <seq>: PowerShell 5.1 takes each double quote out
+ *   node gate-evidence.mjs run --dir <d> --id <id> (--cmd <command> --timeout <s> | --again [<id>:]<seq>) [--iter <n>] [--cwd <repo>]
+ *        --again takes the command and the limit of that gate's record <seq>, or of the gate named before it (a
+ *        scenario that repeats the goal's own command: --id scenario-9 --again tests:3): PowerShell 5.1 takes each double quote out
  *        of a word it hands to a program, so a command written out again could run as another one.
  *        one command (one gate, never several joined), POSIX `sh -c`, Windows PowerShell 7 (pwsh) when on PATH,
  *        else 5.1, with an exit that keeps the command's code; its output on the descriptor of a new file
@@ -447,12 +448,13 @@ function cleanup(o, ctx) {
   return [{ ok: true, ...removeRunFolder(o.dir, ctx, [GATES_KIND]) }, 0];
 }
 
-// What to run: the command and limit given, or those of this gate's record --again names.
+// What to run: the command and limit given, or those of the record --again names: this gate's, or the gate's before the colon.
 function commandOf(o, d, id) {
   if (!("again" in o)) return { cmd: o.cmd, limit: whole(o.timeout, "timeout", 1, 86400) };
-  const seq = whole(o.again, "again", 1, 1e9);
-  const r = readEvidence(d).find((x) => x?.kind === "observed" && x.id === id && x.seq === seq);
-  if (!r) throw new Stop("no-record", `게이트 ${id} 의 실행 기록 ${seq} 이 없다. --cmd 와 --timeout 을 준다`, [d]);
+  const [, from = id, n] = /^(?:([^:]*):)?([^]*)$/.exec(o.again);
+  const seq = whole(n, "again", 1, 1e9);
+  const r = readEvidence(d).find((x) => x?.kind === "observed" && x.id === gateId(from) && x.seq === seq);
+  if (!r) throw new Stop("no-record", `게이트 ${from} 의 실행 기록 ${seq} 이 없다. --cmd 와 --timeout 을 준다`, [d]);
   return { cmd: r.cmd, limit: r.timeout };
 }
 

@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { CLASSES } from "./gate-evidence.mjs";
 import { buildReport, reportPlaces, saveReport } from "./uqa-report.mjs";
 import { harnessText, touchesRepo } from "./uqa-touch.mjs";
-import { MAX_CYCLES, endAllowed, goalGates, matrixCheck, staleCheck, statusOf } from "./uqa-run.mjs";
+import { MAX_CYCLES, endAllowed, goalGates, matrixCheck, runsOf, staleCheck, statusOf } from "./uqa-run.mjs";
 
 const RUN = fileURLToPath(new URL("./uqa-run.mjs", import.meta.url));
 const GATE = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
@@ -313,6 +313,33 @@ const call = (w, tool, args, input) => {
   return { code: r.status, json, stdout: r.stdout, stderr: r.stderr };
 };
 
+// A line run as it is in this system's shell (on Windows the one Claude Code has with no Git Bash).
+const inShell = (w, line) => (WIN ? spawnSync("powershell.exe", ["-NoProfile", "-Command", line], { encoding: "utf8", env: w.env })
+  : spawnSync("sh", ["-c", line], { encoding: "utf8", env: { ...w.env, PATH: `${dirname(NODE)}:${w.env.PATH}` } }));
+
+test("the goal's command with quotes runs again as a scenario, letter for letter, in a repo with a ' in its path", { skip: !HAS_GIT && "no git" }, (t) => {
+  const w = world(t);
+  const repo = join(w.dir, "it's repo");
+  mkdirSync(repo);
+  for (const a of [["-c", "init.defaultBranch=main", "init", "-q"], ["commit", "-q", "--allow-empty", "-m", "base"]]) spawnSync("git", ["-C", repo, ...a], { env: w.env });
+  const d = call(w, RUN, ["init", "--repo", repo, "--gates", "tests"]).json.dir;
+  const cmd = `${nodeCmd("-e")} "console.log('it' + 's')"`;
+  const first = call(w, GATE, ["run", "--dir", d, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", "1", "--cwd", repo]).json;
+  assert.deepEqual([first.verdict, first.cmd], ["pass", cmd]);
+  const { runs } = call(w, RUN, ["status", "--dir", d]).json;
+  assert.deepEqual([runs.length, runs[0].times], [1, 3]);
+  assert.match(runs[0].command, / --id scenario-1 --again tests:1 --iter 1 --cwd /);
+  const r = inShell(w, runs[0].command);
+  const again = JSON.parse(r.stdout);
+  assert.deepEqual([again.id, again.verdict, again.cmd, again.timeout, again.cwd], ["scenario-1", "pass", cmd, 30, first.cwd], r.stderr);
+});
+
+test("a path in a command to run is written for the shells of each system: sh, or Git Bash and PowerShell alike", () => {
+  const line = (d, repo, platform) => runsOf([{ id: "tests", need: 2, iter: 1, again: "tests:3" }], d, repo, platform)[0].command;
+  assert.match(line("/r/d", "/it's", "linux"), / --dir '\/r\/d' --id tests --again tests:3 --iter 1 --cwd '\/it'\\''s'$/);
+  assert.match(line("C:\\r\\d", "C:\\it's repo", "win32"), / --dir 'C:\/r\/d' --id tests --again tests:3 --iter 1 --cwd "C:\/it's repo"$/);
+});
+
 test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, then COMPLETE, report and cleanup", { skip: !HAS_GIT && "no git" }, (t) => {
   const w = world(t);
   writeFileSync(join(w.repo, "a.mjs"), "0;\n");
@@ -347,8 +374,8 @@ test("a whole run: init, gates through gate-evidence, rows, a refused COMPLETE, 
   const again = call(w, RUN, ["status", "--dir", d]).json;
   assert.deepEqual(again.rerun.map((x) => [x.id, x.need]), [[`scenario-${FLAKY + 1}`, 2]], "one run is not a flaky-test row's ground");
   assert.deepEqual([again.runs.length, again.runs[0].times, "wanted" in again], [1, 2, false]);
-  assert.match(again.runs[0].command, new RegExp(`^node '[^']*gate-evidence\\.mjs' run --dir '[^']*' --id scenario-${FLAKY + 1} --cmd .* --timeout 30 --iter 1 --cwd '[^']*'$`));
-  for (let k = 0; k < 2; k += 1) WIN ? scenario(1, FLAKY) : assert.equal(spawnSync("sh", ["-c", again.runs[0].command], { env: { ...w.env, PATH: `${dirname(NODE)}:${w.env.PATH}` } }).status, 0, "the command runs as it is");
+  assert.match(again.runs[0].command, new RegExp(`^node '[^']*gate-evidence\\.mjs' run --dir '[^']*' --id scenario-${FLAKY + 1} --again scenario-${FLAKY + 1}:\\d+ --iter 1 --cwd '[^']*'$`));
+  for (let k = 0; k < 2; k += 1) assert.equal(inShell(w, again.runs[0].command).status, 0, "the command runs as it is");
   assert.equal(call(w, RUN, ["status", "--dir", d]).json.complete, true);
   writeFileSync(join(w.repo, "fix.mjs"), "export {};\n");
   r = call(w, RUN, ["status", "--dir", d]);
@@ -482,7 +509,7 @@ test("the report's file: a stop names each place that failed, and an old part fi
 
 test("with no flaky-test row, status names its three runs under a new number and one cycle, once the gates pass", () => {
   const st = (verdict) => statusOf({ evidence: [obs("tests", 2, verdict, 1, { cmd: "npm test", timeout: 60 }), obs("scenario-4", 2, "pass", 2)], rows: [], gates: ["tests"], fingerprint: FP });
-  assert.deepEqual(st("pass").wanted, [{ id: "scenario-5", need: 3, iter: 2, cmd: "npm test", timeout: 60 }]);
+  assert.deepEqual(st("pass").wanted, [{ id: "scenario-5", need: 3, iter: 2, cmd: "npm test", timeout: 60, again: "tests:1" }]);
   assert.deepEqual([st("pass").rerun, st("pass").todo], [[], null], "the matrix is still to be filled");
   assert.deepEqual(st("fail").wanted, [], "a gate to fix comes first");
 });

@@ -272,6 +272,11 @@ test("--again runs the command and the limit of that gate's record, letter for l
   for (const args of [["lint", "--again", "1"], ["tests", "--again", "9"]]) assert.deepEqual([again(...args).code, again(...args).json.stop], [3, "no-record"], args.join(" "));
   for (const args of [["--again", "1", "--cmd", "x"], ["--again", "1", "--timeout", "5"], ["--again", "0"], ["--again", "x"]]) assert.equal(again("tests", ...args).code, 2, args.join(" "));
   assert.equal(evidence(w).length, 2, "a refused one ran nothing");
+  const named = again("scenario-3", "--again", "tests:2", "--iter", "2").json;
+  assert.deepEqual([named.id, named.cmd, named.timeout, named.seq, named.verdict], ["scenario-3", cmd, 30, 3, "pass"], "another gate's record, by its name");
+  assert.deepEqual(again("tests", "--again", "scenario-3:1").json.stop, "no-record");
+  for (const v of [":1", "tests:", "Bad Id:1", "tests:1:1"]) assert.equal(again("tests", "--again", v).code, 2, v);
+  assert.equal(evidence(w).length, 3);
 });
 
 // H1: one gate folder for the whole run, made by init before the baseline, kept across the iterations, removed once.
