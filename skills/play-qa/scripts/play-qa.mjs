@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { list, missingRows, narrowProblem, planProblems, playsIn, readPlan, wayName } from './plan.mjs';
 import { DEVICES, browserPath, firstOpen, openBrowser } from './player.mjs';
-import { bugHint, cellsOf, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem, wornHint } from './report.mjs';
+import { bugHint, cellsOf, doubt, freshen, lapse, lookOutcome, lookProblem, measuredWords, noteDoubt, noteShown, noteWritten, outcome, reportText, sendLines, verdictProblem, wornHint } from './report.mjs';
 import { serveGame } from './site.mjs';
 import { nextWork, readState, retryFailed, workOn, writeState } from './work.mjs';
 
@@ -165,8 +165,9 @@ function report(argv) {
   const missing = lost.starts.concat(lost.others);
   if (missing.length) { say(NEXT, '빠진 줄이 있어 보고 글을 내지 않음. plan.json 에 더하고 run 을 실행함', rowLines(plan, missing)); return 1; }
   if (nextWork(plan, state)) { say(NEXT, '아직 해 보지 않은 일이 있음. ' + command('run', dir)); return 1; }
-  const outs = plan.rows.map((r) => lapse(freshen(outcome(r, plan, state), state), state)), bad = outs.map((o) => [o, verdictProblem(o)]).filter(([, p]) => p);
+  const outs = doubt(plan.rows.map((r) => lapse(freshen(outcome(r, plan, state), state), state)), state), bad = outs.map((o) => [o, verdictProblem(o)]).filter(([, p]) => p);
   noteShown(outs, state, bad.filter(([o, p]) => o.worn.length && p === wornHint(o)).map(([o]) => o));
+  noteDoubt(bad.filter(([o, p]) => p === o.recheck).map(([o]) => o), state);
   writeState(dir, state);
   const pictures = (o) => o.sheets.map((s) => '\n    그림: ' + s.file).join(''), looks = plan.looks.map((l) => lookOutcome(l, state)).map((o, i) => [o, lookProblem(o), i + 1]).filter(([, p]) => p);
   const all = bad.map(([o, p]) => o.row.n + '번 줄: ' + p + pictures(o)).concat(looks.map(([o, p, i]) => 'looks 의 ' + i + '번째: ' + p + pictures(o)));
