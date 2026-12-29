@@ -117,7 +117,9 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
 고르며, 끝난 서브에이전트를 `SendMessage` 로 다시 부르는 데도 flag 가 필요 없다.
 - `Workflow` 가 없으면 메인 세션이 순서를 관리한다. Pro 요금제는 `/config` 의 Dynamic workflows 에서 켠다.
   `"disableWorkflows": true` 나 `CLAUDE_CODE_DISABLE_WORKFLOWS=1` 이 있으면 꺼진 것이다.
-- **Agent Teams 는 선택이다.** 서로 대화하는 별도 세션의 팀을 사용자가 원할 때만 `settings.json` 의 `env` 에 병합한다:
+- **Agent Teams 는 선택이다.** 서로 대화하는 별도 세션의 팀을 사용자가 원할 때만 `$CLAUDE_CONFIG_DIR/settings.json`(없으면 `~/.claude/settings.json`, Windows 는
+  `%USERPROFILE%\.claude\settings.json`)의 `env` 에 이 키만 더하고 고친 절대 경로를 적는다. 있던 키는 그대로 두고, JSON 이 깨져 있으면
+  고치지 않고 알린다. `%APPDATA%\Claude` 와 `~/Library/Application Support/Claude` 는 Claude Desktop 의 폴더라 Claude Code 가 읽지 않는다:
 ```json
 { "env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1" } }
 ```
@@ -164,7 +166,7 @@ python3 "<찍힌 경로>/meta-harness/scripts/install_harness.py" install --scop
    안 보이면 Codex 를 다시 시작한다.
 3. **산출물**: 사용자가 하네스 구축까지 시켰을 때만 `ls -la .claude/agents .claude/skills` 로 파일이 실제 생성됐는지.
    시키지 않았으면 "설치만 확인, 하네스 생성 미확인" 으로 적는다.
-4. **Agent Teams**: 켰을 때만 `settings.json` 의 값을 확인한다. 팀원이 실제로 떴는지는 새 대화형 세션에서만 볼 수 있다.
+4. **Agent Teams**: 켰을 때만 위의 자리에서 고친 `settings.json` 을 다시 읽어 값을 확인한다. 팀원이 실제로 떴는지는 새 대화형 세션에서만 볼 수 있다.
 
 보고는 5필드로 한다: **감지(버전·기존흔적) · 설치(플러그인 or meta-harness) · 구성(Agent Teams 를 켰는지) ·
 검증(본 것과 못 본 것) · 알릴 것**. 실패·불명확은 정직 보고(가짜 성공 금지).

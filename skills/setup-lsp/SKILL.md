@@ -17,40 +17,19 @@ symbol/type/reference 기반 코드 탐색(grep 대체)을 위해 언어별 lang
 - **Claude Code (OMC)** - 네이티브 `lsp_*` MCP 도구(`lsp_servers`·`lsp_goto_definition`·`lsp_find_references`·`lsp_hover`·`lsp_document_symbols` 등) 또는 `typescript-lsp@claude-plugins-official` 플러그인이 **PATH 의 서버 바이너리를 직접 구동**한다. **브리지 불필요** → §6·§7-Codex 는 건너뛰고 §2~§5 설치 후 §7-Claude 만 수행.
 - **Codex (OMX)** - `codex-lsp-bridge` 를 `$CODEX_HOME/config.toml`(기본 `~/.codex/config.toml`)의 `[mcp_servers.lsp_bridge]` 에 등록해 `lsp_bridge` tool 로 노출. §2~§7 전부 수행.
 
-먼저 §0 에서 **어느 런타임인지 감지**하고 해당 경로만 실행한다(둘 다 있으면 둘 다).
+먼저 §0 에서 **어느 런타임인지 감지**하고 거기 나온 `할 일:` 의 절을 모두 한다(둘 다 있으면 둘 다).
 
 ## 0. 감지 (먼저, 추정 금지)
+프로젝트 폴더에서 이 한 줄을 그대로 돌린다. 볼 것을 골라 따로 짓지 않는다. `<S>` 는 이 스킬 폴더의 절대 경로다.
 ```bash
-[ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"; uname -m
-# 런타임
-command -v claude >/dev/null && echo "runtime: claude(OMC)" || echo "claude 없음"
-command -v codex  >/dev/null && echo "runtime: codex(OMX)"  || echo "codex 없음"
-# 선행 런타임 (§1 preflight 대상)
-command -v npm  >/dev/null && echo "npm=$(npm -v)"           || echo "npm 없음 → setup-node"
-command -v pipx >/dev/null && echo "pipx=$(pipx --version)"  || echo "pipx 없음 → setup-python"
-command -v java >/dev/null && java -version 2>&1 | head -1   || echo "java 없음 → setup-java"
-# 이미 설치된 서버
-for c in vtsls basedpyright-langserver ruff bash-language-server jdtls codex-lsp-bridge; do
-  command -v $c >/dev/null && echo "✓ $c" || echo "✗ $c"
-done
-# 프로젝트 언어 (--lang 미지정 시 이 결과로 선택). 표시 파일이 하나만 있어도 그 언어다
-has() { [ -n "$(find "$@" 2>/dev/null)" ]; }     # `ls a b` 는 하나라도 없으면 실패하므로 쓰지 않음
-has tsconfig.json package.json -maxdepth 0 && echo "lang: ts"
-{ has pyproject.toml setup.py -maxdepth 0 || has . -maxdepth 1 -name '*.py'; } && echo "lang: py"
-has . -maxdepth 1 -name '*.sh' && echo "lang: bash"
-has pom.xml build.gradle build.gradle.kts -maxdepth 0 && echo "lang: java"
-has src/main/resources -maxdepth 1 -name 'application.*' && echo "lang: spring"
+bash "<S>/scripts/detect.sh"
 ```
-> Windows(PowerShell): 명령은 `Get-Command claude,codex,npm,pipx,java -ErrorAction SilentlyContinue` 로 본다. jdtls 는 `jdtls.bat`. 언어는 아래 블록으로 본다(`Test-Path a, b` 는 참과 거짓의 목록을 내므로 `if` 에 그대로 넣으면 늘 참이다):
-
+Windows PowerShell 은 이 한 줄이다.
 ```powershell
-# 프로젝트 언어
-if ((Test-Path tsconfig.json, package.json) -contains $true) { 'lang: ts' }
-if ((Test-Path pyproject.toml, setup.py, *.py) -contains $true) { 'lang: py' }
-if (Test-Path *.sh) { 'lang: bash' }
-if ((Test-Path pom.xml, build.gradle, build.gradle.kts) -contains $true) { 'lang: java' }
-if (Test-Path src/main/resources/application.*) { 'lang: spring' }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"
 ```
+- 마지막의 `할 일:` 이 이번에 할 절이다. 다른 스킬(`setup-python` 등)을 부르고 돌아와도 남은 절을 이어서 한다.
+- 서버가 있었는지는 `답에 그대로 옮길 줄:` 의 글로만 답한다. 보지 않은 것을 없다고 적지 않는다.
 
 ### 네트워크 확인 (내려받기 전)
 

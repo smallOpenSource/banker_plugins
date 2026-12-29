@@ -782,3 +782,13 @@ test("a test whose shell or tool is missing is skipped by name, not left out", (
   for (const l of ['["/bin/bash", "/bin/zsh"].filter(existsSync)', "['/bin/sh'].filter((f) => existsSync(f))", '["bash", PS && "powershell"].filter(Boolean)', "  if (!PS) return;", 'if (PS) test("x", () => {', 'if (spawnSync("mkfifo", [f]).status !== 0) return;']) assert.ok(LEFT_OUT.some((re) => re.test(l)), l);
   for (const l of ["RELS.filter((rel) => existsSync(join(root, rel)))", "[env.A, env.B].filter(Boolean)", 'if (spawnSync("mkfifo", [f]).status !== 0) return t.skip("no mkfifo");', "if (!needPython(t, python)) return;"]) assert.ok(!LEFT_OUT.some((re) => re.test(l)), l);
 });
+
+// "merge into `settings.json`" named no folder, and Codex made a new one in Claude Desktop's folder and called the
+// Claude Code setting done (2026-12-28). A line that has a settings file written says which one.
+const WRITES_SETTINGS = /`(?:settings|settings\.local)\.json`[^\n|.]*(?:병합|더한다|더하고|추가한다|추가하|넣는다|기록한다)/;
+const NAMES_FOLDER = /<설정 폴더>|CLAUDE_CONFIG_DIR|~\/\.claude\/|USERPROFILE|그 파일|\.claude\/settings/;
+test("no skill doc has a settings.json written without saying in which folder", () => {
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f));
+  assert.deepEqual(docs.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (WRITES_SETTINGS.test(l) && !NAMES_FOLDER.test(l) ? [`${f}:${i + 1}: ${l.trim().slice(0, 160)}`] : []))), []);
+  for (const l of ["**Claude Code** - `settings.json` 에 기존 키를 보존하며 병합:", "사용자가 원할 때만 `settings.json` 의 `env` 에 병합한다:"]) assert.ok(WRITES_SETTINGS.test(l) && !NAMES_FOLDER.test(l), l);
+});

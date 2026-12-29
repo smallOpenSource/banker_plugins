@@ -315,18 +315,11 @@ test("브리지 등록은 Windows 의 홈(C:\\Users\\...)에서도 슬래시 경
   }
 });
 
-// 0절의 프로젝트 언어 감지. 언어의 표시 파일이 하나만 있어도 찾아야 한다
+// 0절의 감지. 언어의 표시 파일이 하나만 있어도 찾아야 한다
 const LANGS = {
   ts: ["tsconfig.json", "package.json"], py: ["pyproject.toml", "setup.py", "main.py"], bash: ["run.sh"],
   java: ["pom.xml", "build.gradle", "build.gradle.kts"], spring: ["src/main/resources/application.yml", "src/main/resources/application.properties"],
 };
-// 제목 줄(# 프로젝트 언어)부터 그 코드 블록의 끝까지
-function langBlock(fence) {
-  const found = [...SKILL.matchAll(new RegExp("```" + fence + "\\n([\\s\\S]*?)\\n```", "g"))].map((m) => m[1]).filter((b) => b.includes("# 프로젝트 언어"));
-  assert.equal(found.length, 1, `언어 감지 ${fence} 블록이 하나 있어야 함`);
-  return found[0].slice(found[0].indexOf("# 프로젝트 언어"));
-}
-
 function checkLangs(kind, run) {
   const dir = (files) => {
     const d = mkdtempSync(join(root, `lang-${kind}-`));
@@ -344,24 +337,44 @@ function checkLangs(kind, run) {
   assert.deepEqual(langs(["README.md", "sub/main.py", "sub/pom.xml"]), [], "하위 폴더의 파일은 세지 않음");
 }
 
-test("프로젝트 언어 감지(bash): 표시 파일이 하나만 있어도 그 언어를 찾는다", { skip: BASH ? false : "Git Bash 가 없음" }, () => {
-  const script = langBlock("bash");
-  checkLangs("sh", (cwd) => spawnSync(BASH, ["-c", script], { cwd, encoding: "utf8" }));
-});
-
-// macOS 의 기본 셸. 맞는 파일이 없는 glob 을 만나면 명령이 멈추는 셸이라 따로 잰다
-const ZSH = "/bin/zsh";
-test("프로젝트 언어 감지(zsh): 맞는 파일이 없어도 멈추지 않는다", { skip: existsSync(ZSH) ? false : "zsh 가 없음(macOS 박스에서 돎)" }, () => {
-  const script = langBlock("bash");
-  checkLangs("zsh", (cwd) => spawnSync(ZSH, ["-f", "-c", script], { cwd, encoding: "utf8" }));
-});
-
 const PWSH = WIN ? join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : (process.env.PATH ?? "").split(delimiter).map((d) => join(d, "pwsh")).find(existsSync);
-test("프로젝트 언어 감지(PowerShell): 표시 파일이 하나만 있어도 그 언어를 찾는다", { skip: PWSH ? false : "PowerShell 이 없음(Windows 박스에서 돎)" }, (t) => {
-  const ps = pwshEnv();
+// 263r: 모델이 감지 블록을 줄여 돌려, 보지 않은 jdtls 를 없다고 하고 Codex 브리지를 할지 물었다. 블록 대신 스크립트를 부름
+const DETECT = ["sh", "ps1"].map((ext) => fileURLToPath(new URL(`scripts/detect.${ext}`, import.meta.url)));
+/** 가짜 도구만 있는 PATH 와 임시 홈에서 감지를 돌림. tools 는 이름마다 낼 글 */
+function detector(t, kind, tools) {
+  const ps = pwshEnv(), bin = join(ps.home, "bin");
   t.after(() => rmSync(ps.home, { recursive: true, force: true }));
-  const script = langBlock("powershell").replace(/^#.*\n/, "");
-  checkLangs("ps", (cwd) => spawnSync(PWSH, ["-NoProfile", "-NonInteractive", "-Command", script], { cwd, env: ps.env, encoding: "utf8" }));
+  mkdirSync(bin);
+  for (const [name, said] of Object.entries(tools)) writeFileSync(join(bin, name + (WIN ? ".cmd" : "")), WIN ? `@echo noise 1>&2\r\n@echo ${said}\r\n` : `#!/bin/sh\necho noise >&2\necho '${said}'\n`, { mode: 0o755 });
+  const sys = WIN ? [join(process.env.SystemRoot, "System32"), join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0")] : [];
+  if (!WIN) for (const c of ["uname", "find", "head", "dirname"]) symlinkSync((process.env.PATH ?? "").split(delimiter).map((d) => join(d, c)).find(existsSync), join(bin, c));
+  const [sh, ps1] = DETECT, [cmd, args] = kind === "ps1" ? [PWSH, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", ps1]] : [WIN ? BASH : "/bin/bash", [sh.replaceAll("\\", "/")]];
+  return { home: ps.home, go: (cwd) => spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...ps.env, HOME: ps.home, USERPROFILE: ps.home, PATH: [bin, ...sys].join(delimiter) } }) };
+}
+const SKIPS = { sh: BASH ? false : "Git Bash 가 없음", ps1: PWSH ? false : "PowerShell 이 없음(Windows 박스에서 돎)" };
+for (const [kind, skip] of Object.entries(SKIPS)) {
+  test(`감지(${kind}): 표시 파일이 하나만 있어도 그 언어를 찾는다`, { skip }, (t) => checkLangs(kind, detector(t, kind, {}).go));
+
+  test(`감지(${kind}): 있는 것과 없는 것을 빠짐없이 내고, 런타임에 맞는 할 일을 냄`, { skip }, (t) => {
+    const says = (tools, before = () => {}) => { const d = detector(t, kind, tools); before(d.home); const r = d.go(d.home); assert.equal(r.status, 0, r.stderr); return r.stdout.trim().split(/\r?\n/); };
+    const both = says({ claude: "", codex: "", npm: "11.0.1", ruff: "", jdtls: "" }, (home) => { const d = join(home, ".local", "spring-boot-ls", "language-server"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "spring-boot-language-server.jar"), ""); });
+    for (const line of ["runtime: claude(OMC)", "runtime: codex(OMX)", "npm=11.0.1", "pipx 없음. 먼저 setup-python", "java 없음. 먼저 setup-java"]) assert.ok(both.includes(line), line + "\n" + both.join("\n"));
+    assert.deepEqual(both.slice(-3), [
+      "답에 그대로 옮길 줄: 설치 전에 PATH 에 있던 것: ruff, jdtls, Spring Boot LS. PATH 에 없던 것: vtsls, bash-language-server, basedpyright-langserver, codex-lsp-bridge(Spring Boot LS 는 ~/.local/spring-boot-ls 를 봄)",
+      "할 일: 1~5절, 6절과 7-Codex(브리지를 깔고 등록), 7-Claude, 검증까지 이 차례로 모두",
+      "브리지도 이 스킬의 일이라 할지 답에서 묻지 않고 함(도구의 승인 창은 그대로 따름). 사용자가 브리지를 빼라고 직접 말했을 때만 뺌"]);
+    assert.equal(says({ claude: "" }).at(-1), "할 일: 1~5절, 7-Claude, 검증까지 이 차례로 모두");
+    assert.equal(says({ codex: "" }).at(-2), "할 일: 1~5절, 6절과 7-Codex(브리지를 깔고 등록), 검증까지 이 차례로 모두");
+    assert.match(says({}).at(-1), /^할 일: claude 와 codex 를 PATH 에서 찾지 못함\./);
+  });
+}
+
+test("0절은 감지를 스크립트 한 줄로만 부르고, 두 스크립트가 보는 서버가 같음", () => {
+  const part = SKILL.slice(SKILL.indexOf("## 0. 감지"), SKILL.indexOf("### 네트워크 확인"));
+  assert.deepEqual([...part.matchAll(/```\w+\n([\s\S]*?)\n```/g)].map((m) => m[1]), ['bash "<S>/scripts/detect.sh"', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"']);
+  const [sh, ps1] = DETECT.map((f) => readFileSync(f, "utf8"));
+  assert.ok(ps1.startsWith("\ufeff"), "PowerShell 5.1 은 BOM 이 없으면 한글을 깨뜨림");
+  assert.deepEqual([...(/^foreach \(\$c in (.*?)\) \{/m.exec(ps1)[1]).matchAll(/'([\w-]+)'/g)].map((m) => m[1]), /^for c in (.*?);/m.exec(sh)[1].split(" "));
 });
 
 // 5절의 jdtls 블록을 임시 홈에서 가짜 curl, sha256sum, mv 로 돌린다. 내려받지 않는다

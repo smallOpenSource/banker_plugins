@@ -882,6 +882,10 @@
 - `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
 - `audit-security`: 한 도구만 찾은 지적이 있는데 보고서가 "모든 finding 이 2개 이상 도구로 합의" 라고 적던 것. 이제 지적 표가 심각도와 찾은 도구를 다른 칸에 두고, 도구가 하나면 그 행에 `needs-review` 를 적는다. 소스를 직접 읽은 것은 도구로 세지 않는다. 프로젝트를 훑다가 키가 든 파일을 출력하지 않도록, 본문은 시크릿 검사 뒤에 걸리지 않은 파일만 읽는다.
 - `ralph-qa`: 앞 반복의 blocker 대로 고친 것을 다음 반복의 좌석이 "기존 동작이 깨졌다" 며 되돌리라고 해, 반복 한도를 다 쓰고 판정 없이 끝나던 것. 이제 요청, 수용 기준, 저장소 문서의 문장대로 바뀐 동작은 blocker 가 아니고, 그 문장은 앞 반복의 blocker 보다 앞선다. 앞 반복의 요구를 출처-독립이 아닌 좌석에게 보이고, 부딪친 두 기준은 `report` 가 `알림: 사용자가 정할 것` 줄로 싣는다.
+- `setup-pwsh`: Codex 가 Claude Desktop 의 폴더(`%APPDATA%\Claude`)에 `settings.json` 을 만들고 Claude Code 의 Git Bash 경로를 설정했다고 한 것. 이제 `scripts/git-bash-path.ps1` 이 Claude Code 가 읽는 자리에 그 키만 더하고 다시 읽어 확인한다. 이미 있는 다른 값과 깨진 JSON 은 바꾸지 않고 알린다. Windows Terminal 이 깔리지 않았을 때 답에 적을 줄도 정했다.
+- `setup-lsp`: Claude Code 와 Codex 가 다 있는 PC 에서 Codex 브리지를 하지 않고 할지 묻던 것과, 보지 않은 서버를 없다고 적던 것. 이제 `scripts/detect.sh`, `detect.ps1` 이 있는 것, 없는 것, 할 일을 모두 낸다.
+- `setup-harness-factory`: Agent Teams 를 켤 때 고칠 `settings.json` 의 자리가 적혀 있지 않던 것. 이제 자리를 적는다.
+- 설치 확인 훅: 답을 다시 쓰게 한 뒤 앞 답의 사용자가 할 일(`/reload-plugins` 등)과 남은 것이 사라지던 것. 이제 그것도 다시 적게 한다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
