@@ -240,7 +240,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     assert.ok(got.outs[3].hung >= 2 && got.outs[3].sheets.length === 1, got.log);
     const ok = await reported(got, { 1: { verdict: "됨", because: "Press Enter 글이 사라짐" }, 2: { verdict: "됨" }, 3: { verdict: "결함" } });
     assert.equal(ok.code, 0, ok.text);
-    assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]*하고 나면 게임이 멈춤/);
+    assert.match(ok.text, /실제 결함: 1건[^]*왼쪽 키[^\n]* 뒤에 게임이 멈춤/);
   });
 
   test("페이지만 밀린 Space 는 됨 이 되지 않고 들어가는 방법도 아님. 밀리면서 게임도 답한 키는 바뀜으로 잼", { timeout: 1_500_000 }, async () => {
@@ -317,6 +317,14 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const got = await play("long", `${base}/long`, "phone", { guide: ["Tap to start", "Drag up to move"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [line(1, "start", { tap: [360, 640] }), line(2, "move", { drag: [[90, 900], [90, 500]] })] });
     assert.match(got.log, /2번 줄[^\n]*\n[^\n]*밀렸을 뿐[^\n]*그러나 끌기 [^\n]* 때는 바뀜/);
     assert.match((await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "끌어도 움직이지 않음" } })).text, /고칠 것 1건[^]*2번 줄: do 의 시작 자리가 게임 화면 밖/);
+  });
+
+  test("게임 화면 밖을 짚은 more 의 탭 때문에 멀쩡한 게임의 탭을 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {
+    const got = await play("long-tap", `${base}/long`, "phone", { guide: ["Tap to start"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [{ n: 1, device: "phone", kind: "start", guide: 1, do: { tap: [360, 640] }, more: [{ tap: [360, 1100] }], expect: "시작됨" }] });
+    assert.match(got.log, /탭 \(360, 1100\) [^\n]*그대로[^\n]*게임 화면 밖을 짚었음/);
+    assert.match((await reported(got, { 1: { verdict: "결함", because: "빈 아래쪽을 탭하면 시작되지 않음" } })).text, /고칠 것 1건[^]*1번 줄: more 의 탭 \(360, 1100\) [^\n]*게임 화면 밖/);
+    const ok = await reported(got, { 1: { verdict: "됨", because: undefined } });
+    assert.match(ok.text, /실제 결함: 0건/);
   });
 
   test("바탕이 한 색인 게임에서 화면 안을 탭한 결함은 게임 화면 밖이라며 돌려보내지 않음", { timeout: 1_500_000 }, async () => {

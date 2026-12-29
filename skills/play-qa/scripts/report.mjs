@@ -18,12 +18,21 @@ function watched(way, state) {
 }
 function pressed(way, state) {
   const probe = state.probes[way.id], ready = good(state.runs[way.id]).length > 1 && good(state.controls[controlId(way)]).length > 0;
-  return { way, ready, j: ready ? judge(way, state) : null, tried: probe && probe.ok ? probe.tried : [], sheets: list(state.sheets[way.id] && state.sheets[way.id].sheets) };
+  return { way, ready, outside: ready && good(state.runs[way.id]).every((r) => r.outside), j: ready ? judge(way, state) : null, tried: probe && probe.ok ? probe.tried : [], sheets: list(state.sheets[way.id] && state.sheets[way.id].sheets) };
 }
+/** 조작 앞뒤가 그대로이거나 페이지만 밀린 방법 */
+const unmoved = (d) => Boolean(d.j) && (d.j.changed === false || Boolean(d.j.scrolled));
 /** do 의 시작 자리가 게임 화면(캔버스) 밖이라 그대로였고 안에서 하니 바뀐 것. 그 방법의 이름, 아니면 빈 글 */
-function misplaced(d, state) {
-  const out = good(state.runs[d.way.id]).every((r) => r.outside), other = d.tried.find((t) => t.changed);
-  return out && d.j && (d.j.changed === false || d.j.scrolled) && other ? other.name : '';
+function misplaced([d, ...more]) {
+  const other = d.tried.find((t) => t.changed) || more.filter((m) => m.j && m.j.changed && !m.outside).map((m) => m.way).pop();
+  return d.outside && unmoved(d) && other ? other.name : '';
+}
+/** 게임 화면 밖을 짚어 게임에 닿지 않은 방법. 밖을 짚은 다른 방법이 되었으면 밖도 듣는 게임이라 아님 */
+const missed = (d, o) => d.outside && unmoved(d) && !o.ways.some((x) => x.outside && x.j.changed);
+/** 결함의 근거가 게임 화면 밖을 짚은 more 뿐인 줄의 그 방법들. 바뀐 방법이 있고, 안에서 그대로인 방법은 없을 때만 */
+function strays(o) {
+  const lost = o.ways.filter(unmoved);
+  return !o.left && o.ways.some((d) => d.j.changed) && lost.every((d) => missed(d, o)) ? lost.map((d) => d.way.name) : [];
 }
 const anyOf = (seen) => (seen.includes(true) ? true : seen.includes(null) ? null : false);
 const bare = (way) => ({ way, runs: [], shown: { every: 200 }, changes: [], other: [], events: [], frames: 0, sheets: [] });
@@ -53,7 +62,7 @@ export function outcome(row, plan, state) {
   if (!(score ? ready.length : done[0].ready)) return { row, error: failed[0] || '아직 해 보지 않음', retried: Boolean(state.retried && state.retried[ways[0].id]), ways: [], main: bare(ways[0]), sheets: [], tried: ways.map((w) => w.name) };
   const main = score ? mainOf(ready) : ready[0], sheets = mustSee(score, ready, main), extra = score ? main.sheets.filter((s) => !s.must) : [], tried = ready.flatMap((d) => [d.way.name, ...(d.tried || []).map((t) => t.name)]);
   const left = good(state.runs[main.way.id]).map((r) => r.left).find(Boolean) || '';
-  return { row, hung, froze, stuck, left, misplaced: score ? '' : misplaced(main, state), ways: ready, main, sheets, extra, code: sheets.map((s) => s.code).join(''), tried, changed: score ? anyOf(ready.map(scoreSeen)) : pressSeen(main) };
+  return { row, hung, froze, stuck, left, misplaced: score ? '' : misplaced(ready), ways: ready, main, sheets, extra, code: sheets.map((s) => s.code).join(''), tried, changed: score ? anyOf(ready.map(scoreSeen)) : pressSeen(main) };
 }
 
 // ---------- 잰 값을 말로 ----------
@@ -66,7 +75,7 @@ function toward({ dx, dy }) {
 }
 function pressedWords(d) {
   const j = d.j, moved = d.way.kind === 'move' ? j.moved.filter(Boolean).map(toward) : [];
-  const works = d.tried.find((t) => t.changed), but = works ? '. 그러나 ' + works.name + ' 때는 바뀜' : '';
+  const works = d.tried.find((t) => t.changed), but = (d.outside ? '. 게임 화면 밖을 짚었음' : '') + (works ? '. 그러나 ' + works.name + ' 때는 바뀜' : '');
   if (j.scrolled) return '페이지가 ' + j.scrolled + ' 화소 밀렸을 뿐(스크롤), 되돌려 보면 조작 앞뒤가 그대로. 게임이 답한 것이 아님' + but;
   if (j.split) return '같은 조작인데 ' + j.runs + '번 가운데 ' + j.hits + '번만 바뀌어 기계가 가르지 못함';
   if (j.changed === null) return '화면 거의 모두가 저절로 바뀌어 조작의 결과를 기계가 가를 수 없음';
@@ -87,8 +96,25 @@ export function cellsOf(o) {
   const went = start || j.moved.some((m) => !m) ? [] : [...new Set(j.moved.map(toward))], ways = new Set(went.map((w) => w.replace(/\d+/g, '')));
   return start ? ['처음 화면', ''] : ways.size === 1 && went[0] !== '제자리' ? ['조작하기 전 자리', went.join(' / ') + ' 옮겨 감'] : none;
 }
-/** 보고에 나갈 앞뒤 칸 */
-const cells = (o) => cellsOf(o).map((v, i) => v || o.row[['before', 'after'][i]]);
+/** 줄의 방법 말고 바뀐 자리들의 이름: 스크립트가 해 본 다른 자리와, 같은 조작의 다른 시작 줄에서 된 자리. 키는 자리가 없음 */
+function spotsOf({ row }, bad, rows) {
+  const kind = kindOf(row.do), near = row.kind === 'start' ? rows.filter((r) => r.kind === 'start' && r.device === row.device && r.verdict === '됨' && kindOf(r.do) === kind) : [];
+  return kind === 'key' ? [] : [...near.map((r) => wayName(r.do, r.device)), ...bad.flatMap((d) => d.tried).filter((t) => t.changed).map((t) => t.name)];
+}
+/** 결함인 조작 줄에서 방법마다 결과가 갈린 것 { bad: 그대로인 방법들의 이름, fine: 바뀐 방법들의 이름, own: do 도 그대로인지 }. 갈리지 않았으면 null. 반대쪽으로 간 키는 바뀌었어도 된 것이 아니라 가르지 않음 */
+function splitOf(o, rows = []) {
+  if (o.row.kind === 'score' || o.row.verdict !== '결함' || o.froze || o.left || wrongWay(o)) return null;
+  const bad = o.ways.filter((d) => unmoved(d) && !missed(d, o)), fine = [...new Set([...o.ways.filter((d) => d.j && d.j.changed).map((d) => d.way.name), ...spotsOf(o, bad, rows)])];
+  return bad.length && fine.length ? { bad: bad.map((d) => d.way.name), fine, own: bad.includes(o.ways[0]) } : null;
+}
+/** 보고에 나갈 앞뒤 칸. do 는 되고 more 의 자리만 안 된 결함은 안 된 것의 앞뒤를 적음 */
+function cells(o) {
+  const split = splitOf(o);
+  if (split && !split.own) return o.row.kind === 'start' ? ['처음 화면', '처음 화면 그대로'] : ['조작하기 전', '조작하기 전과 같음'];
+  return cellsOf(o).map((v, i) => v || o.row[['before', 'after'][i]]);
+}
+/** 보고에 나갈 한 것. 방법마다 갈린 결함은 안 된 것만 */
+const doneWords = (o) => (splitOf(o)?.bad || [wayName(o.row.do, o.row.device)]).join(' / ');
 /** 모델이 적어야 하는 앞뒤 칸의 이름 */
 export const ownCells = (o) => ['before', 'after'].filter((k, i) => !cellsOf(o)[i]);
 const placeOf = (b) => '[' + [b.x, b.y, b.w, b.h].join(', ') + ']';
@@ -142,8 +168,9 @@ const COVERED = '조작 앞뒤가 그대로로 쟀으나, 저절로 움직이는
 const firstOf = (rules) => (rules.find(([hit]) => hit) || [false, ''])[1];
 function pressedProblem(r, o) {
   const good = r.verdict === '됨', bad = r.verdict === '결함', why = reason(r), more = o.ways.slice(1).some((d) => pressSeen(d)), other = more || o.ways.some((d) => d.tried.some((t) => t.changed));
-  const covered = o.changed === false && o.ways[0].j.veiled;
+  const covered = o.changed === false && o.ways[0].j.veiled, lost = bad ? strays(o) : [];
   return firstOf([
+    [lost.length, 'more 의 ' + lost.join(', ') + ' 는 게임 화면 밖이라 게임에 닿지 않았음. 결함의 근거가 아님. more 에서 빼거나 게임 화면 안의 자리로 고치고 run 을 다시 실행함. 남은 방법이 안내대로 됐으면 verdict 는 됨'],
     [covered && (good || bad), why ? '' : COVERED],
     [good && o.changed === false && more, 'do 는 그대로이고 more 만 바뀌어 됨 이 아님. do 가 안내대로면 결함. do 의 자리를 잘못 짚었으면 do 를 고치고 run 을 다시 실행함'],
     [good && o.changed === false, '조작 앞뒤가 그대로라 됨 이 아님. 결함 이거나, 방법을 more 에 더해 다시 해 봄'],
@@ -332,19 +359,26 @@ function bugKey({ row, idle }, rows) {
   const places = [...new Set(peers.filter((r) => r.device === row.device && r.expect === row.expect).map(place))];
   return base + ' ' + row.expect + ' ' + places.indexOf(place(row));
 }
+/** 끝 글자의 받침에 맞춘 "으로는" 이나 "로는". 받침이 없거나 ㄹ 이면 "로는". 한글이 아닌 끝은 "키(ArrowLeft)" 뿐 */
+const by = (name) => name + (/[가-힣]$/.test(name) && ![0, 8].includes((name.charCodeAt(name.length - 1) - 0xac00) % 28) ? '으로는' : '로는');
+/** 조작 줄의 결함 제목. 방법마다 갈렸으면 안 된 자리와 바뀐 자리를 함께 말함 */
+function pressTitle(group, rows) {
+  const splits = group.map((o) => splitOf(o, rows)), fine = [...new Set(splits.flatMap((s) => (s ? s.fine : [])))];
+  const acts = [...new Set(group.flatMap((o, i) => (splits[i] ? splits[i].bad : shortName(o.row.do, o.row.device))))].join(', ');
+  return by(acts) + (group[0].row.kind === 'start' ? ' 시작되지 않음' : ' 안내대로 되지 않음') + (fine.length ? '. ' + fine.join(', ') + ' 때는 바뀜' : '');
+}
 function bugText(group, i, plan, state) {
   const [o] = group, r = o.row, devices = [...new Set(group.map((x) => nameOf(x.row.device)))].join(', '), enter = r.kind === 'start' ? '' : enterWords(o, state);
   const works = r.kind === 'start' ? [...new Set(plan.rows.filter((x) => x.kind === 'start' && x.verdict === '됨').map((x) => actName(x.do, x.device)))] : [];
-  const acts = r.kind === 'score' ? '' : [...new Set(group.map((x) => shortName(x.row.do, x.row.device)))].join(', ');
-  const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ': 하고 나면 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : acts + (r.kind === 'start' ? ': 해도 시작되지 않음' : ': 안내대로 되지 않음');
+  const what = o.idle ? '아무것도 하지 않아도 게임이 멈춤' : o.froze ? o.stuck.name + ' 뒤에 게임이 멈춤(그대로 두면 멈추지 않음)' : r.kind === 'score' ? (r.at ? '점수나 목숨 숫자가 안내대로 바뀌지 않음' : '이기고 지는 것이 안내대로 되지 않음') : pressTitle(group, plan.rows);
   const steps = ['게임을 새로 엶(' + devices + ')', ...(enter ? ['시작: ' + enter] : []), ...list(r.prep).map((a) => actName(a, r.device)),
-    o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + wayName(x.row.do, x.row.device)).join(' / ')];
+    o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + r.frame + '번 장(시작하고 약 ' + ((r.frame * o.main.shown.every) / 1000).toFixed(1) + '초 뒤)에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ')];
   return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - 되풀이할 순서: ' + steps.map((s, k) => k + 1 + ') ' + s).join(' '),
     '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(cells(o)[0]), '   - 뒤 그림: ' + shown(cells(o)[1]), '   - 잰 것: ' + measuredWords(o)]
     .concat(filled(basisOf(o)) ? ['   - 근거: ' + cell(basisOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
 }
 function tableOf(outs) {
-  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), wayName(o.row.do, o.row.device), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
+  const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), doneWords(o), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);
   return ['| 줄 | 기기 | 한 것 | 기대 | 앞 그림 | 뒤 그림 | 잰 것 | 판정 |', '|---|---|---|---|---|---|---|---|', ...rows.map((r) => '| ' + r.map(cell).join(' | ') + ' |')];
 }
 function unread(plan) {
