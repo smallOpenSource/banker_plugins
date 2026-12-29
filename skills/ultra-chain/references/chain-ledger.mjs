@@ -572,7 +572,7 @@ const mockGap = (dir) => {
   return seen && gapWords(seen) ? seen : null;
 };
 const mockBacks = (events) => events.slice(freshFrom("mock", events)).filter((e) => e.mockBack).length;
-const SHOW_IT = "보이지 않는 기대 출력은 그 명령 아래에 파일의 글 그대로 넣음";
+const SHOW_IT = "보이지 않는 기대 출력은 CLI 보기의 그 명령 아래에 파일의 글 그대로 넣음(CLI 보기가 없으면 mock/<view>.html 을 하나 더 만듦)";
 const mockTodo = (gap) => [`목업을 고침. ${gapWords(gap)}`, ...(gap.extra.length ? ["명령이 정말 내는 글이면 그 명령의 기대 파일(mock/expected/)에 넣고, 아니면 목업에서 지우고, 출력이 아닌 설명이면 <p> 로 옮김"] : []), ...(gap.hidden.length ? [SHOW_IT] : [])].join(". ");
 function checkMock(dir, stage) {
   if (stage !== "mock") return;

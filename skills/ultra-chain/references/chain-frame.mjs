@@ -8,6 +8,8 @@ import { inStateFolder } from "./chain-early.mjs";
 const EXPECTED = "mock/expected/";
 // An exit code or a list of fields is no text a page shows; one digit would be found anywhere.
 const NO_TEXT = /\.(code|exit|status|png|jpe?g|gif|webp|svg|pdf|html?)$|\.ignore\.json$/i;
+// What a command prints, as the skill names it. Any other expected file (.css, .csv, .xml) is one it writes: a page may show it, and need not.
+const PRINTED = /\.(?:stdout|stderr)$/i;
 const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'", nbsp: " " };
 const escaped = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 // How a text is compared: line ends alike, a no-break space as a space, nothing at the end.
@@ -145,8 +147,10 @@ function likeOf(files) {
 // what stands below a command or an expected text and is not told of it. One run drew two lines of a list that were in no
 // file, kept them in the "real" picture, and had it judged the same as the mock.
 function extraOn(units, places, files) {
-  const alike = likeOf(files);
-  const outside = (line, below) => line.left && !line.head && !ABOUT.test(line.left) && (alike(line.left) || (below && !line.told));
+  const printed = files.filter((f) => PRINTED.test(f.name));
+  const written = files.filter((f) => !printed.includes(f)).flatMap((f) => f.want.split("\n")).map((l) => l.trim());
+  const alike = likeOf(printed);
+  const outside = (line, below) => line.left && !line.head && !written.includes(line.left) && !ABOUT.test(line.left) && (alike(line.left) || (below && !line.told));
   const extra = [];
   let below = false, last = {}, part = 0;
   for (const line of linesOf(units, places)) {
@@ -155,7 +159,7 @@ function extraOn(units, places, files) {
     last = { program, more: /[\\`^]$/.test(line.text) };
     if (program) below = true;
     else if (outside(line, below)) extra.push(line.left);
-    else if (files.includes(line.file)) below = true;
+    else if (printed.includes(line.file)) below = true;
     else if (line.told && !line.file) below = false;
   }
   return extra;
@@ -180,7 +184,7 @@ export function viewsOf(dir) {
  * `paths`: the outputs of mock/expected from the run folder. `decode`: bytes to text.
  * { frames: [{ view, html, shown, changed }], others: [view], notShown: [name], hidden: [name], extra: [{ view, line }] };
  * `others` are views with no expected text on them (a web page, a drawing), `notShown` the texts no picture will show,
- * `hidden` those of them the mock should have shown, `extra` the lines of a mock in no expected file (extraOn).
+ * `hidden` those of them a command prints, which the mock should have shown, `extra` the lines of a mock in no expected file (extraOn).
  */
 export function framesOf(dir, paths, decode) {
   const files = filesOf(dir, paths, decode);
@@ -188,21 +192,20 @@ export function framesOf(dir, paths, decode) {
   const frames = [];
   const others = [];
   const extra = [];
-  const texts = wanted.filter((f) => !/\.json$/i.test(f.name));
   for (const view of viewsOf(dir)) {
     const html = decode(readFileSync(join(dir, "mock", `${view}.html`)));
     const units = unitsOf(html);
     // actual/<view>.html is then a real output that is compared, not a picture's page
     const own = paths.includes(`${EXPECTED}${view}.html`);
     const places = own ? [] : shownOn({ units, text: units.map((u) => u.ch).join("") }, wanted);
-    if (!own) extra.push(...extraOn(units, places, texts).map((line) => ({ view, line })));
+    if (!own) extra.push(...extraOn(units, places, wanted).map((line) => ({ view, line })));
     const shown = [...new Set(places.map((p) => p.file))];
     if (shown.length) frames.push({ view, html: filled(html, units, places), shown: shown.map((f) => f.name).sort(), changed: shown.filter((f) => f.got !== f.want).map((f) => f.name).sort() });
     else others.push(view);
   }
   const seen = new Set(frames.flatMap((f) => f.shown));
   return { frames, others, notShown: files.filter((f) => (f.want ? !seen.has(f.name) && !/\.json$/i.test(f.name) : f.got)).map((f) => f.name),
-    hidden: texts.filter((f) => !seen.has(f.name)).map((f) => f.name), extra };
+    hidden: wanted.filter((f) => PRINTED.test(f.name) && !seen.has(f.name)).map((f) => f.name), extra };
 }
 
 /** What a mock and its expected files do not share, in words; "" when they agree. */

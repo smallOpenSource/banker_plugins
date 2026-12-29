@@ -94,3 +94,14 @@ test("nothing of the pages of earlier runs is taken for output that is none", ()
   assert.deepEqual(linesIn({ "a.html": "<pre>add(1, 2)\n3\nadd(2, 3)\n5</pre>" }, { "one.json": "3\n" }), [[], []], "the calls of a library");
   assert.deepEqual(linesIn({ "a.html": "<h1>안내</h1><pre>$ npm install todo</pre><div>그 뒤에 켭니다.</div>" }, {}), [["그 뒤에 켭니다."], []], "a line right below a command: told of it only in <p>");
 });
+
+test("only what a command prints has to be on a page: a page that is the output itself, and the files a command writes, are not asked for", () => {
+  const site = { "index.html": "<ul><li>home</li></ul>", "home.html": "<h1>안녕</h1><p>첫 글</p>", "cli.html": "<pre>$ site build\n1개 만듦</pre>" };
+  const files = { "home.html": "<h1>안녕</h1><p>첫 글</p>", "logo.svg": "<svg/>", "site.css": "h1 { color: red }\n", "posts.csv": "id,title\n1,첫 글\n", "feed.xml": "<rss/>\n", "a.md": "# 안녕\n", "build.stdout": "1개 만듦\n" };
+  const { hidden, extra, notShown } = framed(site, files, files);
+  assert.deepEqual([hidden, extra], [[], []]);
+  assert.deepEqual(notShown, ["site.css", "posts.csv", "feed.xml", "a.md"], "still named as what no picture shows");
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build</pre>", "index.html": "x", "home.html": "y" }, files), [[], ["build.stdout"]]);
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build\n1개 만듦</pre><pre>id,title\n1,첫 글</pre><pre>h1 { color: red }</pre>", "b.html": "<pre>$ site build\n1개 만듦\n1,첫 글</pre>" }, files), [[], []], "a written file shown, whole or a line of it");
+  assert.deepEqual(linesIn({ "cli.html": "<pre>$ site build\n1개 만듦\n2,둘째 글</pre>" }, files), [["2,둘째 글"], []], "a line of no file is still told");
+});
