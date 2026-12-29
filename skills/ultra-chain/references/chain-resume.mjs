@@ -9,7 +9,7 @@ import { basename, dirname, join } from "node:path";
 
 const DAYS = 3;
 const ID = /^[\w-]{4,100}$/;
-const TOLD = /"Skill"|SKILL\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|"Agent"|"Task"|spawn_agent|(?:research-report|gate-evidence)\.mjs/;
+const TOLD = /"Skill"|SKILL\.md|codex-plan\.md|interview\.mjs|lfm-report\.mjs|seat-run\.mjs|banker-(?:interview|lfm)-|WebSearch|web_search|tool_result|_output"|"type":"user"|"role":"user"|queued_command|skill_listing|"Agent"|"Task"|spawn_agent|(?:research-report|gate-evidence|ralph-state|chain-ledger|chain-report|chain-final|capture|serve)\.mjs|[\\/]mock[\\/]/;
 // The script that begins each skill, and the path it prints on a line of its own.
 const BEGINS = { "codex-plan": /codex-plan\.md/, "ultra-interview": /interview\.mjs["']?\s+new\b/, lfm: /lfm-report\.mjs["']?\s+new\b/, "ralph-qa": /seat-run\.mjs["']?\s+init\b/ };
 const SEATS = /seat-run\.mjs["']?\s+(?:init|prepare|verdicts|report)\b/;
@@ -45,7 +45,7 @@ export const sessionFiles = (codex, env) => (codex ? codexRecords(env) : claudeR
 function claudeRow(row) {
   const parts = !row.isSidechain && Array.isArray(row.message?.content) ? row.message.content : [];
   const outs = parts.filter((c) => c.type === "tool_result");
-  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? ""), agent: /^(?:Agent|Task)$/.test(c.name) })),
+  return { calls: parts.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, skill: c.name === "Skill" ? String(c.input?.skill ?? "") : "", text: String(c.input?.command ?? c.input?.file_path ?? c.input?.description ?? ""), agent: /^(?:Agent|Task)$/.test(c.name) })),
     outs: outs.map((c) => ({ id: c.tool_use_id, text: textOf(c.content) })),
     search: parts.some((c) => c.name === "WebSearch") || outs.some((c) => Array.isArray(c.content) && c.content.some((r) => r?.tool_name === "WebSearch"))
       || (row.attachment?.type === "deferred_tools_delta" && (row.attachment.addedNames ?? []).includes("WebSearch")) };
@@ -82,20 +82,21 @@ const lastMatch = (texts, re) => texts.flatMap((t) => [...t.matchAll(re)].map((m
  * next }. `items`: the item file of the last interview, `lfm`: the folder of the last lfm, `search`: a search tool is known to
  * be there, `next`: the commands ralph-qa's script gave with its last output, `reported`: that was its report, `said`: the user
  * said something, `broke`: a script of the interview or the research fell over the last time, `cutOff`: a page could not be reached,
- * `noWeb`: a script put down that the web is shut, `whole`: the record goes back to `since`, `agents`: a sub-agent was started,
- * `gates`: a gate was run, `skills`: the names the runtime listed, or null.
+ * `noWeb`: a script put down that the web is shut, `whole`: the record goes back to `since`,
+ * `agentSince(at)`: a sub-agent was started after `at` (ms), `ran(re)`: a command, a file written or the name of a sub-agent
+ * matches, `gates`: a gate was run, `skills`: the names the runtime listed, or null.
  */
 export function readHand(since, { file, codex = false, env = process.env } = {}) {
   const rows = rowsOf(file && existsSync(file) ? [file] : sessionFiles(codex, env));
   if (!rows) return null;
   const read = rows.map((row) => ({ at: Date.parse(row.timestamp) || 0, said: codex ? codexSaid(row) : claudeSaid(row), ...(codex ? codexRow(row) : claudeRow(row)) })), mine = read.filter((r) => r.at >= since);
-  const [calls, outs] = [mine.flatMap((r) => r.calls), mine.flatMap((r) => r.outs)];
+  const [calls, outs] = [mine.flatMap((r) => r.calls.map((c) => ({ ...c, at: r.at }))), mine.flatMap((r) => r.outs)];
   const saidBy = (re) => { const ids = new Set(calls.filter((c) => re.test(c.text)).map((c) => c.id)); return outs.filter((o) => ids.has(o.id)).map((o) => o.text); };
   const called = (name) => calls.some((c) => c.skill.replace(/^.*:/, "").replace(/^banker-/, "") === name || BEGINS[name]?.test(c.text)
     || (codex && new RegExp(`[\\\\/](?:banker-)?${name}[\\\\/]SKILL\\.md`).test(c.text)));
   const ran = saidBy(SCRIPTS), last = ran.at(-1) ?? "", listed = rows.filter((r) => r.attachment?.type === "skill_listing").flatMap((r) => r.attachment.names ?? []);
   return { called, said: mine.some((r) => r.said), broke: BROKE.test(last) && !SPOKE.test(last), cutOff: outs.some((o) => CUT_OFF.test(o.text)), noWeb: ran.some((t) => /웹 조사 불가: \S/.test(t)),
-    whole: read.some((r) => r.at > 0 && r.at <= since), agents: calls.some((c) => c.agent), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
+    whole: read.some((r) => r.at > 0 && r.at <= since), agentSince: (at) => calls.some((c) => c.agent && c.at > at), ran: (re) => calls.some((c) => re.test(c.text)), gates: calls.some((c) => /gate-evidence\.mjs["']?\s+(?:init|run)\b/.test(c.text)),
     skills: listed.length ? listed : null, items: lastMatch(saidBy(BEGINS["ultra-interview"]), ITEMS), lfm: lastMatch(saidBy(BEGINS.lfm), FOLDER), search: read.some((r) => r.search), ...lastOfSeats(calls, saidBy) };
 }
 

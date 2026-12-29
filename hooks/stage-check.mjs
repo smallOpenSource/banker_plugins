@@ -13,7 +13,8 @@
  *   승인을 기다림, 검토 5회에 합의 없음, 훅 가드나 Skill 도구의 오류가 되풀이됨, 사용자가 그만두라고 함, 뒤에서 도는 일이나 예약이 있음,
  *   하위 에이전트, 스킬을 부르지 않은 뒤 턴(끝나지 않은 실행의 단계를 그 턴에 다시 부른 때는 빼고).
  * - `STOPPED(<까닭>)` 은 ralph 를 부른 뒤에는 바로, 그 앞에서는 한 번 막은 뒤에 받는다. 단계를 건너뛰었다는 말은 까닭이 아니고, ralph 앞에서는
- *   작업의 크기나 드는 비용도 아니다. ralph 뒤라도 ralph-qa 의 report 없이 그 판정이나 반복을 까닭으로 대면 한 번은 막고, seat-run.mjs 가 마지막에 낸 다음 명령을 준다.
+ *   작업의 크기나 드는 비용도 아니다. 다음에 부를 스킬(ralplan, ralph, ralph-qa)을 한 번도 부르지 않았으면 사용자만 풀 수 있는 것을 댄 까닭만 받는다(ralph-qa 앞에서는
+ *   ralph 가 막힌 것도). 그 밖의 까닭은 같은 단계의 세 번까지 막고, 부르지 않은 스킬을 답에 적게 한다. ralph 뒤라도 ralph-qa 의 report 없이 그 판정이나 반복을 까닭으로 대면 한 번은 막고, seat-run.mjs 가 마지막에 낸 다음 명령을 준다.
  * - 한 턴에 같은 단계로 세 번, 모두 열 번까지 막는다. 기록에 남은 이 훅의 말을 세고, 셀 수 없으면 더 막지 않는다.
  * - OMC 의 ralph 나 ralplan 이 켜져 있으면 OMC 의 Stop 훅도 막는다. 그때는 그 지시가 먼저라고 적는다.
  * - BANKER_NO_STAGE_CONTINUE 가 있으면 아무것도 하지 않는다. 어떤 오류도 삼키고 항상 exit 0.
@@ -34,6 +35,8 @@ const STEP = { ralplan: 'plan', plan: 'plan', 'omc-plan': 'plan', ralph: 'build'
 const LABEL = { cost: '비용 한도', plan: 'ralplan', review: '계획의 검토', base: '기준선', build: 'ralph', finish: 'ralph 의 마무리', qa: 'ralph-qa', report: 'ralph-qa 의 report' };
 const LEFT = [['ralplan', ['cost', 'plan', 'review']], ['기준선', ['cost', 'plan', 'review', 'base']], ['ralph', ['cost', 'plan', 'review', 'base', 'build', 'finish']], ['ralph-qa', Object.keys(LABEL)]];
 const EARLY = ['cost', 'plan', 'review', 'base', 'build']; // ralph 를 부르기 전
+const UNCALLED = ['cost', 'plan', 'build', 'qa']; // 다음에 부를 스킬을 아직 부르지 않은 단계
+const CHOICE = /ralph-qa|사용자[^\n]*(?:고르|고른|골라|선택|정하|정할|정한|결정|확인|승인)/; // ralph 가 막힌 것이 아니라 ralph-qa 를 부를지 묻는 말
 
 const SKIPPED = /건너|생략|미실행|skip/i;
 const SMALL = /작(?:은|아|다|음|고|업이 작)|간단|단순|소규모|비용|시간|토큰|과(?:함|하다|도)|trivial|small|simple|overkill|too much/i;
@@ -164,9 +167,11 @@ function nextStep(run, { modes, reviews, stories }) {
 const notBegun = (run, answer) => run.omc === false || (run.cost === 'ask' && !run.nobody) || (!run.args.trim() && (run.typed || ASKING.test(answer)));
 
 /** 답에 적은 STOPPED 의 까닭이 받을 만한지. told 는 이번 턴에 이미 막았는지. */
-function goodReason(answer, early, told) {
+function goodReason(answer, name, told) {
   const why = /STOPPED\s*\(([^\n]*)/.exec(answer)?.[1];
-  return Boolean(why) && !SKIPPED.test(why) && (!early || (told && !SMALL.test(why)));
+  if (!why || SKIPPED.test(why)) return false;
+  if (name === 'qa') return OUTSIDE.test(why) || !(SMALL.test(why) || CHOICE.test(why));
+  return !EARLY.includes(name) || (told && !SMALL.test(why) && (!UNCALLED.includes(name) || OUTSIDE.test(why)));
 }
 
 /** ralph-qa 가 끝말을 내지 않았는데 그 판정이나 반복을 STOPPED 의 까닭으로 댐. */
@@ -181,7 +186,7 @@ function mayStop(run, name, answer, { reviews, skill, told }) {
   if (['cost', 'plan'].includes(name) && notBegun(run, answer)) return true;
   if (['base', 'build'].includes(name) && run.args.includes(SKILLS[skill].hold) && !run.answered) return true;
   if (name === 'review' && reviews().rounds >= ROUNDS) return true;
-  return goodReason(answer, EARLY.includes(name), told) && !(unjudged(name, answer) && !askedFor(run, name));
+  return goodReason(answer, name, told) && !(unjudged(name, answer) && !askedFor(run, name));
 }
 
 // ---------- 막는 이유 ----------
@@ -218,6 +223,7 @@ function reasonFor(skill, name, run, modes, more) {
     `[지금 할 일] ${LABEL[name]}: ${CALLS[name]({ ...more, run, at: SKILLS[skill] })}`,
     ...draftNote(run, name),
     ...(modes.length ? [`OMC 의 ${modes.join(', ')} 모드가 켜져 있습니다. OMC 의 Stop 훅이 그것을 이으라고 했으면 그 지시가 먼저입니다.`] : []),
+    ...(UNCALLED.includes(name) ? [`이 세션의 기록에 부른 자리가 없습니다. 그래도 부르지 않고 끝내면 마지막 답의 첫 줄 바로 아래에 \`부르지 않은 스킬: ${left.replace('기준선, ', '')}\` 를 그대로 적습니다.`] : []),
     '그것이 끝나면 같은 턴에서 SKILL.md 의 다음 단계로 갑니다. 사용자만 풀 수 있는 것(자격 증명, 바깥 서비스, 사용자가 정할 것, 그만두거나 빼라는 사용자의 말)이 막고 있을 때만 첫 줄을 `STOPPED(<막는 것>)` 로 해 다시 보냅니다.',
   ].join('\n');
 }
