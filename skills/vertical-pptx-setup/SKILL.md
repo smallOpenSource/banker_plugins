@@ -46,7 +46,7 @@ for v in 3.13 3.12 3.11 3.10 3.9; do command -v python$v >/dev/null && echo "pyt
 # 이미 깔린 빌더(전역, 이 폴더, python 3.9 이상). 하나라도 있으면 1절을 건너뜀
 B=$( { (cd ~ && npm ls -g pptxgenjs --depth=0) | grep -o 'pptxgenjs@[0-9][^ ]*' | sed 's/$/(전역)/'
   sed -n 's/^ *"version": *"\([^"]*\)".*/pptxgenjs@\1(이 폴더)/p' node_modules/pptxgenjs/package.json
-  for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3 python; do (cd ~ && $p -c "import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '($p)')") && break; done; } 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+  for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3 python py; do (cd ~ && PYTHON_MANAGER_AUTOMATIC_INSTALL=false $p -c "import sys, pptx; assert sys.version_info >= (3, 9); print('python-pptx@' + pptx.__version__ + '($p)')") && break; done; } 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
 echo "답에 그대로 옮길 줄: 설치 전 빌더: ${B:-없음}"
 ```
 

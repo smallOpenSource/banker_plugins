@@ -23,6 +23,9 @@ for t in python3 pip conda java dot; do command -v $t >/dev/null && echo "$t=yes
 (cd ~ && python3 -c "import fitz") 2>/dev/null && echo "pymupdf=yes" || echo "pymupdf=no"
 # 후보 python 스캔 (⚠️ pymupdf/playwright 는 python 3.8+ 필요 — 3.6/3.7 은 휠 없음)
 for v in 3.13 3.12 3.11 3.10 3.9 3.8; do command -v python$v >/dev/null && echo "python$v=$(python$v --version 2>&1)"; done
+# Windows 의 Git Bash 에는 python3 이라는 이름이 없을 수 있어, 위의 no 대신 이 줄들로 봄
+w() { v=$(cd ~ && PYTHON_MANAGER_AUTOMATIC_INSTALL=false "$@" -c "import sys; print(sys.version.split()[0]); import pptx, fitz; print('python-pptx, pymupdf 있음')" 2>/dev/null | tr '\r\n' '  '); [ -z "$v" ] || echo "$*: $v"; }
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) w ~/.venvs/banker-docs/Scripts/python.exe; w python; w py -3 ;; esac
 find ~/.venvs ~/miniconda3/envs -maxdepth 3 -path '*/bin/python' 2>/dev/null
 find /usr/bin -maxdepth 1 -name 'python3*' 2>/dev/null
 conda env list 2>/dev/null

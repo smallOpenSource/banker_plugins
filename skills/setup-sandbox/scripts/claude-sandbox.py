@@ -9,7 +9,12 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True  # 스킬 폴더에 __pycache__ 를 남기지 않음
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # PYTHONSAFEPATH 가 있으면 이 폴더를 보지 않음
+from sandbox_record import recall, record  # noqa: E402
+
 PROBE = ["-p", "(version 1)(allow default)", "/usr/bin/true"]
+OFF = "sandbox.enabled 를 false 로 바꿈"
 
 
 def end(line, code=0):  # 셸의 로캘이 C 여도 한글을 냄
@@ -50,6 +55,14 @@ def reread(path, data):
         return str(e)
 
 
+def changed(before):
+    """한 일과 되돌리는 법"""
+    if before.get("enabled") is True:
+        return "failIfUnavailable 만 더함(sandbox.enabled 는 이미 true)", "sandbox.failIfUnavailable 을 지움"
+    old = json.dumps(before["enabled"], ensure_ascii=False) if "enabled" in before else "없음"
+    return "켬(앞의 sandbox.enabled: " + old + ")", OFF
+
+
 def main(path):
     data = {}
     if os.path.exists(path):
@@ -71,8 +84,13 @@ def main(path):
     wrong = reread(path, data)
     if wrong:
         end("Claude Code sandbox 설정: 확인 실패. 파일을 다시 읽었으나 켜졌다고 볼 수 없음: " + path + " (" + wrong + ")", 1)
-    state = "이미 켜져 있어 바꾸지 않음" if box == before else "켬"
-    line = "Claude Code sandbox 설정: " + state + ". 파일: " + path + " (enabled=true, failIfUnavailable=" + json.dumps(box["failIfUnavailable"]) + "). 파일을 다시 읽어 확인함(JSON 이 맞고 두 값이 들어 있음). 실제로 격리되는지는 미확인(새로 띄운 Claude Code 에서만 알 수 있음). 되돌리려면 이 파일의 sandbox.enabled 를 false 로 바꿈"
+    if box == before:
+        state, undo = recall("claude", path)
+        state, undo = state or "이미 켜져 있어 바꾸지 않음(이 스킬이 바꾼 기록은 없음)", undo or OFF
+    else:
+        state, undo = changed(before)
+        record("claude", path, state, undo)
+    line = "Claude Code sandbox 설정: " + state + ". 파일: " + path + " (enabled=true, failIfUnavailable=" + json.dumps(box["failIfUnavailable"]) + "). 파일을 다시 읽어 확인함(JSON 이 맞고 두 값이 들어 있음). 실제로 격리되는지는 미확인(새로 띄운 Claude Code 에서만 알 수 있음). 되돌리려면 이 파일의 " + undo
     end(line + (". 이 뒤로 Bash 가 sandbox_apply 오류(종료 71)로 막히면 이 설정이 방아쇠임" if seatbelt else ""))
 
 

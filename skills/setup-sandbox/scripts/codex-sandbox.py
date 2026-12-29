@@ -11,6 +11,9 @@ try:
     import tomllib
 except ImportError:
     tomllib = None
+sys.dont_write_bytecode = True  # 스킬 폴더에 __pycache__ 를 남기지 않음
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # PYTHONSAFEPATH 가 있으면 이 폴더를 보지 않음
+from sandbox_record import recall, record  # noqa: E402
 
 NAME = "Codex sandbox 설정"
 
@@ -34,6 +37,18 @@ def patched(text):
     if "[sandbox_workspace_write]" not in text:
         text += "\n[sandbox_workspace_write]\nnetwork_access = true\n"
     return text, old.group(1) if old else "없음"
+
+
+def undoing(text, before):
+    """고치기 전의 글로 되돌리는 법"""
+    steps = []
+    if before == "없음":
+        steps.append('첫 표 앞의 `sandbox_mode = "workspace-write"` 줄을 지움')
+    elif before != '"workspace-write"':
+        steps.append("첫 표 앞의 `sandbox_mode` 를 `" + before + "` 로 바꿈")
+    if "[sandbox_workspace_write]" not in text:
+        steps.append("`[sandbox_workspace_write]` 표(network_access)를 지움")
+    return ", ".join(steps) or "할 것 없음(값은 그대로임)"
 
 
 def network(text):
@@ -81,8 +96,13 @@ def main(path):
         if new != text:
             write(path, text)
         end("쓰지 않음. codex 가 고친 글을 읽지 못해 원래 글로 둠: " + path + " (" + how + ")", 1)
-    state = "적음(앞의 sandbox_mode: " + before + ")" if new != text else "이미 적혀 있어 바꾸지 않음"
-    end(state + ". 파일: " + path + " (sandbox_mode=workspace-write, network_access=" + network(new) + "). 확인: " + how + ", Python %d.%d" % sys.version_info[:2])
+    if new != text:
+        state, undo = "적음(앞의 sandbox_mode: " + before + ")", undoing(text, before)
+        record("codex", path, state, undo)
+    else:
+        state, undo = recall("codex", path)
+    state = state or "이미 적혀 있어 바꾸지 않음(이 스킬이 바꾼 기록은 없음)"
+    end(state + ". 파일: " + path + " (sandbox_mode=workspace-write, network_access=" + network(new) + "). 확인: " + how + ", Python %d.%d" % sys.version_info[:2] + (". 되돌리려면 이 파일에서 " + undo if undo else ""))
 
 
 target = os.path.join(os.path.abspath(os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")), "config.toml")

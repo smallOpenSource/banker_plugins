@@ -274,6 +274,8 @@ test("딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖
 const WINDOWS = process.platform === "win32";
 const SHELLS = WINDOWS ? ["powershell"] : ["/bin/bash", "/bin/zsh"].filter(existsSync);
 const firstBlock = (text) => new RegExp(`\`\`\`${WINDOWS ? "powershell" : "bash"}\\n([\\s\\S]*?)\`\`\``).exec(text)[1];
+/** 0절의 감지. Windows 에서는 0절이 부르는 detect.ps1 의 글 */
+const detection = (file) => (WINDOWS ? read(file.replace("SKILL.md", "scripts/detect.ps1")).replace(/^\uFEFF/, "") : firstBlock(section(file, "## 0. 감지")));
 const branches = (file) => read(file).split("### 네트워크 확인")[0]; // 판정 뒤의 갈래는 네트워크 확인보다 앞에 있어야 함
 /** tools: { "폴더/이름": 내는 글 | null(실행되지 않음) }. env 의 HOME 은 가짜 폴더로 풀림. 판정 줄만, 가짜 폴더를 뗀 채로 돌려줌 */
 function judge(t, shell, block, tools, env = {}) {
@@ -348,7 +350,7 @@ test("motion-graphic-setup 의 감지가 Node, ffmpeg, git 을 따로 판정함"
 const JAVA = "skills/setup-java/SKILL.md";
 test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAVA_HOME 만 틀린 것을 따로 판정함", (t) => {
   // 이 PC 의 레지스트리가 아니라 시험이 준 값을 보게 함
-  const block = firstBlock(section(JAVA, "## 0. 감지")).replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')", "$env:JAVA_HOME").replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')", "$null");
+  const block = detection(JAVA).replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')", "$env:JAVA_HOME").replace("[Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine')", "$null");
   const jdk = (v, at = "") => ({ [`${at}java`]: `openjdk version "${v}" 2026-10-20`, [`${at}javac`]: `javac ${v}` });
   for (const sh of SHELLS) {
     const say = (tools, JAVA_HOME = "") => judge(t, sh, block, tools, { JAVA_HOME });
@@ -372,6 +374,38 @@ test("setup-java 의 감지가 21 이상의 JDK 가 있으면 깔지 않고, JAV
   assert.match(branches(JAVA), /\n- \*\*`판정: 이미 있음 - 아무것도 깔지 않음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다\.\*\*[^\n]*\n- \*\*`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면\*\* 1~5절을 하지 않고/);
 });
 
+// Claude Code 의 Windows 세션은 Bash 도구만 있어, Git Bash 로 bash 블록을 쳐 py 로만 부르는 Python 을 "없음" 으로 읽고 깔 수 있었다(2026-12-28).
+test("setup-python, setup-java 의 bash 감지 블록은 Windows 의 Git Bash 에서 스스로 판정하지 않고 detect.ps1 의 판정을 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, (t) => {
+  for (const skill of ["setup-python", "setup-java"]) {
+    const file = `skills/${skill}/SKILL.md`, call = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"', part = section(file, "## 0. 감지");
+    assert.ok(part.includes(`\n\`\`\`powershell\n[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${call}\n\`\`\`\n`), file);
+    assert.ok(existsSync(join(ROOT, "skills", skill, "scripts/detect.ps1")));
+    for (const sh of SHELLS) for (const os of ["MINGW64_NT-10.0-19045", "MSYS_NT-10.0-19045"]) {
+      const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-gitbash-")));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      for (const [name, body] of [["uname", `echo ${os}`], ["powershell.exe", 'echo "ps1: $*"']]) writeFileSync(join(home, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      const r = spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", firstBlock(part).replaceAll("<S>", "/s k")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, PATH: home } });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, "ps1: -NoProfile -ExecutionPolicy Bypass -File /s k/scripts/detect.ps1\n", ""], `${skill} ${os}`);
+    }
+  }
+});
+
+test("docs-setup 의 감지가 Windows 의 Git Bash 에서 python3 이 아닌 이름의 Python 과 venv 도 냄", { skip: WINDOWS && "가짜 uname 이 sh 스크립트" }, (t) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "banker docs-"))), bin = join(home, "bin"), venv = join(home, ".venvs/banker-docs/Scripts");
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const d of [bin, venv]) mkdirSync(d, { recursive: true });
+  const put = (at, body) => writeFileSync(at, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  symlinkSync(["/usr/bin/tr", "/bin/tr"].find(existsSync), join(bin, "tr"));
+  put(join(bin, "find"), ""); put(join(bin, "uname"), "echo MINGW64_NT-10.0-19045");
+  put(join(bin, "python"), "exit 49"); put(join(bin, "py"), `[ "$1 $PYTHON_MANAGER_AUTOMATIC_INSTALL" = "-3 false" ] && printf '3.12.4\\r\\n'; exit 1`);
+  put(join(venv, "python.exe"), "printf '3.11.9\\r\\npython-pptx, pymupdf 있음\\r\\n'");
+  const block = firstBlock(section("skills/docs-setup/SKILL.md", "## 0. 감지"));
+  const go = (sh) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", block], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { HOME: home, PATH: bin } }).stdout.replace(/ +$/gm, "").split("\n").filter((l) => /py/.test(l) && !/=no$/.test(l));
+  for (const sh of SHELLS) assert.deepEqual(go(sh), [`${venv}/python.exe: 3.11.9  python-pptx, pymupdf 있음`, "py -3: 3.12.4"]);
+  put(join(bin, "uname"), "echo Linux");
+  for (const sh of SHELLS) assert.deepEqual(go(sh), [], "Linux 와 macOS 에서는 부르지 않음");
+});
+
 test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, 있으면 남는 링크로 고름", { skip: WINDOWS && "bash 블록" }, (t) => {
   const block = firstBlock(section(JAVA, "## JAVA_HOME 만 맞추기"));
   const home = realpathSync(mkdtempSync(join(tmpdir(), "banker-javahome-")));
@@ -387,7 +421,7 @@ test("setup-java 의 JAVA_HOME 만 맞추는 블록이 지금 도는 JDK 를, �
 
 const PYTHON = "skills/setup-python/SKILL.md";
 test("setup-python 의 감지가 Python, pipx, uv 가운데 모자란 것만 적음", (t) => {
-  const block = firstBlock(section(PYTHON, "## 0. 감지"));
+  const block = detection(PYTHON);
   const tools = { pipx: "1.7.1", uv: "uv 0.13.6 (a1b2c3 2026-12-01)" }, both = "pipx 1.7.1 (pipx), uv 0.13.6 (uv)";
   const none = "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음.";
   for (const sh of SHELLS) {
