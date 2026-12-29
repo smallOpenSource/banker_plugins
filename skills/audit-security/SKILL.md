@@ -22,12 +22,12 @@ consensus는 고신뢰, 단일툴은 needs-review. 산출물은 방안·권고 �
 1. **read-only**: 소스·`pom.xml`/`package.json`/`requirements.txt`/CI **일절 무변경**. 도구·러너·결과는 감사 대상 저장소 밖의 작업 폴더(`$RESEARCH_DIR`, 없으면 `mktemp -d` 로 만든 개인 폴더)에 격리. 저장소 안의 폴더(예: `.audit/`)는 쓰지 않는다. 저장소가 그 자리에 링크를 심어 두면 결과 쓰기가 링크 너머 파일을 덮는다. 만든 폴더의 경로는 리포트 Evidence 에 적는다. 다시 돌릴 러너와 결과를 오래 두려면 `RESEARCH_DIR` 로 저장소 밖 폴더를 준다(`/tmp` 는 OS 가 비울 수 있다). 도구는 advisory DB만 조회(소스 미수정).
 2. **시크릿 값 비노출**: 리포트·로그에 **secret value 절대 미기입**. `RuleID + file:LINE`만. 값 확인이 필요하면 사용자에게 "해당 file:LINE 직접 확인" 안내(cat/grep로 값 출력 금지).
 3. **local-first + 온라인 교차검증**: advisory DB는 로컬/공개(OSV·deps.dev·trivy-db)를 1차로, 온라인은 recall 보강용 교차검증만. **active-verify 금지** — 시크릿을 **실 엔드포인트에 인증 시도**하는 egress는 금지(특히 규제·민감 환경에선 절대 불가).
-4. **verify-before-claim**: 모든 finding은 `CVE-ID`/`RuleID` + `file:LINE` 동반. "0건 = 안전 보증" **금지**(semgrep CE는 intraprocedural — 함수 경계 taint 미추적; parse 실패 파일 = 미커버). 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료".
+4. **verify-before-claim**: 모든 finding은 `CVE-ID`/`RuleID` + `file:LINE` 동반. `LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다(`cat` 출력에서 눈으로 세지 않는다). "0건 = 안전 보증" **금지**(semgrep CE는 intraprocedural — 함수 경계 taint 미추적; parse 실패 파일 = 미커버). 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료".
 5. **remediation은 사용자 게이트**: 의존성 version bump(`pom.xml`/`package.json`/`requirements.txt` 편집)·secret rotate는 **기능 리스크 있는 실변경 → 자율 X, 사용자 confirm**. 스캔·재빌드-검증은 자율 OK이나 **버전 편집 자체는 게이트**.
 
 ## 1단계 — preflight (설치여부 검사 → 누락분만 설치, 멱등)
 **스킬 진입 시 항상 먼저 실행. 무조건 재설치 절대 금지 — 있으면 skip, 없는 것만 설치:**
-- 각 도구 `command -v` 검사(semgrep은 venv path `-x`) → **누락분만** 설치: Go 도구는 GitHub release asset 다운로드(`~/.local/bin`), pip 도구는 `pip install --user`, semgrep은 격리 venv.
+- 각 도구 `command -v` 검사(semgrep은 아래 블록이 스스로 검사) → **누락분만** 설치: Go 도구는 GitHub release asset 다운로드(`~/.local/bin`), pip 도구는 `pip install --user`, semgrep은 아래 블록(격리 venv).
 - 멱등 setup 러너로 감싸면 재진입이 빠름(전부 있으면 network 0). exit 0=준비됨, exit 1=누락 잔존.
 
 #### 네트워크 확인 (내려받기 전)
@@ -62,7 +62,60 @@ Go 도구의 release asset 은 새 임시 폴더에 받아 풀고, 정리는 따
 T=$(mktemp -d) && echo "임시 폴더: $T" && curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 10 --speed-limit 1000 --speed-time 30 -o "$T/<asset>" "https://github.com/<저장소>/releases/download/<판>/<asset>" \
   && tar -xzf "$T/<asset>" -C "$T" && mkdir -p ~/.local/bin && install -m 755 "$T/<실행 파일>" ~/.local/bin/
 ```
-찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`. 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
+semgrep 은 아래 블록으로 깐다. 도는 semgrep 이 이미 있으면 깔지 않는다. `--only-binary semgrep` 을 빼지 않는다. 맞는 wheel 이 없는 새 판에서 pip 이 sdist 를 골라, 핵심 실행 파일(semgrep-core) 없이 종료 0 으로 끝난다(Rocky 8, Intel macOS 실측).
+
+```bash
+V="$HOME/.local/share/banker-semgrep"; T=$(mktemp -d) && echo "임시 폴더: $T"; export SEMGREP_ENABLE_VERSION_CHECK=0
+printf '\neval(x)\n' > "$T/probe.py"
+echo 'rules: [{id: probe, languages: [python], severity: INFO, message: probe, pattern: "eval(...)"}]' > "$T/probe.yml"
+# 핵심 실행 파일까지 도는 semgrep 을 찾음: 네트워크 없이 로컬 규칙으로 2행을 짚어야 함
+core() { for S in "$(command -v semgrep)" "$V/bin/semgrep" "$V/Scripts/semgrep.exe"; do
+  [ -x "$S" ] && (cd "$T" && "$S" scan --metrics off --json --config probe.yml probe.py 2>err.log | grep -q '"line": *2[,}]') && return 0
+done; return 1; }
+P=; core || for p in python3.13 python3.12 python3.11 python3.10 python3 python py python3.9; do
+  (cd ~ && "$p" -c 'import sys, venv, ensurepip; sys.exit(sys.version_info < (3, 9))') >/dev/null 2>&1 && P=$p && break
+done
+if core; then echo "판정: semgrep 은 $S ($("$S" --version 2>/dev/null | head -n 1))"
+elif [ -z "$P" ]; then echo "판정: SAST 미커버 - venv 를 만들 수 있는 Python 3.9 이상이 없음. setup-python 스킬을 권함"
+elif ! (cd ~ && "$P" -m venv --clear "$V" && PY=$(ls "$V/bin/python" "$V/Scripts/python.exe" 2>/dev/null | head -n 1) \
+  && "$PY" -m pip install -q --disable-pip-version-check --only-binary semgrep 'semgrep>=1.76'); then
+  echo "판정: SAST 미커버 - semgrep 을 깔지 못함. 위의 오류가 No matching distribution found 면 이 기기와 $P 에 맞는 wheel 이 없음"
+elif core; then echo "판정: semgrep 은 $S ($("$S" --version 2>/dev/null | head -n 1))"
+else echo "판정: SAST 미커버 - semgrep 이 깔렸으나 핵심 실행 파일이 돌지 않음: $(head -n 2 "$T/err.log")"; fi
+```
+
+Windows PowerShell(Git Bash 에서는 위 블록):
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; $env:SEMGREP_ENABLE_VERSION_CHECK = '0'
+$V = "$HOME/.local/share/banker-semgrep"; $T = Join-Path ([IO.Path]::GetTempPath()) "semgrep-$([guid]::NewGuid())"
+$null = New-Item -ItemType Directory $T; "임시 폴더: $T"; Push-Location $T   # 지금 폴더의 모듈을 불러오지 않게
+Set-Content -Encoding ascii "$T/probe.py" '', 'eval(x)'
+Set-Content -Encoding ascii "$T/probe.yml" 'rules: [{id: probe, languages: [python], severity: INFO, message: probe, pattern: "eval(...)"}]'
+function Find-Semgrep {
+  foreach ($s in @((Get-Command semgrep -CommandType Application -ErrorAction SilentlyContinue).Source) + "$V/Scripts/semgrep.exe") {
+    if ($s -and (Test-Path $s) -and "$(& $s scan --metrics off --json --config probe.yml probe.py 2>err.log)" -match '"line": *2[,}]') { $s; break }
+  }
+}
+$S = Find-Semgrep; $why = ''
+if (-not $S) {
+  $P = 'py', 'python', 'python3' | Where-Object { (Get-Command $_ -ErrorAction SilentlyContinue) -and $(
+    $null = & $_ -c 'import sys, venv, ensurepip; sys.exit(sys.version_info < (3, 9))' 2>&1; $LASTEXITCODE -eq 0) } | Select-Object -First 1
+  if (-not $P) { $why = 'venv 를 만들 수 있는 Python 3.9 이상이 없음. setup-python 스킬을 권함' }
+  else {
+    & $P -m venv --clear $V
+    if ($LASTEXITCODE -eq 0) { & "$V/Scripts/python.exe" -m pip install -q --disable-pip-version-check --only-binary semgrep 'semgrep>=1.76' }
+    if ($LASTEXITCODE -ne 0) { $why = "semgrep 을 깔지 못함. 위의 오류가 No matching distribution found 면 이 기기와 $P 에 맞는 wheel 이 없음" }
+    elseif (-not ($S = Find-Semgrep)) { $why = "semgrep 이 깔렸으나 핵심 실행 파일이 돌지 않음: $(Get-Content "$T/err.log" -TotalCount 2)" }
+  }
+}
+Pop-Location
+if ($S) { "판정: semgrep 은 $S ($(& $S --version 2>$null | Select-Object -First 1))" } else { "판정: SAST 미커버 - $why" }
+```
+
+`판정: SAST 미커버` 면 그 줄을 리포트 Unknown 에 그대로 옮긴다. 다른 판이나 sdist 로 다시 깔지 않는다.
+
+찍힌 임시 폴더는 결과를 본 뒤(실패했어도) 따로 지운다: `rm -rf "<찍힌 경로>"`(PowerShell 은 `Remove-Item -Recurse -Force "<찍힌 경로>"`). 설치와 한 명령에 묶으면 `codex exec` 가 전체를 거절한다. 지우기가 거절되면 설치는 그대로 두고 그 경로만 보고한다.
 
 ### 도구 (예시 조합 — 검증된 stack, 대상 박스에 맞게)
 | 도구 | 위치 | 설치 방식 |
@@ -73,9 +126,9 @@ T=$(mktemp -d) && echo "임시 폴더: $T" && curl -fL --proto '=https' --proto-
 | **gitleaks** | `~/.local/bin` | release `…tar.gz`(Go static) |
 | **pip-audit** | pip --user | `pip install --user`(→ `~/.local/bin`) |
 | **detect-secrets** | pip --user | `pip install --user` |
-| **semgrep** | 격리 venv(`$(command -v semgrep)`) | 버전 핀 venv |
+| **semgrep** | 위 블록의 `판정:` 줄에 찍힌 경로 | 위 블록 |
 
-- ⚠️ **오래된 glibc 환경**(예: RHEL8 glibc 2.28): Go 정적 바이너리(osv/trivy/grype/gitleaks)는 glibc 무관해 `~/.local/bin`에 두면 그대로 동작. Python wheel·ast-grep CLI는 glibc 2.29+ 요구로 실패할 수 있음 → semgrep은 **glibc 핀 venv**로 격리.
+- ⚠️ **오래된 glibc 환경**(예: RHEL8 glibc 2.28): Go 정적 바이너리(osv/trivy/grype/gitleaks)는 glibc 무관해 `~/.local/bin`에 두면 그대로 동작. ast-grep CLI는 glibc 2.29+ 요구로 실패할 수 있음. semgrep 의 새 wheel 은 더 새 glibc 를 요구하므로, 위 블록처럼 pip 이 그 기기에서 도는 가장 새 판을 고르게 한다.
 - ⚠️ **`set -u` 주의**: 일부 쉘 init이 `$ZSH_VERSION` 등 unbound 변수를 참조해 `set -u`가 command-substitution 서브셸을 깨뜨릴 수 있음(다운로드 URL이 빈 문자열이 됨). 러너는 `set -o pipefail`만 권장.
 - ⚠️ **exit code 1 = 정상**(스캔 한정): osv/grype/gitleaks/npm audit는 "findings present"를 rc=1로 반환 — 에러 아님. (단 setup 러너의 exit 1은 "도구 미설치 잔존"으로 다름.) 그래도 결과로 읽기 전에 아래 "결과로 읽는 조건" 을 먼저 본다. 네트워크가 없으면 npm audit 도 rc 1 이지만 본문은 오류뿐이다.
 
@@ -122,11 +175,17 @@ SCA 도구는 advisory DB 나 레지스트리를 네트워크에서 받는다. �
 
 ### SAST (소스 정적) — semgrep CE
 ```
-semgrep scan --config p/security-audit --config p/owasp-top-ten \
+<찍힌 semgrep 경로> scan --config p/security-audit --config p/owasp-top-ten \
   --config p/java --config p/python --config p/typescript --config p/javascript \
   --metrics off --json  <소스 경로들>
 ```
 ⚠️ CE = **intraprocedural**(함수 간 taint 미추적), parse 실패 파일은 미커버 → "1건만 나옴 = 안전" 결론 금지.
+
+semgrep 이 미커버라 소스를 직접 읽을 때도 줄 번호가 찍히는 명령으로 읽는다(저장소가 아니면 `--untracked` 대신 `--no-index`):
+```
+git -C "$ROOT" grep --untracked -nE -C 3 '(exec|execSync|spawn|eval|system|popen|query|execute|loads|readObject)\(|ProcessBuilder|innerHTML|dangerouslySetInnerHTML|shell=True' -- <소스 경로들>
+git -C "$ROOT" grep --untracked -n '^' -- <더 읽을 파일>
+```
 
 ### Secrets — 완전 로컬, egress 0
 - `gitleaks git $ROOT` (full history + tracked) + `gitleaks dir <소스 경로들>` (working tree) — regex + Shannon 엔트로피
