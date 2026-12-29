@@ -206,7 +206,7 @@ function manyFacts(text) {
   if (parts.slice(0, -1).some((s) => GOES_ON.test(s))) return '쉼표로 이은 문장';
   if (bare.split(/\s\+\s/).length > 2) return '+ 로 이은 것';
   if (SLASHED.test(bare)) return '빗금으로 이은 이름';
-  if (/(?:다|함|됨|음)\.\s+\S|;\s*\S/.test(bare)) return '문장 둘';
+  if (/[가-힣]\.\s+\S|;\s*\S/.test(bare)) return '문장 둘';
   if (bare.split(/\s=\s/).length > 2) return '"=" 이 둘';
   return /(?:(?<!제외|포함)하고|되고|이고|하며|되며|이며)\s/.test(bare) ? '"-고", "-며" 로 이은 문장' : '';
 }
@@ -574,7 +574,7 @@ function lostSay(k, d) {
   return '#' + k.n + ' 의 "' + k.word + '" 을(를) 정하는 줄이 없음. 앞의 글은 "' + cell(k.item.text) + '"' + (filled(k.item.decided) ? ', 정한 내용은 "' + cell(k.item.decided) + '"' : '')
     + '. 말을 지우는 것은 고친 것이 아님. 이 줄로 되돌림: ' + pasted(k.item, Object.assign({}, closed, filled(k.item.notLaw) ? {} : { notLaw: WHY_NOT_LAW })) + '. ' + OUT;
 }
-const PIECES = /[,，]\s+|,(?=\D)|\s\+\s|;\s*|\?\s*|(?<=[다함됨음])\.\s+|(?:하고|되고|이고|하며|되며|이며)\s+/;
+const PIECES = /[,，]\s+|,(?=\D)|\s\+\s|;\s*|\?\s*|(?<=[가-힣])\.\s+|(?:하고|되고|이고|하며|되며|이며)\s+/;
 // "법정 공휴일" 은 꾸미는 말보다 공휴일을 봄
 function mainWord(i) {
   const all = [LAW, MAYBE_LAW].flatMap((re) => Array.from(wordsOf(i).matchAll(new RegExp(re.source, 'g')))).map((m) => m[0]), first = lawWord(i).word;
@@ -647,10 +647,16 @@ function checkFailedLfm(d) {
   return ['masters 의 opened 는 줄마다 {"url": "<lfm 이 연 주소 하나>", "result": "<받은 것>"}'];
 }
 // 항목 하나는 한 사실이라 서로 다른 관행 둘을 말하는 일이 드묾. 두 관행이 같은 번호를 달고 나간 세션이 있음
-function sharedItem(rows) {
-  const loose = rows.filter((r) => !filled(r.note)), using = (n) => loose.filter((r) => list(r.items).indexOf(n) >= 0).map((r) => r.m);
-  return Array.from(new Set(loose.flatMap((r) => list(r.items)))).filter((n) => using(n).length > 1)
-    .map((n) => 'masters 의 ' + using(n).join(', ') + ' 이(가) 모두 #' + n + ' 에 반영됐다고 함. #' + n + ' 이 말하지 않는 관행은 그것을 말하는 항목을 새 번호로 더해 그 번호를 적거나, items 를 비우고 note 에 까닭을 적음. 정말 둘 다 말하면 note 에 어느 말인지 적음');
+// 가정(E, I)이면 note 로는 지나가지 못함. "13번의 앞부분", "13번의 뒷부분" 이라고 적은 것은 한 줄에 사실이 여럿이라는 뜻이고, 그 줄이 그대로 나간 세션이 있음
+function sharedItem(rows, d) {
+  const whole = (n) => d.items.some((i) => i.n === n && filled(i.oneFact)), guess = (n) => d.items.some((i) => i.n === n && !isP(i));
+  const using = (n, noted) => rows.filter((r) => filled(r.note) === noted && list(r.items).indexOf(n) >= 0).map((r) => r.m);
+  const ns = Array.from(new Set(rows.flatMap((r) => list(r.items)))).filter((n) => !whole(n));
+  const split = '사실마다 새 번호로 나누고 M-n 의 items 를 그 번호로 고침. 정말 한 사실이면 그 줄의 oneFact 에 까닭을 적음';
+  return ns.filter((n) => using(n, false).length > 1)
+    .map((n) => 'masters 의 ' + using(n, false).join(', ') + ' 이(가) 모두 #' + n + ' 에 반영됐다고 함. #' + n + ' 이 말하지 않는 관행은 그것을 말하는 항목을 새 번호로 더해 그 번호를 적거나, items 를 비우고 note 에 까닭을 적음. '
+      + (guess(n) ? '정말 둘 다 말하면 한 줄에 사실이 여럿이므로 ' + split : '정말 둘 다 말하면 note 에 어느 말인지 적음'))
+    .concat(ns.filter((n) => guess(n) && using(n, true).length > 1).map((n) => '#' + n + ' 한 줄에 서로 다른 관행 ' + using(n, true).join(', ') + ' 이(가) 반영됐다고 함. 한 줄에 사실이 여럿이므로 ' + split));
 }
 // 파일을 고치면 되는 잘못만 봄. 조사가 모자란 것은 lfmLack 이 봄
 function checkMasters(d, final) {
@@ -661,7 +667,7 @@ function checkMasters(d, final) {
   if (rows.some(isFailed)) return ['masters 에 M-n 줄과 failed 를 함께 적지 않음. lfm 의 결과가 있으면 failed 줄을 지움'];
   const known = d.items.map((i) => i.n);
   const lost = rows.filter(isObject).flatMap((r) => list(r.items).filter((n) => known.indexOf(n) < 0).map((n) => 'masters 의 ' + r.m + ': 항목에 없는 번호 ' + n));
-  return lost.concat(sharedItem(rows.filter(isObject)), rows.filter((r) => !isObject(r) || !filled(r.m) || VERDICTS.indexOf(r.verdict) < 0 || !(list(r.items).length || filled(r.note)))
+  return lost.concat(sharedItem(rows.filter(isObject), d), rows.filter((r) => !isObject(r) || !filled(r.m) || VERDICTS.indexOf(r.verdict) < 0 || !(list(r.items).length || filled(r.note)))
     .map((r) => 'masters 의 ' + ((r && r.m) || '이름 없는 줄') + ': verdict 는 적용, 조정, 제외 가운데 하나. 반영한 번호를 items 에, 반영한 항목이 없으면 까닭을 note 에 적음'));
 }
 // lfm 이 연 곳. 세션 기록에 lfm 을 하는 동안 연 것으로 나온 주소는 masters 에 없어도, 인터뷰 항목의 조사에 다시 써도 셈.

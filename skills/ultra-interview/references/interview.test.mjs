@@ -618,6 +618,20 @@ test('서로 다른 관행이 같은 항목에 반영됐다고 하면 막고, �
   passes(of(m(1), m(5, { items: undefined, note: '화면 문구는 나중에 정함' })));
   passes(of(m(1), m(5, { note: '뒤쪽 절이 이 관행을 말함' })));
 });
+// 2026-12-28 Rocky 8 세션(220r): 한 가정의 부분들을 관행 셋에 나눠 적은 note 로 지나가, 사실 여럿인 줄이 그대로 나감
+test('관행 여럿이 한 가정의 부분을 나눠 가졌다고 적으면 그 줄을 나누게 하고, oneFact 나 사람이 정한 항목은 지나감', () => {
+  const m = (n, more) => ({ m: 'M-' + n, practice: '관행 ' + n, verdict: '적용', items: [1], note: '1번의 ' + n + '째 부분', ...more });
+  const of = (first, ...masters) => Object.assign(draft(first, I(2), P(3)), { masters });
+  refused(of(E(1), m(1), m(2), m(3)), /- #1 한 줄에 서로 다른 관행 M-1, M-2, M-3 이\(가\) 반영됐다고 함\.[^\n]*사실마다 새 번호로 나누고[^\n]*oneFact/);
+  refused(of(E(1), m(1, { note: '' }), m(2, { note: '' })), /모두 #1 에 반영됐다고 함[^\n]*oneFact 에 까닭/);
+  passes(of(E(1, { oneFact: '두 관행이 같은 로그인 방식을 말함' }), m(1), m(2, { note: '' }), m(3, { note: '' })));
+  passes(of(E(1), m(1), m(2, { items: [2] })));
+  passes(of(P(1, { text: '로그인은?', decided: '구글 계정', how: '추천' }), m(1), m(2)));
+});
+test('마침표로 이은 두 문장은 앞 문장이 이름꼴로 끝나도 사실 둘로 봄', () => {
+  for (const text of ['연차 사용 시기는 직원이 청구한 시기에 줌. 막대한 지장이 있을 때만 바꿀 수 있음', '연차 사용 시기 = 근로자가 청구한 시기. 막대한 지장이 있으면 바꿀 수 있음']) refused(draft(E(1), I(2, { text })), /사실이 여럿으로 보임\(문장 둘\)/);
+  for (const text of ['스택 = React 19.3.1 과 Node 22', '접근성 = WCAG 2.2 AA 를 따름.']) passes(draft(E(1), I(2, { text })));
+});
 
 // ---------- 뜻을 한 번 견줌 ----------
 
