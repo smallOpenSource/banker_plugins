@@ -44,6 +44,33 @@ export function unbacked(cells, texts, quoted = () => []) {
   return found.filter((c) => !quoted(c.cell).some((q) => ONLY.test(q) || LIMIT.test(q)) && !near.some((l) => backed(c, l))).map(({ at, said }) => ({ at, said }));
 }
 
+// ---------- 본 만큼만 말하기 ----------
+
+// "컷오버 결정을 명시한 자료는 PlanetScale에만 있음", "일치 기준은 Stripe 한 그룹에서만 찾음" 이 받은 글과 어긋난 결과가 둘 있었다. 견준 것은 표에 옮긴 구절뿐이다.
+// 모델이 적은 까닭을 받지 않고, 견준 만큼만 스크립트가 적는다
+const NO_SHARED = /^- *겹치는 관행 없음/, AS_SEEN = ' (표에 옮긴 구절에서 본 것까지만임)';
+
+// "공통 관행" 절의 "겹치는 관행 없음" 줄들을 바꾼 글. views: 모든 관점, rows: 표의 줄 [{ group, views }], shared: 공통 관행이 있는 관점
+export function measuredGaps(part, views, rows, shared) {
+  const lines = part.split('\n'), told = lines.filter((l) => NO_SHARED.test(l)), end = part.includes('\r\n') ? '\r' : '';
+  if (!told.length) return part;
+  const heads = told.map((l) => l.replace(/^[^:：]*[:：]/, '').split(/[,.(]/)[0]), named = views.filter((v) => heads.some((h) => h.includes(v)) && !shared.includes(v));
+  const count = (v) => { const at = new Map(); for (const r of rows.filter((x) => !v || x.views.includes(v))) at.set(r.group, (at.get(r.group) ?? 0) + 1); return [...at].map(([g, n]) => `${g} ${n}개`).join(', ') || '없음'; };
+  const line = (v) => `- 겹치는 관행 없음: ${v || '모든 관점'}, 표에 옮긴 구절끼리만 견줌(${count(v)}). 연 글의 나머지에 같은 일이 있는지는 다 찾아보지 않음${end}`;
+  const said = named.length || shared.length ? named.map(line) : [line('')], at = lines.findIndex((l) => NO_SHARED.test(l)), rest = lines.filter((l) => !NO_SHARED.test(l));
+  return [...rest.slice(0, at), ...said, ...rest.slice(at)].join('\n');
+}
+
+// 한계의 줄이 "X 에서만 찾음", "한 그룹에만 있음" 이라 하면 본 만큼이라는 말을 붙인 글. SKILL.md 의 틀에 있던 시키는 말이 그대로 남은 것도 뺀다
+export function measuredLimits(part, groups) {
+  const names = [...new Set(groups.flatMap((g) => [g, g.split(/[\s(]/)[0]]))].filter((g) => g.length > 1).map((g) => g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const only = new RegExp(`(?:한 ?(?:그룹|곳)|${names.join('|') || '그룹'})[^\\s,.;:]{0,6}? ?(?:한 그룹)?(?:에서만|에만|만)(?=[ ,.]|$)`);
+  return part.split('\n').map((line) => {
+    const own = line.replace(/\s*대신 읽은 것은 "다른 글" ?이라고 적음\.?/, '');
+    return /^\s*- /.test(own) && !/^- (?:검사에서 걸린|확인하지 못해 뺀|모델 지식|그룹 \d)/.test(own) && only.test(own) && !own.includes(AS_SEEN) ? own.replace(/(\r?)$/, (m) => AS_SEEN + m) : own;
+  }).join('\n');
+}
+
 // ---------- 누구의 쓰기인가 ----------
 
 // 도구가 제 쓰기를 멈춘다는 구절을 "가동 중 쓰기를 잠시 멈출 수 있는 제어" 라는 이름으로 옮기고, 적용 항목에 "없으면 짧은 쓰기 중지 구간을 명시" 라고 적은 결과가 있었다.

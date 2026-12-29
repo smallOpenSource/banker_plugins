@@ -338,21 +338,21 @@ function outputs(row) {
   return parts.filter((c) => c.type === 'tool_result').map((c) => ({ id: c.tool_use_id, text: String(flat(c.content)) }))
     .concat(p.call_id && p.output !== undefined ? { id: p.call_id, text: String(flat(p.output)) } : []);
 }
-// 이 대화에서 부른 도구와 그 도구가 낸 글 [{ tool, asked: 준 글, text }]. 낸 글이 기록에 없으면 text 는 null. 기록을 찾지 못하면 null
-export function toolsSaid(env) {
-  const files = filesOf(env);
-  return files.length ? files.flatMap((file) => {
-    const calls = new Map(), add = (id, tool, asked, text = null) => calls.set(id, { tool, asked, text });
-    linesOf(file).filter((l) => /tool_|_call|CommandExecution/.test(l)).forEach((line, at) => {
-      const row = parsed(line), p = row.payload || {}, item = p.item || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
-      parts.filter((c) => c.type === 'tool_use').forEach((c) => add(c.id, c.name, JSON.stringify(c.input || {})));
-      if (p.call_id && (p.arguments || p.input)) add(p.call_id, p.name || '', String(p.arguments || p.input));
-      if (p.type === 'web_search_call') add(at, 'web_search', JSON.stringify(p.action || {}));
-      if (item.type === 'CommandExecution') add(at, 'shell', [].concat(item.command || '').join(' '), item.aggregated_output || '');
-      outputs(row).filter((o) => calls.has(o.id)).forEach((o) => { calls.get(o.id).text = o.text; });
-    });
-    return Array.from(calls.values());
-  }) : null;
+// 이 대화에서 도구가 낸 글 [{ tool, input, out }]. Codex 의 코드 실행 안에서 돈 명령도 셈. Claude Code 의 하위 에이전트가 부른 것도 듦. 기록을 찾지 못하거나 읽지 못하면 null
+export function toolOutputs(env) {
+  const files = filesOf(env), named = new Map(), out = [];
+  if (!files.length) return null;
+  const add = (tool, input, text) => { if (text) out.push({ tool, input, out: text }); };
+  try {
+    files.forEach((file) => linesOf(file).filter((l) => /tool_use|tool_result|call|CommandExecution/.test(l)).map(parsed).forEach((row) => {
+      const p = row.payload || {}, item = p.item || {}, parts = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+      parts.filter((c) => c.type === 'tool_use').forEach((c) => named.set(c.id, [c.name, unescaped(JSON.stringify(c.input))]));
+      if (p.call_id && p.output === undefined) named.set(p.call_id, [p.name || '', unescaped(String(p.arguments || p.input || ''))]);
+      outputs(row).filter((o) => named.has(o.id)).forEach((o) => add(...named.get(o.id), o.text));
+      if (item.type === 'CommandExecution') add('exec_command', [].concat(item.command || '').join(' '), item.aggregated_output || '');
+    }));
+  } catch (e) { return null; }
+  return out;
 }
 // 검색 주소면 그 검색어. 아니면 빈 글
 function queryOf(url) {

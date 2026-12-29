@@ -13,11 +13,11 @@ const WORK = [
   /\b(?:review\w*|approv\w+|sign[- ]?off|feedback|critique\w*|peers?)\b|검토|리뷰|승인|의견/i,
   /\b(?:own(?:s|er|ers|ership)|responsib\w+|accountab\w+|decid\w+|decisions?|assign\w*)\b|담당|책임|결정|맡/i,
   /\b(?:document(?:s|ed|ing)?|written|templates?|checklists?|rfcs?|proposals?|specs?|specification\w*|runbooks?|playbooks?)\b|문서|양식|템플릿|체크리스트|제안서|명세/i,
-  /\b(?:throttl\w+|paus\w+|postpon\w+|delay\w*|suspend\w*|rate[- ]limit\w*|back(?:s|ing)? off)\b|늦추|늦춤|멈추|멈춤|멈춘|미루|미룸|지연한|속도/i,
+  /\b(?:throttl\w+|paus\w+|postpon\w+|delay\w*|suspend\w*|defer\w*|hold(?:s|ing)? off|rate[- ]limit\w*|back(?:s|ing)? off)\b|보류|늦추|늦춤|멈추|멈춤|멈춘|미루|미룸|지연한|속도/i,
   /\b(?:dual\w*|parallel|simultaneous\w*|side by side|in sync)\b|이중|동시|양쪽|병행/i,
   /\b(?:automat\w+|scripts?|pipeline\w*|continuous\w*)\b|자동|스크립트|파이프라인/i,
   /\b(?:post-?mortems?|incidents?|blameless\w*|retrospectiv\w+|lessons?|root causes?)\b|사후|회고|사고|교훈/i,
-  /\b(?:cut[- ]?over|swap\w*|switch\w*|promot\w+|failover)\b|컷오버|교체/i,
+  /\b(?:cut[- ]?over|swap\w*|replac(?:e[sd]?|ing)|switch\w*|promot\w+|failover)\b|컷오버|교체/i,
   /\b(?:plan(?:s|ned|ning)?|estimat\w+|schedul\w+|time ?lines?|scop(?:e|es|ing))\b|계획|일정|추정|범위/i,
   /\b(?:encrypt\w*|permissions?|access control|least privilege|secrets?|credential\w*|authenti\w+|authoriz\w+)\b|암호|권한|인증|비밀/i,
   /\b(?:depend(?:s|ed|ing|en\w+)?|rel(?:y|ies|ied|ying)|obsolete|outdated|legacy|no longer|backwards?[- ]compat\w*)\b|의존|호환|더는|더 이상/i, // 아직 기대는 것이 있는 동안의 순서
@@ -91,6 +91,14 @@ export function findPairs(rows, pages, read = [], wide = true) {
   const main = mine.filter((r) => !r.aside), taken = first.flat().map((d) => letters(d.quote)), others = theirs.filter((d) => !taken.includes(letters(d.quote)));
   const rest = scored(main, others, rarityIn([...main, ...others])).filter(({ a, b, score }) => score > 0 && !first.some((p) => p.includes(a) && p.includes(b)));
   return [...first, ...take(rest, PAIRS - first.length)].map((pair) => pair.map(({ keys, aside, ...d }) => d));
+}
+
+// rows 와 같은 일을 말할 만한 쪽의 문장 가운데 가까운 것부터 셋. used: 이미 옮긴 구절
+export function sayAlike(rows, pages, used = []) {
+  const old = used.map(letters), mine = rows.map(marked);
+  const theirs = pages.flatMap(({ group, url, text }) => passages(text).filter((s) => !old.some((q) => q.includes(letters(s)) || letters(s).includes(q))).map((quote) => marked({ group, url, quote })));
+  const rarity = rarityIn([...mine, ...theirs]), score = (d) => Math.max(...mine.map((r) => closeness(r, d, rarity)));
+  return theirs.map((d) => [score(d), d]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, { group, url, quote }]) => ({ group, url, quote }));
 }
 
 // ---------- 못 찾았다는 방법 ----------
