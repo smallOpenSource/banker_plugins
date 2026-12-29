@@ -260,17 +260,23 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
   });
 }
 
-test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: PS51 && PWSH ? false : "Windows 에서만 돎" }, () => {
-  const [a, b] = [PS51, PWSH].map((exe) => { const p = new Profile(exe); return p.go({ text: swap(p.text, FROM_PWSH, FROM_PWSH + "\n$file; exit 0") }).lines[0]; });
-  assert.match(b, /\\PowerShell\\Microsoft\.PowerShell_profile\.ps1$/);
-  assert.equal(a, b);
+// 그 셸이 말하는 진짜 $PROFILE 의 자리. 아무것도 쓰지 않음
+const placeOf = (p) => p.go({ text: swap(p.text, FROM_PWSH, FROM_PWSH + "\n$file; exit 0") }).lines[0];
+const missing = [!PWSH && "pwsh 7", !PS51 && "Windows PowerShell 5.1"].filter((x) => x).join(", ");
+test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: missing && missing + " 이 없음" }, () => {
+  const p = new Profile(PS51), five = placeOf(p); // 자리는 홈 아래라 한 홈에서 견줌
+  p.exe = PWSH;
+  const seven = placeOf(p);
+  assert.match(seven, /\\PowerShell\\Microsoft\.PowerShell_profile\.ps1$/);
+  assert.equal(five, seven);
 });
 
-// 새 pwsh 가 제 $PROFILE 을 읽는지 본다. Windows 의 그 자리는 HOME 을 따르지 않아(문서 폴더) 진짜 프로필이라 여기서 바꾸지 않는다
-test("프로필 확인: 블록이 오류 없이 읽힐 때만 profile-load-ok 와 종료 0 을 냄", { skip: WIN ? "프로필 자리가 임시 홈을 따르지 않음(Linux 에서 돎)" : PWSH ? false : "pwsh 가 없음" }, () => {
+// 새 pwsh 가 제 $PROFILE 을 읽는지 본다. 그 자리가 임시 홈 밖이면(문서 폴더를 옮긴 Windows) 진짜 프로필이라 쓰지 않는다
+test("프로필 확인: 블록이 오류 없이 읽힐 때만 profile-load-ok 와 종료 0 을 냄", { skip: !PWSH && "pwsh 7 이 없음" }, (t) => {
   for (const [text, ok] of [["$x = 1\n", false], ["# BANKER_PWSH_BEGIN\n$x = 1\n", true], ["# BANKER_PWSH_BEGIN\nno-such-command-x\n", false], ["# BANKER_PWSH_BEGIN\nif ({\n", false]]) {
     const p = new Profile(PWSH);
-    p.file = join(p.home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1");
+    p.file = placeOf(p);
+    if (!p.file.startsWith(p.home)) return t.skip("이 PC 의 프로필 자리가 임시 홈 밖임: " + p.file);
     mkdirSync(dirname(p.file), { recursive: true });
     writeFileSync(p.file, text);
     const r = p.go({ text: p.text, args: ["-Check"] });

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { has, hasNot, Kit, RUNNERS } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, RUNNERS } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SKILL = readFileSync(join(HERE, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n");
@@ -20,7 +20,7 @@ const ALL = ["tmux", "omc", "omx", "git"];
 const bin = (names, answers = {}) => kit.bin(names, { ...GOOD, ...answers });
 
 for (const shell of RUNNERS) {
-  test(`${shell}: tmux, omc, omx 를 실제로 돌려 판을 적고, 돌려 보지 않은 team 과 HUD 는 미확인으로 적음`, () => {
+  test(`${shell}: tmux, omc, omx 를 실제로 돌려 판을 적고, 돌려 보지 않은 team 과 HUD 는 미확인으로 적음`, lacks(shell), () => {
     const dir = bin(ALL), out = kit.check(shell, { fresh: [dir] });
     has(out.ok, /^tmux 3\.3\.8, 자리 \S.* \(`tmux -V`, 종료 0\)$/);
     has(out.ok, /^tmux 세션을 만들고 끔 \(`tmux new-session -d`, `tmux kill-session`, 종료 0\)$/);
@@ -35,7 +35,7 @@ for (const shell of RUNNERS) {
   });
 
   // 259wd: Get-Command 로 omx.ps1 의 자리만 보고 "가능" 이라고 적었다
-  test(`${shell}: 깔려 있어도 돌지 않는 omx 와 멈춘 omc 를 된다고 적지 않고, 종료 코드와 오류를 적음`, () => {
+  test(`${shell}: 깔려 있어도 돌지 않는 omx 와 멈춘 omc 를 된다고 적지 않고, 종료 코드와 오류를 적음`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [bin(ALL, { "omx --version": { out: "node:internal/modules\nError: Cannot find module 'x'\n", code: 1 }, "omc --version": { hang: true } })] });
     has(out.no, /^omx: `omx --version` 종료 1, 오류: Error: Cannot find module 'x'\. 칠 명령: .*`\$banker-setup-omx`/);
     has(out.no, /^omc: `omc --version` \d+초 안에 끝나지 않아 멈춤.*칠 명령: .*`\/banker:setup-omc`/);
@@ -43,7 +43,7 @@ for (const shell of RUNNERS) {
     has(out.ok, /^tmux 3/);
   });
 
-  test(`${shell}: 없는 omc 와 omx 는 없음과 칠 명령을 알아 둘 것에 적고, git 이 없으면 보지 못했다고 적음`, () => {
+  test(`${shell}: 없는 omc 와 omx 는 없음과 칠 명령을 알아 둘 것에 적고, git 이 없으면 보지 못했다고 적음`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [bin(["tmux"])] });
     has(out.note, /^omc: 없음\. .*`\/banker:setup-omc`/);
     has(out.note, /^omx: 없음\. .*`\$banker-setup-omx`.*`\$banker:setup-omx`/);
@@ -52,7 +52,7 @@ for (const shell of RUNNERS) {
     hasNot(out.ok, /om[cx]/);
   });
 
-  test(`${shell}: 이 세션의 PATH 에만 있는 것을 새 터미널에서 된다고 적지 않음`, () => {
+  test(`${shell}: 이 세션의 PATH 에만 있는 것을 새 터미널에서 된다고 적지 않음`, lacks(shell), () => {
     const out = kit.check(shell, { fresh: [bin(["git"])], now: [bin(["tmux", "omx"])] });
     has(out.if, /^tmux 3\.3\.8, 자리 .*칠 명령: /);
     has(out.if, /^tmux 세션을 만들고 끔/);
@@ -60,7 +60,7 @@ for (const shell of RUNNERS) {
     assert.deepEqual(out.ok, []);
   });
 
-  test(`${shell}: 3.2 미만, 없는 tmux, 세션을 못 만드는 tmux 를 가림`, () => {
+  test(`${shell}: 3.2 미만, 없는 tmux, 세션을 못 만드는 tmux 를 가림`, lacks(shell), () => {
     for (const [v, good] of [["2.7", false], ["next-3.1", false], ["3.2a", true], ["3.10", true]]) {
       const dir = bin(ALL, { "tmux -V": { out: `tmux ${v}\n` } }), out = kit.check(shell, { fresh: [dir] });
       if (good) has(out.ok, new RegExp(`^tmux ${v.replace(".", "\\.")}, 자리 `));
@@ -73,7 +73,7 @@ for (const shell of RUNNERS) {
     hasNot(dead.ok, /세션을 만들고/);
   });
 
-  test(`${shell}: safe.directory 가 없는 것과 읽지 못한 것을 가림`, () => {
+  test(`${shell}: safe.directory 가 없는 것과 읽지 못한 것을 가림`, lacks(shell), () => {
     const say = (git) => kit.check(shell, { fresh: [bin(ALL, { "git config*": git })] }).note;
     has(say({ code: 1 }), /^git safe\.directory: '\*' 없음\. /);
     has(say({ out: "/srv/a\n" }), /^git safe\.directory: '\*' 없음\. /);
