@@ -13,6 +13,9 @@ const LIKE = 0.03;      // 처음 화면과 이만큼까지 달라도 같은 화
 const FLAGS = ['--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
   '--disable-features=OverscrollHistoryNavigation']; // 오른쪽으로 끌면 손짓 뒤로 가기로 게임을 떠나 빈 화면이 됨
+/** 새 문서마다 페이지의 스크립트보다 먼저 돎. 화면 끝을 넘겨 끌면 화면 전체가 끌려갔다 돌아오는 동작(macOS 는 늘 켜져 있음)을 끔. 게임이 답해 바뀐 것으로 재기 때문임.
+ * 맨 위 문서의 html 만 듣고, 안쪽 프레임에 넣으면 바깥 페이지로 이어지는 스크롤이 막힘. 스타일 시트 객체라 페이지의 CSP 에 막히지 않음 */
+const HOLD = `if (window.top === window) { const s = new CSSStyleSheet(); s.replaceSync('html { overscroll-behavior: none !important }'); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }`;
 export const DEVICES = { phone: { name: '휴대폰', width: 720, height: 1280, touch: true }, pc: { name: 'PC', width: 1280, height: 800, touch: false } };
 
 const now = () => Date.now();
@@ -100,10 +103,10 @@ function noteError(errors, method, p) {
       : method === 'Runtime.consoleAPICalled' && p.type === 'error' ? p.args.map((a) => a.value ?? a.description ?? '').join(' ') : '';
   if (text && !/favicon\.ico/.test(text)) errors.add(text.slice(0, 200));
 }
-/** { errors, ask(함수 이름, 인자…), openPage(기기, 주소), close() } */
-export async function openBrowser() {
+/** { errors, ask(함수 이름, 인자…), openPage(기기, 주소), close() }. more 는 시험이 더하는 실행 인자 */
+export async function openBrowser(more = []) {
   const errors = new Set(), pages = new Set();
-  const b = await launch({ browser: browserPath(), extraArgs: FLAGS, onEvent: (method, params, sessionId) => {
+  const b = await launch({ browser: browserPath(), extraArgs: [...FLAGS, ...more], onEvent: (method, params, sessionId) => {
     if (!pages.has(sessionId)) return;
     if (method === 'Page.javascriptDialogOpening') b.send('Page.handleJavaScriptDialog', { accept: true }, sessionId, REPLY_MS).catch(() => {});
     else noteError(errors, method, params);
@@ -143,6 +146,7 @@ async function openPage(b, pages, deviceName, url) {
   const send = (m, p = {}, ms = REPLY_MS) => b.send(m, p, sessionId, ms);
   pages.add(sessionId);
   for (const domain of ['Runtime', 'Page', 'Log']) await send(domain + '.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD });
   await send('Emulation.setDeviceMetricsOverride', { width: device.width, height: device.height, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   if (device.touch) await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

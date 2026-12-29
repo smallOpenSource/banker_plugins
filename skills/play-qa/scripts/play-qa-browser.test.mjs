@@ -10,7 +10,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { OPEN_SIDE } from "./lens.mjs";
 import { readPlan } from "./plan.mjs";
-import { browserPath } from "./player.mjs";
+import { browserPath, openBrowser, perform } from "./player.mjs";
 import { outcome } from "./report.mjs";
 import { lookId, readState } from "./work.mjs";
 
@@ -127,6 +127,9 @@ c.onpointerdown = (e) => { if (!on) on = true; else if (e.offsetX < 360) x = Mat
 (function draw() { g.fillStyle = "#000"; g.fillRect(0, 0, 720, 1280); g.fillStyle = "#fff"; g.font = "bold 28px sans-serif"; if (!on) g.fillText("Tap to start", 60, 640); else { g.fillText("SCORE 0", 20, 50); g.fillRect(x, 1100, 80, 40); } requestAnimationFrame(draw); })();
 </script>`;
 
+// 끌기를 듣지 않는, 움직이는 것이 없는 게임. style: html 에 직접 적는 것(스크립트가 넣는 규칙을 이김)
+const still = (style = "") => `<!doctype html><html style="${style}"><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#0d1322;display:grid;place-items:center}</style><canvas id="c" width="360" height="640"></canvas><script>const g = document.getElementById("c").getContext("2d"); g.fillStyle = "#e8ecf6"; g.fillRect(16, 16, 120, 24);</script>`;
+
 // 시작하고 7초 뒤에 떨어지던 것이 가만히 있는 배에 닿으면 끝없이 도는 게임
 const crash = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff}</style><canvas id="c" width="600" height="700"></canvas><script>
 const g = document.getElementById("c").getContext("2d"); let began = 0; onkeydown = (e) => { if (e.code === "Enter" && !began) began = performance.now(); };
@@ -184,7 +187,7 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
   let server, base;
   const turns = {};
   before(async () => {
-    const pages = { "/good": boat({}), "/bad": (turn) => boat({ bugs: ["tap", "left", "score"], random: true }, turn), "/rain": (turn) => boat({ rain: true }, turn), "/rain-bad": (turn) => boat({ rain: true, bugs: ["left"] }, turn), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
+    const pages = { "/good": boat({}), "/bad": (turn) => boat({ bugs: ["tap", "left", "score"], random: true }, turn), "/rain": (turn) => boat({ rain: true }, turn), "/rain-bad": (turn) => boat({ rain: true, bugs: ["left"] }, turn), "/stuck": stuck, "/tall": tall, "/star": star, "/fruit": fruit({}), "/fruit-bad": fruit({ bad: true }), "/coin": coins({}), "/coin-bad": coins({ bad: true }), "/coin-far": coins({ far: true }), "/long": long, "/half": half, "/pull": still(), "/pull-auto": still("overscroll-behavior:auto !important"), "/pull-frame": '<!doctype html><style>html,body{margin:0;height:2600px}iframe{border:0;display:block;width:720px;height:1280px}</style><iframe src="/pull"></iframe>', "/crash": crash, "/away": "<!doctype html><title>away</title><h1>Other page</h1>" };
     server = createServer((q, s) => {
       const page = pages[q.url], turn = turns[q.url] = (turns[q.url] ?? -1) + 1;
       s.writeHead(page ? 200 : 404, { "content-type": "text/html; charset=utf-8" }).end(typeof page === "function" ? page(turn) : page || "");
@@ -317,6 +320,31 @@ describe("실제 브라우저", { skip: NONE, concurrency: true }, () => {
     const got = await play("long", `${base}/long`, "phone", { guide: ["Tap to start", "Drag up to move"], skip: [{ guide: "score", why: "점수가 없는 게임" }], rows: [line(1, "start", { tap: [360, 640] }), line(2, "move", { drag: [[90, 900], [90, 500]] })] });
     assert.match(got.log, /2번 줄[^\n]*\n[^\n]*밀렸을 뿐[^\n]*그러나 끌기 [^\n]* 때는 바뀜/);
     assert.match((await reported(got, { 1: { verdict: "됨" }, 2: { verdict: "결함", because: "끌어도 움직이지 않음" } })).text, /고칠 것 1건[^]*2번 줄: do 의 시작 자리가 게임 화면 밖/);
+  });
+
+  // 2026-12-29 macOS: 캔버스 밖을 끄는 동안 화면 전체가 14 화소 밀렸다 돌아와, 끌기를 듣지 않는 게임을 "바뀜" 으로 잼. macOS 밖에서는 실행 인자로 그 동작을 켬
+  test("화면 끝을 넘겨 끌어도 화면 전체가 끌려가지 않음. 안쪽 프레임에서 바깥 페이지로 이어지는 스크롤은 그대로임", { timeout: 600_000 }, async () => {
+    const bw = await openBrowser(["--enable-features=ElasticOverscroll"]), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pull = async (path, points) => {
+      const page = await bw.openPage("phone", base + path), read = (expression) => page.send("Runtime.evaluate", { expression, returnByValue: true }).then((r) => r.result.value);
+      while (!(await read("document.readyState === 'complete'"))) await wait(100);
+      await wait(700);
+      const first = await page.shot(), mode = (doc) => read(`getComputedStyle(${doc}.documentElement).overscrollBehaviorX`);
+      let done = false, moved = 0;
+      const act = perform(page, { drag: points, ms: 3000 }).finally(() => { done = true; });
+      while (!done) if (await page.shot() !== first) moved++;
+      await act;
+      const seen = { moved: moved > 0, scrolled: (await page.scroll())[1] > 0, mode: await mode("document"), inner: path === "/pull-frame" ? await mode("document.querySelector('iframe').contentDocument") : null };
+      await page.close();
+      return seen;
+    };
+    try {
+      const side = [[90, 900], [450, 900]], down = [[90, 300], [90, 800]], up = [[90, 1100], [90, 500]];
+      for (const way of [side, down]) assert.deepEqual(await pull("/pull", way), { moved: false, scrolled: false, mode: "none", inner: null });
+      if (process.platform !== "win32") assert.equal((await pull("/pull-auto", side)).moved, true, "이 브라우저에서 그 동작이 켜져 있음");
+      assert.deepEqual(await pull("/pull-frame", side), { moved: false, scrolled: false, mode: "none", inner: "auto" });
+      assert.equal((await pull("/pull-frame", up)).scrolled, true);
+    } finally { bw.close(); }
   });
 
   test("게임 화면 밖을 짚은 more 의 탭 때문에 멀쩡한 게임의 탭을 결함으로 받지 않음", { timeout: 1_500_000 }, async () => {
