@@ -53,7 +53,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
                반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}
                반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}
    외부 전송(선언): 없음
-   백본(선언): type=<Claude Code 는 Plan, Codex 는 역할 없음(spawn_agent)> · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상") · 세션 모델(<잰 이름>)과 같음(정족수에 셈)
+   백본(선언): type=<Claude Code 는 Plan, Codex 는 역할 없음(spawn_agent)> · model=<세션 모델>(상속) · strength=세션 상속(값을 알 수 없으면 "미상") · 세션 모델(<잰 이름>, 전사에서 잼)과 같음(정족수에 셈)
    독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜
    게이트: 선언 없음(<까닭>)
    저자 시험(신고, 게이트 증거 아님): <반복이 둘 이상일 때만 나오는 줄. 시험 명령과 종료 코드, 또는 돌리지 않은 까닭>
@@ -511,7 +511,7 @@ node '<R>/gate-evidence.mjs' cleanup --dir '<g>'
 | `--not-session '<좌석>'` | 백본 줄이 `확인하지 못함` 인데 세션 모델이 아닌 것을 아는 내부 좌석. 기록의 모델이 세션 모델과 같은 좌석이면 쓰지 않는다 |
 | `--user-decides '<까닭>'` | 한도가 남았지만 사용자만 줄 수 있는 것이 없어 풀 수 없는 blocker 의 까닭. 그 반복에서 `not-over` 를 한 번 받은 뒤에만 쓰인다 |
 | `--same-issue '<제목>'` | 같은 이슈가 서로 다른 반복 3번. 판정이 기록된 반복이 3회가 안 되면 쓰지 않는다 |
-| `--model`, `--strength` | 하위 에이전트 기록이 없어 읽지 못한 백본의 모델과 강도 |
+| `--strength` | 하위 에이전트 기록이 없어 읽지 못한 백본의 강도. 모델 이름은 전사에서 잰 것만 적으므로 `--model` 은 줘도 쓰지 않는다 |
 
 **정상 — 외부 착석:**
 
