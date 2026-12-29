@@ -1,12 +1,13 @@
 // research-report.mjs: 다음 할 일을 알리고, 검증자의 답 파일에서 표를 세고, 완성된 보고서를 냄
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { brokenAt, countWait } from "./dead-end.mjs";
 import { leftOut, seenByVoters } from "./left-out.mjs";
 import { compare, keep, titleOf, toText } from "./page-text.mjs";
 import { enclosing, isCode } from "./source-code.mjs";
@@ -677,7 +678,7 @@ test("offline: 빼고 나면 모자란 때만 기록에 있는 글을 보이며 
     }
     const { status, out } = go("연결 안 됨", ...wrong);
     assert.equal(status, 0, out);
-    assert.match(out, /^\[보낼 글\]\n조사하지 못함: 웹을 열지 못한 까닭으로 적은 것이 [^\n]*싣지 않음\n- 해 본 것: 받기 명령으로 연 기록이 없음\n- 다시 하려면: [^\n]*\n- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]/);
+    assert.match(out, /^\[보낼 글\]\n조사하지 못함: 웹을 열지 못한 까닭으로 적은 것이 [^\n]*싣지 않음\n- 해 본 것: 쪽을 연 기록이 없음\n- 다시 하려면: [^\n]*\n- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]/);
     assert.doesNotMatch(out, /웹 조사 불가|timed out/);
   });
 });
@@ -1066,6 +1067,107 @@ test("고친 자취가 있으면 다섯 번까지 청하고, 검증자를 기다
   assert.equal(status, 0, out);
   assert.doesNotMatch(out, /스크립트가 정함/);
 }));
+
+// ---------- 끝이 있는 되돌려 보내기 ----------
+
+const LONG_AGO = new Date(Date.now() - 11 * 60 * 1000), quiet = (dir) => { for (const n of readdirSync(dir)) utimesSync(join(dir, n), LONG_AGO, LONG_AGO); utimesSync(dir, LONG_AGO, LONG_AGO); };
+const startVotes = ({ dir, put, check }) => { put("research.json", opened()); pages(dir); assert.match(check().out, ALL_ASKED); };
+
+test("검증자의 답이 끝내 없으면: 답한 표만 세고, 판정하지 못한 주장은 확인하지 못한 것에 두고, 몇 명이 답하지 않았는지 적고 끝냄", () => session((s) => {
+  startVotes(s);
+  s.votes([ANSWERS[0]]);
+  for (let n = 1; n <= 12; n += 1) assert.match(s.check().out, /답 파일이 없는 검증자: 2, 3/, `도는 검증자를 ${n}번 기다림`);
+  quiet(s.round());
+  s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [] });
+  const { status, out } = s.check();
+  assert.equal(status, 0, out);
+  assert.match(out, /\n## 요약\n- 질문의 직접 답을 확인하지 못함\(C-1\): [^\n]*답한 검증자가 1명뿐이라 판정하지 못함\(유지:반증 1:0\)/);
+  assert.match(out, /\n## 폐기된 주장\n없음\.[^]*\n## 확인하지 못한 것\n- C-2 [^\n]*1:0[^\n]*\n- C-1 [^\n]*\n- C-3 늘 성공함: 답한 검증자가 1명뿐이라 판정하지 못함\(유지:반증 0:1\)\. 답하지 않은 것을 반증이나 확인 못함으로 세지 않음\./);
+  assert.match(out, /\n- 검증 방법: 독립 검증자 3명\. 답한 검증자는 1명이고 2명은 답하지 않음\n/);
+  assert.match(out, /\n- 답을 받지 못한 검증자 2: 답 파일을 쓰지 않음\(13번 확인함\)\n- 답을 받지 못한 검증자 3: /);
+  // 늦게 온 답은 셈
+  s.votes(ANSWERS);
+  assert.match(s.check().out, /- C-1 3:0\n/);
+}));
+
+test("셋 모두 답이 없다고 이 세션이 적었거나, 틀린 답을 여섯 번 고쳐 써도 꼴이 맞지 않으면 끝냄", () => {
+  session((s) => {
+    startVotes(s);
+    s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증 아님, 하위 에이전트가 답 없이 끝남", search: "됨", missed: ["옛 판의 동작"], conflicts: [], absent: [1, 2, 3].map((verifier) => ({ verifier, why: "두 번 띄웠으나 답 없음" })) });
+    for (const n of [1, 2]) assert.equal(s.check().status, 1, `${n}번째`);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /답한 검증자는 0명이고 3명은 답하지 않음/);
+    assert.doesNotMatch(out, /\| C-\d \|/);
+  });
+  session((s) => {
+    startVotes(s);
+    s.put("finish.json", { ...finish(), confidence: { "C-1": "낮음", "C-2": "낮음" } });
+    for (const n of [1, 2, 3, 4, 5]) { s.votes([ANSWERS[0], ANSWERS[1], `C-1 | 아마 유지 ${n} | a | ${DOC}\n`]); assert.match(s.check().out, /검증자 3 의 답[^]*하나만이 아님/, `${n}번째`); }
+    s.votes(["", "", `C-1 | 아마 유지 6 | a | ${DOC}\n`]);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /- 답을 받지 못한 검증자 3: 답의 꼴이 맞지 않아 세지 않음/);
+  });
+  inFolder((dir) => { // 답을 기다리는 동안에는 쪽을 받는 것도 살아 있는 자취임
+    const wait = (had) => countWait(had, { dir, bad: [], told: false });
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, false);
+    mkdirSync(join(dir, "raw"));
+    quiet(dir);
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, true);
+    assert.equal(wait({ n: 2, tries: 0, print: "" }).done, false);
+    writeFileSync(join(dir, "raw", "x.md"), "x");
+    assert.equal(wait({ n: 50, tries: 0, print: "" }).done, false);
+  });
+});
+
+test("질문이 비었거나 읽은 쪽이 하나도 없는 자료: 고치지 않으면 조사하지 못함과 까닭으로 끝냄. 두 런타임 모두", () => {
+  for (const runtime of ["claude", "codex"]) for (const [fn, why] of [
+    [(d) => { d.question = " "; }, "조사한 것을 적은 파일(research.json)에 질문이 없음"],
+    [(d) => { d.pages = [{ url: DOC, read: "404" }]; }, "본문을 읽은 쪽이 하나도 없음"],
+    [(d) => { d.claims = ["글로 적은 주장"]; }, "조사한 것을 적은 파일(research.json)의 꼴이 맞지 않아 읽지 못함"],
+  ]) session((s) => {
+    const d = opened(), go = logging(s.dir, s.file, runtime);
+    fn(d);
+    s.put("research.json", d);
+    noteOpened(s.dir, `[받지 못함] ${DOC}: HTTP 404`);
+    for (const n of [1, 2]) assert.match(go().out, /주장 자료에 고칠 것/, `${why} ${n}`);
+    const { status, out } = go();
+    assert.equal(status, 0, out);
+    assert.ok(out.startsWith(`[보낼 글]\n조사하지 못함: ${why}\n- 이 조사에서 연 곳:\n  - docs.example: HTTP 404\n- 다시 하려면: `), out);
+    assert.match(out, /\n- 검증한 주장이 없어 질문에는 답하지 않음\n\[보낼 글 끝\]\n/);
+    assert.match(readFileSync(join(s.dir, "report.md"), "utf8"), /^조사하지 못함: /);
+    s.put("research.json", opened()); // 고치면 이어 감
+    pages(s.dir);
+    assert.match(go().out, ALL_ASKED);
+  });
+});
+
+test("깨진 JSON 과 없는 파일: 깨진 줄을 알리고, 고치지 않으면 끝냄. 마무리만 깨졌으면 센 것으로 보고서를 냄", () => {
+  const broken = '{\n  "question": "a",\n  "claims": [ { "id": "C-1" "claim": "x" } ]\n}';
+  session(({ dir, put, check }) => {
+    for (const n of [1, 2]) assert.match(check().out, /파일이 없음/, `${n}번째`);
+    assert.match(check().out, /^\[보낼 글\]\n조사하지 못함: 조사한 것을 적은 파일\(research\.json\)이 없음\n/);
+    put("research.json", broken);
+    for (const n of [1, 2]) { const r = check(); assert.equal(r.status, 2, `${n}번째`); assert.match(r.err, /JSON 으로 읽지 못함[^\n]*\. 3번째 줄 둘레: "claims": \[ \{ "id"/); }
+    assert.match(check().out, /^\[보낼 글\]\n조사하지 못함: 조사한 것을 적은 파일\(research\.json\)이 깨져 읽지 못함\n/);
+    put("offline.json", '{ "cause": "연결 안 됨"');
+    const go = () => run("offline", join(dir, "offline.json"));
+    for (let n = 0; n < 5 && go().status === 2; n += 1);
+    assert.match(go().out, /^\[보낼 글\]\n조사하지 못함: 웹을 열지 못한 까닭을 적은 파일\(offline\.json\)이 깨져 읽지 못함\n/);
+  });
+  session((s) => {
+    startVotes(s);
+    s.votes(ANSWERS);
+    s.put("finish.json", '{ "summary": ["C-1"],\n "confidence": { "C-1": "높음", }');
+    for (const n of [1, 2]) assert.equal(s.check().status, 2, `${n}번째`);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\n- 이 세션이 적지 않아 스크립트가 정함: 마무리 전체\. finish\.json 이 깨져 읽지 못함\n/);
+  });
+  // 오류 글의 꼴은 Node 의 판마다 다름
+  for (const [message, want] of [["Unexpected string in JSON at position 50", /3번째 줄/], [`Unexpected token 'c', ..."C-1" "claim"... is not valid JSON`, /3번째 줄/], ["Unexpected end of JSON input", /4번째 줄/], ["다른 꼴의 오류", /^$/]]) assert.match(brokenAt(broken, message), want, message);
+});
 
 // 2026-12-28 macOS 세션(255mx): if/else 두 줄만 옮겨 반복문을 빠뜨린 주장이 3:0 "높음" 으로 나갔다
 const NODE_FILE = "https://raw.githubusercontent.com/nodejs/node/main/src/node_file.cc";
