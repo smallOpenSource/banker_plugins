@@ -1184,7 +1184,7 @@ test("pdf-vision-extract 의 글이 pip 이나 python -c 를 따로 부르지 �
   assert.doesNotMatch(text, /pip install|python3? -c|import fitz/);
   assert.match(text, /`NOT RENDERED: <reason>` \(exit 3\)[^\n]*section 4[^\n]*setup-python/);
   assert.match(text, /On Windows write `py` or `python` for `python3`/);
-  assert.match(text, /^\| ImageMagick \| `magick -density [^|]*\| [^|]*without `magick`[^|]*`convert`\. Not on Windows/m);
+  assert.match(text, /^\| ImageMagick \| `magick -density 190 in\.pdf -scene 1 out\/page-%03d\.png` \| [^|]*without `magick`[^|]*`convert`\. Not on Windows/m);
 });
 
 // 가짜 기기: 이름마다 판과 되는 일을 정하고, 부른 명령을 적음. 진짜 pip 은 부르지 않음
