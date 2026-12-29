@@ -101,6 +101,11 @@ for (const runtime of ["claude", "codex"]) {
     assert.equal(second.status, 0, second.out);
     assert.match(replyIn(second.out), /그대로인 자리 "감사와 품질 개선을 위해", §2\.3 핵심 영역과 KPI\(까닭: 메모에 있는 말\)/);
     assert.doesNotMatch(replyIn(second.out), /고쳤습니다|반영했습니다/);
+    // 고치며 자료에 없는 수를 새로 적으면 돌려보내지 않고 보낼 글에 알린다. DOC 의 "응답 5초" 도 이 메모에는 없다
+    assert.match(replyIn(second.out), /입력 자료에서 찾지 못한 수치\(견준 자료: 메모\.md\)[^\n]*\n- 5초: 5\. 비기능 요구사항\r?\n\r?\n별도 검수/);
+    writeFileSync(doc, FIXED.replace("- 응답 5초", "- 응답 5초, 24시간 동안 시험"));
+    const added = run("final", doc);
+    assert.deepEqual([added.status, /^- 24시간: 5\. 비기능 요구사항\r?$/m.test(replyIn(added.out))], [0, true], added.out);
     // 둘째 턴에 원고를 되돌리면 글도 바뀐다
     writeFileSync(doc, DOC);
     assert.match(replyIn(run("final", doc).out), /지적 2 「[^」]+」: 그대로인 자리 SFR-001/);

@@ -28,11 +28,11 @@ export function openRound({ doc, kind, inputs, left }) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "draft.md"), draft);
   writeFileSync(request, readUtf8(join(REFS, "review-request.md")).replace(/\{([A-Z]+)\}/g, (_, name) => fill[name]));
-  writeJson(join(dir, "round.json"), { id, doc: resolve(doc), at: new Date().toISOString() });
+  writeJson(join(dir, "round.json"), { id, doc: resolve(doc), at: new Date().toISOString(), inputs: inputs.map((i) => resolve(i)) });
   return { dir, request };
 }
 
-/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, ref? }]. */
+/** 이 원고로 맡긴 검수들, 오래된 것부터: [{ dir, id, at, inputs, ref? }]. */
 export function roundsOf(doc) {
   const root = join(dirname(resolve(doc)), "references");
   const dirs = existsSync(root) ? readdirSync(root).filter((n) => /^review-[0-9a-f]{8}$/.test(n)).map((n) => join(root, n)) : [];
@@ -68,7 +68,7 @@ export function answerOf(round, given, env = process.env) {
   const finals = records.flatMap((r) => r.finals.map((f) => ({ ref: r.ref, text: f.text }))), first = finals.find((f) => totalIn(f.text) !== null) ?? finals[0];
   if (first) {
     writeFileSync(saved, first.text);
-    if (!round.ref) writeJson(join(round.dir, "round.json"), { id: round.id, doc: round.doc, at: round.at, ref: first.ref });
+    if (!round.ref) writeJson(join(round.dir, "round.json"), { id: round.id, doc: round.doc, at: round.at, inputs: round.inputs, ref: first.ref });
     return { text: first.text, from: "기록", more: finals.length - 1 };
   }
   if (records.length) return { running: true };

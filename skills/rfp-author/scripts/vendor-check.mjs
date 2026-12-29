@@ -10,7 +10,7 @@
 //   node vendor-check.mjs final <발송본.md> [--file <변환본>] [--skipped "<단계>: <까닭>"]... [--no-review "<까닭>"] [--decisions <정할 것.md>]
 //     --file, --skipped, --no-review 는 references/vendor-check.json 에 남아, 다시 돌릴 때 적지 않아도 된다(--skipped 없음 은 지움)
 //     사용자에게 보낼 글을 [보낼 글] 과 [보낼 글 끝] 사이에 낸다. 〈OPEN〉 은 발주자만 볼 목록 파일(기본은 원고 옆 references/open-items.md)로도
-//     쓴다. 이 스크립트가 쓴 파일만 덮어씀
+//     쓴다. 이 스크립트가 쓴 파일만 덮어씀. review 에 준 입력 자료에서 찾지 못한 수치도 보인다(input-figures.mjs)
 //   findings.json 의 지적마다: "done" 고쳤으면 true, "why" false 인 까닭, "kept" 그대로 둔 자리마다의 까닭(모두 같으면 글 하나로),
 //     "before" 없어져야 할 글, "after" 고친 글(자리를 가리지 못한 지적에만 꼭 있어야 함. 여러 곳이면 배열)
 //   종료 코드: 0 걸린 줄 없음, 1 고치거나 볼 줄이 있음, 2 확인하지 못함
@@ -18,6 +18,7 @@
 import { existsSync, fstatSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { figureLines } from "./input-figures.mjs";
 import { cellsOf, decisionLines, flat } from "./open-items.mjs";
 import { answerOf, openRound, planReview, readUtf8, reviewed, roundsOf, writeFindings } from "./review-rounds.mjs";
 
@@ -315,8 +316,8 @@ function final(given, markdown, say) {
   const decisions = decisionLines(markdown, options.decisions ?? join(dirname(resolve(file)), "references", "open-items.md"), file, state), bad = [...found, ...parts.flatMap((p) => p.bad)];
   bad.forEach((line) => say(line));
   if (bad.length) say(`${bad.length}건. 고칠 수 있는 것은 고치고(원고를 고치면 다시 변환) 다시 돌린다. 사실과 다르게 적어 지나가지 않는다. 두 번 다시 돌려도 남은 것은 그대로 두고 아래 글을 보낸다`);
-  const [sent, checked, skipped] = parts.map((p) => p.lines);
-  send(["[보낼 글]", ...sent, "", ...decisions, "", ...state, "", ...checked, ...(skipped.length ? ["", ...skipped] : []), "[보낼 글 끝]"].join("\n"), say);
+  const [sent, checked, skipped] = parts.map((p) => p.lines), figures = figureLines(markdown, [...new Set(roundsOf(file).flatMap((r) => r.inputs ?? []))]);
+  send(["[보낼 글]", ...sent, "", ...decisions, "", ...state, ...(figures.length ? ["", ...figures] : []), "", ...checked, ...(skipped.length ? ["", ...skipped] : []), "[보낼 글 끝]"].join("\n"), say);
   say("[지금 할 일] 표지 사이의 글을 줄이거나 고치지 않고 답의 처음에 그대로 넣는다. 코드 블록에 넣지 않는다. 그 아래에 더하는 것은 사용자가 따로 물은 것의 답과 입력 자료에 없는데 원고에 넣은 요건의 목록뿐이고, 지적을 모두 고쳤다거나 다시 확인했다거나 이 글에 없는 건너뛴 단계의 까닭을 적지 않는다");
   say(`[다음 물음] 뒤의 턴에서 보낼 파일, 정할 것, 검수, 건너뛴 단계를 물으면 간추려 새로 쓰지 않고 이 명령을 다시 돌려 나온 글로 답한다: ${callOf(["final", ...(kind === "public" ? ["--public"] : []), resolve(file)])}`);
   return bad.length ? 1 : 0;

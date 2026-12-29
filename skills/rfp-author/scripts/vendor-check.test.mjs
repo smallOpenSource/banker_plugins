@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { figureLines, unseenFigures } from "./input-figures.mjs";
 import { decisionLines, openItems } from "./open-items.mjs";
 import { budgetLine, judge, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
 
@@ -215,6 +216,26 @@ test("웹 조사를 빼 달라는 말은 웹 조사가 아닌 단계의 까닭�
   assert.deepEqual([none.bad.length, none.lines], [1, ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 한 기록이 없음(까닭: 적지 않음)", "- 미검증 항목의 추가 조사: 웹 조사를 빼 달라고 함"]]);
   assert.deepEqual([unsure.bad, unsure.lines[1]], [[], "- 구조와 배점의 합의 검토: 검토한 에이전트의 기록을 찾지 못해, 했는지 확인하지 못함"]);
   assert.deepEqual(skippedReport(["2: 결정할 것이 없음"], undefined, "없음"), { bad: [], lines: ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 결정할 것이 없음"] });
+});
+
+test("입력 자료에 없는 수치를 자리와 함께 뽑고, 자료의 수와 정당한 수는 뽑지 않는다", () => {
+  const memo = "- 직원 300명, 문서 1,200건\n- 하루 질문은 2,000건쯤. 답은 5초 안에\n- 기간은 6개월\n| 동시 사용자 | 40 |\n";
+  const unseen = (...lines) => unseenFigures(lines.join("\n"), memo).map((f) => `${f.text}: ${f.places.join(", ")}`);
+  // 검수 지적을 고치며 자료에 없는 시험 시간을 확정으로 적고 알리지 않은 세션의 글
+  assert.deepEqual(unseen("## 5. 비기능 요구사항", "| PER | PER-001 | 응답 성능 | 시험 질문 2,000건을 24시간 동안 처리하고 5초 이내를 목표로 한다. |", "## 9. 계약 조건", "| 성능 시험 | 2,000건을 24시간 동안 처리 | 5초 이내 |"), ["24시간: PER-001, 9. 계약 조건"]);
+  assert.deepEqual(unseen("## 7. 일정 및 예산", "| M1 | 설계서 | 30% |", "- 하자보수는 1년", "- 가용률 99.9% 이상, 서버 3대", "- 예산은 2억 원"), ["30%: 7. 일정 및 예산", "1년: 7. 일정 및 예산", "99.9%: 7. 일정 및 예산", "3대: 7. 일정 및 예산", "2억 원: 7. 일정 및 예산"]);
+  assert.deepEqual(unseen("## 2. 요구 기능", "### 2.3 주요 기능", "### 9.5 개인정보", "직원 300 명이 하루 2천 건, 동시 40명. 결함 0건, 표시율 100%, 질문 1건마다 근거를 표시", "제3자 라이선스와 제26조, 2020년 제정, 1. 원고", "시험은 〈OPEN: 예시 24시간〉, 목표는 95%(〈OPEN: 발주자 확인〉)",
+    "| M1 | 3~4개월 차 |", "## 7. 일정", "| M2 | 5개월 | 시험 |", "| M1 일정 | PER-001 건 |", "## 8. 제안 평가 기준", "- 기술 40, 보안 30, 일정 20. 보통이면 50%"), []);
+});
+
+test("견주지 못한 자료는 그렇게 말하고, 받은 자료가 없거나 수치가 다 있으면 말하지 않는다", () => {
+  const dir = mkdtempSync(join(tmpdir(), "rfp 수치-")), put = (name, body) => { writeFileSync(join(dir, name), body); return join(dir, name); };
+  try {
+    const memo = put("메모.md", "답은 5초 안에"), old = put("옛 메모.txt", Buffer.from([0xb1, 0xe2, 0xb0, 0xa3, 0x20, 0x36, 0xb0, 0xb3, 0xbf, 0xf9])), docx = put("자료.docx", Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0xff, 0xfe])); // 옛 메모는 CP949 로 적은 "기간 6개월"
+    assert.deepEqual([figureLines("기간 24시간", []), figureLines("5초, 6개월", [memo, old])], [[], []]);
+    assert.deepEqual(figureLines("5초, 24시간", [memo, docx]), ["입력 자료에서 찾지 못한 수치(견준 자료: 메모.md. 읽지 못한 자료: 자료.docx). 대화에서 정하신 값이 아니면 보내기 전에 확인해 주십시오:", "- 24시간: 머리글"]);
+    assert.match(figureLines("24시간", [docx, dir]).join("\n"), /^원고의 수치가 입력 자료에 있는지는 견주지 못했습니다\(글로 읽지 못한 자료: 자료\.docx, [^\n]+\)\.$/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("final 에 준 사실은 남아, 뒤의 턴에서 빼고 돌려도 같은 글이 나온다", () => {
