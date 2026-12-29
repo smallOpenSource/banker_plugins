@@ -41,7 +41,7 @@ export function firstLook(key) {
 /** 조작 한 번(또는 그대로 둔 한 번)의 그림들. quiet 는 저절로 바뀌는 칸 */
 export function lookAtRun(keys, endAt, quiet) {
   const frames = keys.map((k) => pixels(k, SIDE)), first = changedCells(frames[0], frames[0]);
-  let active = first.on, most = 0, peak = 1;
+  let active = first.on, most = 0, peak = Math.min(1, frames.length - 1); // 옮겨 간 줄은 첫 장뿐일 수 있음
   frames.slice(1).forEach((f, i) => {
     const on = changedCells(frames[0], f).on, n = countOn(quiet ? without(on, quiet) : on);
     if (n > most) { most = n; peak = i + 1; }
