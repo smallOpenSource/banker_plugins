@@ -77,11 +77,12 @@ function pageTools({ now, seed, names }) {
     if (start) window[name] = (fn, ...rest) => start.call(window, typeof fn !== 'function' ? fn : (...args) => { if (held) held.set(fn, args); else fn.apply(window, args); }, ...rest);
   }
   // What a worker says first and the answer to a request often belong to the first screen, and on a busy PC they come late.
-  // Some never come, and some pages ask again and again. The page gets a moment to show an answer.
+  // Some never come, and some pages ask again and again. The page gets a moment to show an answer. What is left of the
+  // wait for each goes down by the time that settle() counts.
   const awaited = new Map(), AWAIT_MS = 2000, SHOW_MS = 150;
-  const isAwaiting = () => { for (const [key, until] of awaited) if (real.performance() >= until) awaited.delete(key); return awaited.size > 0; };
-  const awaitFor = (key) => { awaited.set(key, real.performance() + AWAIT_MS); };
-  const answered = (key) => { if (awaited.has(key)) awaited.set(key, real.performance() + SHOW_MS); };
+  const isAwaiting = (ms) => { for (const [key, left] of awaited) if (left > ms) awaited.set(key, left - ms); else awaited.delete(key); return awaited.size > 0; };
+  const awaitFor = (key) => { awaited.set(key, AWAIT_MS); };
+  const answered = (key) => { if (awaited.has(key)) awaited.set(key, SHOW_MS); };
   if (window.Worker) window.Worker = new Proxy(window.Worker, { construct(target, args, self) {
     const worker = Reflect.construct(target, args, self);
     awaitFor(worker);
@@ -201,22 +202,34 @@ function pageTools({ now, seed, names }) {
     for (const i of images) if (i.loading === 'lazy') i.loading = 'eager';
     return document.readyState === 'complete' && document.fonts.status === 'loaded' && images.every((i) => i.complete);
   }
-  /** Waits for the page, its fonts and images, ends animations, and waits until nothing changes. False when it never rests. */
+  /**
+   * Waits for the page, its fonts and images, ends animations, and waits until nothing changes. Gives '' then, and after
+   * `maxMs` by the clock on the wall, whatever has been counted, what it still waited for: the page may not be complete.
+   * A page that gets no processor changes nothing either: its timers and the answers to it wait too. So of the time
+   * between two looks no more counts than what passes between them on an idle PC.
+   */
   async function settle(maxMs) {
     const began = real.performance(), end = began + maxMs;
-    let changed = began;
-    const watch = new MutationObserver(() => { changed = real.performance(); });
+    let rest = 0, waited = 0, looked = began, open;
+    const watch = new MutationObserver(() => { rest = 0; });
     watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
     let fonts = false;
     document.fonts.ready.then(() => { fonts = true; });
     try {
-      while (real.performance() < end) {
+      do {
         endAnimations();
-        const loaded = isLoaded() && fonts && !(real.performance() - began < AWAIT_MS && isAwaiting());
-        if (loaded && real.performance() - changed >= 150) return true;
+        const now = real.performance(), counted = Math.min(now - looked, 30);
+        looked = now;
+        rest += counted;
+        waited += counted;
+        const awaiting = isAwaiting(counted) && waited < AWAIT_MS;
+        if (!isLoaded() || !fonts) open = '그림이나 글꼴을 아직 불러오는 중';
+        else if (awaiting) open = '요청한 답을 아직 기다리는 중';
+        else open = rest < 150 ? '화면이 계속 바뀌고 있거나 PC 가 바쁨' : '';
+        if (!open) return '';
         await pause(25);
-      }
-      return false;
+      } while (real.performance() < end);
+      return open;
     } finally { watch.disconnect(); }
   }
 
@@ -394,23 +407,26 @@ export async function openBrowser({ offline = true } = {}) {
     /** Runs a function of this program in the page with one JSON argument. */
     const run = (fn, arg = null, ms) => evaluate(scoped(`(${fn})(${JSON.stringify(arg)})`), ms);
 
-    /** Waits until the screen is still. False when it kept changing for the whole time. */
+    /** Waits until the screen is still. False when it was not within that time: `page.unrest` says why. */
     async function settle(maxMs = WAIT_MS) {
       const end = Date.now() + maxMs;
       for (;;) {
-        let still = null;
+        let open = null;
         try {
           await run(() => __pf.hideCaret());
-          const now = await run(async (ms) => ({ still: await __pf.settle(ms), held: __pf.secretsNow() }), Math.max(1, end - Date.now()), maxMs + LATE_MS);
-          still = now.still;
+          const now = await run(async (ms) => ({ open: await __pf.settle(ms), held: __pf.secretsNow() }), Math.max(1, end - Date.now()), maxMs + LATE_MS);
+          open = now.open;
           for (const s of now.held) secrets.add(s); // the next step may leave the document and put them into the address
         } catch (e) {
           // the document was replaced while waiting: wait for the new one
           if (/\bthe browser\b/.test(e.message)) throw e; // it broke down, which says nothing about the page
           if (Date.now() >= end) throw new PfError(`화면을 열지 못함: ${short(e.message)}`);
         }
-        if (still !== null && !loading) return still;
-        if (Date.now() >= end) return false;
+        const over = Date.now() >= end;
+        if (over || (open !== null && !loading)) {
+          page.unrest = open === null || loading ? '새 문서를 아직 여는 중' : open;
+          return !page.unrest;
+        }
         await sleep(25);
       }
     }
@@ -524,7 +540,7 @@ export async function openBrowser({ offline = true } = {}) {
     };
 
     const page = {
-      ...seen, run, send, settle, click, press, hover, hide,
+      ...seen, unrest: '', run, send, settle, click, press, hover, hide,
       /** Takes the mouse out of the window, so that nothing looks as under it. */
       async leave() { await mouseEvent('mouseMoved', { x: -1, y: -1 }); return settle(); },
       /** Opens the mock. Requests to any other address are blocked from here on. */

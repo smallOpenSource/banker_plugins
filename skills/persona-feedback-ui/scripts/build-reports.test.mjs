@@ -60,7 +60,7 @@ test('report writes both pages from the answers, the pictures and the comparison
   }
 
   const one = cardOf(pages[F01], 1);
-  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', 'href="mirror.html#memo"']) assert.ok(one.includes(text), text);
+  for (const text of ['문제 1', '제안 1', '승인한 안 A: 파랑', '메모 화면: 단추의 색', 'S01-1 의 문제가 보이지 않음', '화면 열기: <a href="mirror.html#memo">대조</a> <a href="modify.html#memo">개선제안본</a> <a href="mock.html#memo">원본</a></p>']) assert.ok(one.includes(text), text);
   assert.match(one, /class="syn" href="02-persona-feedback\.html#syn-O01">합성 01<\/a><span class="pq">저장 단추가/);
   assert.deepEqual([...new Set([...one.matchAll(/data-box="([^"]+)"/g)].map((m) => m[1]))], ['cur-1', 'aft-1']);
   assert.match(cardOf(pages[F01], 3), /<td>저장<\/td><td>메모 저장<\/td>/);
@@ -975,6 +975,14 @@ test('a name of a person in a report removes both pages, and a run folder with a
   assert.doesNotMatch(r.err, /나래/);
   for (const f of [F01, F02]) assert.equal(existsSync(join(moved, 'out', f)), false, f);
   assert.throws(() => reportProblems(moved), /보고서가 없음/);
+});
+
+test('report asks for the slides of a screen that has none, and leaves no page', async (t) => {
+  const dir = await finishedRun(t);
+  await rm(join(dir, 'briefing/S02.json'));
+  const r = await pf(dir, 'report');
+  assert.deepEqual([r.code, existsSync(join(dir, 'out', F01)), existsSync(join(dir, 'out', F02))], [1, false, false]);
+  assert.match(r.err, /장이 없는 화면: S02\. briefing\/S02\.json 을 references\/briefing\.md 대로 쓰고, briefing shoot 와 장의 검토를 마친 뒤 이어감/);
 });
 
 test('report refuses unknown arguments, a run without an answer and a run without comparison', async (t) => {

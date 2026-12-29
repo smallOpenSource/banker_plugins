@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CONTRACTS, STYLE_PROPS, checkDocs, checkRun, commands, layoutProps, validate } from './lib/schema.mjs';
+import { CONTRACTS, SLIDE_TEXTS, STYLE_PROPS, checkDocs, checkRun, commands, layoutProps, validate } from './lib/schema.mjs';
 import { PHASES, createRun, hashJson, readRun, sha256, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { ORIGIN, panelSource } from './checkpoint-fixtures.mjs';
 
@@ -45,6 +45,8 @@ const persona = (n) => ({ id: `P0${n}`, uuid: `u${n}`, file: 'f', row: n, global
 const approval = (n) => ({ schemaVersion: 1, checkpoint: n, presentedSha256: H('presented'), approvedSha256: H('approved'), answeredAt: AT, answeredBy: 'test', userText: '권고대로', answer: 'approved', changes: [] });
 const conflict = { items: ['S01-1', 'S01-2'], kind: 'interaction', foundIn: { set: 'recommended', screen: 'S01', state: 'a', probe: null }, evidence: '표시가 사라짐', verdict: 'conflict', why: 'class 변경', resolution: 'combo-change' };
 const combination = () => ({ items: [{ item: 'S01-1', option: 'A' }, { item: 'S01-2', option: 'A' }, { item: 'S01-3', option: 'A' }], setSha256: H('set'), statesChecked: 2, statesSkipped: [], probesChecked: 4, probesSkipped: [], rounds: 1, combinedOmitted: [] });
+const slide = (state, more = {}) => ({ state, opinion: '', items: [], who: '', when: '', now: '저장 단추만 있음', head: '저장 단추에 대상을 적음', body: '나머지는 그대로 둠', cur: [], aft: [], aftBy: '', curSteps: [], aftSteps: [], ...more });
+const spoken = (id, more = {}) => slide('a', { opinion: id, who: '사무원', when: '급하게 봄', now: '', cur: [['#save']], aft: [['#save']], ...more });
 
 /** A small finished run: two visual items in one state, one wording item, one quality record. */
 function sample() {
@@ -98,13 +100,22 @@ function sample() {
       sideEffects: [], derivedShifts: [{ screen: 'S01', state: 'a', probe: null, cause: { selector: '#save', property: 'padding' }, maxPx: 2 }],
       pixelChecks: [{ screen: 'S01', state: 'a', changedShare: 0.01, excludedShare: 0.02, unexplained: 0 }], removedRecords: [], skipped: [] },
     'recheck.json': { schemaVersion: 1, checks: [{ item: 'S01-1', order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: '문구 확인' }] },
+    'briefing/S01.json': { schemaVersion: 1, slides: [slide('a', { items: ['S01-1'] }), spoken('O01'), spoken('O02'), slide('b')] },
+    'shots/briefing/index.json': { schemaVersion: 1, source: { cur: BASE, aft: MODIFY }, shots: [{ name: 'cur-S01-a', file: `shots/briefing/${H('in').slice(0, 12)}.webp`, sha256: H('picture'), input: H('in'), viewport: 'desktop', width: 1440, dpr: 2, top: 0, height: 900, boxes: { '#save': [40, 120, 96, 32.5] } }] },
   };
 }
 const KINDS = { 'previews/changes/': 'change-set', 'previews/elements/': 'elements', 'previews/cross-probes': 'cross-probes', 'modify/supplements/': 'supplement', 'modify/approved-check': 'approved-check',
-  'modify/approved-elements': 'elements', 'shots/aft/elements': 'elements', 'checkpoint-2/manifest': 'manifest', 'spec/': 'spec', 'decisions-': 'decisions', 'approval-': 'approval' };
+  'modify/approved-elements': 'elements', 'shots/aft/elements': 'elements', 'checkpoint-2/manifest': 'manifest', 'spec/': 'spec', 'briefing/': 'briefing', 'shots/briefing/': 'briefing-shots', 'decisions-': 'decisions', 'approval-': 'approval' };
 const kindOf = (path) => Object.entries(KINDS).find(([p]) => path.startsWith(p))?.[1] ?? path.replace('.json', '');
 const load = (files) => new Map(Object.entries(files).map(([path, value]) => [path, { kind: kindOf(path), value, sha256: H(path) }]));
 const SOURCE = { schemaVersion: 1, defaultCountry: 'Korea', editions: { Korea: { dataset: 'd', sha: REV, origin: ORIGIN, verifiedAt: AT, license: 'CC BY 4.0', split: 'train', columns: { region: 'province' }, codec: 'SNAPPY' } } };
+
+test('the slides that references/contracts.md shows as an example keep their contract', () => {
+  const [, example] = /\n## 14단계: briefing\/S01\.json\r?\n[^]*?```json\r?\n([^]*?)```/.exec(readFileSync(new URL('../references/contracts.md', import.meta.url), 'utf8')), value = JSON.parse(example);
+  assert.deepEqual(validate('briefing', value), []);
+  value.slides[1].head += '!';
+  assert.equal(validate('briefing', value).length, 1);
+});
 
 // ---------- one contract at a time ----------
 
@@ -126,6 +137,7 @@ const REPEATED = {
   approval: [['승인 항목', (d) => twice(d.approvedItems)]],
   'after-plan': [['상태', (d) => twice(d.states)]],
   'preview-compare': [['항목', (d) => twice(d.entries)]],
+  'briefing-shots': [['그림 이름', (d) => twice(d.shots)]],
 };
 const FAILS = {
   source: [['없는 기본 국가판', (d) => { d.defaultCountry = 'Japan'; }, /editions/], ['짧은 SHA', (d) => { d.editions.Korea.sha = 'main'; }, /SHA/], ['원천 없는 이 실행의 국가판', (d) => { d.runEditions = { Korea: { ...d.editions.Korea, origin: undefined } }; }, /runEditions\.Korea\.origin/]],
@@ -244,6 +256,20 @@ const FAILS = {
     ['원인과 다른 순번의 파생', (d) => { e0(d).differences[1].cause.seq = 3; }, /판정이나 원인 기록이 다른 파생/],
     ['파생으로 적은 순서', (d) => { e0(d).differences[1].property = 'order'; }, /파생 차이가 될 수 없음/], ['최대 이동량 누락', (d) => { d.derivedShifts = []; }, /최대 이동량/], ['적지 않은 남은 픽셀', (d) => { d.pixelChecks[0].unexplained = 3; }, /남은 픽셀/]],
   recheck: [['근거 없는 판정', (d) => { d.checks[0].evidence = ''; }, /evidence/]],
+  briefing: [
+    ['장이 없는 파일', (d) => { d.slides = []; }, /slides: 1개 이상/],
+    ...Object.keys(slide('a')).map((k) => [`${k} 가 없는 장`, (d) => { delete d.slides[1][k]; }, new RegExp(`slides\\[1\\]\\.${k}: 2번째 장\\. 값이 없음`)]),
+    ...Object.entries(SLIDE_TEXTS).map(([k, [name, max]]) => [`넘치는 ${name}`, (d) => { d.slides[k === 'now' ? 0 : 1][k] = '\u{20BB7}'.repeat(max + 1); }, new RegExp(`${k}: ${k === 'now' ? 1 : 2}번째 장\\. ${name}: ${max + 1}자임\\. ${max}자까지`)]),
+    ...['who', 'when', 'head', 'body'].map((k) => [`의견의 장에 빈 ${k}`, (d) => { d.slides[1][k] = ' '; }, new RegExp(`${k}: 2번째 장\\. ${SLIDE_TEXTS[k][0]}: 비었음`)]),
+    ...['now', 'head', 'body'].map((k) => [`의견 없는 장에 빈 ${k}`, (d) => { d.slides[0][k] = ''; }, new RegExp(`${k}: 1번째 장\\. ${SLIDE_TEXTS[k][0]}: 비었음`)]),
+    ['의견의 장에 적은 지금 화면', (d) => { d.slides[1].now = '단추만 있음'; }, /now: 2번째 장\. 지금 화면: 의견이 있는 장에서는 비움/],
+    ...['who', 'when'].map((k) => [`의견 없는 장에 적은 ${k}`, (d) => { d.slides[3][k] = '사무원'; }, new RegExp(`${k}: 4번째 장\\. ${SLIDE_TEXTS[k][0]}: 의견이 없는 장에서는 비움`)]),
+    ...[...'\u2192\u00b7\u2026\u2605\u2014!', '\u{1F600}'].map((c) => [`쓰지 않는 글자 ${c}`, (d) => { d.slides[0].body = `가${c}나`; }, new RegExp(`body: 1번째 장\\. 설명: 쓰지 않는 글자 ${c}`)]),
+    ['배열이 아닌 상자', (d) => { d.slides[1].cur = ['#save']; }, /cur\[0\]: 2번째 장\. 배열/], ['선택자가 없는 상자', (d) => { d.slides[1].aft = [[]]; }, /aft\[0\]: 2번째 장\. 1개 이상/],
+    ['모르는 aftBy', (d) => { d.slides[0].aftBy = 'x'; }, /aftBy: 1번째 장/], ['선택자 없는 클릭', (d) => { d.slides[0].curSteps = [{ do: 'click' }]; }, /curSteps\[0\]: 1번째 장\. click/], ['장의 모르는 칸', (d) => { d.slides[0].note = ''; }, /note: 1번째 장\. 계약에 없는/]],
+  'briefing-shots': [
+    ['다른 폴더의 그림', (d) => { d.shots[0].file = 'shots/cur/S01-a.webp'; }, /file/], ['입력 해시와 다른 파일 이름', (d) => { d.shots[0].input = H('other'); }, /파일 이름이 입력 해시와 다름/], ['모르는 이름', (d) => { d.shots[0].name = 'S01-a'; }, /name/],
+    ['값이 셋인 상자', (d) => { d.shots[0].boxes['#save'].pop(); }, /boxes\.#save/], ['높이가 없는 그림', (d) => { d.shots[0].height = 0; }, /height/], ['폭이 없는 그림', (d) => { delete d.shots[0].width; }, /width/], ['배율이 없는 그림', (d) => { delete d.shots[0].dpr; }, /dpr/], ['문서의 해시 없음', (d) => { delete d.source.aft; }, /source\.aft/]],
 };
 
 test('every contract has a passing document and a failing change', () => {
@@ -388,6 +414,7 @@ const CROSS = [
   ['배정하지 않은 페르소나', (f) => f['assignments.json'].rows.pop(), /배정하지 않은 페르소나: P02/],
   ['사유 없는 미배정 화면', (f) => { const p = f['screen-plan.json'].screens; p.push({ ...p[0], id: 'S02' }); }, /배정도 사유도 없는 화면: S02/],
   ['의견이 없는 페르소나', (f) => f['opinions.json'].opinions.pop(), /의견이 없는 페르소나: P02/],
+  ['shotRef 만 다른 상태인 의견', (f) => { o0(f['opinions.json']).shotRef = 'S01:z'; }, /O01 의 shotRef 가 screen, state 와 다름: S01:z\. S01:a 로 적음/],
   ['없는 상태의 의견', (f) => { o0(f['opinions.json']).state = 'z'; }, /O01 의 화면 상태가 없음/],
   ['화면에 없는 인용', (f) => { o0(f['opinions.json']).evidence.value = '없는 문구'; }, /인용한 문구가 화면에 없음/],
   ['화면에 없는 요소', (f) => { o0(f['opinions.json']).selector = '#none'; }, /confirmed/],
@@ -494,7 +521,7 @@ for (const [name, change, expected] of CROSS) {
 const ALLOWED = [
   ['다른 화면의 문구를 at 으로 적음', (f) => elsewhere(f)],
   ['선택자로 적은 근거 요소', (f) => proof(f, '#save', { verdict: '' })],
-  ['찾지 못한 의견의 근거 요소', (f) => proof(f, '인쇄 단추', { verdict: 'not-found', verdictReason: '없는 단추' })],
+  ['찾지 못한 의견의 근거 요소', (f) => { proof(f, '인쇄 단추', { verdict: 'not-found', verdictReason: '없는 단추' }); Object.assign(s1(f, 2), { cur: [], aft: [] }); }],
   ['권고안이 유지인 항목은 시안이 없어도 됨', (f) => {
     f['items.json'].items.push(item(4, 'visual'));
     f[D2].decisions.push({ ...decision(4, 'none', []), pick: 'B' });
@@ -527,6 +554,7 @@ const ALLOWED = [
   ['허용하지 않은 흔들림은 영역을 묻지 않음', (f) => shaky(f, { verdict: 'mismatch' })],
   ['고치며 더한 상태의 측정과 비교', (f) => {
     f['after-plan.json'].states.push({ screen: 'S01', key: 'new', origin: 'new', aftSteps: [], aftReady: null, reason: '새 창', item: 'S01-1', originalReplay: null });
+    f[B1].slides.push(slide('new'));
     f[FINAL_ELEMENTS].items.push(element('#x', '', { state: 'new' }));
     f[CMP].skipped.push({ screen: 'S01', state: 'new', probe: 'X01', reason: '기준 없음' });
   }],
@@ -563,6 +591,54 @@ const ALLOWED = [
 for (const [name, change] of ALLOWED) {
   test(`between contracts: ${name}`, () => { const f = sample(); change(f); assert.deepEqual(checkDocs(load(f)), []); });
 }
+
+// ---------- the slides of the briefing ----------
+
+const B1 = 'briefing/S01.json', s1 = (f, n) => f[B1].slides[n - 1], AFTER = 'after-plan.json';
+const planned = (f, more) => f[AFTER].states.push({ screen: 'S01', key: 'b', origin: 'existing', aftSteps: [{ do: 'wait', selector: '', value: '' }], aftReady: null, reason: '', item: null, originalReplay: 'ok', ...more });
+/** A state that only the improved page has, with its slide as the 5th. */
+const addNew = (f, more) => { planned(f, { key: 'n', origin: 'new', reason: '확인 조작 뒤', originalReplay: null }); f[B1].slides.push(slide('n', more)); };
+const noImproved = (f) => Object.assign(f['spec/S01.json'].states[0], { aft: null, aftReason: '들어가지 못함' });
+const SLIDES = [
+  ['없는 상태', (f) => { s1(f, 4).state = 'z'; }, /briefing\/S01\.json 4번째 장: 없는 상태: z/],
+  ['없는 의견', (f) => { s1(f, 2).opinion = 'O09'; }, /S01\.json 2번째 장: 없는 의견: O09/],
+  ['다른 상태의 의견', (f) => { s1(f, 2).state = 'b'; }, /S01\.json 2번째 장: O01 은 S01:a 를 보고 쓴 의견임/],
+  ['없는 항목', (f) => { s1(f, 1).items = ['S01-9']; }, /S01\.json 1번째 장: 없는 항목: S01-9/],
+  ['장이 없는 의견', (f) => f[B1].slides.splice(2, 1), /S01\.json: O02 의 장이 0개임/],
+  ['장이 둘인 의견', (f) => f[B1].slides.push(spoken('O01')), /S01\.json: O01 의 장이 2개임\(2, 5번째\)/],
+  ['장이 없는 상태', (f) => f[B1].slides.pop(), /S01\.json: 장이 없는 상태: b/],
+  ['장이 없는 새 상태', (f) => { addNew(f); f[B1].slides.pop(); }, /S01\.json: 장이 없는 상태: n/],
+  ['개선 화면의 동작으로 찍은 장이 없는 상태', (f) => planned(f), /S01\.json: aftBy 가 "review" 인 장이 없는 상태: b/],
+  ['원래 동작이 안 되는 상태의 장 가운데 aftBy 가 없는 장', (f) => { planned(f, { originalReplay: 'intended-change', reason: '단추를 바꿈' }); s1(f, 4).aftBy = 'review'; f[B1].slides.push(slide('b')); }, /^[^\n]*S01\.json 5번째 장: .*원래 동작으로 들어갈 수 없는 상태임\. aftBy 를 "review" 로 적음$/],
+  ['개선 화면만의 동작이 없는 상태의 aftBy', (f) => { s1(f, 4).aftBy = 'review'; }, /S01\.json 4번째 장: .*aftBy 를 비움/],
+  ['새 상태의 aftBy', (f) => addNew(f, { aftBy: 'review' }), /S01\.json 5번째 장: .*aftBy 를 비움/],
+  ['자리가 없는 의견의 장', (f) => Object.assign(s1(f, 2), { cur: [], aft: [] }), /S01\.json 2번째 장: 의견이 가리킨 자리를 cur 에 적음/],
+  ['왼쪽에만 자리가 있는 의견의 장', (f) => { s1(f, 2).aft = []; }, /S01\.json 2번째 장: cur 와 aft 를 함께 적거나 함께 비움/],
+  ['오른쪽에만 자리가 있는 장', (f) => { s1(f, 1).aft = [['#save']]; }, /S01\.json 1번째 장: cur 와 aft 를 함께/],
+  ...['screen-wide', 'route-mismatch', 'not-found'].map((verdict) => [`${verdict} 의견의 자리`, (f) => Object.assign(f['opinions.json'].opinions[0], { verdict, verdictReason: '화면에 없음' }), /S01\.json 2번째 장: 자리를 정하지 못한 의견임\. cur 와 aft 를 비움/]),
+  ['개선 화면이 없는 상태의 오른쪽 자리', noImproved, /S01\.json 2번째 장: 개선 화면이 없는 상태임\. aft 를 비움/],
+  ['개선 화면이 없는 상태에서 왼쪽 자리가 없는 의견의 장', (f) => { noImproved(f); for (const n of [2, 3]) s1(f, n).aft = []; s1(f, 3).cur = []; }, /S01\.json 3번째 장: 의견이 가리킨 자리를 cur 에 적음/],
+  ['왼쪽에만 자리가 있는 새 상태의 장', (f) => addNew(f, { cur: [['#save']] }), /S01\.json 5번째 장: cur 와 aft 를 함께/],
+  ['계획에 없는 화면의 장', (f) => { f['briefing/S09.json'] = { schemaVersion: 1, slides: [slide('a')] }; }, /briefing\/S09\.json: 없는 화면의 장/],
+];
+for (const [name, change, expected] of SLIDES) {
+  test(`briefing: ${name} fails, and without any slide nothing is said`, () => {
+    const f = sample();
+    change(f);
+    assert.match(checkDocs(load(f), { groups: ['briefing'] }).join('\n'), expected);
+    for (const path of Object.keys(f)) if (path.startsWith('briefing/')) delete f[path];
+    assert.deepEqual(checkDocs(load(f), { groups: ['briefing'] }), []);
+  });
+}
+for (const [name, change] of [
+  ['개선 화면의 동작으로 찍은 장', (f) => { planned(f); s1(f, 4).aftBy = 'review'; }],
+  ['원래 동작도 되는 상태의 aftBy 가 없는 둘째 장', (f) => { planned(f); s1(f, 4).aftBy = 'review'; f[B1].slides.push(slide('b')); }],
+  ['두 쪽에 자리가 있는 의견 없는 장', (f) => Object.assign(s1(f, 1), { cur: [['#save', '#list']], aft: [['#save']] })],
+  ['자리를 정하지 못한 의견의 장', (f) => { Object.assign(f['opinions.json'].opinions[0], { verdict: 'not-found', verdictReason: '화면에 없음' }); Object.assign(s1(f, 2), { cur: [], aft: [] }); }],
+  ['개선 화면이 없는 상태의 왼쪽 자리', (f) => { noImproved(f); for (const n of [2, 3]) s1(f, n).aft = []; }],
+  ['오른쪽에만 자리가 있는 새 상태의 장', (f) => addNew(f, { aft: [['#save']] })], ['자리가 없는 새 상태의 장', (f) => addNew(f)],
+  ['상한만큼 쓴 글', (f) => { for (const [k, [, max]] of Object.entries(SLIDE_TEXTS)) s1(f, k === 'now' ? 1 : 2)[k] = '\u{20BB7}'.repeat(max); }],
+]) test(`briefing: ${name} passes`, () => { const f = sample(); change(f); assert.deepEqual(checkDocs(load(f)), []); });
 
 /** The values of a document with their holders: [holder, key]. Of a list the first three. */
 const valuesOf = (v) => (v && typeof v === 'object' ? Object.keys(v).slice(0, Array.isArray(v) ? 3 : undefined).flatMap((k) => [[v, k], ...valuesOf(v[k])]) : []);
@@ -692,6 +768,8 @@ test('checkRun reads a folder, skips private files and asks a finished run for e
   assert.deepEqual(checkRun(dir, { complete: true }), ['recheck.json: 파일이 없음']);
   rmSync(join(dir, 'previews', 'cross-probes.json'));
   assert.deepEqual(checkRun(dir, { complete: true }), ['previews/cross-probes.json: 파일이 없음', 'recheck.json: 파일이 없음']);
+  rmSync(join(dir, 'briefing', 'S01.json'));
+  assert.ok(checkRun(dir, { complete: true }).includes('briefing/Sxx.json: 파일이 없음'));
   writeFileAtomic(join(dir, 'copy.json'), '{');
   assert.match(checkRun(dir).join('\n'), /copy\.json .*JSON/);
 });

@@ -1,4 +1,4 @@
-# 11~18단계: 구현, 비교, 보고서, 마감
+# 11~19단계: 구현, 비교, 보고서, 마감
 
 `out/modify.html` 은 `base.html`, 승인한 변경 묶음, 승인 내용 기록, 품질 보완 기록을 차례로 적용해 만든 결과다. 손으로 고치지 않는다. 고칠 것은 기록으로 쓴다.
 
@@ -130,15 +130,18 @@ node "<S>/scripts/pf.mjs" compare --run "<실행 폴더>"
 - 할 일: `problem` 을 읽고 두 그림을 적힌 순서대로 본 뒤, 처음 문제가 풀렸는지 정한다
 - `fix` 는 승인한 내용이다. 권고가 아닌 안을 승인한 항목에는 그 안의 글이, 고쳐 달라는 말이 붙은 항목에는 `사용자 지시` 가 들어 있다
 
-## 14단계: 보고서 문안
+## 14단계: 브리핑의 장과 보고서 문안
 
-`wording extract` 를 실행한다. 보완의 설명, 비교, 해소 확인에서 새로 생긴 문장만 나온다. 화면 문구는 이때 고치지 않는다. 끝내지 않으면 `report` 가 종료 1로 멈춘다.
+먼저 `briefing.md` 대로 화면마다 브리핑의 장을 쓰고, 찍고, 검토한다. 장이 없는 화면이 있으면 `wording extract` 와 `report` 가 종료 1로 멈춘다.
 
-## 15~17단계: 보고서와 대조 화면
+이어서 `wording extract` 를 실행한다. 보완의 설명, 비교, 해소 확인, 브리핑의 장에서 새로 생긴 문장만 나온다. 화면 문구는 이때 고치지 않는다. 끝내지 않으면 `report` 가 종료 1로 멈춘다.
+
+## 15~18단계: 보고서, 대조 화면, 브리핑, 최종 파일
 
 ```bash
 node "<S>/scripts/pf.mjs" report --run "<실행 폴더>"
 node "<S>/scripts/pf.mjs" mirror --run "<실행 폴더>"
+node "<S>/scripts/pf.mjs" briefing build --run "<실행 폴더>"
 node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 ```
 
@@ -147,7 +150,8 @@ node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 | `out/01-uiux-improvement.html` | 항목마다 문제, 제안, 결정, 전후 그림, 시안과 다른 점 |
 | `out/02-persona-feedback.html` | 화면마다 합성 의견과 자리, 실제 사용자 관찰은 따로 |
 | `out/mirror.html` | 현재 화면과 개선 화면을 나란히 놓고 함께 조작 |
-| `out/reviews.html` | 위 문서를 한 파일에 담은 최종본 |
+| `out/presentational.html` | 한 장씩 넘기는 발표 화면. 전후 화면을 나란히 놓고 의견을 하나씩 보임. 그 화면을 눌러 볼 수 있음 |
+| `out/reviews.html` | 위 문서와 원본, 개선본을 한 파일에 담은 최종본. 옆에 다른 파일이 없어도 되고 이름을 바꿔도 됨 |
 
 작성에 참여하지 않은 검토 에이전트가 아래를 본다.
 
@@ -155,6 +159,7 @@ node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 - 겹침, 잘림, 어색한 배치
 - 보고서의 표, 목차, 링크가 읽히는지
 - 대조 화면에서 한쪽을 누르면 다른 쪽도 같은 상태가 되는지
+- 조립한 브리핑에서 글이 넘치거나 겹치지 않는지. 상자는 14단계에서 보았으므로 다시 보지 않음
 
 보고서와 캡처한 그림(`shots/aft/`)으로 본다. 결과 파일을 열려고 Playwright 나 Chrome 을 직접 띄우지 않는다. 사용자가 열어 둔 브라우저를 다루는 도구가 있으면 그것으로 연다. 없으면 대조 화면의 동작은 `finish` 의 `viewer-live` 결과로 확인하고, 눈으로 보지 못한 것을 보고에 적는다.
 
@@ -169,11 +174,11 @@ node "<S>/scripts/pf.mjs" reviews --run "<실행 폴더>"
 - 단추가 `대조 제한: 볼 수 없는 개선 N건` 이면 그 항목은 이 창에서 볼 수 없다. 단추를 누르면 까닭과 항목이 나온다. 01 의 그림으로 안내한다.
 - 창의 폭이 800px 보다 좁으면 한쪽씩 보인다.
 - 주소의 경로로 화면을 옮기는 mock 은 결과 파일을 바로 열면 눌러도 화면이 바뀌지 않는다. `unsupported.md` 를 본다.
-- `single-mockup` 으로 묶은 여러 쪽 파일은 Firefox 로 연 `mirror.html` 과 `reviews.html` 에서 쪽을 옮길 수 없다. `unsupported.md` 를 본다.
+- `single-mockup` 으로 묶은 여러 쪽 파일은 Firefox 로 연 `mirror.html`, `presentational.html`, `reviews.html` 에서 쪽을 옮길 수 없다. `unsupported.md` 를 본다.
 
 보고서 HTML 을 손으로 고치지 않는다. 원인이 된 JSON 이나 기록을 고치고 다시 만든다.
 
-## 18단계: 마감
+## 19단계: 마감
 
 ```bash
 node "<S>/scripts/pf.mjs" finish --run "<실행 폴더>"

@@ -105,6 +105,10 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     mkdirSync(join(dir, 'out'));
     writeFileSync(join(dir, 'out/note.md'), 'x');
     const files = () => [hashPath(readRun(dir).input.path), hashPath(join(dir, 'base.html')), hashPath(join(dir, 'out'))], old = files();
+    const own = 'previews/changes/g/S01-1-A.json', reason = (v) => change(dir, own, (s) => { s.probeSkipReason = v; }), bare = /S01-1-A 에 확인 조작이 없음\. 변경 묶음의 probes 에[^\n]*'없음' 은 까닭이 아님/;
+    reason('없음');
+    for (const args of [['build'], ['check', join(dir, own)]]) { const stopped = await pf(dir, 'preview', ...args); assert.equal(stopped.code, 1); assert.match(stopped.err, bare); }
+    reason('한 화면에만 적용됨');
     const r = await ok(dir, 'build');
     assert.match(r.out, /시안 2장, 새로 만듦 2건/);
     assert.deepEqual(files(), old);
@@ -153,6 +157,17 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     assert.deepEqual(checkRun(dir, { groups: ['previews'] }), []);
   });
 
+  test('a shared name called unrelated without a reason is asked for again', SLOW, async () => {
+    const dir = runWith([item('S01-1', ['a', '#task-sort'], [edit('<button class="btn" id="task-sort">', '<button class="btn extra" id="task-sort">', 'template')]), item('S01-2', ['a', '#task-clear'], [rule('.toolbar .gap { flex: 1; }', '.extra { opacity: .5; }')])]);
+    const left = async () => Number(/판정할 후보 (\d+)건/.exec((await ok(dir, 'candidates')).out)[1]), all = await left(), names = read(dir, 'previews/candidates.json').candidates;
+    const judged = (why) => change(dir, 'previews/cross-probes.json', (c) => { c.candidates = names.map((x) => ({ ...x, verdict: 'unrelated', why, probeIds: [] })); });
+    assert.deepEqual(names.filter((x) => x.token === 'extra').map((x) => [x.writer, x.reader]), [['S01-1', 'S01-2'], ['S01-2', 'S01-1']]);
+    judged('없음');
+    assert.equal(await left(), all);
+    judged('이름만 같음');
+    assert.equal(await left(), 0);
+  });
+
   const line = '.badge.late { background: #f8e2df; color: var(--warn); }';
   test('I5-2: items that overlap are both applied by a combination set, and refused without one', SLOW, async () => {
     const red = item('S01-1', ['a', '.badge.late'], [edit(line, '.badge.late { background: #f2b8b0; color: var(--warn); }')]), wide = item('S01-2', ['a', '.badge.late'], [edit(line, '.badge.late { background: #ffffff; color: var(--warn); font-weight: 700; }')]);
@@ -165,6 +180,11 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
     // Both are about the same badge, so the reviewer sees each change of the other and calls it intended.
     assert.ok((await found(dir)).every((c) => c.kind === 'interaction'));
     judge(dir, 'intended');
+    const reason = (why) => change(dir, 'previews/review.json', (r) => { for (const c of r.candidates) c.why = why; });
+    reason('없음');
+    const bare = await pf(dir, 'preview', 'combine', '--set', 'recommended');
+    assert.deepEqual([bare.code, /판정할 차이: interaction [^\n]*why 에 까닭이 없음\. '없음' 은 까닭이 아님/.test(bare.err)], [1, true], bare.err);
+    reason('시험 판정');
     await ok(dir, 'combine', '--set', 'recommended');
     const p = read(dir, 'previews.json'), both = p.entries.find((e) => e.kind === 'combined'), doc = read(dir, both.elements.file), look = doc.styles[doc.items.find((e) => e.visible && e.dom.classes.includes('late')).style];
     assert.deepEqual([look.backgroundColor, look.fontWeight], ['rgb(242, 184, 176)', '700']);

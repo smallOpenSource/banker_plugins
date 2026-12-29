@@ -38,13 +38,14 @@ async function place(page) {
     focus: document.activeElement && document.activeElement !== document.body ? __pf.selectorOf(document.activeElement) : '' }));
   return { ...at, route: page.hide(at.route), title: page.hide(at.title) }; // a form may have put a password into the address
 }
+/** What can be used on the screen, and what it shows. Read at one time, so that no change comes between the two. */
 async function usable(page) {
-  const list = await page.run((query) => {
+  const { list, shown } = await page.run((query) => {
     const known = new Map();
-    return [...document.querySelectorAll(query)].filter(__pf.visible).map((el) => ({
-      selector: __pf.selectorOf(el, known), role: __pf.roleOf(el) ?? el.localName, name: __pf.nameOf(el), typed: el.isContentEditable, disabled: el.matches(':disabled') }));
+    return { shown: [document.body?.innerText, [...document.images].map((i) => i.getAttribute('src'))], list: [...document.querySelectorAll(query)].filter(__pf.visible).map((el) => ({
+      selector: __pf.selectorOf(el, known), role: __pf.roleOf(el) ?? el.localName, name: __pf.nameOf(el), typed: el.isContentEditable, disabled: el.matches(':disabled') })) };
   }, USABLE);
-  return list.map((e) => ({ ...e, name: page.hide(e.name) }));
+  return { shown, list: list.map((e) => ({ ...e, name: page.hide(e.name) })) };
 }
 
 const START = '/'; // the address where every replay begins
@@ -52,18 +53,29 @@ const START = '/'; // the address where every replay begins
 const idOf = (route, { selector, name, typed }) => `${route} ${selector} ${typed ? '' : name.replace(/\d+/g, '0')}`;
 const entryOf = ({ seen }, route, e) => seen[idOf(route, e)] ??= { route, selector: e.selector, name: e.name, typed: e.typed, pressed: false };
 /**
+ * Drops the look that passes when the screen changed without a step. Every command replays the steps in a new browser, so
+ * on a busy PC the screen may be seen loaded first and loading after that. What is there after more waits stays, and it
+ * counts again when it was dropped before (`gone`). Each look comes back once only: two that take turns end up dropped both.
+ */
+export function dropPassing({ looks, same, last }, now) {
+  now.gone = last.gone ?? {};
+  if (last.look !== now.look) {
+    const { look: passing } = now.steps < last.steps ? now : last;
+    if (looks[passing]) now.gone[passing] = passing in now.gone ? null : looks[passing];
+    looks[passing] = null;
+    for (const [id, s] of Object.entries(same)) if (s.look === passing) delete same[id];
+  }
+  if (now.steps > last.steps && looks[now.look] === null && now.gone[now.look]) looks[now.look] = now.gone[now.look];
+}
+/**
  * Adds the elements of the screen to the session, each under the address where it was seen, so that what was never
  * pressed can be counted. The start address often shows a screen that has an address of its own too: what both showed
  * in one look counts once (`same`). A look that changes without a step, as while loading, says nothing about that.
  */
 async function look(page, session, { route, title }) {
-  const { looks, same, last } = session, list = await usable(page), entries = list.map((e) => ({ ...e, entry: entryOf(session, route, e) }));
-  const shown = await page.run(() => [document.body?.innerText, [...document.images].map((i) => i.getAttribute('src'))]), hash = (v) => sha256(JSON.stringify(v));
-  const now = { look: hash([title, shown, list.map((e) => [e.selector, e.name, e.typed])]), after: hash([session.viewport, session.steps.slice(0, session.steps.findLastIndex((s) => s.do !== 'wait') + 1)]) };
-  if (last?.after === now.after && last.look !== now.look) {
-    looks[last.look] = null;
-    for (const [id, s] of Object.entries(same)) if (s.look === last.look) delete same[id];
-  }
+  const { looks, same, last } = session, { list, shown } = await usable(page), entries = list.map((e) => ({ ...e, entry: entryOf(session, route, e) })), hash = (v) => sha256(JSON.stringify(v));
+  const now = { look: hash([title, shown, list.map((e) => [e.selector, e.name, e.typed])]), after: hash([session.viewport, session.steps.slice(0, session.steps.findLastIndex((s) => s.do !== 'wait') + 1)]), steps: session.steps.length, gone: {} };
+  if (last?.after === now.after) dropPassing(session, now);
   session.last = now;
   if (looks[now.look] === null) return entries;
   const routes = looks[now.look] ??= [];
@@ -80,13 +92,14 @@ async function snapshot(page, session, stdout) {
   const left = (of) => new Set(of.map(([id]) => one(id)).filter((id) => !pressed.has(id))).size;
   const lines = list.map((e) => `${pressed.has(one(idOf(route, e))) ? '누름' : '안 누름'}\t${e.role}\t${e.name || '(이름 없음)'}\t${e.selector}${e.disabled ? '\t사용 안 됨' : ''}`);
   lines.push(...choiceLines(unchosen(session, {}, choices)));
-  stdout.write(`${[`주소: ${route}`, `제목: ${title}`, `동작: ${session.steps.length}개`, ...lines, ...notices(page).map(page.hide)].join('\n')}\n`);
+  stdout.write(`${[`주소: ${route}`, `제목: ${title}`, `동작: ${session.steps.length}개`, ...lines, ...notices(page).map(page.hide), ...unrest(page)].join('\n')}\n`);
   stdout.write(`누르지 않은 요소: 이 화면 ${left(all.filter(([, e]) => e.route === route))}개, 지금까지 본 화면 전체 ${left(all)}개\n`);
 }
 
 const notices = (page) => [
   ...page.errors.map((e) => `콘솔 오류: ${e}`), ...page.dialogs.map((d) => `알림창(${d.type}): ${d.message}`), ...page.windows.map((u) => `새 창: ${u}`),
   ...page.requests.filter((r) => r.blocked).map((r) => `막은 외부 요청(${r.type}): ${r.url}`)];
+const unrest = (page) => (page.unrest ? [`다 그려지기 전의 화면일 수 있음: ${page.unrest}`] : []);
 
 const ATTRS = { value: '값', checked: '선택', selected: '선택', 'aria-expanded': '펼침', 'aria-pressed': '눌림', placeholder: '안내', title: '설명', 'aria-label': '이름' };
 const plain = (e) => e.text || (e.role && e.role !== 'list'); // boxes without text or role say little
@@ -153,7 +166,7 @@ export const commands = {
       noteChoices(session, offered);
       // the given selector may be written in another way than the one the snapshot shows
       const own = step.selector ? await page.run((s) => { try { const el = document.querySelector(s); __pf.used = el; return el && { selector: __pf.selectorOf(el), field: __pf.selectorOf((el.localName === 'label' && el.control) || el), password: __pf.isPassword(el) }; } catch { return null; } }, step.selector) : null;
-      const still = await page.step(step);
+      await page.step(step);
       const to = await place(page), after = await measure(page), changes = changesBetween(before, after), offers = await choicesOn(page);
       noteChoices(session, offers, own?.selector);
       if (['click', 'tap', 'fill'].includes(step.do)) noteShown(session, offered, offers, { pressed: own?.field, by: step.selector, changed: changes.map((l) => l.split('\t').at(-1)), shown: after.items.filter((e) => e.visible && plain(e)).length });
@@ -175,7 +188,7 @@ export const commands = {
       const told = [...old];
       lines.push(...notices(page).filter((n) => { const i = told.indexOf(n); if (i >= 0) told.splice(i, 1); return i < 0; }).map(page.hide));
       if (lines.length === 1) lines.push('화면의 글자와 요소에 변화 없음');
-      if (!still) lines.push('화면이 계속 바뀌고 있음');
+      lines.push(...unrest(page));
       stdout.write(`${lines.join('\n')}\n`);
     });
     saveSession(runDir, session);

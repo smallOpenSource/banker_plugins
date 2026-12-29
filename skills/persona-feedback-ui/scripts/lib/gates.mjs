@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { findBrowser } from '../cdp.mjs';
 import { madeLines } from './agent-files.mjs';
 import { withBrowser } from './browser-adapter.mjs';
+import { briefingProblems } from './build-briefing.mjs';
 import { draftProblems } from './build-draft.mjs';
 import { mirrorProblems } from './build-mirror.mjs';
 import { FILES, TEST_ANSWER, reportProblems } from './build-reports.mjs';
@@ -135,7 +136,7 @@ function privacyProblems({ runDir }) {
 
 function documentProblems({ runDir }) {
   const wanted = [...DOCUMENTS.map((d) => d.file), 'reviews.html'], there = readdirSync(join(runDir, 'out'));
-  return [...wanted.filter((f) => !there.includes(f)).map((f) => `문서가 없음: out/${f}`), ...there.filter((f) => !wanted.includes(f)).map((f) => `정한 문서가 아닌 파일: out/${f}`), ...mirrorProblems(runDir), ...reviewsProblems(runDir)];
+  return [...wanted.filter((f) => !there.includes(f)).map((f) => `문서가 없음: out/${f}`), ...there.filter((f) => !wanted.includes(f)).map((f) => `정한 문서가 아닌 파일: out/${f}`), ...mirrorProblems(runDir), ...briefingProblems(runDir), ...reviewsProblems(runDir)];
 }
 
 // ---------- checks in a browser ----------

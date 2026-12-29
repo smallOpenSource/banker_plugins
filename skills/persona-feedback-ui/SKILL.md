@@ -80,7 +80,8 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 | `checkpoint open <번호>`, `checkpoint answer <번호> --answer <답 파일>` | 확인 1, 2 |
 | `modify compose`, `modify check` | 개선본 만들기와 검사 |
 | `compare` | 개선 화면을 캡처하고 시안, 승인 조합, 최종 화면을 비교 |
-| `report`, `mirror`, `reviews`, `finish` | 보고서, 대조 화면, 최종 파일, 마감 |
+| `briefing shoot [--screens S01,S02]` | 브리핑에 쓸 그림을 찍고 짚을 자리를 잼. 바뀌지 않은 그림은 다시 찍지 않음 |
+| `report`, `mirror`, `briefing build`, `reviews`, `finish` | 보고서, 대조 화면, 브리핑, 최종 파일, 마감 |
 | `stop --by <user\|error> --why "<까닭>"` | 사용자가 멈추라고 했거나 고칠 수 없는 오류로 막혔을 때만. 그 밖에는 확인 1과 2 사이, 확인 2 뒤에 턴을 끝내지 않음(Claude Code 는 훅이 되돌림) |
 | `verify-run <실행 폴더>` | 끝난 실행의 검사만 다시. `--run` 을 받지 않음 |
 
@@ -88,11 +89,11 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 1이면 출력에 할 일이 나온다. 그 일을 하고 같은 명령을 다시 실행한다. 에이전트의 일을 기다리는 명령(예: `panel fetch` 의 처음 두 번)에서 1은 정상이다.
 확인 1 뒤의 명령은 출력 끝에 `다음 단계` 나 `하던 단계` 와 다음에 묻는 자리를 알린다. 그대로 이어 간다.
 
-`panel candidates`, `panel fetch`, `preview build`, `preview combine`, `modify compose`, `compare`, `finish`, `verify-run` 은 몇 분 걸린다. 셸의 상한(흔히 120초)에 걸리지 않게 백그라운드로 실행하고 끝날 때까지 기다린다. `finish` 는 상태 10개에 1~4분, 40개에 10분쯤이다.
+`panel candidates`, `panel fetch`, `preview build`, `preview combine`, `modify compose`, `compare`, `briefing shoot`, `finish`, `verify-run` 은 몇 분 걸린다. 셸의 상한(흔히 120초)에 걸리지 않게 백그라운드로 실행하고 끝날 때까지 기다린다. `finish` 는 상태 10개에 1~4분, 40개에 10분쯤이다.
 하위 에이전트와 백그라운드 명령은 끝나면 알림이 온다(Codex 는 에이전트를 `wait_agent` 로 받는다). 기다리려고 깨우기(`ScheduleWakeup`)나 되풀이 예약(`CronCreate`)을 걸지 않는다. 확인의 물음이나 보고 뒤에 울려 그 답이 물음과 보고를 덮는다.
 `panel fetch` 가 받는 양의 상한에서 멈추면(종료 3) 나온 횟수만큼 같은 명령을 다시 실행한다. 받은 본문은 다시 받지 않는다.
 
-문안 합의의 `merge` 와 `tally` 는 `<S>/scripts/consensus.mjs` 를 쓴다. 방법은 `<S>/references/wording-loop.md`.
+문안 합의의 회차는 `wording merge` 와 `wording tally` 로 한다. 방법은 `<S>/references/wording-loop.md`.
 
 ## 절차
 
@@ -116,11 +117,12 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 | 11 개선본 구현 (`modify`) | 승인 내용 기록, 품질 보완 기록 | `modify compose`, `modify check` | `modify.md` |
 | 12 개선 캡처 (`after`) | 실제 개선본을 다시 캡처 | `compare` 가 실행 | `modify.md` |
 | 13 비교와 해소 확인 (`compare`) | 다른 점의 원인과 판정 | `compare` | `modify.md` |
-| 14 보고서 문안 (`after-wording`) | 새로 생긴 문장만 합의 | `wording extract`, `wording apply` | `wording-loop.md` |
+| 14 브리핑의 장과 보고서 문안 (`after-wording`) | 화면마다 장을 쓰고 찍어 검토한 뒤, 새로 생긴 문장만 합의 | `briefing shoot`, `wording extract`, `wording apply` | `briefing.md`, `wording-loop.md` |
 | 15 보고서 (`reports`) | 01, 02 | `report` | `modify.md` |
 | 16 대조 (`mirror`) | 전후 대조 화면 | `mirror` | `modify.md` |
-| 17 최종 (`reviews`) | 한 파일로 묶음 | `reviews` | `modify.md` |
-| 18 마감 (`finish`) | 전체 검사와 보고 | `finish` | `modify.md` |
+| 17 브리핑 (`briefing`) | 장마다 전후 화면과 의견 하나를 보이는 발표 화면 | `briefing build` | `briefing.md` |
+| 18 최종 (`reviews`) | 한 파일로 묶음 | `reviews` | `modify.md` |
+| 19 마감 (`finish`) | 전체 검사와 보고 | `finish` | `modify.md` |
 
 ### 시작
 
@@ -171,7 +173,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 
 `finish` 의 출력을 자르지 않고(`head`, `tail` 없이) 끝까지 읽는다. 답은 맨 끝의 `결과 보고에 그대로 옮길 줄` 을 통째로 붙이는 것으로 시작한다. 데이터셋의 출처 표시와 라이선스도 그 안에 있다. 보내기 전에 건 예약을 거둔다("두 확인"). 그 아래에 경로, 항목마다의 상태, 한계를 적는다. 아래를 빠뜨리지 않는다.
 
-- 결과 파일의 경로: `out/mock.html`, `out/modify.html`, `out/01-uiux-improvement.html`, `out/02-persona-feedback.html`, `out/mirror.html`, `out/reviews.html`
+- 결과 파일의 경로: `out/mock.html`, `out/modify.html`, `out/01-uiux-improvement.html`, `out/02-persona-feedback.html`, `out/mirror.html`, `out/presentational.html`, `out/reviews.html`
 - 구현한 항목과 그 가운데 일부만 해소한 항목, 거절과 보류한 항목, 시안 없이 승인한 항목, 보지 못한 조합
 - 제시본을 브라우저로 열지 못하고 경로만 알린 채 승인받았으면 그 사실
 - 아무도 보지 않은 시안 그림이 있으면 그 사실. 열지 않은 그림을 확인했다고 적지 않음
@@ -179,7 +181,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 - 승인한 변경이 항목의 대상 밖에서 바꾼 곳의 건수와 내용, 의도한 차이로 판정한 까닭
 - 점검하지 못한 조합과 화면, 다시 그린 뒤를 확인하지 못한 상태, `확인 못 함` 으로 나온 것, 지원의 한계
 - 주소의 경로로 화면을 옮기는 mock 이면, `mock.html` 과 `modify.html` 을 웹 서버에 올려 열어야 눌러 볼 수 있다는 사실
-- `single-mockup` 으로 묶은 여러 쪽 파일이면, `mirror.html` 과 `reviews.html` 을 Chrome, Edge, Safari 로 열어야 쪽을 옮길 수 있다는 사실. Firefox 에서는 첫 화면만 보임
+- `single-mockup` 으로 묶은 여러 쪽 파일이면, `mirror.html`, `presentational.html`, `reviews.html` 을 Chrome, Edge, Safari 로 열어야 쪽을 옮길 수 있다는 사실. Firefox 에서는 첫 화면만 보임
 - `결과 보고에 그대로 옮길 줄` 의 모든 줄: 의견을 쓴 에이전트와 항목에 든 의견의 수(새로 세지 않음), 고치지 않은 그림 검토의 점, 제시본을 열지 못한 사실, 시안 그림을 아무도 보지 않은 사실, 문안 합의를 상한에서 멈춘 사실, 보지 못한 조합, 확인하지 못한 곳의 건수와 화면 번호(까닭은 출력의 위쪽), `평소와 다른 값`, 합성 의견은 가설이라는 사실, 데이터셋의 이름과 커밋, 출처 표시, 라이선스와 그 주소, 바꾼 것, 원천, `고지`, `주의`
 - 답이 시험용(`test`)이었으면 그 사실
 

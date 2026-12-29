@@ -98,6 +98,11 @@ test('--no-look counts only what nobody saw, does not last, and needs a reason a
   assert.equal((await open2(dir)).code, 1, 'shown again without it: the pictures have to be looked at');
   lookAll(dir);
   assert.match((await open2(dir, '--no-look', '시간이 모자람')).out, /시안 그림 7장을 열어 보고 본 것을 적음/);
+  for (const none of ['없음', '없음.', '-', 'none', 'N/A', '해당 없음']) {
+    const r = await open2(dir, '--no-look', none);
+    assert.equal(r.code, 2, none);
+    assert.match(r.err, /까닭을 한 줄로 적음[^\n]*checkpoint open 2 --no-look '<까닭>' 을 다시 실행/);
+  }
   for (const args of [['2', '--no-look', ' '], ['2', '--no-look', '가\n나'], ['1', '--no-look', '까닭']]) assert.equal((await pf(dir, 'checkpoint', 'open', ...args)).code, 2, args.join(' '));
 });
 

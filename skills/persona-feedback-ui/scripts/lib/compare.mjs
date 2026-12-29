@@ -22,7 +22,7 @@ import { composeSets, documentText, mergeStateSteps, removeRecords } from './cha
 import { wordedOption } from './checkpoint.mjs';
 import { approvedMaterial, approvedPage, isApproval, modifyProblems, probesOf, writePage } from './modify.mjs';
 import { afterRemoval, belongs, compareElements, declares, entryVerdict, interactions, judge, pairNodes, placeOf, readPages, refusal, removable, residualPixels, sideEffects } from './preview-compare.mjs';
-import { PfError, beginPhase, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeJson } from './run-state.mjs';
+import { NO_REASON, PfError, beginPhase, filledIn, finishPhase, hashInputs, hashJson, hashPath, readJson, readRun, recordMetrics, resolveRun, sha256, writeJson } from './run-state.mjs';
 import { checkRun, layoutProps, validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { agreedTexts, insideWords } from './wording.mjs';
@@ -210,7 +210,7 @@ function reviews(m, questions) {
   if (questions.length || old.length) writeJson(file, { schemaVersion: 1, modifySha256: m.modifySha256, candidates: [...byKey.values()] });
   for (const c of byKey.values()) {
     const what = `${c.item ?? '대상 밖'} ${c.places.join(', ')} ${c.property === 'probe' ? `확인 조작 ${c.selector} 의 기대 변경` : evidenceOf(c)}`;
-    if (typeof c.accepted !== 'boolean' || !c.evidence.trim() || !c.reviewer.trim()) open.push(`검토할 차이: ${what}. 기록 ${c.seq ?? '없음'}: ${c.why}`);
+    if (typeof c.accepted !== 'boolean' || !filledIn(c.evidence) || !filledIn(c.reviewer)) open.push(`검토할 차이: ${what}. 기록 ${c.seq ?? '없음'}: ${c.why}${typeof c.accepted === 'boolean' ? `. evidence 나 reviewer 가 비어 있음. ${NO_REASON}` : ''}`);
     else if (c.reviewer === c.author) open.push(`기록의 작성자가 아닌 검토자가 필요함: ${what}`);
     else if (insideWords(c.evidence).length) open.push(`근거에 내부 말이 있음(${insideWords(c.evidence).join(', ')}): ${what}. 보고서에 그대로 나오므로 evidence 를 화면의 말로 고침`);
     else answers.set(c.key, { accepted: c.accepted, evidence: c.evidence, reviewer: c.reviewer });

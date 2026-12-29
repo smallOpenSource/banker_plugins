@@ -5,7 +5,7 @@
 ### Added
 - 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
   - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.
-  - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
+  - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 장마다 전후 화면과 의견 하나를 보이는 브리핑(`presentational.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
   - `single-mockup` 으로 묶은 여러 쪽 파일도 다룬다. 0.35.0 까지의 `single-mockup` 으로 묶은 파일은 새 판으로 다시 묶어야 한다.
   - 압축한 프레임워크 묶음처럼 소스에서 문구를 고칠 수 없는 mock 은 첫 확인 전에 까닭을 알리고 멈춘다.
   - Node 22 이상과 Chromium 계열 브라우저가 필요하다. 한글 글꼴이 없으면 설치 명령을 알리고 멈춘다.
@@ -442,6 +442,9 @@
 - `cleansing-memory`: `CLAUDE_CONFIG_DIR` 로 설정 폴더를 옮긴 PC 에서 로드되지 않는 `~/.claude` 의 지시 파일을 재고 고치게 하던 것. `CODEX_HOME` 과 `~/.codex` 도 같다.
 - `lineage`: 접힌 요약에 결과 대신 "...확인하겠습니다" 같은 할 일만 보이던 것. 여러 메시지로 된 답의 규칙 요약이 앞의 할 일 문장을 건너뛰고, Codex 의 마지막 답이 있으면 거기서만 뽑는다. 아직 답이 없고 할 일만 말한 Codex 의 마지막 턴은 페이지에서 뺀다(`--keep-trivia` 로 남김). 요약기 버전이 5 가 되어 규칙 요약은 한 번 새로 만든다. 검토 결정이 모두 `null` 이면 요약을 새로 쓰지 않았다고 알리며, 캐시 경고 탓으로 적지 않는다.
 - `persona-feedback-ui`: Codex 의 문안 좌석이 모델 목록 맨 앞의 가장 큰 모델로 뜨던 것. 이제 이름에 luna 가 든 작은 모델을 고르게 적고, `wording extract` 가 좌석을 띄우기 바로 전에 그것을 알린다.
+- `persona-feedback-ui`: Codex 의 문안 좌석이 답에 적은 틀린 모델 이름을 믿고, 띄운 적 없는 큰 모델로 좌석을 다시 띄우던 것. 이제 Codex 좌석에는 모델 이름을 묻지 않는다. 새 `wording merge`, `wording tally` 가 세션 모델의 이름을 세션 기록에서 채우고, 띄울 수 없는 이름이 `seats.json` 에 있으면 멈추고 고칠 것을 알린다.
+- `persona-feedback-ui`: 까닭을 적는 자리에 "없음", "-", "N/A" 만 적어도 지나가던 것(원래 동작이 달라진 까닭, `--no-look`, 의견을 버린 까닭과 맞지 않는다는 판정의 까닭, 배정하지 않은 화면, 항목에서 뺀 지적, 누르지 않은 요소, 확인 조작을 하지 않은 까닭, 차이와 공유 이름의 판정, `stop --why`). 이제 비어 있는 것으로 보고, 적을 것과 다시 부를 명령을 알린다. 이미 동결했거나 끝낸 단계는 막지 않는다.
+- `persona-feedback-ui`: 바쁜 PC 에서 아직 그리는 화면을 다 그려진 것으로 보고, `explore` 가 누른 요소를 "안 누름" 으로 세던 것. 이제 페이지가 CPU 를 받지 못한 시간은 기다린 시간으로 세지 않고, 불러오는 화면을 나중에 보아도 다 그려진 화면을 남긴다.
 - `persona-feedback-ui`: 마감의 `rerender` 가 `display` 로 두 화면을 숨기고 보이는 mock, 승인한 문구 변경으로 이름이 바뀐 단추, 거른 목록에서 돌아오는 길을 찾지 못하던 것. 이제 세 경우 모두 다녀와 표시를 확인한다. 개선으로 창이 뜨지 않게 된 상태를 실패로 알리던 것도 고쳤다.
 - `persona-feedback-ui`: 목록과 완료 화면을 한 화면 번호로 묶어 `rerender` 가 확인할 곳이 없던 것. 이제 본문 전체가 바뀌는 곳은 새 화면 번호로 적게 하고, 화면이 하나뿐인 계획에 그런 상태가 있으면 `preflight` 가 알린다.
 - `persona-feedback-ui`: 고르개의 값 가운데 고르지 않은 것이 있어도 조사가 끝나 빈 화면을 놓치던 것. 이제 `explore snapshot` 이 고르지 않은 값(select, 라디오 단추, 탭)을 알리고, `preflight` 는 골라 보거나 까닭을 `coverage.json` 에 적을 때까지 넘어가지 않는다.

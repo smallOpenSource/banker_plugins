@@ -656,9 +656,10 @@ describe('mirror.html in a browser', { skip: SKIP, timeout: 600000 }, () => {
     await mirror(async (m) => { await m.page.click('#magnifier'); await m.compare(/^차이 1곳/); }, { mock, edit: (html) => { assert.equal(html.match(seed)?.length, 2); return html.replace(seed, '\\"seed\\":null'); } });
   });
 
-  test('five icons that can be told apart at 16, 32 and 64 pixels', async () => {
+  test('six icons without letters that can be told apart at 16, 32 and 64 pixels', async () => {
     const names = readdirSync(fileURLToPath(new URL('../assets/favicons/', import.meta.url))).sort();
-    assert.deepEqual(names, ['mirror.svg', 'modify.svg', 'persona.svg', 'proposal.svg', 'reviews.svg']);
+    assert.deepEqual(names, ['briefing.svg', 'mirror.svg', 'modify.svg', 'persona.svg', 'proposal.svg', 'reviews.svg']);
+    for (const n of names) assert.doesNotMatch(readFileSync(iconFile(n.slice(0, -4)), 'utf8'), /<(text|tspan|foreignObject|image)\b/, n);
     const page = await browser.newPage({ viewport: { w: 400, h: 100, dpr: 1, mobile: false, touch: false } });
     const urls = names.map((n) => `data:image/svg+xml;base64,${readFileSync(iconFile(n.slice(0, -4))).toString('base64')}`);
     /** The smallest share of pixels that two of the icons draw clearly differently. */
