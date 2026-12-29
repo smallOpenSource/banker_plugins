@@ -1,7 +1,7 @@
 // reply-check.mjs: 스크립트가 낸 "보낼 글" 이 마지막 답에 없으면 한 번 막는 Stop 훅
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -526,6 +526,114 @@ test("visual-ralph: 막지 않음. 다른 스킬이 부름, 다른 스킬도 부
   assert.equal(visual("다 됐습니다.", [VR, report(), held]), "", "다시 부른 report 가 글을 내지 않았으면 앞의 글은 낡은 것");
   assert.equal(visual("그 색은 #f3ebd9 입니다.", [VR, report(), word("배경색이 뭐였지?")]), "");
   assert.equal(visual(more, [VR, report()], { agent_id: "a1" }), "");
+});
+
+// ---------- 보고 글 없이 끝낸 play-qa ----------
+// 2026-12-28 Rocky 8 의 세션(222r): 첫 턴은 report 가 돌려보낸 뒤 run 만 하고, 둘째 턴은 report 를 부르지 않고 판정표를 손으로 써서 끝냄
+const PLAY = join(here, "..", "skills", "play-qa", "scripts", "play-qa.mjs"), PQ = typed("banker:play-qa", "http://127.0.0.1:1/ 고치지는 말고 알려만 줘");
+const HAND = "게임을 휴대폰과 PC 에서 플레이했습니다.\n\n- 결함: 별을 받아도 점수가 0\n\n공식 보고 글이 필요하면 report 를 다시 돌리겠습니다.";
+const NEXT = "[다음 차례] 아직 답을 내지 않음. 같은 턴에서 이어 감", PLAY_REPORT = "## play-qa 결과: 실제 결함 1건\n대상: http://127.0.0.1:1/\n\n| 줄 | 잰 것 |\n|---|---|\n| 1 | 그대로 |\n\n### 한계와 사용자 몫\n- 사용자 몫: 손맛, 소리";
+const play = (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, "play-qa.mjs", () => lines(...items))?.reason ?? "";
+/** open 이 끝난 게임 폴더 하나와, 거기서 돌린 명령들의 기록. */
+function game(target = "http://127.0.0.1:1/") {
+  const dir = mkdtempSync(join(tmp, "play qa-")), at = (name) => join(dir, name), ran = (name, out, more = "") => tool({ command: `node "${PLAY}" ${name} "${dir}"${more} 2>&1 | tail -80; echo "EXIT=\${PIPESTATUS[0]}"` }, out);
+  const devices = { phone: { boot: 0 }, pc: { boot: 0 } }, save = (secs) => { writeFileSync(at("state.json"), JSON.stringify({ target, left: null, devices, enter: {}, runs: {}, controls: {}, probes: {}, sheets: {}, looks: {}, errors: [] })); utimesSync(at("state.json"), secs, secs); };
+  const rows = (list) => writeFileSync(at("plan.json"), JSON.stringify({ guide: ["탭으로 시작"], rows: list }, null, 2));
+  save(1000);
+  rows([]);
+  return {
+    dir, rows, ran, again: `node "${PLAY}" report "${dir}"`,
+    opened: tool({ command: `node "${PLAY}" open ${target} --boot 15000` }, `휴대폰의 처음 화면: ${at("title-phone.jpg")}\n${NEXT}\n2. ${at("plan.json")} 의 guide 에 옮김\n3. node "${PLAY}" run "${dir}"\nEXIT=0`),
+    run: () => { rows([{ n: 1, device: "phone", kind: "start", do: { tap: [360, 640] }, expect: "게임이 시작됨" }]); save(3000); return ran("run", `${NEXT}\n줄마다 "그림:" 에 적힌 그림(모두 9장)을 열고 ${at("plan.json")} 에 적은 뒤 report 를 실행함\nnode "${PLAY}" report "${dir}"\nEXIT=0`); },
+    /** 진짜 report. 빠진 줄이 있어 돌려보냄 */
+    refused: () => { const x = spawnSync(process.execPath, [PLAY, "report", dir], { encoding: "utf8" }); assert.equal(x.status, 1, x.stderr); return ran("report", `${x.stdout}EXIT=1`); },
+    report: (text = PLAY_REPORT) => { writeFileSync(at("report.md"), `${text}\n`); utimesSync(at("report.md"), 4000, 4000); return ran("report", printed(text)); },
+  };
+}
+
+test("play-qa: report 가 돌려보낸 뒤나 run 만 하고 손으로 쓴 답을 막고, 그 폴더의 명령을 줌", () => {
+  const one = game(), two = game("http://127.0.0.1:2/"), turn1 = [PQ, one.opened, one.run(), one.refused(), one.run()], reason = play(HAND, turn1);
+  assert.match(one.refused()[1].message.content[0].content, /^\[다음 차례\][^]*빠진 줄이 있어 보고 글을 내지 않음/);
+  assert.match(reason, /^play-qa 의 보고 글이 아직 나오지 않았습니다\./);
+  assert.ok(reason.includes(`\n${one.again}\n`), reason);
+  const second = play(HAND, [...turn1, typed("banker:play-qa", "http://127.0.0.1:2/ 이 판도"), two.opened, two.run()]);
+  assert.ok(second.includes(`\n${two.again}\n`) && !second.includes(one.dir), "이번 턴의 게임만");
+  assert.ok(play(HAND, [PQ, one.opened, one.refused()]).includes(one.again), "report 가 마지막");
+  const bare = tool({ command: `cd "${one.dir}" && node "${PLAY}" report . | tail -2` }, "빠진 줄이 있어 보고 글을 내지 않음. plan.json 에 더하고 run 을 실행함");
+  assert.ok(play(HAND, [PQ, one.opened, word("이어서 해 줘"), bare]).includes(one.again), "폴더가 보이지 않는 출력은 앞에서 본 폴더의 것");
+  const fresh = game(), begun = play(HAND, [PQ, fresh.opened]);
+  assert.ok(begun.includes(`\nnode "${PLAY}" run "${fresh.dir}"\nrun 앞에 처음 화면의 안내를`), begun);
+});
+
+test("play-qa: 나온 보고 글이 답에 없으면 한 번 막고, 있으면 둠. 보고 뒤에 run 을 더 했으면 다시 report 를 청함", () => {
+  const one = game(), done = [PQ, one.opened, one.run(), one.report()], unsent = play(HAND, done);
+  assert.match(unsent, /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\./);
+  assert.ok(unsent.includes(`[보낼 글]\n${PLAY_REPORT}\n[보낼 글 끝]`), unsent);
+  assert.equal(play(PLAY_REPORT, done), "");
+  assert.equal(play(`${PLAY_REPORT}\n\n고친 파일은 없습니다.`, done), "", "덧붙인 글은 막지 않음");
+  assert.equal(play(HAND, [...done, blockedBy(unsent)], { stop_hook_active: true }), "", "한 번만");
+  assert.match(play(HAND, [PQ, one.opened, one.ran("report", "EXIT=0", " > /tmp/r.log")]), /^마지막 답에 [^]*### 한계와 사용자 몫/, "출력을 파일로 돌렸어도 폴더의 글을 봄");
+  assert.equal(play("그 줄은 PC 입니다.", [...done, word("1번 줄은 어느 기기야")]), "", "보고한 뒤의 다른 이야기");
+  const notice = word("<task-notification>\n<task-id>b1</task-id>"), said = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: PLAY_REPORT }] } };
+  assert.equal(play("이미 끝난 대기 명령의 알림이라 할 일이 없습니다.", [...done, said, notice]), "", "보고를 보낸 뒤에 온 알림");
+  assert.ok(play("끝났습니다.", [...done, notice]), "보내지 않은 채 온 알림");
+  rmSync(one.dir, { recursive: true });
+  assert.match(play(HAND, done), /^마지막 답에/, "보고한 뒤 폴더를 지움");
+  const more = game(), stale = [PQ, more.opened, more.run(), more.report()];
+  utimesSync(join(more.dir, "state.json"), 5000, 5000);
+  assert.ok(play(PLAY_REPORT, [...stale, more.ran("run", NEXT)]).includes(more.again));
+});
+
+test("play-qa: 게임이 둘이면 둘 다 보고, 같은 게임을 다시 열었으면 마지막에 돌린 폴더만 봄", () => {
+  const a = game(), b = game("http://127.0.0.1:2/"), other = PLAY_REPORT.replace("127.0.0.1:1", "127.0.0.1:2"), both = [PQ, a.opened, b.opened, a.run(), b.run()];
+  const reason = play(HAND, both);
+  assert.ok(reason.includes(`\n${a.again}\n${b.again}\n`) && reason.includes("(게임마다 하나씩 모두)"), reason);
+  const half = play(PLAY_REPORT, [...both, a.report()]);
+  assert.ok(half.includes(b.again) && !half.includes(a.again), half);
+  const all = [...both, a.report(), b.report(other)];
+  assert.equal(play(`${PLAY_REPORT}\n\n${other}`, all), "");
+  const lacking = play(other, all);
+  assert.ok(lacking.includes(`[보낼 글]\n${PLAY_REPORT}\n`) && !lacking.includes(`[보낼 글]\n${other}`), lacking);
+  const first = game("http://127.0.0.1:3/"), again = game("http://127.0.0.1:3/");
+  assert.equal(play(PLAY_REPORT, [PQ, first.opened, again.opened, again.run(), again.report()]), "", "--boot 로 다시 엶");
+  assert.ok(play(PLAY_REPORT, [PQ, again.opened, again.report(), first.opened, first.run()]).includes(first.again), "고친 뒤 다시 열어 봄");
+});
+
+test("play-qa: 한 턴에 세 번까지 막고, 세 번째에는 나오지 않은 까닭을 답에 적게 함", () => {
+  const one = game(), items = [PQ, one.opened, one.run()], told = blockedBy(play(HAND, items)), active = { stop_hook_active: true };
+  assert.doesNotMatch(play(HAND, items), /이번에도/);
+  assert.ok(play(HAND, [...items, told], active));
+  assert.match(play(HAND, [...items, told, one.run(), told], active), /이번에도 보고 글이 나오지 않을 때만 답의 첫 줄에 "보고 글이 나오지 않음: /);
+  assert.equal(play(HAND, [...items, told, told, told], active), "");
+  assert.equal(play(HAND, items, active), "", "막은 기록을 셀 수 없음");
+  assert.ok(play(HAND, [...items, told, told, told, word("이어서 해 줘"), one.run()]), "새 턴에 다시 돌림");
+});
+
+test("play-qa: 막지 않음. 열지 못함, 그만두라는 말, 물음, 뒤에서 도는 일, 돌리지 않은 턴, 다른 스킬이 부름, 하위 에이전트", () => {
+  const one = game(), items = [PQ, one.opened, one.run()], failed = (why) => one.ran("run", `오류: ${why}\nEXIT=3`);
+  assert.ok(play(HAND, items));
+  assert.equal(play("브라우저가 없습니다.", [PQ, tool({ command: `node "${PLAY}" open http://127.0.0.1:1/` }, "오류: Chrome, Edge, Chromium 을 찾지 못함. setup-playwright 스킬로")]), "");
+  for (const why of ["브라우저를 띄우지 못함: x", "게임을 열지 못함: http://127.0.0.1:1/ (net::ERR_CONNECTION_REFUSED)"]) assert.equal(play("열리지 않습니다.", [...items, failed(why)]), "", why);
+  for (const why of ["조작표가 올바른 JSON 이 아님: x", "--limit 은 30 이상\n쓰기: node play-qa.mjs <명령>", "ENOENT: no such file"]) assert.ok(play(HAND, [...items, failed(why)]), why);
+  assert.ok(play(HAND, [...items, failed("브라우저를 띄우지 못함: x"), one.run()]), "다시 열림");
+  for (const said of ["그만해", "stop"]) assert.equal(play("멈췄습니다.", [...items, word(said), one.run()]), "", said);
+  for (const answer of ["어느 주소로 볼까요?", "어느 쪽을 볼까요?\n\n1. 휴대폰\n2. PC", "**이어서 할까요?**"]) assert.equal(play(answer, items), "", answer);
+  const job = (more) => ({ background_tasks: [{ id: "b1", type: "shell", status: "running", ...more }] });
+  for (const more of [{}, { type: "subagent" }, { command: one.again }]) assert.equal(play(HAND, items, job(more)), "", JSON.stringify(more));
+  assert.ok(play(HAND, items, job({ command: "npm run dev" })), "게임 서버는 기다릴 일이 아님");
+  assert.equal(play("네, 그 게임입니다.", [...items, word("그 게임이 맞지")]), "");
+  for (const before of [[typed("banker:ultra-chain")], [typed("banker:ultra-ui-qa")], [word("봐 줘"), skill("my:game-qa")]]) assert.equal(play(HAND, [...before, skill("banker:play-qa"), one.opened, one.run()]), "", JSON.stringify(before));
+  assert.ok(play(HAND, [word("게임을 봐 줘"), skill("banker:play-qa"), skill("banker:setup-playwright"), one.opened, one.run()]), "모델이 부르고 브라우저를 깖");
+  assert.equal(play(HAND, items, { agent_id: "a1" }), "");
+  const script = tool({ file_path: PLAY }, readFileSync(PLAY, "utf8"), "Read");
+  assert.equal(play("스크립트를 읽었습니다.", [PQ, script]), "");
+  rmSync(one.dir, { recursive: true });
+  assert.equal(play(HAND, items), "", "폴더가 없으면 이어 갈 수 없음");
+});
+
+test("play-qa: SKILL.md 의 앞머리가 lfm 과 같은 꼴로 이 훅을 부름", () => {
+  const front = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+  assert.equal(front("play-qa"), front("lfm").replace("lfm-report.mjs", "play-qa.mjs"));
 });
 
 test("뒤에서 돈 명령: 글을 내지 않는 실행의 결과도 읽음", () => {

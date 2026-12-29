@@ -6,8 +6,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { byAgents, change, pf, proposalRun } from './checkpoint-fixtures.mjs';
-import { madeLines, noteWriters, rechecksOf } from './lib/agent-files.mjs';
+import { byAgents, change, lookAtSlides, pf, proposalRun } from './checkpoint-fixtures.mjs';
+import { madeLines, noteWriters, rechecksOf, slidesBy } from './lib/agent-files.mjs';
 import { hashJson, readJson, recordMetrics, writeJson } from './lib/run-state.mjs';
 import { loadRun } from './lib/schema.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -193,5 +193,20 @@ test('the user is told who looked whether the problems are solved, once that was
   for (const [agent, own, words] of [[true, false, '하위 에이전트가 봄'], [false, true, '하위 에이전트 없이 구현한 세션이 직접 봄'], [false, false, '누가 봤는지 기록에 없음']]) {
     recordMetrics(dir, 'compare', { recheckByAgent: agent, recheckBySession: own });
     assert.deepEqual(line(), [`처음 문제가 풀렸는지의 확인: ${words}`]);
+  }
+});
+
+test('the user is told who looked at the slides of the briefing, how many nobody saw and what was not mended', (t) => {
+  const dir = proposalRun(t), LOOK = 'briefing-look-S01.json', lines = () => madeLines(dir).filter((l) => /브리핑|^ {2}S01/.test(l)), slide = (state) => ({ state, head: state });
+  assert.deepEqual(lines(), []);
+  writeJson(join(dir, 'briefing/S01.json'), { schemaVersion: 1, slides: [slide('a'), slide('b'), slide('c')] });
+  assert.deepEqual(lines(), ['브리핑의 장 3개 가운데 3개는 아무도 검토하지 않음. 상자가 엉뚱한 곳을 가리킬 수 있음']);
+  lookAtSlides(dir, { shot: false, fix: (p) => (p.id === 'S01 2번째 장' ? '상자가\n옆 단추를 가리킴' : '없음') });
+  const all = readJson(join(dir, 'agents', LOOK)), other = [file(dir, 'opinions-01.json', textsOf(dir))], edits = all.pictures.map((p) => ['Edit', { file_path: join(dir, 'agents', LOOK), new_string: `"saw": ${JSON.stringify(p.saw)}` }]);
+  for (const [own, agents, by, words] of [[[], [other, edits], 'agent', '하위 에이전트가 봄'], [edits, [other], 'session', '하위 에이전트 없이 세션이 직접 본 장이 있음'], [edits.slice(2), [edits.slice(0, 2)], 'session', '하위 에이전트 없이 세션이 직접 본 장이 있음'], [[['Bash', { command: `cat agents/${LOOK}` }]], [other], '', '누가 봤는지 기록에 없음']]) {
+    recorded(t, own, agents);
+    assert.equal(slidesBy(dir), by);
+    recordMetrics(dir, 'after-wording', { slidesByAgent: by === 'agent', slidesBySession: by === 'session' });
+    assert.deepEqual(lines(), [`브리핑의 장 3개의 검토: ${words}`, '브리핑의 검토에서 나왔으나 고치지 않은 점 1건', '  S01 2번째 장 상자가 옆 단추를 가리킴']);
   }
 });

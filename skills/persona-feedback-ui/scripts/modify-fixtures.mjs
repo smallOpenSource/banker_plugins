@@ -18,9 +18,9 @@ import { removeTree } from './remove-tree.mjs';
 
 const HTML = readFileSync(fileURLToPath(new URL('../assets/sample/mock-hash.html', import.meta.url)), 'utf8');
 const go = (route) => ({ do: 'goto', value: `#/${route}` }), click = (selector) => ({ do: 'click', selector });
-const state = (key, ...steps) => ({ key, caption: key, steps, ready: null, clip: null });
-const SCREENS = [['S01', '할 일', [state('a', go('tasks')), state('detail', go('tasks'), click('[data-open="task:t1"]'), { do: 'press', value: 'Tab' })]], ['S04', '자료실', [state('a', go('files'))]], ['S05', '내 기록', [state('kept', go('files'), click('[data-keep="f1"]'), go('notes'))]]]
-  .map(([id, title, states], i) => ({ id, title, route: '', scope: 'screen', viewport: 'desktop', priority: i + 1, tasks: ['보기'], states, observed: [], cautions: [] }));
+const state = (key, caption, ...steps) => ({ key, caption, steps, ready: null, clip: null });
+const SCREENS = [['S01', '할 일', 'tasks', [state('a', '목록', go('tasks')), state('detail', '상세를 연 뒤', go('tasks'), click('[data-open="task:t1"]'), { do: 'press', value: 'Tab' })]], ['S04', '자료실', 'files', [state('a', '목록', go('files'))]], ['S05', '내 기록', 'notes', [state('kept', '자료를 담은 뒤', go('files'), click('[data-keep="f1"]'), go('notes'))]]]
+  .map(([id, title, route, states], i) => ({ id, title, route: `#/${route}`, scope: 'screen', viewport: 'desktop', priority: i + 1, tasks: ['보기'], states, observed: [], cautions: [] }));
 
 export const edit = (find, text, layer = 'css', copyIds = []) => ({ op: 'replace', find, text, layer, copyIds });
 /** A new CSS rule after one that is there. */

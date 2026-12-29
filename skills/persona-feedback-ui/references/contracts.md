@@ -400,7 +400,7 @@
 - `like` 의 값이 같은 후보는 모양이 같은 요소의 같은 차이다. 하나에만 적으면 비어 있는 나머지에 같은 판정이 들어간다.
 - `why` 에 선택자, CSS 속성 이름(예: `color`, `font-size`), 확인 조작 번호, `fix`, `pixels` 를 적으면 `preview combine` 과 `modify compose` 가 거부한다. "글자색", "글자 크기", "제안" 처럼 풀어 쓴다. 화면에 있는 낱말은 따옴표로 묶으면 적을 수 있다.
 
-## 2, 9, 10단계: look.json 에 채울 칸
+## 2, 9, 10, 14단계: 그림을 본 기록에 채울 칸
 
 `shots/look.json`(현재 화면 캡처)과 `previews/look.json`(시안)에는 그림마다 한 줄이 있다. 프로그램이 줄을 만들고, 그림을 본 쪽은 `saw` 를 채우고, 시안이면 `fix` 도 채운다.
 
@@ -411,6 +411,7 @@
 - 그림마다 그 그림에서만 보이는 것을 적는다. 빈 칸과 여러 그림에 똑같이 적은 글(예: `이상 없음`)은 보지 않은 것으로 센다.
 - `fix` 에는 고칠 점을 적고, 없으면 `없음` 이라고 적는다. 확인 2의 글과 결과 보고에 고치지 않은 점으로 나온다.
 - 그림이 바뀌면 그 줄의 `saw` 와 `fix` 가 비워진다. 그 그림만 다시 본다.
+- 브리핑은 `agents/briefing-look-<화면>.json` 에 장마다 한 줄이 있다. `saw` 와 `fix` 를 채운다. 장이나 그림이 바뀌면 비워진다. 문안 합의로 바뀐 글은 비우지 않는다.
 
 ## 11단계: 보완 기록
 
@@ -476,6 +477,47 @@
 - `order` 는 `recheck-input.json` 의 값 그대로다.
 - `result`: `resolved`(해소), `partly`(일부), `unresolved`(미해소).
 - `withinApprovedFix`: 바뀐 내용이 `recheck-input.json` 의 `fix`(승인한 내용) 안에 있으면 `true`.
+
+## 14단계: briefing/S01.json
+
+화면마다 파일 하나. 장을 고르고 글을 쓰는 규칙은 `briefing.md`.
+
+```json
+{ "schemaVersion": 1,
+  "slides": [
+    { "state": "a", "opinion": "", "items": ["S01-1"], "who": "", "when": "",
+      "now": "남은 자리가 없는 강좌도 상세 단추가 같은 모양",
+      "head": "신청할 수 없는 강좌에 마감 표시를 붙임", "body": "신청할 수 있는 강좌의 모양은 그대로 둠",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] },
+    { "state": "a", "opinion": "O01", "items": [], "who": "돌봄 종사자", "when": "이동 중에 한 손으로 봄",
+      "now": "", "head": "시간과 가격을 한 줄에 그대로 둠", "body": "마감 표시는 단추 자리에만 붙임",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] }] }
+```
+
+| 칸 | 값 |
+|---|---|
+| `state` | 그 화면의 상태. `after-plan.json` 에서 `origin` 이 `new` 인 상태도 씀 |
+| `opinion` | 의견 번호 또는 `""`. 의견의 화면과 상태가 이 장과 같아야 함 |
+| `items` | 장에 더 이을 항목 번호. 의견이 이어진 항목은 저절로 들어가므로 적지 않아도 됨 |
+| `who`, `when` | 의견이 있는 장에는 꼭 적음. 없는 장에는 비움. 16자, 30자 이하 |
+| `now` | 의견이 없는 장에는 꼭 적음. 있는 장에는 비움. 60자 이하 |
+| `head`, `body` | 모든 장에 꼭 적음. 42자, 110자 이하 |
+| `cur`, `aft` | 현재 화면과 개선 화면에서 짚을 상자. 상자 하나는 선택자의 배열이고, 여럿이면 모두를 감쌈. 예: `[["#list"], ["#sort", "#clear"]]` 는 상자 둘. `cur` 의 마지막 상자에는 의견이 가리킨 것을 둠. `cur` 의 선택자는 `agents/screens/<화면>.json`, `aft` 의 선택자는 `shots/aft/elements.json` 의 그 화면과 상태에서 찾음 |
+| `aftBy` | `"review"` 면 `after-plan.json` 의 `aftSteps` 로 만든 개선 화면을 찍음. `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에만. 그 밖은 `""` |
+| `curSteps`, `aftSteps` | 상태를 만든 뒤 더 하는 동작. 모양은 `steps` 와 같음 |
+
+짚는 자리
+
+| 장 | `cur` | `aft` |
+|---|---|---|
+| 판정이 `confirmed` 이고 `selector` 가 있는 의견 | 필수 | 필수 |
+| 자리를 정하지 못한 의견(`screen-wide`, `route-mismatch`, `not-found`) | 비움 | 비움 |
+| 의견이 없는 장 | 둘 다 적거나 둘 다 비움 | 왼쪽과 같음 |
+| 개선 화면에서 만들 수 없는 상태 | 위와 같음 | 비움 |
+| 개선 화면에만 있는 상태(`origin` 이 `new`) | 현재 화면에 없으면 비워도 됨 | 위와 같음 |
+
+- 그 화면의 의견은 한 번씩, 상태는 한 번 이상 나와야 한다. 화살표, 가운뎃점, 줄임표, 느낌표, 긴 줄표, 그림 문자는 거부한다.
+- `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에는 `aftBy` 가 `"review"` 인 장이 있어야 한다. `originalReplay` 가 `intended-change` 면 그 상태의 모든 장이 그래야 한다.
 
 ## 이어질 스킬을 위한 접점
 

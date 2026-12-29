@@ -69,14 +69,14 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 - curl 의 종료 60(인증서 검증 실패)도 오프라인이 아니다. 망은 열려 있고, TLS 를 가로채는 사내 프록시의 인증서를 OS 가 믿지 않는 것이다. '인증서 문제로 설치하지 않음' 으로 보고한다.
 
 ## 1. Linux - bubblewrap + socat + userns sysctl
+`<S>` 는 이 스킬 폴더의 절대 경로다.
 ### Rocky Linux 8 / RHEL8
 ```bash
 for p in epel-release bubblewrap socat; do   # socat 등은 EPEL 필요(bubblewrap 은 보통 AppStream 에 존재)
   if rpm -q "$p" >/dev/null 2>&1; then A="이미 있었음"; elif sudo dnf -y install "$p"; then A="이번에 깖"; else A="못 깖"; fi
   echo "답에 그대로 옮길 줄: $p: $A"
 done
-echo 'user.max_user_namespaces=15000' | sudo tee /etc/sysctl.d/99-userns.conf
-sudo sysctl -p /etc/sysctl.d/99-userns.conf
+bash "<S>/scripts/configure.sh" userns   # 커널 값이 모자랄 때만 올림
 ```
 ### Ubuntu 22.04/24.04
 ```bash
@@ -84,28 +84,14 @@ for p in bubblewrap socat; do
   if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then A="이미 있었음"; elif sudo apt-get install -y "$p"; then A="이번에 깖"; else A="못 깖"; fi
   echo "답에 그대로 옮길 줄: $p: $A"
 done
-echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf
-sudo sysctl -p /etc/sysctl.d/99-userns.conf
+bash "<S>/scripts/configure.sh" userns bwrap-profile   # 커널 값이 모자랄 때만 올리고, AppArmor 가 막을 때만 프로필을 만듦
 ```
-24.04+ 는 AppArmor 가 bwrap 의 userns 생성을 추가로 막을 수 있다 - 먼저 확인:
-```bash
-sysctl kernel.apparmor_restrict_unprivileged_userns   # 1 이면 아래 필요, 0/키없음이면 스킵
-```
-1 이면 **범위를 좁힌 공식 방법**(권장 - bwrap 에만 허용):
-```bash
-sudo tee /etc/apparmor.d/bwrap >/dev/null <<'EOF'
-abi <abi/4.0>,
-include <tunables/global>
+24.04+ 는 AppArmor 가 bwrap 의 userns 생성을 추가로 막을 수 있다. `bwrap-profile` 은 막을 때만(`kernel.apparmor_restrict_unprivileged_userns` 가 1) **범위를 좁힌 공식 방법**으로 `/etc/apparmor.d/bwrap` 을 만들어 bwrap 에만 허용한다. 이미 있는 프로필은 덮지 않고 알리기만 하며, 어느 것을 쓸지는 사용자가 정한다.
 
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-  include if exists <local/bwrap>
-}
-EOF
-sudo systemctl reload apparmor
+또는 **더 넓게(구식 가이드 방식)**: `kernel.apparmor_restrict_unprivileged_userns=0`. 시스템 전역으로 완화되므로 위 프로필을 쓸 수 없을 때만 친다.
+```bash
+bash "<S>/scripts/configure.sh" apparmor
 ```
-또는 **더 넓게(구식 가이드 방식)**: `kernel.apparmor_restrict_unprivileged_userns=0` 을 같은 sysctl 파일에
-추가 - 시스템 전역으로 완화되므로 가능하면 위 프로필 방식을 우선한다.
 
 ### Debian 12
 ```bash
@@ -113,8 +99,7 @@ for p in bubblewrap socat; do
   if dpkg -s "$p" 2>/dev/null | grep -q '^Status: install ok installed'; then A="이미 있었음"; elif sudo apt-get install -y "$p"; then A="이번에 깖"; else A="못 깖"; fi
   echo "답에 그대로 옮길 줄: $p: $A"
 done
-echo 'kernel.unprivileged_userns_clone=1' | sudo tee /etc/sysctl.d/99-userns.conf
-sudo sysctl -p /etc/sysctl.d/99-userns.conf
+bash "<S>/scripts/configure.sh" userns   # 커널 값이 모자랄 때만 올림
 ```
 
 ## 2. macOS - Seatbelt(설치 불필요)
@@ -172,7 +157,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 ```
 - 명령마다 셸을 새로 띄워 bwrap(userns 격리까지), socat, Seatbelt, cargo, rustc, git, `config.toml`, `codex sandbox` 를 잰다. 하나가 죽거나 멈춰도 끝까지 가고, 안 되는 것이 있어도 종료 0 이다.
 - **`[보낼 글]` 과 `[보낼 글 끝]` 사이를 글자 그대로 답에 넣는다.** 판, 종료 코드, 까닭, 칠 명령을 줄이거나 고치지 않는다. 그 뒤의 `[다음 물음]`, `[적을 때]`, `[마지막 답]` 줄은 에이전트가 따를 지시이니 답에 넣지 않는다. "안 되는 것" 의 명령을 이번에 쳤으면 위의 줄을 다시 돌려 새 글을 보낸다.
-- 그 아래에 덧붙인다: 0단계(설치 전의 상태), 4단계, 6단계, 8단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글, 1단계에서 바꾼 것(패키지, sysctl 파일), 거절된 명령, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
+- 그 아래에 덧붙인다: 0단계(설치 전의 상태), 1단계(패키지, 커널 설정, AppArmor 프로필), 4단계, 6단계, 8단계가 낸 `답에 그대로 옮길 줄:` 뒤의 글, 거절된 명령, 확인하지 않은 것. 물음에 답할 때는 물은 것만 덧붙인다.
 - 글에 없는 것을 된다고 적지 않는다. `[보낼 글]` 에 없는 명령(python3, pipx, uv 등)은 새 셸에서 확인했다고 적지 않는다. 설치 뒤에 본 판을 설치 전에 있던 것처럼 적지 않는다.
 - **도구가 거절한 명령은 스크립트의 줄에 없으므로 스스로 적는다.** 보내기 전에 0단계부터의 도구 결과를 훑어, 거절된 명령과 거절 글의 첫 줄을 적는다. 나눠 치거나 다른 방법으로 성공했어도 적는다. 1단계에서 실패한 설치도 종료 코드, 오류와 함께 여기에 적는다. 훑어서 없으면 이 항목을 뺀다. "실패한 명령: 없음" 이라고 쓰지 않는다. 뒤에서 아직 도는 설치는 실패가 아니라 "끝나지 않음" 이다.
 - **"없다", "설치되어 있지 않다" 는 확인이 실제로 돌아 없다고 낸 것에만 적는다.** 확인 명령이 막혀 돌지 않았으면 "미확인" 이다. 8단계 뒤에는 이 세션이 샌드박스 안이라 `bwrap` 과 `codex sandbox` 가 겹쳐 뜨지 못한다. 글이 "미확인" 이라고 한 것을 "안 되는 것" 으로 옮기지 않는다. 스크립트가 `[보낼 글 끝]` 을 내지 못했을 때도 같고, 그 오류와 종료 코드를 그대로 적는다.
@@ -205,10 +190,10 @@ bash "<S>/scripts/configure.sh" claude
 
 ## 함정
 - **sysctl 은 root 필요**: sudo 불가 환경이면 현재 값 보고 후 관리자에게 요청한다(가짜 성공 금지).
-- **EL8 커널이 오래됨**(4.18): 기본 `user.max_user_namespaces` 가 낮거나 0 인 경우가 흔하다 - 감지 없이
-  이미 충분하다고 가정하지 않는다.
+- **커널 설정을 되돌리는 법은 1단계가 찍은 명령만 적는다**: `sysctl --system` 은 파일에 있는 키만 다시 적용해, 파일을 지운 뒤에 쳐도 앞 값으로 되돌리지 못한다.
+- **`user.max_user_namespaces` 의 기본값은 기기마다 다르다**: 0 인 기기도 10만이 넘는 기기도 있다. 15000 을 직접 쓰면 큰 값이 낮아지니 1단계의 명령으로만 바꾼다.
 - **Ubuntu 24.04+ AppArmor**: bwrap 프로필(좁음) 또는 sysctl 전역 해제(넓음) 중 하나가 필요하다 - 프로필
-  방식을 우선한다.
+  방식을 우선한다. `/usr/bin/bwrap` 프로필을 둘 두지 않는다. 겹치면 실행이 거부될 수 있다(`apparmor.d(5)`).
 - **Windows 비대칭**: Codex 는 네이티브 AppContainer 로 되지만 **Claude Code 샌드박스는 WSL2 없이 안
   된다** - 둘을 같은 것으로 안내하지 않는다.
 - **socat 누락**: bwrap 만 있고 socat 이 없으면 Claude 샌드박스의 네트워크 프록시 릴레이가 동작하지

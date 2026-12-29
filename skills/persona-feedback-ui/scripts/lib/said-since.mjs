@@ -1,5 +1,7 @@
 // said-since.mjs: did the user say anything after a moment? Read from the record that the runtime keeps of the session.
 //   saidSince(env, since)   true: yes. false: no. null: the record cannot be found or read, so nobody can tell.
+//   codexModel(env)         the model that this Codex session runs on now, '' when its record does not tell
+//   codexRanOn(env, model)  whether it ever ran on this model. null: nobody can tell
 // A session took words that came before the proposal was opened for the answer to it. The record holds the time of every
 // word of the user, and what tools, agents and the runtime itself write there in the name of the user is not one.
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
@@ -69,6 +71,11 @@ function ask(file, since, said) {
 function saidIn(files, since, said) {
   try { return files.length ? ask(files.sort().at(-1), since, said) : null; } catch { return null; }
 }
+
+const modelOf = (e) => (e.type === 'turn_context' && e.payload?.model) || '';
+const codexFiles = ({ CODEX_THREAD_ID: id, ...env }) => (ID.test(id ?? '') ? codexRecord(id, env) : []);
+export const codexModel = (env) => saidIn(codexFiles(env), 0, (entries) => entries.map(modelOf).findLast(Boolean) ?? '') || '';
+export const codexRanOn = (env, model) => saidIn(codexFiles(env), 0, (entries) => entries.some((e) => modelOf(e) === model));
 
 export function saidSince(env, since) {
   const { CLAUDE_CODE_SESSION_ID: claude, CODEX_THREAD_ID: codex } = env, found = [];

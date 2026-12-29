@@ -393,6 +393,181 @@ test("powershell: rust 단계는 cargo 가 없을 때만 winget 을 부르고, �
   }
 });
 
+// 1절의 커널 설정. 멀쩡한 2147483647 을 15000 으로 낮추고, 되돌리는 법을 지어내 답한 세션이 있었다(2026-12-28).
+// 진짜 /proc/sys, /etc/sysctl.d, sudo, sysctl 에 닿지 않게, 자리는 임시 폴더로 바꾸고 PATH 에는 가짜와 기본 도구만 둔다.
+const MAX = "user.max_user_namespaces", CLONE = "kernel.unprivileged_userns_clone", ARMOR = "kernel.apparmor_restrict_unprivileged_userns";
+const FAKE_SYSCTL = `#!/bin/sh
+echo "sysctl $*" >> "$T/ran"
+[ -z "$SYSCTL_FAIL" ] || { echo "sysctl: permission denied on key" >&2; exit "$SYSCTL_FAIL"; }
+put() { at="$T/proc/$(echo "\${1%%=*}" | tr . /)"; [ -e "$at" ] || { echo "sysctl: cannot stat $at: No such file or directory" >&2; return 1; }; echo "\${1#*=}" > "$at"; }
+case $1 in
+  -w) shift; for kv; do put "$kv" || exit 1; done ;;
+  -p) while read -r kv; do case $kv in *=*) put "$(echo "$kv" | tr -d ' ')" ;; esac; done < "$2" ;;
+  *) cat "$T/proc/$(echo "$1" | tr . /)" ;;
+esac
+`;
+const USERNS_TOOLS = { uname: "#!/bin/sh\necho Linux\n", id: "#!/bin/sh\necho 1000\n", rpm: "#!/bin/sh\nexit 0\n", dpkg: "#!/bin/sh\necho 'Status: install ok installed'\n", sudo: '#!/bin/sh\necho "sudo $*" >> "$T/ran"\nexec "$@"\n', sysctl: FAKE_SYSCTL,
+  apparmor_parser: '#!/bin/sh\necho "apparmor_parser $*" >> "$T/ran"\n[ -z "$PARSER_FAIL" ] || { echo "AppArmor parser error" >&2; exit "$PARSER_FAIL"; }\n[ -f "$2" ]\n' };
+// 되돌리는 명령은 Linux 의 sed 로 적음. macOS 의 sed 는 -i 뒤에 확장자를 따로 받음
+if (process.platform === "darwin") USERNS_TOOLS.sed = '#!/bin/sh\n[ "$1" != -i ] || { shift; set -- -i "" "$@"; }\nexec /usr/bin/sed "$@"\n';
+let boxes = 0;
+/** 커널 값과 설정 파일을 둔 가짜 기기. run 은 1절의 블록이나 명령을, undo 는 답에 적힌 되돌리는 명령을 돌림 */
+function linuxBox(values, text, { tools = {}, env = {} } = {}) {
+  const dir = newDir(`userns-${++boxes}`), bin = newDir(`userns-${boxes}`, "bin"), scripts = newDir(`userns-${boxes}`, "scripts"), etc = newDir(`userns-${boxes}`, "etc"), armor = newDir(`userns-${boxes}`, "apparmor.d"), file = join(etc, "99-userns.conf");
+  for (const [key, value] of Object.entries(values)) { const at = join(dir, "proc", ...key.split(".")); mkdirSync(join(at, ".."), { recursive: true }); writeFileSync(at, `${value}\n`); }
+  if (text !== undefined) writeFileSync(file, text);
+  for (const n of ["bash", "sh", "dirname", "grep", "sed", "tail", "cat", "head", "rm", "tr", "tee"]) if (!tools[n] && !USERNS_TOOLS[n]) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
+  for (const [n, body] of Object.entries({ ...USERNS_TOOLS, ...tools })) writeFileSync(join(bin, n), body, { mode: 0o755 });
+  const own = (s) => s.replaceAll("/etc/sysctl.d/", `${etc}/`).replaceAll("/etc/apparmor.d", armor).replaceAll("/proc/sys/", `${dir}/proc/`).replaceAll("<S>/scripts", scripts);
+  for (const f of ["configure.sh", "rc-lines.sh"]) writeFileSync(join(scripts, f), own(read(join(HERE, f))));
+  const go = (sh, command) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", own(command)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { T: dir, HOME: dir, PATH: bin, LC_ALL: "C.UTF-8", ...env } });
+  const now = () => Object.fromEntries(Object.keys(values).map((key) => [key, readFileSync(join(dir, "proc", ...key.split(".")), "utf8").trim()]));
+  const conf = () => (existsSync(file) ? readFileSync(file, "utf8") : null), ran = () => (existsSync(join(dir, "ran")) ? readFileSync(join(dir, "ran"), "utf8") : "");
+  return { go, now, conf, ran, scripts, file, armor };
+}
+const STEP = 'bash "<S>/scripts/configure.sh" userns', LINE = "답에 그대로 옮길 줄: 커널 설정: ";
+const undoOf = (out) => /되돌리는 명령: `([^`]+)`/.exec(out)[1];
+const section1 = (heading) => /```bash\n([\s\S]*?)```/.exec(SKILL.split(`\n### ${heading}`)[1])[1];
+
+for (const sh of ["/bin/bash", "/bin/zsh"]) test(`${sh}: 1절의 배포판마다의 블록은 충분한 커널 값을 낮추지 않고, 모자랄 때만 올리고, 파일의 다른 키를 남김`, { skip: FAKE_SH.skip || (!existsSync(sh) && `${sh} 가 없음`) }, () => {
+  for (const heading of ["Rocky Linux 8", "Ubuntu 22.04", "Debian 12"]) {
+    const block = section1(heading), high = linuxBox({ [MAX]: 2147483647, [CLONE]: 1 }), kept = high.go(sh, block);
+    assert.deepEqual([high.now(), high.conf(), high.ran()], [{ [MAX]: "2147483647", [CLONE]: "1" }, null, ""], `${heading}: 충분하면 아무것도 바꾸지 않음`);
+    assert.ok(kept.stdout.includes(`\n${LINE}바꾸지 않음. 지금 값으로 됨: \`${MAX}\` 는 2147483647, \`${CLONE}\` 는 1\n`), kept.stdout + kept.stderr);
+    // 한 배포판에 둘 다 모자랄 수 있음
+    const low = linuxBox({ [MAX]: 0, [CLONE]: 0 }, "vm.swappiness=10"), r = low.go(sh, block);
+    assert.deepEqual([low.now(), low.conf()], [{ [MAX]: "15000", [CLONE]: "1" }, `vm.swappiness=10\n${MAX}=15000\n${CLONE}=1\n`], `${heading}: ${r.stdout}${r.stderr}`);
+  }
+});
+
+test("bash: userns 단계는 앞 값, 새 값, 파일과 되돌리는 명령을 내고, 그 명령이 실제로 되돌림", FAKE_SH, () => {
+  for (const [old, text, wrote] of [
+    [0, undefined, `${MAX}=15000\n`],
+    [14999, "# 내 것\nvm.swappiness=10\n", `# 내 것\nvm.swappiness=10\n${MAX}=15000\n`],
+    [0, `${MAX} = 0\n${CLONE}=1\n`, `${MAX} = 0\n${CLONE}=1\n${MAX}=15000\n`],
+    [100, `${MAX}=15000\n`, `${MAX}=15000\n`], // 적혀 있으나 적용되지 않은 때
+  ]) {
+    const box = linuxBox({ [MAX]: old }, text), r = box.go("/bin/bash", STEP);
+    assert.deepEqual([r.status, r.stderr, box.now()[MAX], box.conf()], [0, "", "15000", wrote], r.stdout);
+    const undoes = `${text === undefined ? `sudo rm ${box.file}; ` : wrote === text ? "" : `sudo sed -i -e '/^user\\.max_user_namespaces=15000$/d' ${box.file}; `}sudo sysctl -w ${MAX}=${old}`;
+    assert.equal(r.stdout, `${LINE}바꿈: \`${MAX}\` 를 ${old} 에서 15000 으로. 파일: ${box.file}(${text === undefined ? "이번에 만듦" : wrote === text ? "이미 적혀 있어 바꾸지 않음" : "이번에 줄을 더함. 있던 줄은 그대로임"}). 이 커널에 없는 키: \`${CLONE}\`. 되돌리는 명령: \`${undoes}\`\n`);
+    assert.match(box.go("/bin/bash", STEP).stdout, /바꾸지 않음\. 지금 값으로 됨: [^\n]* 는 15000\. [^\n]*\n$/);
+    assert.equal(box.conf(), wrote, "두 번 돌려도 같음");
+    const undo = box.go("/bin/bash", undoOf(r.stdout));
+    assert.deepEqual([undo.status, undo.stderr, box.now()[MAX], box.conf()], [0, "", String(old), text ?? null], undoOf(r.stdout));
+  }
+});
+
+test("bash: userns 단계는 하지 못한 것을 했다고 적지 않고 종료 1 로 끝남", FAKE_SH, () => {
+  const again = (box) => `다시 칠 명령: \`bash "${realpathSync(box.scripts)}/configure.sh" userns\``;
+  // 오류를 내고도 종료 0 인 sysctl 이 있어, 값을 다시 읽어 가림
+  for (const code of ["255", "0"]) {
+    const box = linuxBox({ [MAX]: 0, [CLONE]: 1 }, undefined, { env: { SYSCTL_FAIL: code } }), r = box.go("/bin/bash", STEP);
+    assert.deepEqual([r.status, box.conf()], [1, null], r.stdout);
+    assert.equal(r.stdout, `${LINE}바꾸지 못함: \`${MAX}\` 는 그대로 0(\`sudo sysctl -w ${MAX}=15000\`, 종료 ${code}, 오류: sysctl: permission denied on key). 관리자 권한이 필요함. 지금 값으로 됨: \`${CLONE}\` 는 1. ${again(box)}\n`);
+    assert.doesNotMatch(r.stdout, /: 바꿈/);
+  }
+  const tee = linuxBox({ [MAX]: 7 }, "a=1\n", { tools: { tee: "#!/bin/sh\necho 'tee: Read-only file system' >&2\nexit 1\n" } }), half = tee.go("/bin/bash", STEP);
+  assert.deepEqual([half.status, tee.now()[MAX], tee.conf()], [1, "15000", "a=1\n"], half.stdout);
+  assert.equal(half.stdout, `${LINE}바꿈: \`${MAX}\` 를 7 에서 15000 으로. 파일: ${tee.file} 에 적지 못함(종료 1, 오류: tee: Read-only file system). 다시 시작하면 사라짐. 적을 명령: \`echo '${MAX}=15000' | sudo tee -a ${tee.file}\`. 이 커널에 없는 키: \`${CLONE}\`. 되돌리는 명령: \`sudo sysctl -w ${MAX}=7\`\n`);
+  // 하나는 바꾸고 하나는 못 바꾼 때. 나머지를 적을 줄이 없음
+  const split = linuxBox({ [MAX]: 0, [CLONE]: 0 }, undefined, { tools: { sysctl: FAKE_SYSCTL.replace("put() {", 'put() { case $1 in kernel.*) echo "sysctl: read-only" >&2; return 1 ;; esac;') } }), part = split.go("/bin/bash", STEP);
+  assert.deepEqual([part.status, split.now(), split.conf()], [1, { [MAX]: "15000", [CLONE]: "0" }, `${MAX}=15000\n`], part.stdout);
+  assert.deepEqual(part.stdout.trimEnd().split("\n").map((l) => l.slice(LINE.length, LINE.length + 6)), ["바꿈: `u", "바꾸지 못함"], part.stdout);
+  const none = linuxBox({}), missing = none.go("/bin/bash", STEP);
+  assert.deepEqual([missing.status, missing.stdout, none.ran()], [0, `${LINE}바꾸지 않음. 이 커널에 없는 키: \`${MAX}\`, \`${CLONE}\`\n`, ""]);
+  const odd = linuxBox({ [MAX]: "", [CLONE]: 1 }).go("/bin/bash", STEP);
+  assert.deepEqual([odd.status, odd.stdout], [1, `${LINE}바꾸지 않음. 지금 값으로 됨: \`${CLONE}\` 는 1. 지금 값을 읽지 못한 키: \`${MAX}\`\n`]);
+  const mac = linuxBox({ [MAX]: 0 }, undefined, { tools: { uname: "#!/bin/sh\necho Darwin\n" } });
+  assert.deepEqual([mac.go("/bin/bash", STEP).stdout, mac.ran()], [`${LINE}바꾸지 않음(Linux 가 아님)\n`, ""]);
+});
+
+test("bash: userns 단계는 파일에 적힌 더 큰 값을 살리고, 두 키를 한 명령으로 되돌리고, sudo 가 없는 root 에서도 됨", FAKE_SH, () => {
+  const big = linuxBox({ [MAX]: 100, [CLONE]: 1 }, `${MAX}=100\n${MAX} = 28633\n`), r = big.go("/bin/bash", STEP);
+  assert.deepEqual([r.status, big.now()[MAX], big.conf()], [0, "28633", `${MAX}=100\n${MAX} = 28633\n`], r.stdout);
+  const both = linuxBox({ [MAX]: 0, [CLONE]: 0 }, "vm.swappiness=10\n"), out = both.go("/bin/bash", STEP).stdout;
+  assert.match(out, /를 0 에서 15000 으로, `[^`]+` 를 0 에서 1 로\. 파일: /);
+  assert.equal(both.go("/bin/bash", undoOf(out)).status, 0);
+  assert.deepEqual([both.now(), both.conf()], [{ [MAX]: "0", [CLONE]: "0" }, "vm.swappiness=10\n"], out);
+  const root = linuxBox({ [MAX]: 0, [CLONE]: 1 }, undefined, { tools: { id: "#!/bin/sh\necho 0\n" } });
+  rmSync(join(root.scripts, "../bin/sudo"));
+  const alone = root.go("/bin/bash", STEP);
+  assert.deepEqual([alone.status, root.now()[MAX], undoOf(alone.stdout)], [0, "15000", `rm ${root.file}; sysctl -w ${MAX}=0`], alone.stdout);
+});
+
+test("bash: apparmor 단계는 막고 있을 때만 풀고, 앞 단계가 적은 줄을 남김", FAKE_SH, () => {
+  const step = 'bash "<S>/scripts/configure.sh" apparmor';
+  assert.ok(SKILL.includes(`\n${step}\n`));
+  const box = linuxBox({ [MAX]: 0, [ARMOR]: 1 });
+  assert.equal(box.go("/bin/bash", STEP).status, 0);
+  const r = box.go("/bin/bash", step);
+  assert.deepEqual([box.now(), box.conf()], [{ [MAX]: "15000", [ARMOR]: "0" }, `${MAX}=15000\n${ARMOR}=0\n`], r.stdout + r.stderr);
+  assert.equal(box.go("/bin/bash", undoOf(r.stdout)).status, 0);
+  assert.deepEqual([box.now(), box.conf()], [{ [MAX]: "15000", [ARMOR]: "1" }, `${MAX}=15000\n`]);
+  const off = linuxBox({ [ARMOR]: 0 });
+  assert.deepEqual([off.go("/bin/bash", step).stdout, off.ran()], [`${LINE}바꾸지 않음. 지금 값으로 됨: \`${ARMOR}\` 는 0\n`, ""]);
+});
+
+const PROFILE = 'bash "<S>/scripts/configure.sh" bwrap-profile', OURS = /PROFILE_TEXT='([^']+)'/, MADE = "답에 그대로 옮길 줄: AppArmor 프로필: ";
+test("bash: bwrap-profile 단계는 막을 때만 프로필을 만들고, 되돌리는 명령이 실제로 되돌림", FAKE_SH, () => {
+  for (const [values, why] of [[{ [ARMOR]: 0 }, "는 0"], [{}, "가 이 커널에 없음"]]) {
+    const box = linuxBox(values), r = box.go("/bin/bash", PROFILE);
+    assert.deepEqual([r.status, r.stdout, box.ran(), readdirSync(box.armor)], [0, `${MADE}필요 없어 만들지 않음(\`${ARMOR}\` ${why})\n`, "", []]);
+  }
+  const text = OURS.exec(read(join(HERE, "configure.sh")))[1], box = linuxBox({ [MAX]: 63922, [ARMOR]: 1 }), file = join(box.armor, "bwrap"), r = box.go("/bin/bash", section1("Ubuntu 22.04"));
+  assert.ok(r.stdout.endsWith(`${MADE}만들어 커널에 올림: ${file}(bwrap 에만 userns 를 허용함). 되돌리는 명령: \`sudo apparmor_parser -R ${file}; sudo rm ${file}\`\n`), r.stdout + r.stderr);
+  assert.equal(readFileSync(file, "utf8"), `${text}\n`);
+  assert.match(box.ran(), /\napparmor_parser -r [^\n]*\n$/);
+  const before = box.ran(), again = box.go("/bin/bash", PROFILE);
+  assert.ok(again.status === 0 && again.stdout.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${file}. `), again.stdout);
+  assert.equal(box.ran(), before, "다시 돌리면 관리자 명령을 치지 않음");
+  assert.equal(box.go("/bin/bash", undoOf(r.stdout)).status, 0);
+  assert.deepEqual([readdirSync(box.armor), box.ran().split("\n").slice(-2)[0]], [[], `sudo rm ${file}`]);
+});
+
+test("bash: bwrap-profile 단계는 있던 프로필을 덮거나 겹치지 않음", FAKE_SH, () => {
+  const mine = linuxBox({ [ARMOR]: 1 }), file = join(mine.armor, "bwrap");
+  writeFileSync(file, "# 내 것\n");
+  const kept = mine.go("/bin/bash", PROFILE);
+  assert.deepEqual([kept.status, readFileSync(file, "utf8"), mine.ran()], [0, "# 내 것\n", ""]);
+  assert.ok(kept.stdout.startsWith(`${MADE}다른 글로 이미 있어 그대로 둠: ${file}. `), kept.stdout);
+  // 같은 실행 파일에 붙는 다른 이름의 프로필. 머리줄의 여러 꼴
+  for (const head of ["profile bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {", "/usr/bin/bwrap {", "profile /usr/bin/bwrap{", "  profile x /{,usr/}bin/bwrap { # 글", 'profile x "/usr/bin/{bwrap,foo}" flags=(unconfined) {', "@{exec_path} = @{bin}/bwrap\nprofile x @{exec_path} {"]) {
+    const box = linuxBox({ [ARMOR]: 1 }), other = join(box.armor, "bwrap-userns-restrict");
+    writeFileSync(other, `abi <abi/4.0>,\n${head}\n}\n`);
+    const r = box.go("/bin/bash", PROFILE);
+    assert.deepEqual([r.status, readdirSync(box.armor), box.ran()], [0, ["bwrap-userns-restrict"], ""], head);
+    assert.ok(r.stdout.startsWith(`${MADE}만들지 않음. /usr/bin/bwrap 에 붙는 다른 프로필이 있음: ${other}. `), r.stdout);
+    writeFileSync(join(box.armor, "bwrap"), `${OURS.exec(read(join(HERE, "configure.sh")))[1]}\n`);
+    const both = box.go("/bin/bash", PROFILE).stdout, bwrap = join(box.armor, "bwrap");
+    // 두 파일의 프로필 이름이 같으면 내릴 때 함께 내려가므로 남길 것을 다시 올림
+    assert.ok(both.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${bwrap}. `) && both.endsWith(`명령: \`sudo apparmor_parser -R ${bwrap}; sudo rm ${bwrap}; sudo apparmor_parser -r ${other}\`\n`), both);
+  }
+  // 붙지 않는 것: 규칙 줄, 주석, 다른 실행 파일, 꺼 둔 것, 꾸러미가 남긴 사본, 하위 폴더
+  const free = linuxBox({ [ARMOR]: 1 }), attach = "profile x /usr/bin/bwrap {\n}\n";
+  for (const d of ["disable", "local"]) mkdirSync(join(free.armor, d));
+  for (const [name, text] of Object.entries({ rules: "profile y /usr/bin/y {\n  /{,usr/}bin/bwrap rix,\n}\n# profile x /usr/bin/bwrap {\n", app: "profile z /opt/app/bwrap {\n}\n/usr/local/bin/bwrap {\n}\n/usr/bin/bwrap-other {\n}\n", off: attach, "disable/off": "", "x.dpkg-old": attach, "local/bwrap": attach })) writeFileSync(join(free.armor, name), text);
+  const made = free.go("/bin/bash", PROFILE);
+  assert.ok(made.stdout.startsWith(`${MADE}만들어 커널에 올림: `), made.stdout);
+});
+
+test("bash: bwrap-profile 단계는 올리지 못하면 되었다고 하지 않고 만든 파일을 지움", FAKE_SH, () => {
+  const again = (box) => `다시 칠 명령: \`bash "${realpathSync(box.scripts)}/configure.sh" bwrap-profile\`\n`;
+  const box = linuxBox({ [ARMOR]: 1 }, undefined, { env: { PARSER_FAIL: "3" } }), file = join(box.armor, "bwrap"), r = box.go("/bin/bash", PROFILE);
+  assert.deepEqual([r.status, readdirSync(box.armor), r.stdout], [1, [], `${MADE}커널에 올리지 못함(\`sudo apparmor_parser -r ${file}\`, 종료 3, 오류: AppArmor parser error). 남은 파일 없음. ${again(box)}`]);
+  const stuck = linuxBox({ [ARMOR]: 1 }, undefined, { env: { PARSER_FAIL: "3" }, tools: { rm: "#!/bin/sh\nexit 1\n" } }), left = stuck.go("/bin/bash", PROFILE);
+  assert.ok(left.status === 1 && left.stdout.includes(`만든 파일이 남음. 지울 명령: \`sudo rm ${join(stuck.armor, "bwrap")}\``), left.stdout);
+  const deny = linuxBox({ [ARMOR]: 1 }, undefined, { tools: { sudo: "#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n" } }), no = deny.go("/bin/bash", PROFILE);
+  assert.deepEqual([no.status, no.stdout], [1, `${MADE}만들지 못함(\`sudo tee ${join(deny.armor, "bwrap")}\`, 종료 1, 오류: sudo: a password is required). 남은 파일 없음. ${again(deny)}`]);
+  const odd = linuxBox({ [ARMOR]: "" }), unread = odd.go("/bin/bash", PROFILE);
+  assert.deepEqual([unread.status, odd.ran()], [1, ""], unread.stdout);
+});
+
+test("스킬의 글과 스크립트는 sysctl 파일이나 AppArmor 프로필을 통째로 덮는 명령을 두지 않음", () => {
+  for (const f of ["../SKILL.md", ...readdirSync(HERE).filter((n) => /\.(?:sh|ps1)$/.test(n))]) assert.doesNotMatch(read(join(HERE, f)), /\btee (?!-a )[^\n|]*(?:sysctl|apparmor)\.d|> *\/etc\/sysctl|sysctl -p\b/, f);
+  assert.match(SKILL, /`sysctl --system` 은 [^\n]*되돌리지 못한다/);
+});
+
 test("4단계는 스크립트 한 줄로 깔고, 답에는 거절된 명령을 찾아 적게 하며 없다는 말을 기본으로 두지 않는다", () => {
   const part = SKILL.slice(SKILL.indexOf("## 4. "), SKILL.indexOf("## 5. ")), report = SKILL.slice(SKILL.indexOf("## 7. "), SKILL.indexOf("## 8. "));
   assert.match(part, /^bash "<S>\/scripts\/configure\.sh" rust$/m);

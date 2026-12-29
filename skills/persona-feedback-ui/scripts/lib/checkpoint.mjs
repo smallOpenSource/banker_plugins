@@ -27,7 +27,7 @@ import { PREVIEWS, SHOTS, lookAt, toLook, unlooked } from './look.mjs';
 import { exposures } from './names.mjs';
 import { COUNTED, HELD, NOT_COUNTED, numberedAnswer, picksOf, pointsAt, recommendedOf, targetsOf } from './picks.mjs';
 import { ASSUMPTION, occupationName, originName } from './report-kit.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
+import { PfError, assertInputUnchanged, beginPhase, canSkip, closeCheckpoint, countFollowUp, filledIn, finishPhase, hashInputs, hashJson, hashPath, openCheckpoint, readJson, readRun, resolveRun, updateRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { DOC_ITEM, NO_PREVIEW, checkDocs, checkRun, loadRun, validate } from './schema.mjs';
 import { noteToSend } from './to-send.mjs';
@@ -606,7 +606,7 @@ function summaryOne(runDir) {
 const TIMES = ['승인 뒤에 걸리는 시간. 전체 실행 네 번에서 잰 단계만 적음(화면 4~11개, 의견 25~30건, 개선 항목 9~14건). PC 와 화면 수에 따라 다름',
   '  시안 제작 5.8~15.4분, 조합 점검 5.3~16.3분, 개선본 구현에서 비교까지 11.5~18.7분, 마감 1.1~9.5분',
   '  다른 에이전트 단계(패널 요약, 의견, 의견 대조, 항목, 문안 합의)와 답을 기다리는 시간은 재지 않음. 전체 시간은 이보다 김',
-  '승인 뒤에 드는 비용. 하위 에이전트를 많이 띄움. 의견 25건인 실행 하나에서 시안 제작 전까지 37번(의견 5, 대조 2, 문안 합의 5회차 30)이었고, 시안과 보고서에서 더 띄움. 금액은 재지 않음',
+  '승인 뒤에 드는 비용. 하위 에이전트를 많이 띄움. 의견 25건인 실행 하나에서 시안 제작 전까지 37번(의견 5, 대조 2, 문안 합의 5회차 30)이었고, 시안, 브리핑, 보고서에서 더 띄움. 금액은 재지 않음',
   '  비용 때문에 줄이거나 그만두려면 지금 답함. 승인하면 확인 2까지 비용이나 진행 여부를 다시 묻지 않음'];
 
 const WORDINGS = 8;
@@ -703,7 +703,7 @@ export const commands = {
     options: { ...RUN_OPTION, 'no-look': { type: 'string' } },
     async run({ positionals, options, cwd, stdout }) {
       const n = numberOf(positionals), noLook = options['no-look'];
-      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(noLook))) throw new PfError('--no-look 은 확인 2에만 쓰고, 까닭을 한 줄로 적음', 2);
+      if (noLook !== undefined && (n !== 2 || !/^[^\r\n]*[\p{L}\p{N}][^\r\n]*$/u.test(filledIn(noLook)))) throw new PfError("--no-look 은 확인 2에만 쓰고, 이 실행이 그림을 열 수 없는 까닭을 한 줄로 적음. '없음' 은 까닭이 아님. checkpoint open 2 --no-look '<까닭>' 을 다시 실행. 그림을 열 수 있으면 열어 보고 look.json 에 적은 뒤 checkpoint open 2", 2);
       return openAndShow(resolveRun({ options, cwd }), n, stdout, noLook);
     },
   },

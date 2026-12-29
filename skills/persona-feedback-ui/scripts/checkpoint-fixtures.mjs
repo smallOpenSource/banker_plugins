@@ -4,13 +4,13 @@
 // Items: 1 has the alternatives B (with a preview) and C (without) and K (keep), 2 depends on 1, 3 is a wording,
 // 4 is held below the threshold with a question, 5 is held without a preview, 6 and 7 overlap and have a combination
 // set, 8 keeps the screen as it is.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commands as draft } from './lib/build-draft.mjs';
 import { chooseSets, hashSets } from './lib/change-set.mjs';
 import { presentedHash } from './lib/checkpoint.mjs';
-import { PREVIEWS, lookAt } from './lib/look.mjs';
+import { PREVIEWS, lookAt, noteSlides } from './lib/look.mjs';
 import { closeCheckpoint, createRun, hashJson, hashPath, openCheckpoint, readJson, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { STYLE_PROPS, loadRun } from './lib/schema.mjs';
 import { main } from './pf.mjs';
@@ -122,6 +122,15 @@ export function otherWording(files) {
 /** Every preview was looked at. The words are made up. */
 export function lookAll(dir) {
   if (lookAt(dir, PREVIEWS).pictures) change(dir, PREVIEWS, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: '없음' }); }); });
+}
+
+/** Fills the rows of the slides that `briefing shoot` left, or those of slides without pictures for a run without a browser. */
+export function lookAtSlides(dir, { shot = true, fix = () => '없음' } = {}) {
+  for (const f of readdirSync(join(dir, 'briefing')).sort()) {
+    const screen = f.slice(0, -5);
+    if (!shot) noteSlides(dir, screen, readJson(join(dir, 'briefing', f)).slides.map(() => ({ cur: null, aft: null })));
+    change(dir, `agents/briefing-look-${screen}.json`, (v) => { v.pictures.forEach((p, i) => { Object.assign(p, { saw: `시험용 글 ${i + 1}`, fix: fix(p) }); }); });
+  }
 }
 
 /** Fills the hashes that `preview combine` and `draft build` write last. */

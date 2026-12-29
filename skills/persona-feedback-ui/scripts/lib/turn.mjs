@@ -10,7 +10,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PfError, goOn, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
+import { PfError, filledIn, goOn, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { unsent } from './to-send.mjs';
 
@@ -74,7 +74,7 @@ export const commands = {
     usage: '--by <user|error> --why <까닭> [--run <실행 폴더>]', options: { by: { type: 'string' }, why: { type: 'string' }, run: { type: 'string' } },
     async run({ positionals, options, cwd, stdout, env = process.env }) {
       const { by, why = '' } = options;
-      if (positionals.length || !['user', 'error'].includes(by) || !why.trim() || /[\r\n]/.test(why)) throw new PfError('--by 는 user 나 error, --why 는 한 줄의 까닭', 2);
+      if (positionals.length || !['user', 'error'].includes(by) || !filledIn(why) || /[\r\n]/.test(why)) throw new PfError("--by 는 user 나 error, --why 는 한 줄의 까닭(사용자가 한 말이나 막힌 오류). '없음' 은 까닭이 아님. 멈출 까닭이 없으면 멈추지 않고 이어 감", 2);
       const runDir = resolveRun({ options, cwd });
       refuse(runDir, by, env);
       const turn = turnOf(runDir);

@@ -9,7 +9,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { removeProfile } from './lib/browser-adapter.mjs';
-import { changesBetween } from './lib/explore.mjs';
+import { changesBetween, dropPassing } from './lib/explore.mjs';
 import { createRun, readJson } from './lib/run-state.mjs';
 import { main } from './pf.mjs';
 
@@ -21,6 +21,30 @@ test('changes between two measurements: appeared, gone, text and state, and noth
   const now = { items: [e('#a', '하나'), e('#c', '새 셋', { 'aria-expanded': 'true' }), e('#d', '넷')] };
   assert.deepEqual(changesBetween(before, now), ['나타남\tbutton\t넷\t#d', '사라짐\tbutton\t둘\t#b', '글자 바뀜\t셋 > 새 셋\t#c', '펼침 바뀜\tfalse > true\t#c']);
   assert.deepEqual(changesBetween(now, now), []);
+});
+
+test('of two looks that take turns without a step, each comes back once at most', () => {
+  /** What look() does with the looks. Gives which of them count after it. */
+  const see = (session, look, steps) => {
+    const now = { look, steps, gone: {} };
+    if (session.last) dropPassing(session, now);
+    session.last = now;
+    if (session.looks[look] !== null) session.looks[look] ??= ['/'];
+    return ['a', 'b'].map((k) => Boolean(session.looks[k]));
+  };
+  // every order of the two looks, each after a wait more, a wait less or none
+  const moves = ['a', 'b'].flatMap((look) => [1, 0, -1].map((d) => [look, d]));
+  const walk = (session, steps, counted, back, depth) => {
+    assert.ok(back.every((n) => n <= 1), JSON.stringify(back));
+    if (depth) for (const [look, d] of moves) {
+      const next = structuredClone(session), now = see(next, look, steps + d);
+      walk(next, steps + d, now, back.map((n, i) => n + (session.looks['ab'[i]] === null && now[i] ? 1 : 0)), depth - 1);
+    }
+  };
+  walk({ looks: {}, same: {}, last: null }, 9, [false, false], [0, 0], 6);
+  const session = { looks: {}, same: {}, last: null };
+  assert.deepEqual([['a', 0], ['b', 0], ['a', 1], ['b', 2], ['a', 3], ['b', 4]].map(([look, steps]) => see(session, look, steps)),
+    [[true, false], [false, true], [true, false], [false, true], [false, false], [false, false]]);
 });
 
 describe('explore', { skip: SKIP }, () => {
@@ -91,10 +115,10 @@ describe('explore', { skip: SKIP }, () => {
     assert.match((await pf('snapshot')).out, /\n누름\tbutton\t신청\tbutton\[data-page="info"\]/);
   });
 
-  /** A mock whose addresses first show the same loading message. The save button is there from the start. */
-  const loading = (names) => `<a href="#/a">A</a><a href="#/b">B</a><button id="save">저장</button><div id="app"></div><script>const V = ${JSON.stringify(names)};
-    const draw = () => { const name = V[location.hash]; app.innerHTML = '<p>불러오는 중</p>'; setTimeout(() => { app.innerHTML = '<h1>' + name + '</h1><button>조회</button>'; }, 700); }; addEventListener('hashchange', draw); draw();</script>`;
-  const wait = ['act', 'wait', '--value', '1000'], QUERY = '#app > button';
+  /** A mock whose addresses first show the same loading message, each for `ms[hash]`. The save button is there from the start. */
+  const loading = (names, ms = {}) => `<a href="#/a">A</a><a href="#/b">B</a><button id="save">저장</button><div id="app"></div><script>const V = ${JSON.stringify(names)}, MS = ${JSON.stringify(ms)};
+    const draw = () => { const name = V[location.hash]; app.innerHTML = '<p>불러오는 중</p>'; setTimeout(() => { app.innerHTML = '<h1>' + name + '</h1><button>조회</button>'; }, MS[location.hash] ?? 700); }; addEventListener('hashchange', draw); draw();</script>`;
+  const QUERY = '#app > button', wait = ['act', 'wait', '--selector', QUERY]; // until it is there, however slow the PC is
 
   test('addresses that look the same while loading are counted apart', { timeout: 300000 }, async () => {
     writeFileSync(join(runDir, 'base.html'), loading({ '': '처음', '#/a': '주문', '#/b': '고객' }));
@@ -113,6 +137,33 @@ describe('explore', { skip: SKIP }, () => {
     await pf('open');
     for (const args of [wait, ['act', 'click', '--selector', QUERY], ['act', 'click', '--selector', 'a[href="#/a"]'], wait]) assert.equal((await pf(...args)).code, 0);
     assert.match((await pf('snapshot')).out, /주소: \/#\/a\n[^]*\n누름\tlink\tA\t[^]*\n안 누름\tbutton\t저장\t#save\n누름\tbutton\t조회\t[^]*이 화면 2개, 지금까지 본 화면 전체 2개/);
+  });
+
+  test('a screen that a busy PC saw loaded first and loading after that is still the same screen after a wait, and after a step back', { timeout: 300000 }, async () => {
+    /** The command sees the address of `stuck` while it loads, and the other one loaded. */
+    const seen = async (stuck, ...args) => {
+      writeFileSync(join(runDir, 'base.html'), loading({ '': '주문', '#/a': '주문' }, { '': 0, '#/a': 0, [stuck]: 1e6 }));
+      const r = await pf(...args);
+      assert.equal(r.code, 0, r.err);
+      return r.out;
+    };
+    const count = /누름\tlink\tA\t[^]*\n안 누름\tbutton\t저장\t#save\n누름\tbutton\t조회\t[^]*이 화면 2개, 지금까지 본 화면 전체 2개/;
+    assert.match(await seen(null, 'open'), /조회/);
+    assert.doesNotMatch(await seen('', 'snapshot'), /조회/);
+    for (const args of [wait, ['act', 'click', '--selector', QUERY], ['act', 'click', '--selector', 'a[href="#/a"]'], wait]) await seen(null, ...args);
+    assert.match(await seen(null, 'snapshot'), count);
+    assert.doesNotMatch(await seen('#/a', 'back'), /조회/);
+    await seen(null, ...wait);
+    assert.match(await seen(null, 'snapshot'), count);
+  });
+
+  test('a screen that never rests is shown with the word that it may not be complete', { timeout: 300000 }, async () => {
+    writeFileSync(join(runDir, 'base.html'), '<button id="b">저장</button><p id="p"></p><script>setInterval(() => { p.textContent = Math.random(); }, 20)</script>');
+    const said = /다 그려지기 전의 화면일 수 있음: 화면이 계속 바뀌고 있거나 PC 가 바쁨/;
+    assert.match((await pf('open')).out, said);
+    assert.match((await pf('act', 'click', '--selector', '#b')).out, said);
+    writeFileSync(join(runDir, 'base.html'), '<button id="b">저장</button>');
+    assert.doesNotMatch((await pf('open')).out, /다 그려지기 전/);
   });
 
   test('addresses that show one message for all of them are counted apart once they differ', { timeout: 300000 }, async () => {

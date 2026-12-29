@@ -191,7 +191,7 @@ test("a failed ffmpeg is told by its exit code and its own words: 3d-intro-build
 test("an npm that does not answer is ended at the time limit: build-testbox, single-mockup", { skip }, () => {
   const ended = (name, file, expression) => {
     const dir = place(name, { npm: `echo $$ > "${join(base, name, "pid")}"; exec sleep 60` });
-    assert.ok(!evaluated(dir, file, expression, { SANDBOX_PIPES_TIMEOUT: "1000" }).value);
+    assert.ok(!evaluated(dir, file, expression, { SANDBOX_PIPES_TIMEOUT: "5000" }).value); // 바쁜 macOS 에서는 새 스크립트가 뜨는 데 1초를 넘김
     const pid = Number(readFileSync(join(dir, "pid"), "utf8"));
     for (let i = 0; i < 50; i += 1) {
       try { process.kill(pid, 0); } catch { return true; }

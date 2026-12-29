@@ -16,7 +16,7 @@ import { headTags, injectShim, jsonText } from './html-inject.mjs';
 import { attributesOf, fileBeside, inlineAssets } from './inline-assets.mjs';
 import { base64Runs, withoutBase64 } from './names.mjs';
 import { COMMENT, asRead, isCode, maskCode, scanHtml } from './no-overlay.mjs';
-import { PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, updateRun, writeFileAtomic, writeJson } from './run-state.mjs';
+import { NO_REASON, PfError, assertInputUnchanged, beginPhase, canSkip, failPhase, filledIn, finishPhase, hashInputs, readJson, readRun, recordMetrics, resolveRun, sha256, updateRun, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
 import { serve } from './static-server.mjs';
 import { removeFile } from '../remove-tree.mjs';
@@ -808,11 +808,12 @@ function sameFiles(runDir, run) {
 function choiceProblems(runDir, plan) {
   const path = join(runDir, 'explore.json');
   if (!existsSync(path)) return [];
-  const session = readJson(path), told = { unpressed: readJson(join(runDir, 'coverage.json')).unpressed, steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) };
+  const session = readJson(path), done = readRun(runDir).phases.scout.status === 'done'; // a step that is closed stays closed
+  const told = { unpressed: readJson(join(runDir, 'coverage.json')).unpressed.filter((u) => done || filledIn(u.reason)), steps: plan.screens.flatMap((s) => s.states.flatMap((x) => x.steps)) };
   const left = choiceLines(unchosen(session, told)), lost = choiceLines(unkept(session, told), '상태로 남기지 않은 값');
   return [...left, ...(left.length ? ['조사에서 고르지 않은 값이 있음. explore 로 하나씩 골라 보고 달라진 모습을 상태로 더함'] : []),
     ...lost, ...(lost.length ? ['골라 보니 화면이 달라졌는데 어느 상태에도 없는 값이 있음. 상태로 더함. 보이는 것이 다른 값보다 적으면 결과가 없는 화면인지 다시 봄'] : []),
-    ...(left.length || lost.length ? ['볼 필요가 없거나 이미 남긴 상태와 같은 모습이면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행'] : [])];
+    ...(left.length || lost.length ? ['볼 필요가 없거나 이미 남긴 상태와 같은 모습이면 coverage.json 의 unpressed 에 위 선택자마다 한 줄로 까닭을 적은 뒤 다시 실행. ' + NO_REASON] : [])];
 }
 
 const VERDICTS = { supported: '지원', limited: '제한 지원', unsupported: '지원하지 않음' };

@@ -25,7 +25,7 @@ export class PfError extends Error {
 // Phases of a run in order. The two checkpoints sit between them (after candidates and after proposal) and are kept
 // in run.json `checkpoints`, not here.
 export const PHASES = ['prepare', 'scout', 'current', 'candidates', 'panel', 'opinions', 'verdicts', 'items', 'wording',
-  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'reviews', 'finish'];
+  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'briefing', 'reviews', 'finish'];
 
 // Limits of plan 6.5 (6). singleProbes caps the probes replayed alone in `previews`; finalMinutes covers modify to compare.
 export const PREVIEW_LIMITS = { single: 48, combined: 32, alternative: 6, total: 86, comboStates: 64, comboProbes: 48,
@@ -56,6 +56,11 @@ export function hashPath(path) {
 }
 
 /** JSON.parse of a file's text, without the BOM that PowerShell puts in front. */
+// The same words as in commands/front-qa/front-qa-report.mjs.
+const NOTHING = /^(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+/** A reason that somebody wrote, or '' when it only says that there is none. */
+export const NO_REASON = "'없음' 은 까닭이 아님";
+export const filledIn = (v) => { const s = (v ?? '').trim(); return NOTHING.test(s.replace(/[\s.!]+$/, '')) ? '' : s; };
 export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 
 export function readJson(file) {
@@ -94,7 +99,12 @@ export const titleOf = (html) => (/<title[^>]*>([^<]*)/i.exec(html)?.[1] ?? '').
   return code && code <= 0x10ffff ? String.fromCodePoint(code) : all;
 }).trim();
 
-export const readRun = (runDir) => readJson(join(runDir, 'run.json'));
+/** run.json of a run. One that an earlier version made lacks a phase of now, and cannot go on. */
+export function readRun(runDir) {
+  const run = readJson(join(runDir, 'run.json')), lacks = run.phases ? PHASES.filter((name) => !run.phases[name]) : [];
+  if (lacks.length) throw new PfError(`앞선 판으로 만든 실행 폴더라 이어 갈 수 없음. 그때 없던 단계: ${lacks.join(', ')}. 이 폴더는 그대로 두고 start <목업.html> 로 새로 시작`, 2);
+  return run;
+}
 
 /** The run folder of a command: --run <dir>, or cwd when it holds run.json. */
 export function resolveRun({ options = {}, cwd }) {
@@ -327,7 +337,7 @@ const NEEDS_ANSWER = { panel: 1, modify: 2 };
 const STATUS_TEXT = { pending: '대기', running: '중단됨', failed: '실패' };
 // The command that goes on with a phase.
 const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions assign 을 아직 하지 않았으면 먼저 하고, 의견을 모은 뒤 opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
-  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', reviews: 'reviews', finish: 'finish' };
+  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'briefing shoot 와 장의 검토를 아직 하지 않았으면 references/briefing.md 대로 화면마다 장을 쓰는 것부터 하고, 그 뒤 wording extract', reports: 'report', mirror: 'mirror', briefing: 'briefing build', reviews: 'reviews', finish: 'finish' };
 // What a finished phase made, in a few words for a session that did not see it.
 const MADE = {
   scout: ['screen-plan.json', (d) => `화면 ${d.screens.length}개, 상태 ${d.screens.flatMap((s) => s.states).length}개`], panel: ['panel.json', (d) => `${d.personas.length}명`],

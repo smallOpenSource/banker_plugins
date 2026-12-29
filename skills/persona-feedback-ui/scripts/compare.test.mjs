@@ -93,6 +93,8 @@ describe('the comparison in a real run', { skip: SKIP, concurrency: 3 }, () => {
     assert.equal(asked.code, 1);
     assert.match(asked.err, /검토할 차이: S01-1 /);
     assert.equal(verdicts(dir)['S01-1'], 'mismatch', 'nobody accepted it yet');
+    review(dir, { evidence: '없음' });
+    assert.match((await pf(dir, 'compare')).err, /검토할 차이: S01-1 [^\n]*evidence 나 reviewer 가 비어 있음\. '없음' 은 까닭이 아님/);
     review(dir, { reviewer: 'writer' });
     const own = await pf(dir, 'compare');
     assert.equal(own.code, 1);

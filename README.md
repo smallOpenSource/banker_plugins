@@ -120,7 +120,7 @@ Claude Code 는 Claude 5 모델(Opus 5.5 등)에 작업 목록 도구(TaskCreate
 | `play-qa` | 웹 기반 동작 컨텐츠를 실제 브라우저에서 직접 플레이하는 QA |
 | `ultra-ui-qa` | UI를 기준(디자인 PDF/스펙)과 1:1 대조 QA |
 | `visual-ralph` | 레퍼런스(생성/정적/URL) 기준 프론트 UI를 Visual Verdict(≥90)로 측정 빌드 |
-| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
+| `persona-feedback-ui` | 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토. 확인은 패널 구성과 개선 항목 두 번이고, 승인 전에 시안 그림을 보여 줌. 승인한 항목만 소스에 구현해 보고서 2개, 개선본, 전후 대조 화면, 브리핑, 모두를 묶은 `reviews.html` 을 만듦. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않음 |
 | `build-testbox` | 이 PC 의 자원으로 시험 환경을 꾸림. 127.0.0.1 서비스를 브라우저 행렬(Playwright Chromium, WebKit 의 데스크톱과 모바일 기기 에뮬레이션)로, 배포 명령을 컨테이너 OS(Rocky Linux 8, 9. docker 나 podman)로 병렬 실행하고 칸마다 통과, 실패, 미검증과 사유를 남김. `run` 은 내려받지 않고, 받기는 확인 뒤 `setup --yes` 로만. macOS 칸은 없음 |
 
 ### 스킬: 문서 · 디자인 · 위키
@@ -332,7 +332,7 @@ banker uninstall        # 제거
 | SessionStart | `gptaku-pypatch` | 설치된 gptaku-core 판의 `hooks/py.sh` 가 Python 3.6 을 고르면 3.8 이상을 고르게 고치고 검증(3.5초 안, `BANKER_NO_GPTAKU_PATCH=1` 로 끔, 되돌리기 `banker gptaku-patch --revert`) |
 | Stop | `chain-stop` | `ultra-chain` 을 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이 세션의 실행이 진행 중인데 턴이 끝나려 하면 막고 다음 할 일을 냄. 사용자의 답을 기다리거나 백그라운드 작업이 돌면 막지 않음. `BANKER_NO_CHAIN_CONTINUE=1` 로 끔 |
 | Stop | `run-stop` | `persona-feedback-ui` 를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 확인 1에 답한 뒤 확인 2까지, 그 뒤 마감까지 턴이 끝나려 하면 막고 다음 단계를 냄. 확인의 답을 기다리거나, 멈춤을 적었거나, 백그라운드 작업이 돌면 막지 않음. 확인을 묻는 답과 마지막 보고에 프로그램이 낸 글이 그대로 없으면 한 번 막고 그 글을 돌려줌. `BANKER_NO_PERSONA_CONTINUE=1` 로 끔 |
-| Stop | `reply-check` | `lfm`, `rfp-author`, `video-build-guide`, `ultra-interview`, `visual-ralph` 와 설치 스킬 6개(`motion-graphic-setup`, `setup-java`, `setup-node`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`)를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이번 턴에 스크립트가 낸 보낼 글이 마지막 답에 없으면 막고 그 글을 돌려줌. 다시 쓴 답에도 빠졌으면 설치 스킬, `rfp-author`, `video-build-guide` 는 한 번 더 막음. 글 없이 끝내려는 턴도 막음: `ultra-interview` 는 질문 글, `lfm` 은 검사를 지난 결과 글이 나오지 않은 때(한 턴에 세 번까지), 설치 스킬은 확인 스크립트를 돌리지 않은 때(한 번). `lfm` 만 부른 턴과, `ultra-chain` 이나 `all-in-one` 없이 `visual-ralph` 를 부른 턴은 스크립트가 낸 글 말고 다른 글이 더 있어도 한 번 막음 |
+| Stop | `reply-check` | `lfm`, `rfp-author`, `video-build-guide`, `ultra-interview`, `visual-ralph`, `play-qa` 와 설치 스킬 6개(`motion-graphic-setup`, `setup-java`, `setup-node`, `setup-python`, `setup-sandbox`, `vertical-pptx-setup`)를 부른 세션에서만 돎(그 스킬의 앞머리에 선언). 이번 턴에 스크립트가 낸 보낼 글이 마지막 답에 없으면 막고 그 글을 돌려줌. 다시 쓴 답에도 빠졌으면 설치 스킬, `rfp-author`, `video-build-guide` 는 한 번 더 막음. 글 없이 끝내려는 턴도 막음: `ultra-interview` 는 질문 글, `lfm` 은 검사를 지난 결과 글, `play-qa` 는 돌린 게임의 보고 글이 나오지 않은 때(한 턴에 세 번까지), 설치 스킬은 확인 스크립트를 돌리지 않은 때(한 번). `lfm` 만 부른 턴과, `ultra-chain` 이나 `all-in-one` 없이 `visual-ralph` 를 부른 턴은 스크립트가 낸 글 말고 다른 글이 더 있어도 한 번 막음 |
 
 **setup 스킬이 사용자 설정 파일을 패치 (해당 스킬 실행 시)**
 

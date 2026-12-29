@@ -21,6 +21,7 @@ import { branchNote, commitDue, commitNotes, commitSteps, leftOver, sendBack } f
 import { costLine } from "./run-cost.mjs";
 import { countLine } from "./test-counts.mjs";
 import { floorNote, floorOf, floorProblem } from "./test-floor.mjs";
+import { isTestFile, testsAt, testsIn } from "./test-spans.mjs";
 
 const NONE = "없음", SAME = "같음", NOT_HERE = "해당 없음", UNTOLD = "적지 않음", MET = "충족", PARTLY = "충족(일부 자동 확인 못 함)";
 // `before` was once SAME for what had been the same all along. A run wrote it of a list that had not been sorted, and the
@@ -32,6 +33,8 @@ const SPEC_ASKS = 2;
 // How often a finished run is given the commit it still has to make. A hook of the repo may refuse it, or the user may
 // have said not to commit; after that the report says at its head what is not committed.
 const COMMIT_ASKS = 2;
+// How often proof that has only a part of a test is sent back; after that the report says which tests the lines are of.
+const TEST_ASKS = 2;
 // How often a run that gives a reason to stop is sent back. A finished run wrote "없음" there: the check of every field was
 // left out, and what it would have mended in a minute went to the user as missing.
 const STOP_ASKS = 1;
@@ -121,7 +124,8 @@ function linesAt(repo, { name, spans }, base) {
     if (said === undefined) return { problem: `빈 줄${which}` };
     lines.push([`${path}:${span}`, said.trim().slice(0, 100)]);
   }
-  return { at: `${path}:${lines.map(([l]) => l.slice(path.length + 1)).join(",")}`, lines };
+  const tests = isTestFile(path) ? testsIn(whole) : [];
+  return { at: `${path}:${lines.map(([l]) => l.slice(path.length + 1)).join(",")}`, lines, ...(tests.length ? { path, tests, held: testsAt(tests, spans) } : {}) };
 }
 
 // Every place of one field. What cannot be read stays in it as { raw, problem }: a report is not to say there was none.
@@ -151,11 +155,23 @@ function notIn(spec, said) {
   return parts.length ? parts.filter((p) => !spec.bare.includes(bare(p))) : [said];
 }
 
+const spanOf = ({ from, to }) => `${from}${to === from ? "" : `-${to}`}`;
+const NAME_MAX = 100, LISTED = 100;
+const testName = ({ name }) => code(name.length > NAME_MAX ? `${name.slice(0, NAME_MAX)}...` : name);
+
+// The lines are there, and they are not the test they are given for. Widening them to the test they are in now would only
+// hide that, so the tests of the file are listed by name, once for each file.
+function cutText({ at, path, tests, held }, where, what, first) {
+  const now = held.map((t) => `${testName(t)}(${spanOf(t)})${t.cut ? " 의 일부" : ""}`).join(", "), more = tests.length - LISTED;
+  return `${where} ${at}: 시험 하나를 온전히 가리키지 않음. 지금 그 줄은 ${now}. ${what ? `"${what}" 항목을 단언하는` : "이 근거에 맞는"} 시험의 줄 전체를 적음`
+    + (first ? `. 검토나 고침 앞에서 얻은 줄 번호면 밀린 것이니, 지금 그 줄에 있는 시험으로 넓히지 않고 아래에서 이름이 맞는 시험을 골라 바꿈. 이 파일을 가리킨 다른 근거의 줄 번호도 다시 얻음. ${path} 의 시험: ${tests.slice(0, LISTED).map((t) => `${spanOf(t)} ${testName(t)}`).join(", ")}${more > 0 ? ` 밖에 ${more}개` : ""}` : "");
+}
+
 const oldKey = (at, base) => `${at}(고치기 전 커밋 ${base})`;
 
 /** What is wrong so far, and what each evidence points at. */
 function notebook(repo, base, patient, spec) {
-  const wrong = [], seen = new Map(), lazy = [], unquoted = [];
+  const wrong = [], seen = new Map(), lazy = [], unquoted = [], cut = [];
   const need = (v, where) => { const s = text(v); if (!s) wrong.push(`${where}: 비어 있음`); return s; };
   // The rows of a list that may be empty. A list that is not there is no answer, so it is not "none".
   const rows = (data, key, make) => {
@@ -169,10 +185,15 @@ function notebook(repo, base, patient, spec) {
     return r;
   });
   const told = (v) => list(v).map((x) => text(x).replace(/^`+|`+$/g, "")).filter(Boolean);
-  const evidence = (v, where, must = true) => {
+  const evidence = (v, where, must = true, what = "") => {
     const all = told(v);
     if (must && !all.length) wrong.push(`${where}: 근거가 없음`);
-    return all.flatMap((g, i) => places(g, `${where}[${i}]`));
+    return all.flatMap((g, i) => {
+      const found = places(g, `${where}[${i}]`), parts = found.filter((r) => r.held?.some((t) => t.cut));
+      for (const r of parts) if (patient.test) wrong.push(cutText(r, `${where}[${i}]`, what, !cut.some((x) => x.path === r.path)));
+      cut.push(...parts);
+      return found;
+    });
   };
   // The code as it was before the run.
   const before = (v, where) => {
@@ -197,14 +218,14 @@ function notebook(repo, base, patient, spec) {
     if (patient.spec) wrong.push(`${where}: 스펙 파일(${spec.names})에 없는 글: ${gone.map((g) => `"${g}"`).join(", ")}. 그 파일을 다시 열어 이것을 정한 문장을 글자 그대로 옮김(여럿이면 " / " 로 이음). 요약, 항목 번호만, 설명은 적지 않음. 스펙이 정하지 않으면 ${NONE}`);
     return `스펙 파일(${spec.names})에 그대로 있지 않음`;
   };
-  return { repo, base, specNames: spec?.names ?? "", wrong, seen, lazy, unquoted, isLazy, quote, need, reason, rows, evidence, before };
+  return { repo, base, specNames: spec?.names ?? "", wrong, seen, lazy, unquoted, cut, isLazy, quote, need, reason, rows, evidence, before };
 }
 
 function readItems(data, book) {
   const rows = list(data.items).map(record).map((x, i) => {
     const at = `items[${i}]`, status = text(x.status) === PARTLY ? MET : text(x.status), met = status === MET;
     if (!STATUSES.includes(status)) book.wrong.push(`${at}.status: ${STATUSES.join(", ")} 가운데 하나`);
-    return { item: book.need(x.item, `${at}.item`), status, evidence: book.evidence(x.evidence, `${at}.evidence`, met), why: met ? "" : book.reason(x.why, `${at}.why`), partly: text(x.status) === PARTLY };
+    return { item: book.need(x.item, `${at}.item`), status, evidence: book.evidence(x.evidence, `${at}.evidence`, met, text(x.item)), why: met ? "" : book.reason(x.why, `${at}.why`), partly: text(x.status) === PARTLY };
   });
   if (!rows.length) book.wrong.push("items: 스펙 항목이 하나도 없음");
   return rows;
@@ -312,7 +333,14 @@ function readRest(data, book) {
 
 // A list the model gave as empty is "none"; one it did not give, or left as the form has it, is not.
 const points = (rows) => { const told = rows?.filter(Boolean); return (told?.length ? told : [rows && !rows.length ? NONE : UNTOLD]).map((r) => `- ${r}`); };
-const at = (evidence) => evidence.map((x) => (x.problem ? `${code(x.raw)}(적었으나 확인하지 못함: ${x.problem})` : code(x.at))).join(", ");
+// A place in a test file goes with the names of the tests that are there: lines of the wrong test look like any others.
+const NAMED = 3;
+function testNote({ held }) {
+  if (!held) return "";
+  const names = held.slice(0, NAMED).map((t) => `${testName(t)}${t.cut ? " 의 일부" : ""}`).join(", ");
+  return names ? `(시험 ${names}${held.length > NAMED ? ` 밖에 ${held.length - NAMED}개` : ""})` : "(시험 선언 밖의 줄)";
+}
+const at = (evidence) => evidence.map((x) => (x.problem ? `${code(x.raw)}(적었으나 확인하지 못함: ${x.problem})` : `${code(x.at)}${testNote(x)}`)).join(", ");
 
 function gitLine(repo, left) {
   const ask = (...args) => (git(repo, ...args) || "").trim();
@@ -397,13 +425,13 @@ function planFiles(dir, repo, since) {
   return (mine.length ? mine : all.slice(0, 1)).map((x) => relative(repo, join(dir, x.n)).replace(/\\/g, "/")).sort();
 }
 
-// How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec") to commit ("commit") or for a reason to stop ("stop"), each in a file of its own beside the data.
+// How often this run was sent back for SAME ("same"), for a sentence the spec does not have ("spec"), for a part of a test ("test"), to commit ("commit") or for a reason to stop ("stop"), each in a file of its own beside the data.
 const asksFile = (file, kind) => file.replace(/\.json$/, `.${kind}-asks`);
 const asksOf = (file, kind) => Number(nowText(asksFile(file, kind))) || 0;
 
 function writeForm(file, reviews, codex) {
   const old = existsSync(file);
-  for (const asks of ["same", "spec", "commit", "stop", "cancel"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
+  for (const asks of ["same", "spec", "test", "commit", "stop", "cancel"].map((kind) => asksFile(file, kind)).filter((f) => existsSync(f))) unlinkSync(asks);
   if (old) renameSync(file, file.replace(/\.json$/, ".old.json"));
   const form = { ...FORM, ...(reviews ? {} : { reviews: REVIEW_FORM }), ...(codex ? { ralph: RALPH_FORM } : { closeout: CLOSEOUT_FORM }), plan: { ...(reviews ? {} : PLAN_FORM), agreed: AGREED_FORM } };
   writeFileSync(file, `${JSON.stringify(form, null, 2)}\n`);
@@ -431,7 +459,7 @@ function build({ data, repo, dir, since, reviews, codex, patient, called }) {
   const left = stopped ? null : leftOver(dir, [...plan.files.map((f) => nowText(join(repo, f))), JSON.stringify(data)].join("\n"));
   // Last of all: a commit before the approval would make the gates and the approval of Codex's ralph stale.
   const due = !book.wrong.length && patient.commit && commitDue(dir, left);
-  return { ...run, plan, after: { ...after, called }, left, due, specNames: book.specNames, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted };
+  return { ...run, plan, after: { ...after, called }, left, due, specNames: book.specNames, wrong: book.wrong, seen: book.seen, lazy: book.lazy, unquoted: book.unquoted, cut: book.cut };
 }
 
 const again = (file) => `node "${fileURLToPath(import.meta.url)}" "${file}"`;
@@ -457,10 +485,10 @@ export function main(argv, env) {
   if (!existsSync(file) || changedAt(file) < since) return [writeForm(file, reviews, codex), 1];
   const { data, why } = readData(file);
   if (!data) return [`${file} 을 JSON 으로 읽지 못함: ${why}\n다음 할 일: 고치고 같은 명령을 다시 실행한다.`, 1];
-  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), commit: asksOf(file, "commit"), stop: asksOf(file, "stop") }, called = codex ? null : ralphCalled({ since, env });
-  const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, commit: asks.commit < COMMIT_ASKS, stop: asks.stop < STOP_ASKS };
+  const repo = dirname(dirname(dir)), asks = { same: asksOf(file, "same"), spec: asksOf(file, "spec"), test: asksOf(file, "test"), commit: asksOf(file, "commit"), stop: asksOf(file, "stop") }, called = codex ? null : ralphCalled({ since, env });
+  const patient = { same: asks.same < SAME_ASKS, spec: asks.spec < SPEC_ASKS, test: asks.test < TEST_ASKS, commit: asks.commit < COMMIT_ASKS, stop: asks.stop < STOP_ASKS };
   const run = build({ data, repo, dir, since, reviews, codex, patient, called }), [out, rc] = answer(run, file);
-  for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["commit", run.due], ["stop", run.held]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
+  for (const [kind, found] of [["same", run.lazy.length], ["spec", run.unquoted.length], ["test", run.cut.length], ["commit", run.due], ["stop", run.held]]) if (rc && found) writeFileSync(asksFile(file, kind), String(asks[kind] + 1));
   const { stop, note = "" } = rc || codex ? {} : holdAnswer(repo, env, { counter: asksFile(file, "cancel"), command: again(file) });
   return stop ? [stop, 1] : [note + out, rc];
 }

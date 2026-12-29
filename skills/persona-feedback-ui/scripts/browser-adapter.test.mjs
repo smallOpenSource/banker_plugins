@@ -272,8 +272,35 @@ describe('I1: pages of the adapter', { skip: SKIP }, () => {
       <script>let n = 0; const go = () => { b.textContent = ++n; if (n < 8) setTimeout(go, 60); }; go();</script>`);
     assert.equal(calm.still, true);
     assert.deepEqual(await calm.run(() => [getComputedStyle(a).opacity, b.textContent]), ['0.5', '8']);
+    assert.equal(calm.unrest, '');
     const busy = await open('<p id="b"></p><script>setInterval(() => { b.textContent = performance.now(); }, 20)</script>');
-    assert.equal(busy.still, false);
+    assert.deepEqual([busy.still, busy.unrest], [false, '화면이 계속 바뀌고 있거나 PC 가 바쁨']);
+  });
+
+  test('time in which the page gets no processor is no rest, and does not count against an answer', { timeout: 120000 }, async () => {
+    // between two looks of settle the page has 200 ms in which none of its timers runs, until `done`
+    const stalls = "const c = new MessageChannel(); c.port1.onmessage = () => { for (const t = performance.now() + 200; performance.now() < t;); if (!done()) c.port2.postMessage(0); }; c.port2.postMessage(0);";
+    const drawing = await open(`<p id="b"></p><script>let n = 0; const done = () => n > 7, go = () => { b.textContent = ++n; if (n < 8) setTimeout(go, 60); }; go(); ${stalls}</script>`);
+    assert.deepEqual([drawing.still, await drawing.run(() => b.textContent)], [true, '8']);
+    const service = createServer((req, res) => {
+      if (req.url === '/late') setTimeout(() => res.end('답'), 2300);
+      else { res.setHeader('content-type', 'text/html'); res.end(`<p id="a">-</p><script>const done = () => a.textContent !== '-'; fetch('/late').then((r) => r.text()).then((t) => { a.textContent = t; }); ${stalls}</script>`); }
+    });
+    await listen(service);
+    const url = `http://127.0.0.1:${service.address().port}/`, page = await browser.newPage({ url });
+    try {
+      assert.equal(await page.goto(url), true);
+      assert.equal(await page.run(() => a.textContent), '답');
+    } finally { await page.close(); service.closeAllConnections(); service.close(); }
+  });
+
+  test('settle ends at its limit by the clock on the wall, and then does not say that the page is complete', { timeout: 120000 }, async () => {
+    // the page gets no processor for 200 ms between two looks, for ever: what is counted grows far slower than the time
+    const page = await open(`<p>x</p><script>const c = new MessageChannel(); c.port1.onmessage = () => { for (const t = performance.now() + 200; performance.now() < t;); c.port2.postMessage(0); };
+      new Worker(URL.createObjectURL(new Blob(['']))); c.port2.postMessage(0);</script>`);
+    const t = Date.now(), still = await page.settle(1500);
+    assert.ok(Date.now() - t < 20000, `took ${Date.now() - t} ms`);
+    assert.deepEqual([page.still, still, page.unrest], [false, false, '요청한 답을 아직 기다리는 중']);
   });
 
   test('a page that is busy for longer than settle waits opens all the same, as on a slow computer', { timeout: 120000 }, async () => {
@@ -305,7 +332,7 @@ describe('I1: pages of the adapter', { skip: SKIP }, () => {
       await page.goto(`${url}quiet`);
       assert.ok(Date.now() - t < 10000);
       await page.goto(`${url}again`);
-      assert.equal(await page.settle(), true, 'a page that asks without a pause, and shows nothing, is at rest');
+      assert.equal(await page.settle(60000), true, 'a page that asks without a pause, and shows nothing, is at rest');
     } finally { await page.close(); service.closeAllConnections(); service.close(); }
   });
   test('requests to other addresses are stopped, and only when offline', async () => {

@@ -2,7 +2,7 @@
 // 실행: node --test skills/setup-sandbox/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -143,6 +143,19 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     for (const off of ["null", '{"enabled": false}']) hasNot(json(off), how);
   });
 }
+
+// 전체를 여섯 번 돌리면 느려, 안내를 고르는 함수만 떼어 돌림
+test("userns 가 막혔으면 모자란 커널 값을 모두 고치는 한 명령을 적고, AppArmor 도 막으면 그 단계를 더함", { skip: WIN && "Linux 의 커널 값만 봄" }, () => {
+  const proc = join(kit.root, "proc-sys"), code = /\nvalue\(\) [\s\S]*?\ncheck_userns\(\) \{[\s\S]*?\n\}\n/.exec(read("setup-check.sh"))[0].replaceAll("/proc/sys/", `${proc}/`);
+  assert.ok(code.includes(`${proc}/`));
+  const step = (names) => `\`bash "${join(realpathSync(HERE), "configure.sh")}" ${names}\``;
+  for (const [max, clone, restrict, want] of [[0, 0, 0, step("userns")], [100, 1, 0, step("userns")], [63922, 0, null, step("userns")], [0, 1, 1, step("userns bwrap-profile")], [63922, 1, 1, step("bwrap-profile")], [63922, null, null, "없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"]]) {
+    rmSync(proc, { recursive: true, force: true });
+    for (const [key, value] of [["user/max_user_namespaces", max], ["kernel/unprivileged_userns_clone", clone], ["kernel/apparmor_restrict_unprivileged_userns", restrict]]) if (value !== null) { mkdirSync(join(proc, key, ".."), { recursive: true }); writeFileSync(join(proc, key), `${value}\n`); }
+    const r = spawnSync("bash", ["--noprofile", "--norc", "-c", `ask() { CODE=1; }; nested() { return 1; }; see() { printf '%s' "$6"; }\n${code}\ncheck_userns`, join(HERE, "setup-check.sh")], { encoding: "utf8" });
+    assert.deepEqual([r.stdout, r.stderr], [want, ""], `max ${max}, clone ${clone}, apparmor ${restrict}`);
+  }
+});
 
 test("샌드박스 안인지는 /proc 의 글로 가림", { skip: WIN && "Linux 의 /proc 을 읽는 awk 만 봄" }, () => {
   const program = /awk '([^']+)' \/proc\/self\/status \/proc\/self\/uid_map/.exec(read("setup-check.sh"))[1], dir = join(kit.root, "proc");
