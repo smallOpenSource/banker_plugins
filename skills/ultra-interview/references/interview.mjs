@@ -149,6 +149,13 @@ function oneFailed(v) {
   if (!Array.isArray(v) || !v.length || !v.every((r) => isFailed(r) && !('m' in r))) return v;
   return { failed: v.map((r) => r.failed).filter(filled).join(', '), opened: v.flatMap((r) => list(r.opened)) };
 }
+// 까닭을 적는 칸에 "없음" 만 적은 것은 빈 칸. 까닭으로 읽으면 검사를 건너뛰고, removed 면 줄이 셈에서 빠짐. decided 와 said 의 "없음" 은 답이라 그대로 둠.
+// 낱말은 front-qa-report.mjs 의 NOTHING 과 같음
+const NOTHING = /^(?:(?:(?:해당|(?:사용자의? ?)?답)[이은]? ?)?없(?:음|었음|습니다|다)|none|no|n\/?a|not applicable|null|nothing|false|[-–—]*)$/i;
+const isNothing = (v) => typeof v === 'string' && NOTHING.test(v.trim().replace(/[\s.!]+$/, ''));
+const REASONS = ['basis', 'removed', 'stuck', 'notLaw', 'oneFact', 'hasAnswer', 'note', 'failed'];
+const reasoned = (o) => (isObject(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, REASONS.indexOf(k) >= 0 && isNothing(v) ? '' : v])) : isNothing(o) ? '' : o);
+const hollowIn = (rows, name) => rows.filter(isObject).flatMap((r) => REASONS.filter((k) => filled(r[k]) && isNothing(r[k])).map((k) => name(r) + ' ' + k + ' "' + r[k].trim() + '"'));
 function readDraft(file) {
   const d = readJson(file, '항목 파일');
   if (!isObject(d) || !Array.isArray(d.items) || !d.items.length || !d.items.every(isObject)) {
@@ -156,8 +163,9 @@ function readDraft(file) {
   }
   const research = list(d.research);
   if (!research.every(isObject)) throw new Error('research 는 {"items", "opened", "result"} 객체의 배열이어야 함');
-  const items = d.items.map(trimmed);
+  const items = d.items.map(trimmed).map(reasoned), replies = list(d.replies), heard = list(d.heard);
   return {
+    hollow: hollowIn(d.items, (i) => ref(i.n)).concat(hollowIn(list(d.masters), (r) => 'masters ' + (r.m || '').trim()), hollowIn(heard, () => 'heard')),
     raw: d,
     mark: FOLDER.test(path.basename(path.dirname(path.resolve(file)))) ? path.basename(path.dirname(path.resolve(file))) : '',
     file,
@@ -165,11 +173,12 @@ function readDraft(file) {
     items,
     live: items.filter((i) => !filled(i.removed)),
     research: research.map((r) => ({ items: list(r.items), opened: list(r.opened), result: r.result })),
-    noWeb: d.noWeb || '',
-    masters: oneFailed(d.masters),
-    confirmed: d.confirmed,
-    replies: list(d.replies),
-    heard: list(d.heard).map((r) => (isObject(r) ? { said: r.said, items: list(r.items), note: r.note } : { said: r, items: [] }))
+    noWeb: reasoned(d.noWeb || ''),
+    masters: oneFailed(Array.isArray(d.masters) ? d.masters.map(reasoned) : reasoned(d.masters)),
+    // 틀린 것이 있냐는 물음에 "없음" 이라고만 답했으면 그것은 사용자의 말임
+    confirmed: isNothing(d.confirmed) && !replies.some((s) => letters(s) && letters(s) === letters(d.confirmed)) ? '' : d.confirmed,
+    replies,
+    heard: heard.map(reasoned).map((r) => (isObject(r) ? { said: r.said, items: list(r.items), note: r.note } : { said: r, items: [] }))
   };
 }
 function readFirst(file) {
@@ -1005,10 +1014,10 @@ const again = (name, argv) => 'node "' + fileURLToPath(import.meta.url) + '" ' +
 // 돌려보내는 글의 끝. 언제 글이 나오는지 몰라 막혔다고 보고 사용자에게 넘긴 세션이 있음
 const goOn = (when, command) => when + ' 그 사실을 적은 글이 나옴. 사용자에게 묻거나 턴을 끝내지 않음. 답은 이 명령이 내는 글이고 손으로 쓰지 않음: ' + command;
 const soon = (turn) => { const left = BACK_MAX - 1 - turn.back; return '못 고친 것이 남아도 ' + (left > 0 ? '많아야 ' + left + '번 더 돌려보낸 뒤에는' : '다음 실행에서는'); };
-function refuse(wrong, file, turn, command) {
+function refuse({ wrong, hollow }, file, turn, command) {
   // 법을 여는 주소의 꼴은 길어 한 번만 냄
   const first = wrong.findIndex((s) => s.indexOf(KOREAN_LAW) >= 0), lines = wrong.map((s, at) => '- ' + (at > first ? s.replace(KOREAN_LAW, '위에 적은 주소의 꼴로 엶') : s));
-  say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음'].concat(lines,
+  say(['고칠 것 ' + wrong.length + '건. 보낼 글을 내지 않았음'].concat(lines, hollow.length ? '[알림] 까닭 칸에 "없음" 만 적은 것은 비어 있는 것으로 읽음: ' + hollow.join(', ') + '. 까닭이 있으면 문장으로 적고, 없으면 칸을 지움' : [],
     '[다음 할 일] ' + file + ' 에서 위의 ' + wrong.length + '건을 고치고 다시 실행함. ' + goOn(soon(turn), command)));
   return true;
 }
@@ -1098,7 +1107,7 @@ function askMore(lack, command, nth, last) {
 // 돌려보냈으면 true. 순서는 꼴, 짝, lfm 이고 한 번에 하나만 알림
 function sendBack(d, record, turn, o, file, command) {
   if (turn.back >= BACK_MAX) return false;
-  if (d.wrong.length) return refuse(d.wrong, file, turn, command);
+  if (d.wrong.length) return refuse(d, file, turn, command);
   if (compare(d, turn, file, command)) return true;
   const lack = lfmLack(d);
   const nth = lack ? pushes(d, record, turn, o.final, lack.unhunted || lack.dropped) : 0;

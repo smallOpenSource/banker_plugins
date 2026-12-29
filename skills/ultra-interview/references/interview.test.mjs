@@ -1782,3 +1782,31 @@ test('나눈 줄 하나에 이름만 남고 자리를 말하는 낱말이 빠졌
   const r = resend(file, draft(E(1), ...rows, I(24, { text: '사내 포털 화면의 한 부분' })));
   assert.equal(r.code, 0, r.out);
 });
+
+// 다른 스킬에서 "없음" 이 까닭으로 읽혀 검사를 건너뛴 일이 있음
+const NOTHINGS = ['없음', '없음.', '해당 없음', '-', 'none', 'N/A'];
+test('까닭 칸에 "없음" 만 적은 것은 빈 칸으로 읽고, 그렇게 읽었음을 알림', () => {
+  const KEEPS = { text: '근무 기록의 보관 기간은?', decided: '3년', how: '추천' };
+  for (const no of NOTHINGS) {
+    refused(draft(E(1), P(2, { ...KEEPS, notLaw: no })), /법이나 규정이 정할 수 있는 말[^]*\n\[알림\] 까닭 칸에 "없음" 만 적은 것은 비어 있는 것으로 읽음: #2 notLaw "/);
+    refused(withMasters({ failed: no, opened: THREE }), /failed\(결과를 내지 못한 까닭\)가 비어/);
+    refused(draft(E(1), I(2, { basis: no })), /#2 basis\(읽은 대목이나 추론 근거\)가 비어 있음/);
+    refused(draft(E(1), I(2, { text: '대상은 법인 1곳, 직원 80명', oneFact: no })), /#2 한 줄에 사실이 여럿/);
+    refused(draft(E(1), I(2, { text: '승인 단계는 미정', hasAnswer: no })), /#2 답이 없는 줄로 보임/);
+    refused(withMasters([{ m: 'M-1', practice: '작게 나눠 배포한다', verdict: '제외', note: no }]), /masters 의 M-1: verdict 는/);
+  }
+  refused({ ...draft(I(1), P(2)), noWeb: '없음', research: [] }, /조사에 연 웹 주소가 하나도 없음/);
+});
+test('removed 의 "없음" 은 줄을 셈에서 빼지 않고, stuck 의 "없음" 은 열린 질문을 닫지 않음', () => {
+  assert.match(passes(draft(E(1), P(2, { removed: '없음' }))), /\*\*모호도 1\/2 = 50\.0%\*\*/);
+  const end = finish(asked(E(1), P(2)), [E(1), P(2, { stuck: '-' })], {});
+  assert.equal(end.code, 1, end.out);
+  assert.match(end.out, /#2 아직 열린 질문임/);
+});
+test('뜻이 있는 까닭과, 답으로 적은 "없음" 은 그대로 둠', () => {
+  assert.equal(finish(asked(E(1), P(2)), [E(1), P(2, { decided: '없음', how: '추천' })], {}).code, 0);
+  assert.doesNotMatch(ask(draft(E(1), P(2, { text: '근무 기록의 보관 기간은?', notLaw: '법 근거 없음 확인: 제42조를 읽음' }))).out, /\[알림\] 까닭 칸/);
+  const end = (confirmed, replies) => finish(asked(E(1), P(2)), [E(1), P(2, DONE)], { confirmed, replies, heard: replies.map((said) => ({ said, note: '마무리' })) }).out;
+  assert.match(end('없음', ['없음']), /가정 \(사용자가 확인함: "없음"\)/);
+  assert.match(end('없음', ['나머지는 추천대로 해']), /가정 \(사용자가 고치지 않음\. 확인했다는 말은 없음\)/);
+});
