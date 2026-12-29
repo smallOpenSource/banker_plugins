@@ -113,7 +113,9 @@ export class Kit {
 /** 이 PC 의 자리와 시간 제한을 시험의 것으로. Windows 밖의 환경 변수 이름은 PATH 만 됨 */
 function patch(text) {
   const own = WIN ? text : text.replace(/\$env:Path\b/g, "$env:PATH").replaceAll("['Path']", "['PATH']");
-  return own.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replaceAll("/Applications/LibreOffice.app", "/nonexistent")
+  // Windows 는 Arguments 를 그대로 cmd 에 넘기지만, 다른 OS 의 .NET 은 따옴표를 풀어 낱말로 나눔. 한 덩이로 가게 따옴표를 감춤
+  const whole = WIN ? own : own.replace('"/d /s /c `"($Command) > `"$file`" 2>&1`""', () => String.raw`'/d /s /c "' + (('(' + $Command + ') > "' + $file + '" 2>&1') -replace '(\\*)"', '$1$1\"') + '"'`);
+  return whole.replace(":/usr/local/bin:$HOME/.local/bin", "").replace("/opt/homebrew/bin", "/nonexistent").replaceAll("/Applications/LibreOffice.app", "/nonexistent")
     .replace("local limit=$1", `local limit=${LIMIT}`).replace("$Limit * 1000", `${LIMIT} * 1000`)
     .replace("return [Environment]::GetEnvironmentVariable($Name, $Scope)", "if ($Scope -eq 'Machine') { return $env:T_MACHINE }; if ($Name -eq 'Path') { return $env:T_FRESH }; return [Environment]::GetEnvironmentVariable(\"T_$Name\")");
 }
