@@ -9,7 +9,7 @@ import { parseArgs } from "./evidence.mjs";
 import { claimLog, redact, runLogged, runMetrics, secretLines, serve, stop } from "./me-run.mjs";
 import { foreignHosts, isLocalHost, precheck } from "./me-precheck.mjs";
 import { bareNumbers, checkDocs, countTrace } from "./me-check.mjs";
-import { addWorktree, collectRoom, judge, makeRoom, runBug } from "./me-oracle.mjs";
+import { addWorktree, collectRoom, judge, makeRoom, oracleResults, runBug } from "./me-oracle.mjs";
 import { commitEvidence } from "./me-commit.mjs";
 
 const CLI = fileURLToPath(new URL("./evidence.mjs", import.meta.url));
@@ -285,6 +285,24 @@ test("judge: only a new FAIL of the bug's kind over the same cases, with no ERRO
   assert.equal(judge(run({ c: "FAIL" }), "constraint", "ORACLE constraint FAIL c1\n", false).reason, "baseline-no-pass");
 });
 
+test("judge: a line in a slightly different form is read; one that cannot be read is no count and no verdict", () => {
+  const base = "ORACLE constraint PASS c1\nORACLE constraint PASS c2\n";
+  for (const fail of ["ORACLE constraint: FAIL c2", "- ORACLE constraint FAIL c2: sum=13", "**ORACLE constraint FAIL c2**", "ORACLE Constraint Failed c2", "ORACLE: constraint | FAIL | c2", "ORACLE constraint FAIL - c2",
+    "tests/oracle/test_a.py .ORACLE constraint FAIL c2", "\x1b[31mORACLE constraint FAIL c2\x1b[0m"]) {
+    const run = `ORACLE constraint PASS c1\n${fail}\n`;
+    assert.equal(judge(run, "constraint", base, false).result, "caught", fail);
+    assert.deepEqual([...oracleResults(run).constraint.fail], ["c2"], fail);
+    assert.equal(judge(run, "constraint", run, false).result, "missed", `${fail}: the baseline had it`);
+  }
+  for (const line of ["ORACLE constraint c2 FAIL", "ORACLE constraint FAIL", "ORACLE limits FAIL c2", "ORACLE constraint BROKEN c2"]) {
+    assert.deepEqual(oracleResults(`${base}  ${line}\n`).unread, [line]);
+    assert.equal(judge(`${base}${line}\n`, "constraint", base, false).reason, "unread-line", line);
+    assert.equal(judge(base, "constraint", `${base}${line}\n`, false).reason, "unread-line", `${line} in the baseline`);
+  }
+  assert.deepEqual(oracleResults("$ node ORACLE x\noracle tests/oracle/run.mjs\nORACLE_HOME=/opt\nORACLE objective PASS -1\nORACLE objective FAIL 1\n"),
+    { constraint: { pass: new Set(), fail: new Set(), error: new Set() }, objective: { pass: new Set(["-1"]), fail: new Set(["1"]), error: new Set() }, permission: { pass: new Set(), fail: new Set(), error: new Set() }, unread: [] });
+});
+
 async function bugCycle(repo, name, kind, edit, baseline, links = []) {
   const wt = addWorktree(repo, links);
   if (edit) writeFileSync(join(wt, "impl.mjs"), edit(readFileSync(join(wt, "impl.mjs"), "utf8")));
@@ -313,6 +331,22 @@ test("bug runs in a separate worktree, leaves the user's changes alone and judge
   }
   assert.match(readFileSync(join(repo, "impl.mjs"), "utf8"), /user's unfinished work/);
   assert.equal(worktrees(repo), 1, "every worktree is removed");
+});
+
+test("bug shows the oracle lines it could not read, and gives neither a count nor a verdict", () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo, "tests", "oracle", "run.mjs"), `${ORACLE_RUN}console.log("ORACLE constraint c2 FAIL");\n`);
+  sh(repo, "commit", "-qam", "oracle");
+  const bug = (...args) => spawnSync(NODE, [CLI, "bug", "--worktree", ...args, "--", NODE, "tests/oracle/run.mjs"], { cwd: repo, encoding: "utf8" }).stdout;
+  const base = bug(addWorktree(repo), "--name", "baseline");
+  assert.match(base, /^WARN 읽지 못한 판정 줄: ORACLE constraint c2 FAIL$/m);
+  assert.match(base, /^METRIC baseline\.unread=1$/m);
+  assert.doesNotMatch(base, /baseline\.\w+\.(pass|fail|error)=/);
+  const wt = addWorktree(repo);
+  writeFileSync(join(wt, "impl.mjs"), readFileSync(join(wt, "impl.mjs"), "utf8").replace("[3, 4]", "[4, 3]"));
+  const out = bug(wt, "--name", "b", "--kind", "constraint", "--baseline", /^bug: log=(.*)$/m.exec(base)[1]);
+  assert.match(out, /^WARN 읽지 못한 판정 줄: ORACLE constraint c2 FAIL$/m);
+  assert.match(out, /^METRIC bug\.b\.result=undecidable\nMETRIC bug\.b\.reason=unread-line$/m);
 });
 
 test("bug refuses a stale baseline, a baseline with changes and a bug with none, and removes the worktree", async () => {
