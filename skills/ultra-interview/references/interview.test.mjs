@@ -256,16 +256,22 @@ test('법이 정할 만한 것을 추천으로 닫거나 근거 없이 I 로 옮
 });
 
 test('한 줄에 사실이 여럿이면 막고, 까닭을 적으면 지나감', () => {
-  for (const text of ['기술 스택은 React 19 + TypeScript + Node 22', '대상은 한국 법인 1곳, 직원 80명', '3년 이상은 2년마다 1일 가산, 총 25일 한도', '직원이 신청하고 팀장이 승인한다', '승인 전에는 취소할 수 있다. 승인 뒤에는 못 한다', '스택 = React 19.3.1, TypeScript, Node 22']) {
+  for (const text of ['기술 스택은 React 19 + TypeScript + Node 22', '대상은 한국 법인 1곳, 직원 80명', '3년 이상은 2년마다 1일 가산, 총 25일 한도', '직원이 신청하고 팀장이 승인한다', '승인 전에는 취소할 수 있다. 승인 뒤에는 못 한다', '스택 = React 19.3.1, TypeScript, Node 22', '로그인과 구현 기반 = Google 로그인 및 React 사용']) {
     refused(draft(E(1), I(2, { text })), /#2 한 줄에 사실이 여럿/);
     passes(draft(E(1), I(2, { text, oneFact: '한 문서의 한 줄' })));
   }
 });
 
 test('한 사실인 줄은 까닭 없이 지나감', () => {
-  for (const text of ['인증 = OAuth 2.0 authorization code + PKCE', '육아휴직, 출산전후휴가 등은 출근으로 간주', '주말을 제외하고 센다', '직원 수 = 1,200명', '새 화면은 src/pages/ 아래 함수 컴포넌트(한 파일, 80줄 안팎)', '파일 이름은 규칙이 정하는 값을 따름']) {
+  for (const text of ['인증 = OAuth 2.0 authorization code + PKCE', '육아휴직, 출산전후휴가 등은 출근으로 간주', '주말을 제외하고 센다', '직원 수 = 1,200명', '새 화면은 src/pages/ 아래 함수 컴포넌트(한 파일, 80줄 안팎)', '파일 이름은 규칙이 정하는 값을 따름',
+    '잔여 연차와 신청 후 잔여 일수를 함께 표시', '화면 기술 = React 19 와 TypeScript', '대상 규모와 관할 = 한국 법인 직원 80명', '제출 오류 안내 = 오류 요약과 오류 필드 가까이에 오류 메시지를 제공', '파일 이름과 폴더의 규칙 = 저장소의 README 와 설정 파일이 정하는 값을 따름']) {
     passes(draft(E(1), I(2, { text })));
   }
+});
+
+// 2026-12-29 macOS 의 Codex 세션(251mx): 사실 둘을 "와" 와 "및" 으로 이은 줄이 그대로 확정 글에 실림
+test('이름 둘에 값 둘을 이은 가정은 짝지은 두 줄을 보이며 나누게 함', () => {
+  refused(draft(E(1), I(2, { text: '로그인과 구현 기반 = 기존 사내 포털의 Google 로그인 및 React/TypeScript 사용' })), /#2 한 줄에 사실이 여럿으로 보임\(이름 둘에 값 둘\)[^\n]*\(예: "로그인 = 기존 사내 포털의 Google 로그인", "구현 기반 = React\/TypeScript 사용"\)/);
 });
 
 test('가정에 답이 없는 줄이 들면 막음', () => {
@@ -1038,6 +1044,21 @@ test('결과가 보이지 않은 검색은 따로 셈: 확인 쪽, 오류, 앞�
     const got = codex(opened, ran(both, cutOut(head, tail)));
     assert.deepEqual([few(got.counter), few(got.blocked)], blocked ? [[], ['five six', 'seven six']] : [['five six', 'seven six'], []], why);
   }
+  // 2026-12-29 macOS 의 Codex 세션(251mx): 코드 실행이 확인 쪽을 받고 "결과 없음" 이라는 제 글만 내, 검색 일곱이 모두 본 것으로 세어짐. 안에서 돈 명령의 원래 출력은 따로 적혀 있음
+  const code = (queries, pages, said) => {
+    const [call, out] = ran('curl -sSL https://www.google.com/search?q=${encodeURIComponent(q)}', said);
+    call.payload.input = `const qs=${JSON.stringify(queries)}; ` + call.payload.input;
+    return [call].concat(queries.slice(0, pages.length).map((q, k) => ({ payload: { type: 'item_completed', item: { type: 'CommandExecution', command: ['/bin/zsh', '-lc', `curl -sSL 'https://www.google.com/search?q=${encodeURIComponent(q)}'`], aggregated_output: pages[k] } } })), out);
+  };
+  const two = ['five six', 'seven six'], none = 'five six: Search page received; no usable results\nseven six: Search page received; no usable results', plainly = (list) => two.filter((q) => list.some((w) => w.includes(q)));
+  for (const [why, pages, out, seen, blocked] of [['모두 확인 쪽', [JS, JS], none, [], two], ['하나만 확인 쪽', [FOUND, JS], 'https://b.example/y five', ['five six'], ['seven six']], ['모두 결과', [FOUND, FOUND], 'https://b.example/y five', two, []], ['가운데가 잘린 원래 출력', [JS.replace('var a;', 'a'.repeat(70000)), JS], 'https://b.example/y five', ['five six'], ['seven six']]]) {
+    const got = codex(opened, code(two, pages, out));
+    assert.deepEqual([plainly(got.counter), plainly(got.blocked), got.vague.length], [seen, blocked, 0], why);
+  }
+  // 원래 출력이 없으면 보았다고도 못 보았다고도 단정하지 않음
+  const vague = codex(opened, code(two, [], none));
+  assert.deepEqual([plainly(vague.counter), plainly(vague.vague), vague.blocked], [two, two, []]);
+  assert.deepEqual(few(codex(opened, ran(google + ' | sed -n p', 'https://b.example/y five')).vague), []);
   const early = codex(ran(google, FOUND), opened, ran(google.replace('five', 'seven'), FOUND));
   assert.deepEqual([few(early.words), few(early.counter)], [['five six', 'seven six'], ['seven six']]);
   assert.deepEqual(few(codex(ran(google, FOUND)).counter), ['five six'], '연 쪽이 기록에 없으면 가리지 않음');
@@ -1742,6 +1763,49 @@ test('법 전체를 받아 읽으면 하위 법령까지 잇고, 다 읽은 뒤�
   const both = lawAsk(PERIOD, [read, [decree, '제22조의 보존 대상 서류를 읽음']], { [act]: KEEPING, [decree]: '제22조(보존 대상 서류 등) ① 6. 휴가에 관한 서류' });
   assert.equal(both.code, 0, both.out);
   passes({ items: [I(1), P(2, { ...PERIOD, notLaw: '회사가 정할 일로 봄' })], noWeb: '웹 조사 불가: 연결 시간 초과' });
+});
+
+// 2026-12-29 Rocky 8 세션(251r): "보존 기간은 몇 년인지" 가 걸리자 번호를 바꾸고 "제42조의 3년 보존 대상으로 볼지" 로 다시 물어, 시행령 제22조가 정하는 것을 법에 없다고 적음
+const DECREE = '제22조(보존 대상 서류 등) ①법 제42조에서 "대통령령으로 정하는 근로계약에 관한 중요한 서류"란 다음 각 호의 서류를 말한다. <개정 2021.3.30>\n\n 1. 근로계약서\n\n 6. 휴가에 관한 서류\n\n 7. 삭제 <2014.12.9>\n\n제27조(임금대장) 1. 법 제43조제1항 단서에 따른 금액';
+test('보존을 묻는 문장을 바꿔도 법 검사를 이어 받고, 받아 둔 시행령이 정하면 옮길 줄을 보임', () => {
+  const act = LAW_URL('근로기준법'), decree = LAW_URL('근로기준법 시행령'), read = [act, '제42조는 계약 서류를 3년 보존. 휴가 기록은 명시 없음'];
+  const again = { text: '신청서 기록을 근로기준법 제42조의 3년 보존 대상으로 볼지?', notLaw: '법이 휴가 기록을 정하지 않아 회사가 고름' }, about = [3, 4, 5].map((n) => P(n, { text: '휴가 화면의 ' + n + '번째 색은?' }));
+  const closed = lawAsk(again, [read], { [act]: KEEPING }, about);
+  assert.equal(closed.code, 1, closed.out);
+  assert.match(closed.out, /#2 읽은 조문이 "보존" 을\(를\) 하위 법령에 맡김[^\n]*근로기준법 시행령 에서 그 대목을 읽음: node [^\n]*--find "보존"/);
+  // 시행령을 다른 말로 열어 둔 때: 받아 둔 글에서 그 조와 호를 찾음
+  const other = [decree, '제30조의 휴일을 읽음'], shown = lawAsk(again, [read, other], { [act]: KEEPING, [decree]: DECREE }, about);
+  assert.equal(shown.code, 1, shown.out);
+  assert.match(shown.out, /#2 "법이 정하지 않음" 이 아님\. 제42조 이\(가\) 맡긴 것을 받아 둔 근로기준법 시행령 제22조 이\(가\) 정함: “휴가에 관한 서류”/);
+  const row = JSON.parse(/바꾸고 묻지 않음: (\{.*?\})\. 들지 않으면/.exec(shown.out)[1]);
+  assert.deepEqual([row.kind, row.text, row.url], ['E', '신청서 기록의 보존 기간 = 3년', act]);
+  const moved = lawAsk(row, [read, other], { [act]: KEEPING, [decree]: DECREE }, about);
+  assert.doesNotMatch(moved.out, /법이 정하지 않음|하위 법령에 맡김/, '보인 줄은 그대로 지남');
+  const told = lawAsk(again, [read, [decree, '제22조의 “휴가에 관한 서류” 는 이 기록이 아님. 화면의 임시 저장본임']], { [act]: KEEPING, [decree]: DECREE }, about);
+  assert.equal(told.code, 0, told.out);
+});
+
+test('앞에서 걸린 보존 물음은 번호와 문장이 바뀌어도 이어 보고, 끝내 읽지 않으면 묻지 않고 가정으로 옮김', () => {
+  const act = LAW_URL('근로기준법'), make = (item, n) => ({ items: [I(1), P(n, item)], research: [{ items: [n], opened: [act], result: '제42조는 계약 서류를 3년 보존. 휴가 기록은 명시 없음' }] });
+  const file = draftFile(make({ text: '신청 기록의 보존 기간은 사내 규정으로 몇 년인지? (근로기준법 기록 조항은 아직 확인 못 함)' }, 2));
+  keep(path.dirname(file), act, KEEPING);
+  assert.match(run('ask', file).out, /#2 /);
+  let last = null, backs = 0;
+  for (const text of ['신청서 기록을 3년 보존으로 처리할지?', '신청 기록을 보존할지?', '신청 기록의 보존을 회사가 정할지?', '신청 기록의 보존 방침은?', '신청 기록을 보존할지?', '신청 기록을 보존할지?']) {
+    save(file, make({ text, notLaw: '법이 정하지 않아 회사가 고름' }, 7));
+    last = run('ask', file);
+    if (last.code === 0) break;
+    backs += 1;
+    assert.match(last.out, /#7 읽은 조문이 "보존" 을\(를\) 하위 법령에 맡김/, text);
+  }
+  assert.equal(last.code, 0, last.out);
+  assert.ok(backs >= 1 && backs < 6, String(backs));
+  assert.doesNotMatch(last.out, /\*\*#7\*\*/, '묻지 않음');
+  assert.match(last.out, /\| 7 \|[^\n]*법령이 정하는 값을 따름[^\n]*시행령에서 이것을 정하는 대목을 확인하지 않아/);
+});
+
+test('보존이라는 말이 들어도 화면의 일이거나 앞에서 걸린 적이 없으면 새 검사에 걸리지 않음', () => {
+  for (const text of ['임시 저장한 신청서를 보존할지?', '오류가 난 뒤 입력값을 화면에 보존할지?', '첨부 파일의 원본도 보존할지?']) passes(draft(E(1), P(2, { text })));
 });
 
 // 2026-12-28 Windows 세션(228w): 인용에서 빠진 '1년 미만 또는 출근율 80% 미만' 을 견준 뒤 가정에서 지워, 조건 없이 "1개월 개근 시 1일" 만 남음

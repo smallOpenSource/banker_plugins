@@ -1366,7 +1366,7 @@ const LACK = {
 };
 const DENIED = /본문에서[^\n]*(?:확인 안 됨|확인하지 못함)|본문에 없/, FILL = "backfill, copy data, bulk import, reading in batches", DUAL = "double write, shadow write, both databases";
 const wordy = (text, back = FILL) => text.replace(/자료 못 찾음\(세 그룹 본문에서 이중[^)]*\)/, `자료 못 찾음(찾은 말: ${DUAL})`).replace(/자료 못 찾음\(세 그룹 본문에서 배치[^)]*\)/, `자료 못 찾음(찾은 말: ${back})`).replace(/^- "자료 못 찾음" 관행.*\n/m, "");
-const hitsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (\S+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
+const hitsIn = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (\S+) \| (https:\S+)\n(?: {2}앞: .*\n)? {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
 const LOOK = /^"자료 못 찾음" 이라고 적은 적이 있는 방법을 부르는 말이 받은 글에 있음\./, WORK_OF = { GitHub: "incrementally copy data", Shopify: "reading each table", Stripe: "Bulk data import" };
 // "dual write" 의 write 하나만 든 줄. 두 곳에 쓴다는 말이 아니다
 const STOPS = /you stop writes/, noteStops = (dir, out) => hitsIn(out).filter((h) => STOPS.test(h.quote)).forEach((h) => more(dir, [h.id, "stop writes", "다름"]));
@@ -1448,6 +1448,23 @@ test("못 찾았다는 방법의 이름이 받은 쪽의 기능 목록에 있으
   assert.equal(sent(check().stdout), sent(end.stdout), "되풀이해도 같음");
   assert.match(readFileSync(file, "utf8"), fact);
 }, NAMED_METHOD.pages));
+
+// 2026-12-29 Windows 의 Claude Code 세션(251w): 도구가 저절로 하는 되돌림을 "되돌릴 때 원래대로 복원한다" 는 그룹의 관행으로 올림
+const SELF_DONE = "A rollback moves it back, and the migration needs no step of its own for this.";
+const SELF_METHOD = { ...NAMED_METHOD, pages: { ...NAMED_METHOD.pages, [PGROLL]: NAMED_METHOD.pages[PGROLL].replace("\n\nThis greatly simplifies", () => `\n\nswap_columns moves that name onto the constraint. ${SELF_DONE} We rehearse it on staging.\n\nThis greatly simplifies`) } };
+test("못 찾았다는 방법의 줄은 앞뒤 문장과 함께 보이고, 도구가 저절로 하는 일을 같음으로 적으면 바꿀 줄을 보임", () => withPages(SELF_METHOD.text, ({ dir, check }) => {
+  const r = check(), id = new RegExp(`^([0-9a-f]{6}) \\| pgroll \\| \\S+\n {2}앞: swap_columns moves that name onto the constraint\\.\n {2}구절: ${SELF_DONE}\n {2}뒤: We rehearse it on staging\\.$`, "m").exec(r.stdout)?.[1];
+  assert.ok(id, r.stdout);
+  assert.match(r.stdout, /도구나 헬퍼가 저절로 하는 뒤처리라 사람이 할 일이 없음/);
+  hitsIn(r.stdout).filter((h) => h.id !== id).forEach((h) => more(dir, [h.id, h.quote.split(" ").slice(0, 2).join(" "), "다름"]));
+  more(dir, [id, "rollback", "같음"]);
+  const back = check().stdout, line = new RegExp(`이 줄로 바꿈: (${id} \\| rollback \\| 다름 \\| [^.]+)\\.`).exec(back)?.[1];
+  assert.ok(line, back);
+  more(dir, line.split(" | "));
+  assert.doesNotMatch(check().stdout, new RegExp(id), "보인 줄 그대로 지남");
+  more(dir, [id, "rollback", "같음", "We rehearse it"]);
+  assert.match(check().stdout, /^받은 글이 말한다고 적은 방법 1개가/, "사람이 하는 일이라는 말이 옆에 있음");
+}, SELF_METHOD.pages));
 
 test("기능 목록의 줄을 같음으로 고치면 근거 표에 넣을 줄을 보이고, 고치지 않으면 두 번 뒤에 답이 그 줄을 알림", () => {
   withPages(NAMED_METHOD.text, ({ dir, check }) => {
@@ -1735,7 +1752,7 @@ function toEnd(dir, check, hit = (q) => [q.split(" ").slice(0, 3).join(" "), "�
   }
   assert.fail(`끝나지 않음\n${seen.pop()}`);
 }
-const hitsAll = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (.+) \| (https:\S+)\n {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
+const hitsAll = (out) => [...out.matchAll(/^([0-9a-f]{6}) \| (.+) \| (https:\S+)\n(?: {2}앞: .*\n)? {2}구절: (.*)$/gm)].map(([, id, group, url, quote]) => ({ id, group, url, quote }));
 
 test("검색을 한 번도 하지 않은 조사는 두 번까지 검색을 청하고, 끝내 하지 않으면 스크립트가 하지 않음으로 적음", () => withPages(joined(RAILS.text), ({ dir, file }) => {
   const first = recorded(dir, file);
@@ -1972,6 +1989,12 @@ test("반대 근거의 검색은 결과를 보았고 쪽을 연 뒤에 한 것�
   const first = { words: ["zero downtime blog"], blocked: ["replica incident"] };
   for (const hunt of [{ blocked: ["zero downtime"] }, first]) assert.equal(said("찾지 않음(Google이 JavaScript 확인 페이지를 반환함)", hunt), "");
   assert.match(said("찾지 않음(범위 밖)", { words: ["a b", "c issue"], counter: ["c issue"], blocked: ["e f"] }), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*검색한 말: "c issue"\. 이 가운데/);
+  // 251mx: 결과를 보았는지 가릴 수 없는 검색뿐이면 결과가 없었다는 칸을 받고, 고치라고 할 때는 확인 쪽을 받은 때의 칸도 보임
+  const vague = { words: ["c issue"], counter: ["c issue"], vague: ["c issue"] };
+  for (const cell of ["찾지 않음(검색 쪽에 읽을 결과가 없었음)", "찾지 않음(확인 페이지)", "찾지 못함(c issue)"]) assert.equal(said(cell, vague), "", cell);
+  assert.match(said("찾지 않음(시간 제약)", vague), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*시간 제한은 없음\. 그 관행이 실패한 사례를 지금 한 번 검색해/);
+  assert.equal(said("찾지 않음(확인 페이지)", { words: ["c issue"], counter: ["c issue"], blocked: ["e f"] }), "");
+  assert.match(said("찾지 않음(범위 밖)", { words: ["c issue"], counter: ["c issue"] }), /결과 대신 확인 쪽만 왔을 때만 적음: "찾지 않음\(<도구가 낸 오류>\)", "찾지 않음\(봇 확인 쪽: <그 쪽의 글>\)"$/);
   assert.match(said("찾지 않음(범위 밖)", { words: ["zero downtime blog"] }), /^공통 관행 1번째 줄: 검색을 했는데[^\n]*시간 제한은 없음\. 그 관행이 실패한 사례를 지금 한 번 검색해/, "첫 자료를 찾은 검색을 보이지 않음");
   assert.match(said("찾지 못함(replica incident)", first), /^공통 관행: 검색이 봇 확인 쪽이나 오류를 내 결과가 없었는데 "찾지 못함" 으로 적음: "replica incident"\. "찾지 않음\(봇 확인 쪽: [^\n]*$/);
   assert.match(said("찾지 못함(검색어: zero downtime blog; 1차 사례 없음)", first), /^공통 관행: 첫 자료를 찾은 검색을 반대 근거로 적음: "zero downtime blog"\. [^\n]*지금 한 번 검색해 결과를 적음\([^)]*\)$/);
