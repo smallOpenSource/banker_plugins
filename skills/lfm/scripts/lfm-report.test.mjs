@@ -2149,6 +2149,59 @@ test("검색 결과를 파일로만 받고 읽지 않았으면 그 파일을 읽
   });
 });
 
+// 2026-12-28 macOS 의 Codex 세션(222mx): curl -o /tmp/... 가 저장에 실패하자 fetch 를 부르지 않고 clean 으로 "조사 못 함" 을 냄
+test("받은 쪽을 저장하지 못했거나 응답이 왔는데 fetch 로 받지 않았으면 두 번까지 돌려보내고, 망이 끊겼으면 바로 끝냄", () => {
+  const LOST = "curl: (56) Failure writing output to destination, passed 1369 returned 4294967295", DEAD = "curl: (6) Could not resolve host: x.example", GOOGLE = "https://www.google.com/search?q=a", A = "https://a.example/doc.md?plain=1", B = "https://b.example/how";
+  const to = (url) => `curl -sSL '${url}' -o /tmp/x`, REASON = "받은 것을 저장하지 못함(curl: (56) Failure writing output to destination)";
+  const goes = ({ rows, next = [], opened = "" }, look) => {
+    const home = mkdtempSync(join(tmpdir(), "lfm-unsaved-")), day = join(home, "sessions", "2026", "12", "29"), env = { ...ENV, CODEX_HOME: home, CODEX_THREAD_ID: "t-1" };
+    const made = spawnSync(process.execPath, [script, "new", "리허설", ...next], { env, encoding: "utf8" }), dir = newDir(made);
+    try {
+      mkdirSync(day, { recursive: true });
+      writeFileSync(join(day, "rollout-x-t-1.jsonl"), [["node lfm-report.mjs new", dir], ...rows].flatMap(([cmd, out], i) => [
+        { payload: { type: "custom_tool_call", call_id: `c${i}`, name: "exec", input: `const r = await tools.exec_command({cmd:${JSON.stringify(cmd)}});` } },
+        { payload: { type: "custom_tool_call_output", call_id: `c${i}`, output: [{ type: "input_text", text: "Script completed\nOutput:\n" }, { type: "input_text", text: `${out}\n` }] } }]).map((r) => JSON.stringify(r)).join("\n"));
+      if (opened) writeFileSync(join(dir, "raw-opened.tsv"), opened);
+      look(() => spawnSync(process.execPath, [script, "clean", dir, "lfm.md"], { env, encoding: "utf8" }), dir, made);
+    } finally { rmSync(home, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true }); }
+  };
+  const twice = (clean, dir, urls) => {
+    for (let i = 0; i < 2; i += 1) {
+      const r = clean();
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.ok(existsSync(dir) && /^폴더를 아직 지우지 않음\. /.test(r.stdout) && !r.stdout.includes("보낼 글"), r.stdout);
+      assert.ok(r.stdout.includes(`할 일] 쪽을 이 명령으로 받아 `) && r.stdout.includes(` fetch "${dir}" ${urls.map((u) => `"${u}"`).join(" ")}\n`) && r.stdout.includes(` check "<결과 파일>" "${dir}"\n`), r.stdout);
+    }
+    const end = clean();
+    assert.ok(end.status === 0 && !existsSync(dir), end.stdout);
+    return end.stdout;
+  };
+  // 저장 실패만. 그 글에는 "웹 조사 불가" 로 바꾸라는 말이 없음
+  goes({ rows: [[`${to(GOOGLE)}; ${to(A)}`, `${LOST}\n${LOST}`]] }, (clean, dir, made) => {
+    assert.ok(made.stderr.includes(` fetch "${dir}" "<주소>" --find "<찾을 말>"`), made.stderr);
+    const out = twice(clean, dir, [A]);
+    assert.ok(sent(out).startsWith(`전문가 작업 방식 조사 못 함: ${REASON}\n- https://a.example/doc.md: ${REASON}`), out);
+    assert.doesNotMatch(out, /웹 조사 불가|읽지 못함/);
+  });
+  // 저장 실패와 연결 실패가 섞임: 연결되지 않은 주소는 다시 받게 하지 않음
+  goes({ rows: [[to(A), LOST], [to(B), DEAD]] }, (clean, dir) => assert.ok(sent(twice(clean, dir, [A])).includes(`${REASON}\n- https://a.example/doc.md: ${REASON}\n- https://b.example/how: ${DEAD}`)));
+  // 검색만 저장하지 못함, 화면에만 받음
+  goes({ rows: [[to(GOOGLE), LOST]] }, (clean, dir) => assert.ok(sent(twice(clean, dir, ["<공식 문서나 원본 저장소의 주소>"])).includes(REASON)));
+  goes({ rows: [[`curl -sSL ${B}`, "<html><body>글</body></html>"]] }, (clean, dir) => assert.match(sent(twice(clean, dir, [B])), /연 쪽에서 본문을 받지 못함/));
+  // 다른 스킬이 부름: 마지막 줄이 그 스킬의 다음 단계로 바로 보내지 않음
+  goes({ rows: [[to(A), LOST]], next: ["--next", "2단계로 감"] }, (clean, dir) => {
+    const { stdout } = clean();
+    assert.ok(stdout.includes("\n[다음 할 일] 쪽을 이 명령으로 받아") && /지금 할 일: 위의 \[다음 할 일\]\.[^\n]*2단계로 감\n$/.test(stdout), stdout);
+    clean();
+    assert.match(clean().stdout, /\[넘길 글\]\n전문가 작업 방식 조사 못 함: 받은 것을 저장하지 못함[^]*지금 할 일: 2단계로 감\n$/);
+    assert.ok(!existsSync(dir));
+  });
+  // 바로 끝남: 망이 끊김, fetch 가 응답을 받음
+  for (const [rows, opened, reason] of [[[[to(A), DEAD], [to(B), "curl: (7) Failed to connect to b.example port 443"]], "", "연 쪽에서 본문을 받지 못함"], [[[to(A), LOST]], `${A}\tHTTP 403\n`, "연 쪽에서 본문을 받지 못함"], [[], "", "결과를 검사한 기록이 없음"]]) {
+    goes({ rows, opened }, (clean, dir) => { const r = clean(); assert.ok(r.status === 0 && !existsSync(dir) && sent(r.stdout).startsWith(`전문가 작업 방식 조사 못 함: ${reason}\n`), r.stdout); });
+  }
+});
+
 test("절과 칸이 빠진 파일도 다섯 번 뒤에는 죽지 않고 글을 냄", () => {
   for (const text of ["", "# 전문가 작업 방식: X\n", GOOD.replace(/## 한계[^]*$/, ""), GOOD.replace(/\| 원문 구절/g, "| 구절"), GOOD.replace(/## 계획 적용 항목[^]*?(?=## 한계)/, "")]) {
     withPages(text, ({ dir, check }) => {
