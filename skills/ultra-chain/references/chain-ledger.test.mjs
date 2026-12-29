@@ -1497,6 +1497,7 @@ function approvedRun() {
   const dir = runUpTo("mock");
   mkdirSync(join(dir, "mock", "expected", "web"));
   for (const [name, body] of [["a.stdout", "a\n"], ["a.stderr", "\n"], ["web/home.json", "{}"]]) expectedFile(dir, name, body);
+  writeFileSync(join(dir, "mock", "index.html"), "<pre>a</pre>");
   return { dir, approved: say(dir, "mock", "done") };
 }
 function toVisual(dir) {
