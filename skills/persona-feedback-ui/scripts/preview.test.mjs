@@ -158,10 +158,10 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
   });
 
   test('a shared name called unrelated without a reason is asked for again', SLOW, async () => {
-    const dir = runWith([item('S01-1', ['a', '#task-sort'], [edit('id="task-sort">', 'id="task-sort" data-extra="1">', 'template')]), item('S01-2', ['a', '#task-clear'], [rule('.toolbar .gap { flex: 1; }', '[data-extra] { opacity: .5; }')])]);
+    const dir = runWith([item('S01-1', ['a', '#task-sort'], [edit('<button class="btn" id="task-sort">', '<button class="btn extra" id="task-sort">', 'template')]), item('S01-2', ['a', '#task-clear'], [rule('.toolbar .gap { flex: 1; }', '.extra { opacity: .5; }')])]);
     const left = async () => Number(/판정할 후보 (\d+)건/.exec((await ok(dir, 'candidates')).out)[1]), all = await left(), names = read(dir, 'previews/candidates.json').candidates;
     const judged = (why) => change(dir, 'previews/cross-probes.json', (c) => { c.candidates = names.map((x) => ({ ...x, verdict: 'unrelated', why, probeIds: [] })); });
-    assert.ok(all > 0);
+    assert.deepEqual(names.filter((x) => x.token === 'extra').map((x) => [x.writer, x.reader]), [['S01-1', 'S01-2'], ['S01-2', 'S01-1']]);
     judged('없음');
     assert.equal(await left(), all);
     judged('이름만 같음');

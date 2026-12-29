@@ -152,17 +152,24 @@ describe('the briefing in a browser', { skip: SKIP, timeout: 600000 }, () => {
   }));
 
   test('on a narrow page the keys scroll to the words below before they move on, and the others move at once', () => briefing(async (r) => {
-    const top = () => r.page.run(() => document.scrollingElement.scrollTop);
-    await r.page.press('PageDown');
-    await r.until(async () => await top() > 0, 'the page scrolls');
-    assert.equal(await r.count(), '2 / 10');
-    await r.page.run(() => scrollTo(0, document.scrollingElement.scrollHeight));
+    const top = () => r.page.run(() => document.scrollingElement.scrollTop), end = await r.page.run(() => document.scrollingElement.scrollHeight - innerHeight);
+    await r.page.press('ArrowDown');
+    assert.deepEqual([await r.count(), await top()], ['2 / 10', 40]);
+    let presses = 0;
+    for (; await top() < end - 1 && presses < 9; presses++) await r.page.press('PageDown');
+    assert.ok(presses > 0 && presses < 9, `${presses} presses to ${end}`);
+    assert.equal(await r.count(), '2 / 10', 'the words below come first');
     await r.page.press('PageDown');
     assert.deepEqual([await r.count(), await top()], ['3 / 10', 0]);
     await r.page.press('ArrowUp');
     assert.equal(await r.count(), '2 / 10', 'nothing is above');
+    // the other keys move at once, and what was scrolled before does not go on below the top of the new slide
+    await r.page.press('PageDown');
+    assert.ok(await top() > 0);
     await r.page.press('ArrowRight');
     assert.equal(await r.count(), '3 / 10');
+    const tops = await r.page.run(async () => { const list = []; for (const from = performance.now(); performance.now() - from < 500;) { list.push(document.scrollingElement.scrollTop); await new Promise((f) => { requestAnimationFrame(f); }); } return list; });
+    assert.deepEqual([...new Set(tops)], [0]);
   }, { hash: '#2', viewport: { ...WIDE, w: 800, h: 600 } }));
 
   test('a window that the keyboard opened gives its button back, and one that the mouse opened does not', () => briefing(async (r) => {

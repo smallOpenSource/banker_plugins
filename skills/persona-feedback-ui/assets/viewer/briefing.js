@@ -238,16 +238,21 @@
   document.addEventListener('fullscreenchange', () => { $('full').textContent = document.fullscreenElement ? '전체 화면 끝내기' : '전체 화면'; });
   const MOVE = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ' ': 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 };
   const UP_DOWN = ['ArrowDown', 'PageDown', ' ', 'ArrowUp', 'PageUp'];
-  /** Whether a narrow page, whose words stand below the screens, has more to show that way. */
-  function scrolls(way) { const { scrollTop, scrollHeight } = document.scrollingElement; return innerWidth <= 860 && (way > 0 ? scrollTop + innerHeight < scrollHeight - 1 : scrollTop > 1); }
+  /** Scrolls a narrow page, whose words stand below the screens, and tells whether there was more to show that way. The
+   *  browser would scroll smoothly, and go on with that on the next slide when a key came before the end. */
+  function scrolled(key, way) {
+    if (innerWidth > 860 || !UP_DOWN.includes(key)) return false;
+    const page = document.scrollingElement, from = page.scrollTop, seen = innerHeight - document.querySelector('footer').offsetHeight;
+    scrollBy({ top: way * (key.startsWith('Arrow') ? 40 : Math.max(seen - 40, 40)), behavior: 'instant' });
+    return Math.abs(page.scrollTop - from) >= 1;
+  }
   addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]') || e.ctrlKey || e.altKey || e.metaKey) return;
     if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button, a')) return; // it presses the button that has the focus
     if (e.key in MOVE) {
       const way = e.key === ' ' && e.shiftKey ? -1 : MOVE[e.key];
-      if (UP_DOWN.includes(e.key) && scrolls(way)) return; // the browser scrolls
       e.preventDefault();
-      show(at + way);
+      if (!scrolled(e.key, way)) show(at + way);
     } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); show(e.key === 'Home' ? 0 : slides.length - 1); }
   });
   addEventListener('click', (e) => { if (e.detail && !document.querySelector('dialog[open]')) document.activeElement?.blur(); }); // after the mouse, the space bar and Enter go to the next slide
