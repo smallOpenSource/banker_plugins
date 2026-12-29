@@ -37,7 +37,7 @@ test("nothing from outside the repo, a tool's folder, a file with a secret, or o
   writeFileSync(join(root, "out.txt"), "outside\n");
   put(".omc/plans/p.md", "the author's plan\n");
   put(".git/config", "x\n");
-  put("key.txt", "a\n-----BEGIN RSA PRIVATE KEY-----\nabc\n");
+  put("key.txt", ("a\n-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n"));
   put("cp949.txt", Buffer.from([0xb0, 0xa1, 0x0a]));
   put("nul.bin", "a\0b\n");
   for (const path of ["../out.txt", join(root, "out.txt"), ".omc/plans/p.md", ".git/config", "key.txt", "cp949.txt", "nul.bin"]) assert.equal(cited(`${path}:1`), null, path);
