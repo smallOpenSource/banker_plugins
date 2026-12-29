@@ -48,14 +48,14 @@ function clipNotes(m) {
   return notes;
 }
 
-export const BRIEF = `말소리가 너무 짧아(${LIMITS.brief}초 미만) 크기를 재지 못함. 합칠 때 크기를 맞추지 않으므로 들어 봄`;
+export const BRIEF = `소리가 너무 짧아(${LIMITS.brief}초 미만) 크기를 재지 못함. 합칠 때 크기를 맞추지 않으므로 들어 봄`;
 /** 말소리가 너무 작거나 크면 알림. 합칠 때 키우면 잡음도 함께 커짐. */
 function voiceNotes(heard) {
   if (soundState(heard) === 'short') return [BRIEF];
   const { lufs } = heard;
   const off = LIMITS.voice - lufs;
   if (Math.abs(off) <= LIMITS.voiceGap) return [];
-  return [`말소리가 ${off > 0 ? '작음' : '큼'}: ${lufs} LUFS. 합칠 때 ${off > 0 ? '+' : ''}${off.toFixed(1)}dB 로 맞춤. ${off > 0 ? '잡음도 함께 커지므로 들어 보고 거슬리면 다시 받음' : '소리가 깨졌는지 들어 봄'}`];
+  return [`소리가 ${off > 0 ? '작음' : '큼'}: ${lufs} LUFS. 합칠 때 ${off > 0 ? '+' : ''}${off.toFixed(1)}dB 로 맞춤. ${off > 0 ? '잡음도 함께 커지므로 들어 보고 거슬리면 다시 받음' : '소리가 깨졌는지 들어 봄'}`];
 }
 
 /** 튄 한 장을 바로 앞 장으로 덮는 cover 항목. 그대로 edits.json 에 옮길 수 있음. */
@@ -142,6 +142,9 @@ const marksOf = (s) => [...s.flashes, ...s.jumps, ...s.cuts, ...s.blacks.map((b)
 const drawn = (file, m, out) => sheet(file, { frames: m.seen.frames, fps: m.seen.fps, w: m.w, h: m.h }, marksOf(m.seen), out);
 const values = (m) => ({ ...(m.seen && { size: `${m.w}x${m.h}`, fps: m.fps, seconds: Number((m.seen.frames / m.seen.fps).toFixed(3)) }), ...(m.heard && { lufs: m.heard.lufs, peak: m.heard.peak, soundSeconds: Number(m.heard.seconds.toFixed(3)) }) });
 
+/** 할 일의 끝에 붙임. 잰 값은 크기뿐이라 무슨 소리인지는 모름. */
+const unheard = (list) => (list.some((v) => v?.lufs !== undefined && soundState({ ...v, seconds: v.soundSeconds }) !== 'none') ? '. 소리가 들어 있으나 무엇인지(말소리, 음악, 효과음)는 도구가 가리지 못함. 무엇이 있다거나 없다고 하지 않고 사용자에게 들어 달라고 함' : '');
+
 function printed(name, { hits, notes }) {
   for (const h of hits) console.log(`걸림 ${name}: ${h}`);
   for (const n of notes) console.log(`알림 ${name}: ${n}`);
@@ -159,8 +162,8 @@ export async function inspectFinal(file, folder) {
   const judged = judgeFinal(m, m.heard ?? { lufs: -70, peak: -99 }, info);
   printed(path.basename(file), judged);
   const view = await drawn(file, m, path.join(folder, `${path.basename(file, path.extname(file))}.jpg`));
-  const bad = judged.hits.length;
-  return { code: bad ? CODE.fix : CODE.ok, reason: bad ? `걸림 ${bad}건` : '걸림 없음', next: bad ? 'edits.json 을 고치고 merge 를 다시 돌림' : '모음 그림을 봄', ...judged, values: values(m), sheet: view };
+  const [bad, told] = [judged.hits.length, values(m)];
+  return { code: bad ? CODE.fix : CODE.ok, reason: bad ? `걸림 ${bad}건` : '걸림 없음', next: bad ? 'edits.json 을 고치고 merge 를 다시 돌림' : `모음 그림을 봄${unheard([told])}`, ...judged, values: told, sheet: view };
 }
 
 async function inspectFile(file) {
@@ -178,7 +181,7 @@ async function inspectFile(file) {
 function done(items) {
   const bad = items.reduce((n, x) => n + x.hits.length, 0);
   const next = bad ? '걸린 곳을 모음 그림으로 보고, 다시 받을지(fix) 편집할지(edits.json) 정함' : '모음 그림을 열어 look 에 적은 곳을 한 장씩 봄';
-  return { code: bad ? CODE.fix : CODE.ok, reason: bad ? `걸림 ${bad}건` : '걸림 없음', next, items };
+  return { code: bad ? CODE.fix : CODE.ok, reason: bad ? `걸림 ${bad}건` : '걸림 없음', next: next + unheard(items.map((x) => x.values)), items };
 }
 
 function imageItem(slot, file, kit) {
