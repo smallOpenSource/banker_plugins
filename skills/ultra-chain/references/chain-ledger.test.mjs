@@ -1165,6 +1165,13 @@ test("the user's --skip, their own words and a closed web are taken at once, and
   assert.match(skipOf(given, "visual", "없음"), /이유가 있어야 합니다/);
   assert.equal(skipOf(given, "visual"), "");
   assert.ok(!("unasked" in readEvents(given).events.at(-1)));
+  // left out of init, it still stands in the arguments the run kept
+  const kept = runUpTo("preflight", { auto: true });
+  writeFileSync(join(kept, "task.md"), "--auto --boxes=none --skip=research mock 서버를 더함\n마감일을 더하고 --skip=visual 도 설명함\n");
+  assert.match(showOf(kept).now, /--stage research --status skipped --reason "--skip=research"`/);
+  assert.equal(skipOf(kept, "research", "사용자 --skip=research"), "");
+  for (const stage of ["mock", "visual"]) assert.ok(!showOf(kept).now.includes(`--stage ${stage}`) && skipOf(kept, stage), `${stage} is a word of the task`);
+  assert.match(skipOf(runUpTo("preflight", { auto: true }), "research", "사용자 --skip=research"), /받은 --skip: 없음/);
   const web = runUpTo("preflight", { auto: true });
   assert.match(skipOf(web, "research", "작은 작업"), /웹 조사를 정말 할 수 없었으면 까닭에 "웹 조사 불가: <오류>" /);
   assert.match(skipOf(web, "research", "웹 조사 불가: <오류>"), /지금 2번째/, "the form itself is no error");

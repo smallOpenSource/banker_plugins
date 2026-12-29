@@ -480,9 +480,15 @@ function checkGate(dir, event, meta) {
 const SKIP_BACKS = 2;
 const NO_WEB = /웹 조사 불가: (?!<오류>)\S|웹 도구가 꺼짐/;
 const USER_SAID = /사용자 말: ["“'](?!<)[^"”']*[^\s"”'][^"”']*["”']/;
+// The user's --skip: as init got it, and as it stands in the first line of task.md (the arguments as given), since some
+// runs left it out of init.
+function skipsOf(dir, meta) {
+  const [args] = hasFile(dir, "task.md") ? decodeText(readFileSync(join(dir, "task.md"))).split(/\r?\n/) : [""];
+  return [...new Set([...(meta.skip ?? []), ...[...args.matchAll(/--skip[= ]([a-z]+(?: ?, ?[a-z]+)*)/g)].flatMap((m) => m[1].split(/ ?, ?/)).filter((s) => CAN_SKIP.includes(s))])];
+}
 function maySkip(dir, { stage, reason = "", summary = "" }, meta) {
   const said = `${reason}\n${summary}`;
-  if (meta.skip?.includes(stage) || (meta.auto !== true && USER_SAID.test(said))) return true;
+  if (skipsOf(dir, meta).includes(stage) || (meta.auto !== true && USER_SAID.test(said))) return true;
   return stage === "research" && NO_WEB.test(`${said}\n${hasFile(dir, "01-research.md") ? readFileSync(join(dir, "01-research.md"), "utf8") : ""}`);
 }
 const skipBacks = (events, stage) => events.filter((e) => e.stage === stage && e.skipBack).length;
@@ -501,7 +507,7 @@ function checkSkip(dir, event, meta) {
   const now = nowLine(dir);
   if (summarize(events).current === "research" && onlyLfm(missingOf(dir, "research", events))) countBack(dir, events);
   appendLine(dir, { t: new Date().toISOString(), stage, status: "note", skipBack: nth });
-  throw new UsageError(`${stage} 의 skipped 를 기록하지 않았습니다. 사용자가 --skip 으로 빼라고 한 단계가 아닙니다(받은 --skip: ${meta.skip?.join(", ") || "없음"}). `
+  throw new UsageError(`${stage} 의 skipped 를 기록하지 않았습니다. 사용자가 --skip 으로 빼라고 한 단계가 아닙니다(받은 --skip: ${skipsOf(dir, meta).join(", ") || "없음"}). `
     + "작은 작업이라는 것, CLI 라는 것, 기계 대조가 같다는 것은 건너뛸 까닭이 아닙니다.\n"
     + `[지금 할 일] ${now}\n`
     + `${[SKIP_WAYS[stage], meta.auto === true ? "" : '사용자가 이 단계를 빼라고 했으면 까닭에 사용자 말: "<그 말 그대로>" 를 적음'].filter(Boolean).map((s) => `${s}. `).join("")}`
@@ -932,7 +938,7 @@ function stageNow(dir, id, meta, events) {
     mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id), lacks: (file) => missing.includes(file) })}${id === "preflight" ? "" : flagsNote(meta, id)}`;
 }
 
-const beginNow = (dir, id, meta) => `지금 할 일 하나: ${meta.skip?.includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
+const beginNow = (dir, id, meta) => `지금 할 일 하나: ${skipsOf(dir, meta).includes(id) ? `${ledgerCommand(dir, id, "skipped")} --reason "--skip=${id}"\`` : `${ledgerCommand(dir, id, "started")}\``}`;
 
 export function nowLine(dir) {
   const meta = readRun(dir);
