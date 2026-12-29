@@ -86,12 +86,16 @@ test("the interview already called: the table of lfm to put right, never the cal
   const third = c.stop();
   assert.match(third, /\{"failed": "lfm 의 검사를 마치지 못함\(고칠 것 \d+개\)", "opened": \[/);
   assert.match(third, /확인하지 못한 조사는 못 한 조사로 적음/);
+  const again = c.stop();
+  assert.match(again, /lfm 을 두고 이어 감[^\n]*앞에서도 이 일을 청했음[^\n]*3\/5\)$/);
+  const other = c.stop();
+  assert.match(other, /lfm 을 더 고치지 않고[^\n]*앞에서도 이 일을 청했음[^\n]*4\/5\)$/);
+  for (const text of [second, third, again, other]) assert.doesNotMatch(text, /멈추려면|SKILL\.md 의 "멈추는 조건"/, "no way out is told that the ledger would refuse");
   const fourth = c.stop();
   assert.match(fourth, /^[^\n]*지금은 2\/9 모호성 제거\. 지금 할 일 하나: 여기서 멈춤을 기록함\. `node "[^"]+" event "[^"]+" --stage interview --status stopped --reason "<까닭>"`[^\n]*산출물을 지어내지 않음[^\n]*chain-final\.mjs/);
-  for (const text of [first, second, third, fourth]) assert.doesNotMatch(text, /Skill\("banker:/, "no skill is called again");
-  assert.equal(new Set([first, second, third, fourth]).size, 4);
-  assert.match(c.stop(), /4\/5\)$/);
-  assert.match(c.stop(), /여기서 멈춤을 기록함[^\n]*5\/5\)$/);
+  for (const text of [first, second, third, again, other, fourth]) assert.doesNotMatch(text, /Skill\("banker:/, "no skill is called again");
+  assert.equal(new Set([first, second, third, again, other, fourth]).size, 6);
+  assert.match(fourth, /5\/5\)$/);
   assert.equal(c.giveUp().code, 0, "the stop the hook asks for is taken");
   const answer = c.node(FINAL, [c.dir]).stdout;
   assert.match(answer, /\[보낼 글\]\nSTOPPED\(모호성 제거: 검사 15개를 고치지 못함\)/);
@@ -138,14 +142,14 @@ test("a search among the things to put right: whether the tool is there is said 
   assert.ok(readFileSync(LFM, "utf8").includes("웹 검색이 한 번도 없음"), "the words lfm's check says it with");
 });
 
-test("Codex has no Stop hook: `show` and the refused stops alone give the same ways, and the third stop is taken", () => {
+test("Codex has no Stop hook: `show` and the refused stops alone give the same ways, one after the other", () => {
   const c = chain("interview", { codex: true }), { folder, items } = stuckInLfm(c);
   assert.match(c.now(), /ultra-interview 는 이미 불렀으니 다시 부르지 않고 이어 함\. lfm 은 이미 불렀으니/);
-  const [first, second] = [c.giveUp(), c.giveUp()];
-  assert.deepEqual([first.code, second.code], [2, 2]);
+  const [first, second, third] = [c.giveUp(), c.giveUp(), c.giveUp()];
+  assert.deepEqual([first.code, second.code, third.code], [2, 2, 2]);
   assert.match(first.err, /마지막 검사가 돌려보낸 것/);
   assert.ok(second.err.includes(`clean "${folder}"`) && second.err.includes(`final "${items}" --auto --nested`), second.err);
-  assert.equal(c.giveUp().code, 0);
+  assert.match(third.err, /lfm 을 두고 이어 감/);
 });
 
 test("the research stage: an lfm that stands still is gone on with and ended the same way", () => {
@@ -190,4 +194,96 @@ test("a call before the stage began, of a sub-agent, or in a record nobody can r
   assert.equal(readHand(0, { env: { CLAUDE_CODE_SESSION_ID: ME, CLAUDE_CONFIG_DIR: join(tmp, "none") } }), null);
   writeFileSync(c.record, '{"timestamp": "cut');
   assert.match(c.stop(), /`Skill\("banker:ultra-interview"\)` 을 부름/);
+});
+
+// ── the interview that can still go on ───────────────────────────────────────
+
+const todo = (err) => /\[지금 할 일\] (.*)/.exec(err)[1];
+const REPO = { items: [1, 2], opened: ["README.md", "bin/todo.mjs"], result: "저장소 내부만 읽음. 자료는 JSON 배열" };
+const ITEMS = [{ n: 1, kind: "I", text: "옵션 이름 = --due", basis: "요청 문장" }, { n: 2, kind: "I", text: "값 형식 = YYYY-MM-DD", basis: "요청 문장" }];
+const UNCALLED = [{ failed: "전문가 작업 방식 조사 생략: 저장소 내부 CLI 기능. --skip=research 와 맞춰 lfm 을 부르지 않음", opened: [] }];
+/** An interview called, its item file written as `draft`, and its `final` run once. */
+function interviewed(draft, opts) {
+  const c = chain("interview", opts);
+  skill(c, "ultra-interview");
+  const items = runs(c, INTERVIEW, "new", "--auto", "--nested");
+  const final = (more) => { writeFileSync(items, JSON.stringify({ ...draft, ...more })); return runs(c, INTERVIEW, "final", items, "--auto", "--nested"); };
+  return { c, items, final, said: final({}) };
+}
+
+test("the run of 2026-12-29 (235w): lfm never called, a stop asked for again and again: refused each time with another way, down to one that ends", () => {
+  const { c, items, final, said } = interviewed({ research: [REPO], masters: UNCALLED, items: ITEMS });
+  assert.match(said, /^고칠 것 1건/);
+  assert.match(final({ noWeb: "조사 안 함: 외부 관행이 답할 항목이 없는 기능" }), /^고칠 것 1건/);
+  const first = c.giveUp();
+  assert.equal(first.code, 2);
+  assert.match(todo(first.err), /다음 차례는 lfm 임\. `Skill\("banker:lfm"\)` 을 부름\. 인자: 요청의 분야 --no-questions --next "[^"]*interview\.mjs' final '[^']*items\.json' --auto --nested"$/);
+  const held = c.stop();
+  assert.match(held, /lfm 을 아직 한 번도 부르지 않았음[^\n]*1\/5\)$/);
+  assert.doesNotMatch(held, /멈추려면|SKILL\.md 의 "멈추는 조건"/);
+  assert.match(final({ noWeb: undefined }), /^고칠 것 1건/);
+  assert.match(c.ledger("wait", c.dir, "--ask", "어느 쪽으로 할까요").err, /--auto 실행은 사용자의 답을 기다리지 않습니다/);
+  told(c, "Bash", { command: "curl -sS https://nodejs.org/api/test.html" }, `<h1>Test runner</h1><p>${"The node:test module facilitates the creation of JavaScript tests. ".repeat(20)}</p>`);
+  assert.match(final({ research: [{ ...REPO, opened: [...REPO.opened, "https://nodejs.org/api/test.html"] }] }), /^항목은 모두 맞고 전문가 작업 방식만 모자람/);
+  const [second, third] = [c.giveUp(), c.giveUp()];
+  assert.deepEqual([second.code, third.code], [2, 2], "the third was taken, and the chain ended there");
+  assert.match(todo(second.err), /lfm 을 두고 이어 감\. [^\n]*"failed": "lfm 을 부르지 않아 전문가 작업 방식을 조사하지 않음"[^\n]*많아야 1번 더 돌려보냄/);
+  assert.match(third.err, /멈춤을 받지 않고 돌려보냅니다\(지금 3번째\)/);
+  assert.doesNotMatch(c.stop(), /여기서 멈춤을 기록함/);
+  const words = [first.err, second.err, third.err].map(todo);
+  assert.equal(new Set(words).size, 3, "never the same words twice");
+  // the last way, done to the letter, ends: with a text that says the search was not made
+  let out = "";
+  for (let i = 0; i < 6 && !out.startsWith("[넘길 글]"); i++) out = c.node(INTERVIEW, ["final", items, "--auto", "--nested"]).stdout;
+  assert.match(out, /^\[넘길 글\]\n[^]*전문가 작업 방식[^]*조사는 마치지 못함/);
+  assert.match(todo(c.giveUp().err), /마지막 글은 `[^`]*items\.final\.md` 에 이미 나와 있음\. 그 글로 `[^`]*02-spec\.md` 를 씀/);
+});
+
+test("the second way on is a command lfm's script takes", () => {
+  const { c } = interviewed({ research: [REPO], masters: UNCALLED, items: ITEMS });
+  c.giveUp();
+  const way = todo(c.giveUp().err);
+  assert.ok(existsSync(/`([^`]+SKILL\.md)`/.exec(way)[1]), way);
+  const [, script, args] = /`node "([^"]+lfm-report\.mjs)" (new [^`]+)`/.exec(way);
+  const made = c.node(script, [...args.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]));
+  assert.match(made.stdout, /banker-lfm-\w+/, made.stderr);
+});
+
+test("there is an end: a run that only asks to stop is let go after eight, and the last answer says it need not have been", () => {
+  const { c } = interviewed({ research: [REPO], masters: UNCALLED, items: ITEMS });
+  for (let i = 0; i < 8; i++) assert.equal(c.giveUp().code, 2, `${i + 1}`);
+  assert.equal(c.giveUp().code, 0);
+  const text = c.node(FINAL, [c.dir]).stdout;
+  assert.match(text, /\[보낼 글\]\nSTOPPED\(모호성 제거: [^\n]*\)\. 사람이 볼 것 1건/);
+  assert.match(text, /이어 갈 수 있는 단계를 멈춤: 모호성 제거[^\n]*8번 돌려보냈으나[^\n]*lfm 을 한 번도 부르지 않음/);
+});
+
+test("a stop with cause is taken as before, after two: the user's word, the web out of reach, a script that fell over, no safe side", () => {
+  const draft = { research: [REPO], masters: UNCALLED, items: ITEMS };
+  const taken = (c, why) => {
+    assert.deepEqual([c.giveUp().code, c.giveUp().code, c.giveUp().code], [2, 2, 0], why);
+    assert.ok(!readFileSync(join(c.dir, "events.jsonl"), "utf8").includes("couldGo"), why);
+  };
+  const user = interviewed(draft).c;
+  add(user, { type: "user", isMeta: true, message: { role: "user", content: "Stop hook feedback:\n이어 함" } });
+  assert.equal(readHand(0, { file: user.record }).said, false, "a hook's words are not the user's");
+  add(user, { type: "user", message: { role: "user", content: "그만해 주세요" } });
+  taken(user, "the user");
+  const codex = interviewed(draft, { codex: true }).c;
+  add(codex, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>x</environment_context>" }] } });
+  assert.equal(readHand(0, { file: codex.record, codex: true }).said, false);
+  add(codex, { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "그만해 주세요" }] } });
+  taken(codex, "the user, Codex");
+  const shut = interviewed(draft);
+  told(shut.c, "Bash", { command: "curl -sS https://nodejs.org/" }, "curl: (6) Could not resolve host: nodejs.org");
+  shut.final({ noWeb: "웹 조사 불가: curl: (6) Could not resolve host: nodejs.org" });
+  taken(shut.c, "the web");
+  const fell = interviewed(draft).c;
+  told(fell, "Bash", { command: `node "${INTERVIEW}" final "x"` }, "Error: EACCES: permission denied, open 'x'");
+  taken(fell, "the script");
+  const stuck = interviewed(draft);
+  stuck.final({ items: [...ITEMS, { n: 3, kind: "P", text: "지난 자료를 지움", stuck: "어느 쪽도 되돌릴 수 없음" }] });
+  taken(stuck.c, "no safe side");
+  const claimed = interviewed({ ...draft, noWeb: "웹 조사 불가: 필요 없음" }).c;
+  for (let i = 0; i < 3; i++) assert.equal(claimed.giveUp().code, 2, "a web that nobody tried is not out of reach");
 });

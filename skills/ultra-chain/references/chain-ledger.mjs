@@ -31,7 +31,8 @@
 // not have its form: chain-spec.mjs. A critic round of the build stage takes its seats' verdicts
 // from their sub-agents' own answers: critic-seats.mjs; a round whose seats it cannot tell apart is sent back four
 // times at most, with what to do next. An --auto run that stops a stage with nothing of it done is sent back twice
-// a step at most, each time with another way on (stepOf), and never once a stop has been offered. A stage
+// a step at most, each time with another way on (stepOf), and never once a stop has been offered; the interview, which
+// can always go on to a text that says what was not done, is sent back until GO_BACKS (chain-resume.mjs, interviewOpen). A stage
 // skipped without the user's --skip is sent back twice at most; then the run ends as STOPPED, not as done).
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -42,7 +43,7 @@ import { fileURLToPath } from "node:url";
 import { changedSinceStart, inStateFolder, treeState } from "./chain-early.mjs";
 import { NOTHING, REPORT_FILE, countOf, hasReport, reportChecklist, takeReport } from "./chain-declare.mjs";
 import { recentAgents, settleCritic } from "./critic-seats.mjs";
-import { interviewWays, readHand, researchWays } from "./chain-resume.mjs";
+import { interviewOpen, interviewWays, readHand, researchWays } from "./chain-resume.mjs";
 import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
@@ -555,11 +556,24 @@ function checkStopped(dir, event, meta) {
 // Each send-back is a line of the ledger (`stopBack`) with the step it was at: STEP_BACKS a step, then the stop is taken,
 // and a step further on counts anew. The preflight stops for what only the user can settle.
 const STEP_BACKS = 2;
+// A stage that can still go on to its end (interviewOpen) is not let go by asking three times. GO_BACKS only keeps a run that
+// does nothing else from being asked for ever; the stop then taken is told to a person as one that need not have been.
+const GO_BACKS = 8;
+const backsOf = (since) => since.filter((e) => e.stopBack).length;
 const halts = (e) => e.status === "stopped" || e.status === "failed";
 const sinceHalt = (stage, events) => {
   const pass = events.slice(freshFrom(stage, events)).filter((e) => e.stage === stage);
   return pass.slice(pass.map(halts).lastIndexOf(true) + 1);
 };
+function openFacts(dir, event, meta) {
+  if (!meta?.gated || meta.auto !== true || event.stage !== "interview" || !halts(event)) return {};
+  const { events } = readEvents(dir);
+  if (summarize(events).stages.find((s) => s.id === event.stage).status !== "started" || !missingOf(dir, event.stage, events, [event]).length) return {};
+  const { open, hand } = waysOf(dir, event.stage, meta, events);
+  return open ? { couldGo: { backs: backsOf(sinceHalt(event.stage, events)), lfm: hand().called("lfm") } } : {};
+}
+const openChecklist = (events) => STAGES.map((s) => [s, events.filter((e) => e.stage === s.id && e.status !== "note").at(-1)]).filter(([, e]) => e?.couldGo)
+  .map(([s, { couldGo, reason }]) => ({ item: `이어 갈 수 있는 단계를 멈춤: ${s.label}`, why: `장부가 ${couldGo.backs}번 돌려보냈으나 이어 하지 않음. 세션 기록에 사용자가 멈추라고 한 말이나 스크립트의 오류가 없음${couldGo.lfm ? "" : ". lfm 을 한 번도 부르지 않음"}. 적은 까닭: ${oneLine(reason, 300)}` }));
 const sendBack = (dir, stage, more = {}) => appendLine(dir, { t: new Date().toISOString(), stage, status: "note", stopBack: true, ...more });
 const ENDS = ["INCONCLUSIVE", "REJECT", "FAIL", "STOPPED"];
 const loopEnded = (dir, stage, mine, meta) => (hasReport(mine) && !mine.filter((e) => e.declared).at(-1).declared.none)
@@ -571,11 +585,12 @@ const lackingIn = (dir, event, events) => {
 };
 // What the stage lacks and which send-back this is, or null when the stop is taken. A loop already begun had its own
 // send-backs (checkRounds). `at`: the step, by the text of what to do.
-function givenUp(dir, event, events, meta, at) {
+function givenUp(dir, event, events, meta, { mark: at, open }) {
   const { stage } = event;
   const since = sinceHalt(stage, events);
   const missing = lackingIn(dir, event, events);
   if (!missing.length || loopEnded(dir, stage, [...since, event], meta)) return null;
+  if (open) return backsOf(since) < GO_BACKS ? { missing, nth: backsOf(since) + 1, open } : null;
   const begun = roundsOf(dir, stage, [...since, event], meta).left !== null || (stage === "plan" && planFolders(dir).length > 0);
   const backs = since.filter((e) => e.stopBack && (begun || e.at === at)).length;
   const most = begun ? 1 : STEP_BACKS;
@@ -661,19 +676,19 @@ const planRoundNow = (dir, used, max) => {
 };
 const NO_REASON = (stage) => (["research", "interview"].includes(stage) ? "조사 하나가 실패한 것은 멈출 까닭이 아니라, 못 한 조사로 적고 이어 할 일입니다"
   : "이 턴에서 끝내지 못했다는 것은 멈출 까닭이 아니라, 이 턴에서 이어 할 일입니다");
+const GO_ON = (nth) => `이 단계는 끝까지 갈 수 있어 멈춤을 받지 않고 돌려보냅니다(지금 ${nth}번째). 사용자가 정하지 않은 것은 보수적인 쪽으로 정합니다. 웹이나 도구가 정말 막혔으면 받은 오류를 그대로 항목 파일의 noWeb 에 "웹 조사 불가: <오류>" 로 적고 final 을 돌립니다. 그러면 못 한 조사를 적은 글이 나옵니다`;
 function checkGivenUp(dir, event, meta) {
   const { stage, status } = event;
   if (!meta?.gated || meta.auto !== true || stage === "preflight" || !halts(event)) return;
   const { events } = readEvents(dir);
   const begun = stageSummary(STAGES[STAGE_IDS.indexOf(stage)], events).status === "started";
-  const { text: now, mark: at } = begun ? stageStep(dir, stage, meta, events, { refused: true }) : stepOf(dir, stage, meta, events, { ways: [beginNow(dir, stage, meta)] }, true);
-  const back = givenUp(dir, event, events, meta, at);
+  const step = begun ? stageStep(dir, stage, meta, events, { refused: true }) : stepOf(dir, stage, meta, events, { ways: [beginNow(dir, stage, meta)] }, true);
+  const back = givenUp(dir, event, events, meta, step);
   if (!back) return;
   if (begun && onlyLfm(back.missing)) countBack(dir, events);
-  sendBack(dir, stage, { at });
+  sendBack(dir, stage, { at: step.mark });
   throw new UsageError(`${stage} 의 ${status} 를 아직 기록하지 않았습니다. --auto 실행이고 이 단계가 남겨야 할 것이 아직 없습니다(${back.missing.join(", ")}). ${NO_REASON(stage)}.\n`
-    + `[지금 할 일] ${now}\n`
-    + `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`);
+    + `[지금 할 일] ${step.text}\n${back.open ? GO_ON(back.nth) : `이 자리에서 돌려보내는 것은 ${back.most}번까지입니다(지금 ${back.nth}번째). 위의 일을 하고도 이어 갈 수 없거나, 사용자가 멈추라고 했거나, 권한이나 도구가 정말 없거나, 그 스킬이 정한 횟수나 비용의 한도를 다 썼거나, 보수적 가정으로 정할 수 없는 결정(승인, 비밀값, 되돌릴 수 없는 동작)이 남았으면 같은 명령을 다시 돌립니다. 그 횟수가 지나면 받습니다`}`);
 }
 
 // How a stage goes on when something in it failed, ahead of its own `now`, where the session's record cannot say whether
@@ -797,7 +812,7 @@ function lfmLeft(c) {
 }
 const interviewLeft = (c) => interviewWays(c.hand(), { interview: scriptOf("ultra-interview", "interview.mjs"), lfm: lfmScript(), auto: c.meta.auto === true,
   spec: `\`${inRun(c, "02-spec.md")}\` 를 씀`, masters: hasFile(c.dir, "01-masters.md"),
-  callLfm: (end) => `${bankerCall(c, "lfm")} 인자: 요청의 분야 --no-questions --next "ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고, 남은 항목의 1차 출처를 연 뒤 실행함: ${end.replaceAll('"', "'")}"` });
+  callLfm: (end) => `${bankerCall(c, "lfm")} 인자: 요청의 분야 --no-questions --next "ultra-interview 로 돌아가 M-n 이나 failed 를 masters 에 적고, 남은 항목의 1차 출처를 연 뒤 실행함: ${end}"` });
 
 // The plan's own reviewers as their answers have it: agreed on and not recorded yet, points to settle, or none so far.
 function planWays(c) {
@@ -995,7 +1010,8 @@ function waysOf(dir, id, meta, events, record) {
   const c = { dir, id, meta, events, missing, codex, since, agents: meta.agents ?? AGENTS_DEFAULT, mine: events.slice(freshFrom(id, events)).filter((e) => e.stage === id),
     lacks: (file) => missing.includes(file), hand: () => (hand === undefined ? (hand = readHand(since, { file: record, codex, env: ownEnv(meta.runtime) })) : hand) };
   const ways = [NOW[id](c)].flat();
-  return { ways, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
+  const open = id === "interview" && meta.auto === true && interviewOpen(c.hand());
+  return { ways, open, hand: c.hand, lead: () => (INNER_SKILLS.includes(id) && c.hand() === null ? (IN_HAND[id] ?? goOnWith)(dir, meta) : ""), flags: id === "preflight" ? "" : flagsNote(meta, id) };
 }
 
 // A run that stands still is not told the same again: five times the same words ended a chain without its headline. Counted are
@@ -1004,26 +1020,31 @@ export const STOP_LIMIT = 5; // the turns held in a row with no new record
 const STOP_AT = 4;
 const real = (events) => events.filter((e) => !e.stopBack && !e.lfmBack);
 export const turnKey = (events) => `${real(events).length} ${real(events).at(-1)?.t}`;
-function stoodStill(dir, meta, events, mark) {
+function stoodStill(dir, meta, events, mark, open) {
   const turn = readTurn(dir), live = turn.key === turnKey(events), count = live ? turn.count ?? 0 : 0;
   const backs = events.slice(events.lastIndexOf(real(events).at(-1)) + 1).filter((e) => e.stopBack && e.at === mark).length;
-  const nth = Math.max(backs + (live && turn.step === mark ? turn.here ?? 0 : 0), count >= STOP_AT ? STOP_AT : 0);
+  const here = backs + (live && turn.step === mark ? turn.here ?? 0 : 0);
+  // A stage that can go on is offered its stop at the last held turn alone.
+  if (open) return { nth: here, over: count >= STOP_LIMIT };
+  const nth = Math.max(here, count >= STOP_AT ? STOP_AT : 0);
   // OMC's own Stop hook drives a ralph or ralplan that is on: the chain is not to be stopped under it before the last turn.
-  return count < STOP_LIMIT && modesOn(meta).length ? Math.min(nth, 2) : nth;
+  return stoodAt(count < STOP_LIMIT && modesOn(meta).length ? Math.min(nth, 2) : nth);
 }
+const stoodAt = (nth) => ({ nth, over: nth >= STOP_AT });
 const AGAIN = "앞에서도 이 일을 청했음. 시간, 비용, 조사할 양은 멈출 까닭이 아님. 이 일의 첫 명령이나 도구를 지금 부름";
 const stopText = (dir, id) => `여기서 멈춤을 기록함. ${stopCommand(dir, id)} 를 돌리고(이번에는 장부가 받음. 까닭에는 하지 못한 일과 막힌 것을 사실대로 적고, 산출물을 지어내지 않음${REPORT_FILE[id] ? '. ralph-qa 의 보고가 있으면 --report "<v>/report.md" 를 더함' : ""}) `
   + `${finalCommand(dir)} 를 돌려 출력의 [보낼 글] 을 그대로 마지막 답으로 보냄`;
-const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[0]}. ${AGAIN}`);
-/** One step in words: { text, mark, offers: the stage whose stop the ledger takes now, or null }. `refused`: a stop is being sent back. */
-function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "" }, refused = false, first = "지금") {
-  const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark), said = `${first} 할 일 하나: `;
-  const nth = refused ? Math.min(stood + 1, ways.length > 2 ? 3 : 2) : stood;
-  if (nth >= STOP_AT) return { text: `${said}${stopText(dir, id)}`, mark, offers: id, over: true };
-  const last = nth === 3 && !ways[2];
+// Past the last way, that one and the one before it take turns: the same words in a row were read as nothing new.
+const wayAt = (ways, nth) => (nth < 2 ? ways[0] : ways[nth - 1] ?? `${ways[ways.length - 1 - ((nth - ways.length + 1) % 2)] ?? ways[0]}. ${AGAIN}`);
+/** One step in words: { text, mark, open: the stage can go on to its end, offers: the stage whose stop the ledger takes now, or null }. `refused`: a stop is being sent back. */
+function stepOf(dir, id, meta, events, { ways, lead = () => "", flags = "", open = false }, refused = false, first = "지금") {
+  const mark = sha256(ways[0]).slice(0, 12), stood = stoodStill(dir, meta, events, mark, open), said = `${first} 할 일 하나: `;
+  if (stood.over && !refused) return { text: `${said}${stopText(dir, id)}`, mark, open, offers: id, over: true };
+  const nth = refused ? nextOf(stood.nth, ways, open) : stood.nth, last = !open && nth === 3 && !ways[2];
   const way = last ? `${ways[1] ?? ways[0]}${flags}. 이 일을 정말 할 수 없으면 ${stopText(dir, id)}` : wayAt(ways, nth) + flags;
-  return { text: `${nth ? lead() : ""}${said}${way}`, mark, offers: last ? id : null };
+  return { text: `${nth ? lead() : ""}${said}${way}`, mark, open, offers: last ? id : null };
 }
+const nextOf = (nth, ways, open) => (open ? nth + 1 : Math.min(nth + 1, ways.length > 2 ? 3 : 2));
 const stageStep = (dir, id, meta, events, { refused, record } = {}) => stepOf(dir, id, meta, events, waysOf(dir, id, meta, events, record), refused);
 const stageNow = (dir, id, meta, events) => stageStep(dir, id, meta, events).text;
 
@@ -1036,9 +1057,9 @@ export function standing(dir, { record } = {}) {
   const { current, overall, stages } = summarize(events);
   if (!current || overall !== "running") return { text: nextStep(dir), mark: "", offers: null };
   const early = earlyChanges(dir, events);
-  const auto = meta.auto === true ? "--auto 라 묻거나 비용을 까닭으로 멈추지 않고 이 턴에서 다음 단계까지 이어 함(멈추려면 stopped 와 까닭을 기록하고 chain-final.mjs 를 돌림). " : "";
+  const auto = ({ open }) => (meta.auto === true ? `--auto 라 묻거나 비용을 까닭으로 멈추지 않고 이 턴에서 다음 단계까지 이어 함${open ? "" : "(멈추려면 stopped 와 까닭을 기록하고 chain-final.mjs 를 돌림)"}. ` : "");
   const at = `지금은 ${stageNo(current)}. `;
-  const told = (step, rule = "") => ({ ...step, text: `${at}${step.over ? "" : `${auto}${rule}`}${step.text}` });
+  const told = (step, rule = "") => ({ ...step, text: `${at}${step.over ? "" : `${auto(step)}${rule}`}${step.text}` });
   if (early.length) return told(stepOf(dir, current, meta, events, { ways: [`${earlyLine(early, meta.tree)}. 그다음 ${showCommand(dir)}`] }, false, "먼저"));
   const rule = STAGE_IDS.indexOf(current) < STAGE_IDS.indexOf("build") ? "작은 작업이어도 제품 코드는 build 의 started 를 기록한 뒤에만 고침. " : "";
   if (stages.find((s) => s.id === current).status !== "started") {
@@ -1209,7 +1230,7 @@ function outsideChecklist(events) {
 }
 
 // What the ledger itself puts before a person, ahead of the entries the chain recorded.
-export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
+export const ledgerChecklist = (dir, events) => [...skipChecklist(events), ...openChecklist(events), ...lfmChecklist(events), ...specItems(dir, events), ...planChecklist(events), ...addedChecklist(events), ...outsideChecklist(events), ...gateChecklist(events), ...reportChecklist(dir, events), ...expectedChecklist(dir, events)];
 
 // ── run folder ───────────────────────────────────────────────────────────────
 
@@ -1378,7 +1399,7 @@ export function appendEvent(dir, raw, now = new Date(), given = {}) {
     mkdirSync(dirname(join(dir, event.declared.file)), { recursive: true });
     writeFileSync(join(dir, event.declared.file), taken.body);
   }
-  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), loopFacts(event, meta)));
+  return appendLine(dir, Object.assign(event, given.from ? { from: given.from } : {}, endFacts(dir, event), skipFacts(dir, event, meta), openFacts(dir, event, meta), loopFacts(event, meta)));
 }
 
 function appendLine(dir, event) {
