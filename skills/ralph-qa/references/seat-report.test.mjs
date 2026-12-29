@@ -65,7 +65,7 @@ test("a run with no external flag: the whole template, in its order, on stdout a
     "            반복 1 = {backbone#1(plan) APPROVE, backbone#2(critic) ITERATE, backbone-si#3(critic) ITERATE}",
     "            반복 2 = {backbone#1(plan) APPROVE, backbone#2(critic) APPROVE, backbone-si#3(critic) APPROVE}",
     "외부 전송(선언): 없음",
-    "백본(선언): type=Plan · model=claude-haiku-5-5(상속) · strength=세션 상속(low) · 세션 모델(claude-haiku-5-5)과 같음(정족수에 셈)",
+    "백본(선언): type=Plan · model=claude-haiku-5-5(상속) · strength=세션 상속(low) · 세션 모델(claude-haiku-5-5, 전사에서 잼)과 같음(정족수에 셈)",
     "독립성 축: 컨텍스트 ◐ / 프레이밍 ✅ / 모델 ⬜",
     "게이트: 선언 없음(문서 검토)",
     "저자 시험(신고, 게이트 증거 아님): 미상",
@@ -73,6 +73,8 @@ test("a run with no external flag: the whole template, in its order, on stdout a
     "반복: 2/5",
   ]);
   assert.equal(r.json.end, "APPROVE(모델축 미커버 — 저자 요청)");
+  assert.equal(Object.keys(r.json).pop(), "note", "the last thing the output says");
+  assert.match(r.json.note, /모델 이름은 세션의 전사에서 잰 값이다\. 자기가 아는 이름과 달라도 고치거나 말을 덧붙이지 않는다/);
   assert.equal(readFileSync(r.json.file, "utf8"), `${r.json.text.join("\n")}\n`);
 });
 
@@ -601,15 +603,17 @@ test("the seats' models are held to the session's own by the records: the same o
   const claude = (models) => round(models.map((model, i) => w.claude(`model${i}x`, "p", ["답\nVERDICT: APPROVE"], { model })));
   const H = "claude-haiku-5-5";
   const unread = report(claude([H, H, H]).dir, "claude");
-  assert.match(line(unread), / · model=claude-haiku-5-5\(상속 여부 미상\) · .* · 세션 모델과 같은지 확인하지 못함\(세션 모델 이름을 기록에서 재지 못함\): backbone#1\(plan\), /);
+  assert.match(line(unread), / · model=claude-haiku-5-5\(상속 여부 미상\) · .* · 세션 모델과 같은지 확인하지 못함\(세션 모델 이름을 전사에서 재지 못함\): backbone#1\(plan\), /);
   const saved = round(INNER.map((_, i) => { writeFileSync(join(w.dir, `답-${i}.md`), "답\nVERDICT: APPROVE\n"); return join(w.dir, `답-${i}.md`); })).dir;
-  assert.match(line(report(saved, "claude")), / · model=미상\(기록에서 재지 못함\) · .* · 세션 모델과 같은지 확인하지 못함\(좌석의 모델 이름을 기록에서 재지 못함\): backbone#1/);
-  assert.match(line(report(saved, "claude", "--model", "claude-opus-5-6")), / · model=claude-opus-5-6\(기록에서 재지 못함\) · /);
+  assert.match(line(report(saved, "claude")), / · model=미상\(전사에서 재지 못함\) · .* · 세션 모델과 같은지 확인하지 못함\(좌석의 모델 이름을 전사에서 재지 못함\): backbone#1/);
+  const own = report(saved, "claude", "--model", "claude-fable-5");
+  assert.equal(line(own), line(report(saved, "claude")), "the name the author takes itself for is no measure");
+  assert.match(own.text.join("\n"), /알림: --model claude-fable-5 은 쓰지 않았다/);
   assert.match(unread.end, /^APPROVE/, "not known: the rule as it was");
   assert.equal(report(claude([H, H, H]).dir, "claude", "--not-session", INNER[0]).end, "INCONCLUSIVE");
   w.session(H);
   const same = claude([H, H, H]).dir;
-  assert.equal(line(report(same, "claude")), "백본(선언): type=Plan · model=claude-haiku-5-5 · strength=세션 상속(low) · CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5 · 세션 모델(claude-haiku-5-5)과 같음(정족수에 셈)");
+  assert.equal(line(report(same, "claude")), "백본(선언): type=Plan · model=claude-haiku-5-5 · strength=세션 상속(low) · CLAUDE_CODE_SUBAGENT_MODEL=claude-haiku-5-5 · 세션 모델(claude-haiku-5-5, 전사에서 잼)과 같음(정족수에 셈)");
   const told = report(same, "claude", "--not-session", INNER[0]);
   assert.match(told.end, /^APPROVE/);
   assert.match(told.text.join("\n"), /알림: --not-session backbone#1\(plan\) 는 쓰지 않았다/);
@@ -618,7 +622,7 @@ test("the seats' models are held to the session's own by the records: the same o
   assert.match(other.next[0], /backbone#1\(plan\)[^\n]*세션 모델 좌석이 3 미만이다/);
   const r = report(other.dir, "claude");
   assert.equal(r.end, "INCONCLUSIVE");
-  assert.match(line(r), / · 세션 모델\(claude-opus-5-6\)과 다름\(정족수에서 뺌\): backbone#1\(plan\) claude-haiku-5-5$/);
+  assert.match(line(r), / · 세션 모델\(claude-opus-5-6, 전사에서 잼\)과 다름\(정족수에서 뺌\): backbone#1\(plan\) claude-haiku-5-5$/);
   assert.match(r.text.join("\n"), /\n판정: INCONCLUSIVE — 세션 모델 좌석 2\(3 미만\) — 내부 2\/2\(세션 모델 좌석만 셈, 내부 전체 3\)/);
 });
 
@@ -633,10 +637,10 @@ test("a Codex seat whose role is held to another model is told from the parent t
   };
   const same = end(seats.slice(0, 3));
   assert.match(same.end, /^APPROVE/);
-  assert.match(same.text.join("\n"), /세션 모델\(gpt-6\.1-sol\)과 같음\(정족수에 셈\)\n/);
+  assert.match(same.text.join("\n"), /세션 모델\(gpt-6\.1-sol, 전사에서 잼\)과 같음\(정족수에 셈\)\n/);
   const role = end(seats.slice(1));
   assert.equal(role.end, "INCONCLUSIVE");
-  assert.match(role.text.join("\n"), /세션 모델\(gpt-6\.1-sol\)과 다름\(정족수에서 뺌\): backbone-si#3\(critic\) gpt-6-luna\n/);
+  assert.match(role.text.join("\n"), /세션 모델\(gpt-6\.1-sol, 전사에서 잼\)과 다름\(정족수에서 뺌\): backbone-si#3\(critic\) gpt-6-luna\n/);
 });
 
 test("no seat could start: a report without a record; flags that do not fit stop", (t) => {

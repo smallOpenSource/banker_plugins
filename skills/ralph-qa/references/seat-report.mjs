@@ -128,14 +128,18 @@ function seatText(t, o, reasons) {
 }
 
 const uniq = (list) => [...new Set(list.filter(Boolean))].join(" / ");
-// The session's model by its name: a run copied "세션 모델과 같음" and added that the seats ran on another one.
+// The session's model by its name, and where that was read: a run copied "세션 모델과 같음" and added that the seats ran
+// on another one. A second took itself for a model its system prompt spoke of, and called the APPROVE wrong.
 function modelText({ same, other, unread }) {
   if (!same.length && !other.length && !unread.length) return "";
-  if (!other.length && !unread.length) return ` · 세션 모델(${uniq(same.map((a) => a.sessionModel))})과 같음(정족수에 셈)`;
+  if (!other.length && !unread.length) return ` · 세션 모델(${uniq(same.map((a) => a.sessionModel))}, 전사에서 잼)과 같음(정족수에 셈)`;
   const what = unread.every((a) => a.model) ? "세션 모델" : "좌석의 모델";
-  return [other.length ? ` · 세션 모델(${uniq(other.map((a) => a.sessionModel))})과 다름(정족수에서 뺌): ${other.map((a) => `${a.seat} ${a.model}`).join(", ")}` : "",
-    unread.length ? ` · 세션 모델과 같은지 확인하지 못함(${what} 이름을 기록에서 재지 못함): ${unread.map((a) => a.seat).join(", ")}` : ""].join("");
+  return [other.length ? ` · 세션 모델(${uniq(other.map((a) => a.sessionModel))}, 전사에서 잼)과 다름(정족수에서 뺌): ${other.map((a) => `${a.seat} ${a.model}`).join(", ")}` : "",
+    unread.length ? ` · 세션 모델과 같은지 확인하지 못함(${what} 이름을 전사에서 재지 못함): ${unread.map((a) => a.seat).join(", ")}` : ""].join("");
 }
+
+// The last word of the output. What a model knows of its own name is no measure of it.
+const NAMES = "백본 줄의 모델 이름은 세션의 전사에서 잰 값이다. 자기가 아는 이름과 달라도 고치거나 말을 덧붙이지 않는다. 재지 못했다고 적혀 있으면 이름을 대신 적지 않는다";
 
 function backbone(o, kept, env, models) {
   const type = uniq(kept.map((a) => a.type)) || (o.runtime === "codex" ? "역할 없음(spawn_agent)" : "Plan");
@@ -144,7 +148,7 @@ function backbone(o, kept, env, models) {
   const passed = kept.length && kept.every((a) => a.inherited);
   const set = env.CLAUDE_CODE_SUBAGENT_MODEL && o.runtime === "claude" ? ` · CLAUDE_CODE_SUBAGENT_MODEL=${env.CLAUDE_CODE_SUBAGENT_MODEL}` : "";
   const how = passed && !set ? "(상속)" : models.same.length && !models.other.length && !models.unread.length ? "" : "(상속 여부 미상)";
-  const model = read ? `${read}${how}` : `${o.model || "미상"}(기록에서 재지 못함)`;
+  const model = read ? `${read}${how}` : "미상(전사에서 재지 못함)";
   return `백본(선언): type=${type} · model=${model} · strength=${passed ? `세션 상속(${strength})` : strength}${set}${modelText(models)}`;
 }
 
@@ -338,6 +342,7 @@ function noted(kept, t, o, models) {
     ...answerNotes(kept),
     o.blockers !== undefined && Number(o.blockers) < t.open.length ? `--blockers ${o.blockers} 가 풀지 않은 좌석의 수(${t.open.length})보다 작아 쓰지 않았다` : null,
     ...(o["not-session"] || []).filter((s) => models.same.some((a) => a.seat === s)).map((s) => `--not-session ${s} 는 쓰지 않았다. 기록의 모델이 세션 모델과 같다`),
+    o.model && !kept.some((a) => a.model) ? `--model ${o.model} 은 쓰지 않았다. 전사에서 잰 이름이 아니다` : null,
     own.length ? `prepare 가 낸 한 줄이 아닌 지시를 받은 좌석: ${own.join(", ")}` : null,
     saved.length ? `답을 저자가 저장한 파일로 받은 좌석(하위 에이전트 기록 없음): ${saved.join(", ")}` : null,
     t.outer.length === 0 || t.exact || !t.open.some((s) => !inner(s)) ? null : "외부 좌석의 반대가 실증 필터를 못 넘으면 --unproven '<반복>=<좌석>' 으로 준다",
@@ -494,5 +499,5 @@ export async function report(given, ctx) {
   ];
   if (dir) writeFileSync(join(dir, FILE), `${text.join("\n")}\n`, { mode: 0o600 });
   const todo = todoOf(o, t.iters);
-  return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null, ...(todo ? { todo } : {}) }, 0, dir];
+  return [{ ok: true, end: end.end, text, file: dir ? join(dir, FILE) : null, ...(todo ? { todo } : {}), note: NAMES }, 0, dir];
 }
