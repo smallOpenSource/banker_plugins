@@ -1559,6 +1559,40 @@ test("단정 찾기: 이 작업의 사정, 조건, 시키는 말, 데이터를 �
   assert.equal(open('이 제어는 gh-ost 에만 있다("gh-ost can pause")', "", () => ["gh-ost can pause"]), 1, "한정하지 않는 구절은 받쳐 주지 않음");
 });
 
+// 2026-12-28 macOS 의 Codex 세션(243mx): 공통 관행은 하나뿐인데 그 줄이 적용 항목에 없는 채로 통과함
+const ROWLESS = GOOD.replace("| M-1 | 복제본에서 먼저 시험 | 적용 | 리허설 1회 |\n| M-2 |", () => "| M-1 |");
+test("공통 관행의 줄이 적용 항목에 없으면 한 번 돌려보내고, 그대로면 한계에 적음", () => {
+  const start = ({ dir, check }) => { readRows(dir, check().stdout); return shared(dir, check); };
+  withPages(ROWLESS, (at) => {
+    const r = start(at);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stdout, /^"공통 관행" 표에 있는데 "계획 적용 항목" 에 줄이 없는 관행이 1개 있음\.[^\n]*\n- "복제본에서 먼저 시험"\n\n\[다음 할 일\] [^\n]*적용, 조정, 제외 가운데 하나[^\n]*\n\| M-2 \| 복제본에서 먼저 시험 \| <판정> \|/);
+    at.edit("\n\n## 한계", "\n| M-2 | 복제본에서 먼저 시험 | 제외 | 복제본이 없음 |\n\n## 한계");
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /적용 판정이 없는 관행/);
+  });
+  withPages(ROWLESS, (at) => {
+    assert.equal(start(at).status, 1);
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(sent(done.stdout).includes("\n- 적용 판정이 없는 관행: 복제본에서 먼저 시험 (GitHub, GitLab)"), done.stdout);
+    assert.equal(sent(at.check().stdout), sent(done.stdout), "되풀이해도 같음");
+  });
+  withPages(GOOD, (at) => assert.equal(start(at).status, 0, "줄이 있음"));
+});
+
+test("적용 항목에 줄이 있는지 견주기: 이름이 조금 다르거나, 같은 구절의 관행과 합쳤거나, 곧 빠질 줄이면 없다고 하지 않음", () => {
+  const { tables } = review(GOOD), rows = tables["공통 관행"].rows, own = tables["그룹 고유 관행"].rows[0];
+  const left = (item, { name = "복제본에서 먼저 시험", quote, out } = {}) => report.unplanned({ ...tables, "공통 관행": { rows: rows.map((r) => ({ ...r, 관행: name, ...(quote && { "원문 구절": quote }) })) }, "계획 적용 항목": { rows: item.map((관행) => ({ 번호: "M-1", 관행, 판정: "적용", 말: "리허설" })) } }, out).map((r) => r.first);
+  assert.deepEqual(left(["네 단계 이관"]), ["복제본에서 먼저 시험"], "다른 관행의 줄");
+  // 저장된 결과의 이름들
+  for (const [name, item] of [["복제본에서 먼저 시험", "복제본 시험을 먼저 함"], ["부하와 복제 지연을 관찰하며 이관 속도를 제어한다", "부하·복제 지연에 따른 이관 속도 제어"], ["단계 분리 후 점진 전환", "단계 분리(expand, migrate, contract) 후 점진 전환"], ["쓰기를 새 구조에도 함께 기록", "쓰기를 신구 구조에 함께 기록 (Stripe, Percona 공통)"]]) assert.deepEqual(left([item], { name }), [], item);
+  assert.deepEqual(left(["소규모 사전 이관 시험과 전체 처리량 측정", "부분 실패 테이블만 재시도", "배포 후 짧은 기간 안에 스키마 되돌리기"], { name: "복제 중 원본과 대상을 동기화" }).length, 1);
+  assert.deepEqual(left(["네 단계 이관"], { quote: own["원문 구절"] }), [], "같은 구절의 관행과 합친 줄");
+  assert.deepEqual(left(["네 단계 이관"], { out: rows.map((r) => ({ first: r["관행"], group: r["그룹"], quote: r["원문 구절"] })) }), [], "표에서 빠질 줄");
+});
+
 // 2026-12-28 Rocky 8 세션(235r)의 M-9. 누가를 gh-ost 로 바르게 적고도 이름과 적용 항목에서 빼, 서비스의 쓰기를 멈추라는 말이 됨
 const HALT = "가동 중 쓰기를 잠시 멈출 수 있는 제어", HALT_ITEM = "이관 도구의 일시 정지 기능이 있으면 쓰고, 없으면 짧은 쓰기 중지 구간을 수용 기준에 명시. 까닭(전제 1): 도구 선택에 따라 다름";
 const HALT_TEXT = GOOD.replace("\n## 품질 기준 후보", () => `| ${HALT} | 검토와 검증 | GitHub | https://a.example/gh | "gh-ost is able to suspend all writes to the master when throttling." |\n\n## 품질 기준 후보`).replace("\n\n## 한계", () => `\n| M-3 | ${HALT} | 조정 | ${HALT_ITEM} |\n\n## 한계`);
@@ -1856,7 +1890,7 @@ const LAG = "복제 지연이 임계값을 넘으면 복사를 멈춘다", PERC 
 const NEWT = "원본을 바로 바꾸지 않고 새 구조에서 옮긴다", SWAP = "전환은 원자적 이름 교체로 한다";
 const NAMED = {
   text: zero([[PERC, PT], [GHT, THR], [STR, STRIPE]], [], [[LAG, "품질 기준", PERC, "Pause the data copy until all replicas’ lag is less than this value."], [LAG, "품질 기준", GHT, "any controlled replica lagging more than this value will cause throttling to kick in."],
-    ["쓰기는 기존 저장소와 새 저장소 모두에 한다", "작업 순서", STR, "All new writes should update both stores."]]).replace(/^\| M-2 .*\n/m, "").replace("| M-3 |", "| M-2 |")
+    ["쓰기는 기존 저장소와 새 저장소 모두에 한다", "작업 순서", STR, "All new writes should update both stores."]]).replace(/^\| M-2 .*\n/m, "").replace("| M-3 |", "| M-2 |").replace("\n\n## 한계", () => `\n| M-3 | ${NEWT} | 적용 | 새 구조부터 만듦 |\n| M-4 | ${SWAP} | 적용 | 이름을 바꿔 전환함 |\n\n## 한계`)
     .replace("\n## 그룹 고유 관행", () => `| 관행 | 관점 | 그룹 | 출처 URL | 원문 구절 | 반대 근거 |\n|---|---|---|---|---|---|\n${[[NEWT, "작업 순서", PERC, PT, "works by creating an empty copy of the table to alter"], [NEWT, "작업 순서", STR, STRIPE, "We begin the migration by creating a new database table."],
       [SWAP, "검토와 검증", GHT, THR, "the tables are swapped atomically"], [SWAP, "검토와 검증", PERC, PT, "it uses an atomic RENAME TABLE operation"]].map(([n, v, g, u, q]) => `| ${n} | ${v} | ${g} | ${u} | "${q}" | 찾지 않음(검색이 오류를 냄) |`).join("\n")}\n\n## 그룹 고유 관행`),
   pages: { [STRIPE]: STRIPE_PAGE, [PT]: `${PAD}\n\nThe tool works by creating an empty copy of the table to alter.\n\nPause the data copy until all replicas’ lag is less than this value.\n\nThen it uses an atomic RENAME TABLE operation to rename both. ${PAD}`,
