@@ -51,18 +51,33 @@ function findings(text) {
   return null;
 }
 
+// The file as it was at that commit. The Codex Linux sandbox can lose what a child writes to a pipe though it exits 0
+// (0.179.0: a node program's output, not git's). Without output: the file in the working tree, but only when git says by
+// its exit status that it is the same content. Another line taken for the value would make "none is there" false.
+function atCommit(root, commit, rel) {
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))), GIT_NO_LAZY_FETCH: "1" };
+  const blob = `${commit}:${rel.replace(/\\/g, "/")}`;
+  const git = (args, stdout) => spawnSync("git", ["-C", root, ...args], { env, stdio: ["ignore", stdout, "ignore"], maxBuffer: 1 << 28, windowsHide: true });
+  const r = git(["cat-file", "blob", blob], "pipe");
+  if (r.status === 0 && r.stdout?.length) return r.stdout;
+  const now = readFileSync(resolve(root, rel));
+  const id = (b) => createHash(commit.length === 64 ? "sha256" : "sha1").update(`blob ${b.length}\0`).update(b).digest("hex");
+  // the second: checked out with CRLF
+  const same = [now, Buffer.from(now.toString("latin1").replace(/\r\n/g, "\n"), "latin1")]
+    .some((b) => git(["diff", "--quiet", "--no-ext-diff", "--no-textconv", blob, id(b)], "ignore").status === 0);
+  return same ? now : null;
+}
+
 function reader(root) {
   const seen = new Map();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
   const load = (file, commit) => {
     // macOS: a tool may name /tmp as /private/tmp
     const rel = (isAbsolute(file) ? [root, realpathSync(root)].map((r) => relative(r, file)) : [file]).find((r) => !r.startsWith("..") && !isAbsolute(r));
     if (!rel) return null;
-    if (/^[0-9a-f]{40,64}$/.test(commit || "")) {
-      const r = spawnSync("git", ["-C", root, "cat-file", "blob", `${commit}:${rel.replace(/\\/g, "/")}`], { env, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28, windowsHide: true });
-      if (r.status === 0) return decode(r.stdout).split("\n");
-    }
-    try { return decode(readFileSync(resolve(root, rel))).split("\n"); } catch { return null; }
+    try {
+      const bytes = commit ? atCommit(root, commit, rel) : readFileSync(resolve(root, rel));
+      return bytes && decode(bytes).split("\n");
+    } catch { return null; }
   };
   return (file, commit) => {
     const k = `${commit || ""}:${file}`;

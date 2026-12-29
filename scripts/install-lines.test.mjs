@@ -1251,7 +1251,7 @@ function auditRepo(t) {
     for (const v of Object.values(FAKE)) assert.ok(!(r.stdout + r.stderr).includes(v), "값을 찍음");
     return { status: r.status, text: r.stdout, last: r.stdout.trim().split("\n").at(-1) };
   };
-  return { base, commit, leak, save, check };
+  return { base, root, out, commit, leak, save, check };
 }
 
 test("audit-security 의 확인 스크립트가 결과 폴더에 남은 키를 파일 이름으로만 알림", (t) => {
@@ -1289,6 +1289,26 @@ test("audit-security 의 확인 스크립트가 detect-secrets 의 값을 SHA-1 
   save("detect-secrets.json", ds(sha1("다른 값")));
   assert.deepEqual([check().status, /^판정: 일부만 잼 /.test(check().last)], [2, true]);
   assert.match(check().text, /^값을 꺼내지 못한 지적: 1건$/m);
+});
+
+// Codex 의 Linux 샌드박스는 자식이 파이프에 쓴 것을 종료 0 으로 잃을 수 있다(0.179.0 은 node 자식만, git 은 온전)
+test("audit-security 의 확인 스크립트가 git 의 출력을 잃으면, 그 커밋과 같은 작업 파일에서만 값을 꺼냄", { skip: WINDOWS && "sh 로 쓴 가짜 git" }, (t) => {
+  const { base, root, out, commit, leak, save } = auditRepo(t), bin = join(base, "bin");
+  const real = spawnSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" cat-file "*) exit 0 ;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const last = () => { const r = spawnSync(process.execPath, [LEFTOVERS, root, out], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }); return [r.status, r.stdout.trim().split("\n").at(-1)]; };
+  save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
+  save("report.md", "x");
+  // line 2 of the working file holds another value
+  assert.deepEqual(last(), [2, "판정: 일부만 잼 - 꺼낸 값 0개는 파일 2개에 없음"]);
+  for (const eol of ["\n", "\r\n"]) {
+    writeFileSync(join(root, "config/pay.js"), ["// pay", `const key = "${FAKE.stripe}";`, ""].join(eol));
+    save("report.md", "x");
+    assert.deepEqual(last(), [0, "판정: 찾은 값 1개가 파일 2개에 없음"]);
+    save("report.md", FAKE.stripe);
+    assert.deepEqual(last(), [1, "판정: 키가 남은 파일 1개"]);
+  }
 });
 
 test("audit-security 가 키를 가리고, 남았는지는 스크립트의 판정으로만 말하게 함", () => {
