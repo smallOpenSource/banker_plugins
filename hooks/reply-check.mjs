@@ -9,7 +9,8 @@
  * - 스크립트는 한 줄에 표지만 둔다: `[보낼 글]`, 글, `[보낼 글 끝]`. 이번에는 보낼 글이 없다고 할 때는 `[보낼 글 없음]`.
  *   앞에 낸 글을 거둔다.
  * - 기록(transcript_path)에서 이번 턴의 도구 결과만 본다. 명령에 <스크립트 파일 이름> 이 든 도구와, 그 명령이 뒤에서 돌 때
- *   그 결과를 읽은 도구의 것이다. 마지막 글이 마지막 답에 없으면 한 번 막고 그 글을 이유에 넣는다.
+ *   그 결과를 읽은 도구의 것이다. 마지막 글이 마지막 답에 없으면 막고 그 글을 이유에 넣는다. 막은 뒤의 답에 빠진 줄이 있으면 한 번 더
+ *   막는다(한 턴에 두 번까지, 기록에 남은 이 훅의 말을 셈). 이유에 든 글을 이미 보낸 것으로 여겨 "이 글 위에 적힌 항목은" 만 보낸 세션이 있었다.
  * - 글을 내는 명령(EMITTERS)을 다시 불렀으면 앞의 글은 낡은 것이라 요구하지 않는다. 새 글이 출력에 없으면(파일로 돌림, head 나 tail 로
  *   자름) 막지 않고, 그 출력을 돌린 파일을 읽은 도구의 결과에 글이 있으면 그것을 본다. 앞의 실행이 남긴 파일은 보지 않는다.
  *   글을 내지 않는 명령은 앞의 글을 거두지 않는다.
@@ -20,7 +21,7 @@
  *   새 터미널을 물었는데 다시 재지 않은 턴. 명령을 하나도 돌리지 않은 턴, 뒤에서 도는 일이 있는 턴, 물음으로 끝난 답, 사용자가
  *   그만두라고 한 때, 설치 스킬이 아닌 스킬을 부른 턴(그 턴에 함께 부른 설치 스킬은 빼고)은 막지 않는다. 앞의 것은 한 번 막은 뒤 다시 요구하지 않는다.
  * - 빈칸과 줄바꿈의 차이, 인용 표시(>), 한글의 조합 방식(macOS 파일 이름)은 같은 것으로 본다.
- * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
+ * - 막지 않는 때: 이미 막은 뒤(stop_hook_active. 글의 줄이 여전히 빠진 때는 위, interview.mjs 는 아래), 하위 에이전트(agent_id), 글을 낸 뒤에 사용자가 새 말을 한 때, 기록이나
  *   마지막 답을 읽지 못한 때. 어떤 오류도 삼키고 항상 exit 0.
  * - interview.mjs(ultra-interview)는 글을 내지 않고 끝낸 턴도 막는다. 조사가 막혔다는 사정을 답으로 보내고 끝낸 세션이 여섯 번
  *   있었다. 시작했거나(new) 돌려보낸 뒤 글이 나오지 않았으면 할 일과 명령을 이유에 넣어 한 턴에 세 번까지, 스크립트를 부르지 않은
@@ -455,6 +456,7 @@ const resend = (missing, some, script) => [
   script === SETUP ? KEEP_OTHERS : '앞 답에만 있던 필요한 것(주소, 넣을 글)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오. ',
   '이 확인이 있었다는 말은 하지 않습니다.',
   ...missing.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
+  `\n\n답은 "${missing[0].trim().split('\n')[0].trim()}" 부터 시작합니다. 위의 글은 아직 사용자에게 보이지 않았습니다.`,
 ].join('');
 
 const isLfm = (called) => /(?:^|:)lfm$/.test(called.name);
@@ -548,6 +550,18 @@ function chainAnswers(input, script, jsonl) {
   return ownsAnswer(input, Date.parse(begun?.timestamp), script === INTERVIEW);
 }
 
+/** 이번 턴에 한 번만 막았고, 그 뒤의 답에도 글의 줄이 빠졌는지. 줄은 다 있고 첫 줄을 괄호로 감싼 것 같은 차이로는 다시 막지 않음. */
+function stillUnsent(input, script, jsonl, unsent) {
+  const answer = plain(input.last_assistant_message);
+  if (!unsent.some((x) => x.split('\n').some((line) => !answer.includes(plain(line))))) return false;
+  let count = 0;
+  for (const { word, fed } of eventsOf(jsonl, script)) {
+    if (fed !== undefined) count += Number(fed.includes(UNSENT_REPLY) || fed.includes(UNRUN));
+    else if (word !== undefined && !word.startsWith('<task-notification>')) count = 0;
+  }
+  return count === 1;
+}
+
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
   if (KINDS[script] && chainAnswers(input, script, jsonl)) return '';
@@ -555,9 +569,11 @@ function reasonFor(input, script, jsonl) {
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
-  if (script === SETUP) return input.stop_hook_active ? '' : [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
   if (script === VISUAL) return visualIn(input, jsonl, replies, missing);
-  if (!KINDS[script]) return input.stop_hook_active ? '' : missing;
+  if (!KINDS[script]) {
+    if (input.stop_hook_active) return stillUnsent(input, script, jsonl, unsent) ? missing : '';
+    return script === SETUP ? [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n') : missing;
+  }
   const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';

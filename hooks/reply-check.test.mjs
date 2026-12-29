@@ -31,7 +31,7 @@ test("막음: 이번 턴에 낸 글이 마지막 답에 없으면 그 글 전체
   for (const answer of ["완성본을 만들었습니다. 움직임은 자연스러웠습니다.", "", SENT.replace("6.96초", "6.9초"), SENT.split("\n").slice(0, 3).join("\n")]) {
     const got = verdict(answer, [ASK, merge()]);
     assert.equal(got?.decision, "block", answer);
-    assert.ok(got.reason.endsWith(`\n\n[보낼 글]\n${SENT}\n[보낼 글 끝]`), got.reason);
+    assert.ok(got.reason.endsWith(`\n\n[보낼 글]\n${SENT}\n[보낼 글 끝]\n\n답은 "완성본 보고" 부터 시작합니다. 위의 글은 아직 사용자에게 보이지 않았습니다.`), got.reason);
     assert.match(got.reason, /글자 그대로 마지막 답으로 보내고[^\n]*더할 말은 그 아래에/);
   }
   const twice = verdict("다시 만들었습니다", [ASK, merge("첫 글"), merge("둘째 글")]);
@@ -135,7 +135,7 @@ test("인터뷰: 막지 않음. 글이 나옴, 넘긴 글, 그만두라는 말, 
 test("인터뷰: 나온 글이 답에 없으면 한 턴에 한 번 막음. 앞에서 글을 내라고 막은 뒤에도 봄", () => {
   const told = blockedBy(left([ASK, begin()])), sent = [ASK, begin(), told, iv("ask", printed("글\n둘째 줄"))], active = { stop_hook_active: true };
   const again = interview("새로 쓴 말", sent, active);
-  assert.ok(again.reason.endsWith("[보낼 글]\n글\n둘째 줄\n[보낼 글 끝]"));
+  assert.ok(again.reason.includes("[보낼 글]\n글\n둘째 줄\n[보낼 글 끝]\n\n답은 \"글\" 부터"));
   assert.equal(interview("새로 쓴 말", [...sent, blockedBy(again.reason)], active), null);
   assert.equal(interview("글\n둘째 줄", sent, active), null);
 });
@@ -272,6 +272,22 @@ test("이유: 설치 확인은 앞 답에 있던 다른 항목의 결과를 빼�
   assert.match(verdict("끝", [ASK, merge()]).reason, /앞 답에만 있던 필요한 것\(주소, 넣을 글\)은 그 아래에 다시 적고, 이 글과 어긋나거나 재지 않은 것을 단정한 말은 빼십시오\. 이 확인이 있었다는 말은 하지 않습니다\.\n/);
 });
 
+// 220wd: 돌려받은 글을 이미 보낸 것으로 여겨, 둘째 답이 "[보낼 글 끝]" 으로 시작해 본문 없이 나감
+test("둘째 막기: 막은 뒤의 답에도 글의 줄이 빠졌으면 한 번만 더 막음(설치 확인과 vbg)", () => {
+  const NONE = "[보낼 글 끝]\n\n이 글 위에 적힌 항목은 방금 다시 돌린 검증 출력에서 옮긴 것입니다.", active = { stop_hook_active: true }, alarm = word("<task-notification>끝</task-notification>");
+  const kinds = [[check(JAVA, SENT), (answer, items, more) => setup(answer, items, more)], [merge(), (answer, items, more) => verdict(answer, [ASK, ...items], more)?.reason ?? ""]];
+  for (const [made, stop] of kinds) {
+    const told = blockedBy(stop("요약", [made])), after = (answer, ...items) => asks(stop(answer, [made, ...items], active));
+    assert.deepEqual(after(NONE, told), [SENT]);
+    assert.deepEqual(after(SENT.split("\n").slice(1).join("\n"), told), [SENT], "첫 줄만 빠짐");
+    assert.deepEqual(after(NONE, blockedBy("다른 훅이 막음"), told), [SENT], "다른 훅의 말은 세지 않음");
+    assert.deepEqual([after(NONE, told, told), after(NONE, told, told, alarm, made)], [[], []], "두 번까지. 뒤에서 끝난 일의 알림은 새 턴이 아님");
+    assert.deepEqual([after(NONE), after(NONE, blockedBy("다른 훅이 막음"))], [[], []], "이 훅이 막은 기록이 없음");
+    assert.deepEqual([after(SENT, told), after(`[${SENT.replace("\n", "]\n")}`, told)], [[], []], "보냄. 첫 줄을 괄호로 감싼 답도 줄은 다 있음");
+    assert.deepEqual(after(NONE, told, told, word("다시 재 줘"), made, told), [SENT], "새 턴은 새로 셈");
+  }
+});
+
 // ---------- 설치 확인을 돌리지 않고 끝냄 ----------
 const skillDir = (skill) => join(here, "..", "skills", skill);
 const loaded = (skill) => [tool({ skill: `banker:${skill}` }, `Launching skill: banker:${skill}`, "Skill"), word([{ type: "text", text: `Base directory for this skill: ${skillDir(skill)}\n\n# ${skill}` }], { isMeta: true })];
@@ -298,6 +314,9 @@ test("안 돌림: 막지 않음. 이미 막음, 물음, 명령 없는 턴, 뒤�
   const items = [loaded("setup-node"), RAN];
   assert.notEqual(setup("끝", items), "");
   assert.equal(setup("끝", items, { stop_hook_active: true }), "");
+  const told = fedBack(setup("끝", items)), ran = check(`bash "${skillDir("setup-node")}/scripts/setup-check.sh"`, "- node");
+  assert.equal(setup("끝", [...items, told], { stop_hook_active: true }), "", "돌리라는 말은 한 번만");
+  assert.deepEqual(asks(setup("끝", [...items, told, ran], { stop_hook_active: true })), ["- node"], "그 뒤에 돌리고 글을 빠뜨린 답은 한 번 더 막음");
   assert.equal(setup("끝", items, { agent_id: "a1" }), "");
   assert.equal(setup("끝", items, { background_tasks: [{ status: "running" }] }), "");
   assert.equal(setup("sudo 암호가 필요합니다. 직접 돌리시겠습니까?", items), "");
@@ -347,7 +366,7 @@ test("lfm: check 를 다시 부르면 앞의 글을 거두고, 인터뷰와 함�
   assert.deepEqual(report("끝", [tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))]), []);
   assert.deepEqual(report("끝", [first, tool({ command: `${L} check r.md; ${ask}` }, printed("인터뷰"))]), [], "check 를 다시 돌렸으면 앞의 표도 낡음");
   assert.deepEqual(report("끝", [tool({ command: `${L} new "폼" --next "돌아가 실행함: node '${IVM}' ask '${ITEMS}'" && ${L} check r.md` }, printed("표 2"))]), ["표 2"], "넘긴 명령은 실행이 아님");
-  assert.equal(interview("끝", [ASK, begin(), tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))])?.reason.endsWith("[보낼 글]\n인터뷰\n[보낼 글 끝]"), true);
+  assert.equal(interview("끝", [ASK, begin(), tool({ command: `${L} clean /tmp/l; ${ask}` }, printed("인터뷰"))])?.reason.includes("[보낼 글]\n인터뷰\n[보낼 글 끝]"), true);
 });
 
 // 2026-12-28 Rocky 8 과 Windows 의 세션(217r, 217w): 낸 글 뒤에 "보고" 와 "실행 메모" 를 붙였고, 그 가운데 하나는 같은 답의 표와 어긋남
