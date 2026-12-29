@@ -164,3 +164,30 @@ export function findWords(pages, words, alone = false) {
   const hits = [...ranked(whole, wants).slice(0, HITS - Math.min(KEPT, more.length)), ...inTurn(ranked(more, rare), rare)].slice(0, HITS).map(({ group, url, quote, next }) => ({ group, url, quote, next }));
   return { total: whole.length + more.length, alone: rare.filter((w) => more.some((l) => l.said.includes(w))).map((w) => w.word), hits };
 }
+
+const TITLE = 14, TITLES = 2, NAMES = 3; // 제목이나 목록의 줄로 볼 낱말 수의 끝, 방법 하나에 보이는 수, 방법의 이름으로 볼 앞의 말. 뒤의 말은 수를 채운 것(rollback 에 postpone)일 수 있다
+const MARK = /^[ \t]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+/;
+
+// 쪽의 절 제목과 목록의 줄 [{ quote, before, next }]. HTML 에서 온 글은 표시가 없어, 위아래가 빈 짧은 줄을 그것으로 본다.
+// 그런 줄이 문장으로 끝나면 이웃한 줄도 짧을 때만 목록이다. 아니면 한 문장짜리 문단이다
+function titlesOf(page) {
+  const blocks = [], lines = page.split(/\r?\n/), blank = (l) => !l?.trim();
+  lines.forEach((line, i) => {
+    if (blank(line)) return;
+    const quote = cleaned(line.replace(MARK, '')), heading = /^[ \t]*#/.test(line), marked = MARK.test(line), whole = blank(lines[i + 1]) || MARK.test(lines[i + 1]);
+    blocks.push({ quote, short: Boolean(quote) && quote.split(' ').length <= TITLE && (heading || (whole && (marked || blank(lines[i - 1])))), listed: marked || !/[.!]$/.test(quote) });
+  });
+  const beside = (i, step) => (blocks[i + step]?.quote ?? '').slice(0, 200);
+  return blocks.flatMap(({ quote, short, listed }, i) => (short && (listed || blocks[i - 1]?.short || blocks[i + 1]?.short) && !/\?$|[={};$<>\\]|":/.test(quote)
+    ? [{ quote, before: beside(i, -1), next: beside(i, 1) }] : []));
+}
+
+// 절 제목이나 목록의 줄 가운데 방법의 이름이 든 것. 쪽마다 하나씩 먼저, 이름만 있는 제목과 명령은 뒤로. [{ group, url, quote, before, next }]
+export function findTitles(pages, words) {
+  const wants = words.slice(0, NAMES).map((word) => ({ roots: rootsOf(word), flat: letters(word) })).filter((w) => w.roots.length && w.flat.length > 2), seen = new Set();
+  const says = (quote) => { const roots = new Set(rootsOf(quote)), flat = letters(quote); return wants.some((w) => w.roots.every((r) => roots.has(r)) || (w.flat.length > 5 && flat.includes(w.flat))); };
+  const all = pages.flatMap(({ group, url, text }) => titlesOf(text).map((t) => ({ group, url, ...t }))).filter((t) => says(t.quote) && !seen.has(letters(t.quote)) && seen.add(letters(t.quote)));
+  const bare = (t) => t.quote.split(' ').length <= 2 || /:\/\/|(?:^|\s)--/.test(t.quote), sorted = [...all.filter((t) => !bare(t)), ...all.filter(bare)];
+  const first = sorted.filter((t, i) => sorted.findIndex((x) => x.url === t.url) === i);
+  return [...first, ...sorted.filter((t) => !first.includes(t))].slice(0, TITLES);
+}

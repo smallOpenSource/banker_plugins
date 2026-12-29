@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { findPairs, findWords, otherWords, passages } from "./lfm-pairs.mjs";
+import { soleClaims, unbacked } from "./lfm-claims.mjs";
+import { findPairs, findTitles, findWords, otherWords, passages } from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
@@ -1407,6 +1408,110 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
   assert.match(answer, /\| M-4 \| 기존 행을 나눠 복사 \| 적용 \|/);
   assert.doesNotMatch(answer, DENIED);
 }, LACK.pages));
+
+// 2026-12-28 Windows 의 Claude Code 세션(223w): 걸린 다섯 줄을 "다름" 으로만 적고, pgroll 의 기능 목록에 있는 되돌리기를 "자료 못 찾음" 으로 냄. 기능 목록의 줄은 한 번도 보이지 않았음
+const PGROLL = "https://github.example/pgroll", FEATURES = "Zero-downtime migrations (no database locking, no breaking changes).\n\nKeep old and new schema versions working simultaneously.\n\nAutomatic columns backfilling when needed.\n\nInstant rollback in case of issues during migration.\n\nWorks against existing schemas, no need to start from scratch.";
+const NAMED_METHOD = {
+  text: LACK.text.replace(DOCDB, PGROLL).replaceAll(DOCDB, PGROLL).replaceAll("| Stripe |", "| pgroll |").replace("we conduct a comprehensive check for data completeness and correctness by comparing point-in-time snapshots", "the migration can be completed once clients moved to the new schema")
+    .replace(/^\| 이중 쓰기\(dual.*\n/m, "").replace(/^\| 백필\(batch.*$/m, "| 단계적 컷오버와 롤백 | 자료 못 찾음(찾은 말: canary release, rollback, switchover) |").replace(/^- "자료 못 찾음" 관행.*\n/m, ""),
+  pages: { ...LACK.pages, [PGROLL]: `${PAD}\n\nFeatures\n\n${FEATURES}\n\n${PAD}\n\nThis greatly simplifies client application rollout, also allowing for instant rollbacks.\n\nthe migration can be completed once clients moved to the new schema. ${PAD}` },
+};
+const NAMED_ASK = /^"자료 못 찾음" 이라고 적은 방법의 이름이 받은 쪽의 절 제목이나 목록에 있음\. "다름" 만으로는 지나가지 못함/;
+const INSTANT = /^([0-9a-f]{6}) \| pgroll \| https:\/\/github\.example\/pgroll\n {2}앞 줄: Automatic columns backfilling when needed\.\n {2}구절: Instant rollback in case of issues during migration\.\n {2}다음 줄: Works against/m;
+const setNamed = ({ dir, check }) => {
+  let r = check();
+  for (let i = 0; i < 3 && LOOK.test(r.stdout); i += 1) { hitsIn(r.stdout).forEach((h) => more(dir, [h.id, h.quote.split(" ").slice(0, 2).join(" "), "다름"])); r = check(); }
+  return r;
+};
+
+test("못 찾았다는 방법의 이름이 받은 쪽의 기능 목록에 있으면 그 줄을 보이고, 다름은 까닭이 있어야 지나가며 까닭이 답에 실림", () => withPages(NAMED_METHOD.text, ({ dir, file, check }) => {
+  const r = setNamed({ dir, check });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, NAMED_ASK);
+  const id = INSTANT.exec(r.stdout)?.[1];
+  assert.ok(id, r.stdout);
+  more(dir, [id, "Instant rollback", "다름", "다른 일임"]);
+  const again = check().stdout;
+  assert.match(again, NAMED_ASK, "다르다는 말만 되풀이한 것은 까닭이 아님");
+  assert.match(again, /\n {2}고칠 것: "다름" 뒤에 왜 다른 일인지가 없음\n/);
+  more(dir, [id, "Instant rollback", "다름", "방법은 나눠 전환하는 절차인데 이 줄은 되돌릴 수 있다고만 함"]);
+  const done = toPairs(dir, check);
+  pairsIn(done.stdout).forEach((p) => more(dir, differ(p)));
+  const end = check();
+  assert.equal(end.status, 0, end.stdout);
+  const fact = /"Instant rollback in case of issues during migration\." 을 다르게 본 까닭: 방법은 나눠 전환하는 절차인데 이 줄은 되돌릴 수 있다고만 함\)/;
+  assert.match(sent(end.stdout), fact);
+  assert.doesNotMatch(sent(end.stdout), /걸린 채 남은 것/);
+  assert.equal(sent(check().stdout), sent(end.stdout), "되풀이해도 같음");
+  assert.match(readFileSync(file, "utf8"), fact);
+}, NAMED_METHOD.pages));
+
+test("기능 목록의 줄을 같음으로 고치면 근거 표에 넣을 줄을 보이고, 고치지 않으면 두 번 뒤에 답이 그 줄을 알림", () => {
+  withPages(NAMED_METHOD.text, ({ dir, check }) => {
+    more(dir, [INSTANT.exec(setNamed({ dir, check }).stdout)[1], "Instant rollback", "같음"]);
+    assert.match(check().stdout, /^받은 글이 말한다고 적은 방법 1개가[^]*\| <이름> \| <관점> \| pgroll \| https:\/\/github\.example\/pgroll \| "Instant rollback in case of issues during migration\." \|/);
+  }, NAMED_METHOD.pages);
+  withPages(NAMED_METHOD.text, ({ dir, check }) => {
+    assert.match(setNamed({ dir, check }).stdout, NAMED_ASK);
+    assert.match(check().stdout, NAMED_ASK);
+    toPairs(dir, check);
+    let r = check();
+    for (let i = 0; i < 12 && r.status === 1; i += 1) { assert.doesNotMatch(r.stdout, NAMED_ASK); pairsIn(r.stdout).forEach((p) => more(dir, differ(p))); r = check(); }
+    assert.equal(r.status, 0, r.stdout);
+    assert.match(sent(r.stdout), /- 검사에서 걸린 채 남은 것: 단계적 컷오버와 롤백: 이름이 받은 쪽의 제목이나 목록에 있는데 왜 다른 일인지 적지 않음\("Instant rollback in case of issues during migration\." https:\/\/github\.example\/pgroll\)/);
+  }, NAMED_METHOD.pages);
+});
+
+test("제목과 목록 찾기: 마크다운과 HTML 에서 온 글을 모두 보고, 본문의 문장과 코드와 뒤에 채운 말은 보지 않음", () => {
+  const titles = (text, ...words) => findTitles([{ group: "", url: "u", text }], words).map((t) => t.quote);
+  assert.deepEqual(titles("# Tool\n\n## Rolling back a migration\nText.\n\n* Pause the copy\n* Undo it\n", "rollback", "roll back"), ["Rolling back a migration"]);
+  assert.deepEqual(titles("Intro.\n\nCut-over (switch tables) on the master\n\nMore.", "cutover"), ["Cut-over (switch tables) on the master"]);
+  assert.deepEqual(titles("We ran it and then a rollback happened in\nproduction last year.\n\nconst rollback = true;\n\nIs a rollback needed?", "rollback"), []);
+  assert.deepEqual(titles("A long paragraph that goes on and on about many other things in the tool, line after line.\n\nA rollback is easy.\n\nAnother long paragraph that goes on and on about many other things in the tool, line after line.", "rollback"), [], "한 문장짜리 문단");
+  assert.deepEqual(titles("Intro.\n\nPostpone the swap\n\nEnd.", "rollback", "revert", "undo", "postpone"), [], "수를 채운 네 번째 말");
+});
+
+// ---------- 받쳐 주는 구절이 없는 단정 ----------
+
+const SOLE_CELL = "쓰기 부하를 줄이는 제어(속도 조절, 중지)를 이관 도구에 둠. 이 제어는 MySQL 용 gh-ost 류에만 있으므로 도구를 고른 뒤 확인. 까닭(전제 1): 엔진에 따라 제어 수단이 다름"; // 223w 의 M-5
+const SOLE_TEXT = GOOD.replace("세 단계로 줄임. 까닭(전제 1): 팀이 5명뿐임", () => SOLE_CELL);
+const SOLE_ASK = /^받쳐 주는 구절이 없는 단정이 적용 항목에 1개 있음\.[^\n]*\n- M-2: "이 제어는 MySQL 용 gh-ost 류에만 있으므로"\n\n\[다음 할 일\] /;
+const toSole = ({ dir, check }) => { readRows(dir, check().stdout); return shared(dir, check); };
+
+test("적용 항목에서 도구를 두고 그것에만 있다고 단정하면 돌려보내고, 말을 빼거나 받은 글의 구절을 옮기면 지나감", () => {
+  withPages(SOLE_TEXT, ({ dir, check, edit }) => {
+    const r = toSole({ dir, check });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, SOLE_ASK);
+    edit("이 제어는 MySQL 용 gh-ost 류에만 있으므로 도구를", "이 제어가 있는지는 도구를");
+    const done = check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /받쳐 주는 구절/);
+  });
+  withPages(SOLE_TEXT, ({ dir, check }) => assert.equal(toSole({ dir, check }).status, 0), { ...PAGES, "https://e.example/only": `${PAD}\n\nLive throttling is only available in gh-ost, a tool for MySQL.` });
+});
+
+test("단정을 고치지 않아도 두 번 뒤에 끝나고, 한계가 모델 지식(미확인)으로 봄을 알림", () => withPages(SOLE_TEXT, ({ dir, check }) => {
+  assert.match(toSole({ dir, check }).stdout, SOLE_ASK);
+  assert.match(check().stdout, SOLE_ASK);
+  const r = check();
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(sent(r.stdout), /- 검사에서 걸린 채 남은 것: 계획 적용 항목 M-2: "이 제어는 MySQL 용 gh-ost 류에만 있으므로" 는 받쳐 주는 구절을 찾지 못한 말임\. 모델 지식\(미확인\)으로 봄/);
+  assert.equal(sent(check().stdout), sent(r.stdout), "되풀이해도 같음");
+}));
+
+test("단정 찾기: 이 작업의 사정, 조건, 시키는 말, 데이터를 가리키는 말, 표시한 모델 지식은 보지 않음", () => {
+  const said = (s) => soleClaims(s).map((c) => c.said);
+  for (const s of ["팀이 5명뿐임", "Stripe 규모의 프록시 구조가 이 작업에는 없음", "전환 뒤 쓰기가 신 구조에만 쌓이는 제약", "읽기 전환은 불일치 0 을 확인한 뒤에만 한다", "저장소를 옮기는 경우에만 쓴다", "MySQL 이면 gh-ost 를 쓴다", "엔진이 MySQL 만 지원하면 바꿈", "HTTPS 만 지원하도록 바꿈",
+    "GitLab 에만 있는 행을 옮김", "운영 DB 에만 있음", "pgroll 에는 없다. 모델 지식(미확인)".replace(". ", " "), "DB 엔진이 정해지지 않아 옵션 지원 여부를 확정할 수 없음", "옛 열의 사용처가 없음을 확인한 뒤 제거", "스크립트마다 다운타임 없음을 검증한다"]) assert.deepEqual(said(s), [], s);
+  for (const s of ["pgroll 은 PostgreSQL 만 지원하므로", "PostgreSQL 에는 이 기능이 없음", "gh-ost 에만 있는 기능이라", "pgroll 식 버전 뷰는 PostgreSQL 에서만 쓸 수 있다"]) assert.equal(said(s).length, 1, s);
+  const open = (cell, text, quoted) => unbacked([cell], [text], quoted).length;
+  assert.equal(open("pgroll 뷰는 PostgreSQL 에서만 쓸 수 있다", "pgroll offers reversible\nschema migrations for PostgreSQL."), 0);
+  assert.equal(open("pgroll 에는 없다", "pgroll is a tool. Others lack it."), 1);
+  assert.equal(open("pgroll 에는 속도 제어가 없다", "pgroll does not support throttling."), 0);
+  assert.equal(open('이 제어는 gh-ost 에만 있다("no other tool can pause")', "", () => ["no other tool can pause"]), 0);
+  assert.equal(open('이 제어는 gh-ost 에만 있다("gh-ost can pause")', "", () => ["gh-ost can pause"]), 1, "한정하지 않는 구절은 받쳐 주지 않음");
+});
 
 test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 본 줄의 수만 적음. 되풀이해도 같음", () => withPages(wordy(LACK.text), ({ dir, file, check }) => {
   const out = check().stdout, hits = hitsIn(out).filter((h) => !STOPS.test(h.quote)), said = (i, ...cells) => { more(dir, [hits[i].id, ...cells]); return check().stdout; };
