@@ -61,10 +61,10 @@ export function world(t, name = "rq 좌석-") {
       ...texts.flatMap((x, i) => [event("task_started"), ...(opened[i] ? [line({ type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: opened[i] } })] : []), event("task_complete", { turn_id: `${thread}-${i}`, last_agent_message: x })]), ...(working ? [event("task_started")] : [])];
     writeFileSync(join(folder, `rollout-2026-12-27T21-22-22-${thread}.jsonl`), rows.join(""));
   };
-  // The session's own record: the model its last answer came from. Claude Code's opens with rows of other models and ends
-  // with a made-up one, as an API error leaves it.
-  const session = (model) => {
-    const row = (m, more = {}) => line({ type: "assistant", message: { id: "m", model: m, role: "assistant", content: [] }, ...more });
+  // The session's own record: the model its last answer came from, and the time it `began` (ISO). Claude Code's opens
+  // with rows of other models and ends with a made-up one, as an API error leaves it.
+  const session = (model, began) => {
+    const row = (m, more = {}) => line({ type: "assistant", timestamp: began, message: { id: "m", model: m, role: "assistant", content: [] }, ...more });
     mkdirSync(join(home, ".claude", "projects", "-p"), { recursive: true });
     writeFileSync(join(home, ".claude", "projects", "-p", "s1.jsonl"), row("claude-old") + row(model) + row("claude-side", { isSidechain: true }) + row("<synthetic>"));
   };

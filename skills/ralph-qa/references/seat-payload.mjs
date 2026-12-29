@@ -41,8 +41,9 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
+import { sessionStart } from "./seat-answers.mjs";
 import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
-import { SEEN, authorIn, authorTodo, treeOf, withoutNotes } from "./seat-seen.mjs";
+import { SEEN, authorIn, authorParts, authorTodo, treeOf, withoutNotes, writtenBy } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -649,6 +650,18 @@ function treeNow(ctx, spec) {
   }
 }
 
+// spec.md's parts that are the author's text. The first prepare of a folder that finds any sends the author back once: a
+// todo beside a finished payload was passed over. The next one lets them through, and the report tells of them.
+const RETURNED = "author-text.md";
+function authorOf(ctx, spec, names, { dir, short, id, env }) {
+  const request = (partsOf(short, id).request || "").toLowerCase();
+  const parts = authorParts(spec, names, writtenBy({ top: ctx.top, request, start: sessionStart(env), relOf: repoRel }));
+  const loose = parts.filter((p) => !names.includes(p) && !request.includes(basename(p).toLowerCase()));
+  if (!loose.length || existsSync(join(dir, RETURNED))) return parts;
+  writeFileSync(join(dir, RETURNED), `${loose.join("\n")}\n`, { mode: 0o600 });
+  throw new Stop("author-text", `spec.md 의 줄이 이번 실행에서 저자가 쓴 글을 싣는다: ${loose.join(", ")}. 출처-독립 좌석이 raw.md 로 읽게 된다. 그 줄을 빼고, 다른 좌석에 보일 것이면 경로를 --author-file 로 준 뒤 prepare 를 다시 한다. 사용자가 준 문서거나 요청이 만들라고 한 문서면 그대로 두고 다시 부른다. 그때는 싣고, report 가 프레이밍 축을 ⬜ 로 적는다`, loose);
+}
+
 // A seat of the last iteration that this layout has no place for would be a lost seat.
 function seatsFor(o) {
   const seats = layout(o.agents ?? MIN_AGENTS, o.lens || "both");
@@ -694,7 +707,7 @@ export function buildPayload(o) {
     const found = rootRuleFiles(top);
     const names = diffNames(ctx, tree);
     const rules = missingRuleFiles(ctx, spec, names, found);
-    const author = authorIn(spec, names, raw);
+    const author = authorIn(authorOf(ctx, spec, names, { dir, short, id, env }), names, raw);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
