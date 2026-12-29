@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -326,8 +326,11 @@ test("render-pptx.mjs: PATH 와 OS 마다 다른 기본 설치 자리를 모두 
 });
 
 const OFFICE = (() => { const { onPath, usual } = placesToLook(); return [...onPath, ...usual].some((f) => existsSync(f)); })();
+// macOS 의 soffice 는 --headless 여도 화면 이벤트를 기다린다. 화면에 로그인한 사용자가 없으면(SSH 만 쓰는 Mac) 끝나지 않는다
+const NO_SCREEN = process.platform === "darwin" && statSync("/dev/console").uid === 0;
 test("render-pptx.mjs: 실제 LibreOffice 로 덱을 바꾸면 도형의 색이 보인다", async (t) => {
   if (!OFFICE) return void t.skip("LibreOffice 가 없음");
+  if (NO_SCREEN) return void t.skip("이 Mac 의 화면에 로그인한 사용자가 없어 LibreOffice 가 변환을 끝내지 못함");
   const { PptxGenJS } = pptxgen(), made = new PptxGenJS(), file = join(dir, "실제 구성도.pptx"); // python-pptx 가 없는 PC 에서도 돌게 빌더를 쓰지 않는다
   made.addSlide().addShape("rect", { x: 1, y: 1, w: 3, h: 2, fill: { color: "2E7D32" } });
   writeFileSync(file, await made.write({ outputType: "nodebuffer" }));
