@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { NO_GIT_BASH, gitBash } from "../../scripts/test-fixtures/git-bash.mjs";
 import { COMPARED } from "./front-qa-report.mjs";
 import { holdAnswer } from "./ralph-signoff.mjs";
-import { approved, blocked, verdictOf, watchOf } from "./review-records.mjs";
+import { approved, blocked, laterOf, verdictOf, watchLines, watchOf } from "./review-records.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./front-qa-report.mjs", import.meta.url));
@@ -790,6 +790,35 @@ test("잘못 부르거나 읽을 수 없으면 글을 내지 않음", () => {
   const r = p.run();
   assert.equal(r.rc, 1);
   assert.match(r.out, /JSON 으로 읽지 못함/);
+});
+
+// 2026-12-28 의 검토 답 38개 가운데 12개가 "남길 것" 을 아래 꼴로 적어, 그 35건이 보고에 나오지 않았다
+test("마지막 검토자의 남길 것은 목록으로 적어도 보고의 남은 것에 옮기고, 읽지 못하면 그 기록의 자리를 적음", () => {
+  for (const [said, want] of [["## 남길 것\n\n- 대비 3.9:1", /^- 검토자가 지켜볼 것으로 남김\(critic \d+\(critic\)\): 대비 3\.9:1$/m], ["## 남길 것\n대비가 낮다.", /^- 검토자의 남길 것을 읽지 못함\(critic \d+\(critic\)\): .*agent-[^\n]*\.jsonl$/m]]) {
+    const p = project({ seats: SEATS.slice(0, 5).concat([["critic", 60, [65, "VERDICT: APPROVE"]], ["critic", 66, [70, `${said}\n\nVERDICT: APPROVE`]]]) });
+    p.prdIs([STORY]);
+    assert.equal(p.signoff().rc, 0);
+    const r = p.fill();
+    assert.equal(r.rc, 0, r.out);
+    assert.match(r.out.split("## 남은 것\n")[1], want);
+  }
+});
+
+test("남길 것은 다음 줄의 목록, 제목, 줄 가운데에 적은 것도 읽고, 읽지 못하면 없음이라 하지 않음", () => {
+  const END = "\n\nVERDICT: APPROVE\narchitectStatus: CLEAR", read = (text) => { const { items, lost } = laterOf(text + END); assert.deepEqual(watchOf(text + END), items); return lost ? "못 읽음" : items; };
+  for (const [text, want] of [
+    ["**남길 것:**\n- 모서리 1px\n- 대비 3.9:1\n  (버튼 글자)\n\n확인한 것:\n- 파일 셋", ["모서리 1px", "대비 3.9:1 (버튼 글자)"]],
+    ["### 남길 것\n\n1. 모서리 1px\n\n2. 대비 3.9:1\n\n## 참고\n- 시험 41개", ["모서리 1px", "대비 3.9:1"]],
+    ["## 남길 것 (그림에서 온 염려, 거절하지 않음)\n- 남길 것: 대비 3.9:1\n- 남길 것: 없음", ["대비 3.9:1"]],
+    ["**명도비 염려 (거절 아님, 남길 것)**\n- 대비 3.9:1", ["대비 3.9:1"]],
+    ["- 태그 14px 의 대비 3.3:1. 남길 것: 그림의 색이라 둠", ["태그 14px 의 대비 3.3:1. 남길 것: 그림의 색이라 둠"]],
+    ["- 남길 것:\n  - 모서리 1px\n  - 대비 3.9:1\n- 시험 41개", ["모서리 1px", "대비 3.9:1"]],
+    ["남길 것: 없는 파일의 처리", ["없는 파일의 처리"]],
+    ["## 남길 것\n없음.", []], ["## 남길 것\n- 없음", []], ["남길 것:\n없습니다", []], ["## 남길 것 없음\n시험을 봤다", []], ["남길 것은 없습니다.", []], ["지시대로 '남길 것: <한 줄>' 로 적는다", []], ["모두 봤다", []],
+    ["## 남길 것\n명도비가 낮다.\n\n- 시험 41개", "못 읽음"], ["- 남길 것:\n- 시험 41개", "못 읽음"], ["모두 '남길 것' 으로 적는다.", "못 읽음"],
+  ]) assert.deepEqual(read(text), want, text);
+  assert.deepEqual(watchLines({ label: "검토(critic)", watch: ["대비"], lost: null }), ["검토자가 지켜볼 것으로 남김(검토(critic)): 대비"]);
+  assert.deepEqual(watchLines({ label: "검토(critic)", watch: [], lost: "/기록/agent-1.jsonl" }), ["검토자의 남길 것을 읽지 못함(검토(critic)): /기록/agent-1.jsonl"]);
 });
 
 test("판정 줄은 마지막 것이고, 인용한 줄과 까닭을 적은 줄은 아님", () => {
