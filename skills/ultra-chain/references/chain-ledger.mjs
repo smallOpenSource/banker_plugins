@@ -47,6 +47,7 @@ import { freeHand, interviewOpen, interviewWays, readHand, researchWays } from "
 import { approved as approves, readReviews } from "./review-records.mjs";
 import { modesOn, ralphStep, sessionLine, sessionOf, slashed } from "./chain-build.mjs";
 import { finishRalph, openRalph } from "./chain-ralph.mjs";
+import { buildFacts, settledWords } from "./chain-facts.mjs";
 import { clearCall } from "./ralph-signoff.mjs";
 import { compareExpected, isOutput } from "./chain-compare.mjs";
 import { framesOf, viewsOf, writeFrames } from "./chain-frame.mjs";
@@ -1217,6 +1218,17 @@ function changedSince(approved, dir, { hashes }) {
 const reasonsIn = (events, { item }) => new Map(events.flatMap((e) => e.checklist ?? [])
   .filter((c) => c.item === item && c.ref && c.why?.trim()).map((c) => [c.ref, c.why]));
 
+// Facts for the report only: a build that cannot be looked into still ends.
+function builtFacts(dir) {
+  try {
+    const file = join(gatesAt(dir) || dir, "evidence.md");
+    const built = buildFacts(readRun(dir), readEvents(dir).events, existsSync(file) ? evidenceLines(decodeText(readFileSync(file))) : []);
+    return built ? { built } : {};
+  } catch {
+    return {};
+  }
+}
+
 // What the ledger itself adds to a stage's end: nothing the model says can leave it out.
 function endFacts(dir, event) {
   if (event.status !== "done") return {};
@@ -1224,6 +1236,7 @@ function endFacts(dir, event) {
     const short = lfmShort(dir);
     return short ? { lfmShort: { ...short, backs: lfmBacks(readEvents(dir).events) } } : {};
   }
+  if (event.stage === "build") return builtFacts(dir);
   if (event.stage === "qa") return readRun(dir).fillsGates && !localNotes(readEvents(dir).events).length ? { noGates: true } : {};
   if (event.stage === "interview") return { specLines: specLines(specOf(dir)), ...(readRun(dir).specForm && specGap(specOf(dir)).length ? { specGap: specGap(specOf(dir)) } : {}) };
   if (event.stage === "mock") return Object.fromEntries(APPROVED.map((kind) => [kind.key, Object.fromEntries(kind.hashes(dir))]));
@@ -1535,7 +1548,7 @@ function stageSummary(stage, events) {
   const numbered = mine.filter((e) => e.round).map((e) => e.round);
   return { id: stage.id, label: stage.label, status: last ? last.status : "pending", ...stageTimes(mine, last),
     rounds: new Set(numbered).size, maxRound: numbered.length ? Math.max(...numbered) : 0, events: mine.length,
-    summary: lastWords(mine), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}) };
+    summary: settledWords(lastWords(mine), events), lastVerdict: lastVerdict(mine), ...(last?.unasked ? { unasked: last.reason } : {}) };
 }
 
 const FINISHED = new Set(["done", "skipped"]);
