@@ -175,7 +175,7 @@ ${when(note.at)} 에 적어 둔 설정과 지금의 ${note.dir} 를 견준 결�
 }
 
 function main([verb, target, flag]) {
-  if (!['before', 'after'].includes(verb) || !Object.hasOwn(TARGETS, target ?? '')) return { code: 2, text: '사용: node settings-diff.mjs <before|after> <omc|omx> [--new]' };
+  if (!['before', 'after'].includes(verb) || !Object.prototype.hasOwnProperty.call(TARGETS, target ?? '')) return { code: 2, text: '사용: node settings-diff.mjs <before|after> <omc|omx> [--new]' };
   try {
     return verb === 'before' ? before(target, flag === '--new') : after(target);
   } catch (e) {

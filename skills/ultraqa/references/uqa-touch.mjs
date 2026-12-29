@@ -55,8 +55,15 @@ const isHarness = (p) => {
   return Boolean(st?.isFile()) && st.size <= MAX_BYTES;
 };
 
+// Folder by folder: a Node before 18.17 takes readdir's `recursive` without a word and lists the top folder only.
+const filesUnder = (d, under = "") => readdirSync(join(d, under)).flatMap((name) => {
+  const p = join(under, name);
+  if (!statSync(join(d, p), { throwIfNoEntry: false })?.isDirectory()) return [p];
+  return /^(?:node_modules|\.git)$/.test(name) ? [] : filesUnder(d, p);
+});
+
 export function harnessText(cmd, d) {
-  const all = readdirSync(d, { recursive: true }).map(String).filter((p) => !OWN.test(p) && !/(?:^|[\\/])(?:node_modules|\.git)[\\/]/.test(p) && isHarness(join(d, p)));
+  const all = filesUnder(d).filter((p) => !OWN.test(p) && isHarness(join(d, p)));
   const read = new Set();
   let text = String(cmd);
   for (;;) {

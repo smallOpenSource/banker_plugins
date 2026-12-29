@@ -6,7 +6,7 @@
 // 페이지 바탕을 진한 색으로 바꿔 두므로, 그림에서 물건 둘레에 그 색이 보여야 투명한 것이다.
 // 브라우저는 chrome-headless-shell 이다. Windows 의 Chrome 과 Edge 는 새 프로필로 뜰 때마다 빈 암호로 로그온해 봐서
 // 계정이 잠길 수 있다. chrome-headless-shell 이 없을 때만 전체판을 cdp.mjs 의 답을 써 둔 프로필로 한 번 띄운다.
-// 종료 0: 끝까지 봄. 1: 보지 못함. 2: 인자가 틀림. 3: 브라우저가 없음.
+// 종료 0: 끝까지 봄. 1: 보지 못함. 2: 인자가 틀림. 3: 브라우저가 없거나 Node 가 낮음.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -124,7 +124,15 @@ export async function watch(url, folder, browser) {
   } finally { b.close(); }
 }
 
+/** 낮은 Node 에서는 브라우저와 확인 번호를 찾지 못한 채 도므로 먼저 본다. 받아 주지 않는 판이면 그 안내, 아니면 빈 글 */
+export function nodeProblem(version = process.versions.node) {
+  const [major, minor] = version.split('.').map(Number);
+  return major > 18 || (major === 18 && minor >= 17) ? '' : `Node 18.17 이상이 필요함(지금 ${version}). 재생을 보지 못함. motion-graphic-setup 스킬의 1절로 설치함`;
+}
+
 async function main([url, flag, folder]) {
+  const low = nodeProblem();
+  if (low) { console.error(low); return 3; }
   if (!/^https?:\/\//.test(url || '') || flag !== '--shots' || !folder) { console.error('쓰기: node watch.mjs <주소> --shots <폴더>'); return 2; }
   const browser = headlessShell() || findBrowser();
   if (!browser) { console.error('chrome-headless-shell 이 없음. 재생을 보지 못함. 다른 브라우저를 스스로 띄우지 않음'); return 3; }
