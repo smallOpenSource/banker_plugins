@@ -777,6 +777,15 @@ test("every detect-secrets command in the repository turns verification off", ()
   for (const l of ["pip install 'detect-secrets>=1.5'", "detect-secrets scans a temp file"]) assert.ok(!DS_RUN.test(l), l);
 });
 
+// Without --redact gitleaks writes each key it finds into its JSON and on the screen (8.30.1, 2026-12-30).
+const GL_RUN = /gitleaks["'`]?[\s,[]+["'`]?(?:git|dir|stdin|detect|protect)\b(?!-)/;
+test("every gitleaks command in the repository hides the keys it finds", () => {
+  const files = repoFiles().filter((f) => /\.(md|m?js|cjs|py|sh|ps1|ya?ml|json|toml|cmd|html)$/.test(f) && f !== "CHANGELOG.md" && !/^scripts\/(?:class-guards|install-lines)\.test\.mjs$/.test(f));
+  const runs = files.flatMap((f) => readFileSync(join(ROOT, f), "utf8").split("\n").flatMap((l, i) => (GL_RUN.test(l) ? [{ at: `${f}:${i + 1}: ${l.trim().slice(0, 160)}`, hidden: /--redact(?![\w-])/.test(l) }] : [])));
+  assert.ok(runs.some((r) => r.at.startsWith("skills/audit-security/SKILL.md:")), "the command audit-security runs was not found");
+  assert.deepEqual(runs.filter((r) => !r.hidden).map((r) => r.at), []);
+});
+
 // A test left out where its shell or tool is missing leaves no name behind, so nobody sees that no box ran it: the pwsh
 // tests were missing on Linux and macOS that way. It stays in the list and is skipped with a reason (lacks() in
 // setup-check-kit.mjs, t.skip()).
