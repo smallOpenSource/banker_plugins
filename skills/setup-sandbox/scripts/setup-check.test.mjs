@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findPython, needPython } from "../../../scripts/test-fixtures/find-python.mjs";
-import { has, hasNot, Kit, PS, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
+import { has, hasNot, Kit, lacks, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const read = (f) => readFileSync(join(HERE, f), "utf8");
@@ -32,7 +32,7 @@ const os = (name) => kit.bin(["uname"], { "uname *": { out: `${name}\n` } });
 const run = (shell, names, answers = {}, system = "Linux") => kit.check(shell, { fresh: [kit.bin(names, { ...GOOD, ...answers })], now: shell === "powershell" ? [] : [os(system)], env });
 
 for (const shell of RUNNERS) {
-  test(`${shell}: 되는 것은 판과 돌린 명령을 적음`, () => {
+  test(`${shell}: 되는 것은 판과 돌린 명령을 적음`, lacks(shell), () => {
     const out = run(shell, ALL);
     has(out.ok, /^cargo 1\.101\.0 \(`cargo --version`, 종료 0\)$/);
     has(out.ok, /^rustc 1\.101\.0 \(/);
@@ -42,7 +42,7 @@ for (const shell of RUNNERS) {
     assert.deepEqual([out.if, out.no], [[], []]);
   });
 
-  test(`${shell}: 끝까지 돌지 못한 확인은 미확인, 찾아보고 없는 것만 찾지 못함으로 적음`, () => {
+  test(`${shell}: 끝까지 돌지 못한 확인은 미확인, 찾아보고 없는 것만 찾지 못함으로 적음`, lacks(shell), () => {
     const out = run(shell, without("rustc", "codex", "git"), { "cargo --version": { hang: true } });
     has(out.no, /^git safe\.directory: 명령을 찾지 못함\. 칠 명령: 없음\(git 을 먼저 깖\)$/); // git 이 없는데 등록된 것이 없다고 적지 않음
     has(out.no, /^cargo: 미확인\. `cargo --version` \d+초 안에 끝나지 않아 멈춤.*다시 볼 명령: `cargo --version`$/);
@@ -51,7 +51,7 @@ for (const shell of RUNNERS) {
     hasNot(out.ok, /cargo|rustc|[Cc]odex 샌드박스/);
   });
 
-  test(`${shell}: 실패한 것은 종료 코드와 오류를, 빈 safe.directory 는 등록할 명령을 적음`, () => {
+  test(`${shell}: 실패한 것은 종료 코드와 오류를, 빈 safe.directory 는 등록할 명령을 적음`, lacks(shell), () => {
     const out = run(shell, ALL, { "codex sandbox *": { out: "error: landlock denied\n", code: 101 }, "git config --global --get-all safe.directory": { code: 1 } });
     has(out.no, /^Codex 샌드박스 안에서 명령을 돌려 봄: `codex sandbox -- .*` 종료 101, 오류: error: landlock denied/);
     has(out.no, /^git safe\.directory: 등록된 것이 없음\(.*종료 1\)\. .*`git config --global --add safe\.directory '\*'`$/);
@@ -59,14 +59,14 @@ for (const shell of RUNNERS) {
   });
 }
 
-if (PS) test("powershell: 샌드박스는 Windows 에 내장이고 Claude Code 는 WSL2 안에서만 된다고 알림", () => {
+test("powershell: 샌드박스는 Windows 에 내장이고 Claude Code 는 WSL2 안에서만 된다고 알림", lacks("powershell"), () => {
   const out = run("powershell", ALL);
   has(out.note, /AppContainer\)는 Windows 에 내장돼 있어 따로 깔 것이 없음$/);
   has(out.note, /네이티브 Windows 를 지원하지 않아 WSL2 안에서 설정해야 함$/);
 });
 
 for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
-  test(`${shell}: Linux 는 bwrap 의 userns 격리와 socat 을 실제로 돌려 봄`, () => {
+  test(`${shell}: Linux 는 bwrap 의 userns 격리와 socat 을 실제로 돌려 봄`, lacks(shell), () => {
     const good = run(shell, ALL);
     has(good.ok, /^bubblewrap 0\.4\.0 \(/);
     has(good.ok, /^bwrap 의 userns 격리\(user\.max_user_namespaces=[^)]*\) \(`bwrap --unshare-user --ro-bind \/ \/ true`, 종료 0\)$/);
@@ -76,7 +76,7 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(bad.no, /^socat.*: 명령을 찾지 못함\. 칠 명령: `sudo .*socat`$/);
   });
 
-  test(`${shell}: Linux 의 샌드박스 안에서 겹쳐 띄우지 못한 것은 미확인이고, 밖에서 안 되는 것은 그대로 안 되는 것임`, () => {
+  test(`${shell}: Linux 의 샌드박스 안에서 겹쳐 띄우지 못한 것은 미확인이고, 밖에서 안 되는 것은 그대로 안 되는 것임`, lacks(shell), () => {
     const broken = { "bwrap --unshare-user *": { out: "bwrap: No permissions to creating new namespace\n", code: 1 }, "codex sandbox *": { out: "WARNING: could not create PATH aliases: Read-only file system (os error 30)\n", code: 1 } };
     // seen: awk 가 /proc 에서 읽은 no_new_privs 와, 사용자 하나만 옮긴 userns 인지
     const at = (seen, more = {}, answers = broken) => kit.check(shell, { fresh: [kit.bin(ALL, { ...GOOD, ...answers })], now: [os("Linux"), kit.bin(["awk"], { "awk *": { out: `${seen}\n` } })], env: { ...env, SANDBOX_RUNTIME: "", ...more } });
@@ -96,7 +96,7 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     hasNot(good.note, /미확인\(이 세션이/);
   });
 
-  test(`${shell}: 다른 macOS 샌드박스 안이면 codex 를 없다고 하지 않고 미확인으로, 켜면 막힌다고 적음`, () => {
+  test(`${shell}: 다른 macOS 샌드박스 안이면 codex 를 없다고 하지 않고 미확인으로, 켜면 막힌다고 적음`, lacks(shell), () => {
     const out = run(shell, without("bwrap", "socat"), { "sandbox-exec *": NESTED, "codex sandbox *": NESTED }, "Darwin");
     has(out.ok, /^codex 0\.179\.0/);
     has(out.note, /^Codex 샌드박스: 미확인\(.*겹쳐 띄우지 못함\. 여기서는 `codex sandbox -- echo sandbox-ok` 가 종료 71\)\. 새 터미널에서 칠 명령: `codex sandbox -- echo sandbox-ok`$/);
@@ -108,7 +108,7 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
     has(run(shell, ALL, {}, "Darwin").ok, /^sandbox-exec\(Seatbelt\), 격리 실행 \(`sandbox-exec /);
   });
 
-  test(`${shell}: 설정 파일은 읽은 대로 적고, 읽을 Python 이 없으면 codex 로, 그것도 없으면 미확인으로 적음`, () => {
+  test(`${shell}: 설정 파일은 읽은 대로 적고, 읽을 Python 이 없으면 codex 로, 그것도 없으면 미확인으로 적음`, lacks(shell), () => {
     has(run(shell, ALL).ok, new RegExp(`^Codex 설정 파일의 TOML 이 맞음: ${TOML} \\(sandbox_mode=workspace-write, network_access=True\\)$`));
     const old = run(shell, without("python3.12"), { "codex mcp list": {} });
     has(old.ok, new RegExp(`^Codex 가 설정 파일을 읽음: ${TOML} \\(sandbox_mode = "workspace-write", network_access = true\\) \\(\`codex mcp list\`, 종료 0\\)$`));

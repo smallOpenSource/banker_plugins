@@ -112,7 +112,7 @@ test("the last line of a long output stands though the program calls process.exi
   }
 });
 
-test("in the sandbox an output that may have been cut is noted, by the size the pipe has", { skip: linuxOnly }, async () => {
+test("in the sandbox an output that may have been cut is noted, by the size the pipe has", { skip: linuxOnly }, async (t) => {
   assert.equal((await run(process.execPath, ["-e", long(5000000)])).note, undefined, "outside it");
   const start = await inSandbox();
   const bin = join(base, "no-perl");
@@ -125,9 +125,10 @@ test("in the sandbox an output that may have been cut is noted, by the size the 
   const pages = await run(process.execPath, ["-e", "for (let i = 0; i < 40; i++) process.stdout.write('x'.repeat(2049)); process.exit()"], {}, start);
   assert.ok(pages.out.length === 40 * 2049 || pages.note, `${pages.out.length}`);
   process.env.PATH = saved.PATH;
-  if (cp.spawnSync("perl", ["-e", "1"], { stdio: "ignore" }).status !== 0) return;
-  assert.equal((await run(process.execPath, ["-e", long(104000)], {}, start)).note, undefined);
-  assert.match((await run(process.execPath, ["-e", long(5000000)], {}, start)).note, /1024KiB/);
+  await t.test(`${t.name} (enlarged by perl)`, { skip: cp.spawnSync("perl", ["-e", "1"], { stdio: "ignore" }).status !== 0 && "no perl here" }, async () => {
+    assert.equal((await run(process.execPath, ["-e", long(104000)], {}, start)).note, undefined);
+    assert.match((await run(process.execPath, ["-e", long(5000000)], {}, start)).note, /1024KiB/);
+  });
 });
 
 test("in the sandbox a perl or mkfifo that does not end is stopped, and what it left holds nothing back", { skip: linuxOnly }, async () => {

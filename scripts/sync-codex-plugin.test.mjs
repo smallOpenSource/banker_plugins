@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { lacks } from './test-fixtures/setup-check-kit.mjs';
 import { shortPath } from './test-fixtures/short-path.mjs';
 
 const require = createRequire(import.meta.url);
@@ -315,7 +316,7 @@ test('sh: a realpath, readlink or tr planted on a PATH entry in the session fold
   assert.ok(!existsSync(join(c.d, 'planted')), `planted helpers ran: ${existsSync(join(c.d, 'planted')) ? readFileSync(join(c.d, 'planted'), 'utf8') : ''}`);
   // A PATH of nothing but the session folder cleans to nothing; bash would read that as the current folder.
   rmSync(c.marker);
-  for (const sh of ['/bin/sh', '/bin/bash'].filter((f) => existsSync(f))) {
+  for (const sh of ['/bin/sh', '/bin/bash']) {
     r = spawnSync(sh, ['-c', shCommand('probe.mjs', [], true, false, '', [dirname(o.node)])], { cwd: c.work, encoding: 'utf8', env: { ...env, PATH: venv } });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(readFileSync(c.marker, 'utf8'), 'ran ', sh);
@@ -639,11 +640,10 @@ function pluginAt(c, dir) {
   for (const f of ['probe.mjs', 'run.cjs', 'codex-hook.cjs']) copyFileSync(join(c.plugin, 'hooks', f), join(dir, 'hooks', f));
   return dir;
 }
-const shells = () => ['/bin/sh', '/bin/bash', '/bin/dash', '/usr/bin/dash'].filter((f) => existsSync(f));
 
 // A PATH entry under a network mount outside the home folder may not answer: the command neither looks for node there
 // nor keeps it. An entry under the home folder is checked as before, even on a network mount.
-test('sh: PATH entries under a network mount outside the home folder are left out; under the home folder they are kept', homeCase, (t) => {
+test('sh: PATH entries under a network mount outside the home folder are left out; under the home folder they are kept', homeCase, async (t) => {
   const c = setup();
   const o = outside(t);
   const home = join(o.d, 'home');
@@ -660,7 +660,7 @@ test('sh: PATH entries under a network mount outside the home folder are left ou
     `/dev/sda1 ${o.d} ext4 rw 0 0`,
   ].join('\n'));
   const path = [join(net, 'bin'), join(spaced, 'bin'), join(homeNet, 'bin'), dirname(o.node), '/usr/bin', '/bin'].join(delimiter);
-  for (const sh of shells()) {
+  for (const sh of ['/bin/sh', '/bin/bash', '/bin/dash']) await t.test(`${t.name}(${sh})`, lacks(sh), () => {
     const cmd = shCommand('probe.mjs', [], true, false, '', [join(c.d, 'none')], { table, command: '/nonexistent' });
     const r = spawnSync(sh, ['-c', cmd], { cwd: c.work, encoding: 'utf8', env: { PATH: path, PLUGIN_ROOT: c.plugin, TMPDIR: '/tmp', HOME: home } });
     assert.equal(r.status, 0, `${sh}: ${r.stderr}`);
@@ -669,7 +669,7 @@ test('sh: PATH entries under a network mount outside the home folder are left ou
     assert.ok(!kept.includes(join(net, 'bin')) && !kept.includes(join(spaced, 'bin')), `${sh}: ${kept.join(delimiter)}`);
     assert.ok(kept.includes(join(homeNet, 'bin')), `${sh}: an entry under the home folder is kept after its check`);
     rmSync(c.marker);
-  }
+  });
   // With node only on the network mount, the command says node is not on PATH rather than reading the mount.
   const r = sh(c, shCommand('probe.mjs', [], true, false, '', [join(c.d, 'none')], { table, command: '/nonexistent' }), join(net, 'bin'));
   assert.match(r.stderr, /^banker hooks skipped: node is not on PATH/);
