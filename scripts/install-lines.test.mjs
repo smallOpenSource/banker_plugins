@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { decide, replyIn } from "../hooks/reply-check.mjs";
+import { findPython } from "./test-fixtures/find-python.mjs";
 import { pwshEnv } from "./test-fixtures/pwsh-env.mjs";
 import { PS } from "./test-fixtures/setup-check-kit.mjs";
 
@@ -1174,7 +1175,7 @@ test("audit-security 가 소스를 직접 읽을 때 쓰는 명령이 줄 번호
 
 // Rocky 8 의 python3(3.6)에서 pymupdf 는 소스 빌드로 실패하고, pymupdf4llm 은 빈 2.0 이 종료 0 으로 깔렸다(2026-12-30 실측).
 const PDF = "skills/pdf-vision-extract/SKILL.md", PDF_PY = join(ROOT, "skills/pdf-vision-extract/scripts/pdf_pages.py");
-const ANY_PYTHON = ["python3", "python", "py"].find((p) => spawnSync(p, ["-c", "import sys; sys.exit(sys.version_info < (3, 6))"]).status === 0);
+const { bin: ANY_PYTHON, skip: NO_PYTHON } = findPython("import sys; sys.exit(sys.version_info < (3, 6))", "3.6 이상", ["py"]);
 
 test("pdf-vision-extract 의 글이 pip 이나 python -c 를 따로 부르지 않고, 못 하면 4절로 보냄", () => {
   const text = read(PDF), calls = [...text.matchAll(/^python3 .*$/gm)].map((m) => m[0]);
@@ -1228,7 +1229,7 @@ machine({"py": (12, ""), "python": (8, "")})
 print(json.dumps(out))
 `;
 test("pdf_pages.py 가 실제로 그려지는 Python 을 고르고, 깔 때는 wheel 만 받아 다시 확인하며, 못 하면 까닭을 냄", () => {
-  assert.ok(ANY_PYTHON, "이 시험에는 Python 3.6 이상이 필요함");
+  assert.ok(ANY_PYTHON, NO_PYTHON);
   const r = spawnSync(ANY_PYTHON, ["-B", "-c", PDF_FAKE, PDF_PY], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   const [other, docs, old39, only36, noWheel, empty, text, offline, keep, windows] = JSON.parse(r.stdout);
@@ -1249,6 +1250,7 @@ test("pdf_pages.py 가 실제로 그려지는 Python 을 고르고, 깔 때는 w
 });
 
 test("pdf_pages.py 가 쪽마다 한도에 맞는 PNG 를 내고 쪽수를 찍으며, 못 하면 종료 3", (t) => {
+  assert.ok(ANY_PYTHON, NO_PYTHON);
   const root = realpathSync(mkdtempSync(join(tmpdir(), "banker-pdf-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const kit = join(root, "kit"), pdf = join(root, "한글 표본.pdf");
