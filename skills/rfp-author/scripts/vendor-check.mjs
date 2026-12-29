@@ -7,6 +7,7 @@
 //     검수 때의 원고 사본과 검수 요청 파일을 남기고, 하위 에이전트에게 줄 글을 낸다(review-rounds.mjs)
 //   node vendor-check.mjs findings <발송본.md> [--answer <답 파일>]
 //     검수 답을 하위 에이전트의 기록에서 읽어 지적마다의 자리와, 처리를 적을 findings.json 을 낸다. --answer 는 기록이 없는 실행에서만 씀
+//     답에서 지적을 셀 수 없으면 0건으로 보지 않고, 다시 받을 때 줄 한 줄을 낸다(두 번까지). 그동안 review 는 새 검수를 맡기지 않음
 //   node vendor-check.mjs final <발송본.md> [--file <변환본>] [--skipped "<단계>: <까닭>"]... [--no-review "<까닭>"] [--decisions <정할 것.md>]
 //     --file, --skipped, --no-review 는 references/vendor-check.json 에 남아, 다시 돌릴 때 적지 않아도 된다(--skipped 없음 은 지움)
 //     사용자에게 보낼 글을 [보낼 글] 과 [보낼 글 끝] 사이에 낸다. 〈OPEN〉 은 발주자만 볼 목록 파일(기본은 원고 옆 references/open-items.md)로도
@@ -173,16 +174,21 @@ export function judge(finding, text) {
   return { bad: said(item.why) ? [] : ["반영하지 않은 까닭(`why`)이 없음"], line: `${head} 반영하지 않음(까닭: ${said(item.why) || "적지 않음"}).${movedText(places.filter((p) => !p.same))}` };
 }
 
+/** 지적을 세지 못한 답을 다시 받는 말. 물을 만큼 물었으면 빈 글. */
+const askAgain = ({ ask }) => (ask ? `지적을 세지 못한 검수 답임. 0건이 아님. 검수한 그 에이전트에게(Claude Code 는 SendMessage, Codex 는 followup_task. 이어 보낼 수 없으면 새 하위 에이전트에게) 아래 한 줄만 글자 그대로 주고, 답이 오면 \`findings\` 를 돌림\n${ask}` : "");
+
 /** 검수 한 번: { bad, lines }. */
 function roundReport(round, given, markdown) {
   const answer = answerOf(round, given);
   if (!answer || answer.running) return { running: Boolean(answer), bad: [answer ? "검수하는 하위 에이전트가 아직 끝나지 않음. 끝난 뒤 다시 돌림" : `검수 요청 ${round.dir} 를 읽은 하위 에이전트의 답을 찾지 못함. \`review\` 가 낸 글로 맡김`], lines: [] };
+  if (answer.unread) return { bad: [askAgain(answer)].filter(Boolean), lines: [`별도 검수: 지적 수를 읽지 못함. 검수한 쪽의 답 ${answer.unread}개가 모두 지적을 셀 수 없는 글이었습니다. 지적이 없다는 뜻이 아니고, 지적한 자리가 바뀌었는지도 재지 못했습니다. 답의 원문: ${resolve(round.dir, "answer.md")}`] };
   const findings = reviewed(round, answer, markdown), text = flat(markdown), judged = findings.map((f) => ({ no: f.no, ...judge(f, text) })), clean = judged.filter((j) => !j.line);
   return {
     bad: judged.flatMap((j) => j.bad.map((why) => `검수 지적 ${j.no}: ${why}`)),
     lines: [
       `별도 검수: 지적 ${findings.length}건. 아래는 지적한 자리의 글이 검수 뒤에 바뀌었는지만 잰 것이고, 지적대로 고쳐졌는지는 재지 않았습니다. 지적의 원문: ${resolve(round.dir, "answer.md")}`,
       ...(answer.from === "파일" ? ["- 검수한 에이전트의 기록을 찾지 못해, 저장된 답 파일이 원문 그대로인지 확인하지 못했습니다."] : []),
+      ...(answer.skipped ? [`- 이보다 먼저 온 답 ${answer.skipped}개는 지적을 셀 수 없어 견주지 않았습니다.`] : []),
       ...(answer.more ? [`- 검수한 쪽이 뒤에 더 보낸 답 ${answer.more}개는 견주지 않았습니다.`] : []),
       ...(clean.length ? [`- 지적한 자리의 글이 모두 바뀐 지적 ${clean.length}건: ${clean.map((j) => j.no).join(", ")}`] : []),
       ...judged.map((j) => j.line).filter(Boolean),
@@ -278,6 +284,8 @@ function check({ kind, file, decisions, old }, markdown, say) {
 function review({ kind, file, inputs }, markdown, say) {
   const lost = inputs.filter((i) => !existsSync(i));
   if (lost.length) { say(`확인하지 못함(입력 자료가 없음): ${lost.join(", ")}`); return 2; }
+  const last = roundsOf(file).pop(), left = last && answerOf(last);
+  if (left?.ask) { say(`새로 맡기기 전에 앞 검수의 답을 읽어야 함. ${askAgain(left)}`); return 2; }
   const { request } = openRound({ doc: file, kind, inputs, left: problemsOf(markdown, kind).map(problemText) });
   say(["새 하위 에이전트에게 아래 한 줄만 글자 그대로 준다. 답은 `findings` 가 그 에이전트의 기록에서 읽으므로 옮겨 적지 않는다", "", `${request} 를 끝까지 읽고 그대로 하라.`].join("\n"));
   return 0;
@@ -286,6 +294,7 @@ function review({ kind, file, inputs }, markdown, say) {
 function findings({ file, answer: given }, markdown, say) {
   const round = roundsOf(file).pop(), answer = round && answerOf(round, given);
   if (!answer || answer.running) { say(!round ? "맡긴 검수가 없음. `review` 부터 함" : answer ? "검수하는 하위 에이전트가 아직 끝나지 않음. 끝난 뒤 다시 돌림" : "검수 요청을 읽은 하위 에이전트의 답을 찾지 못함. `review` 가 낸 글로 맡김. 하위 에이전트의 기록이 남지 않는 실행이면 답의 원문을 파일로 저장해 `--answer` 로 줌"); return 2; }
+  if (answer.unread) { say(askAgain(answer) || `검수 답 ${answer.unread}개에서 지적을 세지 못함. 더 묻지 않음. 0건이 아니므로 ${resolve(round.dir, "answer.md")} 를 읽고 지적이 있으면 원고를 고침. \`final\` 이 지적 수를 읽지 못했다고 적음`); return 2; }
   const list = reviewed(round, answer, markdown);
   for (const { no, brief, places } of list) say(`지적 ${no}: ${brief}\n  자리: ${places.map((p) => `${p.name}${p.same ? "" : "(바뀜)"}`).join(", ") || "가리지 못함. `before` 나 `after` 를 적음"}`);
   say([`지적 ${list.length}건. 원문: ${resolve(round.dir, "answer.md")}`, `처리를 적을 파일: ${writeFindings(round, list)}`].join("\n"));
