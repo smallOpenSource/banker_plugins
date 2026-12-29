@@ -32,7 +32,8 @@
  *   이번 턴에 다른 스킬도 불렀거나, 글이 이미 나왔으면 막지 않는다. 검사를 한 번도 받지 않은 때는 "웹 조사 불가" 와 물음으로 끝낸 답, 스크립트를 부르지 않은 뒤 턴도 둔다.
  * - research-report.mjs(deep-research)도 lfm 과 같은 횟수로, 같은 까닭으로 막는다. 조사만 하고 "검증 절차를 거치지 않았다" 고 스스로 적은 답으로 끝낸
  *   세션이 있었다. 할 일은 기록에 남은 마지막 check 나 offline 의 출력에서 읽는다. 이 대화에서 스스로 불린 deep-research 만 보므로 다른 스킬이 부른 턴에는
- *   낸 글도 요구하지 않는다. 검증자가 뒤에서 도는 동안, 물음으로 끝난 답, 폴더가 없거나 거기 report.md 가 있는 때, 스크립트를 부르지 않은 뒤 턴(돌려보낸 채가 아니면)도 둔다.
+ *   낸 글도 요구하지 않는다. 검증자가 뒤에서 도는 동안, 폴더가 없거나 거기 report.md 가 있는 때, 스크립트를 부르지 않은 뒤 턴(돌려보낸 채가 아니면)도 둔다.
+ *   물음으로 끝난 답은 돌려보낸 채일 때만 막는다. check 전의 물음은 범위를 묻는 것일 수 있어 두므로, 손으로 쓴 결론 뒤에 물음을 붙인 답도 그때는 지나간다(한계).
  *   손으로 쓴 "웹 조사 불가" 는 한 번만 막는다. offline 이 정말 막혔는지 재지만, 파일을 쓸 수 없는 세션은 손으로 쓸 수밖에 없다.
  * - ultra-chain 이 부른 인터뷰는 연쇄의 글이 마지막 답이다. 연쇄가 --auto 로 도는 동안과 인터뷰를 시작한 뒤에 연쇄가 끝났으면
  *   요구하지 않는다(chain-stop.mjs 의 ownsAnswer). 연쇄가 사용자에게 물을 수 있으면(--auto 아님) 인터뷰의 질문을 그대로 본다.
@@ -390,9 +391,9 @@ function unfinishedReport(start, given, dir) {
 const researchCommand = (name, file) => `node "${fileURLToPath(new URL(`../skills/deep-research/scripts/${RESEARCH}`, import.meta.url))}" ${name} "${file}"`;
 
 function unfinishedResearch(answer, state, jsonl) {
-  // 돌려보낸 것이 없으면 스크립트를 부르지 않은 뒤 턴과, 한 번 막은 뒤에도 손으로 쓴 "웹 조사 불가"(파일을 쓰지 못하는 세션)는 둠
-  if (!state.refused && (!state.touched || (state.blocks && NO_WEB.test(answer)))) return '';
-  if (ASKING.test(answer) || !researchCalls(jsonl).alone) return '';
+  // 돌려보낸 것이 없으면 스크립트를 부르지 않은 뒤 턴, 물음, 한 번 막은 뒤에도 손으로 쓴 "웹 조사 불가"(파일을 쓰지 못하는 세션)는 둠
+  if (!state.refused && (!state.touched || ASKING.test(answer) || (state.blocks && NO_WEB.test(answer)))) return '';
+  if (!researchCalls(jsonl).alone) return '';
   const dir = dirname(resolve(dirname(state.file), / "([^"]*)"$/.exec(state.open)[1])); // 폴더로 가서 파일 이름만 준 명령도 있음
   if (!existsSync(dir) || existsSync(join(dir, 'report.md'))) return ''; // 이어 갈 수 없거나, 출력은 못 봤어도 보고서는 나옴
   return unfinishedStudy(state, dir);

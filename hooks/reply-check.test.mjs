@@ -565,6 +565,18 @@ test("deep-research: 막지 않음. 뒤에서 도는 검증자, 검증자 안, �
   assert.equal(researchStop(items), "", "폴더가 없음");
 });
 
+test("deep-research: 물음으로 끝난 답은 check 나 offline 이 돌려보낸 채일 때만 막음", () => {
+  const { begun, check, offline } = research(), back = check(), OFFER = `${BY_HAND}\n\n정식 보고서를 만들까요?`, active = { stop_hook_active: true };
+  for (const answer of [OFFER, "어느 판을 볼까요?\n\n- 24\n- 22"]) {
+    assert.equal(researchStop([ASKED, begun], {}, answer), "", "돌려보내기 전");
+    for (const refused of [back, offline({ cause: "모름" })]) assert.match(researchStop([ASKED, begun, refused], {}, answer), /마지막으로 청한 것/);
+  }
+  const items = [ASKED, begun, back], told = blockedBy(researchStop(items, {}, OFFER));
+  assert.ok(researchStop([...items, told, told], active, OFFER));
+  assert.equal(researchStop([...items, told, told, told], active, OFFER), "", "세 번까지");
+  assert.equal(researchStop(items, { background_tasks: [{ id: "a1", status: "running" }] }, OFFER), "", "검증자가 도는 중");
+});
+
 test("deep-research: 낸 보고서가 답에 없거나 다른 글이 더 있으면 한 번 막음. 사용자가 따로 청한 뒤 턴의 말은 둠", () => {
   const { file, begun, check } = research(), passed = tool({ command: rsc("check", file) }, printed(STUDY)), active = { stop_hook_active: true };
   for (const items of [[ASKED, begun, passed], [ASKED, begun, check(), agent(1), NOTE, passed]]) {
