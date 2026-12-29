@@ -461,6 +461,102 @@ test('마지막 회차 뒤에 파일을 고쳤으면 좌석을 더 부르지 않
   assert.match(letter(end.text), /^넘김을 마치지 못했습니다\. 합의 못 함: 독립 검토 5회차까지 반대가 남음\. 그 뒤에 고친 판은 검토받지 않음[\s\S]*지금 판의 답 없음[\s\S]*남은 지적: 독립 검토 2: 안내 2절/);
 });
 
+// 2026-12-28 Windows 세션(235w): 한글 검수가 문장을 하나 고칠 때마다 이미 승인한 독립 검토 3명을 다시 불러, 독립 검토를 18번 부르고도 끝나지 않음
+const guideOf = (s, text) => fs.writeFileSync(s.at('out', 'handoff.md'), text);
+test('단일 파일을 승인받은 뒤 안내의 글만 바뀌면 한글 검수를 먼저 마치고, 마친 글을 독립 검토에 한 번에 줌', (t) => {
+  const s = setup(t), called = { review: 0, korean: 0 };
+  const round = (verdicts) => { const seats = answerAll(s, run(s, '--fixed', '문장을 고침').text, verdicts); seats.forEach((x) => { called[x.split('-')[0]]++; }); return seats; };
+  guideOf(s, '여는 법\n처음 글\n');
+  round();
+  for (const i of [1, 2, 3]) {
+    assert.deepStrictEqual(round({ 'korean-1': 'ITERATE' }), SEATS.slice(3), i + '회차');
+    guideOf(s, '여는 법\n고친 글 ' + i + '\n');
+  }
+  assert.deepStrictEqual(round(), SEATS.slice(3));
+  // 한글 검수가 끝났어도 독립 검토가 본 적 없는 글은 확정하지 않음
+  assert.strictEqual(sum(s), null);
+  assert.deepStrictEqual(round(), SEATS.slice(0, 3));
+  assert.deepStrictEqual(called, { review: 6, korean: 12 });
+  const end = run(s, '--fixed', '문장을 고침');
+  assert.deepStrictEqual([end.status, end.json.agreed], [0, true], end.text);
+});
+
+test('한글 검수를 마친 글을 독립 검토가 반대하면 고친 글부터 독립 검토가 다시 보고, 단일 파일이 바뀌면 처음 차례로 돌아감', (t) => {
+  const s = setup(t);
+  approveAll(s);
+  answerAll(s, run(s).text, { 'korean-2': 'ITERATE' });
+  guideOf(s, '한 번 고친 안내\n');
+  approveAll(s);
+  answerAll(s, run(s).text, { 'review-3': 'ITERATE' });
+  guideOf(s, '두 번 고친 안내\n');
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(0, 3), '반대한 독립 검토가 먼저');
+  approveAll(s);
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(3));
+  build(s, '<!DOCTYPE html>다른 목업\n');
+  assert.deepStrictEqual(Object.keys(jobs(run(s).text)), SEATS.slice(0, 3));
+});
+
+test('다시 보는 좌석에게 앞에서 답한 판과 다른 줄만 보임. 앞의 판정은 적지 않고, 단일 파일이나 줄의 차례가 바뀌었으면 전체를 보게 함', (t) => {
+  const s = setup(t), told = (seat) => fs.readFileSync(s.at('review', seat + '.md'), 'utf8');
+  guideOf(s, '여는 법\n빈 자료 블록\n고치는 법\n');
+  approveAll(s);
+  assert.doesNotMatch(told('review-1'), /다른 줄/, '처음 보는 판');
+  answerAll(s, run(s).text, { 'korean-2': 'ITERATE' });
+  guideOf(s, '여는 법\n그림이 든 자료 블록\n고치는 법\n');
+  run(s);
+  for (const seat of ['review-2', 'korean-2']) {
+    const part = /## 앞에서 답한 판과 다른 줄\n([\s\S]*?)\n\n## 답/.exec(told(seat))[1];
+    assert.match(part, /\n\n앞 판: 빈 자료 블록\n지금: 그림이 든 자료 블록$/, seat);
+    assert.match(part, /이 좌석으로 답한 적이 없으면 전체를 봄/);
+    assert.doesNotMatch(part, /여는 법|고치는 법|APPROVE|ITERATE|지적/);
+  }
+  guideOf(s, '고치는 법\n빈 자료 블록\n여는 법\n');
+  run(s);
+  assert.doesNotMatch(told('korean-2'), /다른 줄/, '차례만 바뀜');
+  guideOf(s, '여는 법\n그림이 든 자료 블록\n고치는 법\n');
+  build(s, '<!DOCTYPE html>다른 목업\n');
+  run(s);
+  assert.doesNotMatch(told('review-2'), /다른 줄/, '단일 파일이 바뀜');
+});
+
+test('한글 검수가 마지막 회차에 닿은 뒤 안내를 고쳤으면 독립 검토를 더 부르지 않고 끝냄. 고치지 않았으면 독립 검토까지 받아 확정함', (t) => {
+  for (const edited of [true, false]) {
+    const s = setup(t);
+    approveAll(s);
+    against(s, 5, 'korean-2');
+    if (edited) guideOf(s, '다섯 번 고친 안내\n');
+    else {
+      const review = run(s);
+      assert.match(review.text, /한글 검수는 5회차에서 끝남[^\n]*더 고치지 않음/);
+      assert.deepStrictEqual(answerAll(s, review.text), SEATS.slice(0, 3));
+    }
+    const end = run(s, '--fixed', '문장을 고침');
+    assert.deepStrictEqual([end.status, end.json.confirmed, end.json.agreed], [0, !edited, false], end.text);
+    assert.match(letter(end.text), edited ? /^넘김을 마치지 못했습니다\. 합의 못 함: 한글 검수 5회차까지[^\n]*그 뒤에 고친 판은 검토받지 않음/ : /^검토자들이 합의하지 못한 채[\s\S]*남은 지적: 한글 검수 2/);
+  }
+});
+
+test('할 일의 앞쪽에 남은 회차와 스스로 끝낸다는 것을 적고, 마지막 회차에는 고치지 말고 다시 돌리라고 함', (t) => {
+  const s = setup(t), second = (text) => text.split('\n')[1];
+  const LEFT = (review, korean) => new RegExp('^- 남은 회차: 독립 검토 ' + review + ', 한글 검수 ' + korean + '\\. 다 쓰면 이 명령이 스스로 끝내고 [^\\n]*멈추거나 사용자에게 묻지 않고 이어 감$');
+  const first = run(s);
+  assert.match(second(first.text), LEFT(5, 5));
+  assert.doesNotMatch(first.text, /마지막 회차임/);
+  answerAll(s, first.text, { 'review-2': 'ITERATE' });
+  assert.match(second(run(s).text), LEFT(4, 5), '고칠 것을 낼 때도');
+  for (const i of [2, 3, 4]) { guideOf(s, '안내 ' + i + '\n'); answerAll(s, run(s).text, { 'review-2': 'ITERATE' }); }
+  guideOf(s, '안내 5\n');
+  const last = run(s).text;
+  assert.match(second(last), LEFT(1, 5));
+  assert.match(last.split('\n')[2], /^- 마지막 회차임\. 지적이 나와도 파일을 고치지 않고 이 명령부터 다시 돌림/);
+});
+
+test('한글 검수에도 handoff.sha256 이 아직 없는 것을 지적하지 말라고 함', (t) => {
+  const s = setup(t);
+  run(s);
+  SEATS.forEach((seat) => assert.match(fs.readFileSync(s.at('review', seat + '.md'), 'utf8'), /`handoff\.sha256` 은 합의한 뒤 도구가 만듦\. 없다고 지적하지 않음/, seat));
+});
+
 test('녹화를 도구가 가리지 못했으면(recording null) 검토자에게 결함이 아니라고 알리고, 보낼 글에 대조 기록이나 미확인을 적음', (t) => {
   const s = setup(t), file = s.at('out', 'compare.json');
   const blind = () => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording: null }));

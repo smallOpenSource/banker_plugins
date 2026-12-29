@@ -172,6 +172,14 @@ function requireReady(w) {
   return gap;
 }
 
+// 좌석에 준 판을 review/versions.json 에 모아 둠. 좌석이 앞에서 답한 판과 지금 안내의 다른 줄을 여기서 찾음
+function keepVersion(w) {
+  const file = path.join(w.dir, 'review', 'versions.json'), kept = readJson(file);
+  w.versions = (kept ? kept.list : []).filter((v) => v.review !== w.revs.review).concat({ review: w.revs.review, korean: w.revs.korean, html: w.sha, guide: String(w.guide) });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeJson(file, { list: w.versions });
+}
+
 // ---------- 좌석의 지시 ----------
 
 const fileOf = (w, seat) => path.join(w.dir, 'review', seat + '.md');
@@ -211,7 +219,26 @@ function ending(rev) {
 // 안내의 문장을 무엇으로 판정하는지. 사실에 맞게 고친 줄을 틀대로 되돌리게 하면 합의가 끝나지 않음
 const GUIDE_RULE = ['- 안내 문서의 줄은 도구가 보고의 값으로 고르고 채운 것임. 이 파일에 해당이 없는 줄은 도구가 뺌',
   '- 안내 문서는 틀이 아니라 산출물의 사실로 판정함. 틀과 글자가 다르거나 틀의 줄이 없다는 까닭만으로 지적하지 않음. 사실에 맞게 고친 문장을 틀대로 되돌리라고 하지 않음'];
-function reviewText(w, [, label, view]) {
+// lines 에서 other 에도 있는 줄(same)과 없는 줄(only). 같은 줄이 여러 번 나오면 그 수만큼만 짝지음
+function splitLines(lines, other) {
+  const left = other.slice(), same = [], only = [];
+  lines.forEach((l) => { const at = left.indexOf(l); if (at >= 0) left.splice(at, 1); (at >= 0 ? same : only).push(l); });
+  return { same: same.join('\n'), only: only.filter((l) => l.trim()) };
+}
+// 이 좌석이 앞에서 답한 판과 지금 안내의 다른 줄. 단일 파일도 바뀌었거나 줄의 차례가 바뀌었거나 다른 줄이 많으면 내지 않음(전체를 다시 봄)
+function changedLines(w, s) {
+  const said = s.finals.map((f) => revIn(f.text)).filter((r) => r && r !== w.revs[s.group]).pop();
+  const old = said && w.versions.find((v) => v[s.group] === said && v.html === w.sha);
+  if (!old) return [];
+  const [was, now] = [old.guide, String(w.guide)].map((t) => t.split(/\r?\n/));
+  const [gone, come] = [splitLines(was, now), splitLines(now, was)];
+  const count = gone.only.length + come.only.length;
+  if (gone.same !== come.same || !count || count > 40) return [];
+  return ['', '## 앞에서 답한 판과 다른 줄', '- 단일 파일은 그대로이고 안내 문서의 아래 줄만 바뀜. 도구가 두 판을 견준 것임',
+    '- 바뀐 줄마다 위의 기준으로 판정하고, 그 줄이 문서의 다른 곳과 어긋나지 않는지 봄. 이 좌석으로 답한 적이 없으면 전체를 봄', '',
+    ...gone.only.map((l) => '앞 판: ' + l.trim()), ...come.only.map((l) => '지금: ' + l.trim())];
+}
+function reviewText(w, [, label, view], changed) {
   const files = [w.out(w.name), w.out('handoff.md'), w.out('build.json'), w.out('check.json')].concat(ran(w.check) ? [w.out('compare.json')] : [], [path.join(w.dir, 'mock.json')].filter((f) => fs.existsSync(f)));
   const site = w.o.site ? ['- 원본 사이트(읽기만): ' + path.resolve(w.o.site)] : [];
   const records = recordsOf(w);
@@ -224,19 +251,19 @@ function reviewText(w, [, label, view]) {
       + (gapRecord(w) ? '녹화 틈은 아래의 대조 기록과 응답 표로 봄' : '`미확인: 녹화 틈` 으로 적고 승인을 막지 않음')] : []),
     '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음', '- 사용자만 풀 수 있는 것(실기기 확인, 견줄 그림이 없는 라이브 첫 화면)은 `미확인: <무엇>` 으로 적고 승인을 막지 않음',
     ...(records.length ? ['- 관문 표가 장부에서 보라고 한 기록과 기준 개정', ...records.map((r) => '  ' + r)] : ['- 기준 개정 없음']),
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '아래 파일과 명령을 직접 확인함.', '', w.evidence] : []), '', ...ending(w.revs.review)].join('\n');
+    ...(w.evidence ? ['', '## 지적에 붙은 근거', '아래 파일과 명령을 직접 확인함.', '', w.evidence] : []), ...changed, '', ...ending(w.revs.review)].join('\n');
 }
-function koreanText(w, [, label]) {
+function koreanText(w, [, label], changed) {
   return [fixedRules(w), '', '# ' + label, '', '- 너는 받는 팀 안내 문서의 한글 검수자임. 이 글을 처음 읽는 디자인 담당자의 눈으로 봄', '- 파일을 고치지 않음. 이 폴더(review)의 다른 파일은 열지 않음', '',
     '## 볼 것', '- ' + w.out('handoff.md'), '- 쓰지 않는 말: ' + path.join(HERE, 'handoff-template.md') + ' 의 머리 부분', ...GUIDE_RULE, '',
     '## 지적할 것', '- 뜻이 둘로 읽히거나 앞뒤가 어긋나는 문장', '- 맞춤법과 비문, 번역투, 합쇼체가 아닌 문장', '- 받는 팀이 모르는 말: 단계와 관문 번호, 도구 이름, 작업 경로, 채우지 않은 `{ }` 칸',
+    '- `handoff.sha256` 은 합의한 뒤 도구가 만듦. 없다고 지적하지 않음',
     '- 뜻이 통하는 문장을 취향으로 바꾸자는 것은 `제안:` 으로 적고 ITERATE 의 까닭으로 삼지 않음',
-    ...(w.evidence ? ['', '## 지적에 붙은 근거', '', w.evidence] : []), '', ...ending(w.revs.korean)].join('\n');
+    ...(w.evidence ? ['', '## 지적에 붙은 근거', '', w.evidence] : []), ...changed, '', ...ending(w.revs.korean)].join('\n');
 }
-function writeSeatFiles(w) {
-  fs.mkdirSync(path.join(w.dir, 'review'), { recursive: true });
-  REVIEW.forEach((s) => fs.writeFileSync(fileOf(w, s[0]), reviewText(w, s)));
-  KOREAN.forEach((s) => fs.writeFileSync(fileOf(w, s[0]), koreanText(w, s)));
+function writeSeatFiles(w, seats) {
+  keepVersion(w);
+  REVIEW.concat(KOREAN).forEach((s, i) => fs.writeFileSync(fileOf(w, s[0]), (i < REVIEW.length ? reviewText : koreanText)(w, s, changedLines(w, seats[i]))));
 }
 
 // ---------- 좌석의 답 ----------
@@ -338,6 +365,9 @@ function runtimes() {
   if (process.env.CODEX_THREAD_ID) return ['codex'];
   return process.env.CLAUDE_CODE_SESSION_ID ? ['claude'] : ['claude', 'codex'];
 }
+// 회차가 불어난다고 멈추고 사용자에게 묻는 세션이 있어, 끝이 정해져 있음을 앞쪽에 적음(출력의 앞만 잘라 보는 일이 많음)
+const limitLine = (rounds) => '- 남은 회차: ' + [['독립 검토', 'review'], ['한글 검수', 'korean']].map(([label, g]) => label + ' ' + Math.max(0, ROUNDS - rounds[g])).join(', ')
+  + '. 다 쓰면 이 명령이 스스로 끝내고 남은 반대를 적은 [보낼 글] 을 냄. 지적이 되풀이돼도 멈추거나 사용자에게 묻지 않고 이어 감';
 function callSeats(w, group, { kept, strays, rounds }, notes) {
   const waiting = group.filter((s) => !s.answer);
   if (!waiting.length) return;
@@ -348,8 +378,8 @@ function callSeats(w, group, { kept, strays, rounds }, notes) {
     .concat(s.finals.length ? ['- ' + s.label + ' 의 앞 답은 이 판의 판정이 아님: 파일이 바뀌었거나, 지시 파일 끝의 `대상:` 줄과 판정 줄 하나와 근거 가운데 빠진 것이 있음'] : [])
     .concat('- ' + s.label + (s.ref ? '. 이어 보냄(받는 에이전트 ' + s.ref + ')' : '. 새로 띄움'), '  ' + lineOf(w, s.seat)));
   const round = rounds[due[0].group] + 1;
-  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', ['- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음']
-    .concat(notes, jobs, strays && waiting.every((s) => !s.refs || !s.refs.length) ? ['- 앞서 띄운 하위 에이전트 ' + strays + '개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음'] : [], names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
+  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', [limitLine(rounds)]
+    .concat(round === ROUNDS ? ['- 마지막 회차임. 지적이 나와도 파일을 고치지 않고 이 명령부터 다시 돌림. 고친 판은 검토받지 않은 것이라 넘길 파일로 확정되지 않음'] : [], '- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음', notes, jobs, strays && waiting.every((s) => !s.refs || !s.refs.length) ? ['- 앞서 띄운 하위 에이전트 ' + strays + '개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음'] : [], names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
       '- 답을 받으면 파일을 고치기 전에 이 명령을 먼저 다시 돌림. 고칠 것과 남은 회차를 명령이 냄',
       kept ? [] : ['- 이 실행은 하위 에이전트 기록을 남기지 않음. 받은 답 전문을 글자 그대로 저장함: ' + path.join(w.dir, 'review', '<review-1 같은 좌석>.answer.md')],
       '- 하위 에이전트 도구가 이 세션에 없거나 오류를 냈을 때만: --incomplete "띄울 수 없음: <받은 오류 글>" 을 더해 다시 돌림'));
@@ -359,11 +389,11 @@ function points(text) {
   const all = text.split(/\r?\n/).map((l) => l.replace(/^[\s*-]+/, '').replace(/\*\*/g, '')).filter((l) => /^지적\s*\d*\s*:/.test(l) && !/^지적\s*\d*\s*:\s*없음/.test(l));
   return all.map((l) => one(l.replace(/^[^:]*:/, '')));
 }
-function fixPoints(w, group, round) {
+function fixPoints(w, group, rounds) {
   const no = against(group);
   if (!no.length || w.o.incomplete) return;
-  throw new Todo('반대한 좌석의 지적을 한 번에 고침(' + round + '회차, 최대 ' + ROUNDS + '회차). 답 전문: ' + path.join(w.dir, 'seat-answers.md'),
-    no.flatMap((s) => ['- ' + s.label].concat((points(s.answer.text).length ? points(s.answer.text) : ['답 전문을 봄']).map((p) => '  - ' + cut(p, 300)))).concat([
+  throw new Todo('반대한 좌석의 지적을 한 번에 고침(' + rounds[no[0].group] + '회차, 최대 ' + ROUNDS + '회차). 답 전문: ' + path.join(w.dir, 'seat-answers.md'),
+    [limitLine(rounds)].concat(no.flatMap((s) => ['- ' + s.label].concat((points(s.answer.text).length ? points(s.answer.text) : ['답 전문을 봄']).map((p) => '  - ' + cut(p, 300))))).concat([
       '- 안내 문서는 바로 고침. 단일 파일과 보고 JSON 은 손으로 고치지 않고 입력이나 옵션을 고쳐 3단계부터 다시 함. 고치면 같은 좌석이 새 판을 다시 판정함',
       '- 지적이 단일 파일이나 보고의 사실과 다르면 안내를 바꾸지 않음. 지적이 틀렸으면 그것을 보일 파일 경로와 명령만 적음: ' + w.evidenceFile,
       '- 고칠 수 없는 지적만 남았으면: --incomplete "합의 못 함: <고치지 않은 까닭>" 을 더해 다시 돌림']));
@@ -372,18 +402,33 @@ function keepAnswers(w, seats) {
   const text = seats.flatMap((s) => s.finals.map((f, i) => '## ' + s.label + ', 답 ' + (i + 1) + '\n\n' + f.text.trim() + '\n')).join('\n');
   if (text) fs.writeFileSync(path.join(w.dir, 'seat-answers.md'), '# 좌석의 답 전문. 검토자에게 주지 않음\n\n' + text);
 }
+// 독립 검토 3명이 이 단일 파일을 앞에서 승인했고 그 뒤로 안내의 글만 바뀌었는지
+function onlyGuideChanged(w, seats) {
+  return seats.filter((s) => s.group === 'review').every((s) => {
+    const said = s.finals.filter((f) => f.verdict), rev = said.length && revIn(said[said.length - 1].text);
+    // 같은 판을 두고 말로 뒤집은 승인은 승인이 아님
+    return w.versions.some((v) => v.review === rev && v.html === w.sha) && said.every((f) => f.verdict === 'APPROVE' || revIn(f.text) !== rev);
+  });
+}
 // 합의까지 남은 일이 있으면 던짐. 끝낼 까닭이 띄울 수 없음, 사용자 지시, 검사 실패면 좌석을 더 부르지 않음
 function settle(w, read) {
   const { seats, rounds } = read;
   if (/^(띄울 수 없음|사용자 지시|검사 실패)/.test(w.o.incomplete || '')) return;
-  for (const [g, label] of [['review', '독립 검토'], ['korean', '한글 검수']]) {
-    const group = seats.filter((s) => s.group === g), over = rounds[g] >= ROUNDS && !group.every((s) => s.answer && s.answer.verdict === 'APPROVE');
-    if (over && !w.o.incomplete) w.o.incomplete = '합의 못 함: ' + label + ' ' + ROUNDS + '회차까지 반대가 남음';
-    // 마지막 회차 뒤에 파일을 고쳤으면 더 묻지 않음. 고친 판은 검토받지 않은 것이라 확정하지 않음
-    if (over && group.some((s) => !s.answer)) { w.o.incomplete += '. 그 뒤에 고친 판은 검토받지 않음'; break; }
-    callSeats(w, group, read, g === 'korean' && /^합의 못 함: 독립 검토/.test(w.o.incomplete || '') ? ['- 독립 검토는 ' + ROUNDS + '회차에서 끝남. 남은 반대는 보낼 글에 적힘. 단일 파일과 안내를 더 고치지 않음'] : []);
-    fixPoints(w, group, rounds[g]);
-  }
+  const groups = [['review', '독립 검토'], ['korean', '한글 검수']].map(([g, label]) => {
+    const group = seats.filter((s) => s.group === g);
+    return { label, group, over: rounds[g] >= ROUNDS && !group.every((s) => s.answer && s.answer.verdict === 'APPROVE') };
+  });
+  const spent = (x) => '합의 못 함: ' + x.label + ' ' + ROUNDS + '회차까지 반대가 남음';
+  // 문장을 고칠 때마다 독립 검토를 다시 부르지 않게, 한글 검수를 마친 글을 한 번에 줌. 차례만 바꿈: 확정은 여섯이 모두 답한 판만
+  if (onlyGuideChanged(w, seats)) groups.reverse();
+  // 마지막 회차 뒤에 파일을 고쳤으면 더 묻지 않음. 고친 판은 검토받지 않은 것이라 확정하지 않음
+  const dead = groups.find((x) => x.over && x.group.some((s) => !s.answer));
+  if (dead) w.o.incomplete = (w.o.incomplete || spent(dead)) + '. 그 뒤에 고친 판은 검토받지 않음';
+  else groups.forEach((x, i) => {
+    if (x.over && !w.o.incomplete) w.o.incomplete = spent(x);
+    callSeats(w, x.group, read, i && groups[0].over ? ['- ' + groups[0].label + '는 ' + ROUNDS + '회차에서 끝남. 남은 반대는 보낼 글에 적힘. 단일 파일과 안내를 더 고치지 않음'] : []);
+    fixPoints(w, x.group, rounds);
+  });
   const before = seats.flatMap((s) => s.finals.filter((f) => f.verdict === 'ITERATE' && f !== s.answer));
   if (before.length && !w.o.fixed) throw new Todo('같은 명령에 --fixed "<검토에서 나온 지적과 고친 것을 한두 문장으로>" 를 더해 다시 돌림', ['- 앞 지적은 seat-answers.md 에 있음: ' + path.join(w.dir, 'seat-answers.md')]);
 }
@@ -473,8 +518,8 @@ async function next(argv) {
   if (!READER) throw new Error('ralph-qa 스킬의 seat-answers.mjs 가 이 스킬 옆에 없어 좌석의 답을 읽지 못함. banker 를 다시 설치함');
   const tools = await import(pathToFileURL(READER).href);
   const gap = requireReady(w);
-  if (w.html && w.guide && w.check) writeSeatFiles(w);
   const read = readSeats(w, tools);
+  if (w.html && w.guide && w.check) writeSeatFiles(w, read.seats);
   keepAnswers(w, read.seats);
   if (gap && !/^(검사 실패|사용자 지시)/.test(w.o.incomplete)) throw new Todo(gap[0], gap.slice(1).map((s) => '- ' + s));
   settle(w, read);

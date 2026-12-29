@@ -555,7 +555,7 @@ function options(cmd, rest) {
 }
 
 function parse([cmd = "", dir = "--", ...rest]) {
-  if (!Object.hasOwn(TAKES, cmd) || dir.startsWith("--")) throw new Bad(USAGE);
+  if (!Object.prototype.hasOwnProperty.call(TAKES, cmd) || dir.startsWith("--")) throw new Bad(USAGE);
   return { cmd, dir, o: options(cmd, rest) };
 }
 
