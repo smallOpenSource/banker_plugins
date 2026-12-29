@@ -213,6 +213,11 @@ export function vanished(dirs, rows, limits) {
   return readBefore(dirs).reverse().filter((r) => !excused(r) && !there(r)).reduce((out, r) => (out.some((o) => overlaps(o, r)) ? out : [r, ...out]), []);
 }
 export const sameEvidence = overlaps;
+// 표의 줄마다 가릴 때 적은 누가. 가리지 않은 줄은 뺀다
+export function doersIn(dirs, rows) {
+  const read = readBefore(dirs).reverse().filter((r) => r.cells);
+  return rows.flatMap((r) => { const own = read.find((p) => overlaps(p, r) && letters(p.first) === letters(r.first)); return own ? [{ first: r.first, group: r.group, who: own.cells[0] }] : []; });
+}
 
 // 스크립트가 표에서 뺀 줄을 적어 둠
 export function noteCut(dirs, rows) {

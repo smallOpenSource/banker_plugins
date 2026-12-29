@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { soleClaims, unbacked } from "./lfm-claims.mjs";
+import { ownerless, soleClaims, unbacked } from "./lfm-claims.mjs";
 import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
@@ -1557,6 +1557,50 @@ test("단정 찾기: 이 작업의 사정, 조건, 시키는 말, 데이터를 �
   assert.equal(open("pgroll 에는 속도 제어가 없다", "pgroll does not support throttling."), 0);
   assert.equal(open('이 제어는 gh-ost 에만 있다("no other tool can pause")', "", () => ["no other tool can pause"]), 0);
   assert.equal(open('이 제어는 gh-ost 에만 있다("gh-ost can pause")', "", () => ["gh-ost can pause"]), 1, "한정하지 않는 구절은 받쳐 주지 않음");
+});
+
+// 2026-12-28 Rocky 8 세션(235r)의 M-9. 누가를 gh-ost 로 바르게 적고도 이름과 적용 항목에서 빼, 서비스의 쓰기를 멈추라는 말이 됨
+const HALT = "가동 중 쓰기를 잠시 멈출 수 있는 제어", HALT_ITEM = "이관 도구의 일시 정지 기능이 있으면 쓰고, 없으면 짧은 쓰기 중지 구간을 수용 기준에 명시. 까닭(전제 1): 도구 선택에 따라 다름";
+const HALT_TEXT = GOOD.replace("\n## 품질 기준 후보", () => `| ${HALT} | 검토와 검증 | GitHub | https://a.example/gh | "gh-ost is able to suspend all writes to the master when throttling." |\n\n## 품질 기준 후보`).replace("\n\n## 한계", () => `\n| M-3 | ${HALT} | 조정 | ${HALT_ITEM} |\n\n## 한계`);
+const OWNER_ASK = /^누구의 쓰기를 멈추는지 적지 않은 적용 항목이 1개 있음\.[^\n]*\n- M-3 "가동 중 쓰기를 잠시 멈출 수 있는 제어"\(가릴 때 적은 누가: gh-ost\): "없으면 짧은 쓰기 중지 구간을 수용 기준에 명시"\n\n\[다음 할 일\] /;
+const toOwner = ({ dir, check }, who = "gh-ost") => {
+  const out = check().stdout, id = idOf(out, HALT);
+  readRows(dir, out);
+  more(dir, [id, who, "suspend all writes to the master", "when throttling", "같음"]);
+  return shared(dir, check);
+};
+
+test("도구가 쓰기를 멈춘다는 관행의 적용 항목에 누구의 쓰기인지 없으면 한 번 돌려보내고, 그대로면 한계에 적음", () => {
+  withPages(HALT_TEXT, (at) => {
+    const r = toOwner(at);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, OWNER_ASK);
+    at.edit("없으면 짧은 쓰기 중지 구간을", "없으면 도구의 쓰기를 멈출 다른 방법을");
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /누구의 쓰기/);
+  });
+  withPages(HALT_TEXT, (at) => {
+    assert.match(toOwner(at).stdout, OWNER_ASK);
+    const done = at.check();
+    assert.equal(done.status, 0, done.stdout);
+    assert.match(sent(done.stdout), /- 검사에서 걸린 채 남은 것: 계획 적용 항목 M-3: 누구의 쓰기를 멈추는지 적지 않음\. 읽은 글에서 멈추는 이는 gh-ost 임/);
+    assert.equal(sent(at.check().stdout), sent(done.stdout), "되풀이해도 같음");
+  });
+  withPages(HALT_TEXT, (at) => assert.equal(toOwner(at, "Your app").status, 0, "하는 이가 도구가 아님"));
+  withPages(HALT_TEXT.replace(`| ${HALT} | 조정 |`, `| ${HALT} | 제외 |`), (at) => assert.equal(toOwner(at).status, 0, "제외한 관행"));
+});
+
+test("누구의 쓰기인지 찾기: 이름이나 적용 항목에 도구가 있거나, 전환할 때 멈추거나, 사람이 하는 일이면 보지 않음", () => {
+  const held = (first, text, who = "gh-ost") => ownerless([{ first, group: "GitHub", who }], [{ at: 1, name: first, text }]).length;
+  // 저장된 답의 이름과 적용 항목. 먼저 걸리는 것, 그다음 지나가는 것
+  for (const [first, text] of [[HALT, HALT_ITEM], ["쓰로틀링 중에는 원본 쓰기를 멈춘다", "부하가 오르면 쓰기를 잠시 멈춤"], ["스로틀링 시 쓰기를 실제로 멈춤", "배치 크기와 쓰기 부하 상한을 계획에 넣고, 중지 조건을 정함"]]) assert.equal(held(first, text), 1, first);
+  for (const [first, text, who] of [
+    ["조절(throttle) 시 쓰기를 실제로 멈추고 원래 부하로 되돌림", "백필 속도를 조절하는 장치를 두되, 도구가 조절 중 쓰기를 실제로 멈추는지 확인한다"], ["쓰기 중단을 조절할 수 있다", "온라인 도구의 쓰기 조절 기능을 쓰되 기능 존재 여부를 엔진에 맞게 확인한다"],
+    ["스로틀 중에는 쓰기를 완전히 멈춤", "일시 정지 기능이 있는 도구를 고를 때만 적용"], ["gh-ost 가 쓰기를 멈춤", "짧은 쓰기 중지 구간을 둠"], ["원본 쓰기를 멈추고 대상 복제를 따라잡은 뒤 전환함", "전환 직전에 쓰기를 잠깐 멈춤", "SwitchTraffic"],
+    ["이관 중 쓰기를 멈추지 않고 진행", "수용 기준으로 둠"], ["부하가 높으면 복사를 멈추거나 중단한다", "자동 일시정지를 넣는다", "The tool"], [HALT, HALT_ITEM, "we"], [HALT, HALT_ITEM, "적혀 있지 않음"],
+  ]) assert.equal(held(first, text, who), 0, first);
+  assert.deepEqual(ownerless([{ first: HALT, group: "GitHub", who: "gh-ost" }], []), [], "적용 항목이 없음");
 });
 
 test("찾은 줄이 모두 다른 일이면 지나고, 건수와 다른 일로 본 줄의 수만 적음. 되풀이해도 같음", () => withPages(wordy(LACK.text), ({ dir, file, check }) => {
