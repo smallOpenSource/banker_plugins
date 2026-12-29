@@ -193,7 +193,9 @@ test("new 부터 보고서까지: 단계마다 다음 할 일 하나와 명령�
     const changed = research();
     changed.claims[0].claim = "기본값은 1";
     put("research.json", changed);
-    step(/앞의 표를 세지 않음\. 되돌리면[^]*검증자 3명을 한꺼번에/);
+    step(/바뀌거나 더해진 주장만 다시 물음: C-2\.[^]*되돌리면[^]*검증자 3명을 한꺼번에/);
+    const again = readFileSync(join(round(), "ask-1.md"), "utf8");
+    assert.ok(again.includes("C-2 | 기본값은 1 |") && !again.includes("C-1 | a"), "표를 받은 주장은 다시 묻지 않음");
     assert.ok(!existsSync(report), "옛 보고서를 남기지 않음");
     put("research.json", research());
     assert.equal(check().status, 0, "되돌리면 앞의 표를 셈");
@@ -248,7 +250,7 @@ test("확인 못함만으로 떨어진 주장은 폐기가 아니라 확인하�
   const lost = (fn) => { const d = whole(fn, answers); d.answer = ["C-2"]; d.summary = ["C-1"]; return d; };
   assert.deepEqual(reviewFinish(lost()), []);
   const out = render(lost());
-  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 본문에서 읽지 못함[^\n]*\n- a \| b 에서 다시 시도함/);
+  assert.match(out, /## 요약\n- 질문의 직접 답을 확인하지 못함\(C-2\): 기본값은 0 반증된 것은 아니고, 검증자 2명이 확인하지 못함[^\n]*\n- a \| b 에서 다시 시도함/);
   assert.match(out, /## 확인하지 못한 것\n- C-2 기본값은 0: 반증된 것은 아니나[^\n]*유지:반증 1:2\(확인 못함 2\)[^\n]*그 절이 잘림[^\n]*본문 잘림/);
   assert.doesNotMatch(/## 폐기된 주장\n([^]*?)\n\n/.exec(out)[1], /C-2/);
   const mixed = render(lost((d) => { d.claims[0].votes[1].verdict = "반증"; }));
@@ -1140,6 +1142,76 @@ test("셋 모두 답이 없다고 이 세션이 적었거나, 틀린 답을 여�
   });
 });
 
+test("vote 를 다섯 번 돌려받은 답: 받을 수 있는 줄만 세고 나머지는 까닭과 함께 확인 못함. check 가 여섯 번 받은 틀린 답도 같음", () => {
+  const mixed = `C-1 | 유지 | 반례 없음. 주장과 소스: 같음 | ${DOC}\nC-2 | 유지 | | ${DOC}\nC-3 | 반증 | 실패 사례 있음 | ${DOC}\n`;
+  const ends = (s) => {
+    s.put("finish.json", { ...finish(), confidence: { "C-1": "높음", "C-2": "보통" } });
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /\| C-1 \|[^\n]*\| 3:0 \|/);
+    assert.match(out, /\| C-2 \|[^\n]*\| 2:1\(확인 못함 1\) \|/);
+    assert.match(out, /- 확인 못함이라 반증으로 센 표: C-2\(검증자 3: 이 검증자의 줄을 끝내 받지 못함\. 까닭이 비었음\)/);
+  };
+  session((s) => {
+    startVotes(s);
+    s.votes([ANSWERS[0], ANSWERS[1], mixed]);
+    const vote = () => run("vote", join(s.round(), "vote-3.md"));
+    for (let n = 1; n <= 5; n += 1) assert.equal(vote().status, 1, `${n}번째`);
+    assert.match(s.check().out, /검증자 3 의 답[^]*까닭이 비었음/, "아직 고치는 중");
+    assert.match(vote().out, /^더 돌려보내지 않음\. 받을 수 있는 줄 2개만 세고 나머지 주장은 "확인 못함" 으로 둠/);
+    ends(s);
+  });
+  session((s) => {
+    startVotes(s);
+    for (let n = 1; n <= 5; n += 1) { s.votes([ANSWERS[0], ANSWERS[1], `${mixed}${" ".repeat(n)}`]); assert.equal(s.check().status, 1, `${n}번째`); }
+    s.votes(["", "", `${mixed}\n\n`]);
+    ends(s);
+  });
+});
+
+// 고칠 때마다 새 검증을 띄우라고 해 끝나지 않던 것
+test("주장을 자꾸 고침: 표를 받은 검증 셋 뒤에는 새로 띄우지 않고, 그대로인 주장은 앞의 표로, 고친 주장은 표 없이 확인하지 못한 것으로 끝냄", () => session((s) => {
+  const data = (n) => { const d = opened(); if (n) d.claims.find((c) => c.id === "C-2").claim = `기본값은 0 이고 ${n}번 고침`; return d; };
+  const only = `C-2 | 유지 | 문서에 있음 | ${DOC}\n`, folders = () => readdirSync(s.dir).filter((f) => f.startsWith("verify-"));
+  const answer = (had, all) => { const at = folders().find((f) => !had.includes(f)); all.forEach((a, i) => writeFileSync(join(s.dir, at, `vote-${i + 1}.md`), a)); };
+  pages(s.dir);
+  for (const n of [0, 1, 2]) {
+    const had = folders();
+    s.put("research.json", data(n));
+    assert.match(s.check().out, ALL_ASKED, `${n}번 고침`);
+    answer(had, n ? [only, only, only] : ANSWERS);
+  }
+  for (const n of [3, 4]) {
+    s.put("research.json", data(n));
+    const first = s.check(), done = first.status ? (s.put("finish.json", { ...finish(), summary: ["C-1"], confidence: { "C-1": "높음" } }), s.check()) : first;
+    assert.equal(done.status, 0, done.out);
+    assert.equal(folders().length, 3, "새 검증을 띄우지 않음");
+    if (n === 3) assert.match(first.out, /검증을 이미 3번 청해 더 하지 않음\.[^\n]*C-2 은 표가 없어 "unverified" 로 옮김/);
+    const [, kept, rest] = /## 살아남은 주장\n([^]*?)\n## 폐기된 주장\n([^]*)$/.exec(done.out);
+    assert.match(kept, /\| C-1 \|[^\n]*\| 3:0 \|/);
+    assert.ok(!kept.includes("C-2"), "고친 주장에 옛 표가 붙지 않음");
+    assert.ok(rest.includes(`- 기본값은 0 이고 ${n}번 고침: 검증을 더 하지 않기로 한 뒤에 바뀌거나 더해진 글이라 검증하지 않음`), done.out);
+  }
+  s.put("research.json", data(2));
+  assert.match(s.check().out, /- C-2 3:0|\| C-2 \|[^\n]*\| 3:0 \|/, "표를 받은 글로 되돌리면 그 표를 셈");
+}));
+
+test("표를 받기 전에 주장만 자꾸 바꿔도 끝남. 표가 하나도 없으면 답하지 않음", () => session((s) => {
+  pages(s.dir);
+  let r;
+  for (let n = 0; n < 12; n += 1) {
+    const d = opened();
+    for (const c of d.claims) c.claim = `${c.claim} ${n}번 고침`;
+    s.put("research.json", d);
+    s.put("finish.json", { summary: [], confidence: {}, method: "독립 검증자 3명", search: "됨", missed: ["옛 판의 동작"], conflicts: [] });
+    r = s.check();
+    if (!r.status) break;
+  }
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readdirSync(s.dir).filter((f) => f.startsWith("verify-")).length, 6);
+  assert.match(r.out, /## 살아남은 주장\n없음[^]*## 확인하지 못한 것\n[^]*검증하지 않음/);
+}));
+
 test("질문이 비었거나 읽은 쪽이 하나도 없는 자료: 고치지 않으면 조사하지 못함과 까닭으로 끝냄. 두 런타임 모두", () => {
   for (const runtime of ["claude", "codex"]) for (const [fn, why] of [
     [(d) => { d.question = " "; }, "조사한 것을 적은 파일(research.json)에 질문이 없음"],
@@ -1276,8 +1348,8 @@ test("vote: 소스와 견준 말이 빠졌거나 판정과 어긋나면 한 번�
   for (let i = 0; i < 5; i += 1) assert.equal(go(3, "C-3 | 유지 | |\n").status, 1, `${i + 1}번째`);
   const last = go(3, "C-3 | 유지 | |\n");
   assert.equal(last.status, 0, last.out);
-  assert.match(last.out, /^더 돌려보내지 않음\.[^\n]*고치지 않은 것 1개:\n- C-3: 까닭이 비었음/);
-  assert.match(s.check().out, /검증자 3 의 답[^]*까닭이 비었음/, "틀린 답은 표로 세지 않음");
+  assert.match(last.out, /^더 돌려보내지 않음\. 받을 수 있는 줄이 없어[^\n]*고치지 않은 것 1개:\n- C-3: 까닭이 비었음/);
+  assert.match(s.check().out, /표를 셈[^]*- C-3 1:1 답한 검증자가 2명뿐/, "받을 줄이 없는 답은 표가 아님. 다시 받으라고 하지도 않음");
 }));
 
 test("소스 코드인 주소만 소스로 보고, 문서만 단 주장의 글에는 소스 이야기를 넣지 않음", () => {
