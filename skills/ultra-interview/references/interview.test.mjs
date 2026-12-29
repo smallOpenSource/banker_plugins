@@ -1031,6 +1031,13 @@ test('결과가 보이지 않은 검색은 따로 셈: 확인 쪽, 오류, 앞�
     const got = codex(opened, ran(cmd, out), ...rest);
     assert.deepEqual([few(got.counter), few(got.blocked)], [['five six'], []], why);
   }
+  // 2026-12-28 macOS 의 Codex 세션(243mx): 한 명령의 검색 둘이 모두 확인 쪽인데, 출력의 가운데가 잘려 <html 이 하나만 남음
+  const both = google + " && curl -sSL 'https://www.google.com/search?q=seven+six'", cutOut = (head, tail) => 'Warning: truncated output (original token count: 46963)\nTotal output lines: 37\n\n' + head + '…46463 tokens truncated…' + tail;
+  const HEAD = JS.slice(0, JS.indexOf('var a')), TAIL = "r eid='Ha';" + 'if(a<b){c();}'.repeat(60) + '</script><div id="yvlrue" style="display:none">Google 검색에 액세스하는 데 문제가 있으면 <a href="/search?q=seven+six">여기를 클릭</a>하거나 의견을 보내 주세요.</div></body></html>';
+  for (const [why, head, tail, blocked] of [['모두 확인 쪽', HEAD, TAIL, true], ['꼬리에 결과', HEAD, '<h3>seven six 사고</h3></body></html>', false], ['꼬리에 다른 글', HEAD, '<div>' + '사고 기록 '.repeat(100) + '</div></body></html>', false], ['머리에 결과', FOUND.replace('</html>', ''), TAIL, false], ['확인 쪽이 아님', FEW + '<script>', TAIL, false]]) {
+    const got = codex(opened, ran(both, cutOut(head, tail)));
+    assert.deepEqual([few(got.counter), few(got.blocked)], blocked ? [[], ['five six', 'seven six']] : [['five six', 'seven six'], []], why);
+  }
   const early = codex(ran(google, FOUND), opened, ran(google.replace('five', 'seven'), FOUND));
   assert.deepEqual([few(early.words), few(early.counter)], [['five six', 'seven six'], ['seven six']]);
   assert.deepEqual(few(codex(ran(google, FOUND)).counter), ['five six'], '연 쪽이 기록에 없으면 가리지 않음');

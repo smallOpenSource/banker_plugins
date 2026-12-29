@@ -206,12 +206,19 @@ const queriesOf = (url) => { const asked = new URLSearchParams(url.split('?')[1]
 const RESULT = /<h3\b|result__|b_algo/i, CHECK_PAGE = /retry\/enablejs|google\.[\w.]+\/sorry\/|anomaly(?:-modal|\.js)/i;
 export const NO_RESULTS = '[결과 없는 쪽]'; // lfm 의 read 가 그런 쪽에 내는 줄의 첫머리
 export const withoutResults = (html) => !RESULT.test(html) && (CHECK_PAGE.test(html) || lettersIn(visible(html)) < CUT_MIN);
+// 여러 검색의 출력에서 가운데가 잘려 쪽의 수가 검색보다 적게 보이는 때: 보이는 쪽이 모두 확인 쪽이고, 잘린 뒤에도 결과나 글이 없는가
+const CUT_OUT = /…\d+ (?:tokens|chars) truncated…/;
+function cutBlind(shown, docs) {
+  const tails = shown.split(CUT_OUT).slice(1).map((t) => t.replace(/^(?:(?!<(?:script|style)\b)[^])*?<\/(?:script|style)>/i, '')); // 잘린 자리가 스크립트 안이면 그 끝부터
+  return tails.length > 0 && docs.length > 0 && !RESULT.test(shown) && docs.every((d) => CHECK_PAGE.test(d)) && tails.every((t) => lettersIn(visible(t)) < CUT_MIN);
+}
 // 그 명령이 낸 글에 검색 count 개의 결과가 하나도 보이지 않는가. 가릴 수 없으면 보인 것으로 둠
 function isBlind(text, out, count) {
   if (out === undefined || ELSEWHERE.test(out)) return false;
   const shown = unescaped(out), docs = shown.split(/(?=<html\b)/i).slice(1), noted = shown.split('\n').filter((l) => l.indexOf(NO_RESULTS) === 0).length;
   const others = (text.match(ADDRESS) || []).some((u) => !SEARCH.test(u)); // 다른 쪽도 함께 받은 명령
   const bad = docs.filter((d) => (others ? CHECK_PAGE.test(d) && !RESULT.test(d) : withoutResults(d))).length;
+  if (cutBlind(shown, docs)) return true;
   if (docs.length + noted) return bad + noted >= Math.max(count, 1) && (others || bad === docs.length);
   return !others && !shown.replace(WRAPPER, '').trim() && /^curl: \((?!23\))\d+\)/m.test(shown);
 }
