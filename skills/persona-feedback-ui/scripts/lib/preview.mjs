@@ -19,6 +19,7 @@ import { boxesOf, captureState, checkExpect, elementsDoc, leaveMouse, measure, r
 import { applyRecords, chooseSets, compareItems, composeSets, documentText, findOverlaps, hashSets, mergeStateSteps, rebuild, recordProblems, unjudgedIdentifiers } from './change-set.mjs';
 import { previewShortfall, requireApproval, wordedOption } from './checkpoint.mjs';
 import { classify, noVisibleChangeProblems } from './classify.mjs';
+import { changedValues, droppedIn, droppedLine } from './changed-values.mjs';
 import { PREVIEWS, lookAt, toLook } from './look.mjs';
 import { addsUnmarked, checkOverlay, lostIds, markKinds, unsureLine } from './no-overlay.mjs';
 import { interactions, itemElements, pairNodes, placeOf, readPages, sideEffects } from './preview-compare.mjs';
@@ -481,6 +482,8 @@ async function tryItem(ctx, pages, { set, item, option, probes = set.probes }) {
       return o ? [{ screen: place.screen, state: place.state, probe: place.probe, selector: l.selector, linesBefore: o.lines, linesAfter: l.lines, clippedBefore: o.clipped, clippedAfter: l.clipped }] : [];
     }));
     Object.assign(made, classify({ declared: x.display.declared, page: before, set, before: was, after, layout }));
+    made.dropped = droppedIn(both.map(({ name, now, old }) => ({ place: name, was: old.items, now: now.items })), { changes: changedValues(before, [{ items: [item], edits: set.edits }]), items: ctx.items.filter((v) => set.items.some((o) => o.item === v.id)), removes: set.removes });
+    notes.push(...made.dropped.map((d) => `화면에서 사라지는 글자 ${droppedLine(d)}`));
     const words = unagreedText({ before: was, after, base: before, edits: set.edits, agreed });
     if (words.length) throw new Failed('copy', `합의하지 않은 문구: ${words.join(', ')}`);
     if (made.display.final === 'wording') {
@@ -560,6 +563,9 @@ function brokenNeeds(ctx, set) {
 /** Sets that say neither how to try the change nor why nobody can. */
 const untried = (sets) => sets.filter((s) => !s.probes.length && !filledIn(s.probeSkipReason)).map((s) => `${s.items.map(slot).join(', ')} 에 확인 조작이 없음. 변경 묶음의 probes 에 조작을 적거나, 할 조작이 없는 까닭을 probeSkipReason 에 적고 다시 실행. ${NO_REASON}`);
 
+/** Texts that the change takes off the screen, and nobody asked for that or said why. A reason in the set ends it. */
+const unasked = (item, option, dropped) => dropped.filter((d) => !d.why).map((d) => `${item} ${option}: 있던 글자가 화면에서 사라지는데 항목의 fix 와 wording 에 없음. ${droppedLine(d)}. 원래 글자를 그대로 두고 새 글자를 더함. 꼭 지워야 하면 변경 묶음의 removes 에 { "text": ${JSON.stringify(d.texts[0])}, "why": "<지우는 까닭>" } 을 적음. 그 까닭은 확인 2에서 사용자가 읽음`);
+
 async function check({ runDir, file, stdout, stderr }) {
   const ctx = material(runDir, PROPOSAL, file), path = [...ctx.docs].find(([p, d]) => d.kind === 'change-set' && resolve(runDir, p) === file)?.[0];
   if (!path) throw new PfError(`previews/changes/ 안의 변경 묶음 파일이 아님: ${file}`, 2);
@@ -573,6 +579,7 @@ async function check({ runDir, file, stdout, stderr }) {
         const own = set.items.length > 1 ? [...new Map([...(setFor(ctx.sets, item, option)?.probes ?? []), ...set.probes].map((p) => [p.id, p])).values()] : set.probes;
         const r = await tryItem(ctx, pages, { set, item, option, probes: own });
         for (const n of r.notes) stdout.write(`${n}\n`);
+        problems.push(...unasked(item, option, r.dropped ?? []));
         if (r.status === 'missing') { problems.push(`${item} ${option}: ${r.reason}. ${r.detail}`); continue; }
         stdout.write(`${item} ${option}: 유형 ${r.display.final}(${r.display.reason})${r.status === 'no-visible-change' ? ', 화면 변화 없음' : ''}, 확인 조작 ${own.length}건 통과\n`);
         if (r.png) { const trial = file.replace(/\.json$/, `${set.items.length > 1 ? `-${item}` : ''}.png`); writeFileAtomic(trial, r.png); stdout.write(`시험 그림: ${trial}. 확인 2에는 쓰지 않음\n`); }

@@ -12,6 +12,7 @@
 // then nothing is refused for that and the lines say so.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { changedHere, droppedHere, droppedLine } from './changed-values.mjs';
 import { fixesOf, slidesSeen } from './look.mjs';
 import { readJson, readRun, writeJson } from './run-state.mjs';
 import { claudeRecord } from './said-since.mjs';
@@ -164,9 +165,11 @@ function recheckLine(runDir) {
 }
 /** Who looked at the slides and what is left of it. No line before there are slides. */
 function slideLines(runDir) {
-  const { slides, unseen, left, rows } = slidesSeen(runDir), { slidesByAgent: agent, slidesBySession: own } = readRun(runDir).phases['after-wording'].metrics ?? {};
+  const { slides, unseen, left, wrong, unsaid, rows } = slidesSeen(runDir), { slidesByAgent: agent, slidesBySession: own } = readRun(runDir).phases['after-wording'].metrics ?? {};
   return [...(rows.length ? [`브리핑의 장 ${rows.length}개의 검토: ${agent ? '하위 에이전트가 봄' : own ? '하위 에이전트 없이 세션이 직접 본 장이 있음' : '누가 봤는지 기록에 없음'}`] : []),
     ...(unseen ? [`브리핑의 장 ${slides}개 가운데 ${unseen}개는 아무도 검토하지 않음. 상자가 엉뚱한 곳을 가리킬 수 있음`] : []),
+    ...(wrong.length ? [`검토자가 그림과 다르다고 한 채 남은 장 ${wrong.length}개`, ...wrong.map((x) => `  ${x}`)] : []),
+    ...(unsaid.length ? [`상자 안 글자가 달라졌는데 장의 글이 말하지 않은 채 남은 장 ${unsaid.length}개`, ...unsaid.map((x) => `  ${x}`)] : []),
     ...(left.length ? [`브리핑의 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : [])];
 }
 const NAMES = { agent: '하위 에이전트가 찾음', session: '하위 에이전트 없이 세션이 찾음' };
@@ -180,6 +183,13 @@ function itemLines(opinions, { items, excluded = [] }) {
     ...reasons.filter((x) => x.ids.length).map((x) => `  항목으로 만들지 않음: ${[...new Set(x.ids.map(named))].join(', ')}. ${x.why}`)];
 }
 
+/** The values of the page that the changes replace, read from the change sets. An item may name none of them. */
+function changedLines(runDir) {
+  const approved = existsSync(join(runDir, 'approval-2.json')), list = (what, unit, rows, on) => (rows.length ? [`${what} ${rows.length}${unit}`, ...rows.map((c) => `  ${c.items.join(', ')} ${c.line}${c.held ? `(보류한 항목. 따로 승인하면 ${on})` : ''}`)] : []);
+  return [...list(approved ? '구현한 변경이 바꾼 기존 값' : '승인하면 바뀌는 기존 값', '곳', changedHere(runDir), '바뀜'),
+    ...list(approved ? '구현한 변경으로 화면에서 사라진 글자' : '승인하면 화면에서 사라지는 글자', '개', droppedHere(runDir).map((d) => ({ ...d, line: droppedLine(d) })), '사라짐')];
+}
+
 /** What the session did and did not do, from the files of the run. For checkpoint 2 and the last message, to be copied as they are. */
 export function madeLines(runDir) {
   const read = (f) => (existsSync(join(runDir, f)) ? readJson(join(runDir, f)) : null), { opinions, discarded } = read('opinions.json'), { personas } = read('panel.json'), writers = read(WRITERS);
@@ -188,6 +198,7 @@ export function madeLines(runDir) {
     writersLine(writers, opinions.length),
     ...(discarded.length ? [`다시 만든 의견 ${discarded.length}건`, ...discarded.map((d) => `  ${d.id} 첫 의견을 버린 까닭: ${d.reason}`)] : []),
     ...itemLines(opinions, read('items.json')),
+    ...changedLines(runDir),
     `합성 인물의 이름: ${NAMES[writers?.names] ?? '누가 찾았는지 기록에 없음'}. 요약: ${summed === personas.length ? `${summed}명 모두 하위 에이전트가 쓴 글` : `${personas.length}명 가운데 ${personas.length - summed}명의 글이 하위 에이전트가 쓴 파일에 없음. 세션이 만든 글임`}`,
     ...recheckLine(runDir),
     ...slideLines(runDir),

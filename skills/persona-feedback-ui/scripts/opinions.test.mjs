@@ -102,9 +102,9 @@ const seen = (f) => { f['screen-plan.json'].screens[0].observed = ['저장한 �
 test('items check names every finding without an item or a reason at once, together with the other problems', async (t) => {
   const dir = proposalRun(t, (f) => { seen(f); delete f['items.json'].excluded; f['items.json'].items[2].wording[0].before = '없는 값'; }), r = await pf(dir, 'items', 'check');
   assert.equal(r.code, 1, r.out);
-  assert.match(r.err, /before 가 화면의 값과 다름[^]*지적 4건\. .*excluded 에 번호와 까닭을 적음\. '없음' 은 까닭이 아님\n {2}O02\t무엇을 저장하는지 모르겠음\n {2}U01\t전화가 많음\n {2}S01:observed1\t저장한 시각이 없음\n {2}S01:observed2\t글씨가 흐림\n/);
+  assert.match(r.err, /before 가 화면의 값과 다름[^]*지적 4건\. .*excluded 에 번호, 까닭, coveredBy 를 적음\. '없음' 은 까닭이 아님\n {2}O02\t무엇을 저장하는지 모르겠음\n {2}U01\t전화가 많음\n {2}S01:observed1\t저장한 시각이 없음\n {2}S01:observed2\t글씨가 흐림\n/);
   assert.doesNotMatch(r.err, /O01\t/);
-  change(dir, 'items.json', (v) => { v.items[2].wording[0].before = '저장'; v.items[0].observed = ['S01:observed2']; v.excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 화면에서 알 수 없음' }]; });
+  change(dir, 'items.json', (v) => { v.items[2].wording[0].before = '저장'; v.items[0].observed = ['S01:observed2']; v.excluded = [{ sources: ['O02', 'U01', 'S01:observed1'], why: '업무 규칙을 화면에서 알 수 없음', coveredBy: '' }]; });
   change(dir, 'items.json', (v) => { v.excluded[0].why = '없음'; });
   assert.match((await pf(dir, 'items', 'check')).err, /지적 3건\. /);
   change(dir, 'items.json', (v) => { v.excluded[0].why = '업무 규칙을 화면에서 알 수 없음'; });
@@ -118,6 +118,21 @@ test('an opinion without a problem, or not found on the screen, needs no reason;
     const dir = proposalRun(t, (f) => { const o = f['opinions.json']; Object.assign(o.opinions[1], more); o.frozenSha256 = hashJson(o.opinions); f['items.json'].excluded = []; }), r = await pf(dir, 'items', 'check');
     assert.equal(r.code, code, r.err);
   }
+});
+test('a finding that another item mends goes into that item, and a list that does not say so is sent back', async (t) => {
+  const dir = proposalRun(t), check = () => pf(dir, 'items', 'check'), by = (coveredBy) => change(dir, 'items.json', (v) => { v.excluded[0].coveredBy = coveredBy; });
+  by(undefined);
+  assert.match((await check()).err, /excluded 의 coveredBy 가 없음: O02\. 그 지적을 함께 고치는 항목이 있으면 그 번호\(예: "S01-1"\), 없으면 "" 을 적음/);
+  by('S09-9');
+  assert.match((await check()).err, /coveredBy 에 적은 항목이 없음: S09-9\(O02\)/);
+  by('S01-3');
+  assert.match((await check()).err, /S01-3 이 함께 고치는 지적이 excluded 에 있음: O02\. S01-3 의 opinions[^\n]*excluded 에서 뺌\. 다른 화면의 지적도/);
+  updateRun(dir, (r) => { r.phases.items.status = 'done'; });
+  assert.equal((await check()).code, 0, 'a step that is closed stays closed');
+  updateRun(dir, (r) => { r.phases.items.status = 'pending'; });
+  change(dir, 'items.json', (v) => { v.items[2].opinions.push('O02'); v.excluded = []; });
+  const { code, err } = await check();
+  assert.equal(code, 0, err);
 });
 test('a run of an older version, which closed the step without the list, goes on', async (t) => {
   const dir = proposalRun(t, (f) => { seen(f); delete f['items.json'].excluded; });

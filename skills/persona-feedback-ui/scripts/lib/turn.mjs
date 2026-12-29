@@ -9,8 +9,7 @@
 // (to-send.mjs). A run that no command of this session wrote to is never looked at.
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { PfError, filledIn, goOn, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
+import { PF, PfError, filledIn, goOn, readJson, readRun, resolveRun, writeJson } from './run-state.mjs';
 import { saidSince } from './said-since.mjs';
 import { unsent } from './to-send.mjs';
 
@@ -40,7 +39,6 @@ function runOf(session, cwd, env) {
   return mine.sort((a, b) => b.turn.at - a.turn.at)[0] ?? null;
 }
 
-const PF = join(dirname(dirname(fileURLToPath(import.meta.url))), 'pf.mjs');
 const some = (list) => Array.isArray(list) && list.length > 0;
 
 /** A finished run stays finished here, also when somebody changes one of its files later. */

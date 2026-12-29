@@ -350,6 +350,19 @@ describe('previews in a real browser', { skip: SKIP, concurrency: 3 }, () => {
         assert.match(text, message);
       });
     }
+    test('preview check sends back a set that takes a text off the screen, until the item names it or the set says why', SLOW, async () => {
+      const x = item('S01-1', ['a', '#task-list'], [edit('<span class="meta">${task.owner}</span>', '<span class="meta"></span>', 'template')]), { dir, code, text } = await reason(x), file = join(dir, 'previews/changes/g/S01-1-A.json'), again = () => pf(dir, 'preview', 'check', file);
+      assert.equal(code, 1, text);
+      const [, first] = /S01-1 A: 있던 글자가 화면에서 사라지는데 항목의 fix 와 wording 에 없음\. "([^"]+)"[^\n]*\(S01:a\)\. 까닭을 적지 않음\. 원래 글자를 그대로 두고[^\n]*removes 에 \{ "text": "\1", "why"/.exec(text) ?? assert.fail(text);
+      change(dir, 'previews/changes/g/S01-1-A.json', (s) => { s.removes = [{ text: first, why: '담당은 자세히에서 보임' }]; });
+      const told = await again();
+      assert.equal(told.code, 0, told.err);
+      assert.match(told.out, /화면에서 사라지는 글자 "[^\n]*까닭: 담당은 자세히에서 보임\n/);
+      change(dir, 'previews/changes/g/S01-1-A.json', (s) => { delete s.removes; s.edits[0].text = `${s.edits[0].find}<!-- -->`; s.edits.push(...LATE.edits); });
+      const kept = await again();
+      assert.equal(kept.code, 0, kept.err);
+      assert.doesNotMatch(kept.out, /사라지는 글자/);
+    });
     test('unstable: a target inside an area that moves by itself has no picture, one beside it has', SLOW, async () => {
       const dir = runWith([LATE]), file = join(dir, 'previews/changes/g/S01-1-A.json'), area = (rect) => change(dir, 'elements.json', (d) => { d.unstable = [{ screen: 'S01', state: 'a', rect, reason: '시험' }]; });
       area({ x: 0, y: 0, w: 1000, h: 5000 });
