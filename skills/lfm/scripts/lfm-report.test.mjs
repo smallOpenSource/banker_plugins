@@ -2060,6 +2060,32 @@ test("이번 조사에서 본 적 없는 주소는 비슷한 본 주소와 함�
   flow("", ({ check }) => assert.doesNotMatch(check().stdout, /본 적 없는 주소/, "검색 결과가 기록에 없으면 가리지 않음"));
 });
 
+// 2026-12-28 macOS 의 Codex 세션(232mx)이 404 를 받은 주소를 두고 "없음" 이라 답함
+test("끝내 받지 못한 주소는 돌려보내지 않고 스크립트가 한계에 적음. 같은 글을 다른 자리에서 받았으면 적지 않음", () => {
+  const LOST = "https://cloud.google.com/database-migration/docs/mysql/overview", body = "본문을 받음", none = "- 웹 검색: 됨\n- 읽지 못한 1차 자료: 없음";
+  withPages(GOOD.replace("- 웹 검색: 됨", () => none), ({ dir, file, check }) => {
+    const opened = (...rows) => appendFileSync(join(dir, "raw-opened.tsv"), rows.map((r) => `${r.join("\t")}\n`).join(""));
+    opened([LOST, "HTTP 404"], ["https://a.example/gh", "HTTP 503"], ["https://a.example/gh", body]);
+    sheet(dir, idsIn(check().stdout).map((i) => [i, "적혀 있지 않음", "단계", "늘", "같음"]));
+    const done = shared(dir, check);
+    assert.equal(done.status, 0, done.stdout);
+    assert.ok(sent(done.stdout).includes(`\n- 읽지 못한 1차 자료: ${LOST} (HTTP 404). 받기 기록에서 옮김`), done.stdout);
+    assert.doesNotMatch(sent(done.stdout), /읽지 못한 1차 자료: 없음|HTTP 503/);
+    const before = readFileSync(file, "utf8");
+    assert.equal(check().status, 0);
+    assert.equal(readFileSync(file, "utf8"), before, "되풀이해도 같음");
+    opened([LOST, body]);
+    check();
+    assert.doesNotMatch(readFileSync(file, "utf8"), /mysql\/overview/, "나중에 받았으면 지움");
+  });
+  const limits = (text, ...rows) => quotes.noteUnread(`# 전문가\n\n## 한계\n${text}\n`, rows.map(([url, result]) => ({ url, result }))).split("## 한계\n")[1].trim();
+  const style = "https://docs.gitlab.com/ee/development/database/migration_style_guide.html", said = `- 읽지 못한 1차 자료: ${LOST} (HTTP 404). 대신 "다른 글" 을 읽음`;
+  for (const [bad, good] of [[style, style.replace("/database", "")], ["https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Tasks.CDC.html", "https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Task.CDC.html"], ["https://old.example/blog/how-we-move-data", "https://new.example/posts/how-we-move-data/"]]) assert.equal(limits(none, [bad, "HTTP 404"], [good, body]), none, bad);
+  for (const [bad, good] of [[LOST, LOST.replace("mysql", "postgres")], ["https://shopify.engineering/online-migrations", "https://stripe.com/blog/online-migrations"], ["https://a.example/mysql/getting-started", "https://a.example/postgres/getting-started"]]) assert.ok(limits(none, [bad, "HTTP 404"], [good, body]).includes(`${bad} (HTTP 404)`), bad);
+  assert.equal(limits(said, [LOST, "HTTP 404"]), said, "이미 적은 주소는 다시 적지 않음");
+  assert.equal(limits("- 웹 검색: 됨", ["https://me:pw@a.example/x?token=abc", "HTTP 403"]), "- 웹 검색: 됨\n- 읽지 못한 1차 자료: https://a.example/x (HTTP 403). 받기 기록에서 옮김", "로그인 값과 물음표 뒤는 옮기지 않음");
+});
+
 // 2026-12-28 macOS 의 Codex 세션(210mx)의 한계 줄들
 test("한계의 검색 주소도 Codex 의 셸 기록과 견주고, 없음과 항목이 함께 있으면 걸림. 끝내 고치지 않으면 없음 줄을 지움", () => {
   const DDG = "https://html.duckduckgo.com/html/?q=site%3Agithub.com%2Fgithub%2Fgh-ost+cutover+documentation", WRONG = DDG.replace("cutover", "cut-over");
