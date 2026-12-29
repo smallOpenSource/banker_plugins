@@ -133,7 +133,15 @@ test('좌석 지시: 고정 문구와 볼 파일은 있고 저자의 결론과 �
   // 고정 문구 밖에서는 장부를 말하지 않음
   assert.doesNotMatch(text.slice(text.indexOf('# 독립 검토 1')) + line, /ledger\.jsonl|RESUME\.md/);
   [s.at('out', '화면.html'), s.at('out', 'compare.json'), s.at('out', 'shots', '0-single.png'), path.join(s.root, 'web')].forEach((f) => assert.ok(text.includes(f), f));
-  assert.match(text, /- 실기기 확인 요청: 답변 글에서 요청함/);
+  // 관문 3, 5, 11 에 쓸 것은 도구가 파일에서 읽은 사실. 장부의 글은 옮기지 않음
+  assert.match(text, /- 실제 서비스의 첫 화면: 견줄 그림 없음\n- 화면 시계: 단일 파일에 든 시각 없음[^\n]*\n- 실기기 확인 요청: 장부에 요청한 줄 있음\n/);
+  assert.doesNotMatch(text, /답변 글에서 요청함/);
+  fs.writeFileSync(s.at('live-first.png'), 'png');
+  build(s, '<!DOCTYPE html>목업<script type="application/json" id="mock-config">{"clock":"2026-12-01T00:00:01.000Z"}</script>\n');
+  run(s);
+  assert.ok(toldTo(s, 'review-1').includes('- 실제 서비스의 첫 화면: ' + s.at('live-first.png') + '. 열어서'));
+  assert.match(toldTo(s, 'review-1'), /- 화면 시계: 단일 파일에 든 시각 2026-12-01T00:00:01\.000Z\n/);
+  assert.doesNotMatch(toldTo(s, 'review-1'), /답 없음/);
 });
 
 test('반대가 있으면 고칠 것을 내고, 고친 판을 같은 좌석이 다시 판정해야 확정함', (t) => {
@@ -483,15 +491,8 @@ test('끝낸 일은 미확인이라고 적은 부분만 미확인으로 냄. 다
     ['- 하지 못한 것: 관문 4 ready selector(지금도 실패: 선택자를 못 찾음)', UNKNOWN]);
 });
 
-test('뒤에 통과한 줄이 없는 실패는 묻지 않고 하지 못한 것으로 냄. 녹화 대조 줄은 녹화 틈의 기록으로 씀', (t) => {
+test('뒤에 통과한 줄이 없는 실패는 묻지 않고 하지 못한 것으로 냄', (t) => {
   assert.deepStrictEqual(sentWith(t, row(4, '관문 4 ready selector', 'done', '통과') + row(5, '관문 7 첫 로드', 'fail', '6200ms. 원본도 느림')).slice(0, 1), ['- 하지 못한 것: 관문 7 첫 로드(6200ms. 원본도 느림)']);
-  const s = setup(t);
-  const compare = JSON.parse(fs.readFileSync(s.at('out', 'compare.json'), 'utf8'));
-  fs.writeFileSync(s.at('out', 'compare.json'), JSON.stringify({ ...compare, mockRoutes: 2, recording: null }));
-  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '관문 녹화 대조 및 실제 첫 화면', 'provisional', '두 응답이 두 화면을 덮음'));
-  approveAll(s);
-  approveAll(s);
-  assert.match(letter(run(s).text), /녹화 틈: [^\n]*사람이 대조한 기록: 두 응답이 두 화면을 덮음/);
 });
 
 test('검토자에게 틀의 글자가 아니라 산출물의 사실로 판정하라고 함', (t) => {
@@ -699,18 +700,48 @@ test('한글 검수에도 handoff.sha256 이 아직 없는 것을 지적하지 �
   SEATS.forEach((seat) => assert.match(toldTo(s, seat), /`handoff\.sha256` 은 합의한 뒤 도구가 만듦\. 없다고 지적하지 않음/, seat));
 });
 
-test('녹화를 도구가 가리지 못했으면(recording null) 검토자에게 결함이 아니라고 알리고, 보낼 글에 대조 기록이나 미확인을 적음', (t) => {
+// 2026-12-28 Codex 세션(254rx)의 장부 글. 사실이 아닌데(about.html 에는 API 요청이 없음) 검토 지시에 그대로 실렸음
+const CLAIM = 'HAR recording=null. 직접 대조: 두 문서 모두 화면 API 1개를 기록. 이 입력에서 누락 징후 없음.';
+test('녹화를 도구가 가리지 못했으면(recording null) 도구가 뽑은 요청을 시각 순으로 주고, 장부의 대조 결론은 지시와 보낼 글에 옮기지 않음', (t) => {
   const s = setup(t), file = s.at('out', 'compare.json');
-  const blind = () => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording: null }));
-  blind();
-  const end = () => letter(run(s, '--incomplete', '사용자 지시: 그만').text);
-  run(s);
-  assert.match(toldTo(s, 'review-1'), /`recording` 이 null 인 것은 녹화 파일의[^\n]*`미확인: 녹화 틈` 으로 적고 승인을 막지 않음/);
-  assert.match(end(), /- 녹화 틈: [^\n]*미확인$/m);
-  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '기록 확인(recording.gaps) 수동', 'done', '요청 7개를 직접 대조. 누락 없음'));
-  run(s);
-  assert.match(toldTo(s, 'review-1'), /녹화 틈은 아래의 대조 기록[\s\S]*요청 7개를 직접 대조/);
-  assert.match(end(), /- 녹화 틈: [^\n]*사람이 대조한 기록: 요청 7개/);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording: null }));
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '녹화 틈 대조', 'done', CLAIM));
+  const told = (mock) => {
+    if (mock !== undefined) fs.writeFileSync(s.at('mock.json'), typeof mock === 'string' ? mock : JSON.stringify(mock));
+    const end = letter(run(s, '--incomplete', '사용자 지시: 그만').text), text = toldTo(s, 'review-3');
+    assert.doesNotMatch(text + end, /누락 징후|두 문서 모두/);
+    assert.match(text, /`recording` 이 null 인 것은 녹화 파일의[^\n]*`미확인: 녹화 틈` 으로 적고 승인을 막지 않음/);
+    return { text, gap: /^- 녹화 틈: .*$/m.exec(end)[0] };
+  };
+  const seq = (at) => [{ status: 200, t: at }];
+  const table = { version: 1, routes: [{ method: 'GET', path: '/api/orders', query: 'state=late', seq: seq(8000) }, { method: 'GET', path: '/api/orders', query: '', seq: seq(1000) }] };
+  // 읽지 못하면 까닭만
+  assert.match(told().text, /- 녹화에 든 요청: 도구가 만들지 못함\. 응답 표를 읽을 수 없음: [^\n]*mock\.json/);
+  assert.match(told('{').text, /- 녹화에 든 요청: 도구가 만들지 못함\. 응답 표를 읽을 수 없음/);
+  assert.match(told({ version: 1, routes: [{ method: 'GET', path: '/api/x', seq: [{ status: 200 }] }] }).text, /도구가 만들지 못함\. 응답 표에 요청 시각이 없음/);
+  // 앞 판의 응답 표에는 API 의 시각만 있음
+  const old = told(table);
+  assert.match(old.text, /\n {2}- 1초 API GET \/api\/orders 200\n {2}- 8초 API GET \/api\/orders\?state=late 200\n {2}- 문서 요청: 도구가 만들지 못함/);
+  assert.match(old.gap, /녹화에 든 요청은 API 2건\. 빠진 요청이 있는지는 미확인$/);
+  const requests = [[0, 'html', 'GET /'], [1000, 'api', 'GET /api/orders'], [13000, 'html', 'GET /about.html']].map(([at, kind, request]) => ({ t: at, kind, request, status: 200 }));
+  const now = told({ ...table, source: { requests } });
+  assert.match(now.text, /\n {2}- 0초 HTML 응답 GET \/ 200\n {2}- 1초 API GET \/api\/orders 200\n {2}- 13초 HTML 응답 GET \/about\.html 200\n- 저자가 적은 사유/);
+  assert.match(now.gap, /HTML 응답 2건, API 1건\. 빠진 요청이 있는지는 미확인$/);
+  const many = Array.from({ length: 75 }, (x, i) => ({ t: i, kind: 'api', request: 'GET /api/' + i, status: 200, skipped: 'eventStream' }));
+  assert.match(told({ ...table, source: { requests: many } }).text, /GET \/api\/59 200 \(응답 표에 없음: eventStream\)\n {2}- 외 15건은/);
+});
+
+test('검토자가 판정할 사유(모자란 녹화, 넣지 않은 시계, 기준 개정)와 근거 글은 저자의 것이라고 밝혀 옮김', (t) => {
+  const s = setup(t), file = s.at('out', 'compare.json');
+  const HEAD = '- 저자가 적은 사유와 기준 개정. 근거로 쓰지 않고 맞는지 직접 확인함\n';
+  fs.appendFileSync(s.at('ledger.jsonl'), row(5, '녹화 틈 about.html', 'done', 'API 를 부르지 않는 페이지') + JSON.stringify({ step: 5, item: '기준 개정 관문 7', status: 'done', evidence: 'out/compare.json', before: '5000ms', after: '7000ms', reason: '원본도 6초' }) + '\n');
+  fs.writeFileSync(s.at('review', 'evidence.md'), 'out/build.json');
+  const save = (recording) => { fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), mockRoutes: 2, recording })); run(s); return toldTo(s, 'review-1'); };
+  const AMENDED = '  - 기준 개정 관문 7: 이전 5000ms, 바꾼 기준 7000ms, 사유 원본도 6초';
+  assert.ok(save({ gaps: [], pagesNotRecorded: ['about.html'] }).includes(HEAD + '  - B2 화면 시계: 답 없음\n  - 녹화 틈 about.html: API 를 부르지 않는 페이지\n' + AMENDED));
+  // 모자란 곳이 없으면 녹화 줄은 옮길 까닭이 없음
+  assert.ok(save({ gaps: [], pagesNotRecorded: [] }).includes(HEAD + '  - B2 화면 시계: 답 없음\n' + AMENDED));
+  ['review-1', 'korean-1'].forEach((seat) => assert.match(toldTo(s, seat), /## 지적에 붙은 근거\n저자가 적은 것\. 결론은 받아들이지 않고[^\n]*\n\nout\/build\.json/, seat));
 });
 
 test('인자 오류와 작업 폴더가 아닌 자리는 종료 2. --help 는 종료 0', (t) => {

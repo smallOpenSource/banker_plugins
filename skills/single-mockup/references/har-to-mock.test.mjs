@@ -666,6 +666,22 @@ test("정상 녹화는 모자란 곳이 없음: 첫 문서부터 새로 고침 �
   assert.deepStrictEqual([convertFiles("bare", [bare]).last.recording, convertFiles("bare", [bare]).r.stderr], [null, ""]);
 });
 
+test("CLI: 문서를 가릴 수 없는 HAR 은 HTML 응답과 API 요청을 시각 순으로 source.requests 에 남김. 가릴 키, 머리, 문서의 query 는 나가지 않음", () => {
+  const secret = [{ name: "Cookie", value: "sid=비밀값" }];
+  const es = [entry(BASE + "/about.html?code=비밀값", { at: 14000, mime: "text/html; charset=utf-8", text: "<p>" }), entry(BASE + "/", { at: 1000, mime: "text/html", text: "<p>", reqHeaders: secret }),
+    entry(BASE + "/app.js", { at: 1100, mime: "text/javascript" }), entry(BASE + "/api/orders?token=비밀값&state=late", { at: 9000, reqHeaders: secret }),
+    entry(BASE + "/api/live", { at: 9500, mime: "text/event-stream", text: "" }), entry("https://ad.example.test/", { at: 9600, mime: "text/html" })];
+  es.forEach((e) => { delete e._resourceType; });
+  // 첫 항목의 origin 을 페이지의 것으로 봄
+  const { table, last } = convertFiles("order", [harOf(es)], ["--redact-keys", "token"]);
+  assert.strictEqual(last.recording, null);
+  assert.deepStrictEqual(table.source.requests, [{ t: 0, kind: "html", request: "GET /", status: 200 }, { t: 8000, kind: "api", request: "GET /api/orders?state=late&token=***", status: 200 },
+    { t: 8500, kind: "api", request: "GET /api/live", status: 200, skipped: "eventStream" }, { t: 13000, kind: "html", request: "GET /about.html", status: 200 }]);
+  assert.ok(!JSON.stringify(table).includes("비밀값"));
+  // 문서를 가린 녹화는 recording 이 있어 남기지 않음
+  assert.strictEqual(convertFiles("clear", [devtoolsHar([A])]).table.source.requests, undefined);
+});
+
 // 서비스 워커를 거친 조회는 화면이 받은 답과 워커가 서버에서 받은 답이 둘 다 적힘. 시각은 실제 녹화에서 잰 간격
 const swEntry = (at, page, p, text, via) => {
   const e = entry(BASE + p, { at, text });
