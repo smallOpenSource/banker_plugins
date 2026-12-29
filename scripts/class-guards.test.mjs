@@ -304,6 +304,36 @@ test("no shell block of the skill docs removes or moves a path held in a variabl
   for (const text of ['rm -rf "<찍힌 경로>"', "mv new ~/.local/x", 'install -m 755 "$T/a" ~/.local/bin/', 'rm -f "$HOME/a"', 'echo "rm $T"', "git rm $F"]) assert.ok(!UNREAD_MOVE.test(live(text)), text);
 });
 
+// Claude Code puts the plugin's folder in place of ${CLAUDE_PLUGIN_ROOT} in a hook's command and args before any shell sees
+// them. $CLAUDE_PLUGIN_ROOT it leaves to the shell, and on Windows without Git Bash that is PowerShell, where it is an empty
+// variable: node then read the hook's input as code, and no hook of banker ran (2026-12-29). A quote closed before the rest of
+// the path ("${...}"/hooks/x) makes two words there, and no quote breaks a folder with a space.
+const HOOK_ROOT = /\$CLAUDE_PLUGIN_ROOT|(?<!")\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_PLUGIN_ROOT\}(?!\/[^"\s]+")/;
+// The six install skills hold a line for each shell in one: the first is read by sh alone, with no word splitting (IFS=, set -f)
+const FOR_SH = /^echo \\" >\/dev\/null; set -f; IFS=; exec sh \$CLAUDE_PLUGIN_ROOT\/hooks\/with-node\.sh [^"]*#\\" \| Out-Null; /;
+const hookRootBreaks = (line) => HOOK_ROOT.test(line.replace(FOR_SH, ""));
+
+test("every hook names the plugin's folder in the one shape all shells read", () => {
+  const seen = [];
+  const strings = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  for (const h of strings(JSON.parse(readFileSync(join(ROOT, "hooks/hooks.json"), "utf8")).hooks)) if (h.includes("PLUGIN_ROOT")) seen.push(["hooks/hooks.json", h]);
+  assert.ok(seen.length >= 7, `found ${seen.length} commands in hooks.json`);
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f)), before = seen.length;
+  for (const f of docs) {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))?.[1] ?? "";
+    for (const line of (/^hooks:\n((?:[ \t].*\n?)*)/m.exec(head)?.[1] ?? "").split("\n")) if (line.includes("PLUGIN_ROOT")) seen.push([f, line.trim().replace(/^command: '(.*)'$/, "$1")]);
+  }
+  assert.ok(seen.length - before >= 11, `found ${seen.length - before} hook lines in front matter`);
+  assert.deepEqual(seen.filter(([, line]) => hookRootBreaks(line)).map(([f, line]) => `${f}: ${line}`), []);
+});
+
+test("the hook guard's pattern catches the shapes that fail in a shell", () => {
+  const sh = 'echo \\" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs b. #\\" | Out-Null; ';
+  for (const line of ['node "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', 'node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"', 'node "${CLAUDE_PLUGIN_ROOT}"/hooks/a.mjs', "node ${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs", "node '${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs'",
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', `${sh}node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`, "exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs"]) assert.ok(hookRootBreaks(line), line);
+  for (const line of ['node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs" b.mjs', 'args: ["${CLAUDE_PLUGIN_ROOT}/skills/x/a.mjs"]', `${sh}node "$env:CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`]) assert.ok(!hookRootBreaks(line), line);
+});
+
 // Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20
 // minutes and stopped the PC from answering. A skill installs a formula with scripts/brew-bottle.sh, which looks at the
 // forecast and installs in one command. The one-liner before it (`brew install --dry-run X ... || brew install X`) was typed
