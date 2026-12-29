@@ -13,7 +13,7 @@
  *   승인을 기다림, 검토 5회에 합의 없음, 훅 가드나 Skill 도구의 오류가 되풀이됨, 사용자가 그만두라고 함, 뒤에서 도는 일이나 예약이 있음,
  *   하위 에이전트, 스킬을 부르지 않은 뒤 턴(끝나지 않은 실행의 단계를 그 턴에 다시 부른 때는 빼고).
  * - `STOPPED(<까닭>)` 은 ralph 를 부른 뒤에는 바로, 그 앞에서는 한 번 막은 뒤에 받는다. 단계를 건너뛰었다는 말은 까닭이 아니고, ralph 앞에서는
- *   작업의 크기나 드는 비용도 아니다.
+ *   작업의 크기나 드는 비용도 아니다. ralph 뒤라도 ralph-qa 의 report 없이 그 판정이나 반복을 까닭으로 대면 한 번은 막고, seat-run.mjs 가 마지막에 낸 다음 명령을 준다.
  * - 한 턴에 같은 단계로 세 번, 모두 열 번까지 막는다. 기록에 남은 이 훅의 말을 세고, 셀 수 없으면 더 막지 않는다.
  * - OMC 의 ralph 나 ralplan 이 켜져 있으면 OMC 의 Stop 훅도 막는다. 그때는 그 지시가 먼저라고 적는다.
  * - BANKER_NO_STAGE_CONTINUE 가 있으면 아무것도 하지 않는다. 어떤 오류도 삼키고 항상 exit 0.
@@ -37,9 +37,12 @@ const EARLY = ['cost', 'plan', 'review', 'base', 'build']; // ralph 를 부르�
 
 const SKIPPED = /건너|생략|미실행|skip/i;
 const SMALL = /작(?:은|아|다|음|고|업이 작)|간단|단순|소규모|비용|시간|토큰|과(?:함|하다|도)|trivial|small|simple|overkill|too much/i;
+const JUDGED = /ITERATE|REJECT|INCONCLUSIVE|APPROVE|VERDICT|blocker|반복|판정|좌석/i; // ralph-qa 가 report 로 끝맺을 일
+const OUTSIDE = /자격 ?증명|credential|API ?(?:키|key)|로그인|권한|결제|네트워크|오프라인|(?:바깥|외부) 서비스/i; // 사용자만 풀 수 있음
 const CLOSED = /STOPPED|ALL-IN-ONE COMPLETE|^[\s*_`#>]*완료/m;
 const GUARDED = /^(?:Error: )?PreToolUse:\S+ hook (?:blocking )?error: /;
 const REPORTED = /"command": "report",\s*"ok": (true|false)/;
+const NEXT = /"next": (\[\r?\n[^]*?\r?\n {2}\])/; // seat-run.mjs 가 낸 다음 할 일
 const NO_ANSWER = /="?\s*(?:stop|cancel|abort|중단|그만|멈|취소)/i; // AskUserQuestion 의 결과: "<물음>"="<답>"
 
 const LEADER = /^(?:ultra-chain|ultra-init|all-in-one)$/; // 같은 단계를 제 차례로 부르는 스킬
@@ -51,7 +54,7 @@ const mark = (skill) => `${skill} 의 단계가 남았습니다`;
 /** 스킬을 부른 때의 상태. nobody 는 답할 사용자가 없는 실행(claude -p)인지, live 는 이번 턴이 이 실행의 것인지, over 는 끝난 실행인지, fed 는 이번 턴에 막은 말들. */
 const begin = (e, args) => ({
   since: Date.parse(e.timestamp) || 0, args, nobody: e.entrypoint === 'sdk-cli', typed: isNewWord(e), live: true, over: false, said: '', fed: [], guards: 0, errors: 0,
-  omc: null, cost: '', called: {}, base: false, reported: false, answered: false, edited: new Set(),
+  omc: null, cost: '', called: {}, base: false, reported: false, next: [], answered: false, edited: new Set(),
 });
 
 /** 사용자의 새 말 하나. 도는 동안 넣은 말(attachment)은 새 턴이 아님. */
@@ -70,11 +73,21 @@ function step(run, more) {
 
 const RUN_COST = /run-cost\.mjs["'\\]*\s+["']?start\b/, BASELINE = /gate-evidence[^]*\brun\b[^]*--iter[\s=]+["']?0\b/;
 
+/** seat-run.mjs 의 출력에 든 next 의 줄들, 없거나 잘렸으면 []. */
+function nextIn(text) {
+  try {
+    return JSON.parse(NEXT.exec(text)?.[1] ?? '[]').filter((x) => typeof x === 'string');
+  } catch {
+    return [];
+  }
+}
+
 /** 명령 하나와 그 결과. */
 function ranCommand(run, command, text) {
   if (/\bomc ralph verify --help\b/.test(command)) run.omc = run.omc || /\bomc ok\b|Usage: omc ralph verify/.test(text);
   if (RUN_COST.test(command) || /^정해짐: /m.test(text)) step(run, { cost: /^\[물을 글\]\s*$/m.test(text) ? 'ask' : /^정해짐: /m.test(text) ? 'set' : run.cost });
   if (BASELINE.test(command) || (command.includes('gate-evidence') && text.includes('not-a-git-tree'))) step(run, { base: true });
+  if (command.includes('seat-run.mjs') && NEXT.test(text)) run.next = nextIn(text);
   const report = REPORTED.exec(text)?.[1];
   if (report || /seat-run\.mjs["'\\]*\s+["']?report\b/.test(command)) step(run, { reported: run.reported || report !== 'false' });
 }
@@ -156,13 +169,19 @@ function goodReason(answer, early, told) {
   return Boolean(why) && !SKIPPED.test(why) && (!early || (told && !SMALL.test(why)));
 }
 
+/** ralph-qa 가 끝말을 내지 않았는데 그 판정이나 반복을 STOPPED 의 까닭으로 댐. */
+function unjudged(name, answer) {
+  const why = /STOPPED\s*\(([^\n]*)/.exec(answer)?.[1] ?? '';
+  return (name === 'report' || (!EARLY.includes(name) && why.includes('ralph-qa'))) && JUDGED.test(why) && !OUTSIDE.test(why);
+}
+
 /** 남은 단계가 있어도 멈출 수 있는 때. */
 function mayStop(run, name, answer, { reviews, skill, told }) {
   if (run.guards >= 2 || run.errors >= 2) return true;
   if (['cost', 'plan'].includes(name) && notBegun(run, answer)) return true;
   if (['base', 'build'].includes(name) && run.args.includes(SKILLS[skill].hold) && !run.answered) return true;
   if (name === 'review' && reviews().rounds >= ROUNDS) return true;
-  return goodReason(answer, EARLY.includes(name), told);
+  return goodReason(answer, EARLY.includes(name), told) && !(unjudged(name, answer) && !askedFor(run, name));
 }
 
 // ---------- 막는 이유 ----------
@@ -178,7 +197,7 @@ const CALLS = {
   build: ({ at }) => `Skill("oh-my-claudecode:ralph") 를 부릅니다. 인자는 승인된 계획 파일의 경로와 SKILL.md 의 ${at.build} 가 정한 글, "${at.start}" 의 \`ralph:\` 줄, run-cost.mjs 가 낸 줄입니다.`,
   finish: ({ repo }) => `부른 ralph 가 아직 끝나지 않았습니다. prd.json 의 남은 이야기를 끝내고 검토자의 승인을 받은 뒤 node "${RQ}/ralph-signoff.mjs" "${repo}" 를 돌려 그 출력이 적은 차례를 따릅니다.`,
   qa: ({ at }) => `Skill("banker:ralph-qa") 를 부릅니다. 인자는 \`--gates=<잰 것들> --lens=both\` 와 SKILL.md 의 ${at.qa} 가 정한 글, "${at.start}" 의 \`ralph-qa:\` 줄입니다. 직접 돌린 시험은 이것을 대신하지 않습니다.`,
-  report: ({ at }) => `부른 ralph-qa 를 끝까지 합니다. 끝말이 나올 때까지 좌석의 판정과 고침을 되풀이하고 node "${RQ}/seat-run.mjs" report 를 그 SKILL.md 의 인자로 돌립니다. 나온 글을 ${at.done} 의 마지막 답에 그대로 넣습니다.`,
+  report: ({ at, run }) => `부른 ralph-qa 를 끝까지 합니다. 끝말이 나올 때까지 좌석의 판정과 고침을 되풀이하고 node "${RQ}/seat-run.mjs" report 를 그 SKILL.md 의 인자로 돌립니다. 나온 글을 ${at.done} 의 마지막 답에 그대로 넣습니다. 한도가 남은 ITERATE 와 좌석이 잘못 읽은 blocker 는 멈출 까닭이 아니고, 다음 반복에서 그 좌석이 다시 판정합니다.${run.next.length ? ` seat-run.mjs 가 마지막에 낸 다음 할 일입니다:\n${run.next.join('\n')}` : ''}`,
 };
 
 /** ralph 앞에 고친 제품 파일을 어떻게 할지. */

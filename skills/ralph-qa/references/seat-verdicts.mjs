@@ -219,7 +219,7 @@ export function priorOf(dir, ctx) {
   const answers = new Map();
   for (const a of readAnswers(d).sort((x, y) => x.iter - y.iter)) {
     const raw = join(d, rawOf(a.iter));
-    answers.set(a.seat, { iter: a.iter, text: readFileSync(join(d, a.file), "utf8"), raw: isFile(raw) ? raw : null });
+    answers.set(a.seat, { iter: a.iter, verdict: values.filter((v) => v.iter === a.iter && v.seat === a.seat).pop()?.verdict, text: readFileSync(join(d, a.file), "utf8"), raw: isFile(raw) ? raw : null });
   }
   const lost = new Set(seats.filter((s) => values.filter((v) => v.seat === s).pop().verdict === "ERROR"));
   return { dir: d, iter, seats, answers, lost };
