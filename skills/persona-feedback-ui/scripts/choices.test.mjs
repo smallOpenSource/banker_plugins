@@ -127,7 +127,7 @@ describe('in the browser', { skip: SKIP }, () => {
     plan({ S01: { a: [] } }, ['#year']);
     const stopped = await pf('preflight');
     assert.equal(stopped.code, 1);
-    assert.match(stopped.err, /고르지 않은 값\t[^\n]*#window\t안쪽\n[^\n]*explore 로 하나씩 골라 보고[^\n]*\n상태로 남기지 않은 값\t층\t#floor\t4층\(보이는 것 \d+개\)\n[^\n]*결과가 없는 화면인지 다시 봄\n[^\n]*까닭을 적은 뒤 다시 실행\n$/);
+    assert.match(stopped.err, /고르지 않은 값\t[^\n]*#window\t안쪽\n[^\n]*explore 로 하나씩 골라 보고[^\n]*\n상태로 남기지 않은 값\t층\t#floor\t4층\(보이는 것 \d+개\)\n[^\n]*결과가 없는 화면인지 다시 봄\n[^\n]*까닭을 적은 뒤 다시 실행\. '없음' 은 까닭이 아님\n$/);
     plan({ S01: { a: [], none: [{ do: 'fill', selector: '#floor', value: '4' }] } }, ['#year', '#window']);
     const good = await pf('preflight');
     assert.equal(good.code, 0, good.err);
