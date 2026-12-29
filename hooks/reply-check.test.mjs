@@ -642,6 +642,74 @@ test("visual-ralph: 막지 않음. 다른 스킬이 부름, 다른 스킬도 부
   assert.equal(visual(more, [VR, report()], { agent_id: "a1" }), "");
 });
 
+// ---------- 낸 글과 어긋난 답(222r, 222w 의 세션들) ----------
+const byScript = (script) => (answer, items, more = {}) => decide({ stop_hook_active: false, transcript_path: "x", last_assistant_message: answer, ...more }, script, () => lines(...items))?.reason ?? "";
+const frontOf = (name) => readFileSync(join(here, "..", "skills", name, "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0].split("\nhooks:\n")[1];
+
+const CHECKED = "업체에 보낼 파일: /p/rfp.docx\n지적대로 고쳐졌는지는 재지 않았습니다.", BOAST = "지적 10건은 모두 원고에 반영했고, 제가 다시 읽어 확인했습니다.";
+const vendor = byScript("vendor-check.mjs"), RFP = typed("banker:rfp-author", "챗봇 RFP 를 써 줘");
+const final = (text = CHECKED) => tool({ command: 'node "/플러그인/skills/rfp-author/scripts/vendor-check.mjs" final "/p/rfp.md" --file "/p/rfp.docx"' }, printed(text));
+
+test("rfp-author: 그 스킬을 부른 턴에는 낸 글에 덧붙인 말을 한 번 막음", () => {
+  const more = `${CHECKED}\n\n${BOAST}`, said = [RFP, skill("banker:lfm"), final()];
+  assert.match(vendor(more, said), /^마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다\. [^\n]*따로 묻거나 청한 것의 답[^\n]*다시 확인했다는 말[^\n]*\n\n\[보낼 글\]\n업체에 보낼 파일/);
+  assert.match(vendor(`The final check passes (exit 0).\n\n${CHECKED}`, said), /다른 글이 더/);
+  assert.match(vendor(more, [RFP, word("<task-notification>검수가 끝남"), final()]), /다른 글이 더/, "뒤에서 끝난 검수의 알림으로 이어진 턴");
+  assert.match(vendor(BOAST, said), /^마지막 답에 스크립트가 낸 보낼 글이 없습니다\. [^\n]*글만 처음부터/);
+  assert.equal(vendor(more, [...said, blockedBy(vendor(more, said))], { stop_hook_active: true }), "", "한 번만");
+  assert.match(vendor(BOAST, [...said, blockedBy(vendor(BOAST, said))], { stop_hook_active: true }), /보낼 글이 없습니다/, "글이 여전히 빠졌으면 한 번 더");
+});
+
+test("rfp-author: 막지 않음. 글만 보냄, 뒤 턴의 물음에 답하며 붙인 말, 다른 스킬도 부른 턴, 다른 스킬이 부름", () => {
+  const more = `${CHECKED}\n\n검수 지적은 위의 파일에 있습니다.`;
+  for (const answer of [CHECKED, `[보낼 글]\n${CHECKED}\n[보낼 글 끝]`, `\`\`\`\n${CHECKED}\n\`\`\``]) assert.equal(vendor(answer, [RFP, final()]), "", answer);
+  assert.equal(vendor(more, [RFP, final(), word("검수에서 뭐가 나왔지?"), final()]), "");
+  assert.equal(vendor(more, [RFP, final(), skill("banker:make-evidence")]), "");
+  assert.equal(vendor(more, [typed("banker:all-in-one"), skill("banker:rfp-author"), final()]), "");
+});
+
+test("rfp-author 가 deep-research 를 부른 턴: 낸 글은 rfp-author 의 것만 요구하고, 덧붙인 말은 그대로 막음", () => {
+  const study = tool({ command: 'node "/플러그인/skills/deep-research/scripts/research-report.mjs" check "/t/banker-research-a1/research.json"' }, printed("조사 보고서\n- 사실 하나"));
+  const said = [RFP, skill("banker:deep-research"), study, final()], research = byScript("research-report.mjs");
+  assert.equal(research(CHECKED, said), "");
+  assert.equal(vendor(CHECKED, said), "");
+  assert.match(vendor(`${CHECKED}\n\n${BOAST}`, said), /다른 글이 더/);
+});
+
+const HANDED_OFF = "단일 HTML 과 넘길 파일을 만들었습니다.\n- 빌드 경고: design-small(디자인 CSS 1,039바이트)", RETOLD = "단일 HTML 을 만들었습니다. 디자인 CSS가 420바이트뿐이라 튜닝할 곳이 적습니다.";
+const mockup = byScript("handoff.mjs"), HO = "/플러그인/skills/single-mockup/references/handoff.mjs";
+test("single-mockup: 명령 이름 없이 낸 글이 답에 없으면 막음. 할 일만 나왔거나 읽기만 한 명령은 막지 않음", () => {
+  assert.equal(frontOf("single-mockup"), frontOf("lfm").replace("lfm-report.mjs", "handoff.mjs"));
+  const todo = "[다음 할 일] 좌석 3개에 한 메시지에서 모두 보냄", hand = (out, command = `node "${HO}" "/일/mockup" --site "/일/web"`) => tool({ command }, out);
+  for (const command of [undefined, `H=${HO}; node "$H" "/일/mockup"`, `$h = "${HO}"; & node $h "/일/mockup"`]) {
+    assert.match(mockup(RETOLD, [ASK, hand(todo, command), hand(printed(HANDED_OFF), command)]), /보낼 글이 없습니다[^]*design-small\(디자인 CSS 1,039바이트\)/, command);
+    assert.equal(mockup("좌석의 답을 기다리는 중", [ASK, hand(printed(HANDED_OFF), command), hand(todo, command)]), "", "다시 돌려 할 일이 나왔으면 앞의 글은 낡은 것");
+  }
+  assert.match(mockup(RETOLD, [ASK, hand(printed(HANDED_OFF)), hand("쓰는 법", `node "${HO}" --help`), hand("const fs", `cat "${HO}"`)]), /보낼 글이 없습니다/, "글을 내지 않는 명령은 앞의 글을 거두지 않음");
+  assert.equal(mockup(`${HANDED_OFF}\n\n덧붙임`, [ASK, hand(printed(HANDED_OFF))]), "");
+});
+
+test("지어낸 글: 새 글을 못 보고 앞의 글을 고쳐 보고처럼 보내면 한 번 막고, 자르지 않고 다시 돌리게 함", () => {
+  const forged = SENT.replace("6.96초", "5.10초"), cutRun = tool({ command: "node vbg.mjs merge --dir dot | tail -c 1500" }, '...봐 주십시오.\n[보낼 글 끝]\n{"code":0}');
+  const wrap = (text) => `[보낼 글]\n${text}\n[보낼 글 끝]\n\n두 구간의 소리를 껐습니다.`, said = [ASK, merge(), word("소리를 꺼 줘"), cutRun];
+  for (const answer of [wrap(forged), forged, wrap(SENT), SENT]) {
+    const got = verdict(answer, said)?.reason ?? "";
+    assert.match(got, /^마지막 답의 보낼 글이 스크립트의 출력에 없습니다\. [^\n]*vbg\.mjs 명령을 같은 인자로 다시 실행하고, 출력을 head, tail 로 자르거나 파일로 돌리지 않습니다/, answer);
+    assert.equal(verdict(answer, [...said, blockedBy(got)], { stop_hook_active: true }), null, "한 번만");
+    assert.match(verdict("다 됐습니다", [...said, blockedBy(got), merge("새 보고")], { stop_hook_active: true }).reason, /보낼 글이 없습니다[^]*새 보고/, "다시 돌려 나온 글을 빼면 막음");
+  }
+  assert.ok(verdict(wrap(forged), [ASK, merge(), word("다시 보여 줘")]), "돌리지 않은 턴에 고친 글");
+});
+
+test("지어낸 글: 막지 않음. 앞에 나온 글을 그대로 다시 보임, 파일로 돌려 읽은 글, 앞의 글을 말하지 않은 답, 이번 턴에 본 글", () => {
+  const wrap = (text) => `[보낼 글]\n${text}\n[보낼 글 끝]`, cut = tool({ command: "node vbg.mjs merge --dir dot | tail -n 1" }, '{"code":1}');
+  assert.equal(verdict(wrap(SENT), [ASK, merge(), word("다시 보여 줘")]), null);
+  assert.equal(verdict(wrap(SENT), [ASK, tool({ command: "node vbg.mjs merge --dir dot > a.txt" }, ""), tool({ file_path: "/p/a.txt" }, printed(SENT).split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n"), "Read")]), null);
+  assert.equal(verdict("합치지 못했습니다. 구간의 끝이 조각보다 깁니다.", [ASK, merge(), word("다시"), cut]), null);
+  assert.equal(verdict(wrap(SENT), [ASK, merge(), cut]), null, "같은 턴에 본 글");
+  assert.equal(verdict("표지는 `[보낼 글]` 과 `[보낼 글 끝]` 입니다.", [ASK]), null, "표지를 말로 풀이한 답");
+});
+
 // ---------- 보고 글 없이 끝낸 play-qa ----------
 // 2026-12-28 Rocky 8 의 세션(222r): 첫 턴은 report 가 돌려보낸 뒤 run 만 하고, 둘째 턴은 report 를 부르지 않고 판정표를 손으로 써서 끝냄
 const PLAY = join(here, "..", "skills", "play-qa", "scripts", "play-qa.mjs"), PQ = typed("banker:play-qa", "http://127.0.0.1:1/ 고치지는 말고 알려만 줘");

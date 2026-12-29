@@ -43,6 +43,12 @@
  * - visual-loop.mjs(visual-ralph)도 낸 글만 보내게 한 턴에 한 번 막는다. 보고 뒤에 "값은 바꾸지 않았다" 고 거짓을 덧붙인 세션이 있었다. 그 스킬과
  *   그것이 부르는 스킬(VISUAL_OWN)만 부른 턴이고, 이 대화에서 앞서 ultra-chain 이나 all-in-one 을 부르지 않았을 때만이다. 안쪽의 OMC ralph 도
  *   Stop 훅으로 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다.
+ * - vendor-check.mjs(rfp-author)도 그 스킬을 부른 턴에서는 낸 글만 보내게 한 번 막는다. 글은 "고쳐졌는지는 재지 않았다" 고 했는데 "지적은 모두
+ *   반영했고 다시 읽어 확인했다" 고 덧붙인 세션이 있었다. 뒤 턴의 물음에 답하며 붙인 말과, 다른 스킬(VENDOR_OWN 밖)도 부른 턴의 말은 막지 않는다.
+ * - handoff.mjs(single-mockup)는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다(--help 는 빼고). 글이 나오지 않은 턴은 막지 않는다.
+ * - 글을 못 보고 만든 보고도 한 번 막고, 자르지 않고 다시 돌리라고 한다(설치 스킬, 인터뷰, lfm, deep-research, visual-ralph, play-qa 는 빼고). merge 를 tail 로 잘라 새 글을
+ *   못 보고는 앞의 글을 고쳐 `[보낼 글]` 로 감싸 보낸 세션이 있었다. 표지로 감싼 글이 도구의 출력(이번 턴에 다시 불렀으면 이번 턴의 것)에 없거나,
+ *   이번 턴에 다시 불러 글을 보지 못했는데 답에 앞의 글의 첫 줄이 있는 때다. 이번 턴에 본 낡은 글을 그대로 보낸 것은 막지 않는다.
  * - play-qa.mjs(play-qa)는 이번 턴에 돌린 게임 폴더의 기록(state.json, plan.json, report.md)을 본다. report 가 돌려보낸 뒤나 run 만 하고
  *   판정표를 손으로 써서 끝낸 세션이 있었다. 보고 글이 없으면 다음 명령을 주며 한 턴에 세 번까지, 나온 글이 답에 없으면 한 번 막는다. 게임이
  *   둘이면 둘 다 보고, 같은 게임을 다시 열었으면 마지막에 돌린 폴더만 본다. 다른 스킬이 불렀거나, 브라우저나 게임이 열리지 않았거나, 물음으로 끝난 답은 막지 않는다.
@@ -67,9 +73,12 @@ const LFM = 'lfm-report.mjs';
 const RESEARCH = 'research-report.mjs';
 const VISUAL = 'visual-loop.mjs';
 const PLAY = 'play-qa.mjs';
+const VENDOR = 'vendor-check.mjs';
+const MOCKUP = 'handoff.mjs'; // 명령 이름이 없음
 const FED = 'Stop hook feedback:'; // 막은 이유가 기록에 남는 꼴(Claude Code 2.1.353)
 const UNSENT_REPLY = '마지막 답에 스크립트가 낸 보낼 글이 없습니다.';
 const EXTRA_REPLY = '마지막 답에 스크립트가 낸 보낼 글 말고 다른 글이 더 있습니다.';
+const MADE_REPLY = '마지막 답의 보낼 글이 스크립트의 출력에 없습니다.';
 
 function readTail(file) {
   const size = statSync(file).size;
@@ -100,6 +109,8 @@ function isNewWord(e) {
   return e.type === 'user' && !e.isMeta && !e.isCompactSummary && !itemsOf(e, 'tool_result').length;
 }
 
+const isNotice = (e) => textOf(e.message?.content).startsWith('<task-notification>'); // 뒤에서 끝난 일의 알림
+
 const textOf = (content) => (typeof content === 'string' ? content : (Array.isArray(content) ? content : []).filter((c) => c?.type === 'text').map((c) => c.text).join('\n'));
 
 /** 도구 결과 하나가 정한 것: 보낼 글, 없음(''), 또는 정한 것이 없음(null). 표지는 줄 하나를 다 차지한 것만. 파일로 읽은 것은 줄 번호를 뗌. */
@@ -117,10 +128,12 @@ const askedOf = (input) => (typeof input?.command === 'string' ? input.command.r
 
 const quoted = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+const MOCKUP_RUN = /\bnode(?:\.exe)?["']?\s+(?:"[^"\n]*handoff\.mjs"|'[^'\n]*handoff\.mjs'|[^\s"'`;|&]*handoff\.mjs|"?\$\{?\w+\}?"?)(?=\s)(?!\s+["']?(?:--help|-h)\b)/g;
+
 /** 명령에서 글을 내는 실행(마지막 것). 스크립트의 경로나 그것을 담은 변수 바로 뒤에 명령 이름이 옴. */
 function emitsIn(asked, script) {
-  if (!EMITTERS[script]) return [];
-  const run = new RegExp(`(?:${quoted(script)}|\\$\\{?\\w+(?:\\[@\\])?\\}?)["']*[\\s\\\\\`]+["']?(?:${EMITTERS[script]})(?![\\w.-])`, 'g');
+  if (!EMITTERS[script] && script !== MOCKUP) return [];
+  const run = script === MOCKUP ? MOCKUP_RUN : new RegExp(`(?:${quoted(script)}|\\$\\{?\\w+(?:\\[@\\])?\\}?)["']*[\\s\\\\\`]+["']?(?:${EMITTERS[script]})(?![\\w.-])`, 'g');
   return [...asked.matchAll(run)].slice(-1).map((m) => ({ start: m.index, end: m.index + m[0].length, place: '' }));
 }
 
@@ -505,6 +518,8 @@ const resend = (missing, some, script) => [
 const isLfm = (called) => /(?:^|:)lfm$/.test(called.name);
 const isResearch = (called) => /(?:^|:)deep-research$/.test(called.name);
 const isVisual = (called) => /(?:^|:)visual-ralph$/.test(called.name);
+const isVendor = (called) => /(?:^|:)rfp-author$/.test(called.name);
+const VENDOR_OWN = /(?:^|:)(?:rfp-author|lfm|ralplan|plan|omc-plan|team|autoresearch|deep-research|research|verify|cancel)$/;
 const VISUAL_OWN = /(?:^|:)(?:visual-ralph|visual-verdict|ralph|ai-slop-cleaner|cancel)$/;
 const LEADER = /(?:^|:)(?:ultra-chain|all-in-one)$/; // 다른 스킬을 불러 제 글로 끝내는 스킬
 
@@ -543,11 +558,15 @@ function hasMore(answer, replies) {
   return /[\p{L}\p{N}]/u.test(replies.reduce((rest, reply) => rest.replace(plain(reply), () => ' '), body));
 }
 
+const MAY_KEEP = {
+  [LFM]: '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. ',
+  [VISUAL]: "남겨도 되는 것은 사용자가 이 작업 말고 따로 청한 일의 답뿐이고, 그 글 아래에 둡니다. 멈춘 까닭이나 사용자가 정할 것을 알려야 하면 report 명령에 --stopped '<그 말>' 을 더해 다시 돌리고, 이 글이 나온 뒤에 고친 것이 있어도 다시 돌려, 새로 나온 글을 대신 보냅니다. ",
+  [VENDOR]: '남겨도 되는 것은 사용자가 따로 묻거나 청한 것의 답과, 입력 자료에 없는데 원고에 넣은 요건의 목록뿐이고, 그 글 아래에 둡니다. 지적을 반영했다거나 다시 확인했다는 말, 단계를 건너뛴 까닭은 이 글에 적힌 것이 전부이니 빼십시오. 이 글이 나온 뒤에 원고를 고쳤으면 final 을 다시 돌려, 새로 나온 글을 대신 보냅니다. ',
+};
+
 const onlyThis = (first, replies, script = LFM) => [
   `${first} 아래 두 표지 사이의 글만 처음부터 끝까지 글자 그대로 마지막 답으로 보냅니다(표지는 뺌). 앞뒤에 보고, 메모, 요약, 인사를 붙이지 않습니다. 덧붙인 말은 검사를 거치지 않아 결과와 어긋날 수 있습니다. `,
-  script === VISUAL
-    ? "남겨도 되는 것은 사용자가 이 작업 말고 따로 청한 일의 답뿐이고, 그 글 아래에 둡니다. 멈춘 까닭이나 사용자가 정할 것을 알려야 하면 report 명령에 --stopped '<그 말>' 을 더해 다시 돌리고, 이 글이 나온 뒤에 고친 것이 있어도 다시 돌려, 새로 나온 글을 대신 보냅니다. "
-    : '남겨도 되는 것은 사용자가 이 조사 말고 따로 청한 일의 답과, 지우지 못한 파일을 알리는 "지우지 못한 것: <경로>" 줄뿐이고, 그 글 아래에 둡니다. ',
+  MAY_KEEP[script],
   '이 확인이 있었다는 말은 하지 않습니다.',
   ...replies.map((reply) => `\n\n${OPEN}\n${reply}\n${CLOSE}`),
 ].join('');
@@ -586,6 +605,40 @@ function visualIn(input, jsonl, replies, missing) {
   if (!replies.length || !lfmCalls(jsonl, isVisual, (c) => VISUAL_OWN.test(c.name)).alone || sentBack(input, VISUAL, jsonl)) return '';
   if (missing) return onlyThis(UNSENT_REPLY, replies, VISUAL);
   return hasMore(input.last_assistant_message, replies) ? onlyThis(EXTRA_REPLY, replies, VISUAL) : '';
+}
+
+/** 이 대화(turn 이면 이번 턴)의 도구 결과를 줄 번호를 떼어 이은 글. */
+function printedIn(jsonl, turn) {
+  let out = [];
+  for (const e of jsonl.split('\n').map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (turn && isNewWord(e) && !isNotice(e)) out = [];
+    out.push(...itemsOf(e, 'tool_result').map((c) => textOf(c.content).replace(/^\s*\d+[\t→]/gm, '')));
+  }
+  return plain(out.join('\n'));
+}
+
+/** 이번 턴에 글을 내는 명령을 돌렸는지(ran), 글을 보았는지(seen), 이 대화에서 마지막으로 본 글(last). */
+function lastRun(jsonl, script) {
+  let run = { ran: false, seen: false, last: '' };
+  for (const e of eventsOf(jsonl, script)) {
+    if (e.word !== undefined && !e.word.startsWith('<task-notification>')) run = { ...run, ran: false, seen: false };
+    if (e.text === undefined) continue;
+    const reply = replyIn(e.text);
+    run = { ran: run.ran || e.emits, seen: run.seen || Boolean(reply), last: reply || run.last };
+  }
+  return run;
+}
+
+/** 스크립트의 출력을 보지 못하고 만든 글을 보낸 답을 막을 이유, 아니면 ''. 나온 글이 없는 턴에만 봄. */
+function madeIn(answer, script, jsonl) {
+  const given = replyIn(answer), { ran, seen, last } = lastRun(jsonl, script), head = plain(last.trim().split('\n')[0]);
+  const made = Boolean(plain(given ?? '')) && !printedIn(jsonl, ran).includes(plain(given));
+  if (!made && !(ran && !seen && head && plain(answer).includes(head))) return '';
+  return [
+    `${MADE_REPLY} 앞에 나온 글을 고치거나 이어 붙여 만든 보고는 잰 것이 아닙니다. 글을 내는 ${script} 명령을 같은 인자로 다시 실행하고, 출력을 head, tail 로 자르거나 파일로 돌리지 않습니다.`,
+    `나온 ${OPEN} 과 ${CLOSE} 사이의 글을 글자 그대로 마지막 답으로 보냅니다. 명령이 글을 내지 않으면 표지 없이 그 출력이 말한 것만 사실대로 적습니다. 이 확인이 있었다는 말은 하지 않습니다.`,
+  ].join('\n');
 }
 
 const LFM_NEW = /lfm-report\.mjs["'\\]*\s+["']?new\b/;
@@ -698,10 +751,37 @@ function stillUnsent(input, script, jsonl, unsent) {
   if (!unsent.some((x) => x.split('\n').some((line) => !answer.includes(plain(line))))) return false;
   let count = 0;
   for (const { word, fed } of eventsOf(jsonl, script)) {
-    if (fed !== undefined) count += Number(fed.includes(UNSENT_REPLY) || fed.includes(UNRUN));
+    if (fed !== undefined) count += Number(fed.includes(UNSENT_REPLY) || fed.includes(UNRUN) || fed.includes(MADE_REPLY));
     else if (word !== undefined && !word.startsWith('<task-notification>')) count = 0;
   }
   return count === 1;
+}
+
+/** rfp-author 를 부른 턴이고 그 스킬이 이끄는 일인지. 뒤 턴의 물음에 답하며 붙인 말은 보지 않음. */
+function isVendorTurn(jsonl) {
+  let asked = false;
+  for (const e of jsonl.split('\n').map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    if (isNewWord(e) && !isNotice(e)) asked = false;
+    asked = asked || skillsIn(e).some(isVendor);
+  }
+  return asked && lfmCalls(jsonl, isVendor, (c) => VENDOR_OWN.test(c.name)).alone;
+}
+
+/** rfp-author 의 글에 덧붙인 말을 막을 이유, 아니면 ''. 표지까지 옮긴 것은 덧붙인 말이 아님. */
+function vendorMore(input, jsonl, replies) {
+  const answer = input.last_assistant_message.replace(/^[ \t]*\[보낼 글(?: 끝)?\][ \t]*$/gm, '');
+  return hasMore(answer, replies) && !sentBack(input, VENDOR, jsonl) ? onlyThis(EXTRA_REPLY, replies, VENDOR) : '';
+}
+
+/** 인터뷰, lfm, deep-research, visual-ralph, play-qa 가 아닌 스크립트의 답을 막을 이유, 아니면 ''. */
+function plainIn(input, script, jsonl, { replies, unsent, missing }) {
+  const strict = script === VENDOR && replies.length > 0 && isVendorTurn(jsonl);
+  if (strict && !missing) return vendorMore(input, jsonl, replies);
+  const resent = strict ? onlyThis(UNSENT_REPLY, replies, script) : missing;
+  if (input.stop_hook_active) return stillUnsent(input, script, jsonl, unsent) ? resent : '';
+  if (script === SETUP) return [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n');
+  return replies.length ? resent : madeIn(input.last_assistant_message, script, jsonl);
 }
 
 /** 막을 이유, 아니면 ''. */
@@ -712,10 +792,7 @@ function reasonFor(input, script, jsonl) {
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
   if (script === VISUAL) return visualIn(input, jsonl, replies, missing);
-  if (!KINDS[script]) {
-    if (input.stop_hook_active) return stillUnsent(input, script, jsonl, unsent) ? missing : '';
-    return script === SETUP ? [missing, unrunIn(input, jsonl)].filter(Boolean).join('\n\n') : missing;
-  }
+  if (!KINDS[script]) return plainIn(input, script, jsonl, { replies, unsent, missing });
   const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음
   if (input.stop_hook_active && !state.fed) return '';

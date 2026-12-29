@@ -1180,7 +1180,7 @@ export function main(argv) {
     const r = build(opts);
     r.ms = Date.now() - t0;
     if (opts.report) writeJson(opts.report, r);
-    r.warnings.forEach((w) => process.stderr.write('경고 ' + w.code + (w.file ? ' ' + w.file : '') + ' ' + w.count + '건\n'));
+    r.warnings.forEach((w) => process.stderr.write('경고 ' + w.code + (w.file ? ' ' + w.file : '') + ' ' + w.count + '건' + (w.bytes === undefined ? '' : ' ' + w.bytes + '바이트') + '\n'));
     printResult({ tool: 'build-single', ok: true, exit: 0, ms: r.ms, out: r.out, bytes: r.bytes,
       outSha256: r.outSha256, mockRoutes: r.mockRoutes, warnings: r.warnings.map((w) => w.code) });
     return 0;

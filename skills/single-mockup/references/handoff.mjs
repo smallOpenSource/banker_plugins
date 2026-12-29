@@ -250,10 +250,13 @@ function isLine(w, seat, told) {
   return whole.endsWith(said) && said.includes('review/' + seat + '.md');
 }
 // 이 에이전트의 답을 세지 않는 까닭 또는 null
-function flawOf(w, seat, record) {
+function flawOf(w, seat, record, rev) {
+  const later = record.spoken ? record.told.slice(1) : [];
   if (record.calls.some((c) => OPENS.test(c.replace(SKIPS, '')))) return '장부, RESUME.md, 앞 답 가운데 하나를 엶';
   if (record.spoken && !isLine(w, seat, record.told[0] || '')) return '첫 지시가 스크립트가 낸 줄과 다름';
-  if (record.spoken && record.told.slice(1).some((t) => LEADING.test(t))) return '이어 보낸 글에 판정이나 장부가 있음';
+  if (later.some((t) => LEADING.test(t))) return '이어 보낸 글에 판정이나 장부가 있음';
+  // 좌석이 지시 파일을 다시 열어 옮겨 적어야 지금 판을 본 증거가 됨. 지난 판의 해시를 말한 것은 둠
+  if (later.some((t) => t.includes(rev))) return '이어 보낸 글이 지금 판의 대상 해시를 불러 줌. 좌석이 지시 파일에서 읽어 적어야 함';
   if (record.finals.length && !record.calls.some((c) => c.includes(seat + '.md'))) return '지시 파일을 열지 않음';
   return null;
 }
@@ -269,7 +272,7 @@ const SHOWS = /"file_path"|view_image|^\s*\{\s*"path"/;
 const looksOf = (w, x) => x.record.calls.slice(w.looked[x.ref] || 0).filter((c) => SHOWS.test(c) && /\.png/i.test(c));
 function seatAnswers(w, tools, seat, rev, refs) {
   const tried = refs.map((ref) => ({ ref, record: tools.finalsOf(ref, process.env) })).filter((x) => x.record)
-    .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record) }));
+    .map((x) => Object.assign(x, { flaw: flawOf(w, seat, x.record, rev) }));
   const good = tried.filter((x) => !x.flaw);
   const finals = good.flatMap((x) => x.record.finals.map((f) => ({ ref: x.ref, text: f.text, verdict: verdictOf(tools, f.text) })));
   const now = finals.filter((f) => f.verdict && f.text.includes(rev));
@@ -342,10 +345,10 @@ function callSeats(w, group, { kept, strays, rounds }, notes) {
   const names = runtimes();
   if (!due.length) throw new Todo('좌석의 답을 기다림: ' + waiting.map((s) => s.label).join(', '), names.map((n) => WAIT[n]));
   const jobs = due.flatMap((s) => (s.flaws.length ? ['- ' + s.label + ' 의 앞 답은 세지 않음: ' + s.flaws[s.flaws.length - 1]] : [])
-    .concat(s.finals.length ? ['- ' + s.label + ' 의 앞 답은 이 판의 판정이 아님: 파일이 바뀌었거나, `대상: ' + w.revs[s.group] + '` 줄과 판정 줄 하나와 근거 가운데 빠진 것이 있음'] : [])
+    .concat(s.finals.length ? ['- ' + s.label + ' 의 앞 답은 이 판의 판정이 아님: 파일이 바뀌었거나, 지시 파일 끝의 `대상:` 줄과 판정 줄 하나와 근거 가운데 빠진 것이 있음'] : [])
     .concat('- ' + s.label + (s.ref ? '. 이어 보냄(받는 에이전트 ' + s.ref + ')' : '. 새로 띄움'), '  ' + lineOf(w, s.seat)));
   const round = rounds[due[0].group] + 1;
-  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', ['- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로를 더하면 그 답은 세지 않음']
+  throw new Todo('좌석 ' + due.length + '개에 한 메시지에서 모두 보냄(' + round + '회차, 최대 ' + ROUNDS + '회차). 사용자에게 묻지 않고 바로 함', ['- 지시는 아래 줄 하나만 그대로. 결론, 앞 판정, 장부 경로, 대상 해시를 더하면 그 답은 세지 않음']
     .concat(notes, jobs, strays && waiting.every((s) => !s.refs || !s.refs.length) ? ['- 앞서 띄운 하위 에이전트 ' + strays + '개는 좌석으로 세지 못함: 첫 지시에 좌석의 지시 파일 경로가 없음'] : [], names.map((n) => HOW[n]), names.map((n) => WAIT[n]),
       '- 답을 받으면 파일을 고치기 전에 이 명령을 먼저 다시 돌림. 고칠 것과 남은 회차를 명령이 냄',
       kept ? [] : ['- 이 실행은 하위 에이전트 기록을 남기지 않음. 받은 답 전문을 글자 그대로 저장함: ' + path.join(w.dir, 'review', '<review-1 같은 좌석>.answer.md')],
@@ -421,6 +424,7 @@ function eyeLines(w, seats) {
 }
 // 미확인이라고 적은 부분만. "미확인 없음", "미확인 0건" 은 뺌
 const unknownIn = (r) => String(r.evidence || '').split(/\r?\n|;\s*|\.\s+/).filter((c) => /미확인/.test(c.replace(/미확인(인|한)?\s*(것|항목|화면)?(은|는|이|가)?\s*(0(?!\d)|없음)/g, ''))).map((c) => one(c).replace(/\.$/, '')).join('. ');
+const sizeOf = (x) => (typeof x.bytes !== 'number' ? '' : '(' + (x.code === 'design-small' ? '디자인 CSS ' : '') + num(x.bytes) + '바이트)');
 // 장부에서 사용자에게 알릴 줄. 7단계 줄은 이 도구가 아는 것이라 뺌
 function noteLines(w, seats) {
   const rows = lastRows(readLedger(w.ledger).rows).filter((r) => r.step !== 7 && !/실기기/.test(r.item));
@@ -428,7 +432,7 @@ function noteLines(w, seats) {
   const [unasked, advised] = [chosen(true), chosen(false)];
   const undone = rows.filter(isOpen).map((r) => one(r.item) + '(' + cut(one(r.evidence || ''), 100) + ')');
   const unknown = rows.filter((r) => !isOpen(r) && unknownIn(r)).map((r) => one(r.item) + '(' + cut(unknownIn(r), 160) + ')');
-  const warned = ((w.build && w.build.warnings) || []).map((x) => (isObject(x) ? x.code : x));
+  const warned = ((w.build && w.build.warnings) || []).map((x) => (isObject(x) ? x.code + sizeOf(x) : x));
   // 반대한 좌석의 것을 앞에. 지금 판의 답이 없으면 마지막 반대를 적어 반대가 숨지 않게 함
   const lastSaid = (s) => s.answer || s.finals.filter((f) => f.verdict === 'ITERATE').pop();
   const open = seats.filter(lastSaid).sort((a, b) => (lastSaid(a).verdict === 'APPROVE') - (lastSaid(b).verdict === 'APPROVE')).flatMap((s) => points(lastSaid(s).text).map((p) => s.label + ': ' + cut(p, 160)));
