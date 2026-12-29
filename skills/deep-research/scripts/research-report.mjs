@@ -97,7 +97,7 @@ function limitOf(data, claim) {
   if (!pages.some((p) => p.primary === true)) return ['낮음', '1차 자료(pages 의 primary)가 없음'];
   if (solo(data)) return ['보통', '독립 검증 아님'];
   if (refute) return ['보통', '반증이나 확인 못함 표가 있음'];
-  if (isMixed(claim) && !claim.votes.every((v) => sameSaid(v.why) === '같음')) return ['보통', '문서와 소스가 같은 말이라고 세 검증자가 모두 적지는 않음'];
+  if (isMixed(claim) && !claim.votes.every((v) => sameSaid(v.why) === '같음')) return ['보통', '주장이 소스와 같다고 세 검증자가 모두 적지는 않음'];
   return pages.length < 2 ? ['보통', '출처가 하나'] : ['높음', ''];
 }
 
@@ -225,8 +225,16 @@ function voteLine(line) {
   return { id, verdict, urls, why: cells.slice(2, cells.length > 3 ? -1 : undefined).join(' | ').trim() };
 }
 
-// 검증자 한 명의 답. 주장마다 한 줄이 있어야 받는다.
-export function parseVotes(raw, ids) {
+// 소스와 견준 말이 빠졌거나 판정과 어긋난 "유지". 받지 않을 까닭은 아니라 검증자에게 한 번만 알린다
+function markOf({ id, verdict, why }, mixed) {
+  const said = sameSaid(why);
+  if (verdict !== '유지' || said === '같음') return [];
+  if (said) return [`${id}: 주장이 소스와 다르다고 적고 "유지" 라고 함. 주장이 말하는 동작이 소스와 다르면 반증임. 주장이 문서와 소스의 차이를 그대로 말한 것이면 "주장과 소스: 같음" 임. 그대로 두면 반증으로 셈`];
+  return mixed.includes(id) ? [`${id}: 문서와 소스를 함께 단 주장인데 까닭의 끝에 "주장과 소스: 같음" 이나 "주장과 소스: 다름" 이 없음. 둘러싼 함수를 따라가 보고 적음. 따라가 보지 못했으면 적지 않고 그대로 둠`] : [];
+}
+
+// 검증자 한 명의 답. 주장마다 한 줄이 있어야 받는다. 주장이 소스와 다르다고 적은 "유지" 는 반증으로 센다. marks 는 vote 가 한 번만 알릴 것
+export function parseVotes(raw, ids, mixed = []) {
   const lines = raw.split(/\r?\n/).map(voteLine).filter(Boolean), problems = [];
   for (const id of ids) {
     const mine = lines.filter((l) => l.id === id), [v] = mine;
@@ -234,11 +242,10 @@ export function parseVotes(raw, ids) {
     else if (!v.verdict) problems.push(`${id}: 둘째 칸이 유지, 반증, ${UNSURE} 가운데 하나만이 아님. 단서는 까닭에 적음`);
     else if (!v.why) problems.push(`${id}: 까닭이 비었음`);
     else if (v.verdict === '유지' && UNOPENED.test(v.why)) problems.push(`${id}: 열지 않은 자료를 단서로 달고 "유지" 라고 함. 그 쪽을 fetch 로 열어 읽고 다시 판정함. 열지 못했으면 ${UNSURE} 이고, 까닭에 그 주소와 받은 오류를 적음`);
-    else if (v.verdict === '유지' && sameSaid(v.why) === '다름') problems.push(`${id}: 문서의 말과 소스의 동작이 다르다고 적고 "유지" 라고 함. 둘이 다르면 반증이고, 까닭에 양쪽을 적음`);
     else if (v.verdict !== UNSURE && !v.urls.length) problems.push(`${id}: 넷째 칸에 이번에 연 URL 이 없음(검색 결과 쪽은 세지 않음). 연 쪽이 없으면 ${UNSURE} 임`);
   }
   for (const id of new Set(lines.map((l) => l.id))) if (!ids.includes(id)) problems.push(`${id}: 목록에 없는 번호`);
-  return { problems, votes: new Map(lines.map((l) => [l.id, l])) };
+  return { problems, marks: lines.flatMap((l) => markOf(l, mixed)), votes: new Map(lines.map((l) => [l.id, l.verdict === '유지' && sameSaid(l.why) === '다름' ? { ...l, verdict: '반증' } : l])) };
 }
 
 // Windows PowerShell 의 > 는 UTF-16 으로 쓴다.
@@ -259,8 +266,8 @@ const claimLine = (c) => `${text(c.id)} | ${text(c.claim)} | 근거 대목: ${c.
 function codeAsk(claims) {
   const mixed = claims.filter(isMixed).map((c) => text(c.id));
   if (!claims.some((c) => c.sources.some((s) => isCode(text(s.url))))) return '';
-  return `출처가 소스 코드인 주장은 옮긴 조각만 보지 않는다. 그것을 둘러싼 함수의 처음부터 끝까지(반복문, 조건, 앞에서 돌아 나가는 자리) 읽고, 주장이 말하는 때에 어느 줄이 도는지 따라간다. 주장의 말이나 문서의 말과 소스의 동작이 다르면 그 주장은 "반증" 이고, 까닭에 양쪽을 적는다.
-${mixed.length ? `문서와 소스를 함께 단 주장(${mixed.join(', ')})은 까닭의 끝에 "문서와 소스: 같음" 이나 "문서와 소스: 다름" 을 적는다. 소스를 따라가 보지 못했으면 적지 않는다.\n` : ''}`;
+  return `출처가 소스 코드인 주장은 옮긴 조각만 보지 않는다. 그것을 둘러싼 함수의 처음부터 끝까지(반복문, 조건, 앞에서 돌아 나가는 자리) 읽고, 주장이 말하는 때에 어느 줄이 도는지 따라간다. 주장이 말하는 동작과 소스의 동작이 다르면 그 주장은 "반증" 이고, 까닭에 양쪽을 적는다. 문서의 말만 옮긴 주장도 소스가 다르게 돌면 "반증" 이다. 문서와 소스가 다르다는 것을 그대로 말하는 주장은, 그 차이가 정말 있으면 틀린 것이 아니다.
+${mixed.length ? `문서와 소스를 함께 단 주장(${mixed.join(', ')})은 까닭의 끝에 "주장과 소스: 같음" 이나 "주장과 소스: 다름" 을 적는다. 문서와 소스가 아니라 주장의 말과 소스를 견준 것이다. 소스를 따라가 보지 못했으면 적지 않는다.\n` : ''}`;
 }
 function codeText(dir, claims) {
   const blocks = sourceBlocks(dir, claims);
@@ -298,7 +305,7 @@ function roundOf(data, file) {
   const isNew = !fs.existsSync(dir), changed = isNew && fs.readdirSync(path.dirname(dir)).some((n) => n.startsWith('verify-'));
   if (isNew) {
     fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, 'claims.json'), JSON.stringify(data.claims.map((c) => text(c.id))));
+    fs.writeFileSync(path.join(dir, 'claims.json'), JSON.stringify({ ids: data.claims.map((c) => text(c.id)), mixed: data.claims.filter(isMixed).map((c) => text(c.id)) }));
     for (const n of [1, 2, 3]) fs.writeFileSync(at('ask', n), askText(data, n, at('vote', n)));
   }
   return { isNew, changed, at };
@@ -371,7 +378,8 @@ export function render(data) {
   const used = new Set(data.claims.flatMap((c) => list(c.sources).map((s) => pageOf(data, text(s.url)))));
   const failed = [...failedPages(data).map((p) => `${text(p.title) ? `${text(p.title)} ` : ''}${text(p.url)} (${text(p.read)})`), ...list(data.unread)];
   const masters = mastersOf(data);
-  const texts = (v) => list(v).map(text).filter(Boolean), gone = list(data.gone).map((g) => `${g.text}${g.why ? ` (${g.why})` : ''}: 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐`);
+  const texts = (v) => list(v).map(text).filter(Boolean), voted = (s, why = '') => { const said = voterLines(data, { text: s, why }); return said && `.${said}`; };
+  const gone = list(data.gone).map((g) => `${g.text}${g.why ? ` (${g.why})` : ''}: ${g.fresh ? `열어 보라고 알렸으나 이 세션이 적은 것에서 빠짐. 새로 연 쪽이 ${g.fresh}곳뿐이라, 이 자료를 열었는지는 가리지 못함` : '열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐'}${voted(g.text, g.why)}`);
   return [
     `# ${text(data.question)}`,
     ...(solo(data) ? ['', `**${text(data.method)}.** 표는 이 세션이 스스로 매긴 것임`] : []),
@@ -383,7 +391,7 @@ export function render(data) {
     '', '## 확인하지 못한 것',
     ...unread.map((c) => `- ${text(c.id)} ${text(c.claim)}: 반증된 것은 아니나 검증에서 확인하지 못함(유지:반증 ${score(c)}). ${votesOf(c).why.join(' / ')} ${urls(c)}`),
     ...open.map((c) => `- ${text(c.id)} ${text(c.claim)}: ${fewVotes(c)}. 답하지 않은 것을 반증이나 확인 못함으로 세지 않음. ${urls(c)}`),
-    ...data.unverified.map((u) => `- ${text(u.text)}: ${text(u.why)}${voterLines(data, u) && `.${voterLines(data, u)}`}`),
+    ...data.unverified.map((u) => `- ${text(u.text)}: ${text(u.why)}${voted(text(u.text), text(u.why))}`),
     ...(unread.length || open.length || data.unverified.length ? [] : ['없음. 근거를 읽지 못한 주장을 따로 남기지 않음']),
     ...(masters ? ['', '## 전문가 작업 방식', masters] : []),
     '', '## 출처 목록', ...(used.size ? [...used].map((p) => `- ${text(p.title) ? `${text(p.title)}: ` : ''}${text(p.url)}`) : ['없음. 주장에 쓴 쪽이 없음']),
@@ -398,7 +406,7 @@ export function render(data) {
     ...(whyOf(kept, '반증').length ? [`- 살아남은 주장에 나온 반증 표: ${whyOf(kept, '반증').join('. ')}`] : []),
     ...list(data.absent).map((a) => `- 답을 받지 못한 검증자 ${a.verifier}: ${text(a.why)}`),
     `- 웹 검색: ${text(data.search)}`,
-    `- 조사 못 한 각도와 열지 못한 자료: ${orNone([...texts(data.missed), ...gone, ...failed], data.unopened ? '이 줄에 따로 적은 것은 없음. 열지 않은 자료는 위에 있음' : '없음. 적은 각도와 연 쪽을 모두 읽음')}`,
+    `- 조사 못 한 각도와 열지 못한 자료: ${orNone([...texts(data.missed).map((m) => `${m}${voted(m)}`), ...gone, ...failed], data.unopened ? '이 줄에 따로 적은 것은 없음. 열지 않은 자료는 위에 있음' : '없음. 적은 각도와 연 쪽을 모두 읽음')}`,
     `- 미해결 불확실성: ${orNone(texts(data.conflicts), '없음. 엇갈리는 증거를 적지 않음')}`,
     ...texts(data.assumptions).map((a) => `- 가정: ${a}`),
     ...list(data.filled).map((s) => `- 이 세션이 적지 않아 스크립트가 정함: ${s}`),
@@ -660,7 +668,7 @@ function noteItems(dir, left) {
   const items = left.filter((l) => l.text).map((l) => ({ text: l.text, why: l.why ?? '' })), asked = askedIn(dir);
   if (items.length) noteAsked(dir, { ...asked, items: remember(list(asked.items), items, opensIn(dir)) });
 }
-const goneFrom = (dir, data) => leftOut(list(askedIn(dir).items), [...data.claims.map((c) => c.claim), ...data.unverified.map((u) => u.text), ...list(data.missed), ...list(data.conflicts)].map(text), opensIn(dir));
+const goneFrom = (dir, data) => leftOut(list(askedIn(dir).items), { claims: data.claims.map((c) => text(c.claim)), open: [...data.unverified.map((u) => u.text), ...list(data.missed), ...list(data.conflicts)].map(text) }, opensIn(dir), text(data.question));
 
 // 검증자를 띄우기 전에 묻는다. 뒤에 주장을 더하면 표를 다시 받아야 한다
 function askToOpen(dir, data, file, again) {
@@ -723,7 +731,7 @@ function close(whole, dir, at) {
   noteItems(dir, ask);
   if ((problems.length && mayAsk(dir, 'close', FIXES)) || ask.length) return askForFinish(whole, problems, ask, at);
   const gone = goneFrom(dir, whole);
-  const report = render({ ...(problems.length ? fillFinish(whole) : whole), gone, unread: unreadIn(dir, whole), unopened: left.length + unopenedClaims(dir, whole).length + gone.length, defaults: missingDefaults(dir, whole, whole.claims.filter(isKept)).missing });
+  const report = render({ ...(problems.length ? fillFinish(whole) : whole), gone, unread: unreadIn(dir, whole), unopened: left.length + unopenedClaims(dir, whole).length + gone.filter((g) => !g.fresh).length, defaults: missingDefaults(dir, whole, whole.claims.filter(isKept)).missing });
   fs.writeFileSync(at.out, `${report}\n`);
   console.log(`같은 글이 ${at.out} 에 있음. 출력이 잘렸거나 한글이 깨져 보이면 그 파일을 파일 도구로 읽음\n\n[보낼 글]\n${report}\n[보낼 글 끝]\n두 표지 사이의 글만(표지 줄은 빼고) 글자 그대로 답으로 보냄. 앞뒤에 결론, 요약, 참고 사항, 권장을 붙이지 않음. 줄이거나 다시 쓰면 폐기된 주장과 출처 목록이 빠짐\n${wholeText(report)}`);
   return 0;
@@ -941,10 +949,17 @@ function settle(data, { dir, file, again }) {
   return 0;
 }
 
+// 검증자가 자기 답을 검사한다. 돌려보낸 횟수 { n, marked } 를 답 파일 옆에 적어 끝을 둔다. 끝내 틀린 답은 check 가 받지 않고 다시 띄우게 한다
 function vote(file) {
-  const { problems } = parseVotes(readText(file), JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(file)), 'claims.json'), 'utf8')));
-  console.log(problems.length ? `고칠 것 ${problems.length}개. 답 파일을 고치고 같은 명령을 다시 실행함\n${listOf(problems)}` : '받음');
-  return problems.length ? 1 : 0;
+  const { ids, mixed } = read(path.join(path.dirname(path.resolve(file)), 'claims.json')), note = `${file}.asked.json`, had = fs.existsSync(note) ? read(note) : { n: 0 };
+  const { problems, marks } = parseVotes(readText(file), ids, mixed), wrong = [...problems, ...(had.marked ? [] : marks)], isLast = had.n >= FIXES;
+  if (!wrong.length || isLast) {
+    console.log(problems.length ? `더 돌려보내지 않음. 답 파일의 줄을 그대로 마지막 답으로 보냄. 고치지 않은 것 ${problems.length}개:\n${listOf(problems)}` : '받음');
+    return 0;
+  }
+  fs.writeFileSync(note, JSON.stringify({ n: had.n + 1, marked: Boolean(had.marked || marks.length) }));
+  console.log(`고칠 것 ${wrong.length}개. 답 파일을 고치고 같은 명령을 다시 실행함\n${listOf(wrong)}`);
+  return 1;
 }
 
 function get([file, ...rest]) {

@@ -50,9 +50,9 @@ const pages = (dir) => { for (const [url, body] of Object.entries(PAGES)) keep(d
 const opened = () => { const d = research(); d.pages.pop(); return d; };
 // 검증자 셋의 답. 셋째는 이슈를 열었고 C-2 는 읽지 못했다.
 const ANSWERS = [
-  `C-1 | 유지 | 문서에 있음. 문서와 소스: 같음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
-  `C-1 | 유지 | a | b 를 봄. 문서와 소스: 같음 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
-  `C-1 | 유지 | 반례 없음. 문서와 소스: 같음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
+  `C-1 | 유지 | 문서에 있음. 주장과 소스: 같음 | ${DOC}\nC-2 | 유지 | 문서에 있음 | ${DOC}\nC-3 | 반증 | 문서에 없음 | ${DOC}\n`,
+  `C-1 | 유지 | a | b 를 봄. 주장과 소스: 같음 | ${SRC}, ${DOC}\nC-2 | 유지 | 소스와 같음 | ${SRC}\nC-3 | 반증 | 실패 사례 있음 | ${SRC}\n`,
+  `C-1 | 유지 | 반례 없음. 주장과 소스: 같음 | https://docs.example/issue/1\nC-2 | 확인 못함 | 본문 잘림 | ${DOC}\nC-3 | 유지 | 반례 없음 | ${DOC}\n`,
 ];
 const IDS = ["C-2", "C-1", "C-3"];
 // 스크립트의 merge 와 같은 꼴
@@ -883,7 +883,8 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
     const done = s.check();
     assert.equal(done.status, 0, done.out);
     assert.match(done.out, /- 살아남은 주장의 출처가 한 곳뿐임: nodejs\.org\./);
-    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|적은 것에서 빠짐/);
+    assert.doesNotMatch(done.out, /열지 않은 자료가 이 보고서에|새로 연 기록 없이/);
+    assert.match(done.out, /Node 24 에서 Windows 실패 시[^\n]*새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함/, "보고 셋 가운데 하나만 엶");
   });
   session((s) => {
     start(s);
@@ -899,7 +900,7 @@ test("마무리: 열지 않았다는 글은 연 뒤에 끝나고, 횟수의 끝�
 
 // 2026-12-29 Windows 세션(255w)의 값. 열어 보라고 하자 두 자료를 목록에서 지우고 "missed" 를 비워, 보고서가 "모두 읽음" 이라고 했다
 const BUDGET = "Node 24.21 이후에는 rmSync 가 Windows EPERM 에서 재시도 예산을 지킨다", SPREAD = "Node 버전별 Windows 재시도 동작 차이 전체", PULL = "https://api.github.com/repos/nodejs/node/pulls/64698";
-const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임. 문서와 소스: 같음";
+const MERGED = "nodejs PR 64698 본문에 Windows 의 retryDelay 를 1000 으로 나누는 계산 수정이 있음을 확인. merged_at 2026-08-20 로 병합된 PR 임. 주장과 소스: 같음";
 function dropping(s, between) {
   const d = opened(), left = { text: "PR 64698 과 64017 이 실제로 병합돼 현재 릴리스에 들어갔는지", why: "PR 상태 필드를 확인하지 않음" }, go = (env = {}) => { const r = spawnSync(process.execPath, [script, "check", s.file], { encoding: "utf8", env: { ...process.env, ...env } }); return { status: r.status, out: r.stdout + r.stderr }; };
   pages(s.dir);
@@ -930,18 +931,32 @@ test("열어 보라고 한 자료를 열지 않고 지우면 보고서가 다시
     assert.ok(line.startsWith(`- 조사 못 한 각도와 열지 못한 자료: ${BUDGET} (검색 요약에서만 본 PR 주장. PR 을 열어 확인하지 않음): 열어 보라고 알렸으나, 새로 연 기록 없이 이 세션이 적은 것에서 빠짐. ${SPREAD} (릴리스 노트나`), line);
     assert.match(out, /\n- 열지 않은 자료가 이 보고서에 2건 있음\./);
   });
-  for (const between of [(s) => noteOpened(s.dir, "[받지 못함] https://nodejs.org/changelog: HTTP 404"), (s) => visited(s, ["https://nodejs.org/changelog"], [])]) session((s) => {
+  // 하나만 열고 둘을 지웠으면 어느 것을 열었는지 모름. 싣되, 열지 않았다고 세지는 않음
+  session((s) => {
+    const { out, line } = dropping(s, () => noteOpened(s.dir, "[받음] https://nodejs.org/changelog (900자"));
+    for (const item of [BUDGET, SPREAD]) assert.ok(line.includes(item), line);
+    assert.equal(line.split("새로 연 쪽이 1곳뿐이라, 이 자료를 열었는지는 가리지 못함").length, 3, line);
+    assert.doesNotMatch(out, /이 보고서에 \d건|모두 읽음/);
+  });
+  const LOG = "https://nodejs.org/changelog", NOTES = "https://nodejs.org/en/blog/release/v24.21.0";
+  for (const between of [(s) => { noteOpened(s.dir, `[받지 못함] ${LOG}: HTTP 404`); noteOpened(s.dir, `[받음] ${NOTES} (900자`); }, (s) => visited(s, [LOG, NOTES], [])]) session((s) => {
     const { out, line } = dropping(s, between);
     assert.doesNotMatch(out, /적은 것에서 빠짐|이 보고서에 \d건/);
     assert.ok(!line.includes(BUDGET), line);
   });
 });
 test("열지 않은 자료가 보고서에 남았으면 모두 읽었다고 하지 않음. 주장으로 옮긴 것과 말만 다듬은 것은 다시 싣지 않음", () => {
-  const kept = [{ text: BUDGET, why: "열지 않음", opens: [] }, { text: SPREAD, why: "", opens: [] }], texts = (said) => leftOut(kept, said, []).map((g) => g.text);
-  assert.deepEqual(texts([]), [BUDGET, SPREAD]);
-  assert.deepEqual(texts(["Node 24.21 이후 Windows 에서 rmSync 재시도가 고쳐졌다는 주장", "Node 버전별 Windows 재시도 동작의 전체 정리(릴리스 노트 미확인)"]), []);
-  assert.deepEqual(texts([BUDGET.replace("24.21", "22.23"), "옵션을 주지 않으면 rmSync 는 Windows 에서 다시 시도하지 않는다"]), [BUDGET, SPREAD]);
-  assert.deepEqual(leftOut([{ text: "PR 의 병합 여부", why: `열지 않음 ${PULL}`, opens: [] }], [], ["nodejs.org/x"]).length, 1, "주소를 적었으면 그 주소를 열어야 함");
+  const kept = [{ text: BUDGET, why: "열지 않음", opens: [] }, { text: SPREAD, why: "", opens: [] }], texts = (...claims) => leftOut(kept, { claims }, []).map((g) => g.text);
+  assert.deepEqual(texts(), [BUDGET, SPREAD]);
+  assert.deepEqual(texts("Node 24.21 이후 Windows 에서 rmSync 재시도가 고쳐졌다는 주장", "Node 버전별 Windows 재시도 동작의 전체 정리(릴리스 노트 미확인)"), []);
+  // 확인하지 못했다고 남긴 글은 더 바꿔 적었어도 같은 자료. 주장으로는 같다고 보지 않음
+  const other = "24.21 이후 재시도가 고쳐졌다는 말", about = "Windows 에서 Node rmSync 재시도";
+  assert.deepEqual(leftOut(kept.slice(0, 1), { open: [other] }, [], about), []);
+  assert.equal(leftOut(kept.slice(0, 1), { claims: [other] }, [], about).length, 1);
+  assert.equal(leftOut([{ text: BUDGET, why: "", opens: [], at: 0 }, { text: other, why: "", opens: [], at: 1 }], {}, [], about).length, 1, "마무리에서 말을 바꿔 적었다가 지운 같은 자료는 한 번만");
+  assert.equal(leftOut([{ text: "재시도 간격", why: "", opens: [], at: 0 }, { text: "재시도 횟수", why: "", opens: [], at: 0 }], {}, [], "").length, 2, "함께 돌려보낸 둘은 다른 자료");
+  assert.deepEqual(texts(BUDGET.replace("24.21", "22.23"), "옵션을 주지 않으면 rmSync 는 Windows 에서 다시 시도하지 않는다"), [BUDGET, SPREAD]);
+  assert.deepEqual(leftOut([{ text: "PR 의 병합 여부", why: `열지 않음 ${PULL}`, opens: [] }], {}, ["nodejs.org/x"]).length, 1, "주소를 적었으면 그 주소를 열어야 함");
   const out = render(whole((d) => { d.missed = []; d.pages = d.pages.filter((p) => p.read === true); d.unopened = 1; }));
   assert.doesNotMatch(out, /모두 읽음/);
 });
@@ -949,6 +964,11 @@ test("확인하지 못했다고 적은 PR 을 검증자가 열었으면 마무�
   const { asked, out } = dropping(s, () => {});
   assert.ok(asked.includes(`확인하지 못했다고 적었으나 검증자가 연 것이 있음`) && asked.includes(`검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}`), asked);
   assert.ok(out.includes(`확인하지 않음. 검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}\n`), out);
+  const elsewhere = render(whole((d) => { d.missed = ["PR 64698 의 병합 여부"]; d.claims[0].votes[2] = { ...d.claims[0].votes[2], why: MERGED, urls: [PULL] }; }));
+  assert.ok(missedLine(elsewhere).includes(`PR 64698 의 병합 여부. 검증자 3 의 말(같은 번호의 쪽을 엶): ${MERGED}`), elsewhere);
+  const pr = { text: "PR 64698 의 병합 여부", why: "확인하지 않음" }, plain = "merged_at 2026-08-20 로 병합됨";
+  assert.equal(seenByVoters(pr, [{ by: 3, why: plain, urls: [PULL, FS] }]).length, 1, "번호를 적지 않았어도 연 PR 이 그것 하나임");
+  assert.equal(seenByVoters(pr, [{ by: 3, why: plain, urls: [PULL, PULL.replace("64698", "64017")] }]).length, 0, "어느 PR 의 말인지 모름");
   assert.equal(seenByVoters({ text: "Node 24 의 동작", why: "본문이 잘림" }, [{ by: 1, why: "Node 24 이야기", urls: [PULL] }]).length, 0);
 }));
 
@@ -1198,25 +1218,66 @@ static void Next() {
 `;
 const CUT_QUOTE = "if (recursive) { std::filesystem::remove_all(file_path, error); } else { std::filesystem::remove(file_path, error); }";
 
-test("소스 코드를 옮긴 주장: 검증자의 글에 둘러싼 함수를 싣고, 문서와 소스가 같은지 따로 적게 함", () => session((s) => {
+const COPIED = "단일 파일을 recursive 없이 지우면 maxRetries 는 적용되지 않는다. 기본값은 0 이다";
+const DIFFERS = "문서는 maxRetries 가 recursive 일 때만 쓰인다고 하나, 소스는 단일 파일에도 다시 시도한다. 기본값은 0 이다";
+const FINISH = { summary: ["C-3"], confidence: { "C-3": "높음" }, method: "독립 검증자 3명", search: "됨", missed: [], conflicts: [] };
+const voted = (end) => `C-3 | 유지 | 소스의 반복문을 따라감.${end} | ${FS}, ${NODE_FILE}\n`;
+const SAME = voted(" 주장과 소스: 같음"), OTHER = voted(" 문서와 달리 while 이 비재귀에도 돎. 주장과 소스: 다름");
+// 문서와 소스를 함께 단 주장 하나로 검증자의 글까지 만든다
+function askOf(s, claim) {
   keep(s.dir, FS, FS_TEXT);
   keep(s.dir, NODE_FILE, RM_SYNC);
-  s.put("research.json", { question: "다시 시도하는가", answer: ["C-3"], claims: [{ id: "C-3", claim: "단일 파일을 recursive 없이 지우면 maxRetries 는 적용되지 않는다. 기본값은 0 이다", sources: [{ url: FS, quote: "This option is ignored if the recursive option is not true. Default: 0." }, { url: NODE_FILE, quote: CUT_QUOTE }] }], unverified: [], pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
+  s.put("research.json", { question: "다시 시도하는가", answer: ["C-3"], claims: [{ id: "C-3", claim, sources: [{ url: FS, quote: "This option is ignored if the recursive option is not true. Default: 0." }, { url: NODE_FILE, quote: CUT_QUOTE }] }], unverified: [], pages: [FS, NODE_FILE].map((url) => ({ url, primary: true, read: true })) });
   assert.match(s.check().out, ALL_ASKED);
+}
+
+test("소스 코드를 옮긴 주장: 검증자의 글에 둘러싼 함수를 싣고, 주장이 소스와 같은지 따로 적게 함", () => session((s) => {
+  askOf(s, COPIED);
   for (const n of [1, 2, 3]) {
     const ask = readFileSync(join(s.round(), `ask-${n}.md`), "utf8");
-    assert.match(ask, /둘러싼 함수의 처음부터 끝까지[^\n]*\n문서와 소스를 함께 단 주장\(C-3\)은/);
+    assert.match(ask, /둘러싼 함수의 처음부터 끝까지[^\n]*문서와 소스가 다르다는 것을 그대로 말하는 주장은[^\n]*\n문서와 소스를 함께 단 주장\(C-3\)은 [^\n]*"주장과 소스: 같음"/);
     assert.match(ask, /----- C-3 \| https:\/\/raw\S+ 5~22번째 줄\nstatic void RmSync[^]*  while \(maxRetries >= 0\) \{[^]*maxRetries--;\n  \}\n\}\n-----\n$/);
   }
-  const vote = (end) => `C-3 | 유지 | 소스도 비재귀일 때 단일 제거를 실행함.${end} | ${FS}, ${NODE_FILE}\n`;
-  s.votes([vote(" 문서와 소스: 같음"), vote(" 문서와 소스: 다름"), vote("")]);
-  assert.match(s.check().out, /검증자 2 의 답[^]*- C-3: 문서의 말과 소스의 동작이 다르다고 적고 "유지" 라고 함/);
-  s.votes(["", vote(" 문서와 소스: 같음")]);
-  assert.match(s.check().out, /"C-3": "<보통 까지>"/);
-  s.put("finish.json", { summary: ["C-3"], confidence: { "C-3": "높음" }, method: "독립 검증자 3명", search: "됨", missed: [], conflicts: [] });
-  assert.match(s.check().out, /확신은 "보통" 까지임\(문서와 소스가 같은 말이라고 세 검증자가 모두 적지는 않음\)/);
-  s.votes(["", "", vote(" 문서와 소스: 같음")]);
-  assert.match(s.check().out, /\| C-3 \|[^\n]*\| 높음 \| 3:0 \|/);
+  s.votes([SAME, voted(""), SAME]);
+  assert.match(s.check().out, /"C-3": "<보통 까지>"/, "표를 셀 때는 돌려보내지 않고 확신만 낮춤");
+  s.put("finish.json", FINISH);
+  assert.match(s.check().out, /확신은 "보통" 까지임\(주장이 소스와 같다고 세 검증자가 모두 적지는 않음\)/);
+}));
+
+test("문서와 소스의 차이: 그 차이를 말한 주장은 높음까지 살아남고, 문서의 말만 옮긴 주장은 반증으로 떨어짐", () => {
+  session((s) => {
+    askOf(s, DIFFERS);
+    s.votes([SAME, SAME, voted(" 문서와 소스: 다름. 주장과 소스: 같음")]);
+    s.put("finish.json", FINISH);
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.ok(out.includes(`| C-3 | ${DIFFERS} | 높음 | 3:0 |`), out);
+  });
+  session((s) => {
+    askOf(s, COPIED);
+    s.votes([OTHER, OTHER, SAME]);
+    s.put("finish.json", { ...FINISH, summary: [], confidence: {} });
+    const { status, out } = s.check();
+    assert.equal(status, 0, out);
+    assert.match(out, /질문의 직접 답으로 본 주장이 반증됨\(C-3\)[^]*## 폐기된 주장\n[^]*\| C-3 \|[^\n]*\| 1:2 \|[^\n]*while 이 비재귀에도 돎/);
+  });
+});
+
+test("vote: 소스와 견준 말이 빠졌거나 판정과 어긋나면 한 번만 알리고, 꼴이 틀린 답도 다섯 번에서 끝냄", () => session((s) => {
+  askOf(s, COPIED);
+  const go = (n, text) => { writeFileSync(join(s.round(), `vote-${n}.md`), text); return run("vote", join(s.round(), `vote-${n}.md`)); };
+  for (const [n, text, want] of [[1, voted(""), /C-3: 문서와 소스를 함께 단 주장인데[^\n]*없음/], [2, OTHER, /C-3: 주장이 소스와 다르다고 적고 "유지" 라고 함[^\n]*그대로 두면 반증으로 셈/]]) {
+    const first = go(n, text);
+    assert.equal(first.status, 1, first.out);
+    assert.match(first.out, want);
+    assert.deepEqual(go(n, text), { status: 0, out: "받음\n", err: "" });
+  }
+  assert.equal(go(3, SAME).out, "받음\n");
+  for (let i = 0; i < 5; i += 1) assert.equal(go(3, "C-3 | 유지 | |\n").status, 1, `${i + 1}번째`);
+  const last = go(3, "C-3 | 유지 | |\n");
+  assert.equal(last.status, 0, last.out);
+  assert.match(last.out, /^더 돌려보내지 않음\.[^\n]*고치지 않은 것 1개:\n- C-3: 까닭이 비었음/);
+  assert.match(s.check().out, /검증자 3 의 답[^]*까닭이 비었음/, "틀린 답은 표로 세지 않음");
 }));
 
 test("소스 코드인 주소만 소스로 보고, 문서만 단 주장의 글에는 소스 이야기를 넣지 않음", () => {
