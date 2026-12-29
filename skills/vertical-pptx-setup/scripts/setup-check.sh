@@ -17,6 +17,7 @@ check_pptxgenjs() {
   ask 30 npm 'npm root -g'
   root=$(pick '^/.*')
   if [ "$CODE" != 0 ] && [ "$MODE" != none ]; then say no "전역 폴더 확인: \`npm root -g\` $(code), 오류: $(why). 전역의 pptxgenjs 는 확인하지 못함. 다시 볼 명령: \`npm root -g\`"; fi
+  [ -n "$root" ] || NODE_WHY=", 전역은 확인하지 못함"
   for root in ${root:+"$root"} "$PWD/node_modules"; do
     ask 60 node "node '$HERE/sample-deck.cjs' '$DECK' '$root'"
     if [ "$CODE" = 0 ] && [ -s "$DECK" ]; then
@@ -25,15 +26,39 @@ check_pptxgenjs() {
       else works "$BUILDER, 전역. 표본 덱을 만듦" 'node sample-deck.cjs'; fi
       return
     fi
-    case "$CODE" in 3) ;; *) [ "$MODE" = none ] || fails "pptxgenjs($root)" 'node sample-deck.cjs' '`npm i -g pptxgenjs@4`' ;; esac
+    case "$MODE $CODE" in
+      none*) NODE_WHY=", node 명령을 찾지 못함"; return ;;
+      *" 3") NODE_WHY="$NODE_WHY, $root 에 없음" ;;
+      *) fails "pptxgenjs($root)" 'node sample-deck.cjs' '`npm i -g pptxgenjs@4`'; NODE_WHY="$NODE_WHY, $root 의 것은 표본 덱을 만들지 못함" ;;
+    esac
   done
+}
+
+# check_python 이 본 python 마다 python-pptx 를 쓰지 못하는 까닭을 PY_WHY 에 둠. @py 줄은 sample-deck.py 가 냄
+python_why() {
+  local tag a b c p="" last="" high="" bad="" low=""
+  while read -r tag a b c; do
+    case "$tag $a" in
+      @try*) p=$a last="" ;;
+      "@py low") low="$low, $p(Python $b)의 판이 3.9 미만"; p="" ;;
+      "@py none") high="$high, $p(Python $b)에 pptx 모듈이 없음"; p="" ;;
+      @py*) high="$high, $p(Python $b)에 pptx 모듈은 있으나 표본 덱을 만들지 못함(오류: $c)"; p="" ;;
+      @end*) [ -z "$p" ] || bad="$bad, $p 이름의 명령은 있으나 Python 이 돌지 않아 판을 모름(종료 $a${last:+, 오류: $last})"; p="" ;;
+      " ") ;;
+      *) last="$tag $a $b $c" last="${last:0:200}" ;;
+    esac
+  done < <(printf '%s\n' "$OUT")
+  case "$CODE" in *[!0-9]*) bad="$bad, ${p:+$p 부터는 }재지 못함($CODE)" ;; esac
+  [ -z "$high" ] || low=""
+  PY_WHY="$high$bad$low"
+  PY_WHY=${PY_WHY:-", python3 과 python3.9~3.13 명령을 찾지 못함"}
 }
 
 # python-pptx. 배포판의 python3 은 낮을 수 있어 판 붙은 이름부터 봄
 check_python() {
   local mode v deck="$NS_DIR/py.pptx"
   for mode in new now; do
-    ns_run 60 "$mode" "P=''; for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3; do command -v \$p > /dev/null && \$p '$HERE/sample-deck.py' '$deck' && P=\$p && break; done; [ -n \"\$P\" ] && echo \"by \$P\" && command -v \$P"
+    ns_run 60 "$mode" "P=''; for p in python3.13 python3.12 python3.11 python3.10 python3.9 python3; do command -v \$p > /dev/null || continue; echo \"@try \$p\"; \$p '$HERE/sample-deck.py' '$deck' && P=\$p && break; echo \"@end \$?\"; done; [ -n \"\$P\" ] && echo \"by \$P\" && command -v \$P"
     [ "$CODE" = 0 ] && [ -s "$deck" ] && break
   done
   v=$(pick 'python-pptx [0-9][^ ]*')
@@ -42,8 +67,11 @@ check_python() {
     works "$v, 표본 덱을 만듦" "$(pick '^by .*' | cut -c4-) sample-deck.py"
     [ -s "$DECK" ] || cp "$deck" "$DECK"
     BUILDER=${BUILDER:-$v}
-  elif [ -n "$BUILDER" ]; then say note "python-pptx 는 쓸 수 없음. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨. 칠 명령은 없음(깔 필요가 없음)"
-  else say no "덱을 만드는 꾸러미: 되는 것을 찾지 못함(pptxgenjs, python-pptx). 하나면 충분함. 칠 명령: \`npm i -g pptxgenjs@4\`"; fi
+    return
+  fi
+  python_why
+  if [ -n "$BUILDER" ]; then say note "python-pptx 는 쓸 수 없음. 까닭: ${PY_WHY#, }. 빌더는 둘 중 하나면 충분해 pptxgenjs 로 만들면 됨. 칠 명령은 없음(깔 필요가 없음)"
+  else say no "덱을 만드는 꾸러미: 되는 것을 찾지 못함. pptxgenjs: ${NODE_WHY#, }. python-pptx: ${PY_WHY#, }. 하나면 충분함. 칠 명령: \`npm i -g pptxgenjs@4\`"; fi
 }
 
 office_fix() {
@@ -76,7 +104,7 @@ check_office() {
   else say no "$say_v: 판만 확인, PDF 변환 미확인. PDF 가 나오지 않음($(code), 오류: $(why)). 직접 볼 명령: \`$LIB$OFFICE --headless --convert-to pdf <덱.pptx>\`"; fi
 }
 
-BUILDER="" OFFICE="" LIB=""
+BUILDER="" NODE_WHY="" PY_WHY="" OFFICE="" LIB=""
 check_node
 check_pptxgenjs
 check_python
