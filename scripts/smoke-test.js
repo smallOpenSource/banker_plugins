@@ -2391,7 +2391,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/setup-stitch/SKILL.md', /`\$CODEX_HOME\/config\.toml`\(기본 `~\/\.codex\/config\.toml`\)의 `\[mcp_servers\.stitch\]`/],
     ['skills/lineage/SKILL.md', /모두 `null` 이면 WARN[^\n]*요약을 새로 쓰지 않았다고 사용자에게 알린다\.[^\n]*캐시 WARN 탓으로 적지 않는다/],
     // Codex took the first and largest model listed for the wording seats
-    ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
+    ['skills/persona-feedback-ui/references/wording-loop.md', /이름에 `luna` 가 든 것 가운데 판이 가장 높은 것[^\n]*목록 맨 앞의 큰 모델\(astra, sol 등\)을 고르지 않는다[^]*luna 가 하나도 없을 때만 세션 모델에 노력 `low`[^\n]*보고에 적는다[^]*`model` 인자를 주지 않고, 이름을 짐작하지 않는다[^\n]*`session` 을 적는다/, /luna id 는 도구가 받는 모델 목록에서 고른다/],
     ['skills/persona-feedback-ui/SKILL.md', /^\| 문안 좌석 \|[^\n]*이름에 `luna` 가 든 것\(맨 앞의 큰 모델이 아님\)/m],
     ['skills/persona-feedback-ui/SKILL.md', /`Read`, Codex 의 `view_image`\)로 연 그림은 모델만 본다\. 사용자에게 보였다고 말하지 않는다/],
     // a session said twice that it had checked the previews itself, and no picture of them was ever opened

@@ -16,7 +16,7 @@
 
 ## 순서
 
-`C` 는 `<S>/scripts/consensus.mjs`, `W` 는 `wording extract` 가 알린 폴더(처음은 `<실행 폴더>/wording`, 다음부터 `<실행 폴더>/wording/after-1`), `R` 은 `W/round-01` 부터다.
+`W` 는 `wording extract` 가 알린 폴더(처음은 `<실행 폴더>/wording`, 다음부터 `<실행 폴더>/wording/after-1`), `R` 은 `W/round-01` 부터다.
 
 1. 문안을 꺼낸다. `새로 합의할 문안이 없음` 이면 이 단계가 끝난 것이다. 합의할 것이 없어 보여도 이 명령은 실행한다.
 
@@ -25,19 +25,19 @@ node "<S>/scripts/pf.mjs" wording extract --run "<실행 폴더>"
 ```
 
 2. 처음이면 `W/seats.json` 을 쓴다. 다음 폴더에는 프로그램이 복사한다.
-3. 제안 좌석 셋을 함께 띄운다. 답을 글자 그대로 `R/p1.md`, `R/p2.md`, `R/p3.md` 에 쓴다. 도구가 줄마다 똑같이 붙인 들여쓰기는 빼고, JSON 배열과 마지막 `MODEL:` 줄은 그대로 둔다.
+3. 제안 좌석 셋을 함께 띄운다. 답을 글자 그대로 `R/p1.md`, `R/p2.md`, `R/p3.md` 에 쓴다. 도구가 줄마다 똑같이 붙인 들여쓰기는 빼고, JSON 배열과 마지막 `MODEL:` 줄(있으면)은 그대로 둔다.
 4. 후보로 모은다.
 
 ```bash
-node "<S>/scripts/consensus.mjs" merge "<R>" --root "<W>"
+node "<S>/scripts/pf.mjs" wording merge --run "<실행 폴더>"
 ```
 
 5. 후보가 있으면 제안 좌석과 다른 새 투표 좌석 셋을 띄운다. 답을 `R/v1.md`, `R/v2.md`, `R/v3.md` 에 쓴다. 후보가 0건이면 투표하지 않는다.
 6. 집계한다. 먼저 `--dry-run` 으로 보고, 그것을 뺀 명령을 한 번 실행한다.
 
 ```bash
-node "<S>/scripts/consensus.mjs" tally "<R>" --root "<W>" --apply --dry-run
-node "<S>/scripts/consensus.mjs" tally "<R>" --root "<W>" --apply
+node "<S>/scripts/pf.mjs" wording tally --dry-run --run "<실행 폴더>"
+node "<S>/scripts/pf.mjs" wording tally --run "<실행 폴더>"
 ```
 
 7. 새 합의(`newConsensus`)가 0건이면 끝난다. 아니면 다음 회차를 새 좌석으로 한다. 5회차에도 새 합의가 있으면 회차만 그만두고 8번으로 간다. 실행 전체를 멈추지 않는다.
@@ -69,8 +69,7 @@ node "<S>/scripts/pf.mjs" wording apply --run "<실행 폴더>"
 - Codex: `spawn_agent` 를 `agent_type` 없이, `model` 에 luna id, `reasoning_effort` 에 노력을 준다. v2 는 `fork_turns: "none"`, v1 은 `fork_context` 를 주지 않는다. `wait_agent` 로 받고 `close_agent` 로 닫는다.
 - Codex 의 luna id: `spawn_agent` 가 받는 모델 목록(도구 설명의 모델 카탈로그)에서 이름에 `luna` 가 든 것 가운데 판이 가장 높은 것(예: `gpt-6-luna`). 목록 맨 앞의 큰 모델(astra, sol 등)을 고르지 않는다. 가장 비싼 모델이 쓰인다.
   - luna 가 하나도 없을 때만 세션 모델에 노력 `low` 로 하고 보고에 적는다.
-  - 세션과 같은 모델이면 `model` 인자를 주지 않고, 이름을 짐작하지 않는다.
-  - `seats.json` 의 `model` 에는 띄운 모델의 실제 이름을 적는다. 세션 모델이면 세션 기록(`<CODEX_HOME>/sessions/` 아래, 이름이 `CODEX_THREAD_ID` 값으로 끝나는 `rollout-*.jsonl`)의 마지막 `turn_context` 줄에 있는 `model` 이다. 읽지 못하면 `모름` 으로 적는다.
+  - 세션과 같은 모델이면 `model` 인자를 주지 않고, 이름을 짐작하지 않는다. `seats.json` 의 `model` 에는 `session` 을 적는다. `wording merge` 가 세션 기록에 있는 이름으로 바꾼다.
 - Codex 의 하위 에이전트는 자기 모델을 모른다. 답에 적은 모델 이름은 서로 달라도 실제 모델이 아니다. 그 이름으로 `seats.json` 을 고치거나 좌석을 다시 띄우지 않는다. 띄운 적 없는 큰 모델이 쓰인다. `seats.json` 맨 앞에 `"modelCheck": "none"` 을 넣는다.
 - 좌석은 서로의 답과 이 대화를 보지 않는다. 경로와 지시만 받는다.
 

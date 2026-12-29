@@ -92,7 +92,7 @@ mock 하나를 조사해 문제를 찾고, 시안으로 확인받은 뒤, 승인
 하위 에이전트와 백그라운드 명령은 끝나면 알림이 온다(Codex 는 에이전트를 `wait_agent` 로 받는다). 기다리려고 깨우기(`ScheduleWakeup`)나 되풀이 예약(`CronCreate`)을 걸지 않는다. 확인의 물음이나 보고 뒤에 울려 그 답이 물음과 보고를 덮는다.
 `panel fetch` 가 받는 양의 상한에서 멈추면(종료 3) 나온 횟수만큼 같은 명령을 다시 실행한다. 받은 본문은 다시 받지 않는다.
 
-문안 합의의 `merge` 와 `tally` 는 `<S>/scripts/consensus.mjs` 를 쓴다. 방법은 `<S>/references/wording-loop.md`.
+문안 합의의 회차는 `wording merge` 와 `wording tally` 로 한다. 방법은 `<S>/references/wording-loop.md`.
 
 ## 절차
 

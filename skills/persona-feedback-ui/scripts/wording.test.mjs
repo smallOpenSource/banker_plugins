@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hashPath, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
@@ -55,7 +56,7 @@ test('agreed texts come back to every place, and the opinions and the words of t
   assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
 });
 test('extract ends with how to pick the small models of the seats, also when a pass goes on, and not when nothing is left', async (t) => {
-  const dir = start(t), line = /\n좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 [^\n]*luna[^\n]*맨 앞의 큰 모델이 아님[^\n]*답에 적은 모델 이름은 실제와 다를 수 있음\. 그 이름으로 seats\.json 을 고치거나 다시 띄우지 않음[^\n]*references\/wording-loop\.md 의 "좌석"\n$/;
+  const dir = start(t), line = /\n좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 [^\n]*luna[^\n]*맨 앞의 큰 모델이 아님[^\n]*이름 대신 session 을 적음[^\n]*답에 적은 모델 이름은 실제와 다를 수 있음\. 그 이름으로 seats\.json 을 고치거나 다시 띄우지 않음[^\n]*references\/wording-loop\.md 의 "좌석"\n$/;
   assert.match(await fine(dir, 'extract'), line);
   assert.match(await fine(dir, 'extract'), new RegExp(`^진행 중인 문안 합의를 이어감: wording${line.source}`));
   round(dir, 1, []);
@@ -74,6 +75,59 @@ test('the seats.json examples of the reference are read by the consensus tool, a
     writeJson(join(dir, 'wording', 'seats.json'), JSON.parse(json.replaceAll('<luna id>', 'gpt-6-luna').replaceAll('haiku', 'sonnet'))); // round() answers as sonnet
     assert.match(round(dir, 1, [['메모 저장', '메모 남기기']]), /round 1: 1 new consensus/, runtime);
   }
+});
+// The answer of seat p1 of a real run on Codex, started without a model in a session of gpt-6-luna. The name in its last
+// line is made up. The session took it for the model and started p2 and p3 again with that large model.
+const P1 = `[{"file":"text.md","from":"유의사항 문장이 이전의 작고 흐린 표시보다 크게, 더 진한 색으로 보여 읽기 쉬워졌습니다.","to":"유의사항 문장이 이전보다 크게 표시되고 색도 진해져 읽기 쉬워졌습니다.","kind":"보고서 문장","reason":"크기와 색의 변화를 자연스럽고 간결하게 표현했습니다."}]\nMODEL: gpt-6.3-astra\n`;
+/** The record of a Codex session that ran on these models, one after the other. */
+function codexSession(t, models) {
+  const home = mkdtempSync(join(tmpdir(), 'pf-codex-')), id = '01a2beaa-33fc-7bc0-a717-372ca20ed700', was = ['CODEX_HOME', 'CODEX_THREAD_ID'].map((k) => [k, process.env[k]]);
+  const line = (payload) => JSON.stringify({ timestamp: '2026-12-28T21:59:15.201Z', ...payload });
+  writeFileAtomic(join(home, 'sessions/2026/12/29', `rollout-2026-12-29T06-59-15-${id}.jsonl`), `${[line({ type: 'session_meta', payload: { id } }), ...models.map((model) => line({ type: 'turn_context', payload: { model, effort: 'low' } }))].join('\n')}\n`);
+  Object.assign(process.env, { CODEX_HOME: home, CODEX_THREAD_ID: id });
+  t.after(() => { for (const [k, v] of was) if (v === undefined) delete process.env[k]; else process.env[k] = v; rmSync(home, { recursive: true, force: true }); });
+}
+test('on Codex the name that a seat gives is not shown, and only a model that the session ran on, a small one or one of the user may stand in seats.json', async (t) => {
+  codexSession(t, ['gpt-6-terra', 'gpt-6-luna']);
+  const from = JSON.parse(P1.split('\n')[0])[0].from, dir = start(t, (f) => { f['copy.json'].entries[0].text = from; }), at = (...p) => join(dir, 'wording', ...p);
+  await fine(dir, 'extract');
+  const models = (name, more = {}) => writeJson(at('seats.json'), { modelCheck: 'none', ...more, proposers: ['p1', 'p2', 'p3'].map((s) => ({ ...seat(s), model: s === 'p1' ? 'session' : name })), voters: SEATS.voters.map((s) => ({ ...s, model: 'session' })) });
+  models('session');
+  for (const p of ['p1', 'p2', 'p3']) writeFileAtomic(at('round-01', `${p}.md`), P1);
+  assert.equal(await fine(dir, 'merge'), ['p1', 'p2', 'p3'].map((p) => `proposer ${p} (gpt-6-luna, low): 1 items\n`).join('') + 'round 1: 1 candidates, 0 dropped\n');
+  assert.deepEqual([...new Set(Object.values(readJson(at('seats.json'))).flat().map((s) => s.model).filter(Boolean))], ['gpt-6-luna']);
+  for (const name of ['gpt-6.3-astra', 'gpt-6']) {
+    models(name);
+    const r = await pf(dir, 'wording', 'merge');
+    assert.equal(r.code, 2);
+    assert.ok(r.err.startsWith(`오류: 좌석의 모델이 아닌 이름: ${name}. 좌석이 답에 적은 이름은 근거가 아님. ${at('seats.json')} 의 model 을 `), r.err);
+    assert.match(r.err, /model 을 주지 않고 띄웠으면 session 으로 고치고 같은 명령을 다시 실행/);
+  }
+  models('gpt-6.3-astra', { userModels: ['gpt-6.3-astra'] });
+  assert.match(await fine(dir, 'merge'), /^proposer p1 \(gpt-6-luna, low\): 1 items\nproposer p2 \(gpt-6\.3-astra, low\)/);
+  for (const name of ['gpt-6-terra', 'gpt-6.1-luna', 'session']) { models(name); await fine(dir, 'merge'); }
+  for (const v of ['v1', 'v2', 'v3']) writeFileAtomic(at('round-01', `${v}.md`), '[{"id":1,"vote":"accept","reason":"자연스러움"}]\n');
+  assert.match(await fine(dir, 'tally', '--dry-run'), /1 new consensus .*dry run/);
+  assert.doesNotMatch(await fine(dir, 'tally'), /다음 단계|astra/);
+  const again = await pf(dir, 'wording', 'merge');
+  assert.deepEqual([again.code, /집계를 끝낸 회차/.test(again.err)], [2, true]);
+});
+test('without a record of the session no name is refused, and the model of the session is unknown', async (t) => {
+  const dir = start(t), seats = join(dir, 'wording/seats.json');
+  await fine(dir, 'extract');
+  assert.match((await pf(dir, 'wording', 'merge')).err, /회차 폴더가 없음/);
+  writeJson(seats, { modelCheck: 'none', proposers: ['session', 'gpt-6', 'gpt-6-luna'].map((model, i) => ({ ...seat(`p${i + 1}`), model })), voters: SEATS.voters });
+  for (const p of ['p1', 'p2', 'p3']) writeFileAtomic(join(dir, 'wording/round-01', `${p}.md`), '[]');
+  assert.match(await fine(dir, 'merge'), /^proposer p1 \(모름, low\): 0 items\nproposer p2 \(gpt-6, low\)/);
+});
+test('on Claude Code a seat that names another model is shown and not counted, as before', async (t) => {
+  const dir = start(t);
+  await fine(dir, 'extract');
+  writeJson(join(dir, 'wording/seats.json'), SEATS);
+  for (const p of ['p1', 'p2', 'p3']) writeFileAtomic(join(dir, 'wording/round-01', `${p}.md`), `[]\nMODEL: claude-${p === 'p1' ? 'opus' : 'sonnet'}-5`);
+  const r = await pf(dir, 'wording', 'merge');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /2 counted proposers, three needed[^]*p1: reply names claude-opus-5, not sonnet/);
 });
 test('five rounds that still agree on something end the rounds and not the run, and the user is told', async (t) => {
   const dir = start(t), words = ['메모 저장', '메모 남기기', '메모 적기', '메모 쓰기', '메모 담기', '메모 넣기'];

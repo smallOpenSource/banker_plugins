@@ -1,6 +1,7 @@
-// wording.mjs: the link to the consensus loop. pf.mjs wording extract, wording apply.
-// extract writes the texts of a run into one text.md, one block for each text. The seats work on it with the copies of
-// consensus.mjs and apply-fix.mjs beside pf.mjs (merge, tally --apply). apply puts the result back into the same places.
+// wording.mjs: the link to the consensus loop. pf.mjs wording extract, wording merge, wording tally, wording apply.
+// extract writes the texts of a run into one text.md, one block for each text. The seats work on it: merge and tally run
+// the copies of consensus.mjs and apply-fix.mjs beside pf.mjs on the last round, once the models in seats.json are ones
+// that ran. apply puts the result back into the same places.
 //
 // Passes: wording/ is the first, wording/after-1/ and so on follow for texts that came later. Each has map.json,
 // text.md, seats.json and round-NN/. A text agreed once is not taken out again; wording/agreed.json holds the hashes.
@@ -15,7 +16,9 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PfError, beginPhase, canSkip, finishPhase, goOn, hashInputs, hashJson, hashPath, noteOutput, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
+import { codexModel, codexRanOn } from './said-since.mjs';
 import { STYLE_PROPS, checkDocs, loadRun } from './schema.mjs';
+import { readSeats, runMerge, runTally } from '../consensus.mjs';
 
 const ROUNDS = 5;
 const FIXED = ['opinions.json', 'approval-2.json', 'out/modify.html'];
@@ -145,7 +148,7 @@ function closeStage(runDir, { files, phase }, pass) {
 
 // Said right before the seats start: a run read the reference long before, and took the first and largest model listed.
 // Another started its seats again with a large model, because a seat had named that one as its own.
-const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). Codex 의 좌석이 답에 적은 모델 이름은 실제와 다를 수 있음. 그 이름으로 seats.json 을 고치거나 다시 띄우지 않음. 고르는 법은 references/wording-loop.md 의 "좌석"\n';
+const SEAT_MODELS = '좌석은 작은 모델로 띄움: Claude Code 는 sonnet 과 haiku, Codex 는 모델 목록에서 이름에 luna 가 든 것(맨 앞의 큰 모델이 아님). Codex 에서 세션의 모델로 띄우면 seats.json 의 model 에 이름 대신 session 을 적음. Codex 의 좌석이 답에 적은 모델 이름은 실제와 다를 수 있음. 그 이름으로 seats.json 을 고치거나 다시 띄우지 않음. 고르는 법은 references/wording-loop.md 의 "좌석"\n';
 
 function extract(runDir, stdout) {
   const { opinions, frozenSha256 } = readJson(join(runDir, 'opinions.json'));
@@ -178,7 +181,6 @@ function extract(runDir, stdout) {
   return 0;
 }
 
-/** text.md as the rounds must have left it: the extracted texts with every accepted edit, and nothing else. */
 /** The new agreements of the last round of a pass that ended at the limit of rounds, else 0. */
 function leftAtLimit(runDir, pass) {
   const rounds = roundsOf(runDir, pass), last = rounds.length >= ROUNDS && join(runDir, pass, rounds.at(-1), 'round.json');
@@ -191,6 +193,46 @@ export function cappedLine(runDir) {
   return left ? `${CAPPED}. 마지막 회차의 새 합의 ${left}건은 넣었고 더 검토하지 않음` : null;
 }
 
+/**
+ * Codex: a sub-agent does not know its model, and a session that believed the name in an answer started large models that
+ * nobody had asked for. So `session` becomes the name in the record of the session, and only a small model, the one of the
+ * session or one that the user named may stand in seats.json.
+ */
+function checkSeatModels(file, env = process.env) {
+  const seats = readJson(file), rows = [...seats.proposers, ...seats.voters], own = rows.filter((s) => s.model === 'session');
+  const name = own.length && codexModel(env);
+  for (const s of own) s.model = name || '모름';
+  if (own.length) writeJson(file, seats);
+  const wrong = [...new Set(rows.map((s) => s.model))].filter((m) => m !== '모름' && !/luna/i.test(m) && !(seats.userModels ?? []).includes(m) && codexRanOn(env, m) === false);
+  if (wrong.length) throw new PfError(`좌석의 모델이 아닌 이름: ${wrong.join(', ')}. 좌석이 답에 적은 이름은 근거가 아님. ${file} 의 model 을 띄울 때 준 luna id 로, model 을 주지 않고 띄웠으면 session 으로 고치고 같은 명령을 다시 실행. 그 이름으로 띄운 좌석만 다시 띄움. 사용자가 그 모델을 직접 고른 때만 맨 앞에 "userModels": ${JSON.stringify(wrong)} 를 더함`, 2);
+}
+/** Runs a step of the consensus tool on the last round of the open pass. */
+function onRound(runDir, stdout, step) {
+  const pass = passes(runDir).at(-1);
+  if (!isOpen(runDir, pass)) throw new PfError('진행 중인 문안 합의가 없음. wording extract 를 먼저 실행', 2);
+  const root = join(runDir, pass), round = roundsOf(runDir, pass).at(-1);
+  if (!round) throw new PfError(`회차 폴더가 없음. 제안 좌석의 답을 ${join(root, 'round-01')} 에 씀`, 2);
+  const dir = join(root, round), file = [dir, root].map((d) => join(d, 'seats.json')).find(existsSync);
+  try {
+    const byName = readSeats(dir).modelCheck === 'reply'; // Codex says none
+    if (!byName) checkSeatModels(file);
+    // a name that a seat gave is not shown where it says nothing
+    stdout.write(`${step(dir, { root }).map((line) => (byName ? line : line.replace(/^(proposer \S+ \([^)]*?), reported [^)]*\)/, '$1)'))).join('\n')}\n`);
+  } catch (e) { throw e.exit ? new PfError(e.message, e.exit) : e; }
+  return 0;
+}
+const merge = (runDir, stdout) => onRound(runDir, stdout, (dir, at) => {
+  // the voters voted on what the first merge gave
+  if (existsSync(join(dir, 'round.json'))) throw new PfError(`집계를 끝낸 회차: ${dir}. 다음 회차면 제안 좌석의 답을 새 round 폴더에 쓰고 다시 실행`, 2);
+  return runMerge(dir, at);
+});
+function tally(runDir, stdout, { 'dry-run': dryRun = false, exclude = '' }) {
+  const ids = exclude ? exclude.split(',').map(Number) : [];
+  if (ids.some((n) => !Number.isInteger(n) || n < 1)) throw new PfError('--exclude 는 후보 번호: 3 또는 3,5', 2);
+  return onRound(runDir, stdout, (dir, at) => runTally(dir, { ...at, apply: true, dryRun, exclude: ids }));
+}
+
+/** text.md as the rounds must have left it: the extracted texts with every accepted edit, and nothing else. */
 function replay(runDir, pass, text) {
   const rounds = roundsOf(runDir, pass);
   if (!rounds.length) throw new PfError(`문안 합의를 하지 않음: ${pass} 에 회차가 없음`);
@@ -256,12 +298,17 @@ function apply(runDir, stdout) {
   return 0;
 }
 
-const command = (work) => ({
-  usage: '[--run <실행 폴더>]',
-  options: { run: { type: 'string' } },
+const command = (work, usage = '', options = {}) => ({
+  usage: `${usage}[--run <실행 폴더>]`,
+  options: { run: { type: 'string' }, ...options },
   async run({ positionals, options, cwd, stdout }) {
     if (positionals.length) throw new PfError(`모르는 인자: ${positionals.join(' ')}`, 2);
-    return work(resolveRun({ options, cwd }), stdout);
+    return work(resolveRun({ options, cwd }), stdout, options);
   },
 });
-export const commands = { 'wording extract': command(extract), 'wording apply': command(apply) };
+export const commands = {
+  'wording extract': command(extract),
+  'wording merge': command(merge),
+  'wording tally': command(tally, '[--dry-run] [--exclude <후보 번호,...>] ', { 'dry-run': { type: 'boolean' }, exclude: { type: 'string' } }),
+  'wording apply': command(apply),
+};
