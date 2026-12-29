@@ -213,7 +213,7 @@
 - `setup-node`, `setup-python`, `setup-java`, `setup-sandbox`, `motion-graphic-setup`, `vertical-pptx-setup`: 보고를 확인하는 훅이 Node 를 방금 깐 세션에서 `node: command not found` 로 돌지 못하던 것. 이제 PATH 에 없으면 nvm, Homebrew, Windows 의 기본 설치 자리에서 찾고, 끝내 없으면 조용히 끝난다. Git Bash 가 없는 Windows 의 PowerShell 에서도 돈다.
 - `setup-node`, `setup-python`, `setup-java`, `setup-sandbox`, `motion-graphic-setup`: 딸린 꾸러미(`libatomic`, `pipx`, `npm` 등)마다 이번에 깖, 이미 있었음, 못 깖을 찍는다. 이번에 깐 것을 이미 있었다고 보고한 일이 있었다.
 - 같은 여섯 스킬의 Windows 확인: 찾은 도구의 폴더가 사용자 PATH 에 적혀 있으면 그 자리를 보고에 넣는다. winget 이 PATH 를 고쳤는데 건드리지 않았다고 보고한 일이 있었다.
-- `setup-python`, `setup-node`, `setup-sandbox`: `pipx ensurepath` 와 uv, nvm, rustup 의 설치 스크립트가 셸 설정 파일에 더한 줄이 보고에서 빠지고, banker 블록만 지우면 되돌려진다고 안내하던 것. 이제 설치 앞뒤의 설정 파일(Windows 의 pipx, uv, rustup 은 사용자 PATH)을 견줘 이번에 더해진 줄만 파일마다 찍는다. 있던 줄은 찍지 않는다. 새 터미널 확인의 글에도 그런 줄이 든 파일을 적는다.
+- `setup-python`, `setup-node`, `setup-sandbox`: `pipx ensurepath` 와 uv, nvm, rustup 의 설치 스크립트가 셸 설정 파일에 더한 줄이 보고에서 빠지고, banker 블록만 지우면 되돌려진다고 안내하던 것. 이제 설치 앞뒤의 설정 파일(Windows 의 pipx, uv, rustup 은 사용자 PATH)을 견줘 이번에 더해진 줄만 파일마다 찍는다. 있던 줄은 찍지 않는다. 새 터미널 확인의 글에도 그런 줄과 banker 블록이 든 파일, 되돌리는 법을 적는다(`setup-java` 도 같다).
 - `setup-playwright`: 브라우저 폴더의 권한을 777 로 바꾼 것이 보고에서 빠지던 것. 이제 바꾼 폴더, 전의 권한, 되돌리는 명령을 찍는다.
 - `setup-playwright`: 늘 headless 로 뜨는 `playwright screenshot` 의 결과를 headed 확인으로 알리던 것. 이제 `scripts/headed-check.sh` 가 화면을 띄우는 Chromium 을 실제로 띄워 보고, 재지 못하면 `headed: 재지 않음` 을 낸다(Linux). 보고도 headless 와 headed 로 나눈다.
 - `setup-lsp`: Codex 에서 `ruff` 처럼 lsp-mcp 브리지에 연결되지 않는 서버까지 연결했다고 알리던 것. 이제 `scripts/bridge-check.py` 가 파일 종류마다 브리지로 답함, 답하지 않음, 확인 안 함, 연결되지 않음을 재어 보고할 줄로 낸다.

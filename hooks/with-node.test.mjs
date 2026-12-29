@@ -45,6 +45,8 @@ function hook(sh, env, plugin = PLUGIN) {
 const ranBy = (v) => [0, "", `${JSON.stringify([v, ["setup-check."], '{"a":"글"}'])}\n`];
 const noSh = !SH.length && "Git Bash 가 없음";
 const posix = WIN && "가짜 node 는 sh 파일";
+/** Windows 의 process.env 는 펼치면 이름이 Path 라, PATH 를 더하면 둘이 남아 어느 것이 쓰일지 모름. 하나로 합침 */
+const winEnv = (path) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k))), PATH: path });
 /** 이 기기의 brew 나 배포판 자리에 진짜 node 가 있으면 "끝내 없음" 을 만들지 못함 */
 const CLEAN = readFileSync(join(HERE, "with-node.sh"), "utf8").replace(/^for n in .*; do #$/m, 'for n in "$T_BREW/node"; do #');
 assert.match(CLEAN, /T_BREW/);
@@ -96,8 +98,18 @@ test("줄 끝이 CRLF 로 바뀐 with-node.sh 도 같이 돎", { skip: noSh || p
 });
 
 test("Windows 의 Git Bash 에서도 한 줄이 훅을 부름", { skip: !WIN ? "Windows 의 셸" : noSh }, () => {
-  const [status, err, out] = hook(GIT_BASH, { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN });
-  assert.deepEqual([status, err, JSON.parse(out)], [0, "", ["", ["setup-check."], '{"a":"글"}']]);
+  assert.deepEqual(hook(GIT_BASH, winEnv(dirname(process.execPath))), ranBy(""));
+});
+
+const DEFAULT = WIN && join(process.env.ProgramFiles, "nodejs/node.exe");
+test("Windows 의 Git Bash 에서 PATH 에 node 가 없으면 기본 설치 자리의 것으로 돎", { skip: !WIN ? "Windows 의 셸" : noSh || (!existsSync(DEFAULT) && `${DEFAULT} 가 없음`) }, () => {
+  const plugin = join(root, "real");
+  mkdirSync(join(plugin, "hooks"), { recursive: true });
+  for (const f of ["run.cjs", "reply-check.mjs"]) copyFileSync(join(PLUGIN, "hooks", f), join(plugin, "hooks", f));
+  copyFileSync(join(HERE, "with-node.sh"), join(plugin, "hooks/with-node.sh"));
+  const env = { ...winEnv(join(process.env.SystemRoot, "System32")), HOME: newHome(), NVM_DIR: "", XDG_CONFIG_HOME: "" };
+  assert.notEqual(spawnSync(GIT_BASH, ["--noprofile", "--norc", "-c", "command -v node"], { env }).status, 0, "PATH 에 node 가 없어야 함");
+  assert.deepEqual(hook(GIT_BASH, env, plugin), ranBy(""));
 });
 
 test("PowerShell 은 같은 한 줄의 뒤만 돌림: node 가 있으면 훅을 부르고, 없으면 조용히 끝남", { skip: !PS && "PowerShell 이 없음" }, () => {

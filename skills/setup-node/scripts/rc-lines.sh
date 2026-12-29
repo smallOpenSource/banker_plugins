@@ -36,11 +36,14 @@ rc_added() {
       }
     }'
 }
-# rc_like <정규식>: 설정 파일에서 맞는 줄을 "파일(`줄`, `줄`), 파일(`줄`)" 로 냄
+# rc_like <정규식>: 설정 파일에서 맞는 줄을 "파일(`줄`, `줄`), 파일(`줄`)" 로 냄. banker 블록 안의 줄은 블록의 첫 줄과 끝 줄로 적음
 rc_like() {
   rc_all | RC_LIKE="$1" LC_ALL=C awk '
-    /^F/ { f = substr($0, 2); next }
+    /^F/ { f = substr($0, 2); at = ""; next }
     { line = substr($0, 2); sub(/^[ \t]+/, "", line) }
-    line ~ ENVIRON["RC_LIKE"] && !seen[f, line]++ { if (!(f in item)) order[++n] = f; item[f] = item[f] (item[f] == "" ? "" : ", ") "`" line "`" }
+    line ~ /^### BANKER_[A-Z]+_BEGIN ###/ { split(line, w, " "); at = w[2]; hit = 0; next }
+    line ~ /^### BANKER_[A-Z]+_END ###/ { split(line, w, " "); if (hit) add(at " 줄부터 " w[2] " 줄까지"); at = ""; next }
+    line ~ ENVIRON["RC_LIKE"] { hit = 1; if (at == "") add("`" line "`") }
+    function add(s) { if (seen[f, s]++) return; if (!(f in item)) order[++n] = f; item[f] = item[f] (item[f] == "" ? "" : ", ") s }
     END { for (i = 1; i <= n; i++) printf "%s%s(%s)", (i > 1 ? ", " : ""), order[i], item[order[i]] }'
 }

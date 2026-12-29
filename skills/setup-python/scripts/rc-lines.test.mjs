@@ -73,19 +73,20 @@ for (const sh of SHELLS) {
 
 // 훅이 답에 넣게 하는 글에도 파일과 줄이 들어감. 비밀이 함께 든 줄은 내지 않음
 const LINES = {
-  "setup-python": ['export PATH="$PATH:/root/.local/bin"', '. "$HOME/.local/bin/env"', "~/.local/bin 을 PATH 에 넣는"],
-  "setup-node": ['export NVM_DIR="$HOME/.nvm"', '[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"  # This loads nvm', "nvm 을 읽는"],
+  "setup-python": ['export PATH="$PATH:/root/.local/bin"', '. "$HOME/.local/bin/env"', "~/.local/bin 을 PATH 에 넣는", "PYTHON", 'export PATH="$HOME/.local/bin:$PATH"'],
+  "setup-node": ['export NVM_DIR="$HOME/.nvm"', '[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"  # This loads nvm', "nvm 을 읽는", "NODE", 'export NVM_DIR="$HOME/.nvm"'],
+  "setup-java": ['export JAVA_HOME="/opt/jdk"', null, "JAVA_HOME 을 정하는", "JAVA", 'export JAVA_HOME="/opt/jdk"\nexport PATH="$JAVA_HOME/bin:$PATH"'],
   "setup-sandbox": ['. "$HOME/.cargo/env"', null, "cargo 를 PATH 에 넣는"],
 };
-for (const [skill, [one, two, what]] of Object.entries(LINES)) for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${skill}(${shell}): 새 터미널 확인의 글이 설정 파일에 든 줄을 적음`, () => {
+for (const [skill, [one, two, what, mark, inner]] of Object.entries(LINES)) for (const shell of RUNNERS.filter((r) => r !== "powershell")) test(`${skill}(${shell}): 새 터미널 확인의 글이 설정 파일에 든 줄을 적음`, () => {
   const kit = new Kit(join(SKILLS, skill, "scripts"), { after: /[\s\S]*/ });
   try {
     const seen = (rc) => kit.check(shell, { fresh: [kit.bin([], {})], rc });
-    const out = seen(`export TOKEN=s3cret PATH="$PATH:/x/.local/bin"\n${one}\n${two ?? ""}\n${one}`);
+    const out = seen(`export TOKEN=s3cret PATH="$PATH:/x/.local/bin"\n${one}\n${two ?? ""}\n${one}\n${mark ? `### BANKER_${mark}_BEGIN ###\n${inner}\n### BANKER_${mark}_END ###` : ""}`);
     has(out.note, new RegExp(`^${what.replaceAll(".", "\\.")} 셸 설정 파일의 줄: `));
-    const line = out.note.find((l) => l.startsWith(what)), rows = [one, two].filter(Boolean).map((l) => `\`${l}\``).join(", ");
+    const line = out.note.find((l) => l.startsWith(what)), rows = [...[one, two].filter(Boolean).map((l) => `\`${l}\``), ...(mark ? [`BANKER_${mark}_BEGIN 줄부터 BANKER_${mark}_END 줄까지`] : [])].join(", ");
     for (const f of [".bash_profile", ".zshrc"]) assert.ok(line.includes(`${join(kit.home, f)}(${rows})`), line);
-    assert.match(line, /되돌리려면 이 줄도 지움$/);
+    assert.match(line, /되돌리려면 이것을 모두 지움$/);
     assert.doesNotMatch(out.text, /s3cret/);
     hasNot(seen("").note, /셸 설정 파일의 줄/);
   } finally { kit.close(); }
