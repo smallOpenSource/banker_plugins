@@ -228,10 +228,15 @@ function unfilled(o, ctx) {
   throw bad(left.length ? `${what}. ${left.join(", ").slice(0, 200)} 자리에 실제 값을 넣어 다시 부른다. 자리표시가 아니라 글이면 꺾쇠를 빼고 적는다` : `${what}. 이 명령으로 다시 부른다: ${commandLine("report", flags, ctx.platform)}`);
 }
 
+// A flag that holds a reason or something done: "없음" there once read as one, and --user-decides ends the loop.
+const WORDED = ["no-gates", "user-decides", "cleaned", "author-tests", "framing-broken"];
+const NOTHING = /^[\s"'`([]*(없음|없다|없습니다|해당 ?(사항 ?)?없음|none|no|nothing|n\/?a|null|undefined|false|-+)[\s"'`)\].]*$/i;
 function checked(o) {
   if (!["claude", "codex"].includes(o.runtime)) throw bad(`--runtime 은 claude 나 codex 다: ${String(o.runtime).slice(0, 40)}`);
   if (Boolean(o.gates) === Boolean(o["no-gates"])) throw bad("--gates <게이트 기록 폴더> 나 --no-gates '<까닭>' 가운데 하나를 준다");
   if (o.gates && o["author-tests"]) throw bad("--author-tests 는 --no-gates 와 함께 준다. --gates 면 게이트 기록이 그 자리를 맡는다");
+  const empty = WORDED.find((k) => NOTHING.test(o[k] || ""));
+  if (empty) throw bad(`--${empty} 의 "${o[empty]}" 는 까닭이나 한 일이 아니다. 해당하지 않으면 이 플래그를 빼고, 필요한 플래그면 실제 까닭이나 한 일을 적는다`);
   const reasons = o.reason || ["no-flag"];
   const odd = reasons.filter((r) => ![...BY_AUTHOR, ...BY_ENVIRONMENT].includes(r));
   if (odd.length) throw bad(`--reason 은 사유 토큰 9종 가운데 하나다: ${odd.join(", ").slice(0, 80)}`);

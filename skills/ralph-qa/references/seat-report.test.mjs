@@ -342,6 +342,7 @@ test("ITERATE with rounds left gives no report but the way on; what only the use
   assert.match(r.json.message, /반복 2\/5\)[^]*backbone-si#3\(critic\)[^]*사용자에게 고르게 하지 않고[^]*요청대로 좁혀 푼다\. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다[^]*--user-decides/);
   assert.match(r.json.next[0], /다음 반복\(3\)을 돈다/);
   assert.deepEqual(r.json.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
+  for (const [flag, word] of [["--user-decides", "없음"], ["--user-decides", "none"], ["--cleaned", "(없음)"], ["--framing-broken", "해당 없음"]]) assert.match(JSON.stringify(call(flag, word).json), /까닭이나 한 일이 아니다/, flag);
   const text = call("--user-decides", "운영 DB 접근 권한이 필요함").json;
   assert.equal(text.end, "ITERATE(사용자 결정 대기)");
   assert.match(text.text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 운영 DB 접근 권한이 필요함 — 내부 2\/3[^\n]*\n {6}다음 행동: [^\n]*통과가 아니다\n/);

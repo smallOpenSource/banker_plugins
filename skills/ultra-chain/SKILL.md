@@ -36,7 +36,7 @@ node "<S>/references/chain-ledger.mjs" init --base .omc/ultra-chain --runtime cl
 3. 단계마다 시작과 끝을 그때그때 기록한다. 기록 스크립트는 앞 단계가 끝나지 않았거나 남길 증거가 없으면 종료 2 로 거부한다. 거부되면 없다고 한 것을 그 단계의 스킬로 만든다. 다음 할 일은 출력의 `now` 다(`next` 는 그 단계에 아직 없는 것). 그러니 기록 출력을 `/dev/null` 로 버리거나 자르지 않는다.
    - 안쪽 스킬을 부를 때마다 인자 맨 끝에 그 단계 `started` 출력의 `handoff` 를 글자 그대로 붙인다. 안쪽 스킬의 긴 글 뒤에 연쇄로 돌아올 길이다. 그 스킬이 띄우는 검토자의 지시에는 넣지 않는다. `handoff` 가 보이지 않으면 `show` 가 다시 낸다.
 4. 제품 코드는 5단계 전에 고치지 않는다. `build` 의 `started` 가 기록된 뒤에 `ralph` 를 불러 고친다. 기록 스크립트는 `init` 뒤에 바뀐 제품 파일을 작업 트리에서 찾아 `now` 로 알리고, 그대로면 `build` 의 `started` 를 거부한다. 이 세션이 고친 것만 되돌린다. 사용자나 승인받은 설치가 바꾼 것은 되돌리지 않고, `now` 가 적은 `checklist` 꼴로 까닭을 기록한다.
-5. `skipped` 로 받아 준 단계를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
+5. 사용자가 빼라고 한 단계와 웹이 막혀 못 한 조사(`skipped`)를 빼고 한 단계라도 하지 않고 끝내면 그 단계를 `stopped` 로 기록하고, 끝말 첫 줄을 `STOPPED(<단계> 건너뜀)` 로 쓴다. 완성으로 적지 않는다.
 
 ## 하는 일
 
@@ -219,7 +219,7 @@ node "<S>/references/chain-ledger.mjs" event "<run>" --stage research --status d
   - OMX critic 의 `OKAY` 는 `APPROVE`, `REJECT` 는 `ITERATE` 로 적는다.
   - 앉지 못한 외부 좌석은 `seats` 에서 빼고 사유를 `note` 에 쓴다.
   - 판정 에이전트의 `differences` 는 500자 안으로 줄여 `note` 에 쓴다.
-- 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. 끝난 단계에 `started` 를 다시 기록하면(`--from`, 7단계 4) 그 단계와 뒤 단계의 `done` 은 무효가 되고, 그 전의 판정과 `visual` 기록은 세지 않는다. 뒤 단계도 차례로 다시 한다. `skipped` 는 `research`, `mock`, `visual` 만 받는다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
+- 단계의 문: `started` 와 `done` 은 앞 단계가 모두 `done` 이나 `skipped` 여야 받는다. `done` 은 그 단계의 `todo` 줄에 적힌 파일과 `APPROVE` 판정이 있어야 받는다. 판정은 그 단계의 마지막 것으로 본다. 끝난 단계에 `started` 를 다시 기록하면(`--from`, 7단계 4) 그 단계와 뒤 단계의 `done` 은 무효가 되고, 그 전의 판정과 `visual` 기록은 세지 않는다. 뒤 단계도 차례로 다시 한다. `skipped` 는 `research`, `mock`, `visual` 만, 사용자의 `--skip` 에 있거나 `research` 의 까닭이 `웹 조사 불가: <오류>` 일 때 받는다(`--auto` 가 아니면 까닭에 `사용자 말: "<그 말 그대로>"` 가 있어도 받는다). 그 밖은 할 일의 명령과 함께 두 번까지 돌려보내고, 그 뒤에는 받지만 실행은 `완료` 가 아니라 `STOPPED` 로 끝난다. `run.json` 에 `gated` 가 없는 옛 실행은 검사하지 않는다.
 - 모르는 칸이나 틀린 값은 거부되고 종료 코드가 2 다. 메시지대로 고쳐 다시 기록한다. 좌석 수와 판정자 수의 검사는 `run.json` 에 `agents` 가 있는 실행에서만 한다. 그 칸이 없는 옛 실행 폴더는 검사 없이 받는다.
 - 5단계 critic 좌석의 판정은 스크립트가 하위 에이전트의 답에서 읽어 적는다(5단계 5). 그 밖의 좌석과 판정자는 꼴(수, id, 전원 승인)만 검사하고, 실제로 떴는지는 검사하지 못한다. 띄우지 않은 좌석을 적지 않는다.
 - ralph-qa 의 보고는 `event` 의 `--report "<v>/report.md"` 로 넣는다. 스크립트가 원문을 기록해 두고 그 단계의 파일(3단계 `03-ralph-qa.md`, 6단계 `qa/ralph-qa-r<k>.md`)로 복사하며, `verdict.seats` 를 그 보고대로 적는다. 두 파일은 손으로 쓰거나 고치지 않는다.
@@ -488,7 +488,7 @@ ralph-qa 의 검토자는 시험을 직접 돌리지 않는다. 이 머신의 �
      ```bash
      node "<S>/references/chain-ledger.mjs" compare "<run>"
      ```
-2. 캡처: 목업 보기와 실제 결과를 같은 크기로 찍는다. CLI 와 라이브러리는 실제 출력을 escape 해 목업과 같은 HTML 틀에 담아 `<run>/actual/<view>.html` 로 만든 뒤 찍는다. 그 출력 글은 1에서 `<run>/actual/` 에 저장한 stdout, stderr 파일에서 읽어 넣고 스크립트에 글자로 적지 않는다. 앱 서버가 필요하면 시험 데이터와 임시 HOME 으로(실제 `.env`, 실제 DB 없이) 오래 도는 명령으로 띄우고, 캡처가 끝나면 그 작업을 멈춘다.
+2. 캡처: 목업 보기와 실제 결과를 같은 크기로 찍는다. CLI 와 라이브러리는 먼저 `node "<S>/references/chain-ledger.mjs" frame "<run>"` 을 돌린다. 목업 쪽에서 기대 출력의 글을 1에서 `<run>/actual/` 에 저장한 실제 출력으로 바꿔 `<run>/actual/<view>.html` 을 만든다. 손으로 만들지 않는다. 출력의 `notShown` 은 어느 쪽에도 보이지 않는 출력이라 1의 대조로만 본다. 앱 서버가 필요하면 시험 데이터와 임시 HOME 으로(실제 `.env`, 실제 DB 없이) 오래 도는 명령으로 띄우고, 캡처가 끝나면 그 작업을 멈춘다.
 
    ```bash
    node "<S>/references/capture.mjs" --out "<run>/visual" --viewport 1280x800 --full mock-<view>="<run>/mock/<view>.html" actual-<view>="<실제 URL 또는 파일>"

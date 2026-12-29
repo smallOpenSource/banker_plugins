@@ -6,7 +6,8 @@
  *   short.md  the user's request and the acceptance criteria. The fixed preamble and the opening marker
  *             <review-data id="<id>"> go in front of them here; a short.md that holds the marker is taken as it is
  *   spec.md   one line each, in the order the parts go out:
- *               new <file>                a new file of the change (its exact name, from the repo root)
+ *               new <file>                a new file of the change (its exact name, from the repo root). One the
+ *                                         diff already holds (staged, or tracked and changed) is only noted
  *               range <start> <end> <file>  lines of a tracked or listed file the verdict needs
  *               file <path>               a base or rule file; gate <path> a saved gate output
  *               review <path>             what to review outside the diff (an ignored folder, a file
@@ -398,18 +399,31 @@ function whyNotNew(p, { git, idx, top, all }) {
   if (p === "." || p.endsWith("/") || isDir(join(top, p))) return folderReason(p, all);
   const has = (args) => zList(git(["--literal-pathspecs", "ls-files", "-z", ...args, "--", p], { index: idx }).stdout).includes(p);
   if (has(["--others", "--ignored", "--exclude-standard"])) return "무시되는 파일이다. 검토 대상이면 review 줄로 적는다";
-  if (has([])) return "이미 추적하는 파일이다(diff 에 실린다)";
+  if (has([])) return "추적하는 파일이고 기준과 같아 diff 에 없다. 판정에 필요하면 range 나 file 줄로 적는다";
   return existsSync(join(top, p)) ? "추적하지 않는 새 파일이 아니다" : "없다";
 }
 
-// The listed new files, each one exactly a new file of the repo; any other line stops with `list`.
-function listedNew(ctx, spec) {
-  const wanted = [...new Set(spec.filter((u) => u.kind === "new").map((u) => u.path))];
+// Which of these paths the diff holds without any help: a new file that is staged (ultra-chain has new files staged before
+// this skill runs), a tracked file that was changed. A `new` line for one asks for what is already so.
+function inDiff(ctx, tree, paths) {
+  const got = [];
+  for (let i = 0; i < paths.length; i += 100) {
+    got.push(...zList(ctx.git(["--literal-pathspecs", "diff", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--ignore-submodules=dirty", tree, "--", ...paths.slice(i, i + 100)], { index: ctx.idx }).stdout));
+  }
+  return new Set(got);
+}
+
+// The listed new files, each one exactly a new file of the repo or a file the diff already holds (`there`); any other line
+// stops with `list`.
+function listedNew(ctx, spec, tree) {
+  const named = [...new Set(spec.filter((u) => u.kind === "new").map((u) => u.path))];
   const all = zList(ctx.git(["ls-files", "-z", "--others", "--exclude-standard"], { index: ctx.idx }).stdout);
   const set = new Set(all);
-  const bad = wanted.filter((p) => !set.has(p)).map((p) => `${p}: ${whyNotNew(p, { ...ctx, all })}`);
+  const others = named.filter((p) => !set.has(p));
+  const held = inDiff(ctx, tree, others);
+  const bad = others.filter((p) => !held.has(p)).map((p) => `${p}: ${whyNotNew(p, { ...ctx, all })}`);
   if (bad.length) throw new Stop("list", "목록의 줄이 새 파일 하나가 아니다", bad);
-  return { wanted, all };
+  return { wanted: named.filter((p) => set.has(p)), all, there: others };
 }
 
 function addIntent(ctx, { wanted, all }) {
@@ -551,7 +565,7 @@ function writeOutputs(dir, { prompt, raw, unsent, run }) {
 
 // The parts of the payload, from the repo and spec.md: the diff, then each part in spec order.
 function assemble(ctx, spec, tree) {
-  const listed = listedNew(ctx, spec);
+  const listed = listedNew(ctx, spec, tree);
   if (listed.wanted.length) addIntent(ctx, listed);
   const unsent = ctx.git(["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"], { index: ctx.idx }).stdout;
   const diff = diffOf(ctx, tree);
@@ -559,7 +573,7 @@ function assemble(ctx, spec, tree) {
     throw new Stop("no-diff", "보낼 diff 가 없다", ["무시되는 폴더나 저장소 밖의 검토 대상이면 review 줄을 더한다"]);
   }
   const raw = Buffer.concat([diff, ...spec.filter((u) => u.kind !== "new").map((u) => unitOf(ctx, u))]);
-  return { raw, unsent, docOnly: !diff.length }; // an empty diff got here by a review line alone
+  return { raw, unsent, there: listed.there, docOnly: !diff.length }; // an empty diff got here by a review line alone
 }
 
 // ---- the rule files the author left out: a run whose spec.md held package.json alone was approved by three seats, and
@@ -661,7 +675,7 @@ export function buildPayload(o) {
   const ctx = { git, top, idx: join(dir, "idx.md") };
   try {
     copyIndex(git, top, ctx.idx);
-    const { raw, unsent, docOnly } = assemble(ctx, spec, tree);
+    const { raw, unsent, there, docOnly } = assemble(ctx, spec, tree);
     const short = docOnly ? withDocOnly(given, id) : given;
     const found = rootRuleFiles(top);
     const rules = missingRuleFiles(ctx, spec, tree, found);
@@ -672,7 +686,7 @@ export function buildPayload(o) {
     writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
     const todo = [rules.length ? ruleFilesTodo(rules) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
-      ...seats, missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
+      ...seats, ...(there.length ? { note: `이미 추적해 diff 에 실린 파일이라 new 줄이 없어도 된다: ${there.join(", ")}` } : {}), missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
   } finally {
     removeFile(ctx.idx);
     removeFile(`${ctx.idx}.lock`);
