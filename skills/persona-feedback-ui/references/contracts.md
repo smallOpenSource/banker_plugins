@@ -477,6 +477,47 @@
 - `result`: `resolved`(해소), `partly`(일부), `unresolved`(미해소).
 - `withinApprovedFix`: 바뀐 내용이 `recheck-input.json` 의 `fix`(승인한 내용) 안에 있으면 `true`.
 
+## 14단계: briefing/S01.json
+
+화면마다 파일 하나. 장을 고르고 글을 쓰는 규칙은 `briefing.md`.
+
+```json
+{ "schemaVersion": 1,
+  "slides": [
+    { "state": "a", "opinion": "", "items": ["S01-1"], "who": "", "when": "",
+      "now": "남은 자리가 없는 강좌도 상세 단추가 같은 모양",
+      "head": "신청할 수 없는 강좌에 마감 표시를 붙임", "body": "신청할 수 있는 강좌의 모양은 그대로 둠",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] },
+    { "state": "a", "opinion": "O01", "items": [], "who": "돌봄 종사자", "when": "이동 중에 한 손으로 봄",
+      "now": "", "head": "시간과 가격을 한 줄에 그대로 둠", "body": "마감 표시는 단추 자리에만 붙임",
+      "cur": [], "aft": [], "aftBy": "", "curSteps": [], "aftSteps": [] }] }
+```
+
+| 칸 | 값 |
+|---|---|
+| `state` | 그 화면의 상태. `after-plan.json` 에서 `origin` 이 `new` 인 상태도 씀 |
+| `opinion` | 의견 번호 또는 `""`. 의견의 화면과 상태가 이 장과 같아야 함 |
+| `items` | 장에 더 이을 항목 번호. 의견이 이어진 항목은 저절로 들어가므로 적지 않아도 됨 |
+| `who`, `when` | 의견이 있는 장에는 꼭 적음. 없는 장에는 비움. 16자, 30자 이하 |
+| `now` | 의견이 없는 장에는 꼭 적음. 있는 장에는 비움. 60자 이하 |
+| `head`, `body` | 모든 장에 꼭 적음. 42자, 110자 이하 |
+| `cur`, `aft` | 현재 화면과 개선 화면에서 짚을 상자. 상자 하나는 선택자의 배열이고, 여럿이면 모두를 감쌈. 예: `[["#list"], ["#sort", "#clear"]]` 는 상자 둘. `cur` 의 마지막 상자에는 의견이 가리킨 것을 둠. `cur` 의 선택자는 `elements.json`, `aft` 의 선택자는 `shots/aft/elements.json` 에서 찾음 |
+| `aftBy` | `"review"` 면 `after-plan.json` 의 `aftSteps` 로 만든 개선 화면을 찍음. `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에만. 그 밖은 `""` |
+| `curSteps`, `aftSteps` | 상태를 만든 뒤 더 하는 동작. 모양은 `steps` 와 같음 |
+
+짚는 자리
+
+| 장 | `cur` | `aft` |
+|---|---|---|
+| 판정이 `confirmed` 이고 `selector` 가 있는 의견 | 필수 | 필수 |
+| 자리를 정하지 못한 의견(`screen-wide`, `route-mismatch`, `not-found`) | 비움 | 비움 |
+| 의견이 없는 장 | 둘 다 적거나 둘 다 비움 | 왼쪽과 같음 |
+| 개선 화면에서 만들 수 없는 상태 | 위와 같음 | 비움 |
+| 개선 화면에만 있는 상태(`origin` 이 `new`) | 현재 화면에 없으면 비워도 됨 | 위와 같음 |
+
+- 그 화면의 의견은 한 번씩, 상태는 한 번 이상 나와야 한다. 화살표, 가운뎃점, 줄임표, 느낌표, 긴 줄표, 그림 문자는 거부한다.
+- `origin` 이 `existing` 이고 `aftSteps` 가 있는 상태에는 `aftBy` 가 `"review"` 인 장이 있어야 한다.
+
 ## 이어질 스킬을 위한 접점
 
 이 스킬은 화면 검토만 한다. 기능 요구를 모으는 `persona-feedback-function` 이 생기면 아래만 함께 쓴다.

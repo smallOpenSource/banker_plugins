@@ -7,6 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises'; // rmSync ends Node 24 on Windows without a message when the path is not ASCII
 import { join } from 'node:path';
+import { missingSlides } from './briefing.mjs';
 import { boxesOf } from './capture.mjs';
 import { PATH_ONLY, calledOf, requireApproval, unseenSet, wordedOption } from './checkpoint.mjs';
 import { otherVerdicts } from './compare.mjs';
@@ -28,7 +29,10 @@ export const DOCUMENTS = [
   { id: 'proposal', name: '개선제안', file: F01 },
   { id: 'modify', name: '개선제안본', file: 'modify.html' },
   { id: 'mock', name: '원본', file: 'mock.html' },
+  { id: 'present', name: '브리핑', file: 'presentational.html' },
 ];
+/** What a document says that shows a mock which moves by path. `d` is its line in DOCUMENTS. */
+export const noticeOf = (d) => `주소의 경로로 화면을 옮기는 문서라 여기서는 눌러도 다른 화면으로 가지 않을 수 있습니다. ${d.file} 을 웹 서버에 올려 여십시오. 파일로 바로 열어도 옮겨지지 않습니다.`;
 const TITLES = [['현재 화면'], ['개선 화면']];
 const EVIDENCE = '가상 시나리오. 실제 발언, 관찰, 표본 아님';
 const COLUMNS = ['번호', '페르소나와 가상 설정', '화면과 경로', '대상 객체', '의견', '관련 캡처', '근거'];
@@ -453,6 +457,8 @@ const testMark = (m) => (m.test ? `<p class="warn"><b>${TEST_ANSWER}</b></p>` : 
 const about = (s, state) => `${s.id} ${state.caption}`;
 const whoOf = (p) => `${p.facts.age}세, ${esc(occupationName(p.facts.occupation))}`;
 
+/** What stands in place of the improved picture of a state that the improved page cannot enter. */
+export const whyNoPicture = (state) => `개선 화면 없음: ${state.aftReason ?? ''}`;
 /** The current and the improved screen of one state. `item` is the one that all boxes belong to. */
 function pair(m, page, s, state, { item = null, extra = [], zoom = false }) {
   // a state that only the improved page has stands beside the state of its item
@@ -463,7 +469,7 @@ function pair(m, page, s, state, { item = null, extra = [], zoom = false }) {
   const x = (n) => item ?? itemOf(m, `${s.id}-${n}`);
   return compare(page, { about: about(s, state), zoom, label: (n) => owner(n)?.name ?? x(n)?.name ?? '',
     absent: (n, side) => (owner(n) ? owner(n).absent : x(n)?.approved ? `${side === 'cur' ? '현재' : '개선'} 화면에 이 요소가 보이지 않음` : '구현하지 않은 항목'),
-    sides: [{ title: '현재 화면', picture: picture(state.cur, m.elements.cur, extra.flatMap((e) => e.cur)) }, { title: '개선 화면', picture: picture(state.aft, m.elements.aft, extra.flatMap((e) => e.aft)), reason: `개선 화면 없음: ${state.aftReason ?? ''}` }] });
+    sides: [{ title: '현재 화면', picture: picture(state.cur, m.elements.cur, extra.flatMap((e) => e.cur)) }, { title: '개선 화면', picture: picture(state.aft, m.elements.aft, extra.flatMap((e) => e.aft)), reason: whyNoPicture(state) }] });
 }
 
 // ---------- differences from the previews ----------
@@ -570,7 +576,7 @@ function itemCard(m, page, x) {
     ['', `${placeLines(x)}${x.still ? '<p class="note">화면 변화 없음. 정지 화면에 보이지 않는 변경</p>' : ''}${pair(m, page, screen, state, { item: x, zoom: true })}`],
     ['해소 확인', list([...x.checks.map((c) => `${SOLVED[c.result]}. ${words(c.evidence)}`), ...(x.status.status === 'unresolved' ? [`미해소. ${words(x.status.reason)}`] : [])])],
   ];
-  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.name)}</h3><p>${marks.join('')}<span class="note">화면 <a href="${F02}#ps-${s.id}">${s.id} ${esc(s.title)}</a>${s.route ? `, 경로 ${esc(s.route)}` : ''}</span></p>${openLinks(s)}${parts.filter(([, html]) => html).map(([title, html]) => `${title && `<h4>${title}</h4>`}${html}`).join('')}${previewLine(m, x)}</article>`;
+  return `<article class="item" id="item-${x.id}"><h3><span class="idb">${x.id}</span>${esc(x.name)}</h3><p data-shown="${screen.id}:${esc(state.key)}">${marks.join('')}<span class="note">화면 <a href="${F02}#ps-${s.id}">${s.id} ${esc(s.title)}</a>${s.route ? `, 경로 ${esc(s.route)}` : ''}</span></p>${openLinks(s)}${parts.filter(([, html]) => html).map(([title, html]) => `${title && `<h4>${title}</h4>`}${html}`).join('')}${previewLine(m, x)}</article>`;
 }
 
 /** The name of an element that was not pressed. Where several have it on one screen, its place among them says which one it is.
@@ -666,7 +672,7 @@ function settingsOf(p) {
   const lines = [...new Set([...ALWAYS, ...given.keys()])].map((f) => `${ASSUMPTION[f]} ${given.has(f) ? `${esc(given.get(f).value)} (가정)` : '정하지 않음'}`);
   return `<b>${esc(occupationName(p.facts.occupation))}</b><br>${esc(p.summary)}${list([`연령 ${p.facts.age}세`, ...lines])}`;
 }
-const objectOf = (o) => (o.verdict === 'screen-wide' ? o.objectLabel || '화면 전반' : o.objectLabel || '정하지 않음');
+export const objectOf = (o) => (o.verdict === 'screen-wide' ? o.objectLabel || '화면 전반' : o.objectLabel || '정하지 않음');
 const stateId = (ref) => `st-${ref.replace(':', '-')}`;
 /** A state for readers: the number of its screen and its caption, never its key. */
 const stateName = (m, ref) => { const [screen, key] = ref.split(':'); return `${screen} ${m.captionOf(screen, key) ?? '이름 없는 상태'}`; };
@@ -676,7 +682,8 @@ function opinionRow(m, own, o) {
   const cells = [settingsOf(personaOf(m, o)), `${s.id} ${esc(s.title)}${s.route ? `<br>경로 ${esc(s.route)}` : ''}`, esc(objectOf(o))];
   return `<tr id="syn-${o.id}"><th scope="row">${syntheticNo(o.id)}</th>${cells.map((c) => `<td>${c}</td>`).join('')}<td class="pq">${esc(o.text)}</td><td><a href="#${esc(stateId(o.shotRef))}">${esc(stateName(m, o.shotRef))}</a>, ${numbers.length ? `박스 ${numbers.join(', ')}` : '박스 없음'}</td><td>${EVIDENCE}</td></tr>`;
 }
-const whyUnplaced = (o) => ({ 'route-mismatch': '적은 위치와 실제 위치가 다름', 'not-found': '화면에서 찾지 못함', 'screen-wide': '화면 전체에 대한 의견' })[o.verdict];
+/** Why an opinion has no place on its screen, or undefined. */
+export const whyUnplaced = (o) => ({ 'route-mismatch': '적은 위치와 실제 위치가 다름', 'not-found': '화면에서 찾지 못함', 'screen-wide': '화면 전체에 대한 의견' })[o.verdict];
 
 function opinionBlock(m, own, o) {
   const items = m.items.filter((x) => x.opinions.includes(o.id)), boxes = boxesFor(m, own, o);
@@ -806,7 +813,7 @@ const fromOut = (runDir) => Object.fromEntries(Object.values(FILES).map((f) => {
 /** What is wrong with the two reports of a run. `pages` maps their names onto their html. */
 export function reportProblems(runDir, pages = fromOut(runDir), m = readMaterial(runDir)) {
   const out = [...sourceProblems(m), ...textProblems(m)], known = new Set(shotsOf(m).flatMap(({ shot }) => shot.tiles.map((t) => t.sha256)));
-  const siblings = new Map([['mock.html', null], ['modify.html', null], ['mirror.html', null], ...Object.values(FILES).map((f) => [f, idsOf(pages[f])])]);
+  const siblings = new Map([...DOCUMENTS.map((d) => [d.file, null]), ...Object.values(FILES).map((f) => [f, idsOf(pages[f])])]);
   for (const [f, check] of [[F01, proposalProblems], [F02, feedbackProblems]]) {
     const parts = partsOf(pages[f]), no = f.slice(0, 2);
     out.push(...[...pageProblems(pages[f], { siblings }), ...pairProblems(parts.markup, TITLES)].map((p) => `${no} ${p}`));
@@ -826,7 +833,7 @@ const withoutPictures = (html) => imagesIn(partsOf(html).css).reduce((s, url) =>
 async function build(runDir, { stdout, stderr }) {
   assertInputUnchanged(readRun(runDir));
   requireApproval(runDir, 2);
-  const m = readMaterial(runDir), wrong = [...checkRun(runDir), ...sourceProblems(m), ...openWording(runDir)];
+  const m = readMaterial(runDir), wrong = [...checkRun(runDir), ...sourceProblems(m), ...openWording(runDir), ...missingSlides(runDir)];
   if (wrong.length) return tellProblems(wrong, stderr);
   const outputs = Object.values(FILES).map((f) => `out/${f}`), icons = Object.fromEntries(['proposal', 'persona'].map((n) => [n, hashPath(iconFile(n))]));
   const inputs = hashInputs(runDir, [...NEEDED, ...['copy.json', 'preflight.json', 'modify/supplements'].filter((f) => existsSync(join(runDir, f))), 'spec', 'shots/cur', 'shots/aft', 'out/mock.html', 'out/modify.html'], { icons, base: m.run.base, viewports: m.run.viewports });

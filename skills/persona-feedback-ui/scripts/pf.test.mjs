@@ -79,11 +79,13 @@ test('a command without its module, or a module without the command, is reported
   assert.equal((await call(['finish'], { libDir })).code, 2, 'a module that fails to load');
 });
 test('unknown commands fail, help succeeds and lists every command', async () => {
-  for (const argv of [['--no-such-flag-x'], ['nothing'], ['preview'], ['preview', 'nothing'], ['toString'], []]) {
+  for (const argv of [['--no-such-flag-x'], ['nothing'], ['preview'], ['preview', 'nothing'], ['briefing'], ['briefing', 'nothing'], ['toString'], []]) {
     const r = await call(argv);
     assert.equal(r.code, 2, argv.join(' '));
     assert.notEqual(r.err, '');
   }
+  assert.match((await call(['briefing'])).err, /모르는 명령/);
+  assert.deepEqual(['briefing shoot', 'briefing build'].filter((c) => !Object.hasOwn(COMMANDS, c)), []);
   const help = await call(['--help']);
   assert.equal(help.code, 0);
   for (const c of Object.keys(COMMANDS)) assert.ok(help.out.includes(`\n  ${c}\n`), c);

@@ -25,7 +25,7 @@ export class PfError extends Error {
 // Phases of a run in order. The two checkpoints sit between them (after candidates and after proposal) and are kept
 // in run.json `checkpoints`, not here.
 export const PHASES = ['prepare', 'scout', 'current', 'candidates', 'panel', 'opinions', 'verdicts', 'items', 'wording',
-  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'reviews', 'finish'];
+  'previews', 'proposal', 'modify', 'after', 'compare', 'after-wording', 'reports', 'mirror', 'briefing', 'reviews', 'finish'];
 
 // Limits of plan 6.5 (6). singleProbes caps the probes replayed alone in `previews`; finalMinutes covers modify to compare.
 export const PREVIEW_LIMITS = { single: 48, combined: 32, alternative: 6, total: 86, comboStates: 64, comboProbes: 48,
@@ -332,7 +332,7 @@ const NEEDS_ANSWER = { panel: 1, modify: 2 };
 const STATUS_TEXT = { pending: '대기', running: '중단됨', failed: '실패' };
 // The command that goes on with a phase.
 const COMMAND = { prepare: 'preflight', scout: 'explore open', current: 'shoot cur', candidates: 'panel candidates', panel: 'panel fetch', opinions: 'opinions assign 을 아직 하지 않았으면 먼저 하고, 의견을 모은 뒤 opinions check', verdicts: 'opinions check --freeze', items: 'items check', wording: 'wording extract',
-  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', reviews: 'reviews', finish: 'finish' };
+  previews: 'preview build', proposal: 'preview candidates', modify: 'modify compose', after: 'compare', compare: 'compare', 'after-wording': 'wording extract', reports: 'report', mirror: 'mirror', briefing: 'briefing build', reviews: 'reviews', finish: 'finish' };
 // What a finished phase made, in a few words for a session that did not see it.
 const MADE = {
   scout: ['screen-plan.json', (d) => `화면 ${d.screens.length}개, 상태 ${d.screens.flatMap((s) => s.states).length}개`], panel: ['panel.json', (d) => `${d.personas.length}명`],

@@ -838,7 +838,7 @@ try {
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
     ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
-    ...['agent-files', 'approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
+    ...['agent-files', 'approval', 'briefing', 'briefing-shoot', 'briefing-viewer', 'browser-adapter', 'build-briefing', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
       'panel', 'pf', 'picks', 'preflight', 'preview', 'preview-approved', 'preview-compare', 'preview-plan', 'run-state', 'said-since', 'schema', 'static-server', 'turn', 'wording']
       .map((n) => path.join('skills', 'persona-feedback-ui', 'scripts', `${n}.test.mjs`)),

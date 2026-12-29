@@ -2,11 +2,13 @@
 // the two reports. In every picture the button lies at BUTTON and has a color of its own.
 //   const dir = draftRun(t);       waits before `draft build`
 //   const dir = await finishedRun(t);   approved, improved, captured and compared, waits before `report`
+//   shootBriefing(dir)              what `briefing shoot` leaves behind, without a browser
 // Added to the base run: screen S02 for the whole page, and the opinions 3 (screen-wide), 4 (not found), 5 (nothing to
 // object to) and 6 (about an element that no item covers), and one observation of a real user.
 import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { readBriefing, shotsOf } from './lib/briefing.mjs';
 import { hashJson, hashPath, readJson, sha256, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { BASE, answer, change, item, pf, openDraft, present, proposalRun } from './checkpoint-fixtures.mjs';
 
@@ -96,6 +98,25 @@ export async function ok(promise) {
   return r;
 }
 
+/** The slides of every screen: one of each state as a whole and one for each opinion. Only the title of the small page changes. */
+function slidesOf(dir, { 'after-plan.json': { states: after }, ...files }) {
+  const { screens } = readJson(join(dir, 'screen-plan.json')), { opinions } = readJson(join(dir, 'opinions.json')), { items } = readJson(join(dir, 'items.json'));
+  return Object.fromEntries(screens.map(({ id, states }) => [`briefing/${id}.json`, { schemaVersion: 1, slides: [...states.map((s) => s.key), ...after.filter((s) => s.screen === id && s.origin === 'new').map((s) => s.key)].flatMap((key) => {
+    const here = (x) => x.screen === id && x.state === key, way = after.find((s) => s.screen === id && s.key === key), improved = files[`spec/${id}.json`]?.states.find((s) => s.key === key)?.aft;
+    const slide = { state: key, opinion: '', items: items.filter(here).map((x) => x.id), who: '', when: '', now: '저장 단추와 목록 보기 글이 있음', head: '단추와 글의 자리는 그대로 둠', body: '문서의 제목에 개선안이라고 적음', cur: [], aft: [], aftBy: way?.origin === 'existing' && way.aftSteps.length ? 'review' : '', curSteps: [], aftSteps: [] };
+    return [slide, ...opinions.filter(here).map((o) => { const at = o.verdict === 'confirmed' && o.selector ? [[o.selector]] : []; return { ...slide, opinion: o.id, items: [], who: '사무원', when: '문서를 다루다가 봄', now: '', cur: at, aft: improved ? at : [], aftBy: '' }; })];
+  }) }]));
+}
+/** A small picture of its own color for each shot of the briefing, and the record. */
+export function shootBriefing(dir) {
+  const data = readBriefing(dir), boxes = { '#save': BUTTON, '#list': LIST };
+  writeJson(join(dir, 'shots/briefing/index.json'), { schemaVersion: 1, source: data.source, shots: shotsOf(data).map(({ name, input, viewport, targets }, i) => {
+    const file = `shots/briefing/${input.slice(0, 12)}.png`, bytes = png([i * 9, 90, 90], { x: 0, y: 0, w: 4, h: 4 }, { w: 4, h: 4 });
+    put(dir, file, bytes);
+    return { name, file, sha256: sha256(bytes), input, viewport: viewport.id, top: 10 * i, height: 400, boxes: Object.fromEntries(targets.flat().map((s) => [s, Object.values(boxes[s])])) };
+  }) });
+}
+
 /** Page, captures and comparison after the answer `given`. `more(files)` changes the documents before they are written, `notOpened` is why no browser showed the draft. */
 export async function finishedRun(t, { given = { answer: 'approved' }, more = () => {}, before, notOpened = '' } = {}) {
   const dir = draftRun(t, before);
@@ -126,7 +147,7 @@ export async function finishedRun(t, { given = { answer: 'approved' }, more = ()
     'recheck.json': { schemaVersion: 1, checks: ids.map((id) => ({ item: id, order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: `${id} 의 문제가 보이지 않음` })) },
   };
   more(files);
-  for (const [path, value] of Object.entries(files)) writeJson(join(dir, path), value);
+  for (const [path, value] of Object.entries({ ...slidesOf(dir, files), ...files })) writeJson(join(dir, path), value);
   change(dir, 'status.json', (v) => { for (const id of ids) if (v.items[id].status === 'approved') v.items[id].status = 'implemented'; });
   return dir;
 }

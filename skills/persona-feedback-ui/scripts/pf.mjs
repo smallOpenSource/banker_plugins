@@ -57,6 +57,8 @@ export const COMMANDS = {
   compare: 'compare.mjs',
   report: 'build-reports.mjs',
   mirror: 'build-mirror.mjs',
+  'briefing shoot': 'briefing-shoot.mjs',
+  'briefing build': 'build-briefing.mjs',
   reviews: 'build-reviews.mjs',
   finish: 'gates.mjs',
   'verify-run': 'gates.mjs',

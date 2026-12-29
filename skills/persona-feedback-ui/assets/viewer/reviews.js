@@ -1,4 +1,4 @@
-// reviews.js: one page that holds the five documents and shows one at a time. A document is unpacked and put into its
+// reviews.js: one page that holds the six documents and shows one at a time. A document is unpacked and put into its
 // frame when it is first chosen, and keeps its state after that. #data holds { documents: [{ id, name, file, notice?,
 // pieces }], pieces }: the text of a document is its pieces one after the other, each stored once as base64 of gzip.
 // Nothing here needs a file beside this one. #<id> in the address opens a document, #<id>:<place> a place in it.

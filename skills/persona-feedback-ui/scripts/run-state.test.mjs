@@ -291,6 +291,15 @@ test('skipped phases are passed over and a finished run has no next phase', (t) 
   rs.updateRun(dir, (run) => { for (const p of rs.PHASES) run.phases[p].status = 'skipped'; });
   assert.equal(rs.nextPhase(dir), null);
 });
+test('the briefing comes after mirror and before reviews, and briefing build goes on with it', async (t) => {
+  const { root, dir } = setup(t);
+  assert.deepEqual(rs.PHASES.slice(rs.PHASES.indexOf('mirror')), ['mirror', 'briefing', 'reviews', 'finish']);
+  rs.updateRun(dir, (run) => { for (const p of rs.PHASES.slice(0, rs.PHASES.indexOf('mirror'))) run.phases[p].status = 'skipped'; });
+  runPhase(dir, 'mirror', [], ['mirror.json']);
+  assert.match((await start(root, { resume: dir })).out, /다음 단계: briefing\(대기\)\n다음 명령: briefing build\n/);
+  runPhase(dir, 'briefing', [], ['briefing.json']);
+  assert.equal(rs.nextPhase(dir).name, 'reviews');
+});
 test('run.json is refused as a file of a phase, because every phase changes it', (t) => {
   const { dir } = setup(t);
   assert.throws(() => rs.hashInputs(dir, ['run.json']), /run\.json/);

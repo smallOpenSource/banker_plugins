@@ -5,7 +5,7 @@
 ### Added
 - 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
   - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.
-  - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
+  - 결과는 보고서 2개(`01-uiux-improvement.html`, `02-persona-feedback.html`), 원본과 개선본(`mock.html`, `modify.html`), 전후 대조 화면(`mirror.html`), 장마다 전후 화면과 의견 하나를 보이는 브리핑(`presentational.html`), 모두를 한 파일로 묶은 `reviews.html` 이다.
   - `single-mockup` 으로 묶은 여러 쪽 파일도 다룬다. 0.35.0 까지의 `single-mockup` 으로 묶은 파일은 새 판으로 다시 묶어야 한다.
   - 압축한 프레임워크 묶음처럼 소스에서 문구를 고칠 수 없는 mock 은 첫 확인 전에 까닭을 알리고 멈춘다.
   - Node 22 이상과 Chromium 계열 브라우저가 필요하다. 한글 글꼴이 없으면 설치 명령을 알리고 멈춘다.

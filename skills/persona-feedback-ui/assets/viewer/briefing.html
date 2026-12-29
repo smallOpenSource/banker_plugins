@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>의견과 개선안</title>
+@@ICON@@
+<style>
+:root { --ground: #d9e2e8; --ink: #17212b; --soft: #4a5966; --paper: #fff; --rule: #aebcc6; --now: #b8400a; --new: #1a6e36; --blue: #1f6387; --answer: #fff5d9;
+  --font: "Pretendard", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--ground); color: var(--ink); font: 400 17px/1.5 var(--font); word-break: keep-all; overflow-wrap: anywhere; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+header { display: flex; align-items: baseline; gap: 14px; padding: 12px 28px 10px; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; }
+header .state { color: var(--soft); }
+.marks { display: flex; gap: 6px; } .marks:empty { display: none; }
+.mark { display: inline-block; padding: 1px 8px; border-radius: 4px; background: #eef3f6; color: var(--ink); font-size: 15px; font-weight: 700; }
+header .doc { margin-left: auto; color: var(--soft); font-size: 15px; }
+header .tool { align-self: center; } header .doc + .tool { margin-left: 4px; }
+main { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 0 20px; padding: 0 28px; min-height: 0; }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.bar { display: flex; align-items: center; justify-content: space-between; }
+.bar button { padding: 2px 4px; border: 0; background: none; color: var(--side); font-size: 16px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.pane h2 { margin: 0; padding: 3px 14px 4px; border-radius: 6px 6px 0 0; font-size: 16px; font-weight: 700; color: #fff; background: var(--side); }
+.now { --side: var(--now); } .new { --side: var(--new); }
+.view { position: relative; overflow: hidden; background: var(--ground); border: 2px solid var(--side); border-radius: 0 6px 6px 6px; }
+.cam { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: transform .65s cubic-bezier(.3, .1, .2, 1); }
+.cam img { position: absolute; left: 0; top: 0; width: 100%; opacity: 0; transition: opacity .3s; }
+.cam img.on { opacity: 1; }
+.box { position: absolute; border: calc(4px / var(--s)) solid var(--side); border-radius: calc(7px / var(--s)); animation: mark .3s .45s both; }
+@keyframes mark { from { opacity: 0; } }
+.none { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 20px; text-align: center; color: var(--soft); }
+.still, .still * { transition: none !important; animation: none !important; }
+.say { min-height: 164px; padding: 18px 0 8px; }
+/* an opinion is a speech bubble; its tail follows the place on the screen above */
+.bubble { position: relative; padding: 14px 22px 13px; background: var(--paper); border-radius: 14px; }
+.bubble::before { content: ""; position: absolute; left: var(--tail, 60px); top: -13px; border: 14px solid transparent; border-top: 0; border-bottom-color: var(--paper); translate: -50%; }
+blockquote, .head { margin: 0; font-size: 26px; line-height: 1.38; font-weight: 700; letter-spacing: -.01em; text-wrap: pretty; }
+.who { margin: 8px 0 0; color: var(--soft); }
+.who b { color: var(--ink); font-weight: 700; }
+.plain { padding: 10px 2px; }
+/* ivory tells the words on the improvement from the white bubble of an opinion */
+.answer { padding: 14px 22px 15px; background: var(--answer); border-radius: 14px; }
+.result { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 0 0 3px; white-space: nowrap; }
+.more { padding: 1px 12px; border: 1px solid #8fa1ad; border-radius: 6px; background: none; font-size: 15px; }
+.seen { margin: 10px 0 0; color: var(--soft); font-size: 16px; }
+.why { margin: 0 0 5px; color: var(--soft); font-size: 16px; }
+.plain > .seen:first-child { margin-top: 0; }
+.test { color: var(--now); font-weight: 700; }
+.body { margin: 7px 0 0; font-size: 18px; color: #33414d; text-wrap: pretty; }
+footer { display: flex; align-items: center; gap: 22px; padding: 10px 28px 16px; }
+.go { flex: none; min-width: 116px; min-height: 50px; padding: 8px 24px; border: 2px solid var(--ink); border-radius: 8px; background: transparent; font-size: 19px; font-weight: 700; }
+#next { min-width: 168px; background: var(--ink); color: #fff; }
+.go:disabled { opacity: .38; cursor: default; }
+nav { flex: 1; display: flex; gap: 8px; min-width: 0; padding-top: 18px; }
+.part { position: relative; min-width: 0; }
+.part span { display: none; position: absolute; left: 0; bottom: 100%; color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.part.on span { display: block; } .part.end span { left: auto; right: 0; }
+.part div { display: flex; gap: 2px; }
+.part button { flex: 1; height: 24px; padding: 0; border: 0; background: none; }
+.part button::before { content: ""; display: block; height: 8px; border-radius: 3px; background: var(--rule); }
+.part button.done::before { background: #6d7f8c; }
+.part button[aria-current]::before { background: var(--ink); height: 14px; }
+.count { flex: none; min-width: 58px; text-align: right; font-size: 19px; font-variant-numeric: tabular-nums; }
+.tool { flex: none; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 6px; background: none; font-size: 15px; }
+dialog { padding: 0; max-width: none; max-height: none; border: 0; border-radius: 10px; overflow: hidden; background: var(--paper); color: var(--ink); box-shadow: 0 20px 60px rgba(23, 33, 43, .45); }
+dialog::backdrop { background: rgba(23, 33, 43, .62); }
+.top { display: flex; align-items: center; gap: 18px; height: 54px; padding: 0 8px 0 18px; color: #fff; background: var(--side); }
+.top b { margin-right: auto; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top a { flex: none; color: #fff; text-underline-offset: 3px; }
+.top button { flex: none; min-height: 40px; padding: 4px 20px; border: 0; border-radius: 6px; background: #fff; color: var(--ink); font-weight: 700; }
+.top :focus-visible { outline-color: #fff; }
+#liveNote { margin: 0; padding: 8px 18px; background: #fff7f0; border-bottom: 1px solid var(--now); font-size: 16px; }
+.frame { position: relative; overflow: hidden; }
+.frame iframe { display: block; width: var(--w, 100%); height: var(--h, 100%); border: 0; transform: scale(var(--k, 1)); transform-origin: 0 0; background: #fff; }
+.away { position: absolute; left: 50%; top: 40%; translate: -50%; width: min(560px, 92%); padding: 12px 18px; background: #fff; border: 2px solid var(--now); border-radius: 8px; }
+.away button { display: block; margin-top: 10px; padding: 6px 14px; border: 0; border-radius: 6px; background: var(--ink); color: #fff; }
+/* one screen in the whole window, in a tab of its own */
+.full { display: block; } .full .frame { height: 100%; }
+#sheet { width: min(980px, 94vw); height: 90vh; }
+#sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#sheet .top { background: var(--ink); }
+.text { overflow: auto; padding: 18px 30px 34px; font-size: 16px; }
+.text h2 { margin: 30px 0 8px; font-size: 21px; } .text h2:first-child { margin-top: 4px; }
+.text h3 { margin: 26px 0 6px; padding-top: 18px; border-top: 2px solid var(--rule); font-size: 19px; } .text > h3:first-child { padding-top: 0; border: 0; margin-top: 0; }
+.text h4 { margin: 16px 0 4px; font-size: 16px; }
+.text p { margin: 4px 0; } .text ul { margin: 4px 0; padding-left: 20px; } .text li { margin: 3px 0; }
+.text table { width: 100%; margin: 6px 0; border-collapse: collapse; } .text th, .text td { padding: 6px 10px; border: 1px solid #ccd6dd; text-align: left; vertical-align: top; } .text th { background: #eef3f6; }
+.text .note { color: var(--soft); } .text .idb { margin-right: 8px; color: var(--soft); } .text .badge { margin-right: 8px; padding: 1px 8px; border-radius: 4px; background: #e6eef3; font-weight: 700; } .text .badge.bad { background: #fbe9df; color: var(--now); }
+.text .pq { display: block; font-weight: 700; }
+.toc { display: grid; gap: 2px; margin: 0; padding: 0 !important; list-style: none; }
+.toc button { display: grid; grid-template-columns: 58px minmax(0, 1fr) 92px; gap: 10px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.toc button:hover { background: #eef3f6; } .toc button[aria-current] { background: var(--ink); color: #fff; } .toc button[aria-current] * { color: #fff; }
+.toc i { font-style: normal; color: var(--soft); font-variant-numeric: tabular-nums; }
+.tag { font-weight: 700; color: var(--new); } [data-kind="left"], [data-kind="partly"], [data-kind="open"] { color: var(--now); } [data-kind="kept"] { color: var(--blue); }
+/* two phones stand side by side in the middle with the words beside them; the bubble follows the height of its place */
+.phone main { grid-template-columns: minmax(0, 1fr) var(--pane, 420px) var(--pane, 420px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 24px; }
+.phone #left { grid-area: 1 / 1; } .phone .pane.now { grid-area: 1 / 2; } .phone .pane.new { grid-area: 1 / 3; } .phone #right { grid-area: 1 / 4; }
+.phone .say { min-height: 0; padding: calc(34px + var(--drop, 0px)) 0 0; overflow: hidden auto; }
+.phone .bubble::before { left: auto; right: -13px; top: var(--tail, 40px); border: 14px solid transparent; border-right: 0; border-left-color: var(--paper); translate: 0 -50%; }
+.phone #left { overflow: visible; }
+@media (max-height: 820px) {
+  header { padding: 8px 20px 6px; } h1 { font-size: 19px; }
+  main { padding: 0 20px; gap: 0 16px; } footer { padding: 4px 20px 10px; }
+  .say { min-height: 146px; padding: 14px 0 6px; } blockquote, .head { font-size: 21px; } .body { font-size: 16px; margin-top: 4px; } .who { margin-top: 4px; font-size: 15px; }
+  .bubble, .answer { padding: 10px 18px; } .plain { padding: 6px 2px; } .go { min-height: 42px; font-size: 17px; }
+}
+@media (max-width: 860px) {
+  body:not(.full) { overflow: auto; height: auto; min-height: 100%; }
+  header { flex-wrap: wrap; gap: 2px 12px; padding: 10px 14px; } header .doc { margin-left: 0; width: 100%; }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 0 14px; } .view { height: 44vh; } .say { min-height: 0; } .new.pane { order: 3; } #right { order: 4; }
+  .phone main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .phone main > * { grid-area: auto !important; } .phone .now.pane { order: 1; } .phone #left { order: 2; } .phone .say { padding-top: 14px; } .phone .bubble::before { left: 60px; right: auto; top: -13px; border: 14px solid transparent; border-top: 0; border-bottom-color: var(--paper); translate: -50%; } .text { padding: 14px 16px; }
+  footer { position: sticky; bottom: 0; padding: 8px 14px; gap: 10px; background: var(--ground); } nav { display: none; } .count { margin: 0 auto; } #full { display: none; } .go, #next { min-width: 96px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="screen"></h1><span class="marks" id="marks"></span><span class="state" id="state"></span>
+  <span class="doc" id="doc"></span>
+  <button class="tool" id="toc" type="button">차례</button>
+  <button class="tool" id="record" type="button">검토 기록</button>
+</header>
+<main>
+  <section class="pane now" aria-label="지금 화면"><div class="bar"><h2>지금</h2><button type="button" data-page="mock">지금 화면 열기</button></div><div class="view" data-side="cur"><div class="cam"></div></div></section>
+  <section class="pane new" aria-label="개선안 화면"><div class="bar"><h2>개선안</h2><button type="button" data-page="modify">개선안 화면 열기</button></div><div class="view" data-side="aft"><div class="cam"></div></div></section>
+  <div class="say" id="left" aria-live="polite"></div>
+  <div class="say" id="right" aria-live="polite"></div>
+</main>
+<footer>
+  <button class="go" id="prev" type="button">이전</button>
+  <nav id="parts" aria-label="장 고르기"></nav>
+  <button class="tool" id="full" type="button">전체 화면</button>
+  <span class="count" id="count"></span>
+  <button class="go" id="next" type="button">다음</button>
+</footer>
+<dialog id="live" aria-labelledby="liveName">
+  <div class="top"><b id="liveName"></b><a id="liveTab" target="_blank" rel="noopener">새 탭에서 열기</a><button id="liveClose" type="button">닫기</button></div>
+  <p id="liveNote" role="note" hidden></p>
+  <div class="frame"></div>
+</dialog>
+<dialog id="sheet" aria-labelledby="sheetName">
+  <div class="top"><b id="sheetName"></b><button id="sheetClose" type="button">닫기</button></div>
+  <div class="text" tabindex="0"></div>
+</dialog>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+@@SCRIPT@@
+</script>
+</body>
+</html>

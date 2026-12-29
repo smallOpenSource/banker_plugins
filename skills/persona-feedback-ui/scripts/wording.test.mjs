@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hashPath, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
+import { hashPath, nextPhase, readJson, readRun, sha256, updateRun, writeFileAtomic, writeJson } from './lib/run-state.mjs';
 import { linkPreviews } from './lib/preview.mjs';
 import { agreedTexts, cappedLine, insideWords, lateTexts, openWording, unagreedScreenTexts } from './lib/wording.mjs';
 import { answer, change, item, pf, proposalRun } from './checkpoint-fixtures.mjs';
@@ -28,6 +28,13 @@ function round(dir, n, edits, { pass = 'wording', vote = 'accept', apply = true 
   const merged = run('merge', at);
   for (const v of ['v1', 'v2', 'v3']) writeFileAtomic(join(at, `${v}.md`), reply(readJson(join(at, 'candidates.json')).candidates.map((c) => ({ id: c.id, vote, preferredTo: c.to[0] }))));
   return merged + run('tally', at, ...(apply ? ['--apply'] : []));
+}
+const slide = (more = {}) => ({ state: 'a', opinion: '', items: [], who: '', when: '', now: '단추에 저장이라고만 적음', head: '단추에 저장할 것을 적음', body: '나머지는 그대로 둠', cur: [], aft: [], aftBy: '', curSteps: [], aftSteps: [], ...more });
+const said = (more = {}) => slide({ opinion: 'O01', who: '사무원', when: '급하게 봄', now: '', ...more });
+/** The slides of S01, which step 14 asks for. Their texts count as agreed unless `agreed` is false. */
+function withSlides(dir, slides = [slide()], agreed = true) {
+  writeJson(join(dir, 'briefing/S01.json'), { schemaVersion: 1, slides });
+  if (agreed) change(dir, 'wording/agreed.json', (a) => { a.sha256.push(...slides.flatMap((s) => [s.who, s.when, s.now, s.head, s.body]).filter(Boolean).map((text) => sha256(text))); });
 }
 const fine = async (dir, ...argv) => { const r = await pf(dir, 'wording', ...argv); assert.equal(r.code, 0, r.err); return r.out; };
 
@@ -175,6 +182,7 @@ test('after the approval only new screen texts, and after the improved page only
   writeFileAtomic(join(dir, 'out/modify.html'), '<p>개선본</p>');
   change(dir, 'copy.json', (c) => c.entries.push({ id: 'C03', item: item(1), option: 'A', text: '늦은 문구' }));
   writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: [{ item: item(1), order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: '문구가 확인되어짐' }] });
+  withSlides(dir);
   await fine(dir, 'extract');
   assert.equal(textOf(dir, 'wording/after-1'), '`1 S01-1 해소 확인`\n문구가 확인되어짐\n', 'screen texts are left alone');
   round(dir, 1, [['확인되어짐', '확인됨']], { pass: 'wording/after-1' });
@@ -300,6 +308,7 @@ test('a new text that is not agreed when the page is made already is named, and 
   await fine(dir, 'apply');
   modify('done');
   assert.deepEqual([lateTexts(dir), openWording(dir)], [[], []]);
+  withSlides(dir);
   assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
 });
 test('a text that the user gave word for word is kept, and the proposal is told', async (t) => {
@@ -332,6 +341,7 @@ test('step 14 asks for the sentences of the supplements, not for approved texts 
   updateRun(dir, (r) => { r.checkpoints.push({ n: 2, openedAt: '2026-01-02T03:04:05.000Z', closedAt: '2026-01-02T03:04:05.000Z', inputFollowUps: 0 }); Object.assign(r.phases.modify, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z' }); });
   const entry = (text, where, id = item(1)) => ({ item: id, sel: '#save', kind: 'change', text, where });
   writeJson(join(dir, 'diff-catalog.json'), { schemaVersion: 1, entries: [entry('저장 단추: 메모 저장', '메모(처음)'), entry('대비를 높임으로써 잘 보이게 함', '구현하며 더한 보완'), entry('개선본임을 제목에 표시', '문서 전체', 'DOC')] });
+  withSlides(dir);
   assert.match(openWording(dir).join(), /합의하지 않은 문안 2개: S01-1 변경 설명, DOC 변경 설명\. wording extract/);
   await fine(dir, 'extract');
   assert.equal(textOf(dir), '`1 S01-1 변경 설명`\n대비를 높임으로써 잘 보이게 함\n\n`2 DOC 변경 설명`\n개선본임을 제목에 표시\n');
@@ -356,6 +366,7 @@ test('the reason of an item that stays open follows the agreed sentence, and any
   writeJson(join(dir, 'preview-compare.json'), { schemaVersion: 1, modifySha256: sha256('m'), approvedSetSha256: sha256('s'), entries: [entry(1, [], '시안과 같음'), entry(2, [pixels], compared), entry(3, [], '시안과 같음')], sideEffects: [], derivedShifts: [], pixelChecks: [], removedRecords: [], skipped: [] });
   writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: [check(1, seen), check(3, '자리가 비어져 있음')] });
   writeJson(join(dir, 'status.json'), { schemaVersion: 1, items: { [item(1)]: { status: 'unresolved', reason: seen }, [item(2)]: { status: 'unresolved', reason: `그림만 다름. ${compared}` }, [item(3)]: { status: 'unresolved', reason: own } } });
+  withSlides(dir);
   updateRun(dir, (r) => { Object.assign(r.phases.modify, done); r.phases.after.status = 'skipped'; Object.assign(r.phases.compare, done, { outputs: { 'status.json': hashPath(join(dir, 'status.json')) } }); });
   await fine(dir, 'extract');
   round(dir, 1, [['표시되어지지 않아', '보이지 않아'], ['옅어져 있음', '옅음'], ['비어져 있음', '비어 있음']], { pass: 'wording/after-1' });
@@ -367,6 +378,71 @@ test('the reason of an item that stays open follows the agreed sentence, and any
   assert.match(await next(dir), /^reports/, 'the comparison is not asked for again');
   change(dir, 'status.json', (s) => { s.items[item(1)].reason = '손으로 고침'; });
   assert.match(await next(dir), /^compare\(다시 실행\. .*status\.json/);
+});
+/** A run whose page is made and compared, so step 14 is next. */
+async function compared(t) {
+  const dir = await approved(t);
+  updateRun(dir, (r) => { Object.assign(r.phases.modify, { status: 'done', startedAt: '2026-01-02T03:04:05.000Z' }); for (const p of ['after', 'compare']) r.phases[p].status = 'skipped'; });
+  return dir;
+}
+const PASS = 'wording/after-1', slidesIn = (dir) => readJson(join(dir, 'briefing/S01.json')).slides;
+test('step 14 waits for the slides of every screen, and a late screen text is told first', async (t) => {
+  const dir = await compared(t), refused = async () => { const r = await pf(dir, 'wording', 'extract'); assert.equal(r.code, 1, r.out); assert.equal(readRun(dir).phases['after-wording'].status, 'pending'); return r.err; };
+  assert.match(await refused(), /장이 없는 화면: S01\. briefing\/S01\.json 을 쓰고 briefing shoot 를 실행/);
+  assert.deepEqual(openWording(dir), [], 'other steps ask openWording too');
+  add(dir, 'C02', '늦은 안내');
+  assert.match(await refused(), /합의하지 않은 화면 문구: C02 화면 문구\. modify compose/);
+  change(dir, 'copy.json', (c) => c.entries.pop());
+  withSlides(dir);
+  assert.match(await fine(dir, 'extract'), /새로 합의할 문안이 없음/);
+  assert.equal(readRun(dir).phases['after-wording'].status, 'done');
+});
+test('the texts of the slides go out with their limits and come back, and a later change of one asks for step 14 again', async (t) => {
+  const dir = await compared(t), slides = [slide(), said(), said({ opinion: 'O02', who: '교사', when: '수업 뒤에 봄', head: '사무원', body: '안내를 한 줄 더함으로써 알림', cur: [['#save']], aft: [['#save']] })];
+  withSlides(dir, slides, false);
+  await fine(dir, 'extract');
+  assert.deepEqual(textOf(dir, PASS).split('\n').filter((l) => l.startsWith('`')), ['`1 S01 1번째 장 지금 화면, 60자까지`', '`2 S01 1번째 장 제목, 42자까지`', '`3 S01 1번째 장 설명, 110자까지`', '`4 S01 2번째 장 직업, 16자까지`', '`5 S01 2번째 장 보는 때, 30자까지`',
+    '`6 S01 3번째 장 직업, 16자까지`', '`7 S01 3번째 장 보는 때, 30자까지`', '`8 S01 3번째 장 설명, 110자까지`']);
+  round(dir, 1, [['더함으로써 알림', '더해 알림'], ['사무원', '회사원']], { pass: PASS });
+  round(dir, 2, [], { pass: PASS });
+  await fine(dir, 'apply');
+  slides[1].who = slides[2].head = '회사원';
+  slides[2].body = '안내를 한 줄 더해 알림';
+  assert.deepEqual(slidesIn(dir), slides);
+  assert.deepEqual(openWording(dir), []);
+  assert.match(await next(dir), /^reports/);
+  change(dir, 'briefing/S01.json', (d) => { d.slides[2].head = '다시 고친 제목'; });
+  assert.match(openWording(dir).join(), /합의하지 않은 문안 1개: S01 3번째 장 제목\. wording extract 를 실행/);
+  assert.equal(nextPhase(dir).name, 'after-wording');
+});
+test('a text in several places shows the smallest limit', async (t) => {
+  const dir = await compared(t), same = '저장할 것을 적음';
+  writeJson(join(dir, 'recheck.json'), { schemaVersion: 1, checks: [{ item: item(1), order: 'before-first', result: 'resolved', withinApprovedFix: true, evidence: same }] });
+  withSlides(dir, [slide({ now: same, head: same, body: same })], false);
+  await fine(dir, 'extract');
+  assert.equal(textOf(dir, PASS), `\`1 S01-1 해소 확인, 42자까지\`\n${same}\n`);
+});
+test('an agreed text over its limit changes nothing and says what to do, and one more round makes it fit', async (t) => {
+  const dir = await compared(t), long = '가'.repeat(17), files = () => ['briefing/S01.json', 'wording/agreed.json', `${PASS}/map.json`, 'run.json'].map((f) => hashPath(join(dir, f)));
+  withSlides(dir, [slide(), said()], false);
+  await fine(dir, 'extract');
+  round(dir, 1, [['사무원', long]], { pass: PASS });
+  round(dir, 2, [], { pass: PASS });
+  const before = files(), r = await pf(dir, 'wording', 'apply');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.err, /원본은 그대로임\nbriefing\/S01\.json \$\.slides\[1\]\.who: 2번째 장\. 직업: 17자임\. 16자까지\n할 일: .*좌석 지시에 적고 .*회차를 더 함\. 새 합의가 0건이 되거나 5회차가 될 때까지/);
+  assert.deepEqual(files(), before);
+  round(dir, 3, [[long, '사무직']], { pass: PASS });
+  round(dir, 4, [], { pass: PASS });
+  await fine(dir, 'apply');
+  assert.equal(slidesIn(dir)[1].who, '사무직');
+});
+test('after the fifth round the text over its limit has to be cut by hand', async (t) => {
+  const dir = await compared(t), long = (n) => '가'.repeat(n);
+  withSlides(dir, [slide(), said()], false);
+  await fine(dir, 'extract');
+  for (let n = 1; n <= 5; n++) round(dir, n, [[n === 1 ? '사무원' : long(16 + n - 1), long(16 + n)]], { pass: PASS });
+  assert.match((await pf(dir, 'wording', 'apply')).err, /직업: 21자임\. 16자까지\n할 일: wording\/after-1 폴더를 지우고 장의 글을 먼저 줄인 뒤 wording extract 부터 다시 함/);
 });
 test('an open pass before checkpoint 2 is named, a finished one is not', async (t) => {
   const dir = start(t);

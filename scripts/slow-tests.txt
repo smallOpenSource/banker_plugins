@@ -1,6 +1,8 @@
 # 느린 시험 파일. 두 persona 스킬에서 실제 브라우저를 쓰는 시험이고, 따로 돌린다(동시 2개 이하, 별도 시간 상한).
 # 나머지 시험 파일은 모두 빠른 묶음이다. 두 묶음은 scripts/test-files.mjs 가 나눈다.
 # 두 persona 스킬의 파일만 적을 수 있다. 다른 스킬의 시험은 망 끊은 시험에서도 돌아야 한다.
+skills/persona-feedback-ui/scripts/briefing-shoot.test.mjs
+skills/persona-feedback-ui/scripts/briefing-viewer.test.mjs
 skills/persona-feedback-ui/scripts/browser-adapter.test.mjs
 skills/persona-feedback-ui/scripts/build-draft.test.mjs
 skills/persona-feedback-ui/scripts/build-mirror.test.mjs

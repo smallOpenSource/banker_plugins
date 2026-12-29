@@ -4,6 +4,7 @@
 //   replay(page, { url, steps, ready })   only the steps; the preview and compare modules use it for probes
 //   elementsDoc(set, sha256, list, unstable)   captures in the elements.json format of plan 7.3
 //   measure(page)                  the elements of the page as it is now
+//   jobsOf, improvedJobs, probedJobs, besideNew   how each state is entered on both pages; the briefing takes the same ways
 // Commands: shoot cur (current screens), shoot aft (the improved page and spec/*.json).
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -380,11 +381,32 @@ function inContract(name, kind, value) {
 const checked = (runDir, file, kind) => inContract(file, kind, readJson(join(runDir, file)));
 
 /** Every state of the plan as a job. `change(screen, state)` may give other steps. */
-const jobsOf = (run, plan, change = () => ({})) => plan.screens.flatMap((s) => {
+export const jobsOf = (run, plan, change = () => ({})) => plan.screens.flatMap((s) => {
   const viewport = run.viewports.find((v) => v.id === s.viewport);
   if (!viewport) throw new PfError(`${s.id} 의 뷰포트가 run.json 에 없음: ${s.viewport}`);
   return s.states.map((x) => ({ screen: s.id, key: x.key, steps: x.steps, ready: x.ready ?? null, clip: x.clip, viewport, ...change(s, x) }));
 });
+/**
+ * The states of the improved page. One of the screen plan keeps the way of the current page in `original`, and one that
+ * the improvement added has its line of after-plan.json in `entry`.
+ */
+export function improvedJobs(run, plan, after) {
+  const jobs = jobsOf(run, plan, (s, x) => {
+    const e = after.states.find((a) => a.screen === s.id && a.key === x.key);
+    return { original: { steps: x.steps, ready: x.ready ?? null }, ...(e?.aftSteps.length ? { steps: e.aftSteps, ready: e.aftReady ?? null } : e?.aftReady ? { ready: e.aftReady } : {}) };
+  });
+  for (const e of after.states.filter((s) => s.origin === 'new')) {
+    const same = jobs.find((j) => j.screen === e.screen);
+    if (!same) throw new PfError(`after-plan.json 의 화면이 screen-plan.json 에 없음: ${e.screen}`);
+    jobs.push({ screen: e.screen, key: e.key, steps: e.aftSteps, ready: e.aftReady ?? null, clip: null, viewport: same.viewport, entry: e });
+  }
+  return jobs;
+}
+/** The state of the screen plan that the current page shows beside a state the improvement added. */
+export function besideNew(screen, entry, items) {
+  const item = items.find((i) => i.id === entry.item);
+  return item?.screen === screen.id ? item.state : screen.states[0].key;
+}
 const settings = (run, formats) => ({ viewports: run.viewports, clock: run.clock, randomSeed: run.randomSeed, formats, maxSide: MAX_SIDE });
 const countOf = ({ index, elements }) => ({ states: index.states.length, failedStates: index.states.filter((s) => s.error).length, unstableAreas: elements.unstable.length, probes: index.probes.length });
 
@@ -410,7 +432,7 @@ async function shootCurrent({ runDir, run, stdout, stderr }) {
 const AUTO = '자동 기록: ';
 
 /** Pictures of the current page after the probe that an approved preview was taken after. */
-const PROBED = 'shots/cur-probe';
+export const PROBED = 'shots/cur-probe';
 
 /** Every JSON file of a folder and its subfolders. */
 const jsonIn = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.json')).sort().map((f) => readJson(join(dir, f))) : []);
@@ -423,6 +445,23 @@ function approvedProbes(runDir, approval) {
   const all = [...cross.filter((p) => p.items.every((i) => i === DOC_ITEM || option.has(i))), ...sets.flatMap((c) => c.probes)];
   const changes = new Map(jsonIn(join(runDir, 'modify', 'supplements')).filter((r) => r.active).flatMap((r) => r.probeChanges.map((c) => [c.id, c.expect])));
   return [...new Map(all.map((p) => [p.id, p])).values()].map((p) => ({ ...p, expect: changes.get(p.id) ?? p.expect }));
+}
+
+/** A probe as a job that starts with the steps of one of `list`. */
+function probeJob(p, list) {
+  const from = list.find((j) => j.screen === p.from.screen && j.key === p.from.state);
+  if (!from) throw new PfError(`확인 조작의 시작 상태가 없음: ${p.id}`);
+  return { ...p, screen: from.screen, key: from.key, viewport: from.viewport, steps: [...from.steps, { do: 'wait', selector: from.ready?.selector ?? '' }, ...p.steps] };
+}
+/** An item approved with a preview after a probe: the current page of its new state is taken after the same probe. `jobs` are those of the improved page. */
+export function probedJobs({ runDir, run, plan, items, approval, jobs, probes = approvedProbes(runDir, approval) }) {
+  const previews = existsSync(join(runDir, 'previews.json')) ? readJson(join(runDir, 'previews.json')).entries : [];
+  return items.filter((i) => approval.approvedItems.some((a) => a.item === i.id)).flatMap((item) => {
+    const { previewId } = approval.approvedItems.find((a) => a.item === item.id), probe = probes.find((p) => p.id === previews.find((e) => e.id === previewId)?.probe);
+    const own = jobs.filter((j) => j.entry?.item === item.id), to = probe && (own.find((j) => j.screen === probe.from.screen) ?? own[0]);
+    // on another screen the reports look its boxes up in the first state there, so the picture stays that one
+    return to?.screen === item.screen ? [{ ...probeJob(probe, jobsOf(run, plan)), screen: to.screen, key: to.key, clip: null }] : [];
+  });
 }
 
 /** Numbered boxes of the items in one picture, measured from its top left. Parts outside the picture are cut off. */
@@ -462,32 +501,8 @@ async function shootImproved({ runDir, run, stdout, stderr }) {
   const entryOf = (screen, key) => after.states.find((s) => s.screen === screen && s.key === key);
   const approved = items.filter((i) => approval.approvedItems.some((a) => a.item === i.id));
 
-  const jobs = jobsOf(run, plan, (s, x) => {
-    const e = entryOf(s.id, x.key);
-    return { original: { steps: x.steps, ready: x.ready ?? null }, ...(e?.aftSteps.length ? { steps: e.aftSteps, ready: e.aftReady ?? null } : e?.aftReady ? { ready: e.aftReady } : {}) };
-  });
-  for (const e of after.states.filter((s) => s.origin === 'new')) {
-    const same = jobs.find((j) => j.screen === e.screen);
-    if (!same) throw new PfError(`after-plan.json 의 화면이 screen-plan.json 에 없음: ${e.screen}`);
-    jobs.push({ screen: e.screen, key: e.key, steps: e.aftSteps, ready: e.aftReady ?? null, clip: null, viewport: same.viewport, entry: e });
-  }
-  const limit = run.previewLimits.comboProbes, probes = approvedProbes(runDir, approval);
-  /** A probe as a job that starts with the steps of one of `list`. */
-  const probeJob = (p, list) => {
-    const from = list.find((j) => j.screen === p.from.screen && j.key === p.from.state);
-    if (!from) throw new PfError(`확인 조작의 시작 상태가 없음: ${p.id}`);
-    return { ...p, screen: from.screen, key: from.key, viewport: from.viewport, steps: [...from.steps, { do: 'wait', selector: from.ready?.selector ?? '' }, ...p.steps] };
-  };
-  const wanted = probes.map((p) => probeJob(p, jobs));
-
-  // An item approved with a preview after a probe: the current page of its new state is taken after the same probe.
-  const previews = existsSync(join(runDir, 'previews.json')) ? readJson(join(runDir, 'previews.json')).entries : [];
-  const probed = approved.flatMap((item) => {
-    const { previewId } = approval.approvedItems.find((a) => a.item === item.id), probe = probes.find((p) => p.id === previews.find((e) => e.id === previewId)?.probe);
-    const own = jobs.filter((j) => j.entry?.item === item.id), to = probe && (own.find((j) => j.screen === probe.from.screen) ?? own[0]);
-    // on another screen the reports look its boxes up in the first state there, so the picture stays that one
-    return to?.screen === item.screen ? [{ ...probeJob(probe, jobsOf(run, plan)), screen: to.screen, key: to.key, clip: null }] : [];
-  });
+  const jobs = improvedJobs(run, plan, after), limit = run.previewLimits.comboProbes, probes = approvedProbes(runDir, approval);
+  const wanted = probes.map((p) => probeJob(p, jobs)), probed = probedJobs({ runDir, run, plan, items, approval, jobs, probes });
 
   const replayed = after.states.map(({ screen, key, origin, aftSteps, aftReady }) => ({ screen, key, origin, aftSteps, aftReady: aftReady ?? null })).filter((s) => s.origin === 'new' || s.aftSteps.length || s.aftReady);
   const inputs = hashInputs(runDir, ['out/modify.html', 'screen-plan.json', 'items.json', 'approval-2.json', 'elements.json', 'shots/cur'],
@@ -523,7 +538,7 @@ async function shootImproved({ runDir, run, stdout, stderr }) {
     removeTree(join(runDir, 'spec'));
     for (const screen of plan.screens) {
       const states = jobs.filter((j) => j.screen === screen.id).map((j) => {
-        const item = items.find((i) => i.id === j.entry?.item), curKey = j.entry ? (item?.screen === screen.id ? item.state : screen.states[0].key) : j.key;
+        const item = items.find((i) => i.id === j.entry?.item), curKey = j.entry ? besideNew(screen, j.entry, items) : j.key;
         const s = stateOf(shot.index, j.screen, j.key), then = now && stateOf(now.index, j.screen, j.key);
         if (then?.error) stdout.write(`${placeName(j)} 의 현재 화면을 확인 조작 뒤에 찍지 못해 ${curKey} 상태로 보임. ${then.error}\n`);
         const on = (list) => list.filter((i) => i.screen === screen.id && (i.state === j.key || i === item));

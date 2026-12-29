@@ -12,33 +12,36 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { SKIP } from '../../../scripts/test-fixtures/persona-browser.mjs';
 import { writePagedMock } from '../../../scripts/test-fixtures/persona-paged.mjs';
 import { openBrowser } from './lib/browser-adapter.mjs';
-import { dataOf, mirrorPage } from './lib/build-mirror.mjs';
+import { dataOf, mirrorPage, viewerPage } from './lib/build-mirror.mjs';
 import { DOCUMENTS, embeddedDocuments, reviewsPage, reviewsProblems } from './lib/build-reviews.mjs';
-import { jsonText } from './lib/html-inject.mjs';
+import { injectShim, jsonText } from './lib/html-inject.mjs';
 import { readRun, sha256, writeJson } from './lib/run-state.mjs';
 import { serve } from './lib/static-server.mjs';
 import { change, item, pf } from './checkpoint-fixtures.mjs';
-import { finishedRun, ok } from './report-fixtures.mjs';
+import { finishedRun, ok, shootBriefing } from './report-fixtures.mjs';
 
 const HASH_MOCK = readFileSync(fileURLToPath(new URL('../assets/sample/mock-hash.html', import.meta.url)), 'utf8');
 const PREFLIGHT = { schemaVersion: 1, headCount: 0, routing: 'none', editability: 'source', editabilityEvidence: { samples: 2, traced: 2, markerSurvivedRerender: null }, scriptKinds: [], external: [], storage: [], titleWrites: 0, usesClock: false, usesRandom: false,
   frameBusting: false, csp: null, srcdocParity: { start: true, mismatchedStates: [] }, limits: [], verdict: 'supported' };
-const NAMES = ['대조', '페르소나 피드백', '개선제안', '개선제안본', '원본'];
+const NAMES = ['대조', '페르소나 피드백', '개선제안', '개선제안본', '원본', '브리핑'];
 
 /** The final file with its data changed by `work`. */
 const changed = (html, work) => { const data = dataOf(html), before = jsonText(data); work(data); assert.ok(html.includes(before)); return html.replace(before, () => jsonText(data)); };
 
-test('the final file holds the five documents of out/ in their order, each picture once', async (t) => {
+test('the final file holds the six documents of out/ in their order, each picture once', async (t) => {
   const dir = await finishedRun(t);
   writeJson(join(dir, 'preflight.json'), PREFLIGHT);
   const said = async (...args) => { const r = await pf(dir, 'reviews', ...args); return `${r.code} ${r.out}${r.err}`; };
   assert.throws(() => reviewsProblems(dir), /reviews 를 먼저 실행/);
   assert.match(await said('--fast'), /^2 .*모르는 인자/);
   assert.match(await said('more'), /^2 .*모르는 인자: more/);
-  assert.match(await said(), /^1 .*먼저 실행할 명령: report, mirror/);
+  assert.match(await said(), /^1 .*먼저 실행할 명령: report, mirror, briefing build\./);
   await ok(pf(dir, 'report'));
-  assert.match(await said(), /^1 .*먼저 실행할 명령: mirror/);
+  assert.match(await said(), /^1 .*먼저 실행할 명령: mirror, briefing build\./);
   await ok(pf(dir, 'mirror'));
+  assert.match(await said(), /^1 .*먼저 실행할 명령: briefing build\./);
+  shootBriefing(dir);
+  await ok(pf(dir, 'briefing', 'build'));
   assert.match(await said(), /^0 .*reviews\.html: [\d.]+MB/);
   assert.match(await said(), /^0 .*다시 만들지 않음/);
   assert.equal(readRun(dir).phases.reviews.status, 'done');
@@ -60,7 +63,7 @@ test('the final file holds the five documents of out/ in their order, each pictu
   assert.match(problems((d) => { d.documents[0].name = '비교'; }).join(), order);
   assert.throws(() => problems((d) => { d.pieces[0] = d.pieces[0].slice(0, 40); }), /문서를 풀지 못함: 대조/);
 
-  // one letter of a file, and a link that leads out of the five
+  // one letter of a file, and a link that leads out of the six
   const file = join(dir, 'out/02-persona-feedback.html'), report = readFileSync(file, 'utf8');
   writeFileSync(file, report.replace('페르소나', '페르소니'));
   assert.deepEqual(reviewsProblems(dir), ['최종 파일에 든 페르소나 피드백 문서가 out/02-persona-feedback.html 과 다름']);
@@ -68,7 +71,7 @@ test('the final file holds the five documents of out/ in their order, each pictu
   const linked = report.replace('href="mock.html"', 'href="../base.html"');
   writeFileSync(file, linked);
   const texts = Object.fromEntries(DOCUMENTS.map((d) => [d.file, readFileSync(join(dir, 'out', d.file), 'utf8')]));
-  assert.deepEqual(reviewsProblems(dir, reviewsPage(texts, readRun(dir))), ['페르소나 피드백 문서의 링크가 다섯 문서 밖을 가리킴: ../base.html']);
+  assert.deepEqual(reviewsProblems(dir, reviewsPage(texts, readRun(dir))), ['페르소나 피드백 문서의 링크가 여섯 문서 밖을 가리킴: ../base.html']);
   writeFileSync(file, report);
   assert.deepEqual(reviewsProblems(dir), []);
 
@@ -79,13 +82,14 @@ test('the final file holds the five documents of out/ in their order, each pictu
 
 test('the screens of a page that moves by path say that they need a web server', async (t) => {
   const dir = await finishedRun(t), notices = () => dataOf(readFileSync(join(dir, 'out/reviews.html'), 'utf8')).documents.map((d) => d.notice);
-  const build = async (routing) => { writeJson(join(dir, 'preflight.json'), { ...PREFLIGHT, routing }); for (const name of ['report', 'mirror', 'reviews']) await ok(pf(dir, name)); };
+  const build = async (routing) => { writeJson(join(dir, 'preflight.json'), { ...PREFLIGHT, routing }); for (const name of ['report', 'mirror']) await ok(pf(dir, name)); shootBriefing(dir); await ok(pf(dir, 'briefing', 'build')); await ok(pf(dir, 'reviews')); };
   await build('hash');
-  assert.deepEqual(notices(), Array(5).fill(undefined));
+  assert.deepEqual(notices(), Array(6).fill(undefined));
   await build('history-path');
   assert.deepEqual(notices().slice(0, 3), Array(3).fill(undefined));
   assert.match(notices()[3], /modify\.html 을 웹 서버에 올려 여십시오/);
   assert.match(notices()[4], /mock\.html 을 웹 서버에 올려 여십시오/);
+  assert.equal(notices()[5], undefined);
   assert.deepEqual(reviewsProblems(dir), []);
   assert.deepEqual(reviewsProblems(dir, changed(readFileSync(join(dir, 'out/reviews.html'), 'utf8'), (d) => { delete d.documents[4].notice; })), ['최종 파일의 원본 문서에 웹 서버로 열라는 안내가 없음']);
 });
@@ -98,7 +102,7 @@ test('a document with a picture of several MB is packed, and its picture kept on
   assert.deepEqual([of('modify').length, of('mock').length, of('modify')[1] === of('mock')[1]], [3, 3, true]);
   assert.ok(gunzipSync(Buffer.from(pieces[of('mock')[1]], 'base64')).toString() === src);
   // a small picture is not worth a piece
-  assert.equal(dataOf(reviewsPage({ ...texts, 'mock.html': `<img src="${src.slice(0, 4000)}">` }, settings)).documents.at(-1).pieces.length, 1);
+  assert.equal(dataOf(reviewsPage({ ...texts, 'mock.html': `<img src="${src.slice(0, 4000)}">` }, settings)).documents.find((d) => d.id === 'mock').pieces.length, 1);
 });
 
 describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () => {
@@ -109,10 +113,15 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     dir = { path: run, remove: () => releases.forEach((f) => f()) };
     writeJson(join(run, 'preflight.json'), PREFLIGHT);
     await ok(pf(run, 'report'));
-    // the reports of the small run beside the larger sample mock, which has screens, storage and links
+    shootBriefing(run);
+    await ok(pf(run, 'briefing', 'build'));
+    // the reports and the slides of the small run beside the larger sample mock, which has screens, storage and links
     const settings = { ...readRun(run), input: { path: 'mock-hash.html' }, clock: { startAt: '2026-03-02T01:00:00.000Z', timezone: 'Asia/Seoul' } }, modify = HASH_MOCK.replace('>비우기<', '>모두 비우기<');
     const report = (f) => readFileSync(join(run, 'out', f), 'utf8');
-    html = reviewsPage({ 'mirror.html': mirrorPage({ mock: HASH_MOCK, modify, run: settings, limits: [], changes: [] }), 'modify.html': modify, 'mock.html': HASH_MOCK,
+    const slides = dataOf(report('presentational.html')), page = (text) => injectShim(text, { file: 'mock-hash.html' });
+    slides.pages = { mock: page(HASH_MOCK), modify: page(modify) };
+    for (const s of slides.slides) s.route = '#/files';
+    html = reviewsPage({ 'presentational.html': viewerPage('briefing', slides), 'mirror.html': mirrorPage({ mock: HASH_MOCK, modify, run: settings, limits: [], changes: [] }), 'modify.html': modify, 'mock.html': HASH_MOCK,
       '01-uiux-improvement.html': report('01-uiux-improvement.html'), '02-persona-feedback.html': report('02-persona-feedback.html') }, settings);
   });
   after(async () => { await browser?.close(); dir?.remove(); });
@@ -161,21 +170,21 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     }, { page });
   });
 
-  test('the menu has the five names in order and works with the keyboard', () => reviews(async (r) => {
+  test('the menu has the six names in order and works with the keyboard', () => reviews(async (r) => {
     await r.ready('대조');
     const focus = () => r.page.run(() => document.activeElement.textContent.trim() || document.activeElement.id), open = () => r.page.run(() => !document.getElementById('list').hidden);
     await r.page.run(() => document.getElementById('menu').focus());
     await r.page.press('Enter');
     assert.deepEqual(await r.page.run(() => [...document.querySelectorAll('#list button')].map((b) => b.textContent)), NAMES);
     assert.equal(await focus(), '대조');
-    for (const [key, name] of [['ArrowUp', '원본'], ['ArrowDown', '대조'], ['End', '원본'], ['Home', '대조'], ['ArrowDown', '페르소나 피드백']]) { await r.page.press(key); assert.equal(await focus(), name, key); }
+    for (const [key, name] of [['ArrowUp', '브리핑'], ['ArrowDown', '대조'], ['End', '브리핑'], ['Home', '대조'], ['ArrowDown', '페르소나 피드백']]) { await r.page.press(key); assert.equal(await focus(), name, key); }
     await r.page.press('Escape');
     assert.deepEqual([await focus(), await open()], ['menu', false]);
     await r.page.press('ArrowDown');
     await r.page.press('End');
     await r.page.press('Enter');
-    await r.ready('원본');
-    assert.deepEqual((await r.shown()).slice(0, 2), ['원본', '원본']);
+    await r.ready('브리핑');
+    assert.deepEqual((await r.shown()).slice(0, 2), ['브리핑', '브리핑']);
     await r.page.click('#menu');
     await r.page.click('#shield');
     assert.equal(await open(), false);
@@ -261,6 +270,46 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     clean(r);
   }));
 
+  /** Waits until the briefing shows slide n. */
+  const slideAt = (r, n) => r.until(async () => (await r.inside('브리핑', 'document.getElementById("count").textContent')).startsWith(`${n} / `), `slide ${n}`);
+
+  test('the briefing works inside: its slides, the window of a screen, the words of the reports and the contents', () => reviews(async (r) => {
+    await r.choose('브리핑');
+    await slideAt(r, 1);
+    await r.page.press('ArrowRight');
+    await slideAt(r, 2);
+    await r.click('브리핑', '#next');
+    await slideAt(r, 3);
+    await r.click('브리핑', '[data-page="modify"]');
+    await r.until(() => r.inside('브리핑', 'frames[0].location.hash === "#/files" && frames[0].document.querySelector("#view h1").textContent.startsWith("자료실")'), 'the window opens the screen of the slide');
+    assert.equal(await r.inside('브리핑', 'document.getElementById("liveTab").href'), `${r.address}#modify:/files`);
+    await r.click('브리핑', '#liveClose');
+    await r.click('브리핑', '.more');
+    assert.match(await r.inside('브리핑', 'document.querySelector("#sheet .text").innerText'), /의견 O0\d[^]*개선 항목/);
+    await r.click('브리핑', '#sheetClose');
+    await r.click('브리핑', '#toc');
+    await r.click('브리핑', '.toc li:nth-child(5) button');
+    await slideAt(r, 5);
+    assert.deepEqual(await r.shown(), ['브리핑', '브리핑', '#present', '검토 모음 - 브리핑']);
+    clean(r);
+  }));
+
+  test('the new tab of the briefing shows the screen of this file', () => reviews(async (r) => {
+    await r.ready('원본');
+    await r.until(() => r.inside('원본', 'location.hash === "#/files" && document.querySelector("#view h1").textContent.startsWith("자료실")'), 'the place of the address');
+    clean(r);
+  }, { hash: '#mock:/files' }));
+
+  test('an address with the number of a slide opens it, and again after the reader went on', () => reviews(async (r) => {
+    await r.ready('브리핑');
+    await slideAt(r, 5);
+    await r.page.press('ArrowRight');
+    await slideAt(r, 6);
+    await r.page.run(() => { location.hash = '#present:5'; });
+    await slideAt(r, 5);
+    clean(r);
+  }, { hash: '#present:5' }));
+
   test('the current and the improved screen have the real clock and new random numbers; the comparison does not', () => reviews(async (r) => {
     const drawn = [];
     for (const name of ['개선제안본', '원본']) {
@@ -284,7 +333,7 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
       return [first, await r.page.run(() => [{ ...localStorage }, { ...sessionStorage }])];
     };
     await reviews(async (r) => assert.deepEqual(await use(r), [4, [{ 'onjari-state': '{"tasks":[]}' }, { mine: '1' }]]));
-    const bare = changed(html, (d) => { const mock = embeddedDocuments(html).at(-1).html, n = d.pieces.push(gzipSync(mock).toString('base64')) - 1; d.documents.at(-1).pieces = [n]; });
+    const bare = changed(html, (d) => { const mock = embeddedDocuments(html)[4].html, n = d.pieces.push(gzipSync(mock).toString('base64')) - 1; d.documents[4].pieces = [n]; });
     await reviews(async (r) => { const [first, [local]] = await use(r); assert.equal(first, 0); assert.notEqual(local['onjari-state'], '{"tasks":[]}'); }, { page: bare });
   });
 
@@ -370,5 +419,5 @@ describe('I9: the final file in a browser', { skip: SKIP, timeout: 600000 }, () 
     await r.choose('개선제안본');
     assert.equal(await r.inside('개선제안본', 'state.tasks.length'), 4);
     assert.ok(r.page.errors.length > 0);
-  }, { page: changed(html, (d) => { const n = d.documents.at(-1).pieces[0]; d.pieces[n] = `${d.pieces[n].slice(0, 400)}AAAA${d.pieces[n].slice(404)}`; }) }));
+  }, { page: changed(html, (d) => { const n = d.documents[4].pieces[0]; d.pieces[n] = `${d.pieces[n].slice(0, 400)}AAAA${d.pieces[n].slice(404)}`; }) }));
 });
