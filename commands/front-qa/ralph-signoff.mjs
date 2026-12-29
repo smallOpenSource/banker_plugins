@@ -7,7 +7,8 @@
  * `omc ralph closeout` wants `architectVerified` on every story. OMC sets it from a Stop hook, one story per stop, and
  * only for an Architect that answered the hook's own request, so a reviewer a skill asks itself never counts. This sets
  * it when the last reviewer since ralph started approved (review-records.mjs) and no file of the run changed after that
- * answer. Nothing else sets it: without that record the PRD stays as it is, and the skill's report says so.
+ * answer. Nothing else sets it: without that record the PRD stays as it is, and the skill's report says so. Feedback
+ * commands of the PRD that lose the exit code of their test are sent back once before that: `omc ralph verify` passed them.
  * Exit: 0 signed, 1 not signed and why, 2 a wrong call.
  *
  * The other exports are what a report asks about the run: the files changed since a commit, whether the last approval
@@ -203,6 +204,73 @@ function openStories({ file, prd }, review, seat) {
     todo: `이야기마다 수용 기준을 확인하고, 확인한 이야기에만 ${file} 의 passes 를 true 로 적는다(completionCriteriaRevision 은 이 명령이 채움).` };
 }
 
+// ── feedback commands that lose the exit code of their test ─────────────────
+// `omc ralph verify` calls exit 0 a pass and reads no output then. Three skills told it to filter a test through
+// `grep -Ev`: with a failing test grep finds lines and ends with 0. Only what surely loses the code is named here.
+
+// A command line as the shell takes it apart: [{ text, op }], `op` being the operator after it. Quotes, ( ) and { } stay whole.
+const TOKEN = /'[^']*'|"(?:\\[^]|[^"\\])*"|`[^`]*`|\$\{[^}]*\}|\\[^]|\$?\(|\)|\{(?=\s)|\}|\d*[<>]+&?[\d-]*|&>|\|\||&&|\|&?|[;&\n]|[^]/g;
+function partsOf(line) {
+  const parts = [{ text: "", op: "" }];
+  let depth = 0;
+  for (const token of line.trim().match(TOKEN) ?? []) {
+    if (/^(\$?\(|\{)$/.test(token)) depth++;
+    if (/^[)}]$/.test(token)) depth--;
+    if (depth || !/^(\|\||&&|\|&?|[;&\n])$/.test(token)) parts[parts.length - 1].text += token;
+    else {
+      parts[parts.length - 1].op = token;
+      parts.push({ text: "", op: "" });
+    }
+  }
+  const whole = parts.map(({ text, op }) => ({ text: text.trim(), op })).filter((p) => p.text);
+  return depth ? [] : whole;
+}
+const joined = (parts) => parts.map(({ text, op }) => (op ? `${text} ${op} ` : text)).join("");
+const ALWAYS_ZERO = /^(true|:|exit(\s+\/b)?\s+0|(echo|printf)\b[^]*)$/i;
+const OF_POWERSHELL = /^(Select-String|sls|Where-Object|Out-\w+)\b/i;
+const NO_CODE = /^(tail|head|cat|tee|sort)\b/;
+const FILTER = /^([efz]?grep|rg|findstr)\b/i;
+const LEAVES_OUT = /\s-[a-z]*v|--invert-match|\s\/v\b/i;
+const FAILED = /not ok|[✖✗✘×]|(?<!\b0 )\bfail(ed|ures?|ing|s)?\b(?![:=\s]+0)|(?<!\b0 )\berrors?\b(?![:=\s]+0)/i;
+const RUNNER = /--test\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?(t|test|lint|build|typecheck|check)\b|\b(vitest|jest|mocha|ava|tap|pytest|tox|unittest|tsc|eslint|biome|ruff|mypy|flake8|phpunit|rspec|playwright)\b|\b(cargo|go|dotnet|mvn|gradlew?|make)\s[^]*\b(test|check|build|lint|vet|verify)\b/;
+const loses = (first, last) => NO_CODE.test(last) || OF_POWERSHELL.test(last) || (FILTER.test(last) && RUNNER.test(first) && (LEAVES_OUT.test(last) || FAILED.test(last)));
+
+/** The same command with the exit code of its test kept, or null when nothing is seen to lose it. */
+export function keepsCode(line, platform = process.platform) {
+  const inner = /^(?:\S*[\\/])?(?:ba|z|da)?(?:sh|cmd|powershell|pwsh)(?:\.exe)?\s+(?:[-/]\S+\s+)*(["'])((?:(?!\1)[^])*)\1$/i.exec(line.trim());
+  if (inner) return keepsCode(inner[2], platform);
+  if (/pipefail|LASTEXITCODE|PIPESTATUS/i.test(line)) return null;
+  const parts = partsOf(line), last = parts[parts.length - 1], before = parts[parts.length - 2];
+  if (!before) return null;
+  if (["||", ";", "&", "\n"].includes(before.op) && ALWAYS_ZERO.test(last.text)) {
+    const rest = joined([...parts.slice(0, -2), { text: before.text, op: "" }]);
+    return keepsCode(rest, platform) ?? rest;
+  }
+  let from = parts.length - 1;
+  while (from > 0 && /^\|&?$/.test(parts[from - 1].op)) from--;
+  const first = parts[from];
+  if (from === parts.length - 1 || first.text.startsWith("!") || !loses(first.text, last.text)) return null;
+  const lead = joined(parts.slice(0, from));
+  // cmd takes neither the filter's shell form nor `NAME=value` ahead of a command.
+  return platform === "win32" || OF_POWERSHELL.test(last.text) ? `${lead}${first.text.replace(/\s*2>&1$/, "").replace(/^(\w+=\S*\s+)+/, "")}`
+    : `${lead}o=$(${first.text}) || { printf '%s\\n' "$o" | ${joined(parts.slice(from + 1))}; exit 1; }`;
+}
+
+// What the PRD's own commands lose: { problem } once for the same commands, then { note }, a line for the report. A word
+// this reads wrongly then holds nothing up; where it cannot be kept that it was said, it is only a line at once.
+function lostCodes({ file, prd }, dir, id) {
+  const commands = Array.isArray(prd.feedbackCommands) ? prd.feedbackCommands.filter((c) => typeof c === "string") : [];
+  const lost = commands.map((command) => ({ command, kept: keepsCode(command) })).filter((c) => c.kept);
+  if (!lost.length) return {};
+  const names = lost.map((c) => `\`${c.command}\``).join(", "), told = join(dir, "banker-feedback.json"), said = JSON.stringify(lost.map((c) => c.command));
+  const note = `남은 것으로 보고에 적음: 피드백 명령이 시험의 종료 코드를 잃어 떨어진 시험도 통과로 나올 수 있음. ${names}\n`;
+  if (JSON.stringify(readJson(told)) === said) return { note };
+  try { writeFileSync(told, said); } catch { return { note }; }
+  return { problem: { why: `PRD 의 feedbackCommands 가 시험의 종료 코드를 잃어, 떨어진 시험도 \`omc ralph verify\` 를 통과함: ${names}`,
+    todo: `${file} 의 feedbackCommands 를 이렇게 바꾼다.\n${lost.map((c) => `- \`${c.command}\` 대신 \`${c.kept}\``).join("\n")}
+\`omc ralph verify --session ${id}\` 를 돌린다. 바꾼 명령은 기준선에 없어 실패가 모두 새 것으로 나온다. 이번 작업이 만든 실패는 고치고 검토를 다시 받는다. 시작 전 기록에도 있던 실패만 남았을 때만 \`omc ralph verify --write-baseline --session ${id}\` 로 기준선을 다시 적는다. closeout 이 없다는 줄은 아직 풀지 않는다.` } };
+}
+
 export function main(argv, env) {
   const repo = argv[0] && resolve(argv[0]), dir = repo ? sessionDir(repo, env) : "", id = env.CLAUDE_CODE_SESSION_ID;
   if (argv.length !== 1 || !dir) return ["사용법: Claude Code 안에서 node ralph-signoff.mjs <저장소>", 2];
@@ -211,13 +279,15 @@ export function main(argv, env) {
   // Without ralph's own start, a front-qa run began when it copied its review rules, and its plan was reviewed after that.
   const started = startOf(dir), since = started || changedAt(join(repo, ".omc", "plans", RULES));
   if (!since) return [refused({ why: "이 세션에서 ralph 를 시작한 기록(ralph-state.json)이 없음. cancel 을 먼저 불렀으면 남지 않음" }, repo, id), 1];
+  const { problem: lost, note = "" } = lostCodes(found, dir, id);
+  if (lost) return [refused(lost, repo, id), 1];
   const reviews = readReviews({ codex: false, since, env, planned: !started }), last = reviews?.after.pop();
-  if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${next(id, repo)}`, 0];
+  if (found.prd.userStories.every((s) => s.architectVerified === true && reviews?.stories.includes(s.id))) return [`검토 승인이 이미 적혀 있음(OMC 의 Stop 훅이 이야기마다 받음)\n${note}${next(id, repo)}`, 0];
   const seat = last && { by: last.label, verdict: last.line, held: last.line ? "" : "판정 줄 없음", at: last.at };
   const review = lastProblem(seat, lastChange(repo, baseOf(repo, "", since), true)), problem = openStories(found, review, seat) || (review && { why: review });
   if (problem) return [refused(problem, repo, id), 1];
   sign(found);
-  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${watched(last, repo)}${next(id, repo)}`, 0];
+  return [`검토 승인을 적음: ${found.prd.userStories.map((s) => s.id).join(", ")}. 근거: ${last.label} 의 판정 줄 "${last.line}"\n${watched(last, repo)}${note}${next(id, repo)}`, 0];
 }
 
 const ranAs = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };

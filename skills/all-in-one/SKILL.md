@@ -359,8 +359,10 @@ criteria → Step-7 reviewer verification → Step-7.5 deslop → Step-7.6 regre
   does not say. Infer it from repo signals (CI config, test depth, published
   package metadata) and put it in the handoff; let ralph ask only when the
   signals conflict.
-- **Give ralph feedback commands that print only failures.** OMC 5.6.1's
-  `omc ralph verify` fingerprints *every* output line of each feedback command,
+- **Give ralph feedback commands that keep the test's exit code.** `omc ralph
+  verify` takes exit 0 as a pass and reads no output then, so never pipe a test
+  straight into a filter and never append `|| true`: a failing test then passes.
+  Output still matters: OMC 5.6.1 fingerprints *every* output line of each command,
   and normalizes only durations written as `<number><unit>`, timestamps, `/tmp`
   paths and hex ids. A line that changes between runs or when a story adds
   tests therefore reads as a NEW failure: node:test's default reporter prints
@@ -368,9 +370,10 @@ criteria → Step-7 reviewer verification → Step-7.5 deslop → Step-7.6 regre
   change at all. In the handoff, tell ralph to set the PRD's `feedbackCommands`
   **before it records the baseline** to forms whose output is constant on
   success and names each failure — for node:test,
-  `FORCE_COLOR=0 NODE_NO_WARNINGS=1 node --test --test-reporter=dot 2>&1 | grep -Ev '^[.X]+$'`
+  `o=$(FORCE_COLOR=0 NODE_NO_WARNINGS=1 node --test --test-reporter=dot 2>&1) || { printf '%s\n' "$o" | grep -Ev '^[.X]+$'; exit 1; }`
   (the two variables keep color codes from slipping past the filter and
-  warnings with a process id out of the output; adapt the form on Windows);
+  warnings with a process id out of the output; on Windows, where `cmd` runs it,
+  plain `node --test --test-reporter=dot`);
   keep build/lint commands that are silent on success. If the gate still flags
   only such lines, fix the commands and re-record ralph's baseline on the
   current tree (`omc ralph verify --write-baseline`) — the pre-change record

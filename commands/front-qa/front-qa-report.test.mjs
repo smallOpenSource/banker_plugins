@@ -457,6 +457,31 @@ test("passes 만 빠졌으면 적을 파일과 다시 돌릴 명령을 내고, �
   refuses(late.signoff(), /\[보고에 옮길 까닭\] 검토 승인을 prd\.json 에 적지 못함: 구현을 본 검토자가 없음/);
 });
 
+// 2026-12-29 ultra-init 의 실제 세션: 이 꼴에 `|| true` 까지 붙어 떨어진 시험이 ralph 의 확인을 지나갔다.
+test("종료 코드를 잃는 피드백 명령은 승인을 적기 전에 한 번 돌려보내고, 그대로면 보고에 적을 줄로 냄", () => {
+  const p = project({ seats: SEATS }), prd = join(p.state, "prd.json"), lossy = "node --test 2>&1 | grep -Ev '^[.X]+$' || true";
+  const write = (...feedbackCommands) => put(prd, JSON.stringify({ project: "p", userStories: [STORY], feedbackCommands }));
+  write("npm run build", lossy);
+  const r = p.signoff();
+  refuses(r, /^적지 않음: PRD 의 feedbackCommands 가 시험의 종료 코드를 잃어/);
+  const kept = process.platform === "win32" ? "node --test" : `o=$(node --test 2>&1) || { printf '%s\\n' "$o" | grep -Ev '^[.X]+$'; exit 1; }`;
+  assert.ok(r.out.includes(`\n- \`${lossy}\` 대신 \`${kept}\`\n`), r.out);
+  assert.match(r.out, /`omc ralph verify --session session-1`[^\n]*시작 전 기록에도 있던 실패만 남았을 때만 `omc ralph verify --write-baseline --session session-1`/);
+  const same = p.signoff();
+  assert.equal(same.rc, 0, "같은 명령으로 두 번 막지 않음");
+  assert.ok(same.out.includes(`남은 것으로 보고에 적음: 피드백 명령이 시험의 종료 코드를 잃어`) && same.out.includes(lossy), same.out);
+  write("npm run build", kept);
+  const good = p.signoff();
+  assert.equal(good.rc, 0);
+  assert.doesNotMatch(good.out, /피드백 명령/);
+  write("npm test | tail -5");
+  refuses(p.signoff(), /종료 코드를 잃어/);
+  for (const odd of ["npm test", [1, null], undefined]) {
+    put(prd, JSON.stringify({ project: "p", userStories: [STORY], feedbackCommands: odd }));
+    assert.equal(p.signoff().rc, 0);
+  }
+});
+
 // 실제 답들. 판정을 "판정:" 줄로만 내면 판정 줄 없음으로 읽었다.
 test("한국어 판정 줄도 읽되, 승인은 낱말만 있을 때이고 막는 판정은 놓치지 않음", () => {
   const said = [["참고뿐\n\n판정: APPROVE\n\nblocker: 없음", "판정: APPROVE", true], ["**판정: APPROVE.**", "**판정: APPROVE.**", true], ["## 판정: APPROVE (blocker 0건)", "## 판정: APPROVE (blocker 0건)", true],
