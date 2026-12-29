@@ -19,6 +19,7 @@
  *   raw.md     the diff and the parts alone (the source-independent seat's input)
  *   unsent.md  the new files left out, one per line as git lists them
  *   seat-<i>.md, si-seat.md  the whole instruction of each internal seat (seat-files.mjs)
+ *   seen.md    what the seats are shown, for the report (seat-seen.mjs)
  *   run.md     the id, base, repo and short part's byte length of this prepare (send refuses a folder without
  *              it; split cuts only after the short part)
  * The diff comes from a copy of the real index (its staging, sparse checkout and racy entries as
@@ -40,6 +41,7 @@ import { fileURLToPath } from "node:url";
 import { scan } from "./payload-scan.mjs";
 import { Stop as RunStop, isFile, spawnFiles } from "./run-folder.mjs";
 import { MIN_AGENTS, SI_WHY, headOf, isSeatFile, layout, partsOf, promptOf, rawOf, seatText, withDocOnly } from "./seat-files.mjs";
+import { SEEN, authorIn, authorTodo, treeOf, withoutNotes } from "./seat-seen.mjs";
 import { which } from "./seat-spawn.mjs";
 import { removeFile } from "./remove-tree.mjs";
 
@@ -48,7 +50,7 @@ const GIT_TIMEOUT_MS = 120000;
 const FILE_CAP = 64 * 1024 * 1024;
 const FOLD_PAST = 100;
 const WIN = process.platform === "win32";
-const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", "run.md"];
+const OUTPUTS = ["prompt.md", "raw.md", "unsent.md", SEEN, "run.md"];
 
 export class Stop extends RunStop {
   constructor(code, message, detail = []) {
@@ -304,7 +306,7 @@ function ownGitDir(git, top) {
 
 // The repo's top and a git on it. git from the top must find the repo git found from --repo: core.worktree pointing
 // elsewhere would have it find another repo there (or none).
-function topLevel(repo, env, cwd) {
+export function topLevel(repo, env, cwd) {
   const first = gitAt(repo, env, cwd);
   const r = first(["rev-parse", "--show-toplevel", "--absolute-git-dir"], { ok: [0, 128] });
   if (r.status !== 0) throw new Stop("not-a-repo", `git 저장소가 아니다: ${repo}`, [firstLine(r.stderr)]);
@@ -527,7 +529,7 @@ function repoRel(top, full) {
 }
 
 // A file, gate or review part under its `=== <kind> <name>` line: the path from the repo root
-// when it is inside the repo, else its file name alone.
+// when it is inside the repo, else its file name alone. The author's word in a gate record stays out, and the line says so.
 function fileUnit(ctx, u) {
   const full = resolve(ctx.top, u.path);
   const rel = repoRel(ctx.top, full);
@@ -535,14 +537,16 @@ function fileUnit(ctx, u) {
   if (inside && throughLink(ctx.top, rel)) throw new Stop("file", `${u.kind} 의 파일이 링크이거나 링크 폴더 아래에 있다: ${u.path}`);
   const buf = readPart(full, (why) => new Stop("file", why ? `${u.kind} 의 파일을 읽을 수 없다(${why}): ${u.path}` : `${u.kind} 의 파일이 일반 파일이 아니다: ${u.path}`));
   if (buf.includes(0)) throw new Stop("file", `${u.kind} 의 파일이 바이너리다: ${u.path}`);
-  return Buffer.concat([Buffer.from(`=== ${u.kind} ${inside ? rel : basename(full)}\n`), withNewline(buf)]);
+  const { body, notes } = withoutNotes(buf);
+  return Buffer.concat([Buffer.from(`=== ${u.kind} ${inside ? rel : basename(full)}${notes ? `(저자가 적은 reported 줄 ${notes}개는 싣지 않음)` : ""}\n`), withNewline(body)]);
 }
 
 const unitOf = (ctx, u) => (u.kind === "range" ? rangeUnit(ctx, u) : fileUnit(ctx, u));
 
-function writeOutputs(dir, { prompt, raw, unsent, run }) {
+function writeOutputs(dir, { prompt, raw, unsent, seen, run }) {
   writeFileSync(join(dir, "raw.md"), raw, { mode: 0o600 });
   writeFileSync(join(dir, "unsent.md"), unsent, { mode: 0o600 });
+  writeFileSync(join(dir, SEEN), JSON.stringify(seen), { mode: 0o600 });
   const tmp = join(dir, `.prompt-${process.pid}.md`);
   writeFileSync(tmp, prompt, { mode: 0o600 });
   renameSync(tmp, join(dir, "prompt.md"));
@@ -595,9 +599,10 @@ function rootRuleFiles(top) {
   return found.filter((f, i) => found.findIndex((x) => x.file === f.file) === i);
 }
 
-function missingRuleFiles(ctx, spec, tree, found) {
+const diffNames = (ctx, tree) => zList(ctx.git(["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", tree, "--"], { index: ctx.idx }).stdout);
+
+function missingRuleFiles(ctx, spec, inDiff, found) {
   if (!found.length) return [];
-  const inDiff = zList(ctx.git(["diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", tree, "--"], { index: ctx.idx }).stdout);
   const listed = spec.map((u) => repoRel(ctx.top, resolve(ctx.top, u.path))).filter(Boolean);
   // 128: a linked name that leads into a submodule. Naming files never stops prepare.
   const ignored = zList(ctx.git(["check-ignore", "-z", "--stdin"], { index: ctx.idx, input: `${found.map((f) => f.file).join("\0")}\0`, ok: [0, 1, 128] }).stdout);
@@ -619,6 +624,15 @@ function authorPaths(top, list) {
     if (!isFile(full)) throw new Stop("file", `--author-file 은 있는 파일의 경로다: ${String(p).slice(0, 120)}`);
     return full;
   });
+}
+
+// The work tree the seats are to judge, for the report; null when it cannot be read, which stops nothing.
+function treeNow(ctx, spec) {
+  try {
+    return treeOf({ ...ctx, index: ctx.idx }, baseTree(ctx.git, "auto"), spec.filter((u) => u.kind === "review").map((u) => u.path));
+  } catch {
+    return null;
+  }
 }
 
 // A seat of the last iteration that this layout has no place for would be a lost seat.
@@ -664,13 +678,15 @@ export function buildPayload(o) {
     const { raw, unsent, docOnly } = assemble(ctx, spec, tree);
     const short = docOnly ? withDocOnly(given, id) : given;
     const found = rootRuleFiles(top);
-    const rules = missingRuleFiles(ctx, spec, tree, found);
+    const names = diffNames(ctx, tree);
+    const rules = missingRuleFiles(ctx, spec, names, found);
+    const author = authorIn(spec, names, raw);
     const prompt = Buffer.concat([short, raw, Buffer.from(`</review-data id="${id}">\n`)]);
     const markers = markerCount(prompt, id);
     if (markers !== 2) throw new Stop("markers", `표지가 두 줄이 아니다(${markers}줄). id 를 바꿔 short.md 를 다시 쓴다`);
     const seats = writeSeats(o, { dir, id, top, short, rules: found, gated: spec.some((u) => u.kind === "gate"), docOnly });
-    writeOutputs(dir, { prompt, raw, unsent, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
-    const todo = [rules.length ? ruleFilesTodo(rules) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
+    writeOutputs(dir, { prompt, raw, unsent, seen: { author, tree: treeNow(ctx, spec) }, run: `id ${id}\nbase ${base}\ntree ${tree}\nrepo ${top}\nshort ${short.length}\nshortsha ${sha256(short)}\nsession ${sessionOf(env)}\n${o.noGates ? `nogates ${o.noGates}\n` : ""}` });
+    const todo = [rules.length ? ruleFilesTodo(rules) : null, author.length ? authorTodo(author) : null, answersTodo(o.prior)].filter(Boolean).join("\n");
     return { bytes: prompt.length, markers, scan: scan(prompt.toString("utf8")), unsent: String(unsent).split("\n").filter(Boolean).length,
       ...seats, missingRuleFiles: rules.map((f) => f.file), ...(todo ? { todo } : {}) };
   } finally {

@@ -171,6 +171,9 @@ test("what blocks in every round, for every seat: a broken sentence of the reque
   assert.match(PREAMBLE, /\(1\) 사용자 요청, 수용 기준, 저장소 문서의 문장을 어긴 것\.[^]*\(2\) 어긴 문장이 없어도 데이터 손실, 보안 문제, 받기로 한 입력에서 나는 크래시나 멈춤/);
   assert.match(PREAMBLE, /\(1\)과 \(2\)는 몇 번째 반복에서 처음 보아도 blocker 다\./);
   assert.match(PREAMBLE, /두 문장이 부딪쳐 함께 지킬 수 없는 자리에서 한쪽을 지켰으면, \(2\)가 아닌 한 참고다\./, "a conflict excuses no data loss");
+  // A to-do CLI ended INCONCLUSIVE after 5 rounds: each blocked on one more value put into todo.json by hand (the greatest safe integer as an id).
+  assert.match(PREAMBLE, /이 프로그램만 읽고 쓰는 자료 파일에 이 프로그램이\(앞 판도 포함\) 스스로 쓰지 않는 값을 손으로 넣었을 때만 나는 결과는, \(1\)이든 \(2\)든 [^.]*그런 파일\(예: 깨진 파일\)을 말할 때만 blocker 이고, 그 밖은 참고다\./);
+  assert.match(PREAMBLE, /보안 문제, 그 뒤의 정상 명령 한 번으로 이미 있던 자료의 전체나 대부분을 말없이 잃는 때, 밖에서 받는 입력\(가져오기, 업로드, 네트워크, 다른 프로그램이 쓰는 파일, 사람이 고치라고 둔 설정 파일\)에는 이 예외를 쓰지 않는다\./);
   assert.match(PREAMBLE, /blocker 하나를 찾았다고 멈추지 않는다\. 기준마다 바뀐 줄을 끝까지 보고, 찾은 blocker 를 이번 답에 모두 낸다\./);
   assert.match(TEST_AGAIN, /이 제한은 시험의 약점에만 쓴다\. [^.]*문장을 실제로 어긴 것과 위 \(2\)의 것은 처음 본 자리라도 blocker 다\.$/);
   const w = world(t);

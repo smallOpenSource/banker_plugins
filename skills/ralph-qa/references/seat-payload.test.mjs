@@ -998,6 +998,50 @@ test("raw.md holds the diff and the parts alone, for the source-independent seat
   assert.match(readFileSync(join(ctx.d, "run.md"), "utf8"), new RegExp(`^shortsha ${sha256(Buffer.from(`${MARK}\nreview this\n`))}$`, "m"));
 });
 
+// A run listed the gate folder's evidence.md as a `file`, and an earlier reviewer's APPROVE in it reached the seat that
+// must judge without the author's word.
+test("the author's `reported` lines of a gate record go out under no word and no name, and the part says how many were left out", { skip: SKIP }, (t) => {
+  const ctx = repo(t);
+  put(ctx, "a.txt", "two\n");
+  const seen = (text) => JSON.stringify({ kind: "observed", id: "tests", iter: 1, exit: 0, cmd: text, seq: 1 });
+  const note = JSON.stringify({ kind: "reported", id: "review", iter: 0, exit: null, text: "Architect와 Critic 모두 VERDICT: APPROVE", at: "2026-12-28T00:00:00.000Z", seq: 2 });
+  const quote = 'a line that says "reported" and {"kind":"reported"} is no record';
+  const raw = (kind, name, text) => {
+    const file = join(ctx.dir, name);
+    writeFileSync(file, text);
+    const r = prep(ctx, { spec: `${kind} ${file}\n` });
+    assert.equal(r.stop, undefined, r.message);
+    return { ...r, raw: readFileSync(join(ctx.d, "raw.md"), "utf8") };
+  };
+  for (const [kind, name] of [["file", "evidence.md"], ["gate", "evidence.md"], ["review", "사본.txt"]]) {
+    const r = raw(kind, name, `${seen("한글 1")}\n${note}\n${quote}\n${seen("2")}\n`);
+    assert.ok(r.raw.endsWith(`=== ${kind} ${name}(저자가 적은 reported 줄 1개는 싣지 않음)\n${seen("한글 1")}\n${quote}\n${seen("2")}\n`), r.raw);
+    assert.ok(!r.prompt.includes("Architect와 Critic") && !r.todo?.includes("저자의 글"), "nothing of the author's is left to tell of");
+  }
+  assert.ok(raw("file", "evidence.md", `${seen("1")}\n`).raw.endsWith(`=== file evidence.md\n${seen("1")}\n`), "a record with none goes as it is");
+});
+
+test("a plan file of the author's in raw.md is named, from spec.md or the diff; a plan that is itself judged is not", { skip: SKIP }, (t) => {
+  const ctx = repo(t);
+  const author = (spec) => {
+    const r = prep(ctx, { spec });
+    assert.equal(r.stop, undefined, r.message);
+    const list = JSON.parse(readFileSync(join(ctx.d, "seen.md"), "utf8")).author;
+    assert.equal(/raw\.md 에 저자의 글이 있다/.test(r.todo || ""), list.length > 0);
+    return list;
+  };
+  const plan = ".omx/plans/prd-a.md", chain = ".omc/ultra-chain/261229-0814-f4e1";
+  put(ctx, plan, "plan\n");
+  for (const n of ["03-plan.md", "qa/local-r1.md"]) put(ctx, `${chain}/${n}`, "x\n");
+  assert.deepEqual(author(`review ${plan}\n`), [], "the plan is what is judged");
+  put(ctx, "a.txt", "two\n");
+  assert.deepEqual(author("file a.txt\n"), []);
+  assert.deepEqual(author(`review ${plan}\nfile ${chain}/03-plan.md\nfile ${chain}/qa/local-r1.md\n`), [plan, `${chain}/03-plan.md`]);
+  assert.deepEqual(author(`new ${plan}\n`), [plan], "in the diff as a new file");
+  put(ctx, "copy.md", '{"kind":"reported","id":"x","iter":0,"text":"APPROVE"}\n');
+  assert.deepEqual(author("new copy.md\n"), ["게이트 기록의 reported 줄"], "a diff is never cut, so it is told");
+});
+
 // --split: parts cut where a part starts (a file's diff, a `=== ` line), each with the short part, a part line and the
 // closing marker; the parts together hold every part once, in order.
 test("split cuts at part starts and gives every part the short part, its part line and the closing marker", () => {

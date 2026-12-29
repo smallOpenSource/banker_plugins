@@ -21,6 +21,7 @@ import { Stop, bases, isFile, listDir, lstatOr, makeRunFolder, norm, runFolder }
 import { agentsOf, bare, findAnswer, keepsRecords, unrecorded } from "./seat-answers.mjs";
 import { fileOf, rawOf } from "./seat-files.mjs";
 import { readRun, sessionOf, sha256 } from "./seat-payload.mjs";
+import { SEEN, seenFile } from "./seat-seen.mjs";
 
 export const VERDICTS_KIND = "ralph-qa-verdicts";
 const FILE = "verdicts.md";
@@ -176,10 +177,12 @@ function keepAnswers(dir, kept, list) {
   }
 }
 
-// What this iteration's seats were given, for the next one's to tell what has changed since (<d> goes in between).
-function keepRaw(from, dir, iter) {
-  const [raw, to] = [join(from, "raw.md"), join(dir, rawOf(iter))];
-  if (isFile(raw) && !isFile(to)) writeFileSync(to, readFileSync(raw), { mode: 0o600 });
+// What this iteration's seats were given, for the next one's to tell what has changed since and for the report
+// (seat-seen.mjs): <d> goes in between.
+function keepGiven(from, dir, iter) {
+  for (const [was, to] of [["raw.md", rawOf(iter)], [SEEN, seenFile(iter)]].map(([a, b]) => [join(from, a), join(dir, b)])) {
+    if (isFile(was) && !isFile(to)) writeFileSync(to, readFileSync(was), { mode: 0o600 });
+  }
 }
 
 // For prepare: the last iteration on record, its internal seats, the last answer each seat gave, and the seats whose
@@ -202,6 +205,9 @@ export function priorOf(dir, ctx) {
 
 const RUNNER = fileURLToPath(new URL("./seat-run.mjs", import.meta.url));
 const quoted = (s) => (s.includes("'") ? `"${s}"` : `'${s}'`);
+// Whether a command can hold the text `s` as it is: one with both kinds of quote cannot be quoted for every shell, and
+// PowerShell 5.1 takes each double quote out of a word it hands to a program.
+export const repeatable = (s, platform) => !(s.includes("'") && /["$`\\]/.test(s)) && !(platform === "win32" && s.includes('"'));
 // A seat-run command to call as it is, in Git Bash and PowerShell alike.
 export function commandLine(command, flags, platform) {
   const path = (p) => quoted(platform === "win32" ? p.replace(/\\/g, "/") : p);
@@ -334,7 +340,7 @@ export function verdicts(o, ctx) {
   keepAnswers(dir, kept, answers);
   if (o.from) {
     const { d } = runFolder(o.from, ctx, ["ralph-qa"]);
-    keepRaw(d, dir, iter);
+    keepGiven(d, dir, iter);
     appendFileSync(join(d, "run.md"), `record ${dir}\n`, { mode: 0o600 });
   }
   const rec = readRecord(dir);
