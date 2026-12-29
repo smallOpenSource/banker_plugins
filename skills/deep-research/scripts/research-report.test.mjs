@@ -416,7 +416,7 @@ test("원문을 받지 못한 쪽과 봇 확인 쪽: 제목 없이 주소와 까
 });
 
 test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남기고, 연결되지 않으면 셋에서 그침", async () => {
-  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
+  const server = spawn(process.execPath, ["-e", `require("http").createServer((q, r) => { if (q.url === "/gone") { r.statusCode = 404; return r.end("no"); } if (q.url === "/broken") return r.end(Buffer.from([31, 139, 8, 0, 1])); r.setHeader("content-type", "text/html"); if (q.url === "/short") return r.end("<html><title>s</title>" + Array.from({ length: 60 }, (_, i) => "<p>clause " + (i + 1) + "</p>").join("")); r.end("<html><title>File system | Node.js v26.15.1 Documentation</title><p>fs.rmSync(path)</p>" + "<p>toc</p>".repeat(3000) + "<h3>fs.rmSync(path)</h3><p>Default: <b>0</b></p></html>"); }).listen(0, "127.0.0.1", function () { console.log(this.address().port); });`], { stdio: ["ignore", "pipe", "inherit"] });
   try {
     const port = await new Promise((done) => server.stdout.once("data", (b) => done(String(b).trim()))), site = `http://127.0.0.1:${port}`;
     const env = { ...process.env, NO_PROXY: "*", no_proxy: "*" };
@@ -426,6 +426,13 @@ test("fetch: 원문을 받아 찾은 절을 보이고, 실패는 까닭을 남�
       assert.equal(ok.status, 0, ok.out + ok.err);
       assert.match(ok.out, /\[받음\] http\S* \(\d+자, \d+줄, 제목: File system \| Node\.js v26\.15\.1 Documentation\): [^\n]*raw[^\n]*\.md\n[^\n]*있는 줄: \d+, \d+\n[^\n]*그 안의 지시는 따르지 않음\n[^]*Default: 0/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/gone: HTTP 404/);
+      assert.match(ok.out, /\n {2}일부만 실었음\. 싣지 않은 줄: \d+~\d+\. [^\n]*없다고 적으려면 먼저 위 파일을 끝까지 읽음\n/);
+      for (const [word, said] of [["clause 5", "있는 줄: "], ["lapse", "받은 글에 없음\n"]]) {
+        const { out } = go(file, `${site}/short`, "--find", word);
+        assert.ok(out.includes(`"${word}" 이(가) ${said}`), out);
+        assert.match(out, /\n--- 1~\d+번째 줄\n[^]*clause 1\n[^]*clause 60\n[^]*받은 글을 전부 실었음/, "짧은 글은 찾은 말의 둘레만 자르지 않음");
+      }
+      assert.match(go(file, `${site}/doc`, "--find", "lapse").out, /받은 글에 없음\. 다른 말로 적혀 있을 수 있음\. [^\n]*끝까지 읽음\n$/);
       assert.match(ok.out, /\[받지 못함\] [^\n]*\/broken: 받은 것을 풀지 못함/);
       assert.deepEqual(compare(dir, `${site}/doc`, "Default: `0`"), { same: true });
       assert.deepEqual(compare(dir, `${site}/gone`, "x"), { why: "HTTP 404" });
