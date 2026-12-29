@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { matters, untold } from './default-values.mjs';
-import { BODY, fetched, neverRead, noteOpened } from './open-log.mjs';
+import { BODY, fetched, isSearchPage, neverRead, noteOpened, parsed } from './open-log.mjs';
 import { answerOf, compare, fetchPages, textOf, titleFor } from './page-text.mjs';
 import { webFetched } from './web-log.mjs';
 
@@ -32,7 +32,6 @@ const METHOD = /^(?:독립 검증자 3명|독립 검증 아님[ .,:(-]+[^\s.,:(-
 const UNSURE = '확인 못함';
 const LENSES = ['정확성: 출처로 적은 쪽에 그 말이 정말 있는가', '출처 신뢰: 1차 자료인가, 지금도 맞는가', '반례: 반대되는 자료가 있는가'];
 const SEARCH = /^(?:됨|(?:일부 )?못 함[ .,:(-]+[^\s.,:(-])/;
-const ENGINE = /^(?:(?:www|m|html|lite|search|[a-z]{2})\.)?(?:google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.com|naver\.com|daum\.net|yandex\.[a-z.]+|baidu\.com|ecosia\.org|startpage\.com|brave\.com|kagi\.com)$/;
 const UNREAD = /검색 (?:결과|요약)(?:에만|에서만|만)|원문[^.]{0,8}(?:미확인|확인하지 못|열지 못|못 열)/;
 // 자료가 있는 줄 알면서 열지 않았다는 말. 본문이 잘린 것과 받은 오류는 들지 않는다
 const UNOPENED = /검색 (?:결과|요약)(?:(?:에|에서|로|으로)?만|에 따르면)|검색 요약의 |원문[^.]{0,12}(?:미확인|확인하지 (?:못|않))|(?:열지|열어 ?보지|열람하지)(?:는|도)? ?(?:않|못)|미열람|\b(?:not|never) open(?:ed)?\b|\bsearch (?:snippet|summary|result)s? only\b|\bonly (?:in|from|seen in) (?:the )?search\b/i;
@@ -56,17 +55,6 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const short = (s) => (s.length > 60 ? `${s.slice(0, 60)}...` : s);
 const bare = (url) => url.replace(/#.*$/, '').replace(/\/$/, '');
 const urlsIn = (s) => (s.match(/https?:\/\/[^\s|)>\]"'`,]+/g) ?? []).map((u) => u.replace(/[.;:]+$/, ''));
-
-function parsed(url) {
-  try { return /^https?:\/\/\S+$/.test(url) ? new URL(url) : null; } catch { return null; }
-}
-
-// 검색 엔진의 첫 화면이나 결과 쪽, 또는 사이트 안의 검색 결과 쪽
-function isSearchPage(u) {
-  if (['q', 'query', 'search_query', 'srsearch'].some((k) => u.searchParams.get(k))) return true;
-  if (u.hostname === 'api.github.com' && u.pathname.startsWith('/search/')) return true;
-  return ENGINE.test(u.hostname) && /^\/(?:(?:search|html|web)\/?)?$/.test(u.pathname);
-}
 
 // claim.votes 는 readVotes 가 넣은 { verdict, why, urls, by } 의 배열
 function votesOf(claim) {
@@ -589,7 +577,7 @@ function askForDefaults(dir, data, file, again) {
 // 받기 기록에 없고 WebFetch 로만 연 것은 세션 기록에서 본다. new 가 만든 폴더의 이름으로 이 조사의 것만 고른다
 function unreadIn(dir, data) {
   const dirs = [dir, ...fs.readdirSync(dir).filter((n) => n.startsWith('verify-')).map((n) => path.join(dir, n))], mark = path.basename(dir);
-  const opened = [...dirs.flatMap(fetched), ...(mark.startsWith(PREFIX) ? webFetched(process.env, mark) : [])].filter((o) => parsed(o.url) && !isSearchPage(parsed(o.url)));
+  const opened = [...dirs.flatMap(fetched), ...(mark.startsWith(PREFIX) ? webFetched(process.env, mark) : [])];
   const read = [...data.pages.filter(wasRead).map((p) => text(p.url)), ...judgedPages(data)].map((url) => ({ url, result: BODY }));
   return neverRead([...opened, ...read], [...failedPages(data).map((p) => text(p.url)), ...urlsIn(list(data.missed).map(text).join(' '))]);
 }
