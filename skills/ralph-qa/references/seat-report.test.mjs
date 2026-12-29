@@ -2,13 +2,13 @@
 // Run from the repo root: node --test skills/ralph-qa/references/seat-report.test.mjs
 import { strict as assert } from "node:assert";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { world } from "../../../scripts/test-fixtures/seat-world.mjs";
 import { exhausted } from "./gate-evidence.mjs";
-import { endOf, tally } from "./seat-report.mjs";
+import { endOf, nextStep, report as reportOf, tally } from "./seat-report.mjs";
 import { FILES_ONLY } from "./test-summary.mjs";
 
 const INNER = ["backbone#1(plan)", "backbone#2(critic)", "backbone-si#3(critic)"];
@@ -47,7 +47,7 @@ function judged(w, rounds, prompts = null) {
   rounds.forEach((r, k) => {
     const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}` }).json;
     const ids = r.map((v, i) => w.claude(`it${k}seat${i}`, prompts?.[i] ?? p.seats[i].prompt, [`답\nVERDICT: ${v}`]));
-    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), ...ids.flatMap((id, i) => ["--answer", `${INNER[i]}=${id}`])]).json.dir;
+    dir = w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k + 1), "--from", p.dir, ...ids.flatMap((id, i) => ["--answer", `${INNER[i]}=${id}`])]).json.dir;
   });
   return dir;
 }
@@ -132,6 +132,72 @@ function gates(w) {
   return { dir, call, judge, gate: (k, cmd = "git --version") => { call(["run", "--dir", dir, "--id", "tests", "--cmd", cmd, "--timeout", "30", "--iter", String(k)]); return judge(k); } };
 }
 
+// A run that had spent --max fixed one more file and ran the gate again: its report said (판정 시점과 같음) of a tree no seat had seen.
+test("a file changed after the last verdict is named, and the gate line no longer says it is the judged tree", (t) => {
+  const w = world(t);
+  const g = gates(w);
+  const v = judged(w, [[A, A, A]]);
+  g.gate(1);
+  const report = (...more) => w.run(["report", "--dir", v, "--runtime", "claude", ...(more.length ? more : ["--gates", g.dir, "--cleaned", "x"])]).json.text;
+  const told = (text) => text.filter((l) => l.includes("좌석이 보지 않은 변경"));
+  const same = report();
+  assert.deepEqual(told(same), []);
+  assert.ok(same.some((l) => l.endsWith("(판정 시점과 같음)")));
+  // a commit of what the seats saw, and what OMX writes for itself, are no change
+  mkdirSync(join(w.repo, ".omx", "state"), { recursive: true });
+  writeFileSync(join(w.repo, ".omx", "state", "s.json"), "{}\n");
+  w.git("commit", "-qam", "work");
+  assert.equal(report("--no-gates", "x"), undefined, "sent back once for the gates on record");
+  assert.deepEqual(told(report("--no-gates", "x")), []);
+  writeFileSync(join(w.repo, "a.txt"), "three\n");
+  writeFileSync(join(w.repo, "새 파일.txt"), "new\n");
+  g.gate(2);
+  const line = "좌석이 보지 않은 변경 있음: a.txt, 새 파일.txt — 반복 1 의 좌석이 입력을 받은 뒤 바뀜";
+  const text = report();
+  assert.deepEqual(told(text), [line]);
+  assert.equal(text.indexOf(line), text.findIndex((l) => l.startsWith("판정: APPROVE")) - 1, "right before the end word, an APPROVE too");
+  assert.ok(text.some((l) => l.startsWith("게이트(관측): 반복 2,") && l.endsWith("(마지막 gate 때와 같음, 좌석이 본 것과 다름)")));
+  assert.ok(!text.some((l) => l.includes("판정 시점과 같음")));
+  assert.deepEqual(told(report("--no-gates", "x")), [line], "without gates too");
+  writeFileSync(join(w.repo, "a.txt"), "one\n");
+  rmSync(join(w.repo, "새 파일.txt"));
+  assert.deepEqual(told(report("--no-gates", "x")), ["좌석이 보지 않은 변경 있음: a.txt — 반복 1 의 좌석이 입력을 받은 뒤 바뀜"], "taken back to before the work");
+  rmSync(join(v, "seen-1.md"));
+  const none = report("--no-gates", "x");
+  assert.deepEqual([told(none), none[none.length - 1]], [[], "알림: 반복 1 의 좌석이 본 작업 트리의 기록이 없거나 저장소를 읽지 못해(기록은 verdicts --from 이 남김) 그 뒤에 바뀐 파일이 있는지 확인하지 못함"]);
+});
+
+test("a file under review outside the diff is held too, and an output of the run that went with its folder is not", (t) => {
+  const w = world(t);
+  const [doc, out] = ["doc.md", "out.md"].map((n) => join(w.dir, n));
+  for (const f of [doc, out]) writeFileSync(f, "x\n");
+  const p = w.prepare([], { spec: `review ${doc}\nreview ${out}\n` });
+  p.json.seats.forEach((s, i) => w.claude(`doc${i}`, s.prompt, [`답\nVERDICT: ${A}`]));
+  const { dir } = w.run(["verdicts", "--iter", "1", "--from", p.d]).json;
+  rmSync(out);
+  const told = () => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.filter((l) => l.includes("좌석이 보지 않은 변경"));
+  assert.deepEqual(told(), []);
+  writeFileSync(doc, "y\n");
+  assert.deepEqual(told(), [`좌석이 보지 않은 변경 있음: ${doc} — 반복 1 의 좌석이 입력을 받은 뒤 바뀜`]);
+});
+
+test("the author's plan in raw.md costs the framing mark by itself, whichever round it was in", (t) => {
+  const w = world(t);
+  mkdirSync(join(w.repo, ".omx", "plans"), { recursive: true });
+  writeFileSync(join(w.repo, ".omx", "plans", "prd-a.md"), "plan\n");
+  const round = (k, spec, dir) => {
+    const p = w.prepare(dir ? ["--verdicts", dir] : [], { id: `a1b2c3d${k}`, spec });
+    p.json.seats.forEach((s, i) => w.claude(`it${k}seat${i}`, s.prompt, [`답\nVERDICT: ${A}`]));
+    return w.run(["verdicts", ...(dir ? ["--dir", dir] : []), "--iter", String(k), "--from", p.d]).json.dir;
+  };
+  const axis = (dir) => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x"]).json.text.find((l) => l.startsWith("독립성 축"));
+  const dir = round(1, "file README.md\n");
+  assert.match(axis(dir), /프레이밍 ✅/);
+  round(2, "file .omx/plans/prd-a.md\n", dir);
+  round(3, "", dir);
+  assert.match(axis(dir), /프레이밍 ⬜\(반복 2 의 raw\.md 에 저자의 글이 실림: \.omx\/plans\/prd-a\.md\) \//);
+});
+
 test("external seats and gates: the contract's lines from the flags and the gate block as it was written", (t) => {
   const w = world(t);
   const v = judged(w, [[A, A, A]]);
@@ -198,7 +264,9 @@ test("a placeholder left as it stood stops the report, with the command to call 
   assert.match(report("--gates", g.dir, "--cleaned", "<게이트 기록 폴더의 정리>").message, /<게이트 기록 폴더의 정리> 자리에 실제 값을 넣어 다시 부른다/);
   assert.match(report("--no-gates", "<까닭>").message, /--no-gates 의 <까닭>/);
   assert.match(report("--gates", "<g>").message, /--gates 의 <g>\. <g> 자리에 실제 값을/);
-  assert.match(report("--no-gates", "Map<K> 의 타입만 고침, 3 < 5").end, /^APPROVE/, "no placeholder");
+  const typed = () => report("--no-gates", "Map<K> 의 타입만 고침, 3 < 5");
+  assert.match(typed().message, /게이트를 돌린 기록이 있다/, "no placeholder: what is asked about is the gate run");
+  assert.match(typed().end, /^APPROVE/);
 });
 
 test("a caller's plan and its cost limit stand on top of the text, and a plan that is not there stops the report", (t) => {
@@ -213,6 +281,11 @@ test("a caller's plan and its cost limit stand on top of the text, and a plan th
   assert.equal(codex.text[0], `계획: banker 대체 절차(spawn_agent 에 agent_type 없음), 2회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`);
   assert.match(codex.text[1], /^프로브\(관측\)/, "Codex's ralph asks for no limit");
   assert.equal(readFileSync(codex.file, "utf8"), `${codex.text.join("\n")}\n`);
+  // a Codex run put both paths into --plan-by as well, and the line named each of them twice
+  const line = (by) => report("codex", ...both, "--plan-by", by).text[0];
+  assert.equal(line(`계획: banker 대체 절차, 1회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`), `계획: banker 대체 절차, 1회차 합의, ${at("prd-a.md")}, ${at("test-spec-a.md")}`);
+  assert.equal(line(`1회차 합의(${at("prd-a.md")})`), `계획: 1회차 합의(${at("prd-a.md")}), ${at("test-spec-a.md")}`, "only the path already there is left out");
+  assert.equal(line(`${at("prd-a.md")}.bak 에서 옮김`), `계획: ${at("prd-a.md")}.bak 에서 옮김, ${at("prd-a.md")}, ${at("test-spec-a.md")}`, "a longer path is another file");
   assert.match(report("claude", "--plan", at("gone.md")).message, /--plan 의 파일이 없다: [^\n]*gone\.md/);
   assert.equal(report("claude", "--plan-by", "x").stop, "seat-verdict");
 });
@@ -321,6 +394,7 @@ test("--unproven lifts one external dissent of one iteration, and nothing else",
   for (const flags of [["--unproven", INNER[1]], ["--unproven", `1=${INNER[1]}`], ["--unproven", CODEX], ["--unproven", `2=${CODEX}`], ["--unproven", "1=external:gemini(critic)"], ["--not-session", CODEX], ["--not-session", "backbone#9(plan)"], ["--split", "gemini=2"], ["--split", "codex=x"]]) {
     assert.equal(report(...flags).stop, "seat-verdict", flags.join(" "));
   }
+  assert.equal(report("--unproven", `1=${CODEX}`).stop, "not-over");
   assert.match(report("--unproven", `1=${CODEX}`, "--user-decides", "권한").text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 권한 — 내부 2\/3, 외부 0\/1, 미해소 blocker 1 이상\(backbone#2\(critic\)\)/);
 });
 
@@ -342,10 +416,107 @@ test("ITERATE with rounds left gives no report but the way on; what only the use
   assert.match(r.json.message, /반복 2\/5\)[^]*backbone-si#3\(critic\)[^]*사용자에게 고르게 하지 않고[^]*요청대로 좁혀 푼다\. 저자가 쓴 계획의 문장은 요청이 아니므로 좁혀도 계획 위반이 아니다[^]*--user-decides/);
   assert.match(r.json.next[0], /다음 반복\(3\)을 돈다/);
   assert.deepEqual(r.json.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
+  assert.ok(r.json.message.includes(join(v, "answer-2-backbone-si-3.md")), "with the answer that holds what is to be mended");
   const text = call("--user-decides", "운영 DB 접근 권한이 필요함").json;
   assert.equal(text.end, "ITERATE(사용자 결정 대기)");
   assert.match(text.text.join("\n"), /\n판정: ITERATE\(사용자 결정 대기\) — 운영 DB 접근 권한이 필요함 — 내부 2\/3[^\n]*\n {6}다음 행동: [^\n]*통과가 아니다\n/);
   assert.match(w.run(["report", "--dir", judged(w, [[A, A, A]]), "--runtime", "claude", "--no-gates", "x", "--user-decides", "y"]).json.end, /^APPROVE/);
+});
+
+test("--user-decides is taken only for a round that has been sent back with its blockers", (t) => {
+  const w = world(t);
+  const v = judged(w, [[A, A, I]]);
+  const call = (why) => w.run(["report", "--dir", v, "--runtime", "claude", "--no-gates", "x", "--user-decides", why]).json;
+  const first = call("권한이 필요함");
+  assert.deepEqual([first.stop, first.text], ["not-over", undefined]);
+  assert.match(first.message, /backbone-si#3\(critic\) 의 답 [^\n]*answer-1-backbone-si-3\.md[^\n]*받은 까닭\("권한이 필요함"\)은 blocker 마다 저자가 고칠 수 있는지 본 뒤에만[^\n]*같은 명령을 그대로 다시 부른다$/);
+  for (const none of ["없음", "해당 없음", "-", "None", "N/A.", "'없음'"]) assert.equal(call(none).stop, "not-over", none);
+  assert.equal(call("권한이 필요함").end, "ITERATE(사용자 결정 대기)");
+  const p = w.prepare(["--verdicts", v], { id: "b1b2c3d4" });
+  p.json.seats.forEach((s, i) => w.claude(`next${i}`, s.prompt, [`답\nVERDICT: ${i ? A : I}`]));
+  w.run(["verdicts", "--dir", v, "--iter", "2", "--from", p.d]);
+  assert.equal(call("권한이 필요함").stop, "not-over", "each round once");
+});
+
+test("없음 for a reason is a flag not given; words that hold it are kept", (t) => {
+  const w = world(t);
+  const v = judged(w, [[A, I, A], [A, A, A]]);
+  const report = (...flags) => w.run(["report", "--dir", v, "--runtime", "claude", ...flags]).json;
+  for (const none of ["없음", "-", "none"]) {
+    const r = report("--no-gates", none);
+    assert.deepEqual([r.stop, r.text], ["seat-verdict", undefined], none);
+    assert.ok(r.message.includes(`--no-gates 의 "${none}" 는 까닭이 아니다`), r.message);
+  }
+  const bare = report("--no-gates", "x");
+  const same = report("--no-gates", "x", "--author-tests", "없음", "--framing-broken", "해당 없음", "--same-issue", "없음.", "--sent", "-");
+  assert.deepEqual([same.end, same.text, same.todo], [bare.end, bare.text, bare.todo]);
+  assert.match(bare.todo, /`저자 시험` 이 미상이다/);
+  const plan = "해당 없음(계획 검토, 실행할 시험 없음)";
+  assert.ok(report("--no-gates", "없음을 확인하는 검토", "--author-tests", plan).text.includes(`저자 시험(신고, 게이트 증거 아님): ${plan}`));
+  const g = gates(w);
+  g.gate(1);
+  const gated = (cleaned) => report("--gates", g.dir, "--no-gates", "없음", "--cleaned", cleaned);
+  assert.match(gated("없음").todo, /`정리\(관측\)` 이 미상이다/);
+  assert.equal(gated("정리할 것 없음").todo, undefined);
+  assert.ok(gated("정리할 것 없음").text.includes("정리(관측): 정리할 것 없음"));
+});
+
+test("--same-issue is taken only from the third round on record; before it the way on is the next round", (t) => {
+  const w = world(t);
+  const report = (dir, ...flags) => w.run(["report", "--dir", dir, "--runtime", "claude", "--no-gates", "x", "--same-issue", "a.mjs:1 빈 입력", ...flags]).json;
+  const refused = (k) => `--same-issue 를 받지 않았다. 같은 이슈가 서로 다른 반복 3번에 나왔을 때만 쓰는데 판정이 기록된 반복은 ${k}회다`;
+  for (const rounds of [[[A, A, I]], [[A, A, I], [A, A, I]]]) {
+    const k = rounds.length, r = report(judged(w, rounds));
+    assert.deepEqual([r.stop, r.end, r.text], ["not-over", "ITERATE", undefined]);
+    assert.ok(r.message.includes(`(반복 ${k}/5). ${refused(k)}. `), r.message);
+    assert.match(r.next[0], new RegExp(`다음 반복\\(${k + 1}\\)을 돈다`));
+    assert.deepEqual(r.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "init", "prepare"]);
+  }
+  const third = report(judged(w, [[A, A, I], [A, A, I], [A, A, I]]));
+  assert.equal(third.end, "INCONCLUSIVE");
+  assert.match(third.text.join("\n"), /\n판정: INCONCLUSIVE — 같은 이슈 3번\(a\.mjs:1 빈 입력\) — /);
+  const passed = report(judged(w, [[A, A, A]]));
+  assert.match(passed.end, /^APPROVE/);
+  assert.ok(passed.text.includes(`알림: ${refused(1)}`), "said in the report too");
+});
+
+// PowerShell 5.1 takes a double quote out of a word it hands to a program, and what stood in it may fall apart into words.
+test("a command handed back on Windows holds no double quote: the author writes that value again", async (t) => {
+  const w = world(t);
+  const why = '사용자가 "게이트 없이" 라고 함';
+  const p = w.prepare(["--no-gates", why]);
+  p.json.seats.forEach((s, i) => w.claude(`quote${i}`, s.prompt, [`답\nVERDICT: ${i ? A : I}`]));
+  const v = w.run(["verdicts", "--iter", "1", "--from", p.d]).json.dir;
+  const next = (platform) => nextStep({ from: p.d }, { env: {}, platform }, v);
+  assert.ok(next("linux")[3].endsWith(`--no-gates '${why}'`), next("linux")[3]);
+  const [say, ...commands] = next("win32");
+  assert.ok(commands.length === 3 && commands.every((c) => !c.includes('"')), commands.join("\n"));
+  assert.ok(commands[2].endsWith("--no-gates '<까닭>'"), commands[2]);
+  assert.match(say, /<까닭> 에는 앞에서 준 --no-gates 의 까닭을 따옴표 없이 적는다$/);
+  const given = { dir: v, runtime: "claude", gates: "C:\\g\\ralph-qa-gates.abc", cleaned: '<g> 를 "호출자" 가 지움' };
+  const back = (platform) => reportOf(given, { env: {}, platform }).then(() => null, (e) => e.message);
+  assert.match(await back("linux"), /이 명령으로 다시 부른다: node /);
+  const told = await back("win32");
+  assert.ok(!told.includes("seat-run.mjs") && told.includes("<g> 는 C:/g/ralph-qa-gates.abc") && told.includes("따옴표 없이"), told);
+});
+
+test("--no-gates beside gates run in the same repo is sent back once, then told in the report", (t) => {
+  const w = world(t);
+  const report = (dir, ...flags) => w.run(["report", "--dir", dir, "--runtime", "claude", ...(flags.length ? flags : ["--no-gates", "문서 검토"])]).json;
+  const v = judged(w, [[A, A, A]]);
+  const g = gates(w), said = (r) => r.text.filter((l) => l.includes("게이트를 돌린 기록"));
+  assert.deepEqual(said(report(v)), [], "a gate folder with no run in it");
+  g.gate(1, "git no-such-command");
+  const first = report(v);
+  assert.equal(first.stop, "seat-verdict");
+  assert.ok(first.message.includes(`${g.dir}(tests 반복 1 fail)`) && /--gates '<그 폴더>'[^]*같은 명령을 그대로 다시 부른다$/.test(first.message), first.message);
+  assert.deepEqual(said(report(v)), [`알림: 이 저장소에서 게이트를 돌린 기록이 있으나 이 보고에 쓰지 않음(--no-gates): ${basename(g.dir)}(tests 반복 1 fail)`]);
+  const other = judged(w, [[A, A, A]]);
+  const file = join(g.dir, "evidence.md"), rec = readFileSync(file, "utf8");
+  writeFileSync(file, rec.replace(/"startedAt":"[^"]+"/, '"startedAt":"2026-01-01T00:00:00.000Z"'));
+  assert.deepEqual(said(report(other)), [], "an old folder left behind");
+  writeFileSync(file, rec.replace(/"cwd":"[^"]+"/, `"cwd":${JSON.stringify(w.home)}`));
+  assert.deepEqual(said(report(other)), [], "another repo's");
 });
 
 test("a record no report tells of stays with the way on, until a report or --force; one with no verdict goes", (t) => {

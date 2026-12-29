@@ -312,7 +312,7 @@ test("foreground Plan seats whose results show no id: from prepare to the report
   const two = w.prepare(["--no-gates", "문서 '검토'", "--verdicts", first.dir], { id: "b1b2c3d4" });
   say(two.json, 2, ["좋다\nVERDICT: APPROVE", "좋다\nVERDICT: APPROVE", "고쳤다\n- **시험 약점(참고):** t.mjs:3 은 종료 코드만 본다\nVERDICT: APPROVE"]);
   const second = recall(w, two.json.next[1], env).json;
-  assert.match(second.next[0], /고칠 것이 없거나 한도다[^\n]*report 에 --author-tests '/);
+  assert.match(second.next[0], /고칠 것이 없거나 한도다\. 파일을 더 고치지 않고 남은 blocker 는 보고에 적는다[^\n]*report 에 --author-tests '/);
   assert.deepEqual(second.next.slice(1).map((c) => /seat-run\.mjs' ([a-z]+)/.exec(c)[1]), ["cleanup", "report", "cleanup"]);
   assert.equal(recall(w, second.next[1], env).code, 0, "<d> goes first");
   const head = recall(w, second.next[2], env).json.text;
