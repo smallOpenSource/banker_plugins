@@ -22,7 +22,9 @@ Claude Code·Codex 양쪽의 python 기반 도구가 딛고 서는 **인터프�
 - 즉 이 스킬이 먼저 실행되어야 `docs-setup`이나 LSP 설치 스킬이 "어떤 python을 쓸지" 고민 없이 최신 버전을 찾을 수 있다.
 
 ## 0. 감지 (먼저, 추정 금지)
+`<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. Windows 의 Git Bash 에서 bash 블록을 쳐도 PowerShell 의 판정이 나온다.
 ```bash
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1" ;; *)   # Git Bash 로는 `py` 로만 부르는 Python 을 못 봄
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 P=$(command -v python3); V=$(python3 --version 2>&1) && V="$V, $P" || V="없음${P:+(자리는 있으나 실행되지 않음: $P. WindowsApps 의 것이면 스토어 스텁)}"
 echo "답에 그대로 옮길 줄: 설치 전 python3: $V"
@@ -37,25 +39,10 @@ X=$(tool pipx); U=$(tool uv)
 case "$PY $X $U" in *"($HOME/.local/bin/"*) case ":$OLD:" in *":$HOME/.local/bin:"*) ;; *) NO="$NO PATH" ;; esac ;; esac   # 있으나 이 세션의 PATH 에 없음
 S="Python ${PY:-없음}, pipx ${X:-없음}, uv ${U:-없음}"
 if [ -z "$NO" ]; then echo "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음. $S"; else echo "판정: 설치 필요 - 모자란 것만:$NO. $S"; fi
+;; esac
 ```
 ```powershell
-$PSVersionTable.PSVersion
-$p = @(Get-Command python3 -CommandType Application -ErrorAction SilentlyContinue)[0].Source; $v = if ($p) { cmd /c 'python3 --version 2>&1' }
-"답에 그대로 옮길 줄: 설치 전 python3: $(if (-not $p) { '없음' } elseif ($LASTEXITCODE -eq 0) { "$v, $p" } elseif ($p -like '*\WindowsApps\*') { "없음(스토어 스텁 $p)" } else { "실행되지 않음(종료 $LASTEXITCODE, $p)" })"
-$env:PYTHON_MANAGER_AUTOMATIC_INSTALL = 'false'   # py 가 없는 판을 내려받지 않게
-$py = @(foreach ($c in 'py -3.11', 'py -3.12', 'py -3.13', 'py -3.14', 'python', 'python3') {
-  $a = @(-split $c); $rest = @($a | Select-Object -Skip 1)
-  if ((Get-Command $a[0] -ErrorAction SilentlyContinue) -and "$(& $a[0] @rest --version 2>&1)" -match '^Python (3\.(\d+)\S*)' -and [int]$Matches[2] -ge 11) { "$($Matches[1]) ($c)" }
-})
-function Find-Tool($n) {
-  foreach ($c in $n, "$HOME\.local\bin\$n.exe") {
-    if ((Get-Command $c -ErrorAction SilentlyContinue) -and "$(& $c --version 2>$null)" -match '\d+(\.\d+)+') { return "$($Matches[0]) ($((Get-Command $c).Source))" }
-  }
-}
-$x = Find-Tool pipx; $u = Find-Tool uv
-$no = @(if (-not $py) { 'Python' }; if (-not $x) { 'pipx' }; if (-not $u) { 'uv' })
-$s = "Python $(if ($py) { $py -join ', ' } else { '없음' }), pipx $(if ($x) { $x } else { '없음' }), uv $(if ($u) { $u } else { '없음' })"
-if ($no) { "판정: 설치 필요 - 모자란 것만: $($no -join ' '). $s" } else { "판정: 이미 있음 - 아무것도 깔지 않고 rc 파일도 바꾸지 않음. $s" }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"
 ```
 - **`판정: 이미 있음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다.** 3.11 이 없고 3.12 나 3.13 이 있어도 같다. rc 파일과 기본 `python3` 을 바꾸지 않고 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리도 적고 변경은 "없음" 으로 적는다.
   - 사용자가 `--version` 을 주었거나 새로 깔라고 분명히 말한 때만 아래로 간다. `/banker:setup` 의 목록에서 이 항목을 고른 것은 그런 말이 아니다.

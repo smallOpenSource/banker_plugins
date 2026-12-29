@@ -10,6 +10,19 @@ function Invoke-Tool([string]$Tool, [string[]]$Rest) {
   $script:Out = @(& $Tool @Rest 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
   $script:Code = $LASTEXITCODE
 }
+# 이 스킬이 바꾼 것의 기록. configure.sh 의 record, recall 과 같은 파일이고, 남기지 못해도 실패로 보지 않음
+$script:Record = Join-Path $(if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }) 'banker/setup-sandbox.tsv'
+function Add-Record([string]$Step, [string]$Target, [string]$What, [string]$Undo) {
+  try {
+    [void][IO.Directory]::CreateDirectory((Split-Path $script:Record))
+    [IO.File]::AppendAllText($script:Record, (($Step, $Target, (Get-Date).ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture), $What, $Undo) -join "`t") + "`n", (New-Object Text.UTF8Encoding $false))
+  } catch { }
+}
+function Get-Record([string]$Step, [string]$Target) {
+  try { $lines = [IO.File]::ReadAllLines($script:Record) } catch { return }
+  foreach ($line in $lines) { $row = $line -split "`t"; if ($row.Count -eq 5 -and $row[0] -ceq $Step -and $row[1] -ceq $Target) { $found = $row } }
+  return $found
+}
 function Get-Last { if ($script:Out.Count) { return $script:Out[-1].Trim() } }
 function Test-Here([string]$Tool) { return [bool](Get-Command $Tool -CommandType Application -ErrorAction SilentlyContinue) }
 
@@ -81,9 +94,19 @@ function Set-Git {
   $run = "``git config --global --add safe.directory '*'``"
   if (-not (Test-Here 'git')) { Say "git safe.directory: 적지 않음(git 이 PATH 에 없음). git 을 깐 뒤 칠 명령: ``powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$($script:Self)`" git``"; return }
   Invoke-Tool 'git' @('config', '--global', '--get-all', 'safe.directory')
-  if ($script:Out -contains '*') { Say 'git safe.directory: 이미 모든 폴더(*)가 등록돼 있어 바꾸지 않음'; return }
+  if ($script:Out -contains '*') {
+    $old = Get-Record 'git' 'safe.directory'
+    if ($old) { Say "git safe.directory: 앞서 이 스킬이 $($old[3])(등록한 때: $($old[2])). 이번에는 바꾸지 않음. 되돌리는 명령: ``$($old[4])``" }
+    else { Say 'git safe.directory: 이미 모든 폴더(*)가 등록돼 있어 바꾸지 않음(이 스킬이 바꾼 기록은 없음)' }
+    return
+  }
   Invoke-Tool 'git' @('config', '--global', '--add', 'safe.directory', '*')
-  if ($script:Code -eq 0) { Say "git safe.directory: 모든 폴더(*)를 등록함($run, 종료 0)"; return }
+  if ($script:Code -eq 0) {
+    $undo = "git config --global --unset-all safe.directory '^[*]`$'"
+    Say "git safe.directory: 모든 폴더(*)를 등록함($run, 종료 0). 되돌리는 명령: ``$undo``"
+    Add-Record 'git' 'safe.directory' '모든 폴더(*)를 등록함' $undo
+    return
+  }
   $script:Failed = 1
   Say "git safe.directory: 적지 못함($run, 종료 $($script:Code), 오류: $(Get-Last))"
 }

@@ -22,7 +22,9 @@ Java LSP(`jdtls`) 등 Java 도구가 요구하는 JDK 21과 `JAVA_HOME`을 설�
 - 이 스킬은 JDK 설치·`JAVA_HOME` 확정까지만 담당하고, jdtls 자체 배포·`JDTLS_JVM_ARGS` 같은 힙 튜닝은 LSP 설치 스킬의 영역이다.
 
 ## 0. 감지 (먼저, 추정 금지)
+`<S>` 는 이 SKILL.md 가 있는 폴더의 절대 경로다. Windows 의 Git Bash 에서 bash 블록을 쳐도 PowerShell 의 판정이 나온다.
 ```bash
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1" ;; *)   # Git Bash 로는 사용자 환경 변수의 JAVA_HOME 을 못 봄
 [ -f /etc/os-release ] && . /etc/os-release && echo "distro=$ID ${VERSION_ID}"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) A="암호가 필요함(sudo 줄은 사용자가 직접 돌려야 함)"; command -v sudo >/dev/null || A="sudo 없음"; sudo -n true 2>/dev/null && A="암호 없이 됨"; [ "$(id -u)" != 0 ] || A="이미 root(sudo 가 없으면 떼고 돌림)"
   echo "관리자 권한: $A" ;; esac   # sudo 줄에만 필요함(brew 는 아님). sudo -n -v 는 NOPASSWD 여도 실패할 수 있어 쓰지 않음
@@ -33,18 +35,10 @@ if [ "${J%%.*}" != "${C%%.*}" ] || ! [ "${J%%.*}" -ge 21 ] 2>/dev/null; then ech
 elif [ "${H%%.*}" -ge 21 ] 2>/dev/null && case "$JAVA_HOME" in */java-*-openjdk-[0-9]*) false ;; esac; then echo "판정: 이미 있음 - 아무것도 깔지 않음. $S"
 else echo "판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤(바꾸는 것은 셸 설정 파일의 BANKER_JAVA 블록 하나). $S"
 fi
+;; esac
 ```
 ```powershell
-$PSVersionTable.PSVersion
-$j = if ((Get-Command java -ErrorAction SilentlyContinue) -and "$(java -version 2>&1)" -match 'version "([\d.]+)') { $Matches[1] }
-$c = if ((Get-Command javac -ErrorAction SilentlyContinue) -and "$(javac -version 2>&1)" -match 'javac ([\d.]+)') { $Matches[1] }
-$jh = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User'); if (-not $jh) { $jh = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine') }   # 새 터미널이 받을 값
-$h = if ($jh -and (Get-Command "$jh\bin\javac" -ErrorAction SilentlyContinue) -and "$(& "$jh\bin\javac" -version 2>&1)" -match 'javac ([\d.]+)') { $Matches[1] }
-$jm, $cm, $hm = $j, $c, $h | ForEach-Object { [int]("$_" -split '\.')[0] }
-$s = "java $(if ($j) { "$j ($((Get-Command java).Source))" } else { '없음' }), javac $(if ($c) { "$c ($((Get-Command javac).Source))" } else { '없음' }), JAVA_HOME $(if ($jh) { $jh } else { '미설정' }) (그 안의 javac $(if ($h) { $h } else { '없음' }))"
-if ($jm -lt 21 -or $jm -ne $cm) { "판정: 설치 필요 - $s. 21 이상의 java 와 javac 가 같은 메이저로 함께 돌아야 함" }
-elseif ($hm -ge 21) { "판정: 이미 있음 - 아무것도 깔지 않음. $s" }
-else { "판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤(바꾸는 것은 사용자 환경 변수 JAVA_HOME 하나). $s" }
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/detect.ps1"
 ```
 - **`판정: 이미 있음 - 아무것도 깔지 않음` 이면 깔지 않고 바로 검증 절의 한 줄을 돌려 그 글을 보낸다.** 네트워크 확인도 하지 않는다. 판정 줄의 판과 자리도 적고 변경은 "없음" 으로 적는다.
 - **`판정: 이미 있음 - JDK 는 깔지 않고 JAVA_HOME 만 맞춤` 이면** 1~5절을 하지 않고 아래 "JAVA_HOME 만 맞추기" 로 간다. 네트워크 확인도 하지 않는다.

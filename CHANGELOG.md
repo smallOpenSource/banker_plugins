@@ -218,6 +218,8 @@
 - `setup-sandbox`: Linux 에서 커널의 지금 값을 보지 않고 `user.max_user_namespaces=15000` 을 써서 더 큰 한도를 낮추고, `/etc/sysctl.d/99-userns.conf` 를 덮어 거기 있던 다른 키를 지우던 것. 되돌리는 법도 듣지 않는 명령(`sysctl --system`)으로 알린 일이 있었다. 이제 값이 모자랄 때만 올리고, 파일에는 줄을 더하기만 하며, 앞 값과 새 값, 되돌리는 명령을 찍는다. `/etc/apparmor.d/bwrap` 도 덮지 않고, `/usr/bin/bwrap` 에 붙는 다른 프로필이 있으면 만들지 않고 알린다. `setup-check` 가 안내하는 명령도 같다.
 - `progress-mon`: 구성도의 설명과 "읽는 법" 이 그려지지 않은 주황 굵은 선을 말하던 것. 이제 그려진 선만 설명하고, 없는 선을 말하는 범례 줄은 화면에 내지 않으며 `check` 가 WARN 으로 알린다. 근거나 가정이라는 말이 `notes` 에 없는 WBS 우선순위도 WARN 이다.
 - `progress-mon`: 첫 보고가 갱신 규칙을 적은 파일을 폴더로만 말하던 것. 이제 `init` 뒤 첫 `start` 가 규칙 파일의 경로와 남은 FAIL, WARN 을 답에 옮길 줄로 낸다.
+- `setup-sandbox`: 다시 돌리면 앞서 이 스킬이 바꾼 설정을 "이미 있던 것" 으로 알리고 되돌리는 법도 내지 않던 것. 이제 커널 설정, AppArmor 프로필, git, Codex, Claude Code 단계가 바꾼 것을 `~/.config/banker/setup-sandbox.tsv` 에 적어 두고, 다시 돌리면 앞서 이 스킬이 바꾼 것, 앞의 값, 되돌리는 법을 낸다. 커널 설정을 되돌리는 명령은 그 파일에 뒤에 더해진 줄을 지우지 않는다.
+- `setup-python`, `setup-java`: Claude Code 가 Windows 의 Git Bash 로 감지하면 `py` 로만 부르는 Python 이나 사용자 환경 변수의 `JAVA_HOME` 을 없다고 판정하던 것. 이제 그 자리에서도 PowerShell 의 판정(`scripts/detect.ps1`)을 낸다. `docs-setup` 과 `vertical-pptx-setup` 의 감지도 Git Bash 에서 `py` 로 부르는 Python 을 본다.
 - `setup-playwright`: 브라우저 폴더의 권한을 777 로 바꾼 것이 보고에서 빠지던 것. 이제 바꾼 폴더, 전의 권한, 되돌리는 명령을 찍는다.
 - `setup-playwright`: 늘 headless 로 뜨는 `playwright screenshot` 의 결과를 headed 확인으로 알리던 것. 이제 `scripts/headed-check.sh` 가 화면을 띄우는 Chromium 을 실제로 띄워 보고, 재지 못하면 `headed: 재지 않음` 을 낸다(Linux). 보고도 headless 와 headed 로 나눈다.
 - `setup-lsp`: Codex 에서 `ruff` 처럼 lsp-mcp 브리지에 연결되지 않는 서버까지 연결했다고 알리던 것. 이제 `scripts/bridge-check.py` 가 파일 종류마다 브리지로 답함, 답하지 않음, 확인 안 함, 연결되지 않음을 재어 보고할 줄로 낸다.
