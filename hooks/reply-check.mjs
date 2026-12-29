@@ -45,7 +45,9 @@
  *   Stop 훅으로 막으므로 stop_hook_active 가 아니라 기록에 남은 이 훅의 말을 센다.
  * - vendor-check.mjs(rfp-author)도 그 스킬을 부른 턴에서는 낸 글만 보내게 한 번 막는다. 글은 "고쳐졌는지는 재지 않았다" 고 했는데 "지적은 모두
  *   반영했고 다시 읽어 확인했다" 고 덧붙인 세션이 있었다. 뒤 턴의 물음에 답하며 붙인 말과, 다른 스킬(VENDOR_OWN 밖)도 부른 턴의 말은 막지 않는다.
- * - handoff.mjs(single-mockup)는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다(--help 는 빼고). 글이 나오지 않은 턴은 막지 않는다.
+ * - handoff.mjs(single-mockup)는 명령 이름 없이 부르는 것이 곧 글을 내는 실행이다(--help 는 빼고). 검토가 되풀이되자 할 일을 받고도 "수렴하지 않아
+ *   멈춘다" 며 어느 쪽으로 할지 물은 세션이 있어, 이번 턴의 마지막 출력이 할 일이면 lfm 과 같은 횟수로 막는다. 그 할 일이 1묶음 질문이거나, 좌석이나
+ *   검사가 뒤에서 돌거나, 이어 보낸 좌석이 끝났다는 알림이 아직 기록에 없거나, 명령을 돌리지 않은 턴은 막지 않는다. 좌석과 검사가 아닌 뒤의 명령(원본 서버)은 기다리는 일로 보지 않는다.
  * - 글을 못 보고 만든 보고도 한 번 막고, 자르지 않고 다시 돌리라고 한다(설치 스킬, 인터뷰, lfm, deep-research, visual-ralph, play-qa 는 빼고). merge 를 tail 로 잘라 새 글을
  *   못 보고는 앞의 글을 고쳐 `[보낼 글]` 로 감싸 보낸 세션이 있었다. 표지로 감싼 글이 도구의 출력(이번 턴에 다시 불렀으면 이번 턴의 것)에 없거나,
  *   이번 턴에 다시 불러 글을 보지 못했는데 답에 앞의 글의 첫 줄이 있는 때다. 이번 턴에 본 낡은 글을 그대로 보낸 것은 막지 않는다.
@@ -282,6 +284,7 @@ export function repliesOf(jsonl, script) {
 export const replyOf = (jsonl, script) => repliesOf(jsonl, script).replies.pop() ?? '';
 
 // ---------- 글을 내지 않고 끝낸 인터뷰, lfm, deep-research ----------
+const MOCKUP_UNFINISHED = 'single-mockup 의 넘김이 아직 끝나지 않았습니다.';
 const UNFINISHED = '인터뷰의 글이 아직 나오지 않았습니다.', LFM_UNFINISHED = 'lfm 의 글이 아직 나오지 않았습니다.', RESEARCH_UNFINISHED = 'deep-research 의 보고서가 아직 나오지 않았습니다.';
 const BLOCKS = 3;
 const EMITTED = /^\s*(?:\d+[\t→])?\[(?:보낼 글|넘길 글|보낼 글 없음)\]\s*$/m;
@@ -314,6 +317,15 @@ const KINDS = {
     first: (asked, file) => (/\boffline\b/.test(asked) ? researchCommand('offline', join(dirname(file), 'offline.json')) : researchCommand('check', file)),
     reason: unfinishedResearch,
   },
+  [MOCKUP]: {
+    mark: MOCKUP_UNFINISHED,
+    started: /(?!)/, // 새 폴더를 내는 명령이 없음
+    refused: /^\s*(?:\d+[\t→])?(?:\[다음 할 일\] |\{"tool":"handoff","ok":false,"exit":1,)/m, // 뒤의 것은 끝만 잘라 본 출력(tail)
+    command: /(?!)/g, // 출력에 명령이 없어 앞에서 돌린 것을 씀
+    ended: /^\s*(?:\d+[\t→])?(?:\[다음 할 일\] 사용자에게 1묶음|\{"tool":"handoff",(?:"ok":\w+,"exit":0,|[^\n]*"next":"사용자에게 1묶음))/m,
+    first: (asked, file, from) => mockupCommand(from),
+    reason: unfinishedMockup,
+  },
 };
 
 const commandFor = (name, file) => `node "${fileURLToPath(new URL(`../skills/ultra-interview/references/${INTERVIEW}`, import.meta.url))}" ${name} "${file || '<항목 파일>'}"`;
@@ -325,10 +337,11 @@ function refusalIn(text, kind) {
 }
 
 /** 도구 결과 하나를 본 뒤의 상태. open 은 글을 받으려면 돌릴 명령, 글이 나왔으면 ''. refused 는 돌려보낸 채인지, brief 는 그 출력, mute 는 묻지 말라고 받았는지. */
-function afterRun(state, { asked, text, emits }, kind) {
+function afterRun(before, { asked, text, emits }, kind) {
+  const state = { ...before, from: emits ? asked : before.from };
   if (EMITTED.test(text) || kind.ended?.test(text)) return { ...state, open: '', refused: false, past: 0 };
   const begun = kind.started.exec(text)?.[1], file = begun ?? state.file, command = refusalIn(text, kind);
-  if (command !== null) return { ...state, file, touched: true, refused: true, brief: text, open: command || kind.first(asked, file) };
+  if (command !== null) return { ...state, file, touched: true, refused: true, brief: text, open: command || kind.first(asked, file, state.from) };
   if (begun) return { ...state, file, touched: true, refused: false, open: kind.first('', file), mute: asked.includes('--no-questions') };
   return { ...state, touched: true, refused: state.refused && !emits }; // 글을 내는 명령이 돌려보낸 표시를 남기지 않음
 }
@@ -337,7 +350,7 @@ function afterRun(state, { asked, text, emits }, kind) {
 export function progressOf(jsonl, script = INTERVIEW) {
   const turn = { touched: false, blocks: 0, resent: 0, fed: false };
   const kind = KINDS[script];
-  let state = { file: '', open: '', refused: false, mute: false, past: 0, ...turn };
+  let state = { file: '', open: '', from: '', refused: false, mute: false, past: 0, ...turn };
   for (const e of eventsOf(jsonl, script)) {
     if (e.text !== undefined) state = afterRun(state, e, kind);
     else if (e.fed !== undefined) {
@@ -426,7 +439,43 @@ function unfinishedStudy(state, dir) {
   ].join('\n');
 }
 
-/** 글 없이 끝내려는 인터뷰, lfm, deep-research 면 막을 이유, 아니면 ''. */
+/** 앞에서 돌린 명령과 같은 인자의 handoff.mjs 명령. */
+function mockupCommand(asked) {
+  const text = asked.replace(/\s*[\\`]\r?\n\s*/g, ' '), [run] = emitsIn(text, MOCKUP);
+  const given = run ? /^(?:\s+(?!\d*[<>])(?:"[^"\n]*"|'[^'\n]*'|[^\s"'`;|&<>()]+))*/.exec(text.slice(run.end).split('\n')[0])[0].trim() : '"<작업 폴더>"';
+  return `node "${fileURLToPath(new URL(`../skills/single-mockup/references/${MOCKUP}`, import.meta.url))}" ${given}`;
+}
+
+/** 이어 보냈거나 뒤에서 띄운 하위 에이전트 가운데 끝났다는 알림이 기록에 없는 것이 있는지. background_tasks 는 그 알림보다 먼저 빔. */
+function awaitsAgents(jsonl) {
+  const out = new Set();
+  for (const e of jsonl.split('\n').map(parsed)) {
+    if (!e || e.isSidechain) continue;
+    const said = textOf(e.attachment ? e.attachment.prompt : e.message?.content);
+    if (isNewWord(e) && !isNotice(e)) out.clear();
+    if (said.startsWith('<task-notification>')) for (const m of said.matchAll(/<task-id>(\w+)<\/task-id>/g)) out.delete(m[1]);
+    for (const c of itemsOf(e, 'tool_result')) {
+      const id = /"resumedAgentId":"(\w+)"|^Async agent launched[^]*?\bagentId: (\w+)/.exec(textOf(c.content));
+      if (id) out.add(id[1] ?? id[2]);
+    }
+  }
+  return out.size > 0;
+}
+
+function unfinishedMockup(answer, state, jsonl) {
+  if (!state.touched || awaitsAgents(jsonl)) return '';
+  return [
+    `${MOCKUP_UNFINISHED} 검토가 되풀이되는 것은 실패가 아니라 남은 차례입니다. 반대가 나온 회차가 묶음마다 5회에 닿으면 명령이 스스로 끝내고 남은 반대를 적은 글을 냅니다. 여기서 멈추거나, 이어 갈지 사용자에게 묻지 않고, 같은 턴에서 아래를 차례로 합니다.`,
+    '1. 맨 아래의 "마지막으로 청한 것" 을 합니다(이미 했으면 둡니다).',
+    `2. 실행합니다: ${state.open}`,
+    '   변수나 상대 경로가 들었으면 앞에서 돌릴 때의 값과 폴더로 합니다.',
+    `3. [다음 할 일] 이 또 나오면 그대로 하고 다시 실행합니다. ${OPEN} 이 나오면 그 글을 글자 그대로 마지막 답으로 보냅니다.`,
+    '좌석이 뒤에서 도는 중이면 "좌석의 답을 기다리는 중" 한 줄로 끝냅니다. 사용자가 그만두라고 직접 말했을 때만 그 말에 맞는 답을 다시 보내고 끝냅니다. 이 확인이 있었다는 말은 하지 않습니다.',
+    `\n마지막으로 청한 것:\n${state.brief.slice(Math.max(0, state.brief.lastIndexOf('[다음 할 일] ')))}`,
+  ].join('\n');
+}
+
+/** 글 없이 끝내려는 인터뷰, lfm, deep-research, single-mockup 이면 막을 이유, 아니면 ''. */
 function unfinishedIn(input, script, state, jsonl) {
   const allowed = state.touched ? state.blocks < BLOCKS : state.past === 0;
   if (!state.open || !allowed || running(input)) return '';
@@ -784,14 +833,28 @@ function plainIn(input, script, jsonl, { replies, unsent, missing }) {
   return replies.length ? resent : madeIn(input.last_assistant_message, script, jsonl);
 }
 
+const SEAT_JOB = /(?:handoff|(?:build|check)-single|har-to-mock)\.mjs/;
+
+/** 넘김을 끝내지 않았거나 글을 보내지 않은 single-mockup 의 답을 막을 이유, 아니면 ''. */
+function mockupIn(input, jsonl, found) {
+  const state = progressOf(jsonl, MOCKUP);
+  // 할 일로 막은 뒤에 나온 글은 아직 요구한 적이 없어 처음 막는 것으로 봄
+  if (found.replies.length) return plainIn(state.blocks && !state.resent ? { ...input, stop_hook_active: false } : input, MOCKUP, jsonl, found);
+  const jobs = (Array.isArray(input.background_tasks) ? input.background_tasks : []).filter((t) => typeof t?.command !== 'string' || SEAT_JOB.test(t.command));
+  const uncounted = input.stop_hook_active && !state.fed; // 막은 기록이 남는 꼴이 바뀌어 셀 수 없음
+  const left = uncounted || chainAnswers(input, MOCKUP, jsonl) ? '' : unfinishedIn({ ...input, background_tasks: jobs }, MOCKUP, state, jsonl);
+  return left || plainIn(input, MOCKUP, jsonl, found);
+}
+
 /** 막을 이유, 아니면 ''. */
 function reasonFor(input, script, jsonl) {
-  if (KINDS[script] && chainAnswers(input, script, jsonl)) return '';
+  if (KINDS[script] && script !== MOCKUP && chainAnswers(input, script, jsonl)) return '';
   const { replies, shown } = repliesOf(jsonl, script);
   const answered = (text) => Boolean(plain(text)) && plain(input.last_assistant_message).includes(plain(text));
   const unsent = replies.filter((x) => !answered(x));
   const missing = unsent.length ? resend(unsent, unsent.length < replies.length, script) : '';
   if (script === VISUAL) return visualIn(input, jsonl, replies, missing);
+  if (script === MOCKUP) return mockupIn(input, jsonl, { replies, unsent, missing });
   if (!KINDS[script]) return plainIn(input, script, jsonl, { replies, unsent, missing });
   const state = progressOf(jsonl, script);
   // 막은 기록이 남는 꼴이 바뀌어 셀 수 없으면 더 막지 않음

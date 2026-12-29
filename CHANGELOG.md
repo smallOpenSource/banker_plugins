@@ -813,6 +813,7 @@
 - `video-build-guide`: 다시 합친 출력을 `tail` 로 잘라 새 보고를 보지 못하고는, 앞의 보고를 고쳐 `[보낼 글]` 로 감싸 도구의 보고처럼 보내던 것. 이제 Claude Code 에서 보낼 글이라고 한 것이 도구의 출력에 없으면 Stop 훅이 한 번 막고, 자르지 않고 다시 돌리게 한다. `rfp-author` 와 `single-mockup` 도 같다.
 - `ultra-init`, `all-in-one`: 작업이 작다며 `ralplan`, `ralph`, `ralph-qa` 를 건너뛰고 직접 만든 뒤 끝내거나, 도중에 턴을 끝내던 것. 이제 Claude Code 에서 남은 단계가 있으면 Stop 훅(`hooks/stage-check.mjs`)이 막고 다음 할 일 하나와 그 호출을 낸다. 이미 고친 제품 파일은 되돌리지 않고 초안으로 두고 계획부터 하게 한다. 도구가 없거나, 합의가 없거나, `ralph` 가 막혔거나, `ralph-qa` 가 끝말을 냈거나, 사용자의 답을 기다릴 때는 막지 않는다. `BANKER_NO_STAGE_CONTINUE=1` 로 끈다.
 - 최소 Node 16.7 에서 멈추거나 잘못 돌던 곳: `ultra-chain`, `visual-ralph`, `theme-selection` 의 `shot.mjs`, `setup-omc` 와 Codex `setup-omx` 의 설정 견주기(`Object.hasOwn`)는 돌게 했다. `ultraqa` 는 실행 폴더의 하위 폴더에 있는 하네스도 읽는다. `editable-motion-graphic` 의 재생 확인은 18.17 보다 낮은 Node 를 먼저 알리고 종료 3 으로 멈춘다. smoke 가 배포하는 스크립트를 모두 본다.
+- `single-mockup`: 넘김 검토의 회차가 늘자 "수렴하지 않아 멈춘다" 며 `handoff.sha256` 과 보고 없이 어느 쪽으로 할지 묻고 끝내던 것. 이제 Claude Code 에서 `handoff.mjs` 가 할 일을 낸 채 끝내면 그 할 일과 명령을 주며 한 턴에 세 번까지 돌려보내고, 두 런타임 모두 할 일의 앞쪽에 남은 회차와 스스로 끝낸다는 것을 적는다. 안내의 문장만 고쳤으면 한글 검수를 먼저 마치고 독립 검토는 그 글로 한 번만 부르며, 좌석에게 바뀐 줄을 보인다. 넘기는 판을 여섯 명이 모두 본다는 것은 그대로다. 한글 검수가 아직 만들 때가 아닌 `handoff.sha256` 이 없다고 회차마다 반대하던 것도 고쳤다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
