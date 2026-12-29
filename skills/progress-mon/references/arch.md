@@ -32,7 +32,7 @@
 | 키 | 형식 | 필수 | 뜻 |
 |---|---|---|---|
 | `note` | 문자열 | 아니오 | 탭 머리 설명 |
-| `legend` | 문자열 배열 | 밀도 | "읽는 법" 목록 |
+| `legend` | 문자열 배열 | 밀도 | "읽는 법" 목록. 그려지는 선만 말함(주황 굵은 선은 `kind` 가 `api` 인 연결이 있을 때만). 없는 선을 말하는 줄은 화면에 내지 않고 `check` 가 WARN |
 | `main` | 구성요소 id 배열 | 밀도 | 주 흐름. 이 차례로 상자가 빛남 |
 | `zones[]` | `{id, label, color?, dashed?}` | 예 | 영역. `dashed` 면 점선 테두리 |
 | `nodes[]` | `{id, zone, label, kind?, detail, lines?, items?, refs?, path?, planned?, color?}` | 예 | 구성요소. `zone` 은 영역 id |

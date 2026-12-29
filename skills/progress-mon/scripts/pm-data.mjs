@@ -387,7 +387,7 @@ async function init(ctx, o, io, skillDir, now) {
   } catch {
     st = {};
   }
-  await writeAtomic(stFile, JSON.stringify({ ...st, skillDir, runtime: ctx.runtime, memory: plan.memory, updatedAt: isoSec(now) }, null, 2) + '\n');
+  await writeAtomic(stFile, JSON.stringify({ ...st, skillDir, runtime: ctx.runtime, memory: plan.memory, initReport: true, updatedAt: isoSec(now) }, null, 2) + '\n');
   if (!hadState) io.out(`새로 만듦: ${label}state.json`);
   io.out(gitExclude(ctx));
   for (const l of applyMemory(plan, ctx.project)) io.out(l);

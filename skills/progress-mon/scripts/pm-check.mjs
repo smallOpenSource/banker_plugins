@@ -12,7 +12,7 @@ import path from 'node:path';
 import { loadConfig, noBom, readRegular, UsageError } from './pm-config.mjs';
 import { gitLog, regexBatch, readItems, storyList, workflowRoots } from './pm-sources.mjs';
 import { ITEM_STATUS, STAGE_STATUS } from './pm-data.mjs';
-import { archLayout, archFlaws, flowLayout, nameFits, FLOW } from './pm-render.mjs';
+import { archEdges, archLayout, archFlaws, archLines, legendMissing, flowLayout, nameFits, FLOW } from './pm-render.mjs';
 import { color, finite, textW, wrap, TABS } from './pm-html.mjs';
 import { memoryWarnings } from './pm-memory.mjs';
 import { checkAdr, adrRows, cleanAdr, adrTally, writeAdrCheck } from './pm-adr.mjs';
@@ -364,6 +364,11 @@ function checkArch(dir, r, prefix) {
   const L = archLayout(f, prefix);
   if (L.auto && anyCoord(f)) r.warn(F, L.missing, '좌표 일부가 빠지거나 틀려 그림 전체를 자동 배치');
   archGeometry(f, L, r, prefix);
+  const lines = archLines(archEdges(f, L));
+  arr(f.legend).forEach((t, i) => {
+    const miss = legendMissing(t, lines);
+    if (miss.length) r.warn(F, `legend[${i}]`, `그려지지 않는 선: ${miss.join(', ')}. 화면에 이 줄을 내지 않음. 선 이름을 빼거나 그려지는 선으로 고침`);
+  });
   return { f, L };
 }
 
@@ -450,6 +455,16 @@ export function wbsLine(e) {
 // 영업일 단위에서 실제 날짜가 주말, 공휴일인 FAIL 에 붙이는 안내. 날짜를 몰래 옮기거나 wbs.json 을 지우지 않게.
 const WEEKEND_HINT = '실제 날짜면 걸친 영업일로 적고 실제 날짜는 notes 의 [가정·변경] 에(references/wbs.md 의 "주말과 공휴일"). wbs.json 을 지우지 않음';
 
+// 작업의 우선순위는 자료에 적힌 값이거나 가정이다. 어느 쪽인지 notes 의 어느 줄도 말하지 않으면 WARN(값이 맞는지는 가리지 못함).
+function priorityBasis(plan, r) {
+  const has = (x) => obj(x) && x.kind === 'task' && str(x.priority) && x.priority.trim() !== '-';
+  const rows = arr(plan && plan.rows);
+  const tasks = rows.filter(has);
+  if (!tasks.length || arr(plan.notes).some((n) => obj(n) && [n.heading, ...arr(n.lines)].some((l) => String(l).includes('우선순위')))) return;
+  const names = [...new Set(tasks.map((x) => x.priority))].join(', ');
+  r.warn('wbs.json', `rows[${rows.indexOf(tasks[0])}].priority`, `우선순위의 근거가 없음: ${names}(작업 ${tasks.length}개). 자료에 없는 값이면 칸을 빼고, 있으면 그 파일을, 가정이면 가정이라고 notes 에 "우선순위" 로 적음`);
+}
+
 // 돌려줌: 배치 모델(오류가 없을 때) 또는 null. 없는 파일은 검사하지 않는다.
 function checkWbs(dir, r) {
   const F = 'wbs.json';
@@ -462,6 +477,7 @@ function checkWbs(dir, r) {
     r.fail(F, x.at, x.msg.includes('주말이나 공휴일') ? `${x.msg}. ${WEEKEND_HINT}` : x.msg);
   }
   for (const w of res.warnings) r.warn(F, '$', w);
+  priorityBasis(got.value, r);
   return res.model;
 }
 
@@ -570,6 +586,17 @@ function memoryInto(r, memory, project, env) {
     if (l.startsWith('경고: ')) r.warn('state.json', 'memory', l.slice(4));
     else if (r.lines.length) r.lines[r.lines.length - 1].msg += `. ${l}`;
   }
+}
+
+// init 뒤 첫 start 가 내는 보고 줄. 규칙을 적은 파일의 이름과 남은 FAIL, WARN(많으면 앞 10개).
+export function initReport(ctx, env = process.env) {
+  const m = memoryOf(ctx) || {};
+  const files = m.kind === 'auto-memory' ? [path.join(path.dirname(m.path), 'progress-mon.md'), m.path] : [m.path];
+  const rule = m.path ? `갱신 규칙을 적은 파일: ${files.join(', ')}` : `갱신 규칙: 등록하지 않음${m.kind === 'later' ? '(다음 인자 없는 호출에서 물음)' : ''}`;
+  const { lines, fails } = runCheck(ctx, env);
+  const left = lines.filter((l) => /^(?:FAIL|WARN) /.test(l));
+  const more = left.length > MISS_MAX ? [`그 밖의 ${left.length - MISS_MAX}건은 check 로 봄`] : [];
+  return [rule, `자료 검사: FAIL ${fails}, WARN ${left.length - fails}`, ...left.slice(0, MISS_MAX).map((l) => `남은 ${l}`), ...more].map((l) => `답에 그대로 옮길 줄: ${l}`);
 }
 
 // 검사 전체. 자료를 바꾸지 않는다. 돌려줌: { lines: [출력 줄], fails, adr: check 대조 기록 { sha, tally } (adr.json 이 없거나 깨졌으면 null) }

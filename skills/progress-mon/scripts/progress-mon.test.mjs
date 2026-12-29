@@ -135,6 +135,36 @@ test('junction(POSIX 는 symlink)을 거쳐 실행해도 CLI 가 돎', T, () => 
   assert.ok(fs.existsSync(CLI));
 });
 
+test('init 뒤 첫 start 만 규칙을 적은 파일의 이름과 남은 WARN 을 옮길 줄로 냄', T, async () => {
+  const mem = path.join(ROOT, 'mem');
+  const cases = [
+    [['--runtime', 'claude', '--memory', 'auto-memory', '--memory-dir', mem], () => `갱신 규칙을 적은 파일: ${path.join(mem, 'progress-mon.md')}, ${path.join(mem, 'MEMORY.md')}`],
+    [['--runtime', 'claude', '--memory', 'claude-md'], (p) => `갱신 규칙을 적은 파일: ${path.join(p, 'CLAUDE.md')}`],
+    [['--runtime', 'claude', '--memory', 'none'], () => '갱신 규칙: 등록하지 않음'],
+  ];
+  for (const [args, rule] of cases) {
+    const p = project();
+    guardData(p);
+    try {
+      assert.equal(cli(['init', ...args], p).code, 0);
+      const warns = cli(['check'], p).out.split('\n').filter((l) => l.startsWith('WARN '));
+      assert.ok(warns.length > 0);
+      const port = await freePort();
+      const first = cli(['start', '--port', String(port)], p);
+      assert.equal(first.code, 0, first.err);
+      const said = first.out.trimEnd().split('\n').filter((l) => l.startsWith('답에 그대로 옮길 줄: ')).map((l) => l.slice('답에 그대로 옮길 줄: '.length));
+      assert.deepEqual(said, [rule(p), `자료 검사: FAIL 0, WARN ${warns.length}`, ...warns.slice(0, 10).map((l) => `남은 ${l}`), ...(warns.length > 10 ? [`그 밖의 ${warns.length - 10}건은 check 로 봄`] : [])]);
+      assert.match(first.out, /^시작함: http/m);
+      const again = cli(['start'], p);
+      assert.match(again.out, /^이미 실행 중\(재사용\): [^\n]*\n$/, '두 번째부터는 내지 않음');
+      const state = JSON.parse(fs.readFileSync(path.join(dataOf(p), 'state.json'), 'utf8'));
+      assert.deepEqual([state.initReport, typeof state.memory.kind], [undefined, 'string']);
+    } finally {
+      cleanup(p);
+    }
+  }
+});
+
 test('모르는 명령과 인자는 종료 1', T, () => {
   const a = cli(['bogus'], ROOT);
   assert.equal(a.code, 1);
