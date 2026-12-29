@@ -7,6 +7,8 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 
 # pdf-vision-extract
 
+**Answer language:** write every message to the user in Korean (technical tokens, paths and commands as they are). Text taken from the PDF keeps its own language, in quotes and in `text.md`; translate it only when the user asks.
+
 ## When to use
 
 Trigger this skill when:

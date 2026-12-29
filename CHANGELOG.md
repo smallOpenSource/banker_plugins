@@ -860,6 +860,7 @@
 - `audit-security`: Rocky 8 과 Intel macOS 에서 `pip install semgrep` 이 종료 0 으로 끝나고도 핵심 실행 파일이 없어 돌지 않던 것. 이제 그대로 돌리는 설치 블록(bash, PowerShell)이 그 기기에 맞는 wheel 만 받고, 네트워크 없이 작은 스캔을 돌려 도는 것만 있다고 한다. Python 3.9 이상이 없거나 맞는 wheel 이 없으면 까닭과 함께 SAST 미커버로 적는다.
 - `audit-security`: semgrep 없이 소스를 직접 읽을 때 줄 번호를 눈으로 세어 한 줄 틀리게 적던 것. 이제 줄 번호가 찍히는 `git grep -n` 으로 읽고 그 번호를 옮긴다.
 - `pdf-vision-extract`: Rocky 8 의 `python3`(3.6)에서 `pymupdf` 는 소스 빌드로 실패하고, `pymupdf4llm` 은 종료 0 으로 끝나고도 `import` 가 안 되던 것. 이제 스크립트 하나(`pdf_pages.py`)가 PyMuPDF 로 실제로 그려지는 Python 을 골라 쓰고, 없으면 3.9 이상으로 만든 전용 가상 환경에 wheel 로만 깐 뒤 다시 확인한다. 할 수 없으면 까닭을 내고 `pdftoppm`, ImageMagick 으로 간다. Windows PowerShell 에서도 같은 명령이다.
+- `audit-security`, `pdf-vision-extract`: 한국어로 물어도 영어로 답할 수 있던 것. 이제 답변은 한글이다. PDF 에서 뽑은 글은 원래 언어 그대로 둔다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.

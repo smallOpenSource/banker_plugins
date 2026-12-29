@@ -11,6 +11,7 @@ If the Korean in this file looks garbled, read this file again with `Get-Content
 3축 — **SCA**(의존성 CVE 매칭) + **SAST**(소스 정적 분석) + **Secrets**(자격증명 노출). 멀티툴 **교차검증**으로
 consensus는 고신뢰, 단일툴은 needs-review. 산출물은 방안·권고 리포트 + 실 findings 리포트 + 멱등 러너.
 `audit-mock`(하드코딩/stub 정적감사)의 **자매 스킬** — audit-mock이 명시 제외한 **자격증명·CVE 영역**을 담당.
+답변과 리포트는 한글(기술 토큰·경로·명령은 영문).
 
 ## When to use
 - "audit-security", "보안 진단", "CVE/취약점 스캔", "SCA·SAST·secret 스캔", "dependency CVE 찾기", "노출된 비밀키 찾기"

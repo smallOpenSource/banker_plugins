@@ -1285,3 +1285,10 @@ def open(path=None): return Doc([Page(595, 842), Page(960, 540)])
   assert.match(none.stdout, /^NOT RENDERED: no Python here has a working pymupdf, and --no-install was given\r?\n$/);
   assert.ok(!existsSync(join(root, "none")));
 });
+
+// 스킬 이름만 치자 한국어 물음에도 영어로 답했다(2026-12-30). 언어를 정하는 줄은 첫 절보다 앞에 있어야 함
+test("audit-security, pdf-vision-extract 는 첫 절 앞에서 답의 언어를 정하고, PDF 의 글은 원래 언어로 둠", () => {
+  const head = (file) => read(file).split("\n## ")[0];
+  assert.match(head(AUDIT), /^답변과 리포트는 한글/m);
+  assert.match(head(PDF), /^\*\*Answer language:\*\* write every message to the user in Korean [^\n]*Text taken from the PDF keeps its own language/m);
+});
