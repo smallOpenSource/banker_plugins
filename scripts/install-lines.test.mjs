@@ -12,6 +12,7 @@
 // 돌리기: node --test scripts/install-lines.test.mjs
 import { strict as assert } from "node:assert";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
@@ -1193,7 +1194,7 @@ test("audit-security 의 지적 표가 심각도와 찾은 도구를 다른 칸�
   assert.deepEqual([row[0], row[3], row[4]], ["HIGH", "semgrep", "`needs-review`"]);
   assert.doesNotMatch(report, /→ 🟡 needs-review/);
   assert.match(report, /리포트와 마지막 답에 같은 칸[^\n]*하나라도 있으면 "모두 합의" 류의 문장을 쓰지 않는다/);
-  assert.match(matrix, /JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다/);
+  assert.match(matrix, /JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것과 그 도구의 JSON 에서 ID 를 읽지 않은 것은 세지 않는다/);
 });
 
 // 판 확인과 사용 통계는 기본으로 켜져 있다. detect-secrets 의 --no-verify 는 class-guards 가 저장소 전체에서 본다
@@ -1228,6 +1229,79 @@ test("audit-security 의 .npmrc 확인이 환경 변수를 쓰는 파일만, 값
   assert.equal(run(line.replace("--untracked --no-exclude-standard", "--no-index")), "app/.npmrc\n");
   spawnSync("git", ["init", "-q", root]);
   assert.equal(run(line), "app/.npmrc\n");
+});
+
+// "키 값은 기록하지 않았습니다" 라고 답하면서 결과 JSON 에 키를 평문으로 남겼다(2026-12-30). 가짜 키는 조각을 이어 만든다
+const LEFTOVERS = join(ROOT, "skills/audit-security/scripts/key-leftovers.mjs");
+const FAKE = { stripe: ["sk", "live", "Zq8Rt2Lm5Vx9Kd3Wn7Pb4Hs6"].join("_"), message: ["gh" + "p", "Ab3".repeat(12)].join("_"), password: "Vq7-tulip-93" };
+function auditRepo(t) {
+  const base = mkdtempSync(join(tmpdir(), "banker-audit-keys-")), root = join(base, "repo"), out = join(base, "out");
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(root, "config"), { recursive: true }); mkdirSync(out);
+  const git = (...a) => { const r = spawnSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", ...a], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  writeFileSync(join(root, "config/pay.js"), `// pay\nconst key = "${FAKE.stripe}";\n`);
+  git("init", "-q"); git("add", "."); git("commit", "-q", "-m", "one");
+  const commit = git("rev-parse", "HEAD");
+  // the key is now only in the history, and the password only in the working tree
+  writeFileSync(join(root, "config/pay.js"), `// pay\nconst password = "${FAKE.password}";\n`);
+  const leak = (Secret, extra) => ({ RuleID: "stripe-access-token", StartLine: 2, EndLine: 2, StartColumn: 15, EndColumn: 48, Match: Secret, Secret, File: "config/pay.js", ...extra });
+  const save = (name, v, enc) => writeFileSync(join(out, name), typeof v === "string" ? Buffer.from(v, enc) : JSON.stringify(v));
+  const check = (...more) => {
+    const r = spawnSync(process.execPath, [LEFTOVERS, root, out, ...more], { encoding: "utf8" });
+    for (const v of Object.values(FAKE)) assert.ok(!(r.stdout + r.stderr).includes(v), "값을 찍음");
+    return { status: r.status, text: r.stdout, last: r.stdout.trim().split("\n").at(-1) };
+  };
+  return { base, commit, leak, save, check };
+}
+
+test("audit-security 의 확인 스크립트가 결과 폴더에 남은 키를 파일 이름으로만 알림", (t) => {
+  const { base, commit, leak, save, check } = auditRepo(t);
+  assert.deepEqual([check().status, check().last], [2, "판정: 재지 못함 - 결과 폴더에 시크릿 도구의 JSON 이 없음"]);
+  save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
+  assert.deepEqual([check().status, check().last], [0, "판정: 찾은 값 1개가 파일 1개에 없음"]);
+  // the value comes from the commit, so a copy in any other file is found, also in UTF-16 (PowerShell 5.1 `>`)
+  save("semgrep.json", "\ufeff" + JSON.stringify({ note: `"${FAKE.stripe}"` }), "utf16le");
+  assert.match(check().text, /^키가 남은 파일: "semgrep\.json"\(찾은 값 1개\)$/m);
+  assert.equal(check().status, 1);
+  save("semgrep.json", "{}");
+  // without --redact
+  save("gitleaks-git.json", [leak(FAKE.stripe, { Commit: commit, Message: "one" })]);
+  assert.match(check().text, /^키가 남은 파일: "gitleaks-git\.json"/m);
+  // --redact leaves a key in the commit message
+  save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: `key ${FAKE.message}` })]);
+  assert.match(check().text, /^키가 남은 파일: "gitleaks-git\.json"\(키 모양의 글\)$/m);
+  // a report outside the result folder
+  save("gitleaks-git.json", [leak("REDACTED", { Commit: commit, Message: "one" })]);
+  writeFileSync(join(base, "report.md"), FAKE.stripe);
+  assert.equal(check().status, 0);
+  assert.equal(check(join(base, "report.md")).status, 1);
+});
+
+test("audit-security 의 확인 스크립트가 detect-secrets 의 값을 SHA-1 로 찾고, 못 꺼낸 값이 있으면 다 쟀다고 하지 않음", (t) => {
+  const { save, check } = auditRepo(t), sha1 = (s) => createHash("sha1").update(s).digest("hex");
+  const ds = (hashed_secret, line_number = 2) => ({ version: "1.5.0", plugins_used: [{}], results: { "config/pay.js": [{ type: "Secret Keyword", hashed_secret, line_number }] } });
+  save("detect-secrets.json", ds(sha1(FAKE.password)));
+  assert.equal(check().status, 0, check().text);
+  assert.match(check().text, /^값의 SHA-1 이 있는 파일: "detect-secrets\.json"/m);
+  save("rerun.sh", `X='${FAKE.password}'\n`);
+  assert.match(check().text, /^키가 남은 파일: "rerun\.sh"/m);
+  save("rerun.sh", "");
+  save("detect-secrets.json", ds(sha1("다른 값")));
+  assert.deepEqual([check().status, /^판정: 일부만 잼 /.test(check().last)], [2, true]);
+  assert.match(check().text, /^값을 꺼내지 못한 지적: 1건$/m);
+});
+
+test("audit-security 가 키를 가리고, 남았는지는 스크립트의 판정으로만 말하게 함", () => {
+  const all = read(AUDIT), runs = all.match(/`gitleaks (?:git|dir) [^`]*`/g);
+  assert.equal(runs.length, 2);
+  for (const r of runs) assert.match(r, /^`gitleaks (?:git|dir) "\$ROOT" --redact --report-format json --report-path "\$OUT\/[\w-]+\.json"`$/);
+  const check = section(AUDIT, "### 결과 폴더에 키가 남았는지 확인");
+  assert.match(check, /^node "<스킬 폴더>\/scripts\/key-leftovers\.mjs" "\$ROOT" "\$OUT"$/m);
+  assert.match(check, /`판정` 줄을 리포트와 마지막 답에 그대로 옮긴다/);
+  assert.match(all, /\`\$OUT\/<도구>\.rc\` 로 남긴다/);
+  assert.match(all, /\*\*npm audit\*\* [^\n]*via\[\]\.url/);
+  assert.match(section(AUDIT, "## 산출물"), /축\(SCA, SAST, Secrets\)마다 본 범위를 적는다[\s\S]*`--version` 으로 찍은 값만/);
+  assert.doesNotMatch(all, /deps\.dev 전이의존성/);
 });
 
 // 도구를 돌리기 전에 프로젝트를 훑으며 키가 든 설정 파일을 cat 했다(2026-12-30)
