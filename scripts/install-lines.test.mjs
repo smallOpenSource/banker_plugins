@@ -1196,6 +1196,13 @@ test("audit-security 의 지적 표가 심각도와 찾은 도구를 다른 칸�
   assert.match(matrix, /JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다/);
 });
 
+// 판 확인과 사용 통계는 기본으로 켜져 있다. detect-secrets 의 --no-verify 는 class-guards 가 저장소 전체에서 본다
+test("audit-security 의 semgrep, trivy 명령이 사용 통계와 판 확인을 끔", () => {
+  assert.match(section(AUDIT, "### SAST"), /scan --config [^`]*--metrics off --disable-version-check --json/);
+  assert.match(read(AUDIT), /^\| \*\*trivy\*\* \| `fs [^`]*--disable-telemetry --skip-version-check` \|/m);
+  assert.match(read(AUDIT), /`GRYPE_CHECK_FOR_APP_UPDATE=false`/);
+});
+
 // 도구를 돌리기 전에 프로젝트를 훑으며 키가 든 설정 파일을 cat 했다(2026-12-30)
 test("audit-security 는 본문을 Secrets 축 뒤에, 걸리지 않은 파일만 읽음", () => {
   assert.match(section(AUDIT, "## 불변 원칙"), /먼저 파일 이름만 보고, 본문은 Secrets 축을 돌린 뒤 걸리지 않은 파일만 읽는다/);

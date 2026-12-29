@@ -2,6 +2,12 @@
 
 ## [0.36.0] - 미출시
 
+### Security
+- **`audit-security` 가 찾은 키를 그 키의 서비스에 보내던 것.** 이 스킬이 처음 들어간 판부터 0.35.0 까지, `detect-secrets scan` 을 검증을 끄지 않고 시켰다. detect-secrets 는 기본으로 찾은 키를 그 서비스에 보내 인증해 보고, 실패한 키는 결과에서 지운다. 스킬 글은 바깥으로 보내지 않는다고 적고 있었다. 이제 `--no-verify` 로 돌리고, 이 플래그가 없는 옛 판은 쓰지 않는다.
+  - 검증하는 종류(detect-secrets 1.5.0 소스): Stripe, Slack 토큰과 웹훅, Mailchimp, Telegram 봇, IBM Cloud IAM, SoftLayer, Cloudant 는 키를 그대로 보낸다. AWS 와 IBM COS HMAC 은 키 ID 와 비밀 키로 만든 서명을 보낸다. AWS, IBM COS HMAC, SoftLayer, Cloudant 는 짝이 되는 값이 가까운 줄에 있을 때만 보낸다.
+  - 할 일: 0.35.0 이하의 `audit-security` 가 detect-secrets 를 돌린 저장소에 위 종류의 키가 있었다면, 이미 노출된 키와 같이 보고 교체하기를 권한다. 그때 결과에서 빠진 키가 있을 수 있으니 다시 검사한다.
+- `audit-security`: trivy 의 사용 통계와 판 확인, semgrep 의 판 확인을 끈다. 도구마다 바깥으로 나가는 것을 스킬 글에 적었다.
+
 ### Added
 - 새 스킬 `persona-feedback-ui`: 단일 HTML mock 의 화면을 합성 페르소나 25~50명의 의견과 화면 증거로 검토하고, 승인한 개선만 소스에 구현한다. 합성 의견은 가설이며 실제 사용자 조사를 대신하지 않는다.
   - 확인은 두 번이다. 패널 구성을 먼저 묻고, 고칠 항목은 시안 그림을 보인 뒤에 묻는다. 승인하기 전에는 개선본을 만들지 않는다.

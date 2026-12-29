@@ -22,7 +22,7 @@ consensus는 고신뢰, 단일툴은 needs-review. 산출물은 방안·권고 �
 ## 불변 원칙
 1. **read-only**: 소스·`pom.xml`/`package.json`/`requirements.txt`/CI **일절 무변경**. 도구·러너·결과는 감사 대상 저장소 밖의 작업 폴더(`$RESEARCH_DIR`, 없으면 `mktemp -d` 로 만든 개인 폴더)에 격리. 저장소 안의 폴더(예: `.audit/`)는 쓰지 않는다. 저장소가 그 자리에 링크를 심어 두면 결과 쓰기가 링크 너머 파일을 덮는다. 만든 폴더의 경로는 리포트 Evidence 에 적는다. 다시 돌릴 러너와 결과를 오래 두려면 `RESEARCH_DIR` 로 저장소 밖 폴더를 준다(`/tmp` 는 OS 가 비울 수 있다). 도구는 advisory DB만 조회(소스 미수정).
 2. **시크릿 값 비노출**: 리포트·로그에 **secret value 절대 미기입**. `RuleID + file:LINE`만. 값 확인이 필요하면 사용자에게 "해당 file:LINE 직접 확인" 안내(cat/grep로 값 출력 금지). 프로젝트를 훑을 때도 같다. 먼저 파일 이름만 보고, 본문은 Secrets 축을 돌린 뒤 걸리지 않은 파일만 읽는다(Secrets 축이 미커버면 소스 파일만).
-3. **local-first + 온라인 교차검증**: advisory DB는 로컬/공개(OSV·deps.dev·trivy-db)를 1차로, 온라인은 recall 보강용 교차검증만. **active-verify 금지** — 시크릿을 **실 엔드포인트에 인증 시도**하는 egress는 금지(특히 규제·민감 환경에선 절대 불가).
+3. **local-first + 온라인 교차검증**: advisory DB는 로컬/공개(OSV·deps.dev·trivy-db)를 1차로, 온라인은 recall 보강용 교차검증만. **active-verify 금지** — 시크릿을 **실 엔드포인트에 인증 시도**하는 egress는 금지(도구가 기본으로 하는 검증도 끈다. detect-secrets 는 `--no-verify`. 특히 규제·민감 환경에선 절대 불가).
 4. **verify-before-claim**: 모든 finding은 `CVE-ID`/`RuleID` + `file:LINE` 동반. `LINE` 은 도구의 JSON 이나 `-n` 출력에 찍힌 번호를 옮긴다(`cat` 출력에서 눈으로 세지 않는다). "0건 = 안전 보증" **금지**(semgrep CE는 intraprocedural — 함수 경계 taint 미추적; parse 실패 파일 = 미커버). 완료 전 4-field(① 변경 ② Evidence ③ 검증 ④ Unknown), ⏳=0일 때만 "완료".
 5. **remediation은 사용자 게이트**: 의존성 version bump(`pom.xml`/`package.json`/`requirements.txt` 편집)·secret rotate는 **기능 리스크 있는 실변경 → 자율 X, 사용자 confirm**. 스캔·재빌드-검증은 자율 OK이나 **버전 편집 자체는 게이트**.
 
@@ -140,10 +140,18 @@ if ($S) { "판정: semgrep 은 $S ($(& $S --version 2>$null | Select-Object -Fir
 | 도구 | 명령(예) | 커버 | 비고 |
 |---|---|---|---|
 | **osv-scanner** | `scan source -r $ROOT --format json` | 전 서브앱(.gitignore 존중) | **주력** — deps.dev 전이의존성, max recall |
-| **trivy** | `fs --scanners vuln --skip-dirs node_modules,target,.git` | lockfile/manifest | osv와 **교차합의** |
+| **trivy** | `fs --scanners vuln --skip-dirs node_modules,target,.git --disable-telemetry --skip-version-check` | lockfile/manifest | osv와 **교차합의** |
 | **grype** | `dir:$ROOT --exclude …` | (설치패키지/컨테이너용) | ⚠️ **소스 dir scan은 0건 가능** — lockfile 부적합. osv+trivy로 대체 |
 | **npm audit** | `(cd <frontend> && npm audit --json)` | `package-lock.json` | npm registry advisory |
-| **pip-audit** | `-r <requirements>.txt` | (PyPI+OSV) | ⚠️ 일부 env에서 실패 가능 → Python은 osv로 커버 |
+| **pip-audit** | `-r <requirements>.txt` | PyPI(`-s osv` 면 OSV) | ⚠️ 일부 env에서 실패 가능 → Python은 osv로 커버 |
+
+#### 바깥으로 나가는 것 (공식 문서와 소스로 확인)
+사내 꾸러미 이름이나 경로도 나가면 안 되는 곳이면 아래 "오프라인에서 돌리는 길" 로 돌린다.
+- osv-scanner: 꾸러미 이름과 판, 커밋 해시. `vendor`, `libs` 같은 폴더에 C/C++ 소스가 있으면 그 폴더 이름과 파일의 경로, MD5 도 나간다. `pom.xml` 의 의존성은 deps.dev 에 묻는다.
+- npm audit 는 npm 레지스트리에, pip-audit 는 PyPI 에 꾸러미 이름과 판을 보낸다.
+- trivy: `pom.xml` 이 있으면 Maven Central 과 그 파일이 적은 저장소에 묻는다. 사용 통계와 판 확인은 위 표의 두 플래그로 끈다(0.63 부터 있음).
+- grype: 켤 때 새 판을 확인한다. `GRYPE_CHECK_FOR_APP_UPDATE=false` 로 끈다.
+- semgrep: `p/` 규칙 묶음의 이름을 요청한다. 사용 통계와 판 확인은 아래 명령의 두 플래그로 끈다.
 
 #### 결과로 읽는 조건 (네트워크 없음과 0건을 가른다)
 SCA 도구는 advisory DB 나 레지스트리를 네트워크에서 받는다. 네트워크가 없으면 결과 JSON 을 그대로 셀 때 0건이 된다.
@@ -171,14 +179,14 @@ SCA 도구는 advisory DB 나 레지스트리를 네트워크에서 받는다. �
 - 미실측 행은 이 머신에 도구가 없어 출력 모양을 재지 못한 조건이다. 실제 출력이 조건과 달라 판단이 서지 않으면 미커버로 적는다.
 - 오프라인 DB 로 돌렸으면 DB 의 기준일(파일 수정 시각)을 Evidence 에 적는다. 그 뒤에 나온 advisory 는 Unknown 에 미커버로 적는다.
 - 한 축의 도구가 모두 미커버면 그 축 전체를 미커버로 적는다.
-- Secrets 축(gitleaks, detect-secrets)은 로컬이라 네트워크와 관계없다.
+- Secrets 축은 아래 명령대로 돌리면 로컬이라 네트워크와 관계없다.
 - 오프라인에서 돌리는 길: osv-scanner `--offline-vulnerabilities`(미리 받은 DB), trivy `--skip-db-update --offline-scan`(DB 사본), grype `GRYPE_DB_AUTO_UPDATE=false`(가져온 DB), semgrep 은 로컬 규칙 파일(`--config <파일>`). 판마다 이름이 다를 수 있어 `--help` 로 확인한다.
 
 ### SAST (소스 정적) — semgrep CE
 ```
 <찍힌 semgrep 경로> scan --config p/security-audit --config p/owasp-top-ten \
   --config p/java --config p/python --config p/typescript --config p/javascript \
-  --metrics off --json  <소스 경로들>
+  --metrics off --disable-version-check --json  <소스 경로들>
 ```
 ⚠️ CE = **intraprocedural**(함수 간 taint 미추적), parse 실패 파일은 미커버 → "1건만 나옴 = 안전" 결론 금지.
 
@@ -190,7 +198,9 @@ git -C "$ROOT" grep --untracked -n '^' -- <더 읽을 파일>
 
 ### Secrets — 완전 로컬, egress 0
 - `gitleaks git $ROOT` (full history + tracked) + `gitleaks dir <소스 경로들>` (working tree) — regex + Shannon 엔트로피
-- `(cd $ROOT && detect-secrets scan)` (git-tracked, 플러그인 기반) — 교차검증용
+- `(cd $ROOT && detect-secrets scan --no-verify)` (git-tracked, 플러그인 기반) — 교차검증용
+  - ⚠️ `--no-verify` 를 빼면 찾은 키를 그 서비스(예: `api.stripe.com`)에 보내 인증해 보고, 실패한 키는 결과에서 지운다(1.5.0 실측). 다시 돌리는 러너에도 넣는다.
+  - 이 플래그를 모르는 옛 판은 검사하지 않고 종료 2 로 끝난다. 플래그를 빼고 다시 돌리지 않는다. 리포트 Unknown 에 "미커버: detect-secrets(이 판에 `--no-verify` 없음)" 로 적는다.
 
 ## 교차검증 매트릭스 (consensus logic)
 - 심각도와 따로, 지적마다 **찾은 도구**를 센다. 같은 지적(같은 CVE 와 패키지, 같은 `file:LINE`)을 결과 JSON 에 낸 도구만 세고, 소스를 직접 읽어 확인한 것은 세지 않는다.
