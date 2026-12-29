@@ -2250,6 +2250,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     ['skills/persona-feedback-ui/SKILL.md', /`finish` 의 출력을 자르지 않고[^\n]*`결과 보고에 그대로 옮길 줄`/],
     ['skills/audit-mock/SKILL.md', /\*\*열거형 대조\*\*[^\n]*`enum-mismatch`/],
     ['codex/renamed-skills/setup-omx/SKILL.md', /does not match the managed command grammar[^\n]*`node -p process\.execPath`/],
+    // nvm advised `nvm use --delete-prefix`, and the prefix of the user went out of ~/.npmrc for good
+    ...['skills/setup-omc/SKILL.md', 'codex/renamed-skills/setup-omx/SKILL.md', 'skills/setup-node/SKILL.md'].map((f) => [f, /종료 11[^]*\*\*경고가 권하는 `nvm use --delete-prefix` 를 치지 않는다\.\*\*/]),
     ...['skills/compact-wiki/SKILL.md', 'codex/renamed-skills/compact-wiki/SKILL.md'].flatMap((f) => [[f, /`wiki_delete` 를 읽기나 `check` 와 한 명령에 묶지 않는다/], [f, /\*\*그 다음에만 삭제\*\*: 4 의 종료 코드 0 을 읽은 다음 명령에서/],
       // a superseded page was deleted unasked, and a page was deleted before the file with its new body had been written
       [f, /^## 먼저 지킬 관문[^]*^- \*\*옛 정보를 새 정보로 바꾸는 항목\(supersede\)이 하나라도 있으면, 첫 `wiki_ingest` 나 `wiki_delete` 전에 4단계 표를 보이고 답을 받는다\.\*\*[^\n]*`계획만\(승인 대기\)` 로 끝낸다[^]*묻지 않고 옮긴 항목을 보고의 `확인할 것` 에 적는다[^]*^## 언제 쓰나/m],
