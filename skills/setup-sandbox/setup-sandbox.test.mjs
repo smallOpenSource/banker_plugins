@@ -406,23 +406,24 @@ case $1 in
   *) cat "$T/proc/$(echo "$1" | tr . /)" ;;
 esac
 `;
-const USERNS_TOOLS = { uname: "#!/bin/sh\necho Linux\n", id: "#!/bin/sh\necho 1000\n", rpm: "#!/bin/sh\nexit 0\n", dpkg: "#!/bin/sh\necho 'Status: install ok installed'\n", sudo: '#!/bin/sh\necho "sudo $*" >> "$T/ran"\nexec "$@"\n', sysctl: FAKE_SYSCTL };
+const USERNS_TOOLS = { uname: "#!/bin/sh\necho Linux\n", id: "#!/bin/sh\necho 1000\n", rpm: "#!/bin/sh\nexit 0\n", dpkg: "#!/bin/sh\necho 'Status: install ok installed'\n", sudo: '#!/bin/sh\necho "sudo $*" >> "$T/ran"\nexec "$@"\n', sysctl: FAKE_SYSCTL,
+  apparmor_parser: '#!/bin/sh\necho "apparmor_parser $*" >> "$T/ran"\n[ -z "$PARSER_FAIL" ] || { echo "AppArmor parser error" >&2; exit "$PARSER_FAIL"; }\n[ -f "$2" ]\n' };
 // 되돌리는 명령은 Linux 의 sed 로 적음. macOS 의 sed 는 -i 뒤에 확장자를 따로 받음
 if (process.platform === "darwin") USERNS_TOOLS.sed = '#!/bin/sh\n[ "$1" != -i ] || { shift; set -- -i "" "$@"; }\nexec /usr/bin/sed "$@"\n';
 let boxes = 0;
 /** 커널 값과 설정 파일을 둔 가짜 기기. run 은 1절의 블록이나 명령을, undo 는 답에 적힌 되돌리는 명령을 돌림 */
 function linuxBox(values, text, { tools = {}, env = {} } = {}) {
-  const dir = newDir(`userns-${++boxes}`), bin = newDir(`userns-${boxes}`, "bin"), scripts = newDir(`userns-${boxes}`, "scripts"), etc = newDir(`userns-${boxes}`, "etc"), file = join(etc, "99-userns.conf");
+  const dir = newDir(`userns-${++boxes}`), bin = newDir(`userns-${boxes}`, "bin"), scripts = newDir(`userns-${boxes}`, "scripts"), etc = newDir(`userns-${boxes}`, "etc"), armor = newDir(`userns-${boxes}`, "apparmor.d"), file = join(etc, "99-userns.conf");
   for (const [key, value] of Object.entries(values)) { const at = join(dir, "proc", ...key.split(".")); mkdirSync(join(at, ".."), { recursive: true }); writeFileSync(at, `${value}\n`); }
   if (text !== undefined) writeFileSync(file, text);
   for (const n of ["bash", "sh", "dirname", "grep", "sed", "tail", "cat", "head", "rm", "tr", "tee"]) if (!tools[n] && !USERNS_TOOLS[n]) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries({ ...USERNS_TOOLS, ...tools })) writeFileSync(join(bin, n), body, { mode: 0o755 });
-  const own = (s) => s.replaceAll("/etc/sysctl.d/", `${etc}/`).replaceAll("/proc/sys/", `${dir}/proc/`).replaceAll("<S>/scripts", scripts);
+  const own = (s) => s.replaceAll("/etc/sysctl.d/", `${etc}/`).replaceAll("/etc/apparmor.d", armor).replaceAll("/proc/sys/", `${dir}/proc/`).replaceAll("<S>/scripts", scripts);
   for (const f of ["configure.sh", "rc-lines.sh"]) writeFileSync(join(scripts, f), own(read(join(HERE, f))));
   const go = (sh, command) => spawnSync(sh, [sh.endsWith("zsh") ? "-f" : "--norc", "-c", own(command)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { T: dir, HOME: dir, PATH: bin, LC_ALL: "C.UTF-8", ...env } });
   const now = () => Object.fromEntries(Object.keys(values).map((key) => [key, readFileSync(join(dir, "proc", ...key.split(".")), "utf8").trim()]));
   const conf = () => (existsSync(file) ? readFileSync(file, "utf8") : null), ran = () => (existsSync(join(dir, "ran")) ? readFileSync(join(dir, "ran"), "utf8") : "");
-  return { go, now, conf, ran, scripts, file };
+  return { go, now, conf, ran, scripts, file, armor };
 }
 const STEP = 'bash "<S>/scripts/configure.sh" userns', LINE = "답에 그대로 옮길 줄: 커널 설정: ";
 const undoOf = (out) => /되돌리는 명령: `([^`]+)`/.exec(out)[1];
@@ -432,7 +433,7 @@ for (const sh of ["/bin/bash", "/bin/zsh"]) test(`${sh}: 1절의 배포판마다
   for (const heading of ["Rocky Linux 8", "Ubuntu 22.04", "Debian 12"]) {
     const block = section1(heading), high = linuxBox({ [MAX]: 2147483647, [CLONE]: 1 }), kept = high.go(sh, block);
     assert.deepEqual([high.now(), high.conf(), high.ran()], [{ [MAX]: "2147483647", [CLONE]: "1" }, null, ""], `${heading}: 충분하면 아무것도 바꾸지 않음`);
-    assert.ok(kept.stdout.endsWith(`${LINE}바꾸지 않음. 지금 값으로 됨: \`${MAX}\` 는 2147483647, \`${CLONE}\` 는 1\n`), kept.stdout + kept.stderr);
+    assert.ok(kept.stdout.includes(`\n${LINE}바꾸지 않음. 지금 값으로 됨: \`${MAX}\` 는 2147483647, \`${CLONE}\` 는 1\n`), kept.stdout + kept.stderr);
     // 한 배포판에 둘 다 모자랄 수 있음
     const low = linuxBox({ [MAX]: 0, [CLONE]: 0 }, "vm.swappiness=10"), r = low.go(sh, block);
     assert.deepEqual([low.now(), low.conf()], [{ [MAX]: "15000", [CLONE]: "1" }, `vm.swappiness=10\n${MAX}=15000\n${CLONE}=1\n`], `${heading}: ${r.stdout}${r.stderr}`);
@@ -505,8 +506,63 @@ test("bash: apparmor 단계는 막고 있을 때만 풀고, 앞 단계가 적은
   assert.deepEqual([off.go("/bin/bash", step).stdout, off.ran()], [`${LINE}바꾸지 않음. 지금 값으로 됨: \`${ARMOR}\` 는 0\n`, ""]);
 });
 
-test("스킬의 글과 스크립트는 sysctl 파일을 통째로 덮는 명령을 두지 않음", () => {
-  for (const f of ["../SKILL.md", ...readdirSync(HERE).filter((n) => /\.(?:sh|ps1)$/.test(n))]) assert.doesNotMatch(read(join(HERE, f)), /\btee (?!-a )[^\n|]*sysctl\.d|> *\/etc\/sysctl|sysctl -p\b/, f);
+const PROFILE = 'bash "<S>/scripts/configure.sh" bwrap-profile', OURS = /PROFILE_TEXT='([^']+)'/, MADE = "답에 그대로 옮길 줄: AppArmor 프로필: ";
+test("bash: bwrap-profile 단계는 막을 때만 프로필을 만들고, 되돌리는 명령이 실제로 되돌림", FAKE_SH, () => {
+  for (const [values, why] of [[{ [ARMOR]: 0 }, "는 0"], [{}, "가 이 커널에 없음"]]) {
+    const box = linuxBox(values), r = box.go("/bin/bash", PROFILE);
+    assert.deepEqual([r.status, r.stdout, box.ran(), readdirSync(box.armor)], [0, `${MADE}필요 없어 만들지 않음(\`${ARMOR}\` ${why})\n`, "", []]);
+  }
+  const text = OURS.exec(read(join(HERE, "configure.sh")))[1], box = linuxBox({ [MAX]: 63922, [ARMOR]: 1 }), file = join(box.armor, "bwrap"), r = box.go("/bin/bash", section1("Ubuntu 22.04"));
+  assert.ok(r.stdout.endsWith(`${MADE}만들어 커널에 올림: ${file}(bwrap 에만 userns 를 허용함). 되돌리는 명령: \`sudo apparmor_parser -R ${file}; sudo rm ${file}\`\n`), r.stdout + r.stderr);
+  assert.equal(readFileSync(file, "utf8"), `${text}\n`);
+  assert.match(box.ran(), /\napparmor_parser -r [^\n]*\n$/);
+  const before = box.ran(), again = box.go("/bin/bash", PROFILE);
+  assert.ok(again.status === 0 && again.stdout.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${file}. `), again.stdout);
+  assert.equal(box.ran(), before, "다시 돌리면 관리자 명령을 치지 않음");
+  assert.equal(box.go("/bin/bash", undoOf(r.stdout)).status, 0);
+  assert.deepEqual([readdirSync(box.armor), box.ran().split("\n").slice(-2)[0]], [[], `sudo rm ${file}`]);
+});
+
+test("bash: bwrap-profile 단계는 있던 프로필을 덮거나 겹치지 않음", FAKE_SH, () => {
+  const mine = linuxBox({ [ARMOR]: 1 }), file = join(mine.armor, "bwrap");
+  writeFileSync(file, "# 내 것\n");
+  const kept = mine.go("/bin/bash", PROFILE);
+  assert.deepEqual([kept.status, readFileSync(file, "utf8"), mine.ran()], [0, "# 내 것\n", ""]);
+  assert.ok(kept.stdout.startsWith(`${MADE}다른 글로 이미 있어 그대로 둠: ${file}. `), kept.stdout);
+  // 같은 실행 파일에 붙는 다른 이름의 프로필. 머리줄의 여러 꼴
+  for (const head of ["profile bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {", "/usr/bin/bwrap {", "profile /usr/bin/bwrap{", "  profile x /{,usr/}bin/bwrap { # 글", 'profile x "/usr/bin/{bwrap,foo}" flags=(unconfined) {', "@{exec_path} = @{bin}/bwrap\nprofile x @{exec_path} {"]) {
+    const box = linuxBox({ [ARMOR]: 1 }), other = join(box.armor, "bwrap-userns-restrict");
+    writeFileSync(other, `abi <abi/4.0>,\n${head}\n}\n`);
+    const r = box.go("/bin/bash", PROFILE);
+    assert.deepEqual([r.status, readdirSync(box.armor), box.ran()], [0, ["bwrap-userns-restrict"], ""], head);
+    assert.ok(r.stdout.startsWith(`${MADE}만들지 않음. /usr/bin/bwrap 에 붙는 다른 프로필이 있음: ${other}. `), r.stdout);
+    writeFileSync(join(box.armor, "bwrap"), `${OURS.exec(read(join(HERE, "configure.sh")))[1]}\n`);
+    const both = box.go("/bin/bash", PROFILE).stdout, bwrap = join(box.armor, "bwrap");
+    // 두 파일의 프로필 이름이 같으면 내릴 때 함께 내려가므로 남길 것을 다시 올림
+    assert.ok(both.startsWith(`${MADE}같은 글로 이미 있어 바꾸지 않음: ${bwrap}. `) && both.endsWith(`명령: \`sudo apparmor_parser -R ${bwrap}; sudo rm ${bwrap}; sudo apparmor_parser -r ${other}\`\n`), both);
+  }
+  // 붙지 않는 것: 규칙 줄, 주석, 다른 실행 파일, 꺼 둔 것, 꾸러미가 남긴 사본, 하위 폴더
+  const free = linuxBox({ [ARMOR]: 1 }), attach = "profile x /usr/bin/bwrap {\n}\n";
+  for (const d of ["disable", "local"]) mkdirSync(join(free.armor, d));
+  for (const [name, text] of Object.entries({ rules: "profile y /usr/bin/y {\n  /{,usr/}bin/bwrap rix,\n}\n# profile x /usr/bin/bwrap {\n", app: "profile z /opt/app/bwrap {\n}\n/usr/local/bin/bwrap {\n}\n/usr/bin/bwrap-other {\n}\n", off: attach, "disable/off": "", "x.dpkg-old": attach, "local/bwrap": attach })) writeFileSync(join(free.armor, name), text);
+  const made = free.go("/bin/bash", PROFILE);
+  assert.ok(made.stdout.startsWith(`${MADE}만들어 커널에 올림: `), made.stdout);
+});
+
+test("bash: bwrap-profile 단계는 올리지 못하면 되었다고 하지 않고 만든 파일을 지움", FAKE_SH, () => {
+  const again = (box) => `다시 칠 명령: \`bash "${realpathSync(box.scripts)}/configure.sh" bwrap-profile\`\n`;
+  const box = linuxBox({ [ARMOR]: 1 }, undefined, { env: { PARSER_FAIL: "3" } }), file = join(box.armor, "bwrap"), r = box.go("/bin/bash", PROFILE);
+  assert.deepEqual([r.status, readdirSync(box.armor), r.stdout], [1, [], `${MADE}커널에 올리지 못함(\`sudo apparmor_parser -r ${file}\`, 종료 3, 오류: AppArmor parser error). 남은 파일 없음. ${again(box)}`]);
+  const stuck = linuxBox({ [ARMOR]: 1 }, undefined, { env: { PARSER_FAIL: "3" }, tools: { rm: "#!/bin/sh\nexit 1\n" } }), left = stuck.go("/bin/bash", PROFILE);
+  assert.ok(left.status === 1 && left.stdout.includes(`만든 파일이 남음. 지울 명령: \`sudo rm ${join(stuck.armor, "bwrap")}\``), left.stdout);
+  const deny = linuxBox({ [ARMOR]: 1 }, undefined, { tools: { sudo: "#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n" } }), no = deny.go("/bin/bash", PROFILE);
+  assert.deepEqual([no.status, no.stdout], [1, `${MADE}만들지 못함(\`sudo tee ${join(deny.armor, "bwrap")}\`, 종료 1, 오류: sudo: a password is required). 남은 파일 없음. ${again(deny)}`]);
+  const odd = linuxBox({ [ARMOR]: "" }), unread = odd.go("/bin/bash", PROFILE);
+  assert.deepEqual([unread.status, odd.ran()], [1, ""], unread.stdout);
+});
+
+test("스킬의 글과 스크립트는 sysctl 파일이나 AppArmor 프로필을 통째로 덮는 명령을 두지 않음", () => {
+  for (const f of ["../SKILL.md", ...readdirSync(HERE).filter((n) => /\.(?:sh|ps1)$/.test(n))]) assert.doesNotMatch(read(join(HERE, f)), /\btee (?!-a )[^\n|]*(?:sysctl|apparmor)\.d|> *\/etc\/sysctl|sysctl -p\b/, f);
   assert.match(SKILL, /`sysctl --system` 은 [^\n]*되돌리지 못한다/);
 });
 

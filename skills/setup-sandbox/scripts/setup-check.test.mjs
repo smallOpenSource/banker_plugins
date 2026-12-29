@@ -145,11 +145,11 @@ for (const shell of RUNNERS.filter((r) => r !== "powershell")) {
 }
 
 // 전체를 여섯 번 돌리면 느려, 안내를 고르는 함수만 떼어 돌림
-test("userns 가 막혔으면 모자란 커널 값을 모두 고치는 한 명령을, AppArmor 도 막으면 그것까지 적음", { skip: WIN && "Linux 의 커널 값만 봄" }, () => {
+test("userns 가 막혔으면 모자란 커널 값을 모두 고치는 한 명령을 적고, AppArmor 도 막으면 그 단계를 더함", { skip: WIN && "Linux 의 커널 값만 봄" }, () => {
   const proc = join(kit.root, "proc-sys"), code = /\nvalue\(\) [\s\S]*?\ncheck_userns\(\) \{[\s\S]*?\n\}\n/.exec(read("setup-check.sh"))[0].replaceAll("/proc/sys/", `${proc}/`);
   assert.ok(code.includes(`${proc}/`));
-  const step = `\`bash "${join(realpathSync(HERE), "configure.sh")}" userns\``, armor = "이 스킬 1절의 AppArmor 프로필, root 필요)";
-  for (const [max, clone, restrict, want] of [[0, 0, 0, step], [100, 1, 0, step], [63922, 0, null, step], [0, 1, 1, `${step} 그 뒤에도 안 되면 한 줄로 안 됨(${armor}`], [63922, 1, 1, `없음(한 줄로 안 됨. ${armor}`], [63922, null, null, "없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"]]) {
+  const step = (names) => `\`bash "${join(realpathSync(HERE), "configure.sh")}" ${names}\``;
+  for (const [max, clone, restrict, want] of [[0, 0, 0, step("userns")], [100, 1, 0, step("userns")], [63922, 0, null, step("userns")], [0, 1, 1, step("userns bwrap-profile")], [63922, 1, 1, step("bwrap-profile")], [63922, null, null, "없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"]]) {
     rmSync(proc, { recursive: true, force: true });
     for (const [key, value] of [["user/max_user_namespaces", max], ["kernel/unprivileged_userns_clone", clone], ["kernel/apparmor_restrict_unprivileged_userns", restrict]]) if (value !== null) { mkdirSync(join(proc, key, ".."), { recursive: true }); writeFileSync(join(proc, key), `${value}\n`); }
     const r = spawnSync("bash", ["--noprofile", "--norc", "-c", `ask() { CODE=1; }; nested() { return 1; }; see() { printf '%s' "$6"; }\n${code}\ncheck_userns`, join(HERE, "setup-check.sh")], { encoding: "utf8" });

@@ -38,14 +38,12 @@ linux_fix() {
 }
 value() { cat "/proc/sys/$1" 2> /dev/null; }
 check_userns() {
-  local max clone armor fix try='bwrap --unshare-user --ro-bind / / true'
+  local max clone armor fix steps="" try='bwrap --unshare-user --ro-bind / / true'
   max=$(value user/max_user_namespaces) clone=$(value kernel/unprivileged_userns_clone) armor=$(value kernel/apparmor_restrict_unprivileged_userns)
   fix="없음(커널 값은 막고 있지 않음. 컨테이너나 바깥 샌드박스 안인지 관리자에게 물음)"
-  [ "$armor" = 1 ] && fix="없음(한 줄로 안 됨. 이 스킬 1절의 AppArmor 프로필, root 필요)"
-  if [ "$clone" = 0 ] || [ "${max:-15000}" -lt 15000 ]; then
-    fix="\`bash \"$(cd "$(dirname "$0")" && pwd -P)/configure.sh\" userns\`"
-    [ "$armor" = 1 ] && fix="$fix 그 뒤에도 안 되면 한 줄로 안 됨(이 스킬 1절의 AppArmor 프로필, root 필요)"
-  fi
+  if [ "$clone" = 0 ] || [ "${max:-15000}" -lt 15000 ]; then steps=" userns"; fi
+  [ "$armor" = 1 ] && steps="$steps bwrap-profile"
+  [ -n "$steps" ] && fix="\`bash \"$(cd "$(dirname "$0")" && pwd -P)/configure.sh\"$steps\`"
   ask 20 bwrap "$try"
   if [ "$CODE" != 0 ] && [ "$MODE" != none ] && nested; then apart 'bwrap 의 userns 격리' "$try"; return; fi
   see 20 bwrap "$try" "bwrap 의 userns 격리(user.max_user_namespaces=${max:-없음}, unprivileged_userns_clone=${clone:-없음}, apparmor_restrict_unprivileged_userns=${armor:-없음})" '' "$fix"

@@ -215,7 +215,7 @@
 - 같은 여섯 스킬의 Windows 확인: 찾은 도구의 폴더가 사용자 PATH 에 적혀 있으면 그 자리를 보고에 넣는다. winget 이 PATH 를 고쳤는데 건드리지 않았다고 보고한 일이 있었다.
 - Git Bash 가 없는 Windows 에서 banker 의 훅(위키 자동 정규화, 업데이트 알림, 사용 횟수, `/progress` 안내, gptaku-core 패치 등)이 돌지 않고 오류를 내던 것. PowerShell 이 빈 값으로 읽는 플러그인 경로 표기를 바꿨다.
 - `setup-python`, `setup-node`, `setup-sandbox`: `pipx ensurepath` 와 uv, nvm, rustup 의 설치 스크립트가 셸 설정 파일에 더한 줄이 보고에서 빠지고, banker 블록만 지우면 되돌려진다고 안내하던 것. 이제 설치 앞뒤의 설정 파일(Windows 의 pipx, uv, rustup 은 사용자 PATH)을 견줘 이번에 더해진 줄만 파일마다 찍는다. 있던 줄은 찍지 않고, 재지 못했으면 그렇다고 적는다. 새 터미널 확인의 글에도 그런 줄과 banker 블록이 든 파일, 되돌리는 법을 적는다(`setup-java` 도 같다).
-- `setup-sandbox`: Linux 에서 커널의 지금 값을 보지 않고 `user.max_user_namespaces=15000` 을 써서 더 큰 한도를 낮추고, `/etc/sysctl.d/99-userns.conf` 를 덮어 거기 있던 다른 키를 지우던 것. 되돌리는 법도 듣지 않는 명령(`sysctl --system`)으로 알린 일이 있었다. 이제 값이 모자랄 때만 올리고, 파일에는 줄을 더하기만 하며, 앞 값과 새 값, 되돌리는 명령을 찍는다. `setup-check` 가 안내하는 명령도 같다.
+- `setup-sandbox`: Linux 에서 커널의 지금 값을 보지 않고 `user.max_user_namespaces=15000` 을 써서 더 큰 한도를 낮추고, `/etc/sysctl.d/99-userns.conf` 를 덮어 거기 있던 다른 키를 지우던 것. 되돌리는 법도 듣지 않는 명령(`sysctl --system`)으로 알린 일이 있었다. 이제 값이 모자랄 때만 올리고, 파일에는 줄을 더하기만 하며, 앞 값과 새 값, 되돌리는 명령을 찍는다. `/etc/apparmor.d/bwrap` 도 덮지 않고, `/usr/bin/bwrap` 에 붙는 다른 프로필이 있으면 만들지 않고 알린다. `setup-check` 가 안내하는 명령도 같다.
 - `setup-playwright`: 브라우저 폴더의 권한을 777 로 바꾼 것이 보고에서 빠지던 것. 이제 바꾼 폴더, 전의 권한, 되돌리는 명령을 찍는다.
 - `setup-playwright`: 늘 headless 로 뜨는 `playwright screenshot` 의 결과를 headed 확인으로 알리던 것. 이제 `scripts/headed-check.sh` 가 화면을 띄우는 Chromium 을 실제로 띄워 보고, 재지 못하면 `headed: 재지 않음` 을 낸다(Linux). 보고도 headless 와 headed 로 나눈다.
 - `setup-lsp`: Codex 에서 `ruff` 처럼 lsp-mcp 브리지에 연결되지 않는 서버까지 연결했다고 알리던 것. 이제 `scripts/bridge-check.py` 가 파일 종류마다 브리지로 답함, 답하지 않음, 확인 안 함, 연결되지 않음을 재어 보고할 줄로 낸다.

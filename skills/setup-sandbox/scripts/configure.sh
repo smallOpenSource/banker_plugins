@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Linux 의 커널 설정(userns, apparmor)을 모자랄 때만 바꾸고, rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 rustup 이 고친 셸 설정 파일마다 한 줄 더).
-# 쓰기: bash configure.sh <userns|apparmor|rust|git|codex|claude>...   (PowerShell 은 configure.ps1, userns 와 apparmor 는 없음). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
+# Linux 의 커널 설정(userns, apparmor)과 AppArmor 프로필(bwrap-profile)을 필요할 때만 바꾸고, rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 rustup 이 고친 셸 설정 파일마다 한 줄 더).
+# 쓰기: bash configure.sh <userns|bwrap-profile|apparmor|rust|git|codex|claude>...   (PowerShell 은 configure.ps1, 앞의 셋은 없음). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/rc-lines.sh"
 export PYTHON_MANAGER_AUTOMATIC_INSTALL=false   # Windows 의 py 가 없는 판을 내려받지 않게
@@ -12,6 +12,8 @@ last() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1; }
 CONF="/etc/sysctl.d/99-userns.conf"
 NL='
 '
+# 관리자 명령의 머리말. sudo 가 없는 root 면 비움
+admin() { ADMIN="sudo "; if ! command -v sudo > /dev/null 2>&1 && [ "$(id -u)" = 0 ]; then ADMIN=""; fi; }
 # enough <키> <바라는 값> <값>. 사용자 네임스페이스 수는 더 커도 됨
 enough() {
   case "$3" in '' | *[!0-9]*) return 1 ;; esac
@@ -61,10 +63,10 @@ kernel_save() {
 
 # do_kernel <단계> <키=값>...
 do_kernel() {
-  local step=$1 kv kept="" bad=0 ADMIN="sudo " KEPT="" GONE="" UNREAD="" DID="" FAILED="" ADD="" UNDO="" UNDO_FILE="" NOTE=""
+  local step=$1 kv kept="" bad=0 ADMIN KEPT="" GONE="" UNREAD="" DID="" FAILED="" ADD="" UNDO="" UNDO_FILE="" NOTE=""
   shift
   if [ "$(uname -s)" != Linux ]; then say "커널 설정: 바꾸지 않음(Linux 가 아님)"; return 0; fi
-  if ! command -v sudo > /dev/null 2>&1 && [ "$(id -u)" = 0 ]; then ADMIN=""; fi
+  admin
   for kv in "$@"; do kernel_key "${kv%%=*}" "${kv#*=}"; done
   [ -z "$KEPT" ] || kept=". 지금 값으로 됨: ${KEPT#, }"
   [ -z "$GONE" ] || kept="$kept. 이 커널에 없는 키: ${GONE#, }"
@@ -76,6 +78,74 @@ do_kernel() {
   fi
   [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
   return $bad
+}
+
+# bwrap 에만 userns 를 허용하는 AppArmor 프로필. 막고 있을 때만 만들고, 있던 프로필은 덮거나 겹치지 않음
+PROFILES="/etc/apparmor.d"
+PROFILE_TEXT='abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}'
+read_any() { cat "$1" 2> /dev/null || $ADMIN cat "$1" 2> /dev/null; }
+# /usr/bin/bwrap 에 붙는 다른 프로필을 OTHERS 에 모음. AppArmor 가 읽지 않는 하위 폴더, disable 에 든 것, 꾸러미가 남긴 사본은 뺌
+other_profiles() {
+  local f name
+  for f in "$PROFILES"/*; do
+    name=${f##*/}
+    case "$name" in bwrap | *~ | *.dpkg-* | *.rpmnew | *.rpmsave) continue ;; esac
+    if [ ! -f "$f" ] || [ -L "$PROFILES/disable/$name" ] || [ -e "$PROFILES/disable/$name" ]; then continue; fi
+    read_any "$f" | grep -E '^[[:space:]]*(profile[[:space:]]+([^[:space:]]+[[:space:]]+)?)?"?[/@][^[:space:]]*bwrap([],})*"][^[:space:]]*)?([[:space:]].*)?\{[[:space:]]*(#.*)?$|^[[:space:]]*@\{[A-Za-z_]+\}[[:space:]]*\+?=.*/bwrap([[:space:]]|$)' \
+      | grep -qvE '[[:space:]"]/(usr/local|opt|snap|home)/|^/(usr/local|opt|snap|home)/' && OTHERS="$OTHERS, $f"
+  done
+}
+
+# profile_make <파일>: 만들어 커널에 올림. 올리지 못하면 만든 파일을 지움
+profile_make() {
+  local out code what="만들지 못함(\`${ADMIN}tee $1\`"
+  out=$(printf '%s\n' "$PROFILE_TEXT" | $ADMIN tee "$1" 2>&1 > /dev/null); code=$?
+  if [ "$code" = 0 ]; then
+    what="커널에 올리지 못함(\`${ADMIN}apparmor_parser -r $1\`"
+    out=$($ADMIN apparmor_parser -r "$1" 2>&1); code=$?
+  fi
+  if [ "$code" = 0 ]; then say "AppArmor 프로필: 만들어 커널에 올림: $1(bwrap 에만 userns 를 허용함). 되돌리는 명령: \`${ADMIN}apparmor_parser -R $1; ${ADMIN}rm $1\`"; return 0; fi
+  what="$what, 종료 $code, 오류: $(last "$out"))"
+  [ ! -e "$1" ] || $ADMIN rm "$1" 2> /dev/null
+  if [ -e "$1" ]; then what="$what. 만든 파일이 남음. 지울 명령: \`${ADMIN}rm $1\`"; else what="$what. 남은 파일 없음"; fi
+  say "AppArmor 프로필: $what. 다시 칠 명령: \`bash \"$HERE/configure.sh\" bwrap-profile\`"
+  return 1
+}
+
+# 막고 있으면 0. 아니면 까닭을 적고 1(필요 없음)이나 2(모름)
+profile_needed() {
+  local key=kernel.apparmor_restrict_unprivileged_userns at old
+  at="/proc/sys/${key//.//}"
+  if [ "$(uname -s)" != Linux ]; then say "AppArmor 프로필: 만들지 않음(Linux 가 아님)"; return 1; fi
+  if [ ! -e "$at" ]; then say "AppArmor 프로필: 필요 없어 만들지 않음(\`$key\` 가 이 커널에 없음)"; return 1; fi
+  old=$(cat "$at" 2> /dev/null)
+  case "$old" in
+    0) say "AppArmor 프로필: 필요 없어 만들지 않음(\`$key\` 는 0)"; return 1 ;;
+    '' | *[!0-9]*) say "AppArmor 프로필: 만들지 않음(\`$key\` 의 지금 값을 읽지 못함)"; return 2 ;;
+  esac
+}
+
+do_profile() {
+  local file="$PROFILES/bwrap" ADMIN OTHERS="" clash=""
+  profile_needed || return $(($? - 1))
+  admin
+  other_profiles
+  [ -z "$OTHERS" ] || clash="/usr/bin/bwrap 에 붙는 다른 프로필이 있음: ${OTHERS#, }. 프로필이 겹치면 AppArmor 가 bwrap 의 실행을 거부할 수 있음(apparmor.d(5))"
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    [ -n "$clash" ] || { profile_make "$file"; return; }
+    say "AppArmor 프로필: 만들지 않음. $clash. bwrap 이 그래도 막히면 어느 프로필을 쓸지는 사용자가 정함"
+  elif [ "$(read_any "$file")" = "$PROFILE_TEXT" ]; then
+    [ -z "$clash" ] || clash=". 그러나 $clash. 하나만 남길지는 사용자가 정함. 이 파일을 내리고 다른 것을 다시 올리는 명령: \`${ADMIN}apparmor_parser -R $file; ${ADMIN}rm $file; ${ADMIN}apparmor_parser -r${OTHERS//,/}\`"
+    say "AppArmor 프로필: 같은 글로 이미 있어 바꾸지 않음: $file. bwrap 이 그래도 막히면 커널에 다시 올릴 명령: \`${ADMIN}apparmor_parser -r $file\`$clash"
+  else
+    say "AppArmor 프로필: 다른 글로 이미 있어 그대로 둠: $file${clash:+. $clash}. bwrap 이 그래도 막히면 그 파일을 고칠지는 사용자가 정함"
+  fi
 }
 
 RUST_TMP="" RUST_PID="" RUST_ON=""
@@ -193,18 +263,19 @@ do_claude() {
   run_python "Claude Code sandbox 설정" claude-sandbox.py "$file"
 }
 
-[ $# -gt 0 ] || { echo "쓰기: bash configure.sh <userns|apparmor|rust|git|codex|claude>..." >&2; exit 2; }
+[ $# -gt 0 ] || { echo "쓰기: bash configure.sh <userns|bwrap-profile|apparmor|rust|git|codex|claude>..." >&2; exit 2; }
 failed=0
 for step in "$@"; do
   case "$step" in
     userns) do_kernel userns user.max_user_namespaces=15000 kernel.unprivileged_userns_clone=1 || failed=1 ;;
+    bwrap-profile) do_profile || failed=1 ;;
     apparmor) do_kernel apparmor kernel.apparmor_restrict_unprivileged_userns=0 || failed=1 ;;
     rust) do_rust || failed=1 ;;
     git) do_git || failed=1 ;;
     codex) run_python "Codex sandbox 설정" codex-sandbox.py || failed=1 ;;
     claude) do_claude || failed=1
       echo "[마지막 답] 확인 명령을 더 치지 않고 이제 한국어로 답함. 7단계의 setup-check 가 낸 [보낼 글] 과 [보낼 글 끝] 사이의 줄을 글자 그대로 넣고, 그 아래에 이번에 나온 \`답에 그대로 옮길 줄:\` 뒤의 글을 모두 붙임. 찍힌 경로는 자리표시로 바꾸지 않음. 도구가 거절한 명령(거절 글의 첫 줄)과 1단계에서 실패한 설치는 거기 없으니, 0단계부터의 도구 결과를 훑어 있으면 적음. 요약이나 표로 바꾼 글은 마지막 답이 아님" ;;
-    *) echo "모르는 단계: $step (userns, apparmor, rust, git, codex, claude 가운데 줌)" >&2; exit 2 ;;
+    *) echo "모르는 단계: $step (userns, bwrap-profile, apparmor, rust, git, codex, claude 가운데 줌)" >&2; exit 2 ;;
   esac
 done
 exit $failed
