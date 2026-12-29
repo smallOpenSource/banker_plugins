@@ -325,7 +325,7 @@ test("안 돌림: 막지 않음. 이미 막음, 물음, 명령 없는 턴, 뒤�
   assert.equal(setup("설명", [loaded("setup-node")]), "");
   assert.equal(setup("끝", [...items, word("그만해"), RAN]), "");
   assert.equal(setup("끝", [...items, fedBack(setup("끝", items)), word("고마워. 이제 시험 돌려 줘"), RAN]), "", "한 번 막은 뒤에는 다시 요구하지 않음");
-  assert.equal(setup("끝", [loaded("setup-tmux"), RAN]), "");
+  assert.equal(setup("끝", [loaded("setup-mcp"), RAN]), "");
   for (const command of [`bash "${skillDir("setup-node")}/scripts/setup-check.sh"`, 'bash "$S/scripts/setup-check.sh"']) assert.equal(setup("돌지 못함", [...items, tool({ command }, "Exit code 1\n실행할 수 없음")]), "", command);
   assert.equal(verdict("끝", [ASK, ...items]), null, "다른 스크립트의 훅은 보지 않음");
 });

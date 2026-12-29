@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java', 'docs-setup'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java', 'docs-setup', 'setup-tmux'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['agent-files', 'approval', 'briefing', 'briefing-shoot', 'briefing-viewer', 'browser-adapter', 'build-briefing', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
@@ -2331,7 +2331,8 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
     // a task with no dates was put in as a group (heading) row to get past check
     ['skills/wbs-gen/SKILL.md', /날짜가 정해지지 않은 작업은 `rows` 에 넣지 않고 `notes` 의 `\[미확정\]` 에/, /`pending` 칸에 기다리는 것을 적고/],
     // `omx --madmax` was reported as working in a session that never looked for omx, and the tmux version it had read was left out
-    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^for c in omc omx; do command -v \$c [^\n]*--version[^\n]*없음[^]*이 세션에서 실행해 확인한 것만 판과 함께 적는다\(tmux 는 `tmux -V` 값\)[^]*`없음` 이면 [^\n]*`\$banker-setup-omx`[^\n]*확인하지 않았으면 "미확인"[^]*세션 안에서 실행해 보지 않았으면[^\n]*"미확인"/m]),
+    // a later session looked only for the file (Get-Command) and still said omx works, so a script now runs it
+    ...['skills/setup-tmux/SKILL.md', 'codex/renamed-skills/setup-tmux/SKILL.md'].map((f) => [f, /^## 검증[^\n]*\n[^\n]*뒤의 물음에도 아래 한 줄을 그때 다시 돌린다[^]*^bash "<S>\/scripts\/setup-check\.sh"$[^]*-File "<S>\/scripts\/setup-check\.ps1"$[^]*글에 없는 것은 된다거나 안 된다고 적지 않는다/m]),
     // "only the ruff and bash servers" was read as "no bridge", and the report did not say Codex cannot use the servers yet
     ['skills/setup-lsp/SKILL.md', /서버를 골라 말한 것[^\n]*언어를 고른 것이다[^\n]*§6, §7-Codex[^]*### 7-Codex[^]*등록하지 않았으면 마지막 보고에 반드시 적는다: "서버 바이너리만 깔았고 Codex 에서 아직 도구로 쓰지 못함\(lsp_bridge 미등록\)"[^]*4-field 보고:[^\n]*lsp_bridge 미등록[^\n]*지우지 못해 남은 임시 폴더의 경로/],
     // Graphviz's Windows installer leaves PATH alone, and "works in a new terminal" was said of a dot only an env script could reach
