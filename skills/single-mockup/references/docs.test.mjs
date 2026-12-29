@@ -313,7 +313,7 @@ test('서비스 워커가 있는 앱: 도구가 뺀 요청의 이름이 report.m
 test('둘 폴더의 조건: 안내 틀의 여는 법과 limits.md 의 얕은 폴더 한계가 어긋나지 않음', () => {
   const open = section(HANDOFF, '### 2. 여는 법');
   assert.doesNotMatch(open, /아무 폴더/);
-  assert.match(open, /^- 파일을 PC 의 \{둘 폴더\}에 /m);
+  assert.match(open, /^- 파일을 PC의 \{둘 폴더\}에 /m);
   assert.match(open, /^- [^\n]*다른 폴더로 옮겨도 열립니다\{옮길 때 조건\}$/m);
   assert.match(rows(DOCS['handoff-template.md'], '`{둘 폴더}`, `{옮길 때 조건}`')[0], /하위 폴더의 페이지.*없으면 "아무 폴더".*단계 이상 안쪽.*limits\.md\) 2절/);
   assert.match(section(DOCS['limits.md'], '## 2. 페이지 주소와 이동'), /하위 폴더에 페이지가 있으면 단일 파일을 그 깊이만큼 깊은 폴더에 둠\(받는 팀 안내에도 적음\)/);
@@ -478,7 +478,7 @@ test('SKILL.md 0~7단계의 명령을 차례로 돌리면 데모 앱에서 모�
   const guide = path.join(d.work, 'out', 'handoff.md');
   const draft = fs.readFileSync(guide, 'utf8');
   // 데모에는 그림과 글꼴이 있고, 저장소 값을 넣었고, 녹화에 없는 조회 하나를 면제했음
-  [/페이지 2개, 화면 코드, 그림, 글꼴, 화면 데이터가 들어 있습니다/, /이 파일의 그림 변수: `--mock-asset-/, /글꼴 파일 정의\(`@font-face`\)는/, /\| 로그인 \| 로그인한 상태로 열립니다 \|/, /`token` 를 지운 뒤/, /\{실패로 보이는 화면\}/]
+  [/페이지 2개, 화면 코드, 그림, 글꼴, 화면 데이터가 들어 있습니다/, /이 파일의 그림 변수: `--mock-asset-/, /글꼴 파일 정의\(`@font-face`\)는/, /\| 로그인 \| 로그인한 상태로 열립니다 \|/, /`token` 값을 지운 뒤/, /\{실패로 보이는 화면\}/]
     .forEach((re) => assert.match(draft, re));
   assert.doesNotMatch(draft, /\{\?|이 파일에서는 비어 있습니다|undefined|null/);
   assert.match(d.run(commandsOf(7)[0], '', 1).next, /남은 칸을 채움/);
