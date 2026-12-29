@@ -366,6 +366,15 @@ function doubtWords(o) {
 
 const shown = (v) => (written(v) ? cell(v) : '-');
 const basisOf = (o) => o.basis ?? o.row.because;
+/** 잰 것만으로 결함인 조작 줄: 게임이 멈췄거나, 해 본 방법이 모두 그대로. 한 판만 멈췄거나 가려졌거나 갈렸거나 떠난 줄은 아님 */
+const plain = (o) => !o.left && (o.froze || (!o.hung && o.changed === false && !torn(o) && o.ways.every((d) => unmoved(d) && !d.j.veiled && !d.tried.some((t) => t.changed))));
+/** 결함의 근거. 잰 것이 판정을 받치면 잰 값으로 만든 문장이나 빈 글(잰 것 칸이 이미 말함). 모델의 글은 그림에 없던 일이나 틀린 장 번호, 횟수가 섞이므로 잰 것이 받치지 않을 때만 */
+function proofOf(o) {
+  const { kind, frame } = o.row;
+  if (kind !== 'score') return plain(o) ? '' : wrongWay(o) ? '누른 키와 반대쪽으로 옮겨 간 것으로 잼' : basisOf(o);
+  const met = pointsAtBug(o) && o.main.events.find((e) => e.touch && (e.frame === frame || e.frame === frame + 1)); // 닿기 바로 앞 장을 적기도 함
+  return met ? '(' + met.x + ', ' + met.y + ') 에 있던 움직이던 것이 ' + met.frame + '번 장에서 다른 것에 닿는 자리에서 사라졌고, 점수 자리는 그 뒤에도 그대로인 것으로 잼' : o.froze ? '' : basisOf(o);
+}
 const nameOf = (d) => DEVICES[d].name;
 const enterWords = (o, state) => wayName((state.enter[o.row.device] || {}).acts, o.row.device);
 const actOf = (row) => (row.kind === 'score' ? '' : ' ' + (row.do.key || kindOf(row.do)));
@@ -410,7 +419,7 @@ function bugText(group, i, plan, state) {
   const act = o.idle ? '아무것도 하지 않고 ' + Math.ceil(filmLength(o.stuck) / 1000) + '초쯤 둠' : r.kind === 'score' ? o.main.way.name + (!Number.isInteger(r.frame) ? '' : '. ' + frameWords(o, r.frame) + '에 그 행동이 일어남') : group.map((x) => nameOf(x.row.device) + ' ' + doneWords(x)).join(' / ');
   return [i + 1 + '. **' + devices + ': ' + what + '** (줄 ' + group.map((x) => x.row.n).join(', ') + ')', '   - ' + stepsText(o, devices, state, act),
     '   - 기대: ' + cell(r.expect), '   - 앞 그림: ' + shown(cells(o)[0]), '   - 뒤 그림: ' + shown(cells(o)[1]), '   - 잰 것: ' + measuredWords(o)]
-    .concat(filled(basisOf(o)) ? ['   - 근거: ' + cell(basisOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
+    .concat(filled(proofOf(o)) ? ['   - 근거: ' + cell(proofOf(o))] : [], works.length ? ['   - 되는 시작 방법: ' + works.join(', ')] : []);
 }
 function tableOf(outs) {
   const rows = outs.map((o) => [o.row.n, nameOf(o.row.device), doneWords(o), o.row.expect, ...cells(o).map(shown), measuredWords(o), o.blocked ? VERDICTS[2] : o.row.verdict]);

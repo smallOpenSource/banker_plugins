@@ -477,6 +477,24 @@ test("닿은 장을 두고 확인하지 못함 이라 하면 표시 자리를 �
   assert.deepEqual(unsure([[], []]).problems(), ["", ""], "닿은 적이 없음");
 });
 
+// 2026-12-28 macOS Codex 세션: 받침 위의 별이 사라진 7번 장을 "위쪽 점수 HUD와 겹친 채 사라지고" 라고 적은 글이 잰 값 바로 뒤에 근거로 나감. Windows Claude 세션은 6장에서 7장을 "5장→6장", 두 번 해 본 탭을 "3번 모두" 라고 적음
+test("보고의 근거: 잰 것이 결함을 받치면 잰 값으로 만든 문장을 싣고 모델의 글은 싣지 않음. 받치지 않는 결함만 모델의 글을 실음", () => {
+  const state = { target: "x", devices: { pc: {} }, enter: {}, errors: [] }, proof = (o) => { assert.equal(verdictProblem(o), ""); return (/ {3}- 근거: (.*)/.exec(reportText([o], plan(["안내"], [o.row]), state, "dir").join("\n")) || ["", ""])[1]; };
+  const touch = (frame) => ({ frame, x: 638, y: 622, to: [638, 666], touch: true, lit: false, how: "닿는 자리에서 사라짐" }), told = "7번 장에서 별이 위쪽 점수 HUD와 겹친 채 사라지고 받침대가 초록색으로 바뀌었지만 점수는 0임";
+  const score = (more, seen) => proof(watched({ verdict: "결함", frame: 7, at: [1, 1, 9, 9], because: told, ...more }, seen)), measured = "(638, 622) 에 있던 움직이던 것이 7번 장에서 다른 것에 닿는 자리에서 사라졌고, 점수 자리는 그 뒤에도 그대로인 것으로 잼";
+  assert.equal(score({}, { events: [touch(7), touch(13)] }), measured);
+  assert.equal(score({ frame: 6, because: "별이 패들 바로 위에서 사라지고(5장→6장) 점수는 0 그대로" }, { events: [touch(7)] }), measured, "닿기 바로 앞 장을 적음");
+  assert.equal(score({ because: undefined }, { events: [touch(7)] }), measured);
+  for (const [seen, why] of [[{ events: [touch(20)] }, "잰 것과 다른 장"], [{ events: [{ frame: 7, x: 5, y: 5, how: "제자리에서 색이나 꼴이 바뀜" }] }, "닿은 것으로 재지 않음"], [{ events: [touch(7)], changes: [9] }, "숫자가 바뀜"]]) assert.equal(score({}, seen), told, why);
+  const three = "탭 3번 모두 그대로", press = (changed, more, over) => proof({ ...pressed({ verdict: "결함", because: three }, changed, more), ...over });
+  assert.equal(press(false), "", "잰 것 칸이 이미 말함");
+  assert.equal(press(true, { moved: [{ dx: 80, dy: 0 }] }), "누른 키와 반대쪽으로 옮겨 간 것으로 잼");
+  for (const [args, why] of [[[true], "바뀐 자리가 있음"], [[null], "가르지 못함"], [[false, { veiled: true }], "가렸을 수 있음"], [[false, {}, { hung: 1, stuck: { name: "ㄱ" } }], "한 판만 멈춤"], [[false, {}, { left: "http://x/none" }], "다른 주소로 옮겨 감"]]) assert.equal(press(...args), three, why);
+  const other = pressed({ verdict: "결함", because: three }, false);
+  other.ways[0].tried = [{ name: "ㄴ", changed: true }];
+  assert.equal(proof(other), three, "다른 방법으로는 바뀜");
+});
+
 test("이기고 지는 줄은 숫자를 재지 않고, 그림에서 본 끝을 적어야 판정을 받음", () => {
   const row = { n: 1, device: "pc", kind: "score", guide: 1, do: { play: true }, expect: "닿으면 게임 오버", before: "놂", after: "끝남", code: "111", verdict: "됨" }, p = plan(["닿으면 게임 오버"], [row], { noStart: true });
   const state = { target: "x", devices: { pc: { play: { x: 0, y: 0, w: 900, h: 700 }, drawn: 100 } }, enter: { pc: { ok: true, acts: [] } }, runs: {}, controls: {}, probes: {}, sheets: {}, errors: [] };
