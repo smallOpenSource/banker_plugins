@@ -61,13 +61,14 @@ bash "<S>/scripts/net-check.sh"
 - curl 의 종료 60(인증서 검증 실패)도 오프라인이 아니다. 망은 열려 있고, TLS 를 가로채는 사내 프록시의 인증서를 OS 가 믿지 않는 것이다. '인증서 문제로 설치하지 않음' 으로 보고한다.
 
 ## 1. python 환경 선택 (질문 또는 자동)
-- **`--python <path>`**: 주어진 인터프리터 사용.
+- **자동(기본)**: 사용자가 python 을 고르지 않았으면 `--python` 을 붙이지 않고 2절을 그대로 부른다. 스크립트가 활성 conda 환경 > 기존 `~/.venvs/banker-docs` > 3.8 이상으로 만든 새 venv 차례로 고르고, python 이 없으면 깐다. 따로 깔지 않는다.
+- **`--python <path>`**: 사용자가 준 인터프리터. venv 도 conda 환경도 아니면 거기에 깔지 않고, 그것으로 `~/.venvs/banker-docs` 를 만들어 거기에 깐다.
 - **`--ask`**: 위 스캔 후보를 제시하고 사용자가 택함(Claude=`AskUserQuestion`, Codex=목록 제시). 고른 것을 `--python` 으로 준다.
-- **자동(기본)**: 활성 conda 환경 > 기존 `~/.venvs/banker-docs` > **최신 python3.x(3.8+) 신규 venv**. ⚠️ **system `python3` 가 3.6/3.7 이면 pymupdf/playwright 휠이 없어 실패**(실측: RHEL8 기본 `python3`=3.6 → `No matching distribution`/sdist 빌드 실패).
+- ⚠️ **system `python3` 가 3.6/3.7 이면 pymupdf/playwright 휠이 없어 실패**(실측: RHEL8 기본 `python3`=3.6 → `No matching distribution`/sdist 빌드 실패).
 
 ## 2. 설치 (Linux, macOS)
 ```bash
-bash "<S>/scripts/unix-setup.sh"   # 1절에서 고른 python 이 있으면 끝에 --python <path>
+bash "<S>/scripts/unix-setup.sh"   # 사용자가 고른 python 이 있을 때만 끝에 --python <path>
 ```
 - 없는 것만 한다: venv 와 최신 pip, python-pptx 와 pymupdf, java, graphviz, `~/bin/plantuml.jar`, 래퍼 `~/bin/plantuml`(dot 이 없으면 Smetana), PATH 줄(`path-line.sh`). 다시 돌리면 남은 것만 한다. 여기 든 것을 따로 치지 않는다.
 - 명령마다 종료 코드를, 실패하면 오류의 마지막 줄까지 찍고, 한 일을 남긴다. 5절의 확인이 그것까지 넣어 보고할 글을 낸다. 종료 1 은 실패했거나 사용자가 할 것이 남았다는 뜻이다. 그때도 5절로 간다.
@@ -78,7 +79,7 @@ bash "<S>/scripts/unix-setup.sh"   # 1절에서 고른 python 이 있으면 끝�
 - Pillow 빌드가 헤더까지 깔고도 실패하면 conda 경로를 권한다: `conda create -y -n banker-docs python=3.11` 뒤 그 환경의 python 을 `--python` 으로 준다(가짜 성공 금지).
 
 ## 3. 설치 (Windows)
-쓸 python 이 없으면 `setup-python` 의 설치 명령을 먼저 그대로 친다. venv 와 라이브러리를 깐 다음 스크립트를 돌린다. venv 의 python 은 `~/.venvs/banker-docs/Scripts/python.exe` 다.
+쓸 python 이 없으면 `setup-python` 의 설치 명령을 먼저 그대로 친다. venv 와 라이브러리를 깐 다음 스크립트를 돌린다. venv 의 python 은 `~/.venvs/banker-docs/Scripts/python.exe` 다. 사용자가 고른 python 이 있으면 첫 줄의 `python` 자리에 그 경로를 쓴다. 그것이 이미 venv 나 conda 환경일 때만 첫 줄을 빼고 `PY` 를 그 경로로 둔다. 그 밖의 python 에는 pip 으로 깔지 않는다.
 ```bash
 (cd ~ && python -m venv ~/.venvs/banker-docs)
 PY=~/.venvs/banker-docs/Scripts/python.exe
@@ -104,7 +105,7 @@ node "<S>/scripts/windows-setup.mjs"
 ```bash
 bash "<S>/scripts/setup-check.sh"
 ```
-Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터). 1절에서 banker-docs 가 아닌 python 을 골랐으면 끝에 그 전체 경로를 붙인다.
+Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터). banker-docs 가 아닌 venv 나 conda 환경에 깔았을 때만 끝에 그 python 의 전체 경로를 붙인다.
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/setup-check.ps1"
 ```

@@ -2,10 +2,11 @@
 // 실행: node --test skills/docs-setup/scripts/setup-check.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { findPython, needPython } from "../../../scripts/test-fixtures/find-python.mjs";
 import { has, hasNot, Kit, RUNNERS, WIN } from "../../../scripts/test-fixtures/setup-check-kit.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
@@ -94,6 +95,25 @@ for (const shell of RUNNERS) {
     assert.ok(out.no[0].startsWith(`python-pptx, pymupdf(${out.py}): \`import pptx, fitz\` 종료 1, 오류: ModuleNotFoundError: No module named 'fitz'. 칠 명령: `) && out.no[0].split(out.py).length === 3, out.no[0]);
   });
 
+  if (shell === "powershell") test("powershell: 받은 python 에 없으면 banker-docs venv 를 보고, 칠 명령은 venv 에 까는 것만 줌", (t) => {
+    const own = join(kit.home, ".venvs", "banker-docs", "Scripts", "python.exe"), missing = { [`py ${LIBS}`]: { out: "ModuleNotFoundError: No module named 'pptx'\n", code: 1 } };
+    const out = check(shell, ALL, missing);
+    has(out.no, /칠 명령: \(PowerShell 에서\) `& "[^"]+" -m venv "[^"]+banker-docs"`, 그다음 `& "[^"]+python\.exe" -m pip install -U python-pptx pymupdf`$/);
+    if (WIN) { // 가짜 도구는 .exe 가 될 수 없어, 진짜 venv 에 이름만 같은 모듈을 둠
+      const found = findPython("import sys, venv; sys.exit(sys.version_info < (3, 8))", "venv");
+      if (!needPython(t, found)) return;
+      const venv = join(kit.home, ".venvs", "banker-docs"), lib = join(venv, "Lib", "site-packages");
+      assert.equal(spawnSync(found.bin, ["-m", "venv", "--without-pip", venv]).status, 0);
+      writeFileSync(join(lib, "pptx.py"), "__version__ = '1.0.2'\n");
+      writeFileSync(join(lib, "fitz.py"), "VersionBind = '1.26.5'\n");
+    } else {
+      mkdirSync(dirname(own), { recursive: true });
+      copyFileSync(exe(kit.bin(["py"], GOOD), "py"), own);
+    }
+    try { has(check(shell, ALL, missing).ok, /가 쓸 python: .*banker-docs.*python\.exe /); }
+    finally { rmSync(join(kit.home, ".venvs"), { recursive: true, force: true }); }
+  });
+
   test(`${shell}: 설치 스크립트가 남긴 줄을 그대로 넣고, 인자가 없으면 정한 python 을 봄`, () => {
     const cache = join(kit.root, "cache"), ps = shell === "powershell", file = join(ps ? join(kit.root, "local") : cache, "banker", "docs-setup.md");
     const own = join(kit.home, ".venvs", "banker-docs", ...(ps ? ["Scripts", "python.exe"] : ["bin", "python"])), saved = exe(kit.bin(["py"], GOOD), "py");
@@ -106,6 +126,12 @@ for (const shell of RUNNERS) {
     if (ps) has(out.no, /Scripts[\\/]python\.exe\): 이 python 이 없음\. 칠 명령: .*python -m venv .*pip install -U python-pptx pymupdf/);
     else {
       has(out.ok, new RegExp(`가 쓸 python: ${saved} `));
+      // 설치 때 준 --python 을 함께 넘겨도, 실제로 깐 적어 둔 것을 잼
+      const bare = exe(kit.bin(["py"], { [`py ${LIBS}`]: { out: "ModuleNotFoundError: No module named 'pptx'\n", code: 1 } }), "py");
+      for (const args of [[bare], ["--python", bare]]) {
+        const r = spawnSync("/bin/bash", [join(kit.scripts, "setup-check.sh"), ...args], { encoding: "utf8", env: { ...process.env, HOME: kit.home, XDG_CACHE_HOME: cache, TMPDIR: join(kit.root, "tmp"), SHELL: "/bin/bash", PATH: join(kit.root, "core") } });
+        assert.ok(r.stdout.includes(`가 쓸 python: ${saved} (`) && !/^- python-pptx, pymupdf\(/m.test(r.stdout), r.stdout + r.stderr);
+      }
       writeFileSync(file, "");
       const none = go();
       assert.ok(none.no[0].startsWith(`python-pptx, pymupdf(${own}): `) && none.no[0].endsWith("unix-setup.sh\"`"), none.no[0]);
