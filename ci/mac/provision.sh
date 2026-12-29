@@ -127,6 +127,8 @@ fast() { # 저장소의 빠른 묶음이 도구가 없어 건너뛰지 않게 �
   npm i --prefix "$MAC_TOOLS/omx" --ignore-scripts --no-audit --no-fund oh-my-codex@0.22.11
   brew install ffmpeg graphviz tmux
   "$PY311" -m pip install --quiet --disable-pip-version-check python-pptx==1.0.2 python-docx==1.2.0 fonttools numpy==2.4.6 Pillow==13.0.0 "playwright==$PW"
+  "$PY311" -m venv --system-site-packages "$HOME/.venvs/playwright" # motion-sites 와 setup-playwright 가 찾는 자리
+  brew install --cask libreoffice
   local jar=1.2026.6
   fetch "https://github.com/plantuml/plantuml/releases/download/v$jar/plantuml-$jar.jar" 89948f14c93756c7a3fb7b69078ff37e8489fd79dd430c582b931e2f65358690 "$MAC_TOOLS/plantuml.jar"
   # 배포할 저장소만 봄: 저장소 전체를 훑는 시험이 이 가지의 시험 도구를 배포할 코드로 여기지 않게, 도구를 뺀 사본에서 돌림
@@ -142,6 +144,7 @@ fast() { # 저장소의 빠른 묶음이 도구가 없어 건너뛰지 않게 �
   note tmux "$(tmux -V)" "brew install tmux"
   note java "$(java -version 2>&1 | head -1)" "러너에 있는 것"
   note pwsh "$(pwsh --version 2>&1 || echo 없음)" "러너에 있는 것"
+  note libreoffice "$(/Applications/LibreOffice.app/Contents/MacOS/soffice --version)" "brew --cask"
   note python "$("$PY311" --version)" "actions/setup-python"
 }
 

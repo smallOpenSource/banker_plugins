@@ -90,6 +90,15 @@ fast	os	Windows Python install manager with no runtime (TRANSFER_STRING_STORE_PY
 fast	os	Windows Store Python (TRANSFER_STRING_STORE_PYTHON=1): its WindowsApps alias is found, probed and runs a round trip	set TRANSFER_STRING_STORE_PYTHON=1 on Windows with the Microsoft Store Python installed (transfer-string.test.mjs)
 fast	os	Windows without the Store Python (TRANSFER_STRING_STORE_PYTHON=stub): the App Installer stubs fail the probe at once, exit 9	set TRANSFER_STRING_STORE_PYTHON=stub on Windows with the Microsoft Store Python removed (transfer-string.test.mjs)
 fast	os	Windows: a deep folder through a UNC path (\\localhost\C$) writes past 260 too (the \\?\UNC\ form)	Windows with the C$ administrative share (transfer-string.test.mjs)
+fast	os	Windows 의 Git Bash 에서도 한 줄이 훅을 부름	Windows 의 셸은 Windows 에만 있음
+fast	os	Windows 의 Git Bash 에서 PATH 에 node 가 없으면 기본 설치 자리의 것으로 돎	Windows 의 셸은 Windows 에만 있음
+fast	os	딸린 꾸러미를 까는 줄은 이번에 깖, 이미 있었음, 못 깖을 이름마다 찍음	dnf 와 apt 는 Linux 에만 있음
+fast	os	setup-playwright 의 Xvfb 확인이 자기 명령 줄을 Xvfb 로 보지 않음	Xvfb 를 찾는 줄은 Linux 에서만 씀
+fast	os	check-hangul.mjs: 실제 Java 와 PlantUML 에서 한글 글꼴이 없으면 1, 있으면 0	글꼴을 가리는 fontconfig 는 Linux 에만 있음
+fast	os	the wrapper uses Smetana only when there is no dot, and hands on the arguments and the exit code	cmd 는 Windows 에만 있음
+fast	os	core.autocrlf 는 앞의 값과 되돌리는 명령을 찍고, 그 명령으로 되돌아간다(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음
+fast	os	있던 키는 덮지 않고 알리며, 값과 길이를 찍지 않는다(Windows PowerShell 5.1)	Windows PowerShell 5.1 은 Windows 에만 있음
+fast	os	python3 이 없는 Rocky 8 에서는 platform-python 으로 Codex 와 Claude Code 설정을 적음	platform-python 은 RHEL 계열에만 있음
 fast	cannot	--browser-in-container on the real engine: without the official image it is needs-image	컨테이너 엔진 없음(docker, podman). needs-engine 사유만 확인 (e2e.test.mjs)
 fast	cannot	SIGHUP during a run removes the containers it made	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
 fast	cannot	SIGINT during a run removes the containers it made	컨테이너 엔진 없음(docker, podman) (e2e.test.mjs)
