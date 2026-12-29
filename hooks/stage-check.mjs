@@ -15,6 +15,8 @@
  * - `STOPPED(<까닭>)` 은 ralph 를 부른 뒤에는 바로, 그 앞에서는 한 번 막은 뒤에 받는다. 단계를 건너뛰었다는 말은 까닭이 아니고, ralph 앞에서는
  *   작업의 크기나 드는 비용도 아니다. 다음에 부를 스킬(ralplan, ralph, ralph-qa)을 한 번도 부르지 않았으면 사용자만 풀 수 있는 것을 댄 까닭만 받는다(ralph-qa 앞에서는
  *   ralph 가 막힌 것도). 그 밖의 까닭은 같은 단계의 세 번까지 막고, 부르지 않은 스킬을 답에 적게 한다. ralph 뒤라도 ralph-qa 의 report 없이 그 판정이나 반복을 까닭으로 대면 한 번은 막고, seat-run.mjs 가 마지막에 낸 다음 명령을 준다.
+ * - ralph-qa 의 report 가 나온 뒤에는 단계 대신 마지막 답을 본다: 첫 줄이 SKILL.md 가 정한 말인지, 보고 블록 밖의 시험 수가 그 `시험:` 줄과
+ *   어긋나지 않는지. 시험이 1개였던 기준선을 "시험 5개 통과" 라고 적은 답이 있었다. 둘을 한 번에 알린다. 분명한 것만 보고, 가리지 못하면 둔다.
  * - 한 턴에 같은 단계로 세 번, 모두 열 번까지 막는다. 기록에 남은 이 훅의 말을 세고, 셀 수 없으면 더 막지 않는다.
  * - OMC 의 ralph 나 ralplan 이 켜져 있으면 OMC 의 Stop 훅도 막는다. 그때는 그 지시가 먼저라고 적는다.
  * - BANKER_NO_STAGE_CONTINUE 가 있으면 아무것도 하지 않는다. 어떤 오류도 삼키고 항상 exit 0.
@@ -189,7 +191,87 @@ function mayStop(run, name, answer, { reviews, skill, told }) {
   return goodReason(answer, name, told) && !(unjudged(name, answer) && !askedFor(run, name));
 }
 
+// ---------- 마지막 답 ----------
+const FIRST = { 'ultra-init': '완료', 'all-in-one': 'ALL-IN-ONE COMPLETE' };
+
+/** 첫 줄이 정한 말이 아니면 그 줄. 코드 블록의 여는 줄과 굵게, 제목 표시는 보지 않음. */
+function wrongFirst(skill, answer) {
+  const line = answer.split(/\r?\n/).find((l) => l.trim() && !/^\s*(?:`{3,}|~{3,})/.test(l)) ?? '';
+  const bare = line.replace(/^[\s#>*_`]+/, '');
+  return bare.startsWith('STOPPED') || (bare.startsWith(FIRST[skill]) && /^[\s*_`]*(?:$|[.:,(\u2014\u2013-])/.test(bare.slice(FIRST[skill].length))) ? '' : line.trim();
+}
+
+const COUNTED = /^\s*시험: 고치기 전 (.+?), 지금 (\d+개(?:\(요약[^)]*\))?)/;
+const BASE = /기준선|baseline|(?:고치기|수정|변경|구현|작업) 전(?!후|체)|반복 0|iter(?:ation)? 0/gi;
+const NOW = /지금|현재|최종|마지막|이후|[뒤후]|반복\s*[1-9]|iter\s*[1-9]|고친|\d\s*개/;
+const JOINED = /^\s*(?:과|와|및|and\b|[\u00b7,/&+])[^;.]{0,24}?(?:모두|둘 다|각각|전부|양쪽|both)/i; // 기준선과 반복 1 모두
+const COMPARED = /^\s*(?:대비|보다|에 비해|(?:과|와)\s*(?:비교|견주|같|동일|다르))/;
+const ADDED = /추가|더[한했해]|기존|원래|새(?:로|\s*(?:시험|테스트))/; // 일부의 수일 수 있음
+const EARLIER = /당시|직후|처음|때|앞서|이전|중간|단계|\d\s*(?:차|회차)|[첫두세네]\s*번?째|반복\s*\d|에서\s*\d+\s*개로|파일|빌드/; // 도중의 수일 수 있음
+const OTHER = /(?:내부|외부|좌석|스토리|기준(?!선)|항목|lint|빌드|게이트|단언)[^\s\d]{0,2}\s*$/i; // 시험이 아닌 것의 수
+const PASSED = '\\s*(?:모두|전부|다)?\\s*(?:통과|pass)';
+// 시험 모두의 수를 말한 꼴
+const TOTALS = [
+  new RegExp(`(?<![\\d/.])(\\d+)\\s*/\\s*\\1(?![\\d/])\\s*개?(?:\\s*tests?)?${PASSED}`, 'gi'),
+  new RegExp(`(?:시험|테스트|npm test)\\s*(?:은|는|이|가|:)?\\s*(\\d+)\\s*개(?:가|는|이)?${PASSED}`, 'gi'),
+  new RegExp(`(?<!\\d)(\\d+)\\s*개(?:의)?\\s*(?:시험|테스트)(?:가|이|는|은)?${PASSED}`, 'gi'),
+  /(?<![\d/])(\d+)\s*(?:tests?\s*)?pass(?:ed|es)?\b/gi,
+];
+
+/** 답의 보고 블록에 든 시험 수와 그 밖의 줄들. 블록이나 지금의 수가 없으면 null. */
+function countsIn(answer) {
+  const all = answer.split(/\r?\n/), at = all.findIndex((l) => COUNTED.test(l));
+  if (at < 0) return null;
+  const [line, before, now] = COUNTED.exec(all[at]), numbers = (text) => (/^\d+개/.test(text) ? text.match(/\d+/g).map(Number) : []);
+  const from = all.slice(0, at).map((l) => /^\s*계획[(:]/.test(l)).lastIndexOf(true), to = all.findIndex((l, i) => i > at && /^\s*반복: /.test(l));
+  const rest = all.filter((l, i) => (i < (from < 0 ? at : from) || i > Math.max(at, to)) && !/^\s*알림: /.test(l));
+  return { line: line.trim(), before: numbers(before), now: numbers(now), rest };
+}
+
+/** 문장에서 시험 모두의 수를 말한 자리들. 떨어진 것을 함께 센 문장은 일부의 수라 보지 않음. */
+function totalsIn(text) {
+  if (!/시험|테스트|\btests?\b/i.test(text) || /fail(?:ed)?\s*:?\s*[1-9]|[1-9]\d*\s*fail|실패[했하]|떨어/i.test(text)) return [];
+  return TOTALS.flatMap((re) => [...text.matchAll(re)]).filter((m) => !OTHER.test(text.slice(0, m.index))).map((m) => ({ n: Number(m[1]), at: m.index, end: m.index + m[0].length }));
+}
+
+/** 그 수가 기준선의 것으로 적혔는지. "기준선은 통과했고, `npm test` 5개 통과" 처럼 주어가 바뀌면 아님. */
+function ofBase(text, { at, end }) {
+  return [...text.matchAll(BASE)].some(({ index, 0: word }) => {
+    const until = index + word.length, after = text.slice(until, at);
+    if (index >= end) return /^[\s(]*$/.test(text.slice(end, index)) && JOINED.test(text.slice(until));
+    if (index > at || COMPARED.test(after)) return false;
+    const both = JOINED.exec(after)?.[0], more = after.slice(both?.length ?? 0);
+    return !NOW.test(more) && !/[고며만데][\s,]|[;.]\s/.test(more) && (Boolean(both) || !/,\s*\S/.test(more));
+  });
+}
+
+/** 블록의 수와 어긋난 문장인지. */
+function isOff(text, { before, now }) {
+  const total = Math.max(...now), known = [...before, ...now];
+  return totalsIn(text).some((x) => {
+    if (ofBase(text, x)) return before.length > 0 && !before.includes(x.n) && !ADDED.test(text);
+    if (known.includes(x.n) || text.search(BASE) >= 0 || ADDED.test(text) || EARLIER.test(text)) return false;
+    return x.n > total || /npm test|전체|게이트/.test(text) || /(?:^|[,;:(])[\s*`-]*$/.test(text.slice(0, x.at)); // 적으면 일부의 수가 아닌 것만
+  });
+}
+
+const sentences = (line) => line.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+
+/** 마지막 답에서 고칠 것들. */
+function wrongIn(skill, answer) {
+  const first = wrongFirst(skill, answer), counts = countsIn(answer);
+  const off = counts ? counts.rest.flatMap(sentences).filter((s) => isOff(s.replace(/[*`]/g, ''), counts)) : [];
+  return [
+    ...(first ? [`- 첫 줄이 정해진 말이 아닙니다: "${first.slice(0, 200)}". 첫 줄에는 \`${FIRST[skill]}\` 나 \`STOPPED(<까닭>)\` 만 적습니다. 어느 쪽인지는 SKILL.md 의 ${SKILLS[skill].done} 절에서 정한 대로 고릅니다. 그 말이 아래에 있으면 맨 위로 옮깁니다.`] : []),
+    ...(off.length ? [`- 시험 수가 블록의 줄(${counts.line})과 어긋납니다. 이 문장을 지우거나 블록의 수로 고칩니다. 블록의 줄은 바꾸지 않습니다:`, ...off.slice(0, 5).map((s) => `  "${s.slice(0, 300)}"`)] : []),
+  ];
+}
+
+const ANSWER = '[지금 할 일] 마지막 답:';
+const answerReason = (wrong, modes) => [`${ANSWER} 아래만 고치고, 나머지는 그대로 둔 답 전체를 처음부터 끝까지 다시 보냅니다. 단계를 다시 돌리지 않습니다.`, ...wrong, ...omcNote(modes)].join('\n');
+
 // ---------- 막는 이유 ----------
+const omcNote = (modes) => (modes.length ? [`OMC 의 ${modes.join(', ')} 모드가 켜져 있습니다. OMC 의 Stop 훅이 그것을 이으라고 했으면 그 지시가 먼저입니다.`] : []);
 const RQ = fileURLToPath(new URL('../skills/ralph-qa/references/', import.meta.url)).split(sep).join('/').replace(/\/$/, '');
 const HEAD_COPY = '`git worktree add --detach <tmp> HEAD` 로 만든 사본에서 `--cwd <tmp>` 로 재고(node_modules 같은 의존성은 먼저 이어 둠) `git worktree remove <tmp>` 로 지웁니다';
 
@@ -222,7 +304,7 @@ function reasonFor(skill, name, run, modes, more) {
     `${mark(skill)}(${left}). 턴을 끝내지 않고 이어 합니다. 작업이 작다, 시험을 직접 돌렸다, 비용이나 시간이 든다는 것은 단계를 뺄 까닭이 아닙니다. 사용자는 이 명령을 부르며 그 비용을 받아들였습니다. 앞 답에 STOPPED 나 완료라고 적었으면 거둡니다.`,
     `[지금 할 일] ${LABEL[name]}: ${CALLS[name]({ ...more, run, at: SKILLS[skill] })}`,
     ...draftNote(run, name),
-    ...(modes.length ? [`OMC 의 ${modes.join(', ')} 모드가 켜져 있습니다. OMC 의 Stop 훅이 그것을 이으라고 했으면 그 지시가 먼저입니다.`] : []),
+    ...omcNote(modes),
     ...(UNCALLED.includes(name) ? [`이 세션의 기록에 부른 자리가 없습니다. 그래도 부르지 않고 끝내면 마지막 답의 첫 줄 바로 아래에 \`부르지 않은 스킬: ${left.replace('기준선, ', '')}\` 를 그대로 적습니다.`] : []),
     '그것이 끝나면 같은 턴에서 SKILL.md 의 다음 단계로 갑니다. 사용자만 풀 수 있는 것(자격 증명, 바깥 서비스, 사용자가 정할 것, 그만두거나 빼라는 사용자의 말)이 막고 있을 때만 첫 줄을 `STOPPED(<막는 것>)` 로 해 다시 보냅니다.',
   ].join('\n');
@@ -242,7 +324,11 @@ export function decide(input, skill, { env = process.env, read = readTail } = {}
   const reviews = () => (review ??= reviewsOf(run, session, env));
   const modes = modesOn(repo, { ...env, CLAUDE_CODE_SESSION_ID: session }).map((m) => m.mode);
   const name = nextStep(run, { modes, reviews, stories: () => openStories(repo, session) });
-  const mine = run.fed.filter((x) => x.includes(mark(skill))).length;
+  const again = run.fed.filter((x) => x.includes(ANSWER)).length, mine = again + run.fed.filter((x) => x.includes(mark(skill))).length;
+  if (run.reported) {
+    const wrong = again >= SAME || mine >= TOTAL ? [] : wrongIn(skill, input.last_assistant_message);
+    return wrong.length ? { decision: 'block', reason: answerReason(wrong, modes) } : null;
+  }
   if (!name || askedFor(run, name) >= SAME || mine >= TOTAL || mayStop(run, name, input.last_assistant_message, { reviews, skill, told: mine > 0 })) return null;
   return { decision: 'block', reason: reasonFor(skill, name, run, modes, { repo: repo.split(sep).join('/'), review }) };
 }
