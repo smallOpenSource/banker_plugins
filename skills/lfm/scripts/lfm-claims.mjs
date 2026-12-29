@@ -43,3 +43,24 @@ export function unbacked(cells, texts, quoted = () => []) {
   const near = lines.map((l, i) => (/[.!?;。]["\u201d)]?$/.test(l) ? l : `${l} ${lines[i + 1] ?? ''}`));
   return found.filter((c) => !quoted(c.cell).some((q) => ONLY.test(q) || LIMIT.test(q)) && !near.some((l) => backed(c, l))).map(({ at, said }) => ({ at, said }));
 }
+
+// ---------- 누구의 쓰기인가 ----------
+
+// 도구가 제 쓰기를 멈춘다는 구절을 "가동 중 쓰기를 잠시 멈출 수 있는 제어" 라는 이름으로 옮기고, 적용 항목에 "없으면 짧은 쓰기 중지 구간을 명시" 라고 적은 결과가 있었다.
+// 누가 칸에는 "gh-ost" 라고 바르게 적었으나, 앞의 검사는 그 말이 글에 있는지만 보고 이름과 적용 항목에 남았는지는 보지 않았다
+const HALTS = /쓰기(?:[를을은는가]|\s?(?:작업|전부|전체)[을를]?)?\s?(?:[^\s,.;]+\s){0,2}(?:멈|중지|중단|정지)/, KEEPS = /(?:추|하)지 ?(?:않|말)|(?:중지|중단|정지|멈춤) ?없/;
+const SWITCH = /전환|컷오버|cut-?over/i; // 전환할 때 멈추는 것은 서비스의 쓰기다
+const PERSON = /^(?:(?:the|your|our|an?|each|every)\s+)?(?:you|we|i|they|people|users?|clients?|customers?|app(?:lication)?s?|services?|teams?|engineers?|developers?|operators?|dbas?|admins?)$|^(?:사용자|운영자|개발자|엔지니어|담당자|팀|우리|서비스|앱|애플리케이션|클라이언트)$|적혀 있지 않음/i;
+const WHOSE = /도구|자체|자기|제 쓰기|복사|백필|적재|이관 작업|(?:서비스|앱|애플리케이션|사용자|클라이언트)(?:의|에서 오는|가 하는)? ?쓰기/;
+
+// rows: [{ first: 관행의 이름, group, who: 가릴 때 적은 누가 }], items: [{ at, name, text }]. 도구가 쓰기를 멈춘다는 관행인데 이름에도 적용 항목에도 누구의 쓰기인지 없는 것 [{ at, name, who, said }]
+export function ownerless(rows, items) {
+  return rows.filter((r) => HALTS.test(r.first) && !KEEPS.test(r.first) && !SWITCH.test(r.first) && !PERSON.test(r.who.trim())).flatMap(({ first, group, who }) => {
+    const tools = [...termsIn(group), ...termsIn(who)], owned = (s) => WHOSE.test(s) || tools.some((t) => fold(s).includes(t));
+    if (owned(first)) return [];
+    return items.filter((i) => i.name.includes(first)).flatMap(({ at, text }) => {
+      const parts = text.split(/[,.;()]\s*/), bare = parts.find((s) => HALTS.test(s) && !KEEPS.test(s) && !SWITCH.test(s) && !owned(s));
+      return bare || !parts.some(owned) ? [{ at, name: first, who, said: (bare ?? text).trim() }] : [];
+    });
+  });
+}
