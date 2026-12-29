@@ -204,6 +204,49 @@ test("the zsh guard's patterns catch the shapes they are for, in a block and in 
   assert.deepEqual(shellTexts(doc).map(({ at, text }) => [at, text.trim()]), [[4, "ls *.a"], [6, "ls *.b"], [6, "ls *.d"]]);
 });
 
+// The awk of a Mac (the one true awk, version 20200816) takes no bare comparison among the arguments of print and printf:
+// `printf "%s", x == "" ? "a" : x` is a syntax error there and runs in GNU awk, so rc-lines.sh told nobody on a Mac which
+// lines an installer had added (2026-12-29). In parentheses both read it. A bare > is no error anywhere: it writes to a file
+// of that name, so it is caught before a number only. The second pattern is what GNU awk has and that one does not.
+const AWK_CALL = /\bawk\s+(?=['"-])/g;
+const AWK_PROGRAM = /(?:-[vF]\s*(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+\s+)*(?:'([^']*)'|"\$\{?(\w+)\}?"|"((?:\\[^]|[^"\\])*)")/y;
+const AWK_TOKEN = /"(?:\\[^]|[^"\\\n])*"|#[^\n]*|\\\n|(?<=(?:^|[(,{};!~&|\n]|\b(?:print|return))[ \t]*)\/(?:\\.|\[\^?\]?[^\]\n]*\]|[^/\\\n])+\//g;
+const GNU_AWK = /\b(?:gensub|strftime|systime|mktime|asorti?|patsplit|isarray|typeof|strtonum|PROCINFO|IGNORECASE|BEGINFILE|ENDFILE|RT|FPAT|FIELDWIDTHS|LINT|TEXTDOMAIN)\b|\|&|\bmatch\((?:[^(),]|\([^()]*\))*,(?:[^(),]|\([^()]*\))*,|@(?:include|load)\b|\\\\?[ySsWw<>B`']/;
+// The programs of a shell text with the line each starts on. One it cannot read (awk -f, a variable set elsewhere) has no text
+function awkPrograms(text) {
+  return [...text.matchAll(AWK_CALL)].map((m) => {
+    AWK_PROGRAM.lastIndex = m.index + m[0].length;
+    const [, single, name, double] = AWK_PROGRAM.exec(text) ?? [];
+    const program = single ?? double ?? (name && new RegExp(`(?:^|[\\s;])${name}='([^']*)'`).exec(text)?.[1]);
+    return { i: text.slice(0, m.index).split("\n").length - 1, program };
+  });
+}
+// The arguments of each print and printf that are not in parentheses, strings and patterns blanked
+function printArgs(program) {
+  let code = program.replace(AWK_TOKEN, (s) => (s === "\\\n" ? " " : blank(s)));
+  for (let inner = ""; inner !== code;) { inner = code; code = code.replace(/\([^()]*\)|\[[^[\]]*\]/g, (s) => "_".repeat(s.length)); }
+  return [...code.matchAll(/\bprintf?\b((?:,\s*\n|&&\s*\n|\|\|\s*\n|[^;}\n])*)/g)].map((m) => m[1]);
+}
+const awkBreaks = (program) => GNU_AWK.test(program.replace(/(^|[\s;{}])#[^\n]*/g, "$1")) || printArgs(program).some((args) => /[=!<>]=|<|>\s*\d/.test(args));
+
+test("no awk program that ships is one the awk of a Mac cannot read", () => {
+  const read = (f) => readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n");
+  const files = repoFiles().filter((f) => /^(skills|commands|codex|hooks|bin)\//.test(f) && !/\/(vendor|test-fixtures)\//.test(f));
+  const commands = (v) => (typeof v === "string" ? [{ at: 1, text: v }] : v && typeof v === "object" ? Object.values(v).flatMap(commands) : []);
+  const texts = (f) => (f.endsWith(".sh") ? [{ at: 1, text: read(f) }] : f.endsWith(".md") ? shellTexts(read(f)) : /(^|\/)hooks\.json$/.test(f) ? commands(JSON.parse(read(f))) : []);
+  const found = files.flatMap((f) => texts(f).flatMap(({ at, text }) => awkPrograms(text).map(({ i, program }) => ({ where: `${f}:${at + i}`, program }))));
+  assert.ok(found.length > 40, `found ${found.length} awk programs`);
+  assert.deepEqual(found.filter(({ program }) => program === undefined || awkBreaks(program)).map(({ where }) => where), []);
+});
+
+test("the awk guard catches the shapes it is for, and reads the program out of a command", () => {
+  for (const p of ['END { printf "%s\\n", x == "" ? "a" : x }', "{ print $1 != 2 }", "{ print a, b <= c; next }", "{ print a,\n  b == c }", '{ if (x) print "}" y == 1 }', "{ print a[1] == 2 }", "{ print (a) == (b) }", "{ print n > 0 }",
+    '{ print gensub(/a/, "b", 1) }', "{ match($0, /(a)/, m) }", "/\\yfoo/", '$0 ~ "\\\\sx"', "BEGIN { IGNORECASE = 1 }", 'BEGIN { "date" |& getline d }']) assert.ok(awkBreaks(p), p);
+  for (const p of ['END { printf "%s\\n", (x == "" ? "a" : x) }', "$1 == 2 { print $2 }", "{ print(a == b) }", '{ if (a == b) print c; else if (d != e) print f }', '{ print "a == b", /x<=y/ ? 1 : 2 }', '{ print $0 > "/dev/stderr" }', "{ print x }\n$1 >= 3 { n++ }",
+    'function f(s) { return s == "" }', "{ print a[(b == c)] } # d == e gensub", "{ sub(/[^/]*==/, \"\"); print; x = y == z }", "{ print a in b ? 1 : 2 }"]) assert.ok(!awkBreaks(p), p);
+  assert.deepEqual(awkPrograms("# awk 는\nx | LC_ALL=C awk -F'\\t' -v a=\"$b\" '\n  { print }'\nA='{ y }'; awk \"$A\" f; awk -f z.awk; awk \"NR==1\""), [{ i: 1, program: "\n  { print }" }, { i: 3, program: "{ y }" }, { i: 3, program: undefined }, { i: 3, program: "NR==1" }]);
+});
+
 // Claude Code puts the words of a skill's or command's argument into its text before the model reads it: $0 is the first word,
 // $1 the second. A bash function that said "$1" ran with a word of the user's request instead (setup-lsp printed "✓ 와 initialize",
 // setup-python looked for a tool named "설치만"). Measured on 2.1.358: "$1", \\$1, $1$1 and $ARGUMENTS[1] change; ${1}, ${1%% *}, $@, $#,
@@ -259,6 +302,36 @@ test("no shell block of the skill docs removes or moves a path held in a variabl
     .filter(({ text }) => UNREAD_MOVE.test(live(text))).map(({ at, text }) => `${f}:${at}: ${UNREAD_MOVE.exec(live(text))[0].trim()}`)), []);
   for (const text of ['tar -x && mv "$T/new" ~/.local/x', 'rm -rf "$T"', '[ -e a ] || { mv a "${T}/old"; }']) assert.ok(UNREAD_MOVE.test(live(text)), text);
   for (const text of ['rm -rf "<찍힌 경로>"', "mv new ~/.local/x", 'install -m 755 "$T/a" ~/.local/bin/', 'rm -f "$HOME/a"', 'echo "rm $T"', "git rm $F"]) assert.ok(!UNREAD_MOVE.test(live(text)), text);
+});
+
+// Claude Code puts the plugin's folder in place of ${CLAUDE_PLUGIN_ROOT} in a hook's command and args before any shell sees
+// them. $CLAUDE_PLUGIN_ROOT it leaves to the shell, and on Windows without Git Bash that is PowerShell, where it is an empty
+// variable: node then read the hook's input as code, and no hook of banker ran (2026-12-29). A quote closed before the rest of
+// the path ("${...}"/hooks/x) makes two words there, and no quote breaks a folder with a space.
+const HOOK_ROOT = /\$CLAUDE_PLUGIN_ROOT|(?<!")\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_PLUGIN_ROOT\}(?!\/[^"\s]+")/;
+// The six install skills hold a line for each shell in one: the first is read by sh alone, with no word splitting (IFS=, set -f)
+const FOR_SH = /^echo \\" >\/dev\/null; set -f; IFS=; exec sh \$CLAUDE_PLUGIN_ROOT\/hooks\/with-node\.sh [^"]*#\\" \| Out-Null; /;
+const hookRootBreaks = (line) => HOOK_ROOT.test(line.replace(FOR_SH, ""));
+
+test("every hook names the plugin's folder in the one shape all shells read", () => {
+  const seen = [];
+  const strings = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+  for (const h of strings(JSON.parse(readFileSync(join(ROOT, "hooks/hooks.json"), "utf8")).hooks)) if (h.includes("PLUGIN_ROOT")) seen.push(["hooks/hooks.json", h]);
+  assert.ok(seen.length >= 7, `found ${seen.length} commands in hooks.json`);
+  const docs = repoFiles().filter((f) => /^(skills|commands|codex)\/.*\.md$/.test(f) && !/\/(vendor|test-fixtures)\//.test(f)), before = seen.length;
+  for (const f of docs) {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(ROOT, f), "utf8").replace(/\r\n/g, "\n"))?.[1] ?? "";
+    for (const line of (/^hooks:\n((?:[ \t].*\n?)*)/m.exec(head)?.[1] ?? "").split("\n")) if (line.includes("PLUGIN_ROOT")) seen.push([f, line.trim().replace(/^command: '(.*)'$/, "$1")]);
+  }
+  assert.ok(seen.length - before >= 11, `found ${seen.length - before} hook lines in front matter`);
+  assert.deepEqual(seen.filter(([, line]) => hookRootBreaks(line)).map(([f, line]) => `${f}: ${line}`), []);
+});
+
+test("the hook guard's pattern catches the shapes that fail in a shell", () => {
+  const sh = 'echo \\" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs b. #\\" | Out-Null; ';
+  for (const line of ['node "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', 'node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"', 'node "${CLAUDE_PLUGIN_ROOT}"/hooks/a.mjs', "node ${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs", "node '${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs'",
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "$CLAUDE_PLUGIN_ROOT"/hooks/a.mjs', `${sh}node "$CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`, "exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh a.mjs"]) assert.ok(hookRootBreaks(line), line);
+  for (const line of ['node "${CLAUDE_PLUGIN_ROOT}/hooks/run.cjs" "${CLAUDE_PLUGIN_ROOT}/hooks/a.mjs" b.mjs', 'args: ["${CLAUDE_PLUGIN_ROOT}/skills/x/a.mjs"]', `${sh}node "$env:CLAUDE_PLUGIN_ROOT/hooks/a.mjs"`]) assert.ok(!hookRootBreaks(line), line);
 });
 
 // Homebrew has no bottles for some Intel Macs and builds from source there: `brew install python@3.12` ran for more than 20

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄.
+# rust 를 깔고(rust 단계만 내려받음), git safe.directory 와 Codex, Claude Code 의 샌드박스 설정을 적음. 단계마다 한 일이나 하지 못한 까닭을 `답에 그대로 옮길 줄:` 하나로 냄(rust 는 rustup 이 고친 셸 설정 파일마다 한 줄 더).
 # 쓰기: bash configure.sh <rust|git|codex|claude>...   (PowerShell 은 configure.ps1). 종료 0 은 했거나 할 것이 없음(git 이 없어 건너뛴 것도), 1 은 하지 못한 단계가 있음
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/rc-lines.sh"
 export PYTHON_MANAGER_AUTOMATIC_INSTALL=false   # Windows 의 py 가 없는 판을 내려받지 않게
 
 say() { printf '답에 그대로 옮길 줄: %s\n' "$1"; }
 last() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -n 1; }
 
-RUST_TMP="" RUST_PID=""
+RUST_TMP="" RUST_PID="" RUST_ON=""
 # 도는 설치를 끄고 임시 폴더를 지움. 남았으면 1
 clean_rust() {
+  [ -z "$RUST_ON" ] || RUST_PID=${RUST_PID:-$!}   # 띄운 뒤 번호를 적기 전에 끊겼을 때
+  RUST_ON=""
   if [ -n "$RUST_PID" ]; then kill -9 -- "-$RUST_PID" 2> /dev/null; wait "$RUST_PID" 2> /dev/null; RUST_PID=""; fi
   [ -z "$RUST_TMP" ] || rm -rf "$RUST_TMP" 2> /dev/null
   [ -z "$RUST_TMP" ] || [ ! -e "$RUST_TMP" ]
@@ -31,14 +34,14 @@ install_rust() {
   if [ "$code" != 0 ]; then WHY="받지 못함(\`curl https://sh.rustup.rs\`, 종료 $code, 오류: $(error_of "$out"))"; return 1; fi
   out=$(curl -sSI -o /dev/null --connect-timeout 10 --max-time 20 "$url" 2>&1); code=$?
   if [ "$code" != 0 ]; then WHY="받지 못함(\`curl -I $(error_of "$url")\`, 종료 $code, 오류: $(error_of "$out"))"; return 1; fi
-  set -m   # 자식까지 한 번에 끌 수 있게 따로 묶음
+  RUST_ON=1; set -m   # 자식까지 한 번에 끌 수 있게 따로 묶음
   sh "$RUST_TMP/rustup-init.sh" -y < /dev/null > "$RUST_TMP/log" 2>&1 &
   RUST_PID=$!; set +m; end=$((SECONDS + limit))
   while kill -0 "$RUST_PID" 2> /dev/null; do
     if [ "$SECONDS" -ge "$end" ]; then WHY="깔지 못함(rustup 설치가 ${limit}초 안에 끝나지 않아 멈춤. 마지막 출력: $(last "$(cat "$RUST_TMP/log")"))"; return 1; fi
     sleep 0.5
   done
-  wait "$RUST_PID" 2> /dev/null; code=$?; RUST_PID=""
+  wait "$RUST_PID" 2> /dev/null; code=$?; RUST_ON="" RUST_PID=""
   [ "$code" = 0 ] || { WHY="깔지 못함(rustup 설치 스크립트가 종료 $code, 오류: $(error_of "$(cat "$RUST_TMP/log")"))"; return 1; }
 }
 
@@ -60,8 +63,10 @@ do_rust() {
   if [ -x "$at" ]; then rust_say "이미 있어 깔지 않음" "$at"; return; fi
   if ! command -v curl > /dev/null 2>&1; then say "rust: 깔지 않음(curl 이 PATH 에 없음). curl 을 깐 뒤 $again"; return 1; fi
   if ! RUST_TMP=$(mktemp -d "${TMPDIR:-/tmp}/banker-rust.XXXXXX" 2> /dev/null); then RUST_TMP=""; say "rust: 깔지 않음(${TMPDIR:-/tmp} 에 임시 폴더를 만들지 못함). $again"; return 1; fi
+  rc_save
   install_rust
   clean_rust || left=". 임시 폴더를 지우지 못함: $RUST_TMP"
+  rc_added
   if [ -n "$WHY" ]; then
     [ "${CODEX_SANDBOX_NETWORK_DISABLED:-}" != 1 ] || WHY="$WHY. 오프라인이 아니라 Codex sandbox 가 네트워크를 막음"
     say "rust: $WHY. $again$left"; return 1

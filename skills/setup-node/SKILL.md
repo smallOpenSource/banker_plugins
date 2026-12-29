@@ -5,7 +5,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'node "$CLAUDE_PLUGIN_ROOT"/hooks/run.cjs "$CLAUDE_PLUGIN_ROOT"/hooks/reply-check.mjs setup-check.'
+          command: 'echo \" >/dev/null; set -f; IFS=; exec sh $CLAUDE_PLUGIN_ROOT/hooks/with-node.sh reply-check.mjs setup-check. #\" | Out-Null; if (!(gcm node -ea 0)) { $env:Path += ";$env:ProgramFiles\nodejs;C:\nvm4w\nodejs" }; if (gcm node -ea 0) { node "$env:CLAUDE_PLUGIN_ROOT/hooks/run.cjs" "$env:CLAUDE_PLUGIN_ROOT/hooks/reply-check.mjs" setup-check. }'
           timeout: 10
 ---
 
@@ -77,33 +77,40 @@ curl --ssl-no-revoke -sSI -o /dev/null --connect-timeout 5 --max-time 10 https:/
 
 ## 1. Rocky Linux 8
 ```bash
-command -v curl >/dev/null || sudo dnf install -y curl
-command -v git >/dev/null || sudo dnf install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo dnf install -y libatomic || echo "libatomic 을 깔지 못함"
+for p in curl git libatomic; do   # libatomic: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo dnf install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
-- nvm 이 까는 Node 26 은 `libatomic.so.1` 이 없으면 뜨지 않는다(빈 Rocky 8 컨테이너 실측). sudo 가 없거나 거절되면 그 사실과 `sudo dnf install -y libatomic` 을 보고한다.
+- 찍힌 세 줄을 보고에 글자 그대로 넣는다. `못 깖` 이면(sudo 가 없거나 거절된 때도) 오류와 `sudo dnf install -y <이름>` 을 함께 보고한다. 2, 3절도 같다.
 
 이후 아래 "nvm 공통 설치"를 그대로 실행.
 > ⚠️ Rocky8/RHEL8 glibc는 정확히 2.28. Node 최신 메이저의 prebuilt 바이너리 glibc 최저요구치가 이보다 올라가면(예: 2.31+) 설치 실패 가능 → `ldd --version`으로 사전 확인, 실패 시 nvm이 소스빌드로 폴백하거나 에러를 낸다(정직 보고).
 
 ## 2. Ubuntu 20.04~24.04
 ```bash
-command -v curl >/dev/null || sudo apt install -y curl
-command -v git >/dev/null || sudo apt install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로. 최소 서버 이미지가 아니면 대개 이미 충족.
 
 ## 3. Debian 12
 ```bash
-command -v curl >/dev/null || sudo apt install -y curl
-command -v git >/dev/null || sudo apt install -y git
-/sbin/ldconfig -p | grep -q 'libatomic\.so\.1' || sudo apt install -y libatomic1 || echo "libatomic1 을 깔지 못함"   # 1절과 같은 까닭
+for p in curl git libatomic1; do   # libatomic1: nvm 이 까는 Node 26 은 libatomic.so.1 이 없으면 뜨지 않음(빈 Rocky 8 컨테이너 실측)
+  has() { case "$p" in libatomic*) /sbin/ldconfig -p | grep -q 'libatomic\.so\.1' ;; *) command -v "$p" >/dev/null ;; esac; }
+  if has; then A="이미 있었음"; elif sudo apt install -y "$p" && has; then A="이번에 깖"; else A="못 깖"; fi
+  echo "답에 그대로 옮길 줄: $p: $A"
+done
 ```
 이후 "nvm 공통 설치" 그대로.
 
 ## nvm 공통 설치 (Rocky8·Ubuntu·Debian·macOS)
 ```bash
+. "<S>/scripts/rc-lines.sh"; rc_save   # 아래 설치가 스스로 고치는 셸 설정 파일을 앞뒤로 견줌
 # 최신 nvm 릴리스 태그 자동확인(하드코딩 회피). 실패 시 수동 확인 안내
 NVM_LATEST=$(curl -fsSL --connect-timeout 10 --max-time 30 https://api.github.com/repos/nvm-sh/nvm/releases/latest \
   | grep -m1 '"tag_name":' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
@@ -131,9 +138,10 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"
 ### BANKER_NODE_END ###
 EOF
-then L="이번에 nvm 을 읽는 블록을 더함. 되돌리려면 그 파일에서 BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지 지움"
+then L="이번에 nvm 을 읽는 블록을 더함"
 else L="블록을 쓰지 못함(오류는 이 명령 출력의 앞줄)"; fi
 printf '%s\n' "답에 그대로 옮길 줄: $RC_FILE: $L"
+rc_added
 [ ! -s "$HOME/.nvm/nvm.sh" ] || . "$HOME/.nvm/nvm.sh"   # rc 파일을 읽지 않음. Ubuntu 의 .bashrc 는 대화형 셸이 아니면 앞에서 끝나 nvm 이 잡히지 않음
 
 nvm install --lts          # 2026-07 기준 22 이상의 현재 LTS 자동 설치
@@ -181,7 +189,7 @@ Windows 는 이 줄이다(Git Bash 에서는 `powershell.exe` 부터).
 - 스크립트가 `[보낼 글 끝]` 을 내지 못했으면 새 터미널에서 되는지는 "확인하지 못함" 이다. 그 오류와 종료 코드를 그대로 적는다.
 
 `Checksums matched!` 는 nvm 이 받은 Node 압축 파일을 검증한 출력이다. nvm 의 `install.sh` 는 이 절차에서 체크섬을 검증하지 않으므로, 설치 스크립트를 검증했다고 적지 않는다.
-4-field 보고: 변경(nvm 설치 경로·rc 마커·설치된 Node 버전) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
+4-field 보고: 변경(nvm 설치 경로·설치된 Node 버전, 위 명령이 낸 `답에 그대로 옮길 줄:` 뒤의 글 모두(설치가 고친 셸 설정 파일이 여기 있음)) / Evidence(위의 글) / 검증(안 되는 것이 없는지) / Unknown(관리자 권한 부재로 시스템 전역 설치 불가 등).
 
 ## 함정
 - **새 셸에만 반영**: nvm은 현재 셸에 `source ~/.bashrc`(또는 `~/.zshrc`) 하지 않으면 안 보임.

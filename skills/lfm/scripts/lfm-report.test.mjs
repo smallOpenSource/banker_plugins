@@ -1824,7 +1824,7 @@ function hooked(before, ...next) {
 
 test("앞머리의 Stop 훅: 플러그인의 reply-check.mjs 를 이 도구의 이름으로 부름", () => {
   const head = readFileSync(join(here, "..", "SKILL.md"), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[0];
-  assert.match(head, /\nhooks:\n {2}Stop:\n {4}- hooks:\n {8}- type: command\n {10}command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs lfm-report\.mjs'\n {10}timeout: 10$/);
+  assert.match(head, /\nhooks:\n {2}Stop:\n {4}- hooks:\n {8}- type: command\n {10}command: 'node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/run\.cjs" "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reply-check\.mjs" lfm-report\.mjs'\n {10}timeout: 10$/);
 });
 
 test("사용자가 직접 부른 lfm: 받지 않은 --next 를 지어내도 보낼 글이 나오고, 답을 새로 쓰면 훅이 막음", () => {

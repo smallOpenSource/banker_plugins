@@ -100,7 +100,7 @@ function answered(d) {
 }
 
 test('앞머리의 Stop 훅: 플러그인의 reply-check.mjs 를 이 도구의 이름으로 부름', () => {
-  assert.match(SKILL.split('\n---\n')[0], /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$CLAUDE_PLUGIN_ROOT"\/hooks\/run\.cjs "\$CLAUDE_PLUGIN_ROOT"\/hooks\/reply-check\.mjs interview\.mjs'\n          timeout: 10$/);
+  assert.match(SKILL.split('\n---\n')[0], /\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n          command: 'node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/run\.cjs" "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/reply-check\.mjs" interview\.mjs'\n          timeout: 10$/);
 });
 
 // 훅은 이 글들의 첫머리로 글을 내지 않은 것을 앎

@@ -798,7 +798,7 @@ try {
   // hooks.json), but files[] still ships them, so assert all are packaged like the rest.
   const hookFiles = ['hooks.json', 'obsidize-hook.mjs', 'run.cjs', 'telemetry-count.mjs', 'telemetry-count-skill.mjs',
     'update-fetch.mjs', 'update-notify.mjs', 'update-checkin.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs', 'register.mjs', 'graceful-pause.mjs', 'progress.mjs',
-    'progress-fallback.mjs', 'reply-check.mjs'];
+    'progress-fallback.mjs', 'reply-check.mjs', 'with-node.sh'];
   for (const f of hookFiles) {
     ok(fs.existsSync(path.join(root, 'hooks', f)), `hooks/${f} exists in the repo`);
   }
@@ -836,7 +836,7 @@ try {
     ...['init-dir', 'marker-block', 'service-template', 'templates']
       .map((n) => path.join('skills', 'init-dir', 'scripts', `${n}.test.mjs`)),
     path.join('skills', 'git-init', 'scripts', 'git-init.test.mjs'),
-    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'),
+    ...['motion-graphic-setup', 'vertical-pptx-setup', 'setup-sandbox', 'setup-node', 'setup-python', 'setup-java'].map((n) => path.join('skills', n, 'scripts', 'setup-check.test.mjs')), path.join('skills', 'setup-sandbox', 'setup-sandbox.test.mjs'), path.join('skills', 'setup-python', 'scripts', 'rc-lines.test.mjs'),
     path.join('skills', 'make-evidence', 'scripts', 'evidence.test.mjs'),
     ...['agent-files', 'approval', 'browser-adapter', 'build-draft', 'build-mirror', 'build-reports', 'build-reviews', 'capture', 'change-set', 'choices', 'classify', 'compare',
       'explore', 'find-setup', 'gates', 'html-inject', 'inline-assets', 'leak-scan', 'look', 'modify', 'names', 'no-overlay', 'opinions',
@@ -1737,7 +1737,7 @@ console.log(JSON.stringify(['codex', 'gemini', 'opencode'].map((cli) => seatPlan
      'airgap-4r: setup-playwright checks the ffmpeg download server too when only the chromium mirror is given');
   // B7-11: with neither source of Node 22, the RHEL block installs no older nodejs of the distribution with sudo.
   const mgDoc = docText(path.join('skills', 'motion-graphic-setup', 'SKILL.md'));
-  ok(!/^sudo dnf install -y nodejs\s*$/m.test(mgDoc) && /^if \[ "\$ok" = 1 \]; then sudo dnf install -y nodejs && \{ command -v npm >\/dev\/null \|\| sudo dnf install -y npm; \}; else echo "Node 22 저장소/m.test(mgDoc),
+  ok(!/^sudo dnf install -y nodejs\s*$/m.test(mgDoc) && /^if \[ "\$ok" = 1 \]; then sudo dnf install -y nodejs && if command -v npm >\/dev\/null; then L="[^"]+"; elif sudo dnf install -y npm; then L="[^"]+"; else L="[^"]+"; fi && echo "[^"]+"; else echo "Node 22 저장소/m.test(mgDoc),
      'airgap-9d: the motion-graphic-setup RHEL block installs nodejs (and npm when that brought none) only when a Node 22 source is set up');
   // B7-13: the installs outside the setup skills check first and keep out of the project's tree and its .npmrc.
   const vpDoc = docText(path.join('skills', 'vertical-pptx', 'SKILL.md'));
