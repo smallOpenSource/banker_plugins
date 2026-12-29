@@ -200,7 +200,7 @@ test("--python 으로 venv 를 만들 수 없으면 어디에도 깔지 않고 �
 });
 
 test("진짜 python 으로 venv, conda 환경, 그 밖을 가름", { skip }, (t) => {
-  const found = findPython("import sys, venv; sys.exit(sys.version_info < (3, 8) or sys.prefix != sys.base_prefix)", "unix-setup.sh");
+  const found = findPython("import os, sys, venv; sys.exit(sys.version_info < (3, 8) or sys.prefix != sys.base_prefix or os.path.isdir(os.path.join(sys.prefix, 'conda-meta')))", "unix-setup.sh");
   if (!needPython(t, found)) return;
   const python = found.bin, root = mkdtempSync(join(tmpdir(), "banker-iso-")), line = readFileSync(SCRIPT, "utf8").match(/^isolated\(\) .*$/m)[0];
   t.after(() => rmSync(root, { recursive: true, force: true }));
