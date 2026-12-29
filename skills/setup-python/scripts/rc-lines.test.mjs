@@ -61,6 +61,9 @@ for (const sh of SHELLS) {
     assert.deepEqual(compare(sh, { ".bashrc": SECRET }, `${add}; printf '#!/bin/sh\\nexit 2\\n' > ~/awk; chmod +x ~/awk; PATH=~:$PATH`), [UNREAD], "설치 뒤에만 실패");
   });
 
+  // banker 블록은 그 셸의 파일에, 설치 스크립트의 줄은 가짜가 늘 .bashrc 에 더함. zsh 면 두 파일로 나뉨
+  const rc = sh.endsWith("zsh") ? "~/.zshrc" : "~/.bashrc", NEW = "이번에 새로 생긴 파일. ";
+  const added = (line, block) => (rc === "~/.bashrc" ? [`${rc}: 이번에 더해진 줄: \`${line}\`, ${block}${UNDO}`] : [`~/.bashrc: 이번에 더해진 줄: \`${line}\`${UNDO}`, `${rc}: ${NEW}이번에 더해진 줄: ${block}${UNDO}`]);
   // 실제 세션이 ensurepath 와 설치 스크립트가 더한 줄을 빼고 "마커 사이 줄을 지우면 되돌려진다" 고 보고했다(2026-12-29)
   const FAKES = { "bin/sudo": "#!/bin/sh\nexit 1\n", "bin/uname": "#!/bin/sh\necho Linux\n", ".bashrc": SECRET };
   const curl = (body) => `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n[ -n "$out" ] || { echo '"tag_name": "v9.9.9"'; exit; }\ncat > "$out" <<'END'\n${body}\nEND\n`;
@@ -69,9 +72,9 @@ for (const sh of SHELLS) {
     const python = `#!/bin/sh\ncase "$*" in *ensurepath*) echo 'export PATH="$PATH:/h/.local/bin"' >> "$HOME/.profile" ;; esac\n`;
     const home = newHome({ ...FAKES, "bin/python3.11": python, "bin/python3": python, "bin/pipx": "#!/bin/sh\nexit 1\n", "bin/uv": "#!/bin/sh\nexit 1\n", "bin/curl": curl(`echo '. "$HOME/.local/bin/env"' >> "$HOME/.bashrc"`) });
     writeFileSync(join(home, "bin/pipx"), `#!/bin/sh\n[ "$1" = ensurepath ] && exec "$HOME/bin/python3.11" -m pipx ensurepath\nexit 1\n`, { mode: 0o755 });
-    assert.deepEqual(run(sh, home, block("setup-python", "## pipx·uv 공통 설치")).said, ["pipx: 못 깖", "uv: 못 깖", "~/.bashrc: 이번에 ~/.local/bin 을 PATH 에 넣는 블록을 더함",
+    assert.deepEqual(run(sh, home, block("setup-python", "## pipx·uv 공통 설치")).said, ["pipx: 못 깖", "uv: 못 깖", `${rc}: 이번에 ~/.local/bin 을 PATH 에 넣는 블록을 더함`,
       `~/.profile: 이번에 새로 생긴 파일. 이번에 더해진 줄: \`export PATH="$PATH:/h/.local/bin"\`${UNDO}`,
-      `~/.bashrc: 이번에 더해진 줄: \`. "$HOME/.local/bin/env"\`, BANKER_PYTHON_BEGIN 줄부터 BANKER_PYTHON_END 줄까지${UNDO}`]);
+      ...added('. "$HOME/.local/bin/env"', "BANKER_PYTHON_BEGIN 줄부터 BANKER_PYTHON_END 줄까지")]);
     // 관리자 권한이 없을 때의 uv 블록. PATH 의 uv 를 지워 받게 함
     const plain = newHome({ ...FAKES, "bin/curl": curl(`mkdir -p "$HOME/.local/bin"; printf '#!/bin/sh\\n' > "$HOME/.local/bin/uv"; chmod +x "$HOME/.local/bin/uv"; echo '. "$HOME/.local/bin/env"' >> "$HOME/.bashrc"`) });
     assert.deepEqual(run(sh, plain, `command() { [ "$2" != uv ] && builtin command "$@"; }\n${block("setup-python", "## sudo 를 쓸 수 없을 때").replace(/^\(cd ~ && uv [^\n]*$/gm, ":")}`).said, [`~/.bashrc: 이번에 더해진 줄: \`. "$HOME/.local/bin/env"\`${UNDO}`]);
@@ -79,7 +82,7 @@ for (const sh of SHELLS) {
   test(`${sh}: setup-node 의 공통 설치가 nvm 의 설치 스크립트가 더한 줄을 블록과 함께 냄`, () => {
     const add = `mkdir -p "$HOME/.nvm"; echo 'nvm() { :; }' > "$HOME/.nvm/nvm.sh"; printf '\\nexport NVM_DIR="$HOME/.nvm"\\n' >> "$HOME/.bashrc"`;
     const home = newHome({ ...FAKES, "bin/curl": curl(add), "bin/node": "#!/bin/sh\necho v24.0.0\n", "bin/npm": "#!/bin/sh\necho 11.0.0\n" });
-    assert.deepEqual(run(sh, home, block("setup-node", "## nvm 공통 설치")).said, ["~/.bashrc: 이번에 nvm 을 읽는 블록을 더함", `~/.bashrc: 이번에 더해진 줄: \`export NVM_DIR="$HOME/.nvm"\`, BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지${UNDO}`]);
+    assert.deepEqual(run(sh, home, block("setup-node", "## nvm 공통 설치")).said, [`${rc}: 이번에 nvm 을 읽는 블록을 더함`, ...added('export NVM_DIR="$HOME/.nvm"', "BANKER_NODE_BEGIN 줄부터 BANKER_NODE_END 줄까지")]);
   });
 }
 

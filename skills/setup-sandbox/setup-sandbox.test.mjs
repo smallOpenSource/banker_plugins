@@ -263,13 +263,13 @@ for (const [name, bin, args] of GIT_SHELLS) test(`${name}: setup-tmux 의 safe.d
 const SHELLS = [process.platform !== "win32" && "bash", PS && "powershell"].filter(Boolean);
 const realPython = () => spawnSync(anyPython.bin, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim();
 const FAKE_GIT = '#!/bin/sh\n[ -z "$GIT_FAIL" ] || { echo "error: could not lock config file" >&2; exit 255; }\ncase "$*" in *--get-all*) cat "$HOME/safe" 2>/dev/null || exit 1 ;; *) for a; do :; done; echo "$a" >> "$HOME/safe" ;; esac\n';
-function configure(shell, name, steps, { tools = {}, env = {}, timeout, script = join(HERE, "configure.sh") } = {}) {
+function configure(shell, name, steps, { tools = {}, env = {}, script = join(HERE, "configure.sh") } = {}) {
   const home = newDir(`${name} ${shell}`, "home"), bin = newDir(`${name} ${shell}`, "bin");
   for (const n of ["dirname", "grep", "sed", "tail", "uname", "cat", "head", "mktemp", "rm", "sh", "sleep", "mkdir", "chmod", "awk"]) if (!tools[n] && !existsSync(join(bin, n))) symlinkSync(["/bin", "/usr/bin"].map((d) => join(d, n)).find(existsSync), join(bin, n));
   for (const [n, body] of Object.entries(tools)) writeFileSync(join(bin, n), body, { mode: 0o755 });
   const { home: ps, env: base } = shell === "powershell" ? pwshEnv() : { env: {} };
   const [cmd, args] = shell === "powershell" ? [PS, ["-NoProfile", "-NonInteractive", "-File", join(HERE, "configure.ps1")]] : ["/bin/bash", [script]];
-  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", timeout, env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
+  try { return { home, ...spawnSync(cmd, [...args, ...steps], { cwd: home, encoding: "utf8", env: { ...base, HOME: home, PATH: bin, LC_ALL: "C.UTF-8", ...env } }) }; }
   finally { if (ps) rmSync(ps, { recursive: true, force: true }); }
 }
 for (const shell of SHELLS) test(`${shell}: configure 는 git 이 없으면 까닭을 적고 넘어가며, 있는 것과 실패한 것을 완성된 줄로 냄`, { skip: process.platform === "win32" && "가짜 도구가 sh 스크립트" }, (t) => {
@@ -341,7 +341,7 @@ test("bash: rust 단계는 받지 못하거나 깔지 못하면 까닭과 다시
     ["no server", CARGO, { BAD_URL: "https://u:pw@mirror.example/rustup", RUSTUP_UPDATE_ROOT: "https://u:pw@mirror.example/rustup" }, "받지 못함\\(`curl -I https://mirror\\.example/rustup`, 종료 28, [^\\n]*\\)"],
     ["codex net", CARGO, { BAD_URL: "https://sh.rustup.rs", CODEX_SANDBOX_NETWORK_DISABLED: "1" }, "[^\\n]*\\. 오프라인이 아니라 Codex sandbox 가 네트워크를 막음"],
     ["bad install", 'echo "error: could not download file"; echo "info: bye"; exit 3', {}, "깔지 못함\\(rustup 설치 스크립트가 종료 3, 오류: error: could not download file\\)"],
-    ["hang", HANG, { CONFIGURE_RUST_LIMIT: "1" }, "깔지 못함\\(rustup 설치가 1초 안에 끝나지 않아 멈춤\\. 마지막 출력: info: downloading component rust-std\\)"],
+    ["hang", HANG, { CONFIGURE_RUST_LIMIT: "5" }, "깔지 못함\\(rustup 설치가 5초 안에 끝나지 않아 멈춤\\. 마지막 출력: info: downloading component rust-std\\)"],
   ]) {
     const r = rust(name, body, { env });
     assert.deepEqual([r.status, r.stderr, r.left], [1, "", []], `${name}: ${r.stdout}`);
@@ -349,9 +349,9 @@ test("bash: rust 단계는 받지 못하거나 깔지 못하면 까닭과 다시
     assert.doesNotMatch(r.stdout, /pw@/);
     if (name === "hang") assert.ok(gone(r.home), "설치의 자식도 끔");
   }
-  // 도구의 시간 제한이 스크립트를 끊어도 남기지 않음
-  const cut = rust("cut", HANG, { timeout: 3000 });
-  assert.deepEqual(cut.left, []);
+  // 도구가 스크립트를 끊어도 남기지 않음. 느린 기기에서 설치가 뜨기 전에 끊기지 않게, 자식의 번호를 적은 뒤 설치가 끊음
+  const cut = rust("cut", HANG.replace("; wait", "; sleep 1; kill -TERM $PPID; wait"));
+  assert.deepEqual([cut.status, cut.left], [130, []], cut.stderr);
   assert.ok(gone(cut.home));
   // 설치를 띄우고 그 번호를 적기 전에 끊긴 때. 설치가 자식의 번호를 적은 뒤에 끊음
   const dir = newDir("cut early scripts"), source = readFileSync(join(HERE, "configure.sh"), "utf8"), at = "  RUST_PID=$!; set +m;";

@@ -897,7 +897,7 @@ test("깔린 Chromium 을 찾는 줄이 세 OS 의 기본 폴더와 PLAYWRIGHT_B
 });
 
 // /app 이 없고 umask 가 077 이면 sudo mkdir -p 가 /app 을 root 만 들어가는 폴더로 만들어, 그 안의 777 폴더에도 설치하지 못했다.
-test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform === "win32" && "RHEL 8 의 bash 블록" }, () => {
+test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸 수 있을 때만 그대로 씀", { skip: process.platform !== "linux" && "RHEL 8 에서만 치는 블록(stat -c 는 GNU 의 것)" }, () => {
   const text = readFileSync(join(ROOT, "skills/setup-playwright/SKILL.md"), "utf8").replace(/\r\n/g, "\n");
   const block = /```bash\n( {2}F=\/etc\/profile\.d\/playwright\.sh\n[^]*?)\n {2}# X11/.exec(text)[1];
   const root = process.getuid() === 0;
@@ -923,6 +923,10 @@ test("RHEL 8 의 브라우저 자리는 /opt 이고, 전에 정한 자리는 쓸
     assert.deepEqual(run(), expected(old), "전에 /app 에 깔았으면 그대로");
     chmodSync(app, 0);
     assert.deepEqual(run(), expected(fresh, "777"), "/app 에 들어가지 못하면 /opt");
+    writeFileSync(join(bin, "stat"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    writeFileSync(file, "");
+    chmodSync(fresh, 0o555);
+    assert.deepEqual(run(), expected(fresh, "재지 못함"), "있던 폴더의 권한을 읽지 못하면 없었다고 하지 않음");
     rmSync(file);
     rmSync(fresh, { recursive: true });
     chmodSync(opt, 0);
