@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { decisionLines, openItems } from "./open-items.mjs";
 import { budgetLine, judge, privacyLine, problemsOf, skippedReport } from "./vendor-check.mjs";
 
+// 이 시험을 돌리는 세션의 기록을 원고를 쓴 세션의 것으로 보지 않게 함
+for (const name of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]) delete process.env[name];
 const SCRIPT = fileURLToPath(new URL("./vendor-check.mjs", import.meta.url));
 const TABLE = "| 산출물 | 검수 방법 | 합격 조건 |\n|---|---|---|\n| 질의응답 기능 | 합의한 질문 묶음으로 시험 | 정답 비율 〈OPEN: 발주자 확인〉 이상 |\n";
 // references/vendor-rfp-structure.md §1 의 10절
@@ -208,6 +210,11 @@ test("웹 조사를 빼 달라는 말은 웹 조사가 아닌 단계의 까닭�
   assert.equal(no.bad.length, 3);
   assert.deepEqual(no.lines, ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 까닭을 확인하지 못함"]);
   assert.deepEqual(skippedReport([]).lines, []);
+  // 2단계의 검토자를 띄우지 않고 0, 4단계만 건너뛰었다고 답한 세션이 있음
+  const none = skippedReport(["4: 웹 조사를 빼 달라고 함"], undefined, "없음"), unsure = skippedReport([], undefined, "모름");
+  assert.deepEqual([none.bad.length, none.lines], [1, ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 한 기록이 없음(까닭: 적지 않음)", "- 미검증 항목의 추가 조사: 웹 조사를 빼 달라고 함"]]);
+  assert.deepEqual([unsure.bad, unsure.lines[1]], [[], "- 구조와 배점의 합의 검토: 검토한 에이전트의 기록을 찾지 못해, 했는지 확인하지 못함"]);
+  assert.deepEqual(skippedReport(["2: 결정할 것이 없음"], undefined, "없음"), { bad: [], lines: ["건너뛴 단계:", "- 구조와 배점의 합의 검토: 결정할 것이 없음"] });
 });
 
 test("final 에 준 사실은 남아, 뒤의 턴에서 빼고 돌려도 같은 글이 나온다", () => {

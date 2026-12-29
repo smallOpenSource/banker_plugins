@@ -19,7 +19,7 @@ import { existsSync, fstatSync, mkdirSync, realpathSync, statSync, writeFileSync
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cellsOf, decisionLines, flat } from "./open-items.mjs";
-import { answerOf, openRound, readUtf8, reviewed, roundsOf, writeFindings } from "./review-rounds.mjs";
+import { answerOf, openRound, planReview, readUtf8, reviewed, roundsOf, writeFindings } from "./review-rounds.mjs";
 
 const RULES = [
   [/메모(?:의|에|상|에서|\s*기준)(?![가-힣])/, "내부 메모를 가리키는 말"],
@@ -201,9 +201,10 @@ export function reviewReport(options, markdown) {
 
 const STEPS = { 0: "전문가 작업 방식 조사", 1: "과업내용 추출", 2: "구조와 배점의 합의 검토", 3: "절별로 나눠 쓰기", 4: "미검증 항목의 추가 조사" };
 const NOT_DONE = "<!-- vendor-check.mjs 가 적은 파일. 조사하면 이 파일을 조사 결과로 바꿈 -->";
+const whyOf = (entries, no) => entries.map((e) => /^\s*(\d)\s*(?:단계)?\s*[:=]\s*(\S.*)$/.exec(e)).find((m) => m?.[1] === no)?.[2];
 /** 0단계의 결과 파일이 없으면 까닭을 받아 그 자리에 적는다. 받지 못했으면 고칠 것 하나. */
 function researchLeft(entries, file) {
-  const path = join(dirname(resolve(file)), "references", "expert-practices.md"), why = entries.map((e) => /^\s*0\s*(?:단계)?\s*[::=]\s*(\S.*)$/.exec(e)?.[1]).find(Boolean);
+  const path = join(dirname(resolve(file)), "references", "expert-practices.md"), why = whyOf(entries, "0");
   const text = existsSync(path) ? readUtf8(path) : NOT_DONE, failed = /전문가 작업 방식 조사 못 함:\s*(\S.*)/.exec(text)?.[1];
   if (!text.startsWith(NOT_DONE)) return { bad: [], lines: failed && !why ? [`- ${STEPS[0]}: 하지 못함(까닭: ${flat(failed)})`] : [] };
   if (!why) return { bad: [`0단계의 결과 ${path} 가 없음. 조사했으면 결과를 적고, 하지 않았으면 \`--skipped "0: <실제 까닭>"\``], lines: [`- ${STEPS[0]}: 한 기록이 없음(까닭: 적지 않음)`] };
@@ -212,9 +213,16 @@ function researchLeft(entries, file) {
   return { bad: [], lines: [] };
 }
 
+/** 2단계의 검토를 한 기록(planReview)이 없고 까닭도 받지 못했으면 그렇게 적는다. 했는지 알 수 없으면 고치라고 하지 않는다. */
+function consensusLeft(entries, plan) {
+  if (plan === "있음" || whyOf(entries, "2")) return { bad: [], lines: [] };
+  if (plan === "모름") return { bad: [], lines: [`- ${STEPS[2]}: 검토한 에이전트의 기록을 찾지 못해, 했는지 확인하지 못함`] };
+  return { bad: ["2단계의 계획을 검토한 하위 에이전트의 기록이 없음. 지금 하거나, 하지 않으면 `--skipped \"2: <실제 까닭>\"`"], lines: [`- ${STEPS[2]}: 한 기록이 없음(까닭: 적지 않음)`] };
+}
+
 /** 건너뛴 단계: { bad, lines }. 웹 조사는 0단계와 4단계에만 있어, 다른 단계의 까닭이 되지 못한다. */
-export function skippedReport(entries, file) {
-  const { bad, lines } = file ? researchLeft(entries, file) : { bad: [], lines: [] };
+export function skippedReport(entries, file, plan = "있음") {
+  const left = [...(file ? [researchLeft(entries, file)] : []), consensusLeft(entries, plan)], bad = left.flatMap((l) => l.bad), lines = left.flatMap((l) => l.lines);
   for (const entry of entries) {
     const [, no, why] = /^\s*(\d)\s*(?:단계)?\s*[::=]\s*(\S.*)$/.exec(entry) ?? [], name = STEPS[no], wrong = /[123]/.test(no) && /웹|인터넷|\bweb\b/i.test(why);
     if (!name) { bad.push(`--skipped "${entry}": "<0에서 4까지의 단계>: <까닭>" 꼴이 아님`); continue; }
@@ -295,7 +303,7 @@ const savedIn = (path) => { try { return JSON.parse(readUtf8(path)) ?? {}; } cat
 function remembered(options) {
   const path = join(dirname(resolve(options.file)), "references", "vendor-check.json"), doc = resolve(options.file), all = savedIn(path), old = all[doc] ?? {}, rounds = roundsOf(options.file).length;
   const stepOf = (entry) => flat(entry)[0], given = options.skipped, kept = given.some((e) => flat(e) === "없음") ? [] : (old.skipped ?? []).filter((e) => !given.some((g) => stepOf(g) === stepOf(e)));
-  const now = { sent: options.sent ? resolve(options.sent) : old.sent, noReview: options.noReview ?? (old.rounds === rounds ? old.noReview : undefined), rounds, skipped: [...kept, ...given.filter((e) => flat(e) !== "없음")].sort() };
+  const now = { sent: options.sent ? resolve(options.sent) : old.sent, noReview: options.noReview ?? (old.rounds === rounds ? old.noReview : undefined), rounds, plan: old.plan === "있음" ? old.plan : planReview(options.file), skipped: [...kept, ...given.filter((e) => flat(e) !== "없음")].sort() };
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify({ ...all, [doc]: now }, null, 1)}\n`);
   return { ...options, ...now };
@@ -303,7 +311,7 @@ function remembered(options) {
 
 function final(given, markdown, say) {
   const options = remembered(given), { kind, file } = options, state = [budgetLine(markdown, kind), privacyLine(markdown)];
-  const parts = [fileReport(options), reviewReport(options, markdown), skippedReport(options.skipped, file)], found = problemsOf(markdown, kind).map(problemText);
+  const parts = [fileReport(options), reviewReport(options, markdown), skippedReport(options.skipped, file, options.plan)], found = problemsOf(markdown, kind).map(problemText);
   const decisions = decisionLines(markdown, options.decisions ?? join(dirname(resolve(file)), "references", "open-items.md"), file, state), bad = [...found, ...parts.flatMap((p) => p.bad)];
   bad.forEach((line) => say(line));
   if (bad.length) say(`${bad.length}건. 고칠 수 있는 것은 고치고(원고를 고치면 다시 변환) 다시 돌린다. 사실과 다르게 적어 지나가지 않는다. 두 번 다시 돌려도 남은 것은 그대로 두고 아래 글을 보낸다`);

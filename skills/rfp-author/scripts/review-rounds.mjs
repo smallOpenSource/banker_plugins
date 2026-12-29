@@ -4,6 +4,7 @@
 //                                            findings.json 지적마다의 처리(저자가 채움), round.json 이 스크립트의 기록
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { briefOf, findingsIn, isSame, placesOf, totalIn } from "./review-places.mjs";
@@ -44,6 +45,21 @@ function recordsOf(round, env) {
   const refs = round.ref ? [round.ref] : seats.agentsOf(env).map((a) => a.ref), name = `request-${round.id}`;
   const found = refs.map((ref) => ({ ref, ...seats.finalsOf(ref, env) })).filter((r) => r.finals && [...r.told, ...r.calls].some((t) => t.includes(name)));
   return found.sort((a, b) => a.at - b.at);
+}
+
+const PLAN_RULES = "rules-for-review.md"; // 2단계의 검토자가 먼저 읽는 기준의 사본. 계획 폴더에 둠
+const holdsPlan = (dir) => [".omc", ".omx"].map((root) => join(dir, root, "plans")).some((plans) => existsSync(plans) && readdirSync(plans).some((n) => n.endsWith(".md")));
+/** 원고의 폴더부터 저장소의 뿌리나 홈 폴더 아래까지 계획이 있는지. */
+const plansNear = (dir) => holdsPlan(dir) || (!existsSync(join(dir, ".git")) && ![dir, homedir()].includes(dirname(dir)) && plansNear(dirname(dir)));
+/**
+ * 2단계의 합의 검토를 한 기록: "있음" 기준 파일을 받았거나 연 하위 에이전트가 있음, "없음" 이 세션의 기록은 있는데 그런 에이전트가 없음,
+ * "모름" 기록을 남기지 않는 실행이거나 계획 파일만 있음(앞 세션에서 했거나 기준 파일을 주지 않았을 수 있음).
+ */
+export function planReview(doc, env = process.env) {
+  if (!seats) return "모름";
+  const told = seats.agentsOf(env).map((a) => seats.finalsOf(a.ref, env)).filter(Boolean).flatMap((r) => [...r.told, ...r.calls]);
+  if (told.some((t) => t.includes(PLAN_RULES))) return "있음";
+  return seats.sessionStart(env) === null || plansNear(dirname(resolve(doc))) ? "모름" : "없음";
 }
 
 /** 검수 답: { text, from: "기록"|"파일", more }, { running: true }, 못 찾았으면 null. 첫 답을 쓰고, 뒤에 더 받은 답은 more 로 센다. */

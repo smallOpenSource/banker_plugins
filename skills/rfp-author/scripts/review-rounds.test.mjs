@@ -66,6 +66,9 @@ function session(runtime, body) {
       { type: "response_item", payload: { type: "custom_tool_call", name: "exec", input: `const r = await tools.exec_command({cmd:${JSON.stringify(`cat '${told.replace(/ 를 끝까지.*/, "")}'`)},max_output_tokens:12000}); text(r.output)` } }, { type: "event_msg", payload: { type: "task_complete", turn_id: `t${n}`, last_agent_message: answer } }]),
   };
   const agent = (told, answer, n = 1) => { const f = agents[runtime](told, answer, n), at = new Date(2026, 11, 29, 0, n); utimesSync(f, at, at); };
+  // 원고를 쓴 세션 자신의 기록
+  const own = () => (runtime === "claude" ? lines(join(dir, ".claude", "projects", "p", `${sid}.jsonl`), [{ type: "user", timestamp: "2026-12-29T00:00:00Z" }])
+    : lines(join(dir, ".codex", "sessions", "2026", "12", "29", `rollout-2026-12-29T00-00-00-${sid}.jsonl`), [{ type: "session_meta", timestamp: "2026-12-29T00:00:00Z", payload: {} }]));
   const review = () => { const r = run("review", doc, memo); assert.equal(r.status, 0, r.out); return /^.*request-\w+\.md 를 끝까지 읽고 그대로 하라\.$/m.exec(r.out)[0]; };
   const round = () => join(dir, "references", readdirSync(join(dir, "references")).find((n) => n.startsWith("review-")));
   const fill = (change) => { const f = join(round(), "findings.json"), all = JSON.parse(readFileSync(f, "utf8").replace(/^\ufeff/, "")); all.items.forEach(change); writeFileSync(f, `\ufeff${JSON.stringify(all)}`); };
@@ -73,7 +76,7 @@ function session(runtime, body) {
   writeFileSync(memo, "메모\n");
   mkdirSync(join(dir, "references"));
   writeFileSync(join(dir, "references", "expert-practices.md"), "# 0단계의 결과\n");
-  try { body({ dir, doc, run, agent, review, round, fill }); } finally { rmSync(dir, { recursive: true, force: true }); }
+  try { body({ dir, doc, run, agent, own, review, round, fill }); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 for (const runtime of ["claude", "codex"]) {
@@ -101,6 +104,23 @@ for (const runtime of ["claude", "codex"]) {
     // 둘째 턴에 원고를 되돌리면 글도 바뀐다
     writeFileSync(doc, DOC);
     assert.match(replyIn(run("final", doc).out), /지적 2 「[^」]+」: 그대로인 자리 SFR-001/);
+  }));
+}
+
+for (const runtime of ["claude", "codex"]) {
+  test(`${runtime}: 2단계의 계획을 검토한 기록이 없으면 그렇게 적고, 있으면 적지 않는다`, () => session(runtime, ({ dir, doc, run, agent, own }) => {
+    const step = () => { const r = run("final", doc, "--no-review", "도구 없음"); return [r.status, /^- 구조와 배점의 합의 검토: (.+?)\r?$/m.exec(replyIn(r.out))?.[1]]; }, plans = join(dir, ".omx", "plans"), unsure = "검토한 에이전트의 기록을 찾지 못해, 했는지 확인하지 못함";
+    assert.deepEqual(step(), [0, unsure], "기록을 남기지 않는 실행");
+    own();
+    agent(`${join(dir, "references", "review-0a1b2c3d", "request-0a1b2c3d.md")} 를 끝까지 읽고 그대로 하라.`, "지적 0건", 2);
+    assert.deepEqual(step(), [1, "한 기록이 없음(까닭: 적지 않음)"], "원고의 검수는 계획의 검토가 아님");
+    mkdirSync(plans, { recursive: true });
+    writeFileSync(join(plans, "prd-rfp.md"), "계획\n");
+    assert.deepEqual(step(), [0, unsure], "앞 세션에서 한 계획일 수 있음");
+    agent(`${join(plans, "rules-for-review.md")} 를 끝까지 읽고 판정하라.`, "VERDICT: APPROVE");
+    assert.deepEqual(step(), [0, undefined]);
+    rmSync(join(dir, runtime === "claude" ? ".claude" : ".codex"), { recursive: true });
+    assert.deepEqual(step(), [0, undefined], "한 번 확인한 것은 다음 세션에서도 남음");
   }));
 }
 
