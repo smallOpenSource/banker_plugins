@@ -1,4 +1,4 @@
-// SKILL.md 의 프로필 쓰기(2절)와 확인 블록을 그대로 뽑아 임시 자리에서 돌린다. 내려받지 않고, 진짜 프로필은 건드리지 않는다.
+// SKILL.md 의 블록과 scripts/profile.ps1 을 임시 자리에서 돌린다. 내려받지 않고, 진짜 프로필은 건드리지 않는다.
 // 실행: node --test skills/setup-pwsh/setup-pwsh.test.mjs
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
@@ -20,8 +20,6 @@ const blocks = (heading) => {
   const section = SKILL.slice(SKILL.indexOf(heading)).split("\n## ").slice(0, 1).join("");
   return [...section.matchAll(/```powershell\n([\s\S]*?)```/g)].map((m) => m[1]);
 };
-const WRITE = blocks("## 2. `$PROFILE` 작성")[0];
-const CHECK = blocks("## 검증")[0].split("\n").filter((l) => /^pwsh .*profile-load-ok/.test(l));
 const BOM = "\ufeff";
 
 function run(exe, script, env) {
@@ -29,33 +27,6 @@ function run(exe, script, env) {
   writeFileSync(file, BOM + script);   // 5.1 은 BOM 이 없으면 한글을 ANSI 로 읽는다
   return spawnSync(exe, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file], { encoding: "utf8", env });
 }
-// 블록이 보는 $PROFILE 을 임시 폴더의 5.1 자리로 바꿔 돌린다. 쓰는 곳은 그 옆 PowerShell 폴더(pwsh 7 의 자리)여야 한다
-function writeTwice(exe) {
-  const { home, env } = pwshEnv();
-  after(() => rmSync(home, { recursive: true, force: true }));
-  const sep = WIN ? "\\" : "/";
-  const at = (dir) => [home, "문서 폴더", dir, "Microsoft.PowerShell_profile.ps1"].join(sep);
-  const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$PROFILE = '${at("WindowsPowerShell")}'\n${WRITE}`;
-  const target = WIN ? at("PowerShell") : at("WindowsPowerShell");   // 백슬래시 경로는 Windows 에만 있다
-  const first = run(exe, script, env);
-  assert.equal(first.status, 0, first.stderr);
-  assert.equal(first.stderr.trim(), "");
-  assert.ok(existsSync(target), `${target} 이 없음`);
-  const once = readFileSync(target);
-  const second = run(exe, script, env);
-  assert.equal(second.status, 0);
-  assert.deepEqual(readFileSync(target), once);
-  assert.equal(first.stdout.trim(), `답에 그대로 옮길 줄: ${target}: 이번에 PATH 를 정하는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PWSH_BEGIN 줄부터 BANKER_PWSH_END 줄까지 지움`);
-  assert.equal(second.stdout.trim(), `답에 그대로 옮길 줄: ${target}: 이 명령 전에 이미 BANKER_PWSH 블록이 있어 바꾸지 않음`);
-  writeFileSync(target, "");
-  chmodSync(target, 0o444);   // Windows 에서는 읽기 전용이 됨
-  if (WIN || process.getuid() !== 0) assert.match(run(exe, script, env).stdout, /: 블록을 쓰지 못함\. 오류: /);
-  chmodSync(target, 0o644);   // 읽기 전용이면 Windows 에서 지워지지 않음
-  assert.ok(once.includes("# BANKER_PWSH_BEGIN") && once.includes("# BANKER_PWSH_END"));
-  assert.notEqual(once.subarray(0, 3).toString("hex"), "efbbbf");
-  if (WIN) assert.ok(!existsSync(at("WindowsPowerShell")), "5.1 의 프로필에 쓰면 안 됨");
-}
-
 // 진짜 전역 설정 대신 GIT_CONFIG_GLOBAL 의 임시 파일에 쓴다
 const AUTOCRLF = blocks("## 1. winget 설치").find((b) => b.includes("core.autocrlf"));
 for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) test(`core.autocrlf 는 앞의 값과 되돌리는 명령을 찍고, 그 명령으로 되돌아간다(${name})`, { skip: exe ? false : `${name} 이 없음` }, () => {
@@ -106,37 +77,152 @@ for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) 
   assert.match(go("", "fakeNEW", true)[0], /^저장하지 못함\. 오류: \w+$/);
 });
 
-test("프로필 폴더가 없어도 만들어 쓰고, 두 번 돌려도 같다(pwsh 7)", { skip: PWSH ? false : "pwsh 가 없음" }, () => writeTwice(PWSH));
+// profile.ps1 은 임시 폴더의 사본으로 돌린다. 레지스트리, Program Files, 진짜 프로필의 자리만 시험의 것으로 바꿔 끼운다
+const PROFILE = readFileSync(fileURLToPath(new URL("scripts/profile.ps1", import.meta.url)), "utf8").replace(/^\ufeff/, "").replace(/\r\n/g, "\n");
+const swap = (text, from, to) => { assert.equal(text.split(from).length, 2, from); return text.replace(from, () => to); };
+const FROM_PWSH = "$file = Get-ProfilePath $pwsh", IS7 = "$PSVersionTable.PSVersion.Major -ge 6";
+class Profile {
+  constructor(exe) {
+    const { home, env } = pwshEnv();
+    after(() => rmSync(home, { recursive: true, force: true }));
+    Object.assign(this, { exe, home, env, file: join(home, "문서 폴더", "PowerShell", "Microsoft.PowerShell_profile.ps1"), path: [], javaHome: "" });
+    const q = (s) => "'" + s.replaceAll("'", "''") + "'";
+    this.text = "$env:ProgramFiles = " + q(join(home, "programs")) + "; $env:LOCALAPPDATA = " + q(join(home, "local")) + "\n"
+      + swap(PROFILE, "return [Environment]::GetEnvironmentVariable($Name, $Scope)", "if ($Scope -eq 'User') { if ($Name -eq 'Path') { return $env:T_PATH }; return $env:T_JAVA_HOME }").replaceAll(":\\Software\\Python\\", ":\\Software\\BankerNone\\");
+    // param 은 맨 앞에 있어야 함
+    this.text = "param([switch]$Check)\n" + swap(this.text, "param([switch]$Check)\n", "");
+  }
+  /** 폴더에 판을 말하는 가짜 명령을 둠 */
+  tool(dir, name, said, code = 0) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name + (WIN ? ".cmd" : "")), WIN ? "@echo " + said + "\r\n@exit /b " + code + "\r\n" : "#!/bin/sh\necho '" + said + "'\nexit " + code + "\n", { mode: 0o755 });
+    return dir;
+  }
+  go({ text = swap(this.text, FROM_PWSH, "$file = $env:T_PROFILE"), args = [], env = {} } = {}) {
+    const file = join(mkdtempSync(join(root, "p-")), "profile.ps1");
+    writeFileSync(file, BOM + text);
+    const r = spawnSync(this.exe, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", file, ...args], { encoding: "utf8", env: { ...this.env, T_PROFILE: this.file, T_PATH: this.path.join(delimiter), T_JAVA_HOME: this.javaHome, ...env } });
+    assert.equal(r.stderr.trim(), "", r.stdout);
+    const lines = r.stdout.trim().split(/\r?\n/);
+    return { status: r.status, lines, did: lines[0].split(this.file + ": ")[1], put: lines[1]?.replace("답에 그대로 옮길 줄: ", "") };
+  }
+  now() { return readFileSync(this.file, "utf8"); }
+  /** 프로필을 읽은 뒤의 PATH. 앞의 값은 START */
+  loaded() {
+    const r = run(this.exe, "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n$env:PATH = 'START'\n" + this.now() + "\n$env:PATH", this.env);
+    assert.equal(r.stderr.trim(), "");
+    return r.stdout.trim();
+  }
+}
+const END = (home) => ";" + home + "\\.local\\bin;" + home + "\\.local\\jdtls\\bin";
+for (const [name, exe] of [["pwsh 7", PWSH], ["Windows PowerShell 5.1", PS51]]) {
+  const on = { skip: exe ? false : name + " 이 없음" };
+  // 260wd: Java 21 도 Python 도 없는 기기(python 은 스토어 별칭)에서 프로필을 아예 만들지 않았다
+  test("프로필: Java 21 과 Python 이 없어도 나머지 줄로 만들고, 뺀 것과 까는 스킬을 알림(" + name + ")", on, () => {
+    const p = new Profile(exe);
+    p.path = [p.tool(join(p.home, "WindowsApps"), "python", "Python 3.12.1"), p.tool(join(p.home, "old"), "java", 'openjdk version "17.0.1"')];
+    const r = p.go();
+    assert.equal(r.status, 0);
+    assert.equal(r.did, "이번에 PATH 를 정하는 블록을 더함. 되돌리려면 그 파일에서 BANKER_PWSH_BEGIN 줄부터 BANKER_PWSH_END 줄까지 지움");
+    assert.equal(r.put, "프로필 블록에 넣은 것: ~/.local/bin, ~/.local/jdtls/bin. 없어서 뺀 것: Java 21(까는 스킬: setup-java), Python(스토어 별칭은 세지 않음. 까는 스킬: setup-python). 깐 뒤 setup-pwsh 의 2절을 다시 하면 블록이 맞춰짐");
+    assert.match(p.now(), /^# BANKER_PWSH_BEGIN sum=\w{16}\n[^]*\n# BANKER_PWSH_END\n$/, "빈 줄과 BOM 없이 시작");
+    assert.equal(p.loaded(), "START" + END(p.home));
+    const once = p.now();
+    assert.equal(p.go().did, "이 명령 전에 이미 같은 BANKER_PWSH 블록이 있어 바꾸지 않음");
+    assert.equal(p.now(), once);
+  });
 
-test("Windows PowerShell 5.1 에서 돌려도 pwsh 7 이 읽는 파일에 쓴다", { skip: PS51 ? false : "Windows 에서만 돎" }, () => writeTwice(PS51));
+  test("프로필: 나중에 깐 것에 맞춰 다시 쓰고, 한글 경로도 ASCII 로 적으며, 블록 밖의 글은 그대로 둠(" + name + ")", on, () => {
+    const p = new Profile(exe);
+    mkdirSync(dirname(p.file), { recursive: true });
+    writeFileSync(p.file, "$mine = '내 글'\r\n");
+    p.go();
+    writeFileSync(p.file, p.now().replaceAll("\n", "\r\n").replaceAll("\r\r", "\r") + "$after = 1\r\n"); // 편집기가 줄 끝을 바꾼 것은 고친 것이 아님
+    const java = p.tool(join(p.home, "programs", "Microsoft", "jdk-21.0.5 it's $x"), "nothing", "") && p.tool(join(p.home, "programs", "Microsoft", "jdk-21.0.5 it's $x", "bin"), "java", 'openjdk version "21.0.5"');
+    const python = p.tool(join(p.home, "사용자", "Python312"), "python", "Python 3.12.1");
+    p.path = [python];
+    const r = p.go();
+    assert.match(r.did, /^있던 BANKER_PWSH 블록을 지금 깔린 것에 맞춰 다시 씀\. 되돌리려면 /);
+    assert.equal(r.put, "프로필 블록에 넣은 것: Java 21(" + java + "), Python(" + python + "), ~/.local/bin, ~/.local/jdtls/bin. 없어서 뺀 것: 없음");
+    assert.equal(p.loaded(), java + ";START;" + python + END(p.home));
+    const text = p.now(), block = /# BANKER_PWSH_BEGIN[^]*# BANKER_PWSH_END/.exec(text);
+    assert.match(block[0], /^[\x00-\x7e]+$/);
+    assert.equal(text.slice(0, block.index), "$mine = '내 글'\r\n\n".replaceAll("\n", "\r\n").replaceAll("\r\r", "\r"));
+    assert.ok(text.endsWith("$after = 1\r\n"));
+    rmSync(join(p.home, "programs"), { recursive: true });
+    assert.match(p.go().put, /없어서 뺀 것: Java 21\(/, "지운 것은 다시 빠짐");
+    p.javaHome = dirname(p.tool(join(p.home, "jh", "bin"), "java", 'openjdk version "21.0.1"'));
+    assert.match(p.go().put, /넣은 것: Java 21\(\S*jh.bin\)/);
+  });
 
-test("5.1 의 프로필 자리를 pwsh 7 의 자리로 바꾸는 식은 다른 자리를 건드리지 않는다", { skip: PWSH ? false : "pwsh 가 없음" }, () => {
-  const { home, env } = pwshEnv();
-  after(() => rmSync(home, { recursive: true, force: true }));
-  const line = WRITE.split("\n").find((l) => l.startsWith("$prof ="));
-  assert.ok(line, "2절에 $prof 를 정하는 줄이 있어야 함");
-  const cases = [
-    ["C:\\Users\\WindowsPowerShell\\Documents\\WindowsPowerShell\\Microsoft.PowerShell_profile.ps1", "C:\\Users\\WindowsPowerShell\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1"],
-    ["C:\\Users\\a\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1", "C:\\Users\\a\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1"],
-  ];
-  for (const [from, to] of cases) {
-    const r = run(PWSH, `$PROFILE = '${from}'\n${line}\n$prof`, env);
-    assert.equal(r.stdout.trim(), to, r.stderr);
+  test("프로필: 사람이 고친 블록, 옛 판의 블록, 끝이 없는 블록, UTF-8 이 아닌 글은 한 바이트도 바꾸지 않고 알림(" + name + ")", on, () => {
+    const p = new Profile(exe);
+    p.go();
+    const mine = p.now();
+    const kept = (body) => { writeFileSync(p.file, body); const r = p.go(); assert.deepEqual(readFileSync(p.file), Buffer.from(body)); return r; };
+    for (const body of [mine.replace("jdtls\\bin", "other\\bin"), "# BANKER_PWSH_BEGIN\n$env:PATH = \"C:\\jdk;$env:PATH\"\n# BANKER_PWSH_END\n", mine.replace("# BANKER_PWSH_END", ""), mine + mine]) {
+      const r = kept(body);
+      assert.equal(r.status, 0);
+      assert.match(r.did, /^있던 BANKER_PWSH 블록을 사람이 고쳤거나 옛 판이 쓴 것이라 덮지 않음\. 새로 쓰려면 /);
+      assert.match(r.put, /^프로필 블록에 새로 쓰면 넣을 것: /);
+    }
+    const r = kept(Buffer.from([0x23, 0x20, 0xb0, 0xa1, 0x0a])); // CP949 의 "가"
+    assert.equal(r.status, 1);
+    assert.match(r.did, /^블록을 쓰지 못함\. 있던 글이 UTF-8 이 아님/);
+    writeFileSync(p.file, "");
+    assert.match(p.go().did, /^이번에 /);
+    assert.equal(p.now(), mine, "빈 파일에도 빈 줄을 더하지 않음");
+    writeFileSync(p.file, "");
+    chmodSync(p.file, 0o444); // Windows 에서는 읽기 전용이 됨
+    if (WIN || process.getuid() !== 0) { const locked = p.go(); assert.equal(locked.status, 1); assert.match(locked.did, /^블록을 쓰지 못함\. 오류: /); }
+    chmodSync(p.file, 0o644);
+  });
+
+  test("프로필 확인: 없으면 프로필 없음, BOM 이 있으면 재작성 필요를 냄(" + name + ")", on, () => {
+    const p = new Profile(exe), none = p.go({ args: ["-Check"] });
+    assert.deepEqual([none.status, none.lines], [1, ["프로필 없음: " + p.file]]);
+    assert.ok(!existsSync(dirname(p.file)), "확인은 아무것도 만들지 않음");
+    mkdirSync(dirname(p.file), { recursive: true });
+    writeFileSync(p.file, BOM + "$x = 1\n");
+    const bom = p.go({ args: ["-Check"] });
+    assert.deepEqual([bom.status, bom.lines[0]], [1, "BOM 있음 - 재작성 필요: " + p.file]);
+  });
+
+  test("프로필 자리: 5.1 에서는 pwsh 7 에게 묻고, 물을 수 없으면 5.1 의 자리를 바꾸며, 둘 다 없으면 쓰지 못했다고 알림(" + name + ")", on, () => {
+    const p = new Profile(exe), as51 = swap(p.text.replaceAll(IS7, "$false"), "param([switch]$Check)\n", "param([switch]$Check)\n$env:PATH = $env:T_TOOLS\n"); // pwsh 는 뜰 때 제 폴더를 PATH 앞에 넣음
+    const at = (mine, dir) => p.go({ text: swap(as51, FROM_PWSH, "$PROFILE = '" + mine + "'\n" + FROM_PWSH + "\n\"자리:$file\"; exit 0"), env: { T_TOOLS: dir } }).lines[0];
+    const none = join(p.home, "none"), told = "C:\\사용자\\문서\\PowerShell\\p.ps1", sys = WIN ? delimiter + join(process.env.SystemRoot, "System32") : "";
+    assert.equal(at("", p.tool(join(p.home, "pw"), "pwsh", Buffer.from(told).toString("base64")) + sys), "자리:" + told);
+    const old = "C:\\Users\\WindowsPowerShell\\Documents\\WindowsPowerShell\\p.ps1", want = "자리:C:\\Users\\WindowsPowerShell\\Documents\\PowerShell\\p.ps1";
+    assert.equal(at(old, none + sys), want);
+    assert.equal(at(old, p.tool(join(p.home, "bad"), "pwsh", "broken", 3) + sys), want);
+    const lost = p.go({ text: swap(as51, FROM_PWSH, "$PROFILE = ''\n" + FROM_PWSH), env: { T_TOOLS: none + sys } });
+    assert.equal(lost.status, 1);
+    assert.match(lost.lines[0], /^답에 그대로 옮길 줄: pwsh 7 의 프로필: 쓰지 못함\. 자리를 알 수 없음/);
+  });
+}
+
+test("Windows PowerShell 5.1 과 pwsh 7 이 같은 프로필 자리를 냄", { skip: PS51 && PWSH ? false : "Windows 에서만 돎" }, () => {
+  const [a, b] = [PS51, PWSH].map((exe) => { const p = new Profile(exe); return p.go({ text: swap(p.text, FROM_PWSH, FROM_PWSH + "\n$file; exit 0") }).lines[0]; });
+  assert.match(b, /\\PowerShell\\Microsoft\.PowerShell_profile\.ps1$/);
+  assert.equal(a, b);
+});
+
+// 새 pwsh 가 제 $PROFILE 을 읽는지 본다. Windows 의 그 자리는 HOME 을 따르지 않아(문서 폴더) 진짜 프로필이라 여기서 바꾸지 않는다
+test("프로필 확인: 블록이 오류 없이 읽힐 때만 profile-load-ok 와 종료 0 을 냄", { skip: WIN ? "프로필 자리가 임시 홈을 따르지 않음(Linux 에서 돎)" : PWSH ? false : "pwsh 가 없음" }, () => {
+  for (const [text, ok] of [["$x = 1\n", false], ["# BANKER_PWSH_BEGIN\n$x = 1\n", true], ["# BANKER_PWSH_BEGIN\nno-such-command-x\n", false], ["# BANKER_PWSH_BEGIN\nif ({\n", false]]) {
+    const p = new Profile(PWSH);
+    p.file = join(p.home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1");
+    mkdirSync(dirname(p.file), { recursive: true });
+    writeFileSync(p.file, text);
+    const r = p.go({ text: p.text, args: ["-Check"] });
+    assert.deepEqual([r.lines.includes("profile-load-ok"), r.status], [ok, ok ? 0 : 1], JSON.stringify(text) + r.lines);
+    assert.equal(r.lines[0], "무BOM 확인: " + p.file);
   }
 });
 
-// 확인 줄은 새 pwsh 가 제 $PROFILE 을 읽는지 본다. Windows 의 그 자리는 HOME 을 따르지 않아(문서 폴더) 진짜 프로필이라 여기서 바꾸지 않는다
-test("확인 줄은 블록이 오류 없이 읽힐 때만 profile-load-ok 를 낸다", { skip: WIN ? "프로필 자리가 임시 홈을 따르지 않음(Linux 에서 돎)" : PWSH ? false : "pwsh 가 없음" }, () => {
-  assert.equal(CHECK.length, 1, "검증 절에 profile-load-ok 를 내는 pwsh 줄이 하나 있어야 함");
-  for (const [text, ok] of [[null, false], ["$x = 1\n", false], ["# BANKER_PWSH_BEGIN\n$x = 1\n", true], ["# BANKER_PWSH_BEGIN\nno-such-command-x\n", false], ["# BANKER_PWSH_BEGIN\nif ({\n", false]]) {
-    const { home, env } = pwshEnv();
-    after(() => rmSync(home, { recursive: true, force: true }));
-    const prof = join(home, ".config", "powershell", "Microsoft.PowerShell_profile.ps1");
-    if (text !== null) {
-      mkdirSync(dirname(prof), { recursive: true });
-      writeFileSync(prof, text);
-    }
-    const r = run(PWSH, CHECK[0], env);
-    assert.equal(/^profile-load-ok$/m.test(r.stdout), ok, `${JSON.stringify(text)}: ${r.stdout}${r.stderr}`);
-  }
+test("SKILL.md 는 프로필을 스크립트 한 줄로만 쓰고 확인하게 하며, 채울 경로를 남기지 않음", () => {
+  assert.deepEqual(blocks("## 2. `$PROFILE` 작성").map((b) => b.trim()), ['[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/profile.ps1"']);
+  assert.match(blocks("## 검증")[0], /^powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/profile\.ps1" -Check /m);
+  assert.doesNotMatch(SKILL, /<java21-bin>|<python-dir>|ReadAllBytes/);
 });
