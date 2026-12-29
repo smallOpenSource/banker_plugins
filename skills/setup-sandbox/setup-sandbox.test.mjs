@@ -449,10 +449,8 @@ test("bash: userns 단계는 앞 값, 새 값, 파일과 되돌리는 명령을 
   ]) {
     const box = linuxBox({ [MAX]: old }, text), r = box.go("/bin/bash", STEP);
     assert.deepEqual([r.status, r.stderr, box.now()[MAX], box.conf()], [0, "", "15000", wrote], r.stdout);
-    const lines = r.stdout.trimEnd().split("\n");
-    assert.equal(lines[0], `${LINE}바꾸지 않음. 이 커널에 없는 키: \`${CLONE}\``);
-    assert.ok(lines[1].startsWith(`${LINE}바꿈: \`${MAX}\` 를 ${old} 에서 15000 으로. 파일: ${box.file}(${text === undefined ? "이번에 만듦" : wrote === text ? "이미 적혀 있어 바꾸지 않음" : "이번에 줄을 더함. 있던 줄은 그대로임"}). 되돌리는 명령: \``), lines[1]);
-    assert.equal(lines.length, 2);
+    const undoes = `${text === undefined ? `sudo rm ${box.file}; ` : wrote === text ? "" : `sudo sed -i -e '/^user\\.max_user_namespaces=15000$/d' ${box.file}; `}sudo sysctl -w ${MAX}=${old}`;
+    assert.equal(r.stdout, `${LINE}바꿈: \`${MAX}\` 를 ${old} 에서 15000 으로. 파일: ${box.file}(${text === undefined ? "이번에 만듦" : wrote === text ? "이미 적혀 있어 바꾸지 않음" : "이번에 줄을 더함. 있던 줄은 그대로임"}). 이 커널에 없는 키: \`${CLONE}\`. 되돌리는 명령: \`${undoes}\`\n`);
     assert.match(box.go("/bin/bash", STEP).stdout, /바꾸지 않음\. 지금 값으로 됨: [^\n]* 는 15000\. [^\n]*\n$/);
     assert.equal(box.conf(), wrote, "두 번 돌려도 같음");
     const undo = box.go("/bin/bash", undoOf(r.stdout));
@@ -466,12 +464,16 @@ test("bash: userns 단계는 하지 못한 것을 했다고 적지 않고 종료
   for (const code of ["255", "0"]) {
     const box = linuxBox({ [MAX]: 0, [CLONE]: 1 }, undefined, { env: { SYSCTL_FAIL: code } }), r = box.go("/bin/bash", STEP);
     assert.deepEqual([r.status, box.conf()], [1, null], r.stdout);
-    assert.ok(r.stdout.endsWith(`${LINE}바꾸지 못함: \`${MAX}\` 는 그대로 0(\`sudo sysctl -w ${MAX}=15000\`, 종료 ${code}, 오류: sysctl: permission denied on key). 관리자 권한이 필요함. ${again(box)}\n`), r.stdout);
+    assert.equal(r.stdout, `${LINE}바꾸지 못함: \`${MAX}\` 는 그대로 0(\`sudo sysctl -w ${MAX}=15000\`, 종료 ${code}, 오류: sysctl: permission denied on key). 관리자 권한이 필요함. 지금 값으로 됨: \`${CLONE}\` 는 1. ${again(box)}\n`);
     assert.doesNotMatch(r.stdout, /: 바꿈/);
   }
   const tee = linuxBox({ [MAX]: 7 }, "a=1\n", { tools: { tee: "#!/bin/sh\necho 'tee: Read-only file system' >&2\nexit 1\n" } }), half = tee.go("/bin/bash", STEP);
   assert.deepEqual([half.status, tee.now()[MAX], tee.conf()], [1, "15000", "a=1\n"], half.stdout);
-  assert.ok(half.stdout.endsWith(`바꿈: \`${MAX}\` 를 7 에서 15000 으로. 파일: ${tee.file} 에 적지 못함(종료 1, 오류: tee: Read-only file system). 다시 시작하면 사라짐. 적을 명령: \`echo '${MAX}=15000' | sudo tee -a ${tee.file}\`. 되돌리는 명령: \`sudo sysctl -w ${MAX}=7\`\n`), half.stdout);
+  assert.equal(half.stdout, `${LINE}바꿈: \`${MAX}\` 를 7 에서 15000 으로. 파일: ${tee.file} 에 적지 못함(종료 1, 오류: tee: Read-only file system). 다시 시작하면 사라짐. 적을 명령: \`echo '${MAX}=15000' | sudo tee -a ${tee.file}\`. 이 커널에 없는 키: \`${CLONE}\`. 되돌리는 명령: \`sudo sysctl -w ${MAX}=7\`\n`);
+  // 하나는 바꾸고 하나는 못 바꾼 때. 나머지를 적을 줄이 없음
+  const split = linuxBox({ [MAX]: 0, [CLONE]: 0 }, undefined, { tools: { sysctl: FAKE_SYSCTL.replace("put() {", 'put() { case $1 in kernel.*) echo "sysctl: read-only" >&2; return 1 ;; esac;') } }), part = split.go("/bin/bash", STEP);
+  assert.deepEqual([part.status, split.now(), split.conf()], [1, { [MAX]: "15000", [CLONE]: "0" }, `${MAX}=15000\n`], part.stdout);
+  assert.deepEqual(part.stdout.trimEnd().split("\n").map((l) => l.slice(LINE.length, LINE.length + 6)), ["바꿈: `u", "바꾸지 못함"], part.stdout);
   const none = linuxBox({}), missing = none.go("/bin/bash", STEP);
   assert.deepEqual([missing.status, missing.stdout, none.ran()], [0, `${LINE}바꾸지 않음. 이 커널에 없는 키: \`${MAX}\`, \`${CLONE}\`\n`, ""]);
   const odd = linuxBox({ [MAX]: "", [CLONE]: 1 }).go("/bin/bash", STEP);

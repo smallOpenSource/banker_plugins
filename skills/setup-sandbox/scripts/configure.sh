@@ -71,12 +71,14 @@ do_kernel() {
   [ -z "$KEPT" ] || kept=". 지금 값으로 됨: ${KEPT#, }"
   [ -z "$GONE" ] || kept="$kept. 이 커널에 없는 키: ${GONE#, }"
   [ -z "$UNREAD" ] || { kept="$kept. 지금 값을 읽지 못한 키: ${UNREAD#, }"; bad=1; }
-  [ -z "$kept" ] || say "커널 설정: 바꾸지 않음$kept"
+  # 나머지 키는 바꾼 줄이나 바꾸지 못한 줄에 이어 적음. 따로 "바꾸지 않음" 이라고 내면 서로 어긋나 보임
+  if [ -z "$DID$FAILED" ]; then say "커널 설정: 바꾸지 않음$kept"; return $bad; fi
   if [ -n "$DID" ]; then
     kernel_save || bad=1
-    say "커널 설정: 바꿈: ${DID#, }. 파일: $NOTE. 되돌리는 명령: \`$UNDO_FILE${ADMIN}sysctl -w$UNDO\`"
+    say "커널 설정: 바꿈: ${DID#, }. 파일: $NOTE$kept. 되돌리는 명령: \`$UNDO_FILE${ADMIN}sysctl -w$UNDO\`"
+    kept=""
   fi
-  [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
+  [ -z "$FAILED" ] || { say "커널 설정: 바꾸지 못함: ${FAILED#, }. 관리자 권한이 필요함$kept. 다시 칠 명령: \`bash \"$HERE/configure.sh\" $step\`"; bad=1; }
   return $bad
 }
 
