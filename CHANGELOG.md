@@ -861,6 +861,7 @@
 - `setup-pwsh`: PowerShell 의 MSIX 설치가 `0x80073d19` 가 아닌 오류로 실패하면 MSI 를 해 보지 않고, 방금 실패한 명령을 다시 치라고 하던 것. 이제 설치 단계의 실패면 번호와 상관없이 MSI 로 한 번 다시 하고, 그것도 실패하면 두 오류를 모두 적는다. MSIX 뿐인 Windows Terminal 도 실패한 명령을 그대로 다시 치라고 하지 않는다.
 - `setup-tmux`: `omx` 가 있는 자리만 보고 돌려 보지 않은 채 된다고 답하던 것. 이제 검증이 산문이 아니라 스크립트 한 줄(`setup-check.sh`, `setup-check.ps1`)이다. 새 터미널에서 `tmux`, `omc`, `omx` 를 시간 제한을 두고 실제로 돌려, 되면 판을, 없으면 없음을, 실패하면 종료 코드와 오류를 보낼 글로 낸다. Claude Code 에서는 그 글이 답에 빠지면 훅이 막는다.
 - `setup-lsp`: 검증이 `jdtls` 는 깔린 자리와 파일 이름만 보던 것. Java 가 21 미만이면 아무 말 없이 죽는데도 깔렸다고 답할 수 있었다. 이제 다른 서버처럼 `initialize` 에 답하는지를 재고, 스스로 끝나지 않는 `jdtls` 는 `exit` 알림으로 끝낸다.
+- `setup-lsp`: Git Bash 없이 PowerShell 만 쓰는 Windows 의 Claude Code 에서, 깐 언어 서버가 답하는지 잴 명령이 없던 것. 이제 `scripts/server-check.sh`, `server-check.ps1` 이 깔린 서버를 하나씩 띄워 재고 까닭을 낸다. 답하지 않는 서버는 제한 시간에 끝내고 프로세스를 남기지 않는다.
 
 ### 알려진 제한
 - Windows 에서 계정 이름이나 폴더 이름에 한글이 있으면 일부 Node 는 자기 결함으로 바로 죽는다. 한국어 Windows 에서 잰 판만 적는다.
