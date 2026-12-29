@@ -678,8 +678,10 @@ test('견준 뒤에 고친 사용자의 말은 옮긴 항목 옆에 그대로 �
 
 // ---------- 돌려보내는 횟수의 끝 ----------
 
+// 파일은 바꾸었으나 고칠 것은 남아 있음. 바뀐 것 없이 다시 부르면 고칠 것을 더 묻지 않음
+const tried = (file) => fs.appendFileSync(file, '\n');
 // 고쳐지지 않는 초안을 글이 나올 때까지 다시 실행함
-function until(name, file, change = () => {}) {
+function until(name, file, change = () => tried(file)) {
   for (let back = 0; back < 20; back++) {
     change(back);
     const r = once(ROOT, name, file);
@@ -707,7 +709,7 @@ test('돌려보내기를 다 쓴 마지막 글은 통과로 내지 않고 구현
   assert.match(body(r.out), /\n- 답을 문장마다 옮긴 칸 의 "하지 않은 말"/);
   assert.doesNotMatch(r.out, /구현할까요|undefined|NaN/);
   const none = draftFile(draft(E(1, { url: '' }), P(2, { decided: '필수', how: '보수적 가정' })));
-  for (let i = 0; i < 5; i++) assert.equal(once(ROOT, 'final', none, '--auto').code, 1);
+  for (let i = 0; i < 5; i++) { tried(none); assert.equal(once(ROOT, 'final', none, '--auto').code, 1); }
   assert.match(once(ROOT, 'final', none, '--auto').out, /\n- 판정: 미달 \(확인하지 못한 것 1건\)\n/);
 });
 
@@ -726,7 +728,7 @@ test('꼴이 크게 틀린 초안도 글을 내다 죽지 않음', () => {
     for (const [name, ...flags] of [['ask'], ['final', '--auto']]) {
       const file = draftFile(Object.assign(draft(E(1), P(2)), more));
       let r;
-      for (let i = 0; i < 6; i++) r = once(ROOT, name, file, ...flags);
+      for (let i = 0; i < 6; i++) { tried(file); r = once(ROOT, name, file, ...flags); }
       assert.equal(r.code, 0, name + JSON.stringify(more) + r.out + r.err);
       assert.doesNotMatch(r.out, /undefined|NaN|\[object/, JSON.stringify(more));
     }
@@ -1124,7 +1126,7 @@ test('기록에 lfm 이 연 것으로 나오지 않는 주소는 세지 않고, 
 
 test('돌려보내는 글이 말한 횟수 안에 보낼 글이 나옴. 꼴이 틀린 채여도 같음', () => {
   const file = draftFile(draft(E(1, { url: '' }), P(2)));
-  for (let left = 4; left >= 0; left--) assert.ok(once(ROOT, 'ask', file).out.includes(left ? `많아야 ${left}번 더 돌려보낸 뒤에는 그 사실을 적은 글이 나옴` : '다음 실행에서는 그 사실을 적은 글이 나옴'), String(left));
+  for (let left = 4; left >= 0; left--, tried(file)) assert.ok(once(ROOT, 'ask', file).out.includes(left ? `많아야 ${left}번 더 돌려보낸 뒤에는 그 사실을 적은 글이 나옴` : '다음 실행에서는 그 사실을 적은 글이 나옴'), String(left));
   assert.equal(once(ROOT, 'ask', file).code, 0);
 });
 
@@ -1598,12 +1600,28 @@ test('끝까지 고치지 않은 말은 글에 사용자의 말로 실리지 않
   const send = answeredFile(), wrong = talked({ confirmed: MADE, replies: [SPOKEN + '. 연차는 회계연도로 해'] });
   wrong.items[1].said = '사유는 안 받아도 됨';
   wrong.heard.push({ said: '연차는 회계연도로 해', note: '새 결정' });
-  const outs = [1, 2, 3, 4, 5, 6].map(() => send(wrong)), sent = outs.findIndex((r) => r.code === 0), text = body(outs[sent].out);
+  const outs = [1, 2, 3, 4, 5, 6].map((n) => send({ ...wrong, tries: n })), sent = outs.findIndex((r) => r.code === 0), text = body(outs[sent].out);
   assert.ok(sent === 5, sent + outs[5].out);
   assert.match(outs[0].out, /replies "연차는 회계연도로 해", confirmed "가정 전부 읽음\."[^\n]*#2 의 said "사유는 안 받아도 됨"/);
   assert.match(text, /사용자가 확인함: "틀린 것 없으니[^]*## 확인하지 못한 것\n[^]*사용자가 하지 않은 말이/);
   assert.doesNotMatch(text.split('## 확인하지 못한 것')[0], /전부 읽음|회계연도|안 받아도/);
 }));
+
+// 2026-12-29 lfm 세션(255w)이 청한 것을 하지 않고 같은 명령만 되풀이하다가 글 없이 끝난 것과 같은 유형
+test('고칠 것을 하나도 고치지 않고 다시 부르면 더 묻지 않고 다음 차례로 가고, 고친 자취가 있으면 다시 물음. 두 런타임 모두', () => {
+  for (const rows of Object.values(TALKS)) recorded(rows, () => {
+    const file = draftFile({ ...draft(...BAD), ...NO_WEB }), outs = [once(ROOT, 'ask', file)];
+    tried(file);
+    outs.push(once(ROOT, 'ask', file));
+    outs.forEach((r) => assert.match(r.out, /^고칠 것 \d+건/));
+    const end = [];
+    do end.push(once(ROOT, 'ask', file)); while (end[end.length - 1].code === 1 && end.length < 5);
+    assert.ok(end.length <= 2, end.length + end[0].out);
+    end.forEach((r) => assert.doesNotMatch(r.out, /^고칠 것 /));
+    assert.match(body(end[end.length - 1].out), /\n## 확인하지 못한 것\n\n[^]*#2 한 줄에 사실이 여럿/, '못 고친 것은 글에 드러남');
+    assert.match(once(ROOT, 'ask', file).out, /^고칠 것 /, '글을 낸 뒤에는 처음부터 셈');
+  });
+});
 
 test('묻는 도구로 받은 답, 도는 동안 넣은 말, 앞 세션에서 확인한 말은 사용자의 말이고, 훅과 도구의 글은 아님', () => {
   const said = [[{ type: 'attachment', attachment: { type: 'queued_command', prompt: SPOKEN } }],

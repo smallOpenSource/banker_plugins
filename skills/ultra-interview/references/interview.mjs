@@ -1140,10 +1140,10 @@ function visitsOf(d, turn) {
   const pages = d.noWeb ? null : openedPages(process.env, '');
   return pages && Array.from(new Set(turn.opened.concat(pages.map((p) => visitKey(p.url)))));
 }
-// 알린 것(told), 연 것으로 본 주소(opened), 돌려보낸 말(kept), 법을 따르는 가정으로 옮긴 번호(moved), 기록에서 확인한 사용자의 말(spoken), 검색한 적이 있음(searched), lfm 을 마치지 않고 지웠음(dropped)은 끝까지, 돌려보낸 횟수(back)와 견줌(compared)은 글 하나를 낼 때까지 적어 둠
+// 알린 것(told), 연 것으로 본 주소(opened), 돌려보낸 말(kept), 법을 따르는 가정으로 옮긴 번호(moved), 기록에서 확인한 사용자의 말(spoken), 검색한 적이 있음(searched), lfm 을 마치지 않고 지웠음(dropped)은 끝까지, 돌려보낸 횟수(back), 견줌(compared), 고칠 것을 알린 때의 표지(asked), 고칠 것을 더 묻지 않음(passed)은 글 하나를 낼 때까지 적어 둠
 function readTurn(file) {
   const at = sibling(file, '.told.json'), v = fs.existsSync(at) ? readJson(at, '알린 기록') : {};
-  return { told: list(v.told), opened: list(v.opened), kept: list(v.kept), moved: list(v.moved), spoken: list(v.spoken), searched: v.searched === true, dropped: v.dropped === true, back: Number(v.back) || 0, compared: v.compared === true };
+  return { told: list(v.told), opened: list(v.opened), kept: list(v.kept), moved: list(v.moved), spoken: list(v.spoken), searched: v.searched === true, dropped: v.dropped === true, back: Number(v.back) || 0, compared: v.compared === true, asked: String(v.asked || ''), passed: v.passed === true };
 }
 // 웹 검색을 한 번도 하지 않은 대화인지. 새 세션에서 이어 가면 그 기록에는 앞의 검색이 없어, 앞의 실행에서 본 것(turn.searched)도 셈. 기록이 없거나 웹을 쓰지 않는 때는 가리지 않음
 function neverSearched(d, turn) {
@@ -1157,6 +1157,7 @@ function leftLfm(d, turn) {
   if (seen !== null) turn.dropped = seen;
   return !d.noWeb && turn.dropped;
 }
+const DONE = { back: 0, compared: false, asked: '', passed: false }; // 글을 낸 뒤의 셈
 const saveTurn = (file, turn) => fs.writeFileSync(sibling(file, '.told.json'), JSON.stringify(turn) + '\n');
 // 처음 보는 것만 돌려주고 적어 둠
 function untold(turn, keys) {
@@ -1219,10 +1220,17 @@ function askMore(lack, command, nth, last) {
     + goOn('조사가 모자라도 ' + (last ? '다음 실행에서는' : 'masters 를 고쳐 적었으면 다음 실행에서, 그대로면 한 번 더 돌려보낸 뒤에'), command)));
   return true;
 }
-// 돌려보냈으면 true. 순서는 꼴, 짝, lfm 이고 한 번에 하나만 알림
+// 고칠 것을 알린 뒤로 바뀐 것이 있는지 보는 표지. 항목 파일, 이 대화에서 연 주소, 낼 글의 이름이 듦
+const stateOf = (d, o, file) => crypto.createHash('sha256').update(JSON.stringify([fs.readFileSync(file, 'utf8'), d.visited, o.final])).digest('hex');
+// 돌려보냈으면 true. 순서는 꼴, 짝, lfm 이고 한 번에 하나만 알림. 고칠 것을 하나도 고치지 않고 다시 부르면 꼴은 더 묻지 않고 다음 차례로 감
 function sendBack(d, record, turn, o, file, command) {
   if (turn.back >= BACK_MAX) return false;
-  if (d.wrong.length) return refuse(d, file, turn, command);
+  const now = d.wrong.length ? stateOf(d, o, file) : '';
+  turn.passed = turn.passed || Boolean(now) && turn.asked === now;
+  if (now && !turn.passed) {
+    turn.asked = now;
+    return refuse(d, file, turn, command);
+  }
   if (compare(d, turn, file, command)) return true;
   const lack = lfmLack(d);
   const nth = lack ? pushes(d, record, turn, o.final, lack.unhunted || lack.dropped) : 0;
@@ -1284,13 +1292,13 @@ function write(asked, argv) {
   if (!o.final) remember(d, record, file);
   reopen(d);
   if (!o.final && o.auto) {
-    saveTurn(file, Object.assign(turn, { back: 0, compared: false }));
+    saveTurn(file, Object.assign(turn, DONE));
     return skipAsking(d, o, file);
   }
   const text = render(d, o, record);
   fs.writeFileSync(out, text.join('\n') + '\n');
   say(wrap(d, o, file, out, text));
-  saveTurn(file, Object.assign(turn, { back: 0, compared: false }));
+  saveTurn(file, Object.assign(turn, DONE));
   return 0;
 }
 // 받은 글은 new 가 만든 폴더에만 둠. 항목 파일이 다른 곳에 있으면 새 임시 폴더를 씀
