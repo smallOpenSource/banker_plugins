@@ -9,6 +9,7 @@
 //   droppedLine(d)                 one of them for a reader: "2층 자리"(S01:start). 까닭: ...
 //   droppedHere(runDir)            [{ items, held, texts, places, why }] of a run, from the pages it has measured
 //   textDiff(a, b)                 { cur, aft }: the texts that one list has more often than the other, or null when none
+//   quoted(list)                   the first of them in quotes, long ones cut, and how many there are besides
 //   saysOf(texts, words)           whether `words` name a text that came, or where none came one that is gone
 // A change set gave a date field another date, which its item had not asked for. The slides said that the date had stayed,
 // and the user was told nothing. Nothing here judges a change: it is put before the one who looks and before the user.
@@ -94,7 +95,7 @@ export function changedValues(base, entries) {
 }
 
 const cutTo = (v) => (v.length > LONG ? `${v.slice(0, LONG)}(뒤 줄임)` : v);
-const quoted = (list) => [...list.slice(0, MANY).map((v) => `"${cutTo(v)}"`), ...(list.length > MANY ? [`그 밖 ${list.length - MANY}개`] : [])].join(', ');
+export const quoted = (list) => [...list.slice(0, MANY).map((v) => `"${cutTo(v)}"`), ...(list.length > MANY ? [`그 밖 ${list.length - MANY}개`] : [])].join(', ');
 export const valueLine = ({ name, before, after }) => `${NAMES[name] ?? name} ${quoted(before)}${after.length ? ` 대신 ${quoted(after)}` : ' 없앰'}`;
 
 // ---------- what is gone from the screen ----------
@@ -104,10 +105,12 @@ export function textDiff(a, b) {
   const cur = more(a, b), aft = more(b, a);
   return cur.length || aft.length ? { cur, aft } : null;
 }
+const ENOUGH = 20; // letters of a word that is too long for a slide
 /** One word is enough. Whether the rest is true is for the one who looks. "가능으로" names 가능, and "12" does not name 1. */
 export function saysOf({ cur, aft }, words) {
-  const [was, now] = [cur, aft].map((list) => list.flatMap(wordsOf)), come = more(now, was), wanted = come.length ? come : more(was, now);
-  return !wanted.length || wordsOf(words).some((t) => wanted.some((w) => t.startsWith(w) && !/^\d/.test(t.slice(w.length))));
+  const plain = (text) => wordsOf(text.normalize('NFC').toLowerCase()), [was, now] = [cur, aft].map((list) => list.flatMap(plain)), come = more(now, was), wanted = come.length ? come : more(was, now);
+  const names = (t, w) => (w.length > ENOUGH ? t.startsWith(w.slice(0, ENOUGH)) : t.startsWith(w) && !/^\d/.test(t.slice(w.length)));
+  return !wanted.length || plain(words).some((t) => wanted.some((w) => names(t, w)));
 }
 
 /** 2층 and 3층 are one word here, and a time or a number none: those change with the data. What the source still writes is only not shown now. */

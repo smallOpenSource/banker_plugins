@@ -5,9 +5,10 @@
 //   noteSlides(runDir, screen, pictures)   the record of the slides of one screen; pictures: { cur, aft } of each slide
 //   slidesLeft(runDir, screens)    what is left to look at before the words of the slides go to the seats, or ''
 //   slidesWrong(runDir, screens)   the slides whose words do not fit the pictures, and how to mend them, or ''
+//   slidesPassed(runDir, screens)  the numbers of those that no longer stop the run, see below
 //   judged(runDir, told)    what keeps the finished page from being made: { stale, screens }, see below
 //   keepSlides(runDir, change)     what was seen of the slides stays when `change` puts the agreed words into them
-//   slidesSeen(runDir)      { slides, unseen, left, rows } of the briefing, for the user
+//   slidesSeen(runDir)      { slides, unseen, left, wrong, unsaid, rows } of the briefing, for the user
 //   unlooked(look)          the sentence for the user when pictures were shown that nobody had looked at, or ''
 // A session told the user twice that it had checked the previews itself and had opened none of them. No program sees a
 // look, so the record asks for what can be seen in each picture: `saw`. Only an empty one and the same words for several
@@ -20,6 +21,9 @@
 // is in the pictures, and not to hold the words against them. So a row carries the words, the result and the values that
 // were replaced as `slide`, and `fits` has to be answered: "맞음", or "다름: " and why. A row of an older version has no
 // `slide`, and nothing is asked of it.
+// Whoever looks may be wrong each time, or find something else each time, and the briefing would never be made. So
+// agents/briefing-wrong.json keeps for each slide in how many forms it was refused, and after RETRIES mended ones it stops
+// nothing more: the reason goes to the user instead. Only another slide or picture is another form, not another call.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { handOver, slideBrief, slideLines } from './briefs.mjs';
@@ -90,7 +94,14 @@ function rowsNow(runDir, screen) {
   return slidesOf(runDir, screen).map((slide) => rows.find((r) => r && r.sha256 === stampOf(slide, r) && there(r.cur) && there(r.aft)));
 }
 
-export const noteSlides = (runDir, screen, pictures) => lookAt(runDir, slidesLook(screen), slidesOf(runDir, screen).map((slide, i) => ({ id: `${screen} ${i + 1}번째 장`, file: `briefing/${screen}.json`, sha256: stampOf(slide, pictures[i]), ...pictures[i] })));
+/** What a slide is known by while its words change: its opinion or its state, and which one of those it is. */
+const namesOf = (slides) => { const seen = new Map(); return slides.map(({ opinion, state }) => { const name = opinion || state, n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${name} ${n}`; }); };
+
+export function noteSlides(runDir, screen, pictures) {
+  noteWrong(runDir, screen, rowsOf(join(runDir, slidesLook(screen))).rows); // before the row of a mended slide is gone
+  const slides = slidesOf(runDir, screen), names = namesOf(slides);
+  return lookAt(runDir, slidesLook(screen), slides.map((slide, i) => ({ id: `${screen} ${i + 1}번째 장`, about: names[i], file: `briefing/${screen}.json`, sha256: stampOf(slide, pictures[i]), ...pictures[i] })));
+}
 
 const FITS = '맞음', numberIn = (id) => Number(/\d+(?=번째)/.exec(id)[0]);
 const fitsOf = (r) => (r.slide && typeof r.fits === 'string' ? r.fits.replace(/\s+/g, ' ').trim() : '');
@@ -113,12 +124,41 @@ const staleSlides = (screens) => `그림을 찍은 뒤 장이 바뀌었거나 �
 const SAME = ['그대로 둠', '고치지 않음'];
 /** The boxes show other texts than before, and the slide says that nothing was done and not what is there now. */
 const unsaid = (r) => Boolean(r.slide?.texts) && SAME.includes(r.slide.result) && !saysOf(r.slide.texts, Object.values(wordsIn(r.slide)).join(' '));
-/** Whoever looked has the last word: only a slide or a picture that is made again gets another answer. */
+const WRONG = 'agents/briefing-wrong.json', RETRIES = 3, KINDS = { fits: isWrong, texts: unsaid };
+function wrongOf(runDir) {
+  try { return readJson(join(runDir, WRONG)).slides ?? {}; } catch { return {}; }
+}
+/** Adds the form that each refused row has now, unless it is the one that was refused last. Returns the whole record. */
+function noteWrong(runDir, screen, rows) {
+  const all = wrongOf(runDir), was = JSON.stringify(all);
+  for (const r of rows) for (const [kind, refused] of Object.entries(KINDS)) if (r?.about && refused(r)) {
+    const forms = ((all[`${screen} ${r.about}`] ??= {})[kind] ??= []);
+    if (forms.at(-1) !== r.sha256) forms.push(r.sha256);
+  }
+  if (JSON.stringify(all) !== was) writeJson(join(runDir, WRONG), { schemaVersion: 1, slides: all });
+  return all;
+}
+/** The refused rows, each with the kinds that still stop the run (`stops`) and how often it was mended and looked at again. */
+function refusedNow(runDir, screens) {
+  return screens.flatMap((screen) => {
+    const rows = rowsNow(runDir, screen), all = noteWrong(runDir, screen, rows);
+    return rows.filter(Boolean).map((r) => {
+      const again = (kind) => (all[`${screen} ${r.about}`]?.[kind]?.length ?? 1) - 1, kinds = Object.keys(KINDS).filter((k) => KINDS[k](r)), stops = kinds.filter((k) => again(k) < RETRIES);
+      return { r, kinds, stops, again: Math.max(0, ...stops.map(again)) };
+    }).filter((x) => x.kinds.length);
+  });
+}
+export const slidesPassed = (runDir, screens) => refusedNow(runDir, screens).filter((x) => !x.stops.length).map((x) => x.r.id);
+
+const UNSAID = '상자 안 글자가 두 화면에서 다른데 장의 글이 그것을 말하지 않음';
+/** Whoever looked has the last word, until RETRIES: only a slide or a picture that is made again gets another answer. */
 export function slidesWrong(runDir, screens = withSlides(runDir)) {
-  const wrong = screens.flatMap((screen) => rowsNow(runDir, screen).filter((r) => r && (isWrong(r) || unsaid(r))));
+  const wrong = refusedNow(runDir, screens).filter((x) => x.stops.length);
   if (!wrong.length) return '';
-  return [`글이나 결과 표시가 그림과 다른 장 ${wrong.length}개`, ...wrong.flatMap((r) => [`  ${r.id}(${r.file} 의 slides[${numberIn(r.id) - 1}]): ${[isWrong(r) ? fitsOf(r) : '', unsaid(r) ? `결과 표시가 "${r.slide.result}" 인데 상자 안 글자가 두 화면에서 다르고, 장의 글이 그것을 말하지 않음` : ''].filter(Boolean).join('. ')}`, ...slideLines(r.slide).map((l) => `    ${l}`)]),
-    '할 일: 그 장의 now, head, body 를 그림과 바뀐 값에 맞게 고침. 결과 표시가 다르면 그 문제를 실제로 고친 항목의 번호를 그 장의 items 에 더함(다른 화면의 항목도 됨). 고침인데 남은 것이 있으면 body 에 남은 것을 적음. 상자 안 글자가 달라졌으면 무엇이 무엇으로 바뀌었는지 화면의 글자 그대로 적음. 검토한 쪽이 적은 fits 는 고치지 않음',
+  const why = ({ r, stops }) => [stops.includes('fits') ? fitsOf(r) : '', stops.includes('texts') ? `결과 표시가 "${r.slide.result}" 이고 ${UNSAID}` : ''].filter(Boolean).join('. ');
+  return [`글이나 결과 표시가 그림과 다른 장 ${wrong.length}개`, ...wrong.flatMap((x) => [`  ${x.r.id}(${x.r.file} 의 slides[${numberIn(x.r.id) - 1}]): ${why(x)}${x.again ? `. 고쳐서 다시 본 횟수 ${x.again}` : ''}`, ...slideLines(x.r.slide).map((l) => `    ${l}`)]),
+    '할 일: 그 장의 now, head, body 를 그림과 바뀐 값에 맞게 고침. 결과 표시가 다르면 그 문제를 실제로 고친 항목의 번호를 그 장의 items 에 더함(다른 화면의 항목도 됨). 고침인데 남은 것이 있으면 body 에 남은 것을 적음. 상자 안 글자가 달라졌으면 무엇이 무엇으로 바뀌었는지 화면의 글자 그대로 적음(긴 글은 한 낱말이면 됨). 검토한 쪽이 적은 fits 는 고치지 않음',
+    `${RETRIES}번 고쳐서 다시 보아도 다르면 그 장은 더 막지 않고, 남은 까닭을 결과 보고에 그대로 적음. 고치지 않고 다시 부른 것은 세지 않음`,
     '그 뒤 아래 명령을 실행. 고친 장의 칸만 비워지고, 그 장만 다시 검토하게 됨', `  node "${PF}" briefing shoot --run "${runDir}"`].join('\n');
 }
 
@@ -141,8 +181,9 @@ export function keepSlides(runDir, change) {
   }
 }
 
-/** `rows` are those with words, each with the file they are in, `left` the lines of what nobody mended. */
+/** `rows` are those with words, each with the file they are in, `left`, `wrong` and `unsaid` the lines of what nobody mended. */
 export function slidesSeen(runDir) {
   const all = withSlides(runDir).flatMap((screen) => rowsNow(runDir, screen).map((r) => ({ ...r, record: slidesLook(screen) }))), rows = all.filter((r) => typeof r.saw === 'string' && wordsOf(r));
-  return { slides: all.length, unseen: all.length - rows.length, left: rows.filter(toMend).map((r) => `${r.id} ${said(r)}`), rows };
+  const wrong = rows.filter(isWrong).map((r) => `${r.id} ${fitsOf(r)}`), silent = rows.filter(unsaid).map((r) => `${r.id} ${slideLines(r.slide).at(-1)}`);
+  return { slides: all.length, unseen: all.length - rows.length, wrong, unsaid: silent, left: rows.filter(toMend).map((r) => `${r.id} ${said(r)}`), rows };
 }

@@ -165,9 +165,11 @@ function recheckLine(runDir) {
 }
 /** Who looked at the slides and what is left of it. No line before there are slides. */
 function slideLines(runDir) {
-  const { slides, unseen, left, rows } = slidesSeen(runDir), { slidesByAgent: agent, slidesBySession: own } = readRun(runDir).phases['after-wording'].metrics ?? {};
+  const { slides, unseen, left, wrong, unsaid, rows } = slidesSeen(runDir), { slidesByAgent: agent, slidesBySession: own } = readRun(runDir).phases['after-wording'].metrics ?? {};
   return [...(rows.length ? [`브리핑의 장 ${rows.length}개의 검토: ${agent ? '하위 에이전트가 봄' : own ? '하위 에이전트 없이 세션이 직접 본 장이 있음' : '누가 봤는지 기록에 없음'}`] : []),
     ...(unseen ? [`브리핑의 장 ${slides}개 가운데 ${unseen}개는 아무도 검토하지 않음. 상자가 엉뚱한 곳을 가리킬 수 있음`] : []),
+    ...(wrong.length ? [`검토자가 그림과 다르다고 한 채 남은 장 ${wrong.length}개`, ...wrong.map((x) => `  ${x}`)] : []),
+    ...(unsaid.length ? [`상자 안 글자가 달라졌는데 장의 글이 말하지 않은 채 남은 장 ${unsaid.length}개`, ...unsaid.map((x) => `  ${x}`)] : []),
     ...(left.length ? [`브리핑의 검토에서 나왔으나 고치지 않은 점 ${left.length}건`, ...left.map((x) => `  ${x}`)] : [])];
 }
 const NAMES = { agent: '하위 에이전트가 찾음', session: '하위 에이전트 없이 세션이 찾음' };

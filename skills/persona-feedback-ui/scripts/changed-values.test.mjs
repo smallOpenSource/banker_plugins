@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
 import { madeLines } from './lib/agent-files.mjs';
-import { changedHere, changedValues, droppedHere, droppedIn, droppedLine, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
+import { changedHere, changedValues, droppedHere, droppedIn, droppedLine, quoted, saysOf, textDiff, valueLine } from './lib/changed-values.mjs';
 import { readJson, writeJson } from './lib/run-state.mjs';
 
 import { answer, change, item, openDraft, pf, proposalRun } from './checkpoint-fixtures.mjs';
@@ -87,6 +87,16 @@ test('the texts of two boxes, and whether a slide names one that came', () => {
   for (const [words, expected] of [['자리 이름과 층을 그대로 둠 A1 이름과 층 표시는 바뀌지 않음', false], ['예약됨 표시와 재선택 방지는 추가하지 않아 A1을 처음 화면에서 다시 선택할 수 있음', false], ['층 표시 대신 이용 가능으로 보임', true]]) assert.equal(saysOf(texts, words), expected, words);
   assert.deepEqual([saysOf({ cur: ['3/4'], aft: ['12/2'] }, '날짜 120개'), saysOf({ cur: ['3/4'], aft: ['12/2'] }, '12월로 바뀜')], [false, true]);
   assert.deepEqual([saysOf({ cur: ['2층'], aft: [] }, '그대로 둠'), saysOf({ cur: ['2층'], aft: [] }, '2층이 없어짐')], [false, true]);
+});
+
+test('one word of what came is always enough: numbers, nothing left, marks, a long word, a long box', () => {
+  const says = (cur, aft, words) => saysOf(textDiff(cur, aft), words), long = 'x1'.repeat(80), many = Array.from({ length: 500 }, (_, i) => `줄${i} 글`);
+  assert.deepEqual([says(['3명'], ['5명'], '그대로 둠'), says(['3명'], ['5명'], '5명으로 보임'), says(['1,000원'], ['1,200원'], '1,200원으로 바뀜')], [false, true, true]);
+  assert.deepEqual([says(['2층'], [], '그대로 둠'), says(['2층'], [], '2층이 없어짐'), textDiff([], [])], [false, true, null]);
+  assert.deepEqual([says(['★'], ['☆'], '그대로 둠'), says(['가 나'], ['가', '나'], '그대로 둠')], [true, true], 'no word came or went');
+  assert.deepEqual([says(['가'], [long], '그대로 둠'), says(['가'], [long], `${long.slice(0, 25)} 로 시작하는 글`)], [false, true], 'a slide holds 110 letters');
+  assert.deepEqual([says(['가'], many, '그대로 둠'), says(['가'], many, '줄3이 나옴'), quoted(many).length < 60], [false, true, true]);
+  assert.ok(says(['가'], ['Save'.normalize('NFD'), '저장'.normalize('NFD')], '저장으로 바뀜') && says(['가'], ['Save'], 'save 로 바뀜'));
 });
 
 test('a run tells the texts that its previews lost, and after the approval those that the improved page lost', async (t) => {

@@ -7,7 +7,7 @@ import { readBriefing, shotOf, shotsOf, slidesTold } from './briefing.mjs';
 import { withBrowser } from './browser-adapter.mjs';
 import { MAX_SIDE, replay } from './capture.mjs';
 import { withoutSpelling } from './html-inject.mjs';
-import { noteSlides, slidesLeft, slidesWrong } from './look.mjs';
+import { noteSlides, slidesLeft, slidesPassed, slidesWrong } from './look.mjs';
 import { tellProblems } from './report-kit.mjs';
 import { PfError, assertInputUnchanged, goOn, hashPath, readJson, readRun, resolveRun, sha256, writeFileAtomic, writeJson } from './run-state.mjs';
 import { validate } from './schema.mjs';
@@ -118,6 +118,8 @@ function pictureOf(data, slide, side, made) {
 function tellLook(runDir, data, taken, stdout) {
   const made = new Map(taken.map((s) => [s.name, s])), told = slidesTold(data, made), screens = Object.keys(told);
   for (const screen of screens) noteSlides(runDir, screen, data.slides.filter((s) => s.screen === screen).map((s, i) => ({ slide: told[screen][i], cur: pictureOf(data, s, 'cur', made), aft: pictureOf(data, s, 'aft', made) })));
+  const passed = slidesPassed(runDir, screens);
+  if (passed.length) stdout.write(`여러 번 고쳐도 검토와 맞지 않아 더 막지 않는 장: ${passed.join(', ')}. 까닭은 결과 보고에 나옴\n`);
   const left = [slidesWrong(runDir, screens), slidesLeft(runDir, screens)].filter(Boolean).join('\n');
   stdout.write(left ? `${left}\n그 뒤: 고칠 점이 있으면 장을 고치고 briefing shoot 를 다시 실행. 없으면 wording extract\n${goOn(runDir).replace(/^.*\n/, '')}` : goOn(runDir));
 }
