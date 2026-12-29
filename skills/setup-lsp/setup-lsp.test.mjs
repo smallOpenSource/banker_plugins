@@ -404,19 +404,98 @@ test("jdtls: 그 자리가 끊긴 링크여도 깔림", POSIX, () => {
   assert.deepEqual([r.failed, r.now, r.left], [false, "새 판", ["jdtls.tar.gz", "old"]]);
 });
 
-// jdtls 는 파일이 있는지만 보고 끝났는데, Java 가 21 미만이면 아무 말 없이 죽는다. 표준 입력이 닫혀도 끝나지 않아 다른 서버와 같은 줄로는 멈춘다(실측)
-test("검증의 lsp_ok: 답하는 jdtls 만 ✓ 이고, 죽은 것은 ✗ 이며, 표준 입력이 닫혀도 끝나지 않는 서버에서 멈추지 않음", POSIX, () => {
-  const lines = SKILL.split("\n"), fn = lines.find((l) => l.startsWith("lsp_ok() {")), call = lines.find((l) => /^LSP_WAIT=\d+ lsp_ok jdtls /.test(l));
-  assert.ok(fn && call);
-  const dir = join(root, "lsp-ok");
-  mkdirSync(dir);
-  const say = (body) => {
-    writeFileSync(join(dir, "jdtls"), `#!/bin/sh\nexec "${process.execPath}" -e '${body}'\n`, { mode: 0o755 });
-    const r = spawnSync("bash", ["-c", `${fn}\n${call.replace(/^LSP_WAIT=\d+/, "LSP_WAIT=2")}`], { encoding: "utf8", timeout: 60_000, env: { HOME: dir, PATH: `${dir}:/usr/bin:/bin` } });
-    assert.equal(r.error, undefined, "끝나지 않음");
-    return r.stdout.trim();
-  };
-  // 답한 뒤 exit 알림을 받아야만 끝남
-  assert.equal(say(`setInterval(() => {}, 1000); process.stdin.on("data", (d) => { if (/initialize/.test(d)) process.stdout.write("{\\"capabilities\\":{}}\\n"); if (/"exit"/.test(d)) process.exit(0); });`), "✓ jdtls initialize");
-  assert.equal(say("process.exit(13)"), "✗ jdtls initialize 에 답하지 않음");
+// jdtls 는 파일이 있는지만 보고 끝났는데, Java 가 21 미만이면 아무 말 없이 죽는다. 표준 입력이 닫혀도 끝나지 않는다(실측).
+// Windows 의 Claude Code 에서 Git Bash 가 없으면 bash 함수로는 재지 못했다(2026-12-30)
+const SERVER_CHECK = ["sh", "ps1"].map((ext) => fileURLToPath(new URL(`scripts/server-check.${ext}`, import.meta.url)));
+// 가짜 서버. 띄운 것과 그 자식의 번호를 적어, 끝난 뒤 남았는지 봄
+const SERVER = `const fs = require("node:fs"), { spawn } = require("node:child_process");
+const [log, mode, ...args] = process.argv.slice(2);
+const note = (pid) => fs.appendFileSync(log, pid + "\\n");
+note(process.pid);
+if (mode === "dead") { console.error("TypeError: 못 뜸\\n\\nNode.js v0"); process.exit(13); }
+const child = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: "ignore" });
+note(child.pid);
+process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+let got = "";
+process.stdin.on("end", () => { if (mode === "early") process.exit(0); });
+process.stdin.on("data", (d) => {
+  got += d;
+  const m = /^Content-Length: (\\d+)\\r\\n\\r\\n(.*)$/s.exec(got);   // BOM 이 앞에 붙으면 맞지 않음
+  if (!m || m[2].length !== Number(m[1])) return;
+  const { id, method } = JSON.parse(m[2]);
+  if (method !== "initialize" || mode === "mute") return;
+  const send = (o) => { const b = JSON.stringify({ jsonrpc: "2.0", ...o }); process.stdout.write("Content-Length: " + Buffer.byteLength(b) + "\\r\\n\\r\\n" + b); };
+  if (mode === "error") return send({ id, error: { code: 1, message: "capabilities" } });
+  setTimeout(() => { process.stderr.write("x".repeat(200000)); send({ id, result: { args, capabilities: {} } }); }, 500);
+});
+`;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+function checkServers(t, name, kind, modes, names = []) {
+  const dir = join(root, `server-${name}-${kind}`, "빈 칸"), bin = join(dir, "bin"), tmp = join(dir, "tmp"), log = join(dir, "pids"), ps = pwshEnv();
+  t.after(() => rmSync(ps.home, { recursive: true, force: true }));
+  for (const d of [bin, tmp]) mkdirSync(d, { recursive: true });
+  writeFileSync(log, "");
+  writeFileSync(join(dir, "server.cjs"), SERVER);
+  for (const [s, mode] of Object.entries(modes)) {
+    // 진짜 npm 의 .cmd 처럼 자기 폴더(%~dp0)를 기준으로 부름. 한국어 Windows 의 cmd 는 파일에 UTF-8 로 적은 한글 경로를 CP949 로 읽어 깨뜨림
+    if (WIN) { writeFileSync(join(bin, `${s}.${s === "jdtls" ? "bat" : "cmd"}`), `@"%FAKE_NODE%" "%~dp0..\\server.cjs" "%~dp0..\\pids" ${mode} %*\r\n`); writeFileSync(join(bin, s), "#!/bin/sh\nexit 9\n"); }   // npm 은 sh 파일도 함께 둠
+    else writeFileSync(join(bin, s), `#!/bin/sh\n"${process.execPath}" "${join(dir, "server.cjs")}" "${log}" ${mode} "$@"\n`, { mode: 0o755 });
+  }
+  const [sh, ps1] = SERVER_CHECK, start = Date.now();
+  const sys = WIN ? [join(process.env.SystemRoot, "System32"), join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0"), join(process.env.SystemRoot)] : ["/usr/bin", "/bin"];
+  const [cmd, args] = kind === "ps1" ? [PWSH, ["-NoProfile", "-NonInteractive", ...(WIN ? ["-ExecutionPolicy", "Bypass"] : []), "-File", ps1]] : [BASH, [...(WIN ? [] : ["--noprofile", "--norc"]), sh.replaceAll("\\", "/")]];
+  const r = spawnSync(cmd, [...args, ...names], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...ps.env, PATH: [bin, ...sys].join(delimiter), TMPDIR: tmp, TEMP: tmp, TMP: tmp, LSP_CHECK_LIMIT: "6", FAKE_NODE: process.execPath } });
+  assert.equal(r.error, undefined, "끝나지 않음");
+  const pids = readFileSync(log, "utf8").split("\n").filter(Boolean).map(Number);
+  for (let n = 0; n < 30 && pids.some(alive); n += 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);   // 끝낸 직후 OS 가 거두는 동안
+  const left = pids.filter(alive);
+  for (const pid of left) process.kill(pid, "SIGKILL");
+  assert.deepEqual(left, [], "남은 프로세스");
+  assert.deepEqual(readdirSync(tmp).filter((f) => /^(?:tmp\.|banker-lsp-)/.test(f)), [], "남은 임시 폴더");
+  return { status: r.status, said: r.stdout.split(/\r?\n/).filter(Boolean), started: pids.length, took: Date.now() - start, err: r.stderr };
+}
+const SERVER_KINDS = [["sh", BASH ? false : "Git Bash 가 없음"], ["ps1", PWSH ? false : "PowerShell 이 없음(Windows 박스에서 돎)"]];
+
+for (const [kind, skip] of SERVER_KINDS) {
+  test(`서버 확인(${kind}): 깔린 것만 띄워 initialize 의 답을 받고, 답한 뒤에도 끝나지 않는 서버와 그 자식을 남기지 않음`, { skip }, (t) => {
+    const r = checkServers(t, "ok", kind, { vtsls: "early", ruff: "ok", jdtls: "ok" });
+    assert.equal(r.status, 0, r.said.join("\n") + r.err);
+    assert.deepEqual(r.said.map((l) => l.replace(/\(.*[\\/]bin[\\/].*\)$/, "(자리)")), [
+      "✓ vtsls: initialize 에 답함(자리)", "✓ ruff: initialize 에 답함(자리)", "✓ jdtls: initialize 에 답함(자리)",
+      "PATH 에 없어 보지 않음: bash-language-server basedpyright-langserver"]);
+    assert.equal(r.started, 6);
+  });
+
+  test(`서버 확인(${kind}): 죽은 서버, 답하지 않는 서버, 오류로 답한 서버는 까닭과 함께 ✗ 이고 제한 시간에 끝냄`, { skip }, (t) => {
+    const r = checkServers(t, "bad", kind, { vtsls: "dead", "bash-language-server": "mute", ruff: "error", "basedpyright-langserver": "ok" });
+    assert.equal(r.status, 1);
+    assert.match(r.said[0], /^✗ vtsls: 답하기 전에 끝남\(종료 13, TypeError: 못 뜸\)\. 자리 /);
+    assert.match(r.said[1], /^✗ bash-language-server: 6초 안에 답하지 않아 끝냄\. 자리 /);
+    assert.match(r.said[2], /^✓ basedpyright-langserver: /);
+    assert.match(r.said[3], /^✗ ruff: 6초 안에 답하지 않아 끝냄\. 자리 /);
+    assert.ok(r.took < 60_000, `${r.took}ms`);
+  });
+
+  test(`서버 확인(${kind}): 이름을 주면 그것만 보고, 이름을 준 서버가 없거나 본 서버가 없으면 성공이 아님`, { skip }, (t) => {
+    const one = checkServers(t, "one", kind, { vtsls: "ok", ruff: "ok" }, ["ruff"]);
+    assert.deepEqual([one.status, one.said.length, one.started], [0, 1, 2], one.said.join("\n") + one.err);
+    const gone = checkServers(t, "gone", kind, { ruff: "ok" }, ["ruff", "jdtls"]);
+    assert.deepEqual([gone.status, gone.said.at(-1)], [1, "PATH 에 없어 보지 않음: jdtls"]);
+    assert.equal(checkServers(t, "none", kind, {}).status, 1);
+    assert.deepEqual([checkServers(t, "typo", kind, { ruff: "ok" }, ["pyright"])].map((r) => [r.status, r.started]), [[1, 0]]);
+  });
+}
+
+test("검증 절이 서버 확인을 두 셸의 명령으로 적고, 보는 서버가 스킬이 까는 다섯과 같음", () => {
+  const part = SKILL.split("\n## ").find((s) => s.startsWith("검증"));
+  assert.match(part, /^bash "<S>\/scripts\/server-check\.sh"/m);
+  assert.match(part, /```powershell\n\[Console\]::OutputEncoding = \[Text\.Encoding\]::UTF8; powershell\.exe -NoProfile -ExecutionPolicy Bypass -File "<S>\/scripts\/server-check\.ps1"\n```/);
+  assert.doesNotMatch(SKILL, /lsp_ok/);
+  const [sh, ps1] = SERVER_CHECK.map((f) => readFileSync(f, "utf8"));
+  const names = ["vtsls", "bash-language-server", "basedpyright-langserver", "ruff", "jdtls"];
+  assert.ok(ps1.startsWith("\ufeff"), "PowerShell 5.1 은 BOM 이 없으면 한글을 깨뜨림");
+  assert.equal(/^ALL="(.*)"$/m.exec(sh)[1], names.join(" "));
+  assert.deepEqual([...ps1.matchAll(/'([\w-]+)' = @\(/g)].map((m) => m[1]), names);
 });

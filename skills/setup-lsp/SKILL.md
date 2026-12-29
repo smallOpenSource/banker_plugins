@@ -341,10 +341,7 @@ vtsls --version
 bash-language-server --version
 ruff --version
 which jdtls && ls ~/.local/jdtls/plugins | grep '^org.eclipse.jdt.ls.core_'   # 판은 파일 이름으로 봄. jdtls 에 --version 을 주면 서버가 떠서 끝나지 않음(실측)
-# 깐 서버가 initialize 에 답하는지. 표준 입력이 먼저 닫히면 답하기 전에 끝나므로 8초 열어 두고, 닫혀도 끝나지 않는 서버(jdtls)는 exit 알림으로 끝냄
-lsp_ok() { B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}'; X='{"jsonrpc":"2.0","method":"exit"}'; { printf 'Content-Length: %d\r\n\r\n%s' "${#B}" "$B"; sleep "${LSP_WAIT:-8}"; printf 'Content-Length: %d\r\n\r\n%s' "${#X}" "$X"; } | "$@" 2>/dev/null | grep -qa '"capabilities"' && echo "✓ ${1} initialize" || echo "✗ ${1} initialize 에 답하지 않음"; }
-lsp_ok vtsls --stdio; lsp_ok bash-language-server start; lsp_ok basedpyright-langserver --stdio; lsp_ok ruff server     # 깐 것만
-LSP_WAIT=40 lsp_ok jdtls -data ~/.cache/banker/jdtls-check     # 깔았을 때만. 40초쯤 걸림. Java 가 21 미만이면 파일이 있어도 여기서 ✗
+bash "<S>/scripts/server-check.sh"     # 깔린 서버를 하나씩 띄워 initialize 에 답하는지 봄(두 런타임 모두)
 # Codex 만:
 codex-lsp-bridge --help | head -3
 grep -q 'lsp_bridge' "${CODEX_HOME:-$HOME/.codex}/config.toml" && echo "✓ config.toml lsp_bridge" || echo "✗ 미등록"
@@ -353,13 +350,20 @@ PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"   #
 # Claude 만: lsp_servers 도구로 인식 서버 나열
 ```
 
-Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나씩을 절대 경로로 준다(파일을 바꾸지 않음, 파이썬 3.11 이상). `<S>` 는 이 스킬 폴더의 절대 경로다. 도구의 시간 제한을 600초로 준다.
+`<S>` 는 이 스킬 폴더의 절대 경로다. Windows PowerShell 에서는 `--version` 네 줄과 아래 줄을 친다(Git Bash 는 위의 `server-check.sh` 가 같은 파일을 부른다):
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8; powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<S>/scripts/server-check.ps1"
+```
+- 이번에 깐 서버의 이름을 뒤에 붙이면(예: `vtsls ruff`) 그것만 보고, PATH 에 없으면 실패로 끝난다. 답을 받으면 바로 끝낸다. 답이 없을 때의 제한은 서버마다 30초, jdtls 는 120초다. 도구의 시간 제한을 300초로 준다.
+- `✗` 인 서버는 깔렸다고만 적고 된다고 적지 않는다. 그 줄의 까닭을 보고에 옮긴다.
+
+Codex 는 브리지가 서버를 실제로 띄워 답을 받는지까지 본다. 깐 서버마다 그 언어의 파일 하나씩을 절대 경로로 준다(파일을 바꾸지 않음, 파이썬 3.11 이상). 도구의 시간 제한을 600초로 준다.
 ```bash
 PY="$(command -v python3.12 || command -v python3.11 || command -v python3)"
 "$PY" -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>     # 예: .../app.py .../run.sh .../a.ts .../Foo.java .../application.yml
 ```
 Windows PowerShell 은 `[Console]::OutputEncoding = [Text.Encoding]::UTF8; python -B "<S>/scripts/bridge-check.py" <절대 경로의 파일들>` 이다.
-- 브리지에 연결됐는지는 이 명령이 낸 `답에 그대로 옮길 줄:` 대로만 적는다. "두 서버를 연결함" 처럼 묶지 않는다. 뒤의 물음에 답할 때도 같다. 위의 `lsp_ok` 는 서버를 직접 띄운 것이라 브리지 연결의 근거가 아니다.
+- 브리지에 연결됐는지는 이 명령이 낸 `답에 그대로 옮길 줄:` 대로만 적는다. "두 서버를 연결함" 처럼 묶지 않는다. 뒤의 물음에 답할 때도 같다. 위의 `server-check` 는 서버를 직접 띄운 것이라 브리지 연결의 근거가 아니다.
 - 브리지의 `[servers.python]` 은 `basedpyright-langserver` 를 부른다. `ruff` 만 깔면 `.py` 는 `lsp_bridge` 에 연결되지 않는다.
 - Spring 은 `application.yml` 의 심볼이 늘 `list(len=0)` 이다(실측). 문법이 틀린 yml 을 브리지의 `wait_for_diagnostics` 로 물어 `YAML_SYNTAX_ERROR` 가 나오면 서버가 실제로 읽은 것이다. 브리지는 Java 클래스패스를 넘기지 않으므로 속성 이름의 완성과 설명은 나오지 않는다.
 4-field 보고: **변경**(설치 서버·브리지·config 배선) / **Evidence**(위 --version·valid 출력) / **검증**(각 서버 응답 + 브리지·config TOML valid + 런타임 인식) / **Unknown**(네트워크 차단으로 미설치·JDK 21 부재로 java/spring 스킵, Claude Code 의 서버 인식 미확인, Codex 의 lsp_bridge 미등록, 지우지 못해 남은 임시 폴더의 경로 등).
