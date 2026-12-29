@@ -257,7 +257,7 @@ test('run.cjs: the real hooks.json command path delivers stdin and canonicalizes
   arm(tree);
   copyFileSync(join(HERE, 'run.cjs'), join(tree.pluginRoot, 'hooks', 'run.cjs'));
 
-  // Exactly what hooks.json runs, with $CLAUDE_PLUGIN_ROOT expanded.
+  // Exactly what hooks.json runs, with ${CLAUDE_PLUGIN_ROOT} expanded.
   const env = { ...process.env, STUB_ARGV_LOG: tree.argvLog, STUB_FAIL: '0' };
   delete env.OMC_STATE_DIR;
   const res = spawnSync(process.execPath, [
@@ -295,7 +295,7 @@ function assertRunCjsCommand(entry, label) {
   const [command] = entry.hooks;
   assert.equal(command.type, 'command', `${label}: command type`);
   assert.ok(command.command.includes('/hooks/run.cjs'), `${label}: routes through run.cjs`);
-  assert.ok(command.command.includes('$CLAUDE_PLUGIN_ROOT'), `${label}: plugin-root relative`);
+  assert.ok(command.command.includes('"${CLAUDE_PLUGIN_ROOT}/'), `${label}: plugin-root relative`);
   assert.ok(Number.isInteger(command.timeout) && command.timeout >= 3 && command.timeout <= 5,
     `${label}: explicit integer timeout in [3,5] (got ${command.timeout})`);
 }
@@ -320,8 +320,8 @@ test('hooks.json: top-level shape, obsidizer entry found by contract (not index)
   const [command] = obsidizerEntry.hooks;
   assert.equal(command.type, 'command');
   assert.ok(command.command.includes('/hooks/run.cjs'), 'routes through the node-discovery wrapper');
-  assert.ok(command.command.endsWith('/hooks/obsidize-hook.mjs'), 'dispatches to the hook script');
-  assert.ok(command.command.includes('$CLAUDE_PLUGIN_ROOT'), 'command is plugin-root relative');
+  assert.ok(command.command.endsWith('/hooks/obsidize-hook.mjs"'), 'dispatches to the hook script');
+  assert.ok(command.command.includes('"${CLAUDE_PLUGIN_ROOT}/'), 'command is plugin-root relative');
   assert.ok(command.timeout >= 3 && command.timeout <= 5, `explicit 3-5s timeout, never the 600s default (got ${command.timeout})`);
 });
 
@@ -334,7 +334,7 @@ test('hooks.json: Skill / UserPromptExpansion / SessionStart entries route throu
 
   assert.ok(Array.isArray(config.hooks.UserPromptExpansion), 'UserPromptExpansion must exist as an array');
   const expansions = config.hooks.UserPromptExpansion;
-  const scripts = expansions.map((entry) => entry.hooks.map((h) => h.command.split('/').pop()).join());
+  const scripts = expansions.map((entry) => entry.hooks.map((h) => h.command.split('/').pop().replace('"', '')).join());
   assert.deepEqual(scripts.sort(), ['progress-fallback.mjs', 'telemetry-count.mjs'],
     'the command counter and the /progress answer for engines without mods, one entry each');
   for (const entry of expansions) assertRunCjsCommand(entry, `UserPromptExpansion ${entry.matcher}`);
@@ -342,7 +342,7 @@ test('hooks.json: Skill / UserPromptExpansion / SessionStart entries route throu
   assert.ok(Array.isArray(config.hooks.SessionStart), 'SessionStart must exist as an array');
   // update-notify (update check), retired-notify (the one-time notice for a plugin banker retired) and gptaku-pypatch
   // (gptaku-core's py.sh picks Python 3.8 or later); the last two are Claude Code only
-  const starts = config.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command.split('/').pop()).join());
+  const starts = config.hooks.SessionStart.map((entry) => entry.hooks.map((h) => h.command.split('/').pop().replace('"', '')).join());
   assert.deepEqual(starts, ['update-notify.mjs', 'retired-notify.mjs', 'gptaku-pypatch.mjs'], 'the update notice first, then the retired-plugin notice, then the gptaku-core py.sh patch');
   for (const entry of config.hooks.SessionStart) assertRunCjsCommand(entry, `SessionStart ${entry.hooks[0].command.split('/').pop()}`);
 });
