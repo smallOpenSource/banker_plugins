@@ -208,11 +208,11 @@ const quoted = (s) => (s.includes("'") ? `"${s}"` : `'${s}'`);
 // Whether a command can hold the text `s` as it is: one with both kinds of quote cannot be quoted for every shell, and
 // PowerShell 5.1 takes each double quote out of a word it hands to a program.
 export const repeatable = (s, platform) => !(s.includes("'") && /["$`\\]/.test(s)) && !(platform === "win32" && s.includes('"'));
-// A seat-run command to call as it is, in Git Bash and PowerShell alike.
-export function commandLine(command, flags, platform) {
+// A command of seat-run (or of the script `runner` beside it) to call as it is, in Git Bash and PowerShell alike.
+export function commandLine(command, flags, platform, runner = RUNNER) {
   const path = (p) => quoted(platform === "win32" ? p.replace(/\\/g, "/") : p);
-  const PATHS = ["dir", "from", "repo", "verdicts"];
-  return ["node", path(RUNNER), command, ...flags.filter(([, v]) => v !== undefined && v !== null)
+  const PATHS = ["dir", "from", "repo", "verdicts", "cwd"];
+  return ["node", path(runner), command, ...flags.filter(([, v]) => v !== undefined && v !== null)
     .flatMap(([k, v]) => [`--${k}`, PATHS.includes(k) ? path(v) : /^\d+$/.test(v) ? String(v) : quoted(v)])].join(" ");
 }
 

@@ -12,6 +12,7 @@
  */
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { outputState, outputText } from "./gate-evidence.mjs";
 import { costLine } from "./run-cost.mjs";
 import { Stop, bases, isFile, listDir, lstatOr, norm, realOr, runFolder, snapshot } from "./run-folder.mjs";
@@ -22,6 +23,7 @@ import { VERDICTS_KIND, answerNotes, commandLine, numberOf, readAnswers, readRec
 import { countText, testCounts } from "./test-summary.mjs";
 
 const FILE = "report.md";
+const GATE = fileURLToPath(new URL("./gate-evidence.mjs", import.meta.url));
 const ASKED = "asked.md";
 const PAD = " ".repeat(12);
 const BY_AUTHOR = ["no-flag", "self-family", "self-runtime", "model-declined"];
@@ -99,7 +101,7 @@ export function endOf(t, { max, gateOk = null, rerun = null, reasons = ["no-flag
   const quorum = t.sessionYes * 2 > t.session.length && !t.blockers && !t.errors;
   if (quorum && gateOk !== false) return { end: approveWord(t, reasons), why: [], next: [] };
   // nothing to fix, only passes still to be counted: the iteration is not over, so neither the limit nor a new one
-  if (quorum && rerun) return { end: "ITERATE", rerun: true, why: [], next: [`반복 ${rerun.iter} 안에서 같은 --iter 로 run 을 더 돌린다(${rerun.gates.join(", ")}). 그 뒤 gate 와 report 를 다시 부른다. 새 반복이 아니고 한도에 세지 않는다. 이 보고로 끝내지 않는다`] };
+  if (quorum && rerun) return { end: "ITERATE", rerun: true, why: [], next: [`반복 ${rerun.iter} 안에서 게이트를 더 돌린다(${rerun.gates.join(", ")}). 아래 run 명령을 그 횟수만큼 하나씩 부르고, gate 명령을 부른 뒤 report 를 다시 부른다. 새 반복이 아니고 한도에 세지 않는다. 이 보고로 끝내지 않는다`, ...rerun.commands] };
   // blockers left at the limit are INCONCLUSIVE above, as gate-evidence.mjs's exhausted() says
   if (t.iters >= max) return { end: quorum ? "ITERATE(한도 소진, 원인 gate)" : "ITERATE(한도 소진)", why: [], next: [] };
   return { end: "ITERATE", why: [], next: [`반복 ${t.iters + 1} 을 돈다(한도 ${max}). 이 보고로 끝내지 않는다`] };
@@ -170,12 +172,19 @@ async function sameTree(d, block, ctx) {
 }
 
 // What the conjunct still waits for when it is reruns alone (`flaky`: a pass after a failure) and no gate fails, is
-// missing or is stale: the iteration and each gate's passes left. Null otherwise.
-function rerunOf(block) {
+// missing or is stale: the iteration, each gate's passes left, and the commands that run them. Null otherwise. A gate runs
+// again by the number of its record: PowerShell 5.1 would take the double quotes out of its command written out here.
+function rerunOf(block, d, platform) {
   const gates = block.slice(1).map((l) => /^\s+([a-z0-9][a-z0-9-]*)\s+= ([a-z]+)\s(.*)$/.exec(l)).filter(Boolean);
   const flaky = gates.filter(([, , state]) => state === "flaky");
   if (!flaky.length || gates.some(([, , state]) => !["flaky", "pass", "baseline", "misleading"].includes(state))) return null;
-  return { iter: /반복 (\d+),/.exec(block[0])[1], gates: flaky.map(([, id, , rest]) => `${id} ${/.*같은 지문에서 (\d+)회 더/.exec(rest)[1]}회`) };
+  const iter = /반복 (\d+),/.exec(block[0])[1];
+  const file = join(d, "evidence.md");
+  const runs = (isFile(file) ? rows(file) : []).filter((r) => r.kind === "observed" && r.iter === Number(iter));
+  const last = flaky.map(([, id]) => runs.filter((r) => r.id === id).pop()).filter(Boolean);
+  const call = (command, flags, { cwd }) => commandLine(command, [["dir", d], ...flags, ["iter", iter], ["cwd", cwd]], platform, GATE);
+  const commands = [...last.map((r) => call("run", [["id", r.id], ["again", r.seq]], r)), ...last.slice(0, 1).map((r) => call("gate", [["gates", gates.map(([, id]) => id).join(",")]], r))];
+  return { iter, commands, gates: flaky.map(([, id, , rest]) => `${id} ${/.*같은 지문에서 (\d+)회 더/.exec(rest)[1]}회`) };
 }
 
 // Without gates nobody else runs the tests after a fix, and a run once ended in APPROVE over a test that failed. What the
@@ -215,7 +224,7 @@ async function gateLines(o, ctx, iters) {
   if (!isFile(file)) throw bad(`게이트 글이 없다: ${file}. gate-evidence.mjs gate 를 먼저 돌린다`);
   const block = readFileSync(file, "utf8").split("\n").filter(Boolean);
   const ok = block.some((l) => /^\s*연언항 = 참$/.test(l));
-  const rerun = ok ? null : rerunOf(block);
+  const rerun = ok ? null : rerunOf(block, d, ctx.platform);
   if (ok || rerun) await sameTree(d, block, ctx);
   return { ok, rerun, lines: [...block, testsLine(d, Number(/반복 (\d+),/.exec(block[0])?.[1])), `게이트(신고): ${o.reported || "없음"}`, `시나리오 커버리지(선언): ${o.scenarios || "미상"}`, `정리(관측): ${o.cleaned || "미상"}`] };
 }
