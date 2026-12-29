@@ -36,28 +36,51 @@ function Test-Ff([string]$Tool, [string]$Name) {
   Say no "${Tool}: 명령을 찾지 못함. 칠 명령: $wingetFfmpeg"
 }
 
-# 전역 명령이 있으면 그것을, 없으면 npx 가 이미 받아 둔 것을 씀. 없으면 Runner 가 빔
+# 전역 명령이 있으면 그것을, 없으면 npx 가 받아 둔 것을 씀. 없으면 Runner 가 빔
 function Test-Hyperframes {
   Test-Tool 30 'npm' 'npm prefix -g'
   if ($script:Code -eq 0) { $script:NsMore += Get-Match '^(?:[A-Za-z]:\\|/).*' }
   Test-Tool 40 'hyperframes' 'hyperframes --version'
   if ($script:Mode -eq 'none') {
-    $script:RunnerTool = 'npx'
-    foreach ($try in 'npx --offline --no-install hyperframes', 'npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes') {
-      $script:Runner = $try
-      Test-Tool 40 'npx' "$try --version"
-      if ($script:Code -eq 0) { break }
-    }
+    Find-Npx
   }
   $v = Get-Match '^\d+\.\d+\.\d[\w.-]*'
   if ($script:Code -eq 0 -and $v) {
     Add-Works "hyperframes $v" "$($script:Runner) --version"
-    if ($script:RunnerTool -eq 'npx') { Say note "전역 설치 없이 npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음. 전역 설치: ``npm.cmd i -g hyperframes@$v``" }
+    if ($script:RunnerTool -eq 'npx') { Write-NpxNote $v }
     return
   }
-  if ($script:RunnerTool -eq 'npx') { Say no "hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음($(Get-CodeText)). 칠 명령(네트워크 필요): ``npm.cmd i -g hyperframes``" }
+  if ($script:RunnerTool -eq 'npx') { Write-NpxFail }
   else { Add-Fails 'hyperframes' 'hyperframes --version' '`npm.cmd i -g hyperframes`' }
   $script:Runner = ''
+}
+
+# npx 가 이미 받아 둔 것을 찾음. npx 는 적은 글(hyperframes, hyperframes@latest)마다 자리를 따로 두어 하나만 되는 일이 있음
+# 받아 둔 것이 없다고 답한 글(Missing)은 다시 재지 않음
+function Find-Npx {
+  $script:RunnerTool = 'npx'
+  $script:Missing = @()
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  foreach ($try in 'npx --offline --no-install hyperframes', 'npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes',
+    'npx --offline --no-install hyperframes@latest', 'npx --no-install --fetch-retries=0 --fetch-timeout=10000 hyperframes@latest') {
+    $name = ($try -split ' ')[-1]
+    if ($script:Missing -contains $name) { continue }
+    $script:Runner = $try
+    Test-Tool 40 'npx' "$try --version"
+    if ($script:Mode -eq 'none' -or $script:Code -is [string] -or $script:Code -eq 0) { break }   # npx 가 없음, 멈춤, 됨
+    if (Get-Match 'npx canceled due to missing packages') { $script:Missing += $name }
+    if ($clock.Elapsed.TotalSeconds -ge 40) { break }   # 이 뒤로는 새로 재지 않으므로 모두 80초 안에 끝남
+  }
+}
+function Write-NpxNote([string]$Version) {
+  $how = if ($script:Runner -notlike '*@latest') { 'npx hyperframes 로 씀. npx 캐시가 없거나 오프라인이면 되지 않을 수 있음' }
+    elseif ($script:Missing -contains 'hyperframes') { 'npx hyperframes@latest 로는 됨. `npx hyperframes` 는 npx 가 자리를 따로 두어 처음 부를 때 다시 깖(네트워크 필요)' }
+    else { 'npx hyperframes@latest 로는 됨. `npx hyperframes` 로는 되지 않음' }
+  Say note "전역 설치 없이 $how. 전역 설치: ``npm.cmd i -g hyperframes@$Version``"
+}
+function Write-NpxFail {
+  $rest = if ($script:Mode -eq 'none' -or $script:Runner -like '*@latest') { '' } else { '. `npx hyperframes@latest` 는 시간이 모자라 재지 못함' }
+  Say no "hyperframes: 전역 설치가 없고 npx 캐시로도 되지 않음($(Get-CodeText))$rest. 칠 명령(네트워크 필요): ``npm.cmd i -g hyperframes``"
 }
 
 # 로컬 렌더에는 Docker 가 필요 없어, ✗ 여도 알아 둘 것에 한 줄로 적음
