@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { soleClaims, unbacked } from "./lfm-claims.mjs";
-import { findPairs, findTitles, findWords, otherWords, passages } from "./lfm-pairs.mjs";
+import { findPairs, findTitles, findWords, otherWords, passages, underTitle } from "./lfm-pairs.mjs";
 import * as quotes from "./lfm-quotes.mjs";
 import * as report from "./lfm-report.mjs";
 import { decide } from "../../../hooks/reply-check.mjs";
@@ -1400,7 +1400,7 @@ test("본문에서 확인 안 됨이라고만 적은 방법은 다른 영어 말
     .replace("\n\n## 한계", () => `\n| M-4 | ${name} | 적용 | 넣음 |\n\n## 한계`));
   readRows(dir, check().stdout);
   let ask = check().stdout;
-  more(dir, [idsIn(ask)[0], ...[...ask.matchAll(/^ {2}\d번 (\S+?):/gm)].map((m) => WORK_OF[m[1]]), "같음"]);
+  more(dir, [idsIn(ask)[0], ...[...ask.matchAll(/^ {2}\d번 (\S+?):/gm)].map((m) => (m[1] === "Stripe" ? "load the data" : WORK_OF[m[1]])), "같음"]); // Stripe 의 줄은 절 제목이라 그 아래의 문장이 표에 듦
   ask = checkApart(dir, check);
   assert.equal(ask.status, 0, ask.stdout);
   const answer = sent(ask.stdout);
@@ -1469,6 +1469,52 @@ test("제목과 목록 찾기: 마크다운과 HTML 에서 온 글을 모두 보
   assert.deepEqual(titles("We ran it and then a rollback happened in\nproduction last year.\n\nconst rollback = true;\n\nIs a rollback needed?", "rollback"), []);
   assert.deepEqual(titles("A long paragraph that goes on and on about many other things in the tool, line after line.\n\nA rollback is easy.\n\nAnother long paragraph that goes on and on about many other things in the tool, line after line.", "rollback"), [], "한 문장짜리 문단");
   assert.deepEqual(titles("Intro.\n\nPostpone the swap\n\nEnd.", "rollback", "revert", "undo", "postpone"), [], "수를 채운 네 번째 말");
+});
+
+// 2026-12-28 Rocky 8 세션(235r): 걸린 줄이 절 제목인데 그 제목을 "표에 넣을 줄" 로 내, 근거 표에 "Part 1: Dual writing" 이 들어감
+const PART = "Part 1: Dual writing", BEGIN = "We begin the migration by creating a new database table.", BOTH = "The next step is to write every change to both stores.";
+const HEADED = { ...LACK.pages, [DOCDB]: `${LACK.pages[DOCDB]}\n\n${PART}\n\n${BEGIN} ${BOTH}\n\nPart 2: Changing all read paths\n\n${PAD}` };
+const seekDual = wordy(LACK.text).replace(/\(찾은 말: double write[^)]*\)/, "(찾은 말: double writing, shadow write, both databases)").replace(/^\| 백필\(batch.*\n/m, "");
+const toTake = ({ dir, check }) => { hitsIn(check().stdout).forEach((h) => more(dir, h.quote === PART ? [h.id, "Dual writing", "같음"] : [h.id, h.quote.split(" ").slice(0, 2).join(" "), "다름"])); return check().stdout; };
+
+test("같음으로 가린 줄이 절 제목이면 그 아래의 문장을 넣을 줄로 내고, 그 문장을 넣으면 다시 묻지 않음", () => withPages(seekDual, (at) => {
+  const take = toTake(at);
+  assert.match(take, /^받은 글이 말한다고 적은 방법 1개가/);
+  assert.ok(take.includes(`| "${BEGIN}" |`) && !take.includes(`| "${PART}" |`), take);
+  assert.ok(take.includes(`절 제목 "${PART}" 아래의 첫 문장임`) && take.includes(`"${BOTH}"`), take);
+  at.edit("\n## 품질 기준 후보", `| 두 곳에 함께 씀 | 작업 순서 | Stripe | ${DOCDB} | "${BOTH}" |\n\n## 품질 기준 후보`);
+  assert.match(at.check().stdout, /- 구절이 이미 표에 "두 곳에 함께 씀" 으로 있음 \(Stripe\)/);
+  at.edit(/^\| 이중 쓰기\(dual.*$/m.exec(readFileSync(at.file, "utf8"))[0], "| 이중 쓰기(dual write) | 두 곳에 함께 씀 |");
+  assert.match(at.check().stdout, /^관행 4줄이 글의 뜻과/);
+}, HEADED));
+
+test("근거 표의 구절이 절 제목이면 그 아래의 문장을 보여 두 번까지 돌려보내고, 고치지 않으면 줄은 두고 한계에 적음", () => {
+  const titled = seekDual.replace(/^\| 이중 쓰기\(dual.*$/m, "| 이중 쓰기(dual write) | 두 곳에 함께 씀 |").replace("\n## 품질 기준 후보", `| 두 곳에 함께 씀 | 작업 순서 | Stripe | ${DOCDB} | "${PART}" |\n\n## 품질 기준 후보`);
+  const ASKS = /^본문의 문장이 아니라 절 제목인 구절 1개\n- 그룹 고유 관행, 두 곳에 함께 씀 \(Stripe\): "Part 1: Dual writing" https:[^\n]*\n {2}그 제목 아래의 문장: "We begin[^\n]*\n {2}그 제목 아래의 문장: "The next step[^]*고친 뒤 실행함: node /;
+  withPages(titled, ({ check, edit }) => {
+    assert.match(check().stdout, ASKS);
+    edit(`"${PART}"`, `"${BOTH}"`);
+    assert.match(check().stdout, /^관행 4줄이 글의 뜻과/);
+  }, HEADED);
+  withPages(titled, ({ dir, file, check }) => {
+    assert.match(check().stdout, ASKS);
+    assert.match(check().stdout, ASKS);
+    const { r, seen } = toEnd(dir, check);
+    assert.ok(!seen.some((s) => ASKS.test(s)));
+    assert.match(readFileSync(file, "utf8"), /\| "Part 1: Dual writing" \|[^]*- 검사에서 걸린 채 남은 것: [^\n]*두 곳에 함께 씀 \(Stripe\): 구절 "Part 1: Dual writing" 은 절 제목이고 본문의 문장이 아님/);
+    assert.equal(r.status, 0);
+  }, HEADED);
+});
+
+test("절 제목 가리기: 제목 아래의 문장만 내고, 목록의 줄과 문장의 토막은 제목으로 보지 않음", () => {
+  const body = "We write to both tables for a while. Then we compare them.";
+  assert.deepEqual(underTitle(`Intro text ends.\n\n## Dual writing\n\n${body}\n\n## Next\n\nOther words are written down here.`, "Dual writing"), ["We write to both tables for a while."]);
+  assert.deepEqual(underTitle(`# T\n\n## Dual **writing**\n\n### Why\n\n${body}`, "Dual writing"), [], "바로 아래가 다른 제목");
+  assert.deepEqual(underTitle(`Intro text ends here.\n\nDual writing\n\n${body}`, "Dual writing"), ["We write to both tables for a while."], "표시가 없는 글");
+  for (const [page, quote] of [
+    [`Steps:\n\nWrite to both tables\n\n${body}`, "Write to both tables"], [`Create a table\n\nWrite to both tables\n\n${body}`, "Write to both tables"], [`Intro ends.\n\n- Write to both tables\n\n${body}`, "Write to both tables"],
+    [`Intro ends.\n\nWrite to both tables\nand then stop.\n\n${body}`, "Write to both tables"], [`Intro ends.\n\nTo do it, run this:\n\n${body}`, "To do it, run this:"], [`Intro ends.\n\nWe write twice.\n\n${body}`, "We write twice."], [body, "We write to both tables"], ["", "Dual writing"],
+  ]) assert.deepEqual(underTitle(page, quote), [], quote);
 });
 
 // ---------- 받쳐 주는 구절이 없는 단정 ----------
@@ -1686,8 +1732,8 @@ test("근거 표에 넣었다가 다름으로 가린 구절은, 방법이 다시
   const roll = hitsAll(check().stdout);
   assert.ok(roll.some((h) => h.quote === "Down Migrations / Rollbacks"));
   roll.forEach((h) => more(dir, [h.id, h.quote.split(" ")[0], /Rollbacks/.test(h.quote) ? "같음" : "다름"]));
-  assert.match(check().stdout, /\| <이름> \|[^\n]*"Down Migrations \/ Rollbacks" \|/);
-  const before = readFileSync(file, "utf8"), added = `| 되돌리기 경로를 둠 | 도구와 형식 | ${ANK} | ${STRONG} | "Down Migrations / Rollbacks" |\n`;
+  assert.match(check().stdout, /\| <이름> \|[^\n]*"By default, checks are disabled when migrating down\." \|\n- "By default[^\n]*절 제목 "Down Migrations \/ Rollbacks" 아래의 첫 문장임/);
+  const before = readFileSync(file, "utf8"), added = `| 되돌리기 경로를 둠 | 도구와 형식 | ${ANK} | ${STRONG} | "By default, checks are disabled when migrating down." |\n`;
   edit("\n## 품질 기준 후보", `${added}\n## 품질 기준 후보`);
   writeFileSync(file, dualCell(readFileSync(file, "utf8"), "되돌리기 경로를 둠"));
   const out = check().stdout, id = idOf(out, "되돌리기 경로를 둠");
